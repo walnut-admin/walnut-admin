@@ -1,6 +1,6 @@
 import type { EntityManager } from 'typeorm'
 import { randomUUID } from 'node:crypto'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { WalnutPGConnectionName, withWalnutSystemManager } from '@walnut-server/db'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
@@ -25,8 +25,6 @@ export interface IUserDevicePopulatedUser {
  */
 @Injectable()
 export class SysUserDeviceRepositoryService {
-  private readonly logger = new Logger(SysUserDeviceRepositoryService.name)
-
   constructor(
     @InjectDataSource(WalnutPGConnectionName)
     private readonly dataSource: DataSource,

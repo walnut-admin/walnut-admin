@@ -71,7 +71,6 @@ export class OtpController {
     @Body() payload: OtpVerifyDTO,
   ) {
     const { accessToken, refreshTokenJti, authSessionKey } = await this.otpService.authWithOtp(
-      payload.type,
       payload.identifier,
       user,
       deviceId,

@@ -638,7 +638,6 @@ describe('B7c auth login chain (on real PG)', () => {
       await seedDevice(deviceId)
 
       const { accessToken, refreshTokenJti } = await otpService.authWithOtp(
-        'email',
         identifier,
         loginPayload,
         deviceId,

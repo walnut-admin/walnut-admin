@@ -24,7 +24,7 @@ export function WalnutAdminGuardAuth(strategy: string) {
     override handleRequest<TUser = any>(
       err: any,
       user: TUser,
-      info: any,
+      _info: any,
       context: ExecutionContext,
     ): TUser {
       const req = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()

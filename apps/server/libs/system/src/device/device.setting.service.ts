@@ -1,10 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable } from '@nestjs/common'
 // Note: IWalnutAdminThrottleConfigProvider has been moved to global IWalnutAdminThrottleConfigProvider
 
 @Injectable()
 export class SysDeviceSettingService implements IWalnutAdminThrottleConfigProvider {
-  private readonly logger = new Logger(SysDeviceSettingService.name)
-
   constructor() {}
 
   // implement IThrottleConfigProvider methods

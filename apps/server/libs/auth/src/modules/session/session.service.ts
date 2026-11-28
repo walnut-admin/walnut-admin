@@ -51,17 +51,6 @@ interface AuthSession {
 export class AuthSessionService {
   private readonly logger = new Logger(AuthSessionService.name)
 
-  /**
-   * TODO remove
-   * HKDF 派生用的 info 参数（用于不同目的的密钥派生）
-   */
-  private readonly HKDF_INFO = {
-    API_SIGN: Buffer.from('walnut-admin-api-sign-v1', 'utf8'),
-    // 可扩展：
-    // ENCRYPTION: Buffer.from('walnut-admin-encryption-v1'),
-    // WEBSOCKET: Buffer.from('walnut-admin-websocket-v1'),
-  }
-
   constructor(
     private readonly cacheService: AppTechCacheService,
     private readonly tokenService: AppTokenService,

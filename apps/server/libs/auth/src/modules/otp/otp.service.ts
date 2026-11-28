@@ -138,7 +138,6 @@ export class OtpService {
    * Authenticate with OTP and generate tokens（B7b 签名适配：refresh 写腿迁 PG —— dbSession → em）
    */
   async authWithOtp(
-    type: IOtpType,
     identifier: string,
     payload: IWalnutAdminAccessTokenPayload,
     deviceId: string,

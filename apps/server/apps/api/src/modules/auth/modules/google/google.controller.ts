@@ -1,4 +1,4 @@
-import { Controller, HttpCode, HttpStatus, Logger, Post, Request, UseGuards } from '@nestjs/common'
+import { Controller, HttpCode, HttpStatus, Post, Request, UseGuards } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import {
   AuthCookieService,
@@ -38,8 +38,6 @@ import { AuthGoogleGuard } from './google.guard'
 // 数据权限三期：登录链系统通道（匿名进入，按用户名/oauth 绑定读写 sys_user）
 @WalnutAdminDecoratorDataScopeSystemChannel()
 export class AuthGoogleController {
-  private readonly logger = new Logger(AuthGoogleController.name)
-
   constructor(
     private readonly authGoogleService: AuthGoogleService,
     private readonly authCookieService: AuthCookieService,

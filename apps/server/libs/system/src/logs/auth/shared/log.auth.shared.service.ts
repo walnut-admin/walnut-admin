@@ -1,6 +1,6 @@
 import type { IOtpType } from '@walnut-server/identity'
 import type { IWalnutAdminSystemFailedLoginRiskCollector } from '../../../system.ports'
-import { ExecutionContext, Inject, Injectable, Logger } from '@nestjs/common'
+import { ExecutionContext, Inject, Injectable } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import {
   IWalnutAdminConstDecoratorLogAuthType,
@@ -41,8 +41,6 @@ const OtpAuthLogTypeMap: Record<IOtpType, IWalnutAdminConstDecoratorLogAuthType>
  */
 @Injectable()
 export class SysLogAuthSharedService {
-  private readonly logger = new Logger(SysLogAuthSharedService.name)
-
   constructor(
     private readonly reflector: Reflector,
     private readonly logAuthRepoService: SysLogAuthRepoService,

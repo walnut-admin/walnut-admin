@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable } from '@nestjs/common'
 import { AppTechRedisService } from '@walnut-server/cache'
 import { SharedIpService } from '@walnut-server/ip'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
@@ -13,8 +13,6 @@ import {
 
 @Injectable()
 export class SecurityRiskIPService {
-  private readonly logger = new Logger(SecurityRiskIPService.name)
-
   constructor(
     private readonly redisService: AppTechRedisService,
     private readonly configService: SecurityRiskConfigService,

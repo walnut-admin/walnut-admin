@@ -1,6 +1,6 @@
 import type { EntityManager } from 'typeorm'
 import { Injectable, Logger } from '@nestjs/common'
-import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
+import { SysUserSharedService } from '@walnut-server/identity'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import { LocaleType } from '@walnut/contract'
 import { AuthSharedService } from '../shared/shared.service'
@@ -17,7 +17,6 @@ export class AuthGoogleService {
 
   constructor(
     private readonly sysUserSharedService: SysUserSharedService,
-    private readonly sysUserRepoService: SysUserRepositoryService,
     private readonly welcomeService: SharedWelcomeService,
     private readonly authSharedService: AuthSharedService,
   ) {}

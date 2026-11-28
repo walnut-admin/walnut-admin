@@ -1,5 +1,5 @@
 import type { DataSource, EntityManager } from 'typeorm'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { WalnutPGConnectionName } from '@walnut-server/db'
 import { In, IsNull } from 'typeorm'
@@ -19,8 +19,6 @@ import { SysMenuEntity } from '../entity/menu.entity'
  */
 @Injectable()
 export class SysMenuRepositoryService {
-  private readonly logger = new Logger(SysMenuRepositoryService.name)
-
   constructor(
     @InjectDataSource(WalnutPGConnectionName)
     private readonly dataSource: DataSource,

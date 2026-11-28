@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable } from '@nestjs/common'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
 
@@ -20,8 +20,6 @@ import { AppSettingBasicRepository } from './setting.basic.repository'
  */
 @Injectable()
 export class AppSettingService {
-  private readonly logger = new Logger(AppSettingService.name)
-
   constructor(
     private readonly settingBasicRepo: AppSettingBasicRepository,
     private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,

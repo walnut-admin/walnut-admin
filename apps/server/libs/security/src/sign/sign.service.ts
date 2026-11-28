@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable } from '@nestjs/common'
 import {
   AppTechCacheAppSettingsService,
   AppTechCacheRsaService,
@@ -10,8 +10,6 @@ import { SecuritySignHandShakeRequestDTO } from './sign.dto'
 
 @Injectable()
 export class SecuritySignService {
-  private readonly logger = new Logger(SecuritySignService.name)
-
   constructor(
     private readonly cacheSignService: AppTechCacheSignService,
     private readonly cacheRsaService: AppTechCacheRsaService,

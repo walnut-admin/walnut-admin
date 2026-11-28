@@ -1,5 +1,5 @@
 import type { EntityManager } from 'typeorm'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable } from '@nestjs/common'
 import { AppTechCachePermissionsService } from '@walnut-server/cache'
 import {
   IWalnutAdminConstAppPermissionType,
@@ -18,8 +18,6 @@ import { SysMenuRepositoryService } from '../repo/menu.repo.service'
 
 @Injectable()
 export class SysMenuSharedService {
-  private readonly logger = new Logger(SysMenuSharedService.name)
-
   constructor(
     private readonly sysMenuRepoService: SysMenuRepositoryService,
     private readonly roleSharedService: SysRoleSharedService,

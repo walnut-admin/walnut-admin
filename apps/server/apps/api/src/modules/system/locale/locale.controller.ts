@@ -75,7 +75,7 @@ const {
   listResponseDTO: SysLocaleDTOListResponse,
 })
 
-const RawBody = createParamDecorator((data: unknown, ctx: ExecutionContext): any => {
+const RawBody = createParamDecorator((_data: unknown, ctx: ExecutionContext): any => {
   const request: IWalnutAdminExpressRequest = ctx.switchToHttp().getRequest()
   return request.body
 })

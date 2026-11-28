@@ -5,7 +5,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io'
 
 export class SocketIoAdapter extends IoAdapter {
   constructor(
-    private readonly app: INestApplicationContext,
+    app: INestApplicationContext,
     private readonly configService: ConfigService,
   ) {
     super(app)

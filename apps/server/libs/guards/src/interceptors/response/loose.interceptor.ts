@@ -11,7 +11,10 @@ import { map, Observable } from 'rxjs'
 @Injectable()
 export class WalnutAdminInterceptorResponseLooseSerializer extends ClassSerializerInterceptor {
   // Nest 12 起基类 intercept 返回 Promise<Observable>，覆盖签名必须一致
-  override async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<any>> {
+  override async intercept(
+    _context: ExecutionContext,
+    next: CallHandler,
+  ): Promise<Observable<any>> {
     return next.handle().pipe(
       map((res: PlainLiteralObject | PlainLiteralObject[]) =>
         this.serialize(res, {

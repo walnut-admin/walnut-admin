@@ -45,7 +45,6 @@ interface LoginStartResult {
 /** 独立 HTTP opaque 登录（返回首步状态供调用方判定 finishLogin 成败） */
 async function startHttpLogin(
   api: WalnutApiClient,
-  app: NestExpressApplication,
   userName: string,
   password: string,
 ): Promise<LoginStartResult | null> {
@@ -265,12 +264,12 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
 
     // 旧密码：server startLogin 正常（opaque 协议第一步与密码无关），客户端 finishLogin 校验失败
     // （start/finish 都走目标用户客户端 —— 服务端 opaque state 缓存按 userName+deviceId 键控）
-    const oldLogin = await startHttpLogin(apiTarget, app, fixtureTarget!.userName, oldPassword)
+    const oldLogin = await startHttpLogin(apiTarget, fixtureTarget!.userName, oldPassword)
     expect(oldLogin).not.toBeNull()
     expect(finishClientLogin(app, oldLogin!, fixtureTarget!.userName, oldPassword)).toBeNull()
 
     // 新密码：客户端 finish 通过 → login/finish 换发令牌
-    const newLogin = await startHttpLogin(apiTarget, app, fixtureTarget!.userName, targetPassword)
+    const newLogin = await startHttpLogin(apiTarget, fixtureTarget!.userName, targetPassword)
     expect(newLogin).not.toBeNull()
     const finishRequest = finishClientLogin(app, newLogin!, fixtureTarget!.userName, targetPassword)
     expect(finishRequest).not.toBeNull()

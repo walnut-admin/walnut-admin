@@ -1,5 +1,5 @@
 import type { EntityManager } from 'typeorm'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { AppTechCacheDeviceService } from '@walnut-server/cache'
 import { runAfterCommit, WalnutPGConnectionName } from '@walnut-server/db'
@@ -19,8 +19,6 @@ import { SysDeviceEntity } from '../entity/device.entity'
  */
 @Injectable()
 export class SysDeviceRepositoryService {
-  private readonly logger = new Logger(SysDeviceRepositoryService.name)
-
   constructor(
     @InjectDataSource(WalnutPGConnectionName)
     private readonly dataSource: DataSource,

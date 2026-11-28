@@ -5,8 +5,6 @@ import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { Transform } from 'class-transformer'
 import { isNil } from 'lodash'
 
-const defaultReqOpt = (): IWADTDateReqOpt => ({})
-
 function defaultResOpt(): IWADTDateResOpt {
   return {
     format: 'YYYY-MM-DD HH:mm:ss',
@@ -19,7 +17,6 @@ export function WalnutAdminDecoratorTransformerDate(
 ): PropertyDecorator {
   const decorators: PropertyDecorator[] = []
 
-  const _reqOptions = Object.assign(defaultReqOpt(), options?.req ?? {})
   const resOptions = Object.assign(defaultResOpt(), options?.res ?? {})
 
   if (typeof resOptions.format === 'string') {

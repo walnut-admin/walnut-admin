@@ -1,5 +1,5 @@
 import type { EntityManager } from 'typeorm'
-import { Inject, Injectable, Logger } from '@nestjs/common'
+import { Inject, Injectable } from '@nestjs/common'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import {
   IIdentityDeviceService,
@@ -21,8 +21,6 @@ import { SysUserDeviceRepositoryService } from './repo/user_device.repo.service'
  */
 @Injectable()
 export class SysUserDeviceService {
-  private readonly logger = new Logger(SysUserDeviceService.name)
-
   constructor(
     private readonly userDeviceRepo: SysUserDeviceRepositoryService,
     @Inject(WALNUT_ADMIN_IDENTITY_MONITOR_REPOSITORY)

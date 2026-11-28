@@ -9,7 +9,7 @@ import { RequestHeaders } from '@walnut/contract/http'
 export class LanguageMiddleware implements NestMiddleware {
   constructor(private readonly configService: ConfigService) {}
 
-  use(req: IWalnutAdminExpressRequest, res: IWalnutAdminExpressResponse, next: NextFunction) {
+  use(req: IWalnutAdminExpressRequest, _res: IWalnutAdminExpressResponse, next: NextFunction) {
     const reqLang: LocaleType =
       (req.headers[RequestHeaders.LANGUAGE] as LocaleType) ||
       (req.headers[RequestHeaders.LANGUAGE.toLowerCase()] as LocaleType) ||

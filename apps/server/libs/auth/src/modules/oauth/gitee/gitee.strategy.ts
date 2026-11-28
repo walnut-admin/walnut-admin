@@ -24,7 +24,7 @@ export class OAuthGiteeStrategy extends PassportStrategy(
   private readonly logger = new Logger(OAuthGiteeStrategy.name)
 
   constructor(
-    private readonly configService: ConfigService,
+    configService: ConfigService,
     private readonly oauthGiteeService: OAuthGiteeService,
   ) {
     super({

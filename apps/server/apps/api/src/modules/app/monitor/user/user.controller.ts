@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, HttpCode, HttpStatus, Logger, Post, Req } from '@nestjs/common'
+import { Body, Controller, Delete, HttpCode, HttpStatus, Post, Req } from '@nestjs/common'
 import { ApiParam, ApiTags } from '@nestjs/swagger'
 import { AppMonitorUserService } from '@walnut-server/app-domain'
 
@@ -55,8 +55,6 @@ const { WalnutAdminDecoratorList, WalnutAdminDecoratorRead } = WalnutCrudDecorat
 @Controller(AppRoutes.MONITOR_USER)
 @ApiTags('app/monitor/user')
 export class AppMonitorUserController {
-  private readonly logger = new Logger(AppMonitorUserController.name)
-
   constructor(
     private readonly monitorUserService: AppMonitorUserService,
     private readonly tokenService: AppTokenService,

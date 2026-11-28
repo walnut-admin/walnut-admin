@@ -1,5 +1,5 @@
 import type { EntityManager } from 'typeorm'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable } from '@nestjs/common'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { SysUserIdentityRepositoryService, SysUserRepositoryService } from '@walnut-server/identity'
 import { AuthSignoutService } from '../../signout/signout.service'
@@ -29,8 +29,6 @@ interface IAuthOpaqueAdminChangePasswordFinish {
  */
 @Injectable()
 export class AuthOpaqueAdminService {
-  private readonly logger = new Logger(AuthOpaqueAdminService.name)
-
   constructor(
     private readonly authOpaqueCoreService: AuthOpaqueCoreService,
     private readonly userRepo: SysUserRepositoryService,

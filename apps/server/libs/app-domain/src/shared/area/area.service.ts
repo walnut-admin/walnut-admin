@@ -1,5 +1,5 @@
 import type { WalnutLockService } from '@walnut-server/lock'
-import { Inject, Injectable, Logger } from '@nestjs/common'
+import { Inject, Injectable } from '@nestjs/common'
 import { AppTechCacheService } from '@walnut-server/cache'
 import {
   IWalnutAdminConstAppCacheKeys,
@@ -25,8 +25,6 @@ import { SharedAreaEntity } from './entity/area.entity'
  */
 @Injectable()
 export class SharedAreaService {
-  private readonly logger = new Logger(SharedAreaService.name)
-
   constructor(
     private readonly sharedAreaBasicRepo: SharedAreaBasicRepository,
     private readonly cacheService: AppTechCacheService,

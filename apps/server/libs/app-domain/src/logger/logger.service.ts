@@ -5,7 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import readline from 'node:readline'
 import zlib from 'node:zlib'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable } from '@nestjs/common'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { getFilterValue } from '@walnut-server/list'
 import { normalizeListPage } from '@walnut-server/utils/list-page'
@@ -39,8 +39,6 @@ async function readLines(filePath: string, start: number, end: number) {
 
 @Injectable()
 export class AppLoggerService {
-  private readonly logger = new Logger(AppLoggerService.name)
-
   private readonly logFolder = 'logs'
   private readonly pattern = ['**/*.log', '**/*.log.gz']
   private readonly logTypeMap = {

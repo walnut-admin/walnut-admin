@@ -22,7 +22,7 @@ export class JwtAccessTokenStrategy extends PassportStrategy(
   WalnutAdminConstAppAuthStrategy.JWT_ACCESS_TOKEN,
 ) {
   constructor(
-    private readonly configService: ConfigService,
+    configService: ConfigService,
     private readonly authSessionService: AuthSessionService,
   ) {
     super({
