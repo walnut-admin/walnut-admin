@@ -146,6 +146,27 @@ admin 另有 `tsconfig.dts.json`（`skipLibCheck: false`）专门查手写 d.ts�
 - **其它已定参数**：`printWidth = 100`（即默认值，接受首轮全仓格式化的一次性大 diff）；`sortPackageJson` 首轮关闭（它会重排所有 `package.json`，与 catalog 顺序规则可能打架）；`sortImports` 不随首轮开。
 - 来源：[oxc.rs/blog/2026-02-24-oxfmt-beta.html](https://oxc.rs/blog/2026-02-24-oxfmt-beta.html)、[oxc.rs/docs/guide/usage/formatter](https://oxc.rs/docs/guide/usage/formatter)（访问日期 2026-11-27）。
 
+**2026-11-28 成熟仓库普查补充（双轨才是终局）**
+
+本轮把「成熟仓库到底做到哪一步」重新普查了一遍：8 个仓库的 main 分支实况 + commit / PR 证据，外加 Vue 生态的双轨惯例补查。结论可以先说：**没有 100% Rust 的成熟 TS 仓库**；「双轨 / 分层」不是迁移没做完，而是执行模型的终点 —— 配置、ESLint 插件、测试 runner、e2e driver 与 Node runtime 本身仍必须是 JS。
+
+| 仓库 | 形态 | 2026-11-28 实况 | 证据 |
+|------|------|-----------------|------|
+| vitejs/vite | 纯 TS/JSX（无 Vue SFC） | 2026-10-15 删 `eslint.config.js`（843 deletions）；ESLint runner 换成 oxlint 1.94（type-aware，tsrs 后端）+ oxfmt（同栈还有 Vitest 5.1.1 / Playwright 1.65.1 / Rolldown）；3 个 eslint-plugin 经 Oxlint JS 插件保留 | [PR #23746](https://github.com/vitejs/vite/pull/23746) |
+| getsentry/sentry | TS/React | 2026-03-06 big-bang 删 ESLint runner；规则对齐的尾巴约 5 个月（清 disable 注释） | [PR #19134](https://github.com/getsentry/sentry/pull/19134) |
+| PostHog/posthog | TS/React | 2025-06-23 删 ESLint runner | [commit b4199b5](https://github.com/PostHog/posthog/commit/b4199b5) |
+| nestjs/nest | TS（Nest） | 2026-04-01 删 ESLint runner | [commit 75f0f4f](https://github.com/nestjs/nest/commit/75f0f4f) |
+| cloudflare/workers-sdk | TS | 已删 ESLint runner | 普查（main 分支配置） |
+| vuejs/core | **Vue SFC** | **未删**：至今 ESLint + Prettier | 普查（main 分支配置） |
+| withastro/astro | TS + 多框架 | Biome + ESLint + Prettier **三轨 33 个月**未收敛 | [PR #10180](https://github.com/withastro/astro/pull/10180)、[PR #12145](https://github.com/withastro/astro/pull/12145) |
+| supabase/supabase | TS/React | 2026-11-24 才从 Prettier 换 oxfmt | [PR #53835](https://github.com/supabase/supabase/pull/53835) |
+
+Vue 生态补查：Nuxt / Element Plus / UnoCSS 与 Vue core 同态 —— 至今 ESLint（+Prettier），**没有一家 Vue SFC 仓库彻底删除 ESLint**。这不是迁移惰性，而是结构性缺口：Oxc [#15761](https://github.com/oxc-project/oxc/issues/15761) 的官方原文是「eslint-plugin-vue will not be a target for full compatibility at this time」（计划改为自研 Vue parser），[#19918](https://github.com/oxc-project/oxc/issues/19918) 把 framework plugins 列在 Milestone 3（research/scope 阶段）；第三方实测（2026-11-23，Nuxt/Vue 仓）129 条 `vue/` 规则仅 35 条有 Oxlint 对应、96 条被跳过（其中 60 条 requires Vue template parsing），Oxlint 对 10 条模板规则命中 0 条。
+
+双轨期的长度则由**规则类别**决定，不由日历决定：runner 替换是 1 个 PR（Vite / Sentry / NestJS / PostHog 都是 big-bang），规则对齐的尾巴 1–6 个月（Sentry 约 5 个月清 disable 注释），能力缺口型双轨可以长达 33 个月（Astro 三轨至今未收敛）；行业没有「双轨不得超过 X 月」的惯例。
+
+对本仓的定位：walnut-admin 在 Vue 生态里**走在框架本身前面** —— Vue core / Nuxt / Element Plus / UnoCSS 至今 ESLint + Prettier，而本仓已完成 oxfmt 阻断、oxlint 双轨与 TNB + tsrs 转正。剩下的双轨残留分三类：① 生态结构性必要（Vue 模板，Ledger 的 D06）；② 可优化项（type-aware —— Oxlint 官方支持 60/62 条 typescript-eslint 规则，本仓 server 的类型感知规则可迁 oxlint + tsrs，两条缺口留 ESLint 或豁免，已立 Ledger 的 C06）；③ 本仓特有的 alpha 风险（自研规则走 JS 插件，见 D07）。**「100% Rust」不可达是执行模型决定的**（配置 / 插件 / 测试 runner / e2e driver / Node runtime 必须是 JS），不是迁移未尽。条目全文见[执行计划 Ledger](../plans/rust-toolchain-migration-execution.md) 的 D06 / C06。
+
 ### 5.3 Vite 8（GA 2026-03-12；最新 8.4.0 / rolldown 1.3.4）—— 已在轨
 
 - **判定**：**已可采用**，本仓已在使用。

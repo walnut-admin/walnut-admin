@@ -28,15 +28,18 @@
 > **四类**：✅ 已清零（有提交或文档证据）｜🔧 进行中（明确哪一路在清）｜📋 决策点（需要人拍板，
 > 含选项与建议）｜🚫 做不到 / 刻意保留（写清为什么、什么条件下重开）。
 >
-> **统计（2026-11-28 终态，对 HEAD `a5b2a5ee` 清点）：✅ 28 条（§1 的 24 + §2 的 4，原「进行中」段全部收口留档）/
-> 🔧 0 条 / 📋 5 条（§3：3 条待决 + C01 / C04 两条已决留档）/ 🚫 18 条，共 51 条。**
+> **统计（2026-11-28 终态，对 HEAD `a5b2a5ee` 清点；当日续补 C06 与 D06 证据）：✅ 28 条（§1 的 24 + §2 的 4，原「进行中」段全部收口留档）/
+> 🔧 0 条 / 📋 6 条（§3：4 条待决 + C01 / C04 两条已决留档）/ 🚫 18 条，共 52 条。**
 > **已清零的实数 30**（上面的 28 + §3 已决的 2）。历史读数留痕：✅ 20 → 21（A21）→ 24（A22–A24）→
-> 28（B01–B04 收口）；🔧 4 → 0。条数是清点口径而不是承诺，新增遗留只往本表追加，不另立第二本账。
+> 28（B01–B04 收口）；🔧 4 → 0；📋 5 → 6（C06）。条数是清点口径而不是承诺，新增遗留只往本表追加，不另立第二本账。
 >
 > **ID 是稳定引用**：`A` = ✅ 已清零 / `B` = 🔧 进行中（本表已全部收口，ID 保留作稳定引用）/ `C` = 📋 决策点 /
-> `D` = 🚫 做不到，编号按**表内行序**（2026-11-28 一次成文，A01–A24 / B01–B04 / C01–C05 / D01–D18）。
+> `D` = 🚫 做不到，编号按**表内行序**（2026-11-28 一次成文，A01–A24 / B01–B04 / C01–C06 / D01–D18）。
 > 正文引用一律写 ID（如「另记 D02」）。新增条目**追加在表尾并顺延编号**，不要重排既有行 ——
 > 重排会让全仓所有 ID 引用指错条目，而这种错没有门禁能拦。
+>
+> **2026-11-28 续补说明**：本轮调研原拟新增 D19（Vue 模板 ESLint 为生态结构性必要），落档时核对
+> 发现它与既有 D06 同题，按「不重复」并入 D06 的证据与解除条件（编号不新增，D01–D18 不变）。
 >
 > **证据口径**：提交号优先；只有文档结论的写文件与章节。探针类数字都带测量方法，引用时看判据不看绝对值。
 
@@ -106,7 +109,7 @@
 | B03 | `pnpm knip` 红 + 依赖卫生 | ✅ | `413f6ad9`（knip 142 处红 → 0）；`knip.config.ts` 顶部判据；`apps/docs/src/zh-CN/content/monorepo/knip.md` 的分类口径 | 已收口（2026-11-28）：`pnpm knip` exit 0；删无用依赖 / 导出与 catalog 条目、补 `entry`/`project`（admin `build/**`、server CLI/worker/migrations/barrel、`.tsx`）；`maxWorkers` 漂移改在 turbo.json 注释对齐事实 | `pnpm knip` exit 0；`ignoreIssues` 仅剩 server 冻结兼容层与 docs 英文站脚手架（逐条理由在配置文件） |
 | B04 | docs 的 `types:check` 曾是 `echo skipped` | ✅ | `413f6ad9`：改为 `vue-tsc --noEmit`（`apps/docs/package.json`），并把 `eslint.config.ts` 纳入 `apps/docs/tsconfig.json`；9/9 文件 0 诊断；评估 §4.2 已加 2026-11-28 勘误 | 完成；不要用裸 `tsc` 硬开 | 已解除；`build:docs` 绿 |
 
-### 3. 📋 决策点（5 条：3 条待决 + 2 条已决留档）
+### 3. 📋 决策点（6 条：4 条待决 + 2 条已决留档）
 
 | ID | 条目 | 类别 | 证据或提交号 | 跟进方式 | 解除条件 |
 |----|------|------|--------------|----------|----------|
@@ -115,6 +118,7 @@
 | C03 | markdown 是否进 oxfmt | 📋 | `.oxfmtrc.json` 的 `**/*.md` ignore；ADR 0031 记录「markdown 另开一轮」 | 建议后续独立批次：先 `--check` docs，验证 VitePress tabs / mermaid / 容器，再移除 ignore | docs 全量 `oxfmt --check` 绿且 `build:docs` 死链绿 |
 | C04 | `reference-repo-comparison.md` 的时效性 | ✅（已决：收口） | **2026-11-28 收口**：页头补 as-of（2026-09-23 快照 + 「工具链结论以 ADR 0031 / 迁移 Ledger 为准」指针）；同步修正三处过时事实 —— 本地规则 2 条 / 3 个 RuleTester 文件（R7 时已改）、catalog 条数改判据式（以 `pnpm-workspace.yaml` 的 `catalog:` 段为准）、`script-exit-code` 改四态（0/1/2/3）（工作区改动，待主对话提交） | 完成；纯历史对比页不追改日常工具链事实 | 已解除；工具链结论再变时只改 ADR 0031 / Ledger，不改本页 |
 | C05 | `@vue/content-mapper` v4 / Vue 官方路线 | 📋 | 评估 §5.7：v4 alpha.3、只支持 TS7.1、取消独立 vue-tsc 二进制、无 stable 日期；Vize / Golar 只观察 | 等上游；不主动接 | v4 stable 后用同一 SFC 基线与 TNB 对比，再决定是否去掉 TNB 的 vue-tsc 依赖 |
+| C06 | server 的 type-aware ESLint 规则迁 oxlint + tsrs | 📋（已调研可行，待排期实施） | 2026-11-28 成熟仓库普查：Oxlint 官方 type-aware 支持 **60/62** 条 typescript-eslint 规则，tsrs（本仓已装 `7.1.0-beta.tsrs5`）可作后端；本仓 server 现由 ESLint 的 type-aware 规则覆盖（`no-floating-promises` / `no-misused-promises` 等），是双轨残留里**最大的可优化项**；两条未覆盖规则需留 ESLint 或评估豁免；边界受 D08 约束（d.ts 管线） | 建议单独立项：先以观测模式把 `oxlint --type-aware` 与 ESLint 的 type-aware 报告逐条对照，再按规则分批迁。预期收益 = server 侧 ESLint 职责收窄到 2 条缺口规则 + 本地规则；风险 = 规则行为差异需逐条验证 | 60/62 条逐条对照零误报、2 条缺口有明确归属（留 ESLint 或豁免写进配置注释），且 D08 的解除条件（真实 d.ts 管线或 oxlint 支持源码类型）已满足 |
 
 ### 4. 🚫 做不到 / 刻意保留（18 条）
 
@@ -125,7 +129,7 @@
 | D03 | tsrs 在 Windows 的 `--watch` | 🚫 | 评估 §5.5：NotImplemented，退出码 5；缺 fswatch 后端与 LSP watchdog，无跟踪 issue、无 ETA | 本地 `typecheck:watch` 永久用 tsc（Zerion 模式） | 上游补齐 fswatch / LSP watchdog |
 | D04 | tsrs #1114 约 1% 随机失败 | 🚫 | 评估 §5.5：1,240 次里 12 次；团队决策只跟踪、不加双跑门禁 | 转正后保留「一行改回 tsc」的回滚；出现可复现模式再复评 | issue 关闭，或锁定触发条件并给出可靠绕法 |
 | D05 | tsrs prerelease 的版本纪律 | 🚫 | `7.1.0-beta.tsrs5` 精确锁；无 `next` tag、`tsrsN` 排序只到 9、packaged validation 仍 pending | catalog 禁范围；升级单独批次并跑全量诊断 diff | 发布 stable 且 packaged validation 转正 |
-| D06 | oxlint 不 lint Vue 模板 | 🚫 | 官方兼容矩阵只 lint `.vue` 的 script 块；评估 §7.1 | 模板规则留 ESLint；配置里写明所有权 | 官方宣布模板 lint 且本仓实测误报可接受 |
+| D06 | oxlint 不 lint Vue 模板（**Vue 模板 ESLint 是生态结构性必要**，不是迁移惰性） | 🚫 | 官方兼容矩阵只 lint `.vue` 的 script 块；评估 §7.1。**2026-11-28 成熟仓库普查 + 双轨惯例补查（8 仓 main 分支实况 + commit/PR 证据）**：Oxc [#15761](https://github.com/oxc-project/oxc/issues/15761) 官方原文「eslint-plugin-vue will not be a target for full compatibility at this time」——计划改为自研 Vue parser；[#19918](https://github.com/oxc-project/oxc/issues/19918) 把 framework plugins 列 Milestone 3（research/scope 阶段）；第三方实测（2026-11-23，Nuxt/Vue 仓）129 条 `vue/` 规则仅 35 条有 Oxlint 对应、96 条被跳过（其中 60 条 requires Vue template parsing），Oxlint 对 10 条模板规则命中 0 条；Vue core / Nuxt / Element Plus / UnoCSS 至今 ESLint（+Prettier），**没有一家 Vue SFC 仓库彻底删除 ESLint** | 模板规则留 ESLint；配置里写明所有权；解除条件只看 Oxc 的 Vue template parsing 落地，不看日历 | Oxc Vue template parsing 落地（#15761 的计划实现或 #19918 的 Milestone 3 出可用版本），且本仓实测模板规则误报可接受 |
 | D07 | 五条本地规则留在 ESLint | 🚫 | `walnut-comment/no-emoji`、`walnut-script/script-header`、`walnut-script/script-exit-code`、`local/sort-nestjs-decorators`、`local/no-cross-lib-relative-import`；jsPlugins 仍是 alpha | 保留；不移植 | jsPlugins 稳定且能用 RuleTester 平移 |
 | D08 | oxlint type-aware 不进门禁 | 🚫 | `pnpm exec oxlint --type-aware` 仅是观测；monorepo 需先构建依赖 d.ts，而共享包 `types` 指源码、dist d.ts 已无 | 只观测；不接门禁 | 有真实 d.ts 管线，或 oxlint 支持源码类型；先观测零误报 |
 | D09 | 不全量替换 ESLint | 🚫 | 评估 §7.1 / §10；Vue 模板、本地规则、类型感知分层至少一项留 ESLint | 双轨是终点，不是过渡态 | 不重开；三项都被替代后才复议 |
@@ -280,7 +284,7 @@ external；`ts-equals-import` 在 oxfmt 的 selector 里没有对应项，只能
    「什么条件下重开」，否则不算清零。
 3. **状态变更留痕**：📋 拍板后在该行写「决策 + 日期 + 落点提交」，不要删行；🚫 解除时先把对应
    提交补进证据列，再改类别。
-4. **不写会腐烂的计数**：本节的 51 条是 2026-11-28 对 HEAD `a5b2a5ee` 的清点口径；新增条目时只改
+4. **不写会腐烂的计数**：本节的 52 条是 2026-11-28 对 HEAD `a5b2a5ee` 的清点口径；新增条目时只改
    统计行，不要改历史证据里的版本号与提交号。
 
 ## 1. 执行口径
