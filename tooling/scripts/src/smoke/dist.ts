@@ -132,7 +132,7 @@ export async function createStaticServer(
   const base = resolve(root)
   const missing: string[] = []
   const server = createServer((req, res) => {
-    const raw = (req.url ?? '/').split('?')[0]
+    const raw = (req.url ?? '/').split('?')[0] ?? '/'
 
     // 负对照：把接口统统打成后端故障。形状照抄后端真实返回（`code: 50000` + 那句 msg），
     // 这样前端走的是**与线上同一条**错误路径，而不是我编的另一种失败。
@@ -296,7 +296,7 @@ export async function smoke(
       }
       if (msg.method === 'Runtime.exceptionThrown') {
         const d = msg.params?.exceptionDetails
-        const text = String(d?.exception?.description ?? d?.text ?? '未知异常').split('\n')[0]
+        const [text = ''] = String(d?.exception?.description ?? d?.text ?? '未知异常').split('\n')
         // 分界线是**挂载**：挂载前的异常说明启动序列被炸（V13 那类）；挂载之后的先按降级噪声记着。
         // 本仓的产物冒烟没有后端，API 调用失败是**预期**的（V4 就是把这种失败设计成可降级）。
         if (mounted) lateExceptions.push(text)

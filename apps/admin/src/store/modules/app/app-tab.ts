@@ -63,7 +63,10 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
     setTabByIndex(index: number, payload: Partial<IStoreApp.Tab.Item>) {
       if (index < 0 || index >= this.tabs.length) return
 
-      const newTab = cloneDeep(this.tabs[index])
+      const target = this.tabs[index]
+      if (!target) return
+
+      const newTab = cloneDeep(target)
 
       merge(newTab, payload)
 
@@ -120,7 +123,9 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
       })
 
       if (options?.timeout) {
-        const name = this.tabs[index].name
+        const tab = this.tabs[index]
+        if (!tab) return
+        const name = tab.name
 
         const { stop } = useTimeoutFn(() => {
           this.recoverTabTitle(name)
@@ -138,9 +143,12 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
 
       if (index === -1) return
 
+      const tab = this.tabs[index]
+      if (!tab) return
+
       this.setTabByIndex(index, {
         meta: {
-          _title: this.tabs[index].meta.title,
+          _title: tab.meta.title,
         },
       })
 
@@ -189,7 +197,9 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
       })
 
       if (options?.timeout) {
-        const name = this.tabs[index].name
+        const tab = this.tabs[index]
+        if (!tab) return
+        const name = tab.name
 
         const { stop } = useTimeoutFn(() => {
           this.recoverTabIcon(name)
@@ -207,9 +217,12 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
 
       if (index === -1) return
 
+      const tab = this.tabs[index]
+      if (!tab) return
+
       this.setTabByIndex(index, {
         meta: {
-          _icon: this.tabs[index].meta.icon,
+          _icon: tab.meta.icon,
           _icon_animate: false,
         },
       })
@@ -284,7 +297,9 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
         // use payload.name to splice the existed one in tabs
         const index1 = this.tabs.findIndex((i) => i.meta.menuActiveName === payload.name)
 
-        if (index1 !== -1 && this.tabs[index1].meta.menuActiveSameTab) {
+        const activeTab = index1 === -1 ? undefined : this.tabs[index1]
+
+        if (activeTab?.meta.menuActiveSameTab) {
           this.tabs.splice(index1, 1, payload)
           return
         }
@@ -329,6 +344,7 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
       if (index === -1) return
 
       const currentTab = this.tabs[index]
+      if (!currentTab) return
 
       switch (type) {
         case AppConstTabDeleteType.TAB_SINGLE:
@@ -354,12 +370,8 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
             const previous = this.tabs[index - 1]
 
             // Got next tab, push to next. Else push to previous one
-
-            await this.goTab(
-              next ? next.name : previous.name,
-              next ? next.query : previous.query,
-              next ? next.params : previous.params,
-            )
+            const fallback = next ?? previous
+            if (fallback) await this.goTab(fallback.name, fallback.query, fallback.params)
           } else {
             // simple splice
             this.tabs.splice(index, 1)
@@ -444,6 +456,8 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
      */
     changeTabOrder(oldIndex: number, newIndex: number) {
       const currentTab = this.tabs[oldIndex]
+      if (!currentTab) return
+
       this.tabs.splice(oldIndex, 1)
       this.tabs.splice(newIndex, 0, currentTab)
     },

@@ -126,7 +126,12 @@ export class SysLocaleRepoService {
     const where: string[] = []
     Object.entries(match).forEach(([property, condition]) => {
       const column = MATCH_COLUMN_MAP[property]
-      if (!column || isNil(condition) || typeof condition !== 'object') {
+      if (
+        column === undefined ||
+        column === '' ||
+        isNil(condition) ||
+        typeof condition !== 'object'
+      ) {
         return
       }
 

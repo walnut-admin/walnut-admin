@@ -134,7 +134,7 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
       'INSERT INTO sys_lang (lang, description, "sort_order", status) VALUES ($1, $2, 1, true) RETURNING id',
       [`d${seed8}`, `dict-spec ${seed8}`],
     )
-    localeLangId = langRows[0].id
+    localeLangId = langRows[0]?.id ?? ''
   })
 
   afterEach(async () => {
@@ -225,10 +225,10 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
     expectOk(listRes, 'dict type list')
     const list = bodyOf<DictTypeListData>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].dictDataCount).toBe(2)
+    expect(list.data[0]?.dictDataCount).toBe(2)
 
     // list 出参不带关联数据本体（计数列才是 Mongo 版 $size 的对齐物）
-    expect(list.data[0].dictData).toBeUndefined()
+    expect(list.data[0]?.dictData).toBeUndefined()
   })
 
   it('GET /system/dict/type/s?types=… → 按 type 批量回启用 data（order 升序）；未知 type 跳过', async () => {
@@ -280,7 +280,7 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
     const s2 = rows.find((r) => r.type === `${typePrefix}-S2`)!
     // status=false 的行不进 getByType（match { status: true }）
     expect(s2.dictData).toHaveLength(1)
-    expect(s2.dictData[0].label).toBe(`dict-label-${seed8}-S2a`)
+    expect(s2.dictData[0]?.label).toBe(`dict-label-${seed8}-S2a`)
   })
 
   it('dictData create/update/read/list（typeId 关联）→ 全链一致', async () => {
@@ -302,7 +302,7 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
     expectOk(listRes, 'dict data list')
     const list = bodyOf<{ data: DictDataRow[]; total: number }>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].id).toBe(data.id)
+    expect(list.data[0]?.id).toBe(data.id)
   })
 
   it('dictData delete → 软删（sys_deleted 快照）+ read 40401', async () => {
@@ -322,7 +322,7 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
         [data.id],
       )
     expect(snapshots).toHaveLength(1)
-    expect(snapshots[0].model_name).toBe(WalnutModelName.SYS_DICT_DATA)
+    expect(snapshots[0]?.model_name).toBe(WalnutModelName.SYS_DICT_DATA)
 
     collect.dataIds = collect.dataIds.filter((id) => id !== data.id)
   })
@@ -359,7 +359,7 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
       'SELECT count(*)::int AS c FROM sys_dict_data WHERE id = ANY($1::uuid[])',
       [[a.id, b.id]],
     )
-    expect(leftRows[0].c).toBe(0)
+    expect(leftRows[0]?.c).toBe(0)
 
     const snapshots: Array<{ deleted_id: string; model_name: string }> =
       await api.pgDataSource.query(
@@ -388,13 +388,13 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
       'SELECT count(*)::int AS c FROM sys_dict_data WHERE id = ANY($1::uuid[])',
       [[a.id, b.id]],
     )
-    expect(leftData[0].c).toBe(0)
+    expect(leftData[0]?.c).toBe(0)
 
     const leftType: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_dict_type WHERE id = $1',
       [type.id],
     )
-    expect(leftType[0].c).toBe(0)
+    expect(leftType[0]?.c).toBe(0)
 
     // 快照 3 条：type 1 + data 2（data 的 modelName 是 SYS_DICT_DATA）
     const snapshots: Array<{ id: string; deleted_id: string; model_name: string }> =
@@ -464,7 +464,7 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
     expect(dataSnapshot).toBeTruthy()
 
     const recoverRes = await api.root('POST', api.apiPath('/system/deleted/recover'), {
-      id: dataSnapshot.id,
+      id: dataSnapshot?.id,
       deletedId: data.id,
     })
     expectOk(recoverRes, 'dict data recover with locale')
@@ -477,13 +477,13 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
       [data.label],
     )
     expect(backLocale).toHaveLength(1)
-    expect(backLocale[0].value).toBe('v-dict-recover')
+    expect(backLocale[0]?.value).toBe('v-dict-recover')
 
     const remainSnapshots: Array<{ c: number }> = await api.pgDataSource.query(
       "SELECT count(*)::int AS c FROM sys_deleted WHERE content ->> 'key' = $1",
       [data.label],
     )
-    expect(remainSnapshots[0].c).toBe(0)
+    expect(remainSnapshots[0]?.c).toBe(0)
   })
 
   it('校验失败 → 40099（缺必填 / typeId 非 uuid / 未知字段）', async () => {

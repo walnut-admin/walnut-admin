@@ -125,9 +125,7 @@ export function pathsToObject<T extends object, R extends PathRecord = T>(pathsO
 
     let nested: PathRecord = result
 
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i]
-
+    for (const [i, key] of keys.entries()) {
       if (key === '__proto__' || key === 'constructor' || key === 'prototype') break
 
       if (i === lastIndex) {

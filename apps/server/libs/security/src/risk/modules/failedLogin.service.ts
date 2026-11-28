@@ -128,12 +128,12 @@ export class SecurityRiskFailedLoginService implements IWalnutAdminSystemFailedL
     }
 
     return {
-      identifier: info.identifier || undefined,
+      identifier: info.identifier === '' ? undefined : info.identifier,
       loginType: (info.loginType as IWalnutAdminConstDecoratorLogAuthType) || undefined,
       deviceId: info.deviceId,
       ip: info.ip,
-      count: Number.parseInt(info.count, 10) || 0,
-      lastFailedAt: Number.parseInt(info.lastFailedAt, 10),
+      count: Number.parseInt(info.count ?? '', 10) || 0,
+      lastFailedAt: Number.parseInt(info.lastFailedAt ?? '', 10),
       reason: info.reason,
     }
   }

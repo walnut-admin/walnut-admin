@@ -65,7 +65,7 @@ function body(patch: Record<string, unknown> = {}) {
 }
 
 function payloadOf(updateState: ReturnType<typeof vi.fn>) {
-  return updateState.mock.calls[0][1] as Record<string, unknown>
+  return updateState.mock.calls[0]?.[1] as Record<string, unknown>
 }
 
 describe('appMonitorUserController.monitor：userId 只认验签通过的 AT（F-47）', () => {
@@ -75,7 +75,7 @@ describe('appMonitorUserController.monitor：userId 只认验签通过的 AT（F
     await controller.monitor(DEVICE_ID, CTX, requestWith(), body({ userId: VICTIM_USER_ID }))
 
     expect(updateState).toHaveBeenCalledOnce()
-    expect(updateState.mock.calls[0][0]).toBe(DEVICE_ID)
+    expect(updateState.mock.calls[0]?.[0]).toBe(DEVICE_ID)
     expect(payloadOf(updateState).userId).toBeNull()
     // 匿名心跳的其它字段不受影响
     expect(payloadOf(updateState)).toMatchObject({
@@ -98,7 +98,7 @@ describe('appMonitorUserController.monitor：userId 只认验签通过的 AT（F
     )
 
     expect(verifyAccessToken).toHaveBeenCalledOnce()
-    expect(verifyAccessToken.mock.calls[0][0]).toBe('forged-or-expired-token')
+    expect(verifyAccessToken.mock.calls[0]?.[0]).toBe('forged-or-expired-token')
     expect(payloadOf(updateState).userId).toBeNull()
   })
 

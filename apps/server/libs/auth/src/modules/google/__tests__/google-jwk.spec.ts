@@ -18,7 +18,7 @@ describe('google JWKS 双源一致性', () => {
     for (const [index, key] of googleJwk.keys.entries()) {
       const copy = publicCopy.keys[index]
       for (const field of ['kty', 'n', 'e', 'kid', 'use', 'alg']) {
-        expect(copy[field], `keys[${index}].${field} 两源不一致`).toEqual(
+        expect(copy?.[field], `keys[${index}].${field} 两源不一致`).toEqual(
           key[field as keyof typeof key],
         )
       }

@@ -69,7 +69,14 @@ declare global {
     reason: string
   }
 
-  interface IWalnutAdminFailedLoginInfo extends IWalnutAdminRecordFailedLoginPayload {
+  /**
+   * 从 Redis hash 读回的失败登录记录。
+   *
+   * 写入侧（`collect`）一次 `hSet` 落全 payload 字段，但**读模型**拿到的是 `hGetAll` 的原始
+   * 键值表 —— 键是逐条存的，读回时可能缺（旧版本数据 / 被外部写过的键）。所以 payload 那几项
+   * 在读模型里是**可选**的；此前这里继承必填 payload，等于声明了一个读侧拿不到的事实。
+   */
+  interface IWalnutAdminFailedLoginInfo extends Partial<IWalnutAdminRecordFailedLoginPayload> {
     count: number
     lastFailedAt: number
   }

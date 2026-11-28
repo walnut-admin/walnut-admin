@@ -51,10 +51,10 @@ function okShellProperties(document: OpenAPIObject, path: string) {
   const responses = operation!.responses as Record<string, ResponseObject>
   expect(Object.keys(responses), path).toEqual(['200'])
 
-  const schema = responses['200'].content?.['application/json']?.schema as SchemaObject
+  const schema = responses['200']?.content?.['application/json']?.schema as SchemaObject
   expect(schema, path).toBeDefined()
 
-  return (schema.allOf as SchemaObject[])[0].properties as Record<string, SchemaObject>
+  return (schema.allOf as SchemaObject[])[0]?.properties as Record<string, SchemaObject>
 }
 
 describe('app/health swagger 声明（F-09：覆盖 terminus 默认、去 503）', () => {
@@ -91,7 +91,9 @@ describe('app/health swagger 声明（F-09：覆盖 terminus 默认、去 503）
 
   it('五个端点都只声明 200，不再有现实里不可达的 503', () => {
     for (const { path } of HEALTH_ENDPOINTS) {
-      const responses = document.paths[path].get!.responses as Record<string, ResponseObject>
+      const operation = document.paths[path]?.get
+      if (!operation) throw new Error(`${path} 应已在 document.paths 里`)
+      const responses = operation.responses as Record<string, ResponseObject>
 
       expect(responses['503'], path).toBeUndefined()
       expect(Object.keys(responses), path).toEqual(['200'])
@@ -102,7 +104,7 @@ describe('app/health swagger 声明（F-09：覆盖 terminus 默认、去 503）
     for (const { path, indicator } of HEALTH_ENDPOINTS) {
       const properties = okShellProperties(document, path)
 
-      const dataProperties = properties.data.properties ?? {}
+      const dataProperties = properties.data?.properties ?? {}
       expect(Object.keys(dataProperties), path).toEqual([indicator])
 
       const indicatorSchema = dataProperties[indicator] as SchemaObject
@@ -118,7 +120,7 @@ describe('app/health swagger 声明（F-09：覆盖 terminus 默认、去 503）
     for (const { path } of HEALTH_ENDPOINTS) {
       const properties = okShellProperties(document, path)
 
-      expect(properties.code.enum, path).toEqual(Object.values(WalnutAdminConstAppResponseCode))
+      expect(properties.code?.enum, path).toEqual(Object.values(WalnutAdminConstAppResponseCode))
     }
   })
 })

@@ -74,7 +74,7 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
 
     expect(calls).toHaveLength(1)
     // 旧实现这里是 { visitorId: VISITOR_ID } —— 直接就是漏洞本身（负对照）
-    expect(calls[0].filter).toEqual({ deviceId: DEVICE_ID })
+    expect(calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
   })
 
   it('首写（本设备还没有行）⇒ 放行，且 body 的 visitorId 随首行登记落库', async () => {
@@ -83,7 +83,7 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
     await service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, auth: true }, EM)
 
     expect(calls).toHaveLength(1)
-    expect(calls[0].update.visitorId).toBe(VISITOR_ID)
+    expect(calls[0]?.update.visitorId).toBe(VISITOR_ID)
   })
 
   it('已存行的指纹与 body 不一致 ⇒ 40099，且**不写库**', async () => {
@@ -108,7 +108,7 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
     await service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM)
 
     expect(calls).toHaveLength(1)
-    expect(calls[0].filter).toEqual({ deviceId: DEVICE_ID })
+    expect(calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
   })
 
   it('请求体夹带的 deviceId 被丢弃（写集里的 deviceId 恒等于入参）', async () => {
@@ -121,7 +121,7 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
       EM,
     )
 
-    expect(calls[0].update.deviceId).toBe(DEVICE_ID)
+    expect(calls[0]?.update.deviceId).toBe(DEVICE_ID)
   })
 
   it('auth=false 的显式清零仍然生效（P2-31 语义不受影响）', async () => {
@@ -129,7 +129,7 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
 
     await service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, auth: false }, EM)
 
-    expect(calls[0].update.userId).toBeNull()
+    expect(calls[0]?.update.userId).toBeNull()
   })
 
   it('行查不到（repo 返回 null）⇒ 返回 false，不抛', async () => {

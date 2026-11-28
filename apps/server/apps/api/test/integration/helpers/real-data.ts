@@ -124,7 +124,7 @@ async function dumpTable(source: DataSource, table: DumpTable, file: string): Pr
         count++
       }
       const lastRow = rows[rows.length - 1]
-      last = table.pk.map((column) => lastRow[column])
+      last = table.pk.map((column) => lastRow?.[column])
       if (rows.length < PAGE_SIZE) {
         break
       }

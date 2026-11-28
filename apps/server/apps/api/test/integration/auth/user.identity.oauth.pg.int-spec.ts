@@ -44,8 +44,8 @@ function uuidV5Reference(name: string, namespace: string): string {
   const ns = Buffer.from(namespace.replaceAll('-', ''), 'hex')
   const hash = createHash('sha1').update(ns).update(name, 'utf8').digest()
   const bytes = Buffer.from(hash.subarray(0, 16))
-  bytes[6] = (bytes[6] & 0x0f) | 0x50
-  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  bytes.writeUInt8((bytes.readUInt8(6) & 0x0f) | 0x50, 6)
+  bytes.writeUInt8((bytes.readUInt8(8) & 0x3f) | 0x80, 8)
   const hex = bytes.toString('hex')
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
@@ -79,7 +79,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
       `SELECT count(*)::int AS c FROM ${table} WHERE ${where}`,
       params,
     )
-    return rows[0].c
+    return rows[0]?.c
   }
 
   async function insertPgUser(userName?: string): Promise<string> {
@@ -87,7 +87,9 @@ describe('B7a user / identity / oauth (on real PG)', () => {
       'INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id',
       [userName ?? null],
     )
-    return rows[0].id
+    const [row] = rows
+    if (!row) throw new Error('sys_user 应已插入')
+    return row.id
   }
 
   beforeAll(async () => {
@@ -208,7 +210,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
       expect(read.roles.sort()).toEqual([roleAId, roleBId].sort())
       expect(read.roles_list).toHaveLength(2)
       expect(read.roles_list.map((i) => i.id).sort()).toEqual([roleAId, roleBId].sort())
-      expect(read.roles_list[0].roleName).toBeTruthy()
+      expect(read.roles_list[0]?.roleName).toBeTruthy()
       expect(read.roles_count).toBe(2)
 
       await expect(userCrudService.read(randomUUID())).rejects.toThrow()
@@ -243,8 +245,8 @@ describe('B7a user / identity / oauth (on real PG)', () => {
         page: { page: 1, pageSize: 10 },
       } as never)
       expect(res.total).toBe(1)
-      expect(res.data[0].id).toBe(created.id)
-      expect(res.data[0].roles_count).toBe(1)
+      expect(res.data[0]?.id).toBe(created.id)
+      expect(res.data[0]?.roles_count).toBe(1)
 
       const miss = await userCrudService.list({
         filters: [{ field: 'userName', op: 'like', value: 'atlantis-b7a' }],
@@ -274,7 +276,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
         'SELECT count(*)::int AS c FROM sys_deleted WHERE model_name = $1 AND deleted_id = $2',
         ['SysUser', created.id],
       )
-      expect(deletedRows[0].c).toBe(1)
+      expect(deletedRows[0]?.c).toBe(1)
     })
 
     itSystem('identity 随 user 删除 CASCADE（FK → sys_user ON DELETE CASCADE）', async () => {

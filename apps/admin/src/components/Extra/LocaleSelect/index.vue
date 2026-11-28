@@ -24,7 +24,7 @@ const loading = ref(false)
 const show = ref(false)
 
 const options = computed(() =>
-  Object.entries<any>(messages.value[`${locale.value}`])
+  Object.entries<any>(messages.value[`${locale.value}`] ?? {})
     .map(([k, v]) => {
       if (!prefix || k.startsWith(prefix!) || extra.includes(k)) return { value: k, label: v }
 

@@ -75,7 +75,7 @@ export const formItemUtils = {
    * @description get dynamic component from componentMap
    */
   getTargetComponent<T>(item: SchemaItem<T>) {
-    return componentMap.get(item?.type.split(':')[1])
+    return componentMap.get(item?.type.split(':')[1] ?? '')
   },
 
   /**
@@ -230,11 +230,11 @@ export function generateBaseRules<T>(
     const baseRule = mergedRules[key]
 
     if (baseRule) {
-      // 如果基础规则存在,合并规则数组
-      mergedRules[key] = Array.isArray(baseRule)
-        ? [...baseRule, ...(Array.isArray(customRule) ? customRule : [customRule])]
-        : [baseRule, ...(Array.isArray(customRule) ? customRule : [customRule])]
-    } else {
+      // 如果基础规则存在,合并规则数组（customRule 为显式 undefined 时不进数组）
+      const custom =
+        customRule === undefined ? [] : Array.isArray(customRule) ? customRule : [customRule]
+      mergedRules[key] = Array.isArray(baseRule) ? [...baseRule, ...custom] : [baseRule, ...custom]
+    } else if (customRule !== undefined) {
       // 如果基础规则不存在,直接使用自定义规则
       mergedRules[key] = customRule
     }

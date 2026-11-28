@@ -152,7 +152,7 @@ async function generateBuildIconOfficalBundle(
   const officialMap: Record<string, string[]> = Object.create(null) // prefix -> names
 
   iconArr.forEach((icon) => {
-    const [prefix, name] = icon.split(':')
+    const [prefix = '', name] = icon.split(':')
     if (!name) return // Fault tolerance
     if (prefix === customPrefix) {
       customNames.push(name)

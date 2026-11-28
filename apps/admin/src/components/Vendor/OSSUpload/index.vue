@@ -85,7 +85,8 @@ function onCustomRequest({
       const index = fileList.value!.findIndex((i) => i.id === id)
 
       // replace url
-      if (index !== -1) fileList.value![index].url = AliOSSClient.instance.getFullUrl(_value)
+      const target = index === -1 ? undefined : fileList.value?.[index]
+      if (target) target.url = AliOSSClient.instance.getFullUrl(_value)
 
       value.value = fileList.value
         ?.filter((i) => i.status === 'finished')

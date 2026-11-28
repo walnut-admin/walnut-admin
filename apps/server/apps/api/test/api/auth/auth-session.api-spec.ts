@@ -80,7 +80,7 @@ async function expectKeyGone(api: WalnutApiClient, key: string, timeoutMs = 5000
 
 /** 从 JWT（AT/RT）第二段解 payload（base64url，无验签 —— 测试侧只读 sid/jti） */
 function decodeJwtPayload(token: string): Record<string, unknown> {
-  const payloadPart = token.split('.')[1]
+  const payloadPart = token.split('.')[1] ?? ''
   return JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as Record<
     string,
     unknown
@@ -94,7 +94,7 @@ function decodeSignedJti(setCookies: string[] | undefined): string | null {
     return null
   }
   // res.cookie 对值做 encodeURIComponent（`s:` → `s%3A`），先解码再剥签名前缀/后缀
-  const value = decodeURIComponent(raw.split(';')[0].slice('__Host-RT_JTI='.length))
+  const value = decodeURIComponent((raw.split(';')[0] ?? '').slice('__Host-RT_JTI='.length))
   return value.replace(/^s:/, '').replace(/\.[^.]+$/, '')
 }
 
@@ -226,7 +226,8 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
       [fixture!.userId, api.deviceId],
     )
     expect(rowsBefore).toHaveLength(1)
-    const before = rowsBefore[0]
+    const [before] = rowsBefore
+    if (!before) throw new Error('轮换前应有一行 RT')
     expect(before.revoked).toBe(false)
 
     // 留存轮换前的 signed RT_JTI cookie（签名绑定 jti 值，无法事后伪造）—— 顺序重放用例复用
@@ -285,7 +286,7 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
       'SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND revoked = true',
       [fixture!.userId, api.deviceId],
     )
-    expect(revokedRows[0].c).toBe(1)
+    expect(revokedRows[0]?.c).toBe(1)
 
     // 留存现役新 jti 的 signed cookie（重放后还原 jar 用）
     const currentCookie = api.getCookie(WalnutAdminConstCookieKeys.RT_JTI)!
@@ -303,7 +304,7 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
       'SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2',
       [fixture!.userId, api.deviceId],
     )
-    expect(rows[0].c).toBe(2)
+    expect(rows[0]?.c).toBe(2)
 
     // jar 还原为现役新 jti 的 signed cookie，续期正常（第三轮：旧行再撤、再插新行）
     api.setCookie(WalnutAdminConstCookieKeys.RT_JTI, currentCookie)
@@ -337,7 +338,7 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
       `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixture!.userId}:${api.deviceId}`,
       `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture!.userId}:${api.deviceId}`,
       `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${fixture!.userId}:${api.deviceId}:${sessionKey}`,
-    ]
+    ] as const
     // 前置自证：三键在场（permissions 刚查过 / MFA 种过 / 会话键登录时建）
     for (const key of keysToClear) {
       expect(await api.hasWalnutCacheKey(key)).toBe(true)

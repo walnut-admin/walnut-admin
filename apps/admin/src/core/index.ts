@@ -66,8 +66,10 @@ export async function AppCoreFn1() {
   })
 
   // set root redirect since we do not prepare root page
-  rootRoute.redirect = {
-    name: appStoreMenu.getIndexMenuName,
+  if (rootRoute) {
+    rootRoute.redirect = {
+      name: appStoreMenu.getIndexMenuName,
+    }
   }
 
   return true

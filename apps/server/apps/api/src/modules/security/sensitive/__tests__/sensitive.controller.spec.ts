@@ -80,15 +80,16 @@ describe('security/sensitive swagger 声明（F-07）', () => {
   })
 
   it('200 响应是项目壳 + SecuritySensitiveCheckResponseDTO（handler 本就 plainToInstance 它）', () => {
-    const operation = document.paths['/security/sensitive/check'].get!
+    const operation = document.paths['/security/sensitive/check']?.get
+    if (!operation) throw new Error('该端点应已在 document.paths 里')
 
     expect(operation.summary).toBe('Check verification status for a security level')
 
     const responses = operation.responses as Record<string, ResponseObject>
     expect(Object.keys(responses)).toEqual(['200'])
 
-    const responseSchema = responses['200'].content?.['application/json']?.schema as SchemaObject
-    const properties = (responseSchema.allOf as SchemaObject[])[0].properties as Record<
+    const responseSchema = responses['200']?.content?.['application/json']?.schema as SchemaObject
+    const properties = (responseSchema.allOf as SchemaObject[])[0]?.properties as Record<
       string,
       SchemaObject
     >
@@ -100,6 +101,7 @@ describe('security/sensitive swagger 声明（F-07）', () => {
   })
 
   it('该端点仍是登录态（F-08 的 bearer 声明同时生效）', () => {
-    expect(document.paths['/security/sensitive/check'].get!.security).toEqual([{ bearer: [] }])
+    const operation = document.paths['/security/sensitive/check']?.get
+    expect(operation?.security).toEqual([{ bearer: [] }])
   })
 })

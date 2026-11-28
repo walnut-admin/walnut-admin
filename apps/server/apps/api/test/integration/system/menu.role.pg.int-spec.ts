@@ -205,13 +205,13 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
         'SELECT count(*)::int AS c FROM sys_menu WHERE id = $1',
         [created.id],
       )
-      expect(gone[0].c).toBe(0)
+      expect(gone[0]?.c).toBe(0)
 
       const snapshot = await pgDataSource.query<Array<{ c: number }>>(
         'SELECT count(*)::int AS c FROM sys_deleted WHERE model_name = $1 AND deleted_id = $2',
         ['SysMenu', created.id],
       )
-      expect(snapshot[0].c).toBe(1)
+      expect(snapshot[0]?.c).toBe(1)
     })
 
     it('pid 自引用 FK RESTRICT：存在子节点时删除父节点被拒（防误删静默扩面）', async () => {
@@ -233,10 +233,12 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
         filters: [{ field: 'name', op: 'like', value: name }],
       } as never)
       expect(res.total).toBe(1)
-      expect(res.data[0].name).toBe(name)
-      expect(res.data[0].order).toBe(5)
+      expect(res.data[0]?.name).toBe(name)
+      expect(res.data[0]?.order).toBe(5)
 
-      const meta = assembleSysMenuMeta(res.data[0])
+      const [menuRow] = res.data
+      if (!menuRow) throw new Error('list 应有一行')
+      const meta = assembleSysMenuMeta(menuRow)
       expect(meta.order).toBe(5)
       expect(meta.transition).toBe('fade')
     })
@@ -250,7 +252,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
       expect(treeRoot).toBeDefined()
 
       const branch = await menuService.create({
-        pid: treeRoot.id,
+        pid: treeRoot?.id,
         type: 'catalog',
         name: uniqueName('b5-tree-root'),
         meta: { order: 1 } as IWalnutAdminMenuMeta,
@@ -308,7 +310,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
       // menuActiveNamesOptions 只收 type=menu
       const options = res.menuActiveNamesOptions.filter((i) => i.title === 'b5.tree.menu')
       expect(options).toHaveLength(1)
-      expect(options[0].name).toBe(menuChild.name)
+      expect(options[0]?.name).toBe(menuChild.name)
     })
   })
 
@@ -332,7 +334,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
         'SELECT count(*)::int AS c FROM sys_role_menu WHERE role_id = $1',
         [created.id],
       )
-      expect(junction[0].c).toBe(2)
+      expect(junction[0]?.c).toBe(2)
 
       const noMenus = await roleService.create(rolePayload({ roleName: uniqueName('b5-role') }))
       expect(noMenus.menus).toEqual([])
@@ -380,7 +382,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
         'SELECT count(*)::int AS c FROM sys_role_menu WHERE role_id = $1',
         [role.id],
       )
-      expect(stillOne[0].c).toBe(1)
+      expect(stillOne[0]?.c).toBe(1)
     })
 
     it('read：usersCount 计数子查询 + menus 读出', async () => {
@@ -408,8 +410,10 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
          SELECT id FROM sys_role WHERE role_name = 'root'
          LIMIT 1`,
       )
+      const [rootRow] = rootRows
+      if (!rootRow) throw new Error('root 角色应存在')
       await expect(
-        roleService.update(rootRows[0].id, {
+        roleService.update(rootRow.id, {
           roleName: 'root',
           description: 'x',
           order: null as unknown as number,
@@ -448,17 +452,17 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
       const roles = await roleRepoService.findRolesWithPopulatedMenus([role.id])
 
       expect(roles).toHaveLength(1)
-      expect(roles[0].roleName).toBe(role.roleName)
-      expect(roles[0].menus.sort()).toEqual([visible.id, hidden.id].sort())
+      expect(roles[0]?.roleName).toBe(role.roleName)
+      expect(roles[0]?.menus.sort()).toEqual([visible.id, hidden.id].sort())
 
       // match { 'meta.status': true } → status=false 的菜单不进 populate
-      expect(roles[0].menusList).toHaveLength(1)
-      const menu = roles[0].menusList[0]
-      expect(menu.id).toBe(visible.id)
+      expect(roles[0]?.menusList).toHaveLength(1)
+      const menu = roles[0]?.menusList[0]
+      expect(menu?.id).toBe(visible.id)
       // meta 组装回对象且逐字段保真
-      expect(menu.meta.permission).toBe('b5:pop:read')
-      expect(menu.meta.order).toBe(2)
-      expect(menu.meta.transition).toBe('fade')
+      expect(menu?.meta.permission).toBe('b5:pop:read')
+      expect(menu?.meta.order).toBe(2)
+      expect(menu?.meta.transition).toBe('fade')
     })
 
     it('list：usersCount 并回列表行（Mongo 版 $lookup/$size 出参字段）', async () => {
@@ -469,7 +473,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
         filters: [{ field: 'roleName', op: 'like', value: roleName }],
       } as never)
       expect(res.total).toBe(1)
-      expect(res.data[0].usersCount).toBe(0)
+      expect(res.data[0]?.usersCount).toBe(0)
     })
   })
 
@@ -480,7 +484,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
       expect(treeRoot).toBeDefined()
 
       const permMenu = await menuService.create({
-        pid: treeRoot.id,
+        pid: treeRoot?.id,
         type: 'menu',
         name: uniqueName('b5-perm'),
         meta: {

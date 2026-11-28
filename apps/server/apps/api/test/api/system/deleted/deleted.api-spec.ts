@@ -202,9 +202,9 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
     expectOk(listRes, 'deleted list filtered')
     const list = bodyOf<DeletedListData>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].deletedId).toBe(demo.id)
+    expect(list.data[0]?.deletedId).toBe(demo.id)
     // list 出参不带 content（DTO Safe 层剔除）
-    expect(list.data[0].content).toBeUndefined()
+    expect(list.data[0]?.content).toBeUndefined()
   })
 
   it('recoverMine：属主恢复自己删的行 → 原行回来 + sys_deleted 行同事务消失', async () => {
@@ -229,7 +229,7 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
       'SELECT count(*)::int AS c FROM sys_deleted WHERE id = $1',
       [snapshot.id],
     )
-    expect(remainRows[0].c).toBe(0)
+    expect(remainRows[0]?.c).toBe(0)
     deletedDemoIds.pop()
   })
 
@@ -249,7 +249,7 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
       'SELECT count(*)::int AS c FROM sys_deleted WHERE id = $1',
       [snapshot.id],
     )
-    expect(remainRows[0].c).toBe(1)
+    expect(remainRows[0]?.c).toBe(1)
   })
 
   it('P3-21：me/recover 走 system:deleted:recover:mine —— 非 root 只有 recover:mine 可恢复自己删的行，只有管理端 recover 被拒 40105', async () => {
@@ -272,7 +272,7 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
       [demo.id],
     )
     expect(snapshotRows).toHaveLength(1)
-    const snapshotId = snapshotRows[0].id
+    const snapshotId = snapshotRows[0]?.id
 
     // 用户 B（只有管理端 system:deleted:recover）→ 新权限点不命中，40105（权限点已解耦）
     const deniedRes = await manageOnlyUser!.root(
@@ -301,7 +301,7 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
       'SELECT count(*)::int AS c FROM sys_deleted WHERE id = $1',
       [snapshotId],
     )
-    expect(remainRows[0].c).toBe(0)
+    expect(remainRows[0]?.c).toBe(0)
   })
 
   it('recover（管理端）→ 恢复成功；deletedId 不匹配 → 40000 recoverFail', async () => {
@@ -340,7 +340,7 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
       'SELECT count(*)::int AS c FROM sys_deleted WHERE id = $1',
       [snapshot.id],
     )
-    expect(remainRows[0].c).toBe(0)
+    expect(remainRows[0]?.c).toBe(0)
 
     // 原行不回来
     const goneRes = await api.root('GET', api.apiPath(`/app/demo/${demo.id}`))
@@ -421,7 +421,7 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
       'SELECT count(*)::int AS c FROM sys_user WHERE id = $1',
       [created.id],
     )
-    expect(userRows[0].c).toBe(1)
+    expect(userRows[0]?.c).toBe(1)
 
     // 外围行联动恢复（identity 的密文 value 完整带回 —— 登录凭据可用）
     const identityRows: Array<{ value: string; masked_value: string }> =
@@ -430,14 +430,14 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
         [created.id],
       )
     expect(identityRows).toHaveLength(1)
-    expect(identityRows[0].value).toBe('cipher-value-p2-18')
-    expect(identityRows[0].masked_value).toBe('***')
+    expect(identityRows[0]?.value).toBe('cipher-value-p2-18')
+    expect(identityRows[0]?.masked_value).toBe('***')
 
     const preferenceRows: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_user_preference WHERE user_id = $1',
       [created.id],
     )
-    expect(preferenceRows[0].c).toBe(1)
+    expect(preferenceRows[0]?.c).toBe(1)
 
     // P2-22：oauth 绑定联动恢复（provider / providerId 原样）
     const oauthRows: Array<{ provider: string; provider_id: string; status: boolean }> =
@@ -446,15 +446,15 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
         [created.id],
       )
     expect(oauthRows).toHaveLength(1)
-    expect(oauthRows[0].provider).toBe('github')
-    expect(oauthRows[0].provider_id).toBe(providerId)
-    expect(oauthRows[0].status).toBe(true)
+    expect(oauthRows[0]?.provider).toBe('github')
+    expect(oauthRows[0]?.provider_id).toBe(providerId)
+    expect(oauthRows[0]?.status).toBe(true)
 
     // 外围快照已消费（不再留在回收站）
     const remainRows: Array<{ c: number }> = await api.pgDataSource.query(
       `SELECT count(*)::int AS c FROM sys_deleted WHERE content ->> 'userId' = $1`,
       [created.id],
     )
-    expect(remainRows[0].c).toBe(0)
+    expect(remainRows[0]?.c).toBe(0)
   })
 })

@@ -37,7 +37,7 @@ async function calculatePasswordStrength(password: string | null | undefined) {
     const result = await zxcvbnAsync(password)
     const score = result?.score ?? 0
 
-    status.value = statusTable[score]
+    status.value = statusTable[score] ?? 'success'
     percentage.value = (score + 1) * 20
   } catch (error) {
     console.error('Password strength calculation failed:', error)

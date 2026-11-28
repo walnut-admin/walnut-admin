@@ -123,11 +123,11 @@ export function maskIdentityValue(type: string, value: string): string {
   }
 
   if (type === 'emailAddress') {
-    const [local, domain] = value.split('@')
+    const [local = '', domain = ''] = value.split('@')
     if (local.length <= 2) {
       return `*@${domain}`
     }
-    return `${local[0]}${'*'.repeat(local.length - 2)}${local.at(-1)}@${domain}`
+    return `${local.charAt(0)}${'*'.repeat(local.length - 2)}${local.charAt(local.length - 1)}@${domain}`
   }
 
   if (type === 'idCard') {

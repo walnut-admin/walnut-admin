@@ -392,7 +392,7 @@ export class WalnutApiClient {
       return
     }
     for (const raw of setCookies) {
-      const [pair] = raw.split(';')
+      const [pair = ''] = raw.split(';')
       const eq = pair.indexOf('=')
       if (eq > 0) {
         this.cookies.set(pair.slice(0, eq), pair.slice(eq + 1))

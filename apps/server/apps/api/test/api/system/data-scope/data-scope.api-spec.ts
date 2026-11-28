@@ -186,7 +186,7 @@ describe('数据权限二期：app_demo 行级 scope（SELF / ALL / 部门系默
       'INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id',
       [`ds-member-${seed8}`],
     )
-    memberId = memberRows[0].id
+    memberId = memberRows[0]?.id ?? ''
     await rootApi.pgDataSource.query(
       'INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)',
       [memberId, userC.mainRoleId],
@@ -196,7 +196,7 @@ describe('数据权限二期：app_demo 行级 scope（SELF / ALL / 部门系默
       'SELECT role_name FROM sys_role WHERE id = $1',
       [userC.mainRoleId],
     )
-    memberRoleName = roleRows[0].role_name
+    memberRoleName = roleRows[0]?.role_name ?? ''
 
     await loginAs(rootApi, rootFixture)
     await loginAs(apiA, userA)
@@ -260,7 +260,7 @@ describe('数据权限二期：app_demo 行级 scope（SELF / ALL / 部门系默
       [rowA],
     )
 
-    expect(rows[0].created_by).toBe(userA.userId)
+    expect(rows[0]?.created_by).toBe(userA.userId)
   })
 
   it('self：A 的 list 只见自己的行；B/C/member 的行不可见', async () => {
@@ -339,10 +339,10 @@ describe('数据权限二期：app_demo 行级 scope（SELF / ALL / 部门系默
       'PUT',
       rootApi.apiPath(`/system/role/${userA.mainRoleId}`),
       {
-        roleName: role.role_name,
-        description: role.description ?? '',
-        order: role.sort_order ?? 0,
-        status: role.status,
+        roleName: role?.role_name,
+        description: role?.description ?? '',
+        order: role?.sort_order ?? 0,
+        status: role?.status,
         dataScope: WalnutAdminConstDataScope.ALL,
       },
     )

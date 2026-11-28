@@ -101,6 +101,7 @@ function normalizeTableRows(lines: string[]): string[] {
   const result: string[] = []
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
+    if (line === undefined) continue
     const trimmed = line.trim()
     if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
       const prev = result[result.length - 1] || ''
@@ -150,7 +151,7 @@ export function splitMarkdown(
     segments.push({
       type: 'code',
       language: match[1] || undefined,
-      code: match[2],
+      code: match[2] ?? '',
     })
     lastIndex = match.index! + match[0].length
   }

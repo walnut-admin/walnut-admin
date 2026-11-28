@@ -68,6 +68,7 @@ export const usePanelState = createGlobalState(() => {
     if (transitioning.value) return
     const idx = PANEL_MODES.indexOf(aiPrefs.value.panelMode)
     const next = PANEL_MODES[(idx + 1) % PANEL_MODES.length]
+    if (!next) return
     const involvesAside = isContentAside.value || next === 'content-aside'
 
     if (involvesAside && document.startViewTransition) {

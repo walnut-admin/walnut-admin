@@ -163,7 +163,7 @@ function writeSeedEnv(): void {
   const parsed = parseEnvFile(readFileSync(E2E_ENV_FILE, 'utf8'))
   if (
     parsed.DATABASE_PG_NAME !== E2E_PG_DB ||
-    Number.parseInt(parsed.DATABASE_PG_PORT) !== E2E_PG_PORT
+    Number.parseInt(parsed.DATABASE_PG_PORT ?? '') !== E2E_PG_PORT
   ) {
     throw new Error('生成的 seed env 指向了非 E2E 库 —— 覆盖失败，拒绝继续')
   }

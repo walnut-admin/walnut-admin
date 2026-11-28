@@ -79,21 +79,19 @@ export class SysUserMfaSharedService {
    * @description used for when mfa-required, get current user MFA verified status
    */
   async getCurrentUserMfaSetupStatus(userId: string, deviceId: string, em?: EntityManager) {
-    const result: AuthMfaStatusDTO[] = [
-      {
-        type: 'totp',
-        enabled: false,
-      },
-      {
-        type: 'webauthn',
-        enabled: false,
-      },
-    ]
+    const totpStatus: AuthMfaStatusDTO = {
+      type: 'totp',
+      enabled: false,
+    }
+    const webauthnStatus: AuthMfaStatusDTO = {
+      type: 'webauthn',
+      enabled: false,
+    }
 
     const totpRecords = await this.sysUserMfaRepoService.findActiveTotpByUserId(userId, em)
 
     if (totpRecords) {
-      result[0].enabled = true
+      totpStatus.enabled = true
     }
 
     const webauthnRecords = await this.sysUserMfaRepoService.findWebauthnByUserIdAndDeviceId(
@@ -103,10 +101,10 @@ export class SysUserMfaSharedService {
     )
 
     if (webauthnRecords) {
-      result[1].enabled = true
+      webauthnStatus.enabled = true
     }
 
-    return result
+    return [totpStatus, webauthnStatus]
   }
 
   /**

@@ -21,7 +21,7 @@ export function useActionWatcher() {
       const msgs = messages.value
       if (msgs.length === 0) return null
       const last = msgs[msgs.length - 1]
-      if (last.role !== 'assistant' || !last.businessContent) return null
+      if (!last || last.role !== 'assistant' || !last.businessContent) return null
       if (last.businessContent.category !== 'action') return null
       return { msg: last, bc: last.businessContent }
     },

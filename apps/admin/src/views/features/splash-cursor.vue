@@ -312,7 +312,7 @@ onMounted(() => {
       if (!gl) return
 
       let hash = 0
-      for (let i = 0; i < keywords.length; i++) hash += hashCode(keywords[i])
+      for (const keyword of keywords) hash += hashCode(keyword)
 
       let program = this.programs[hash]
       if (!program) {
@@ -383,6 +383,20 @@ onMounted(() => {
     }
 
     return uniforms
+  }
+
+  /**
+   * 取 uniform 位置。
+   *
+   * 位置表是索引签名（键取自运行期 ACTIVE_UNIFORMS），索引访问的类型是
+   * `WebGLUniformLocation | null | undefined`；GL 的 uniform* 只接受前两种。
+   * 键不存在 ⇒ 传 null（GL 的 no-op 语义），比把 undefined 漏进去更诚实。
+   */
+  function uniformOf(
+    program: { uniforms: { [key: string]: WebGLUniformLocation | null } } | null,
+    name: string,
+  ): WebGLUniformLocation | null {
+    return program?.uniforms[name] ?? null
   }
 
   function compileShader(type: number, source: string, keywords?: string[]): WebGLShader {
@@ -919,7 +933,7 @@ onMounted(() => {
     if (!copyProgram) return newFBO
 
     copyProgram.bind()
-    gl?.uniform1i(copyProgram.uniforms.uTexture, target.attach(0))
+    gl?.uniform1i(uniformOf(copyProgram, 'uTexture'), target.attach(0))
     blit(newFBO)
     return newFBO
   }
@@ -1015,40 +1029,44 @@ onMounted(() => {
 
     // Curl
     curlProgram?.bind()
-    gl.uniform2f(curlProgram?.uniforms.texelSize, velocity.texelSizeX, velocity.texelSizeY)
-    gl.uniform1i(curlProgram?.uniforms.uVelocity, velocity.read.attach(0))
+    gl.uniform2f(uniformOf(curlProgram, 'texelSize'), velocity.texelSizeX, velocity.texelSizeY)
+    gl.uniform1i(uniformOf(curlProgram, 'uVelocity'), velocity.read.attach(0))
     blit(curl)
 
     // Vorticity
     vorticityProgram?.bind()
-    gl.uniform2f(vorticityProgram?.uniforms.texelSize, velocity.texelSizeX, velocity.texelSizeY)
-    gl.uniform1i(vorticityProgram?.uniforms.uVelocity, velocity.read.attach(0))
-    gl.uniform1i(vorticityProgram?.uniforms.uCurl, curl?.attach(1) ?? 0)
-    gl.uniform1f(vorticityProgram?.uniforms.curl, config.CURL)
-    gl.uniform1f(vorticityProgram?.uniforms.dt, dt)
+    gl.uniform2f(uniformOf(vorticityProgram, 'texelSize'), velocity.texelSizeX, velocity.texelSizeY)
+    gl.uniform1i(uniformOf(vorticityProgram, 'uVelocity'), velocity.read.attach(0))
+    gl.uniform1i(uniformOf(vorticityProgram, 'uCurl'), curl?.attach(1) ?? 0)
+    gl.uniform1f(uniformOf(vorticityProgram, 'curl'), config.CURL)
+    gl.uniform1f(uniformOf(vorticityProgram, 'dt'), dt)
     blit(velocity.write)
     velocity.swap()
 
     // Divergence
     divergenceProgram?.bind()
-    gl.uniform2f(divergenceProgram?.uniforms.texelSize, velocity.texelSizeX, velocity.texelSizeY)
-    gl.uniform1i(divergenceProgram?.uniforms.uVelocity, velocity.read.attach(0))
+    gl.uniform2f(
+      uniformOf(divergenceProgram, 'texelSize'),
+      velocity.texelSizeX,
+      velocity.texelSizeY,
+    )
+    gl.uniform1i(uniformOf(divergenceProgram, 'uVelocity'), velocity.read.attach(0))
     blit(divergence)
 
     // Clear pressure
     clearProgram?.bind()
-    gl.uniform1i(clearProgram?.uniforms.uTexture, pressure.read.attach(0))
-    gl.uniform1f(clearProgram?.uniforms.value, config.PRESSURE)
+    gl.uniform1i(uniformOf(clearProgram, 'uTexture'), pressure.read.attach(0))
+    gl.uniform1f(uniformOf(clearProgram, 'value'), config.PRESSURE)
     blit(pressure.write)
     pressure.swap()
 
     // Pressure
     pressureProgram?.bind()
-    gl.uniform2f(pressureProgram?.uniforms.texelSize, velocity.texelSizeX, velocity.texelSizeY)
-    gl.uniform1i(pressureProgram?.uniforms.uDivergence, divergence.attach(0))
+    gl.uniform2f(uniformOf(pressureProgram, 'texelSize'), velocity.texelSizeX, velocity.texelSizeY)
+    gl.uniform1i(uniformOf(pressureProgram, 'uDivergence'), divergence.attach(0))
 
     for (let i = 0; i < config.PRESSURE_ITERATIONS; i++) {
-      gl.uniform1i(pressureProgram?.uniforms.uPressure, pressure.read.attach(1))
+      gl.uniform1i(uniformOf(pressureProgram, 'uPressure'), pressure.read.attach(1))
       blit(pressure.write)
       pressure.swap()
     }
@@ -1056,42 +1074,42 @@ onMounted(() => {
     // Gradient Subtract
     gradienSubtractProgram?.bind()
     gl.uniform2f(
-      gradienSubtractProgram?.uniforms.texelSize,
+      uniformOf(gradienSubtractProgram, 'texelSize'),
       velocity.texelSizeX,
       velocity.texelSizeY,
     )
-    gl.uniform1i(gradienSubtractProgram?.uniforms.uPressure, pressure.read.attach(0))
-    gl.uniform1i(gradienSubtractProgram?.uniforms.uVelocity, velocity.read.attach(1))
+    gl.uniform1i(uniformOf(gradienSubtractProgram, 'uPressure'), pressure.read.attach(0))
+    gl.uniform1i(uniformOf(gradienSubtractProgram, 'uVelocity'), velocity.read.attach(1))
     blit(velocity.write)
     velocity.swap()
 
     // Advection
     advectionProgram?.bind()
-    gl.uniform2f(advectionProgram?.uniforms.texelSize, velocity.texelSizeX, velocity.texelSizeY)
+    gl.uniform2f(uniformOf(advectionProgram, 'texelSize'), velocity.texelSizeX, velocity.texelSizeY)
 
     if (!ext.supportLinearFiltering) {
       gl.uniform2f(
-        advectionProgram?.uniforms.dyeTexelSize,
+        uniformOf(advectionProgram, 'dyeTexelSize'),
         velocity.texelSizeX,
         velocity.texelSizeY,
       )
     }
 
     const velocityId = velocity.read.attach(0)
-    gl.uniform1i(advectionProgram?.uniforms.uVelocity, velocityId)
-    gl.uniform1i(advectionProgram?.uniforms.uSource, velocityId)
-    gl.uniform1f(advectionProgram?.uniforms.dt, dt)
-    gl.uniform1f(advectionProgram?.uniforms.dissipation, config.VELOCITY_DISSIPATION)
+    gl.uniform1i(uniformOf(advectionProgram, 'uVelocity'), velocityId)
+    gl.uniform1i(uniformOf(advectionProgram, 'uSource'), velocityId)
+    gl.uniform1f(uniformOf(advectionProgram, 'dt'), dt)
+    gl.uniform1f(uniformOf(advectionProgram, 'dissipation'), config.VELOCITY_DISSIPATION)
     blit(velocity.write)
     velocity.swap()
 
     if (!ext.supportLinearFiltering) {
-      gl.uniform2f(advectionProgram?.uniforms.dyeTexelSize, dye.texelSizeX, dye.texelSizeY)
+      gl.uniform2f(uniformOf(advectionProgram, 'dyeTexelSize'), dye.texelSizeX, dye.texelSizeY)
     }
 
-    gl.uniform1i(advectionProgram?.uniforms.uVelocity, velocity.read.attach(0))
-    gl.uniform1i(advectionProgram?.uniforms.uSource, dye.read.attach(1))
-    gl.uniform1f(advectionProgram?.uniforms.dissipation, config.DENSITY_DISSIPATION)
+    gl.uniform1i(uniformOf(advectionProgram, 'uVelocity'), velocity.read.attach(0))
+    gl.uniform1i(uniformOf(advectionProgram, 'uSource'), dye.read.attach(1))
+    gl.uniform1f(uniformOf(advectionProgram, 'dissipation'), config.DENSITY_DISSIPATION)
     blit(dye.write)
     dye.swap()
   }
@@ -1113,10 +1131,10 @@ onMounted(() => {
     displayMaterial.bind()
 
     if (config.SHADING) {
-      gl?.uniform2f(displayMaterial.uniforms.texelSize, 1.0 / width, 1.0 / height)
+      gl?.uniform2f(uniformOf(displayMaterial, 'texelSize'), 1.0 / width, 1.0 / height)
     }
 
-    gl?.uniform1i(displayMaterial.uniforms.uTexture, dye.read.attach(0))
+    gl?.uniform1i(uniformOf(displayMaterial, 'uTexture'), dye.read.attach(0))
 
     blit(target)
   }
@@ -1137,16 +1155,16 @@ onMounted(() => {
     if (!splatProgram || !velocity || !dye) return
 
     splatProgram.bind()
-    gl?.uniform1i(splatProgram.uniforms.uTarget, velocity.read.attach(0))
-    gl?.uniform1f(splatProgram.uniforms.aspectRatio, canvas ? canvas.width / canvas.height : 1)
-    gl?.uniform2f(splatProgram.uniforms.point, x, y)
-    gl?.uniform3f(splatProgram.uniforms.color, dx, dy, 0.0)
-    gl?.uniform1f(splatProgram.uniforms.radius, correctRadius(config.SPLAT_RADIUS / 100.0))
+    gl?.uniform1i(uniformOf(splatProgram, 'uTarget'), velocity.read.attach(0))
+    gl?.uniform1f(uniformOf(splatProgram, 'aspectRatio'), canvas ? canvas.width / canvas.height : 1)
+    gl?.uniform2f(uniformOf(splatProgram, 'point'), x, y)
+    gl?.uniform3f(uniformOf(splatProgram, 'color'), dx, dy, 0.0)
+    gl?.uniform1f(uniformOf(splatProgram, 'radius'), correctRadius(config.SPLAT_RADIUS / 100.0))
     blit(velocity.write)
     velocity.swap()
 
-    gl?.uniform1i(splatProgram.uniforms.uTarget, dye.read.attach(0))
-    gl?.uniform3f(splatProgram.uniforms.color, color.r, color.g, color.b)
+    gl?.uniform1i(uniformOf(splatProgram, 'uTarget'), dye.read.attach(0))
+    gl?.uniform3f(uniformOf(splatProgram, 'color'), color.r, color.g, color.b)
     blit(dye.write)
     dye.swap()
   }
@@ -1301,6 +1319,7 @@ onMounted(() => {
     if (!canvas) return
 
     const pointer = pointers[0]
+    if (!pointer) return
     const posX = scaleByPixelRatio(e.clientX - canvas.getBoundingClientRect().left)
     const posY = scaleByPixelRatio(e.clientY - canvas.getBoundingClientRect().top)
 
@@ -1312,6 +1331,7 @@ onMounted(() => {
     if (!canvas) return
 
     const pointer = pointers[0]
+    if (!pointer) return
     const posX = scaleByPixelRatio(e.clientX - canvas.getBoundingClientRect().left)
     const posY = scaleByPixelRatio(e.clientY - canvas.getBoundingClientRect().top)
 
@@ -1325,6 +1345,7 @@ onMounted(() => {
     if (!canvas) return
 
     const pointer = pointers[0]
+    if (!pointer) return
     const posX = scaleByPixelRatio(e.clientX - canvas.getBoundingClientRect().left)
     const posY = scaleByPixelRatio(e.clientY - canvas.getBoundingClientRect().top)
 
@@ -1337,13 +1358,14 @@ onMounted(() => {
     e.preventDefault()
     const touches = e.targetTouches
     const pointer = pointers[0]
+    if (!pointer) return
 
-    for (let i = 0; i < touches.length; i++) {
-      const posX = scaleByPixelRatio(touches[i].clientX - canvas.getBoundingClientRect().left)
-      const posY = scaleByPixelRatio(touches[i].clientY - canvas.getBoundingClientRect().top)
+    for (const touch of Array.from(touches)) {
+      const posX = scaleByPixelRatio(touch.clientX - canvas.getBoundingClientRect().left)
+      const posY = scaleByPixelRatio(touch.clientY - canvas.getBoundingClientRect().top)
 
       updateFrame()
-      updatePointerDownData(pointer, touches[i].identifier, posX, posY)
+      updatePointerDownData(pointer, touch.identifier, posX, posY)
     }
 
     document.body.removeEventListener('touchstart', handleFirstTouchStart)
@@ -1355,12 +1377,13 @@ onMounted(() => {
     e.preventDefault()
     const touches = e.targetTouches
     const pointer = pointers[0]
+    if (!pointer) return
 
-    for (let i = 0; i < touches.length; i++) {
-      const posX = scaleByPixelRatio(touches[i].clientX - canvas.getBoundingClientRect().left)
-      const posY = scaleByPixelRatio(touches[i].clientY - canvas.getBoundingClientRect().top)
+    for (const touch of Array.from(touches)) {
+      const posX = scaleByPixelRatio(touch.clientX - canvas.getBoundingClientRect().left)
+      const posY = scaleByPixelRatio(touch.clientY - canvas.getBoundingClientRect().top)
 
-      updatePointerDownData(pointer, touches[i].identifier, posX, posY)
+      updatePointerDownData(pointer, touch.identifier, posX, posY)
     }
   }
 
@@ -1370,10 +1393,11 @@ onMounted(() => {
     e.preventDefault()
     const touches = e.targetTouches
     const pointer = pointers[0]
+    if (!pointer) return
 
-    for (let i = 0; i < touches.length; i++) {
-      const posX = scaleByPixelRatio(touches[i].clientX - canvas.getBoundingClientRect().left)
-      const posY = scaleByPixelRatio(touches[i].clientY - canvas.getBoundingClientRect().top)
+    for (const touch of Array.from(touches)) {
+      const posX = scaleByPixelRatio(touch.clientX - canvas.getBoundingClientRect().left)
+      const posY = scaleByPixelRatio(touch.clientY - canvas.getBoundingClientRect().top)
 
       updatePointerMoveData(pointer, posX, posY, pointer.color)
     }
@@ -1384,8 +1408,9 @@ onMounted(() => {
 
     const touches = e.changedTouches
     const pointer = pointers[0]
+    if (!pointer) return
 
-    for (let i = 0; i < touches.length; i++) {
+    for (const _touch of Array.from(touches)) {
       updatePointerUpData(pointer)
     }
   }

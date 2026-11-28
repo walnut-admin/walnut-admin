@@ -12,16 +12,10 @@ const now = useNow()
 
 const getTimeArr = computed(() => {
   const time = formatTime(now.value, 'HH-mm-ss')
-  const splitTime = time.split('-')
+  const [hours = '', minutes = '', seconds = ''] = time.split('-')
 
-  return [
-    Number.parseInt(splitTime[0].split('')[0]),
-    Number.parseInt(splitTime[0].split('')[1]),
-    Number.parseInt(splitTime[1].split('')[0]),
-    Number.parseInt(splitTime[1].split('')[1]),
-    Number.parseInt(splitTime[2].split('')[0]),
-    Number.parseInt(splitTime[2].split('')[1]),
-  ]
+  // HH / mm / ss 三段各自两位数字，拍平成 6 个数字下标
+  return [...hours, ...minutes, ...seconds].map((digit) => Number.parseInt(digit, 10))
 })
 </script>
 

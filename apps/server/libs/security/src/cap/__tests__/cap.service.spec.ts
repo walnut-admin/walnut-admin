@@ -86,12 +86,12 @@ describe('cap.service：ttl 按「秒」进、按 cap.js / Express 要的单位�
     await service.redeem({} as never, {} as never)
 
     expect(cookieCalls).toHaveLength(1)
-    expect(cookieCalls[0].key).toBe(WalnutAdminConstCookieKeys.CAPJS_TOKEN)
-    expect(cookieCalls[0].value).toBe('deadbeef:cafebabe')
-    expect(cookieCalls[0].options.maxAge).toBe(SEED_TTL_MS)
-    expect(cookieCalls[0].options.maxAge / 1000 / 60).toBe(60)
+    expect(cookieCalls[0]?.key).toBe(WalnutAdminConstCookieKeys.CAPJS_TOKEN)
+    expect(cookieCalls[0]?.value).toBe('deadbeef:cafebabe')
+    expect(cookieCalls[0]?.options.maxAge).toBe(SEED_TTL_MS)
+    expect((cookieCalls[0]?.options.maxAge ?? 0) / 1000 / 60).toBe(60)
     // 旧写法若把 ttl 当毫秒再乘 1000 ⇒ 3.6e9 ms（415 天）。改回去这一行必红。
-    expect(cookieCalls[0].options.maxAge).not.toBe(SEED_TTL_SECONDS * 1000 * 1000)
+    expect(cookieCalls[0]?.options.maxAge).not.toBe(SEED_TTL_SECONDS * 1000 * 1000)
 
     redeemSpy.mockRestore()
   })
@@ -163,7 +163,7 @@ describe('cap.service：ttl 按「秒」进、按 cap.js / Express 要的单位�
     service.onModuleInit()
 
     expect(warnSpy).toHaveBeenCalledTimes(1)
-    const message = warnSpy.mock.calls[0][0]
+    const message = warnSpy.mock.calls[0]?.[0]
     expect(message).toContain('.data/tokensList.json')
     expect(message).toContain('SINGLE instance')
 

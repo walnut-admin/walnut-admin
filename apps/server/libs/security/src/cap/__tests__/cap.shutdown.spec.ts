@@ -84,7 +84,7 @@ describe('cap.shutdown：把 cap.js 的进程钩子从 process 上摘下来', ()
     const cap = new CapCtor({ noFSState: true })
 
     const added = ALL_HOOK_EVENTS.filter(
-      (event) => process.listeners(event).length > before[event].length,
+      (event) => process.listeners(event).length > (before[event]?.length ?? 0),
     )
 
     expect(added.sort()).toEqual([...WALNUT_ADMIN_CAP_PROCESS_EVENTS].sort())
@@ -92,7 +92,7 @@ describe('cap.shutdown：把 cap.js 的进程钩子从 process 上摘下来', ()
     // 清场：别把裸 cap 的钩子漏给同进程的后续用例
     for (const event of ALL_HOOK_EVENTS) {
       for (const listener of process.listeners(event)) {
-        if (!before[event].includes(listener)) {
+        if (!before[event]?.includes(listener)) {
           process.removeListener(event, listener)
         }
       }

@@ -643,7 +643,7 @@ export function withPgListTiebreaker(
   }
 
   const directions = Object.values(sort)
-  const direction = directions.length > 0 ? directions[directions.length - 1] : 'DESC'
+  const direction = directions.at(-1) ?? 'DESC'
 
   return { ...sort, [primary]: direction }
 }

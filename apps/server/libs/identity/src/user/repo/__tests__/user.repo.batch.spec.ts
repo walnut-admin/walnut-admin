@@ -39,9 +39,9 @@ describe('updateMfaSetupByIds：语句装配（分块与 In() 参数）', () => 
     await expect(h.service.updateMfaSetupByIds(ids, true, h.em)).resolves.toBe(3)
 
     expect(h.update).toHaveBeenCalledTimes(3)
-    expect(h.update.mock.calls[0][0]).toEqual({ id: In(ids.slice(0, 500)) })
-    expect(h.update.mock.calls[1][0]).toEqual({ id: In(ids.slice(500, 1000)) })
-    expect(h.update.mock.calls[2][0]).toEqual({ id: In(ids.slice(1000)) })
+    expect(h.update.mock.calls[0]?.[0]).toEqual({ id: In(ids.slice(0, 500)) })
+    expect(h.update.mock.calls[1]?.[0]).toEqual({ id: In(ids.slice(500, 1000)) })
+    expect(h.update.mock.calls[2]?.[0]).toEqual({ id: In(ids.slice(1000)) })
   })
 
   it('写集只含 mfaSetup 一列，值原样透传（false 不被吞掉）', async () => {

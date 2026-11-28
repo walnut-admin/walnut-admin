@@ -124,12 +124,12 @@ describe('H1：API 级事务回滚直测（真实 HTTP 触发中途失败 → �
       'SELECT count(*)::int AS c FROM sys_role WHERE role_name = $1',
       [roleName],
     )
-    expect(roleRows[0].c).toBe(0)
+    expect(roleRows[0]?.c).toBe(0)
     const junctionRows: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_role_menu rm JOIN sys_role r ON r.id = rm.role_id WHERE r.role_name = $1',
       [roleName],
     )
-    expect(junctionRows[0].c).toBe(0)
+    expect(junctionRows[0]?.c).toBe(0)
   })
 
   it('recover 撞唯一键：原表 insert 腿失败 → 40000 recoverFail，快照行仍在、原集合零新增', async () => {
@@ -149,7 +149,7 @@ describe('H1：API 级事务回滚直测（真实 HTTP 触发中途失败 → �
       [demoA.id],
     )
     expect(snapshots).toHaveLength(1)
-    const snapshotId = snapshots[0].id
+    const snapshotId = snapshots[0]?.id
 
     // 构造唯一冲突（纯 HTTP）：A 已硬删，同 demoPhoneNumber（uq_demo_phone_number）再造
     // B 合法通过；此后 recover A 的「原表 insert 快照行」腿必撞唯一键
@@ -164,7 +164,7 @@ describe('H1：API 级事务回滚直测（真实 HTTP 触发中途失败 → �
       'SELECT demo_phone_number FROM app_demo WHERE id = $1',
       [demoB.id],
     )
-    expect(occupantRows[0].demo_phone_number).toBe(payloadA.demoPhoneNumber)
+    expect(occupantRows[0]?.demo_phone_number).toBe(payloadA.demoPhoneNumber)
 
     // HTTP recover：原表 insert 抛 23505 → 包装受控 recoverFail（40000）→ 同事务的
     // 「快照行 delete」腿被拦截器整体回滚
@@ -179,12 +179,12 @@ describe('H1：API 级事务回滚直测（真实 HTTP 触发中途失败 → �
       'SELECT count(*)::int AS c FROM sys_deleted WHERE id = $1',
       [snapshotId],
     )
-    expect(snapRows[0].c).toBe(1)
+    expect(snapRows[0]?.c).toBe(1)
     const recoveredRows: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM app_demo WHERE id = $1',
       [demoA.id],
     )
-    expect(recoveredRows[0].c).toBe(0)
+    expect(recoveredRows[0]?.c).toBe(0)
   })
 
   it('P1-19 user create：junction 腿 FK 失败（roles=[有效角色, 不存在角色]）→ 40000 且主行零残留', async () => {
@@ -195,7 +195,7 @@ describe('H1：API 级事务回滚直测（真实 HTTP 触发中途失败 → �
       'INSERT INTO sys_role (role_name) VALUES ($1) RETURNING id',
       [`rb-user-role-${seed8}`],
     )
-    const validRoleId = roleRows[0].id
+    const validRoleId = roleRows[0]?.id
 
     try {
       // 修复前 create 无 @WalnutTx：主行 save 已自动提交、junction insert 才撞
@@ -212,12 +212,12 @@ describe('H1：API 级事务回滚直测（真实 HTTP 触发中途失败 → �
         'SELECT count(*)::int AS c FROM sys_user WHERE user_name = $1',
         [userName],
       )
-      expect(userRows[0].c).toBe(0)
+      expect(userRows[0]?.c).toBe(0)
       const snapshotRows: Array<{ c: number }> = await api.pgDataSource.query(
         "SELECT count(*)::int AS c FROM sys_deleted WHERE content ->> 'userName' = $1",
         [userName],
       )
-      expect(snapshotRows[0].c).toBe(0)
+      expect(snapshotRows[0]?.c).toBe(0)
     } finally {
       await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [validRoleId])
     }
@@ -229,7 +229,7 @@ describe('H1：API 级事务回滚直测（真实 HTTP 触发中途失败 → �
       'INSERT INTO sys_role (role_name) VALUES ($1) RETURNING id',
       [`rb-user-role-keep-${seed8}`],
     )
-    const validRoleId = roleRows[0].id
+    const validRoleId = roleRows[0]?.id
 
     try {
       const createRes = await api.root('POST', api.apiPath('/system/user'), {
@@ -255,8 +255,8 @@ describe('H1：API 级事务回滚直测（真实 HTTP 触发中途失败 → �
           created.id,
         ])
       expect(rows).toHaveLength(1)
-      expect(rows[0].status).toBe(true)
-      expect(rows[0].current_role_id).toBe(validRoleId)
+      expect(rows[0]?.status).toBe(true)
+      expect(rows[0]?.current_role_id).toBe(validRoleId)
 
       // junction 仍是替换前的有效绑定（delete 腿也被回滚）
       const junctionRows: Array<{ role_id: string }> = await api.pgDataSource.query(

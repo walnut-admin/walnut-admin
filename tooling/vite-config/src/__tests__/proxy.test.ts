@@ -55,7 +55,7 @@ describe('createViteProxy', () => {
       secure: false,
       ws: true,
     })
-    expect(proxy['/api'].rewrite?.('/api/system/user')).toBe('/system/user')
+    expect(proxy['/api']?.rewrite?.('/api/system/user')).toBe('/system/user')
   })
 
   it('ws 开关打开时 target 是协议段与主机段的拼接', () => {
@@ -73,7 +73,7 @@ describe('createViteProxy', () => {
       secure: false,
       ws: true,
     })
-    expect(proxy['/ws'].rewrite?.('/ws/socket')).toBe('/socket')
+    expect(proxy['/ws']?.rewrite?.('/ws/socket')).toBe('/socket')
   })
 
   it('两个开关都打开时两条代理都在', () => {
@@ -85,7 +85,7 @@ describe('createViteProxy', () => {
     )
 
     expect(Object.keys(proxy)).toEqual(['/api', '/ws'])
-    expect(proxy['/ws'].target).toBe('wss://example.com/socket')
+    expect(proxy['/ws']?.target).toBe('wss://example.com/socket')
   })
 
   it('开关按数值判定：字符串 0 / 1 与数字等价', () => {

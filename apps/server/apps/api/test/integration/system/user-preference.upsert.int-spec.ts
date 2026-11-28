@@ -32,7 +32,9 @@ describe('SysUserPreferenceService upsert (on real PG)', () => {
       'INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id',
       [`pref-spec-${randomUUID()}`],
     )
-    return rows[0].id
+    const [row] = rows
+    if (!row) throw new Error('sys_user 应已插入')
+    return row.id
   }
 
   async function countByUserId(userId: string): Promise<number> {
@@ -40,7 +42,9 @@ describe('SysUserPreferenceService upsert (on real PG)', () => {
       'SELECT count(*)::int AS c FROM sys_user_preference WHERE user_id = $1',
       [userId],
     )
-    return rows[0].c
+    const [row] = rows
+    if (!row) throw new Error('count 查询应有一行')
+    return row.c
   }
 
   beforeAll(async () => {

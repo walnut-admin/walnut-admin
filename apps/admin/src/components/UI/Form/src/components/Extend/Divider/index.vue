@@ -27,6 +27,7 @@ function onToggle() {
     i++
   ) {
     const item = formSchemas.value[i]
+    if (!item) continue
 
     formItemIdCtx.toggleFormItemId(item, i)
   }

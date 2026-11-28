@@ -497,11 +497,10 @@ return redis.call('DEL', KEYS[1])`,
     // 使用 mget 一次性获取多个值
     const values = await this.redis.mGet(keys)
 
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i]
+    for (const [i, k] of keys.entries()) {
       const v = values[i]
 
-      if (v !== null) {
+      if (v !== null && v !== undefined) {
         try {
           result[k] = JSON.parse(v) as WalnutAdminCacheContent
         } catch (error) {

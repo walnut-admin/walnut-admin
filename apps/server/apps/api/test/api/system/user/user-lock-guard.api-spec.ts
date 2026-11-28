@@ -78,7 +78,9 @@ describe('Lock guard：SECURITY_LOCK 缓存 TTL 到期 ⇒ 回源 DB（DB 已解
       ),
     )
     expect(rows).toHaveLength(1)
-    return rows[0].locked
+    const [row] = rows
+    if (!row) throw new Error('sys_user_device 应有一行')
+    return row.locked
   }
 
   /** 直接改 DB 的锁定列（模拟「空闲到期 / 管理员直改库」—— 绕开 unlock 端点对缓存的同步写） */
@@ -90,7 +92,7 @@ describe('Lock guard：SECURITY_LOCK 缓存 TTL 到期 ⇒ 回源 DB（DB 已解
       ),
     )
     expect(rows).toHaveLength(1)
-    expect(rows[0].locked).toBe(locked)
+    expect(rows[0]?.locked).toBe(locked)
   }
 
   async function lockPreference(): Promise<{ crossDevice: boolean; idleSec: number }> {
@@ -101,7 +103,9 @@ describe('Lock guard：SECURITY_LOCK 缓存 TTL 到期 ⇒ 回源 DB（DB 已解
       ),
     )
     expect(rows).toHaveLength(1)
-    return { crossDevice: rows[0].lock_cross_device, idleSec: rows[0].lock_idle_sec }
+    const [row] = rows
+    if (!row) throw new Error('sys_user_lock 应有一行')
+    return { crossDevice: row.lock_cross_device, idleSec: row.lock_idle_sec }
   }
 
   /** 切锁屏偏好（该端点刻意**不** LockFree：锁定期间不许改偏好绕过锁屏） */

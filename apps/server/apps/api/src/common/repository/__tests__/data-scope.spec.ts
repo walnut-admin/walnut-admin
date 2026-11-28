@@ -195,7 +195,7 @@ describe('数据权限注册表（注册 = 强制过滤；未注册 = 显式豁�
     expect(employeeConfig?.deptColumn).toBe('deptId')
     expect(employeeConfig?.deptUpdatePolicy).toBeUndefined()
     expect(
-      getWalnutDataScopeEntityConfig(WALNUT_DATA_SCOPE_EXEMPT_ENTITIES[0].entity),
+      getWalnutDataScopeEntityConfig(WALNUT_DATA_SCOPE_EXEMPT_ENTITIES[0]?.entity),
     ).toBeUndefined()
   })
 

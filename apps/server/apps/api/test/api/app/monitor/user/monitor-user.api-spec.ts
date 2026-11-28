@@ -161,7 +161,9 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
       'SELECT id FROM app_monitor_user WHERE device_id = $1',
       [client.deviceId],
     )
-    return rows[0].id
+    const [row] = rows
+    if (!row) throw new Error('app_monitor_user 应已写入一行')
+    return row.id
   }
   it('state（带 AT）→ 20000，在线状态 upsert 落库（行键 = cookie deviceId，指纹仅作校验）', async () => {
     monitorIdA = await createOnlineMonitorA()
@@ -172,13 +174,13 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
       [api.deviceId],
     )
     expect(rows).toHaveLength(1)
-    expect(rows[0].user_id).toBe(fixture!.userId)
+    expect(rows[0]?.user_id).toBe(fixture!.userId)
     // 行键 = 服务端解析的 deviceId；指纹列只是首行登记（B6）
-    expect(rows[0].device_id).toBe(api.deviceId)
-    expect(rows[0].visitor_id).toBe(api.fingerprint)
-    expect(rows[0].auth).toBe(true)
-    expect(rows[0].is_left).toBe(false)
-    expect(rows[0].current_router).toBe('/dashboard')
+    expect(rows[0]?.device_id).toBe(api.deviceId)
+    expect(rows[0]?.visitor_id).toBe(api.fingerprint)
+    expect(rows[0]?.auth).toBe(true)
+    expect(rows[0]?.is_left).toBe(false)
+    expect(rows[0]?.current_router).toBe('/dashboard')
   })
 
   it('B5 收尾负对照：同一设备第二次上报**不同指纹** ⇒ 40099，已存行一个字段都不动', async () => {
@@ -205,9 +207,9 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
       [api.deviceId],
     )
     expect(rows).toHaveLength(1)
-    expect(rows[0].device_id).toBe(api.deviceId)
-    expect(rows[0].visitor_id).toBe(api.fingerprint)
-    expect(rows[0].current_router).toBe('/dashboard')
+    expect(rows[0]?.device_id).toBe(api.deviceId)
+    expect(rows[0]?.visitor_id).toBe(api.fingerprint)
+    expect(rows[0]?.current_router).toBe('/dashboard')
   })
 
   it('B6：body 里的 deviceId 不再可写（wire 白名单摘除 ⇒ 40099）', async () => {
@@ -246,10 +248,10 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
         [guest.deviceId],
       )
     expect(rows).toHaveLength(1)
-    expect(rows[0].user_id).toBeNull()
+    expect(rows[0]?.user_id).toBeNull()
     // 匿名心跳的其余字段不受影响（无 AT 也能更新 state，只是不关联用户）
-    expect(rows[0].auth).toBe(true)
-    expect(rows[0].focus).toBe(true)
+    expect(rows[0]?.auth).toBe(true)
+    expect(rows[0]?.focus).toBe(true)
   })
 
   it('read → 20000，device / user 按 ID 装回', async () => {
@@ -294,13 +296,13 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     expect(list.total).toBe(1)
     // 入参可以按指纹过滤（查询命中 1 行），但出参不回显指纹本身（P0-2）
     expect(list.data[0]).not.toHaveProperty('visitorId')
-    expect(list.data[0].userId).toBeNull()
+    expect(list.data[0]?.userId).toBeNull()
 
     const bRows: Array<{ user_id: string | null }> = await api.pgDataSource.query(
       'SELECT user_id FROM app_monitor_user WHERE device_id = $1',
       [guest.deviceId],
     )
-    expect(bRows[0].user_id).toBeNull()
+    expect(bRows[0]?.user_id).toBeNull()
   })
   it('P2-31：已登录访客上报 auth=false → user_id 清空（旧实现残留上次登录用户）', async () => {
     monitorIdA = await createOnlineMonitorA()
@@ -310,7 +312,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
       'SELECT user_id FROM app_monitor_user WHERE device_id = $1',
       [api.deviceId],
     )
-    expect(bindRows[0].user_id).toBe(fixture!.userId)
+    expect(bindRows[0]?.user_id).toBe(fixture!.userId)
 
     // 登出上报：auth=false 且不带 userId —— P2-31 前 null 被 nil 过滤丢弃，user_id 残留
     const stateOff = await api.anon(
@@ -327,8 +329,8 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
       'SELECT user_id, auth FROM app_monitor_user WHERE device_id = $1',
       [api.deviceId],
     )
-    expect(rows[0].auth).toBe(false)
-    expect(rows[0].user_id).toBeNull()
+    expect(rows[0]?.auth).toBe(false)
+    expect(rows[0]?.user_id).toBeNull()
 
     // read 不再按 user_id 装回上次登录用户
     const readRes = await api.root('GET', api.apiPath(`/app/monitor/user/${monitorIdA}`))
@@ -377,7 +379,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
         [fixture!.userId, victim.deviceId],
       )
     expect(rtRows).toHaveLength(1)
-    expect(rtRows[0].revoked).toBe(true)
+    expect(rtRows[0]?.revoked).toBe(true)
 
     // P2-12 翻转：旧 AT 立即失效（JWT validate 查会话键，P0-4）
     const victimAfterKick = await victim.root('GET', victim.apiPath('/system/user/device/list'))

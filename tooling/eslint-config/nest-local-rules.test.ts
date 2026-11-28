@@ -17,6 +17,9 @@ const tester = new RuleTester({
   languageOptions: { ecmaVersion: 2022, sourceType: 'module' },
 })
 
+const crossLibRule = localRules.rules['no-cross-lib-relative-import']
+if (!crossLibRule) throw new Error('nest-local-rules 应导出 no-cross-lib-relative-import')
+
 const libRootOf = (name: string): string => resolve(process.cwd(), 'libs', name).replace(/\\/g, '/')
 
 /** cwd 相对的 filename（RuleTester 的 context.cwd 就是本包根） */
@@ -28,7 +31,7 @@ const LIB_SERVICE_BACKSLASH = resolve(process.cwd(), LIB_SERVICE).replace(/\//g,
 
 describe('no-cross-lib-relative-import —— lib 内相对路径禁止跨 lib 逃逸', () => {
   it('正反语料（import + re-export）', () => {
-    tester.run('no-cross-lib-relative-import', localRules.rules['no-cross-lib-relative-import'], {
+    tester.run('no-cross-lib-relative-import', crossLibRule, {
       valid: [
         // 同目录 / 同 lib 内跨目录
         { code: "import { roleConst } from './role.const'", filename: LIB_SERVICE },

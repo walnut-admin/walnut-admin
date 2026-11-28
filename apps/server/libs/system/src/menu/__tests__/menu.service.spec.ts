@@ -79,7 +79,9 @@ describe('menu service update：只写调用方提供的列（真 PATCH）', () 
     await service.update('menu-1', dto)
 
     expect(repo.updateCalls).toHaveLength(1)
-    const payload = repo.updateCalls[0].payload
+    const [updateCall] = repo.updateCalls
+    if (!updateCall) throw new Error('应有一次 update 调用')
+    const payload = updateCall.payload
     expect(payload).toEqual({ name: 'only-name' })
     expect(Object.keys(payload)).not.toContain('title')
     expect(Object.keys(payload)).not.toContain('path')
@@ -93,7 +95,9 @@ describe('menu service update：只写调用方提供的列（真 PATCH）', () 
 
     await service.update('menu-1', dto)
 
-    const payload = repo.updateCalls[0].payload
+    const [updateCall] = repo.updateCalls
+    if (!updateCall) throw new Error('应有一次 update 调用')
+    const payload = updateCall.payload
     expect(payload.permission).toBe('system:menu:probe')
     expect(Object.keys(payload).sort()).toEqual(
       SYS_MENU_META_FIELD_MAP.map(([, columnKey]) => columnKey).sort(),
@@ -110,7 +114,7 @@ describe('menu service update：只写调用方提供的列（真 PATCH）', () 
 
     await service.update('menu-1', dto)
 
-    expect(repo.updateCalls[0].payload).toEqual({ title: null })
+    expect(repo.updateCalls[0]?.payload).toEqual({ title: null })
   })
 
   it('不给 meta ⇒ meta 列一个都不进 payload', async () => {
@@ -119,7 +123,9 @@ describe('menu service update：只写调用方提供的列（真 PATCH）', () 
 
     await service.update('menu-1', dto)
 
-    const payload = repo.updateCalls[0].payload
+    const [updateCall] = repo.updateCalls
+    if (!updateCall) throw new Error('应有一次 update 调用')
+    const payload = updateCall.payload
     expect(payload).toEqual({ icon: 'mdi:updated' })
     for (const [, columnKey] of SYS_MENU_META_FIELD_MAP) {
       expect(Object.keys(payload)).not.toContain(columnKey)

@@ -84,6 +84,8 @@ export function parseReleaseArgs(argv: string[]): ParseResult {
 
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index]
+    // 循环条件保证不越界；这一步只是把索引访问的 `string | undefined` 收窄成 `string`
+    if (token === undefined) continue
 
     if (!token.startsWith('-'))
       return {
@@ -113,8 +115,9 @@ export function parseReleaseArgs(argv: string[]): ParseResult {
     }
 
     // ── 布尔 flag ────────────────────────────────────────────────────────
-    if (BOOLEAN_FLAGS[token] !== undefined) {
-      ;(args as unknown as Record<string, unknown>)[BOOLEAN_FLAGS[token]] = true
+    const booleanKey = BOOLEAN_FLAGS[token]
+    if (booleanKey !== undefined) {
+      ;(args as unknown as Record<string, unknown>)[booleanKey] = true
       continue
     }
 

@@ -229,8 +229,8 @@ describe('真实数据只读 suite：菜单 / 字典 / 国际化 / 区划 / 角�
     expectOk(childRes, 'area children city')
     const cities = bodyOf<AreaRow[]>(childRes).data
     expect(cities).toHaveLength(1)
-    expect(cities[0].code).toBe(AREA_FIXTURE_CITY)
-    expect(cities[0].pcode).toBe(AREA_FIXTURE_PROVINCE)
+    expect(cities[0]?.code).toBe(AREA_FIXTURE_CITY)
+    expect(cities[0]?.pcode).toBe(AREA_FIXTURE_PROVINCE)
   })
 
   it.skipIf(!REAL_MODE)('区划（real 模式）：dev 库真实省份 → 首个省份下属市', async () => {
@@ -243,12 +243,15 @@ describe('真实数据只读 suite：菜单 / 字典 / 国际化 / 区划 / 角�
     expect(provinces.every((row) => row.pcode === '0')).toBe(true)
 
     const first = provinces[0]
-    expect(first.code.length).toBe(2)
-    const childRes = await api.root('GET', api.apiPath(`/shared/area/children?pcode=${first.code}`))
+    expect(first?.code.length).toBe(2)
+    const childRes = await api.root(
+      'GET',
+      api.apiPath(`/shared/area/children?pcode=${first?.code}`),
+    )
     expectOk(childRes, 'area children city (real)')
     const cities = bodyOf<AreaRow[]>(childRes).data
     expect(cities.length).toBeGreaterThanOrEqual(1)
-    expect(cities.every((row) => row.pcode === first.code)).toBe(true)
+    expect(cities.every((row) => row.pcode === first?.code)).toBe(true)
   })
 
   it('角色（root 视角）：list 包含 seed 角色，total 不低于 seed 角色数下界', async () => {

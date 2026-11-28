@@ -140,14 +140,16 @@ describe('B4 shared_area tree (recursive CTE + CYCLE, on real PG)', () => {
 
     expect(tree).toHaveLength(1)
     const province = tree[0]
+    if (!province) throw new Error('tree 应有一个根')
     expect(province.code).toBe('91')
     expect(province.children.map((i) => i.code)).toEqual(['9101', '9102'])
 
-    const city1 = province.children.find((i) => i.code === '9101')!
+    const city1 = province.children.find((i) => i.code === '9101')
+    if (!city1) throw new Error('应在 province.children 里找到 9101')
     expect(city1.children.map((i) => i.code)).toEqual(['910101', '910102'])
-    expect(city1.children[0].children.map((i) => i.code)).toEqual(['910101001'])
+    expect(city1.children[0]?.children.map((i) => i.code)).toEqual(['910101001'])
     // 叶子节点 children 为空数组（Mongo populate 形态：必为数组）
-    expect(city1.children[0].children[0].children).toEqual([])
+    expect(city1.children[0]?.children?.[0]?.children).toEqual([])
   })
 
   it('findSubtreeByCode 限深：maxDepth=1 只展开到第一层（按需拉取，不做全表加载）', async () => {
@@ -156,8 +158,8 @@ describe('B4 shared_area tree (recursive CTE + CYCLE, on real PG)', () => {
     expect(rows.map((i) => i.code).sort()).toEqual(['91', '9101', '9102'])
 
     const tree = areaRepo.assembleSubtree(rows)
-    expect(tree[0].children.map((i) => i.code)).toEqual(['9101', '9102'])
-    expect(tree[0].children[0].children).toEqual([])
+    expect(tree[0]?.children.map((i) => i.code)).toEqual(['9101', '9102'])
+    expect(tree[0]?.children?.[0]?.children).toEqual([])
   })
 
   it('CYCLE 兜底：带环数据（77 → 7701 → 77）下 CTE 终止不悬挂，环回行标记 is_cycle', async () => {
@@ -182,10 +184,10 @@ describe('B4 shared_area tree (recursive CTE + CYCLE, on real PG)', () => {
       // 组装不炸：重复 code 首见为准，环成员（无自然根）按首见提升为根、回边剪除
       const tree = areaRepo.assembleSubtree(rows)
       expect(tree).toHaveLength(1)
-      expect(tree[0].code).toBe('77')
-      expect(tree[0].children.map((i) => i.code)).toEqual(['7701'])
+      expect(tree[0]?.code).toBe('77')
+      expect(tree[0]?.children.map((i) => i.code)).toEqual(['7701'])
       // 回边已剪除：77 不再出现在 7701 的 children 里，输出无环可序列化
-      expect(tree[0].children[0].children).toEqual([])
+      expect(tree[0]?.children?.[0]?.children).toEqual([])
       expect(() => JSON.stringify(tree)).not.toThrow()
     } finally {
       // 拆环并清数据，不污染后续用例
@@ -202,7 +204,7 @@ describe('B4 shared_area tree (recursive CTE + CYCLE, on real PG)', () => {
     // 勘误：原 TypeORM find 实体实例会被全局 ClassSerializer（excludeExtraneousValues）
     // 在 HTTP 出站剥成 `{}`（冷路径整层丢字段，见 api/area.api-spec），repo 已改为
     // 投影普通对象，此处同步钉住三字段形态
-    expect(Object.keys(children[0]).sort()).toEqual(['code', 'name', 'pcode'])
+    expect(Object.keys(children[0] ?? {}).sort()).toEqual(['code', 'name', 'pcode'])
 
     // 同参数二次调用走缓存，出参一致
     const again = await areaService.getChildrenByPcodeWithCache('91')

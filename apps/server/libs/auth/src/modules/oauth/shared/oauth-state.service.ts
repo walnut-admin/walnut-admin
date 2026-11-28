@@ -140,12 +140,12 @@ export class OAuthStateService {
     }
 
     const parts = state.split('.')
-    if (parts.length !== 2 || parts[0].length === 0 || parts[1].length === 0) {
+    const [encodedPayload = '', signature = ''] = parts
+    if (parts.length !== 2 || encodedPayload.length === 0 || signature.length === 0) {
       this.logger.warn('oauth state rejected: malformed')
       return null
     }
 
-    const [encodedPayload, signature] = parts
     const expectedSignature = this.sign(encodedPayload)
 
     if (!OAuthStateService.safeEqual(signature, expectedSignature)) {

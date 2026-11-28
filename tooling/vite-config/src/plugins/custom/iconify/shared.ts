@@ -52,12 +52,13 @@ export function scanIcons(content: string, trie: Map<string, any>) {
   for (let i = 0; i < n;) {
     let node = trie
     let j = i
-    while (j < n && node.has(content[j])) {
-      node = node.get(content[j++])
+    while (j < n && node.has(content.charAt(j))) {
+      node = node.get(content.charAt(j))
+      j++
       if (node.has('_end')) found.add(node.get('_end')) // Found complete icon
     }
     // Skip non-word characters to prevent intermediate matching
-    while (j < n && /[\w:]/.test(content[j])) j++
+    while (j < n && /[\w:]/.test(content.charAt(j))) j++
     i = j + 1
   }
   return found

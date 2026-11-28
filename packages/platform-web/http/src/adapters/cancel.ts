@@ -53,11 +53,7 @@ export function removeLatestRequest() {
 
 // cancel all the request that currently do not have a response
 export function removeAllCancel() {
-  const arr = Array.from(AxiosCancelPool)
-
-  for (let i = 0; i < arr.length; i++) {
-    const id = arr[i][0]
-    const element = arr[i][1]
+  for (const [id, element] of AxiosCancelPool) {
     element.ac.abort('Remove all cancel requests')
     AxiosCancelPool.delete(id)
   }
@@ -67,9 +63,7 @@ export function removeAllCancel() {
 export function removeCurrentPageRequests(path: string) {
   const arr = Array.from(AxiosCancelPool).filter((i) => i[1].p === path)
 
-  for (let i = 0; i < arr.length; i++) {
-    const id = arr[i][0]
-    const element = arr[i][1]
+  for (const [id, element] of arr) {
     element.ac.abort('Remove current page requests')
     AxiosCancelPool.delete(id)
   }

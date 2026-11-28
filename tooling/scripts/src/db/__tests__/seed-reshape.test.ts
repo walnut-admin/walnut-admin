@@ -26,6 +26,16 @@ const USER_ID = '404d0cbd-1328-58e5-a5a7-e9f5de7c0895'
 const ROLE_ID = 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6'
 const MENU_ID = '001b1262-ac50-5fbf-8bf0-cca2a87c8353'
 
+/**
+ * 取「用例已断言非空」的数组首元素：用守卫表达前提（空数组 ⇒ 用例本身失败），
+ * 而不是 non-null 断言。
+ */
+function first<T>(items: readonly T[]): T {
+  const [head] = items
+  if (head === undefined) throw new Error('测试前提不成立：数组为空')
+  return head
+}
+
 /** 一个完整的导出文档（字段与 `export-pg.ts` 的反向映射同形） */
 function userDoc(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -70,7 +80,7 @@ describe('reshapeCollection —— sys_user', () => {
   it('列名对齐 + roles 拆成 sys_user_role 行', () => {
     const { rows, junctions } = reshapeCollection('sys_user', [userDoc()])
     expect(rows).toHaveLength(1)
-    const row = rows[0]
+    const row = first(rows)
     expect(Object.keys(row)).toEqual([
       'id',
       'user_name',
@@ -92,19 +102,20 @@ describe('reshapeCollection —— sys_user', () => {
     expect(row.created_at).toBe(TS)
 
     expect(junctions).toHaveLength(1)
-    expect(junctions[0].table).toBe('sys_user_role')
-    expect(junctions[0].rows).toEqual([{ user_id: USER_ID, role_id: ROLE_ID }])
+    const junction = first(junctions)
+    expect(junction.table).toBe('sys_user_role')
+    expect(junction.rows).toEqual([{ user_id: USER_ID, role_id: ROLE_ID }])
   })
 
   it('同一个角色引用出现两次只落一行（复合主键去重）', () => {
     const { junctions } = reshapeCollection('sys_user', [userDoc({ roles: [ROLE_ID, ROLE_ID] })])
-    expect(junctions[0].rows).toHaveLength(1)
+    expect(first(junctions).rows).toHaveLength(1)
   })
 
   it('roles 键缺失 → junction 零行（不抛）', () => {
     const doc = userDoc()
     delete doc.roles
-    expect(reshapeCollection('sys_user', [doc]).junctions[0].rows).toEqual([])
+    expect(first(reshapeCollection('sys_user', [doc]).junctions).rows).toEqual([])
   })
 
   it('id 不是 uuid → 抛（钉住「导出通道输出的已是 uuid 本体」这条前提）', () => {
@@ -164,7 +175,7 @@ describe('reshapeCollection —— sys_menu（meta 拍平）', () => {
 
   it('meta 的 19 个字段落到独立列，且不再有 meta 键', () => {
     const { rows } = reshapeCollection('sys_menu', [menuDoc({})])
-    const row = rows[0]
+    const row = first(rows)
     expect(row).not.toHaveProperty('meta')
     // 29 列 = 菜单自身 8 + meta 拍平 17 + id/created_at/updated_at
     expect(Object.keys(row)).toHaveLength(29)
@@ -178,7 +189,7 @@ describe('reshapeCollection —— sys_menu（meta 拍平）', () => {
 
   it('jsonb 列（watermark）原样保留对象', () => {
     const { rows } = reshapeCollection('sys_menu', [menuDoc({ watermark: { content: 'w' } })])
-    expect(rows[0].watermark).toEqual({ content: 'w' })
+    expect(first(rows).watermark).toEqual({ content: 'w' })
   })
 
   it('meta 缺键 → 抛（缺列比错列更危险）', () => {
@@ -203,11 +214,11 @@ describe('reshapeCollection —— sys_role', () => {
         updatedAt: new Date(TS),
       },
     ])
-    expect(rows[0].role_name).toBe('visitor')
-    expect(rows[0].sort_order).toBe(2)
-    expect(rows[0].data_scope).toBe(5)
-    expect(junctions[0].table).toBe('sys_role_menu')
-    expect(junctions[0].rows).toEqual([{ role_id: ROLE_ID, menu_id: MENU_ID }])
+    expect(first(rows).role_name).toBe('visitor')
+    expect(first(rows).sort_order).toBe(2)
+    expect(first(rows).data_scope).toBe(5)
+    expect(first(junctions).table).toBe('sys_role_menu')
+    expect(first(junctions).rows).toEqual([{ role_id: ROLE_ID, menu_id: MENU_ID }])
   })
 })
 
@@ -224,8 +235,8 @@ describe('注册表形态', () => {
       'sys_user',
     ])
     expect(JUNCTION_TABLES).toEqual(['sys_role_menu', 'sys_user_role'])
-    expect(JUNCTION_SPECS.sys_user.arrayKey).toBe('roles')
-    expect(JUNCTION_SPECS.sys_role.arrayKey).toBe('menus')
+    expect(JUNCTION_SPECS.sys_user?.arrayKey).toBe('roles')
+    expect(JUNCTION_SPECS.sys_role?.arrayKey).toBe('menus')
   })
 
   it('每个业务表的列里都有 id / created_at / updated_at（行形态的最小不变量）', () => {
@@ -252,7 +263,7 @@ describe('仓内 seed 文件（真源形态）', () => {
       expect(text, collection).not.toContain('"$date"')
       const rows = JSON.parse(text) as Record<string, unknown>[]
       expect(rows.length, collection).toBeGreaterThan(0)
-      expect(typeof rows[0].id, collection).toBe('string')
+      expect(typeof first(rows).id, collection).toBe('string')
       expect(rows[0], collection).toHaveProperty('created_at')
     }
   })

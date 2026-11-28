@@ -305,7 +305,7 @@ describe('sysEmployeeService 编排契约', () => {
 
     await expect(bound.service.unbindUser('emp-1', EM)).resolves.toMatchObject({ userId: null })
     expect(bound.employeeRepo.calls.map((call) => call.method)).toEqual(['readById', 'update'])
-    expect(bound.employeeRepo.calls[1].args).toEqual(['emp-1', { userId: null }, EM])
+    expect(bound.employeeRepo.calls[1]?.args).toEqual(['emp-1', { userId: null }, EM])
 
     const unbound = createService()
     unbound.employeeRepo.employees.set('emp-1', { id: 'emp-1', employeeNo: 'E-1', userId: null })

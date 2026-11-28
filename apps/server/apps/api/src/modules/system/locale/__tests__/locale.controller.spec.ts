@@ -76,7 +76,7 @@ describe('system/locale swagger 声明（F-19 / F-20）', () => {
     expect(requestBody, `${method.toUpperCase()} ${path}`).toBeDefined()
     expect(requestBody!.required).toBe(true)
 
-    return requestBody!.content['application/json'].schema as SchemaObject
+    return requestBody!.content['application/json']?.schema as SchemaObject
   }
 
   /** 映射 body 的三条判据：固定键 key/oldKey、其余键 = 语言 uuid → 译文串、key 必填 */
@@ -85,8 +85,8 @@ describe('system/locale swagger 声明（F-19 / F-20）', () => {
     expect(schema.required).toEqual(['key'])
 
     const properties = schema.properties as Record<string, SchemaObject>
-    expect(properties.key.type).toBe('string')
-    expect(properties.oldKey.type).toBe('string')
+    expect(properties.key?.type).toBe('string')
+    expect(properties.oldKey?.type).toBe('string')
 
     const additional = schema.additionalProperties as SchemaObject
     expect(additional.type).toBe('string')
@@ -118,24 +118,23 @@ describe('system/locale swagger 声明（F-19 / F-20）', () => {
 
     // 手写 @ApiQuery 与自动推断的 cache 必须合并成一条，不能出现重复参数
     expect(cacheParameters).toHaveLength(1)
-    expect(cacheParameters[0].in).toBe('query')
-    expect(cacheParameters[0].required).toBe(false)
-    expect((cacheParameters[0].schema as SchemaObject).type).toBe('number')
+    expect(cacheParameters[0]?.in).toBe('query')
+    expect(cacheParameters[0]?.required).toBe(false)
+    expect((cacheParameters[0]?.schema as SchemaObject).type).toBe('number')
   })
 
   it('message 的 200 是项目壳 + 「消息 key → 译文」映射', () => {
-    const responses = document.paths['/system/locale/message/{locale}'].get!.responses as Record<
-      string,
-      ResponseObject
-    >
-    const schema = responses['200'].content?.['application/json']?.schema as SchemaObject
+    const operation = document.paths['/system/locale/message/{locale}']?.get
+    if (!operation) throw new Error('message 端点应已在 document.paths 里')
+    const responses = operation.responses as Record<string, ResponseObject>
+    const schema = responses['200']?.content?.['application/json']?.schema as SchemaObject
 
     expect(schema).toBeDefined()
 
     const shell = (schema.allOf as SchemaObject[])[0]
-    const data = (shell.properties as Record<string, SchemaObject>).data
+    const data = (shell?.properties as Record<string, SchemaObject>).data
 
-    expect(data.type).toBe('object')
-    expect((data.additionalProperties as SchemaObject).type).toBe('string')
+    expect(data?.type).toBe('object')
+    expect((data?.additionalProperties as SchemaObject).type).toBe('string')
   })
 })

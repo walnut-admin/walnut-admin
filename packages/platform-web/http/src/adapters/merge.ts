@@ -98,13 +98,20 @@ const scheduleMergeRequest = debounce(
   (groupKey: string, group: RequestGroup, originalAdapter: AxiosAdapter) => {
     // Merge all requests in the group
     const allRequests = Array.from(group.values()).flat()
+    // 分组只在 push 之后调度（见 mergeAdapter），空组不会出现；真出现时直接放弃发送，
+    // 避免用不存在的 config 发一条空请求
+    const firstRequest = allRequests[0]
+    if (!firstRequest) {
+      requestGroups.delete(groupKey)
+      return
+    }
 
     // Merge parameters
     const mergedParams = mergeRequestParams(allRequests.map((r) => r.originalParams))
 
     // Create merged request configuration
     const mergedConfig: InternalAxiosRequestConfig = {
-      ...allRequests[0].config,
+      ...firstRequest.config,
       params: mergedParams,
     }
 

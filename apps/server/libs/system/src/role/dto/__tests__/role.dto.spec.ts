@@ -43,7 +43,7 @@ function expectArrayMaxSizeOnly(errors: Awaited<ReturnType<typeof validate>>) {
   const deptErrors = errors.filter((error) => error.property === 'deptIds')
 
   expect(deptErrors).toHaveLength(1)
-  expect(Object.keys(deptErrors[0].constraints ?? {})).toContain('arrayMaxSize')
+  expect(Object.keys(deptErrors[0]?.constraints ?? {})).toContain('arrayMaxSize')
 }
 
 describe('批 7 / L6：role deptIds 清单上限（200）', () => {

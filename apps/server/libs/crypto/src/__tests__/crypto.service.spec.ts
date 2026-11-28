@@ -90,7 +90,7 @@ describe('appTechCryptoService', () => {
       const encrypted = service.encrypt('tamper me', ENCRYPT_KEY_NAME)
       const bytes = Buffer.from(encrypted, 'base64')
       // 改密文体里的一个字节（跳过 12 字节 IV）
-      bytes[12] ^= 0xff
+      bytes.writeUInt8(bytes.readUInt8(12) ^ 0xff, 12)
       const tampered = bytes.toString('base64')
 
       expect(() => service.decrypt(tampered, ENCRYPT_KEY_NAME)).toThrow()

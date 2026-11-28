@@ -157,9 +157,10 @@ function readPathArgument(raw: string): string | undefined {
     )
   }
 
-  const value = CONTRACT_GROUPS[reference[1]]?.[reference[2]]
+  const [, groupName = '', keyName = ''] = reference
+  const value = CONTRACT_GROUPS[groupName]?.[keyName]
   if (value === undefined) {
-    throw new Error(`contract 里没有 ${reference[1]}.${reference[2]}（拼错 / 分组名写错？）`)
+    throw new Error(`contract 里没有 ${groupName}.${keyName}（拼错 / 分组名写错？）`)
   }
 
   return value
@@ -268,7 +269,9 @@ function scanController(file: string): { routes: IScannedRoute[]; compositeHelpe
     throw new Error(`${label}: 应恰有 1 个 @Controller（实际 ${controllerMatches.length} 个）`)
   }
 
-  const controllerOpen = (controllerMatches[0].index ?? 0) + controllerMatches[0][0].length - 1
+  const [controllerMatch] = controllerMatches
+  if (!controllerMatch) throw new Error(`${label}: 应恰有 1 个 @Controller`)
+  const controllerOpen = (controllerMatch.index ?? 0) + controllerMatch[0].length - 1
   const controllerClose = findMatchingParen(text, controllerOpen)
   const prefix = readDecoratorPath(text.slice(controllerOpen + 1, controllerClose)) ?? ''
 
@@ -279,7 +282,8 @@ function scanController(file: string): { routes: IScannedRoute[]; compositeHelpe
     const openParen = (routeMatch.index ?? 0) + routeMatch[0].length - 1
     const closeParen = findMatchingParen(text, openParen)
     const methodPath = readDecoratorPath(text.slice(openParen + 1, closeParen)) ?? ''
-    const method = ROUTE_DECORATORS[routeMatch[1]]
+    const [, verbName = ''] = routeMatch
+    const method = ROUTE_DECORATORS[verbName] ?? ''
 
     routes.push({
       file: label,

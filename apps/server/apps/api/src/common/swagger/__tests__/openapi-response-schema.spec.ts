@@ -150,7 +150,7 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
   function jsonSchemaOf(target: unknown, label: string): SchemaObject {
     const responses = (target as { responses: Record<string, ResponseObject> }).responses
     const response = responses['200']
-    const content = response.content
+    const content = response?.content
     const media = content === undefined ? undefined : content['application/json']
     const schema = media === undefined ? undefined : (media.schema as SchemaObject | undefined)
 
@@ -164,12 +164,12 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
     const allOf = okSchema(path, method).allOf as SchemaObject[]
     const shell = allOf[0]
 
-    return (shell.properties as Record<string, SchemaObject>).data
+    return (shell?.properties as Record<string, SchemaObject>).data
   }
 
   /** data 段的 $ref（$ref 只在 reference 形态的 schema 上，SchemaObject 类型本身不含它） */
-  function refOf(schema: SchemaObject) {
-    return (schema as SchemaObject & { $ref?: string }).$ref
+  function refOf(schema: SchemaObject | undefined) {
+    return schema === undefined ? undefined : (schema as SchemaObject & { $ref?: string }).$ref
   }
 
   function parametersOf(path: string, method: CrudMethod) {
@@ -178,8 +178,8 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
 
   describe('根路径 / 演示端点', () => {
     it('根路径 GET / 与 GET /auth 的 data 是 i18n 译文串', () => {
-      expect(okDataSchema('/', 'get').type).toBe('string')
-      expect(okDataSchema('/auth', 'get').type).toBe('string')
+      expect(okDataSchema('/', 'get')?.type).toBe('string')
+      expect(okDataSchema('/auth', 'get')?.type).toBe('string')
     })
   })
 
@@ -211,10 +211,10 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
     })
 
     it('setting cache refresh / cache clear / monitor user state 的 data 是 boolean', () => {
-      expect(okDataSchema('/app/setting/cache/refresh', 'post').type).toBe('boolean')
-      expect(okDataSchema('/app/monitor/cache/clear', 'delete').type).toBe('boolean')
-      expect(okDataSchema('/app/monitor/user/state', 'post').type).toBe('boolean')
-      expect(okDataSchema('/app/monitor/user/force-quit/{id}', 'delete').type).toBe('boolean')
+      expect(okDataSchema('/app/setting/cache/refresh', 'post')?.type).toBe('boolean')
+      expect(okDataSchema('/app/monitor/cache/clear', 'delete')?.type).toBe('boolean')
+      expect(okDataSchema('/app/monitor/user/state', 'post')?.type).toBe('boolean')
+      expect(okDataSchema('/app/monitor/user/force-quit/{id}', 'delete')?.type).toBe('boolean')
     })
 
     it('force-quit 的 {id} 路径参数也补上了（自定义参数装饰器反射不到）', () => {
@@ -229,19 +229,19 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
 
   describe('system/deleted', () => {
     it('recover / me/recover 的 data 是 boolean', () => {
-      expect(okDataSchema('/system/deleted/recover', 'post').type).toBe('boolean')
-      expect(okDataSchema('/system/deleted/me/recover', 'post').type).toBe('boolean')
+      expect(okDataSchema('/system/deleted/recover', 'post')?.type).toBe('boolean')
+      expect(okDataSchema('/system/deleted/me/recover', 'post')?.type).toBe('boolean')
     })
   })
 
   describe('security', () => {
     it('rsa public-key 的 data 是 PEM 串', () => {
-      expect(okDataSchema('/security/rsa/public-key', 'get').type).toBe('string')
+      expect(okDataSchema('/security/rsa/public-key', 'get')?.type).toBe('string')
     })
 
     it('sign initial 的 data 是二态（缓存命中回吐公钥串 / 首次返回 true）', () => {
       const data = okDataSchema('/security/sign/initial', 'post')
-      const variants = (data.oneOf ?? []) as SchemaObject[]
+      const variants = (data?.oneOf ?? []) as SchemaObject[]
 
       expect(variants.map((variant) => variant.type)).toEqual(['string', 'boolean'])
     })
@@ -251,20 +251,22 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
 
       expect(challengeSchema.allOf).toBeUndefined()
       expect(challengeSchema.required).toEqual(['challenge', 'token', 'expires'])
-      expect((challengeSchema.properties as Record<string, SchemaObject>).challenge.type).toBe(
+      expect((challengeSchema.properties as Record<string, SchemaObject>).challenge?.type).toBe(
         'object',
       )
 
       const redeemSchema = okSchema('/security/cap/redeem', 'post')
 
       expect(redeemSchema.allOf).toBeUndefined()
-      expect((redeemSchema.properties as Record<string, SchemaObject>).success.type).toBe('boolean')
+      expect((redeemSchema.properties as Record<string, SchemaObject>).success?.type).toBe(
+        'boolean',
+      )
     })
   })
 
   describe('auth/oauth/github', () => {
     it('oauth url 的 data 是授权 URL 串', () => {
-      expect(okDataSchema('/auth/oauth/github/url', 'get').type).toBe('string')
+      expect(okDataSchema('/auth/oauth/github/url', 'get')?.type).toBe('string')
     })
 
     it('oauth callback 按 text/html 渲染页声明（不是 JSON 业务壳）', () => {
@@ -272,7 +274,7 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
         string,
         ResponseObject
       >
-      const content = responses['200'].content ?? {}
+      const content = responses['200']?.content ?? {}
 
       expect(Object.keys(content)).toEqual(['text/html'])
     })
@@ -280,7 +282,7 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
 
   describe('auth/opaque/user', () => {
     it('client-error 按恒抛 40103 的错误语义声明（不是 boolean 成功壳）', () => {
-      expect(okDataSchema('/auth/opaque/user/login/client-error', 'post').type).toBe('null')
+      expect(okDataSchema('/auth/opaque/user/login/client-error', 'post')?.type).toBe('null')
     })
   })
 
@@ -298,7 +300,7 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
     })
 
     it('app/error 的 200 声明为恒抛的错误壳（data = null）', () => {
-      expect(okDataSchema('/app/error/{code}', 'get').type).toBe('null')
+      expect(okDataSchema('/app/error/{code}', 'get')?.type).toBe('null')
     })
   })
 })

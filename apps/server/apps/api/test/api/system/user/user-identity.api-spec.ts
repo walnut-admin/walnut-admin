@@ -179,7 +179,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
       [fixture!.userId, 'password', 'login'],
     )
-    expect(rows[0].c).toBe(1)
+    expect(rows[0]?.c).toBe(1)
   })
 
   it('check → 20000 + 验证码落 AUTH:VERIFY_CODE 缓存（邮件任务进队列不真发）', async () => {
@@ -241,7 +241,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
       [fixture!.userId, 'emailAddress', 'security'],
     )
-    expect(noSecurityRows[0].c).toBe(0)
+    expect(noSecurityRows[0]?.c).toBe(0)
 
     // 解绑后重走 check→bind，验证 setAsSecurity=true 的 security 身份同落（后续 update-status
     // 用例依赖该 security 身份进入 40119 验证流程）。P2-25：unbind 需 account_critical
@@ -281,7 +281,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
       [fixture!.userId, 'emailAddress', 'security'],
     )
-    expect(securityRows[0].c).toBe(1)
+    expect(securityRows[0]?.c).toBe(1)
 
     // 绑定成功后再 check → 40000 identityAlreadyBound（自身已绑定）
     const alreadyBound = await api.root(
@@ -302,16 +302,16 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     expect(status.emailAddress.verified).toBe(true)
     expect(status.emailAddress.status).toBe(true)
     // 掩码形态：local 首字符 + (len-2) 个星号 + local 末字符 @ domain
-    const local = email.split('@')[0]
+    const [local = ''] = email.split('@')
     expect(status.emailAddress.maskedValue).toBe(
-      `${local[0]}${'*'.repeat(local.length - 2)}${local.at(-1)}@example.com`,
+      `${local.charAt(0)}${'*'.repeat(local.length - 2)}${local.charAt(local.length - 1)}@example.com`,
     )
 
     const rows: Array<{ id: string }> = await api.pgDataSource.query(
       'SELECT id FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
       [fixture!.userId, 'emailAddress', 'login'],
     )
-    expect(rows[0].id).toMatch(UUID_RE)
+    expect(rows[0]?.id).toMatch(UUID_RE)
   })
 
   it('POST list → 20000 行形态（P1-6① @Allow 可达；F-03 已修：安全字段面齐全、无 value/valueHash 密文键）', async () => {
@@ -328,7 +328,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     // 修复后行 = SysUserIdentityListItemDTO 安全字段子集 —— 密文面两键是本修复的验收核心：
     // value 是 AES-256-GCM 密文、valueHash 是 HMAC 查找键，均不得出现在 wire。
     const email = emailOf('bind')
-    const local = email.split('@')[0]
+    const [local = ''] = email.split('@')
     for (const row of list.data) {
       expect(row).not.toHaveProperty('value')
       expect(row).not.toHaveProperty('valueHash')
@@ -351,7 +351,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     const emailRow = list.data.find((row) => row.type === 'emailAddress' && row.purpose === 'login')
     expect(emailRow).toBeDefined()
     expect(emailRow!.maskedValue).toBe(
-      `${local[0]}${'*'.repeat(local.length - 2)}${local.at(-1)}@example.com`,
+      `${local.charAt(0)}${'*'.repeat(local.length - 2)}${local.charAt(local.length - 1)}@example.com`,
     )
     expect(emailRow!.verified).toBe(true)
     expect(emailRow!.verifiedAt).toEqual(expect.any(String))
@@ -410,7 +410,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
       [fixture!.userId, 'emailAddress', 'login'],
     )
-    expect(rows[0].c).toBe(1)
+    expect(rows[0]?.c).toBe(1)
   })
 
   it('update（rebind）→ 20000 改值并回 verified=false（P1-6③：null 判据改 != null；P2-25 需敏感授权）', async () => {
@@ -433,7 +433,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
       'SELECT value, verified FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
       [fixture!.userId, 'emailAddress', 'login'],
     )
-    expect(rows[0].verified).toBe(false)
+    expect(rows[0]?.verified).toBe(false)
 
     // 显式 verified=true 仍走 useVerifyEndpoint 拒绝（另一新值，避免先撞 identityAlreadyUsed）
     const withVerified = await api.root(
@@ -455,7 +455,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
         'SELECT value, verified FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
         [fixture!.userId, 'emailAddress', 'login'],
       )
-    expect(rowsAfter[0].verified).toBe(false)
+    expect(rowsAfter[0]?.verified).toBe(false)
   })
 
   it('send-code/verify 闭环：未验证态（上例 update 已回 false）→ 码进缓存 → 错码 40000 → 对码 verified=true', async () => {
@@ -500,7 +500,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
       'SELECT verified FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
       [fixture!.userId, 'emailAddress', 'login'],
     )
-    expect(rows[0].verified).toBe(true)
+    expect(rows[0]?.verified).toBe(true)
   })
 
   it('update-status → 40119（P1-5/P1-6④：探测腿容错跳过缺失身份，email security 身份使验证流程可达）', async () => {
@@ -531,7 +531,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
       [fixture!.userId, 'emailAddress', 'login'],
     )
-    expect(rows[0].c).toBe(0)
+    expect(rows[0]?.c).toBe(0)
 
     const statusRes = await api.root('GET', api.apiPath('/system/user/identity/status/login'))
     expect(bodyOf<IdentityStatus>(statusRes).data.emailAddress.bound).toBe(false)

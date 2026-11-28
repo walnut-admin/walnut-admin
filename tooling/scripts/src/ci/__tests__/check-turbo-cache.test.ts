@@ -56,7 +56,7 @@ describe('readTurboJson', () => {
   it('按 JSONC 读根 turbo.json（里面有注释，JSON.parse 会炸）', () => {
     const cfg = read('turbo.json') as { tasks: Record<string, { dependsOn?: string[] }> }
     expect(Object.keys(cfg.tasks)).toContain('transit')
-    expect(cfg.tasks['types:check'].dependsOn).toContain('transit')
+    expect(cfg.tasks['types:check']?.dependsOn).toContain('transit')
   })
 
   it('包级 turbo.json 也能读', () => {
@@ -135,7 +135,7 @@ describe('collectFindings（对着真实仓库跑）', () => {
     t.resolvedTaskDefinition.outputs = ['dist/**', '.vitepress/dist/**']
     const hit = collectFindings(broken, ROOT).filter((f) => f.rule === 'outputs-cover-artifacts')
     expect(hit).toHaveLength(1)
-    expect(hit[0].detail).toContain('dist-staging')
+    expect(hit[0]?.detail).toContain('dist-staging')
   })
 
   it.skipIf(!hasEnvLocal)('env-local 掉出 inputs 会被报出来', () => {
@@ -148,7 +148,7 @@ describe('collectFindings（对着真实仓库跑）', () => {
     }
     const hit = collectFindings(broken, ROOT).filter((f) => f.rule === 'env-local-in-inputs')
     expect(hit.length).toBeGreaterThan(0)
-    expect(hit[0].detail).toContain('env-local/**')
+    expect(hit[0]?.detail).toContain('env-local/**')
   })
 
   // 反面：干净检出（CI）里那三条不变量**跳过**，而不是误报 —— 这条断言在两种环境下都跑
@@ -174,7 +174,11 @@ describe('//#lint:root —— 根级文件也要能被缓存', () => {
     const task = (read('turbo.json') as { tasks: Record<string, { inputs?: string[] }> }).tasks[
       '//#lint:root'
     ]
-    expect(task.inputs).toEqual(['$TURBO_ROOT$/*.ts', '$TURBO_ROOT$/*.json', '$TURBO_ROOT$/*.yaml'])
+    expect(task?.inputs).toEqual([
+      '$TURBO_ROOT$/*.ts',
+      '$TURBO_ROOT$/*.json',
+      '$TURBO_ROOT$/*.yaml',
+    ])
   })
 
   it('它真的在 turbo 的图里（不是只写在配置里没人调）', () => {

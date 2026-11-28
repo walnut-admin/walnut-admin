@@ -84,7 +84,8 @@ function parseSeedCounts(output: string): Record<string, number> {
   const counts: Record<string, number> = {}
   const pattern = /^\s{2}(\w+)\s+文档\s+\d+\s+\/\s+upsert\s+(\d+)/gm
   for (const match of output.matchAll(pattern)) {
-    counts[match[1]] = Number.parseInt(match[2], 10)
+    const [, collection = '', upserted = ''] = match
+    counts[collection] = Number.parseInt(upserted, 10)
   }
   return counts
 }

@@ -76,7 +76,7 @@ describe('B4 app_setting (on real PG)', () => {
       filters: [{ field: 'settingKey', op: 'like', value: payload.settingKey }],
     } as never)
     expect(listed.total).toBe(1)
-    expect(listed.data[0].settingValue).toBe(JSON.stringify({ seed: 'v2' }))
+    expect(listed.data[0]?.settingValue).toBe(JSON.stringify({ seed: 'v2' }))
   })
 
   it('findAppSettingByKey / updateAppSettingByKey：uq_setting_key 点查 + value JSON 往返 + 事务外就地刷新缓存', async () => {
@@ -146,7 +146,7 @@ describe('B4 app_setting (on real PG)', () => {
       'SELECT count(*)::int AS c FROM app_setting WHERE setting_key = $1',
       [payload.settingKey],
     )
-    expect(count[0].c).toBe(1)
+    expect(count[0]?.c).toBe(1)
   })
 
   it('getAuthSettings / getFrontendSettings：缓存读侧出参形态不变（布尔收敛）', async () => {

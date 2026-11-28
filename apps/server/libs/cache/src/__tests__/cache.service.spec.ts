@@ -71,7 +71,7 @@ describe('cache list：Bull 键过滤（F-27）', () => {
 
     // MGET 只收到普通键 —— Bull 键在进批之前就被过滤掉
     expect(mGet).toHaveBeenCalledTimes(1)
-    expect(mGet.mock.calls[0][0]).toEqual([normalKey])
+    expect(mGet.mock.calls[0]?.[0]).toEqual([normalKey])
 
     // 列表输出同样不含 Bull 键
     expect(result.total).toBe(1)

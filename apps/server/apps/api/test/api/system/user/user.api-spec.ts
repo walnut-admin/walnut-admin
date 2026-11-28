@@ -83,7 +83,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       'INSERT INTO sys_role (role_name) VALUES ($1) RETURNING id',
       [`${userPrefix}-role`],
     )
-    bizRoleId = roleRows[0].id
+    bizRoleId = roleRows[0]?.id ?? ''
   })
 
   afterEach(async () => {
@@ -147,7 +147,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       'SELECT current_role_id FROM sys_user WHERE id = $1',
       [created.id],
     )
-    expect(rows[0].current_role_id).toBeNull()
+    expect(rows[0]?.current_role_id).toBeNull()
   })
 
   it('update → status 翻转（启停）+ roles 整组替换持久化；roles=[] 时 currentRole 归空（P1-18）', async () => {
@@ -216,7 +216,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       'SELECT current_role_id FROM sys_user WHERE id = $1',
       [created.id],
     )
-    expect(rows[0].current_role_id).toBe(WALNUT_DEFAULT_VISITOR_ROLE_UUID)
+    expect(rows[0]?.current_role_id).toBe(WALNUT_DEFAULT_VISITOR_ROLE_UUID)
   })
 
   it('list → userName 过滤 + roles_count（list 出参裁剪字段面）', async () => {
@@ -230,11 +230,11 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     expectOk(listRes, 'user list')
     const list = bodyOf<{ data: UserRow[]; total: number }>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].userName).toBe(`${userPrefix}-L1`)
-    expect(list.data[0].roles_count).toBe(1)
+    expect(list.data[0]?.userName).toBe(`${userPrefix}-L1`)
+    expect(list.data[0]?.roles_count).toBe(1)
     // SysUserDTOListResponse 只 pick id/userName/nickName/status/createdAt/updatedAt/roles_count
-    expect(list.data[0].roles).toBeUndefined()
-    expect(list.data[0].roles_list).toBeUndefined()
+    expect(list.data[0]?.roles).toBeUndefined()
+    expect(list.data[0]?.roles_list).toBeUndefined()
   })
 
   it('me/role/switch：行值 COMBINE 拒（40000）；零配置下 switchable + junction 双角色可切（P2-19）', async () => {
@@ -262,7 +262,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       'SELECT role_mode FROM sys_user WHERE id = $1',
       [fixture!.userId],
     )
-    expect(roleModeRows[0].role_mode).toBe('switchable')
+    expect(roleModeRows[0]?.role_mode).toBe('switchable')
 
     // P2-19（2026-10-29）：零配置部署（effective=GLOBAL/combinable）下行值 switchable +
     // 目标角色在 junction 内必须可切 —— 旧实现按 effective 判，恒 40000。
@@ -281,7 +281,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       'SELECT current_role_id FROM sys_user WHERE id = $1',
       [fixture!.userId],
     )
-    expect(switchedRows[0].current_role_id).toBe(bizRoleId)
+    expect(switchedRows[0]?.current_role_id).toBe(bizRoleId)
 
     // 切回原角色 + 清掉临时 junction 行（后续用例仍以单角色 fixture 为前提）
     const backRes = await api.root(
@@ -308,7 +308,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       'SELECT role_mode FROM sys_user WHERE id = $1',
       [fixture!.userId],
     )
-    expect(rows[0].role_mode).toBe('combinable')
+    expect(rows[0]?.role_mode).toBe('combinable')
 
     const badMode = await api.root('PATCH', api.apiPath('/system/user/me/roleMode/switch/hybrid'))
     expect(bodyOf(badMode).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
@@ -337,7 +337,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       [victim.id],
     )
     expect(snapshots).toHaveLength(1)
-    expect(snapshots[0].model_name).toBe(WalnutModelName.SYS_USER)
+    expect(snapshots[0]?.model_name).toBe(WalnutModelName.SYS_USER)
   })
 
   it('create roles 含 safe role id → 40000；缺 roles → 40099', async () => {
@@ -361,7 +361,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2',
       [fixture!.userId, 'password'],
     )
-    expect(before[0].c).toBe(1)
+    expect(before[0]?.c).toBe(1)
 
     const clearRes = await api.root('POST', api.apiPath('/auth/opaque/admin/password/clear'), {
       id: fixture!.userId,
@@ -373,7 +373,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2',
       [fixture!.userId, 'password'],
     )
-    expect(after[0].c).toBe(0)
+    expect(after[0]?.c).toBe(0)
 
     // 无行也恒 true（identity 存在性检查后才删，幂等）
     const clearAgain = await api.root('POST', api.apiPath('/auth/opaque/admin/password/clear'), {

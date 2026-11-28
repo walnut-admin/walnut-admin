@@ -274,7 +274,7 @@ function main(): void {
   }
 
   const server = createServer((req, res) => {
-    const pathname = (req.url ?? '/').split('?')[0]
+    const pathname = (req.url ?? '/').split('?')[0] ?? '/'
     if (pathname === '/__e2e/health') {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ status: 'ok' }))
@@ -293,7 +293,7 @@ function main(): void {
   })
 
   server.on('upgrade', (req, socket, head) => {
-    const pathname = (req.url ?? '/').split('?')[0]
+    const pathname = (req.url ?? '/').split('?')[0] ?? '/'
     if (pathname === '/socket' || pathname.startsWith('/socket/')) {
       proxyUpgrade(req, socket, head)
       return

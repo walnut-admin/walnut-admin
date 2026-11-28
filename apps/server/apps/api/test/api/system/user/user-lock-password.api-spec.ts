@@ -628,8 +628,8 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
       )
       await targetApi.root('PATCH', targetApi.apiPath(UNLOCK), { lockPwdHash: 'pin-wrong-xx' })
 
-      const hashBefore = (await targetRow()).lock_pwd_hash
-      expect((await targetRow()).lock_pwd_fail_count).toBe(1)
+      const hashBefore = (await targetRow())?.lock_pwd_hash
+      expect((await targetRow())?.lock_pwd_fail_count).toBe(1)
 
       const res = await api.root('PUT', api.apiPath(`${RESET}/${targetFixture.userId}`))
       expectOk(res, 'admin reset')
@@ -640,10 +640,10 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
       expect(rows.every((d) => d.locked === false)).toBe(true)
 
       const row = await targetRow()
-      expect(row.lock_pwd_fail_count).toBe(0)
-      expect(row.lock_pwd_locked_until).toBeNull()
+      expect(row?.lock_pwd_fail_count).toBe(0)
+      expect(row?.lock_pwd_locked_until).toBeNull()
       // hash 原样保留（管理员既不能读也不能改）
-      expect(row.lock_pwd_hash).toBe(hashBefore)
+      expect(row?.lock_pwd_hash).toBe(hashBefore)
 
       // 缓存同步清掉（守卫回源 DB，不会读到旧的 true）
       expect(await lockCache.checkIsLocked(targetFixture.userId, targetApi.deviceId)).toBeNull()
@@ -662,8 +662,8 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
           )
         found = logs.length
         if (found > 0) {
-          expect(logs[0].operation).toBe('user.lock.reset')
-          expect(logs[0].success).toBe(true)
+          expect(logs[0]?.operation).toBe('user.lock.reset')
+          expect(logs[0]?.success).toBe(true)
           break
         }
         await new Promise((resolve) => setTimeout(resolve, 100))

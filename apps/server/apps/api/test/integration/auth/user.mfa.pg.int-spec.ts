@@ -42,7 +42,9 @@ describe('B7b user_mfa (on real PG)', () => {
       'INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id',
       [`b7-mfa-user-${randomUUID()}`],
     )
-    return rows[0].id
+    const [row] = rows
+    if (!row) throw new Error('sys_user 应已插入')
+    return row.id
   }
 
   async function countMfa(userId: string): Promise<number> {
@@ -50,7 +52,9 @@ describe('B7b user_mfa (on real PG)', () => {
       'SELECT count(*)::int AS c FROM sys_user_mfa WHERE user_id = $1',
       [userId],
     )
-    return rows[0].c
+    const [row] = rows
+    if (!row) throw new Error('count 查询应有一行')
+    return row.c
   }
 
   beforeAll(async () => {
@@ -187,7 +191,8 @@ describe('B7b user_mfa (on real PG)', () => {
     expect(row!.totpSecretCiphertext).not.toBeNull()
     expect(row!.backupCodesCiphertext).toHaveLength(2)
 
-    const decrypted = cryptoService.decrypt(row!.backupCodesCiphertext[0], 'crypto.mfaKey')
+    const [firstBackupCode = ''] = row!.backupCodesCiphertext ?? []
+    const decrypted = cryptoService.decrypt(firstBackupCode, 'crypto.mfaKey')
     expect(mfaHelper.verifyBackupCodeHash(userId, formatted, decrypted)).toBe(true)
 
     // 旧方案（cryptoService.hash，随机盐 HMAC）的存量项无法按本方案解密 —— 消费侧跳过，
@@ -236,7 +241,7 @@ describe('B7b user_mfa (on real PG)', () => {
       'SELECT mfa_setup FROM sys_user WHERE id = $1',
       [userId],
     )
-    expect(rows[0].mfa_setup, '②：unbind 后账号级 mfa_setup 必须立即为 false').toBe(false)
+    expect(rows[0]?.mfa_setup, '②：unbind 后账号级 mfa_setup 必须立即为 false').toBe(false)
     await expect(totpService.unbindTotp(userId)).rejects.toThrow()
   })
 
@@ -312,7 +317,7 @@ describe('B7b user_mfa (on real PG)', () => {
       'SELECT mfa_setup FROM sys_user WHERE id = $1',
       [userId],
     )
-    expect(rows[0].mfa_setup).toBe(true)
+    expect(rows[0]?.mfa_setup).toBe(true)
 
     // 停用全部行 → 两条判据同时回落（旧实现的「cron 未跑之前 mfa_setup 仍 true」窗口消失）
     await pgDataSource.query('UPDATE sys_user_mfa SET status = false WHERE user_id = $1', [userId])
@@ -323,7 +328,7 @@ describe('B7b user_mfa (on real PG)', () => {
       'SELECT mfa_setup FROM sys_user WHERE id = $1',
       [userId],
     )
-    expect(afterRows[0].mfa_setup).toBe(false)
+    expect(afterRows[0]?.mfa_setup).toBe(false)
   })
 
   it('随 user 删除 CASCADE（fk_user_mfa_user）', async () => {

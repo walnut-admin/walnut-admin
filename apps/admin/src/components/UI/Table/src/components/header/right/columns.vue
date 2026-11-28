@@ -29,6 +29,7 @@ const { start, stop } = useSortable(tableColumnSettingRef, tableColumns, {
     const { oldIndex, newIndex } = evt
 
     const current = tableColumns.value[oldIndex!]
+    if (!current) return
     tableColumns.value?.splice(oldIndex!, 1)
     tableColumns.value?.splice(newIndex!, 0, current)
   },

@@ -116,7 +116,9 @@ describe('C 段：system/role CRUD 四件 + menus junction + root 守卫（真�
       'INSERT INTO sys_dept (dept_code, dept_name) VALUES ($1, $2) RETURNING id',
       [`${deptPrefix}-${tag}`, `api spec dept ${tag}`],
     )
-    return rows[0].id
+    const [row] = rows
+    if (!row) throw new Error('sys_dept 应已插入')
+    return row.id
   }
 
   /**
@@ -264,7 +266,9 @@ describe('C 段：system/role CRUD 四件 + menus junction + root 守卫（真�
       'INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id',
       [`role-spec-user-${seed8}`],
     )
-    const userId = userRows[0].id
+    const [userRow] = userRows
+    if (!userRow) throw new Error('sys_user 应已插入')
+    const userId = userRow.id
     collect.userIds.push(userId)
     await api.pgDataSource.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
       userId,
@@ -279,9 +283,9 @@ describe('C 段：system/role CRUD 四件 + menus junction + root 守卫（真�
     expectOk(listRes, 'role list')
     const list = bodyOf<RoleListData>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].usersCount).toBe(1)
+    expect(list.data[0]?.usersCount).toBe(1)
     // list 出参类型是 SysRoleDTOSafeWithoutMenus
-    expect(list.data[0].menus).toBeUndefined()
+    expect(list.data[0]?.menus).toBeUndefined()
   })
 
   it('root 守卫：create 拒 root/developer；update 拒 roleName=root 与根角色行本身 → 40000', async () => {
@@ -346,12 +350,12 @@ describe('C 段：system/role CRUD 四件 + menus junction + root 守卫（真�
     // status=false 的角色整行被滤掉
     expect(populated.map((r) => r.id)).toEqual([roleOn.id])
     const row = populated[0]
-    expect(row.menus?.sort()).toEqual([menuOn.id, menuOff.id].sort())
+    expect(row?.menus?.sort()).toEqual([menuOn.id, menuOff.id].sort())
     // 只有启用菜单进 menusList，且组装回 meta 对象
-    expect(row.menusList).toHaveLength(1)
-    expect(row.menusList[0].id).toBe(menuOn.id)
-    expect(row.menusList[0].meta?.order).toBe(1)
-    expect(row.menusList[0].title).toBe(`menu.title.${seed8}.PA`)
+    expect(row?.menusList).toHaveLength(1)
+    expect(row?.menusList?.[0]?.id).toBe(menuOn.id)
+    expect(row?.menusList?.[0]?.meta?.order).toBe(1)
+    expect(row?.menusList?.[0]?.title).toBe(`menu.title.${seed8}.PA`)
   })
 
   it('批 7 / L6：deptIds 上限 200 —— 200 个真实部门放行、201 → 40099（整体替换语义不破）', async () => {

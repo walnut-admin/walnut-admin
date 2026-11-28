@@ -1,9 +1,9 @@
 import type { TreeNodeItem } from 'easy-fns-ts'
 
 import type {
-  RouteRecordMultipleViewsWithChildren,
   RouteRecordNameGeneric,
   RouteRecordRaw,
+  RouteRecordSingleViewWithChildren,
 } from 'vue-router'
 import { findPath, formatTree } from 'easy-fns-ts'
 import { AppConstMenuTernal, AppConstMenuType } from '@/const/menu'
@@ -54,16 +54,17 @@ function resolveViewModules(component: string) {
     (i) => i.replace('../../views/', '').replace('.vue', '') === component,
   )
 
-  return allViewModules[keys[index]]
+  if (index === -1) return undefined
+  const key = keys[index]
+  return key === undefined ? undefined : allViewModules[key]
 }
 
 /**
  * @description Build Routes Core Function
  */
 export function buildRoutes(payload: RouteRecordRaw[]) {
-  const data = payload as TreeNodeItem<RouteRecordMultipleViewsWithChildren>[]
+  const data = payload as TreeNodeItem<RouteRecordSingleViewWithChildren>[]
 
-  // @ts-expect-error easy-fns-ts
   const routesTree = formatTree(data, (node) => {
     // handle catelog
     if (node.meta?.type === AppConstMenuType.CATALOG) {
@@ -123,9 +124,7 @@ export function buildRoutes(payload: RouteRecordRaw[]) {
  * @description flat tree route into two level route
  * @link https://github.com/vuejs/vue-router-next/issues/626
  */
-function transformToTwoLevelRouteTree(
-  routes: TreeNodeItem<RouteRecordMultipleViewsWithChildren>[],
-) {
+function transformToTwoLevelRouteTree(routes: TreeNodeItem<RouteRecordSingleViewWithChildren>[]) {
   const transformedRouteTree: RouteRecordRaw[] = []
 
   // TODO mapTree

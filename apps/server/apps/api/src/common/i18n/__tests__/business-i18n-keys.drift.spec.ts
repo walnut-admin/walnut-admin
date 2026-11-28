@@ -56,7 +56,7 @@ function collectReferencedKeys(): Map<string, string[]> {
     for (const file of walkTsFiles(resolve(process.cwd(), scanRoot))) {
       const text = readFileSync(file, 'utf8')
       for (const match of text.matchAll(KEY_PATTERN)) {
-        const key = match[1]
+        const [, key = ''] = match
         const files = references.get(key) ?? []
         files.push(relative(process.cwd(), file))
         references.set(key, files)

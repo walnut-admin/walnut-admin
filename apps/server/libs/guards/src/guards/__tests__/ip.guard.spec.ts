@@ -241,11 +241,11 @@ describe('ip guard：临时名单（Redis，含 TTL）', () => {
     expect(env.redis.log.expire).toEqual([{ key: expectedKey, seconds: TEMP_BAN_TTL_SECONDS }])
 
     const banned = env.redis.log.hSet[0]
-    expect(banned.key).toBe(expectedKey)
-    expect(banned.value).toMatchObject({ ip: BANNED_IP_TEMP, reason: 'GUARD_SPEC', permanent: 0 })
+    expect(banned?.key).toBe(expectedKey)
+    expect(banned?.value).toMatchObject({ ip: BANNED_IP_TEMP, reason: 'GUARD_SPEC', permanent: 0 })
     // 假时钟下两次 AppDayjs() 读同一时刻 ⇒ 「TTL 恰好 1800s」是确定性等式（不是差值容差）
-    expect(banned.value.bannedAt).toBe(FROZEN_NOW)
-    expect(banned.value.expiresAt).toBe(FROZEN_NOW + TEMP_BAN_TTL_SECONDS * 1000)
+    expect(banned?.value.bannedAt).toBe(FROZEN_NOW)
+    expect(banned?.value.expiresAt).toBe(FROZEN_NOW + TEMP_BAN_TTL_SECONDS * 1000)
 
     const error = await caught(env.guard.canActivate(createContext(BANNED_IP_TEMP)))
     expect(error).toBeInstanceOf(WalnutAdminExceptionIPNotAcceptable)
@@ -295,7 +295,7 @@ describe('ip guard：临时名单（Redis，含 TTL）', () => {
     const env = createEnv({ permanentBlackList: '[]' })
     await env.service.addToTemporaryBlacklist(ipv6)
 
-    const key = env.redis.log.hSet[0].key
+    const key = env.redis.log.hSet[0]?.key
     expect(key).toBe('risk:ip_blacklist:2001_db8__42')
 
     await expect(env.guard.canActivate(createContext(ipv6))).rejects.toBeInstanceOf(

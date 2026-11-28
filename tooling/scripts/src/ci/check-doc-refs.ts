@@ -156,9 +156,9 @@ export function extractPathRefs(text: string): string[] {
       continue
     }
     for (const m of line.matchAll(/`([^`\n]+)`/g)) {
-      const raw = m[1].trim()
+      const raw = (m[1] ?? '').trim()
       // 去掉行内注释尾巴与锚点
-      const token = raw.split(/\s+#/)[0].split('#')[0].trim()
+      const token = raw.replace(/\s+#.*$/, '').replace(/#.*$/, '')
       // `*` 通配、`<包>` 占位、`...` 省略、`$VAR`、含空格的句子 —— 都不是可解析的路径
       if (!token || /[*<>{}|$\s]/.test(token) || token.includes('...')) continue
       if (token.startsWith('~/') || token.startsWith('http')) continue
@@ -281,13 +281,15 @@ export function extractLinkTargets(text: string): string[] {
     if (inFence) continue
     // 行内链接 `](target)` 与引用式定义 `[id]: target`（去掉可选的 "title" 与 <...> 包裹）
     const raw = [
-      ...[...line.matchAll(/\]\(([^)\n]+)\)/g)].map((m) => m[1]),
-      ...[...line.matchAll(/^\s*\[[^\]]+\]:\s*(\S+)/g)].map((m) => m[1]),
+      ...[...line.matchAll(/\]\(([^)\n]+)\)/g)].map((m) => m[1] ?? ''),
+      ...[...line.matchAll(/^\s*\[[^\]]+\]:\s*(\S+)/g)].map((m) => m[1] ?? ''),
     ]
     for (const item of raw) {
-      const target = item.trim().split(/\s+/)[0].replace(/^<|>$/g, '')
+      const [firstWord = ''] = item.trim().split(/\s+/)
+      const target = firstWord.replace(/^<|>$/g, '')
       if (!target.startsWith('./') && !target.startsWith('../')) continue
-      found.add(target.split('#')[0])
+      const [pathPart = ''] = target.split('#')
+      if (pathPart) found.add(pathPart)
     }
   }
   return [...found].filter(Boolean)

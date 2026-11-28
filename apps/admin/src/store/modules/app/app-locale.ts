@@ -7,15 +7,17 @@ import { defineStore } from 'pinia'
 import { getCurrentInstance, nextTick } from 'vue'
 import { getLangListPublicAPI, langAPI } from '@/api/system/lang'
 import { getI18nMsgAPI } from '@/api/system/locale'
+import { AppConstLocale } from '@/const/app'
 import { AppConstPersistKey } from '@/const/persistent'
 import { AppI18n } from '@/locales/index'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
 const preferredLanguages = usePreferredLanguages()
+const [preferred] = preferredLanguages.value
 const locale = useAppStorageSync(
   AppConstPersistKey.LOCALE,
-  preferredLanguages.value[0].replaceAll('-', '_') as ValueOfAppConstLocale,
+  (preferred ?? AppConstLocale.EN_US).replaceAll('-', '_') as ValueOfAppConstLocale,
 )
 
 const useAppStoreLocaleInside = defineStore(StoreKeys.APP_LOCALE, {

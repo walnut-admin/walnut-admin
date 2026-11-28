@@ -62,12 +62,16 @@ describe('updateMfaSetupStatusForCronJob：批量写装配', () => {
     // 判据：语句数固定，与 100 个用户无关
     expect(h.updateMfaSetupByIds).toHaveBeenCalledTimes(2)
 
-    const [verifiedIds, verifiedFlag] = h.updateMfaSetupByIds.mock.calls[0]
+    const verifiedCall = h.updateMfaSetupByIds.mock.calls[0]
+    if (!verifiedCall) throw new Error('第一次 updateMfaSetupByIds 调用应存在')
+    const [verifiedIds, verifiedFlag] = verifiedCall
     expect(verifiedFlag).toBe(true)
     expect(verifiedIds).toHaveLength(60)
     expect(verifiedIds).toEqual(stats.slice(0, 60).map((s) => s.userId))
 
-    const [unverifiedIds, unverifiedFlag] = h.updateMfaSetupByIds.mock.calls[1]
+    const unverifiedCall = h.updateMfaSetupByIds.mock.calls[1]
+    if (!unverifiedCall) throw new Error('第二次 updateMfaSetupByIds 调用应存在')
+    const [unverifiedIds, unverifiedFlag] = unverifiedCall
     expect(unverifiedFlag).toBe(false)
     expect(unverifiedIds).toEqual(stats.slice(60).map((s) => s.userId))
 

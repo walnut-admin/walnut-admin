@@ -76,7 +76,7 @@ describe('连接池污染：WalnutTxInterceptor 失败路径「先 rollback 再 
     runner.startTransaction = async () => {
       await originalStartTransaction()
       const rows = (await runner.query('SELECT pg_backend_pid() AS pid')) as Array<{ pid: number }>
-      pid = Number(rows[0].pid)
+      pid = Number(rows[0]?.pid)
     }
 
     return { runner, backendPid: () => pid }
@@ -192,7 +192,7 @@ describe('连接池污染：WalnutTxInterceptor 失败路径「先 rollback 再 
         WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
         async (manager) => {
           const rows = await manager.query<Array<{ xid: string }>>('SELECT txid_current() AS xid')
-          xid = String(rows[0].xid)
+          xid = String(rows[0]?.xid)
           throw new Error('helper boom')
         },
       ),

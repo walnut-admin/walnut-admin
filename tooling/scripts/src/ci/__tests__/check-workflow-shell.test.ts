@@ -43,10 +43,10 @@ describe('collectShellBlocks —— 抽取', () => {
   it('抓到 `run:` 与 `with.script:`，且带上步骤名便于定位', () => {
     const blocks = collectShellBlocks(SAMPLE, 'sample.yml')
     expect(blocks).toHaveLength(3)
-    expect(blocks[0].script).toBe('echo hello\necho world')
-    expect(blocks[0].where).toContain('一步')
-    expect(blocks[1].script).toContain('echo inside')
-    expect(blocks[1].where).toContain('ssh')
+    expect(blocks[0]?.script).toBe('echo hello\necho world')
+    expect(blocks[0]?.where).toContain('一步')
+    expect(blocks[1]?.script).toContain('echo inside')
+    expect(blocks[1]?.where).toContain('ssh')
   })
 
   it('没有 shell 的 workflow 抽出空数组（不是报错）', () => {

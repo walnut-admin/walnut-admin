@@ -99,7 +99,7 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
     const maxRows: Array<{ max_version: number }> = await api.pgDataSource.query(
       `SELECT COALESCE(MAX(version), 0) AS max_version FROM app_key WHERE type = 'RSA_PAIR'`,
     )
-    const highVersion = Number(maxRows[0].max_version) + 1000
+    const highVersion = Number(maxRows[0]?.max_version) + 1000
     const publicKeyPem = `-----BEGIN PUBLIC KEY-----\nsecurity-spec-${seed8}\n-----END PUBLIC KEY-----`
     const inserted: Array<{ id: string }> = await api.pgDataSource.query(
       `INSERT INTO app_key (key, type, version, status, valid_start, meta)
@@ -111,7 +111,9 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
         JSON.stringify({ publicKeyPem, privateKeyPem: 'unused' }),
       ],
     )
-    seededKeyIds.push(inserted[0].id)
+    const [insertedKey] = inserted
+    if (!insertedKey) throw new Error('app_key 行应已插入')
+    seededKeyIds.push(insertedKey.id)
 
     const res = await api.root('GET', api.apiPath('/security/rsa/public-key'))
     expectOk(res, 'security rsa public-key')
@@ -346,6 +348,6 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
       'SELECT status FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
       [fixture!.userId, 'emailAddress', 'security'],
     )
-    expect(identityRows[0].status).toBe(false)
+    expect(identityRows[0]?.status).toBe(false)
   })
 })

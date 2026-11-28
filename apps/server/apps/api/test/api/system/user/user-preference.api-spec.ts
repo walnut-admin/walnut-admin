@@ -89,7 +89,7 @@ describe('C 段：system/user/preference read + 四段 PATCH upsert（真实 HTT
       [fixture!.userId],
     )
     expect(rows).toHaveLength(1)
-    expect(rows[0].locale).toBe('en_US')
+    expect(rows[0]?.locale).toBe('en_US')
 
     const readRes = await api.root('GET', api.apiPath('/system/user/preference/read'))
     expect(bodyOf<PreferenceShape>(readRes).data.basic.locale).toBe('en_US')

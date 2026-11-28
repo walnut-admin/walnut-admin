@@ -160,14 +160,14 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
       ['zh_CN', `menu-spec ${seed8}`],
     )
     if (langRows.length > 0) {
-      localeLangId = langRows[0].id
+      localeLangId = langRows[0]?.id ?? ''
       localeLangCreated = true
     } else {
       const existing: Array<{ id: string }> = await api.pgDataSource.query(
         'SELECT id FROM sys_lang WHERE lang = $1',
         ['zh_CN'],
       )
-      localeLangId = existing[0].id
+      localeLangId = existing[0]?.id ?? ''
     }
   })
 
@@ -412,8 +412,8 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
     expectOk(listRes, 'menu list')
     const list = bodyOf<{ data: MenuRow[]; total: number }>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].meta?.order).toBe(3)
-    expect(list.data[0].meta?.ternal).toBe('none')
+    expect(list.data[0]?.meta?.order).toBe(3)
+    expect(list.data[0]?.meta?.ternal).toBe('none')
   })
 
   it('delete _cascade=0（默认）→ 菜单软删，同 title 的 locale 行幸存', async () => {
@@ -431,13 +431,13 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
       'SELECT count(*)::int AS c FROM sys_menu WHERE id = $1',
       [created.id],
     )
-    expect(leftMenu[0].c).toBe(0)
+    expect(leftMenu[0]?.c).toBe(0)
 
     const leftLocale: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_locale WHERE key = $1',
       [localeKeyOf(`menu.title.${seed8}.C0`)],
     )
-    expect(leftLocale[0].c).toBe(1)
+    expect(leftLocale[0]?.c).toBe(1)
 
     // 只有 menu 的快照行
     const snapshots: Array<{ model_name: string }> = await api.pgDataSource.query(
@@ -445,7 +445,7 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
       [created.id],
     )
     expect(snapshots).toHaveLength(1)
-    expect(snapshots[0].model_name).toBe(WalnutModelName.SYS_MENU)
+    expect(snapshots[0]?.model_name).toBe(WalnutModelName.SYS_MENU)
   })
 
   it('delete _cascade=1 → 菜单软删 + 同 title 的 locale 行级联软删', async () => {
@@ -463,14 +463,14 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
       'SELECT count(*)::int AS c FROM sys_locale WHERE key = $1',
       [localeKeyOf(`menu.title.${seed8}.C1`)],
     )
-    expect(leftLocale[0].c).toBe(0)
+    expect(leftLocale[0]?.c).toBe(0)
 
     // menu + locale 两腿各有一行快照（同 title 快照按 content.key 补判）
     const localeSnapshots: Array<{ c: number }> = await api.pgDataSource.query(
       "SELECT count(*)::int AS c FROM sys_deleted WHERE content->>'key' = $1",
       [localeKeyOf(`menu.title.${seed8}.C1`)],
     )
-    expect(localeSnapshots[0].c).toBe(1)
+    expect(localeSnapshots[0]?.c).toBe(1)
   })
 
   it('P2-23：_cascade=1 删除后从回收站恢复菜单 → locale 行联动恢复', async () => {
@@ -493,7 +493,7 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
     expect(menuSnapshot).toBeTruthy()
 
     const recoverRes = await api.root('POST', api.apiPath('/system/deleted/recover'), {
-      id: menuSnapshot.id,
+      id: menuSnapshot?.id,
       deletedId: created.id,
     })
     expectOk(recoverRes, 'menu recover with cascade locale')
@@ -508,14 +508,14 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
       [key],
     )
     expect(localeRows).toHaveLength(1)
-    expect(localeRows[0].value).toBe('v-cascade-recover')
+    expect(localeRows[0]?.value).toBe('v-cascade-recover')
 
     // locale 快照已消费（不再留在回收站）
     const remainSnapshots: Array<{ c: number }> = await api.pgDataSource.query(
       "SELECT count(*)::int AS c FROM sys_deleted WHERE content ->> 'key' = $1",
       [key],
     )
-    expect(remainSnapshots[0].c).toBe(0)
+    expect(remainSnapshots[0]?.c).toBe(0)
   })
 
   it('校验失败 → 40099（pid 非 uuid / 非法 type 枚举 / 未知字段）', async () => {

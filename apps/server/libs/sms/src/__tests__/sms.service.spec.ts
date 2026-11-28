@@ -27,7 +27,7 @@ function createService() {
 }
 
 function queueOptionsOf(add: ReturnType<typeof vi.fn>) {
-  return add.mock.calls[0][2] as Record<string, unknown>
+  return add.mock.calls[0]?.[2] as Record<string, unknown>
 }
 
 afterEach(() => {
@@ -41,7 +41,7 @@ describe('sms service：验证码任务失败留痕（F-29）', () => {
     await service.sendVerifyCodeTextMessage('13800000000', 654321, 300, 'zh_CN')
 
     expect(add).toHaveBeenCalledTimes(1)
-    expect(add.mock.calls[0][0]).toBe(WalnutAdminConstAppProcess.PHONE_VERIFY)
+    expect(add.mock.calls[0]?.[0]).toBe(WalnutAdminConstAppProcess.PHONE_VERIFY)
     expect(queueOptionsOf(add)).toMatchObject({
       removeOnComplete: true,
       removeOnFail: false,
@@ -54,7 +54,7 @@ describe('sms service：验证码任务失败留痕（F-29）', () => {
 
     await service.sendWelcomeTextMessage('13800000000', 'zh_CN')
 
-    expect(add.mock.calls[0][0]).toBe(WalnutAdminConstAppProcess.PHONE_WELCOME)
+    expect(add.mock.calls[0]?.[0]).toBe(WalnutAdminConstAppProcess.PHONE_WELCOME)
     expect(queueOptionsOf(add).removeOnFail).toBe(true)
   })
 
@@ -76,7 +76,7 @@ describe('sms service：验证码任务失败留痕（F-29）', () => {
     )
 
     expect(errorSpy).toHaveBeenCalledTimes(1)
-    const line = errorSpy.mock.calls[0][0] as string
+    const line = errorSpy.mock.calls[0]?.[0] as string
     expect(line).toContain('43')
     expect(line).toContain(WalnutAdminConstAppProcess.PHONE_VERIFY)
     expect(line).toContain('3 attempt')

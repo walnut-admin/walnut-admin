@@ -325,7 +325,8 @@ function readLayerLists(configText: string): Record<string, string[] | undefined
         `eslint.config.ts 里找不到 ${listName} 的字面量数组（改名或改成计算式都会让本守卫失效）`,
       )
     }
-    const names = [...match[1].matchAll(/'([\w-]+)'/g)].map((literal) => literal[1])
+    const [, namesSource = ''] = match
+    const names = [...namesSource.matchAll(/'([\w-]+)'/g)].map(([, name = '']) => name)
     expect(names.length, `${listName} 不能为空`).toBeGreaterThan(0)
     lists[listName] = names
   }
@@ -465,7 +466,8 @@ function expandLibExpression(
 
     const literal = /^'([\w-]+)'$/.exec(part)
     if (!literal) expect.fail(`layer 接线里出现无法解析的数组元素：${part}`)
-    names.push(literal[1])
+    const [, literalName = ''] = literal
+    names.push(literalName)
   }
   return names
 }
@@ -481,13 +483,15 @@ function parseLayerCall(args: string[], lists: Record<string, string[] | undefin
   if (args.length !== 4)
     expect.fail(`layer(...) 调用应有 4 个参数，实际 ${args.length} 个：${args.join(', ')}`)
 
-  const name = /^'([\w-]+)'$/.exec(args[0])
-  if (!name) expect.fail(`layer(...) 的第一个参数应是字符串字面量：${args[0]}`)
+  const [nameArg = '', libsArg = '', bannedArg = ''] = args
+  const name = /^'([\w-]+)'$/.exec(nameArg)
+  if (!name) expect.fail(`layer(...) 的第一个参数应是字符串字面量：${nameArg}`)
+  const [, layerName = ''] = name
 
   return {
-    name: name[1],
-    libs: expandLibExpression(args[1], lists),
-    banned: expandLibExpression(args[2], lists),
+    name: layerName,
+    libs: expandLibExpression(libsArg, lists),
+    banned: expandLibExpression(bannedArg, lists),
   }
 }
 
@@ -603,7 +607,8 @@ function readFilesTemplate(filesExpression: string): string {
       `layer() 函数体的 files 派生式应是 libs.map(lib => \`...\`)，实际：${filesExpression}`,
     )
   }
-  return match[1]
+  const [, template = ''] = match
+  return template
 }
 
 /** 把指定 layer 的第三参数（banned）改写成字面量数组 —— 供「注入篡改必红」自测 */

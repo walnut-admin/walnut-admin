@@ -31,7 +31,7 @@ function readTsconfigPaths(): IPathMapping[] {
 
   return Object.entries(tsconfig.compilerOptions.paths).map(([pattern, targets]) => ({
     pattern,
-    target: targets[0].replace(/^\.\//, ''),
+    target: targets[0]?.replace(/^\.\//, '') ?? '',
   }))
 }
 
@@ -102,7 +102,10 @@ export function toRepoPath(abs: string): string {
 /** 从 open 指向的 ( [ { 出发，返回配对的闭括号下标（跳过字符串与注释） */
 function matchBracket(source: string, open: number): number {
   const pairs: Record<string, string> = { '(': ')', '[': ']', '{': '}' }
-  const expected: string[] = [pairs[source[open]]]
+  const opening = source[open]
+  const closing = opening === undefined ? undefined : pairs[opening]
+  if (closing === undefined) return -1
+  const expected: string[] = [closing]
   let i = open + 1
   while (i < source.length && expected.length > 0) {
     const ch = source[i]
@@ -124,8 +127,9 @@ function matchBracket(source: string, open: number): number {
       i = end === -1 ? source.length : end + 2
       continue
     }
-    if (pairs[ch] !== undefined) {
-      expected.push(pairs[ch])
+    const closingOf = ch === undefined ? undefined : pairs[ch]
+    if (closingOf !== undefined) {
+      expected.push(closingOf)
     } else if (ch === expected[expected.length - 1]) {
       expected.pop()
     }
@@ -153,17 +157,14 @@ function importBindings(source: string): Map<string, string> {
   const named =
     /\bimport\s+(?:type\s+)?(?:([\w$]+)\s*,\s*)?(?:\{([^}]*)\}|\*\s+as\s+([\w$]+))\s*from\s*['"]([^'"]+)['"]/g
   for (const m of source.matchAll(named)) {
-    const defaultName = m[1]
-    const namedPart = m[2]
-    const starName = m[3]
-    const specifier = m[4]
-    if (defaultName) {
+    const [, defaultName, namedPart, starName, specifier = ''] = m
+    if (defaultName !== undefined) {
       bindings.set(defaultName, specifier)
     }
-    if (starName) {
+    if (starName !== undefined) {
       bindings.set(starName, specifier)
     }
-    if (namedPart) {
+    if (namedPart !== undefined) {
       for (const piece of namedPart.split(',')) {
         const local = piece
           .trim()
@@ -178,7 +179,8 @@ function importBindings(source: string): Map<string, string> {
 
   const sideEffect = /\bimport\s+['"]([^'"]+)['"]/g
   for (const m of source.matchAll(sideEffect)) {
-    bindings.set(m[1], m[1])
+    const [, specifier = ''] = m
+    bindings.set(specifier, specifier)
   }
 
   return bindings
@@ -230,19 +232,23 @@ export function readModuleDeclarations(abs: string): IModuleDeclaration[] {
       for (const guardObject of providersBlock.match(/\{[^{}]*\bAPP_GUARD\b[^{}]*\}/g) ?? []) {
         const useClass = /useClass\s*:\s*([\w$]+)/.exec(guardObject)
         if (useClass) {
-          guardClasses.push(useClass[1])
+          const [, guardName = ''] = useClass
+          guardClasses.push(guardName)
         }
       }
-      for (const useClass of providersBlock.matchAll(/useClass\s*:\s*([\w$]+)/g)) {
-        providerNames.push(useClass[1])
+      for (const [, providerName = ''] of providersBlock.matchAll(/useClass\s*:\s*([\w$]+)/g)) {
+        providerNames.push(providerName)
       }
-      for (const bare of providersBlock.matchAll(/(?:^|[{,\s])([A-Z][\w$]*)\s*(?:,|\})/g)) {
-        providerNames.push(bare[1])
+      for (const [, bareName = ''] of providersBlock.matchAll(
+        /(?:^|[{,\s])([A-Z][\w$]*)\s*(?:,|\})/g,
+      )) {
+        providerNames.push(bareName)
       }
     }
 
+    const [, className = ''] = classHit
     declarations.push({
-      className: classHit[1],
+      className,
       imports,
       guardClasses,
       providerNames,
@@ -320,8 +326,8 @@ export function specifiersOf(absFile: string): string[] {
   const found = new Set<string>()
   for (const pattern of CLOSURE_SPECIFIER_PATTERNS) {
     // matchAll 自带「克隆正则 + 从 0 扫」，不依赖 lastIndex，也就不会跨调用串味
-    for (const hit of source.matchAll(pattern)) {
-      found.add(hit[1])
+    for (const [, specifier = ''] of source.matchAll(pattern)) {
+      found.add(specifier)
     }
   }
   return [...found]

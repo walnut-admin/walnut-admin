@@ -82,7 +82,8 @@ describe('userCrudService.delete：锁缓存清理（P6）', () => {
       WalnutAdminExceptionBadRequest,
     )
 
-    const safeUserId = WalnutAdminConstSafeUserId[0]
+    const [safeUserId] = WalnutAdminConstSafeUserId
+    if (safeUserId === undefined) throw new Error('WalnutAdminConstSafeUserId 不应为空')
     await expect(service.delete(safeUserId, OPERATOR_ID, EM)).rejects.toBeInstanceOf(
       WalnutAdminExceptionBadRequest,
     )

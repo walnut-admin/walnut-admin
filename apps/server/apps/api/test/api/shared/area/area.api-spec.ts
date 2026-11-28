@@ -131,8 +131,8 @@ describe('B 段：shared/area children + feedback（真实 HTTP 全链 + 自建�
 
     const rows = bodyOf<AreaRow[]>(res).data
     expect(rows).toHaveLength(1)
-    expect(rows[0].code).toBe('9501')
-    expect(rows[0].pcode).toBe('95')
+    expect(rows[0]?.code).toBe('9501')
+    expect(rows[0]?.pcode).toBe('95')
   })
 
   it('feedback 单区划码 → 省→市→区回显树，最深层 isLeaf=true', async () => {

@@ -36,7 +36,7 @@ export class SharedAreaService {
    * @param code Area code (2-digit = province, 4-digit = city, etc.)
    * @returns Corresponding cache key from WalnutAdminConstAppCacheKeys
    */
-  private getCacheKeyByCode(code: string) {
+  private getCacheKeyByCode(code: string): IWalnutAdminConstAppCacheKeys | undefined {
     const obj: Record<number, IWalnutAdminConstAppCacheKeys> = {
       2: WalnutAdminConstAppCacheKeys.SHARED_AREA_PROVINCE,
       4: WalnutAdminConstAppCacheKeys.SHARED_AREA_CITY,
@@ -52,7 +52,7 @@ export class SharedAreaService {
    * @param pcode Parent area code (e.g., '0' = top-level, 2-digit = province-level parent)
    * @returns Corresponding cache key from WalnutAdminConstAppCacheKeys
    */
-  private getCacheKeyByPcode(pcode: string) {
+  private getCacheKeyByPcode(pcode: string): IWalnutAdminConstAppCacheKeys | undefined {
     const obj: Record<number, IWalnutAdminConstAppCacheKeys> = {
       1: WalnutAdminConstAppCacheKeys.SHARED_AREA_PROVINCE,
       2: WalnutAdminConstAppCacheKeys.SHARED_AREA_CITY,
@@ -72,11 +72,13 @@ export class SharedAreaService {
     if (!code) return []
 
     const CACHE_KEY = this.getCacheKeyByCode(code)
-    const cachedData = await this.cacheService.get<SharedAreaEntity[]>(CACHE_KEY)
+    if (CACHE_KEY !== undefined) {
+      const cachedData = await this.cacheService.get<SharedAreaEntity[]>(CACHE_KEY)
 
-    // Return same-level data from cache if target code exists in cache
-    if (cachedData?.some((i) => i.code === code)) {
-      return cloneDeep(cachedData.filter((i) => i.code.startsWith(code.slice(0, -2))))
+      // Return same-level data from cache if target code exists in cache
+      if (cachedData?.some((i) => i.code === code)) {
+        return cloneDeep(cachedData.filter((i) => i.code.startsWith(code.slice(0, -2))))
+      }
     }
 
     // Query target area from DB to get its parent code (pcode)
@@ -95,6 +97,13 @@ export class SharedAreaService {
    */
   async getChildrenByPcodeWithCache(pcode: string = '0') {
     const CACHE_KEY = this.getCacheKeyByPcode(pcode)
+
+    // 未知层级（pcode 长度不在 1/2/4/6/9/12 里）：没有对应的同层缓存桶 —— 不读写缓存，
+    // 直接查库（结果与缓存路径一致，只是不做缓存）
+    if (CACHE_KEY === undefined) {
+      return this.sharedAreaBasicRepo.findChildrenByPcode(pcode)
+    }
+
     const cachedData = await this.cacheService.get<SharedAreaEntity[]>(CACHE_KEY)
 
     // Fast path: cache has data for current pcode, return immediately without lock
@@ -209,7 +218,7 @@ export class SharedAreaService {
 
       // Get parent code of current level (all same-level areas share the same parent)
       const parentPcode = sameLevel[0]?.pcode
-      if (!parentPcode || parentPcode.length < 2) break
+      if (parentPcode === undefined || parentPcode.length < 2) break
 
       currentCode = parentPcode
     }

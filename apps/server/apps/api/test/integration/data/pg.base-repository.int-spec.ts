@@ -177,7 +177,7 @@ describe('WalnutAdminCommonPgBaseRepository (on real PG)', () => {
     'list：分页、ILIKE 模糊过滤、total（COUNT(*) OVER() 单趟）、排序与通配符字面量',
     async () => {
       const group = randomUUID().slice(0, 8)
-      const created = []
+      const created: Array<{ id: string }> = []
       const names = [
         `int-pg-list-${group}-alpha`,
         `int-pg-list-${group}-beta`,
@@ -204,10 +204,10 @@ describe('WalnutAdminCommonPgBaseRepository (on real PG)', () => {
 
       // 精确等值：uuid 直传
       const byId = await repo.list({
-        filters: [{ field: 'id', op: 'eq', value: created[0].id }],
+        filters: [{ field: 'id', op: 'eq', value: created[0]?.id }],
       } as never)
       expect(byId.total).toBe(1)
-      expect(byId.data[0].id).toBe(created[0].id)
+      expect(byId.data[0]?.id).toBe(created[0]?.id)
 
       // 模糊转义：ILIKE 通配符按字面量处理（PG 版收紧语义，组内无 `%alpha` 后缀）
       const literal = await repo.list({
@@ -216,9 +216,11 @@ describe('WalnutAdminCommonPgBaseRepository (on real PG)', () => {
       expect(literal.total).toBe(0)
 
       // 排序：demoNumber desc（显式 priority 缺省时按数组顺序）
-      await repo.update(created[0].id, { demoNumber: 1 })
-      await repo.update(created[1].id, { demoNumber: 3 })
-      await repo.update(created[2].id, { demoNumber: 2 })
+      const [rowAlpha, rowBeta, rowGamma] = created
+      if (!rowAlpha || !rowBeta || !rowGamma) throw new Error('三条 demo 行应已插入')
+      await repo.update(rowAlpha.id, { demoNumber: 1 })
+      await repo.update(rowBeta.id, { demoNumber: 3 })
+      await repo.update(rowGamma.id, { demoNumber: 2 })
       const sorted = await repo.list({
         filters: [{ field: 'demoString', op: 'like', value: group }],
         sort: [{ field: 'demoNumber', order: 'descend' }],
@@ -249,7 +251,7 @@ describe('WalnutAdminCommonPgBaseRepository (on real PG)', () => {
       )
 
       expect(listA.total).toBe(1)
-      expect(listA.data[0].id).toBe(rowA.id)
+      expect(listA.data[0]?.id).toBe(rowA.id)
 
       await expect(asUser(userA, selfScope, async () => repo.readById(rowB.id))).rejects.toThrow(
         WalnutAdminExceptionDataNotFound,
@@ -298,7 +300,7 @@ describe('WalnutAdminCommonPgBaseRepository (on real PG)', () => {
         'SELECT created_by FROM app_demo WHERE id = $1',
         [created.id],
       )
-      expect(rows[0].created_by).toBe(userA)
+      expect(rows[0]?.created_by).toBe(userA)
     })
 
     it('update / updateByField：owner 列不接受赋值（P2 纵深防御）', async () => {
@@ -321,8 +323,8 @@ describe('WalnutAdminCommonPgBaseRepository (on real PG)', () => {
         'SELECT created_by, demo_number FROM app_demo WHERE id = $1',
         [row.id],
       )
-      expect(rows[0].created_by).toBe(userA)
-      expect(rows[0].demo_number).toBe(10)
+      expect(rows[0]?.created_by).toBe(userA)
+      expect(rows[0]?.demo_number).toBe(10)
     })
 
     it('ALL（root）：跨用户全量可见', async () => {

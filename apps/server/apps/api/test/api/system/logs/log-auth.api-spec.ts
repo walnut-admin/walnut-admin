@@ -200,13 +200,13 @@ describe('D 段：system/log/auth list/delete/deleteMany（真实登录链自然
       'SELECT count(*)::int AS c FROM sys_log_auth WHERE id = $1',
       [failRow.id],
     )
-    expect(goneRows[0].c).toBe(0)
+    expect(goneRows[0]?.c).toBe(0)
     // 软删快照在回收站
     const snapshotRows: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_deleted WHERE deleted_id = $1 AND model_name = $2',
       [failRow.id, 'SysLogAuth'],
     )
-    expect(snapshotRows[0].c).toBe(1)
+    expect(snapshotRows[0]?.c).toBe(1)
 
     const missing = await api.root('DELETE', api.apiPath(`/system/log/auth/${failRow.id}`))
     expect(bodyOf(missing).code).toBe(WalnutAdminConstAppResponseCode.NOT_FOUND_DATA_NOT_FOUND)
@@ -216,12 +216,12 @@ describe('D 段：system/log/auth list/delete/deleteMany（真实登录链自然
       api.apiPath(`/system/log/auth/deleteMany/${successRow.id}`),
     )
     expectOk(deleteManyRes, 'log auth deleteMany')
-    expect(bodyOf<Array<{ id?: string }>>(deleteManyRes).data[0].id).toBe(successRow.id)
+    expect(bodyOf<Array<{ id?: string }>>(deleteManyRes).data[0]?.id).toBe(successRow.id)
 
     const remainRows: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_log_auth WHERE id = $1',
       [successRow.id],
     )
-    expect(remainRows[0].c).toBe(0)
+    expect(remainRows[0]?.c).toBe(0)
   })
 })

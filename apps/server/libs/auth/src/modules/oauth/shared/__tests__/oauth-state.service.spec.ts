@@ -59,7 +59,7 @@ function nonceCacheKey(nonce: string) {
 
 /** 解出 state 的明文段（签名段不验，验签由 consumeState 覆盖） */
 function decodePayload(state: string): Record<string, unknown> {
-  return JSON.parse(Buffer.from(state.split('.')[0], 'base64url').toString('utf8')) as Record<
+  return JSON.parse(Buffer.from(state.split('.')[0] ?? '', 'base64url').toString('utf8')) as Record<
     string,
     unknown
   >

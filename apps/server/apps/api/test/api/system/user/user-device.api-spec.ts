@@ -129,14 +129,14 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
     const list = bodyOf<{ data: UserDeviceListItem[]; total: number }>(res).data
     expect(list.total).toBe(1)
     const item = list.data[0]
-    expect(item.deviceId).toBe(api.deviceId)
-    expect(item.current).toBe(true)
-    expect(item.locked).toBe(false)
+    expect(item?.deviceId).toBe(api.deviceId)
+    expect(item?.current).toBe(true)
+    expect(item?.locked).toBe(false)
     // B5 起 deviceName 由**服务端生成**：`<设备类型>_<8 位小写 hex>`（不是客户端载荷里的
     // `api-spec-xxxxxxxx`）。批次 11 修掉了这条陈旧断言（它断言客户端命名仍然生效）。
-    expect(item.deviceName).toMatch(/^desktop_[0-9a-f]{8}$/)
+    expect(item?.deviceName).toMatch(/^desktop_[0-9a-f]{8}$/)
     // Windows Chrome UA → DESKTOP
-    expect(item.deviceType?.toUpperCase()).toBe('DESKTOP')
+    expect(item?.deviceType?.toUpperCase()).toBe('DESKTOP')
   })
 
   it('update-name → true 且持久化；list 回新名', async () => {
@@ -154,10 +154,10 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
       'SELECT device_name FROM sys_user_device WHERE user_id = $1 AND device_id = $2',
       [fixture!.userId, api.deviceId],
     )
-    expect(rows[0].device_name).toBe(newName)
+    expect(rows[0]?.device_name).toBe(newName)
 
     const listRes = await api.root('GET', api.apiPath('/system/user/device/list'))
-    expect(bodyOf<{ data: UserDeviceListItem[] }>(listRes).data.data[0].deviceName).toBe(newName)
+    expect(bodyOf<{ data: UserDeviceListItem[] }>(listRes).data.data[0]?.deviceName).toBe(newName)
   })
 
   it('update-name 非法 deviceId → 40099（device_id 形态管道：服务端签发 d1_+32 hex；四个 :deviceId 端点同管道，代表性钉一处）', async () => {
@@ -194,7 +194,7 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
       'SELECT locked FROM sys_user_device WHERE user_id = $1 AND device_id = $2',
       [fixture!.userId, api.deviceId],
     )
-    expect(rows[0].locked).toBe(true)
+    expect(rows[0]?.locked).toBe(true)
 
     const prefRows: Array<{ lock_mode: string; lock_route: unknown; lock_cross_device: boolean }> =
       await api.pgDataSource.query(
@@ -202,10 +202,10 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
         [fixture!.userId],
       )
     expect(prefRows).toHaveLength(1)
-    expect(prefRows[0].lock_mode).toBe('default')
+    expect(prefRows[0]?.lock_mode).toBe('default')
     // 未带 lockRoute 落 DB 默认空对象；cross_device 走 DB 默认 true
-    expect(prefRows[0].lock_route).toEqual({})
-    expect(prefRows[0].lock_cross_device).toBe(true)
+    expect(prefRows[0]?.lock_route).toEqual({})
+    expect(prefRows[0]?.lock_cross_device).toBe(true)
 
     // 锁定状态已进 SECURITY_LOCK 缓存（cross-device → 全局键）→ 非 LockFree 端点 40118
     const blockedRes = await api.root('GET', api.apiPath('/system/user/device/list'))
@@ -236,11 +236,11 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
       'SELECT locked FROM sys_user_device WHERE user_id = $1 AND device_id = $2',
       [fixture!.userId, api.deviceId],
     )
-    expect(rows[0].locked).toBe(false)
+    expect(rows[0]?.locked).toBe(false)
 
     // list 回 locked=false
     const listRes = await api.root('GET', api.apiPath('/system/user/device/list'))
-    expect(bodyOf<{ data: UserDeviceListItem[] }>(listRes).data.data[0].locked).toBe(false)
+    expect(bodyOf<{ data: UserDeviceListItem[] }>(listRes).data.data[0]?.locked).toBe(false)
   })
 
   it('force-quit → 撤该用户该设备全部 RT；P2-12：旧 AT 立即 40101 + 会话/权限/MFA 缓存全清', async () => {

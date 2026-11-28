@@ -66,7 +66,7 @@ describe('fireAndForget', () => {
       await flush()
 
       expect(logger.error).toHaveBeenCalledTimes(1)
-      expect(logger.error.mock.calls[0][0]).toContain('background task')
+      expect(logger.error.mock.calls[0]?.[0]).toContain('background task')
       expect(unhandled.reasons).toEqual([])
     } finally {
       unhandled.restore()

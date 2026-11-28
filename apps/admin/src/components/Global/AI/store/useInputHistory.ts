@@ -50,7 +50,8 @@ export const useInputHistory = createGlobalState(() => {
       if (historyIndex.value === -1) draftInput.value = inputText.value
       if (historyIndex.value < inputHistory.value.length - 1) {
         historyIndex.value++
-        inputText.value = inputHistory.value[inputHistory.value.length - 1 - historyIndex.value]
+        inputText.value =
+          inputHistory.value[inputHistory.value.length - 1 - historyIndex.value] ?? ''
       }
       return
     }
@@ -62,7 +63,8 @@ export const useInputHistory = createGlobalState(() => {
         historyIndex.value = -1
       } else {
         historyIndex.value--
-        inputText.value = inputHistory.value[inputHistory.value.length - 1 - historyIndex.value]
+        inputText.value =
+          inputHistory.value[inputHistory.value.length - 1 - historyIndex.value] ?? ''
       }
       return
     }

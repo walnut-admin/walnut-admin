@@ -34,10 +34,10 @@ export function resolvePgTarget(
   const env = parseEnvFile(readFileSync(envFile, 'utf8'))
 
   const host = env.DATABASE_PG_HOST
-  const port = Number.parseInt(env.DATABASE_PG_PORT)
+  const port = Number.parseInt(env.DATABASE_PG_PORT ?? '')
   const user = env.DATABASE_PG_USER
   const password = env.DATABASE_PG_PASS
-  if (!host || Number.isNaN(port) || !user) {
+  if (!host || Number.isNaN(port) || !user || !password) {
     throw new PreconditionError(
       `env 文件缺 DATABASE_PG_* 变量（${envFile}）—— 与 data-source.cli 同源的一组`,
     )

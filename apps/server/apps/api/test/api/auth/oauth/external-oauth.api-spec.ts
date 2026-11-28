@@ -141,9 +141,9 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     // P2-13：state = base64url(JSON{lang,nonce}) + '.' + HMAC 签名（不再是明文 JSON）
     // 批次6-B：明文段只剩 lang / nonce —— 客户端指纹已移除，deviceId 只落 Redis 不外发
     const stateRaw = url.split('&state=')[1]
-    expect(stateRaw).toBeTruthy()
+    if (stateRaw === undefined) throw new Error('跳转 URL 里应带 state')
     expect(stateRaw.startsWith('{')).toBe(false)
-    const [encodedPayload, signature] = stateRaw.split('.')
+    const [encodedPayload = '', signature = ''] = stateRaw.split('.')
     expect(encodedPayload).toBeTruthy()
     expect(signature).toBeTruthy()
     const state = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as {
@@ -174,8 +174,8 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     expect(url).toContain('scope=read:user%20user:email')
 
     const stateRaw = url.split('&state=')[1]
-    expect(stateRaw).toBeTruthy()
-    const [encodedPayload, signature] = stateRaw.split('.')
+    if (stateRaw === undefined) throw new Error('跳转 URL 里应带 state')
+    const [encodedPayload = '', signature = ''] = stateRaw.split('.')
     expect(encodedPayload).toBeTruthy()
     expect(signature).toBeTruthy()
     const state = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as {
@@ -218,8 +218,8 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
 
     const urlRes = await anonClient.anon('GET', anonClient.apiPath('/auth/oauth/gitee/url'))
     const stateRaw = bodyOf<string>(urlRes).data.split('&state=')[1]
-    const last = stateRaw.slice(-1)
-    const tampered = `${stateRaw.slice(0, -1)}${last === 'A' ? 'B' : 'A'}`
+    const last = stateRaw?.slice(-1)
+    const tampered = `${stateRaw?.slice(0, -1)}${last === 'A' ? 'B' : 'A'}`
 
     const res = await anonClient.anon(
       'GET',
@@ -281,8 +281,8 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
 
     const urlRes = await anonClient.anon('GET', anonClient.apiPath('/auth/oauth/github/url'))
     const stateRaw = bodyOf<string>(urlRes).data.split('&state=')[1]
-    const last = stateRaw.slice(-1)
-    const tampered = `${stateRaw.slice(0, -1)}${last === 'A' ? 'B' : 'A'}`
+    const last = stateRaw?.slice(-1)
+    const tampered = `${stateRaw?.slice(0, -1)}${last === 'A' ? 'B' : 'A'}`
 
     const res = await anonClient.anon(
       'GET',

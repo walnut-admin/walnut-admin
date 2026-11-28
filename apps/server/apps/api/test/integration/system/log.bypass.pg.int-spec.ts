@@ -478,8 +478,8 @@ describe('log bypass (fire-and-forget) on real PG', () => {
           order: { deletedAt: 'ASC' },
         })
         expect(rows).toHaveLength(2)
-        expect(rows[0].logOperateId).toBe(historicalLogOperateId)
-        expect(rows[1].logOperateId).toBe(latestLogOperateId)
+        expect(rows[0]?.logOperateId).toBe(historicalLogOperateId)
+        expect(rows[1]?.logOperateId).toBe(latestLogOperateId)
       },
       { timeout: 10_000, interval: 100 },
     )

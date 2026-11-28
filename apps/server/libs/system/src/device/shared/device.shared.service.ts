@@ -124,8 +124,12 @@ export class SysDeviceSharedService {
     }
 
     // 比较最后两次位置
-    const latest = history.at(-1) as IDeviceLocationHistoryItem
-    const previous = history[history.length - 2]
+    const latest = history.at(-1)
+    const previous = history.at(-2)
+
+    if (!latest || !previous) {
+      return { hasJump: false }
+    }
 
     const latestLocation = latest.location ?? {}
     const previousLocation = previous.location ?? {}

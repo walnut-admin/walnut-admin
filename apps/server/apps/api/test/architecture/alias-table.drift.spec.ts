@@ -69,11 +69,14 @@ function collectProblems(ref: PathsTable, cand: PathsTable): string[] {
 
   for (const key of refKeys) {
     if (!(key in cand)) continue
-    const expected = normalizeTargets(ref[key])
-    const actual = normalizeTargets(cand[key])
+    const expectedTargets = ref[key]
+    const actualTargets = cand[key]
+    if (!expectedTargets || !actualTargets) continue
+    const expected = normalizeTargets(expectedTargets)
+    const actual = normalizeTargets(actualTargets)
     if (JSON.stringify(expected) !== JSON.stringify(actual))
       problems.push(
-        `键 "${key}" 的值不一致：真源 [${ref[key].join(', ')}]，候选 [${cand[key].join(', ')}]`,
+        `键 "${key}" 的值不一致：真源 [${ref[key]?.join(', ')}]，候选 [${cand[key]?.join(', ')}]`,
       )
   }
 
@@ -153,9 +156,10 @@ describe('路径别名表漂移：tsconfig 为真源，三份 swcrc 逐键对账
 
     for (let left = 0; left < tables.length; left++) {
       for (let right = left + 1; right < tables.length; right++) {
-        expect(tables[left].keys, `${tables[left].file} 与 ${tables[right].file} 的键序`).toEqual(
-          tables[right].keys,
-        )
+        expect(
+          tables[left]?.keys,
+          `${tables[left]?.file} 与 ${tables[right]?.file} 的键序`,
+        ).toEqual(tables[right]?.keys)
       }
     }
   })

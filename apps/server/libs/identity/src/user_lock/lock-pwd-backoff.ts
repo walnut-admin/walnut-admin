@@ -34,7 +34,9 @@ export function getLockPwdBackoffSeconds(failCount: number): number | null {
     LOCK_PWD_BACKOFF_SECONDS.length - 1,
   )
 
-  return LOCK_PWD_BACKOFF_SECONDS[index]
+  // index 已被夹在 [0, 末位] 内（上面阈值保证非负、Math.min 保证不越界）；
+  // `?? null` 只用来收窄索引访问的 `| undefined`，正常路径不可能走到
+  return LOCK_PWD_BACKOFF_SECONDS[index] ?? null
 }
 
 /**

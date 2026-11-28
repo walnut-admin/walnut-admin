@@ -37,7 +37,7 @@ function handleSend() {
 const { ctrl, shift, k } = useMagicKeys()
 
 whenever(
-  computed(() => ctrl.value && shift.value && k.value),
+  computed(() => ctrl?.value && shift?.value && k?.value),
   () => {
     if (isLoading.value) return
     if (isListening.value) {

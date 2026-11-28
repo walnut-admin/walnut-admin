@@ -31,7 +31,10 @@ const userStorePreference = useAppStoreUserPreference()
 
 const getSkinName = computed(() => (isDark.value ? 'dark' : undefined))
 
-const getLangName = computed(() => appStoreLocale.getLocale.split('_')[0].toUpperCase())
+const getLangName = computed(() => {
+  const [lang = ''] = appStoreLocale.getLocale.split('_')
+  return lang.toUpperCase()
+})
 
 useEventListener('resize', () => {
   chartInst.value?.resize()

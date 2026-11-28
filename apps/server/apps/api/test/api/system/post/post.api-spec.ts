@@ -128,7 +128,7 @@ describe('组织基础表：system/post CRUD + 唯一键 + RESTRICT（真实 HTT
     expectOk(listRes, 'post list')
     const list = bodyOf<{ data: PostRow[]; total: number }>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].id).toBe(created.id)
+    expect(list.data[0]?.id).toBe(created.id)
   })
 
   it('业务键唯一：post_code 重复 → 40001（create 与 update 两条腿）', async () => {
@@ -183,14 +183,14 @@ describe('组织基础表：system/post CRUD + 唯一键 + RESTRICT（真实 HTT
       'SELECT count(*)::int AS c FROM sys_post WHERE id = $1',
       [post.id],
     )
-    expect(left[0].c).toBe(0)
+    expect(left[0]?.c).toBe(0)
 
     const snapshots: Array<{ model_name: string }> = await api.pgDataSource.query(
       'SELECT model_name FROM sys_deleted WHERE deleted_id = $1',
       [post.id],
     )
     expect(snapshots).toHaveLength(1)
-    expect(snapshots[0].model_name).toBe(WalnutModelName.SYS_POST)
+    expect(snapshots[0]?.model_name).toBe(WalnutModelName.SYS_POST)
   })
 
   it('read 不存在的 uuid → 40401', async () => {

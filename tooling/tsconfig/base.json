@@ -16,8 +16,11 @@
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "allowJs": true,
-    // 严格性基线：逐包加强项（noUncheckedIndexedAccess 等）各自 opt-in，不在基线里一刀切
+    // 严格性基线：strict 之上再开 noUncheckedIndexedAccess —— 索引访问（arr[i] / obj[key]）
+    // 一律返回 `T | undefined`，把「越界得 undefined」这个真实语义带进类型面。
+    // 全仓同口径（server 组合根在自己的 tsconfig 里重复这一项，它不 extends 本预设）。
     "strict": true,
+    "noUncheckedIndexedAccess": true,
     // 本仓只做类型检查（真实产物由 Vite / vue-tsc / SWC / Nest CLI 负责）
     "noEmit": true,
     "importHelpers": true,

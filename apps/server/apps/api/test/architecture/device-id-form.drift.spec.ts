@@ -21,9 +21,10 @@ describe('device_id 形态（B5）：migration CHECK 与代码判据同形', () 
 
   it('migration 的正则 = WALNUT_DEVICE_ID_PREFIX + 32 位小写 hex', () => {
     const literal = /const DEVICE_ID_REGEX = '([^']+)'/.exec(source)
-    expect(literal, `${MIGRATION_FILE} 里找不到 DEVICE_ID_REGEX`).not.toBeNull()
+    if (!literal) throw new Error(`${MIGRATION_FILE} 里找不到 DEVICE_ID_REGEX`)
 
-    const pattern = new RegExp(literal![1])
+    const [, regexLiteral = ''] = literal
+    const pattern = new RegExp(regexLiteral)
     const valid = `${WALNUT_DEVICE_ID_PREFIX}${'a'.repeat(32)}`
     const legacy = 'a'.repeat(64)
 

@@ -123,7 +123,7 @@ describe('B 段：app/setting public/private + CRUD + cache/refresh（真实 HTT
       bodyOf<Record<string, { status?: unknown; mode?: unknown; value?: unknown }>>(res).data
     for (const key of ['maskUrl', 'hijackRefresh', 'watermark', 'transition']) {
       expect(data[key]).toBeTypeOf('object')
-      expect('status' in data[key]).toBe(true)
+      expect('status' in (data[key] ?? {})).toBe(true)
     }
 
     const anonRes = await api.anon('GET', api.apiPath('/app/setting/private'))
@@ -170,7 +170,7 @@ describe('B 段：app/setting public/private + CRUD + cache/refresh（真实 HTT
     expectOk(listRes, 'setting list')
     const list = bodyOf<SettingListData>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].settingKey).toBe(`${keyPrefix}.c1`)
+    expect(list.data[0]?.settingKey).toBe(`${keyPrefix}.c1`)
   })
 
   it('cache/refresh → 20000，写设置经缓存路径全局生效（getAppSettings 可读到本轮行）', async () => {

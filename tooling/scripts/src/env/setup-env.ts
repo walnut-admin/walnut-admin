@@ -175,8 +175,8 @@ export function stripPublicKeyHeaderContent(content: string): string {
   const lines = content.split('\n')
   // 跳过 header 直到第一个真实环境变量（不以 # 或 DOTENV_PUBLIC 开头）
   let start = 0
-  for (let i = 0; i < lines.length; i++) {
-    const t = lines[i].trim()
+  for (const [i, line] of lines.entries()) {
+    const t = line.trim()
     if (t && !t.startsWith('#') && !t.startsWith('DOTENV_PUBLIC_KEY')) {
       start = i
       break

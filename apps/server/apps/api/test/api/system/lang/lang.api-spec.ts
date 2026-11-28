@@ -169,7 +169,7 @@ describe('A 段试点：system/lang CRUD + public 响应缓存（真实 HTTP 全
     expectOk(listRes, 'lang list')
     const list = bodyOf<LangListData>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].lang).toBe(langCodeA)
+    expect(list.data[0]?.lang).toBe(langCodeA)
   })
 
   it('CRUD 后 public 端点立见新值（P2-5：create/update 挂 after-commit 缓存失效）', async () => {

@@ -79,7 +79,7 @@ export function parseIntent(file: string, content: string): Intent | null {
   const packages: string[] = []
   let maxBump: Bump | null = null
 
-  for (const rawLine of matched[1].split('\n')) {
+  for (const rawLine of (matched[1] ?? '').split('\n')) {
     // "pkg": patch   /   pkg: patch   /   "./packages/x": minor
     // 复用 bump.ts 的行解析（同一条判据被两处需要，收在一处才不会漂）
     const entry = parseFrontmatterLine(rawLine)
@@ -142,10 +142,11 @@ export function parseFrontmatterLine(
   const tail = /^(\s*)(\w+)(\s*)$/.exec(line.slice(colon + 1))
   if (!tail) return null
 
+  const [, afterColon = '', bump = '', suffix = ''] = tail
   return {
     name,
-    prefix: `${leading}${rawName}:${tail[1]}`,
-    bump: tail[2],
-    suffix: tail[3],
+    prefix: `${leading}${rawName}:${afterColon}`,
+    bump,
+    suffix,
   }
 }

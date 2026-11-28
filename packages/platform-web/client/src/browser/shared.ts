@@ -10,7 +10,9 @@ export { objectToPaths, pathsToObject } from '@walnut/utils/object-paths'
 export type { ObjectToPathsOptions, PathRecord } from '@walnut/utils/object-paths'
 
 export function getDefaultSlotText(slots: Slots): string {
-  const str = (slots.default && slots.default()[0].children) as string
+  const [first] = slots.default?.() ?? []
+  const children = first?.children
+  const str = typeof children === 'string' ? children : ''
 
   if (str) return str.trimStart().trimEnd()
 

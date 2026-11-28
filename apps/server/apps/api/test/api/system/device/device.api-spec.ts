@@ -79,7 +79,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
       'SELECT id FROM sys_device WHERE device_id = $1',
       [api.deviceId],
     )
-    bootstrapDeviceRowId = deviceRows[0].id
+    bootstrapDeviceRowId = deviceRows[0]?.id ?? ''
   })
 
   afterEach(async () => {
@@ -148,7 +148,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
       'SELECT id FROM sys_device WHERE device_id = $1',
       [secondDeviceId],
     )
-    extraDeviceRowId = rows[0].id
+    extraDeviceRowId = rows[0]?.id ?? ''
     expect(extraDeviceRowId).toMatch(UUID_RE)
 
     // bootstrap 建的第一台设备：read（:id 是行 uuid，不是业务键）回嵌套 sr/vp
@@ -170,10 +170,10 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
     expectOk(listRes, 'device list')
     const list = bodyOf<{ data: DeviceRow[]; total: number }>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].deviceId).toBe(api.deviceId)
+    expect(list.data[0]?.deviceId).toBe(api.deviceId)
     // 同指纹重放 initial 的整体覆盖语义：deviceName 已是重放载荷的名字
     // B5：deviceName 由服务端生成（客户端载荷不再参与），形态 = <设备类型>_<8 位 hex>
-    expect(list.data[0].deviceName).toMatch(/^desktop_[0-9a-f]{8}$/)
+    expect(list.data[0]?.deviceName).toMatch(/^desktop_[0-9a-f]{8}$/)
     // SysDeviceDTOListResponse pick 的字段面：无 createdAt
     expect((list.data[0] as unknown as Record<string, unknown>).createdAt).toBeUndefined()
   })
@@ -235,8 +235,8 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
     const rows =
       bodyOf<Array<{ id: string; userName: string | null; lastActiveAt: string | null }>>(res).data
     expect(rows.map((row) => row.id)).toEqual([extraHistoryUserId, fixture!.userId])
-    expect(rows[0].userName).toBe(`dev-spec-history-${seed8}`)
-    expect(rows[1].userName).toBe(fixture!.userName)
+    expect(rows[0]?.userName).toBe(`dev-spec-history-${seed8}`)
+    expect(rows[1]?.userName).toBe(fixture!.userName)
   })
 
   it('服务端生成 deviceName（B5）：落库名字与载荷无关；P4 起载荷连这个字段都不能带', async () => {
@@ -271,7 +271,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
     )
     expect(rows).toHaveLength(1)
     // 名字只由服务端生成：形态 = <设备类型>_<8 位 hex>，与载荷无关
-    expect(rows[0].device_name).toMatch(/^desktop_[0-9a-f]{8}$/)
+    expect(rows[0]?.device_name).toMatch(/^desktop_[0-9a-f]{8}$/)
 
     // 清理：这一行属于本用例
     await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [idA])
@@ -303,7 +303,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
       'SELECT locked FROM sys_device WHERE device_id = $1',
       [api.deviceId],
     )
-    expect(dbRows[0].locked).toBe(true)
+    expect(dbRows[0]?.locked).toBe(true)
 
     // 清缓存 → 同设备后续请求触发 guard 回源库：仍 40606，且缓存被回填
     await cacheDeviceService.delSysDeviceCache(api.deviceId)
@@ -343,7 +343,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
       'SELECT locked FROM sys_device WHERE device_id = $1',
       [api.deviceId],
     )
-    expect(dbRows[0].locked).toBe(false)
+    expect(dbRows[0]?.locked).toBe(false)
 
     const readRes = await api.root('GET', api.apiPath(`/system/device/${bootstrapDeviceRowId}`))
     expectOk(readRes, 'device read after unlock')
@@ -366,7 +366,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
       'SELECT banned FROM sys_device WHERE device_id = $1',
       [api.deviceId],
     )
-    expect(dbRows[0].banned).toBe(true)
+    expect(dbRows[0]?.banned).toBe(true)
 
     await cacheDeviceService.delSysDeviceCache(api.deviceId)
     const blockedRes = await api.root('GET', api.apiPath(`/system/device/${bootstrapDeviceRowId}`))
@@ -409,7 +409,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
       'SELECT banned FROM sys_device WHERE device_id = $1',
       [api.deviceId],
     )
-    expect(dbRows[0].banned).toBe(false)
+    expect(dbRows[0]?.banned).toBe(false)
 
     const readRes = await api.root('GET', api.apiPath(`/system/device/${bootstrapDeviceRowId}`))
     expectOk(readRes, 'device read after unban')

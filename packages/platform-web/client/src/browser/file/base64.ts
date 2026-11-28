@@ -6,9 +6,16 @@ export function base64ToBlob(base64String: string) {
     try {
       const arr = base64String.split(',')
       const typeItem = arr[0]
-      const mime = typeItem.match(/:(.*?);/)![1]
+      const payload = arr[1]
+      if (typeItem === undefined || payload === undefined)
+        throw new Error('base64ToBlob: expected a data URL')
+
+      const mimeMatch = typeItem.match(/:(.*?);/)
+      if (!mimeMatch) throw new Error('base64ToBlob: missing MIME type')
+      const mime = mimeMatch[1] ?? ''
+
       // https://www.runoob.com/jsref/met-win-atob.html
-      const bstr = window.atob(arr[1])
+      const bstr = window.atob(payload)
       let n = bstr.length
       const u8arr = new Uint8Array(n)
       while (n--) u8arr[n] = bstr.charCodeAt(n)

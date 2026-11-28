@@ -48,7 +48,7 @@ const flattenedGuards = moduleGraph.flatMap((node) =>
 describe('g2 · APP_GUARD 黄金序列（拍板 D1）', () => {
   it('模块图走查本身是有牙的（不是空图）', () => {
     expect(moduleGraph.length).toBeGreaterThan(20)
-    expect(moduleGraph[0].className).toBe('AppModule')
+    expect(moduleGraph[0]?.className).toBe('AppModule')
     expect(flattenedGuards.length).toBeGreaterThan(0)
   })
 
@@ -58,8 +58,8 @@ describe('g2 · APP_GUARD 黄金序列（拍板 D1）', () => {
 
   it('第 12 位 Throttler 来自 tech.module.ts —— 证明「顺序跨模块」这条 C1 前提仍成立', () => {
     const last = flattenedGuards[flattenedGuards.length - 1]
-    expect(last.className).toBe('WalnutAdminGuardThrottler')
-    expect(last.file).toBe('apps/api/src/modules/techniques/tech.module.ts')
+    expect(last?.className).toBe('WalnutAdminGuardThrottler')
+    expect(last?.file).toBe('apps/api/src/modules/techniques/tech.module.ts')
 
     // 反证：只看 app.module.ts 一个文件只能数到 11 条，第 12 条必然漏
     const rootOnly = moduleGraph

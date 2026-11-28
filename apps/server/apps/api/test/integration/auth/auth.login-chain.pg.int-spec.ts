@@ -154,7 +154,7 @@ describe('B7c auth login chain (on real PG)', () => {
       `SELECT count(*)::int AS c FROM ${table} WHERE ${where}`,
       params,
     )
-    return rows[0].c
+    return rows[0]?.c
   }
 
   async function seedUser(userName?: string): Promise<string> {
@@ -162,8 +162,10 @@ describe('B7c auth login chain (on real PG)', () => {
       'INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id',
       [userName ?? null],
     )
-    createdUserIds.push(rows[0].id)
-    return rows[0].id
+    const [row] = rows
+    if (!row) throw new Error('sys_user 应已插入')
+    createdUserIds.push(row.id)
+    return row.id
   }
 
   async function seedDevice(deviceId: string) {
@@ -180,9 +182,9 @@ describe('B7c auth login chain (on real PG)', () => {
     )
     await pgDataSource.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
       userId,
-      roleRows[0].id,
+      roleRows[0]?.id,
     ])
-    return roleRows[0].id
+    return roleRows[0]?.id
   }
 
   async function readIdentity(userId: string, type: string, purpose: string) {
@@ -381,6 +383,7 @@ describe('B7c auth login chain (on real PG)', () => {
 
       const identity = await readIdentity(user.id, 'password', 'login')
       expect(identity).toBeTruthy()
+      if (!identity) throw new Error('password identity 行应存在')
       // ①（2026-11）：不再裸存 record —— 落库 value 可解密回 record、valueHash 是盐化哈希
       expect(identity.value_hash).toBe(identityShared.generateValueHash(registrationRecord))
       expect(identity.value_hash).not.toBe(registrationRecord)
@@ -424,7 +427,7 @@ describe('B7c auth login chain (on real PG)', () => {
       ).resolves.toBe(true)
 
       const identity = await readIdentity(user.id, 'password', 'login')
-      expect(identity.value_hash).toBe(identityShared.generateValueHash(secondRecord))
+      expect(identity?.value_hash).toBe(identityShared.generateValueHash(secondRecord))
       expect(
         await countPg('sys_user_identity', 'user_id = $1 AND type = $2 AND purpose = $3', [
           user.id,
@@ -460,14 +463,14 @@ describe('B7c auth login chain (on real PG)', () => {
       expect(decoded?.sid).toBeTruthy()
 
       const rtRow = await readRefreshRow(refreshTokenJti)
-      expect(rtRow.user_id).toBe(user.id)
-      expect(rtRow.device_id).toBe(deviceId)
-      expect(rtRow.revoked).toBe(false)
+      expect(rtRow?.user_id).toBe(user.id)
+      expect(rtRow?.device_id).toBe(deviceId)
+      expect(rtRow?.revoked).toBe(false)
 
       // B7c 收口：登录事务里 refresh 与设备绑定联动腿同落（同一 em）
       const deviceRow = await readUserDevice(user.id, deviceId)
       expect(deviceRow).toBeTruthy()
-      expect(deviceRow.trusted).toBe(false)
+      expect(deviceRow?.trusted).toBe(false)
 
       expect(Buffer.from(authSessionKey, 'base64').length).toBeGreaterThan(0)
     })
@@ -530,7 +533,7 @@ describe('B7c auth login chain (on real PG)', () => {
       )
 
       const rtRow = await readRefreshRow(refreshTokenJti)
-      expect(rtRow.revoked).toBe(false)
+      expect(rtRow?.revoked).toBe(false)
       expect(
         await countPg('sys_user_device', 'user_id = $1 AND device_id = $2', [userId, deviceId]),
       ).toBe(1)
@@ -571,8 +574,8 @@ describe('B7c auth login chain (on real PG)', () => {
 
       const identity = await readIdentity(payload.userId, 'emailAddress', 'login')
       expect(identity).toBeTruthy()
-      expect(identity.value_hash).toBe(identityShared.generateValueHash(emailA))
-      expect(identity.verified).toBe(false)
+      expect(identity?.value_hash).toBe(identityShared.generateValueHash(emailA))
+      expect(identity?.verified).toBe(false)
     })
 
     it('validateIdentity 存量：同 identifier → 同一 userId（不再新建）', async () => {
@@ -646,7 +649,7 @@ describe('B7c auth login chain (on real PG)', () => {
 
       const decoded = await tokenService.decodeAccessToken(accessToken)
       expect(decoded?.userId).toBe(loginPayload.userId)
-      expect((await readRefreshRow(refreshTokenJti)).revoked).toBe(false)
+      expect((await readRefreshRow(refreshTokenJti))?.revoked).toBe(false)
 
       // authWithOtp 的 finally 消费验证码
       expect(await otpShared.verifyCode('email', identifier, '111222')).toBe(false)
@@ -677,7 +680,7 @@ describe('B7c auth login chain (on real PG)', () => {
       expect(binding?.userId).toBe(payload.userId)
 
       const identity = await readIdentity(payload.userId, 'emailAddress', 'login')
-      expect(identity.value_hash).toBe(identityShared.generateValueHash(email))
+      expect(identity?.value_hash).toBe(identityShared.generateValueHash(email))
     })
 
     it('email 已被占用：第二个 gitee 账号同 email → BadRequest（emailAlreadyBound）', async () => {
@@ -800,7 +803,7 @@ describe('B7c auth login chain (on real PG)', () => {
         await hook().catch(() => undefined)
       }
 
-      expect((await readRefreshRow(jti)).revoked).toBe(true)
+      expect((await readRefreshRow(jti))?.revoked).toBe(true)
     })
 
     it('user-kick-other：revokeReason=userKickOther 落库（离线设备只 revoke RT）', async () => {
@@ -814,8 +817,8 @@ describe('B7c auth login chain (on real PG)', () => {
       )
 
       const row = await readRefreshRow(jti)
-      expect(row.revoked).toBe(true)
-      expect(row.revoke_reason).toBe(WalnutAdminConstRevokeRTType.userKickOther)
+      expect(row?.revoked).toBe(true)
+      expect(row?.revoke_reason).toBe(WalnutAdminConstRevokeRTType.userKickOther)
     })
 
     it('admin-kick：自定义 revokeReason 落库', async () => {
@@ -835,8 +838,8 @@ describe('B7c auth login chain (on real PG)', () => {
       )
 
       const row = await readRefreshRow(jti)
-      expect(row.revoked).toBe(true)
-      expect(row.revoke_reason).toBe(WalnutAdminConstRevokeRTType.forceQuitOffline)
+      expect(row?.revoked).toBe(true)
+      expect(row?.revoke_reason).toBe(WalnutAdminConstRevokeRTType.forceQuitOffline)
     })
 
     it('security-policy：该用户全部 RT 撤销 + reason（after-commit 通知钩子执行不抛）', async () => {
@@ -851,10 +854,10 @@ describe('B7c auth login chain (on real PG)', () => {
         )
       })
 
-      expect((await readRefreshRow(jti1)).revoke_reason).toBe(
+      expect((await readRefreshRow(jti1))?.revoke_reason).toBe(
         WalnutAdminConstRevokeRTType.updatePass,
       )
-      expect((await readRefreshRow(jti2)).revoke_reason).toBe(
+      expect((await readRefreshRow(jti2))?.revoke_reason).toBe(
         WalnutAdminConstRevokeRTType.updatePass,
       )
     })
@@ -921,13 +924,13 @@ describe('B7c auth login chain (on real PG)', () => {
 
       // B7c 收口：trusted 写腿在 verify 事务的同一 em 上
       const deviceRow = await readUserDevice(userId, deviceId)
-      expect(deviceRow.trusted).toBe(true)
+      expect(deviceRow?.trusted).toBe(true)
 
       // 轮换行级形态（revoke-and-insert）：旧 jti 行撤销（reason=rotate）+ 新行未撤销
       const oldRow = await readRefreshRow(jti)
-      expect(oldRow.revoked).toBe(true)
-      expect(oldRow.revoke_reason).toBe(WalnutAdminConstRevokeRTType.rotate)
-      expect((await readRefreshRow(newJti)).revoked).toBe(false)
+      expect(oldRow?.revoked).toBe(true)
+      expect(oldRow?.revoke_reason).toBe(WalnutAdminConstRevokeRTType.rotate)
+      expect((await readRefreshRow(newJti))?.revoked).toBe(false)
     })
 
     it('webauthn 通道：同链路（sys_user_mfa webauthn 行 + device 维度判据）', async () => {
@@ -948,12 +951,12 @@ describe('B7c auth login chain (on real PG)', () => {
       )
       expect((await tokenService.decodeAccessToken(newAT))?.userId).toBe(userId)
       expect((await userRepo.findUserByUserId(userId, pgDataSource.manager))!.mfaSetup).toBe(true)
-      expect((await readUserDevice(userId, deviceId)).trusted).toBe(true)
+      expect((await readUserDevice(userId, deviceId))?.trusted).toBe(true)
 
       // 轮换行级形态：旧 jti 撤销（rotate）+ 新行未撤销
-      expect((await readRefreshRow(jti)).revoked).toBe(true)
-      expect((await readRefreshRow(jti)).revoke_reason).toBe(WalnutAdminConstRevokeRTType.rotate)
-      expect((await readRefreshRow(newJti)).revoked).toBe(false)
+      expect((await readRefreshRow(jti))?.revoked).toBe(true)
+      expect((await readRefreshRow(jti))?.revoke_reason).toBe(WalnutAdminConstRevokeRTType.rotate)
+      expect((await readRefreshRow(newJti))?.revoked).toBe(false)
     })
 
     it('未验证（无 verified 缓存）→ verifyMfaStatus 拒绝（BadRequest）且不写 mfaSetup', async () => {

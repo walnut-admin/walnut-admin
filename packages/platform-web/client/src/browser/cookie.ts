@@ -22,12 +22,13 @@ export class Cookie {
 
   get<T = any>(name: string, defaultValue: Nullable<T> = null): Nullable<T> {
     const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${this.key(name)}=([^;]*)`))
-    if (!m) return defaultValue
+    const raw = m?.[1]
+    if (raw === undefined) return defaultValue
     try {
-      const decoded = decodeURIComponent(m[1])
+      const decoded = decodeURIComponent(raw)
       return JSON.parse(decoded) as T
     } catch {
-      return decodeURIComponent(m[1]) as unknown as T
+      return decodeURIComponent(raw) as unknown as T
     }
   }
 

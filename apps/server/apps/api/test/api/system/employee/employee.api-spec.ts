@@ -158,7 +158,7 @@ describe('组织基础表：system/employee CRUD + 绑定解绑 + 一号一职�
     expectOk(listRes, 'employee list')
     const list = bodyOf<{ data: EmployeeRow[]; total: number }>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].id).toBe(created.id)
+    expect(list.data[0]?.id).toBe(created.id)
   })
 
   it('工号唯一：employee_no 重复 → 40001（create 与 update 两条腿）', async () => {
@@ -248,7 +248,7 @@ describe('组织基础表：system/employee CRUD + 绑定解绑 + 一号一职�
       'SELECT count(*)::int AS c FROM sys_user WHERE id = $1',
       [fixture!.userId],
     )
-    expect(userRows[0].c).toBe(1)
+    expect(userRows[0]?.c).toBe(1)
 
     // 软删：原行消失 + SYS_EMPLOYEE 快照
     const deleteRes = await api.root('DELETE', api.apiPath(`/system/employee/${bound.id}`))
@@ -258,14 +258,14 @@ describe('组织基础表：system/employee CRUD + 绑定解绑 + 一号一职�
       'SELECT count(*)::int AS c FROM sys_employee WHERE id = $1',
       [bound.id],
     )
-    expect(left[0].c).toBe(0)
+    expect(left[0]?.c).toBe(0)
 
     const snapshots: Array<{ model_name: string }> = await api.pgDataSource.query(
       'SELECT model_name FROM sys_deleted WHERE deleted_id = $1',
       [bound.id],
     )
     expect(snapshots).toHaveLength(1)
-    expect(snapshots[0].model_name).toBe(WalnutModelName.SYS_EMPLOYEE)
+    expect(snapshots[0]?.model_name).toBe(WalnutModelName.SYS_EMPLOYEE)
   })
 
   it('引用校验：部门 / 岗位不存在 → 40000', async () => {

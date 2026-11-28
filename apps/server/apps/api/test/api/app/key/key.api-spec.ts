@@ -84,7 +84,7 @@ describe('B 段：app/key current/init/rotate（真实 HTTP 全链 + rotate 事�
     const maxVersionRows: Array<{ max_version: string }> = await api.pgDataSource.query(
       `SELECT COALESCE(MAX(version), 0) AS max_version FROM app_key WHERE type = 'RSA_PAIR'`,
     )
-    seededRsaVersion = Number(maxVersionRows[0].max_version) + 1000
+    seededRsaVersion = Number(maxVersionRows[0]?.max_version) + 1000
     seededRsa = await repo.save({
       key: `rsa-apispec-${seed8}`,
       type: 'RSA_PAIR',
@@ -194,7 +194,7 @@ describe('B 段：app/key current/init/rotate（真实 HTTP 全链 + rotate 事�
     const afterRows: Array<{ c: number }> = await api.pgDataSource.query(
       `SELECT count(*)::int AS c FROM app_key WHERE type = 'JWT_AT'`,
     )
-    expect(afterRows[0].c).toBe(beforeRows[0].c)
+    expect(afterRows[0]?.c).toBe(beforeRows[0]?.c)
   })
 
   it('current/:type 枚举外 type → 40099；未登录 current → 40101', async () => {

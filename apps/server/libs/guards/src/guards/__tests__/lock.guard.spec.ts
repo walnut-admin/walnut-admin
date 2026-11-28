@@ -125,8 +125,8 @@ describe('lock guard：deviceId 判空（isNil 语义，不再是 === null）', 
     expect(error).toBeInstanceOf(WalnutAdminExceptionUserLocked)
     expect(mocks.getLockForGuard).toHaveBeenCalledWith('user-1', 'device-1')
     expect(mocks.setDeviceLockCache).toHaveBeenCalledWith('user-1', 'device-1', true, true)
-    expect(mocks.runWithLock.mock.calls[0][0]).toContain('user-1:device-1')
-    expect(mocks.runWithLock.mock.calls[0][0]).not.toContain('undefined')
+    expect(mocks.runWithLock.mock.calls[0]?.[0]).toContain('user-1:device-1')
+    expect(mocks.runWithLock.mock.calls[0]?.[0]).not.toContain('undefined')
   })
 
   it('lockFree 端点 / 无 user 仍然直接放行（既有语义不变）', async () => {

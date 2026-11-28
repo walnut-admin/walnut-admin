@@ -22,11 +22,15 @@
  *
  * 只认 `$oid` / `$date` 两个形状，别的一律原样返回。
  */
-/** 形状判定：恰好只有 `$oid` / `$date` 一个键的对象才算包装 */
-function isWrapper(value: unknown, key: string): value is Record<string, string> {
+/** 形状判定：恰好只有 `$oid` / `$date` 一个键、且值为字符串的对象才算包装 */
+function isWrapper<K extends string>(value: unknown, key: K): value is Record<K, string> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
-  const keys = Object.keys(value)
-  return keys.length === 1 && keys[0] === key
+  const entries = Object.entries(value)
+  if (entries.length !== 1) return false
+  const [entry] = entries
+  if (!entry) return false
+  const [entryKey, entryValue] = entry
+  return entryKey === key && typeof entryValue === 'string'
 }
 
 /** Extended JSON → JS 值（`$oid` → 24 位 hex 字符串，`$date` → `Date`），递归 */

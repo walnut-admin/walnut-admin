@@ -95,16 +95,18 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
       'SELECT id FROM sys_role WHERE role_name = $1',
       [Role.VISITOR],
     )
-    if (existing.length > 0) {
-      return existing[0].id
+    const [existingRow] = existing
+    if (existingRow) {
+      return existingRow.id
     }
 
     const inserted: Array<{ id: string }> = await apiA.pgDataSource.query(
       'INSERT INTO sys_role (role_name) VALUES ($1) ON CONFLICT (role_name) DO NOTHING RETURNING id',
       [Role.VISITOR],
     )
-    if (inserted.length > 0) {
-      createdVisitorRoleId = inserted[0].id
+    const [insertedRow] = inserted
+    if (insertedRow) {
+      createdVisitorRoleId = insertedRow.id
       return createdVisitorRoleId
     }
 
@@ -112,7 +114,9 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
       'SELECT id FROM sys_role WHERE role_name = $1',
       [Role.VISITOR],
     )
-    return fallback[0].id
+    const [fallbackRow] = fallback
+    if (!fallbackRow) throw new Error('sys_role 里应有 visitor 角色')
+    return fallbackRow.id
   }
 
   /**
@@ -185,7 +189,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
 
     // 登录时固化的 payload：mfa_setup=true（P5 放行）、mfaVerified=false（走 P7 缓存腿）
     const payload = JSON.parse(
-      Buffer.from(tokensA!.accessToken.split('.')[1], 'base64url').toString('utf8'),
+      Buffer.from(tokensA?.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
     ) as { mfaSetup: boolean; mfaVerified: boolean }
     expect(payload.mfaSetup).toBe(true)
     expect(payload.mfaVerified).toBe(false)
@@ -232,7 +236,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
 
     // AT payload 自洽：switchable + currentRoleName=visitor + mfaSetup=false
     const payload = JSON.parse(
-      Buffer.from(tokensB.accessToken.split('.')[1], 'base64url').toString('utf8'),
+      Buffer.from(tokensB.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
     ) as { roleMode: string; currentRoleName: string; mfaSetup: boolean; mfaVerified: boolean }
     expect(payload.roleMode).toBe(WalnutAdminConstRoleMode.SWITCH)
     expect(payload.currentRoleName).toBe(Role.VISITOR)
@@ -257,7 +261,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     tokensB = await loginOn(apiB, switchFixture!)
 
     const payload = JSON.parse(
-      Buffer.from(tokensB.accessToken.split('.')[1], 'base64url').toString('utf8'),
+      Buffer.from(tokensB.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
     ) as { roleMode: string; currentRoleName: string; mfaSetup: boolean }
     expect(payload.roleMode).toBe(WalnutAdminConstRoleMode.SWITCH)
     expect(payload.currentRoleName).toBe(Role.ROOT)

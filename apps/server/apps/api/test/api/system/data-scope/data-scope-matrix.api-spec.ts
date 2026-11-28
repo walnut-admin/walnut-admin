@@ -381,7 +381,7 @@ describe('数据权限二期批 2：app_demo M1-M10 矩阵（六档 / 越权 404
         'INSERT INTO sys_role (role_name) VALUES ($1) RETURNING id',
         [Role.VISITOR],
       )
-      visitorRoleId = inserted[0].id
+      visitorRoleId = inserted[0]?.id ?? null
       createdVisitorRoleId = visitorRoleId
     }
     await rootApi.pgDataSource.query(
@@ -540,14 +540,14 @@ describe('数据权限二期批 2：app_demo M1-M10 矩阵（六档 / 越权 404
       await rootApi.pgDataSource.query('SELECT created_by, dept_id FROM app_demo WHERE id = $1', [
         deptA1,
       ])
-    expect(deptARows[0].created_by).toBe(deptAManager.fixture.userId)
-    expect(deptARows[0].dept_id).toBe(deptA)
+    expect(deptARows[0]?.created_by).toBe(deptAManager.fixture.userId)
+    expect(deptARows[0]?.dept_id).toBe(deptA)
 
     const childRows: Array<{ dept_id: string | null }> = await rootApi.pgDataSource.query(
       'SELECT dept_id FROM app_demo WHERE id = $1',
       [childRow],
     )
-    expect(childRows[0].dept_id).toBe(deptChild)
+    expect(childRows[0]?.dept_id).toBe(deptChild)
 
     // solo / root 都没有职工行：回填 NULL（仅 ALL/SELF 可见）
     const noDeptRows: Array<{ dept_id: string | null }> = await rootApi.pgDataSource.query(

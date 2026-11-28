@@ -6,7 +6,7 @@ import {
   WalnutAdminConstAppPermissionType,
 } from '@walnut-server/const/app/permission'
 import { filterTree } from '@walnut-server/utils'
-import { Role, RoleType } from '@walnut/contract'
+import { Role } from '@walnut/contract'
 import { MenuTernal, MenuType } from '@walnut/contract/menu'
 import { arrToTree, formatTree, orderTree, TreeNodeItem } from 'easy-fns-ts'
 import { isNil, omit, pick } from 'lodash'
@@ -130,14 +130,14 @@ export class SysMenuSharedService {
   ) {
     const { menus, roleNames } = await this.roleSharedService.getCoreMenus(user)
 
-    // root/visitor has all permissions
+    // root/visitor has all permissions —— 只看首角色（junction 顺序的第一位）
+    const primaryRole = roleNames[0]
     // P3-18：非 root 路径也取**全部根**（此前 findRootMenu 只取一根，多根部署下
     // 其他根下的授权菜单在 arrToTree 里成为孤儿子树被丢弃）
-    const menuArr: (SysMenuEntity | null | ISysMenuAssembled)[] = (
-      [Role.ROOT, Role.VISITOR] as RoleType[]
-    ).includes(roleNames[0])
-      ? await this.sysMenuRepoService.findAllMenus()
-      : [...(await this.sysMenuRepoService.findAllRootMenus()), ...menus]
+    const menuArr: (SysMenuEntity | null | ISysMenuAssembled)[] =
+      primaryRole === Role.ROOT || primaryRole === Role.VISITOR
+        ? await this.sysMenuRepoService.findAllMenus()
+        : [...(await this.sysMenuRepoService.findAllRootMenus()), ...menus]
 
     // B5：实体（拍平列）→ meta 组装回对象的 POJO（assembleSysMenu 幂等，role populate
     // 侧已组装的行重复调用结果不变）；PG 实体即 POJO，无需 toObject

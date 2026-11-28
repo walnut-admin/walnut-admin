@@ -16,18 +16,18 @@ function shellProperties(data: SchemaObject = { type: 'null' }) {
   const shell = WalnutAdminSwaggerResponseSuccessSchemeData(data)
   const allOf = shell.allOf as SchemaObject[]
 
-  return allOf[0].properties as Record<string, SchemaObject>
+  return allOf[0]?.properties as Record<string, SchemaObject>
 }
 
 describe('walnutAdminSwaggerResponseSuccessSchemeData（F-09：code 枚举）', () => {
   it('code.enum 恰好是 WalnutAdminConstAppResponseCode 的全量取值', () => {
     const properties = shellProperties()
 
-    expect(properties.code.enum).toEqual(Object.values(WalnutAdminConstAppResponseCode))
+    expect(properties.code?.enum).toEqual(Object.values(WalnutAdminConstAppResponseCode))
   })
 
   it('code.enum 覆盖成功值与 guard 拒绝链上的错误码（40xxx 分支才有依据）', () => {
-    const enumValues = shellProperties().code.enum as number[]
+    const enumValues = shellProperties().code?.enum as number[]
 
     expect(enumValues).toContain(WalnutAdminConstAppResponseCode.SUCCESS)
     // 签名 / 设备 / 限流：守卫链在每个端点上都可能抛，此前文档里完全看不到
@@ -41,7 +41,7 @@ describe('walnutAdminSwaggerResponseSuccessSchemeData（F-09：code 枚举）', 
     const properties = shellProperties(data)
 
     expect(properties.data).toBe(data)
-    expect(properties.code.default).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
-    expect(properties.msg.type).toBe('string')
+    expect(properties.code?.default).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    expect(properties.msg?.type).toBe('string')
   })
 })

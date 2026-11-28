@@ -251,7 +251,9 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       'SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND revoked = false',
       [userId, deviceId],
     )
-    return rows[0].c
+    const [row] = rows
+    if (!row) throw new Error('count 查询应有一行')
+    return row.c
   }
 
   // ============================================================
@@ -471,7 +473,8 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
         'SELECT id FROM sys_device WHERE device_id = $1',
         [api.deviceId],
       )
-      deviceARowId = rows[0].id
+      deviceARowId = rows[0]?.id ?? ''
+      if (deviceARowId === '') throw new Error('sys_device 应已写入一行')
     })
 
     it('放行基线：root 全链请求 20000（登录 + MFA verified 缓存 + CAP 全通过）', async () => {
@@ -762,7 +765,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
           'SELECT banned FROM sys_device WHERE device_id = $1',
           [deviceId],
         )
-        expect(bannedRows[0].banned).toBe(true)
+        expect(bannedRows[0]?.banned).toBe(true)
         expect((await cacheDevice.getSysDeviceCache(deviceId))?.banned).toBe(true)
 
         // 封禁态下最先拒绝的是设备 guard（全局 #3）：连旧 AT 都到不了 JWT
@@ -777,7 +780,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
           `SELECT count(*)::int AS c FROM auth_refresh_token WHERE device_id = $1 AND revoke_reason = 'deviceBanned'`,
           [deviceId],
         )
-        expect(bannedRtRows[0].c).toBeGreaterThan(0)
+        expect(bannedRtRows[0]?.c).toBeGreaterThan(0)
 
         // ② 会话键清空（AUTH:SESSIONS:<user>:<device>:*）+ MFA verified 键清空。
         //    这两步在 after-commit 钩子里，而事务拦截器在**返回响应前** await 它们，故无需轮询。
@@ -858,9 +861,12 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
         await api.pgDataSource.query('SELECT ip, updated_at FROM sys_device WHERE device_id = $1', [
           api.deviceId,
         ])
-      expect(rowsAfter[0].ip).toBe(newIp)
-      expect(new Date(rowsAfter[0].updated_at).toISOString()).not.toBe(
-        new Date(rowsBefore[0].updated_at).toISOString(),
+      expect(rowsAfter[0]?.ip).toBe(newIp)
+      const [beforeRow] = rowsBefore
+      const [afterRow] = rowsAfter
+      if (!beforeRow || !afterRow) throw new Error('sys_device 应有一行')
+      expect(new Date(afterRow.updated_at).toISOString()).not.toBe(
+        new Date(beforeRow.updated_at).toISOString(),
       )
 
       // 同 IP 第二次：guard 读到缓存 currentIp 已等于 realIp（updateIpAndLocation 提交后
@@ -875,9 +881,11 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
         await api.pgDataSource.query('SELECT ip, updated_at FROM sys_device WHERE device_id = $1', [
           api.deviceId,
         ])
-      expect(rowsAgain[0].ip).toBe(newIp)
-      expect(new Date(rowsAgain[0].updated_at).toISOString()).toBe(
-        new Date(rowsAfter[0].updated_at).toISOString(),
+      expect(rowsAgain[0]?.ip).toBe(newIp)
+      const [againRow] = rowsAgain
+      if (!againRow) throw new Error('sys_device 应有一行')
+      expect(new Date(againRow.updated_at).toISOString()).toBe(
+        new Date(afterRow.updated_at).toISOString(),
       )
 
       // 还原：无 XFF 的下一次请求把 IP 写回真实回环地址，避免污染后续用例的缓存/行状态

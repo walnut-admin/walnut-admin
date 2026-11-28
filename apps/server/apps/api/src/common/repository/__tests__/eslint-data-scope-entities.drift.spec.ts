@@ -38,7 +38,7 @@ function extractDirectRepositoryEntityNames(source: string): string[] {
     return []
   }
 
-  return match[1]
+  return (match[1] ?? '')
     .split('|')
     .map((name) => name.trim())
     .filter((name) => name !== '')
@@ -136,7 +136,8 @@ describe('对账守卫自测（注入篡改文本，不改真 nest.ts）', () =>
 
   it('真 nest.ts 里删掉一个实体名 → 对账报 missing（守卫本身会红）', () => {
     const source = readFileSync(NEST_TS_PATH, 'utf8')
-    const victim = extractDirectRepositoryEntityNames(source)[0]
+    const [victim] = extractDirectRepositoryEntityNames(source)
+    if (victim === undefined) throw new Error('真 nest.ts 里应至少能解析出一个实体名')
     // 只在规则名之后的那一段里删（实体名在规则块的注释里也出现过一次，全文首个
     // replace 会删到注释、正则原样保留）；删不到时 parsed 不变，下面的
     // not.toContain 会立刻暴露篡改未生效

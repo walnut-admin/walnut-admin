@@ -221,5 +221,8 @@ export function resolveWalnutDataScopeDescriptor(
   const currentRole =
     orderedActiveRoles.find((role) => role.id === input.currentRoleId) ?? orderedActiveRoles[0]
 
+  // 空集已在上面提前拒绝；这一步只是把索引访问的 `| undefined` 收窄（防御分支恒不触发）
+  if (!currentRole) return WALNUT_DATA_SCOPE_DENY
+
   return resolveSingle(currentRole)
 }

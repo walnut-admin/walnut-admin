@@ -99,9 +99,9 @@ describe('createSwaggerDocument（F-08：bearer 声明批量注入）', () => {
       const document = createSwaggerDocument(app)
 
       // 走 ApiWalnutOkResponse 组装点
-      expect(document.paths['/spec/swagger/protected'].get?.security).toEqual([{ bearer: [] }])
+      expect(document.paths['/spec/swagger/protected']?.get?.security).toEqual([{ bearer: [] }])
       // 没有任何 swagger 装饰器 —— 覆盖「不走工厂的端点」这条判据
-      expect(document.paths['/spec/swagger/protected'].post?.security).toEqual([{ bearer: [] }])
+      expect(document.paths['/spec/swagger/protected']?.post?.security).toEqual([{ bearer: [] }])
     } finally {
       await app.close()
     }
@@ -114,9 +114,9 @@ describe('createSwaggerDocument（F-08：bearer 声明批量注入）', () => {
       const document = createSwaggerDocument(app)
 
       // OpenAPI 的 security 数组是「或」关系：{} = 不带任何凭据 → 匿名可达
-      expect(document.paths['/spec/swagger/optional'].get?.security).toEqual([{ bearer: [] }, {}])
+      expect(document.paths['/spec/swagger/optional']?.get?.security).toEqual([{ bearer: [] }, {}])
       // 同一 controller 里没有 Optional 的端点不受影响（判据是方法级元数据，不是类）
-      expect(document.paths['/spec/swagger/optional/protected'].get?.security).toEqual([
+      expect(document.paths['/spec/swagger/optional/protected']?.get?.security).toEqual([
         { bearer: [] },
       ])
     } finally {
@@ -131,9 +131,9 @@ describe('createSwaggerDocument（F-08：bearer 声明批量注入）', () => {
       const document = createSwaggerDocument(app)
 
       // 类级 JwtFree：整个 controller 匿名
-      expect(document.paths['/spec/swagger/anonymous'].get?.security).toBeUndefined()
+      expect(document.paths['/spec/swagger/anonymous']?.get?.security).toBeUndefined()
       // 方法级 JwtFree：只该端点匿名
-      expect(document.paths['/spec/swagger/protected/anonymous'].get?.security).toBeUndefined()
+      expect(document.paths['/spec/swagger/protected/anonymous']?.get?.security).toBeUndefined()
 
       // 文档根必须留空：否则匿名端点会「继承」根上的 bearer，与实现（匿名可访问）相反
       expect(document.security).toBeUndefined()
@@ -173,8 +173,8 @@ describe('createSwaggerDocument（F-08：bearer 声明批量注入）', () => {
       const first = createSwaggerDocument(app)
       const second = createSwaggerDocument(app)
 
-      expect(first.paths['/spec/swagger/protected'].get?.security).toEqual([{ bearer: [] }])
-      expect(second.paths['/spec/swagger/protected'].get?.security).toEqual([{ bearer: [] }])
+      expect(first.paths['/spec/swagger/protected']?.get?.security).toEqual([{ bearer: [] }])
+      expect(second.paths['/spec/swagger/protected']?.get?.security).toEqual([{ bearer: [] }])
 
       // 已注入过 ⇒ 第二次是空转（幂等标记）
       expect(applySwaggerBearerAuth(app)).toBe(0)

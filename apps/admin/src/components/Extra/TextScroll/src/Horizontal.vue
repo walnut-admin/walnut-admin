@@ -40,10 +40,10 @@ watchEffect(() => {
   const children = wrapperRef.value.children
 
   if (children.length === 1) {
-    contentWidth = children[0].scrollWidth + containerWidth
+    contentWidth = (children[0]?.scrollWidth ?? 0) + containerWidth
   } else {
-    for (let i = 0; i < children.length!; i++) {
-      contentWidth += children[i].scrollWidth
+    for (const child of Array.from(children)) {
+      contentWidth += child.scrollWidth
       contentWidth += containerWidth
     }
   }

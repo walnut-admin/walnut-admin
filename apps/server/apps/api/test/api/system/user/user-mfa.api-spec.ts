@@ -121,8 +121,8 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
       [fixture!.userId, 'totp'],
     )
     expect(rows).toHaveLength(1)
-    expect(rows[0].device_id).toBe(api.deviceId)
-    expect(rows[0].status).toBe(true)
+    expect(rows[0]?.device_id).toBe(api.deviceId)
+    expect(rows[0]?.status).toBe(true)
   })
 
   it('bind 重复 → 40000 alreadyBound；generate 重入 → 40001 DataExists（活动 totp 行在场）', async () => {
@@ -159,7 +159,7 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
       'SELECT last_used_at FROM sys_user_mfa WHERE user_id = $1 AND type = $2',
       [fixture!.userId, 'totp'],
     )
-    expect(rows[0].last_used_at).not.toBeNull()
+    expect(rows[0]?.last_used_at).not.toBeNull()
   })
 
   it('备用码（P3-23）：错误码 40000；正确码走 verify 成功且一次性；TOTP 仍优先；列表递减', async () => {
@@ -168,7 +168,9 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
         'SELECT cardinality(backup_codes_ciphertext)::int AS c FROM sys_user_mfa WHERE user_id = $1 AND type = $2',
         [fixture!.userId, 'totp'],
       )
-      return rows[0].c
+      const [row] = rows
+      if (!row) throw new Error('sys_user_mfa 应有一行')
+      return row.c
     }
 
     expect(await remainingCodes()).toBe(10)
@@ -269,14 +271,14 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
       'SELECT count(*)::int AS c FROM sys_user_mfa WHERE user_id = $1 AND type = $2',
       [fixture!.userId, 'totp'],
     )
-    expect(rows[0].c).toBe(0)
+    expect(rows[0]?.c).toBe(0)
 
     // ②：账号级 mfa_setup 在同一事务里回落（不再等 cron）
     const userRows: Array<{ mfa_setup: boolean }> = await api.pgDataSource.query(
       'SELECT mfa_setup FROM sys_user WHERE id = $1',
       [fixture!.userId],
     )
-    expect(userRows[0].mfa_setup).toBe(false)
+    expect(userRows[0]?.mfa_setup).toBe(false)
 
     const reunbind = await api.root('DELETE', api.apiPath('/system/user/mfa/totp/unbind'))
     expect(bodyOf(reunbind).code).toBe(WalnutAdminConstAppResponseCode.NOT_FOUND_DATA_NOT_FOUND)

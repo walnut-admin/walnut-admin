@@ -82,7 +82,9 @@ describe('B7b auth_refresh_token (on real PG)', () => {
       'SELECT revoked, revoke_reason, encrypted_token, expired_at FROM auth_refresh_token WHERE jti = $1',
       [jti],
     )
-    return rows[0]
+    const [row] = rows
+    if (!row) throw new Error('auth_refresh_token 应有一行')
+    return row
   }
 
   beforeAll(async () => {
@@ -97,7 +99,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
       'INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id',
       [unique('b7-rt-user')],
     )
-    userId = userRows[0].id
+    userId = userRows[0]?.id ?? ''
 
     // refresh.device_id 是业务键 FK → sys_device(device_id)；每台设备一行 ——
     // revoke 腿按 (user_id, device_id) findOne，同设备多行会互相污染断言
@@ -128,7 +130,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
     )
     await pgDataSource.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
       userId,
-      roleRows[0].id,
+      roleRows[0]?.id,
     ])
   })
 
@@ -198,12 +200,12 @@ describe('B7b auth_refresh_token (on real PG)', () => {
     )
     expect(newRowRows).toHaveLength(1)
     const newRow = newRowRows[0]
-    expect(newRow.revoked).toBe(false)
-    expect(newRow.encrypted_token).not.toBe(`enc-${jti}`)
-    expect(newRow.expired_at.getTime()).toBeGreaterThan(oldExpiredAt.getTime())
+    expect(newRow?.revoked).toBe(false)
+    expect(newRow?.encrypted_token).not.toBe(`enc-${jti}`)
+    expect(newRow?.expired_at.getTime()).toBeGreaterThan(oldExpiredAt.getTime())
     // 新行同 user / device（会话延续，只有令牌换轮）
-    expect(newRow.user_id).toBe(userId)
-    expect(newRow.device_id).toBe(devId('b7-rt-device-live'))
+    expect(newRow?.user_id).toBe(userId)
+    expect(newRow?.device_id).toBe(devId('b7-rt-device-live'))
   })
 
   it('revoke-and-insert 顺序重放：轮换成功后旧行 jti 再 getNewAccessToken → 40102（行级撤销拦截）', async () => {
@@ -233,7 +235,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
       'SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2',
       [userId, devId('b7-rt-device-replay')],
     )
-    expect(rows[0].c).toBe(2)
+    expect(rows[0]?.c).toBe(2)
 
     // 现役行（新 jti）合法续期不受影响：再轮换一次成功、产生第三个 jti
     const second = await pgDataSource.transaction(async (em) =>
@@ -272,7 +274,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
       'SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2',
       [userId, devId('b7-rt-device-rb')],
     )
-    expect(rows[0].c).toBe(1)
+    expect(rows[0]?.c).toBe(1)
 
     // revoke 腿同样被回滚
     const otherRow = await readToken(jtiOther)
@@ -313,10 +315,10 @@ describe('B7b auth_refresh_token (on real PG)', () => {
         'SELECT id, user_id, device_id, revoked FROM auth_refresh_token WHERE jti = $1',
         [jti],
       )
-    expect(rows[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
-    expect(rows[0].user_id).toBe(userId)
-    expect(rows[0].device_id).toBe(deviceId)
-    expect(rows[0].revoked).toBe(false)
+    expect(rows[0]?.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+    expect(rows[0]?.user_id).toBe(userId)
+    expect(rows[0]?.device_id).toBe(deviceId)
+    expect(rows[0]?.revoked).toBe(false)
 
     await expect(
       refreshShared.generateRefreshToken(userId, deviceId, sessionId, pgDataSource.manager),

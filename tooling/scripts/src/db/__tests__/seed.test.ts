@@ -43,7 +43,7 @@ describe('ejson', () => {
     expect(back._id).toBe(hex)
     expect(back.createdAt).toBeInstanceOf(Date)
     expect(back.createdAt.getTime()).toBe(date.getTime())
-    expect(back.nested.list[0].at.getTime()).toBe(date.getTime())
+    expect(back.nested.list[0]?.at.getTime()).toBe(date.getTime())
   })
 
   it('只认恰好一个键的包装对象 —— 普通对象里出现 $oid 字样不该被转', () => {
@@ -57,15 +57,15 @@ describe('ejson', () => {
     expect(text.endsWith('\n')).toBe(true)
     const docs = parseCollectionFile(text)
     expect(docs).toHaveLength(1)
-    expect(String(docs[0]._id)).toBe('5fc8e3cd0144eb274c1c9780')
+    expect(String(docs[0]?._id)).toBe('5fc8e3cd0144eb274c1c9780')
   })
 
   it('仓内 seed **不再是** Extended JSON：解析出来没有 _id / $date（真源已换成 PG 行形态）', () => {
     const seedDir = join(REPO_ROOT, 'apps/server/db/seed')
     const docs = parseCollectionFile(readSysRoleFile(seedDir))
     expect(docs.length).toBeGreaterThan(0)
-    expect(docs[0]._id).toBeUndefined()
-    expect(docs[0].id).toEqual(expect.any(String))
+    expect(docs[0]?._id).toBeUndefined()
+    expect(docs[0]?.id).toEqual(expect.any(String))
   })
 
   it('集合文件不是数组时明确报错（而不是静默当成空）', () => {
@@ -105,7 +105,7 @@ describe('app_key 形状', () => {
   it('一套 = AES + RSA 各一条，且两次生成的密钥不同', () => {
     const keys = generateAppKeys(now)
     expect(keys.map((k) => k.type)).toEqual(['AES_KEY_URL', 'RSA_PAIR'])
-    expect(keys[0].meta.keyB64).not.toBe(generateAesKey(now).meta.keyB64)
+    expect(keys[0]?.meta.keyB64).not.toBe(generateAesKey(now).meta.keyB64)
   })
 })
 
@@ -152,7 +152,7 @@ describe('裁剪策略（两个方向共用一份，两种形态都认）', () =
     expect(out.map((d) => d.userName)).toEqual(['visitor', 'admin'])
     expect(out.every((d) => d.avatar === null)).toBe(true)
     // 原数组不该被就地改动（导出时还要拿它做别的）
-    expect(docs[0].avatar).toBe('https://cdn.example.com/a.png')
+    expect(docs[0]?.avatar).toBe('https://cdn.example.com/a.png')
   })
 
   it('没有策略的集合原样返回（且是副本）', () => {

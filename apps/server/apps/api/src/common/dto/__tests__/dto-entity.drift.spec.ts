@@ -448,8 +448,8 @@ function globDeclaredBaseClasses(
     for (const file of listTsFiles(dir)) {
       const source = readFileSync(file, 'utf8')
       const pattern = /^export\s+(?:abstract\s+)?class\s+(\w+Base)\b/gm
-      for (const match of source.matchAll(pattern)) {
-        declared.push({ className: match[1], file })
+      for (const [, className = ''] of source.matchAll(pattern)) {
+        declared.push({ className, file })
       }
     }
   }
@@ -860,7 +860,8 @@ function parseInitSchemaCheckEnums(): Map<
   const createTableRe = /CREATE TABLE (\w+)/g
   const tableStarts: Array<{ name: string; index: number }> = []
   for (const match of text.matchAll(createTableRe)) {
-    tableStarts.push({ name: match[1], index: match.index })
+    const [, tableName = ''] = match
+    tableStarts.push({ name: tableName, index: match.index })
   }
 
   const checkRe = /CONSTRAINT\s+(ck_\w+)\s+CHECK\s*\(\s*(\w+)\s+IN\s*\(([^)]*)\)/g
@@ -870,10 +871,10 @@ function parseInitSchemaCheckEnums(): Map<
   >()
 
   for (const match of text.matchAll(checkRe)) {
-    const [, name, column, rawValues] = match
+    const [, name = '', column = '', rawValues] = match
     const owner = [...tableStarts].reverse().find((t) => t.index < match.index)
     // 'a', 'b' 拆值：引号段按 '' 转义还原，裸段转数字
-    const values = (rawValues.match(/'(?:[^']|'')*'|[^,]+/g) ?? [])
+    const values = (rawValues?.match(/'(?:[^']|'')*'|[^,]+/g) ?? [])
       .map((raw) => raw.trim())
       .filter((raw) => raw.length > 0 && raw !== ',')
       .map((raw) => {

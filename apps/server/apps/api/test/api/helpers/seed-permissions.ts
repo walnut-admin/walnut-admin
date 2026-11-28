@@ -136,7 +136,8 @@ export async function seedPermissionChainUser(
      VALUES (NULL, 'catalog', NULL, $1, $2, 0) RETURNING id`,
     [`${options.userNamePrefix}-root-${seedMark}`, `menu.title.seed.${seedMark}.root`],
   )
-  const rootMenuId = rootMenuRows[0].id
+  const rootMenuId = rootMenuRows[0]?.id
+  if (rootMenuId === undefined) throw new Error('sys_menu 的 CATALOG 根应已插入并返回 id')
 
   async function seedElementMenu(permission: string, order: number): Promise<string> {
     const rows: Array<{ id: string }> = await pgDataSource.query(
@@ -150,20 +151,20 @@ export async function seedPermissionChainUser(
         permission,
       ],
     )
-    return rows[0].id
+    const row = rows[0]
+    if (!row) throw new Error('sys_menu element 行应已插入并返回 id')
+    return row.id
   }
 
   const grantedMenuIds: string[] = []
-  for (let i = 0; i < options.grantedPermissions.length; i++) {
-    grantedMenuIds.push(await seedElementMenu(options.grantedPermissions[i], i + 1))
+  for (const [i, permission] of options.grantedPermissions.entries()) {
+    grantedMenuIds.push(await seedElementMenu(permission, i + 1))
   }
 
   const secondMenuIds: string[] = []
   const secondPermissions = options.secondRolePermissions ?? []
-  for (let i = 0; i < secondPermissions.length; i++) {
-    secondMenuIds.push(
-      await seedElementMenu(secondPermissions[i], options.grantedPermissions.length + i + 1),
-    )
+  for (const [i, permission] of secondPermissions.entries()) {
+    secondMenuIds.push(await seedElementMenu(permission, options.grantedPermissions.length + i + 1))
   }
 
   // —— 种子角色 + junction（role_name 全库唯一；status 默认 true —— populate 过滤条件）——
@@ -175,7 +176,8 @@ export async function seedPermissionChainUser(
       options.dataScope ?? 1,
     ],
   )
-  const mainRoleId = mainRoleRows[0].id
+  const mainRoleId = mainRoleRows[0]?.id
+  if (mainRoleId === undefined) throw new Error('sys_role 主角色应已插入并返回 id')
   for (const menuId of grantedMenuIds) {
     await pgDataSource.query('INSERT INTO sys_role_menu (role_id, menu_id) VALUES ($1, $2)', [
       mainRoleId,
@@ -189,7 +191,8 @@ export async function seedPermissionChainUser(
       'INSERT INTO sys_role (role_name, description) VALUES ($1, $2) RETURNING id',
       [`${options.userNamePrefix}-second-${seedMark}`, `seed second role ${seedMark}`],
     )
-    secondRoleId = secondRoleRows[0].id
+    secondRoleId = secondRoleRows[0]?.id ?? null
+    if (secondRoleId === null) throw new Error('sys_role 第二角色应已插入并返回 id')
     for (const menuId of secondMenuIds) {
       await pgDataSource.query('INSERT INTO sys_role_menu (role_id, menu_id) VALUES ($1, $2)', [
         secondRoleId,

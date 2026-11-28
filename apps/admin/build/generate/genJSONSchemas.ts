@@ -220,7 +220,8 @@ function createGenerator(project: Project, rootName: string) {
     }
 
     const indexInfos = type.getIndexInfos()
-    const additionalProperties = indexInfos.length ? buildCore(indexInfos[0].valueType) : false
+    const [indexInfo] = indexInfos
+    const additionalProperties = indexInfo ? buildCore(indexInfo.valueType) : false
 
     return {
       type: 'object',

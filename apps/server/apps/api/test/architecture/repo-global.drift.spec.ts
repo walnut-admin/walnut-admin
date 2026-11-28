@@ -210,7 +210,8 @@ function scan(file: string): FileInfo {
     for (const decorator of decorators ?? []) {
       const token = decorator.getText(sf).match(INJECT_DECORATOR_RE)
       if (token) {
-        noteInjection(className, token[1])
+        const [, injectedToken = ''] = token
+        noteInjection(className, injectedToken)
       }
     }
   }
@@ -553,7 +554,11 @@ describe('d10 repo / shared 模块的 @Global 判据：消费方模块数 ≥ 2'
 
     // 判据 ② 的具体形态：AuthHttpModule 的 imports 闭包里必须有 SysLogAuthSharedService
     const visible = new Set<string>()
-    for (const imported of infos.get(shared.consumerModules[0])!.importedIds) {
+    const [consumerModule] = shared.consumerModules
+    if (consumerModule === undefined) throw new Error('应有消费方模块')
+    const consumerInfo = infos.get(consumerModule)
+    if (!consumerInfo) throw new Error(`消费方模块 ${consumerModule} 应已解析`)
+    for (const imported of consumerInfo.importedIds) {
       const child = moduleByClass.get(imported)
       if (child !== undefined) {
         for (const exported of exportedClassProviders(child)) {

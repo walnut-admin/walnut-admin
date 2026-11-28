@@ -165,7 +165,7 @@ export function toSeedValue(value: unknown, where: string): unknown {
 
 /** 按 `a.b.c` 取文档里的键（导出器的 `meta` 拍平方向） */
 function readSource(doc: Record<string, unknown>, from: string): unknown {
-  const [head, ...rest] = from.split('.')
+  const [head = '', ...rest] = from.split('.')
   let value: unknown = doc[head]
   for (const key of rest) {
     if (value === null || typeof value !== 'object' || Array.isArray(value))

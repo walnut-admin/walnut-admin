@@ -59,14 +59,17 @@ describe('A 段试点：system/locale 非标 CRUD + message 缓存开关（真�
       'INSERT INTO sys_lang (lang, description, "sort_order", status) VALUES ($1, $2, 1, true) ON CONFLICT (lang) DO NOTHING RETURNING id',
       [lang, `locale-spec ${seed8}`],
     )
-    if (rows.length > 0) {
-      return { id: rows[0].id, created: true }
+    const [row] = rows
+    if (row) {
+      return { id: row.id, created: true }
     }
     const existing: Array<{ id: string }> = await api.pgDataSource.query(
       'SELECT id FROM sys_lang WHERE lang = $1',
       [lang],
     )
-    return { id: existing[0].id, created: false }
+    const [existingRow] = existing
+    if (!existingRow) throw new Error('sys_lang 里应有该语言行')
+    return { id: existingRow.id, created: false }
   }
 
   beforeAll(async () => {
@@ -181,7 +184,7 @@ describe('A 段试点：system/locale 非标 CRUD + message 缓存开关（真�
       'SELECT count(*)::int AS c FROM sys_locale WHERE key = $1',
       [keyOf('no-lang')],
     )
-    expect(rows[0].c).toBe(0)
+    expect(rows[0]?.c).toBe(0)
   })
 
   it('GET /:key → { [langId]: value, key } 形态', async () => {

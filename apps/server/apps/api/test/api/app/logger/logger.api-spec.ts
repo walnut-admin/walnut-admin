@@ -106,7 +106,7 @@ describe('B 段：app/logger list + 文件读取（真实 HTTP 全链 + 真实�
     const types = list.data.map((i) => i.logType).sort()
     expect(types).toEqual(['application', 'error'])
     // fileSize 走 @TransformSizeToKB —— 出参是 'x.xx KB' 字符串（钉现状）
-    expect(Number.parseFloat(list.data[0].fileSize)).toBeGreaterThan(0)
+    expect(Number.parseFloat(list.data[0]?.fileSize ?? '')).toBeGreaterThan(0)
   })
 
   it('list → logType=error 过滤只命中 error 文件；无命中文件名 → 空列表', async () => {
@@ -123,7 +123,7 @@ describe('B 段：app/logger list + 文件读取（真实 HTTP 全链 + 真实�
     expectOk(errOnly, 'logger list error-only')
     const errList = bodyOf<LoggerListData>(errOnly).data
     expect(errList.total).toBe(1)
-    expect(errList.data[0].logType).toBe('error')
+    expect(errList.data[0]?.logType).toBe('error')
 
     const noMatch = await api.root('POST', api.apiPath('/app/logger/list'), {
       filters: [{ field: 'fileName', op: 'like', value: `no-such-log-${seed8}` }],

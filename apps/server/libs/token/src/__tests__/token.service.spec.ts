@@ -58,8 +58,8 @@ describe('appTokenService.verifyAccessToken（F-02 验签）', () => {
     const service = createService()
     const token = await service.generateJwtAccessToken(makePayload())
     const parts = token.split('.')
-    const tail = parts[1].slice(-2)
-    parts[1] = parts[1].slice(0, -2) + (tail === 'AA' ? 'BB' : 'AA')
+    const tail = parts[1]?.slice(-2)
+    parts[1] = parts[1]?.slice(0, -2) + (tail === 'AA' ? 'BB' : 'AA')
 
     await expect(service.verifyAccessToken(parts.join('.'))).resolves.toBeNull()
   })

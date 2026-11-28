@@ -34,7 +34,7 @@ const notiPool: Record<number, Fn> = {
 }
 
 function onOpenNoti(type: number) {
-  notiPool[type]()
+  notiPool[type]?.()
 }
 
 const msgPool: Record<number, Fn> = {
@@ -45,7 +45,7 @@ const msgPool: Record<number, Fn> = {
 }
 
 function onOpenMsg(type: number) {
-  msgPool[type]()
+  msgPool[type]?.()
 }
 
 // n-button 直接调用 onClick prop（`call(onClick, e)`）⇒ 用错误边界接住 rejection

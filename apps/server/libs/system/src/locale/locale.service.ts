@@ -38,7 +38,11 @@ export class SysLocaleService {
    * @description: create locale messages (controller: create)
    */
   async create(payload: SysLocaleDTOCreateRequest[], em: EntityManager) {
-    const isExisted = await this.localeRepoService.existsByKey(payload[0].key, em)
+    // 空映射（body 里没有任何语言键）没有可写行：直接空操作，避免拿不存在的首行取 key
+    const [first] = payload
+    if (!first) return []
+
+    const isExisted = await this.localeRepoService.existsByKey(first.key, em)
     if (isExisted) {
       throw new WalnutAdminExceptionDataExists()
     }
@@ -73,8 +77,12 @@ export class SysLocaleService {
    * @description: update (controller: update)
    */
   async update(payload: SysLocaleDTOUpdateRequest[], em: EntityManager) {
-    if (payload[0].key !== payload[0].oldKey) {
-      const isExist = await this.localeRepoService.existsByKey(payload[0].key, em)
+    // 空映射同 create：没有可更新的行
+    const [first] = payload
+    if (!first) return []
+
+    if (first.key !== first.oldKey) {
+      const isExist = await this.localeRepoService.existsByKey(first.key, em)
       if (isExist) {
         throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.system.locale.updateExist' })
       }

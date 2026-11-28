@@ -37,7 +37,7 @@ describe('onActive 日志脱敏（WalnutAdminCommonBasicProcessor，F-06）', ()
     processor.onActive(job as unknown as Job)
 
     expect(log).toHaveBeenCalledTimes(1)
-    const line = log.mock.calls[0][0] as string
+    const line = log.mock.calls[0]?.[0] as string
     expect(line).toContain('42')
     expect(line).toContain('PHONE_VERIFY')
     expect(line).not.toContain('654321')
@@ -61,7 +61,7 @@ describe('onActive 日志脱敏（WalnutAdminCommonBasicProcessor，F-06）', ()
 
     processor.onActive(job as unknown as Job)
 
-    const line = log.mock.calls[0][0] as string
+    const line = log.mock.calls[0]?.[0] as string
     expect(line).not.toContain('alice@example.com')
     expect(line).not.toContain('112233')
   })

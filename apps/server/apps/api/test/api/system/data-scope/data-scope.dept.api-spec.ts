@@ -429,7 +429,7 @@ describe('数据权限二期：部门维度（DEPT / DEPT_AND_CHILD / CUSTOM / D
       'SELECT dept_id FROM sys_employee WHERE id = $1',
       [empA1],
     )
-    expect(before[0].dept_id).toBe(deptA)
+    expect(before[0]?.dept_id).toBe(deptA)
 
     // 行对 userDeptA 可见，但新 deptId 在描述符 deptIds 之外 → 应用层 404（RLS WITH CHECK 之前）
     const outside = await userDeptA.client.root(
@@ -443,7 +443,7 @@ describe('数据权限二期：部门维度（DEPT / DEPT_AND_CHILD / CUSTOM / D
       'SELECT dept_id FROM sys_employee WHERE id = $1',
       [empA1],
     )
-    expect(after[0].dept_id).toBe(deptA)
+    expect(after[0]?.dept_id).toBe(deptA)
 
     // 值未变化（本部门）照常放行
     expectOk(
@@ -503,7 +503,7 @@ describe('数据权限二期：部门维度（DEPT / DEPT_AND_CHILD / CUSTOM / D
         'SELECT dept_id FROM sys_user WHERE id = $1',
         [target.userId],
       )
-      return rows[0].dept_id
+      return rows[0]?.dept_id
     }
 
     expect(await readDept()).toBe(deptA)

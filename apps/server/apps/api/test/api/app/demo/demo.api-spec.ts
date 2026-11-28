@@ -235,8 +235,8 @@ describe('A 段试点：app/demo 标准 CRUD（真实 HTTP 全链）', () => {
         [id],
       )
     expect(deletedRows).toHaveLength(1)
-    expect(deletedRows[0].model_name).toBe(WalnutModelName.APP_DEMO)
-    expect(deletedRows[0].deleted_by).toBe(userId)
+    expect(deletedRows[0]?.model_name).toBe(WalnutModelName.APP_DEMO)
+    expect(deletedRows[0]?.deleted_by).toBe(userId)
   })
 
   it('deleteMany → 批量软删，逐行消失', async () => {

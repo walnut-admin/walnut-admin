@@ -176,7 +176,7 @@ describe('env schema：密钥类 env 最小长度（F-42）', () => {
       // 所以「没配置」会同时报 isString + minLength。这里把这条事实钉住：真正的判死
       // 依据始终有 isString —— 报错文案里同时出现「长度不足」不是漏配被当成配错，而是
       // 同一属性两条约束都失败。
-      expect(Object.keys(target[0].constraints ?? {})).toContain('isString')
+      expect(Object.keys(target[0]?.constraints ?? {})).toContain('isString')
     }
   })
 })

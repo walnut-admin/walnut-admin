@@ -110,9 +110,9 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
       [fixture!.userId],
     )
     expect(prefRows).toHaveLength(1)
-    expect(prefRows[0].lock_route.name).toBe(`lock-spec-${seed8}`)
-    expect(prefRows[0].lock_cross_device).toBe(true)
-    expect(prefRows[0].lock_idle_sec).toBe(600)
+    expect(prefRows[0]?.lock_route.name).toBe(`lock-spec-${seed8}`)
+    expect(prefRows[0]?.lock_cross_device).toBe(true)
+    expect(prefRows[0]?.lock_idle_sec).toBe(600)
 
     const readRes = await api.root('GET', api.apiPath('/system/user/lock/read'))
     const data = bodyOf<LockStatus>(readRes).data
@@ -126,7 +126,7 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
       'SELECT locked FROM sys_user_device WHERE user_id = $1',
       [fixture!.userId],
     )
-    expect(deviceRows[0].locked).toBe(true)
+    expect(deviceRows[0]?.locked).toBe(true)
   })
 
   it('PATCH unlock → true；read 回 locked=false；DB 设备行解锁', async () => {
@@ -143,7 +143,7 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
       'SELECT locked FROM sys_user_device WHERE user_id = $1',
       [fixture!.userId],
     )
-    expect(deviceRows[0].locked).toBe(false)
+    expect(deviceRows[0]?.locked).toBe(false)
   })
 
   it('P2-26：偏好写入通道 —— security 模式必须带密码；bcrypt 落库且 read 回 lockMode', async () => {
@@ -173,13 +173,13 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
       'SELECT lock_mode, lock_pwd_hash, lock_idle_sec, lock_security_sec, lock_cross_device FROM sys_user_lock WHERE user_id = $1',
       [fixture!.userId],
     )
-    expect(prefRows[0].lock_mode).toBe('security')
+    expect(prefRows[0]?.lock_mode).toBe('security')
     // P1-10/P1-19 的同款 bcrypt 写入路径：入参明文，落库是 bcrypt hash
-    expect(prefRows[0].lock_pwd_hash).not.toBe('pin-123456')
-    expect(prefRows[0].lock_pwd_hash).toMatch(/^\$2[aby]\$/)
-    expect(prefRows[0].lock_idle_sec).toBe(120)
-    expect(prefRows[0].lock_security_sec).toBe(30)
-    expect(prefRows[0].lock_cross_device).toBe(true)
+    expect(prefRows[0]?.lock_pwd_hash).not.toBe('pin-123456')
+    expect(prefRows[0]?.lock_pwd_hash).toMatch(/^\$2[aby]\$/)
+    expect(prefRows[0]?.lock_idle_sec).toBe(120)
+    expect(prefRows[0]?.lock_security_sec).toBe(30)
+    expect(prefRows[0]?.lock_cross_device).toBe(true)
 
     const readRes = await api.root('GET', api.apiPath('/system/user/lock/read'))
     expect(bodyOf<LockStatus>(readRes).data.lockMode).toBe('security')

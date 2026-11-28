@@ -154,8 +154,8 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
       [fixture!.userId, api.deviceId],
     )
     expect(before).toHaveLength(1)
-    expect(before[0].revoked).toBe(false)
-    const jti = before[0].jti
+    expect(before[0]?.revoked).toBe(false)
+    const jti = before[0]?.jti
 
     // 五路并发重放同一 RT cookie（refresh 全 Free + JwtRefreshGuard，unsigned 直发即可；
     // 共用同一客户端的 cookie jar 无碍 —— 只有胜者回种新 jti，败者 40102 不带 Set-Cookie）。
@@ -191,13 +191,13 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
       [fixture!.userId, api.deviceId],
     )
     expect(after).toHaveLength(2)
-    expect(after[0].jti).toBe(jti)
-    expect(after[0].revoked).toBe(true)
-    expect(after[0].revoke_reason).toBe('rotate')
-    expect(after[0].encrypted_token).toBe(before[0].encrypted_token)
-    expect(after[1].jti).not.toBe(jti)
-    expect(after[1].revoked).toBe(false)
-    expect(after[1].encrypted_token).not.toBe(before[0].encrypted_token)
+    expect(after[0]?.jti).toBe(jti)
+    expect(after[0]?.revoked).toBe(true)
+    expect(after[0]?.revoke_reason).toBe('rotate')
+    expect(after[0]?.encrypted_token).toBe(before[0]?.encrypted_token)
+    expect(after[1]?.jti).not.toBe(jti)
+    expect(after[1]?.revoked).toBe(false)
+    expect(after[1]?.encrypted_token).not.toBe(before[0]?.encrypted_token)
 
     // 胜者回种 cookie 的新 jti == 新行 jti（jar 被唯一一个成功响应的 Set-Cookie 更新；
     // signed cookie 值经 encodeURIComponent（`s:` → `s%3A`）且形如 s:<jti>.<sig>，
@@ -205,7 +205,7 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
     const cookieJti = decodeURIComponent(api.getCookie(WalnutAdminConstCookieKeys.RT_JTI)!)
       .replace(/^s:/, '')
       .replace(/\.[^.]+$/, '')
-    expect(cookieJti).toBe(after[1].jti)
+    expect(cookieJti).toBe(after[1]?.jti)
   })
 
   it('G2 同一用户两路并发补挂口令（service 级 finishRegister upsert）—— 两路皆成功、identity 恰一行', async () => {
@@ -263,13 +263,13 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
       [userName],
     )
     expect(users).toHaveLength(1)
-    expect(users[0].id).toBe(raceUserId)
+    expect(users[0]?.id).toBe(raceUserId)
 
     const identities: Array<{ c: number; value_hash: string }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c, min(value_hash) AS value_hash FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
       [raceUserId, 'password', 'login'],
     )
-    expect(identities[0].c).toBe(1)
+    expect(identities[0]?.c).toBe(1)
     // f6c4678f（①：password 身份落库改走 AES + 盐化哈希）之后 value_hash 是
     // HMAC(record, USER_ID_HASH_SALT)，不再是 record 原文 —— 本断言是当时的遗留
     // （拿 raw record 去比哈希值，恒 false）。用同一条 generateValueHash 复算两份候选。
@@ -277,7 +277,7 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
     expect([
       identityShared.generateValueHash(recordA),
       identityShared.generateValueHash(recordB),
-    ]).toContain(identities[0].value_hash)
+    ]).toContain(identities[0]?.value_hash)
   })
 
   it('G3 同一 cookie 三路并发 device/initial —— 恰一行落库、无 5xxxx（冲突 40000 / 限流 42900 均为受控拒绝）', async () => {
@@ -303,7 +303,7 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
     const cookieKey = `${WalnutAdminConstCookieKeys.DEVICE_ID}=`
     const deviceCookie = rawCookies.find((c) => c.startsWith(cookieKey))
     expect(deviceCookie, 'initial 必须下发 DEVICE_ID cookie').toBeTruthy()
-    const cookiePair = deviceCookie!.split(';')[0]
+    const cookiePair = deviceCookie?.split(';')[0] ?? ''
 
     const responses = await Promise.all(
       Array.from({ length: 3 }, () =>
@@ -339,13 +339,15 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
       .map((res) => (res.body as { data: { deviceId: string } }).data.deviceId)
     expect(deviceIds.length).toBeGreaterThanOrEqual(1)
     expect(new Set(deviceIds).size).toBe(1)
-    raceDeviceId = deviceIds[0]
+    const [firstDeviceId] = deviceIds
+    if (firstDeviceId === undefined) throw new Error('至少一路应成功并回 deviceId')
+    raceDeviceId = firstDeviceId
 
     const rows: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_device WHERE device_id = $1',
       [raceDeviceId],
     )
-    expect(rows[0].c).toBe(1)
+    expect(rows[0]?.c).toBe(1)
   })
 
   it('G4 同一 user 四段并发 PATCH preference —— ON CONFLICT DO UPDATE 按列回写，四段齐落无死锁', async () => {
@@ -411,7 +413,7 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
       [demo.id],
     )
     expect(snapshots).toHaveLength(1)
-    const snapshotId = snapshots[0].id
+    const snapshotId = snapshots[0]?.id
 
     // 两路并发管理端恢复（root 短路 @HasRole；两条恢复腿「原表 insert + 快照行 delete」
     // 各自同事务）：败者要么读腿 NotFound（40401），要么原表 insert 撞 PK（40000 recoverFail）
@@ -437,12 +439,12 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
       'SELECT count(*)::int AS c FROM app_demo WHERE id = $1',
       [demo.id],
     )
-    expect(demoRows[0].c).toBe(1)
+    expect(demoRows[0]?.c).toBe(1)
     const snapRows: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_deleted WHERE id = $1',
       [snapshotId],
     )
-    expect(snapRows[0].c).toBe(0)
+    expect(snapRows[0]?.c).toBe(0)
     deletedDemoIds.pop()
   })
 
@@ -470,7 +472,7 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
     const maxRows: Array<{ max_version: string }> = await api.appDataSource.query(
       `SELECT COALESCE(MAX(version), 0) AS max_version FROM app_key WHERE type = 'RSA_PAIR'`,
     )
-    seededKeyVersion = Number(maxRows[0].max_version) + 1000
+    seededKeyVersion = Number(maxRows[0]?.max_version) + 1000
 
     const seedRunner = api.appDataSource.createQueryRunner()
     await seedRunner.connect()
@@ -510,8 +512,8 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
       visibleRows,
       '种子行提交后在应用池的另一条连接上看不到 —— 池里有带着未提交事务回池的连接（release 不回滚 + 事务块内 START TRANSACTION 是 no-op），先修连接语义再看并发判据',
     ).toHaveLength(1)
-    expect(visibleRows[0].version).toBe(seededKeyVersion)
-    expect(visibleRows[0].status).toBe('ACTIVE')
+    expect(visibleRows[0]?.version).toBe(seededKeyVersion)
+    expect(visibleRows[0]?.status).toBe('ACTIVE')
 
     // ③ 种子必须是 rotate 的命中行（否则后面的 version 断言失去意义）
     const targetRows: Array<{ id: string }> = await api.appDataSource.query(
@@ -544,9 +546,9 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
       .filter((res) => bodyOf(res).code === WalnutAdminConstAppResponseCode.SUCCESS)
       .map((res) => bodyOf<{ id: string; version: number }>(res).data)
       .sort((a, b) => a.version - b.version)
-    expect(successResults[0].version).toBe(seededKeyVersion + 1)
+    expect(successResults[0]?.version).toBe(seededKeyVersion + 1)
     if (successResults.length === 2) {
-      expect(successResults[1].version).toBe(seededKeyVersion + 2)
+      expect(successResults[1]?.version).toBe(seededKeyVersion + 2)
     }
     for (const row of successResults) {
       createdKeyIds.push(row.id)

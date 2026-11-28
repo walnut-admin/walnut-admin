@@ -65,14 +65,14 @@ describe('cap token 缓存：窗口 = min(ttl, 20min)，单位秒', () => {
     await service.setCapTokenCache('device-a', 'deadbeef:cafebabe')
 
     expect(setCalls).toHaveLength(1)
-    expect(setCalls[0].options.ttl).toBe(20 * MINUTE)
-    expect(setCalls[0].options.ttl / 60).toBe(20)
-    expect(setCalls[0].options.t).toBe(WalnutAdminConstAppCacheType.AUTH)
+    expect(setCalls[0]?.options.ttl).toBe(20 * MINUTE)
+    expect((setCalls[0]?.options.ttl ?? 0) / 60).toBe(20)
+    expect(setCalls[0]?.options.t).toBe(WalnutAdminConstAppCacheType.AUTH)
 
     // 旧写法 `Math.ceil(3600 / 1000)` = 4（秒）—— 改回去这一行必红
-    expect(setCalls[0].options.ttl).not.toBe(Math.ceil(SEED_TTL_SECONDS / 1000))
+    expect(setCalls[0]?.options.ttl).not.toBe(Math.ceil(SEED_TTL_SECONDS / 1000))
     // 缓存窗不得超过 cap.js 硬编码的 token 寿命
-    expect(setCalls[0].options.ttl).toBeLessThanOrEqual(20 * MINUTE)
+    expect(setCalls[0]?.options.ttl).toBeLessThanOrEqual(20 * MINUTE)
   })
 
   it('ttl 短于 20 分钟 ⇒ 缓存跟 ttl 走（配置想更严就更严）', async () => {
@@ -80,7 +80,7 @@ describe('cap token 缓存：窗口 = min(ttl, 20min)，单位秒', () => {
 
     await service.setCapTokenCache('device-b', 'deadbeef:cafebabe')
 
-    expect(setCalls[0].options.ttl).toBe(10 * MINUTE)
+    expect(setCalls[0]?.options.ttl).toBe(10 * MINUTE)
   })
 
   it('ttl 长于 20 分钟 ⇒ 缓存封顶 20 分钟（不得放行 cap.js 已过期的 token）', async () => {
@@ -88,7 +88,7 @@ describe('cap token 缓存：窗口 = min(ttl, 20min)，单位秒', () => {
 
     await service.setCapTokenCache('device-c', 'deadbeef:cafebabe')
 
-    expect(setCalls[0].options.ttl).toBe(20 * MINUTE)
+    expect(setCalls[0]?.options.ttl).toBe(20 * MINUTE)
   })
 
   it('缓存键仍是 deviceId + token 指纹（sha256 前 16 hex），与设备绑定', async () => {
@@ -98,7 +98,7 @@ describe('cap token 缓存：窗口 = min(ttl, 20min)，单位秒', () => {
 
     await service.setCapTokenCache('device-d', token)
 
-    expect(setCalls[0].key).toBe(
+    expect(setCalls[0]?.key).toBe(
       `${WalnutAdminConstAppCacheKeys.SECURITY_CAP_TOKEN}:device-d:${fingerprint}`,
     )
   })

@@ -112,7 +112,7 @@ describe('SysDevicePgPurgeService：90 天留存清理（on real PG）', () => {
       `SELECT count(*)::int AS c FROM ${table} WHERE device_id = $1`,
       [deviceId],
     )
-    return rows[0].c > 0
+    return (rows[0]?.c ?? 0) > 0
   }
 
   beforeAll(async () => {
@@ -130,7 +130,7 @@ describe('SysDevicePgPurgeService：90 天留存清理（on real PG）', () => {
       'INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id',
       [`purge11-user-${seed8}`],
     )
-    userId = userRows[0].id
+    userId = userRows[0]?.id ?? ''
   })
 
   afterAll(async () => {

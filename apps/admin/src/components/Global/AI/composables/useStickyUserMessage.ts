@@ -44,10 +44,11 @@ export function useStickyUserMessage(
     let candidate: IAIMessage | null = null
 
     for (let i = messages.value.length - 1; i >= 0; i--) {
-      if (messages.value[i].role !== 'user') continue
+      const msg = messages.value[i]
+      if (!msg || msg.role !== 'user') continue
       const item = v.measurementsCache[i]
       if (item && item.index === i && item.end < scrollTop) {
-        candidate = messages.value[i]
+        candidate = msg
         break
       }
     }

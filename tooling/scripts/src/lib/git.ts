@@ -360,8 +360,8 @@ export function porcelain(includeUntracked = true): string[] {
 export function trackedDirtyFiles(): string[] {
   return porcelain(false)
     .map((line) => {
-      const matched = /^.{2}\s(.*)$/.exec(line)
-      const path = (matched ? matched[1] : line).trim()
+      const matchedPath = /^.{2}\s(.*)$/.exec(line)?.[1]
+      const path = (matchedPath ?? line).trim()
       // 仍然可能被 git 加引号（路径含 `"` 或 `\`）—— 剥掉外层成对引号
       return path.length > 1 && path.startsWith('"') && path.endsWith('"')
         ? path.slice(1, -1)

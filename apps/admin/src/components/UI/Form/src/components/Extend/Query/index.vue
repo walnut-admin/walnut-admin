@@ -39,6 +39,7 @@ function onToggle() {
 
   for (let i = props.countToFold!; i < formSchemas.value.length; i++) {
     const item = formSchemas.value[i]
+    if (!item) continue
 
     formItemIdCtx.toggleFormItemId(item, i)
   }

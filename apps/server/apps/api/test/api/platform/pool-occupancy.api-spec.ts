@@ -100,7 +100,8 @@ function percentile(values: number[], p: number): number {
 
   const sorted = [...values].sort((a, b) => a - b)
   const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))
-  return sorted[index]
+  // index 已夹在有效下标内；`?? NaN` 只收窄索引访问的 `| undefined`
+  return sorted[index] ?? Number.NaN
 }
 
 function round2(value: number): number {

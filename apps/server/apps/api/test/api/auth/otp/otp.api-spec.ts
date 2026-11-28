@@ -197,14 +197,14 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
       [fixture!.userId, 'emailAddress', 'login'],
     )
     expect(identityRows).toHaveLength(1)
-    expect(identityRows[0].verified).toBe(true)
+    expect(identityRows[0]?.verified).toBe(true)
 
     // 码被消费删除（authWithOtp finally）
     expect(await verifyCodeService.getVerifyCodeForVisitorCache(identifier)).toBeNull()
 
     // 换发的会话真实落键：AUTH:SESSIONS:<userId>:<deviceId>:<sid>（createAuthSession 痕迹）
     const sid = JSON.parse(
-      Buffer.from(data.accessToken.split('.')[1], 'base64url').toString('utf8'),
+      Buffer.from(data.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
     ) as { sid?: string }
     expect(typeof sid.sid).toBe('string')
     expect(

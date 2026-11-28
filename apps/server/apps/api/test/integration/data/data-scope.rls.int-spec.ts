@@ -99,7 +99,9 @@ describe('DataScope RLS (PostgreSQL row level security)', () => {
       ],
     )
 
-    return rows[0].id
+    const [row] = rows
+    if (!row) throw new Error('app_demo 应已插入')
+    return row.id
   }
 
   /** 在「与业务查询同连接同事务」的连接上设 RLS 设置后执行任意 SQL（模拟直连绕过） */
@@ -135,8 +137,10 @@ describe('DataScope RLS (PostgreSQL row level security)', () => {
       `INSERT INTO sys_dept (dept_code, dept_name) VALUES ($1, $2), ($3, $4) RETURNING id`,
       [`${prefix}-a`, `${prefix}-A`, `${prefix}-b`, `${prefix}-B`],
     )
-    deptA = deptRows[0].id
-    deptB = deptRows[1].id
+    const [deptARow, deptBRow] = deptRows
+    if (!deptARow || !deptBRow) throw new Error('sys_dept 应插入两行')
+    deptA = deptARow.id
+    deptB = deptBRow.id
 
     await insertDemo('dept-a', userB, deptA)
     await insertDemo('dept-b', userB, deptB)
@@ -157,9 +161,9 @@ describe('DataScope RLS (PostgreSQL row level security)', () => {
         'SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
       )
 
-    expect(rows[0].current_user).toBe('walnut_app')
-    expect(rows[0].rolsuper).toBe(false)
-    expect(rows[0].rolbypassrls).toBe(false)
+    expect(rows[0]?.current_user).toBe('walnut_app')
+    expect(rows[0]?.rolsuper).toBe(false)
+    expect(rows[0]?.rolbypassrls).toBe(false)
 
     const owners: Array<{ tableowner: string }> = await pgDataSource.query(
       `SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY($1::text[])`,
@@ -364,13 +368,13 @@ describe('DataScope RLS (PostgreSQL row level security)', () => {
       'SELECT count(*)::int AS count FROM app_demo WHERE demo_string LIKE $1',
       [`${prefix}%`],
     )
-    expect(appRows[0].count).toBe(0)
+    expect(appRows[0]?.count).toBe(0)
 
     // 运维/迁移/导出通道走管理角色（DATABASE_PG_USER），天然绕 RLS
     const adminRows: Array<{ count: number }> = await adminPgDataSource.query(
       'SELECT count(*)::int AS count FROM app_demo WHERE demo_string LIKE $1',
       [`${prefix}%`],
     )
-    expect(adminRows[0].count).toBe(4)
+    expect(adminRows[0]?.count).toBe(4)
   })
 })

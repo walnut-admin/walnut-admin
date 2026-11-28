@@ -32,10 +32,10 @@ describe('filterTree：递归树过滤', () => {
     const result = filterTree(tree, (item) => item.type !== 'element')
 
     expect(result).toHaveLength(1)
-    expect(result[0].id).toBe('catalog')
-    expect(result[0].children?.map((child) => child.id)).toEqual(['menu'])
+    expect(result[0]?.id).toBe('catalog')
+    expect(result[0]?.children?.map((child) => child.id)).toEqual(['menu'])
     // 命中节点不豁免后代：menu 下的 element 也被剪掉，且空 children 不落键
-    expect(result[0].children?.[0].children).toBeUndefined()
+    expect(result[0]?.children?.[0]?.children).toBeUndefined()
   })
 
   it('节点命中但子孙全不命中 ⇒ 节点保留、空 children 被省略', () => {
@@ -45,7 +45,7 @@ describe('filterTree：递归树过滤', () => {
     )
 
     expect(result).toEqual([{ id: 'menu', type: 'menu' }])
-    expect('children' in result[0]).toBe(false)
+    expect(Object.hasOwn(result[0] ?? {}, 'children')).toBe(false)
   })
 
   it('全不命中 ⇒ 剪除（顶层叶子与整棵子树都消失）', () => {
@@ -90,8 +90,8 @@ describe('filterTree：递归树过滤', () => {
 
     expect(tree).toEqual(snapshot)
     expect(result[0]).not.toBe(parent)
-    expect(result[0].children).not.toBe(parent.children)
-    expect(result[0].children?.[0]).not.toBe(parent.children?.[0])
+    expect(result[0]?.children).not.toBe(parent.children)
+    expect(result[0]?.children?.[0]).not.toBe(parent.children?.[0])
   })
 
   it('空树 / 无 children 的输入原样返回新数组', () => {

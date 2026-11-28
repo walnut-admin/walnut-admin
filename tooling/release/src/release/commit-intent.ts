@@ -78,12 +78,13 @@ export function parseCommit(hash: string, subject: string): ParsedCommit | null 
 
   const conventional = /^(\w+)(?:\(([^)]*)\))?(!)?:([\s\S]*)$/.exec(subject)
   if (conventional) {
+    const [, type = '', scope, bang, summary = ''] = conventional
     return {
       hash,
-      type: conventional[1].toLowerCase(),
-      scope: conventional[2] ? conventional[2].trim() : null,
-      breaking: conventional[3] === '!',
-      summary: conventional[4].trim(),
+      type: type.toLowerCase(),
+      scope: scope ? scope.trim() : null,
+      breaking: bang === '!',
+      summary: summary.trim(),
     }
   }
 
@@ -94,7 +95,10 @@ export function parseCommit(hash: string, subject: string): ParsedCommit | null 
 /** 该提交对应的 bump 档位；`skip` = 不发版、不进 changelog */
 export function getBump(parsed: ParsedCommit): string {
   if (parsed.breaking) return BREAKING_BUMP
-  if (parsed.type && BUMP_MAP[parsed.type] !== undefined) return BUMP_MAP[parsed.type]
+  if (parsed.type) {
+    const mapped = BUMP_MAP[parsed.type]
+    if (mapped !== undefined) return mapped
+  }
   // 无前缀 → patch（保证变异不丢失）；未在册的 type 同样落这里
   return 'patch'
 }
@@ -116,7 +120,7 @@ export function buildIntentSummary(parsed: ParsedCommit): string {
 /** 从意图正文里读回 commit hash（幂等键）；读不到返回 null */
 export function hashFromIntentBody(summary: string): string | null {
   const matched = /^\s*([0-9a-f]{7,40})\s*:::/.exec(summary)
-  return matched ? matched[1] : null
+  return matched?.[1] ?? null
 }
 
 /** 意图正文里已经记过的所有 hash（用于「这条 commit 生成过没有」） */

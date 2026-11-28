@@ -363,7 +363,7 @@ export function useTableColumns<T>(
   const onScrollX = () => {
     // first is naive column type
     // second is extend column type
-    const whiteList = [builtInType, ['index', 'icon']]
+    const whiteList: [string[], string[]] = [builtInType, ['index', 'icon']]
 
     // get columns width in array
     const widths = props.value.columns

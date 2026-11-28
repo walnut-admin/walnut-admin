@@ -61,7 +61,7 @@ describe('AuthRefreshTokenPgPurgeService (on real PG)', () => {
       'SELECT count(*)::int AS count FROM auth_refresh_token WHERE jti = $1',
       [jti],
     )
-    return rows[0].count
+    return rows[0]?.count
   }
 
   beforeAll(async () => {
@@ -85,7 +85,7 @@ describe('AuthRefreshTokenPgPurgeService (on real PG)', () => {
       'INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id',
       [`purge-spec-user-${seed}`],
     )
-    userId = userRows[0].id
+    userId = userRows[0]?.id ?? ''
   })
 
   afterAll(async () => {

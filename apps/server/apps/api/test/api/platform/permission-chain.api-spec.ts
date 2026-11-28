@@ -182,7 +182,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
         [Role.VISITOR],
       )
       if (insertedVisitorRows.length > 0) {
-        visitorRoleId = insertedVisitorRows[0].id
+        visitorRoleId = insertedVisitorRows[0]?.id ?? null
         createdVisitorRoleId = visitorRoleId
       } else {
         const fallbackRows: Array<{ id: string }> = await admin.pgDataSource.query(
@@ -254,9 +254,9 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       await pg.query('SELECT role_mode, current_role_id, mfa_setup FROM sys_user WHERE id = $1', [
         fixture.userId,
       ])
-    expect(userRows[0].role_mode).toBe(WalnutAdminConstRoleMode.COMBINE)
-    expect(userRows[0].current_role_id).toBe(fixture.mainRoleId)
-    expect(userRows[0].mfa_setup).toBe(true)
+    expect(userRows[0]?.role_mode).toBe(WalnutAdminConstRoleMode.COMBINE)
+    expect(userRows[0]?.current_role_id).toBe(fixture.mainRoleId)
+    expect(userRows[0]?.mfa_setup).toBe(true)
 
     // 用户 junction 只剩种子主角色（visitor 兜底 junction 已删 —— AT payload roleNames 干净）
     const userRoleRows: Array<{ role_id: string }> = await pg.query(
@@ -351,7 +351,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     expectOk(listRes, 'demo list (seeded user, granted app:demo:list)')
     const list = bodyOf<DemoListData>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].id).toBe(demoId)
+    expect(list.data[0]?.id).toBe(demoId)
 
     const readRes = await user.root('GET', user.apiPath(`/app/demo/${demoId}`))
     expectOk(readRes, 'demo read (seeded user, granted app:demo:read)')
@@ -489,10 +489,10 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     // 角色授权整组替换：menus: []（该角色的用户权限串全部消失）；update DTO 的
     // roleName/description/order/status 是必填（非 partial），按现值回填
     const updateRes = await admin.root('PUT', admin.apiPath(`/system/role/${fixture.mainRoleId}`), {
-      roleName: roleRows[0].role_name,
-      description: roleRows[0].description ?? 'seed role',
-      order: roleRows[0].sort_order ?? 1,
-      status: roleRows[0].status,
+      roleName: roleRows[0]?.role_name,
+      description: roleRows[0]?.description ?? 'seed role',
+      order: roleRows[0]?.sort_order ?? 1,
+      status: roleRows[0]?.status,
       menus: [],
     })
     expectOk(updateRes, 'role menus replaced')
@@ -537,7 +537,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       'SELECT current_role_id FROM sys_user WHERE id = $1',
       [fixture.userId],
     )
-    expect(userRows[0].current_role_id).toBe(fixture.secondRoleId)
+    expect(userRows[0]?.current_role_id).toBe(fixture.secondRoleId)
 
     // 权限缓存立即失效（不再沿旧角色集放行 list）
     expect(await user2.hasWalnutCacheKey(permissionCacheKey(fixture, user2))).toBe(false)
@@ -624,7 +624,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
 
     // 恢复用户：P2-18 联动恢复 identity，但 junction 不恢复（P2-18 维持登记的部分）
     const recoverRes = await admin.root('POST', admin.apiPath('/system/deleted/recover'), {
-      id: snapshotRows[0].id,
+      id: snapshotRows[0]?.id,
       deletedId: fixture.userId,
     })
     expectOk(recoverRes, 'user recover (user3)')
@@ -633,7 +633,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       'SELECT count(*)::int AS c FROM sys_user_role WHERE user_id = $1',
       [fixture.userId],
     )
-    expect(junctionRows[0].c).toBe(0)
+    expect(junctionRows[0]?.c).toBe(0)
 
     // F1：旧 AT 重拉 —— 权限计算以空 membership 为准，不得沿用旧角色
     const rePull = await user3.root('GET', user3.apiPath('/auth/permissions'))
@@ -650,7 +650,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       "SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = 'password' AND purpose = 'login'",
       [fixture.userId],
     )
-    expect(identityRows[0].c).toBe(1)
+    expect(identityRows[0]?.c).toBe(1)
 
     const loginAttempt = await attemptHttpOpaqueLogin(user3, app, fixture)
     expect(loginAttempt.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS)
@@ -689,7 +689,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       'SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND revoked = false',
       [rootFixture!.userId],
     )
-    expect(activeRootRt[0].c).toBe(0)
+    expect(activeRootRt[0]?.c).toBe(0)
 
     admin.setAuth(null)
     const switchRootTokens = await performHttpOpaqueLogin(admin, app, rootFixture!)
@@ -698,7 +698,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
 
     // AT payload 自洽：switchable + currentRoleName=root
     const payload = JSON.parse(
-      Buffer.from(switchRootTokens.accessToken.split('.')[1], 'base64url').toString('utf8'),
+      Buffer.from(switchRootTokens.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
     ) as {
       roleMode: string
       currentRoleName: string

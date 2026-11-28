@@ -88,8 +88,8 @@ function moduleDeclarationsOf(file: string) {
 describe('g3 · AppCoreModule 作用域（route A：worker 换入口，api 不动）', () => {
   it('入口存在且不是空模块（AppCoreModule）', () => {
     expect(coreGraph.length, `${CORE_MODULE_ENTRY} 必须能被解析出模块图`).toBeGreaterThan(0)
-    expect(coreGraph[0].className).toBe('AppCoreModule')
-    expect(coreGraph[0].imports.length).toBeGreaterThan(5)
+    expect(coreGraph[0]?.className).toBe('AppCoreModule')
+    expect(coreGraph[0]?.imports.length).toBeGreaterThan(5)
   })
 
   it('传递闭包与 HTTP-only 集合零交集（AppCoreModule，模块级）', () => {
@@ -134,8 +134,9 @@ describe('g3 · AppCoreModule 作用域（route A：worker 换入口，api 不�
   })
 
   it('tech-core 是 AppTechModule 的**子集**（两份名单防漂移）', () => {
-    const full = moduleDeclarationsOf(TECH_MODULE_FILE)[0]
-    const core = moduleDeclarationsOf(TECH_CORE_MODULE_FILE)[0]
+    const [full] = moduleDeclarationsOf(TECH_MODULE_FILE)
+    const [core] = moduleDeclarationsOf(TECH_CORE_MODULE_FILE)
+    if (!full || !core) throw new Error('两个 tech module 文件都应能解析出模块声明')
 
     expect(core.className).toBe('AppTechCoreModule')
     const extra = core.imports.filter((identifier) => !full.imports.includes(identifier))

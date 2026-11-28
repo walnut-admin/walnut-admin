@@ -96,7 +96,9 @@ export async function registerRootUserFixture(
      LIMIT 1`,
     [Role.ROOT],
   )
-  const roleId = roleRows[0].id
+  const roleId = roleRows[0]?.id
+  if (roleId === undefined)
+    throw new Error('sys_role 里应有 root 角色（INSERT ... ON CONFLICT 后必有一行）')
   await pgDataSource.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
     userId,
     roleId,

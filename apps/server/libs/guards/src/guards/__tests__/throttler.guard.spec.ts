@@ -204,9 +204,9 @@ describe('throttler guard：装饰器动态覆盖（limit=4 / ttl=60s）', () =>
     expect(harness.calls).toHaveLength(1)
     expect(harness.calls[0]).toMatchObject({ limit: 4, ttl: 60_000, blockDuration: 60_000 })
     // 负对照：修复前 blockDuration 恒为全局 10000（封禁窗口比 ttl 短 6 倍）
-    expect(harness.calls[0].blockDuration).not.toBe(GLOBAL_TTL_MS)
+    expect(harness.calls[0]?.blockDuration).not.toBe(GLOBAL_TTL_MS)
     // 超限封禁窗口必须 ≥ 计数窗口：两者相等才是「同一轮攻击只被封一次」
-    expect(harness.calls[0].blockDuration).toBe(harness.calls[0].ttl)
+    expect(harness.calls[0]?.blockDuration).toBe(harness.calls[0]?.ttl)
   })
 
   it('两个 getter 都被 await 调用（不是读一次缓存字段）', async () => {

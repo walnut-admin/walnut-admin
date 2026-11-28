@@ -48,6 +48,14 @@ interface IFakeQb {
   qb: IWalnutPgListQueryContext
 }
 
+/** 第一条 where 的唯一参数值（参数名由 builder 生成，测试只关心值） */
+function firstParamValue(wheres: IFakeQb['where']): unknown {
+  const [where] = wheres
+  if (!where) return undefined
+  const [paramName = ''] = Object.keys(where.params)
+  return where.params[paramName]
+}
+
 function makeQb(): IFakeQb {
   const where: IFakeQb['where'] = []
   const orderBys: IFakeQb['orderBys'] = {}
@@ -114,8 +122,8 @@ describe('buildPgListQueryOptionsFromQb · 值 → 条件（列类型驱动）',
     applyTo(fake, { query: { createdAt: ['2024-01-01', '2024-12-31'] } } as never)
 
     expect(fake.where).toHaveLength(2)
-    expect(fake.where[0].sql).toContain('>=')
-    expect(fake.where[1].sql).toContain('<')
+    expect(fake.where[0]?.sql).toContain('>=')
+    expect(fake.where[1]?.sql).toContain('<')
   })
 
   it('boolean 列收到 "true" 字符串 ⇒ 归一为布尔等值', () => {
@@ -142,7 +150,7 @@ describe('buildPgListQueryOptionsFromQb · 值 → 条件（列类型驱动）',
     const inCase = makeQb()
     const options = applyTo(inCase, { query: { riskScore: [1, 2] } } as never)
     expect(options.match.riskScore?.op).toBe('in')
-    expect(inCase.where[0].sql).toContain('IN (:...')
+    expect(inCase.where[0]?.sql).toContain('IN (:...')
   })
 
   it('jsonb 列收到普通字符串 ⇒ 丢弃；收到对象 ⇒ 等值', () => {
@@ -159,8 +167,8 @@ describe('buildPgListQueryOptionsFromQb · 值 → 条件（列类型驱动）',
     const fake = makeQb()
     applyTo(fake, { query: { deviceName: '100%' } } as never)
 
-    expect(fake.where[0].sql).toContain('ILIKE')
-    expect(fake.where[0].params[Object.keys(fake.where[0].params)[0]]).toBe('%100\\%%')
+    expect(fake.where[0]?.sql).toContain('ILIKE')
+    expect(firstParamValue(fake.where)).toBe('%100\\%%')
   })
 
   it('原生数组列（text[]）⇒ 丢弃', () => {
@@ -358,8 +366,8 @@ describe('filters · 显式 op × 列类型', () => {
 
     expect(options.match.deviceName?.op).toBe('ilike')
     expect(options.match.deviceName?.filterOp).toBe('like')
-    expect(fake.where[0].sql).toContain('ILIKE')
-    expect(fake.where[0].params[Object.keys(fake.where[0].params)[0]]).toBe('%100\\%%')
+    expect(fake.where[0]?.sql).toContain('ILIKE')
+    expect(firstParamValue(fake.where)).toBe('%100\\%%')
   })
 
   it('uuid 列 + eq ⇒ 值小写化后等值', () => {
@@ -396,7 +404,7 @@ describe('filters · 显式 op × 列类型', () => {
     } as never)
 
     expect(options.match.active).toEqual({ op: 'eq', value: expected, filterOp: 'like' })
-    expect(fake.where[0].params[Object.keys(fake.where[0].params)[0]]).toBe(expected)
+    expect(firstParamValue(fake.where)).toBe(expected)
   })
 
   it('boolean 列 + like 的值不是布尔字面量 ⇒ 仍然 40099（只放行字典那两颗值）', () => {
@@ -421,7 +429,7 @@ describe('filters · 显式 op × 列类型', () => {
     } as never)
 
     expect(options.match.riskScore?.op).toBe('in')
-    expect(fake.where[0].sql).toContain('IN (:...')
+    expect(fake.where[0]?.sql).toContain('IN (:...')
   })
 
   it('时间列 + range ⇒ 两条边界', () => {
@@ -431,18 +439,18 @@ describe('filters · 显式 op × 列类型', () => {
     } as never)
 
     expect(fake.where).toHaveLength(2)
-    expect(fake.where[0].sql).toContain('>=')
-    expect(fake.where[1].sql).toContain('<')
+    expect(fake.where[0]?.sql).toContain('>=')
+    expect(fake.where[1]?.sql).toContain('<')
   })
 
   it('isNull ⇒ IS NULL / IS NOT NULL（value: false 取反）', () => {
     const nullCase = makeQb()
     applyTo(nullCase, { filters: [{ field: 'createdAt', op: 'isNull' }] } as never)
-    expect(nullCase.where[0].sql).toContain('IS NULL')
+    expect(nullCase.where[0]?.sql).toContain('IS NULL')
 
     const notNullCase = makeQb()
     applyTo(notNullCase, { filters: [{ field: 'createdAt', op: 'isNull', value: false }] } as never)
-    expect(notNullCase.where[0].sql).toContain('IS NOT NULL')
+    expect(notNullCase.where[0]?.sql).toContain('IS NOT NULL')
   })
 
   it('jsonb 列 + eq 对象 ⇒ 等值', () => {

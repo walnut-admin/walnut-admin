@@ -56,7 +56,9 @@ watch(
     const modules = import.meta.glob('/vendor/codeMirror/langs/zh-CN.js')
 
     for (const path in modules) {
-      const res = (await modules[path]()) as { default: Recordable }
+      const loader = modules[path]
+      if (!loader) continue
+      const res = (await loader()) as { default: Recordable }
 
       if (v === AppConstLocale.ZH_CN) phrases.value = res.default
       else phrases.value = {}
@@ -92,7 +94,7 @@ function onUpdate(e: ViewUpdate) {
   const ranges = e.state.selection.ranges
 
   infos.value!.selected = ranges.reduce((plus, range) => plus + range.to - range.from, 0)
-  infos.value!.cursor = ranges[0].anchor
+  infos.value!.cursor = ranges[0]?.anchor ?? 0
   infos.value!.length = e.state.doc.length
   infos.value!.lines = e.state.doc.lines
 }

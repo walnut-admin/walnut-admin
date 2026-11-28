@@ -113,7 +113,7 @@ describe('组织基础表：system/dept CRUD + 树 + RESTRICT + 权限（真实 
         'SELECT count(*)::int AS c FROM sys_dept WHERE dept_code LIKE $1',
         [`${deptPrefix}%`],
       )
-      if (left[0].c === 0) {
+      if (left[0]?.c === 0) {
         return
       }
       await api.pgDataSource.query(
@@ -212,7 +212,7 @@ describe('组织基础表：system/dept CRUD + 树 + RESTRICT + 权限（真实 
     expectOk(listRes, 'dept list')
     const list = bodyOf<{ data: DeptRow[]; total: number }>(listRes).data
     expect(list.total).toBe(1)
-    expect(list.data[0].id).toBe(created.id)
+    expect(list.data[0]?.id).toBe(created.id)
 
     // 非法状态值 → 40099（IsEnum）
     const badStatus = await api.root(
@@ -337,14 +337,14 @@ describe('组织基础表：system/dept CRUD + 树 + RESTRICT + 权限（真实 
       'SELECT count(*)::int AS c FROM sys_dept WHERE id = $1',
       [child.id],
     )
-    expect(leftChild[0].c).toBe(0)
+    expect(leftChild[0]?.c).toBe(0)
 
     const snapshots: Array<{ model_name: string }> = await api.pgDataSource.query(
       'SELECT model_name FROM sys_deleted WHERE deleted_id = $1',
       [child.id],
     )
     expect(snapshots).toHaveLength(1)
-    expect(snapshots[0].model_name).toBe(WalnutModelName.SYS_DEPT)
+    expect(snapshots[0]?.model_name).toBe(WalnutModelName.SYS_DEPT)
 
     const deleteParent = await api.root('DELETE', api.apiPath(`/system/dept/${parent.id}`))
     expectOk(deleteParent, 'dept delete parent')

@@ -113,7 +113,7 @@ describe('oAuth github sse channel (F-04)', () => {
 
     // 关闭时释放连接实例（多标签页不互相误删）
     expect(on).toHaveBeenCalledWith('close', expect.any(Function))
-    on.mock.calls[0][1]()
+    on.mock.calls[0]?.[1]()
     expect(close).toHaveBeenCalledTimes(1)
   })
 

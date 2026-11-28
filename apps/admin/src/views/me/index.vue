@@ -22,7 +22,7 @@ function getDefaultChildTab(activeTabValue: string): string {
     account: '1',
     prefer: '1',
   }
-  return defaults[activeTabValue]
+  return defaults[activeTabValue] ?? '1'
 }
 
 watch(

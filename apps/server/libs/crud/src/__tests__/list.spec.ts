@@ -79,14 +79,17 @@ function dataSchemaOf(document: OpenAPIObject, path: string): SchemaObject {
   const responses = document.paths[path]?.post?.responses as
     | Record<string, ResponseObject>
     | undefined
-  const schema = responses?.['200'].content?.['application/json']?.schema as
+  const schema = responses?.['200']?.content?.['application/json']?.schema as
     | SchemaObject
     | undefined
 
   expect(schema).toBeDefined()
 
   const shell = (schema!.allOf as SchemaObject[])[0]
-  return (shell.properties as Record<string, SchemaObject>).data
+  const properties = shell?.properties as Record<string, SchemaObject> | undefined
+  const data = properties?.data
+  if (!data) throw new Error(`${path} 的 200 响应壳里应有 data schema`)
+  return data
 }
 
 describe('列表装饰器 WalnutAdminDecoratorList（F-17 summary + P2-6 响应形状）', () => {
@@ -114,7 +117,7 @@ describe('列表装饰器 WalnutAdminDecoratorList（F-17 summary + P2-6 响应�
   })
 
   it('operation 带上 summary（值 = 默认的「<title> 列表」，与响应 description 同源）', () => {
-    const operation = document.paths['/spec/crud/list'].post
+    const operation = document.paths['/spec/crud/list']?.post
 
     expect(operation?.summary).toBe(`${CRUD_TITLE} 列表`)
     expect((operation?.responses['200'] as { description?: string }).description).toBe(
@@ -137,7 +140,7 @@ describe('列表装饰器 WalnutAdminDecoratorList（F-17 summary + P2-6 响应�
     ] as SchemaObject
     expect(shell).toBeDefined()
 
-    const rowItems = (shell.properties as Record<string, SchemaObject>).data.items as {
+    const rowItems = (shell.properties as Record<string, SchemaObject>).data?.items as {
       $ref?: string
     }
     expect(rowItems.$ref).toBe(`#/components/schemas/${SpecCrudListRowDTO.name}`)
@@ -153,7 +156,7 @@ describe('列表装饰器 WalnutAdminDecoratorList（F-17 summary + P2-6 响应�
     const shell = document.components?.schemas?.[SpecCrudListResponseDTO.name] as SchemaObject
     expect(shell).toBeDefined()
 
-    const rowItems = (shell.properties as Record<string, SchemaObject>).data.items as {
+    const rowItems = (shell.properties as Record<string, SchemaObject>).data?.items as {
       $ref?: string
     }
     expect(rowItems.$ref).toBe(`#/components/schemas/${SpecCrudListRowSubsetDTO.name}`)

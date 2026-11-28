@@ -93,7 +93,8 @@ export function useDict(types: string | string[]) {
     try {
       if (isStringType) {
         const res = await getDictByTypeAPI(types)
-        setDictIntoMap(types, res[0])
+        const [first] = res
+        if (first) setDictIntoMap(types, first)
         return res
       } else {
         const nonExistedDictTypes = types.filter((type) => !AppStoreMapDict.value.has(type))

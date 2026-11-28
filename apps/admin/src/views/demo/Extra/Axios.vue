@@ -75,7 +75,7 @@ const pool: Record<number, Fn> = {
 }
 
 function onSend(type: number) {
-  pool[type]()
+  pool[type]?.()
 }
 
 const items = [

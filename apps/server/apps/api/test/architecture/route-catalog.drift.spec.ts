@@ -263,7 +263,7 @@ function parseCallArguments(
   const closeIndex = findMatchingParen(text, openParenIndex)
   let i = openParenIndex + 1
 
-  while (i < text.length && /\s/.test(text[i])) i++
+  while (i < text.length && /\s/.test(text.charAt(i))) i++
 
   if (i === closeIndex) return { endIndex: closeIndex + 1 }
 
@@ -274,7 +274,7 @@ function parseCallArguments(
   const argument = readPathArgument(text, i, label, contractRefs)
   i = argument.endIndex
 
-  while (i < text.length && /\s/.test(text[i])) i++
+  while (i < text.length && /\s/.test(text.charAt(i))) i++
 
   if (i === closeIndex) return { firstArgument: argument.value, endIndex: closeIndex + 1 }
 
@@ -362,7 +362,7 @@ function readHandlerName(text: string, fromIndex: number): string {
   let index = fromIndex
 
   for (;;) {
-    while (index < text.length && /\s/.test(text[index])) index++
+    while (index < text.length && /\s/.test(text.charAt(index))) index++
 
     if (text[index] !== '@') break
 
@@ -370,7 +370,7 @@ function readHandlerName(text: string, fromIndex: number): string {
     if (nameMatch === null) break
     index += nameMatch[0].length
 
-    while (index < text.length && /\s/.test(text[index])) index++
+    while (index < text.length && /\s/.test(text.charAt(index))) index++
 
     if (text[index] === '(') index = findMatchingParen(text, index) + 1
   }
@@ -379,13 +379,17 @@ function readHandlerName(text: string, fromIndex: number): string {
     /^(?:(?:public|private|protected|static|async|readonly|override)\s+)*([A-Za-z_$][\w$]*)\s*\(/.exec(
       text.slice(index),
     )
-  return match === null ? '<unknown>' : match[1]
+  if (match === null) return '<unknown>'
+  const [, matchedName = ''] = match
+  return matchedName
 }
 
 function readClassName(text: string, fromIndex: number): string {
   const rest = text.slice(fromIndex)
   const match = /class\s+([A-Za-z_$][\w$]*)/.exec(rest)
-  return match === null ? '<unknown>' : match[1]
+  if (match === null) return '<unknown>'
+  const [, matchedName = ''] = match
+  return matchedName
 }
 
 function parseControllerFile(
@@ -404,6 +408,7 @@ function parseControllerFile(
   }
 
   const [controllerMatch] = controllerMatches
+  if (!controllerMatch) expect.fail(`${label}: 应恰有 1 个 @Controller`)
   const controllerOpenParen = (controllerMatch.index ?? 0) + controllerMatch[0].length - 1
   const controllerArgs = parseCallArguments(
     text,
@@ -474,8 +479,7 @@ function parseContractGroups(text: string): IContractGroup[] {
   const groups: IContractGroup[] = []
 
   for (const groupMatch of stripped.matchAll(/export const (\w+) = \{([\s\S]*?)\} as const/g)) {
-    const name = groupMatch[1]
-    const body = groupMatch[2]
+    const [, name = '', body = ''] = groupMatch
     const entries: IContractEntry[] = []
 
     for (const line of body.split(/\r?\n/)) {
@@ -490,10 +494,11 @@ function parseContractGroups(text: string): IContractGroup[] {
         )
       }
 
+      const [, key = '', value = ''] = entry
       entries.push({
         group: name,
-        key: entry[1],
-        value: normalizeContractPath(entry[2], `${name}.${entry[1]}`),
+        key,
+        value: normalizeContractPath(value, `${name}.${key}`),
       })
     }
 

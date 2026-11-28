@@ -270,11 +270,11 @@ export class SysUserMfaTotpService {
 
     const encryptedCodes = totpDevice.backupCodesCiphertext ?? []
 
-    for (let index = 0; index < encryptedCodes.length; index++) {
+    for (const [index, encryptedCode] of encryptedCodes.entries()) {
       let storedHash: string
 
       try {
-        storedHash = this.cryptoService.decrypt(encryptedCodes[index], this.MFA_ENCRYPTION_KEY)
+        storedHash = this.cryptoService.decrypt(encryptedCode, this.MFA_ENCRYPTION_KEY)
       } catch {
         // 旧随机盐 HMAC（64 hex）不是本方案密文 —— 不可迁移，跳过
         continue

@@ -35,7 +35,7 @@ interface IPreferenceShape {
 
 /** AT 的有效期与 sid 只读解码（不验签，测试侧定位会话） */
 function decodeJwtPayload(token: string): Record<string, unknown> {
-  const payloadPart = token.split('.')[1]
+  const payloadPart = token.split('.')[1] ?? ''
   return JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as Record<
     string,
     unknown

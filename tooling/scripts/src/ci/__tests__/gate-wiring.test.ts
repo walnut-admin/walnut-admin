@@ -152,7 +152,7 @@ function pnpmRefs(cmd: string): PnpmRef[] {
 function batteryArgvHeads(): string[] {
   const src = read(path.join('tooling/release/src/release/steps.ts'))
   return [...src.matchAll(/argv: \[([^\]]+)\]/g)].map(
-    (m) => m[1].replace(/['\s]/g, '').split(',')[0]!,
+    (m) => (m[1] ?? '').replace(/['\s]/g, '').split(',')[0] ?? '',
   )
 }
 

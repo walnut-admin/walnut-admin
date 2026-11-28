@@ -42,24 +42,25 @@ const charHeight = 20
 const lettersAndSymbols = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$&*()-=_+[]{}<>,0123456789'.split('')
 
 function getRandomChar() {
-  return lettersAndSymbols[Math.floor(Math.random() * lettersAndSymbols.length)]
+  return lettersAndSymbols[Math.floor(Math.random() * lettersAndSymbols.length)] ?? ''
 }
 
 function getRandomColor() {
-  return props.glitchColors[Math.floor(Math.random() * props.glitchColors.length)]
+  return props.glitchColors[Math.floor(Math.random() * props.glitchColors.length)] ?? ''
 }
 
 function hexToRgb(hex: string) {
   const shorthandRegex = /^#?([a-f\d])([a-f\d])([a-f\d])$/i
   hex = hex.replace(shorthandRegex, (_m, r, g, b) => r + r + g + g + b + b)
   const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex)
-  return result
-    ? {
-        r: Number.parseInt(result[1], 16),
-        g: Number.parseInt(result[2], 16),
-        b: Number.parseInt(result[3], 16),
-      }
-    : null
+  if (!result) return null
+
+  const [, r = '', g = '', b = ''] = result
+  return {
+    r: Number.parseInt(r, 16),
+    g: Number.parseInt(g, 16),
+    b: Number.parseInt(b, 16),
+  }
 }
 
 function interpolateColor(
@@ -102,6 +103,7 @@ function drawLetters() {
 
   for (let i = 0; i < letters.value.length; i++) {
     const letterData = letters.value[i]
+    if (!letterData) continue
     const x = (i % grid.value.columns) * charWidth
     const y = Math.floor(i / grid.value.columns) * charHeight
     ctx.fillStyle = letterData.color

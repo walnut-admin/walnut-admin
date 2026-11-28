@@ -137,11 +137,12 @@ export class SysUserLockRepositoryService {
         [userId],
       )
 
-      if (rows.length === 0) {
+      const [row] = rows
+      if (!row) {
         return null
       }
 
-      const failCount = (rows[0].lock_pwd_fail_count ?? 0) + 1
+      const failCount = (row.lock_pwd_fail_count ?? 0) + 1
       const backoffSeconds = getLockPwdBackoffSeconds(failCount)
       const lockedUntil =
         backoffSeconds === null ? null : new Date(Date.now() + backoffSeconds * 1000)

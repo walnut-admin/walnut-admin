@@ -80,7 +80,7 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
       `SELECT count(*)::int AS c FROM ${table} WHERE ${where}`,
       params,
     )
-    return rows[0].c
+    return rows[0]?.c
   }
 
   /** 复刻 tx.interceptor 的 ALS 钩子通道：initial 内部走 registerAfterCommitHook（strict 版） */
@@ -130,7 +130,7 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
       'INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id',
       [unique('b6-user')],
     )
-    pgUserId = userRows[0].id
+    pgUserId = userRows[0]?.id ?? ''
   })
 
   afterAll(async () => {
@@ -301,17 +301,17 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
       expect(device!.ipHistory).toEqual(['10.0.0.1', '10.0.0.2'])
       expect(device!.locationHistory).toHaveLength(2)
       expect(device!.locationHistory[1]).toMatchObject({ ip: '10.0.0.2', location: LOCAL_LOCATION })
-      expect(device!.locationHistory[1].timestamp).toBeGreaterThan(1)
+      expect(device!.locationHistory[1]?.timestamp).toBeGreaterThan(1)
       expect(device!.ip).toBe('10.0.0.2')
       expect(device!.locationInfo).toMatchObject(LOCAL_LOCATION)
 
       // 已存在 IP → 原位替换（长度不变）
-      const before = device!.locationHistory[0].timestamp
+      const before = device!.locationHistory[0]?.timestamp
       await deviceRepoService.updateIpAndLocation(deviceId, '10.0.0.1')
       device = await deviceRepoService.findDeviceByDeviceId(deviceId)
       expect(device!.ipHistory).toEqual(['10.0.0.1', '10.0.0.2'])
       expect(device!.locationHistory).toHaveLength(2)
-      expect(device!.locationHistory[0].timestamp).toBeGreaterThan(before)
+      expect(device!.locationHistory[0]?.timestamp).toBeGreaterThan(before ?? 0)
 
       // 追加到 5 条上限后继续追加 → shift 截断（保 5 条，最旧者出局）
       await deviceRepoService.updateIpAndLocation(deviceId, '10.0.0.3')
@@ -374,8 +374,8 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
         'SELECT stale, active FROM sys_device WHERE device_id = $1',
         [deviceId],
       )
-      expect(rows[0].stale).toBe(true)
-      expect(rows[0].active).toBe(false)
+      expect(rows[0]?.stale).toBe(true)
+      expect(rows[0]?.active).toBe(false)
       expect(await countPg('sys_device', 'device_id = $1', [deviceId])).toBe(1)
 
       // 行不存在时返回 null（调用方据此报「无事可做」）
@@ -629,7 +629,7 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
           'SELECT revoked FROM auth_refresh_token WHERE jti = $1',
           [jti],
         )
-        expect(rows[0].revoked).toBe(true)
+        expect(rows[0]?.revoked).toBe(true)
 
         await monitorBasicRepo.deleteRealById(monitor.id)
       },
@@ -688,7 +688,7 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
         page: { page: 1, pageSize: 10 },
       } as never)
       expect(byUser.total).toBe(1)
-      expect(byUser.data[0].visitorId).toBe(authedVisitor)
+      expect(byUser.data[0]?.visitorId).toBe(authedVisitor)
 
       // 未命中过滤
       const miss = await monitorUserService.list({

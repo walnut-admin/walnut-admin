@@ -47,7 +47,8 @@ export function overrideIntentBump(
   if (!matched) return { content, changed: 0 }
 
   let changed = 0
-  const frontmatter = matched[1]
+  const source = matched[1] ?? ''
+  const frontmatter = source
     .split('\n')
     .map((line) => {
       const entry = parseFrontmatterLine(line)
@@ -59,5 +60,5 @@ export function overrideIntentBump(
     .join('\n')
 
   if (changed === 0) return { content, changed: 0 }
-  return { content: normalized.replace(matched[1], frontmatter), changed }
+  return { content: normalized.replace(source, frontmatter), changed }
 }

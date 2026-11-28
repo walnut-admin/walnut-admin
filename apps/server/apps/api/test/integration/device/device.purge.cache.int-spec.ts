@@ -75,7 +75,7 @@ describe('SysDevicePgPurgeService：90 天留存清理必须连带失效设备�
       `SELECT count(*)::int AS c FROM ${table} WHERE device_id = $1`,
       [deviceId],
     )
-    return rows[0].c > 0
+    return (rows[0]?.c ?? 0) > 0
   }
 
   /**

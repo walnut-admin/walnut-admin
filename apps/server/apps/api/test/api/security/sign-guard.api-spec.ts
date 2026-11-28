@@ -147,7 +147,7 @@ describe('A 路 · Sign 家族：40113 握手态 / ticket 校验 / 时间窗边�
   function cookieValueFromResponse(res: SuperTestResponse, key: string): string | undefined {
     const setCookies = (res.headers['set-cookie'] ?? []) as unknown as string[]
     const raw = setCookies.find((item) => item.startsWith(`${key}=`))
-    return raw?.split(';')[0].slice(key.length + 1)
+    return raw?.split(';')[0]?.slice(key.length + 1)
   }
 
   // ============================================================

@@ -64,7 +64,7 @@ describe('B4 app_key (on real PG)', () => {
       'SELECT meta FROM app_key WHERE id = $1',
       [created!.id],
     )
-    expect(row[0].meta.privateKeyPem).toContain('BEGIN PRIVATE KEY')
+    expect(row[0]?.meta.privateKeyPem).toContain('BEGIN PRIVATE KEY')
 
     // 消费方只读面：getCurrent 出参形态（P0-6：HTTP 视图只含公钥，私钥留实体通道）
     const current = await keyService.getCurrent(AppKeyTypeConst.RSA_PAIR)

@@ -87,10 +87,10 @@ describe('rsa pub key cache：P0 回归（await 与 40012）', () => {
 
     expect(setSpy).toHaveBeenCalledTimes(1)
     const call = setCalls[0]
-    expect(call.key).toBe(cacheKeyOf('device-set'))
-    expect(call.value).toBe('PEM')
-    expect(call.options.t).toBe(WalnutAdminConstAppCacheType.AUTH)
-    expect(call.options.ttl).toBe(30 * 24 * 3600)
+    expect(call?.key).toBe(cacheKeyOf('device-set'))
+    expect(call?.value).toBe('PEM')
+    expect(call?.options.t).toBe(WalnutAdminConstAppCacheType.AUTH)
+    expect(call?.options.ttl).toBe(30 * 24 * 3600)
   })
 
   /**

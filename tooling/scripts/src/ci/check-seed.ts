@@ -305,10 +305,10 @@ export function parseSeedFile(text: string): Row[] {
  * - 同一文件里所有行的列集一致（不一致说明有人手改了某一行，灌库时会错位/静默漏列）。
  */
 function findRowShape(file: string, rel: string, rows: Row[]): SeedFinding[] {
-  if (rows.length === 0) return []
+  const [first] = rows
+  if (!first) return []
   const collection = file.replace(/\.json$/, '')
   const isJunction = JUNCTION_TABLES.includes(collection)
-  const first = rows[0]
   const cols = Object.keys(first)
   const local: SeedFinding[] = []
 

@@ -89,7 +89,7 @@ describe('B 路 · Device 家族：滑动续期 / 签名有效但无行 / active
       'SELECT id FROM sys_device WHERE device_id = $1',
       [api.deviceId],
     )
-    deviceRowId = deviceRows[0].id
+    deviceRowId = deviceRows[0]?.id ?? ''
   })
 
   afterAll(async () => {
@@ -124,7 +124,7 @@ describe('B 路 · Device 家族：滑动续期 / 签名有效但无行 / active
   function cookieValueFromResponse(res: SuperTestResponse, key: string): string | undefined {
     const setCookies = (res.headers['set-cookie'] ?? []) as unknown as string[]
     const raw = setCookies.find((item) => item.startsWith(`${key}=`))
-    return raw?.split(';')[0].slice(key.length + 1)
+    return raw?.split(';')[0]?.slice(key.length + 1)
   }
 
   /** 从响应的 Set-Cookie 里挑出某键的属性表（小写键名，值原样） */
@@ -161,10 +161,13 @@ describe('B 路 · Device 家族：滑动续期 / 签名有效但无行 / active
       [deviceId],
     )
 
+    const [row] = rows
+    if (!row) throw new Error('sys_device 应有一行')
+
     return {
-      ip: rows[0].ip,
-      ipHistory: rows[0].ip_history ?? [],
-      locationHistory: rows[0].location_history ?? [],
+      ip: row.ip,
+      ipHistory: row.ip_history ?? [],
+      locationHistory: row.location_history ?? [],
     }
   }
 

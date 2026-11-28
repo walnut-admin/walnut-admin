@@ -116,9 +116,9 @@ describe('B 段：app/monitor/cache + monitor/server（真实 HTTP 全链 + 真�
 
     const list = bodyOf<CacheListData>(res).data
     expect(list.total).toBe(1)
-    expect(list.data[0].key).toBe(cacheKeyA)
-    expect(list.data[0].type).toBe(WalnutAdminConstAppCacheType.SHARED)
-    expect(list.data[0].valueBytes).toBeGreaterThan(0)
+    expect(list.data[0]?.key).toBe(cacheKeyA)
+    expect(list.data[0]?.type).toBe(WalnutAdminConstAppCacheType.SHARED)
+    expect(list.data[0]?.valueBytes).toBeGreaterThan(0)
   })
 
   it('cache delete → 20000，真实 Redis 键随之消失（fire-and-forget 删除，轮询等待落键）', async () => {

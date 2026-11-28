@@ -154,7 +154,7 @@ describe('sortRowsBySelfRefDepth（pid 自引用 FK 的装载序）', () => {
       'grandchild',
     ])
     // 不改入参
-    expect(rows[0].id).toBe('child-1')
+    expect(rows[0]?.id).toBe('child-1')
   })
 
   it('pid 指向本次不存在的行 → 抛（fail-closed）', () => {

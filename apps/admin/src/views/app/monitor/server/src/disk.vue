@@ -28,9 +28,10 @@ async function onInit() {
 
   try {
     const res = await getDiskInfoAPI()
+    const [first] = res
 
-    if (Object.values(res[0]).length) {
-      info.value = res[0]
+    if (first && Object.values(first).length) {
+      info.value = first
     } else {
       empty.value = true
     }

@@ -409,7 +409,7 @@ describe('pg-column-op · 丢弃留痕（R3 P2-5：降噪 + 不含原值）', ()
     warnDroppedPgListCondition('id', 'uuid', '13800138000', '值无法按列类型解释')
 
     expect(debugSpy).toHaveBeenCalledTimes(1)
-    const message = String(debugSpy.mock.calls[0][0])
+    const message = String(debugSpy.mock.calls[0]?.[0])
     expect(message).toContain('shape=string(length=11)')
     expect(message).not.toContain('13800138000')
   })
@@ -425,7 +425,7 @@ describe('pg-column-op · 丢弃留痕（R3 P2-5：降噪 + 不含原值）', ()
 
     warnDroppedPgListCondition('id', 'uuid', 'abc', '值无法按列类型解释')
     expect(warnSpy).toHaveBeenCalledTimes(1)
-    expect(String(warnSpy.mock.calls[0][0])).toContain('已达 100 次')
+    expect(String(warnSpy.mock.calls[0]?.[0])).toContain('已达 100 次')
 
     // 每条丢弃仍有 debug 明细 —— 可观测性保留
     expect(debugSpy).toHaveBeenCalledTimes(100)

@@ -47,7 +47,7 @@ export class AuthGoogleStrategy extends PassportStrategy(
 
   private decodeHeader(idToken: string) {
     try {
-      const headerB64 = idToken.split('.')[0]
+      const headerB64 = idToken.split('.')[0] ?? ''
       const headerJson = Buffer.from(headerB64, 'base64').toString()
       return JSON.parse(headerJson) as Recordable
     } catch (error: any) {
