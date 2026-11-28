@@ -99,6 +99,18 @@ jobs:
           test -n "$PG_PASS" || { echo "ERROR: DATABASE_PG_PASS not found"; exit 1; }
           test -n "$PG_NAME" || { echo "ERROR: DATABASE_PG_NAME not found"; exit 1; }
           test -n "$REDIS_PASS" || { echo "ERROR: APP_REDIS_PASS not found"; exit 1; }
+          # 启动守卫前置断言：后端在 NODE_ENV=production 且 APP_PASS 等于 dev 引导密码时会直接
+          # 拒绝启动（apps/server/libs/config/src/utils/pg-app-password.ts）。与其让 api/worker
+          # 在服务器上重启循环，不如在 CI 里就拦下——这说明 env 没有随 RLS 三期换成生产强密码。
+          # 字面量与守卫同源（守卫源码里就有），不新增任何泄漏面。
+          APP_PASS=$(grep '^DATABASE_PG_APP_PASS=' apps/server/env-local/.env.production | cut -d= -f2- | tr -d '"')
+          test -n "$APP_PASS" || { echo "ERROR: DATABASE_PG_APP_PASS not found"; exit 1; }
+          if [ "$APP_PASS" = "walnut_app_dev_only" ]; then
+            echo "ERROR: DATABASE_PG_APP_PASS 仍是 dev 引导密码，后端启动守卫会拒绝启动。"
+            echo "       处置：在生产库预建 walnut_app 角色（NOSUPERUSER NOBYPASSRLS）→ 更新"
+            echo "       env-encrypted/.env.production 并重新加密 → 重新发版。"
+            exit 1
+          fi
           mkdir -p deploy-files
           cp apps/server/env-local/.env.production deploy-files/.env.production
           # 部署后验证脚本一起上传，部署完在服务器上跑（见下方 Post-deploy verification）
