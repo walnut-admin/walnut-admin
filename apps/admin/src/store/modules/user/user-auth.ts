@@ -1,3 +1,4 @@
+import type { Ref } from 'vue'
 import type { IRequestPayload } from '@/api/request'
 import type { IStoreUser } from '@/store/types'
 import * as opaque from '@serenity-kit/opaque'
@@ -5,7 +6,7 @@ import { enhancedAesGcmLocalStorage } from '@walnut/client/persistent/enhance/in
 
 import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
 import { defineStore } from 'pinia'
-import { getCurrentInstance } from 'vue'
+import { getCurrentInstance, ref } from 'vue'
 import { refreshTokenAPI, signoutAPI } from '@/api/auth'
 import { authWithGoogleAPI } from '@/api/auth/google'
 import {
@@ -25,13 +26,14 @@ import { AppI18n } from '@/locales/index'
 import { AppRouter, useAppRouterPush } from '@/router/index'
 import { AppRootRoute } from '@/router/routes/builtin'
 import { mainoutConst } from '@/router/routes/mainout'
-import { destroySocket } from '@/socket/index'
+import { destroySocket } from '@/socket/instance'
 import { useAppStoreCachedViews } from '@/store/modules/app/app-cached-views'
 import { useAppStoreLock } from '@/store/modules/app/app-lock'
 import { useAppStoreMenu } from '@/store/modules/app/app-menu'
 import { useAppStoreSecurity } from '@/store/modules/app/app-security'
 import { useAppStoreTab } from '@/store/modules/app/app-tab'
 import { useStoreCompCapJS } from '@/store/modules/component/comp-capjs'
+import { getAccessTokenRef, hydrateAccessTokenStorage } from '@/store/modules/user/access-token'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
@@ -41,28 +43,77 @@ import { store } from '../../pinia'
 // JUST DO NOT CHANGE THIS
 const opaqueServerIdentifier = 'walnut-admin'
 
-// eslint-disable-next-line antfu/no-top-level-await
-const accessTokenStorage = await useAppStorageAsync(AppConstPersistKey.ACCESS_TOKEN, '', {
-  storage: enhancedAesGcmLocalStorage(true),
-})
-// eslint-disable-next-line antfu/no-top-level-await
-const rememberStorage = await useAppStorageAsync(
-  AppConstPersistKey.REMEMBER,
-  {
-    userName: '',
-    password: '',
-  },
-  {
-    storage: enhancedAesGcmLocalStorage(true),
-  },
-)
+type RememberStorage = Ref<Partial<Omit<IRequestPayload.Auth.Password, 'rememberMe'>> | null>
+
+/**
+ * 「记住我」的持久化值。**占位 ref**：`hydrateUserAuthStorage()` 会把 `useAppStorageAsync`
+ * 返回的、带写穿透 watcher 的 ref 换上来（与原实现「state 里直接放 storage ref」同一形态）。
+ *
+ * 改造前这里是模块顶层 `await useAppStorageAsync(...)`：它让**整张 import 图**挂起 ——
+ * 只要有人 import 本 store（axios 拦截器就 import），所有下游模块的求值都得等一次
+ * IndexedDB + AES 读；模块图里任何一个环都因此变成「靠 TLA 掩盖求值顺序」。
+ * 现在改成启动序列的显式一步（见下），模块求值回归同步。
+ */
+let rememberStorage: RememberStorage = ref({ userName: '', password: '' })
+
+let storageHydrated = false
+let storageHydration: Promise<void> | null = null
+
+/**
+ * 读出本 store 的持久化字段（access token / remember me），幂等。
+ *
+ * **语义与改造前的两处模块顶层 await 完全等价**：同样的 key、初始值、加密 localStorage，
+ * 读到的值也一样；变的是「谁在等」—— 由 `bootstrap.ts` 的 `store-hydration` 步骤 await，
+ * 因此第一次被读取之前依旧保证已就绪。启动顺序的破坏会被 `state()` 的断言立刻暴露。
+ */
+export function hydrateUserAuthStorage() {
+  storageHydration ??= (async () => {
+    const [, remember] = await Promise.all([
+      hydrateAccessTokenStorage(),
+      useAppStorageAsync(
+        AppConstPersistKey.REMEMBER,
+        {
+          userName: '',
+          password: '',
+        },
+        {
+          storage: enhancedAesGcmLocalStorage(true),
+        },
+      ),
+    ])
+
+    rememberStorage = remember
+    storageHydrated = true
+  })()
+
+  return storageHydration
+}
+
+/**
+ * `state()` 的前置条件：持久化字段已 hydrate。
+ *
+ * 为什么响亮地失败：`state` 在第一次 `useAppStoreUserAuth()` 时执行，若那时还是占位 ref，
+ * token 会**静默**变成空串（表现为「刷新后变未登录」），排查成本极高。抛错直接把接线错误
+ * 摆在冒烟/控制台里。
+ */
+function requireStorageHydrated() {
+  if (!storageHydrated) {
+    throw new Error(
+      '[user-auth] 持久化状态尚未 hydrate：bootstrap 必须先 await hydrateUserAuthStorage() 再用本 store',
+    )
+  }
+}
 
 const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
-  state: (): IStoreUser.Auth => ({
-    loading: false,
-    accessToken: accessTokenStorage,
-    remember: rememberStorage,
-  }),
+  state: (): IStoreUser.Auth => {
+    requireStorageHydrated()
+
+    return {
+      loading: false,
+      accessToken: getAccessTokenRef(),
+      remember: rememberStorage,
+    }
+  },
 
   getters: {
     getLoading(state) {

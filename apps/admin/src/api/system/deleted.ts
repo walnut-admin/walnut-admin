@@ -1,7 +1,7 @@
 import type { SystemDeleted } from '@walnut/api-types'
 import type { IRequestPayload } from '../request'
 import { SystemEndpointRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 import { BaseAPI } from '../base'
 
 export const deletedAPI = new BaseAPI<SystemDeleted>({
@@ -13,7 +13,7 @@ export const deletedAPI = new BaseAPI<SystemDeleted>({
  * @description recover for manage
  */
 export function recoverAPI(data: IRequestPayload.System.Deleted.Recover) {
-  return AppAxios.post<boolean>({
+  return getAppAxios().post<boolean>({
     url: SystemEndpointRoutes.DELETED_RECOVER,
     data,
   })

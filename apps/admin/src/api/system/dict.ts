@@ -1,6 +1,6 @@
 import type { SystemDictData, SystemDictType, SystemDictTypeWithDictData } from '@walnut/api-types'
 import { SystemEndpointRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 import { BaseAPI } from '../base'
 
 export const dictTypeAPI = new BaseAPI<SystemDictType>({
@@ -15,7 +15,7 @@ export const dictDataAPI = new BaseAPI<SystemDictData>({
 
 // default all dict will cacahed for 10 minutes
 export function getDictByTypeAPI(types: string | string[]) {
-  return AppAxios.get<SystemDictTypeWithDictData[]>({
+  return getAppAxios().get<SystemDictTypeWithDictData[]>({
     url: SystemEndpointRoutes.DICT_TYPE_S,
     params: { types },
     _throttle: 500,

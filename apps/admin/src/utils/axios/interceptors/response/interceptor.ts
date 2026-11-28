@@ -14,7 +14,7 @@ import {
 } from '@/router/routes/mainout'
 import { useAppStoreRoute } from '@/store/modules/app/app-route'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
-import { AppAxios } from '../..'
+import { getAppAxios } from '../../instance'
 import { SingletonPromiseCapJSInteraction, SingletonPromiseCapJSRefresh } from './capJSToken'
 import { decryptResponseValue } from './crypto'
 import { SingletonPromiseDeviceReset } from './device'
@@ -23,8 +23,6 @@ import { SingletonPromiseRsaDecryptFailed } from './rsaDecrypt'
 import { SingletonPromiseRsaPubKeyNotFound } from './rsaPubKeyNotFound'
 import { SingletonPromiseSensitiveVerify } from './sensitiveVerify'
 import { SingletonPromiseSign } from './sign'
-
-const userStoreAuth = useAppStoreUserAuth()
 
 export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id: string }>, any>) {
   // code below is custom code in `axios.response.data`
@@ -71,7 +69,7 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
   // manually call cap global modal and verify
   if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED) {
     await SingletonPromiseCapJSInteraction()
-    return await AppAxios.request(config)
+    return await getAppAxios().request(config)
   }
 
   // cap js token refresh required
@@ -91,7 +89,7 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     const capToken = await SingletonPromiseCapJSRefresh()
 
     if (capToken) {
-      return await AppAxios.request(config)
+      return await getAppAxios().request(config)
     }
 
     // 空串 = 无感刷新失败（WASM 被 CSP 拦 / cap.js 服务不可用 / 用户环境不支持）。
@@ -103,18 +101,19 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
   // when access token is expired, call refresh token api to get new token
   if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED) {
     await SingletonPromiseRefreshToken(config)
-    return await AppAxios.request(config)
+    return await getAppAxios().request(config)
   }
 
   // when signature is expired, call session key api to get new aes key
   if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE) {
     await SingletonPromiseSign()
-    return await AppAxios.request(config)
+    return await getAppAxios().request(config)
   }
 
   // refresh token is expired, so this user need to signout and re-signin
   if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED) {
-    await userStoreAuth.Signout(false)
+    // store 只在这一路才需要：顶层取会把它拖进拦截器的模块求值图（store → api → axios → 拦截器）
+    await useAppStoreUserAuth().Signout(false)
     return Promise.reject(new Error('Refresh Token Expired'))
   }
 
@@ -123,13 +122,13 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     // allow to execute encrypt logic in request interceptor again
     config._encrypted = false
     await SingletonPromiseRsaDecryptFailed(res)
-    return await AppAxios.request(config)
+    return await getAppAxios().request(config)
   }
 
   // rsa pub key not found
   if (code === WalnutAdminConstAppResponseCode.BAD_REQUEST_RSA_PUB_KEY_NOT_FOUND) {
     await SingletonPromiseRsaPubKeyNotFound()
-    return await AppAxios.request(config)
+    return await getAppAxios().request(config)
   }
 
   // P0-1：设备 cookie 过期 / 被清 / 行没了 —— 40605 是**可自愈**的，不是永久拒绝。
@@ -166,7 +165,7 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
       config._cache_force_update = true
       config._throttle = 0
       config._mergeRequest = false
-      return await AppAxios.request(config)
+      return await getAppAxios().request(config)
     }
   }
 
@@ -248,7 +247,7 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
       config._cache_force_update = true
       config._throttle = 0
       config._mergeRequest = false
-      return await AppAxios.request(config)
+      return await getAppAxios().request(config)
     }
 
     // 用户取消 / 描述符不可用：交给函数末尾的统一错误路径（提示 + reject），不回滚业务状态。

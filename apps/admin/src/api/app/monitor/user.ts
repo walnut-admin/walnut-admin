@@ -1,6 +1,6 @@
 import type { AppMonitorUser } from '@walnut/api-types'
 import { AppRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 import { BaseAPI } from '../../base'
 
 export const monitorUserAPI = new BaseAPI<AppMonitorUser>({
@@ -9,7 +9,7 @@ export const monitorUserAPI = new BaseAPI<AppMonitorUser>({
 })
 
 export function forceQuitAPI(id: string) {
-  return AppAxios.delete({
+  return getAppAxios().delete({
     url: `${AppRoutes.MONITOR_USER}/force-quit/${id}`,
   })
 }

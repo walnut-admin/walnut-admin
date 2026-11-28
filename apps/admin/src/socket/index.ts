@@ -1,9 +1,5 @@
 import type { IWalnutAdminConstAppSettingForceQuitStrategy } from '@walnut/contract/setting'
-import type {
-  IWalnutAdminSocketEventDataMap,
-  IWalnutAdminSocketEvents,
-} from '@walnut/contract/socket'
-import type { Socket } from 'socket.io-client'
+import type { IWalnutAdminSocketEventDataMap } from '@walnut/contract/socket'
 import { WalnutAdminConstAppSettingForceQuitStrategy as ForceQuitStrategy } from '@walnut/contract/setting'
 import { io } from 'socket.io-client'
 import { AppConstRequestHeaders } from '@/const/app'
@@ -12,63 +8,41 @@ import { AppSocketEvents } from '@/socket/event'
 import { useAppStoreFingerprint } from '@/store/modules/app/app-fingerprint'
 import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { useStoreCompForceQuit } from '@/store/modules/component/comp-force-quit'
-import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
+import { getAccessTokenValue } from '@/store/modules/user/access-token'
+import { getSocketEventHandlers, getSocketInstance, setSocketInstance } from './instance'
+
+// 连接的句柄 / 事件表 / 销毁逻辑在 `./instance`（叶子模块）：user-auth 只依赖它，
+// 本文件反向依赖一次 user-auth（仅 FORCE_QUIT 的登出），方向单一不构成循环。
+export { destroySocket, registerSocketEvent, unregisterSocketEvent } from './instance'
 
 const { ws } = useAppEnvProxy()
 const useProxy = +ws[0] === 1
 const url = useProxy ? `/${ws[4]}` : `${ws[2]}/${ws[4]}`
 const path = useProxy ? ws[1] : ws[3]
 
-let socket: Socket | null = null
-
-// 事件处理器映射表
-const eventHandlers: Map<IWalnutAdminSocketEvents, (payload: any) => void> = new Map()
-
-/**
- * 注册事件处理器（可以在 Vue 组件中调用）
- */
-export function registerSocketEvent(
-  event: IWalnutAdminSocketEvents,
-  handler: (payload: any) => void,
-) {
-  eventHandlers.set(event, handler)
-
-  // 如果 socket 已经初始化，立即注册
-  if (socket) {
-    socket.on(event, handler)
-  }
-}
-
-/**
- * 取消注册事件
- */
-export function unregisterSocketEvent(event: IWalnutAdminSocketEvents) {
-  const handler = eventHandlers.get(event)
-  if (handler && socket) {
-    socket.off(event, handler)
-  }
-  eventHandlers.delete(event)
-}
-
 export function setupSocket() {
-  if (socket) {
+  const existing = getSocketInstance()
+  if (existing) {
     console.info('[Socket] Already initialized')
-    return Promise.resolve(socket)
+    return Promise.resolve(existing)
   }
 
-  const userStoreAuth = useAppStoreUserAuth()
+  // 登录态直接读持久化原语（同一枚 ref），不走 user-auth store：store 模块 import 本文件
+  // （`Signout` 要 destroySocket），反向 import store 会成环。
   const appStoreLocale = useAppStoreLocale()
   const appStoreFingerprint = useAppStoreFingerprint()
 
-  socket = io(url, {
+  const socket = io(url, {
     path,
     withCredentials: true,
     extraHeaders: {
-      [AppConstRequestHeaders.AUTHORIZATION]: `Bearer ${userStoreAuth.getAccessToken}`,
+      [AppConstRequestHeaders.AUTHORIZATION]: `Bearer ${getAccessTokenValue()}`,
       [AppConstRequestHeaders.LANGUAGE]: appStoreLocale.getLocale,
       [AppConstRequestHeaders.FINGERPRINT]: appStoreFingerprint.getFingerprint,
     },
   })
+
+  setSocketInstance(socket)
 
   socket.on('connect', () => {
     console.info('[Socket] Connected')
@@ -88,7 +62,9 @@ export function setupSocket() {
         IWalnutAdminConstAppSettingForceQuitStrategy,
         () => Promise<void> | void
       > = {
+        // 只有这一路需要 user-auth store：在事件回调里动态取，模块求值图里不出现这条边
         [ForceQuitStrategy.FORCE_IMMEDIATE_SIGNOUT]: async () => {
+          const { useAppStoreUserAuth } = await import('@/store/modules/user/user-auth')
           await useAppStoreUserAuth().Signout()
         },
         [ForceQuitStrategy.FORCE_COUNTDOWN_MODAL]: () => {
@@ -105,22 +81,11 @@ export function setupSocket() {
   )
 
   // 重新注册所有已注册的事件
-  eventHandlers.forEach((handler, event) => {
-    socket?.on(event, handler)
+  getSocketEventHandlers().forEach((handler, event) => {
+    socket.on(event, handler)
     console.info(`[Socket] Re-registered event: ${event}`)
   })
 
   console.info('[Socket] Initialized successfully')
   return Promise.resolve(socket)
-}
-
-export function destroySocket() {
-  if (socket) {
-    Object.values(AppSocketEvents).forEach((event) => {
-      unregisterSocketEvent(event)
-    })
-    socket.disconnect()
-    socket = null
-    console.info('[Socket] Disconnected')
-  }
 }

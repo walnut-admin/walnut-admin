@@ -1,4 +1,5 @@
 import type { AxiosRequestConfig } from 'axios'
+import type { Ref } from 'vue'
 import type { IStoreApp } from '@/store/types'
 import { generateRsaOaepKeyPair } from '@walnut/client/browser/crypto/asymmetric/rsa-oaep'
 import { deriveApiSignKey } from '@walnut/client/browser/crypto/derive/api-sign-key'
@@ -10,7 +11,7 @@ import { generateNonce } from '@walnut/http/utils'
 import { buildSignRaw, splitPathAndQuery } from '@walnut/utils/sign-raw'
 import { clone, isUndefined, omitBy } from 'lodash-es'
 import { defineStore } from 'pinia'
-import { getCurrentInstance } from 'vue'
+import { getCurrentInstance, ref } from 'vue'
 import { rsaPublicKeyAPI } from '@/api/security/rsa'
 import { signAesKeyAPI, signInitialAPI } from '@/api/security/sign'
 import { AppConstRequestHeaders } from '@/const/app'
@@ -19,21 +20,62 @@ import { AxiosQsParamsSerializer } from '@/utils/axios/core/config'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
-// eslint-disable-next-line antfu/no-top-level-await
-const clientRsaPubKeyStorage = await useAppStorageAsync(AppConstPersistKey.RSA_PUBLIC_KEY, '', {
-  expire: 30 * 24 * 60 * 60 * 1000,
-  storage: enhancedAesGcmLocalStorage(true),
-})
-// eslint-disable-next-line antfu/no-top-level-await
-const clientRsaPrivKeyStorage = await useAppStorageAsync(AppConstPersistKey.RSA_PRIVATE_KEY, '', {
-  expire: 30 * 24 * 60 * 60 * 1000,
-  storage: enhancedAesGcmLocalStorage(true),
-})
-// eslint-disable-next-line antfu/no-top-level-await
-const sessionKeyStorage = await useAppStorageAsync(AppConstPersistKey.AUTH_SESSION_KEY, '', {
-  expire: 24 * 60 * 60 * 1000,
-  ttlMode: 'sliding',
-})
+type StorageRef = Ref<string | null>
+
+/**
+ * 三个持久化字段（客户端 RSA 密钥对 / 会话密钥）的 **占位 ref**：
+ * `hydrateAppSecurityStorage()` 会把 `useAppStorageAsync` 返回的、带写穿透 watcher 的 ref 换上来
+ * （与原实现「state 里直接放 storage ref」同一形态）。
+ *
+ * 改造前这里是模块顶层 `await`：整张 import 图（含 `api/**` → `utils/axios` → 拦截器）都要等
+ * IndexedDB + AES 读完成后才能求值，模块图里的环全靠这层「隐式同步点」掩盖顺序问题。
+ */
+let clientRsaPubKeyStorage: StorageRef = ref('')
+let clientRsaPrivKeyStorage: StorageRef = ref('')
+let sessionKeyStorage: StorageRef = ref('')
+
+let storageHydrated = false
+let storageHydration: Promise<void> | null = null
+
+/**
+ * 读出本 store 的持久化字段，幂等。
+ *
+ * **语义与改造前的三处模块顶层 await 完全等价**：同样的 key / 初始值 / 过期策略 / 加密存储。
+ * 关键在**时机**：`setupSign()`（bootstrap 的 blocking 步骤）会先读 `getClientPrivKey` /
+ * `getClientRsaPubKey` —— 若此时还没 hydrate，它会误判「本机没有密钥对」并**重新生成**，
+ * 把已登记的密钥对换掉。所以 bootstrap 必须在 `sign` 之前 await 本函数。
+ */
+export function hydrateAppSecurityStorage() {
+  storageHydration ??= (async () => {
+    ;[clientRsaPubKeyStorage, clientRsaPrivKeyStorage, sessionKeyStorage] = await Promise.all([
+      useAppStorageAsync(AppConstPersistKey.RSA_PUBLIC_KEY, '', {
+        expire: 30 * 24 * 60 * 60 * 1000,
+        storage: enhancedAesGcmLocalStorage(true),
+      }),
+      useAppStorageAsync(AppConstPersistKey.RSA_PRIVATE_KEY, '', {
+        expire: 30 * 24 * 60 * 60 * 1000,
+        storage: enhancedAesGcmLocalStorage(true),
+      }),
+      useAppStorageAsync(AppConstPersistKey.AUTH_SESSION_KEY, '', {
+        expire: 24 * 60 * 60 * 1000,
+        ttlMode: 'sliding',
+      }),
+    ])
+
+    storageHydrated = true
+  })()
+
+  return storageHydration
+}
+
+/** `state()` 的前置条件（见 `hydrateAppSecurityStorage` 的注释：早于它就换密钥对） */
+function requireStorageHydrated() {
+  if (!storageHydrated) {
+    throw new Error(
+      '[app-security] 持久化状态尚未 hydrate：bootstrap 必须先 await hydrateAppSecurityStorage() 再用本 store',
+    )
+  }
+}
 
 const rsaPubKeyOutDatedQueue = new SingletonPromise<void>()
 
@@ -46,20 +88,24 @@ function SingletonPromiseRsaPubKeyOutDated() {
 }
 
 const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
-  state: (): IStoreApp.Security => ({
-    // get from API
-    serverRsaPubKey: '',
-    // 30 days
-    clientRsaPubKey: clientRsaPubKeyStorage,
-    // 30 days
-    clientRsaPrivKey: clientRsaPrivKeyStorage,
-    // in memory
-    signAesSecretKey: '',
-    // in memory
-    signHKDFInfo: '',
-    // 1 day sliding
-    sessionKey: sessionKeyStorage,
-  }),
+  state: (): IStoreApp.Security => {
+    requireStorageHydrated()
+
+    return {
+      // get from API
+      serverRsaPubKey: '',
+      // 30 days
+      clientRsaPubKey: clientRsaPubKeyStorage,
+      // 30 days
+      clientRsaPrivKey: clientRsaPrivKeyStorage,
+      // in memory
+      signAesSecretKey: '',
+      // in memory
+      signHKDFInfo: '',
+      // 1 day sliding
+      sessionKey: sessionKeyStorage,
+    }
+  },
 
   getters: {
     getSeverRsaPubKey(state) {

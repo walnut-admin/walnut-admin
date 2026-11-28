@@ -113,7 +113,8 @@ const useAppStoreSettingScopeInside = defineStore(StoreKeys.SETTING_SCOPE, {
       this.initialized = true
       const res = await getPrivateSettingsAPI()
       this.$patch(res)
-      patchRouter(AppRouter)
+      // 把 store 自己（`this`）交给 patchRouter：它不再 import 本模块（那会形成模块级互引）
+      patchRouter(AppRouter, this)
     },
   },
 })

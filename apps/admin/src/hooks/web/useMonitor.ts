@@ -7,10 +7,8 @@ import { AppRouter } from '@/router/index'
 import { layoutConst } from '@/router/routes/builtin'
 
 import { useAppStoreFingerprint } from '@/store/modules/app/app-fingerprint'
-import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
+import { getAccessTokenValue } from '@/store/modules/user/access-token'
 import { isDev } from '@/utils/constant/vue'
-
-const appStoreFingerprint = useAppStoreFingerprint()
 
 /**
  * @description 用户在线状态心跳（`POST /app/monitor/user/state`）
@@ -35,11 +33,14 @@ export function sendUserMonitorBeacon(
 ) {
   const { httpUrl } = useAppEnvProxy()
 
+  // store 在用到时才解析：顶层取会把 store 拖进本模块的求值图（user-auth ↔ useMonitor 成环）
+  const appStoreFingerprint = useAppStoreFingerprint()
+
   if (data.currentRouter === layoutConst.root.path) return
 
-  // 只读：AT 就在 pinia state 里（启动时从持久化载入过一次），卸载期同步读取不触发 I/O，
+  // 只读：AT 就在持久化 ref 里（启动时 hydrate 过一次），卸载期同步读取不触发 I/O，
   // 因此 beforeunload 里也一定读得到（未登录 / 已登出时为 null ⇒ 匿名心跳，服务端照常更新 focus/left）
-  const token = useAppStoreUserAuth().getAccessToken
+  const token = getAccessTokenValue()
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
 

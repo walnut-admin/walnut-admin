@@ -1,6 +1,6 @@
 import type { components } from '@walnut/api-types'
 import { SecurityRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 
 /**
  * @description 完成敏感操作二次验证（POST /security/sensitive/verify）
@@ -19,7 +19,7 @@ import { AppAxios } from '@/utils/axios'
 export function verifySensitiveAPI(
   data: components['schemas']['SecuritySensitiveVerifyRequestDTO'],
 ) {
-  return AppAxios.post<boolean>({
+  return getAppAxios().post<boolean>({
     url: `${SecurityRoutes.SENSITIVE}/verify`,
     data: {
       level: data.level,

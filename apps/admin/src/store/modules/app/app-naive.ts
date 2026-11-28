@@ -3,7 +3,6 @@ import type { CSSProperties } from 'vue'
 import type { IStoreApp } from '@/store/types'
 import { defineStore } from 'pinia'
 import { getCurrentInstance } from 'vue'
-import { useAppNotification } from '@/hooks/component/useNoti'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
@@ -55,7 +54,9 @@ const useAppStoreNaiveInside = defineStore(StoreKeys.APP_MSG, {
     },
 
     destroyAllNotiInst() {
-      useAppNotification().destroyAll()
+      // 直接取全局实例（`useAppNotification()` 就是 `() => window.$notification`）。
+      // 不 import `@/hooks/component/useNoti`：那个 hook 反过来要用本 store，模块级互引成环。
+      window.$notification.destroyAll()
     },
 
     /**

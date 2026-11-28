@@ -5,7 +5,7 @@ import type {
   SystemLogOperateSnapshot,
 } from '@walnut/api-types'
 import { SystemRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 import { BaseAPI } from '../base'
 
 export const logOperateAPI = new BaseAPI<SystemLogOperate>({
@@ -14,13 +14,13 @@ export const logOperateAPI = new BaseAPI<SystemLogOperate>({
 })
 
 export function getLogOperateSnapshotAPI(id: string) {
-  return AppAxios.get<SystemLogOperateSnapshot>({
+  return getAppAxios().get<SystemLogOperateSnapshot>({
     url: `${SystemRoutes.LOG_OPERATE}/${id}/snapshot`,
   })
 }
 
 export function getLogOperateDeviceAPI(id: string) {
-  return AppAxios.get<SystemDevice>({
+  return getAppAxios().get<SystemDevice>({
     url: `${SystemRoutes.LOG_OPERATE}/${id}/device`,
   })
 }

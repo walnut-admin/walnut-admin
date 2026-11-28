@@ -8,13 +8,13 @@ import type {
 } from '@walnut/api-types'
 import type { IRequestPayload } from '../request'
 import { AuthRoutes, SystemEndpointRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 
 /**
  * @description get mfa status
  */
 export function authMfaStatusAPI() {
-  return AppAxios.get<AuthMfaAvailableMethod[]>({
+  return getAppAxios().get<AuthMfaAvailableMethod[]>({
     url: AuthRoutes.MFA_STATUS,
   })
 }
@@ -23,7 +23,7 @@ export function authMfaStatusAPI() {
  * @description verify mfa status
  */
 export function authMfaVerifyAPI(trusted: boolean) {
-  return AppAxios.post<AuthTokenPayload>({
+  return getAppAxios().post<AuthTokenPayload>({
     url: AuthRoutes.MFA_VERIFY,
     data: {
       trusted,
@@ -35,7 +35,7 @@ export function authMfaVerifyAPI(trusted: boolean) {
  * @description generate totp
  */
 export function authMfaTotpGenerateAPI(data: IRequestPayload.Auth.MFA.Totp.Generate) {
-  return AppAxios.post<AuthMfaTotpGenerate>({
+  return getAppAxios().post<AuthMfaTotpGenerate>({
     url: SystemEndpointRoutes.USER_MFA_TOTP_GENERATE,
     data,
   })
@@ -45,7 +45,7 @@ export function authMfaTotpGenerateAPI(data: IRequestPayload.Auth.MFA.Totp.Gener
  * @description verify totp
  */
 export function authMfaTotpVerifyAPI(data: IRequestPayload.Auth.MFA.Totp.Verify) {
-  return AppAxios.post<AuthTokenPayload>({
+  return getAppAxios().post<AuthTokenPayload>({
     url: SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
     data,
   })
@@ -55,7 +55,7 @@ export function authMfaTotpVerifyAPI(data: IRequestPayload.Auth.MFA.Totp.Verify)
  * @description bind totp
  */
 export function authMfaTotpBindAPI(data: IRequestPayload.Auth.MFA.Totp.Bind) {
-  return AppAxios.post<AuthMfaTotpBind>({
+  return getAppAxios().post<AuthMfaTotpBind>({
     url: SystemEndpointRoutes.USER_MFA_TOTP_BIND,
     data,
   })
@@ -65,7 +65,7 @@ export function authMfaTotpBindAPI(data: IRequestPayload.Auth.MFA.Totp.Bind) {
  * @description unbind totp
  */
 export function authMfaTotpUnbindAPI() {
-  return AppAxios.delete<boolean>({
+  return getAppAxios().delete<boolean>({
     url: SystemEndpointRoutes.USER_MFA_TOTP_UNBIND,
   })
 }
@@ -74,7 +74,7 @@ export function authMfaTotpUnbindAPI() {
  * @description update totp status
  */
 export function authMfaTotpUpdateStatusAPI(status: boolean) {
-  return AppAxios.put<boolean>({
+  return getAppAxios().put<boolean>({
     url: SystemEndpointRoutes.USER_MFA_TOTP_STATUS,
     data: {
       status,
@@ -88,7 +88,7 @@ export function authMfaTotpUpdateStatusAPI(status: boolean) {
 export function authMfaWebauthnRegisterOptionsAPI(
   data: IRequestPayload.Auth.MFA.Webauthn.RegisterOptions,
 ) {
-  return AppAxios.post<AuthMfaWebauthnRegisterOptions>({
+  return getAppAxios().post<AuthMfaWebauthnRegisterOptions>({
     url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_REGISTER_OPTIONS,
     data,
   })
@@ -100,7 +100,7 @@ export function authMfaWebauthnRegisterOptionsAPI(
 export function authMfaWebauthnRegisterVerifyAPI(
   data: IRequestPayload.Auth.MFA.Webauthn.RegisterVerify,
 ) {
-  return AppAxios.post<boolean>({
+  return getAppAxios().post<boolean>({
     url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_REGISTER_VERIFY,
     data,
   })
@@ -110,7 +110,7 @@ export function authMfaWebauthnRegisterVerifyAPI(
  * @description get webauthn authenticate options
  */
 export function authMfaWebauthnAuthenticateOptionsAPI() {
-  return AppAxios.post<AuthMfaWebauthnAuthenticateOptions>({
+  return getAppAxios().post<AuthMfaWebauthnAuthenticateOptions>({
     url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_OPTIONS,
   })
 }
@@ -121,7 +121,7 @@ export function authMfaWebauthnAuthenticateOptionsAPI() {
 export function authMfaWebauthnAuthenticateVerifyAPI(
   data: IRequestPayload.Auth.MFA.Webauthn.AuthenticateVerify,
 ) {
-  return AppAxios.post<AuthTokenPayload>({
+  return getAppAxios().post<AuthTokenPayload>({
     url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY,
     data,
   })

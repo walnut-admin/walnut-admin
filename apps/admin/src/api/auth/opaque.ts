@@ -1,13 +1,13 @@
 import type { AuthTokenPayload } from '@walnut/api-types'
 import type { IRequestPayload } from '../request'
 import { AuthRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 
 /**
  * @description opaque login start
  */
 export function opaqueLoginStartAPI(data: IRequestPayload.Auth.Opaque.Login.Start) {
-  return AppAxios.post<string>({
+  return getAppAxios().post<string>({
     url: AuthRoutes.OPAQUE_USER_LOGIN_START,
     data,
   })
@@ -17,7 +17,7 @@ export function opaqueLoginStartAPI(data: IRequestPayload.Auth.Opaque.Login.Star
  * @description opaque login finish
  */
 export function opaqueLoginFinishAPI(data: IRequestPayload.Auth.Opaque.Login.Finish) {
-  return AppAxios.post<AuthTokenPayload>({
+  return getAppAxios().post<AuthTokenPayload>({
     url: AuthRoutes.OPAQUE_USER_LOGIN_FINISH,
     data,
   })
@@ -27,7 +27,7 @@ export function opaqueLoginFinishAPI(data: IRequestPayload.Auth.Opaque.Login.Fin
  * @description opaque login client error
  */
 export function opaqueLoginClientErrorAPI(data: IRequestPayload.Auth.Opaque.Login.ClientError) {
-  return AppAxios.post<boolean>({
+  return getAppAxios().post<boolean>({
     url: AuthRoutes.OPAQUE_USER_LOGIN_CLIENT_ERROR,
     data,
   })
@@ -37,7 +37,7 @@ export function opaqueLoginClientErrorAPI(data: IRequestPayload.Auth.Opaque.Logi
  * @description opaque change password start
  */
 export function opaqueChangePasswordStartAPI(data: IRequestPayload.Auth.Opaque.Register.Start) {
-  return AppAxios.post<string>({
+  return getAppAxios().post<string>({
     url: AuthRoutes.OPAQUE_USER_CHANGE_PASSWORD_START,
     data,
   })
@@ -47,7 +47,7 @@ export function opaqueChangePasswordStartAPI(data: IRequestPayload.Auth.Opaque.R
  * @description opaque change password finish
  */
 export function opaqueChangePasswordFinishAPI(data: IRequestPayload.Auth.Opaque.Register.Finish) {
-  return AppAxios.post<boolean>({
+  return getAppAxios().post<boolean>({
     url: AuthRoutes.OPAQUE_USER_CHANGE_PASSWORD_FINISH,
     data,
   })

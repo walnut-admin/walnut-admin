@@ -1,7 +1,7 @@
 import type { BaseListParams, BaseListResponse } from '@walnut/contract'
 import type { StringOrNumber } from 'easy-fns-ts'
 import { omit } from 'lodash-es'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 
 export type BaseAPIType<T extends { id: string }> = InstanceType<typeof BaseAPI<T>>
 
@@ -24,21 +24,21 @@ export class BaseAPI<T extends { id: string }> {
   }
 
   list(data?: BaseListParams<T>) {
-    return AppAxios.post<BaseListResponse<T>>({
+    return getAppAxios().post<BaseListResponse<T>>({
       url: `${this.baseAPI}/list`,
       data,
     })
   }
 
   create(data: T) {
-    return AppAxios.post({
+    return getAppAxios().post({
       url: `${this.baseAPI}`,
       data: omitUnnecessaryFields<T>(data),
     })
   }
 
   read(id: StringOrNumber) {
-    return AppAxios.get<T>({
+    return getAppAxios().get<T>({
       url: `${this.baseAPI}/${id}`,
     })
   }
@@ -47,26 +47,26 @@ export class BaseAPI<T extends { id: string }> {
   detail() {}
 
   update(data: T) {
-    return AppAxios.put<T>({
+    return getAppAxios().put<T>({
       url: `${this.baseAPI}/${data.id}`,
       data: omitUnnecessaryFields<T>(data),
     })
   }
 
   delete(id: StringOrNumber) {
-    return AppAxios.delete<T>({
+    return getAppAxios().delete<T>({
       url: `${this.baseAPI}/${id}`,
     })
   }
 
   deleteMany(id: string) {
-    return AppAxios.delete<T[]>({
+    return getAppAxios().delete<T[]>({
       url: `${this.baseAPI}/deleteMany/${id}`,
     })
   }
 
   clear() {
-    return AppAxios.delete<T>({
+    return getAppAxios().delete<T>({
       url: `${this.baseAPI}/clear`,
     })
   }

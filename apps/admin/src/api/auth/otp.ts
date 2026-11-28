@@ -1,13 +1,13 @@
 import type { AuthTokenPayload } from '@walnut/api-types'
 import type { IRequestPayload } from '../request'
 import { AuthRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 
 /**
  * @description auth with otp
  */
 export function verifyWithOTPAPI(data: IRequestPayload.Auth.OTP.Verify) {
-  return AppAxios.post<AuthTokenPayload>({
+  return getAppAxios().post<AuthTokenPayload>({
     url: AuthRoutes.OTP_VERIFY,
     data,
   })
@@ -17,7 +17,7 @@ export function verifyWithOTPAPI(data: IRequestPayload.Auth.OTP.Verify) {
  * @description send verify code email
  */
 export function sendWithOTPAPI(data: IRequestPayload.Auth.OTP.Send) {
-  return AppAxios.post<boolean>({
+  return getAppAxios().post<boolean>({
     url: AuthRoutes.OTP_SEND,
     data,
   })

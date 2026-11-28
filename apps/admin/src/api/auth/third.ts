@@ -1,11 +1,11 @@
 import { AuthRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 
 /**
  * @description get github oauth uri
  */
 export function getGitHubURIAPI() {
-  return AppAxios.get<string>({
+  return getAppAxios().get<string>({
     url: AuthRoutes.OAUTH_GITHUB_URL,
   })
 }
@@ -14,7 +14,7 @@ export function getGitHubURIAPI() {
  * @description get gitee oauth uri
  */
 export function getGiteeURIAPI() {
-  return AppAxios.get<string>({
+  return getAppAxios().get<string>({
     url: AuthRoutes.OAUTH_GITEE_URL,
   })
 }

@@ -8,12 +8,16 @@ import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import { setTokenHeaderWithConfig } from '../../utils'
 import { encryptRequestValue } from './crypto'
 
-const userStoreAuth = useAppStoreUserAuth()
-const appStoreLocale = useAppStoreLocale()
-const appStoreSecurity = useAppStoreSecurity()
-const appStoreFingerprint = useAppStoreFingerprint()
-
 export async function requestInterceptors(config: InternalAxiosRequestConfig) {
+  // 这四个 store 只在**真正发请求时**才需要：模块顶层取会把 store 拖进拦截器的模块求值图
+  // （store → api → axios → 拦截器 → store 的环），而且顶层取值依赖「被依赖模块恰好先求值」
+  // 的求值顺序（改成 store 内惰性解析后，那种侥幸不再存在）。顺序沿用改造前顶层声明的顺序，
+  // 因此 store 实例的创建次序不变。
+  const userStoreAuth = useAppStoreUserAuth()
+  const appStoreLocale = useAppStoreLocale()
+  const appStoreSecurity = useAppStoreSecurity()
+  const appStoreFingerprint = useAppStoreFingerprint()
+
   // custom headers
   config.headers[AppConstRequestHeaders.LANGUAGE] = appStoreLocale.getLocale
 

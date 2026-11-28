@@ -1,6 +1,6 @@
 import type { SystemLang, SystemLangPublicListItem } from '@walnut/api-types'
 import { SystemEndpointRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 import { BaseAPI } from '../base'
 
 export const langAPI = new BaseAPI<SystemLang>({
@@ -13,7 +13,7 @@ export const langAPI = new BaseAPI<SystemLang>({
  * This should only called once in appStoreLocalePicker component
  */
 export async function getLangListPublicAPI() {
-  const lists = await AppAxios.get<SystemLangPublicListItem[]>({
+  const lists = await getAppAxios().get<SystemLangPublicListItem[]>({
     url: SystemEndpointRoutes.LANG_LIST_PUBLIC,
   })
 

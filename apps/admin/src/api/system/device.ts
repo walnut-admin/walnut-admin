@@ -12,7 +12,7 @@ import {
   getMemoryGB,
 } from '@walnut/client/browser/shared'
 import { SystemEndpointRoutes, SystemRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 import { BaseAPI } from '../base'
 
 export const deviceAPI = new BaseAPI<SystemDevice>({
@@ -21,37 +21,37 @@ export const deviceAPI = new BaseAPI<SystemDevice>({
 })
 
 export function getDeviceCurrentActiveUserAPI(id: string) {
-  return AppAxios.get<SystemUser>({
+  return getAppAxios().get<SystemUser>({
     url: `${SystemRoutes.DEVICE}/${id}/current-active-user`,
   })
 }
 
 export function getDeviceHistoryUsersAPI(id: string) {
-  return AppAxios.get<SystemDeviceHistoryUser[]>({
+  return getAppAxios().get<SystemDeviceHistoryUser[]>({
     url: `${SystemRoutes.DEVICE}/${id}/history-users`,
   })
 }
 
 export function lockDeviceAPI(id: string) {
-  return AppAxios.patch<boolean>({
+  return getAppAxios().patch<boolean>({
     url: `${SystemRoutes.DEVICE}/${id}/lock`,
   })
 }
 
 export function unlockDeviceAPI(id: string) {
-  return AppAxios.patch<boolean>({
+  return getAppAxios().patch<boolean>({
     url: `${SystemRoutes.DEVICE}/${id}/unlock`,
   })
 }
 
 export function banDeviceAPI(id: string) {
-  return AppAxios.patch<boolean>({
+  return getAppAxios().patch<boolean>({
     url: `${SystemRoutes.DEVICE}/${id}/ban`,
   })
 }
 
 export function unbanDeviceAPI(id: string) {
-  return AppAxios.patch<boolean>({
+  return getAppAxios().patch<boolean>({
     url: `${SystemRoutes.DEVICE}/${id}/unban`,
   })
 }
@@ -62,7 +62,7 @@ export function unbanDeviceAPI(id: string) {
 export async function initialDeviceAPI() {
   const isPrivate = await getIsInIncognitoMode()
 
-  return AppAxios.post<SystemDeviceInitialResponse>({
+  return getAppAxios().post<SystemDeviceInitialResponse>({
     url: SystemEndpointRoutes.DEVICE_INITIAL,
     data: {
       // 批次 11 / P4：不再发 `deviceName` —— B5 起设备名由服务端生成（`<类型>_<8hex>`），

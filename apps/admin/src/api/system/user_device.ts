@@ -2,13 +2,13 @@ import type { SystemUserDeviceListItem } from '@walnut/api-types'
 import type { BaseListResponse } from '@walnut/contract'
 import type { IRequestPayload } from '../request'
 import { SystemEndpointRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 
 /**
  * @description list user's devices
  */
 export function listUserDevicesAPI() {
-  return AppAxios.get<BaseListResponse<SystemUserDeviceListItem>>({
+  return getAppAxios().get<BaseListResponse<SystemUserDeviceListItem>>({
     url: SystemEndpointRoutes.USER_DEVICE_LIST,
   })
 }
@@ -17,7 +17,7 @@ export function listUserDevicesAPI() {
  * @description update user device name
  */
 export function updateUserDeviceNameAPI(data: IRequestPayload.System.UserDevice.UpdateName) {
-  return AppAxios.put<boolean>({
+  return getAppAxios().put<boolean>({
     url: `${SystemEndpointRoutes.USER_DEVICE_UPDATE_NAME}/${data.deviceId}`,
     data: {
       deviceName: data.deviceName,
@@ -29,7 +29,7 @@ export function updateUserDeviceNameAPI(data: IRequestPayload.System.UserDevice.
  * @description force quit user device
  */
 export function forceQuitUserDeviceAPI(data: IRequestPayload.System.UserDevice.ForceQuit) {
-  return AppAxios.delete<boolean>({
+  return getAppAxios().delete<boolean>({
     url: `${SystemEndpointRoutes.USER_DEVICE_FORCE_QUIT}/${data.deviceId}`,
   })
 }
@@ -38,7 +38,7 @@ export function forceQuitUserDeviceAPI(data: IRequestPayload.System.UserDevice.F
  * @description lock user device
  */
 export function lockUserDeviceAPI(data: IRequestPayload.System.UserDevice.Lock) {
-  return AppAxios.put<boolean>({
+  return getAppAxios().put<boolean>({
     url: `${SystemEndpointRoutes.USER_DEVICE_LOCK}/${data.deviceId}`,
   })
 }
@@ -50,7 +50,7 @@ export function lockUserDeviceAPI(data: IRequestPayload.System.UserDevice.Lock) 
  * 服务端 `@WalnutAdminDecoratorDecryptRequest(['lockPwdHash'])` 负责还原。
  */
 export function unlockUserDeviceAPI(data: IRequestPayload.System.UserDevice.Unlock) {
-  return AppAxios.put<boolean>({
+  return getAppAxios().put<boolean>({
     url: `${SystemEndpointRoutes.USER_DEVICE_UNLOCK}/${data.deviceId}`,
     data: data.lockPwdHash ? { lockPwdHash: data.lockPwdHash } : {},
     _autoEncryptRequestData: ['lockPwdHash'],

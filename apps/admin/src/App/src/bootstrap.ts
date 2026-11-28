@@ -1,9 +1,14 @@
 import type { App } from 'vue'
 import { removeStorageItemsContaining } from '@walnut/client/persistent/shared'
 import { AppConstPersistKey } from '@/const/persistent'
-import { installI18n, loadLocaleMessages } from '@/locales'
+import { installI18n } from '@/locales'
+import { loadLocaleMessages } from '@/locales/load'
 import { setupRouter } from '@/router'
+import { createRouterGuard } from '@/router/guard'
+import { hydrateAppSecurityStorage } from '@/store/modules/app/app-security'
+import { hydrateUserAuthStorage } from '@/store/modules/user/user-auth'
 import { setupStore } from '@/store/pinia'
+import { setupAppAxios } from '@/utils/axios'
 import { isDev } from '@/utils/constant/vue'
 import { reportRuntimeFatal } from './runtime-error'
 import { setupAnalytics, setupDeviceId, setupFingerprint, setupSign } from './scripts'
@@ -106,7 +111,23 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
   let router: ReturnType<typeof setupRouter> | undefined
 
   const steps: BootstrapStep[] = [
+    // 先构造/注册 axios 单例：改造后 `api/**` 只在**调用时**向 `utils/axios/instance` 取实例
+    // （模块级 import 实例会让 api → axios → 拦截器 → store → api 成环），
+    // 所以「实例已就绪」必须由启动序列显式保证，而不是靠某处 import 的副作用。
+    { name: 'axios', level: 'blocking', run: setupAppAxios },
     { name: 'store', level: 'blocking', run: () => setupStore(app) },
+    // 持久化登录态（access token / remember me / 客户端 RSA 密钥对 / session key）。
+    // 改造前这些是 store 模块顶层的 `await useAppStorageAsync(...)`：整张 import 图被挂住，
+    // 才「顺带」保证了第一次读取时已就绪。现在由这一步显式保证 —— 必须早于 `sign`
+    // （setupSign 读不到已持久化的密钥对就会重新生成，把服务端登记的密钥换掉），
+    // 也必须早于 `fingerprint`（那一步会发一次带 AT 的 monitor 心跳）。
+    {
+      name: 'store-hydration',
+      level: 'blocking',
+      run: async () => {
+        await Promise.all([hydrateUserAuthStorage(), hydrateAppSecurityStorage()])
+      },
+    },
     { name: 'google-signin', level: 'optional', run: () => setupGoogleSignIn(app) },
     { name: 'analytics', level: 'optional', timeout: true, run: setupAnalytics },
     { name: 'fingerprint', level: 'degraded', timeout: true, run: setupFingerprint },
@@ -119,6 +140,12 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
       level: 'blocking',
       run: () => {
         router = setupRouter(app)
+        // 守卫接线挪到组合根：`router/index.ts` 不再 import 守卫（守卫要用 store，
+        // 放在一起就是 router → guard → store → router 的模块级循环）。
+        // 守卫之间的注册顺序仍由 `createRouterGuard` 内部决定，与改造前逐字一致。
+        createRouterGuard(router)
+        // turbo-console-disable-next-line
+        console.info('Router', 'Router Initializing...')
         // 懒加载 chunk 拉不到时 vue-router 会走到这里（典型场景：发版后浏览器还持有旧页面，
         // 旧 HTML 去要已被替换掉的 chunk 名）。它发生在**导航时**、也就是挂载之后，
         // 所以交给运行时覆盖层，而不是启动错误屏（那时 mount 早就完成了）。

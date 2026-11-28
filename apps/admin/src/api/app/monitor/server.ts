@@ -9,52 +9,52 @@ import type {
   AppMonitorServerTime,
 } from '@walnut/api-types'
 import { AppRoutes } from '@walnut/contract'
-import { AppAxios } from '@/utils/axios'
+import { getAppAxios } from '@/utils/axios/instance'
 
 export function getCpuInfoAPI() {
-  return AppAxios.get<AppMonitorServerCpu>({
+  return getAppAxios().get<AppMonitorServerCpu>({
     url: AppRoutes.MONITOR_SERVER_CPU,
   })
 }
 
 export function getMemInfoAPI() {
-  return AppAxios.get<AppMonitorServerMem>({
+  return getAppAxios().get<AppMonitorServerMem>({
     url: AppRoutes.MONITOR_SERVER_MEM,
   })
 }
 
 export function getOSInfoAPI() {
-  return AppAxios.get<AppMonitorServerOs>({
+  return getAppAxios().get<AppMonitorServerOs>({
     url: AppRoutes.MONITOR_SERVER_OS,
   })
 }
 
 export function getSysInfoAPI() {
-  return AppAxios.get<AppMonitorServerSystem>({
+  return getAppAxios().get<AppMonitorServerSystem>({
     url: AppRoutes.MONITOR_SERVER_SYS,
   })
 }
 
 export function getDiskInfoAPI() {
-  return AppAxios.get<AppMonitorServerDisk[]>({
+  return getAppAxios().get<AppMonitorServerDisk[]>({
     url: AppRoutes.MONITOR_SERVER_DISK,
   })
 }
 
 export function getBatteryInfoAPI() {
-  return AppAxios.get<AppMonitorServerBattery>({
+  return getAppAxios().get<AppMonitorServerBattery>({
     url: AppRoutes.MONITOR_SERVER_BATTERY,
   })
 }
 
 export function getTimeInfoAPI() {
-  return AppAxios.get<AppMonitorServerTime>({
+  return getAppAxios().get<AppMonitorServerTime>({
     url: AppRoutes.MONITOR_SERVER_TIME,
   })
 }
 
 export function getNetworkInfoAPI() {
-  return AppAxios.get<AppMonitorServerNetwork>({
+  return getAppAxios().get<AppMonitorServerNetwork>({
     url: AppRoutes.MONITOR_SERVER_NETWORK,
   })
 }
