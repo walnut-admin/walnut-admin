@@ -17,6 +17,7 @@ import { useAppStoreTab } from '@/store/modules/app/app-tab'
 import { useAppStoreSettingDev } from '@/store/modules/setting/setting-dev'
 
 import { isDev } from '@/utils/constant/vue'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { openExternalLink } from '@/utils/window/open'
 import { getTabsContext } from '../hooks/useTabsContext'
 
@@ -66,57 +67,66 @@ const getCloseOtherDisabled = computed(() =>
 // refresh and full screen only work in current route tab
 const getOtherDisabled = computed(() => currentRoute.value.name !== currentMouseTab.value?.name)
 
-async function onSelect(
-  key: ValueOfAppConstTabDeleteType & 'Refresh' & 'Screen Full' & 'Fix' & 'Snapshot' & 'NewWindow',
-) {
-  if (Object.values(AppConstTabDeleteType).includes(key))
-    onTabRemove(currentMouseTab.value?.name as string, key)
+// n-dropdown 直接调用 onSelect prop（`call(onSelect, key, node)`）⇒ 用错误边界接住 rejection
+const onSelect = withErrorBoundary(
+  'onSelect',
+  async (
+    key: ValueOfAppConstTabDeleteType &
+      'Refresh' &
+      'Screen Full' &
+      'Fix' &
+      'Snapshot' &
+      'NewWindow',
+  ) => {
+    if (Object.values(AppConstTabDeleteType).includes(key))
+      await onTabRemove(currentMouseTab.value?.name as string, key)
 
-  if (key === 'Refresh') await useRedirect()
+    if (key === 'Refresh') await useRedirect()
 
-  if (key === 'Screen Full') {
-    appStoreSettingDev.toggleLayout(false)
-  }
+    if (key === 'Screen Full') {
+      appStoreSettingDev.toggleLayout(false)
+    }
 
-  if (key === 'Fix') {
-    appStoreTab.setTabByIndex(currentMouseTabIndex.value, {
-      meta: { affix: !currentMouseTab.value?.meta.affix },
-    })
-
-    appStoreTab.sortTabs()
-
-    onScrollToCurrentTab()
-  }
-
-  if (key === 'Snapshot') {
-    try {
-      const target = document.getElementById(currentRoute.value.name as string)
-
-      const padding = appStoreSettingDev.getContentPadding
-
-      const dataUrl = await toJpeg(target!, {
-        width: (target?.scrollWidth as number) + padding * 2,
-        height: (target?.scrollHeight as number) + padding * 2,
-        canvasWidth: (target?.scrollWidth as number) + padding * 2,
-        canvasHeight: (target?.scrollHeight as number) + padding * 2,
-        backgroundColor: getThemeOverridesCommon.value.bodyColor,
-        style: {
-          margin: `${padding}rem`,
-        },
+    if (key === 'Fix') {
+      appStoreTab.setTabByIndex(currentMouseTabIndex.value, {
+        meta: { affix: !currentMouseTab.value?.meta.affix },
       })
 
-      await downloadByBase64(dataUrl, `${currentRoute.value.name as string}-screenshot`)
-    } catch (error) {
-      console.log(error)
+      appStoreTab.sortTabs()
+
+      await onScrollToCurrentTab()
     }
-  }
 
-  if (key === 'NewWindow') openExternalLink(`${currentMouseTab.value?.path}?full=1`)
+    if (key === 'Snapshot') {
+      try {
+        const target = document.getElementById(currentRoute.value.name as string)
 
-  if (key === 'DevTool') onOpenDevTool()
+        const padding = appStoreSettingDev.getContentPadding
 
-  onCloseCtxMenu()
-}
+        const dataUrl = await toJpeg(target!, {
+          width: (target?.scrollWidth as number) + padding * 2,
+          height: (target?.scrollHeight as number) + padding * 2,
+          canvasWidth: (target?.scrollWidth as number) + padding * 2,
+          canvasHeight: (target?.scrollHeight as number) + padding * 2,
+          backgroundColor: getThemeOverridesCommon.value.bodyColor,
+          style: {
+            margin: `${padding}rem`,
+          },
+        })
+
+        await downloadByBase64(dataUrl, `${currentRoute.value.name as string}-screenshot`)
+      } catch (error) {
+        console.log(error)
+      }
+    }
+
+    if (key === 'NewWindow') openExternalLink(`${currentMouseTab.value?.path}?full=1`)
+
+    if (key === 'DevTool') onOpenDevTool()
+
+    onCloseCtxMenu()
+  },
+)
 
 const options = computed<DropdownOption[]>(() => [
   {

@@ -2,6 +2,7 @@
 import type { ICompUIModalProps } from '.'
 import { toggleClass } from 'easy-fns-ts'
 import { nextTick, ref, useAttrs, useTemplateRef } from 'vue'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WCompUIModal',
@@ -48,7 +49,8 @@ function onYes() {
   emits('yes')
 }
 
-async function onUpdateShow(v: boolean) {
+// n-modal 直接调用 onUpdateShow prop（`call(onUpdateShow, show)`）⇒ 用错误边界接住 rejection
+const onUpdateShow = withErrorBoundary('onUpdateShow', async (v: boolean) => {
   if (props.beforeClose) {
     const res = await props.beforeClose()
     if (!res) return
@@ -59,7 +61,7 @@ async function onUpdateShow(v: boolean) {
     show.value = v
     if (!v) onNo()
   }
-}
+})
 </script>
 
 <template>

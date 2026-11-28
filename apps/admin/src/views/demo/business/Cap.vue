@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { useAppMsgError, useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useStoreCompCapJS } from '@/store/modules/component/comp-capjs'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'CapDemo',
@@ -9,20 +10,21 @@ defineOptions({
 
 const compStoreCapJS = useStoreCompCapJS()
 
-async function onNormalMode() {
+// n-button 直接调用 onClick prop（`call(onClick, e)`）⇒ 用错误边界接住 rejection
+const onNormalMode = withErrorBoundary('onNormalMode', async () => {
   await compStoreCapJS.onOpenCapModal(async (token) => {
     useAppMsgSuccess(token)
   })
-}
+})
 
-async function onInvisible() {
+const onInvisible = withErrorBoundary('onInvisible', async () => {
   const token = await compStoreCapJS.refreshCapJSToken()
   if (!token) {
     useAppMsgError('refresh cap js token failed')
     return
   }
   useAppMsgSuccess(token)
-}
+})
 </script>
 
 <template>

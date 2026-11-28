@@ -6,6 +6,7 @@ import {
   downloadByUrl,
 } from '@walnut/client/browser/file/download'
 import { ref, shallowRef, useTemplateRef } from 'vue'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'AbsImageDemo',
@@ -19,28 +20,29 @@ const fileName = ref<string>()
 
 const absImageRef = useTemplateRef<WCompExtraAbsImageInst>('absImageRef')
 
-async function onRenderBlobURL() {
+// n-button 直接调用 onClick prop（`call(onClick, e)`）⇒ 用错误边界接住 rejection
+const onRenderBlobURL = withErrorBoundary('onRenderBlobURL', async () => {
   const res = await absImageRef.value?.onGetBlobURL()
   blobURL.value = res
-}
+})
 
-async function onRenderBase64() {
+const onRenderBase64 = withErrorBoundary('onRenderBase64', async () => {
   const res = await absImageRef.value?.onGetBase64()
   base64.value = res
-}
+})
 
-async function onDownloadByUrl() {
+const onDownloadByUrl = withErrorBoundary('onDownloadByUrl', async () => {
   await downloadByUrl(blobURL.value!, fileName.value)
-}
+})
 
-async function onDownloadBybase64() {
+const onDownloadBybase64 = withErrorBoundary('onDownloadBybase64', async () => {
   await downloadByBase64(base64.value!, fileName.value)
-}
+})
 
-async function onDownloadByBlob() {
+const onDownloadByBlob = withErrorBoundary('onDownloadByBlob', async () => {
   const blob = absImageRef.value?.onGetBlob()
   await downloadByBlob(blob!, fileName.value)
-}
+})
 </script>
 
 <template>

@@ -28,12 +28,26 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
   }),
 
   getters: {
-    getCurrentIndex(state): number {
-      return state.tabs.findIndex((i) => AppRouter.currentRoute.value.name === i.name)
+    /**
+     * @description index of the tab matching the current route
+     *
+     * `undefined`（而不是 `-1`）表示「当前路由没有对应的标签页」（启动首帧、`tabBlackListName`
+     * 里的重定向/404 页）。哨兵值 `-1` 一旦被当成下标用（`tabs[-1]`）就是 `undefined.name`
+     * 的运行时错误，所以这里在类型上就把「无索引」表达出来。
+     */
+    getCurrentIndex(state): number | undefined {
+      const index = state.tabs.findIndex((i) => AppRouter.currentRoute.value.name === i.name)
+
+      return index === -1 ? undefined : index
     },
 
-    getCurrentTab(state): IStoreApp.Tab.Item {
-      return state.tabs[this.getCurrentIndex]
+    /**
+     * @description tab matching the current route, `undefined` when there is none
+     */
+    getCurrentTab(state): IStoreApp.Tab.Item | undefined {
+      const index = this.getCurrentIndex
+
+      return index === undefined ? undefined : state.tabs[index]
     },
 
     // get tab name list that should not appear
@@ -81,7 +95,11 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
      * @description set current tab meta data
      */
     setCurrentTabMeta(meta: IStoreApp.Tab.Meta) {
-      this.setTabMeta(this.tabs[this.getCurrentIndex].name, meta)
+      const currentTab = this.getCurrentTab
+
+      if (!currentTab) return
+
+      this.setTabMeta(currentTab.name, meta)
     },
 
     /**
@@ -135,14 +153,22 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
      * support timeout and title scrolling
      */
     setCurrentTabTitle(title: string, options?: IStoreApp.Tab.MetaExtendTitleOptions) {
-      this.setTabTitle(this.tabs[this.getCurrentIndex].name, title, options)
+      const currentTab = this.getCurrentTab
+
+      if (!currentTab) return
+
+      this.setTabTitle(currentTab.name, title, options)
     },
 
     /**
      * @description recover current tab title
      */
     recoverCurrentTabTitle() {
-      this.recoverTabTitle(this.tabs[this.getCurrentIndex].name)
+      const currentTab = this.getCurrentTab
+
+      if (!currentTab) return
+
+      this.recoverTabTitle(currentTab.name)
     },
 
     /**
@@ -197,14 +223,22 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
      * support timeout and bounce animate
      */
     setCurrentTabIcon(icon: string, options?: IStoreApp.Tab.MetaExtendIconOptions) {
-      this.setTabIcon(this.tabs[this.getCurrentIndex].name, icon, options)
+      const currentTab = this.getCurrentTab
+
+      if (!currentTab) return
+
+      this.setTabIcon(currentTab.name, icon, options)
     },
 
     /**
      * @description recover current tab icon
      */
     recoverCurrentTabIcon() {
-      this.recoverTabIcon(this.tabs[this.getCurrentIndex].name)
+      const currentTab = this.getCurrentTab
+
+      if (!currentTab) return
+
+      this.recoverTabIcon(currentTab.name)
     },
 
     setTabs(payload: IStoreApp.Tab.Item[]) {

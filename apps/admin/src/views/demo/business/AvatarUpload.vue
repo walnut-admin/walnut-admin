@@ -3,6 +3,7 @@ import type { WAvatarUploadInst } from '@/components/Business/AvatarUpload'
 import { ref, useTemplateRef } from 'vue'
 import { useAppMsgInfo, useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'AvatarUploadDemo',
@@ -23,7 +24,8 @@ function onUploadSuccess(newAvatar: string) {
   userStoreProfile.setAvatar(newAvatar)
 }
 
-async function onUploadAvatar() {
+// n-button 直接调用 onClick prop（`call(onClick, e)`）⇒ 用错误边界接住 rejection
+const onUploadAvatar = withErrorBoundary('onUploadAvatar', async () => {
   const isSuccess = await avatarUpload.value?.onOSSUpload()
 
   if (isSuccess) {
@@ -31,7 +33,7 @@ async function onUploadAvatar() {
   } else {
     useAppMsgInfo('Upload avatar fail')
   }
-}
+})
 </script>
 
 <template>

@@ -14,6 +14,7 @@ import { useRouterQuery } from '@/hooks/web/useRouterQuery'
 import { useAppI18n } from '@/locales/index'
 
 import { useAppRouterPush } from '@/router/index'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'DictDetail',
@@ -29,9 +30,10 @@ const localeKey = 'dictData'
 const authKey = 'dict:data'
 const keyField = 'id'
 
-async function onBack() {
+// n-page-header 把 onBack 直接交给内部 NButton 的 onClick prop（直接调用）⇒ 用错误边界接住 rejection
+const onBack = withErrorBoundary('onBack', async () => {
   await useAppRouterPush({ name: 'Dict', replace: true })
-}
+})
 
 const getLocalePrefix = computed(() => `dict.${title.value?.split('.').slice(-1)}.`)
 

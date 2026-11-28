@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { ICompVendorSignPadInst } from '@/components/Vendor/SignPad'
 import { ref, useTemplateRef } from 'vue'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { url } from './url'
 
 defineOptions({
@@ -11,9 +12,10 @@ const signPadRef = useTemplateRef<ICompVendorSignPadInst>('signPadRef')
 
 const imageSrc = ref()
 
-async function onGet() {
+// n-button 直接调用 onClick prop（`call(onClick, e)`）⇒ 用错误边界接住 rejection
+const onGet = withErrorBoundary('onGet', async () => {
   imageSrc.value = await signPadRef.value?.getImage()
-}
+})
 </script>
 
 <template>

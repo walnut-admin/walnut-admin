@@ -13,7 +13,7 @@ const emits = defineEmits<{ change: [] }>()
 const currentFile = shallowRef<Blob>()
 const objectUrl = useObjectUrl(currentFile)
 
-async function onUploadChange(options: { file: UploadFileInfo }) {
+function onUploadChange(options: { file: UploadFileInfo }) {
   currentFile.value = options.file.file!
 
   emits('change')

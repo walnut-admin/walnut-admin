@@ -14,6 +14,7 @@ import {
   useAppNotiWarning,
 } from '@/hooks/component/useNoti'
 import { useAppStoreNaive } from '@/store/modules/app/app-naive'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'NaiveMsgDemo',
@@ -47,12 +48,13 @@ function onOpenMsg(type: number) {
   msgPool[type]()
 }
 
-async function onOpenComfirm() {
+// n-button 直接调用 onClick prop（`call(onClick, e)`）⇒ 用错误边界接住 rejection
+const onOpenComfirm = withErrorBoundary('onOpenComfirm', async () => {
   const { confirmed } = await useAppConfirm('Do you want to continue?')
 
   if (confirmed) useAppMsgSuccess()
   else useAppMsgInfo('Canceled')
-}
+})
 </script>
 
 <template>

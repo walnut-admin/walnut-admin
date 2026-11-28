@@ -9,6 +9,7 @@ import WIcon from '@/components/UI/Icon'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMsgSuccess, useAppMsgWarning } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WMeTabSecurityTab2',
@@ -63,7 +64,8 @@ const dropdownOptions = computed<DropdownOption[]>(() => {
   ]
 })
 
-async function onDropdownSelect(key: number) {
+// n-dropdown 直接调用 onSelect prop（`call(onSelect, key, node)`）⇒ 用错误边界接住 rejection
+const onDropdownSelect = withErrorBoundary('onDropdownSelect', async (key: number) => {
   if (key === 0) {
     const { confirmed } = await useAppConfirm(t('app.base.confirm'), { maskClosable: false })
     if (confirmed) {
@@ -79,7 +81,7 @@ async function onDropdownSelect(key: number) {
   }
 
   if ([1, 2, 3].includes(key)) useAppMsgWarning(t('app.base.wip'))
-}
+})
 
 function onOpenWebauthnModal() {
   useAppMsgWarning(t('app.base.wip'))

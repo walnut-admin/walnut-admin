@@ -10,6 +10,7 @@ import { isFunction } from 'easy-fns-ts'
 import { computed, onMounted, ref } from 'vue'
 import { WithValueProps } from '@/components/HOC/WithValue'
 import { useAppMessage } from '@/hooks/component/useMessage'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { toWalnutListParams } from '@/utils/table/list-filters'
 
 // TODO rework
@@ -57,17 +58,22 @@ function onGetOptionItem(i: any) {
   }
 }
 
-async function onUpdateValue(val: StringOrNumber | StringOrNumber[]) {
-  emit('update:value', val)
+// WSelect 把监听器原样透传给 n-select，而 n-select 直接调用 onUpdateValue / onScroll 回调
+//（`call(onScroll, e)`）⇒ 用错误边界接住 rejection
+const onUpdateValue = withErrorBoundary(
+  'onUpdateValue',
+  async (val: StringOrNumber | StringOrNumber[]) => {
+    emit('update:value', val)
 
-  // empty value. reset to initial state and clean options
-  if (!val || (val as StringOrNumber[]).length === 0) await onReset()
+    // empty value. reset to initial state and clean options
+    if (!val || (val as StringOrNumber[]).length === 0) await onReset()
 
-  // query is empty. reset to initial state
-  if (Object.keys(params.value.query!).length !== 0) await onReset(false)
-}
+    // query is empty. reset to initial state
+    if (Object.keys(params.value.query!).length !== 0) await onReset(false)
+  },
+)
 
-async function onScroll(e: Event) {
+const onScroll = withErrorBoundary('onScroll', async (e: Event) => {
   if (!e || !e.target) return
 
   // reach bottom
@@ -86,7 +92,7 @@ async function onScroll(e: Event) {
     params.value.page!.page! += 1
     await onApiSelectList()
   }
-}
+})
 
 async function onApiSelectList(filter = false) {
   loading.value = true

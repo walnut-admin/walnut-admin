@@ -7,6 +7,7 @@ import { genString } from 'easy-fns-ts'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useAppMessage } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { AliOSSClient } from './client'
 
 defineOptions({
@@ -95,15 +96,19 @@ function onCustomRequest({
     })
 }
 
-async function onRemove(data: { file: UploadFileInfo; fileList: UploadFileInfo[] }) {
-  const index = fileList.value!.findIndex((i) => i.id === data.file.id)
+// n-upload 直接调用 onRemove prop（`Promise.resolve(onRemove(...))`，rejection 无人接）⇒ 用错误边界接住
+const onRemove = withErrorBoundary(
+  'onRemove',
+  async (data: { file: UploadFileInfo; fileList: UploadFileInfo[] }) => {
+    const index = fileList.value!.findIndex((i) => i.id === data.file.id)
 
-  if (index !== -1) {
-    fileList.value!.splice(index, 1)
+    if (index !== -1) {
+      fileList.value!.splice(index, 1)
 
-    await AliOSSClient.instance.abortMultipartUpload()
-  }
-}
+      await AliOSSClient.instance.abortMultipartUpload()
+    }
+  },
+)
 
 function onUpload(e: Event) {
   e.preventDefault()

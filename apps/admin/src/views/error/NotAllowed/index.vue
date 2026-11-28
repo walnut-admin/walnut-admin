@@ -3,6 +3,7 @@ import { useAppMessage } from '@/hooks/component/useMessage'
 import { useRouterQuery } from '@/hooks/web/useRouterQuery'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'AppErrorNotAllowed',
@@ -17,9 +18,10 @@ function onContactAdmin() {
   useAppMessage().warning(t('app.base.wip'))
 }
 
-async function onGoToAuth() {
+// n-button 直接调用 onClick prop（`call(onClick, e)`）⇒ 用错误边界接住 rejection
+const onGoToAuth = withErrorBoundary('onGoToAuth', async () => {
   await userStoreAuth.Signout()
-}
+})
 </script>
 
 <template>

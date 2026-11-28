@@ -3,6 +3,7 @@ import type { Fn } from '@walnut/types/universal'
 import type { ICompExtraVerifyCodeProps } from '.'
 import { useFormItem } from 'naive-ui/es/_mixins'
 import { nextTick, ref, useTemplateRef, watch } from 'vue'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WCompExtraVerifyCode',
@@ -44,11 +45,13 @@ async function onClick() {
   }
 }
 
-async function onOTPFinish() {
+// n-input-otp 直接调用 props.onFinish（不走 Vue 的 emit 包装）⇒ 用错误边界接住 rejection；
+// `onFinish` 的契约本身是 Promise，必须 await/return 才能把 rejection 交给边界
+const onOTPFinish = withErrorBoundary('onOTPFinish', async () => {
   await nextTick()
   nTriggerFormInput()
-  props.onFinish!(value.value!)
-}
+  await props.onFinish!(value.value!)
+})
 </script>
 
 <template>

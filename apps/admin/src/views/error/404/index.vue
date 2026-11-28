@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { useAppStoreMenu } from '@/store/modules/app/app-menu'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'App404',
@@ -7,9 +8,10 @@ defineOptions({
 
 const appStoreMenu = useAppStoreMenu()
 
-async function onClick() {
+// n-button 直接调用 onClick prop（`call(onClick, e)`）⇒ 用错误边界接住 rejection
+const onClick = withErrorBoundary('onClick', async () => {
   await appStoreMenu.goIndex()
-}
+})
 </script>
 
 <template>

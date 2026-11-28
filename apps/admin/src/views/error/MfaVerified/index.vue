@@ -15,6 +15,7 @@ import { useAppI18n } from '@/locales/index'
 import { mainoutMfaVerifiedRoute } from '@/router/routes/mainout'
 import { useAppStoreRoute } from '@/store/modules/app/app-route'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { getWebAuthnErrorMessage } from '../MfaRequired/shared'
 
 defineOptions({
@@ -102,7 +103,9 @@ function selectMethod(methodKey: string) {
   }
 }
 
-async function verifyTotp() {
+// NButton / NInput 直接调用 onClick / onKeyup prop ⇒ 用错误边界接住 rejection
+// （提示仍由 axios 拦截器负责；WebAuthn 分支有自己的 catch + errorMessage，见 performWebAuthnVerification）
+const verifyTotp = withErrorBoundary('verifyTotp', async () => {
   if (!canVerify.value) return
 
   try {
@@ -119,7 +122,7 @@ async function verifyTotp() {
   } finally {
     loading.value = false
   }
-}
+})
 
 async function performWebAuthnVerification() {
   try {

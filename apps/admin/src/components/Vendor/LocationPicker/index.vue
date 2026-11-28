@@ -4,6 +4,7 @@ import { tryOnScopeDispose, useDebounceFn, useEventListener } from '@vueuse/core
 import { ref, shallowRef } from 'vue'
 import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 import { useAppStoreKey } from '@/store/modules/app/app-key'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({ name: 'WVendorLocationPicker' })
 
@@ -135,7 +136,8 @@ function onClear() {
   searchOptions.value = []
 }
 
-async function onOpen() {
+// n-input 直接调用 onClick prop（`call(onClick, e)`）；百度地图脚本加载 / 初始化会失败 ⇒ 用错误边界接住
+const onOpen = withErrorBoundary('onOpen', async () => {
   modalVisible.value = true
 
   await appStoreKey.initBaiduKey()
@@ -150,7 +152,7 @@ async function onOpen() {
       mapInst.value.addOverlay(new window.BMapGL.Marker(pt))
     })
   }
-}
+})
 
 const onSearch = useDebounceFn((value: string) => {
   if (!value.trim()) {

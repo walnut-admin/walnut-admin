@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useCountdownStorage } from '@/hooks/component/useCountdown'
 import { useStoreCompForceQuit } from '@/store/modules/component/comp-force-quit'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WCompGlobalForceQuit',
@@ -17,7 +18,9 @@ const compStoreForceQuit = useStoreCompForceQuit()
 const { retryText, clear, resume } = useCountdownStorage({
   persistKey: 'force-quit',
   persistSeconds: 10,
-  onCountdownComplete: onForceQuit,
+  // `onCountdownComplete` 是同步契约（`useCountdown` 直接调用、不接 rejection），
+  // 而 onForceQuit 是 async（要 await Signout）⇒ 用错误边界接住 rejection
+  onCountdownComplete: withErrorBoundary('onForceQuit', onForceQuit),
 })
 
 resume()

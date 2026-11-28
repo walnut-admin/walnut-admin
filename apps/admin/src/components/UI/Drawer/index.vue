@@ -2,6 +2,7 @@
 import type { ICompUIDrawerProps } from '.'
 import { computed } from 'vue'
 import { useAppRouter } from '@/router/index'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WCompUIDrawer',
@@ -29,7 +30,8 @@ function onYes() {
   emits('yes')
 }
 
-async function onUpdateShow(v: boolean) {
+// n-drawer 直接调用 onUpdateShow prop（`call(onUpdateShow, show)`）⇒ 用错误边界接住 rejection
+const onUpdateShow = withErrorBoundary('onUpdateShow', async (v: boolean) => {
   if (beforeClose) {
     const res = await beforeClose()
     if (!res) return
@@ -40,7 +42,7 @@ async function onUpdateShow(v: boolean) {
     show.value = v
     if (!v) onNo()
   }
-}
+})
 
 const getShowInContentProps = computed(() =>
   showInContent

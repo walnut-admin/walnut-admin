@@ -20,6 +20,7 @@ import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreAdapter } from '@/store/modules/app/app-adapter'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { toWalnutListParams } from '@/utils/table/list-filters'
 
 import DeviceCard from './card.vue'
@@ -117,15 +118,17 @@ async function onApiList() {
   }
 }
 
-async function onUpdatePage(p: number) {
+// n-pagination 直接调用 onUpdatePage / onUpdatePageSize prop（`call(...)`）⇒ 用错误边界接住 rejection
+const onUpdatePage = withErrorBoundary('onUpdatePage', async (p: number) => {
   listParams.value.page!.page = p
   await onApiList()
-}
-async function onUpdatePageSize(p: number) {
+})
+
+const onUpdatePageSize = withErrorBoundary('onUpdatePageSize', async (p: number) => {
   listParams.value.page!.page = 1
   listParams.value.page!.pageSize = p
   await onApiList()
-}
+})
 
 async function onQuery({ done }: WForm.Params.Dialog.FinishLoading) {
   try {

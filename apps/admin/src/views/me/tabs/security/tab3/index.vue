@@ -3,6 +3,7 @@ import type { MeSecurityTab3Status } from '@/api/types/frontend-shapes'
 import { onBeforeMount, ref, useTemplateRef } from 'vue'
 import { useAppMsgWarning } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import WAccountSettingsTabSecurityTab3Device from './device.vue'
 
 defineOptions({
@@ -16,7 +17,8 @@ const deviceModal = useTemplateRef('deviceModal')
 
 const _status = ref<MeSecurityTab3Status>({})
 
-async function onClick(index: number) {
+// n-button 直接调用 onClick prop（`call(onClick, e)`）⇒ 用错误边界接住 rejection
+const onClick = withErrorBoundary('onClick', async (index: number) => {
   if (index === 1) {
     await deviceModal.value?.onOpen()
   }
@@ -28,7 +30,7 @@ async function onClick(index: number) {
   if (index === 3) {
     useAppMsgWarning(t('app.base.wip'))
   }
-}
+})
 
 async function onInit() {
   // const res = await getSecurityTab3StatusAPI()

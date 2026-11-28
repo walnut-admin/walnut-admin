@@ -78,10 +78,15 @@ async function onYes() {
       }
     }
 
-    formProps.value.dialogProps?.onYes!(apiHandler, ({ closeModal } = { closeModal: true }) => {
-      loadFinish()
-      if (closeModal) onClose()
-    })
+    // `dialogProps.onYes` 由调用方（useCRUD 等）提供，实际是 async（内部 await 接口）：
+    // 不 await 的 rejection 会冒到 unhandledrejection，这里纳入本函数的 try/catch
+    await formProps.value.dialogProps?.onYes!(
+      apiHandler,
+      ({ closeModal } = { closeModal: true }) => {
+        loadFinish()
+        if (closeModal) onClose()
+      },
+    )
   } catch (err) {
     console.log(err)
   }

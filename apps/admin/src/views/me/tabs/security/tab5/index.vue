@@ -8,6 +8,7 @@ import { AppConstLockMode } from '@/const/app'
 import { useAppMsgError, useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreLock } from '@/store/modules/app/app-lock'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WMeTabSecurityTab5',
@@ -83,7 +84,8 @@ function validate(): string | null {
   return null
 }
 
-async function onSave() {
+// n-button 直接调用 onClick prop（`call(onClick, e)`）⇒ 用错误边界接住 rejection
+const onSave = withErrorBoundary('onSave', async () => {
   const error = validate()
   if (error !== null) {
     useAppMsgError(error)
@@ -114,7 +116,7 @@ async function onSave() {
   } finally {
     saving.value = false
   }
-}
+})
 
 onBeforeMount(onInit)
 </script>

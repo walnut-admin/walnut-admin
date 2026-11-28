@@ -17,6 +17,7 @@ import { useAppI18n } from '@/locales/index'
 import { useAppRouter, useAppRouterPush } from '@/router/index'
 import { useAppStoreMenu } from '@/store/modules/app/app-menu'
 import { useAppStoreSettingDev } from '@/store/modules/setting/setting-dev'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 
@@ -81,9 +82,10 @@ function getDropdownOptions(arr?: TreeNodeItem<SystemMenu>[]): DropdownOption[] 
   )
 }
 
-async function onDropdownSelect(key: string) {
+// n-dropdown 直接调用 onSelect prop（`call(onSelect, key, node)`）⇒ 用错误边界接住 rejection
+const onDropdownSelect = withErrorBoundary('onDropdownSelect', async (key: string) => {
   await useAppRouterPush({ name: key })
-}
+})
 </script>
 
 <template>

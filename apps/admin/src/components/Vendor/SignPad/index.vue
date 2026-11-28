@@ -6,6 +6,7 @@ import { genString } from 'easy-fns-ts'
 import { toJpeg, toPng } from 'html-to-image'
 import SignaturePad from 'signature_pad'
 import { onMounted, ref, shallowRef, watchEffect } from 'vue'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WVendorSignaturePad',
@@ -139,6 +140,12 @@ function undo() {
 
 const getImage = (type: 'png' | 'jpeg' = 'png') => onFinalAction(type, 'get')
 
+// 模板里的下载按钮挂在 n-button 的 onClick prop 上（直接调用，不接 rejection）；
+// `onFinalAction` 本身仍保留返回值语义给 getImage / 调用方 await
+const onDownloadImage = withErrorBoundary('onFinalAction', (type: 'png' | 'jpeg') =>
+  onFinalAction(type, 'download'),
+)
+
 onMounted(() => {
   onInit()
 })
@@ -228,14 +235,14 @@ defineExpose({
       <!-- right utils -->
       <div class="signpad-utils z-{9999} absolute right-2 top-1/2 -translate-y-1/2">
         <n-space vertical>
-          <n-button :disabled="disabled" type="primary" text @click="onFinalAction('png')">
+          <n-button :disabled="disabled" type="primary" text @click="onDownloadImage('png')">
             <div class="hstack items-center justify-center gap-2">
               <span> png </span>
               <WIcon icon="ant-design:download-outlined" width="20" />
             </div>
           </n-button>
 
-          <n-button :disabled="disabled" type="primary" text @click="onFinalAction('jpeg')">
+          <n-button :disabled="disabled" type="primary" text @click="onDownloadImage('jpeg')">
             <div class="hstack items-center justify-center gap-2">
               <span> jpeg </span>
               <WIcon icon="ant-design:download-outlined" width="20" />

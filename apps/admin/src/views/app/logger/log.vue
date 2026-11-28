@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { ref } from 'vue'
 import { readAppLoggerMoreAPI } from '@/api/app/logger'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 // TODO fucking disaster
 defineOptions({
@@ -21,7 +22,8 @@ const page = ref(1)
 const hasMore = ref(true)
 const loading = ref(false)
 
-async function handleReachBottom() {
+// n-log 直接调用 onReachBottom prop（不走 Vue 的 emit 包装）⇒ 用错误边界接住 rejection
+const handleReachBottom = withErrorBoundary('handleReachBottom', async () => {
   const key = props.keyField
   const formData = props.formData
 
@@ -43,7 +45,7 @@ async function handleReachBottom() {
   } finally {
     loading.value = false
   }
-}
+})
 </script>
 
 <template>
