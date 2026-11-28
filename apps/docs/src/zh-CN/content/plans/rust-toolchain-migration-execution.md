@@ -39,7 +39,7 @@
 > 构建产物治理与两道新门禁、client/tooling 小修）；📋 新增 C07–C13（线上凭据轮换、跨环境密钥
 > 分离、剩余 audit 归因、运维面三项、admin 测试运行器、glob 边口径、构建可选下一刀）；
 > 🚫 新增 D19–D22（strictPropertyInitialization 保留、mailer 真实发信待线上、apps/api rootDir
-> 既有形态、UA-parser/tinymce 许可证）。**当前清点：✅ 36 / 🔧 0 / 📋 13 / 🚫 22，共 75 条。**
+> 既有形态、UA-parser/tinymce 许可证）。**当前清点：✅ 37（含 B05 的重封完成半边） / 🔧 0 / 📋 14 / 🚫 22，共 77 条。**
 >
 > **ID 是稳定引用**：`A` = ✅ 已清零 / `B` = 🔧 进行中（本表已全部收口，ID 保留作稳定引用）/ `C` = 📋 决策点 /
 > `D` = 🚫 做不到，编号按**表内行序**（2026-11-28 一次成文，A01–A24 / B01–B04 / C01–C06 / D01–D18）。
@@ -124,6 +124,7 @@
 | B02 | Windows `0xC0000005`（admin 的 eslint / vite 偶发原生崩溃） | ✅（已拍板：维持 + 重试） | 2026-11-28 所有者拍板**维持 Node 24.21.0 + 重试兜底**，决定已落档 `apps/docs/src/zh-CN/content/monorepo/architecture-todo.md` 的「Windows 本机 Node 原生崩溃」条；缓解已实施 `8e5b5f82`：prepush 对 turbo 重道段（`lint` / `types` / `test`）命中崩溃特征时自动重试一次，结果行标 `[崩溃后重试]` 并在汇总单列。排查记录见 `plans/tooling-restructure-plan.md` §14 与 `plans/e2e-sandbox-plan.md` §7 | 完成；不再追 WER 转储（改注册表需所有者操作，且上游没有「改配置即解」的版本）。**解冻**：Node 上游发布含修复的版本且有连续稳定证据 ⇒ 评估升级；或接受钉 24.14.1（低于 `engines` 线，需跨包决策） | 已解除（已形成可执行的重跑口径）；解冻条件见左 |
 | B03 | `pnpm knip` 红 + 依赖卫生 | ✅ | `413f6ad9`（knip 142 处红 → 0）；`knip.config.ts` 顶部判据；`apps/docs/src/zh-CN/content/monorepo/knip.md` 的分类口径 | 已收口（2026-11-28）：`pnpm knip` exit 0；删无用依赖 / 导出与 catalog 条目、补 `entry`/`project`（admin `build/**`、server CLI/worker/migrations/barrel、`.tsx`）；`maxWorkers` 漂移改在 turbo.json 注释对齐事实 | `pnpm knip` exit 0；`ignoreIssues` 仅剩 server 冻结兼容层与 docs 英文站脚手架（逐条理由在配置文件） |
 | B04 | docs 的 `types:check` 曾是 `echo skipped` | ✅ | `413f6ad9`：改为 `vue-tsc --noEmit`（`apps/docs/package.json`），并把 `eslint.config.ts` 纳入 `apps/docs/tsconfig.json`；9/9 文件 0 诊断；评估 §4.2 已加 2026-11-28 勘误 | 完成；不要用裸 `tsc` 硬开 | 已解除；`build:docs` 绿 |
+| B05 | e2e 六 profile 基线随纠正迁移重封 + default 并发负载下 J9 负载敏感 | ✅（重封完成）/ 📋（J9 负载敏感转 C14） | **2026-11-29 重封**：A30 的纠正迁移改变了数据路径（dataKey `96848cce` → `859100b5`），六 profile 基线按设计拒绝后以 `--rebuild-baseline` 干净重封（对 HEAD `486816df`）。重封后读数：smoke 11 passed / risk 24 passed / network 2 passed / pages 9 passed / journey 13 passed 全绿；default（全 project 集）53 passed + 1 failed——J9 回收站 journey 在并发负载下超时拆页（两次复现，失败窗口均伴随限流 `137/120` 触发与 IP 临时封禁日志）。**J9 定位**：journey 专属 profile 13/13 过、default profile 下单跑 3/3 过（28.6s）——代码回归排除，是全量并发打满限流后的负载敏感点 | 重封已完成；J9 的处置选项在 C14，拍板前 default profile 视为「负载敏感已知项」，不作为门禁判据 | C14 拍板并落地后解除 |
 
 ### 3. 📋 决策点（6 条：4 条待决 + 2 条已决留档）
 
@@ -141,6 +142,7 @@
 | C11 | admin 接入测试运行器 | 📋 | admin 无 `test` 任务、无 vitest 配置——本批新增的 `utils/error/withErrorBoundary`、Table 类型守卫等没有单测挂点（纪律 6 在 admin 侧悬空）；`tooling/vitest-config` 预设现成，client 的 jsdom 形态可直接参照 | 单独小批次：admin 接 vitest（jsdom）+ 第一批工具单测（withErrorBoundary / app-tab getter 语义）；不建议一步到位补全历史组件测试 | admin `pnpm test` 存在且 CI 挂上，新工具类单测随批补 |
 | C12 | cycles 门禁的 glob 展开边口径 | 📋 | 门禁当前把 `import.meta.glob` 展开边**进输出不判红**（与 P4 原型同口径）。正确解析后会出现：`views/system/menu` 的三节点真环（utils.ts eager glob 全部视图 → 视图回引 utils）与 demo 自环 ×5（`glob('./*.vue')` 含自身）——纳入判定会立刻红 6 个 SCC | menu 环是真架构债（eager glob 让菜单模块挂上全部视图），建议单独小批解开（utils 的 glob 改 lazy 或按需注册）+ demo 自环修 glob 模式，然后把 glob 边纳入判定并更新基线 | menu 环解开 + demo 自环修正 + glob 边纳入判定 + 基线同步 |
 | C13 | 构建产物可选下一刀 | 📋 | `450e76d0` 后实测遗留：① CSS 未受益（`cssCodeSplit: false`，懒组件 CSS 全在首屏 `style-*.css`，88.9KB gz）；② 模块图显示仍有一批懒-only 包在 vendor（highlight.js 202 模块、mind-elixir、markdown-it 链、libphonenumber-js、@zxcvbn-ts、cropperjs）；③ 系统性替代：rolldown 的 `tags: ['$initial']` 让 vendor 自动只收首屏可达模块（影响面大，未评估） | 收益递减区，按需单独立项；每刀都要过 `check:bundle-budget` 与 chunk 集合对比 | 单独立项时带前后闭包对比 |
+| C14 | default profile 全量并发下 J9 的负载敏感超时 | 📋 | B05 的定位：J9 回收站 journey 在 default 全 project 并发下两次超时拆页（`locator.fill` 等到页面被关闭，229 次轮询），失败窗口均伴随后端限流触发（`current=137, threshold=120`）与 IP 临时封禁；journey 专属 profile 与 default 下单跑均全绿——代码回归已排除，是并发争抢 + 该用例长轮询的交互。建议选项：① 加固 J9 的等待判据（把「轮询元素」改成「等条件 + 短超时显式失败」），超时预算给到该用例实际负载上限；② default profile 把 journey project 串行化或单独分组（牺牲墙钟时间换稳定）；③ 调限流阈值——**不建议**（安全配置为测试让路） | 建议 ①+② 组合：先按 ① 加固 J9（它是最长的 UI journey），不够再上 ②；此项不作为其他批次的前置 | J9 在 default 全量并发下连续多轮全绿 |
 
 ### 4. 🚫 做不到 / 刻意保留（18 条）
 
