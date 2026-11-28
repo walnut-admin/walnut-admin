@@ -4,16 +4,16 @@ import { registerAs } from '@nestjs/config'
 export default registerAs('app', () => ({
   name: process.env.APP_NAME,
 
-  port: Number.parseInt(process.env.APP_PORT),
+  port: Number.parseInt(process.env.APP_PORT, 10),
 
   api: {
     prefix: process.env.APP_API_PREFIX,
-    version: Number.parseInt(process.env.APP_API_VERSION),
+    version: Number.parseInt(process.env.APP_API_VERSION, 10),
   },
 
   throttle: {
-    ttl: Number.parseInt(process.env.APP_THROTTLE_TTL),
-    limit: Number.parseInt(process.env.APP_THROTTLE_LIMIT),
+    ttl: Number.parseInt(process.env.APP_THROTTLE_TTL, 10),
+    limit: Number.parseInt(process.env.APP_THROTTLE_LIMIT, 10),
   },
 
   i18n: {
@@ -21,13 +21,13 @@ export default registerAs('app', () => ({
   },
 
   cache: {
-    ttl: Number.parseInt(process.env.APP_CACHE_TTL),
-    max: Number.parseInt(process.env.APP_CACHE_MAX),
+    ttl: Number.parseInt(process.env.APP_CACHE_TTL, 10),
+    max: Number.parseInt(process.env.APP_CACHE_MAX, 10),
   },
 
   redis: {
     host: process.env.APP_REDIS_HOST,
-    port: Number.parseInt(process.env.APP_REDIS_PORT),
+    port: Number.parseInt(process.env.APP_REDIS_PORT, 10),
     pass: process.env.APP_REDIS_PASS,
   },
 

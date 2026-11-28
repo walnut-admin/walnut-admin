@@ -300,7 +300,7 @@ async function runPgMigrationsRound(
 
 async function setupPgIntegrationDatabase(): Promise<void> {
   const host = readEnvLocal('DATABASE_PG_HOST')
-  const port = Number.parseInt(readEnvLocal('DATABASE_PG_PORT'))
+  const port = Number.parseInt(readEnvLocal('DATABASE_PG_PORT'), 10)
   const user = readEnvLocal('DATABASE_PG_USER')
   const pass = readEnvLocal('DATABASE_PG_PASS')
 
@@ -329,7 +329,7 @@ async function setupPgIntegrationDatabase(): Promise<void> {
 
 async function teardownPgIntegrationDatabase(): Promise<void> {
   const host = readEnvLocal('DATABASE_PG_HOST')
-  const port = Number.parseInt(readEnvLocal('DATABASE_PG_PORT'))
+  const port = Number.parseInt(readEnvLocal('DATABASE_PG_PORT'), 10)
   const user = readEnvLocal('DATABASE_PG_USER')
   const pass = readEnvLocal('DATABASE_PG_PASS')
 
@@ -344,7 +344,7 @@ async function teardownPgIntegrationDatabase(): Promise<void> {
 
 export default async function globalIntegrationSetup(): Promise<() => Promise<void>> {
   const host = readEnvLocal('DATABASE_PG_HOST')
-  const port = Number.parseInt(readEnvLocal('DATABASE_PG_PORT'))
+  const port = Number.parseInt(readEnvLocal('DATABASE_PG_PORT'), 10)
   const user = readEnvLocal('DATABASE_PG_USER')
   const pass = readEnvLocal('DATABASE_PG_PASS')
 

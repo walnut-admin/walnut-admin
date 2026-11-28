@@ -99,7 +99,7 @@ export class WalnutTxInterceptor implements NestInterceptor {
           // execute post-commit hooks —— **在事务 ALS 上下文之外**执行。
           // 数据权限三期：hook 内若调用已注册实体的基类仓库（很常见：缓存失效反查、
           // 恢复后联动），基类会探测到「外层事务上下文存在但没有 em」并抛
-          // DataScopeTransactionRequired（500）。此时事务已提交、runner 已释放，
+          // DataScopeTransactionRequiredError（500）。此时事务已提交、runner 已释放，
           // 正确语义是 hook 走自己的自动事务/系统读腿，所以这里显式 exit。
           await DBTransactionHooksStore.exit(async () => {
             for (const hook of hooks) {

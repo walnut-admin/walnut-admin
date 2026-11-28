@@ -106,7 +106,41 @@
     {
       "files": ["apps/server/**"],
       "rules": {
-        "typescript/no-this-alias": "off"
+        "typescript/no-this-alias": "off",
+        // ── server 专属增量（2026-11-29 启用）─────────────────────────────────
+        // 只在这个目录开：admin 有并行改动，全局开会让别人的中间态打进全仓门禁。
+        // 每条都先在 apps/server 实测命中、修完再启用（启用前命中：radix 18 /
+        // no-map-spread 5 / prefer-set-has 2 / custom-error-definition 3 /
+        // prefer-array-flat-map 1 / preserve-caught-error 0 / no-misused-promises 0），
+        // 不做「先开再看」。
+        // radix：`parseInt` 必须显式给进制。server 里全部是十进制端口 / TTL / 版本号，
+        // 旧写法依赖「无前缀自动判十进制」这一个 ES5 顺带语义，显式 10 才是意图。
+        "radix": "error",
+        // preserve-caught-error：`catch` 里重抛必须带 `{ cause }`（Node 24 原生支持）。
+        // 启用时本目录 0 命中 —— 作为常驻门禁防止新的「丢 cause」重抛。
+        "preserve-caught-error": "error",
+        // oxc/no-map-spread：`map` 里展开元素是「复制 + 修改」的 O(n) 分配，且展开 Set/Map
+        // 会丢方法。已全部改成 Object.assign / 显式分支（语义等价）。
+        "oxc/no-map-spread": "error",
+        // unicorn/prefer-set-has：用 `Set.has` 替代数组 `includes` 的存在性判断
+        // （数组是 O(n)、Set 是 O(1)；语义只在「值全等 + 无重复」时等价，本目录两处均满足）。
+        "unicorn/prefer-set-has": "error",
+        // unicorn/prefer-array-flat-map：`map(...).flat()` 一步写成 `flatMap`。
+        "unicorn/prefer-array-flat-map": "error",
+        // unicorn/custom-error-definition：Error 子类必须在构造器里用字符串字面量定名，
+        // 且类名以 `Error` 结尾（错误日志的 `errorType` 读的就是 `error.name`）。
+        "unicorn/custom-error-definition": "error",
+        // **未启用：`typescript/no-deprecated`。** 本次已把本目录 11 处过时 API 现代化
+        // （`toThrowError` → `toThrow`、node-redis 的 `{NX,EX}` → `{condition,expiration}`、
+        // `HttpHealthIndicator` → `FetchHealthIndicator`），但 `pg-list.builder.ts` 仍必须
+        // 消费 `IListRequestParams.query` —— 那是**有意保留**的旧 wire 过渡槽，删除判据写在
+        // 它的 TSDoc 里（批次 9 · C7 两条尚未满足）。规则一开就只剩行内 disable 一条路，
+        // 而本仓零新增行内 lint 注释 ⇒ 整条先不开，等旧 wire 真正退场再启用。
+        // typescript/no-misused-promises：异步函数传给「返回 void」的位置（回调 / 守卫）。
+        // 需要类型信息 ⇒ 只有 `oxlint --type-aware` 会真正执行这条（普通轨静默跳过）。
+        // 本目录启用时 0 命中；ESLint 侧 `ts/no-misused-promises` 仍在（普通 lint 轨的
+        // 类型感知门禁），两条轨当前都 0 命中，不存在双报。
+        "typescript/no-misused-promises": "error"
       }
     }
   ]

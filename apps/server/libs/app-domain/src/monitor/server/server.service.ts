@@ -101,7 +101,7 @@ export class AppMonitorServerService {
     const res = await systemInfo.networkInterfaces()
 
     const formatted = omit(
-      res.map((i) => ({ ...i, netSpeed: i.speed })).find((i) => i.default),
+      res.map((i) => Object.assign({}, i, { netSpeed: i.speed })).find((i) => i.default),
       ['speed', 'default'],
     )
 

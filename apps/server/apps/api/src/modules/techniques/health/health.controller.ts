@@ -3,8 +3,8 @@ import { Controller, Get } from '@nestjs/common'
 import { ApiOperation, ApiTags } from '@nestjs/swagger'
 import {
   DiskHealthIndicator,
+  FetchHealthIndicator,
   HealthCheck,
-  HttpHealthIndicator,
   MemoryHealthIndicator,
 } from '@nestjs/terminus'
 import { WalnutAdminConstDecoratorRoleMode } from '@walnut-server/const/decorator/role'
@@ -39,7 +39,7 @@ export function getDiskHealthCheckPath(platform: NodeJS.Platform = process.platf
 export class AppTechHealthController {
   constructor(
     private readonly probe: AppTechHealthProbeService,
-    private readonly http: HttpHealthIndicator,
+    private readonly http: FetchHealthIndicator,
     private readonly memory: MemoryHealthIndicator,
     private readonly disk: DiskHealthIndicator,
   ) {}
@@ -56,6 +56,7 @@ export class AppTechHealthController {
   @AppTechHealthCheckOkResponse('baidu', 'Network reachability: HTTP ping to https://www.baidu.com')
   @HealthCheck({ swaggerDocumentation: false })
   async checkNetwork() {
+    // terminus 12.2：HttpHealthIndicator 已弃用（axios 依赖），改用原生 fetch 的实现
     return this.http.pingCheck('baidu', 'https://www.baidu.com')
   }
 

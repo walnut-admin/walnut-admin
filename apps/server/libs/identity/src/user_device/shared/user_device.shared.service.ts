@@ -50,10 +50,7 @@ export class SysUserDeviceSharedService {
     const docs = await this.userDeviceRepo.findAllUserInCurrentDevice(deviceId)
     return docs
       .filter((i) => !isNil(i.user?.id))
-      .map((i) => ({
-        ...(i.user ?? {}),
-        lastActiveAt: i.lastActiveAt,
-      }))
+      .map((i) => Object.assign({}, i.user ?? {}, { lastActiveAt: i.lastActiveAt }))
   }
 
   /**

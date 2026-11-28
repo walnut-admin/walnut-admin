@@ -190,11 +190,12 @@ export class WalnutAdminExceptionDataScopeContextMissing extends WalnutAdminExce
  * 500 而不是 403：403 表示「用户无权」，这里用户可能完全有权，错的是代码路径。
  * 修复方式是把 `em` 透传到终结层。
  */
-export class WalnutAdminExceptionDataScopeTransactionRequired extends WalnutAdminExceptionInternalServerError {
+export class WalnutAdminExceptionDataScopeTransactionRequiredError extends WalnutAdminExceptionInternalServerError {
   constructor() {
     super({
       errCode: WalnutAdminConstAppResponseCode.INTERNAL_SERVER_ERROR,
       errMsg: 'response.50000',
     })
+    this.name = 'WalnutAdminExceptionDataScopeTransactionRequiredError'
   }
 }

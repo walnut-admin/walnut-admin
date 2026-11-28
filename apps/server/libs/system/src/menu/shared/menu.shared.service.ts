@@ -277,11 +277,12 @@ export class SysMenuSharedService {
     return data
       .filter((i) => i.type === MenuType.MENU && i.meta?.affix)
       .sort((a, b) => b.meta?.order - a.meta?.order)
-      .map((i) => ({
-        ...i,
-        // meta 是 DTO 类实例：合并到新的纯对象目标上（展开类实例会丢原型）
-        meta: Object.assign({}, i.meta, pick(i, ['title', 'type', 'icon'])),
-      }))
+      .map((i) =>
+        Object.assign({}, i, {
+          // meta 是 DTO 类实例：合并到新的纯对象目标上（展开类实例会丢原型）
+          meta: Object.assign({}, i.meta, pick(i, ['title', 'type', 'icon'])),
+        }),
+      )
   }
 
   // get iframe list

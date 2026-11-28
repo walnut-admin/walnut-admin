@@ -60,7 +60,7 @@ export class SysRoleSharedService {
 
     const roles = await this.getRolesWithPopulatedMenus(payload, em)
 
-    const allMenus = roles.map((i) => i.menusList).flat()
+    const allMenus = roles.flatMap((i) => i.menusList)
     // B5：主键 _id → id（PG uuid；多角色菜单去重的键随迁移换形）
     const uniMenus = uniqBy(allMenus, 'id')
 

@@ -9,9 +9,10 @@ export function generateVerifyCode(length = 6) {
     `1${Array.from({ length: length - 1 })
       .fill('0')
       .join('')}`,
+    10,
   )
 
-  const end = Number.parseInt(`${Array.from({ length }).fill('9').join('')}`)
+  const end = Number.parseInt(`${Array.from({ length }).fill('9').join('')}`, 10)
 
   const code = random(start, end, false)
 

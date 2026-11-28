@@ -1,4 +1,3 @@
-import { HttpModule } from '@nestjs/axios'
 import { Module } from '@nestjs/common'
 import { TerminusModule } from '@nestjs/terminus'
 
@@ -13,7 +12,7 @@ import { AppTechHealthProbeService } from './health.probe.service'
  * TerminusModule 提供（结果壳与超时语义照旧走 terminus）—— 所以不在这里注册 indicator。
  */
 @Module({
-  imports: [TerminusModule, HttpModule],
+  imports: [TerminusModule],
   controllers: [AppTechHealthController],
   providers: [AppTechHealthProbeService],
 })

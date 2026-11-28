@@ -182,10 +182,8 @@ describe('B 段：app/logger list + 文件读取（真实 HTTP 全链 + 真实�
     const service = app.get(AppLoggerService)
 
     // 管道被绕过（内部调用方）时第二道闸兜底：越出 logs 根即受控异常，而非读任意文件
-    await expect(service.read('../package.json', 1)).rejects.toThrowError(
-      WalnutAdminExceptionBadRequest,
-    )
-    await expect(service.read('application/../../../../package.json', 1)).rejects.toThrowError(
+    await expect(service.read('../package.json', 1)).rejects.toThrow(WalnutAdminExceptionBadRequest)
+    await expect(service.read('application/../../../../package.json', 1)).rejects.toThrow(
       WalnutAdminExceptionBadRequest,
     )
     // 合法路径不受影响

@@ -451,7 +451,7 @@ describe('敏感端点清单 ↔ 真实路由对账（新增端点必须显式�
 
   it('d) 家族内的 controller 不得使用复合路由装饰器（否则扫描器会静默漏路由）', () => {
     const offenders = listAllControllerFiles()
-      .map((file) => ({ file, ...scanController(file) }))
+      .map((file) => Object.assign({ file }, scanController(file)))
       .filter(
         (entry) =>
           entry.routes.some((route) => isInSensitivityFamily(route.path)) &&

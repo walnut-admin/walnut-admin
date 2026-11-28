@@ -70,15 +70,21 @@ function physicalKey(key: string): string {
 }
 
 interface IRedisSetOptions {
-  NX?: boolean
-  EX?: number
+  /** node-redis v5 的条件写入（生产代码只用 `NX`） */
+  condition?: 'NX' | 'XX'
+  /** node-redis v5 的过期设置（生产代码只用 `{ type: 'EX' }`） */
+  expiration?:
+    | { type: 'EX' | 'PX' | 'EXAT' | 'PXAT'; value: number }
+    | { type: 'KEEPTTL' }
+    | 'KEEPTTL'
 }
 
 /**
  * 假 Redis 客户端（只实现 guard 链用到的四条命令 + 真 TTL 语义）。
  *
- * - `set(NX + EX)`：NX 命中已存在的键返回 null（= 没抢到续期窗口），EX 让键在假时钟
- *   走过 TTL 之后自己消失 —— 这正是「窗口重新打开」的来源，不需要被测代码有手动删除通道；
+ * - `set(condition: NX + expiration: EX)`：NX 命中已存在的键返回 null（= 没抢到续期窗口），
+ *   EX 让键在假时钟走过 TTL 之后自己消失 —— 这正是「窗口重新打开」的来源，不需要被测
+ *   代码有手动删除通道；
  * - `setEx`：`cacheService.set` 带 ttl 时走这条；
  * - `get` / `del`：读与删。
  */
@@ -108,13 +114,19 @@ function createFakeRedis(clock: () => number) {
       log.set.push({ key, options })
       purge(key)
 
-      if (options?.NX === true && store.has(key)) {
+      if (options?.condition === 'NX' && store.has(key)) {
         return null
       }
 
+      const expiration = options?.expiration
+      const ttlMs =
+        expiration !== undefined && typeof expiration !== 'string' && expiration.type === 'EX'
+          ? expiration.value * 1000
+          : null
+
       store.set(key, {
         raw: value,
-        expiresAt: options?.EX === undefined ? null : clock() + options.EX * 1000,
+        expiresAt: ttlMs === null ? null : clock() + ttlMs,
       })
 
       return 'OK'
@@ -450,7 +462,7 @@ describe('device guard：DEVICE_ID cookie 滑动续期窗口（P0-1）', () => {
     expect(env.redis.log.set).toEqual([
       expect.objectContaining({
         key: physicalKey(renewMarkerKey(VALID_DEVICE_ID)),
-        options: { NX: true, EX: RENEW_MARKER_TTL_SECONDS },
+        options: { condition: 'NX', expiration: { type: 'EX', value: RENEW_MARKER_TTL_SECONDS } },
       }),
     ])
     expect(env.redis.ttlMs(renewMarkerKey(VALID_DEVICE_ID))).toBe(

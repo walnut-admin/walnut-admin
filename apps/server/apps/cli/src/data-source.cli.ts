@@ -53,7 +53,7 @@ function readEnvLocal(key: string): string {
 export default new DataSource({
   type: 'postgres',
   host: readEnvLocal('DATABASE_PG_HOST'),
-  port: Number.parseInt(readEnvLocal('DATABASE_PG_PORT')),
+  port: Number.parseInt(readEnvLocal('DATABASE_PG_PORT'), 10),
   username: readEnvLocal('DATABASE_PG_USER'),
   password: readEnvLocal('DATABASE_PG_PASS'),
   database: readEnvLocal('DATABASE_PG_NAME'),

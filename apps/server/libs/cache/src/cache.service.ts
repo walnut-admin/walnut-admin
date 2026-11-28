@@ -207,8 +207,11 @@ export class AppTechCacheService {
 
     const result =
       ttl > 0
-        ? await this.redis.set(cacheKey, serialized, { NX: true, EX: ttl })
-        : await this.redis.set(cacheKey, serialized, { NX: true })
+        ? await this.redis.set(cacheKey, serialized, {
+            condition: 'NX',
+            expiration: { type: 'EX', value: ttl },
+          })
+        : await this.redis.set(cacheKey, serialized, { condition: 'NX' })
 
     this.logger.debug(`[CacheSetNx] | Key: ${cacheKey}, written: ${result !== null}`)
 
@@ -515,17 +518,17 @@ return redis.call('DEL', KEYS[1])`,
   public async clear() {
     const allCachedData = await this.getAllCacheData()
 
-    const cacheTypeDoNotClear: IWalnutAdminConstAppCacheType[] = [
+    const cacheTypeDoNotClear = new Set<IWalnutAdminConstAppCacheType>([
       WalnutAdminConstAppCacheType.BUILT_IN,
       WalnutAdminConstAppCacheType.AUTH,
       WalnutAdminConstAppCacheType.SYSTEM,
-    ]
+    ])
 
     this.logger.log(`[CacheClear] | Starting cache clear operation`)
 
     // 获取所有需要删除的 key
     const keysToDelete = Object.entries(allCachedData)
-      .filter(([, v]) => !cacheTypeDoNotClear.includes(v.t))
+      .filter(([, v]) => !cacheTypeDoNotClear.has(v.t))
       .map(([k]) => k)
 
     if (keysToDelete.length === 0) {

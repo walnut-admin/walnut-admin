@@ -21,7 +21,7 @@ import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base
 
 import {
   WalnutAdminExceptionDataScopeContextMissing,
-  WalnutAdminExceptionDataScopeTransactionRequired,
+  WalnutAdminExceptionDataScopeTransactionRequiredError,
 } from '@walnut-server/exceptions/business/auth'
 import { IWalnutAdminRequestList } from '@walnut-server/list'
 import { cloneDeep } from 'lodash'
@@ -120,7 +120,7 @@ export abstract class WalnutAdminCommonPgBaseRepository<Entity extends ObjectLit
    *
    * 为什么不在外层事务里再开一个：外层事务已经开启时，自动事务会借到**另一条连接**，
    * 既不是同一事务（看不到未提交数据 / 锁语义错位），也失去原子性 —— 这是显式的
-   * 编程错误，抛 `DataScopeTransactionRequired`（500），要求调用方透传 em。
+   * 编程错误，抛 `DataScopeTransactionRequiredError`（500），要求调用方透传 em。
    */
   protected async withScopedManager<T>(
     em: EntityManager | undefined,
@@ -143,7 +143,7 @@ export abstract class WalnutAdminCommonPgBaseRepository<Entity extends ObjectLit
 
     // 外层已有事务（WalnutTxInterceptor 的 DBTransactionHooksStore 上下文）却没拿到 em
     if (DBTransactionHooksStore.getStore() !== undefined) {
-      throw new WalnutAdminExceptionDataScopeTransactionRequired()
+      throw new WalnutAdminExceptionDataScopeTransactionRequiredError()
     }
 
     // fail-closed 先于事务：无 ALS 上下文直接抛 403，不占用连接。

@@ -30,7 +30,7 @@ export default registerAs('pg', () => {
 
   return {
     host: process.env.DATABASE_PG_HOST,
-    port: Number.parseInt(process.env.DATABASE_PG_PORT),
+    port: Number.parseInt(process.env.DATABASE_PG_PORT, 10),
     user: appUser,
     pass: appPass,
     name: process.env.DATABASE_PG_NAME,

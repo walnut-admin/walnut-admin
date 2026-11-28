@@ -315,10 +315,10 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
     }
 
     const epoch = await this.tryGetEpoch()
-    const keys = ids.flatMap((userId) => [
-      ...(epoch === null ? [] : [this.buildCacheKey(epoch, userId)]),
-      this.getUserDeptCacheKey(userId),
-    ])
+    const keys = ids.flatMap((userId) => {
+      const deptKey = this.getUserDeptCacheKey(userId)
+      return epoch === null ? [deptKey] : [this.buildCacheKey(epoch, userId), deptKey]
+    })
 
     await Promise.all(keys.map(async (key): Promise<unknown> => this.cacheService.del(key)))
   }

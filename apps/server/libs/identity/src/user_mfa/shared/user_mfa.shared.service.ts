@@ -153,12 +153,12 @@ export class SysUserMfaSharedService {
 
       // 4. Handle users without MFA devices (set to unverified)
       // Get all user IDs that currently have mfaSetup=true but should be false
-      const userIdsWithMfa = userMfaStats.map((s) => s.userId)
+      const userIdsWithMfa = new Set(userMfaStats.map((s) => s.userId))
 
       // Find users without MFA devices but marked as verified
       const allUsersWithMfaSetup = await this.sysUserRepoService.findAllUsers()
       const usersToReset = allUsersWithMfaSetup.filter(
-        (user) => user.mfaSetup === true && !userIdsWithMfa.includes(user.id),
+        (user) => user.mfaSetup === true && !userIdsWithMfa.has(user.id),
       )
 
       // Reset each user individually

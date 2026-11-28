@@ -404,7 +404,7 @@ describe('filters · 显式 op × 列类型', () => {
 
     expect(() =>
       applyTo(fake, { filters: [{ field: 'active', op: 'like', value: 'yes' }] } as never),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({
         response: expect.objectContaining({
           errCode: WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
@@ -500,7 +500,7 @@ describe('filters · 非法 op/值 ⇒ 40099（永不 50000）', () => {
   it.each(REJECTED_FILTERS)('%s', (_name, filters) => {
     const fake = makeQb()
 
-    expect(() => applyTo(fake, { filters } as never)).toThrowError(
+    expect(() => applyTo(fake, { filters } as never)).toThrow(
       expect.objectContaining({
         response: expect.objectContaining({
           errCode: WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
@@ -522,7 +522,7 @@ describe('filters · 非法 op/值 ⇒ 40099（永不 50000）', () => {
         limit: 10,
         metadata: METADATA,
       }),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({
         response: expect.objectContaining({
           errCode: WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,

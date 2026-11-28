@@ -7,5 +7,6 @@ export class WalnutAdminExceptionDatabaseError extends WalnutAdminExceptionInter
     super({
       errCode: WalnutAdminConstAppResponseCode.INTERNAL_SERVER_ERROR_DATABASE,
     })
+    this.name = 'WalnutAdminExceptionDatabaseError'
   }
 }
