@@ -3,10 +3,19 @@ import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { WalnutPGConnectionName, withWalnutSystemManager } from '@walnut-server/db'
+import { chunk } from 'lodash'
 import { DataSource, In } from 'typeorm'
 import { SysRoleEntity } from '../../shared/sys-role.entity'
 import { SysUserRoleEntity } from '../entity/user-role.entity'
 import { SysUserEntity } from '../entity/user.entity'
+
+/**
+ * 批量写 `IN (...)` 的分块大小。
+ *
+ * 判据：PG 的绑定参数上限是 65535，500 个 id / 语句远低于上限；同时把单条 UPDATE 的
+ * 行锁范围与语句耗时压成「可预测的小块」（cron 没有外层事务，逐块提交即可）。
+ */
+const USER_ID_CHUNK_SIZE = 500
 
 /**
  * user 行 + Mongo 版 populate virtual 的读出形态（roles_list 为 PG sys_role
@@ -111,6 +120,50 @@ export class SysUserRepositoryService {
       })
 
       return repository.save(target)
+    })
+  }
+
+  /**
+   * @description 用户维度已开启 `mfa_setup` 的 id 集合（MFA 收敛 cron 的候选集）
+   *
+   * 只取主键：旧实现 `findAllUsers()` 把 sys_user 整行（含密码散列、jsonb 配置等）
+   * 全表载入内存后再 filter —— 用户量大时既费 IO 也费 GC，判据只需要 id。
+   */
+  async findUserIdsWithMfaSetup(em?: EntityManager): Promise<string[]> {
+    return this.withSystemManager(em, async (manager) => {
+      const rows = await manager.getRepository(SysUserEntity).find({
+        where: { mfaSetup: true },
+        select: { id: true },
+      })
+      return rows.map((row) => row.id)
+    })
+  }
+
+  /**
+   * @description 按 id 集合批量写 `mfa_setup`（MFA 收敛 cron）
+   *
+   * 旧实现逐用户 `findOne + save`：每个用户 2 条语句、且各自包一层 system 事务
+   * （BEGIN / set_config / SELECT / UPDATE / COMMIT）。这里一条 UPDATE 覆盖一块 id，
+   * 语句数与用户数无关；分块的理由见 `USER_ID_CHUNK_SIZE`。
+   *
+   * @returns 实际更新行数（不存在的 id 不计数 —— 对齐 `findUserByIdAndUpdate` 命中不到
+   *   就返回 null、静默跳过的语义）
+   */
+  async updateMfaSetupByIds(ids: string[], mfaSetup: boolean, em?: EntityManager): Promise<number> {
+    if (ids.length === 0) {
+      return 0
+    }
+
+    return this.withSystemManager(em, async (manager) => {
+      const repository = manager.getRepository(SysUserEntity)
+
+      let affected = 0
+      for (const idChunk of chunk(ids, USER_ID_CHUNK_SIZE)) {
+        const result = await repository.update({ id: In(idChunk) }, { mfaSetup })
+        affected += result.affected ?? 0
+      }
+
+      return affected
     })
   }
 

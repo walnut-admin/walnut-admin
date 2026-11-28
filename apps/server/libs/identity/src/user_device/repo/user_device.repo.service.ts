@@ -153,8 +153,12 @@ export class SysUserDeviceRepositoryService {
         users = rawUsers
       }
 
+      // 一次建 id → user 的 Map：旧实现在 rows.map 里 `users.find(...)`，是
+      // O(设备行数 × 用户数) 的两两匹配（与 MFA cron 的同类缺陷同源）；这里降到 O(n + m)
+      const userById = new Map(users.map((user) => [user.id, user]))
+
       return rows.map((row) => {
-        const user = users.find((u) => u.id === row.userId) ?? null
+        const user = userById.get(row.userId) ?? null
         return Object.assign(row, { user })
       })
     })

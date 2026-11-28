@@ -118,6 +118,13 @@ export class SysUserMfaSharedService {
    *
    * （B7b 归一：aggregate 与 user 读写同为 PG —— B7a 的跨引擎注释随之失效，
    * userId 两侧同为 uuid 直接比对）
+   *
+   * 性能（2026-11-29 cron N+1 批）：本方法只允许「固定条数」的 DB 往返 ——
+   * - 旧实现逐用户 `findUserByIdAndUpdate`（findOne + save = 2N 条语句，且每条自带一层
+   *   system 事务）→ 现在按「应 true / 应 false」两组各一次批量 UPDATE；
+   * - 旧实现 `findAllUsers()` 全表载入整行再内存 filter → 现在只 select id 取候选集，
+   *   内存里用 Set 做 O(1) 排除（Set 化在上一批已完成）。
+   * 语句数：1 聚合 + 1 候选集 + ≤3 次批量写，与用户规模无关。
    */
   async updateMfaSetupStatusForCronJob() {
     const startTime = Date.now()
@@ -133,40 +140,42 @@ export class SysUserMfaSharedService {
 
       this.logger.log(`Found ${userMfaStats.length} users with MFA devices`)
 
-      // 3. Update users with MFA devices
-      let verifiedCount = 0
-      let unverifiedCount = 0
+      // 3. 按判据把「有 MFA 行的用户」分成两组，一次写一组
+      //   （顺序与旧实现的循环一致：先 true 组、再 false 组；aggregate 已 GROUP BY userId，
+      //   同一 userId 不会同时出现在两组）
+      const verifiedUserIds: string[] = []
+      const unverifiedUserIds: string[] = []
 
       for (const stat of userMfaStats) {
-        const shouldBeVerified = stat.typeCount >= requiredCount
-
-        await this.sysUserRepoService.findUserByIdAndUpdate(stat.userId, {
-          mfaSetup: shouldBeVerified,
-        })
-
-        if (shouldBeVerified) {
-          verifiedCount++
+        if (stat.typeCount >= requiredCount) {
+          verifiedUserIds.push(stat.userId)
         } else {
-          unverifiedCount++
+          unverifiedUserIds.push(stat.userId)
         }
       }
 
-      // 4. Handle users without MFA devices (set to unverified)
-      // Get all user IDs that currently have mfaSetup=true but should be false
-      const userIdsWithMfa = new Set(userMfaStats.map((s) => s.userId))
+      const verifiedCount = verifiedUserIds.length
+      const unverifiedCount = unverifiedUserIds.length
 
-      // Find users without MFA devices but marked as verified
-      const allUsersWithMfaSetup = await this.sysUserRepoService.findAllUsers()
-      const usersToReset = allUsersWithMfaSetup.filter(
-        (user) => user.mfaSetup === true && !userIdsWithMfa.has(user.id),
-      )
-
-      // Reset each user individually
-      for (const user of usersToReset) {
-        await this.sysUserRepoService.findUserByIdAndUpdate(user.id, { mfaSetup: false })
+      if (verifiedCount > 0) {
+        await this.sysUserRepoService.updateMfaSetupByIds(verifiedUserIds, true)
       }
 
-      this.logger.log(`Reset ${usersToReset.length} users without MFA devices to unverified`)
+      if (unverifiedCount > 0) {
+        await this.sysUserRepoService.updateMfaSetupByIds(unverifiedUserIds, false)
+      }
+
+      // 4. Handle users without MFA devices (set to unverified)
+      // 候选集只取 id（不再全表载入整行），Set 排除「还有 MFA 行」的用户 —— O(n)
+      const userIdsWithMfa = new Set(userMfaStats.map((s) => s.userId))
+      const userIdsMarkedSetup = await this.sysUserRepoService.findUserIdsWithMfaSetup()
+      const userIdsToReset = userIdsMarkedSetup.filter((id) => !userIdsWithMfa.has(id))
+
+      if (userIdsToReset.length > 0) {
+        await this.sysUserRepoService.updateMfaSetupByIds(userIdsToReset, false)
+      }
+
+      this.logger.log(`Reset ${userIdsToReset.length} users without MFA devices to unverified`)
 
       const duration = Date.now() - startTime
       this.logger.log(

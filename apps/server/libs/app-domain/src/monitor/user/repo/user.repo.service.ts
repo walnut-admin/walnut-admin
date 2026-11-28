@@ -1,5 +1,8 @@
 /* eslint-disable no-restricted-syntax -- 在线监控的系统通道：state/心跳/force-quit 走 socket 与守卫旁路（无 ALS 上下文），按 visitorId/deviceId 记账；面向管理端的 list/read 走 AppMonitorUserBasicRepository（已注入数据权限）。 */
-import type { IIdentityMonitorRepository, IIdentityMonitorUserRow } from '@walnut-server/identity'
+import type {
+  IIdentityMonitorDeviceActivityRow,
+  IIdentityMonitorRepository,
+} from '@walnut-server/identity'
 import type { IWalnutAdminSystemMonitorActiveUserReader } from '@walnut-server/system'
 import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
@@ -96,11 +99,38 @@ export class AppMonitorUserRepositoryService
 
   /**
    * @description find active monitor by device id (not left)
+   *
+   * 单键读腿（集成用例与点查用）；设备活性 cron 走批量腿 `findActiveByDeviceIds`。
    */
   async findActiveByDeviceId(deviceId: string) {
     return this.withSystemManager(undefined, async (manager) =>
       manager.getRepository(AppMonitorUserEntity).findOne({ where: { left: false, deviceId } }),
     )
+  }
+
+  /**
+   * @description 批量取「未离开」监控行的最后活跃时间（设备活性 cron，2026-11-29 批量批）
+   *
+   * 旧实现逐设备 `findActiveByDeviceId`：app_monitor_user 在 RLS 表清单里，
+   * 每条都要单独开一层 system 事务（BEGIN / set_config / SELECT / COMMIT），N 台设备
+   * = N 层事务。批量后固定 1 条语句。空集直接返回空数组（`IN ()` 在 PG 是语法错误）。
+   */
+  async findActiveByDeviceIds(deviceIds: string[]): Promise<IIdentityMonitorDeviceActivityRow[]> {
+    if (deviceIds.length === 0) {
+      return []
+    }
+
+    return this.withSystemManager(undefined, async (manager) => {
+      const rows = await manager.getRepository(AppMonitorUserEntity).find({
+        where: { left: false, deviceId: In(deviceIds) },
+        select: { deviceId: true, lastActiveAt: true },
+      })
+
+      // deviceId 列可空（松引用），但 IN 过滤后不可能为空；null 兜底成跳过
+      return rows.flatMap((row) =>
+        row.deviceId === null ? [] : [{ deviceId: row.deviceId, lastActiveAt: row.lastActiveAt }],
+      )
+    })
   }
 
   /**
@@ -130,30 +160,6 @@ export class AppMonitorUserRepositoryService
         .getRepository(AppMonitorUserEntity)
         .delete({ deviceId: In(deviceIds) })
       return result.affected ?? 0
-    })
-  }
-
-  /**
-   * @description delete monitor by device id
-   */
-  async delMonitorByDeviceId(deviceId: string) {
-    return this.withSystemManager(undefined, async (manager) => {
-      const repository = manager.getRepository(AppMonitorUserEntity)
-      const target = await repository.findOne({ where: { deviceId } })
-      if (!target) {
-        return null
-      }
-
-      // remove() 会就地清空被删实体（生成列/主键被重置），删除前按端口行形状
-      // 显式快照（类实例展开会丢原型，且端口消费者只读这四个字段）
-      const snapshot: IIdentityMonitorUserRow = {
-        visitorId: target.visitorId,
-        auth: target.auth,
-        left: target.left,
-        lastActiveAt: target.lastActiveAt,
-      }
-      await repository.remove(target)
-      return snapshot
     })
   }
 

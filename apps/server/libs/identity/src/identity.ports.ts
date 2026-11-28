@@ -96,6 +96,12 @@ export interface IIdentityMonitorUserRow {
   lastActiveAt: Date
 }
 
+/** 在线监控批量读的窄行（设备活性 cron 只判「有没有活跃行 + 最后活跃时间」） */
+export interface IIdentityMonitorDeviceActivityRow {
+  deviceId: string
+  lastActiveAt: Date | null
+}
+
 export const WALNUT_ADMIN_IDENTITY_MONITOR_REPOSITORY = Symbol(
   'WALNUT_ADMIN_IDENTITY_MONITOR_REPOSITORY',
 )
@@ -110,14 +116,22 @@ export interface IIdentityMonitorRepository {
     deviceId: string,
     em?: EntityManager,
   ) => Promise<IIdentityMonitorUserRow | null>
-  findActiveByDeviceId: (deviceId: string) => Promise<IIdentityMonitorUserRow | null>
-  delMonitorByDeviceId: (deviceId: string) => Promise<IIdentityMonitorUserRow | null>
   /**
-   * 90 天留存清理：按设备**批量**删在线监控行（批次 11）。
+   * 设备活性 cron：批量取「未离开」监控行的最后活跃时间。
    *
-   * 为什么需要批量腿：设备行删除与 monitor 行删除必须在**同一事务**里 —— monitor 行没有 FK、
-   * `visitor_id` 全局唯一，留成孤儿就会让同指纹回访撞 uq_monitor_visitor（23505 → 40000）。
-   * `delMonitorByDeviceId` 只收单键且不收 `em`（自开事务），拼不出同事务语义。
+   * 为什么必须批量：逐设备 `findOne` 在 RLS 表上每条都要单独开一层 system 事务
+   * （BEGIN / set_config / SELECT / COMMIT），N 台设备 = N 层事务；批量后固定 1 条。
+   * 同一 deviceId 多行（state 按 deviceId upsert，正常不会发生）由调用方按「先到先得」
+   * 收敛 —— 对齐 `findOne` 不带 order 的任取语义。
+   */
+  findActiveByDeviceIds: (deviceIds: string[]) => Promise<IIdentityMonitorDeviceActivityRow[]>
+  /**
+   * 按设备**批量**删在线监控行。
+   *
+   * - 90 天留存清理：设备行删除与 monitor 行删除必须在**同一事务**里 —— monitor 行没有 FK、
+   *   `visitor_id` 全局唯一，留成孤儿就会让同指纹回访撞 uq_monitor_visitor（23505 → 40000）。
+   *   该路径传 `em` 拼同事务。
+   * - 设备活性 cron：stale 设备只剩监控残留行，按设备一次清掉（与留存清理同一语义）。
    *
    * @param deviceIds 要清掉的设备业务键
    * @param em 调用方的 system 事务句柄（app_monitor_user 在 RLS 表清单里：非 system 通道
@@ -164,10 +178,18 @@ export interface IIdentityDeviceService {
   getDeviceNameByDeviceId: (deviceId: string, em?: EntityManager) => Promise<string>
   getAllActiveDevices: () => Promise<IIdentityDeviceRow[]>
   /**
-   * 把「没有真实浏览器活动」的设备行标记为 stale（拍板-5：**不再物理删行**）。
+   * 批量把「没有真实浏览器活动」的设备行标记为 stale（拍板-5：**不再物理删行**）。
    * 行保留 ⇒ cookie 还在的浏览器不会退化成 40605 死胡同，banned / locked 也不会被抹掉。
-   * @returns 标记前的快照，无行返回 null
+   *
+   * 为什么是批量：设备活性 cron 原先逐设备 findOne + save（+ 逐设备缓存双写），
+   * 语句数随设备数线性增长；批量腿按 `device_id IN (...)` 一次落库。
+   * @returns 实际被标记的行数（无行/并发删掉的不计数）
    */
-  markDeviceStale: (deviceId: string) => Promise<IIdentityDeviceRow | null>
+  markDeviceStaleByIds: (deviceIds: string[]) => Promise<number>
   updateDeviceActive: (deviceId: string, active: boolean, em?: EntityManager) => Promise<boolean>
+  /**
+   * 批量启用/停用设备（设备活性 cron）。
+   * @returns 实际更新行数
+   */
+  updateDeviceActiveByIds: (deviceIds: string[], active: boolean) => Promise<number>
 }

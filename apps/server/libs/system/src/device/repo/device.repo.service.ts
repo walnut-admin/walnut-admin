@@ -8,8 +8,29 @@ import { WalnutAdminExceptionNotFound } from '@walnut-server/exceptions'
 import { SharedIpService } from '@walnut-server/ip'
 import { SharedLocationDTO } from '@walnut-server/list'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import { DataSource } from 'typeorm'
+import { chunk } from 'lodash'
+import { DataSource, In } from 'typeorm'
 import { SysDeviceEntity } from '../entity/device.entity'
+
+/**
+ * 批量写 `IN (...)` 的分块大小。
+ *
+ * 判据：PG 绑定参数上限 65535，500 个 device_id / 语句留足余量；单条 UPDATE 覆盖的行
+ * 越少，锁持有时间与回滚代价越可控（cron 无外层事务，逐块提交）。
+ */
+const DEVICE_ID_CHUNK_SIZE = 500
+
+/**
+ * 设备缓存双写只需要这几列（与 `AppTechCacheDeviceService.setSysDeviceCache` 的入参同形）。
+ * 批量腿按块回读这几列，而不是把整行（含 ip/location 历史 jsonb）搬回来。
+ */
+export interface IDeviceCacheRow {
+  deviceId: string
+  locked: boolean
+  banned: boolean
+  active: boolean
+  ip: string | null
+}
 
 /**
  * B6 迁移：Mongo model → PG 命名连接 DataSource。全部查询按**业务键 device_id**走
@@ -36,6 +57,68 @@ export class SysDeviceRepositoryService {
    */
   async getAllActiveDevices() {
     return this.getRepository().find({ where: { active: true } })
+  }
+
+  /**
+   * @description 批量启用/停用设备（设备活性 cron 的批量腿）
+   *
+   * 旧实现逐设备 `findDeviceByDeviceIdAndUpdate`（findOne + save = 2N 条语句）；
+   * 这里按 `device_id IN (...)` 一块一条 UPDATE（±1 条回读，见 `bulkUpdateDeviceStatus`）。
+   *
+   * @returns 落库后的缓存源列（调用方按需做缓存双写）
+   */
+  async updateActiveByIds(deviceIds: string[], active: boolean): Promise<IDeviceCacheRow[]> {
+    return this.bulkUpdateDeviceStatus(deviceIds, { active })
+  }
+
+  /**
+   * @description 批量标记设备 stale（设备活性 cron 的批量腿，拍板-5：不删行）
+   *
+   * 语义与单条 `markDeviceStale` 完全一致（`stale = true` + `active = false`），
+   * 只是把「逐设备 findOne + save」换成「一块一条 UPDATE」。
+   *
+   * @returns 落库后的缓存源列（只包含确实存在的行 —— 与单条版返回快照/ null 同源）
+   */
+  async markDeviceStaleByIds(deviceIds: string[]): Promise<IDeviceCacheRow[]> {
+    return this.bulkUpdateDeviceStatus(deviceIds, { stale: true, active: false })
+  }
+
+  /**
+   * @description 批量写设备状态列 + 回读缓存源列
+   *
+   * 每块固定 2 条语句（UPDATE + SELECT），与设备数无关；回读是因为 `setSysDeviceCache`
+   * 要的是**落库后**的 locked / banned / active / ip（UPDATE ... RETURNING 的 raw 行是
+   * snake_case，跳过实体映射容易漂移，回读更稳）。
+   */
+  private async bulkUpdateDeviceStatus(
+    deviceIds: string[],
+    patch: Pick<Partial<SysDeviceEntity>, 'active' | 'stale'>,
+  ): Promise<IDeviceCacheRow[]> {
+    if (deviceIds.length === 0) {
+      return []
+    }
+
+    const repository = this.getRepository()
+    const rows: IDeviceCacheRow[] = []
+
+    for (const idChunk of chunk(deviceIds, DEVICE_ID_CHUNK_SIZE)) {
+      // @UpdateDateColumn 由 TypeORM 的 update builder 自动补（与 save 一致：updated_at 推新，
+      // 90 天留存清理的活动锚点不受影响）
+      await repository
+        .createQueryBuilder()
+        .update(SysDeviceEntity)
+        .set(patch)
+        .where('device_id IN (:...deviceIds)', { deviceIds: idChunk })
+        .execute()
+
+      const updated = await repository.find({
+        where: { deviceId: In(idChunk) },
+        select: { deviceId: true, locked: true, banned: true, active: true, ip: true },
+      })
+      rows.push(...updated)
+    }
+
+    return rows
   }
 
   /**
