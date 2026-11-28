@@ -37,9 +37,15 @@ export interface AxiosTransformers<T = any> {
  */
 export type BaseResponse<T = any> = ResponseBase<T>
 
-// Augment AxiosRequestConfig with custom adapter config properties
+// Augment AxiosRequestConfig with custom adapter config properties.
+// axios 1.21 起第二个泛型是 **params 类型**（`AxiosRequestConfig<D, P>`），不再是响应类型，
+// 声明合并要求类型参数名逐字一致（否则 TS2428）。`_autoDecryptResponseData` 因此退回
+// `string[]` —— 旧写法 `keyof R & string` 在 axios 1.16（config 只有 D 一个泛型）下实际也
+// 恒等于 `string`，这里是保持既有语义而不是放宽约束。
 declare module 'axios' {
-  interface AxiosRequestConfig<D = any, R = any> {
+  // P 只用于「参数名与 axios 逐字一致」的声明合并，接口体里不需要引用它。
+  // eslint-disable-next-line unused-imports/no-unused-vars
+  interface AxiosRequestConfig<D = any, P = any> {
     _carryToken?: boolean
     _timestamp?: boolean
     _cache?: boolean
@@ -49,7 +55,7 @@ declare module 'axios' {
     _mergeRequest?: boolean
     _cancelOnRouteChange?: boolean
     _requestId?: string
-    _autoDecryptResponseData?: (keyof R & string)[]
+    _autoDecryptResponseData?: string[]
     _autoEncryptRequestData?: (keyof D & string)[]
     _encrypted?: boolean
     _plainData?: any

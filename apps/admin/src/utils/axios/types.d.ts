@@ -14,7 +14,10 @@ export interface IAppResponseError extends Error {
 }
 
 declare module 'axios' {
-  interface AxiosRequestConfig<D = any, R = any> {
+  // axios 1.21 起第二个泛型是 params 类型（<D, P>），声明合并要求与 axios 逐字一致（否则 TS2428）。
+  // `_autoDecryptResponseData` 退回 `string[]`：旧写法 `keyof R & string` 在 axios 1.16（config 只有 D）
+  // 下实际恒等于 string，这里保持既有语义。与 @walnut/http 的同名扩充重复，收敛到一处另立批次。
+  interface AxiosRequestConfig<D = any, P = any> {
     _carryToken?: boolean
     _timestamp?: boolean
     _cache?: boolean
@@ -24,7 +27,7 @@ declare module 'axios' {
     _mergeRequest?: boolean
     _cancelOnRouteChange?: boolean
     _requestId?: string
-    _autoDecryptResponseData?: (keyof R & string)[]
+    _autoDecryptResponseData?: string[]
     _autoEncryptRequestData?: (keyof D & string)[]
     _encrypted?: boolean
     _plainData?: any

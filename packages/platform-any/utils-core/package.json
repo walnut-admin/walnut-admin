@@ -1,6 +1,7 @@
 {
   "name": "@walnut/utils",
   "version": "0.1.24",
+  "private": true,
   "description": "两端同源的纯函数只有两件：sign-raw（请求签名原文，前后端逐字节一致）+ object-paths（嵌套对象 ↔ 扁平 path）；其余工具后端 0 消费，在 @walnut/client",
   "license": "MIT",
   "type": "module",
