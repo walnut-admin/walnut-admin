@@ -76,7 +76,7 @@ export class SysDeletedBasicRepository extends WalnutAdminCommonPgBaseRepository
     return value
   }
 
-  public async list<T>(
+  public override async list<T>(
     params: IWalnutAdminRequestList<T>,
     _customize?: (qb: SelectQueryBuilder<SysDeletedEntity>) => void,
     em?: EntityManager,

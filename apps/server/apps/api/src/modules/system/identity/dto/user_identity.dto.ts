@@ -38,7 +38,7 @@ export class SysUserIdentityListItemDTO extends RealPickType(SysUserIdentityDTO,
   @Expose()
   @ApiProperty({ type: String })
   @WalnutAdminDecoratorValidatorUuid()
-  userId: string
+  override userId: string
 
   // PG 主键 id（uuid，phase2 4.10）：实体是 POJO 无元数据、SysUserIdentityDTO 链上无 id
   // 声明 —— 在 wire 行 DTO 头部补声明（@Expose 供响应序列化，缺了它响应不带 id；

@@ -41,7 +41,7 @@ export class AppMonitorUserBasicRepository extends WalnutAdminCommonPgBaseReposi
     super(AppMonitorUserEntity, WalnutModelName.APP_MONITOR_USER, dataSource)
   }
 
-  public async list<T>(
+  public override async list<T>(
     params: IWalnutAdminRequestList<T>,
     _customize?: (qb: SelectQueryBuilder<AppMonitorUserEntity>) => void,
     em?: EntityManager,

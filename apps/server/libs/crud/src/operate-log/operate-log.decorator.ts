@@ -92,7 +92,10 @@ export class WalnutAdminInterceptorRequestOperateLog implements NestInterceptor 
     const className = context.getClass().name
     const handlerName = context.getHandler().name
 
-    const insertToLogOperate = async (resData: IWalnutAdminResponseBase, success: boolean) => {
+    const insertToLogOperate = async (
+      resData: IWalnutAdminResponseBase,
+      success: boolean,
+    ): Promise<void> => {
       try {
         const durationMs = Date.now() - now
 
@@ -188,8 +191,6 @@ export class WalnutAdminInterceptorRequestOperateLog implements NestInterceptor 
             )
           }
         }
-
-        return operateLog
       } catch (error) {
         this.logger.error(error)
       }

@@ -12,7 +12,7 @@ import { AliyunSmsService } from './aliyun/aliyun.sms.service'
 
 @Processor(WalnutAdminConstAppQueue.PHONE)
 export class AppSmsProcessor extends WalnutAdminCommonBasicProcessor {
-  protected readonly logger = new Logger(this.constructor.name)
+  protected override readonly logger = new Logger(this.constructor.name)
 
   constructor(
     private readonly aliyunSmsService: AliyunSmsService,

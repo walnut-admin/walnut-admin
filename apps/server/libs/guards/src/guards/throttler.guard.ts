@@ -20,7 +20,7 @@ export function WalnutAdminDecoratorThrottle(service: Type<IWalnutAdminThrottleC
 @Injectable()
 export class WalnutAdminGuardThrottler extends ThrottlerGuard {
   // @nestjs/throttler 6.7 起基类声明 protected logger（Nest 12 类型检查要求可见性一致）
-  protected readonly logger = new Logger(WalnutAdminGuardThrottler.name)
+  protected override readonly logger = new Logger(WalnutAdminGuardThrottler.name)
 
   constructor(
     options: ThrottlerModuleOptions,
@@ -31,11 +31,11 @@ export class WalnutAdminGuardThrottler extends ThrottlerGuard {
     super(options, storageService, reflector)
   }
 
-  protected async getTracker(req: IWalnutAdminExpressRequest): Promise<string> {
+  protected override async getTracker(req: IWalnutAdminExpressRequest): Promise<string> {
     return req.realIp
   }
 
-  async handleRequest(requestProps: ThrottlerRequest) {
+  override async handleRequest(requestProps: ThrottlerRequest) {
     const { context } = requestProps
 
     // P1-10 修复（2026-10-28）：Throttler 6.x 的 blockDuration 在 canActivate 里默认取

@@ -24,7 +24,7 @@ export class OAuthGiteeGuard extends WalnutAdminGuardAuth(
    * Redis DEL 一次性消费（防重放/登录 CSRF）。失败走同一受控 40000 壳，
    * 不进入外部 token 交换。
    */
-  async canActivate(context: ExecutionContext): Promise<boolean> {
+  override async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
     const code = (req.query as { code?: unknown } | undefined)?.code
 

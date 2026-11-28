@@ -45,7 +45,7 @@ export class SysLangBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
    * process = finished / total * 100，与 Mongo 版 $multiply($divide) 同式：无兜底，
    * 零 locale 的 lang 会像 Mongo 版一样抛错（$divide by zero / PG division by zero）。
    */
-  public async list<T>(
+  public override async list<T>(
     params: IWalnutAdminRequestList<T>,
     _customize?: (qb: SelectQueryBuilder<SysLangEntity>) => void,
     em?: EntityManager,

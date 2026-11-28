@@ -12,7 +12,7 @@ import { I18nService } from 'nestjs-i18n'
 
 @Processor(WalnutAdminConstAppQueue.EMAIL)
 export class AppMailerProcessor extends WalnutAdminCommonBasicProcessor {
-  protected readonly logger = new Logger(AppMailerProcessor.name)
+  protected override readonly logger = new Logger(AppMailerProcessor.name)
 
   constructor(
     private readonly mailerService: MailerService,

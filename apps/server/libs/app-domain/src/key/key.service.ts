@@ -106,6 +106,10 @@ export class AppKeyService implements IWalnutAdminKeyStore {
 
       return newKey
     }
+
+    // JWT_AT / JWT_RT 不由本方法签发（P2-6：init 的 DTO 校验已拒绝 JWT_AT）；
+    // 未命中即无 key 可返回，与 Mongo 版推断行为一致
+    return undefined
   }
 
   /**

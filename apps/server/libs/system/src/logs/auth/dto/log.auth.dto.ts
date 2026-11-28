@@ -173,7 +173,7 @@ class SysLogAuthDTOSafeRequest extends RealPartialType(
       required: false,
     },
   })
-  authenticatedAt: Date
+  override authenticatedAt: Date
 }
 
 // list

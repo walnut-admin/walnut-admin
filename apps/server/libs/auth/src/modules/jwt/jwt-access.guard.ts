@@ -34,7 +34,7 @@ export class JwtAccessGuard extends AuthGuard(WalnutAdminConstAppAuthStrategy.JW
     super()
   }
 
-  canActivate(
+  override canActivate(
     context: ExecutionContext,
   ): boolean | Promise<boolean> | import('rxjs').Observable<boolean> {
     // Used for public api which do not need auth
@@ -52,7 +52,12 @@ export class JwtAccessGuard extends AuthGuard(WalnutAdminConstAppAuthStrategy.JW
     return super.canActivate(context)
   }
 
-  handleRequest<TUser>(err: any, user: TUser, _info: any, context: ExecutionContext): TUser | null {
+  override handleRequest<TUser>(
+    err: any,
+    user: TUser,
+    _info: any,
+    context: ExecutionContext,
+  ): TUser | null {
     //  Check if the route is marked as optional
     const isOptional = this.reflector.getAllAndOverride<boolean>(
       WalnutAdminConstDecoratorJwtOptionalKey,

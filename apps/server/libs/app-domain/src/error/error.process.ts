@@ -9,7 +9,7 @@ import { AppErrorService } from './error.service'
 
 @Processor(WalnutAdminConstAppQueue.ERROR)
 export class AppErrorProcessor extends WalnutAdminCommonBasicProcessor {
-  protected readonly logger = new Logger(this.constructor.name)
+  protected override readonly logger = new Logger(this.constructor.name)
 
   constructor(private readonly appErrorService: AppErrorService) {
     super()

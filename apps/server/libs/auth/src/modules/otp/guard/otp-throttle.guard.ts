@@ -17,7 +17,7 @@ import { OTP_THROTTLE_SERVICE_KEY } from './otp-throttle.const'
 @Injectable()
 export class OtpThrottleGuard extends ThrottlerGuard {
   // @nestjs/throttler 6.7 起基类声明 protected logger（Nest 12 类型检查要求可见性一致）
-  protected readonly logger = new Logger(OtpThrottleGuard.name)
+  protected override readonly logger = new Logger(OtpThrottleGuard.name)
 
   constructor(
     options: ThrottlerModuleOptions,
@@ -28,7 +28,7 @@ export class OtpThrottleGuard extends ThrottlerGuard {
     super(options, storageService, reflector)
   }
 
-  protected async getTracker(req: IWalnutAdminExpressRequest): Promise<string> {
+  protected override async getTracker(req: IWalnutAdminExpressRequest): Promise<string> {
     // Use identifier (email/phone) + IP as tracker
     const body = req.body as { identifier?: string } | undefined
     const identifier = body?.identifier
@@ -36,7 +36,7 @@ export class OtpThrottleGuard extends ThrottlerGuard {
     return identifier !== undefined && identifier !== '' ? `${identifier}:${ip}` : ip
   }
 
-  async handleRequest(requestProps: ThrottlerRequest) {
+  override async handleRequest(requestProps: ThrottlerRequest) {
     const { context } = requestProps
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
 

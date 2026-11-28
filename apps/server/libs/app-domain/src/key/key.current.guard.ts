@@ -24,7 +24,7 @@ export class AppKeyCurrentGuard extends WalnutAdminGuardPermission implements Ca
     super(reflector, cachePermissionsService)
   }
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
+  override async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
 
     if (request.params?.type !== AppKeyTypeConst.RSA_PAIR) {

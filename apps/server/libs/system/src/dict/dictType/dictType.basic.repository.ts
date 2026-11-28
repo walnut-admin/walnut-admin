@@ -38,7 +38,7 @@ export class SysDictTypeBasicRepository extends WalnutAdminCommonPgBaseRepositor
    * @description Base list（附 dict data 计数）。customize 钩子占位以保持与基类签名
    * 兼容（计数在覆写内以子查询实现，本 repo 无 JOIN 改写需求），传入即忽略。
    */
-  public async list<T>(
+  public override async list<T>(
     params: IWalnutAdminRequestList<T>,
     _customize?: (qb: SelectQueryBuilder<SysDictTypeEntity>) => void,
     em?: EntityManager,

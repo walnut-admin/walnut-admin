@@ -11,7 +11,7 @@ export class SocketIoAdapter extends IoAdapter {
     super(app)
   }
 
-  createIOServer(port: number, options?: ServerOptions): Server {
+  override createIOServer(port: number, options?: ServerOptions): Server {
     port = this.configService.get<number>('socket.port')!
     const path = this.configService.get<string>('socket.path')!
     const origins = this.configService.get<string>('socket.origin')!

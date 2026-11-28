@@ -16,7 +16,7 @@ export class JwtRefreshGuard extends AuthGuard(WalnutAdminConstAppAuthStrategy.J
     })
   }
 
-  async canActivate(context: ExecutionContext) {
+  override async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
 
     // 查无或已撤销（revoke-and-insert 轮换后的旧行）→ 40102：重放/错峰迟到请求在
@@ -32,7 +32,7 @@ export class JwtRefreshGuard extends AuthGuard(WalnutAdminConstAppAuthStrategy.J
   }
 
   // logic below will not excute, cause `ignoreExpiration` set to true
-  handleRequest<TUser>(err: any, payload: TUser, _info: any): TUser {
+  override handleRequest<TUser>(err: any, payload: TUser, _info: any): TUser {
     // You can throw an exception based on either "info" or "err" arguments
     if (!isNil(err) || isNil(payload) || payload === false) {
       throw new WalnutAdminExceptionRefreshTokenExpired()

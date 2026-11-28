@@ -34,14 +34,14 @@ class WalnutAdminDecoratorCacheInterceptor extends CacheInterceptor {
   private readonly logger = new Logger(WalnutAdminDecoratorCacheInterceptor.name)
 
   constructor(
-    @Inject(CACHE_MANAGER) readonly cacheManager: Cache,
-    protected readonly reflector: Reflector,
+    @Inject(CACHE_MANAGER) override readonly cacheManager: Cache,
+    protected override readonly reflector: Reflector,
     readonly appCacheService: AppTechCacheService,
   ) {
     super(cacheManager, reflector)
   }
 
-  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<any>> {
+  override async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<any>> {
     const cacheKey = this.reflector.get<IWalnutAdminConstAppCacheKeys>(
       CACHE_KEY_METADATA,
       context.getHandler(),

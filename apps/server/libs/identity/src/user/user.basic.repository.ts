@@ -60,7 +60,7 @@ export class SysUserBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
     super(SysUserEntity, WalnutModelName.SYS_USER, dataSource)
   }
 
-  public async create(
+  public override async create(
     dto: Partial<SysUserEntity> & { roles?: string[] },
     em?: EntityManager,
   ): Promise<ISysUserWithRoles> {
@@ -74,7 +74,7 @@ export class SysUserBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
     return Object.assign(created, { roles: finalRoles })
   }
 
-  public async update(
+  public override async update(
     id: string,
     dto: Partial<SysUserEntity> & { roles?: string[] },
     em?: EntityManager,
@@ -106,7 +106,7 @@ export class SysUserBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
    * @description Base list（附 sys_user_role 计数子查询）。customize 钩子占位以保持与
    * 基类签名兼容（计数在覆写内实现），传入即忽略。
    */
-  public async list<T>(
+  public override async list<T>(
     params: IWalnutAdminRequestList<T>,
     _customize?: (qb: SelectQueryBuilder<SysUserEntity>) => void,
     em?: EntityManager,
@@ -253,7 +253,7 @@ export class SysUserBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
    * 外围快照之前失败，不能把安全性隐式寄托在 `@WalnutTx` 的回滚上（缺事务调用的
    * 场景会留下不属于当前用户的外围快照）。
    */
-  public async deleteSoftById(
+  public override async deleteSoftById(
     id: string,
     userId: string,
     em?: EntityManager,

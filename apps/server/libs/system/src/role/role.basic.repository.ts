@@ -45,7 +45,7 @@ export class SysRoleBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
     super(SysRoleEntity, WalnutModelName.SYS_ROLE, dataSource)
   }
 
-  public async create(
+  public override async create(
     dto: Partial<SysRoleEntity> & { menus?: string[]; deptIds?: string[] },
     em?: EntityManager,
   ): Promise<SysRoleEntity & { menus: string[]; deptIds: string[] }> {
@@ -58,7 +58,7 @@ export class SysRoleBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
     return Object.assign(created, { menus: menus ?? [], deptIds: deptIds ?? [] })
   }
 
-  public async update(
+  public override async update(
     id: string,
     dto: Partial<SysRoleEntity> & { menus?: string[]; deptIds?: string[] },
     em?: EntityManager,
@@ -84,7 +84,7 @@ export class SysRoleBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
    * @description Base list（附 sys_user_role 计数）。customize 钩子占位以保持与基类签名
    * 兼容（计数在覆写内以子查询实现），传入即忽略。
    */
-  public async list<T>(
+  public override async list<T>(
     params: IWalnutAdminRequestList<T>,
     _customize?: (qb: SelectQueryBuilder<SysRoleEntity>) => void,
     em?: EntityManager,
