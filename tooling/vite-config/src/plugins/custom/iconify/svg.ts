@@ -12,7 +12,9 @@ export async function buildCustomSvgObject(customPrefix: string, whiteList?: str
 
   const icons: Record<string, { body: string }> = {}
 
-  iconSet.forEach((name) => {
+  // 用同步版 forEachSync：异步的 forEach 返回 Promise，不 await 会拿到未完成的 icons
+  //（当前回调恰好是同步的所以侥幸正确，回调一旦改成 async 就静默丢图标）
+  iconSet.forEachSync((name) => {
     if (whiteList && !whiteList.includes(name)) return
 
     const svg = iconSet.toSVG(name)

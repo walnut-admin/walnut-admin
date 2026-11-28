@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import {
+  flattenDiagnosticMessageText,
   parseConfigFileTextToJson,
   parseJsonConfigFileContent,
   readConfigFile,
@@ -120,7 +121,9 @@ function norm(p: string, cwd: string): string {
  */
 export function readTurboJson(file: string): Record<string, unknown> {
   const { config, error } = parseConfigFileTextToJson(file, readFileSync(file, 'utf8'))
-  if (error) throw new Error(`${file} 解析失败：${error.messageText}`)
+  // messageText 可能是 DiagnosticMessageChain（多级链），直接插值会打成 [object Object]
+  if (error)
+    throw new Error(`${file} 解析失败：${flattenDiagnosticMessageText(error.messageText, '\n')}`)
   return config as Record<string, unknown>
 }
 
