@@ -1,5 +1,5 @@
 /* eslint-disable no-restricted-syntax -- 在线监控的系统通道：state/心跳/force-quit 走 socket 与守卫旁路（无 ALS 上下文），按 visitorId/deviceId 记账；面向管理端的 list/read 走 AppMonitorUserBasicRepository（已注入数据权限）。 */
-import type { IIdentityMonitorRepository } from '@walnut-server/identity'
+import type { IIdentityMonitorRepository, IIdentityMonitorUserRow } from '@walnut-server/identity'
 import type { IWalnutAdminSystemMonitorActiveUserReader } from '@walnut-server/system'
 import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
@@ -144,7 +144,14 @@ export class AppMonitorUserRepositoryService
         return null
       }
 
-      const snapshot = { ...target }
+      // remove() 会就地清空被删实体（生成列/主键被重置），删除前按端口行形状
+      // 显式快照（类实例展开会丢原型，且端口消费者只读这四个字段）
+      const snapshot: IIdentityMonitorUserRow = {
+        visitorId: target.visitorId,
+        auth: target.auth,
+        left: target.left,
+        lastActiveAt: target.lastActiveAt,
+      }
       await repository.remove(target)
       return snapshot
     })

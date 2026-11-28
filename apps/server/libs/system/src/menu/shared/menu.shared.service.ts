@@ -264,10 +264,8 @@ export class SysMenuSharedService {
 
         return {
           ...n,
-          meta: {
-            ...n.meta,
-            ...pick(n, ['title', 'type', 'icon']),
-          },
+          // meta 是 DTO 类实例：合并到新的纯对象目标上（展开类实例会丢原型）
+          meta: Object.assign({}, n.meta, pick(n, ['title', 'type', 'icon'])),
         }
       },
       { id: 'id' },
@@ -283,10 +281,8 @@ export class SysMenuSharedService {
       .sort((a, b) => b.meta?.order - a.meta?.order)
       .map((i) => ({
         ...i,
-        meta: {
-          ...i.meta,
-          ...pick(i, ['title', 'type', 'icon']),
-        },
+        // meta 是 DTO 类实例：合并到新的纯对象目标上（展开类实例会丢原型）
+        meta: Object.assign({}, i.meta, pick(i, ['title', 'type', 'icon'])),
       }))
   }
 

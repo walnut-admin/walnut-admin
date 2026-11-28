@@ -51,14 +51,16 @@ export class SysUserIdentityController {
   })
   async list(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
-    @Body() dto: SysUserIdentityListDTO,
+    // 保留 @Body 参数只为走全局 ValidationPipe 的白名单（空 DTO：带任何键即 40099）
+    @Body() _dto: SysUserIdentityListDTO,
   ) {
     // F-03（2026-10-30）：行实体无 @Expose，直返曾被全局 ClassSerializer（excludeExtraneousValues）
     // 在出站剥成 `[{}]`。plainToInstance 挂专用 list DTO 的 Expose 元数据（AppMonitorUserController.list
     // 同款手法），行 = RealPickType 安全字段子集 —— value（AES 密文）/ valueHash（HMAC 查找键）不进 wire。
+    // 该端点不分页/不过滤，service 只消费 userId（不再把空 DTO 展开进入参）。
     return plainToInstance(
       SysUserIdentityListResponseDTO,
-      await this.userIdentityService.list({ ...dto, userId: user.userId }),
+      await this.userIdentityService.list(user.userId),
     )
   }
 

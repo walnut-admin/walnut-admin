@@ -99,8 +99,10 @@ export class SysDeletedBasicRepository extends WalnutAdminCommonPgBaseRepository
           qb,
           'entity',
           buildPgListQueryOptionsFromQb<T>(qb, {
-            ...params,
+            // 显式搬运 list 入参（类实例展开会丢原型）：filters 摘掉 content 旁路键，其余原样
             filters: omitFilters(params.filters, ['content']),
+            page: params.page,
+            sort: params.sort,
           }),
         )
 

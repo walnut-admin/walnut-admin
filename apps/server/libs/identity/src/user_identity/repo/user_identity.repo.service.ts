@@ -151,8 +151,23 @@ export class SysUserIdentityRepositoryService {
       return null
     }
 
-    // remove() 会就地清空生成列，返回删除前快照
-    const snapshot: SysUserIdentityEntity = { ...target }
+    // remove() 会就地清空生成列，返回删除前快照（逐字段显式拷贝：类实例展开会丢原型）
+    const snapshot: SysUserIdentityEntity = {
+      id: target.id,
+      userId: target.userId,
+      type: target.type,
+      purpose: target.purpose,
+      value: target.value,
+      valueHash: target.valueHash,
+      maskedValue: target.maskedValue,
+      verified: target.verified,
+      verifiedAt: target.verifiedAt,
+      isPrimary: target.isPrimary,
+      status: target.status,
+      metadata: target.metadata,
+      createdAt: target.createdAt,
+      updatedAt: target.updatedAt,
+    }
     await repository.remove(target)
     return snapshot
   }

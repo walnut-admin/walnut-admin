@@ -196,8 +196,15 @@ export class SysDeviceDTOSafe extends SysDeviceDTO {
  * 出参组装回 Mongo 版的嵌套对象形态（前端无感，menu meta 拍平组装的同款手法）。
  */
 export function assembleSysDevice(entity: SysDeviceEntity) {
+  // 显式组装出参（类实例展开会丢原型）：平铺列原样带出，sr/vp/geoLocation 由拍平列还原
   return {
-    ...entity,
+    id: entity.id,
+    deviceName: entity.deviceName,
+    deviceId: entity.deviceId,
+    deviceInfo: entity.deviceInfo,
+    hardwareInfo: entity.hardwareInfo,
+    locationInfo: entity.locationInfo,
+    locationHistory: entity.locationHistory,
     sr:
       entity.srHeight === null && entity.srWidth === null
         ? undefined
@@ -206,10 +213,20 @@ export function assembleSysDevice(entity: SysDeviceEntity) {
       entity.vpHeight === null && entity.vpWidth === null
         ? undefined
         : { height: entity.vpHeight, width: entity.vpWidth },
+    ip: entity.ip,
+    ipHistory: entity.ipHistory,
+    active: entity.active,
+    locked: entity.locked,
+    banned: entity.banned,
+    private: entity.private,
+    stale: entity.stale,
     geoLocation:
       entity.geoLongitude === null && entity.geoLatitude === null
         ? undefined
         : { type: 'Point', coordinates: [entity.geoLongitude, entity.geoLatitude] },
+    riskScore: entity.riskScore,
+    createdAt: entity.createdAt,
+    updatedAt: entity.updatedAt,
   }
 }
 

@@ -188,7 +188,15 @@ export class SharedAreaService {
     if (code.length === 2) {
       const level1 = await this.getSameLevelByCodeWithCache(code)
       // Still return `isLeaf: true` here, since only provinces exist, maxDepth = 0
-      return level1.map((i) => ({ ...i, depth: 0, isLeaf: true }))
+      // （显式拷贝列字段：类实例展开会丢原型）
+      return level1.map((i) => ({
+        id: i.id,
+        code: i.code,
+        name: i.name,
+        pcode: i.pcode,
+        depth: 0,
+        isLeaf: true,
+      }))
     }
 
     const levelsCollected: SharedAreaEntity[][] = [] // Stores same-level areas for each level (from target upward)
@@ -263,7 +271,13 @@ export class SharedAreaService {
         uniqueMap.set(node.code, node)
       } else {
         // Merge existing node with new node (new node fields override existing ones)
-        uniqueMap.set(node.code, { ...uniqueMap.get(node.code)!, ...node })
+        // （显式拷贝列字段：类实例展开会丢原型；depth/isLeaf 由下游 buildAreaResponseTree 重算）
+        uniqueMap.set(node.code, {
+          id: node.id,
+          code: node.code,
+          name: node.name,
+          pcode: node.pcode,
+        })
       }
     }
 

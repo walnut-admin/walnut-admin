@@ -60,7 +60,32 @@ export class SysDeviceRepositoryService {
       return null
     }
 
-    const snapshot = { ...target }
+    // 标记前快照（逐字段显式拷贝：类实例展开会丢原型）
+    const snapshot = {
+      id: target.id,
+      deviceName: target.deviceName,
+      deviceId: target.deviceId,
+      deviceInfo: target.deviceInfo,
+      hardwareInfo: target.hardwareInfo,
+      locationInfo: target.locationInfo,
+      locationHistory: target.locationHistory,
+      srHeight: target.srHeight,
+      srWidth: target.srWidth,
+      vpHeight: target.vpHeight,
+      vpWidth: target.vpWidth,
+      ip: target.ip,
+      ipHistory: target.ipHistory,
+      active: target.active,
+      locked: target.locked,
+      banned: target.banned,
+      private: target.private,
+      stale: target.stale,
+      geoLongitude: target.geoLongitude,
+      geoLatitude: target.geoLatitude,
+      riskScore: target.riskScore,
+      createdAt: target.createdAt,
+      updatedAt: target.updatedAt,
+    }
 
     target.stale = true
     target.active = false

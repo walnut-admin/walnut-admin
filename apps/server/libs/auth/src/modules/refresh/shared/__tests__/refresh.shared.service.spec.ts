@@ -109,7 +109,8 @@ class FakeRefreshRepo {
     if (this.createError !== undefined) {
       throw this.createError
     }
-    return { ...activeToken(), ...data }
+    // activeToken() 每次返回新对象，直接把补丁合并进这份新对象（类实例展开会丢原型）
+    return Object.assign(activeToken(), data)
   }
 }
 

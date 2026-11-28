@@ -64,10 +64,23 @@ export class AppKeyService implements IWalnutAdminKeyStore {
       this.logger.log(`type: ${type} new key generated ${newKey.key}`)
 
       // P0-6 纵深防御：返回副本显式剔除私钥（DB 实体保留全量 meta 供服务端解密），
-      // 不把「响应无私钥」单点押在全局序列化策略上
-      const publicMeta: Record<string, unknown> = { ...newKey.meta }
+      // 不把「响应无私钥」单点押在全局序列化策略上。逐字段构造纯数据副本 ——
+      // 类实例展开会丢原型，返回的应是「同字段的数据对象」而不是伪装成实体的对象。
+      const publicMeta = { ...newKey.meta }
       delete publicMeta.privateKeyPem
-      return { ...newKey, meta: publicMeta }
+      return {
+        id: newKey.id,
+        key: newKey.key,
+        type: newKey.type,
+        version: newKey.version,
+        status: newKey.status,
+        validStart: newKey.validStart,
+        validEnd: newKey.validEnd,
+        rotateAfter: newKey.rotateAfter,
+        meta: publicMeta,
+        createdAt: newKey.createdAt,
+        updatedAt: newKey.updatedAt,
+      }
     }
 
     if (type === AppKeyTypeConst.AES_KEY_URL) {

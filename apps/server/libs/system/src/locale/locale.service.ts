@@ -84,7 +84,8 @@ export class SysLocaleService {
     for (const i of payload) {
       const target = await this.localeBasicRepo.updateByField(
         { key: i.oldKey, langId: i.langId },
-        { ...i },
+        // 只把实体列写回（显式映射：类实例展开会丢原型；oldKey 只用于定位，不是列）
+        { langId: i.langId, key: i.key, value: i.value },
         em,
       )
       res.push(target)
@@ -125,7 +126,13 @@ export class SysLocaleService {
     const langId = getFilterValue(params.filters, 'langId')
 
     return this.localeRepoService.aggregateList(
-      { ...params, filters: omitFilters(params.filters, ['value', 'langId']) },
+      // 显式搬运 list 入参（类实例展开会丢原型）：value/langId 从 filters 摘出，
+      // 其余槽位原样透传
+      {
+        page: params.page,
+        sort: params.sort,
+        filters: omitFilters(params.filters, ['value', 'langId']),
+      },
       {
         value: typeof value === 'string' ? value : undefined,
         langId: typeof langId === 'string' ? langId : undefined,

@@ -140,7 +140,10 @@ export class SysDeviceService {
         vpHeight: payload.vp?.height ?? null,
         vpWidth: payload.vp?.width ?? null,
         deviceInfo: {
-          ...payload.deviceInfo,
+          // 逐字段合并 UA 结构化对象（DTO 类是数据载体，展开会丢原型）
+          netType: payload.deviceInfo?.netType,
+          platform: payload.deviceInfo?.platform,
+          isp: payload.deviceInfo?.isp,
           os: req.os,
           browser: req.browser,
           type: deviceType,
@@ -219,10 +222,11 @@ export class SysDeviceService {
         ? null
         : locationValue
 
-    const cleanParams = {
-      ...params,
+    // 构造同型 list 入参副本：只换 filters（Object.assign 保留 target 的 DTO 原型；
+    // 展开类实例会丢原型，也会让 filters 的 DTO 类型失去约束）
+    const cleanParams = Object.assign(new SysDeviceDTOListRequest(), params, {
       filters: omitFilters(params.filters, ['location']),
-    } as SysDeviceDTOListRequest
+    })
 
     if (location === null) {
       return this.deviceBasicRepo.list(cleanParams)

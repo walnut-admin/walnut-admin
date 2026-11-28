@@ -392,13 +392,40 @@ export function assembleSysMenuMeta(source: object): SysMenuMetaDTOBase {
  * 对齐 Mongo 版 `.toObject()` 的产出形态（meta 嵌套对象 + 顶层业务字段），供
  * plainToInstance 按名拷贝进 DTO。
  */
-export function assembleSysMenu<T extends SysMenuEntity>(
-  entity: T,
-): T & { meta: SysMenuMetaDTOBase } {
-  return Object.assign(
-    { ...entity },
-    { meta: assembleSysMenuMeta(entity as unknown as Record<string, unknown>) },
-  )
+export function assembleSysMenu(entity: SysMenuEntity): ISysMenuAssembled {
+  // 逐字段组装出参（类实例展开会丢原型）：拍平列原样带出 + 组装回的 meta 对象
+  return {
+    id: entity.id,
+    pid: entity.pid,
+    type: entity.type,
+    path: entity.path,
+    name: entity.name,
+    component: entity.component,
+    title: entity.title,
+    icon: entity.icon,
+    order: entity.order,
+    ternal: entity.ternal,
+    url: entity.url,
+    show: entity.show,
+    cache: entity.cache,
+    status: entity.status,
+    affix: entity.affix,
+    permission: entity.permission,
+    menuActiveName: entity.menuActiveName,
+    menuActiveSameTab: entity.menuActiveSameTab,
+    badge: entity.badge,
+    activeIcon: entity.activeIcon,
+    position: entity.position,
+    leaveTip: entity.leaveTip,
+    maskUrl: entity.maskUrl,
+    hijackRefresh: entity.hijackRefresh,
+    watermark: entity.watermark,
+    transition: entity.transition,
+    cacheKeyStrategy: entity.cacheKeyStrategy,
+    createdAt: entity.createdAt,
+    updatedAt: entity.updatedAt,
+    meta: assembleSysMenuMeta(entity),
+  }
 }
 
 /**

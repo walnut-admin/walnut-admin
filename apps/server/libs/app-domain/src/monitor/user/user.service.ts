@@ -192,7 +192,21 @@ export class AppMonitorUserService {
         ? await this.appMonitorUserRepoService.findUserBriefById(monitor.userId)
         : null
 
-    return { ...monitor, device, user }
+    // 出参组装：显式取行字段 + populate 结果（类实例展开会丢原型）。visitorId 是
+    // 请求面字段，响应面按 P0-2 刻意不回显，所以这里不拷。
+    return {
+      id: monitor.id,
+      userId: monitor.userId,
+      deviceId: monitor.deviceId,
+      auth: monitor.auth,
+      focus: monitor.focus,
+      left: monitor.left,
+      currentRouter: monitor.currentRouter,
+      firstVisitAt: monitor.firstVisitAt,
+      lastActiveAt: monitor.lastActiveAt,
+      device,
+      user,
+    }
   }
 
   /**

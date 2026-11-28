@@ -8,7 +8,6 @@ import { IIdentityOtpService, WALNUT_ADMIN_IDENTITY_OTP_SERVICE } from '../ident
 import {
   SysUserIdentityBindRequestDTO,
   SysUserIdentityCheckRequestDTO,
-  SysUserIdentityListDTO,
   SysUserIdentityStatusRequestDTO,
   SysUserIdentityUpdateDTO,
   SysUserIdentityVerifyRequestDTO,
@@ -37,9 +36,8 @@ export class SysUserIdentityService {
     private readonly otpService: IIdentityOtpService,
   ) {}
 
-  // List identities for a user
-  async list(dto: SysUserIdentityListDTO & { userId: string }, em?: EntityManager) {
-    const { userId } = dto
+  // List identities for a user（不分页/不过滤：入参只有 userId，不接收 DTO 实例）
+  async list(userId: string, em?: EntityManager) {
     const identities = await this.userIdentityRepoService.findByUserId(userId, em)
 
     return {

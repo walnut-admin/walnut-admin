@@ -163,6 +163,19 @@ export class AppMonitorUserController {
     // 清零分支仍照旧生效：登出后 user_id 清空）。
     const userId = await this.resolveVerifiedUserId(req)
 
-    return this.monitorUserService.updateState(deviceId, { ...data, userId }, ctx.em)
+    // 显式映射请求面字段（类实例展开会丢原型）：userId 只认验签 AT 的解析结果，
+    // 请求体里的同名值在这里被彻底丢弃。
+    return this.monitorUserService.updateState(
+      deviceId,
+      {
+        auth: data.auth,
+        focus: data.focus,
+        left: data.left,
+        currentRouter: data.currentRouter,
+        visitorId: data.visitorId,
+        userId,
+      },
+      ctx.em,
+    )
   }
 }
