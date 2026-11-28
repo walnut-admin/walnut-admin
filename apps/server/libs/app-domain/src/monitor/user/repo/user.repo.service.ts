@@ -2,6 +2,7 @@
 import type {
   IIdentityMonitorDeviceActivityRow,
   IIdentityMonitorRepository,
+  IIdentityMonitorUserRow,
 } from '@walnut-server/identity'
 import type { IWalnutAdminSystemMonitorActiveUserReader } from '@walnut-server/system'
 import type { EntityManager } from 'typeorm'
@@ -141,6 +142,44 @@ export class AppMonitorUserRepositoryService
     return this.withSystemManager(em, async (manager) =>
       manager.getRepository(AppMonitorUserEntity).findOne({ where: { deviceId } }),
     )
+  }
+
+  /**
+   * @description 按 deviceId 批量取 monitor 行的窄字段（用户设备列表的批量读腿，
+   * 2026-11-29）
+   *
+   * 旧实现逐设备 `findFirstByDeviceId`：app_monitor_user 在 RLS 表清单里，无 em 时
+   * 每条都要单独开一层 system 事务（BEGIN / set_config / SELECT / COMMIT）。这里固定
+   * 1 条 IN 读 + Map 索引。
+   *
+   * 语义与逐条版一致：不筛 left（对齐 `findOne` 任取一行）；同一 deviceId 多行时
+   * 先到先得（state 按 deviceId upsert，正常不会发生多行）；缺行不进 Map。空集直接
+   * 返回空 Map（`IN ()` 在 PG 是语法错误）。
+   */
+  async findFirstByDeviceIds(
+    deviceIds: string[],
+    em?: EntityManager,
+  ): Promise<Map<string, IIdentityMonitorUserRow>> {
+    if (deviceIds.length === 0) {
+      return new Map()
+    }
+
+    return this.withSystemManager(em, async (manager) => {
+      const rows = await manager.getRepository(AppMonitorUserEntity).find({
+        where: { deviceId: In(deviceIds) },
+        select: { deviceId: true, visitorId: true, auth: true, left: true, lastActiveAt: true },
+      })
+
+      // deviceId 列可空（松引用），但 IN 过滤后不可能为空；null 兜底成跳过
+      const byDeviceId = new Map<string, IIdentityMonitorUserRow>()
+      for (const row of rows) {
+        if (row.deviceId !== null && !byDeviceId.has(row.deviceId)) {
+          byDeviceId.set(row.deviceId, row)
+        }
+      }
+
+      return byDeviceId
+    })
   }
 
   /**

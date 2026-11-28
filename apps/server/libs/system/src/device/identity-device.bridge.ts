@@ -27,6 +27,13 @@ export class IdentityDeviceBridge implements IIdentityDeviceService {
     return this.repo.findDeviceByDeviceId(deviceId, em)
   }
 
+  async findDeviceByDeviceIds(
+    deviceIds: string[],
+    em?: EntityManager,
+  ): Promise<Map<string, IIdentityDeviceRow>> {
+    return this.repo.findDeviceByDeviceIds(deviceIds, em)
+  }
+
   async getDeviceNameByDeviceId(deviceId: string, em?: EntityManager): Promise<string> {
     return this.repo.getDeviceNameByDeviceId(deviceId, em)
   }

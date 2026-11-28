@@ -251,6 +251,28 @@ export class SysDeviceRepositoryService {
   }
 
   /**
+   * @description 按 deviceId 批量取设备行（用户设备列表的批量读腿）
+   *
+   * 旧实现逐设备 `findDeviceByDeviceId`（N 条点查，包在裸全量 `Promise.all` 里）；
+   * 这里一次 `device_id IN (...)` 读回、按业务键建 Map，语句数固定 1 条。
+   *
+   * 语义与逐条版一致：缺行不进 Map（调用方按 null 收敛）；重复 id 在 IN 里只命中
+   * 同一行，Map 天然收敛成一条（旧循环里每条也都拿到该行）。空集直接返回空 Map ——
+   * `IN ()` 在 PG 是语法错误，也没必要空跑一次往返。
+   */
+  async findDeviceByDeviceIds(deviceIds: string[], em?: EntityManager) {
+    if (deviceIds.length === 0) {
+      return new Map<string, SysDeviceEntity>()
+    }
+
+    const rows = await this.getRepository(em).find({
+      where: { deviceId: In(deviceIds) },
+    })
+
+    return new Map(rows.map((row) => [row.deviceId, row]))
+  }
+
+  /**
    * @description find device by device id and update
    * （Mongo 版 findOneAndUpdate + returnDocument: 'after' → 找到即赋值保存，返回更新后行）
    */

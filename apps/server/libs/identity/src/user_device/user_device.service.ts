@@ -35,37 +35,52 @@ export class SysUserDeviceService {
 
   /**
    * @description get current user device list
+   *
+   * 性能（2026-11-29 user_device 列表 N+1 治理）：旧实现每台设备 2 条点查
+   * （`findDeviceByDeviceId` + `findFirstByDeviceId`，后者仅在 device 命中时发），
+   * 包在裸全量 `Promise.all` 里 —— N 台设备 = N ~ 2N 条查询，设备多时会打爆连接池。
+   * 现在固定「1 条列表读 + 2 条批量读（设备 / monitor）」+ 内存装配。
    */
   async getCurrentUserDeviceList(userId: string, deviceId: string) {
     const list = await this.userDeviceRepo.findAllDevicesForCurrentUser(userId)
 
-    const res = await Promise.all(
-      list.map(async (item) => {
-        const device = await this.deviceService.findDeviceByDeviceId(item.deviceId)
-        const monitorUser = device
-          ? await this.monitorRepo.findFirstByDeviceId(item.deviceId)
-          : null
+    // 空集直接返回：旧实现对空数组的两个 Promise.all 本来就不发查询，这里提前返回
+    // 保证「0 设备 = 0 条批量读」（`IN ()` 在 PG 也是语法错误）
+    if (list.length === 0) {
+      return []
+    }
 
-        return { item, device, monitorUser }
-      }),
-    )
+    // 同一 deviceId 只取一次（uq_user_device 保证列表内本就不会重复，这里作防御）：
+    // 旧循环里重复项各自拿到同一行，Map 装配后出参仍逐项展开，语义不变
+    const deviceIds = [...new Set(list.map((item) => item.deviceId))]
 
-    const promises = await Promise.all(
-      res.map(async ({ item, device, monitorUser }) => ({
-        deviceId: item?.deviceId,
-        deviceName: item?.deviceName,
-        locked: item?.locked,
-        lastActiveAt: item?.lastActiveAt,
-        deviceType: (device?.deviceInfo?.type as string) ?? undefined,
-        current: item?.deviceId === deviceId,
-        auth: (monitorUser?.auth as boolean) ?? undefined,
-        location: device ? getDeviceLocationString(device) : undefined,
-      })),
-    )
+    // 两条批量读并行。旧实现「device 缺失就不查 monitor 行」，批量腿独立取回后
+    // 在装配处用同一门槛收敛（见下）
+    const [deviceByDeviceId, monitorUserByDeviceId] = await Promise.all([
+      this.deviceService.findDeviceByDeviceIds(deviceIds),
+      this.monitorRepo.findFirstByDeviceIds(deviceIds),
+    ])
 
-    return promises.sort(
-      (a, b) => (b.lastActiveAt?.getTime() ?? 0) - (a.lastActiveAt?.getTime() ?? 0),
-    )
+    // 装配按 `list` 原序 + 末尾同一比较器排序：出参与旧实现逐字一致（含同 lastActiveAt
+    // 时 Array#sort 稳定性带来的原序保留）
+    return list
+      .map((item) => {
+        const device = deviceByDeviceId.get(item.deviceId) ?? null
+        // 与旧实现同门槛：device 缺失时 monitorUser 恒为 null（即使批量读回了残留行）
+        const monitorUser = device ? (monitorUserByDeviceId.get(item.deviceId) ?? null) : null
+
+        return {
+          deviceId: item?.deviceId,
+          deviceName: item?.deviceName,
+          locked: item?.locked,
+          lastActiveAt: item?.lastActiveAt,
+          deviceType: (device?.deviceInfo?.type as string) ?? undefined,
+          current: item?.deviceId === deviceId,
+          auth: (monitorUser?.auth as boolean) ?? undefined,
+          location: device ? getDeviceLocationString(device) : undefined,
+        }
+      })
+      .sort((a, b) => (b.lastActiveAt?.getTime() ?? 0) - (a.lastActiveAt?.getTime() ?? 0))
   }
 
   /**

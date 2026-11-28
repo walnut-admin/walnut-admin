@@ -111,6 +111,19 @@ export interface IIdentityMonitorRepository {
     deviceId: string,
     em?: EntityManager,
   ) => Promise<IIdentityMonitorUserRow | null>
+  /**
+   * 按设备**批量**取 monitor 行（用户设备列表，2026-11-29）。
+   *
+   * 旧实现逐设备 `findFirstByDeviceId`：app_monitor_user 在 RLS 表清单里，无 em 时
+   * 每条自带一层 system 事务，N 台设备 = N 层事务；批量后固定 1 条 IN 读。
+   *
+   * 语义与逐条版一致：不筛 left（对齐 `findOne` 任取一行）；同一 deviceId 多行由
+   * 实现按「先到先得」收敛；缺行不进 Map（调用方按 null 收敛）。
+   */
+  findFirstByDeviceIds: (
+    deviceIds: string[],
+    em?: EntityManager,
+  ) => Promise<Map<string, IIdentityMonitorUserRow>>
   findByUserIdAndDeviceId: (
     userId: string,
     deviceId: string,
@@ -175,6 +188,16 @@ export const WALNUT_ADMIN_IDENTITY_DEVICE_SERVICE = Symbol('WALNUT_ADMIN_IDENTIT
 
 export interface IIdentityDeviceService {
   findDeviceByDeviceId: (deviceId: string, em?: EntityManager) => Promise<IIdentityDeviceRow | null>
+  /**
+   * 按设备**批量**取设备行（用户设备列表，2026-11-29）。
+   *
+   * 旧实现逐设备 `findDeviceByDeviceId`（N 条点查）；批量后固定 1 条 `IN` 读。
+   * 语义与逐条版一致：缺行不进 Map（调用方按 null 收敛）；重复 id 收敛为一条。
+   */
+  findDeviceByDeviceIds: (
+    deviceIds: string[],
+    em?: EntityManager,
+  ) => Promise<Map<string, IIdentityDeviceRow>>
   getDeviceNameByDeviceId: (deviceId: string, em?: EntityManager) => Promise<string>
   getAllActiveDevices: () => Promise<IIdentityDeviceRow[]>
   /**
