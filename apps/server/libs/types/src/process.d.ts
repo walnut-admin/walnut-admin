@@ -9,6 +9,10 @@ declare global {
       APP_API_VERSION: string
       APP_PORT: string
 
+      /* 可选：Express trust proxy 跳数（默认 1）；CORS 允许源覆盖（逗号分隔） */
+      APP_TRUST_PROXY_HOPS: string
+      APP_CORS_ALLOW_ORIGINS: string
+
       APP_THROTTLE_TTL: string
       APP_THROTTLE_LIMIT: string
 
@@ -30,6 +34,9 @@ declare global {
       DATABASE_PG_USER: string
       DATABASE_PG_PASS: string
       DATABASE_PG_NAME: string
+      /* 数据权限三期：运行时连接角色（受 RLS 约束），必填 */
+      DATABASE_PG_APP_USER: string
+      DATABASE_PG_APP_PASS: string
 
       AUTH_GITHUB_CLIENTID: string
       AUTH_GITHUB_CLIENTSECRET: string
@@ -64,6 +71,10 @@ declare global {
       SOCKET_SERVER_PATH: string
       SOCKET_SERVER_ORIGIN: string
 
+      /* 可选对：两者同时配置才挂载 @socket.io/admin-ui（fail-closed） */
+      SOCKET_ADMIN_UI_USER: string
+      SOCKET_ADMIN_UI_PASSWORD: string
+
       VENDOR_KEYS_BAIDU: string
 
       EMAIL_HOST: string
@@ -80,14 +91,6 @@ declare global {
       VENDOR_KEYS_ALI_OSS_ENDPOINT: string
       VENDOR_KEYS_ALI_OSS_ROLE_ARN: string
       VENDOR_KEYS_ALI_OSS_ROLE_SESSION_NAME: string
-
-      VENDOR_KEYS_TX_SMS_REGION: string
-      VENDOR_KEYS_TX_SMS_ID: string
-      VENDOR_KEYS_TX_SMS_SECRET: string
-      VENDOR_KEYS_TX_SMS_ENDPOINT: string
-      VENDOR_KEYS_TX_SMS_SDK_APP_ID: string
-      VENDOR_KEYS_TX_SMS_SIGN_NAME: string
-      VENDOR_KEYS_TX_SMS_TEMPLATE_ID: string
     }
   }
 }

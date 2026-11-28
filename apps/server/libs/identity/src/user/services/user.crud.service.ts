@@ -1,8 +1,9 @@
 import type { IWalnutAdminRequestList } from '@walnut-server/list'
 import type { EntityManager } from 'typeorm'
-import { Inject, Injectable } from '@nestjs/common'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 import {
   AppTechCacheAppSettingsService,
+  AppTechCacheLockService,
   AppTechCachePermissionsService,
 } from '@walnut-server/cache'
 import { WalnutAdminConstSafeRoleId, WalnutAdminConstSafeUserId } from '@walnut-server/const/role'
@@ -19,11 +20,14 @@ import { SysUserBasicRepository } from '../user.basic.repository'
 
 @Injectable()
 export class SysUserCrudService {
+  private readonly logger = new Logger(SysUserCrudService.name)
+
   constructor(
     private readonly sysUserBasicRepo: SysUserBasicRepository,
     private readonly sysUserRepoService: SysUserRepositoryService,
     private readonly cacheAppSettingsSerice: AppTechCacheAppSettingsService,
     private readonly cachePermissionsService: AppTechCachePermissionsService,
+    private readonly cacheLockService: AppTechCacheLockService,
     @Inject(WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR)
     private readonly dataScopeInvalidator: IIdentityDataScopeInvalidator,
   ) {}
@@ -109,6 +113,20 @@ export class SysUserCrudService {
     // 同角色其他成员不再受影响）
     await runAfterCommit(async () => {
       await this.dataScopeInvalidator.invalidateForUser(id)
+
+      // 锁缓存（2026-11 P6）：`SECURITY:LOCK:<uid>:*`（global / 各设备键 / UNLOCK_AUTH）
+      // **没有 TTL**，被软删用户若曾置锁就留下孤儿键 —— 以后同 id 复用（恢复删除 / 重建同
+      // uuid）会直接读到旧锁定态。随删除一并清；与 data-scope 不同，这不是安全兜底而只是
+      // 卫生清理，因此 best-effort：缓存抖动不得把已成功的删除变成 500。
+      try {
+        await this.cacheLockService.clearUserLockCache(id)
+      } catch (error) {
+        this.logger.warn(
+          `Failed to clear lock cache for deleted user ${id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+      }
     })
 
     return deleted

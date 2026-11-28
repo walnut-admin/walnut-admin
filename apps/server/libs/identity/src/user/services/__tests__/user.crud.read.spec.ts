@@ -33,6 +33,7 @@ describe('userCrudService.read：roles 直出（③）', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     )
 
     const read = (await service.read(USER_ID, EM)) as unknown as Record<string, unknown>
