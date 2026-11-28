@@ -278,10 +278,10 @@ function analysisOf(sccCount: number, pairs: readonly string[]): CycleAnalysis {
 }
 
 describe('compareWithBaseline —— 新增红、减少只提示', () => {
-  it('基线本身是良构的（6 对、canonical、无重复、落在扫描面内）', () => {
-    expect(BASELINE_RUNTIME_SCCS).toBe(2)
-    expect(BASELINE_MUTUAL_PAIRS).toHaveLength(6)
-    expect(new Set(BASELINE_MUTUAL_PAIRS).size).toBe(6)
+  it('基线本身是良构的（1 对、canonical、无重复、落在扫描面内）', () => {
+    expect(BASELINE_RUNTIME_SCCS).toBe(1)
+    expect(BASELINE_MUTUAL_PAIRS).toHaveLength(1)
+    expect(new Set(BASELINE_MUTUAL_PAIRS).size).toBe(1)
     for (const pair of BASELINE_MUTUAL_PAIRS) {
       const [a, b] = pair.split('|')
       expect(a).toBeDefined()

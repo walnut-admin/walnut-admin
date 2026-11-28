@@ -38,9 +38,9 @@
  *
  * ## 基线：已知架构债，禁止新增
  *
- * 当前仓库里有 **2 个运行时 SCC**（强连通分量）与 **6 对互引**。它们都是早就存在的架构债
- * （store ↔ hook / store ↔ 工具模块互相引用），本轮只把它们**钉住**，不做拆分 —— 拆一个
- * store 的依赖方向是独立的重构，不该夹在「加门禁」里做。
+ * 当前仓库里有 **1 个运行时 SCC**（强连通分量）与 **1 对互引**。曾经有 2 个 SCC / 6 对互引
+ * （含一个 60 节点、146 边的巨环：utils/axios ↔ interceptors ↔ api ↔ store），2026-11-29
+ * 的懒解析重构已把它们消解到只剩下面这一对——新增任何环都直接红。
  *
  * 规则：
  *
@@ -52,7 +52,7 @@
  *
  * `apps/admin/src` 是唯一的前端应用；`platform-web/{client,http}` 是它直接消费的两个
  * workspace 包（源码直消费）。`platform-any/*` 不在面内：分层由 turbo boundaries 管
- * （platform-any 不能反向 import platform-web），且 P4 实测那 6 对互引全部落在 admin 内。
+ * （platform-any 不能反向 import platform-web），且实测残余的互引对全部落在 admin 内。
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -89,21 +89,17 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__', '__snapshots__']
  *
  * 新增一个运行时 SCC 就红 —— 无论它有几个节点。数量减少时提示更新这里（见文件头）。
  */
-export const BASELINE_RUNTIME_SCCS = 2
+export const BASELINE_RUNTIME_SCCS = 1
 
 /**
  * 已知架构债：**互引对**清单（两个文件互相 value import，`a|b` 且 a < b）。
  *
- * 这 6 对是 2026-11 P4 审计确认的既有债，**禁止新增**；消掉一对就把它从清单里删掉
- * （门禁会提示你更新）。它们同时解释了两个运行时 SCC 的构成：`useNoti` 那一对是独立的
- * 2 节点 SCC，其余 5 对都嵌在那个 60 节点的大 SCC 里。
+ * 这 1 对是**真实的双向领域耦合**（getProfile 要初始化锁状态、解锁后 logicAfterUnlock
+ * 要刷新 profile），两处调用都在函数/action 体内、ESM 下运行时良性，且解开的唯一办法是
+ * 给登录/刷新热路径塞动态 import——判定不值得。**禁止新增**；消掉它就删掉这一条
+ * （门禁会提示你更新）。
  */
 export const BASELINE_MUTUAL_PAIRS: readonly string[] = [
-  'apps/admin/src/hooks/component/useNoti.ts|apps/admin/src/store/modules/app/app-naive.ts',
-  'apps/admin/src/hooks/web/useMonitor.ts|apps/admin/src/store/modules/user/user-auth.ts',
-  'apps/admin/src/locales/index.ts|apps/admin/src/store/modules/app/app-locale.ts',
-  'apps/admin/src/router/utils/patch.ts|apps/admin/src/store/modules/setting/setting-scope.ts',
-  'apps/admin/src/socket/index.ts|apps/admin/src/store/modules/user/user-auth.ts',
   'apps/admin/src/store/modules/app/app-lock.ts|apps/admin/src/store/modules/user/user-profile.ts',
 ]
 
