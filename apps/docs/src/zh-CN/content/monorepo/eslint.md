@@ -77,7 +77,24 @@ ESLint 的类型感知规则（`ts/no-unsafe-*`）在 NestJS 中做了降级处�
 
 没有 `.prettierrc`，也没有独立的 prettier 依赖；`prettier` 不在 catalog（历史上仅作为 `@changesets/cli` 的传递依赖存在，该依赖已随 pnpm 原生发版迁移移除）。
 
-### 5. Git Hooks 门禁
+### 5. oxlint --type-aware：server 的类型感知观测轨
+
+双轨之外还有第三条**观测轨**：`oxlint --type-aware`（tsrs-lint 后端），只对 `apps/server` 跑——
+在 `apps/server` 目录内执行（oxlint 从 cwd 找 TA 后端；根上没有 tsrs，见 `pnpm-workspace.yaml`
+的 `hoist: false`）。当前状态（详见迁移 Ledger 的 A25 / C06 / D08）：
+
+- **server 已归零并持续观测**：此前的 33 条（no-misused-spread、no-base-to-string 等）已分两批
+  清零；server override 段启用了一批更严规则（radix、no-map-spread、custom-error-definition、
+  prefer-set-has、prefer-array-flat-map、preserve-caught-error、no-misused-promises——最后这条
+  只在 TA 轨生效）。`no-deprecated` 修完可修项后**整条暂缓**：剩余命中是带删除判据的旧 wire
+  兼容路径，判据写在 `.oxlintrc.json` 注释里。
+- **admin 永久不接 TA**：TS 不解析 SFC，type-aware 规则对 `.vue` script 块恒为假阴性——
+  SFC 的类型面只由 vue-tsc 一条腿守。任何「admin 的 type-aware 报告为 0」都是假绿。
+- **不充当解析门禁**：import 不存在的包名时 TA 静默（类型退化 any），模块解析仍由
+  `types:check` 守。
+- **是否转正常驻门禁**是 Ledger C06 的决策点（运维前提：根上补 tsrs；噪声排除清单）。
+
+### 6. Git Hooks 门禁
 
 钩子内容的唯一真源是根 `lefthook.yml`（2026-09-23 起由 lefthook 托管，替代 `simple-git-hooks`，见 [ADR 0018](/content/adr/0018-git-hooks-lefthook)）：
 
