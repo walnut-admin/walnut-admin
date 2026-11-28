@@ -82,6 +82,52 @@ const pluginOptions: ViteConfigPluginsOptions = {
   checkerWatchPath: 'src',
 }
 
+/**
+ * 只被懒加载路由触达的 node_modules 包 —— 它们必须落进**各自的异步 chunk**，
+ * 不能被 `vendor` 组收走（vendor 是首屏静态依赖，会把整包 modulepreload 下来）。
+ *
+ * 判据：从入口的静态 import 闭包出发不可达，且其专属传递闭包内没有任何首屏模块
+ * （本次改动用 rolldown 模块图机械核对过：匹配到的包在首屏闭包里 0 个模块）。
+ * 匹配的是**包边界** `node_modules/<pkg>/`；pnpm 的真实路径形如
+ * `node_modules/.pnpm/<pkg>@<version>/node_modules/<pkg>/`，尾部同样命中。
+ *
+ * `includeDependenciesRecursively: false` 只给两类组用：组内某个包装层 import 了
+ * 共享首屏模块（vue），或组本身只是一个把 codemirror 拉进 vendor 的静态 importer。
+ * 其余组的依赖递归保持默认开启，用来收走自己的专属传递闭包。
+ */
+const LAZY_VENDOR_GROUPS = [
+  {
+    // ali-oss 的浏览器入口是自包含的 UMD bundle（连 core-js/regenerator 都在包内），
+    // 包边界之外没有需要一起搬走的专属依赖。
+    name: 'vendor-ali-oss',
+    test: /node_modules[\\/]ali-oss[\\/]/,
+  },
+  {
+    // echarts 的专属传递闭包：zrender（渲染器）+ tslib（运行时 helper，当前仅 echarts 触达）。
+    name: 'vendor-echarts',
+    test: /node_modules[\\/](?:echarts|zrender|tslib)[\\/]/,
+  },
+  {
+    // codemirror 的专属传递闭包：@codemirror/*、@lezer/* 与几个运行时小包。
+    // vue-codemirror / @replit 的 indentation-markers 也只在懒路由里出现，一并收进来；
+    // 其中 vue-codemirror 会 import 共享的 vue，所以本组显式枚举闭包、关闭依赖递归，
+    // 避免把 vue 拖进懒 chunk。
+    name: 'vendor-codemirror',
+    test: /node_modules[\\/](?:codemirror[\\/]|@codemirror[\\/]|@lezer[\\/]|style-mod[\\/]|w3c-keyname[\\/]|crelt[\\/]|@marijn[\\/]find-cluster-break[\\/]|vue-codemirror[\\/]|@replit[\\/]codemirror-indentation-markers[\\/])/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // 这一组不是「第四个业务包」，而是 codemirror 隔离的必要条件：vanilla-jsoneditor 在
+    // vendor 里静态 import 了 @codemirror/*，若不把它和包装层 json-editor-vue 一起移出，
+    // vendor 会静态 import codemirror 组，让刚拆出去的 codemirror 重新进入首屏闭包。
+    // 二者都只被 JSON 编辑器懒路由触达；关闭依赖递归是因为 vanilla-jsoneditor 依赖的
+    // lodash-es 是首屏共享模块，不能跟着搬走。
+    name: 'vendor-jsoneditor',
+    test: /node_modules[\\/](?:vanilla-jsoneditor|json-editor-vue)[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+]
+
 // https://vitejs.dev/config/
 export default ({ mode }: ConfigEnv): UserConfig => {
   const root = cwd()
@@ -188,6 +234,8 @@ export default ({ mode }: ConfigEnv): UserConfig => {
           // manualChunks 在 Rolldown 中通过 codeSplitting 配置
           codeSplitting: {
             groups: [
+              // 高优先级先匹配：这些组从 vendor 组手里接管自己的包与专属传递闭包
+              ...LAZY_VENDOR_GROUPS.map((group) => ({ ...group, priority: 10 })),
               {
                 name: 'vendor',
                 test: /[\\/]node_modules[\\/]/,
