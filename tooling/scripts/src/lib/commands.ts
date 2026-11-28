@@ -423,6 +423,13 @@ export const COMMANDS: readonly Command[] = [
     argv: ['-C', 'apps/server', 'madge'],
   },
   {
+    id: 'lint:cycles',
+    group: '门禁',
+    label: '前端循环依赖（apps/admin + platform-web，运行时 value 静态边）',
+    why: 'madge 不认无 baseUrl 的 paths、不认 SFC、不展开 import.meta.glob（P4 实证）；前端这一面此前没有任何闸。type-only / lazy / glob 边只进输出、不判红。',
+    argv: ['exec', 'walnut-check-cycles'],
+  },
+  {
     id: 'openapi:check',
     group: '门禁',
     label: 'OpenAPI 一致性（导出 → 生成 → git diff）',
@@ -556,6 +563,14 @@ export const COMMANDS: readonly Command[] = [
     label: '产物去密体检（扫 dist / dist-staging 有没有把后端 env 打包进去）',
     why: '前端产物是公开文件；把后端 env 搬错一行就会被打包进去，而构建 / 类型 / lint / 测试全都不响。两份产物（build 的 dist 与 build:stage 的 dist-staging）都是公开面，缺一不可 —— 缺哪份会显式打印「没验过」，两份都缺才退 2。所以要在构建之后跑。',
     argv: ['exec', 'walnut-check-dist-secrets'],
+    budgetMs: 5 * MINUTE,
+  },
+  {
+    id: 'check:bundle-budget',
+    group: '门禁',
+    label: '首屏载荷预算（dist 初始闭包 gzip 总量 + sourcemap 残留）',
+    why: '首屏体积没有主人：某个 import 从懒加载变静态、或依赖被提到首屏，构建 / 类型 / lint / 测试全绿，用户只是多等几百 KB。校验的是已构建的 apps/admin/dist，所以接在发版产物构建之后，不进 prepush（prepush 不做构建）。',
+    argv: ['exec', 'walnut-check-bundle-budget'],
     budgetMs: 5 * MINUTE,
   },
   {

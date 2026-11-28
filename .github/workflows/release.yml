@@ -75,6 +75,11 @@ jobs:
       - name: Architecture boundaries
         run: pnpm walnut boundaries
 
+      # 与 prepush 的 cycles 段同一条命令：前端（admin + platform-web）的运行时循环依赖
+      # 必须等于基线。发版是低频动作，跑的是「发布出去的这批提交」，不能只靠本地钩子。
+      - name: Frontend circular dependencies
+        run: pnpm walnut lint:cycles
+
       - name: Lint
         run: pnpm lint
 
@@ -145,6 +150,12 @@ jobs:
 
       - name: Dist secret scan
         run: pnpm walnut lint:dist
+
+      # 首屏载荷预算：校验的正是刚产出的 apps/admin/dist（预算 / top 5 / sourcemap 残留）。
+      # 与 smoke:dist、lint:dist 同属「产物形态」闸，所以紧跟 Build admin、且在 `pnpm deploy`
+      # 之前 —— deploy 是本 job 最后一个 pnpm 命令（见文件顶部 env 注释）。
+      - name: Frontend bundle budget
+        run: pnpm walnut check:bundle-budget
 
       - name: Stage backend runtime (pnpm deploy --prod)
         run: |

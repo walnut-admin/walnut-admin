@@ -168,6 +168,15 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: '**环是唯一没有任何其它闸看得见的失效面**：boundaries 只看包与 tag 的方向（同一 app 内的 lib ↔ lib 不在它视野里）、ESLint 的分层规则只看**单条边的方向**（A→B 合法、B→A 也合法，两条同时存在就成环）、tsc 对环完全不报错。2026-11-02 实测成本：**10.3s / 1050 个文件**，与本表里 knip 量级相当，与最慢的 lint / types 并行跑不会顶高总时长。此前这条命令**只存在于 apps/server 的 scripts 里、没有任何闸在跑它** —— 留着一条没人跑的命令比没有更糟：它是「0 环」这个结论的唯一来源。',
   },
   {
+    id: 'cycles',
+    label: '前端循环依赖（apps/admin + platform-web，运行时 value 静态边）',
+    // 与上一条同族：后端由 madge 看 apps + libs，前端由 check-cycles 的 TS 图看
+    // admin/src + platform-web/{client,http}。后者认 @/* ~/*、SFC script 块与 import.meta.glob
+    // ——这三样 madge 都不认（P4 实证）。type-only / lazy / glob 边只进输出、不判红。
+    argv: ['lint:cycles'],
+    why: '**前端这一面此前没有任何闸**：madge 不认无 baseUrl 的 paths（本仓 tsconfig 没有 baseUrl）、不认 `.vue` 的 script 块、不展开 `import.meta.glob` ⇒ 图会静默变空。而 store ↔ hook / store ↔ 工具模块的互引是 admin 里真实存在的架构债（P4 审计确认 2 个运行时 SCC / 6 对互引）：它们不报错、只让初始化顺序与 HMR 变脆。这道闸把既有债钉成基线，新增即红。',
+  },
+  {
     id: 'lint',
     label: 'lint 各包（turbo run lint，不排任何包）',
     argv: ['exec', 'turbo', 'run', 'lint'],

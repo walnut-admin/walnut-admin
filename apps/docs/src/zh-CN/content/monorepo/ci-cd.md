@@ -188,12 +188,34 @@ remote:       —— Tencent Cloud Secret ID ——
 - **否掉**（都在真产物上试过，全是误报）：裸 PEM 头（命中的是 WebCrypto 的模板常量）／「机密词键名 = 值」正则（命中的是演示账号与 localStorage 键名枚举）／超长 base64（命中的是内联 data-URI 图片）／熵值分析。
 - finding **只报键名与文件、永不回显值** —— 它进的是 CI 日志，那是公开面；用例里有一条专门钉这件事。
 
+## 前端循环依赖（`pnpm walnut lint:cycles`）
+
+后端由 `madge:check` 看 `apps/server` 的 apps + libs；前端这一面由 `lint:cycles` 看 `apps/admin/src` 与
+`packages/platform-web/{client,http}/src`。madge 不认本仓的 paths（`apps/admin/tsconfig.json` 没有
+baseUrl）、不认 `.vue` 的 `<script>` 块、也不展开 `import.meta.glob`，所以这道闸用 TypeScript 的解析器
+自己建图，并用 SCC 找出运行时环。
+
+判据：**只有手写的 value 静态 `import` / `export … from` 构成的运行时环判红**；`import type` 与动态
+`import()` 只进输出、不参与判定。`import.meta.glob` 是目录扫描（新增文件就自动多边），同样只可见、
+不判红。已知架构债钉在 `tooling/scripts/src/ci/check-cycles.ts` 的基线常量里：新增 SCC 或互引对即红；
+减少时提示更新基线。它在 prepush 与 `release.yml` 的 verify job 跑。
+
+## 首屏载荷预算（`pnpm walnut check:bundle-budget`）
+
+对**已构建**的 `apps/admin/dist` 做校验：从 `index.html` 的入口 `<script type="module">` 与全部
+`modulepreload` 出发，沿 chunk 的静态 import 做 BFS 得到初始闭包。**gzip level 9 总量**超过预算即红；
+产物里残留 `.map` 也红 —— sourcemap 应在 Sentry 上传后被 `filesToDeleteAfterUpload` 删光。输出 top 5
+最大 chunk，便于定位是谁进了首屏。`dist` 不存在时按「前置条件未满足」退出 2；它不进 prepush
+（prepush 不构建），接在 `release.yml` 的 images job、`Build admin` 之后。
+
 ## 本地验证 CI 改动
 
 ```bash
 pnpm walnut lint:workflows    # actionlint（未安装则跳过并提示；CI 中强制执行）
 pnpm walnut lint:secrets      # 源码密钥形态（**推送前就该跑** —— 服务端的 push protection 比 CI 更早）
 pnpm walnut lint:dist         # 产物去密体检（先构建出 apps/admin/dist 与 dist-staging；两份都不存在才以「前置条件未满足」退出 2）
+pnpm walnut lint:cycles       # 前端运行时循环依赖（与 check-cycles.ts 的基线比对）
+pnpm walnut check:bundle-budget # 首屏载荷预算（需要先构建出 apps/admin/dist）
 pnpm walnut images:print      # 只解析 docker-bake.hcl，不构建
 pnpm walnut images:build      # 本地构建 backend + frontend（先按 deploy/README.md 准备 staging）
 ```

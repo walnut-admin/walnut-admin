@@ -166,6 +166,7 @@ describe('pREPUSH_GATES —— 表本身', () => {
     expect(PREPUSH_GATES.map((g) => g.id)).toEqual([
       'boundaries',
       'circular',
+      'cycles',
       'lint',
       'lint-root',
       'lint:oxlint',

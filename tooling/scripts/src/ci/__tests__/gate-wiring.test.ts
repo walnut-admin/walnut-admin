@@ -211,7 +211,13 @@ const CI_EXEMPT: Record<string, string> = {
     '全量段要 PG/Redis（CI 只在有 ENV_KEYS 时跑）；无 secret 分支跑段② openapi:check:schema，不引用 openapi:check',
 }
 
-const BATTERY_EXEMPT: Record<string, string> = {}
+const BATTERY_EXEMPT: Record<string, string> = {
+  // 发版电池在 `tooling/release/src/release/steps.ts`（@walnut/release 维护，不在本仓门禁脚本的
+  // 改动面内）。cycles 的触发面仍有两处：prepush 每次推送前跑，release.yml 的 verify job 在打
+  // tag 后、镜像构建前再跑一次（比本地电池更不依赖人）。
+  cycles:
+    '发版电池由 @walnut/release 维护；cycles 在 prepush 与 release.yml 的 verify job 都有触发面',
+}
 
 /** 某段门禁在 CI 文本里有没有触发面：`pnpm <name>`、`pnpm run <name>` 或 `pnpm walnut <name>` */
 function coveredInCi(name: string): boolean {
