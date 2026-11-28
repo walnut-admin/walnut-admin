@@ -929,7 +929,10 @@ describe('lib 注册一致性 drift 守卫（libs 目录 ↔ 各注册面，纯 
     const collected = Object.values(lists).flat()
     const duplicates = collected.filter((name, index) => collected.indexOf(name) !== index)
     expect(duplicates, '同一 lib 被登记进多个分层（或同一层里重复）').toEqual([])
-    expect([...new Set(collected)].sort(), 'eslint 分层名单并集').toEqual(actualLibs)
+    expect(
+      [...new Set(collected)].sort((a, b) => (a ?? '').localeCompare(b ?? '')),
+      'eslint 分层名单并集',
+    ).toEqual(actualLibs)
   })
 
   it('⑤ 接线对账：layer(...) 调用数 = 10，lib 归属 / banned 集合 / files 派生式 ≡ 分层矩阵', () => {

@@ -29,8 +29,14 @@ type Assert<T extends true> = T
 /** 双向可赋值才算「同型」：`string` 与 `string | undefined` 会判 false */
 type SameType<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 
-export type WalnutAdminSharedLocationContract = Assert<
-  SameType<SharedLocationDTO['country'], ISharedIpLocationCore['country']>
-> &
-  Assert<SameType<SharedLocationDTO['region'], ISharedIpLocationCore['region']>> &
-  Assert<SameType<SharedLocationDTO['city'], ISharedIpLocationCore['city']>>
+/**
+ * 三条断言各自求值到字面量 `true`，用**元组**承载而不是交叉类型：
+ * `Assert<A> & Assert<B> & Assert<C>` 会退化成 `true & true & true`，
+ * no-duplicate-type-constituents 视为重复成员；元组保留逐字段断言的报错定位，
+ * 同时不再产生重复的交叉项。
+ */
+export type WalnutAdminSharedLocationContract = [
+  Assert<SameType<SharedLocationDTO['country'], ISharedIpLocationCore['country']>>,
+  Assert<SameType<SharedLocationDTO['region'], ISharedIpLocationCore['region']>>,
+  Assert<SameType<SharedLocationDTO['city'], ISharedIpLocationCore['city']>>,
+]

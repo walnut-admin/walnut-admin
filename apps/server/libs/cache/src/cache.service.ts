@@ -66,7 +66,20 @@ function comparableOf(value: unknown): string | number | undefined {
   if (typeof of === 'number' && Number.isFinite(of)) {
     return of
   }
-  return String(value).toLowerCase()
+  if (typeof value === 'string') {
+    return value.toLowerCase()
+  }
+  // 数组 / 普通对象：结构化序列化后比 —— String() 只会得到 '[object Object]'，
+  // 不同对象会在 eq / in 里撞成同一个值（过滤值来自 JSON，不带循环引用）
+  if (typeof value === 'object') {
+    return JSON.stringify(value).toLowerCase()
+  }
+  // 剩余原始值（bigint / symbol）：自身有稳定的字符串形态
+  if (typeof value === 'bigint' || typeof value === 'symbol') {
+    return String(value).toLowerCase()
+  }
+  // 其余（function 等）：不可从 JSON 过滤值到达，也没有可比的业务语义，不参与匹配
+  return undefined
 }
 
 /**

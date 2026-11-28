@@ -22,7 +22,7 @@ export class SecuritySignService {
    * @description initial sign
    */
   async initial(deviceId: string, payload: SecuritySignHandShakeRequestDTO) {
-    const { rsaPubKey, force = false } = payload
+    const { rsaPubKey, force } = payload
 
     // 必须用探测版：首次握手时「缓存里没有公钥」是正常分支，不能抛 40012
     const cached = await this.cacheRsaService.findRsaPubKeyCache(deviceId)

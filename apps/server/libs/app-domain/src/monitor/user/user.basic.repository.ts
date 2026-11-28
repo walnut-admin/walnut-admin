@@ -69,7 +69,12 @@ export class AppMonitorUserBasicRepository extends WalnutAdminCommonPgBaseReposi
         // applyPgListQuery 的列白名单跳过，在此接管。
         const filterValue = (field: string) => getFilterValue(params.filters, field)
         const ilike = (expression: string, key: string, raw: unknown) => {
-          if (raw === null || raw === undefined || raw === '') {
+          // 与 pg-column-op 的 text 列口径一致：ILIKE 模式只收原始值 —— 对象/数组按
+          // 「未提供」丢弃（String() 化会得到 '[object Object]' 或逗号拼接的假模式）
+          if (
+            (typeof raw !== 'string' && typeof raw !== 'number' && typeof raw !== 'boolean') ||
+            raw === ''
+          ) {
             return
           }
           qb.andWhere(`${expression} ILIKE :${key}`, {

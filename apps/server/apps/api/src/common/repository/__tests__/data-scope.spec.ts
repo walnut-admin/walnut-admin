@@ -161,7 +161,9 @@ describe('数据权限注册表（注册 = 强制过滤；未注册 = 显式豁�
   })
 
   it('二期注册清单快照（改清单必须同步本 spec 与文档）', () => {
-    const names = WALNUT_DATA_SCOPE_ENTITIES.map((config) => entityTableName(config.entity)).sort()
+    const names = WALNUT_DATA_SCOPE_ENTITIES.map((config) => entityTableName(config.entity)).sort(
+      (a, b) => (a ?? '').localeCompare(b ?? ''),
+    )
 
     expect(names).toEqual([
       'app_demo',

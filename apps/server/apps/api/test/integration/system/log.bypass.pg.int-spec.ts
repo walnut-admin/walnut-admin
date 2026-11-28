@@ -273,8 +273,9 @@ describe('log bypass (fire-and-forget) on real PG', () => {
       const row = await waitForLogRow(SysLogOperateEntity, { url: request.url as string })
 
       expect(row.requestData).toBeNull()
-      // 原文尽力文本化：循环引用对象只能 String() 化（log.operate.jsonb.ts 的如实降级）
-      expect(row.rawRequestData).toBe(String(circular))
+      // 原文尽力文本化：循环引用对象只能 String() 化 → 恒为 '[object Object]'
+      // （@walnut-server/utils 的 pg-jsonb.ts 的如实降级；这里直接钉住降级产物）
+      expect(row.rawRequestData).toBe('[object Object]')
       // response 侧未受牵连：jsonb 正常、raw 为空
       expect(row.responseData).toEqual(expect.objectContaining({ data: { spec: 'ok' } }))
       expect(row.rawResponseData).toBeNull()

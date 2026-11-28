@@ -100,7 +100,7 @@ export class AppMonitorCacheController {
     // monitor.api-spec 的「响应后键消失（轮询）」用例钉住。
     // 异常兜底统一走 fireAndForget：rejection 记日志不外泄（Redis 抖动不再是进程级
     // unhandledRejection），即便如此，返回的 res 仍是 void → 响应 data 恒为空（P2-4 契约不变）。
-    const res = void fireAndForget(this.cacheService.del(key), this.logger, 'monitor cache delete')
+    const res = fireAndForget(this.cacheService.del(key), this.logger, 'monitor cache delete')
 
     // L3 防御性失效：这里绕过 setAppSettings 直删 Redis，若删的恰是 APP:SETTING，
     // appSettings 的进程内 memo 不会自愈 —— 无条件清一次（重建只是一次 Redis GET）

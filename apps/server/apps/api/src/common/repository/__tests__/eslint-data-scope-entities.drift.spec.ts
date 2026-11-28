@@ -46,7 +46,14 @@ function extractDirectRepositoryEntityNames(source: string): string[] {
 
 /** 实体类名（EntityTarget 在注册表里恒为实体类；string / EntitySchema 只兜底报错信息） */
 function entityClassName(target: EntityTarget<ObjectLiteral>): string {
-  return typeof target === 'function' ? target.name : String(target)
+  if (typeof target === 'function') {
+    return target.name
+  }
+  if (typeof target === 'string') {
+    return target
+  }
+  // EntitySchema 的类名在 options.name 上（类自身没有 name 属性）；其余对象形态 { type, name }
+  return 'name' in target ? target.name : target.options.name
 }
 
 interface IEntityListDiff {

@@ -217,10 +217,14 @@ export class SysDeviceService {
     // 批次 4-A：location 是 jsonb 三字段（country/region/city）的 OR 模糊，不是实体列；
     // 从 filters 里摘出后由下面改造过的 SQL 表达，其余过滤照常走 builder。
     const locationValue = getFilterValue(params.filters, 'location')
+    // 与 pg-column-op 的 text 列口径一致：ILIKE 模式只收原始值 —— 对象/数组（嵌套
+    // query 形态）按「未提供」处理（String() 化会得到 '[object Object]' 或逗号拼接的假模式）
     const location =
-      locationValue === undefined || locationValue === null || locationValue === ''
-        ? null
-        : locationValue
+      typeof locationValue === 'string' ||
+      typeof locationValue === 'number' ||
+      typeof locationValue === 'boolean'
+        ? locationValue
+        : null
 
     // 构造同型 list 入参副本：只换 filters（Object.assign 保留 target 的 DTO 原型；
     // 展开类实例会丢原型，也会让 filters 的 DTO 类型失去约束）
@@ -228,7 +232,7 @@ export class SysDeviceService {
       filters: omitFilters(params.filters, ['location']),
     })
 
-    if (location === null) {
+    if (location === null || location === '') {
       return this.deviceBasicRepo.list(cleanParams)
     }
 
