@@ -66,6 +66,8 @@ Walnut Admin 是一个**异构工具链**的全栈 monorepo——前端用 ESM +
 | `verbatimModuleSyntax` | `true` | 与 CJS 不兼容 |
 
 > 2026-08-08 收紧：后端启用 `strict: true`（仅保留 `strictPropertyInitialization: false`——NestJS 依赖注入属性由构造器装饰器初始化）。全仓 `tsc --noEmit` 零错误通过，含 `noImplicitAny`/`strictBindCallApply`/`strictFunctionTypes`。
+>
+> 2026-11-29 再收紧（严格旗沿组合根逐旗推进，全部真修零豁免，见迁移 Ledger A26 / D19–D21）：`noImplicitOverride` / `noImplicitReturns` / `noFallthroughCasesInSwitch` / `allowUnreachableCode: false` / `noUnusedLocals` / `noUnusedParameters` / `isolatedModules`（SWC 逐文件形态的对齐约束）。`strictPropertyInitialization: false` 是唯一刻意保留项。同日 `noUncheckedIndexedAccess` 全仓启用（预设 `base.json` 一处 + server 组合根一处），packages / server / admin 约 990 处索引访问全部真修。
 
 ### 4. 不用 TypeScript Project References
 
