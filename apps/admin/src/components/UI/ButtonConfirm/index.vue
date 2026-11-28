@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUIButtonConfirmProps } from '.'
+import type { ICompUIButtonConfirmProps } from './types'
 
 defineOptions({
   name: 'WCompUIButtonConfirm',

@@ -3,7 +3,10 @@ import type { CountryCode } from 'libphonenumber-js'
 import type { SelectFilter, SelectRenderTag } from 'naive-ui'
 import type { SelectMixedOption } from 'naive-ui/lib/select/src/interface'
 import type { VNodeChild } from 'vue'
-import type { ICompExtraCountryCallingSelectOption, ICompExtraCountryCallingSelectProps } from '.'
+import type {
+  ICompExtraCountryCallingSelectOption,
+  ICompExtraCountryCallingSelectProps,
+} from './types'
 import { useSharedNavigatorLanguage } from '@walnut/client/hooks/vueuse/useNavigatorLanguage'
 import { useSharedNetwork } from '@walnut/client/hooks/vueuse/useNetwork'
 import { computed, ref, watch } from 'vue'

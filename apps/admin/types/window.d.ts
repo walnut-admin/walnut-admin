@@ -7,13 +7,23 @@ import type { LoadingBarApiInjection } from 'naive-ui/lib/loading-bar/src/Loadin
 import type { MessageApiInjection } from 'naive-ui/lib/message/src/MessageProvider'
 import type { NotificationApiInjection } from 'naive-ui/lib/notification/src/NotificationProvider'
 import type { App } from 'vue'
-import type { CLSMetric, INPMetric, LCPMetric, TTFBMetric } from 'web-vitals'
+import type {
+  CLSMetricWithAttribution,
+  INPMetricWithAttribution,
+  LCPMetricWithAttribution,
+  TTFBMetricWithAttribution,
+} from 'web-vitals'
 
+/**
+ * 页面加载的是 `web-vitals.attribution.iife.js`（见 `src/App/src/scripts/analytics.ts`），
+ * 回调拿到的是带 `attribution` 的 metric —— 声明必须用 `*MetricWithAttribution`，
+ * 否则调用方读 attribution 字段时会被当成 `CLSMetric` 而类型报错。
+ */
 interface WebVitalsAPI {
-  onCLS: (handler: (metric: CLSMetric) => void) => void
-  onINP: (handler: (metric: INPMetric) => void) => void
-  onLCP: (handler: (metric: LCPMetric) => void) => void
-  onTTFB: (handler: (metric: TTFBMetric) => void) => void
+  onCLS: (handler: (metric: CLSMetricWithAttribution) => void) => void
+  onINP: (handler: (metric: INPMetricWithAttribution) => void) => void
+  onLCP: (handler: (metric: LCPMetricWithAttribution) => void) => void
+  onTTFB: (handler: (metric: TTFBMetricWithAttribution) => void) => void
 }
 
 declare global {

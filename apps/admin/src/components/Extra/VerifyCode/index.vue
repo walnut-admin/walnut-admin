@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { Fn } from '@walnut/types/universal'
-import type { ICompExtraVerifyCodeProps } from '.'
+import type { ICompExtraVerifyCodeProps } from './types'
 import { useFormItem } from 'naive-ui/es/_mixins'
 import { nextTick, ref, useTemplateRef, watch } from 'vue'
 import { withErrorBoundary } from '@/utils/error/withErrorBoundary'

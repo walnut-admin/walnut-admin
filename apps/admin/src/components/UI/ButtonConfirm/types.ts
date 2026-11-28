@@ -1,0 +1,10 @@
+import type { Fn } from '@walnut/types/universal'
+import type { PopconfirmProps } from 'naive-ui'
+import type { ICompUIButtonProps } from '../Button'
+
+// TODO 000
+export interface ICompUIButtonConfirmProps extends /* @vue-ignore */ PopconfirmProps {
+  confirmMsg?: string
+  buttonProps?: ICompUIButtonProps
+  onConfirm?: Fn
+}

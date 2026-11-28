@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUICheckboxProps } from '.'
+import type { ICompUICheckboxProps } from './types'
 
 defineOptions({
   name: 'WCompUICheckbox',

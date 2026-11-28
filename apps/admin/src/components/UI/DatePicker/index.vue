@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUIDatePickerProps } from '.'
+import type { ICompUIDatePickerProps } from './types'
 
 defineOptions({
   name: 'WCompUIDatePicker',

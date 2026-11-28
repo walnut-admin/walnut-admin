@@ -1,7 +1,10 @@
 <script lang="tsx" setup>
 import type { CountryCode } from 'libphonenumber-js'
 import type { FormValidationStatus, InputInst } from 'naive-ui'
-import type { ICompExtraPhoneNumberInputProps, ICompExtraPhoneNumberInputUpdateParams } from '.'
+import type {
+  ICompExtraPhoneNumberInputProps,
+  ICompExtraPhoneNumberInputUpdateParams,
+} from './types'
 import { getExampleNumber, parsePhoneNumberFromString } from 'libphonenumber-js'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useAppI18n } from '@/locales/index'

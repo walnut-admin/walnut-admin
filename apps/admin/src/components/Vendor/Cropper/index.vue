@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompVendorCropperProps } from '.'
+import type { ICompVendorCropperProps } from './types'
 import type { WCompExtraAbsImageInst } from '@/components/Extra/AbsImage'
 import { useDebounceFn } from '@vueuse/core'
 import { base64ToBlob } from '@walnut/client/browser/file/base64'
@@ -18,6 +18,7 @@ import {
 import { customAlphabet } from 'nanoid'
 import { nextTick, ref, shallowRef, useTemplateRef, watchEffect } from 'vue'
 import { useAppI18n } from '@/locales/index'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WCompVendorCropper',
@@ -171,7 +172,10 @@ const buttons = [
 
 defineExpose({
   onGetCropperBlob: () => blobRef.value ?? absImageRef.value?.onGetBlob(),
-  onRefresh: onReset,
+  // `WCropperInst.onRefresh` 的契约是同步 `() => void`，调用方（AvatarUpload 的全屏切换）
+  // 不会 await；`onReset` 是 async（内部有 `cropperImageRef.value!` 这类可能抛错的同步访问），
+  // 抛错会变成没人接的 rejection ⇒ 交给错误边界
+  onRefresh: withErrorBoundary('onRefresh', onReset),
 })
 </script>
 

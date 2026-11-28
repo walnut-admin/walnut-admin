@@ -1,10 +1,5 @@
-import type { Fn } from '@walnut/types/universal'
 import { createAsyncComponent } from '@/utils/factory/asyncComponent'
 
 export default createAsyncComponent(() => import('./index.vue'))
 
-export interface WAppFullScreenProps {
-  isFullscreen: boolean
-  clickEvent: Fn
-  size?: string
-}
+export type { WAppFullScreenProps } from './types'

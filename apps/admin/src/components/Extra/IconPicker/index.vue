@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { InputInst } from 'naive-ui'
-import type { ICompExtraIconPickerProps } from '.'
+import type { ICompExtraIconPickerProps } from './types'
 import { watchThrottled } from '@vueuse/core'
 import { mockListApi } from '@walnut/client/browser/shared'
 import { useFormItem } from 'naive-ui/es/_mixins'

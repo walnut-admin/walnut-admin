@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUICardProps } from '.'
+import type { ICompUICardProps } from './types'
 import { ref } from 'vue'
 
 defineOptions({

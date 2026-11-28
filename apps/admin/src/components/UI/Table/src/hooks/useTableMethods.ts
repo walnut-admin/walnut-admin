@@ -1,7 +1,9 @@
 import type { Ref } from 'vue'
 import type { WTable } from '../types'
 
-export function useTableMethods(tableRef: Ref<WTable.Inst.NDataTableInst | null>) {
+export function useTableMethods(
+  tableRef: Ref<WTable.Inst.NDataTableInst | null>,
+): WTable.Hooks.UseTable.HookMethods {
   function clearFilters() {
     tableRef.value?.clearFilters()
   }
@@ -14,5 +16,3 @@ export function useTableMethods(tableRef: Ref<WTable.Inst.NDataTableInst | null>
     clearSorter,
   }
 }
-
-export type ICompUITableHooksMethods = ReturnType<typeof useTableMethods>

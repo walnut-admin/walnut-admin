@@ -2,7 +2,7 @@
 import type { Recordable } from 'easy-fns-ts'
 import type { SelectOption, SelectProps } from 'naive-ui'
 import type { RenderOption } from 'naive-ui/es/_internal/select-menu/src/interface'
-import type { ICompUISelectProps } from '.'
+import type { ICompUISelectProps } from './types'
 import { useAttrs } from 'vue'
 
 defineOptions({

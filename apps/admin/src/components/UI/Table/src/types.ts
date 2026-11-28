@@ -24,10 +24,20 @@ import type { ICompUIButtonProps } from '../../Button'
 import type { WForm } from '../../Form'
 import type { ICompUIIconButtonProps } from '../../IconButton'
 import type { IWalnutTableListState } from './hooks/useTableAPIListParams'
-import type { ICompUITableHooksMethods } from './hooks/useTableMethods'
 
 export declare namespace WTable {
+  /** 操作列内置动作（`useTableColumns` 里有默认按钮的那几个） */
   type ColumnActionType = 'create' | 'read' | 'delete' | 'detail'
+
+  /**
+   * 页面自定义动作（任意 string，由页面自己的 `onPresetClick` 分发）。
+   *
+   * 与 `ColumnActionType` 组成「已知字面量 + 其他」两个通道：这里**不能**写成裸 `string`
+   * （`ColumnActionType | string` ≡ `string`，字面量通道被整体吞掉，`===` 收窄与 IDE
+   * 补全全部失效）。`string & Record<never, never>` 的赋值面等价于 `string`，
+   * 但让联合保留左侧字面量，收窄仍然生效。
+   */
+  type ColumnCustomActionType = string & Record<never, never>
 
   type HeaderLeftBulitInActionType = 'create' | 'update' | 'delete' | 'export' | 'import'
 
@@ -45,12 +55,22 @@ export declare namespace WTable {
   }
 
   /**
-   * @description callback function
+   * @description 渲染期**同步**调用的回调。
+   *
+   * `n-data-table` 的 `render` 里直接取返回值（`formatter` / `tagProps` 拼进 vnode，
+   * `_show` / `_disabled` 进布尔判断），调用方不会 `await`：返回 Promise 时会被当成
+   * 真值（`_show` 恒真）或非法子节点，属于静默失效 ⇒ 类型上直接禁止。
    */
-  type TableFnCallback<T, R = void> = (
-    rowData: T,
-    rowIndex?: number,
-  ) => Promise<T> | Promise<R> | R | any
+  type TableSyncFnCallback<T, R = void> = (rowData: T, rowIndex?: number) => R
+
+  /**
+   * @description 调用方会 `await` 的回调（操作列按钮 `onPresetClick`；链接列 `onClick`
+   * 走原生事件包装，同样由 Vue 接住 rejection）。
+   *
+   * 旧定义是 `Promise<T> | Promise<R> | R | any`：`any` 与任何类型求并都等于 `any`，
+   * 等于这个类型从来没生效过。真实语义就是「同步返回 R 或返回它的 Promise」。
+   */
+  type TableFnCallback<T, R = void> = (rowData: T, rowIndex?: number) => R | Promise<R>
 
   /**
    * @description set table props
@@ -112,12 +132,24 @@ export declare namespace WTable {
     type ListState<T> = IWalnutTableListState<T>
 
     namespace UseTable {
+      /**
+       * `useTableMethods` 的返回值形态。
+       *
+       * 定义放在这里（types 侧）而不是 `ReturnType<typeof useTableMethods>`：hook 反过来要
+       * 依赖 `WTable` 的类型，两者互相 import 会构成纯类型循环。hook 侧改为按本类型标注
+       * 返回值得以保留「实现必须满足类型」的检查。
+       */
+      interface HookMethods {
+        clearFilters: () => void
+        clearSorter: () => void
+      }
+
       type Props<T> =
         | WTable.Props<T>
         | ComputedRef<WTable.Props<T>>
         | IDeepMaybeRef<WTable.Props<T>>
 
-      type Methods<T> = ICompUITableHooksMethods & Omit<Inst.WTableInst<T>, 'setProps'>
+      type Methods<T> = HookMethods & Omit<Inst.WTableInst<T>, 'setProps'>
 
       type ReturnType<T> = [(instance: Inst.WTableInst<T>) => void, Methods<T>]
     }
@@ -336,12 +368,12 @@ export declare namespace WTable {
       /**
        * @description custom show callback for action button
        */
-      _disabled?: TableFnCallback<T, boolean> | boolean
+      _disabled?: TableSyncFnCallback<T, boolean> | boolean
 
       /**
        * @description custom show callback for action button
        */
-      _show?: TableFnCallback<T, boolean> | boolean
+      _show?: TableSyncFnCallback<T, boolean> | boolean
 
       /**
        * @description button show in dropdown or outside
@@ -360,9 +392,10 @@ export declare namespace WTable {
      */
     interface ActionButtons<T> extends ActionButtonsBasic<T>, ICompUIIconButtonProps {
       /**
-       * @description builtIn button, support {ColumnActionType}
+       * @description builtIn button, support {ColumnActionType}; 页面自定义动作走
+       * {ColumnCustomActionType}（由 `onPresetClick` 自行分发）
        */
-      _builtInType: ColumnActionType | string
+      _builtInType: ColumnActionType | ColumnCustomActionType
 
       /**
        * @description click event, do not use buttonProps.onClick
@@ -391,9 +424,9 @@ export declare namespace WTable {
       locale?: boolean
 
       /**
-       * @description basic formatter
+       * @description basic formatter（返回值直接作为单元格文本，`undefined` 表示空）
        */
-      formatter?: TableFnCallback<T, string>
+      formatter?: TableSyncFnCallback<T, string | undefined>
 
       /**
        * @description raw title
@@ -422,7 +455,7 @@ export declare namespace WTable {
      * @description preset link column, used for a link redirect
      */
     type Link<T = Recordable> = BaseExtend<T, 'link'> & {
-      onClick?: TableFnCallback<T, any>
+      onClick?: TableFnCallback<T>
     }
 
     /**
@@ -431,7 +464,7 @@ export declare namespace WTable {
      */
     type Dictionary<T = Recordable> = BaseExtend<T, 'dict'> & {
       dictType: string
-      tagProps?: TableFnCallback<T, TagProps>
+      tagProps?: TableSyncFnCallback<T, TagProps>
 
       // set this true means use `dict.name` as table column label
       useDictNameAsTitle?: boolean
@@ -441,7 +474,7 @@ export declare namespace WTable {
      * @description normal tag render, provide a tagProps to config
      */
     type Tag<T = Recordable> = BaseExtend<T, 'tag'> & {
-      tagProps?: TableFnCallback<T, TagProps>
+      tagProps?: TableSyncFnCallback<T, TagProps>
     }
 
     /**

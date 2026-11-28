@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompBusinessDictLabelProps } from '.'
+import type { ICompBusinessDictLabelProps } from './types'
 import { computed, onBeforeMount } from 'vue'
 import { getDictTarget, useDict } from '@/hooks/core/useDict'
 

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { DirectMergeConfig } from '@codemirror/merge'
-import type { ICompVendorCodeMirrorMergeProps } from '.'
+import type { ICompVendorCodeMirrorMergeProps } from './types'
 import { json } from '@codemirror/lang-json'
 import { MergeView } from '@codemirror/merge'
 import { EditorState } from '@codemirror/state'

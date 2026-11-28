@@ -1,6 +1,5 @@
 import type { ComputedRef } from 'vue'
 import type { WForm } from '../types'
-import type { ICompUIFormHooksItemId } from './useFormItemId'
 
 import { watchThrottled } from '@vueuse/core'
 import { isUndefined } from 'lodash-es'
@@ -10,7 +9,7 @@ import { useFormDict } from './useFormDict'
 
 export function useFormSchemas<T>(
   props: ComputedRef<WForm.Props<T>>,
-  formItemIdCtx: ICompUIFormHooksItemId<T>,
+  formItemIdCtx: WForm.Hooks.ItemId<T>,
 ) {
   const userStorePreference = useAppStoreUserPreference()
 

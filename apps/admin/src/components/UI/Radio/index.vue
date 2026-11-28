@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUIRadioProps } from '.'
+import type { ICompUIRadioProps } from './types'
 
 defineOptions({
   name: 'WCompUIRadio',

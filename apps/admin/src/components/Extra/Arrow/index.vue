@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompExtraArrowProps } from '.'
+import type { ICompExtraArrowProps } from './types'
 import { computed } from 'vue'
 
 defineOptions({

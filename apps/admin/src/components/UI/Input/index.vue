@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { InputInst } from 'naive-ui'
-import type { ICompUIInputProps } from '.'
+import type { ICompUIInputProps } from './types'
 import { clearIllegalChars, upperFirst } from 'easy-fns-ts'
 import { useTemplateRef } from 'vue'
 

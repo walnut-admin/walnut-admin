@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompExtraMessageProps } from '.'
+import type { ICompExtraMessageProps } from './types'
 
 defineOptions({
   name: 'WCompExtraMessage',

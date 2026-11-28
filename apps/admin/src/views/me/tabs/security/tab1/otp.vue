@@ -13,6 +13,7 @@ import { useForm } from '@/components/UI/Form'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
 
 import { useAppI18n } from '@/locales/index'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WMeTabSecurityTab1OTP',
@@ -87,9 +88,9 @@ const [registerVerify, { onOpen: onOpenVerifyModal, onClose: onCloseVerifyModal 
       },
       componentProp: {
         block: true,
-        onFinish: async () => {
-          await onVerify()
-        },
+        // `Raw:InputOtp` 是 naive-ui 的 `n-input-otp`，直接调用 props.onFinish
+        //（源码 `call(onFinish, value)`）⇒ 用错误边界接住 rejection
+        onFinish: withErrorBoundary('onVerify', onVerify),
       },
     },
   ],

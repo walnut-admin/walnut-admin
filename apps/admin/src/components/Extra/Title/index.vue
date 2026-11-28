@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompExtraTitleProps } from '.'
+import type { ICompExtraTitleProps } from './types'
 
 defineOptions({
   name: 'WCompExtraTitle',

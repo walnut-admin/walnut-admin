@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompExtraEmailInputProps } from '.'
+import type { ICompExtraEmailInputProps } from './types'
 import { useSharedNavigatorLanguage } from '@walnut/client/hooks/vueuse/useNavigatorLanguage'
 import { computed } from 'vue'
 import data, { defaultSuffix } from './data'

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUIDropdownInst, ICompUIDropdownProps } from '.'
+import type { ICompUIDropdownInst, ICompUIDropdownProps } from './types'
 import { useProps } from '@walnut/client/hooks/core/useProps'
 import { ref } from 'vue'
 

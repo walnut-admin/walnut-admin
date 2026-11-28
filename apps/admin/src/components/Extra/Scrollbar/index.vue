@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { Recordable } from 'easy-fns-ts'
 import type { ScrollbarInst } from 'naive-ui'
-import type { ICompExtraScrollbarInst, ICompExtraScrollbarProps } from '.'
+import type { ICompExtraScrollbarInst, ICompExtraScrollbarProps } from './types'
 import { useElementHover, useEventListener } from '@vueuse/core'
 import { computed, onMounted, useTemplateRef } from 'vue'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'

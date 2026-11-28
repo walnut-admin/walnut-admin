@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { IAppNotAuthorizedProps } from '.'
+import type { IAppNotAuthorizedProps } from './types'
 
 defineOptions({
   name: 'AppNotAuthorized',

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUIModalProps } from '.'
+import type { ICompUIModalProps } from './types'
 import { toggleClass } from 'easy-fns-ts'
 import { nextTick, ref, useAttrs, useTemplateRef } from 'vue'
 import { withErrorBoundary } from '@/utils/error/withErrorBoundary'

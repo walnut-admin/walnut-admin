@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUISwitchProps } from '.'
+import type { ICompUISwitchProps } from './types'
 import { NSwitch } from 'naive-ui'
 
 defineOptions({

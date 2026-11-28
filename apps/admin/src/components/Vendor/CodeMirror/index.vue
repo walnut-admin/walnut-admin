@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { EditorView, ViewUpdate } from '@codemirror/view'
 import type { Recordable } from 'easy-fns-ts'
-import type { ICompVendorCodeMirrorProps } from '.'
+import type { ICompVendorCodeMirrorProps } from './types'
 import { redo, undo } from '@codemirror/commands'
 import { closeSearchPanel, openSearchPanel } from '@codemirror/search'
 import { oneDark } from '@codemirror/theme-one-dark'

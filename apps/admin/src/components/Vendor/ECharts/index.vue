@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { EChartsType } from 'echarts/core'
-import type { ICompVendorEChartsProps } from '.'
+import type { ICompVendorEChartsProps } from './types'
 import { tryOnMounted, tryOnUnmounted, useEventListener } from '@vueuse/core'
 import { genString } from 'easy-fns-ts'
 import { clone } from 'lodash-es'

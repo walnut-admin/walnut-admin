@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUITimePickerProps } from '.'
+import type { ICompUITimePickerProps } from './types'
 import { NTimePicker } from 'naive-ui'
 
 defineOptions({

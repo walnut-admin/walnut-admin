@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUIDrawerProps } from '.'
+import type { ICompUIDrawerProps } from './types'
 import { computed } from 'vue'
 import { useAppRouter } from '@/router/index'
 import { withErrorBoundary } from '@/utils/error/withErrorBoundary'

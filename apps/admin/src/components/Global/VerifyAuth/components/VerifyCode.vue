@@ -4,6 +4,7 @@ import type { VerifyAuthMethod } from '../types'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { computed, inject } from 'vue'
 import { useForm } from '@/components/UI/Form'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 /**
  * Step 3: Verification Code Input
@@ -49,9 +50,9 @@ const [register] = useForm<typeof formData.value>({
       },
       componentProp: {
         block: true,
-        onFinish: async () => {
-          await onVerify()
-        },
+        // `Raw:InputOtp` 是 naive-ui 的 `n-input-otp`，它直接调用 props.onFinish
+        // （源码 `call(onFinish, value)`，不走 Vue 的 emit 包装）⇒ 用错误边界接住 rejection
+        onFinish: withErrorBoundary('onVerify', onVerify),
       },
     },
   ],

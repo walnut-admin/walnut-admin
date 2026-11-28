@@ -1,6 +1,7 @@
 import type { IHooksUseProps } from '@walnut/client/hooks/core/useProps'
 
 import type { NullableRecord, StringOrNumber } from 'easy-fns-ts'
+import type { DataTableBaseColumn, DataTableFilterState, DataTableSortState } from 'naive-ui'
 import type { SorterMultiple } from 'naive-ui/es/data-table/src/interface'
 
 import type { Ref } from 'vue'
@@ -14,6 +15,7 @@ import { useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useAppNotiError } from '@/hooks/component/useNoti'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { extractDefaultFormDataFromSchemas } from '../../../Form/src/utils'
 import { generateDefaultSortParams, generateSortParams } from '../utils'
 
@@ -71,15 +73,23 @@ export function useTableAPI<T>(
                 showQuickJumper: true,
                 pageSizes: [10, 30, 50],
                 pageSlot: 7,
-                onUpdatePage: async (p) => {
-                  apiListParams.value.page!.page = p
-                  await onApiList()
-                },
-                onUpdatePageSize: async (p) => {
-                  apiListParams.value.page!.page = 1
-                  apiListParams.value.page!.pageSize = p
-                  await onApiList()
-                },
+                // 分页 / 排序 / 筛选回调都是 naive-ui 直接调用的 props（`call(...)`，
+                // 不走 Vue 的 emit 包装）⇒ async 回调的 rejection 必须自己接住
+                onUpdatePage: withErrorBoundary(
+                  'table.pagination.onUpdatePage',
+                  async (p: number) => {
+                    apiListParams.value.page!.page = p
+                    await onApiList()
+                  },
+                ),
+                onUpdatePageSize: withErrorBoundary(
+                  'table.pagination.onUpdatePageSize',
+                  async (p: number) => {
+                    apiListParams.value.page!.page = 1
+                    apiListParams.value.page!.pageSize = p
+                    await onApiList()
+                  },
+                ),
                 prefix: () => t('comp.pagination.total', { total: res.total }),
               },
       })
@@ -173,13 +183,17 @@ export function useTableAPI<T>(
   const onSorter = () => {
     if (columns.value?.some((i) => isNumber((i.sorter as SorterMultiple)?.multiple))) {
       setProps({
-        onUpdateSorter: async (sorts) => {
-          if (!sorts) return
-          apiListParams.value.sort = generateSortParams<T>(sorts)
-          if (!isUndefined(props.value?.apiProps)) {
-            await onApiList()
-          }
-        },
+        // naive-ui 直接调用 props.onUpdateSorter ⇒ async 回调自己接住 rejection
+        onUpdateSorter: withErrorBoundary(
+          'table.onUpdateSorter',
+          async (sorts: DataTableSortState | DataTableSortState[] | null) => {
+            if (!sorts) return
+            apiListParams.value.sort = generateSortParams<T>(sorts)
+            if (!isUndefined(props.value?.apiProps)) {
+              await onApiList()
+            }
+          },
+        ),
       })
     }
   }
@@ -188,13 +202,17 @@ export function useTableAPI<T>(
   const onFilter = () => {
     if (columns.value?.some((i) => i.filter === true)) {
       setProps({
-        onUpdateFilters: async (filters) => {
-          if (!filters) return
-          apiListParams.value.query = Object.assign(apiListParams.value.query!, filters)
-          if (!isUndefined(props.value?.apiProps)) {
-            await onApiQuery()
-          }
-        },
+        // 同上：naive-ui 直接调用 props.onUpdateFilters
+        onUpdateFilters: withErrorBoundary(
+          'table.onUpdateFilters',
+          async (filters: DataTableFilterState, _initiatorColumn: DataTableBaseColumn) => {
+            if (!filters) return
+            apiListParams.value.query = Object.assign(apiListParams.value.query!, filters)
+            if (!isUndefined(props.value?.apiProps)) {
+              await onApiQuery()
+            }
+          },
+        ),
       })
     }
   }

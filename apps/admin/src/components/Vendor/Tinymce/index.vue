@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { RawEditorOptions } from 'tinymce'
-import type { ICompVendorTinymceProps } from '.'
+import type { ICompVendorTinymceProps } from './types'
 import TinymceEditor from '@tinymce/tinymce-vue'
 import { genString } from 'easy-fns-ts'
 import { computed, ref, shallowRef, watch } from 'vue'

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUIColorPickerProps } from '.'
+import type { ICompUIColorPickerProps } from './types'
 
 defineOptions({
   name: 'WCompUIColorPicker',

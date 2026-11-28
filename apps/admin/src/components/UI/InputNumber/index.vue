@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUIInputNumberProps } from '.'
+import type { ICompUIInputNumberProps } from './types'
 
 defineOptions({
   name: 'WCompUIInputNumber',

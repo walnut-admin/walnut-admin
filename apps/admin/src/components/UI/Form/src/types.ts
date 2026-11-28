@@ -42,8 +42,6 @@ import type { ICompUITreeSelectProps } from '../../TreeSelect'
 // extend
 import type { ICompUIFormItemExtendDividerProps } from './components/Extend/Divider'
 import type { ICompUIFormItemExtendQueryProps } from './components/Extend/Query'
-import type { ICompUIFormHooksItemId } from './hooks/useFormItemId'
-import type { ICompUIFormHooksMethods } from './hooks/useFormMethods'
 // business
 import type { ICompBusinessAreaCascaderProps } from '@/components/Business/AreaCascader'
 
@@ -145,10 +143,33 @@ export declare namespace WForm {
    * @description Hooks
    */
   namespace Hooks {
+    /**
+     * `useFormItemId` 的返回值形态。
+     *
+     * 定义放在 types 侧（hook 反过来依赖 `WForm` 的类型，双向 import 会构成纯类型循环）；
+     * hook 侧按本类型标注返回值得以保留「实现必须满足类型」的检查。
+     */
+    interface ItemId<T> {
+      formIdMap: Ref<Map<string, boolean>>
+      setFormItemId: (item: Schema.Item<T>, index: number, value: boolean) => void
+      getFormItemId: (item: Schema.Item<T>, index: number) => boolean | undefined
+      hasFormItemId: (item: Schema.Item<T>, index: number) => boolean
+      toggleFormItemId: (item: Schema.Item<T>, index: number) => void
+    }
+
+    /**
+     * `useFormMethods` 的返回值形态（同上，types 侧持有）。
+     */
+    interface HookMethods<T> {
+      validate: (fields?: (keyof T)[]) => Promise<boolean>
+      restoreValidation: () => void
+      invalidateLabelWidth: () => void
+    }
+
     namespace UseForm {
       type Props<T> = WForm.Props<T> | ComputedRef<WForm.Props<T>> | IDeepMaybeRef<WForm.Props<T>>
 
-      type Methods<T> = ICompUIFormHooksMethods<T> & Pick<Inst.WFormInst<T>, 'onOpen' | 'onClose'>
+      type Methods<T> = HookMethods<T> & Pick<Inst.WFormInst<T>, 'onOpen' | 'onClose'>
 
       type ReturnType<T> = [(instance: Inst.WFormInst<T>) => void, Methods<T>]
     }
@@ -254,7 +275,7 @@ export declare namespace WForm {
     formRef: Ref<Inst.NFormInst | null>
     formSchemas: Ref<Schema.Item<T>[]>
     formEvent: ShortEmits<Emits<T>>
-    formItemIdCtx: ICompUIFormHooksItemId<T>
+    formItemIdCtx: Hooks.ItemId<T>
     formPropsCtx: IHooksUseProps<Props<T>>
   }
 

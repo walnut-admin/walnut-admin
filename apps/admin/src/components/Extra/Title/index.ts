@@ -1,5 +1,3 @@
 export { default } from './index.vue'
 
-export interface ICompExtraTitleProps {
-  helpMessage?: string | string[]
-}
+export type { ICompExtraTitleProps } from './types'

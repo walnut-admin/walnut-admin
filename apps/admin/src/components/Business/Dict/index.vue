@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompBusinessDictProps } from '.'
+import type { ICompBusinessDictProps } from './types'
 import { computed, onBeforeMount } from 'vue'
 import { getDictDataFromMap, useDict } from '@/hooks/core/useDict'
 import { useAppI18n } from '@/locales/index'

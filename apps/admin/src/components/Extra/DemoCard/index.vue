@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompExtraDemoCardProps } from '.'
+import type { ICompExtraDemoCardProps } from './types'
 
 defineOptions({
   name: 'WCompExtraDemoCard',

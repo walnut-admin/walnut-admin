@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompExtraJSONProps } from '.'
+import type { ICompExtraJSONProps } from './types'
 import { useElementHover } from '@vueuse/core'
 import { computed, useTemplateRef } from 'vue'
 

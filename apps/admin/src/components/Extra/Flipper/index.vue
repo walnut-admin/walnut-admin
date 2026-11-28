@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { CSSProperties } from 'vue'
-import type { ICompExtraFlipperProps } from '.'
+import type { ICompExtraFlipperProps } from './types'
 import { computed, ref } from 'vue'
 
 defineOptions({

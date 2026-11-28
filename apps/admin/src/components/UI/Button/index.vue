@@ -1,5 +1,5 @@
 <script lang="tsx" setup>
-import type { ICompUIButtonProps } from '.'
+import type { ICompUIButtonProps } from './types'
 import { useDebounceFn } from '@vueuse/core'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 

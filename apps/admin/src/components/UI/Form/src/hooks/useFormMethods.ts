@@ -1,7 +1,9 @@
 import type { Ref } from 'vue'
 import type { WForm } from '../types'
 
-export function useFormMethods<T>(formRef: Ref<WForm.Inst.NFormInst | null>) {
+export function useFormMethods<T>(
+  formRef: Ref<WForm.Inst.NFormInst | null>,
+): WForm.Hooks.HookMethods<T> {
   function validate(fields?: (keyof T)[]) {
     if (!fields || fields.length === 0) {
       return new Promise<boolean>((resolve) => {
@@ -31,5 +33,3 @@ export function useFormMethods<T>(formRef: Ref<WForm.Inst.NFormInst | null>) {
     invalidateLabelWidth: () => formRef.value?.invalidateLabelWidth(),
   }
 }
-
-export type ICompUIFormHooksMethods<T> = ReturnType<typeof useFormMethods<T>>

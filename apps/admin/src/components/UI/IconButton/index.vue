@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUIIconButtonProps } from '.'
+import type { ICompUIIconButtonProps } from './types'
 import { createReusableTemplate } from '@vueuse/core'
 
 defineOptions({

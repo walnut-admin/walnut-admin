@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { RendererElement } from 'vue'
-import type { ICompExtraTransitionProps } from '.'
+import type { ICompExtraTransitionProps } from './types'
 import { upperFirst } from 'lodash-es'
 
 defineOptions({

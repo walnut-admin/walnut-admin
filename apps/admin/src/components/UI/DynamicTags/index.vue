@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUIDynamicTagsProps } from '.'
+import type { ICompUIDynamicTagsProps } from './types'
 import { NDynamicTags } from 'naive-ui'
 
 defineOptions({

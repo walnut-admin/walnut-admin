@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { Fn } from '@walnut/types/universal'
-import type { ICompUIButtonRetryProps } from '.'
 import type { ICompUIButtonProps } from '../Button'
+import type { ICompUIButtonRetryProps } from './types'
 import { useAttrs } from 'vue'
 import { useCountdownStorage } from '@/hooks/component/useCountdown'
 

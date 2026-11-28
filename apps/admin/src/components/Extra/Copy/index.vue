@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompExtraCopyProps } from '.'
+import type { ICompExtraCopyProps } from './types'
 import { useClipboard } from '@vueuse/core'
 import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 

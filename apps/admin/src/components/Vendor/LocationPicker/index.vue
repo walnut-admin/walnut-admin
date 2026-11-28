@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { IWCompVendorLocationPickerProps } from '.'
+import type { IWCompVendorLocationPickerProps } from './types'
 import { tryOnScopeDispose, useDebounceFn, useEventListener } from '@vueuse/core'
 import { ref, shallowRef } from 'vue'
 import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'

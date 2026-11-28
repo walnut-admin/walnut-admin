@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompUIButtonGroupProps } from '.'
+import type { ICompUIButtonGroupProps } from './types'
 
 defineOptions({
   name: 'WCompUIButtonGroup',

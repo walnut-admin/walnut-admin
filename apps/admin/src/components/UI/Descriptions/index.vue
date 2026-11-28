@@ -5,7 +5,7 @@ import type {
   ICompUIDescriptionsItem,
   ICompUIDescTypeDict,
   ICompUIDescTypeLink,
-} from '.'
+} from './types'
 import { getBoolean } from '@walnut/client/browser/shared'
 import { omit } from 'lodash-es'
 import { computed, onBeforeMount, reactive, ref } from 'vue'

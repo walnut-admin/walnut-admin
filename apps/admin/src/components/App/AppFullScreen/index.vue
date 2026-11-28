@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { WAppFullScreenProps } from '.'
+import type { WAppFullScreenProps } from './types'
 
 defineOptions({
   name: 'AppFullScreen',

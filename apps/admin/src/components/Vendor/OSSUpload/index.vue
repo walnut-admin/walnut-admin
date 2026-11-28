@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { UploadCustomRequestOptions, UploadFileInfo, UploadInst } from 'naive-ui'
-import type { ICompVendorOSSUploadProps } from '.'
+import type { ICompVendorOSSUploadProps } from './types'
 import { downloadByUrl } from '@walnut/client/browser/file/download'
 import { genString } from 'easy-fns-ts'
 

@@ -14,6 +14,7 @@ import { registerSocketEvent } from '@/socket/index'
 import { useAppStoreMenu } from '@/store/modules/app/app-menu'
 import { useAppStoreRoute } from '@/store/modules/app/app-route'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
@@ -109,9 +110,14 @@ const useAppStoreLockInside = defineStore(StoreKeys.APP_LOCK, {
         return
       }
 
-      registerSocketEvent(AppSocketEvents.LOCK, async () => {
-        await this.logicAfterLock()
-      })
+      // socket.io 直接调用监听函数、丢弃返回值：async 监听器的 rejection 会冒到
+      // `unhandledrejection`，用错误边界收口
+      registerSocketEvent(
+        AppSocketEvents.LOCK,
+        withErrorBoundary('app-lock.lockFromSocket', async () => {
+          await this.logicAfterLock()
+        }),
+      )
     },
 
     /**
@@ -166,9 +172,15 @@ const useAppStoreLockInside = defineStore(StoreKeys.APP_LOCK, {
       if (!this.getEnable) {
         return
       }
-      registerSocketEvent(AppSocketEvents.UNLOCK, () => {
-        this.logicAfterUnlock()
-      })
+
+      // 同 lockFromSocket：socket 监听是「同步调用 + 丢弃返回值」的契约，
+      // async 监听器必须自己接住 rejection
+      registerSocketEvent(
+        AppSocketEvents.UNLOCK,
+        withErrorBoundary('app-lock.unlockFromSocket', async () => {
+          await this.logicAfterUnlock()
+        }),
+      )
     },
 
     /**

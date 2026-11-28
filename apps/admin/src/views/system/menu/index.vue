@@ -15,6 +15,7 @@ import { useTree } from '@/components/UI/Tree'
 import { AppConstMenuType } from '@/const/menu'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
+import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { useMenuTree } from '../role/useMenuTree'
 import { useMenuFormSchema } from './useMenuFormSchema'
 
@@ -101,13 +102,15 @@ const [registerTree] = useTree<SystemMenu>({
     },
   ],
 
-  onTreeNodeItemDelete: async (deleted) => {
+  // WTree 在确认回调里直接调用 props.onTreeNodeItemDelete（不 await、不接 rejection）⇒
+  // 用错误边界收口，避免删除失败冒到 unhandledrejection
+  onTreeNodeItemDelete: withErrorBoundary('onTreeNodeItemDelete', async (deleted: SystemMenu) => {
     await menuAPI.delete(deleted[keyField]!)
     useAppMsgSuccess()
     await onInit()
     targetTreeItem.value = ''
     resetFormData()
-  },
+  }),
 
   onPaste(copy, current) {
     // paste is just reset the pid, also need to remove some fields

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ICompVendorJSONEditorProps } from '.'
+import type { ICompVendorJSONEditorProps } from './types'
 import { createReusableTemplate } from '@vueuse/core'
 import { useLinkTag } from '@walnut/client/hooks/web/useLinkTag'
 import JsonEditorVue from 'json-editor-vue'

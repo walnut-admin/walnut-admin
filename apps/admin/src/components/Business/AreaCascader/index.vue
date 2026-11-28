@@ -2,7 +2,7 @@
 import type { SharedArea } from '@walnut/api-types'
 import type { TreeNodeItem } from 'easy-fns-ts'
 import type { CascaderOption } from 'naive-ui'
-import type { ICompBusinessAreaCascaderProps } from '.'
+import type { ICompBusinessAreaCascaderProps } from './types'
 import { onBeforeMount, ref } from 'vue'
 import { getAreaChildrenByPcodeAPI, getAreaFeedbackByCodeAPI } from '@/api/shared/area'
 
