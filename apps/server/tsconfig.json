@@ -15,6 +15,7 @@
     "allowUnreachableCode": false,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
+    "isolatedModules": true,
     "esModuleInterop": true,
     "target": "es2022",
     "sourceMap": false,
