@@ -10,14 +10,13 @@ import { getWalnutAdminCookie } from '@walnut-server/cookie'
 import { maskEmail } from '@walnut-server/utils/mask'
 import { OAuthGitHubService } from './github.service'
 import { Strategy } from './strategy'
-// Note: IWalnutAdminIWalnutAdminOAuthGitHubUserInfo is now IWalnutAdminIWalnutAdminOAuthGitHubUserInfo global type from @walnut-server/types
+// profile 的归一化全局类型：libs/auth/src/modules/oauth/types.d.ts（IWalnutAdminOAuthGitHubUserInfo）
 
 // https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps#available-scopes
 export const OAuthGitHubScope = ['read:user', 'user:email']
 
 @Injectable()
 export class OAuthGitHubStrategy extends PassportStrategy(
-  // @ts-expect-error do-not-wanna-handle
   Strategy,
   WalnutAdminConstAppAuthStrategy.OAUTH_GITHUB,
 ) {
@@ -29,8 +28,11 @@ export class OAuthGitHubStrategy extends PassportStrategy(
   ) {
     super({
       passReqToCallback: true,
-      clientID: configService.get<string>('auth.github.clientId'),
-      clientSecret: configService.get<string>('auth.github.clientSecret'),
+      // getOrThrow：这两个 env 在 validation.ts 声明为必填字符串，配置校验在
+      // ConfigModule 启动阶段已拦住缺失值；getOrThrow 让类型与「必填」口径一致
+      // （get<string> 只回 string | undefined，而 oauth2 构造时缺 clientID 同样会抛错）。
+      clientID: configService.getOrThrow<string>('auth.github.clientId'),
+      clientSecret: configService.getOrThrow<string>('auth.github.clientSecret'),
       callbackURL: configService.get<string>('auth.github.callbackURL'),
       scope: OAuthGitHubScope,
     })

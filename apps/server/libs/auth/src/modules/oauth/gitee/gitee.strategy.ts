@@ -10,14 +10,13 @@ import { getWalnutAdminCookie } from '@walnut-server/cookie'
 import { maskEmail } from '@walnut-server/utils/mask'
 import { OAuthGiteeService } from './gitee.service'
 import { Strategy } from './strategy'
-// Note: IWalnutAdminIWalnutAdminOAuthGiteeUserInfo is now IWalnutAdminIWalnutAdminOAuthGiteeUserInfo global type from @walnut-server/types
+// profile 的归一化全局类型：libs/auth/src/modules/oauth/types.d.ts（IWalnutAdminOAuthGiteeUserInfo）
 
 // https://gitee.com/oauth/applications
 export const OAuthGiteeScope = ['user_info', 'emails']
 
 @Injectable()
 export class OAuthGiteeStrategy extends PassportStrategy(
-  // @ts-expect-error do-not-wanna-handle
   Strategy,
   WalnutAdminConstAppAuthStrategy.OAUTH_GITEE,
 ) {
@@ -29,8 +28,11 @@ export class OAuthGiteeStrategy extends PassportStrategy(
   ) {
     super({
       passReqToCallback: true,
-      clientID: configService.get<string>('auth.gitee.clientId'),
-      clientSecret: configService.get<string>('auth.gitee.clientSecret'),
+      // getOrThrow：这两个 env 在 validation.ts 声明为必填字符串，配置校验在
+      // ConfigModule 启动阶段已拦住缺失值；getOrThrow 让类型与「必填」口径一致
+      // （get<string> 只回 string | undefined，而 oauth2 构造时缺 clientID 同样会抛错）。
+      clientID: configService.getOrThrow<string>('auth.gitee.clientId'),
+      clientSecret: configService.getOrThrow<string>('auth.gitee.clientSecret'),
       callbackURL: configService.get<string>('auth.gitee.callbackURL'),
       scope: OAuthGiteeScope,
     })
