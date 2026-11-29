@@ -38,6 +38,12 @@ services:
     volumes:
       - ./env/.env.production:/app/env-local/.env.production:ro
       - ./logs:/app/logs
+      # CAP 人机验证的 token 落盘：cap.service.ts 的 tokens_store_path = `.data/tokensList.json`
+      # （相对 cwd=/app，即容器内 /app/.data）。镜像构建时 Dockerfile 会删掉 .data、进程启动时自建，
+      # 所以不挂卷 = 每次重建容器都从空文件开始 —— 滚动重启丢**已签发但尚未校验**的 token，
+      # 表现为前端 CAP 校验失败（40116/40117）。单实例前提不变：多副本部署必须共享同一份存储
+      # （代码侧已声明，见 apps/server/libs/security/src/cap/cap.service.ts 头注释）。
+      - cap_data:/app/.data
     depends_on:
       # 两个数据层依赖都 healthy 才起 backend：启动期就会连 PG / Redis
       # （连接由 env 里 DATABASE_PG_HOST=postgres / APP_REDIS_HOST=redis 指到本服务）
@@ -133,6 +139,16 @@ services:
       - --rename-command
       - FLUSHALL
       - ''
+      # 内存上限：**按实例规格调整**（P6 实测当前用量远低于该值；512mb 是演示机规格下的保守值）。
+      # 超限判据：客户端/日志出现 write error（`OOM command not allowed when used memory >
+      # 'maxmemory'`）即已到达上限 —— 处置是清理无用键或扩容，**不是**换淘汰策略。
+      - --maxmemory
+      - 512mb
+      # 显式钉住 noeviction（Redis 默认值），**绝不改成 allkeys-lru**：实例里有锁与会话键，
+      # P6 实证这些是常驻键、没有 TTL 兜底；淘汰它们会让进行中的请求/登录直接失效，
+      # 而 noeviction 只是拒绝新的写命令，失败面小且可观测。
+      - --maxmemory-policy
+      - noeviction
     healthcheck:
       # 带密码 PING（密码由 compose 从 deploy/.env 的 REDIS_PASSWORD 插值，与本服务 command 同源）。
       # 用 argv 直传（CMD）而不是 CMD-SHELL：密码含 shell 元字符（$ ` " \ 等）时不会被 shell
@@ -150,4 +166,8 @@ volumes:
   postgres_data:
     driver: local
   redis_prod_data:
+    driver: local
+  # CAP token store（backend 的 /app/.data）：不挂卷则滚动重启丢已签发未校验的 token ——
+  # 背景与单实例约束见 backend volumes 段的注释
+  cap_data:
     driver: local

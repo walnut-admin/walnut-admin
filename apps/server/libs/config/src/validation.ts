@@ -231,8 +231,8 @@ export class EnvironmentVariables {
   @IsString()
   SOCKET_SERVER_ORIGIN: string
 
-  /* socket admin ui（F-01）：可选 —— 两者同时配置才挂载 @socket.io/admin-ui
-     （fail-closed：不配置 = 不挂载）。生产必配。
+  /* socket admin ui（F-01）：**可选** —— 三个环境（dev / stage / production）均可不配；
+     不配则 @socket.io/admin-ui **永不挂载**（fail-closed），不是配置缺失。两者同时配置才挂载。
      注意：@socket.io/admin-ui 0.5.1 只接受 **bcrypt hash** 作 password（明文会在
      instrument() 时被拒、启动即崩）—— 先定强口令（>= 8 位），再用
      bcryptjs.hash(强口令, 10) 生成 hash 填入 env。 */

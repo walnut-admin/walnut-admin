@@ -107,7 +107,8 @@ CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动
 
 **两者同时配置才会挂载** `@socket.io/admin-ui`（`apps/server/apps/api/src/socket/socket.gateway.ts`
 的 `afterInit`）；只配一个或都不配 = **不挂载**（fail-closed），启动时打一条 warn。这是有意的：
-此前是 `auth: false` 的无鉴权裸奔。
+此前是 `auth: false` 的无鉴权裸奔。**dev / stage / production 均可不配** —— 不配的结果就是
+admin UI 永不挂载，不是部署缺陷；需要用时再补。
 
 `SOCKET_ADMIN_UI_PASSWORD` 必须是 **bcrypt hash**（`$2a$` / `$2b$` / `$2y$` 开头、共 60 位）：
 上游包只接受 hash，明文会在 `instrument()` 时被拒、**启动即崩**，env schema 里另有一道格式校验兜住

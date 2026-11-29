@@ -237,6 +237,14 @@ docker exec walnut-nginx nginx -s reload
 - 卷名 `postgres_data` / `redis_prod_data` 都是**新卷**：PG 是本次迁移新建的库；redis 换官方镜像后
   卷内路径从 bitnami 的 `/bitnami/redis/data` 变成 `/data`，旧卷不兼容、内容只有缓存/会话，直接弃
   （旧 `mongodb_master_data` 卷随迁移退役，数据已由 ETL 搬入 PG，确认不再需要后在服务器上手工删）
+- 卷名 `cap_data` 挂 backend 的 `/app/.data`：CAP 人机验证的 token 文件 `tokensList.json` 在那里
+  （`apps/server/libs/security/src/cap/cap.service.ts`）。不挂卷时每次重建容器都从空文件开始，
+  滚动重启会让**已签发但尚未校验**的 token 全部失效，前端表现为 CAP 校验失败。单实例前提不变 ——
+  多副本部署必须共享同一份存储（代码侧已声明），否则副本之间签发/校验必对不上
+- Redis 内存上限写在本文件 compose 的启动参数里（`--maxmemory`，**按实例规格调整**），策略钉死
+  `noeviction`。**判据：出现 write error（`OOM command not allowed when used memory > 'maxmemory'`）
+  即到达上限，处置是清理无用键或扩容，不是换淘汰策略** —— 实例里有锁与会话键，P6 实证是常驻键，
+  换成 `allkeys-lru` 会把它们淘汰掉，表现为进行中的请求/登录莫名失效
 - PostgreSQL 与 Redis 不暴露公网端口（compose 内部网络互访；backend 经服务名 `postgres` 连接）
 - 备份：`docker exec prod-postgres pg_dump -U walnut -d walnut_pg ...`（按需；账号与库名对齐 `.env` 的
   `POSTGRES_USER` / `POSTGRES_DB`）
