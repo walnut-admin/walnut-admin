@@ -132,6 +132,7 @@ export const HEAVY_LAZY_PACKAGES: readonly HeavyLazyPackage[] = [
   { pkg: 'echarts + zrender', chunk: 'vendor-echarts.js' },
   { pkg: 'codemirror + @codemirror/* + @lezer/*', chunk: 'vendor-codemirror.js' },
   { pkg: 'highlight.js（语言包）', chunk: 'vendor-hljs-languages.js' },
+  { pkg: '@serenity-kit/opaque（含内联 WASM）', chunk: 'vendor-opaque.js' },
   { pkg: 'libphonenumber-js', chunk: 'vendor-phone.js' },
   { pkg: '@zxcvbn-ts/core', chunk: 'vendor-zxcvbn.js' },
   { pkg: 'markdown-it', chunk: 'vendor-markdown.js' },

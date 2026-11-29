@@ -226,6 +226,14 @@ const LAZY_VENDOR_GROUPS = [
     includeDependenciesRecursively: false,
   },
   {
+    // OPAQUE 客户端（单模块、含内联 WASM）：登录 / 改密 / 锁屏口令兜底。
+    // user-auth 已改为动态 import；UnlockPanel 仍静态引用，但它只在懒加载的 /lock 路由里。
+    // 必须单独成组：否则 @serenity-kit/opaque 会被 vendor 组收走，而 vendor 是入口 chunk
+    // 的静态依赖 —— 整个 WASM 模块会继续算进首屏闭包（仅改动态 import 救不回来，C13 同一坑）。
+    name: 'vendor-opaque',
+    test: /node_modules[\\/]@serenity-kit[\\/]opaque[\\/]/,
+  },
+  {
     // 头像 / 图片裁剪：cropperjs 2.x 的 web component 家族（@cropper/*）。
     name: 'vendor-cropper',
     test: /node_modules[\\/](?:cropperjs|@cropper[\\/][^\\/]+)[\\/]/,

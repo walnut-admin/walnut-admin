@@ -1,7 +1,6 @@
 import type { Ref } from 'vue'
 import type { IRequestPayload } from '@/api/request'
 import type { IStoreUser } from '@/store/types'
-import * as opaque from '@serenity-kit/opaque'
 import { enhancedAesGcmLocalStorage } from '@walnut/client/persistent/enhance/index'
 
 import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
@@ -42,6 +41,39 @@ import { store } from '../../pinia'
 
 // JUST DO NOT CHANGE THIS
 const opaqueServerIdentifier = 'walnut-admin'
+
+type OpaqueModule = typeof import('@serenity-kit/opaque')
+
+let opaqueModulePromise: Promise<OpaqueModule> | null = null
+
+/**
+ * 惰性加载 OPAQUE 客户端模块（C15）。
+ *
+ * 为什么惰性：`@serenity-kit/opaque` 是单模块（内含内联 WASM），只有登录 / 改密 / 锁屏兜底
+ * 这些认证动作会用到；静态 import 会让它随入口闭包进首屏（所有页面替登录付这份钱）。
+ *
+ * 为什么必须 `await module.ready`：模块求值时会**异步**实例化内联 WASM（模块顶层
+ * `ready = __wbg_init(...)`），而 `client.startLogin/finishLogin/...` 是同步函数、直接读
+ * wasm 导出。静态 import 时代「应用启动 → 用户点登录」的几秒时间差掩盖了这个竞态；
+ * 惰性化后 `await import()` 返回时 WASM 往往还没就绪，不显式等 `ready` 就会以
+ * 「wasm 未定义」的 TypeError 失败。
+ *
+ * 缓存 Promise 而不是模块对象：并发调用（登录与锁屏兜底同时触发）共享同一次加载。
+ * 失败时清空缓存，下次认证动作允许重试（chunk 加载失败通常是瞬时的）。
+ */
+function loadOpaque(): Promise<OpaqueModule> {
+  opaqueModulePromise ??= import('@serenity-kit/opaque')
+    .then(async (module) => {
+      await module.ready
+      return module
+    })
+    .catch((error: unknown) => {
+      opaqueModulePromise = null
+      throw error
+    })
+
+  return opaqueModulePromise
+}
 
 type RememberStorage = Ref<Partial<Omit<IRequestPayload.Auth.Password, 'rememberMe'>> | null>
 
@@ -265,6 +297,9 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       const { userName, password } = payload
 
       try {
+        // OPAQUE 模块（含内联 WASM）的一次性加载发生在点击登录之后（按钮已由调用方置 loading）
+        const opaque = await loadOpaque()
+
         // ==================== 步骤 1: 客户端开始登录 ====================
         const { clientLoginState, startLoginRequest } = opaque.client.startLogin({
           password,
@@ -343,6 +378,10 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
         registrationRecord: string
       }) => Promise<boolean>,
     ) {
+      // 加载失败（chunk 拉不到）直接向上抛原始错误：下面的 catch 只负责改写 API 错误，
+      // 把一个没有 `response` 的加载错误塞进去只会得到空 message。
+      const opaque = await loadOpaque()
+
       try {
         // ==================== 步骤 1: 开始注册流程 ====================
         const { clientRegistrationState, registrationRequest } = opaque.client.startRegistration({
