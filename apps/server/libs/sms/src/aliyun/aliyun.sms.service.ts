@@ -5,15 +5,14 @@ import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
+import { cjsDefault } from '@walnut-server/utils/cjs-interop'
 
 /**
  * 阿里云 SDK 是 tsc 编译的 CJS（`exports.default = Client`）。Node ESM 的 default 导入拿到的是
  * `module.exports`（真正的类在 `.default` 上），而 Vite/Vitest/SWC 的互操作会先按 `__esModule`
- * 解一层 —— 两种形态在这里收敛到同一个构造函数。ADR 0033（待落）记录 ESM 翻转的互操作面。
+ * 解一层 —— `cjsDefault` 把两种形态收敛到同一个构造函数（ADR 0033 记录 ESM 互操作面）。
  */
-const Dypnsapi20170525 =
-  (Dypnsapi20170525Module as unknown as { default?: typeof Dypnsapi20170525Module }).default ??
-  Dypnsapi20170525Module
+const Dypnsapi20170525 = cjsDefault<typeof Dypnsapi20170525Module>(Dypnsapi20170525Module)
 
 /**
  * Aliyun SMS Template Code Mapping

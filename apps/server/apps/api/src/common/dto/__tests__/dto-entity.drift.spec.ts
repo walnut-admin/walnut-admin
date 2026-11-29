@@ -379,8 +379,9 @@ function entityColumnDefault(entity: ClassConstructor<object>, propertyName: str
 
 // ③ 的机械完备面：fs 扫全仓 dto 文件 + 动态 import，收集导出的 *DTOBase 类名。
 // 新增基座类不登记进 DTO_ENTITY_CASES → 本清单与扫描集合的差集即红。
-// （动态 import 而非 import.meta.glob：server tsconfig 是 module=commonjs，
-// import.meta 过不了 tsc；vitest 侧对绝对路径的动态 import 走同一 transform 管道。
+// （动态 import 而非 import.meta.glob：glob 是 Vite 专有扩展、不属于标准 import.meta；
+// server 已是 esnext/bundler + package type=module（import.meta 本身合法），这里仍只用标准
+// 语法，vitest 侧对绝对路径的动态 import 走同一 transform 管道。
 // 这里只比对类名字符串，双实例不参与身份比较。）
 
 function listDtoFiles(dir: string): string[] {

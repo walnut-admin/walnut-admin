@@ -29,8 +29,10 @@ NestJS 12.x + TypeScript 6.0.3 + PostgreSQL（TypeORM）+ Redis + Bull 队列的
 - `libs/*/src` —— 内部库（按依赖方向分六层；技术层分 tech-base / tech-assemble 两条 layer，完整清单以 `libs/` 目录为准），
   经 tsconfig `paths` 以 `@walnut-server/*` 解析，与 app 一起由 SWC 编译。**路径别名只有一处真源**：
   根 `tsconfig.json` 的 `compilerOptions.paths`；Nest CLI 12 的 SWC builder 会自动把它注入
-  `swcOptions`，三份 `infra/swc/*.swcrc` 不再手抄 paths（ADR 0032）。构建末尾的
-  `infra/scripts/verify-build-assets.ts` 会拦「别名未改写 / lib index 缺失 / 入口缺失」。
+  `swcOptions`，三份 `infra/swc/*.swcrc` 不再手抄 paths（ADR 0032），也**不许写 `module`**
+  （P1 起产物是 ESM：`package.json` 的 `type: module` + tsconfig `esnext/bundler` 决定；swcrc 再写会覆盖
+  CLI 的 ESM 发射）。构建末尾的 `infra/scripts/verify-build-assets.ts` 会拦六判据「别名未改写 /
+  lib index 缺失 / 入口缺失 / package type / ESM specifier / 入口 ESM 语法」。
 
 **主要能力**：多认证（JWT / OAuth / WebAuthn / OPAQUE）、RBAC、MFA、实时通信、i18n、完整安全体系
 （IP / 设备 Guard、CAPTCHA、风险评估、XSS）。**源码不在** `src/walnut/admin/com/app/`（三仓合并前的

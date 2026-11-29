@@ -188,16 +188,18 @@
       "inputs": ["$TURBO_ROOT$/*.ts", "$TURBO_ROOT$/*.json", "$TURBO_ROOT$/*.yaml"]
     },
     // 传递节点（**没有对应脚本**，只是个图节点）。存在的唯一理由：
-    // `dependsOn: ["^build"]` 只能把「上游的 build 产物」串进哈希，而本仓的共享包
-    // （contract / types / utils / client / http / ui）**根本不构建**（vitest/jest 之外的
-    // `build` 只是一句 echo），下游真正读到的是它们的**源码**。
+    // `dependsOn: ["^build"]` 只能把「上游的 build 产物」串进哈希，而下游 `types:check`
+    // 读的是共享包的**源码 / 类型真源**（`exports` 的 `types` 与 `source` 条件都指向 `src`）：
+    // contract / utils-core 现在真构建（tsdown 出 dist 双模），但类型解析仍走 src；
+    // types / client / http 的 `build` 迄今只是一句 echo。两种形态下 `^build` 都盖不住
+    // 「依赖包源码变了」。
     // 2026-09-23 实测（改 `packages/platform-any/types/src/index.d.ts` 一行注释）：
     //   加 transit 之前 → 只有 14 个 task 失效，`@walnut/admin#types:check` **纹丝不动**
     //                     （它 `dependsOn: []`，而依赖包源码不在它的 inputs 里）⇒ 回放假绿
     //   加 transit 之后 → 上游源码进哈希，`types:check` 正确失效
     // `transit` 自己带 `^transit`，于是「上游的 inputs」沿依赖图逐级并进本节点的哈希。
-    // 只挂给 `types:check`：`test`/`build` 走 `^build` 已经覆盖（那几个 echo 的 build
-    // 任务 inputs 就是包内文件）；`lint` **刻意不挂** —— ESLint 不跨包跟随 import，
+    // 只挂给 `types:check`：`test`/`build` 走 `^build` 已经覆盖（上游 build 任务的 inputs
+    // 就是包内文件）；`lint` **刻意不挂** —— ESLint 不跨包跟随 import，
     // 依赖包源码变化不该让下游重 lint（挂了会让 lint 缓存命中率大跌）。
     "transit": {
       "dependsOn": ["^transit"],

@@ -1,5 +1,5 @@
 import type { EntityManager } from 'typeorm'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import * as opaque from '@serenity-kit/opaque'
 import { AppTechCacheOpaqueService, IOpaqueCacheScope } from '@walnut-server/cache'
@@ -62,7 +62,7 @@ const SEEDABLE_CREDENTIAL_FAILURES: ReadonlySet<OpaqueLoginFailureReason> = new 
  * Implements password-authenticated key exchange protocol that never exposes passwords to the server
  */
 @Injectable()
-export class AuthOpaqueCoreService {
+export class AuthOpaqueCoreService implements OnModuleInit {
   /**
    * Server setup parameter for OPAQUE protocol
    * This is a long-term server secret used for all OPAQUE operations
@@ -115,6 +115,27 @@ export class AuthOpaqueCoreService {
 
     // Initialize application name with a fixed value
     this.appName = this.configService.get('app.name') as string
+  }
+
+  /**
+   * OPAQUE wasm 就绪接缝（`@serenity-kit/opaque` 的 `ready` Promise）。
+   *
+   * 生产路径恒为真实 `opaque.ready`；单测用子类覆盖以断言 `onModuleInit` 确实**等待**它
+   * （而不是只发起一次不 await 的调用）。
+   */
+  protected async opaqueReady(): Promise<void> {
+    await opaque.ready
+  }
+
+  /**
+   * P2：冷启动首请求竞态收口。
+   *
+   * 此前服务端从未 await 过 `opaque.ready` —— 协议可用性靠「模块加载到首个请求」的时间差
+   * 兜着，理论上首个请求可能摸到尚未就绪的 wasm。改在 Nest 生命周期里显式等一次：
+   * `ready` 是幂等 Promise，重复 await 无成本；后续所有协议调用都发生在就绪之后。
+   */
+  async onModuleInit(): Promise<void> {
+    await this.opaqueReady()
   }
 
   /**
