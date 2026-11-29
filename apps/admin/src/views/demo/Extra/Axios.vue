@@ -62,16 +62,6 @@ const pool: Record<number, Fn> = {
       clearTimeout(id)
     }, 2500)
   },
-  11: () => {
-    _request({ _mergeRequest: true, params: { t: 1, q: 1 } })
-    _request({ _mergeRequest: true, params: { t: 2, q: 2 } })
-    _request({ _mergeRequest: true, params: { t: 3, q: 3 } })
-    _request({ _mergeRequest: true, params: { t: 4, q: 4 } })
-    _request({ _mergeRequest: true, params: { t: 5, q: 5 } })
-    _request({ _mergeRequest: true, params: { t: 6, q: 6 } })
-    _request({ _mergeRequest: true, params: { t: 7, q: 7 } })
-    _request({ _mergeRequest: true, params: { t: 8, q: 8 } })
-  },
 }
 
 function onSend(type: number) {
@@ -112,9 +102,6 @@ const items = [
           <n-button @click="onSend(3)">
             Send Request with throttle support (only GET method)
           </n-button>
-          <!-- <n-button @click="onSend(4)">
-            Send Request with retry support
-          </n-button> -->
           <n-button @click="onSend(5)"> Send Request with timestamp query </n-button>
           <n-button @click="onSend(6)"> Send Request with not carry token </n-button>
           <!-- <n-button @click="onSend(8)">
@@ -122,7 +109,6 @@ const items = [
           </n-button> -->
           <n-button @click="onSend(9)"> Send Request with cancel support </n-button>
           <n-button @click="onSend(10)"> Send Request with batch cancel support </n-button>
-          <n-button @click="onSend(11)"> Send Same Request Same time </n-button>
         </n-button-group>
       </n-list-item>
     </n-list>

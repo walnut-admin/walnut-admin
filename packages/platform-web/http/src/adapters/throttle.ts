@@ -1,6 +1,5 @@
 import type { AxiosAdapter, AxiosPromise, InternalAxiosRequestConfig } from 'axios'
 import { LRUCache } from 'lru-cache'
-import { WalnutAdminConstAppResponseCode } from '../constant'
 import { buildSortedURL } from '../utils'
 
 interface RecordedCache {
@@ -11,19 +10,13 @@ interface RecordedCache {
 const CAPACITY = 100
 
 /**
- * Safely parse response data and extract the business code.
- * Returns null if parsing fails (non-JSON response, etc.).
+ * @param cacheTTLSeconds 缓存 TTL（秒）
+ * @param isBusinessSuccess 判定响应是否业务成功的谓词（由消费方注入，本包不认识业务码）
  */
-function parseResponseCode(data: any): number | null {
-  try {
-    const parsed = typeof data === 'string' ? JSON.parse(data) : data
-    return parsed?.code ?? null
-  } catch {
-    return null
-  }
-}
-
-export function createThrottleAdapter(cacheTTLSeconds: number) {
+export function createThrottleAdapter(
+  cacheTTLSeconds: number,
+  isBusinessSuccess: (data: unknown) => boolean,
+) {
   const cacheTTL = 1000 * cacheTTLSeconds
   const throttleAdapterCache = new LRUCache<string, RecordedCache>({ ttl: cacheTTL, max: CAPACITY })
 
@@ -36,13 +29,13 @@ export function createThrottleAdapter(cacheTTLSeconds: number) {
           const responsePromise = (async () => {
             try {
               const response = await adapter(config)
-              if (parseResponseCode(response.data) !== WalnutAdminConstAppResponseCode.SUCCESS) {
-                throttleAdapterCache.delete(index)
-              } else {
+              if (isBusinessSuccess(response.data)) {
                 throttleAdapterCache.set(index, {
                   timestamp: Date.now(),
                   value: Promise.resolve(response),
                 })
+              } else {
+                throttleAdapterCache.delete(index)
               }
               return response
             } catch (reason) {

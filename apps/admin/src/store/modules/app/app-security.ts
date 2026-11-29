@@ -7,7 +7,6 @@ import { hmacSha256 } from '@walnut/client/browser/crypto/mac/hmac-sha256'
 import { enhancedAesGcmLocalStorage } from '@walnut/client/persistent/enhance/index'
 import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
 import { SingletonPromise } from '@walnut/client/queue'
-import { generateNonce } from '@walnut/http/utils'
 import { buildSignRaw, splitPathAndQuery } from '@walnut/utils/sign-raw'
 import { clone, isUndefined, omitBy } from 'lodash-es'
 import { defineStore } from 'pinia'
@@ -16,7 +15,8 @@ import { rsaPublicKeyAPI } from '@/api/security/rsa'
 import { signAesKeyAPI, signInitialAPI } from '@/api/security/sign'
 import { AppConstRequestHeaders } from '@/const/app'
 import { AppConstPersistKey } from '@/const/persistent'
-import { AxiosQsParamsSerializer } from '@/utils/axios/core/config'
+import { AxiosQsParamsSerializer } from '@/utils/http/params'
+import { generateNonce } from '@/utils/security/nonce'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
@@ -27,7 +27,7 @@ type StorageRef = Ref<string | null>
  * `hydrateAppSecurityStorage()` 会把 `useAppStorageAsync` 返回的、带写穿透 watcher 的 ref 换上来
  * （与原实现「state 里直接放 storage ref」同一形态）。
  *
- * 改造前这里是模块顶层 `await`：整张 import 图（含 `api/**` → `utils/axios` → 拦截器）都要等
+ * 改造前这里是模块顶层 `await`：整张 import 图（含 `api/**` → `utils/http` → 拦截器）都要等
  * IndexedDB + AES 读完成后才能求值，模块图里的环全靠这层「隐式同步点」掩盖顺序问题。
  */
 let clientRsaPubKeyStorage: StorageRef = ref('')

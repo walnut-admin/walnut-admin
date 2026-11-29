@@ -1,7 +1,7 @@
 import type { SystemDeleted } from '@walnut/api-types'
 import type { IRequestPayload } from '../request'
 import { SystemEndpointRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const deletedAPI = new BaseAPI<SystemDeleted>({

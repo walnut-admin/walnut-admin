@@ -1,6 +1,6 @@
 import type { SharedAliStsToken } from '@walnut/api-types'
 import { SharedRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 /**
  * @description get ali oss sts token from backend

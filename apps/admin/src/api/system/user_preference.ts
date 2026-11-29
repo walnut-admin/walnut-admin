@@ -1,7 +1,7 @@
 import type { SystemUserPreference } from '../types/frontend-shapes'
 import type { IStoreUser } from '@/store/types'
 import { SystemEndpointRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 // get user preference
 export function getPreferenceAPI() {

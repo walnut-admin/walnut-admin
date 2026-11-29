@@ -40,7 +40,8 @@ Walnut Admin 是一个**全栈 TypeScript monorepo**，采用 **Turborepo + pnpm
 | 跨端类型（前后端都要用）                                | `@walnut/types`                    | `packages/platform-any/types/src/<x>.d.ts`，并在 `src/index.d.ts` 补具名 re-export | 纯类型、零运行时；子路径 `@walnut/types/<x>` 与根 `@walnut/types` 都可用                                                                                                                                            |
 | 纯函数工具（不碰 DOM、不碰 Vue）                        | `@walnut/utils`                    | `packages/platform-any/utils-core/src/`                                            | 目标是**后端也能以 CJS 消费** ⇒ 引 Vue/DOM 就出界（ADR 0006）；必须补测试                                                                                                                                           |
 | 浏览器工具 / Vue composable                             | `@walnut/client`                   | `packages/platform-web/client/src/`                                                | 仅浏览器；Vue / pinia 是 peerDependency                                                                                                                                                                             |
-| HTTP 适配器 / 拦截器                                    | `@walnut/http`                     | `packages/platform-web/http/src/`                                                  | 包名是 `@walnut/http`（旧名 axios）                                                                                                                                                                                 |
+| HTTP 实例 / 适配器机制                                  | `@walnut/http`                     | `packages/platform-web/http/src/`                                                  | 只放机制：包名是 `@walnut/http`（旧名 axios），零 workspace 依赖；不认识业务码                                                                                                                                      |
+| HTTP 拦截器 / 安全策略                                  | `apps/admin`                       | `apps/admin/src/utils/http/interceptors/`                                          | 加解密、签名、token 刷新、错误提示与自愈重放都在 admin；缓存判据（`isBusinessSuccess`）也由 admin 注入                                                                                                              |
 | 可复用 UI 组件                                          | `apps/admin`                       | `src/components/UI/<Name>/{index.ts,index.vue}`                                    | **暂不进 packages**：2026-11 撤掉了 `@walnut/ui`（3 个 naive 透传组件、模板复用实测 1/0/0，且抽包后 Form 的组件注册表悬空、`Base:Switch` 静默不渲染）。重建包的门槛：出现第二个前端 app，或同一组件有 ≥2 处真实复用 |
 | 只属于 admin 的组件 / store / 页面                      | `apps/admin`                       | `src/components/**`、`src/store/modules/**`、`src/views/**`                        | 组件一律 `index.ts`（导出）+ `index.vue`（实现）；API 函数以 `API` 结尾                                                                                                                                             |
 | 后端接口                                                | `apps/server`                      | `apps/api/src/modules/<domain>/`                                                   | 一模块一套 module / controller / service / basic.repository，规则见 `apps/server/AGENTS.md`                                                                                                                         |
@@ -181,27 +182,27 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
     ↑
 @walnut/utils             ← 纯函数工具（依赖 contract + types）
     ↑
-@walnut/client  @walnut/http   ← 浏览器/Vue 层（依赖 utils + contract）
+@walnut/client  @walnut/http   ← 浏览器/Vue 层（client 依赖 utils + contract；http 只依赖 npm 包）
     ↑              ↑
 @walnut/admin             ← 消费所有共享包
 ```
 
 ### 各包职责
 
-| 包                          | 职责                                                                                 | 关键依赖                           |
-| --------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------- |
-| `@walnut/contract`          | 共享类型、DTO、枚举、API 契约                                                        | 零运行时依赖                       |
-| `@walnut/utils`             | 纯函数（regex、queue、crypto）                                                       | contract + types                   |
-| `@walnut/types`             | 环境类型声明（universal / storage / deep-ref / object-key）                          | 零依赖                             |
-| `@walnut/client`            | 浏览器工具 + Vue composables + store 工厂                                            | Vue 3（peer）                      |
-| `@walnut/http`              | HTTP 客户端框架（instance + adapters）                                               | axios + client                     |
-| `@walnut/eslint-config`     | ESLint 共享预设（base / vue / nest）                                                 | ESLint（peer）                     |
-| `@walnut/commitlint-config` | commitlint 规则（scope-enum 等）                                                     | commitlint                         |
-| `@walnut/tsconfig`          | 纯 JSON tsconfig 预设，无依赖、无源码                                                | 无                                 |
-| `@walnut/vitest-config`     | 共享 Vitest 预设（发现规则 / 环境 / 覆盖率）                                         | vitest（peer）                     |
-| `@walnut/vite-config`       | Vite 插件表 / 开发代理 / 环境变量 schema / 构建期读写工具                            | vite、vue（peer）                  |
-| `@walnut/scripts`           | 仓库级脚本通用层：`lib/` 纯逻辑、`ci/` 门禁、`env/` 加解密，经 bin 被根 scripts 调用 | `@dotenvx/dotenvx`、`typescript`   |
-| `@walnut/release`           | 发版编排（`src/release/`），bin `walnut-release`                                     | `@walnut/scripts`、git-cliff、yaml |
+| 包                          | 职责                                                                                 | 关键依赖                                        |
+| --------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `@walnut/contract`          | 共享类型、DTO、枚举、API 契约                                                        | 零运行时依赖                                    |
+| `@walnut/utils`             | 纯函数（regex、queue、crypto）                                                       | contract + types                                |
+| `@walnut/types`             | 环境类型声明（universal / storage / deep-ref / object-key）                          | 零依赖                                          |
+| `@walnut/client`            | 浏览器工具 + Vue composables + store 工厂                                            | Vue 3（peer）                                   |
+| `@walnut/http`              | HTTP 实例 / 适配器机制（策略在 admin）                                               | axios + lru-cache + nanoid（零 workspace 依赖） |
+| `@walnut/eslint-config`     | ESLint 共享预设（base / vue / nest）                                                 | ESLint（peer）                                  |
+| `@walnut/commitlint-config` | commitlint 规则（scope-enum 等）                                                     | commitlint                                      |
+| `@walnut/tsconfig`          | 纯 JSON tsconfig 预设，无依赖、无源码                                                | 无                                              |
+| `@walnut/vitest-config`     | 共享 Vitest 预设（发现规则 / 环境 / 覆盖率）                                         | vitest（peer）                                  |
+| `@walnut/vite-config`       | Vite 插件表 / 开发代理 / 环境变量 schema / 构建期读写工具                            | vite、vue（peer）                               |
+| `@walnut/scripts`           | 仓库级脚本通用层：`lib/` 纯逻辑、`ci/` 门禁、`env/` 加解密，经 bin 被根 scripts 调用 | `@dotenvx/dotenvx`、`typescript`                |
+| `@walnut/release`           | 发版编排（`src/release/`），bin `walnut-release`                                     | `@walnut/scripts`、git-cliff、yaml              |
 
 > **每个包自己的「契约 / 配置 / 扩展点 / 已知限制」写在它自己的 `README.md` 里**，不在这里重复 ——
 > 那些内容离代码越近越不容易漂。逐包入口：

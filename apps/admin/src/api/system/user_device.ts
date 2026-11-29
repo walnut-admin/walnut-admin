@@ -2,7 +2,7 @@ import type { SystemUserDeviceListItem } from '@walnut/api-types'
 import type { BaseListResponse } from '@walnut/contract'
 import type { IRequestPayload } from '../request'
 import { SystemEndpointRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 /**
  * @description list user's devices

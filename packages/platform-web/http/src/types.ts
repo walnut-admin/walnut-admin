@@ -1,23 +1,9 @@
-import type { ResponseBase } from '@walnut/contract/response'
 import type {
   AxiosError,
   AxiosRequestConfig,
   AxiosResponse,
   InternalAxiosRequestConfig,
 } from 'axios'
-
-// Re-export contract types for backward compatibility
-export type { ResponseBase }
-export type {
-  BaseFilterParams,
-  BaseListParams,
-  BaseListResponse,
-  BasePageParams,
-  BaseSortParams,
-  FilterOp,
-  FilterParam,
-  SortOrder,
-} from '@walnut/contract/pagination'
 
 export interface AxiosConfig {
   originalConfig: AxiosRequestConfig
@@ -31,13 +17,11 @@ export interface AxiosTransformers<T = any> {
   responseInterceptorsCatch?: <E = any>(error: AxiosError<E>) => void
 }
 
-/**
- * @deprecated Use ResponseBase from @walnut/contract/response instead.
- * Kept for backward compatibility.
- */
-export type BaseResponse<T = any> = ResponseBase<T>
-
-// Augment AxiosRequestConfig with custom adapter config properties.
+// Augment AxiosRequestConfig with the mechanism-level private fields owned by this package.
+//
+// 业务类型（`ResponseBase` / `BaseListParams` / …）不在这里再导出：跨端契约的唯一归宿是
+// `@walnut/contract`（ADR 0004），消费方直接 import，本包不做包装层。
+//
 // axios 1.21 起第二个泛型是 **params 类型**（`AxiosRequestConfig<D, P>`），不再是响应类型，
 // 声明合并要求类型参数名逐字一致（否则 TS2428）。`_autoDecryptResponseData` 因此退回
 // `string[]` —— 旧写法 `keyof R & string` 在 axios 1.16（config 只有 D 一个泛型）下实际也
@@ -50,9 +34,7 @@ declare module 'axios' {
     _timestamp?: boolean
     _cache?: boolean
     _cache_force_update?: boolean
-    _retryTimes?: number
     _throttle?: number
-    _mergeRequest?: boolean
     _cancelOnRouteChange?: boolean
     _requestId?: string
     _autoDecryptResponseData?: string[]

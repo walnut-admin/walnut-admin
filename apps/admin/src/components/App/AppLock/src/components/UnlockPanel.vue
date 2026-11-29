@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { InputHTMLAttributes } from 'vue'
-import type { IAppResponseError } from '@/utils/axios/types'
+import type { IAppResponseError } from '@/utils/http/types'
 import * as opaque from '@serenity-kit/opaque'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { verifyFinishAPI, verifyStartAPI } from '@/api/system/user_lock'

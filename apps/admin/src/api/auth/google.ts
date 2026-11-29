@@ -1,7 +1,7 @@
 import type { AuthTokenPayload } from '@walnut/api-types'
 import type { IRequestPayload } from '../request'
 import { AuthRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 /**
  * @description auth with google fed cm

@@ -8,8 +8,8 @@ import { createRouterGuard } from '@/router/guard'
 import { hydrateAppSecurityStorage } from '@/store/modules/app/app-security'
 import { hydrateUserAuthStorage } from '@/store/modules/user/user-auth'
 import { setupStore } from '@/store/pinia'
-import { setupAppAxios } from '@/utils/axios'
 import { isDev } from '@/utils/constant/vue'
+import { setupAppAxios } from '@/utils/http'
 import { reportRuntimeFatal } from './runtime-error'
 import { setupAnalytics, setupDeviceId, setupFingerprint, setupSign } from './scripts'
 import { setupGoogleSignIn } from './scripts/google-signin'
@@ -30,7 +30,7 @@ import { setupSentry } from './scripts/sentry'
  * - **`blocking`（阻断）**：没它就不能进页面。失败 ⇒ **不 mount**，把 splash 换成一屏
  *   **能读懂的错误**（`renderBootstrapFailure`），控制台另有完整堆栈。
  *   除了 store / i18n 壳 / router，**`sign` 也在这一档**：签名是请求拦截器里做的
- *   （`utils/axios/interceptors/request/interceptor.ts` 对**每个**请求 `await` 签名），
+ *   （`utils/http/interceptors/request/interceptor.ts` 对**每个**请求 `await` 签名），
  *   密钥拿不到 ⇒ 之后每一个请求都是坏的 ⇒ 页面等于打不开。2026-10-08 实测：空库时
  *   `/security/sign/aes-key` 返回 50000、密钥为空、页面白屏——根因就是这一步被当成
  *   「可降级」放行了。
@@ -111,7 +111,7 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
   let router: ReturnType<typeof setupRouter> | undefined
 
   const steps: BootstrapStep[] = [
-    // 先构造/注册 axios 单例：改造后 `api/**` 只在**调用时**向 `utils/axios/instance` 取实例
+    // 先构造/注册 axios 单例：改造后 `api/**` 只在**调用时**向 `utils/http/instance` 取实例
     // （模块级 import 实例会让 api → axios → 拦截器 → store → api 成环），
     // 所以「实例已就绪」必须由启动序列显式保证，而不是靠某处 import 的副作用。
     { name: 'axios', level: 'blocking', run: setupAppAxios },

@@ -1,5 +1,5 @@
 import { SecurityRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 /**
  * @description get backend rsa public key, used for request data encryption

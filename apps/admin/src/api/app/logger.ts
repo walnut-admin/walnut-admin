@@ -1,6 +1,6 @@
 import type { AppLogger, AppLoggerReadResponse } from '@walnut/api-types'
 import { AppRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const appLoggerAPI = new BaseAPI<AppLogger>({

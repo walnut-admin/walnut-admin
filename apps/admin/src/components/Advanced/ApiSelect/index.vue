@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { BaseListParams, BaseListResponse } from '@walnut/http/types'
+import type { BaseListParams, BaseListResponse } from '@walnut/contract/pagination'
 import type { OptionDataItem, Recordable, StringOrNumber } from 'easy-fns-ts'
 import type { SelectMixedOption } from 'naive-ui/lib/select/src/interface'
 import type { PropType } from 'vue'

@@ -12,7 +12,7 @@ import {
   getMemoryGB,
 } from '@walnut/client/browser/shared'
 import { SystemEndpointRoutes, SystemRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const deviceAPI = new BaseAPI<SystemDevice>({

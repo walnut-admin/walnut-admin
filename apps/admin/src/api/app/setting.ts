@@ -1,7 +1,7 @@
 import type { AppSettings } from '@walnut/api-types'
 import type { AppSettingPrivate, AppSettingPublic } from '../types/frontend-shapes'
 import { AppRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const appSettingAPI = new BaseAPI<AppSettings>({

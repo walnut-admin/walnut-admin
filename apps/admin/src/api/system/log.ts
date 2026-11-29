@@ -5,7 +5,7 @@ import type {
   SystemLogOperateSnapshot,
 } from '@walnut/api-types'
 import { SystemRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const logOperateAPI = new BaseAPI<SystemLogOperate>({

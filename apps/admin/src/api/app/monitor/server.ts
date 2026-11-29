@@ -9,7 +9,7 @@ import type {
   AppMonitorServerTime,
 } from '@walnut/api-types'
 import { AppRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 export function getCpuInfoAPI() {
   return getAppAxios().get<AppMonitorServerCpu>({

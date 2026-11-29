@@ -1,6 +1,6 @@
 import type { SystemMenu, SystemMenuTreeResponse } from '@walnut/api-types'
 import { SystemEndpointRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 // menu 是 OpenAPI codegen 一期第一个走通全链的模块：T 直连 @walnut/api-types 的生成别名

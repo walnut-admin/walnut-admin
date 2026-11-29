@@ -2,7 +2,7 @@ import type { SystemLocale } from '@walnut/api-types'
 import type { Recordable } from 'easy-fns-ts'
 import type { ValueOfAppConstLocale } from '@/const/app'
 import { SystemEndpointRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const localeAPI = new BaseAPI<SystemLocale>({

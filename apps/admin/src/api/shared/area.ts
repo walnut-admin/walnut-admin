@@ -1,7 +1,7 @@
 import type { SharedArea } from '@walnut/api-types'
 import type { TreeNodeItem } from 'easy-fns-ts'
 import { SharedRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 // get area children by pcode, default will return province info
 export function getAreaChildrenByPcodeAPI(pcode?: string) {

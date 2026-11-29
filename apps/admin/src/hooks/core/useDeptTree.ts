@@ -1,5 +1,5 @@
 import type { SystemDeptTree } from '@walnut/api-types'
-import type { IAppResponseError } from '@/utils/axios/types'
+import type { IAppResponseError } from '@/utils/http/types'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { computed, onMounted, ref } from 'vue'
 import { getDeptTreeAPI } from '@/api/system/dept'
@@ -26,7 +26,7 @@ const DEPT_TREE_PERMISSION = 'system:dept:list'
  * 部门树是辅助依赖（表单里的选择器），拿不到就降级成空树。旧实现只 `await pending`、
  * 没有 catch ⇒ unhandled rejection 冒到 `main.ts` 的 `unhandledrejection` ⇒ 全屏
  * 「页面遇到无法恢复的错误」遮罩，整页交互被锁死（E2E J7b 的可执行复现）。
- * 这里按 `IAppResponseError.code` 精确识别（错误形态见 `@/utils/axios/types.d.ts`），
+ * 这里按 `IAppResponseError.code` 精确识别（错误形态见 `@/utils/http/types.d.ts`），
  * 只吞这一码；其它错误照旧抛给全局（拦截器已 toast，未捕获的才进致命遮罩）。
  */
 function isNoPermissionError(error: unknown): boolean {

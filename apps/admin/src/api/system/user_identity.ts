@@ -5,7 +5,7 @@ import type {
 } from '@walnut/api-types'
 import type { IRequestPayload } from '../request'
 import { SystemEndpointRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 /**
  * @description get user center security tab 1 status

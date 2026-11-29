@@ -1,6 +1,6 @@
 import type { ResponseBase } from '@walnut/contract'
 import type { AxiosResponse } from 'axios'
-import type { IAppResponseError } from '@/utils/axios/types'
+import type { IAppResponseError } from '@/utils/http/types'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { removeCurrentPageRequests } from '@walnut/http/adapters/cancel'
 import { get, isArray, set } from 'lodash-es'
@@ -151,20 +151,18 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     }
 
     if (healed) {
-      // P0-1：自愈后的重放必须是一次**真实的新请求**。cache/throttle/merge 三层适配器都按
+      // P0-1：自愈后的重放必须是一次**真实的新请求**。cache / throttle 两层适配器都按
       // URL 复用在途 promise：自愈前发出的同 URL 请求 B 可能早于 initial 的 Set-Cookie 落盘
       // 而拿到 40605，且 B 的拦截器已把**共享的同一个 config** 的 `_deviceResetRetried` 置
       // true；重放若复用 B 的在途 promise，就会带着这个 flag 再吃一次 40605 ⇒ 被踢到
-      // /not-allowed?type=device（自然复现率 12.5%）。三个开关各拦一层：
+      // /not-allowed?type=device（自然复现率 12.5%）。两个开关各拦一层：
       // - `_cache_force_update`：cache 适配器的 `if (!responsePromise || _cache_force_update)`
       //   分支丢弃在途 promise、新建真实请求（并覆写缓存占位）；
-      // - `_throttle = 0`：throttle 适配器的 `if (_throttle)` 是真值判断 ⇒ 0 让整段跳过；
-      // - `_mergeRequest = false`：merge 适配器 `if (!_mergeRequest || ...)` 直接放行。
+      // - `_throttle = 0`：throttle 适配器的 `if (_throttle)` 是真值判断 ⇒ 0 让整段跳过。
       // 只对这次重放关闭去重——非 GET / 没有 `_cache`/`_throttle` 的请求上这些开关是无操作。
       // E2E U8 用例守此行为（apps/e2e/tests/risk/device.spec.ts）。
       config._cache_force_update = true
       config._throttle = 0
-      config._mergeRequest = false
       return await getAppAxios().request(config)
     }
   }
@@ -232,7 +230,7 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
   // 与 40117 / 40605 同一套自愈纪律：
   // - `_sensitiveVerifyRetried`：每个请求最多自愈一次 —— 验证通过后重放仍 40119（level 不匹配 /
   //   授权过期边界）就落到下面的统一提示，绝不再弹第二次窗（否则是无限弹窗）；
-  // - 重放前关掉 cache / throttle / merge 三层按 URL 复用在途 promise 的去重（同 40605 的理由：
+  // - 重放前关掉 cache / throttle 两层按 URL 复用在途 promise 的去重（同 40605 的理由：
   //   自愈前发出的同 URL 请求可能带着旧结果回来，复用它的在途 promise 等于没重放）；
   // - 并发 40119 由 `SingletonPromiseSensitiveVerify` 并成一次弹窗，各自拿到结果再重放。
   if (
@@ -246,7 +244,6 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     if (verified) {
       config._cache_force_update = true
       config._throttle = 0
-      config._mergeRequest = false
       return await getAppAxios().request(config)
     }
 

@@ -1,7 +1,7 @@
 import type { BaseListParams, BaseListResponse } from '@walnut/contract'
 import type { StringOrNumber } from 'easy-fns-ts'
 import { omit } from 'lodash-es'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 export type BaseAPIType<T extends { id: string }> = InstanceType<typeof BaseAPI<T>>
 

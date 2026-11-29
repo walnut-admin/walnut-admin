@@ -1,24 +1,17 @@
 import type { AxiosAdapter, AxiosPromise } from 'axios'
 import { LRUCache } from 'lru-cache'
-import { WalnutAdminConstAppResponseCode } from '../constant'
 import { buildSortedURL } from '../utils'
 
 const CAPACITY = 100
 
 /**
- * Safely parse response data and extract the business code.
- * Returns null if parsing fails (non-JSON response, etc.).
+ * @param cacheTTLSeconds 缓存 TTL（秒）
+ * @param isBusinessSuccess 判定响应是否业务成功的谓词（由消费方注入，本包不认识业务码）
  */
-function parseResponseCode(data: any): number | null {
-  try {
-    const parsed = typeof data === 'string' ? JSON.parse(data) : data
-    return parsed?.code ?? null
-  } catch {
-    return null
-  }
-}
-
-export function createCacheAdapter(cacheTTLSeconds: number) {
+export function createCacheAdapter(
+  cacheTTLSeconds: number,
+  isBusinessSuccess: (data: unknown) => boolean,
+) {
   const cacheTTL = 1000 * cacheTTLSeconds
   const cacheAdapterCache = new LRUCache<string, AxiosPromise>({ ttl: cacheTTL, max: CAPACITY })
 
@@ -36,8 +29,7 @@ export function createCacheAdapter(cacheTTLSeconds: number) {
           responsePromise = (async () => {
             try {
               const response = await adapter(config)
-              if (parseResponseCode(response.data) !== WalnutAdminConstAppResponseCode.SUCCESS)
-                cacheAdapterCache.delete(index)
+              if (!isBusinessSuccess(response.data)) cacheAdapterCache.delete(index)
 
               return response
             } catch (reason) {

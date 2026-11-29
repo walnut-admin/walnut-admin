@@ -1,7 +1,7 @@
 import type { AppBackendDeps } from '@walnut/api-types'
 import type { AxiosRequestConfig } from 'axios'
 import { AppRoutes, AuthRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 export function HelloAPI(config: AxiosRequestConfig<string>) {
   return getAppAxios().get<string>({

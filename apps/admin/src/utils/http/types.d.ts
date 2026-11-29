@@ -1,3 +1,5 @@
+import '@walnut/http/types'
+
 export {}
 
 /**
@@ -14,23 +16,12 @@ export interface IAppResponseError extends Error {
 }
 
 declare module 'axios' {
-  // axios 1.21 起第二个泛型是 params 类型（<D, P>），声明合并要求与 axios 逐字一致（否则 TS2428）。
-  // `_autoDecryptResponseData` 退回 `string[]`：旧写法 `keyof R & string` 在 axios 1.16（config 只有 D）
-  // 下实际恒等于 string，这里保持既有语义。与 @walnut/http 的同名扩充重复，收敛到一处另立批次。
+  // 机制字段（`_carryToken` / `_cache` / `_throttle` / `_autoEncryptRequestData` 等）由
+  // `@walnut/http/types` 的模块增强提供（上面的 import 保证它进入 admin 的 TS program）。
+  // 这里只声明 **admin 拦截器自愈** 专用的重放标记 —— 它们属于应用策略，不属于包机制。
+  // P 只用于「参数名与 axios 逐字一致」的声明合并，接口体里不需要引用它。
+  // eslint-disable-next-line unused-imports/no-unused-vars
   interface AxiosRequestConfig<D = any, P = any> {
-    _carryToken?: boolean
-    _timestamp?: boolean
-    _cache?: boolean
-    _cache_force_update?: boolean
-    _retryTimes?: number
-    _throttle?: number
-    _mergeRequest?: boolean
-    _cancelOnRouteChange?: boolean
-    _requestId?: string
-    _autoDecryptResponseData?: string[]
-    _autoEncryptRequestData?: (keyof D & string)[]
-    _encrypted?: boolean
-    _plainData?: any
     /** P0-1：40605 自愈（initial + 重放）只做一次的标记，防死循环 */
     _deviceResetRetried?: boolean
     /** P1：40117 无感刷新（refresh + 重放）只做一次的标记，防 40117 → 空 token → 重放的死循环 */

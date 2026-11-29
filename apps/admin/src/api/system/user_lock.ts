@@ -1,7 +1,7 @@
 import type { components, SystemUserLockStatus } from '@walnut/api-types'
 import type { IStoreApp } from '@/store/types'
 import { SystemEndpointRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 /**
  * 锁屏偏好写入（`PATCH /system/user/lock/preference`）。

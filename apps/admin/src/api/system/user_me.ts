@@ -1,6 +1,6 @@
 import type { MeSecurityTab2Status, SystemUser } from '@walnut/api-types'
 import { SystemEndpointRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 /**
  * @description switch role

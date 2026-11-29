@@ -1,7 +1,7 @@
 import type { AuthSecretKeys, AuthTokenPayload } from '@walnut/api-types'
 import type { AuthPermissions } from './types/frontend-shapes'
 import { AuthRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 /**
  * @description Sign out

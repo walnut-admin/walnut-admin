@@ -34,12 +34,3 @@ export function buildSortedURL(url?: string, params?: any, paramsSerializer?: an
 
   return builtURL
 }
-
-/**
- * @description generate nonce header value for axios
- */
-export function generateNonce() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-    b.toString(16).padStart(2, '0'),
-  ).join('')
-}

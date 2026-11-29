@@ -1,111 +1,131 @@
 # <WPageTitle></WPageTitle>
 
-## 一、整体架构
+## 一、分层：机制在包，策略在 admin
 
-项目基于 <WBaseLink preset="axios">Axios</WBaseLink>进行请求层封装，覆盖 **配置增强、拦截器扩展、适配器拓展、Token 无感刷新** 四大核心能力，支撑复杂业务场景下的请求管理。
+请求层不在一个地方，**按「是不是业务策略」切开**：
 
-## 二、核心模块解析
+| 层         | 位置                                                | 职责                                                                                                                                                                            |
+| ---------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 机制层     | `packages/platform-web/http/src/`（`@walnut/http`） | `Axios` 类（`axios.create` + 拦截器挂载点）、adapter 链（id / cancel / cache / throttle）、`AxiosRequestConfig` 的机制字段增强。**不认识业务码**，也不 import 任何 workspace 包 |
+| 应用策略层 | `apps/admin/src/utils/http/`                        | 实例构造与注册、URL 加解密、签名、token / cap token 刷新、错误提示、自愈重放、业务成功判据                                                                                      |
 
-### 1. 配置层封装（`config`）
+`@walnut/http` 的定位与导出面见 [`packages/platform-web/http/README.md`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/http/README.md)（机制包只提供「怎么发请求」，不提供「发之前签什么、失败后怎么自愈」）。
 
-#### （1）基础配置
+## 二、实例构造与取用
 
-- `baseURL`：统一请求域名，通过环境变量动态注入。
-- `withCredentials: true`：默认携带 Cookie，支持跨域会话保持。
-- `paramsSerializer`：使用 `qs` 库序列化 URL 参数，数组默认以逗号分隔（`arrayFormat: 'comma'`），适配后端参数解析规则。
-- `timeout`：全局超时时间（默认值可配置，如 10s）。
+<WFrontLink path="/src/utils/http">`src/utils/http/`</WFrontLink> 目录：
 
-#### （2）自定义配置（TS 类型增强）
+| 文件             | 作用                                                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.ts`       | **唯一实例构造点**：`new Axios({ originalConfig, transformers: AxiosTransform })`，随后 `bindAppAxios()` 注册到叶子 getter               |
+| `instance.ts`    | `getAppAxios()` 叶子 getter：`api/**` 在**调用时**取实例，避免 `api → http → 拦截器 → store → api` 的模块求值环                          |
+| `core/config.ts` | `originalConfig`：`baseURL` / `withCredentials` / `qs` 序列化 / 超时 / `composeAdapters(...)`                                            |
+| `params.ts`      | `AxiosQsParamsSerializer` 叶子：签名原文与真实请求共用同一份序列化，且不会把 adapter 链拖进 store 的模块图                               |
+| `interceptors/`  | `AxiosTransform`（请求 / 响应 / 两侧 catch）与全部安全策略                                                                               |
+| `types.d.ts`     | 只保留 admin 自愈 flag（`_deviceResetRetried` / `_capRefreshRetried` / `_sensitiveVerifyRetried`）；机制字段由 `@walnut/http/types` 提供 |
 
-通过扩展 `AxiosRequestConfig` 类型，新增以下下划线前缀的自定义字段（支持 TS 智能提示，全局类型定义带注释）：
+启动序列里 `bootstrap.ts` 的 `axios` 步骤是 **blocking**：`setupAppAxios()` 显式求值 `utils/http/index.ts`，保证「实例已构造 + 已注册」不依赖某处 import 的副作用。`api/**` 只 import `getAppAxios`，取不到实例会直接抛错（接线错误不静默）。
 
-| 字段名                                    | 功能说明                                                                                             |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `_carryToken: boolean`                    | 是否在请求头携带 `Authorization Bearer` Token                                                        |
-| `_timestamp: boolean`                     | 是否在 Query 中追加时间戳（防缓存或签名场景）                                                        |
-| `_error: boolean`                         | 标记该请求为“预期失败”（用于测试错误逻辑）                                                           |
-| `_sleep: number`                          | 模拟接口延迟（需后端接口支持）                                                                       |
-| `_transformStringToBoolean: boolean`      | 自动将请求参数中的字符串布尔值（`"true"/"false"`）转为 JS 布尔值                                     |
-| `_autoDecryptResponseData: boolean`       | 自动解密响应数据（依赖 `crypto-js`）                                                                 |
-| `_autoEncryptRequestDataFields: string[]` | 自动加密请求指定字段（依赖 `crypto-js`，数组指定加密字段）                                           |
-| `_cache: boolean`                         | 启用请求缓存（基于 [axios-extensions](https://github.com/kuitos/axios-extensions) 优化）             |
-| `_cache_force_update: boolean`            | 强制更新缓存（忽略已有缓存）                                                                         |
-| `_retryTimes: number`                     | 请求失败重试次数（基于 [axios-extensions](https://github.com/kuitos/axios-extensions) 优化）         |
-| `_throttle: number`                       | 接口限流毫秒数（单位：ms，基于 [axios-extensions](https://github.com/kuitos/axios-extensions) 优化） |
-| `_mergeRequest: boolean`                  | 合并同接口不同参数的 GET 请求（如字典接口去重）                                                      |
-| `_request_after_refresh_token: boolean`   | 标记为“Token 刷新后重试的请求”（内部逻辑标记）                                                       |
-| `_request_from_route_path: string`        | 标记请求所属页面（用于页面级请求取消）                                                               |
-| `_request_id: string`                     | 请求唯一 ID（用于追踪或去重）                                                                        |
+## 三、配置层（`core/config.ts`）
 
-### 2. 拦截器体系（`interceptors`）
+- `baseURL`：由 `useAppEnvProxy()` 注入（开发期走 `/api` 代理）。
+- `withCredentials: true`：默认携带 Cookie。
+- `paramsSerializer`：`qs.stringify(params, { arrayFormat: 'comma' })` —— `['a', 'b'] => 'a,b'`（与签名原文序列化同一份实现）。
+- `timeout`：`useAppEnvSeconds().axiosTimeout` 秒 × 1000。
+- `adapter`：`composeAdapters({ cacheTTLSeconds, isBusinessSuccess })`。
+- `_cancelOnRouteChange: true`：让 `cancelAdapter` 把请求登记进取消池，路由离开时按页面清理。
 
-#### （1）请求拦截器（Request Interceptor）
+**业务成功判据由 admin 注入**：`isBusinessSuccess(data)` 只认 `code === WalnutAdminConstAppResponseCode.SUCCESS`；cache / throttle 适配器在判据失败时逐出缓存。包侧默认 `() => true`，所以 `@walnut/http` 不需要（也不再依赖）`@walnut/contract`。
 
-- **功能**：请求发送前统一处理 **请求头、参数、自定义配置**：
-  - 若 `_carryToken: true`，自动在 `Headers` 注入 `Authorization: Bearer ${token}`；
-  - 若 `_timestamp: true`，在 Query 追加 `_t=${Date.now()}`；
-  - 处理 `_transformStringToBoolean` 对参数的自动转换；
-  - 其他自定义配置的前置逻辑（如加密、Mock 标记等）。
+## 四、请求拦截器（`interceptors/request/`）
 
-#### （2）响应拦截器（Response Interceptor）
+`requestInterceptors` 按固定顺序做这些事（顺序是契约，不要调换）：
 
-- **核心能力**：全局错误处理 + **Token 无感刷新**：
-  - 捕获 HTTP 状态码异常（如 401、403），触发统一错误提示；
-  - 检测 `access_token` 过期错误码（如 `CODE_TOKEN_EXPIRED`），启动 **Token 刷新流程**：
-    - 将当前失败请求加入“重试队列”；
-    - 调用 `refreshToken` 接口获取新 Token；
-    - 新 Token 生效后，自动重试队列中所有请求，实现用户无感知。
-  - 兼容 `CAPJS Token`（人机校验 Token）的类似刷新逻辑，但存在 **双 Token 同时过期时重复请求** 的潜在问题（暂未修复，优先级较低）。
+1. **语言头**：`AppConstRequestHeaders.LANGUAGE`。
+2. **设备指纹头**：`AppConstRequestHeaders.FINGERPRINT`，由 fingerprint store 构造。
+3. **请求体加密**：`_autoEncryptRequestData` 指定的字段用 AES-256-GCM 加密（RSA-OAEP 包 AES key），原明文留在 `_plainData` 供 40011 自愈重放。
+4. **签名**：`axiosReqInterceptorBuildSign` 对**已加密的密文**签名 —— 服务端 `sign.guard` 签的是网络形态，加密必须早于签名（旧顺序会导致 40112 静默错位）。
+5. **Token**：`_carryToken` 为真时写 `Authorization: Bearer <token>`。
+6. **时间戳**：`_timestamp` 为真时在 query 追加 `t=Date.now()`。
 
-### 3. 适配器拓展（`adapters`）
+`requestInterceptorsCatch` 只把错误继续 reject。
 
-基于 [`axios-extensions`](https://github.com/kuitos/axios-extensions) 扩展 5 种增强适配器，代码位于<WFrontLink path="/src/utils/axios/src/adapters">`src/adapters/`</WFrontLink> 目录：
+## 五、响应拦截器（`interceptors/response/`）
 
-| 适配器文件                   | 功能                                                                            |
-| ---------------------------- | ------------------------------------------------------------------------------- |
-| `cacheAdapterEnhancer.ts`    | 请求缓存（配置 `_cache`/`_cache_force_update`，复用相同请求，避免重复调用）     |
-| `cancelAdapterEnhancer.ts`   | 请求取消（支持页面级、全局请求取消）                                            |
-| `mergeAdapterEnhancer.ts`    | 合并请求（配置 `_mergeRequest`，同接口不同参数的 GET 请求合并，如字典接口去重） |
-| `retryAdapterEnhancer.ts`    | 失败重试（配置 `_retryTimes` 实现自动重试）                                     |
-| `throttleAdapterEnhancer.ts` | 接口限流（配置 `_throttle` 控制请求频率）                                       |
+### 正常响应
 
-### 4. 辅助逻辑封装
+`code === SUCCESS` 时先按 `_autoDecryptResponseData` 解密指定字段，再把 `data` 解包返回（调用方拿到的是业务 `data`，不是 `AxiosResponse`）。
 
-- **状态码校验**：`checkStatus.ts` 封装 HTTP 状态码、业务错误码的统一校验逻辑。
-- **Token 管理**：
-  - `refreshToken.ts`：实现 `access_token` 刷新及重试队列处理；
-  - `capJSToken.ts`：人机校验 Token 的类似刷新逻辑（与 `refreshToken` 复用核心流程）。
-- **数据转换**：`transform.ts` 处理请求参数加密、响应数据解密等自定义转换逻辑。
+### 自愈分支（每个请求最多一次，flag 挂在本次消费的 config 副本上）
 
-## 三、设计亮点与待优化
+| 场景                                  | 行为                                                                                |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| 40117 CAP 交互 / 无感刷新             | 弹 CAP 或静默刷新 token；拿到新 token 才重放，空 token 不重放（防 40117 死循环）    |
+| 40101 access token 过期               | `SingletonPromiseRefreshToken` 刷新后重放                                           |
+| 签名过期                              | 重新取会话 AES key 后重放                                                           |
+| refresh token 过期                    | 直接登出，不再重放                                                                  |
+| 40011 / 40013 RSA 解密失败 / 公钥缺失 | 清公钥缓存或重新握手后重放（40011 会清 `_encrypted` 让加密重新执行）                |
+| 40605 设备不受支持                    | 清设备缓存重建身份后重放；重放前置 `_cache_force_update` / `_throttle = 0` 绕开去重 |
+| 40119 敏感操作二次验证                | 全局验证弹窗通过后重放；失败落到统一错误路径                                        |
 
-### 亮点：
+自愈重放必须**绕开 cache / throttle 的在途 promise 复用**（`_cache_force_update: true`、`_throttle: 0`），否则重放可能拿到自愈前发出的同 URL 请求的旧结果。
 
-1. **TS 友好性**：通过类型扩展实现自定义配置的智能提示，注释清晰，降低使用成本。
-2. **适配器解耦**：基于 `axios-extensions` 拓展能力，通过配置字段灵活启用/关闭，不侵入核心逻辑。
-3. **无感 Token 刷新**：重试队列机制保障 Token 刷新后请求自动续发，提升用户体验。
+### 拦截与兜底
 
-### 待优化：
+- 风控 / 设备 / 版本类业务码统一 `AppRouter.replace` 到 `not-allowed` 并带 `type`。
+- MFA 必填 / 验证失败 / 账号锁定分别跳到对应静态路由。
+- 其余非成功码：`useAppMsgError(msg)` + reject 一个 `IAppResponseError`（`code` / `msg` / `meta` 都挂回 Error，锁屏退避倒计时依赖 `meta.retryAfterSec`）。
 
-- **双 Token 过期冲突**：`access_token` 与 `CAPJS Token` 同时过期时，可能触发重复请求，需优化队列调度逻辑。
+`responseInterceptorsCatch` 处理网络错误与 HTTP 状态码（401 会触发登出），取消请求（`isCancel`）原样 reject。
 
-## 四、使用示例（伪代码）
+## 六、适配器（`@walnut/http/adapters`）
 
-```typescript
-// 携带 Token + 启用缓存 + 3次重试
-AppAxios.post({
-  url: '/api/user',
-  _carryToken: true,
-  _cache: true,
-  _retryTimes: 3,
-})
+| adapter    | 触发条件                     | 行为                                                               |
+| ---------- | ---------------------------- | ------------------------------------------------------------------ |
+| `id`       | 所有请求                     | `nanoid(16)` 写入 `_requestId`（取消池的 key）                     |
+| `cancel`   | `_cancelOnRouteChange`       | `AbortController` 登记取消池；`removeCurrentPageRequests` 按页面清 |
+| `cache`    | `method === 'get' && _cache` | LRU 复用响应 promise；`_cache_force_update` 强制新请求             |
+| `throttle` | `_throttle`（毫秒）          | 窗口内同 URL GET 复用同一 promise                                  |
 
-// 加密请求字段 + 自动转换布尔值
-AppAxios.post({
-  url: '/api/login',
-  method: 'POST',
-  data: { password: 'xxx', isAdmin: 'true' },
-  _autoEncryptRequestDataFields: ['password'],
-  _transformStringToBoolean: true,
-})
+`composeAdapters` 用 `reduceRight` 叠在 axios 的 `fetch` adapter 上，装配顺序是 id → cancel → cache → throttle。**没有 retry / merge adapter**：两者在 2026-11 的死能力审计中删除（业务零使用，且 merge 的响应分发是占位逻辑、retry 会对非幂等请求重放）。
+
+## 七、自定义配置字段
+
+机制字段（由 `@walnut/http/types` 的模块增强提供）：
+
+| 字段                                 | 作用                                     |
+| ------------------------------------ | ---------------------------------------- |
+| `_carryToken: boolean`               | 是否携带 `Authorization: Bearer`         |
+| `_timestamp: boolean`                | query 追加时间戳                         |
+| `_cache: boolean`                    | 启用 GET 缓存                            |
+| `_cache_force_update: boolean`       | 跳过缓存 / 丢弃在途 promise              |
+| `_throttle: number`                  | 同 URL GET 的复用窗口（毫秒；0 = 关闭）  |
+| `_cancelOnRouteChange: boolean`      | 登记到页面级取消池                       |
+| `_requestId: string`                 | 取消池使用的请求 ID（`idAdapter` 写入）  |
+| `_autoEncryptRequestData: string[]`  | 需要 AES 加密的请求体字段                |
+| `_autoDecryptResponseData: string[]` | 需要解密的响应字段                       |
+| `_encrypted: boolean`                | 已加密标记（40011 自愈时清掉以重新加密） |
+| `_plainData: any`                    | 加密前的明文（40011 自愈重放用）         |
+
+admin 自愈 flag（只声明在 `apps/admin/src/utils/http/types.d.ts`）：`_deviceResetRetried` / `_capRefreshRetried` / `_sensitiveVerifyRetried` —— 每个请求最多自愈一次，防死循环 / 无限弹窗。
+
+## 八、发一个请求
+
+```ts
+import { getAppAxios } from '@/utils/http/instance'
+
+// API 函数以 API 结尾；实例在调用时取，避免模块求值环
+export function helloAPI() {
+  return getAppAxios().get<string>({
+    url: '/hello',
+    _cache: true,
+  })
+}
 ```
+
+需要签名 / 加密 / 刷新 token 的接口不需要写额外参数：这些策略由拦截器按请求配置统一注入。
+
+## 九、相关
+
+- [`@walnut/http` README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/http/README.md) —— 机制包导出面与 adapter 细节
+- [Monorepo 架构总览](../../monorepo/architecture.md) —— 「HTTP 实例 / 适配器机制在包，拦截器策略在 admin」的归属表

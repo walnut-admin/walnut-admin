@@ -112,7 +112,7 @@
 - 形态判据只有一处：`apps/server/libs/const/src/app/device.ts`
 - DB 侧兜底：migration `ck_device_device_id_form`（旧形态写不进去，于是硬切不需要 legacy 列）
 - 自愈链只有一条：`apps/server/libs/guards/src/guards/device.guard.ts` 抛 `40605`，
-  `apps/admin/src/utils/axios/interceptors/response/device.ts` 重建身份并重放
+  `apps/admin/src/utils/http/interceptors/response/device.ts` 重建身份并重放
 - 错误码形态：统一响应壳是 **HTTP 200 + `body.code`**（全局异常过滤器恒以 `HttpStatus.OK`
   落盘），所以「40605」是**业务码**，不是 HTTP 状态码 —— 别按 401/403/406 去写客户端分支
 

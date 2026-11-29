@@ -1,6 +1,6 @@
 import type { SecuritySignAesKey } from '@walnut/api-types'
 import { SecurityRoutes } from '@walnut/contract'
-import { getAppAxios } from '@/utils/axios/instance'
+import { getAppAxios } from '@/utils/http/instance'
 
 /**
  * @description sign initial
