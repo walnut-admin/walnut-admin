@@ -39,7 +39,7 @@
 > 构建产物治理与两道新门禁、client/tooling 小修）；📋 新增 C07–C13（线上凭据轮换、跨环境密钥
 > 分离、剩余 audit 归因、运维面三项、admin 测试运行器、glob 边口径、构建可选下一刀）；
 > 🚫 新增 D19–D22（strictPropertyInitialization 保留、mailer 真实发信待线上、apps/api rootDir
-> 既有形态、UA-parser/tinymce 许可证）。**当前清点：✅ 38（含 B05 的重封完成半边） / 🔧 0 / 📋 13 / 🚫 22，共 77 条。**
+> 既有形态、UA-parser/tinymce 许可证）。**当前清点：✅ 38（含 B05 的重封完成半边） / 🔧 1（C13 首屏专项） / 📋 12 / 🚫 22，共 77 条。**
 >
 > **ID 是稳定引用**：`A` = ✅ 已清零 / `B` = 🔧 进行中（本表已全部收口，ID 保留作稳定引用）/ `C` = 📋 决策点 /
 > `D` = 🚫 做不到，编号按**表内行序**（2026-11-28 一次成文，A01–A24 / B01–B04 / C01–C06 / D01–D18）。
@@ -141,7 +141,7 @@
 | C10 | 运维面三项（Redis / CAP token store / Socket Admin UI） | ✅（**2026-11-29 拍板三项都落地，已实施**） | P6 实证的三项已全部落仓库文件：① `deploy/docker-compose.yml` redis 追加 `--maxmemory 512mb`（注释写明按实例规格调整）并显式钉住 `--maxmemory-policy noeviction`——绝不 allkeys-lru（锁/会话键是常驻键），OOM write error 的处置判据（清理/扩容，不是换策略）写入注释；② backend 挂 `cap_data:/app/.data` 持久卷（CAP token 不再随滚动重启丢，单实例前提注释指向 cap.service.ts），README 数据层说明同步；③ `validation.ts` 与 configuration.md 的 Socket Admin UI 口径改为「可选，不配即 fail-closed」。验证：WSL `docker compose config` exit 0、config 单测 40 用例过、docs 双门禁过 | 完成；线上实际挂卷随下次部署生效（与 C07/C08 的环境整备波同机进行） | 已解除；多副本部署需共享存储（代码已声明的约束，注释已指路） |
 | C11 | admin 接入测试运行器 | 📋（**2026-11-29 拍板：暂缓——先前端优化后补测试**） | admin 无 `test` 任务、无 vitest 配置——`utils/error/withErrorBoundary` 等新工具没有单测挂点（纪律 6 在 admin 侧悬空）；`tooling/vitest-config` 预设现成，client 的 jsdom 形态可直接参照。所有者拍板：前端有大量历史代码要先做优化，现在补测试没有意义，等优化波之后再接测试框架 | 随前端优化批次一起接 vitest（jsdom）+ 工具类单测；不补历史组件测试 | 前端优化波启动时一并实施 |
 | C12 | cycles 门禁的 glob 展开边口径 | 📋 | 门禁当前把 `import.meta.glob` 展开边**进输出不判红**（与 P4 原型同口径）。正确解析后会出现：`views/system/menu` 的三节点真环（utils.ts eager glob 全部视图 → 视图回引 utils）与 demo 自环 ×5（`glob('./*.vue')` 含自身）——纳入判定会立刻红 6 个 SCC | menu 环是真架构债（eager glob 让菜单模块挂上全部视图），建议单独小批解开（utils 的 glob 改 lazy 或按需注册）+ demo 自环修 glob 模式，然后把 glob 边纳入判定并更新基线 | menu 环解开 + demo 自环修正 + glob 边纳入判定 + 基线同步 |
-| C13 | 构建产物可选下一刀 | 📋 | `450e76d0` 后实测遗留：① CSS 未受益（`cssCodeSplit: false`，懒组件 CSS 全在首屏 `style-*.css`，88.9KB gz）；② 模块图显示仍有一批懒-only 包在 vendor（highlight.js 202 模块、mind-elixir、markdown-it 链、libphonenumber-js、@zxcvbn-ts、cropperjs）；③ 系统性替代：rolldown 的 `tags: ['$initial']` 让 vendor 自动只收首屏可达模块（影响面大，未评估） | 收益递减区，按需单独立项；每刀都要过 `check:bundle-budget` 与 chunk 集合对比 | 单独立项时带前后闭包对比 |
+| C13 | 首屏懒加载专项（审计 + 门禁 + 修源） | 🔧（**2026-11-29 转专项，所有者拍板**） | 所有者拍板两件事：① **CSS 拆分不做**——总量仅几十 KB（88.9KB gz），收益配不上风险；② 首屏懒加载值得做**专项**：静态闭包分析（入口 + 登录页的 chunk BFS 与包归因）会低估/漏掉「链路把依赖拖进首屏/登录页」的问题（dev server 看不到），要 **build → preview 伺服产物 → 连本地后端 → 浏览器网络瀑布实测** 双口径核对；并把结论固化成**门禁**（登录页闭包预算 + 重依赖黑名单：出现在入口/登录页闭包即红）+ 按需报告命令，防止未来新模块/新依赖被拉进首屏 | 专项批次执行：静态分析 → preview + playwright 网络实测 → 门禁扩展（`check:bundle-budget` 增登录闭包预算与黑名单 + 报告模式）→ 按发现修源（vendor 组手法）→ 修后复测 | 专项落地：门禁进 release.yml 生效、审计发现的重依赖清出首屏/登录页闭包、黑名单随首版审计建立 |
 | C14 | default profile 全量并发下 J9 的负载敏感超时 | 📋 | B05 的定位：J9 回收站 journey 在 default 全 project 并发下两次超时拆页（`locator.fill` 等到页面被关闭，229 次轮询），失败窗口均伴随后端限流触发（`current=137, threshold=120`）与 IP 临时封禁；journey 专属 profile 与 default 下单跑均全绿——代码回归已排除，是并发争抢 + 该用例长轮询的交互。建议选项：① 加固 J9 的等待判据（把「轮询元素」改成「等条件 + 短超时显式失败」），超时预算给到该用例实际负载上限；② default profile 把 journey project 串行化或单独分组（牺牲墙钟时间换稳定）；③ 调限流阈值——**不建议**（安全配置为测试让路） | 建议 ①+② 组合：先按 ① 加固 J9（它是最长的 UI journey），不够再上 ②；此项不作为其他批次的前置 | J9 在 default 全量并发下连续多轮全绿 |
 
 ### 4. 🚫 做不到 / 刻意保留（18 条）
