@@ -195,10 +195,12 @@ remote:       —— Tencent Cloud Secret ID ——
 baseUrl）、不认 `.vue` 的 `<script>` 块、也不展开 `import.meta.glob`，所以这道闸用 TypeScript 的解析器
 自己建图，并用 SCC 找出运行时环。
 
-判据：**只有手写的 value 静态 `import` / `export … from` 构成的运行时环判红**；`import type` 与动态
-`import()` 只进输出、不参与判定。`import.meta.glob` 是目录扫描（新增文件就自动多边），同样只可见、
-不判红。已知架构债钉在 `tooling/scripts/src/ci/check-cycles.ts` 的基线常量里：新增 SCC 或互引对即红；
-减少时提示更新基线。它在 prepush 与 `release.yml` 的 verify job 跑。
+判据：**只有运行时 value 静态边构成的环判红** —— 手写 `import` / `export … from` 与 eager
+`import.meta.glob` 展开的边都算（Vite 把 eager glob 编成模块顶部的静态 import）；`import type` 与
+动态 `import()` / 非 eager `import.meta.glob` 只进输出、不参与判定。glob 数组里的否定模式
+（如 `'!./index.vue'`）按 Vite 语义做减法。已知架构债钉在 `tooling/scripts/src/ci/check-cycles.ts`
+的基线常量里：新增 SCC 或互引对即红；减少时提示更新基线。它在 prepush 与 `release.yml` 的
+verify job 跑。
 
 ## 首屏载荷预算（`pnpm walnut check:bundle-budget`）
 

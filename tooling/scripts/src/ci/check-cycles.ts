@@ -27,14 +27,17 @@
  * 后两类**不参与判定**，但会打进输出（「哪一面对应什么数字」要让人看得见）。这是本仓
  * 一贯的取舍：宁可漏报，不可误报 —— 一个开始误报的门禁等于没有门禁。
  *
- * 还有一类**来源**标记：`import.meta.glob` 展开出来的边（`viaGlob`）。eager glob 在源码层面
- * 确实是静态 import，但它是**目录扫描**、不是谁手写的依赖 —— 新增一个文件就自动多一条边，
- * 把它纳入 SCC 判据会让门禁随目录内容变化而红（`views/demo/*` 里 `glob('./*.vue')` 会把自己
- * 也算进去，形成 5 个自环；`views/**` 的注册表还会把「工具模块 → 全部视图 → 工具模块」连成环）。
- * P4 的基线口径同样不含这类边（原型里 glob 展开成了绝对路径、又被解析器当外部依赖丢掉了）。
- * 所以 glob 边**进输出、不判红**；手写 `import` 才是架构耦合的信号。将来若决定把 glob 也纳入
- * 判定，当前会多出 6 个运行时 SCC（5 个 `views/demo/*` 的自环 + `views/system/menu` 的三节点环），
- * 基线必须连那三处源码一起改 —— 那是一次独立的决策，不该由「加门禁」顺带做出。
+ * ## glob 展开的边：只标来源，不另立判据
+ *
+ * `import.meta.glob` 展开出来的边带 `viaGlob` 标记。eager glob 在运行时就是模块顶部的静态
+ * import（Vite 把目录扫描编译成 `import`），所以它的 value 边**和手写 import 一样参与** SCC
+ * 与互引判定；非 eager glob 返回加载器，与动态 `import()` 同归 lazy。glob 数组里的否定模式
+ * （`'!./index.vue'`）按 Vite 语义做减法 —— 源码用排除模式收窄的边，这里也不该凭空多出来。
+ *
+ * 2026-11-29 前的口径是「glob 边进输出、不判红」，理由是目录扫描会让边随目录内容变化。那让
+ * 两处真环长期躲在判定之外：`views/system/menu/utils.ts` 用 eager glob 扫全部视图（菜单配置页
+ * → 全部视图 → 该模块），以及 `views/demo/*` 里 `glob('./*.vue')` 把包装页自己也算进去的 5 个
+ * 自环。两处源码改成懒加载 / 排除自身之后，glob 边才纳入判定 —— **顺序反了会让门禁第一天就红**。
  *
  * ## 基线：已知架构债，禁止新增
  *
@@ -87,7 +90,9 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__', '__snapshots__']
 /**
  * 已知架构债：运行时 SCC 的**数量**基线。
  *
- * 新增一个运行时 SCC 就红 —— 无论它有几个节点。数量减少时提示更新这里（见文件头）。
+ * 2026-11-29 把 eager glob 的 value 边纳入判定后按实测重钉：纳入前先修掉了源码侧的两处真环
+ * （menu 工具模块的 eager glob、demo 包装页的 5 个自环），所以纳入 glob 边**不新增** SCC，
+ * 基线维持 1。以后新增一个运行时 SCC 就红 —— 无论它有几个节点。数量减少时提示更新这里。
  */
 export const BASELINE_RUNTIME_SCCS = 1
 
@@ -109,7 +114,7 @@ export type EdgeKind = 'value' | 'type-only' | 'lazy'
 export interface ResolvedEdge {
   to: string
   kind: EdgeKind
-  /** 边由 `import.meta.glob` 展开而来（目录扫描，不参与运行时 SCC 判定，见文件头） */
+  /** 边由 `import.meta.glob` 展开而来（只标来源；eager 的 value 边照常参与判定，见文件头） */
   viaGlob: boolean
 }
 
@@ -129,22 +134,30 @@ export interface RuntimeScc {
 }
 
 export interface HarmlessScc {
-  /** 这条环靠哪类「不判红」的边参与才成立（glob = eager glob 的 value 边） */
-  kind: 'lazy' | 'glob' | 'type-only'
+  /** 这条环靠哪类「不判红」的边参与才成立（只剩 lazy / type-only；eager glob 的 value 边已参与判定） */
+  kind: 'lazy' | 'type-only'
   cycle: string[]
 }
 
 export interface CycleAnalysis {
   files: number
-  counts: { value: number; typeOnly: number; lazy: number; glob: number; unresolved: number }
+  counts: {
+    value: number
+    typeOnly: number
+    lazy: number
+    /** 全部 glob 展开边（含 lazy 形态；value 形态见 globValue） */
+    glob: number
+    /** eager glob 展开的 value 边（已计入运行时判定） */
+    globValue: number
+    unresolved: number
+  }
   runtimeSccs: RuntimeScc[]
   /** 运行时互引对（`a|b`，a < b，已排序） */
   mutualPairs: string[]
-  /** 只在含 type-only / lazy / glob 边时成立的环（仅可见性，不判红） */
+  /** 只在含 type-only / lazy 边时成立的环（仅可见性，不判红） */
   harmless: {
     sccCount: number
     lazyOnly: number
-    globOnly: number
     typeOnlyOnly: number
     samples: HarmlessScc[]
   }
@@ -349,10 +362,14 @@ export function globToRegExp(pattern: string): RegExp {
   return new RegExp(`^${re}$`)
 }
 
-/** 把一个 glob 模式展开成扫描面内的真实文件（仓库相对路径） */
+/**
+ * 把一个 glob 模式展开成扫描面内的真实文件（仓库相对路径）。
+ *
+ * 否定模式（`!` 前缀）也会照常展开 —— 调用方（`globImports`）负责从正模式的结果里减掉。
+ */
 export function expandGlob(fromFile: string, rawPattern: string, fs: SourceFs = realFs): string[] {
-  const pattern = rawPattern.replace(/[?#].*$/, '')
-  if (pattern === '' || pattern.startsWith('!')) return []
+  const pattern = rawPattern.replace(/[?#].*$/, '').replace(/^!/, '')
+  if (pattern === '') return []
 
   let base: string
   if (pattern.startsWith('@/')) base = `${ADMIN_DIR}/src/${pattern.slice(2)}`
@@ -466,8 +483,18 @@ function globImports(fromFile: string, call: ts.CallExpression, fs: SourceFs): R
   }
 
   const imports: RawImport[] = []
+
+  // 否定模式（Vite 数组形式的 `'!./index.vue'`）先展开成排除集合，再从正模式结果里减掉
+  const excluded = new Set<string>()
   for (const pattern of patterns) {
+    if (!pattern.startsWith('!')) continue
+    for (const file of expandGlob(fromFile, pattern, fs)) excluded.add(file)
+  }
+
+  for (const pattern of patterns) {
+    if (pattern.startsWith('!')) continue
     for (const file of expandGlob(fromFile, pattern, fs)) {
+      if (excluded.has(file)) continue
       // 展开结果可能落在扫描面外（`~/…`、`../`）：那不是这张图的节点，别把边记进来
       if (!underScanRoot(file)) continue
       imports.push({ spec: file, kind: eager ? 'value' : 'lazy', resolved: file, viaGlob: true })
@@ -610,13 +637,13 @@ function stronglyConnected(
   return components
 }
 
-/** 运行时图：只有**手写**的 value 静态边（glob 展开的边不参与判定，见文件头） */
+/** 运行时图：全部 value 静态边 —— 含 eager glob 展开的边（lazy / type-only 不参与） */
 function runtimeAdjacency(scans: readonly FileScan[]): Map<string, string[]> {
   const adj = new Map<string, string[]>()
   for (const scan of scans) {
     adj.set(
       scan.file,
-      scan.edges.filter((edge) => edge.kind === 'value' && !edge.viaGlob).map((edge) => edge.to),
+      scan.edges.filter((edge) => edge.kind === 'value').map((edge) => edge.to),
     )
   }
   return adj
@@ -685,7 +712,7 @@ export function mutualPairsOf(scans: readonly FileScan[]): string[] {
   const edges = new Set<string>()
   for (const scan of scans) {
     for (const edge of scan.edges) {
-      if (edge.kind === 'value' && !edge.viaGlob) edges.add(`${scan.file}\u0000${edge.to}`)
+      if (edge.kind === 'value') edges.add(`${scan.file}\u0000${edge.to}`)
     }
   }
   const pairs: string[] = []
@@ -714,9 +741,8 @@ export function analyzeScans(scans: readonly FileScan[]): CycleAnalysis {
     }))
     .sort((a, b) => b.nodes.length - a.nodes.length || a.nodes[0]!.localeCompare(b.nodes[0]!))
 
-  // 「只在含 type-only / lazy / glob 边时成立」的分量：运行时图里没有环，但全量图里有。
-  // 分类沿用 P4 审计的口径：内部有 lazy 边参与时记 lazy；否则有 glob value 边记 glob；
-  // 两者都没有才是纯 type-only。
+  // 「只在含 type-only / lazy 边时成立」的分量：运行时图里没有环，但全量图里有。
+  // eager glob 的 value 边已进入运行时图，所以这里只剩 lazy / type-only 两档。
   const runtimeKeys = new Set(runtimeComponents.map((component) => component.join('\u0000')))
   const harmlessComponents = stronglyConnected(nodes, allAdj)
     .filter((component) => {
@@ -728,15 +754,13 @@ export function analyzeScans(scans: readonly FileScan[]): CycleAnalysis {
     .map((component) => {
       const inside = new Set(component)
       let hasLazy = false
-      let hasGlob = false
       for (const file of component) {
         for (const edge of scansByFile.get(file)?.edges ?? []) {
           if (!inside.has(edge.to)) continue
           if (edge.kind === 'lazy') hasLazy = true
-          else if (edge.kind === 'value' && edge.viaGlob) hasGlob = true
         }
       }
-      return { component, hasLazy, hasGlob }
+      return { component, hasLazy }
     })
     .sort(
       (a, b) =>
@@ -744,7 +768,7 @@ export function analyzeScans(scans: readonly FileScan[]): CycleAnalysis {
     )
 
   const harmlessSamples: HarmlessScc[] = harmlessComponents.slice(0, 8).map((item) => ({
-    kind: item.hasLazy ? 'lazy' : item.hasGlob ? 'glob' : 'type-only',
+    kind: item.hasLazy ? 'lazy' : 'type-only',
     cycle: shortestCycle(item.component, allAdj),
   }))
 
@@ -752,27 +776,30 @@ export function analyzeScans(scans: readonly FileScan[]): CycleAnalysis {
   let typeOnly = 0
   let lazy = 0
   let glob = 0
+  let globValue = 0
   let unresolved = 0
   for (const scan of scans) {
     for (const edge of scan.edges) {
       if (edge.kind === 'value') value += 1
       else if (edge.kind === 'type-only') typeOnly += 1
       else lazy += 1
-      if (edge.viaGlob) glob += 1
+      if (edge.viaGlob) {
+        glob += 1
+        if (edge.kind === 'value') globValue += 1
+      }
     }
     unresolved += scan.unresolved.length
   }
 
   return {
     files: nodes.length,
-    counts: { value, typeOnly, lazy, glob, unresolved },
+    counts: { value, typeOnly, lazy, glob, globValue, unresolved },
     runtimeSccs,
     mutualPairs: mutualPairsOf(scans),
     harmless: {
       sccCount: harmlessComponents.length,
       lazyOnly: harmlessComponents.filter((item) => item.hasLazy).length,
-      globOnly: harmlessComponents.filter((item) => !item.hasLazy && item.hasGlob).length,
-      typeOnlyOnly: harmlessComponents.filter((item) => !item.hasLazy && !item.hasGlob).length,
+      typeOnlyOnly: harmlessComponents.filter((item) => !item.hasLazy).length,
       samples: harmlessSamples,
     },
   }
@@ -839,7 +866,7 @@ export function main(): void {
   const comparison = compareWithBaseline(analysis)
 
   out(
-    `前端循环依赖：${analysis.files} 个文件；value 边 ${analysis.counts.value}（其中 glob 展开 ${analysis.counts.glob}，不参与判定）、type-only 边 ${analysis.counts.typeOnly}、lazy 边 ${analysis.counts.lazy}`,
+    `前端循环依赖：${analysis.files} 个文件；value 边 ${analysis.counts.value}（其中 eager glob 展开 ${analysis.counts.globValue}，已计入判定）、type-only 边 ${analysis.counts.typeOnly}、lazy 边 ${analysis.counts.lazy}（其中非 eager glob 展开 ${analysis.counts.glob - analysis.counts.globValue}）`,
   )
   if (analysis.counts.unresolved > 0) {
     out(
@@ -863,8 +890,8 @@ export function main(): void {
   for (const pair of analysis.mutualPairs) out(`  互引 ${pair.replace('|', ' ↔ ')}`)
 
   out(
-    `  不计入判定：另有 ${analysis.harmless.sccCount} 个环只在含 type-only / lazy / glob 边时成立` +
-      `（lazy 参与 ${analysis.harmless.lazyOnly} 个、glob 参与 ${analysis.harmless.globOnly} 个、纯 type-only ${analysis.harmless.typeOnlyOnly} 个）`,
+    `  不计入判定：另有 ${analysis.harmless.sccCount} 个环只在含 type-only / lazy 边时成立` +
+      `（lazy 参与 ${analysis.harmless.lazyOnly} 个、纯 type-only ${analysis.harmless.typeOnlyOnly} 个）`,
   )
   for (const sample of analysis.harmless.samples) {
     out(`    [${sample.kind}] ${sample.cycle.join(' -> ')}`)

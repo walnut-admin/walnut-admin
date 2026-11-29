@@ -172,7 +172,8 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     label: '前端循环依赖（apps/admin + platform-web，运行时 value 静态边）',
     // 与上一条同族：后端由 madge 看 apps + libs，前端由 check-cycles 的 TS 图看
     // admin/src + platform-web/{client,http}。后者认 @/* ~/*、SFC script 块与 import.meta.glob
-    // ——这三样 madge 都不认（P4 实证）。type-only / lazy / glob 边只进输出、不判红。
+    // ——这三样 madge 都不认（P4 实证）。type-only / lazy（非 eager glob）边只进输出、不判红；
+    // value 边与 eager glob 边参与判定（2026-11-29 起）。
     argv: ['lint:cycles'],
     why: '**前端这一面此前没有任何闸**：madge 不认无 baseUrl 的 paths（本仓 tsconfig 没有 baseUrl）、不认 `.vue` 的 script 块、不展开 `import.meta.glob` ⇒ 图会静默变空。而 store ↔ hook / store ↔ 工具模块的互引是 admin 里真实存在的架构债（P4 审计确认 2 个运行时 SCC / 6 对互引）：它们不报错、只让初始化顺序与 HMR 变脆。这道闸把既有债钉成基线，新增即红。',
   },

@@ -3,7 +3,8 @@
  *
  * 这张图的价值全在判据上，所以用例钉三件事：
  * ① **解析面**：`@/*` / `~/*` / workspace 子路径 / `.vue` / `.d.ts` / 资源各自落到哪一侧；
- * ② **边的分类**：type-only 与 lazy 不进运行时图，eager glob 进图但标记 `viaGlob`（不参与判定）；
+ * ② **边的分类**：type-only 与 lazy 不进运行时图，eager glob 的 value 边照常参与判定
+ *    （`viaGlob` 只标来源；glob 的否定模式按 Vite 语义做减法）；
  * ③ **基线比对**：新增 SCC / 新增互引对必须红，减少只提示 —— 两个方向都要有负对照。
  */
 import type { CycleAnalysis, FileScan, ResolvedEdge, SourceFs } from '../check-cycles.ts'
@@ -121,6 +122,23 @@ describe('scanFile —— import 抽取与边分类', () => {
     expect(eager).toEqual(expect.objectContaining({ kind: 'value', viaGlob: true }))
   })
 
+  it('glob 数组里的否定模式从展开结果里减掉（`!./index.vue` 排除自身）', () => {
+    const fsWithViews = memoryFs({
+      'apps/admin/src/views/index.vue': '',
+      'apps/admin/src/views/a.vue': '',
+    })
+    const result = scan(
+      'apps/admin/src/views/index.vue',
+      [
+        '<script setup lang="ts">',
+        "import.meta.glob(['./*.vue', '!./index.vue'], { eager: true })",
+        '</script>',
+      ].join('\n'),
+      fsWithViews,
+    )
+    expect(result.edges.map((e) => e.to)).toEqual(['apps/admin/src/views/a.vue'])
+  })
+
   it('同一对文件重复导入时：value 压过 type-only；手写边压过 glob 边', () => {
     const fsWithViews = memoryFs({ 'apps/admin/src/a.ts': '' })
     const result = scan(
@@ -192,7 +210,7 @@ function graph(entries: Record<string, ResolvedEdge[]>): FileScan[] {
   return Object.entries(entries).map(([file, edges]) => ({ file, edges, unresolved: [] }))
 }
 
-describe('analyzeScans / mutualPairsOf —— 运行时环只看手写 value 静态边', () => {
+describe('analyzeScans / mutualPairsOf —— 运行时环看全部 value 静态边（含 eager glob）', () => {
   it('双向 value import ⇒ 1 个 SCC + 1 对互引', () => {
     const scans = graph({
       'a.ts': [edge('b.ts', 'value')],
@@ -228,19 +246,18 @@ describe('analyzeScans / mutualPairsOf —— 运行时环只看手写 value 静
     expect(typeOnly.harmless.samples[0]?.kind).toBe('type-only')
   })
 
-  it('eager glob 形成的双向边不算运行时环（viaGlob 不参与判定）', () => {
+  it('eager glob 组成的双向边算运行时环 + 互引对（glob 边纳入判定）', () => {
     const analysis = analyzeScans(
       graph({
         'a.vue': [edge('b.vue', 'value', true)],
         'b.vue': [edge('a.vue', 'value', true)],
       }),
     )
-    expect(analysis.runtimeSccs).toEqual([])
-    expect(analysis.mutualPairs).toEqual([])
+    expect(analysis.runtimeSccs).toHaveLength(1)
+    expect(analysis.mutualPairs).toEqual(['a.vue|b.vue'])
     expect(analysis.counts.glob).toBe(2)
-    expect(analysis.harmless.sccCount).toBe(1)
-    expect(analysis.harmless.samples[0]?.kind).toBe('glob')
-    expect(analysis.harmless.globOnly).toBe(1)
+    expect(analysis.counts.globValue).toBe(2)
+    expect(analysis.harmless.sccCount).toBe(0)
   })
 
   it('自环（value）算一个运行时 SCC', () => {
@@ -249,17 +266,14 @@ describe('analyzeScans / mutualPairsOf —— 运行时环只看手写 value 静
     expect(analysis.runtimeSccs[0]?.cycle).toEqual(['a.ts', 'a.ts'])
   })
 
-  it('eager glob 的自环（`glob("./*.vue")` 把自己也算进去）不判红，标 glob', () => {
+  it('eager glob 的自环（`glob("./*.vue")` 把自己也算进去）算运行时 SCC', () => {
     const analysis = analyzeScans(
       graph({ 'views/index.vue': [edge('views/index.vue', 'value', true)] }),
     )
-    expect(analysis.runtimeSccs).toEqual([])
-    expect(analysis.harmless.sccCount).toBe(1)
-    expect(analysis.harmless.globOnly).toBe(1)
-    expect(analysis.harmless.samples[0]).toEqual({
-      kind: 'glob',
-      cycle: ['views/index.vue', 'views/index.vue'],
-    })
+    expect(analysis.runtimeSccs).toHaveLength(1)
+    expect(analysis.runtimeSccs[0]?.cycle).toEqual(['views/index.vue', 'views/index.vue'])
+    expect(analysis.counts.globValue).toBe(1)
+    expect(analysis.harmless.sccCount).toBe(0)
   })
 })
 
@@ -267,13 +281,13 @@ describe('analyzeScans / mutualPairsOf —— 运行时环只看手写 value 静
 function analysisOf(sccCount: number, pairs: readonly string[]): CycleAnalysis {
   return {
     files: 1,
-    counts: { value: 0, typeOnly: 0, lazy: 0, glob: 0, unresolved: 0 },
+    counts: { value: 0, typeOnly: 0, lazy: 0, glob: 0, globValue: 0, unresolved: 0 },
     runtimeSccs: Array.from({ length: sccCount }, (_, i) => ({
       nodes: [`n${i}.ts`],
       cycle: [`n${i}.ts`, `n${i}.ts`],
     })),
     mutualPairs: [...pairs].sort(),
-    harmless: { sccCount: 0, lazyOnly: 0, globOnly: 0, typeOnlyOnly: 0, samples: [] },
+    harmless: { sccCount: 0, lazyOnly: 0, typeOnlyOnly: 0, samples: [] },
   }
 }
 
