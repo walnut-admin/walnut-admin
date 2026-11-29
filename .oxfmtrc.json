@@ -67,9 +67,33 @@
     // `apps/admin/build/generate` 在每次 types:check / build 时重写它（内容由 zod schema 推导）。
     // 格式化它同样会让 format:check 在构建后变红；生成器的输出就是这份文件的唯一真源。
     ".vscode/settings-dev.schema.json",
-    // 首轮不碰 markdown：VitePress 的自定义块（tabs / mermaid / 容器）在格式化面前风险高，
-    // 且冻结区文档被构建直接编译 ⇒ 直接忽略，md 另开一轮单独验证。
-    "**/*.md",
+    // ── markdown（2026-11-29 纳入格式化面）────────────────────────────────────
+    // 全仓 `.md` 默认进格式化；下面四组是**按判据**的保护，不是「看起来风险高」。
+    //
+    // ① 机器写的发版产物：`changelog-latest.md`（git-cliff 渲染，GitHub Release 正文源）与逐包
+    //    `CHANGELOG.md`（`pnpm release` 的唯一写入者）由发版链重写，不进格式化面 ——
+    //    否则每次发版后 `format:check` 都会红（与 `.changeset/ledger.yaml` / `openapi.json` 同一类）。
+    "changelog-latest.md",
+    "**/CHANGELOG.md",
+    // ② 常驻指引 + `lint:doc-budget` 清单里的文件：md 的表格对齐是**纯空白膨胀**（实测格式化后
+    //    根 `AGENTS.md` +938 字符、`apps/server/AGENTS.md` +2294、`monorepo/index.md` +1440），
+    //    后两份会直接超 `check-doc-budgets.ts` 的字数上限；根 `AGENTS.md` 会从 88% 顶到 98.6%，
+    //    让下一次内容改动当场红。判据以 `DOC_BUDGETS` 那张表为准，这里逐条列出对应路径。
+    //    附带收益：这几份「每次会话进上下文」的文件不再因格式化产生 churn。
+    "AGENTS.md",
+    "**/AGENTS.md",
+    "CLAUDE.md",
+    "**/CLAUDE.md",
+    "apps/docs/src/zh-CN/content/monorepo/index.md",
+    // ③ oxfmt 0.80.0 的 md 格式化缺陷：prose 里**成对出现的 `*`** 会被当强调定界符改写成 `_`
+    //    （实测 `platform-any/*、platform-web/*` → `platform-any/_、platform-web/_`，glob 被改坏）。
+    //    这三处原文都是通配符用法，等上游修复前整文件忽略；改回的前提是先跑一遍
+    //    `oxfmt --check` 确认 diff 里没有 `*`→`_`。
+    "apps/docs/src/zh-CN/content/monorepo/eslint.md",
+    "apps/docs/src/zh-CN/content/industry-research/backend-architecture-review/10-implementation-plan.md",
+    // ④ 表格单元格里用 `\|` 转义的命令：oxfmt 按显示宽度补空格时把 `|` 推到列边界、`\` 留在原地，
+    //    转义失效 ⇒ 一行被拆成多列（实测 `plans/package-sinking-proposal.md`）。等上游修复。
+    "apps/docs/src/zh-CN/content/plans/package-sinking-proposal.md",
     // `.hbs` 走 oxfmt 的 Glimmer 模板语言路径，会把 `<!DOCTYPE html>` 当冗余行删除（页面进
     // quirks mode）——模板语言一律不进格式化面，模板的唯一真源是手写内容。
     "**/*.hbs",

@@ -4,20 +4,20 @@ Validation pipes for controller parameters. Four `PipeTransform` implementations
 
 ## Exports
 
-| Export | Type | Description |
-|--------|------|-------------|
-| `WalnutAdminPipeMongoId` | `@Injectable()` Pipe | Validates a single MongoDB ObjectId from params — throws `WalnutAdminExceptionInvalidID` if nil or invalid |
-| `WalnutAdminPipeMongoIds` | `@Injectable()` Pipe | Validates comma-separated MongoDB ObjectIds from params — splits by the configured ID separator, validates each |
-| `WalnutAdminPipeParamEnum` | `@Injectable()` Pipe | Validates a param value against an allowed enum map, with optional `required` flag (defaults to `true`) |
-| `WalnutAdminPipeRequired` | `@Injectable()` Pipe | Generic required-value pipe — throws `WalnutAdminExceptionRequestDataError` if the value is nil |
+| Export                     | Type                 | Description                                                                                                     |
+| -------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `WalnutAdminPipeMongoId`   | `@Injectable()` Pipe | Validates a single MongoDB ObjectId from params — throws `WalnutAdminExceptionInvalidID` if nil or invalid      |
+| `WalnutAdminPipeMongoIds`  | `@Injectable()` Pipe | Validates comma-separated MongoDB ObjectIds from params — splits by the configured ID separator, validates each |
+| `WalnutAdminPipeParamEnum` | `@Injectable()` Pipe | Validates a param value against an allowed enum map, with optional `required` flag (defaults to `true`)         |
+| `WalnutAdminPipeRequired`  | `@Injectable()` Pipe | Generic required-value pipe — throws `WalnutAdminExceptionRequestDataError` if the value is nil                 |
 
 ## Key Files
 
-| File | Purpose |
-|------|---------|
-| `src/base/mongoId.pipe.ts` | Two pipes: `WalnutAdminPipeMongoId` (single ObjectId validation using `Types.ObjectId.isValid()`) and `WalnutAdminPipeMongoIds` (splits by `WalnutAdminConstAppConfig.idSeparator` and validates each) |
-| `src/base/params.pipe.ts` | `WalnutAdminPipeParamEnum` — constructor takes an enum values object and optional `{ required: boolean }` options; validates the value is in the allowed set |
-| `src/base/required.pipe.ts` | `WalnutAdminPipeRequired` — generic required-value validation with descriptive error messages including `metadata.type` and `metadata.data` |
+| File                        | Purpose                                                                                                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/base/mongoId.pipe.ts`  | Two pipes: `WalnutAdminPipeMongoId` (single ObjectId validation using `Types.ObjectId.isValid()`) and `WalnutAdminPipeMongoIds` (splits by `WalnutAdminConstAppConfig.idSeparator` and validates each) |
+| `src/base/params.pipe.ts`   | `WalnutAdminPipeParamEnum` — constructor takes an enum values object and optional `{ required: boolean }` options; validates the value is in the allowed set                                           |
+| `src/base/required.pipe.ts` | `WalnutAdminPipeRequired` — generic required-value validation with descriptive error messages including `metadata.type` and `metadata.data`                                                            |
 
 ## Usage
 
@@ -45,7 +45,13 @@ export class UserController {
 
   // Validate enum param
   @Get()
-  list(@Query('status', new WalnutAdminPipeParamEnum({ active: 'active', inactive: 'inactive' }, { required: false })) status?: string) {
+  list(
+    @Query(
+      'status',
+      new WalnutAdminPipeParamEnum({ active: 'active', inactive: 'inactive' }, { required: false }),
+    )
+    status?: string,
+  ) {
     return this.service.list({ status })
   }
 

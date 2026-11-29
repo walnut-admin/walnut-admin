@@ -30,6 +30,7 @@ project references 常常收益为零（构建器不读 `references`）；但在
 结论是**在本仓的异构工具链下不采用**，不是对全行业的判断。
 
 本仓不采用的具体原因：
+
 - **构建工具冲突**：Vite、SWC、esbuild 等构建器不理解 project references，直接忽略 `references` 字段
 - **维护成本高**：需要在每个包的 tsconfig 中维护 `references` 数组，一旦 A→B→C 依赖链变化，三处都要改
 - **增量构建伪收益**：Turbo 的缓存 + 任务编排已经解决了增量构建问题，TS project references 的增量编译优势被 Turbo 替代
@@ -40,13 +41,13 @@ project references 常常收益为零（构建器不读 `references`）；但在
 
 ### 1.2 Walnut Admin 现状对照
 
-| 方面 | 业界标准 | Walnut Admin | 差距 |
-|------|---------|-------------|------|
-| 根 tsconfig | `tsconfig.base.json`，全仓库共享 | ✅ `tsconfig.base.json` | 无 |
-| config 包 | `@repo/typescript-config` 可发布的 config 包 | ❌ 没有 | 不需要——当前规模用 root base config 足够 |
-| 后端 tsconfig | extends root base，`module: "commonjs"` | ✅ `apps/server/tsconfig.json` 独立 | 符合 ADR-0012 |
-| source/declaration | `declaration: true` + `declarationMap: true` | ⚠️ 部分有 | `@walnut/contract` 有，其他 package 无 |
-| noEmit 检查 | `tsc --noEmit` 作为独立的类型检查任务 | ✅ `types:check` 任务存在 | 无 |
+| 方面               | 业界标准                                     | Walnut Admin                        | 差距                                     |
+| ------------------ | -------------------------------------------- | ----------------------------------- | ---------------------------------------- |
+| 根 tsconfig        | `tsconfig.base.json`，全仓库共享             | ✅ `tsconfig.base.json`             | 无                                       |
+| config 包          | `@repo/typescript-config` 可发布的 config 包 | ❌ 没有                             | 不需要——当前规模用 root base config 足够 |
+| 后端 tsconfig      | extends root base，`module: "commonjs"`      | ✅ `apps/server/tsconfig.json` 独立 | 符合 ADR-0012                            |
+| source/declaration | `declaration: true` + `declarationMap: true` | ⚠️ 部分有                           | `@walnut/contract` 有，其他 package 无   |
+| noEmit 检查        | `tsc --noEmit` 作为独立的类型检查任务        | ✅ `types:check` 任务存在           | 无                                       |
 
 ---
 
@@ -60,24 +61,24 @@ project references 常常收益为零（构建器不读 `references`）；但在
   "compilerOptions": {
     // === 严格性 ===
     "strict": true,
-    "noUncheckedIndexedAccess": true,     // 推荐：防止 arr[0] 忽略 undefined
-    "exactOptionalPropertyTypes": false,  // 大多数项目关闭（Vue/NestJS 兼容性问题）
+    "noUncheckedIndexedAccess": true, // 推荐：防止 arr[0] 忽略 undefined
+    "exactOptionalPropertyTypes": false, // 大多数项目关闭（Vue/NestJS 兼容性问题）
 
     // === 模块解析 ===
     "module": "ESNext",
-    "moduleResolution": "bundler",         // 2024+ 推荐：Vite/esbuild 原生理解
+    "moduleResolution": "bundler", // 2024+ 推荐：Vite/esbuild 原生理解
     "esModuleInterop": true,
-    "allowImportingTsExtensions": true,    // 允许 import "./foo.ts"（Vite 需要）
+    "allowImportingTsExtensions": true, // 允许 import "./foo.ts"（Vite 需要）
 
     // === 产物 ===
     "declaration": true,
-    "declarationMap": true,                // 消费者可以 jump to source
+    "declarationMap": true, // 消费者可以 jump to source
     "sourceMap": true,
 
     // === 约束 ===
     "forceConsistentCasingInFileNames": true,
-    "isolatedModules": true,               // Vite/SWC/esbuild 的前提条件
-    "skipLibCheck": true,                  // 跳过 node_modules 的类型检查
+    "isolatedModules": true, // Vite/SWC/esbuild 的前提条件
+    "skipLibCheck": true, // 跳过 node_modules 的类型检查
 
     // === 新语法 ===
     "target": "ES2022",
@@ -87,20 +88,20 @@ project references 常常收益为零（构建器不读 `references`）；但在
     "baseUrl": ".",
     // 注意：不在 base config 中声明 paths！
     // paths 由每个包的 tsconfig.json 自己声明
-  }
+  },
 }
 ```
 
 ### 2.2 关键选项决策树
 
-| 如果你的场景是... | 那么... |
-|-------------------|---------|
-| 全部 ESM | `"module": "NodeNext"` + `"moduleResolution": "NodeNext"` |
-| Vite/esbuild 构建 | `"moduleResolution": "bundler"` + `"allowImportingTsExtensions": true` |
-| CJS 后端 (NestJS) | `"module": "nodenext"` + `"moduleResolution": "nodenext"`（package 无 `type: module` 时输出仍是 CJS；Nest 12 官方模板形态） |
-| 发布到 npm | `"declaration": true` + `"declarationMap": true` |
-| 内部 only（不发布） | 可省略 declaration，但**建议保留**（编辑器体验更好） |
-| 使用枚举 | 开启 `"isolatedDeclarations": false`（否则每个 enum 需单独声明文件） |
+| 如果你的场景是...   | 那么...                                                                                                                     |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 全部 ESM            | `"module": "NodeNext"` + `"moduleResolution": "NodeNext"`                                                                   |
+| Vite/esbuild 构建   | `"moduleResolution": "bundler"` + `"allowImportingTsExtensions": true`                                                      |
+| CJS 后端 (NestJS)   | `"module": "nodenext"` + `"moduleResolution": "nodenext"`（package 无 `type: module` 时输出仍是 CJS；Nest 12 官方模板形态） |
+| 发布到 npm          | `"declaration": true` + `"declarationMap": true`                                                                            |
+| 内部 only（不发布） | 可省略 declaration，但**建议保留**（编辑器体验更好）                                                                        |
+| 使用枚举            | 开启 `"isolatedDeclarations": false`（否则每个 enum 需单独声明文件）                                                        |
 
 > **本仓现状（2026-11-29，ADR 0032）**：`apps/server` 仍是 `module: "commonjs"` +
 > `moduleResolution: "node"`。上表的 nodenext 是官方方向，但本仓实测 260 条诊断（decorated
@@ -120,8 +121,8 @@ Walnut Admin 同时包含 **ESM/Vite（前端）** 和 **CJS/SWC（后端）** �
     "lib": ["ES2022"],
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "isolatedModules": true
-  }
+    "isolatedModules": true,
+  },
 }
 ```
 
@@ -134,8 +135,8 @@ Walnut Admin 同时包含 **ESM/Vite（前端）** 和 **CJS/SWC（后端）** �
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "jsx": "preserve",
-    "paths": { "@/*": ["./src/*"] }
-  }
+    "paths": { "@/*": ["./src/*"] },
+  },
 }
 ```
 
@@ -150,9 +151,9 @@ Walnut Admin 同时包含 **ESM/Vite（前端）** 和 **CJS/SWC（后端）** �
     "outDir": "./dist",
     "paths": {
       "@walnut-server/config/*": ["./libs/config/src/*"],
-      "@walnut-server/db/*": ["./libs/db/src/*"]
-    }
-  }
+      "@walnut-server/db/*": ["./libs/db/src/*"],
+    },
+  },
 }
 ```
 
@@ -164,12 +165,12 @@ Walnut Admin 同时包含 **ESM/Vite（前端）** 和 **CJS/SWC（后端）** �
 
 ### 3.1 什么时候用共享 config 包
 
-| 条件 | 根 base 文件 | 共享 config 包 (`@repo/tsconfig`) |
-|------|-------------|----------------------------------|
-| 包数量 | < 10 个 | 10+ 个 |
-| 外部使用者 | 无 | 有（如 micro-frontend 的远程模块） |
-| 需要版本管理 | 否 | 是 |
-| 多个品类 | 1 套 tsconfig | 多套（`base.json`, `vue.json`, `node.json`, `react.json`） |
+| 条件         | 根 base 文件  | 共享 config 包 (`@repo/tsconfig`)                          |
+| ------------ | ------------- | ---------------------------------------------------------- |
+| 包数量       | < 10 个       | 10+ 个                                                     |
+| 外部使用者   | 无            | 有（如 micro-frontend 的远程模块）                         |
+| 需要版本管理 | 否            | 是                                                         |
+| 多个品类     | 1 套 tsconfig | 多套（`base.json`, `vue.json`, `node.json`, `react.json`） |
 
 ### 3.2 共享 config 包的标准结构
 
@@ -191,20 +192,21 @@ packages/config/typescript/
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "preserve",
-    "allowImportingTsExtensions": true
-  }
+    "allowImportingTsExtensions": true,
+  },
 }
 ```
 
 消费者：
+
 ```jsonc
 // apps/admin/tsconfig.json
 {
   "extends": "@repo/typescript-config/vue.json",
   "compilerOptions": {
-    "paths": { "@/*": ["./src/*"] }
+    "paths": { "@/*": ["./src/*"] },
   },
-  "include": ["src"]
+  "include": ["src"],
 }
 ```
 
@@ -216,11 +218,11 @@ packages/config/typescript/
 
 ### 4.1 业界做法
 
-| 策略 | 做法 | 适用场景 |
-|------|------|---------|
-| **全局统一** | pnpm catalog 锁定一个 TS 版本，所有包用同一个 | 绝大多数 monorepo（推荐） |
-| **独立版本** | 每个包声明自己的 TS 版本 | 仅 1-2 个包，且工具链差异极大 |
-| **逐步升级** | 通过 pnpm overrides 临时 pin TS 版本 | 过渡期做法 |
+| 策略         | 做法                                          | 适用场景                      |
+| ------------ | --------------------------------------------- | ----------------------------- |
+| **全局统一** | pnpm catalog 锁定一个 TS 版本，所有包用同一个 | 绝大多数 monorepo（推荐）     |
+| **独立版本** | 每个包声明自己的 TS 版本                      | 仅 1-2 个包，且工具链差异极大 |
+| **逐步升级** | 通过 pnpm overrides 临时 pin TS 版本          | 过渡期做法                    |
 
 ### 4.2 推荐：catalog 统一锁定
 
@@ -240,6 +242,7 @@ catalog:
 ```
 
 **好处**：
+
 - 升级 TypeScript 只需改 `pnpm-workspace.yaml` 一行
 - 避免不同包使用不同 TS 版本导致的类型不兼容
 - Dependabot/Renovate 可以自动提 catalog 更新 PR
@@ -262,11 +265,12 @@ catalog:
 ```
 
 根 turbo.json：
+
 ```json
 {
   "tasks": {
     "typecheck": {
-      "dependsOn": ["^build"],   // 等依赖的 declaration 文件产出后再检查
+      "dependsOn": ["^build"], // 等依赖的 declaration 文件产出后再检查
       "outputs": []
     }
   }
@@ -291,11 +295,11 @@ turbo run lint typecheck test build --filter='[origin/main]'
 
 ### 5.3 前端 vs 后端的差异化
 
-| 任务 | 前端 (Vite) | 后端 (NestJS) |
-|------|------------|---------------|
-| 类型检查 | `vue-tsc --noEmit`（检查 `.vue` 文件） | `tsc --noEmit` |
-| 构建 | `vite build`（不单独跑 tsc） | `nest build`（SWC 编译 + 可选的 tsc 检查） |
-| declaration | 不产生 | 产生（供前端消费） |
+| 任务        | 前端 (Vite)                            | 后端 (NestJS)                              |
+| ----------- | -------------------------------------- | ------------------------------------------ |
+| 类型检查    | `vue-tsc --noEmit`（检查 `.vue` 文件） | `tsc --noEmit`                             |
+| 构建        | `vite build`（不单独跑 tsc）           | `nest build`（SWC 编译 + 可选的 tsc 检查） |
+| declaration | 不产生                                 | 产生（供前端消费）                         |
 
 > **注意**：Vite 在构建时不执行类型检查——只做语法转换。因此前端必须单独跑 `vue-tsc --noEmit`。这是 Vite 生态的标准做法，不是缺陷。
 
@@ -303,14 +307,14 @@ turbo run lint typecheck test build --filter='[origin/main]'
 
 ## 6. 常见陷阱与反模式
 
-| 反模式 | 为什么是坑 | 正确做法 |
-|--------|-----------|---------|
-| `paths` 写在 root tsconfig | 子包的 tsconfig 会因为 `baseUrl` 覆盖而继承不到 | `paths` 只写在消费方的 tsconfig 中 |
-| `composite: true` + Vite | Vite 不认识 `composite`，构建时直接忽略 | 不用 composite |
-| 每个包一份完整 tsconfig | 改一个选项要改 N 个文件 | extends root base，只写差异 |
-| `exclude: ["node_modules"]` 写在每个包 | 默认已排除，画蛇添足 | 不写（默认行为） |
-| `types: ["node"]` 混用 | 前端项目不该有 node types | 需要 node types 的包自己声明 |
-| 使用 `enum` + `isolatedDeclarations` | TS 7+ 的这个组合要求每个 enum 手写 .d.ts | 关闭 `isolatedDeclarations` 或改用 union types |
+| 反模式                                 | 为什么是坑                                      | 正确做法                                       |
+| -------------------------------------- | ----------------------------------------------- | ---------------------------------------------- |
+| `paths` 写在 root tsconfig             | 子包的 tsconfig 会因为 `baseUrl` 覆盖而继承不到 | `paths` 只写在消费方的 tsconfig 中             |
+| `composite: true` + Vite               | Vite 不认识 `composite`，构建时直接忽略         | 不用 composite                                 |
+| 每个包一份完整 tsconfig                | 改一个选项要改 N 个文件                         | extends root base，只写差异                    |
+| `exclude: ["node_modules"]` 写在每个包 | 默认已排除，画蛇添足                            | 不写（默认行为）                               |
+| `types: ["node"]` 混用                 | 前端项目不该有 node types                       | 需要 node types 的包自己声明                   |
+| 使用 `enum` + `isolatedDeclarations`   | TS 7+ 的这个组合要求每个 enum 手写 .d.ts        | 关闭 `isolatedDeclarations` 或改用 union types |
 
 ---
 
@@ -340,11 +344,11 @@ tsc --showConfig --project apps/admin/tsconfig.json
 
 ## 8. 与 Walnut Admin 的映射
 
-| 本文建议 | Walnut Admin 现状 | 是否需要改 |
-|---------|-------------------|-----------|
-| 分层 tsconfig（base → environment → app） | ✅ 已有 `tsconfig.base.json` + 各自 extends | 无需 |
-| 不用 TS Project References | ✅ ADR-0010 已决定 | 无需 |
-| catalog 统一锁定 TS 版本 | ✅ ADR-0011 `catalogMode: strict` | 无需 |
-| 类型检查作为 CI 门禁 | ⚠️ CI 中有 `types:check` 但未与 test/build 串联 | 参考 ADR-0009 |
-| `declaration: true` 用于共享包 | ⚠️ 仅 `@walnut/contract` 有 | 按需加给其他需要被后端消费的包 |
-| 后端 tsc 检查独立于 SWC | ✅ ADR-0012 已决定 | 无需 |
+| 本文建议                                  | Walnut Admin 现状                               | 是否需要改                     |
+| ----------------------------------------- | ----------------------------------------------- | ------------------------------ |
+| 分层 tsconfig（base → environment → app） | ✅ 已有 `tsconfig.base.json` + 各自 extends     | 无需                           |
+| 不用 TS Project References                | ✅ ADR-0010 已决定                              | 无需                           |
+| catalog 统一锁定 TS 版本                  | ✅ ADR-0011 `catalogMode: strict`               | 无需                           |
+| 类型检查作为 CI 门禁                      | ⚠️ CI 中有 `types:check` 但未与 test/build 串联 | 参考 ADR-0009                  |
+| `declaration: true` 用于共享包            | ⚠️ 仅 `@walnut/contract` 有                     | 按需加给其他需要被后端消费的包 |
+| 后端 tsc 检查独立于 SWC                   | ✅ ADR-0012 已决定                              | 无需                           |

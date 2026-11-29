@@ -172,18 +172,17 @@ function useAppDarkMode() {
     if (dark) {
       settings.value.ForDevelopers.themes = Object.assign(
         settings.value.ForDevelopers.themes,
-        defaultTheme.dark
+        defaultTheme.dark,
       )
 
       root?.classList.add(DarkModeConst.DARK)
       root?.classList.remove(DarkModeConst.LIGHT)
 
       app.value.isDark = true
-    }
-    else {
+    } else {
       settings.value.ForDevelopers.themes = Object.assign(
         settings.value.ForDevelopers.themes,
-        defaultTheme.light
+        defaultTheme.light,
       )
 
       root?.classList.add(DarkModeConst.LIGHT)

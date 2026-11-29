@@ -18,12 +18,7 @@
 
 ```vue
 <script>
-const value = [
-  { key1: 'value1' },
-  { key2: true },
-  { key3: 999 },
-  { key4: null },
-]
+const value = [{ key1: 'value1' }, { key2: true }, { key3: 999 }, { key4: null }]
 </script>
 
 <template>

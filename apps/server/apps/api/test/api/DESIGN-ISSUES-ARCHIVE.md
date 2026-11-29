@@ -620,10 +620,10 @@
 
 - **位置**：`apps/server/libs/cache/src/service/appSettings.cache.ts`
   （`defaultFunctionalRole`：`{ scope: GLOBAL, globalValue: 'switchable', localKey: 'roleMode' }`）
-  + `apps/server/libs/scope-resolver/src/scope-resolver.service.ts`（`resolve`：scope GLOBAL
-  恒返回 `globalValue`，`target[localKey]` 只在 LOCAL 分支被读）→
-  `system/role/shared/role.shared.service.ts getCoreMenus`（`payload = effective === COMBINE ?
-  user.roleIds : [user.currentRole]`）。
+  - `apps/server/libs/scope-resolver/src/scope-resolver.service.ts`（`resolve`：scope GLOBAL
+    恒返回 `globalValue`，`target[localKey]` 只在 LOCAL 分支被读）→
+    `system/role/shared/role.shared.service.ts getCoreMenus`（`payload = effective === COMBINE ?
+    user.roleIds : [user.currentRole]`）。
 - **现象**：`app_setting` 无 `app.functional.role` 行（集成库 migrations 只建结构，零配置部署同态）
   时 effective roleMode 恒 `switchable` —— 用户行上的 `role_mode='combinable'` 被完全忽略，
   `getCoreMenus` 只取 `[currentRole]` 单角色的菜单/权限串。与 `permission.guard` 的 root 短路
@@ -1317,8 +1317,8 @@
 ### P3-24 `log_operate.action_type` 的 const 与 DB CHECK 不一致（C 段，新登记）—— 【前提不成立 / 已收口 2026-10-29】
 
 - **位置**：`@walnut-server/const/decorator/logOperate` 的 `WalnutAdminConstDecoratorLogOperateAction`
-  + `libs/system/src/logs/operate/entity/log-operate.entity.ts` 的列注释
-  （CHECK 只含 `OTHER/CREATE/UPDATE/DELETE/DELETE_MANY/IMPORT/EXPORT/CLEAR`）。
+  - `libs/system/src/logs/operate/entity/log-operate.entity.ts` 的列注释
+    （CHECK 只含 `OTHER/CREATE/UPDATE/DELETE/DELETE_MANY/IMPORT/EXPORT/CLEAR`）。
 - **现象**：const 里另有 `REFRESH` / `AUTH`；若以这两个 action 写日志，会撞 CHECK
   （23514），经全局兜底成为 50000。当前装饰器调用点未使用这两个值，属潜在契约缺口。
 - **实测证据**：本次读码 + 实体注释（迁移时已记录「待维护者定夺」），DESIGN-ISSUES 未登记。
@@ -1453,12 +1453,12 @@
 > 以下竞态面**实测守住**，对应的钉现状用例在修复 P0-1 / P1-1 时须同步复核
 > （P0-1 已修，2026-10-27 二次重构为 revoke-and-insert，G1 断言已同步改为终态形态）。
 
-| 竞态面 | 实测结论 | 证据 |
-|---|---|---|
-| RT 并发重放（同一 jti 五路 refresh） | 【已修面，原 P0-1】revoke-and-insert：轮换 = 旧行置撤销（reason=rotate）+ INSERT 新行，旧 jti 行级作废 —— 恰 1 路成功、其余受控 40102 **确定性成立**（败者 guard 层或锁内读到撤销行；连跑 3 次稳定）；顺序重放（旧 jti cookie 再 refresh）在 guard 层直接 40102 | `concurrency.api-spec.ts` G1 + `auth.refresh-token.pg.int-spec.ts` 重放用例 + `auth-session.api-spec.ts` HTTP 重放用例 |
-| 同名注册并发（service 级 finishRegister 双事务） | `uq_user_name` 恰一胜出；败者受控（预检 DataExists / 23505 收敛 InvalidCredential），user/identity/junction 恰一行 | `concurrency.api-spec.ts` G2 |
-| 同指纹并发 device/initial | 「查到即覆盖/否则插入」在 `uq_device_id` 上决出唯一胜者，败者受控 40605，库里恰一行，无 50000 | `concurrency.api-spec.ts` G3 |
-| 同 user 四段并发 preference PATCH | `ON CONFLICT (user_id) DO UPDATE` 按列回写：单语句 upsert 行锁自然串行，四段齐落、无死锁无丢段 | `concurrency.api-spec.ts` G4 |
-| 同一 sys_deleted 行并发 recover | 原表 insert 在 PK 上串行化 + 拦截器回滚：恰一成功一受控失败（40000/40401），快照行不复活 | `concurrency.api-spec.ts` G5 |
-| 事务回滚传播（HTTP 级） | role create 第二腿 FK 拒绝 → 主行+junction 零残留；recover 撞唯一键 → 40000 recoverFail + 快照行完好；拦截器对真实 HTTP 请求的 rollback 生效 | `api-rollback.api-spec.ts` |
-| after-commit 钩子时序 | device initial 响应返回时 `SYS_DEVICE` 缓存已落（钩子在 commit 后、响应 flush 前执行，零轮询断言成立） | `api-rollback.api-spec.ts` |
+| 竞态面                                           | 实测结论                                                                                                                                                                                                                                                        | 证据                                                                                                                   |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| RT 并发重放（同一 jti 五路 refresh）             | 【已修面，原 P0-1】revoke-and-insert：轮换 = 旧行置撤销（reason=rotate）+ INSERT 新行，旧 jti 行级作废 —— 恰 1 路成功、其余受控 40102 **确定性成立**（败者 guard 层或锁内读到撤销行；连跑 3 次稳定）；顺序重放（旧 jti cookie 再 refresh）在 guard 层直接 40102 | `concurrency.api-spec.ts` G1 + `auth.refresh-token.pg.int-spec.ts` 重放用例 + `auth-session.api-spec.ts` HTTP 重放用例 |
+| 同名注册并发（service 级 finishRegister 双事务） | `uq_user_name` 恰一胜出；败者受控（预检 DataExists / 23505 收敛 InvalidCredential），user/identity/junction 恰一行                                                                                                                                              | `concurrency.api-spec.ts` G2                                                                                           |
+| 同指纹并发 device/initial                        | 「查到即覆盖/否则插入」在 `uq_device_id` 上决出唯一胜者，败者受控 40605，库里恰一行，无 50000                                                                                                                                                                   | `concurrency.api-spec.ts` G3                                                                                           |
+| 同 user 四段并发 preference PATCH                | `ON CONFLICT (user_id) DO UPDATE` 按列回写：单语句 upsert 行锁自然串行，四段齐落、无死锁无丢段                                                                                                                                                                  | `concurrency.api-spec.ts` G4                                                                                           |
+| 同一 sys_deleted 行并发 recover                  | 原表 insert 在 PK 上串行化 + 拦截器回滚：恰一成功一受控失败（40000/40401），快照行不复活                                                                                                                                                                        | `concurrency.api-spec.ts` G5                                                                                           |
+| 事务回滚传播（HTTP 级）                          | role create 第二腿 FK 拒绝 → 主行+junction 零残留；recover 撞唯一键 → 40000 recoverFail + 快照行完好；拦截器对真实 HTTP 请求的 rollback 生效                                                                                                                    | `api-rollback.api-spec.ts`                                                                                             |
+| after-commit 钩子时序                            | device initial 响应返回时 `SYS_DEVICE` 缓存已落（钩子在 commit 后、响应 flush 前执行，零轮询断言成立）                                                                                                                                                          | `api-rollback.api-spec.ts`                                                                                             |

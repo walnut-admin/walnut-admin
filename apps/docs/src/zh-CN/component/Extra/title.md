@@ -18,8 +18,6 @@ naive 的 h4 组件的所有属性也都生效
 
 ```vue
 <template>
-  <w-title help-message="This is a help message.">
-    This is a title with a help message.
-  </w-title>
+  <w-title help-message="This is a help message."> This is a title with a help message. </w-title>
 </template>
 ```

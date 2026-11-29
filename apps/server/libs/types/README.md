@@ -20,15 +20,15 @@ Also augments `NodeJS.ProcessEnv` with ~55 typed environment variables and exten
 
 ## Key Files
 
-| File | Purpose |
-|------|---------|
-| `src/walnut-admin/express.d.ts` | Augments `Express.Request` with 30+ fields: `id`, `realIp`, `fingerprint`, `timezone`, `language`, `version`, `mongooseSession`, `user`, `decryptedBody`, `signedCookies`, `refreshTokenPayload`, parsed user-agent, bot/suspicious flags, risk context, and more. Also defines `IWalnutAdminExpressResponse` and `IWalnutadminCookie`. |
-| `src/walnut-admin/token.d.ts` | `IWalnutAdminAccessTokenPayload` (sid, userName, userId, roleIds, roleNames, currentRole, roleMode, mfaSetup/Verified, iat/exp) and `IWalnutAdminRefreshTokenPayload` (sid, jti) |
-| `src/walnut-admin/response.d.ts` | `IWalnutAdminResponseBase<T>` (data, code, msg, requestId, meta, _devMsg) and `IWalnutAdminResponseExceptionBase` |
-| `src/walnut-admin/utils.d.ts` | `AnyFn` type alias |
-| `src/walnut-admin/decorators/*.d.ts` | Option interfaces for each field decorator type (boolean, date, enum, mongoId, number, object, string) |
-| `src/process.d.ts` | Augments `NodeJS.ProcessEnv` with all typed environment variables |
-| `src/i18n.generated.d.ts` | Auto-generated i18n type definitions covering `business`, `email`, `index`, and `response` translation key paths |
+| File                                 | Purpose                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/walnut-admin/express.d.ts`      | Augments `Express.Request` with 30+ fields: `id`, `realIp`, `fingerprint`, `timezone`, `language`, `version`, `mongooseSession`, `user`, `decryptedBody`, `signedCookies`, `refreshTokenPayload`, parsed user-agent, bot/suspicious flags, risk context, and more. Also defines `IWalnutAdminExpressResponse` and `IWalnutadminCookie`. |
+| `src/walnut-admin/token.d.ts`        | `IWalnutAdminAccessTokenPayload` (sid, userName, userId, roleIds, roleNames, currentRole, roleMode, mfaSetup/Verified, iat/exp) and `IWalnutAdminRefreshTokenPayload` (sid, jti)                                                                                                                                                        |
+| `src/walnut-admin/response.d.ts`     | `IWalnutAdminResponseBase<T>` (data, code, msg, requestId, meta, _devMsg) and `IWalnutAdminResponseExceptionBase`                                                                                                                                                                                                                       |
+| `src/walnut-admin/utils.d.ts`        | `AnyFn` type alias                                                                                                                                                                                                                                                                                                                      |
+| `src/walnut-admin/decorators/*.d.ts` | Option interfaces for each field decorator type (boolean, date, enum, mongoId, number, object, string)                                                                                                                                                                                                                                  |
+| `src/process.d.ts`                   | Augments `NodeJS.ProcessEnv` with all typed environment variables                                                                                                                                                                                                                                                                       |
+| `src/i18n.generated.d.ts`            | Auto-generated i18n type definitions covering `business`, `email`, `index`, and `response` translation key paths                                                                                                                                                                                                                        |
 
 ## Usage
 

@@ -22,15 +22,11 @@
 <template>
   <w-flipper trigger="hover" width="270px" height="300px">
     <template #front>
-      <div class="abs-center">
-        this is front
-      </div>
+      <div class="abs-center">this is front</div>
     </template>
 
     <template #back>
-      <div class="abs-center">
-        this is back
-      </div>
+      <div class="abs-center">this is back</div>
     </template>
   </w-flipper>
 </template>

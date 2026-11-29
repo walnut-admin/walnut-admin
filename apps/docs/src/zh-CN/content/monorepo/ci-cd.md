@@ -6,16 +6,16 @@
 
 ## 触发矩阵
 
-| Workflow | 触发 | 内容 | 是否会构建容器 |
-|----------|------|------|----------------|
-| `ci.yml` | push `main`、PR | 门禁步骤一律调入口（`pnpm walnut <id>`）：boundaries → affected lint/types:check/test → 根级配置 lint（`pnpm walnut lint:root`，不进 affected 图）→ affected 自检 → syncpack → `pnpm change check` → server 构建（+ 有 secret 时 admin 构建） | ❌ |
-| `workflow-lint.yml` | `.github/**` 变更 | actionlint 校验所有 workflow 与本地 composite action | ❌ |
-| `e2e.yml` | `schedule`（每日 UTC 19:00 ≈ 北京 03:00）、`workflow_dispatch` | 全链路 E2E：**prepare job** 解密 env → 全量构建 + 两处 stage 产物 → 上传 `e2e-stage-bundle`；**matrix 五 job**（`smoke` / `risk` / `network` / `pages` / `journey`）各自 install / 解密 / 下载产物，跑 `pnpm walnut e2e --project=<profile>`。**不进 PR** | ❌ |
-| `release.yml` | tag `v*.*.*`，或 `workflow_dispatch`（**ref 选那个 tag**） | verify ∥ images → GitHub Release → 自动部署；手动补跑时可勾 `skip_deploy` —— **只验证镜像构建、不碰生产** | ✅ 仅此一处 |
-| `deploy.yml` | `workflow_call`（被 release 复用）/ `workflow_dispatch`（回滚重发） | 纯部署：校验镜像存在 → 生成 env → scp → `compose pull && up -d --wait` → 健康检查 → **部署后验证（post-verify）**。入参 `image_tag`（必填）+ `environment`（默认 `prod`，目前只有 `prod`） | ❌ |
+| Workflow            | 触发                                                                | 内容                                                                                                                                                                                                                                                      | 是否会构建容器 |
+| ------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `ci.yml`            | push `main`、PR                                                     | 门禁步骤一律调入口（`pnpm walnut <id>`）：boundaries → affected lint/types:check/test → 根级配置 lint（`pnpm walnut lint:root`，不进 affected 图）→ affected 自检 → syncpack → `pnpm change check` → server 构建（+ 有 secret 时 admin 构建）             | ❌             |
+| `workflow-lint.yml` | `.github/**` 变更                                                   | actionlint 校验所有 workflow 与本地 composite action                                                                                                                                                                                                      | ❌             |
+| `e2e.yml`           | `schedule`（每日 UTC 19:00 ≈ 北京 03:00）、`workflow_dispatch`      | 全链路 E2E：**prepare job** 解密 env → 全量构建 + 两处 stage 产物 → 上传 `e2e-stage-bundle`；**matrix 五 job**（`smoke` / `risk` / `network` / `pages` / `journey`）各自 install / 解密 / 下载产物，跑 `pnpm walnut e2e --project=<profile>`。**不进 PR** | ❌             |
+| `release.yml`       | tag `v*.*.*`，或 `workflow_dispatch`（**ref 选那个 tag**）          | verify ∥ images → GitHub Release → 自动部署；手动补跑时可勾 `skip_deploy` —— **只验证镜像构建、不碰生产**                                                                                                                                                 | ✅ 仅此一处    |
+| `deploy.yml`        | `workflow_call`（被 release 复用）/ `workflow_dispatch`（回滚重发） | 纯部署：校验镜像存在 → 生成 env → scp → `compose pull && up -d --wait` → 健康检查 → **部署后验证（post-verify）**。入参 `image_tag`（必填）+ `environment`（默认 `prod`，目前只有 `prod`）                                                                | ❌             |
 
 发布流仍是 `pnpm release`（pnpm 原生版本管理：`pnpm change` 写意图 → `pnpm version -r` 消费 → git-cliff 逐包渲染 changelog → commit → tag `vX.Y.Z` → push 分支与 tag，见 [发布 & 发版指南](./release.md)）。
-**tag 因此成为"只构建一次"的锚点**：失败后在该 run 上点 *Re-run all jobs* 即可，缓存命中后通常个位数分钟。
+**tag 因此成为"只构建一次"的锚点**：失败后在该 run 上点 _Re-run all jobs_ 即可，缓存命中后通常个位数分钟。
 
 > **`ci.yml` 的 quality job 现在有 turbo 缓存**（2026-09-23 加）：恢复整个 `.turbo/cache`，
 > 于是这条 job 里跑过的 turbo 任务（lint / types:check / test）都能跨 run 命中 ——
@@ -83,11 +83,11 @@ runner（pnpm store 命中，install ≈30s）
 
 ### 度量基线（本地实测，pnpm 12.5.1）
 
-| 项 | 数值 |
-|----|------|
-| `pnpm install`（store 命中） | 4–8s 本地 / ≈30s CI |
-| `pnpm deploy --legacy --prod` | 19–31s（产物 **268.6 MB / 41561 文件**，其中 node_modules 255 MB） |
-| admin 生产构建（Vite + brotli/gzip + Sentry） | **178.9s**，dist **12.68 MB**（489 `.br` + 489 `.gz`） |
+| 项                                                              | 数值                                                                                                        |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `pnpm install`（store 命中）                                    | 4–8s 本地 / ≈30s CI                                                                                         |
+| `pnpm deploy --legacy --prod`                                   | 19–31s（产物 **268.6 MB / 41561 文件**，其中 node_modules 255 MB）                                          |
+| admin 生产构建（Vite + brotli/gzip + Sentry）                   | **178.9s**，dist **12.68 MB**（489 `.br` + 489 `.gz`）                                                      |
 | `turbo run types:check`（无 packages 构建产物，模拟全新 clone） | 全仓通过（**2026-11-27 实测**：当时 12 个包跑该任务、41.4s；包数随增包而变，这里看「全绿 + 量级」不看分母） |
 
 ## 两条必须记住的硬约束
@@ -100,10 +100,10 @@ runner（pnpm store 命中，install ≈30s）
 jobs:
   build:
     env:
-      DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}   # 先绑定
+      DOTENVX_KEYS: ${{ secrets.ENV_KEYS }} # 先绑定
     steps:
       - name: Decrypt environment files
-        if: env.DOTENVX_KEYS != ''            # 再用 env 判断
+        if: env.DOTENVX_KEYS != '' # 再用 env 判断
         uses: ./.github/actions/decrypt-env
         with:
           keys: ${{ env.DOTENVX_KEYS }}
@@ -132,14 +132,14 @@ compose 以 bind mount 注入 `./env/.env.production`，镜像里不需要也不
 
 部署不是"容器起来就算成功"。`deploy.yml` 的最后一步会在服务器上跑 `deploy/post-verify.sh`：**每 5 秒轮询一次、默认 2 分钟**，检查
 
-| 检查项 | 为什么 |
-|--------|--------|
-| 容器状态 + **重启次数** | `restart: always` 会把"崩溃 → 重启"伪装成"一直 running"，只看状态会被骗 |
-| 运行中的镜像 tag | 防"部署日志说成功、容器其实还是旧镜像"（比对 `.env` 的 `IMG_TAG`） |
-| 后端日志 | 无 `Nest can't resolve` / `MODULE_NOT_FOUND` / `EADDRINUSE` / `MongoServerError` / `ECONNREFUSED` 等；且必须出现启动标记 `APP is running in` |
-| 前端 / 入口 nginx 日志 | 无 5xx |
-| 端到端 | 经公网域名（`--resolve` 指回本机）前端 `/` = 200、API 静态路由 = 200 |
-| 安全响应头 | **两个域名各取一次响应头**：`Strict-Transport-Security` / `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` 必须都在（只比头名、不比取值 —— 取值会随运维调整，逐字比对是误报源） |
+| 检查项                      | 为什么                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 容器状态 + **重启次数**     | `restart: always` 会把"崩溃 → 重启"伪装成"一直 running"，只看状态会被骗                                                                                                                                                                                                                                                                                                                                                       |
+| 运行中的镜像 tag            | 防"部署日志说成功、容器其实还是旧镜像"（比对 `.env` 的 `IMG_TAG`）                                                                                                                                                                                                                                                                                                                                                            |
+| 后端日志                    | 无 `Nest can't resolve` / `MODULE_NOT_FOUND` / `EADDRINUSE` / `MongoServerError` / `ECONNREFUSED` 等；且必须出现启动标记 `APP is running in`                                                                                                                                                                                                                                                                                  |
+| 前端 / 入口 nginx 日志      | 无 5xx                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 端到端                      | 经公网域名（`--resolve` 指回本机）前端 `/` = 200、API 静态路由 = 200                                                                                                                                                                                                                                                                                                                                                          |
+| 安全响应头                  | **两个域名各取一次响应头**：`Strict-Transport-Security` / `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` 必须都在（只比头名、不比取值 —— 取值会随运维调整，逐字比对是误报源）                                                                                                                                                                                                                               |
 | 行为测试本身（推送前 / CI） | `deploy/post-verify.test.sh` 用假 `docker` / `curl` 覆盖上面每条失败分支（含「只有 API 域名缺头」）；由 `pnpm walnut lint:post-verify` 在 prepush 与 CI 的 quality job 跑。本机没有 bash 时报「跳过、未验证」（退出码 3），以 ubuntu runner 为权威。**它有适用范围**：本地只在相对上游改了 `post-verify.sh`、它的行为测试或入口 nginx 配置时才真跑（Windows 上一次约一到三分钟），否则打一行「不适用」直接过；CI 上每次都真跑 |
 
 任一硬条件在超时前不满足 → 该步骤失败，**部署不判成功**，并打印后端 / nginx 日志尾部。在 Actions 里看 `deploy` job 的 **Post-deploy verification** 步骤。
@@ -242,9 +242,9 @@ pnpm walnut images:build      # 本地构建 backend + frontend（先按 deploy/
 
 `pnpm prepush` 与 `pnpm walnut ci:local` 是**两件事，谁也替代不了谁**：
 
-| 命令 | 覆盖什么 | 什么时候跑 |
-|------|----------|------------|
-| `pnpm prepush` | CI `quality` job 的**全部静态门禁**（lint / 类型 / 测试 / boundaries / 文档与密钥形态……），并行、吃 turbo 缓存 | **每次 push 都跑**（pre-push 钩子已经这么做了） |
+| 命令                   | 覆盖什么                                                                                                                                                                            | 什么时候跑                                         |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `pnpm prepush`         | CI `quality` job 的**全部静态门禁**（lint / 类型 / 测试 / boundaries / 文档与密钥形态……），并行、吃 turbo 缓存                                                                      | **每次 push 都跑**（pre-push 钩子已经这么做了）    |
 | `pnpm walnut ci:local` | CI 的**构建类**步骤：server 构建 → admin 构建（`--force`，不吃缓存）→ 产物冒烟 → 产物去密 → 文档构建（死链）→ 迁移 → worker 冒烟 → actionlint。**顺序执行**（后一步读前一步的产物） | **推之前跑一次**（分钟级；改动波及构建时尤其要跑） |
 
 两者**没有重叠**：prepush 一条构建都不跑，ci:local 一条静态门禁都不跑。只跑前者的后果是实打实的 —— 见 `ci.yml` 里 `Build admin` 那段 `--force` 注释：v0.1.4 的发版死在 admin 构建上，而**同一个提交的 CI 是绿的**（CI 命中了 turbo 缓存、压根没真构建）。

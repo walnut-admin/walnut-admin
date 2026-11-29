@@ -21,6 +21,7 @@ The project currently has 9 libs under `libs/` (config, const, context, db, deco
 ### How to Read This Report
 
 Each candidate is assessed on:
+
 - **App Coupling**: How many hard imports to `@/` (app-specific modules) exist
 - **Dependencies to Resolve**: What would need refactoring before extraction
 - **Effort**: Low (~15 min), Medium (~1-2 hrs), High (half-day+)
@@ -272,32 +273,32 @@ These are pattern-level candidates with deeper coupling to the app's architectur
 
 ## Summary Table
 
-| Candidate | Tier | App Coupling | Key Blocker | Effort |
-|-----------|------|-------------|-------------|--------|
-| als | 1 | None | — | Low |
-| mask | 1 | None | — | Low |
-| delay | 1 | None | — | Very Low |
-| BLPath | 1 | None | — | Very Low |
-| mailer | 1 | Base processor | Processor extraction | Medium |
-| sms | 1 | Base processor | Processor extraction | Medium |
-| cache | 1 | None (lib types only) | File volume | Medium |
-| crypto | 1 | None | — | Low |
-| lock | 1 | None | — | Very Low |
-| queue | 1 | None | — | Low |
-| sse | 1 | None | — | Very Low |
-| throttle | 1 | None (lib types only) | — | Low |
-| cookie | 1 | None (lib types only) | — | Low |
-| token | 2 | ISysUserDocument type | Replace with plain interface | Medium |
-| ip | 2 | Setting repo, Redis service | Abstract store interfaces | High |
-| scopeResolver | 2 | None (lib types only) | — | Very Low |
-| rsa | 2 | AppKeyModule | Abstract key store | Medium |
-| base.repository | 2 | SysDeletedRepoService | Soft-delete strategy pattern | High |
-| base.processor | 2 | None | — | Very Low |
-| list DTO | 2 | None (lib types only) | — | Low |
-| CRUD decorators | 3 | List DTO | List DTO extraction | Medium |
-| Walnut decorators | 3 | Guards | Guard extraction cascade | High |
-| Interceptors | 3 | RSA service (encrypt/decrypt) | RSA extraction | Low-Medium |
-| Guards | 3 | System services | Selective extraction only | High |
+| Candidate         | Tier | App Coupling                  | Key Blocker                  | Effort     |
+| ----------------- | ---- | ----------------------------- | ---------------------------- | ---------- |
+| als               | 1    | None                          | —                            | Low        |
+| mask              | 1    | None                          | —                            | Low        |
+| delay             | 1    | None                          | —                            | Very Low   |
+| BLPath            | 1    | None                          | —                            | Very Low   |
+| mailer            | 1    | Base processor                | Processor extraction         | Medium     |
+| sms               | 1    | Base processor                | Processor extraction         | Medium     |
+| cache             | 1    | None (lib types only)         | File volume                  | Medium     |
+| crypto            | 1    | None                          | —                            | Low        |
+| lock              | 1    | None                          | —                            | Very Low   |
+| queue             | 1    | None                          | —                            | Low        |
+| sse               | 1    | None                          | —                            | Very Low   |
+| throttle          | 1    | None (lib types only)         | —                            | Low        |
+| cookie            | 1    | None (lib types only)         | —                            | Low        |
+| token             | 2    | ISysUserDocument type         | Replace with plain interface | Medium     |
+| ip                | 2    | Setting repo, Redis service   | Abstract store interfaces    | High       |
+| scopeResolver     | 2    | None (lib types only)         | —                            | Very Low   |
+| rsa               | 2    | AppKeyModule                  | Abstract key store           | Medium     |
+| base.repository   | 2    | SysDeletedRepoService         | Soft-delete strategy pattern | High       |
+| base.processor    | 2    | None                          | —                            | Very Low   |
+| list DTO          | 2    | None (lib types only)         | —                            | Low        |
+| CRUD decorators   | 3    | List DTO                      | List DTO extraction          | Medium     |
+| Walnut decorators | 3    | Guards                        | Guard extraction cascade     | High       |
+| Interceptors      | 3    | RSA service (encrypt/decrypt) | RSA extraction               | Low-Medium |
+| Guards            | 3    | System services               | Selective extraction only    | High       |
 
 ## Recommended Extraction Order
 

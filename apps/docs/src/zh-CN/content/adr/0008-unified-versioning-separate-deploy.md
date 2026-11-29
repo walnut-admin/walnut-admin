@@ -16,18 +16,18 @@ The question: when a tag is pushed, should everything deploy together or indepen
 
 **One version, one tag, Docker container deploy.**
 
-| Aspect | Approach |
-|--------|----------|
-| Version | All 12 workspace packages share one version number — a single pnpm `versioning.fixed` group in `pnpm-workspace.yaml` (see ADR 0011) |
-| Tag | Single git tag `vX.Y.Z` triggers `release.yml`: `verify` ∥ `images` → GitHub Release → chained deploy |
-| Deploy trigger | `deploy.yml` — reusable `workflow_call` (invoked by `release.yml` once the tag's images and Release exist) **plus** manual `workflow_dispatch` for rollback / re-deploy (no `dorny/paths-filter`) |
-| Deploy inputs | `image_tag` (required, the release tag to deploy) and `environment` (defaults to `prod`; `prod` is the only option) |
-| Deploy order | Backend → nginx → frontend images, built in that order (the frontend Dockerfile builds FROM the nginx image) |
-| Backend deploy | `apps/server/Dockerfile` → image pushed to TCR (`ccr.ccs.tencentyun.com`) |
-| Frontend deploy | `apps/admin/Dockerfile` → image pushed to TCR, served by the nginx image (`deploy/nginx/Dockerfile`) |
-| Orchestration | `docker compose` on the server (`deploy/docker-compose.yml`) |
+| Aspect          | Approach                                                                                                                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Version         | All 12 workspace packages share one version number — a single pnpm `versioning.fixed` group in `pnpm-workspace.yaml` (see ADR 0011)                                                               |
+| Tag             | Single git tag `vX.Y.Z` triggers `release.yml`: `verify` ∥ `images` → GitHub Release → chained deploy                                                                                             |
+| Deploy trigger  | `deploy.yml` — reusable `workflow_call` (invoked by `release.yml` once the tag's images and Release exist) **plus** manual `workflow_dispatch` for rollback / re-deploy (no `dorny/paths-filter`) |
+| Deploy inputs   | `image_tag` (required, the release tag to deploy) and `environment` (defaults to `prod`; `prod` is the only option)                                                                               |
+| Deploy order    | Backend → nginx → frontend images, built in that order (the frontend Dockerfile builds FROM the nginx image)                                                                                      |
+| Backend deploy  | `apps/server/Dockerfile` → image pushed to TCR (`ccr.ccs.tencentyun.com`)                                                                                                                         |
+| Frontend deploy | `apps/admin/Dockerfile` → image pushed to TCR, served by the nginx image (`deploy/nginx/Dockerfile`)                                                                                              |
+| Orchestration   | `docker compose` on the server (`deploy/docker-compose.yml`)                                                                                                                                      |
 
-**Why not deploy everything every time**: Frontend-only changes shouldn't restart the backend. Backend-only changes shouldn't rebuild the frontend. Deployment is a *separate* workflow that only pulls images which were already built and pushed — it never builds anything, so a rollback is a `workflow_dispatch` with an older `image_tag` (1–3 min) instead of a rebuild.
+**Why not deploy everything every time**: Frontend-only changes shouldn't restart the backend. Backend-only changes shouldn't rebuild the frontend. Deployment is a _separate_ workflow that only pulls images which were already built and pushed — it never builds anything, so a rollback is a `workflow_dispatch` with an older `image_tag` (1–3 min) instead of a rebuild.
 
 **Why backend first**: New API endpoints must exist before the frontend tries to call them. Database migrations run between backend deploy and frontend deploy. Endpoints must be backward-compatible during the rollout window.
 

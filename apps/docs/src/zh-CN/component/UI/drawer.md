@@ -7,6 +7,7 @@
 :::
 
 ## Usage
+
 ```vue
 <script lang="ts" setup>
 import type { DrawerPlacement } from 'naive-ui'
@@ -98,7 +99,7 @@ const [register] = useForm<typeof configFormData.value>({
         path: 'placement',
       },
       componentProp: {
-        options: ['top', 'right', 'bottom', 'left'].map(item => ({
+        options: ['top', 'right', 'bottom', 'left'].map((item) => ({
           label: item,
           value: item,
         })),
@@ -127,7 +128,7 @@ const [register] = useForm<typeof configFormData.value>({
         },
       },
     },
-  ]
+  ],
 })
 </script>
 
@@ -155,24 +156,22 @@ const [register] = useForm<typeof configFormData.value>({
     @yes="drawerShow = false"
     @no="drawerShow = false"
   >
-    <div v-for="item in configFormData.count" :key="item">
-      this is drawer content {{ item }}
-    </div>
+    <div v-for="item in configFormData.count" :key="item">this is drawer content {{ item }}</div>
   </WDrawer>
 </template>
 ```
 
 ## Props
 
-| 名称 | 类型 | 默认值 | 说明 |
-|--|--|--|--|
-| closable | boolean | - | 是否显示关闭按钮 |
-| title | string | - | 抽屉标题 |
-| loading | boolean | false | 是否显示加载状态 |
-| help-message | string | - | 标题帮助提示信息 |
-| default-button | boolean | true | 是否显示默认确认/取消按钮 |
-| show-in-content | boolean | false | 是否在内容区域显示 |
-| before-close | function | - | 关闭前回调（返回false可阻止关闭） |
+| 名称            | 类型     | 默认值 | 说明                              |
+| --------------- | -------- | ------ | --------------------------------- |
+| closable        | boolean  | -      | 是否显示关闭按钮                  |
+| title           | string   | -      | 抽屉标题                          |
+| loading         | boolean  | false  | 是否显示加载状态                  |
+| help-message    | string   | -      | 标题帮助提示信息                  |
+| default-button  | boolean  | true   | 是否显示默认确认/取消按钮         |
+| show-in-content | boolean  | false  | 是否在内容区域显示                |
+| before-close    | function | -      | 关闭前回调（返回false可阻止关闭） |
 
 ## Type
 

@@ -25,9 +25,7 @@ const position = ref(0)
 
 <template>
   <w-scrollbar ref="scrollRef" v-model="position" height="500px" :el-size="36">
-    <div v-for="i in 100" :key="i" class="text-3xl">
-      Horizontal-{{ i }}
-    </div>
+    <div v-for="i in 100" :key="i" class="text-3xl">Horizontal-{{ i }}</div>
   </w-scrollbar>
 </template>
 ```
@@ -68,12 +66,9 @@ scrollRef.value?.scrollToEnd()
 就是下面的逻辑，说实话很蠢，不过还是好用的
 
 ```ts
-const node
-  = scrollRef.value?.scrollbarInstRef?.containerRef?.children[0]?.children[
-    index
-  ]
-  ?? scrollRef.value?.scrollbarInstRef?.containerRef?.children[0]?.children[0]
-    ?.children[index]
+const node =
+  scrollRef.value?.scrollbarInstRef?.containerRef?.children[0]?.children[index] ??
+  scrollRef.value?.scrollbarInstRef?.containerRef?.children[0]?.children[0]?.children[index]
 ```
 
 :::

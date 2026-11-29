@@ -27,15 +27,15 @@ code: string
 
 ### 2. 字段装饰器映射（来自 `@walnut-server/decorators/field`）
 
-| 类型 | 装饰器 |
-|------|--------|
-| `string` | `WalnutAdminDecoratorFieldString` |
-| `number` | `WalnutAdminDecoratorFieldNumber` |
+| 类型      | 装饰器                             |
+| --------- | ---------------------------------- |
+| `string`  | `WalnutAdminDecoratorFieldString`  |
+| `number`  | `WalnutAdminDecoratorFieldNumber`  |
 | `boolean` | `WalnutAdminDecoratorFieldBoolean` |
-| `Date` | `WalnutAdminDecoratorFieldDate` |
-| `enum` | `WalnutAdminDecoratorFieldEnum` |
+| `Date`    | `WalnutAdminDecoratorFieldDate`    |
+| `enum`    | `WalnutAdminDecoratorFieldEnum`    |
 | `MongoId` | `WalnutAdminDecoratorFieldMongoId` |
-| `object` | `WalnutAdminDecoratorFieldObject` |
+| `object`  | `WalnutAdminDecoratorFieldObject`  |
 
 **禁止**使用原生 class-validator 装饰器。
 

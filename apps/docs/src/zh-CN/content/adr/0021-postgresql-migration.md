@@ -39,12 +39,12 @@
 「ID 是什么」永远说不清，且把 ObjectId 的校验/构造残留永久留在代码里。切换是诚实的，连带改造点
 一并算进迁移范围：
 
-| 连带改造点 | 现状 | 迁移后 |
-|------------|------|--------|
-| DTO 校验器 | `Types.ObjectId.isValid` 一类 Mongo 专用校验 | UUID 校验 |
-| locale 管道 | 按 ObjectId 解析路由参数 | 按 UUID 解析 |
-| 列表查询 | 按 `_id` 查询/排序的转换逻辑 | 按 UUID 列查询 |
-| seed 数据 | Extended JSON（`$oid` / `$date`） | 随 seed 通道重建（Decision 6） |
+| 连带改造点  | 现状                                         | 迁移后                         |
+| ----------- | -------------------------------------------- | ------------------------------ |
+| DTO 校验器  | `Types.ObjectId.isValid` 一类 Mongo 专用校验 | UUID 校验                      |
+| locale 管道 | 按 ObjectId 解析路由参数                     | 按 UUID 解析                   |
+| 列表查询    | 按 `_id` 查询/排序的转换逻辑                 | 按 UUID 列查询                 |
+| seed 数据   | Extended JSON（`$oid` / `$date`）            | 随 seed 通道重建（Decision 6） |
 
 ## Decision 3: 事务装饰器 API 不变，内部换 PG 实现
 

@@ -30,15 +30,15 @@
 
 ## 1. 遗留清单总表
 
-| # | 等级 | 问题 | 证据 | 批次 |
-|---|---|---|---|---|
-| L1 | P0 | `deptColumn` 更新无应用层防护：基类 `getProtectedOwnerColumn` 只剔 owner 列；DEPT 档管理员可把可见行的 `dept_id` 改到自己天花板外（目前仅三期 RLS WITH CHECK 兜底，应用层自身不设防） | `apps/server/libs/repository/src/pg-base.repository.ts`（getProtectedOwnerColumn 与 update/updateByField 两处调用点） | 批 4 |
-| L2 | P0 | P3-36 缓存残留：`app.functional.role` 设置变更不失效 `AUTH:DATA_SCOPE`，旧描述符最长残留一个 AT TTL（service 自登记「已知残余面」） | `apps/server/libs/system/src/data-scope/data-scope.service.ts` 头注释；`apps/server/apps/api/test/api/DESIGN-ISSUES.md` P3-36 | 批 4 |
-| L3 | P1 | 六档常量三处硬编码：`@walnut/contract` 无 data-scope 常量（违反「跨端常量只改 contract」纪律）；admin 表单 options 是 1-6 字面量；ESLint 实体正则与注册表是两份人肉同步的清单 | `packages/platform-any/contract/src/`（无 data-scope）、`apps/admin/src/views/system/role/index.vue`、`tooling/eslint-config/nest.ts` | 批 5 |
-| L4 | P1 | 文档口径未收敛：phase2-3-plan 顶部仍「待维护者批准」、批 3 未标已实施；连接占用 spike 是计划自列的前置项，无实测记录 | `apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md` 头部与 §2.1/§5 | 批 6 |
-| L5 | P1 | RLS 引导密码无生产防呆：迁移内嵌 dev 引导密码（已存在则跳过是唯一防线）；F2 已让 `DATABASE_PG_APP_*` 启动必填，但未拦「dev 密码上生产」 | `apps/server/apps/api/migrations/1793360000000-DataScopePhase3Rls.ts` | 批 6 |
-| L6 | P2 | CUSTOM 档防呆弱：`deptIds` 无数量上限（仅 uuid 校验）；「勾父部门 ≠ 含子部门（CUSTOM 不递归是刻意语义）」仅靠 helpMsg 文案 | `apps/server/libs/system/src/role/dto/role.dto.ts`；`apps/admin/src/views/system/role/index.vue` | 批 7 |
-| L7 | P2 | P3-35 审计可见性。**维护者已拍板：不拦截**——dataScope 修改权跟随功能权限位，持 `system:role:update` 的管理员可改（root 天然全量）；本期只补操作日志 before→after 快照 | `apps/server/apps/api/src/modules/system/role/role.controller.ts`；DESIGN-ISSUES P3-35 | 批 7 |
+| #   | 等级 | 问题                                                                                                                                                                                  | 证据                                                                                                                                  | 批次 |
+| --- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| L1  | P0   | `deptColumn` 更新无应用层防护：基类 `getProtectedOwnerColumn` 只剔 owner 列；DEPT 档管理员可把可见行的 `dept_id` 改到自己天花板外（目前仅三期 RLS WITH CHECK 兜底，应用层自身不设防） | `apps/server/libs/repository/src/pg-base.repository.ts`（getProtectedOwnerColumn 与 update/updateByField 两处调用点）                 | 批 4 |
+| L2  | P0   | P3-36 缓存残留：`app.functional.role` 设置变更不失效 `AUTH:DATA_SCOPE`，旧描述符最长残留一个 AT TTL（service 自登记「已知残余面」）                                                   | `apps/server/libs/system/src/data-scope/data-scope.service.ts` 头注释；`apps/server/apps/api/test/api/DESIGN-ISSUES.md` P3-36         | 批 4 |
+| L3  | P1   | 六档常量三处硬编码：`@walnut/contract` 无 data-scope 常量（违反「跨端常量只改 contract」纪律）；admin 表单 options 是 1-6 字面量；ESLint 实体正则与注册表是两份人肉同步的清单         | `packages/platform-any/contract/src/`（无 data-scope）、`apps/admin/src/views/system/role/index.vue`、`tooling/eslint-config/nest.ts` | 批 5 |
+| L4  | P1   | 文档口径未收敛：phase2-3-plan 顶部仍「待维护者批准」、批 3 未标已实施；连接占用 spike 是计划自列的前置项，无实测记录                                                                  | `apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md` 头部与 §2.1/§5                                                        | 批 6 |
+| L5  | P1   | RLS 引导密码无生产防呆：迁移内嵌 dev 引导密码（已存在则跳过是唯一防线）；F2 已让 `DATABASE_PG_APP_*` 启动必填，但未拦「dev 密码上生产」                                               | `apps/server/apps/api/migrations/1793360000000-DataScopePhase3Rls.ts`                                                                 | 批 6 |
+| L6  | P2   | CUSTOM 档防呆弱：`deptIds` 无数量上限（仅 uuid 校验）；「勾父部门 ≠ 含子部门（CUSTOM 不递归是刻意语义）」仅靠 helpMsg 文案                                                            | `apps/server/libs/system/src/role/dto/role.dto.ts`；`apps/admin/src/views/system/role/index.vue`                                      | 批 7 |
+| L7  | P2   | P3-35 审计可见性。**维护者已拍板：不拦截**——dataScope 修改权跟随功能权限位，持 `system:role:update` 的管理员可改（root 天然全量）；本期只补操作日志 before→after 快照                 | `apps/server/apps/api/src/modules/system/role/role.controller.ts`；DESIGN-ISSUES P3-35                                                | 批 7 |
 
 ## 2. 批 4：正确性与缓存（feat(server)）
 
@@ -46,9 +46,9 @@
 
 **语义分型**（不能一刀切剔除——职工/用户调部门是合法业务流）：
 
-| 实体形态 | update 策略 | 理由 |
-|---|---|---|
-| `fillDeptOnCreate` 实体（app_demo） | `strip`：deptColumn 从 update/updateByField 的 DTO 一律剔除（与 owner 列同通道） | 行级归属由创建者派生，创建后不可改；要移归属属新需求，另行立项 |
+| 实体形态                                                | update 策略                                                                                                                        | 理由                                                                                                               |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `fillDeptOnCreate` 实体（app_demo）                     | `strip`：deptColumn 从 update/updateByField 的 DTO 一律剔除（与 owner 列同通道）                                                   | 行级归属由创建者派生，创建后不可改；要移归属属新需求，另行立项                                                     |
 | 其余含 deptColumn 的注册实体（sys_user / sys_employee） | `validate`：DTO 显式给出 deptColumn 且值变化时，校验**新值 ∈ 操作者描述符 deptIds**（ALL 豁免；越界 → 40401 同口径，不泄露存在性） | 部门是业务字段；该规则与 walnut_app 通道的 RLS WITH CHECK 天花板完全对齐，无 RLS 的环境（如历史 dev 库）也有同语义 |
 
 **注册表配置**：新增 `deptUpdatePolicy?: 'validate' | 'strip'`，**缺省 `validate`**
@@ -128,16 +128,16 @@
 
 **实测记录**（2026-10-31，修复后两轮复测，数值稳定）：
 
-| 项 | 轮 1 | 轮 2 |
-|---|---|---|
-| 池上限 / 并发 | 10 / 20（=2×max） | 同 |
-| 基线（串行）p95 | 22.79ms | 21.7ms |
-| 对照波 p95（无 PG 下界） | 50.93ms | 50.99ms |
-| 并发端到端 p95 | 119.81ms | 114.44ms |
-| 取连接次数 / 并发数 | 20 / 20（**每请求恰 1 条连接**） | 同 |
-| **取连接等待 p95 / max** | **16.86 / 17.58ms** | **16.96 / 18.37ms** |
-| 取连接有等待占比 | 50% | 50% |
-| waitingCount 峰值（采样） | 10 | 10 |
+| 项                        | 轮 1                             | 轮 2                |
+| ------------------------- | -------------------------------- | ------------------- |
+| 池上限 / 并发             | 10 / 20（=2×max）                | 同                  |
+| 基线（串行）p95           | 22.79ms                          | 21.7ms              |
+| 对照波 p95（无 PG 下界）  | 50.93ms                          | 50.99ms             |
+| 并发端到端 p95            | 119.81ms                         | 114.44ms            |
+| 取连接次数 / 并发数       | 20 / 20（**每请求恰 1 条连接**） | 同                  |
+| **取连接等待 p95 / max**  | **16.86 / 17.58ms**              | **16.96 / 18.37ms** |
+| 取连接有等待占比          | 50%                              | 50%                 |
+| waitingCount 峰值（采样） | 10                               | 10                  |
 
 **判据口径声明（写死，防事后找补）**：
 
@@ -212,34 +212,34 @@ repo 调用/请求」（ALL 档同样走 RLS 隐式事务路径，连接形态�
 
 ## 6. 四层验证与全量回归口径（每批收尾，固定执行）
 
-| 层 | 载体 | 各批增量 |
-|---|---|---|
-| 1 接口测试 | `apps/server/apps/api/test/api/*.api-spec.ts`（真实 HTTP 全链） | 批 4 越权改归属 + epoch 时序；批 7 422 + 日志断言 |
-| 2 单元测试 | `apps/server/apps/api/src/**/*.spec.ts` 等 | 批 4 两策略 + epoch；批 5 快照/漂移；批 6 config；批 7 DTO/审计 |
-| 3 功能测试 | `data-scope-matrix.api-spec.ts` 的「用户×角色×可见集」场景风格，断言业务结果而非实现细节 | 批 4 M 矩阵扩列 + M10 扩 functional.role；批 7 大清单边界 |
-| 4 全量回归 | 四件套：① vitest 全量（单测+接口+集成）**连续 2 轮稳定**（基线以实施时点输出为准，勿引用本文档数字）② `pnpm prepush`（段数以 `tooling/scripts/src/ci/prepush.ts` 的表为准；跳过会单列成「未验证」，不当通过看）③ `pnpm types:check` ④ 批次附加：动 DTO → openapi 重新生成；动前端 → admin `types:check` + `build:stage` | 每批全跑 |
+| 层         | 载体                                                                                                                                                                                                                                                                                                                    | 各批增量                                                        |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 1 接口测试 | `apps/server/apps/api/test/api/*.api-spec.ts`（真实 HTTP 全链）                                                                                                                                                                                                                                                         | 批 4 越权改归属 + epoch 时序；批 7 422 + 日志断言               |
+| 2 单元测试 | `apps/server/apps/api/src/**/*.spec.ts` 等                                                                                                                                                                                                                                                                              | 批 4 两策略 + epoch；批 5 快照/漂移；批 6 config；批 7 DTO/审计 |
+| 3 功能测试 | `data-scope-matrix.api-spec.ts` 的「用户×角色×可见集」场景风格，断言业务结果而非实现细节                                                                                                                                                                                                                                | 批 4 M 矩阵扩列 + M10 扩 functional.role；批 7 大清单边界       |
+| 4 全量回归 | 四件套：① vitest 全量（单测+接口+集成）**连续 2 轮稳定**（基线以实施时点输出为准，勿引用本文档数字）② `pnpm prepush`（段数以 `tooling/scripts/src/ci/prepush.ts` 的表为准；跳过会单列成「未验证」，不当通过看）③ `pnpm types:check` ④ 批次附加：动 DTO → openapi 重新生成；动前端 → admin `types:check` + `build:stage` | 每批全跑                                                        |
 
 ## 7. 批次与提交规划
 
-| 批 | 内容 | 提交 |
-|---|---|---|
-| 批 4 | L1 deptColumn 防护 + L2 epoch 失效 + 矩阵扩列 | feat(server) |
-| 批 5 | L3 contract 常量 + ESLint 对账守卫 | feat(contract) / feat(server) / feat(admin) / feat(tooling)（按包拆分或合为多包单提交，遵循 scope=包名纪律） |
-| 批 6 | L5 密码防呆 + L4 spike 实测 + 文档收敛 | feat(server) + docs(docs) |
-| 批 7 | L6 上限防呆 + L7 审计快照 | feat(server) / feat(admin) |
+| 批   | 内容                                          | 提交                                                                                                         |
+| ---- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 批 4 | L1 deptColumn 防护 + L2 epoch 失效 + 矩阵扩列 | feat(server)                                                                                                 |
+| 批 5 | L3 contract 常量 + ESLint 对账守卫            | feat(contract) / feat(server) / feat(admin) / feat(tooling)（按包拆分或合为多包单提交，遵循 scope=包名纪律） |
+| 批 6 | L5 密码防呆 + L4 spike 实测 + 文档收敛        | feat(server) + docs(docs)                                                                                    |
+| 批 7 | L6 上限防呆 + L7 审计快照                     | feat(server) / feat(admin)                                                                                   |
 
 顺序即依赖序：批 4 的 deptUpdatePolicy 依赖注册表形态（不受批 5 影响，可先行）；批 5
 改档位常量引用面，先于批 7 的 DTO/表单改动可减少 rebase 面；批 6 独立可插队。
 
 ## 8. 风险与回滚
 
-| 风险 | 缓解 |
-|---|---|
-| deptUpdatePolicy 误伤合法调部门流 | sys_user/sys_employee 走 validate 不剔除；越界才拒；M 矩阵界内放行用例先行 |
-| epoch 引入每请求多一跳 Redis | 读路径本来就查描述符，多一次 GET 体量小；如实测显著，再议 pipeline 合并（不做本地缓存） |
-| contract 常量换源触发快照/引用连锁 | 快照 diff 属预期；admin/server 同批换源，types:check 全绿才算过 |
-| spike 阈值触发预案导致范围膨胀 | 预案只立项不进本计划批次；实测数值回填后即收口 |
-| 审计快照泄露敏感字段到日志 | 只记允许列（dataScope/deptIds/menus/status）；完整数组不截断（deptIds 已限 200、menus 当前约 172 条规模可控；截断会让被截变更不可见，与审计目标冲突，见 role.audit.ts 注释） |
+| 风险                               | 缓解                                                                                                                                                                         |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| deptUpdatePolicy 误伤合法调部门流  | sys_user/sys_employee 走 validate 不剔除；越界才拒；M 矩阵界内放行用例先行                                                                                                   |
+| epoch 引入每请求多一跳 Redis       | 读路径本来就查描述符，多一次 GET 体量小；如实测显著，再议 pipeline 合并（不做本地缓存）                                                                                      |
+| contract 常量换源触发快照/引用连锁 | 快照 diff 属预期；admin/server 同批换源，types:check 全绿才算过                                                                                                              |
+| spike 阈值触发预案导致范围膨胀     | 预案只立项不进本计划批次；实测数值回填后即收口                                                                                                                               |
+| 审计快照泄露敏感字段到日志         | 只记允许列（dataScope/deptIds/menus/status）；完整数组不截断（deptIds 已限 200、menus 当前约 172 条规模可控；截断会让被截变更不可见，与审计目标冲突，见 role.audit.ts 注释） |
 
 ## 9. 明确不做（有据，防范围蠕变）
 
@@ -264,6 +264,7 @@ repo 调用/请求」（ALL 档同样走 RLS 隐式事务路径，连接形态�
 ## 附录：调研参考资料（2026-10-30）
 
 **若依机制与批评**
+
 - [若依数据权限设计与实现深度剖析（知乎）](https://zhuanlan.zhihu.com/p/711964058)
 - [深入分析若依数据权限 @DataScope（博客园）](https://www.cnblogs.com/kisshappyboy/p/17980084)
 - [@DataScope 使用问题排查（阿里云开发者社区）](https://developer.aliyun.com/article/1410226)
@@ -272,6 +273,7 @@ repo 调用/请求」（ALL 档同样走 RLS 隐式事务路径，连接形态�
 - RuoYi 4.8.2 authDataScope/authUser 越权报告与 CVE-2025-4537（GitHub/Gitee issue，文本提及不附链）
 
 **强化版框架**
+
 - [RuoYi-Vue-Plus（dromara）](https://github.com/dromara/RuoYi-Vue-Plus)：MyBatis-Plus InnerInterceptor + JSqlParser 无感改写
 - [ruoyi-vue-pro（芋道）数据权限官方文档](https://doc.iocoder.cn/data-permission)：DataPermissionRule 接口（表名集合 → 表达式）、executeIgnore
 - [数据权限调用流程分析（CSDN）](https://blog.csdn.net/Michelle_Zhong/article/details/122447887)
@@ -280,6 +282,7 @@ repo 调用/请求」（ALL 档同样走 RLS 隐式事务路径，连接形态�
 - [buqiyuan/nest-admin](https://github.com/buqiyuan/nest-admin)：Node 生态仿若依参照
 
 **PostgreSQL RLS 工程**
+
 - [RLS 局限与替代（Bytebase）](https://www.bytebase.com/blog/postgres-row-level-security-limitations-and-alternatives)
 - [RLS Footguns（Bytebase）](https://www.bytebase.com/blog/postgres-rls-footguns/)
 - [RLS sounds great until it isn't（PlanetScale）](https://planetscale.com/blog/rls-sounds-great-until-it-isnt)：策略逐行执行
@@ -290,6 +293,7 @@ repo 调用/请求」（ALL 档同样走 RLS 隐式事务路径，连接形态�
 - [Mastering PostgreSQL RLS](https://ricofritzsche.me/mastering-postgresql-row-level-security-rls-for-rock-solid-multi-tenancy)：SET LOCAL 模式
 
 **树形结构与 Node 生态**
+
 - [Hierarchical data: recursive query vs closure tables（Stack Overflow）](https://stackoverflow.com/questions/7497812/)
 - [使用 ltree 实现组织架构（scanbuf）](https://scanbuf.net)
 - [TypeORM issue #1601 global filters（多年未实现，应用层注入是既定路线）](https://github.com/typeorm/typeorm/issues/1601)

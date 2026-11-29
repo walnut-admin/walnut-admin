@@ -25,15 +25,15 @@ libs 边界 lint，批 1-9 依次下沉基建、技术设施、共享能力、�
 的快照；**层内 lib 的权威清单是 `apps/server/eslint.config.ts` 的分层名单**（`lib-registration.drift.spec.ts`
 按「`libs/` 下含 `src/index.ts` 的目录」机械对账），不要拿本表的行数当计数。
 
-| 层 | lib | 说明 |
-|----|-----|------|
-| 基建（9） | `config` `const` `context` `db` `decorators` `exceptions` `pipes` `types` `utils` | 不依赖任何领域概念 |
-| 技术 · tech-base（14） | `als` `blpath` `cookie` `crypto` `delay` `lock` `queue` `sse` `cache` `throttle` `mailer` `sms` `rsa` `ip` | 纯技术设施（缓存 / 队列 / 加密 / 邮件短信 / IP），不感知域与数据面 |
-| 技术 · tech-assemble（5） | `repository` `list` `crud` `scope-resolver` `token` | 跨域装配内核（仓储基座、列表、CRUD、数据范围、token） |
-| identity 内核（1） | `identity` | 用户身份栈（用户 / 设备 / MFA / OAuth / 偏好），被 system / auth / security 共同消费 |
-| 领域域（3） | `system` `auth` `security` | 各自的 service / repository / entity 与 shared 能力 |
-| 装配（1） | `guards` | guard / decorator / interceptor 装配层 —— import identity / system / auth / security 来装配安全链；`app-domain` 再依赖 `guards` |
-| app-domain（1） | `app-domain` | app / shared 域的数据面（demo / error / key / logger / monitor / setting / area / ali / mask） |
+| 层                        | lib                                                                                                        | 说明                                                                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 基建（9）                 | `config` `const` `context` `db` `decorators` `exceptions` `pipes` `types` `utils`                          | 不依赖任何领域概念                                                                                                              |
+| 技术 · tech-base（14）    | `als` `blpath` `cookie` `crypto` `delay` `lock` `queue` `sse` `cache` `throttle` `mailer` `sms` `rsa` `ip` | 纯技术设施（缓存 / 队列 / 加密 / 邮件短信 / IP），不感知域与数据面                                                              |
+| 技术 · tech-assemble（5） | `repository` `list` `crud` `scope-resolver` `token`                                                        | 跨域装配内核（仓储基座、列表、CRUD、数据范围、token）                                                                           |
+| identity 内核（1）        | `identity`                                                                                                 | 用户身份栈（用户 / 设备 / MFA / OAuth / 偏好），被 system / auth / security 共同消费                                            |
+| 领域域（3）               | `system` `auth` `security`                                                                                 | 各自的 service / repository / entity 与 shared 能力                                                                             |
+| 装配（1）                 | `guards`                                                                                                   | guard / decorator / interceptor 装配层 —— import identity / system / auth / security 来装配安全链；`app-domain` 再依赖 `guards` |
+| app-domain（1）           | `app-domain`                                                                                               | app / shared 域的数据面（demo / error / key / logger / monitor / setting / area / ali / mask）                                  |
 
 > **2026-11-02 更新**：技术层在 `eslint.config.ts` 里拆成两条 `layer` —— `TECH_LIBS` 已拆成
 > `TECH_BASE_LIBS` + `TECH_ASSEMBLE_LIBS`，允许边只有 assemble → base 单向（反向即违规）；
@@ -105,19 +105,19 @@ device / permissions / appSettings）—— 技术层因此知道了上层领域
 
 ### 登记表（实测口径，消费库数按构造器注入统计）
 
-| 文件 | 域 | 值形状 | 消费库数 | 命名 |
-|------|----|--------|----------|------|
-| `appSettings.cache.ts` | setting | 设置读值 + 进程内 memo | 9 | 本轮改名 |
-| `device.cache.ts` | device | 设备快照（locked/banned/active/currentIp）+ cookie 续期闸 | 4 | 本轮改名 |
-| `permissions.cache.ts` | 权限 | 权限串快照 | 4 | 本轮改名 |
-| `mfa.cache.ts` | MFA | 已验证 / webauthn 挑战状态 | 3 | 本轮改名 |
-| `sign.cache.ts` | sign | ticket / AES key / nonce | 2 | 本轮改名 |
-| `verifyCode.cache.ts` | 验证码 | 验证码串 | 2 | 本轮改名 |
-| `cap.cache.ts` | CAP | cap.js token 校验结果（键掺 token 指纹） | 1 | 本轮改名 |
-| `opaque.cache.ts` | OPAQUE | 注册会话 | 1 | 本轮改名 |
-| `cache.lock.ts` | 用户锁 | 布尔（是否锁定） | 2 | 未改名 |
-| `cache.rsa.ts` | 设备公钥 | 公钥 PEM 串 | 3 | 未改名 |
-| `cache.cron-lock.ts` | cron | 锁 token（单实例 try-lock，见 ADR 0025） | 2 | 未改名 |
+| 文件                   | 域       | 值形状                                                    | 消费库数 | 命名     |
+| ---------------------- | -------- | --------------------------------------------------------- | -------- | -------- |
+| `appSettings.cache.ts` | setting  | 设置读值 + 进程内 memo                                    | 9        | 本轮改名 |
+| `device.cache.ts`      | device   | 设备快照（locked/banned/active/currentIp）+ cookie 续期闸 | 4        | 本轮改名 |
+| `permissions.cache.ts` | 权限     | 权限串快照                                                | 4        | 本轮改名 |
+| `mfa.cache.ts`         | MFA      | 已验证 / webauthn 挑战状态                                | 3        | 本轮改名 |
+| `sign.cache.ts`        | sign     | ticket / AES key / nonce                                  | 2        | 本轮改名 |
+| `verifyCode.cache.ts`  | 验证码   | 验证码串                                                  | 2        | 本轮改名 |
+| `cap.cache.ts`         | CAP      | cap.js token 校验结果（键掺 token 指纹）                  | 1        | 本轮改名 |
+| `opaque.cache.ts`      | OPAQUE   | 注册会话                                                  | 1        | 本轮改名 |
+| `cache.lock.ts`        | 用户锁   | 布尔（是否锁定）                                          | 2        | 未改名   |
+| `cache.rsa.ts`         | 设备公钥 | 公钥 PEM 串                                               | 3        | 未改名   |
+| `cache.cron-lock.ts`   | cron     | 锁 token（单实例 try-lock，见 ADR 0025）                  | 2        | 未改名   |
 
 两条读法（写清楚，以免下次又变成 folklore）：
 
@@ -145,7 +145,7 @@ db / cron / 各域 HTTP 组合根 / guard 与 interceptor。`apps/worker` 与 `a
 而是**同一 workspace 内的其他组合入口**：
 
 - `apps/worker`：可选第二进程，`NestFactory.createApplicationContext(WorkerModule)`（无 HTTP 监听）
-  + `enableShutdownHooks`，承接 cron 与 Bull 消费；默认部署**不启动**它，api 单进程全功能不变。
+  - `enableShutdownHooks`，承接 cron 与 Bull 消费；默认部署**不启动**它，api 单进程全功能不变。
 - `apps/cli`：纯工具入口（`data-source.cli.ts` 供 migration CLI，`export-openapi.ts` 供离线导出
   OpenAPI），零运行时影响。
 

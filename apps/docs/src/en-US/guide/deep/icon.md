@@ -81,8 +81,8 @@ import { generateIconBundleImport } from '../generate/icon-import'
 import { cleanArr, generateIconList } from '../generate/icon-list'
 import { generateIconsUsed } from '../generate/icon-scan'
 import { generateIconSvg } from '../generate/icon-svg'
-import { IconBundleConfig } from './config';
-(async () => {
+import { IconBundleConfig } from './config'
+;(async () => {
   // 获取命令行中的参数，是dev还是prod
   const arg = process.argv.slice(-1)[0]
 
@@ -105,8 +105,7 @@ import { IconBundleConfig } from './config';
     // 开发环境下是从node_modules里引入的json，然后调用addCollection把图标添加进去
     // 逻辑是自己写的，可以看一下
     await generateIconDevBundle()
-  }
-  else {
+  } else {
     // 开启了按需加载图标
     if (IconBundleConfig.treeshake) {
       // 利用fast-glob扫描src下的所有vue/ts/tsx文件
@@ -123,8 +122,7 @@ import { IconBundleConfig } from './config';
         // 稍微做了些改动，因为自定义的svg图标需要提供json路径
         await generateIconUsedBundle()
       }
-    }
-    else {
+    } else {
       // 没开启按需加载就需要把iconify图标集通量打包
       // 同样的逻辑，只不过没有了`generateIconsUsed`这步骤
       // 因为下面的这步操作全是依靠icon-list文件中的图标字符串做的处理

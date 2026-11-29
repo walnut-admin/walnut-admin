@@ -24,25 +24,25 @@
 
 ## 2. 原则
 
-| 原则 | 含义 | 为什么 |
-|------|------|--------|
-| **小步提交** | 一个阶段内一次只换一个变量：换工具不换规则、换规则不换格式、换格式不换逻辑 | 任何一次「工具 + 规则 + 格式」三合一的提交，出问题时无法定位是哪一层 |
-| **每阶段独立可回滚** | 每个阶段结束时仓库处于「不回滚也能继续用」的状态；回滚方案在阶段开始前就写好 | 迁移的失败形态常常不是报错，而是「某处悄悄不跑了」，需要能整段退回去 |
-| **影子运行优先于切换** | 新工具先以 `--check` / 只读报告的形式与旧工具并行，稳定后再接管 | 门禁的切换成本不在跑通，而在**误报与漏报的分布**要观察一段时间 |
-| **门禁三表同步纪律** | 任何门禁命令的新增 / 改名 / 删除，必须同时改 `tooling/scripts/src/ci/prepush.ts`、`tooling/scripts/src/ci/local-ci.ts`、`tooling/release/src/release/steps.ts`，并同步 `gate-wiring.test.ts` 与 `ci-workflow.test.ts` | 三张表按命令名互相引用；漏一处的症状是「表还在、命令没人跑」，没有任何运行时报错 |
-| **引擎与外壳的红线** | **类型引擎一律 7.x**（tsgo 7.0.2 经 TNB、tsrs 7.1-beta）；**API 外壳允许 TNB 形态**（classic 6.0.3 面）。**裸装 `typescript@7` 仍是红线**：nest CLI 守卫 exit 1、vue-tsc peer `<7`，那是上游断点 | 直接把 `typescript` 换成 7.x 会同时打断后端构建与 admin 检查；TNB 用 classic 外壳保住 API、用 tsgo 换掉引擎，是同一件事的可行形态 |
-| **不做顺手重构** | 阶段内遇到无关的坏味道，记下来，不在本阶段处理 | 迁移类改动的评审成本已经很高，混入无关改动等于放弃回滚粒度 |
+| 原则                   | 含义                                                                                                                                                                                                                  | 为什么                                                                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| **小步提交**           | 一个阶段内一次只换一个变量：换工具不换规则、换规则不换格式、换格式不换逻辑                                                                                                                                            | 任何一次「工具 + 规则 + 格式」三合一的提交，出问题时无法定位是哪一层                                                              |
+| **每阶段独立可回滚**   | 每个阶段结束时仓库处于「不回滚也能继续用」的状态；回滚方案在阶段开始前就写好                                                                                                                                          | 迁移的失败形态常常不是报错，而是「某处悄悄不跑了」，需要能整段退回去                                                              |
+| **影子运行优先于切换** | 新工具先以 `--check` / 只读报告的形式与旧工具并行，稳定后再接管                                                                                                                                                       | 门禁的切换成本不在跑通，而在**误报与漏报的分布**要观察一段时间                                                                    |
+| **门禁三表同步纪律**   | 任何门禁命令的新增 / 改名 / 删除，必须同时改 `tooling/scripts/src/ci/prepush.ts`、`tooling/scripts/src/ci/local-ci.ts`、`tooling/release/src/release/steps.ts`，并同步 `gate-wiring.test.ts` 与 `ci-workflow.test.ts` | 三张表按命令名互相引用；漏一处的症状是「表还在、命令没人跑」，没有任何运行时报错                                                  |
+| **引擎与外壳的红线**   | **类型引擎一律 7.x**（tsgo 7.0.2 经 TNB、tsrs 7.1-beta）；**API 外壳允许 TNB 形态**（classic 6.0.3 面）。**裸装 `typescript@7` 仍是红线**：nest CLI 守卫 exit 1、vue-tsc peer `<7`，那是上游断点                      | 直接把 `typescript` 换成 7.x 会同时打断后端构建与 admin 检查；TNB 用 classic 外壳保住 API、用 tsgo 换掉引擎，是同一件事的可行形态 |
+| **不做顺手重构**       | 阶段内遇到无关的坏味道，记下来，不在本阶段处理                                                                                                                                                                        | 迁移类改动的评审成本已经很高，混入无关改动等于放弃回滚粒度                                                                        |
 
 ## 3. 阶段总览
 
-| 阶段 | 目标 | 前置依赖 | 风险等级 | 工作量感受 |
-|------|------|----------|----------|------------|
-| P0 基线与防护网 | 构建产物快照、CSS 视觉基线、Sentry sourcemap 验证、**admin `types:check` 基线**、**`check-pre-hooks` 配置化** | 无 | 低 | 一到两天；主要是把现有命令跑一遍并留档 |
-| P1 Vite 收尾 | 8.0.11 → 8.4.0；澄清 `minify` 取值；CSS / legacy / sourcemap 回归 | P0 | 低到中 | 一到两天；大部分时间在视觉回归 |
-| P2 格式轨道 | oxfmt **正式接入**：stylistic 拆除 + lint-staged `--write` + CI 阻断（锁 0.80.0） | P0 | 中 | 两到四天；首轮全仓格式化的 diff 很大 |
-| P3 Oxlint 双轨 | oxlint 与 eslint 并行；去重；本地规则归属决定 | P2（格式与 lint 的边界先定） | 中 | 三到五天；双轨期的规则归属表要人维护 |
-| P4 tsdown 轨道 | 共享包打包试点：先 `packages/platform-any/utils-core`，后 `packages/platform-any/contract` | P0；共享包产物基线 | 中到高 | 三到六天；contract 的 barrel 与一致性测试是主要成本 |
-| P5 类型检查升级 | P5-pre 清 `baseUrl` + 修真 bug；P5a 影子 1–2 周；P5b tsrs 整批转正；**P5c 引擎全面 TS7（TNB + nest PoC）** | P1；P5-pre 先行合入；P5c 依赖 P0 的 admin 基线 | 中到高（P5c） | 两到三周（含影子期与 PoC）；时间主要在观测与回归验证 |
+| 阶段            | 目标                                                                                                          | 前置依赖                                       | 风险等级      | 工作量感受                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------- | ---------------------------------------------------- |
+| P0 基线与防护网 | 构建产物快照、CSS 视觉基线、Sentry sourcemap 验证、**admin `types:check` 基线**、**`check-pre-hooks` 配置化** | 无                                             | 低            | 一到两天；主要是把现有命令跑一遍并留档               |
+| P1 Vite 收尾    | 8.0.11 → 8.4.0；澄清 `minify` 取值；CSS / legacy / sourcemap 回归                                             | P0                                             | 低到中        | 一到两天；大部分时间在视觉回归                       |
+| P2 格式轨道     | oxfmt **正式接入**：stylistic 拆除 + lint-staged `--write` + CI 阻断（锁 0.80.0）                             | P0                                             | 中            | 两到四天；首轮全仓格式化的 diff 很大                 |
+| P3 Oxlint 双轨  | oxlint 与 eslint 并行；去重；本地规则归属决定                                                                 | P2（格式与 lint 的边界先定）                   | 中            | 三到五天；双轨期的规则归属表要人维护                 |
+| P4 tsdown 轨道  | 共享包打包试点：先 `packages/platform-any/utils-core`，后 `packages/platform-any/contract`                    | P0；共享包产物基线                             | 中到高        | 三到六天；contract 的 barrel 与一致性测试是主要成本  |
+| P5 类型检查升级 | P5-pre 清 `baseUrl` + 修真 bug；P5a 影子 1–2 周；P5b tsrs 整批转正；**P5c 引擎全面 TS7（TNB + nest PoC）**    | P1；P5-pre 先行合入；P5c 依赖 P0 的 admin 基线 | 中到高（P5c） | 两到三周（含影子期与 PoC）；时间主要在观测与回归验证 |
 
 阶段顺序建议 P0 → P1 → P2 → P3 → P4 → P5，但 **P2 与 P3 可并行**（都在 lint / 格式面，由同一人做更省沟通成本），**P4 与 P5 可并行**（前者动构建、后者动类型检查链）。P5 内部：P5-pre → P5a（影子）→ P5b（转正）串行；**P5c 与 P5b 相互独立**（P5c 走 TNB 外壳，P5b 走 tsrs CLI），可并行。
 
@@ -127,8 +127,8 @@
     "**/env-local/**",
     "pnpm-lock.yaml",
     "**/schema.d.ts",
-    "**/components.d.ts"
-  ]
+    "**/components.d.ts",
+  ],
 }
 ```
 
@@ -175,6 +175,7 @@
   ```
 
   注意 `oxlint --format=github` 的输出是给 Actions 解析的，本地调试时换回默认格式。
+
 - 本地规则归属评估：`walnut-comment/no-emoji`、`walnut-script/script-header`、`walnut-script/script-exit-code`、`local/sort-nestjs-decorators`、`local/no-cross-lib-relative-import` 逐条决定「移植成 oxlint 的 jsPlugin（alpha，暂不推荐）」「保留在 ESLint」「删除并说明理由」。默认答案是**保留**。
 - Vue 模板：官方兼容矩阵明示 oxlint 不 lint 模板，因此模板规则必须留在 ESLint；这一点要在配置里写清楚，避免后续有人以为模板已经有人管。
 - **server 包单独处理 `typescript/consistent-type-imports`**：该规则的 autofix 会删掉 NestJS DI 需要的 import（Twenty 记录 3,814 处后禁用）。本仓 server 必须**关 fix 或直接 off**，这与 ADR 0007 的装饰器元数据纪律同源。
@@ -199,7 +200,7 @@
 
 ```ts
 export default defineConfig({
-  entry: { /* 与现 vite.config.ts 的 entries 表一一对应 */ },
+  entry: {/* 与现 vite.config.ts 的 entries 表一一对应 */},
   format: ['cjs'], // 只产 CJS，与现状一致
   platform: 'neutral', // CJS 下会被忽略并告警（tsdown#1111），是噪音不是错误
   sourcemap: true,
@@ -339,18 +340,18 @@ export default defineConfig({
 
 每一条都写「上游在等什么」与「解除条件」。解除条件不满足时，对应阶段不得跨越红线。
 
-| 阻塞项 | 上游状态（2026-11-27） | 解除条件 |
-|--------|------------------------|----------|
-| 裸装 `typescript@7` 直装 | `@nestjs/cli` 12.0.15 起带 `assertProgrammaticApiIsSupported` 守卫（issue #3479 open，维护者 2026-09-14 称等 7.1 API 稳定，两次 ping 无应答）；vue-tsc 的 peer 是 `typescript < 7` | nest-cli 合入 7.1 API 支持（PR #3554 及后续，需覆盖 watch 与 paths）；在此之前用 TNB 外壳，去掉外壳是后续优化不是目标 |
-| Nest CLI 的 TS7 支持 PR | PR #3554 未批；即便合入也只解决 build（无 watch，paths 会报错） | 合入且覆盖 watch 与 paths 场景 |
-| nest-on-TNB PoC 结果 | TNB 支持矩阵只验证 tsc / vue-tsc / tsserver / ESLint；`nest build` / `start --watch` 未验证 | PoC 通过则 P5c 转正；失败则按「仅 nest 回退」执行，并在评估里记录原因 |
-| vue-tsc 的第三条路 | TNB 已获 Vue 官方背书（2–3x，见评估 5.7）；官方 v4 = content-mapper + TS7.1、**取消独立 vue-tsc 二进制**（alpha.3，无 stable 日期） | content-mapper v4 stable（届时可去掉 TNB 外壳里的 vue-tsc 依赖） |
-| tsrs 随机失败 | issue #1114（2026-11-26 open）：1,240 次运行里 12 次失败（约 1%），tsrs5 复现范围内，maintainer 未回复；**团队决策：只跟踪、不加双跑门禁** | issue 关闭，或锁定触发条件并给出可靠绕法；出现可复现失败模式时复评决策 |
-| tsrs stable 与 packaged validation | tsrs2 → 5 无 RC（间隔 2/2/3 天）；TS 7.1 的 RC 按官方 iteration plan 排 2026-12-01、stable 待定；tsrs stable 只在其后且无日期；packaged-release validation 仍 pending；registry 无 `next` tag | 发布 stable 且 packaged validation 转正；在此之前锁精确版本 |
-| tsrs 的 Windows watch | NotImplemented，**退出码 5**；named pipes 已实现，真正缺的是 fswatch 后端与 LSP watchdog，**无跟踪 issue、无 ETA** | 补齐 fswatch / watchdog 并给出 ETA；在此之前本地 watch 永久用 tsc |
-| @vue/content-mapper v4 | alpha.3；v4 只支持 TS7.1，且不再有独立 vue-tsc | v4 发布 stable |
-| oxlint 不 lint Vue 模板 | 官方兼容矩阵明示只 lint script 块 | 官方宣布模板 linting 支持，且经本仓实测误报可接受 |
-| `ts-json-schema-generator` / `vite-plugin-dts` 依赖 TS API | 两者都依赖 TS 的 JS API | 两者都发布不依赖 `typescript` 包的版本；在此之前由 TNB 的 classic 面承载 |
+| 阻塞项                                                     | 上游状态（2026-11-27）                                                                                                                                                                        | 解除条件                                                                                                              |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| 裸装 `typescript@7` 直装                                   | `@nestjs/cli` 12.0.15 起带 `assertProgrammaticApiIsSupported` 守卫（issue #3479 open，维护者 2026-09-14 称等 7.1 API 稳定，两次 ping 无应答）；vue-tsc 的 peer 是 `typescript < 7`            | nest-cli 合入 7.1 API 支持（PR #3554 及后续，需覆盖 watch 与 paths）；在此之前用 TNB 外壳，去掉外壳是后续优化不是目标 |
+| Nest CLI 的 TS7 支持 PR                                    | PR #3554 未批；即便合入也只解决 build（无 watch，paths 会报错）                                                                                                                               | 合入且覆盖 watch 与 paths 场景                                                                                        |
+| nest-on-TNB PoC 结果                                       | TNB 支持矩阵只验证 tsc / vue-tsc / tsserver / ESLint；`nest build` / `start --watch` 未验证                                                                                                   | PoC 通过则 P5c 转正；失败则按「仅 nest 回退」执行，并在评估里记录原因                                                 |
+| vue-tsc 的第三条路                                         | TNB 已获 Vue 官方背书（2–3x，见评估 5.7）；官方 v4 = content-mapper + TS7.1、**取消独立 vue-tsc 二进制**（alpha.3，无 stable 日期）                                                           | content-mapper v4 stable（届时可去掉 TNB 外壳里的 vue-tsc 依赖）                                                      |
+| tsrs 随机失败                                              | issue #1114（2026-11-26 open）：1,240 次运行里 12 次失败（约 1%），tsrs5 复现范围内，maintainer 未回复；**团队决策：只跟踪、不加双跑门禁**                                                    | issue 关闭，或锁定触发条件并给出可靠绕法；出现可复现失败模式时复评决策                                                |
+| tsrs stable 与 packaged validation                         | tsrs2 → 5 无 RC（间隔 2/2/3 天）；TS 7.1 的 RC 按官方 iteration plan 排 2026-12-01、stable 待定；tsrs stable 只在其后且无日期；packaged-release validation 仍 pending；registry 无 `next` tag | 发布 stable 且 packaged validation 转正；在此之前锁精确版本                                                           |
+| tsrs 的 Windows watch                                      | NotImplemented，**退出码 5**；named pipes 已实现，真正缺的是 fswatch 后端与 LSP watchdog，**无跟踪 issue、无 ETA**                                                                            | 补齐 fswatch / watchdog 并给出 ETA；在此之前本地 watch 永久用 tsc                                                     |
+| @vue/content-mapper v4                                     | alpha.3；v4 只支持 TS7.1，且不再有独立 vue-tsc                                                                                                                                                | v4 发布 stable                                                                                                        |
+| oxlint 不 lint Vue 模板                                    | 官方兼容矩阵明示只 lint script 块                                                                                                                                                             | 官方宣布模板 linting 支持，且经本仓实测误报可接受                                                                     |
+| `ts-json-schema-generator` / `vite-plugin-dts` 依赖 TS API | 两者都依赖 TS 的 JS API                                                                                                                                                                       | 两者都发布不依赖 `typescript` 包的版本；在此之前由 TNB 的 classic 面承载                                              |
 
 红线只有一条：**不裸装 `typescript@7`**（nest CLI 守卫与 vue-tsc peer 都还没解）；TNB 外壳与 tsrs 快查都是允许形态，引擎一律 7.x。
 
@@ -360,21 +361,21 @@ export default defineConfig({
 
 换工具时**必须一起动**的地方。这张表是 P1–P5 的公共检查项，每个阶段收尾时逐行过一遍。
 
-| 联结点 | 要做什么 | 漏掉会怎样 |
-|--------|----------|------------|
-| 根 `turbo.json` 的 `globalDependencies` | 新增的配置文件（oxlint / oxfmt / tsdown 配置等）逐条登记 | 改配置不失效缓存，门禁全绿但产物是旧的 |
-| turbo 的 lint 缓存 key | 需要含 lint / format 配置的 hash（ComfyUI 实证）；oxlint 自身很快，不必为它做额外缓存 | 改了 `.oxlintrc.json` 但缓存命中，跑的是旧规则 |
-| `tooling/scripts/src/ci/prepush.ts` / `local-ci.ts` / `tooling/release/src/release/steps.ts` | 新增或改名门禁命令时三处同改 | 「表还在、命令没人跑」；发版电池里跑一条不存在的命令 |
-| `gate-wiring.test.ts` / `ci-workflow.test.ts` | 跟随三表改动同步 | 测试红（好的情况），或钉死关系失效（坏的情况） |
-| `tooling/scripts/src/ci/check-pre-hooks.ts` 的 `CONSUMERS` | **P0 已配置化**：名单搬进数据（commands 表或独立配置），之后新增消费者（如只跑 tsrs 的检查、仍跑 tsc 的 watch）只改数据 | 生成物不产，检查跑在旧产物上 |
-| `tooling/scripts/src/ci/check-turbo-cache.ts` 的推导 | server 构建产物路径变化时确认推导仍成立 | turbo `outputs` 与真实产出一致性失守，缓存命中时静默不产出 |
-| `pnpm-workspace.yaml` 的 catalog | `tsrs` 进 catalog 并锁**精确版本**；需要的包逐一声明 devDeps（`hoist: false`）；`tsdown` / `oxlint` / `oxfmt` 同样精确锁；**P5c 的 TNB 走 overrides + catalog 双改**（把 `typescript` 解析到 TNB 发布包）；有构建脚本的包显式 allowBuilds | strict 模式下装不上；或范围版本悄悄漂移；或 TNB 只改了一半、部分包仍解析到 stock TS6 |
-| server 的 `tsBuildInfoFile` | 切 tsrs 后分到独立路径（如 `node_modules/.cache/tsrs/`） | TS6 与 tsrs 的缓存文件互相覆盖，反复全量 |
-| `tooling/tsconfig/` 预设 | `baseUrl` 等 TS7 / tsrs 不接受的键在 P5-pre 清掉 | 检查器在配置加载阶段就失败；oxlint type-aware 也开不了 |
-| `pnpm walnut` 命令表（`tooling/scripts/src/lib/commands.ts`） | 新门禁以命令形式暴露 | 人与 agent 找不到入口，只能记命令 |
-| 根 `AGENTS.md` 与 `apps/docs/src/zh-CN/content/monorepo/` 的现状文档 | 工具换代后更新「现在是什么样」 | 文档与代码漂移，且没有任何门禁能拦住 |
-| `.github/workflows/` | CI 里新增步骤要与 prepush 表口径一致 | 本地绿、CI 红，或反之 |
-| 生成物 ignore 清单 | oxlint / oxfmt 的 ignore 要列全：构建产物、`packages/generated` 的 schema、admin 的组件声明、`env-local/`、lockfile | 生成物进报告，假红把真问题淹没 |
+| 联结点                                                                                       | 要做什么                                                                                                                                                                                                                                  | 漏掉会怎样                                                                           |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 根 `turbo.json` 的 `globalDependencies`                                                      | 新增的配置文件（oxlint / oxfmt / tsdown 配置等）逐条登记                                                                                                                                                                                  | 改配置不失效缓存，门禁全绿但产物是旧的                                               |
+| turbo 的 lint 缓存 key                                                                       | 需要含 lint / format 配置的 hash（ComfyUI 实证）；oxlint 自身很快，不必为它做额外缓存                                                                                                                                                     | 改了 `.oxlintrc.json` 但缓存命中，跑的是旧规则                                       |
+| `tooling/scripts/src/ci/prepush.ts` / `local-ci.ts` / `tooling/release/src/release/steps.ts` | 新增或改名门禁命令时三处同改                                                                                                                                                                                                              | 「表还在、命令没人跑」；发版电池里跑一条不存在的命令                                 |
+| `gate-wiring.test.ts` / `ci-workflow.test.ts`                                                | 跟随三表改动同步                                                                                                                                                                                                                          | 测试红（好的情况），或钉死关系失效（坏的情况）                                       |
+| `tooling/scripts/src/ci/check-pre-hooks.ts` 的 `CONSUMERS`                                   | **P0 已配置化**：名单搬进数据（commands 表或独立配置），之后新增消费者（如只跑 tsrs 的检查、仍跑 tsc 的 watch）只改数据                                                                                                                   | 生成物不产，检查跑在旧产物上                                                         |
+| `tooling/scripts/src/ci/check-turbo-cache.ts` 的推导                                         | server 构建产物路径变化时确认推导仍成立                                                                                                                                                                                                   | turbo `outputs` 与真实产出一致性失守，缓存命中时静默不产出                           |
+| `pnpm-workspace.yaml` 的 catalog                                                             | `tsrs` 进 catalog 并锁**精确版本**；需要的包逐一声明 devDeps（`hoist: false`）；`tsdown` / `oxlint` / `oxfmt` 同样精确锁；**P5c 的 TNB 走 overrides + catalog 双改**（把 `typescript` 解析到 TNB 发布包）；有构建脚本的包显式 allowBuilds | strict 模式下装不上；或范围版本悄悄漂移；或 TNB 只改了一半、部分包仍解析到 stock TS6 |
+| server 的 `tsBuildInfoFile`                                                                  | 切 tsrs 后分到独立路径（如 `node_modules/.cache/tsrs/`）                                                                                                                                                                                  | TS6 与 tsrs 的缓存文件互相覆盖，反复全量                                             |
+| `tooling/tsconfig/` 预设                                                                     | `baseUrl` 等 TS7 / tsrs 不接受的键在 P5-pre 清掉                                                                                                                                                                                          | 检查器在配置加载阶段就失败；oxlint type-aware 也开不了                               |
+| `pnpm walnut` 命令表（`tooling/scripts/src/lib/commands.ts`）                                | 新门禁以命令形式暴露                                                                                                                                                                                                                      | 人与 agent 找不到入口，只能记命令                                                    |
+| 根 `AGENTS.md` 与 `apps/docs/src/zh-CN/content/monorepo/` 的现状文档                         | 工具换代后更新「现在是什么样」                                                                                                                                                                                                            | 文档与代码漂移，且没有任何门禁能拦住                                                 |
+| `.github/workflows/`                                                                         | CI 里新增步骤要与 prepush 表口径一致                                                                                                                                                                                                      | 本地绿、CI 红，或反之                                                                |
+| 生成物 ignore 清单                                                                           | oxlint / oxfmt 的 ignore 要列全：构建产物、`packages/generated` 的 schema、admin 的组件声明、`env-local/`、lockfile                                                                                                                       | 生成物进报告，假红把真问题淹没                                                       |
 
 ## 7. 非目标
 

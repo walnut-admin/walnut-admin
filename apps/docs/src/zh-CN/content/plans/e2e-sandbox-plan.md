@@ -35,10 +35,10 @@
 
 ### 1.3 两条被判死的路线
 
-| 路线 | 判死证据 |
-|------|----------|
-| 用 `storageState` 复用登录态 | Playwright 的 `storageState({ indexedDB: true })` **恢复不了 IndexedDB 里的 AES `CryptoKey`**（Phase 0 gate 实测）。把坏状态灌进 context 会让应用卡在 splash（模块顶层 await 解密抛错、永不 mount）。结论：登录态逐条用例经 UI 重建 |
-| 直接复用 `deploy/docker-compose.yml` | 部署形态是 TCR 镜像 + 证书 + **不发布 DB 端口**；本地要把它参数化到面目全非，才等于自建一份。结论：自建 `apps/e2e/docker-compose.wsl.yml` 与 `apps/e2e/docker-compose.yml` 两份同源 compose |
+| 路线                                 | 判死证据                                                                                                                                                                                                                            |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 用 `storageState` 复用登录态         | Playwright 的 `storageState({ indexedDB: true })` **恢复不了 IndexedDB 里的 AES `CryptoKey`**（Phase 0 gate 实测）。把坏状态灌进 context 会让应用卡在 splash（模块顶层 await 解密抛错、永不 mount）。结论：登录态逐条用例经 UI 重建 |
+| 直接复用 `deploy/docker-compose.yml` | 部署形态是 TCR 镜像 + 证书 + **不发布 DB 端口**；本地要把它参数化到面目全非，才等于自建一份。结论：自建 `apps/e2e/docker-compose.wsl.yml` 与 `apps/e2e/docker-compose.yml` 两份同源 compose                                         |
 
 ### 1.4 封板（baseline）的定位
 
@@ -87,11 +87,11 @@ PR 的 quality 已经约 30 分钟，且 fork PR 没有 secrets。做法：**nig
 
 ## 3. 阶段总览
 
-| 阶段 | 内容 | 依赖 | 本地能否完整验证 | 状态 |
-|------|------|------|------------------|------|
-| 1 | 包与数据栈、设备生命周期用例、封板、命令表入口 | 无 | 能（WSL 常驻栈） | 已完成（2026-11-25） |
-| 2 | CI 接线、risk 矩阵补全、review 暂缓项 | 1 | **部分**：nightly 与 artifact 的行为要等 GitHub runner 首跑 | Phase 2 收尾（2026-11-26）：CI 工作流与 nightly artifact 口径已落地、risk 矩阵 U11–U16 已落地、review 的 P2 暂缓项全部关闭（P2-5 的永真断言与 `waitForTimeout` 已清零）；**未完成**：nightly 工作流首跑（需 GitHub runner，本地无法验证） |
-| 3 | 其余模块 spec、设备 profile 矩阵、部署后 smoke | 2 | **部分**：独立 sandbox 部署要主机 / 域名 / 证书 | **进行中**（2026-11-27）：模块 spec（菜单 / 角色 / 设置）、mobile device profile、**pages 页面可达链（E4）**与 **journey J1–J10（E5'：锁屏 / socket 强踢 / WebAuthn / 权限 / 角色 / 回收站 / MFA 强制绑定 TOTP）**已落地；i18n / 操作日志模块 spec 与 worker 账号池未做；部署后 smoke 按所有者决定挂起 |
+| 阶段 | 内容                                           | 依赖 | 本地能否完整验证                                            | 状态                                                                                                                                                                                                                                                                                                   |
+| ---- | ---------------------------------------------- | ---- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | 包与数据栈、设备生命周期用例、封板、命令表入口 | 无   | 能（WSL 常驻栈）                                            | 已完成（2026-11-25）                                                                                                                                                                                                                                                                                   |
+| 2    | CI 接线、risk 矩阵补全、review 暂缓项          | 1    | **部分**：nightly 与 artifact 的行为要等 GitHub runner 首跑 | Phase 2 收尾（2026-11-26）：CI 工作流与 nightly artifact 口径已落地、risk 矩阵 U11–U16 已落地、review 的 P2 暂缓项全部关闭（P2-5 的永真断言与 `waitForTimeout` 已清零）；**未完成**：nightly 工作流首跑（需 GitHub runner，本地无法验证）                                                              |
+| 3    | 其余模块 spec、设备 profile 矩阵、部署后 smoke | 2    | **部分**：独立 sandbox 部署要主机 / 域名 / 证书             | **进行中**（2026-11-27）：模块 spec（菜单 / 角色 / 设置）、mobile device profile、**pages 页面可达链（E4）**与 **journey J1–J10（E5'：锁屏 / socket 强踢 / WebAuthn / 权限 / 角色 / 回收站 / MFA 强制绑定 TOTP）**已落地；i18n / 操作日志模块 spec 与 worker 账号池未做；部署后 smoke 按所有者决定挂起 |
 
 ## 4. 通用纪律（每个实施 agent 必读）
 
@@ -204,14 +204,14 @@ pnpm --filter @walnut/e2e types:check
 
 标题带 `@risk` 标记；project / grep 的具体形态在实施时定，判据是「U11–U16 都真的被执行」（见完成判据，不接受被 grep 静默漏掉）。断言口径统一四类：**响应码**（contract 的 `packages/platform-any/contract/src/response-code.ts`）/ **URL**（`/not-allowed?type=…`）/ **DB 行** / **Redis 键**。
 
-| 编号 | 用例 | 断言面 |
-|------|------|--------|
-| U11 | IP 永久黑名单：把 realIp 写进永久名单后，请求被拒并跳转 | 响应码 40603（`NOT_ACCEPTABLE_IP_BLOCKED`）；URL `/not-allowed?type=ip`；永久名单住在 `app_setting` 的 `app.global.ipBlackList`（JSON 数组，见 `apps/server/libs/const/src/app/cache.ts`） |
-| U12 | 失败登录 5 次 → 临时拉黑 | 响应码按失败第 5 次之后的口径（实施时以服务端实际返回为准，别猜）；Redis 键 `risk:ip_blacklist:<ip>` 存在且带 TTL |
-| U13 | post-auth CAP 重武装 | 响应码 40111（`UNAUTHORIZED_BOT_VERIFY_FAILED`）在需要重验的请求上出现；CAP 对话框可见；验证通过后同一请求重放成功 |
-| U14 | MFA trusted 后免 user-device CAP | `user_device.trusted` 为 true 且 `trusted_expired_at` 在将来 ⇒ 该设备再登录不弹 user-device CAP（对照：未 trusted 的设备会弹） |
-| U15 | trust 过期 → CAP | 把 `user_device.trusted_expired_at` 回填到过去 ⇒ 下次登录重新要求 CAP；DB 行是唯一判据（不靠 UI 文案） |
-| U16 | 设备管理页（root） | 页面可达、列表含本条用例造的设备、操作（如 ban / lock）后的状态与 DB 行一致 |
+| 编号 | 用例                                                    | 断言面                                                                                                                                                                                     |
+| ---- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| U11  | IP 永久黑名单：把 realIp 写进永久名单后，请求被拒并跳转 | 响应码 40603（`NOT_ACCEPTABLE_IP_BLOCKED`）；URL `/not-allowed?type=ip`；永久名单住在 `app_setting` 的 `app.global.ipBlackList`（JSON 数组，见 `apps/server/libs/const/src/app/cache.ts`） |
+| U12  | 失败登录 5 次 → 临时拉黑                                | 响应码按失败第 5 次之后的口径（实施时以服务端实际返回为准，别猜）；Redis 键 `risk:ip_blacklist:<ip>` 存在且带 TTL                                                                          |
+| U13  | post-auth CAP 重武装                                    | 响应码 40111（`UNAUTHORIZED_BOT_VERIFY_FAILED`）在需要重验的请求上出现；CAP 对话框可见；验证通过后同一请求重放成功                                                                         |
+| U14  | MFA trusted 后免 user-device CAP                        | `user_device.trusted` 为 true 且 `trusted_expired_at` 在将来 ⇒ 该设备再登录不弹 user-device CAP（对照：未 trusted 的设备会弹）                                                             |
+| U15  | trust 过期 → CAP                                        | 把 `user_device.trusted_expired_at` 回填到过去 ⇒ 下次登录重新要求 CAP；DB 行是唯一判据（不靠 UI 文案）                                                                                     |
+| U16  | 设备管理页（root）                                      | 页面可达、列表含本条用例造的设备、操作（如 ban / lock）后的状态与 DB 行一致                                                                                                                |
 
 **逐 worker 账号**：并发用例不共用用户与设备 —— 每个 worker 一个账号，避免「上一条用例把设备 ban 了，下一条用例登不上」。账号池的形态在实施时定，但**必须在基线的 seed 里可重复构造**（否则 restore 之后账号就没了）。
 
@@ -265,15 +265,15 @@ pnpm walnut build:docs
 
 **risk 矩阵 U11–U16**：7 条用例落地，全部协议优先（U13 / U16 因「对话框可见」「页面操作」必须走 UI）：
 
-| 用例 | 文件 | 判据落点 |
-|------|------|----------|
-| U11 永久黑名单 | `apps/e2e/tests/risk/ip.spec.ts` | app_setting 行 + 40603 + `/not-allowed?type=ip`；移除后恢复 |
-| U12 失败登录临时拉黑 | 同上 | `risk:ip_blacklist:<归一 IP>` 存在 + TTL + 计数 = 5 + 第 6 次 40603 |
-| U13 CAP 重新武装（UI） | `apps/e2e/tests/risk/cap.spec.ts` | 40116 → cap-widget 可见 → 求解 → 重放 20000；post-auth 腿写 USER_DEVICE_UNTRUSTED handled 标记 |
-| U13b 40111（协议） | 同上 | 签名合法但非 cap.js 形态 → 40111；换真凭据后同一请求 20000 |
-| U14 MFA trusted | `apps/e2e/tests/risk/trust.spec.ts` | DB trusted + 未来过期；trusted 无因子/无标记，untrusted 有因子/有标记 |
-| U15 trust 过期 | 同上 | DB 行（trusted=true + 过期在过去）+ TRUST_EXPIRED 因子 + handled 标记；拨回将来后消失 |
-| U16 设备管理页 | `apps/e2e/tests/risk/device-admin.spec.ts` | 页面可达 + 搜索命中 + UI lock 后 `sys_device.locked=true` |
+| 用例                   | 文件                                       | 判据落点                                                                                       |
+| ---------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| U11 永久黑名单         | `apps/e2e/tests/risk/ip.spec.ts`           | app_setting 行 + 40603 + `/not-allowed?type=ip`；移除后恢复                                    |
+| U12 失败登录临时拉黑   | 同上                                       | `risk:ip_blacklist:<归一 IP>` 存在 + TTL + 计数 = 5 + 第 6 次 40603                            |
+| U13 CAP 重新武装（UI） | `apps/e2e/tests/risk/cap.spec.ts`          | 40116 → cap-widget 可见 → 求解 → 重放 20000；post-auth 腿写 USER_DEVICE_UNTRUSTED handled 标记 |
+| U13b 40111（协议）     | 同上                                       | 签名合法但非 cap.js 形态 → 40111；换真凭据后同一请求 20000                                     |
+| U14 MFA trusted        | `apps/e2e/tests/risk/trust.spec.ts`        | DB trusted + 未来过期；trusted 无因子/无标记，untrusted 有因子/有标记                          |
+| U15 trust 过期         | 同上                                       | DB 行（trusted=true + 过期在过去）+ TRUST_EXPIRED 因子 + handled 标记；拨回将来后消失          |
+| U16 设备管理页         | `apps/e2e/tests/risk/device-admin.spec.ts` | 页面可达 + 搜索命中 + UI lock 后 `sys_device.locked=true`                                      |
 
 **实测读数（本机 WSL 栈单次）**：全量 `pnpm walnut e2e` **20 例 / 229.4s**（改造前 13 例 / p50 ≈ 230s，无回退）；`pnpm walnut e2e:risk` **16 例 / 192.4s**（含 stack-setup）；`pnpm walnut e2e:network` **2/2 / 19.1s**。每条用例最核心的那一个断言都做过负对照（临时改坏 → 红 → 还原），逐条记录随 R2 提交的汇报给出。
 
@@ -353,27 +353,27 @@ pnpm walnut build:docs
 
 **模块 spec（`apps/e2e/tests/system/`，落 `smoke` project）**：
 
-| 模块 | 用例 | 核心判据落点 |
-|------|------|--------------|
-| 菜单 | 树形 / seed 权限串只读 → 新建 catalog+element → 改 permission → 列表 / 软删 | `menu/tree` 的 fullTree / treeWithoutTypeElement / menuActiveNamesOptions 形态；`/auth/permissions` 的 permissionStrings 随 permission 列变化；`AUTH:PERMISSIONS:*` 只在 permission 变化时清（F3 收窄，title-only 不清）；软删写 `sys_deleted` 快照 |
-| 角色 | list 行不带 menus/deptIds；详情端点带 `menus` / `deptIds` / `usersCount`；授权 A→B 整组替换；建号挂角色后 usersCount 同步 | 详情端点与 list 行的字段差；junction 整组替换；`usersCount` 的 junction 计数子查询 |
-| 角色（权限生效） | 非 root 用户真实 OPAQUE 登录 → 绑定 TOTP → `/auth/permissions` 初始 A → 角色改授 B → 缓存清空 + 权限串换成 B → 用户换角色 → 权限串换成 C | `AUTH:PERMISSIONS:<userId>:*` 被 `delPermissionsForUser` 清；`/auth/permissions` 按实时 `sys_user_role` 重算（P1-18 / P2-16） |
-| 设置 | public / list 过滤 / create / read / update；已知 key 的 private 自动刷新；`cache/refresh` 仍可用 | 写路径自带 `extractAppSettingIntoCache`（不调手动 refresh，`/app/setting/private` 立即读到新值）；显式 refresh 端点返回 true |
+| 模块             | 用例                                                                                                                                     | 核心判据落点                                                                                                                                                                                                                                        |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 菜单             | 树形 / seed 权限串只读 → 新建 catalog+element → 改 permission → 列表 / 软删                                                              | `menu/tree` 的 fullTree / treeWithoutTypeElement / menuActiveNamesOptions 形态；`/auth/permissions` 的 permissionStrings 随 permission 列变化；`AUTH:PERMISSIONS:*` 只在 permission 变化时清（F3 收窄，title-only 不清）；软删写 `sys_deleted` 快照 |
+| 角色             | list 行不带 menus/deptIds；详情端点带 `menus` / `deptIds` / `usersCount`；授权 A→B 整组替换；建号挂角色后 usersCount 同步                | 详情端点与 list 行的字段差；junction 整组替换；`usersCount` 的 junction 计数子查询                                                                                                                                                                  |
+| 角色（权限生效） | 非 root 用户真实 OPAQUE 登录 → 绑定 TOTP → `/auth/permissions` 初始 A → 角色改授 B → 缓存清空 + 权限串换成 B → 用户换角色 → 权限串换成 C | `AUTH:PERMISSIONS:<userId>:*` 被 `delPermissionsForUser` 清；`/auth/permissions` 按实时 `sys_user_role` 重算（P1-18 / P2-16）                                                                                                                       |
+| 设置             | public / list 过滤 / create / read / update；已知 key 的 private 自动刷新；`cache/refresh` 仍可用                                        | 写路径自带 `extractAppSettingIntoCache`（不调手动 refresh，`/app/setting/private` 立即读到新值）；显式 refresh 端点返回 true                                                                                                                        |
 
 **auth 面矩阵（`apps/e2e/tests/risk/auth-matrix.spec.ts`，`@risk`）**：
 
-| 格 | 覆盖来源 |
-|----|----------|
-| 新设备 + MFA 未绑定（`mfa_setup=false`） | R4 M1：登录成功但受保护端点 40114；无 totp 行、设备行 trusted=false |
-| 新设备 + MFA 已绑定 + 本设备未验证 | R4 M2：40115 → TOTP verify(trusted=false) → 20000 + DB 行 trusted=false |
-| 新设备 + TOTP trusted=true | R2 U14 |
-| trusted 但过期 | R2 U15 |
-| 未 trusted（trusted=false 对照） | R2 U14 的对照臂 |
-| 备用码（恢复码） | R4 M3：bind 返回 10 枚 → 新设备用备用码 verify → 20000；消费后密文数组 10→9；重放 40000 且不再消费 |
-| TOTP 解绑 / 重绑 | R4 M4：unbind 删 `sys_user_mfa` 行；同设备重绑拿到新的一批 10 枚备用码 |
-| 多设备在线 / 踢下线 | R4 M5：device/list 同时可见两台；force-quit B → B 的旧 AT 40101、A 仍 20000；B 的 RT 现役行 0、会话键空 |
-| 主动登出 | R4 M6：signout → 旧 AT 40101；RT 现役行 0、会话键空 |
-| mobile（Pixel 7）响应式 | R4 `tests/mobile/layout.spec.ts`：设备描述符生效（navigator UA 含 Mobile/Android）、登录页无横向溢出、设备真实登记 |
+| 格                                       | 覆盖来源                                                                                                           |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 新设备 + MFA 未绑定（`mfa_setup=false`） | R4 M1：登录成功但受保护端点 40114；无 totp 行、设备行 trusted=false                                                |
+| 新设备 + MFA 已绑定 + 本设备未验证       | R4 M2：40115 → TOTP verify(trusted=false) → 20000 + DB 行 trusted=false                                            |
+| 新设备 + TOTP trusted=true               | R2 U14                                                                                                             |
+| trusted 但过期                           | R2 U15                                                                                                             |
+| 未 trusted（trusted=false 对照）         | R2 U14 的对照臂                                                                                                    |
+| 备用码（恢复码）                         | R4 M3：bind 返回 10 枚 → 新设备用备用码 verify → 20000；消费后密文数组 10→9；重放 40000 且不再消费                 |
+| TOTP 解绑 / 重绑                         | R4 M4：unbind 删 `sys_user_mfa` 行；同设备重绑拿到新的一批 10 枚备用码                                             |
+| 多设备在线 / 踢下线                      | R4 M5：device/list 同时可见两台；force-quit B → B 的旧 AT 40101、A 仍 20000；B 的 RT 现役行 0、会话键空            |
+| 主动登出                                 | R4 M6：signout → 旧 AT 40101；RT 现役行 0、会话键空                                                                |
+| mobile（Pixel 7）响应式                  | R4 `tests/mobile/layout.spec.ts`：设备描述符生效（navigator UA 含 Mobile/Android）、登录页无横向溢出、设备真实登记 |
 
 **非 root 用户怎么来的**：`POST /system/user` 不带口令，`/auth/opaque/user/register/*` 又要求
 已登录（鸡生蛋）。`apps/e2e/lib/account-fixtures.ts` 先建号，再用 root 调**真实管理端端点**

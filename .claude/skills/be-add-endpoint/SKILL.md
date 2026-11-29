@@ -13,6 +13,7 @@ paths:
 ### 1. 装饰器顺序（严格，ESLint 强制）
 
 方法装饰器从上到下：
+
 1. HTTP 方法（`@Get` / `@Post` / `@Put` / `@Patch` / `@Delete`）
 2. `@HttpCode(HttpStatus.OK)`
 3. `@WalnutAdminDecoratorHasPermission(Permissions.XXX)`
@@ -25,6 +26,7 @@ paths:
 10. 功能装饰器（`@WalnutAdminDecoratorOperateLog` 等）
 
 参数装饰器从左到右：
+
 1. `@WalnutAdminDecoratorUser()`
 2. `@WalnutAdminDecoratorDeviceId()`
 3. `@WalnutTxSession()`

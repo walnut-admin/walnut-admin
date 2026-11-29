@@ -21,6 +21,7 @@ packages/config/eslint/
 ```
 
 **核心理念**：
+
 - ESLint 插件放在 config 包的 `dependencies`（不是 `peerDependencies`）
 - `eslint` 本身是 `peerDependency`（避免多版本共存）
 - 消费者只需 `extends` 即可，零配置
@@ -29,31 +30,31 @@ packages/config/eslint/
 
 ```js
 // apps/admin/eslint.config.mjs
-import vueConfig from "@repo/eslint-config/vue";
+import vueConfig from '@repo/eslint-config/vue'
 
 export default [
   ...vueConfig,
   // 项目特有的规则覆盖
   {
     rules: {
-      "vue/multi-word-component-names": "off",
+      'vue/multi-word-component-names': 'off',
     },
   },
-];
+]
 ```
 
 ```js
 // apps/server/eslint.config.mjs
-import nestConfig from "@repo/eslint-config/nest";
+import nestConfig from '@repo/eslint-config/nest'
 
 export default [
   ...nestConfig,
   {
     rules: {
-      "@typescript-eslint/no-extraneous-class": "off", // NestJS DI 需要 class
+      '@typescript-eslint/no-extraneous-class': 'off', // NestJS DI 需要 class
     },
   },
-];
+]
 ```
 
 > **Walnut Admin 的现状差异**：当前使用的是 root `eslint.config.mjs` 统一配置，不是共享 config 包。对于当前规模（4 packages + 2 apps），root 统一配置完全够用。提取成 config 包的主要收益在于**版本控制**和**外部消费**，暂无必要。
@@ -75,41 +76,41 @@ export default [
 // 旧 (.eslintrc.cjs) — 不再推荐
 module.exports = {
   root: true,
-  extends: ["@vue/typescript/recommended", "prettier"],
-  rules: { "no-console": "warn" },
-};
+  extends: ['@vue/typescript/recommended', 'prettier'],
+  rules: { 'no-console': 'warn' },
+}
 ```
 
 ```js
 // 新 (eslint.config.mjs) — 推荐
-import vueTsConfig from "@vue/eslint-config-typescript";
-import prettierConfig from "eslint-config-prettier";
+import vueTsConfig from '@vue/eslint-config-typescript'
+import prettierConfig from 'eslint-config-prettier'
 
 export default [
   {
     // global ignores（替代 .eslintignore）
-    ignores: ["**/dist/**", "**/node_modules/**", "**/.turbo/**"],
+    ignores: ['**/dist/**', '**/node_modules/**', '**/.turbo/**'],
   },
   ...vueTsConfig(),
   prettierConfig, // 必须放最后，覆盖格式规则
   {
     rules: {
-      "no-console": "warn",
+      'no-console': 'warn',
     },
   },
-];
+]
 ```
 
 ### 2.3 Flat Config 的核心概念
 
-| 旧概念 | 新概念 | 说明 |
-|--------|--------|------|
-| `.eslintrc.*` | `eslint.config.mjs` | 唯一入口 |
-| `.eslintignore` | `ignores` key in config | 全局忽略放第一个 config object |
-| `extends` | spread `...` | 直接展开共享 config 数组 |
-| `parserOptions` | `languageOptions.parser` | 换层级了 |
-| `env` | `globals` from npm | `import { browser } from "globals"` |
-| `plugins` | 直接 import 再放进 `plugins` | 不再需要字符串引用 |
+| 旧概念          | 新概念                       | 说明                                |
+| --------------- | ---------------------------- | ----------------------------------- |
+| `.eslintrc.*`   | `eslint.config.mjs`          | 唯一入口                            |
+| `.eslintignore` | `ignores` key in config      | 全局忽略放第一个 config object      |
+| `extends`       | spread `...`                 | 直接展开共享 config 数组            |
+| `parserOptions` | `languageOptions.parser`     | 换层级了                            |
+| `env`           | `globals` from npm           | `import { browser } from "globals"` |
+| `plugins`       | 直接 import 再放进 `plugins` | 不再需要字符串引用                  |
 
 ### 2.4 渐进迁移策略
 
@@ -125,6 +126,7 @@ export default [
 ### 3.1 为什么 ESLint 慢
 
 大型 monorepo 中 `eslint .` 跑完全仓库可能需要 30-60 秒。瓶颈在于：
+
 - 插件多（TypeScript parser、Vue parser、import rules 等）
 - 规则多（几百条规则逐一检查）
 - 文件多
@@ -142,11 +144,13 @@ pnpm oxlint --fix
 ```
 
 **优势**：
+
 - 速度：50-100 倍于 ESLint
 - 零配置开箱即用：默认规则集覆盖大多数字段
 - 与 ESLint 互补：oxlint 扫常见错误（快），ESLint 扫类型感知规则（慢但深）
 
 **局限性**（2025-2026）：
+
 - 不支持 Vue SFC（`.vue` 文件）——这对 Walnut Admin 是 blocker
 - 不支持自定义插件
 - 规则集不完整（但快速增长中）
@@ -155,13 +159,13 @@ pnpm oxlint --fix
 
 [biome](https://biomejs.dev/) 同时替代 ESLint + Prettier：
 
-| 功能 | biome | ESLint + Prettier |
-|------|-------|-------------------|
-| Lint | ✅ ~200 条规则 | ✅ 300+ 条 + 插件生态 |
-| Format | ✅ 97% Prettier 兼容 | ✅ Prettier |
-| 速度 | 极快（Rust） | 慢（JS） |
-| Vue SFC 支持 | ❌ 不支持 | ✅ 支持 |
-| 自定义规则 | ❌ 不支持 | ✅ 支持 |
+| 功能         | biome                | ESLint + Prettier     |
+| ------------ | -------------------- | --------------------- |
+| Lint         | ✅ ~200 条规则       | ✅ 300+ 条 + 插件生态 |
+| Format       | ✅ 97% Prettier 兼容 | ✅ Prettier           |
+| 速度         | 极快（Rust）         | 慢（JS）              |
+| Vue SFC 支持 | ❌ 不支持            | ✅ 支持               |
+| 自定义规则   | ❌ 不支持            | ✅ 支持               |
 
 ### 3.4 决策框架
 
@@ -190,11 +194,11 @@ pnpm oxlint --fix
 {
   "scripts": {
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
   },
   "devDependencies": {
-    "prettier": "catalog:"
-  }
+    "prettier": "catalog:",
+  },
 }
 ```
 
@@ -205,7 +209,7 @@ pnpm oxlint --fix
   "singleQuote": false,
   "trailingComma": "all",
   "printWidth": 100,
-  "tabWidth": 2
+  "tabWidth": 2,
 }
 ```
 
@@ -223,12 +227,12 @@ pnpm-lock.yaml
 
 ```js
 // eslint.config.mjs
-import prettierConfig from "eslint-config-prettier";
+import prettierConfig from 'eslint-config-prettier'
 
 export default [
   // ... 所有其他 config
   prettierConfig, // ← 必须放最后，覆盖所有格式相关规则
-];
+]
 ```
 
 **为什么放最后？** — flat config 中后面的规则覆盖前面的。`eslint-config-prettier` 的作用是把所有与 Prettier 冲突的 ESLint 规则关掉。
@@ -254,24 +258,19 @@ pnpm lint-staged
 // root package.json
 {
   "lint-staged": {
-    "*.{ts,vue,js,mjs,cjs}": [
-      "prettier --write",
-      "eslint --fix --no-warn-ignored"
-    ],
-    "*.{json,md,yaml,css}": [
-      "prettier --write"
-    ]
-  }
+    "*.{ts,vue,js,mjs,cjs}": ["prettier --write", "eslint --fix --no-warn-ignored"],
+    "*.{json,md,yaml,css}": ["prettier --write"],
+  },
 }
 ```
 
 ### 5.2 pre-commit vs pre-push
 
-| 钩子 | 应该做什么 | 不应该做什么 |
-|------|-----------|-------------|
-| `pre-commit` | prettier + eslint on staged files (秒级) | `tsc --noEmit`（太慢） |
-| `pre-push` | `tsc --noEmit` on changed packages（十秒级） | 完整 test suite（分钟级） |
-| CI | 完整 test suite + build | — |
+| 钩子         | 应该做什么                                   | 不应该做什么              |
+| ------------ | -------------------------------------------- | ------------------------- |
+| `pre-commit` | prettier + eslint on staged files (秒级)     | `tsc --noEmit`（太慢）    |
+| `pre-push`   | `tsc --noEmit` on changed packages（十秒级） | 完整 test suite（分钟级） |
+| CI           | 完整 test suite + build                      | —                         |
 
 ### 5.3 Commitlint：规范 commit message
 
@@ -287,28 +286,28 @@ pnpm commitlint --edit $1
 ```js
 // commitlint.config.mjs
 export default {
-  extends: ["@commitlint/config-conventional"],
+  extends: ['@commitlint/config-conventional'],
   rules: {
-    "type-enum": [
+    'type-enum': [
       2,
-      "always",
+      'always',
       [
-        "feat",     // 新功能
-        "fix",      // 修 bug
-        "docs",     // 文档
-        "style",    // 格式
-        "refactor", // 重构
-        "perf",     // 性能
-        "test",     // 测试
-        "chore",    // 杂项
-        "ci",       // CI/CD
-        "build",    // 构建系统
+        'feat', // 新功能
+        'fix', // 修 bug
+        'docs', // 文档
+        'style', // 格式
+        'refactor', // 重构
+        'perf', // 性能
+        'test', // 测试
+        'chore', // 杂项
+        'ci', // CI/CD
+        'build', // 构建系统
       ],
     ],
-    "subject-case": [2, "always", "lower-case"],
-    "header-max-length": [2, "always", 100],
+    'subject-case': [2, 'always', 'lower-case'],
+    'header-max-length': [2, 'always', 100],
   },
-};
+}
 ```
 
 **为什么重要**：Conventional Commits 是 Changesets 自动生成 changelog 的基础——commit message 规范了，changelog 才能不靠人工手写。
@@ -332,19 +331,20 @@ pnpm add -D syncpack
 ```js
 // .syncpackrc.js
 export default {
-  dev: true,               // 只检查 devDependencies
-  filter: ".",              // 所有 workspace 包
-  indent: "  ",
-  peer: false,              // 不检查 peerDependencies
-  prod: true,               // 也检查 dependencies
-  semverRange: "^",         // 统一 semver range
-  sortAz: [                 // 按字母序排列
-    "dependencies",
-    "devDependencies",
-    "peerDependencies",
+  dev: true, // 只检查 devDependencies
+  filter: '.', // 所有 workspace 包
+  indent: '  ',
+  peer: false, // 不检查 peerDependencies
+  prod: true, // 也检查 dependencies
+  semverRange: '^', // 统一 semver range
+  sortAz: [
+    // 按字母序排列
+    'dependencies',
+    'devDependencies',
+    'peerDependencies',
   ],
-  source: ["package.json", "packages/*/package.json", "apps/*/package.json"],
-};
+  source: ['package.json', 'packages/*/package.json', 'apps/*/package.json'],
+}
 ```
 
 ```jsonc
@@ -352,8 +352,8 @@ export default {
 {
   "scripts": {
     "syncpack:check": "syncpack list-mismatches",
-    "syncpack:fix": "syncpack fix-mismatches"
-  }
+    "syncpack:fix": "syncpack fix-mismatches",
+  },
 }
 ```
 
@@ -377,13 +377,13 @@ pnpm add -D knip
     "packages/*": {},
     "apps/*": {
       "entry": ["src/main.ts", "src/main.tsx", "src/App.vue"],
-      "project": ["**/*.{ts,vue,js}"]
-    }
+      "project": ["**/*.{ts,vue,js}"],
+    },
   },
   "ignoreDependencies": [
     // 一些构建工具虽然没有直接 import，但确实是需要的
-    "@walnut/eslint-config"
-  ]
+    "@walnut/eslint-config",
+  ],
 }
 ```
 
@@ -391,8 +391,8 @@ pnpm add -D knip
 {
   "scripts": {
     "knip": "knip",
-    "knip:fix": "knip --fix"
-  }
+    "knip:fix": "knip --fix",
+  },
 }
 ```
 
@@ -444,24 +444,24 @@ Layer 4: CI 门禁（PR → main）
 
 ```yaml
 # GitHub Actions 关键步骤（详见 03-ci-cd-pipeline.md）
-- run: pnpm format:check           # 30s — 最快，先抓
-- run: pnpm lint                    # 60s — 第二快
-- run: pnpm typecheck               # 90s — 中等
-- run: pnpm test                    # 120s — 最慢
-- run: pnpm syncpack:check          # 10s — 轻量检查
+- run: pnpm format:check # 30s — 最快，先抓
+- run: pnpm lint # 60s — 第二快
+- run: pnpm typecheck # 90s — 中等
+- run: pnpm test # 120s — 最慢
+- run: pnpm syncpack:check # 10s — 轻量检查
 ```
 
 ---
 
 ## 9. 与 Walnut Admin 的映射
 
-| 本文建议 | Walnut Admin 现状 | 差距 |
-|---------|-------------------|------|
-| Flat config | ✅ `eslint.config.mjs` | 已迁移 |
-| 共享 config 包 | ❌ root 统一配置，未提取包 | 当前规模够用，暂不需要 |
-| Prettier 根目录统一 | ✅ root .prettierrc | 已做 |
-| Husky + lint-staged | ❓ 待确认 | 检查 `.husky/` 目录 |
-| commitlint | ❓ 待确认 | 配合 Changesets 推荐加上 |
-| oxlint / biome | ❌ 未使用 | Vue SFC 是 blocker — oxlint 不支持 |
-| syncpack | ❌ 未使用 | catalog strict 已覆盖大部分场景 |
-| Knip | ❌ 未使用 | 可在重构完成后跑一次做存量清理 |
+| 本文建议            | Walnut Admin 现状          | 差距                               |
+| ------------------- | -------------------------- | ---------------------------------- |
+| Flat config         | ✅ `eslint.config.mjs`     | 已迁移                             |
+| 共享 config 包      | ❌ root 统一配置，未提取包 | 当前规模够用，暂不需要             |
+| Prettier 根目录统一 | ✅ root .prettierrc        | 已做                               |
+| Husky + lint-staged | ❓ 待确认                  | 检查 `.husky/` 目录                |
+| commitlint          | ❓ 待确认                  | 配合 Changesets 推荐加上           |
+| oxlint / biome      | ❌ 未使用                  | Vue SFC 是 blocker — oxlint 不支持 |
+| syncpack            | ❌ 未使用                  | catalog strict 已覆盖大部分场景    |
+| Knip                | ❌ 未使用                  | 可在重构完成后跑一次做存量清理     |

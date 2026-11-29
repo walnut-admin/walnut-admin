@@ -7,6 +7,7 @@
 :::
 
 ## Usage
+
 ```vue
 <script lang="ts" setup>
 import type { Recordable } from 'easy-fns-ts'
@@ -25,9 +26,7 @@ const state = reactive<Recordable>({})
 
     <n-list>
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Basic Usage
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Basic Usage </WTitle>
 
         <WDatePicker v-model:value="state.color1" />
       </n-list-item>
@@ -35,18 +34,22 @@ const state = reactive<Recordable>({})
   </WDemoCard>
 </template>
 ```
+
 ## Props
 
-| 名称 | 类型 | 默认值 | 说明 |
-| ---- | ---- | ------ | ---- |
-| （继承自naive-ui DatePickerProps） | - | - | 支持naive-ui原生日期选择器所有属性 |
-| （继承自naive-ui DatePickerProps） | - | - | 支持naive-ui原生日期选择器所有属性 |
+| 名称                               | 类型 | 默认值 | 说明                               |
+| ---------------------------------- | ---- | ------ | ---------------------------------- |
+| （继承自naive-ui DatePickerProps） | -    | -      | 支持naive-ui原生日期选择器所有属性 |
+| （继承自naive-ui DatePickerProps） | -    | -      | 支持naive-ui原生日期选择器所有属性 |
 
 ## Type
 
 ```ts
 import type { DatePickerProps } from 'naive-ui'
 
-export interface ICompUIDatePickerProps extends /* @vue-ignore */ DatePickerProps { }
+export interface ICompUIDatePickerProps extends /* @vue-ignore */ DatePickerProps {}
 ```
+
+```
+
 ```

@@ -2,11 +2,11 @@
 
 > 浏览器 API + Vue composables + Pinia store 工厂 —— 前端唯一允许直接碰 DOM / Web Crypto / IndexedDB 的共享包。
 
-| | |
-|---|---|
-| 目录 | `packages/platform-web/client` |
-| 平台 / 运行时 | `platform: web` · `type: client` · `runtime: dom` + `web-crypto` + `vue`（`package.json` 的 `walnut` 块） |
-| 消费方式 | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 任务显式声明空 `outputs`） |
+|               |                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-web/client`                                                                                                  |
+| 平台 / 运行时 | `platform: web` · `type: client` · `runtime: dom` + `web-crypto` + `vue`（`package.json` 的 `walnut` 块）                       |
+| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 任务显式声明空 `outputs`） |
 
 ## 它是什么
 
@@ -23,25 +23,25 @@
 
 ## 导出面
 
-| 入口 | 指向 | 内容 |
-|---|---|---|
-| `./*` | `src/*.ts` | 逐文件子路径 —— **这就是本包的公共面**：`@walnut/client/browser/cookie`、`@walnut/client/persistent/storage/sync` … |
-| `./types/*` | `src/types/*.d.ts` | 纯类型子路径（`types/vue-ref`、`types/vue-object-key`） |
+| 入口        | 指向               | 内容                                                                                                                |
+| ----------- | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `./*`       | `src/*.ts`         | 逐文件子路径 —— **这就是本包的公共面**：`@walnut/client/browser/cookie`、`@walnut/client/persistent/storage/sync` … |
+| `./types/*` | `src/types/*.d.ts` | 纯类型子路径（`types/vue-ref`、`types/vue-object-key`）                                                             |
 
 **没有桶入口**（`.`）：2026-11 批次 4 删掉了 `src/index.ts`（决策 D8、ADR 0013 修订）。
 判据不是「桶本身好或不好」，而是「有没有真实消费者」—— 那个 barrel 的 54 个导出在全仓的
 裸包名 import 站点是 **0**（admin 一律走子路径），所以它不构成公共面，只是一个会误导
 `knip` 的「假入口」。子路径才是有消费者的那一面：
 
-| 分组 | 代表导出（经子路径取） |
-|---|---|
-| `browser/cookie` | `Cookie` 类 + `getCookie` / `setCookie` / `removeCookie` |
-| `browser/crypto/**` | `aesGcmEncrypt` / `aesGcmDecrypt`、`generateAes256Key`、`generateRsaOaepKeyPair`、`deriveApiSignKey`、`hmacSha256`、`importRsaPublicKey`、`importAesKeyFromRaw` / `exportAesKeyToRaw` |
-| `browser/file/**` | `base64ToBlob` / `blobToBase64` / `imgUrlToBase64`、`downloadByBlob` / `downloadByBase64` / `downloadByUrl` / `downloadByOnlineUrl` |
-| `browser/shared` + `browser/window/base64` | `detectDeviceType`、`getBoolean`、`getFunctionBoolean`、`getCPUCoreCount`、`getMemoryGB`、`getGPUArchitecture`、`getIsInIncognitoMode`、`isInSetup`、`getDefaultSlotText`、`watob` / `wbtoa` |
-| `hooks/**` | `useState`、`useProps`（+ 类型 `IHooksUseProps`）、`useContext`、`localRefreshFlag` / `toggleLocalRefreshFlag`、vueuse 薄封装（`useSharedBattery` / `useSharedNetwork` / `useWindowResize` …）、`useBlob`、`useLinkTag`、`useGlobalAsyncComponent` |
-| `persistent/**` | `enhancedAesGcmLocalStorage`、`enhancedBase64LocalStorage`、`getStorageIdbKey`、`removeStorageItemsContaining` |
-| `store/createWalnutStore` | `createWalnutStore` |
+| 分组                                       | 代表导出（经子路径取）                                                                                                                                                                                                                             |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `browser/cookie`                           | `Cookie` 类 + `getCookie` / `setCookie` / `removeCookie`                                                                                                                                                                                           |
+| `browser/crypto/**`                        | `aesGcmEncrypt` / `aesGcmDecrypt`、`generateAes256Key`、`generateRsaOaepKeyPair`、`deriveApiSignKey`、`hmacSha256`、`importRsaPublicKey`、`importAesKeyFromRaw` / `exportAesKeyToRaw`                                                              |
+| `browser/file/**`                          | `base64ToBlob` / `blobToBase64` / `imgUrlToBase64`、`downloadByBlob` / `downloadByBase64` / `downloadByUrl` / `downloadByOnlineUrl`                                                                                                                |
+| `browser/shared` + `browser/window/base64` | `detectDeviceType`、`getBoolean`、`getFunctionBoolean`、`getCPUCoreCount`、`getMemoryGB`、`getGPUArchitecture`、`getIsInIncognitoMode`、`isInSetup`、`getDefaultSlotText`、`watob` / `wbtoa`                                                       |
+| `hooks/**`                                 | `useState`、`useProps`（+ 类型 `IHooksUseProps`）、`useContext`、`localRefreshFlag` / `toggleLocalRefreshFlag`、vueuse 薄封装（`useSharedBattery` / `useSharedNetwork` / `useWindowResize` …）、`useBlob`、`useLinkTag`、`useGlobalAsyncComponent` |
+| `persistent/**`                            | `enhancedAesGcmLocalStorage`、`enhancedBase64LocalStorage`、`getStorageIdbKey`、`removeStorageItemsContaining`                                                                                                                                     |
+| `store/createWalnutStore`                  | `createWalnutStore`                                                                                                                                                                                                                                |
 
 ## 怎么用
 

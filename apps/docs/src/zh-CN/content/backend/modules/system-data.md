@@ -37,12 +37,12 @@ task / health）。前两者是业务表的旁路数据，后者是它们与整�
 
 配套方法：
 
-| 方法 | 行为 |
-|---|---|
-| `deleteSoftById` | 单行快照 + 硬删 |
-| `deleteSoftByIdMany` | 逐 id 串行执行（事务内不并发） |
-| `deleteSoftManyByCondition` | 先 `find({ where })`，再逐行 `deleteSoftById`；命中 0 行回 `[]` |
-| `deleteRealById` / `deleteRealByIdMany` | 只硬删，不写快照 |
+| 方法                                    | 行为                                                            |
+| --------------------------------------- | --------------------------------------------------------------- |
+| `deleteSoftById`                        | 单行快照 + 硬删                                                 |
+| `deleteSoftByIdMany`                    | 逐 id 串行执行（事务内不并发）                                  |
+| `deleteSoftManyByCondition`             | 先 `find({ where })`，再逐行 `deleteSoftById`；命中 0 行回 `[]` |
+| `deleteRealById` / `deleteRealByIdMany` | 只硬删，不写快照                                                |
 
 ### 1.2 恢复注册表（登记制）
 
@@ -77,26 +77,26 @@ PG 有强 schema，快照 jsonb 不能像 Mongo 一样 `db.model(modelName)` 动
 
 ### 1.3 recover 与 recoverMine 的差异
 
-| 维度 | `POST /system/deleted/recover` | `POST /system/deleted/me/recover` |
-|---|---|---|
-| 权限点 | `system:deleted:recover` | `system:deleted:recover:mine`（2026-10-28 接线，P3-21） |
-| 角色 | `@HasRole([root, developer, admin], OR)` | 无 |
-| 定位 | 按 `id` 读快照，再比对 `deletedId`；不匹配 → 40000 `recoverFail` | 按 `(id, deletedId)` 双键 `findOne`；命中不了 → 40401 |
-| 属主 | 不校验 | `deleted.deletedBy !== userId` → 40000 |
-| 操作日志 | 挂 `@WalnutAdminDecoratorOperateLog`（DELETED_RECOVER） | 不挂 |
+| 维度     | `POST /system/deleted/recover`                                   | `POST /system/deleted/me/recover`                       |
+| -------- | ---------------------------------------------------------------- | ------------------------------------------------------- |
+| 权限点   | `system:deleted:recover`                                         | `system:deleted:recover:mine`（2026-10-28 接线，P3-21） |
+| 角色     | `@HasRole([root, developer, admin], OR)`                         | 无                                                      |
+| 定位     | 按 `id` 读快照，再比对 `deletedId`；不匹配 → 40000 `recoverFail` | 按 `(id, deletedId)` 双键 `findOne`；命中不了 → 40401   |
+| 属主     | 不校验                                                           | `deleted.deletedBy !== userId` → 40000                  |
+| 操作日志 | 挂 `@WalnutAdminDecoratorOperateLog`（DELETED_RECOVER）          | 不挂                                                    |
 
 两者最终都调 `recoverSnapshot`：注册表路由 → 原表 insert → 删除 `sys_deleted` 行。
 管理端恢复日志与 `sys_deleted` 行的 `log_operate_id` 回填是两条独立旁路（§2.1）。
 
 ### 1.4 级联语义
 
-| 删除动作 | 同事务内的附加动作 | 恢复时的行为 |
-|---|---|---|
-| `DELETE /system/menu/:id?_cascade=1` | `title` 非空时按 `title` 作为 locale `key` 软删该菜单的全部翻译行（`SysLocaleService.deleteByKey`）；子菜单不删（`pid` FK RESTRICT，撞 23503 → 40000） | 恢复菜单行时按同 `title` 重放 locale 快照（P2-23，2026-10-29）；角色授权仍不恢复（P2-18） |
-| `DELETE /system/dict/type/:id` | 先按 `type_id` 逐行软删 dictData（各落一条 `SYS_DICT_DATA` 快照），再快照 + 硬删 type 行（P2-8 已修） | 恢复 type 行时按 `typeId` 联动重放 data 快照，再按各自 `label` 重放 locale（P2-23）；不必手工逐条恢复 data |
-| `DELETE /system/dict/data/:id` / `deleteMany` | 按 `label` 作为 locale `key` 软删翻译行，并触发 locale 缓存全量刷新 | 恢复 data 行时按同 `label` 重放 locale 快照（P2-23） |
-| `DELETE /system/user/:id` | 主行删除前先给 identity / preference / user_device / mfa / lock / oauth 六表逐行落快照（P2-18/P2-22）；`sys_user_role` 不落快照，其余外围行随后由 FK CASCADE 硬删 | 主行 + 六表外围快照联动恢复；`roles_list` 仍为空（P2-18 junction 面维持登记） |
-| 设备行删除（`deleteNonMonitorUserDevice`，cron 路径） | `sys_user_device` 由 device_id FK CASCADE；设备行是硬删、不写快照 | 不走回收站 |
+| 删除动作                                              | 同事务内的附加动作                                                                                                                                                | 恢复时的行为                                                                                               |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `DELETE /system/menu/:id?_cascade=1`                  | `title` 非空时按 `title` 作为 locale `key` 软删该菜单的全部翻译行（`SysLocaleService.deleteByKey`）；子菜单不删（`pid` FK RESTRICT，撞 23503 → 40000）            | 恢复菜单行时按同 `title` 重放 locale 快照（P2-23，2026-10-29）；角色授权仍不恢复（P2-18）                  |
+| `DELETE /system/dict/type/:id`                        | 先按 `type_id` 逐行软删 dictData（各落一条 `SYS_DICT_DATA` 快照），再快照 + 硬删 type 行（P2-8 已修）                                                             | 恢复 type 行时按 `typeId` 联动重放 data 快照，再按各自 `label` 重放 locale（P2-23）；不必手工逐条恢复 data |
+| `DELETE /system/dict/data/:id` / `deleteMany`         | 按 `label` 作为 locale `key` 软删翻译行，并触发 locale 缓存全量刷新                                                                                               | 恢复 data 行时按同 `label` 重放 locale 快照（P2-23）                                                       |
+| `DELETE /system/user/:id`                             | 主行删除前先给 identity / preference / user_device / mfa / lock / oauth 六表逐行落快照（P2-18/P2-22）；`sys_user_role` 不落快照，其余外围行随后由 FK CASCADE 硬删 | 主行 + 六表外围快照联动恢复；`roles_list` 仍为空（P2-18 junction 面维持登记）                              |
+| 设备行删除（`deleteNonMonitorUserDevice`，cron 路径） | `sys_user_device` 由 device_id FK CASCADE；设备行是硬删、不写快照                                                                                                 | 不走回收站                                                                                                 |
 
 结论：**回收站对主行 + 已落快照的关联行负责**。P2-8 解决「dictData 被 DB CASCADE 静默
 清掉」，P2-22/P2-23 补齐恢复侧联动（用户外围六表、menu/dictData/dictType 的 locale 与
@@ -186,11 +186,11 @@ dictData 快照）；junction（`sys_user_role` / `sys_role_menu`）与设备行
 文档与代码里写 `AUTH:PERMISSIONS` 等是**逻辑键**，Redis 里实际是
 `WALNUT_CACHE_AUTH:PERMISSIONS:...`。
 
-| 通道 | 入口 | 键形态 | 失效方式 |
-|---|---|---|---|
-| 装饰器响应缓存 | `@WalnutAdminDecoratorCache({ key, ttl? })` + `WalnutAdminDecoratorCacheInterceptor` | 逻辑键即 `WalnutAdminConstAppCacheKeys` 的值；`t` 固定 `controller`；默认 TTL 3600 秒 | 手动删除/覆盖写。当前**唯一消费方**是 `GET /system/lang/list/public`（`SYS_LANG_LIST_PUBLIC`）；lang create/update 经 `runAfterCommit` 删键（P2-5 已修） |
-| 领域缓存服务 | `AppTechCacheDeviceService` / `AppTechCachePermissionsService` / `AppTechCacheMfaService` / `AppTechCacheLockService` / `AppTechCacheSignService` / `AppTechCacheRsaService` / `AppTechCacheCapService` / `AppTechCacheVerifyCodeService` 等 | 均基于 `AppTechCacheService`，键为 `WalnutAdminConstAppCacheKeys` 值 + 业务后缀 | 各业务写路径显式 `set` / `del` / `delByPattern`；`delByPattern` 用 SCAN 分批 + `unlink`（P1-2 已修） |
-| appSettings 整对象 + 进程内 memo | `AppTechCacheAppSettingsService` | Redis 键 `APP:SETTING`，值是 `{ settingKey → settingValue }` 原始映射；另有进程内 `appSettingsMemo` 与每 key 解析后的 `settingMemo` | `setAppSettings` 写后统一清 memo；监控台按 key 删缓存时调 `invalidateMemoForExternalCacheRemoval` |
+| 通道                             | 入口                                                                                                                                                                                                                                         | 键形态                                                                                                                              | 失效方式                                                                                                                                                 |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 装饰器响应缓存                   | `@WalnutAdminDecoratorCache({ key, ttl? })` + `WalnutAdminDecoratorCacheInterceptor`                                                                                                                                                         | 逻辑键即 `WalnutAdminConstAppCacheKeys` 的值；`t` 固定 `controller`；默认 TTL 3600 秒                                               | 手动删除/覆盖写。当前**唯一消费方**是 `GET /system/lang/list/public`（`SYS_LANG_LIST_PUBLIC`）；lang create/update 经 `runAfterCommit` 删键（P2-5 已修） |
+| 领域缓存服务                     | `AppTechCacheDeviceService` / `AppTechCachePermissionsService` / `AppTechCacheMfaService` / `AppTechCacheLockService` / `AppTechCacheSignService` / `AppTechCacheRsaService` / `AppTechCacheCapService` / `AppTechCacheVerifyCodeService` 等 | 均基于 `AppTechCacheService`，键为 `WalnutAdminConstAppCacheKeys` 值 + 业务后缀                                                     | 各业务写路径显式 `set` / `del` / `delByPattern`；`delByPattern` 用 SCAN 分批 + `unlink`（P1-2 已修）                                                     |
+| appSettings 整对象 + 进程内 memo | `AppTechCacheAppSettingsService`                                                                                                                                                                                                             | Redis 键 `APP:SETTING`，值是 `{ settingKey → settingValue }` 原始映射；另有进程内 `appSettingsMemo` 与每 key 解析后的 `settingMemo` | `setAppSettings` 写后统一清 memo；监控台按 key 删缓存时调 `invalidateMemoForExternalCacheRemoval`                                                        |
 
 覆盖面要点：
 
@@ -222,11 +222,11 @@ dictData 快照）；junction（`sys_user_role` / `sys_role_menu`）与设备行
 前缀 `WALNUT_CACHE_BULL`（因此监控台列缓存时刻意跳过含 `BULL` 的键）。队列由消费模块各自
 `BullModule.registerQueue`：
 
-| 队列 | 注册方 | 用途 |
-|---|---|---|
-| `ERROR` | `libs/app-domain/src/error` | 错误上报异步落库 |
-| `EMAIL` | `@walnut-server/mailer` | 验证码邮件、欢迎邮件 |
-| `PHONE` | `@walnut-server/sms` | 验证码短信（阿里云） |
+| 队列    | 注册方                      | 用途                 |
+| ------- | --------------------------- | -------------------- |
+| `ERROR` | `libs/app-domain/src/error` | 错误上报异步落库     |
+| `EMAIL` | `@walnut-server/mailer`     | 验证码邮件、欢迎邮件 |
+| `PHONE` | `@walnut-server/sms`        | 验证码短信（阿里云） |
 
 OTP 发送侧对队列调用是 `void this.mailerService.sendVerifyCodeEmail(...)` /
 `void this.smsService.sendVerifyCodeTextMessage(...)`：**不 await**，响应先返回，码同时写
@@ -235,14 +235,14 @@ OTP 发送侧对队列调用是 `void this.mailerService.sendVerifyCodeEmail(...
 **task**：`AppTechTasksService`（`modules/techniques/task/task.service.ts`）注册六个
 `@Cron`：
 
-| 任务 | 频率 | 内容 |
-|---|---|---|
-| `APP_INIT_SETTINGS` | 每天 02:00 | `extractAppSettingIntoCache` 全量重写 `APP:SETTING` |
-| `SYS_INIT_LOCALE_MESSAGES` | 每天 02:00 | 全量重算 `SYS_LANG_ID_LIST` + 每种语言的 `SYS_LOCALE_MESSAGES` |
-| `AUTH_DELETE_REFRESH` | 每 2 小时 | 标记过期 RT 为 revoked + 同步 monitor user 的 auth 状态 |
-| `APP_ROTATE_KEY` | 每天 00:00 | `rotateForCronJob(RSA_PAIR / AES_KEY_URL)` |
+| 任务                              | 频率       | 内容                                                                      |
+| --------------------------------- | ---------- | ------------------------------------------------------------------------- |
+| `APP_INIT_SETTINGS`               | 每天 02:00 | `extractAppSettingIntoCache` 全量重写 `APP:SETTING`                       |
+| `SYS_INIT_LOCALE_MESSAGES`        | 每天 02:00 | 全量重算 `SYS_LANG_ID_LIST` + 每种语言的 `SYS_LOCALE_MESSAGES`            |
+| `AUTH_DELETE_REFRESH`             | 每 2 小时  | 标记过期 RT 为 revoked + 同步 monitor user 的 auth 状态                   |
+| `APP_ROTATE_KEY`                  | 每天 00:00 | `rotateForCronJob(RSA_PAIR / AES_KEY_URL)`                                |
 | `SYS_UPDATE_DEVICE_ACTIVE_STATUS` | 每 30 分钟 | 超过 5 分钟无活动的活跃设备置 `active=false`；无 monitor 记录的设备行硬删 |
-| `AUTH_MFA_SETUP` | 每天 01:00 | 按 `methodsRequiredCount` 全量重算 `sys_user.mfa_setup` |
+| `AUTH_MFA_SETUP`                  | 每天 01:00 | 按 `methodsRequiredCount` 全量重算 `sys_user.mfa_setup`                   |
 
 另有 `AuthRefreshTokenPgPurgeService` 的 `@Cron(EVERY_HOUR)`：`DELETE FROM auth_refresh_token
 WHERE expired_at < now()`（物理回收，与上面「标记 revoked」的任务语义不同，走 `idx_rt_expired`）。
@@ -271,13 +271,13 @@ WHERE expired_at < now()`（物理回收，与上面「标记 revoked」的任�
 `AppTechHealthController`（`/app/health`）类级 `@HasRole([root, developer], OR)`，每个端点
 各自一个权限点：
 
-| 端点 | 权限点 | 实现 |
-|---|---|---|
-| `GET /app/health/network` | `app:health:network` | `HttpHealthIndicator.pingCheck('baidu', https://www.baidu.com)`（外网依赖） |
-| `GET /app/health/postgres` | `app:health:postgres` | `TypeOrmHealthIndicator.pingCheck`，连接名 `WalnutPGConnectionName` |
-| `GET /app/health/memory-heap` | `app:health:memory-heap` | `MemoryHealthIndicator.checkHeap`，阈值 200 MB |
-| `GET /app/health/memory-rss` | `app:health:memory-rss` | `checkRSS`，阈值 200 MB |
-| `GET /app/health/disk` | `app:health:disk` | `DiskHealthIndicator.checkStorage`，阈值 75%，路径硬编码 `C:/` |
+| 端点                          | 权限点                   | 实现                                                                        |
+| ----------------------------- | ------------------------ | --------------------------------------------------------------------------- |
+| `GET /app/health/network`     | `app:health:network`     | `HttpHealthIndicator.pingCheck('baidu', https://www.baidu.com)`（外网依赖） |
+| `GET /app/health/postgres`    | `app:health:postgres`    | `TypeOrmHealthIndicator.pingCheck`，连接名 `WalnutPGConnectionName`         |
+| `GET /app/health/memory-heap` | `app:health:memory-heap` | `MemoryHealthIndicator.checkHeap`，阈值 200 MB                              |
+| `GET /app/health/memory-rss`  | `app:health:memory-rss`  | `checkRSS`，阈值 200 MB                                                     |
+| `GET /app/health/disk`        | `app:health:disk`        | `DiskHealthIndicator.checkStorage`，阈值 75%，路径硬编码 `C:/`              |
 
 - 响应是 terminus 的 indicator 对象（B 段实测只有 indicator 键，没有额外的
   `{ status, info, details, error }` 外壳）。
@@ -291,10 +291,10 @@ WHERE expired_at < now()`（物理回收，与上面「标记 revoked」的任�
 `apps/server/apps/api/src/app/probes.composition.ts` 挂的 raw Express 路由
 （`main.ts` 在 `NestFactory.create` 之后、`listen()` 之前调用 `mountProbeRoutes`）：
 
-| 端点 | 语义 | 响应 |
-|---|---|---|
-| `GET /health/live` | liveness：进程存活即 200，不探依赖（依赖故障不该让编排层重启健康进程） | `{ status: 'ok' }`，同步返回 |
-| `GET /health/ready` | readiness：并发探 PG（`SELECT 1`）与 Redis（`PING`），各自 1.5s 超时 | 全过 200，任一失败/超时 503 |
+| 端点                | 语义                                                                   | 响应                         |
+| ------------------- | ---------------------------------------------------------------------- | ---------------------------- |
+| `GET /health/live`  | liveness：进程存活即 200，不探依赖（依赖故障不该让编排层重启健康进程） | `{ status: 'ok' }`，同步返回 |
+| `GET /health/ready` | readiness：并发探 PG（`SELECT 1`）与 Redis（`PING`），各自 1.5s 超时   | 全过 200，任一失败/超时 503  |
 
 - readiness 响应体：`{ status: 'ok' | 'error', checks: { pg: 'up' | 'down', redis: 'up' | 'down' } }`
   （`|` 表示二选一，不是字面量）；**不带**版本号、主机名、连接串与耗时。
@@ -318,13 +318,13 @@ WHERE expired_at < now()`（物理回收，与上面「标记 revoked」的任�
 
 ### 4.1 deleted
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| GET `/system/deleted/:id` | 全链 | `system:deleted:read` | 行 uuid → 快照行 + `user: { id, userName }`（含 `content`） |
-| POST `/system/deleted/list` | 全链 | `system:deleted:list` | list DTO（`content` 走 `content::text` ILIKE）→ 行 + `user`（不含 `content`） |
-| DELETE `/system/deleted/deleteMany/:ids` | 全链 + `@HasRole([root, developer, admin], OR)` | `system:deleted:deleteMany` | 逗号分隔 uuid → 硬删的 `sys_deleted` 行数组 |
-| POST `/system/deleted/me/recover` | 全链 + `@WalnutTx()` | `system:deleted:recover:mine` | `{ id, deletedId }` → `true`；属主不符 40000 |
-| POST `/system/deleted/recover` | 全链 + `@HasRole([root, developer, admin], OR)` + `@WalnutTx()` + 操作日志 | `system:deleted:recover` | `{ id, deletedId }` → `true`；`deletedId` 不匹配 40000 `recoverFail` |
+| 方法 / 路径                              | 守卫链                                                                     | 权限点                        | 请求 → 响应                                                                   |
+| ---------------------------------------- | -------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------- |
+| GET `/system/deleted/:id`                | 全链                                                                       | `system:deleted:read`         | 行 uuid → 快照行 + `user: { id, userName }`（含 `content`）                   |
+| POST `/system/deleted/list`              | 全链                                                                       | `system:deleted:list`         | list DTO（`content` 走 `content::text` ILIKE）→ 行 + `user`（不含 `content`） |
+| DELETE `/system/deleted/deleteMany/:ids` | 全链 + `@HasRole([root, developer, admin], OR)`                            | `system:deleted:deleteMany`   | 逗号分隔 uuid → 硬删的 `sys_deleted` 行数组                                   |
+| POST `/system/deleted/me/recover`        | 全链 + `@WalnutTx()`                                                       | `system:deleted:recover:mine` | `{ id, deletedId }` → `true`；属主不符 40000                                  |
+| POST `/system/deleted/recover`           | 全链 + `@HasRole([root, developer, admin], OR)` + `@WalnutTx()` + 操作日志 | `system:deleted:recover`      | `{ id, deletedId }` → `true`；`deletedId` 不匹配 40000 `recoverFail`          |
 
 `deleted` 没有单行 delete、create、update 端点。list 的 `sortOnlyIn` 为
 `modelName / collectionName / deletedAt`；`content` 不在响应 DTO 里（避免列表带大对象），
@@ -332,28 +332,28 @@ WHERE expired_at < now()`（物理回收，与上面「标记 revoked」的任�
 
 ### 4.2 logs
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| POST `/system/log/auth/list` | 全链（类上另挂 `@UseGuards(JwtAccessGuard)`） | `system:log:auth:list` | list DTO（`deviceId` / `type[]` / `authenticatedAt[]`）→ 行 |
-| DELETE `/system/log/auth/:id` | 同上 + `@WalnutTx()` | `system:log:auth:delete` | 行 uuid → 软删快照行 |
-| DELETE `/system/log/auth/deleteMany/:ids` | 同上 + `@WalnutTx()` | `system:log:auth:deleteMany` | 逗号分隔 uuid → 快照行数组 |
-| GET `/system/log/operate/:id` | 全链（类上同样另挂 `JwtAccessGuard`） | `system:log:operate:read` | 行 uuid → 行（Safe，无快照列） |
-| POST `/system/log/operate/list` | 全链 | `system:log:operate:list` | list DTO → 裁剪行 |
-| GET `/system/log/operate/:id/snapshot` | 全链 | `[system:log:operate:read, system:log:operate:getSnapshot]` AND | 行 uuid → `{ snapshotBefore, snapshotAfter }` |
-| GET `/system/log/operate/:id/device` | 全链 | `[read, system:log:operate:getDevice]` AND | 行 uuid → 设备行（嵌套形态）或 `null` |
+| 方法 / 路径                               | 守卫链                                        | 权限点                                                          | 请求 → 响应                                                 |
+| ----------------------------------------- | --------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------- |
+| POST `/system/log/auth/list`              | 全链（类上另挂 `@UseGuards(JwtAccessGuard)`） | `system:log:auth:list`                                          | list DTO（`deviceId` / `type[]` / `authenticatedAt[]`）→ 行 |
+| DELETE `/system/log/auth/:id`             | 同上 + `@WalnutTx()`                          | `system:log:auth:delete`                                        | 行 uuid → 软删快照行                                        |
+| DELETE `/system/log/auth/deleteMany/:ids` | 同上 + `@WalnutTx()`                          | `system:log:auth:deleteMany`                                    | 逗号分隔 uuid → 快照行数组                                  |
+| GET `/system/log/operate/:id`             | 全链（类上同样另挂 `JwtAccessGuard`）         | `system:log:operate:read`                                       | 行 uuid → 行（Safe，无快照列）                              |
+| POST `/system/log/operate/list`           | 全链                                          | `system:log:operate:list`                                       | list DTO → 裁剪行                                           |
+| GET `/system/log/operate/:id/snapshot`    | 全链                                          | `[system:log:operate:read, system:log:operate:getSnapshot]` AND | 行 uuid → `{ snapshotBefore, snapshotAfter }`               |
+| GET `/system/log/operate/:id/device`      | 全链                                          | `[read, system:log:operate:getDevice]` AND                      | 行 uuid → 设备行（嵌套形态）或 `null`                       |
 
 `log/auth` 没有 create / read 端点；`log/operate` 没有 delete 端点。两系都没有
 `DELETE_MANY` 之外的批量写。
 
 ### 4.3 techniques
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| GET `/app/health/network` | 全链 + 类级 `@HasRole([root, developer], OR)` | `app:health:network` | — → indicator（外网） |
-| GET `/app/health/postgres` | 同上 | `app:health:postgres` | — → indicator |
-| GET `/app/health/memory-heap` | 同上 | `app:health:memory-heap` | — → indicator |
-| GET `/app/health/memory-rss` | 同上 | `app:health:memory-rss` | — → indicator |
-| GET `/app/health/disk` | 同上 | `app:health:disk` | — → indicator |
+| 方法 / 路径                   | 守卫链                                        | 权限点                   | 请求 → 响应           |
+| ----------------------------- | --------------------------------------------- | ------------------------ | --------------------- |
+| GET `/app/health/network`     | 全链 + 类级 `@HasRole([root, developer], OR)` | `app:health:network`     | — → indicator（外网） |
+| GET `/app/health/postgres`    | 同上                                          | `app:health:postgres`    | — → indicator         |
+| GET `/app/health/memory-heap` | 同上                                          | `app:health:memory-heap` | — → indicator         |
+| GET `/app/health/memory-rss`  | 同上                                          | `app:health:memory-rss`  | — → indicator         |
+| GET `/app/health/disk`        | 同上                                          | `app:health:disk`        | — → indicator         |
 
 cache / event / queue / task 没有 HTTP 端点；cache 的只读/删除面在 `libs/app-domain/src/monitor/cache`
 （不在本篇范围）。

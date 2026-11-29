@@ -17,14 +17,8 @@
     @yes="() => (show = false)"
     @no="() => (show = false)"
   >
-    some drawer content
-    some drawer content
-    some drawer content
-    some drawer content
-    some drawer content
-    some drawer content
-    some drawer content
-    some drawer content
+    some drawer content some drawer content some drawer content some drawer content some drawer
+    content some drawer content some drawer content some drawer content
   </w-drawer>
 </template>
 ```

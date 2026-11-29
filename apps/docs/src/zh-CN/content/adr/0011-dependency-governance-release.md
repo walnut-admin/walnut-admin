@@ -20,6 +20,7 @@ Three interdependent decisions needed to be made:
 **Chosen:** `catalogMode: strict` in `pnpm-workspace.yaml`.
 
 **Rationale:**
+
 - pnpm 10.12+ native enforcement is stronger than ESLint rules (runs at install time)
 - Zero breakage — all existing deps already use `catalog:` protocol
 - One-line change with no maintenance burden
@@ -34,8 +35,9 @@ version number, so the release tag `vX.Y.Z` always has exactly one source (the g
 baselined on `apps/admin`).
 
 **Rationale:**
+
 - **Two groups left a structural trap.** pnpm's (and changesets') fixed groups are mutually
-  *independent*. A release that only touched a shared package (e.g. `feat(utils): …`) bumped the
+  _independent_. A release that only touched a shared package (e.g. `feat(utils): …`) bumped the
   packages group while `apps/admin`'s version stayed put ⇒ the orchestrator hit
   "版本号未变更，跳过发版" and exited 0, leaving a workspace that had **been bumped but would never
   get a tag**. One group removes that path structurally rather than by convention.
@@ -49,7 +51,7 @@ baselined on `apps/admin`).
   0.0.0, 1.0.0, 1.18.0 — inconsistent artifacts of separate repos).
 
 **Consequences for attribution:** with one group, "which package does this commit belong to" no
-longer affects the version number — it only decides *whether* a commit produces a change intent.
+longer affects the version number — it only decides _whether_ a commit produces a change intent.
 Attribution is path-first, scope-as-fallback, and infrastructure scopes (`docker`, `deploy`,
 `pnpm`, `release`) plus unknown scopes produce **no** intent. This is deliberate: infrastructure
 changes must not drive the product version.
@@ -63,6 +65,7 @@ Per-package `CHANGELOG.md` is rendered by **git-cliff** and written by
 `packages/tooling/release/src/release/changelog.ts` (`@walnut/release`) — the **sole writer**.
 
 **Rationale:**
+
 - **The ledger is the thing that was missing.** `pnpm version -r` records every consumed intent in
   a committed, append-only `.changeset/ledger.yaml`. "Has this intent been consumed?" becomes an
   unambiguous fact instead of a heuristic over "is the file still on disk?" — which is exactly what
@@ -82,15 +85,16 @@ Per-package `CHANGELOG.md` is rendered by **git-cliff** and written by
 
 **Tool responsibilities:**
 
-| Tool | Role |
-|------|------|
-| `pnpm change` | Write a change intent (`.changeset/*.md`) — invoked per commit by the orchestrator |
-| `pnpm version -r` | Bump versions across the fixed group, write `ledger.yaml` |
-| `pnpm change check` | Validate committed versions against `versioning.fixed` (CI + prepush gate) |
-| git-cliff | Render changelog sections (`--unreleased --tag vX.Y.Z`, per-package include/exclude paths) |
-| `walnut-release` | Orchestrate the six steps: intents → bump confirm → consume → changelog → summary → commit/gates/tag/push（bin of `@walnut/release`, in `packages/tooling/release/`） |
+| Tool                | Role                                                                                                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm change`       | Write a change intent (`.changeset/*.md`) — invoked per commit by the orchestrator                                                                                    |
+| `pnpm version -r`   | Bump versions across the fixed group, write `ledger.yaml`                                                                                                             |
+| `pnpm change check` | Validate committed versions against `versioning.fixed` (CI + prepush gate)                                                                                            |
+| git-cliff           | Render changelog sections (`--unreleased --tag vX.Y.Z`, per-package include/exclude paths)                                                                            |
+| `walnut-release`    | Orchestrate the six steps: intents → bump confirm → consume → changelog → summary → commit/gates/tag/push（bin of `@walnut/release`, in `packages/tooling/release/`） |
 
 **Key configuration:**
+
 - `pnpm-workspace.yaml#versioning`: single `fixed` group (14 packages since 2026-09-23); `changelog.storage: registry`
 - `cliff.toml` (repo root): group names, `tag_pattern`, `commit_parsers` kept in step with
   `commit-intent.ts`'s `BUMP_MAP`, and the `[remote.github]` provider

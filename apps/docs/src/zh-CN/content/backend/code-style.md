@@ -81,8 +81,7 @@ class VerificationService {
     try {
       await this.sendCode(dto)
       return { success: true }
-    }
-    catch (error) {
+    } catch (error) {
       return { success: false, message: error.message }
     }
   }

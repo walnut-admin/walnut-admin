@@ -43,12 +43,14 @@ infra/
 > 否则构建直接报 `Expected property name or '}' in JSON`。所以本节的说明放在这里而不是配置里。
 
 ### 开发环境 (dev)
+
 - **sourceMaps**: 启用（便于调试）
 - **inlineSourcesContent**: 启用
 - **watchAssets**: 启用（静态资源热更新）
 - **minify**: 禁用
 
 ### 预发布环境 (stage)
+
 - **sourceMaps**: 启用（便于排查问题）
 - **inlineSourcesContent**: 禁用
 - **watchAssets**: 禁用
@@ -56,6 +58,7 @@ infra/
 - **产物目录**: `dist-stage/`（内部仍是 `apps/api/src/` —— 那由 Nest monorepo 的 `root` 决定）
 
 ### 生产环境 (prod)
+
 - **sourceMaps**: 禁用
 - **watchAssets**: 禁用
 - **minify**: 启用（基础压缩）
@@ -65,11 +68,11 @@ infra/
 
 静态资源通过 Nest CLI 的 `assets` 配置处理：
 
-| 资源目录 | 说明 | 输出路径（prod / stage） |
-|---------|------|------------------------|
-| `i18n/**/*` | 国际化文件 | `dist/apps/api/src/i18n` · `dist-stage/apps/api/src/i18n` |
-| `public/**/*` | 静态文件（图片等） | `dist/apps/api/src/public` · `dist-stage/apps/api/src/public` |
-| `views/**/*` | 模板文件（邮件模板） | `dist/apps/api/src/views` · `dist-stage/apps/api/src/views` |
+| 资源目录      | 说明                 | 输出路径（prod / stage）                                      |
+| ------------- | -------------------- | ------------------------------------------------------------- |
+| `i18n/**/*`   | 国际化文件           | `dist/apps/api/src/i18n` · `dist-stage/apps/api/src/i18n`     |
+| `public/**/*` | 静态文件（图片等）   | `dist/apps/api/src/public` · `dist-stage/apps/api/src/public` |
+| `views/**/*`  | 模板文件（邮件模板） | `dist/apps/api/src/views` · `dist-stage/apps/api/src/views`   |
 
 ### strip root 与 `assets[].outDir` 的关系
 
@@ -129,16 +132,18 @@ Nest CLI 的 assets manager 把 **tsconfig 的 effective rootDir** 当 strip roo
 
 ## 性能对比
 
-| 编译方式 | 首次启动 | 热更新 | 适用场景 |
-|---------|---------|--------|---------|
-| ts-node (原配置) | 30-60s | 5-10s | 兼容性最好 |
-| SWC | 5-10s | 1-2s | **推荐** |
+| 编译方式         | 首次启动 | 热更新 | 适用场景   |
+| ---------------- | -------- | ------ | ---------- |
+| ts-node (原配置) | 30-60s   | 5-10s  | 兼容性最好 |
+| SWC              | 5-10s    | 1-2s   | **推荐**   |
 
 ## 故障排查
 
 ### 1. 静态资源未复制
+
 先跑 `pnpm build`（末尾的 `verify-build-assets.ts` 会列出缺失清单）。检查 `assets` 的
 `include` 是否相对 `sourceRoot`、`outDir` 是否为产物根（`dist` / `dist-stage`）：
+
 ```json
 {
   "include": "i18n/**/*",
@@ -146,17 +151,21 @@ Nest CLI 的 assets manager 把 **tsconfig 的 effective rootDir** 当 strip roo
   "watchAssets": true
 }
 ```
+
 若产物里出现 `apps/server/apps/api/src/...` 这样的嵌套目录，说明 strip root（effective
 rootDir）又跑回仓库根了 —— 去掉 `apps/server/tsconfig.json` 里的 `rootDir` 显式声明即可恢复
 推断（见上节「strip root 与 `assets[].outDir` 的关系」）。
 
 ### 2. 路径解析失败
+
 先看 `apps/server/tsconfig.json` 的 `compilerOptions.paths`（唯一真源）里有没有这个别名，再看
 `pnpm build` 末尾的 `verify-build-assets.ts` 是否报「产物仍含未改写的编译期别名导入」。**不要去
 `.swcrc` 里补 `jsc.paths`** —— 那张表已删除，补回去只会制造第二真源。
 
 ### 3. 装饰器元数据丢失
+
 确保 SWC 配置包含：
+
 ```json
 {
   "jsc": {

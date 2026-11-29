@@ -7,6 +7,7 @@
 :::
 
 ## Usage
+
 ```vue
 <script lang="ts" setup>
 import type { ICompUIDescriptionsItem } from '@/components/UI/Descriptions'
@@ -133,12 +134,11 @@ const descs: ICompUIDescriptionsItem[] = [
   <WDemoCard title="Description Demo">
     <n-list>
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Basic Usage
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Basic Usage </WTitle>
 
         <WDescriptions
-          :items="descs" size="small"
+          :items="descs"
+          size="small"
           label-placement="left"
           bordered
           :column="2"
@@ -159,12 +159,7 @@ const descs: ICompUIDescriptionsItem[] = [
 ## Type
 
 ```ts
-import type {
-  DescriptionItemProps,
-  DescriptionProps,
-  TagProps,
-  TextProps,
-} from 'naive-ui'
+import type { DescriptionItemProps, DescriptionProps, TagProps, TextProps } from 'naive-ui'
 
 import { props } from './props'
 

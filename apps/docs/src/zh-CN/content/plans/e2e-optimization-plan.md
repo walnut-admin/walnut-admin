@@ -16,12 +16,12 @@
 
 ### 0.1 本篇在计划体系里的位置
 
-| 文档 | 回答什么 | 本篇如何使用 |
-|---|---|---|
-| [E2E 沙盒测试计划](./e2e-sandbox-plan.md) | 分几期、每期的目标 / 改动清单 / 完成判据 | 本篇按它的 Phase 2 / 3 展开，每个改造项标注对应关系 |
-| 本篇 | 每一项改哪些文件、怎么改、怎么验、风险是什么 | 实施时的操作蓝图 |
-| [`apps/e2e/AGENTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/e2e/AGENTS.md) | 改这一层代码必须守住的不变量 | 每个改造项都要过「不变量兼容性」一栏 |
-| [行业调研：E2E 与沙盒](../industry-research/08-e2e-and-sandbox-testing.md) | 外部世界的做法与证据 | 差距矩阵的参照系 |
+| 文档                                                                                              | 回答什么                                     | 本篇如何使用                                        |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------- |
+| [E2E 沙盒测试计划](./e2e-sandbox-plan.md)                                                         | 分几期、每期的目标 / 改动清单 / 完成判据     | 本篇按它的 Phase 2 / 3 展开，每个改造项标注对应关系 |
+| 本篇                                                                                              | 每一项改哪些文件、怎么改、怎么验、风险是什么 | 实施时的操作蓝图                                    |
+| [`apps/e2e/AGENTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/e2e/AGENTS.md) | 改这一层代码必须守住的不变量                 | 每个改造项都要过「不变量兼容性」一栏                |
+| [行业调研：E2E 与沙盒](../industry-research/08-e2e-and-sandbox-testing.md)                        | 外部世界的做法与证据                         | 差距矩阵的参照系                                    |
 
 ### 0.2 事实漂移（如实记录，不悄悄修正）
 
@@ -33,7 +33,7 @@
    - `5067b4aa`：契约 bridge（`apps/e2e/lib/protocol/contract.ts`）、cookie / 业务码 / 路由常量收口、knip 的未使用导出清理。→ 本篇 P1-4 的「bridge 二选一」与 P2-11 已消化。
    - `18dcc9c6`：CAP PoW 求解上界（每问尝试上限 + 30 秒墙钟 + challenge 形态校验）与静态代理加固（`decodeURIComponent` 捕获、流错误处理、TOCTOU）。→ 本篇 P2-3 已消化。
    - `d720c0d3`：DEVICE_NEW / DEVICE_RECENT 两条慢用例标 `test.slow()`。→ 本篇 P2-1 的一部分已消化。
-   这些提交**没有**改变不变量，也没有改变本篇的 P0 判断（CI 仍未接入、离线口径仍未修、UI 登录仍未瘦身）。
+     这些提交**没有**改变不变量，也没有改变本篇的 P0 判断（CI 仍未接入、离线口径仍未修、UI 登录仍未瘦身）。
 
 ---
 
@@ -59,22 +59,22 @@
 
 ### 1.2 端口与进程拓扑
 
-| 用途 | 端口 | 启动方 | 备注 |
-|---|---|---|---|
-| 后端 dist-stage | 3001 | Playwright `webServer`（`pnpm run start:stage`，cwd `apps/server`） | `/health/ready` 探针并发探 PG / Redis |
-| 后端 socket.io | 3002 | 同上（进程内） | 与 dev 的 3000 分开 |
-| 静态代理 | 4173 | 第二个 `webServer`（`apps/e2e/scripts/static-server.ts`） | 伺服 dist-staging，`/api` 与 `/socket` 反代，保留浏览器请求头 |
-| PostgreSQL | 5433 | WSL 常驻栈或通用 compose | 库名必须逐字 `walnut_e2e` |
-| Redis | 6380 | 同上 | `FLUSHDB` / `FLUSHALL` 已被 compose 重命名禁用 |
+| 用途            | 端口 | 启动方                                                              | 备注                                                          |
+| --------------- | ---- | ------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 后端 dist-stage | 3001 | Playwright `webServer`（`pnpm run start:stage`，cwd `apps/server`） | `/health/ready` 探针并发探 PG / Redis                         |
+| 后端 socket.io  | 3002 | 同上（进程内）                                                      | 与 dev 的 3000 分开                                           |
+| 静态代理        | 4173 | 第二个 `webServer`（`apps/e2e/scripts/static-server.ts`）           | 伺服 dist-staging，`/api` 与 `/socket` 反代，保留浏览器请求头 |
+| PostgreSQL      | 5433 | WSL 常驻栈或通用 compose                                            | 库名必须逐字 `walnut_e2e`                                     |
+| Redis           | 6380 | 同上                                                                | `FLUSHDB` / `FLUSHALL` 已被 compose 重命名禁用                |
 
 静态代理的三个行为必须记住：`/api/**` 转发到后端 `/w/v1/**`；`/socket/**` 同时接 HTTP 轮询与 WebSocket upgrade；**不改写 XFF**（客户端给什么就传什么，没给就让后端看到 127.0.0.1）。浏览器侧的 XFF 注入只发生在同源 `/api/` 请求上（`installRealIpRoute`）。
 
 ### 1.3 数据封板机制
 
-| 层次 | 内容 | 何时重做 |
-|---|---|---|
-| 快照（库内数据） | 迁移 + seed + 提升 root + CAP 放宽（节流 + 难度） | seal 一次 |
-| 运行时状态（库外） | `walnut_app` 角色口令、Redis 应用设置缓存、`.auth/credentials.json` | 每轮（restore 或 prepare 都做） |
+| 层次                 | 内容                                                                    | 何时重做                                               |
+| -------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------ |
+| 快照（库内数据）     | 迁移 + seed + 提升 root + CAP 放宽（节流 + 难度）                       | seal 一次                                              |
+| 运行时状态（库外）   | `walnut_app` 角色口令、Redis 应用设置缓存、`.auth/credentials.json`     | 每轮（restore 或 prepare 都做）                        |
 | 测试期状态（更外层） | MFA TOTP 绑定（`sys_user_mfa` 行 + `credentials.json` 的 `totpSecret`） | 每轮（seal 发生在 `stack.setup` 之前，快照里没有 MFA） |
 
 封板清单（`baseline.manifest.json`）记 `manifestVersion`、`sealedAt`、`gitCommit`、`migrationsHead`、`dumpSha256`、`dumpBytes`、`menuRows`。restore 前先比 HEAD，再比大小与 sha；restore 后用 `current_database()`、admin 存在、菜单行数、迁移头做 sanity 断言。
@@ -105,18 +105,18 @@
 
 参照系是[行业调研：E2E 与沙盒](../industry-research/08-e2e-and-sandbox-testing.md)。优先级沿用调查的 P0 / P1 / P2：P0 = 不解决就无法把 E2E 当长期工程运行；P1 = 显著影响效率 / 可诊断性 / 数据可信度；P2 = 局部健壮性与体验。
 
-| 行业模式（锚点） | 本仓现状（证据） | 差距 | 优先级 |
-|---|---|---|---|
-| [CI 分层](../industry-research/08-e2e-and-sandbox-testing.md#ci-layers)：PR smoke → merge queue → post-merge → nightly | `.github/workflows/` 只有 ci / deploy / release / workflow-lint 四份，全文检索 e2e / playwright 零命中；`apps/e2e/package.json` 刻意没有 `test` 脚本 | 没有任何 e2e 触发、artifact、失败可见性；E2E 的稳定性与时长无法被观测 | **P0** |
-| [执行架构](../industry-research/08-e2e-and-sandbox-testing.md#execution-architecture)：认证复用、每测试唯一数据、shard | 单 worker、`fullyParallel: false`、`retries: 0`；每条 UI 用例重走 CAP + MFA；调查时点全量约十一次 UI 登录 | 时长随用例数线性增长；慢用例阻塞后续；无分片 | **P0**（瘦身）/ P1（隔离后并行） |
-| [沙盒粒度](../industry-research/08-e2e-and-sandbox-testing.md#sandbox-patterns)与外部依赖 | 本地专用 PG / Redis + dist-stage + 静态代理；但 Phase0-4 依赖 api.ip.sb、UI CAP 依赖 jsDelivr WASM | 「离线可跑」的声明不成立；外部依赖是 flake 源 | **P0**（口径与用例标记） |
-| [可观测性](../industry-research/08-e2e-and-sandbox-testing.md#execution-architecture)：trace、JUnit、artifact、失败归属 | reporter 只有 list + html；后端 webServer `stdout: 'ignore'`；无 junit / json；无 artifact | CI 无法机器解析结果；后端日志看不到；失败现场不可带走 | P1 |
-| [契约测试](../industry-research/08-e2e-and-sandbox-testing.md#contract-testing)：OpenAPI 为真源 + 生成类型 | `5067b4aa` 已落地 contract bridge 与常量收口（断言不再用裸业务码）；`@walnut/api-types` 仍未使用 | 类型层没有生成物约束；响应体字段改名只能靠断言碰巧失败发现 | P1（剩余部分） |
-| [测试数据管理](../industry-research/08-e2e-and-sandbox-testing.md#test-data)：基线 + 每测试唯一数据 + 重置 | 基线 sha + 迁移头 + 菜单行数；每设备唯一 IP；用户 CRUD 用唯一前缀 | 基线按整个 HEAD 判漂移；Redis 没有每轮对账；封板三件套非原子 | P1 |
-| [选择性执行](../industry-research/08-e2e-and-sandbox-testing.md#ci-layers)：affected + 安全网 | 只能 `--project` / `-g`；只有 `@network` 一个标签 | 无法按改动选择；没有 `@smoke` / `@slow` / `@quarantine` | P1 |
-| [Flaky 治理](../industry-research/08-e2e-and-sandbox-testing.md#metrics)：quarantine、p95 预算、失败归属 | `retries: 0`；`d720c0d3` 已给两条慢用例 `test.slow()`；仍无 quarantine 列表与等待总预算 | 有 flake 时只能人工看日志；没有「隔离—修复—恢复」流程 | P2 |
-| [每 worker 隔离](../industry-research/08-e2e-and-sandbox-testing.md#execution-architecture) | 整库共享、单 Redis、单个后端进程 | 直接开 workers > 1 或 `--shard` 会互相污染 | P1（设计）/ P2（实施） |
-| [环境粒度选择矩阵](../industry-research/08-e2e-and-sandbox-testing.md#sandbox-patterns) | 单机 compose + 一份 dist-stage；无 preview、无 namespace | 对「单体 + 单机 run」这是合理选择；差距不在能力，而在**别把微服务方案照搬进来** | 见第 4 节「不建议做」 |
+| 行业模式（锚点）                                                                                                        | 本仓现状（证据）                                                                                                                                     | 差距                                                                            | 优先级                           |
+| ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------- |
+| [CI 分层](../industry-research/08-e2e-and-sandbox-testing.md#ci-layers)：PR smoke → merge queue → post-merge → nightly  | `.github/workflows/` 只有 ci / deploy / release / workflow-lint 四份，全文检索 e2e / playwright 零命中；`apps/e2e/package.json` 刻意没有 `test` 脚本 | 没有任何 e2e 触发、artifact、失败可见性；E2E 的稳定性与时长无法被观测           | **P0**                           |
+| [执行架构](../industry-research/08-e2e-and-sandbox-testing.md#execution-architecture)：认证复用、每测试唯一数据、shard  | 单 worker、`fullyParallel: false`、`retries: 0`；每条 UI 用例重走 CAP + MFA；调查时点全量约十一次 UI 登录                                            | 时长随用例数线性增长；慢用例阻塞后续；无分片                                    | **P0**（瘦身）/ P1（隔离后并行） |
+| [沙盒粒度](../industry-research/08-e2e-and-sandbox-testing.md#sandbox-patterns)与外部依赖                               | 本地专用 PG / Redis + dist-stage + 静态代理；但 Phase0-4 依赖 api.ip.sb、UI CAP 依赖 jsDelivr WASM                                                   | 「离线可跑」的声明不成立；外部依赖是 flake 源                                   | **P0**（口径与用例标记）         |
+| [可观测性](../industry-research/08-e2e-and-sandbox-testing.md#execution-architecture)：trace、JUnit、artifact、失败归属 | reporter 只有 list + html；后端 webServer `stdout: 'ignore'`；无 junit / json；无 artifact                                                           | CI 无法机器解析结果；后端日志看不到；失败现场不可带走                           | P1                               |
+| [契约测试](../industry-research/08-e2e-and-sandbox-testing.md#contract-testing)：OpenAPI 为真源 + 生成类型              | `5067b4aa` 已落地 contract bridge 与常量收口（断言不再用裸业务码）；`@walnut/api-types` 仍未使用                                                     | 类型层没有生成物约束；响应体字段改名只能靠断言碰巧失败发现                      | P1（剩余部分）                   |
+| [测试数据管理](../industry-research/08-e2e-and-sandbox-testing.md#test-data)：基线 + 每测试唯一数据 + 重置              | 基线 sha + 迁移头 + 菜单行数；每设备唯一 IP；用户 CRUD 用唯一前缀                                                                                    | 基线按整个 HEAD 判漂移；Redis 没有每轮对账；封板三件套非原子                    | P1                               |
+| [选择性执行](../industry-research/08-e2e-and-sandbox-testing.md#ci-layers)：affected + 安全网                           | 只能 `--project` / `-g`；只有 `@network` 一个标签                                                                                                    | 无法按改动选择；没有 `@smoke` / `@slow` / `@quarantine`                         | P1                               |
+| [Flaky 治理](../industry-research/08-e2e-and-sandbox-testing.md#metrics)：quarantine、p95 预算、失败归属                | `retries: 0`；`d720c0d3` 已给两条慢用例 `test.slow()`；仍无 quarantine 列表与等待总预算                                                              | 有 flake 时只能人工看日志；没有「隔离—修复—恢复」流程                           | P2                               |
+| [每 worker 隔离](../industry-research/08-e2e-and-sandbox-testing.md#execution-architecture)                             | 整库共享、单 Redis、单个后端进程                                                                                                                     | 直接开 workers > 1 或 `--shard` 会互相污染                                      | P1（设计）/ P2（实施）           |
+| [环境粒度选择矩阵](../industry-research/08-e2e-and-sandbox-testing.md#sandbox-patterns)                                 | 单机 compose + 一份 dist-stage；无 preview、无 namespace                                                                                             | 对「单体 + 单机 run」这是合理选择；差距不在能力，而在**别把微服务方案照搬进来** | 见第 4 节「不建议做」            |
 
 **按所有者拍板跳过、并在此留档的项（不接受悄悄消失）**：
 
@@ -163,7 +163,7 @@ workflow 骨架（占位符由实施时替换；`<...>` 是说明，不是可运
 name: E2E
 on:
   schedule:
-    - cron: '0 19 * * *'      # UTC 19:00 ≈ 北京时间 03:00
+    - cron: '0 19 * * *' # UTC 19:00 ≈ 北京时间 03:00
   workflow_dispatch:
 
 concurrency:
@@ -622,12 +622,12 @@ jobs:
 
 ###### 1. profile 定义与配置载体
 
-| profile | 库名 | 后端 / socket / 静态代理 | IP 段（`uniqueLocalIp`） | 基线三件套目录 | 锁 key |
-|---|---|---|---|---|---|
-| `default`（现状，本地全量） | `walnut_e2e` | 3001 / 3002 / 4173 | `127.0.{1,2}.*` | `.e2e/` | 2026112401 |
-| `smoke` | `walnut_e2e_smoke` | 3101 / 3011 / 4181 | `127.0.{11,12}.*` | `.e2e/smoke/` | 2026112402 |
-| `risk` | `walnut_e2e_risk` | 3102 / 3012 / 4182 | `127.0.{21,22}.*` | `.e2e/risk/` | 2026112403 |
-| `network` | `walnut_e2e_network` | 3103 / 3013 / 4183 | `127.0.{31,32}.*` | `.e2e/network/` | 2026112404 |
+| profile                     | 库名                 | 后端 / socket / 静态代理 | IP 段（`uniqueLocalIp`） | 基线三件套目录  | 锁 key     |
+| --------------------------- | -------------------- | ------------------------ | ------------------------ | --------------- | ---------- |
+| `default`（现状，本地全量） | `walnut_e2e`         | 3001 / 3002 / 4173       | `127.0.{1,2}.*`          | `.e2e/`         | 2026112401 |
+| `smoke`                     | `walnut_e2e_smoke`   | 3101 / 3011 / 4181       | `127.0.{11,12}.*`        | `.e2e/smoke/`   | 2026112402 |
+| `risk`                      | `walnut_e2e_risk`    | 3102 / 3012 / 4182       | `127.0.{21,22}.*`        | `.e2e/risk/`    | 2026112403 |
+| `network`                   | `walnut_e2e_network` | 3103 / 3013 / 4183       | `127.0.{31,32}.*`        | `.e2e/network/` | 2026112404 |
 
 - **载体**：新增 apps/e2e/scripts/stack-profiles.ts（目标路径尚不存在，正文不加反引号）作为单一真源；`apps/e2e/scripts/env.ts` 的全部派生常量（库名 / 三个端口 / 两个 origin / 基线三件套路径 / `.auth/<profile>/credentials.json` / `.e2e/<profile>/e2e.env`）从它读取，`backendEnvOverrides()`、`pg-lock.ts`、`baseline.ts`、`prepare-db.ts`、`runtime-reset.ts`、`preflight.ts`、`static-server.ts`、`stack-info.ts`、`playwright.config.ts` 一律不各自拼。
 - **选择方式**：环境变量 `E2E_STACK_PROFILE`（不设 = `default`）。**只选 profile，不开放端口 / 库名的独立覆盖** —— 任意覆盖会让 `assertE2eDatabase` 那层安全闸失去意义；已有的 `E2E_PG_CONTAINER` / `E2E_PG_EXEC_MODE` 保持（它们说的是「怎么连数据栈」，不是「连哪个库」）。
@@ -666,7 +666,7 @@ jobs:
 jobs:
   e2e:
     strategy:
-      fail-fast: false            # 一个 profile 红，其余 job 照跑（失败隔离）
+      fail-fast: false # 一个 profile 红，其余 job 照跑（失败隔离）
       matrix:
         profile: [smoke, risk, network]
     env:
@@ -887,14 +887,14 @@ fixture）。五个文件与断言落点：
 
 **实测（本机 WSL 栈；改前为 R-C 同日基线）**：
 
-| 链路 | 改前 | 改后 | 变化 |
-|---|---:|---:|---|
-| default 面（smoke+risk+network+mobile） | 419.6s（同日 372.8–419.6） | **192.8 / 232.3s**（提交后 restore 两次；另一重封轮 176.1s） | **-45% ~ -54%** |
-| risk project | 328s（R-C；所有者口径 261.0s） | **146.3 / 154.3s**（同上两次） | -55% / -44% |
-| auth-setup（单次 UI 登录） | 16.3s | **7.3–9.1s** | ~-50% |
-| journey（全量） | 268–270s | **179.4s（2.9m）**，12 passed + 1 skipped | -33% |
-| J1 | 56.5s | **19.9s** | -65% |
-| pages（全量） | 81.7s | 61.5 / 81.2s（8 passed + 1 skipped） | 落在原基线附近 |
+| 链路                                    |                           改前 |                                                         改后 | 变化            |
+| --------------------------------------- | -----------------------------: | -----------------------------------------------------------: | --------------- |
+| default 面（smoke+risk+network+mobile） |     419.6s（同日 372.8–419.6） | **192.8 / 232.3s**（提交后 restore 两次；另一重封轮 176.1s） | **-45% ~ -54%** |
+| risk project                            | 328s（R-C；所有者口径 261.0s） |                               **146.3 / 154.3s**（同上两次） | -55% / -44%     |
+| auth-setup（单次 UI 登录）              |                          16.3s |                                                 **7.3–9.1s** | ~-50%           |
+| journey（全量）                         |                       268–270s |                    **179.4s（2.9m）**，12 passed + 1 skipped | -33%            |
+| J1                                      |                          56.5s |                                                    **19.9s** | -65%            |
+| pages（全量）                           |                          81.7s |                         61.5 / 81.2s（8 passed + 1 skipped） | 落在原基线附近  |
 
 > **读数波动要如实说**：同一台机器上 default 面复跑还出现过 326.6s 与 479.5s 两轮
 > （risk 分项里 U13 / U11 / S1 / S2 同时被放大，随后一轮同代码回到 146.3s）—— 与 R-C
@@ -959,17 +959,17 @@ O7（trace A/B）按 R-C 的优先级保留为后续项；O4 与 O1 叠加只值
 - **20 次循环证据**（全量、每轮 restore 口径；第一轮前重新封板一次）：
 
 | 轮次 | 结果 | 时长 | 轮次 | 结果 | 时长 |
-|------|------|------|------|------|------|
-| 1 | PASS | 236s | 11 | PASS | 236s |
-| 2 | PASS | 229s | 12 | PASS | 212s |
-| 3 | PASS | 220s | 13 | PASS | 228s |
-| 4 | PASS | 221s | 14 | PASS | 230s |
-| 5 | PASS | 212s | 15 | PASS | 242s |
-| 6 | PASS | 218s | 16 | PASS | 237s |
-| 7 | PASS | 228s | 17 | PASS | 233s |
-| 8 | PASS | 240s | 18 | PASS | 246s |
-| 9 | PASS | 245s | 19 | PASS | 219s |
-| 10 | PASS | 235s | 20 | PASS | 240s |
+| ---- | ---- | ---- | ---- | ---- | ---- |
+| 1    | PASS | 236s | 11   | PASS | 236s |
+| 2    | PASS | 229s | 12   | PASS | 212s |
+| 3    | PASS | 220s | 13   | PASS | 228s |
+| 4    | PASS | 221s | 14   | PASS | 230s |
+| 5    | PASS | 212s | 15   | PASS | 242s |
+| 6    | PASS | 218s | 16   | PASS | 237s |
+| 7    | PASS | 228s | 17   | PASS | 233s |
+| 8    | PASS | 240s | 18   | PASS | 246s |
+| 9    | PASS | 245s | 19   | PASS | 219s |
+| 10   | PASS | 235s | 20   | PASS | 240s |
 
 汇总：**20/20 绿**（`retries: 0`，没有任何一轮靠重试过关）；p50 = 231.5s，p95 = 245s，
 min / max = 212s / 246s。U8 单轮 23.5–31.2s、U9 23.2–28.9s，没有一次逼近全局 120s；封板轮
@@ -979,7 +979,6 @@ min / max = 212s / 246s。U8 单轮 23.5–31.2s、U9 23.2–28.9s，没有一�
 最终全量一轮：**PASS 239s（13 passed，3.8m）**，随后同样的扫描仍是设备键 0。
 **未达标的读数如实记下**：计划页 P0 的「全量 p95 ≤ 3 分钟」在本批机器上是 4.1 分钟
 （P0-3 当时的单次读数 2.9 分钟没有复现）—— 这是遗留的时长差距，不由本批引入，也没有用放宽超时掩盖。
-
 
 #### P2-2 Redis 对账与残留清理
 
@@ -1023,6 +1022,7 @@ WebAuthn、分布式锁键）；`lib/redis.test.ts` 用构造键名与 `DEVICE_K
 **动机**：`apps/e2e/scripts/static-server.ts` 曾对 URL 直接 `decodeURIComponent`，畸形 `%` 会抛异常；`apps/e2e/lib/protocol/sign.ts` 的 PoW 求解曾是 `for (;;)`，难例可能长时间占用单 worker；`uniqueLocalIp()` 在 240 个地址后回绕，且两处用例硬编码 `1.1.1.1`。
 
 **现状**：`18dcc9c6` 已做两件事 ——
+
 - CAP PoW：challenge 形态校验（`c` 1..50、`d` 1..8）、每问尝试上界 `max(1_000_000, 16^d × 32)`、30 秒墙钟上界，失败时报 index / c / s / d / attempts；
 - 静态代理：`decodeURIComponent` 捕获并返回 400、文件流 `error` / `close` 处理（不再让读失败打崩进程）、`statSync` 的 TOCTOU 兜底。
 
@@ -1171,18 +1171,18 @@ E2E 侧：`SystemUserListPage` 回到路径级推导（补偿注释删除），`
 
 这一节和改造项同等重要：**不做什么，决定了复杂度不会提前引入**。
 
-| 不做 | 为什么在本仓库收益低 |
-|---|---|
-| **请求级沙盒 / namespace-per-PR** | 那是为「几十到上百个微服务、全量复制不现实」设计的（Uber BITS / Signadot）。本仓是单体：一个 NestJS 进程 + 一个 Vue SPA + 一套 PG / Redis，没有「只 fork 变更服务、其余共享生产」的对象。引入流量路由、租户头传播、消息隔离的复杂度，换不到任何本仓需要的保真度。 |
+| 不做                                       | 为什么在本仓库收益低                                                                                                                                                                                                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **请求级沙盒 / namespace-per-PR**          | 那是为「几十到上百个微服务、全量复制不现实」设计的（Uber BITS / Signadot）。本仓是单体：一个 NestJS 进程 + 一个 Vue SPA + 一套 PG / Redis，没有「只 fork 变更服务、其余共享生产」的对象。引入流量路由、租户头传播、消息隔离的复杂度，换不到任何本仓需要的保真度。   |
 | **每 PR 临时环境（Preview / Review App）** | 本仓部署单元是单机 compose（TCR 镜像 + 证书 + 不发布 DB 端口），每个 PR 起一套完整环境需要主机 / 域名 / 证书 / 清理编排。PR 的 quality 已约 30 分钟，再加环境启动与 E2E 会把反馈时间推得不可接受。真正需要的是 nightly 全量 + 手动 dispatch（P0-1），不是 PR 环境。 |
-| **每个 PR 跑全量 E2E** | 与上一条同因：全量 4–7 分钟只是测试本身，前面还有 install / 两处 stage 构建 / 数据栈 / 浏览器安装。fork PR 没有 secrets，也拿不到 stage env。计划页 §2.8 已拍板「不进 PR 门禁」，本篇不翻案。 |
-| **全量复制生产库** | 本仓没有合规 / 性能场景需要生产数据形态；E2E 的数据需求是「覆盖边界状态的少量 seed」，不是「生产规模」。复制生产库只会引入 PII 风险与脱敏成本（Salesforce Full Copy 是给上线前性能验证用的，不是日常测试）。 |
-| **数据库分支 / Neon / ZFS 快照** | 本仓已有 PG `pg_dump -Fc` + restore，实测 1.5–3.5 秒；prepare 2–7 秒。分支 / COW 能把重置降到毫秒级，但相对 4–7 分钟的总时长是 <1% 的优化，收益被噪声淹没。现有基线机制的真正价值是「数据版本可控」，不是速度。 |
-| **多浏览器 / 多设备 profile 矩阵** | 设备身份是服务端签发的 `DEVICE_ID` signed cookie，不消费浏览器指纹；同一套逻辑换浏览器只会多跑几遍，抓不到新缺陷。视觉回归是另一层的事，不放在这里。**R4 的例外**：1 个 mobile 布局用例测的是响应式几何量，不是把业务链路换浏览器重跑（规模判据见计划页 §9.1）。 |
-| **storageState 复用登录态** | 已判死：`storageState({ indexedDB: true })` 恢复不了 IndexedDB 里的 AES `CryptoKey`，坏状态会让应用卡在 splash。这是不变量 7，不因「省几秒」而绕过。 |
-| **把 E2E 放回 apps/admin/e2e** | 旧建议（行业调研 04 的早期版本）假定「E2E 只关心 admin」。现在这一层明确测跨端：设备身份、CAP、签名握手、风控，必须同时有前端与后端。放回 admin 会让「库被重建过」这个判据失效。 |
-| **用 mock 替代真实后端** | E2E 的价值就是验证真实后端 + 真实 PG / Redis + 真实浏览器。要 mock 的是第三方（支付、邮件、地图、OAuth），不是自己的服务。 |
-| **先开 `workers > 1` 或 `--shard`** | 当前整库共享、单 Redis、单后端进程；直接并行会让设备 ban / lock、risk rate、MFA trusted 互相污染。并行的前置是 P1-6 的隔离设计，顺序不能反。 |
+| **每个 PR 跑全量 E2E**                     | 与上一条同因：全量 4–7 分钟只是测试本身，前面还有 install / 两处 stage 构建 / 数据栈 / 浏览器安装。fork PR 没有 secrets，也拿不到 stage env。计划页 §2.8 已拍板「不进 PR 门禁」，本篇不翻案。                                                                       |
+| **全量复制生产库**                         | 本仓没有合规 / 性能场景需要生产数据形态；E2E 的数据需求是「覆盖边界状态的少量 seed」，不是「生产规模」。复制生产库只会引入 PII 风险与脱敏成本（Salesforce Full Copy 是给上线前性能验证用的，不是日常测试）。                                                        |
+| **数据库分支 / Neon / ZFS 快照**           | 本仓已有 PG `pg_dump -Fc` + restore，实测 1.5–3.5 秒；prepare 2–7 秒。分支 / COW 能把重置降到毫秒级，但相对 4–7 分钟的总时长是 <1% 的优化，收益被噪声淹没。现有基线机制的真正价值是「数据版本可控」，不是速度。                                                     |
+| **多浏览器 / 多设备 profile 矩阵**         | 设备身份是服务端签发的 `DEVICE_ID` signed cookie，不消费浏览器指纹；同一套逻辑换浏览器只会多跑几遍，抓不到新缺陷。视觉回归是另一层的事，不放在这里。**R4 的例外**：1 个 mobile 布局用例测的是响应式几何量，不是把业务链路换浏览器重跑（规模判据见计划页 §9.1）。    |
+| **storageState 复用登录态**                | 已判死：`storageState({ indexedDB: true })` 恢复不了 IndexedDB 里的 AES `CryptoKey`，坏状态会让应用卡在 splash。这是不变量 7，不因「省几秒」而绕过。                                                                                                                |
+| **把 E2E 放回 apps/admin/e2e**             | 旧建议（行业调研 04 的早期版本）假定「E2E 只关心 admin」。现在这一层明确测跨端：设备身份、CAP、签名握手、风控，必须同时有前端与后端。放回 admin 会让「库被重建过」这个判据失效。                                                                                    |
+| **用 mock 替代真实后端**                   | E2E 的价值就是验证真实后端 + 真实 PG / Redis + 真实浏览器。要 mock 的是第三方（支付、邮件、地图、OAuth），不是自己的服务。                                                                                                                                          |
+| **先开 `workers > 1` 或 `--shard`**        | 当前整库共享、单 Redis、单后端进程；直接并行会让设备 ban / lock、risk rate、MFA trusted 互相污染。并行的前置是 P1-6 的隔离设计，顺序不能反。                                                                                                                        |
 
 ---
 
@@ -1190,13 +1190,13 @@ E2E 侧：`SystemUserListPage` 回到路径级推导（补偿注释删除），`
 
 ### 5.1 分层：PR 不跑，nightly 全量，手动可触发
 
-| 阶段 | 跑什么 | 为什么 |
-|---|---|---|
-| PR | **不跑 E2E**；只跑现有 quality（lint / types / affected unit / boundaries / docs 门禁） | 计划页 §2.8：PR quality 已约 30 分钟，fork PR 无 secrets；E2E 的前置（数据栈、stage 产物、chromium）也不该进每个 PR |
-| merge queue | 可选：`@smoke` 子集（需要先做 P0-3 与稳定的 runner） | 现阶段不强求；等 nightly 稳定运行一段时间、smoke 时长 ≤ 60s 再评估 |
-| post-merge（可选） | `@smoke` + 契约 | 同上；先有数据再决定 |
-| nightly | 全量 `pnpm walnut e2e`（含 `@network`） | 长尾与真实外网都需要周期性证据 |
-| 手动 dispatch | 全量或指定 project | 修 flake、验证新用例、发版前验收 |
+| 阶段               | 跑什么                                                                                  | 为什么                                                                                                              |
+| ------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| PR                 | **不跑 E2E**；只跑现有 quality（lint / types / affected unit / boundaries / docs 门禁） | 计划页 §2.8：PR quality 已约 30 分钟，fork PR 无 secrets；E2E 的前置（数据栈、stage 产物、chromium）也不该进每个 PR |
+| merge queue        | 可选：`@smoke` 子集（需要先做 P0-3 与稳定的 runner）                                    | 现阶段不强求；等 nightly 稳定运行一段时间、smoke 时长 ≤ 60s 再评估                                                  |
+| post-merge（可选） | `@smoke` + 契约                                                                         | 同上；先有数据再决定                                                                                                |
+| nightly            | 全量 `pnpm walnut e2e`（含 `@network`）                                                 | 长尾与真实外网都需要周期性证据                                                                                      |
+| 手动 dispatch      | 全量或指定 project                                                                      | 修 flake、验证新用例、发版前验收                                                                                    |
 
 这个分层与 [ADR 0009](../adr/0009-ci-quality-gates.md) 的既有口径一致：PR 门禁只放「快而可靠」的检查；全量回归是 post-merge / nightly 的职责，不阻塞合并。
 
@@ -1218,16 +1218,16 @@ E2E 侧：`SystemUserListPage` 回到路径级推导（补偿注释删除），`
 
 **默认策略（本篇推荐）**：
 
-| 产物 | 是否上传 | 理由 |
-|---|---|---|
-| junit XML | 上传 | 机器可解析，不含请求头 / 响应体 |
-| json reporter | 上传 | 同上；用于统计 p50 / p95、flaky 状态 |
-| 后端日志（脱敏后） | 上传 | 排障必需；写入前把 `Authorization` / `Cookie` / `x-sign` / `CAPJS_TOKEN` / `DEVICE_ID` 的值替换为 `<redacted>` |
-| `stack.json` | 上传 | runId / commit / 端口 / 产物 mtime；`credentialsFile` 只记路径 |
-| baseline manifest | 上传 | 纯元数据（sha / 迁移头 / 菜单行数） |
-| `playwright-report/`（HTML） | **不上传** | 不变量 8：报告含请求头与响应体（token、cookie） |
-| `test-results/`（trace / 截图 / 视频） | **不上传** | 同上 |
-| blob report（分片用） | 暂不涉及 | 本仓还没做 shard |
+| 产物                                   | 是否上传   | 理由                                                                                                           |
+| -------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
+| junit XML                              | 上传       | 机器可解析，不含请求头 / 响应体                                                                                |
+| json reporter                          | 上传       | 同上；用于统计 p50 / p95、flaky 状态                                                                           |
+| 后端日志（脱敏后）                     | 上传       | 排障必需；写入前把 `Authorization` / `Cookie` / `x-sign` / `CAPJS_TOKEN` / `DEVICE_ID` 的值替换为 `<redacted>` |
+| `stack.json`                           | 上传       | runId / commit / 端口 / 产物 mtime；`credentialsFile` 只记路径                                                 |
+| baseline manifest                      | 上传       | 纯元数据（sha / 迁移头 / 菜单行数）                                                                            |
+| `playwright-report/`（HTML）           | **不上传** | 不变量 8：报告含请求头与响应体（token、cookie）                                                                |
+| `test-results/`（trace / 截图 / 视频） | **不上传** | 同上                                                                                                           |
+| blob report（分片用）                  | 暂不涉及   | 本仓还没做 shard                                                                                               |
 
 **口径冲突（需要所有者拍板）**：计划页 §8.1 的草案写「失败时上传 `playwright-report/` 与 `test-results/` artifact（私有仓库保留 7 天）」，与 [`apps/e2e/AGENTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/e2e/AGENTS.md) 不变量 8 的「只留本机，不许上传任何公开位置」不完全一致。私有仓库 artifact 不是公开位置，但也不是「只留本机」。本篇的建议是：
 
@@ -1242,16 +1242,16 @@ E2E 侧：`SystemUserListPage` 回到路径级推导（补偿注释删除），`
 
 ### 6.1 指标
 
-| 指标 | 口径 | 目标（先定基线，再收紧） |
-|---|---|---|
-| 单次通过率 | 首次运行通过 / 总运行 | 先记录，nightly 稳定后 ≥ 95% |
-| Flaky 率 | flaky 测试数 / 有运行的测试数（按周） | 新仓库 < 2%，成熟后 < 0.5%；关键旅程 0 容忍 |
-| 全量时长 p50 / p95 | `run.ts` 从抢锁到 playwright 退出 | 先记录 4–7 分钟基线；P0-3 后 p95 ≤ 3 分钟（**仅指当时的 default 面**；现在裸 `e2e` 含 5 project，日常口径用 `e2e:default`） |
-| default 面时长 | `e2e:default`（smoke + risk + network + mobile） | 改前基线 419.6s（R-C 实测）→ ≤ 300s（R-C 建议；R-C 落地记录给实测） |
-| 单次 UI 登录链路 | 登录提交到应用外壳 | 改前 15.6–16.9s（含 10s 盲等）→ ≤ 7s（R-C O1） |
-| smoke 时长 p95 | `e2e:smoke` | ~~≤ 60 秒~~ **该目标已失效**：它是 P0-3 「4 例」时点的口径；E4 扩面（缓存清空 + 菜单 / 角色 / 设置模块 spec）后实测 67.6s 已越线。现在只记录、不设硬上限（回归看趋势；硬红会被机器负载误报，见 R-C §5） |
-| 失败归属 | 产品 / 测试 / 环境 / 基础设施 | 每次失败必须有分类，否则不计入改进 |
-| 基线 restore 时长 | restore 日志 | 1.5–3.5 秒（不是优化目标，是回归哨兵） |
+| 指标               | 口径                                             | 目标（先定基线，再收紧）                                                                                                                                                                                |
+| ------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 单次通过率         | 首次运行通过 / 总运行                            | 先记录，nightly 稳定后 ≥ 95%                                                                                                                                                                            |
+| Flaky 率           | flaky 测试数 / 有运行的测试数（按周）            | 新仓库 < 2%，成熟后 < 0.5%；关键旅程 0 容忍                                                                                                                                                             |
+| 全量时长 p50 / p95 | `run.ts` 从抢锁到 playwright 退出                | 先记录 4–7 分钟基线；P0-3 后 p95 ≤ 3 分钟（**仅指当时的 default 面**；现在裸 `e2e` 含 5 project，日常口径用 `e2e:default`）                                                                             |
+| default 面时长     | `e2e:default`（smoke + risk + network + mobile） | 改前基线 419.6s（R-C 实测）→ ≤ 300s（R-C 建议；R-C 落地记录给实测）                                                                                                                                     |
+| 单次 UI 登录链路   | 登录提交到应用外壳                               | 改前 15.6–16.9s（含 10s 盲等）→ ≤ 7s（R-C O1）                                                                                                                                                          |
+| smoke 时长 p95     | `e2e:smoke`                                      | ~~≤ 60 秒~~ **该目标已失效**：它是 P0-3 「4 例」时点的口径；E4 扩面（缓存清空 + 菜单 / 角色 / 设置模块 spec）后实测 67.6s 已越线。现在只记录、不设硬上限（回归看趋势；硬红会被机器负载误报，见 R-C §5） |
+| 失败归属           | 产品 / 测试 / 环境 / 基础设施                    | 每次失败必须有分类，否则不计入改进                                                                                                                                                                      |
+| 基线 restore 时长  | restore 日志                                     | 1.5–3.5 秒（不是优化目标，是回归哨兵）                                                                                                                                                                  |
 
 ### 6.2 采集方式
 
@@ -1261,11 +1261,11 @@ E2E 侧：`SystemUserListPage` 回到路径级推导（补偿注释删除），`
 
 ### 6.3 分阶段验收
 
-| 阶段 | 验收 |
-|---|---|
-| P0 完成 | nightly / dispatch 首跑全绿且 junit 可下载；离线 `e2e:risk` 全绿、`e2e:network` 按预期红；全量 p95 ≤ 3 分钟、smoke p95 ≤ 60 秒（20 次循环记录） |
+| 阶段    | 验收                                                                                                                                                                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| P0 完成 | nightly / dispatch 首跑全绿且 junit 可下载；离线 `e2e:risk` 全绿、`e2e:network` 按预期红；全量 p95 ≤ 3 分钟、smoke p95 ≤ 60 秒（20 次循环记录）                                                                                      |
 | P1 完成 | 只改文档不触发基线漂移；脏 seed 触发退出 2；`E2E_REUSE_SERVER=1` 可用；缺 `@walnut/utils` / `@walnut/contract` 的 dist 时 preflight 退 2；失败用例有 stack / baseline / 最近响应附件；`@walnut/api-types` 泛型与关键端点字段断言落地 |
-| P2 完成 | quarantine 流程有 owner 与复查日期；Redis GC 能清孤儿且不 FLUSH；畸形 URL 返回 400（`18dcc9c6` 已做，补回归用例）；三处 `data-testid` 生效；`.e2e` 有清理命令、无遗留 storageState |
+| P2 完成 | quarantine 流程有 owner 与复查日期；Redis GC 能清孤儿且不 FLUSH；畸形 URL 返回 400（`18dcc9c6` 已做，补回归用例）；三处 `data-testid` 生效；`.e2e` 有清理命令、无遗留 storageState                                                   |
 
 ### 6.4 负对照（防止「改完看起来绿」）
 
@@ -1300,21 +1300,21 @@ E2E 侧：`SystemUserListPage` 回到路径级推导（补偿注释删除），`
 
 ### 7.3 与计划页的对应关系
 
-| 计划页 | 本篇 |
-|---|---|
-| Phase 2 §8.1 CI 接线 | P0-1 |
-| Phase 2 §8.2 risk 矩阵 U11–U16 | 不在本篇展开（用例表已在计划页定稿）；P1-5 提供标签与选择机制 |
-| Phase 2 §8.3 P2-5 永真 / 时序断言 | P1-4（生成类型）+ P0-2 / P0-3 的负对照 |
+| 计划页                                           | 本篇                                                                                       |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Phase 2 §8.1 CI 接线                             | P0-1                                                                                       |
+| Phase 2 §8.2 risk 矩阵 U11–U16                   | 不在本篇展开（用例表已在计划页定稿）；P1-5 提供标签与选择机制                              |
+| Phase 2 §8.3 P2-5 永真 / 时序断言                | P1-4（生成类型）+ P0-2 / P0-3 的负对照                                                     |
 | Phase 2 §8.3 P2-7 CAP / MFA 等待与 U8 / U9 flake | 核心修复已随 `b21ac118` 落地；P2-1 补齐 quarantine、等待总预算与 20 次循环证据（20/20 绿） |
-| Phase 2 §8.3 P2-8 `data-testid` | P2-4 |
-| Phase 2 §8.3 P2-9 裸常量收口 | 已落地（`5067b4aa`） |
-| Phase 2 §8.3 P2-10 契约 bridge 二选一 | 已落地（`5067b4aa`）；剩余为 P1-4 的 `@walnut/api-types` 部分 |
-| Phase 2 §8.3 P2-15 慢用例 `test.slow()` | 已落地（`d720c0d3`）；P2-1 保留 flake 预算与 quarantine |
-| Phase 2 §8.3 P2-16 static-server 加固 | 已落地（`18dcc9c6`）；P2-3 保留回归验证 |
-| Phase 2 §8.3 P2-17 CAP PoW 上界 | 已落地（`18dcc9c6`）；P2-3 保留回归验证 |
-| Phase 2 §8.3 P2-11 knip 余项 | 已落地（`5067b4aa`） |
-| Phase 2 §8.4 封板配套 | P1-1 |
-| Phase 3 其余模块 / auth 面 / profile / 账号池 | 本篇不展开；P1-6 为「账号池 / 并行」提供前置设计 |
+| Phase 2 §8.3 P2-8 `data-testid`                  | P2-4                                                                                       |
+| Phase 2 §8.3 P2-9 裸常量收口                     | 已落地（`5067b4aa`）                                                                       |
+| Phase 2 §8.3 P2-10 契约 bridge 二选一            | 已落地（`5067b4aa`）；剩余为 P1-4 的 `@walnut/api-types` 部分                              |
+| Phase 2 §8.3 P2-15 慢用例 `test.slow()`          | 已落地（`d720c0d3`）；P2-1 保留 flake 预算与 quarantine                                    |
+| Phase 2 §8.3 P2-16 static-server 加固            | 已落地（`18dcc9c6`）；P2-3 保留回归验证                                                    |
+| Phase 2 §8.3 P2-17 CAP PoW 上界                  | 已落地（`18dcc9c6`）；P2-3 保留回归验证                                                    |
+| Phase 2 §8.3 P2-11 knip 余项                     | 已落地（`5067b4aa`）                                                                       |
+| Phase 2 §8.4 封板配套                            | P1-1                                                                                       |
+| Phase 3 其余模块 / auth 面 / profile / 账号池    | 本篇不展开；P1-6 为「账号池 / 并行」提供前置设计                                           |
 
 **R2 用例批落地记录（2026-11-26）**：计划页 §8.2 的 U11–U16 已按用例表落地（7 条用例：`apps/e2e/tests/risk/` 下 `ip.spec.ts` / `cap.spec.ts` / `trust.spec.ts` / `device-admin.spec.ts`，逐条判据见计划页 §8.5）。本机 WSL 栈单次读数：全量 20 例 / 229.4s、风险子集 16 例 / 192.4s、network 2/2 / 19.1s；每条用例最核心的断言都做过「改坏 → 红 → 还原」的负对照。U13 的 40111 与 CAP 对话框在当前守卫链下分属两条路径（40111 映射 `/not-allowed?type=capjsTokenInvalid`；对话框只能由 pre-auth 腿的 critical 因子触发），实现按真实链路拆成 U13 / U13b，未改用例表口径；完整分歧与 `.env.stage` 的 `APP_COOKIE_SECRET` 截断发现记在计划页 §8.5。
 

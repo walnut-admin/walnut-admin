@@ -36,8 +36,7 @@ export function useAppFullScreen() {
   const { isFullscreen } = useFullscreen()
 
   watchEffect(() => {
-    if (!isFullscreen.value)
-      toggleLeftMenuLayout(true)
+    if (!isFullscreen.value) toggleLeftMenuLayout(true)
   })
 }
 ```

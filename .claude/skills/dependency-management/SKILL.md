@@ -37,10 +37,11 @@ pnpm view <包名> version
 ```yaml
 catalog:
   # ... 已有的包 ...
-  '新包名': 3.5.34    # ← 精确版本，没有 ^ 或 ~
+  '新包名': 3.5.34 # ← 精确版本，没有 ^ 或 ~
 ```
 
 注意：
+
 - 包名加引号 — `'@scope/name': 1.0.0`
 - 版本号不加引号 — `vue: 3.5.34`
 - 按字母顺序插入，保持文件整洁
@@ -49,12 +50,12 @@ catalog:
 
 确定要加到哪个 `package.json`：
 
-| 场景 | 目标文件 |
-|------|----------|
-| 工具链相关（eslint、typescript、turbo 等） | 根 `package.json` → `devDependencies` |
-| 某个 app 自己的依赖 | `apps/<app>/package.json` |
-| 某个 shared package 的依赖 | `packages/<pkg>/package.json` |
-| 多个 app/package 共用 | 放到各自使用的 package 的 `package.json` 里 |
+| 场景                                       | 目标文件                                    |
+| ------------------------------------------ | ------------------------------------------- |
+| 工具链相关（eslint、typescript、turbo 等） | 根 `package.json` → `devDependencies`       |
+| 某个 app 自己的依赖                        | `apps/<app>/package.json`                   |
+| 某个 shared package 的依赖                 | `packages/<pkg>/package.json`               |
+| 多个 app/package 共用                      | 放到各自使用的 package 的 `package.json` 里 |
 
 在对应文件中写 `"catalog:"`：
 

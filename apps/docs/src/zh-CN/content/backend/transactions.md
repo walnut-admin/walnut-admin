@@ -74,11 +74,11 @@ class SysUserService {
 
 早期文档里出现过下面这些名字，**当前代码里一个都不存在**，遇到时按下表替换：
 
-| 旧名字 | 现在用什么 |
-|--------|-----------|
-| `@WalnutAdminDecoratorMongoDBTransaction()` | `@WalnutTx()` |
-| `@WalnutAdminDecoratorMongoDBSession()` | `@WalnutTxSession()`（返回 `WalnutTxContext`，事务句柄取 `.em`） |
-| `getWalnutAdminDBSession()` | 控制器 `@WalnutTxSession()` 取出来后作为参数传给 service |
-| `runAfterTransaction()` | `runAfterCommit()` / `registerAfterCommitHook()` |
-| `dbSession: ClientSession`（mongoose 句柄） | `em?: EntityManager`（typeorm 句柄） |
-| `request.mongooseSession` | `request.txContext` |
+| 旧名字                                      | 现在用什么                                                       |
+| ------------------------------------------- | ---------------------------------------------------------------- |
+| `@WalnutAdminDecoratorMongoDBTransaction()` | `@WalnutTx()`                                                    |
+| `@WalnutAdminDecoratorMongoDBSession()`     | `@WalnutTxSession()`（返回 `WalnutTxContext`，事务句柄取 `.em`） |
+| `getWalnutAdminDBSession()`                 | 控制器 `@WalnutTxSession()` 取出来后作为参数传给 service         |
+| `runAfterTransaction()`                     | `runAfterCommit()` / `registerAfterCommitHook()`                 |
+| `dbSession: ClientSession`（mongoose 句柄） | `em?: EntityManager`（typeorm 句柄）                             |
+| `request.mongooseSession`                   | `request.txContext`                                              |

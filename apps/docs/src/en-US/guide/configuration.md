@@ -372,14 +372,7 @@ const appStateMemory = {
 
   ```js
   const comp = {
-    Advanced: [
-      'CRUD',
-      'AIcon',
-      'ApiSelect',
-      'AreaCascader',
-      'LocaleSelect',
-      'RoleSelect',
-    ],
+    Advanced: ['CRUD', 'AIcon', 'ApiSelect', 'AreaCascader', 'LocaleSelect', 'RoleSelect'],
     App: [
       'AppDarkMode',
       'AppFullScreen',
@@ -541,7 +534,7 @@ const appStateMemory = {
   // brotli压缩，并且删除源文件
   "ext": ".br",
   "algorithm": "brotliCompress",
-  "deleteOriginFile": true
+  "deleteOriginFile": true,
 }
 ```
 

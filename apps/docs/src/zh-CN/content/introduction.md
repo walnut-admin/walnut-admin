@@ -6,19 +6,19 @@ Walnut Admin 是一个**全栈 TypeScript monorepo**，采用 Turborepo + pnpm w
 
 项目涵盖三个应用和五个共享包：
 
-| 应用 | 技术栈 | 说明 |
-|------|--------|------|
-| `apps/admin` | Vue 3 + Vite 8 + Naive UI + UnoCSS | 前端 SPA，含二次封装组件、动态菜单、权限校验、按钮级权限控制 |
-| `apps/server` | NestJS 12 + PostgreSQL（TypeORM）+ Redis + SWC | 后端 API，含 JWT/OAuth/WebAuthn/MFA 多层认证、17 个守卫 |
-| `apps/docs` | VitePress | 本文档站 |
+| 应用          | 技术栈                                         | 说明                                                         |
+| ------------- | ---------------------------------------------- | ------------------------------------------------------------ |
+| `apps/admin`  | Vue 3 + Vite 8 + Naive UI + UnoCSS             | 前端 SPA，含二次封装组件、动态菜单、权限校验、按钮级权限控制 |
+| `apps/server` | NestJS 12 + PostgreSQL（TypeORM）+ Redis + SWC | 后端 API，含 JWT/OAuth/WebAuthn/MFA 多层认证、17 个守卫      |
+| `apps/docs`   | VitePress                                      | 本文档站                                                     |
 
-| 共享包 | 说明 |
-|--------|------|
-| `@walnut/contract` | 前后端共享类型、DTO、枚举、API 契约 |
-| `@walnut/utils` | 纯函数工具（regex、queue、crypto） |
-| `@walnut/client` | 浏览器工具 + Vue composables |
-| `@walnut/http` | HTTP 客户端框架（instance + adapters）—— **原名 `@walnut/axios`**（2026-07 更名） |
-| `@walnut/eslint-config` | 共享 ESLint 预设（vue / nest / base） |
+| 共享包                  | 说明                                                                              |
+| ----------------------- | --------------------------------------------------------------------------------- |
+| `@walnut/contract`      | 前后端共享类型、DTO、枚举、API 契约                                               |
+| `@walnut/utils`         | 纯函数工具（regex、queue、crypto）                                                |
+| `@walnut/client`        | 浏览器工具 + Vue composables                                                      |
+| `@walnut/http`          | HTTP 客户端框架（instance + adapters）—— **原名 `@walnut/axios`**（2026-07 更名） |
+| `@walnut/eslint-config` | 共享 ESLint 预设（vue / nest / base）                                             |
 
 ## 架构文档
 

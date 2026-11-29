@@ -11,18 +11,16 @@
 ```vue
 <template>
   <w-app-authroize value="system:user:create">
-    <div class="bg-red-800">
-      test authorize
-    </div>
+    <div class="bg-red-800">test authorize</div>
   </w-app-authroize>
 </template>
 ```
 
 ## Props
 
-| 名称         | 类型                      | 默认值    | 说明                               |
-| ------------ | ------------------------- | --------- | ---------------------------------- |
-| value        | string                    | undefined | 权限字符串                         |
-| preset       | 'null' \| 'tip' \| 'IPTC' | 'null'    | 权限预设类型                       |
+| 名称         | 类型                      | 默认值    | 说明                                 |
+| ------------ | ------------------------- | --------- | ------------------------------------ |
+| value        | string                    | undefined | 权限字符串                           |
+| preset       | 'null' \| 'tip' \| 'IPTC' | 'null'    | 权限预设类型                         |
 | presetHeight | string                    | -         | 预设高度，在 preset 为非'null'时必穿 |
 | presetWidth  | string                    | -         | 预设宽度，在 preset 为非'null'时必穿 |

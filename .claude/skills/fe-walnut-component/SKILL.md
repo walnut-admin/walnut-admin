@@ -18,16 +18,16 @@ paths:
 
 ## 组件分类
 
-| 分类 | 路径 | 示例 |
-|------|------|------|
-| Advanced | `Advanced/` | CRUD, ApiSelect |
-| App | `App/` | Lock, Search, Settings |
-| Business | `Business/` | Dict, AreaCascader |
-| Extra | `Extra/` | Copy, QRCode, Password |
-| Global | `Global/` | Cap, DevSettings |
-| HOC | `HOC/` | 高阶组件 |
-| UI | `UI/` | Form, Table, Modal |
-| Vendor | `Vendor/` | CodeMirror, ECharts |
+| 分类     | 路径        | 示例                   |
+| -------- | ----------- | ---------------------- |
+| Advanced | `Advanced/` | CRUD, ApiSelect        |
+| App      | `App/`      | Lock, Search, Settings |
+| Business | `Business/` | Dict, AreaCascader     |
+| Extra    | `Extra/`    | Copy, QRCode, Password |
+| Global   | `Global/`   | Cap, DevSettings       |
+| HOC      | `HOC/`      | 高阶组件               |
+| UI       | `UI/`       | Form, Table, Modal     |
+| Vendor   | `Vendor/`   | CodeMirror, ECharts    |
 
 ## register + methods 模式
 

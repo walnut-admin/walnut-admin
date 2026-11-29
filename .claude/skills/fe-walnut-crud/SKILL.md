@@ -17,13 +17,13 @@ paths:
 
 ## useCRUD 关键配置
 
-| 配置 | 说明 |
-|------|------|
-| `baseAPI` | 继承 BaseAPI 的实例 |
-| `strictFormData: true` | 只提交 schema 中定义的字段 |
-| `safeForm: true` | 启用未保存变更确认 |
-| `tableProps` | Table 配置（columns, queryFormProps, auths） |
-| `formProps` | Form 配置（schemas, dialogPreset） |
+| 配置                   | 说明                                         |
+| ---------------------- | -------------------------------------------- |
+| `baseAPI`              | 继承 BaseAPI 的实例                          |
+| `strictFormData: true` | 只提交 schema 中定义的字段                   |
+| `safeForm: true`       | 启用未保存变更确认                           |
+| `tableProps`           | Table 配置（columns, queryFormProps, auths） |
+| `formProps`            | Form 配置（schemas, dialogPreset）           |
 
 ## Schema 驱动核心
 

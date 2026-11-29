@@ -21,11 +21,11 @@ CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动
 
 ## 加载哪几个文件
 
-| 文件 | 用途 |
-|------|------|
-| `.env.development` | 开发配置 |
-| `.env.production` | 生产配置 |
-| `.env.stage` | 预发（stage）配置 |
+| 文件               | 用途              |
+| ------------------ | ----------------- |
+| `.env.development` | 开发配置          |
+| `.env.production`  | 生产配置          |
+| `.env.stage`       | 预发（stage）配置 |
 
 ## 部署后绝不能改的 4 个 key
 
@@ -33,12 +33,12 @@ CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动
 （OPAQUE 凭据、MFA 密钥、refresh token、用户身份标识）**再也解不开** ——
 不是「要迁移」，是直接不可读。
 
-| key | 加密的是什么 |
-|-----|-------------|
-| `AUTH_OPAQUE_SECRET` | OPAQUE 协议密钥 |
-| `MFA_ENCRYPTION_KEY` | MFA 数据 |
-| `RT_ENCRYPTION_KEY` | refresh token |
-| `USER_ID_ENCRYPTION_KEY` | 用户身份标识 |
+| key                      | 加密的是什么    |
+| ------------------------ | --------------- |
+| `AUTH_OPAQUE_SECRET`     | OPAQUE 协议密钥 |
+| `MFA_ENCRYPTION_KEY`     | MFA 数据        |
+| `RT_ENCRYPTION_KEY`      | refresh token   |
+| `USER_ID_ENCRYPTION_KEY` | 用户身份标识    |
 
 > 这张表里原本还有一个 `DEVICE_ID_ENCRYPTION_KEY`，2026-11-04 **已删除**：env 模板、dotenvx 密文、
 > 启动必填校验、类型声明与命名空间注册同一批删干净。它只在 B5 之前当过「指纹 → device_id」的
@@ -59,11 +59,11 @@ CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动
 
 ### `APP_TRUST_PROXY_HOPS`
 
-| 项 | 值 |
-|----|----|
-| 默认 | `1`（恰好一层 nginx） |
-| 取值 | 整数；空串等同未配置（回落默认），非整数启动即失败，负数在 `main.ts` 里回落默认 |
-| 作用点 | `apps/server/apps/api/src/main.ts` 的 `app.set('trust proxy', N)` |
+| 项     | 值                                                                              |
+| ------ | ------------------------------------------------------------------------------- |
+| 默认   | `1`（恰好一层 nginx）                                                           |
+| 取值   | 整数；空串等同未配置（回落默认），非整数启动即失败，负数在 `main.ts` 里回落默认 |
+| 作用点 | `apps/server/apps/api/src/main.ts` 的 `app.set('trust proxy', N)`               |
 
 **为什么不是一个布尔值**：`trust proxy = true` 等于信任**任意长度**的代理跳，客户端自带
 `X-Forwarded-For` 就能把 `req.ip` 改成任意值。而本项目的 IP 维度控制全都吃真实客户端 IP
@@ -83,11 +83,11 @@ CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动
 
 ### `APP_CORS_ALLOW_ORIGINS`
 
-| 项 | 值 |
-|----|----|
-| 默认 | 不配置 —— dev / stage 用内置的本地白名单，prod 用 `https://www.walnut-admin.com` 单源（域名取 `apps/server/package.json` 的 `config.domain`） |
-| 取值 | 逗号分隔的**完整源**（含协议与端口），允许空白与空项 |
-| 作用点 | `apps/server/libs/config/src/modules/middleware.config.ts` 的 `resolveAllowOrigin()` |
+| 项     | 值                                                                                                                                            |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 默认   | 不配置 —— dev / stage 用内置的本地白名单，prod 用 `https://www.walnut-admin.com` 单源（域名取 `apps/server/package.json` 的 `config.domain`） |
+| 取值   | 逗号分隔的**完整源**（含协议与端口），允许空白与空项                                                                                          |
+| 作用点 | `apps/server/libs/config/src/modules/middleware.config.ts` 的 `resolveAllowOrigin()`                                                          |
 
 它是**覆盖**而不是追加：只要解析出非空数组，内置列表就整体让位 —— 想额外放行一个源，要把原来那些
 源一起写进去。
@@ -100,9 +100,9 @@ CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动
 
 ## socket.io Admin UI：两个可选 key
 
-| key | 说明 |
-|-----|------|
-| `SOCKET_ADMIN_UI_USER` | 登录用户名 |
+| key                        | 说明                              |
+| -------------------------- | --------------------------------- |
+| `SOCKET_ADMIN_UI_USER`     | 登录用户名                        |
 | `SOCKET_ADMIN_UI_PASSWORD` | **bcrypt hash**（不是明文，见下） |
 
 **两者同时配置才会挂载** `@socket.io/admin-ui`（`apps/server/apps/api/src/socket/socket.gateway.ts`

@@ -8,6 +8,7 @@
 The monorepo needs consistent code quality enforcement across frontend (Vue3 + Vite), backend (NestJS + SWC), and shared packages. ESLint v9+ mandates flat config format. The project had already migrated to flat config and extracted a shared config package (`@walnut/eslint-config`) without a formal architectural decision.
 
 Three questions need explicit decisions:
+
 1. Whether to maintain `@walnut/eslint-config` as a shared config package
 2. Whether to adopt faster linting tools (oxlint, biome) alongside ESLint
 3. How to handle Prettier integration
@@ -17,6 +18,7 @@ Three questions need explicit decisions:
 **Chosen:** Keep `@walnut/eslint-config` as a workspace package with 3 presets.
 
 **Rationale:**
+
 - **Single source of truth** — upgrade an ESLint plugin once, all consumers pick it up
 - **3 presets match the 3 runtime environments**（2026-09-23 起全部为 `.ts`，见 [ADR 0019](0019-tsconfig-presets-and-no-mjs.md)）:
   - `base.ts` — TypeScript, `no-namespace: off`, `no-console: off` (currently zero consumers — no shared package has a local ESLint config; they all fall back to the root `vue` preset via upward resolution. 2026-11 起最后一个本地配置 `packages/platform-web/ui/eslint.config.ts` 随该包删除，`base` 的消费者面回到零)
@@ -27,14 +29,15 @@ Three questions need explicit decisions:
 - **ESLint loads `eslint.config.ts` through `jiti`** (ESLint's official TS config loader), which is why the root gained a `jiti` devDependency. The package's own `types:check` is a real `tsc --noEmit` (it used to be a no-op `echo`)
 
 **Consumer pattern:**
+
 ```ts
 // apps/admin/eslint.config.ts
-import vueConfig from "@walnut/eslint-config/vue";
-export default vueConfig();
+import vueConfig from '@walnut/eslint-config/vue'
+export default vueConfig()
 
 // apps/server/eslint.config.ts
-import nestConfig from "@walnut/eslint-config/nest";
-export default nestConfig();
+import nestConfig from '@walnut/eslint-config/nest'
+export default nestConfig()
 ```
 
 ## Decision 2: No oxlint/biome — Continue ESLint Only
@@ -42,6 +45,7 @@ export default nestConfig();
 **Chosen:** Do not introduce oxlint or biome at this time.
 
 **Rationale:**
+
 - **oxlint**: official Vue SFC support is still at the RFC stage; third-party plugins (`oxlint-vue` and friends) exist but are not mature — for a `.vue` surface the size of `apps/admin`, the risk outweighs the gain
 - **biome**: likewise no official Vue SFC support; and no custom-rule support (we have a NestJS decorator-ordering rule of our own)
 - ESLint performance is adequate at this project's scale
@@ -56,6 +60,7 @@ export default nestConfig();
 **Chosen:** Prettier is no longer used. Formatting is handled by ESLint's stylistic rules (from the `@antfu` presets). There is no `.prettierrc`, no `eslint-config-prettier`, and no `format` / `format:check` scripts; `lint-staged` runs ESLint only on staged files in the pre-commit hook.
 
 **Rationale:**
+
 - One tool covers both linting and formatting — no config drift between a formatter and ESLint rules
 - The `@antfu` stylistic rules make a separate Prettier setup redundant
 

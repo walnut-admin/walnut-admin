@@ -6,12 +6,12 @@ workspace 包，靠 `apps/server/tsconfig.json` 的 paths（`@walnut-server/*`�
 > 为什么不做成 workspace 包：见 [ADR 0007](../docs/src/zh-CN/content/adr/0007-backend-libs-not-workspace.md)
 > （CJS + NestJS 耦合 + SWC 编译，不适合当 ESM 包）。
 
-| 想看什么 | 去哪 |
-|----------|------|
-| Agent 入口 / 导航 | [`AGENTS.md`](./AGENTS.md) |
-| 后端全部规矩（模块结构、Repository 与 Shared Service、DTO 与装饰器、Guard 顺序） | [`AGENTS.md`](./AGENTS.md) |
-| 未整理的草稿待办（原 server 仓遗留，**不是**当前 backlog） | [`TODO.md`](./TODO.md) |
-| 当前架构 backlog | [架构待办事项](../docs/src/zh-CN/content/monorepo/architecture-todo.md) |
+| 想看什么                                                                         | 去哪                                                                    |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Agent 入口 / 导航                                                                | [`AGENTS.md`](./AGENTS.md)                                              |
+| 后端全部规矩（模块结构、Repository 与 Shared Service、DTO 与装饰器、Guard 顺序） | [`AGENTS.md`](./AGENTS.md)                                              |
+| 未整理的草稿待办（原 server 仓遗留，**不是**当前 backlog）                       | [`TODO.md`](./TODO.md)                                                  |
+| 当前架构 backlog                                                                 | [架构待办事项](../docs/src/zh-CN/content/monorepo/architecture-todo.md) |
 
 ## 目录
 

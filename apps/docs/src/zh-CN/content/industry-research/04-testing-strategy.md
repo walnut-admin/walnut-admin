@@ -10,14 +10,14 @@
 
 2025-2026 年，**Vitest 已成为 TypeScript monorepo 的事实标准**。主要项目（tRPC、Nuxt、Vite 自身、Slidev）均已从 Jest 迁移到 Vitest。
 
-| 维度 | Vitest | Jest |
-|------|--------|------|
-| 速度 | 快（esbuild 编译） | 慢（ts-jest / babel） |
-| ESM 支持 | 原生 | 需要实验性 flag |
-| 配置 | 与 Vite 共享配置 | 独立的 jest.config |
-| watch mode | 极快（HMR 式） | 一般 |
-| 兼容性 | 大部分 Jest API 兼容 | — |
-| Vue SFC 测试 | ✅ 通过 vite 插件 | ❌ 需要额外配置 |
+| 维度         | Vitest               | Jest                  |
+| ------------ | -------------------- | --------------------- |
+| 速度         | 快（esbuild 编译）   | 慢（ts-jest / babel） |
+| ESM 支持     | 原生                 | 需要实验性 flag       |
+| 配置         | 与 Vite 共享配置     | 独立的 jest.config    |
+| watch mode   | 极快（HMR 式）       | 一般                  |
+| 兼容性       | 大部分 Jest API 兼容 | —                     |
+| Vue SFC 测试 | ✅ 通过 vite 插件    | ❌ 需要额外配置       |
 
 ### 1.2 安装与基础配置
 
@@ -27,21 +27,21 @@ pnpm add -D vitest @vitest/coverage-v8 --filter @walnut/utils
 
 ```ts
 // vitest.config.ts — 标准模板
-import { defineConfig } from "vitest/config";
+import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
-    globals: true,              // 不用 import { describe, it, expect }
-    environment: "node",        // 默认。浏览器环境用 "jsdom"
-    include: ["src/**/*.test.ts", "src/**/*.spec.ts"],
+    globals: true, // 不用 import { describe, it, expect }
+    environment: 'node', // 默认。浏览器环境用 "jsdom"
+    include: ['src/**/*.test.ts', 'src/**/*.spec.ts'],
     coverage: {
-      provider: "v8",
-      reporter: ["text", "lcov", "html"],
-      include: ["src/**/*.ts"],
-      exclude: ["src/**/*.test.ts", "src/**/*.spec.ts", "src/index.ts"],
+      provider: 'v8',
+      reporter: ['text', 'lcov', 'html'],
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/*.test.ts', 'src/**/*.spec.ts', 'src/index.ts'],
     },
   },
-});
+})
 ```
 
 ### 1.3 共享 Vitest Preset
@@ -58,35 +58,36 @@ packages/config/vitest/
 
 ```ts
 // packages/config/vitest/base.ts
-import { defineConfig, mergeConfig } from "vitest/config";
+import { defineConfig, mergeConfig } from 'vitest/config'
 
 export const baseConfig = defineConfig({
   test: {
     globals: true,
     coverage: {
-      provider: "v8",
-      reporter: ["text", "lcov", "html"],
+      provider: 'v8',
+      reporter: ['text', 'lcov', 'html'],
     },
   },
-});
+})
 
 // 消费者合并
 export function createConfig(overrides = {}) {
-  return mergeConfig(baseConfig, overrides);
+  return mergeConfig(baseConfig, overrides)
 }
 ```
 
 消费者的 vitest.config：
+
 ```ts
 // packages/utils/vitest.config.ts
-import { createConfig } from "@repo/vitest-config";
+import { createConfig } from '@repo/vitest-config'
 
 export default createConfig({
   test: {
-    environment: "node",
-    include: ["src/**/*.test.ts"],
+    environment: 'node',
+    include: ['src/**/*.test.ts'],
   },
-});
+})
 ```
 
 ---
@@ -109,105 +110,105 @@ export default createConfig({
 
 ### 2.2 纯工具包（`@walnut/utils`、`@walnut/contract`）
 
-| 测试类型 | 占比 | 说明 |
-|---------|------|------|
-| Unit | 100% | 纯函数，输入 → 输出，无副作用 |
+| 测试类型 | 占比 | 说明                          |
+| -------- | ---- | ----------------------------- |
+| Unit     | 100% | 纯函数，输入 → 输出，无副作用 |
 
 ```ts
 // packages/utils/src/queue/__tests__/queue.test.ts
-import { describe, it, expect } from "vitest";
-import { Queue } from "../queue";
+import { describe, it, expect } from 'vitest'
+import { Queue } from '../queue'
 
-describe("Queue", () => {
-  it("should enqueue and dequeue in FIFO order", () => {
-    const queue = new Queue<number>();
-    queue.enqueue(1);
-    queue.enqueue(2);
-    expect(queue.dequeue()).toBe(1);
-    expect(queue.dequeue()).toBe(2);
-  });
+describe('Queue', () => {
+  it('should enqueue and dequeue in FIFO order', () => {
+    const queue = new Queue<number>()
+    queue.enqueue(1)
+    queue.enqueue(2)
+    expect(queue.dequeue()).toBe(1)
+    expect(queue.dequeue()).toBe(2)
+  })
 
-  it("should throw when dequeue from empty queue", () => {
-    const queue = new Queue<number>();
-    expect(() => queue.dequeue()).toThrow("Queue is empty");
-  });
-});
+  it('should throw when dequeue from empty queue', () => {
+    const queue = new Queue<number>()
+    expect(() => queue.dequeue()).toThrow('Queue is empty')
+  })
+})
 ```
 
 ### 2.3 前端 UI 包（`@walnut/client`）
 
-| 测试类型 | 占比 | 说明 |
-|---------|------|------|
-| Unit | 70% | composables 的函数逻辑（无 Vue runtime） |
-| Component | 30% | `@vue/test-utils` mount 测试 |
+| 测试类型  | 占比 | 说明                                     |
+| --------- | ---- | ---------------------------------------- |
+| Unit      | 70%  | composables 的函数逻辑（无 Vue runtime） |
+| Component | 30%  | `@vue/test-utils` mount 测试             |
 
 ```ts
 // packages/client/src/hooks/__tests__/useCounter.test.ts
-import { describe, it, expect } from "vitest";
-import { useCounter } from "../useCounter";
+import { describe, it, expect } from 'vitest'
+import { useCounter } from '../useCounter'
 
-describe("useCounter", () => {
-  it("should increment", () => {
+describe('useCounter', () => {
+  it('should increment', () => {
     // 注意：composable 可以在 setup context 外直接测试
-    const { count, increment } = useCounter();
-    expect(count.value).toBe(0);
-    increment();
-    expect(count.value).toBe(1);
-  });
-});
+    const { count, increment } = useCounter()
+    expect(count.value).toBe(0)
+    increment()
+    expect(count.value).toBe(1)
+  })
+})
 ```
 
 ### 2.4 Vue 应用（`apps/admin`）
 
-| 测试类型 | 占比 | 说明 |
-|---------|------|------|
-| Unit | 30% | Pinia stores、API 层、工具函数 |
-| Component | 50% | Vue components + user interactions |
-| Integration | 15% | Router + Store + API mock 组合 |
-| E2E | 5% | 关键用户路径（登录 → 操作 → 退出） |
+| 测试类型    | 占比 | 说明                               |
+| ----------- | ---- | ---------------------------------- |
+| Unit        | 30%  | Pinia stores、API 层、工具函数     |
+| Component   | 50%  | Vue components + user interactions |
+| Integration | 15%  | Router + Store + API mock 组合     |
+| E2E         | 5%   | 关键用户路径（登录 → 操作 → 退出） |
 
 ```ts
+import { mount } from '@vue/test-utils'
 // apps/admin/src/components/__tests__/UserForm.test.ts
-import { describe, it, expect } from "vitest";
-import { mount } from "@vue/test-utils";
-import UserForm from "../UserForm.vue";
+import { describe, it, expect } from 'vitest'
+import UserForm from '../UserForm.vue'
 
-describe("UserForm", () => {
-  it("renders email input", () => {
-    const wrapper = mount(UserForm);
-    expect(wrapper.find('input[type="email"]').exists()).toBe(true);
-  });
+describe('UserForm', () => {
+  it('renders email input', () => {
+    const wrapper = mount(UserForm)
+    expect(wrapper.find('input[type="email"]').exists()).toBe(true)
+  })
 
-  it("emits submit event with form data", async () => {
-    const wrapper = mount(UserForm);
-    await wrapper.find('input[type="email"]').setValue("test@example.com");
-    await wrapper.find("form").trigger("submit.prevent");
-    expect(wrapper.emitted("submit")?.[0][0]).toMatchObject({
-      email: "test@example.com",
-    });
-  });
-});
+  it('emits submit event with form data', async () => {
+    const wrapper = mount(UserForm)
+    await wrapper.find('input[type="email"]').setValue('test@example.com')
+    await wrapper.find('form').trigger('submit.prevent')
+    expect(wrapper.emitted('submit')?.[0][0]).toMatchObject({
+      email: 'test@example.com',
+    })
+  })
+})
 ```
 
 ### 2.5 后端服务（`apps/server`）
 
-| 测试类型 | 占比 | 说明 |
-|---------|------|------|
-| Unit | 60% | Services、Utils、Pipes、Guards |
-| Integration | 35% | Controller + Service + MongoDB（Docker 或 memory） |
-| E2E | 5% | 超级 Test agent 发包 |
+| 测试类型    | 占比 | 说明                                               |
+| ----------- | ---- | -------------------------------------------------- |
+| Unit        | 60%  | Services、Utils、Pipes、Guards                     |
+| Integration | 35%  | Controller + Service + MongoDB（Docker 或 memory） |
+| E2E         | 5%   | 超级 Test agent 发包                               |
 
 NestJS 测试基础设施：
 
 ```ts
+import { getModelToken } from '@nestjs/mongoose'
 // apps/server/apps/api/src/modules/user/__tests__/user.service.spec.ts
-import { Test, TestingModule } from "@nestjs/testing";
-import { getModelToken } from "@nestjs/mongoose";
-import { UserService } from "../user.service";
-import { User } from "../user.schema";
+import { Test, TestingModule } from '@nestjs/testing'
+import { User } from '../user.schema'
+import { UserService } from '../user.service'
 
-describe("UserService", () => {
-  let service: UserService;
+describe('UserService', () => {
+  let service: UserService
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -223,16 +224,16 @@ describe("UserService", () => {
           },
         },
       ],
-    }).compile();
+    }).compile()
 
-    service = module.get<UserService>(UserService);
-  });
+    service = module.get<UserService>(UserService)
+  })
 
-  it("should find all users", async () => {
-    const users = await service.findAll();
-    expect(users).toEqual([]);
-  });
-});
+  it('should find all users', async () => {
+    const users = await service.findAll()
+    expect(users).toEqual([])
+  })
+})
 ```
 
 > **NestJS + SWC 测试注意事项**：NestJS 的依赖注入依赖装饰器元数据（`emitDecoratorMetadata`）。SWC 编译器支持此特性（`swcCtx.config`），但 Vitest 默认的 esbuild 不支持。需要用 `unplugin-swc` 插件让 Vitest 用 SWC 编译 NestJS 代码。
@@ -265,8 +266,8 @@ packages/utils/src/
   "scripts": {
     "test": "turbo test",
     "test:watch": "turbo test:watch",
-    "test:coverage": "turbo test:coverage"
-  }
+    "test:coverage": "turbo test:coverage",
+  },
 }
 ```
 
@@ -278,8 +279,8 @@ packages/utils/src/
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
-  }
+    "test:coverage": "vitest run --coverage",
+  },
 }
 ```
 
@@ -290,8 +291,8 @@ packages/utils/src/
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "vitest run --config vitest.e2e.config.ts"
-  }
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+  },
 }
 ```
 
@@ -301,20 +302,20 @@ packages/utils/src/
 {
   "tasks": {
     "test": {
-      "dependsOn": ["^build"],   // 先确保依赖的 declaration 产出
+      "dependsOn": ["^build"], // 先确保依赖的 declaration 产出
       "outputs": ["coverage/**"],
-      "inputs": ["src/**", "test/**", "**/*.test.*", "**/*.spec.*"]
+      "inputs": ["src/**", "test/**", "**/*.test.*", "**/*.spec.*"],
     },
     "test:e2e": {
-      "dependsOn": ["build"],     // E2E 需要完整产物
-      "cache": false,             // E2E 不缓存（环境相关）
-      "outputs": []
+      "dependsOn": ["build"], // E2E 需要完整产物
+      "cache": false, // E2E 不缓存（环境相关）
+      "outputs": [],
     },
     "test:coverage": {
       "dependsOn": ["test"],
-      "outputs": ["coverage/**"]
-    }
-  }
+      "outputs": ["coverage/**"],
+    },
+  },
 }
 ```
 
@@ -326,12 +327,12 @@ packages/utils/src/
 
 业界共识：**覆盖率是一个信号，不是一个目标**。80% 是一个合理的 baseline：
 
-| 包类型 | 覆盖率目标 | 说明 |
-|--------|-----------|------|
-| 纯工具 / 合约包 | 90%+ | 这些包逻辑密集、纯函数多，应该覆盖充分 |
-| UI composables | 80%+ | 部分 DOM 相关逻辑难测 |
-| Vue 组件 | 60%+ | 组件测试成本高，优先覆盖交互密集型 |
-| NestJS controller | 50%+ | 很多样板（装饰器、模块声明）不值得测 |
+| 包类型            | 覆盖率目标 | 说明                                   |
+| ----------------- | ---------- | -------------------------------------- |
+| 纯工具 / 合约包   | 90%+       | 这些包逻辑密集、纯函数多，应该覆盖充分 |
+| UI composables    | 80%+       | 部分 DOM 相关逻辑难测                  |
+| Vue 组件          | 60%+       | 组件测试成本高，优先覆盖交互密集型     |
+| NestJS controller | 50%+       | 很多样板（装饰器、模块声明）不值得测   |
 
 ### 4.2 全局覆盖率汇集
 
@@ -339,12 +340,9 @@ Vitest 的 workspace 模式可以一次性收集全仓库覆盖率：
 
 ```ts
 // vitest.workspace.ts (root)
-import { defineWorkspace } from "vitest/config";
+import { defineWorkspace } from 'vitest/config'
 
-export default defineWorkspace([
-  "packages/*",
-  "apps/*",
-]);
+export default defineWorkspace(['packages/*', 'apps/*'])
 ```
 
 ```bash
@@ -387,11 +385,11 @@ pnpm vitest run --coverage --workspace
 
 ### 6.1 工具选型
 
-| 工具 | 适合场景 |
-|------|---------|
-| [Playwright](https://playwright.dev/) | 主流推荐，多浏览器，CI 友好 |
-| [Cypress](https://www.cypress.io/) | Vue 生态好（Cypress Component Testing） |
-| [Nightwatch](https://nightwatchjs.org/) | 老牌 |
+| 工具                                    | 适合场景                                |
+| --------------------------------------- | --------------------------------------- |
+| [Playwright](https://playwright.dev/)   | 主流推荐，多浏览器，CI 友好             |
+| [Cypress](https://www.cypress.io/)      | Vue 生态好（Cypress Component Testing） |
+| [Nightwatch](https://nightwatchjs.org/) | 老牌                                    |
 
 ### 6.2 放在 monorepo 的哪里
 
@@ -405,11 +403,11 @@ pnpm vitest run --coverage --workspace
 
 ### 7.1 后端集成测试的数据库策略
 
-| 策略 | 优点 | 缺点 |
-|------|------|------|
-| **Docker MongoDB**（testcontainers） | 最接近生产，隔离好 | CI 需要 Docker |
+| 策略                                               | 优点                  | 缺点                          |
+| -------------------------------------------------- | --------------------- | ----------------------------- |
+| **Docker MongoDB**（testcontainers）               | 最接近生产，隔离好    | CI 需要 Docker                |
 | **MongoDB Memory Server**（mongodb-memory-server） | 不需要 Docker，速度快 | 与 MongoDB 真实行为有细微差异 |
-| **Mock**（手动 mock Mongoose） | 极快，无外部依赖 | 与真实行为差得远 |
+| **Mock**（手动 mock Mongoose）                     | 极快，无外部依赖      | 与真实行为差得远              |
 
 推荐：**优先 `mongodb-memory-server`**（开箱即用，CI 友好）。如果遇到行为不一致导致的假阳性 bug，再引入 testcontainers。
 
@@ -430,12 +428,12 @@ export default defineConfig({
 
 ## 8. 与 Walnut Admin 的映射
 
-| 本文建议 | Walnut Admin 现状 | 差距 |
-|---------|-------------------|------|
-| Vitest 统一框架 | ✅ server 已有 vitest | 需推广到所有 packages |
-| 共享 vitest preset | ❌ 未提取 | 可暂缓，包少时直接复制配置 |
-| 按包类型分层策略 | ❌ 无明确策略 | 需制定覆盖率目标 |
-| co-located 测试文件 | ❌ 现有测试位置不统一 | 建议统一 `__tests__/` 约定 |
-| CI automated test | ❌ ADR-0009 待实现 | 待实现 |
-| E2E | ❌ 无 | 非紧急——优先单元+集成覆盖 |
-| 覆盖率报告（Codecov） | ❌ 未集成 | 免费，值得加 |
+| 本文建议              | Walnut Admin 现状     | 差距                       |
+| --------------------- | --------------------- | -------------------------- |
+| Vitest 统一框架       | ✅ server 已有 vitest | 需推广到所有 packages      |
+| 共享 vitest preset    | ❌ 未提取             | 可暂缓，包少时直接复制配置 |
+| 按包类型分层策略      | ❌ 无明确策略         | 需制定覆盖率目标           |
+| co-located 测试文件   | ❌ 现有测试位置不统一 | 建议统一 `__tests__/` 约定 |
+| CI automated test     | ❌ ADR-0009 待实现    | 待实现                     |
+| E2E                   | ❌ 无                 | 非紧急——优先单元+集成覆盖  |
+| 覆盖率报告（Codecov） | ❌ 未集成             | 免费，值得加               |

@@ -5,6 +5,7 @@
 
 :::tabs
 == 插件
+
 ```mermaid
 graph LR
 A[Vite启动构建] --> B[执行createGoogleAnalyticsPlugin插件]
@@ -15,6 +16,7 @@ E --> F[生成包含GA基础脚本的index.html]
 ```
 
 == 运行
+
 ```mermaid
 graph LR
 A[页面加载index.html] --> B[执行GA初始化脚本]

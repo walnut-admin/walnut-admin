@@ -12,6 +12,7 @@ The monorepo has vitest configured in most packages but zero actual test files i
 **Chosen:** Vitest for all packages and apps.
 
 **Rationale:**
+
 - **Industry standard** — Vitest is the de facto test framework for TypeScript monorepos in 2025-2026 (used by tRPC, Nuxt, Vite, Slidev)
 - **Shared with Vite** — same config format, same esbuild transform, familiar to frontend developers
 - **NestJS compatibility** — works with SWC-compiled NestJS code via minimal configuration
@@ -19,6 +20,7 @@ The monorepo has vitest configured in most packages but zero actual test files i
 - **No Jest migration needed** — the project never adopted Jest; Jest-era remnant dependencies (`jest`, `ts-jest`, `ts-loader`, `ts-node`, `tsconfig-paths`, `@types/jest`) were removed from `apps/server`
 
 **Config per environment:**
+
 - `packages/platform-any/utils-core`, `packages/platform-any/contract`: `environment: "node"`
 - `packages/platform-web/client`: `environment: "jsdom"` + Vue plugin
 - `apps/admin`: not yet configured — no `vitest.config.ts` in `apps/admin`
@@ -45,6 +47,7 @@ packages/tooling/release/src/release/
 > 门禁只要求 `*.test.ts` 命名一致（见下）。
 
 **Rationale:**
+
 - **Industry convention** — co-location is the dominant pattern in pnpm/Turborepo monorepos
 - **Deletion integrity** — deleting a source module also deletes its tests (no orphaned test files)
 - **Easy discovery** — developers find tests next to the code they test
@@ -55,13 +58,13 @@ packages/tooling/release/src/release/
 
 **Chosen:** Different coverage targets by package type, not a single number.
 
-| Package type | Coverage target | Rationale |
-|-------------|----------------|-----------|
-| Pure utils / contract (`@walnut/utils`, `@walnut/contract`) | **90%+** | Pure functions, logic-dense, easy to test, high blast radius |
-| Browser/Vue composables (`@walnut/client`) | **80%+** | Some DOM-dependent logic is harder to test; hooks are testable in isolation |
-| HTTP client (`@walnut/http`) | **80%+** | Adapters need mock servers; core logic is pure |
-| Vue app (`apps/admin`) | **60%+** | Component tests are expensive; prioritize stores, API layer, and interaction-heavy components |
-| NestJS app (`apps/server`) | **60%+** | Services and utils at 80%+; controllers via integration tests; module declarations are boilerplate |
+| Package type                                                | Coverage target | Rationale                                                                                          |
+| ----------------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------- |
+| Pure utils / contract (`@walnut/utils`, `@walnut/contract`) | **90%+**        | Pure functions, logic-dense, easy to test, high blast radius                                       |
+| Browser/Vue composables (`@walnut/client`)                  | **80%+**        | Some DOM-dependent logic is harder to test; hooks are testable in isolation                        |
+| HTTP client (`@walnut/http`)                                | **80%+**        | Adapters need mock servers; core logic is pure                                                     |
+| Vue app (`apps/admin`)                                      | **60%+**        | Component tests are expensive; prioritize stores, API layer, and interaction-heavy components      |
+| NestJS app (`apps/server`)                                  | **60%+**        | Services and utils at 80%+; controllers via integration tests; module declarations are boilerplate |
 
 **Principle:** Coverage is a **signal, not a goal**. 100% coverage is not the target — meaningful tests over metric-chasing.
 
@@ -70,6 +73,7 @@ packages/tooling/release/src/release/
 **Chosen:** `turbo test --filter='[origin/main]'` for affected-only execution.
 
 See ADR-0009 for the three-tier quality gate (pre-commit → pre-push → CI). This ADR specifies the CI layer:
+
 - `turbo.json` `test.dependsOn: []` — no build prerequisite; tests run against source directly
 - Affected-only via `turbo --filter` avoids re-running tests on unchanged packages
 - Coverage reports uploaded as CI artifacts (Codecov integration deferred — free, add later)

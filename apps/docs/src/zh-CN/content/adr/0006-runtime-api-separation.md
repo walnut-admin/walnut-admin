@@ -7,14 +7,15 @@
 
 Code in a monorepo can be categorized by what runtime APIs it depends on:
 
-| Category | APIs | Example |
-|----------|------|---------|
-| **Pure** | None — just JavaScript | `SingletonPromise`, regex validators, binary transformers |
-| **Browser** | DOM, Web Crypto, `window`, `navigator`, IndexedDB | `aesGcmEncrypt`, `downloadByUrl`, `getCPUCoreCount` |
-| **Node** | `fs`, `path`, `crypto` (Node), `process` | File system operations, OS-level utilities |
-| **Framework** | Vue, React, NestJS decorators | `useState`, `@Injectable()`, `defineComponent` |
+| Category      | APIs                                              | Example                                                   |
+| ------------- | ------------------------------------------------- | --------------------------------------------------------- |
+| **Pure**      | None — just JavaScript                            | `SingletonPromise`, regex validators, binary transformers |
+| **Browser**   | DOM, Web Crypto, `window`, `navigator`, IndexedDB | `aesGcmEncrypt`, `downloadByUrl`, `getCPUCoreCount`       |
+| **Node**      | `fs`, `path`, `crypto` (Node), `process`          | File system operations, OS-level utilities                |
+| **Framework** | Vue, React, NestJS decorators                     | `useState`, `@Injectable()`, `defineComponent`            |
 
 Mixing these categories in one package causes:
+
 - Backend can't consume browser code (no DOM)
 - Frontend can't consume Node code (no `fs`)
 - Pure utilities get buried under framework dependencies
@@ -44,6 +45,7 @@ client/src/
 ```
 
 This makes it immediately clear whether a function:
+
 - Can run in any JS runtime (→ `@walnut/utils`)
 - Needs a browser (→ `@walnut/client/browser/`)
 - Needs Vue (→ `@walnut/client/hooks/`)

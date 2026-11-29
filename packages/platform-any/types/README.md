@@ -5,12 +5,12 @@
 > 所以 `walnut.platform` 标的是 `web` 而不是 `any`：包的**运行时可用性**是「哪端都能解析」，
 > 但**真实消费面**只有浏览器。
 
-| | |
-|---|---|
-| 目录 | `packages/platform-any/types` |
-| 平台 / 运行时 | `platform: web` ｜ `type: contract` ｜ `runtime: none`（`package.json` 的 `walnut` 块；D6 改，理由见上）|
-| turbo 边界 tag | `platform-any`（**目录派生的**边界角色：它在 `packages/platform-any/` 下，所以 `pnpm walnut lint:turbo-cache` 要求这个 tag；`walnut.platform` 只是说明性元数据。两者含义不同 —— 前者是「谁的依赖方向受哪条规则约束」，后者是「谁在消费它」）|
-| 消费方式 | **纯类型**：`exports` 直接指向 `src/*.d.ts`，无构建产物、无 `require` / `import` 条件 |
+|                |                                                                                                                                                                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录           | `packages/platform-any/types`                                                                                                                                                                                                                |
+| 平台 / 运行时  | `platform: web` ｜ `type: contract` ｜ `runtime: none`（`package.json` 的 `walnut` 块；D6 改，理由见上）                                                                                                                                     |
+| turbo 边界 tag | `platform-any`（**目录派生的**边界角色：它在 `packages/platform-any/` 下，所以 `pnpm walnut lint:turbo-cache` 要求这个 tag；`walnut.platform` 只是说明性元数据。两者含义不同 —— 前者是「谁的依赖方向受哪条规则约束」，后者是「谁在消费它」） |
+| 消费方式       | **纯类型**：`exports` 直接指向 `src/*.d.ts`，无构建产物、无 `require` / `import` 条件                                                                                                                                                        |
 
 ## 它是什么
 
@@ -26,13 +26,13 @@
 
 `exports` 是两条**裸字符串**映射（没有 `source` / `import` / `require` 条件，因为没有任何运行时代码）：
 
-| 入口 | 内容 |
-|------|------|
-| `.` | 四个模块 15 个类型名的**具名** re-export（无 `export *`，ADR 0013） |
-| `./deep-ref` | `IsPrimitive` / `IsFunction` / `NoDistribute` / `RecursionLimit` / `NextDepth` |
-| `./object-key` | `UnionToIntersection` / `RecordToUnion` / `ShortEmits` |
-| `./storage` | `IStorageSync` / `IStorageAsync` / `IStorageOptions<T>` / `IStorageData<T>` |
-| `./universal` | `Fn<T, R>` / `PromiseFn<T>` / `IActionType`（`'create' ｜ 'update' ｜ 'detail'`） |
+| 入口           | 内容                                                                              |
+| -------------- | --------------------------------------------------------------------------------- |
+| `.`            | 四个模块 15 个类型名的**具名** re-export（无 `export *`，ADR 0013）               |
+| `./deep-ref`   | `IsPrimitive` / `IsFunction` / `NoDistribute` / `RecursionLimit` / `NextDepth`    |
+| `./object-key` | `UnionToIntersection` / `RecordToUnion` / `ShortEmits`                            |
+| `./storage`    | `IStorageSync` / `IStorageAsync` / `IStorageOptions<T>` / `IStorageData<T>`       |
+| `./universal`  | `Fn<T, R>` / `PromiseFn<T>` / `IActionType`（`'create' ｜ 'update' ｜ 'detail'`） |
 
 `src/index.d.ts` 的维护约定写在文件头：**新增模块时要在这里补一段具名 re-export**。
 

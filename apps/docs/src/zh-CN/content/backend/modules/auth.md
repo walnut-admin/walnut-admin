@@ -17,21 +17,21 @@ OPAQUE 口令登录、OTP 注册/登录、AT/RT 双令牌、登录后的轮换�
 `AuthModule`（`auth.module.ts`）本身只挂 `/auth/permissions`、`/auth/signout`、`/auth/keys`
 三个 controller 方法，其余端点由子模块各自声明：
 
-| 子模块 | 目录 | 职责 |
-|---|---|---|
-| jwt | `libs/auth/src/modules/jwt/` | AT 的 passport-jwt 策略与 `JwtAccessGuard`；`validate` 补查登录会话键（P0-4） |
-| refresh | `libs/auth/src/modules/refresh/` | RT 行存储、`JwtRefreshGuard`、轮换（revoke-and-insert）、过期清理任务 |
-| session | `libs/auth/src/modules/session/` | Redis 中的登录会话（sessionKey 哈希）与 API 签名子密钥派生 |
-| signout | `libs/auth/src/modules/signout/` | 四类登出触发：主动退出、踢其他设备、管理员踢人、安全策略全撤 |
-| opaque/core | `libs/auth/src/modules/opaque/core/` | OPAQUE 协议服务端：登录 start/finish、注册、改密；口令永不落库为明文 |
-| opaque/user | `libs/auth/src/modules/opaque/user/` | 用户自助端点：`login/start|finish`、`client-error`、`register/*`、`change-password/*` |
-| opaque/admin | `libs/auth/src/modules/opaque/admin/` | 管理员改密/清密（按 `sys_user.id` 定位） |
-| otp | `libs/auth/src/modules/otp/` | 邮箱/短信验证码：发送、校验、自动注册、一次性换发令牌 |
-| mfa | `libs/auth/src/modules/mfa/` | `auth/mfa/status|verify`：设备级 MFA 可信状态与 RT 轮换 |
-| google | `libs/auth/src/modules/google/` | Google FedCM id_token 校验（本地 JWKS）与登录 |
-| oauth/gitee · github | `libs/auth/src/modules/oauth/` | 授权码跳转、回调、SSE 投递令牌 |
-| cookie | `libs/auth/src/modules/cookie/` | `RT_JTI` 签名 cookie 的写入/清除 |
-| shared | `libs/auth/src/modules/shared/` | `generateAuthTokens`：会话 + AT + RT + 设备绑定的一次性装配 |
+| 子模块               | 目录                                  | 职责                                                                          |
+| -------------------- | ------------------------------------- | ----------------------------------------------------------------------------- |
+| jwt                  | `libs/auth/src/modules/jwt/`          | AT 的 passport-jwt 策略与 `JwtAccessGuard`；`validate` 补查登录会话键（P0-4） |
+| refresh              | `libs/auth/src/modules/refresh/`      | RT 行存储、`JwtRefreshGuard`、轮换（revoke-and-insert）、过期清理任务         |
+| session              | `libs/auth/src/modules/session/`      | Redis 中的登录会话（sessionKey 哈希）与 API 签名子密钥派生                    |
+| signout              | `libs/auth/src/modules/signout/`      | 四类登出触发：主动退出、踢其他设备、管理员踢人、安全策略全撤                  |
+| opaque/core          | `libs/auth/src/modules/opaque/core/`  | OPAQUE 协议服务端：登录 start/finish、注册、改密；口令永不落库为明文          |
+| opaque/user          | `libs/auth/src/modules/opaque/user/`  | 用户自助端点：`login/start                                                    | finish`、`client-error`、`register/_`、`change-password/_` |
+| opaque/admin         | `libs/auth/src/modules/opaque/admin/` | 管理员改密/清密（按 `sys_user.id` 定位）                                      |
+| otp                  | `libs/auth/src/modules/otp/`          | 邮箱/短信验证码：发送、校验、自动注册、一次性换发令牌                         |
+| mfa                  | `libs/auth/src/modules/mfa/`          | `auth/mfa/status                                                              | verify`：设备级 MFA 可信状态与 RT 轮换                     |
+| google               | `libs/auth/src/modules/google/`       | Google FedCM id_token 校验（本地 JWKS）与登录                                 |
+| oauth/gitee · github | `libs/auth/src/modules/oauth/`        | 授权码跳转、回调、SSE 投递令牌                                                |
+| cookie               | `libs/auth/src/modules/cookie/`       | `RT_JTI` 签名 cookie 的写入/清除                                              |
+| shared               | `libs/auth/src/modules/shared/`       | `generateAuthTokens`：会话 + AT + RT + 设备绑定的一次性装配                   |
 
 ## 2. 未登录链
 
@@ -55,10 +55,10 @@ cookie / 缓存，后一步缺前置一律受控失败，不会「自动补做�
 
 ### 2.2 CAP：PoW 挑战与兑换
 
-| 步骤 | 端点 | 形态 |
-|---|---|---|
+| 步骤 | 端点                           | 形态                                                                                |
+| ---- | ------------------------------ | ----------------------------------------------------------------------------------- |
 | 挑战 | `POST /security/cap/challenge` | `@FreeResponse`，body 直接是 cap.js 的 `{ challenge: { c, s, d }, token, expires }` |
-| 兑换 | `POST /security/cap/redeem` | `@FreeResponse`，body `{ token, solutions }`，返回 `{ success, token?, expires? }` |
+| 兑换 | `POST /security/cap/redeem`    | `@FreeResponse`，body `{ token, solutions }`，返回 `{ success, token?, expires? }`  |
 
 - 两个端点都挂 SignFree / CapFree / JwtFree / DeviceFree / LockFree，并共用
   `SecurityCapSettingService` 的动态限流（默认 4 次 / 60 秒）。
@@ -77,9 +77,9 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
 
 ### 2.3 签名握手：RSA 信封 + AES 会话密钥
 
-| 步骤 | 端点 | 关键行为 |
-|---|---|---|
-| 第一步 | `POST /security/sign/initial` | body `{ rsaPubKey, force? }`；把**客户端** RSA 公钥按设备缓存（`SECURITY:RSA:PUB_KEY:<deviceId>`）。缓存已存在且 `force !== true` 时原样返回缓存值，否则覆盖 |
+| 步骤   | 端点                          | 关键行为                                                                                                                                                                                                                                  |
+| ------ | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 第一步 | `POST /security/sign/initial` | body `{ rsaPubKey, force? }`；把**客户端** RSA 公钥按设备缓存（`SECURITY:RSA:PUB_KEY:<deviceId>`）。缓存已存在且 `force !== true` 时原样返回缓存值，否则覆盖                                                                              |
 | 第二步 | `POST /security/sign/aes-key` | 生成/复用设备级 AES 密钥（`SECURITY:SIGN:AES_KEY:<deviceId>`，TTL = AT 有效期），响应里的 `aesKey` 经 `@EncryptResponse` 用第一步登记的客户端公钥加密；同时返回 `hkdfInfo`（默认 `walnut-admin-api-sign-v1`，取自 `app.crypto.hkdfInfo`） |
 
 - 两个端点 SignFree / CapFree / JwtFree / DeviceFree / LockFree，但**仍读 `DEVICE_ID`
@@ -102,11 +102,11 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
 
 端点与守卫：
 
-| 端点 | 守卫 | 说明 |
-|---|---|---|
-| `POST /auth/opaque/user/login/start` | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名（单因子） | body `{ userName, start }`，返回 base64 的 `loginResponse` |
-| `POST /auth/opaque/user/login/finish` | JwtFree + Functional + `AuthOpaqueUserGuard`（passport-local，字段 `userName` / `finish`） | 返回 `{ accessToken, sessionKey }` 并下发 `RT_JTI` cookie |
-| `POST /auth/opaque/user/login/client-error` | JwtFree + 签名 | body `{ userName, clientError }`；无论哪种 `clientError` 都落一条失败 `log_auth` 并抛 **40103** |
+| 端点                                        | 守卫                                                                                       | 说明                                                                                            |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `POST /auth/opaque/user/login/start`        | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名（单因子）                        | body `{ userName, start }`，返回 base64 的 `loginResponse`                                      |
+| `POST /auth/opaque/user/login/finish`       | JwtFree + Functional + `AuthOpaqueUserGuard`（passport-local，字段 `userName` / `finish`） | 返回 `{ accessToken, sessionKey }` 并下发 `RT_JTI` cookie                                       |
+| `POST /auth/opaque/user/login/client-error` | JwtFree + 签名                                                                             | body `{ userName, clientError }`；无论哪种 `clientError` 都落一条失败 `log_auth` 并抛 **40103** |
 
 `login/start`（`AuthOpaqueCoreService.startLogin`）：
 
@@ -141,10 +141,10 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
 OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE register 不是，
 见 §6 的 P1-14）。
 
-| 端点 | 守卫 | 请求 |
-|---|---|---|
-| `POST /auth/otp/send` | JwtFree + 签名 + Functional(`authEnable`) + `OtpSendFunctionalGuard`（`sendEnable`）+ 动态限流 | `{ type: 'email' 或 'sms', identifier }` |
-| `POST /auth/otp/verify` | JwtFree + 签名 + `OtpFunctionalGuard`（`authEnable`）+ `OtpGuard` + AuthLog | `{ type, identifier, verifyCode }` |
+| 端点                    | 守卫                                                                                           | 请求                                     |
+| ----------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `POST /auth/otp/send`   | JwtFree + 签名 + Functional(`authEnable`) + `OtpSendFunctionalGuard`（`sendEnable`）+ 动态限流 | `{ type: 'email' 或 'sms', identifier }` |
+| `POST /auth/otp/verify` | JwtFree + 签名 + `OtpFunctionalGuard`（`authEnable`）+ `OtpGuard` + AuthLog                    | `{ type, identifier, verifyCode }`       |
 
 规则：
 
@@ -174,10 +174,10 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
 
 ### 3.1 AT / RT 双令牌模型
 
-| 令牌 | 载体 | 服务端状态 | 关键约束 |
-|---|---|---|---|
-| AT | `Authorization: Bearer <jwt>` | 无行存储；`validate` 时查会话键 | 含 `sid`；过期由 JWT 自身；每请求查 `AUTH:SESSIONS:<userId>:<deviceId>:<sid>`，查无 → 40101 |
-| RT | `RT_JTI` 签名 cookie 只存 **jti** | `auth_refresh_token` 行（加密后的 RT JWT + 过期时间 + 撤销位） | cookie 与设备绑定；RT JWT 只含 `{ jti, sid }`，`ignoreExpiration: true` 由行过期时间兜底 |
+| 令牌 | 载体                              | 服务端状态                                                     | 关键约束                                                                                    |
+| ---- | --------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| AT   | `Authorization: Bearer <jwt>`     | 无行存储；`validate` 时查会话键                                | 含 `sid`；过期由 JWT 自身；每请求查 `AUTH:SESSIONS:<userId>:<deviceId>:<sid>`，查无 → 40101 |
+| RT   | `RT_JTI` 签名 cookie 只存 **jti** | `auth_refresh_token` 行（加密后的 RT JWT + 过期时间 + 撤销位） | cookie 与设备绑定；RT JWT 只含 `{ jti, sid }`，`ignoreExpiration: true` 由行过期时间兜底    |
 
 - AT payload（`AppTokenService.getJwtAccessTokenPayload`）：`userId`、`userName`、
   `roleIds`、`roleNames`、`currentRole`、`currentRoleName`、`roleMode`、`mfaSetup`、
@@ -246,9 +246,9 @@ guard 的 40115 首拦）。
 
 ### 3.4 MFA verify 双通道
 
-| 端点 | 守卫 | 行为 |
-|---|---|---|
-| `GET /auth/mfa/status` | MFAFree + LockFree | 返回 `[{ enabled, type }]`：当前用户/设备可用的 MFA 方法状态 |
+| 端点                    | 守卫                               | 行为                                                                                                                                                                                                                                                                                                                        |
+| ----------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /auth/mfa/status`  | MFAFree + LockFree                 | 返回 `[{ enabled, type }]`：当前用户/设备可用的 MFA 方法状态                                                                                                                                                                                                                                                                |
 | `POST /auth/mfa/verify` | MFAFree + LockFree + `@WalnutTx()` | body `{ trusted }`；按**用户维度已启用的 MFA 类型数**（`COUNT(DISTINCT type)`，跨设备去重；P2-24）与 `methodsRequiredCount` 比较，不足 → 40000 `business.auth.mfa.verifyFail`；随后把 `sys_user.mfa_setup` 置 true、把 `sys_user_device.trusted` 写成客户端传入值、事务后写 `AUTH:MFA:VERIFIED`，并轮换 RT（新 jti cookie） |
 
 真正的第二因子校验发生在系统模块的两个通道，它们同样挂 MFAFree + LockFree，并在成功后
@@ -266,12 +266,12 @@ guard 的 40115 首拦）。
 
 `AuthSignoutService.doSignout` 有四种触发：
 
-| trigger | 调用方 | 撤销范围 | 在线设备 |
-|---|---|---|---|
-| `user-logout` | `POST /auth/signout` | 本 `(user, device)` 全部 RT + 三类缓存 | 无 |
-| `user-kick-other` | `DELETE /system/user/device/force-quit/:deviceId` 等自助踢人 | 目标 `(user, device)` 全部 RT（reason=`userKickOther`） | socket 通知 |
-| `admin-kick` | 管理端 `force-quit` | 同上，reason 由调用方给 | socket 通知 |
-| `security-policy` | 改密/清密、密码重置链 | 该用户**所有设备**的 RT（`revokeRTForUser`）+ 全设备清 `AUTH:SESSIONS` / `AUTH:PERMISSIONS:<user>:*` / `AUTH:MFA:VERIFIED:<user>:*`（P2-32） | 事务提交后批量 socket 通知 |
+| trigger           | 调用方                                                       | 撤销范围                                                                                                                                     | 在线设备                   |
+| ----------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `user-logout`     | `POST /auth/signout`                                         | 本 `(user, device)` 全部 RT + 三类缓存                                                                                                       | 无                         |
+| `user-kick-other` | `DELETE /system/user/device/force-quit/:deviceId` 等自助踢人 | 目标 `(user, device)` 全部 RT（reason=`userKickOther`）                                                                                      | socket 通知                |
+| `admin-kick`      | 管理端 `force-quit`                                          | 同上，reason 由调用方给                                                                                                                      | socket 通知                |
+| `security-policy` | 改密/清密、密码重置链                                        | 该用户**所有设备**的 RT（`revokeRTForUser`）+ 全设备清 `AUTH:SESSIONS` / `AUTH:PERMISSIONS:<user>:*` / `AUTH:MFA:VERIFIED:<user>:*`（P2-32） | 事务提交后批量 socket 通知 |
 
 P2-12 修复后（2026-10-28）：`user-kick-other` / `admin-kick` 在撤 RT + socket 通知之外，
 事务提交后按设备清 `AUTH:SESSIONS` / `AUTH:PERMISSIONS` / `AUTH:MFA:VERIFIED` 三键。
@@ -309,11 +309,11 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
 
 ### 4.3 gitee / github（授权码 + SSE）
 
-| 端点 | 守卫 | 行为 |
-|---|---|---|
-| `GET /auth/oauth/{gitee,github}/url` | JwtFree + Functional；签名生效 | 返回 IdP 授权 URL：`state = base64url(JSON{lang,nonce}) + "." + HMAC-SHA256`（P2-13，签名密钥复用 `app.session.secret`；nonce + **发起 deviceId（只落 Redis，不外发给 IdP）** 存 `AUTH:OAUTH_STATE:<nonce>`，10 分钟 TTL） |
+| 端点                                      | 守卫                                                                                                                      | 行为                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /auth/oauth/{gitee,github}/url`      | JwtFree + Functional；签名生效                                                                                            | 返回 IdP 授权 URL：`state = base64url(JSON{lang,nonce}) + "." + HMAC-SHA256`（P2-13，签名密钥复用 `app.session.secret`；nonce + **发起 deviceId（只落 Redis，不外发给 IdP）** 存 `AUTH:OAUTH_STATE:<nonce>`，10 分钟 TTL）                                                                                           |
 | `GET /auth/oauth/{gitee,github}/callback` | JwtFree + SignFree + Functional + `OAuth{Gitee,GitHub}Guard` + `@WalnutTx()` + AuthLog + `@Render('template/oauth/done')` | guard 在换 code 前验 state：缺 `code` / 验签失败 / 重放 / 跨设备 → **40000**（受控壳，不进入外部 token 交换）；`consumeState` 返回 Redis 里签发时落下的 deviceId（已是「验签 + 一次性 + 与请求设备相等」三合一），handler 只从 `req.oauthState` 取，成功则签发令牌并投递到 `oauth/{provider}/device/<deviceId>` 频道 |
-| `GET /auth/oauth/{gitee,github}/sse/:fp` | JwtFree + SignFree；Device 等其余全局守卫仍生效 | `@Sse` + `@Res()` 直写流，不属于统一响应壳（P3-8 豁免）；`:fp` 段**仅为前端兼容、不参与频道键**，频道键 = 服务端签名 device cookie 推导的 deviceId（F-04） |
+| `GET /auth/oauth/{gitee,github}/sse/:fp`  | JwtFree + SignFree；Device 等其余全局守卫仍生效                                                                           | `@Sse` + `@Res()` 直写流，不属于统一响应壳（P3-8 豁免）；`:fp` 段**仅为前端兼容、不参与频道键**，频道键 = 服务端签名 device cookie 推导的 deviceId（F-04）                                                                                                                                                           |
 
 - 回调成功后先 `generateAuthTokens`（同 §2.4 的装配，事务内），再把回调用户（gitee/github
   绑定或自动注册，见 `OAuthGiteeService.validateIdentity` / `OAuthGitHubService.validateIdentity`）
@@ -331,33 +331,33 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
 响应形态统一为 HTTP 200 + `body.code`（成功 20000）；标 `FreeResponse` 的两处例外见 §2.2。
 「守卫链」列只写与默认全链不同的 Free/附加 guard；未列出的全局守卫照常执行。
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| GET `/auth/permissions` | 全链 | 无 | — → `AuthCorePermissionsDTO`（菜单树/路由树/权限串/keepAlive/indexMenuName/affixedTabs/internalIframeList；顶层是首个根节点的 children，P3-4） |
-| POST `/auth/signout` | SignFree + DeviceFree + JwtFree + `JwtRefreshGuard`（RT cookie） | 无 | — → `true`（清 RT 行 + `RT_JTI` cookie） |
-| GET `/auth/keys` | 全链 | 无 | — → `{ B: <EncryptResponse 信封> }`（vendor.baidu） |
-| POST `/auth/opaque/user/login/start` | JwtFree + Functional(`authEnable`) | 无 | `{ userName, start }` → base64 `loginResponse` |
-| POST `/auth/opaque/user/login/finish` | JwtFree + Functional + `AuthOpaqueUserGuard` | 无 | `{ userName, finish }` → `{ accessToken, sessionKey }` + RT cookie |
-| POST `/auth/opaque/user/login/client-error` | JwtFree | 无 | `{ userName, clientError }` → 恒 40103 |
-| POST `/auth/opaque/user/register/start` | JWT 生效（无 Free） | 无 | `{ start }` → string；已登录补挂口令（P1-14：不再按 userName 查重） |
-| POST `/auth/opaque/user/register/finish` | JWT 生效 + `@WalnutTx()` | 无 | `{ finish }` → boolean；按 `userId` upsert password identity（存在替换 / 不存在建） |
-| POST `/auth/opaque/user/change-password/start` | Functional(`change`) | `me:auth:opaque:changePassword` | `{ start }` → string |
-| POST `/auth/opaque/user/change-password/finish` | Functional(`change`) + `@WalnutTx()` + 操作日志 | `me:auth:opaque:changePassword` | `{ finish }` → boolean；password identity 按 `userId` **upsert**（与 register 同口径）；全设备撤 RT（reason=`updatePass`） |
-| POST `/auth/opaque/admin/password/update/start` | 全链 | `system:user:pass:update` | `{ id, start }` → string |
-| POST `/auth/opaque/admin/password/update/finish` | `@WalnutTx()` + 操作日志 | `system:user:pass:update` | `{ id, finish }` → boolean；目标用户 password identity **upsert**（无口令用户建行 ⇒ 管理端设初始口令）；目标用户全设备撤 RT |
-| POST `/auth/opaque/admin/password/clear` | `@WalnutTx()` + 操作日志 | `system:user:pass:clear` | `{ id }` → boolean（幂等；删 password identity） |
-| POST `/auth/otp/send` | JwtFree + Sign + Functional(`authEnable`) + Functional(`sendEnable`) + OTP 限流（P1-16 起动态 `sendLimit`/`sendTtl` 生效且同步 blockDuration） | 无 | `{ type, identifier }` → boolean；关闭 50301 |
-| POST `/auth/otp/verify` | JwtFree + Sign + Functional(`authEnable`) + `OtpGuard` + AuthLog + `@WalnutTx()` | 无 | `{ type, identifier, verifyCode }` → `{ accessToken, sessionKey }` + RT cookie |
-| POST `/auth/refresh` | Lock/Sign/MFA/JWT/Device 全 Free + `JwtRefreshGuard` + `@WalnutTx()` | 无 | RT cookie → `{ accessToken }` + 新 RT cookie |
-| GET `/auth/mfa/status` | MFAFree + LockFree + `@WalnutTx()` | 无 | — → `[{ enabled, type }]` |
-| POST `/auth/mfa/verify` | MFAFree + LockFree + `@WalnutTx()` | 无 | `{ trusted }` → `{ accessToken }` + 新 RT cookie |
-| POST `/auth/google` | JwtFree + SignFree + Functional + `AuthGoogleGuard` + `@WalnutTx()` | 无 | `{ credential }` → `{ accessToken, sessionKey }` + RT cookie |
-| GET `/auth/oauth/gitee/url` | JwtFree + Functional | 无 | — → 授权 URL 字符串 |
-| GET `/auth/oauth/gitee/callback` | JwtFree + SignFree + Functional + `OAuthGiteeGuard` + `@WalnutTx()` | 无 | `?code&state` → `@Render` 页面 + SSE 投递 |
-| GET `/auth/oauth/gitee/sse/:fp` | JwtFree + SignFree + Functional；Device 等其余全局守卫生效 | 无 | — → text/event-stream |
-| GET `/auth/oauth/github/url` | 同 gitee（`/auth/oauth/github/*`） | 无 | 同 gitee |
-| GET `/auth/oauth/github/callback` | 同 gitee | 无 | 同 gitee（`event: 'token:github'`） |
-| GET `/auth/oauth/github/sse/:fp` | 同 gitee | 无 | 同 gitee |
+| 方法 / 路径                                      | 守卫链                                                                                                                                         | 权限点                          | 请求 → 响应                                                                                                                                    |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET `/auth/permissions`                          | 全链                                                                                                                                           | 无                              | — → `AuthCorePermissionsDTO`（菜单树/路由树/权限串/keepAlive/indexMenuName/affixedTabs/internalIframeList；顶层是首个根节点的 children，P3-4） |
+| POST `/auth/signout`                             | SignFree + DeviceFree + JwtFree + `JwtRefreshGuard`（RT cookie）                                                                               | 无                              | — → `true`（清 RT 行 + `RT_JTI` cookie）                                                                                                       |
+| GET `/auth/keys`                                 | 全链                                                                                                                                           | 无                              | — → `{ B: <EncryptResponse 信封> }`（vendor.baidu）                                                                                            |
+| POST `/auth/opaque/user/login/start`             | JwtFree + Functional(`authEnable`)                                                                                                             | 无                              | `{ userName, start }` → base64 `loginResponse`                                                                                                 |
+| POST `/auth/opaque/user/login/finish`            | JwtFree + Functional + `AuthOpaqueUserGuard`                                                                                                   | 无                              | `{ userName, finish }` → `{ accessToken, sessionKey }` + RT cookie                                                                             |
+| POST `/auth/opaque/user/login/client-error`      | JwtFree                                                                                                                                        | 无                              | `{ userName, clientError }` → 恒 40103                                                                                                         |
+| POST `/auth/opaque/user/register/start`          | JWT 生效（无 Free）                                                                                                                            | 无                              | `{ start }` → string；已登录补挂口令（P1-14：不再按 userName 查重）                                                                            |
+| POST `/auth/opaque/user/register/finish`         | JWT 生效 + `@WalnutTx()`                                                                                                                       | 无                              | `{ finish }` → boolean；按 `userId` upsert password identity（存在替换 / 不存在建）                                                            |
+| POST `/auth/opaque/user/change-password/start`   | Functional(`change`)                                                                                                                           | `me:auth:opaque:changePassword` | `{ start }` → string                                                                                                                           |
+| POST `/auth/opaque/user/change-password/finish`  | Functional(`change`) + `@WalnutTx()` + 操作日志                                                                                                | `me:auth:opaque:changePassword` | `{ finish }` → boolean；password identity 按 `userId` **upsert**（与 register 同口径）；全设备撤 RT（reason=`updatePass`）                     |
+| POST `/auth/opaque/admin/password/update/start`  | 全链                                                                                                                                           | `system:user:pass:update`       | `{ id, start }` → string                                                                                                                       |
+| POST `/auth/opaque/admin/password/update/finish` | `@WalnutTx()` + 操作日志                                                                                                                       | `system:user:pass:update`       | `{ id, finish }` → boolean；目标用户 password identity **upsert**（无口令用户建行 ⇒ 管理端设初始口令）；目标用户全设备撤 RT                    |
+| POST `/auth/opaque/admin/password/clear`         | `@WalnutTx()` + 操作日志                                                                                                                       | `system:user:pass:clear`        | `{ id }` → boolean（幂等；删 password identity）                                                                                               |
+| POST `/auth/otp/send`                            | JwtFree + Sign + Functional(`authEnable`) + Functional(`sendEnable`) + OTP 限流（P1-16 起动态 `sendLimit`/`sendTtl` 生效且同步 blockDuration） | 无                              | `{ type, identifier }` → boolean；关闭 50301                                                                                                   |
+| POST `/auth/otp/verify`                          | JwtFree + Sign + Functional(`authEnable`) + `OtpGuard` + AuthLog + `@WalnutTx()`                                                               | 无                              | `{ type, identifier, verifyCode }` → `{ accessToken, sessionKey }` + RT cookie                                                                 |
+| POST `/auth/refresh`                             | Lock/Sign/MFA/JWT/Device 全 Free + `JwtRefreshGuard` + `@WalnutTx()`                                                                           | 无                              | RT cookie → `{ accessToken }` + 新 RT cookie                                                                                                   |
+| GET `/auth/mfa/status`                           | MFAFree + LockFree + `@WalnutTx()`                                                                                                             | 无                              | — → `[{ enabled, type }]`                                                                                                                      |
+| POST `/auth/mfa/verify`                          | MFAFree + LockFree + `@WalnutTx()`                                                                                                             | 无                              | `{ trusted }` → `{ accessToken }` + 新 RT cookie                                                                                               |
+| POST `/auth/google`                              | JwtFree + SignFree + Functional + `AuthGoogleGuard` + `@WalnutTx()`                                                                            | 无                              | `{ credential }` → `{ accessToken, sessionKey }` + RT cookie                                                                                   |
+| GET `/auth/oauth/gitee/url`                      | JwtFree + Functional                                                                                                                           | 无                              | — → 授权 URL 字符串                                                                                                                            |
+| GET `/auth/oauth/gitee/callback`                 | JwtFree + SignFree + Functional + `OAuthGiteeGuard` + `@WalnutTx()`                                                                            | 无                              | `?code&state` → `@Render` 页面 + SSE 投递                                                                                                      |
+| GET `/auth/oauth/gitee/sse/:fp`                  | JwtFree + SignFree + Functional；Device 等其余全局守卫生效                                                                                     | 无                              | — → text/event-stream                                                                                                                          |
+| GET `/auth/oauth/github/url`                     | 同 gitee（`/auth/oauth/github/*`）                                                                                                             | 无                              | 同 gitee                                                                                                                                       |
+| GET `/auth/oauth/github/callback`                | 同 gitee                                                                                                                                       | 无                              | 同 gitee（`event: 'token:github'`）                                                                                                            |
+| GET `/auth/oauth/github/sse/:fp`                 | 同 gitee                                                                                                                                       | 无                              | 同 gitee                                                                                                                                       |
 
 登录成功后所有端点返回的 AT 都带 `sid`；AT 与 RT 的有效期来自 `jwt.access.expire` /
 `jwt.refresh.expire`（秒）。

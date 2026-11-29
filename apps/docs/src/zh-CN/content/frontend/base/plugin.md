@@ -1,19 +1,24 @@
 # <WPageTitle></WPageTitle>
 
 ## 一、插件概述
+
 项目基于<WBaseLink preset="vite">Vite</WBaseLink>生态，使用了近20种插件以实现功能开发、性能优化及开发体验提升。插件配置入口已抽成共享包，位于 <WFrontLink path="/tooling/vite-config/src/plugins/index.ts">`tooling/vite-config/src/plugins/index.ts`</WFrontLink>（2026-11 从 admin 的 `build/vite/` 抽出，说明见 <WFrontLink path="/tooling/vite-config/README.md">`tooling/vite-config/README.md`</WFrontLink>）。
 
 ## 二、基础插件
+
 为开发/生产环境必备插件，确保项目基础运行及核心功能实现：
 
 ### 1. 核心基础插件
+
 - [vite-vue] 插件：使<WBaseLink preset="vue">Vue</WBaseLink>与<WBaseLink preset="vite">Vite</WBaseLink>更好配合，配置中包含 `isCustomElement` 选项，用于指定 `cropper-` 前缀标签及 `cap-widget` 为[Web component]，避免Vue对Web组件的判断失误（防止控制台警告）。
 - [vuejsx] 插件：支持在项目中书写JSX和TSX，类似[React]的开发方式。
 - [vite-plugin-validate-env]：用于环境变量验证，确保环境变量配置正确。
 - [unplugin-info]：用于在项目中引入项目信息，如版本号、构建时间等。
 
 ### 2. 组件自动注册
+
 组件（组件库组件及项目内 `<W…>` 组件）在模板里可直接使用，无需手动 import：
+
 - 涉及插件：[unplugin-vue-components]。
 - 配置细节：扫哪些目录、`W` 前缀如何解析到 `@/components/**`，见 `component.ts`（2026-11 起不再扫 `@walnut/ui` —— 该包已删，三个组件已回到 admin 自己的组件树）。
 - ⚠️ 这套注册**没有类型安全网**：`vueCompilerOptions.strictTemplates` 未开，组件名写错时 `vue-tsc`
@@ -24,25 +29,30 @@
   [ADR 0020](/content/adr/0020-remove-unplugin-auto-import)。
 
 ### 3. 样式相关插件
+
 - <WBaseLink preset="unocss">UnoCSS</WBaseLink> 插件：
   - 插件本身无配置，配置文件位于项目根目录 `uno.config.ts`。
   - 使用预设：[windi CSS3]（暂未升级到 `preset-wind4`，因配置有变化，待后续调整）。
   - <WBaseLink preset="unocss">UnoCSS</WBaseLink> 已支持 `preset-wind4`，但项目暂未升级。
 
 ### 4. 代码检查插件
+
 - [vite-plugin-checker]：
   - 功能：校验TypeScript、ESLint，支持Vue TSC检查，配置简单，具体可参考官方文档。
 
 ### 5. 安全相关插件
+
 - [vite-plugin-csp-guard]（[CSP] 插件）：
   - 作用：增强应用安全性，加固内容安全策略。
   - 现状：暂被注释（因开发环境下存在热加载问题，待问题解决后可启用）。
 
 ### 6. 自定义插件
+
 - <WBaseLink preset="iconify">iconify</WBaseLink>图标相关的插件，具体看[这里](./icon.md)
 - <WBaseLink preset="google-analytics">google-analytics</WBaseLink>插件，环境变量里配置了gaId才会加载，没有不加载，具体看[这里](../features/ga.md)
 
 ## 三、开发插件
+
 开发插件多含环境判断，无需手动配置环境加载，打包时会被忽略，具体如下：
 
 1. [vite-plugin-devtools-json]：
@@ -62,6 +72,7 @@
    - 功能：支持开发环境下需要HTTPS的浏览器API。
 
 ## 四、生产插件
+
 生产环境插件功能复杂多变，相对复杂且不稳定，具体如下：
 
 > 说明：下述第3-8个插件均支持通过环境变量配置是否启用。
@@ -110,16 +121,20 @@
 项目中还包含[vite-plugin-pwa]，目前处于注释状态，具体说明如下：
 
 ### 功能目标
+
 该插件主要用于实现PWA（渐进式Web应用）相关能力，核心目标是在用户网络断开时仍能加载部分资源，提供基础离线体验。类似[YouTube]的离线表现：断网状态下刷新页面，仍能打开页面并显示头部、侧边栏等基础结构，同时提示网络断开。
 
 ### 实现原理
+
 通过在后台挂载`service worker`，将项目运行所需的最小必要资源（如基础页面结构、离线状态提示组件等）由`service worker`管理。当用户断网时，`service worker`会接管请求，渲染预设的离线内容，保障基础访问体验。
 
 ### 当前状态及原因
+
 - 开发环境：已实现断网刷新页面时的离线功能（可打开页面并渲染离线状态图标及提示）。
 - 生产环境：暂被注释，因打包后与代码混淆等生产环境插件存在冲突，导致功能异常，待后续排查解决后可启用。
 
 <!-- urls -->
+
 [vite-vue]: https://github.com/vitejs/vite-plugin-vue/tree/main/packages/plugin-vue
 [vuejsx]: https://github.com/vitejs/vite-plugin-vue/tree/main/packages/plugin-vue-jsx
 [Web component]: https://developer.mozilla.org/en-US/docs/Web/API/Web_components

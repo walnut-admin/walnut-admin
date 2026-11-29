@@ -2,11 +2,11 @@
 
 > 基于 axios 的 HTTP 客户端框架：一个薄实例包装 + 一条可组合的 adapter 链。**原名 `@walnut/axios`，2026-07 随 ADR 0017 更名为 `@walnut/http`**（目录也从原来的 packages/axios/ 迁到 `packages/platform-web/http/`）。
 
-| | |
-|---|---|
-| 目录 | `packages/platform-web/http` |
-| 平台 / 运行时 | `platform: web` · `type: http` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块） |
-| 消费方式 | 纯源码直消费（JIT）：`exports` 指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 任务显式声明空 `outputs`） |
+|               |                                                                                                                             |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-web/http`                                                                                                |
+| 平台 / 运行时 | `platform: web` · `type: http` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                                    |
+| 消费方式      | 纯源码直消费（JIT）：`exports` 指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 任务显式声明空 `outputs`） |
 
 ## 它是什么
 
@@ -19,22 +19,22 @@
 
 ## 导出面
 
-| 入口 | 指向 | 内容 |
-|---|---|---|
+| 入口  | 指向       | 内容                                                                                                                                     |
+| ----- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `./*` | `src/*.ts` | 逐文件子路径 —— **这就是本包的公共面**；admin 走这里：`@walnut/http/instance`、`/types`、`/adapters/index`、`/adapters/cancel`、`/utils` |
 
 **没有桶入口**（`.`）：2026-11 批次 4 删掉了 `src/index.ts`（决策 D8、ADR 0013 修订）——
 那个 barrel 的 21 个导出在全仓的裸包名 import 站点是 **0**。原先只能从桶里取的东西，
 现在都在子路径上，取法不变：
 
-| 符号 | 子路径 |
-|---|---|
-| `Axios`（class） | `@walnut/http/instance` |
-| `composeAdapters` | `@walnut/http/adapters/index` |
-| `removeAllCancel` / `removeCurrentPageRequests` / `removeLatestRequest` | `@walnut/http/adapters/cancel` |
-| `AxiosConfig` / `AxiosTransformers` / `BaseListParams` / `BaseListResponse` / `BasePageParams` / `BaseSortParams` / `BaseResponse` / `SortOrder` | `@walnut/http/types` |
-| `WalnutAdminConstAppResponseCode` | `@walnut/http/constant` |
-| `generateNonce` | `@walnut/http/utils` |
+| 符号                                                                                                                                             | 子路径                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| `Axios`（class）                                                                                                                                 | `@walnut/http/instance`        |
+| `composeAdapters`                                                                                                                                | `@walnut/http/adapters/index`  |
+| `removeAllCancel` / `removeCurrentPageRequests` / `removeLatestRequest`                                                                          | `@walnut/http/adapters/cancel` |
+| `AxiosConfig` / `AxiosTransformers` / `BaseListParams` / `BaseListResponse` / `BasePageParams` / `BaseSortParams` / `BaseResponse` / `SortOrder` | `@walnut/http/types`           |
+| `WalnutAdminConstAppResponseCode`                                                                                                                | `@walnut/http/constant`        |
+| `generateNonce`                                                                                                                                  | `@walnut/http/utils`           |
 
 各 adapter 工厂（`createCacheAdapter` / `createThrottleAdapter` / `retryAdapter` / `mergeAdapter` / `idAdapter` / `cancelAdapter`）、`buildSortedURL`、`ComposeAdaptersOptions` 一直只在子路径上（由 `composeAdapters` 内部装配）。
 
@@ -53,14 +53,14 @@ export const AppAxios = new Axios({
     _cancelOnRouteChange: true, // 让 cancelAdapter 把请求登记进取消池
   },
   transformers: {
-    requestInterceptors: async config => config,
+    requestInterceptors: async (config) => config,
   },
 })
 ```
 
 ```ts
 // 2. 发请求：私有字段直接写在 config 上，决定走哪些 adapter
-const res = await AppAxios.get<{ code: number, data: string[] }>({
+const res = await AppAxios.get<{ code: number; data: string[] }>({
   url: '/user/list',
   params: { page: 1, size: 20 },
   _cache: true, // cacheAdapter：同 URL + 同 params 在 TTL 内直接复用
@@ -75,8 +75,7 @@ import { removeCurrentPageRequests } from '@walnut/http/adapters/cancel'
 
 export function createAfterEachGuard(router: Router) {
   router.afterEach((_to, from) => {
-    if (!from.meta.cache)
-      removeCurrentPageRequests(from.path)
+    if (!from.meta.cache) removeCurrentPageRequests(from.path)
   })
 }
 ```

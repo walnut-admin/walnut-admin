@@ -89,6 +89,7 @@ pnpm prepush             # 推送前门禁表（tooling/scripts/src/ci/prepush.t
 ## History
 
 This monorepo was created by merging three previously separate repositories:
+
 - [walnut-admin-client](https://github.com/walnut-admin/walnut-admin-client) — Vue3 frontend (now `apps/admin/`)
 - [walnut-admin-server](https://github.com/walnut-admin/walnut-admin-server) — NestJS backend (now `apps/server/`)
 - [walnut-admin-doc](https://github.com/walnut-admin/walnut-admin-doc) — Vitepress docs (now `apps/docs/`)

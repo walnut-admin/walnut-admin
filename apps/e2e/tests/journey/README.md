@@ -37,4 +37,3 @@
 - `journey-support.ts` 是共享 fixture：一次性账号（`createJourneyUser`）、完整 UI 登录
   （`openLoggedInDevice`）、socket 双通道采集与**带上下文的**事件等待（`captureSocketFrames` /
   `waitForSocketEvent`）。新页面导航一律用 `lib/ui.ts` 的 `navigateToRoute`（`out-in` 过渡防假阴性）。
-

@@ -99,14 +99,16 @@
 - **证据**（多处）：
   - `libs/auth/src/modules/shared/shared.service.ts:30`
     ```ts
-    this.logger.log(`Auth Session created, sessionId: ${sessionId}, authSessionKey: ${authSessionKey.toString('base64')}`)
+    this.logger.log(
+      `Auth Session created, sessionId: ${sessionId}, authSessionKey: ${authSessionKey.toString('base64')}`,
+    )
     ```
     —— 登录会话**根密钥原文**进日志。
   - `libs/guards/src/guards/cap.guard.ts:145-147`：`CAP verification passed - Token: ${capToken}`。
   - `libs/guards/src/guards/sign.guard.ts:158-163`：签名 mismatch 时打印 `Client sign / Server sign / Raw`（raw 含完整 body）。
   - `libs/auth/src/modules/oauth/github/github.strategy.ts:44`：`oauth github: ${JSON.stringify(profile)}`（PII）。
   - `libs/auth/src/modules/refresh/shared/refresh.shared.service.ts` 与 `socket.service.ts:29/45/58/72`：事件数据 `JSON.stringify` 全量进日志。
-- **问题描述**：日志管道（Winston 轮转、`/app/logs` 卷挂载持久化，`docker-compose.yml:33`）里出现密钥原文、token、请求 body。LoggerMiddleware 在 prod 有 ``maskSensitiveFields``（`logger.middleware.ts:53-55`），但上述 guard/service 层日志不走该脱敏。
+- **问题描述**：日志管道（Winston 轮转、`/app/logs` 卷挂载持久化，`docker-compose.yml:33`）里出现密钥原文、token、请求 body。LoggerMiddleware 在 prod 有 `maskSensitiveFields`（`logger.middleware.ts:53-55`），但上述 guard/service 层日志不走该脱敏。
 - **攻击场景**：日志被运维/攻击者（拿到容器或日志卷）读取 → sessionKey 原文泄露（配合同时段 AT/日志中的 RT jti 可缩短伪造路径）；capToken 重放窗口内可复用。
 - **影响**：横向信息泄露面；与「最小日志」原则冲突。
 - **修复建议**：删除/脱敏 sessionKey、capToken、sign 原文与完整 body 的日志；对 `sendToRoom` 类日志做字段白名单。
@@ -210,7 +212,7 @@
 3. **签名链**：双因子 HMAC（会话派生密钥），认证态派生失败直接拒绝不降级（`sign.guard.ts:373-381`，P0-2）；nonce SET NX EX 原子判重（`sign.guard.ts:225-239`）。
 4. **输入**：全局 ValidationPipe `whitelist + forbidNonWhitelisted + forbidUnknownValues`（`main.ts:110-125`）；logger/area/cache-key/文件名均有管道级白名单闸；路径穿越在 logger read 有 resolve 包含性断言（`logger.controller.ts:42-50` 注释 + service 兜底）。
 5. **密钥治理**：dotenvx 加密 env 入库、`.env.keys` 1Password/CI secret；5 个加密根有「不许改」文档口径；RLS 运行时角色启动强校验且拒绝 dev 引导密码上生产（`pg-app-password.ts:45-63`）。
-6. **传输**：helmet + CSP(SELF) + nginx 安全头与 HSTS + `server_tokens off` + `/health/` 双层 404（大小写兜底）；错误响应 `_devMsg` 仅 dev 输出（`utils/response.ts:17-36`）；prod 日志 body/query/params 走 ``maskSensitiveFields``（`logger.middleware.ts:53-55`）。
+6. **传输**：helmet + CSP(SELF) + nginx 安全头与 HSTS + `server_tokens off` + `/health/` 双层 404（大小写兜底）；错误响应 `_devMsg` 仅 dev 输出（`utils/response.ts:17-36`）；prod 日志 body/query/params 走 `maskSensitiveFields`（`logger.middleware.ts:53-55`）。
 7. **探针**：裸路由只回 `status/checks` 二值，无版本/主机/耗时（`probes.composition.ts:27-44`），且被 nginx 404 于公网。
 8. **cli**：`export-openapi` 仅反射 schema 落 `openapi.json`，无 env/密钥混入（`apps/cli/src/export-openapi.ts`）。
 
@@ -230,10 +232,10 @@
 
 ## 四、统计
 
-| 优先级 | 数量 | 编号 |
-|--------|------|------|
-| P0 | 1 | SEC-001 |
-| P1 | 3 | SEC-002, SEC-003, SEC-004 |
-| P2 | 5 | SEC-005, SEC-006, SEC-007, SEC-008, SEC-009 |
-| P3 | 6 | SEC-010, SEC-011, SEC-012, SEC-013, SEC-014, SEC-015 |
-| 合计 | 15 | 另含待裁决 7 条 |
+| 优先级 | 数量 | 编号                                                 |
+| ------ | ---- | ---------------------------------------------------- |
+| P0     | 1    | SEC-001                                              |
+| P1     | 3    | SEC-002, SEC-003, SEC-004                            |
+| P2     | 5    | SEC-005, SEC-006, SEC-007, SEC-008, SEC-009          |
+| P3     | 6    | SEC-010, SEC-011, SEC-012, SEC-013, SEC-014, SEC-015 |
+| 合计   | 15   | 另含待裁决 7 条                                      |

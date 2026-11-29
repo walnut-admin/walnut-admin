@@ -35,8 +35,7 @@ export default defineComponent({
     const userPermission = useAppStoreUserPermission()
 
     const render = () => {
-      if (userPermission.hasPermission(props.value!))
-        return renderSlot(slots, 'default')
+      if (userPermission.hasPermission(props.value!)) return renderSlot(slots, 'default')
 
       return null
     }

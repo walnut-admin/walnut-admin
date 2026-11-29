@@ -19,21 +19,24 @@
 ## P1（✅ 已全部关闭，见各节 W 批标注）
 
 ### 1. 分层门禁的四个已知盲区 ✅ 已修（W3）
+
 - `tooling/eslint-config/nest.ts` 的全局 ignores 仍豁免 `**/*.d.ts`（25 个 ambient
   文件不在分层覆盖内）——需明确 .d.ts 的类型依赖是否也守；
 - `no-restricted-imports` 不覆盖**相对路径跨 lib** 与**动态 `import()`** 两条路径（实测均不报错）；
 - drift ⑤ 面只对账「名单」，不对账 `layer()` 的 files/禁用集合**接线**——删一条禁用项是静默削弱；
 - 基建层内存在 `utils ↔ config ↔ const` 同层互引 SCC（当前无文件级环，因子路径叶子导入）。
-改进方向：用一份有序 `LAYERS` 数组派生 files/禁用集合（单一真源），补接线对账 spec、
-相对/动态导入规则，并把 env 判定下沉独立叶子消除 SCC。
+  改进方向：用一份有序 `LAYERS` 数组派生 files/禁用集合（单一真源），补接线对账 spec、
+  相对/动态导入规则，并把 env 判定下沉独立叶子消除 SCC。
 
 ### 2. 迁移账本判据（本地已修于 V5；生产库待核）【需在生产环境执行】
+
 `DataScopePhase1` 类名是 28 字符（`DataScopePhase1` + `1793336000000`），本地库账本行名曾少一个 0
 （已 UPDATE 修正，`migration:show` 现为 6/6 applied）。**判据：生产/预发库 `migrations.name`
 必须是 28 字符同款；若为 27 字符执行同一 UPDATE。不要改类名**——TypeORM 用类名末 13 位解析排序，
 27 字符会让空库首跑顺序崩坏（已用集成测试实证）。
 
 ### 3. Windows 本地 staging 不可移植【文档已补（W4）；执行仍需 WSL/Linux 环境】
+
 `build/image/server/node_modules` 的 pnpm 符号链接指向本机绝对路径、`.bin` 是 Windows shim——
 本机 staging 直接 `docker build` Linux 镜像会得到悬空依赖。可信路径：Linux CI 或 WSL 内重跑
 `pnpm deploy`。`deploy/README.md` 的本地构建节缺 OS 提示，补一句即可。
@@ -41,6 +44,7 @@
 ## P2
 
 ### 4. 健康检查升级 ✅ 已修（W2-B：/health/live + /health/ready + compose + nginx 挡板 + Redis healthcheck）
+
 compose healthcheck 探静态图片路由 = 仅 liveness（不触 PG/Redis）；且异常过滤器恒返回 HTTP 200
 （错误在 body `code`），任何走 controller 的健康检查（含 `/app/health/*`，还需 ROOT/DEVELOPER
 角色）都会失去探测意义。建议：新增不鉴权、绕过全局响应包裹的 readiness 端点（依赖挂时真 503），
@@ -48,27 +52,32 @@ healthcheck 改探它并对 body `code` 断言；同时给 Redis 补 healthcheck
 `service_started`）。
 
 ### 5. bootstrap 任务归属显式化 ✅ 已修（W2-A：AppBootstrapTaskModule 归属 + rotate 事务内重判 + cron 单实例锁；V5 修复批补抢锁超时与原子释放）
+
 `WORKER_STANDALONE` 只让位 `@Cron`，六个 `onModuleInit` 一次性任务不受控——api + worker 双启动时
 `rotateAppKey`（非幂等）等仍各跑一次（撞 `uq_key` 被 catch 吞掉）。本轮已给 `openapi:export`
 加 `WALNUT_ADMIN_BOOTSTRAP_TASKS=off` 隔离；根治方向是把 bootstrap 任务的角色归属（api 专属 /
 worker 专属 / 双方幂等）逐个显式化。
 
 ### 6. openapi 顺序依赖的第三处未登记
+
 `tech.module.ts` 的 import 顺序（health 在 task 前）+ `task.module.ts` 的 `AppKeyModule` 共同决定
 `/app/health/*`、`/app/key/*` 先于 `/app/monitor/user`——重排会改 openapi 字节。ADR 0022 只登记了
 monitor/user 与 deleted 两处。另外整个 `AppModule.imports` 顺序都是 openapi 字节形态真源，
 目前只有 prepush 的 openapi diff 兜底。
 
 ### 7. openapi 门禁不在 CI ✅ 已修（W4：ci.yml 新增 openapi job——PG/Redis service + migration:run + openapi:check；gate-wiring 豁免已删）
+
 `gate-wiring.test.ts:151` 把 `openapi:check` 豁免给本地 prepush/发版电池；CI 与 release workflow
 都没有该段。tag 由本地创建时 openapi 漂移无 CI 拦截。若要收口：CI 加 PG/Redis service 后跑
 `openapi:check`，或约定「动 DTO 的 PR 必须附 openapi.json/schema.d.ts 变更」。
 
 ### 8. 端口三方一致性无机械 spec【未修；19/19 当前人工对账全对齐，spec 待补】
+
 19 个 token 当前定义/绑定/消费/implements 全对齐（人工对账表见 V5b 报告），但新增 token 漏绑定
 只会到启动期才暴露。建议补一条 spec：grep 收集 token 定义 → 断言每个都有 `provide:` 绑定点。
 
 ### 9. actionlint ⚠️ 本机 SKIP ≠ 通过（W4 起 CI 的 workflow-lint 真跑；service command 键的 schema 滞后已用 .github/actionlint.yaml 窄豁免，actionlint 升级后可删）
+
 **统一口径：本机跳过，CI 侧由 `workflow-lint.yml` 跑，不计入全绿。** 依据：
 `pnpm lint:workflows` 探测不到 actionlint 时打一行 warning 就 `return`（退出码 0，一行 workflow
 都没校验），而 prepush 的执行器只看退出码 ⇒ 输出里 SKIP 与 PASS 长得一模一样。权威闸在 CI 的
@@ -76,6 +85,7 @@ monitor/user 与 deleted 两处。另外整个 `AppModule.imports` 顺序都是 
 setup-node@24（V5）。
 
 ### 10. mailer 视图路径的字符串耦合【未修；verify-build-assets 只断言存在不断言解析，待补】
+
 `libs/mailer/src/mailer.config.service.ts` 用 `join(__dirname, '../../../apps/api/src/views/...')`
 回溯 app 视图；`verify-build-assets` 只断言资产存在、不证明这条相对路径解析正确（ESLint 也看不见
 路径字符串）。改进：把模板根做成注入配置，或给 verify-build-assets 加一条「从 dist/libs/mailer/src
@@ -102,6 +112,7 @@ setup-node@24（V5）。
   ```text
   deploy/nginx/deploy/nginx/Dockerfile
   ```
+
 - **lib-registration ④ 不比值**：tsconfig alias 的值断言已补（W4）；worker/cli 两份 tsconfig 的`include` 与各 `tsconfig.lib.json` outDir 仍不在守卫面（当前值均正确，新增 lib 时按 drift ⑤ 的名单对账兜底）。
 - **ADR 0022:87** 「当前全部 19 个 token」口径：另有 `WALNUT_ADMIN_OTP_STRATEGY`、
   `WALNUT_ADMIN_PERMANENT_BLACKLIST_PATHS` 等 JWT/OAuth/strategy 组注入常量不在清单（清单本身
@@ -110,6 +121,7 @@ setup-node@24（V5）。
 ## U 批（packages 上收）新增留档
 
 ### 【需产品确认】敏感操作验证方式的三套词汇
+
 - server 授权真源：`password / sms / mfa / email`（VerifyMethod，sensitive.const）
 - MFA 登录：`totp / webauthn`（SysUserMfaType，已上收 contract/mfa）
 - OTP 发送：`email / sms`（otpType，按 ADR 决定留 server）
@@ -117,12 +129,14 @@ setup-node@24（V5）。
 - 归一方向需产品语义映射确认后再上收 `libs/security/src/sensitive/sensitive.const.ts`。
 
 ### 【既有风险，未修】签名序列化的 undefined 字段边界
+
 admin 在 `JSON.stringify` 前签名：`{ a: undefined }` 签出 `a=undefined`，而服务端收到的
 body 已丢弃该字段 → 此类请求 401。共享函数两端一致，差异在序列化管线。现有表单多用
 `null`，无线上证据。建议后续在请求边界剔除 `undefined` 或改为「序列化后签名」。
 （同族：demo 页 `_timestamp` 参数先签名后追加会 401，仅 demo 使用。）
 
 ### 【记录】文档数字口径
+
 packages 上收后 contract 123 常量、utils-core 7 测试文件等计数以门禁对账为准
 （`route-catalog.drift.spec` / contract 快照 / entries 门禁），不在文档维护计数。
 

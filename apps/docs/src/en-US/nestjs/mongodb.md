@@ -29,15 +29,15 @@ pnpm lint:seed                   # shape gate: required/forbidden collections, s
 
 Export and the committed files are **byte-for-byte comparable**, so `git diff` is the check.
 
-## What is deliberately *not* in the repository
+## What is deliberately _not_ in the repository
 
-| Not shipped | Why | How to get it |
-|-------------|-----|---------------|
-| `app_key` | Real key material (RSA private keys, AES keys). Committing it leaks them — and the repo's own credential gate rejects it | `db:seed` generates a fresh ACTIVE AES + RSA pair per install |
-| `sys_user_identity` | The OPAQUE registration record is bound to the server's `AUTH_OPAQUE_SECRET` (that secret *is* the OPAQUE `serverSetup`), so it cannot work in another environment | Register through the app to create the first admin |
-| MFA / OAuth rows | Encrypted with env keys (undecryptable elsewhere) and plainly private | Created while using the app |
-| Device rows | Device / IP / geolocation history — runtime state and personal data | Created while using the app |
-| `shared_area` | Hundreds of thousands of rows; it is reference data, not configuration | Shipped as a release asset; import with `pnpm db:seed --with-areas <file>` (`.json` or `.json.gz`) |
+| Not shipped         | Why                                                                                                                                                                | How to get it                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `app_key`           | Real key material (RSA private keys, AES keys). Committing it leaks them — and the repo's own credential gate rejects it                                           | `db:seed` generates a fresh ACTIVE AES + RSA pair per install                                      |
+| `sys_user_identity` | The OPAQUE registration record is bound to the server's `AUTH_OPAQUE_SECRET` (that secret _is_ the OPAQUE `serverSetup`), so it cannot work in another environment | Register through the app to create the first admin                                                 |
+| MFA / OAuth rows    | Encrypted with env keys (undecryptable elsewhere) and plainly private                                                                                              | Created while using the app                                                                        |
+| Device rows         | Device / IP / geolocation history — runtime state and personal data                                                                                                | Created while using the app                                                                        |
+| `shared_area`       | Hundreds of thousands of rows; it is reference data, not configuration                                                                                             | Shipped as a release asset; import with `pnpm db:seed --with-areas <file>` (`.json` or `.json.gz`) |
 
 ## It is not a "reset the database" tool
 

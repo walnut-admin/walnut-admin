@@ -13,6 +13,7 @@
 核心哲学：**版本声明是显式的、贡献者驱动的 artifact**（`.changeset/*.md` 文件），不依赖 commit message 自动推断。
 
 相比 `semantic-release`：
+
 - semantic-release 从 commit message 推断 semver bump —— 依赖 commit 规范完美执行
 - Changesets 让开发者手动选择 bump 类型 —— 更可控、更准确
 
@@ -66,15 +67,15 @@ pnpm changeset init
 {
   "$schema": "https://unpkg.com/@changesets/config@3/schema.json",
   "changelog": "@changesets/cli/changelog",
-  "commit": false,                  // 不让 CLI 自动 commit（CI 负责）
-  "fixed": [],                      // 不锁定版本关联
-  "linked": [],                     // 不关联版本
-  "access": "restricted",           // 私有包用 restricted，公开包用 public
+  "commit": false, // 不让 CLI 自动 commit（CI 负责）
+  "fixed": [], // 不锁定版本关联
+  "linked": [], // 不关联版本
+  "access": "restricted", // 私有包用 restricted，公开包用 public
   "baseBranch": "main",
-  "updateInternalDependencies": "patch",  // 依赖升级 → 至少一个 patch bump
+  "updateInternalDependencies": "patch", // 依赖升级 → 至少一个 patch bump
   "ignore": [
-    "@walnut/docs"                  // 不需要版本管理的包
-  ]
+    "@walnut/docs", // 不需要版本管理的包
+  ],
 }
 ```
 
@@ -84,11 +85,11 @@ pnpm changeset init
 
 ### 3.1 三种模式
 
-| 模式 | 行为 | 适用场景 |
-|------|------|---------|
-| **Fixed** | 组内包永远同版本号 | 像 Babel 那样的 tightly coupled SDK |
-| **Independent** | 每个包自己管自己 | 大多数 monorepo（**推荐**） |
-| **Linked** | 有变更时组内包同版本号 | 部分关联但非强制同版 |
+| 模式            | 行为                   | 适用场景                            |
+| --------------- | ---------------------- | ----------------------------------- |
+| **Fixed**       | 组内包永远同版本号     | 像 Babel 那样的 tightly coupled SDK |
+| **Independent** | 每个包自己管自己       | 大多数 monorepo（**推荐**）         |
+| **Linked**      | 有变更时组内包同版本号 | 部分关联但非强制同版                |
 
 ### 3.2 决策树
 
@@ -115,8 +116,8 @@ Walnut Admin 的内部 package **不发布到 npm**（`"private": true`）。它
   "linked": [],
   // ^ 两者都留空 = Independent
   "ignore": [
-    "@walnut/docs"     // 文档站不需要版本追踪
-  ]
+    "@walnut/docs", // 文档站不需要版本追踪
+  ],
 }
 ```
 
@@ -228,8 +229,8 @@ jobs:
     name: Release
     runs-on: ubuntu-latest
     permissions:
-      contents: write           # 创建 tag + commit
-      pull-requests: write      # 创建 Version Packages PR
+      contents: write # 创建 tag + commit
+      pull-requests: write # 创建 Version Packages PR
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -243,7 +244,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: "pnpm"
+          cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -254,8 +255,8 @@ jobs:
         with:
           version: pnpm changeset version
           publish: pnpm changeset publish
-          commit: "chore: version packages"
-          title: "chore: version packages"
+          commit: 'chore: version packages'
+          title: 'chore: version packages'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -297,13 +298,13 @@ Day 3: "Version Packages" PR is merged
 
 ### 5.3 什么时候创建 changeset
 
-| 创建 changeset | 不创建 changeset |
-|---------------|-----------------|
-| 新功能 / API | 纯文档修改 |
-| Bug fix | 测试增删 |
-| Breaking change | 构建配置调整 |
+| 创建 changeset            | 不创建 changeset     |
+| ------------------------- | -------------------- |
+| 新功能 / API              | 纯文档修改           |
+| Bug fix                   | 测试增删             |
+| Breaking change           | 构建配置调整         |
 | 行为变化（即使 API 没变） | devDependencies 更新 |
-| | 内部注释、typo fix |
+|                           | 内部注释、typo fix   |
 
 ---
 
@@ -316,11 +317,12 @@ Day 3: "Version Packages" PR is merged
 ```jsonc
 // .changeset/config.json
 {
-  "updateInternalDependencies": "patch"   // 依赖升级 → 至少一个 patch
+  "updateInternalDependencies": "patch", // 依赖升级 → 至少一个 patch
 }
 ```
 
 Changesets 会自动处理：
+
 1. 开发者只为 `@walnut/utils` 创建 changeset
 2. `changeset version` 执行时自动给 `@walnut/client` 加一个 patch bump
 3. `@walnut/client` 的 CHANGELOG 会自动加入 "Updated dependencies" 条目
@@ -331,8 +333,8 @@ Changesets 会自动处理：
 // @walnut/client 的 package.json
 {
   "dependencies": {
-    "@walnut/utils": "workspace:*"   // 开发时 symlink
-  }
+    "@walnut/utils": "workspace:*", // 开发时 symlink
+  },
 }
 ```
 
@@ -374,8 +376,8 @@ pnpm changeset pre exit
 {
   "snapshot": {
     "useCalculatedVersion": true,
-    "prereleaseTemplate": "{tag}-{commit}"
-  }
+    "prereleaseTemplate": "{tag}-{commit}",
+  },
 }
 ```
 
@@ -405,11 +407,11 @@ pnpm changeset publish --tag canary --no-git-tag
 
 ### 9.1 标准规则
 
-| Bump | 何时使用 | 示例 |
-|------|---------|------|
-| **major** | Breaking change | 删公开 API、改函数签名、改返回值类型 |
-| **minor** | 新功能，向后兼容 | 新增 `Queue.clear()` 方法 |
-| **patch** | Bug fix，30 | 修复 `Queue.dequeue()` 空队列未 throw |
+| Bump      | 何时使用         | 示例                                  |
+| --------- | ---------------- | ------------------------------------- |
+| **major** | Breaking change  | 删公开 API、改函数签名、改返回值类型  |
+| **minor** | 新功能，向后兼容 | 新增 `Queue.clear()` 方法             |
+| **patch** | Bug fix，30      | 修复 `Queue.dequeue()` 空队列未 throw |
 
 ### 9.2 初始版本
 
@@ -426,15 +428,15 @@ pnpm changeset publish --tag canary --no-git-tag
 
 ## 10. 与 Walnut Admin 的映射
 
-| 本文建议 | Walnut Admin 现状 | 差距 |
-|---------|-------------------|------|
-| Changesets 版本管理 | ✅ ADR-0011 已决定 | 已配置 |
-| git-cliff changelog | ✅ ADR-0011 已决定 | 已配置 |
-| Independent 版本模式 | ✅ 无 fixed/linked 声明 | 符合 |
-| CI 自动化 release workflow | ❌ release.yml 尚未实现 | 待实现 |
-| Changeset Bot | ❌ 未安装 | 推荐安装 |
-| `updateInternalDependencies: "patch"` | ❓ 待确认 config 细节 | 检查 `.changeset/config.json` |
-| 初始版本策略 | ✅ 当前 `0.0.0` | 符合 pre-1.0 阶段 |
+| 本文建议                              | Walnut Admin 现状       | 差距                          |
+| ------------------------------------- | ----------------------- | ----------------------------- |
+| Changesets 版本管理                   | ✅ ADR-0011 已决定      | 已配置                        |
+| git-cliff changelog                   | ✅ ADR-0011 已决定      | 已配置                        |
+| Independent 版本模式                  | ✅ 无 fixed/linked 声明 | 符合                          |
+| CI 自动化 release workflow            | ❌ release.yml 尚未实现 | 待实现                        |
+| Changeset Bot                         | ❌ 未安装               | 推荐安装                      |
+| `updateInternalDependencies: "patch"` | ❓ 待确认 config 细节   | 检查 `.changeset/config.json` |
+| 初始版本策略                          | ✅ 当前 `0.0.0`         | 符合 pre-1.0 阶段             |
 
 ---
 

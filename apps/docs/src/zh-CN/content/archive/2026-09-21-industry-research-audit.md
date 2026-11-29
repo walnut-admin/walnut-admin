@@ -58,36 +58,36 @@
 
 **(1) 真正的第三方资料/工具官网**
 
-| 链接标题 | URL | 出现在 | 用途 |
-|---|---|---|---|
-| Turborepo 官方文档 | https://turbo.build/repo/docs | ir/index | 任务编排、缓存、remote cache |
-| pnpm 官方文档 | https://pnpm.io/ | ir/index | workspace/catalog/hoisting |
-| Changesets 官方文档 | https://github.com/changesets/changesets | ir/index、ir/06 | 版本管理、changelog |
-| ESLint 官方文档 | https://eslint.org/docs/latest/use/configure/ | ir/index | Flat config、shareable configs |
-| Vitest 官方文档 | https://vitest.dev/ | ir/index | 配置、workspace、覆盖率 |
-| Astro 仓库 | https://github.com/withastro/astro | ir/index | 大型 pnpm monorepo + changesets |
-| tRPC 仓库 | https://github.com/trpc/trpc | ir/index | 类型共享、vitest 参考 |
-| oxlint 文档 | https://oxc.rs/docs/guide/usage/linter.html | ir/02 | Rust linter 评估 |
-| Biome | https://biomejs.dev/ | ir/02 | all-in-one 对比 |
-| syncpack 文档 | https://jamiemason.github.io/syncpack/ | ir/02 | 版本一致性 |
-| Knip 概览 / 官网 | https://knip.dev/ | ir/02、mono/knip | 死代码检测 |
-| Knip Configuration 参考 | https://knip.dev/reference/configuration | mono/knip | 配置项 |
-| Knip Known Issues | https://knip.dev/reference/known-issues | mono/knip | 已知局限 |
-| Knip GitHub 仓库 | https://github.com/webpro-nl/knip | mono/knip | 版本/星标/下载量 |
-| Knip JSON schema | https://unpkg.com/knip@5/schema.json | ir/02 | `$schema` |
-| syncpack GitHub | https://github.com/JamieMason/syncpack | mono/syncpack | 版本与使用者 |
-| taze GitHub | https://github.com/antfu/taze | mono/syncpack | 交互式依赖升级(⚠️ 见 B7) |
-| Codecov | https://about.codecov.io/ | ir/04 | PR 覆盖率评论 |
-| Coveralls | https://coveralls.io/ | ir/04 | 同 |
-| Playwright | https://playwright.dev/ | ir/04 | E2E 选型 |
-| Cypress | https://www.cypress.io/ | ir/04 | E2E 选型 |
-| Nightwatch | https://nightwatchjs.org/ | ir/04 | E2E 选型 |
-| git-cliff | https://git-cliff.org/ | ir/06 | changelog 生成器 |
-| Changeset Bot GitHub App | https://github.com/apps/changeset-bot | ir/06 | PR 内 changeset 提醒 |
-| Changesets config schema | https://unpkg.com/@changesets/config@3/schema.json | ir/06 | `$schema` |
-| tsconfig JSON schema | https://json.schemastore.org/tsconfig | ir/01 | `$schema` |
-| Turbo JSON schema | https://turbo.build/schema.json | ir/05 | `$schema` |
-| turborepo-remote-cache(自建) | 仅给 Docker 镜像名 `ducktors/turborepo-remote-cache`,无完整 URL | ir/03 | 自托管 remote cache |
+| 链接标题                     | URL                                                             | 出现在           | 用途                            |
+| ---------------------------- | --------------------------------------------------------------- | ---------------- | ------------------------------- |
+| Turborepo 官方文档           | https://turbo.build/repo/docs                                   | ir/index         | 任务编排、缓存、remote cache    |
+| pnpm 官方文档                | https://pnpm.io/                                                | ir/index         | workspace/catalog/hoisting      |
+| Changesets 官方文档          | https://github.com/changesets/changesets                        | ir/index、ir/06  | 版本管理、changelog             |
+| ESLint 官方文档              | https://eslint.org/docs/latest/use/configure/                   | ir/index         | Flat config、shareable configs  |
+| Vitest 官方文档              | https://vitest.dev/                                             | ir/index         | 配置、workspace、覆盖率         |
+| Astro 仓库                   | https://github.com/withastro/astro                              | ir/index         | 大型 pnpm monorepo + changesets |
+| tRPC 仓库                    | https://github.com/trpc/trpc                                    | ir/index         | 类型共享、vitest 参考           |
+| oxlint 文档                  | https://oxc.rs/docs/guide/usage/linter.html                     | ir/02            | Rust linter 评估                |
+| Biome                        | https://biomejs.dev/                                            | ir/02            | all-in-one 对比                 |
+| syncpack 文档                | https://jamiemason.github.io/syncpack/                          | ir/02            | 版本一致性                      |
+| Knip 概览 / 官网             | https://knip.dev/                                               | ir/02、mono/knip | 死代码检测                      |
+| Knip Configuration 参考      | https://knip.dev/reference/configuration                        | mono/knip        | 配置项                          |
+| Knip Known Issues            | https://knip.dev/reference/known-issues                         | mono/knip        | 已知局限                        |
+| Knip GitHub 仓库             | https://github.com/webpro-nl/knip                               | mono/knip        | 版本/星标/下载量                |
+| Knip JSON schema             | https://unpkg.com/knip@5/schema.json                            | ir/02            | `$schema`                       |
+| syncpack GitHub              | https://github.com/JamieMason/syncpack                          | mono/syncpack    | 版本与使用者                    |
+| taze GitHub                  | https://github.com/antfu/taze                                   | mono/syncpack    | 交互式依赖升级(⚠️ 见 B7)        |
+| Codecov                      | https://about.codecov.io/                                       | ir/04            | PR 覆盖率评论                   |
+| Coveralls                    | https://coveralls.io/                                           | ir/04            | 同                              |
+| Playwright                   | https://playwright.dev/                                         | ir/04            | E2E 选型                        |
+| Cypress                      | https://www.cypress.io/                                         | ir/04            | E2E 选型                        |
+| Nightwatch                   | https://nightwatchjs.org/                                       | ir/04            | E2E 选型                        |
+| git-cliff                    | https://git-cliff.org/                                          | ir/06            | changelog 生成器                |
+| Changeset Bot GitHub App     | https://github.com/apps/changeset-bot                           | ir/06            | PR 内 changeset 提醒            |
+| Changesets config schema     | https://unpkg.com/@changesets/config@3/schema.json              | ir/06            | `$schema`                       |
+| tsconfig JSON schema         | https://json.schemastore.org/tsconfig                           | ir/01            | `$schema`                       |
+| Turbo JSON schema            | https://turbo.build/schema.json                                 | ir/05            | `$schema`                       |
+| turborepo-remote-cache(自建) | 仅给 Docker 镜像名 `ducktors/turborepo-remote-cache`,无完整 URL | ir/03            | 自托管 remote cache             |
 
 **(2) 指向本项目自己 GitHub 的链接(非第三方)**
 
@@ -208,18 +208,18 @@
 
 ## B 部分结论汇总
 
-| # | 结论项 | 判定 | 行动 |
-|---|---|---|---|
-| B1 | oxlint/biome 不支持 Vue SFC | **部分过时** | oxc 已标 Partial 且 Vue 规则在落地,Biome 仍实验性。理由改「覆盖度不足」,触发条件改「oxc 矩阵 Vue 转 Full」 |
-| B2 | `ignoreDeprecations: "6.0"`/TS 7 | **部分过时** | TS 7.0 已发布、该选项在 7.0 失效;R7 提级,**优先处理 `apps/server` 的 `moduleResolution: "node"`** |
-| B3 | 改用 Vitest `projects` | **成立(文档已废)** | `workspace` 自 3.2 废弃;preset 用 `defineProject` + `mergeConfig`;注意 Vitest 5 的 `extends: true` |
-| B4 | 不接入 Remote Cache | **成立,条件已变** | 维持;Vercel 仍全方案免费、自托管可用;Turbo 基线→2.11;修正「CI cache hit >80%」定义 |
-| B5 | `catalogMode: strict` | **成立** | 保留;**但 `hoisting: false` 非法,应改 `hoist: false`**(待实测),连带修订两篇文档 |
-| B6 | Changesets + git-cliff 双轨 | **已过时** | 仓库早已改单轨,`ir/06` 属漂移,需与 `mono/release.md` 对齐 |
-| B7 | Knip/syncpack/taze | **三者活跃** | taze 链接→`antfu-collective/taze`;syncpack 用法已最新;量化数据加核实日期 |
-| B8 | Zod 统一前后端验证 | **已过时(方向对)** | NestJS 12 已官方支持 Standard Schema,**不再手写 Pipe**;P3-12「暂不迁移」需重开评估 |
-| B9 | `@antfu/eslint-config` 主流 | **成立** | v8.x,仓库锁 8.2.0 同步;留意其 Oxlint Integration Plan |
-| B10 | TS 6.0/Node 24/Vite 8/Turbo 2.9 | **部分过时** | Node 24、Vite 8 保持(Vite 措辞 esbuild→Oxc);Turbo 2.9.14→**2.11**;TS 口径改「7.0 已发布」;ESLint 10.3 保持、v9 已 EOL;pnpm 已到 12.x |
+| #   | 结论项                           | 判定               | 行动                                                                                                                                 |
+| --- | -------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| B1  | oxlint/biome 不支持 Vue SFC      | **部分过时**       | oxc 已标 Partial 且 Vue 规则在落地,Biome 仍实验性。理由改「覆盖度不足」,触发条件改「oxc 矩阵 Vue 转 Full」                           |
+| B2  | `ignoreDeprecations: "6.0"`/TS 7 | **部分过时**       | TS 7.0 已发布、该选项在 7.0 失效;R7 提级,**优先处理 `apps/server` 的 `moduleResolution: "node"`**                                    |
+| B3  | 改用 Vitest `projects`           | **成立(文档已废)** | `workspace` 自 3.2 废弃;preset 用 `defineProject` + `mergeConfig`;注意 Vitest 5 的 `extends: true`                                   |
+| B4  | 不接入 Remote Cache              | **成立,条件已变**  | 维持;Vercel 仍全方案免费、自托管可用;Turbo 基线→2.11;修正「CI cache hit >80%」定义                                                   |
+| B5  | `catalogMode: strict`            | **成立**           | 保留;**但 `hoisting: false` 非法,应改 `hoist: false`**(待实测),连带修订两篇文档                                                      |
+| B6  | Changesets + git-cliff 双轨      | **已过时**         | 仓库早已改单轨,`ir/06` 属漂移,需与 `mono/release.md` 对齐                                                                            |
+| B7  | Knip/syncpack/taze               | **三者活跃**       | taze 链接→`antfu-collective/taze`;syncpack 用法已最新;量化数据加核实日期                                                             |
+| B8  | Zod 统一前后端验证               | **已过时(方向对)** | NestJS 12 已官方支持 Standard Schema,**不再手写 Pipe**;P3-12「暂不迁移」需重开评估                                                   |
+| B9  | `@antfu/eslint-config` 主流      | **成立**           | v8.x,仓库锁 8.2.0 同步;留意其 Oxlint Integration Plan                                                                                |
+| B10 | TS 6.0/Node 24/Vite 8/Turbo 2.9  | **部分过时**       | Node 24、Vite 8 保持(Vite 措辞 esbuild→Oxc);Turbo 2.9.14→**2.11**;TS 口径改「7.0 已发布」;ESLint 10.3 保持、v9 已 EOL;pnpm 已到 12.x |
 
 **优先级**:B5(`hoisting` 非法,影响已声明的架构特性)与 B6(文档自相矛盾)是**确定性缺陷**,最先修;B2、B8 **决策时点已到**,需重新评估;B3、B4、B7、B9、B10 属**口径更新**,可批量处理。
 

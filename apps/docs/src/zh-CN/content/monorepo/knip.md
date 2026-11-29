@@ -37,10 +37,10 @@ pnpm walnut knip:fix
 
 **2026-11-28 收口后，下面两条命令都是 `exit 0`**（此前长期是 exit 1、按「有意维持红」运行）：
 
-| 命令 | 预期 | 说明 |
-|------|------|------|
-| `pnpm walnut knip:packages` | exit 0 | 共享包的 `project` 已显式声明，入口导出按公共 API 处理（不报）；入口背后的深层死导出仍会报 |
-| `pnpm walnut knip`（全仓） | exit 0 | 只剩若干条 `Compiled extension excluded by project` 的 informational hint（.sass/.scss/.vue 不在分析面），不是 issues |
+| 命令                        | 预期   | 说明                                                                                                                  |
+| --------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------- |
+| `pnpm walnut knip:packages` | exit 0 | 共享包的 `project` 已显式声明，入口导出按公共 API 处理（不报）；入口背后的深层死导出仍会报                            |
+| `pnpm walnut knip`（全仓）  | exit 0 | 只剩若干条 `Compiled extension excluded by project` 的 informational hint（.sass/.scss/.vue 不在分析面），不是 issues |
 
 ---
 
@@ -77,12 +77,12 @@ knip 的核心原理是**从入口文件出发，沿 import 链追踪**。因此
 
 **下面是 2026-11-02 的实测快照（历史，别当现状引用）**：
 
-| | Unused exports | Unused exported types | 说明 |
-|---|---|---|---|
-| 改前（五个包都只有 `entry`） | 50 | 24 | 这 50 条**全部**落在 `apps/**`；`packages/**` 在改前只有 4 条（都在 `tooling/eslint-config`），其余整块不在分析面里 |
-| 只加 `project` | 50 | 24 | 0 变化 —— `project` 不是主因 |
-| 只删 `entry`（让 knip 从 `package.json` 的 `exports` 推） | 50 | 24 | 0 变化 —— 摘了也会从 `exports` 推回来，**「把 barrel 从 entry 摘出去」不是可执行的动作** |
-| `project` + `includeEntryExports` | **139** | **49** | +89 / +25，新增**全部**落在 `packages/**` |
+|                                                           | Unused exports | Unused exported types | 说明                                                                                                                |
+| --------------------------------------------------------- | -------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 改前（五个包都只有 `entry`）                              | 50             | 24                    | 这 50 条**全部**落在 `apps/**`；`packages/**` 在改前只有 4 条（都在 `tooling/eslint-config`），其余整块不在分析面里 |
+| 只加 `project`                                            | 50             | 24                    | 0 变化 —— `project` 不是主因                                                                                        |
+| 只删 `entry`（让 knip 从 `package.json` 的 `exports` 推） | 50             | 24                    | 0 变化 —— 摘了也会从 `exports` 推回来，**「把 barrel 从 entry 摘出去」不是可执行的动作**                            |
+| `project` + `includeEntryExports`                         | **139**        | **49**                | +89 / +25，新增**全部**落在 `packages/**`                                                                           |
 
 新增 89 条按文件的分布（`pnpm walnut knip` 全表逐条解析）：`packages/platform-web/client/` 的 barrel 53 条、
 `packages/platform-any/utils-core/` 的 barrel 22 条、`packages/platform-web/http/` 的 barrel
@@ -107,10 +107,10 @@ knip 的核心原理是**从入口文件出发，沿 import 链追踪**。因此
 
 **怎么判「塌的是哪一类」**（不要背数字，照判据看）：
 
-| 看什么 | 判据 |
-|--------|------|
-| 读数有没有掉 | 拿上面那张 2026-11-02 的表当**历史快照**对比 `Unused exports` / `Unused exported types`。它记的是「进分析面」那一刻，桶一删就**必然**过期 —— 别当现状引用 |
-| 掉的是哪一类 | 看还剩几行落在**包的 `src/index.ts`**（= 桶本身）。桶越少这类行越少；`apps/**` 与深层文件那部分基本不动（它们与桶无关） |
+| 看什么       | 判据                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 读数有没有掉 | 拿上面那张 2026-11-02 的表当**历史快照**对比 `Unused exports` / `Unused exported types`。它记的是「进分析面」那一刻，桶一删就**必然**过期 —— 别当现状引用                                                                                                                                                                                                                                                                                               |
+| 掉的是哪一类 | 看还剩几行落在**包的 `src/index.ts`**（= 桶本身）。桶越少这类行越少；`apps/**` 与深层文件那部分基本不动（它们与桶无关）                                                                                                                                                                                                                                                                                                                                 |
 | 剩下的怎么看 | ① **分两段**：`packages/**` 是公共面问题，`apps/**` 是模板 / 动态入口问题。② `packages/**` 每一条**按「入口有没有消费」二分**：`grep -rn "from '@walnut/<pkg>'" apps packages` 为 0 ⇒ 它说的是「入口没人走」，**不是死代码**（消费方走深路径）；入口与深路径都 0 才是真死候选。③ `apps/**` 的入口类文件（`apps/{cli,worker}/src/main.ts`、`migrations/**`）必须进 `entry` —— knip 看不见命令行执行；模板装饰器 API 面仍在 `**/*.decorator.ts` ignore 里 |
 
 为什么这一节只写判据、不写读数：**这一面的数字已经腐烂过一次** —— 上一节那张表是 2026-11-02 的快照，
@@ -192,11 +192,11 @@ knip 的核心原理是**从入口文件出发，沿 import 链追踪**。因此
 knip 是**静态 import 追踪**工具。2026-11-28 收口时把之前「按框架猜」的一大批 ignore 收掉后，
 现在只剩三类确实看不见的面：
 
-| 机制 | 处理 |
-|------|------|
+| 机制                                                    | 处理                                                                                                                |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Vue 3 `unplugin-vue-components`（组件按标签名自动注册） | `src/components/**` 整块 ignore —— 组件目录的 `index.ts` 默认导出与 `.vue` 文件的消费者是模板标签，不在 import 图里 |
-| NestJS 装饰器公共面 | `**/*.decorator.ts` ignore —— 消费发生在装饰器语法里，knip 看不到这层 API 语义 |
-| 测试 helper / vitest 配置 | `**/test/**`、`**/vitest.config.*.ts` ignore —— globalSetup 与 `--config` 都是按路径加载，不是 import |
+| NestJS 装饰器公共面                                     | `**/*.decorator.ts` ignore —— 消费发生在装饰器语法里，knip 看不到这层 API 语义                                      |
+| 测试 helper / vitest 配置                               | `**/test/**`、`**/vitest.config.*.ts` ignore —— globalSetup 与 `--config` 都是按路径加载，不是 import               |
 
 admin 的 `vite.config.ts` **不再是盲区**：`vite: false` 只阻止 knip 的 Vite 插件用 jiti 执行它，
 knip 仍按普通 TS 文件分析它（`build/constant.ts` 的 import 因此可见）。

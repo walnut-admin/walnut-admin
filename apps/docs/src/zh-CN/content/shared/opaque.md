@@ -106,6 +106,7 @@ SRP 的核心思想是：密码始终只保存在客户端，登录过程中不�
 
 :::tabs
 == 登录
+
 ```mermaid
 sequenceDiagram
     participant Client as 客户端<br/>(Frontend)
@@ -176,6 +177,7 @@ sequenceDiagram
 ```
 
 == 注册
+
 ```mermaid
 sequenceDiagram
     participant Client as 客户端<br/>(Frontend)

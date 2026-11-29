@@ -12,15 +12,15 @@
 
 syncpack 填补了这些 gap。它和 pnpm catalog 是**互补关系**：
 
-| 能力 | pnpm catalog | syncpack |
-|------|:---:|:---:|
-| 统一声明版本 | ✅ | ❌ |
-| 强制版本一致性 | ✅ (strict mode) | ✅ (lint) |
-| 检测版本漂移 | ❌ | ✅ |
-| 批量更新版本 | ❌ | ✅ |
-| 统一 semver range 格式 | ❌ | ✅ |
-| 格式化 `package.json` 字段排序 | ❌ | ✅ |
-| 迁移依赖到 catalog | ❌ | ✅ |
+| 能力                           |   pnpm catalog   | syncpack  |
+| ------------------------------ | :--------------: | :-------: |
+| 统一声明版本                   |        ✅        |    ❌     |
+| 强制版本一致性                 | ✅ (strict mode) | ✅ (lint) |
+| 检测版本漂移                   |        ❌        |    ✅     |
+| 批量更新版本                   |        ❌        |    ✅     |
+| 统一 semver range 格式         |        ❌        |    ✅     |
+| 格式化 `package.json` 字段排序 |        ❌        |    ✅     |
+| 迁移依赖到 catalog             |        ❌        |    ✅     |
 
 ## 配置
 
@@ -79,12 +79,12 @@ pnpm walnut syncpack:update
 
 项目中同时保留了 [taze](https://github.com/antfu/taze)（`pnpm walnut check:deps:update`）。
 
-| | taze | syncpack |
-|---|------|------|
-| 核心功能 | 发现过期依赖、可视化 diff | 强制版本一致性、同步 catalog |
-| 更新方式 | 交互式 visual diff，按包浏览 | 交互式/批量，按 catalog 分组 |
-| pnpm catalog | 不支持 | v15 原生支持 |
-| 当前用法 | `taze major -l` 快速扫描（根脚本 `pnpm walnut check:deps:update`；`taze` 是根 devDependency，走本地 bin，不经 `npx`）。taze 会跳过 `catalog:` 前缀的依赖，而本仓依赖几乎全走 catalog ⇒ **不用它做包级检查**（server 的 `check:update` 因此已删除）；包级一致性交给 syncpack | `syncpack lint` CI 门禁 + `syncpack update` 精确更新 |
+|              | taze                                                                                                                                                                                                                                                                        | syncpack                                             |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| 核心功能     | 发现过期依赖、可视化 diff                                                                                                                                                                                                                                                   | 强制版本一致性、同步 catalog                         |
+| 更新方式     | 交互式 visual diff，按包浏览                                                                                                                                                                                                                                                | 交互式/批量，按 catalog 分组                         |
+| pnpm catalog | 不支持                                                                                                                                                                                                                                                                      | v15 原生支持                                         |
+| 当前用法     | `taze major -l` 快速扫描（根脚本 `pnpm walnut check:deps:update`；`taze` 是根 devDependency，走本地 bin，不经 `npx`）。taze 会跳过 `catalog:` 前缀的依赖，而本仓依赖几乎全走 catalog ⇒ **不用它做包级检查**（server 的 `check:update` 因此已删除）；包级一致性交给 syncpack | `syncpack lint` CI 门禁 + `syncpack update` 精确更新 |
 
 两者互补：taze 是"浏览器"，快速扫描整个仓库；syncpack 是"执行器"，精确管理 catalog 并确保一致。
 

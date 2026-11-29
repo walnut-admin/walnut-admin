@@ -12,12 +12,12 @@
 
 ## 1. 元信息
 
-| 项 | 值 |
-|----|----|
-| 调研日期 | 2026-11-28 |
-| 分支 | `feat/rust-toolchain-migration` |
+| 项       | 值                                                                                                                                                                                                                                                  |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 调研日期 | 2026-11-28                                                                                                                                                                                                                                          |
+| 分支     | `feat/rust-toolchain-migration`                                                                                                                                                                                                                     |
 | 调研方法 | ① 仓库盘点（读各包的 vitest 配置、共享预设、turbo 编排、server 的 SWC 插件）② 外部查证（官方文档 / 迁移指南 / 博客 / issue，逐条标日期）③ **本机实测**（4.1.2 与 5.1.2 的同机对照、`deps.optimizer`、`isolate: false`、`pool: threads`，见第 9 节） |
-| 口径 | 版本号一律是**当日快照**；「上游没有明确支持」写成「未支持」而不是「不能」；实测数字带方差，引用时看判据不看绝对值 |
+| 口径     | 版本号一律是**当日快照**；「上游没有明确支持」写成「未支持」而不是「不能」；实测数字带方差，引用时看判据不看绝对值                                                                                                                                  |
 
 ## 2. 结论速览
 
@@ -26,17 +26,17 @@
 被 Rust 重写的是它脚下的编译层。因此本轮真正的可落地项不是「换框架」，而是**升级到与 Oxc 管线对齐的
 vitest 5**，其余都是观望或不可行。**
 
-| 候选 | 判定 | 一句话理由 |
-|------|------|------------|
-| Vitest 4.1.2 → 5.1.2 | **可落地（已验证全绿）** | 官方 bench 对「forks + isolated」这一档是 ±3%~−19%；本机实测中位数约 −6%、方差大。价值不在提速，而在**与 Oxc/Vite 8 同一条维护线**、依赖收敛、默认开 `fsModuleCache` |
-| `deps.optimizer`（预打包提速） | **不可行** | 实测 −4%，且 10 个文件 13 条用例红（DI / 装饰器元数据走样）。收益与风险倒挂 |
-| Oxc transform 取代 `unplugin-swc` | **观望（硬约束未解）** | Vite 8 的 Oxc transform **不降级 legacy 装饰器**；`oxc-transform` 虽有 `emitDecoratorMetadata`，但与 `tsc` 有已登记的偏差（[#21922](https://github.com/oxc-project/oxc/issues/21922)）。server 的 DI 靠元数据，不能拿「看起来能跑」换 |
-| node:test + 类型剥离替换 tooling 小包 | **不可行（现阶段）** | Node 24 的类型剥离**不读 tsconfig**（无 `paths`）、不支持 enum / 参数属性 / 装饰器；`node:test` 的模块 mock 仍是 experimental，没有 `vi.mock` 的 hoist 语义。改造面是**重写 800+ 条断言**，换来的只有启动开销 |
-| Rust e2e（chromiumoxide / fantoccini / playwright-rust） | **不可行** | 没有官方 Rust 绑定；两个活跃项目是 CDP / WebDriver 的**裸客户端**，Playwright 的 trace / 自动等待 / webServer / project 分层要么没有、要么自己造。本仓 e2e 的价值在编排与基线，不在驱动层 |
-| Playwright 1.59 → 1.65.1 | **需拍板** | 6 个 minor 的差距里有 4 条会打到本仓（`inert` 等待、cookie RFC 6265、`useDefineForClassFields`、空 shard 失败）。必须整栈验收，本机无法完成 |
-| `turbo-test`（Rust + V8 + Oxc 的 vitest 替身） | **观望** | 0.8.x、单人项目、bench 自报且方法有瑕；**自己承认装饰器元数据要回落到 `ts.transpileModule`**，Node 内建模块是部分 shim。对 Nest 后端是明确不适配 |
-| Oxc minifier 进测试链 | **不适用** | 压缩只影响产物，不影响测试执行；本仓测试不跑 minify |
-| coverage（v8）Rust 化 | **无对象** | v8 coverage 走 Node inspector，与 transform 引擎无关；Oxc 只在 istanbul 侧的**解析**上被用（vitest 5.1 的 `@vitest/istanbuljs` 去掉了 Babel） |
+| 候选                                                     | 判定                     | 一句话理由                                                                                                                                                                                                                            |
+| -------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vitest 4.1.2 → 5.1.2                                     | **可落地（已验证全绿）** | 官方 bench 对「forks + isolated」这一档是 ±3%~−19%；本机实测中位数约 −6%、方差大。价值不在提速，而在**与 Oxc/Vite 8 同一条维护线**、依赖收敛、默认开 `fsModuleCache`                                                                  |
+| `deps.optimizer`（预打包提速）                           | **不可行**               | 实测 −4%，且 10 个文件 13 条用例红（DI / 装饰器元数据走样）。收益与风险倒挂                                                                                                                                                           |
+| Oxc transform 取代 `unplugin-swc`                        | **观望（硬约束未解）**   | Vite 8 的 Oxc transform **不降级 legacy 装饰器**；`oxc-transform` 虽有 `emitDecoratorMetadata`，但与 `tsc` 有已登记的偏差（[#21922](https://github.com/oxc-project/oxc/issues/21922)）。server 的 DI 靠元数据，不能拿「看起来能跑」换 |
+| node:test + 类型剥离替换 tooling 小包                    | **不可行（现阶段）**     | Node 24 的类型剥离**不读 tsconfig**（无 `paths`）、不支持 enum / 参数属性 / 装饰器；`node:test` 的模块 mock 仍是 experimental，没有 `vi.mock` 的 hoist 语义。改造面是**重写 800+ 条断言**，换来的只有启动开销                         |
+| Rust e2e（chromiumoxide / fantoccini / playwright-rust） | **不可行**               | 没有官方 Rust 绑定；两个活跃项目是 CDP / WebDriver 的**裸客户端**，Playwright 的 trace / 自动等待 / webServer / project 分层要么没有、要么自己造。本仓 e2e 的价值在编排与基线，不在驱动层                                             |
+| Playwright 1.59 → 1.65.1                                 | **需拍板**               | 6 个 minor 的差距里有 4 条会打到本仓（`inert` 等待、cookie RFC 6265、`useDefineForClassFields`、空 shard 失败）。必须整栈验收，本机无法完成                                                                                           |
+| `turbo-test`（Rust + V8 + Oxc 的 vitest 替身）           | **观望**                 | 0.8.x、单人项目、bench 自报且方法有瑕；**自己承认装饰器元数据要回落到 `ts.transpileModule`**，Node 内建模块是部分 shim。对 Nest 后端是明确不适配                                                                                      |
+| Oxc minifier 进测试链                                    | **不适用**               | 压缩只影响产物，不影响测试执行；本仓测试不跑 minify                                                                                                                                                                                   |
+| coverage（v8）Rust 化                                    | **无对象**               | v8 coverage 走 Node inspector，与 transform 引擎无关；Oxc 只在 istanbul 侧的**解析**上被用（vitest 5.1 的 `@vitest/istanbuljs` 去掉了 Babel）                                                                                         |
 
 ## 3. 现状盘点（仓库侧事实）
 
@@ -76,15 +76,15 @@ have effect any more」，并提示默认转换已由 Oxc 接管 —— 这条�
 
 官方 bench（`vitest-dev/benchmarks`，4.1.10 → 5.0，Apple M4 / 10 核 / Node 24，取 3 次中位数）：
 
-| 场景 | 4.1 | 5.0 | 变化 |
-|------|-----|-----|------|
-| micro-utils（5 文件，vmThreads+jsdom） | 0.61s | 0.56s | −8% |
-| node-library（40 文件，forks+isolated） | 0.86s | 0.75s | −13% |
-| deps-heavy（vmThreads） | 1.59s | 0.74s | −53% |
+| 场景                                                  | 4.1   | 5.0   | 变化 |
+| ----------------------------------------------------- | ----- | ----- | ---- |
+| micro-utils（5 文件，vmThreads+jsdom）                | 0.61s | 0.56s | −8%  |
+| node-library（40 文件，forks+isolated）               | 0.86s | 0.75s | −13% |
+| deps-heavy（vmThreads）                               | 1.59s | 0.74s | −53% |
 | barrel-hell（817 模块，forks+isolated+fsModuleCache） | 1.33s | 1.08s | −18% |
-| enterprise-monolith（1,280 模块，forks+isolated） | 7.24s | 5.83s | −19% |
-| long-haul（80 文件，vmForks+happy-dom） | 5.43s | 4.06s | −25% |
-| cpu-bound（30 文件，threads 满 worker） | 0.91s | 0.83s | −8% |
+| enterprise-monolith（1,280 模块，forks+isolated）     | 7.24s | 5.83s | −19% |
+| long-haul（80 文件，vmForks+happy-dom）               | 5.43s | 4.06s | −25% |
+| cpu-bound（30 文件，threads 满 worker）               | 0.91s | 0.83s | −8%  |
 
 官方同时写明：**以环境初始化为主的格子（forks + jsdom + isolation）落在 ±3%**。
 本仓 server 正是「forks + isolated + node」，所以对它的预期应当保守 —— 第 9 节的实测结果
@@ -96,16 +96,16 @@ have effect any more」，并提示默认转换已由 Oxc 接管 —— 这条�
 
 **5.0 的 breaking 里与本仓相关的**（逐条对照过代码）：
 
-| breaking | 本仓是否受影响 | 依据 |
-|----------|----------------|------|
-| `clearMocks` 默认 `true` | **受影响，但全绿** | server 有大量 `vi.spyOn`；全量跑绿说明没有用例依赖「跨用例累积调用」 |
-| `test.sequential` / `describe.sequential` 移除 | 不受影响 | 全仓无此用法 |
-| `vitest/coverage`、`vitest/reporters` 等入口移除 | 不受影响 | 无引用；覆盖率走 `@vitest/coverage-v8` |
-| `vi.mock` 嵌在函数/块内改为抛错 | 不受影响 | 现有 mock 都在模块顶层 |
-| `-t` 的匹配串改为 `' > '` 连接 | 不受影响 | 仓内没有按名字过滤的固定写法 |
-| `coverage.include` 语义改为「相对项目根、无通配符按目录」 | 不受影响 | 预设的 `include: ['src']` / server 的 `apps/api/src` 都是目录形态 |
-| Vite 变 peer 依赖 | 不受影响 | 本仓直接依赖 `vite` 8.4.0 |
-| bench API 重写 | 不受影响 | 不用 `bench` |
+| breaking                                                  | 本仓是否受影响     | 依据                                                                 |
+| --------------------------------------------------------- | ------------------ | -------------------------------------------------------------------- |
+| `clearMocks` 默认 `true`                                  | **受影响，但全绿** | server 有大量 `vi.spyOn`；全量跑绿说明没有用例依赖「跨用例累积调用」 |
+| `test.sequential` / `describe.sequential` 移除            | 不受影响           | 全仓无此用法                                                         |
+| `vitest/coverage`、`vitest/reporters` 等入口移除          | 不受影响           | 无引用；覆盖率走 `@vitest/coverage-v8`                               |
+| `vi.mock` 嵌在函数/块内改为抛错                           | 不受影响           | 现有 mock 都在模块顶层                                               |
+| `-t` 的匹配串改为 `' > '` 连接                            | 不受影响           | 仓内没有按名字过滤的固定写法                                         |
+| `coverage.include` 语义改为「相对项目根、无通配符按目录」 | 不受影响           | 预设的 `include: ['src']` / server 的 `apps/api/src` 都是目录形态    |
+| Vite 变 peer 依赖                                         | 不受影响           | 本仓直接依赖 `vite` 8.4.0                                            |
+| bench API 重写                                            | 不受影响           | 不用 `bench`                                                         |
 
 ### 4.3 与 tsrs / TNB 的关系
 
@@ -118,15 +118,15 @@ have effect any more」，并提示默认转换已由 Oxc 接管 —— 这条�
 
 ### 5.1 Node 24 的类型剥离能做/不能做
 
-| 能力 | 状态 |
-|------|------|
-| 直接 `node --test` 跑 `*.test.ts` | **可以**，默认就会匹配 TS 测试文件 |
-| 类型剥离稳定性 | **stable**（v24.12.0 起；v23.6 起默认开启） |
-| 读 tsconfig / `paths` 别名 | **不支持**，明确不读 tsconfig。替代只有 `#` 开头的 subpath imports |
+| 能力                                                      | 状态                                                                                   |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 直接 `node --test` 跑 `*.test.ts`                         | **可以**，默认就会匹配 TS 测试文件                                                     |
+| 类型剥离稳定性                                            | **stable**（v24.12.0 起；v23.6 起默认开启）                                            |
+| 读 tsconfig / `paths` 别名                                | **不支持**，明确不读 tsconfig。替代只有 `#` 开头的 subpath imports                     |
 | enum / 带运行时代码的 namespace / 参数属性 / import alias | **不支持**（`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`，要 `--experimental-transform-types`） |
-| legacy 装饰器 | **不转换**，解析即报错 |
-| `node_modules` 里的 TS | **拒绝处理** |
-| 导入说明符 | **必须带扩展名**（`./file.ts`） |
+| legacy 装饰器                                             | **不转换**，解析即报错                                                                 |
+| `node_modules` 里的 TS                                    | **拒绝处理**                                                                           |
+| 导入说明符                                                | **必须带扩展名**（`./file.ts`）                                                        |
 
 最后两条对本仓是结构性的：workspace 内部是 `workspace:*` 源码直消费（`@walnut/utils` 等），
 类型剥离**不会替你解析包名到源码**；而 server 的装饰器是硬需求。
@@ -138,16 +138,16 @@ have effect any more」，并提示默认转换已由 Oxc 接管 —— 这条�
 
 ### 5.2 node:test 与 vitest 的功能差距
 
-| 面 | node:test | vitest | 对本仓的含义 |
-|----|-----------|--------|--------------|
-| 断言 | `node:assert`（+ `assert.register` 自定义） | `expect`（jest 兼容、快照、`expect.poll`） | 迁移=重写断言；本仓断言面很宽 |
-| 模块 mock | `mock.module` 仍是 experimental（`--experimental-test-module-mocks`），且**同步 loader 下异步 customisation 被忽略** | `vi.mock` 静态 hoist、成熟的模块图 | server 的 `vi.mock('@serenity-kit/opaque')` 这类用法没有等价物 |
-| 定时器 | `mock.timers`（stable），但**解构导入的 `setTimeout` 不支持** | `vi.useFakeTimers` 覆盖更全 | 影响面取决于被测代码写法 |
-| 快照 | stable（v23.4+），`JSON.stringify` 序列化 | `toMatchSnapshot` + 交互式审阅（5.1） | 本仓几乎不用快照 |
-| 覆盖率 | `--experimental-test-coverage`（Stability 1，**experimental**） | v8 provider（stable） | 门禁不能用 experimental 的东西 |
-| watch / 过滤 / 报告 | watch experimental；tag filter、`--test-rerun-failures` 等新 | 成熟 | 本仓 `test:watch` 是日常入口 |
-| 环境 | 无 jsdom / happy-dom 集成 | 一等公民 | `packages/platform-web/client` 需要 |
-| 并发模型 | 进程隔离（`--test-isolation`） | pool：forks / threads / vm | —— |
+| 面                  | node:test                                                                                                            | vitest                                     | 对本仓的含义                                                   |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------- |
+| 断言                | `node:assert`（+ `assert.register` 自定义）                                                                          | `expect`（jest 兼容、快照、`expect.poll`） | 迁移=重写断言；本仓断言面很宽                                  |
+| 模块 mock           | `mock.module` 仍是 experimental（`--experimental-test-module-mocks`），且**同步 loader 下异步 customisation 被忽略** | `vi.mock` 静态 hoist、成熟的模块图         | server 的 `vi.mock('@serenity-kit/opaque')` 这类用法没有等价物 |
+| 定时器              | `mock.timers`（stable），但**解构导入的 `setTimeout` 不支持**                                                        | `vi.useFakeTimers` 覆盖更全                | 影响面取决于被测代码写法                                       |
+| 快照                | stable（v23.4+），`JSON.stringify` 序列化                                                                            | `toMatchSnapshot` + 交互式审阅（5.1）      | 本仓几乎不用快照                                               |
+| 覆盖率              | `--experimental-test-coverage`（Stability 1，**experimental**）                                                      | v8 provider（stable）                      | 门禁不能用 experimental 的东西                                 |
+| watch / 过滤 / 报告 | watch experimental；tag filter、`--test-rerun-failures` 等新                                                         | 成熟                                       | 本仓 `test:watch` 是日常入口                                   |
+| 环境                | 无 jsdom / happy-dom 集成                                                                                            | 一等公民                                   | `packages/platform-web/client` 需要                            |
+| 并发模型            | 进程隔离（`--test-isolation`）                                                                                       | pool：forks / threads / vm                 | ——                                                             |
 
 ### 5.3 对 tooling 小包值不值
 
@@ -162,12 +162,12 @@ tooling 小包的耗时结构是「启动开销 > 用例本身」：`tooling/scr
 
 ### 6.1 Rust 侧有什么
 
-| 项目 | 协议 | 成熟度（2026-11） | 为什么不能平替 Playwright |
-|------|------|-------------------|---------------------------|
-| `chromiumoxide` | CDP | 活跃、~1.4k star、0.7.x | 只支持 Chromium；无 trace viewer、无 `expect` 自动重试体系、无 webServer 编排、无 project/profile 分层；CI 需要自己装浏览器 |
-| `fantoccini` | W3C WebDriver | 最成熟（~2k star、0.22.x） | 需要外部 driver 进程；无 CDP 深度能力（WebSocket 帧、网络拦截）；同样没有测试运行器 |
-| `playwright-rust` / `playwright-rs` | 包 Node driver | **最不成熟**，官方**没有** Rust 绑定 | 只是别人对 Node driver 的封装；等于把 Node 又装回来 |
-| `headless_chrome` / `thirtyfour` | CDP / WebDriver | 低层客户端 | 同上，是「驱动」不是「测试框架」 |
+| 项目                                | 协议            | 成熟度（2026-11）                    | 为什么不能平替 Playwright                                                                                                   |
+| ----------------------------------- | --------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `chromiumoxide`                     | CDP             | 活跃、~1.4k star、0.7.x              | 只支持 Chromium；无 trace viewer、无 `expect` 自动重试体系、无 webServer 编排、无 project/profile 分层；CI 需要自己装浏览器 |
+| `fantoccini`                        | W3C WebDriver   | 最成熟（~2k star、0.22.x）           | 需要外部 driver 进程；无 CDP 深度能力（WebSocket 帧、网络拦截）；同样没有测试运行器                                         |
+| `playwright-rust` / `playwright-rs` | 包 Node driver  | **最不成熟**，官方**没有** Rust 绑定 | 只是别人对 Node driver 的封装；等于把 Node 又装回来                                                                         |
+| `headless_chrome` / `thirtyfour`    | CDP / WebDriver | 低层客户端                           | 同上，是「驱动」不是「测试框架」                                                                                            |
 
 第三方交叉 bench 的结论也值得记一笔：Rust 侧相对 Python-Playwright 的**确定性**优势主要来自
 「去掉了 Node driver 这一层」，不是「Rust 更快」；浏览器启动 ~75ms vs ~250ms、内存 10–25MB/run vs
@@ -181,29 +181,29 @@ tooling 小包的耗时结构是「启动开销 > 用例本身」：`tooling/scr
 
 时间线：1.59.0（2026-04-01）→ 1.65.1（2026-11-13）。6 个 minor 的距离，与本仓相关的 breaking：
 
-| 变化 | 风险 | 说明 |
-|------|------|------|
-| 动作等待元素**非 inert**（click/check/tap/fill/clear/selectOption） | 中 | 覆盖层/锁屏类用例可能从「能点」变成「超时」；本仓有锁屏闭环（J1–J4） |
-| cookie 匹配改按 **RFC 6265**（host-only / path） | 中 | 设备身份与 session cookie 的断言面要复核 |
-| `useDefineForClassFields` 生效 | 低 | 会打断「字段初始化器里引用别的字段」的 page object 写法；本仓 e2e **没有** page object 类（用例直接拿 `page`），风险低但要在升级时确认 |
-| 空 shard 运行失败（要 `--pass-with-no-tests`） | 低 | 本仓不用 shard |
-| `params` 字符串改为**追加**到已有 query | 低 | 本仓 e2e 不走 `params` |
-| 代理凭据不再发给站点 | 低 | 不用代理认证 |
-| Bun 运行器 / `failures` reporter / `onlyFailures` / `lock: '-exclusive-'` / `locator.normalize()` | 收益 | `onlyFailures` 对 CI 报告有用；`-exclusive-` 与「单 worker」现状重叠 |
+| 变化                                                                                              | 风险 | 说明                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 动作等待元素**非 inert**（click/check/tap/fill/clear/selectOption）                               | 中   | 覆盖层/锁屏类用例可能从「能点」变成「超时」；本仓有锁屏闭环（J1–J4）                                                                   |
+| cookie 匹配改按 **RFC 6265**（host-only / path）                                                  | 中   | 设备身份与 session cookie 的断言面要复核                                                                                               |
+| `useDefineForClassFields` 生效                                                                    | 低   | 会打断「字段初始化器里引用别的字段」的 page object 写法；本仓 e2e **没有** page object 类（用例直接拿 `page`），风险低但要在升级时确认 |
+| 空 shard 运行失败（要 `--pass-with-no-tests`）                                                    | 低   | 本仓不用 shard                                                                                                                         |
+| `params` 字符串改为**追加**到已有 query                                                           | 低   | 本仓 e2e 不走 `params`                                                                                                                 |
+| 代理凭据不再发给站点                                                                              | 低   | 不用代理认证                                                                                                                           |
+| Bun 运行器 / `failures` reporter / `onlyFailures` / `lock: '-exclusive-'` / `locator.normalize()` | 收益 | `onlyFailures` 对 CI 报告有用；`-exclusive-` 与「单 worker」现状重叠                                                                   |
 
 **判定：需拍板。** 升级本身是常规动作，但本仓的验收必须整栈（PG + Redis + dist-stage 前后端），
 本机不具备条件；且改动面横跨「编排脚本 + 6 个 profile 的基线」，不适合与其它变量一起动。
 
 ## 7. 其他测试相关 Rust 基建
 
-| 方向 | 现状 | 判定 |
-|------|------|------|
-| **Oxc minifier 用于测试提速** | oxc-minify 0.159 在 `minification-benchmarks` 里对 terser 快约 20–30 倍、体积相当 | **不适用**：测试不压缩代码；本仓 `build.minify` 的取舍属于构建轨道 |
-| **`turbo-test`（Rust + V8 + Oxc 的 vitest 替身）** | 0.8.x（2026-11-27 仍在发版）、单作者、自报 bench（与 jsdom 比 5–12×、干净对比约 2.4×）；**不支持** TLS server / 原生模块 / 完整 ICU，Vue SFC 默认关闭，插件数组不执行；装饰器元数据「先 esbuild，失败再回落 `ts.transpileModule`」 | **观望**：对 Nest 后端明确不适配；除非将来它把「元数据」与「Node 内建模块」两件事做实，否则不进评估 |
-| **coverage** | v8 coverage 走 Node inspector（`c8` 同源）；vitest 5.1 的 v8 provider 换成分块合并、`coverage.ignoreNode` 走 AST；istanbul 侧改用 Oxc 解析（不再用 Babel） | **无 Rust 化对象**：采集在 V8 里，插桩在 JS 里；Rust 只影响「解析源码找分支点」这一小步 |
-| **mock / fixture 工具链** | `@vitest/mocker`、`msw` 等都是 JS；没有 Rust 等价物，也没有必要 | **无对象** |
-| **Storybook / 组件测试的 Rust 工具** | Storybook 不在本仓依赖里；Vue 组件测试走 `@vitejs/plugin-vue` + jsdom，transform 已是 Oxc | **无对象** |
-| **`oxc-parser`（napi 解析器）** | 已在 ecosystem 稳定 | 可选项：`tooling/scripts` 里几个手写正则扫描器（`check-dynamic-imports`）可以改用它，但那是**脚本实现**的改进，与测试提速无关 |
+| 方向                                               | 现状                                                                                                                                                                                                                               | 判定                                                                                                                          |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| **Oxc minifier 用于测试提速**                      | oxc-minify 0.159 在 `minification-benchmarks` 里对 terser 快约 20–30 倍、体积相当                                                                                                                                                  | **不适用**：测试不压缩代码；本仓 `build.minify` 的取舍属于构建轨道                                                            |
+| **`turbo-test`（Rust + V8 + Oxc 的 vitest 替身）** | 0.8.x（2026-11-27 仍在发版）、单作者、自报 bench（与 jsdom 比 5–12×、干净对比约 2.4×）；**不支持** TLS server / 原生模块 / 完整 ICU，Vue SFC 默认关闭，插件数组不执行；装饰器元数据「先 esbuild，失败再回落 `ts.transpileModule`」 | **观望**：对 Nest 后端明确不适配；除非将来它把「元数据」与「Node 内建模块」两件事做实，否则不进评估                           |
+| **coverage**                                       | v8 coverage 走 Node inspector（`c8` 同源）；vitest 5.1 的 v8 provider 换成分块合并、`coverage.ignoreNode` 走 AST；istanbul 侧改用 Oxc 解析（不再用 Babel）                                                                         | **无 Rust 化对象**：采集在 V8 里，插桩在 JS 里；Rust 只影响「解析源码找分支点」这一小步                                       |
+| **mock / fixture 工具链**                          | `@vitest/mocker`、`msw` 等都是 JS；没有 Rust 等价物，也没有必要                                                                                                                                                                    | **无对象**                                                                                                                    |
+| **Storybook / 组件测试的 Rust 工具**               | Storybook 不在本仓依赖里；Vue 组件测试走 `@vitejs/plugin-vue` + jsdom，transform 已是 Oxc                                                                                                                                          | **无对象**                                                                                                                    |
+| **`oxc-parser`（napi 解析器）**                    | 已在 ecosystem 稳定                                                                                                                                                                                                                | 可选项：`tooling/scripts` 里几个手写正则扫描器（`check-dynamic-imports`）可以改用它，但那是**脚本实现**的改进，与测试提速无关 |
 
 ## 8. swc → Oxc：server 测试栈的硬约束
 
@@ -246,12 +246,12 @@ server 单跑（独占机器）：85.7s / 88.6s / 88.7s，报 `transform 60–78
 
 ### 9.2 vitest 5.1.2 同机对照
 
-| 观测 | 4.1.2 | 5.1.2 | 备注 |
-|------|-------|-------|------|
-| server 单跑 | 85.7 / 88.6 / 88.7s | 69.2 / 83.4 / 90.0s | 中位数 88.6 → 83.4s（**−6%**），方差覆盖了差异 |
-| `tooling/scripts` 单跑 | 27.6 / 20.5 / 14.4s | 19.3 / 16.1 / 18.1s | 中位数 20.5 → 18.1s，同属噪声区间 |
-| 全量 `turbo test --force` | 136.4s | 94.6s | **不可直接引用**：同一轮里 `build` 类 task 也快了 55–63%，说明机器负载不同 |
-| 全量用例数 | 126 文件 / 1023 条 | 126 文件 / 1023 条 | 全绿 |
+| 观测                      | 4.1.2               | 5.1.2               | 备注                                                                       |
+| ------------------------- | ------------------- | ------------------- | -------------------------------------------------------------------------- |
+| server 单跑               | 85.7 / 88.6 / 88.7s | 69.2 / 83.4 / 90.0s | 中位数 88.6 → 83.4s（**−6%**），方差覆盖了差异                             |
+| `tooling/scripts` 单跑    | 27.6 / 20.5 / 14.4s | 19.3 / 16.1 / 18.1s | 中位数 20.5 → 18.1s，同属噪声区间                                          |
+| 全量 `turbo test --force` | 136.4s              | 94.6s               | **不可直接引用**：同一轮里 `build` 类 task 也快了 55–63%，说明机器负载不同 |
+| 全量用例数                | 126 文件 / 1023 条  | 126 文件 / 1023 条  | 全绿                                                                       |
 
 **怎么读这组数**：单跑的中位数（−6%）与官方「forks + isolated 这一档 ±3%~−19%」的口径一致；
 `turbo` 的总时长受机器负载影响太大，只能用来看「没有回归」，不能当提速证据。
@@ -261,11 +261,11 @@ server 单跑（独占机器）：85.7s / 88.6s / 88.7s，报 `transform 60–78
 
 ### 9.3 顺带测掉的三条路（全部否决）
 
-| 实验 | 结果 | 判定 |
-|------|------|------|
-| `deps.optimizer.ssr.enabled` + 10 个 Nest/工具包 | 85.4s（−4%），**10 文件 / 13 条红** | 否决：收益与破坏面倒挂 |
-| `--no-isolate` | **25.1s（−72%）**，但 3 文件 / 7 条红 | 否决（本轮）：红的是全局状态（`cookie` 的 env、i18n 的 `t`、`@serenity-kit/opaque` 的文件级 mock）。**这是最大的单点提速**，但它是「共享模块图」换来的，前提是把那 3 个文件的隐式全局状态改成显式注入 —— 属于独立议题，见计划 |
-| `--pool=threads` | 80.4s（−9%），全绿 | 观望：本仓 Windows 上有 Node 原生崩溃回归带的先例，threads + 原生 SWC 的组合要更多轮次才敢上车 |
+| 实验                                             | 结果                                  | 判定                                                                                                                                                                                                                          |
+| ------------------------------------------------ | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deps.optimizer.ssr.enabled` + 10 个 Nest/工具包 | 85.4s（−4%），**10 文件 / 13 条红**   | 否决：收益与破坏面倒挂                                                                                                                                                                                                        |
+| `--no-isolate`                                   | **25.1s（−72%）**，但 3 文件 / 7 条红 | 否决（本轮）：红的是全局状态（`cookie` 的 env、i18n 的 `t`、`@serenity-kit/opaque` 的文件级 mock）。**这是最大的单点提速**，但它是「共享模块图」换来的，前提是把那 3 个文件的隐式全局状态改成显式注入 —— 属于独立议题，见计划 |
+| `--pool=threads`                                 | 80.4s（−9%），全绿                    | 观望：本仓 Windows 上有 Node 原生崩溃回归带的先例，threads + 原生 SWC 的组合要更多轮次才敢上车                                                                                                                                |
 
 ### 9.4 一个计划外的发现（已修）
 
@@ -286,43 +286,43 @@ server 单跑（独占机器）：85.7s / 88.6s / 88.7s，报 `transform 60–78
 
 ## 10. 判定表
 
-| 项 | 判定 | 落地条件 | 依据 |
-|----|------|----------|------|
-| vitest 5.1.2 | **可落地** | 已全绿（15 task / 1023 用例 / lint / types） | §4.2 / §9.2 |
-| contract `test` 挂自家 `build` | **可落地** | 已改，依赖边经 dry-run 确认 | §9.4 |
-| `deps.optimizer` | **不可行** | —— | §9.3 |
-| `isolate: false` | **观望（需拍板）** | 先修 3 个文件的隐式全局状态，再谈 | §9.3 |
-| `pool: threads` | **观望** | 需要多轮无崩溃证据（Windows 原生崩溃带） | §9.3 |
-| Oxc 替 `unplugin-swc` | **观望（硬约束）** | 元数据实证门（§8.3） | §8 |
-| node:test 替换 | **不可行** | 除非出现「读 tsconfig + 装饰器 + stable mock」的组合 | §5 |
-| Rust e2e | **不可行** | —— | §6.1 |
-| Playwright 1.65.1 | **需拍板** | 整栈验收 | §6.2 |
-| `turbo-test` | **观望** | 上游补齐元数据与 Node 内建模块 | §7 |
+| 项                             | 判定               | 落地条件                                             | 依据        |
+| ------------------------------ | ------------------ | ---------------------------------------------------- | ----------- |
+| vitest 5.1.2                   | **可落地**         | 已全绿（15 task / 1023 用例 / lint / types）         | §4.2 / §9.2 |
+| contract `test` 挂自家 `build` | **可落地**         | 已改，依赖边经 dry-run 确认                          | §9.4        |
+| `deps.optimizer`               | **不可行**         | ——                                                   | §9.3        |
+| `isolate: false`               | **观望（需拍板）** | 先修 3 个文件的隐式全局状态，再谈                    | §9.3        |
+| `pool: threads`                | **观望**           | 需要多轮无崩溃证据（Windows 原生崩溃带）             | §9.3        |
+| Oxc 替 `unplugin-swc`          | **观望（硬约束）** | 元数据实证门（§8.3）                                 | §8          |
+| node:test 替换                 | **不可行**         | 除非出现「读 tsconfig + 装饰器 + stable mock」的组合 | §5          |
+| Rust e2e                       | **不可行**         | ——                                                   | §6.1        |
+| Playwright 1.65.1              | **需拍板**         | 整栈验收                                             | §6.2        |
+| `turbo-test`                   | **观望**           | 上游补齐元数据与 Node 内建模块                       | §7          |
 
 ## 11. 参考资料
 
 访问日期均为 2026-11-28。
 
-| 主题 | 链接 |
-|------|------|
-| Vite 8 迁移指南（Oxc 取代 esbuild；装饰器不降级的说明） | [vite.dev/guide/migration](https://vite.dev/guide/migration) |
-| Vitest 5.0 公告（bench 方法与本表数字） | [vitest.dev/blog/vitest-5](https://vitest.dev/blog/vitest-5.html) |
-| Vitest 5.1 公告（mock / istanbul / `--last-failed` / `--since-last-run`） | [vitest.dev/blog/vitest-5-1](https://vitest.dev/blog/vitest-5-1.html) |
-| Vitest 迁移指南（5.0 breaking 全表） | [vitest.dev/guide/migration](https://vitest.dev/guide/migration.html) |
-| Vitest `deps.optimizer` | [vitest.dev/config/deps](https://vitest.dev/config/deps.html) |
-| Vitest releases / dist-tags（5.1.2 于 2026-11-25 发布） | [npm vitest](https://www.npmjs.com/package/vitest) |
-| Oxc transformer：TypeScript 装饰器与 `emitDecoratorMetadata` | [oxc.rs transformer/typescript](https://oxc.rs/docs/guide/usage/transformer/typescript) |
-| Oxc `emitDecoratorMetadata` 与 tsc 的偏差（跟踪 issue） | [oxc-project/oxc#21922](https://github.com/oxc-project/oxc/issues/21922) |
-| Oxc 对 `accessor` 元数据的修复 | [oxc-project/oxc#21966](https://github.com/oxc-project/oxc/pull/21966) |
-| legacy 装饰器在 `accessor` 上的问题 | [oxc-project/oxc#20133](https://github.com/oxc-project/oxc/issues/20133) |
-| Stage 3 装饰器尚未落地 | [oxc-project/oxc#9170](https://github.com/oxc-project/oxc/issues/9170) |
-| Oxc Transformer Alpha（3–5× vs SWC 的口径） | [transformer-alpha](https://github.com/oxc-project/website/blob/34e31e4ee1f1403c67356c3d13088ec27457ccb7/src/blog/2024-09-29-transformer-alpha.md) |
-| Oxc minifier 对比 terser / esbuild | [privatenumber/minification-benchmarks](https://github.com/privatenumber/minification-benchmarks) |
-| Node 类型剥离（Node 24 文档） | [nodejs.org/docs/latest-v24.x/api/typescript](https://nodejs.org/docs/latest-v24.x/api/typescript.html) |
-| Node test runner（mock / snapshot / coverage / watch 的稳定性） | [nodejs.org/api/test](https://nodejs.org/api/test.html) |
-| Playwright 1.65 release notes | [playwright.dev/release-notes](https://playwright.dev/docs/release-notes) |
-| Playwright releases（1.65.1 于 2026-11-13 发布） | [npm @playwright/test](https://www.npmjs.com/package/@playwright/test) |
-| `turbo-test`（Rust + V8 + Oxc 的 vitest 替身） | [miaskiewicz/turbo-test](https://github.com/miaskiewicz/turbo-test) |
-| chromiumoxide | [crates.io chromiumoxide](https://crates.io/crates/chromiumoxide) |
-| fantoccini | [crates.io fantoccini](https://crates.io/crates/fantoccini) |
-| unplugin-swc 2.0.0（仅 Node 下限变化） | [npm unplugin-swc](https://www.npmjs.com/package/unplugin-swc) |
+| 主题                                                                      | 链接                                                                                                                                               |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vite 8 迁移指南（Oxc 取代 esbuild；装饰器不降级的说明）                   | [vite.dev/guide/migration](https://vite.dev/guide/migration)                                                                                       |
+| Vitest 5.0 公告（bench 方法与本表数字）                                   | [vitest.dev/blog/vitest-5](https://vitest.dev/blog/vitest-5.html)                                                                                  |
+| Vitest 5.1 公告（mock / istanbul / `--last-failed` / `--since-last-run`） | [vitest.dev/blog/vitest-5-1](https://vitest.dev/blog/vitest-5-1.html)                                                                              |
+| Vitest 迁移指南（5.0 breaking 全表）                                      | [vitest.dev/guide/migration](https://vitest.dev/guide/migration.html)                                                                              |
+| Vitest `deps.optimizer`                                                   | [vitest.dev/config/deps](https://vitest.dev/config/deps.html)                                                                                      |
+| Vitest releases / dist-tags（5.1.2 于 2026-11-25 发布）                   | [npm vitest](https://www.npmjs.com/package/vitest)                                                                                                 |
+| Oxc transformer：TypeScript 装饰器与 `emitDecoratorMetadata`              | [oxc.rs transformer/typescript](https://oxc.rs/docs/guide/usage/transformer/typescript)                                                            |
+| Oxc `emitDecoratorMetadata` 与 tsc 的偏差（跟踪 issue）                   | [oxc-project/oxc#21922](https://github.com/oxc-project/oxc/issues/21922)                                                                           |
+| Oxc 对 `accessor` 元数据的修复                                            | [oxc-project/oxc#21966](https://github.com/oxc-project/oxc/pull/21966)                                                                             |
+| legacy 装饰器在 `accessor` 上的问题                                       | [oxc-project/oxc#20133](https://github.com/oxc-project/oxc/issues/20133)                                                                           |
+| Stage 3 装饰器尚未落地                                                    | [oxc-project/oxc#9170](https://github.com/oxc-project/oxc/issues/9170)                                                                             |
+| Oxc Transformer Alpha（3–5× vs SWC 的口径）                               | [transformer-alpha](https://github.com/oxc-project/website/blob/34e31e4ee1f1403c67356c3d13088ec27457ccb7/src/blog/2024-09-29-transformer-alpha.md) |
+| Oxc minifier 对比 terser / esbuild                                        | [privatenumber/minification-benchmarks](https://github.com/privatenumber/minification-benchmarks)                                                  |
+| Node 类型剥离（Node 24 文档）                                             | [nodejs.org/docs/latest-v24.x/api/typescript](https://nodejs.org/docs/latest-v24.x/api/typescript.html)                                            |
+| Node test runner（mock / snapshot / coverage / watch 的稳定性）           | [nodejs.org/api/test](https://nodejs.org/api/test.html)                                                                                            |
+| Playwright 1.65 release notes                                             | [playwright.dev/release-notes](https://playwright.dev/docs/release-notes)                                                                          |
+| Playwright releases（1.65.1 于 2026-11-13 发布）                          | [npm @playwright/test](https://www.npmjs.com/package/@playwright/test)                                                                             |
+| `turbo-test`（Rust + V8 + Oxc 的 vitest 替身）                            | [miaskiewicz/turbo-test](https://github.com/miaskiewicz/turbo-test)                                                                                |
+| chromiumoxide                                                             | [crates.io chromiumoxide](https://crates.io/crates/chromiumoxide)                                                                                  |
+| fantoccini                                                                | [crates.io fantoccini](https://crates.io/crates/fantoccini)                                                                                        |
+| unplugin-swc 2.0.0（仅 Node 下限变化）                                    | [npm unplugin-swc](https://www.npmjs.com/package/unplugin-swc)                                                                                     |

@@ -3,6 +3,7 @@
 > 例如「移除 enum 都用 as const」那时还没有 `erasableSyntaxOnly` 的约束来源）。
 >
 > **它不是本仓的 backlog**：
+>
 > - 当前架构层面的待办 → [架构待办事项](../docs/src/zh-CN/content/monorepo/architecture-todo.md)
 > - 后端开发规矩 → [`CLAUDE.md`](./CLAUDE.md) · [`AGENTS.md`](./AGENTS.md)
 >

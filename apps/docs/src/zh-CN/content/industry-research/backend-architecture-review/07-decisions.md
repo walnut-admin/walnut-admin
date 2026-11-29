@@ -9,14 +9,14 @@
 
 ## 一、决策记录表
 
-| # | 主题 | 结论 | 类型 |
-|---|------|------|------|
-| **D0** | 仓库定位 | **a：单体内后台**（packages 的正当性 = 本仓自己的复用） | 已定 |
-| **D1** | `@walnut/ui` | **A：删除**（组件回 admin + componentMap 改显式注册表） | 已定 |
-| **D2** | list 查询契约 | **A：两段走**（先止血，再一次性换显式 filter wire） | 已定 |
-| **D3** | `apps/worker` | **A：真接线**（补齐生产面，含 CI 冒烟） | 已定 |
+| #      | 主题                     | 结论                                                                                                                                                 | 类型                        |
+| ------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| **D0** | 仓库定位                 | **a：单体内后台**（packages 的正当性 = 本仓自己的复用）                                                                                              | 已定                        |
+| **D1** | `@walnut/ui`             | **A：删除**（组件回 admin + componentMap 改显式注册表）                                                                                              | 已定                        |
+| **D2** | list 查询契约            | **A：两段走**（先止血，再一次性换显式 filter wire）                                                                                                  | 已定                        |
+| **D3** | `apps/worker`            | **A：真接线**（补齐生产面，含 CI 冒烟）                                                                                                              | 已定                        |
 | **D4** | `packages/platform-node` | ~~**建**~~ → **2026-11-03 实测否决「直接搬迁」**：POC 不通过，前提（零 import 改写）不成立。现状 **P2（不搬）**；**P1（两个包自建 CJS dist）待拍板** | 已定 → 已否决（共三次修订） |
-| **D5** | `db/seed/` EJSON | **B：一次性重建**为 PG 行形态，机械再生成 + 双跑 diff 验收 | 已定 |
+| **D5** | `db/seed/` EJSON         | **B：一次性重建**为 PG 行形态，机械再生成 + 双跑 diff 验收                                                                                           | 已定                        |
 
 ---
 
@@ -51,6 +51,7 @@
 > cwd = `apps/server`、PG/Redis 在线。你 WSL 里有 pg + redis，直接跑没问题。
 
 我说的「没有部署面」**只指生产编排**，实测依据：
+
 - `build/image/server/Dockerfile` 只有 api 的 CMD，worker 无第二入口
 - `deploy/` 与 `.github/` 对 `worker` / `WORKER_STANDALONE` **0 命中**
 
@@ -69,11 +70,11 @@ api 照常 200，监控不红。**D3=A 的含义因此是「补齐生产面」�
 > `const`（27 文件、0 处 Nest、零外部依赖）搬到 `packages/platform-node/base/src/const` 的单库 POC
 > 三条失败面都不在构建期暴露：
 > ① `@swc/cli` 的 `getDest` 让产物按「源文件相对 cwd 的逐字符镜像」落到 `<root>/apps/packages/...`
->    —— **build 仍 exit 0**、`start:prod` MODULE_NOT_FOUND；
+> —— **build 仍 exit 0**、`start:prod` MODULE_NOT_FOUND；
 > ② 唯一开关 `stripLeadingPaths` 是全局布尔：开了 `dist/packages` 对了，但
->    `dist/apps/api/src/main.js` 塌成 `dist/api/src/main.js`（Dockerfile CMD 与 `start:prod` 全废）；
+> `dist/apps/api/src/main.js` 塌成 `dist/api/src/main.js`（Dockerfile CMD 与 `start:prod` 全废）；
 > ③ `include` 加跨包路径会连累 assets 校验；补 `rootDir` 能救绿，但那会变成第 10 个注册面，
->    且 `types:check` 跳出解析链爆 TS2307。
+> 且 `types:check` 跳出解析链爆 TS2307。
 > ⇒ **「零 import 改写、只改 5 面」这个前提不成立。**
 > **现状 = P2（不搬）**：`apps/server/libs/**` 原样保留，「边界清晰」这一收益今天由 ESLint 六层
 > 分层 + 3 个 drift spec 提供。**P1（两个包自建 CJS dist，照 `@walnut/contract` 样板）待用户拍板**。
@@ -103,12 +104,12 @@ ESLint 的 files 前缀 —— 而这 5 个面正是 D14「注册面生成化」
 
 #### 四个顾虑与处置
 
-| # | 顾虑 | 严重度 | 处置 |
-|---|------|--------|------|
-| 1 | **门禁会静默失效**（不是「丢失」，是「不报错」）：分层 ESLint 用 `files: ['libs/<x>/**/*.ts']` 路径匹配，lib 搬走而规则没改 ⇒ 该层规则**不再匹配、也不报错** | 高 | **正确顺序是「判据先跟包走，再搬」**：先把 files 改成从 lib 清单生成（D14）并验证 34 条规则仍生效，再搬迁。这就是「搬完再改造」不可行的唯一原因 —— 不是不能改造，是中间会有一段静默无门禁期 |
-| 2 | **编译形态与产物路径**：今天 28 个库与 app 一起由 SWC 编译，`start:prod` 依赖 `dist/apps/api/src/main.js`。源码搬到 `apps/server` 之外后，include/rootDir 变化可能改变 dist 布局 | 高（唯一需实测） | **先做 1 个库的 POC**：拿 `const`（27 文件、**0 处 Nest**、0 外部依赖）搬成 `@walnut/node-base/const`，验证 `pnpm build` / `start:prod` / `types:check` / `openapi:export` 四条全过，再批量 |
-| 3 | **版本与发布语义**：fixed 版本组从 16 → 18 包；这两个包不可发布 | 中 | 包内标 `private: true`（或写清 publishConfig 缺失是有意的），登记进 release 归属表 |
-| 4 | **包内边不再被 turbo boundaries 看见**（turbo 只看包间） | 中 | 包内继续用 ESLint 按目录维护层序（机制不变，只换前缀），并把「包内 0 环」纳入 madge 门禁（D19） |
+| #   | 顾虑                                                                                                                                                                             | 严重度           | 处置                                                                                                                                                                                        |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **门禁会静默失效**（不是「丢失」，是「不报错」）：分层 ESLint 用 `files: ['libs/<x>/**/*.ts']` 路径匹配，lib 搬走而规则没改 ⇒ 该层规则**不再匹配、也不报错**                     | 高               | **正确顺序是「判据先跟包走，再搬」**：先把 files 改成从 lib 清单生成（D14）并验证 34 条规则仍生效，再搬迁。这就是「搬完再改造」不可行的唯一原因 —— 不是不能改造，是中间会有一段静默无门禁期 |
+| 2   | **编译形态与产物路径**：今天 28 个库与 app 一起由 SWC 编译，`start:prod` 依赖 `dist/apps/api/src/main.js`。源码搬到 `apps/server` 之外后，include/rootDir 变化可能改变 dist 布局 | 高（唯一需实测） | **先做 1 个库的 POC**：拿 `const`（27 文件、**0 处 Nest**、0 外部依赖）搬成 `@walnut/node-base/const`，验证 `pnpm build` / `start:prod` / `types:check` / `openapi:export` 四条全过，再批量 |
+| 3   | **版本与发布语义**：fixed 版本组从 16 → 18 包；这两个包不可发布                                                                                                                  | 中               | 包内标 `private: true`（或写清 publishConfig 缺失是有意的），登记进 release 归属表                                                                                                          |
+| 4   | **包内边不再被 turbo boundaries 看见**（turbo 只看包间）                                                                                                                         | 中               | 包内继续用 ESLint 按目录维护层序（机制不变，只换前缀），并把「包内 0 环」纳入 madge 门禁（D19）                                                                                             |
 
 #### 顺带简化 D13
 
@@ -133,23 +134,23 @@ D3=A 把 worker 真接起来 ⇒ 出现**第二个 Node 部署单元** ⇒ platf
 
 ## 三、B 档 14 条（按推荐执行，未被否决）
 
-| # | 决策 | 结论 | 备注 |
-|---|------|------|------|
-| D6 | @walnut/types 归属 | 保留包，walnut.platform 改 web，改 description | 后端实测 0 消费 |
-| D7 | @walnut/utils 收缩 | 16 个浏览器专用值下沉 platform-web/client，只留 sign-raw + object-paths | 双端率 13.6% |
-| D8 | platform-web 三个桶入口 | 删 src/index.ts，只留子路径；ADR 0013 改为「桶取决于有无仓外消费者」 | 75 导出 0 消费 |
-| D9 | api-types 归类 + openapi:check | 挪 packages/generated/api-types；check 拆两段，段②在 fork PR 也硬失败 | |
-| D10 | Repository 三模式 | 收敛成两模式；@Global 改用「消费方 ≥2」机械判据 | |
-| D11 | 分布式锁 | 端口化 libs/lock，murlock 作适配器，10 处改注入 | |
-| D12 | libs/cache 域缓存 | 折中：域缓存改名 + ADR 0022 登记例外 | |
-| D13 | 小库合并 | **按 D4 修订**：只删 delay + context 并入 als | 原「8→5」作废 |
-| D14 | 注册面生成化 | **前置到搬迁之前**（D4 的 gate） | 加 1 库要改 7 面 9 文件 |
-| D15 | 分页稳定性 | 默认排序追加 id 兜底；UUID v7 记 P3 | |
-| D16 | 命名遗留 | roles_list/roles_count 永久冻结；/system/locale/list 的 id → groupKey | |
-| D17 | zod | 维持现状 + 记触发条件；**订正 adr/zod-evaluation.md**（两条事实已过期） | |
-| D18 | 门禁缺口三件 | ① frontend tag 规则 ② barrel 从 knip entry 摘出 ③ **偏差（2026-11-02 R1 裁决）**：admin 不引 vitest，改 @walnut/scripts 的 check-dynamic-imports 门禁（禁新增插值 import）；注册表改静态 import 后缺文件本就是编译期红 | 替代方案零新依赖，覆盖更彻底（静态校验 19ms 跑完 30 个 key） |
-| D19 | dependency-cruiser | 不引；把 madge 0 环纳入 prepush | |
-| D20 | TinyMCE | 移到 admin，出 server 镜像（-4.08MB） | |
+| #   | 决策                           | 结论                                                                                                                                                                                                                   | 备注                                                         |
+| --- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| D6  | @walnut/types 归属             | 保留包，walnut.platform 改 web，改 description                                                                                                                                                                         | 后端实测 0 消费                                              |
+| D7  | @walnut/utils 收缩             | 16 个浏览器专用值下沉 platform-web/client，只留 sign-raw + object-paths                                                                                                                                                | 双端率 13.6%                                                 |
+| D8  | platform-web 三个桶入口        | 删 src/index.ts，只留子路径；ADR 0013 改为「桶取决于有无仓外消费者」                                                                                                                                                   | 75 导出 0 消费                                               |
+| D9  | api-types 归类 + openapi:check | 挪 packages/generated/api-types；check 拆两段，段②在 fork PR 也硬失败                                                                                                                                                  |                                                              |
+| D10 | Repository 三模式              | 收敛成两模式；@Global 改用「消费方 ≥2」机械判据                                                                                                                                                                        |                                                              |
+| D11 | 分布式锁                       | 端口化 libs/lock，murlock 作适配器，10 处改注入                                                                                                                                                                        |                                                              |
+| D12 | libs/cache 域缓存              | 折中：域缓存改名 + ADR 0022 登记例外                                                                                                                                                                                   |                                                              |
+| D13 | 小库合并                       | **按 D4 修订**：只删 delay + context 并入 als                                                                                                                                                                          | 原「8→5」作废                                                |
+| D14 | 注册面生成化                   | **前置到搬迁之前**（D4 的 gate）                                                                                                                                                                                       | 加 1 库要改 7 面 9 文件                                      |
+| D15 | 分页稳定性                     | 默认排序追加 id 兜底；UUID v7 记 P3                                                                                                                                                                                    |                                                              |
+| D16 | 命名遗留                       | roles_list/roles_count 永久冻结；/system/locale/list 的 id → groupKey                                                                                                                                                  |                                                              |
+| D17 | zod                            | 维持现状 + 记触发条件；**订正 adr/zod-evaluation.md**（两条事实已过期）                                                                                                                                                |                                                              |
+| D18 | 门禁缺口三件                   | ① frontend tag 规则 ② barrel 从 knip entry 摘出 ③ **偏差（2026-11-02 R1 裁决）**：admin 不引 vitest，改 @walnut/scripts 的 check-dynamic-imports 门禁（禁新增插值 import）；注册表改静态 import 后缺文件本就是编译期红 | 替代方案零新依赖，覆盖更彻底（静态校验 19ms 跑完 30 个 key） |
+| D19 | dependency-cruiser             | 不引；把 madge 0 环纳入 prepush                                                                                                                                                                                        |                                                              |
+| D20 | TinyMCE                        | 移到 admin，出 server 镜像（-4.08MB）                                                                                                                                                                                  |                                                              |
 
 ---
 

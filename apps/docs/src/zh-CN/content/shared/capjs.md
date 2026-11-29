@@ -42,6 +42,7 @@ cap.js 是一款开源的、十分简单的人机校验方案，同时功能也�
 
 :::tabs
 == Guard流程
+
 ```mermaid
 sequenceDiagram
     participant Client as 客户端<br/>(浏览器)
@@ -127,6 +128,7 @@ sequenceDiagram
 ```
 
 == 交互完整流程
+
 ```mermaid
 sequenceDiagram
     participant User as 用户

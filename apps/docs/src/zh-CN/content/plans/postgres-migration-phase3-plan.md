@@ -30,19 +30,19 @@
 每批验收（机械，全绿才准提交）：`pnpm lint` / `pnpm types:check` / `pnpm test` /
 `pnpm test:integration` / `pnpm prepush` / `pnpm boundaries` + 该批 int-spec 改写后通过。
 
-| 批 | 范围 | 状态 |
-|---|---|---|
-| B0 | 公共骨架（上表全部）+ 初始 migration + data-source.cli | ✅ fc0d51c |
-| B1 | app/demo + app/error（叶子试点，确立三层改造模板） | ✅ |
-| B2 | sys_lang + sys_locale（FK 同批；i18n 聚合 SQL 重写） | ✅ |
-| B3 | dictType + dictData（FK 同批） | ✅ |
-| B4 | app_setting + app_key + shared_area（递归 CTE + CYCLE 兜底） | ✅ |
-| B5 | sys_menu（meta 拍平组装出参）+ sys_role + sys_role_menu；产出 defaultRole uuid 订正脚本 | ✅ |
-| B6 | sys_device + sys_user_device + app_monitor_user（双向环同批） | ✅ |
-| B7 | SCC-A 账户团九表（user/identity/oauth/lock/mfa/preference/device/refresh + auth 全系 + security） | ◐ **B7a ✅ B7b ✅ B7c ✅**（7a=user/identity/oauth + auth 系签名适配 + review 挂单三项；7b=lock/mfa/preference/refresh 全 PG + 消费方单 em 归一；7c=auth 全链 + security 收口 + 登录全链 int-spec，SCC-A 九表全部 PG） |
-| B8 | sys_log_operate + sys_log_auth + techniques/event（fire-and-forget 旁路） | ✅ |
-| B9 | sys_deleted 收尾：恢复注册表装配、recover/recoverMine PG 化、Mongo 侧下线 | ✅ |
-| B10 | 终批清理（摘 MongooseModule、Mongo int-spec、双轨残留；与 Phase 5 合并执行） | ✅（与 Phase 5 合并执行完毕） |
+| 批  | 范围                                                                                              | 状态                                                                                                                                                                                                                   |
+| --- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B0  | 公共骨架（上表全部）+ 初始 migration + data-source.cli                                            | ✅ fc0d51c                                                                                                                                                                                                             |
+| B1  | app/demo + app/error（叶子试点，确立三层改造模板）                                                | ✅                                                                                                                                                                                                                     |
+| B2  | sys_lang + sys_locale（FK 同批；i18n 聚合 SQL 重写）                                              | ✅                                                                                                                                                                                                                     |
+| B3  | dictType + dictData（FK 同批）                                                                    | ✅                                                                                                                                                                                                                     |
+| B4  | app_setting + app_key + shared_area（递归 CTE + CYCLE 兜底）                                      | ✅                                                                                                                                                                                                                     |
+| B5  | sys_menu（meta 拍平组装出参）+ sys_role + sys_role_menu；产出 defaultRole uuid 订正脚本           | ✅                                                                                                                                                                                                                     |
+| B6  | sys_device + sys_user_device + app_monitor_user（双向环同批）                                     | ✅                                                                                                                                                                                                                     |
+| B7  | SCC-A 账户团九表（user/identity/oauth/lock/mfa/preference/device/refresh + auth 全系 + security） | ◐ **B7a ✅ B7b ✅ B7c ✅**（7a=user/identity/oauth + auth 系签名适配 + review 挂单三项；7b=lock/mfa/preference/refresh 全 PG + 消费方单 em 归一；7c=auth 全链 + security 收口 + 登录全链 int-spec，SCC-A 九表全部 PG） |
+| B8  | sys_log_operate + sys_log_auth + techniques/event（fire-and-forget 旁路）                         | ✅                                                                                                                                                                                                                     |
+| B9  | sys_deleted 收尾：恢复注册表装配、recover/recoverMine PG 化、Mongo 侧下线                         | ✅                                                                                                                                                                                                                     |
+| B10 | 终批清理（摘 MongooseModule、Mongo int-spec、双轨残留；与 Phase 5 合并执行）                      | ✅（与 Phase 5 合并执行完毕）                                                                                                                                                                                          |
 
 ## 2. 三层改造模板（B1 确立，后续批次照抄）
 
@@ -92,11 +92,11 @@
 - B7b 交付 `user.lock.pg.int-spec`（hash 写入路径首插/更新全覆盖 + upsert 缺省列 +
   shared lock 联动 user_device）、`user.mfa.pg.int-spec`（uq_user_mfa_credential partial
   23505 + 密文列 select:false 通道 + bigint counter transformer + backup_codes 并入 totp 行
-  + 聚合 GROUP BY + CASCADE）、`auth.refresh-token.pg.int-spec`（索引对齐 / 轮换事务原子性
-  [revoke+rotate 同回滚] / generateRefreshToken uuidv7 + DuplicateSignIn / 设备业务键 FK
-  CASCADE）；`user-preference.upsert.int-spec` 改写 PG（upsert 幂等三态 + jsonb orUpdate +
-  bind 幂等）。B6 的 forceQuit 跨引擎用例段（refresh 写腿走 Mongo 的现状断言）随本批改写为
-  同库 revoked 断言。
+  - 聚合 GROUP BY + CASCADE）、`auth.refresh-token.pg.int-spec`（索引对齐 / 轮换事务原子性
+    [revoke+rotate 同回滚] / generateRefreshToken uuidv7 + DuplicateSignIn / 设备业务键 FK
+    CASCADE）；`user-preference.upsert.int-spec` 改写 PG（upsert 幂等三态 + jsonb orUpdate +
+    bind 幂等）。B6 的 forceQuit 跨引擎用例段（refresh 写腿走 Mongo 的现状断言）随本批改写为
+    同库 revoked 断言。
 - B7c 交付 `auth.login-chain.pg.int-spec`（登录全链对账基准：opaque 注册/登录真实
   crypto 栈 + 注册/登录事务原子性 force-rollback / otp 三态与验证码消费 / oauth
   identity 建立链 / signout 三触发 / MFA verify 双通道 / sensitive 授权生命周期
@@ -105,19 +105,19 @@
 
 ## 4. ID 使用点清查（改造归属）
 
-| 位置 | 批 |
-|---|---|
-| mongoId pipe/validator/ParamMongoId（新增 uuid 版并存） | B0 ✅ |
-| listAggregate.ts:70-71（ObjectId 转换分支） | B0 ✅（PG 版）|
-| base.repository deletedBy / deleted.repo createSoftDelete | B0 ✅ |
-| locale.pipe、lang.repo.service | B2 ✅（pipe 换 uuid 校验；lang.repo 两条聚合 SQL 重写） |
-| role.repo.service `$in` | B5 ✅（`In(uuid[])`；junction populate 同批） |
-| error.process.ts | B1 ✅（uuid 直传，删除 ObjectId 包装） |
-| monitor/user.repo.service | B6 ✅（`new ObjectId` → uuid 直传；user_device.repo 同批完成） |
-| user.crud / user.shared（defaultRole 消费点） | B7a ✅（uuid 直用；safe id 常量补 v5 双形态） |
-| user_identity（B7a ✅）/ user_oauth（B7a ✅）/ user_lock（B7b ✅）/ user_mfa（B7b ✅，totp+webauthn+backup_codes 并行）/ user_preference（B7b ✅）/ refresh.repo（B7b ✅） | B7a ✅（identity/oauth）；B7b ✅（lock/mfa/preference/refresh） |
-| log.operate.decorator / log.auth.shared.service | B8 ✅（:104 / :109 的 `new ObjectId` 摘除，uuid 直传；匿名/登录失败为 NULL） |
-| deleted.service recover 链路 | B9 ✅（`restoreSnapshotContent` 随 jsonb 快照形态退役；恢复走注册表，uuid 直存直取） |
+| 位置                                                                                                                                                                       | 批                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| mongoId pipe/validator/ParamMongoId（新增 uuid 版并存）                                                                                                                    | B0 ✅                                                                                |
+| listAggregate.ts:70-71（ObjectId 转换分支）                                                                                                                                | B0 ✅（PG 版）                                                                       |
+| base.repository deletedBy / deleted.repo createSoftDelete                                                                                                                  | B0 ✅                                                                                |
+| locale.pipe、lang.repo.service                                                                                                                                             | B2 ✅（pipe 换 uuid 校验；lang.repo 两条聚合 SQL 重写）                              |
+| role.repo.service `$in`                                                                                                                                                    | B5 ✅（`In(uuid[])`；junction populate 同批）                                        |
+| error.process.ts                                                                                                                                                           | B1 ✅（uuid 直传，删除 ObjectId 包装）                                               |
+| monitor/user.repo.service                                                                                                                                                  | B6 ✅（`new ObjectId` → uuid 直传；user_device.repo 同批完成）                       |
+| user.crud / user.shared（defaultRole 消费点）                                                                                                                              | B7a ✅（uuid 直用；safe id 常量补 v5 双形态）                                        |
+| user_identity（B7a ✅）/ user_oauth（B7a ✅）/ user_lock（B7b ✅）/ user_mfa（B7b ✅，totp+webauthn+backup_codes 并行）/ user_preference（B7b ✅）/ refresh.repo（B7b ✅） | B7a ✅（identity/oauth）；B7b ✅（lock/mfa/preference/refresh）                      |
+| log.operate.decorator / log.auth.shared.service                                                                                                                            | B8 ✅（:104 / :109 的 `new ObjectId` 摘除，uuid 直传；匿名/登录失败为 NULL）         |
+| deleted.service recover 链路                                                                                                                                               | B9 ✅（`restoreSnapshotContent` 随 jsonb 快照形态退役；恢复走注册表，uuid 直存直取） |
 
 ## 5. 残留窗口（如实写进风险评估）
 
@@ -276,7 +276,7 @@
   B7b refresh.repo 同款 @Global 形态），连接级 manager 的独立隐式事务即旁路语义；
   decorator tap 的吞错（catch + logger.error）与 `void` 发射原样保留。log_auth 的
   delete/deleteMany 是管理端事务端点，照模板走 `ctx.em`（非旁路）。
-- **jsonb + raw_* 旁路**：request/response 数据直写 jsonb（`toWalnutPgJsonbPayload`
+- _*jsonb + raw\_* 旁路_*：request/response 数据直写 jsonb（`toWalnutPgJsonbPayload`
   做 stringify → parse 往返校验），序列化失败（循环引用 / BigInt）jsonb 列置空、
   原文尽力文本化落 `raw_request_data` / `raw_response_data`；纯函数带单元 spec，
   int-spec 走真实拦截器覆盖端到端。

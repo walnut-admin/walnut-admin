@@ -56,27 +56,28 @@ packages/
 
 **标签体系**（每个包的 `package.json` 中声明）：
 
-| 维度 | 标签 | 说明 |
-|------|------|------|
-| **platform** | `any` / `web` / `node` | 运行时平台，与目录对应 |
-| **type** | `contract` / `utils` / `client` / `http` / `ui` / `i18n` / `security` / `tooling` | 包的功能类型 |
-| **runtime** | `none` / `dom` / `web-crypto` / `vue` / `node` / `nestjs` | 具体运行时 API 依赖 |
+| 维度         | 标签                                                                              | 说明                   |
+| ------------ | --------------------------------------------------------------------------------- | ---------------------- |
+| **platform** | `any` / `web` / `node`                                                            | 运行时平台，与目录对应 |
+| **type**     | `contract` / `utils` / `client` / `http` / `ui` / `i18n` / `security` / `tooling` | 包的功能类型           |
+| **runtime**  | `none` / `dom` / `web-crypto` / `vue` / `node` / `nestjs`                         | 具体运行时 API 依赖    |
 
 **每个包的标签赋值**（写入 `package.json` 的 `"walnut"` 字段）：
 
-| Package | platform | type | runtime |
-|---------|----------|------|---------|
-| `@walnut/contract` | `any` | `contract` | `none` |
-| `@walnut/utils` | `any` | `utils` | `none` |
-| `@walnut/types` | `any` | `contract` | `none` |
-| `@walnut/client` | `web` | `client` | `dom`, `web-crypto`, `vue` |
-| `@walnut/http` | `web` | `http` | `dom`, `vue` |
-| `@walnut/ui` | `web` | `ui` | `dom`, `vue` |
-| `@walnut/i18n` | `web` | `i18n` | `vue` |
-| `@walnut/security` | `web` | `security` | `dom`, `web-crypto`, `vue` |
-| `@walnut/eslint-config` | `any` | `tooling` | `none` |
+| Package                 | platform | type       | runtime                    |
+| ----------------------- | -------- | ---------- | -------------------------- |
+| `@walnut/contract`      | `any`    | `contract` | `none`                     |
+| `@walnut/utils`         | `any`    | `utils`    | `none`                     |
+| `@walnut/types`         | `any`    | `contract` | `none`                     |
+| `@walnut/client`        | `web`    | `client`   | `dom`, `web-crypto`, `vue` |
+| `@walnut/http`          | `web`    | `http`     | `dom`, `vue`               |
+| `@walnut/ui`            | `web`    | `ui`       | `dom`, `vue`               |
+| `@walnut/i18n`          | `web`    | `i18n`     | `vue`                      |
+| `@walnut/security`      | `web`    | `security` | `dom`, `web-crypto`, `vue` |
+| `@walnut/eslint-config` | `any`    | `tooling`  | `none`                     |
 
 边界规则（在 `turbo.json` boundaries 中已有雏形，需扩展）：
+
 - `platform:node` 不能依赖 `platform:web`
 - `platform:any` 不能依赖 `platform:web` 或 `platform:node`
 - `type:contract` 不能依赖任何有运行时的包
@@ -91,38 +92,38 @@ packages/
 
 ### 现有内容（保留全部）
 
-| 文件 | 内容 |
-|------|------|
-| `src/http.ts` | `RequestHeaders`（12 个自定义 header 常量） |
-| `src/response-code.ts` | `WalnutAdminConstAppResponseCode`（~60 个业务码） |
-| `src/response.ts` | `ResponseBase<T>` 响应信封 |
-| `src/pagination.ts` | `SortOrder`/`SortParam`/`BaseListParams`/`BaseListResponse` |
-| `src/menu.ts` | `MenuType`/`MenuTernal`/`CacheKeyStrategy` |
-| `src/role.ts` | `Role`/`RoleType` |
-| `src/token.ts` | JWT token payload 类型 |
-| `src/routes.ts` | `AuthRoutes`/`SystemRoutes`/`AppRoutes` 等 API 路由常量 |
-| `src/i18n.ts` | `Locale`/`LocaleType` |
+| 文件                   | 内容                                                        |
+| ---------------------- | ----------------------------------------------------------- |
+| `src/http.ts`          | `RequestHeaders`（12 个自定义 header 常量）                 |
+| `src/response-code.ts` | `WalnutAdminConstAppResponseCode`（~60 个业务码）           |
+| `src/response.ts`      | `ResponseBase<T>` 响应信封                                  |
+| `src/pagination.ts`    | `SortOrder`/`SortParam`/`BaseListParams`/`BaseListResponse` |
+| `src/menu.ts`          | `MenuType`/`MenuTernal`/`CacheKeyStrategy`                  |
+| `src/role.ts`          | `Role`/`RoleType`                                           |
+| `src/token.ts`         | JWT token payload 类型                                      |
+| `src/routes.ts`        | `AuthRoutes`/`SystemRoutes`/`AppRoutes` 等 API 路由常量     |
+| `src/i18n.ts`          | `Locale`/`LocaleType`                                       |
 
 ### 新增内容
 
 **准入标准**：前端和后端**都必须用到**。只有一方用，就留在那方。
 
-| 来源 | 内容 | 前端用到？ | 后端用到？ | 判定 |
-|------|------|-----------|-----------|------|
-| `apps/server/apps/api/src/socket/socket.const.ts` | `WalnutAdminSocketEvents`（`lock:lock`/`lock:unlock`/`force:quit`）+ `WalnutAdminSocketRooms` | ✅ `apps/admin/src/socket/event.ts` 重复定义了相同字符串 | ✅ 原定义在此 | **进 contract** |
-| `apps/server/libs/const/src/app/cookie.ts` | Cookie key 名常量（`CAPJS_TOKEN`/`DEVICE_ID`/`RT_JTI`/`SIGN_TICKET` 等） | ✅ `apps/admin/src/const/persistent.ts` 已硬编码 | ✅ 原定义在此 | **进 contract** |
-| `apps/server/libs/const/src/app/token.ts` | Token key 名（`ACCESS_TOKEN`/`REFRESH_TOKEN`/`SESSION_KEY`） | ✅ `StoreKeys`/`AppConstPersistKey` 中已重复 | ✅ 原定义在此 | **进 contract** |
-| `packages/utils/src/crypto/const.ts` 中的 `AES_GCM` | AES-GCM 有线格式常量（`IV_LENGTH: 12`/`TAG_LENGTH: 16`） | ✅ `packages/client` WebCrypto 加密依赖 | ✅ server `crypto.service.ts` 中重复定义 | **进 contract** |
-| `apps/server/apps/api/src/common/dto/shared.dto.ts` | `DeviceTypeConst`/`SharedUserAgentDTO` 等的纯类型（去掉 class-validator 装饰器） | ✅ admin 上报设备信息 | ✅ server 接收设备信息 | **进 contract** |
-| `apps/server/libs/const/src/app/strategy.ts` | Auth 策略名称常量 | ❌ Passport 策略名，前端不感知 | ✅ | **留在 server** |
-| `apps/server/modules/auth/modules/otp/otp.const.ts` | `otpType`/`OtpIdentityTypeMap` | ❓ 待确认——admin 在 MFA 设置页是否展示了 OTP 选项列表 | ✅ | **待确认，暂不进** |
+| 来源                                                | 内容                                                                                          | 前端用到？                                               | 后端用到？                               | 判定               |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------- | ------------------ |
+| `apps/server/apps/api/src/socket/socket.const.ts`   | `WalnutAdminSocketEvents`（`lock:lock`/`lock:unlock`/`force:quit`）+ `WalnutAdminSocketRooms` | ✅ `apps/admin/src/socket/event.ts` 重复定义了相同字符串 | ✅ 原定义在此                            | **进 contract**    |
+| `apps/server/libs/const/src/app/cookie.ts`          | Cookie key 名常量（`CAPJS_TOKEN`/`DEVICE_ID`/`RT_JTI`/`SIGN_TICKET` 等）                      | ✅ `apps/admin/src/const/persistent.ts` 已硬编码         | ✅ 原定义在此                            | **进 contract**    |
+| `apps/server/libs/const/src/app/token.ts`           | Token key 名（`ACCESS_TOKEN`/`REFRESH_TOKEN`/`SESSION_KEY`）                                  | ✅ `StoreKeys`/`AppConstPersistKey` 中已重复             | ✅ 原定义在此                            | **进 contract**    |
+| `packages/utils/src/crypto/const.ts` 中的 `AES_GCM` | AES-GCM 有线格式常量（`IV_LENGTH: 12`/`TAG_LENGTH: 16`）                                      | ✅ `packages/client` WebCrypto 加密依赖                  | ✅ server `crypto.service.ts` 中重复定义 | **进 contract**    |
+| `apps/server/apps/api/src/common/dto/shared.dto.ts` | `DeviceTypeConst`/`SharedUserAgentDTO` 等的纯类型（去掉 class-validator 装饰器）              | ✅ admin 上报设备信息                                    | ✅ server 接收设备信息                   | **进 contract**    |
+| `apps/server/libs/const/src/app/strategy.ts`        | Auth 策略名称常量                                                                             | ❌ Passport 策略名，前端不感知                           | ✅                                       | **留在 server**    |
+| `apps/server/modules/auth/modules/otp/otp.const.ts` | `otpType`/`OtpIdentityTypeMap`                                                                | ❓ 待确认——admin 在 MFA 设置页是否展示了 OTP 选项列表    | ✅                                       | **待确认，暂不进** |
 
 ### 需修复的问题
 
-| 问题 | 修复 |
-|------|------|
-| `response.ts` 注释写 "code (0 = success)" | 改为 "code (20000 = success)" |
-| `routes.ts` 已导出但 **0 处消费** | 前后端各 30+ 处硬编码路径需迁移（Phase 2） |
+| 问题                                                                                     | 修复                                                     |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `response.ts` 注释写 "code (0 = success)"                                                | 改为 "code (20000 = success)"                            |
+| `routes.ts` 已导出但 **0 处消费**                                                        | 前后端各 30+ 处硬编码路径需迁移（Phase 2）               |
 | `IListRequestParams`（server `libs/utils/listAggregate.ts`）与 `BaseListParams` 结构重复 | Server 侧统一用 contract 的 `BaseListParams`/`SortParam` |
 
 ---
@@ -133,35 +134,35 @@ packages/
 
 ### 现有运行时导出（全部保留在 `utils-core` 中）
 
-| 导出 | 源文件 | 运行时依赖 | 分类 |
-|------|--------|-----------|------|
-| `AES_GCM` / `PEM` / `RSA_OAEP`（常量） | `crypto/const.ts` | 无（`RSA_OAEP.PUBLIC_EXPONENT` 用了 `Uint8Array`——Node ≥4 全局可用） | ✅ 纯 |
-| `AesGcmRawInput` 等类型 | `crypto/const.ts` | 无 | ✅ 纯 |
-| `arrayBufferToBase64` / `uint8ArrayToBase64` / `base64ToUint8Array` / `base64ToArrayBuffer` | `crypto/transformer.ts` | `js-base64`（通用 npm 包） | ✅ 纯 |
-| `uint8ArrayToHex` / `hexToUint8Array` / `arrayBufferToHex` | `crypto/transformer.ts` | 无 | ✅ 纯 |
-| `utf8ToUint8Array` / `uint8ArrayToUtf8` | `crypto/transformer.ts` | `TextEncoder`/`TextDecoder`（Node ≥11 / 所有浏览器全局可用） | ✅ 双运行时可用 |
-| `withAsyncConditionalEncryption` / `withSyncConditionalEncryption` | `persistent/enhance/*.ts` | 无（只在接口上操作） | ✅ 纯 |
-| `SingletonPromise` | `queue.ts` | 无 | ✅ 纯 |
-| `isEmailAddress` / `isPhoneNumber` | `regex.ts` | 无 | ✅ 纯 |
+| 导出                                                                                        | 源文件                    | 运行时依赖                                                           | 分类            |
+| ------------------------------------------------------------------------------------------- | ------------------------- | -------------------------------------------------------------------- | --------------- |
+| `AES_GCM` / `PEM` / `RSA_OAEP`（常量）                                                      | `crypto/const.ts`         | 无（`RSA_OAEP.PUBLIC_EXPONENT` 用了 `Uint8Array`——Node ≥4 全局可用） | ✅ 纯           |
+| `AesGcmRawInput` 等类型                                                                     | `crypto/const.ts`         | 无                                                                   | ✅ 纯           |
+| `arrayBufferToBase64` / `uint8ArrayToBase64` / `base64ToUint8Array` / `base64ToArrayBuffer` | `crypto/transformer.ts`   | `js-base64`（通用 npm 包）                                           | ✅ 纯           |
+| `uint8ArrayToHex` / `hexToUint8Array` / `arrayBufferToHex`                                  | `crypto/transformer.ts`   | 无                                                                   | ✅ 纯           |
+| `utf8ToUint8Array` / `uint8ArrayToUtf8`                                                     | `crypto/transformer.ts`   | `TextEncoder`/`TextDecoder`（Node ≥11 / 所有浏览器全局可用）         | ✅ 双运行时可用 |
+| `withAsyncConditionalEncryption` / `withSyncConditionalEncryption`                          | `persistent/enhance/*.ts` | 无（只在接口上操作）                                                 | ✅ 纯           |
+| `SingletonPromise`                                                                          | `queue.ts`                | 无                                                                   | ✅ 纯           |
+| `isEmailAddress` / `isPhoneNumber`                                                          | `regex.ts`                | 无                                                                   | ✅ 纯           |
 
 ### 从 `apps/server/libs/utils/` 迁入的纯函数
 
-| 源文件 | 函数 | 说明 |
-|--------|------|------|
-| `libs/utils/src/general.ts` | `generateVerifyCode` / `sleep` / `objectToPaths` | 纯 TS，前后端都可用 |
-| `libs/utils/src/regex.ts` | `regexMap`（脱敏正则） | 与现有 `isEmailAddress`/`isPhoneNumber` 配套 |
-| `libs/utils/src/mask.ts` | `maskEmail` / `maskPhone` / `maskSensitiveFields` | 纯函数（唯一依赖 mongoose `isObjectIdOrHexString`——可参数化） |
-| `libs/utils/src/pkg.ts` | `getPackageJsonData` | Node 端读取 package.json；前端可参考但用途有限 |
-| `libs/utils/src/dayjs.ts` | `AppDayjs` | dayjs 实例；如要迁入需将 dayjs 加入 `dependencies` |
+| 源文件                      | 函数                                              | 说明                                                          |
+| --------------------------- | ------------------------------------------------- | ------------------------------------------------------------- |
+| `libs/utils/src/general.ts` | `generateVerifyCode` / `sleep` / `objectToPaths`  | 纯 TS，前后端都可用                                           |
+| `libs/utils/src/regex.ts`   | `regexMap`（脱敏正则）                            | 与现有 `isEmailAddress`/`isPhoneNumber` 配套                  |
+| `libs/utils/src/mask.ts`    | `maskEmail` / `maskPhone` / `maskSensitiveFields` | 纯函数（唯一依赖 mongoose `isObjectIdOrHexString`——可参数化） |
+| `libs/utils/src/pkg.ts`     | `getPackageJsonData`                              | Node 端读取 package.json；前端可参考但用途有限                |
+| `libs/utils/src/dayjs.ts`   | `AppDayjs`                                        | dayjs 实例；如要迁入需将 dayjs 加入 `dependencies`            |
 
 ### 要迁出的内容
 
-| 文件 | 迁往 | 原因 |
-|------|------|------|
-| `src/types/storage.d.ts` | `@walnut/types` | `IStorageSync extends Storage` 依赖 DOM `Storage` 接口 |
-| `src/types/deep-ref.d.ts` | `@walnut/types` | 使用 `Ref`/`MaybeRefOrGetter` from `vue`，但 `package.json` 未声明 vue |
-| `src/types/object-key.d.ts` | `@walnut/types` | 显式 `import type { UnwrapRef } from 'vue'`——未经声明的 Vue 依赖 |
-| `src/crypto/const.ts` 中的 `AES_GCM` 常量 | `@walnut/contract` | 有线格式常量——前后端必须一致 |
+| 文件                                      | 迁往               | 原因                                                                   |
+| ----------------------------------------- | ------------------ | ---------------------------------------------------------------------- |
+| `src/types/storage.d.ts`                  | `@walnut/types`    | `IStorageSync extends Storage` 依赖 DOM `Storage` 接口                 |
+| `src/types/deep-ref.d.ts`                 | `@walnut/types`    | 使用 `Ref`/`MaybeRefOrGetter` from `vue`，但 `package.json` 未声明 vue |
+| `src/types/object-key.d.ts`               | `@walnut/types`    | 显式 `import type { UnwrapRef } from 'vue'`——未经声明的 Vue 依赖       |
+| `src/crypto/const.ts` 中的 `AES_GCM` 常量 | `@walnut/contract` | 有线格式常量——前后端必须一致                                           |
 
 ### `package.json` 变化
 
@@ -185,15 +186,15 @@ packages/
 
 ### 内容
 
-| 来源 | 文件 | 说明 |
-|------|------|------|
-| `packages/utils/src/types/` | `storage.d.ts` | `IStorageSync`/`IStorageAsync`/`IStorageOptions`/`IStorageData`——不需要 DOM `Storage` 继承链的版本 |
-| `packages/utils/src/types/` | `deep-ref.d.ts` → 重写为无 Vue 版本 | 取 `IsPrimitive`/`IsFunction`/`NoDistribute` 等纯类型体操部分，去掉 `Ref`/`MaybeRefOrGetter` |
-| `packages/utils/src/types/` | `object-key.d.ts` → 去掉 `UnwrapRef` 导入 | `UnionToIntersection`/`RecordToUnion`/`ShortEmits`/`DeepKeyOf`——纯类型体操 |
-| `packages/utils/src/types/` | `universal.d.ts` | `Fn`/`PromiseFn`/`IActionType`——纯类型 |
-| `apps/admin/src/api/` | `models.d.ts` | `IModels` 命名空间——与 server Mongoose schema 手工维护的类型镜像 |
-| `apps/admin/src/api/` | `request.d.ts` | `IRequestPayload` 命名空间 |
-| `apps/admin/src/api/` | `response.d.ts` | `IResponseData` 命名空间 |
+| 来源                        | 文件                                      | 说明                                                                                               |
+| --------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `packages/utils/src/types/` | `storage.d.ts`                            | `IStorageSync`/`IStorageAsync`/`IStorageOptions`/`IStorageData`——不需要 DOM `Storage` 继承链的版本 |
+| `packages/utils/src/types/` | `deep-ref.d.ts` → 重写为无 Vue 版本       | 取 `IsPrimitive`/`IsFunction`/`NoDistribute` 等纯类型体操部分，去掉 `Ref`/`MaybeRefOrGetter`       |
+| `packages/utils/src/types/` | `object-key.d.ts` → 去掉 `UnwrapRef` 导入 | `UnionToIntersection`/`RecordToUnion`/`ShortEmits`/`DeepKeyOf`——纯类型体操                         |
+| `packages/utils/src/types/` | `universal.d.ts`                          | `Fn`/`PromiseFn`/`IActionType`——纯类型                                                             |
+| `apps/admin/src/api/`       | `models.d.ts`                             | `IModels` 命名空间——与 server Mongoose schema 手工维护的类型镜像                                   |
+| `apps/admin/src/api/`       | `request.d.ts`                            | `IRequestPayload` 命名空间                                                                         |
+| `apps/admin/src/api/`       | `response.d.ts`                           | `IResponseData` 命名空间                                                                           |
 
 **`IModels`/`IRequestPayload`/`IResponseData` 的提取是最大的跨端类型共享机会**——当前前后端各自手工维护同一套业务对象类型的镜像。迁入 `@walnut/types` 后，server DTO 可 import 这些类型（作为 interface 而非 class-validator class），前端 API 层同样 import。
 
@@ -207,33 +208,33 @@ packages/
 
 ### 现有内容（全部保留）
 
-| 目录 | 内容 |
-|------|------|
-| `browser/crypto/` | Web Crypto API 包装（RSA-OAEP/AES-GCM/HKDF/HMAC） |
-| `browser/file/` | `base64ToBlob`/`downloadByUrl` 等 |
-| `browser/window/` | `wbtoa`/`watob` |
-| `browser/shared.ts` | `detectDeviceType`/`getCPUCoreCount` 等 + 混杂的纯函数 |
-| `hooks/vueuse/` | vueuse 薄封装 composables |
-| `hooks/core/` | `useContext`/`useState`/`useProps`/`useLocalRefresh` |
-| `hooks/component/` | `useGlobalAsyncComponent` |
-| `hooks/web/` | `useBlob`/`useLinkTag` |
-| `timer/` | `useExpireTimer` |
-| `persistent/storage/` | `localStorage`/async/sync composables |
-| `persistent/idb/` | IndexedDB vault |
-| `persistent/enhance/` | AES-GCM/Base64 localStorage 增强 |
+| 目录                  | 内容                                                   |
+| --------------------- | ------------------------------------------------------ |
+| `browser/crypto/`     | Web Crypto API 包装（RSA-OAEP/AES-GCM/HKDF/HMAC）      |
+| `browser/file/`       | `base64ToBlob`/`downloadByUrl` 等                      |
+| `browser/window/`     | `wbtoa`/`watob`                                        |
+| `browser/shared.ts`   | `detectDeviceType`/`getCPUCoreCount` 等 + 混杂的纯函数 |
+| `hooks/vueuse/`       | vueuse 薄封装 composables                              |
+| `hooks/core/`         | `useContext`/`useState`/`useProps`/`useLocalRefresh`   |
+| `hooks/component/`    | `useGlobalAsyncComponent`                              |
+| `hooks/web/`          | `useBlob`/`useLinkTag`                                 |
+| `timer/`              | `useExpireTimer`                                       |
+| `persistent/storage/` | `localStorage`/async/sync composables                  |
+| `persistent/idb/`     | IndexedDB vault                                        |
+| `persistent/enhance/` | AES-GCM/Base64 localStorage 增强                       |
 
 ### 从 `apps/admin/` 迁入
 
-| 来源 | 内容 | 说明 |
-|------|------|------|
-| `utils/persistent/Cookie.ts` | `Cookie` 类 + `setCookie`/`getCookie`/`removeCookie` | 最明显的遗漏——`document.cookie` 封装 |
-| `utils/persistent/migrate.ts` | `setupStorageMigrations()` | localStorage/sessionStorage 版本清理 |
-| `utils/window/open.ts` | `openExternalLink`/`openOAuthWindow` | 参数注入抽离 `mainoutConst` 依赖 |
-| `hooks/component/useCountdown.ts` | `useCountdownStorage` | 依赖 `useAppStorageSync`（已在 client 中） |
-| `layout/default/hooks/useFixedTopScroll.ts` | 滚动状态机 composable | 最高可复用性的独立 composable |
-| `hooks/component/useDriver.ts` | `useDriver` | driver.js tour 封装 |
-| `components/Global/AI/utils/cache.ts` | `LRUMap<K,V>` | 纯数据结构——可选择性放入 `utils-core` |
-| `components/Global/AI/utils/parser/index.ts` | `extractJSON`/`isBufferWaitingForJSON` | 纯字符串解析——可选择性放入 `utils-core` |
+| 来源                                         | 内容                                                 | 说明                                       |
+| -------------------------------------------- | ---------------------------------------------------- | ------------------------------------------ |
+| `utils/persistent/Cookie.ts`                 | `Cookie` 类 + `setCookie`/`getCookie`/`removeCookie` | 最明显的遗漏——`document.cookie` 封装       |
+| `utils/persistent/migrate.ts`                | `setupStorageMigrations()`                           | localStorage/sessionStorage 版本清理       |
+| `utils/window/open.ts`                       | `openExternalLink`/`openOAuthWindow`                 | 参数注入抽离 `mainoutConst` 依赖           |
+| `hooks/component/useCountdown.ts`            | `useCountdownStorage`                                | 依赖 `useAppStorageSync`（已在 client 中） |
+| `layout/default/hooks/useFixedTopScroll.ts`  | 滚动状态机 composable                                | 最高可复用性的独立 composable              |
+| `hooks/component/useDriver.ts`               | `useDriver`                                          | driver.js tour 封装                        |
+| `components/Global/AI/utils/cache.ts`        | `LRUMap<K,V>`                                        | 纯数据结构——可选择性放入 `utils-core`      |
+| `components/Global/AI/utils/parser/index.ts` | `extractJSON`/`isBufferWaitingForJSON`               | 纯字符串解析——可选择性放入 `utils-core`    |
 
 ### Pinia Store 工厂函数
 
@@ -241,7 +242,7 @@ packages/
 
 ```ts
 // 当前：每个 store 文件都复制此模式
-const useAppStoreXInside = defineStore(StoreKeys.X, { /* … */ })
+const useAppStoreXInside = defineStore(StoreKeys.X, {/* … */})
 const useAppStoreXOutside = () => useAppStoreXInside(store)
 export function useAppStoreX() {
   if (getCurrentInstance()) return useAppStoreXInside()
@@ -277,12 +278,12 @@ export function createWalnutStore<T>(storeKey: string, setup: () => T): () => T 
 
 ### 迁移
 
-| 步骤 | 内容 |
-|------|------|
-| 重命名 | `@walnut/axios` → `@walnut/http`，目录 `packages/axios/` → `packages/platform-web/http/` |
+| 步骤                     | 内容                                                                                                                                                                 |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 重命名                   | `@walnut/axios` → `@walnut/http`，目录 `packages/axios/` → `packages/platform-web/http/`                                                                             |
 | 抽象 `location.pathname` | `cancel.ts` 中唯一的浏览器 only 行：将"当前页面 key"改为可注入参数，默认值用 `typeof location !== 'undefined' ? location.pathname : '/'`——这样整个包在 Node 中也能跑 |
-| 更新依赖声明 | 所有 `@walnut/axios` import → `@walnut/http` |
-| Server ESLint 规则同步 | `nest.ts` 中的 `no-restricted-imports` 从 `@walnut/axios*` 改为 `@walnut/http*` |
+| 更新依赖声明             | 所有 `@walnut/axios` import → `@walnut/http`                                                                                                                         |
+| Server ESLint 规则同步   | `nest.ts` 中的 `no-restricted-imports` 从 `@walnut/axios*` 改为 `@walnut/http*`                                                                                      |
 
 ### 实际上的双运行时能力
 
@@ -311,16 +312,16 @@ Switch, Table, TimePicker, Tree, TreeSelect
 
 ### Phase 2 迁入（Advanced + Extra）
 
-| 类别 | 组件 | 说明 |
-|------|------|------|
-| Advanced | `ApiSelect`/`CRUD`/`RoleSelect` | `WCRUD` 组合 WForm+WTable，`useCRUD` + `useSafeForm` |
-| Extra（naive-free） | `AbsImage`/`Arrow`/`CapsLockTooltip`/`Copy`/`Eyedropper`/`FlipClock`/`Flipper`/`Scrollbar`/`TextScroll`/`Title`/`Transition`/`QRCode` | 不依赖 naive-ui，更可复用 |
-| Extra（naive-coupled） | `IconPicker`/`JSON`/`Message`/`Password`/`VerifyCode`/`LocaleSelect`/`TransitionSelect` | 依赖 naive-ui |
-| Extra（带数据） | `CountryCallingSelect`/`EmailInput`/`PhoneNumberInput` | 自带国家数据表 |
+| 类别                   | 组件                                                                                                                                  | 说明                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Advanced               | `ApiSelect`/`CRUD`/`RoleSelect`                                                                                                       | `WCRUD` 组合 WForm+WTable，`useCRUD` + `useSafeForm` |
+| Extra（naive-free）    | `AbsImage`/`Arrow`/`CapsLockTooltip`/`Copy`/`Eyedropper`/`FlipClock`/`Flipper`/`Scrollbar`/`TextScroll`/`Title`/`Transition`/`QRCode` | 不依赖 naive-ui，更可复用                            |
+| Extra（naive-coupled） | `IconPicker`/`JSON`/`Message`/`Password`/`VerifyCode`/`LocaleSelect`/`TransitionSelect`                                               | 依赖 naive-ui                                        |
+| Extra（带数据）        | `CountryCallingSelect`/`EmailInput`/`PhoneNumberInput`                                                                                | 自带国家数据表                                       |
 
 ### Phase 3 迁入（Vendor 封装层）
 
-```CodeMirror, CodeMirrorMerge, Cropper, ECharts, JSONEditor, LocationPicker, Mindmap, OSSUpload, SignPad, Tinymce```
+`CodeMirror, CodeMirrorMerge, Cropper, ECharts, JSONEditor, LocationPicker, Mindmap, OSSUpload, SignPad, Tinymce`
 
 ### 关键约束
 
@@ -336,16 +337,17 @@ Switch, Table, TimePicker, Tree, TreeSelect
 
 ### 迁入内容
 
-| 来源 | 内容 |
-|------|------|
-| `apps/admin/src/locales/index.ts` | `setupI18n`/`AppI18n`/`useAppI18n`（vue-i18n bootstrap，消息从后端 API 获取） |
-| `apps/admin/src/store/modules/app/app-locale.ts` | Locale 状态机：缓存加载、`baseI18nKeyList` 过滤、lang 列表 |
-| `apps/admin/src/App/src/naive/src/locale.ts` | Naive UI + date locale 映射 |
-| `apps/admin/src/App/src/hooks/useAppLocale.ts` | Preference → locale 监听 |
+| 来源                                             | 内容                                                                          |
+| ------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `apps/admin/src/locales/index.ts`                | `setupI18n`/`AppI18n`/`useAppI18n`（vue-i18n bootstrap，消息从后端 API 获取） |
+| `apps/admin/src/store/modules/app/app-locale.ts` | Locale 状态机：缓存加载、`baseI18nKeyList` 过滤、lang 列表                    |
+| `apps/admin/src/App/src/naive/src/locale.ts`     | Naive UI + date locale 映射                                                   |
+| `apps/admin/src/App/src/hooks/useAppLocale.ts`   | Preference → locale 监听                                                      |
 
 ### 依赖注入要求
 
 模块当前依赖全局 store（`useAppStoreApp`）和 API（`getI18nMsgAPI`）——抽离为 package 时需要：
+
 - `LocaleFetcher` 接口（消费者注入后端 API 调用）
 - `LocaleCache` 接口（消费者注入存储方案）
 
@@ -362,19 +364,20 @@ Switch, Table, TimePicker, Tree, TreeSelect
 
 ### 迁入内容
 
-| 来源 | 内容 | 说明 |
-|------|------|------|
-| `apps/admin/src/router/utils/crypto.ts` | AES-GCM URL params/query 加密 | 版本前缀编码 |
-| `apps/admin/src/router/guard/modules/encrypt/params.ts` | 加密 route params guard | 需消费方注入加密 key |
-| `apps/admin/src/router/guard/modules/encrypt/querys.ts` | 加密 query string guard | 同上 |
-| `apps/admin/src/router/utils/query.ts` | `stringifyQuery`/`parseQuery` | qs 封装 |
-| `apps/admin/src/utils/axios/interceptors/request/crypto.ts` | 请求体字段级 AES+RSA 加密 | 需注入加密 key 和 sign header 构建器 |
-| `apps/admin/src/utils/axios/utils.ts` | `setTokenHeaderWithConfig` | Token header 设置 |
-| `apps/admin/src/components/Global/VerifyAuth/types.ts` | `VerifyAuthMethodType`/`VerifyAuthOptions`/`VerifyAuthResult` | 纯类型，已在 contract 的 cross-cutting 考虑中 |
+| 来源                                                        | 内容                                                          | 说明                                          |
+| ----------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------- |
+| `apps/admin/src/router/utils/crypto.ts`                     | AES-GCM URL params/query 加密                                 | 版本前缀编码                                  |
+| `apps/admin/src/router/guard/modules/encrypt/params.ts`     | 加密 route params guard                                       | 需消费方注入加密 key                          |
+| `apps/admin/src/router/guard/modules/encrypt/querys.ts`     | 加密 query string guard                                       | 同上                                          |
+| `apps/admin/src/router/utils/query.ts`                      | `stringifyQuery`/`parseQuery`                                 | qs 封装                                       |
+| `apps/admin/src/utils/axios/interceptors/request/crypto.ts` | 请求体字段级 AES+RSA 加密                                     | 需注入加密 key 和 sign header 构建器          |
+| `apps/admin/src/utils/axios/utils.ts`                       | `setTokenHeaderWithConfig`                                    | Token header 设置                             |
+| `apps/admin/src/components/Global/VerifyAuth/types.ts`      | `VerifyAuthMethodType`/`VerifyAuthOptions`/`VerifyAuthResult` | 纯类型，已在 contract 的 cross-cutting 考虑中 |
 
 ### 依赖注入要求
 
 安全机制当前深度耦合全局 store（`useAppStoreSecurity`/`useAppStoreUser`）——抽离时需要：
+
 - `SignProvider` 接口（消费者注入签名构建逻辑）
 - `CryptoKeyProvider` 接口（消费者注入 RSA/AES key 获取逻辑）
 - `VerifyAuthHandler` 接口（消费者注入验证回调）
@@ -404,26 +407,27 @@ Switch, Table, TimePicker, Tree, TreeSelect
 
 ### `libs/const` —— 迁出共享常量到 `@walnut/contract`
 
-| 迁出内容 | 目标 |
-|----------|------|
-| `app/cookie.ts`（cookie key 名） | `@walnut/contract` |
-| `app/token.ts`（token key 名） | `@walnut/contract` |
-| `app/header.ts` 已是从 contract 的 re-export——保持不变 | — |
-| `app/lang.ts` 已是从 contract 的 re-export——保持不变 | — |
-| `app/responseCode.ts` 已是从 contract 的 re-export——保持不变 | — |
-| `app/strategy.ts`（auth 策略名——前端不用，留在 server `libs/const`） | — |
+| 迁出内容                                                             | 目标               |
+| -------------------------------------------------------------------- | ------------------ |
+| `app/cookie.ts`（cookie key 名）                                     | `@walnut/contract` |
+| `app/token.ts`（token key 名）                                       | `@walnut/contract` |
+| `app/header.ts` 已是从 contract 的 re-export——保持不变               | —                  |
+| `app/lang.ts` 已是从 contract 的 re-export——保持不变                 | —                  |
+| `app/responseCode.ts` 已是从 contract 的 re-export——保持不变         | —                  |
+| `app/strategy.ts`（auth 策略名——前端不用，留在 server `libs/const`） | —                  |
 
 ### `libs/utils` —— 纯子集迁入 `@walnut/utils-core` + 去掉重复类型
 
-| 动作 | 内容 |
-|------|------|
-| 迁入 `@walnut/utils-core` | `general.ts`（`generateVerifyCode`/`sleep`/`objectToPaths`）、`regex.ts`、`mask.ts`、`dayjs.ts`、`pkg.ts` |
-| 统一列表类型 | `listAggregate.ts` 的 `IListRequestParams` → 改为 import `@walnut/contract` 的 `BaseListParams`/`SortParam` |
-| 保留在 server | `dto.ts`（`RealPickType`/`RealPartialType`——NestJS ClassSerializerInterceptor 强依赖）、`response.ts`（NestJS `ValidationError` 类型）、`headers.ts`（Express `ArgumentsHost`） |
+| 动作                      | 内容                                                                                                                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 迁入 `@walnut/utils-core` | `general.ts`（`generateVerifyCode`/`sleep`/`objectToPaths`）、`regex.ts`、`mask.ts`、`dayjs.ts`、`pkg.ts`                                                                       |
+| 统一列表类型              | `listAggregate.ts` 的 `IListRequestParams` → 改为 import `@walnut/contract` 的 `BaseListParams`/`SortParam`                                                                     |
+| 保留在 server             | `dto.ts`（`RealPickType`/`RealPartialType`——NestJS ClassSerializerInterceptor 强依赖）、`response.ts`（NestJS `ValidationError` 类型）、`headers.ts`（Express `ArgumentsHost`） |
 
 ### `libs/config` —— env 验证三重复消除
 
 当前同一个 ~55 个 env var 名在三个地方手工维护：
+
 1. `libs/config/src/validation.ts`（class-validator class）
 2. `libs/types/src/process.d.ts`（`NodeJS.ProcessEnv` ambient）
 3. 9 个 `registerAs` factory
@@ -433,6 +437,7 @@ Switch, Table, TimePicker, Tree, TreeSelect
 ### 死依赖清理
 
 `@walnut/server` 的 `package.json` 声明了 `@walnut/utils` 和 `@walnut/axios` 为依赖但从未 import：
+
 - `@walnut/axios` → 待改名后移除
 - `@walnut/utils` → 如果能开始使用迁入后的 `@walnut/utils` 则保留；否则移除
 
@@ -588,16 +593,16 @@ Switch, Table, TimePicker, Tree, TreeSelect
 
 ### ✅ Completed
 
-| Phase | Step | Commit | Summary |
-|-------|------|--------|---------|
-| 1.1 | 目录创建 + contract 移动 | `40e5ad5` | 创建 3 组目录，contract → `platform-any/contract/` |
-| 1.2 | utils 拆分 + `@walnut/types` | `c3baf56` | utils → utils-core（去 Vue 类型依赖），创建 `@walnut/types`，Vue 类型 → client |
-| 1.3 | axios → http 改名 | `4f0252d` | `@walnut/axios` → `@walnut/http`，抽象 `location.pathname` |
-| 1.4 | client + eslint-config 移动 | `9df305c` | client → `platform-web/`，eslint-config → `tooling/` |
-| 1.5 | 配置收尾 | `ea7959f` | pnpm workspace 清理，turbo tags，`@walnut/types` turbo.json |
-| 2.1 | contract 共享常量 | `04130cf` | socket/cookie/token/AES-GCM 去重，前后端统一从 contract import |
-| 2.3+2.5 | pagination + consts | `8f29a8b` | server consts → contract re-export，pagination 类型文档标注 |
-| 3.4 | createWalnutStore + Cookie | `dec4619` | `createWalnutStore()` 工厂 + Cookie 类 → `@walnut/client` |
+| Phase   | Step                         | Commit    | Summary                                                                        |
+| ------- | ---------------------------- | --------- | ------------------------------------------------------------------------------ |
+| 1.1     | 目录创建 + contract 移动     | `40e5ad5` | 创建 3 组目录，contract → `platform-any/contract/`                             |
+| 1.2     | utils 拆分 + `@walnut/types` | `c3baf56` | utils → utils-core（去 Vue 类型依赖），创建 `@walnut/types`，Vue 类型 → client |
+| 1.3     | axios → http 改名            | `4f0252d` | `@walnut/axios` → `@walnut/http`，抽象 `location.pathname`                     |
+| 1.4     | client + eslint-config 移动  | `9df305c` | client → `platform-web/`，eslint-config → `tooling/`                           |
+| 1.5     | 配置收尾                     | `ea7959f` | pnpm workspace 清理，turbo tags，`@walnut/types` turbo.json                    |
+| 2.1     | contract 共享常量            | `04130cf` | socket/cookie/token/AES-GCM 去重，前后端统一从 contract import                 |
+| 2.3+2.5 | pagination + consts          | `8f29a8b` | server consts → contract re-export，pagination 类型文档标注                    |
+| 3.4     | createWalnutStore + Cookie   | `dec4619` | `createWalnutStore()` 工厂 + Cookie 类 → `@walnut/client`                      |
 
 **验证**：`pnpm lint` 8/8 + `pnpm types:check` 8/8 零错误。
 
@@ -610,12 +615,14 @@ Switch, Table, TimePicker, Tree, TreeSelect
 **策略**：渐进式迁移——改到哪个文件顺手迁，不一口气改 30+ 文件。
 
 **涉及文件**：
+
 - Admin `apps/admin/src/api/**/*.ts`（30+ 处 `url: '/...'`）
 - Server controllers `@Controller('...')`
 
 #### Phase 2.4: Server libs/utils → `@walnut/utils`
 
 **评估结论：跳过**。理由：
+
 - Server libs/utils 被 73 个文件引用，迁移需要全量更新 import
 - 纯函数（`maskEmail`/`generateVerifyCode` 等）前端不需要
 - 当前 `@walnut/utils` 已被 server 声明为依赖但未使用——要么后续真正使用，要么移除声明
@@ -623,6 +630,7 @@ Switch, Table, TimePicker, Tree, TreeSelect
 #### Phase 3.1: `@walnut/ui`（25 组件）
 
 **挑战**：
+
 1. 每个组件有跨组件相对 import（`../../Button/index.ts`）→ 迁入 package 后需改为 `@walnut/ui` 绝对 import
 2. 组件依赖 naive-ui（peerDependency 需声明）
 3. `WalnutAdminComponentResolver`（`build/vite/plugin/component.ts`）扫描 admin 内部路径 → 需改为扫描 package 路径
@@ -634,6 +642,7 @@ Switch, Table, TimePicker, Tree, TreeSelect
 #### Phase 3.2: `@walnut/i18n`
 
 **依赖注入接口设计（待定）**：
+
 ```ts
 interface LocaleFetcher {
   fetchMessages(lang: string): Promise<Record<string, any>>
@@ -649,9 +658,17 @@ interface LocaleCache {
 #### Phase 3.3: `@walnut/security`
 
 **依赖注入接口设计（待定）**：
+
 ```ts
 interface SignProvider {
-  buildSignRaw(method: string, path: string, body: string, timestamp: string, nonce: string, ua: string): string
+  buildSignRaw(
+    method: string,
+    path: string,
+    body: string,
+    timestamp: string,
+    nonce: string,
+    ua: string,
+  ): string
 }
 interface CryptoKeyProvider {
   getAesKey(): Promise<CryptoKey>

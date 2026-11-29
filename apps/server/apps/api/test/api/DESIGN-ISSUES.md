@@ -10,6 +10,7 @@
 > 标题或正文注明剩余面。
 >
 > **分级口径**：
+>
 > - **P0 安全** —— 可被直接利用的攻击面（伪造/重放/绕过），修复优先级最高；
 > - **P1 行为缺陷** —— 功能性错误或失效（错误码/数据/清理与预期不符），按影响排期；
 > - **P2 语义怪异** —— 行为与直觉/文档不符但属真实设计取舍，改动前需产品/架构决策；
@@ -211,7 +212,7 @@
 
 - **位置**：`libs/app-domain/src/key/dto/key.dto.ts`（`AppKeyInitTypeNotSystemManagedConstraint`
   的提示语「bootstrapped by the system at startup」）+ `key.const.ts` 的 `JWT_AT` / `JWT_RT`
-  + 全仓 grep。
+  - 全仓 grep。
 - **现象**：两类 key 只出现在枚举、CHECK 与 DTO 拒绝分支；没有启动期写入 `app_key` 的代码，
   也没有消费 `app_key` 中 JWT 行的签名路径（JWT 实际读 env `jwt.access.secret` /
   `jwt.refresh.secret`）。因此 DTO 的拒绝文案描述了一个不存在的自举机制，维护者按提示去找

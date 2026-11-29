@@ -25,11 +25,11 @@ MongoDB 侧的 24 个集合 1:1 映射为表，数组字段 `sys_user.roles` / `
 
 ### 1.2 uuid 三通道
 
-| 通道 | 覆盖 | 生成方式 |
-|---|---|---|
-| v5 存量 | ETL / seed 重建的全部既有行 | `deriveUuid(原 24 位 hex)`，全库统一 namespace，幂等可重跑 |
-| v7 新增 | `sys_log_auth` / `sys_log_operate` / `sys_deleted` / `auth_refresh_token` | 列默认 `uuidv7()`（时间有序，追加型大表写放大低） |
-| v4 新增 | 其余业务表 | 列默认 `gen_random_uuid()`（PG 13+ 内置） |
+| 通道    | 覆盖                                                                      | 生成方式                                                   |
+| ------- | ------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| v5 存量 | ETL / seed 重建的全部既有行                                               | `deriveUuid(原 24 位 hex)`，全库统一 namespace，幂等可重跑 |
+| v7 新增 | `sys_log_auth` / `sys_log_operate` / `sys_deleted` / `auth_refresh_token` | 列默认 `uuidv7()`（时间有序，追加型大表写放大低）          |
+| v4 新增 | 其余业务表                                                                | 列默认 `gen_random_uuid()`（PG 13+ 内置）                  |
 
 - v5 的 namespace 常量与派生函数唯一真源在 `tooling/scripts/src/db/uuid5.ts`，
   **永不可改**：改了等于全部存量 id 换世界。
@@ -54,12 +54,12 @@ MongoDB 侧的 24 个集合 1:1 映射为表，数组字段 `sys_user.roles` / `
 
 ### 1.4 FK 三分政策
 
-| 政策 | 落点 | 理由 |
-|---|---|---|
-| `ON DELETE CASCADE` | 业务从属表：`sys_user_role`、`sys_role_menu`、`sys_locale.lang_id`、`sys_dict_data.type_id`、`sys_user_device.user_id` / `device_id`、`sys_user_identity.user_id`、`sys_user_lock.user_id`、`sys_user_mfa.user_id`、`sys_user_oauth.user_id`、`sys_user_preference.user_id`、`auth_refresh_token.user_id` / `device_id` | 主行彻底删除后从属行已无意义；用数据库机制替代原先散在 service 里的级联删除。真正删用户只发生在回收站「彻底删除」路径，快照仍在 `sys_deleted` |
-| `ON DELETE SET NULL` | `sys_user.current_role_id` → `sys_role` | 角色进回收站后用户回到「无当前角色」，与既有业务语义一致 |
-| `ON DELETE RESTRICT` | `sys_menu.pid` 自引用 | 防误删静默扩面；子树处理在应用层，父节点有子节点时硬删撞 23503 |
-| 不建 FK（松引用） | 日志/审计/回收站（`sys_log_auth` / `sys_log_operate` / `sys_deleted` / `app_error` / `app_monitor_user`）、`app_setting.created_by`、`sys_user_mfa.device_id`、`shared_area.pcode` | 审计必须比被引用对象活得久；MFA 凭据不应随设备行删除而消失；area 的 `pcode='0'` 是约定根值不是行引用 |
+| 政策                 | 落点                                                                                                                                                                                                                                                                                                                    | 理由                                                                                                                                          |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ON DELETE CASCADE`  | 业务从属表：`sys_user_role`、`sys_role_menu`、`sys_locale.lang_id`、`sys_dict_data.type_id`、`sys_user_device.user_id` / `device_id`、`sys_user_identity.user_id`、`sys_user_lock.user_id`、`sys_user_mfa.user_id`、`sys_user_oauth.user_id`、`sys_user_preference.user_id`、`auth_refresh_token.user_id` / `device_id` | 主行彻底删除后从属行已无意义；用数据库机制替代原先散在 service 里的级联删除。真正删用户只发生在回收站「彻底删除」路径，快照仍在 `sys_deleted` |
+| `ON DELETE SET NULL` | `sys_user.current_role_id` → `sys_role`                                                                                                                                                                                                                                                                                 | 角色进回收站后用户回到「无当前角色」，与既有业务语义一致                                                                                      |
+| `ON DELETE RESTRICT` | `sys_menu.pid` 自引用                                                                                                                                                                                                                                                                                                   | 防误删静默扩面；子树处理在应用层，父节点有子节点时硬删撞 23503                                                                                |
+| 不建 FK（松引用）    | 日志/审计/回收站（`sys_log_auth` / `sys_log_operate` / `sys_deleted` / `app_error` / `app_monitor_user`）、`app_setting.created_by`、`sys_user_mfa.device_id`、`shared_area.pcode`                                                                                                                                      | 审计必须比被引用对象活得久；MFA 凭据不应随设备行删除而消失；area 的 `pcode='0'` 是约定根值不是行引用                                          |
 
 设备引用有一处特例：`sys_user_device.device_id` 与 `auth_refresh_token.device_id` 是**按业务键**
 （`sys_device.device_id`，该列 UNIQUE）建 FK，而不是按 `sys_device.id`。这样设备行被删时，
@@ -84,70 +84,70 @@ MongoDB 侧的 24 个集合 1:1 映射为表，数组字段 `sys_user.roles` / `
 
 ### 2.1 身份与权限
 
-| 表 | 用途 | 关键列 | 关键索引与约束 |
-|---|---|---|---|
-| `sys_user` | 用户档案 | `id` PK；`user_name`（可空、部分唯一）；`current_role_id` FK → role（SET NULL）；`role_mode` CHECK（`switchable` / `combinable`，默认 `switchable`）；`mfa_setup` | `pk_sys_user`；`fk_user_current_role`；`ck_user_age` / `ck_user_gender` / `ck_user_role_mode`；`uq_user_name`（`WHERE user_name IS NOT NULL`）；`idx_user_created_at`（DESC）；`idx_user_current_role` |
-| `sys_role` | 角色 | `role_name` 唯一；`sort_order` | `pk_sys_role`；`uq_role_name`；`idx_role_created_at`。**不提供 delete 端点**（P3-7） |
-| `sys_menu` | 菜单 / 路由 / 元素权限；meta 19 字段拍平 | `pid` 自引用 FK（RESTRICT，根为 NULL）；`type` CHECK（`catalog` / `menu` / `element`）；`name` 部分唯一；`permission`；`watermark` jsonb；`cache_key_strategy` CHECK | `pk_sys_menu`；`fk_menu_pid`；`ck_menu_type` / `ck_menu_ternal` / `ck_menu_cache_key_strategy`；`uq_menu_name`（partial）；`idx_menu_pid`（partial）；`idx_menu_status_sort_order` |
-| `sys_user_role` | 用户-角色 junction | PK `(user_id, role_id)`；双 FK CASCADE | `pk_sys_user_role`；`fk_user_role_user` / `fk_user_role_role`；`idx_role_id`（角色反查用户数） |
-| `sys_role_menu` | 角色-菜单 junction | PK `(role_id, menu_id)`；双 FK CASCADE | `pk_sys_role_menu`；`fk_role_menu_role` / `fk_role_menu_menu`；`idx_menu_id` |
+| 表              | 用途                                     | 关键列                                                                                                                                                               | 关键索引与约束                                                                                                                                                                                         |
+| --------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sys_user`      | 用户档案                                 | `id` PK；`user_name`（可空、部分唯一）；`current_role_id` FK → role（SET NULL）；`role_mode` CHECK（`switchable` / `combinable`，默认 `switchable`）；`mfa_setup`    | `pk_sys_user`；`fk_user_current_role`；`ck_user_age` / `ck_user_gender` / `ck_user_role_mode`；`uq_user_name`（`WHERE user_name IS NOT NULL`）；`idx_user_created_at`（DESC）；`idx_user_current_role` |
+| `sys_role`      | 角色                                     | `role_name` 唯一；`sort_order`                                                                                                                                       | `pk_sys_role`；`uq_role_name`；`idx_role_created_at`。**不提供 delete 端点**（P3-7）                                                                                                                   |
+| `sys_menu`      | 菜单 / 路由 / 元素权限；meta 19 字段拍平 | `pid` 自引用 FK（RESTRICT，根为 NULL）；`type` CHECK（`catalog` / `menu` / `element`）；`name` 部分唯一；`permission`；`watermark` jsonb；`cache_key_strategy` CHECK | `pk_sys_menu`；`fk_menu_pid`；`ck_menu_type` / `ck_menu_ternal` / `ck_menu_cache_key_strategy`；`uq_menu_name`（partial）；`idx_menu_pid`（partial）；`idx_menu_status_sort_order`                     |
+| `sys_user_role` | 用户-角色 junction                       | PK `(user_id, role_id)`；双 FK CASCADE                                                                                                                               | `pk_sys_user_role`；`fk_user_role_user` / `fk_user_role_role`；`idx_role_id`（角色反查用户数）                                                                                                         |
+| `sys_role_menu` | 角色-菜单 junction                       | PK `(role_id, menu_id)`；双 FK CASCADE                                                                                                                               | `pk_sys_role_menu`；`fk_role_menu_role` / `fk_role_menu_menu`；`idx_menu_id`                                                                                                                           |
 
 junction 表没有软删快照：主行硬删时由 FK CASCADE 清空，恢复主行不恢复授权（P2-18）。
 
 ### 2.2 设备与会话
 
-| 表 | 用途 | 关键列 | 关键索引与约束 |
-|---|---|---|---|
-| `sys_device` | 设备档案与画像 | `device_name` / `device_id` 双唯一；`device_info` / `hardware_info` / `location_info` / `location_history` 四个 jsonb；`sr_height` / `sr_width` / `vp_height` / `vp_width` / `geo_longitude` / `geo_latitude`；`risk_score` CHECK 0–100；`ip_history text[]` | `pk_sys_device`；`ck_device_risk_score`；`uq_device_name`；`uq_device_id`；`idx_device_created_at` |
-| `sys_user_device` | 用户-设备绑定与可信状态 | FK `user_id` → user（CASCADE）；FK `device_id` → device(device_id)（CASCADE）；`uq_user_device(user_id, device_id)`；`trusted` / `trusted_expired_at` | `pk_sys_user_device`；`fk_user_device_user` / `fk_user_device_device`；`ck_user_device_link_type`；`uq_user_device`；`idx_user_device_device`；`idx_user_device_created_at` |
-| `auth_refresh_token` | RT 行存储（revoke-and-insert） | `id uuidv7()`；`jti` 唯一；FK `user_id` → user（CASCADE）；FK `device_id` → device(device_id)（CASCADE）；`revoked`；`revoke_reason` CHECK（含 `rotate`） | `pk_auth_refresh_token`；`fk_rt_user` / `fk_rt_device`；`ck_refresh_token_revoke_reason`；`uq_jti`；`idx_rt_user` / `idx_rt_device` / `idx_rt_expired`（purge 判据） |
+| 表                   | 用途                           | 关键列                                                                                                                                                                                                                                                       | 关键索引与约束                                                                                                                                                              |
+| -------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sys_device`         | 设备档案与画像                 | `device_name` / `device_id` 双唯一；`device_info` / `hardware_info` / `location_info` / `location_history` 四个 jsonb；`sr_height` / `sr_width` / `vp_height` / `vp_width` / `geo_longitude` / `geo_latitude`；`risk_score` CHECK 0–100；`ip_history text[]` | `pk_sys_device`；`ck_device_risk_score`；`uq_device_name`；`uq_device_id`；`idx_device_created_at`                                                                          |
+| `sys_user_device`    | 用户-设备绑定与可信状态        | FK `user_id` → user（CASCADE）；FK `device_id` → device(device_id)（CASCADE）；`uq_user_device(user_id, device_id)`；`trusted` / `trusted_expired_at`                                                                                                        | `pk_sys_user_device`；`fk_user_device_user` / `fk_user_device_device`；`ck_user_device_link_type`；`uq_user_device`；`idx_user_device_device`；`idx_user_device_created_at` |
+| `auth_refresh_token` | RT 行存储（revoke-and-insert） | `id uuidv7()`；`jti` 唯一；FK `user_id` → user（CASCADE）；FK `device_id` → device(device_id)（CASCADE）；`revoked`；`revoke_reason` CHECK（含 `rotate`）                                                                                                    | `pk_auth_refresh_token`；`fk_rt_user` / `fk_rt_device`；`ck_refresh_token_revoke_reason`；`uq_jti`；`idx_rt_user` / `idx_rt_device` / `idx_rt_expired`（purge 判据）        |
 
 同一 `(user_id, device_id)` 可以有多行 RT：历轮 `rotate` 撤销行 + 恰一行现役行。表上没有
 `(user_id, device_id) WHERE revoked = false` 的部分唯一索引，登录并发判据仍是读后写（P2-14）。
 
 ### 2.3 账户外围
 
-| 表 | 用途 | 关键列 | 关键索引与约束 |
-|---|---|---|---|
-| `sys_user_identity` | 登录 / 安全身份（phone、email、idCard、password） | FK `user_id` CASCADE；`type` / `purpose` CHECK；`value` 密文、`value_hash` 查找键、`masked_value`；`metadata` jsonb | `pk_sys_user_identity`；`fk_user_identity_user`；`ck_user_identity_type` / `ck_user_identity_purpose`；`uq_identity(user_id, type, purpose)`；`idx_identity_type_hash(type, value_hash)` |
-| `sys_user_lock` | 用户锁屏偏好 | FK `user_id` CASCADE + UNIQUE（一用户一行）；`lock_route` jsonb；`lock_mode` CHECK（`default` / `idle` / `security`） | `pk_sys_user_lock`；`fk_user_lock_user`；`ck_user_lock_mode`；`uq_user_lock_user` |
-| `sys_user_mfa` | TOTP / WebAuthn 凭据 | FK `user_id` CASCADE；`device_id` **松引用**（不建 FK）；`webauthn_counter bigint`；`webauthn_transports text[]` 带数组元素 CHECK；`webauthn_credential_id` 部分唯一；`backup_codes_ciphertext text[]` 存「确定性哈希再 AES-GCM 加密」的备用码（P3-23） | `pk_sys_user_mfa`；`fk_user_mfa_user`；`ck_user_mfa_type` / `ck_user_mfa_webauthn_transports`；`idx_user_mfa_user`；`uq_user_mfa_credential`（partial）。`phone_number_ciphertext` 为预留列（SMS MFA 未实现，P3-23） |
-| `sys_user_oauth` | 第三方账号绑定 | FK `user_id` CASCADE；`provider` CHECK（`google-one-tap` / `gitee` / `github`）；`uq_oauth(provider, provider_id)` | `pk_sys_user_oauth`；`fk_user_oauth_user`；`ck_user_oauth_provider`；`uq_oauth`；`idx_oauth_user` |
-| `sys_user_preference` | 前端偏好 | FK `user_id` CASCADE + UNIQUE；`font_size` / `color_mode` / `cvd` / `layout_mode` CHECK；`layout` jsonb | `pk_sys_user_preference`；`fk_user_preference_user`；四个 `ck_user_preference_*`；`uq_user_preference_user` |
+| 表                    | 用途                                              | 关键列                                                                                                                                                                                                                                                  | 关键索引与约束                                                                                                                                                                                                       |
+| --------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sys_user_identity`   | 登录 / 安全身份（phone、email、idCard、password） | FK `user_id` CASCADE；`type` / `purpose` CHECK；`value` 密文、`value_hash` 查找键、`masked_value`；`metadata` jsonb                                                                                                                                     | `pk_sys_user_identity`；`fk_user_identity_user`；`ck_user_identity_type` / `ck_user_identity_purpose`；`uq_identity(user_id, type, purpose)`；`idx_identity_type_hash(type, value_hash)`                             |
+| `sys_user_lock`       | 用户锁屏偏好                                      | FK `user_id` CASCADE + UNIQUE（一用户一行）；`lock_route` jsonb；`lock_mode` CHECK（`default` / `idle` / `security`）                                                                                                                                   | `pk_sys_user_lock`；`fk_user_lock_user`；`ck_user_lock_mode`；`uq_user_lock_user`                                                                                                                                    |
+| `sys_user_mfa`        | TOTP / WebAuthn 凭据                              | FK `user_id` CASCADE；`device_id` **松引用**（不建 FK）；`webauthn_counter bigint`；`webauthn_transports text[]` 带数组元素 CHECK；`webauthn_credential_id` 部分唯一；`backup_codes_ciphertext text[]` 存「确定性哈希再 AES-GCM 加密」的备用码（P3-23） | `pk_sys_user_mfa`；`fk_user_mfa_user`；`ck_user_mfa_type` / `ck_user_mfa_webauthn_transports`；`idx_user_mfa_user`；`uq_user_mfa_credential`（partial）。`phone_number_ciphertext` 为预留列（SMS MFA 未实现，P3-23） |
+| `sys_user_oauth`      | 第三方账号绑定                                    | FK `user_id` CASCADE；`provider` CHECK（`google-one-tap` / `gitee` / `github`）；`uq_oauth(provider, provider_id)`                                                                                                                                      | `pk_sys_user_oauth`；`fk_user_oauth_user`；`ck_user_oauth_provider`；`uq_oauth`；`idx_oauth_user`                                                                                                                    |
+| `sys_user_preference` | 前端偏好                                          | FK `user_id` CASCADE + UNIQUE；`font_size` / `color_mode` / `cvd` / `layout_mode` CHECK；`layout` jsonb                                                                                                                                                 | `pk_sys_user_preference`；`fk_user_preference_user`；四个 `ck_user_preference_*`；`uq_user_preference_user`                                                                                                          |
 
 这五张表都是 `user_id` CASCADE。删用户时它们被硬删且不进 `sys_deleted` 快照，恢复用户只插回
 主行（P2-22）。
 
 ### 2.4 配置与国际化
 
-| 表 | 用途 | 关键列 | 关键索引与约束 |
-|---|---|---|---|
-| `sys_lang` | 语言 | `lang` 唯一（取值域 = contract `Locale`）；`sort_order`；`status` | `pk_sys_lang`；`uq_lang`。表体量个位数，无 created_at 索引 |
-| `sys_locale` | 某语言下的 `key → value` 翻译 | FK `lang_id` → lang（CASCADE）；`value` 可空（NULL = 未翻译）；`uq_locale_lang_key(lang_id, key)` | `pk_sys_locale`；`fk_locale_lang`；`uq_locale_lang_key`；`idx_locale_key`；`idx_locale_key_trgm`（GIN `gin_trgm_ops`，全库唯一 trgm） |
-| `sys_dict_type` | 字典类型 | `type` 唯一；`name` 是 i18n key；`status` | `pk_sys_dict_type`；`uq_dict_type`；`idx_dict_type_created_at` |
-| `sys_dict_data` | 字典数据 | FK `type_id` → type（CASCADE）；`label` 是 i18n key；`sort_order`；`tag_type` CHECK（`primary` / `info` / `success` / `warning` / `error`） | `pk_sys_dict_data`；`fk_dict_data_type`；`ck_dict_data_tag_type`；`idx_dict_data_type_order(type_id, sort_order)` |
-| `app_setting` | 应用配置（auth / global / functional） | `setting_key` 唯一；`setting_value` 是 **text**（JSON 文本，非 jsonb，Q4 定案）；`setting_type` CHECK；`created_by` 松引用 | `pk_app_setting`；`ck_app_setting_type`；`uq_setting_key`。无 created_at 索引（表小） |
+| 表              | 用途                                   | 关键列                                                                                                                                      | 关键索引与约束                                                                                                                        |
+| --------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `sys_lang`      | 语言                                   | `lang` 唯一（取值域 = contract `Locale`）；`sort_order`；`status`                                                                           | `pk_sys_lang`；`uq_lang`。表体量个位数，无 created_at 索引                                                                            |
+| `sys_locale`    | 某语言下的 `key → value` 翻译          | FK `lang_id` → lang（CASCADE）；`value` 可空（NULL = 未翻译）；`uq_locale_lang_key(lang_id, key)`                                           | `pk_sys_locale`；`fk_locale_lang`；`uq_locale_lang_key`；`idx_locale_key`；`idx_locale_key_trgm`（GIN `gin_trgm_ops`，全库唯一 trgm） |
+| `sys_dict_type` | 字典类型                               | `type` 唯一；`name` 是 i18n key；`status`                                                                                                   | `pk_sys_dict_type`；`uq_dict_type`；`idx_dict_type_created_at`                                                                        |
+| `sys_dict_data` | 字典数据                               | FK `type_id` → type（CASCADE）；`label` 是 i18n key；`sort_order`；`tag_type` CHECK（`primary` / `info` / `success` / `warning` / `error`） | `pk_sys_dict_data`；`fk_dict_data_type`；`ck_dict_data_tag_type`；`idx_dict_data_type_order(type_id, sort_order)`                     |
+| `app_setting`   | 应用配置（auth / global / functional） | `setting_key` 唯一；`setting_value` 是 **text**（JSON 文本，非 jsonb，Q4 定案）；`setting_type` CHECK；`created_by` 松引用                  | `pk_app_setting`；`ck_app_setting_type`；`uq_setting_key`。无 created_at 索引（表小）                                                 |
 
 ### 2.5 日志、审计与回收站
 
-| 表 | 用途 | 关键列 | 关键索引与约束 |
-|---|---|---|---|
-| `sys_log_auth` | 登录日志（追加型） | `id uuidv7()`；只有 `authenticated_at`；`user_id` / `device_id` 松引用；`user_name` 快照；`type` CHECK（opaque / qrcode / otp / emailAddress / phoneNumber / github / gitee / googleFedCM） | `pk_sys_log_auth`；`ck_log_auth_type`；`idx_log_auth_at`（DESC）/ `idx_log_auth_user` / `idx_log_auth_device` |
-| `sys_log_operate` | 操作日志（追加型） | `id uuidv7()`；只有 `operated_at`；`title` NOT NULL；`action_type` CHECK（含 REFRESH / AUTH）；`operation` **可空** varchar(32)；`method` CHECK；`request_data` / `response_data` / `snapshot_before` / `snapshot_after` jsonb + 两个 `raw_*` text 旁路；`user_id` / `device_id` 松引用 | `pk_sys_log_operate`；`ck_log_operate_action_type` / `ck_log_operate_operation` / `ck_log_operate_method`；`idx_log_operate_at`（DESC）/ user / device |
-| `sys_deleted` | 回收站快照（单表，所有 model） | `id uuidv7()`；`content` jsonb（原行快照）；`model_name` 恢复路由键；`deleted_id`；`deleted_by` / `log_operate_id` 松引用；`deleted_at` 可空 | `pk_sys_deleted`；`idx_deleted_model_at(model_name, deleted_at DESC)`；`idx_deleted_id`；`idx_deleted_by` |
-| `app_error` | 未受控异常落库 | 只有 `created_at`；`headers` / `payload` jsonb + `raw_payload` text 旁路；`user_id` 松引用；`response_code` varchar(16)（contract 是数值码，写入转 text）；`method` / `env` CHECK | `pk_app_error`；`ck_app_error_method` / `ck_app_error_env`；`idx_error_created_at`（DESC）；`idx_error_user` |
+| 表                | 用途                           | 关键列                                                                                                                                                                                                                                                                                  | 关键索引与约束                                                                                                                                         |
+| ----------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sys_log_auth`    | 登录日志（追加型）             | `id uuidv7()`；只有 `authenticated_at`；`user_id` / `device_id` 松引用；`user_name` 快照；`type` CHECK（opaque / qrcode / otp / emailAddress / phoneNumber / github / gitee / googleFedCM）                                                                                             | `pk_sys_log_auth`；`ck_log_auth_type`；`idx_log_auth_at`（DESC）/ `idx_log_auth_user` / `idx_log_auth_device`                                          |
+| `sys_log_operate` | 操作日志（追加型）             | `id uuidv7()`；只有 `operated_at`；`title` NOT NULL；`action_type` CHECK（含 REFRESH / AUTH）；`operation` **可空** varchar(32)；`method` CHECK；`request_data` / `response_data` / `snapshot_before` / `snapshot_after` jsonb + 两个 `raw_*` text 旁路；`user_id` / `device_id` 松引用 | `pk_sys_log_operate`；`ck_log_operate_action_type` / `ck_log_operate_operation` / `ck_log_operate_method`；`idx_log_operate_at`（DESC）/ user / device |
+| `sys_deleted`     | 回收站快照（单表，所有 model） | `id uuidv7()`；`content` jsonb（原行快照）；`model_name` 恢复路由键；`deleted_id`；`deleted_by` / `log_operate_id` 松引用；`deleted_at` 可空                                                                                                                                            | `pk_sys_deleted`；`idx_deleted_model_at(model_name, deleted_at DESC)`；`idx_deleted_id`；`idx_deleted_by`                                              |
+| `app_error`       | 未受控异常落库                 | 只有 `created_at`；`headers` / `payload` jsonb + `raw_payload` text 旁路；`user_id` 松引用；`response_code` varchar(16)（contract 是数值码，写入转 text）；`method` / `env` CHECK                                                                                                       | `pk_app_error`；`ck_app_error_method` / `ck_app_error_env`；`idx_error_created_at`（DESC）；`idx_error_user`                                           |
 
 `sys_deleted.content` 只快照**主行**：junction 与账户外围表不进去，恢复主行后这些关联缺失
 （P2-18 / P2-22 / P2-23）。这是「单表 jsonb 快照」的边界，不是 bug 修复前请按取舍使用。
 
 ### 2.6 应用与参考数据
 
-| 表 | 用途 | 关键列 | 关键索引与约束 |
-|---|---|---|---|
-| `app_demo` | CRUD 教学模板 | `demo_string` / `demo_phone_number` 唯一；6 个数组列 NOT NULL（`text[]` / `integer[]` / `boolean[]` / `timestamptz[]` / `smallint[]` / `uuid[]`）；`demo_enum` CHECK（1–4）；`demo_object` jsonb | `pk_app_demo`；`ck_app_demo_enum`；`uq_demo_string`；`uq_demo_phone_number` |
-| `app_monitor_user` | 在线访客 / 用户监控 | `visitor_id` 唯一；`user_id` / `device_id` 松引用；`auth` / `focus` / `is_left`；`first_visit_at` / `last_active_at`（无 created/updated） | `pk_app_monitor_user`；`uq_monitor_visitor`；`idx_monitor_device`；`idx_monitor_user`。**无 `last_active_at` 索引**（列表默认按它排序，P3-30） |
-| `app_key` | RSA / AES / JWT 密钥材料 | `key` 唯一；`type` CHECK（RSA_PAIR / AES_KEY_URL / JWT_AT / JWT_RT）；`status` CHECK（ACTIVE / DEPRECATED / DISABLED）；`version`；`valid_start` / `valid_end`；`meta` jsonb（一列多型） | `pk_app_key`；`ck_app_key_type` / `ck_app_key_status`；`uq_key`；`idx_app_key_status`。**无 `(type, version)` 唯一、无 ACTIVE 部分唯一**：并发 rotate 靠事务内 `FOR UPDATE`（P1-1） |
-| `shared_area` | 行政区划邻接表（约 66.3 万行） | `code` 唯一 varchar(12)；`pcode` varchar(12) **不建 FK**；`name`；无时间列 | `pk_shared_area`；`uq_area_code`；`idx_area_pcode` |
+| 表                 | 用途                           | 关键列                                                                                                                                                                                           | 关键索引与约束                                                                                                                                                                      |
+| ------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app_demo`         | CRUD 教学模板                  | `demo_string` / `demo_phone_number` 唯一；6 个数组列 NOT NULL（`text[]` / `integer[]` / `boolean[]` / `timestamptz[]` / `smallint[]` / `uuid[]`）；`demo_enum` CHECK（1–4）；`demo_object` jsonb | `pk_app_demo`；`ck_app_demo_enum`；`uq_demo_string`；`uq_demo_phone_number`                                                                                                         |
+| `app_monitor_user` | 在线访客 / 用户监控            | `visitor_id` 唯一；`user_id` / `device_id` 松引用；`auth` / `focus` / `is_left`；`first_visit_at` / `last_active_at`（无 created/updated）                                                       | `pk_app_monitor_user`；`uq_monitor_visitor`；`idx_monitor_device`；`idx_monitor_user`。**无 `last_active_at` 索引**（列表默认按它排序，P3-30）                                      |
+| `app_key`          | RSA / AES / JWT 密钥材料       | `key` 唯一；`type` CHECK（RSA_PAIR / AES_KEY_URL / JWT_AT / JWT_RT）；`status` CHECK（ACTIVE / DEPRECATED / DISABLED）；`version`；`valid_start` / `valid_end`；`meta` jsonb（一列多型）         | `pk_app_key`；`ck_app_key_type` / `ck_app_key_status`；`uq_key`；`idx_app_key_status`。**无 `(type, version)` 唯一、无 ACTIVE 部分唯一**：并发 rotate 靠事务内 `FOR UPDATE`（P1-1） |
+| `shared_area`      | 行政区划邻接表（约 66.3 万行） | `code` 唯一 varchar(12)；`pcode` varchar(12) **不建 FK**；`name`；无时间列                                                                                                                       | `pk_shared_area`；`uq_area_code`；`idx_area_pcode`                                                                                                                                  |
 
 `shared_area` 的 code 长度实际分布是 2/4/6/9/12（12 位村级占 93%），不是早期判断的
 1/2/4/6/9；DDL 已放宽为 varchar(12)。`pcode` 不建 FK 的理由见 §3.5。
@@ -231,12 +231,12 @@ ETL 装载后的孤儿/环检测兜底；递归 CTE 再以 `CYCLE` 子句做 SQL
 
 抽样四张表逐项核对（列数 / 约束名 / 索引名），并核对总览计数：
 
-| 表 | phase2 列数 | migration 列数 | entity 列数 | 约束名 / 索引名 |
-|---|---:|---:|---:|---|
-| `sys_user` | 13 | 13 | 13 | `pk_sys_user`、`fk_user_current_role`（SET NULL）、`ck_user_age` / `ck_user_gender` / `ck_user_role_mode`、`uq_user_name`（partial）、`idx_user_created_at`（DESC）、`idx_user_current_role` 全部一致 |
-| `sys_menu` | 29 | 29 | 29 | `pk_sys_menu`、`fk_menu_pid`（RESTRICT）、`ck_menu_type` / `ck_menu_ternal` / `ck_menu_cache_key_strategy`、`uq_menu_name`（partial）、`idx_menu_pid`（partial）、`idx_menu_status_sort_order` 全部一致；**CHECK 取值域有漂移**（见下） |
-| `sys_log_operate` | 25（总览口径） | 25 | 25 | `pk_sys_log_operate`、`ck_log_operate_action_type` / `ck_log_operate_operation` / `ck_log_operate_method`、`idx_log_operate_at` / user / device 一致；**operation 的 NULL 性与长度有漂移**（见下） |
-| `app_key` | 11 | 11 | 11 | `pk_app_key`、`ck_app_key_type` / `ck_app_key_status`、`uq_key`、`idx_app_key_status` 一致；无 `(type, version)` 唯一 / ACTIVE 部分唯一，与 P1-1 的「锁方案」一致 |
+| 表                |    phase2 列数 | migration 列数 | entity 列数 | 约束名 / 索引名                                                                                                                                                                                                                         |
+| ----------------- | -------------: | -------------: | ----------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sys_user`        |             13 |             13 |          13 | `pk_sys_user`、`fk_user_current_role`（SET NULL）、`ck_user_age` / `ck_user_gender` / `ck_user_role_mode`、`uq_user_name`（partial）、`idx_user_created_at`（DESC）、`idx_user_current_role` 全部一致                                   |
+| `sys_menu`        |             29 |             29 |          29 | `pk_sys_menu`、`fk_menu_pid`（RESTRICT）、`ck_menu_type` / `ck_menu_ternal` / `ck_menu_cache_key_strategy`、`uq_menu_name`（partial）、`idx_menu_pid`（partial）、`idx_menu_status_sort_order` 全部一致；**CHECK 取值域有漂移**（见下） |
+| `sys_log_operate` | 25（总览口径） |             25 |          25 | `pk_sys_log_operate`、`ck_log_operate_action_type` / `ck_log_operate_operation` / `ck_log_operate_method`、`idx_log_operate_at` / user / device 一致；**operation 的 NULL 性与长度有漂移**（见下）                                      |
+| `app_key`         |             11 |             11 |          11 | `pk_app_key`、`ck_app_key_type` / `ck_app_key_status`、`uq_key`、`idx_app_key_status` 一致；无 `(type, version)` 唯一 / ACTIVE 部分唯一，与 P1-1 的「锁方案」一致                                                                       |
 
 **结论：结构层面无漂移。** 表数 / 列数 / FK 数以 migration 与实体对账为准（本节抽样四张表；
 总览计数口径见 §1.1 的判据，当前快照 30 张业务表）；抽样四张表的

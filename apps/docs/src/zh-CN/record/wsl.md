@@ -13,6 +13,7 @@
 ## wsl安装
 
 - 查看可安装的镜像版本
+
 ```bash
 wsl --list --online
 ```
@@ -20,6 +21,7 @@ wsl --list --online
 ![Demo](/images/record/server1.png)
 
 - 安装
+
 ```bash
 wsl --install Ubuntu-24.04
 ```
@@ -27,6 +29,7 @@ wsl --install Ubuntu-24.04
 ![Demo](/images/record/server2.png)
 
 - 切换root
+
 ```bash
 sudo su root
 ```
@@ -34,6 +37,7 @@ sudo su root
 ![Demo](/images/record/server3.png)
 
 - 查看版本
+
 ```bash
 lsb_release -a
 ```
@@ -41,6 +45,7 @@ lsb_release -a
 ![Demo](/images/record/server4.png)
 
 - 常规
+
 ```bash
 apt-get update
 apt-get upgrade
@@ -55,6 +60,7 @@ apt-get upgrade
 :::
 
 - 切换镜像
+
 ```bash
 nano /etc/apt/sources.list.d/ubuntu.sources
 ```
@@ -98,11 +104,11 @@ autoProxy=true
 firewall=true
 ```
 
-| 配置 | 作用 |
-|------|------|
+| 配置                      | 作用                                                                                                                         |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `networkingMode=mirrored` | 把 Windows 的网络接口镜像进 WSL，于是 WSL 里的 `127.0.0.1` 就是 Windows 的 `127.0.0.1`（微软文档明确支持），VPN 兼容性也更好 |
-| `dnsTunneling=true` | DNS 请求走虚拟化通道而不是发网络包，对 VPN / 复杂网络更友好（Win11 22H2+ 默认就开） |
-| `autoProxy=true` | 让 WSL 自动继承 Windows 的系统代理设置 —— curl / git / wget 这些命令行工具就不用再手动 export 了 |
+| `dnsTunneling=true`       | DNS 请求走虚拟化通道而不是发网络包，对 VPN / 复杂网络更友好（Win11 22H2+ 默认就开）                                          |
+| `autoProxy=true`          | 让 WSL 自动继承 Windows 的系统代理设置 —— curl / git / wget 这些命令行工具就不用再手动 export 了                             |
 
 **2. 重启 WSL 让配置生效**：
 
@@ -174,15 +180,15 @@ sudo docker pull hello-world        # 收工
 
 ### 排错对照表
 
-| 现象 / 报错 | 真正的原因 | 怎么办 |
-|---|---|---|
-| `i/o timeout`、`TLS handshake timeout`、`connection reset by peer` | dockerd 在直连 registry，没走代理 | 回到第 4 步 |
-| 本机 curl 通、`docker pull` 不通 | `docker pull` 由 dockerd 发起，shell 里的 `export HTTPS_PROXY` 对它无效 | 回到第 4 步 |
-| `proxyconnect tcp: dial tcp 127.0.0.1:7897: connect: connection refused` | 配了 `127.0.0.1`，但 WSL 还在 NAT 模式（NAT 下这个地址是 WSL 自己） | 回到第 1、2 步切 mirrored |
-| `401 Unauthorized` | 通了 | 不是错误，别去修 |
-| `429 Too Many Requests` | Docker Hub 限流：匿名按**出口 IP** 算 100 次 / 6 小时，VPN 共享出口很容易吃满 | `docker login` |
-| `manifest unknown`、`not found` | 不是网络问题，是镜像名 / 标签不对 | 去查 tag，别乱改代理 |
-| `permission denied while trying to connect to the docker API at unix:///var/run/docker.sock` | 当前用户不在 `docker` 组 | `sudo usermod -aG docker $USER`，然后重新登录 WSL |
+| 现象 / 报错                                                                                  | 真正的原因                                                                    | 怎么办                                            |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------- |
+| `i/o timeout`、`TLS handshake timeout`、`connection reset by peer`                           | dockerd 在直连 registry，没走代理                                             | 回到第 4 步                                       |
+| 本机 curl 通、`docker pull` 不通                                                             | `docker pull` 由 dockerd 发起，shell 里的 `export HTTPS_PROXY` 对它无效       | 回到第 4 步                                       |
+| `proxyconnect tcp: dial tcp 127.0.0.1:7897: connect: connection refused`                     | 配了 `127.0.0.1`，但 WSL 还在 NAT 模式（NAT 下这个地址是 WSL 自己）           | 回到第 1、2 步切 mirrored                         |
+| `401 Unauthorized`                                                                           | 通了                                                                          | 不是错误，别去修                                  |
+| `429 Too Many Requests`                                                                      | Docker Hub 限流：匿名按**出口 IP** 算 100 次 / 6 小时，VPN 共享出口很容易吃满 | `docker login`                                    |
+| `manifest unknown`、`not found`                                                              | 不是网络问题，是镜像名 / 标签不对                                             | 去查 tag，别乱改代理                              |
+| `permission denied while trying to connect to the docker API at unix:///var/run/docker.sock` | 当前用户不在 `docker` 组                                                      | `sudo usermod -aG docker $USER`，然后重新登录 WSL |
 
 :::warning 为什么不用镜像加速器
 - 2026 年的现状：阿里云个人加速**已停止同步最新镜像**，DaoCloud / 1panel 那类有限流和白名单，

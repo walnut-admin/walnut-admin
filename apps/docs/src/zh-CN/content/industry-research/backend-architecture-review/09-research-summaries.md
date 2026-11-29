@@ -12,13 +12,14 @@
 **方法**：解析三个 barrel 得 109 个导出（contract 64 / utils 30 / types 15），再遍历 4086 个源文件、
 解析 439 处 `@walnut/*` import，按区域分类、还原 23 处别名导入、标记 128 处纯类型导入（29.2%）。
 
-| 包 | 双端 | 仅前端 | 仅后端 | 死导出 | 运行时值双端率 | 判定 |
-|----|-----:|------:|------:|------:|------:|------|
-| @walnut/contract | 34 (53.1%) | 5 | 22 | 3 | **25/32 = 78.1%** | 弱正资产 |
-| @walnut/utils | 5 (16.7%) | 20 | 1 | 4 | **3/22 = 13.6%** | **负资产** |
-| @walnut/types | 0 | 12 | 0 | 3 | —（后端 0 消费） | **负资产** |
+| 包               |       双端 | 仅前端 | 仅后端 | 死导出 |    运行时值双端率 | 判定       |
+| ---------------- | ---------: | -----: | -----: | -----: | ----------------: | ---------- |
+| @walnut/contract | 34 (53.1%) |      5 |     22 |      3 | **25/32 = 78.1%** | 弱正资产   |
+| @walnut/utils    |  5 (16.7%) |     20 |      1 |      4 |  **3/22 = 13.6%** | **负资产** |
+| @walnut/types    |          0 |     12 |      0 |      3 |  —（后端 0 消费） | **负资产** |
 
 关键结论：
+
 - `@walnut/utils` 实质是**浏览器密码学工具包**：16/22 运行时值只有前端消费；后端只用 3 个源文件
   （sign-raw + object-paths），base64 全走 Node `Buffer`（11 处零复用）
 - `@walnut/types` 后端 **0 文件**消费，description 却写「consumed by both frontend and backend」
@@ -35,6 +36,7 @@
 
 **先纠正前提**：任务清单里的「大量 `_id` 命中」是宽匹配假阳性（`_id\b` 会命中 `user_id` 这类**正确**的
 snake_case 外键，3212 处 / 190 文件）。按 token 边界精确统计：
+
 - apps/server 源码 **31 处 / 25 文件，全是注释**
 - apps/admin **27 处 / 6 文件，26 处在 views/demo 假数据**
 - apps/server 测试 **1 处**
@@ -46,6 +48,7 @@ unique 索引实体 25 = migration 25（**0 处只写 entity 不写 migration**�
 5 处 populate → 相关子查询/JOIN、`$group` → CTE 全部参数化，6 处手写 SQL 全 `query(sql, params)`，无注入面。
 
 **但 list 入参仍是 Mongo `find(filter)` 的直系后代**：
+
 1. **P1** 三槽位 `required: false` ⇒ 验证器只 push `Allow()`，不下钻
    （`object.validator.ts:26-28`）⇒ `sortOnlyIn` 白名单、`pageSize max:9999`、字段级 uuid/number 校验
    **全部只存在于 swagger**。`list.dto.ts:51-55` 自己写明了这个缺口
@@ -91,12 +94,12 @@ unique 索引实体 25 = migration 25（**0 处只写 entity 不写 migration**�
 
 **度量口径**：**250 个导出 / 123 个被外部真实消费（49%）/ 20 仅包内 / 107 死**。
 
-| 包 | 行数 | 消费率 | 判定 |
-|----|-----:|------:|------|
+| 包        |   行数 |  消费率 | 判定                                          |
+| --------- | -----: | ------: | --------------------------------------------- |
 | api-types | 15,912 | **81%** | 保留 —— 但它是 **codegen 产物**，不是「抽离」 |
-| client | 2,051 | 44% | 保留并收缩（桶 54 条全死） |
-| http | 725 | 23% | 保留并收口（机制层切得对） |
-| ui | 88 | 25% | **删除 / 冻结**（决策取删除） |
+| client    |  2,051 |     44% | 保留并收缩（桶 54 条全死）                    |
+| http      |    725 |     23% | 保留并收口（机制层切得对）                    |
+| ui        |     88 |     25% | **删除 / 冻结**（决策取删除）                 |
 
 - **三个桶入口消费量 = 0**：202 条导入里 78 条是 `@walnut/api-types` 裸包名，124 条全是深层子路径；
   `@walnut/client`(54) / `http`(15) / `ui`(6) 的裸包名导入**一条都没有** ⇒ 75 个桶导出全死。
@@ -105,7 +108,7 @@ unique 索引实体 25 = migration 25（**0 处只写 entity 不写 migration**�
 - **http 与 client 不是「两套并存」**：机制在包（725 行）/ 策略在 admin（559 行），全仓仅 1 个 `AppAxios`、
   0 处 `axios.create`。真正并存的是**类型层**：分页类型 8 个 admin 文件直连 contract、2 个仍走 `http/types.ts` 包装
 - **client 消费率 44% 但耦合极少**：`@/` 别名 0 处、admin 类型引用 0 处、业务耦合只有 `mockListApi`(19 行)
-  + `_v: version` 死字段（写进用户存储格式、包内无人读）
+  - `_v: version` 死字段（写进用户存储格式、包内无人读）
 - **api-types 不是「抽离」是 codegen**：78 文件独占消费、81% 消费率、12 死导出。
   门禁硬发现：**CI 无 `ENV_KEYS` 时只打 notice 跳过**（`ci.yml:379-381`）⇒ fork PR 漂移可静默合入
 - 边界做对的范例：deep-ref / object-key 纯类型原语在 any、Vue 依赖层在 web 且 web→any 导入；
@@ -115,13 +118,14 @@ unique 索引实体 25 = migration 25（**0 处只写 entity 不写 migration**�
 
 ## 04 · server libs 与 apps 三包架构
 
-| 维度 | 实测 |
-|---|---|
-| 库数 | **34**（任务书 35 是错的） |
+| 维度 | 实测                                                                                                                              |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 库数 | **34**（任务书 35 是错的）                                                                                                        |
 | 分层 | ADR 0022 六层 ≡ `eslint.config.ts:9-18` ≡ 磁盘；1481 条 import **0 条向上层边**；唯一跨层例外 `exceptions→blpath` 是 ADR 明文放行 |
-| 循环 | madge 实跑 **1008 文件 0 环**（18 skipped 全是 `@walnut/contract|utils` 外部子路径）；但 madge **不在 prepush 门禁里** |
+| 循环 | madge 实跑 **1008 文件 0 环**（18 skipped 全是 `@walnut/contract                                                                  | utils` 外部子路径）；但 madge **不在 prepush 门禁里** |
 
 **P0 = 0 条**（架构线的三维都健康）。5 条 P1：
+
 1. **注册面成本**：加 1 个 lib 要手工改 **7 个面 / 9 个文件约 19 行**（tsconfig paths、3×nest filenames/projects、
    3×swcrc、3×tsconfig.app include、eslint 名单），靠 712 行 drift spec 兜底；三份 nest 配置 431/431/432 行只差 20 行
 2. `libs/cache` 住了 **8 个领域形状缓存**（cap/mfa/opaque/sign/verifyCode/device/permissions/appSettings）

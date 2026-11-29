@@ -19,14 +19,14 @@ dict / lang / locale 是三组互相独立的配置数据。
 
 ### 1.1 六个模块的职责
 
-| 模块 | 源码目录 | 职责 | 主表 |
-|---|---|---|---|
-| user | `libs/identity/src/user/`（HTTP 面 `modules/system/identity/`） | 用户行、角色绑定 junction、自助资料、角色/角色模式切换 | `sys_user` + `sys_user_role` |
-| role | `libs/system/src/role/` | 角色行、菜单授权 junction、权限链路的角色侧入口 | `sys_role` + `sys_role_menu` |
-| menu | `libs/system/src/menu/` | 菜单/路由/元素权限行，meta 拍平列，权限串来源 | `sys_menu` |
-| dict | `libs/system/src/dict/` | 字典类型与字典数据（枚举值、标签 i18n key） | `sys_dict_type` + `sys_dict_data` |
-| lang | `libs/system/src/lang/` | 语言条目（`en_US` / `zh_CN` 等）与公开语言列表 | `sys_lang` |
-| locale | `libs/system/src/locale/` | 某语言下 `key → value` 的翻译行与消息聚合 | `sys_locale` |
+| 模块   | 源码目录                                                        | 职责                                                   | 主表                              |
+| ------ | --------------------------------------------------------------- | ------------------------------------------------------ | --------------------------------- |
+| user   | `libs/identity/src/user/`（HTTP 面 `modules/system/identity/`） | 用户行、角色绑定 junction、自助资料、角色/角色模式切换 | `sys_user` + `sys_user_role`      |
+| role   | `libs/system/src/role/`                                         | 角色行、菜单授权 junction、权限链路的角色侧入口        | `sys_role` + `sys_role_menu`      |
+| menu   | `libs/system/src/menu/`                                         | 菜单/路由/元素权限行，meta 拍平列，权限串来源          | `sys_menu`                        |
+| dict   | `libs/system/src/dict/`                                         | 字典类型与字典数据（枚举值、标签 i18n key）            | `sys_dict_type` + `sys_dict_data` |
+| lang   | `libs/system/src/lang/`                                         | 语言条目（`en_US` / `zh_CN` 等）与公开语言列表         | `sys_lang`                        |
+| locale | `libs/system/src/locale/`                                       | 某语言下 `key → value` 的翻译行与消息聚合              | `sys_locale`                      |
 
 所有表都带公共列 `id`（uuid）/ `created_at` / `updated_at`。删除统一走
 「写 `sys_deleted` 快照（content 为 jsonb 原行）+ 硬删原行」的软删语义，实现见
@@ -46,17 +46,17 @@ sys_lang      1 ── N sys_locale              （FK ON DELETE CASCADE；UNIQU
 
 关键列与约束（详见 phase2 §4.1 ~ §4.7）：
 
-| 表 | 关键列 / 约束 |
-|---|---|
-| sys_user | `user_name` 部分唯一（`WHERE user_name IS NOT NULL`）；`role_mode` CHECK IN (`switchable`,`combinable`)；`current_role_id` 可空；`status` / `mfa_setup` |
-| sys_user_role | PK `(user_id, role_id)`；双 FK CASCADE；`idx_role_id` 供角色反查用户数 |
-| sys_role | `role_name` UNIQUE；`status`；`sort_order` |
-| sys_role_menu | PK `(role_id, menu_id)`；双 FK CASCADE；`idx_menu_id` |
-| sys_menu | `pid` 自引用 FK **RESTRICT**（根节点 pid=NULL）；`name` 部分唯一；19 个 meta 字段拍平为列（`sort_order` / `is_show` 等，phase2 Q1 定案） |
-| sys_dict_type | `type` UNIQUE；`name` 是 i18n key |
-| sys_dict_data | `type_id` FK CASCADE；`label` 是 i18n key；`tag_type` CHECK 枚举 |
-| sys_lang | `lang` UNIQUE（取值域 = `@walnut/contract` 的 `Locale`） |
-| sys_locale | `value` 可空（NULL = 未翻译）；`uq_locale_lang_key (lang_id, key)`；`key` 另有 B-tree + pg_trgm GIN 索引 |
+| 表            | 关键列 / 约束                                                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| sys_user      | `user_name` 部分唯一（`WHERE user_name IS NOT NULL`）；`role_mode` CHECK IN (`switchable`,`combinable`)；`current_role_id` 可空；`status` / `mfa_setup` |
+| sys_user_role | PK `(user_id, role_id)`；双 FK CASCADE；`idx_role_id` 供角色反查用户数                                                                                  |
+| sys_role      | `role_name` UNIQUE；`status`；`sort_order`                                                                                                              |
+| sys_role_menu | PK `(role_id, menu_id)`；双 FK CASCADE；`idx_menu_id`                                                                                                   |
+| sys_menu      | `pid` 自引用 FK **RESTRICT**（根节点 pid=NULL）；`name` 部分唯一；19 个 meta 字段拍平为列（`sort_order` / `is_show` 等，phase2 Q1 定案）                |
+| sys_dict_type | `type` UNIQUE；`name` 是 i18n key                                                                                                                       |
+| sys_dict_data | `type_id` FK CASCADE；`label` 是 i18n key；`tag_type` CHECK 枚举                                                                                        |
+| sys_lang      | `lang` UNIQUE（取值域 = `@walnut/contract` 的 `Locale`）                                                                                                |
+| sys_locale    | `value` 可空（NULL = 未翻译）；`uq_locale_lang_key (lang_id, key)`；`key` 另有 B-tree + pg_trgm GIN 索引                                                |
 
 两张 junction 表没有独立主键之外的列，也没有软删快照：原行被硬删时 junction 由 FK
 CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
@@ -118,10 +118,10 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 
 `app.functional.role` 的形状是 `{ scope, globalValue, localKey, defaultRole }`：
 
-| scope | 取值 | 语义 |
-|---|---|---|
-| `global`（缺省） | 恒返回 `globalValue` | 用户行上的 `role_mode` 不参与权限计算 |
-| `local` | 读用户行 `roleMode`（`localKey`），缺失时回退 `globalValue` | SWITCH / COMBINE 由每个用户自己决定 |
+| scope            | 取值                                                        | 语义                                  |
+| ---------------- | ----------------------------------------------------------- | ------------------------------------- |
+| `global`（缺省） | 恒返回 `globalValue`                                        | 用户行上的 `role_mode` 不参与权限计算 |
+| `local`          | 读用户行 `roleMode`（`localKey`），缺失时回退 `globalValue` | SWITCH / COMBINE 由每个用户自己决定   |
 
 **零配置默认（P2-9 已修，2026-10-28）**：`app_setting` 无该行时，
 `appSettings.cache.ts` 的 `defaultFunctionalRole` 是
@@ -137,10 +137,10 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 
 ### 2.3 SWITCH 与 COMBINE
 
-| 模式 | 权限计算（`getCoreMenus`） | 登录态校验（`checkUserAndRoleStatus`） |
-|---|---|---|
+| 模式         | 权限计算（`getCoreMenus`）                                  | 登录态校验（`checkUserAndRoleStatus`）                                                                                                              |
+| ------------ | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `switchable` | 只取 `currentRole` 一个角色（且先按 junction 实际绑定过滤） | 当前角色必须在 `roles_list` 里且 `status=true`；找不到当前角色只记日志、不拦截（权限计算侧已由 P1-18 根修按 membership 过滤，脱钩行不会沿用旧角色） |
-| `combinable` | 取 `roleIds` 全部角色并集 | `roles_list` 非空且至少一个角色 `status=true` |
+| `combinable` | 取 `roleIds` 全部角色并集                                   | `roles_list` 非空且至少一个角色 `status=true`                                                                                                       |
 
 - `roleIds` / `roleNames` 顺序来自 `findByIds`（`WHERE id IN (...)`，**无 ORDER BY**），
   root/visitor 短路依赖 `roleNames[0]`，因此多角色用户是否命中短路取决于数据库返回顺序。
@@ -152,18 +152,18 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 
 ### 2.4 缓存失效的覆盖面
 
-| 事件 | `AUTH:PERMISSIONS` 是否变化 | 依据 |
-|---|---|---|
-| `GET /auth/permissions` | 覆盖写入（唯一写入口） | `menu.shared.service.ts getPermissions` |
-| `POST /auth/signout`（user-logout） | 删除本设备键 | `signout.service.ts clearDeviceCache` |
-| `user-kick-other` / `admin-kick` | 删除目标设备三键（会话 / 权限 / MFA） | P2-12 已修复 |
-| 角色 `update`（menus 整组替换 / status 翻转） | **删除该角色全部用户的键**（`sys_user_role` 反查 → `AUTH:PERMISSIONS:<user>:*`） | P2-16 已修复 |
-| 菜单 create | **不清**（新菜单未挂角色，既有权限串不变） | F3 收窄 |
-| 菜单 update | **仅 permission / status 真变化时全量清** | F3 收窄 |
-| 菜单 delete | **全量删除 `AUTH:PERMISSIONS:*`** | P2-16 已修复 |
-| 用户 `update`（roles 整组替换） | **删除该用户全部设备的键** | P1-18 已修复 |
-| `me/role/switch`、`me/roleMode/switch` | **不清**（AT payload 固化角色集，客户端需重新登录 + 重拉权限） | P2-16 维持登记 |
-| 自然过期 | TTL = AT 有效期秒数 | P1-15 已修复 |
+| 事件                                          | `AUTH:PERMISSIONS` 是否变化                                                      | 依据                                    |
+| --------------------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------- |
+| `GET /auth/permissions`                       | 覆盖写入（唯一写入口）                                                           | `menu.shared.service.ts getPermissions` |
+| `POST /auth/signout`（user-logout）           | 删除本设备键                                                                     | `signout.service.ts clearDeviceCache`   |
+| `user-kick-other` / `admin-kick`              | 删除目标设备三键（会话 / 权限 / MFA）                                            | P2-12 已修复                            |
+| 角色 `update`（menus 整组替换 / status 翻转） | **删除该角色全部用户的键**（`sys_user_role` 反查 → `AUTH:PERMISSIONS:<user>:*`） | P2-16 已修复                            |
+| 菜单 create                                   | **不清**（新菜单未挂角色，既有权限串不变）                                       | F3 收窄                                 |
+| 菜单 update                                   | **仅 permission / status 真变化时全量清**                                        | F3 收窄                                 |
+| 菜单 delete                                   | **全量删除 `AUTH:PERMISSIONS:*`**                                                | P2-16 已修复                            |
+| 用户 `update`（roles 整组替换）               | **删除该用户全部设备的键**                                                       | P1-18 已修复                            |
+| `me/role/switch`、`me/roleMode/switch`        | **不清**（AT payload 固化角色集，客户端需重新登录 + 重拉权限）                   | P2-16 维持登记                          |
+| 自然过期                                      | TTL = AT 有效期秒数                                                              | P1-15 已修复                            |
 
 写在前面：P2-16 / P1-18 修复后，「撤销一个权限」有了服务端主动通道 —— 角色授权、角色
 状态、菜单、用户角色集变更都会在事务提交后删对应缓存；客户端下一次受保护请求会因缓存
@@ -240,13 +240,13 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 
 ### 3.5 自助资料与角色切换
 
-| 端点 | 行为 |
-|---|---|
-| `GET /system/user/me/profile` | 当前用户行 + `roles_list` |
-| `PUT /system/user/me/profile` | 白名单 `userName` / `nickName` 必填，`avatar` / `description` / `gender` 可选；持久化到用户行 |
-| `GET /system/user/me/security-tab2` | TOTP / WebAuthn 两通道的 `{ status, verified }` 形状（端点自带 `TODO should remove`） |
-| `PATCH /system/user/me/role/switch/:roleId` | 行值 `role_mode` 必须为 switchable，否则 40000（P2-19）；`roleId` 必须在用户 junction 中；写 `current_role_id` |
-| `PATCH /system/user/me/roleMode/switch/:roleMode` | 枚举管道只收 `switchable` / `combinable`；写 `sys_user.role_mode` |
+| 端点                                              | 行为                                                                                                           |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /system/user/me/profile`                     | 当前用户行 + `roles_list`                                                                                      |
+| `PUT /system/user/me/profile`                     | 白名单 `userName` / `nickName` 必填，`avatar` / `description` / `gender` 可选；持久化到用户行                  |
+| `GET /system/user/me/security-tab2`               | TOTP / WebAuthn 两通道的 `{ status, verified }` 形状（端点自带 `TODO should remove`）                          |
+| `PATCH /system/user/me/role/switch/:roleId`       | 行值 `role_mode` 必须为 switchable，否则 40000（P2-19）；`roleId` 必须在用户 junction 中；写 `current_role_id` |
+| `PATCH /system/user/me/roleMode/switch/:roleMode` | 枚举管道只收 `switchable` / `combinable`；写 `sys_user.role_mode`                                              |
 
 两个 switch 端点都只改库，不回发新 AT；前端需按响应注释重新获取访问令牌并重拉权限。
 
@@ -278,16 +278,17 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 ### 4.1 表形态与 meta 拍平
 
 `sys_menu` 是 29 列：基础列（`pid` / `type` / `path` / `name` / `component` / `title` / `icon`）
-+ 19 个 meta 拍平列。`meta` 不再以子文档存库（phase2 Q1 定案：`meta.status` 是角色
-populate 的过滤条件、`meta.order` 是排序键，拍平才能进约束与索引）。
+
+- 19 个 meta 拍平列。`meta` 不再以子文档存库（phase2 Q1 定案：`meta.status` 是角色
+  populate 的过滤条件、`meta.order` 是排序键，拍平才能进约束与索引）。
 
 出入参的转换在 `libs/system/src/menu/dto/menu.dto.ts`：
 
-| 方向 | 函数 | 语义 |
-|---|---|---|
-| 入参 | `flattenSysMenuMeta(dto)` | `meta` 整体缺省（null / undefined）→ 不产生任何 meta 列（DB 默认值兜底）；`meta` 给了 → 19 列全量产出，未给的键回填 `SysMenuEntity` 列默认值（`??`：显式 null 也算未给） |
-| 出参 | `assembleSysMenuMeta(row)` | 19 列 → `meta` 对象；源缺键时回填同一份 entity 列默认值 |
-| 出参 | `assembleSysMenu(entity)` | 原行浅拷贝 + 组装后的 `meta`，供 `plainToInstance` 按名拷贝 |
+| 方向 | 函数                       | 语义                                                                                                                                                                     |
+| ---- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 入参 | `flattenSysMenuMeta(dto)`  | `meta` 整体缺省（null / undefined）→ 不产生任何 meta 列（DB 默认值兜底）；`meta` 给了 → 19 列全量产出，未给的键回填 `SysMenuEntity` 列默认值（`??`：显式 null 也算未给） |
+| 出参 | `assembleSysMenuMeta(row)` | 19 列 → `meta` 对象；源缺键时回填同一份 entity 列默认值                                                                                                                  |
+| 出参 | `assembleSysMenu(entity)`  | 原行浅拷贝 + 组装后的 `meta`，供 `plainToInstance` 按名拷贝                                                                                                              |
 
 默认值的单一数据源是 `SysMenuEntity` 的 `@Column({ default })` 元数据，模块加载期解析一次；
 DTO 装饰器的 `default` 只服务 Swagger 展示。`meta` 的部分给 出按「整体替换 + 默认值回填」处理，
@@ -301,11 +302,11 @@ DTO 装饰器的 `default` 只服务 Swagger 展示。`meta` 的部分给 出按
 
 ### 4.2 树
 
-| 端点 / 消费方 | 形态 |
-|---|---|
-| `GET /system/menu/tree` | `{ fullTree, treeWithoutTypeElement, menuActiveNamesOptions }`：`fullTree` = 全部菜单建树后**全部根节点的 children 按根序拼接**（根自身不返回；单根部署即首根 children，P3-18）；`treeWithoutTypeElement` 是同一棵全根树**递归**过滤掉 `type=element`（2026-11-26 F1：命中的 catalog/menu 不豁免子孙；未命中但有命中后代的节点保留为祖先路径；实现是 `@walnut-server/utils` 的递归 `filterTree`）；`menuActiveNamesOptions` 是 `type=menu` 行的 `{ name, title }` |
-| `GET /auth/permissions` 的 `permissionMenuTree` | 当前用户可见菜单建树后**全部根节点的 children 拼接**（单根部署 = 首根 children；P3-18）；`formatTree` 给非 CATALOG 节点补空 `children` |
-| `permissionRouteTree` | 同上但输出 Vue 路由结构（`children` 为空时 omit）；`meta` 合并 `title/type/icon` 到顶层字段 |
+| 端点 / 消费方                                   | 形态                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /system/menu/tree`                         | `{ fullTree, treeWithoutTypeElement, menuActiveNamesOptions }`：`fullTree` = 全部菜单建树后**全部根节点的 children 按根序拼接**（根自身不返回；单根部署即首根 children，P3-18）；`treeWithoutTypeElement` 是同一棵全根树**递归**过滤掉 `type=element`（2026-11-26 F1：命中的 catalog/menu 不豁免子孙；未命中但有命中后代的节点保留为祖先路径；实现是 `@walnut-server/utils` 的递归 `filterTree`）；`menuActiveNamesOptions` 是 `type=menu` 行的 `{ name, title }` |
+| `GET /auth/permissions` 的 `permissionMenuTree` | 当前用户可见菜单建树后**全部根节点的 children 拼接**（单根部署 = 首根 children；P3-18）；`formatTree` 给非 CATALOG 节点补空 `children`                                                                                                                                                                                                                                                                                                                            |
+| `permissionRouteTree`                           | 同上但输出 Vue 路由结构（`children` 为空时 omit）；`meta` 合并 `title/type/icon` 到顶层字段                                                                                                                                                                                                                                                                                                                                                                       |
 
 建树是「单次全量查询 + 内存 `arrToTree`」，不逐层懒加载。空表时回 `[]`，
 `indexMenuName` 回 `''`（P1-8 已修）。多根部署不再截断（P3-18 已修：
@@ -348,11 +349,11 @@ const shouldReplace = menus !== undefined
 
 ### 5.3 root 守卫
 
-| 端点 | 判据 | 结果 |
-|---|---|---|
-| create | `dto.roleName === 'root' \|\| 'developer'` | 40000 |
-| update | `dto.roleName === 'root'`，或按 id 读出的行 `roleName === 'root'` | 40000 |
-| update | 按 id 查无行 | 交给 repo 抛 40401（不在服务层拦） |
+| 端点   | 判据                                                              | 结果                               |
+| ------ | ----------------------------------------------------------------- | ---------------------------------- |
+| create | `dto.roleName === 'root' \|\| 'developer'`                        | 40000                              |
+| update | `dto.roleName === 'root'`，或按 id 读出的行 `roleName === 'root'` | 40000                              |
+| update | 按 id 查无行                                                      | 交给 repo 抛 40401（不在服务层拦） |
 
 root 角色的识别不再依赖固定 ObjectId：PG 侧是按 ETL 规则派生的 v5 uuid，服务层改用
 「root 角色名全库唯一」这一判据。safe role id 常量（root / developer 的 v5 uuid）用于
@@ -477,72 +478,72 @@ P2-23 起 dictData 的恢复器按 `label` 重放被级联软删的 locale 快�
 
 ### 8.1 user
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| POST `/system/user` | 全链 | `system:user:create` | `{ userName, status, roles }` → 用户行 + `roles` |
-| GET `/system/user/:id` | 全链 | `system:user:read` | — → 用户行 + `roles` / `roles_list` / `roles_count` |
-| PUT `/system/user/:id` | 全链 | `system:user:update` | `{ userName, status, roles }` → 用户行 |
-| DELETE `/system/user/:id` | 全链 + `@WalnutTx()` | `system:user:delete` | — → 快照行；拒自己 / safe user |
-| POST `/system/user/list` | 全链 | `system:user:list` | list DTO → 裁剪行 + `roles_count` |
-| GET `/system/user/me/profile` | 全链 | 无 | — → 当前用户行 + `roles_list` |
-| PUT `/system/user/me/profile` | 全链 | `system:user:updateProfile` | `{ userName, nickName, avatar?, description?, gender? }` → 用户行 |
-| GET `/system/user/me/security-tab2` | 全链 + `@WalnutTx()` | 无 | — → `{ totp: { status, verified }, webauthn: { status, verified } }` |
-| PATCH `/system/user/me/role/switch/:roleId` | 全链 | 无 | — → `true`（effective 非 switchable → 40000） |
-| PATCH `/system/user/me/roleMode/switch/:roleMode` | 全链 | 无 | 枚举 `switchable/combinable` → `true` |
+| 方法 / 路径                                       | 守卫链               | 权限点                      | 请求 → 响应                                                          |
+| ------------------------------------------------- | -------------------- | --------------------------- | -------------------------------------------------------------------- |
+| POST `/system/user`                               | 全链                 | `system:user:create`        | `{ userName, status, roles }` → 用户行 + `roles`                     |
+| GET `/system/user/:id`                            | 全链                 | `system:user:read`          | — → 用户行 + `roles` / `roles_list` / `roles_count`                  |
+| PUT `/system/user/:id`                            | 全链                 | `system:user:update`        | `{ userName, status, roles }` → 用户行                               |
+| DELETE `/system/user/:id`                         | 全链 + `@WalnutTx()` | `system:user:delete`        | — → 快照行；拒自己 / safe user                                       |
+| POST `/system/user/list`                          | 全链                 | `system:user:list`          | list DTO → 裁剪行 + `roles_count`                                    |
+| GET `/system/user/me/profile`                     | 全链                 | 无                          | — → 当前用户行 + `roles_list`                                        |
+| PUT `/system/user/me/profile`                     | 全链                 | `system:user:updateProfile` | `{ userName, nickName, avatar?, description?, gender? }` → 用户行    |
+| GET `/system/user/me/security-tab2`               | 全链 + `@WalnutTx()` | 无                          | — → `{ totp: { status, verified }, webauthn: { status, verified } }` |
+| PATCH `/system/user/me/role/switch/:roleId`       | 全链                 | 无                          | — → `true`（effective 非 switchable → 40000）                        |
+| PATCH `/system/user/me/roleMode/switch/:roleMode` | 全链                 | 无                          | 枚举 `switchable/combinable` → `true`                                |
 
 ### 8.2 role
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| POST `/system/role` | 全链 + `@WalnutTx()` | `system:role:create` | `{ roleName, description, order, status, menus? }` → 角色行 + `menus` |
-| GET `/system/role/:id` | 全链 | `system:role:read` | — → 角色行 + `menus` + `usersCount` |
-| PUT `/system/role/:id` | 全链 + `@WalnutTx()` | `system:role:update` | 同上 → 角色行（`menus` 三态见 §5.2） |
-| POST `/system/role/list` | 全链 | `system:role:list` | list DTO → 行 + `usersCount` |
+| 方法 / 路径              | 守卫链               | 权限点               | 请求 → 响应                                                           |
+| ------------------------ | -------------------- | -------------------- | --------------------------------------------------------------------- |
+| POST `/system/role`      | 全链 + `@WalnutTx()` | `system:role:create` | `{ roleName, description, order, status, menus? }` → 角色行 + `menus` |
+| GET `/system/role/:id`   | 全链                 | `system:role:read`   | — → 角色行 + `menus` + `usersCount`                                   |
+| PUT `/system/role/:id`   | 全链 + `@WalnutTx()` | `system:role:update` | 同上 → 角色行（`menus` 三态见 §5.2）                                  |
+| POST `/system/role/list` | 全链                 | `system:role:list`   | list DTO → 行 + `usersCount`                                          |
 
 ### 8.3 menu
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| GET `/system/menu/tree` | 全链 + **VisitorDeny**（P2-20） | **无权限点**；visitor → 40105 | — → `{ fullTree, treeWithoutTypeElement, menuActiveNamesOptions }` |
-| POST `/system/menu` | 全链 | `system:menu:create` | `{ type, pid?, path?, name?, component?, title?, icon?, meta? }` → 菜单行（meta 组装） |
-| GET `/system/menu/:id` | 全链 | `system:menu:read` | — → 菜单行（meta 组装） |
-| PUT `/system/menu/:id` | 全链 | `system:menu:update` | 同 create 全可选 + **真 PATCH**（未给顶层列不写 NULL；显式 null = 清空；meta 给了整体替换）→ 菜单行 |
-| DELETE `/system/menu/:id?_cascade=` | 全链 + `@WalnutTx()` | `system:menu:delete` | query 0/1 → 快照行 |
-| POST `/system/menu/list` | 全链 | `system:menu:list` | list DTO → 菜单行 + meta |
+| 方法 / 路径                         | 守卫链                          | 权限点                        | 请求 → 响应                                                                                         |
+| ----------------------------------- | ------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------- |
+| GET `/system/menu/tree`             | 全链 + **VisitorDeny**（P2-20） | **无权限点**；visitor → 40105 | — → `{ fullTree, treeWithoutTypeElement, menuActiveNamesOptions }`                                  |
+| POST `/system/menu`                 | 全链                            | `system:menu:create`          | `{ type, pid?, path?, name?, component?, title?, icon?, meta? }` → 菜单行（meta 组装）              |
+| GET `/system/menu/:id`              | 全链                            | `system:menu:read`            | — → 菜单行（meta 组装）                                                                             |
+| PUT `/system/menu/:id`              | 全链                            | `system:menu:update`          | 同 create 全可选 + **真 PATCH**（未给顶层列不写 NULL；显式 null = 清空；meta 给了整体替换）→ 菜单行 |
+| DELETE `/system/menu/:id?_cascade=` | 全链 + `@WalnutTx()`            | `system:menu:delete`          | query 0/1 → 快照行                                                                                  |
+| POST `/system/menu/list`            | 全链                            | `system:menu:list`            | list DTO → 菜单行 + meta                                                                            |
 
 ### 8.4 dict
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| GET `/system/dict/type/s?types=` | 全链 | **无**（登录即可读，P2-20 登记豁免） | query 数组 → `[{ type, name, dictData }]`（只回启用行/启用 data） |
-| POST `/system/dict/type` | 全链 | `system:dict:type:create` | `{ type, name, status, description? }` → type 行 |
-| GET `/system/dict/type/:id` | 全链 | `system:dict:type:read` | — → type 行 |
-| PUT `/system/dict/type/:id` | 全链 | `system:dict:type:update` | 同 create → type 行 |
-| DELETE `/system/dict/type/:id` | 全链 + `@WalnutTx()` | `system:dict:type:delete` | — → 快照行（级联软删 data） |
-| POST `/system/dict/type/list` | 全链 | `system:dict:type:list` | list DTO → 行 + `dictDataCount` |
-| POST `/system/dict/data` | 全链 | `system:dict:data:create` | `{ typeId, label, value, tagType, order, status, description? }` → data 行 |
-| GET `/system/dict/data/:id` | 全链 | `system:dict:data:read` | — → data 行 |
-| PUT `/system/dict/data/:id` | 全链 | `system:dict:data:update` | 字段全量必填（漏 `tagType` → 40099） |
-| DELETE `/system/dict/data/:id` | 全链 + `@WalnutTx()` | `system:dict:data:delete` | — → 快照行 + 级联软删 locale |
-| DELETE `/system/dict/data/deleteMany/:ids` | 全链 + `@WalnutTx()` | `system:dict:data:deleteMany` | 逐行同单删 → 快照行数组 |
-| POST `/system/dict/data/list` | 全链 | `system:dict:data:list` | list DTO → data 行 |
+| 方法 / 路径                                | 守卫链               | 权限点                               | 请求 → 响应                                                                |
+| ------------------------------------------ | -------------------- | ------------------------------------ | -------------------------------------------------------------------------- |
+| GET `/system/dict/type/s?types=`           | 全链                 | **无**（登录即可读，P2-20 登记豁免） | query 数组 → `[{ type, name, dictData }]`（只回启用行/启用 data）          |
+| POST `/system/dict/type`                   | 全链                 | `system:dict:type:create`            | `{ type, name, status, description? }` → type 行                           |
+| GET `/system/dict/type/:id`                | 全链                 | `system:dict:type:read`              | — → type 行                                                                |
+| PUT `/system/dict/type/:id`                | 全链                 | `system:dict:type:update`            | 同 create → type 行                                                        |
+| DELETE `/system/dict/type/:id`             | 全链 + `@WalnutTx()` | `system:dict:type:delete`            | — → 快照行（级联软删 data）                                                |
+| POST `/system/dict/type/list`              | 全链                 | `system:dict:type:list`              | list DTO → 行 + `dictDataCount`                                            |
+| POST `/system/dict/data`                   | 全链                 | `system:dict:data:create`            | `{ typeId, label, value, tagType, order, status, description? }` → data 行 |
+| GET `/system/dict/data/:id`                | 全链                 | `system:dict:data:read`              | — → data 行                                                                |
+| PUT `/system/dict/data/:id`                | 全链                 | `system:dict:data:update`            | 字段全量必填（漏 `tagType` → 40099）                                       |
+| DELETE `/system/dict/data/:id`             | 全链 + `@WalnutTx()` | `system:dict:data:delete`            | — → 快照行 + 级联软删 locale                                               |
+| DELETE `/system/dict/data/deleteMany/:ids` | 全链 + `@WalnutTx()` | `system:dict:data:deleteMany`        | 逐行同单删 → 快照行数组                                                    |
+| POST `/system/dict/data/list`              | 全链                 | `system:dict:data:list`              | list DTO → data 行                                                         |
 
 ### 8.5 lang / locale
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| POST `/system/lang` | 全链 | `system:lang:create` | `{ lang, description, order, status }` → lang 行；after-commit 失效 `SYS_LANG_LIST_PUBLIC` 并重算 `SYS_LANG_ID_LIST` / `SYS_LOCALE_MESSAGES`（P2-17） |
-| GET `/system/lang/:id` | 全链 | `system:lang:read` | — → lang 行 + locale 计数 |
-| PUT `/system/lang/:id` | 全链 | `system:lang:update` | 同 create → lang 行；同款缓存重算，`lang` 代号变更时额外清旧代号 messages 键（P2-17） |
-| POST `/system/lang/list` | 全链 | `system:lang:list` | list DTO → 行 + locale 计数 + `process` |
-| GET `/system/lang/list/public` | Lock/Sign/Jwt/Cap/Device Free + 响应缓存 | 无 | — → `[{ order, lang, description }]` |
-| GET `/system/locale/message/:locale?cache=` | Lock/Sign/Jwt/Cap/Device/Ip Free | 无 | `cache` 缺省 1 → `{ key: value }`；未知语言回退 `en_US` |
-| POST `/system/locale` | 全链 + `@WalnutTx()` | `system:locale:create` | 映射 body `{ key, <langId>: value }` → locale 行数组；刷新消息缓存 |
-| GET `/system/locale/:key` | 全链 | `system:locale:read` | — → `{ <langId>: value, key }` |
-| PUT `/system/locale/:id` | 全链 + `@WalnutTx()` | `system:locale:update` | 映射 body `{ key, oldKey?, <langId>: value }` → 行数组；刷新消息缓存 |
-| DELETE `/system/locale/:key` | 全链 + `@WalnutTx()` | `system:locale:delete` | — → 快照行数组；刷新消息缓存 |
-| DELETE `/system/locale/deleteMany/:keys` | 全链 + `@WalnutTx()` | `system:locale:deleteMany` | 逐键软删 → 快照行数组；刷新消息缓存 |
-| POST `/system/locale/list` | 全链 | `system:locale:list` | list DTO → 按 key 分组的翻译行 + 进度字段 |
+| 方法 / 路径                                 | 守卫链                                   | 权限点                     | 请求 → 响应                                                                                                                                           |
+| ------------------------------------------- | ---------------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST `/system/lang`                         | 全链                                     | `system:lang:create`       | `{ lang, description, order, status }` → lang 行；after-commit 失效 `SYS_LANG_LIST_PUBLIC` 并重算 `SYS_LANG_ID_LIST` / `SYS_LOCALE_MESSAGES`（P2-17） |
+| GET `/system/lang/:id`                      | 全链                                     | `system:lang:read`         | — → lang 行 + locale 计数                                                                                                                             |
+| PUT `/system/lang/:id`                      | 全链                                     | `system:lang:update`       | 同 create → lang 行；同款缓存重算，`lang` 代号变更时额外清旧代号 messages 键（P2-17）                                                                 |
+| POST `/system/lang/list`                    | 全链                                     | `system:lang:list`         | list DTO → 行 + locale 计数 + `process`                                                                                                               |
+| GET `/system/lang/list/public`              | Lock/Sign/Jwt/Cap/Device Free + 响应缓存 | 无                         | — → `[{ order, lang, description }]`                                                                                                                  |
+| GET `/system/locale/message/:locale?cache=` | Lock/Sign/Jwt/Cap/Device/Ip Free         | 无                         | `cache` 缺省 1 → `{ key: value }`；未知语言回退 `en_US`                                                                                               |
+| POST `/system/locale`                       | 全链 + `@WalnutTx()`                     | `system:locale:create`     | 映射 body `{ key, <langId>: value }` → locale 行数组；刷新消息缓存                                                                                    |
+| GET `/system/locale/:key`                   | 全链                                     | `system:locale:read`       | — → `{ <langId>: value, key }`                                                                                                                        |
+| PUT `/system/locale/:id`                    | 全链 + `@WalnutTx()`                     | `system:locale:update`     | 映射 body `{ key, oldKey?, <langId>: value }` → 行数组；刷新消息缓存                                                                                  |
+| DELETE `/system/locale/:key`                | 全链 + `@WalnutTx()`                     | `system:locale:delete`     | — → 快照行数组；刷新消息缓存                                                                                                                          |
+| DELETE `/system/locale/deleteMany/:keys`    | 全链 + `@WalnutTx()`                     | `system:locale:deleteMany` | 逐键软删 → 快照行数组；刷新消息缓存                                                                                                                   |
+| POST `/system/locale/list`                  | 全链                                     | `system:locale:list`       | list DTO → 按 key 分组的翻译行 + 进度字段                                                                                                             |
 
 ## 9. 已知行为注记
 

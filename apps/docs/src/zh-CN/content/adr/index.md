@@ -18,21 +18,25 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 **Date:** YYYY-MM-DD
 **Status:** Accepted
 
-## Context          ← 必需
-## Decision …       ← 必需，至少一个（多决策写成 `## Decision 1: …`）
-## Alternatives considered   ← 必需，恰好一个，排在第一个 `## Decision` 之后
-## Consequences     ← 必需
-## Related          ← 可选
+## Context ← 必需
+
+## Decision … ← 必需，至少一个（多决策写成 `## Decision 1: …`）
+
+## Alternatives considered ← 必需，恰好一个，排在第一个 `## Decision` 之后
+
+## Consequences ← 必需
+
+## Related ← 可选
 ```
 
 ### `**Status:**` 只有四种取值
 
-| 取值 | 含义 |
-|------|------|
-| `Proposed` | 提出来了，还没定 |
-| `Accepted` | 决策**在生效**（不是「代码写完了」—— 实现进度属于正文） |
-| `Rejected` | 讨论过、明确否决了。**否决也要留痕**，这是本枚举存在的首要理由 |
-| `Superseded by ADR-NNNN` | 被后来的某篇取代；`NNNN` 必须真实存在 |
+| 取值                     | 含义                                                           |
+| ------------------------ | -------------------------------------------------------------- |
+| `Proposed`               | 提出来了，还没定                                               |
+| `Accepted`               | 决策**在生效**（不是「代码写完了」—— 实现进度属于正文）        |
+| `Rejected`               | 讨论过、明确否决了。**否决也要留痕**，这是本枚举存在的首要理由 |
+| `Superseded by ADR-NNNN` | 被后来的某篇取代；`NNNN` 必须真实存在                          |
 
 ⚠️ **`Implemented` / `In Progress` 不再合法** —— 它们把「决策算不算数」和「代码写完没有」混为一谈。
 真需要表达「部分落地」，写进 `## Implementation Progress` 或 `## Consequences`（[ADR 0017](./0017-package-reorganization.md)
@@ -61,40 +65,40 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 
 ## ADR 列表
 
-| ADR | 决策 | 状态 |
-|-----|------|------|
-| [0001](./0001-package-naming.md) | 包命名——诚实命名，不用 "shared" / "core" | Accepted |
-| [0002](./0002-dual-mode-consumption.md) | 双模式消费——`"source"` 给 Vite，CJS 构建给后端 | Accepted |
-| [0003](./0003-no-env-defaults.md) | 共享包不做环境变量默认值 | Accepted |
-| [0004](./0004-direct-contract-consumption.md) | 直接 import `@walnut/contract`，不加包装层 | Accepted |
-| [0005](./0005-jit-vs-build.md) | 前端 only 包 JIT（源码），共享包构建 CJS | Accepted |
-| [0006](./0006-runtime-api-separation.md) | 按运行时 API 依赖分层 | Accepted |
-| [0007](./0007-backend-libs-not-workspace.md) | 后端 libs 保留为 NestJS CLI 内部 monorepo | Accepted |
-| [0008](./0008-unified-versioning-separate-deploy.md) | 统一版本号，独立部署 | Accepted |
-| [0009](./0009-ci-quality-gates.md) | 三级质量门禁：commit → push → CI | Accepted |
-| [0010](./0010-no-ts-project-references.md) | 不用 TypeScript Project References | Accepted |
-| [0011](./0011-dependency-governance-release.md) | `catalogMode: strict`、pnpm 原生发版（单一 fixed 组）+ git-cliff | Accepted |
-| [0012](./0012-toolchain-divergence.md) | 前后端工具链分歧（tsconfig 独立、env 加载、hoisting、边界） | Accepted |
-| [0013](./0013-barrel-exports-policy.md) | Barrel export 策略——桶由「有没有真实消费者」决定（2026-11 修订），不用 `export *` | Accepted |
-| [0014](./0014-eslint-config-strategy.md) | ESLint 配置策略——共享 config 包 + 三预设 | Accepted |
-| [0015](./0015-testing-strategy.md) | 测试策略——Vitest 统一、co-located、分层覆盖率 | Accepted |
-| [0016](./0016-validation-strategy.md) | 验证策略——保持 class-validator，暂不迁移 Zod | Accepted |
-| [0017](./0017-package-reorganization.md) | Package 重组——多维标签 + 目录分组 + 新增包规划 | Accepted |
-| [0018](./0018-git-hooks-lefthook.md) | Git Hooks——lefthook 取代 simple-git-hooks | Accepted |
-| [0019](./0019-tsconfig-presets-and-no-mjs.md) | 共享 tsconfig 预设包与「无 `.mjs`」约束 | Accepted |
-| [0020](./0020-remove-unplugin-auto-import.md) | 移除 `unplugin-auto-import`，隐式全局改显式 import | Accepted |
-| [0021](./0021-postgresql-migration.md) | 数据库从 MongoDB 整体迁移到 PostgreSQL | Accepted |
-| [0022](./0022-backend-lib-layering-and-composition-roots.md) | 后端领域 lib 分层与组合根形态 | Accepted |
-| [0023](./0023-contract-uplift-and-route-parity-gates.md) | 契约上收与路由常量 parity 门禁 | Accepted |
-| [0024](./0024-health-probes-liveness-readiness-separation.md) | 健康探针 liveness / readiness 分离 | Accepted |
-| [0025](./0025-cron-single-instance-lock-and-bootstrap-ownership.md) | 定时任务单实例锁与 bootstrap 归属 | Accepted |
-| [0026](./0026-shared-sign-raw-across-frontend-and-backend.md) | 请求签名原文跨端统一 | Accepted |
-| [0027](./0027-data-scope-row-level-six-tier-and-rls.md) | 数据权限行级设计（六档 + PG RLS 双保险） | Accepted |
-| [0028](./0028-top-level-tooling-directory.md) | tooling 提升为顶层目录组 | Accepted |
-| [0029](./0029-command-table-and-entry.md) | 命令表与统一入口 | Accepted |
-| [0030](./0030-admin-build-config-as-tooling-package.md) | admin 构建配置抽出为 tooling 包 | Accepted |
-| [0031](./0031-rust-toolchain-migration.md) | 前端工具链 Rust 化：oxfmt / oxlint / tsdown / tsrs / TNB | Accepted |
-| [0032](./0032-backend-tsconfig-single-source-and-build-assertions.md) | 后端 tsconfig 单真源与产物断言 | Accepted |
+| ADR                                                                   | 决策                                                                              | 状态     |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------- |
+| [0001](./0001-package-naming.md)                                      | 包命名——诚实命名，不用 "shared" / "core"                                          | Accepted |
+| [0002](./0002-dual-mode-consumption.md)                               | 双模式消费——`"source"` 给 Vite，CJS 构建给后端                                    | Accepted |
+| [0003](./0003-no-env-defaults.md)                                     | 共享包不做环境变量默认值                                                          | Accepted |
+| [0004](./0004-direct-contract-consumption.md)                         | 直接 import `@walnut/contract`，不加包装层                                        | Accepted |
+| [0005](./0005-jit-vs-build.md)                                        | 前端 only 包 JIT（源码），共享包构建 CJS                                          | Accepted |
+| [0006](./0006-runtime-api-separation.md)                              | 按运行时 API 依赖分层                                                             | Accepted |
+| [0007](./0007-backend-libs-not-workspace.md)                          | 后端 libs 保留为 NestJS CLI 内部 monorepo                                         | Accepted |
+| [0008](./0008-unified-versioning-separate-deploy.md)                  | 统一版本号，独立部署                                                              | Accepted |
+| [0009](./0009-ci-quality-gates.md)                                    | 三级质量门禁：commit → push → CI                                                  | Accepted |
+| [0010](./0010-no-ts-project-references.md)                            | 不用 TypeScript Project References                                                | Accepted |
+| [0011](./0011-dependency-governance-release.md)                       | `catalogMode: strict`、pnpm 原生发版（单一 fixed 组）+ git-cliff                  | Accepted |
+| [0012](./0012-toolchain-divergence.md)                                | 前后端工具链分歧（tsconfig 独立、env 加载、hoisting、边界）                       | Accepted |
+| [0013](./0013-barrel-exports-policy.md)                               | Barrel export 策略——桶由「有没有真实消费者」决定（2026-11 修订），不用 `export *` | Accepted |
+| [0014](./0014-eslint-config-strategy.md)                              | ESLint 配置策略——共享 config 包 + 三预设                                          | Accepted |
+| [0015](./0015-testing-strategy.md)                                    | 测试策略——Vitest 统一、co-located、分层覆盖率                                     | Accepted |
+| [0016](./0016-validation-strategy.md)                                 | 验证策略——保持 class-validator，暂不迁移 Zod                                      | Accepted |
+| [0017](./0017-package-reorganization.md)                              | Package 重组——多维标签 + 目录分组 + 新增包规划                                    | Accepted |
+| [0018](./0018-git-hooks-lefthook.md)                                  | Git Hooks——lefthook 取代 simple-git-hooks                                         | Accepted |
+| [0019](./0019-tsconfig-presets-and-no-mjs.md)                         | 共享 tsconfig 预设包与「无 `.mjs`」约束                                           | Accepted |
+| [0020](./0020-remove-unplugin-auto-import.md)                         | 移除 `unplugin-auto-import`，隐式全局改显式 import                                | Accepted |
+| [0021](./0021-postgresql-migration.md)                                | 数据库从 MongoDB 整体迁移到 PostgreSQL                                            | Accepted |
+| [0022](./0022-backend-lib-layering-and-composition-roots.md)          | 后端领域 lib 分层与组合根形态                                                     | Accepted |
+| [0023](./0023-contract-uplift-and-route-parity-gates.md)              | 契约上收与路由常量 parity 门禁                                                    | Accepted |
+| [0024](./0024-health-probes-liveness-readiness-separation.md)         | 健康探针 liveness / readiness 分离                                                | Accepted |
+| [0025](./0025-cron-single-instance-lock-and-bootstrap-ownership.md)   | 定时任务单实例锁与 bootstrap 归属                                                 | Accepted |
+| [0026](./0026-shared-sign-raw-across-frontend-and-backend.md)         | 请求签名原文跨端统一                                                              | Accepted |
+| [0027](./0027-data-scope-row-level-six-tier-and-rls.md)               | 数据权限行级设计（六档 + PG RLS 双保险）                                          | Accepted |
+| [0028](./0028-top-level-tooling-directory.md)                         | tooling 提升为顶层目录组                                                          | Accepted |
+| [0029](./0029-command-table-and-entry.md)                             | 命令表与统一入口                                                                  | Accepted |
+| [0030](./0030-admin-build-config-as-tooling-package.md)               | admin 构建配置抽出为 tooling 包                                                   | Accepted |
+| [0031](./0031-rust-toolchain-migration.md)                            | 前端工具链 Rust 化：oxfmt / oxlint / tsdown / tsrs / TNB                          | Accepted |
+| [0032](./0032-backend-tsconfig-single-source-and-build-assertions.md) | 后端 tsconfig 单真源与产物断言                                                    | Accepted |
 
 > 已登记的 ADR 目前全部是 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被

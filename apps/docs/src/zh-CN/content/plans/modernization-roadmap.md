@@ -134,11 +134,11 @@ Swagger 缺口：@nestjs/swagger 仍无官方 zod→OpenAPI 一等支持——�
 
 ### 4.1 值得排期（Top 3，全部中等收益，无高优必须项）
 
-| # | 项 | 内容 | 成本 | 窗口性 |
-|---|---|---|---|---|
-| L1 | **de-Mongo 命名清理打包 PR**（✅ 已执行 2026-10-28） | `populated_*` 键名（两端同步，约 8 个 admin 文件 + 15 个测试文件 + 漂移守卫）；`correspondingMS` 顺路；`WalnutDBTransaction/Session` → `WalnutTx*`、`WalnutDBModelName` 族改名。**关键窗口：modelName 的值（'SysUserModel' 等）已写进 sys_deleted 快照行——趁本地存量为 0 现在改名最便宜，拖久成本上升**（执行记录：全族 `populated_*` 去 populate 前缀、`WalnutDBModelName`→`WalnutModelName` 且 24 值去 Model 后缀、`WalnutTx`/`WalnutTxSession`、`correspondingMS`→`durationMs` 列名不动） | M | ★ 时间窗口型 |
-| L2 | **listAggregate sort 收紧** | 各列表 DTO 的 sort 白名单收敛到有索引支撑的列集；高频模糊字段按需补 trgm GIN（全库仅 sys_locale.key 一个）。`{query,sort,page}` 契约本身不动（前端 table 组件长在上面） | S~M/实体 | 渐进型 |
-| L3 | **appSettings 读取小手术** | `getSetting` 每调用 `JSON.parse` 整对象且每请求都过 functional.guard——进程内 memo + 写后失效（复用现有 after-commit 钩子时序）；LISTEN/NOTIFY 多实例失效列可选后续 | S | 随时可做 |
+| #   | 项                                                   | 内容                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 成本     | 窗口性       |
+| --- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------ |
+| L1  | **de-Mongo 命名清理打包 PR**（✅ 已执行 2026-10-28） | `populated_*` 键名（两端同步，约 8 个 admin 文件 + 15 个测试文件 + 漂移守卫）；`correspondingMS` 顺路；`WalnutDBTransaction/Session` → `WalnutTx*`、`WalnutDBModelName` 族改名。**关键窗口：modelName 的值（'SysUserModel' 等）已写进 sys_deleted 快照行——趁本地存量为 0 现在改名最便宜，拖久成本上升**（执行记录：全族 `populated_*` 去 populate 前缀、`WalnutDBModelName`→`WalnutModelName` 且 24 值去 Model 后缀、`WalnutTx`/`WalnutTxSession`、`correspondingMS`→`durationMs` 列名不动） | M        | ★ 时间窗口型 |
+| L2  | **listAggregate sort 收紧**                          | 各列表 DTO 的 sort 白名单收敛到有索引支撑的列集；高频模糊字段按需补 trgm GIN（全库仅 sys_locale.key 一个）。`{query,sort,page}` 契约本身不动（前端 table 组件长在上面）                                                                                                                                                                                                                                                                                                                      | S~M/实体 | 渐进型       |
+| L3  | **appSettings 读取小手术**                           | `getSetting` 每调用 `JSON.parse` 整对象且每请求都过 functional.guard——进程内 memo + 写后失效（复用现有 after-commit 钩子时序）；LISTEN/NOTIFY 多实例失效列可选后续                                                                                                                                                                                                                                                                                                                           | S        | 随时可做     |
 
 ETL 工具链处置（2026-10-28 已落地，正名而非封存）：核实发现 etl-map/uuid5 是 seed-pg/
 export-pg 的**活依赖**（同一映射层），「封存」不成立；已正名——`etl-map.ts → seed-map.ts`
@@ -153,17 +153,17 @@ db:etl/db:verify-etl 通道早在 5a 已删。
 
 ### 4.2 明确不动（含理由）
 
-| 项 | 不动理由 |
-|---|---|
-| HTTP 恒 200 + body.code 信封 | 与 Mongo/PG 无关的项目自始契约；前端三个适配器（retry/cache/throttle）、错误码 i18n、加密/SSE 特例全部长在上面；可观测性损失真实但换不回 L 级两端改造。对外 API 应另起版本化通道 |
-| 软删快照单表 jsonb + modelName 路由 | PG 下无更优替代（per-table archive×22 更差、PG 无内置 system versioning）；恢复事务化 + 并发实测已闭环。唯一观察点：长期膨胀按 modelName 分区，量级未到 |
-| uuid v5 存量主键 | v5 与 v4 同为均匀随机，无额外 B-tree 碎片；业务表小、大表（area 66 万）静态、追加型表已 uuidv7——分层决策当时做对了，补救无对象 |
-| ON CONFLICT 单行 upsert 表 | 已是 PG 习惯用法范本，并发实测无死锁（G4） |
-| murlock/Redis 锁主体 | 4 处中 3 处保护跨实例 Redis 状态机（sign 票据 / failedLogin 恰好一次 / lock guard），PG advisory lock 反而让锁与被保护状态分居两系统。唯一可收敛：device.guard 的 IP 写改单条幂等 UPDATE（S，低优） |
-| shared_area 不上 ltree | 真实查询形态是逐级下钻（pcode 等值），btree 已最优；整子树拉取任何索引都救不了；CTE+CYCLE 正确且有环保护。未来出现前缀搜索需求再评估 |
-| socket/bull/mailer 周边 | rg 证实零 Mongo 耦合 |
-| `correspondingMS` 单字段 | 已有书面决策（B8），admin 在读，单字段改名收益≈0；✅ 已随 L1（2026-10-28）顺路改 `durationMs`（列名 `corresponding_ms` 不动，零迁移） |
-| @WalnutDBTransaction 命名 | 纯命名层；✅ 已随 L1（2026-10-28）改为 `WalnutTx` / `WalnutTxSession` |
+| 项                                  | 不动理由                                                                                                                                                                                            |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP 恒 200 + body.code 信封        | 与 Mongo/PG 无关的项目自始契约；前端三个适配器（retry/cache/throttle）、错误码 i18n、加密/SSE 特例全部长在上面；可观测性损失真实但换不回 L 级两端改造。对外 API 应另起版本化通道                    |
+| 软删快照单表 jsonb + modelName 路由 | PG 下无更优替代（per-table archive×22 更差、PG 无内置 system versioning）；恢复事务化 + 并发实测已闭环。唯一观察点：长期膨胀按 modelName 分区，量级未到                                             |
+| uuid v5 存量主键                    | v5 与 v4 同为均匀随机，无额外 B-tree 碎片；业务表小、大表（area 66 万）静态、追加型表已 uuidv7——分层决策当时做对了，补救无对象                                                                      |
+| ON CONFLICT 单行 upsert 表          | 已是 PG 习惯用法范本，并发实测无死锁（G4）                                                                                                                                                          |
+| murlock/Redis 锁主体                | 4 处中 3 处保护跨实例 Redis 状态机（sign 票据 / failedLogin 恰好一次 / lock guard），PG advisory lock 反而让锁与被保护状态分居两系统。唯一可收敛：device.guard 的 IP 写改单条幂等 UPDATE（S，低优） |
+| shared_area 不上 ltree              | 真实查询形态是逐级下钻（pcode 等值），btree 已最优；整子树拉取任何索引都救不了；CTE+CYCLE 正确且有环保护。未来出现前缀搜索需求再评估                                                                |
+| socket/bull/mailer 周边             | rg 证实零 Mongo 耦合                                                                                                                                                                                |
+| `correspondingMS` 单字段            | 已有书面决策（B8），admin 在读，单字段改名收益≈0；✅ 已随 L1（2026-10-28）顺路改 `durationMs`（列名 `corresponding_ms` 不动，零迁移）                                                               |
+| @WalnutDBTransaction 命名           | 纯命名层；✅ 已随 L1（2026-10-28）改为 `WalnutTx` / `WalnutTxSession`                                                                                                                               |
 
 ### 4.3 已完成的相关修复（本次，13a593e）
 
@@ -186,21 +186,21 @@ cap/SSE 无壳面登记（P2-10 / P3-8，DESIGN-ISSUES 现 35 条）。
 > 文档撰写复审新发现 38 条（DESIGN-ISSUES P0-6、P1-13~19、P2-11~31、P3-17~30）。
 > 本节记录拍板结果；未列入者维持 DESIGN-ISSUES 登记，按 backlog 排期。
 
-| 簇 | 条目 | 决策 | 状态 |
-|---|---|---|---|
-| 安全急修 | P0-6 key 私钥暴露 | **修**：current/:type 加权限，响应永不下发私钥（前端只需公钥） | ✅ 已实施 2026-10-28 |
-| 安全急修 | P1-15 权限缓存 TTL×1000 | **修**：TTL 单位修正 | ✅ 已实施 2026-10-28 |
-| 安全急修 | P1-16 OTP 动态限流失效 | **修**：元数据键修正 | ✅ 已实施 2026-10-28 |
-| 产品口径 | P1-13 risk 阻塞失效 | **口径定为「风险只触发 CAP」**：摘除 shouldBlock 幻觉字段，guard 吞异常修正 | ✅ 已实施 2026-10-28 |
-| 产品口径 | P1-14 opaque register | **语义定为「已登录用户补挂口令」**：按 userId upsert password identity，不再按用户名查重 | ✅ 已实施 2026-10-28 |
-| 产品口径 | P1-17 Google 登录重复建用户 | **端点暂时关闭**（Functional 开关默认关）；补全（写 identity/oauth、同邮箱复用）为后续功能开发 | ✅ 已实施 2026-10-28 |
-| 会话安全 | P2-13 OAuth state 无签名无一次性 | **修**：state 补签名 + 一次性校验，堵登录 CSRF | ✅ 已实施 2026-10-28（批 C） |
-| 会话安全 | P2-15 永久黑名单零配置不积累 | **修**：seed 落 `app.global.ipBlackList` 显式默认行 | ✅ 已实施 2026-10-28（批 C：seed 行已在 + check-seed 机械核对） |
-| 会话安全 | P2-12 踢下线后 AT 残留 | **修**：force-quit/kick 链路补会话与权限缓存清扫（配合 P0-4 会话校验，AT 立即失效） | ✅ 已实施 2026-10-28（批 C） |
-| 数据一致性 | P1-18 角色脱钩权限残留 | **修**：roles 变更同步校正 current_role_id 并失效权限缓存 | ✅ 已实施 2026-10-28（批 D） |
-| 数据一致性 | P1-19 user create/update 无事务 | **修**：补 @WalnutTx（对齐 role 写路径） | ✅ 已实施 2026-10-28（批 D） |
-| 数据一致性 | P2-16 角色/菜单变更不清权限缓存 | **修**：变更失效 `AUTH:PERMISSIONS` | ✅ 已实施 2026-10-28（批 D） |
-| 数据一致性 | P2-18 恢复用户不恢复外围 | **修**：恢复联动 identity/preference 等外围数据 | ✅ 已实施 2026-10-28（批 D：五张外围表联动；junction 仍登记） |
+| 簇         | 条目                             | 决策                                                                                           | 状态                                                            |
+| ---------- | -------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 安全急修   | P0-6 key 私钥暴露                | **修**：current/:type 加权限，响应永不下发私钥（前端只需公钥）                                 | ✅ 已实施 2026-10-28                                            |
+| 安全急修   | P1-15 权限缓存 TTL×1000          | **修**：TTL 单位修正                                                                           | ✅ 已实施 2026-10-28                                            |
+| 安全急修   | P1-16 OTP 动态限流失效           | **修**：元数据键修正                                                                           | ✅ 已实施 2026-10-28                                            |
+| 产品口径   | P1-13 risk 阻塞失效              | **口径定为「风险只触发 CAP」**：摘除 shouldBlock 幻觉字段，guard 吞异常修正                    | ✅ 已实施 2026-10-28                                            |
+| 产品口径   | P1-14 opaque register            | **语义定为「已登录用户补挂口令」**：按 userId upsert password identity，不再按用户名查重       | ✅ 已实施 2026-10-28                                            |
+| 产品口径   | P1-17 Google 登录重复建用户      | **端点暂时关闭**（Functional 开关默认关）；补全（写 identity/oauth、同邮箱复用）为后续功能开发 | ✅ 已实施 2026-10-28                                            |
+| 会话安全   | P2-13 OAuth state 无签名无一次性 | **修**：state 补签名 + 一次性校验，堵登录 CSRF                                                 | ✅ 已实施 2026-10-28（批 C）                                    |
+| 会话安全   | P2-15 永久黑名单零配置不积累     | **修**：seed 落 `app.global.ipBlackList` 显式默认行                                            | ✅ 已实施 2026-10-28（批 C：seed 行已在 + check-seed 机械核对） |
+| 会话安全   | P2-12 踢下线后 AT 残留           | **修**：force-quit/kick 链路补会话与权限缓存清扫（配合 P0-4 会话校验，AT 立即失效）            | ✅ 已实施 2026-10-28（批 C）                                    |
+| 数据一致性 | P1-18 角色脱钩权限残留           | **修**：roles 变更同步校正 current_role_id 并失效权限缓存                                      | ✅ 已实施 2026-10-28（批 D）                                    |
+| 数据一致性 | P1-19 user create/update 无事务  | **修**：补 @WalnutTx（对齐 role 写路径）                                                       | ✅ 已实施 2026-10-28（批 D）                                    |
+| 数据一致性 | P2-16 角色/菜单变更不清权限缓存  | **修**：变更失效 `AUTH:PERMISSIONS`                                                            | ✅ 已实施 2026-10-28（批 D）                                    |
+| 数据一致性 | P2-18 恢复用户不恢复外围         | **修**：恢复联动 identity/preference 等外围数据                                                | ✅ 已实施 2026-10-28（批 D：五张外围表联动；junction 仍登记）   |
 
 其余新发现（P2-11 nonce 并发窗、P2-14 并发 login 判据、P2-17 lang 缓存不对称、P2-20 菜单树无权限、
 P2-21~29、P2-32 security-policy 不清会话、P3-17~30 等）**维持登记、按 backlog 排期**，本轮不修。

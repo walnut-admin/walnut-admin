@@ -33,9 +33,9 @@
 min_version: 2.1.14
 assert_lefthook_installed: true
 
-pre-commit:  # lint-staged（ESLint fix on staged files）
-commit-msg:  # commitlint --edit {1}
-pre-push:    # 单条：pnpm --silent prepush
+pre-commit: # lint-staged（ESLint fix on staged files）
+commit-msg: # commitlint --edit {1}
+pre-push: # 单条：pnpm --silent prepush
 ```
 
 四条配套约束：
@@ -51,15 +51,16 @@ pre-push:    # 单条：pnpm --silent prepush
    > 「命令不存在」，响亮报错**」。迁到 lefthook 之后这句话**已经不成立**，而且方向是反的：
    >
    > ① 生成的 `.git/hooks/pre-push` 里**一条门禁命令都没有** —— 实测它是一段 lefthook 启动器
-   >    （找二进制 → `call_lefthook run "pre-push"`）。那条理由针对的是**旧 simple-git-hooks
-   >    把命令链写进 `.git/hooks`** 的形态，链早就不在那里了。
+   > （找二进制 → `call_lefthook run "pre-push"`）。那条理由针对的是**旧 simple-git-hooks
+   > 把命令链写进 `.git/hooks`** 的形态，链早就不在那里了。
    > ② 更要紧的是：`a && b && c` **恰好就是**「语法合法但少跑几项」的形态 —— 截断成 `a && b`
-   >    照样退出 0。单条命令并没有消灭那个失败模式，只是把它从钩子文件挪进了 `package.json`。
+   > 照样退出 0。单条命令并没有消灭那个失败模式，只是把它从钩子文件挪进了 `package.json`。
    >
    > 真正立得住的理由是**另外两条**：单条命令让钩子文件里没有可截断的命令链（只剩启动器）；
    > 而门禁清单进跟踪面（现在是 `prepush.ts`，一张**带 `why` 的表**）之后，改动会在 diff 里
    > 看得见。**清单的完整性由单测机械拦** —— `prepush.test.ts` 断言表里每一段的 `argv` 都能
    > 落到真实存在的根脚本上（打错一个脚本名 = 一整段门禁静默消失，这是集中到一张表之后的新失败模式）。
+
 2. **安装路径必须有构建脚本放行**。lefthook 自己的 postinstall 就是 `lefthook install`，
    因此 `pnpm-workspace.yaml` 的 `allowBuilds` 必须 `lefthook: true`。
    本仓 `strictDepBuilds: false`，漏了只会**告警**、不阻断安装 —— 正是要防的那个形态。

@@ -86,12 +86,12 @@
 
 ### 4. 设备状态管理
 
-| 标志 | 谁写 | 效果 |
-|---|---|---|
-| `active` | 心跳与 cron 维护 | 参与「是否在用」的判定（含留存清理） |
-| `locked` | `PATCH /system/device/:id/lock` | Device guard 拒 **40606** |
-| `banned` | `PATCH /system/device/:id/ban` | Device guard 拒 **40607**；封禁 = 踢下线（同事务撤该设备全部 RT，提交后清会话键并断 WS） |
-| `stale` | cron 打标 / initial 清标 | **不参与鉴权**，只表示「残留行」 |
+| 标志     | 谁写                            | 效果                                                                                     |
+| -------- | ------------------------------- | ---------------------------------------------------------------------------------------- |
+| `active` | 心跳与 cron 维护                | 参与「是否在用」的判定（含留存清理）                                                     |
+| `locked` | `PATCH /system/device/:id/lock` | Device guard 拒 **40606**                                                                |
+| `banned` | `PATCH /system/device/:id/ban`  | Device guard 拒 **40607**；封禁 = 踢下线（同事务撤该设备全部 RT，提交后清会话键并断 WS） |
+| `stale`  | cron 打标 / initial 清标        | **不参与鉴权**，只表示「残留行」                                                         |
 
 `banned` 先于 `locked` 判定。这两个标志是**落库真值**，缓存只是加速层（缓存未命中会回源库）。
 解封 / 解锁不触发任何踢人动作。
@@ -100,12 +100,12 @@
 
 设备身份坏掉时会发生什么，是最容易被写成旧口径的一段，所以单列一张表：
 
-| 现象 | 成因 | 服务端 | 客户端 |
-|---|---|---|---|
-| `40605` | cookie 缺失 / 空 / 形态不是 `d1_` + 32 hex（旧裸 64 hex、被改写、伪造） | Device guard 直接拒（`WalnutAdminExceptionDeviceNotAcceptable`） | 清本地 device 缓存 → 重走 `POST /system/device/initial` → **重放原请求**；同一请求只自愈一次，并发经 `SingletonPromise` 收敛，防死循环 |
-| `40605` | 形态合法但库里查无此行 | 同上（缓存未命中回源仍查无） | 同上 |
-| `40606` / `40607` | 设备被锁定 / 封禁 | 拒，且**不**重发 cookie | 不自愈（这不是自愈得掉的状态），提示联系管理员 |
-| `40099` | initial 带了白名单外字段（如 `deviceName`、`visitorId`）；或心跳 `visitorId` 与本设备已存行不一致 | 全局 `ValidationPipe`（`whitelist` + `forbidNonWhitelisted`）/ 业务校验 | 改请求体；这不是身份问题 |
+| 现象              | 成因                                                                                              | 服务端                                                                  | 客户端                                                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `40605`           | cookie 缺失 / 空 / 形态不是 `d1_` + 32 hex（旧裸 64 hex、被改写、伪造）                           | Device guard 直接拒（`WalnutAdminExceptionDeviceNotAcceptable`）        | 清本地 device 缓存 → 重走 `POST /system/device/initial` → **重放原请求**；同一请求只自愈一次，并发经 `SingletonPromise` 收敛，防死循环 |
+| `40605`           | 形态合法但库里查无此行                                                                            | 同上（缓存未命中回源仍查无）                                            | 同上                                                                                                                                   |
+| `40606` / `40607` | 设备被锁定 / 封禁                                                                                 | 拒，且**不**重发 cookie                                                 | 不自愈（这不是自愈得掉的状态），提示联系管理员                                                                                         |
+| `40099`           | initial 带了白名单外字段（如 `deviceName`、`visitorId`）；或心跳 `visitorId` 与本设备已存行不一致 | 全局 `ValidationPipe`（`whitelist` + `forbidNonWhitelisted`）/ 业务校验 | 改请求体；这不是身份问题                                                                                                               |
 
 判据与落点：
 
@@ -120,11 +120,11 @@
 
 三层寿命各不相同，混起来就会写出「30 天到期就要重新初始化」这种错话：
 
-| 对象 | 寿命 | 谁负责 | 到期后果 |
-|---|---|---|---|
-| `DEVICE_ID` cookie | 30 天 maxAge + **80% 窗口滑动续期** | `apps/server/libs/const/src/app/cookie.ts`（maxAge 与续期间隔同源，改一个另一个跟着变）+ Device guard 校验通过后重发 | 只要有请求经过 Device guard，剩余寿命恒大于 20%，**不会**「第 31 天起全站 40605」 |
-| 续期窗口闸 | TTL = 续期间隔，键 `SYSTEM:DEVICE:COOKIE_RENEW:<deviceId>` | `AppTechCacheDeviceService.markDeviceCookieRenewed` | 窗口内的重复请求不会重复 `Set-Cookie` |
-| `sys_device` 行 | 90 天留存清理（cron） | `purgeInactiveDevicesBefore`（`apps/server/libs/system/src/device/repo/device.repo.service.ts`） | 见下 |
+| 对象               | 寿命                                                       | 谁负责                                                                                                               | 到期后果                                                                          |
+| ------------------ | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `DEVICE_ID` cookie | 30 天 maxAge + **80% 窗口滑动续期**                        | `apps/server/libs/const/src/app/cookie.ts`（maxAge 与续期间隔同源，改一个另一个跟着变）+ Device guard 校验通过后重发 | 只要有请求经过 Device guard，剩余寿命恒大于 20%，**不会**「第 31 天起全站 40605」 |
+| 续期窗口闸         | TTL = 续期间隔，键 `SYSTEM:DEVICE:COOKIE_RENEW:<deviceId>` | `AppTechCacheDeviceService.markDeviceCookieRenewed`                                                                  | 窗口内的重复请求不会重复 `Set-Cookie`                                             |
+| `sys_device` 行    | 90 天留存清理（cron）                                      | `purgeInactiveDevicesBefore`（`apps/server/libs/system/src/device/repo/device.repo.service.ts`）                     | 见下                                                                              |
 
 留存清理的判据是**五条同时满足**：`active = false`；`updated_at` 早于窗口下界；`banned` 与
 `locked` 都为 false；没有窗口内的在线访客行，也没有「未撤销且未过期」的 RT。锚点用
@@ -137,6 +137,7 @@
 
 :::tabs
 == 设备注册与身份签发
+
 ```mermaid
 sequenceDiagram
     participant Client as 客户端<br/>(Frontend)
@@ -180,6 +181,7 @@ sequenceDiagram
 ```
 
 == 请求校验与滑动续期
+
 ```mermaid
 sequenceDiagram
     participant Client as 客户端<br/>(Frontend)
@@ -259,12 +261,12 @@ Device ID 是签名系统的核心锚点：RSA 公钥（`SECURITY:RSA:PUB_KEY:<d
 
 ### 存储策略
 
-| 存储位置 | 内容 | 有效期 | 用途 |
-|---------|------|-------|------|
-| Cookie（签名） | Device ID | 30 天，80% 窗口滑动续期 | HTTP 请求自动携带 |
-| LocalStorage | Device ID | 随本地存储 | 前端「已初始化」标记，避免重复 initial |
-| PostgreSQL | 设备详细记录 | 长期；`active = false` 且 90 天无写活动的行会被清理 | 设备信息与状态真值 |
-| <WBaseLink preset="redis">Redis</WBaseLink> | 设备状态缓存 | 无限期 | 高频读取场景（未命中回源库） |
+| 存储位置                                    | 内容         | 有效期                                              | 用途                                   |
+| ------------------------------------------- | ------------ | --------------------------------------------------- | -------------------------------------- |
+| Cookie（签名）                              | Device ID    | 30 天，80% 窗口滑动续期                             | HTTP 请求自动携带                      |
+| LocalStorage                                | Device ID    | 随本地存储                                          | 前端「已初始化」标记，避免重复 initial |
+| PostgreSQL                                  | 设备详细记录 | 长期；`active = false` 且 90 天无写活动的行会被清理 | 设备信息与状态真值                     |
+| <WBaseLink preset="redis">Redis</WBaseLink> | 设备状态缓存 | 无限期                                              | 高频读取场景（未命中回源库）           |
 
 ### 性能优化
 

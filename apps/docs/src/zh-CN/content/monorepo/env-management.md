@@ -24,10 +24,10 @@ walnut-admin/
     └── env-local/         ← 明文真实值
 ```
 
-| 目录 | 内容 | 提交 Git? | 谁生成 |
-|------|------|-----------|--------|
+| 目录             | 内容                                   | 提交 Git?     | 谁生成             |
+| ---------------- | -------------------------------------- | ------------- | ------------------ |
 | `env-encrypted/` | `encrypted:...` 密文，文件内注释即模板 | ✅ 是（安全） | `pnpm encrypt-env` |
-| `env-local/` | 明文真实值 | ❌ 否 | `pnpm setup-env` |
+| `env-local/`     | 明文真实值                             | ❌ 否         | `pnpm setup-env`   |
 
 ### 2. 多环境密钥
 
@@ -65,11 +65,11 @@ pnpm encrypt-env   # 修改 env-local/ 后重新加密（每次全量重建 .env
 
 ### 4. 前后端差异化
 
-| 环境变量加载方式 | 前端（Vite） | 后端（NestJS） |
-|----------------|-------------|---------------|
-| 时机 | 构建时静态替换（`import.meta.env.VITE_*`） | 运行时加载（`@nestjs/config` + `ConfigModule.forRoot()`） |
-| 影响缓存 | 是——`turbo.json` 声明了 `"env": ["VITE_*", "MODE"]` | 否——构建产物不包含 env 值 |
-| 新增变量后 | 更新 `tooling/vite-config/src/env/` 中的 Zod schema | 更新 `libs/config/src/validation.ts` |
+| 环境变量加载方式 | 前端（Vite）                                        | 后端（NestJS）                                            |
+| ---------------- | --------------------------------------------------- | --------------------------------------------------------- |
+| 时机             | 构建时静态替换（`import.meta.env.VITE_*`）          | 运行时加载（`@nestjs/config` + `ConfigModule.forRoot()`） |
+| 影响缓存         | 是——`turbo.json` 声明了 `"env": ["VITE_*", "MODE"]` | 否——构建产物不包含 env 值                                 |
+| 新增变量后       | 更新 `tooling/vite-config/src/env/` 中的 Zod schema | 更新 `libs/config/src/validation.ts`                      |
 
 ### 5. CI 用法（2026-08-08 起，2026-09-21 更新 secret 名）
 
@@ -112,6 +112,7 @@ admin 的基础 `.env`（无环境后缀）存放构建必填的 `VITE_*` 变量
 
 ::: warning 禁止修改的密钥
 以下密钥修改后会导致历史数据不可用（「关键密钥」清单以 `libs/config/README.md` 为准）：
+
 - `AUTH_OPAQUE_SECRET` — OPAQUE 协议密钥
 - `MFA_ENCRYPTION_KEY` — MFA 数据加密
 - `RT_ENCRYPTION_KEY` — Refresh Token 加密
@@ -153,12 +154,12 @@ production / stage 此前缺失 `USER_ID_ENCRYPTION_KEY` 与 `USER_ID_HASH_SALT`
 
 ## 关键文件
 
-| 文件 | 作用 |
-|------|------|
+| 文件                                                                                                                                | 作用                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | [tooling/scripts/src/env/setup-env.ts](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/env/setup-env.ts) | 加解密脚本（`decrypt` / `encrypt` 子命令，经 `walnut-setup-env` bin 调用；归属于 `@walnut/scripts`，根 `scripts/` 目录已不存在） |
-| [apps/admin/env-encrypted/](https://github.com/walnut-admin/walnut-admin/tree/main/apps/admin/env-encrypted) | admin 加密环境变量（注释即模板） |
-| [apps/server/env-encrypted/](https://github.com/walnut-admin/walnut-admin/tree/main/apps/server/env-encrypted) | server 加密环境变量（注释即模板） |
-| [.env.keys](https://github.com/walnut-admin/walnut-admin/blob/main/.env.keys)（gitignored） | 私钥，通过 1Password 分发 |
+| [apps/admin/env-encrypted/](https://github.com/walnut-admin/walnut-admin/tree/main/apps/admin/env-encrypted)                        | admin 加密环境变量（注释即模板）                                                                                                 |
+| [apps/server/env-encrypted/](https://github.com/walnut-admin/walnut-admin/tree/main/apps/server/env-encrypted)                      | server 加密环境变量（注释即模板）                                                                                                |
+| [.env.keys](https://github.com/walnut-admin/walnut-admin/blob/main/.env.keys)（gitignored）                                         | 私钥，通过 1Password 分发                                                                                                        |
 
 ## 相关 ADR
 

@@ -170,8 +170,7 @@ export async function AppCoreFn1() {
   const { addRoute, getRoutes } = AppRouter
 
   // 获取根路由
-  const rootRoute
-    = getRoutes()[getRoutes().findIndex(i => i.path === AppRootPath)]
+  const rootRoute = getRoutes()[getRoutes().findIndex((i) => i.path === AppRootPath)]
 
   // 这里就是调接口取回当前用户的menu数组
   const res = await getPermissions()

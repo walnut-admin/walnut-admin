@@ -19,14 +19,14 @@
 （不设 = `default`），**不开放端口 / 库名覆盖**（任意覆盖会让安全闸失去意义），未知值
 fail-fast（退出码 2）。`default` 的值与改造前逐字相同。
 
-| profile | 库 | 后端 / socket / 静态代理 | IP 段（设备 realIp） | 基线目录 | profile 锁 |
-|---|---|---|---|---|---|
-| `default`（本地全量） | `walnut_e2e` | 3001 / 3002 / 4173 | `127.0.{1,2}.*` | `.e2e/` | 2026112401（= 全局锁） |
-| `smoke` | `walnut_e2e_smoke` | 3101 / 3011 / 4181 | `127.0.{11,12}.*` | `.e2e/smoke/` | 2026112402 |
-| `risk` | `walnut_e2e_risk` | 3102 / 3012 / 4182 | `127.0.{21,22}.*` | `.e2e/risk/` | 2026112403 |
-| `network` | `walnut_e2e_network` | 3103 / 3013 / 4183 | `127.0.{31,32}.*` | `.e2e/network/` | 2026112404 |
-| `pages`（E4 扩面） | `walnut_e2e_pages` | 3104 / 3014 / 4184 | `127.0.{41,42}.*` | `.e2e/pages/` | 2026112405 |
-| `journey`（E5 扩面） | `walnut_e2e_journey` | 3105 / 3015 / 4185 | `127.0.{51,52}.*` | `.e2e/journey/` | 2026112406 |
+| profile               | 库                   | 后端 / socket / 静态代理 | IP 段（设备 realIp） | 基线目录        | profile 锁             |
+| --------------------- | -------------------- | ------------------------ | -------------------- | --------------- | ---------------------- |
+| `default`（本地全量） | `walnut_e2e`         | 3001 / 3002 / 4173       | `127.0.{1,2}.*`      | `.e2e/`         | 2026112401（= 全局锁） |
+| `smoke`               | `walnut_e2e_smoke`   | 3101 / 3011 / 4181       | `127.0.{11,12}.*`    | `.e2e/smoke/`   | 2026112402             |
+| `risk`                | `walnut_e2e_risk`    | 3102 / 3012 / 4182       | `127.0.{21,22}.*`    | `.e2e/risk/`    | 2026112403             |
+| `network`             | `walnut_e2e_network` | 3103 / 3013 / 4183       | `127.0.{31,32}.*`    | `.e2e/network/` | 2026112404             |
+| `pages`（E4 扩面）    | `walnut_e2e_pages`   | 3104 / 3014 / 4184       | `127.0.{41,42}.*`    | `.e2e/pages/`   | 2026112405             |
+| `journey`（E5 扩面）  | `walnut_e2e_journey` | 3105 / 3015 / 4185       | `127.0.{51,52}.*`    | `.e2e/journey/` | 2026112406             |
 
 - profile 与 Playwright project 同名 1:1（`default` 没有同名 project，它就是本地全量）；
   命名 profile 只允许跑同名 project —— `run.ts` 会机械拒绝 `E2E_STACK_PROFILE=smoke --project=risk`。
@@ -53,11 +53,11 @@ fail-fast（退出码 2）。`default` 的值与改造前逐字相同。
 
 ## 退出码（先记住这三档）
 
-| 码 | 含义 | 什么时候出现 |
-|----|------|--------------|
-| 0 | 成功 | 全部用例通过 |
-| 1 | 跑起来了但结果不对 | 用例失败、脚本自身报错、子进程（migration / seed / pg_dump / pg_restore）以其它非零码退出 |
-| 2 | **环境没准备好** | 缺 `.env.stage`、缺 workspace CJS dist 或 stage 产物、PG / Redis 连不上、PG 容器不可读、端口被占、没装 chromium、**基线漂移 / 数据路径脏 / 基线文件不可用**；seed 以 2 退出也原样透传 |
+| 码  | 含义               | 什么时候出现                                                                                                                                                                          |
+| --- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0   | 成功               | 全部用例通过                                                                                                                                                                          |
+| 1   | 跑起来了但结果不对 | 用例失败、脚本自身报错、子进程（migration / seed / pg_dump / pg_restore）以其它非零码退出                                                                                             |
+| 2   | **环境没准备好**   | 缺 `.env.stage`、缺 workspace CJS dist 或 stage 产物、PG / Redis 连不上、PG 容器不可读、端口被占、没装 chromium、**基线漂移 / 数据路径脏 / 基线文件不可用**；seed 以 2 退出也原样透传 |
 
 看到 2 就不必怀疑用例：按报错里的「处置」把前置补齐再跑。Playwright 自己的退出码原样透传
 （它用 1 表示有用例失败）。
@@ -71,10 +71,10 @@ fail-fast（退出码 2）。`default` 的值与改造前逐字相同。
 两份 compose 的**内容同源**（镜像 `postgres:18-alpine` + `redis:8-alpine`、凭据、健康检查、
 卷挂载点逐字一致），差别只有端口发布与命名：
 
-| 形态 | 文件 | 适用 | 端口发布 | compose 项目 |
-|------|------|------|----------|--------------|
-| WSL 常驻栈 | `apps/e2e/docker-compose.wsl.yml` | Docker 跑在 WSL 里（本机采用） | `127.0.0.1:5433` / `127.0.0.1:6380` | `walnut-e2e-wsl` |
-| 通用栈 | `apps/e2e/docker-compose.yml` | Docker 跑在 Windows（Docker Desktop）或原生 Linux | `5433` / `6380` | `walnut-e2e` |
+| 形态       | 文件                              | 适用                                              | 端口发布                            | compose 项目     |
+| ---------- | --------------------------------- | ------------------------------------------------- | ----------------------------------- | ---------------- |
+| WSL 常驻栈 | `apps/e2e/docker-compose.wsl.yml` | Docker 跑在 WSL 里（本机采用）                    | `127.0.0.1:5433` / `127.0.0.1:6380` | `walnut-e2e-wsl` |
+| 通用栈     | `apps/e2e/docker-compose.yml`     | Docker 跑在 Windows（Docker Desktop）或原生 Linux | `5433` / `6380`                     | `walnut-e2e`     |
 
 为什么本机放 WSL：Windows 侧直接跑便携二进制会在桌面弹可见终端窗口；WSL 里的进程没有窗口。
 
@@ -139,12 +139,12 @@ docker compose -f apps/e2e/docker-compose.yml down -v
 
 ## 端口与凭据
 
-| 项 | 值 | 说明 |
-|----|----|------|
-| PostgreSQL | `127.0.0.1:5433`，库 `walnut_e2e`（default profile） | dev 是 5432；库名同时是安全闸的判据（命名 profile 是 `walnut_e2e_<profile>`） |
-| PG 管理角色 | `walnut` / `e2e_dev_only` | 迁移、seed、断言；env 键 `DATABASE_PG_USER` / `DATABASE_PG_PASS` / `DATABASE_PG_NAME` |
-| PG 运行时角色 | `walnut_app` / `walnut_app_e2e_only` | 后端进程用（RLS）；env 键 `DATABASE_PG_APP_USER` / `DATABASE_PG_APP_PASS` |
-| Redis | `127.0.0.1:6380`，密码 `e2e_redis_only` | dev 是 6379；env 键 `APP_REDIS_HOST` / `APP_REDIS_PORT` / `APP_REDIS_PASS` |
+| 项            | 值                                                   | 说明                                                                                  |
+| ------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| PostgreSQL    | `127.0.0.1:5433`，库 `walnut_e2e`（default profile） | dev 是 5432；库名同时是安全闸的判据（命名 profile 是 `walnut_e2e_<profile>`）         |
+| PG 管理角色   | `walnut` / `e2e_dev_only`                            | 迁移、seed、断言；env 键 `DATABASE_PG_USER` / `DATABASE_PG_PASS` / `DATABASE_PG_NAME` |
+| PG 运行时角色 | `walnut_app` / `walnut_app_e2e_only`                 | 后端进程用（RLS）；env 键 `DATABASE_PG_APP_USER` / `DATABASE_PG_APP_PASS`             |
+| Redis         | `127.0.0.1:6380`，密码 `e2e_redis_only`              | dev 是 6379；env 键 `APP_REDIS_HOST` / `APP_REDIS_PORT` / `APP_REDIS_PASS`            |
 
 端口 / 库名 / 基线目录的唯一真源是 `scripts/stack-profiles.ts`；两份 compose 与它逐字对齐，
 改一处必须同时改另外两处。命名 profile 的端口见上面 profile 表。`walnut_app` 的密码不写在 compose
@@ -254,14 +254,14 @@ pnpm --filter @walnut/e2e e2e -- --ui      # 等价的包内写法（经 pnpm �
 `scripts/run.ts` 与 `playwright.config.ts` 实际消费的就是下面这些（数据栈相关的
 `E2E_PG_CONTAINER` / `E2E_PG_EXEC_MODE` 见「测试库封板」的容器一段）：
 
-| 开关 | 用途 | 风险 / 什么时候别用 |
-|------|------|---------------------|
-| `E2E_STACK_PROFILE=<p>` | 选择 stack profile：`default`（不设）/ `smoke` / `risk` / `network` / `pages` / `journey`；决定库名、三个端口、基线目录、IP 段 | **只接受 profile 名**，不开放端口 / 库名覆盖；命名 profile 只能跑同名 project（`run.ts` 拒绝别的）。本地多 profile 仍串行（全局锁） |
-| `E2E_REUSE_SERVER=1` | 复用当前 profile 的后端 / socket / 静态代理端口上已在监听的服务；preflight 改成「可达 + 身份」检查（后端 `/health/ready`、静态代理的 index.html） | 后端缓存着**上一个库**的应用设置 memo、静态服务可能伺服旧产物 —— 只有确认「跑的就是本轮产物」时才用；仅本地调试。它不会替你启动服务（见「复用已在监听的进程」） |
-| `E2E_SKIP_BASELINE=1` | 忽略基线、全量 prepare（不封板） | 逃生口：失去了「迁移 / seed 变了」的漂移判定，每轮退回全量重建；只用于排查基线本身的问题，不是日常入口 |
-| `E2E_REBUILD_BASELINE=1` | 等价于 `--rebuild-baseline`：强制全量 prepare + 重新封板 | 会用当前数据替换旧快照；确认迁移 / seed 已提交、数据路径干净再跑。与 `E2E_SKIP_BASELINE=1` 互斥（同时给按退出码 2 拒绝） |
-| `E2E_REDIS_GC=0` | 关掉 run 流程里的 Redis 设备键对账（默认开） | 关掉后崩溃 run 的设备键会跨轮存活（RSA 公钥 30 天、challenge 24h）；只在排查 GC 本身时短暂使用 |
-| `E2E_INCLUDE_QUARANTINE=1` | 忽略 `quarantine.json`：名单里的隔离用例也纳入执行（`playwright.config.ts` 的 `grepInvert` 不再挂名单） | 隔离用例本来就可能是红的；只在人工复查 / 验证名单条目时用，不要放进 nightly 主路径（理由见「标签与选择性执行」） |
+| 开关                       | 用途                                                                                                                                              | 风险 / 什么时候别用                                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `E2E_STACK_PROFILE=<p>`    | 选择 stack profile：`default`（不设）/ `smoke` / `risk` / `network` / `pages` / `journey`；决定库名、三个端口、基线目录、IP 段                    | **只接受 profile 名**，不开放端口 / 库名覆盖；命名 profile 只能跑同名 project（`run.ts` 拒绝别的）。本地多 profile 仍串行（全局锁）                             |
+| `E2E_REUSE_SERVER=1`       | 复用当前 profile 的后端 / socket / 静态代理端口上已在监听的服务；preflight 改成「可达 + 身份」检查（后端 `/health/ready`、静态代理的 index.html） | 后端缓存着**上一个库**的应用设置 memo、静态服务可能伺服旧产物 —— 只有确认「跑的就是本轮产物」时才用；仅本地调试。它不会替你启动服务（见「复用已在监听的进程」） |
+| `E2E_SKIP_BASELINE=1`      | 忽略基线、全量 prepare（不封板）                                                                                                                  | 逃生口：失去了「迁移 / seed 变了」的漂移判定，每轮退回全量重建；只用于排查基线本身的问题，不是日常入口                                                          |
+| `E2E_REBUILD_BASELINE=1`   | 等价于 `--rebuild-baseline`：强制全量 prepare + 重新封板                                                                                          | 会用当前数据替换旧快照；确认迁移 / seed 已提交、数据路径干净再跑。与 `E2E_SKIP_BASELINE=1` 互斥（同时给按退出码 2 拒绝）                                        |
+| `E2E_REDIS_GC=0`           | 关掉 run 流程里的 Redis 设备键对账（默认开）                                                                                                      | 关掉后崩溃 run 的设备键会跨轮存活（RSA 公钥 30 天、challenge 24h）；只在排查 GC 本身时短暂使用                                                                  |
+| `E2E_INCLUDE_QUARANTINE=1` | 忽略 `quarantine.json`：名单里的隔离用例也纳入执行（`playwright.config.ts` 的 `grepInvert` 不再挂名单）                                           | 隔离用例本来就可能是红的；只在人工复查 / 验证名单条目时用，不要放进 nightly 主路径（理由见「标签与选择性执行」）                                                |
 
 ## 标签与选择性执行
 
@@ -270,16 +270,16 @@ pnpm --filter @walnut/e2e e2e -- --ui      # 等价的包内写法（经 pnpm �
 是独立的 `tags` 字段），`--grep` 也按 tag 匹配（Playwright 把 tag 并入 grep 的标题路径）；
 标题只留人读的用例名，改文案不会顺手弄坏选择规则。
 
-| tag | 含义 | 当前落点 |
-|-----|------|----------|
-| `@smoke` | 冒烟 | 首页只读、缓存清空、用户 CRUD、菜单 / 角色 / 设置模块 spec |
-| `@risk` | 设备 / 风控 / auth 面 | 设备 ID 生命周期整组、risk 矩阵 U11–U16、auth 面矩阵（MFA / 会话 / 登出） |
-| `@pages` | 页面扩面（pages profile） | 侧边栏业务页全集的页面可达链（`tests/pages/`，按路由分 6 条链） |
-| `@journey` | 跨端旅程（journey profile） | 锁屏 J1–J4、socket 强踢 J5、WebAuthn J6、权限 J7、角色 J8、回收站 J9、MFA 强制绑定 TOTP J10（`tests/journey/`） |
-| `@mobile` | mobile 设备 profile | Pixel 7 登录页布局（`tests/mobile/`，默认全量跑） |
-| `@slow` | 慢用例（同时有 `test.slow()`） | 两条「回填 created_at」+ 敏感验证 S1/S2（共机噪声余量） |
-| `@network` | 依赖真实外网 | U1b（api.ip.sb 定位） |
-| `@quarantine` | 隔离（默认不执行，见下） | `quarantine.json` 里登记的用例 |
+| tag           | 含义                           | 当前落点                                                                                                        |
+| ------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `@smoke`      | 冒烟                           | 首页只读、缓存清空、用户 CRUD、菜单 / 角色 / 设置模块 spec                                                      |
+| `@risk`       | 设备 / 风控 / auth 面          | 设备 ID 生命周期整组、risk 矩阵 U11–U16、auth 面矩阵（MFA / 会话 / 登出）                                       |
+| `@pages`      | 页面扩面（pages profile）      | 侧边栏业务页全集的页面可达链（`tests/pages/`，按路由分 6 条链）                                                 |
+| `@journey`    | 跨端旅程（journey profile）    | 锁屏 J1–J4、socket 强踢 J5、WebAuthn J6、权限 J7、角色 J8、回收站 J9、MFA 强制绑定 TOTP J10（`tests/journey/`） |
+| `@mobile`     | mobile 设备 profile            | Pixel 7 登录页布局（`tests/mobile/`，默认全量跑）                                                               |
+| `@slow`       | 慢用例（同时有 `test.slow()`） | 两条「回填 created_at」+ 敏感验证 S1/S2（共机噪声余量）                                                         |
+| `@network`    | 依赖真实外网                   | U1b（api.ip.sb 定位）                                                                                           |
+| `@quarantine` | 隔离（默认不执行，见下）       | `quarantine.json` 里登记的用例                                                                                  |
 
 `@quarantine` 是**两层机制**：用例挂 `{ tag: '@quarantine' }` 便于人工 `--grep @quarantine`
 单独选中；同时必须登记到 `apps/e2e/quarantine.json`（`testName` / `issue` / `owner` /
@@ -315,16 +315,16 @@ pnpm walnut e2e:affected --base=<ref>    # 分支 / tag / 提交 sha
 打印计划后按判定执行。执行仍交给 `scripts/run.ts`，所以抢 run 级锁、preflight、基线决策与
 `playwright test` 的硬顺序不变。**它不是 PR 门禁**（不进 prepush / ci:local）。
 
-| 改动 | 判定 |
-|------|------|
-| `apps/admin/src/views/auth/**`、`apps/admin/src/api/auth*`、`apps/admin/src/store/modules/**` 下带 `auth` 的模块 | `--project=smoke` + `--project=journey`（auth 面同时是登录冒烟与登录旅程的触发源） |
-| `apps/server/libs/{guards,system,ip}/**`、`apps/server/apps/api/src/middleware/**` | `--project=risk` |
-| `apps/admin/src/views/**`、`apps/admin/src/router/**` | `--project=pages`（页面扩面；auth 视图同时命中 smoke / journey） |
-| `apps/admin/src/socket/**`、`App/AppLock` 组件、锁屏 store（`app-lock.ts`）、`api/system/user_lock.ts` | `--project=journey` |
-| `apps/server/db/seed/**`、`apps/server/apps/api/migrations/**`、`apps/e2e/scripts/prepare-db.ts`、seed 工具（`tooling/scripts/src/db/{seed*,admin-credential,app-keys}.ts`） | `--rebuild-baseline` + 全量 |
-| `apps/e2e/**` | 全量 |
-| 只改 `apps/docs/**` 或任意 `*.md`（且不在 `apps/e2e/**`） | 跳过（退出 0，打印理由） |
-| **其它任何路径**（根 `package.json`、server 的 auth / identity / socket 等） | **全量（安全网）** |
+| 改动                                                                                                                                                                         | 判定                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `apps/admin/src/views/auth/**`、`apps/admin/src/api/auth*`、`apps/admin/src/store/modules/**` 下带 `auth` 的模块                                                             | `--project=smoke` + `--project=journey`（auth 面同时是登录冒烟与登录旅程的触发源） |
+| `apps/server/libs/{guards,system,ip}/**`、`apps/server/apps/api/src/middleware/**`                                                                                           | `--project=risk`                                                                   |
+| `apps/admin/src/views/**`、`apps/admin/src/router/**`                                                                                                                        | `--project=pages`（页面扩面；auth 视图同时命中 smoke / journey）                   |
+| `apps/admin/src/socket/**`、`App/AppLock` 组件、锁屏 store（`app-lock.ts`）、`api/system/user_lock.ts`                                                                       | `--project=journey`                                                                |
+| `apps/server/db/seed/**`、`apps/server/apps/api/migrations/**`、`apps/e2e/scripts/prepare-db.ts`、seed 工具（`tooling/scripts/src/db/{seed*,admin-credential,app-keys}.ts`） | `--rebuild-baseline` + 全量                                                        |
+| `apps/e2e/**`                                                                                                                                                                | 全量                                                                               |
+| 只改 `apps/docs/**` 或任意 `*.md`（且不在 `apps/e2e/**`）                                                                                                                    | 跳过（退出 0，打印理由）                                                           |
+| **其它任何路径**（根 `package.json`、server 的 auth / identity / socket 等）                                                                                                 | **全量（安全网）**                                                                 |
 
 一条改动可以命中多个 project（如 `views/auth/**` → smoke + pages + journey）；映射是加法。
 server 侧 auth / identity / socket 在 E5 落地前**不**单独映射（走全量安全网）—— 过早收窄会丢掉
@@ -357,26 +357,26 @@ git 读取与执行在 `scripts/affected.ts`。
 
 产物都在 gitignored 的 `apps/e2e/.e2e/`（命名 profile 在 `.e2e/<profile>/`），**不入库**：
 
-| 文件 | 内容 |
-|------|------|
-| `apps/e2e/.e2e/[<p>/]baseline.dump` | `pg_dump -Fc` 的自定义格式快照（当前 profile 的库） |
-| `apps/e2e/.e2e/[<p>/]baseline.manifest.json` | 封板清单 / meta（版本 3，字段见下；profile / database / dataKey / 两个 sha 都在这里） |
-| `apps/e2e/.e2e/[<p>/]baseline.credentials.json` | 封板时的 admin 口令（0600） |
+| 文件                                            | 内容                                                                                  |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `apps/e2e/.e2e/[<p>/]baseline.dump`             | `pg_dump -Fc` 的自定义格式快照（当前 profile 的库）                                   |
+| `apps/e2e/.e2e/[<p>/]baseline.manifest.json`    | 封板清单 / meta（版本 3，字段见下；profile / database / dataKey / 两个 sha 都在这里） |
+| `apps/e2e/.e2e/[<p>/]baseline.credentials.json` | 封板时的 admin 口令（0600）                                                           |
 
 封板清单（`manifestVersion: 3`）的字段：
 
-| 字段 | 含义 |
-|------|------|
-| `manifestVersion` | 清单格式版本；形态变化时 +1。**旧版本不做迁移**（v1 缺 dataKey / credentials 的 sha；v2 缺 profile / database）：读到旧清单直接判不可用并提示重封板 |
-| `sealedAt` | 封板时刻（ISO 8601） |
-| `gitCommit` | 封板时的仓库 HEAD（40 位）——**只展示**，漂移判据已换成 `dataKey` |
-| `profile` / `database` | 封板时的 profile 与库名；restore 前断言与当前 profile 一致（跨 profile 的 dump 恢复不了） |
-| `dataKey` | 数据路径的组合树哈希；restore 前与当前快照比对，不一致即拒绝 |
-| `dataDirty` | 封板时数据路径是否有未提交改动；`true` 的清单**永不可用**（数据无法证明与仓库一致） |
-| `migrationsHead` | 库内 `migrations` 表的最大 id 与迁移名（快照的迁移头） |
-| `dumpSha256` / `dumpBytes` | dump 的 sha256 与字节数（防替换 / 半写） |
-| `credentialsSha256` / `credentialsBytes` | 封板口令文件的 sha256 与字节数（防「新 dump 配旧口令」） |
-| `menuRows` | 封板时 `sys_menu` 的行数；restore 后断言 ≥ 它 |
+| 字段                                     | 含义                                                                                                                                                |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifestVersion`                        | 清单格式版本；形态变化时 +1。**旧版本不做迁移**（v1 缺 dataKey / credentials 的 sha；v2 缺 profile / database）：读到旧清单直接判不可用并提示重封板 |
+| `sealedAt`                               | 封板时刻（ISO 8601）                                                                                                                                |
+| `gitCommit`                              | 封板时的仓库 HEAD（40 位）——**只展示**，漂移判据已换成 `dataKey`                                                                                    |
+| `profile` / `database`                   | 封板时的 profile 与库名；restore 前断言与当前 profile 一致（跨 profile 的 dump 恢复不了）                                                           |
+| `dataKey`                                | 数据路径的组合树哈希；restore 前与当前快照比对，不一致即拒绝                                                                                        |
+| `dataDirty`                              | 封板时数据路径是否有未提交改动；`true` 的清单**永不可用**（数据无法证明与仓库一致）                                                                 |
+| `migrationsHead`                         | 库内 `migrations` 表的最大 id 与迁移名（快照的迁移头）                                                                                              |
+| `dumpSha256` / `dumpBytes`               | dump 的 sha256 与字节数（防替换 / 半写）                                                                                                            |
+| `credentialsSha256` / `credentialsBytes` | 封板口令文件的 sha256 与字节数（防「新 dump 配旧口令」）                                                                                            |
+| `menuRows`                               | 封板时 `sys_menu` 的行数；restore 后断言 ≥ 它                                                                                                       |
 
 **容器与平台（P1-1）**：dump / restore 要 `docker exec` 进数据栈容器。容器名默认
 `e2e-wsl-postgres`，用 `E2E_PG_CONTAINER` 覆盖（通用 compose 的容器名是 `e2e-postgres`）。

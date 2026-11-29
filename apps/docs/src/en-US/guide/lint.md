@@ -73,7 +73,7 @@ lint 不是必须的，但是很有必要，一个项目做大了以后或者参
   // 禁用不能使用any
   "@typescript-eslint/no-explicit-any": 0,
   // 禁用不能有未使用的变量
-  "@typescript-eslint/no-unused-vars": 0
+  "@typescript-eslint/no-unused-vars": 0,
 }
 ```
 
@@ -157,8 +157,8 @@ commit 的 type / scope 选项收口在 [tooling/commitlint-config/index.ts](htt
     { "name": "dependencies" },
     { "name": "config" },
     { "name": "component" },
-    { "name": "doc" }
-  ]
+    { "name": "doc" },
+  ],
 }
 ```
 
@@ -253,15 +253,8 @@ git commit -m "xxx" --no-verify
 ```json
 {
   "lint-staged": {
-    "*.{ts,tsx,vue,js}": [
-      "oxlint --fix",
-      "eslint --fix --concurrency=4",
-      "oxfmt --write"
-    ],
-    "*.{json,yml,yaml}": [
-      "eslint --fix --concurrency=4",
-      "oxfmt --write"
-    ]
+    "*.{ts,tsx,vue,js}": ["oxlint --fix", "eslint --fix --concurrency=4", "oxfmt --write"],
+    "*.{json,yml,yaml}": ["eslint --fix --concurrency=4", "oxfmt --write"]
   }
 }
 ```

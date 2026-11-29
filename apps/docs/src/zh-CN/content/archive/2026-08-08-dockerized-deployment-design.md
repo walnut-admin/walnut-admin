@@ -34,14 +34,14 @@
 
 ## 决策记录（已与用户确认）
 
-| 决策点 | 结论 |
-|--------|------|
-| 部署方案 | 全容器化（Nginx 也容器化） |
-| 镜像仓库 | 腾讯云 TCR 个人版（免费：10 命名空间、单地域 500 仓库、单镜像 100 版本；服务器在腾讯云，同地域内网拉取快） |
-| CI 工具 | GitHub Actions（仓库公开，免费无限量） |
-| 压缩 | 保留 brotli：自定义 nginx 镜像（`apk add nginx-mod-http-brotli`） |
-| 环境 | 本阶段先接 production（现有腾讯云上海服务器）；compose 的 `.env` 机制天然支持多环境，stage 服务器（火山引擎，未购买）到位后拷 `deploy/` + 写 `.env` + 配 secrets 即可，代码零改动 |
-| 进程管理 | 去掉 PM2，容器 `restart: always` |
+| 决策点        | 结论                                                                                                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 部署方案      | 全容器化（Nginx 也容器化）                                                                                                                                                                                    |
+| 镜像仓库      | 腾讯云 TCR 个人版（免费：10 命名空间、单地域 500 仓库、单镜像 100 版本；服务器在腾讯云，同地域内网拉取快）                                                                                                    |
+| CI 工具       | GitHub Actions（仓库公开，免费无限量）                                                                                                                                                                        |
+| 压缩          | 保留 brotli：自定义 nginx 镜像（`apk add nginx-mod-http-brotli`）                                                                                                                                             |
+| 环境          | 本阶段先接 production（现有腾讯云上海服务器）；compose 的 `.env` 机制天然支持多环境，stage 服务器（火山引擎，未购买）到位后拷 `deploy/` + 写 `.env` + 配 secrets 即可，代码零改动                             |
+| 进程管理      | 去掉 PM2，容器 `restart: always`                                                                                                                                                                              |
 | 前端 env 来源 | **方案 B：`.env.keys` 私钥存入 GitHub Secrets，CI 先 `pnpm setup-env` 解密 `env-encrypted/` → `env-local/`，前端构建与本地行为完全一致**。env 变更只需更新 `env-encrypted/`，CI 自动同步，无需逐项维护 secret |
 
 ## 目标架构
@@ -203,7 +203,7 @@ stage 接入（后置）：火山引擎服务器到位后，补一套 STAGE_* se
 3. **TCR 个人版配额**：命名空间/仓库数充足（10/500）；镜像版本 100 上限，需定期清理旧 tag（CI 里加 prune）。
 4. **后端 `.env` 挂载**：dotenvx 解密流程在服务器上保持（`pnpm setup-env`），容器挂载解密后的 env-local 文件。**镜像不含密钥**（CI 只解密用于前端构建；后端密钥在服务器解密后挂载进容器）。**关键密钥（OPAQUE、MFA、RT、DEVICE_ID、USER_ID 加密 key）严禁变更**，迁移时原样带过去。
 5. **`.env.keys` 进 GitHub Secrets（方案 B 代价）**：CI 获得解密全站 env 的能力。风险控制：workflow 仅 `workflow_dispatch`/`push` 触发（不涉及 fork PR secrets）；CI 中 `echo`/打印该值会被 Actions 自动打码；一旦泄露，需重新生成 `env-encrypted/` 全部文件并更新 secret。收益：env 变更零额外维护。
-5. **前端 env 注入**：方案 B 下 CI 跑 `pnpm setup-env` 解密（与本地一致），无 build-arg 特判；注意 CI 里 setup-env 需要 pnpm + dotenvx 可用（`pnpm install` 后即可），且 `.env.keys` 写入位置须与仓库内引用路径一致（根目录）。
+6. **前端 env 注入**：方案 B 下 CI 跑 `pnpm setup-env` 解密（与本地一致），无 build-arg 特判；注意 CI 里 setup-env 需要 pnpm + dotenvx 可用（`pnpm install` 后即可），且 `.env.keys` 写入位置须与仓库内引用路径一致（根目录）。
 
 ## 测试与验收
 

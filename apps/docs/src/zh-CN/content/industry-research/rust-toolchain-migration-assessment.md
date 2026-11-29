@@ -6,24 +6,24 @@
 
 ## 1. 元信息
 
-| 项 | 值 |
-|----|----|
-| 调研日期 | 2026-11-27 |
-| 分支 | `feat/rust-toolchain-migration` |
+| 项       | 值                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 调研日期 | 2026-11-27                                                                                                                                                                                                                                                                                                                                                                          |
+| 分支     | `feat/rust-toolchain-migration`                                                                                                                                                                                                                                                                                                                                                     |
 | 调研方法 | 四个来源并行：① 仓库盘点（读配置、门禁、脚本，不下迁移结论）② 外部查证（官方文档 / 博客 / issue / release，逐条标日期）③ **单点实测**（用真实 `apps/server` 代码跑 `typescript@7.0.2` 与 `tsrs`，见 5.4 / 5.5）④ **全仓实测**（16 份 tsconfig 逐份跑 tsrs，见 5.6）与 SFC 方案逐条核实（见 5.7）。此外逐仓抓了九个真实仓库的默认分支配置（见第 6 节），**没有**依赖任何「采用名单」 |
-| 口径 | 版本号一律是**当日快照**，不是长期承诺；上游「没有明确支持」写成「未支持」而不是「不能」；仓库侧每条结论都能用文中的路径或命令复核；实测数字随代码增长会变，引用时看判据不看绝对值 |
-| 一条教训 | 初版评估把 TS7 整体判为「本仓主路径不可用」。实测后收窄为：**检查侧可用、装配侧被守卫挡死**。这条自我更正保留在文中，作为「判定必须能被实测推翻」的例子 |
+| 口径     | 版本号一律是**当日快照**，不是长期承诺；上游「没有明确支持」写成「未支持」而不是「不能」；仓库侧每条结论都能用文中的路径或命令复核；实测数字随代码增长会变，引用时看判据不看绝对值                                                                                                                                                                                                  |
+| 一条教训 | 初版评估把 TS7 整体判为「本仓主路径不可用」。实测后收窄为：**检查侧可用、装配侧被守卫挡死**。这条自我更正保留在文中，作为「判定必须能被实测推翻」的例子                                                                                                                                                                                                                             |
 
 ## 2. 结论速览
 
 **总判定：迁移可行，但不是一次性切换，而是分轨道推进；四条轨道里，「引擎全面 TS7」是唯一需要先做 PoC 的一步。**
 
-| 轨道 | 内容 | 一句话状态 |
-|------|------|------------|
-| A · 构建收尾 | Vite 8 + Rolldown | **已完成大半**：本仓已经在 Rolldown 上，剩版本升级与几处回归 |
-| B · 工具链落地 | Oxfmt **正式接入**（lint-staged + CI 阻断）、Oxlint 双轨、tsdown 试点 | 组件可用；oxfmt 不再等 1.0，代价是首轮大 diff |
-| C · 检查侧快查 | tsrs 影子 → 整批转正（server + packages 的 `types:check`） | server 实测 0 错误 / 4.28s；#1114 只跟踪不加双跑门禁 |
-| D · 引擎全面 TS7 | TNB 作为 `typescript` 包面全局接入（classic API 外壳 + tsgo 7.0.2 引擎）+ tsrs 快查；**nest-on-TNB PoC 先行** | 已拍板；最大未知是 nest CLI 能否跑在 TNB 上 |
+| 轨道             | 内容                                                                                                          | 一句话状态                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| A · 构建收尾     | Vite 8 + Rolldown                                                                                             | **已完成大半**：本仓已经在 Rolldown 上，剩版本升级与几处回归 |
+| B · 工具链落地   | Oxfmt **正式接入**（lint-staged + CI 阻断）、Oxlint 双轨、tsdown 试点                                         | 组件可用；oxfmt 不再等 1.0，代价是首轮大 diff                |
+| C · 检查侧快查   | tsrs 影子 → 整批转正（server + packages 的 `types:check`）                                                    | server 实测 0 错误 / 4.28s；#1114 只跟踪不加双跑门禁         |
+| D · 引擎全面 TS7 | TNB 作为 `typescript` 包面全局接入（classic API 外壳 + tsgo 7.0.2 引擎）+ tsrs 快查；**nest-on-TNB PoC 先行** | 已拍板；最大未知是 nest CLI 能否跑在 TNB 上                  |
 
 六条已拍板的决策（2026-11-27，详见第 10 节与 §11）：stylistic 彻底拆分给 oxfmt；oxfmt 直接进阻断门禁（锁 0.80.0）；TNB「量了就迁」；#1114 不加双跑门禁；`check-pre-hooks` 配置化；**引擎全面 TS7**（TNB 外壳 + tsrs 快查），双别名方案作废。
 
@@ -39,15 +39,15 @@
 
 迁移愿景通常画成七块。逐块落到本仓的具体位置，结论差别很大：
 
-| 图上的组件 | 本仓现实中的对应物 | 现状落点 | 判定 |
-|------------|--------------------|----------|------|
-| Vite（Rolldown 作为唯一打包器） | `apps/admin` 的 Vite 构建 | `apps/admin/vite.config.ts` 已用 `rolldownOptions` + `codeSplitting.groups` | 已在轨，只差版本收尾 |
-| Oxc 编译器（transform / minify） | Vite 内置的 TS 变换与压缩 | admin 的 `build.minify` 仍写着 `'esbuild'`，`output.minify` 却已用 Oxc 对象形态 | 需要一次澄清 |
-| Oxlint | ESLint 10 + `@antfu/eslint-config` 的规则面 | 三个预设 base / vue / nest，另有若干手写本地规则 | 可双轨增量，不能全量替代 |
-| Oxfmt | 「stylistic 承担格式化、无 Prettier」 | `@stylistic` + antfu 排版规则 + perfectionist 排序 | 可试点，边界要先划 |
-| TypeScript 7（引擎，经 TNB 外壳） | 类型引擎统一到 tsgo 7.0.2；API 面仍是 classic 6.0.3 外壳 | 全仓 `typescript` 解析到 TNB | **已拍板：引擎全面 7.x**；nest-on-TNB PoC 先行 |
-| tsrs | 检查侧的快查 CLI（独立于外壳） | —— | 影子期后整批转正 |
-| tsdown | 共享包的 Vite lib 构建 + dts 管线 | `@walnut/contract` / `@walnut/utils` 的 `vite build` + `vite-plugin-dts` | 可试点，先小后大 |
+| 图上的组件                        | 本仓现实中的对应物                                       | 现状落点                                                                        | 判定                                           |
+| --------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Vite（Rolldown 作为唯一打包器）   | `apps/admin` 的 Vite 构建                                | `apps/admin/vite.config.ts` 已用 `rolldownOptions` + `codeSplitting.groups`     | 已在轨，只差版本收尾                           |
+| Oxc 编译器（transform / minify）  | Vite 内置的 TS 变换与压缩                                | admin 的 `build.minify` 仍写着 `'esbuild'`，`output.minify` 却已用 Oxc 对象形态 | 需要一次澄清                                   |
+| Oxlint                            | ESLint 10 + `@antfu/eslint-config` 的规则面              | 三个预设 base / vue / nest，另有若干手写本地规则                                | 可双轨增量，不能全量替代                       |
+| Oxfmt                             | 「stylistic 承担格式化、无 Prettier」                    | `@stylistic` + antfu 排版规则 + perfectionist 排序                              | 可试点，边界要先划                             |
+| TypeScript 7（引擎，经 TNB 外壳） | 类型引擎统一到 tsgo 7.0.2；API 面仍是 classic 6.0.3 外壳 | 全仓 `typescript` 解析到 TNB                                                    | **已拍板：引擎全面 7.x**；nest-on-TNB PoC 先行 |
+| tsrs                              | 检查侧的快查 CLI（独立于外壳）                           | ——                                                                              | 影子期后整批转正                               |
+| tsdown                            | 共享包的 Vite lib 构建 + dts 管线                        | `@walnut/contract` / `@walnut/utils` 的 `vite build` + `vite-plugin-dts`        | 可试点，先小后大                               |
 
 图的隐喻容易造成的误读是「七块会一起换」。实际不是：这七块在本仓的**耦合强度差了一个数量级** —— Vite 已经换完，Oxc 压缩只需一个配置值，而 TypeScript 7 在「emit 装配」与「只读诊断」两侧的命运完全不同（见 5.4）。
 
@@ -79,11 +79,11 @@
 
 ### 4.2 类型检查
 
-| 对象 | 命令 | 关键配置事实 |
-|------|------|--------------|
-| admin | `vue-tsc --noEmit`（3.2.8） | tsconfig 用 `baseUrl` + `paths`；dev 期由 `vite-plugin-checker` 内嵌 typescript + vueTsc + eslint（2026-11-28 起 checker 只保留 vueTsc + eslint：TNB 下 `typescript` checker 与 vueTsc 副本的 bridge 会争同一进程的单例，见执行计划 A21） |
-| server | `tsc --noEmit --pretty` | **独立 tsconfig，不 extends 任何预设**（ADR 0012）；`module: commonjs`；开 `experimentalDecorators` + `emitDecoratorMetadata`；**未显式声明 `moduleResolution`**；paths 里没有 `baseUrl` |
-| 其余包 | `tsc --noEmit` | 走 `@walnut/tsconfig` 的 base / ts / vue 预设；`ts.json` 开 `erasableSyntaxOnly`；base 带 `ignoreDeprecations`、`allowImportingTsExtensions`、`verbatimModuleSyntax` |
+| 对象   | 命令                        | 关键配置事实                                                                                                                                                                                                                              |
+| ------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| admin  | `vue-tsc --noEmit`（3.2.8） | tsconfig 用 `baseUrl` + `paths`；dev 期由 `vite-plugin-checker` 内嵌 typescript + vueTsc + eslint（2026-11-28 起 checker 只保留 vueTsc + eslint：TNB 下 `typescript` checker 与 vueTsc 副本的 bridge 会争同一进程的单例，见执行计划 A21） |
+| server | `tsc --noEmit --pretty`     | **独立 tsconfig，不 extends 任何预设**（ADR 0012）；`module: commonjs`；开 `experimentalDecorators` + `emitDecoratorMetadata`；**未显式声明 `moduleResolution`**；paths 里没有 `baseUrl`                                                  |
+| 其余包 | `tsc --noEmit`              | 走 `@walnut/tsconfig` 的 base / ts / vue 预设；`ts.json` 开 `erasableSyntaxOnly`；base 带 `ignoreDeprecations`、`allowImportingTsExtensions`、`verbatimModuleSyntax`                                                                      |
 
 admin 另有 `tsconfig.dts.json`（`skipLibCheck: false`）专门查手写 d.ts。docs 的 `types:check` 是显式的 echo skipped。
 
@@ -150,16 +150,16 @@ admin 另有 `tsconfig.dts.json`（`skipLibCheck: false`）专门查手写 d.ts�
 
 本轮把「成熟仓库到底做到哪一步」重新普查了一遍：8 个仓库的 main 分支实况 + commit / PR 证据，外加 Vue 生态的双轨惯例补查。结论可以先说：**没有 100% Rust 的成熟 TS 仓库**；「双轨 / 分层」不是迁移没做完，而是执行模型的终点 —— 配置、ESLint 插件、测试 runner、e2e driver 与 Node runtime 本身仍必须是 JS。
 
-| 仓库 | 形态 | 2026-11-28 实况 | 证据 |
-|------|------|-----------------|------|
-| vitejs/vite | 纯 TS/JSX（无 Vue SFC） | 2026-10-15 删 `eslint.config.js`（843 deletions）；ESLint runner 换成 oxlint 1.94（type-aware，tsrs 后端）+ oxfmt（同栈还有 Vitest 5.1.1 / Playwright 1.65.1 / Rolldown）；3 个 eslint-plugin 经 Oxlint JS 插件保留 | [PR #23746](https://github.com/vitejs/vite/pull/23746) |
-| getsentry/sentry | TS/React | 2026-03-06 big-bang 删 ESLint runner；规则对齐的尾巴约 5 个月（清 disable 注释） | [PR #19134](https://github.com/getsentry/sentry/pull/19134) |
-| PostHog/posthog | TS/React | 2025-06-23 删 ESLint runner | [commit b4199b5](https://github.com/PostHog/posthog/commit/b4199b5) |
-| nestjs/nest | TS（Nest） | 2026-04-01 删 ESLint runner | [commit 75f0f4f](https://github.com/nestjs/nest/commit/75f0f4f) |
-| cloudflare/workers-sdk | TS | 已删 ESLint runner | 普查（main 分支配置） |
-| vuejs/core | **Vue SFC** | **未删**：至今 ESLint + Prettier | 普查（main 分支配置） |
-| withastro/astro | TS + 多框架 | Biome + ESLint + Prettier **三轨 33 个月**未收敛 | [PR #10180](https://github.com/withastro/astro/pull/10180)、[PR #12145](https://github.com/withastro/astro/pull/12145) |
-| supabase/supabase | TS/React | 2026-11-24 才从 Prettier 换 oxfmt | [PR #53835](https://github.com/supabase/supabase/pull/53835) |
+| 仓库                   | 形态                    | 2026-11-28 实况                                                                                                                                                                                                     | 证据                                                                                                                   |
+| ---------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| vitejs/vite            | 纯 TS/JSX（无 Vue SFC） | 2026-10-15 删 `eslint.config.js`（843 deletions）；ESLint runner 换成 oxlint 1.94（type-aware，tsrs 后端）+ oxfmt（同栈还有 Vitest 5.1.1 / Playwright 1.65.1 / Rolldown）；3 个 eslint-plugin 经 Oxlint JS 插件保留 | [PR #23746](https://github.com/vitejs/vite/pull/23746)                                                                 |
+| getsentry/sentry       | TS/React                | 2026-03-06 big-bang 删 ESLint runner；规则对齐的尾巴约 5 个月（清 disable 注释）                                                                                                                                    | [PR #19134](https://github.com/getsentry/sentry/pull/19134)                                                            |
+| PostHog/posthog        | TS/React                | 2025-06-23 删 ESLint runner                                                                                                                                                                                         | [commit b4199b5](https://github.com/PostHog/posthog/commit/b4199b5)                                                    |
+| nestjs/nest            | TS（Nest）              | 2026-04-01 删 ESLint runner                                                                                                                                                                                         | [commit 75f0f4f](https://github.com/nestjs/nest/commit/75f0f4f)                                                        |
+| cloudflare/workers-sdk | TS                      | 已删 ESLint runner                                                                                                                                                                                                  | 普查（main 分支配置）                                                                                                  |
+| vuejs/core             | **Vue SFC**             | **未删**：至今 ESLint + Prettier                                                                                                                                                                                    | 普查（main 分支配置）                                                                                                  |
+| withastro/astro        | TS + 多框架             | Biome + ESLint + Prettier **三轨 33 个月**未收敛                                                                                                                                                                    | [PR #10180](https://github.com/withastro/astro/pull/10180)、[PR #12145](https://github.com/withastro/astro/pull/12145) |
+| supabase/supabase      | TS/React                | 2026-11-24 才从 Prettier 换 oxfmt                                                                                                                                                                                   | [PR #53835](https://github.com/supabase/supabase/pull/53835)                                                           |
 
 Vue 生态补查：Nuxt / Element Plus / UnoCSS 与 Vue core 同态 —— 至今 ESLint（+Prettier），**没有一家 Vue SFC 仓库彻底删除 ESLint**。这不是迁移惰性，而是结构性缺口：Oxc [#15761](https://github.com/oxc-project/oxc/issues/15761) 的官方原文是「eslint-plugin-vue will not be a target for full compatibility at this time」（计划改为自研 Vue parser），[#19918](https://github.com/oxc-project/oxc/issues/19918) 把 framework plugins 列在 Milestone 3（research/scope 阶段）；第三方实测（2026-11-23，Nuxt/Vue 仓）129 条 `vue/` 规则仅 35 条有 Oxlint 对应、96 条被跳过（其中 60 条 requires Vue template parsing），Oxlint 对 10 条模板规则命中 0 条。
 
@@ -248,15 +248,15 @@ Vue 生态补查：Nuxt / Element Plus / UnoCSS 与 Vue core 同态 —— 至�
 
 本轮额外拿到一份 SFC 方案材料，逐条核实并**修正了归属与成熟度**（2026-11-27 抓取）。修正后的版图：
 
-| 方案 | 真实状态（核实后） | 成熟度 | 对本仓的判定 |
-|------|--------------------|--------|--------------|
-| vue-tsc + TS6 | 官方基准，属实（vue-tsc 最新 3.3.14，peer 是 `typescript >= 5`） | 稳定 | **现在就用**（顺手升 3.3.14） |
-| vue-tsc + TNB | **真实且获 Vue 官方背书，但有条件**。TNB = 「冒充 `typescript` 包的经典 TS 6.0.3 API 外壳 + 进程内 Go tsgo 7.0.2 引擎」（版本 `6.0.3-bridge.19.tsgo.7.0.2`，2026-10-23）。Vue 官方验证：language-tools CI 三 OS 全绿（PR #6129，vue-tsc 12.8s → 4.7s ≈ 2.7x；README 当前口径 elk.zone 9.7s → 3.2s ≈ 3x）、create-vue v3.24.0 已带 tsgo 选项、维护者原话「TNB 是 tsgo 支持的已验证方向，等 TS7.1 官方插件接口后就不需要了」 | **已决策实施**（量基线→迁移） | **做**：P0 量 admin `vue-tsc --noEmit` 基线（耗时 + 诊断数）→ 换 TNB 跑同一基线 → 对比无问题即迁移转正。硬门槛=全量 SFC 诊断逐条 diff **只接受可归因差异**。收益 2–3x 非 10x（SFC 解析 / 虚拟代码 / sourcemap 仍在 JS），RSS ≈ 1.9x；Windows win32 x64 / arm64 可用，Alpine / musl 不可用；接入方式是 pnpm overrides + catalog 双改，不是官方发行版 |
-| Vize | **真实存在**（ubugeeei，951★，周下载 6.8 万，npm 0.805.0）但是**独立项目、pre-v1 alpha**；TS 7.1 官方公告全文零次提及；官方 Vue mapper 是 `@vue/content-mapper@4.0.0-alpha.3`；Vize 自测 tsrs + mapper 500 SFC 217ms | 实验室 | **只观察**，不作生产默认 |
-| Golar | auvred（tsgolint 作者）活跃 0.1.x（周下载 3.2 万），Go checker + JS 版 `@vue/language-core` 的混合路线 | 实验 | 观察 |
-| vue-tsgo | KazariEX 的项目，**已归档**（2026-07-09） | 已停 | **不可推荐**（注意它与 Golar 是两个项目） |
-| tsrs + 原生 SFC | 确无内置 `.vue` 解析，但 **tsrs 官方支持 content mappers**（COMPATIBILITY.md：`.vue` / `.svelte` / `.astro` = yes，58 组 fourslash 通过）；Vue 侧基准（MatesEngineer/vue-typecheck-benchmark）里 tsrs 0.25 + `@vue/content-mapper` 12 个故意错误的诊断全对齐，5.9s vs vue-tsc 23.9s | 有基准、无产品 | 中期观察（等 mapper 稳定） |
-| Vue 官方中期路线 | language-tools v4（PR #6170，open）= TS 7.1 自带 `tsc` + `@vue/content-mapper` 直接查 `.vue`，**不再有独立的 vue-tsc 二进制**；v4 只支持 TS7.1；alpha.3 无 stable 日期 | 规划中 | **等它**；这是 admin 脱离 TS6 的唯一官方路径 |
+| 方案             | 真实状态（核实后）                                                                                                                                                                                                                                                                                                                                                                                                         | 成熟度                        | 对本仓的判定                                                                                                                                                                                                                                                                                                                                        |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| vue-tsc + TS6    | 官方基准，属实（vue-tsc 最新 3.3.14，peer 是 `typescript >= 5`）                                                                                                                                                                                                                                                                                                                                                           | 稳定                          | **现在就用**（顺手升 3.3.14）                                                                                                                                                                                                                                                                                                                       |
+| vue-tsc + TNB    | **真实且获 Vue 官方背书，但有条件**。TNB = 「冒充 `typescript` 包的经典 TS 6.0.3 API 外壳 + 进程内 Go tsgo 7.0.2 引擎」（版本 `6.0.3-bridge.19.tsgo.7.0.2`，2026-10-23）。Vue 官方验证：language-tools CI 三 OS 全绿（PR #6129，vue-tsc 12.8s → 4.7s ≈ 2.7x；README 当前口径 elk.zone 9.7s → 3.2s ≈ 3x）、create-vue v3.24.0 已带 tsgo 选项、维护者原话「TNB 是 tsgo 支持的已验证方向，等 TS7.1 官方插件接口后就不需要了」 | **已决策实施**（量基线→迁移） | **做**：P0 量 admin `vue-tsc --noEmit` 基线（耗时 + 诊断数）→ 换 TNB 跑同一基线 → 对比无问题即迁移转正。硬门槛=全量 SFC 诊断逐条 diff **只接受可归因差异**。收益 2–3x 非 10x（SFC 解析 / 虚拟代码 / sourcemap 仍在 JS），RSS ≈ 1.9x；Windows win32 x64 / arm64 可用，Alpine / musl 不可用；接入方式是 pnpm overrides + catalog 双改，不是官方发行版 |
+| Vize             | **真实存在**（ubugeeei，951★，周下载 6.8 万，npm 0.805.0）但是**独立项目、pre-v1 alpha**；TS 7.1 官方公告全文零次提及；官方 Vue mapper 是 `@vue/content-mapper@4.0.0-alpha.3`；Vize 自测 tsrs + mapper 500 SFC 217ms                                                                                                                                                                                                       | 实验室                        | **只观察**，不作生产默认                                                                                                                                                                                                                                                                                                                            |
+| Golar            | auvred（tsgolint 作者）活跃 0.1.x（周下载 3.2 万），Go checker + JS 版 `@vue/language-core` 的混合路线                                                                                                                                                                                                                                                                                                                     | 实验                          | 观察                                                                                                                                                                                                                                                                                                                                                |
+| vue-tsgo         | KazariEX 的项目，**已归档**（2026-07-09）                                                                                                                                                                                                                                                                                                                                                                                  | 已停                          | **不可推荐**（注意它与 Golar 是两个项目）                                                                                                                                                                                                                                                                                                           |
+| tsrs + 原生 SFC  | 确无内置 `.vue` 解析，但 **tsrs 官方支持 content mappers**（COMPATIBILITY.md：`.vue` / `.svelte` / `.astro` = yes，58 组 fourslash 通过）；Vue 侧基准（MatesEngineer/vue-typecheck-benchmark）里 tsrs 0.25 + `@vue/content-mapper` 12 个故意错误的诊断全对齐，5.9s vs vue-tsc 23.9s                                                                                                                                        | 有基准、无产品                | 中期观察（等 mapper 稳定）                                                                                                                                                                                                                                                                                                                          |
+| Vue 官方中期路线 | language-tools v4（PR #6170，open）= TS 7.1 自带 `tsc` + `@vue/content-mapper` 直接查 `.vue`，**不再有独立的 vue-tsc 二进制**；v4 只支持 TS7.1；alpha.3 无 stable 日期                                                                                                                                                                                                                                                     | 规划中                        | **等它**；这是 admin 脱离 TS6 的唯一官方路径                                                                                                                                                                                                                                                                                                        |
 
 admin 的修正路线分三层：
 
@@ -331,7 +331,7 @@ export default [
 ```jsonc
 {
   "categories": { "correctness": "error" },
-  "ignorePatterns": ["**/dist/**", "**/generated/**", "**/*.d.ts"]
+  "ignorePatterns": ["**/dist/**", "**/generated/**", "**/*.d.ts"],
 }
 ```
 
@@ -347,13 +347,13 @@ export default [
 
 ### 7.1 Oxlint 接不住什么
 
-| 缺口 | 为什么接不住 | 本仓的具体暴露面 |
-|------|--------------|------------------|
-| Vue 模板 | 官方兼容矩阵明示只 lint script 块 | admin 的模板量远大于脚本量，模板侧的规则一旦没人跑就是纯损失 |
-| 五条本地规则 | 需要 ESLint 的 AST 遍历与 autofix 语义；jsPlugins 仍是 alpha | emoji / 脚本头部 / 退出码 / 装饰器排序 / 跨 lib 相对导入 —— 后两条直接关系后端分层纪律 |
+| 缺口                       | 为什么接不住                                                                                | 本仓的具体暴露面                                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vue 模板                   | 官方兼容矩阵明示只 lint script 块                                                           | admin 的模板量远大于脚本量，模板侧的规则一旦没人跑就是纯损失                                                                                                  |
+| 五条本地规则               | 需要 ESLint 的 AST 遍历与 autofix 语义；jsPlugins 仍是 alpha                                | emoji / 脚本头部 / 退出码 / 装饰器排序 / 跨 lib 相对导入 —— 后两条直接关系后端分层纪律                                                                        |
 | nest 的类型感知 + 分层禁令 | 来自 antfu 预设 + `FlatConfigComposer.append()` 的叠加，是「同 key 后份覆盖前份」的精细控制 | 全套 `@/*` 与 `@walnut-server/*` 别名 + fail-closed 的 `no-restricted-imports`，以及数据权限直连 Repository 的 selector；换成 oxlint 的配置模型要重新表达一遍 |
-| yml / toml / json 覆盖 | oxlint 的插件面不含这些语言 | `lint:root` 覆盖面与 workflow / pnpm-workspace 的规则依赖 ESLint |
-| 双轨去重成本 | `eslint-plugin-oxlint` 只能关「同名同义」的规则 | 本地规则与 antfu 的组合规则没有对应物，双轨不是「开个开关」 |
+| yml / toml / json 覆盖     | oxlint 的插件面不含这些语言                                                                 | `lint:root` 覆盖面与 workflow / pnpm-workspace 的规则依赖 ESLint                                                                                              |
+| 双轨去重成本               | `eslint-plugin-oxlint` 只能关「同名同义」的规则                                             | 本地规则与 antfu 的组合规则没有对应物，双轨不是「开个开关」                                                                                                   |
 
 **判据**：只要「Vue 模板 + 本地规则 + 类型感知分层」三项里有一项留在 ESLint，Oxlint 就只能做**前置快速通道**（先跑 oxlint 抓通用问题，再跑 eslint 抓专属面），而不是替代品。
 
@@ -361,19 +361,19 @@ export default [
 
 tsrs 是 TS 7.1 的移植，所以下面大部分缺口与「原生 TS7」同源；差别在它**没有** `createProgram` 那套 classic API（5.5），以及它对 content mappers 是原生支持。
 
-| 缺口 | 表现 | 影响 |
-|------|------|------|
-| Nest CLI 的装配层 | `@nestjs/cli` 的 `assertProgrammaticApiIsSupported` 守卫，SWC builder 也走它 | `nest build` / `nest start` 在 TS7 下直接失败；**与 tsc 能否诊断无关** |
-| nest 的 watch | 7.1 API 没有 watch API，文件监听要自己喂 `fileNotifications` | `nest start --watch` 不是一行移植；PR #3554 即便合入也不含 watch |
-| vue-tsc 的裸 TS7 | vue-tsc 依赖 classic API（`@volar/typescript` 的 peer 是 `typescript < 7`） | 必须经 TNB 外壳；tsrs 不能当 vue-tsc 后端（它的 API 是 7.1 形态、没有 `createProgram`） |
-| nest-on-TNB | TNB 的官方支持矩阵只验证 tsc / vue-tsc / tsserver / ESLint，**未验证 `nest build` / `nest start --watch`**；nest CLI 还依赖 SWC builder 与 `createProgram` 装配 | **最大未知**：PoC 先行（build + watch + 装饰器元数据冒烟）；失败只回退 nest 侧 |
-| typescript-eslint 类型感知 | 依赖 API | 裸装 TS7 会断；TNB 外壳下继续可用（classic 面） |
-| `typescript` npm 包的 JS API 消费面 | doc-ts / handwritten-dts / turbo-cache 三支检查 + 架构 drift spec 及其测试 | 裸装 TS7 会断；TNB 外壳下继续可用 |
-| `ts-json-schema-generator` / `vite-plugin-dts` | JS API 消费者 | admin predev 链与共享包 dts 管线断 |
-| `baseUrl` 使用者 | TS7 / tsrs 判为 **TS5102 硬错误**，**`ignoreDeprecations` 完全无效**；oxlint type-aware 也不支持 legacy 选项 | 全仓 15 / 16 份 tsconfig 在配置加载阶段就失败；必须先做 P5-pre 清理（`apps/admin` 还要改 paths 前缀） |
-| lib.dom 随版本收紧 | TS7.1 的 `crossOrigin` 只接受 `"anonymous" \| "use-credentials" \| null` | 本仓实测抓到一个真 bug（`base64.ts` 的 `'Anonymous'`，5.6）；这类差异是真问题不是误报 |
-| 混用检查器 | 部分包 tsrs、部分包 tsc 时，同一段代码可能出现「TS6 绿、tsrs 红」 | CI 结论取决于哪个包跑哪个检查器；要换就整批换（5.6 末条） |
-| 装饰器元数据 emit | TS7 已支持 emit，且实测诊断与 TS6 一致 | 只在换 emit 实现时才需要重跑 ADR 0007 的第一道验证 |
+| 缺口                                           | 表现                                                                                                                                                            | 影响                                                                                                  |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Nest CLI 的装配层                              | `@nestjs/cli` 的 `assertProgrammaticApiIsSupported` 守卫，SWC builder 也走它                                                                                    | `nest build` / `nest start` 在 TS7 下直接失败；**与 tsc 能否诊断无关**                                |
+| nest 的 watch                                  | 7.1 API 没有 watch API，文件监听要自己喂 `fileNotifications`                                                                                                    | `nest start --watch` 不是一行移植；PR #3554 即便合入也不含 watch                                      |
+| vue-tsc 的裸 TS7                               | vue-tsc 依赖 classic API（`@volar/typescript` 的 peer 是 `typescript < 7`）                                                                                     | 必须经 TNB 外壳；tsrs 不能当 vue-tsc 后端（它的 API 是 7.1 形态、没有 `createProgram`）               |
+| nest-on-TNB                                    | TNB 的官方支持矩阵只验证 tsc / vue-tsc / tsserver / ESLint，**未验证 `nest build` / `nest start --watch`**；nest CLI 还依赖 SWC builder 与 `createProgram` 装配 | **最大未知**：PoC 先行（build + watch + 装饰器元数据冒烟）；失败只回退 nest 侧                        |
+| typescript-eslint 类型感知                     | 依赖 API                                                                                                                                                        | 裸装 TS7 会断；TNB 外壳下继续可用（classic 面）                                                       |
+| `typescript` npm 包的 JS API 消费面            | doc-ts / handwritten-dts / turbo-cache 三支检查 + 架构 drift spec 及其测试                                                                                      | 裸装 TS7 会断；TNB 外壳下继续可用                                                                     |
+| `ts-json-schema-generator` / `vite-plugin-dts` | JS API 消费者                                                                                                                                                   | admin predev 链与共享包 dts 管线断                                                                    |
+| `baseUrl` 使用者                               | TS7 / tsrs 判为 **TS5102 硬错误**，**`ignoreDeprecations` 完全无效**；oxlint type-aware 也不支持 legacy 选项                                                    | 全仓 15 / 16 份 tsconfig 在配置加载阶段就失败；必须先做 P5-pre 清理（`apps/admin` 还要改 paths 前缀） |
+| lib.dom 随版本收紧                             | TS7.1 的 `crossOrigin` 只接受 `"anonymous" \| "use-credentials" \| null`                                                                                        | 本仓实测抓到一个真 bug（`base64.ts` 的 `'Anonymous'`，5.6）；这类差异是真问题不是误报                 |
+| 混用检查器                                     | 部分包 tsrs、部分包 tsc 时，同一段代码可能出现「TS6 绿、tsrs 红」                                                                                               | CI 结论取决于哪个包跑哪个检查器；要换就整批换（5.6 末条）                                             |
+| 装饰器元数据 emit                              | TS7 已支持 emit，且实测诊断与 TS6 一致                                                                                                                          | 只在换 emit 实现时才需要重跑 ADR 0007 的第一道验证                                                    |
 
 ### 7.3 tsdown 要守什么不变量
 
@@ -389,91 +389,91 @@ tsrs 是 TS 7.1 的移植，所以下面大部分缺口与「原生 TS7」同源
 
 这张表是第 8 节风险清单的证据层：风险清单只写「判什么」，这里写「谁踩过、怎么踩的」。
 
-| # | 坑 | 现象与来源 | 对本仓的动作 |
-|---|----|------------|--------------|
-| 1 | `typescript/consistent-type-imports` 的 autofix 删 DI import | Twenty 的迁移 TODO 记录：3,814 处违规后该规则被禁用；NestJS 的构造函数注入依赖运行时 import | server 包内该规则**关 fix 或直接 off**；与 ADR 0007 的装饰器元数据纪律同源 |
-| 2 | `oxlint --fix` 修完仍有错却退出 0 | foomakers/pair PR #751 记录了 7 条阻断发现；fix 模式的退出码不能当门禁判据 | CI 用 `--check` 或补 `git diff --exit-code`，不要只看 fix 的退出码 |
-| 3 | `extends` 会丢 rule options | oxc#22230；Sentry 与 Kibana 的配置注释互相印证「多配置一律显式展开」 | 本仓若拆多份 oxlint 配置，用对象展开而不是 extends |
-| 4 | `baseUrl` 是 type-aware 硬阻塞 | oxlint 官方文档明言不支持 legacy 选项 | admin 的 tsconfig 先迁 paths 相对写法，再谈 type-aware（与 7.2 的 `baseUrl` 行同一件事） |
-| 5 | `printWidth` 与 `sortPackageJson` 的默认值 | 四派并存（80 / 90 / 100 / 120）；`sortPackageJson` 默认 true 会重排全仓 `package.json`，Cloudflare / Preact 都显式关；`sortImports` 默认关且应最后开 | 显式写 `printWidth`；首轮 `sortPackageJson: false`；`sortImports` 不随首轮开 |
-| 6 | 双轨期 ESLint 侧插件不能删注册 | Kibana：即使某插件零规则也要保持注册，否则历史 `eslint-disable` 指令报 unknown rule | 双轨期只关规则、不摘插件 |
-| 7 | 生成物必须进 ignore | ComfyUI / PostHog / Cloudflare 共识：`components.d.ts`、`schema.d.ts`、env 产物这类东西被 lint / format 扫到就是噪音与假红 | oxlint 与 oxfmt 的 ignore 都要列：构建产物、`packages/generated` 的 schema、admin 的组件声明、`env-local/`、lockfile |
-| 8 | 配置 key 会跨版本改名 | oxfmt 旧的 `experimentalSortPackageJson` 已改名 `sortPackageJson`，跨版本抄配置会**静默失效**；ComfyUI 把 oxlint 锁在 1.77.0 且不带 `^` | catalog 精确锁版本（本仓本来就是 strict），升级时逐 key 对照当前版本文档 |
+| #   | 坑                                                           | 现象与来源                                                                                                                                           | 对本仓的动作                                                                                                         |
+| --- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 1   | `typescript/consistent-type-imports` 的 autofix 删 DI import | Twenty 的迁移 TODO 记录：3,814 处违规后该规则被禁用；NestJS 的构造函数注入依赖运行时 import                                                          | server 包内该规则**关 fix 或直接 off**；与 ADR 0007 的装饰器元数据纪律同源                                           |
+| 2   | `oxlint --fix` 修完仍有错却退出 0                            | foomakers/pair PR #751 记录了 7 条阻断发现；fix 模式的退出码不能当门禁判据                                                                           | CI 用 `--check` 或补 `git diff --exit-code`，不要只看 fix 的退出码                                                   |
+| 3   | `extends` 会丢 rule options                                  | oxc#22230；Sentry 与 Kibana 的配置注释互相印证「多配置一律显式展开」                                                                                 | 本仓若拆多份 oxlint 配置，用对象展开而不是 extends                                                                   |
+| 4   | `baseUrl` 是 type-aware 硬阻塞                               | oxlint 官方文档明言不支持 legacy 选项                                                                                                                | admin 的 tsconfig 先迁 paths 相对写法，再谈 type-aware（与 7.2 的 `baseUrl` 行同一件事）                             |
+| 5   | `printWidth` 与 `sortPackageJson` 的默认值                   | 四派并存（80 / 90 / 100 / 120）；`sortPackageJson` 默认 true 会重排全仓 `package.json`，Cloudflare / Preact 都显式关；`sortImports` 默认关且应最后开 | 显式写 `printWidth`；首轮 `sortPackageJson: false`；`sortImports` 不随首轮开                                         |
+| 6   | 双轨期 ESLint 侧插件不能删注册                               | Kibana：即使某插件零规则也要保持注册，否则历史 `eslint-disable` 指令报 unknown rule                                                                  | 双轨期只关规则、不摘插件                                                                                             |
+| 7   | 生成物必须进 ignore                                          | ComfyUI / PostHog / Cloudflare 共识：`components.d.ts`、`schema.d.ts`、env 产物这类东西被 lint / format 扫到就是噪音与假红                           | oxlint 与 oxfmt 的 ignore 都要列：构建产物、`packages/generated` 的 schema、admin 的组件声明、`env-local/`、lockfile |
+| 8   | 配置 key 会跨版本改名                                        | oxfmt 旧的 `experimentalSortPackageJson` 已改名 `sortPackageJson`，跨版本抄配置会**静默失效**；ComfyUI 把 oxlint 锁在 1.77.0 且不带 `^`              | catalog 精确锁版本（本仓本来就是 strict），升级时逐 key 对照当前版本文档                                             |
 
 ## 8. 风险清单
 
 ### 8.1 P0（阻断性：不解决就不能推进对应轨道）
 
-| 风险 | 现象 | 影响面 | 触发条件 | 缓解措施 |
-|------|------|--------|----------|----------|
-| nest CLI 在裸 TS7 下断裂 | 裸装 `typescript@7` 时 `nest build` / `nest start` 直接 exit 1（守卫 `assertProgrammaticApiIsSupported`） | 后端全部构建与运行；Docker 镜像 | 把 `typescript` 直接解析到 TS7（不经 TNB 外壳） | 走 TNB 外壳（classic API 面）；#3479 跟踪「裸装解禁」；**不要用「tsc 能过」推断「nest 能构建」** |
-| nest-on-TNB 未验证 | TNB 官方支持矩阵只验证 tsc / vue-tsc / tsserver / ESLint，没有 `nest build` / `nest start --watch` | 引擎全面 TS7 的整条轨道 | TNB 切到全局但不做 PoC | **PoC 先行**：build + `start --watch` + `createProgram` 路径 + ADR 0007 装饰器元数据冒烟；失败只回退 nest 侧（恢复一条 catalog 条目） |
-| vue-tsc 无裸 TS7 路径 | 裸装 TS7 时 `vue-tsc --noEmit` 无法运行（peer `typescript < 7`） | admin 类型门禁与 dev 期 checker | admin 把 typescript 直接换成 TS7 | 走 TNB 外壳；P0 量基线 → 换 TNB 跑同一基线 → 对比后迁移（5.7）；中期等 content-mapper v4 |
-| CJS 双模 exports / barrel 破坏 | 类型检查全绿，但后端启动时 `MODULE_NOT_FOUND` 或某子路径行为变了 | 后端全部 `require` 消费面；共享包对外契约 | 共享包换打包器或改 exports | 7.3 的五条不变量进验收；逐子路径 `require` 冒烟；`node --check` + default 导出断言 |
-| 门禁三表失同步 | 表里还有那条命令，但命令已改名 / 删除，CI 静默跳过 | 全部推送前与发版门禁 | 改任何门禁命令名 | 纪律 + `gate-wiring.test.ts` / `ci-workflow.test.ts`；改命令必须一次改三处加测试 |
+| 风险                           | 现象                                                                                                      | 影响面                                    | 触发条件                                        | 缓解措施                                                                                                                              |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| nest CLI 在裸 TS7 下断裂       | 裸装 `typescript@7` 时 `nest build` / `nest start` 直接 exit 1（守卫 `assertProgrammaticApiIsSupported`） | 后端全部构建与运行；Docker 镜像           | 把 `typescript` 直接解析到 TS7（不经 TNB 外壳） | 走 TNB 外壳（classic API 面）；#3479 跟踪「裸装解禁」；**不要用「tsc 能过」推断「nest 能构建」**                                      |
+| nest-on-TNB 未验证             | TNB 官方支持矩阵只验证 tsc / vue-tsc / tsserver / ESLint，没有 `nest build` / `nest start --watch`        | 引擎全面 TS7 的整条轨道                   | TNB 切到全局但不做 PoC                          | **PoC 先行**：build + `start --watch` + `createProgram` 路径 + ADR 0007 装饰器元数据冒烟；失败只回退 nest 侧（恢复一条 catalog 条目） |
+| vue-tsc 无裸 TS7 路径          | 裸装 TS7 时 `vue-tsc --noEmit` 无法运行（peer `typescript < 7`）                                          | admin 类型门禁与 dev 期 checker           | admin 把 typescript 直接换成 TS7                | 走 TNB 外壳；P0 量基线 → 换 TNB 跑同一基线 → 对比后迁移（5.7）；中期等 content-mapper v4                                              |
+| CJS 双模 exports / barrel 破坏 | 类型检查全绿，但后端启动时 `MODULE_NOT_FOUND` 或某子路径行为变了                                          | 后端全部 `require` 消费面；共享包对外契约 | 共享包换打包器或改 exports                      | 7.3 的五条不变量进验收；逐子路径 `require` 冒烟；`node --check` + default 导出断言                                                    |
+| 门禁三表失同步                 | 表里还有那条命令，但命令已改名 / 删除，CI 静默跳过                                                        | 全部推送前与发版门禁                      | 改任何门禁命令名                                | 纪律 + `gate-wiring.test.ts` / `ci-workflow.test.ts`；改命令必须一次改三处加测试                                                      |
 
 ### 8.2 P1（会造成返工或范围外破坏）
 
-| 风险 | 现象 | 影响面 | 触发条件 | 缓解措施 |
-|------|------|--------|----------|----------|
-| tsrs 随机失败（#1114） | 约 1% 的运行随机段错误或假 TS2307（1,240 次里 12 次） | 检查侧门禁的可信度 | 立刻把 tsrs 当唯一阻断检查 | 影子期 1–2 周（report-only，只看时长 + 诊断 diff）；锁精确版本；**团队决策：不加双跑门禁**；出现可复现随机失败则复评此决策；转正后保留 tsc 一键回退 |
-| `baseUrl` 清理的回归面 | 15 份 tsconfig 机械删除 + `apps/admin` 的 paths 语义改动 | 全仓 `types:check`、vue-tsc、dev 链 | P5-pre 落地 | 独立 PR；全量 `types:check` + vue-tsc 兜；admin 的 paths 前缀单独验证 |
-| 混用检查器导致 CI 分裂 | 同一段代码 TS6 绿色、tsrs 红色（`@walnut/client` 是实例） | CI 结论一致性 | 只给部分包换 tsrs | 要换就整批换；影子期也要明确「以哪个为准」 |
-| tsrs beta 供应链 | 单一 npm 维护者、8 个平台二进制、2–3 天一个预发布且无 RC、文档落后 | 构建链稳定性 | 自动升版本 / 放开范围 | catalog 锁精确版本、禁用范围；`minimumReleaseAge` 的 1 天窗口正好用来观察；不用 `--fast` |
-| 检查器诊断漂移 | tsrs 对齐的是 pinned TS7.1 而非 TS6，lib 收紧会带来新诊断（5.6 的真 bug 即例） | 存量代码的「新红」 | 升级 tsrs 或对齐版本变化 | 每次升级先跑全量 diff；真诊断当 bug 修，不豁免 |
-| oxlint `--fix` 退出码不可信 | fix 后仍有错却退出 0 | CI 门禁的可靠性 | 只以 fix 的退出码判红 | 补 `--check` 或 `git diff --exit-code`（7.4 第 2 条） |
-| `consistent-type-imports` 删 DI import | 后端构造函数注入在运行时缺 import | server 运行时 | 在 server 包开该规则的 autofix | 关 fix 或直接 off（7.4 第 1 条） |
-| `extends` 丢 rule options | 规则看着在、选项没生效 | oxlint 配置正确性 | 多配置用 extends | 对象展开（7.4 第 3 条） |
-| ESLint 本地规则与插件面丢失 | 装饰器顺序、跨 lib 相对导入、emoji、退出码规则不再生效 | 后端分层纪律与仓库约定 | 全量切 oxlint | 双轨；本地规则保留在 ESLint；双轨期不摘插件注册（7.4 第 6 条） |
-| oxfmt 首轮全仓重排 | `printWidth = 100` 下首轮格式化产生覆盖全仓的 diff | 所有源码与配置 | 直接跑首轮 | 首轮单独成提交且不含逻辑改动；`sortPackageJson` 首轮关；评审按「只动空白」验 |
-| oxfmt 0.x 的格式回归 | Sentry 曾因 `sortImports` 的 customGroups 排序翻车（index-signature 错 39 个失败）；0.x 不保证 semver | 格式稳定性 | 自动升版本 / 无条件信任新参数 | **锁精确 0.80.0**；出问题回退版本号而不是撤门禁；`sortImports` 单独一步 |
-| turbo `globalDependencies` 遗漏 | 改新配置文件后缓存不失效，产物是旧的但门禁全绿 | 构建与 lint 缓存正确性 | 新增 `.oxlintrc.json` / oxfmt / tsdown 配置未登记 | 每次新增配置同步登记；`lint:turbo-cache` 复核；turbo 缓存 key 要含 lint 配置 hash |
-| tsdown 0.x breaking | 升级小版本后产物形状或 dts 行为变化 | 共享包构建 | 不锁版本 / 自动升小版本 | 锁 0.23.x；升级单独成提交并跑全量验收 |
-| `check-pre-hooks` 的 `CONSUMERS` 过期 | 新增消费者不跑生成物，旧消费者仍在白跑 | 生成物一致性 | 命令或消费者变化 | **P0 配置化**：名单搬进数据（commands 表或独立配置），门禁逻辑只读数据；P1–P5 只改数据 |
-| catalog `minimumReleaseAge` 挡新版本 | 想立刻采用刚发布的 oxlint / oxfmt / tsrs 版本却被解析拒绝 | 迁移节奏 | 上游发布当天就想升级 | 接受一天延迟；它同时也是 beta 供应链的观察窗，不要为赶版本改全局设置 |
-| tsrs 只在 CI 可用 | 本地 `typecheck:watch` 在 Windows 上不可用（退出码 5；缺 fswatch 后端与 LSP watchdog，无 ETA） | 开发体验 | 把 tsrs 当日常检查器 | 只用于 CI；本地 watch 永久保留 tsc（Zerion 模式） |
-| TS6 与 tsrs 共用 `tsBuildInfo` | 两种格式（tsrs 写 Go 格式 `version: "7.1.0-beta"`）共路径会反复全量 | 类型检查缓存 | 不区分缓存文件 | 分文件（按检查器版本命名），实测互相覆盖不毒化但会乒乓 |
-| #3479 / #3554 停滞 | 「裸装 `typescript@7`」长期无法解禁 | 轨道 D 的「去掉外壳」一步 | 指望上游在近期解决 | 用 TNB 外壳绕过；每季度复核一次 issue |
+| 风险                                   | 现象                                                                                                  | 影响面                              | 触发条件                                          | 缓解措施                                                                                                                                            |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| tsrs 随机失败（#1114）                 | 约 1% 的运行随机段错误或假 TS2307（1,240 次里 12 次）                                                 | 检查侧门禁的可信度                  | 立刻把 tsrs 当唯一阻断检查                        | 影子期 1–2 周（report-only，只看时长 + 诊断 diff）；锁精确版本；**团队决策：不加双跑门禁**；出现可复现随机失败则复评此决策；转正后保留 tsc 一键回退 |
+| `baseUrl` 清理的回归面                 | 15 份 tsconfig 机械删除 + `apps/admin` 的 paths 语义改动                                              | 全仓 `types:check`、vue-tsc、dev 链 | P5-pre 落地                                       | 独立 PR；全量 `types:check` + vue-tsc 兜；admin 的 paths 前缀单独验证                                                                               |
+| 混用检查器导致 CI 分裂                 | 同一段代码 TS6 绿色、tsrs 红色（`@walnut/client` 是实例）                                             | CI 结论一致性                       | 只给部分包换 tsrs                                 | 要换就整批换；影子期也要明确「以哪个为准」                                                                                                          |
+| tsrs beta 供应链                       | 单一 npm 维护者、8 个平台二进制、2–3 天一个预发布且无 RC、文档落后                                    | 构建链稳定性                        | 自动升版本 / 放开范围                             | catalog 锁精确版本、禁用范围；`minimumReleaseAge` 的 1 天窗口正好用来观察；不用 `--fast`                                                            |
+| 检查器诊断漂移                         | tsrs 对齐的是 pinned TS7.1 而非 TS6，lib 收紧会带来新诊断（5.6 的真 bug 即例）                        | 存量代码的「新红」                  | 升级 tsrs 或对齐版本变化                          | 每次升级先跑全量 diff；真诊断当 bug 修，不豁免                                                                                                      |
+| oxlint `--fix` 退出码不可信            | fix 后仍有错却退出 0                                                                                  | CI 门禁的可靠性                     | 只以 fix 的退出码判红                             | 补 `--check` 或 `git diff --exit-code`（7.4 第 2 条）                                                                                               |
+| `consistent-type-imports` 删 DI import | 后端构造函数注入在运行时缺 import                                                                     | server 运行时                       | 在 server 包开该规则的 autofix                    | 关 fix 或直接 off（7.4 第 1 条）                                                                                                                    |
+| `extends` 丢 rule options              | 规则看着在、选项没生效                                                                                | oxlint 配置正确性                   | 多配置用 extends                                  | 对象展开（7.4 第 3 条）                                                                                                                             |
+| ESLint 本地规则与插件面丢失            | 装饰器顺序、跨 lib 相对导入、emoji、退出码规则不再生效                                                | 后端分层纪律与仓库约定              | 全量切 oxlint                                     | 双轨；本地规则保留在 ESLint；双轨期不摘插件注册（7.4 第 6 条）                                                                                      |
+| oxfmt 首轮全仓重排                     | `printWidth = 100` 下首轮格式化产生覆盖全仓的 diff                                                    | 所有源码与配置                      | 直接跑首轮                                        | 首轮单独成提交且不含逻辑改动；`sortPackageJson` 首轮关；评审按「只动空白」验                                                                        |
+| oxfmt 0.x 的格式回归                   | Sentry 曾因 `sortImports` 的 customGroups 排序翻车（index-signature 错 39 个失败）；0.x 不保证 semver | 格式稳定性                          | 自动升版本 / 无条件信任新参数                     | **锁精确 0.80.0**；出问题回退版本号而不是撤门禁；`sortImports` 单独一步                                                                             |
+| turbo `globalDependencies` 遗漏        | 改新配置文件后缓存不失效，产物是旧的但门禁全绿                                                        | 构建与 lint 缓存正确性              | 新增 `.oxlintrc.json` / oxfmt / tsdown 配置未登记 | 每次新增配置同步登记；`lint:turbo-cache` 复核；turbo 缓存 key 要含 lint 配置 hash                                                                   |
+| tsdown 0.x breaking                    | 升级小版本后产物形状或 dts 行为变化                                                                   | 共享包构建                          | 不锁版本 / 自动升小版本                           | 锁 0.23.x；升级单独成提交并跑全量验收                                                                                                               |
+| `check-pre-hooks` 的 `CONSUMERS` 过期  | 新增消费者不跑生成物，旧消费者仍在白跑                                                                | 生成物一致性                        | 命令或消费者变化                                  | **P0 配置化**：名单搬进数据（commands 表或独立配置），门禁逻辑只读数据；P1–P5 只改数据                                                              |
+| catalog `minimumReleaseAge` 挡新版本   | 想立刻采用刚发布的 oxlint / oxfmt / tsrs 版本却被解析拒绝                                             | 迁移节奏                            | 上游发布当天就想升级                              | 接受一天延迟；它同时也是 beta 供应链的观察窗，不要为赶版本改全局设置                                                                                |
+| tsrs 只在 CI 可用                      | 本地 `typecheck:watch` 在 Windows 上不可用（退出码 5；缺 fswatch 后端与 LSP watchdog，无 ETA）        | 开发体验                            | 把 tsrs 当日常检查器                              | 只用于 CI；本地 watch 永久保留 tsc（Zerion 模式）                                                                                                   |
+| TS6 与 tsrs 共用 `tsBuildInfo`         | 两种格式（tsrs 写 Go 格式 `version: "7.1.0-beta"`）共路径会反复全量                                   | 类型检查缓存                        | 不区分缓存文件                                    | 分文件（按检查器版本命名），实测互相覆盖不毒化但会乒乓                                                                                              |
+| #3479 / #3554 停滞                     | 「裸装 `typescript@7`」长期无法解禁                                                                   | 轨道 D 的「去掉外壳」一步           | 指望上游在近期解决                                | 用 TNB 外壳绕过；每季度复核一次 issue                                                                                                               |
 
 ### 8.3 P2（观测或体验层面）
 
-| 风险 | 现象 | 影响面 | 触发条件 | 缓解措施 |
-|------|------|--------|----------|----------|
-| turbo 缓存掩盖 tsrs 收益 | 日常 `types:check` 已被缓存命中，感受不到 3–12x | 预期管理 | 用本地体感评价迁移收益 | 以 CI 冷跑与改配置后的全量为准；汇报时写清口径 |
-| Oxfmt 无插件机制 | Prettier 生态里的自定义格式化（如 Markdown 特殊块）无处挂 | 文档站格式 | 有定制格式需求 | 已正式启用，遇到需求只能回 ESLint 侧处理或接受默认；不为此回退门禁 |
-| `sortImports` 的排序语义回归 | Sentry 用 customGroups 时曾因 index-signature 排序错 39 个失败而回滚 | import 排序稳定性 | 首轮就开 sortImports | 首轮不开；单独一步、单独回滚 |
-| 上游 prerelease 的能力漂移 | tsrs / 7.1 Beta 的 API 形状变化 | 轨道 C 的检查侧 | 跟踪上游 | 精确锁版本；影子期后再进阻断门禁 |
-| CSS 压缩器更换的视觉差异 | 关键页样式顺序 / 去重变化 | admin 视觉回归 | 升级 Vite 或调 cssMinify | 关键页截图基线；`cssCodeSplit: false` 组合单独回归 |
-| 生成物被 lint / format 扫到 | 生成声明文件、env 产物进报告，假红 | 门禁噪音 | ignore 漏配 | 按 7.4 第 7 条列全 ignore |
-| 配置 key 跨版本改名 | 抄来的 key 静默失效 | 工具实际行为与预期不符 | 跨版本复用配置 | 精确锁版本 + 升级时对照当版文档（7.4 第 8 条） |
+| 风险                         | 现象                                                                 | 影响面                 | 触发条件                 | 缓解措施                                                           |
+| ---------------------------- | -------------------------------------------------------------------- | ---------------------- | ------------------------ | ------------------------------------------------------------------ |
+| turbo 缓存掩盖 tsrs 收益     | 日常 `types:check` 已被缓存命中，感受不到 3–12x                      | 预期管理               | 用本地体感评价迁移收益   | 以 CI 冷跑与改配置后的全量为准；汇报时写清口径                     |
+| Oxfmt 无插件机制             | Prettier 生态里的自定义格式化（如 Markdown 特殊块）无处挂            | 文档站格式             | 有定制格式需求           | 已正式启用，遇到需求只能回 ESLint 侧处理或接受默认；不为此回退门禁 |
+| `sortImports` 的排序语义回归 | Sentry 用 customGroups 时曾因 index-signature 排序错 39 个失败而回滚 | import 排序稳定性      | 首轮就开 sortImports     | 首轮不开；单独一步、单独回滚                                       |
+| 上游 prerelease 的能力漂移   | tsrs / 7.1 Beta 的 API 形状变化                                      | 轨道 C 的检查侧        | 跟踪上游                 | 精确锁版本；影子期后再进阻断门禁                                   |
+| CSS 压缩器更换的视觉差异     | 关键页样式顺序 / 去重变化                                            | admin 视觉回归         | 升级 Vite 或调 cssMinify | 关键页截图基线；`cssCodeSplit: false` 组合单独回归                 |
+| 生成物被 lint / format 扫到  | 生成声明文件、env 产物进报告，假红                                   | 门禁噪音               | ignore 漏配              | 按 7.4 第 7 条列全 ignore                                          |
+| 配置 key 跨版本改名          | 抄来的 key 静默失效                                                  | 工具实际行为与预期不符 | 跨版本复用配置           | 精确锁版本 + 升级时对照当版文档（7.4 第 8 条）                     |
 
 ## 9. 兼容矩阵
 
-| 组件 | 当前版本 | 目标版本 | 判定 | 备注 |
-|------|----------|----------|------|------|
-| TypeScript 引擎（经 TNB 外壳） | 6.0.3（stock） | tsgo 7.0.2 | **已决策：引擎全面 TS7** | TNB `6.0.3-bridge.19.tsgo.7.0.2`；API 面 classic、引擎 7.0.2 |
-| 裸 `typescript@7` 直装 | 6.0.3 | **不装** | **禁止（等上游）** | nest CLI 守卫 exit 1（#3479/#3554）；vue-tsc peer `<7` |
-| TNB（admin SFC） | 未接入 | 6.0.3-bridge.19.tsgo.7.0.2 | **已决策实施（量基线→迁移）** | 官方验证方向；2–3x、第三方 fork、tsgo 引擎；门槛见 5.7 |
-| nest-on-TNB（build / start --watch） | 未验证 | 待 PoC | **PoC 先行** | TNB 支持矩阵未覆盖；失败只回退 nest 侧（恢复一条 catalog 条目） |
-| tsrs（server 检查） | —— | 7.1.0-beta.tsrs5 | **主方案**（影子后转正） | 实测 0 错误 / 4.28s；#1114 随机失败约 1%；Windows 无 watch |
-| tsrs（packages 全量检查） | —— | 同上 | **主方案** | 清 `baseUrl` 后 14 / 15 诊断与 TS6 等价；admin / docs 除外 |
-| baseUrl（16 份 tsconfig） | 15 份在用（`ignoreDeprecations` 压制） | tsrs / TS7 硬移除 | **必须先清** | TS5102；P5-pre 机械删除 + admin 的 paths 前缀 |
-| `crossOrigin: 'Anonymous'`（client base64.ts） | TS6 不报 | tsrs 报 TS2820 | **无论迁移与否都修** | 实测为真 bug（跨域图转 base64 静默退化为 no-cors）；改 `'anonymous'` |
-| @vue/content-mapper v4 | alpha.3 | 等 stable | 中期观察 | v4 只支持 TS7.1、取消 vue-tsc 二进制；无 stable 日期 |
-| vue-tsc | 3.2.8 | 3.3.14 | 允许 | 经 TNB 外壳时跑在 tsgo 引擎上 |
-| Vite | 8.0.11 | 8.4.0 | 允许 | 已无 Rollup；核对 `rollupOptions` 弃用键与 `minify` 取值 |
-| Rolldown | 1.0.0-rc.18（随 Vite） | 1.3.4（随 Vite 8.4） | 允许 | 随 Vite 升级 |
-| Vitest | 4.1.2 | 4.1.2（保持） | 不需要动 | peer 已含 vite ^8；5.x 非本计划目标 |
-| ESLint | 10.3.0 | 10.x（保持） | 保持 | 双轨中的第二轨，长期共存；`stylistic: false` |
-| @antfu/eslint-config | 8.2.0 | 8.x（保持） | 保持 | 本地规则与 append 叠加都基于它 |
-| Oxlint | 未接入 | 1.95.0 | 试点 | 双轨；`categories: { correctness: 'error' }` 兜底 + 显式增量（已拍板）；Vue 模板与本地规则留 ESLint |
-| Oxfmt | 未接入 | 0.80.0 | **正式启用（阻断）** | 锁精确 0.80.0；`printWidth = 100`；`sortPackageJson` 首轮关闭 |
-| tsdown（CJS 产物） | 未接入 | 0.23.7 | 可行 | `exports: false` 手写、`esModule: true`、不 minify；先 utils-core 后 contract（已拍板） |
-| rolldown-plugin-dts | 未接入 | **不启用** | 不启用 | `dts: false` 绕开 #451 / #1106；dist d.ts 无消费者 |
-| tsrs（总） | 未接入 | 7.1.0-beta.tsrs5 | **优先路线（快查）** | 锁精确版本；影子期后整批转正；Windows 无 watch（退出码 5） |
-| NestJS | 12.3.2 | 12.x（保持） | 保持 | SWC builder 不动 |
-| SWC | 1.15.21 | 1.x（保持） | 保持 | 装饰器元数据与 tsc 等价的验证要保留 |
-| Node | >= 24.15 | >= 24.15（保持） | 保持 | 类型剥离 stable 已是底座 |
+| 组件                                           | 当前版本                               | 目标版本                   | 判定                          | 备注                                                                                                |
+| ---------------------------------------------- | -------------------------------------- | -------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------- |
+| TypeScript 引擎（经 TNB 外壳）                 | 6.0.3（stock）                         | tsgo 7.0.2                 | **已决策：引擎全面 TS7**      | TNB `6.0.3-bridge.19.tsgo.7.0.2`；API 面 classic、引擎 7.0.2                                        |
+| 裸 `typescript@7` 直装                         | 6.0.3                                  | **不装**                   | **禁止（等上游）**            | nest CLI 守卫 exit 1（#3479/#3554）；vue-tsc peer `<7`                                              |
+| TNB（admin SFC）                               | 未接入                                 | 6.0.3-bridge.19.tsgo.7.0.2 | **已决策实施（量基线→迁移）** | 官方验证方向；2–3x、第三方 fork、tsgo 引擎；门槛见 5.7                                              |
+| nest-on-TNB（build / start --watch）           | 未验证                                 | 待 PoC                     | **PoC 先行**                  | TNB 支持矩阵未覆盖；失败只回退 nest 侧（恢复一条 catalog 条目）                                     |
+| tsrs（server 检查）                            | ——                                     | 7.1.0-beta.tsrs5           | **主方案**（影子后转正）      | 实测 0 错误 / 4.28s；#1114 随机失败约 1%；Windows 无 watch                                          |
+| tsrs（packages 全量检查）                      | ——                                     | 同上                       | **主方案**                    | 清 `baseUrl` 后 14 / 15 诊断与 TS6 等价；admin / docs 除外                                          |
+| baseUrl（16 份 tsconfig）                      | 15 份在用（`ignoreDeprecations` 压制） | tsrs / TS7 硬移除          | **必须先清**                  | TS5102；P5-pre 机械删除 + admin 的 paths 前缀                                                       |
+| `crossOrigin: 'Anonymous'`（client base64.ts） | TS6 不报                               | tsrs 报 TS2820             | **无论迁移与否都修**          | 实测为真 bug（跨域图转 base64 静默退化为 no-cors）；改 `'anonymous'`                                |
+| @vue/content-mapper v4                         | alpha.3                                | 等 stable                  | 中期观察                      | v4 只支持 TS7.1、取消 vue-tsc 二进制；无 stable 日期                                                |
+| vue-tsc                                        | 3.2.8                                  | 3.3.14                     | 允许                          | 经 TNB 外壳时跑在 tsgo 引擎上                                                                       |
+| Vite                                           | 8.0.11                                 | 8.4.0                      | 允许                          | 已无 Rollup；核对 `rollupOptions` 弃用键与 `minify` 取值                                            |
+| Rolldown                                       | 1.0.0-rc.18（随 Vite）                 | 1.3.4（随 Vite 8.4）       | 允许                          | 随 Vite 升级                                                                                        |
+| Vitest                                         | 4.1.2                                  | 4.1.2（保持）              | 不需要动                      | peer 已含 vite ^8；5.x 非本计划目标                                                                 |
+| ESLint                                         | 10.3.0                                 | 10.x（保持）               | 保持                          | 双轨中的第二轨，长期共存；`stylistic: false`                                                        |
+| @antfu/eslint-config                           | 8.2.0                                  | 8.x（保持）                | 保持                          | 本地规则与 append 叠加都基于它                                                                      |
+| Oxlint                                         | 未接入                                 | 1.95.0                     | 试点                          | 双轨；`categories: { correctness: 'error' }` 兜底 + 显式增量（已拍板）；Vue 模板与本地规则留 ESLint |
+| Oxfmt                                          | 未接入                                 | 0.80.0                     | **正式启用（阻断）**          | 锁精确 0.80.0；`printWidth = 100`；`sortPackageJson` 首轮关闭                                       |
+| tsdown（CJS 产物）                             | 未接入                                 | 0.23.7                     | 可行                          | `exports: false` 手写、`esModule: true`、不 minify；先 utils-core 后 contract（已拍板）             |
+| rolldown-plugin-dts                            | 未接入                                 | **不启用**                 | 不启用                        | `dts: false` 绕开 #451 / #1106；dist d.ts 无消费者                                                  |
+| tsrs（总）                                     | 未接入                                 | 7.1.0-beta.tsrs5           | **优先路线（快查）**          | 锁精确版本；影子期后整批转正；Windows 无 watch（退出码 5）                                          |
+| NestJS                                         | 12.3.2                                 | 12.x（保持）               | 保持                          | SWC builder 不动                                                                                    |
+| SWC                                            | 1.15.21                                | 1.x（保持）                | 保持                          | 装饰器元数据与 tsc 等价的验证要保留                                                                 |
+| Node                                           | >= 24.15                               | >= 24.15（保持）           | 保持                          | 类型剥离 stable 已是底座                                                                            |
 
 ## 10. 可行性结论与轨道划分
 
@@ -481,14 +481,14 @@ tsrs 是 TS 7.1 的移植，所以下面大部分缺口与「原生 TS7」同源
 
 已拍板的六条（2026-11-27）：
 
-| # | 决策 | 落点 |
-|---|------|------|
-| 1 | **stylistic 彻底拆分**：antfu 预设 `stylistic: false` + `eslint-config-prettier` 兜底；格式唯一真源 = oxfmt；perfectionist 排序暂留 ESLint | 计划 P2 |
-| 2 | **oxfmt 正式启用，不等 1.0**：lint-staged `--write` + CI `oxfmt --check` 阻断，锁 0.80.0 | 计划 P2 |
-| 3 | Oxlint 用 `categories: { correctness: 'error' }` 兜底 + 显式增量 | 计划 P3 |
-| 4 | tsdown 试点 `utils-core` 先行、`contract` 随后 | 计划 P4 |
-| 5 | **TNB「量了就迁」**；#1114 不加双跑门禁；`check-pre-hooks` P0 配置化 | 计划 P0 / P5c |
-| 6 | **引擎全面 TS7**：TNB 作为 `typescript` 包面全局接入 + tsrs 快查；catalog 双别名方案作废 | 计划 P5 |
+| #   | 决策                                                                                                                                       | 落点          |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
+| 1   | **stylistic 彻底拆分**：antfu 预设 `stylistic: false` + `eslint-config-prettier` 兜底；格式唯一真源 = oxfmt；perfectionist 排序暂留 ESLint | 计划 P2       |
+| 2   | **oxfmt 正式启用，不等 1.0**：lint-staged `--write` + CI `oxfmt --check` 阻断，锁 0.80.0                                                   | 计划 P2       |
+| 3   | Oxlint 用 `categories: { correctness: 'error' }` 兜底 + 显式增量                                                                           | 计划 P3       |
+| 4   | tsdown 试点 `utils-core` 先行、`contract` 随后                                                                                             | 计划 P4       |
+| 5   | **TNB「量了就迁」**；#1114 不加双跑门禁；`check-pre-hooks` P0 配置化                                                                       | 计划 P0 / P5c |
+| 6   | **引擎全面 TS7**：TNB 作为 `typescript` 包面全局接入 + tsrs 快查；catalog 双别名方案作废                                                   | 计划 P5       |
 
 - **轨道 A（已完成，收尾）**：Vite 8 + Rolldown。本仓已在 Rolldown 上，剩 8.0.11 → 8.4.0 升级、`minify` 取值澄清、CSS / sourcemap / legacy 回归。风险集中在视觉回归，不在机制。
 - **轨道 B（工具链落地）**：Oxfmt 正式接入（决策 1/2：stylistic 拆除、lint-staged + CI 阻断、锁 0.80.0）；Oxlint 双轨增量（决策 3；Vue 模板、本地规则、类型感知 nest 留在 ESLint）；tsdown 试点共享包（决策 4；守 exports 四不变量与 barrel 语义）。三条子轨道互不依赖，可并行，但都要过门禁三表同步这一关。
@@ -507,14 +507,14 @@ tsrs 是 TS 7.1 的移植，所以下面大部分缺口与「原生 TS7」同源
 
 六项原开放问题已于 2026-11-27 全部拍板；这里只留决策与一行理由，实施细节在计划文档。
 
-| # | 原问题 | 决策 | 一行理由 |
-|---|--------|------|----------|
-| 1 | oxfmt 与 stylistic 的边界 | 彻底拆分：`stylistic: false` + `eslint-config-prettier`；perfectionist 排序暂留 ESLint | 格式只能有一个真源；排序迁移等 oxfmt `sortImports` 稳定 |
-| 2 | oxfmt 0.x 是否进阻断门禁 | 直接启用（锁 0.80.0），不因 0.x 等待 | 「没有 1.0 就没有 1.0」；出问题回退的是版本号，不是门禁 |
-| 3 | `check-pre-hooks` 是否配置化 | P0 配置化（数据驱动） | 名单过期是长期噪音源；P1–P5 只改数据，不动门禁逻辑 |
-| 4 | TNB 是否试点 | 做，且「量了就迁」 | 官方已验证；用基线对比代替分支观察 |
-| 5 | tsrs 影子期判据 | 时长 + 诊断 diff；**不加双跑门禁** | 团队判断 #1114 是报告者环境问题；出现可复现随机失败再复评 |
-| 6 | catalog 双别名 | **作废**（TNB 全局接入使其失去意义） | 只剩「裸装 `typescript@7`」这一条等上游 |
+| #   | 原问题                       | 决策                                                                                   | 一行理由                                                  |
+| --- | ---------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| 1   | oxfmt 与 stylistic 的边界    | 彻底拆分：`stylistic: false` + `eslint-config-prettier`；perfectionist 排序暂留 ESLint | 格式只能有一个真源；排序迁移等 oxfmt `sortImports` 稳定   |
+| 2   | oxfmt 0.x 是否进阻断门禁     | 直接启用（锁 0.80.0），不因 0.x 等待                                                   | 「没有 1.0 就没有 1.0」；出问题回退的是版本号，不是门禁   |
+| 3   | `check-pre-hooks` 是否配置化 | P0 配置化（数据驱动）                                                                  | 名单过期是长期噪音源；P1–P5 只改数据，不动门禁逻辑        |
+| 4   | TNB 是否试点                 | 做，且「量了就迁」                                                                     | 官方已验证；用基线对比代替分支观察                        |
+| 5   | tsrs 影子期判据              | 时长 + 诊断 diff；**不加双跑门禁**                                                     | 团队判断 #1114 是报告者环境问题；出现可复现随机失败再复评 |
+| 6   | catalog 双别名               | **作废**（TNB 全局接入使其失去意义）                                                   | 只剩「裸装 `typescript@7`」这一条等上游                   |
 
 仍真正未决的只有一条：**TNB 诊断 diff 的「可归因」标准** —— 哪些差异算版本收紧（接受并修）、哪些算外壳 / 引擎缺陷（阻塞迁移）。建议用「TS6 checker + TS7 lib」交叉实验作为归因工具（5.6 的真 bug 就是这么证实的），但阈值需要在 P5c 里定下来。
 
@@ -531,49 +531,49 @@ tsrs 是 TS 7.1 的移植，所以下面大部分缺口与「原生 TS7」同源
 
 访问日期均为 2026-11-27。
 
-| 主题 | 链接 |
-|------|------|
-| Oxlint 使用指南 | [oxc.rs/docs/guide/usage/linter](https://oxc.rs/docs/guide/usage/linter) |
-| Oxlint 兼容矩阵（含 Vue 模板限制） | [oxc.rs 兼容矩阵](https://oxc.rs/compatibility.html) |
-| 从 ESLint 迁移到 Oxlint | [migrate-from-eslint](https://oxc.rs/docs/guide/usage/linter/migrate-from-eslint) |
-| Oxfmt beta 公告 | [Oxfmt beta](https://oxc.rs/blog/2026-02-24-oxfmt-beta.html) |
-| Oxfmt 文档 | [oxc.rs/docs/guide/usage/formatter](https://oxc.rs/docs/guide/usage/formatter) |
-| Vite 8 公告 | [announcing-vite8](https://vite.dev/blog/announcing-vite8) |
-| Vite 8 迁移指南 | [vite.dev/guide/migration](https://vite.dev/guide/migration) |
-| Vite 构建选项（minify 取值） | [vite.dev/config/build-options](https://vite.dev/config/build-options) |
-| TypeScript 7.0 公告（引擎能力与包共存布局） | [announcing-typescript-7-0](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0) |
-| TypeScript 7.1 Beta 公告（API 与 content mappers） | [announcing-typescript-7-1-beta](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta) |
-| tsrs 仓库（README / COMPATIBILITY / DEFAULTS / LSP / NODE_API） | [oxc-project/tsrs](https://github.com/oxc-project/tsrs) |
-| tsrs 随机失败（约 1%） | [oxc-project/tsrs#1114](https://github.com/oxc-project/tsrs/issues/1114) |
-| tsrs 与类型感知 lint 博客 | [faster-type-aware-linting-with-tsrs](https://oxc.rs/blog/2026-11-17-faster-type-aware-linting-with-tsrs.html) |
-| vue-tsc 与 TS7 的路线讨论 | [vuejs/language-tools#5381](https://github.com/vuejs/language-tools/issues/5381) |
-| tsdown 文档 | [tsdown.dev](https://tsdown.dev) |
-| tsdown releases | [rolldown/tsdown releases](https://github.com/rolldown/tsdown/releases) |
-| tsdown CJS `platform` 告警 | [rolldown/tsdown#1111](https://github.com/rolldown/tsdown/issues/1111) |
-| tsdown CJS default 导出不 unwrap | [rolldown/tsdown#914](https://github.com/rolldown/tsdown/issues/914) |
-| Vitest 博客 | [vitest.dev/blog](https://vitest.dev/blog) |
-| Vitest 迁移指南 | [vitest.dev/guide/migration](https://vitest.dev/guide/migration) |
-| NestJS SWC 配方 | [docs.nestjs.com/recipes/swc](https://docs.nestjs.com/recipes/swc) |
-| Nest CLI 的 TS7 缺口 | [nestjs/nest-cli#3479](https://github.com/nestjs/nest-cli/issues/3479) |
-| Nest CLI 的 TS7 支持 PR（未批） | [nestjs/nest-cli#3554](https://github.com/nestjs/nest-cli/pull/3554) |
-| Node 类型剥离文档 | [nodejs.org/api/typescript.html](https://nodejs.org/api/typescript.html) |
-| oxlint `extends` 丢 options | [oxc-project/oxc#22230](https://github.com/oxc-project/oxc/issues/22230) |
-| oxlint `--fix` 退出码（Pair 的阻断发现） | [foomakers/pair#751](https://github.com/foomakers/pair/pull/751) |
-| Vite 8 `manualChunks` 硬错的迁移实录 | [zenn.dev/rimo 的文章](https://zenn.dev/rimo/articles/12d6a7b1c58fcd) |
-| WebChat 的 tsdown 基础配置（CJS 不压缩的注释） | [microsoft/BotFramework-WebChat](https://github.com/microsoft/BotFramework-WebChat) |
-| 三层分工实证（Vue3 + pnpm monorepo） | [Comfy-Org/ComfyUI_frontend](https://github.com/Comfy-Org/ComfyUI_frontend)、[PR #18511](https://github.com/Comfy-Org/ComfyUI_frontend/pull/18511) |
-| 只上 oxfmt 的最小路线 | [vuejs/pinia](https://github.com/vuejs/pinia) |
-| type-aware + tsrs 当 tsc（生产） | [getsentry/sentry](https://github.com/getsentry/sentry) |
-| 去 ESLint 的完整迁移 | [electron/electron](https://github.com/electron/electron) |
-| 规则所有权铁律 | [elastic/kibana](https://github.com/elastic/kibana) |
-| 极简 `categories` 兜底 | [cloudflare/agents](https://github.com/cloudflare/agents)、[PostHog/posthog](https://github.com/PostHog/posthog) |
-| `consistent-type-imports` 删 DI import 的记录 | [twentyhq/twenty](https://github.com/twentyhq/twenty) |
-| 官方名单的反例（名单不是证据） | [vuejs/core](https://github.com/vuejs/core) |
-| Vite 8 只动 minify 的实践参考 | [vbenjs/vue-vben-admin](https://github.com/vbenjs/vue-vben-admin)、[buqiyuan/vue3-antdv-admin](https://github.com/buqiyuan/vue3-antdv-admin)、[pure-admin/vue-pure-admin](https://github.com/pure-admin/vue-pure-admin) |
-| TNB（tsgo 桥）与官方验证 | [johnsoncodehk/typescript-native-bridge](https://github.com/johnsoncodehk/typescript-native-bridge)、[language-tools PR #6129](https://github.com/vuejs/language-tools/pull/6129) |
-| Vue 官方 v4（content-mapper，取消 vue-tsc 二进制） | [language-tools PR #6170](https://github.com/vuejs/language-tools/pull/6170) |
-| SFC 方案实测（Vize / Golar / vue-tsgo） | [vizejs.dev](https://vizejs.dev)、[golar.dev](https://golar.dev)、[KazariEX/vue-tsgo（archived）](https://github.com/KazariEX/vue-tsgo) |
-| tsrs + content-mapper 的 Vue 基准 | [MatesEngineer/vue-typecheck-benchmark](https://github.com/MatesEngineer/vue-typecheck-benchmark) |
-| TS 7.1 iteration plan（RC / stable 排期） | [microsoft/TypeScript#63703](https://github.com/microsoft/TypeScript/issues/63703) |
-| tsrs 的 Zerion 式接法（typecheck + watch 分离） | [zeriontech/zerion-wallet-extension](https://github.com/zeriontech/zerion-wallet-extension) |
-| tsrs 优先 + 官方 native 兜底 | [rnw-community/rnw-community](https://github.com/rnw-community/rnw-community) |
+| 主题                                                            | 链接                                                                                                                                                                                                                    |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Oxlint 使用指南                                                 | [oxc.rs/docs/guide/usage/linter](https://oxc.rs/docs/guide/usage/linter)                                                                                                                                                |
+| Oxlint 兼容矩阵（含 Vue 模板限制）                              | [oxc.rs 兼容矩阵](https://oxc.rs/compatibility.html)                                                                                                                                                                    |
+| 从 ESLint 迁移到 Oxlint                                         | [migrate-from-eslint](https://oxc.rs/docs/guide/usage/linter/migrate-from-eslint)                                                                                                                                       |
+| Oxfmt beta 公告                                                 | [Oxfmt beta](https://oxc.rs/blog/2026-02-24-oxfmt-beta.html)                                                                                                                                                            |
+| Oxfmt 文档                                                      | [oxc.rs/docs/guide/usage/formatter](https://oxc.rs/docs/guide/usage/formatter)                                                                                                                                          |
+| Vite 8 公告                                                     | [announcing-vite8](https://vite.dev/blog/announcing-vite8)                                                                                                                                                              |
+| Vite 8 迁移指南                                                 | [vite.dev/guide/migration](https://vite.dev/guide/migration)                                                                                                                                                            |
+| Vite 构建选项（minify 取值）                                    | [vite.dev/config/build-options](https://vite.dev/config/build-options)                                                                                                                                                  |
+| TypeScript 7.0 公告（引擎能力与包共存布局）                     | [announcing-typescript-7-0](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0)                                                                                                                        |
+| TypeScript 7.1 Beta 公告（API 与 content mappers）              | [announcing-typescript-7-1-beta](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta)                                                                                                              |
+| tsrs 仓库（README / COMPATIBILITY / DEFAULTS / LSP / NODE_API） | [oxc-project/tsrs](https://github.com/oxc-project/tsrs)                                                                                                                                                                 |
+| tsrs 随机失败（约 1%）                                          | [oxc-project/tsrs#1114](https://github.com/oxc-project/tsrs/issues/1114)                                                                                                                                                |
+| tsrs 与类型感知 lint 博客                                       | [faster-type-aware-linting-with-tsrs](https://oxc.rs/blog/2026-11-17-faster-type-aware-linting-with-tsrs.html)                                                                                                          |
+| vue-tsc 与 TS7 的路线讨论                                       | [vuejs/language-tools#5381](https://github.com/vuejs/language-tools/issues/5381)                                                                                                                                        |
+| tsdown 文档                                                     | [tsdown.dev](https://tsdown.dev)                                                                                                                                                                                        |
+| tsdown releases                                                 | [rolldown/tsdown releases](https://github.com/rolldown/tsdown/releases)                                                                                                                                                 |
+| tsdown CJS `platform` 告警                                      | [rolldown/tsdown#1111](https://github.com/rolldown/tsdown/issues/1111)                                                                                                                                                  |
+| tsdown CJS default 导出不 unwrap                                | [rolldown/tsdown#914](https://github.com/rolldown/tsdown/issues/914)                                                                                                                                                    |
+| Vitest 博客                                                     | [vitest.dev/blog](https://vitest.dev/blog)                                                                                                                                                                              |
+| Vitest 迁移指南                                                 | [vitest.dev/guide/migration](https://vitest.dev/guide/migration)                                                                                                                                                        |
+| NestJS SWC 配方                                                 | [docs.nestjs.com/recipes/swc](https://docs.nestjs.com/recipes/swc)                                                                                                                                                      |
+| Nest CLI 的 TS7 缺口                                            | [nestjs/nest-cli#3479](https://github.com/nestjs/nest-cli/issues/3479)                                                                                                                                                  |
+| Nest CLI 的 TS7 支持 PR（未批）                                 | [nestjs/nest-cli#3554](https://github.com/nestjs/nest-cli/pull/3554)                                                                                                                                                    |
+| Node 类型剥离文档                                               | [nodejs.org/api/typescript.html](https://nodejs.org/api/typescript.html)                                                                                                                                                |
+| oxlint `extends` 丢 options                                     | [oxc-project/oxc#22230](https://github.com/oxc-project/oxc/issues/22230)                                                                                                                                                |
+| oxlint `--fix` 退出码（Pair 的阻断发现）                        | [foomakers/pair#751](https://github.com/foomakers/pair/pull/751)                                                                                                                                                        |
+| Vite 8 `manualChunks` 硬错的迁移实录                            | [zenn.dev/rimo 的文章](https://zenn.dev/rimo/articles/12d6a7b1c58fcd)                                                                                                                                                   |
+| WebChat 的 tsdown 基础配置（CJS 不压缩的注释）                  | [microsoft/BotFramework-WebChat](https://github.com/microsoft/BotFramework-WebChat)                                                                                                                                     |
+| 三层分工实证（Vue3 + pnpm monorepo）                            | [Comfy-Org/ComfyUI_frontend](https://github.com/Comfy-Org/ComfyUI_frontend)、[PR #18511](https://github.com/Comfy-Org/ComfyUI_frontend/pull/18511)                                                                      |
+| 只上 oxfmt 的最小路线                                           | [vuejs/pinia](https://github.com/vuejs/pinia)                                                                                                                                                                           |
+| type-aware + tsrs 当 tsc（生产）                                | [getsentry/sentry](https://github.com/getsentry/sentry)                                                                                                                                                                 |
+| 去 ESLint 的完整迁移                                            | [electron/electron](https://github.com/electron/electron)                                                                                                                                                               |
+| 规则所有权铁律                                                  | [elastic/kibana](https://github.com/elastic/kibana)                                                                                                                                                                     |
+| 极简 `categories` 兜底                                          | [cloudflare/agents](https://github.com/cloudflare/agents)、[PostHog/posthog](https://github.com/PostHog/posthog)                                                                                                        |
+| `consistent-type-imports` 删 DI import 的记录                   | [twentyhq/twenty](https://github.com/twentyhq/twenty)                                                                                                                                                                   |
+| 官方名单的反例（名单不是证据）                                  | [vuejs/core](https://github.com/vuejs/core)                                                                                                                                                                             |
+| Vite 8 只动 minify 的实践参考                                   | [vbenjs/vue-vben-admin](https://github.com/vbenjs/vue-vben-admin)、[buqiyuan/vue3-antdv-admin](https://github.com/buqiyuan/vue3-antdv-admin)、[pure-admin/vue-pure-admin](https://github.com/pure-admin/vue-pure-admin) |
+| TNB（tsgo 桥）与官方验证                                        | [johnsoncodehk/typescript-native-bridge](https://github.com/johnsoncodehk/typescript-native-bridge)、[language-tools PR #6129](https://github.com/vuejs/language-tools/pull/6129)                                       |
+| Vue 官方 v4（content-mapper，取消 vue-tsc 二进制）              | [language-tools PR #6170](https://github.com/vuejs/language-tools/pull/6170)                                                                                                                                            |
+| SFC 方案实测（Vize / Golar / vue-tsgo）                         | [vizejs.dev](https://vizejs.dev)、[golar.dev](https://golar.dev)、[KazariEX/vue-tsgo（archived）](https://github.com/KazariEX/vue-tsgo)                                                                                 |
+| tsrs + content-mapper 的 Vue 基准                               | [MatesEngineer/vue-typecheck-benchmark](https://github.com/MatesEngineer/vue-typecheck-benchmark)                                                                                                                       |
+| TS 7.1 iteration plan（RC / stable 排期）                       | [microsoft/TypeScript#63703](https://github.com/microsoft/TypeScript/issues/63703)                                                                                                                                      |
+| tsrs 的 Zerion 式接法（typecheck + watch 分离）                 | [zeriontech/zerion-wallet-extension](https://github.com/zeriontech/zerion-wallet-extension)                                                                                                                             |
+| tsrs 优先 + 官方 native 兜底                                    | [rnw-community/rnw-community](https://github.com/rnw-community/rnw-community)                                                                                                                                           |

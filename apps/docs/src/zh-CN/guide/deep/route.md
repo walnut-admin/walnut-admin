@@ -97,9 +97,7 @@ function resolveViewModules(component: string) {
   const keys = Object.keys(allViewModules)
 
   // 根据component查找索引
-  const index = keys.findIndex(
-    i => i.replace('../views/', '').replace('.vue', '') === component
-  )
+  const index = keys.findIndex((i) => i.replace('../views/', '').replace('.vue', '') === component)
 
   return allViewModules[keys[index]]
 }
@@ -116,7 +114,7 @@ function buildRoutes(payload: AppMenu[]) {
   const appMenu = useAppStoreMenu()
 
   // 过滤掉元素菜单
-  const filtered = payload.filter(i => i.type !== AppConstMenuType.ELEMENT)
+  const filtered = payload.filter((i) => i.type !== AppConstMenuType.ELEMENT)
 
   // 通过_id构建树
   const menuTree = arrToTree(filtered, { id: '_id' })
@@ -182,10 +180,7 @@ function transformToTwoLevelRouteTree(routes: RouteRecordRaw[]) {
   formatTree(tree, {
     format: (node) => {
       // 这里利用findPath函数，即寻找树状结构的路径
-      const paths = findPath(
-        tree,
-        n => n.name === node.name
-      ) as RouteRecordRaw[]
+      const paths = findPath(tree, (n) => n.name === node.name) as RouteRecordRaw[]
 
       // 只有菜单类型的需要处理
       if (node.meta?.type === AppConstMenuType.MENU) {
@@ -201,12 +196,11 @@ function transformToTwoLevelRouteTree(routes: RouteRecordRaw[]) {
                   : `/${prev.path}/${next.path}`,
                 meta: next.meta,
                 component: next.component,
-              } as RouteRecordRaw)
+              }) as RouteRecordRaw,
           )
 
           ret.push(newNode)
-        }
-        else if (!node.children) {
+        } else if (!node.children) {
           // 没有children的时候，给path前添加一个斜线
           ret.push({ ...node, path: `/${node.path}` })
         }

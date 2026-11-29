@@ -11,13 +11,13 @@
 
 本仓文档站的分层判据是**这篇东西的生命周期**，不是它讲什么：
 
-| 层 | 放什么 | 生命周期 | 在哪 |
-|----|--------|----------|------|
-| **Agent 指引** | 每次会话都要进上下文的规则 | 常驻，**有字数预算** | 根 [`AGENTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/AGENTS.md) 与各 app 的 `AGENTS.md` |
-| **决策记录** | 为什么这么定、当时否掉了什么 | **活**：决策改了要改它或标记被取代 | [`content/adr/`](../adr/index.md) |
-| **现状文档** | 现在是什么样、怎么用 | **活**：随代码改，改代码就该改它 | `content/monorepo/` · `backend/` · `frontend/` · `shared/` |
-| **调研** | 外部世界的 as-of 快照 | **冻结**：不随代码维护，冲突以代码为准 | [`content/industry-research/`](../industry-research/index.md) |
-| **归档** | 带日期的过程文档（设计 / 计划 / 评审） | **冻结**，但索引里有「归宿」列 | [`content/archive/`](../archive/index.md) |
+| 层             | 放什么                                 | 生命周期                               | 在哪                                                                                                       |
+| -------------- | -------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Agent 指引** | 每次会话都要进上下文的规则             | 常驻，**有字数预算**                   | 根 [`AGENTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/AGENTS.md) 与各 app 的 `AGENTS.md` |
+| **决策记录**   | 为什么这么定、当时否掉了什么           | **活**：决策改了要改它或标记被取代     | [`content/adr/`](../adr/index.md)                                                                          |
+| **现状文档**   | 现在是什么样、怎么用                   | **活**：随代码改，改代码就该改它       | `content/monorepo/` · `backend/` · `frontend/` · `shared/`                                                 |
+| **调研**       | 外部世界的 as-of 快照                  | **冻结**：不随代码维护，冲突以代码为准 | [`content/industry-research/`](../industry-research/index.md)                                              |
+| **归档**       | 带日期的过程文档（设计 / 计划 / 评审） | **冻结**，但索引里有「归宿」列         | [`content/archive/`](../archive/index.md)                                                                  |
 
 判断口诀：**「它会不会随代码变？」** 会 → 现状文档；不会、且讲的是当时的判断 → 归档；
 不会、且讲的是外部世界 → 调研；一句话就得记住 → agent 指引。
@@ -38,14 +38,14 @@
 
 已定的几个「家」：
 
-| 规定 | 唯一真源 |
-|------|----------|
-| 写 md 时别写原始 `${{ }}`、围栏语言要标对、新增页面要登记 sidebar | [`apps/docs/AGENTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/docs/AGENTS.md) 的重要约定 |
-| ADR 的形态（编号 / Status 枚举 / 必需小节 / index 双向对齐） | [`adr/index.md`](../adr/index.md)，由 `pnpm walnut lint:adr` 机械校验 |
-| 归档的收录判据与「归宿」列 | [`archive/index.md`](../archive/index.md) |
-| 门禁有几段、各段凭什么 | `tooling/scripts/src/ci/prepush.ts` 的表（正文里只许写判据） |
-| 文档引用的包名 / 仓库路径要真实存在 | `pnpm walnut lint:docs-refs` 的实现注释 |
-| 别写会腐烂的计数 | [`apps/docs/AGENTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/docs/AGENTS.md) 重要约定 8（根 `AGENTS.md` 只做指路） |
+| 规定                                                              | 唯一真源                                                                                                                                  |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 写 md 时别写原始 `${{ }}`、围栏语言要标对、新增页面要登记 sidebar | [`apps/docs/AGENTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/docs/AGENTS.md) 的重要约定                            |
+| ADR 的形态（编号 / Status 枚举 / 必需小节 / index 双向对齐）      | [`adr/index.md`](../adr/index.md)，由 `pnpm walnut lint:adr` 机械校验                                                                     |
+| 归档的收录判据与「归宿」列                                        | [`archive/index.md`](../archive/index.md)                                                                                                 |
+| 门禁有几段、各段凭什么                                            | `tooling/scripts/src/ci/prepush.ts` 的表（正文里只许写判据）                                                                              |
+| 文档引用的包名 / 仓库路径要真实存在                               | `pnpm walnut lint:docs-refs` 的实现注释                                                                                                   |
+| 别写会腐烂的计数                                                  | [`apps/docs/AGENTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/docs/AGENTS.md) 重要约定 8（根 `AGENTS.md` 只做指路） |
 
 ## 四、两条书写约定（本仓此前没有明文，借自外部实践）
 
@@ -68,18 +68,18 @@
 冒充确定结论。判据：**如果一条结论被人当事实引用会造成损失，它就该出现在这一节或带明确限定词。**
 
 配套一条更硬的纪律（来自一次真实的评审教训）：**「找不到背书」不等于「这是最佳实践」，
-也不等于「这是反模式」** —— 前者是 *absence of evidence*，只能如实写成「未找到公开依据」。
+也不等于「这是反模式」** —— 前者是 _absence of evidence_，只能如实写成「未找到公开依据」。
 这与本仓门禁的「宁可漏报不可误报」是同一条口径。
 
 ## 五、写完必须过的门禁
 
-| 门禁 | 管什么 |
-|------|--------|
-| `pnpm walnut build:docs` | 死链**就是构建失败**；新增页面没登记 sidebar 也会在评审里被指出来 |
-| `pnpm walnut lint:docs-refs` | 正文反引号里引用的包名 / 仓库路径必须真实存在 |
-| `pnpm walnut lint:doc-ts` | 标成 `ts` 的围栏块必须能按 TypeScript 解析 |
-| `pnpm walnut lint:adr` | ADR 的形态 |
-| `pnpm walnut lint:doc-budget` | 常驻上下文文件不许膨胀（**用不到一半也算失败**） |
+| 门禁                           | 管什么                                                              |
+| ------------------------------ | ------------------------------------------------------------------- |
+| `pnpm walnut build:docs`       | 死链**就是构建失败**；新增页面没登记 sidebar 也会在评审里被指出来   |
+| `pnpm walnut lint:docs-refs`   | 正文反引号里引用的包名 / 仓库路径必须真实存在                       |
+| `pnpm walnut lint:doc-ts`      | 标成 `ts` 的围栏块必须能按 TypeScript 解析                          |
+| `pnpm walnut lint:adr`         | ADR 的形态                                                          |
+| `pnpm walnut lint:doc-budget`  | 常驻上下文文件不许膨胀（**用不到一半也算失败**）                    |
 | `pnpm walnut lint:turbo-cache` | 文档改动有没有进 docs 构建的缓存键（改文档不重建 = 死链校验被跳过） |
 
 > 加一条门禁要接进哪几处，见 [架构地图](./architecture) 的「新增一条门禁的六步接线清单」。

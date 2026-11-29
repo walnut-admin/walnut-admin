@@ -13,11 +13,11 @@
 
 ## 三个预设：按**运行环境**分
 
-| 导出 | 适用面 | 相对基线多了什么 |
-|------|--------|------------------|
-| `./base` → `base.ts` | 平台无关的 TS 包；**根 `eslint.config.ts`** 用的就是它 | 基线：`pnpm: true`、关 `markdown` |
-| `./vue` → `vue.ts` | 浏览器 + Vue（`apps/admin`、`apps/docs`、`packages/platform-web/*`） | `vue` / `unocss` / `typescript` |
-| `./nest` → `nest.ts` | NestJS 后端（`apps/server`） | TypeScript project 模式 + 后端禁令与本地规则 |
+| 导出                 | 适用面                                                               | 相对基线多了什么                             |
+| -------------------- | -------------------------------------------------------------------- | -------------------------------------------- |
+| `./base` → `base.ts` | 平台无关的 TS 包；**根 `eslint.config.ts`** 用的就是它               | 基线：`pnpm: true`、关 `markdown`            |
+| `./vue` → `vue.ts`   | 浏览器 + Vue（`apps/admin`、`apps/docs`、`packages/platform-web/*`） | `vue` / `unocss` / `typescript`              |
+| `./nest` → `nest.ts` | NestJS 后端（`apps/server`）                                         | TypeScript project 模式 + 后端禁令与本地规则 |
 
 三个预设各自直接调 `antfu(...)`（`nest` 不经过 `base`），所以共用的**三段**必须显式挂上：
 `turbo-env-vars.ts`（Turbo 未声明环境变量）、`comment-rules.ts`（注释里不许有 emoji）与

@@ -13,16 +13,16 @@
 ```jsonc
 {
   "scripts": {
-    "build": "tsc",              // 构建产物
-    "dev": "tsc --watch",        // 开发模式（持续编译）
-    "clean": "rm -rf dist",      // 清理构建产物
+    "build": "tsc", // 构建产物
+    "dev": "tsc --watch", // 开发模式（持续编译）
+    "clean": "rm -rf dist", // 清理构建产物
     "typecheck": "tsc --noEmit", // 纯类型检查（不产出文件）
-    "lint": "eslint src/",       // ESLint
+    "lint": "eslint src/", // ESLint
     "lint:fix": "eslint --fix src/",
-    "test": "vitest run",        // 单次测试
-    "test:watch": "vitest",      // 持续测试
-    "test:coverage": "vitest run --coverage"
-  }
+    "test": "vitest run", // 单次测试
+    "test:watch": "vitest", // 持续测试
+    "test:coverage": "vitest run --coverage",
+  },
 }
 ```
 
@@ -55,12 +55,13 @@
     // 发布
     "changeset": "changeset",
     "version": "changeset version",
-    "release": "changeset publish"
-  }
+    "release": "changeset publish",
+  },
 }
 ```
 
 **关键规则**：
+
 - 根 scripts **不包含构建逻辑**——只委托给 turbo
 - 用 `pnpm --filter` 做单包操作
 - 全局命令（format）不放 turbo——Prettier 不应该按包并行化
@@ -78,35 +79,35 @@
   "tasks": {
     "build": {
       // dependsOn: 定义这个 task 的前置依赖
-      "dependsOn": ["^build"],  // ^ 前缀 = topological（先执行依赖的 build）
+      "dependsOn": ["^build"], // ^ 前缀 = topological（先执行依赖的 build）
       // outputs: 声明这个 task 产生哪些文件（用于缓存）
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
       // inputs: 声明哪些文件变更会导致缓存失效
-      "inputs": ["src/**", "package.json", "tsconfig.json"]
+      "inputs": ["src/**", "package.json", "tsconfig.json"],
     },
     "lint": {
-      "dependsOn": ["^lint"],   // 先 lint 依赖包
-      "outputs": []              // lint 不产生文件
+      "dependsOn": ["^lint"], // 先 lint 依赖包
+      "outputs": [], // lint 不产生文件
     },
     "test": {
-      "dependsOn": ["build"],    // 需要当前包的 build 产物
-      "outputs": ["coverage/**"]
+      "dependsOn": ["build"], // 需要当前包的 build 产物
+      "outputs": ["coverage/**"],
     },
     "dev": {
-      "cache": false,            // dev server 不缓存
-      "persistent": true         // 长期运行的进程
-    }
-  }
+      "cache": false, // dev server 不缓存
+      "persistent": true, // 长期运行的进程
+    },
+  },
 }
 ```
 
 ### 2.2 `dependsOn` 的三种写法
 
-| 写法 | 含义 | 使用场景 |
-|------|------|---------|
-| `["^build"]` | 先执行**所有上游依赖**的 build | 最常见的模式——依赖构建完我再构建 |
-| `["build"]` | 先执行**自己**的 build | test 依赖自己的 build 产物 |
-| `["@repo/types#build"]` | 先执行**指定包**的 build | 精确控制（少用，`^` 更好） |
+| 写法                    | 含义                           | 使用场景                         |
+| ----------------------- | ------------------------------ | -------------------------------- |
+| `["^build"]`            | 先执行**所有上游依赖**的 build | 最常见的模式——依赖构建完我再构建 |
+| `["build"]`             | 先执行**自己**的 build         | test 依赖自己的 build 产物       |
+| `["@repo/types#build"]` | 先执行**指定包**的 build       | 精确控制（少用，`^` 更好）       |
 
 ### 2.3 完整的任务依赖图
 
@@ -128,48 +129,48 @@ app:server#build ─→ app:server#test
   "tasks": {
     // === 构建任务链 ===
     "build": {
-      "dependsOn": ["^build"],      // 1. 先构建依赖
+      "dependsOn": ["^build"], // 1. 先构建依赖
       "outputs": ["dist/**"],
-      "inputs": ["src/**", "package.json", "tsconfig.json"]
+      "inputs": ["src/**", "package.json", "tsconfig.json"],
     },
 
     // === 质量门禁 ===
     "lint": {
-      "dependsOn": ["^lint"],       // 并行：各包独立 lint
-      "outputs": []
+      "dependsOn": ["^lint"], // 并行：各包独立 lint
+      "outputs": [],
     },
     "lint:fix": {
-      "outputs": []                 // 无前置依赖，纯修改文件
+      "outputs": [], // 无前置依赖，纯修改文件
     },
     "typecheck": {
-      "dependsOn": ["^build"],      // 需要依赖的 .d.ts 文件
-      "outputs": []
+      "dependsOn": ["^build"], // 需要依赖的 .d.ts 文件
+      "outputs": [],
     },
 
     // === 测试链 ===
     "test": {
-      "dependsOn": ["build"],       // 先构建自己，再跑测试
+      "dependsOn": ["build"], // 先构建自己，再跑测试
       "outputs": ["coverage/**"],
-      "inputs": ["src/**", "test/**", "**/*.test.*", "**/*.spec.*"]
+      "inputs": ["src/**", "test/**", "**/*.test.*", "**/*.spec.*"],
     },
     "test:e2e": {
       "dependsOn": ["build"],
       "cache": false,
-      "outputs": []
+      "outputs": [],
     },
 
     // === 开发 ===
     "dev": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
     },
 
     // === 清理 ===
     "clean": {
       "cache": false,
-      "outputs": []
-    }
-  }
+      "outputs": [],
+    },
+  },
 }
 ```
 
@@ -233,22 +234,22 @@ Turborepo v2 **默认 Strict Environment Mode**。只传递给 task 声明过的
 
 ```jsonc
 {
-  "globalEnv": ["NODE_ENV"],           // 所有 task 可见 + 参与缓存 hash
-  "globalPassThroughEnv": ["CI"],      // 所有 task 可见 + 不参与缓存 hash
+  "globalEnv": ["NODE_ENV"], // 所有 task 可见 + 参与缓存 hash
+  "globalPassThroughEnv": ["CI"], // 所有 task 可见 + 不参与缓存 hash
 
   "tasks": {
     "build": {
-      "env": ["DATABASE_URL"],         // 此 task 可见 + 参与缓存 hash
-      "passThroughEnv": ["SENTRY_AUTH_TOKEN"] // 此 task 可见 + 不参与缓存 hash
-    }
-  }
+      "env": ["DATABASE_URL"], // 此 task 可见 + 参与缓存 hash
+      "passThroughEnv": ["SENTRY_AUTH_TOKEN"], // 此 task 可见 + 不参与缓存 hash
+    },
+  },
 }
 ```
 
-| 字段 | 运行时可见 | 影响缓存 hash |
-|------|-----------|--------------|
-| `env` / `globalEnv` | ✅ | ✅ 变了就 cache miss |
-| `passThroughEnv` / `globalPassThroughEnv` | ✅ | ❌ 变了不影响 cache |
+| 字段                                      | 运行时可见 | 影响缓存 hash        |
+| ----------------------------------------- | ---------- | -------------------- |
+| `env` / `globalEnv`                       | ✅         | ✅ 变了就 cache miss |
+| `passThroughEnv` / `globalPassThroughEnv` | ✅         | ❌ 变了不影响 cache  |
 
 **什么时候用哪个？**
 
@@ -272,8 +273,8 @@ Turborepo v2 **默认 Strict Environment Mode**。只传递给 task 声明过的
     "lint:fix": "eslint --fix src/",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
-  }
+    "test:coverage": "vitest run --coverage",
+  },
 }
 ```
 
@@ -291,8 +292,8 @@ Turborepo v2 **默认 Strict Environment Mode**。只传递给 task 声明过的
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "playwright test"
-  }
+    "test:e2e": "playwright test",
+  },
 }
 ```
 
@@ -310,8 +311,8 @@ Turborepo v2 **默认 Strict Environment Mode**。只传递给 task 声明过的
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "vitest run --config vitest.e2e.config.ts"
-  }
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+  },
 }
 ```
 
@@ -325,8 +326,8 @@ Turborepo v2 **默认 Strict Environment Mode**。只传递给 task 声明过的
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/",
     "lint:fix": "eslint --fix src/",
-    "test": "vitest run"     // 快照测试、常量有效性测试
-  }
+    "test": "vitest run", // 快照测试、常量有效性测试
+  },
 }
 ```
 
@@ -421,12 +422,12 @@ turbo test
 
 ## 8. 与 Walnut Admin 的映射
 
-| 本文建议 | Walnut Admin 现状 | 差距 |
-|---------|-------------------|------|
-| 标准 scripts 约定 | ✅ 基本齐全（build/dev/lint/test） | 可增加 `clean` 和 `test:coverage` |
-| root scripts 只委托 turbo | ✅ `turbo build` / `turbo lint` 等 | 符合 |
-| `dependsOn: ["^build"]` | ✅ 已有 | 符合 |
-| `persistent: true` for dev | ✅ 已有 | 符合 |
-| `inputs` 精确化 | ❌ 未配置 | 当前规模小，改 README 导致缓存失效影响不大 |
-| `env` vs `passThroughEnv` | ❌ 未区分 | 当前无此需求 |
-| catalog + scripts 协同 | ✅ ADR-0011 `catalogMode: strict` | 符合 |
+| 本文建议                   | Walnut Admin 现状                  | 差距                                       |
+| -------------------------- | ---------------------------------- | ------------------------------------------ |
+| 标准 scripts 约定          | ✅ 基本齐全（build/dev/lint/test） | 可增加 `clean` 和 `test:coverage`          |
+| root scripts 只委托 turbo  | ✅ `turbo build` / `turbo lint` 等 | 符合                                       |
+| `dependsOn: ["^build"]`    | ✅ 已有                            | 符合                                       |
+| `persistent: true` for dev | ✅ 已有                            | 符合                                       |
+| `inputs` 精确化            | ❌ 未配置                          | 当前规模小，改 README 导致缓存失效影响不大 |
+| `env` vs `passThroughEnv`  | ❌ 未区分                          | 当前无此需求                               |
+| catalog + scripts 协同     | ✅ ADR-0011 `catalogMode: strict`  | 符合                                       |

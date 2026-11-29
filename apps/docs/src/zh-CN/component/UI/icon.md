@@ -7,6 +7,7 @@
 :::
 
 ## Usage
+
 ```vue
 <template>
   <WIcon icon="mdi:home" color="#ff0000" size="24" />
@@ -14,6 +15,7 @@
 ```
 
 ## Usage
+
 ```vue
 <script lang="ts" setup>
 defineOptions({
@@ -30,25 +32,19 @@ function onClick() {
   <WDemoCard title="Icon(iconify)">
     <n-list>
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Base
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Base </WTitle>
         <WIcon icon="ant-design:home-outlined" />
       </n-list-item>
 
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Custom SVG
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Custom SVG </WTitle>
         <WIcon icon="w-svg:svg-sample-1" height="24" />
         <WIcon icon="w-svg:svg-sample-2" height="24" />
         <WIcon icon="w-svg:svg-sample-3" height="24" />
       </n-list-item>
 
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Color
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Color </WTitle>
         <WIcon icon="ant-design:home-outlined" color="red" />
         <WIcon icon="ant-design:home-outlined" color="green" />
         <WIcon icon="ant-design:home-outlined" color="blue" />
@@ -60,34 +56,26 @@ function onClick() {
       </n-list-item>
 
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Width / Height
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Width / Height </WTitle>
         <WIcon icon="ant-design:home-outlined" width="40" />
         <WIcon icon="ant-design:home-outlined" height="80" />
       </n-list-item>
 
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Flip
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Flip </WTitle>
         <WIcon icon="ant-design:home-outlined" flip="horizontal" />
         <WIcon icon="ant-design:home-outlined" flip="vertical" />
       </n-list-item>
 
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Rotate
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Rotate </WTitle>
         <WIcon icon="ant-design:home-outlined" :rotate="1" />
         <WIcon icon="ant-design:home-outlined" :rotate="2" />
         <WIcon icon="ant-design:home-outlined" :rotate="3" />
       </n-list-item>
 
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Horizontal shift
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Horizontal shift </WTitle>
 
         <WIcon
           icon="ant-design:home-outlined"
@@ -113,9 +101,7 @@ function onClick() {
       </n-list-item>
 
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Vertical shift
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Vertical shift </WTitle>
         <WIcon
           icon="ant-design:home-outlined"
           width="24"
@@ -140,9 +126,7 @@ function onClick() {
       </n-list-item>
 
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Horizontal sliced icon
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Horizontal sliced icon </WTitle>
         <WIcon
           icon="ant-design:home-outlined"
           width="24"
@@ -167,9 +151,7 @@ function onClick() {
       </n-list-item>
 
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Vertical sliced icon
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Vertical sliced icon </WTitle>
         <WIcon
           icon="ant-design:home-outlined"
           width="40"
@@ -194,9 +176,7 @@ function onClick() {
       </n-list-item>
 
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Different way to achieve above effect
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Different way to achieve above effect </WTitle>
         <WIcon
           icon="ant-design:home-outlined"
           width="40"
@@ -219,15 +199,15 @@ function onClick() {
 
 ## Props
 
-| 名称 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| icon | string | - | 图标名称（格式：库名:图标名） |
-| color | string | - | 图标颜色 |
-| size | string | - | 图标尺寸 |
-| icon | string | - | 图标的名称 |
-| width | string | - | 图标的宽度 |
-| height | string | - | 图标的高度 |
-| inline | boolean | true | 是否内联显示 |
+| 名称   | 类型    | 默认值 | 说明                          |
+| ------ | ------- | ------ | ----------------------------- |
+| icon   | string  | -      | 图标名称（格式：库名:图标名） |
+| color  | string  | -      | 图标颜色                      |
+| size   | string  | -      | 图标尺寸                      |
+| icon   | string  | -      | 图标的名称                    |
+| width  | string  | -      | 图标的宽度                    |
+| height | string  | -      | 图标的高度                    |
+| inline | boolean | true   | 是否内联显示                  |
 
 ## Type
 

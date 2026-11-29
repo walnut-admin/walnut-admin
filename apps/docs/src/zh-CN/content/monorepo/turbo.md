@@ -14,38 +14,38 @@ Walnut Admin 使用 **Turborepo 2.11** 作为任务编排引擎。它负责解�
 {
   "tasks": {
     "transit": {
-      "dependsOn": ["^transit"],      // ← 传递节点（没有对应脚本）：把上游**源码**串进哈希
-      "inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
+      "dependsOn": ["^transit"], // ← 传递节点（没有对应脚本）：把上游**源码**串进哈希
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.md"],
     },
     "build": {
-      "dependsOn": ["^build"],        // ← 关键：先构建所有上游依赖
+      "dependsOn": ["^build"], // ← 关键：先构建所有上游依赖
       "outputs": ["dist/**", ".vitepress/dist/**"],
-      "env": ["VITE_*", "MODE"]       // 环境变量影响 → 变更时缓存失效
+      "env": ["VITE_*", "MODE"], // 环境变量影响 → 变更时缓存失效
     },
     "build:stage": {
-      "dependsOn": ["^build:stage"],  // admin 侧 vite build --mode stage
-      "outputs": ["dist/**", "dist-staging/**", ".vitepress/dist/**"],  // ← staging 落 dist-staging
-      "env": ["VITE_*", "MODE"]
+      "dependsOn": ["^build:stage"], // admin 侧 vite build --mode stage
+      "outputs": ["dist/**", "dist-staging/**", ".vitepress/dist/**"], // ← staging 落 dist-staging
+      "env": ["VITE_*", "MODE"],
     },
     "dev": {
-      "dependsOn": ["^build"],       // 先构建上游 CJS 产物（server 运行时 require 依赖）
-      "persistent": true,              // 长期运行（dev server）
-      "interruptible": true,           // 允许被信号中断（配合 persistent）
-      "cache": false                   // 不缓存
+      "dependsOn": ["^build"], // 先构建上游 CJS 产物（server 运行时 require 依赖）
+      "persistent": true, // 长期运行（dev server）
+      "interruptible": true, // 允许被信号中断（配合 persistent）
+      "cache": false, // 不缓存
     },
     "preview": {
-      "dependsOn": ["^build"],       // 与 dev 同构：本地预览生产构建产物
+      "dependsOn": ["^build"], // 与 dev 同构：本地预览生产构建产物
       "persistent": true,
       "interruptible": true,
-      "cache": false
+      "cache": false,
     },
-    "lint":        { "dependsOn": [], "cache": true },
-    "lint:fix":    { "dependsOn": [], "cache": false },
-    "types:check": { "dependsOn": ["transit"], "cache": true },  // ← 不挂 ^build，靠 transit 拿上游源码
-    "test":        { "dependsOn": ["^build"], "cache": true },
-    "clean":       { "dependsOn": [], "cache": false },
-    "clean:all":   { "dependsOn": [], "cache": false }
-  }
+    "lint": { "dependsOn": [], "cache": true },
+    "lint:fix": { "dependsOn": [], "cache": false },
+    "types:check": { "dependsOn": ["transit"], "cache": true }, // ← 不挂 ^build，靠 transit 拿上游源码
+    "test": { "dependsOn": ["^build"], "cache": true },
+    "clean": { "dependsOn": [], "cache": false },
+    "clean:all": { "dependsOn": [], "cache": false },
+  },
 }
 ```
 
@@ -127,12 +127,12 @@ Tag-Based 架构边界（Turbo 2.9 引入时是实验特性，2.11 下依然由 
 {
   "boundaries": {
     "tags": {
-      "shared": { "dependencies": { "deny": ["app"] } },         // shared 包不能依赖 app 包
+      "shared": { "dependencies": { "deny": ["app"] } }, // shared 包不能依赖 app 包
       "backend": { "dependencies": { "deny": ["platform-web"] } }, // 后端不能依赖 web 平台包
       "platform-any": { "dependencies": { "deny": ["platform-web", "platform-node"] } },
-      "platform-node": { "dependencies": { "deny": ["platform-web"] } }
-    }
-  }
+      "platform-node": { "dependencies": { "deny": ["platform-web"] } },
+    },
+  },
 }
 ```
 
@@ -140,24 +140,24 @@ Tag-Based 架构边界（Turbo 2.9 引入时是实验特性，2.11 下依然由 
 `@walnut/vitest-config`，2026-11 再加 `@walnut/vite-config`。本表的行数随包数走 —— 判据是「每个
 workspace 包一行」，不写死数字）：
 
-| 包 | 标签 |
-|----|------|
-| `@walnut/admin` | `app`, `frontend`, `platform-web` |
-| `@walnut/server` | `app`, `backend`, `platform-node` |
-| `@walnut/docs` | `app`, `docs` |
-| `@walnut/utils` | `shared`, `pure`, `platform-any` |
-| `@walnut/contract` | `shared`, `pure`, `platform-any` |
-| `@walnut/types` | `shared`, `pure`, `platform-any`（`walnut.platform` 标 `web`：只有前端消费，见 D6；tag 由目录派生，两者含义不同）|
-| `@walnut/client` | `shared`, `platform-web` |
-| `@walnut/http` | `shared`, `platform-web` |
-| `@walnut/api-types` | `shared`, `generated` |
-| `@walnut/tsconfig` | `tooling`, `platform-any` |
-| `@walnut/eslint-config` | `tooling`, `platform-any` |
-| `@walnut/commitlint-config` | `tooling`, `platform-any` |
-| `@walnut/vitest-config` | `tooling`, `platform-any` |
-| `@walnut/vite-config` | `tooling`, `platform-any` |
-| `@walnut/scripts` | `tooling`, `platform-any` |
-| `@walnut/release` | `tooling`, `platform-any` |
+| 包                          | 标签                                                                                                              |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `@walnut/admin`             | `app`, `frontend`, `platform-web`                                                                                 |
+| `@walnut/server`            | `app`, `backend`, `platform-node`                                                                                 |
+| `@walnut/docs`              | `app`, `docs`                                                                                                     |
+| `@walnut/utils`             | `shared`, `pure`, `platform-any`                                                                                  |
+| `@walnut/contract`          | `shared`, `pure`, `platform-any`                                                                                  |
+| `@walnut/types`             | `shared`, `pure`, `platform-any`（`walnut.platform` 标 `web`：只有前端消费，见 D6；tag 由目录派生，两者含义不同） |
+| `@walnut/client`            | `shared`, `platform-web`                                                                                          |
+| `@walnut/http`              | `shared`, `platform-web`                                                                                          |
+| `@walnut/api-types`         | `shared`, `generated`                                                                                             |
+| `@walnut/tsconfig`          | `tooling`, `platform-any`                                                                                         |
+| `@walnut/eslint-config`     | `tooling`, `platform-any`                                                                                         |
+| `@walnut/commitlint-config` | `tooling`, `platform-any`                                                                                         |
+| `@walnut/vitest-config`     | `tooling`, `platform-any`                                                                                         |
+| `@walnut/vite-config`       | `tooling`, `platform-any`                                                                                         |
+| `@walnut/scripts`           | `tooling`, `platform-any`                                                                                         |
+| `@walnut/release`           | `tooling`, `platform-any`                                                                                         |
 
 > `tooling/` 下各包的 workspace 级 `turbo.json` 内容相同（`{"extends": ["//"], "tags": ["tooling", "platform-any"]}`）——
 > 预设包是纯 JSON、脚本包由 Node 原生执行，**没有一个**依赖 `platform-web` 或某个 app。
@@ -197,10 +197,10 @@ Turborepo Remote Cache（Vercel 托管或自建）可以跨 CI 机器共享缓�
 参考仓把 `concurrency: 4` 与 vitest 的 `maxWorkers: '50%'` **配套**设（两级并发放一起收敛）。
 本仓**只设了前者**，理由是实测：
 
-| vitest `maxWorkers` | 全仓 `pnpm test --force` 两次 |
-|---|---|
-| 不设（默认按 CPU 数） | 11.2s / 9.5s |
-| `'50%'` | 9.8s / 9.9s |
+| vitest `maxWorkers`   | 全仓 `pnpm test --force` 两次 |
+| --------------------- | ----------------------------- |
+| 不设（默认按 CPU 数） | 11.2s / 9.5s                  |
+| `'50%'`               | 9.8s / 9.9s                   |
 
 **没有可辨差异**，而 `@walnut/vitest-config` 自己的定位是「只收敛会漂移的东西，不设聪明的默认值」——
 为一个测不出收益的项去改全仓测试语义不划算；何况在 2 核 CI 上 `50%` 会只剩 1 个 worker，反而可能欠配。
@@ -230,10 +230,10 @@ turbo boundaries               # 检查架构边界
 
 ## 关键文件
 
-| 文件 | 作用 |
-|------|------|
-| [turbo.json](https://github.com/walnut-admin/walnut-admin/blob/main/turbo.json) | 任务定义 + 缓存 + 边界 + 环境变量 |
-| 各包的 `turbo.json` | 包级标签声明（`"tags": ["app", "frontend"]`） |
+| 文件                                                                            | 作用                                          |
+| ------------------------------------------------------------------------------- | --------------------------------------------- |
+| [turbo.json](https://github.com/walnut-admin/walnut-admin/blob/main/turbo.json) | 任务定义 + 缓存 + 边界 + 环境变量             |
+| 各包的 `turbo.json`                                                             | 包级标签声明（`"tags": ["app", "frontend"]`） |
 
 ## 相关 ADR
 

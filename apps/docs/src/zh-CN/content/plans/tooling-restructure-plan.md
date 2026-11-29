@@ -43,33 +43,33 @@
 
 ### 1.3 已查实的陷阱（按阶段索引）
 
-| 陷阱 | 影响阶段 |
-|------|----------|
-| `@walnut/scripts` 与 `@walnut/release` 各有一份硬编码的「包目录形态正则」，只认 `apps/<x>` 与 `packages/<组>/<x>`，不匹配的目录**静默跳过** | 1 |
-| 五处测试用固定六层向上找仓库根；目录搬高一层后会越过仓库根，且不报错 | 1 |
-| `seed-verify.ts` 有两行读的是**历史基线提交**那棵树，那里的路径就是旧的，不能改 | 1 |
-| `attribution.test.ts` 有一行用真实包表；路径对不上后会走 scope 兜底、恰好也通过，属于**误绿** | 1 |
-| 文档门禁的顶层目录白名单里原本没有 `tooling`，不加的话新路径无人校验 | 1 |
-| 根 `knip:packages` 的通配符原本没加引号，在 POSIX shell 上只分析了第一个包 | 1 |
-| server 的三份 vitest 配置都不收集 `test/` 下的 `*.spec.ts`，drift spec 搬过去会**静默不跑** | 7 |
-| `scaffold:lib` 会**读写** `lib-registration.drift.spec.ts`，路径写死在常量里 | 7 |
-| `check-turbo-cache` 的缓存污染守卫原本不认入口形态的命令，改调入口前要先教它 | 3、8 |
-| 根脚本形态门禁有一条「扫描面必须大于若干条」的下限断言，脚本收少了会红 | 3 |
-| `pnpm ci` 是 pnpm 的内置命令，入口不能叫 `ci` | 3 |
-| `module-graph.ts` 不是 spec，被编进了生产产物 | 7 |
+| 陷阱                                                                                                                                        | 影响阶段 |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `@walnut/scripts` 与 `@walnut/release` 各有一份硬编码的「包目录形态正则」，只认 `apps/<x>` 与 `packages/<组>/<x>`，不匹配的目录**静默跳过** | 1        |
+| 五处测试用固定六层向上找仓库根；目录搬高一层后会越过仓库根，且不报错                                                                        | 1        |
+| `seed-verify.ts` 有两行读的是**历史基线提交**那棵树，那里的路径就是旧的，不能改                                                             | 1        |
+| `attribution.test.ts` 有一行用真实包表；路径对不上后会走 scope 兜底、恰好也通过，属于**误绿**                                               | 1        |
+| 文档门禁的顶层目录白名单里原本没有 `tooling`，不加的话新路径无人校验                                                                        | 1        |
+| 根 `knip:packages` 的通配符原本没加引号，在 POSIX shell 上只分析了第一个包                                                                  | 1        |
+| server 的三份 vitest 配置都不收集 `test/` 下的 `*.spec.ts`，drift spec 搬过去会**静默不跑**                                                 | 7        |
+| `scaffold:lib` 会**读写** `lib-registration.drift.spec.ts`，路径写死在常量里                                                                | 7        |
+| `check-turbo-cache` 的缓存污染守卫原本不认入口形态的命令，改调入口前要先教它                                                                | 3、8     |
+| 根脚本形态门禁有一条「扫描面必须大于若干条」的下限断言，脚本收少了会红                                                                      | 3        |
+| `pnpm ci` 是 pnpm 的内置命令，入口不能叫 `ci`                                                                                               | 3        |
+| `module-graph.ts` 不是 spec，被编进了生产产物                                                                                               | 7        |
 
 ## 2. 阶段总览
 
-| 阶段 | 内容 | 依赖 | 本地能否完整验证 | 状态 |
-|------|------|------|------------------|------|
-| 1 | tooling 迁移到仓库根 | 无 | 能 | 已完成（2026-11-23） |
-| 2 | 死代码清理 | 1 | 能 | 已完成（2026-11-23） |
-| 3 | 根脚本收束：命令表加统一入口 | 1 | 能 | 已完成（2026-11-23） |
-| 4 | post-verify 接成门禁 | 3 | 能 | 已完成（2026-11-24） |
-| 5 | 文档站：fetch-version 重写、补两个包的 README | 3 | 能（刷新版本号需联网） | 已完成（2026-11-24） |
-| 6 | 抽出 vite-config 包 | 1、3 | 能 | 已完成（2026-11-24） |
-| 7 | drift spec 搬出产品源码 | 1 | 能 | 已完成（2026-11-24） |
-| 8 | CI 去重 | 3 | **不能**，真正生效要等下次推送 | 本地部分已完成（2026-11-24）；CI 上的行为待下次推送确认 |
+| 阶段 | 内容                                          | 依赖 | 本地能否完整验证               | 状态                                                    |
+| ---- | --------------------------------------------- | ---- | ------------------------------ | ------------------------------------------------------- |
+| 1    | tooling 迁移到仓库根                          | 无   | 能                             | 已完成（2026-11-23）                                    |
+| 2    | 死代码清理                                    | 1    | 能                             | 已完成（2026-11-23）                                    |
+| 3    | 根脚本收束：命令表加统一入口                  | 1    | 能                             | 已完成（2026-11-23）                                    |
+| 4    | post-verify 接成门禁                          | 3    | 能                             | 已完成（2026-11-24）                                    |
+| 5    | 文档站：fetch-version 重写、补两个包的 README | 3    | 能（刷新版本号需联网）         | 已完成（2026-11-24）                                    |
+| 6    | 抽出 vite-config 包                           | 1、3 | 能                             | 已完成（2026-11-24）                                    |
+| 7    | drift spec 搬出产品源码                       | 1    | 能                             | 已完成（2026-11-24）                                    |
+| 8    | CI 去重                                       | 3    | **不能**，真正生效要等下次推送 | 本地部分已完成（2026-11-24）；CI 上的行为待下次推送确认 |
 
 阶段 3 排在新门禁、新脚本之前，这样它们只需接一次线。
 
@@ -113,6 +113,7 @@
    - `tooling/scripts/src/db/__tests__/seed.test.ts`（两处）
 
    退路：`check-turbo-cache.test.ts` 的头注释提醒过「vitest 转换管线下模块级 `REPO_ROOT` 与 Node 直跑不一致」。若实测以「找不到仓库根」响亮失败，就退回只把六层改成五层，并在汇报里说明。
+
 6. **`turbo.json`**：`globalDependencies` 里两行 tooling 路径改掉；`tooling/scripts/src/ci/__tests__/check-turbo-cache.test.ts` 的断言同步。
 7. **文档门禁**：`tooling/scripts/src/ci/check-doc-refs.ts` 的 `TOP_LEVEL_DIRS` 加 `'tooling'`（否则新路径无人校验）；`ALLOWED_MISSING_PATHS` 里 `scripts/` 那条的理由文字同步；`check-doc-refs.test.ts` 补一条用 `tooling/` 路径的用例。
 8. **行为相关的路径字面量——要改的**：
@@ -542,14 +543,14 @@ pnpm walnut build:docs
 
 **搬走**（源都在 `apps/admin/build/` 下，目标都在新包里）：
 
-| 源 | 目标 | 备注 |
-|----|------|------|
-| `vite/plugin/` 下全部插件封装与 `custom/iconify/` | 新包的 plugins 目录 | 含被注释掉的两个封装，原样搬，不删 |
-| `vite/proxy.ts` | 新包的 proxy 模块 | |
-| `vite/config/` 下四个 zod schema 文件 | 新包的 env 目录 | |
-| `utils/log.ts`、`utils/fs.ts` | 新包的 utils 目录 | 被插件用到；从包导出，供 admin 留下的脚本使用 |
-| `types/vite-env.d.ts` 里的全局接口 `IViteEnv` | 新包的类型模块 | 改为显式导出 |
-| `vite.config.ts` 里的 `useBuildEnv` 映射 | 新包的 env 目录 | schema 与映射放一起 |
+| 源                                                | 目标                | 备注                                          |
+| ------------------------------------------------- | ------------------- | --------------------------------------------- |
+| `vite/plugin/` 下全部插件封装与 `custom/iconify/` | 新包的 plugins 目录 | 含被注释掉的两个封装，原样搬，不删            |
+| `vite/proxy.ts`                                   | 新包的 proxy 模块   |                                               |
+| `vite/config/` 下四个 zod schema 文件             | 新包的 env 目录     |                                               |
+| `utils/log.ts`、`utils/fs.ts`                     | 新包的 utils 目录   | 被插件用到；从包导出，供 admin 留下的脚本使用 |
+| `types/vite-env.d.ts` 里的全局接口 `IViteEnv`     | 新包的类型模块      | 改为显式导出                                  |
+| `vite.config.ts` 里的 `useBuildEnv` 映射          | 新包的 env 目录     | schema 与映射放一起                           |
 
 **留在 admin**：`vite.config.ts`（变薄）、codegen 两个文件、`build/types.ts`、`build/utils/paths.ts`、`build/constant.ts`。
 
@@ -751,16 +752,16 @@ pnpm walnut ci:local --only=worker-smoke
 
 ## 12. 贯穿全程的风险与验证盲区
 
-| 项 | 结论 |
-|----|------|
-| Windows 文件占用 | 编辑器或 dev server 占着文件时整组 `git mv` 会失败（阶段 1 实测遇到）。退路是逐个包移动；阶段 6、7 逐个文件移动，全部成功。 |
-| pnpm 台账 | 历史条目记着旧目录。已从二进制报错文案取证：不校验。台账一个字没动 |
-| lockfile | 改依赖的阶段（1、2、3、5、6 与收尾时的 `rimraf` 归位）都已连同 `pnpm-lock.yaml` 更新；`pnpm install --frozen-lockfile` 通过 |
-| post-verify 测试脚本 | 在 Windows 的 Git Bash 下实测通过（15 个场景全过），接成了门禁 |
-| 刷新版本号 | 实测能访问 GitHub API，`version.json` 已刷新为 `v0.1.24` |
-| 阶段 8 的 CI 行为 | **本地验证不了**。本地经入口真跑 worker 冒烟通过，GitHub runner 上的行为要等下次推送 |
-| 本机数据库 | `ci:local` 的 migration 与 worker 冒烟、prepush 的 OpenAPI 一段，都需要本机 PG 与 Redis 在线（本次全程在线） |
-| 本机与别的会话共享 | 这台机器同时跑着其它会话的其它仓库的重任务，各轮耗时测量的基线在漂 |
+| 项                   | 结论                                                                                                                        |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Windows 文件占用     | 编辑器或 dev server 占着文件时整组 `git mv` 会失败（阶段 1 实测遇到）。退路是逐个包移动；阶段 6、7 逐个文件移动，全部成功。 |
+| pnpm 台账            | 历史条目记着旧目录。已从二进制报错文案取证：不校验。台账一个字没动                                                          |
+| lockfile             | 改依赖的阶段（1、2、3、5、6 与收尾时的 `rimraf` 归位）都已连同 `pnpm-lock.yaml` 更新；`pnpm install --frozen-lockfile` 通过 |
+| post-verify 测试脚本 | 在 Windows 的 Git Bash 下实测通过（15 个场景全过），接成了门禁                                                              |
+| 刷新版本号           | 实测能访问 GitHub API，`version.json` 已刷新为 `v0.1.24`                                                                    |
+| 阶段 8 的 CI 行为    | **本地验证不了**。本地经入口真跑 worker 冒烟通过，GitHub runner 上的行为要等下次推送                                        |
+| 本机数据库           | `ci:local` 的 migration 与 worker 冒烟、prepush 的 OpenAPI 一段，都需要本机 PG 与 Redis 在线（本次全程在线）                |
+| 本机与别的会话共享   | 这台机器同时跑着其它会话的其它仓库的重任务，各轮耗时测量的基线在漂                                                          |
 
 ## 13. 未核实 / 存疑
 

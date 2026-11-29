@@ -7,10 +7,10 @@
 
 The monorepo has two consumers with incompatible module systems:
 
-| Consumer | Module System | Build Tool |
-|----------|--------------|------------|
-| `apps/admin` (Vue SPA) | ESM, `moduleResolution: bundler` | Vite |
-| `apps/server` (NestJS) | CJS, `moduleResolution: node10` | SWC |
+| Consumer               | Module System                    | Build Tool |
+| ---------------------- | -------------------------------- | ---------- |
+| `apps/admin` (Vue SPA) | ESM, `moduleResolution: bundler` | Vite       |
+| `apps/server` (NestJS) | CJS, `moduleResolution: node10`  | SWC        |
 
 Packages consumed by both (`@walnut/contract`, `@walnut/utils`) need to work in both worlds.
 

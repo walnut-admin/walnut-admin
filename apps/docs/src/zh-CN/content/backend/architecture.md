@@ -66,14 +66,14 @@ libs/*/src/                            # 内部库，分六层，经 tsconfig pa
 
 `modules/` 下按职责分六组（数据面都在 libs，controller / wire DTO 按依赖方向留 app）：
 
-| 目录 | 放什么 |
-|------|--------|
-| `app/` | app 域组合根（`AppAppModule` + monitor 的 user HTTP 组合与 wire DTO）；demo / error / key / logger / monitor / setting 的数据面与其余 controller 在 `libs/app-domain` |
-| `auth/` | 认证 HTTP 组合根（controller + passport mixin guard）；数据面在 `libs/auth` |
-| `security/` | 安全 HTTP 组合根（rsa / sign / cap / sensitive controller）；数据面在 `libs/security`（rsa 独立为 `libs/rsa`） |
-| `shared/` | 只剩 `SharedModule` 聚合根；area / ali / mask 在 `libs/app-domain/shared`，welcome 在 `libs/auth`，ip / token / scopeResolver 在 `libs/ip`、`libs/token`、`libs/scope-resolver`，email/SMS 在 `libs/mailer`、`libs/sms` |
-| `system/` | 系统管理（HTTP 组合根：role/menu/device/logs/dict 等 controller 与 user wire DTO；数据面在 `libs/system`、身份栈在 `libs/identity`） |
-| `techniques/` | 基础设施（task、event、health、logger；cache/queue/throttle/SSE 等在 libs） |
+| 目录          | 放什么                                                                                                                                                                                                                  |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/`        | app 域组合根（`AppAppModule` + monitor 的 user HTTP 组合与 wire DTO）；demo / error / key / logger / monitor / setting 的数据面与其余 controller 在 `libs/app-domain`                                                   |
+| `auth/`       | 认证 HTTP 组合根（controller + passport mixin guard）；数据面在 `libs/auth`                                                                                                                                             |
+| `security/`   | 安全 HTTP 组合根（rsa / sign / cap / sensitive controller）；数据面在 `libs/security`（rsa 独立为 `libs/rsa`）                                                                                                          |
+| `shared/`     | 只剩 `SharedModule` 聚合根；area / ali / mask 在 `libs/app-domain/shared`，welcome 在 `libs/auth`，ip / token / scopeResolver 在 `libs/ip`、`libs/token`、`libs/scope-resolver`，email/SMS 在 `libs/mailer`、`libs/sms` |
+| `system/`     | 系统管理（HTTP 组合根：role/menu/device/logs/dict 等 controller 与 user wire DTO；数据面在 `libs/system`、身份栈在 `libs/identity`）                                                                                    |
+| `techniques/` | 基础设施（task、event、health、logger；cache/queue/throttle/SSE 等在 libs）                                                                                                                                             |
 
 ### 认证与 MFA 强制口径
 
@@ -147,10 +147,7 @@ import { SysDeletedModule } from '@walnut-server/system'
 import { AppDemoEntity } from './entity/demo.entity'
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([AppDemoEntity], WalnutPGConnectionName),
-    SysDeletedModule,
-  ],
+  imports: [TypeOrmModule.forFeature([AppDemoEntity], WalnutPGConnectionName), SysDeletedModule],
   controllers: [AppDemoController],
   providers: [AppDemoBasicRepository, AppDemoService],
   exports: [AppDemoService],

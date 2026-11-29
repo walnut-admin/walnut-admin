@@ -18,13 +18,13 @@ pnpm exec turbo run build build:stage transit types:check lint test --dry=json
 
 `--dry=json` 的返回里有两样东西就是全部答案：
 
-| 字段 | 含义 |
-|------|------|
-| `tasks[].inputs` | 这个 task 的哈希**逐文件**输入（`包内相对路径 → 内容哈希`） |
-| `tasks[].hash` | 这个 task 最终的键 |
-| `globalCacheInputs.files` | 全局哈希里那些**文件** |
-| `globalCacheInputs.hashOfExternalDependencies` | 外部依赖（锁文件解析结果）那一块 |
-| `globalCacheInputs.hashOfInternalDependencies` | **内部依赖**那一块（见下，最反直觉的一处） |
+| 字段                                           | 含义                                                        |
+| ---------------------------------------------- | ----------------------------------------------------------- |
+| `tasks[].inputs`                               | 这个 task 的哈希**逐文件**输入（`包内相对路径 → 内容哈希`） |
+| `tasks[].hash`                                 | 这个 task 最终的键                                          |
+| `globalCacheInputs.files`                      | 全局哈希里那些**文件**                                      |
+| `globalCacheInputs.hashOfExternalDependencies` | 外部依赖（锁文件解析结果）那一块                            |
+| `globalCacheInputs.hashOfInternalDependencies` | **内部依赖**那一块（见下，最反直觉的一处）                  |
 
 要验证「改 X 会不会失效」，改完再跑一次比 `hash` 即可 —— 本文所有行都是这么得出的。
 **注意**：`turbo` 把**自己的 cwd** 当成仓库根，在子目录里跑只会看到那一个包、
@@ -51,15 +51,15 @@ pnpm exec turbo run build build:stage transit types:check lint test --dry=json
 
 ### 3.1 全仓失效（改一次，90 个 task 全 miss）
 
-| 文件 | 机制 |
-|------|------|
-| `pnpm-workspace.yaml` | `globalDependencies`（catalog 在这里，合理） |
-| `eslint.config.ts` · `commitlint.config.ts` · `knip.config.ts` | `globalDependencies` |
-| 根 `package.json` · `tsconfig.json` · `.gitattributes` | `globalDependencies` |
-| `tooling/tsconfig/*.json` | `globalDependencies`（这个 glob 顺手把该包自己的 `turbo.json` 也纳入了） |
-| `tooling/vitest-config/*.ts` | `globalDependencies` |
-| **`tooling/{eslint-config,release,scripts}` 下的 `.ts` 源文件** | **内部依赖哈希** —— 见下 |
-| `pnpm-lock.yaml` 的**语义**变化（依赖版本真变了） | 全局外部依赖哈希 |
+| 文件                                                            | 机制                                                                     |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `pnpm-workspace.yaml`                                           | `globalDependencies`（catalog 在这里，合理）                             |
+| `eslint.config.ts` · `commitlint.config.ts` · `knip.config.ts`  | `globalDependencies`                                                     |
+| 根 `package.json` · `tsconfig.json` · `.gitattributes`          | `globalDependencies`                                                     |
+| `tooling/tsconfig/*.json`                                       | `globalDependencies`（这个 glob 顺手把该包自己的 `turbo.json` 也纳入了） |
+| `tooling/vitest-config/*.ts`                                    | `globalDependencies`                                                     |
+| **`tooling/{eslint-config,release,scripts}` 下的 `.ts` 源文件** | **内部依赖哈希** —— 见下                                                 |
+| `pnpm-lock.yaml` 的**语义**变化（依赖版本真变了）               | 全局外部依赖哈希                                                         |
 
 > **内部依赖哈希是什么**：根 `package.json` 依赖到的那几个 workspace 包，
 > 它们的**源码内容**也算全局输入。实测：改 `tooling/eslint-config/base.ts`
@@ -69,21 +69,21 @@ pnpm exec turbo run build build:stage transit types:check lint test --dry=json
 
 ### 3.2 本包 + 下游
 
-| 改什么 | 失效范围 |
-|--------|----------|
-| 任一包的 `src/**`、`package.json`、`tsconfig.json`、`turbo.json` | 本包 5 个 task；+ 每个下游包的 `build` / `build:stage` / `test`（走 `^build`）；+ 下游的 `types:check`（走 `transit`） |
-| 包内**新增一个未被 gitignore 的未跟踪文件** | 同上（**未跟踪也算输入**，实测：往 `contract/src` 丢一个 `.txt` → 20 个 task 失效） |
-| `apps/admin/` 下任何东西（含 `build/**`、`vite.config.ts`、`uno.config.ts`） | 只影响 admin 自己（5 个 task），**不外溢** |
-| `apps/server/libs/**` | 只影响 `@walnut/server`（6 个 task），**不外溢** |
-| `apps/*/env-encrypted/.env.*`（密文，进仓库那份） | 只影响该 app |
+| 改什么                                                                       | 失效范围                                                                                                               |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 任一包的 `src/**`、`package.json`、`tsconfig.json`、`turbo.json`             | 本包 5 个 task；+ 每个下游包的 `build` / `build:stage` / `test`（走 `^build`）；+ 下游的 `types:check`（走 `transit`） |
+| 包内**新增一个未被 gitignore 的未跟踪文件**                                  | 同上（**未跟踪也算输入**，实测：往 `contract/src` 丢一个 `.txt` → 20 个 task 失效）                                    |
+| `apps/admin/` 下任何东西（含 `build/**`、`vite.config.ts`、`uno.config.ts`） | 只影响 admin 自己（5 个 task），**不外溢**                                                                             |
+| `apps/server/libs/**`                                                        | 只影响 `@walnut/server`（6 个 task），**不外溢**                                                                       |
+| `apps/*/env-encrypted/.env.*`（密文，进仓库那份）                            | 只影响该 app                                                                                                           |
 
 实测数字：改 `packages/platform-any/types/src/index.d.ts` → **21 个 task**；
 改 `packages/platform-web/client/src/browser/shared.ts` → **11 个**（口径沿用 2026-11 之前用同为 `platform-web` 叶子包的 `ui` 包实测的数字；`ui` 已删、`client` 的下游同为 admin，失效面按包算、与包内具体文件无关。当年那个探针文件是该包的 barrel `src/index.ts`，已于批次 4 按决策 D8 删除，故换成包内现存文件）；改 `apps/server/libs/db/src/index.ts` → **6 个**（只有 server）。
 
 ### 3.3 只有 docs 的 build
 
-| 改什么 | 失效范围 |
-|--------|----------|
+| 改什么                              | 失效范围                                   |
+| ----------------------------------- | ------------------------------------------ |
 | `apps/docs/src/**/*.md`（站点内容） | **只有 `@walnut/docs#build`**（1 个 task） |
 
 这一条是**刻意**的：VitePress 的构建同时就是**死链门禁**，所以根 `build` 任务那句
@@ -93,12 +93,12 @@ pnpm exec turbo run build build:stage transit types:check lint test --dry=json
 
 ### 3.4 完全不失效
 
-| 改什么 | 说明 |
-|--------|------|
-| 根 `README.md` · `AGENTS.md` · `CLAUDE.md` · `CONTEXT.md` · `TODO.md` | 不在任何包目录内，也没进 `globalDependencies` |
-| `apps/*/AGENTS.md`、各包 `README.md` | 被 `!**/*.md` 排除（改 README 不该重建） |
-| `.github/workflows/**` · `lefthook.yml` · `.syncpackrc.json` · `.npmrc` · `.gitignore` · `docker-bake.hcl` · `deploy/**` | 与任何 task 的产物无关 |
-| **一切被 gitignore 的东西**：`dist/`、`.turbo/`、各包 `node_modules/` | `$TURBO_DEFAULT$` 看不见 |
+| 改什么                                                                                                                   | 说明                                          |
+| ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| 根 `README.md` · `AGENTS.md` · `CLAUDE.md` · `CONTEXT.md` · `TODO.md`                                                    | 不在任何包目录内，也没进 `globalDependencies` |
+| `apps/*/AGENTS.md`、各包 `README.md`                                                                                     | 被 `!**/*.md` 排除（改 README 不该重建）      |
+| `.github/workflows/**` · `lefthook.yml` · `.syncpackrc.json` · `.npmrc` · `.gitignore` · `docker-bake.hcl` · `deploy/**` | 与任何 task 的产物无关                        |
+| **一切被 gitignore 的东西**：`dist/`、`.turbo/`、各包 `node_modules/`                                                    | `$TURBO_DEFAULT$` 看不见                      |
 
 > ⚠️ 但 **gitignore 会被显式 glob 盖过**：实测给 `build.inputs` 加一句 `env-local/**` 之后，
 > admin 的构建输入从 748 → 752 条，多出来的正是那个被忽略目录里的 4 个文件。
@@ -238,23 +238,23 @@ Turbo 的严格 env 模式会把「没在 `env` / `globalEnv` / `passThroughEnv`
 
 **上线当场抓出 6 个真缺口**（参考仓同类规则抓出 5 个）：
 
-| 变量 | 谁在读 | 被剥掉的后果 |
-|------|--------|--------------|
-| `npm_execpath` | `@walnut/scripts` 的 `lib/pnpm-launcher.ts` | 定位不到 pnpm 的真 exe，退化成「找不到 pnpm」 |
-| `PATH` | 同上（查找路径的后备） | 同上 |
-| `PREPUSH_CONCURRENCY` | `prepush.ts` 的并发旋钮 | 旋钮失效、静默回落默认值 |
-| `GITHUB_API_URL` | `@walnut/release` 的 `github.ts` | GitHub Enterprise 覆盖点失效 |
-| `GH_TOKEN` | `@walnut/release` 的 `credentials.ts` | token 回退来源失效 |
-| `WALNUT_TEST_MARKER` | 发版工具链的测试夹具 | （见下：夹具，走 allowList 而不是声明） |
+| 变量                  | 谁在读                                      | 被剥掉的后果                                  |
+| --------------------- | ------------------------------------------- | --------------------------------------------- |
+| `npm_execpath`        | `@walnut/scripts` 的 `lib/pnpm-launcher.ts` | 定位不到 pnpm 的真 exe，退化成「找不到 pnpm」 |
+| `PATH`                | 同上（查找路径的后备）                      | 同上                                          |
+| `PREPUSH_CONCURRENCY` | `prepush.ts` 的并发旋钮                     | 旋钮失效、静默回落默认值                      |
+| `GITHUB_API_URL`      | `@walnut/release` 的 `github.ts`            | GitHub Enterprise 覆盖点失效                  |
+| `GH_TOKEN`            | `@walnut/release` 的 `credentials.ts`       | token 回退来源失效                            |
+| `WALNUT_TEST_MARKER`  | 发版工具链的测试夹具                        | （见下：夹具，走 allowList 而不是声明）       |
 
 **四类豁免，各自有不同理由**（这个分类本身就是这条规则的落地经验）：
 
-| 类别 | 成员 | 为什么不进 `turbo.json` |
-|------|------|------------------------|
-| 框架编译期内建 | `DEV` `PROD` `SSR` `BASE_URL` | 打包器在编译期替换成字面量。规则**同时匹配 `import.meta.env.X`**，所以 `apps/admin/src/utils/constant/vue.ts` 那三行会被误报 |
-| 运行时注入 | `npm_package_version`、`npm_config_*` | 由 npm/pnpm 执行脚本时注入，不是外部传入 |
-| 测试夹具 | `WALNUT_TEST_MARKER` | 用例自己设再断言，不是任何代码的依赖 —— **只在测试文件里**豁免 |
-| **运行期配置面** | `apps/server/libs/config/src/modules/*.config.ts` 的 ~70 个（`APP_*` / `AUTH_*` / `DATABASE_*` …） | 见下 |
+| 类别             | 成员                                                                                               | 为什么不进 `turbo.json`                                                                                                      |
+| ---------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 框架编译期内建   | `DEV` `PROD` `SSR` `BASE_URL`                                                                      | 打包器在编译期替换成字面量。规则**同时匹配 `import.meta.env.X`**，所以 `apps/admin/src/utils/constant/vue.ts` 那三行会被误报 |
+| 运行时注入       | `npm_package_version`、`npm_config_*`                                                              | 由 npm/pnpm 执行脚本时注入，不是外部传入                                                                                     |
+| 测试夹具         | `WALNUT_TEST_MARKER`                                                                               | 用例自己设再断言，不是任何代码的依赖 —— **只在测试文件里**豁免                                                               |
+| **运行期配置面** | `apps/server/libs/config/src/modules/*.config.ts` 的 ~70 个（`APP_*` / `AUTH_*` / `DATABASE_*` …） | 见下                                                                                                                         |
 
 最后那一类值得单独说：它们是 `@nestjs/config` 的 `registerAs` 工厂，读的是**磁盘上的
 `env-local/.env.*`**（`pnpm setup-env` 解密而来），由 `ConfigModule` 在**进程内**灌进 `process.env`。
@@ -308,6 +308,7 @@ turbo 再恢复 = 精确产物；未命中 ⇒ clean 先清、Vite 再在空目�
 一次 `rimraf`。判据是「产物里有没有随内容变化的文件名」，不是「这个包也构建」。
 
 **负对照（同日，本机 12 核 Windows；口径 = 同一条缓存条目的冷跑 vs 命中回放）**：
+
 - 冷跑 `pnpm build`（10 task）**4m6s**，其中 admin#build `built in 2m 6s`；`apps/admin/dist` 1743 个
   文件（448 个 chunk），文件清单 sha256 `1399f870…`、内容 sha256 `14f6a9b5…`；
 - 往 `dist/static/js/` 放探针 → `pnpm build` 命中缓存（10 task / 9 cached，**4s**）⇒ 探针消失，
@@ -328,17 +329,17 @@ turbo 再恢复 = 精确产物；未命中 ⇒ clean 先清、Vite 再在空目�
 
 三份材料回答的是同一个问题，但**深度差两级**。
 
-| 议题 | 仓内调研文档（`industry-research/05`） | 参考仓 Z（另一个更成熟的内部 monorepo） | 本仓现在 |
-|------|--------------------------------------|------------------------------------------|----------|
-| `inputs` 精确化 | ✅ 提出（「默认 hash 包内所有文件，改 README 也会失效」） | ✅ 做到，且**按消费面分层**：全包共享的根输入放 `transit`，只有某个 app 消费的（`.env*` / `types/**` / `vendor/**`）收进该 app 的包级 `turbo.json` | ✅ 做了排除与包级覆写，但**没有分层**：全局输入一律 `globalDependencies`，一处改动全仓失效 |
-| 依赖包源码变更 | ❌ 未涉及 | ✅ **`transit` 传递节点**（本仓直接采纳了这个设计） | ✅ 本轮补上 |
-| 产物目录 | ⚠️ 只写「不声明 `outputs` 等于放弃缓存」，**没说清真正的症状**：声明了但**漏一个目录**时是「命中缓存 ⇒ 静默不产出 + exit 0」 | ✅ 实测过同一类 bug，并把 `dist` / `dist-stage` **按画像分离** | ✅ 本轮补上 `dist-staging`，并把它做成门禁（Z 仓靠断言 + 负向验证器） |
-| 根级文件的缓存 | ❌ 未涉及 | ✅ 有 `//#lint:root` 这种**根任务**，inputs 用 `$TURBO_ROOT$/**` + 逐条排除运行期目录，且记了「漏排除 ⇒ 缓存永不命中」「排除过头 ⇒ 门禁回放假绿」两个方向的坑 | ✅ 已补 `//#lint:root` 根任务（inputs 逐字等于脚本的 glob），冷跑 3.8s → 热跑 0.11s，见 4.6 |
-✅ **已接** `no-undeclared-env-vars`（error 级，三个预设共用一段），上线当场抓出 **6 个真缺口**；四类豁免（框架内建 / 运行时注入 / 测试夹具 / 运行期配置面）各有理由，见 4.7
-| 缓存淘汰 | ❌ 未涉及 | ✅ `cacheMaxAge: "14d"` + `cacheMaxSize: "5GB"` | ✅ 已对齐（同日把 turbo 升到 2.11.2 —— 这两个键要 2.10+） |
-| 并发 | ❌ 未涉及 | ✅ `concurrency: 4`，并与 vitest 的 `maxWorkers: '50%'` 一起收敛 | ⚠️ `concurrency: "4"` 已加（Turbo 默认是 **10**，本仓 12 核 ⇒ 收了一半多）；但**没**跟着设 vitest 的 `maxWorkers` —— 本机实测两种设置下全仓 test 都是 9.5–11s（无差异），而在小核 CI 上 `50%` 反而可能欠配。结论与实测记在 [Turbo](./turbo) |
-| 边界怎么被守住 | ❌ 未涉及 | ✅ 把缓存断言写进 `check-scripts` / `check-package-standard`，并给关键断言配**负向验证器**（注入错误证明它真会红） | ✅ 本轮补上 `walnut-check-turbo-cache` + 7 个注入用例 |
-| 远端缓存 | ⚠️ 推荐接入（后被推翻） | ✅ 明确只用本地缓存，理由是「单机验证够用、CI 是构建 tag 不是增量」 | ✅ 同为不接入，理由一致 |
+| 议题                                                                                                                                                                         | 仓内调研文档（`industry-research/05`）                                                                                       | 参考仓 Z（另一个更成熟的内部 monorepo）                                                                                                                       | 本仓现在                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inputs` 精确化                                                                                                                                                              | ✅ 提出（「默认 hash 包内所有文件，改 README 也会失效」）                                                                    | ✅ 做到，且**按消费面分层**：全包共享的根输入放 `transit`，只有某个 app 消费的（`.env*` / `types/**` / `vendor/**`）收进该 app 的包级 `turbo.json`            | ✅ 做了排除与包级覆写，但**没有分层**：全局输入一律 `globalDependencies`，一处改动全仓失效                                                                                                                                                  |
+| 依赖包源码变更                                                                                                                                                               | ❌ 未涉及                                                                                                                    | ✅ **`transit` 传递节点**（本仓直接采纳了这个设计）                                                                                                           | ✅ 本轮补上                                                                                                                                                                                                                                 |
+| 产物目录                                                                                                                                                                     | ⚠️ 只写「不声明 `outputs` 等于放弃缓存」，**没说清真正的症状**：声明了但**漏一个目录**时是「命中缓存 ⇒ 静默不产出 + exit 0」 | ✅ 实测过同一类 bug，并把 `dist` / `dist-stage` **按画像分离**                                                                                                | ✅ 本轮补上 `dist-staging`，并把它做成门禁（Z 仓靠断言 + 负向验证器）                                                                                                                                                                       |
+| 根级文件的缓存                                                                                                                                                               | ❌ 未涉及                                                                                                                    | ✅ 有 `//#lint:root` 这种**根任务**，inputs 用 `$TURBO_ROOT$/**` + 逐条排除运行期目录，且记了「漏排除 ⇒ 缓存永不命中」「排除过头 ⇒ 门禁回放假绿」两个方向的坑 | ✅ 已补 `//#lint:root` 根任务（inputs 逐字等于脚本的 glob），冷跑 3.8s → 热跑 0.11s，见 4.6                                                                                                                                                 |
+| ✅ **已接** `no-undeclared-env-vars`（error 级，三个预设共用一段），上线当场抓出 **6 个真缺口**；四类豁免（框架内建 / 运行时注入 / 测试夹具 / 运行期配置面）各有理由，见 4.7 |
+| 缓存淘汰                                                                                                                                                                     | ❌ 未涉及                                                                                                                    | ✅ `cacheMaxAge: "14d"` + `cacheMaxSize: "5GB"`                                                                                                               | ✅ 已对齐（同日把 turbo 升到 2.11.2 —— 这两个键要 2.10+）                                                                                                                                                                                   |
+| 并发                                                                                                                                                                         | ❌ 未涉及                                                                                                                    | ✅ `concurrency: 4`，并与 vitest 的 `maxWorkers: '50%'` 一起收敛                                                                                              | ⚠️ `concurrency: "4"` 已加（Turbo 默认是 **10**，本仓 12 核 ⇒ 收了一半多）；但**没**跟着设 vitest 的 `maxWorkers` —— 本机实测两种设置下全仓 test 都是 9.5–11s（无差异），而在小核 CI 上 `50%` 反而可能欠配。结论与实测记在 [Turbo](./turbo) |
+| 边界怎么被守住                                                                                                                                                               | ❌ 未涉及                                                                                                                    | ✅ 把缓存断言写进 `check-scripts` / `check-package-standard`，并给关键断言配**负向验证器**（注入错误证明它真会红）                                            | ✅ 本轮补上 `walnut-check-turbo-cache` + 7 个注入用例                                                                                                                                                                                       |
+| 远端缓存                                                                                                                                                                     | ⚠️ 推荐接入（后被推翻）                                                                                                      | ✅ 明确只用本地缓存，理由是「单机验证够用、CI 是构建 tag 不是增量」                                                                                           | ✅ 同为不接入，理由一致                                                                                                                                                                                                                     |
 
 **哪边更好，逐条说**：
 
@@ -364,21 +365,21 @@ turbo 再恢复 = 精确产物；未命中 ⇒ clean 先清、Vite 再在空目�
 `pnpm walnut lint:turbo-cache` **不改任何文件**，只拿 `--dry=json` 的解析结果 + 配置文件里的真实取值核对一组不变量
 （**表里不写条数** —— 它随门禁增删而变；真源是 `check-turbo-cache.ts` 里的 rule id）：
 
-| # | 不变量（rule id） | 不守会怎样 |
-|---|------------------|-----------|
-| 1 | 每个 workspace 包都有 `turbo.json`，且 `extends: ["//"]` + 非空 `tags`（`package-turbo-json`） | 那个包**静默不受** `turbo boundaries` 约束 |
-| 2 | `globalDependencies` 每条都命中真实文件（`global-dependency-exists`） | 写错一个字符 = 少一个全局失效源（本轮实测出 `tooling/tsconfig/*.json` 顺带纳入了 `turbo.json`，说明这类 glob 值得核） |
-| 3 | 有 `env-local/` 的 app，其 `build` / `build:stage` 的 inputs 必须含 `env-local/**`（`env-local-in-inputs`） | 改 .env 不重建（4.3） |
-| 4 | 从 `env-local/.env.*` 读出的 `VITE_BUILD_OUT_DIR` 必须出现在对应任务的 `outputs` 里（`outputs-cover-artifacts`） | 缓存命中静默不产出（4.1） |
-| 5 | `transit` 存在、带 `^transit`，且 `types:check` 挂它（`transit-exists` / `transit-chains`） | 依赖包源码变更 ⇒ 类型门禁回放假绿（4.2） |
-| 6 | `@walnut/docs#build` 的输入里有 `.md`（`docs-build-sees-markdown`） | 改文档不重建 ⇒ **死链校验被跳过** |
-| 7 | 同一个 app 的 prod 与 stage **不许落进同一个产物目录**（判据顺着 `tsConfigPath → extends` 读 tsconfig 的 `outDir`），且该目录必须在 `build:stage.outputs` 里（`stage-outdir-separate`） | 两条流程抢同一目录 ⇒ 缓存重放互相覆盖；`deleteOutDir` 还会先删掉对方的产物（4.4） |
-| 8 | `//#lint:root` 的 `inputs` 与根脚本里那几个 glob **双向一致**（`lint-root-inputs`） | 写成大排除式 ⇒ 漏排一个运行期目录就**永不命中**；排过头 ⇒ 根 eslint 配置的改动不进缓存键、**门禁回放假绿** |
-| 9 | `tags` 的**形态**：字符串、小写 kebab-case、无重复（`tag-shape`） | `Platform_Web` 这种拼法能通过 JSON 校验，却**匹配不上** `boundaries` 里那条 `platform-web` 的规则 ⇒ 与"没写"同效 |
-| 10 | **平台 tag 与目录组一致**：`packages/platform-any/*` 必须带 `platform-any` 且不带另两个（`platform-tag-matches-dir`） | 那条 boundaries 规则会**套到错的一侧**（比如 platform-any 的包声明了 platform-web，于是它躲开了本该受的约束） |
-| 11 | **反向断言**：根 `boundaries.tags` 的每个 key 都得有包真的声明它（`boundary-rule-has-subject`） | 那条规则**永远不会触发** —— 恒关的规则等于没有规则（与 `lint:doc-budget` 的「预算用不到一半也算失败」同一族） |
-| 12 | **CI 那份跨 run 的缓存里只许有元数据**：`ci.yml` 里落在「恢复缓存」步骤**之后**（且同一个 job 内）的步骤，只要跑的是 `build*` 这类**有产物**的 turbo 任务，就必须显式给 `--cache-dir`（`ci-cache-holds-only-metadata`） | 产物会随整份 `.turbo/cache` 一起上传：实测 `Docs build`（4.6 MB）把归档从几十 KB 顶到 4.7 MB、第二次 9.8 MB（见 §七） |
-| 13 | `--cache-dir` 不许写在 `--` 之后（`ci-cache-flag-reaches-turbo`） | 那个参数会被 turbo 当成**透传给任务本身**的参数 ⇒ 缓存照旧写默认目录：看着像改好了、其实一行没生效（2026-09-24 实测踩到，见 §七 7.2） |
+| #   | 不变量（rule id）                                                                                                                                                                                                       | 不守会怎样                                                                                                                            |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | 每个 workspace 包都有 `turbo.json`，且 `extends: ["//"]` + 非空 `tags`（`package-turbo-json`）                                                                                                                          | 那个包**静默不受** `turbo boundaries` 约束                                                                                            |
+| 2   | `globalDependencies` 每条都命中真实文件（`global-dependency-exists`）                                                                                                                                                   | 写错一个字符 = 少一个全局失效源（本轮实测出 `tooling/tsconfig/*.json` 顺带纳入了 `turbo.json`，说明这类 glob 值得核）                 |
+| 3   | 有 `env-local/` 的 app，其 `build` / `build:stage` 的 inputs 必须含 `env-local/**`（`env-local-in-inputs`）                                                                                                             | 改 .env 不重建（4.3）                                                                                                                 |
+| 4   | 从 `env-local/.env.*` 读出的 `VITE_BUILD_OUT_DIR` 必须出现在对应任务的 `outputs` 里（`outputs-cover-artifacts`）                                                                                                        | 缓存命中静默不产出（4.1）                                                                                                             |
+| 5   | `transit` 存在、带 `^transit`，且 `types:check` 挂它（`transit-exists` / `transit-chains`）                                                                                                                             | 依赖包源码变更 ⇒ 类型门禁回放假绿（4.2）                                                                                              |
+| 6   | `@walnut/docs#build` 的输入里有 `.md`（`docs-build-sees-markdown`）                                                                                                                                                     | 改文档不重建 ⇒ **死链校验被跳过**                                                                                                     |
+| 7   | 同一个 app 的 prod 与 stage **不许落进同一个产物目录**（判据顺着 `tsConfigPath → extends` 读 tsconfig 的 `outDir`），且该目录必须在 `build:stage.outputs` 里（`stage-outdir-separate`）                                 | 两条流程抢同一目录 ⇒ 缓存重放互相覆盖；`deleteOutDir` 还会先删掉对方的产物（4.4）                                                     |
+| 8   | `//#lint:root` 的 `inputs` 与根脚本里那几个 glob **双向一致**（`lint-root-inputs`）                                                                                                                                     | 写成大排除式 ⇒ 漏排一个运行期目录就**永不命中**；排过头 ⇒ 根 eslint 配置的改动不进缓存键、**门禁回放假绿**                            |
+| 9   | `tags` 的**形态**：字符串、小写 kebab-case、无重复（`tag-shape`）                                                                                                                                                       | `Platform_Web` 这种拼法能通过 JSON 校验，却**匹配不上** `boundaries` 里那条 `platform-web` 的规则 ⇒ 与"没写"同效                      |
+| 10  | **平台 tag 与目录组一致**：`packages/platform-any/*` 必须带 `platform-any` 且不带另两个（`platform-tag-matches-dir`）                                                                                                   | 那条 boundaries 规则会**套到错的一侧**（比如 platform-any 的包声明了 platform-web，于是它躲开了本该受的约束）                         |
+| 11  | **反向断言**：根 `boundaries.tags` 的每个 key 都得有包真的声明它（`boundary-rule-has-subject`）                                                                                                                         | 那条规则**永远不会触发** —— 恒关的规则等于没有规则（与 `lint:doc-budget` 的「预算用不到一半也算失败」同一族）                         |
+| 12  | **CI 那份跨 run 的缓存里只许有元数据**：`ci.yml` 里落在「恢复缓存」步骤**之后**（且同一个 job 内）的步骤，只要跑的是 `build*` 这类**有产物**的 turbo 任务，就必须显式给 `--cache-dir`（`ci-cache-holds-only-metadata`） | 产物会随整份 `.turbo/cache` 一起上传：实测 `Docs build`（4.6 MB）把归档从几十 KB 顶到 4.7 MB、第二次 9.8 MB（见 §七）                 |
+| 13  | `--cache-dir` 不许写在 `--` 之后（`ci-cache-flag-reaches-turbo`）                                                                                                                                                       | 那个参数会被 turbo 当成**透传给任务本身**的参数 ⇒ 缓存照旧写默认目录：看着像改好了、其实一行没生效（2026-09-24 实测踩到，见 §七 7.2） |
 
 第 9–11 条是 2026-09-23 交叉对比时补的：原先把「非空 tags」当成够用了，
 但它只挡住「整个忘写」，挡不住「写了个不会匹配任何规则的 tag」—— 后者同样是**静默豁免**。
@@ -394,24 +395,24 @@ turbo 再恢复 = 精确产物；未命中 ⇒ clean 先清、Vite 再在空目�
 
 **它真的会红吗**——注入用例逐个验过（改完即还原，`turbo.json` sha 不变）：
 
-| 注入的错误 | 报出的规则 |
-|-----------|-----------|
-| 输出目录漏声明（复现 4.1） | `outputs-cover-artifacts` |
-| `env-local` 掉出 inputs | `env-local-in-inputs`（admin 与 server 各两条） |
-| `types:check` 掉了 `transit` | `transit-chains` |
-| `transit` 不再向上串联 | `transit-chains` |
-| `globalDependencies` 写了不存在的路径 | `global-dependency-exists` |
-| 删掉某个包的 `turbo.json` | `package-turbo-json` |
-| docs 的 build 不再把 `.md` 当输入 | `docs-build-sees-markdown` |
-| server 的 stage 又写回 `dist` | `stage-outdir-separate` |
-| `nest/stage.json` 的 `tsConfigPath` 指回 prod 的 tsconfig | `stage-outdir-separate` |
-| `build:stage.outputs` 漏掉 `dist-stage/**` | `outputs-cover-artifacts` |
-| `//#lint:root` 的 inputs 少一个 glob | `lint-root-inputs` |
-| 改成 `$TURBO_ROOT$/**` 大排除式 | `lint-root-inputs` |
-| 根脚本多检查一类文件、inputs 没跟上 | `lint-root-inputs` |
-| tag 写成 `Platform_Web` ／ tags 有重复 | `tag-shape` |
-| `packages/platform-any/*` 漏了 `platform-any`／声明了 `platform-web` | `platform-tag-matches-dir` |
-| `boundaries.tags` 里有一条没有包声明 | `boundary-rule-has-subject` |
+| 注入的错误                                                           | 报出的规则                                      |
+| -------------------------------------------------------------------- | ----------------------------------------------- |
+| 输出目录漏声明（复现 4.1）                                           | `outputs-cover-artifacts`                       |
+| `env-local` 掉出 inputs                                              | `env-local-in-inputs`（admin 与 server 各两条） |
+| `types:check` 掉了 `transit`                                         | `transit-chains`                                |
+| `transit` 不再向上串联                                               | `transit-chains`                                |
+| `globalDependencies` 写了不存在的路径                                | `global-dependency-exists`                      |
+| 删掉某个包的 `turbo.json`                                            | `package-turbo-json`                            |
+| docs 的 build 不再把 `.md` 当输入                                    | `docs-build-sees-markdown`                      |
+| server 的 stage 又写回 `dist`                                        | `stage-outdir-separate`                         |
+| `nest/stage.json` 的 `tsConfigPath` 指回 prod 的 tsconfig            | `stage-outdir-separate`                         |
+| `build:stage.outputs` 漏掉 `dist-stage/**`                           | `outputs-cover-artifacts`                       |
+| `//#lint:root` 的 inputs 少一个 glob                                 | `lint-root-inputs`                              |
+| 改成 `$TURBO_ROOT$/**` 大排除式                                      | `lint-root-inputs`                              |
+| 根脚本多检查一类文件、inputs 没跟上                                  | `lint-root-inputs`                              |
+| tag 写成 `Platform_Web` ／ tags 有重复                               | `tag-shape`                                     |
+| `packages/platform-any/*` 漏了 `platform-any`／声明了 `platform-web` | `platform-tag-matches-dir`                      |
+| `boundaries.tags` 里有一条没有包声明                                 | `boundary-rule-has-subject`                     |
 
 第 9–11 条的三行用例走的是**临时夹具仓库**（`mkdtemp` 造一个只有 1 个包的迷你仓，
 把 `dry` 的 `directory` 指过去）—— 因为 tags 是门禁从**盘上的 `turbo.json`** 读的，
@@ -433,22 +434,22 @@ turbo 再恢复 = 精确产物；未命中 ⇒ clean 先清、Vite 再在空目�
 那几类 turbo 任务**；一旦有别的 turbo 任务在这条 job 里跑，它的产物就会跟着上传
 （第一版就踩到了，见 7.2）。
 
-| | 本地整份 `.turbo/cache` | CI quality job 保存的那份 |
-|---|---|---|
-| 内容 | lint / types / test / **build**（admin·server·docs 全量） | 只有 lint / types:check / test 的元数据 |
-| 体积（实测） | **385 MB** / 6150 文件（2026-09-23 口径） | **几十 KB**（质量门 `outputs: []`，条目只是"这个 hash 跑过且通过了"） |
-| 冷跑 → 热跑（实测） | — | **144s → 0.13s**（43/43 `FULL TURBO`，**本地**口径） |
+|                     | 本地整份 `.turbo/cache`                                   | CI quality job 保存的那份                                             |
+| ------------------- | --------------------------------------------------------- | --------------------------------------------------------------------- |
+| 内容                | lint / types / test / **build**（admin·server·docs 全量） | 只有 lint / types:check / test 的元数据                               |
+| 体积（实测）        | **385 MB** / 6150 文件（2026-09-23 口径）                 | **几十 KB**（质量门 `outputs: []`，条目只是"这个 hash 跑过且通过了"） |
+| 冷跑 → 热跑（实测） | —                                                         | **144s → 0.13s**（43/43 `FULL TURBO`，**本地**口径）                  |
 
 **为什么 CI 那份小**：本仓最大的两类产物 —— admin / server 的 `dist` —— **不在这条 job 里**
 （它们在 `build` job）。385 MB 里的绝大部分在这儿**根本不存在**。
 
 ### 7.1 CI 实测（2026-09-24）
 
-| run | 缓存 | `Restore` | `Lint (affected)` | `Type check (affected)` | `Tests (affected)` | `Docs build` |
-|---|---|---|---|---|---|---|
-| #15（首跑） | miss，末尾保存 | 0s | **69s** | **41s** | **10s** | 23s |
-| #16 | **命中** | 1s | 17s | 20s | 0s | 20s |
-| #17 | **命中** | 2s | **0s** | **0s** | **0s** | **1s** |
+| run         | 缓存           | `Restore` | `Lint (affected)` | `Type check (affected)` | `Tests (affected)` | `Docs build` |
+| ----------- | -------------- | --------- | ----------------- | ----------------------- | ------------------ | ------------ |
+| #15（首跑） | miss，末尾保存 | 0s        | **69s**           | **41s**                 | **10s**            | 23s          |
+| #16         | **命中**       | 1s        | 17s               | 20s                     | 0s                 | 20s          |
+| #17         | **命中**       | 2s        | **0s**            | **0s**                  | **0s**             | **1s**       |
 
 - **每个新提交的第一次跑一定 miss**：key 里带本次 `sha`，恢复步骤没有可命中的对象 ⇒ 那三个数
   （69 / 41 / 10s）就是"没缓存"的基线。

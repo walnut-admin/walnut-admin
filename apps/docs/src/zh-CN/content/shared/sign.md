@@ -82,6 +82,7 @@ HKDF 派生过程中的 Info 参数：
 
 :::tabs
 == RSA 握手流程
+
 ```mermaid
 sequenceDiagram
     participant Client as 客户端<br/>(Frontend)
@@ -154,6 +155,7 @@ sequenceDiagram
 ```
 
 == Sign 签名流程
+
 ```mermaid
 sequenceDiagram
     participant Client as 客户端<br/>(Frontend)
@@ -244,11 +246,13 @@ sequenceDiagram
 ### 单因子签名 vs 双因子签名
 
 **单因子签名（未登录状态）：**
+
 - 仅使用设备级别的 AES 密钥进行签名
 - 适用于注册、登录等公开接口
 - 安全性较低，但足以防止简单的脚本攻击
 
 **双因子签名（已登录状态）：**
+
 - 结合用户会话密钥（Session Key）和设备密钥（AES Key）
 - 使用 HKDF 派生出独立的签名密钥
 - 安全性更高，支持按用户粒度吊销

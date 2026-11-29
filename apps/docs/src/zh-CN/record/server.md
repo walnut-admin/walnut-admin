@@ -3,6 +3,7 @@
 ## 测试环境(纯ip)
 
 - 查看版本
+
 ```bash
 lsb_release -a
 ```
@@ -16,14 +17,15 @@ lsb_release -a
 :::
 
 - 常规
+
 ```bash
 apt-get update
 apt-get upgrade
 ```
 
 - node
-看官方安装文档就行
-[nodesource](https://github.com/nodesource/distributions?tab=readme-ov-file#installation-instructions-deb)
+  看官方安装文档就行
+  [nodesource](https://github.com/nodesource/distributions?tab=readme-ov-file#installation-instructions-deb)
 
 - [docker](./docker.md)
 - [redis](./redis.md)

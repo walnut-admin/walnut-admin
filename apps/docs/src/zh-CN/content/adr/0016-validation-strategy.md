@@ -10,6 +10,7 @@ The NestJS backend uses `class-validator` + `class-transformer` for request vali
 Industry consensus (see [行业调研：Vue3 + NestJS 全栈架构](../industry-research/07-fullstack-architecture.md)) favors **Zod** for fullstack monorepos: a single schema serves both backend validation and frontend form validation, with automatic TypeScript type inference (`z.infer<typeof schema>`).
 
 Two paths exist:
+
 1. **Migrate to Zod** — replace `class-validator` DTOs with Zod schemas, add `ZodValidationPipe` in NestJS
 2. **Stay with class-validator** — keep existing decorator system, acknowledge the trade-off
 
@@ -39,12 +40,12 @@ Two paths exist:
 
 Revisit this decision when any of these conditions are met:
 
-| Trigger | Why it changes the calculus |
-|---------|---------------------------|
-| Frontend adopts VeeValidate + Zod for form validation | DRY validation across frontend and backend becomes achievable |
-| A new greenfield NestJS module is created from scratch | Opportunity to try Zod without migration cost |
-| `class-validator` becomes unmaintained or incompatible with a NestJS major version | Forced migration |
-| The project grows to 3+ frontend apps sharing validation with the same backend | Shared schema ROI increases |
+| Trigger                                                                            | Why it changes the calculus                                   |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Frontend adopts VeeValidate + Zod for form validation                              | DRY validation across frontend and backend becomes achievable |
+| A new greenfield NestJS module is created from scratch                             | Opportunity to try Zod without migration cost                 |
+| `class-validator` becomes unmaintained or incompatible with a NestJS major version | Forced migration                                              |
+| The project grows to 3+ frontend apps sharing validation with the same backend     | Shared schema ROI increases                                   |
 
 ## Alternatives considered
 

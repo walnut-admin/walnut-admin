@@ -19,11 +19,13 @@ WTable 所有可用的列类型。
 ## Extend 类型
 
 ### 序号列
+
 ```typescript
 { key: 'index', extendType: 'index', fixed: 'left', width: 60 }
 ```
 
 ### 操作列
+
 ```typescript
 {
   key: 'action',
@@ -53,6 +55,7 @@ WTable 所有可用的列类型。
 内置操作类型：`read` / `delete` / `create` / `detail`
 
 ### 字典列
+
 ```typescript
 {
   key: 'status',
@@ -63,6 +66,7 @@ WTable 所有可用的列类型。
 ```
 
 ### 标签列
+
 ```typescript
 {
   key: 'category',
@@ -72,11 +76,13 @@ WTable 所有可用的列类型。
 ```
 
 ### 链接列
+
 ```typescript
 { key: 'email', extendType: 'link', onClick: (row) => openMailto(row.email) }
 ```
 
 ### 图标列
+
 ```typescript
 { key: 'icon', extendType: 'icon', extendIconName: 'mdi:account' }
 ```
@@ -98,16 +104,16 @@ import {
 
 ## Action 按钮属性
 
-| 属性 | 说明 |
-|------|------|
-| `_builtInType` | `'read'` / `'delete'` / `'create'` / `'detail'` |
-| `_show` | `(row) => boolean` 控制显示 |
-| `_disabled` | `(row) => boolean` 控制禁用 |
-| `_dropdown` | `boolean` 放入下拉菜单 |
-| `buttonProps.textProp` | 按钮文字 |
-| `buttonProps.auth` | 权限字符串 |
-| `iconProps.icon` | 图标名 |
-| `onPresetClick` | `(rowData, rowIndex) => void` |
+| 属性                   | 说明                                            |
+| ---------------------- | ----------------------------------------------- |
+| `_builtInType`         | `'read'` / `'delete'` / `'create'` / `'detail'` |
+| `_show`                | `(row) => boolean` 控制显示                     |
+| `_disabled`            | `(row) => boolean` 控制禁用                     |
+| `_dropdown`            | `boolean` 放入下拉菜单                          |
+| `buttonProps.textProp` | 按钮文字                                        |
+| `buttonProps.auth`     | 权限字符串                                      |
+| `iconProps.icon`       | 图标名                                          |
+| `onPresetClick`        | `(rowData, rowIndex) => void`                   |
 
 ## 列格式化
 
@@ -117,12 +123,12 @@ import {
 
 ## Table 关键属性
 
-| 属性 | 说明 |
-|------|------|
-| `localeUniqueKey` | 国际化 key 前缀 |
-| `rowKey` | 行唯一标识函数 `(row) => row._id` |
-| `pagination` | 分页配置（pageSize, pageSizes） |
-| `apiProps` | API 方法绑定（listApi, deleteApi） |
-| `auths` | 权限声明（list, create, delete, deleteMany） |
-| `polling` | 自动刷新间隔（毫秒） |
-| `columnSetting` | 列显示设置开关 |
+| 属性              | 说明                                         |
+| ----------------- | -------------------------------------------- |
+| `localeUniqueKey` | 国际化 key 前缀                              |
+| `rowKey`          | 行唯一标识函数 `(row) => row._id`            |
+| `pagination`      | 分页配置（pageSize, pageSizes）              |
+| `apiProps`        | API 方法绑定（listApi, deleteApi）           |
+| `auths`           | 权限声明（list, create, delete, deleteMany） |
+| `polling`         | 自动刷新间隔（毫秒）                         |
+| `columnSetting`   | 列显示设置开关                               |

@@ -7,6 +7,7 @@
 :::
 
 ## Usage
+
 ```vue
 <script lang="ts" setup>
 defineOptions({
@@ -26,9 +27,7 @@ const state = reactive({
 
     <n-list>
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Basic usage
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Basic usage </WTitle>
 
         <n-space vertical>
           <WDynamicTags v-model:value="state.dynamicTag1" />
@@ -43,14 +42,14 @@ const state = reactive({
 
 ## Props
 
-| 名称 | 类型 | 默认值 | 说明 |
-|--|--|--|--|
-| （继承自naive-ui DynamicTagsProps） | - | - | 支持naive-ui原生动态标签所有属性 |
+| 名称                                | 类型 | 默认值 | 说明                             |
+| ----------------------------------- | ---- | ------ | -------------------------------- |
+| （继承自naive-ui DynamicTagsProps） | -    | -      | 支持naive-ui原生动态标签所有属性 |
 
 ## Type
 
 ```ts
 import type { DynamicTagsProps } from 'naive-ui'
 
-export interface ICompUIDynamicTagsProps extends /* @vue-ignore */ DynamicTagsProps { }
+export interface ICompUIDynamicTagsProps extends /* @vue-ignore */ DynamicTagsProps {}
 ```

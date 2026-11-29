@@ -16,19 +16,19 @@
 IP -> Security -> Device -> Risk(前) -> CAP(前) -> JWT -> Risk(后) -> CAP(后) -> MFA -> Sign -> Lock
 ```
 
-| # | Guard | 职责 | 主要失败码 | 跳过装饰器 |
-|---|---|---|---|---|
-| 1 | `WalnutAdminGuardIP` | 查 `realIp` 是否在永久（`APP:SETTING` 的 `app.global.ipBlackList`）或临时（Redis）黑名单 | 40603 | `@WalnutAdminGuardIpFree()`（**当前 0 处调用**：批次 8 / B3 撤掉了全部 4 处豁免 —— IP 黑名单没有中间件兜底，豁免即缺口） |
-| 2 | `WalnutAdminGuardSecurity` | UA 存在性、恶意路径、bot、可疑请求、OS/浏览器白名单 | 40604 / 40610 / 40608 / 40609 / 40601 / 40602 | 无（仅 dev 的 `isPostman` 旁路） |
-| 3 | `WalnutAdminGuardDevice` | 校验签名 `DEVICE_ID` cookie；缓存/DB 查设备行；封禁与锁定判定；IP 漂移时更新设备 IP | 40605 / 40606 / 40607 | `@WalnutAdminGuardDeviceFree()` |
-| 4 | `WalnutAdminGuardRisk`（前） | 采集 pre-auth 频率，评估 IP/设备/失败登录/位置/频率，写 `request.risk` | 40666（当前不可达，见 P1-13） | 无 |
-| 5 | `WalnutAdminGuardCap`（前） | 读 `request.risk.comprehensive.recommendation`；强制 `CAPJS_TOKEN` cookie 与缓存校验 | 40111 / 40116 / 40117 | `@WalnutAdminGuardCapFree()` |
-| 6 | `JwtAccessGuard` | `Authorization: Bearer <AT>`；`validate` 查 `AUTH:SESSIONS` | 40101 | `@WalnutAdminGuardJwtFree()`；另有 `@WalnutAdminGuardJwtOptional()` |
-| 7 | `WalnutAdminGuardRisk`（后） | 合并 post-auth 的 user/userDevice 评估，重写 `request.risk` | 40666（同前） | 无 |
-| 8 | `WalnutAdminGuardCap`（后） | 与 #5 同一实现；已有 userId 时把 critical factor 标记为用户-设备维度 | 40116 / 40117 | `@WalnutAdminGuardCapFree()` |
-| 9 | `WalnutAdminGuardMFA` | 已登录用户的 `mfaSetup` 强制与设备级 MFA 可信缓存 | 40114 / 40115 | `@WalnutAdminGuardMFAFree()` |
-| 10 | `WalnutAdminGuardSign` | HMAC 签名验签（未登录单因子 / 已登录双因子） | 40112 / 40113 | `@WalnutAdminGuardSignFree()` |
-| 11 | `WalnutAdminGuardLock` | 用户-设备锁定状态（两个缓存键都缺失时回源 DB；P1-20 修复了旧实现把 miss 折叠成「未锁定」的洞） | 40118 | `@WalnutAdminGuardLockFree()` |
+| #   | Guard                        | 职责                                                                                           | 主要失败码                                    | 跳过装饰器                                                                                                               |
+| --- | ---------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `WalnutAdminGuardIP`         | 查 `realIp` 是否在永久（`APP:SETTING` 的 `app.global.ipBlackList`）或临时（Redis）黑名单       | 40603                                         | `@WalnutAdminGuardIpFree()`（**当前 0 处调用**：批次 8 / B3 撤掉了全部 4 处豁免 —— IP 黑名单没有中间件兜底，豁免即缺口） |
+| 2   | `WalnutAdminGuardSecurity`   | UA 存在性、恶意路径、bot、可疑请求、OS/浏览器白名单                                            | 40604 / 40610 / 40608 / 40609 / 40601 / 40602 | 无（仅 dev 的 `isPostman` 旁路）                                                                                         |
+| 3   | `WalnutAdminGuardDevice`     | 校验签名 `DEVICE_ID` cookie；缓存/DB 查设备行；封禁与锁定判定；IP 漂移时更新设备 IP            | 40605 / 40606 / 40607                         | `@WalnutAdminGuardDeviceFree()`                                                                                          |
+| 4   | `WalnutAdminGuardRisk`（前） | 采集 pre-auth 频率，评估 IP/设备/失败登录/位置/频率，写 `request.risk`                         | 40666（当前不可达，见 P1-13）                 | 无                                                                                                                       |
+| 5   | `WalnutAdminGuardCap`（前）  | 读 `request.risk.comprehensive.recommendation`；强制 `CAPJS_TOKEN` cookie 与缓存校验           | 40111 / 40116 / 40117                         | `@WalnutAdminGuardCapFree()`                                                                                             |
+| 6   | `JwtAccessGuard`             | `Authorization: Bearer <AT>`；`validate` 查 `AUTH:SESSIONS`                                    | 40101                                         | `@WalnutAdminGuardJwtFree()`；另有 `@WalnutAdminGuardJwtOptional()`                                                      |
+| 7   | `WalnutAdminGuardRisk`（后） | 合并 post-auth 的 user/userDevice 评估，重写 `request.risk`                                    | 40666（同前）                                 | 无                                                                                                                       |
+| 8   | `WalnutAdminGuardCap`（后）  | 与 #5 同一实现；已有 userId 时把 critical factor 标记为用户-设备维度                           | 40116 / 40117                                 | `@WalnutAdminGuardCapFree()`                                                                                             |
+| 9   | `WalnutAdminGuardMFA`        | 已登录用户的 `mfaSetup` 强制与设备级 MFA 可信缓存                                              | 40114 / 40115                                 | `@WalnutAdminGuardMFAFree()`                                                                                             |
+| 10  | `WalnutAdminGuardSign`       | HMAC 签名验签（未登录单因子 / 已登录双因子）                                                   | 40112 / 40113                                 | `@WalnutAdminGuardSignFree()`                                                                                            |
+| 11  | `WalnutAdminGuardLock`       | 用户-设备锁定状态（两个缓存键都缺失时回源 DB；P1-20 修复了旧实现把 miss 折叠成「未锁定」的洞） | 40118                                         | `@WalnutAdminGuardLockFree()`                                                                                            |
 
 顺序的隐含约束（改装配顺序前必须逐条核对）：
 
@@ -126,14 +126,14 @@ JWT Guard（request.user）→ ALS 拦截器解析描述符 → handler → 基�
 
 **六档与多角色**（`sys_role.data_scope`，smallint；二期批 1 起）：
 
-| 值 | 模式 | 行级谓词 |
-|---|---|---|
-| 1 | ALL | 不注入（root 恒 ALL） |
-| 2 | CUSTOM | `dept 列 IN (sys_role_dept 部门清单)`（不递归子树；空清单默认拒绝） |
-| 3 | DEPT | `dept 列 IN (user.dept_id)`（dept 为 NULL → 默认拒绝） |
-| 4 | DEPT_AND_CHILD | `dept 列 IN (user.dept_id 的递归子树，含自身)` |
-| 5 | SELF | `owner 列 = 当前用户` |
-| 6 | DEPT_OR_SELF | `owner 列 = 当前用户 OR dept 列 IN (子树)` |
+| 值  | 模式           | 行级谓词                                                            |
+| --- | -------------- | ------------------------------------------------------------------- |
+| 1   | ALL            | 不注入（root 恒 ALL）                                               |
+| 2   | CUSTOM         | `dept 列 IN (sys_role_dept 部门清单)`（不递归子树；空清单默认拒绝） |
+| 3   | DEPT           | `dept 列 IN (user.dept_id)`（dept 为 NULL → 默认拒绝）              |
+| 4   | DEPT_AND_CHILD | `dept 列 IN (user.dept_id 的递归子树，含自身)`                      |
+| 5   | SELF           | `owner 列 = 当前用户`                                               |
+| 6   | DEPT_OR_SELF   | `owner 列 = 当前用户 OR dept 列 IN (子树)`                          |
 
 部门子树由 `dept.basic.repository.findSubtreeById` 的递归 CTE（`CYCLE` 环保护）展开；
 注册表实体的 `deptColumn` 缺失时，2/3/4 档位默认拒绝（6 档位退化为仅 SELF，不泄露）。
@@ -194,10 +194,10 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态body排序串|timestamp=<ms>|n
 
 ### 2.2 单因子 / 双因子
 
-| 场景 | 密钥 | 公式 |
-|---|---|---|
-| 未登录（`req.user` 为空） | 设备握手得到的 `aesKey`（base64url 字符串的 UTF-8 字节） | `HMAC-SHA256(raw, aesKey)` |
-| 已登录 | `HKDF-SHA256(ikm = SHA256(sessionKey), salt = aesKey, info = hkdfInfo, len = 32)` | `HMAC-SHA256(raw, derivedKey)` |
+| 场景                      | 密钥                                                                              | 公式                           |
+| ------------------------- | --------------------------------------------------------------------------------- | ------------------------------ |
+| 未登录（`req.user` 为空） | 设备握手得到的 `aesKey`（base64url 字符串的 UTF-8 字节）                          | `HMAC-SHA256(raw, aesKey)`     |
+| 已登录                    | `HKDF-SHA256(ikm = SHA256(sessionKey), salt = aesKey, info = hkdfInfo, len = 32)` | `HMAC-SHA256(raw, derivedKey)` |
 
 - `hkdfInfo` 来自 `APP:SETTING` 的 `app.crypto.hkdfInfo`，缺省 `walnut-admin-api-sign-v1`；
   握手第二步的响应会把它一起返回，客户端据此派生。
@@ -260,8 +260,8 @@ cap.js 本身的接入方式、前端 widget 的挑战/兑换两段、以及 401
   - **40116** Interaction Required：需用户显式交互，或凭据缺失且 `shouldChallenge=true`；
   - **40117** Refresh Required：凭据缺失，或凭据已被 cap.js 判过期/已消费（一次性）——
     客户端无感刷新后重放即可自愈。
-  `validateToken` **抛异常**（`.data/tokensList.json` 存储坏 / 只读文件系统 / 磁盘满）按
-  **40116/40117** 处理，不按 40111 —— 设施故障不能冤枉用户是机器人。
+    `validateToken` **抛异常**（`.data/tokensList.json` 存储坏 / 只读文件系统 / 磁盘满）按
+    **40116/40117** 处理，不按 40111 —— 设施故障不能冤枉用户是机器人。
 - **CAP 只有单实例能力**：cap.js 的 token 存在**进程内本地文件** `.data/tokensList.json`，
   副本 A 签发的 token 在副本 B 查不到 ⇒ 多副本部署下校验必失败（40116/40117 风暴）。
   当前部署形态是**单实例**（启动日志会显式打印这条前提）；上多副本前必须先把 token 存储
@@ -315,10 +315,10 @@ cap.js 本身的接入方式、前端 widget 的挑战/兑换两段、以及 401
 前置（pre-auth）与后置（post-auth）分别计算加权分，综合分是两者的 **50/50** 平均；
 等级阈值 `CRITICAL >= 0.8`、`HIGH >= 0.6`、`MEDIUM >= 0.3`，其余 LOW。
 
-| 阶段 | 因子（括号为权重） |
-|---|---|
-| pre-auth | IP 永久/临时黑名单（1.0 / 0.8）、`DEVICE_NEW`（0.3，critical）、`DEVICE_RECENT`（0.15，critical）、设备当前/历史 IP 黑名单（0.3 / 0.2）、`DEVICE_BANNED`（1.0）、`DEVICE_LOCKED`（0.5）、`DEVICE_PRIVATE`（1.0，critical）、`LOCATION_HIGH_RISK_COUNTRY` / `LOCATION_VPN_OR_PROXY` / `LOCATION_JUMP`（0.6 / 0.4 / 0.3，均 critical）、`FAILED_LOGINS`（0.5）、`RATE_LIMIT_EXCEEDED`（0.3） |
-| post-auth | `USER_DISABLED` / `USER_NO_PASSWORD` / `USER_NO_MFA`（0.5 / 0.1 / 0.1）、`USER_DEVICE_UNTRUSTED` / `TRUST_EXPIRED` / `LOCKED`（0.6 / 0.4 / 0.4，均 critical）、`USER_DEVICE_INACTIVE`（0.2） |
+| 阶段      | 因子（括号为权重）                                                                                                                                                                                                                                                                                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| pre-auth  | IP 永久/临时黑名单（1.0 / 0.8）、`DEVICE_NEW`（0.3，critical）、`DEVICE_RECENT`（0.15，critical）、设备当前/历史 IP 黑名单（0.3 / 0.2）、`DEVICE_BANNED`（1.0）、`DEVICE_LOCKED`（0.5）、`DEVICE_PRIVATE`（1.0，critical）、`LOCATION_HIGH_RISK_COUNTRY` / `LOCATION_VPN_OR_PROXY` / `LOCATION_JUMP`（0.6 / 0.4 / 0.3，均 critical）、`FAILED_LOGINS`（0.5）、`RATE_LIMIT_EXCEEDED`（0.3） |
+| post-auth | `USER_DISABLED` / `USER_NO_PASSWORD` / `USER_NO_MFA`（0.5 / 0.1 / 0.1）、`USER_DEVICE_UNTRUSTED` / `TRUST_EXPIRED` / `LOCKED`（0.6 / 0.4 / 0.4，均 critical）、`USER_DEVICE_INACTIVE`（0.2）                                                                                                                                                                                               |
 
 模块权重：IP 0.25、Device 0.25、FailedLogin 0.2、Location 0.15、Rate 0.15；post-auth 为
 User 0.2、UserDevice 0.3。
@@ -339,10 +339,10 @@ User 0.2、UserDevice 0.3。
 「风险分」与「风控可用性」是两件事：前者从不阻塞，后者按端点分级 —— 混为一谈就会写出「风控一挂
 也能放行登录」这种错的结论。
 
-| 端点 | 风控不可用 / 拿不到 deviceId / 评估抛异常 | 留痕 |
-|---|---|---|
-| **敏感端点**（凭据面） | **fail-close**：受控 **40667**（`NOT_ACCEPTABLE_RISK_UNAVAILABLE`） | 不进响应壳（请求已被拒），`_devMsg` 带 `<reason> @ <METHOD path>` |
-| 其余端点 | fail-open：放行 | 响应壳 `meta.riskDegraded` = `no-device-id` / `risk-evaluation-failed` / `risk-recommendation-missing` |
+| 端点                   | 风控不可用 / 拿不到 deviceId / 评估抛异常                           | 留痕                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **敏感端点**（凭据面） | **fail-close**：受控 **40667**（`NOT_ACCEPTABLE_RISK_UNAVAILABLE`） | 不进响应壳（请求已被拒），`_devMsg` 带 `<reason> @ <METHOD path>`                                      |
+| 其余端点               | fail-open：放行                                                     | 响应壳 `meta.riskDegraded` = `no-device-id` / `risk-evaluation-failed` / `risk-recommendation-missing` |
 
 - **清单是唯一真源**：`libs/guards/src/guards/risk.sensitivity.ts`。它把 `/auth/**` 与
   `/security/**` 的**每一个**路由显式归类（各带一句归类理由），默认值是 fail-open；新增这两个
@@ -372,6 +372,7 @@ User 0.2、UserDevice 0.3。
   2026-10-29 复核：`deploy/nginx/conf.d/api.conf` 的 `/`、`frontend.conf` 的 `/api/`、
   `/socket/` 与静态 `location /` 全部为覆盖式（`$remote_addr`）并带 `X-Real-IP`；新增任何
   后端入口都必须照此写。
+
 - 永久黑名单存在 `APP:SETTING` 的 `app.global.ipBlackList`（JSON 数组），写入走 setting
   repo 并触发配置缓存刷新；临时黑名单是 Redis `risk:ip_blacklist:<normalizedIp>`，
   TTL 1800 秒，IPv6 的冒号会替换为下划线，本地 IP 统一 `127.0.0.1`。
@@ -385,15 +386,15 @@ User 0.2、UserDevice 0.3。
 统一响应壳 HTTP 200 + `body.code`；CAP 两个端点例外（`FreeResponse`，见 §3）。
 「守卫链」只列与默认全链不同的部分。
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| POST `/security/sign/initial` | Sign/CAP/JWT/Lock/Device/IP 全 Free（Risk 仍跑） | 无 | `{ rsaPubKey, force? }` → 已缓存的公钥或 `true` |
-| POST `/security/sign/aes-key` | 同上 | 无 | — → `{ aesKey: <EncryptResponse 信封>, hkdfInfo }` |
-| GET `/security/rsa/public-key` | Sign/JWT/CAP Free | 无 | — → 服务端 RSA 公钥 PEM 字符串 |
-| POST `/security/cap/challenge` | CAP/JWT/Device/Lock Free + SignFree + Throttle | 无 | — → `{ challenge, token, expires }`（无壳） |
-| POST `/security/cap/redeem` | 同上 | 无 | `{ token, solutions }` → `{ success, token?, expires? }`（无壳），成功下发 `CAPJS_TOKEN` |
-| GET `/security/sensitive/check` | 全链（JWT 生效） | 无 | query `level`（枚举）、`type`（可选枚举） → `{ needsVerification, remainingSeconds?, availableMethods?, preferredMethod? }` |
-| POST `/security/sensitive/verify` | 全链 + `@WalnutTx()` | 无 | `{ level, operationType?, method, credential }` → `true`；成功后写 15 分钟授权键 |
+| 方法 / 路径                       | 守卫链                                           | 权限点 | 请求 → 响应                                                                                                                 |
+| --------------------------------- | ------------------------------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------------- |
+| POST `/security/sign/initial`     | Sign/CAP/JWT/Lock/Device/IP 全 Free（Risk 仍跑） | 无     | `{ rsaPubKey, force? }` → 已缓存的公钥或 `true`                                                                             |
+| POST `/security/sign/aes-key`     | 同上                                             | 无     | — → `{ aesKey: <EncryptResponse 信封>, hkdfInfo }`                                                                          |
+| GET `/security/rsa/public-key`    | Sign/JWT/CAP Free                                | 无     | — → 服务端 RSA 公钥 PEM 字符串                                                                                              |
+| POST `/security/cap/challenge`    | CAP/JWT/Device/Lock Free + SignFree + Throttle   | 无     | — → `{ challenge, token, expires }`（无壳）                                                                                 |
+| POST `/security/cap/redeem`       | 同上                                             | 无     | `{ token, solutions }` → `{ success, token?, expires? }`（无壳），成功下发 `CAPJS_TOKEN`                                    |
+| GET `/security/sensitive/check`   | 全链（JWT 生效）                                 | 无     | query `level`（枚举）、`type`（可选枚举） → `{ needsVerification, remainingSeconds?, availableMethods?, preferredMethod? }` |
+| POST `/security/sensitive/verify` | 全链 + `@WalnutTx()`                             | 无     | `{ level, operationType?, method, credential }` → `true`；成功后写 15 分钟授权键                                            |
 
 补充（不属于 security controller，但同属安全面）：设备注册
 `POST /system/device/initial`（Device/Sign/JWT/CAP Free + Throttle）与设备锁定/封禁

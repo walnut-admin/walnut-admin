@@ -7,21 +7,21 @@
 
 The monorepo has two categories of packages:
 
-| Category | Consumers | Example |
-|----------|-----------|---------|
-| **Shared** | Frontend + Backend | `@walnut/contract`, `@walnut/utils` |
-| **Frontend-only** | Admin SPA only | `@walnut/client`, `@walnut/axios` |
+| Category          | Consumers          | Example                             |
+| ----------------- | ------------------ | ----------------------------------- |
+| **Shared**        | Frontend + Backend | `@walnut/contract`, `@walnut/utils` |
+| **Frontend-only** | Admin SPA only     | `@walnut/client`, `@walnut/axios`   |
 
 For shared packages, the backend (CJS, SWC) needs build artifacts. For frontend-only packages, Vite handles TypeScript natively.
 
 ## Decision
 
-| Package | Build | Frontend Resolution | Backend Resolution |
-|---------|-------|-------------------|-------------------|
+| Package            | Build              | Frontend Resolution | Backend Resolution   |
+| ------------------ | ------------------ | ------------------- | -------------------- |
 | `@walnut/contract` | `vite build` (CJS) | `"source"` → raw TS | `"require"` → `.cjs` |
-| `@walnut/utils` | `vite build` (CJS) | `"source"` → raw TS | `"require"` → `.cjs` |
-| `@walnut/client` | No build (`echo`) | JIT → raw TS | N/A |
-| `@walnut/axios` | No build (`echo`) | JIT → raw TS | N/A |
+| `@walnut/utils`    | `vite build` (CJS) | `"source"` → raw TS | `"require"` → `.cjs` |
+| `@walnut/client`   | No build (`echo`)  | JIT → raw TS        | N/A                  |
+| `@walnut/axios`    | No build (`echo`)  | JIT → raw TS        | N/A                  |
 
 **JIT (Just-In-Time) pattern**: `exports` points to `.ts` source files. Vite resolves and bundles them directly. Zero build latency. Turborepo recommends this for frontend-only packages.
 

@@ -133,7 +133,8 @@ load_module modules/ngx_http_brotli_static_module.so;
 ### nginx.conf
 
 - 这个文件应该算一个入口
-// eslint-disable-block style/no-tabs
+  // eslint-disable-block style/no-tabs
+
 ```nginx
 user root;
 worker_processes auto;

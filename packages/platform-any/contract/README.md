@@ -2,11 +2,11 @@
 
 > 前后端共享的**类型与常量契约** —— 错误码、响应信封、API 路由、分页、i18n / 菜单 / 角色枚举、数据权限档位、JWT payload、socket 事件、cookie 与 token 键名，一个事实只有一个家。
 
-| | |
-|---|---|
-| 目录 | `packages/platform-any/contract` |
-| 平台 / 运行时 | `platform: any` ｜ `type: contract` ｜ `runtime: none`（`package.json` 的 `walnut` 块） |
-| 消费方式 | **双模**：前端 Vite 经 `source` / `import` 条件直读 `src/*.ts`（JIT）；后端经 `require` 条件拿 `dist/*.cjs`（`tsdown` 产出）。见 [ADR 0002](../../../apps/docs/src/zh-CN/content/adr/0002-dual-mode-consumption.md) |
+|               |                                                                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-any/contract`                                                                                                                                                                                    |
+| 平台 / 运行时 | `platform: any` ｜ `type: contract` ｜ `runtime: none`（`package.json` 的 `walnut` 块）                                                                                                                             |
+| 消费方式      | **双模**：前端 Vite 经 `source` / `import` 条件直读 `src/*.ts`（JIT）；后端经 `require` 条件拿 `dist/*.cjs`（`tsdown` 产出）。见 [ADR 0002](../../../apps/docs/src/zh-CN/content/adr/0002-dual-mode-consumption.md) |
 
 ## 它是什么
 
@@ -27,36 +27,48 @@
 ```json
 {
   "exports": {
-    ".": { "source": "./src/index.ts", "types": "./src/index.ts", "import": "./src/index.ts", "require": "./dist/index.cjs", "default": "./dist/index.cjs" },
-    "./*": { "source": "./src/*.ts", "types": "./src/*.ts", "import": "./src/*.ts", "require": "./dist/*.cjs", "default": "./dist/*.cjs" }
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "require": "./dist/index.cjs",
+      "default": "./dist/index.cjs"
+    },
+    "./*": {
+      "source": "./src/*.ts",
+      "types": "./src/*.ts",
+      "import": "./src/*.ts",
+      "require": "./dist/*.cjs",
+      "default": "./dist/*.cjs"
+    }
   }
 }
 ```
 
 `"."` 是 `src/index.ts` 的**选择性** barrel（无 `export *`，[ADR 0013](../../../apps/docs/src/zh-CN/content/adr/0013-barrel-exports-policy.md)）；子路径入口与源文件一一对应：
 
-| 入口 | 内容 |
-|------|------|
-| `.` | 下列全部运行时值 + 类型 |
-| `./cookie` | `WalnutAdminConstCookieKeys`（`DEVICE_ID` / `CAPJS_TOKEN` / `RT_JTI` / `SIGN_TICKET`） |
-| `./crypto-wire` | `AES_GCM_WIRE`（`KEY_LENGTH` / `IV_LENGTH` / `TAG_LENGTH` / `MIN_PAYLOAD_LENGTH`）/ `AppKeyTypeConst`（`RSA_PAIR` / `AES_KEY_URL` / `JWT_AT` / `JWT_RT`） |
-| `./data-scope` | `DataScope`（六档数值 `ALL` / `CUSTOM` / `DEPT` / `DEPT_AND_CHILD` / `SELF` / `DEPT_OR_SELF`）/ `DataScopeKey` / `DataScopeType` |
-| `./http` | `RequestHeaders`（`X-Request-ID` / `X-Language` / `X-Sign` / `X-Fingerprint` …） |
-| `./i18n` | `Locale` / `LocaleType` |
-| `./menu` | `MenuType` / `MenuTernal` / `CacheKeyStrategy` |
-| `./mfa` | `WalnutAdminConstSysUserMfaType` / `WalnutAdminConstSysUserMfaWebauthnTransport`（+ 派生类型） |
-| `./pagination` | `SortOrder` / `SortOrderValues` / `SortParam` / `BaseSortParams` / `BasePageParams` / `BaseListParams` / `BaseListResponse` |
-| `./preference` | `fontSizeConst` / `fontSizeValues` / `colorModeConst` / `CVDConst` / `layoutModeConst`（+ 派生类型） |
-| `./response` | `ResponseBase<T>`（`code` / `msg` / `data`，外加可选 `requestId` / `meta` / `_devMsg`） |
-| `./response-code` | `WalnutAdminConstAppResponseCode` / `IWalnutAdminConstAppResponseCode` |
-| `./role` | `Role` / `RoleType` / `RoleMode`（`switchable` / `combinable`）/ `RoleModeType` |
-| `./routes` | `AuthRoutes` / `SystemRoutes` / `SystemEndpointRoutes` / `AppRoutes` / `SecurityRoutes` / `SharedRoutes` |
-| `./setting` | `WalnutAdminConstAppSettingForceQuitStrategy`（三档策略）/ `IWalnutAdminConstAppSettingForceQuit` |
-| `./socket` | `WalnutAdminSocketEvents` / `WalnutAdminSocketRooms` / `IWalnutAdminSocketEvents` / `IWalnutAdminSocketEventDataMap` |
-| `./sse` | `WalnutAdminSseEvents`（`token:gitee` / `token:github`）/ `IWalnutAdminSseClientData` |
-| `./token` | `IWalnutAdminAccessTokenPayload` / `IWalnutAdminRefreshTokenPayload` / `IWalnutAdminTokenUser` |
-| `./token-key` | `WalnutAdminConstAppTokenKey`（`ACCESS` / `REFRESH`） |
-| `./user-lock` | `LockModeConst`（`default` / `idle` / `security`）/ `ILockModeConst` |
+| 入口              | 内容                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.`               | 下列全部运行时值 + 类型                                                                                                                                   |
+| `./cookie`        | `WalnutAdminConstCookieKeys`（`DEVICE_ID` / `CAPJS_TOKEN` / `RT_JTI` / `SIGN_TICKET`）                                                                    |
+| `./crypto-wire`   | `AES_GCM_WIRE`（`KEY_LENGTH` / `IV_LENGTH` / `TAG_LENGTH` / `MIN_PAYLOAD_LENGTH`）/ `AppKeyTypeConst`（`RSA_PAIR` / `AES_KEY_URL` / `JWT_AT` / `JWT_RT`） |
+| `./data-scope`    | `DataScope`（六档数值 `ALL` / `CUSTOM` / `DEPT` / `DEPT_AND_CHILD` / `SELF` / `DEPT_OR_SELF`）/ `DataScopeKey` / `DataScopeType`                          |
+| `./http`          | `RequestHeaders`（`X-Request-ID` / `X-Language` / `X-Sign` / `X-Fingerprint` …）                                                                          |
+| `./i18n`          | `Locale` / `LocaleType`                                                                                                                                   |
+| `./menu`          | `MenuType` / `MenuTernal` / `CacheKeyStrategy`                                                                                                            |
+| `./mfa`           | `WalnutAdminConstSysUserMfaType` / `WalnutAdminConstSysUserMfaWebauthnTransport`（+ 派生类型）                                                            |
+| `./pagination`    | `SortOrder` / `SortOrderValues` / `SortParam` / `BaseSortParams` / `BasePageParams` / `BaseListParams` / `BaseListResponse`                               |
+| `./preference`    | `fontSizeConst` / `fontSizeValues` / `colorModeConst` / `CVDConst` / `layoutModeConst`（+ 派生类型）                                                      |
+| `./response`      | `ResponseBase<T>`（`code` / `msg` / `data`，外加可选 `requestId` / `meta` / `_devMsg`）                                                                   |
+| `./response-code` | `WalnutAdminConstAppResponseCode` / `IWalnutAdminConstAppResponseCode`                                                                                    |
+| `./role`          | `Role` / `RoleType` / `RoleMode`（`switchable` / `combinable`）/ `RoleModeType`                                                                           |
+| `./routes`        | `AuthRoutes` / `SystemRoutes` / `SystemEndpointRoutes` / `AppRoutes` / `SecurityRoutes` / `SharedRoutes`                                                  |
+| `./setting`       | `WalnutAdminConstAppSettingForceQuitStrategy`（三档策略）/ `IWalnutAdminConstAppSettingForceQuit`                                                         |
+| `./socket`        | `WalnutAdminSocketEvents` / `WalnutAdminSocketRooms` / `IWalnutAdminSocketEvents` / `IWalnutAdminSocketEventDataMap`                                      |
+| `./sse`           | `WalnutAdminSseEvents`（`token:gitee` / `token:github`）/ `IWalnutAdminSseClientData`                                                                     |
+| `./token`         | `IWalnutAdminAccessTokenPayload` / `IWalnutAdminRefreshTokenPayload` / `IWalnutAdminTokenUser`                                                            |
+| `./token-key`     | `WalnutAdminConstAppTokenKey`（`ACCESS` / `REFRESH`）                                                                                                     |
+| `./user-lock`     | `LockModeConst`（`default` / `idle` / `security`）/ `ILockModeConst`                                                                                      |
 
 ## 怎么用
 
@@ -73,10 +85,10 @@ export const refreshUrl: string = AuthRoutes.REFRESH
 ```
 
 ```ts
+import { Role } from '@walnut/contract'
+import { AES_GCM_WIRE } from '@walnut/contract/crypto-wire'
 // ② 后端：同一个包名，走 require / types 面（apps/server 里的用法）
 import { RequestHeaders } from '@walnut/contract/http'
-import { AES_GCM_WIRE } from '@walnut/contract/crypto-wire'
-import { Role } from '@walnut/contract'
 
 export function isRoot(role: string): boolean {
   return role === Role.ROOT

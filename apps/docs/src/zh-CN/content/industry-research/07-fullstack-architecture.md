@@ -45,6 +45,7 @@
 ```
 
 **依赖方向**：
+
 ```
 contract ← utils ← client ← axios ← admin
 contract ← utils ← server
@@ -58,15 +59,15 @@ contract ← utils ← server
 
 ### 2.1 内容边界
 
-| ✅ 应该放 | ❌ 不应该放 |
-|----------|-----------|
-| Domain 接口（User、Product、Order） | Vue composables |
-| DTO（CreateUserInput、UpdateUserInput） | NestJS modules / decorators |
-| 枚举（UserRole、OrderStatus） | 框架特有的类型（Ref、Inject） |
-| API 响应格式（ApiResponse\<T\>、ApiError） | 第三方库的内部类型 |
-| 分页参数（PaginationQuery、PaginatedResult） | 环境变量 / 配置值 |
-| 业务常量（MAX_PASSWORD_LENGTH） | 运行时依赖的 node_modules |
-| Zod/Valibot schema（可选） | class-validator 装饰器 |
+| ✅ 应该放                                    | ❌ 不应该放                   |
+| -------------------------------------------- | ----------------------------- |
+| Domain 接口（User、Product、Order）          | Vue composables               |
+| DTO（CreateUserInput、UpdateUserInput）      | NestJS modules / decorators   |
+| 枚举（UserRole、OrderStatus）                | 框架特有的类型（Ref、Inject） |
+| API 响应格式（ApiResponse\<T\>、ApiError）   | 第三方库的内部类型            |
+| 分页参数（PaginationQuery、PaginatedResult） | 环境变量 / 配置值             |
+| 业务常量（MAX_PASSWORD_LENGTH）              | 运行时依赖的 node_modules     |
+| Zod/Valibot schema（可选）                   | class-validator 装饰器        |
 
 ### 2.2 目录结构
 
@@ -99,18 +100,18 @@ packages/contract/src/
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
-      "require": "./dist/index.cjs"   // 后端可能需要 CJS
+      "require": "./dist/index.cjs", // 后端可能需要 CJS
     },
     "./enums": {
       "types": "./dist/enums/index.d.ts",
       "import": "./dist/enums/index.js",
-      "require": "./dist/enums/index.cjs"
-    }
+      "require": "./dist/enums/index.cjs",
+    },
   },
   "scripts": {
     "build": "tsc",
-    "typecheck": "tsc --noEmit"
-  }
+    "typecheck": "tsc --noEmit",
+  },
 }
 ```
 
@@ -124,58 +125,58 @@ packages/contract/src/
 
 全栈 monorepo 中验证需要同时满足两个场景：
 
-| 场景 | 需求 |
-|------|------|
+| 场景               | 需求                        |
+| ------------------ | --------------------------- |
 | **后端运行时验证** | 请求体到达时，验证 DTO 字段 |
-| **前端表单验证** | 用户输入时，实时验证表单 |
+| **前端表单验证**   | 用户输入时，实时验证表单    |
 
 如果分别写两套验证逻辑，它们迟早会漂移（drift）。**业界共识是用单一验证 schema 服务于两端**。
 
 ### 3.2 两种方案
 
-| | Zod | class-validator (NestJS 默认) |
-|------|-----|------------------------------|
-| 类型推断 | ✅ `z.infer<typeof schema>` | ❌ 需要手动声明 interface |
-| 前端能用 | ✅ 零依赖，轻量 | ❌ 依赖 `reflect-metadata` + decorators |
-| NestJS 集成 | 需要自定义 Pipe | ✅ `ValidationPipe` 原生支持 |
-| 学习成本 | 中 | 低（NestJS 开发者熟悉） |
-| 运行时性能 | 一般 | 一般 |
+|             | Zod                         | class-validator (NestJS 默认)           |
+| ----------- | --------------------------- | --------------------------------------- |
+| 类型推断    | ✅ `z.infer<typeof schema>` | ❌ 需要手动声明 interface               |
+| 前端能用    | ✅ 零依赖，轻量             | ❌ 依赖 `reflect-metadata` + decorators |
+| NestJS 集成 | 需要自定义 Pipe             | ✅ `ValidationPipe` 原生支持            |
+| 学习成本    | 中                          | 低（NestJS 开发者熟悉）                 |
+| 运行时性能  | 一般                        | 一般                                    |
 
 ### 3.3 推荐：Zod 统一验证
 
 ```ts
 // packages/contract/src/schemas/user.schema.ts
-import { z } from "zod";
+import { z } from 'zod'
 
 export const CreateUserSchema = z.object({
-  email: z.string().email("Invalid email format"),
-  name: z.string().min(1, "Name is required").max(100),
-  role: z.enum(["admin", "member", "viewer"]),
-});
+  email: z.string().email('Invalid email format'),
+  name: z.string().min(1, 'Name is required').max(100),
+  role: z.enum(['admin', 'member', 'viewer']),
+})
 
 // 自动推导 TypeScript 类型——不需要手写 interface！
-export type CreateUserInput = z.infer<typeof CreateUserSchema>;
+export type CreateUserInput = z.infer<typeof CreateUserSchema>
 ```
 
 **后端使用**（自定义 ZodValidationPipe）：
 
 ```ts
 // apps/server/libs/pipes/src/zod-validation.pipe.ts
-import { PipeTransform, BadRequestException } from "@nestjs/common";
-import { ZodSchema } from "zod";
+import { PipeTransform, BadRequestException } from '@nestjs/common'
+import { ZodSchema } from 'zod'
 
 export class ZodValidationPipe implements PipeTransform {
   constructor(private schema: ZodSchema) {}
 
   transform(value: unknown) {
-    const result = this.schema.safeParse(value);
+    const result = this.schema.safeParse(value)
     if (!result.success) {
       throw new BadRequestException({
-        message: "Validation failed",
+        message: 'Validation failed',
         errors: result.error.flatten().fieldErrors,
-      });
+      })
     }
-    return result.data; // ← 类型安全的返回值
+    return result.data // ← 类型安全的返回值
   }
 }
 ```
@@ -198,14 +199,14 @@ async create(
 **前端使用**（VeeValidate + Zod）：
 
 ```ts
+import { toTypedSchema } from '@vee-validate/zod'
+import { CreateUserSchema } from '@walnut/contract'
 // apps/admin/src/views/user/CreateUser.vue
-import { useForm } from "vee-validate";
-import { toTypedSchema } from "@vee-validate/zod";
-import { CreateUserSchema } from "@walnut/contract";
+import { useForm } from 'vee-validate'
 
 const { errors, handleSubmit } = useForm({
   validationSchema: toTypedSchema(CreateUserSchema),
-});
+})
 ```
 
 **关键收益**：改一个字段的验证规则 → 前后端同时生效。不会出现"后端改了 email 长度限制但前端表单还是旧的"。
@@ -213,6 +214,7 @@ const { errors, handleSubmit } = useForm({
 ### 3.4 为什么不选 class-validator
 
 对于**新项目**或**愿意重构的项目**，Zod 统一方案优于 class-validator：
+
 - 同一份 schema 前后端通用
 - 更少的样板代码（不用手写 interface + class 两份）
 - 更好的 TypeScript 类型推断
@@ -231,33 +233,33 @@ const { errors, handleSubmit } = useForm({
 ```ts
 // packages/contract/src/types/api.ts
 export interface ApiResponse<T> {
-  code: number;          // 业务状态码
-  data: T;
-  message: string;
+  code: number // 业务状态码
+  data: T
+  message: string
 }
 
 export interface ApiError {
-  code: number;
-  data: null;
-  message: string;
-  errors?: Record<string, string[]>;  // 字段级错误
+  code: number
+  data: null
+  message: string
+  errors?: Record<string, string[]> // 字段级错误
 }
 
-export type ApiResult<T> = ApiResponse<T> | ApiError;
+export type ApiResult<T> = ApiResponse<T> | ApiError
 
 export interface PaginatedResult<T> {
-  items: T[];
-  total: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
+  items: T[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
 }
 
 export interface PaginationQuery {
-  page?: number;
-  pageSize?: number;
-  sortBy?: string;
-  sortOrder?: "asc" | "desc";
+  page?: number
+  pageSize?: number
+  sortBy?: string
+  sortOrder?: 'asc' | 'desc'
 }
 ```
 
@@ -272,23 +274,23 @@ packages/axios/src/
 ```
 
 ```ts
+import type { ApiResponse, ApiError } from '@walnut/contract'
 // @walnut/axios — HTTP 客户端框架
-import axios from "axios";
-import type { ApiResponse, ApiError } from "@walnut/contract";
+import axios from 'axios'
 
 const http = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL,
   timeout: 15000,
-});
+})
 
 // Request interceptor — 自动附加 JWT
 http.interceptors.request.use((config) => {
-  const token = getAccessToken();
+  const token = getAccessToken()
   if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+    config.headers.Authorization = `Bearer ${token}`
   }
-  return config;
-});
+  return config
+})
 
 // Response interceptor — 统一错误处理
 http.interceptors.response.use(
@@ -296,33 +298,32 @@ http.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401) {
       // Token 过期 → 尝试刷新
-      return refreshToken().then(() => http(error.config));
+      return refreshToken().then(() => http(error.config))
     }
-    return Promise.reject(error.response?.data as ApiError);
+    return Promise.reject(error.response?.data as ApiError)
   },
-);
+)
 ```
 
 ### 4.3 API 调用示例
 
 ```ts
+import type { ApiResponse, PaginatedResult, CreateUserInput, User } from '@walnut/contract'
 // apps/admin/src/api/user.api.ts
-import { http } from "@walnut/axios";
-import type { ApiResponse, PaginatedResult, CreateUserInput, User } from "@walnut/contract";
+import { http } from '@walnut/axios'
 
 export const userApi = {
   list: (params: { page: number; pageSize: number }) =>
-    http.get<ApiResponse<PaginatedResult<User>>>("/users", { params }),
+    http.get<ApiResponse<PaginatedResult<User>>>('/users', { params }),
 
-  create: (input: CreateUserInput) =>
-    http.post<ApiResponse<User>>("/users", input),
+  create: (input: CreateUserInput) => http.post<ApiResponse<User>>('/users', input),
 
-  delete: (id: string) =>
-    http.delete<ApiResponse<null>>(`/users/${id}`),
-};
+  delete: (id: string) => http.delete<ApiResponse<null>>(`/users/${id}`),
+}
 ```
 
 **类型安全从前端到后端**：
+
 ```
 CreateUserInput (contract) → userApi.create(input) → POST /users → ZodValidationPipe → UserService.create(input)
 ```
@@ -355,24 +356,24 @@ apps/admin/src/
   "compilerOptions": {
     "paths": {
       "@/*": ["./src/*"],
-      "~/*": ["./types/*"]
-    }
-  }
+      "~/*": ["./types/*"],
+    },
+  },
 }
 ```
 
 ```ts
 // vite.config.ts
-import { fileURLToPath } from "node:url";
+import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
   resolve: {
     alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
-      "~": fileURLToPath(new URL("./types", import.meta.url)),
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '~': fileURLToPath(new URL('./types', import.meta.url)),
     },
   },
-});
+})
 ```
 
 ---
@@ -424,11 +425,11 @@ apps/server/apps/api/src/
 ```ts
 // apps/server/apps/api/src/main.ts
 app.enableCors({
-  origin: process.env.ADMIN_ORIGIN || "http://localhost:3100",
-  credentials: true,                // 允许携带 cookie
-  methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
-  allowedHeaders: ["Content-Type", "Authorization"],
-});
+  origin: process.env.ADMIN_ORIGIN || 'http://localhost:3100',
+  credentials: true, // 允许携带 cookie
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+})
 ```
 
 ### 7.2 Vite 开发代理
@@ -439,40 +440,40 @@ export default defineConfig({
   server: {
     port: 3100,
     proxy: {
-      "/api": {
-        target: "http://127.0.0.1:3000",
+      '/api': {
+        target: 'http://127.0.0.1:3000',
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, "/w/v1"),
+        rewrite: (path) => path.replace(/^\/api/, '/w/v1'),
       },
     },
   },
-});
+})
 ```
 
 ---
 
 ## 8. 不要做的事情
 
-| 反模式 | 为什么是坑 | 正确做法 |
-|--------|-----------|---------|
-| 在 contract 中 import Vue/NestJS | contract 失去框架无关性 | 严格零框架依赖 |
-| 前端直连 MongoDB | 安全灾难 | 通过后端 API |
-| 前后端各自定义 `User` 接口 | 迟早不同步 | 统一在 contract |
-| 在 shared 包里放 Vue composables 并在 server 中 import | 运行时崩溃 | 按运行环境分层 |
-| 在 NestJS controller 中直接写业务逻辑 | controller 成了 God class | 逻辑放 service，controller 只做路由 |
-| `synchronize: true` 在生产环境 | TypeORM 自动改表结构 | 用 migration |
+| 反模式                                                 | 为什么是坑                | 正确做法                            |
+| ------------------------------------------------------ | ------------------------- | ----------------------------------- |
+| 在 contract 中 import Vue/NestJS                       | contract 失去框架无关性   | 严格零框架依赖                      |
+| 前端直连 MongoDB                                       | 安全灾难                  | 通过后端 API                        |
+| 前后端各自定义 `User` 接口                             | 迟早不同步                | 统一在 contract                     |
+| 在 shared 包里放 Vue composables 并在 server 中 import | 运行时崩溃                | 按运行环境分层                      |
+| 在 NestJS controller 中直接写业务逻辑                  | controller 成了 God class | 逻辑放 service，controller 只做路由 |
+| `synchronize: true` 在生产环境                         | TypeORM 自动改表结构      | 用 migration                        |
 
 ---
 
 ## 9. 与 Walnut Admin 的映射
 
-| 本文建议 | Walnut Admin 现状 | 对齐程度 |
-|---------|-------------------|---------|
-| `@walnut/contract` 共享类型 | ✅ 已有 | 完全对齐 |
-| contract 零框架依赖 | ✅ 纯类型 + 常量 | 完全对齐 |
-| Zod 统一验证 | ❌ 目前后端用 class-validator | 可选迁移——收益大但工程量大 |
-| uniform API response format | ✅ 有 `ApiResponse<T>` | 完全对齐 |
-| `@walnut/axios` 作为 HTTP 客户端 | ✅ 已有 | 完全对齐 |
-| CORS + Vite proxy 基础配置 | ✅ 已有 | 完全对齐 |
-| 前端分层（api → stores → components → views） | ✅ 已有 | 完全对齐 |
-| 后端 internal libs 与 contract 职责分离 | ✅ ADR-0007 已决定 | 完全对齐 |
+| 本文建议                                      | Walnut Admin 现状             | 对齐程度                   |
+| --------------------------------------------- | ----------------------------- | -------------------------- |
+| `@walnut/contract` 共享类型                   | ✅ 已有                       | 完全对齐                   |
+| contract 零框架依赖                           | ✅ 纯类型 + 常量              | 完全对齐                   |
+| Zod 统一验证                                  | ❌ 目前后端用 class-validator | 可选迁移——收益大但工程量大 |
+| uniform API response format                   | ✅ 有 `ApiResponse<T>`        | 完全对齐                   |
+| `@walnut/axios` 作为 HTTP 客户端              | ✅ 已有                       | 完全对齐                   |
+| CORS + Vite proxy 基础配置                    | ✅ 已有                       | 完全对齐                   |
+| 前端分层（api → stores → components → views） | ✅ 已有                       | 完全对齐                   |
+| 后端 internal libs 与 contract 职责分离       | ✅ ADR-0007 已决定            | 完全对齐                   |

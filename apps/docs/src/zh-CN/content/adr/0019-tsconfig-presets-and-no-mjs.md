@@ -35,7 +35,7 @@ packages/tooling/
 > 上面的目录树保留决策当时的样子 ——
 > **拆分的判据（按耦合度切，而不是按能力切）未变**，`vitest-config` 走的就是同一条判据。
 
-**分界线一句话**：*这个模块认识「发版」吗？* 认识 → `release/`；不认识（纯工具、git 查询、子进程、
+**分界线一句话**：_这个模块认识「发版」吗？_ 认识 → `release/`；不认识（纯工具、git 查询、子进程、
 提示、门禁、env）→ `scripts/`。
 
 - `@walnut/scripts` 只用 `exports: { "./lib/*": "./src/lib/*.ts" }` 对外暴露**通用能力**；
@@ -47,11 +47,11 @@ packages/tooling/
 
 三个预设**按运行环境**分，不按「项目 / 库」分：
 
-| 预设 | 用于 | 关键差异 |
-|------|------|----------|
-| `base.json` | 仓库根 `tsconfig.json`、`@walnut/eslint-config`、`@walnut/commitlint-config` | 只有与环境无关的语义 |
-| `ts.json` | `platform-any/*`、`tooling/{scripts,release}` | `+ erasableSyntaxOnly` |
-| `vue.json` | `apps/admin`、`apps/docs`、`platform-web/*` | `+ DOM lib, jsx, jsxImportSource: vue` |
+| 预设        | 用于                                                                         | 关键差异                               |
+| ----------- | ---------------------------------------------------------------------------- | -------------------------------------- |
+| `base.json` | 仓库根 `tsconfig.json`、`@walnut/eslint-config`、`@walnut/commitlint-config` | 只有与环境无关的语义                   |
+| `ts.json`   | `platform-any/*`、`tooling/{scripts,release}`                                | `+ erasableSyntaxOnly`                 |
+| `vue.json`  | `apps/admin`、`apps/docs`、`platform-web/*`                                  | `+ DOM lib, jsx, jsxImportSource: vue` |
 
 - **`base.json` 不含 `lib` 之外的任何环境假设**（`jsx` / `jsxImportSource` / `types` /
   `erasableSyntaxOnly`）：它们都是环境假设。原 base 把 `jsx: preserve` + `jsxImportSource: vue` 放进基线，

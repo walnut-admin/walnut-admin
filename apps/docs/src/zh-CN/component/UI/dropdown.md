@@ -7,6 +7,7 @@
 :::
 
 ## Usage
+
 ```vue
 <script lang="tsx" setup>
 import type { DropdownMixedOption } from 'naive-ui/es/dropdown/src/interface'
@@ -69,16 +70,12 @@ function onRightClick(e: MouseEvent) {
   <WDemoCard title="Dropdown">
     <n-list>
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Basic usage
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Basic usage </WTitle>
 
         <WDropdown @hook="registerDropdown" />
 
         <n-space>
-          <div class="h-64 w-64 bg-gray-6" @click="openDropdown">
-            click to open dropdown
-          </div>
+          <div class="h-64 w-64 bg-gray-6" @click="openDropdown">click to open dropdown</div>
 
           <div class="h-64 w-64 bg-gray-4" @click.right="onRightClick">
             right click to open dropdown
@@ -92,10 +89,10 @@ function onRightClick(e: MouseEvent) {
 
 ## Props
 
-| 名称 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| dropdown-props | DropdownProps | - | naive-ui下拉菜单属性 |
-| dropdownProps | DropdownProps | - | naive-ui 的下拉菜单属性 |
+| 名称           | 类型          | 默认值 | 说明                    |
+| -------------- | ------------- | ------ | ----------------------- |
+| dropdown-props | DropdownProps | -      | naive-ui下拉菜单属性    |
+| dropdownProps  | DropdownProps | -      | naive-ui 的下拉菜单属性 |
 
 ## Type
 

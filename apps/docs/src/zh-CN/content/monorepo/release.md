@@ -4,13 +4,13 @@
 
 **按 `type(包名): message` 提交 conventional commits，发版一条命令：`pnpm release`。**
 
-| 环节 | 谁负责 |
-|------|--------|
-| 版本号怎么定 | **pnpm 原生 release management**（`pnpm change` 写意图 → `pnpm version -r` 消费） |
-| CHANGELOG 怎么出 | **git-cliff** 逐包渲染，由 `@walnut/release` 的 `src/release/changelog.ts` 写入（**唯一写入者**） |
-| GitHub Release 正文 | `pnpm release` 生成的根 `changelog-latest.md`（随 release commit 提交） |
-| 创建 GitHub Release | `.github/workflows/release.yml`（tag 推送触发，本地不调 API） |
-| 发了什么 | **全部有版本号的 workspace 包**（判据：`versioning.fixed` 组成员 = 有 `version` 的 workspace 包，两个集合逐名相等由 `versioning-config.test.ts` 机械拦；别在这里抄数字）+ 各包 `CHANGELOG.md` + `changelog-latest.md` + `.changeset/ledger.yaml` + git tag `vX.Y.Z` + push（分支 + tag） |
+| 环节                | 谁负责                                                                                                                                                                                                                                                                                   |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 版本号怎么定        | **pnpm 原生 release management**（`pnpm change` 写意图 → `pnpm version -r` 消费）                                                                                                                                                                                                        |
+| CHANGELOG 怎么出    | **git-cliff** 逐包渲染，由 `@walnut/release` 的 `src/release/changelog.ts` 写入（**唯一写入者**）                                                                                                                                                                                        |
+| GitHub Release 正文 | `pnpm release` 生成的根 `changelog-latest.md`（随 release commit 提交）                                                                                                                                                                                                                  |
+| 创建 GitHub Release | `.github/workflows/release.yml`（tag 推送触发，本地不调 API）                                                                                                                                                                                                                            |
+| 发了什么            | **全部有版本号的 workspace 包**（判据：`versioning.fixed` 组成员 = 有 `version` 的 workspace 包，两个集合逐名相等由 `versioning-config.test.ts` 机械拦；别在这里抄数字）+ 各包 `CHANGELOG.md` + `changelog-latest.md` + `.changeset/ledger.yaml` + git tag `vX.Y.Z` + push（分支 + tag） |
 
 > ⚠️ 本仓**不用** `@changesets/cli`。意图文件仍是 changesets 格式（`pnpm change` 沿用），但版本策略的
 > 唯一真源是根 [`pnpm-workspace.yaml`](https://github.com/walnut-admin/walnut-admin/blob/main/pnpm-workspace.yaml) 的 `versioning` 段，
@@ -21,9 +21,9 @@
 ```yaml
 versioning:
   changelog:
-    storage: registry        # changelog 由 git-cliff 写，pnpm 不落文件（避免同一版本两段）
+    storage: registry # changelog 由 git-cliff 写，pnpm 不落文件（避免同一版本两段）
   fixed:
-    -                           # 单一组：全部有 version 的 workspace 包永远同版本
+    - # 单一组：全部有 version 的 workspace 包永远同版本
       - '@walnut/admin'
       # … 其余全部
 ```
@@ -64,14 +64,14 @@ chore(release): v0.1.0            ← 发版记账提交专用 scope（不是包
 feat(deploy): 部署后验证           ← 基础设施 scope
 ```
 
-| 层 | scope |
-|----|-------|
-| apps | `admin` `server` `docs` |
-| platform-any | `utils` `contract` `types` |
-| platform-web | `client` `http` |
-| generated | （**没有 scope**）`api-types` 的改动按**路径**归属 —— 它几乎总是随 server DTO 一起重生成 |
-| tooling | `eslint-config` `commitlint-config` `tooling` |
-| 基础设施 | `docker` `deploy` `pnpm` `release` |
+| 层           | scope                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| apps         | `admin` `server` `docs`                                                                  |
+| platform-any | `utils` `contract` `types`                                                               |
+| platform-web | `client` `http`                                                                          |
+| generated    | （**没有 scope**）`api-types` 的改动按**路径**归属 —— 它几乎总是随 server DTO 一起重生成 |
+| tooling      | `eslint-config` `commitlint-config` `tooling`                                            |
+| 基础设施     | `docker` `deploy` `pnpm` `release`                                                       |
 
 > 白名单真源是 `tooling/commitlint-config/index.ts` 的 `SCOPES`。`tooling` 这个 scope 保留给
 > 工具链包的改动（`@walnut/scripts` / `@walnut/release` / `@walnut/tsconfig` 都在 `tooling/` 下，
@@ -103,13 +103,13 @@ feat(deploy): 部署后验证           ← 基础设施 scope
 
 ### bump 映射
 
-| 前缀 | bump | 是否触发发版 |
-|------|------|-------------|
-| `feat` | minor | ✅ |
-| `fix` / `perf` / `refactor` / `revert` | patch | ✅ |
-| 破坏性变更（`type(包名)!:`） | major | ✅ |
-| 无约定式前缀 | patch | ✅ |
-| `docs` / `chore` / `style` / `test` / `build` / `ci` | skip | ❌ |
+| 前缀                                                 | bump  | 是否触发发版 |
+| ---------------------------------------------------- | ----- | ------------ |
+| `feat`                                               | minor | ✅           |
+| `fix` / `perf` / `refactor` / `revert`               | patch | ✅           |
+| 破坏性变更（`type(包名)!:`）                         | major | ✅           |
+| 无约定式前缀                                         | patch | ✅           |
+| `docs` / `chore` / `style` / `test` / `build` / `ci` | skip  | ❌           |
 
 被过滤的噪声：`wip:`、`fixup!`、`squash!`、`tmp`、`draft`、纯数字，以及长度 < 4 的消息。
 
@@ -141,50 +141,50 @@ pnpm release
 
 常见退出路径（不是错误）：
 
-| 输出 | 含义 |
-|------|------|
-| `没有可生成的变更记录，无需发版` | 有提交但全部是噪声 / 无归属 / 不触发发版 |
-| `无需发版：标签 vX.Y.Z 已在远端、且没有新提交` | 已经在目标状态 |
-| `全部 N 个意图都声明 none：本次不发版` | 意图集明确声明不发版 |
+| 输出                                           | 含义                                     |
+| ---------------------------------------------- | ---------------------------------------- |
+| `没有可生成的变更记录，无需发版`               | 有提交但全部是噪声 / 无归属 / 不触发发版 |
+| `无需发版：标签 vX.Y.Z 已在远端、且没有新提交` | 已经在目标状态                           |
+| `全部 N 个意图都声明 none：本次不发版`         | 意图集明确声明不发版                     |
 
 ## 为什么「门禁在打 tag 之前」
 
 `pnpm release` 在**打 tag 之前**跑一遍发版前全量电池（`release/steps.ts` 的 `RELEASE_BATTERY`）：
 
-| id | 内容 |
-|----|------|
-| `hooks` | **第 0 步**：`pnpm walnut hooks:check` —— 断言本机 git 钩子仍由 lefthook 托管。`prepush` 本身就是钩子调的（钩子没装时它根本不会跑），所以只有 `pnpm release` 这种**不经钩子**的入口才检查得到「本机门禁是否已静默失效」 |
-| `boundaries` | `turbo boundaries` |
-| `circular` | `pnpm walnut madge:check`（`apps/server` 的 apps + libs 循环依赖；madge 跑 1053 文件约 14–20s。它此前只躺在 package.json 里、不在任何门禁中，批次 2 · R2 接入） |
-| `lint` | `turbo run lint`（所有包，不排任何包） |
-| `lint-root` | `turbo run lint:root`（**根级文件**的 lint：`eslint.config.ts` / `commitlint.config.ts` / `knip.config.ts`） |
-| `lint:oxlint` | `pnpm walnut lint:oxlint`（oxlint 双轨的 correctness 兜底：不经 turbo、根跑一次约 0.1s；Vue 模板 / 本地规则 / 类型感知分层仍归 ESLint） |
-| `format` | `pnpm walnut format:check`（`oxfmt --check` —— 格式的唯一真源；ESLint 已 `stylistic: false`，这一面没有第二条闸） |
-| `types` | `turbo run types:check` |
-| `types-root` | `pnpm walnut types:check:root`（根 tsconfig 覆盖的 `eslint.config.ts` / `commitlint.config.ts` / `knip.config.ts`） |
-| `test` | `turbo run test` |
-| `syncpack` | `syncpack lint` |
-| `versioning` | `pnpm change check`（fixed 组锁步） |
-| `workflows` | `pnpm walnut lint:workflows`（actionlint）。**探测不到 actionlint ⇒ 抛 `SkippedError` ⇒ 退出码 3** —— 本机**未验证**，既不是通过也不是违规 |
-| `workflows-shell` | `pnpm walnut lint:workflows-shell`（把每个 `run:` / `with.script:` 抽出来逐块 `bash -n` —— actionlint **看不见**字符串里的 shell 语法）。没有 bash 时同样 **退出码 3**（设 `BASH_PATH` 可启用） |
-| `dynamic-imports` | `pnpm walnut lint:dynamic-imports`（`apps/**` 里不许出现拼出来的动态 import —— 模板插值 / 非字面量说明符；tsc 与 vite build 都看不见那一类） |
-| `docs-refs` | `pnpm walnut lint:docs-refs`（活文档正文里引用的 workspace 包名 / 仓库路径必须真实存在） |
-| `adr` | `pnpm walnut lint:adr`（ADR 形态：编号连续 / Status 在枚举内 / 四个必需小节 / index 双向对齐） |
-| `doc-ts` | `pnpm walnut lint:doc-ts`（标成 `ts` 的代码块必须能按 TypeScript 解析） |
-| `doc-budget` | `pnpm walnut lint:doc-budget`（常驻上下文文件不许膨胀，用不到一半也算失败） |
-| `emoji` | `pnpm walnut lint:emoji`（注释与常驻文档里不许有 emoji：跨所有被跟踪文本文件） |
-| `seed` | `pnpm walnut lint:seed`（初始化数据形态：必需/禁入集合、体积、凭据形状、引用完整性） |
-| `openapi` | `pnpm walnut openapi:check`（= **两段**：段① `openapi:check:export` 重导出 `openapi.json`（要引导 AppModule，连 PG/Redis）→ 段② `openapi:check:schema` 重生成 `@walnut/api-types` 的 `schema.d.ts`（只读文件、不要数据库），各自 `git diff --exit-code`。CI 的 openapi job 在**没有** `ENV_KEYS` 的分支里只跑段② —— fork PR 也能硬失败；有 secret 时跑全量） |
-| `dts` | `pnpm walnut lint:dts`（手写 `.d.ts` 关掉 `skipLibCheck` 查一遍，只报仓库内文件） |
-| `turbo-cache` | `pnpm walnut lint:turbo-cache`（turbo 配置不变量：产物 / outputs / env / 依赖边 + **tags**） |
-| `lockfile` | `pnpm walnut lint:lockfile`（`pnpm-workspace.yaml` 的 catalog ↔ `pnpm-lock.yaml` 锁步；改声明忘了 `pnpm install` 时本地全绿、CI 死在 `--frozen-lockfile`） |
-| `nginx-headers` | `pnpm walnut lint:nginx-headers`（`deploy/nginx/conf.d/` 各 `server`/`location` 块上的 4 个安全响应头；`add_header` 是整段替换而不是合并） |
-| `post-verify` | `pnpm walnut lint:post-verify`（`deploy/post-verify.test.sh`：用假 `docker` / `curl` 覆盖部署后验证脚本的各条失败分支，不需要 Docker；本机没有 bash 时报「跳过、未验证」（退出码 3）） |
-| `secrets` | `pnpm walnut lint:secrets`（**源码**密钥形态：PEM 私钥 / 带真口令的连接串 / JWT / 云厂商 AK）。⚠️ 发版面**必须**有它 —— GitHub 的 push protection 在服务端且先于 CI，被它拒掉时 tag 就推不上去 |
-| `exports` | `pnpm walnut lint:exports`（包 `exports` 形态：目标存在 / 通配命中 / `types` 条件在前 / 与顶层 `main`·`types` 不矛盾） |
-| `pre-hooks` | `pnpm walnut lint:pre-hooks`（有生成物的包，其跑 `vite` / `vue-tsc` 的脚本必须接 `pre<script>` 生成步骤；`vite preview` 除外）。⚠️ 发版面**必须**有它 —— 发版要构建，而这条守的正是「脚本没接生成 ⇒ 构建期报一串找不到全局名」 |
-| `build` | ⏭️ **默认暂缓**：镜像由 `release.yml` 的 images job 真正构建；要跑就删掉表里那行的 `skip` |
-| `dist-secrets` | `pnpm walnut lint:dist`（产物去密体检：机密形态 + 后端 env 真值 + 凭据文件）⏭️ **默认暂缓，与 `build` 是一对** —— 它扫 `apps/admin/dist` + `dist-staging` 两份产物，本地都没构建时只会报「前置条件未满足」（退出码 2）。解冻时两条一起解冻 |
+| id                | 内容                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `hooks`           | **第 0 步**：`pnpm walnut hooks:check` —— 断言本机 git 钩子仍由 lefthook 托管。`prepush` 本身就是钩子调的（钩子没装时它根本不会跑），所以只有 `pnpm release` 这种**不经钩子**的入口才检查得到「本机门禁是否已静默失效」                                                                                                                                      |
+| `boundaries`      | `turbo boundaries`                                                                                                                                                                                                                                                                                                                                           |
+| `circular`        | `pnpm walnut madge:check`（`apps/server` 的 apps + libs 循环依赖；madge 跑 1053 文件约 14–20s。它此前只躺在 package.json 里、不在任何门禁中，批次 2 · R2 接入）                                                                                                                                                                                              |
+| `lint`            | `turbo run lint`（所有包，不排任何包）                                                                                                                                                                                                                                                                                                                       |
+| `lint-root`       | `turbo run lint:root`（**根级文件**的 lint：`eslint.config.ts` / `commitlint.config.ts` / `knip.config.ts`）                                                                                                                                                                                                                                                 |
+| `lint:oxlint`     | `pnpm walnut lint:oxlint`（oxlint 双轨的 correctness 兜底：不经 turbo、根跑一次约 0.1s；Vue 模板 / 本地规则 / 类型感知分层仍归 ESLint）                                                                                                                                                                                                                      |
+| `format`          | `pnpm walnut format:check`（`oxfmt --check` —— 格式的唯一真源；ESLint 已 `stylistic: false`，这一面没有第二条闸）                                                                                                                                                                                                                                            |
+| `types`           | `turbo run types:check`                                                                                                                                                                                                                                                                                                                                      |
+| `types-root`      | `pnpm walnut types:check:root`（根 tsconfig 覆盖的 `eslint.config.ts` / `commitlint.config.ts` / `knip.config.ts`）                                                                                                                                                                                                                                          |
+| `test`            | `turbo run test`                                                                                                                                                                                                                                                                                                                                             |
+| `syncpack`        | `syncpack lint`                                                                                                                                                                                                                                                                                                                                              |
+| `versioning`      | `pnpm change check`（fixed 组锁步）                                                                                                                                                                                                                                                                                                                          |
+| `workflows`       | `pnpm walnut lint:workflows`（actionlint）。**探测不到 actionlint ⇒ 抛 `SkippedError` ⇒ 退出码 3** —— 本机**未验证**，既不是通过也不是违规                                                                                                                                                                                                                   |
+| `workflows-shell` | `pnpm walnut lint:workflows-shell`（把每个 `run:` / `with.script:` 抽出来逐块 `bash -n` —— actionlint **看不见**字符串里的 shell 语法）。没有 bash 时同样 **退出码 3**（设 `BASH_PATH` 可启用）                                                                                                                                                              |
+| `dynamic-imports` | `pnpm walnut lint:dynamic-imports`（`apps/**` 里不许出现拼出来的动态 import —— 模板插值 / 非字面量说明符；tsc 与 vite build 都看不见那一类）                                                                                                                                                                                                                 |
+| `docs-refs`       | `pnpm walnut lint:docs-refs`（活文档正文里引用的 workspace 包名 / 仓库路径必须真实存在）                                                                                                                                                                                                                                                                     |
+| `adr`             | `pnpm walnut lint:adr`（ADR 形态：编号连续 / Status 在枚举内 / 四个必需小节 / index 双向对齐）                                                                                                                                                                                                                                                               |
+| `doc-ts`          | `pnpm walnut lint:doc-ts`（标成 `ts` 的代码块必须能按 TypeScript 解析）                                                                                                                                                                                                                                                                                      |
+| `doc-budget`      | `pnpm walnut lint:doc-budget`（常驻上下文文件不许膨胀，用不到一半也算失败）                                                                                                                                                                                                                                                                                  |
+| `emoji`           | `pnpm walnut lint:emoji`（注释与常驻文档里不许有 emoji：跨所有被跟踪文本文件）                                                                                                                                                                                                                                                                               |
+| `seed`            | `pnpm walnut lint:seed`（初始化数据形态：必需/禁入集合、体积、凭据形状、引用完整性）                                                                                                                                                                                                                                                                         |
+| `openapi`         | `pnpm walnut openapi:check`（= **两段**：段① `openapi:check:export` 重导出 `openapi.json`（要引导 AppModule，连 PG/Redis）→ 段② `openapi:check:schema` 重生成 `@walnut/api-types` 的 `schema.d.ts`（只读文件、不要数据库），各自 `git diff --exit-code`。CI 的 openapi job 在**没有** `ENV_KEYS` 的分支里只跑段② —— fork PR 也能硬失败；有 secret 时跑全量） |
+| `dts`             | `pnpm walnut lint:dts`（手写 `.d.ts` 关掉 `skipLibCheck` 查一遍，只报仓库内文件）                                                                                                                                                                                                                                                                            |
+| `turbo-cache`     | `pnpm walnut lint:turbo-cache`（turbo 配置不变量：产物 / outputs / env / 依赖边 + **tags**）                                                                                                                                                                                                                                                                 |
+| `lockfile`        | `pnpm walnut lint:lockfile`（`pnpm-workspace.yaml` 的 catalog ↔ `pnpm-lock.yaml` 锁步；改声明忘了 `pnpm install` 时本地全绿、CI 死在 `--frozen-lockfile`）                                                                                                                                                                                                   |
+| `nginx-headers`   | `pnpm walnut lint:nginx-headers`（`deploy/nginx/conf.d/` 各 `server`/`location` 块上的 4 个安全响应头；`add_header` 是整段替换而不是合并）                                                                                                                                                                                                                   |
+| `post-verify`     | `pnpm walnut lint:post-verify`（`deploy/post-verify.test.sh`：用假 `docker` / `curl` 覆盖部署后验证脚本的各条失败分支，不需要 Docker；本机没有 bash 时报「跳过、未验证」（退出码 3））                                                                                                                                                                       |
+| `secrets`         | `pnpm walnut lint:secrets`（**源码**密钥形态：PEM 私钥 / 带真口令的连接串 / JWT / 云厂商 AK）。⚠️ 发版面**必须**有它 —— GitHub 的 push protection 在服务端且先于 CI，被它拒掉时 tag 就推不上去                                                                                                                                                               |
+| `exports`         | `pnpm walnut lint:exports`（包 `exports` 形态：目标存在 / 通配命中 / `types` 条件在前 / 与顶层 `main`·`types` 不矛盾）                                                                                                                                                                                                                                       |
+| `pre-hooks`       | `pnpm walnut lint:pre-hooks`（有生成物的包，其跑 `vite` / `vue-tsc` 的脚本必须接 `pre<script>` 生成步骤；`vite preview` 除外）。⚠️ 发版面**必须**有它 —— 发版要构建，而这条守的正是「脚本没接生成 ⇒ 构建期报一串找不到全局名」                                                                                                                               |
+| `build`           | ⏭️ **默认暂缓**：镜像由 `release.yml` 的 images job 真正构建；要跑就删掉表里那行的 `skip`                                                                                                                                                                                                                                                                    |
+| `dist-secrets`    | `pnpm walnut lint:dist`（产物去密体检：机密形态 + 后端 env 真值 + 凭据文件）⏭️ **默认暂缓，与 `build` 是一对** —— 它扫 `apps/admin/dist` + `dist-staging` 两份产物，本地都没构建时只会报「前置条件未满足」（退出码 2）。解冻时两条一起解冻                                                                                                                   |
 
 > **这张表与 `tooling/release/src/release/steps.ts` 的 `RELEASE_BATTERY` 必须一致** ——
 > `steps.test.ts` 逐行钉住了它。加一段门禁时**两边都要改**：`RELEASE_BATTERY` 与本页表格
@@ -223,21 +223,21 @@ pnpm release
 
 ## 只读面与 AI / 非交互用法
 
-| 入口 | 说明 |
-|------|------|
-| `pnpm release --status` | 现在停在哪一步、下一步是什么、为什么（含工作区与远端事实） |
-| `pnpm release --plan` | 同上，但按「计划」措辞 |
-| `pnpm release --intent-only` | 只生成变更意图 |
-| `pnpm release --dry-run` | 演练：打印将生成的意图 + 目标版本/tag + 后续命令链 |
-| `pnpm release --json` | 人类日志全走 stderr，stdout 只放一个 JSON（含 `nextStep` / `version` / `tag`） |
+| 入口                         | 说明                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------ |
+| `pnpm release --status`      | 现在停在哪一步、下一步是什么、为什么（含工作区与远端事实）                     |
+| `pnpm release --plan`        | 同上，但按「计划」措辞                                                         |
+| `pnpm release --intent-only` | 只生成变更意图                                                                 |
+| `pnpm release --dry-run`     | 演练：打印将生成的意图 + 目标版本/tag + 后续命令链                             |
+| `pnpm release --json`        | 人类日志全走 stderr，stdout 只放一个 JSON（含 `nextStep` / `version` / `tag`） |
 
 交互**只在「是 TTY 且没给对应 flag」时**发生；非交互环境缺 flag 一律 `exit 2` 并说清缺什么，
 **不猜、不挂**，且此时**尚未改动任何文件**：
 
-| 交互点 | 人在终端 | AI / CI（非交互） |
-|--------|----------|-------------------|
+| 交互点             | 人在终端                                            | AI / CI（非交互）            |
+| ------------------ | --------------------------------------------------- | ---------------------------- |
 | ① 确认版本升级类型 | 回车取自动检测值，可输 `major`/`minor`/`patch` 覆盖 | `--bump major\|minor\|patch` |
-| ② 变更总览确认 | 打印总览后 `Y/n` | `--yes` / `-y` |
+| ② 变更总览确认     | 打印总览后 `Y/n`                                    | `--yes` / `-y`               |
 
 ### `--dry-run` 的边界
 
@@ -250,24 +250,24 @@ pnpm release
 
 ## 退出码
 
-| 码 | 含义 |
-|----|------|
-| 0 | 完成（含「无需发版」「已在目标状态」） |
-| 1 | 检出不一致 / 子步骤失败（fixed 组不一致、HEAD 版本复核失败、提交后工作区仍脏、门禁或电池未过、changelog 渲染失败、push 失败） |
-| 2 | 前置条件未满足（不在 main、落后上游、fixed 组半升级、非交互缺 flag、未知 `--skip-gates` id） |
-| 128+N | 信号中断（POSIX 130/143；Windows 上表现为 1） |
+| 码    | 含义                                                                                                                          |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 0     | 完成（含「无需发版」「已在目标状态」）                                                                                        |
+| 1     | 检出不一致 / 子步骤失败（fixed 组不一致、HEAD 版本复核失败、提交后工作区仍脏、门禁或电池未过、changelog 渲染失败、push 失败） |
+| 2     | 前置条件未满足（不在 main、落后上游、fixed 组半升级、非交互缺 flag、未知 `--skip-gates` id）                                  |
+| 128+N | 信号中断（POSIX 130/143；Windows 上表现为 1）                                                                                 |
 
 ## 断点续跑
 
 判定只看**可观测事实**（git / 工作区 / ledger / 远端 Release），不靠本机记忆：
 
-| 停在哪 | 重跑会做什么 |
-|--------|--------------|
-| 意图已生成、未消费 | 直接进 bump 确认（意图正文里的 hash 是幂等键，不会重复生成） |
-| 版本已 bump、changelog 没写完 | 幂等补写缺的那些包 |
-| 版本已 bump、未提交 | 跳到总览确认 —— **不会**再 bump 一次 |
-| 已提交、未打 tag / 未 push | 只补打 tag、只补 push |
-| 一切都已发布 | 打印 `done` 与原因，退出 0 |
+| 停在哪                        | 重跑会做什么                                                 |
+| ----------------------------- | ------------------------------------------------------------ |
+| 意图已生成、未消费            | 直接进 bump 确认（意图正文里的 hash 是幂等键，不会重复生成） |
+| 版本已 bump、changelog 没写完 | 幂等补写缺的那些包                                           |
+| 版本已 bump、未提交           | 跳到总览确认 —— **不会**再 bump 一次                         |
+| 已提交、未打 tag / 未 push    | 只补打 tag、只补 push                                        |
+| 一切都已发布                  | 打印 `done` 与原因，退出 0                                   |
 
 - `.changeset/.release-state.json`（gitignored）是**写前日志**：只让原因显示得更准，丢了也能正确接上。
 - Ctrl+C / SIGTERM 有信号钩子：**先确认子进程树真的死了**，再按事实重算下一步、打印「停在哪、重跑怎么接」，
@@ -277,13 +277,13 @@ pnpm release
 
 ### 需要人工介入的状态
 
-| 现象 | 含义与处置 |
-|------|-----------|
-| `工作区不是可发版状态：fixed 组没对齐` | 上次消费被中断留下半升级状态。`git checkout -- .` 还原后重跑 |
-| `已 bump 但还剩 N 个未消费意图` | 刻意不自动选「删」还是「重来」：在已 bump 的版本上再 bump 一档会打出错版本号的 tag。看一眼再决定 |
-| `标签 vX.Y.Z 已存在，但它指向 …，而 HEAD 是 …` | 推它等于把别人的 commit 发布成这个版本。先查清是谁打的；确认重打：`git tag -d vX.Y.Z` |
-| `拒绝打标：HEAD 上的 apps/admin 版本是 …` | release commit 没落到 HEAD（提交被钩子拒绝 / 跳过）。先查清再重跑 |
-| `changelog 渲染失败` | **在打标之前中止**（放过去那一版的 changelog 就永远补不回来）。常见原因：`pnpm install` 没装全、`cliff.toml` 被改坏、GitHub API 不可达 |
+| 现象                                           | 含义与处置                                                                                                                             |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `工作区不是可发版状态：fixed 组没对齐`         | 上次消费被中断留下半升级状态。`git checkout -- .` 还原后重跑                                                                           |
+| `已 bump 但还剩 N 个未消费意图`                | 刻意不自动选「删」还是「重来」：在已 bump 的版本上再 bump 一档会打出错版本号的 tag。看一眼再决定                                       |
+| `标签 vX.Y.Z 已存在，但它指向 …，而 HEAD 是 …` | 推它等于把别人的 commit 发布成这个版本。先查清是谁打的；确认重打：`git tag -d vX.Y.Z`                                                  |
+| `拒绝打标：HEAD 上的 apps/admin 版本是 …`      | release commit 没落到 HEAD（提交被钩子拒绝 / 跳过）。先查清再重跑                                                                      |
+| `changelog 渲染失败`                           | **在打标之前中止**（放过去那一版的 changelog 就永远补不回来）。常见原因：`pnpm install` 没装全、`cliff.toml` 被改坏、GitHub API 不可达 |
 
 ## GitHub 集成
 
@@ -306,6 +306,7 @@ pnpm release
 ```
 
 「从环境变量读 GitHub token」只有一处口径：`tooling/scripts/src/lib/github.ts` 的 `tokenFromEnv`，发版编排与 `pnpm walnut docs:version` 共用。
+
 - 有 token：条目形如 `- [#12](…/pull/12) [`1a82770`](…/commit/1a82770…) by @user **admin** 支持记住登录状态`
 - 无 token：Step 0 打一次明确警告，条目降级为 commit 链接 + 主题
 - 要「缺 token 就硬失败」：`--require-github-meta`
@@ -319,14 +320,14 @@ pnpm release --status      # 公开仓无需 token 即可查询远端 Release
 
 ## 关键文件
 
-| 文件 | 作用 |
-|------|------|
-| [`pnpm-workspace.yaml`](https://github.com/walnut-admin/walnut-admin/blob/main/pnpm-workspace.yaml) | `versioning` 段 = 版本策略唯一真源 |
-| [`.changeset/`](https://github.com/walnut-admin/walnut-admin/tree/main/.changeset) | 意图（`*.md`）、消费台账（`ledger.yaml`）、写前日志（gitignored） |
-| [`cliff.toml`](https://github.com/walnut-admin/walnut-admin/blob/main/cliff.toml) | changelog 渲染规则 |
-| [`lefthook.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/lefthook.yml) | git 钩子唯一真源 |
-| `tooling/release/src/release/` | 发版编排（模块地图见该包的 README） |
-| [`.github/workflows/release.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/.github/workflows/release.yml) | tag 推送 → 镜像 → GitHub Release → 部署 |
+| 文件                                                                                                                    | 作用                                                              |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [`pnpm-workspace.yaml`](https://github.com/walnut-admin/walnut-admin/blob/main/pnpm-workspace.yaml)                     | `versioning` 段 = 版本策略唯一真源                                |
+| [`.changeset/`](https://github.com/walnut-admin/walnut-admin/tree/main/.changeset)                                      | 意图（`*.md`）、消费台账（`ledger.yaml`）、写前日志（gitignored） |
+| [`cliff.toml`](https://github.com/walnut-admin/walnut-admin/blob/main/cliff.toml)                                       | changelog 渲染规则                                                |
+| [`lefthook.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/lefthook.yml)                                   | git 钩子唯一真源                                                  |
+| `tooling/release/src/release/`                                                                                          | 发版编排（模块地图见该包的 README）                               |
+| [`.github/workflows/release.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/.github/workflows/release.yml) | tag 推送 → 镜像 → GitHub Release → 部署                           |
 
 > ⚠️ 这一表原本写的是相对路径（`../../../../../cliff.toml` 之类）——**层级数错了**，而且这些是
 > **仓库文件、不是站点页面**，站点上也渲染不出来。2026-09-23 打开 VitePress 内置死链校验时被抓出来，

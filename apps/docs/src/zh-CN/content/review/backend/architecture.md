@@ -12,22 +12,22 @@
 
 imports 顺序即装配顺序（ADR 0022 Decision 4「app 保留件清单」第 1 条）：
 
-| 序 | imports | 作用 |
-|----|---------|------|
-| 1 | `AppMiddlewareModule` | 18 个中间件按序 forRoutes('*')（`middleware/middleware.module.ts:20-58`：Favicon→I18n→Id→Version→Timezone→Language→Ip→UserAgent→BlacklistPath→XSS→CSP→Session→CookieParser→Fingerprint→Cors→Compression→Helmet→ResponseTime→Logger） |
-| 2 | `WalnutConfigModule` | libs/config（env 唯一注册口） |
-| 3 | `AppALSRequestModule` | libs/als（请求上下文 + requestId 日志 ALS，@Global）—— 2026-11 两套 ALS 已合一（D13②），现随 `SharedModule` 进图、组合根不再单装（见 `apps/server/apps/api/src/app/app.module.ts:40-41`） |
-| 4 | `AppI18nModule` | nestjs-i18n 装配（`i18n/i18n.module.ts:14-33`） |
-| 5 | `WalnutModule` | libs/db（TypeORM PG 连接 + tx 基座） |
-| 6 | `AppScheduleModule` | cron 归属条件装配：`WORKER_STANDALONE==='true'` 时不注册 `ScheduleModule.forRoot()`（`app/schedule.composition.ts:24-26,50-52`） |
-| 7 | `AppTechModule` | 技术设施组合（cache/redis/cookie/crypto/event/health/lock/queue/sse/task/throttler）+ 第 12 位 Throttler APP_GUARD（`tech.module.ts:30-37`） |
-| 8 | `SocketModule` | @Global；首个 import `AppMonitorUserHttpModule`（交错点 1，`socket.module.ts:15`） |
-| 9 | `AuthModule` | `SysAuthModule`（lib 数据面）+ `AuthHttpModule`（9 controller + 6 passport mixin guard） |
-| 10 | `SecurityModule` | `SysSecurityModule` + 4 controller（rsa→sign→cap→sensitive） |
-| 11 | `AppAppModule` | lib `AppDemoModule` → app `SysDeletedHttpModule` → `AppErrorModule` → `AppMonitorModule` → settings/key/logger（交错点 2，`modules/app/app.module.ts:19-30`） |
-| 12 | `SystemModule` | DataScopePolicy(@Global) → `SysSystemModule` + `SysSystemHttpModule`（12 controller）→ `SysIdentityModule` + `SysIdentityHttpModule`（9 controller） |
-| 13 | `SharedModule` | 聚合根：token→ali→area→ALS→BLPath→ip→mask（`shared.module.ts:18`） |
-| 14 | `AppBootstrapTaskModule` | 条件展开：`...(isWorkerStandalone() ? [] : [...])`（`app.module.ts:62`），放末尾以不扰动路由注册顺序 |
+| 序  | imports                  | 作用                                                                                                                                                                                                                                 |
+| --- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `AppMiddlewareModule`    | 18 个中间件按序 forRoutes('*')（`middleware/middleware.module.ts:20-58`：Favicon→I18n→Id→Version→Timezone→Language→Ip→UserAgent→BlacklistPath→XSS→CSP→Session→CookieParser→Fingerprint→Cors→Compression→Helmet→ResponseTime→Logger） |
+| 2   | `WalnutConfigModule`     | libs/config（env 唯一注册口）                                                                                                                                                                                                        |
+| 3   | `AppALSRequestModule`    | libs/als（请求上下文 + requestId 日志 ALS，@Global）—— 2026-11 两套 ALS 已合一（D13②），现随 `SharedModule` 进图、组合根不再单装（见 `apps/server/apps/api/src/app/app.module.ts:40-41`）                                            |
+| 4   | `AppI18nModule`          | nestjs-i18n 装配（`i18n/i18n.module.ts:14-33`）                                                                                                                                                                                      |
+| 5   | `WalnutModule`           | libs/db（TypeORM PG 连接 + tx 基座）                                                                                                                                                                                                 |
+| 6   | `AppScheduleModule`      | cron 归属条件装配：`WORKER_STANDALONE==='true'` 时不注册 `ScheduleModule.forRoot()`（`app/schedule.composition.ts:24-26,50-52`）                                                                                                     |
+| 7   | `AppTechModule`          | 技术设施组合（cache/redis/cookie/crypto/event/health/lock/queue/sse/task/throttler）+ 第 12 位 Throttler APP_GUARD（`tech.module.ts:30-37`）                                                                                         |
+| 8   | `SocketModule`           | @Global；首个 import `AppMonitorUserHttpModule`（交错点 1，`socket.module.ts:15`）                                                                                                                                                   |
+| 9   | `AuthModule`             | `SysAuthModule`（lib 数据面）+ `AuthHttpModule`（9 controller + 6 passport mixin guard）                                                                                                                                             |
+| 10  | `SecurityModule`         | `SysSecurityModule` + 4 controller（rsa→sign→cap→sensitive）                                                                                                                                                                         |
+| 11  | `AppAppModule`           | lib `AppDemoModule` → app `SysDeletedHttpModule` → `AppErrorModule` → `AppMonitorModule` → settings/key/logger（交错点 2，`modules/app/app.module.ts:19-30`）                                                                        |
+| 12  | `SystemModule`           | DataScopePolicy(@Global) → `SysSystemModule` + `SysSystemHttpModule`（12 controller）→ `SysIdentityModule` + `SysIdentityHttpModule`（9 controller）                                                                                 |
+| 13  | `SharedModule`           | 聚合根：token→ali→area→ALS→BLPath→ip→mask（`shared.module.ts:18`）                                                                                                                                                                   |
+| 14  | `AppBootstrapTaskModule` | 条件展开：`...(isWorkerStandalone() ? [] : [...])`（`app.module.ts:62`），放末尾以不扰动路由注册顺序                                                                                                                                 |
 
 全局 providers：11 个 APP_GUARD + 2 个 APP_INTERCEPTOR（`app.module.ts:65-138`），顺序 = AGENTS.md 的 1-11 位；第 12 位 Throttler 在 `tech.module.ts:34-37`。顺序成立依赖「根模块自身 providers 先于 imports 子树注册」的 Nest 初始化序（`AppTechModule` 在 imports 第 7 位但其 APP_GUARD 仍排最后）。
 
@@ -107,17 +107,17 @@ flowchart TB
 
 ### 1.4 分层表格（六层 ↔ 磁盘 lib 全集）
 
-| 层（eslint.config.ts:9-18） | lib（磁盘核实） | 数量 | 出边约束（banned） |
-|----|----|----|----|
-| infra | config, const, context, db, decorators, pipes, types, utils | 8 | 技术+领域+顶层 |
-| infra-exceptions | exceptions | 1 | 同 infra，唯一放行 → blpath |
-| tech | als, blpath, cookie, crypto, lock, queue, sse, cache, throttle, mailer, sms, rsa, ip, repository, list, crud, scope-resolver, token | 18 | 领域+顶层 |
-| identity | identity | 1 | system/auth/security + 顶层 |
-| system | system | 1 | auth/security + 顶层 |
-| auth | auth | 1 | security + 顶层 |
-| security | security | 1 | 顶层（guards/app-domain） |
-| guards | guards | 1 | app-domain |
-| app-domain | app-domain | 1 | 无 |
+| 层（eslint.config.ts:9-18） | lib（磁盘核实）                                                                                                                     | 数量 | 出边约束（banned）          |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---- | --------------------------- |
+| infra                       | config, const, context, db, decorators, pipes, types, utils                                                                         | 8    | 技术+领域+顶层              |
+| infra-exceptions            | exceptions                                                                                                                          | 1    | 同 infra，唯一放行 → blpath |
+| tech                        | als, blpath, cookie, crypto, lock, queue, sse, cache, throttle, mailer, sms, rsa, ip, repository, list, crud, scope-resolver, token | 18   | 领域+顶层                   |
+| identity                    | identity                                                                                                                            | 1    | system/auth/security + 顶层 |
+| system                      | system                                                                                                                              | 1    | auth/security + 顶层        |
+| auth                        | auth                                                                                                                                | 1    | security + 顶层             |
+| security                    | security                                                                                                                            | 1    | 顶层（guards/app-domain）   |
+| guards                      | guards                                                                                                                              | 1    | app-domain                  |
+| app-domain                  | app-domain                                                                                                                          | 1    | 无                          |
 
 app 侧 23 个 Nest module（22 组合根/装配 + worker 1 个 = 全仓 133，与任务口径一致）；controller 47 = app 38 + libs 9，与 ADR 0022 Decision 4「38 个留 app、app-domain 9 个进 lib」**逐字吻合**。
 
@@ -131,12 +131,12 @@ app 侧 23 个 Nest module（22 组合根/装配 + worker 1 个 = 全仓 133，�
 
 ### 2.2 漂移门禁实际守住什么、漏什么
 
-| 门禁 | 守住的 | 盲区（本次核实） |
-|------|--------|------|
-| `lib-registration.drift.spec.ts` | 五处注册面与磁盘全等；lib 漏注册（SWC filenames 漏→运行时解析失败） | application 侧（api/cli/worker）只查形状，不参与 lib 对账（by design，`:611-631`）；configs 里**非 paths/filenames** 的其他键（如 tsConfigPath 指向错误 lib 的 lib 侧 tsconfig 内容）不查内容只查指针 |
-| `dto-entity.drift.spec.ts` | DTOBase↔Entity 字段形状、menu 口径快照、枚举三方（DTO↔const↔CHECK）、恢复注册表对账 | 完备性扫描只认 `.dto.ts` 文件 + 类名 `DTOBase` 后缀（`:273-285,296-321`）—— 基座类写进非 .dto.ts 文件或换后缀命名即逃出「注册完备」对账（ARCH-11）；wire 层 Safe/Request DTO 不在对账面（有意，只钉基座） |
-| `eslint-data-scope-entities.drift.spec.ts` | nest.ts `direct-repository` 正则实体名 ↔ `WALNUT_DATA_SCOPE_ENTITIES` 注册表恒等（文本级单向） | 只对账该一条规则；基类绕行的其他面（如 em.getRepository 未注册实体）本就不在拦截面 |
-| `route-catalog.drift.spec.ts`（补充：除任务点名的 3 个外还有这一个） | controller 字面量路由 ↔ contract/routes.ts 前缀/覆盖/反孤儿/分组域名 | 复合装饰器（WalnutCrudDecorators 生成）的方法路由不进字面量扫描，靠前缀常量兜底（`:718-727`，有自测） |
+| 门禁                                                                 | 守住的                                                                                         | 盲区（本次核实）                                                                                                                                                                                          |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lib-registration.drift.spec.ts`                                     | 五处注册面与磁盘全等；lib 漏注册（SWC filenames 漏→运行时解析失败）                            | application 侧（api/cli/worker）只查形状，不参与 lib 对账（by design，`:611-631`）；configs 里**非 paths/filenames** 的其他键（如 tsConfigPath 指向错误 lib 的 lib 侧 tsconfig 内容）不查内容只查指针     |
+| `dto-entity.drift.spec.ts`                                           | DTOBase↔Entity 字段形状、menu 口径快照、枚举三方（DTO↔const↔CHECK）、恢复注册表对账            | 完备性扫描只认 `.dto.ts` 文件 + 类名 `DTOBase` 后缀（`:273-285,296-321`）—— 基座类写进非 .dto.ts 文件或换后缀命名即逃出「注册完备」对账（ARCH-11）；wire 层 Safe/Request DTO 不在对账面（有意，只钉基座） |
+| `eslint-data-scope-entities.drift.spec.ts`                           | nest.ts `direct-repository` 正则实体名 ↔ `WALNUT_DATA_SCOPE_ENTITIES` 注册表恒等（文本级单向） | 只对账该一条规则；基类绕行的其他面（如 em.getRepository 未注册实体）本就不在拦截面                                                                                                                        |
+| `route-catalog.drift.spec.ts`（补充：除任务点名的 3 个外还有这一个） | controller 字面量路由 ↔ contract/routes.ts 前缀/覆盖/反孤儿/分组域名                           | 复合装饰器（WalnutCrudDecorators 生成）的方法路由不进字面量扫描，靠前缀常量兜底（`:718-727`，有自测）                                                                                                     |
 
 ### 2.3 各盲区逐项验证结果
 
@@ -155,27 +155,27 @@ app 侧 23 个 Nest module（22 组合根/装配 + worker 1 个 = 全仓 133，�
 ### 3.1 跨域 import 密度表（全量 import 语句扫描；列 = 被引方）
 
 | 源 ↓ 被引 → | identity | system | auth | security | guards | app-domain | 装配内核(5) | 技术设施(14) | 基建 |
-|------|----|----|----|----|----|----|----|----|----|
-| app-domain | 9 | 7 | 3 | 0 | **10** | — | 31 | 12 | 73 |
-| guards | 1 | 4 | 1 | **10** | — | — | 5 | 30 | 63 |
-| security | 5 | 3 | 4 | — | — | — | 1 | 24 | 18 |
-| auth | **27** | 5 | — | — | — | — | 6 | 34 | 50 |
-| system | **26** | — | — | — | — | — | 28 | 16 | 155 |
-| identity | — | — | — | — | — | — | 12 | 15 | 62 |
-| 装配内核(5) | — | — | — | — | — | — | 8（同层） | 12 | 22 |
+| ----------- | -------- | ------ | ---- | -------- | ------ | ---------- | ----------- | ------------ | ---- |
+| app-domain  | 9        | 7      | 3    | 0        | **10** | —          | 31          | 12           | 73   |
+| guards      | 1        | 4      | 1    | **10**   | —      | —          | 5           | 30           | 63   |
+| security    | 5        | 3      | 4    | —        | —      | —          | 1           | 24           | 18   |
+| auth        | **27**   | 5      | —    | —        | —      | —          | 6           | 34           | 50   |
+| system      | **26**   | —      | —    | —        | —      | —          | 28          | 16           | 155  |
+| identity    | —        | —      | —    | —        | —      | —          | 12          | 15           | 62   |
+| 装配内核(5) | —        | —      | —    | —        | —      | —          | 8（同层）   | 12           | 22   |
 
 全部边向下合法（无一条 rank(target) < rank(source) 的上引；exceptions→blpath 为登记例外）。密度特征：`system→identity 26` 与 `auth→identity 27` 证明 identity 内核定位成立（被两域共同消费）；`guards→security 10` 集中在 risk/sensitive/sign/cap guard 对 security 服务的装配依赖，方向正确。
 
 ### 3.2 barrel export 面
 
-| lib | 形态 | 规模 |
-|-----|------|------|
-| auth | **61 个 export ***（90 行 barrel） | 全量倒出 module/service/dto/strategy |
-| guards | 31 个 export *（52 行） | decorator/guard/interceptor 全量 |
-| security | 25 个 export *（41 行） | cap/risk/sensitive/sign 全量 |
-| identity / system / exceptions | 13 / 15 / 12 个 export * | 按子域目录全量 |
-| app-domain | 7 个 export *（demo/error/key/logger/monitor/setting/shared） | 按域聚合 |
-| 其余 26 个 lib | 2-23 个具名 export，无 export * | 收敛 |
+| lib                            | 形态                                                          | 规模                                 |
+| ------------------------------ | ------------------------------------------------------------- | ------------------------------------ |
+| auth                           | **61 个 export ***（90 行 barrel）                            | 全量倒出 module/service/dto/strategy |
+| guards                         | 31 个 export *（52 行）                                       | decorator/guard/interceptor 全量     |
+| security                       | 25 个 export *（41 行）                                       | cap/risk/sensitive/sign 全量         |
+| identity / system / exceptions | 13 / 15 / 12 个 export *                                      | 按子域目录全量                       |
+| app-domain                     | 7 个 export *（demo/error/key/logger/monitor/setting/shared） | 按域聚合                             |
+| 其余 26 个 lib                 | 2-23 个具名 export，无 export *                               | 收敛                                 |
 
 ADR 0022:183-185 明确 lib barrel 的 `export *` 是内部消费口径、不受 ADR 0013 约束 —— 形态本身合规（ARCH-08 讨论代价）。
 
@@ -194,19 +194,19 @@ ADR 0022:183-185 明确 lib barrel 的 `export *` 是内部消费口径、不受
 
 19 个 `WALNUT_ADMIN_*` token 的声明/绑定全量核对（`provide:` 在 port 文件注释里的示例文本已剔除，实际绑定全部在 @Global 模块文件）：
 
-| token | 端口声明 | 绑定位置 | 判定 |
-|------|------|------|------|
-| IDENTITY_×7（USER_NOTIFIER/DEVICE_SERVICE/OTP_SERVICE/MFA_POST_VERIFICATION/SIGNOUT_SERVICE/MONITOR_REPOSITORY/DATA_SCOPE_INVALIDATOR） | libs/identity/src/identity.ports.ts | app monitor shared ×1、auth ×2、system ×3、app-domain ×1 | ✅ 均在实现所在层或更高 |
-| AUTH_RISK_SERVICE / AUTH_MONITOR_SERVICE | libs/auth/src/auth.ports.ts | security/risk ×1、app monitor shared ×1 | ✅ |
-| SYSTEM_FAILED_LOGIN_RISK_COLLECTOR / SYSTEM_MONITOR_ACTIVE_USER_READER | libs/system/src/system.ports.ts | security/risk、app-domain monitor repo | ✅ |
-| BLACKLIST_REPOSITORY | libs/ip/src/ip.ports.ts | app-domain setting repo | ✅（实现随 setting 域在 app-domain） |
-| DATA_SCOPE_POLICY | libs/repository/src/ports/data-scope.port.ts | **app** common/repository/data-scope.policy.module（实现依赖 app 实体注册表） | ✅ 符合「仅当实现依赖 app 专属能力时落 app」 |
-| ERROR_REPORTER | libs/exceptions/src/error-reporter.port.ts | app-domain/error | ✅ |
-| IP_LOCATION_RESOLVER | libs/crud/src/operate-log/operate-log.ports.ts | libs/ip | ✅（token 放需要它的 crud，实现方 ip 反向引 token——Decision 3「token 放进需要它的 lib」的字面执行，代价见 ARCH-01） |
-| KEY_STORE | libs/rsa/src/rsa.ports.ts | app-domain/key | ✅ |
-| OPERATE_LOG_WRITER | libs/crud/src/operate-log/operate-log.ports.ts | system/log-operate repo | ✅ |
-| SOFT_DELETE_STRATEGY | libs/repository/src/ports/soft-delete.port.ts | system/deleted repo | ✅ |
-| TOKEN_TTL | libs/cache/src/token-ttl.port.ts | libs/token | ✅ |
+| token                                                                                                                                   | 端口声明                                       | 绑定位置                                                                      | 判定                                                                                                                |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| IDENTITY_×7（USER_NOTIFIER/DEVICE_SERVICE/OTP_SERVICE/MFA_POST_VERIFICATION/SIGNOUT_SERVICE/MONITOR_REPOSITORY/DATA_SCOPE_INVALIDATOR） | libs/identity/src/identity.ports.ts            | app monitor shared ×1、auth ×2、system ×3、app-domain ×1                      | ✅ 均在实现所在层或更高                                                                                             |
+| AUTH_RISK_SERVICE / AUTH_MONITOR_SERVICE                                                                                                | libs/auth/src/auth.ports.ts                    | security/risk ×1、app monitor shared ×1                                       | ✅                                                                                                                  |
+| SYSTEM_FAILED_LOGIN_RISK_COLLECTOR / SYSTEM_MONITOR_ACTIVE_USER_READER                                                                  | libs/system/src/system.ports.ts                | security/risk、app-domain monitor repo                                        | ✅                                                                                                                  |
+| BLACKLIST_REPOSITORY                                                                                                                    | libs/ip/src/ip.ports.ts                        | app-domain setting repo                                                       | ✅（实现随 setting 域在 app-domain）                                                                                |
+| DATA_SCOPE_POLICY                                                                                                                       | libs/repository/src/ports/data-scope.port.ts   | **app** common/repository/data-scope.policy.module（实现依赖 app 实体注册表） | ✅ 符合「仅当实现依赖 app 专属能力时落 app」                                                                        |
+| ERROR_REPORTER                                                                                                                          | libs/exceptions/src/error-reporter.port.ts     | app-domain/error                                                              | ✅                                                                                                                  |
+| IP_LOCATION_RESOLVER                                                                                                                    | libs/crud/src/operate-log/operate-log.ports.ts | libs/ip                                                                       | ✅（token 放需要它的 crud，实现方 ip 反向引 token——Decision 3「token 放进需要它的 lib」的字面执行，代价见 ARCH-01） |
+| KEY_STORE                                                                                                                               | libs/rsa/src/rsa.ports.ts                      | app-domain/key                                                                | ✅                                                                                                                  |
+| OPERATE_LOG_WRITER                                                                                                                      | libs/crud/src/operate-log/operate-log.ports.ts | system/log-operate repo                                                       | ✅                                                                                                                  |
+| SOFT_DELETE_STRATEGY                                                                                                                    | libs/repository/src/ports/soft-delete.port.ts  | system/deleted repo                                                           | ✅                                                                                                                  |
+| TOKEN_TTL                                                                                                                               | libs/cache/src/token-ttl.port.ts               | libs/token                                                                    | ✅                                                                                                                  |
 
 另有 2 个既有 token（`WALNUT_ADMIN_OTP_STRATEGY`、`WALNUT_ADMIN_PERMANENT_BLACKLIST_PATHS`）属 ADR 所说「此前已存在的端口」，不在 19 个之列，口径一致。
 
@@ -260,7 +260,7 @@ libs 中 `process.env` 直读仅存在于：`libs/config/src/modules/*`（config
 
 ### ARCH-05（P3）lib 数据面出现第 4 形态：裸 `*.service.ts` 直持 DataSource 做数据访问，与「三种 Repository 模式」口径漂移
 
-- **证据**：`libs/identity/src/user_preference/services/user_preference.service.ts:17-44`（头注释自述「本模块无独立仓库，服务即数据面……服务直持 DataSource 即承接」，实现 `getRepository` + QueryBuilder upsert）；`libs/system/src/device/device.service.ts`（`em.getRepository(SysDeviceEntity)`）；对照 AGENTS.md「三种 Repository 模式」（仅 basic.repository / repo/*.repo.service / shared/*.shared.service 三形态）。
+- **证据**：`libs/identity/src/user_preference/services/user_preference.service.ts:17-44`（头注释自述「本模块无独立仓库，服务即数据面……服务直持 DataSource 即承接」，实现 `getRepository` + QueryBuilder upsert）；`libs/system/src/device/device.service.ts`（`em.getRepository(SysDeviceEntity)`）；对照 AGENTS.md「三种 Repository 模式」（仅 basic.repository / repo/_.repo.service / shared/_.shared.service 三形态）。
 - **问题**：B1/B7b 迁移定案的「原先无 repo 的模块随迁移补数据面」以注释形式记录在案，但常驻指引（AGENTS 三种模式表、architecture.md 模块骨架）未登记该形态——评审者按文档走会把它当违例，或反过来误以为 service 可自由持 DataSource。
 - **影响**：约定与现实的判据文档不一致，硬规矩（service 不触数据层）的边界模糊。
 - **修复建议**：在 AGENTS.md 三种模式表补一行「模块内数据面 service（历史迁移形态，须头注释声明）」，或反向把这些模块补齐 basic.repository。取舍见待裁决。

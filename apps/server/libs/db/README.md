@@ -4,33 +4,33 @@ PostgreSQL (TypeORM) database module for the application. Provides the PG connec
 
 ## Exports
 
-| Export | Type | Description |
-|--------|------|-------------|
-| `WalnutModule` | NestJS Module | DB assembly module (imports `WalnutPGModule`; Phase 5a 起 PG 单引擎) |
-| `WalnutPGModule` | NestJS Module | Configures TypeORM for the PG datasource (`autoLoadEntities`) |
-| `WalnutPGConnectionName` | `string` | PG connection name constant: `'WalnutPGConnection'` |
-| `WalnutModelName` | `const` object | 24 model name constants used as the soft-delete snapshot `modelName` routing key (e.g., `SYS_USER: 'SysUser'`) |
-| `WalnutVirtualName` | `const` object | 6 virtual populate wire-key constants (e.g., `USER: 'user'`, `ROLES_LIST: 'roles_list'`) |
-| `WalnutTx()` | Method decorator | Applies `WalnutTxInterceptor` — starts the PG transaction (QueryRunner) and commits/rolls it back around the handler |
-| `WalnutTxSession` | Param decorator | Extracts `request.txContext` (`WalnutTxContext`) as a controller method parameter |
-| `WalnutTxContext` | Interface | `{ em: EntityManager }` — the in-transaction EntityManager all data paths must use |
-| `WalnutTxInterceptor` | Interceptor | Starts a PG transaction via `createQueryRunner()`, commits on success, rolls back on error, then runs post-commit hooks from `DBTransactionHooksStore` |
-| `registerAfterCommitHook(hook)` | Function | Registers a post-commit hook (strict — throws if no transaction context) |
-| `runAfterCommit(hook)` | Function | Registers a post-commit hook (lenient — runs inline if no transaction) |
+| Export                          | Type             | Description                                                                                                                                            |
+| ------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `WalnutModule`                  | NestJS Module    | DB assembly module (imports `WalnutPGModule`; Phase 5a 起 PG 单引擎)                                                                                   |
+| `WalnutPGModule`                | NestJS Module    | Configures TypeORM for the PG datasource (`autoLoadEntities`)                                                                                          |
+| `WalnutPGConnectionName`        | `string`         | PG connection name constant: `'WalnutPGConnection'`                                                                                                    |
+| `WalnutModelName`               | `const` object   | 24 model name constants used as the soft-delete snapshot `modelName` routing key (e.g., `SYS_USER: 'SysUser'`)                                         |
+| `WalnutVirtualName`             | `const` object   | 6 virtual populate wire-key constants (e.g., `USER: 'user'`, `ROLES_LIST: 'roles_list'`)                                                               |
+| `WalnutTx()`                    | Method decorator | Applies `WalnutTxInterceptor` — starts the PG transaction (QueryRunner) and commits/rolls it back around the handler                                   |
+| `WalnutTxSession`               | Param decorator  | Extracts `request.txContext` (`WalnutTxContext`) as a controller method parameter                                                                      |
+| `WalnutTxContext`               | Interface        | `{ em: EntityManager }` — the in-transaction EntityManager all data paths must use                                                                     |
+| `WalnutTxInterceptor`           | Interceptor      | Starts a PG transaction via `createQueryRunner()`, commits on success, rolls back on error, then runs post-commit hooks from `DBTransactionHooksStore` |
+| `registerAfterCommitHook(hook)` | Function         | Registers a post-commit hook (strict — throws if no transaction context)                                                                               |
+| `runAfterCommit(hook)`          | Function         | Registers a post-commit hook (lenient — runs inline if no transaction)                                                                                 |
 
 ## Key Files
 
-| File | Purpose |
-|------|---------|
-| `src/db.module.ts` | `WalnutModule` — DB assembly (only `WalnutPGModule` since Phase 5a) |
-| `src/pg.module.ts` | `WalnutPGModule` — TypeORM root datasource configuration via `WalnutPGConfigService` |
-| `src/pg.service.ts` | `WalnutPGConfigService` implementing `TypeOrmOptionsFactory` (reads the `DATABASE_PG_*` env group) |
-| `src/pg.const.ts` | `WalnutPGConnectionName` |
-| `src/db.const.ts` | `WalnutModelName` (24 model names) and `WalnutVirtualName` (6 virtual populate keys) |
-| `src/db.decorator.ts` | `@WalnutTx()` composite method decorator and `@WalnutTxSession()` param decorator |
-| `src/tx.interceptor.ts` | `WalnutTxInterceptor` — QueryRunner-based PG transaction, commit/rollback + post-commit hooks |
-| `src/tx-context.ts` | `WalnutTxContext` (`{ em }`), mounted on `request.txContext` |
-| `src/db.hook.ts` | `DBTransactionHooksStore` (AsyncLocalStorage). `registerAfterCommitHook()` for strict usage (must have a transaction), `runAfterCommit()` for lenient usage (runs inline if no transaction context). |
+| File                    | Purpose                                                                                                                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/db.module.ts`      | `WalnutModule` — DB assembly (only `WalnutPGModule` since Phase 5a)                                                                                                                                  |
+| `src/pg.module.ts`      | `WalnutPGModule` — TypeORM root datasource configuration via `WalnutPGConfigService`                                                                                                                 |
+| `src/pg.service.ts`     | `WalnutPGConfigService` implementing `TypeOrmOptionsFactory` (reads the `DATABASE_PG_*` env group)                                                                                                   |
+| `src/pg.const.ts`       | `WalnutPGConnectionName`                                                                                                                                                                             |
+| `src/db.const.ts`       | `WalnutModelName` (24 model names) and `WalnutVirtualName` (6 virtual populate keys)                                                                                                                 |
+| `src/db.decorator.ts`   | `@WalnutTx()` composite method decorator and `@WalnutTxSession()` param decorator                                                                                                                    |
+| `src/tx.interceptor.ts` | `WalnutTxInterceptor` — QueryRunner-based PG transaction, commit/rollback + post-commit hooks                                                                                                        |
+| `src/tx-context.ts`     | `WalnutTxContext` (`{ em }`), mounted on `request.txContext`                                                                                                                                         |
+| `src/db.hook.ts`        | `DBTransactionHooksStore` (AsyncLocalStorage). `registerAfterCommitHook()` for strict usage (must have a transaction), `runAfterCommit()` for lenient usage (runs inline if no transaction context). |
 
 ## Usage
 

@@ -25,6 +25,7 @@
 AI 输出 `{"type":"xxx","category":"card", ...payload}` → 前端渲染对应组件。
 
 **扩展方式：**
+
 1. `types/business.d.ts` 在 `CardPayloadMap` 加一行
 2. `config/business/componentRegistry.ts` 在 `CARD_COMPONENT_MAP` 注册组件
 3. `prompts/business/system.ts` 加对应的 prompt 段
@@ -34,6 +35,7 @@ AI 输出 `{"type":"xxx","category":"card", ...payload}` → 前端渲染对应�
 AI 输出 `{"type":"xxx","category":"action", ...payload}` → `useActionWatcher` 检测到 → 查 `ACTION_HANDLER_MAP` 执行 → 自动清除 `businessContent`。
 
 **扩展方式：**
+
 1. `types/business.d.ts` 在 `ActionPayloadMap` 加一行
 2. `config/business/actionRegistry.ts` 在 `ACTION_HANDLER_MAP` 注册 handler
 3. `prompts/business/system.ts` 加对应的 prompt 段
@@ -89,14 +91,14 @@ AI 输出 `{"type":"xxx","category":"action", ...payload}` → `useActionWatcher
 
 ## 严禁修改的文件
 
-| 区域 | 原因 |
-|------|------|
-| `components/core/`、`message/`、`chat/`、`header/`、`ui/` | 通用壳层，不感知业务 |
-| `store/useChatSend.ts` | 通过 `getBusinessSummary` 统一处理历史序列化 |
-| `store/useStreamManager.ts` | 通过 `parseBusinessContent` → `businessContent` 统一写入 |
-| `store/useConversationStore.ts` | 通过 `patchLastAssistantMessage(Partial<IAIMessage>)` 通用接口 |
-| `utils/parser/index.ts` | 纯 JSON 工具，不含业务逻辑 |
-| `composables/business/index.ts` | `useActionWatcher` — 通用 Action 调度，不区分具体 type |
+| 区域                                                      | 原因                                                           |
+| --------------------------------------------------------- | -------------------------------------------------------------- |
+| `components/core/`、`message/`、`chat/`、`header/`、`ui/` | 通用壳层，不感知业务                                           |
+| `store/useChatSend.ts`                                    | 通过 `getBusinessSummary` 统一处理历史序列化                   |
+| `store/useStreamManager.ts`                               | 通过 `parseBusinessContent` → `businessContent` 统一写入       |
+| `store/useConversationStore.ts`                           | 通过 `patchLastAssistantMessage(Partial<IAIMessage>)` 通用接口 |
+| `utils/parser/index.ts`                                   | 纯 JSON 工具，不含业务逻辑                                     |
+| `composables/business/index.ts`                           | `useActionWatcher` — 通用 Action 调度，不区分具体 type         |
 
 ---
 

@@ -23,7 +23,7 @@ packages:
   - 'apps/*'
   - 'packages/platform-any/*'
   - 'packages/platform-web/*'
-  - 'packages/generated/*'   # 生成物包（api-types），2026-11 批次 4 · D9 起
+  - 'packages/generated/*' # 生成物包（api-types），2026-11 批次 4 · D9 起
   - 'tooling/*'
 ```
 
@@ -34,10 +34,9 @@ packages:
 ```yaml
 versioning:
   changelog:
-    storage: registry        # changelog 由 git-cliff 逐包写，pnpm 不落文件
-  fixed:                     # 单一组：全部有 version 的 workspace 包永远同版本
-    -
-      - '@walnut/admin'
+    storage: registry # changelog 由 git-cliff 逐包写，pnpm 不落文件
+  fixed: # 单一组：全部有 version 的 workspace 包永远同版本
+    - - '@walnut/admin'
       # … 其余全部（apps + platform-any + platform-web + generated + tooling）
 ```
 
@@ -108,13 +107,13 @@ publicHoistPattern:
 
 把匹配的包从 `node_modules/.pnpm/` 提升到根 `node_modules/`，使它们能从依赖树的任意位置解析到——这是 `hoist: false` 下唯一的放行通道，只用于确有必要的例外。
 
-| 模式 | 提升的包 | 原因 |
-|------|---------|------|
-| `@types/sortablejs` | `@types/sortablejs` | 见下 |
-| `@typescript-eslint/types` | `@typescript-eslint/types` | `@unocss/eslint-plugin` 的产物 import 它但未声明 |
-| `@chevrotain/regexp-to-ast` | `@chevrotain/regexp-to-ast` | `langium` 源码 import 了未声明的包（仅经 chevrotain 传递） |
-| `vscode-jsonrpc` · `vscode-languageserver-protocol` · `vscode-languageserver-types` | 同左（3 条） | 同上，`langium` 经 `vscode-languageserver` 传递 |
-| `vue` | `vue` | `vue-command-palette` 产物 import `'vue'`，其 `package.json` 既无 dependencies 也无 peer |
+| 模式                                                                                | 提升的包                    | 原因                                                                                     |
+| ----------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
+| `@types/sortablejs`                                                                 | `@types/sortablejs`         | 见下                                                                                     |
+| `@typescript-eslint/types`                                                          | `@typescript-eslint/types`  | `@unocss/eslint-plugin` 的产物 import 它但未声明                                         |
+| `@chevrotain/regexp-to-ast`                                                         | `@chevrotain/regexp-to-ast` | `langium` 源码 import 了未声明的包（仅经 chevrotain 传递）                               |
+| `vscode-jsonrpc` · `vscode-languageserver-protocol` · `vscode-languageserver-types` | 同左（3 条）                | 同上，`langium` 经 `vscode-languageserver` 传递                                          |
+| `vue`                                                                               | `vue`                       | `vue-command-palette` 产物 import `'vue'`，其 `package.json` 既无 dependencies 也无 peer |
 
 **用精确包名而不是 glob**：每一条都是第三方包自身的缺陷（knip 对本仓自有源码报 0 条未声明依赖），逐条实测得出，写精确名字才能让"为什么放行"可审计；glob 会顺手放行一堆无关包。
 
@@ -128,7 +127,7 @@ pnpm 10+ 默认禁止依赖执行 `postinstall` 等构建脚本（供应链防�
 strictDepBuilds: false
 allowBuilds:
   '@sentry/cli': true
-  lefthook: true          # 它的 postinstall 就是 `lefthook install`（装 git 钩子）
+  lefthook: true # 它的 postinstall 就是 `lefthook install`（装 git 钩子）
   # 以下全部显式 false
   '@alicloud/openapi-core': false
   '@compodoc/compodoc': false
@@ -174,11 +173,11 @@ trustPolicyExclude:
 blockExoticSubdeps: true
 ```
 
-| 设置 | 作用 |
-|------|------|
-| `minimumReleaseAge: 1440` | 新发布的版本需存放满 1440 分钟（1 天）才允许解析安装。恶意版本通常在数小时内被发现并下架，冷却期可避开这个窗口 |
-| `trustPolicy: no-downgrade` | 某包此前由可信发布者发布、现在只剩 provenance 或无可信证据时，拒绝安装 |
-| `blockExoticSubdeps: true` | 阻止**传递依赖**走 git 仓库、直连 tarball 等异源，只允许从 registry 解析 |
+| 设置                        | 作用                                                                                                           |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `minimumReleaseAge: 1440`   | 新发布的版本需存放满 1440 分钟（1 天）才允许解析安装。恶意版本通常在数小时内被发现并下架，冷却期可避开这个窗口 |
+| `trustPolicy: no-downgrade` | 某包此前由可信发布者发布、现在只剩 provenance 或无可信证据时，拒绝安装                                         |
+| `blockExoticSubdeps: true`  | 阻止**传递依赖**走 git 仓库、直连 tarball 等异源，只允许从 registry 解析                                       |
 
 `minimumReleaseAge` 显式写出是为了避免默认值变化时策略无声失效。
 

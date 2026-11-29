@@ -12,12 +12,12 @@
 
 ## 摘要
 
-| 类别 | 数量 | 说明 |
-|------|------|------|
-| 严重 | 1 | DeepSeek API Key 硬编码 |
-| 高 | 3 | 存储校验、i18n、userSelect 泄漏 |
-| 中 | 1 | 暗色模式适配 |
-| 低 | 1 | Props 规范偏离 |
+| 类别 | 数量 | 说明                            |
+| ---- | ---- | ------------------------------- |
+| 严重 | 1    | DeepSeek API Key 硬编码         |
+| 高   | 3    | 存储校验、i18n、userSelect 泄漏 |
+| 中   | 1    | 暗色模式适配                    |
+| 低   | 1    | Props 规范偏离                  |
 
 ## 严重
 
@@ -51,9 +51,8 @@ API Key 明文硬编码已提交到 Git 仓库。任何有仓库访问权限的�
 ```typescript
 return data.flatMap((item) => {
   const c = item as Record<string, unknown>
-  if (!Array.isArray(c.messages))
-    return []
-  const messages = (c.messages as Array<Record<string, unknown>>).map(m => ({
+  if (!Array.isArray(c.messages)) return []
+  const messages = (c.messages as Array<Record<string, unknown>>).map((m) => ({
     ...m,
     timestamp: new Date(m.timestamp as string),
   })) as IAIMessage[]
@@ -64,6 +63,7 @@ return data.flatMap((item) => {
 对 `localStorage` 读取的 JSON 大量使用 `as` 强制类型断言，无字段级别校验。若存储数据被意外损坏、手动修改、或旧版本格式残留，会导致运行时类型不一致（如 `timestamp` 为 `undefined` → `new Date(undefined)` → `Invalid Date`）。
 
 **建议**: 增加字段守卫：
+
 - `messages` 为数组且每个元素有 `id`（string）、`role`（'user' | 'assistant'）、`content`（string）
 - `timestamp` 为合法 ISO 字符串或时间戳
 - 非法条目过滤丢弃，不静默通过
@@ -76,17 +76,17 @@ return data.flatMap((item) => {
 
 **AI 壳层主要分布**：
 
-| 文件 | 硬编码字符串示例 |
-|------|--------------|
-| ChatInput.vue | "输入您的问题...", "发送", "停止", "深度思考" |
-| MessageToolbox.vue | "复制", "删除", "确定要删除此消息吗？" |
-| ThinkingSection.vue | "深度思考", "已深度思考", "思考过程" |
-| InterruptedSection.vue | "输出已中断" |
-| WelcomeMessage.vue | "你好，我是 ZhenFly AI 助手" |
-| HeaderLeft.vue | "在线", "ZhenFly AI" |
-| HeaderActions.vue | "新对话", "固定侧边栏", "切换面板模式" |
-| HistoryPopover.vue | "搜索对话...", "确认删除此对话？" |
-| useSpeechRecognition.ts | "语音输入出错", "浏览器不支持语音输入" |
+| 文件                    | 硬编码字符串示例                              |
+| ----------------------- | --------------------------------------------- |
+| ChatInput.vue           | "输入您的问题...", "发送", "停止", "深度思考" |
+| MessageToolbox.vue      | "复制", "删除", "确定要删除此消息吗？"        |
+| ThinkingSection.vue     | "深度思考", "已深度思考", "思考过程"          |
+| InterruptedSection.vue  | "输出已中断"                                  |
+| WelcomeMessage.vue      | "你好，我是 ZhenFly AI 助手"                  |
+| HeaderLeft.vue          | "在线", "ZhenFly AI"                          |
+| HeaderActions.vue       | "新对话", "固定侧边栏", "切换面板模式"        |
+| HistoryPopover.vue      | "搜索对话...", "确认删除此对话？"             |
+| useSpeechRecognition.ts | "语音输入出错", "浏览器不支持语音输入"        |
 
 **建议**: 引入 `vue-i18n` 或封装 `t(key, fallback)` 工具函数作为过渡方案。业务层的 i18n 处理见第二章 B2 附注。
 
@@ -122,8 +122,8 @@ function onPointerCancel() {
 
 ```scss
 .pill {
-  background: white !important;      // 暗色模式下显示白色背景
-  border: 2px solid #36b4e7;         // 硬编码颜色
+  background: white !important; // 暗色模式下显示白色背景
+  border: 2px solid #36b4e7; // 硬编码颜色
 }
 ```
 
@@ -138,6 +138,7 @@ function onPointerCancel() {
 ### A6 — Thinking.vue 和 TextShimmer.vue 使用独立 interface 定义 Props
 
 **文件**:
+
 - [Thinking.vue#L11-L14](src/components/AI/components/ui/Thinking.vue#L11-L14) — `interface Props { text?: string; size?: number }`
 - [TextShimmer.vue#L13-L18](src/components/AI/components/ui/TextShimmer.vue#L13-L18) — `interface Props { as?: string; duration?: number; spread?: number; delay?: number }`
 
@@ -167,11 +168,11 @@ function onPointerCancel() {
 
 ## 摘要
 
-| 类别 | 数量 | 说明 |
-|------|------|------|
-| 高 | 2 | 解析器类型断言、composable 反模式 |
-| 中 | 3 | 错误处理兜底、倒计时可见性、注册完整性 |
-| 低 | 2 | 设计文档合规、TODO 遗留 |
+| 类别 | 数量 | 说明                                   |
+| ---- | ---- | -------------------------------------- |
+| 高   | 2    | 解析器类型断言、composable 反模式      |
+| 中   | 3    | 错误处理兜底、倒计时可见性、注册完整性 |
+| 低   | 2    | 设计文档合规、TODO 遗留                |
 
 ## 高
 
@@ -188,12 +189,14 @@ action: parsed.action as IAIMapActionData['action'],
 ```
 
 `parseBusinessContent` 接收 AI 输出的 JSON，虽有 `typeof parsed.droneSn === 'string'` 等守卫，但：
+
 - `parsed.data as IAIJobRow[]` — 数组内的每个元素未逐项检查是否具备 `name`、`dock`、`status` 等字段
 - `parsed.action as IAIMapActionData['action']` — 未检查 action 是否在 6 种合法枚举值内
 
 若 AI 输出格式偏差，下游 `switch-case` 将落入 default 分支静默失败。
 
 **建议**:
+
 - `jobs` 分支：对数组元素逐个校验必要字段存在且类型正确
 - `map-action` 分支：校验 `action` 值在合法枚举列表内，不在则返回 null
 
@@ -202,6 +205,7 @@ action: parsed.action as IAIMapActionData['action'],
 ### B2 — 业务 composable 直接导入 store（反模式 4）
 
 **文件**:
+
 - [useTakeoffActions.ts#L6](src/components/AI/composables/business/useTakeoffActions.ts#L6)
 - [useMapAction.ts#L8](src/components/AI/composables/business/useMapAction.ts#L8)
 - [useNavigateAction.ts#L5](src/components/AI/composables/business/useNavigateAction.ts#L5)
@@ -213,17 +217,20 @@ const { messages, patchLastAssistantMessage } = useConversationStore()
 ```
 
 这是 [composables.md](src/components/AI/docs/composables.md) 中列出的**反模式 4**："组合式函数内部悄悄导入全局单例"。后果：
+
 - 单元测试无法 mock store
 - 与 store 实现强耦合
 - 违背"副作用走 composable"的架构原则
 
 **建议**: 将 `messages` 和 `patchLastAssistantMessage` 作为参数注入：
+
 ```typescript
 export const useTakeoffActions = createGlobalState((store: {
   messages: Ref<IAIMessage[]>
   patchLastAssistantMessage: (updates: Partial<IAIMessage>) => void
 }) => { ... })
 ```
+
 短期无法重构则在 composables.md 中标注为"已知限制"。
 
 > 附注：业务 composable 中的用户提示文案（如"起飞指令已发送"、"任务已下发"）同样需要 i18n 处理，与第一章 A3 统一规划。
@@ -243,6 +250,7 @@ default: return {}  // 无任何日志
 当 `businessContent.type` 为 `locate-airport`（不在 `BUSINESS_COMPONENT_MAP` 中，switch 中无显式分支）或其他未知类型时，`businessProps` 返回 `{}`，`businessComponent` 为 `null`，组件不渲染且无日志。注册遗漏时排查困难。
 
 **建议**: 增加 `console.warn`：
+
 ```typescript
 default: {
   console.warn(`[BusinessRenderer] 未知的业务类型: "${(bc as any).type}"`)
@@ -266,6 +274,7 @@ default: {
 编译时 `never` 穷举检查是正确的设计模式，确保新增变体时同步添加 case。但运行时如果意外走到这里，`return _exhaustive` 返回原始 `bc` 对象（非 string），下游消费 `getBusinessSummary` 的代码会收到非预期值。
 
 **建议**: 增加 `console.error` 并返回安全回退字符串：
+
 ```typescript
 default: {
   console.error(`[getBusinessSummary] 未处理的业务类型:`, bc)
@@ -283,7 +292,9 @@ default: {
 onMounted(() => {
   timer = setInterval(() => {
     countdown.value--
-    if (countdown.value <= 0) { doNavigate() }
+    if (countdown.value <= 0) {
+      doNavigate()
+    }
   }, 1000)
 })
 ```
@@ -303,6 +314,7 @@ onMounted(() => {
 [design-design.md](src/components/AI/docs/business-design.md) 要求按 `businessContent.type` 用 `v-if`/`v-else-if` 链分发。实际使用 `computed` + `BUSINESS_COMPONENT_MAP` + `v-bind` 动态组件方案，更灵活但 `default: return {}` 和未注册类型会静默失败。
 
 **建议**: 二选一：
+
 1. **更新设计文档**，承认动态注册方案是最终选择，要求所有类型必须在注册表中有条目
 2. **改回 v-if 链**，每个类型显式处理
 
@@ -313,6 +325,7 @@ onMounted(() => {
 **文件**: [TODO.md](src/components/AI/docs/TODO.md)
 
 未完成项：
+
 - `[ ] style的完全移除优化`
 - `[ ] ai输出时float dock 图标变化或者状态显示`
 - `[ ] i18n`（对应第一章 A3）
@@ -322,18 +335,18 @@ onMounted(() => {
 
 ## 业务类型注册完整性
 
-| type | types/ | parser/ | prompts/ | registry.ts | componentRegistry |
-|------|:---:|:---:|:---:|:---:|:---:|
-| jobs | ✓ | ✓ | — | ✓ | ✓ |
-| task-preview | ✓ | ✓ | ✓ | ✓ | ✓ |
-| task-progress | ✓ | — | — | ✓ | ✓ |
-| takeoff-preview | ✓ | ✓ | ✓ | ✓ | ✓ |
-| takeoff-progress | ✓ | — | — | ✓ | ✓ |
-| navigate | ✓ | ✓ | ✓ | ✓ | ✓ |
-| map-action | ✓ | ✓ | ✓ | ✓ | ✓ |
-| flyable-zone-check | ✓ | ✓ | ✓ | **缺失** | **缺失** |
-| locate-airport | ✓ | ✓ | ✓ | **缺失** | **缺失** |
-| report | ✓ | ✓ | ✓ | ✓ | ✓ |
+| type               | types/ | parser/ | prompts/ | registry.ts | componentRegistry |
+| ------------------ | :----: | :-----: | :------: | :---------: | :---------------: |
+| jobs               |   ✓    |    ✓    |    —     |      ✓      |         ✓         |
+| task-preview       |   ✓    |    ✓    |    ✓     |      ✓      |         ✓         |
+| task-progress      |   ✓    |    —    |    —     |      ✓      |         ✓         |
+| takeoff-preview    |   ✓    |    ✓    |    ✓     |      ✓      |         ✓         |
+| takeoff-progress   |   ✓    |    —    |    —     |      ✓      |         ✓         |
+| navigate           |   ✓    |    ✓    |    ✓     |      ✓      |         ✓         |
+| map-action         |   ✓    |    ✓    |    ✓     |      ✓      |         ✓         |
+| flyable-zone-check |   ✓    |    ✓    |    ✓     |  **缺失**   |     **缺失**      |
+| locate-airport     |   ✓    |    ✓    |    ✓     |  **缺失**   |     **缺失**      |
+| report             |   ✓    |    ✓    |    ✓     |      ✓      |         ✓         |
 
 `flyable-zone-check` 和 `locate-airport` 在注册表中的缺失是**有意为之** — 两者被 `useMapAction` 的 watch 拦截，在毫秒级内通过 `patchLastAssistantMessage` 清除 `businessContent`。但出于虚拟列表高度预估完整性，建议在 `BUSINESS_TYPE_META` 中补充条目。
 
@@ -343,18 +356,18 @@ onMounted(() => {
 
 基于 [design-design.md](src/components/AI/docs/business-design.md) 10 条规则：
 
-| # | 规则 | 合规状况 |
-|---|------|-----------|
-| 1 | `defineOptions({ name: 'PascalCase' })` | **全部通过** — 所有业务组件均有 name |
-| 2 | 内联 `defineProps<{ ... }>()` | **全部通过** — 业务组件均使用内联类型 |
-| 3 | Props 只接收自己的数据对象（不接收完整 IAIMessage） | **全部通过** — BusinessRenderer 解包传入 |
-| 4 | 业务 composable 在 `<script setup>` 顶层调用 | **全部通过** |
-| 5 | 不直接操作 store | **偏离** — 四个业务 composable 内部导入 store（见 B2） |
-| 6 | 不直接调用 API | **全部通过** — API 调用经 composable |
-| 7 | 定时器在 `onBeforeUnmount` 清理 | **全部通过** |
-| 8 | 卡片宽度 350px/320px | **全部通过** |
-| 9 | scoped SCSS + UnoCSS + `--zd-*` | **全部通过** |
-| 10 | Element Plus 优先 | **全部通过** |
+| #   | 规则                                                | 合规状况                                               |
+| --- | --------------------------------------------------- | ------------------------------------------------------ |
+| 1   | `defineOptions({ name: 'PascalCase' })`             | **全部通过** — 所有业务组件均有 name                   |
+| 2   | 内联 `defineProps<{ ... }>()`                       | **全部通过** — 业务组件均使用内联类型                  |
+| 3   | Props 只接收自己的数据对象（不接收完整 IAIMessage） | **全部通过** — BusinessRenderer 解包传入               |
+| 4   | 业务 composable 在 `<script setup>` 顶层调用        | **全部通过**                                           |
+| 5   | 不直接操作 store                                    | **偏离** — 四个业务 composable 内部导入 store（见 B2） |
+| 6   | 不直接调用 API                                      | **全部通过** — API 调用经 composable                   |
+| 7   | 定时器在 `onBeforeUnmount` 清理                     | **全部通过**                                           |
+| 8   | 卡片宽度 350px/320px                                | **全部通过**                                           |
+| 9   | scoped SCSS + UnoCSS + `--zd-*`                     | **全部通过**                                           |
+| 10  | Element Plus 优先                                   | **全部通过**                                           |
 
 ---
 

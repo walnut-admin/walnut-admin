@@ -22,14 +22,14 @@ MFA 守卫、Lock 守卫、敏感操作校验都直接依赖它们。
 
 ### 1.1 六个模块的职责
 
-| 模块 | 源码目录 | 职责 | 主表 |
-|---|---|---|---|
-| device | `libs/system/src/device/`（HTTP 面 `modules/system/device/`） | 匿名设备登记、设备档案、设备级 lock/ban、按设备反查当前/历史用户 | `sys_device` |
-| user_device | `libs/identity/src/user_device/`（HTTP 面 `modules/system/identity/`） | 用户与设备的绑定行、显示名、踢下线、锁屏入口（用户-设备维度） | `sys_user_device` |
-| user_identity | `libs/identity/src/user_identity/`（HTTP 面 `modules/system/identity/`） | 登录/安全身份（手机号、邮箱、口令、证件）的绑定、验证、启停 | `sys_user_identity` |
-| user_lock | `libs/identity/src/user_lock/`（HTTP 面 `modules/system/identity/`） | 锁屏偏好（方式、空闲秒数、跨设备）与 user_device.locked 的读写 | `sys_user_lock` |
-| user_mfa | `libs/identity/src/user_mfa/`（HTTP 面 `modules/system/identity/`） | TOTP / WebAuthn 凭据、备用码、MFA 状态与验证后的 RT 轮换 | `sys_user_mfa` |
-| user_preference | `libs/identity/src/user_preference/`（HTTP 面 `modules/system/identity/`） | 语言、可访问性、主题、布局四段界面偏好 | `sys_user_preference` |
+| 模块            | 源码目录                                                                   | 职责                                                             | 主表                  |
+| --------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------- | --------------------- |
+| device          | `libs/system/src/device/`（HTTP 面 `modules/system/device/`）              | 匿名设备登记、设备档案、设备级 lock/ban、按设备反查当前/历史用户 | `sys_device`          |
+| user_device     | `libs/identity/src/user_device/`（HTTP 面 `modules/system/identity/`）     | 用户与设备的绑定行、显示名、踢下线、锁屏入口（用户-设备维度）    | `sys_user_device`     |
+| user_identity   | `libs/identity/src/user_identity/`（HTTP 面 `modules/system/identity/`）   | 登录/安全身份（手机号、邮箱、口令、证件）的绑定、验证、启停      | `sys_user_identity`   |
+| user_lock       | `libs/identity/src/user_lock/`（HTTP 面 `modules/system/identity/`）       | 锁屏偏好（方式、空闲秒数、跨设备）与 user_device.locked 的读写   | `sys_user_lock`       |
+| user_mfa        | `libs/identity/src/user_mfa/`（HTTP 面 `modules/system/identity/`）        | TOTP / WebAuthn 凭据、备用码、MFA 状态与验证后的 RT 轮换         | `sys_user_mfa`        |
+| user_preference | `libs/identity/src/user_preference/`（HTTP 面 `modules/system/identity/`） | 语言、可访问性、主题、布局四段界面偏好                           | `sys_user_preference` |
 
 所有表都带 `id`（uuid）/ `created_at` / `updated_at`（`sys_log_*` 与 `sys_deleted` 例外，
 见 [数据域](./system-data.md)）。软删统一走「写 `sys_deleted` 快照 + 硬删原行」，
@@ -83,9 +83,9 @@ sys_user_device 1 ── 1 当前用户的锁屏状态  (locked 列；与 sys_de
   签发），别再把它们读成「还在、只是没人调」）。
 - 写库前调 `SharedIpService.getLocationInfoFromFreeAPI` 取地理位置（外网 API；本地 IP 回 `LOCAL`）。
 - 落库语义是**按业务键 upsert**：`findOne({ deviceId })` 命中即把整组字段覆盖（`Object.assign`
-  + `save`），未命中则插入。覆盖集包含 `deviceInfo`（与 `req.os` / `req.browser` 合并、UA 推导
-  `deviceType`）/ `hardwareInfo` / `sr` / `vp` / `geo*` / `locationInfo` / `locationHistory`
-  （重置为单条）/ `ipHistory`（重置为单条）/ `ip` / `active=true`。
+  - `save`），未命中则插入。覆盖集包含 `deviceInfo`（与 `req.os` / `req.browser` 合并、UA 推导
+    `deviceType`）/ `hardwareInfo` / `sr` / `vp` / `geo*` / `locationInfo` / `locationHistory`
+    （重置为单条）/ `ipHistory`（重置为单条）/ `ip` / `active=true`。
 - **`deviceName` 由服务端在每次 initial 里重新生成**（`<设备类型>_<8 位随机 hex>`，新建与复用
   都走这一句），所以它虽然在覆盖集里，却不是客户端可控字段 —— 请求体带 `deviceName` 会被全局
   白名单判成 40099。唯一性由 `uq_device_name` 保证，撞 23505 在 catch-all 之前单列、收敛为受控
@@ -124,12 +124,12 @@ sys_user_device 1 ── 1 当前用户的锁屏状态  (locked 列；与 sys_de
 `sys_device.locked` 与 `sys_device.banned` 是两个独立布尔列，**没有状态迁移图**，只有四个
 幂等 setter：
 
-| 端点 | 列 | 权限点 | 说明 |
-|---|---|---|---|
-| `PATCH /system/device/:id/lock` | `locked=true` | `[system:device:read, system:device:lock]` AND | 设备锁 |
-| `PATCH /system/device/:id/unlock` | `locked=false` | `[read, system:device:unlock]` AND | 解设备锁 |
-| `PATCH /system/device/:id/ban` | `banned=true` | `[read, system:device:ban]` AND | 封禁 |
-| `PATCH /system/device/:id/unban` | `banned=false` | `[read, system:device:unban]` AND | 解封 |
+| 端点                              | 列             | 权限点                                         | 说明     |
+| --------------------------------- | -------------- | ---------------------------------------------- | -------- |
+| `PATCH /system/device/:id/lock`   | `locked=true`  | `[system:device:read, system:device:lock]` AND | 设备锁   |
+| `PATCH /system/device/:id/unlock` | `locked=false` | `[read, system:device:unlock]` AND             | 解设备锁 |
+| `PATCH /system/device/:id/ban`    | `banned=true`  | `[read, system:device:ban]` AND                | 封禁     |
+| `PATCH /system/device/:id/unban`  | `banned=false` | `[read, system:device:unban]` AND              | 解封     |
 
 - 四个端点都挂 `@WalnutTx()`，事务内 `findDeviceByDeviceIdAndUpdate` 更新 DB 行；
   事务提交后 `runAfterCommit` 写 `SYS_DEVICE` 缓存（P2-2 修复后的落库双写）。
@@ -154,11 +154,11 @@ sys_user_device 1 ── 1 当前用户的锁屏状态  (locked 列；与 sys_de
 
 ### 2.5 force-quit / lock / unlock 与 RT 撤销
 
-| 端点 | 前置 | 行为 | 是否撤 RT |
-|---|---|---|---|
-| `DELETE /system/user/device/force-quit/:deviceId` | 目标必须存在 `app_monitor_user` 行，否则 40401 | `AuthSignoutService.doSignout(trigger='user-kick-other', deviceId)`：按 `(userId, deviceId)` 撤销全部 RT 行 + socket 通知在线设备 | **是** |
-| `PUT /system/user/device/lock/:deviceId` | 同上 40401 | 走 `SysUserLockSharedService.lockUserDevice`：写锁屏偏好 + `sys_user_device.locked` + socket `LOCK` | 否 |
-| `PUT /system/user/device/unlock/:deviceId` | 同上 40401；偏好行缺失 40401 | 校验可选 `lockPwdHash` 后同上置 `locked=false` + socket `UNLOCK` | 否 |
+| 端点                                              | 前置                                           | 行为                                                                                                                              | 是否撤 RT |
+| ------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `DELETE /system/user/device/force-quit/:deviceId` | 目标必须存在 `app_monitor_user` 行，否则 40401 | `AuthSignoutService.doSignout(trigger='user-kick-other', deviceId)`：按 `(userId, deviceId)` 撤销全部 RT 行 + socket 通知在线设备 | **是**    |
+| `PUT /system/user/device/lock/:deviceId`          | 同上 40401                                     | 走 `SysUserLockSharedService.lockUserDevice`：写锁屏偏好 + `sys_user_device.locked` + socket `LOCK`                               | 否        |
+| `PUT /system/user/device/unlock/:deviceId`        | 同上 40401；偏好行缺失 40401                   | 校验可选 `lockPwdHash` 后同上置 `locked=false` + socket `UNLOCK`                                                                  | 否        |
 
 - lock 端点的 body 只有 `lockRoute`（可空），**不接受** `lockMode` / `lockPwdHash` /
   `lockCrossDevice`；因此 user_device 的 lock 与 me 的 lock 走同一条共享服务，语义一致。
@@ -176,12 +176,12 @@ sys_user_device 1 ── 1 当前用户的锁屏状态  (locked 列；与 sys_de
 `phoneNumber` / `emailAddress` / `idCard` / `password`，`purpose` 取值 `login` / `security`。
 实际被业务使用的组合：
 
-| type | purpose=login | purpose=security | 说明 |
-|---|---|---|---|
-| `phoneNumber` | 有（短信 OTP） | 有（短信 OTP，敏感操作验证方式） | `check/bind` 可同时写 security 行 |
-| `emailAddress` | 有（邮件 OTP） | 有（邮件 OTP） | 同上 |
-| `password` | 有（OPAQUE registration record，密文存 `value`） | 未写入 | `getStatus` 只按「存在 password 行」报 `set=true` |
-| `idCard` | 声明了枚举，无专用 OTP 通道 | 无验证方式 | `getOtpType` 对非 phoneNumber 一律回 `email` |
+| type           | purpose=login                                    | purpose=security                 | 说明                                              |
+| -------------- | ------------------------------------------------ | -------------------------------- | ------------------------------------------------- |
+| `phoneNumber`  | 有（短信 OTP）                                   | 有（短信 OTP，敏感操作验证方式） | `check/bind` 可同时写 security 行                 |
+| `emailAddress` | 有（邮件 OTP）                                   | 有（邮件 OTP）                   | 同上                                              |
+| `password`     | 有（OPAQUE registration record，密文存 `value`） | 未写入                           | `getStatus` 只按「存在 password 行」报 `set=true` |
+| `idCard`       | 声明了枚举，无专用 OTP 通道                      | 无验证方式                       | `getOtpType` 对非 phoneNumber 一律回 `email`      |
 
 `SysUserIdentitySharedService` 的加密与查找：
 
@@ -199,16 +199,16 @@ sys_user_device 1 ── 1 当前用户的锁屏状态  (locked 列；与 sys_de
 `PUT update/:type/:purpose` / `DELETE unbind/:type/:purpose`（`identity_manage`，
 支持 email/sms 两种安全身份验证）。
 
-| 步骤 | 端点 | 行为 |
-|---|---|---|
-| 0 读状态 | `GET /status/:purpose` | 返回 `{ password: { set, lastChanged }, phoneNumber: { bound, maskedValue, verified, status }, emailAddress: {...} }`；password 不分 purpose，手机/邮箱只取匹配 purpose 的行 |
-| 1 预检 + 发码 | `POST /check/:type/:purpose` | 先拒「当前用户已绑该 type+purpose」，再拒「值已被其他用户占用」，然后 `OtpSharedService.sendVerifyCode` 写 `AUTH:VERIFY_CODE:<userId>:<identifier>`（email 走 Bull 队列、从该缓存比对；sms 发送侧另有阿里云 BizId 旁路，校验走阿里云 API） |
-| 2 绑定 | `POST /bind/:type/:purpose` | 先在校验码缓存里比对 `verifyCode`；再查重；`verified=true, verifiedAt=now` 落库。`setAsSecurity=true` 且 purpose=login 时，额外 upsert 同 type 的 security 行（同样 `verified=true`，不再单独发码） |
-| 3 重发码 | `POST /send-code/:type/:purpose` | 对**已存在**的身份解密 `value` 取 identifier，再发码（用于未验证态的补验证） |
-| 4 补验证 | `POST /verify/:type/:purpose` | 校验码通过后把 `verified=true`；这是唯一允许把 `verified` 置真的 HTTP 通道 |
-| 5 改值（rebind） | `PUT update/:type/:purpose` | 给 `value` 时查重、重算密文/hash/mask，并强制 `verified=false`、`verifiedAt=null`；给 `verified` 一律 40000 `useVerifyEndpoint`；给 `status` 直接落库 |
-| 6 解绑 | `DELETE /unbind/:type/:purpose` | 硬删该身份（不进回收站）。所有 login purpose 身份（**含 password**，P2-25）删除前检查「还有其他已验证且启用的 login 方式，或存在另一种 password」，否则 40000 `unbindAtLeastOneLoginMethodRequired` |
-| 7 启停 | `PUT status/:type/:purpose` | 敏感操作 `account_critical` / `email_status_toggle`（`allowChoose`）；通过后才写 `status` |
+| 步骤             | 端点                             | 行为                                                                                                                                                                                                                                       |
+| ---------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0 读状态         | `GET /status/:purpose`           | 返回 `{ password: { set, lastChanged }, phoneNumber: { bound, maskedValue, verified, status }, emailAddress: {...} }`；password 不分 purpose，手机/邮箱只取匹配 purpose 的行                                                               |
+| 1 预检 + 发码    | `POST /check/:type/:purpose`     | 先拒「当前用户已绑该 type+purpose」，再拒「值已被其他用户占用」，然后 `OtpSharedService.sendVerifyCode` 写 `AUTH:VERIFY_CODE:<userId>:<identifier>`（email 走 Bull 队列、从该缓存比对；sms 发送侧另有阿里云 BizId 旁路，校验走阿里云 API） |
+| 2 绑定           | `POST /bind/:type/:purpose`      | 先在校验码缓存里比对 `verifyCode`；再查重；`verified=true, verifiedAt=now` 落库。`setAsSecurity=true` 且 purpose=login 时，额外 upsert 同 type 的 security 行（同样 `verified=true`，不再单独发码）                                        |
+| 3 重发码         | `POST /send-code/:type/:purpose` | 对**已存在**的身份解密 `value` 取 identifier，再发码（用于未验证态的补验证）                                                                                                                                                               |
+| 4 补验证         | `POST /verify/:type/:purpose`    | 校验码通过后把 `verified=true`；这是唯一允许把 `verified` 置真的 HTTP 通道                                                                                                                                                                 |
+| 5 改值（rebind） | `PUT update/:type/:purpose`      | 给 `value` 时查重、重算密文/hash/mask，并强制 `verified=false`、`verifiedAt=null`；给 `verified` 一律 40000 `useVerifyEndpoint`；给 `status` 直接落库                                                                                      |
+| 6 解绑           | `DELETE /unbind/:type/:purpose`  | 硬删该身份（不进回收站）。所有 login purpose 身份（**含 password**，P2-25）删除前检查「还有其他已验证且启用的 login 方式，或存在另一种 password」，否则 40000 `unbindAtLeastOneLoginMethodRequired`                                        |
+| 7 启停           | `PUT status/:type/:purpose`      | 敏感操作 `account_critical` / `email_status_toggle`（`allowChoose`）；通过后才写 `status`                                                                                                                                                  |
 
 `PUT update` 与 `PUT status` 都可改 `status`，且 `update`（rebind）与 `unbind` 现在都挂
 与 `status` 同级的敏感守卫（P2-25 已修，2026-10-29）：未授权调用返回 40119，前端据
@@ -228,10 +228,10 @@ sys_user_device 1 ── 1 当前用户的锁屏状态  (locked 列；与 sys_de
 
 两步端点（`modules/security/sensitive/`）：
 
-| 端点 | 行为 |
-|---|---|
-| `GET /security/sensitive/check?level=&type=` | 有授权 → `{ needsVerification: false, remainingSeconds }`；无授权 → 按 `SECURITY_LEVEL_STRATEGIES[level].supportedMethods` 求 `availableMethods`（security purpose 的已验证手机/邮箱对应的 `sms` / `email`）；完全无可用方式 → **40000** `noVerifyMethodAvailable`（不是 40119） |
-| `POST /security/sensitive/verify` | body `{ level, operationType, method, credential }`（四项全必填 —— `operationType` 缺省被 controller 拦成 40099，取值来自 40119 的 `meta`）；method 必须在 `availableMethods` 内，credential 走 OTP 校验；成功后写 `sensitive_op:<userId>:<deviceId>:<level>`，TTL **900 秒**，值为 `{ operationType, verifyMethod, grantedAt, expiresAt }` |
+| 端点                                         | 行为                                                                                                                                                                                                                                                                                                                                        |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /security/sensitive/check?level=&type=` | 有授权 → `{ needsVerification: false, remainingSeconds }`；无授权 → 按 `SECURITY_LEVEL_STRATEGIES[level].supportedMethods` 求 `availableMethods`（security purpose 的已验证手机/邮箱对应的 `sms` / `email`）；完全无可用方式 → **40000** `noVerifyMethodAvailable`（不是 40119）                                                            |
+| `POST /security/sensitive/verify`            | body `{ level, operationType, method, credential }`（四项全必填 —— `operationType` 缺省被 controller 拦成 40099，取值来自 40119 的 `meta`）；method 必须在 `availableMethods` 内，credential 走 OTP 校验；成功后写 `sensitive_op:<userId>:<deviceId>:<level>`，TTL **900 秒**，值为 `{ operationType, verifyMethod, grantedAt, expiresAt }` |
 
 授权的生命周期与覆盖面：
 
@@ -269,21 +269,21 @@ OPAQUE 登录口令 fallback / 一次完整登录）在「证明是本人」这�
 `lock_idle_sec` / `lock_security_sec` / `lock_cross_device` 三列在实体与 service 里各有一套
 默认值：
 
-| 场景 | lockIdleSec | lockSecuritySec | lockCrossDevice | lockMode |
-|---|---|---|---|---|
-| 无偏好行，service 兜底（`getDefaultLockPreference`） | 300 | 60 | false | default |
-| 首次 lock 落行后的 DB 默认值 | 600 | 60 | true | default |
+| 场景                                                 | lockIdleSec | lockSecuritySec | lockCrossDevice | lockMode |
+| ---------------------------------------------------- | ----------- | --------------- | --------------- | -------- |
+| 无偏好行，service 兜底（`getDefaultLockPreference`） | 300         | 60              | false           | default  |
+| 首次 lock 落行后的 DB 默认值                         | 600         | 60              | true            | default  |
 
 所以「读到一个从未锁过的用户」与「锁过一次再读」会看到不同的空闲秒数与跨设备判据
 （C 段 user-lock spec 的双默认值对拍即钉此现状）。`lockRoute` 缺失时落 DB 默认空对象。
 
 ### 4.2 lock / unlock me 与跨设备判据
 
-| 端点 | 守卫 | 行为 |
-|---|---|---|
-| `GET /system/user/lock/read` | LockFree | 无偏好行 → service 默认形态；有行且 `lockCrossDevice=true` → `locked = 任意 user_device 行 locked`；否则只看当前设备行 |
-| `PATCH /system/user/lock` | LockFree + `@WalnutTx()` | upsert 偏好（只写 `lockRoute`），再置锁 |
-| `PATCH /system/user/lock/unlock` | LockFree + `@WalnutTx()` | 偏好行缺失 → 40401；`lockMode=security` 时密码必填（缺失 40000 `pwdRequired`），给了密码即 bcrypt 比对（失败 40000）；再解锁 |
+| 端点                                 | 守卫                                     | 行为                                                                                                                                                                                              |
+| ------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /system/user/lock/read`         | LockFree                                 | 无偏好行 → service 默认形态；有行且 `lockCrossDevice=true` → `locked = 任意 user_device 行 locked`；否则只看当前设备行                                                                            |
+| `PATCH /system/user/lock`            | LockFree + `@WalnutTx()`                 | upsert 偏好（只写 `lockRoute`），再置锁                                                                                                                                                           |
+| `PATCH /system/user/lock/unlock`     | LockFree + `@WalnutTx()`                 | 偏好行缺失 → 40401；`lockMode=security` 时密码必填（缺失 40000 `pwdRequired`），给了密码即 bcrypt 比对（失败 40000）；再解锁                                                                      |
 | `PATCH /system/user/lock/preference` | 登录态（**非** LockFree）+ `@WalnutTx()` | 写 `lockMode` / `lockIdleSec` / `lockSecuritySec` / `lockCrossDevice` / `lockPwdHash`（明文，仓库侧 bcrypt）；`lockMode=security` 且既无新密码也无旧 hash → 40000；只改偏好不改 `locked`（P2-26） |
 
 置锁/解锁的公共腿 `lockUserDeviceMainLogic`：
@@ -340,11 +340,11 @@ unlock 语义随之收紧：`lockMode=security` 时 `lockPwdHash` 必填，缺�
 
 `locked` 只有一条写入腿（`lockUserDeviceMainLogic`），解锁凭据有三种，语义同构：
 
-| 入口 | 端点 | 说明 |
-|---|---|---|
-| 锁屏密码 | `PATCH /system/user/lock/unlock` | security 模式必填；bcrypt 比对 + 计次 |
-| 登录口令（fallback） | `POST /system/user/lock/verify/{start,finish}` | 复用 OPAQUE 登录交换（`scope='unlock'` 独立缓存命名空间）；LockFree、**不** MFAFree；**不签发 token**，验证通过就地解锁 |
-| 一次完整登录 | 登录漏斗（`AuthSharedService.generateAuthTokens`） | 按 `lockCrossDevice` 自动解锁（跨设备=全解，单设备=只解本台）；无锁态时不广播 |
+| 入口                 | 端点                                               | 说明                                                                                                                    |
+| -------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 锁屏密码             | `PATCH /system/user/lock/unlock`                   | security 模式必填；bcrypt 比对 + 计次                                                                                   |
+| 登录口令（fallback） | `POST /system/user/lock/verify/{start,finish}`     | 复用 OPAQUE 登录交换（`scope='unlock'` 独立缓存命名空间）；LockFree、**不** MFAFree；**不签发 token**，验证通过就地解锁 |
+| 一次完整登录         | 登录漏斗（`AuthSharedService.generateAuthTokens`） | 按 `lockCrossDevice` 自动解锁（跨设备=全解，单设备=只解本台）；无锁态时不广播                                           |
 
 fallback 细节：`verify/finish` 成功后写一枚「解锁授权」缓存
 （`SECURITY:LOCK:<uid>:<did>:UNLOCK_AUTH`，60s、单次消费、设备作用域）—— 只给「响应在
@@ -404,13 +404,13 @@ fallback 细节：`verify/finish` 成功后写一枚「解锁授权」缓存
 `phone_number_ciphertext`、`backup_codes_ciphertext`。默认查询不出，读取走仓库的显式
 `addSelect` 通道：
 
-| 方法 | 用途 | 带回的密文列 |
-|---|---|---|
-| `findTotpWithSecretByUserId` | TOTP verify（旧通道，保留） | `totpSecretCiphertext`（且 `status=true`） |
-| `findTotpWithSecretAndBackupCodesByUserId` | TOTP + 备用码回落 verify（P3-23） | `totpSecretCiphertext` + `backupCodesCiphertext`（且 `status=true`；可选 `FOR UPDATE` 行锁） |
-| `findWebauthnWithPublicKeyByUserIdAndCredentialId` | WebAuthn authenticate/verify | `webauthnPublicKey`（且 `status=true`） |
-| `findTotpWithBackupCodesByUserId` | 备用码列表读取 | `backupCodesCiphertext` |
-| 其余 `findTotpByUserId` / `findWebauthnBy*` | 状态、查重、列表 | 无（密文列不查） |
+| 方法                                               | 用途                              | 带回的密文列                                                                                 |
+| -------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------- |
+| `findTotpWithSecretByUserId`                       | TOTP verify（旧通道，保留）       | `totpSecretCiphertext`（且 `status=true`）                                                   |
+| `findTotpWithSecretAndBackupCodesByUserId`         | TOTP + 备用码回落 verify（P3-23） | `totpSecretCiphertext` + `backupCodesCiphertext`（且 `status=true`；可选 `FOR UPDATE` 行锁） |
+| `findWebauthnWithPublicKeyByUserIdAndCredentialId` | WebAuthn authenticate/verify      | `webauthnPublicKey`（且 `status=true`）                                                      |
+| `findTotpWithBackupCodesByUserId`                  | 备用码列表读取                    | `backupCodesCiphertext`                                                                      |
+| 其余 `findTotpByUserId` / `findWebauthnBy*`        | 状态、查重、列表                  | 无（密文列不查）                                                                             |
 
 响应面不序列化实体：`user/me/security-tab2` 只回 `{ status, verified }`；
 `SysUserMfaDTOBase` 里的密文字段仅作为 DTO 元数据基座，实际请求 DTO 只 pick
@@ -419,13 +419,13 @@ fallback 细节：`verify/finish` 成功后写一枚「解锁授权」缓存
 
 ### 5.2 TOTP 真闭环
 
-| 步骤 | 端点 | 关键行为 |
-|---|---|---|
-| 生成 | `POST /system/user/mfa/totp/generate` | 已有**启用中**的 totp 行 → 40001 DataExists；`otplib.generateSecret` + `generateURI` + QR dataURL；secret 加密后写 `AUTH:MFA:TOTP:<userId>:<deviceId>`（TTL 30 秒）；返回 `{ totpId: "<userId>,<deviceId>", secret, qrCode, account }` |
-| 绑定 | `POST /system/user/mfa/totp/bind` | body `{ name, code, tempTotpId }`；`tempTotpId` 必须与 token 的 `userId,deviceId` 一致；查重按 `(userId, deviceId, type=totp)`（**不看 status**）；从缓存取加密 secret，`otplib.verify`（`epochTolerance: 30`，即 ±30 秒）；成功后生成 10 枚备用码（明文返回一次，`SHA-256(固定域:userId:code)` 确定性哈希再逐项 AES-GCM 加密，写入同一 totp 行的 `backup_codes_ciphertext`）；事务提交后删缓存 |
-| 验证 | `POST /system/user/mfa/totp/verify` | body `{ trusted, code }`：6 位数字先走 TOTP；失败（或非 6 位数字）回落备用码（逐项解密哈希 + 常量时间比对，命中即移除；列表空置 `status=false`）。两条成功路径同形态：更新 `lastUsedAt` → `AuthMfaPostVerificationService.handlePostVerification`（写 `sys_user_device.trusted`、事务后写 `AUTH:MFA:VERIFIED`、轮换 RT 并回种新 `RT_JTI` cookie）。全失败统一 40000 `business.auth.verifyCodeError` |
-| 启停 | `PUT /system/user/mfa/totp/status` | 权限点 `system:user:mfa:totp:updateStatus`；按 `(userId, type=totp)` 改 `status`，无行 40401 |
-| 解绑 | `DELETE /system/user/mfa/totp/unbind` | 按 `(userId, type=totp)` 物理删除整行；备用码随行同删（没有独立 backup_codes 行）；删除 0 行 40401；**同一事务**把 `sys_user.mfa_setup` 置 false（2026-11 F2 起，此前等 cron 收敛） |
+| 步骤 | 端点                                  | 关键行为                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 生成 | `POST /system/user/mfa/totp/generate` | 已有**启用中**的 totp 行 → 40001 DataExists；`otplib.generateSecret` + `generateURI` + QR dataURL；secret 加密后写 `AUTH:MFA:TOTP:<userId>:<deviceId>`（TTL 30 秒）；返回 `{ totpId: "<userId>,<deviceId>", secret, qrCode, account }`                                                                                                                                                              |
+| 绑定 | `POST /system/user/mfa/totp/bind`     | body `{ name, code, tempTotpId }`；`tempTotpId` 必须与 token 的 `userId,deviceId` 一致；查重按 `(userId, deviceId, type=totp)`（**不看 status**）；从缓存取加密 secret，`otplib.verify`（`epochTolerance: 30`，即 ±30 秒）；成功后生成 10 枚备用码（明文返回一次，`SHA-256(固定域:userId:code)` 确定性哈希再逐项 AES-GCM 加密，写入同一 totp 行的 `backup_codes_ciphertext`）；事务提交后删缓存     |
+| 验证 | `POST /system/user/mfa/totp/verify`   | body `{ trusted, code }`：6 位数字先走 TOTP；失败（或非 6 位数字）回落备用码（逐项解密哈希 + 常量时间比对，命中即移除；列表空置 `status=false`）。两条成功路径同形态：更新 `lastUsedAt` → `AuthMfaPostVerificationService.handlePostVerification`（写 `sys_user_device.trusted`、事务后写 `AUTH:MFA:VERIFIED`、轮换 RT 并回种新 `RT_JTI` cookie）。全失败统一 40000 `business.auth.verifyCodeError` |
+| 启停 | `PUT /system/user/mfa/totp/status`    | 权限点 `system:user:mfa:totp:updateStatus`；按 `(userId, type=totp)` 改 `status`，无行 40401                                                                                                                                                                                                                                                                                                        |
+| 解绑 | `DELETE /system/user/mfa/totp/unbind` | 按 `(userId, type=totp)` 物理删除整行；备用码随行同删（没有独立 backup_codes 行）；删除 0 行 40401；**同一事务**把 `sys_user.mfa_setup` 置 false（2026-11 F2 起，此前等 cron 收敛）                                                                                                                                                                                                                 |
 
 备用码并入 totp 行是 phase2 §4.12 的定案：PG 的 `type` CHECK 只放行 totp/webauthn，
 `varchar(8)` 也容不下 `backup_codes`。P3-23 修复后（2026-10-29）备用码校验**复用**
@@ -439,24 +439,24 @@ miss；这类行无法迁移，**已绑定用户需 `unbind` 后重新 `bind`** 
 
 ### 5.3 WebAuthn 形状边界
 
-| 端点 | 形状 / 边界 |
-|---|---|
-| `POST register/options` | body `{ name }`；`generateRegistrationOptions`：`rpName=app.name`、`rpID`/`origin` 取 env `auth.mfa.webauthn.rpId|origin`，`authenticatorAttachment=platform`、`residentKey/userVerification=preferred`，算法 `ES256(-7)` / `RS256(-257)`，`excludeCredentials` 为已有启用 webauthn 行；challenge 写 `AUTH:MFA:WEBAUTN:<userId>:<deviceId>:registration`（30 秒）；返回 `{ options, deviceName }` |
-| `POST register/verify` | body `{ name, response }`；challenge 缓存缺失 40000；`verifyRegistrationResponse` 抛错统一包装 40000（P3-5）；`registrationInfo.credential` 的 `id/publicKey/counter` 落库，公钥用 `crypto.mfaKey` 加密；凭据 id 全局唯一（`uq_user_mfa_credential` partial unique），重复 40000 `alreadyBound` |
-| `POST authenticate/options` | 无启用 webauthn 行 → 40401；`allowCredentials` 列出凭据；challenge 写 `...:authentication`（30 秒） |
-| `POST authenticate/verify` | body `{ trusted, response }`；challenge 缺失 40000；按 `(userId, credentialId)` + `status=true` 取行与公钥；`verifyAuthenticationResponse` 校验 origin/rpID/userVerification，失败统一 40000；成功后更新 `webauthn_counter` 与 `lastUsedAt`，删 challenge，走同一个 post-verification（trusted + MFA 缓存 + RT 轮换） |
+| 端点                        | 形状 / 边界                                                                                                                                                                                                                                                                                                           |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST register/options`     | body `{ name }`；`generateRegistrationOptions`：`rpName=app.name`、`rpID`/`origin` 取 env `auth.mfa.webauthn.rpId                                                                                                                                                                                                     | origin`，`authenticatorAttachment=platform`、`residentKey/userVerification=preferred`，算法 `ES256(-7)`/`RS256(-257)`，`excludeCredentials`为已有启用 webauthn 行；challenge 写`AUTH:MFA:WEBAUTN:<userId>:<deviceId>:registration`（30 秒）；返回 `{ options, deviceName }` |
+| `POST register/verify`      | body `{ name, response }`；challenge 缓存缺失 40000；`verifyRegistrationResponse` 抛错统一包装 40000（P3-5）；`registrationInfo.credential` 的 `id/publicKey/counter` 落库，公钥用 `crypto.mfaKey` 加密；凭据 id 全局唯一（`uq_user_mfa_credential` partial unique），重复 40000 `alreadyBound`                       |
+| `POST authenticate/options` | 无启用 webauthn 行 → 40401；`allowCredentials` 列出凭据；challenge 写 `...:authentication`（30 秒）                                                                                                                                                                                                                   |
+| `POST authenticate/verify`  | body `{ trusted, response }`；challenge 缺失 40000；按 `(userId, credentialId)` + `status=true` 取行与公钥；`verifyAuthenticationResponse` 校验 origin/rpID/userVerification，失败统一 40000；成功后更新 `webauthn_counter` 与 `lastUsedAt`，删 challenge，走同一个 post-verification（trusted + MFA 缓存 + RT 轮换） |
 
 正向注册/认证需要浏览器真实凭证，API 回归只覆盖形状与错误路径（ENDPOINTS §5 的
 user_mfa/webauthn 行）。
 
 ### 5.4 auth/mfa 与 user_mfa 两套端点的分工
 
-| 端点 | 是否校验第二因子 | 职责 |
-|---|---|---|
-| `GET /auth/mfa/status` | 否 | 当前用户/当前设备可用的方法：`[{ type: totp, enabled }, { type: webauthn, enabled }]`；totp 按用户、webauthn 按当前设备 |
-| `POST /auth/mfa/verify` | **否**（只查已绑定记录） | body `{ trusted }`；用 `methodsRequiredCount` 与**用户维度已启用的类型数**（跨设备按 type 去重）比较，满足后写 `sys_user.mfa_setup=true`、设备 trusted、`AUTH:MFA:VERIFIED`，并轮换 RT |
-| `POST /system/user/mfa/totp/verify` | 是（TOTP 码） | 验码成功后同一 post-verification |
-| `POST /system/user/mfa/webauthn/authenticate/verify` | 是（WebAuthn 断言） | 验签成功后同一 post-verification |
+| 端点                                                 | 是否校验第二因子         | 职责                                                                                                                                                                                   |
+| ---------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /auth/mfa/status`                               | 否                       | 当前用户/当前设备可用的方法：`[{ type: totp, enabled }, { type: webauthn, enabled }]`；totp 按用户、webauthn 按当前设备                                                                |
+| `POST /auth/mfa/verify`                              | **否**（只查已绑定记录） | body `{ trusted }`；用 `methodsRequiredCount` 与**用户维度已启用的类型数**（跨设备按 type 去重）比较，满足后写 `sys_user.mfa_setup=true`、设备 trusted、`AUTH:MFA:VERIFIED`，并轮换 RT |
+| `POST /system/user/mfa/totp/verify`                  | 是（TOTP 码）            | 验码成功后同一 post-verification                                                                                                                                                       |
+| `POST /system/user/mfa/webauthn/authenticate/verify` | 是（WebAuthn 断言）      | 验签成功后同一 post-verification                                                                                                                                                       |
 
 因此 `/auth/mfa/verify` 是「登录后的设备可信声明」，不是输入验证码的端点；真正的第二因子
 校验在 system 模块的两个通道。两条链最终都落到同一 `handlePostVerification`（trusted 落库、
@@ -494,52 +494,52 @@ webauthn 只算一种。`getCurrentUserMfaSetupStatus` 仍是「当前设备可�
 
 ### 7.1 device
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| POST `/system/device/initial` | Sign/JWT/CAP/Device Free + Throttle 4/60s | 无 | `{ private, sr, vp, hardwareInfo, deviceInfo }` → `{ deviceId, latitude?, longitude?, countryCode? }` + DEVICE_ID cookie（body 带 `deviceName` ⇒ 40099） |
-| GET `/system/device/:id` | 全链 | `system:device:read` | 行 uuid → 设备行（sr/vp/geoLocation 组装回嵌套） |
-| POST `/system/device/list` | 全链 | `system:device:list` | list DTO（`location` 走 jsonb ILIKE）→ 裁剪行 |
-| GET `/system/device/:id/current-active-user` | 全链 | `[system:device:read, system:device:getCurrentUser]` AND | 行 uuid → 当前活跃用户或 `{}` |
-| GET `/system/device/:id/history-users` | 全链 | `[read, system:device:getHistoryUsers]` AND | 行 uuid → `[{ id, userName, nickName, lastActiveAt }]` |
-| PATCH `/system/device/:id/lock` | 全链 + `@WalnutTx()` | `[read, system:device:lock]` AND | — → `true`（DB + 缓存） |
-| PATCH `/system/device/:id/unlock` | 全链 + `@WalnutTx()` | `[read, system:device:unlock]` AND | — → `true` |
-| PATCH `/system/device/:id/ban` | 全链 + `@WalnutTx()` | `[read, system:device:ban]` AND | — → `true` |
-| PATCH `/system/device/:id/unban` | 全链 + `@WalnutTx()` | `[read, system:device:unban]` AND | — → `true` |
+| 方法 / 路径                                  | 守卫链                                    | 权限点                                                   | 请求 → 响应                                                                                                                                              |
+| -------------------------------------------- | ----------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST `/system/device/initial`                | Sign/JWT/CAP/Device Free + Throttle 4/60s | 无                                                       | `{ private, sr, vp, hardwareInfo, deviceInfo }` → `{ deviceId, latitude?, longitude?, countryCode? }` + DEVICE_ID cookie（body 带 `deviceName` ⇒ 40099） |
+| GET `/system/device/:id`                     | 全链                                      | `system:device:read`                                     | 行 uuid → 设备行（sr/vp/geoLocation 组装回嵌套）                                                                                                         |
+| POST `/system/device/list`                   | 全链                                      | `system:device:list`                                     | list DTO（`location` 走 jsonb ILIKE）→ 裁剪行                                                                                                            |
+| GET `/system/device/:id/current-active-user` | 全链                                      | `[system:device:read, system:device:getCurrentUser]` AND | 行 uuid → 当前活跃用户或 `{}`                                                                                                                            |
+| GET `/system/device/:id/history-users`       | 全链                                      | `[read, system:device:getHistoryUsers]` AND              | 行 uuid → `[{ id, userName, nickName, lastActiveAt }]`                                                                                                   |
+| PATCH `/system/device/:id/lock`              | 全链 + `@WalnutTx()`                      | `[read, system:device:lock]` AND                         | — → `true`（DB + 缓存）                                                                                                                                  |
+| PATCH `/system/device/:id/unlock`            | 全链 + `@WalnutTx()`                      | `[read, system:device:unlock]` AND                       | — → `true`                                                                                                                                               |
+| PATCH `/system/device/:id/ban`               | 全链 + `@WalnutTx()`                      | `[read, system:device:ban]` AND                          | — → `true`                                                                                                                                               |
+| PATCH `/system/device/:id/unban`             | 全链 + `@WalnutTx()`                      | `[read, system:device:unban]` AND                        | — → `true`                                                                                                                                               |
 
 ### 7.2 user_device
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| GET `/system/user/device/list` | 全链 | `system:user:device:list` | — → `{ data: [{ deviceId, deviceName, locked, lastActiveAt, deviceType, current, auth, location }], total }` |
-| PUT `/system/user/device/update-name/:deviceId` | 全链 | `system:user:device:updateName` | `{ deviceName }` → `true` |
-| DELETE `/system/user/device/force-quit/:deviceId` | 全链 + `@WalnutTx()` | `system:user:device:forceQuit` | — → `true`（撤 RT） |
-| PUT `/system/user/device/lock/:deviceId` | 全链 + `@WalnutTx()` | `system:user:device:lock` | `{ lockRoute? }` → `true` |
-| PUT `/system/user/device/unlock/:deviceId` | 全链 + `@WalnutTx()` | `system:user:device:unlock` | `{ lockPwdHash? }` → `true` |
+| 方法 / 路径                                       | 守卫链               | 权限点                          | 请求 → 响应                                                                                                  |
+| ------------------------------------------------- | -------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| GET `/system/user/device/list`                    | 全链                 | `system:user:device:list`       | — → `{ data: [{ deviceId, deviceName, locked, lastActiveAt, deviceType, current, auth, location }], total }` |
+| PUT `/system/user/device/update-name/:deviceId`   | 全链                 | `system:user:device:updateName` | `{ deviceName }` → `true`                                                                                    |
+| DELETE `/system/user/device/force-quit/:deviceId` | 全链 + `@WalnutTx()` | `system:user:device:forceQuit`  | — → `true`（撤 RT）                                                                                          |
+| PUT `/system/user/device/lock/:deviceId`          | 全链 + `@WalnutTx()` | `system:user:device:lock`       | `{ lockRoute? }` → `true`                                                                                    |
+| PUT `/system/user/device/unlock/:deviceId`        | 全链 + `@WalnutTx()` | `system:user:device:unlock`     | `{ lockPwdHash? }` → `true`                                                                                  |
 
 ### 7.3 user_identity
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| POST `/system/user/identity/list` | 全链 | 无 | `{}` → `{ data: 身份行（无 value 密文）, total }` |
-| GET `/system/user/identity/status/:purpose` | 全链 + `@WalnutTx()` | 无 | purpose 枚举 → `{ password, phoneNumber, emailAddress }` |
-| POST `/system/user/identity/check/:type/:purpose` | 全链 | 无 | `{ identifier }` → `true`（发码） |
-| POST `/system/user/identity/bind/:type/:purpose` | 全链 + `@WalnutTx()` | 无 | `{ identifier, verifyCode, setAsSecurity? }` → `true` |
-| DELETE `/system/user/identity/unbind/:type/:purpose` | 全链 + `@WalnutTx()` + Sensitive(`account_critical` / `identity_manage`) | 无 | — → `true`（硬删） |
-| PUT `/system/user/identity/update/:type/:purpose` | 全链 + `@WalnutTx()` + Sensitive(`account_critical` / `identity_manage`) | 无 | 身份行部分字段 → `true` |
-| POST `/system/user/identity/send-code/:type/:purpose` | 全链 + `@WalnutTx()` | 无 | — → `true` |
-| POST `/system/user/identity/verify/:type/:purpose` | 全链 + `@WalnutTx()` | 无 | `{ verifyCode }` → `true` |
-| PUT `/system/user/identity/status/:type/:purpose` | 全链 + `@WalnutTx()` + Sensitive(`account_critical`) | 无 | `{ status }` → `true` |
+| 方法 / 路径                                           | 守卫链                                                                   | 权限点 | 请求 → 响应                                              |
+| ----------------------------------------------------- | ------------------------------------------------------------------------ | ------ | -------------------------------------------------------- |
+| POST `/system/user/identity/list`                     | 全链                                                                     | 无     | `{}` → `{ data: 身份行（无 value 密文）, total }`        |
+| GET `/system/user/identity/status/:purpose`           | 全链 + `@WalnutTx()`                                                     | 无     | purpose 枚举 → `{ password, phoneNumber, emailAddress }` |
+| POST `/system/user/identity/check/:type/:purpose`     | 全链                                                                     | 无     | `{ identifier }` → `true`（发码）                        |
+| POST `/system/user/identity/bind/:type/:purpose`      | 全链 + `@WalnutTx()`                                                     | 无     | `{ identifier, verifyCode, setAsSecurity? }` → `true`    |
+| DELETE `/system/user/identity/unbind/:type/:purpose`  | 全链 + `@WalnutTx()` + Sensitive(`account_critical` / `identity_manage`) | 无     | — → `true`（硬删）                                       |
+| PUT `/system/user/identity/update/:type/:purpose`     | 全链 + `@WalnutTx()` + Sensitive(`account_critical` / `identity_manage`) | 无     | 身份行部分字段 → `true`                                  |
+| POST `/system/user/identity/send-code/:type/:purpose` | 全链 + `@WalnutTx()`                                                     | 无     | — → `true`                                               |
+| POST `/system/user/identity/verify/:type/:purpose`    | 全链 + `@WalnutTx()`                                                     | 无     | `{ verifyCode }` → `true`                                |
+| PUT `/system/user/identity/status/:type/:purpose`     | 全链 + `@WalnutTx()` + Sensitive(`account_critical`)                     | 无     | `{ status }` → `true`                                    |
 
 `type` / `purpose` 由 `WalnutAdminPipeParamEnum` 校验，枚举外 40099。
 
 ### 7.4 user_lock
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| GET `/system/user/lock/read` | LockFree | 无 | — → `{ locked, lockRoute, lockCrossDevice, lockMode, lockIdleSec, lockSecuritySec }` |
-| PATCH `/system/user/lock` | LockFree + `@WalnutTx()` | 无 | `{ lockRoute? }` → `true` |
-| PATCH `/system/user/lock/unlock` | LockFree + `@WalnutTx()` | 无 | `{ lockPwdHash? }` → `true`（偏好行缺失 40401；security 模式密码必填） |
-| PATCH `/system/user/lock/preference` | 全链（**非** LockFree）+ `@WalnutTx()` | 无 | `{ lockMode?, lockPwdHash?, lockIdleSec?, lockSecuritySec?, lockCrossDevice? }` → `true` |
+| 方法 / 路径                          | 守卫链                                 | 权限点 | 请求 → 响应                                                                              |
+| ------------------------------------ | -------------------------------------- | ------ | ---------------------------------------------------------------------------------------- |
+| GET `/system/user/lock/read`         | LockFree                               | 无     | — → `{ locked, lockRoute, lockCrossDevice, lockMode, lockIdleSec, lockSecuritySec }`     |
+| PATCH `/system/user/lock`            | LockFree + `@WalnutTx()`               | 无     | `{ lockRoute? }` → `true`                                                                |
+| PATCH `/system/user/lock/unlock`     | LockFree + `@WalnutTx()`               | 无     | `{ lockPwdHash? }` → `true`（偏好行缺失 40401；security 模式密码必填）                   |
+| PATCH `/system/user/lock/preference` | 全链（**非** LockFree）+ `@WalnutTx()` | 无     | `{ lockMode?, lockPwdHash?, lockIdleSec?, lockSecuritySec?, lockCrossDevice? }` → `true` |
 
 read / lock / unlock 三个端点是 LockFree，因此**不能**用它们验证 Lock guard；验证锁定态
 必须用非 LockFree 端点（如 `GET /auth/permissions`）。`preference` 刻意不 LockFree：
@@ -547,27 +547,27 @@ read / lock / unlock 三个端点是 LockFree，因此**不能**用它们验证 
 
 ### 7.5 user_mfa
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| POST `/system/user/mfa/totp/generate` | 类级 MFAFree + LockFree；`@WalnutTx()` | 无 | — → `{ totpId, secret, qrCode, account }` |
-| POST `/system/user/mfa/totp/bind` | 同上 | 无 | `{ name, code, tempTotpId }` → `{ backupCodes }` |
-| DELETE `/system/user/mfa/totp/unbind` | 同上；`@WalnutTx()` | 无 | — → `true` |
-| POST `/system/user/mfa/totp/verify` | 同上；`@WalnutTx()` | 无 | `{ trusted, code }` → `{ accessToken }` + 新 RT cookie |
-| PUT `/system/user/mfa/totp/status` | 同上；`@WalnutTx()` | `system:user:mfa:totp:updateStatus` | `{ status }` → `true` |
-| POST `/system/user/mfa/webauthn/register/options` | 类级 MFAFree + LockFree | 无 | `{ name }` → `{ options, deviceName }` |
-| POST `/system/user/mfa/webauthn/register/verify` | 同上 | 无 | `{ name, response }` → `true` |
-| POST `/system/user/mfa/webauthn/authenticate/options` | 同上 | 无 | — → `{ options }` |
-| POST `/system/user/mfa/webauthn/authenticate/verify` | 同上；`@WalnutTx()` | 无 | `{ trusted, response }` → `{ accessToken }` + 新 RT cookie |
+| 方法 / 路径                                           | 守卫链                                 | 权限点                              | 请求 → 响应                                                |
+| ----------------------------------------------------- | -------------------------------------- | ----------------------------------- | ---------------------------------------------------------- |
+| POST `/system/user/mfa/totp/generate`                 | 类级 MFAFree + LockFree；`@WalnutTx()` | 无                                  | — → `{ totpId, secret, qrCode, account }`                  |
+| POST `/system/user/mfa/totp/bind`                     | 同上                                   | 无                                  | `{ name, code, tempTotpId }` → `{ backupCodes }`           |
+| DELETE `/system/user/mfa/totp/unbind`                 | 同上；`@WalnutTx()`                    | 无                                  | — → `true`                                                 |
+| POST `/system/user/mfa/totp/verify`                   | 同上；`@WalnutTx()`                    | 无                                  | `{ trusted, code }` → `{ accessToken }` + 新 RT cookie     |
+| PUT `/system/user/mfa/totp/status`                    | 同上；`@WalnutTx()`                    | `system:user:mfa:totp:updateStatus` | `{ status }` → `true`                                      |
+| POST `/system/user/mfa/webauthn/register/options`     | 类级 MFAFree + LockFree                | 无                                  | `{ name }` → `{ options, deviceName }`                     |
+| POST `/system/user/mfa/webauthn/register/verify`      | 同上                                   | 无                                  | `{ name, response }` → `true`                              |
+| POST `/system/user/mfa/webauthn/authenticate/options` | 同上                                   | 无                                  | — → `{ options }`                                          |
+| POST `/system/user/mfa/webauthn/authenticate/verify`  | 同上；`@WalnutTx()`                    | 无                                  | `{ trusted, response }` → `{ accessToken }` + 新 RT cookie |
 
 ### 7.6 user_preference
 
-| 方法 / 路径 | 守卫链 | 权限点 | 请求 → 响应 |
-|---|---|---|---|
-| GET `/system/user/preference/read` | JwtOptional + Lock/Sign/MFA/Device/Ip Free | 无 | — → `{ basic, accessibility, theme, layout }` |
-| PATCH `/system/user/preference/basic` | 全链 | `system:user:preference:updateBasic` | `{ locale }` → `true` |
-| PATCH `/system/user/preference/accessibility` | 全链 | `system:user:preference:updateAccessibility` | `{ fontSize, reducedMotion, CVD, colorMode }` → `true` |
-| PATCH `/system/user/preference/theme` | 全链 | `system:user:preference:updateTheme` | `{ dark }` → `true` |
-| PATCH `/system/user/preference/layout` | 全链 | `system:user:preference:updateLayout` | `{ layoutMode, layout }` → `true` |
+| 方法 / 路径                                   | 守卫链                                     | 权限点                                       | 请求 → 响应                                            |
+| --------------------------------------------- | ------------------------------------------ | -------------------------------------------- | ------------------------------------------------------ |
+| GET `/system/user/preference/read`            | JwtOptional + Lock/Sign/MFA/Device/Ip Free | 无                                           | — → `{ basic, accessibility, theme, layout }`          |
+| PATCH `/system/user/preference/basic`         | 全链                                       | `system:user:preference:updateBasic`         | `{ locale }` → `true`                                  |
+| PATCH `/system/user/preference/accessibility` | 全链                                       | `system:user:preference:updateAccessibility` | `{ fontSize, reducedMotion, CVD, colorMode }` → `true` |
+| PATCH `/system/user/preference/theme`         | 全链                                       | `system:user:preference:updateTheme`         | `{ dark }` → `true`                                    |
+| PATCH `/system/user/preference/layout`        | 全链                                       | `system:user:preference:updateLayout`        | `{ layoutMode, layout }` → `true`                      |
 
 ## 8. 已知行为注记
 

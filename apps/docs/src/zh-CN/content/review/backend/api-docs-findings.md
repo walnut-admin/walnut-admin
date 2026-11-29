@@ -9,12 +9,12 @@
 
 ## 统计
 
-| 优先级 | 数量 | 编号 |
-|---|---|---|
-| P0 | 1 | DOC-01 |
-| P1 | 3 | DOC-02 / DOC-03 / DOC-04 |
-| P2 | 7 | DOC-05 ~ DOC-11 |
-| P3 | 9 | DOC-12 ~ DOC-20 |
+| 优先级 | 数量 | 编号                     |
+| ------ | ---- | ------------------------ |
+| P0     | 1    | DOC-01                   |
+| P1     | 3    | DOC-02 / DOC-03 / DOC-04 |
+| P2     | 7    | DOC-05 ~ DOC-11          |
+| P3     | 9    | DOC-12 ~ DOC-20          |
 
 ---
 
@@ -33,7 +33,7 @@
   - `apps/server/libs/identity/src/user_identity/user_identity.service.ts:41-49`：返回 `{ data: identities, total }`，
     identities 来自 `userIdentityRepoService.findByUserId`（`repo/user_identity.repo.service.ts:71-76` `find()` → TypeORM **实体实例**）。
   - `apps/server/libs/identity/src/user_identity/entity/user-identity.entity.ts:13-62`：**全文件无一个 @Expose**。
-  - `apps/server/apps/api/src/main.ts:131-136`：全局 `ClassSerializerInterceptor` ``excludeExtraneousValues: true``。
+  - `apps/server/apps/api/src/main.ts:131-136`：全局 `ClassSerializerInterceptor` `excludeExtraneousValues: true`。
   - 同类先例（本仓已修的同一故障模式）：`apps/server/apps/api/test/api/ENDPOINTS.md:139`
     「原 TypeORM find 返回无 @Expose 实体，被全局 ClassSerializer（excludeExtraneousValues）在 HTTP 出站剥成 `[{}]`」。
 - **问题**：三层不符叠加：
@@ -329,12 +329,12 @@
 
 ## 待用户裁决
 
-| # | 事项 | 相关 finding | 选项 |
-|---|---|---|---|
-| 1 | identity list 修复口径：改 controller 补 plainToInstance + 专用 list DTO（剔除 value/valueHash 出参） | DOC-01 | 修 wire+文档 vs 先只修文档遮蔽密文字段 |
-| 2 | 全站 @ApiBearerAuth/security 注入的落地层（工厂 vs 全局装饰器） | DOC-03 | 工厂注入 vs 逐端点手补 vs 接受现状 |
-| 3 | `app/setting/private` 是否补响应 DTO + 是否加权限点（影响 admin store 消费面） | DOC-07/19 | 只补文档 vs 文档+权限收敛 |
-| 4 | `system/user/oauth` 空壳 controller 去留（ENDPOINTS.md:182 记录「C 段复核维持」） | DOC-12 | 删除 vs 保留摘 tag |
-| 5 | DTO `?`/裸 class-validator 与 B1 模板注释冲突：改字段还是改规矩 | DOC-16 | 收编字段 vs 规矩登记豁免 |
-| 6 | socket.io admin-ui `instrument({ auth: false })`（socket.gateway.ts:69-73）：范围外安全观察——管理台无认证挂载，是否限网/加鉴权 | —（非 DOC 范围） | 需安全侧确认部署面后拍板 |
-| 7 | health 端点 503 失真声明：改文档还是让 terminus 探针按部署契约真抛 503 | DOC-08 | 覆盖装饰器 vs 保留 503 并修行为 |
+| #   | 事项                                                                                                                           | 相关 finding     | 选项                                   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------- | -------------------------------------- |
+| 1   | identity list 修复口径：改 controller 补 plainToInstance + 专用 list DTO（剔除 value/valueHash 出参）                          | DOC-01           | 修 wire+文档 vs 先只修文档遮蔽密文字段 |
+| 2   | 全站 @ApiBearerAuth/security 注入的落地层（工厂 vs 全局装饰器）                                                                | DOC-03           | 工厂注入 vs 逐端点手补 vs 接受现状     |
+| 3   | `app/setting/private` 是否补响应 DTO + 是否加权限点（影响 admin store 消费面）                                                 | DOC-07/19        | 只补文档 vs 文档+权限收敛              |
+| 4   | `system/user/oauth` 空壳 controller 去留（ENDPOINTS.md:182 记录「C 段复核维持」）                                              | DOC-12           | 删除 vs 保留摘 tag                     |
+| 5   | DTO `?`/裸 class-validator 与 B1 模板注释冲突：改字段还是改规矩                                                                | DOC-16           | 收编字段 vs 规矩登记豁免               |
+| 6   | socket.io admin-ui `instrument({ auth: false })`（socket.gateway.ts:69-73）：范围外安全观察——管理台无认证挂载，是否限网/加鉴权 | —（非 DOC 范围） | 需安全侧确认部署面后拍板               |
+| 7   | health 端点 503 失真声明：改文档还是让 terminus 探针按部署契约真抛 503                                                         | DOC-08           | 覆盖装饰器 vs 保留 503 并修行为        |

@@ -57,22 +57,22 @@ git grep -nE "from '@walnut/client'" -- ':!*.md' ':!pnpm-lock.yaml' | wc -l
 
 ### Rules
 
-| Location | Barrel files? | Rule |
-|----------|--------------|------|
-| 包入口（`packages/*/src/index.ts`） | 取决于消费者 | 有仓外消费者 ⇒ 必须；只有仓内消费者 ⇒ 裸包名站点 > 0 才留 |
-| 应用代码（`apps/*/`） | ❌ No barrels | Direct deep imports only; component entries follow the ADR-0017 `index.ts` + `index.vue` structure |
-| `export *` wildcard | ❌ 永远不用 | Hides exports, breaks tree-shaking; legacy wildcard exports remain in `apps/admin/src` |
+| Location                            | Barrel files? | Rule                                                                                               |
+| ----------------------------------- | ------------- | -------------------------------------------------------------------------------------------------- |
+| 包入口（`packages/*/src/index.ts`） | 取决于消费者  | 有仓外消费者 ⇒ 必须；只有仓内消费者 ⇒ 裸包名站点 > 0 才留                                          |
+| 应用代码（`apps/*/`）               | ❌ No barrels | Direct deep imports only; component entries follow the ADR-0017 `index.ts` + `index.vue` structure |
+| `export *` wildcard                 | ❌ 永远不用   | Hides exports, breaks tree-shaking; legacy wildcard exports remain in `apps/admin/src`             |
 
 ### 2026-11 审计（批次 4 · D8 的依据）
 
-| 包 | 桶里的具名导出 | 裸包名 import 站点 | 走子路径的文件 | 裁决 |
-|----|--------------|-------------------|--------------|------|
-| `@walnut/client` | 54 | 0 | 95 | **删**（`src/index.ts` + `exports["."]`） |
-| `@walnut/http` | 15 | 0 | 8 | **删**（同上） |
-| `@walnut/api-types` | 58（生成别名） | **79 个文件**（`apps/admin/src` 78 + `apps/admin/types` 1） | 0 | **保留** —— 唯一入口 |
-| `@walnut/contract` | 20 条 re-export 语句（`scripts/build-barrel.ts` 生成） | **162** | 122 | 保留 —— 真消费者在桶上 |
-| `@walnut/utils` | 30 | 0 | 7 处 / 6 文件 | 未动 —— 不在 D8 清单里；**按本判据它是下一个候选**（见下） |
-| `@walnut/types` | 15（四个模块的具名 re-export） | 0 | 39 | 未动 —— 同上，是候选（D6 之后它已是「只给前端」的包，判据与 api-types 不同） |
+| 包                  | 桶里的具名导出                                         | 裸包名 import 站点                                          | 走子路径的文件 | 裁决                                                                         |
+| ------------------- | ------------------------------------------------------ | ----------------------------------------------------------- | -------------- | ---------------------------------------------------------------------------- |
+| `@walnut/client`    | 54                                                     | 0                                                           | 95             | **删**（`src/index.ts` + `exports["."]`）                                    |
+| `@walnut/http`      | 15                                                     | 0                                                           | 8              | **删**（同上）                                                               |
+| `@walnut/api-types` | 58（生成别名）                                         | **79 个文件**（`apps/admin/src` 78 + `apps/admin/types` 1） | 0              | **保留** —— 唯一入口                                                         |
+| `@walnut/contract`  | 20 条 re-export 语句（`scripts/build-barrel.ts` 生成） | **162**                                                     | 122            | 保留 —— 真消费者在桶上                                                       |
+| `@walnut/utils`     | 30                                                     | 0                                                           | 7 处 / 6 文件  | 未动 —— 不在 D8 清单里；**按本判据它是下一个候选**（见下）                   |
+| `@walnut/types`     | 15（四个模块的具名 re-export）                         | 0                                                           | 39             | 未动 —— 同上，是候选（D6 之后它已是「只给前端」的包，判据与 api-types 不同） |
 
 > **「三桶」的账**：决策书里写的 `client` / `http` / `ui` 是 2026-11 之前的 platform-web 三件套
 > （ui 包已于批次 1 按决策 D1 删除）。所以这一批实际删的是剩下两个；`@walnut/utils` 的桶

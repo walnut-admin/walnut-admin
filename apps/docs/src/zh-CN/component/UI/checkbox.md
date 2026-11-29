@@ -7,6 +7,7 @@
 :::
 
 ## Usage
+
 ```vue
 <script lang="ts" setup>
 import type { Recordable } from 'easy-fns-ts'
@@ -33,10 +34,7 @@ const state = ref<Recordable>({
 
     <n-list>
       <n-list-item>
-        <WTitle
-          prefix="bar"
-          help-message="string/number will all feedback correctly"
-        >
+        <WTitle prefix="bar" help-message="string/number will all feedback correctly">
           Basic usage
         </WTitle>
 
@@ -105,17 +103,18 @@ const state = ref<Recordable>({
 
 ## Props
 
-| 名称    | 类型            | 默认值 | 说明                  |
-| ------- | --------------- | ------ | --------------------- |
+| 名称    | 类型            | 默认值 | 说明                                 |
+| ------- | --------------- | ------ | ------------------------------------ |
 | options | CheckboxProps[] | []     | 多选框选项数组（包含value、label等） |
 
 ## Type
 
 ```ts
-import type { WithValueProp } from '@/components/HOC/WithValue'
 import type { CheckboxProps } from 'naive-ui'
+import type { WithValueProp } from '@/components/HOC/WithValue'
 
-interface ICompUICheckboxProps extends /* @vue-ignore */ CheckboxProps, /* @vue-ignore */ Omit<WithValueProp, 'value'> {
+interface ICompUICheckboxProps
+  extends /* @vue-ignore */ CheckboxProps, /* @vue-ignore */ Omit<WithValueProp, 'value'> {
   options: CheckboxProps[]
 }
 ```

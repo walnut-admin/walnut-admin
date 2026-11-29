@@ -32,12 +32,12 @@ mkdir -p /home/ubuntu/walnut-admin/deploy
 
    固定 4 个文件（两个域名各一对证书 + 私钥，命名与 `nginx/conf.d/` 中 `ssl_certificate` / `ssl_certificate_key` 一一对应）：
 
-   | 文件 | 用途 |
-   |------|------|
+   | 文件                       | 用途                                                          |
+   | -------------------------- | ------------------------------------------------------------- |
    | `www.walnut-admin.com.pem` | 前端域名证书（含完整链，腾讯云 bundle），`frontend.conf` 引用 |
-   | `www.walnut-admin.com.key` | 前端域名私钥 |
-   | `api.walnut-admin.com.pem` | API 域名证书（含完整链，腾讯云 bundle），`api.conf` 引用 |
-   | `api.walnut-admin.com.key` | API 域名私钥 |
+   | `www.walnut-admin.com.key` | 前端域名私钥                                                  |
+   | `api.walnut-admin.com.pem` | API 域名证书（含完整链，腾讯云 bundle），`api.conf` 引用      |
+   | `api.walnut-admin.com.key` | API 域名私钥                                                  |
 
 5. **填写 deploy/.env**：无需手动填写——由 CI 每次部署自动生成（数据层密码从解密产物提取）。
 
@@ -124,15 +124,15 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://www.walnut-admin.com/api/syste
 `docker compose up -d --wait` 只证明"容器起来了 + healthcheck 过"，不证明服务真的在工作。
 所以 deploy 的最后一步会在服务器上跑 `post-verify.sh`（默认 **24 次 × 5s = 2 分钟**轮询）：
 
-| 检查项 | 判定 |
-|--------|------|
-| 容器状态与重启次数 | 三个容器必须 `running` 且 `RestartCount=0`（`restart: always` 会把崩溃重启伪装成"一直 running"） |
-| 运行中的镜像 tag | `Config.Image` 必须以本次 `.env` 的 `IMG_TAG` 结尾（防"部署成功但没换镜像"） |
-| 后端日志 | 不得出现 `Nest can't resolve` / `MODULE_NOT_FOUND` / `EADDRINUSE` / `ECONNREFUSED` 等；必须出现启动标记 `APP is running in`（来自 `apps/server/apps/api/src/main.ts`） |
-| 前端 / 入口 nginx 日志 | 不得出现 5xx |
-| 健康探针挡板 | 经入口 nginx 访问 `/health/ready` 必须 404——探针只给编排层，公网可达 = PG/Redis 可用性侦察面泄露（W2-B 起） |
-| 端到端 | 经公网域名 `--resolve` 指回本机：前端 `/` = 200，API `/w/v1/static/images/demo.png` = 200 |
-| 安全响应头 | **两个域名各取一次响应头**，`Strict-Transport-Security` / `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` 必须都在（只比头名、不比取值）。它们写死在 `nginx/conf.d/` 里，而本机没有 Docker ⇒ 这是唯一验得到「头真的发出去了」的地方 |
+| 检查项                      | 判定                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 容器状态与重启次数          | 三个容器必须 `running` 且 `RestartCount=0`（`restart: always` 会把崩溃重启伪装成"一直 running"）                                                                                                                                                                                                                                                                                             |
+| 运行中的镜像 tag            | `Config.Image` 必须以本次 `.env` 的 `IMG_TAG` 结尾（防"部署成功但没换镜像"）                                                                                                                                                                                                                                                                                                                 |
+| 后端日志                    | 不得出现 `Nest can't resolve` / `MODULE_NOT_FOUND` / `EADDRINUSE` / `ECONNREFUSED` 等；必须出现启动标记 `APP is running in`（来自 `apps/server/apps/api/src/main.ts`）                                                                                                                                                                                                                       |
+| 前端 / 入口 nginx 日志      | 不得出现 5xx                                                                                                                                                                                                                                                                                                                                                                                 |
+| 健康探针挡板                | 经入口 nginx 访问 `/health/ready` 必须 404——探针只给编排层，公网可达 = PG/Redis 可用性侦察面泄露（W2-B 起）                                                                                                                                                                                                                                                                                  |
+| 端到端                      | 经公网域名 `--resolve` 指回本机：前端 `/` = 200，API `/w/v1/static/images/demo.png` = 200                                                                                                                                                                                                                                                                                                    |
+| 安全响应头                  | **两个域名各取一次响应头**，`Strict-Transport-Security` / `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` 必须都在（只比头名、不比取值）。它们写死在 `nginx/conf.d/` 里，而本机没有 Docker ⇒ 这是唯一验得到「头真的发出去了」的地方                                                                                                                                         |
 | 行为测试本身（推送前 / CI） | `post-verify.test.sh` 用假 `docker` / `curl` 覆盖上表每条失败分支（含「只有 API 域名缺头」与安全头取值不同仍通过）；由 `pnpm walnut lint:post-verify` 在 prepush 与 CI 的 quality job 跑。本机没有 bash 时报「跳过、未验证」（退出码 3），以 ubuntu runner 为权威。本地只在相对上游改了 `post-verify.sh`、它的行为测试或入口 nginx 配置时才真跑，否则打一行「不适用」直接过；CI 上每次都真跑 |
 
 任一硬条件在超时前不满足 → 该步骤失败（**部署不判成功**），并打印后端 / nginx 日志尾部便于定位。

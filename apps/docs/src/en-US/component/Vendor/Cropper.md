@@ -12,11 +12,7 @@ v-model 绑定了两个值：value 绑定的是通过 blob 把裁剪的部分临
 
 ```vue
 <template>
-  <w-cropper
-    v-model:value="cropperValue"
-    v-model:src="srcValue"
-    alt="cropper-demo"
-  />
+  <w-cropper v-model:value="cropperValue" v-model:src="srcValue" alt="cropper-demo" />
 </template>
 ```
 

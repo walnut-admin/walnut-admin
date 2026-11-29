@@ -51,18 +51,18 @@
 - **优先级**：P1（健壮性）｜**置信度**：高（机制确定；触发依赖外部依赖抖动）
 - **证据**（grep `void this.` 全量盘点，均无 catch 兜底）：
 
-| 位置 | 调用 | 备注 |
-|---|---|---|
-| `libs/auth/src/modules/otp/shared/otp.shared.service.ts:47` | sendVerifyCodeEmail 入队 | 验证码邮件 |
-| `libs/auth/src/modules/otp/shared/otp.shared.service.ts:51` | sendVerifyCodeTextMessage 入队 | 验证码短信 |
-| `libs/guards/src/guards/risk.guard.ts:56` | collectPreAuth | **每个请求的 guard 链上** |
-| `libs/guards/src/guards/risk.guard.ts:101` | collectPostAuth | 同上 |
-| `libs/guards/src/guards/auth.guard.ts:52` | recordAuth | 认证日志 |
-| `libs/guards/src/decorators/log.auth.decorator.ts:38,47` | recordAuth | 同上 |
-| `libs/auth/src/modules/otp/otp.service.ts:111` | sendWelcomeByType | 欢迎消息 |
-| `libs/auth/src/modules/oauth/github/github.service.ts:177`、`gitee/gitee.service.ts:177`、`google/google.service.ts:41` | sendWelcomeByType | 欢迎邮件 |
-| `apps/api/src/modules/auth/modules/oauth/github/github.controller.ts:157`（gitee 同款） | failedLoginRiskService.collect | 失败登录风控（Redis hIncrBy 可抛） |
-| `libs/app-domain/src/monitor/cache/cache.controller.ts:93` | cacheService.del | 注释声明是契约（P2-4），但 Redis 异常仍是 unhandled rejection |
+| 位置                                                                                                                    | 调用                           | 备注                                                          |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------- |
+| `libs/auth/src/modules/otp/shared/otp.shared.service.ts:47`                                                             | sendVerifyCodeEmail 入队       | 验证码邮件                                                    |
+| `libs/auth/src/modules/otp/shared/otp.shared.service.ts:51`                                                             | sendVerifyCodeTextMessage 入队 | 验证码短信                                                    |
+| `libs/guards/src/guards/risk.guard.ts:56`                                                                               | collectPreAuth                 | **每个请求的 guard 链上**                                     |
+| `libs/guards/src/guards/risk.guard.ts:101`                                                                              | collectPostAuth                | 同上                                                          |
+| `libs/guards/src/guards/auth.guard.ts:52`                                                                               | recordAuth                     | 认证日志                                                      |
+| `libs/guards/src/decorators/log.auth.decorator.ts:38,47`                                                                | recordAuth                     | 同上                                                          |
+| `libs/auth/src/modules/otp/otp.service.ts:111`                                                                          | sendWelcomeByType              | 欢迎消息                                                      |
+| `libs/auth/src/modules/oauth/github/github.service.ts:177`、`gitee/gitee.service.ts:177`、`google/google.service.ts:41` | sendWelcomeByType              | 欢迎邮件                                                      |
+| `apps/api/src/modules/auth/modules/oauth/github/github.controller.ts:157`（gitee 同款）                                 | failedLoginRiskService.collect | 失败登录风控（Redis hIncrBy 可抛）                            |
+| `libs/app-domain/src/monitor/cache/cache.controller.ts:93`                                                              | cacheService.del               | 注释声明是契约（P2-4），但 Redis 异常仍是 unhandled rejection |
 
 - **问题**：Node（本仓 Node 24）默认 `--unhandled-rejections=throw`：`void promise` 只消除 lint 提示，**不捕获 rejection**。以上任何一处 reject（Redis 连不上、Bull add 失败）→ 进程级 unhandledRejection → **API 进程崩溃**。`risk.guard.ts:56` 尤其危险：它在每个请求的 guard 链上。
 - **修复建议**：统一封装 `fireAndForget(promise, logger)`（内部 catch 记日志），或逐处补 `.catch`；guard 链两处优先。
@@ -203,14 +203,14 @@
 
 ## 仓库硬规矩逐条核对结论
 
-| # | 规矩 | 结论 |
-|---|------|------|
-| 1 | controller 级 service 不直接数据访问 | **基本合规**。`*.repo.service.ts` 持 DataSource 合规；`data-scope.policy.ts:97-104` 的 getRepository 有注释豁免（eslint 豁免区）。唯一边缘案例 `user_preference.service.ts` → CQ-016 |
-| 2a | 必须用 RealPickType/RealPartialType | **合规**。原生 PickType/PartialType 仅出现在包装器 `libs/utils/src/dto.ts:3`；全仓 DTO 无直接使用 |
-| 2b | 字段不写 ?/! | **系统性偏离**。约 15-20 处 `id?: string` 模式（多带注释意图）→ CQ-015；3 处 controller `!` 断言 → CQ-012；`sensitive.dto.ts:70` 是无 default 的真违例 |
-| 2c | 用 field 装饰器不裸 class-validator | **基本合规**。个别处（user.dto.ts:31 IsOptional）配合项目 validator 装饰器使用 |
-| 3 | 装饰器顺序 | **合规**。ESLint `local/sort-nestjs-decorators` 实装为 error（`tooling/eslint-config/nest.ts:90`）；抽样 github/sensitive/mfa/user_device/dept controller 均符合 dto.md 顺序表 |
-| 4 | 事务 em 逐层透传 | **总体健康**。github/gitee/otp 自管 QueryRunner 是有书面理由的 guard 阶段特例（release 均在 finally）；dept create/update 漏 → CQ-009；登录链 check-then-act 无锁 → CQ-010。抽查 user_lock/mfa/user_device/role 链路 em 传递完整，`registerAfterCommitHook`/`runAfterCommit` 使用正确 |
+| #   | 规矩                                 | 结论                                                                                                                                                                                                                                                                                  |
+| --- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | controller 级 service 不直接数据访问 | **基本合规**。`*.repo.service.ts` 持 DataSource 合规；`data-scope.policy.ts:97-104` 的 getRepository 有注释豁免（eslint 豁免区）。唯一边缘案例 `user_preference.service.ts` → CQ-016                                                                                                  |
+| 2a  | 必须用 RealPickType/RealPartialType  | **合规**。原生 PickType/PartialType 仅出现在包装器 `libs/utils/src/dto.ts:3`；全仓 DTO 无直接使用                                                                                                                                                                                     |
+| 2b  | 字段不写 ?/!                         | **系统性偏离**。约 15-20 处 `id?: string` 模式（多带注释意图）→ CQ-015；3 处 controller `!` 断言 → CQ-012；`sensitive.dto.ts:70` 是无 default 的真违例                                                                                                                                |
+| 2c  | 用 field 装饰器不裸 class-validator  | **基本合规**。个别处（user.dto.ts:31 IsOptional）配合项目 validator 装饰器使用                                                                                                                                                                                                        |
+| 3   | 装饰器顺序                           | **合规**。ESLint `local/sort-nestjs-decorators` 实装为 error（`tooling/eslint-config/nest.ts:90`）；抽样 github/sensitive/mfa/user_device/dept controller 均符合 dto.md 顺序表                                                                                                        |
+| 4   | 事务 em 逐层透传                     | **总体健康**。github/gitee/otp 自管 QueryRunner 是有书面理由的 guard 阶段特例（release 均在 finally）；dept create/update 漏 → CQ-009；登录链 check-then-act 无锁 → CQ-010。抽查 user_lock/mfa/user_device/role 链路 em 传递完整，`registerAfterCommitHook`/`runAfterCommit` 使用正确 |
 
 ## 分页/排序一致性
 
@@ -237,19 +237,19 @@ Socket 两个 P0（CQ-001/002）+ SSE 两个问题（CQ-005/013）全部落在**
 
 静态盘点（39 unit spec + 18 int-spec + 45 api-spec + 1 e2e-spec 对照），以下高风险文件**没有任何直接测试**：
 
-| 文件 | 风险面 |
-|---|---|
-| `apps/api/src/socket/socket.gateway.ts` | P0×2 所在；连接生命周期、force-quit 初始化链 |
-| `apps/api/src/socket/socket.middleware.ts` | **CQ-001 所在**——一条「伪造 JWT 不得握手」的测试就能拦住 |
-| `apps/api/src/socket/socket.service.ts` / `socket.adapter.ts` | 房间事件投递 |
-| `libs/sse/src/sse.service.ts` | CQ-013/018 所在 |
-| `libs/token/src/token.service.ts` | token 生成/解码核心（仅 api-spec 间接覆盖） |
-| `libs/queue/src/base.processor.ts` | 队列日志/生命周期 |
-| `libs/sms/src/sms.processor.ts` / `libs/mailer/src/mailer.processor.ts` | 验证码投递主链 |
-| `libs/cache/src/cache.service.ts`（主服务） | get/set/del/delByPattern/clear 核心（appSettings、cron-lock 有专测，主服务没有——CQ-011 所在） |
-| `libs/security/src/sensitive/sensitive.service.ts` | 敏感操作验证主链（含两处未实现 TODO） |
-| `libs/auth/src/modules/otp/otp.shared.service.ts` | OTP 发码/验码核心（otp.api-spec 有 HTTP 级部分覆盖） |
-| `libs/auth/src/modules/oauth/{github,gitee}/*.service.ts` 自管事务段 | external-oauth.api-spec 部分覆盖 happy path，事务回滚路径无测 |
+| 文件                                                                    | 风险面                                                                                        |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `apps/api/src/socket/socket.gateway.ts`                                 | P0×2 所在；连接生命周期、force-quit 初始化链                                                  |
+| `apps/api/src/socket/socket.middleware.ts`                              | **CQ-001 所在**——一条「伪造 JWT 不得握手」的测试就能拦住                                      |
+| `apps/api/src/socket/socket.service.ts` / `socket.adapter.ts`           | 房间事件投递                                                                                  |
+| `libs/sse/src/sse.service.ts`                                           | CQ-013/018 所在                                                                               |
+| `libs/token/src/token.service.ts`                                       | token 生成/解码核心（仅 api-spec 间接覆盖）                                                   |
+| `libs/queue/src/base.processor.ts`                                      | 队列日志/生命周期                                                                             |
+| `libs/sms/src/sms.processor.ts` / `libs/mailer/src/mailer.processor.ts` | 验证码投递主链                                                                                |
+| `libs/cache/src/cache.service.ts`（主服务）                             | get/set/del/delByPattern/clear 核心（appSettings、cron-lock 有专测，主服务没有——CQ-011 所在） |
+| `libs/security/src/sensitive/sensitive.service.ts`                      | 敏感操作验证主链（含两处未实现 TODO）                                                         |
+| `libs/auth/src/modules/otp/otp.shared.service.ts`                       | OTP 发码/验码核心（otp.api-spec 有 HTTP 级部分覆盖）                                          |
+| `libs/auth/src/modules/oauth/{github,gitee}/*.service.ts` 自管事务段    | external-oauth.api-spec 部分覆盖 happy path，事务回滚路径无测                                 |
 
 ## e2e / integration 配置结论
 

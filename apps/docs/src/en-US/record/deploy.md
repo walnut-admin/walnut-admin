@@ -106,7 +106,7 @@ db.createUser({
 nano /etc/redis/redis.conf
 ```
 
-- 找到`bind`的那行，在最后面添加[***云服务器内网IP***]
+- 找到`bind`的那行，在最后面添加[_**云服务器内网IP**_]
 
 - 使劲往下拉，找到`requirePass`那行，解开注释，添加redis的密码
 
@@ -121,6 +121,7 @@ nano /etc/redis/redis.conf
 - pm2
 
   - 安装
+
     ```bash
     sudo npm i pm2 -g
     ```
@@ -181,27 +182,27 @@ nano /etc/redis/redis.conf
 
     1. 先看nginx语法有没有问题
 
-        ```bash
-        sudo nginx -t
-        ```
+       ```bash
+       sudo nginx -t
+       ```
 
     2. reload配置文件
 
-        ```bash
-        sudo systemctl reload nginx
-        ```
+       ```bash
+       sudo systemctl reload nginx
+       ```
 
     3. reload配置文件
 
-        ```bash
-        sudo systemctl reload nginx
-        ```
+       ```bash
+       sudo systemctl reload nginx
+       ```
 
     4. 查看nginx是否正常运行中
 
-        ```bash
-        sudo systemctl status nginx
-        ```
+       ```bash
+       sudo systemctl status nginx
+       ```
 
     5. 测试接口，我用的是postman，测试一下最基础的接口就行
 
@@ -219,7 +220,7 @@ nano /etc/redis/redis.conf
 
 - 在`/etc/nginx/conf.d`下随便命名，建一个`***.conf`的文件
 
-- 前台 api 的地址改成[***云服务器公网 IP***]:[***自定义端口***]
+- 前台 api 的地址改成[_**云服务器公网 IP**_]:[_**自定义端口**_]
 
 - 下面文件的用处，就是把后台真实的接口地址，隐藏在 nginx 的代理保护下
 

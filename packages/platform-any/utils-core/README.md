@@ -5,11 +5,11 @@
 > 其余曾经住在这里的东西（regex、单例 Promise、crypto 常量与 base64 变换、存储加解密装饰器）
 > **后端 0 消费**，2026-11 批次 4 起下沉到 `@walnut/client`（决策 D7）。
 
-| | |
-|---|---|
-| 目录 | `packages/platform-any/utils-core` |
-| 平台 / 运行时 | `platform: any` ｜ `type: utils` ｜ `runtime: none`（`package.json` 的 `walnut` 块） |
-| 消费方式 | **双模**：前端 Vite 经 `source` / `import` 条件直读 `src/*.ts`；后端经 `require` 条件拿 `dist/*.cjs`（`tsdown` 产出）。见 [ADR 0002](../../../apps/docs/src/zh-CN/content/adr/0002-dual-mode-consumption.md) |
+|               |                                                                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 目录          | `packages/platform-any/utils-core`                                                                                                                                                                           |
+| 平台 / 运行时 | `platform: any` ｜ `type: utils` ｜ `runtime: none`（`package.json` 的 `walnut` 块）                                                                                                                         |
+| 消费方式      | **双模**：前端 Vite 经 `source` / `import` 条件直读 `src/*.ts`；后端经 `require` 条件拿 `dist/*.cjs`（`tsdown` 产出）。见 [ADR 0002](../../../apps/docs/src/zh-CN/content/adr/0002-dual-mode-consumption.md) |
 
 > ⚠️ **目录名 ≠ 包名，这是有意的**：目录叫 `utils-core/`（ADR 0017 把当时的 `utils` 包拆成 `utils-core` + `types` 时留下的名字），包名从那时起一直是 **`@walnut/utils`**。写 `@walnut/utils-core` 会被 `pnpm walnut lint:docs-refs` 判为「不存在的包名」拦下 —— 证据：`tooling/scripts/src/ci/check-doc-refs.ts` 的豁免清单里专门写了这一条。
 
@@ -19,12 +19,12 @@
 除此之外本包没有第三个消费方。这也是它留在 `packages/platform-any/` 的全部理由：两件事都是
 「前后端必须逐字节 / 逐节点一致」的算法，而不是某一端的工具。
 
-| 消费方 | 入口 | 用途 |
-|---|---|---|
-| `apps/server/libs/guards`（`sign.guard.ts` / `security.guard.ts`） | `@walnut/utils/sign-raw` | 校验请求签名（与前端算同一段原文） |
-| `apps/server/libs/utils`（`general.ts` re-export） | `@walnut/utils/object-paths` | 审计日志的扁平化 diff |
-| `apps/admin`（`store/modules/app/app-security.ts`） | `@walnut/utils/sign-raw` | 构造待签名原文（与后端逐字节同源） |
-| `@walnut/client`（`browser/shared.ts` re-export） | `@walnut/utils/object-paths` | 前端同名的扁平化工具 |
+| 消费方                                                             | 入口                         | 用途                               |
+| ------------------------------------------------------------------ | ---------------------------- | ---------------------------------- |
+| `apps/server/libs/guards`（`sign.guard.ts` / `security.guard.ts`） | `@walnut/utils/sign-raw`     | 校验请求签名（与前端算同一段原文） |
+| `apps/server/libs/utils`（`general.ts` re-export）                 | `@walnut/utils/object-paths` | 审计日志的扁平化 diff              |
+| `apps/admin`（`store/modules/app/app-security.ts`）                | `@walnut/utils/sign-raw`     | 构造待签名原文（与后端逐字节同源） |
+| `@walnut/client`（`browser/shared.ts` re-export）                  | `@walnut/utils/object-paths` | 前端同名的扁平化工具               |
 
 ## 它是什么
 
@@ -43,11 +43,11 @@
 
 `exports` 的 `"."` 与 `"./*"` 与 `@walnut/contract` 同形（`source` / `types` / `import` → `src/*.ts`，`require` / `default` → `dist/*.cjs`）。子路径入口与 tsdown 构建条目**一一对应，现在只剩三个**：
 
-| 入口 | 内容 |
-|------|------|
-| `.` | 下列全部导出（`src/index.ts`，选择性 barrel，ADR 0013） |
+| 入口             | 内容                                                                          |
+| ---------------- | ----------------------------------------------------------------------------- |
+| `.`              | 下列全部导出（`src/index.ts`，选择性 barrel，ADR 0013）                       |
 | `./object-paths` | `objectToPaths` / `pathsToObject`，类型 `ObjectToPathsOptions` / `PathRecord` |
-| `./sign-raw` | `buildSignRaw` / `splitPathAndQuery` / `stripApiPrefix`，类型 `SignRawParts` |
+| `./sign-raw`     | `buildSignRaw` / `splitPathAndQuery` / `stripApiPrefix`，类型 `SignRawParts`  |
 
 > 加文件前先问一句：它是「两端负责同一批字节 / 同一棵树」吗？不是就别放进来 ——
 > `tsdown.config.ts` 的 entries 表就是这条判据的物理形态（多一端专属的条目 = 判据被绕过了）。

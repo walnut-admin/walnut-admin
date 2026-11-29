@@ -27,15 +27,15 @@
 
 ### 2.1 每一层能证伪什么
 
-| 层级 | 隔离边界 | 主要能抓的缺陷 | 单次成本 |
-|---|---|---|---|
-| 静态检查 | 源码 | 类型、规范、明显错误 | 秒级 |
-| 单元测试 | 函数 / 类 | 逻辑分支、边界条件 | 毫秒级 |
-| 组件测试 | 组件 + 假 API | 渲染、交互、可访问性 | 秒级 |
-| 集成测试 | 进程 + 真实 DB / 消息 | 持久化、事务、序列化、模块装配 | 秒–分钟 |
-| 契约测试 | 消费者 / 提供者边界 | 接口漂移、字段缺失、状态码变化 | 秒级 |
-| E2E | 浏览器 + 全栈 + 外部依赖 | 用户旅程、路由 / 鉴权、跨服务装配、配置 | 分钟级 |
-| 生产验证 | 真实流量 | 容量、依赖、真实数据分布 | 持续 |
+| 层级     | 隔离边界                 | 主要能抓的缺陷                          | 单次成本 |
+| -------- | ------------------------ | --------------------------------------- | -------- |
+| 静态检查 | 源码                     | 类型、规范、明显错误                    | 秒级     |
+| 单元测试 | 函数 / 类                | 逻辑分支、边界条件                      | 毫秒级   |
+| 组件测试 | 组件 + 假 API            | 渲染、交互、可访问性                    | 秒级     |
+| 集成测试 | 进程 + 真实 DB / 消息    | 持久化、事务、序列化、模块装配          | 秒–分钟  |
+| 契约测试 | 消费者 / 提供者边界      | 接口漂移、字段缺失、状态码变化          | 秒级     |
+| E2E      | 浏览器 + 全栈 + 外部依赖 | 用户旅程、路由 / 鉴权、跨服务装配、配置 | 分钟级   |
+| 生产验证 | 真实流量                 | 容量、依赖、真实数据分布                | 持续     |
 
 关键不是层级名称，而是**每一层能证伪什么**。E2E 的独特价值是「用户真的能完成这件事」；它不擅长证明内部逻辑正确，也不擅长穷举接口组合。
 
@@ -49,13 +49,13 @@
 
 ### 2.3 适合与不适合
 
-| 适合 | 不适合 |
-|---|---|
-| 登录 / 登出、权限与租户边界、成员管理 | 复杂业务分支的穷举（下沉单测 / 集成） |
-| 收入路径：下单、支付、订阅、退款、发票 | 接口字段级兼容性（放契约测试） |
-| 跨模块装配：路由 + 网关 + 服务 + 队列 / 定时任务 | 第三方服务内部行为（mock 或 contract） |
-| 配置错误：环境变量、feature flag、webhook 签名、CORS / CSP | 性能 / 容量（放负载测试） |
-| 浏览器真实行为：上传、下载、剪贴板、弹窗、跨标签页 | 视觉细节（放视觉回归，固定 OS / 浏览器） |
+| 适合                                                       | 不适合                                   |
+| ---------------------------------------------------------- | ---------------------------------------- |
+| 登录 / 登出、权限与租户边界、成员管理                      | 复杂业务分支的穷举（下沉单测 / 集成）    |
+| 收入路径：下单、支付、订阅、退款、发票                     | 接口字段级兼容性（放契约测试）           |
+| 跨模块装配：路由 + 网关 + 服务 + 队列 / 定时任务           | 第三方服务内部行为（mock 或 contract）   |
+| 配置错误：环境变量、feature flag、webhook 签名、CORS / CSP | 性能 / 容量（放负载测试）                |
+| 浏览器真实行为：上传、下载、剪贴板、弹窗、跨标签页         | 视觉细节（放视觉回归，固定 OS / 浏览器） |
 
 ### 2.4 对 Vue + NestJS 单体的建议
 
@@ -67,15 +67,15 @@
 
 ### 3.1 六种粒度总览
 
-| 模式 | 隔离对象 | 粒度 | 代表 | 成本 | 适用规模 |
-|---|---|---|---|---|---|
-| Test-mode API | 账户 / 数据 | 账户级 | Stripe Sandboxes、Twilio Test Credentials | 低 | 任何有外部 API 的 SaaS |
-| 时间模拟 | 时间 | 对象 / 测试级 | Stripe Test Clocks、Playwright Clock | 低–中 | 订阅、计费、试用、SLA |
-| 租户沙盒 | 租户 / 店铺 / 组织 | 租户级 | Shopify Dev Stores、Salesforce Sandboxes | 中 | 多租户 B2B / B2C |
-| 每 PR 临时环境 | 整套服务 | PR / 分支级 | Vercel Preview、GitLab Review Apps、MS Aspire | 中–高 | 前后端一体、需要真实部署 |
-| 请求级沙盒 | 请求 / 调用链 | 请求级 | Uber BITS、Signadot | 高 | 微服务、数百服务 |
-| DB 分支 / 快照 | 数据库 | 库 / 模式级 | PostgreSQL `TEMPLATE`、Neon Branching、Testcontainers | 低–中 | 需要快速重置的团队 |
-| 共享 staging | 无 | 全局 | 传统 staging | 低（隐性成本高） | 仅手工 / 探索，不适合门禁 |
+| 模式           | 隔离对象           | 粒度          | 代表                                                  | 成本             | 适用规模                  |
+| -------------- | ------------------ | ------------- | ----------------------------------------------------- | ---------------- | ------------------------- |
+| Test-mode API  | 账户 / 数据        | 账户级        | Stripe Sandboxes、Twilio Test Credentials             | 低               | 任何有外部 API 的 SaaS    |
+| 时间模拟       | 时间               | 对象 / 测试级 | Stripe Test Clocks、Playwright Clock                  | 低–中            | 订阅、计费、试用、SLA     |
+| 租户沙盒       | 租户 / 店铺 / 组织 | 租户级        | Shopify Dev Stores、Salesforce Sandboxes              | 中               | 多租户 B2B / B2C          |
+| 每 PR 临时环境 | 整套服务           | PR / 分支级   | Vercel Preview、GitLab Review Apps、MS Aspire         | 中–高            | 前后端一体、需要真实部署  |
+| 请求级沙盒     | 请求 / 调用链      | 请求级        | Uber BITS、Signadot                                   | 高               | 微服务、数百服务          |
+| DB 分支 / 快照 | 数据库             | 库 / 模式级   | PostgreSQL `TEMPLATE`、Neon Branching、Testcontainers | 低–中            | 需要快速重置的团队        |
+| 共享 staging   | 无                 | 全局          | 传统 staging                                          | 低（隐性成本高） | 仅手工 / 探索，不适合门禁 |
 
 ### 3.2 Test-mode API
 
@@ -117,15 +117,15 @@
 
 ### 3.7 数据库分支与快照
 
-| 做法 | 重置速度 | 并行安全 | 运维成本 | 最适合 |
-|---|---|---|---|---|
-| 共享 DB + 唯一数据 | 即时 | 中（依赖唯一键） | 低 | 小团队、读多写少 |
-| 每 worker 一个 schema | 秒级 | 高 | 低–中 | PostgreSQL 多 worker |
-| 每 worker 一个 DB（`TEMPLATE`） | 秒–十秒 | 高 | 中 | 需要完全隔离 |
-| 事务回滚 | 毫秒 | 低（连接绑定） | 低 | 单连接、无外部副作用 |
-| 每 run 一个容器（Testcontainers） | 十秒–分钟 | 高 | 中 | 集成测试、CI |
-| 快照 / 分支（Neon、ZFS、Aurora clone） | 秒级 | 高 | 中–高 | 需要生产形态数据 |
-| 全量副本（Salesforce Full Copy） | 分钟–小时 | 低 | 高 | 上线前 / 性能验证 |
+| 做法                                   | 重置速度  | 并行安全         | 运维成本 | 最适合               |
+| -------------------------------------- | --------- | ---------------- | -------- | -------------------- |
+| 共享 DB + 唯一数据                     | 即时      | 中（依赖唯一键） | 低       | 小团队、读多写少     |
+| 每 worker 一个 schema                  | 秒级      | 高               | 低–中    | PostgreSQL 多 worker |
+| 每 worker 一个 DB（`TEMPLATE`）        | 秒–十秒   | 高               | 中       | 需要完全隔离         |
+| 事务回滚                               | 毫秒      | 低（连接绑定）   | 低       | 单连接、无外部副作用 |
+| 每 run 一个容器（Testcontainers）      | 十秒–分钟 | 高               | 中       | 集成测试、CI         |
+| 快照 / 分支（Neon、ZFS、Aurora clone） | 秒级      | 高               | 中–高    | 需要生产形态数据     |
+| 全量副本（Salesforce Full Copy）       | 分钟–小时 | 低               | 高       | 上线前 / 性能验证    |
 
 - **PostgreSQL `TEMPLATE`**：迁移 + seed 一次生成模板库，每 worker 克隆后跑完 drop；模板库复制期间不能有其他连接，`CREATE DATABASE` 不能在事务块内执行。（[PostgreSQL](https://www.postgresql.org/docs/current/sql-createdatabase.html)）
 - **事务回滚**：快，但要求应用共用连接，无法覆盖真实提交、消息、外部 API 副作用。（[Rails Testing Guide](https://guides.rubyonrails.org/testing.html)）
@@ -139,13 +139,13 @@ Google（测试不清理、并发写同一数据、依赖不可靠）、Airbnb�
 
 ### 3.9 选择矩阵
 
-| 情境 | 首选 | 次选 | 避免 |
-|---|---|---|---|
-| 1–10 人、单体、无合规 | 本地 Docker + Testcontainers + 每测试唯一数据 | 共享 staging（只做手工） | 每 PR 全套云环境 |
-| 10–50 人、单体 / 少量服务 | CI 内 PostgreSQL service + 每 worker DB / schema | Preview 环境 + seed | 请求级沙盒 |
-| 50–200 人、多服务 | Preview / Review App + 契约测试 | DB 分支 + 租户沙盒 | 全量复制生产 |
-| 200+ 人、微服务 | 请求级沙盒（BITS / Signadot 类） | 每 PR 只 fork 变更服务 | 共享 staging 门禁 |
-| 强合规 / 支付 | test-mode API + 脱敏子集 + 审计 | 全量副本（限时 / 限权） | 生产数据直接进 CI |
+| 情境                      | 首选                                             | 次选                     | 避免              |
+| ------------------------- | ------------------------------------------------ | ------------------------ | ----------------- |
+| 1–10 人、单体、无合规     | 本地 Docker + Testcontainers + 每测试唯一数据    | 共享 staging（只做手工） | 每 PR 全套云环境  |
+| 10–50 人、单体 / 少量服务 | CI 内 PostgreSQL service + 每 worker DB / schema | Preview 环境 + seed      | 请求级沙盒        |
+| 50–200 人、多服务         | Preview / Review App + 契约测试                  | DB 分支 + 租户沙盒       | 全量复制生产      |
+| 200+ 人、微服务           | 请求级沙盒（BITS / Signadot 类）                 | 每 PR 只 fork 变更服务   | 共享 staging 门禁 |
+| 强合规 / 支付             | test-mode API + 脱敏子集 + 审计                  | 全量副本（限时 / 限权）  | 生产数据直接进 CI |
 
 ---
 
@@ -153,16 +153,16 @@ Google（测试不清理、并发写同一数据、依赖不可靠）、Airbnb�
 
 ### 4.1 来源谱系
 
-| 方式 | 真实性 | 可控性 | PII 风险 | 典型场景 |
-|---|---|---|---|---|
-| Fixtures | 中 | 高 | 低 | 单测 / 组件、稳定基线 |
-| Seed | 中–高 | 高 | 低 | E2E 基线、演示环境 |
-| Factory | 中 | 最高 | 低 | 每测试实体、变体 / 边界 |
-| Synthetic | 低–中 | 最高 | 无 | 单测、隐私敏感、规模压测 |
-| Masked production | 高 | 中 | 中（需审计） | UAT、迁移、性能 |
-| Subset | 高 | 中 | 中（未脱敏仍是生产数据） | 大库、分析、UAT |
-| Snapshot / Branch | 最高 | 高 | 高（若来自生产） | 快速重置、CI |
-| Full copy | 最高 | 低 | 高 | 上线前、性能 / 合规 |
+| 方式              | 真实性 | 可控性 | PII 风险                 | 典型场景                 |
+| ----------------- | ------ | ------ | ------------------------ | ------------------------ |
+| Fixtures          | 中     | 高     | 低                       | 单测 / 组件、稳定基线    |
+| Seed              | 中–高  | 高     | 低                       | E2E 基线、演示环境       |
+| Factory           | 中     | 最高   | 低                       | 每测试实体、变体 / 边界  |
+| Synthetic         | 低–中  | 最高   | 无                       | 单测、隐私敏感、规模压测 |
+| Masked production | 高     | 中     | 中（需审计）             | UAT、迁移、性能          |
+| Subset            | 高     | 中     | 中（未脱敏仍是生产数据） | 大库、分析、UAT          |
+| Snapshot / Branch | 最高   | 高     | 高（若来自生产）         | 快速重置、CI             |
+| Full copy         | 最高   | 低     | 高                       | 上线前、性能 / 合规      |
 
 ### 4.2 各模式要点
 
@@ -182,14 +182,14 @@ Google（测试不清理、并发写同一数据、依赖不可靠）、Airbnb�
 
 ### 4.4 推荐组合
 
-| 测试类型 | 数据策略 |
-|---|---|
-| 单测 / 组件 | 内存对象 + factory + 固定 fixture；不碰 DB |
-| 后端集成 | Testcontainers + 迁移 + 每测试事务回滚 / 每 worker schema |
-| API 契约 | 最小请求 / 响应样例；provider states 建数据 |
-| E2E smoke | seed 基线 + 每测试 API 创建实体 + 每 worker 独立租户 |
-| E2E full | 同上；需要大范围状态时用模板库 / 分支重置 |
-| UAT / 性能 | 脱敏生产子集或 Full Copy（限时、限权） |
+| 测试类型    | 数据策略                                                  |
+| ----------- | --------------------------------------------------------- |
+| 单测 / 组件 | 内存对象 + factory + 固定 fixture；不碰 DB                |
+| 后端集成    | Testcontainers + 迁移 + 每测试事务回滚 / 每 worker schema |
+| API 契约    | 最小请求 / 响应样例；provider states 建数据               |
+| E2E smoke   | seed 基线 + 每测试 API 创建实体 + 每 worker 独立租户      |
+| E2E full    | 同上；需要大范围状态时用模板库 / 分支重置                 |
+| UAT / 性能  | 脱敏生产子集或 Full Copy（限时、限权）                    |
 
 **一条重要经验**：E2E 的数据准备尽量走**产品 API**，不要直接 INSERT。Playwright 官方建议用 `request` fixture 在 `beforeAll` 创建资源、在测试里 POST 数据再验证 UI；数据经过真实校验 / 事务 / 事件，测试更可信，也不容易因 schema 变更而碎。（[Playwright API Testing](https://playwright.dev/docs/api-testing)）
 
@@ -203,7 +203,7 @@ Google（测试不清理、并发写同一数据、依赖不可靠）、Airbnb�
 - `--shard=1/4` 把文件分到多台机器；`fullyParallel` 时可按单个测试分片；静态 skip / fixme 不参与均衡。
 - 分片报告用 `blob` + `merge-reports`；GitHub Actions 用 matrix + artifact + merge job。
 - `workerIndex` 全局唯一；`parallelIndex` 在 `0..workers-1` 循环，worker 重启后不变 —— 适合分配每 worker 账号 / DB。
-（[Parallelism](https://playwright.dev/docs/test-parallel)、[Sharding](https://playwright.dev/docs/test-sharding)）
+  （[Parallelism](https://playwright.dev/docs/test-parallel)、[Sharding](https://playwright.dev/docs/test-sharding)）
 
 **CI 取舍**：官方建议 CI 里 `workers: 1`，优先稳定与可复现；并行放在 **job 层的 shard**，而不是单机堆 worker。分片数 ≈ 目标时长 / 单 shard 时长；每 shard 的 workers 从 1–2 起步观察 p95 与 flaky；`--max-failures` 早停省 CI，但 nightly 不要早停。（[Playwright CI](https://playwright.dev/docs/ci)）
 
@@ -256,14 +256,14 @@ Playwright trace 记录每个动作的 DOM 快照、截图胶片、日志、cons
 
 ### 6.1 分层
 
-| 阶段 | 目标 | 典型内容 | 时长预算 |
-|---|---|---|---|
-| pre-commit | 最快反馈 | lint、类型、受影响单测 | 秒–2 分钟 |
-| PR fast | 阻止明显回归 | 单测 + 组件 + 契约 + `@smoke` E2E | 5–15 分钟 |
+| 阶段        | 目标                 | 典型内容                                     | 时长预算   |
+| ----------- | -------------------- | -------------------------------------------- | ---------- |
+| pre-commit  | 最快反馈             | lint、类型、受影响单测                       | 秒–2 分钟  |
+| PR fast     | 阻止明显回归         | 单测 + 组件 + 契约 + `@smoke` E2E            | 5–15 分钟  |
 | merge queue | 验证真正会落地的组合 | 与目标分支 + 队列前序 PR 合并后的构建 / 测试 | 10–20 分钟 |
-| post-merge | 全量回归 | 全量 E2E、集成、迁移 | 20–60 分钟 |
-| nightly | 长尾 / 矩阵 | 多浏览器、视觉、性能、安全、全量 E2E | 1–3 小时 |
-| release | 发布前验收 | 验收 E2E、canary、回滚演练 | 按需 |
+| post-merge  | 全量回归             | 全量 E2E、集成、迁移                         | 20–60 分钟 |
+| nightly     | 长尾 / 矩阵          | 多浏览器、视觉、性能、安全、全量 E2E         | 1–3 小时   |
+| release     | 发布前验收           | 验收 E2E、canary、回滚演练                   | 按需       |
 
 与 Google 的 presubmit / post-submit 一致：presubmit 只跑快而可靠的测试，通过后有 95%+ 概率通过后续；post-submit 异步跑全量，build cop 处理失败或回滚。（[SWE at Google, ch23](https://abseil.io/resources/swe-book/html/ch23.html)）
 
@@ -275,13 +275,13 @@ Uber SubmitQueue 更激进：先测后合 + 推测执行 + 概率调度，mainli
 
 ### 6.3 选择性执行与安全网
 
-| 方案 | 选择依据 | 安全网 |
-|---|---|---|
-| Turbo `--affected` / `--filter=...[origin/main]` | 文件变更 + 依赖图（含 dependents） | 浅克隆回退全量；定期全量 |
-| Nx `affected` | 输入文件 + 依赖图 | `--base` / `--head`、失败回退 |
-| Playwright `--only-changed` | git diff 影响的测试文件 | 官方提醒可能漏测，之后仍要全量 |
-| Datadog TIA | 每测试覆盖率 vs 变更文件 | tracked files、unskippable、默认分支排除 |
-| Meta PTS | ML 预测该变更下每个测试的失败概率 | 阈值保证 95% 单测失败 / 99.9% 故障变更 |
+| 方案                                             | 选择依据                           | 安全网                                   |
+| ------------------------------------------------ | ---------------------------------- | ---------------------------------------- |
+| Turbo `--affected` / `--filter=...[origin/main]` | 文件变更 + 依赖图（含 dependents） | 浅克隆回退全量；定期全量                 |
+| Nx `affected`                                    | 输入文件 + 依赖图                  | `--base` / `--head`、失败回退            |
+| Playwright `--only-changed`                      | git diff 影响的测试文件            | 官方提醒可能漏测，之后仍要全量           |
+| Datadog TIA                                      | 每测试覆盖率 vs 变更文件           | tracked files、unskippable、默认分支排除 |
+| Meta PTS                                         | ML 预测该变更下每个测试的失败概率  | 阈值保证 95% 单测失败 / 99.9% 故障变更   |
 
 关键细节：Turbo 的 `...` 表示「变更包 + 依赖它们的包」，只用 `[origin/main]` 会漏掉依赖方；CI 需要 `fetch-depth: 0`。Datadog TIA 明确列出盲区（库依赖、编译选项、外部服务、数据文件），默认「宁可多跑」。Meta PTS 报告测试基础设施成本降低 2 倍，仍捕获 >95% 单测失败、99.9% 故障变更。
 
@@ -313,12 +313,12 @@ E2E 验证的是「特定路径、特定数据、特定顺序」的组合；字�
 2. **Schema 校验 / 属性测试**：Schemathesis 从 OpenAPI / GraphQL / gRPC 生成 property-based 测试，链接多步操作，找 server error、schema violation、validation gap，并给最小 curl 复现。（[Schemathesis](https://schemathesis.readthedocs.io/en/stable/)）
 3. **双向契约（BDCT）**：Provider 发布 OpenAPI + 自验结果，Consumer 用自己的 pact 与 provider OpenAPI 交叉校验；适合已有 OAS、消费者多的组织。（[PactFlow BDCT](https://docs.pactflow.io/docs/bi-directional-contract-testing)）
 
-| 方式 | 验证内容 | 成本 | 适合 |
-|---|---|---|---|
-| Pact consumer-driven | 消费者实际用到的请求 / 响应 | 中（需 Broker） | 跨团队服务 |
-| OpenAPI + Schemathesis | schema、边界 / 异常 | 低–中 | 单团队、API-first |
-| BDCT | 消费者期望 vs provider OAS | 中 | 已有 OAS、消费者多 |
-| E2E | 端到端用户旅程 | 高 | 关键路径 |
+| 方式                   | 验证内容                    | 成本            | 适合               |
+| ---------------------- | --------------------------- | --------------- | ------------------ |
+| Pact consumer-driven   | 消费者实际用到的请求 / 响应 | 中（需 Broker） | 跨团队服务         |
+| OpenAPI + Schemathesis | schema、边界 / 异常         | 低–中           | 单团队、API-first  |
+| BDCT                   | 消费者期望 vs provider OAS  | 中              | 已有 OAS、消费者多 |
+| E2E                    | 端到端用户旅程              | 高              | 关键路径           |
 
 **建议**：OpenAPI 为单一真源，前端用生成类型；CI 跑 Schemathesis 无状态 + 有状态两档；只有跨团队强依赖才引入 Pact，避免「为了契约而契约」。
 
@@ -328,12 +328,12 @@ E2E 验证的是「特定路径、特定数据、特定顺序」的组合；字�
 
 ### 8.1 指标树
 
-| 层级 | 指标 | 用途 |
-|---|---|---|
-| 结果 | 变更失败率（DORA）、逃逸缺陷数 | 测试有效性的滞后指标 / 盲区 |
-| 过程 | 单次通过率、flaky 率、重试率 | 稳定性与噪声 |
-| 过程 | 时长 p50 / p95、队列等待 | 反馈速度与开发者体验 |
-| 覆盖 | 代码覆盖率、变更覆盖率、契约覆盖率、关键旅程覆盖率 | 参考，不是目标 |
+| 层级 | 指标                                               | 用途                        |
+| ---- | -------------------------------------------------- | --------------------------- |
+| 结果 | 变更失败率（DORA）、逃逸缺陷数                     | 测试有效性的滞后指标 / 盲区 |
+| 过程 | 单次通过率、flaky 率、重试率                       | 稳定性与噪声                |
+| 过程 | 时长 p50 / p95、队列等待                           | 反馈速度与开发者体验        |
+| 覆盖 | 代码覆盖率、变更覆盖率、契约覆盖率、关键旅程覆盖率 | 参考，不是目标              |
 
 DORA 的指标是结果层；测试是领先指标之一，不是 DORA 指标本身。（[DORA Four Keys](https://dora.dev/guides/dora-metrics-four-keys/)）
 
@@ -483,57 +483,57 @@ Google 明确说覆盖率只说明某行被执行，不说明被验证；把 80%
 
 ### 10.1 P0：先把「可运营」做出来
 
-| # | 模式 | 具体做法 | 预期收益 |
-|---|---|---|---|
-| 1 | 关键旅程清单 | 列出少量收入 / 合规 / 高风险旅程，标 `@smoke` / `@full`；其余下沉集成 / 组件 | 立刻减少 E2E 数量与时长 |
-| 2 | 认证状态复用 | setup project + `storageState`；按角色拆分；测试项目依赖 setup | 每条省数秒到数十秒；登录 flaky 大降 |
-| 3 | trace on-first-retry | CI `trace: 'on-first-retry'`；HTML / JUnit artifact | 失败可诊断，减少本地复现 |
-| 4 | 每测试唯一数据 | `testId` 后缀；API 创建实体；前置清理 | 并行安全；减少顺序依赖 |
-| 5 | CI 分片 | `--shard=i/n` + blob report + merge job；`workers: 1` 起步 | PR 时长线性下降 |
-| 6 | 固定 baseURL / webServer / globalTimeout | 本地 / CI 一致，防挂起无报告 | 不再「卡死」 |
+| #   | 模式                                     | 具体做法                                                                     | 预期收益                            |
+| --- | ---------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------- |
+| 1   | 关键旅程清单                             | 列出少量收入 / 合规 / 高风险旅程，标 `@smoke` / `@full`；其余下沉集成 / 组件 | 立刻减少 E2E 数量与时长             |
+| 2   | 认证状态复用                             | setup project + `storageState`；按角色拆分；测试项目依赖 setup               | 每条省数秒到数十秒；登录 flaky 大降 |
+| 3   | trace on-first-retry                     | CI `trace: 'on-first-retry'`；HTML / JUnit artifact                          | 失败可诊断，减少本地复现            |
+| 4   | 每测试唯一数据                           | `testId` 后缀；API 创建实体；前置清理                                        | 并行安全；减少顺序依赖              |
+| 5   | CI 分片                                  | `--shard=i/n` + blob report + merge job；`workers: 1` 起步                   | PR 时长线性下降                     |
+| 6   | 固定 baseURL / webServer / globalTimeout | 本地 / CI 一致，防挂起无报告                                                 | 不再「卡死」                        |
 
 ### 10.2 P1：1–4 周，建立隔离与分层
 
-| # | 模式 | 具体做法 | 预期收益 |
-|---|---|---|---|
-| 7 | 数据分层 | 迁移 + 不可变 reference seed 一次；可变实体用 API factory；大状态用模板库 | 数据可重复、可清理、可并行 |
-| 8 | 每 worker 独立上下文 | 每 worker 账号 / 租户；PG schema 或 DB；Redis 前缀 / DB；对象存储 prefix | 消除跨 worker 污染 |
-| 9 | PR smoke vs nightly full | PR 只跑 `@smoke` + 契约；nightly 跑 `@full` + 多浏览器 | PR 10 分钟内，长尾不丢 |
-| 10 | 重试 + flaky 标记 | CI retries 1–2；记录 `flaky`；周报 Top 10；已知 flaky 用 `test.fixme` + issue | 重试不再掩盖问题 |
-| 11 | 选择性执行 + 回退 | Turbo `--affected`；`--only-changed` 先跑再 smoke；定期全量 | 大 monorepo 只跑相关包 |
+| #   | 模式                     | 具体做法                                                                      | 预期收益                   |
+| --- | ------------------------ | ----------------------------------------------------------------------------- | -------------------------- |
+| 7   | 数据分层                 | 迁移 + 不可变 reference seed 一次；可变实体用 API factory；大状态用模板库     | 数据可重复、可清理、可并行 |
+| 8   | 每 worker 独立上下文     | 每 worker 账号 / 租户；PG schema 或 DB；Redis 前缀 / DB；对象存储 prefix      | 消除跨 worker 污染         |
+| 9   | PR smoke vs nightly full | PR 只跑 `@smoke` + 契约；nightly 跑 `@full` + 多浏览器                        | PR 10 分钟内，长尾不丢     |
+| 10  | 重试 + flaky 标记        | CI retries 1–2；记录 `flaky`；周报 Top 10；已知 flaky 用 `test.fixme` + issue | 重试不再掩盖问题           |
+| 11  | 选择性执行 + 回退        | Turbo `--affected`；`--only-changed` 先跑再 smoke；定期全量                   | 大 monorepo 只跑相关包     |
 
 ### 10.3 P2：1–2 月，环境与契约
 
-| # | 模式 | 具体做法 | 预期收益 |
-|---|---|---|---|
-| 12 | Preview / Review 环境 | 每 PR 部署前后端；E2E 打 preview URL；保护绕过；关闭即删 | 验证真实部署 / 环境变量 / 网关 |
-| 13 | DB 模板 / 分支 | PG `TEMPLATE` 或 Neon branch；每 run / worker 克隆；TTL | 重置从分钟降到秒 |
-| 14 | 契约测试 | OpenAPI 为真源 + 生成类型 + Schemathesis；跨团队用 Pact + `can-i-deploy` | 接口漂移在 PR 阶段暴露 |
-| 15 | Merge queue | GitHub merge queue + `merge_group`；必需检查 | mainline 不再被并发变更打碎 |
+| #   | 模式                  | 具体做法                                                                 | 预期收益                       |
+| --- | --------------------- | ------------------------------------------------------------------------ | ------------------------------ |
+| 12  | Preview / Review 环境 | 每 PR 部署前后端；E2E 打 preview URL；保护绕过；关闭即删                 | 验证真实部署 / 环境变量 / 网关 |
+| 13  | DB 模板 / 分支        | PG `TEMPLATE` 或 Neon branch；每 run / worker 克隆；TTL                  | 重置从分钟降到秒               |
+| 14  | 契约测试              | OpenAPI 为真源 + 生成类型 + Schemathesis；跨团队用 Pact + `can-i-deploy` | 接口漂移在 PR 阶段暴露         |
+| 15  | Merge queue           | GitHub merge queue + `merge_group`；必需检查                             | mainline 不再被并发变更打碎    |
 
 ### 10.4 P3：季度级，平台化
 
-| # | 模式 | 具体做法 | 适用条件 |
-|---|---|---|---|
-| 16 | 沙盒产品化 | test-mode API、时间旅行、租户沙盒、自动过期 | 有外部开发者 / 订阅计费 |
-| 17 | Quarantine 自动化 | 阈值检测 + API + Jira / Linear + 自动恢复；critical 豁免 | 测试数多或 flaky 已影响发布 |
-| 18 | 请求级沙盒 | 只 fork 变更服务 + 请求路由 + 数据 / 消息隔离 | 服务数量多、微服务化 |
-| 19 | 测试生成 / 修复 | LLM 生成单测 / 修复，严格过滤 | 单测维护成本高、有平台团队 |
+| #   | 模式              | 具体做法                                                 | 适用条件                    |
+| --- | ----------------- | -------------------------------------------------------- | --------------------------- |
+| 16  | 沙盒产品化        | test-mode API、时间旅行、租户沙盒、自动过期              | 有外部开发者 / 订阅计费     |
+| 17  | Quarantine 自动化 | 阈值检测 + API + Jira / Linear + 自动恢复；critical 豁免 | 测试数多或 flaky 已影响发布 |
+| 18  | 请求级沙盒        | 只 fork 变更服务 + 请求路由 + 数据 / 消息隔离            | 服务数量多、微服务化        |
+| 19  | 测试生成 / 修复   | LLM 生成单测 / 修复，严格过滤                            | 单测维护成本高、有平台团队  |
 
 ### 10.5 反模式
 
-| 反模式 | 后果 | 替代 |
-|---|---|---|
-| 所有测试共享一个 staging | 串扰、不可归因、阻塞无关工作 | 每 PR / 每 worker 隔离；staging 只做手工 |
-| 用 E2E 测所有表单校验 | 慢、flaky、维护成本高 | 组件测试 + 少量关键旅程 |
-| 固定 sleep 等异步 | flaky 的经典根因 | web-first assertions、`expect.poll`、健康检查 |
-| 跨测试复用账号 / 租户 / 优惠券 | 顺序依赖、随机失败 | 每测试唯一数据；每 worker 账号 |
-| 重试到绿就算通过 | 掩盖真 bug、flaky 积累 | 记录 flaky、quarantine、修根因 |
-| 只测 happy path | 生产故障都在异常 / 权限 / 配置 | 故障注入、权限矩阵、配置测试 |
-| 把覆盖率当 KPI | 写「执行但不验证」的测试 | 变异测试、变更覆盖率、逃逸缺陷 |
-| 每个 PR 跑全量 E2E | PR 排队、开发者绕过 | smoke / affected + merge queue + nightly |
-| 直接复制生产库到测试 | PII 泄露、合规风险 | 脱敏子集 / 合成数据 / 分支 |
-| 测试依赖执行顺序 | 无法并行 / 分片 | 每个测试独立；前置清理 |
+| 反模式                         | 后果                           | 替代                                          |
+| ------------------------------ | ------------------------------ | --------------------------------------------- |
+| 所有测试共享一个 staging       | 串扰、不可归因、阻塞无关工作   | 每 PR / 每 worker 隔离；staging 只做手工      |
+| 用 E2E 测所有表单校验          | 慢、flaky、维护成本高          | 组件测试 + 少量关键旅程                       |
+| 固定 sleep 等异步              | flaky 的经典根因               | web-first assertions、`expect.poll`、健康检查 |
+| 跨测试复用账号 / 租户 / 优惠券 | 顺序依赖、随机失败             | 每测试唯一数据；每 worker 账号                |
+| 重试到绿就算通过               | 掩盖真 bug、flaky 积累         | 记录 flaky、quarantine、修根因                |
+| 只测 happy path                | 生产故障都在异常 / 权限 / 配置 | 故障注入、权限矩阵、配置测试                  |
+| 把覆盖率当 KPI                 | 写「执行但不验证」的测试       | 变异测试、变更覆盖率、逃逸缺陷                |
+| 每个 PR 跑全量 E2E             | PR 排队、开发者绕过            | smoke / affected + merge queue + nightly      |
+| 直接复制生产库到测试           | PII 泄露、合规风险             | 脱敏子集 / 合成数据 / 分支                    |
+| 测试依赖执行顺序               | 无法并行 / 分片                | 每个测试独立；前置清理                        |
 
 ### 10.6 自检清单
 

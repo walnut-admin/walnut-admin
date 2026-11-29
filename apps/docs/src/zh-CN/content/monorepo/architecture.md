@@ -13,45 +13,45 @@ Walnut Admin 是一个**全栈 TypeScript monorepo**，采用 **Turborepo + pnpm
 
 ### 技术栈速览
 
-| 层级 | 技术 |
-|------|------|
-| 包管理 | pnpm 12+（workspace + catalog，`catalogMode: strict`） |
-| 任务编排 | Turborepo 2.11.2（任务拓扑 + 缓存 + 架构边界） |
-| 类型系统 | TypeScript 双形态：包面是 TNB（classic 6.0.3 外壳 + 进程内 tsgo 7.0.2 引擎），检查侧 12 个包用 tsrs、admin/docs 用 vue-tsc（[ADR 0031](../adr/0031-rust-toolchain-migration.md)） |
-| 代码检查 | oxlint（`correctness` 兜底 + 少量显式增量）+ ESLint 10.3 flat config（`@antfu/eslint-config` + `@walnut/eslint-config`）；Vue 模板、本地规则、类型感知分层留 ESLint |
-| 格式化 | oxfmt（`oxfmt --check` 是唯一真源，含 `sortPackageJson` / `sortImports`；ESLint 已 `stylistic: false`、`eslint-config-prettier` 兜底） |
-| 版本管理 | pnpm 原生 release management（`versioning.fixed` 单一组：**全部 workspace 包**永远同版本，组成员数由 `versioning-config.test.ts` 机械拦） |
-| 变更日志 | git-cliff 逐包渲染 `CHANGELOG.md`（PR 链接 + 贡献者）；`pnpm release` 另生成根 `changelog-latest.md` |
-| 死代码检测 | Knip 6.29（**2026-11-28 起 exit 0**；仍不进硬门禁，见 [Knip](./knip.md)） |
-| Git Hooks | lefthook（`lefthook.yml`）+ lint-staged |
-| 前端框架 | Vue 3 + Vite 8 + Naive UI + UnoCSS |
-| 后端框架 | NestJS 12 + SWC + PostgreSQL（TypeORM）+ Redis |
-| 文档引擎 | VitePress 1.6 |
-| Node 要求 | >= 24.15.0 |
+| 层级       | 技术                                                                                                                                                                              |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 包管理     | pnpm 12+（workspace + catalog，`catalogMode: strict`）                                                                                                                            |
+| 任务编排   | Turborepo 2.11.2（任务拓扑 + 缓存 + 架构边界）                                                                                                                                    |
+| 类型系统   | TypeScript 双形态：包面是 TNB（classic 6.0.3 外壳 + 进程内 tsgo 7.0.2 引擎），检查侧 12 个包用 tsrs、admin/docs 用 vue-tsc（[ADR 0031](../adr/0031-rust-toolchain-migration.md)） |
+| 代码检查   | oxlint（`correctness` 兜底 + 少量显式增量）+ ESLint 10.3 flat config（`@antfu/eslint-config` + `@walnut/eslint-config`）；Vue 模板、本地规则、类型感知分层留 ESLint               |
+| 格式化     | oxfmt（`oxfmt --check` 是唯一真源，含 `sortPackageJson` / `sortImports`；ESLint 已 `stylistic: false`、`eslint-config-prettier` 兜底）                                            |
+| 版本管理   | pnpm 原生 release management（`versioning.fixed` 单一组：**全部 workspace 包**永远同版本，组成员数由 `versioning-config.test.ts` 机械拦）                                         |
+| 变更日志   | git-cliff 逐包渲染 `CHANGELOG.md`（PR 链接 + 贡献者）；`pnpm release` 另生成根 `changelog-latest.md`                                                                              |
+| 死代码检测 | Knip 6.29（**2026-11-28 起 exit 0**；仍不进硬门禁，见 [Knip](./knip.md)）                                                                                                         |
+| Git Hooks  | lefthook（`lefthook.yml`）+ lint-staged                                                                                                                                           |
+| 前端框架   | Vue 3 + Vite 8 + Naive UI + UnoCSS                                                                                                                                                |
+| 后端框架   | NestJS 12 + SWC + PostgreSQL（TypeORM）+ Redis                                                                                                                                    |
+| 文档引擎   | VitePress 1.6                                                                                                                                                                     |
+| Node 要求  | >= 24.15.0                                                                                                                                                                        |
 
 ## 「我要加 X，该放哪」
 
 > 这是本页最该被查的一张表。**判据写在最后一列** —— 它比位置更重要，因为它解释了为什么。
 > 拿不准时先看最后一列：多数错误都来自「把只服务一个 app 的东西放进了共享包」。
 
-| 我要加… | 放哪 | 具体位置 | 判据 / 陷阱 |
-|---------|------|---------|------------|
-| 跨端常量（响应码、枚举、路由） | `@walnut/contract` | `packages/platform-any/contract/src/` | 前后端**直接消费**、不加包装层（ADR 0004）；有快照测试守护，改了会 diff |
-| 跨端类型（前后端都要用） | `@walnut/types` | `packages/platform-any/types/src/<x>.d.ts`，并在 `src/index.d.ts` 补具名 re-export | 纯类型、零运行时；子路径 `@walnut/types/<x>` 与根 `@walnut/types` 都可用 |
-| 纯函数工具（不碰 DOM、不碰 Vue） | `@walnut/utils` | `packages/platform-any/utils-core/src/` | 目标是**后端也能以 CJS 消费** ⇒ 引 Vue/DOM 就出界（ADR 0006）；必须补测试 |
-| 浏览器工具 / Vue composable | `@walnut/client` | `packages/platform-web/client/src/` | 仅浏览器；Vue / pinia 是 peerDependency |
-| HTTP 适配器 / 拦截器 | `@walnut/http` | `packages/platform-web/http/src/` | 包名是 `@walnut/http`（旧名 axios） |
-| 可复用 UI 组件 | `apps/admin` | `src/components/UI/<Name>/{index.ts,index.vue}` | **暂不进 packages**：2026-11 撤掉了 `@walnut/ui`（3 个 naive 透传组件、模板复用实测 1/0/0，且抽包后 Form 的组件注册表悬空、`Base:Switch` 静默不渲染）。重建包的门槛：出现第二个前端 app，或同一组件有 ≥2 处真实复用 |
-| 只属于 admin 的组件 / store / 页面 | `apps/admin` | `src/components/**`、`src/store/modules/**`、`src/views/**` | 组件一律 `index.ts`（导出）+ `index.vue`（实现）；API 函数以 `API` 结尾 |
-| 后端接口 | `apps/server` | `apps/api/src/modules/<domain>/` | 一模块一套 module / controller / service / basic.repository，规则见 `apps/server/AGENTS.md` |
-| 后端内部共享能力 | `apps/server/libs/<x>` | 按分层新建 lib，或加进既有层 | 它们**不是** workspace 包，走 tsconfig `paths`，namespace `@walnut-server/*`（ADR 0007）；分层与依赖方向见 [ADR 0022](../adr/0022-backend-lib-layering-and-composition-roots.md) |
-| 一条仓库门禁 / 脚本 | `@walnut/scripts` | `src/ci/<name>.ts` + `bin/<name>.ts` | 新增门禁有**六步接线清单**（含命令表登记与入口形态的 CI 步骤），少一步就等于没接上 —— 见下 |
-| 共享配置预设（ESLint / tsconfig / Vitest / commitlint） | 对应的 `tooling/<x>` | 工具链包里与配置预设同族的那几个（见上面的结构树） | 新增 tooling 包要同步 `pnpm-workspace.yaml` 的单一 fixed 组、`versioning-config.test.ts`、以及文档里的包清单 |
-| Vite 插件封装 / 开发代理 / 构建期 env schema | `@walnut/vite-config` | `tooling/vite-config/src/` | 包内不 import 任何 app 文件：包信息、自定义元素、组件目录与 resolver 经 `options` 传入（[ADR 0030](../adr/0030-admin-build-config-as-tooling-package.md)） |
-| 一篇架构决策记录 | 文档站 `content/adr/` | `NNNN-<slug>.md` | 形态由 `pnpm walnut lint:adr` 机械强制，形状约定见 [ADR 索引](../adr/index.md) |
-| 一篇架构 / 工程文档 | 文档站 `content/monorepo/` | 新页 **+ 在 `.vitepress/config/zh.ts` 的 sidebar 里登记** | 不登记 = 页面不可达（见 `apps/docs/AGENTS.md` 约定 3） |
-| 一条**产品 / 功能**待办 | 仓库根 `TODO.md` | 按「重要紧急」四档 | 与下面的架构待办**刻意分开**：产品取舍没有机械判据 |
-| 一条**架构 / 工程债** | [架构待办](./architecture-todo.md) | P2 / P3 / 搁置 / 未裁决 | 每条都要能写出**一条机械判据**，否则它属于根 `TODO.md` |
+| 我要加…                                                 | 放哪                               | 具体位置                                                                           | 判据 / 陷阱                                                                                                                                                                                                         |
+| ------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 跨端常量（响应码、枚举、路由）                          | `@walnut/contract`                 | `packages/platform-any/contract/src/`                                              | 前后端**直接消费**、不加包装层（ADR 0004）；有快照测试守护，改了会 diff                                                                                                                                             |
+| 跨端类型（前后端都要用）                                | `@walnut/types`                    | `packages/platform-any/types/src/<x>.d.ts`，并在 `src/index.d.ts` 补具名 re-export | 纯类型、零运行时；子路径 `@walnut/types/<x>` 与根 `@walnut/types` 都可用                                                                                                                                            |
+| 纯函数工具（不碰 DOM、不碰 Vue）                        | `@walnut/utils`                    | `packages/platform-any/utils-core/src/`                                            | 目标是**后端也能以 CJS 消费** ⇒ 引 Vue/DOM 就出界（ADR 0006）；必须补测试                                                                                                                                           |
+| 浏览器工具 / Vue composable                             | `@walnut/client`                   | `packages/platform-web/client/src/`                                                | 仅浏览器；Vue / pinia 是 peerDependency                                                                                                                                                                             |
+| HTTP 适配器 / 拦截器                                    | `@walnut/http`                     | `packages/platform-web/http/src/`                                                  | 包名是 `@walnut/http`（旧名 axios）                                                                                                                                                                                 |
+| 可复用 UI 组件                                          | `apps/admin`                       | `src/components/UI/<Name>/{index.ts,index.vue}`                                    | **暂不进 packages**：2026-11 撤掉了 `@walnut/ui`（3 个 naive 透传组件、模板复用实测 1/0/0，且抽包后 Form 的组件注册表悬空、`Base:Switch` 静默不渲染）。重建包的门槛：出现第二个前端 app，或同一组件有 ≥2 处真实复用 |
+| 只属于 admin 的组件 / store / 页面                      | `apps/admin`                       | `src/components/**`、`src/store/modules/**`、`src/views/**`                        | 组件一律 `index.ts`（导出）+ `index.vue`（实现）；API 函数以 `API` 结尾                                                                                                                                             |
+| 后端接口                                                | `apps/server`                      | `apps/api/src/modules/<domain>/`                                                   | 一模块一套 module / controller / service / basic.repository，规则见 `apps/server/AGENTS.md`                                                                                                                         |
+| 后端内部共享能力                                        | `apps/server/libs/<x>`             | 按分层新建 lib，或加进既有层                                                       | 它们**不是** workspace 包，走 tsconfig `paths`，namespace `@walnut-server/*`（ADR 0007）；分层与依赖方向见 [ADR 0022](../adr/0022-backend-lib-layering-and-composition-roots.md)                                    |
+| 一条仓库门禁 / 脚本                                     | `@walnut/scripts`                  | `src/ci/<name>.ts` + `bin/<name>.ts`                                               | 新增门禁有**六步接线清单**（含命令表登记与入口形态的 CI 步骤），少一步就等于没接上 —— 见下                                                                                                                          |
+| 共享配置预设（ESLint / tsconfig / Vitest / commitlint） | 对应的 `tooling/<x>`               | 工具链包里与配置预设同族的那几个（见上面的结构树）                                 | 新增 tooling 包要同步 `pnpm-workspace.yaml` 的单一 fixed 组、`versioning-config.test.ts`、以及文档里的包清单                                                                                                        |
+| Vite 插件封装 / 开发代理 / 构建期 env schema            | `@walnut/vite-config`              | `tooling/vite-config/src/`                                                         | 包内不 import 任何 app 文件：包信息、自定义元素、组件目录与 resolver 经 `options` 传入（[ADR 0030](../adr/0030-admin-build-config-as-tooling-package.md)）                                                          |
+| 一篇架构决策记录                                        | 文档站 `content/adr/`              | `NNNN-<slug>.md`                                                                   | 形态由 `pnpm walnut lint:adr` 机械强制，形状约定见 [ADR 索引](../adr/index.md)                                                                                                                                      |
+| 一篇架构 / 工程文档                                     | 文档站 `content/monorepo/`         | 新页 **+ 在 `.vitepress/config/zh.ts` 的 sidebar 里登记**                          | 不登记 = 页面不可达（见 `apps/docs/AGENTS.md` 约定 3）                                                                                                                                                              |
+| 一条**产品 / 功能**待办                                 | 仓库根 `TODO.md`                   | 按「重要紧急」四档                                                                 | 与下面的架构待办**刻意分开**：产品取舍没有机械判据                                                                                                                                                                  |
+| 一条**架构 / 工程债**                                   | [架构待办](./architecture-todo.md) | P2 / P3 / 搁置 / 未裁决                                                            | 每条都要能写出**一条机械判据**，否则它属于根 `TODO.md`                                                                                                                                                              |
 
 ### 新增一条门禁的接线清单（六步，缺一不可）
 
@@ -86,22 +86,22 @@ Walnut Admin 是一个**全栈 TypeScript monorepo**，采用 **Turborepo + pnpm
 
 **退出码不由门禁决定**，由 `lib/cli.ts` 的 `runCli` 一处映射 —— 门禁只负责「抛什么」：
 
-| 门禁里怎么做 | 退出码 | 含义 |
-|---|---|---|
-| 正常 `return` | **0** | 通过 |
-| `throw new ViolationError('…')` | **1** | 查出违规（改代码就能过） |
-| `throw new PreconditionError('…')` | **2** | 前置条件未满足（先修环境再重跑） |
-| 别的异常（`TypeError` 等） | **1** | 脚本自己出问题 —— 不该让人去修一个不存在的前置条件 |
+| 门禁里怎么做                       | 退出码 | 含义                                               |
+| ---------------------------------- | ------ | -------------------------------------------------- |
+| 正常 `return`                      | **0**  | 通过                                               |
+| `throw new ViolationError('…')`    | **1**  | 查出违规（改代码就能过）                           |
+| `throw new PreconditionError('…')` | **2**  | 前置条件未满足（先修环境再重跑）                   |
+| 别的异常（`TypeError` 等）         | **1**  | 脚本自己出问题 —— 不该让人去修一个不存在的前置条件 |
 
 **输出走 `lib/log.ts`，不直接用 `console.*`**（它有 TTY/管道两条正确路径；`console.*` 在 POSIX 管道下
 配合 `process.exit` 会**丢输出**）。四种出口，够用且不重叠：
 
-| 出口 | 去哪 | 什么时候用 |
-|---|---|---|
-| `line('ok' \| 'warning', text)` | stdout | **结论行**（带标记） |
-| `lineErr('violation' \| 'warning', text)` | stderr | 违规结论 / 降级提示 |
-| `out(text)` | stdout | **上下文字**（"这次扫了多少东西"），不带标记 |
-| `err(text)` | stderr | 明细与「修法：…」，不带标记 |
+| 出口                                      | 去哪   | 什么时候用                                   |
+| ----------------------------------------- | ------ | -------------------------------------------- |
+| `line('ok' \| 'warning', text)`           | stdout | **结论行**（带标记）                         |
+| `lineErr('violation' \| 'warning', text)` | stderr | 违规结论 / 降级提示                          |
+| `out(text)`                               | stdout | **上下文字**（"这次扫了多少东西"），不带标记 |
+| `err(text)`                               | stderr | 明细与「修法：…」，不带标记                  |
 
 **结语由 `runCli` 统一打**（`✖ <ViolationError 的消息>` / `✖ 前置条件未满足：<消息>`）：
 门禁自己打**明细**，最后一行让 `runCli` 说 —— 于是所有门禁的收尾长得一样。
@@ -188,20 +188,20 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 
 ### 各包职责
 
-| 包 | 职责 | 关键依赖 |
-|----|------|---------|
-| `@walnut/contract` | 共享类型、DTO、枚举、API 契约 | 零运行时依赖 |
-| `@walnut/utils` | 纯函数（regex、queue、crypto） | contract + types |
-| `@walnut/types` | 环境类型声明（universal / storage / deep-ref / object-key） | 零依赖 |
-| `@walnut/client` | 浏览器工具 + Vue composables + store 工厂 | Vue 3（peer） |
-| `@walnut/http` | HTTP 客户端框架（instance + adapters） | axios + client |
-| `@walnut/eslint-config` | ESLint 共享预设（base / vue / nest） | ESLint（peer） |
-| `@walnut/commitlint-config` | commitlint 规则（scope-enum 等） | commitlint |
-| `@walnut/tsconfig` | 纯 JSON tsconfig 预设，无依赖、无源码 | 无 |
-| `@walnut/vitest-config` | 共享 Vitest 预设（发现规则 / 环境 / 覆盖率） | vitest（peer） |
-| `@walnut/vite-config` | Vite 插件表 / 开发代理 / 环境变量 schema / 构建期读写工具 | vite、vue（peer） |
-| `@walnut/scripts` | 仓库级脚本通用层：`lib/` 纯逻辑、`ci/` 门禁、`env/` 加解密，经 bin 被根 scripts 调用 | `@dotenvx/dotenvx`、`typescript` |
-| `@walnut/release` | 发版编排（`src/release/`），bin `walnut-release` | `@walnut/scripts`、git-cliff、yaml |
+| 包                          | 职责                                                                                 | 关键依赖                           |
+| --------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------- |
+| `@walnut/contract`          | 共享类型、DTO、枚举、API 契约                                                        | 零运行时依赖                       |
+| `@walnut/utils`             | 纯函数（regex、queue、crypto）                                                       | contract + types                   |
+| `@walnut/types`             | 环境类型声明（universal / storage / deep-ref / object-key）                          | 零依赖                             |
+| `@walnut/client`            | 浏览器工具 + Vue composables + store 工厂                                            | Vue 3（peer）                      |
+| `@walnut/http`              | HTTP 客户端框架（instance + adapters）                                               | axios + client                     |
+| `@walnut/eslint-config`     | ESLint 共享预设（base / vue / nest）                                                 | ESLint（peer）                     |
+| `@walnut/commitlint-config` | commitlint 规则（scope-enum 等）                                                     | commitlint                         |
+| `@walnut/tsconfig`          | 纯 JSON tsconfig 预设，无依赖、无源码                                                | 无                                 |
+| `@walnut/vitest-config`     | 共享 Vitest 预设（发现规则 / 环境 / 覆盖率）                                         | vitest（peer）                     |
+| `@walnut/vite-config`       | Vite 插件表 / 开发代理 / 环境变量 schema / 构建期读写工具                            | vite、vue（peer）                  |
+| `@walnut/scripts`           | 仓库级脚本通用层：`lib/` 纯逻辑、`ci/` 门禁、`env/` 加解密，经 bin 被根 scripts 调用 | `@dotenvx/dotenvx`、`typescript`   |
+| `@walnut/release`           | 发版编排（`src/release/`），bin `walnut-release`                                     | `@walnut/scripts`、git-cliff、yaml |
 
 > **每个包自己的「契约 / 配置 / 扩展点 / 已知限制」写在它自己的 `README.md` 里**，不在这里重复 ——
 > 那些内容离代码越近越不容易漂。逐包入口：
@@ -256,11 +256,11 @@ apps/server/libs/
 
 三件事各有一个家，**别互相抄**（「一个事实一个家」）：
 
-| 想知道 | 去哪 |
-|---|---|
-| **现在是什么样** | 本页 + `monorepo/` 下的各专题页（`package-scripts` / `turbo-cache-boundary` / `ci-cd` / `release` / `doc-conventions` …） |
-| **还剩什么没做** | [架构待办事项](./architecture-todo) —— 每条都写清「为什么现在不能做」与解冻条件，条目**不带编号**（用名字） |
-| **做过什么** | 归档的[执行记录与核实记录](/content/archive/2026-09-24-architecture-ledger-history)（2026-09-24 从待办页搬出来冻结，待办页因此从 116 KB 降到 ~27 KB） |
+| 想知道           | 去哪                                                                                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **现在是什么样** | 本页 + `monorepo/` 下的各专题页（`package-scripts` / `turbo-cache-boundary` / `ci-cd` / `release` / `doc-conventions` …）                             |
+| **还剩什么没做** | [架构待办事项](./architecture-todo) —— 每条都写清「为什么现在不能做」与解冻条件，条目**不带编号**（用名字）                                           |
+| **做过什么**     | 归档的[执行记录与核实记录](/content/archive/2026-09-24-architecture-ledger-history)（2026-09-24 从待办页搬出来冻结，待办页因此从 116 KB 降到 ~27 KB） |
 
 > 判据：**当前状态**写成可核对的断言（或一条能重跑的判据），**待办**写成「解冻条件」，
 > **历史**只在归档里叙事。三处都不要写会腐烂的计数（包数 / bin 数 / 门禁段数）——

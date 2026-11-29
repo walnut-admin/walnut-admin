@@ -180,14 +180,14 @@ apps/worker/
 
 worker 用的入口模块都在 `apps/api/src/` 下（同一份源码、同一份编译产物）：
 
-| 文件 | 给谁 | 说明 |
-|------|------|------|
-| `app/app.module.ts`（`AppModule`） | api + cli | **全量图**，一行不动。`apps/cli/src/export-openapi.ts` 依赖它，削薄 = openapi 丢路径 |
-| `app/core.module.ts`（`AppCoreModule`） | **worker** | 只含两进程都要的业务/基础设施；无 APP_GUARD / 中间件 / gateway |
-| `modules/techniques/tech.module.ts` | api | 技术面全集（含 health + throttler + 第 12 条 APP_GUARD） |
-| `modules/techniques/tech-core.module.ts` | **worker** | 上面的子集，恰好少 health + throttler |
-| `socket/socket.module.ts` | api | gateway + auth middleware + monitor-user 的 HTTP 组合 |
-| `socket/socket-core.module.ts` | **worker** | 只 `SocketService`（@Global；两个端口实现要注入它） |
+| 文件                                     | 给谁       | 说明                                                                                 |
+| ---------------------------------------- | ---------- | ------------------------------------------------------------------------------------ |
+| `app/app.module.ts`（`AppModule`）       | api + cli  | **全量图**，一行不动。`apps/cli/src/export-openapi.ts` 依赖它，削薄 = openapi 丢路径 |
+| `app/core.module.ts`（`AppCoreModule`）  | **worker** | 只含两进程都要的业务/基础设施；无 APP_GUARD / 中间件 / gateway                       |
+| `modules/techniques/tech.module.ts`      | api        | 技术面全集（含 health + throttler + 第 12 条 APP_GUARD）                             |
+| `modules/techniques/tech-core.module.ts` | **worker** | 上面的子集，恰好少 health + throttler                                                |
+| `socket/socket.module.ts`                | api        | gateway + auth middleware + monitor-user 的 HTTP 组合                                |
+| `socket/socket-core.module.ts`           | **worker** | 只 `SocketService`（@Global；两个端口实现要注入它）                                  |
 
 守卫：`apps/api/test/architecture/` 下三个零基础设施 drift spec
 （`worker-import-closure` / `guard-order` / `core-module-scope`），跑 `pnpm test` 即校验。

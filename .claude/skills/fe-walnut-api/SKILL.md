@@ -33,14 +33,14 @@ paths:
 
 ## AppAxios 关键选项
 
-| 选项 | 用途 |
-|------|------|
-| `auth: false` | 跳过认证 header |
+| 选项             | 用途                    |
+| ---------------- | ----------------------- |
+| `auth: false`    | 跳过认证 header         |
 | `loading: false` | 跳过全局 loading 指示器 |
-| `cache: true` | 缓存响应 |
-| `retry: 3` | 失败重试 |
-| `cancel: true` | 自动取消重复请求 |
-| `error: false` | 跳过全局错误处理 |
+| `cache: true`    | 缓存响应                |
+| `retry: 3`       | 失败重试                |
+| `cancel: true`   | 自动取消重复请求        |
+| `error: false`   | 跳过全局错误处理        |
 
 ## 拦截器链
 

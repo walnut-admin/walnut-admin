@@ -2,11 +2,11 @@
 
 ## 三种模式
 
-| 模式 | 位置 | 尺寸 | 切换按钮图标 |
-|------|------|------|-------------|
-| `panel` | 固定定位，右下角浮动 | 380×520 | `i-carbon-maximize` |
-| `large-panel` | 固定定位，右下角浮动 | 700×800 | `i-carbon-open-panel-filled-right` |
-| `content-aside` | 页面侧边栏，flex 布局 | 可拖拽 (320–800, 默认 420) | `i-carbon-minimize` |
+| 模式            | 位置                  | 尺寸                       | 切换按钮图标                       |
+| --------------- | --------------------- | -------------------------- | ---------------------------------- |
+| `panel`         | 固定定位，右下角浮动  | 380×520                    | `i-carbon-maximize`                |
+| `large-panel`   | 固定定位，右下角浮动  | 700×800                    | `i-carbon-open-panel-filled-right` |
+| `content-aside` | 页面侧边栏，flex 布局 | 可拖拽 (320–800, 默认 420) | `i-carbon-minimize`                |
 
 模式存储在 `localStorage` (`ai-preferences`)，通过 `useAIPreferences()` 读写。
 
@@ -71,8 +71,7 @@ const involvesAside = currentMode === 'content-aside' || next === 'content-aside
 
 if (involvesAside && document.startViewTransition) {
   // VT 路径
-}
-else {
+} else {
   // 直接切换（CSS transition 处理视觉）
 }
 ```
@@ -97,8 +96,12 @@ VT 创建以下伪元素叠加层（从底到顶）：
 ::view-transition-new(ai-panel) {
   animation: 500ms ease both;
 }
-::view-transition-old(ai-panel) { animation-name: ai-panel-out; }  /* opacity 1 → 0.3 */
-::view-transition-new(ai-panel) { animation-name: ai-panel-in; }   /* opacity 0.3 → 1 */
+::view-transition-old(ai-panel) {
+  animation-name: ai-panel-out;
+} /* opacity 1 → 0.3 */
+::view-transition-new(ai-panel) {
+  animation-name: ai-panel-in;
+} /* opacity 0.3 → 1 */
 
 /* root 默认不动画（避免干扰主题切换的 clip-path 动画） */
 ::view-transition-old(root),
@@ -151,7 +154,9 @@ vt.ready.then(() => {
 /* 应用到 <Transition name="aside-slide"> */
 .aside-slide-enter-active,
 .aside-slide-leave-active {
-  transition: width 0.3s ease, opacity 0.25s ease;
+  transition:
+    width 0.3s ease,
+    opacity 0.25s ease;
 }
 .aside-slide-enter-from,
 .aside-slide-leave-to {
@@ -161,6 +166,7 @@ vt.ready.then(() => {
 ```
 
 触发场景：
+
 - **pin 后刷新页面**：`appear` 属性触发入场动画，aside 从 0 宽度 + 透明滑入
 - **非 VT 路径切换**：不涉及 VT 的 content-aside 开关（当前不存在此路径，仅 VT 路径）
 
@@ -170,10 +176,12 @@ VT 期间通过 `:name="vtActive ? '' : 'aside-slide'"` 禁用，避免 aside �
 
 ```css
 .panel-inner {
-  transition: width 0.3s ease, height 0.3s ease;
+  transition:
+    width 0.3s ease,
+    height 0.3s ease;
 }
 .panel-inner.no-transition {
-  transition: none !important;  /* VT 期间抑制，由 vtActive 控制 */
+  transition: none !important; /* VT 期间抑制，由 vtActive 控制 */
 }
 ```
 
@@ -183,32 +191,42 @@ VT 期间通过 `:name="vtActive ? '' : 'aside-slide'"` 禁用，避免 aside �
 
 ```css
 /* 定义在 transition.css */
-.slide-right-enter-active { transition: opacity 0.25s, transform 0.25s; }
-.slide-right-enter-from { opacity: 0; transform: translateX(30px); }
-.slide-right-leave-to { opacity: 0; transform: translateX(30px); }
+.slide-right-enter-active {
+  transition:
+    opacity 0.25s,
+    transform 0.25s;
+}
+.slide-right-enter-from {
+  opacity: 0;
+  transform: translateX(30px);
+}
+.slide-right-leave-to {
+  opacity: 0;
+  transform: translateX(30px);
+}
 ```
 
 触发场景：用户点击 FloatingTrigger 打开/关闭浮动面板。VT 期间通过 `:name="vtActive ? '' : 'slide-right'"` 禁用。
 
 ## 状态变量
 
-| 变量 | 类型 | 说明 |
-|------|------|------|
-| `vtActive` | `Ref<boolean>` | VT 进行中标记，provide 给 ChatPanel 抑制 `.panel-inner` CSS transition |
-| `panelVisible` | `Ref<boolean>` | 面板是否打开（任何模式） |
-| `isContentAsideMode` | `ComputedRef<boolean>` | 当前是否为 content-aside 模式 |
-| `isContentAsideOpen` | `ComputedRef<boolean>` | aside 是否应可见（mode + visible） |
-| `isFloatingMode` | `ComputedRef<boolean>` | 当前是否为浮动模式 |
-| `isFloatingOpen` | `ComputedRef<boolean>` | 浮动面板应可见（mode + visible） |
-| `currentPanelMode` | `ComputedRef<'floating' \| 'content-aside'>` | 传给 ChatPanel 的 mode prop |
-| `teleportTarget` | `ComputedRef<HTMLElement \| undefined>` | Teleport 目标元素 |
+| 变量                 | 类型                                         | 说明                                                                   |
+| -------------------- | -------------------------------------------- | ---------------------------------------------------------------------- |
+| `vtActive`           | `Ref<boolean>`                               | VT 进行中标记，provide 给 ChatPanel 抑制 `.panel-inner` CSS transition |
+| `panelVisible`       | `Ref<boolean>`                               | 面板是否打开（任何模式）                                               |
+| `isContentAsideMode` | `ComputedRef<boolean>`                       | 当前是否为 content-aside 模式                                          |
+| `isContentAsideOpen` | `ComputedRef<boolean>`                       | aside 是否应可见（mode + visible）                                     |
+| `isFloatingMode`     | `ComputedRef<boolean>`                       | 当前是否为浮动模式                                                     |
+| `isFloatingOpen`     | `ComputedRef<boolean>`                       | 浮动面板应可见（mode + visible）                                       |
+| `currentPanelMode`   | `ComputedRef<'floating' \| 'content-aside'>` | 传给 ChatPanel 的 mode prop                                            |
+| `teleportTarget`     | `ComputedRef<HTMLElement \| undefined>`      | Teleport 目标元素                                                      |
 
 ## 文件关联
 
-| 文件 | 职责 |
-|------|------|
-| `AI/index.vue` | 布局调度、模式切换、VT 逻辑、aside/floating Transition |
-| `AI/components/core/ChatPanel.vue` | 面板渲染、接收 `viewTransitionName` prop、`.no-transition` class |
-| `styles/base.css` | `::view-transition-*` 全局动画定义 |
-| `styles/transition.css` | `slide-right` Vue Transition CSS |
-| `AI/composables/useAIPreferences.ts` | `PanelMode` 类型、localStorage 持久化 |
+| 文件                                 | 职责                                                             |
+| ------------------------------------ | ---------------------------------------------------------------- |
+| `AI/index.vue`                       | 布局调度、模式切换、VT 逻辑、aside/floating Transition           |
+| `AI/components/core/ChatPanel.vue`   | 面板渲染、接收 `viewTransitionName` prop、`.no-transition` class |
+| `styles/base.css`                    | `::view-transition-*` 全局动画定义                               |
+| `styles/transition.css`              | `slide-right` Vue Transition CSS                                 |
+| `AI/composables/useAIPreferences.ts` | `PanelMode` 类型、localStorage 持久化                            |

@@ -9,7 +9,7 @@ During the `@walnut/shared` → `@walnut/utils` + `@walnut/client` split, we fou
 
 ```typescript
 // ❌ In @walnut/shared (supposedly a shared utility)
-shouldEncrypt: () => boolean = () => !import.meta.env.DEV
+shouldEncrypt: () => (boolean = () => !import.meta.env.DEV)
 ```
 
 ```typescript
@@ -19,10 +19,11 @@ const key = `${name}__${import.meta.env.MODE}__${key}`
 
 ```typescript
 // ❌ In @walnut/shared
-import { name, version } from '~build/package'  // Vite-only virtual module
+import { name, version } from '~build/package' // Vite-only virtual module
 ```
 
 These dependencies mean:
+
 - The code cannot be consumed by the backend (no `import.meta.env`, no `~build/package`)
 - Tests fail outside a Vite context (no `import.meta.env.DEV`)
 - The "shared" package leaks build assumptions into consumers
@@ -31,11 +32,11 @@ These dependencies mean:
 
 **Utility functions in `packages/` MUST accept configuration as explicit parameters.** No reading from `import.meta.env`, `process.env`, or Vite virtual modules.
 
-| Before (❌) | After (✅) |
-|------------|-----------|
-| `shouldEncrypt` defaults to `!import.meta.env.DEV` | `shouldEncrypt` is a required parameter |
-| `getStorageKey` reads `import.meta.env.MODE` | `getStorageKey` accepts an optional `prefix` parameter |
-| `version` from `~build/package` | `version` read from own `package.json` |
+| Before (❌)                                        | After (✅)                                             |
+| -------------------------------------------------- | ------------------------------------------------------ |
+| `shouldEncrypt` defaults to `!import.meta.env.DEV` | `shouldEncrypt` is a required parameter                |
+| `getStorageKey` reads `import.meta.env.MODE`       | `getStorageKey` accepts an optional `prefix` parameter |
+| `version` from `~build/package`                    | `version` read from own `package.json`                 |
 
 ## Alternatives considered
 

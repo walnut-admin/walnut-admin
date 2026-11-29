@@ -30,11 +30,11 @@ paths:
 
 ## 三层数据访问
 
-| 层 | 位置 | @Global | 用途 |
-|----|------|---------|------|
-| BasicRepository | `*.basic.repository.ts` | 否 | Controller 内简单 CRUD |
-| RepoService | `repo/*.repo.service.ts` | **是** | 跨模块数据访问，仅简单 CRUD |
-| SharedService | `shared/*.shared.service.ts` | 否 | 复杂业务逻辑、缓存 |
+| 层              | 位置                         | @Global | 用途                        |
+| --------------- | ---------------------------- | ------- | --------------------------- |
+| BasicRepository | `*.basic.repository.ts`      | 否      | Controller 内简单 CRUD      |
+| RepoService     | `repo/*.repo.service.ts`     | **是**  | 跨模块数据访问，仅简单 CRUD |
+| SharedService   | `shared/*.shared.service.ts` | 否      | 复杂业务逻辑、缓存          |
 
 `--with-repo`：额外创建 `repo/` 子目录并全局注册。`--with-shared`：额外创建 `shared/` 子目录。
 

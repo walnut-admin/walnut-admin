@@ -5,11 +5,13 @@
 - 和开发环境的wsl基本一样
 
 - 本机测试云服务器端口通不通
+
 ```powershell
 Test-NetConnection -ComputerName 公网IP -Port 27017
 ```
 
 - 查看容器内mongo日志
+
 ```bash
 docker compose logs -f stage-mongodb-primary
 ```

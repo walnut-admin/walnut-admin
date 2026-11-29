@@ -23,12 +23,7 @@
 ## Type
 
 ```ts
-import type {
-  DescriptionItemProps,
-  DescriptionProps,
-  TagProps,
-  TextProps,
-} from 'naive-ui'
+import type { DescriptionItemProps, DescriptionProps, TagProps, TextProps } from 'naive-ui'
 
 import { props } from './props'
 

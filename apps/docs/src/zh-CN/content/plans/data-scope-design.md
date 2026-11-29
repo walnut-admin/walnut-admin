@@ -34,13 +34,13 @@
 
 ## 3. TypeORM/PG 方案对比
 
-| 维度 | 应用层 where 注入 | PostgreSQL RLS | 视图 | casbin |
-|---|---|---|---|---|
-| 防绕过 | 中（收口到基类 + lint 较强） | **强**（DB 层强制） | 中 | 弱（仅显式 enforce） |
-| 性能 | 好（参数化 + 索引友好） | 中（需 STABLE 包装 + 索引，否则 seq scan） | 中（barrier 伤计划） | 差（列表 N+1） |
-| 可测性 | **好**（纯函数 + mock，贴合现有测试风格） | 差（需 testcontainers 基建，本仓没有） | 中 | 中 |
-| 与现有 guard/roleMode 组合 | 正交，语义沿用 COMBINE/SWITCH | 正交但注入点在事务内 | 正交 | 形成第二权限源 |
-| 运维复杂度 | 低 | 高（独立角色/FORCE/连接池纪律/导出 row_security=off） | 中 | 高 |
+| 维度                       | 应用层 where 注入                         | PostgreSQL RLS                                        | 视图                 | casbin               |
+| -------------------------- | ----------------------------------------- | ----------------------------------------------------- | -------------------- | -------------------- |
+| 防绕过                     | 中（收口到基类 + lint 较强）              | **强**（DB 层强制）                                   | 中                   | 弱（仅显式 enforce） |
+| 性能                       | 好（参数化 + 索引友好）                   | 中（需 STABLE 包装 + 索引，否则 seq scan）            | 中（barrier 伤计划） | 差（列表 N+1）       |
+| 可测性                     | **好**（纯函数 + mock，贴合现有测试风格） | 差（需 testcontainers 基建，本仓没有）                | 中                   | 中                   |
+| 与现有 guard/roleMode 组合 | 正交，语义沿用 COMBINE/SWITCH             | 正交但注入点在事务内                                  | 正交                 | 形成第二权限源       |
+| 运维复杂度                 | 低                                        | 高（独立角色/FORCE/连接池纪律/导出 row_security=off） | 中                   | 高                   |
 
 ### PG RLS 的三个硬阻塞（决定其为二期备选）
 
@@ -150,14 +150,14 @@ JWT Guard → ALS 拦截器种入 { user, dataScope } → controller → service
 
 ## 6. 与 RuoYi 对照
 
-| 维度 | RuoYi | 本方案 |
-|---|---|---|
-| 注入方式 | AOP 拼 SQL 文本 + XML `${}` 手工展开 | 基类 andWhere 参数化 |
-| 覆盖面 | 仅标注+占位符双全的查询（漏即裸奔） | 基类单点收口 + lint 防直连 |
-| 部门子树 | ancestors 逗号串 + FIND_IN_SET（无索引） | 二期递归 CTE / ltree |
-| 多角色 | 最宽授权 OR 拼接 | COMBINE 并集 / SWITCH 当前角色（沿用 roleMode） |
-| count 一致性 | list/count 双份拼接易漏 | `COUNT(*) OVER()` 单趟天然含 scope |
-| 行级强制 | 无（应用层） | 一期应用层 + 二期 RLS RESTRICTIVE 可选 |
+| 维度         | RuoYi                                    | 本方案                                          |
+| ------------ | ---------------------------------------- | ----------------------------------------------- |
+| 注入方式     | AOP 拼 SQL 文本 + XML `${}` 手工展开     | 基类 andWhere 参数化                            |
+| 覆盖面       | 仅标注+占位符双全的查询（漏即裸奔）      | 基类单点收口 + lint 防直连                      |
+| 部门子树     | ancestors 逗号串 + FIND_IN_SET（无索引） | 二期递归 CTE / ltree                            |
+| 多角色       | 最宽授权 OR 拼接                         | COMBINE 并集 / SWITCH 当前角色（沿用 roleMode） |
+| count 一致性 | list/count 双份拼接易漏                  | `COUNT(*) OVER()` 单趟天然含 scope              |
+| 行级强制     | 无（应用层）                             | 一期应用层 + 二期 RLS RESTRICTIVE 可选          |
 
 ## 7. 生态深挖补遗（2026-10-29 第二轮调研）
 
@@ -185,9 +185,9 @@ JWT Guard → ALS 拦截器种入 { user, dataScope } → controller → service
 
 ### 可吸收四机制（不引库）
 
-| 机制 | 来源 | 落法 |
-|---|---|---|
-| fail-closed 上下文 | TenancyJS | scope 上下文缺失直接抛错，不默认 ALL；实体未声明 scope 能力即拒查 |
-| 读写双通道 | nestjs-mtenant | 读：builder 注入 where；写：pg-base 的 save/update/delete 校验 owner 字段防篡改 |
-| 残余过滤条件接口 | OPA Compile API | `ScopeDecision` 纯函数产出，pg-list.builder 参数化执行；决策层/执行层分离 |
-| 显式 bypass + 审计 | RLS 生产实践 | ALL 与系统任务走独立入口并记审计，禁止业务 where 临时 `OR 1=1` |
+| 机制               | 来源            | 落法                                                                            |
+| ------------------ | --------------- | ------------------------------------------------------------------------------- |
+| fail-closed 上下文 | TenancyJS       | scope 上下文缺失直接抛错，不默认 ALL；实体未声明 scope 能力即拒查               |
+| 读写双通道         | nestjs-mtenant  | 读：builder 注入 where；写：pg-base 的 save/update/delete 校验 owner 字段防篡改 |
+| 残余过滤条件接口   | OPA Compile API | `ScopeDecision` 纯函数产出，pg-list.builder 参数化执行；决策层/执行层分离       |
+| 显式 bypass + 审计 | RLS 生产实践    | ALL 与系统任务走独立入口并记审计，禁止业务 where 临时 `OR 1=1`                  |

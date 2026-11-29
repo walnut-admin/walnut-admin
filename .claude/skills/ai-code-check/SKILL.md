@@ -57,6 +57,7 @@ npx eslint <报错的文件路径> --fix
 这类错误包括：`no-unused-vars`、`no-console`、类型相关的 lint 规则、逻辑问题等。
 
 处理步骤：
+
 1. 仔细阅读 ESLint 报错信息，理解具体违反了哪条规则
 2. 手动修改源代码来修复
 3. 修复后重新跑 `pnpm lint` 确认通过

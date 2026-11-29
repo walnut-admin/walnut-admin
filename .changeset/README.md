@@ -5,13 +5,13 @@
 
 ## 目录里有什么
 
-| 文件 | 提交？ | 谁写 | 说明 |
-|------|--------|------|------|
-| `*.md`（意图） | ✅ 是 | `pnpm change`（由 `pnpm release` 经 `tooling/release/src/release/generate.ts` 调用；也可以手写） | 一条变更意图：点名哪些包、各升哪一档、一句摘要 |
-| `ledger.yaml` | ✅ 是 | `pnpm version -r` | **append-only 消费台账**：「哪些意图被哪个版本消费了」的唯一判据 |
-| `README.md` | ✅ 是 | 人 | 本文件 |
-| `.release-state.json` | ❌ 否（gitignored） | `pnpm release` | 续跑写前日志。只影响提示，丢了也不影响正确性 |
-| `changelogs/` | ❌ 否（gitignored） | pnpm | changelog 寄存区，**只有 publish 时才有人读**，本仓不用；发版脚本消费完连目录一起清掉 |
+| 文件                  | 提交？              | 谁写                                                                                             | 说明                                                                                  |
+| --------------------- | ------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `*.md`（意图）        | ✅ 是               | `pnpm change`（由 `pnpm release` 经 `tooling/release/src/release/generate.ts` 调用；也可以手写） | 一条变更意图：点名哪些包、各升哪一档、一句摘要                                        |
+| `ledger.yaml`         | ✅ 是               | `pnpm version -r`                                                                                | **append-only 消费台账**：「哪些意图被哪个版本消费了」的唯一判据                      |
+| `README.md`           | ✅ 是               | 人                                                                                               | 本文件                                                                                |
+| `.release-state.json` | ❌ 否（gitignored） | `pnpm release`                                                                                   | 续跑写前日志。只影响提示，丢了也不影响正确性                                          |
+| `changelogs/`         | ❌ 否（gitignored） | pnpm                                                                                             | changelog 寄存区，**只有 publish 时才有人读**，本仓不用；发版脚本消费完连目录一起清掉 |
 
 ## 意图格式
 
@@ -20,8 +20,8 @@ frontmatter 里是「包名: 档位」，档位取 `major` / `minor` / `patch` /
 
 ```markdown
 ---
-"@walnut/admin": minor
-"@walnut/utils": patch
+'@walnut/admin': minor
+'@walnut/utils': patch
 ---
 
 1a82770 ::: feat ::: admin: 支持记住登录状态

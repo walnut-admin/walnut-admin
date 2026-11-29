@@ -227,7 +227,7 @@ const [register, { validate, restoreValidation, onOpen }] = useForm()
 
 ```ts
 // 在新建打开时可直接执行回调
-onOpen(done => done())
+onOpen((done) => done())
 
 // 在编辑打开时可调用接口，把返回赋到formData上
 onOpen(async (done) => {
@@ -235,8 +235,7 @@ onOpen(async (done) => {
     const res = await someApi(someId)
     // 这里注意一定要用Object.assign赋值，直接把formData.value = res是不生效的
     formData.value = Object.assign(formData.value, res)
-  }
-  finally {
+  } finally {
     done()
   }
 })
@@ -269,13 +268,11 @@ async function onYes() {
         // （这里是预设了如果接口报错，在axios一层就会resolve -，ret就会为空。项目中的axios封装就是这么做的）
         onClose()
         AppSuccess()
-      }
-      else {
+      } else {
         // 这是接口报错的情况，需要reject一下，防止用户写的后续代码会执行（例如重置表单数据为初始状态/刷新table数据）
         return Promise.reject()
       }
-    }
-    finally {
+    } finally {
       // 通过一个try/finally确保loading会关闭
       done()
     }

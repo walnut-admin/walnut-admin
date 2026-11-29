@@ -18,6 +18,7 @@ CI 的 worker 冒烟改调本地 CI 的同一条实现（`pnpm walnut ci:local -
 The monorepo has 3 apps and 4 packages. Pre-merge validation needs to catch type errors, lint violations, and regressions before they reach production.
 
 Current state:
+
 - `simple-git-hooks`: pre-commit runs `lint-staged`, pre-push runs `pnpm types:check`
 - `turbo.json` has `test` task but only `@walnut/server` has vitest configured
 - `@walnut/utils`, `@walnut/contract`, `@walnut/client` have vitest config but no tests yet
@@ -27,27 +28,27 @@ Current state:
 
 **Three-tier quality gate:**
 
-| Gate | When | What | Blocks |
-|------|------|------|--------|
-| Pre-commit | `git commit` | `lint-staged` (ESLint auto-fix on staged files) | Commit |
-| Pre-push | `git push` | `pnpm --silent prepush` — 一张门禁表（并行执行、每段各有预算），内容以 `tooling/scripts/src/ci/prepush.ts` 的 `PREPUSH_GATES` 为准，本 ADR 不列清单。Hook definition lives in [`lefthook.yml`](/lefthook.yml), see [ADR 0018](/content/adr/0018-git-hooks-lefthook) | Push |
-| CI | Push to main / PR | `pnpm boundaries` → affected `lint` / `types:check` / `test` → affected-set sanity check → `pnpm syncpack:lint` → `pnpm change check` → builds（其中 worker 冒烟经 `pnpm walnut ci:local --only=worker-smoke` 调本地 CI 的实现） | Merge |
-| Release | `pnpm release` | 发版电池：推送前门禁表的超集，表在 `tooling/release/src/release/steps.ts`，与门禁表的一致性由用例核对 | Tag / push |
+| Gate       | When              | What                                                                                                                                                                                                                                                                | Blocks     |
+| ---------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Pre-commit | `git commit`      | `lint-staged` (ESLint auto-fix on staged files)                                                                                                                                                                                                                     | Commit     |
+| Pre-push   | `git push`        | `pnpm --silent prepush` — 一张门禁表（并行执行、每段各有预算），内容以 `tooling/scripts/src/ci/prepush.ts` 的 `PREPUSH_GATES` 为准，本 ADR 不列清单。Hook definition lives in [`lefthook.yml`](/lefthook.yml), see [ADR 0018](/content/adr/0018-git-hooks-lefthook) | Push       |
+| CI         | Push to main / PR | `pnpm boundaries` → affected `lint` / `types:check` / `test` → affected-set sanity check → `pnpm syncpack:lint` → `pnpm change check` → builds（其中 worker 冒烟经 `pnpm walnut ci:local --only=worker-smoke` 调本地 CI 的实现）                                    | Merge      |
+| Release    | `pnpm release`    | 发版电池：推送前门禁表的超集，表在 `tooling/release/src/release/steps.ts`，与门禁表的一致性由用例核对                                                                                                                                                               | Tag / push |
 
 **Test requirements by package:**
 
-| Package | Test requirement |
-|---------|-----------------|
-| `@walnut/utils` | **Required** — pure functions, easy to test |
+| Package            | Test requirement                                                          |
+| ------------------ | ------------------------------------------------------------------------- |
+| `@walnut/utils`    | **Required** — pure functions, easy to test                               |
 | `@walnut/contract` | **Required** — snapshot tests for constants, no-duplicate-code validation |
-| `@walnut/client` | **Eventually** — complex browser/Vue code, needs jsdom setup |
-| `@walnut/http` | **Eventually** — adapter tests need mock server |
-| `@walnut/admin` | **Eventually** — complex SPA, needs component/E2E tests |
-| `@walnut/server` | **Existing** — vitest + playwright already configured |
+| `@walnut/client`   | **Eventually** — complex browser/Vue code, needs jsdom setup              |
+| `@walnut/http`     | **Eventually** — adapter tests need mock server                           |
+| `@walnut/admin`    | **Eventually** — complex SPA, needs component/E2E tests                   |
+| `@walnut/server`   | **Existing** — vitest + playwright already configured                     |
 
 **`turbo.json` test task**: `dependsOn: ["^build"]` — a package's tests need its upstream dependencies' build output
 (`@walnut/contract` / `@walnut/utils` publish a CJS `dist/` for the backend's `require` path, see ADR 0002), while the
-package under test is *not* built first: Vitest compiles it from source with esbuild. `["^build"]` (not `["build"]`)
+package under test is _not_ built first: Vitest compiles it from source with esbuild. `["^build"]` (not `["build"]`)
 is the correct chain per industry standard (see [行业调研：测试体系](../industry-research/04-testing-strategy.md)).
 
 ## Alternatives considered

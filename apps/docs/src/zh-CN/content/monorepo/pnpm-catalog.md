@@ -16,6 +16,7 @@ catalogMode: strict
 这是 pnpm 10.12+ 的原生强制机制。如果任何 `package.json` 中写了直接版本号（如 `"vue": "^3.5.34"`）而非 `"catalog:"`，`pnpm install` 会直接报错失败。
 
 **收益**：
+
 - **版本漂移零容忍** —— 不允许 `pnpm add` 不带 `--save-catalog` 引入新依赖
 - **运行时强制** —— 比 ESLint 规则更强，不依赖开发者记得这条规范
 - **一行配置** —— 零维护成本
@@ -24,7 +25,7 @@ catalogMode: strict
 
 ```yaml
 catalog:
-  vue: 3.5.34          # ✅ 精确，没有 ^ 或 ~
+  vue: 3.5.34 # ✅ 精确，没有 ^ 或 ~
   # ✅ 精确；包面是 TNB（npm 别名 + 桥接串），不是 stock 6.0.3 —— 见下方「关键配置」
   typescript: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
 ```
@@ -37,10 +38,10 @@ catalog:
 // apps/admin/package.json
 {
   "dependencies": {
-    "@walnut/contract": "workspace:*",  // pnpm workspace 内部包
+    "@walnut/contract": "workspace:*", // pnpm workspace 内部包
     "@walnut/utils": "workspace:*",
-    "vue": "catalog:"                   // 外部包走 catalog
-  }
+    "vue": "catalog:", // 外部包走 catalog
+  },
 }
 ```
 

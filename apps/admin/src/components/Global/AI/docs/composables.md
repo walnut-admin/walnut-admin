@@ -15,7 +15,7 @@
 ```ts
 // ✅ 正确：createGlobalState 保证所有调用者拿到同一个 ref
 export const useAIPreferences = createGlobalState(() =>
-  useStorage<AIPreferences>(STORAGE_KEY, defaults)
+  useStorage<AIPreferences>(STORAGE_KEY, defaults),
 )
 
 // 任何组件/组合式函数直接调用即可，无需 provide/inject，无需传参
@@ -77,7 +77,9 @@ provide('aiPrefs', prefs)
 const aiPrefs = inject('aiPrefs')!
 const panelMode = computed({
   get: () => aiPrefs.value.panelMode,
-  set: (v) => { aiPrefs.value = { ...aiPrefs.value, panelMode: v } },
+  set: (v) => {
+    aiPrefs.value = { ...aiPrefs.value, panelMode: v }
+  },
 })
 ```
 
@@ -140,24 +142,24 @@ export function useConversationHistory(
 
 ## 当前状态概览
 
-| 文件 | 模式 | 问题 |
-|------|------|------|
-| `useAIPreferences.ts` | ✅ `createGlobalState` | 已改造完成 |
-| `useConversationStore.ts` | 模块级 reactive（接近正确） | 可统一为 `createGlobalState` |
-| `usePanelState.ts` | 模块级 ref（接近正确） | 可统一为 `createGlobalState` |
-| `useStreamManager.ts` | 模块级 Map（接近正确） | 永不清理废弃流状态；接受 store 对象可简化 |
-| `useAI.ts` | 纯 facade（没问题） | 薄封装，有存在价值 |
-| `useChatSend.ts` | ✅ 已改造完成 | 不再传 `deepThinkingEnabled` |
-| `useFloatingDock.ts` | ✅ 已改造完成 | 直接收 `Ref<AIPreferences>` |
-| `useChatVirtualList.ts` | 实例局部（正确） | — |
-| `useInputHistory.ts` | 接收 refs（OK） | 它需要调用方的 inputText，合理 |
-| `useStickyUserMessage.ts` | 接收 refs（OK） | — |
-| `useSpeechRecognition.ts` | 接收 options（OK） | `isLoading: () => boolean` 应统一为 `Ref<boolean>` |
-| `useConversationHistory.ts` | 7 个位置参数 | **需要改造为 options 对象** |
-| `useReportAction.ts` | 实例局部（正确） | — |
-| `useNavigateAction.ts` | 隐式依赖 store | 可接收依赖 or 确认全局消费方 |
-| `useTaskActions.ts` | 隐式依赖 store | 同上 |
-| `useTakeoffActions.ts` | 隐式依赖 store | 同上 |
+| 文件                        | 模式                        | 问题                                               |
+| --------------------------- | --------------------------- | -------------------------------------------------- |
+| `useAIPreferences.ts`       | ✅ `createGlobalState`      | 已改造完成                                         |
+| `useConversationStore.ts`   | 模块级 reactive（接近正确） | 可统一为 `createGlobalState`                       |
+| `usePanelState.ts`          | 模块级 ref（接近正确）      | 可统一为 `createGlobalState`                       |
+| `useStreamManager.ts`       | 模块级 Map（接近正确）      | 永不清理废弃流状态；接受 store 对象可简化          |
+| `useAI.ts`                  | 纯 facade（没问题）         | 薄封装，有存在价值                                 |
+| `useChatSend.ts`            | ✅ 已改造完成               | 不再传 `deepThinkingEnabled`                       |
+| `useFloatingDock.ts`        | ✅ 已改造完成               | 直接收 `Ref<AIPreferences>`                        |
+| `useChatVirtualList.ts`     | 实例局部（正确）            | —                                                  |
+| `useInputHistory.ts`        | 接收 refs（OK）             | 它需要调用方的 inputText，合理                     |
+| `useStickyUserMessage.ts`   | 接收 refs（OK）             | —                                                  |
+| `useSpeechRecognition.ts`   | 接收 options（OK）          | `isLoading: () => boolean` 应统一为 `Ref<boolean>` |
+| `useConversationHistory.ts` | 7 个位置参数                | **需要改造为 options 对象**                        |
+| `useReportAction.ts`        | 实例局部（正确）            | —                                                  |
+| `useNavigateAction.ts`      | 隐式依赖 store              | 可接收依赖 or 确认全局消费方                       |
+| `useTaskActions.ts`         | 隐式依赖 store              | 同上                                               |
+| `useTakeoffActions.ts`      | 隐式依赖 store              | 同上                                               |
 
 ## 重构优先级建议
 

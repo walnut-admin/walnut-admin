@@ -18,12 +18,12 @@ paths:
 
 ## Domain 前缀
 
-| 前缀 | 用途 | 示例 |
-|------|------|------|
-| `app-*` | 应用级状态 | `app-menu.ts`, `app-tab.ts` |
-| `user-*` | 用户状态 | `user-auth.ts`, `user-profile.ts` |
-| `comp-*` | 组件状态 | `comp-capjs.ts` |
-| `setting-*` | 设置状态 | `setting-dev.ts` |
+| 前缀        | 用途       | 示例                              |
+| ----------- | ---------- | --------------------------------- |
+| `app-*`     | 应用级状态 | `app-menu.ts`, `app-tab.ts`       |
+| `user-*`    | 用户状态   | `user-auth.ts`, `user-profile.ts` |
+| `comp-*`    | 组件状态   | `comp-capjs.ts`                   |
+| `setting-*` | 设置状态   | `setting-dev.ts`                  |
 
 ## Store Key 注册
 
@@ -36,12 +36,12 @@ export enum StoreKeys {
 
 ## 持久化策略
 
-| 策略 | 适用场景 |
-|------|----------|
-| `useAppStorage` (localStorage) | 普通配置、UI 偏好 |
-| `enhancedAesGcmLocalStorage` | 敏感数据（token、用户信息） |
-| `indexedDB` | 大体积数据、离线缓存 |
-| `useAppStorageAsync` | 异步读写（加密/IndexedDB） |
+| 策略                           | 适用场景                    |
+| ------------------------------ | --------------------------- |
+| `useAppStorage` (localStorage) | 普通配置、UI 偏好           |
+| `enhancedAesGcmLocalStorage`   | 敏感数据（token、用户信息） |
+| `indexedDB`                    | 大体积数据、离线缓存        |
+| `useAppStorageAsync`           | 异步读写（加密/IndexedDB）  |
 
 ## 跨 Store 通信
 

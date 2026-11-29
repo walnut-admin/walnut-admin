@@ -6,15 +6,15 @@
 
 ## 它提供什么
 
-| 能力 | 入口 | 说明 |
-|------|------|------|
-| 插件表 | `createVitePlugins(mode, env, options)` | 开发 / 生产分组的完整插件数组；开关型插件由 `env` 决定 |
-| 开发代理 | `createViteProxy(env)` | `/api` 与 websocket 两条代理，开关来自 `VITE_PROXY` 的 JSON |
-| 环境变量 schema | `devEnvSchema` / `stageEnvSchema` / `prodEnvSchema` | zod schema，交给 `@julr/vite-plugin-validate-env` 做启动校验 |
-| env 映射 | `useBuildEnv(env)` | `loadEnv()` 的字符串表 → `IViteEnv`（插件表与代理的输入） |
-| 环境变量类型 | `ViteImportMetaEnv` / `IViteEnv` | 前者供 app 接到全局 `ImportMetaEnv`，后者是映射结果的形状 |
-| 构建期读写 | `@walnut/vite-config/utils` 的 `BuildUtilsReadFile` / `BuildUtilsWriteFile` | `fs.readFile` / `fs.writeFile` 加一行日志，末尾补 EOL |
-| 构建期日志 | `@walnut/vite-config/utils` 的 `BuildUtilsLog` / `configureBuildLogger` | 带包名前缀的一行日志；前缀由 `configureBuildLogger` 设一次（`createVitePlugins` 会替插件链路设） |
+| 能力            | 入口                                                                        | 说明                                                                                             |
+| --------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 插件表          | `createVitePlugins(mode, env, options)`                                     | 开发 / 生产分组的完整插件数组；开关型插件由 `env` 决定                                           |
+| 开发代理        | `createViteProxy(env)`                                                      | `/api` 与 websocket 两条代理，开关来自 `VITE_PROXY` 的 JSON                                      |
+| 环境变量 schema | `devEnvSchema` / `stageEnvSchema` / `prodEnvSchema`                         | zod schema，交给 `@julr/vite-plugin-validate-env` 做启动校验                                     |
+| env 映射        | `useBuildEnv(env)`                                                          | `loadEnv()` 的字符串表 → `IViteEnv`（插件表与代理的输入）                                        |
+| 环境变量类型    | `ViteImportMetaEnv` / `IViteEnv`                                            | 前者供 app 接到全局 `ImportMetaEnv`，后者是映射结果的形状                                        |
+| 构建期读写      | `@walnut/vite-config/utils` 的 `BuildUtilsReadFile` / `BuildUtilsWriteFile` | `fs.readFile` / `fs.writeFile` 加一行日志，末尾补 EOL                                            |
+| 构建期日志      | `@walnut/vite-config/utils` 的 `BuildUtilsLog` / `configureBuildLogger`     | 带包名前缀的一行日志；前缀由 `configureBuildLogger` 设一次（`createVitePlugins` 会替插件链路设） |
 
 ## 怎么消费
 
@@ -38,11 +38,18 @@ const pluginOptions: ViteConfigPluginsOptions = {
     homepage: pkg.homepage,
     dependencies: pkg.dependencies,
   },
-  isCustomElement: tag => tag.startsWith('cropper-') || tag === 'cap-widget',
+  isCustomElement: (tag) => tag.startsWith('cropper-') || tag === 'cap-widget',
   componentsDirs: ['@/components'],
   componentsDtsPath,
   componentsResolvers: [NaiveUiResolver()],
-  iconify: { online: true, treeshake: false, customPrefix: 'w-svg', sets: ['ant-design', 'mdi'], scanPaths: ['src/**/*.{vue,ts,tsx}'], svgDir: '.svg' },
+  iconify: {
+    online: true,
+    treeshake: false,
+    customPrefix: 'w-svg',
+    sets: ['ant-design', 'mdi'],
+    scanPaths: ['src/**/*.{vue,ts,tsx}'],
+    svgDir: '.svg',
+  },
   checkerWatchPath: 'src',
 }
 
@@ -79,12 +86,12 @@ BuildUtilsLog('Generating JSON schemas')
 除 `VITE_PROXY` 这类必填项外，插件表还有几个开关型变量。**布尔量只认字面量 `true`**（见
 `useBuildEnv`），写成其它值一律按关处理。
 
-| 变量 | 作用域 | 说明 |
-|------|--------|------|
-| `VITE_DEV_CSP` | 仅 dev | 开发时给 dev server 注入 Content-Security-Policy 的 meta（插件自带的 dev 模式），用来在浏览器控制台里直接看违规，不必构建 |
-| `VITE_BUILD_CSP` | 生产 / 预发构建 | 构建时把 CSP 写进 `index.html`；**可选键，不配就是关** |
-| `VITE_BUILD_LEGACY` | 生产 / 预发构建 | 生成旧浏览器兼容包与 SystemJS 加载器；**可选键，不配就是关**，体积明显变大 |
-| `VITE_BUILD_SENTRY` | 生产 / 预发构建 | 是否挂上 Sentry 插件（上传 sourcemap）；`VITE_BUILD_SENTRY_*` 是一组必填配套键 |
+| 变量                | 作用域          | 说明                                                                                                                      |
+| ------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_DEV_CSP`      | 仅 dev          | 开发时给 dev server 注入 Content-Security-Policy 的 meta（插件自带的 dev 模式），用来在浏览器控制台里直接看违规，不必构建 |
+| `VITE_BUILD_CSP`    | 生产 / 预发构建 | 构建时把 CSP 写进 `index.html`；**可选键，不配就是关**                                                                    |
+| `VITE_BUILD_LEGACY` | 生产 / 预发构建 | 生成旧浏览器兼容包与 SystemJS 加载器；**可选键，不配就是关**，体积明显变大                                                |
+| `VITE_BUILD_SENTRY` | 生产 / 预发构建 | 是否挂上 Sentry 插件（上传 sourcemap）；`VITE_BUILD_SENTRY_*` 是一组必填配套键                                            |
 
 dev 与 build 两侧**各看各的开关**：开 `VITE_DEV_CSP` 不会让生产构建带上 CSP，反之亦然。
 `VITE_BUILD_CSP` / `VITE_BUILD_LEGACY` 在 schema 里是 `optional()`，因为密文 env 模板没有这两个键，
@@ -97,13 +104,13 @@ dev 与 build 两侧**各看各的开关**：开 `VITE_DEV_CSP` 不会让生产�
 本包不 import 任何 app 文件，也不读任何一个 `package.json`。`ViteConfigPluginsOptions` 的每个字段
 都是「只有 app 才知道」的事实：
 
-| 字段 | 为什么不能由本包决定 |
-|------|----------------------|
-| `pkg` | banner / 日志前缀 / 分包名要用**调用方**的名字与版本；本包没有「当前 app」这个概念 |
-| `isCustomElement` | 哪些标签是浏览器原生自定义元素，取决于 app 用了哪些 web component 库 |
-| `componentsDirs` / `componentsDtsPath` / `componentsResolvers` | 组件目录、dts 落点、`W<组件>` 前缀与 UI 库 resolver 都是 app 的约定 |
-| `iconify` | 图标集、扫描范围、自定义 SVG 目录由 app 决定 |
-| `checkerWatchPath` | `vite-plugin-checker` 的 `watchPath` 相对 vite root 解析，只有调用方知道源码目录 |
+| 字段                                                           | 为什么不能由本包决定                                                               |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `pkg`                                                          | banner / 日志前缀 / 分包名要用**调用方**的名字与版本；本包没有「当前 app」这个概念 |
+| `isCustomElement`                                              | 哪些标签是浏览器原生自定义元素，取决于 app 用了哪些 web component 库               |
+| `componentsDirs` / `componentsDtsPath` / `componentsResolvers` | 组件目录、dts 落点、`W<组件>` 前缀与 UI 库 resolver 都是 app 的约定                |
+| `iconify`                                                      | 图标集、扫描范围、自定义 SVG 目录由 app 决定                                       |
+| `checkerWatchPath`                                             | `vite-plugin-checker` 的 `watchPath` 相对 vite root 解析，只有调用方知道源码目录   |
 
 ### 加一个插件
 

@@ -8,11 +8,11 @@
 
 ### 1.1 四个设计目标
 
-| 目标 | 手段 |
-|------|------|
-| **只构建变更的**（affected-only） | `turbo --filter='[origin/main]'` |
-| **缓存跨机器共享**（remote cache） | Vercel Remote Cache 或 self-hosted |
-| **锁定依赖版本**（reproducible） | `pnpm install --frozen-lockfile` |
+| 目标                                         | 手段                                   |
+| -------------------------------------------- | -------------------------------------- |
+| **只构建变更的**（affected-only）            | `turbo --filter='[origin/main]'`       |
+| **缓存跨机器共享**（remote cache）           | Vercel Remote Cache 或 self-hosted     |
+| **锁定依赖版本**（reproducible）             | `pnpm install --frozen-lockfile`       |
 | **单一 workflow 多环境**（unified pipeline） | 一个 workflow 文件，用 if 分支区分环境 |
 
 ### 1.2 任务优先级（执行顺序）
@@ -49,7 +49,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true  # 新 commit push 后取消旧的 run
+  cancel-in-progress: true # 新 commit push 后取消旧的 run
 
 jobs:
   quality:
@@ -61,7 +61,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # ← 必须！turbo 需要 git history 做 affected 计算
+          fetch-depth: 0 # ← 必须！turbo 需要 git history 做 affected 计算
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -71,7 +71,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: "pnpm"
+          cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -94,13 +94,13 @@ jobs:
 
 ### 2.2 关键细节解释
 
-| 细节 | 为什么重要 |
-|------|-----------|
-| `fetch-depth: 0` | turbo 的 `--filter='[origin/main]'` 需要完整 git history 才能做 diff |
-| `concurrency.cancel-in-progress` | 同一个 PR 连续 push 时自动取消旧的 run，节省 CI 分钟数 |
+| 细节                             | 为什么重要                                                                      |
+| -------------------------------- | ------------------------------------------------------------------------------- |
+| `fetch-depth: 0`                 | turbo 的 `--filter='[origin/main]'` 需要完整 git history 才能做 diff            |
+| `concurrency.cancel-in-progress` | 同一个 PR 连续 push 时自动取消旧的 run，节省 CI 分钟数                          |
 | `pnpm install --frozen-lockfile` | 如果 `package.json` 和 `pnpm-lock.yaml` 不一致，直接报错而不是悄悄更新 lockfile |
-| `timeout-minutes: 15` | 防止卡死，超过 15 分钟自动 kill |
-| `pnpm/action-setup@v4` | 自动从 `packageManager` 字段读取 pnpm 版本，不用写死 |
+| `timeout-minutes: 15`            | 防止卡死，超过 15 分钟自动 kill                                                 |
+| `pnpm/action-setup@v4`           | 自动从 `packageManager` 字段读取 pnpm 版本，不用写死                            |
 
 ---
 
@@ -187,11 +187,11 @@ turbo build --filter='...[origin/main]...'
 
 **什么时候用哪种：**
 
-| 场景 | filter |
-|------|--------|
-| PR quality check（lint + typecheck） | `[origin/main]` |
-| 构建发布产物 | `[origin/main]...`（先构建依赖） |
-| 验证不会 break 下游 | `...[origin/main]`（也检查依赖者） |
+| 场景                                 | filter                             |
+| ------------------------------------ | ---------------------------------- |
+| PR quality check（lint + typecheck） | `[origin/main]`                    |
+| 构建发布产物                         | `[origin/main]...`（先构建依赖）   |
+| 验证不会 break 下游                  | `...[origin/main]`（也检查依赖者） |
 
 ---
 
@@ -208,10 +208,10 @@ jobs:
     strategy:
       matrix:
         package:
-          - name: "@walnut/admin"
-            output: "apps/admin/dist"
-          - name: "@walnut/server"
-            output: "apps/server/dist"
+          - name: '@walnut/admin'
+            output: 'apps/admin/dist'
+          - name: '@walnut/server'
+            output: 'apps/server/dist'
     steps:
       - uses: actions/checkout@v4
       # ... setup ...
@@ -228,7 +228,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: "@walnut/admin-dist"
+          name: '@walnut/admin-dist'
           path: apps/admin/dist
       # ... deploy to CDN / S3 / Vercel ...
 
@@ -238,7 +238,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: "@walnut/server-dist"
+          name: '@walnut/server-dist'
           path: apps/server/dist
       # ... deploy to server / Docker registry ...
 ```
@@ -272,6 +272,7 @@ CMD ["node", "dist/main.js"]
 ```
 
 **关键原则**：
+
 - Dockerfile 放 `apps/server/Dockerfile`，不放在根目录
 - 用多阶段构建，最终镜像只包含运行时需要的文件
 - `pnpm deploy --filter` 命令也可以用来精简（不过更复杂的 monorepo 才有收益）
@@ -282,13 +283,13 @@ CMD ["node", "dist/main.js"]
 
 ### 6.1 哪些放 GitHub Secrets
 
-| 环境变量 | 存储位置 | 说明 |
-|---------|---------|------|
-| `TURBO_TOKEN` | GitHub Secrets | Remote cache 认证 |
-| `TURBO_TEAM` | GitHub Variables（非 Secrets） | 不敏感，但不想 hardcode |
-| `NPM_TOKEN` | GitHub Secrets | npm 发布认证 |
-| `NODE_ENV` | 写在 workflow 文件中 | 非敏感 |
-| 应用私密变量 | GitHub Secrets + Environments | 按环境隔离 |
+| 环境变量      | 存储位置                       | 说明                    |
+| ------------- | ------------------------------ | ----------------------- |
+| `TURBO_TOKEN` | GitHub Secrets                 | Remote cache 认证       |
+| `TURBO_TEAM`  | GitHub Variables（非 Secrets） | 不敏感，但不想 hardcode |
+| `NPM_TOKEN`   | GitHub Secrets                 | npm 发布认证            |
+| `NODE_ENV`    | 写在 workflow 文件中           | 非敏感                  |
+| 应用私密变量  | GitHub Secrets + Environments  | 按环境隔离              |
 
 ### 6.2 GitHub Environments（多环境部署）
 
@@ -328,8 +329,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     permissions:
-      contents: write        # 写 commit + tag
-      pull-requests: write   # 创建 Version Packages PR
+      contents: write # 写 commit + tag
+      pull-requests: write # 创建 Version Packages PR
     steps:
       - uses: actions/checkout@v4
         with:
@@ -339,7 +340,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: "pnpm"
+          cache: 'pnpm'
 
       - run: pnpm install --frozen-lockfile
 
@@ -359,25 +360,25 @@ jobs:
 
 ## 8. CI 性能优化清单
 
-| 优化项 | 预期收益 |
-|--------|---------|
-| **pnpm cache**（`actions/setup-node` 的 `cache: "pnpm"`） | install 从 60s → 15s |
-| **turbo remote cache**（Vercel 或 self-hosted） | build 从 3min → 200ms（cache hit） |
-| **affected-only**（`--filter='[origin/main]'`） | 不跑未变更的包 |
-| **concurrency cancel** | 同一 PR 多次 push 不排队 |
-| **fetch-depth: 0**（但用 `--filter=blob:none`） | checkout 更快（对大仓库有意义） |
-| **分开 job**（lint/test 与 build 不同 job） | 并行跑 |
-| **timeout-minutes** | 防止卡住浪费分钟数 |
+| 优化项                                                    | 预期收益                           |
+| --------------------------------------------------------- | ---------------------------------- |
+| **pnpm cache**（`actions/setup-node` 的 `cache: "pnpm"`） | install 从 60s → 15s               |
+| **turbo remote cache**（Vercel 或 self-hosted）           | build 从 3min → 200ms（cache hit） |
+| **affected-only**（`--filter='[origin/main]'`）           | 不跑未变更的包                     |
+| **concurrency cancel**                                    | 同一 PR 多次 push 不排队           |
+| **fetch-depth: 0**（但用 `--filter=blob:none`）           | checkout 更快（对大仓库有意义）    |
+| **分开 job**（lint/test 与 build 不同 job）               | 并行跑                             |
+| **timeout-minutes**                                       | 防止卡住浪费分钟数                 |
 
 ---
 
 ## 9. 与 Walnut Admin 的映射
 
-| 本文建议 | Walnut Admin 现状 | 差距 |
-|---------|-------------------|------|
-| affected-only CI | ❌ ADR-0009 CI 流程尚未实现 | 待实现 |
-| turbo remote cache | ❌ 未配置 | 推荐加上（免费，收益大） |
-| `--frozen-lockfile` | ❓ 待确认 | 保守用 `--frozen-lockfile` |
-| Changesets release workflow | ⚠️ ADR-0011 已决定，待实现 | 待实现 |
-| Docker 多阶段构建 | ❓ 待确认 | 如部署到 K8s/Docker，需加上 |
-| GitHub Environments | ❓ 待确认 | 有多环境部署需求时加 |
+| 本文建议                    | Walnut Admin 现状           | 差距                        |
+| --------------------------- | --------------------------- | --------------------------- |
+| affected-only CI            | ❌ ADR-0009 CI 流程尚未实现 | 待实现                      |
+| turbo remote cache          | ❌ 未配置                   | 推荐加上（免费，收益大）    |
+| `--frozen-lockfile`         | ❓ 待确认                   | 保守用 `--frozen-lockfile`  |
+| Changesets release workflow | ⚠️ ADR-0011 已决定，待实现  | 待实现                      |
+| Docker 多阶段构建           | ❓ 待确认                   | 如部署到 K8s/Docker，需加上 |
+| GitHub Environments         | ❓ 待确认                   | 有多环境部署需求时加        |

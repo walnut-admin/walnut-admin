@@ -12,6 +12,7 @@
 **Tech Stack:** Docker / docker-compose / GitHub Actions / pnpm workspace / Vite / NestJS / nginx / brotli / 腾讯云 TCR（ccr.ccs.tencentyun.com）
 
 **前置条件（用户手动完成，不阻塞实现）:**
+
 1. GitHub Secrets 已配：`ENV_KEYS`（.env.keys 文件内容）、`TCR_USERNAME`（腾讯云账号 ID `100011854923`）、`TCR_PASSWORD`（TCR 初始化密码）；现有 `PROD_HOST` / `PROD_USERNAME` / `PROD_PASSWORD` 沿用
 2. 本地（Windows）有 Docker Desktop 可用，用于 Task 8 本地验证
 3. 本地 `.env.keys` 存在（1Password 获取），`pnpm setup-env` 可解密
@@ -23,6 +24,7 @@
 ### Task 0: 清理 env 目录体系（前置）
 
 **Files:**
+
 - Delete: `apps/admin/env/`（模板目录，代码零引用）
 - Delete: `apps/server/env/`（模板目录，代码零引用）
 - Modify: `apps/admin/env-encrypted/*.env.{development,stage,production}`（补模板注释）
@@ -32,6 +34,7 @@
 - Modify: `apps/docs/src/zh-CN/content/monorepo/env-management.md`（三目录 → 两目录）
 
 背景（已核实）：
+
 - 前端 `envDir = 'env-local'`（build/constant.ts:1）、后端 `envFilePath = cwd/env-local/.env.${env}`（config.module.ts:19）、`scripts/setup-env.ts` 只操作 `env-encrypted/` ↔ `env-local/`——**`env/` 模板目录代码零引用**，纯文档性质
 - `env-local/` 是解密产物落盘目录（vite/nest 唯一读取源），**保留**
 - dotenvx 加密文件保留注释行，可直接编辑补注释（不影响解密，解密时注释原样带出）
@@ -47,9 +50,11 @@ Expected: 解密成功，且 `apps/admin/env-local/.env.production` 中能看到
 - [ ] **Step 2: 删除模板目录**
 
 Run:
+
 ```bash
 git rm -r apps/admin/env apps/server/env
 ```
+
 Expected: 两个目录从索引删除（工作区同步删除）。
 
 Run: `git grep -rn "env/.env" -- apps scripts || true`
@@ -70,10 +75,12 @@ Expected: 无输出（代码无残留引用）。
 - [ ] **Step 4: 验证删除后解密/开发不受影响**
 
 Run:
+
 ```bash
 pnpm setup-env
 ls apps/admin/env-local apps/server/env-local
 ```
+
 Expected: env-local 三个环境文件齐全（解密不依赖 env/ 模板）。
 
 Run（可选）: `pnpm dev:admin` 启动后无 env 校验错误（zod 校验通过）。
@@ -90,6 +97,7 @@ git commit -m "refactor(env): remove template dirs, keep env-encrypted (comments
 ### Task 1: 根 `.dockerignore`
 
 **Files:**
+
 - Create: `.dockerignore`
 
 - [ ] **Step 1: 创建文件**
@@ -142,9 +150,11 @@ git commit -m "chore(docker): add root .dockerignore for monorepo build context"
 ### Task 2: 后端 Dockerfile
 
 **Files:**
+
 - Create: `apps/server/Dockerfile`
 
 关键事实（已从源码确认）：
+
 - 构建：`pnpm --filter @walnut/server build` → `nest build -c infra/nest/prod.json` → 产物 `apps/server/dist/walnut/admin/com/app/main.js`
 - 依赖：`@walnut/contract`（workspace:*，需要先 `pnpm --filter @walnut/contract build` 产出 CJS dist）
 - 运行时：`node dist/walnut/admin/com/app/main.js`，`NODE_ENV=production`
@@ -196,9 +206,11 @@ CMD ["node", "dist/walnut/admin/com/app/main.js"]
 - [ ] **Step 2: 本地构建验证（需先解密 env，见 Task 8 前置；此处只验证镜像能构建、产物齐全）**
 
 Run:
+
 ```bash
 docker build -f apps/server/Dockerfile -t walnut-server-test .
 ```
+
 Expected: 构建成功（约 3-6 分钟，取决于网络）。
 
 Run: `docker run --rm walnut-server-test ls /app`
@@ -219,10 +231,12 @@ git commit -m "feat(docker): add multi-stage Dockerfile for @walnut/server"
 ### Task 3: 前端 Dockerfile
 
 **Files:**
+
 - Create: `apps/admin/Dockerfile`
 - Create: `deploy/nginx/frontend-server.conf`（前端容器内部 nginx 配置，静态文件服务）
 
 关键事实（已从源码确认）：
+
 - 构建：`pnpm --filter @walnut/admin build` → `vite build`，`envDir = 'env-local'`（build/constant.ts:1），即构建输入是 `apps/admin/env-local/`（gitignored，由 `pnpm setup-env` 解密生成）
 - 产物目录：`VITE_BUILD_OUT_DIR`（env-local 真实值，任务开始前先确认）
 - 前端依赖 `@walnut/*` 均为 workspace 包，Vite 直接消费源码（resolve.conditions: ['source']），无需预构建
@@ -231,10 +245,12 @@ git commit -m "feat(docker): add multi-stage Dockerfile for @walnut/server"
 - [ ] **Step 1: 确认 VITE_BUILD_OUT_DIR 真实值**
 
 Run:
+
 ```bash
 pnpm setup-env
 grep VITE_BUILD_OUT_DIR apps/admin/env-local/.env.production
 ```
+
 Expected: 一个相对目录（如 `dist-prod` 或 `dist`）。记下该值，下文 `<OUT_DIR>` 替换。
 
 - [ ] **Step 2: 创建前端容器内部 nginx 配置**
@@ -316,18 +332,22 @@ EXPOSE 80
 - [ ] **Step 4: 本地构建验证**
 
 Run:
+
 ```bash
 docker build -f apps/admin/Dockerfile -t walnut-frontend-test .
 ```
+
 Expected: 构建成功。若失败于 vite env 校验（zod），按 Dockerfile 注释处理（调整 .dockerignore 保留 env-local）。
 
 Run:
+
 ```bash
 docker run --rm -d -p 18080:80 --name frontend-test walnut-frontend-test
 sleep 2
 curl -s http://127.0.0.1:18080/ | head -20
 docker rm -f frontend-test
 ```
+
 Expected: curl 返回 index.html 内容（`<title>...` 等），非 403/404。
 
 - [ ] **Step 5: Commit**
@@ -342,9 +362,11 @@ git commit -m "feat(docker): add multi-stage Dockerfile for @walnut/admin with b
 ### Task 4: nginx brotli 入口镜像
 
 **Files:**
+
 - Create: `deploy/nginx/Dockerfile`
 
 关键事实：
+
 - nginx:alpine 官方镜像是 `apk add nginx` 安装（与 Alpine 仓库同源），因此 `apk add nginx-mod-http-brotli` 版本天然匹配（同 repo 同版本线）
 - brotli 动态模块路径：`/usr/lib/nginx/modules/ngx_http_brotli_filter_module.so` 与 `ngx_http_brotli_static_module.so`
 - `load_module` 指令必须出现在 http 块之前；官方 nginx:alpine 的 nginx.conf 是否 include `/etc/nginx/modules/*.conf` 需构建期验证（Step 3 兜底）
@@ -371,9 +393,11 @@ RUN nginx -t
 - [ ] **Step 2: 本地构建验证**
 
 Run:
+
 ```bash
 docker build -f deploy/nginx/Dockerfile -t walnut-admin/nginx-brotli .
 ```
+
 Expected: 构建成功且最后一步 `nginx -t` 输出 `syntax is ok / test is successful`。
 
 Run: `docker run --rm walnut-admin/nginx-brotli nginx -v`
@@ -382,9 +406,11 @@ Expected: 输出 nginx 版本号（1.27.x）。
 - [ ] **Step 3: 验证 brotli 模块加载**
 
 Run:
+
 ```bash
 docker run --rm walnut-admin/nginx-brotli nginx -t 2>&1
 ```
+
 Expected: `syntax is ok` 且无 "unknown directive load_module" 错误。若报错，执行备选方案（把 load_module 写入 nginx.conf 顶部）后重跑 Step 2。
 
 - [ ] **Step 4: Commit**
@@ -399,6 +425,7 @@ git commit -m "feat(docker): nginx image with brotli modules (alpine official pa
 ### Task 5: deploy/ 编排目录
 
 **Files:**
+
 - Create: `deploy/docker-compose.yml`
 - Create: `deploy/.env.example`
 - Create: `deploy/nginx/conf.d/frontend.conf`（入口 nginx：前端域名）
@@ -406,6 +433,7 @@ git commit -m "feat(docker): nginx image with brotli modules (alpine official pa
 - Create: `deploy/env/README.md`（env 文件放置说明）
 
 关键事实（已确认）：
+
 - 现有数据库/Redis compose（`apps/server/db/docker-compose.prod.yml`）的容器名、卷名（`mongodb_master_data`、`redis_data`）在新编排中原样保留 → 服务器上无缝接管，数据不丢
 - MongoDB 副本集成员通过 `MONGODB_ADVERTISED_HOSTNAME` 用容器名互访；后端连接串 host 从 `127.0.0.1` 改为服务名（在服务器 env 文件里改，见 Task 7）
 - 后端容器：`/app/env-local/.env.production`（挂载）；HTTP 3000，Socket 5173（SOCKET_SERVER_PORT）
@@ -451,7 +479,13 @@ services:
       - prod-mongodb-secondary
       - redis
     healthcheck:
-      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3000/api/w/v1/auth/captcha/cap').then(r=>{process.exit(r.ok?0:1)}).catch(()=>process.exit(1))"]
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/w/v1/auth/captcha/cap').then(r=>{process.exit(r.ok?0:1)}).catch(()=>process.exit(1))",
+        ]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -523,6 +557,7 @@ volumes:
 ```
 
 > 说明：
+>
 > - **端口收敛**：MongoDB 三节点与 Redis 不再映射公网端口（原 compose 的 `ports` 全部移除）——spec 中的安全改进
 > - `${MONGODB_*}`、`${REDIS_PASSWORD}` 等来自 compose 同目录 `.env`（服务器上的真实值沿用现有 db compose 的硬编码值，Task 7 写入）
 > - 后端 healthcheck 探测的路径 `/api/w/v1/auth/captcha/cap` 以实际 APP_API_PREFIX 为准（server env-local 中 APP_API_PREFIX 真实值确认后修正，本值不命中时 healthcheck 会失败——实现时用 curl 后端的真实可用端点）
@@ -648,6 +683,7 @@ server {
 3. 将 `apps/server/env-local/.env.production` 复制为 `deploy/env/.env.production`
 
 **注意：把连接串 host 从 `127.0.0.1` 改为服务名：**
+
 - `APP_REDIS_HOST=prod-single-redis`
 - `DATABASE_PRIMARY=prod-mongodb-primary:27017`
 - `DATABASE_SECONDARY=prod-mongodb-secondary:27017`
@@ -661,6 +697,7 @@ server {
 删除 `apps/server/db/docker-compose.prod.yml`（其职责已并入根级编排，容器名/卷名完全一致）：
 
 Run:
+
 ```bash
 git rm apps/server/db/docker-compose.prod.yml
 ```
@@ -685,9 +722,11 @@ git commit -m "feat(deploy): add docker-compose orchestration with nginx entry (
 ### Task 6: 重写 CI 部署流水线
 
 **Files:**
+
 - Modify: `.github/workflows/deploy.yml`（整体重写）
 
 关键事实：
+
 - 仓库公开 → Actions 免费无限量
 - 构建 context 为仓库根；三个镜像：`nginx` / `frontend` / `backend`，tag = git SHA
 - 镜像仓库：`ccr.ccs.tencentyun.com/walnut-admin/*`（TCR 个人版，账号 ID 作 username）
@@ -783,6 +822,7 @@ jobs:
 ```
 
 > 说明：
+>
 > - 部署目录固定为服务器 `/opt/walnut-admin/deploy`（Task 7 初始化；如需沿用现网目录，实现时调整）
 > - 服务器 `deploy/.env` 首行为 `IMG_TAG=`，其余行（MONGODB_*、REDIS_PASSWORD）由人工维护，CI 只更新 IMG_TAG 行
 > - 若需要 `push main` 自动触发，追加：
@@ -810,6 +850,7 @@ git commit -m "ci(deploy): rewrite as docker pipeline (build → TCR → compose
 ### Task 7: 服务器部署手册
 
 **Files:**
+
 - Create: `deploy/README.md`
 
 - [ ] **Step 1: 编写手册**
@@ -912,11 +953,13 @@ git commit -m "docs(deploy): add server operations manual (init/update/rollback/
 - [ ] **Step 1: 构建三个镜像**
 
 Run:
+
 ```bash
 docker build -f deploy/nginx/Dockerfile -t walnut-admin/nginx-brotli .
 docker build -f apps/server/Dockerfile -t walnut-server-test .
 docker build -f apps/admin/Dockerfile -t walnut-frontend-test .
 ```
+
 Expected: 全部成功。
 
 - [ ] **Step 2: 本地起全栈（数据层用本地 compose 变体）**
@@ -939,10 +982,12 @@ services:
 ```
 
 Run:
+
 ```bash
 cd deploy && docker compose -f /tmp/compose-local.yml up -d
 docker compose -f /tmp/compose-local.yml ps
 ```
+
 Expected: 所有容器 running。
 
 - [ ] **Step 3: 验证后端**
@@ -978,13 +1023,13 @@ Expected: 容器与临时卷删除。
 
 ## 风险与缓解（实现时注意）
 
-| 风险 | 缓解 |
-|------|------|
-| nginx brotli 模块版本不匹配 | Dockerfile 构建期 `nginx -t` fail fast；备选方案见 Task 4 |
-| CI 构建 admin OOM（runner 7GB） | Dockerfile 已设 `NODE_OPTIONS=--max-old-space-size=4096`；仍失败则降到 3072 |
-| vite 读不到 env-local（dockerignore 排除） | Task 3 已用独立 `COPY` 步骤；失败则调整 dockerignore |
+| 风险                                             | 缓解                                                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| nginx brotli 模块版本不匹配                      | Dockerfile 构建期 `nginx -t` fail fast；备选方案见 Task 4                                   |
+| CI 构建 admin OOM（runner 7GB）                  | Dockerfile 已设 `NODE_OPTIONS=--max-old-space-size=4096`；仍失败则降到 3072                 |
+| vite 读不到 env-local（dockerignore 排除）       | Task 3 已用独立 `COPY` 步骤；失败则调整 dockerignore                                        |
 | pnpm deploy 行为不符预期（contract dist 未复制） | 验证 `/app/node_modules/@walnut/contract` 存在 dist；备选：runtime 里 `pnpm install --prod` |
-| Sentry sourcemap 上传失败导致 build 失败 | env-local 中 `VITE_BUILD_SENTRY` 临时设 false 或修正 token |
-| CI 覆盖服务器 .env 丢失数据库密码 | workflow 中 `.env` 只追加/替换 `IMG_TAG` 行（实现时选择最稳做法） |
-| healthcheck 探测端点不真实 | 以实际可用 API 端点替换（先 curl 验证） |
-| 端口冲突（旧体系与新栈并存期） | 切换窗口先停旧体系；或新栈临时映射高位端口验证 |
+| Sentry sourcemap 上传失败导致 build 失败         | env-local 中 `VITE_BUILD_SENTRY` 临时设 false 或修正 token                                  |
+| CI 覆盖服务器 .env 丢失数据库密码                | workflow 中 `.env` 只追加/替换 `IMG_TAG` 行（实现时选择最稳做法）                           |
+| healthcheck 探测端点不真实                       | 以实际可用 API 端点替换（先 curl 验证）                                                     |
+| 端口冲突（旧体系与新栈并存期）                   | 切换窗口先停旧体系；或新栈临时映射高位端口验证                                              |

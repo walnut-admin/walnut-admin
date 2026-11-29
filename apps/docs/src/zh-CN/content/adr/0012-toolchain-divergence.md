@@ -18,16 +18,16 @@ This divergence is not an accident — it reflects the different deployment mode
 
 **Why the shared baseline is incompatible with the server:**
 
-| Option | `@walnut/tsconfig` baseline (`base.json` / `vue.json`) | `apps/server/tsconfig.json` (backend) |
-|--------|--------------------------------------------------------|---------------------------------------|
-| `module` | `ESNext` | `commonjs` |
-| `moduleResolution` | `bundler` | `node` |
-| `target` | `ESNext` | `es2022` |
-| `experimentalDecorators` | — (not set) | `true` (required by NestJS) |
-| `emitDecoratorMetadata` | — (not set) | `true` (required by NestJS) |
-| `noEmit` | `true` (Vite handles output) | `false` (SWC needs `.js` output) |
-| `verbatimModuleSyntax` | `true` | incompatible with CJS `require()` |
-| `erasableSyntaxOnly` | `true` in `ts.json` | not set (SWC handles decorators/emit) |
+| Option                   | `@walnut/tsconfig` baseline (`base.json` / `vue.json`) | `apps/server/tsconfig.json` (backend) |
+| ------------------------ | ------------------------------------------------------ | ------------------------------------- |
+| `module`                 | `ESNext`                                               | `commonjs`                            |
+| `moduleResolution`       | `bundler`                                              | `node`                                |
+| `target`                 | `ESNext`                                               | `es2022`                              |
+| `experimentalDecorators` | — (not set)                                            | `true` (required by NestJS)           |
+| `emitDecoratorMetadata`  | — (not set)                                            | `true` (required by NestJS)           |
+| `noEmit`                 | `true` (Vite handles output)                           | `false` (SWC needs `.js` output)      |
+| `verbatimModuleSyntax`   | `true`                                                 | incompatible with CJS `require()`     |
+| `erasableSyntaxOnly`     | `true` in `ts.json`                                    | not set (SWC handles decorators/emit) |
 
 Forcing the server to extend a shared preset would require `compilerOptions` overrides for every single divergent field — defeating the purpose of a shared base. Worse, a future developer adding a frontend-oriented option to a preset (e.g., `jsx: "preserve"`, which lives in `vue.json`) could silently break the server build. The presets were split by **runtime environment** precisely so that this class of assumption stops leaking across packages; the server sits outside all three environments.
 
@@ -70,9 +70,9 @@ Runtime:  "mongodb://..."                 ← resolved by ConfigModule
 
 ### Why dev mode doesn't need env declarations
 
-| Mode | Frontend | Backend |
-|------|----------|---------|
-| `turbo dev` | `cache: false`, Vite HMR picks up env changes live | `cache: false`, restart server to pick up env changes |
+| Mode          | Frontend                                                     | Backend                                                       |
+| ------------- | ------------------------------------------------------------ | ------------------------------------------------------------- |
+| `turbo dev`   | `cache: false`, Vite HMR picks up env changes live           | `cache: false`, restart server to pick up env changes         |
 | `turbo build` | `cache: true`, VITE_* baked into dist → **must declare env** | `cache: true`, env refs unchanged → no env declaration needed |
 
 The `env` field in turbo.json matters **only for cached build tasks** (`turbo build` in CI/deploy). Development (`turbo dev`) is unaffected because caching is disabled.
@@ -82,6 +82,7 @@ The `env` field in turbo.json matters **only for cached build tasks** (`turbo bu
 **Chosen:** Add `"env": ["VITE_*", "MODE"]` to the `build` task in `turbo.json`.
 
 **Rationale:**
+
 - `VITE_*` wildcard covers all 26 frontend build-time variables (future-proof against additions)
 - `MODE` covers Vite's built-in mode switching (`development`/`production`/`stage`)
 - Zero impact on `turbo dev` (cache already disabled)
@@ -102,12 +103,14 @@ The `env` field in turbo.json matters **only for cached build tasks** (`turbo bu
 3. **Mirrors real npm resolution** — when (if) these packages are published to npm, consumers will resolve through `node_modules` + `exports`, not through tsconfig paths. Keeping only the workspace protocol ensures dev behavior matches publish behavior.
 
 **Files cleaned (2026-07-29):**
+
 - `apps/server/tsconfig.json` — removed `@walnut/contract` and `@walnut/utils` paths
 - `apps/server/infra/swc/dev.swcrc` — removed same
 - `apps/server/infra/swc/prod.swcrc` — removed same
 - `apps/server/infra/swc/stage.swcrc` — removed same
 
 **What was kept:**
+
 - `@walnut-server/*` paths — these point to server-internal NestJS libraries (`libs/*`) which are NOT pnpm workspace packages. These paths are the only resolution mechanism for internal libs (no `workspace:*` protocol exists for them).
 - `@/*` paths — local convenience alias within each package (`src/*`), not cross-package.
 
@@ -133,9 +136,10 @@ The `env` field in turbo.json matters **only for cached build tasks** (`turbo bu
 
 **Chosen:** Maintain `hoist: false` with a short `publicHoistPattern` exception list made of **exact package names** (no globs).
 
-*(Key names: pnpm's key is `hoist`, not `hoisting` — the misspelling is silently ignored by pnpm 11 and rejected outright by pnpm 12; and since pnpm 10 moved non-auth settings out of `.npmrc`, both settings live in `pnpm-workspace.yaml` as `hoist` / `publicHoistPattern`. Details in [pnpm-workspace.yaml 配置详解](/content/monorepo/pnpm-workspace-config).)*
+_(Key names: pnpm's key is `hoist`, not `hoisting` — the misspelling is silently ignored by pnpm 11 and rejected outright by pnpm 12; and since pnpm 10 moved non-auth settings out of `.npmrc`, both settings live in `pnpm-workspace.yaml` as `hoist` / `publicHoistPattern`. Details in [pnpm-workspace.yaml 配置详解](/content/monorepo/pnpm-workspace-config).)_
 
 **Rationale:**
+
 - `hoist: false` provides strict dependency isolation — each package can only import what it declares in `dependencies`/`devDependencies`
 - 7 exceptions, every one of them a third-party defect (knip reports 0 undeclared dependencies in our own source), are necessary because the offending package cannot resolve them from its own position:
   - `@types/sortablejs` — `@vueuse/integrations`' optional peer needs its types resolvable from there
@@ -151,23 +155,23 @@ The `env` field in turbo.json matters **only for cached build tasks** (`turbo bu
 
 **Tags assigned (2026-09-23 更新——platform 维度，对应 ADR 0017 的目录分组；`packages/tooling/` 拆成 5 包后同步为 14 行):**
 
-| Package | Tags |
-|---------|------|
-| `@walnut/admin` | `app`, `frontend`, `platform-web` |
-| `@walnut/server` | `app`, `backend`, `platform-node` |
-| `@walnut/docs` | `app`, `docs` |
-| `@walnut/utils` | `shared`, `pure`, `platform-any` |
-| `@walnut/contract` | `shared`, `pure`, `platform-any` |
-| `@walnut/types` | `shared`, `pure`, `platform-any` |
-| `@walnut/client` | `shared`, `platform-web` |
-| `@walnut/api-types` | `shared`, `platform-web` |
-| `@walnut/http` | `shared`, `platform-web` |
-| `@walnut/tsconfig` | `tooling`, `platform-any` |
-| `@walnut/eslint-config` | `tooling`, `platform-any` |
-| `@walnut/commitlint-config` | `tooling`, `platform-any` |
-| `@walnut/vitest-config` | `tooling`, `platform-any` |
-| `@walnut/scripts` | `tooling`, `platform-any` |
-| `@walnut/release` | `tooling`, `platform-any` |
+| Package                     | Tags                              |
+| --------------------------- | --------------------------------- |
+| `@walnut/admin`             | `app`, `frontend`, `platform-web` |
+| `@walnut/server`            | `app`, `backend`, `platform-node` |
+| `@walnut/docs`              | `app`, `docs`                     |
+| `@walnut/utils`             | `shared`, `pure`, `platform-any`  |
+| `@walnut/contract`          | `shared`, `pure`, `platform-any`  |
+| `@walnut/types`             | `shared`, `pure`, `platform-any`  |
+| `@walnut/client`            | `shared`, `platform-web`          |
+| `@walnut/api-types`         | `shared`, `platform-web`          |
+| `@walnut/http`              | `shared`, `platform-web`          |
+| `@walnut/tsconfig`          | `tooling`, `platform-any`         |
+| `@walnut/eslint-config`     | `tooling`, `platform-any`         |
+| `@walnut/commitlint-config` | `tooling`, `platform-any`         |
+| `@walnut/vitest-config`     | `tooling`, `platform-any`         |
+| `@walnut/scripts`           | `tooling`, `platform-any`         |
+| `@walnut/release`           | `tooling`, `platform-any`         |
 
 > 本表随包增删更新：上面的 15 行与工作区里的 15 个包一一对应（判据是 `pnpm-workspace.yaml` 的
 > `packages` 字段，不是本表的行数）。6 个 tooling 包的 workspace 级 `turbo.json` 都声明
@@ -181,6 +185,7 @@ The `env` field in turbo.json matters **only for cached build tasks** (`turbo bu
 > （见 [ADR 0019](/content/adr/0019-tsconfig-presets-and-no-mjs)）。
 
 **Rules:**
+
 1. `shared` packages cannot depend on `app` packages (libraries must not import application code)
 2. `backend` packages cannot depend on `platform-web` packages (server must not import `@walnut/client`/`@walnut/http`；`@walnut/ui` 已于 2026-11 删除，规则覆盖 `platform-web` 整个 tag，不随具体包增减)
 3. `platform-any` packages cannot depend on `platform-web` or `platform-node` (platform-agnostic packages stay runtime-free)
@@ -193,6 +198,7 @@ The `env` field in turbo.json matters **only for cached build tasks** (`turbo bu
      但同一文件出现两个同名字段会让人（和未来的解析器）读错。 -->
 
 **Known limitations (pre-existing, not caused by boundaries):**
+
 - `~build/package` Vite virtual module — not a real dependency, but boundaries treats unknown imports as violations
 - `node_modules/zod` deep import in `validate-env.ts` — pre-existing code smell, not a cross-package boundary concern
 - `vitest/config` in packages without explicit `vitest` devDependency — pre-existing, vitest is installed via pnpm
@@ -202,6 +208,7 @@ The `env` field in turbo.json matters **only for cached build tasks** (`turbo bu
 **Chosen:** Downgrade `ts/no-unsafe-*` rules from `error` to `warn` in the `nest` ESLint config.
 
 **Rationale:**
+
 - `@typescript-eslint` type-aware rules (`ts/no-unsafe-assignment`, `ts/no-unsafe-member-access`, etc.) use TypeScript's type checker through the ESLint plugin
 - When importing `as const` objects from pnpm workspace packages (e.g., `MenuType`, `Locale`, `Role` from `@walnut/contract`), the ESLint type checker cannot resolve literal types through workspace symlinks
 - TypeScript's own `tsc --noEmit` has 0 errors — the types are correct, the ESLint rules produce false positives

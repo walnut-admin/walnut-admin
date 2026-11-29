@@ -7,6 +7,7 @@
 :::
 
 ## Usage
+
 ```vue
 <script lang="ts" setup>
 import { ref } from 'vue'
@@ -20,6 +21,7 @@ const colorValue = ref('#ff0000')
 ```
 
 ## Usage
+
 ```vue
 <script lang="ts" setup>
 import { ref } from 'vue'
@@ -41,6 +43,7 @@ function onChooseColor(sRGB: string) {
 ```
 
 ## Usage
+
 ```vue
 <script lang="ts" setup>
 import type { Recordable } from 'easy-fns-ts'
@@ -59,17 +62,13 @@ const state = reactive<Recordable>({})
 
     <n-list>
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Basic Usage
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Basic Usage </WTitle>
 
         <WColorPicker v-model:value="state.color1" />
       </n-list-item>
 
       <n-list-item>
-        <WTitle prefix="bar" class="mb-2">
-          Eyedropper support
-        </WTitle>
+        <WTitle prefix="bar" class="mb-2"> Eyedropper support </WTitle>
 
         <WColorPicker v-model:value="state.color2" eye-dropper />
       </n-list-item>
@@ -80,9 +79,9 @@ const state = reactive<Recordable>({})
 
 ## Props
 
-| 名称 | 类型 | 默认值 | 说明 |
-|--|--|--|--|
-| eye-dropper | boolean | - | 是否显示取色器按钮 |
+| 名称        | 类型    | 默认值 | 说明               |
+| ----------- | ------- | ------ | ------------------ |
+| eye-dropper | boolean | -      | 是否显示取色器按钮 |
 
 ## Type
 

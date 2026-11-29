@@ -2,7 +2,7 @@
 
 ## 安装
 
--  [install-and-configure-nginx](https://ubuntu.com/tutorials/install-and-configure-nginx)
+- [install-and-configure-nginx](https://ubuntu.com/tutorials/install-and-configure-nginx)
 
 ## 预生产
 

@@ -49,8 +49,7 @@ export function useAppDarkMode() {
       root?.classList.remove(DarkModeConst.LIGHT)
 
       app.value.isDark = true
-    }
-    else {
+    } else {
       root?.classList.add(DarkModeConst.LIGHT)
       root?.classList.remove(DarkModeConst.DARK)
 
