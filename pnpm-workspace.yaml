@@ -162,9 +162,38 @@ overrides:
   # 不 override 的话「升 platform-express」只升了外壳、没升到真正达的洞。
   # body-parser 2.4.0 发布于 2026-10-22，其 qs ^6.16.1 顺带把 body-parser 自带的 qs 6.15.3 抬走。
   body-parser: 2.4.0
+  # devalue：json-editor-vue → vanilla-jsoneditor → svelte 链上的传递依赖。
+  # 锁文件里是 5.8.2，带 4 high + 2 moderate + 1 low + 1 moderate（GHSA-j22f-vq7h-c4qm /
+  # GHSA-mcm9-63f2-9j32 / GHSA-x5rw-q4pp-hg5g / GHSA-r9w8-h9r3-54w4 等，全部 patched >=5.9.3）。
+  # 钉 5.9.4（5.x 线最新）：svelte 5.56.8 自己声明 devalue ^5.8.1，5.9.4 仍在范围内 ——
+  # 不跨 6.x 是刻意的，6.0 会超出 svelte 声明的 API 面（本 override 只改 svelte 内部副本的解析）。
+  # 验收：admin build + e2e smoke + JSON 编辑器页面（系统工具 → JSON 编辑器）实际打开核验。
+  devalue: 5.9.4
   # engine.io：socket.io 4.8.4 的 ~6.6.0 允许 6.6.13；锁文件里仍是 6.6.9
   # （Engine.IO 协议修订号不匹配 DoS，patched >=6.6.10），用 override 强制重解析。
   engine.io: 6.6.13
+  # fast-uri：tooling/vite-config → unplugin-{vue-components,turbo-console,info} → webpack →
+  # schema-utils → ajv → fast-uri，纯构建期链。锁文件 3.1.4，带 6 high + 3 moderate + 2 low
+  # （host confusion / SSRF / authority injection 一族，全部 patched >=3.1.9）。
+  # 钉 3.1.9 而不是 `>=3.1.7`：registry 已有 4.x，范围会跨 major 解析到 4.2.4；
+  # ajv 的依赖范围是 ^3.0.1，3.1.9 才是「该链能接受的最新补丁」。
+  fast-uri: 3.1.9
+  # ip-address：mongodb → socks 链（mongoose 可选 peer 与 typeorm 都经 mongodb）+ 阿里云 SDK
+  # 的 socks-proxy-agent。锁文件 10.2.2，带 1 high + 5 moderate（leading-zero 解析、isLinkLocal、
+  # NAT64、跨族 isInSubnet、zone id 二次复杂度，patched 最高到 >=10.7.4）。
+  # 钉 10.7.7（10.x 线最新）；与 mongoose 同源，只影响锁文件解析，本仓无源码 import。
+  ip-address: 10.7.7
+  # moment：阿里云 SDK（@darabonba/typescript → moment / moment-timezone）与
+  # winston-daily-rotate-file → file-stream-rotator 两条运行期链。锁文件 2.30.1，带 1 moderate
+  # （crafted 非字符串 locale 名导致路径穿越，patched >=2.31.0）。这是 A 清单之外在残余重评估里
+  # 补的一条：同 major 的安全补丁、两个消费者声明的都是 ^2.29.4，不涉及 API 面变化。
+  # 验收：server build + 1064 单测（file-stream-rotator 的日志轮转在测试装配里被覆盖）。
+  moment: 2.31.0
+  # mongoose：@nestjs/terminus 的可选 peer（terminus → mongoose / @nestjs/mongoose），
+  # 本仓 TypeORM 零 import mongoose。锁文件 9.3.3，带 1 critical + 2 high + 3 moderate
+  # （sanitizeFilter 未应用于 countDocuments / connection-level、hydration 继承属性、
+  # Schema.virtual 原型污染等，patched >=9.11.4）。钉 9.13.1（9.x 线最新）。
+  mongoose: 9.13.1
   # mailer 3.0.2 的可选 peer 在锁文件里仍冻结在旧解析（nodemailer 9.0.3 / preview-email 3.2.0），
   # 两者都带高危通告。peer 范围（nodemailer >=8.0.5、preview-email >=3.0.19）允许新版本，
   # 用 override 显式钉到补丁版本：nodemailer 10.6.1 是 10.x 最新；preview-email 3.4.2 自带
@@ -176,7 +205,25 @@ overrides:
   # xss() 中间件挂在每个请求上，2.13 存在 javascript: URI 与 </textarea> 两条校验绕过（存储型 XSS 面）。
   # 2.18 与 2.13 的 API 兼容（同一 2.x 线，无移除项）。
   sanitize-html: 2.18.2
+  # simple-git：tooling/vite-config → unplugin-info → simple-git（构建期读 git branch/hash）。
+  # 锁文件 3.36.0，带 1 critical + 2 high（unsafe-operation guard 未拦 trailer / config include、
+  # long-option 缩写绕过，patched 4.0.0/4.0.1）+ 其内嵌 @simple-git/argv-parser 1.1.1 的
+  # 1 critical（VISUAL 未纳入 unsafe editor 检测，patched >=2.0.1）。
+  # 钉 4.1.0（4.x 线最新）。4.x 对 3.x 有 breaking（unplugin-info 声明的是 ^3.36.0），
+  # 必须真实构建验证：admin build 全程跑通（unplugin-info 在 build 期会执行
+  # branch/log/revparse/raw/getRemotes 这条调用面），编不过或 hash 不对就回退本条。
+  simple-git: 4.1.0
   typescript: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
+  # uuid：bull 4.16.5 的 uuid ^8.3.0 解析到 8.x，带 1 moderate（v3/v5/v6 传 buf 时缺缓冲区
+  # 边界检查，patched >=11.1.1）。钉 11.1.1 而不是最新 14.x：uuid 12+ 只发 ESM，bull 是
+  # `require('uuid')` 的 CJS 消费者；11.1.1 的 exports 同时提供 require/import，恰好是
+  # 「修掉通告且 CJS 可加载」的最低版本。验收：server 队列单测（入队/执行真实回归）。
+  uuid: 11.1.1
+  # zod：只在 tooling/vite-config → vite-plugin-bundle-obfuscator → javascript-obfuscator →
+  # @vercel/* 链的嵌套副本（4.1.11）上带 1 high（oversized constrained collections 内存耗尽，
+  # patched >=4.6.6）。本仓自己的 zod 已是 catalog 的 4.6.7；override 让嵌套副本同版，
+  # 构建期链不可达，属于「统一副本 + 清通告」的低风险收敛。
+  zod: 4.6.7
 
 # 第三方包清单缺声明（上游缺陷）时补齐，pnpm 会把补出的 peer 链进该包的虚拟存储目录。
 # @nestjs/platform-express@12.3.2（Nest 12 ESM 化后）的 multer/multer.utils.js **静态 import 'rxjs'**，
@@ -483,3 +530,127 @@ catalog:
   winston-daily-rotate-file: 5.0.0
   yaml: 2.9.0
   zod: 4.6.7
+
+# --- 审计接受项（`pnpm audit --prod` 的 ignore 清单，与上面的 overrides 配套）---
+# 判据（每条必须满足其一，否则不许登记）：① 只存在于 docs 站（不随 admin/server 产物出包）；
+# ② 只在构建期工具链执行（不进 dist、不进运行时）；③ 服务端装了但运行期不加载的链
+# （可选 peer 的未使用 adapter / bin-only 依赖）。
+# **真实可达且本批处置不了的项不登记**：glob / minimatch / hbs 三条继续出现在 audit 里，
+# 让 ignore 不遮蔽运行期面（各自原因见文件末尾的「残余」注释与 C09 报告）。
+# 复评触发：docs 站 vitepress 升级批次、mailer 启用 MJML adapter、对应上游发布补丁版本、
+# 或下一次 audit 基线复核（届时先删掉已无命中的条目再重跑）。
+# 注：pnpm 12 的现行键名是 `audit.ignore`；`auditConfig.ignoreGhsas` 仍是**被读取的弃用别名**，
+# 两者同义。这里按本轮指令沿用 auditConfig（实测 12.5.1 生效、无告警、计入 ignored 统计）。
+auditConfig:
+  ignoreGhsas:
+    # ── docs 站：vitepress 1.6.3 → vite 5.4.19（1 high + 7 moderate + 3 low）──
+    # 只在 docs 站构建/预览时可达，不随发布产物出包；app 侧 vite 8.4.0 干净。
+    # vitepress 升 2.x / Vite 8 是独立批次（文档站全量回归），本轮不动。
+    - GHSA-4w7w-66w2-5vf9
+    - GHSA-587h-7wmj-h5pm
+    - GHSA-698v-4r3x-3vcv
+    - GHSA-93m4-6634-74q7
+    - GHSA-9jrq-w75r-8gcw
+    - GHSA-fx2h-pf6j-xcff
+    - GHSA-g4jq-h2w9-997c
+    - GHSA-jqfw-vq24-v9c3
+    - GHSA-r825-w8mm-5pxw
+    - GHSA-rq7h-c2jc-7f22
+    - GHSA-v6wh-96g9-6wx3
+    # ── docs 站：vitepress → @vueuse/integrations → axios 1.16.0（6 high + 14 moderate）──
+    # docs 站专用副本（admin/server 自己声明的是 catalog 的 axios 1.21.1，已无通告）。
+    # 不在本轮 A 清单；复评随 vitepress/@vueuse 升级批次一起看。
+    - GHSA-3pq3-5fj3-cg6v
+    - GHSA-42h9-826w-cgv3
+    - GHSA-44g4-m2mj-wpvx
+    - GHSA-4hqw-qxg8-jxx2
+    - GHSA-542g-h47m-68v8
+    - GHSA-7q8q-rj6j-mhjq
+    - GHSA-9fr6-4gfg-395g
+    - GHSA-f4gw-2p7v-4548
+    - GHSA-gcfj-64vw-6mp9
+    - GHSA-hcpx-6fm6-wx23
+    - GHSA-j8rh-479h-cp32
+    - GHSA-jqh4-m9w3-8hp9
+    - GHSA-m8m8-qj5v-23w3
+    - GHSA-mghh-pgcx-3jjj
+    - GHSA-mmx7-hfxf-jppx
+    - GHSA-mwf2-3pr3-8698
+    - GHSA-pmv8-rq9r-6j72
+    - GHSA-vh66-26gq-q6x8
+    - GHSA-x97p-jq2g-jp4f
+    - GHSA-xj6q-8x83-jv6g
+    # ── docs 站：vitepress-mermaid-renderer → mermaid 11.8.0 及其子树（10 moderate + 1 low）──
+    # mermaid 本体 11 条；dompurify 5 条（3 low + 2 moderate）、lodash-es 2 条（1 high + 1 moderate）
+    # 都是 mermaid 的渲染/解析子树，只随 docs 站出包。
+    - GHSA-2v8p-3f2j-5mp7
+    - GHSA-3rrr-jr9j-h3q3
+    - GHSA-6m6c-36f7-fhxh
+    - GHSA-6x64-9x62-f2gx
+    - GHSA-7rqq-prvp-x9jh
+    - GHSA-87f9-hvmw-gh4p
+    - GHSA-8gwm-58g9-j8pw
+    - GHSA-c4c3-pg64-4m4v
+    - GHSA-ghcm-xqfw-q4vr
+    - GHSA-rhh3-jpg6-66xh
+    - GHSA-xcj9-5m2h-648r
+    - GHSA-55q2-fjhq-7xh7
+    - GHSA-6688-9rhm-gjv2
+    - GHSA-c6gr-qvv4-5v3f
+    - GHSA-cg2g-xh64-v4q7
+    - GHSA-mrv2-3pqr-j5jr
+    - GHSA-r5fr-rjxr-66jc
+    - GHSA-xxjr-mmjv-4gpg
+    # KaTeX 0.16.47：docs 的 mermaid 子树 + tooling/eslint-config 的 markdown 数学插件，
+    # 两处都是构建/文档渲染期，不进发布产物。
+    - GHSA-238p-pmpm-9mq7
+    # ── 构建期工具链：esbuild 0.21.5（docs 的 vite 5.4.19）/ 0.27.7（tooling 的 unplugin 族）──
+    # 只影响 dev server 的文件读取面；本仓构建不跑长驻 dev server，产物里也没有 esbuild。
+    - GHSA-67mh-4wv8-2f99
+    - GHSA-g7r4-m6w7-qqqr
+    # ── 构建期工具链：sharp 0.34.5（tooling 的 vite-plugin-image-optimizer 直接依赖）──
+    # 只在构建期压缩图片，运行时不加载；升级 sharp 0.35 会连带 libvips 原生包，
+    # 属于独立批次（D 类平台产物），本轮按「构建期不可达」接受。
+    - GHSA-f88m-g3jw-g9cj
+    - GHSA-rgj7-g3m4-5g8c
+    - GHSA-wq5f-xc86-pv6w
+    # ── 服务端「装了但不加载」链：@nestjs-modules/mailer 的 mjml 可选 peer（未启用 MJML adapter）──
+    # 本仓 mailer 只用 HandlebarsAdapter（libs/mailer/mailer.config.service.ts）；mjml 是 mailer 的
+    # optional peer，pnpm 会自动安装，但 mjml.adapter 从未被 import。下面 4 组（brace-expansion /
+    # svgo / undici / 部分 glob、minimatch）的全部命中路径都在这条链上；
+    # 另有 murlock 的 del-cli（bin-only，murlock 的运行时 dist 不 require 它）与
+    # tooling 的 javascript-obfuscator / vite-plugin-csp-guard / vite-plugin-image-optimizer（构建期）。
+    # 注意：mailer 运行期的 glob 13 → minimatch 10 → brace-expansion 5.1.0 是**干净副本**，
+    # 这里忽略的 brace-expansion 只覆盖 mjml 子树里的 1.x / 2.x 旧副本。
+    - GHSA-6j4f-fj2g-mc7p
+    - GHSA-mh99-v99m-4gvg
+    - GHSA-q2hr-2g5m-vwhr
+    - GHSA-qhr7-859c-m2p7
+    - GHSA-rgw5-rvv9-x895
+    - GHSA-4vpr-x523-8j87
+    - GHSA-w27v-7q3p-w38r
+    - GHSA-2gqq-gqf2-x968
+    - GHSA-2jfj-6hjv-fm6j
+    - GHSA-2m5v-pch6-74hx
+    - GHSA-3wwx-pv8p-q78v
+    - GHSA-3xpg-4rpp-hhhm
+    - GHSA-4qv8-2p9j-2685
+    - GHSA-4w7w-5xrc-9h26
+    - GHSA-55wc-3pg8-jfw6
+    - GHSA-8436-99hf-9mmv
+    - GHSA-9fm3-97px-rjf6
+    - GHSA-f72v-6w45-q472
+    - GHSA-pmjh-fq2x-6v4x
+    - GHSA-qrxm-fqhp-jwvm
+    - GHSA-r53p-7pc4-xj5r
+    - GHSA-rfgv-xxqx-mfg5
+    - GHSA-rx4f-c7p8-82vq
+    - GHSA-w293-vg96-wgc3
+    - GHSA-xjj6-f33q-929c
+
+# 残余（**不登记 ignore**，让它们继续出现在 audit 里）：
+# - glob@13.0.6 / GHSA-3g3m-2fjr-6pw4：mailer 的 HandlebarsAdapter 运行期 require('glob')，
+#   真实可达；修法只有 glob >=14.0.2（跨 major，需单独验证 mailer 的 glob.sync 调用面）。
+# - minimatch@10.2.6 / GHSA-g3hv-75wg-m249：glob 13 的运行期子依赖；修法只有 >=11.0.1（跨 major）。
+# - hbs@4.4.0 / GHSA-7f5c-rpf4-86p8：server 直接用 hbs 渲染邮件模板；上游 patched_versions 为 null
+#   （无修复版本），只能等上游或换模板引擎 —— 属「真实可达且确实处置不了」。
