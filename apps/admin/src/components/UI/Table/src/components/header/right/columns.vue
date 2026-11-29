@@ -212,4 +212,4 @@ function getTitle(item: WTable.Column<T>) {
   </n-tooltip>
 </template>
 
-<style lang="scss" scoped></style>
+<style scoped></style>

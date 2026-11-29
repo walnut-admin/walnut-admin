@@ -30,32 +30,32 @@ const getClass = computed(() => {
   <WIcon :icon="icon" width="16" :class="getClass" />
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .w-arrow {
   display: inline-block;
   transform: rotate(0deg);
   transform-origin: center center;
   transition: all 0.3s ease 0.1s;
   cursor: pointer;
+}
 
-  &--active {
-    transform: rotate(180deg);
-  }
+.w-arrow--active {
+  transform: rotate(180deg);
+}
 
-  &.right {
-    transform: rotate(-90deg);
-  }
+.w-arrow.right {
+  transform: rotate(-90deg);
+}
 
-  &.right.w-arrow--active {
-    transform: rotate(90deg);
-  }
+.w-arrow.right.w-arrow--active {
+  transform: rotate(90deg);
+}
 
-  &.left {
-    transform: rotate(90deg);
-  }
+.w-arrow.left {
+  transform: rotate(90deg);
+}
 
-  &.left.w-arrow--active {
-    transform: rotate(-90deg);
-  }
+.w-arrow.left.w-arrow--active {
+  transform: rotate(-90deg);
 }
 </style>

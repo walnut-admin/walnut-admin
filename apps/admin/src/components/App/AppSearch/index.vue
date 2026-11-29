@@ -214,7 +214,7 @@ useEventListener('keydown', (e) => {
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 :deep(.w-card > .w-card__content) {
   padding: 0 !important;
 }

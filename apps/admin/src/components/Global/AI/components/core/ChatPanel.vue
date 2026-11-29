@@ -122,9 +122,9 @@ const hover = useMessageHover()
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .panel-container {
-  // Pure positioning layer; excluded from size transitions to avoid interfering with entry animation
+  /* Pure positioning layer; excluded from size transitions to avoid interfering with entry animation */
 }
 .panel-inner {
   background: var(--card-color);

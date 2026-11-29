@@ -170,4 +170,4 @@ const [register] = useTable<DemoData>({
   </WDemoCard>
 </template>
 
-<style lang="scss" scoped></style>
+<style scoped></style>

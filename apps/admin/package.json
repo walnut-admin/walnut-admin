@@ -115,7 +115,6 @@
     "cross-env": "catalog:",
     "eslint": "catalog:",
     "rimraf": "catalog:",
-    "sass": "catalog:",
     "tinyglobby": "catalog:",
     "tinymce": "catalog:",
     "tsrs": "catalog:",

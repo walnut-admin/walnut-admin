@@ -65,7 +65,7 @@ defineExpose({
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .Flipper {
   position: relative;
   perspective: 1000px;
@@ -86,7 +86,7 @@ defineExpose({
   visibility: hidden;
 }
 .Flipper--flipped {
-  .Flipper__face--back {
+  & .Flipper__face--back {
     transform: rotateY(360deg);
     visibility: visible;
   }

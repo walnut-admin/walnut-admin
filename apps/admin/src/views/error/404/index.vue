@@ -40,4 +40,4 @@ const onClick = withErrorBoundary('onClick', async () => {
   </div>
 </template>
 
-<style lang="scss" scoped></style>
+<style scoped></style>

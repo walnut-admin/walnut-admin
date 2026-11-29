@@ -59,24 +59,25 @@ watch(
   </div>
 </template>
 
-<style lang="scss" scoped>
-$width: 60px;
-$height: 90px;
-$fontSize: 80px;
-$lineWidth: 3px;
-$radius: 6px;
-
+<style scoped>
 .flip {
+  --flip-width: 60px;
+  --flip-height: 90px;
+  --flip-font-size: 80px;
+  --flip-line-width: 3px;
+  --flip-radius: 6px;
+
   position: relative;
   margin: 5px;
-  width: $width;
-  height: $height;
-  font-size: $fontSize;
+  width: var(--flip-width);
+  height: var(--flip-height);
+  font-size: var(--flip-font-size);
   font-weight: bold;
-  line-height: $height - $lineWidth;
-  border-radius: $radius;
+  line-height: calc(var(--flip-height) - var(--flip-line-width));
+  border-radius: var(--flip-radius);
   box-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
-  .item {
+
+  & .item {
     list-style: none;
     z-index: 1;
     position: absolute;
@@ -86,14 +87,17 @@ $radius: 6px;
     height: 100%;
     perspective: 200px;
     transition: opacity 0.3s;
+
     &.active {
       z-index: 2;
     }
+
     &:first-child {
       z-index: 2;
     }
-    .up,
-    .down {
+
+    & .up,
+    & .down {
       z-index: 1;
       position: absolute;
       left: 0;
@@ -101,26 +105,30 @@ $radius: 6px;
       height: 50%;
       overflow: hidden;
     }
-    .up {
+
+    & .up {
       transform-origin: 50% 100%;
       top: 0;
+
       &:after {
         content: '';
         position: absolute;
-        top: calc(($height - $lineWidth) / 2);
+        top: calc((var(--flip-height) - var(--flip-line-width)) / 2);
         left: 0;
         z-index: 5;
         width: 100%;
-        height: $lineWidth;
+        height: var(--flip-line-width);
         background-color: rgba(0, 0, 0, 0.4);
       }
     }
-    .down {
+
+    & .down {
       transform-origin: 50% 0%;
       bottom: 0;
       transition: opacity 0.3s;
     }
-    .inn {
+
+    & .inn {
       position: absolute;
       left: 0;
       z-index: 1;
@@ -130,98 +138,120 @@ $radius: 6px;
       text-shadow: 0 1px 2px #000;
       text-align: center;
       background-color: #333;
-      border-radius: $radius;
+      border-radius: var(--flip-radius);
     }
-    .up .inn {
+
+    & .up .inn {
       top: 0;
     }
-    .down .inn {
+
+    & .down .inn {
       bottom: 0;
     }
   }
 }
+
 html[reduced-motion='false'] .play {
-  .item {
+  & .item {
     &.before {
       z-index: 3;
     }
+
     &.active {
       animation: asd 0.5s 0.5s linear both;
       z-index: 2;
     }
+
     &.before .up {
       z-index: 2;
       animation: turn-up 0.5s linear both;
     }
+
     &.active .down {
       z-index: 2;
       animation: turn-down 0.5s 0.5s linear both;
     }
   }
 }
+
 @keyframes turn-down {
   0% {
     transform: rotateX(90deg);
   }
+
   100% {
     transform: rotateX(0deg);
   }
 }
+
 @keyframes turn-up {
   0% {
     transform: rotateX(0deg);
   }
+
   100% {
     transform: rotateX(-90deg);
   }
 }
+
 @keyframes asd {
   0% {
     z-index: 2;
   }
+
   5% {
     z-index: 4;
   }
+
   100% {
     z-index: 4;
   }
 }
+
 html[reduced-motion='false'] .play {
-  .shadow {
+  & .shadow {
     position: absolute;
     width: 100%;
     height: 100%;
     z-index: 2;
   }
-  .before .up .shadow {
+
+  & .before .up .shadow {
     background: linear-gradient(rgba(0, 0, 0, 0.1) 0%, rgba(0, 0, 0, 1) 100%);
     animation: show 0.5s linear both;
   }
-  .active .up .shadow {
+
+  & .active .up .shadow {
     background: linear-gradient(rgba(0, 0, 0, 0.1) 0%, rgba(0, 0, 0, 1) 100%);
     animation: hide 0.5s 0.3s linear both;
   }
-  .before .down .shadow {
+
+  & .before .down .shadow {
     background: linear-gradient(rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.1) 100%);
     animation: show 0.5s linear both;
   }
-  .active .down .shadow {
+
+  & .active .down .shadow {
     background: linear-gradient(rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.1) 100%);
     animation: hide 0.5s 0.3s linear both;
   }
 }
+
 @keyframes show {
   0% {
     opacity: 0;
   }
+
   100% {
     opacity: 1;
   }
 }
+
 @keyframes hide {
   0% {
     opacity: 1;
   }
+
   100% {
     opacity: 0;
   }

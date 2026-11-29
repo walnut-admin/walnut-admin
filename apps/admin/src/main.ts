@@ -15,8 +15,8 @@ import 'virtual:icon/bundle'
 import '@unocss/reset/tailwind-compat.css'
 // animate
 import 'animate.css'
-// custom scss
-import './assets/styles/main.scss'
+// custom css
+import './assets/styles/main.css'
 
 /**
  * 请求被路由切换取消（`_cancelOnRouteChange`）不是运行时致命错误。

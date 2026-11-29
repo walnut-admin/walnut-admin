@@ -692,9 +692,6 @@ catalogs:
     rxjs:
       specifier: 7.8.2
       version: 7.8.2
-    sass:
-      specifier: 1.99.0
-      version: 1.99.0
     serve-favicon:
       specifier: 2.5.1
       version: 2.5.1
@@ -1164,9 +1161,6 @@ importers:
       rimraf:
         specifier: 'catalog:'
         version: 6.1.4
-      sass:
-        specifier: 'catalog:'
-        version: 1.99.0
       tinyglobby:
         specifier: 'catalog:'
         version: 0.2.16
@@ -22686,6 +22680,7 @@ snapshots:
   chokidar@4.0.3:
     dependencies:
       readdirp: 4.1.2
+    optional: true
 
   chokidar@5.0.0:
     dependencies:
@@ -23677,7 +23672,7 @@ snapshots:
   devframe@1.4.0(cac@7.1.1)(srvx@1.0.8):
     dependencies:
       crossws: 0.4.17(srvx@1.0.8)
-      h3: 2.0.8(crossws@0.4.17(srvx@1.0.8))
+      h3: 2.0.8(crossws@0.4.17(srvx@0.12.5))
       nostics: 1.4.0
       pathe: 2.0.3
     optionalDependencies:
@@ -25089,13 +25084,6 @@ snapshots:
     optionalDependencies:
       crossws: 0.4.17(srvx@0.12.5)
 
-  h3@2.0.8(crossws@0.4.17(srvx@1.0.8)):
-    dependencies:
-      rou3: 1.0.0
-      srvx: 1.0.8
-    optionalDependencies:
-      crossws: 0.4.17(srvx@1.0.8)
-
   hachure-fill@0.5.2: {}
 
   handlebars@4.7.10:
@@ -25348,7 +25336,8 @@ snapshots:
 
   immutable-json-patch@6.0.3: {}
 
-  immutable@5.1.9: {}
+  immutable@5.1.9:
+    optional: true
 
   import-fresh@3.3.1:
     dependencies:
@@ -28895,7 +28884,8 @@ snapshots:
     dependencies:
       picomatch: 2.3.2
 
-  readdirp@4.1.2: {}
+  readdirp@4.1.2:
+    optional: true
 
   readdirp@5.1.1: {}
 
@@ -29214,6 +29204,7 @@ snapshots:
       source-map-js: 1.2.4
     optionalDependencies:
       '@parcel/watcher': 2.6.0
+    optional: true
 
   sax@1.6.1: {}
 

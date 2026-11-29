@@ -147,4 +147,4 @@ function onReset({ done }: WForm.Params.Dialog.FinishLoading) {
   </WDemoCard>
 </template>
 
-<style lang="scss" scoped></style>
+<style scoped></style>

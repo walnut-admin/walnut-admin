@@ -1,0 +1,210 @@
+@charset "UTF-8";
+
+/* ── base/reducedMotion ───────────────────────────────────────────────────── */
+html[reduced-motion='true'] *,
+::before,
+::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+/* ── abstracts/utils ──────────────────────────────────────────────────────── */
+.abs-center {
+  position: absolute !important;
+  top: 50% !important;
+  left: 50% !important;
+  transform: translate(-50%, -50%) !important;
+}
+
+.bigger-click {
+  position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: -10px;
+    right: -10px;
+    bottom: -10px;
+    left: -10px;
+    z-index: 0;
+    border-radius: 0.75rem;
+  }
+
+  & > * {
+    position: relative;
+    z-index: 10;
+  }
+}
+
+/* ── abstracts/transition ─────────────────────────────────────────────────── */
+/* 原样保留的历史占位（整段注释，无输出）：
+   :root {
+     --animate-duration: 0.5s;
+   }
+*/
+
+/* ── base/dark ────────────────────────────────────────────────────────────── */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root),
+.dark::view-transition-new(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root),
+.dark::view-transition-old(root) {
+  z-index: 9999;
+}
+
+/* ── base/colorMode ───────────────────────────────────────────────────────── */
+html[color-mode='cafe'] {
+  filter: sepia(0.9) hue-rotate(315deg) brightness(0.9);
+}
+
+html[color-mode='contrast'] {
+  filter: contrast(2);
+}
+
+html[color-mode='grayscale'] {
+  filter: grayscale(100%);
+}
+
+html[color-mode='inverted'] {
+  filter: invert(100%);
+}
+
+html[color-mode='grayscale-inverted'] {
+  filter: grayscale(100%) invert(100%);
+}
+
+/* ── base/cvd ─────────────────────────────────────────────────────────────── */
+/* 通用：无论哪种色盲，都强制增加形状和边框辅助 */
+html[color-mode]:not([color-mode='default']) {
+  /* 1. Success 统一用深色边框 + 圆点纹理 */
+  & .w-button--success-type {
+    border-radius: 9999px !important; /* 胶囊形 */
+    border: 2px solid currentColor !important;
+    background-image: radial-gradient(currentColor 1px, transparent 1px) !important;
+    background-size: 8px 8px !important; /* 圆点阵列 */
+  }
+
+  /* 2. Error 统一用虚线 + 方形 */
+  & .w-button--error-type {
+    border-radius: 2px !important; /* 近似方形 */
+    border: 2px dashed currentColor !important;
+    background: repeating-linear-gradient(
+      45deg,
+      transparent,
+      transparent 5px,
+      currentColor 5px,
+      currentColor 6px /* 极细条纹，增加纹理感 */
+    ) !important;
+    background-size: 10px 10px;
+    /* 确保背景不覆盖文字，需要配合 Naive UI 的变量或 CSS mask
+       这里简单处理：利用 background-clip */
+    background-clip: padding-box;
+  }
+
+  /* 3. Warning 统一用切角 */
+  & .w-button--warning-type {
+    clip-path: polygon(
+      10px 0,
+      100% 0,
+      100% calc(100% - 10px),
+      calc(100% - 10px) 100%,
+      0 100%,
+      0 10px
+    ) !important;
+    border: 2px solid currentColor !important;
+  }
+}
+
+/* ── components/hover ─────────────────────────────────────────────────────── */
+/* copy from https://github.com/IanLunn/Hover/blob/master/css/hover.css#L1247
+   for tab card style */
+.hvr-sweep-to-right {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  transform: perspective(1px) translateZ(0) !important;
+  transition-property: color;
+  transition-duration: 0.3s;
+}
+
+.hvr-sweep-to-right::before {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--primary-color-hover); /* modified */
+  transform: scaleX(0) !important;
+  transform-origin: 0 50% !important;
+  transition-property: transform !important;
+  transition-duration: 0.3s;
+  transition-timing-function: ease-out;
+  content: '';
+}
+
+.hvr-sweep-to-right:hover,
+.hvr-sweep-to-right:focus,
+.hvr-sweep-to-right:active {
+  color: var(--body-color); /* modified */
+}
+
+.hvr-sweep-to-right:hover::before,
+.hvr-sweep-to-right:focus::before,
+.hvr-sweep-to-right:active::before {
+  transform: scaleX(1) !important;
+}
+
+/* copy from https://github.com/IanLunn/Hover/blob/master/css/hover.css#L2144
+   for tab flex style */
+.hvr-underline-from-left {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: middle;
+  transform: perspective(1px) translateZ(0) !important;
+}
+
+.hvr-underline-from-left::before {
+  position: absolute;
+  z-index: -1;
+  bottom: 0;
+  left: 0;
+  right: 100%;
+  height: 2px; /* modified */
+  background: var(--primary-color-hover); /* modified */
+  transition-property: right !important;
+  transition-duration: 0.3s;
+  transition-timing-function: ease-out;
+  content: '';
+}
+
+.hvr-underline-from-left:hover::before,
+.hvr-underline-from-left:focus::before,
+.hvr-underline-from-left:active::before {
+  right: 0;
+}
+
+/* copy from https://github.com/IanLunn/Hover/blob/master/css/hover.css#L2128
+   for tab round style */
+.hvr-round-corners {
+  display: inline-block;
+  vertical-align: middle;
+  transform: perspective(1px) translateZ(0) !important;
+  transition-property: border-radius !important;
+  transition-duration: 0.3s;
+}
+
+.hvr-round-corners:hover,
+.hvr-round-corners:focus,
+.hvr-round-corners:active {
+  border-radius: 1em;
+}

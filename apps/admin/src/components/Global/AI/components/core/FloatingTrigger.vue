@@ -33,21 +33,20 @@ const { isDragging, triggerStyle, onPointerDown, onPointerMove, onPointerUp, onP
   </div>
 </template>
 
-<style lang="scss" scoped>
-$dur: 0.5s;
-$spring: cubic-bezier(0.16, 1, 0.3, 1);
-$ease: cubic-bezier(0.25, 0, 0, 1);
-
-// 鼠标离开后延迟收起，模拟原来 1s hide timer
-$leave-delay: 1s;
-
-// ── 根容器 ─────────────────────────────────────────────
+<style scoped>
+/* ── 根容器 ───────────────────────────────────────────── */
 .trigger-root {
+  --trigger-dur: 0.5s;
+  --trigger-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --trigger-ease: cubic-bezier(0.25, 0, 0, 1);
+  /* 鼠标离开后延迟收起，模拟原来 1s hide timer */
+  --trigger-leave-delay: 1s;
+
   width: 36px;
   height: 32px;
 }
 
-// ── 光晕 ───────────────────────────────────────────────
+/* ── 光晕 ─────────────────────────────────────────────── */
 .glow {
   width: 160px;
   height: 160px;
@@ -60,23 +59,24 @@ $leave-delay: 1s;
   filter: blur(20px);
   opacity: 0;
   transform: translate(-50%, -50%) scale(0.6);
-  // 离开时延迟消失
+  /* 离开时延迟消失 */
   transition:
-    opacity 0.8s $ease $leave-delay,
-    transform 0.9s $spring $leave-delay;
+    opacity 0.8s var(--trigger-ease) var(--trigger-leave-delay),
+    transform 0.9s var(--trigger-spring) var(--trigger-leave-delay);
 }
+
 .trigger-root:hover .glow,
 .trigger-root.is-dragging .glow {
   opacity: 1;
   transform: translate(-50%, -50%) scale(1);
-  // 进入时立即响应
+  /* 进入时立即响应 */
   transition:
-    opacity 0.8s $ease,
-    transform 0.9s $spring;
+    opacity 0.8s var(--trigger-ease),
+    transform 0.9s var(--trigger-spring);
 }
 
-// ── pill ───────────────────────────────────────────────
-// 默认：收起状态，离开时带 delay 收起
+/* ── pill ─────────────────────────────────────────────── */
+/* 默认：收起状态，离开时带 delay 收起 */
 .pill {
   height: 32px;
   background: white !important;
@@ -92,14 +92,14 @@ $leave-delay: 1s;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 
   transition:
-    width $dur $spring $leave-delay,
-    border-radius $dur $spring $leave-delay,
-    transform $dur $spring $leave-delay,
-    border-color 0.3s ease $leave-delay,
-    box-shadow 0.35s $ease $leave-delay;
+    width var(--trigger-dur) var(--trigger-spring) var(--trigger-leave-delay),
+    border-radius var(--trigger-dur) var(--trigger-spring) var(--trigger-leave-delay),
+    transform var(--trigger-dur) var(--trigger-spring) var(--trigger-leave-delay),
+    border-color 0.3s ease var(--trigger-leave-delay),
+    box-shadow 0.35s var(--trigger-ease) var(--trigger-leave-delay);
 }
 
-// 展开状态：hover 或拖拽中，立即响应
+/* 展开状态：hover 或拖拽中，立即响应 */
 .trigger-root:hover .pill,
 .trigger-root.is-dragging .pill {
   width: 44px;
@@ -112,38 +112,38 @@ $leave-delay: 1s;
   border-right: none;
 
   transition:
-    width $dur $spring,
-    border-radius $dur $spring,
-    transform $dur $spring,
+    width var(--trigger-dur) var(--trigger-spring),
+    border-radius var(--trigger-dur) var(--trigger-spring),
+    transform var(--trigger-dur) var(--trigger-spring),
     border-color 0.3s ease,
-    box-shadow 0.35s $ease;
+    box-shadow 0.35s var(--trigger-ease);
 }
 
 .trigger-root.is-dragging .pill {
   cursor: grabbing;
 }
 
-// ── logo ───────────────────────────────────────────────
-// 关键修复：left 改用 translateX，消除 layout 与 compositor 时序差
-// 收起：translateX(8px)，离开时带 delay
+/* ── logo ─────────────────────────────────────────────── */
+/* 关键修复：left 改用 translateX，消除 layout 与 compositor 时序差
+   收起：translateX(8px)，离开时带 delay */
 .logo-img {
   left: 0;
   transform: translateX(8px) scaleX(-1) translateY(-50%);
-  transition: transform $dur $spring $leave-delay;
+  transition: transform var(--trigger-dur) var(--trigger-spring) var(--trigger-leave-delay);
   animation: breathe 3s ease-in-out infinite;
 }
 
-// 按下反馈（仅点击时，拖拽时不触发）
+/* 按下反馈（仅点击时，拖拽时不触发） */
 .trigger-root:not(.is-dragging) .pill:active .logo-img {
   transform: translateX(13px) scaleX(-1) translateY(-50%) scale(0.92);
 }
 
-// 展开：translateX(13px) + scale，hover 或拖拽时立即响应
+/* 展开：translateX(13px) + scale，hover 或拖拽时立即响应 */
 .trigger-root:hover .logo-img,
 .trigger-root.is-dragging .logo-img {
   transform: translateX(13px) scaleX(-1) translateY(-50%) scale(1.15);
   animation-play-state: paused;
-  transition: transform $dur $spring;
+  transition: transform var(--trigger-dur) var(--trigger-spring);
 }
 
 @keyframes breathe {
@@ -151,6 +151,7 @@ $leave-delay: 1s;
   100% {
     opacity: 0.65;
   }
+
   50% {
     opacity: 1;
   }

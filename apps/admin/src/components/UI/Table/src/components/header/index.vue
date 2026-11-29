@@ -12,4 +12,4 @@ import TableHeaderRight from './right/index.vue'
   </div>
 </template>
 
-<style lang="scss" scoped></style>
+<style scoped></style>

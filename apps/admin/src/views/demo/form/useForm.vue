@@ -109,4 +109,4 @@ const [register, { validate, restoreValidation }] = useForm<typeof formData.valu
   </WDemoCard>
 </template>
 
-<style lang="scss" scoped></style>
+<style scoped></style>

@@ -8,6 +8,22 @@ import UnlockPanel from './components/UnlockPanel.vue'
 const { level, charging } = useSharedBattery()
 const now = useNow()
 const getPercentLevel = computed(() => level.value * 100)
+
+const randomInt = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min
+
+/**
+ * 原 sass 的 `@for 0..15` + `math.random()` 在构建期生成随机值；改为挂载时生成一次。
+ * 值域与原实现一致：宽度 16–30px、left 16–85px、时长 4–9s、负延迟 0.001–5s。
+ */
+const bubbles = Array.from({ length: 15 }, () => {
+  const size = randomInt(16, 30)
+  return {
+    '--bubble-width': `${size}px`,
+    '--bubble-left': `${randomInt(16, 85)}px`,
+    '--bubble-duration': `${randomInt(4, 9)}s`,
+    '--bubble-delay': `-${(0.001 + Math.random() * 4.999).toFixed(3)}s`,
+  }
+})
 </script>
 
 <template>
@@ -39,27 +55,26 @@ const getPercentLevel = computed(() => level.value * 100)
         class="g-bubbles absolute bottom-0 left-1/2 h-[40px] w-[100px] rounded-[100px_100px_0_0] bg-[#00ff6f] blur-[5px] -translate-x-1/2"
       >
         <template v-if="charging">
-          <li v-for="i in 15" :key="i" class="absolute list-none rounded-[50%] bg-[#00ff6f]" />
+          <li
+            v-for="(bubble, index) in bubbles"
+            :key="index"
+            class="absolute list-none rounded-[50%] bg-[#00ff6f]"
+            :style="bubble"
+          />
         </template>
       </ul>
     </div>
   </div>
 </template>
 
-<style lang="scss" scoped>
-@use 'sass:math';
-
-@for $i from 0 through 15 {
-  li:nth-child(#{$i}) {
-    $width: 15 + math.random(15) + px;
-    left: 15 + math.random(70) + px;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    width: $width;
-    height: $width;
-    animation: moveToTop #{math.random(6) + 3}s ease-in-out -#{math.div(math.random(5000), 1000)}s
-      infinite;
-  }
+<style scoped>
+.g-bubbles li {
+  left: var(--bubble-left);
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: var(--bubble-width);
+  height: var(--bubble-width);
+  animation: moveToTop var(--bubble-duration) ease-in-out var(--bubble-delay) infinite;
 }
 
 @keyframes moveToTop {

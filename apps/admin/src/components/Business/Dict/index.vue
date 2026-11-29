@@ -63,7 +63,7 @@ onBeforeMount(onInit)
   </n-spin>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .w-spin-container {
   width: 100% !important;
 }
