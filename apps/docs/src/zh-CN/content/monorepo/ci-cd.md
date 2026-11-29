@@ -204,11 +204,25 @@ verify job 跑。
 
 ## 首屏载荷预算（`pnpm walnut check:bundle-budget`）
 
-对**已构建**的 `apps/admin/dist` 做校验：从 `index.html` 的入口 `<script type="module">` 与全部
-`modulepreload` 出发，沿 chunk 的静态 import 做 BFS 得到初始闭包。**gzip level 9 总量**超过预算即红；
-产物里残留 `.map` 也红 —— sourcemap 应在 Sentry 上传后被 `filesToDeleteAfterUpload` 删光。输出 top 5
-最大 chunk，便于定位是谁进了首屏。`dist` 不存在时按「前置条件未满足」退出 2；它不进 prepush
-（prepush 不构建），接在 `release.yml` 的 images job、`Build admin` 之后。
+对**已构建**的 `apps/admin/dist` 做四项校验：
+
+1. **入口闭包**：从 `index.html` 的入口 `<script type="module">` 与全部 `modulepreload` 出发，沿 chunk
+   的静态 import 做 BFS 得到初始闭包；**gzip level 9 总量**超过预算即红。
+2. **登录页闭包**：入口闭包 ∪ 登录视图 chunk 的静态闭包（登录 chunk 按内容标记定位 —— dist 里
+   没有路由表）。登录页预算单列。为什么需要它：实测登录页会拉走入口闭包的全部 chunk，而 `vendor`
+   是共享 chunk —— 一个懒加载包只要被 vendor 静态引用一次，整包就跟着首屏下来，dev server 上
+   完全看不出来。
+3. **重依赖黑名单**：只被懒加载页面用到的包（highlight.js 语言包 / libphonenumber-js / markdown-it /
+   @zxcvbn-ts / cropperjs / vanilla-jsoneditor 及其专属依赖……）各自必须有专属 chunk
+   （`apps/admin/vite.config.ts` 的 `LAZY_VENDOR_GROUPS`），且不许出现在入口闭包里。登录页自己的
+   依赖（untyper / parse5 / entities）允许在登录闭包、但不许在入口闭包。专属 chunk 不见了也红 ——
+   那意味着组被删了（包已回流 vendor）或包已不再使用，两种都要显式处理。
+4. **sourcemap 残留**：产物里残留 `.map` 也红 —— sourcemap 应在 Sentry 上传后被
+   `filesToDeleteAfterUpload` 删光。
+
+输出 top 5 最大 chunk，便于定位是谁进了首屏；`--report` 打印两个闭包的 chunk × gz 明细与黑名单状态
+（日常看数用，不判红）。`dist` 不存在、或登录 chunk 标记表过期时按「前置条件未满足」退出 2；
+它不进 prepush（prepush 不构建），接在 `release.yml` 的 images job、`Build admin` 之后。
 
 ## 本地验证 CI 改动
 
@@ -217,7 +231,7 @@ pnpm walnut lint:workflows    # actionlint（未安装则跳过并提示；CI �
 pnpm walnut lint:secrets      # 源码密钥形态（**推送前就该跑** —— 服务端的 push protection 比 CI 更早）
 pnpm walnut lint:dist         # 产物去密体检（先构建出 apps/admin/dist 与 dist-staging；两份都不存在才以「前置条件未满足」退出 2）
 pnpm walnut lint:cycles       # 前端运行时循环依赖（与 check-cycles.ts 的基线比对）
-pnpm walnut check:bundle-budget # 首屏载荷预算（需要先构建出 apps/admin/dist）
+pnpm walnut check:bundle-budget # 首屏载荷预算（需要先构建出 apps/admin/dist；加 --report 看明细表）
 pnpm walnut images:print      # 只解析 docker-bake.hcl，不构建
 pnpm walnut images:build      # 本地构建 backend + frontend（先按 deploy/README.md 准备 staging）
 ```

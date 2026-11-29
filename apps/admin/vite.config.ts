@@ -86,14 +86,20 @@ const pluginOptions: ViteConfigPluginsOptions = {
  * 只被懒加载路由触达的 node_modules 包 —— 它们必须落进**各自的异步 chunk**，
  * 不能被 `vendor` 组收走（vendor 是首屏静态依赖，会把整包 modulepreload 下来）。
  *
- * 判据：从入口的静态 import 闭包出发不可达，且其专属传递闭包内没有任何首屏模块
- * （本次改动用 rolldown 模块图机械核对过：匹配到的包在首屏闭包里 0 个模块）。
+ * 判据（C13 审计后按模块级机械复核，不再靠「看着像懒加载」）：从入口模块沿**静态**
+ * `importedIds` 做 BFS 得到「首屏静态集」；组内每个包在该集合里 0 个模块才算合格 ——
+ * 因为只要入口链上有任何一条静态边伸进包内，拆出去的 chunk 就会重新被拉回首屏闭包。
+ * 登录页额外把 `views/auth/index.vue` 当成第二个根：它静态 import 的包（untyper → parse5 →
+ * entities）必须留在登录闭包里，而不是首屏里。
+ *
  * 匹配的是**包边界** `node_modules/<pkg>/`；pnpm 的真实路径形如
- * `node_modules/.pnpm/<pkg>@<version>/node_modules/<pkg>/`，尾部同样命中。
+ * `node_modules/.pnpm/<pkg>@<version>/node_modules/<pkg>/`，尾部同样命中（scoped 包是
+ * `@scope/<pkg>/`）。
  *
  * `includeDependenciesRecursively: false` 只给两类组用：组内某个包装层 import 了
- * 共享首屏模块（vue），或组本身只是一个把 codemirror 拉进 vendor 的静态 importer。
- * 其余组的依赖递归保持默认开启，用来收走自己的专属传递闭包。
+ * 共享首屏模块（vue / lodash-es），或组本身的传递闭包里有别的组要用的共享包
+ * （entities 同时被 markdown 链与 parse5 需要）。其余组的依赖递归保持默认开启，
+ * 用来收走自己的专属传递闭包。
  */
 const LAZY_VENDOR_GROUPS = [
   {
@@ -120,10 +126,116 @@ const LAZY_VENDOR_GROUPS = [
     // 这一组不是「第四个业务包」，而是 codemirror 隔离的必要条件：vanilla-jsoneditor 在
     // vendor 里静态 import 了 @codemirror/*，若不把它和包装层 json-editor-vue 一起移出，
     // vendor 会静态 import codemirror 组，让刚拆出去的 codemirror 重新进入首屏闭包。
-    // 二者都只被 JSON 编辑器懒路由触达；关闭依赖递归是因为 vanilla-jsoneditor 依赖的
-    // lodash-es 是首屏共享模块，不能跟着搬走。
+    // 关闭依赖递归是因为 vanilla-jsoneditor 依赖的 lodash-es 是首屏共享模块，不能跟着搬走。
+    //
+    // C13 补：它那几个「只被 jsoneditor 静态 import」的专属依赖（jmespath / jsonpath-plus /
+    // immutable-json-patch / jsonrepair / @jsonquerylang/jsonquery / vanilla-picker（动态）/
+    // json-source-map / memoize-one / natural-compare-lite / @fortawesome 图标）之前因为
+    // 关掉了依赖递归而留在 vendor，约 35 KB gz 白搭在首屏 —— 这里显式枚举。
     name: 'vendor-jsoneditor',
-    test: /node_modules[\\/](?:vanilla-jsoneditor|json-editor-vue)[\\/]/,
+    test: /node_modules[\\/](?:vanilla-jsoneditor|json-editor-vue|jmespath|jsonpath-plus|immutable-json-patch|jsonrepair|@jsonquerylang[\\/]jsonquery|vanilla-picker|json-source-map|memoize-one|natural-compare-lite|@fortawesome[\\/][^\\/]+)[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // highlight.js 的**语言包**（193 个 lib/languages/* + 完整入口 es/index.js）：首屏只需要
+    // naive-ui 代码块高亮用的 core + json + nix（`App/src/naive/src/hljs.ts` 静态 import 的
+    // 正是这三个），其余语言只被 AI 面板的 `es/index.js` 动态 import 触达。
+    // 不能用「整包」正则 —— 那会把 core/json/nix 一起搬走，入口静态 import 会让整组回到首屏。
+    // 必须连 `lib/index.js`（「全语言」入口，本身只被 es/index.js 引用）一起搬：它静态
+    // import 全部 lib/languages/*，留在 vendor 就等于把整组拉回首屏。反过来，必须关掉依赖
+    // 递归：193 个 lib/languages/* 都静态 import lib/core.js，递归会把 core 拖进本组，于是
+    // vendor 里的 es/core.js 又静态 import 它 ⇒ 整组回流（两处都实测踩过）。
+    name: 'vendor-hljs-languages',
+    test: /node_modules[\\/]highlight\.js[\\/](?:lib[\\/](?:index\.js|languages[\\/])|es[\\/]index\.js)/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // 电话号码输入组件的完整号码库（110 个模块），只在 PhoneNumberInput 的懒组件里用。
+    name: 'vendor-phone',
+    test: /node_modules[\\/]libphonenumber-js[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // 密码强度评估（zxcvbn）+ 它的编辑距离依赖，只在密码输入组件的懒组件里用。
+    name: 'vendor-zxcvbn',
+    test: /node_modules[\\/](?:@zxcvbn-ts[\\/][^\\/]+|fastest-levenshtein)[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // markdown 渲染链（AI 面板的格式化输出）：markdown-it + 解析期依赖。
+    // entities 不在这里 —— 它同时被 parse5（登录页）需要，单独成组。
+    name: 'vendor-markdown',
+    test: /node_modules[\\/](?:markdown-it|linkify-it|mdurl|uc\.micro|punycode\.js)[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // HTML 实体解码表：markdown 链与 parse5 共用的纯数据包。拆成自己的 chunk 是为了让
+    // 首屏（两处都不需要它）拿不到它，同时登录页 / markdown 页各自静态 import 同一个 chunk。
+    name: 'vendor-entities',
+    test: /node_modules[\\/]entities[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // 登录页的打字动画库与它拖进来的 HTML 解析器：**只**在 views/auth 静态引用，
+    // 拆出去后它们从入口闭包挪到登录闭包（登录页仍然要，首屏不再要）。
+    name: 'vendor-untyper',
+    test: /node_modules[\\/](?:untyper|parse5)[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // 思维导图组件（单个大模块），只在 Vendor/Mindmap 懒组件里用。
+    name: 'vendor-mindmap',
+    test: /node_modules[\\/]mind-elixir[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // 拖拽排序：sortablejs 与 @vueuse/integrations 的 useSortable（表格列拖拽 / 标签页拖拽）。
+    // @vueuse/integrations 会 import 共享的 vue 与 @vueuse/core，所以关掉依赖递归。
+    name: 'vendor-sortable',
+    test: /node_modules[\\/](?:sortablejs|@vueuse[\\/]integrations)[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // 全局搜索（AppSearch）的模糊匹配库。
+    name: 'vendor-fuse',
+    test: /node_modules[\\/]fuse\.js[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // 虚拟列表（AI 会话列表）：@tanstack/vue-virtual 会 import 共享的 vue，关掉依赖递归。
+    name: 'vendor-virtual',
+    test: /node_modules[\\/]@tanstack[\\/](?:virtual-core|vue-virtual)[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // 截图 / 签名板：html-to-image（标签页右键截图）+ signature_pad（SignPad）。
+    name: 'vendor-capture',
+    test: /node_modules[\\/](?:html-to-image|signature_pad)[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // 新手引导（driver.js）。
+    name: 'vendor-driver',
+    test: /node_modules[\\/]driver\.js[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // WebAuthn 浏览器端（MFA 绑定 / 验证页）。
+    name: 'vendor-webauthn',
+    test: /node_modules[\\/]@simplewebauthn[\\/]browser[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // 头像 / 图片裁剪：cropperjs 2.x 的 web component 家族（@cropper/*）。
+    name: 'vendor-cropper',
+    test: /node_modules[\\/](?:cropperjs|@cropper[\\/][^\\/]+)[\\/]/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    // 富文本编辑器包装层 @tinymce/tinymce-vue 会 import 共享的 vue，关掉依赖递归
+    // （tinymce 本体是从 public/ 直接加载的静态资源，不走 chunk）。
+    name: 'vendor-tinymce',
+    test: /node_modules[\\/]@tinymce[\\/]tinymce-vue[\\/]/,
     includeDependenciesRecursively: false,
   },
 ]

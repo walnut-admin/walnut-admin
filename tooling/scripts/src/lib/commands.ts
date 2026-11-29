@@ -568,8 +568,8 @@ export const COMMANDS: readonly Command[] = [
   {
     id: 'check:bundle-budget',
     group: '门禁',
-    label: '首屏载荷预算（dist 初始闭包 gzip 总量 + sourcemap 残留）',
-    why: '首屏体积没有主人：某个 import 从懒加载变静态、或依赖被提到首屏，构建 / 类型 / lint / 测试全绿，用户只是多等几百 KB。校验的是已构建的 apps/admin/dist，所以接在发版产物构建之后，不进 prepush（prepush 不做构建）。',
+    label: '首屏载荷预算（入口闭包 + 登录页闭包 gzip、重依赖黑名单、sourcemap 残留）',
+    why: '首屏体积没有主人：某个 import 从懒加载变静态、或依赖被提到首屏，构建 / 类型 / lint / 测试全绿，用户只是多等几百 KB。dev server 看不出来 —— vendor 是共享 chunk，懒包一旦被它静态引用，整包就跟着 modulepreload 进首屏。所以除了入口闭包，还校验「登录页闭包」（入口 ∪ 登录视图 chunk）与重依赖黑名单（每个懒包必须有专属 chunk，且不在两个闭包里）。校验的是已构建的 apps/admin/dist，接在发版产物构建之后，不进 prepush（prepush 不做构建）。看明细加 `--report`。',
     argv: ['exec', 'walnut-check-bundle-budget'],
     budgetMs: 5 * MINUTE,
   },
