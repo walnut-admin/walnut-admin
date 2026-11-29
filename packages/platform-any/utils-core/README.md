@@ -5,11 +5,11 @@
 > 其余曾经住在这里的东西（regex、单例 Promise、crypto 常量与 base64 变换、存储加解密装饰器）
 > **后端 0 消费**，2026-11 批次 4 起下沉到 `@walnut/client`（决策 D7）。
 
-|               |                                                                                                                                                                                                              |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 目录          | `packages/platform-any/utils-core`                                                                                                                                                                           |
-| 平台 / 运行时 | `platform: any` ｜ `type: utils` ｜ `runtime: none`（`package.json` 的 `walnut` 块）                                                                                                                         |
-| 消费方式      | **双模**：前端 Vite 经 `source` / `import` 条件直读 `src/*.ts`；后端经 `require` 条件拿 `dist/*.cjs`（`tsdown` 产出）。见 [ADR 0002](../../../apps/docs/src/zh-CN/content/adr/0002-dual-mode-consumption.md) |
+|               |                                                                                                                                                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-any/utils-core`                                                                                                                                                                                                                |
+| 平台 / 运行时 | `platform: any` ｜ `type: utils` ｜ `runtime: none`（`package.json` 的 `walnut` 块）                                                                                                                                                              |
+| 消费方式      | **双模**：前端 Vite 经 `source` 条件直读 `src/*.ts`；后端经 `require` 条件拿 `dist/*.cjs`，ESM 消费方经 `import` 条件拿 `dist/*.js`（`tsdown` 双格式产出）。见 [ADR 0002](../../../apps/docs/src/zh-CN/content/adr/0002-dual-mode-consumption.md) |
 
 > ⚠️ **目录名 ≠ 包名，这是有意的**：目录叫 `utils-core/`（ADR 0017 把当时的 `utils` 包拆成 `utils-core` + `types` 时留下的名字），包名从那时起一直是 **`@walnut/utils`**。写 `@walnut/utils-core` 会被 `pnpm walnut lint:docs-refs` 判为「不存在的包名」拦下 —— 证据：`tooling/scripts/src/ci/check-doc-refs.ts` 的豁免清单里专门写了这一条。
 
@@ -41,7 +41,7 @@
 
 ## 导出面
 
-`exports` 的 `"."` 与 `"./*"` 与 `@walnut/contract` 同形（`source` / `types` / `import` → `src/*.ts`，`require` / `default` → `dist/*.cjs`）。子路径入口与 tsdown 构建条目**一一对应，现在只剩三个**：
+`exports` 的 `"."` 与 `"./*"` 与 `@walnut/contract` 同形（`source` / `types` → `src/*.ts`，`import` → `dist/*.js`，`require` / `default` → `dist/*.cjs`）。子路径入口与 tsdown 构建条目**一一对应，现在只剩三个**：
 
 | 入口             | 内容                                                                          |
 | ---------------- | ----------------------------------------------------------------------------- |

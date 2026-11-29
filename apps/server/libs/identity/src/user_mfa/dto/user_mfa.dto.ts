@@ -1,5 +1,5 @@
+import type { IWalnutAdminConstSysUserMfaType } from '@walnut-server/const/app/mfa'
 import {
-  IWalnutAdminConstSysUserMfaType,
   IWalnutAdminConstSysUserMfaWebauthnTransport,
   WalnutAdminConstSysUserMfaType,
   WalnutAdminConstSysUserMfaWebauthnTransport,

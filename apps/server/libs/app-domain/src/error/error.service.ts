@@ -7,9 +7,9 @@ import { isProd, isStage, WalnutAdminConstAppEnv } from '@walnut-server/const/ap
 import { IWalnutAdminConstAppHTTPMethods } from '@walnut-server/const/app/methods'
 import { WalnutAdminConstAppProcess } from '@walnut-server/const/app/process'
 
+import type { Queue } from 'bull'
 import { WalnutAdminConstAppQueue } from '@walnut-server/const/app/queue'
 import { IWalnutAdminConstAppResponseCode, WalnutAdminConstAppResponseCode } from '@walnut/contract'
-import { Queue } from 'bull'
 import { SharedMaskService } from '../shared/mask/mask.service'
 import { AppErrorBasicRepository } from './error.basic.repository'
 import { AppErrorDTOSafe } from './error.dto'

@@ -8,8 +8,9 @@ import {
 } from '@walnut-server/auth'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 
+import type { WalnutTxContext } from '@walnut-server/db'
 import { AppTechCookieService } from '@walnut-server/cookie'
-import { WalnutTx, WalnutTxContext, WalnutTxSession } from '@walnut-server/db'
+import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger'
 import {
   WalnutAdminDecoratorDeviceId,

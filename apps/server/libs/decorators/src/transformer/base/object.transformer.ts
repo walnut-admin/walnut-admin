@@ -3,7 +3,7 @@ import type { Recordable } from 'easy-fns-ts'
 import { applyDecorators } from '@nestjs/common'
 import { maskSensitiveFields } from '@walnut-server/utils/mask'
 import { Transform, Type } from 'class-transformer'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import { WalnutAdminDecoratorTransformDefault } from '../common/default'
 
 function defaultReqOpt(): IWADTObjReqOpt {

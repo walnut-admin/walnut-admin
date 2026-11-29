@@ -14,7 +14,7 @@ import {
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppCapJS } from '@walnut-server/security/cap/cap.service'
 import { SecurityRiskChallengeStateService } from '@walnut-server/security/risk/modules/challenge.service'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 import { isWellFormedCapJsToken, WalnutAdminConstDecoratorCapFreeKey } from './cap.decorator'
 import { isWalnutAdminRiskFailClose, walnutAdminRiskRouteKey } from './risk.sensitivity'

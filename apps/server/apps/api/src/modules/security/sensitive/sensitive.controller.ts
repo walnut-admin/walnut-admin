@@ -1,17 +1,20 @@
+import type { WalnutTxContext } from '@walnut-server/db'
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query, Request } from '@nestjs/common'
 import { ApiQuery, ApiTags } from '@nestjs/swagger'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { getWalnutAdminCookie } from '@walnut-server/cookie'
-import { WalnutTx, WalnutTxContext, WalnutTxSession } from '@walnut-server/db'
+import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 
+import type {
+  IWalnutAdminConstSecurityLevel,
+  IWalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminDecoratorUser } from '@walnut-server/guards'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
 import {
   getOperationStrategy,
-  IWalnutAdminConstSecurityLevel,
-  IWalnutAdminConstSecuritySensitiveType,
   SecuritySensitiveCheckResponseDTO,
   SecuritySensitiveService,
   SecuritySensitiveVerifyRequestDTO,

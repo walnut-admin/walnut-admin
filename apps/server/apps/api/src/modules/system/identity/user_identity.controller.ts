@@ -1,3 +1,4 @@
+import type { WalnutTxContext } from '@walnut-server/db'
 import {
   Body,
   Controller,
@@ -11,14 +12,16 @@ import {
   Request,
 } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import { WalnutTx, WalnutTxContext, WalnutTxSession } from '@walnut-server/db'
+import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminDecoratorUser, WalnutAdminGuardRequireSensitive } from '@walnut-server/guards'
 
-import {
+import type {
   IWalnutAdminConstSysUserIdentityPurpose,
   IWalnutAdminConstSysUserIdentityType,
+} from '@walnut-server/identity'
+import {
   SysUserIdentityBindRequestDTO,
   SysUserIdentityCheckRequestDTO,
   SysUserIdentityListDTO,

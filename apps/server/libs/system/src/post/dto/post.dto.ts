@@ -1,3 +1,4 @@
+import type { ISysPostStatus } from '../post.const'
 import { ApiProperty, IntersectionType } from '@nestjs/swagger'
 import {
   WalnutAdminDecoratorFieldEnum,
@@ -12,7 +13,7 @@ import {
 } from '@walnut-server/list'
 import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
-import { ISysPostStatus, SysPostStatusConst } from '../post.const'
+import { SysPostStatusConst } from '../post.const'
 
 /** 岗位 DTO 基座 ↔ `SysPostEntity` 逐字段对应（平表，无树） */
 export class SysPostDTOBase extends WalnutAdminCommonBasicModel {

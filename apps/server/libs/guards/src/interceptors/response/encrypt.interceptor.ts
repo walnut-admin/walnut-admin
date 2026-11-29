@@ -6,7 +6,8 @@ import { WalnutAdminConstDecoratorEncryptMetadataKey } from '@walnut-server/cons
 import { getWalnutAdminCookie } from '@walnut-server/cookie'
 import { SecurityRsaService } from '@walnut-server/rsa'
 import { Recordable } from 'easy-fns-ts'
-import { isNil, omit } from 'lodash'
+import isNil from 'lodash/isNil'
+import omit from 'lodash/omit'
 import { from, Observable } from 'rxjs'
 import { switchMap, tap } from 'rxjs/operators'
 

@@ -8,7 +8,7 @@ import { WalnutAdminExceptionNotFound } from '@walnut-server/exceptions'
 import { SharedIpService } from '@walnut-server/ip'
 import { SharedLocationDTO } from '@walnut-server/list'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import { chunk } from 'lodash'
+import chunk from 'lodash/chunk'
 import { DataSource, In } from 'typeorm'
 import { SysDeviceEntity } from '../entity/device.entity'
 

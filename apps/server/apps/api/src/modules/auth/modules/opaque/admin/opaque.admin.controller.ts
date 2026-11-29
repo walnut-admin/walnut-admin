@@ -1,3 +1,4 @@
+import type { WalnutTxContext } from '@walnut-server/db'
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import { AuthOpaqueAdminService } from '@walnut-server/auth'
@@ -6,7 +7,7 @@ import {
   WalnutAdminConstDecoratorLogOperateTitle,
   WalnutAdminConstDecoratorLogOperateType,
 } from '@walnut-server/const/decorator/logOperate'
-import { WalnutTx, WalnutTxContext, WalnutTxSession } from '@walnut-server/db'
+import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'

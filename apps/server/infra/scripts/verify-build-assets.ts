@@ -51,12 +51,14 @@ export const REQUIRED_ENTRIES = ['apps/api/src/main.js', 'apps/worker/src/main.j
  * 编译期别名在产物里的残留形态。`from '…'` 在 CJS 产物里通常已经被改写成 require，但
  * dynamic import / 手写 `require` 的形态也要拦，所以两组都留。
  * 注释里出现裸别名（如文档示例）不算泄漏 —— 这里匹配的是**导入语句**。
+ * `from\s*` 而不是 `from\s+`：minify 后的产物是 `from"…"`（无空格），P1 翻转后产物门禁
+ * 要在压缩形态上也成立。
  */
 const ALIAS_LEAK_PATTERNS = [
   /require\(\s*["']@walnut-server\//,
   /require\(\s*["']@\//,
-  /\bfrom\s+["']@walnut-server\//,
-  /\bfrom\s+["']@\//,
+  /\bfrom\s*["']@walnut-server\//,
+  /\bfrom\s*["']@\//,
 ] as const
 
 /** 返回 distRoot 下缺失的必需资产清单（空数组 = 全部就位）。 */
@@ -123,6 +125,106 @@ export function collectAliasLeaks(distRoot: string): string[] {
   }
 
   return leaks
+}
+
+/**
+ * ESM 相对导入的合法扩展名（Node 的 ESM 解析不做扩展名补全）。
+ * `.json` 需要 import attributes，但仍是合法 specifier；`.node` 是原生插件。
+ */
+const ESM_EXTENSIONS = ['.js', '.mjs', '.cjs', '.json', '.node'] as const
+
+/** 从一段 JS 源码里提取相对 specifier（静态 import / re-export / dynamic import）。 */
+export function extractRelativeSpecifiers(source: string): string[] {
+  const specifiers = new Set<string>()
+  const patterns = [
+    // export { x } from './x' / import x from './x'（minify 后 from"./x" 也要命中）
+    /\bfrom\s*(["'])(\.{1,2}\/[^"'\n]*)\1/g,
+    // import './x'（副作用导入）
+    /\bimport\s*(["'])(\.{1,2}\/[^"'\n]*)\1/g,
+    // import('./x')
+    /\bimport\s*\(\s*(["'])(\.{1,2}\/[^"'\n]*)\1\s*\)/g,
+  ]
+  for (const pattern of patterns) {
+    for (const match of source.matchAll(pattern)) specifiers.add(match[2]!)
+  }
+  return [...specifiers]
+}
+
+/** specifier 是否带 Node ESM 可解析的扩展名（目录导入或裸相对路径都不行）。 */
+export function hasEsmExtension(specifier: string): boolean {
+  if (specifier.endsWith('/')) return false
+  return ESM_EXTENSIONS.some((extension) => specifier.endsWith(extension))
+}
+
+/**
+ * ESM 产物门禁：扫描 dist 下全部 .js（跳过 public 子目录的静态资源与 node_modules），
+ * 相对 specifier 必须以 `.js/.mjs/.cjs/.json/.node` 结尾 —— 不以 `/` 结尾、不能无扩展名。
+ *
+ * 返回问题行清单（空数组 = 全部可解析）。**本批不接线到 build**：P0 阶段产物还是 CJS，
+ * 跑 ESM 断言必红；P1 翻转时在 `main()` / `checkBuildOutput` 的调用点把它挂上。
+ */
+export function checkEsmSpecifiers(distRoot: string): string[] {
+  const problems: string[] = []
+
+  for (const file of collectJsFiles(distRoot)) {
+    if (file.split('/').includes('public')) continue
+
+    const source = readFileSync(join(distRoot, file), 'utf8')
+    for (const specifier of extractRelativeSpecifiers(source)) {
+      if (hasEsmExtension(specifier)) continue
+      problems.push(
+        specifier.endsWith('/')
+          ? `ESM 目录导入不可解析（需要指向具体文件）：${file} -> ${specifier}`
+          : `ESM 相对导入缺少扩展名（.js/.mjs/.cjs/.json/.node）：${file} -> ${specifier}`,
+      )
+    }
+  }
+
+  return problems
+}
+
+/** 断言 package.json 的 `type` 是 `module`（P1 翻转后 dist 下的 `.js` 才会被当成 ESM）。 */
+export function checkPackageType(packageJsonPath: string): string[] {
+  if (!existsSync(packageJsonPath)) return [`缺少 package.json：${packageJsonPath}`]
+
+  const manifest = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as { type?: unknown }
+  if (manifest.type !== 'module')
+    return [
+      `package.json 的 type 必须是 "module"，实际是 ${JSON.stringify(manifest.type)}：${packageJsonPath}`,
+    ]
+
+  return []
+}
+
+/**
+ * 入口 ESM 语法断言：默认构建的两个入口必须是 ESM（有 import/export、没有 require/module.exports），
+ * 且文件存在。CJS 产物在 P0 阶段会红 —— 所以本函数只导出、不挂进 `checkBuildOutput`。
+ */
+export function checkEntryEsmSyntax(
+  distRoot: string,
+  entries: readonly string[] = REQUIRED_ENTRIES,
+): string[] {
+  const problems: string[] = []
+
+  for (const entry of entries) {
+    const absolute = join(distRoot, entry)
+    if (!existsSync(absolute)) {
+      problems.push(`缺少构建入口：${entry}`)
+      continue
+    }
+
+    const source = readFileSync(absolute, 'utf8')
+    if (!/^\s*(?:import|export)\b/m.test(source))
+      problems.push(`入口不是 ESM 语法（没有 import/export）：${entry}`)
+    if (
+      /\brequire\s*\(/.test(source) ||
+      /\bmodule\.exports\b/.test(source) ||
+      /(?:^|[^\w$.])exports\s*[.[]/m.test(source)
+    )
+      problems.push(`入口残留 CJS 语法（require / module.exports / exports.*）：${entry}`)
+  }
+
+  return problems
 }
 
 /**

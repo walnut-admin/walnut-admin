@@ -13,7 +13,7 @@ import tsconfigPaths from 'vite-tsconfig-paths'
  *   e2e 才有一个可用的完整数据库。
  * - `hookTimeout` 放宽：全量 AppModule 装配（DB/Redis/socket）远超默认 10s。
  */
-export default defineWalnutVitestConfig({
+const walnutConfig = defineWalnutVitestConfig({
   // e2e 从不跑覆盖率，不产出 coverage 段
   coverageInclude: false,
   plugins: [swc.vite(), tsconfigPaths()],
@@ -29,3 +29,11 @@ export default defineWalnutVitestConfig({
     teardownTimeout: 30_000,
   },
 })
+
+// 测试必须继续测源码（`source` 条件先于 `import`→dist）：理由与两份写法见 vitest.config.ts 的
+// 「测试必须继续测源码」注释 —— `resolve.conditions` 只落 client 环境，Node 侧走 ssr 那份。
+export default {
+  ...walnutConfig,
+  resolve: { conditions: ['source', 'module', 'node', 'development'] },
+  ssr: { resolve: { conditions: ['source', 'module', 'node', 'development'] } },
+}

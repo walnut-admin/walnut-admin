@@ -1,4 +1,6 @@
-import { IWalnutAdminConstRoleMode, WalnutAdminConstRoleMode } from '@walnut-server/const/role'
+import type { IWalnutAdminConstRoleMode } from '@walnut-server/const/role'
+import type { SysUserGenderConstType } from '../user.const'
+import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import {
   WalnutAdminDecoratorFieldBoolean,
   WalnutAdminDecoratorFieldEnum,
@@ -8,7 +10,7 @@ import {
 import { WalnutAdminDecoratorValidatorUuid } from '@walnut-server/decorators/validator'
 import { Expose } from 'class-transformer'
 import { WalnutAdminCommonBasicModel } from '../../shared/base.model'
-import { SysUserGenderConst, SysUserGenderConstType } from '../user.const'
+import { SysUserGenderConst } from '../user.const'
 
 /**
  * user 行的 DTO 字段基座（libs 解耦批 6 随身份内核下沉）。

@@ -1,5 +1,6 @@
 import type { Recordable } from 'easy-fns-ts'
-import { cloneDeep, isNil } from 'lodash'
+import cloneDeep from 'lodash/cloneDeep'
+import isNil from 'lodash/isNil'
 import { regexMap } from './regex'
 
 const DEFAULT_SENSITIVE_KEYS = [

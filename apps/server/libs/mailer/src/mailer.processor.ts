@@ -5,8 +5,8 @@ import { WalnutAdminConstAppProcess } from '@walnut-server/const/app/process'
 import { WalnutAdminConstAppQueue } from '@walnut-server/const/app/queue'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 
+import type { Job } from 'bull'
 import { WalnutAdminCommonBasicProcessor } from '@walnut-server/queue'
-import { Job } from 'bull'
 import { Recordable } from 'easy-fns-ts'
 import { I18nService } from 'nestjs-i18n'
 

@@ -1,7 +1,7 @@
 import type { TransformOptions } from 'class-transformer'
 import { maskEmail, maskPhone } from '@walnut-server/utils/mask'
 import { Transform } from 'class-transformer'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 export function WalnutAdminDecoratorTransformStringEmailMask(
   isArray: boolean = false,

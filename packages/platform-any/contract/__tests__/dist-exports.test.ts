@@ -14,6 +14,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const require_ = createRequire(import.meta.url)
@@ -70,5 +71,63 @@ describe('dist 产物形状（CJS）', () => {
     }
 
     expect(indexKeys).toEqual([...union].sort())
+  })
+})
+
+/**
+ * ESM 产物形状门禁（P0：`exports.import` 从 src/*.ts 改为 dist/*.js 之后新增）。
+ *
+ * 守的是「CJS 绿、ESM 死」这一类只在 `import()` 消费者/`pnpm deploy` 场景暴露的失败：
+ * 产物缺失、`export { default as x }` 变形、barrel 键集漂移。用**真实 `import()`** 逐个加载，
+ * 因为 cjs-module-lexer 那套静态键检测对 ESM 不适用，能证明门户可用的只有解析器自己。
+ */
+describe('dist 产物形状（ESM）', () => {
+  const importDist = async (file: string): Promise<Record<string, unknown>> =>
+    (await import(pathToFileURL(join(distDir, file)).href)) as Record<string, unknown>
+
+  it('每个 dist/*.js 都能被 `import()` 加载，且不含 default（禁止 default 导出的契约）', async () => {
+    const files = readdirSync(distDir).filter((f) => f.endsWith('.js'))
+    expect(files.length, 'dist 里没有任何 .js 产物').toBeGreaterThan(0)
+
+    for (const file of files) {
+      const mod = await importDist(file)
+      if (
+        !TYPE_ONLY_MODULES.includes(
+          file.slice(0, -'.js'.length) as (typeof TYPE_ONLY_MODULES)[number],
+        )
+      )
+        expect(Object.keys(mod).length, `${file} 没有任何导出`).toBeGreaterThan(0)
+      expect(
+        Object.hasOwn(mod, 'default'),
+        `${file} 出现了 default 导出（tsdown 的 export { default as x } 不会 unwrap）`,
+      ).toBe(false)
+    }
+  })
+
+  it('空产物名单（ESM）恰好是纯类型模块（与 CJS 同一张名单）', async () => {
+    const files = readdirSync(distDir).filter((f) => f.endsWith('.js'))
+    const empty: string[] = []
+    for (const file of files) {
+      if (Object.keys(await importDist(file)).length === 0) empty.push(file.slice(0, -'.js'.length))
+    }
+    expect(empty.sort()).toEqual([...TYPE_ONLY_MODULES].sort())
+  })
+
+  it('index.js 的键集 = 所有子模块键集的并集（ESM barrel 语义）', async () => {
+    const files = readdirSync(distDir).filter((f) => f.endsWith('.js') && f !== 'index.js')
+    const indexKeys = Object.keys(await importDist('index.js')).sort()
+
+    const union = new Set<string>()
+    for (const file of files) {
+      for (const key of Object.keys(await importDist(file))) union.add(key)
+    }
+
+    expect(indexKeys).toEqual([...union].sort())
+  })
+
+  it('子路径 ESM 入口（dist/<module>.js）可直接 import 且具名导出可用', async () => {
+    const module_ = await importDist('pagination.js')
+    expect(typeof module_.FilterOpValues).toBe('object')
+    expect(Object.keys(module_.FilterOpValues as object).length).toBeGreaterThan(0)
   })
 })

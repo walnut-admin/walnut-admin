@@ -1,3 +1,5 @@
+import type { Recordable } from 'easy-fns-ts'
+import type { ILockModeConst } from '../lock.const'
 import { IntersectionType } from '@nestjs/swagger'
 import {
   WalnutAdminDecoratorFieldBoolean,
@@ -8,10 +10,9 @@ import {
 import { WalnutAdminDecoratorFieldObject } from '@walnut-server/decorators/field/object.decorator'
 import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
-import { Recordable } from 'easy-fns-ts'
 import { WalnutAdminCommonBasicModel } from '../../shared/base.model'
 import { SysUserDeviceDTO } from '../../user_device/dto/user_device.dto'
-import { ILockModeConst, LockModeConst } from '../lock.const'
+import { LockModeConst } from '../lock.const'
 
 // 批 4 结构重构：schema/ 并入 dto/（原 schema/user_lock.schema.ts 的 SysUserLockModel
 // 改名 SysUserLockDTOBase，SysUserLockRouteRaw / SysUserLockRouteType 随基座类一并搬入），

@@ -72,13 +72,9 @@ import {
   WalnutAdminDecoratorHasRole,
 } from '@walnut-server/guards'
 
+import type { IWalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
-import {
-  AppRoutes,
-  IWalnutAdminConstAppResponseCode,
-  Role,
-  WalnutAdminConstAppResponseCode,
-} from '@walnut/contract'
+import { AppRoutes, Role, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 
 const Permissions = {
   TEST: 'app:error:test',

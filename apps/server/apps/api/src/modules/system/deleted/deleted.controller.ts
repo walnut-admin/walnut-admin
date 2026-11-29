@@ -1,3 +1,4 @@
+import type { WalnutTxContext } from '@walnut-server/db'
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import {
@@ -7,7 +8,7 @@ import {
 } from '@walnut-server/const/decorator/logOperate'
 import { WalnutAdminConstDecoratorRoleMode } from '@walnut-server/const/decorator/role'
 import { WalnutCrudDecorators } from '@walnut-server/crud'
-import { WalnutTx, WalnutTxContext, WalnutTxSession } from '@walnut-server/db'
+import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import {
   WalnutAdminDecoratorParamUuid,
   WalnutAdminDecoratorParamUuids,

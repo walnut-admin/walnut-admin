@@ -1,6 +1,6 @@
+import type { Job } from 'bull'
 import { OnQueueActive, OnQueueCompleted, OnQueueFailed } from '@nestjs/bull'
 import { Logger } from '@nestjs/common'
-import { Job } from 'bull'
 
 export abstract class WalnutAdminCommonBasicProcessor {
   protected logger: Logger

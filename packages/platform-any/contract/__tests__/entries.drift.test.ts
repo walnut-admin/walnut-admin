@@ -246,7 +246,9 @@ describe('entries / barrel / exports drift gate', () => {
       const expected: Record<string, string> = {
         source: `./src/${module}.ts`,
         types: `./src/${module}.ts`,
-        import: `./src/${module}.ts`,
+        // `import` 必须指**真 ESM 产物**：指 src/*.ts 时本地符号链接能跑，
+        // `pnpm deploy` 进 node_modules 后 Node 拒绝类型剥离
+        import: `./dist/${module}.js`,
         require: `./dist/${module}.cjs`,
         default: `./dist/${module}.cjs`,
       }

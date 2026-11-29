@@ -15,7 +15,7 @@ import { getWalnutAdminCookieString } from '@walnut-server/cookie'
 import { WalnutAdminExceptionUserLocked } from '@walnut-server/exceptions/business/auth'
 import { SysUserLockService } from '@walnut-server/identity'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 const WalnutAdminConstDecoratorLockKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_LOCK_FREE')
 

@@ -4,7 +4,7 @@ import {
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminExceptionRsaPubKeyNotFound } from '@walnut-server/exceptions/business/rsa'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import { AppTechCacheService } from '../cache.service'
 
 @Injectable()

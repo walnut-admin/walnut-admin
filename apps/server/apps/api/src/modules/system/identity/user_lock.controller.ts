@@ -12,13 +12,14 @@ import {
 } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 
+import type { WalnutTxContext } from '@walnut-server/db'
 import { AuthOpaqueCoreService } from '@walnut-server/auth'
 import {
   WalnutAdminConstDecoratorLogOperateAction,
   WalnutAdminConstDecoratorLogOperateTitle,
   WalnutAdminConstDecoratorLogOperateType,
 } from '@walnut-server/const/decorator/logOperate'
-import { WalnutTx, WalnutTxContext, WalnutTxSession } from '@walnut-server/db'
+import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 

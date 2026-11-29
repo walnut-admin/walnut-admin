@@ -6,7 +6,7 @@ import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
 import { getWalnutAdminCookie } from '@walnut-server/cookie'
 import { WalnutAdminExceptionRefreshTokenExpired } from '@walnut-server/exceptions/business/auth'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 @Injectable()
 export class JwtRefreshGuard extends AuthGuard(WalnutAdminConstAppAuthStrategy.JWT_REFRESH_TOKEN) {

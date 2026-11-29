@@ -4,14 +4,11 @@ import { Inject, Injectable, Logger } from '@nestjs/common'
 import { AppTechCryptoService } from '@walnut-server/crypto'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 
+import type { IIdentityOtpService } from '../../identity.ports'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { maskIdentityValue } from '@walnut-server/utils/mask'
-import { isNil } from 'lodash'
-import {
-  IIdentityOtpService,
-  IOtpType,
-  WALNUT_ADMIN_IDENTITY_OTP_SERVICE,
-} from '../../identity.ports'
+import isNil from 'lodash/isNil'
+import { IOtpType, WALNUT_ADMIN_IDENTITY_OTP_SERVICE } from '../../identity.ports'
 
 import { SysUserIdentityStatusResponseDTO } from '../dto/user_identity.dto'
 import {

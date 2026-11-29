@@ -1,9 +1,9 @@
-import { IWalnutAdminConstAppEnv, WalnutAdminConstAppEnv } from '@walnut-server/const/app/env'
+import type { IWalnutAdminConstAppEnv } from '@walnut-server/const/app/env'
+import { WalnutAdminConstAppEnv } from '@walnut-server/const/app/env'
 
-import {
-  IWalnutAdminConstAppHTTPMethods,
-  WalnutAdminConstAppHTTPMethods,
-} from '@walnut-server/const/app/methods'
+import type { IWalnutAdminConstAppHTTPMethods } from '@walnut-server/const/app/methods'
+import type { IWalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { WalnutAdminConstAppHTTPMethods } from '@walnut-server/const/app/methods'
 import {
   WalnutAdminDecoratorFieldEnum,
   WalnutAdminDecoratorFieldNumber,
@@ -12,7 +12,7 @@ import {
 import { WalnutAdminDecoratorFieldObject } from '@walnut-server/decorators/field/object.decorator'
 import { WalnutAdminCommonBasicModel } from '@walnut-server/identity'
 import { RealOmitType, RealPickType } from '@walnut-server/utils/dto'
-import { IWalnutAdminConstAppResponseCode, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { Expose } from 'class-transformer'
 
 // 批 4 结构重构：schema 文件（原 error.schema.ts，与 dto 同级）并入 dto/，

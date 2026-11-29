@@ -9,7 +9,8 @@ import {
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 
 import { arrToTree, formatTree, TreeNodeItem } from 'easy-fns-ts'
-import { cloneDeep, omit } from 'lodash'
+import cloneDeep from 'lodash/cloneDeep'
+import omit from 'lodash/omit'
 
 import { SharedAreaBasicRepository } from './area.basic.repository'
 import { SharedAreaEntity } from './entity/area.entity'

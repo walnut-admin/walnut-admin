@@ -1,11 +1,12 @@
 import { InjectQueue } from '@nestjs/bull'
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 
+import type { Queue } from 'bull'
 import { WalnutAdminConstAppProcess } from '@walnut-server/const/app/process'
 import { WalnutAdminConstAppQueue } from '@walnut-server/const/app/queue'
 import { LocaleType } from '@walnut/contract'
-import { Job, Queue } from 'bull'
-import { isNil } from 'lodash'
+import { Job } from 'bull'
+import isNil from 'lodash/isNil'
 
 @Injectable()
 export class AppSmsService implements OnModuleInit {

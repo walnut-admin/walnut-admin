@@ -20,13 +20,14 @@ import {
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
 import { IWalnutAdminConstAppSettingAuthOpaqueKeys } from '@walnut-server/const/app/setting'
 
+import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
 import {
   WalnutAdminConstDecoratorLogOperateAction,
   WalnutAdminConstDecoratorLogOperateTitle,
   WalnutAdminConstDecoratorLogOperateType,
 } from '@walnut-server/const/decorator/logOperate'
-import { WalnutTx, WalnutTxContext, WalnutTxSession } from '@walnut-server/db'
+import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import {
   ApiWalnutOkResponse,
   WalnutAdminSwaggerResponseSuccessSchemeData,

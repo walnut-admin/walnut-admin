@@ -1,8 +1,6 @@
+import type { IWalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
 import { ApiProperty } from '@nestjs/swagger'
-import {
-  IWalnutAdminConstAppCacheType,
-  WalnutAdminConstAppCacheType,
-} from '@walnut-server/const/app/cache'
+import { WalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
 import {
   WalnutAdminDecoratorFieldDate,
   WalnutAdminDecoratorFieldEnum,

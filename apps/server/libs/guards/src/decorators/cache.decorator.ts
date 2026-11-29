@@ -1,3 +1,4 @@
+import type { Cache } from 'cache-manager'
 import {
   CACHE_KEY_METADATA,
   CACHE_MANAGER,
@@ -20,8 +21,7 @@ import {
   IWalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
-import { Cache } from 'cache-manager'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import { firstValueFrom, Observable, of } from 'rxjs'
 
 interface IWalnutAdminDecoratorCacheConfig {

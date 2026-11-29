@@ -2,7 +2,7 @@ import type { Recordable } from 'easy-fns-ts'
 import type { IncomingHttpHeaders } from 'node:http'
 import { Injectable } from '@nestjs/common'
 import { maskEmail, maskPhone, maskSensitiveFields } from '@walnut-server/utils/mask'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 @Injectable()
 export class SharedMaskService {

@@ -11,7 +11,7 @@ import {
 } from '@walnut-server/exceptions/base/406'
 import { SharedIpService } from '@walnut-server/ip'
 import { stripApiPrefix } from '@walnut/utils/sign-raw'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 // permanent blacklist paths (common malicious scan paths)
 // 与 BlacklistPathMiddleware 共用（guard 只覆盖已路由请求；未命中路由的扫描路径

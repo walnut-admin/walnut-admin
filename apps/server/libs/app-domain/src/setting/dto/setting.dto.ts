@@ -1,7 +1,9 @@
-import { ApiProperty, IntersectionType } from '@nestjs/swagger'
-import {
+import type {
   IWalnutAdminConstAppSettingScopeType,
   IWalnutAdminConstAppSettingType,
+} from '@walnut-server/const/app/setting'
+import { ApiProperty, IntersectionType } from '@nestjs/swagger'
+import {
   WalnutAdminConstAppSettingScopeType,
   WalnutAdminConstAppSettingType,
 } from '@walnut-server/const/app/setting'

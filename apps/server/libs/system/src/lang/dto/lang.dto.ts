@@ -1,3 +1,4 @@
+import type { LocaleType } from '@walnut/contract'
 import { ApiProperty } from '@nestjs/swagger'
 import {
   WalnutAdminDecoratorFieldBoolean,
@@ -11,7 +12,6 @@ import {
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
 import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
-import { LocaleType } from '@walnut/contract'
 import { Expose } from 'class-transformer'
 
 // 批 4 结构重构：schema/ 并入 dto/（原 schema/lang.schema.ts 的 SysLangModel

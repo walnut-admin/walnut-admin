@@ -1,7 +1,7 @@
 import { ArgumentMetadata, Injectable, PipeTransform } from '@nestjs/common'
 import { isValidDeviceId, WALNUT_DEVICE_ID_PREFIX } from '@walnut-server/const/app/device'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 /**
  * 业务键 string 的入口格式约束管道族 —— 裸 param/query 收进白名单形态

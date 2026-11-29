@@ -1,5 +1,6 @@
 import type { IWalnutAdminRequestList } from '@walnut-server/list'
 import type { EntityManager } from 'typeorm'
+import type { IIdentityDataScopeInvalidator } from '../../identity.ports'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import {
   AppTechCacheAppSettingsService,
@@ -10,10 +11,7 @@ import { WalnutAdminConstSafeRoleId, WalnutAdminConstSafeUserId } from '@walnut-
 import { runAfterCommit } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { omitUndefined } from '@walnut-server/utils'
-import {
-  IIdentityDataScopeInvalidator,
-  WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR,
-} from '../../identity.ports'
+import { WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR } from '../../identity.ports'
 import { SysUserEntity } from '../entity/user.entity'
 import { SysUserRepositoryService } from '../repo/user.repo.service'
 import { SysUserBasicRepository } from '../user.basic.repository'

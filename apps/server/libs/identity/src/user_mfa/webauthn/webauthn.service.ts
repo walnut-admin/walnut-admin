@@ -18,16 +18,14 @@ import {
 import { isoBase64URL } from '@simplewebauthn/server/helpers'
 import { AppTechCacheMfaService } from '@walnut-server/cache'
 
+import type { IIdentityMfaPostVerification } from '../../identity.ports'
 import { AppTechCryptoService } from '@walnut-server/crypto'
 import {
   WalnutAdminExceptionBadRequest,
   WalnutAdminExceptionNotFound,
 } from '@walnut-server/exceptions/base.exception'
-import { isNil } from 'lodash'
-import {
-  IIdentityMfaPostVerification,
-  WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION,
-} from '../../identity.ports'
+import isNil from 'lodash/isNil'
+import { WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION } from '../../identity.ports'
 import { SysUserMfaRepositoryService } from '../repo/user_mfa.repo.service'
 import { SysUserMfaWebauthnAuthenticateVerifyDTO } from './webauthn.dto'
 

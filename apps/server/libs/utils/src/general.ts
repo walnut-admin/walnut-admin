@@ -1,4 +1,4 @@
-import { random } from 'lodash'
+import random from 'lodash/random'
 
 // 嵌套对象 ↔ 扁平 path 已上收 `@walnut/utils/object-paths`（双端共用），此处保留旧导入面
 export { objectToPaths } from '@walnut/utils/object-paths'

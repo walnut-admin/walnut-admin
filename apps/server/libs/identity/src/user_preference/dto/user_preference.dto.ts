@@ -1,10 +1,17 @@
+import type { LocaleType } from '@walnut/contract'
+import type {
+  IColorModeConst,
+  ICVDConst,
+  IFontSizeConst,
+  ILayoutModeConst,
+} from '../preference.const'
 import {
   WalnutAdminDecoratorFieldBoolean,
   WalnutAdminDecoratorFieldEnum,
 } from '@walnut-server/decorators/field'
 import { WalnutAdminDecoratorFieldObject } from '@walnut-server/decorators/field/object.decorator'
 import { RealPickType } from '@walnut-server/utils/dto'
-import { Locale, LocaleType } from '@walnut/contract'
+import { Locale } from '@walnut/contract'
 import { Expose } from 'class-transformer'
 import { WalnutAdminCommonBasicModel } from '../../shared/base.model'
 import {
@@ -12,10 +19,6 @@ import {
   CVDConst,
   fontSizeConst,
   fontSizeValues,
-  IColorModeConst,
-  ICVDConst,
-  IFontSizeConst,
-  ILayoutModeConst,
   layoutModeConst,
 } from '../preference.const'
 

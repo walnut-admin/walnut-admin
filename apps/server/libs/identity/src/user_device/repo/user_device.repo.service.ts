@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { WalnutPGConnectionName, withWalnutSystemManager } from '@walnut-server/db'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import { DataSource } from 'typeorm'
 import { SysUserDeviceEntity } from '../entity/user-device.entity'
 

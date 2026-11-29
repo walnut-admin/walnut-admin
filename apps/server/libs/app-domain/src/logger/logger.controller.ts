@@ -1,3 +1,4 @@
+import type { AppLoggerLogTypeType } from './dto/logger.dto'
 import {
   Body,
   Controller,
@@ -25,7 +26,6 @@ import {
   AppLoggerDTOListRequest,
   AppLoggerDTOListResponse,
   AppLoggerLogType,
-  AppLoggerLogTypeType,
   AppLoggerReadResponseDTO,
 } from './dto/logger.dto'
 import { AppLoggerService } from './logger.service'

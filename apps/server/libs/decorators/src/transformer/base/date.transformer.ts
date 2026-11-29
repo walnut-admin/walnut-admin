@@ -3,7 +3,7 @@ import { applyDecorators } from '@nestjs/common'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 
 import { Transform } from 'class-transformer'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 function defaultResOpt(): IWADTDateResOpt {
   return {

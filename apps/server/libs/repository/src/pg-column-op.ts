@@ -1,6 +1,6 @@
 import type { EntityMetadata } from 'typeorm'
 import { Logger } from '@nestjs/common'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 /**
  * list 查询的**列类型 → 算子 / 值解释**唯一真源（P0 止血 · 批次 1）。

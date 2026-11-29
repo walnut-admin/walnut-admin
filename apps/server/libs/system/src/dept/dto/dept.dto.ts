@@ -1,3 +1,4 @@
+import type { ISysDeptStatus } from '../dept.const'
 import { ApiProperty, IntersectionType } from '@nestjs/swagger'
 import {
   WalnutAdminDecoratorFieldEnum,
@@ -13,7 +14,7 @@ import {
 import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
 import { Expose, Type } from 'class-transformer'
 import { ValidateNested } from 'class-validator'
-import { ISysDeptStatus, SysDeptStatusConst } from '../dept.const'
+import { SysDeptStatusConst } from '../dept.const'
 
 /**
  * 部门 DTO 基座 ↔ `SysDeptEntity` 逐字段对应（dept/post/employee 三模块是新增表，

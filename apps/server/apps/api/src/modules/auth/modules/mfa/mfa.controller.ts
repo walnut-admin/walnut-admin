@@ -8,7 +8,8 @@ import {
   AuthSuccessDTO,
 } from '@walnut-server/auth'
 
-import { WalnutTx, WalnutTxContext, WalnutTxSession } from '@walnut-server/db'
+import type { WalnutTxContext } from '@walnut-server/db'
+import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
 import {

@@ -1,8 +1,6 @@
+import type { IWalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
 import { ApiProperty } from '@nestjs/swagger'
-import {
-  IWalnutAdminConstDecoratorLogAuthType,
-  WalnutAdminConstDecoratorLogAuthType,
-} from '@walnut-server/const/decorator/logAuth'
+import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
 import {
   WalnutAdminDecoratorFieldBoolean,
   WalnutAdminDecoratorFieldDate,

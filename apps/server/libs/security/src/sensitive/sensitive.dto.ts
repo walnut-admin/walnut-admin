@@ -1,3 +1,7 @@
+import type {
+  IWalnutAdminConstSecurityLevel,
+  IWalnutAdminConstVerifyMethod,
+} from './sensitive.const'
 import {
   WalnutAdminDecoratorFieldBoolean,
   WalnutAdminDecoratorFieldEnum,
@@ -5,9 +9,7 @@ import {
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
 import {
-  IWalnutAdminConstSecurityLevel,
   IWalnutAdminConstSecuritySensitiveType,
-  IWalnutAdminConstVerifyMethod,
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
   WalnutAdminConstVerifyMethod,

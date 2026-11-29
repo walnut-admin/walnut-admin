@@ -1,12 +1,8 @@
+import type { ThrottlerModuleOptions } from '@nestjs/throttler'
 import { Injectable, Logger, SetMetadata, Type } from '@nestjs/common'
 import { ModuleRef, Reflector } from '@nestjs/core'
-import {
-  ThrottlerGuard,
-  ThrottlerModuleOptions,
-  ThrottlerRequest,
-  ThrottlerStorage,
-} from '@nestjs/throttler'
-import { isNil } from 'lodash'
+import { ThrottlerGuard, ThrottlerRequest, ThrottlerStorage } from '@nestjs/throttler'
+import isNil from 'lodash/isNil'
 
 // Note: IWalnutAdminThrottleConfigProvider interface has been moved to @walnut-server/types/walnut-admin/guard.d.ts
 // as IWalnutAdminThrottleConfigProvider

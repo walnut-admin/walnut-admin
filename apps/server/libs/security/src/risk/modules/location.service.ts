@@ -5,7 +5,7 @@ import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { SharedIpService } from '@walnut-server/ip'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import {
   calcScoreAndLevel,
   SecurityRiskConfigService,

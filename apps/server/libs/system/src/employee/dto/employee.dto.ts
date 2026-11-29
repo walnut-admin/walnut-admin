@@ -1,3 +1,4 @@
+import type { ISysEmployeeStatus } from '../employee.const'
 import { ApiProperty, IntersectionType } from '@nestjs/swagger'
 import {
   WalnutAdminDecoratorFieldDate,
@@ -12,7 +13,7 @@ import {
 } from '@walnut-server/list'
 import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
-import { ISysEmployeeStatus, SysEmployeeStatusConst } from '../employee.const'
+import { SysEmployeeStatusConst } from '../employee.const'
 
 /**
  * 职工 DTO 基座 ↔ `SysEmployeeEntity` 逐字段对应。

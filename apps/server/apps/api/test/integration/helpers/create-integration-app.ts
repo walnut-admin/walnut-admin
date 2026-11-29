@@ -1,6 +1,5 @@
 import type { DynamicModule, INestApplication, Provider, Type } from '@nestjs/common'
-import type { DataSource } from 'typeorm'
-import type { PostgresDataSourceOptions } from 'typeorm/driver/postgres/PostgresDataSourceOptions'
+import type { DataSource, DataSourceOptions } from 'typeorm'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import * as process from 'node:process'
@@ -87,7 +86,9 @@ export async function initWalnutPgAdminDataSource(app: INestApplication): Promis
   const adminUser = readEnvLocalValue('DATABASE_PG_USER')
   const adminPass = readEnvLocalValue('DATABASE_PG_PASS')
 
-  const appOptions = appDataSource.options as PostgresDataSourceOptions
+  // typeorm 不把 PostgresDataSourceOptions 从根导出；根只导出 DataSourceOptions（联合类型）。
+  // 用 Extract 收窄到 postgres 分支，避免深路径 `typeorm/driver/postgres/...`（ESM/`exports` 下不可解析）。
+  const appOptions = appDataSource.options as Extract<DataSourceOptions, { type: 'postgres' }>
 
   const admin = new TypeOrmDataSource({
     type: 'postgres',

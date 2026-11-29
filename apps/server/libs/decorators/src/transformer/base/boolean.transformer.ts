@@ -1,7 +1,7 @@
 import type { TransformOptions } from 'class-transformer'
 import { applyDecorators } from '@nestjs/common'
 import { Transform } from 'class-transformer'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 function defaultReqOpt(): IWADTBoolReqOpt {
   return {

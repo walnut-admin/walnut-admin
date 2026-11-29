@@ -1,6 +1,7 @@
+import type { WalnutTxContext } from '@walnut-server/db'
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Put } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import { WalnutTx, WalnutTxContext, WalnutTxSession } from '@walnut-server/db'
+import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
   WalnutAdminDecoratorDecryptRequest,

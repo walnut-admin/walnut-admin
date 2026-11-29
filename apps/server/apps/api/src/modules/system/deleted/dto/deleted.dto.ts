@@ -1,3 +1,4 @@
+import type { Recordable } from 'easy-fns-ts'
 import { ApiProperty, IntersectionType } from '@nestjs/swagger'
 import {
   WalnutAdminDecoratorFieldDate,
@@ -10,7 +11,6 @@ import {
 } from '@walnut-server/list'
 import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
 import { Expose, Transform } from 'class-transformer'
-import { Recordable } from 'easy-fns-ts'
 import { WalnutAdminCommonBasicModel } from '@/common/model/base.model'
 import { WalnutAdminVirtualUserDTO } from '@/common/model/virtual/user'
 

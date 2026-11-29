@@ -4,7 +4,8 @@ import type { EntityManager } from 'typeorm'
 import { Inject, Injectable } from '@nestjs/common'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 
-import { IIdentityOtpService, WALNUT_ADMIN_IDENTITY_OTP_SERVICE } from '../identity.ports'
+import type { IIdentityOtpService } from '../identity.ports'
+import { WALNUT_ADMIN_IDENTITY_OTP_SERVICE } from '../identity.ports'
 import {
   SysUserIdentityBindRequestDTO,
   SysUserIdentityCheckRequestDTO,

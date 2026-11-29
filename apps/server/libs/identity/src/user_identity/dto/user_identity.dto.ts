@@ -1,5 +1,9 @@
 import type { Recordable } from 'easy-fns-ts'
 
+import type {
+  IWalnutAdminConstSysUserIdentityPurpose,
+  IWalnutAdminConstSysUserIdentityType,
+} from '../identity.const'
 import {
   WalnutAdminDecoratorFieldBoolean,
   WalnutAdminDecoratorFieldDate,
@@ -13,8 +17,6 @@ import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 import { WalnutAdminCommonBasicModel } from '../../shared/base.model'
 import {
-  IWalnutAdminConstSysUserIdentityPurpose,
-  IWalnutAdminConstSysUserIdentityType,
   WalnutAdminConstSysUserIdentityPurpose,
   WalnutAdminConstSysUserIdentityType,
 } from '../identity.const'

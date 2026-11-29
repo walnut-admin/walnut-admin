@@ -8,8 +8,13 @@ import {
   checkAssets,
   checkBuildOutput,
   checkEntries,
+  checkEntryEsmSyntax,
+  checkEsmSpecifiers,
   checkLibArtifacts,
+  checkPackageType,
   collectAliasLeaks,
+  extractRelativeSpecifiers,
+  hasEsmExtension,
   readLibNamesFromTsconfig,
   REQUIRED_ASSETS,
   REQUIRED_ENTRIES,
@@ -129,6 +134,14 @@ describe('verify-build-assets', () => {
     expect(collectAliasLeaks(root)).toEqual([])
   })
 
+  it('产物里的 minified `from"@/…"`（无空格）也必须被抓到', () => {
+    const clean = join(root, 'apps/api/src/app/minified.js')
+    mkdirSync(join(root, 'apps/api/src/app'), { recursive: true })
+    writeFileSync(clean, 'export{x}from"@/app/app.module"\n')
+
+    expect(collectAliasLeaks(root)).toEqual(['apps/api/src/app/minified.js'])
+  })
+
   it('checkBuildOutput 全绿；任一类问题都并入同一份清单', () => {
     expect(checkBuildOutput(root, tsconfigPath)).toEqual([])
 
@@ -142,5 +155,99 @@ describe('verify-build-assets', () => {
     expect(problems).toContain('缺少构建入口：apps/worker/src/main.js')
     expect(problems).toContain('缺少 lib 产物入口：libs/foo/src/index.js')
     expect(problems).toContain('产物仍含未改写的编译期别名导入：apps/api/src/leak.js')
+  })
+})
+
+// P0 新增：ESM 产物门禁的纯逻辑与单测。**本批不接线到 build** ——
+// 现有产物是 CJS，跑 ESM 断言必红；P1 翻转 `type: module` 时再把它挂上。
+describe('产物级 ESM 门禁（P1 接线前的逻辑就绪）', () => {
+  const writeDist = (file: string, content: string): void => {
+    mkdirSync(join(root, file, '..'), { recursive: true })
+    writeFileSync(join(root, file), content)
+  }
+
+  it('hasEsmExtension：只认 Node ESM 可解析的扩展名；目录 / 无扩展名 / .ts 都不行', () => {
+    for (const specifier of ['./x.js', './x.mjs', './x.cjs', './x.json', './x.node'])
+      expect(hasEsmExtension(specifier), specifier).toBe(true)
+    for (const specifier of ['./x', './dir/', './x.ts', '../y'])
+      expect(hasEsmExtension(specifier), specifier).toBe(false)
+  })
+
+  it('extractRelativeSpecifiers：静态 / re-export / 副作用 / dynamic 都收，裸包跳过', () => {
+    const source = [
+      "import { a } from './a.js'",
+      "export { b } from '../b.js'",
+      "import './side-effect.js'",
+      "const c = await import('./c.js')",
+      "import lodash from 'lodash'",
+      "import fs from 'node:fs'",
+    ].join('\n')
+
+    expect(extractRelativeSpecifiers(source).sort()).toEqual([
+      '../b.js',
+      './a.js',
+      './c.js',
+      './side-effect.js',
+    ])
+  })
+
+  it('clean 产物 → 空数组', () => {
+    writeDist('apps/api/src/app/clean.js', "import './dep.js'\nexport { x } from '../x.mjs'\n")
+    expect(checkEsmSpecifiers(root)).toEqual([])
+  })
+
+  it('无扩展名相对导入 → 报错（Node ESM 不做扩展名补全）', () => {
+    writeDist('apps/api/src/app/no-ext.js', "import './dep'\n")
+    const problems = checkEsmSpecifiers(root)
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toContain('缺少扩展名')
+    expect(problems[0]).toContain('apps/api/src/app/no-ext.js -> ./dep')
+  })
+
+  it('目录导入（以 / 结尾）→ 报「目录导入不可解析」', () => {
+    writeDist('apps/api/src/app/dir.js', "export * from './dir/'\n")
+    const problems = checkEsmSpecifiers(root)
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toContain('目录导入不可解析')
+    expect(problems[0]).toContain('./dir/')
+  })
+
+  it('minified 形态（from"./dep" / import("./dep")）同样被抓', () => {
+    writeDist('apps/api/src/app/min.js', 'export{x}from"./dep"\nconst y=await import("./other")\n')
+    const problems = checkEsmSpecifiers(root)
+    expect(problems).toHaveLength(2)
+    expect(problems.join('\n')).toContain('./dep')
+    expect(problems.join('\n')).toContain('./other')
+  })
+
+  it('public/** 豁免（静态资源目录不参与 ESM specifier 扫描）', () => {
+    writeDist('apps/api/src/public/bundle.js', "import './no-extension'\n")
+    expect(checkEsmSpecifiers(root)).toEqual([])
+  })
+
+  it('checkPackageType：type=module 通过；commonjs / 缺文件都报', () => {
+    const manifest = join(root, 'package.json')
+    writeFileSync(manifest, JSON.stringify({ type: 'module' }))
+    expect(checkPackageType(manifest)).toEqual([])
+
+    writeFileSync(manifest, JSON.stringify({ type: 'commonjs' }))
+    expect(checkPackageType(manifest)[0]).toContain('必须是 "module"')
+
+    expect(checkPackageType(join(root, '__missing__.json'))[0]).toContain('缺少 package.json')
+  })
+
+  it('checkEntryEsmSyntax：CJS 入口报错；换成 ESM 后全绿；缺入口也报', () => {
+    // beforeEach 写的入口是 `exports.x = 1`（CJS）：既没有 import/export，也残留 CJS 语法
+    const problems = checkEntryEsmSyntax(root)
+    expect(problems.filter((problem) => problem.includes('残留 CJS 语法'))).toHaveLength(2)
+    expect(problems.filter((problem) => problem.includes('不是 ESM 语法'))).toHaveLength(2)
+
+    for (const entry of REQUIRED_ENTRIES)
+      writeDist(entry, "import { x } from './dep.js'\nexport const main = x\n")
+    expect(checkEntryEsmSyntax(root)).toEqual([])
+
+    expect(checkEntryEsmSyntax(root, ['apps/api/src/__missing__.js'])).toEqual([
+      '缺少构建入口：apps/api/src/__missing__.js',
+    ])
   })
 })

@@ -5,7 +5,7 @@ import { AuthGuard } from '@nestjs/passport'
 
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
 import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 export const WalnutAdminConstDecoratorJwtFreeKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_JWT_FREE')
 

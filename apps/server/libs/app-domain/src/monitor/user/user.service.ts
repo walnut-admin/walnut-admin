@@ -6,7 +6,7 @@ import { AuthRefreshSharedService, AuthSignoutService } from '@walnut-server/aut
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { SysUserDeviceRepositoryService } from '@walnut-server/identity'
 import { SysDeviceRepositoryService, SysDeviceSharedService } from '@walnut-server/system'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import { AppMonitorUserDTOBase } from './dto/user.dto'
 import { AppMonitorUserRepositoryService } from './repo/user.repo.service'
 import { AppMonitorUserBasicRepository } from './user.basic.repository'

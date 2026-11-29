@@ -1,11 +1,10 @@
 import type { EntityManager } from 'typeorm'
+import type { IIdentityDeviceService, IIdentityMonitorRepository } from '../../identity.ports'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { isDev } from '@walnut-server/config/utils/env'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import {
-  IIdentityDeviceService,
-  IIdentityMonitorRepository,
   WALNUT_ADMIN_IDENTITY_DEVICE_SERVICE,
   WALNUT_ADMIN_IDENTITY_MONITOR_REPOSITORY,
 } from '../../identity.ports'

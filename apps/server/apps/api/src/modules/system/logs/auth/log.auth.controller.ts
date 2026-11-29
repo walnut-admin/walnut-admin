@@ -4,8 +4,9 @@ import { JwtAccessGuard } from '@walnut-server/auth'
 
 import { WalnutAdminConstDecoratorLogOperateTitle } from '@walnut-server/const/decorator/logOperate'
 
+import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutCrudDecorators } from '@walnut-server/crud'
-import { WalnutTx, WalnutTxContext, WalnutTxSession } from '@walnut-server/db'
+import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 
 import {
   WalnutAdminDecoratorParamUuid,

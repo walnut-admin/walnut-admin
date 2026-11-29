@@ -2,7 +2,7 @@ import { ArgumentMetadata, Injectable, PipeTransform } from '@nestjs/common'
 import { WalnutAdminConstAppConfig } from '@walnut-server/const/app/config'
 
 import { WalnutAdminExceptionInvalidID } from '@walnut-server/exceptions/base/400'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 /**
  * PostgreSQL `uuid` 主键的入口校验（对应 Mongo 版 `WalnutAdminPipeMongoId`）。

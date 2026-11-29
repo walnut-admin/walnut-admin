@@ -1,4 +1,5 @@
 import type { IWalnutAdminMenuMeta } from '@walnut/contract/menu'
+import type { Recordable } from 'easy-fns-ts'
 import { ApiProperty, IntersectionType } from '@nestjs/swagger'
 import {
   WalnutAdminDecoratorFieldBoolean,
@@ -17,7 +18,6 @@ import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/util
 import { CacheKeyStrategy, MenuTernal, MenuType } from '@walnut/contract/menu'
 import { Expose, Type } from 'class-transformer'
 import { ValidateNested } from 'class-validator'
-import { Recordable } from 'easy-fns-ts'
 import { getMetadataArgsStorage } from 'typeorm'
 import { SysMenuEntity } from '../entity/menu.entity'
 

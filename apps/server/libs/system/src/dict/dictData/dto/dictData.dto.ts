@@ -1,3 +1,4 @@
+import type { SysDictDataTagTypeConstType } from '../dict-data.const'
 import { ApiProperty, IntersectionType } from '@nestjs/swagger'
 import {
   WalnutAdminDecoratorFieldBoolean,
@@ -13,7 +14,7 @@ import {
 } from '@walnut-server/list'
 import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
-import { SysDictDataTagTypeConst, SysDictDataTagTypeConstType } from '../dict-data.const'
+import { SysDictDataTagTypeConst } from '../dict-data.const'
 
 // 批 4 结构重构：schema/ 并入 dto/（原 schema/dictData.schema.ts 的 SysDictDataModel
 // 改名 SysDictDataDTOBase），装饰器与字段本体零改动

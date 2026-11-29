@@ -3,7 +3,7 @@ import * as opaque from '@serenity-kit/opaque'
 import { AppTechCacheOpaqueService } from '@walnut-server/cache'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import { AuthOpaqueCoreService } from '../core/opaque.core.service'
 
 /**

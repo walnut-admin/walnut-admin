@@ -33,13 +33,19 @@ const entries = {
 
 export default defineConfig({
   entry: entries,
-  // 只产 CJS，与现状一致；后端 require 是既成事实
-  format: ['cjs'],
+  // 双格式：CJS（`.cjs`，后端 require 的既成事实）+ ESM（`.js`，`exports.import` 的落点）。
+  // ESM 必须是**真产物**而不是指向 `src/*.ts` 的 `import` 条件：本地 workspace 符号链接侥幸能跑，
+  // `pnpm deploy` 进 node_modules 后 Node 拒绝类型剥离（ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING）。
+  format: ['cjs', 'esm'],
+  // tsdown 在 `type: module` 的包里默认给 ESM 用 `.mjs`；这里显式钉成 `.js`，
+  // 与 `exports.import` / `module` 字段逐字一致（`dist/index.mjs` 会让手写 exports 对不上）。
+  // 注意 rolldown 的 format 值是 `'es'` / `'cjs'`（不是 `'esm'`）。
+  outExtensions: ({ format }) => ({ js: format === 'es' ? '.js' : '.cjs' }),
   // 包不发布、`types` 指源码、dist 的 `.map` 无消费者 ⇒ 关掉（迁移 Ledger C01 / 决策点 ③）
   sourcemap: false,
   clean: true,
-  // CJS 产物**不要开 minify**：压缩后的 re-export 对 cjs-module-lexer 不可见，
-  // ESM 侧具名导入会静默丢失
+  // 产物**不要开 minify**：压缩后的 re-export 对 cjs-module-lexer 不可见，
+  // ESM 侧具名导入会静默丢失；压缩还会把 `from "x"` 写成 `from"x"`（产物门禁按两种形态匹配）
   minify: false,
   // types 指源码、dist 的 d.ts 无消费者 ⇒ 关掉，同时绕开 rolldown-plugin-dts 的坑
   dts: false,

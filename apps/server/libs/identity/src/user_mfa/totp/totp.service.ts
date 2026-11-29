@@ -6,15 +6,13 @@ import { AppTechCryptoService } from '@walnut-server/crypto'
 import { registerAfterCommitHook } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions'
 
+import type { IIdentityMfaPostVerification } from '../../identity.ports'
 import { WalnutAdminExceptionDataExists } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import { generateSecret, generateURI, verify } from 'otplib'
 import * as QRCode from 'qrcode'
-import {
-  IIdentityMfaPostVerification,
-  WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION,
-} from '../../identity.ports'
+import { WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION } from '../../identity.ports'
 import { SysUserRepositoryService } from '../../user/repo/user.repo.service'
 import { SysUserMfaEntity } from '../entity/user-mfa.entity'
 import { SysUserMfaHelperService } from '../mfa.shared.service'

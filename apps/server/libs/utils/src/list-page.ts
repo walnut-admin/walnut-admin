@@ -1,4 +1,4 @@
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 /**
  * list 分页入参的**唯一正规化口径**（批次 1 · P0 止血）。

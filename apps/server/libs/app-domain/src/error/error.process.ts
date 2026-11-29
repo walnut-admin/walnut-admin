@@ -1,9 +1,9 @@
+import type { Job } from 'bull'
 import { Process, Processor } from '@nestjs/bull'
 import { Logger } from '@nestjs/common'
 import { WalnutAdminConstAppProcess } from '@walnut-server/const/app/process'
 import { WalnutAdminConstAppQueue } from '@walnut-server/const/app/queue'
 import { WalnutAdminCommonBasicProcessor } from '@walnut-server/queue'
-import { Job } from 'bull'
 import { AppErrorDTOSafe } from './error.dto'
 import { AppErrorService } from './error.service'
 

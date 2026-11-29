@@ -8,7 +8,7 @@ import {
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { WalnutAdminExceptionNoAccessRolePermission } from '@walnut-server/exceptions/business/auth'
 import { Role, RoleType } from '@walnut/contract'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 @Injectable()
 export class WalnutAdminGuardRole implements CanActivate {

@@ -1,3 +1,4 @@
+import type { WalnutTxContext } from '@walnut-server/db'
 import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Req } from '@nestjs/common'
 import { ApiParam, ApiTags } from '@nestjs/swagger'
 import { WalnutAdminGuardJwtFree } from '@walnut-server/auth'
@@ -12,7 +13,7 @@ import {
 } from '@walnut-server/const/decorator/logOperate'
 import { AppTechCookieService } from '@walnut-server/cookie'
 import { WalnutCrudDecorators } from '@walnut-server/crud'
-import { WalnutTx, WalnutTxContext, WalnutTxSession } from '@walnut-server/db'
+import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'

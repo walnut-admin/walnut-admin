@@ -1,3 +1,4 @@
+import type { AppKeyStatusConstType, AppKeyTypeConstType } from '../key.const'
 import { ApiProperty } from '@nestjs/swagger'
 import {
   WalnutAdminDecoratorFieldDate,
@@ -17,12 +18,7 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator'
-import {
-  AppKeyStatusConst,
-  AppKeyStatusConstType,
-  AppKeyTypeConst,
-  AppKeyTypeConstType,
-} from '../key.const'
+import { AppKeyStatusConst, AppKeyTypeConst } from '../key.const'
 
 // 批 4 结构重构：schema/ 并入 dto/（原 schema/key.schema.ts 的 AppKeyModel 改名
 // AppKeyDTOBase，AppKeyMetaTypeRaw / AppKeyMetaType 随基座类一并搬入），

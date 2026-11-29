@@ -2,11 +2,11 @@
 
 > 前后端共享的**类型与常量契约** —— 错误码、响应信封、API 路由、分页、i18n / 菜单 / 角色枚举、数据权限档位、JWT payload、socket 事件、cookie 与 token 键名，一个事实只有一个家。
 
-|               |                                                                                                                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 目录          | `packages/platform-any/contract`                                                                                                                                                                                    |
-| 平台 / 运行时 | `platform: any` ｜ `type: contract` ｜ `runtime: none`（`package.json` 的 `walnut` 块）                                                                                                                             |
-| 消费方式      | **双模**：前端 Vite 经 `source` / `import` 条件直读 `src/*.ts`（JIT）；后端经 `require` 条件拿 `dist/*.cjs`（`tsdown` 产出）。见 [ADR 0002](../../../apps/docs/src/zh-CN/content/adr/0002-dual-mode-consumption.md) |
+|               |                                                                                                                                                                                                                                                          |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-any/contract`                                                                                                                                                                                                                         |
+| 平台 / 运行时 | `platform: any` ｜ `type: contract` ｜ `runtime: none`（`package.json` 的 `walnut` 块）                                                                                                                                                                  |
+| 消费方式      | **双模**：前端 Vite 经 `source` 条件直读 `src/*.ts`（JIT）；后端经 `require` 条件拿 `dist/*.cjs`，ESM 消费方经 `import` 条件拿 `dist/*.js`（`tsdown` 双格式产出）。见 [ADR 0002](../../../apps/docs/src/zh-CN/content/adr/0002-dual-mode-consumption.md) |
 
 ## 它是什么
 
@@ -30,14 +30,14 @@
     ".": {
       "source": "./src/index.ts",
       "types": "./src/index.ts",
-      "import": "./src/index.ts",
+      "import": "./dist/index.js",
       "require": "./dist/index.cjs",
       "default": "./dist/index.cjs"
     },
     "./*": {
       "source": "./src/*.ts",
       "types": "./src/*.ts",
-      "import": "./src/*.ts",
+      "import": "./dist/*.js",
       "require": "./dist/*.cjs",
       "default": "./dist/*.cjs"
     }

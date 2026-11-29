@@ -2,7 +2,7 @@ import { defineWalnutVitestConfig } from '@walnut/vitest-config'
 import swc from 'unplugin-swc'
 import tsconfigPaths from 'vite-tsconfig-paths'
 
-export default defineWalnutVitestConfig({
+const walnutConfig = defineWalnutVitestConfig({
   // 用例在 apps/api/src 而不是 src —— 覆盖范围要跟着根目录口径走
   coverageInclude: ['apps/api/src'],
   plugins: [
@@ -39,3 +39,20 @@ export default defineWalnutVitestConfig({
     testTimeout: 60_000,
   },
 })
+
+/**
+ * 测试必须**继续测源码**，不许悄悄测到 dist。
+ *
+ * `@walnut/contract` / `@walnut/utils` 的 `exports` 把 `import` 指向真 ESM 产物（`dist/*.js`），
+ * 不再指 `src/*.ts`（P0：修 `pnpm deploy` 进 node_modules 后的类型剥离爆炸）。自定义 `source`
+ * 条件排在 `import` 前面，让 Vitest 的模块图仍然解析到 `src`。
+ *
+ * 两处都要显式写：Vite 8 的 `resolve.conditions` 只落到 client 环境，Node 侧测试走的是
+ * `ssr.resolve.conditions`（Vitest 还会把它透传成 worker 的 `--conditions`）。
+ * 数组是**替换**语义，所以默认条件（module / node / development）一并列出。
+ */
+export default {
+  ...walnutConfig,
+  resolve: { conditions: ['source', 'module', 'node', 'development'] },
+  ssr: { resolve: { conditions: ['source', 'module', 'node', 'development'] } },
+}

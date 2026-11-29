@@ -2,7 +2,7 @@ import type { PipeTransform, Type } from '@nestjs/common'
 import { DefaultValuePipe, ParseArrayPipe, Query } from '@nestjs/common'
 import { WalnutAdminPipeRequired } from '@walnut-server/pipes'
 
-import { merge } from 'lodash'
+import merge from 'lodash/merge'
 
 interface IWalnutAdminDecoratorQueryArrayOptions {
   fieldName: string

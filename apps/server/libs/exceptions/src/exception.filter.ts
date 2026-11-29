@@ -1,11 +1,12 @@
 import type { ArgumentsHost } from '@nestjs/common'
 import { Catch, ExceptionFilter, HttpStatus, Inject, Logger } from '@nestjs/common'
 
+import type { IWalnutAdminErrorReporter } from './error-reporter.port'
 import { SharedBLPathService } from '@walnut-server/blpath'
 import { setCustomHeaders } from '@walnut-server/utils/headers'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { I18nContext } from 'nestjs-i18n'
-import { IWalnutAdminErrorReporter, WALNUT_ADMIN_ERROR_REPORTER } from './error-reporter.port'
+import { WALNUT_ADMIN_ERROR_REPORTER } from './error-reporter.port'
 import { WalnutAdminExceptionHandler } from './handler'
 
 export async function translateResponseMessage(res: IWalnutAdminResponseBase, i18n: I18nContext) {

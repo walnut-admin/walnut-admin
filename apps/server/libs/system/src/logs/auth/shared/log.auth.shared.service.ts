@@ -8,7 +8,7 @@ import {
   WalnutAdminConstDecoratorLogAuthType,
 } from '@walnut-server/const/decorator/logAuth'
 import { SharedIpService } from '@walnut-server/ip'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import { I18nContext } from 'nestjs-i18n'
 import { WALNUT_ADMIN_SYSTEM_FAILED_LOGIN_RISK_COLLECTOR } from '../../../system.ports'
 import { SysLogAuthRepoService } from '../repo/log.auth.repo.service'

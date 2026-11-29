@@ -13,7 +13,7 @@ import {
   WALNUT_PG_LIST_TOTAL_ALIAS,
 } from '@walnut-server/repository'
 
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import { DataSource } from 'typeorm'
 import { SysLocaleEntity } from '../entity/locale.entity'
 

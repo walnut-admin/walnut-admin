@@ -17,7 +17,7 @@ import {
   WalnutAdminConstSysUserIdentityPurpose,
 } from '@walnut-server/identity'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 
 import { WalnutAdminConstVerifyMethod } from './sensitive.const'
 

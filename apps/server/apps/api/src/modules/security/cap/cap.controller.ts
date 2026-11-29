@@ -1,5 +1,5 @@
+import type { Solution } from '@cap.js/server'
 import type { SchemaObject } from '@nestjs/swagger'
-import { Solution } from '@cap.js/server'
 import { Body, Controller, HttpCode, HttpStatus, Post, Req } from '@nestjs/common'
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { WalnutAdminGuardJwtFree } from '@walnut-server/auth'

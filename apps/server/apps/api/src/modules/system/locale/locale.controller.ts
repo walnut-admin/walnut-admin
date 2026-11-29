@@ -19,7 +19,8 @@ import { WalnutAdminGuardJwtFree } from '@walnut-server/auth'
 import { WalnutAdminConstDecoratorLogOperateTitle } from '@walnut-server/const/decorator/logOperate'
 import { WalnutCrudDecorators } from '@walnut-server/crud'
 
-import { WalnutTx, WalnutTxContext, WalnutTxSession } from '@walnut-server/db'
+import type { WalnutTxContext } from '@walnut-server/db'
+import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { WalnutAdminDecoratorParamArray } from '@walnut-server/decorators/params'
 import { WalnutAdminSwaggerResponseSuccessSchemeData } from '@walnut-server/decorators/swagger'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
@@ -33,6 +34,7 @@ import {
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 
+import type { LocaleType } from '@walnut/contract'
 import {
   LocalePayloadTransformPipe,
   SysLocaleDTO,
@@ -46,7 +48,7 @@ import {
   SysLocaleService,
 } from '@walnut-server/system'
 import { getAllConstraints } from '@walnut-server/utils/response'
-import { Locale, LocaleType, SystemRoutes } from '@walnut/contract'
+import { Locale, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { ValidationError } from 'class-validator'
 

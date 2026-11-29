@@ -8,7 +8,7 @@ import { SecurityRiskService } from '@walnut-server/security/risk/risk.service'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import { Recordable } from 'easy-fns-ts'
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import {
   isWalnutAdminRiskFailClose,
   resolveWalnutAdminRiskSensitivity,

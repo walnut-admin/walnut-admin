@@ -1,10 +1,12 @@
 import type { EntityManager } from 'typeorm'
-import { Inject, Injectable } from '@nestjs/common'
-import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
-import {
+import type {
   IIdentityDeviceService,
   IIdentityMonitorRepository,
   IIdentitySignoutService,
+} from '../identity.ports'
+import { Inject, Injectable } from '@nestjs/common'
+import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import {
   WALNUT_ADMIN_IDENTITY_DEVICE_SERVICE,
   WALNUT_ADMIN_IDENTITY_MONITOR_REPOSITORY,
   WALNUT_ADMIN_IDENTITY_SIGNOUT_SERVICE,

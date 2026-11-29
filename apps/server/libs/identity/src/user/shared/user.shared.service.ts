@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm'
+import type { IIdentityDataScopeInvalidator } from '../../identity.ports'
 import { randomBytes } from 'node:crypto'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
@@ -7,11 +8,8 @@ import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.e
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { WalnutAdminExceptionUserBannedToSignin } from '@walnut-server/exceptions/business/auth'
 import { AppTokenService } from '@walnut-server/token'
-import { omit } from 'lodash'
-import {
-  IIdentityDataScopeInvalidator,
-  WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR,
-} from '../../identity.ports'
+import omit from 'lodash/omit'
+import { WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR } from '../../identity.ports'
 import { SysUserDeviceSharedService } from '../../user_device/shared/user_device.shared.service'
 import { SysUserEntity } from '../entity/user.entity'
 import { ISysUserPopulated, SysUserRepositoryService } from '../repo/user.repo.service'

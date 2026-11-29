@@ -4,7 +4,7 @@ import { isDev } from '@walnut-server/config/utils/env'
 import { RequestHeaders } from '@walnut/contract/http'
 import { isbot } from 'isbot'
 
-import { isNil } from 'lodash'
+import isNil from 'lodash/isNil'
 import { UAParser } from 'ua-parser-js'
 
 @Injectable()
