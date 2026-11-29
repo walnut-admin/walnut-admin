@@ -247,11 +247,22 @@ export default defineConfig({
        * `auth-setup` 依赖 —— 它负责「admin 凭据能过完整 UI 登录」的门禁与 TOTP secret
        * 写入（依赖链 auth-setup → stack-setup）。不变量 7 不变：auth-setup 不产出
        * storageState，journey 用例仍各自走 UI / 协议登录。
+       *
+       * C14（2026-11-29）：**本 project 自带串行约束**（`workers: 1` + `fullyParallel: false`）。
+       * 今天顶层已经是 `workers: 1`，所以这两项目前与顶层同值、行为零变化；写在这里是为了
+       * 把「journey 内部的负载顺序」钉成 project 自己的契约 —— 将来谁为提速调高顶层 workers
+       * （其他 project 可以并发），journey 也不会跟着并发。原因是负载排序、不是掩盖失败：
+       * 长 UI journey（J9 等）与后端限流预算（`APP_THROTTLE_LIMIT=120` / `TTL=60s` per realIp）
+       * 直接耦合，并发会把「限流打满 → 前端 replace 到 /not-allowed」的概率叠高
+       * （C14 的失败签名见 `tests/journey/deleted-recover.spec.ts` 头注释）。`retries` 仍是 0。
+       * journey 专属 profile 只跑这一个 project、且顶层就是 1 个 worker，行为不变（快路径没变慢）。
        */
       name: 'journey',
       testMatch: /journey\/.*\.spec\.ts/,
       dependencies: ['auth-setup'],
       grepInvert: quarantineGrepInvert,
+      fullyParallel: false,
+      workers: 1,
       use: { ...devices['Desktop Chrome'], userAgent: SIGN_USER_AGENT },
     },
   ],

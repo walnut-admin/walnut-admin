@@ -39,7 +39,7 @@
 > 构建产物治理与两道新门禁、client/tooling 小修）；📋 新增 C07–C13（线上凭据轮换、跨环境密钥
 > 分离、剩余 audit 归因、运维面三项、admin 测试运行器、glob 边口径、构建可选下一刀）；
 > 🚫 新增 D19–D22（strictPropertyInitialization 保留、mailer 真实发信待线上、apps/api rootDir
-> 既有形态、UA-parser/tinymce 许可证）。**当前清点：✅ 38（含 B05 的重封完成半边） / 🔧 1（C13 首屏专项） / 📋 12 / 🚫 22，共 77 条。**
+> 既有形态、UA-parser/tinymce 许可证）。**当前清点：✅ 40（含 B05 的重封完成半边） / 🔧 1（C13 首屏专项） / 📋 11 / 🚫 22，共 77 条。**
 >
 > **ID 是稳定引用**：`A` = ✅ 已清零 / `B` = 🔧 进行中（本表已全部收口，ID 保留作稳定引用）/ `C` = 📋 决策点 /
 > `D` = 🚫 做不到，编号按**表内行序**（2026-11-28 一次成文，A01–A24 / B01–B04 / C01–C06 / D01–D18）。
@@ -142,7 +142,7 @@
 | C11 | admin 接入测试运行器 | 📋（**2026-11-29 拍板：暂缓——先前端优化后补测试**） | admin 无 `test` 任务、无 vitest 配置——`utils/error/withErrorBoundary` 等新工具没有单测挂点（纪律 6 在 admin 侧悬空）；`tooling/vitest-config` 预设现成，client 的 jsdom 形态可直接参照。所有者拍板：前端有大量历史代码要先做优化，现在补测试没有意义，等优化波之后再接测试框架 | 随前端优化批次一起接 vitest（jsdom）+ 工具类单测；不补历史组件测试 | 前端优化波启动时一并实施 |
 | C12 | cycles 门禁的 glob 展开边口径 | ✅（**2026-11-29 拍板修源头+纳入判定，已实施**） | menu 三节点真环（`views/system/menu/utils.ts` eager glob 全部 146 个视图 → 视图回引）解开：glob 改非 eager、选项表改 `reactive([])` 原地填充（WForm 经 `componentProp` 绑定要求引用稳定，grep 核对消费方语义等价）；菜单页的视图下拉从「chunk 静态依赖」变「打开页面后并发动态加载」——产物结构核对：menu chunk 内 146 个动态 import、0 个静态视图 import。demo 自环 ×5 用 Vite 否定模式（`['./*.vue', '!./index.vue']`）排除自身。门禁把 eager glob 边纳入运行时判定（非 eager 仍不算），基线维持 1 SCC / 1 对——纳入后实测不新增环；造红自测（eager 探针红、非 eager 绿）齐全；prepush 段注释同步。验证：lint:cycles 1.2s 绿、admin types/lint/build 过、pages e2e 9 passed、scripts 860 用例过 | 完成；pages e2e 跑的是既有 dist-staging（新鲜度口径见 agent 报告），终验时会以新 stage 产物再跑 | 已解除 |
 | C13 | 首屏懒加载专项（审计 + 门禁 + 修源） | 🔧（**2026-11-29 转专项，所有者拍板**） | 所有者拍板两件事：① **CSS 拆分不做**——总量仅几十 KB（88.9KB gz），收益配不上风险；② 首屏懒加载值得做**专项**：静态闭包分析（入口 + 登录页的 chunk BFS 与包归因）会低估/漏掉「链路把依赖拖进首屏/登录页」的问题（dev server 看不到），要 **build → preview 伺服产物 → 连本地后端 → 浏览器网络瀑布实测** 双口径核对；并把结论固化成**门禁**（登录页闭包预算 + 重依赖黑名单：出现在入口/登录页闭包即红）+ 按需报告命令，防止未来新模块/新依赖被拉进首屏 | 专项批次执行：静态分析 → preview + playwright 网络实测 → 门禁扩展（`check:bundle-budget` 增登录闭包预算与黑名单 + 报告模式）→ 按发现修源（vendor 组手法）→ 修后复测 | 专项落地：门禁进 release.yml 生效、审计发现的重依赖清出首屏/登录页闭包、黑名单随首版审计建立 |
-| C14 | default profile 全量并发下 J9 的负载敏感超时 | 📋 | B05 的定位：J9 回收站 journey 在 default 全 project 并发下两次超时拆页（`locator.fill` 等到页面被关闭，229 次轮询），失败窗口均伴随后端限流触发（`current=137, threshold=120`）与 IP 临时封禁；journey 专属 profile 与 default 下单跑均全绿——代码回归已排除，是并发争抢 + 该用例长轮询的交互。建议选项：① 加固 J9 的等待判据（把「轮询元素」改成「等条件 + 短超时显式失败」），超时预算给到该用例实际负载上限；② default profile 把 journey project 串行化或单独分组（牺牲墙钟时间换稳定）；③ 调限流阈值——**不建议**（安全配置为测试让路） | 建议 ①+② 组合：先按 ① 加固 J9（它是最长的 UI journey），不够再上 ②；此项不作为其他批次的前置 | J9 在 default 全量并发下连续多轮全绿 |
+| C14 | default profile 全量并发下 J9 的负载敏感超时 | ✅（**2026-11-29 拍板 ①+② 组合，已实施**） | 根因深挖（比 B05 更进一步）：顶层 workers 本就是 1，「并发」是全 project **累计负载**——限流器把全部 loopback 归一成 127.0.0.1，default 全量时 1 分钟桶实测 155~291/120；真正杀死 J9 的是 `fill` 的 action timeout=0（元素不出现就静默轮询到 teardown，报错只剩「browser has been closed」）+ 前端拦截器把 42900/40603 统一跳转 `/not-allowed`（元素永不回来）。处置 ①：J9 等待判据全部 web-first 断言化 + 步骤级预算（UI 段 90s、用例 150s，依据=限流窗口 60s × 1.5 倍 + DB 轮询余量，注释写明）+ 诊断助手（失败现场带 URL/行数/最近 12 条业务响应）+ PG 轮询间隔节流；处置 ②：journey project 钉 `workers:1 + fullyParallel:false`（当前行为零变化，把负载顺序钉成项目契约；retries 仍 0，不靠重试掩盖）。验证：J9 单跑 4.7s、**default 全量连续两轮 54/54 全绿**（第二轮负载更重仍绿）、journey 13/13 快路径不变慢 | 完成；e2e 不变量逐条未破（未 FLUSH、未碰 dev 库、UA/XFF 口径原样） | 已解除；若未来调高顶层 workers，journey 的串行契约已在项目级钉住 |
 
 ### 4. 🚫 做不到 / 刻意保留（18 条）
 
