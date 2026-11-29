@@ -51,7 +51,7 @@
 | **D13②** `libs/context` 并入 `libs/als` | `libs/context` 已删除，`rg '@walnut-server/context' apps/server` 只剩别名残留。**搬的是模块边界，两套 `AsyncLocalStorage` 实例刻意不合并** —— 合并实例会让 winston 读不到 `requestId` —— `add9481b` |
 | **`batch15-a`** 一段超时不再杀并发兄弟段 | 超时分支改调 `killChildTree(child)`（只收本条 gate 的子树），不再是无参的 `killActiveChild()`；兄弟段被连带判死的假红消失 —— `17450ef5` |
 | **`batch15-b`** 门禁预算按段区分 | `tooling/scripts/src/ci/prepush.ts` 里 `PrepushGate.budgetMs` 优先、缺省回落 `GATE_BUDGET_MS`（600s），`SLOW_GATE_BUDGET_MS` 给 lint / test 两段；`PREPUSH_BUDGET_MS` 仍是全表一处的覆盖入口 —— `17450ef5` · `5dbdb4e8` |
-| **D14** 剩余注册面守卫 | `apps/server/apps/api/test/architecture/lib-registration.drift.spec.ts` 现在把磁盘 `libs/<name>` 与它头注释里列的全部注册面逐面对账（含三份 `tsconfig.app.json` 的 `include`、`eslint.config.ts` 的分层名单、`tsconfig.lib.json` 的内容形状）—— `add9481b` |
+| **D14** 剩余注册面守卫 | `apps/server/apps/api/test/architecture/lib-registration.drift.spec.ts` 以磁盘（`libs/` 下含 `src/index.ts` 的目录）为基准对账两个按 lib 登记的注册面（tsconfig `paths`、`eslint.config.ts` 分层名单 + `layer(...)` 接线）；折叠后的输入面（nest `filenames` 的 `libs` 通配、三份 app tsconfig 的 `libs` 通配）只做结构断言 —— `add9481b`（2026-11-29 收缩，ADR 0032） |
 | **A4** 孤儿模块守卫 | `apps/server/apps/api/test/architecture/orphan-module.drift.spec.ts`：扫 `@Module` 类再找 `imports` 命中，零引用即红 —— `add9481b` |
 | **C1** admin 请求体 `as` → `satisfies` | `apps/admin/src/api/system/device.ts` 已换成 `satisfies`；真根因不是断言而是 **`Initial` 类型取了实体面**，改取 wire 面 `components['schemas']['SysDeviceDTOInitialRequest']` 后两处松动各按真因修（`getMemoryGB(): number`、`deviceInfo.type` 可选就不发）—— `b382a580` |
 | **C3** `concurrency` G6 偶发 | 两条都关：测试侧种子改显式提交事务（`e2dc612d`），库侧是**真 bug** —— `apps/server/libs/db/src/tx.interceptor.ts` 的 catch 只 release 不 rollback，毒连接带着未提交事务回池（`c7f7e11f`）；负对照在真实 PG 上读到 `expected 'idle in transaction' to be 'idle'` |

@@ -62,6 +62,14 @@ security / app-domain 等域），`apps/api/src` 只剩组合根、wire DTO 与 
 是按当时的语义写的：现在新增 lib 还要同步三份 `infra/nest/*.json` 与三份 `infra/swc/*.swcrc`，
 漏项由 `lib-registration.drift.spec.ts` 拦下。
 
+> **2026-11-29 追记（ADR 0032）**：上面那段注册面清单已再次收缩 —— 新增 lib 现在只需改
+> **3 处**：根 `tsconfig.json` 的 `paths`（2 个键）、`eslint.config.ts` 的分层名单、
+> `lib-registration.drift.spec.ts` 的分层矩阵（`pnpm walnut scaffold:lib` 一键完成）。
+> nest `filenames` 折叠成 `libs` 通配、app include 折叠成 `libs` 下的通配、每 lib 的
+> `tsconfig.lib.json` 与 nest library project 块已删除（`nest build <lib>` 无消费者）。
+> 别名与产物形状不再靠「多处配置互相印证」，而由 `infra/scripts/verify-build-assets.ts`
+> 在构建末尾断言。历史清单（7 处）留在上一段，不改写。
+
 ## 2026-11-03 追记：`packages/platform-node` 的搬迁被实测否决
 
 有一轮提案主张把 `libs/` 里「业务无关的基建」（28 个库）下沉到 `packages/platform-node`，

@@ -1,27 +1,26 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { SERVER_ROOT } from './module-graph'
 
 /**
- * 路径别名表的漂移守卫：`apps/server/tsconfig.json` 的 `compilerOptions.paths` 是**唯一真源**，
- * `infra/swc/{dev,stage,prod}.swcrc` 的 `jsc.paths` 是同一张表的三份手抄副本。
- * 四份表互不联动：抄错一份，`tsc` / lint / 单测全都不报，只在对应环境的产物里表现为
- * 别名解析不到（或指到别的目录）。
+ * 路径别名表的漂移守卫：`apps/server/tsconfig.json` 的 `compilerOptions.paths` 是**唯一真源**。
  *
- * ① 真源是 server tsconfig 的 `compilerOptions.paths`。tsc（类型检查）与 SWC（`nest build` 的
- *    转译）各读各的表，所以三份 swcrc 都要与它逐键对账。
- * ② 比对前把**两侧**每个值的前导 `./` 剥掉（只剥一个）。dev.swcrc 的值从合并提交 `b63ec42a`
- *    起就全部没有 `./` 前缀，在 `jsc.baseUrl: "."` 下语义等价；而 `scaffold:lib` 给 swcrc 插入的
- *    也正是无 `./` 形态（`tooling/scripts/src/scaffold/lib-registration.ts` 的 `insertSwcPaths`）——
- *    严格逐字断言会被脚手架自己打红。
- * ③ 与 `lib-registration.drift.spec.ts` ①③ 的分工：那边守 `@walnut-server/<lib>` 的**键集合
- *    ≡ 磁盘 libs** 与根别名的值；本文件守它没管的面 —— `@/*`、swcrc 的 `/*` 变体值、不属于
- *    `@walnut-server/<lib>` 的外来别名，以及四份表的**键序**。两边都红是 lib 注册问题；只这边红
- *    是 alias 表被抄错。
- * ④ 不守 `outDir`：产物目录归 `pnpm walnut lint:turbo-cache`（它顺 `tsConfigPath` 解析 outDir）。
- * ⑤ `build/image/server/infra/swc/*.swcrc` 是 `.gitignore`（`build/image/`）下的镜像 staging 副本，
- *    由构建脚本生成，**不是第五张手抄表**，本文件不读它。
+ * 2026-11-29（ADR 0032）之前，三份 `infra/swc/{dev,stage,prod}.swcrc` 的 `jsc.paths` 是同一张表的
+ * 三份手抄副本，本文件逐键对账四张表。Nest CLI 12 的 SWC builder 已把 tsconfig 的 `paths` +
+ * `pathsBasePath` 自动注入 `swcOptions`（`swc-defaults.js`），手抄副本没有消费者；更糟的是
+ * `deepMerge(swcOptions, swcrc)` 让两份表**互相掩盖错误**（实测：只改坏一份，产物仍然全绿）。
+ * 副本删除后本文件改成守两件事：
+ *
+ * ① **tsconfig paths ↔ 磁盘**：`@/*` 指向 `apps/api/src`；每个 `@walnut-server/<name>` 指向
+ *    `libs/<name>/src`，且键集合 ≡ 磁盘上含 `src/index.ts` 的 lib 目录集合；
+ * ② **不许把镜像加回来**：三份 swcrc 出现 `jsc.paths` 或 `jsc.baseUrl` 即红（含篡改自测）。
+ *
+ * 与 `lib-registration.drift.spec.ts` ① 的分工：那边守「注册面齐全」（新增 lib 必须登记）；
+ * 本文件守「这张表本身没抄错」（值指到别的 lib / 指向不存在的目录 / 外来别名混入），以及
+ * 「别名只有一份真源」这条架构约束。两边都红是 lib 注册问题；只这边红是 alias 表被抄错。
+ *
+ * 不守 `outDir`：产物目录归 `pnpm walnut lint:turbo-cache`（它顺 `tsConfigPath` 解析 outDir）。
  */
 
 const TSCONFIG_FILE = 'tsconfig.json'
@@ -30,6 +29,8 @@ const SWCRC_FILES = [
   'infra/swc/prod.swcrc',
   'infra/swc/stage.swcrc',
 ] as const
+const SERVER_ALIAS_PREFIX = '@walnut-server/'
+const API_ALIAS = '@/*'
 
 type PathsTable = Record<string, string[]>
 
@@ -41,126 +42,151 @@ function readTsconfigPaths(): PathsTable {
   return readJson<{ compilerOptions: { paths: PathsTable } }>(TSCONFIG_FILE).compilerOptions.paths
 }
 
-function readSwcPaths(file: string): PathsTable {
-  return readJson<{ jsc: { paths: PathsTable } }>(file).jsc.paths
+/** 磁盘真源：libs/ 下含 src/index.ts 的目录名（排序） */
+function readDiskLibs(): string[] {
+  const libsRoot = resolve(SERVER_ROOT, 'libs')
+  return readdirSync(libsRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .filter((name) => existsSync(resolve(libsRoot, name, 'src', 'index.ts')))
+    .sort()
 }
 
-/** 剥掉值的前导 `./`（只剥一个）：tsconfig 写 `./libs/x/src`，swcrc 可能写 `libs/x/src` */
-function normalizeTargets(targets: readonly string[]): string[] {
-  return targets.map((target) => target.replace(/^\.\//, ''))
+/** 别名名：`@walnut-server/<name>` / `<name>/*` 归并到 `<name>` */
+function aliasLibNames(paths: PathsTable): string[] {
+  return [
+    ...new Set(
+      Object.keys(paths)
+        .filter((key) => key.startsWith(SERVER_ALIAS_PREFIX))
+        .map((key) => key.slice(SERVER_ALIAS_PREFIX.length).replace(/\/\*$/, '')),
+    ),
+  ].sort()
 }
 
 /**
- * 逐键对账（纯函数；自测用合成对象跑同一套判定，证明它不是空转），返回问题行：
- * 缺键 / 多键 / 值不一致（带两侧原始数组）/ 键序不同。键序只在键集合相等时比 ——
- * 否则「少一个键导致后面全部错位」会淹没在键序噪音里。
+ * ① tsconfig paths ↔ 磁盘的问题集（纯函数；自测用合成对象跑同一套判定）。
+ * `apiSrcExists` 由调用方传入（自测里不需要真实目录）。
  */
-function collectProblems(ref: PathsTable, cand: PathsTable): string[] {
+function collectTsconfigProblems(
+  paths: PathsTable,
+  diskLibs: readonly string[],
+  apiSrcExists: boolean,
+): string[] {
   const problems: string[] = []
-  const refKeys = Object.keys(ref)
-  const candKeys = Object.keys(cand)
+  const keys = Object.keys(paths)
 
-  const missing = refKeys.filter((key) => !(key in cand))
-  if (missing.length > 0) problems.push(`缺键 ${missing.length} 个：[${missing.join(', ')}]`)
+  if (JSON.stringify(paths[API_ALIAS]) !== JSON.stringify(['./apps/api/src/*']))
+    problems.push(
+      `${API_ALIAS} 应指向 ['./apps/api/src/*']，实际 ${JSON.stringify(paths[API_ALIAS])}`,
+    )
+  if (!apiSrcExists) problems.push('apps/api/src 不存在（@/* 的指向落空）')
 
-  const extra = candKeys.filter((key) => !(key in ref))
-  if (extra.length > 0)
-    problems.push(`多键 ${extra.length} 个（真源里没有）：[${extra.join(', ')}]`)
+  const aliased = aliasLibNames(paths)
+  const missingKeys = diskLibs.filter((name) => !aliased.includes(name))
+  if (missingKeys.length > 0)
+    problems.push(`磁盘 libs 缺别名（没有对应 paths 键）：[${missingKeys.join(', ')}]`)
 
-  for (const key of refKeys) {
-    if (!(key in cand)) continue
-    const expectedTargets = ref[key]
-    const actualTargets = cand[key]
-    if (!expectedTargets || !actualTargets) continue
-    const expected = normalizeTargets(expectedTargets)
-    const actual = normalizeTargets(actualTargets)
-    if (JSON.stringify(expected) !== JSON.stringify(actual))
+  const unknownKeys = keys.filter(
+    (key) =>
+      key !== API_ALIAS &&
+      !(
+        key.startsWith(SERVER_ALIAS_PREFIX) &&
+        diskLibs.includes(key.slice(SERVER_ALIAS_PREFIX.length).replace(/\/\*$/, ''))
+      ),
+  )
+  if (unknownKeys.length > 0)
+    problems.push(`paths 里有不指向磁盘 lib 的未知键：[${unknownKeys.join(', ')}]`)
+
+  for (const name of aliased) {
+    const rootTargets = paths[`${SERVER_ALIAS_PREFIX}${name}`]
+    const subTargets = paths[`${SERVER_ALIAS_PREFIX}${name}/*`]
+    if (JSON.stringify(rootTargets) !== JSON.stringify([`./libs/${name}/src`]))
       problems.push(
-        `键 "${key}" 的值不一致：真源 [${ref[key]?.join(', ')}]，候选 [${cand[key]?.join(', ')}]`,
+        `${SERVER_ALIAS_PREFIX}${name} 应指向 [./libs/${name}/src]，实际 ${JSON.stringify(rootTargets)}`,
       )
-  }
-
-  if (missing.length === 0 && extra.length === 0) {
-    const firstDiff = refKeys.findIndex((key, index) => key !== candKeys[index])
-    if (firstDiff >= 0) {
+    if (JSON.stringify(subTargets) !== JSON.stringify([`./libs/${name}/src/*`]))
       problems.push(
-        `键序不同：第 ${firstDiff + 1} 个键真源是 "${refKeys[firstDiff]}"，候选是 "${candKeys[firstDiff]}"`,
+        `${SERVER_ALIAS_PREFIX}${name}/* 应指向 [./libs/${name}/src/*]，实际 ${JSON.stringify(subTargets)}`,
       )
-    }
+    if (!existsSync(resolve(SERVER_ROOT, 'libs', name, 'src')))
+      problems.push(`别名 ${SERVER_ALIAS_PREFIX}${name} 指向的 libs/${name}/src 不存在`)
   }
 
   return problems
 }
 
-describe('路径别名表漂移：tsconfig 为真源，三份 swcrc 逐键对账', () => {
-  it('tsconfig 的 paths 至少 65 条（2026-11-24 实测地板；libs 只增不减，是地板不是等号）且含 @/* 键', () => {
-    const ref = readTsconfigPaths()
-    expect(Object.keys(ref).length).toBeGreaterThanOrEqual(65)
-    expect(Object.keys(ref)).toContain('@/*')
+/** 一份 swcrc 中与别名镜像有关的形状（`jsc` 允许其它真实选项，如 parser / transform） */
+interface ISwcrcAliasMirror {
+  jsc?: { baseUrl?: unknown; paths?: unknown; [key: string]: unknown }
+}
+
+/** ② 一份 swcrc 是否把别名镜像加回来了（空数组 = 干净） */
+function collectMirrorProblems(swcrc: ISwcrcAliasMirror): string[] {
+  const problems: string[] = []
+  if (swcrc.jsc?.baseUrl !== undefined)
+    problems.push(
+      'jsc.baseUrl 又出现了 —— Nest CLI 会从 tsconfig 注入 pathsBasePath，副本没有消费者',
+    )
+  if (swcrc.jsc?.paths !== undefined)
+    problems.push('jsc.paths 又出现了 —— 别名真源只有 tsconfig 一处（Nest CLI 自动注入 SWC）')
+  return problems
+}
+
+describe('路径别名表：tsconfig 是唯一真源，值与磁盘逐项对账', () => {
+  it('至少 65 条 paths（libs 只增不减，是地板不是等号）且含 @/* 键', () => {
+    const paths = readTsconfigPaths()
+    expect(Object.keys(paths).length).toBeGreaterThanOrEqual(65)
+    expect(Object.keys(paths)).toContain(API_ALIAS)
   })
 
-  it.each(SWCRC_FILES)('%s 的 paths 与 tsconfig 逐键一致（归一化前导 ./，键序一致）', (file) => {
-    expect(collectProblems(readTsconfigPaths(), readSwcPaths(file))).toEqual([])
+  it('tsconfig paths ≡ 磁盘 libs（键集合 / 每个值 / 目标目录存在）', () => {
+    const diskLibs = readDiskLibs()
+    expect(diskLibs.length).toBeGreaterThan(0)
+    expect(
+      collectTsconfigProblems(
+        readTsconfigPaths(),
+        diskLibs,
+        existsSync(resolve(SERVER_ROOT, 'apps/api/src')),
+      ),
+    ).toEqual([])
   })
 
-  it('自测：缺键 / 多键 / 改值 / 改序四类都被 collectProblems 抓到（证明对账非空转）', () => {
+  it('自测：缺键 / 多键 / 改值 / @/* 指错四类都被 collectTsconfigProblems 抓到', () => {
+    const diskLibs = ['const', 'utils']
     const ref: PathsTable = {
       '@/*': ['./apps/api/src/*'],
       '@walnut-server/const': ['./libs/const/src'],
       '@walnut-server/const/*': ['./libs/const/src/*'],
+      '@walnut-server/utils': ['./libs/utils/src'],
+      '@walnut-server/utils/*': ['./libs/utils/src/*'],
     }
 
-    const withoutKey = (table: PathsTable, key: string): PathsTable => {
-      const copy = { ...table }
-      delete copy[key]
-      return copy
-    }
+    // 正例：完整表必须判绿（否则下面三条负对照没有意义）
+    expect(collectTsconfigProblems(ref, diskLibs, true)).toEqual([])
 
-    // 正例：原样表、以及只剩「无 ./ 形态」的表都必须判绿（证明归一化两侧而非只归一化一侧）
-    expect(collectProblems(ref, { ...ref })).toEqual([])
-    expect(
-      collectProblems(
-        ref,
-        Object.fromEntries(
-          Object.entries(ref).map(([key, targets]) => [key, normalizeTargets(targets)]),
-        ),
-      ),
-    ).toEqual([])
+    const withoutKey = { ...ref }
+    delete withoutKey['@walnut-server/utils/*']
+    expect(collectTsconfigProblems(withoutKey, diskLibs, true).join('\n')).toContain('应指向')
 
-    const missing = collectProblems(ref, withoutKey(ref, '@walnut-server/const/*')).join('\n')
-    expect(missing).toContain('缺键')
-    expect(missing).toContain('@walnut-server/const/*')
-    expect(missing).not.toContain('键序不同')
+    const extra = { ...ref, '@walnut-server/zzz': ['./libs/zzz/src'] }
+    expect(collectTsconfigProblems(extra, diskLibs, true).join('\n')).toContain('未知键')
 
-    const extra = collectProblems(ref, { ...ref, '@walnut-server/zzz': ['libs/zzz/src'] }).join(
-      '\n',
-    )
-    expect(extra).toContain('多键')
-    expect(extra).toContain('@walnut-server/zzz')
-    expect(extra).not.toContain('键序不同')
+    const changed = { ...ref, '@walnut-server/utils': ['./libs/const/src'] }
+    expect(collectTsconfigProblems(changed, diskLibs, true).join('\n')).toContain('应指向')
 
-    const changed = collectProblems(ref, { ...ref, '@/*': ['./apps/api/src2/*'] }).join('\n')
-    expect(changed).toContain('值不一致')
-    expect(changed).toContain('./apps/api/src2/*')
-
-    const reordered = collectProblems(ref, Object.fromEntries(Object.entries(ref).reverse())).join(
-      '\n',
-    )
-    expect(reordered).toContain('键序不同')
-    expect(reordered).not.toContain('缺键')
-    expect(reordered).not.toContain('多键')
+    const badApi = { ...ref, '@/*': ['./apps/admin/src/*'] }
+    expect(collectTsconfigProblems(badApi, diskLibs, true).join('\n')).toContain('@/* 应指向')
   })
 
-  it('三份 swcrc 的键序彼此一致（两两比对）', () => {
-    const tables = SWCRC_FILES.map((file) => ({ file, keys: Object.keys(readSwcPaths(file)) }))
+  it.each(SWCRC_FILES)('%s 不携带 jsc.paths / jsc.baseUrl（别名只由 tsconfig 注入）', (file) => {
+    const swcrc = readJson<ISwcrcAliasMirror>(file)
+    expect(collectMirrorProblems(swcrc)).toEqual([])
+  })
 
-    for (let left = 0; left < tables.length; left++) {
-      for (let right = left + 1; right < tables.length; right++) {
-        expect(
-          tables[left]?.keys,
-          `${tables[left]?.file} 与 ${tables[right]?.file} 的键序`,
-        ).toEqual(tables[right]?.keys)
-      }
-    }
+  it('自测：给 swcrc 塞回 baseUrl / paths 必须报红（证明镜像回潮拦得住）', () => {
+    expect(
+      collectMirrorProblems({ jsc: { baseUrl: '.', paths: { '@/*': ['apps/api/src/*'] } } }),
+    ).toHaveLength(2)
+    expect(collectMirrorProblems({ jsc: { parser: { syntax: 'typescript' } } })).toEqual([])
   })
 })

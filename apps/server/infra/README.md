@@ -76,12 +76,16 @@ infra/
 Nest CLI 的 assets manager 把 **tsconfig 的 effective rootDir** 当 strip root：
 目标路径 = `outDir` + （源文件绝对路径去掉 strip root 后的剩余段）。这里有两个必须同时成立的约定：
 
-1. **`apps/server/tsconfig.json` 不写 `rootDir`**。api 的 tsconfig 覆盖 `apps/api/src` 与全部
-   `libs/*/src`，TypeScript 推断出的公共源目录是 `apps/server/`，与 SWC 的产物布局
-   （`dist/apps/api/src/...`、`dist/libs/*/src/...`）同根。曾显式写成仓库根（`../../`），
-   导致 assets 的剩余路径多出一段 `apps/server/apps/api/src` 前缀、拷进 `dist/apps/api/src/apps/server/...`：
-   HTTP 仍 200，但静态文件每次请求 ENOENT。worker / cli 的 tsconfig 各自把 `rootDir`
-   覆写为 `apps/server/`，与本约定一致。
+1. **`apps/server/tsconfig.json` 不写 `rootDir`**（这是根配置的约束，别在这里加）：
+   api 的 tsconfig 覆盖 `apps/api/src` 与全部 `libs/*/src`，TypeScript 推断出的公共源目录是
+   `apps/server/`，与 SWC 的产物布局（`dist/apps/api/src/...`、`dist/libs/*/src/...`）同根。
+   曾把根配置显式写成仓库根（从 `apps/server/` 出发的 `../../`），导致 assets 的剩余路径多出
+   一段 `apps/server/apps/api/src` 前缀、拷进 `dist/apps/api/src/apps/server/...`：
+   HTTP 仍 200，但静态文件每次请求 ENOENT。
+   **2026-11-29 起 api 的 tsconfig 也显式写 `"rootDir": "../../"`**（cli / worker 原本就有）——
+   这不会改变 strip root：`../../` 从 `apps/api/` 解析出来就是 `apps/server/`，正是根配置的推断值。
+   显式写的目的是让 per-app 独立类型检查（`tsrs -p apps/api/tsconfig.app.json`）不再因 TS7 的
+   `rootDir` 默认值报 TS6059（ADR 0032）。**根配置仍然不写 `rootDir`。**
 2. **api 的三条 `assets[].outDir` 是产物根（`dist` / `dist-stage`），不是 `dist/apps/api/src`**。
    资源 glob 本身在 `apps/api/src` 下，strip 之后剩余段已含 `apps/api/src`；outDir 再写
    `dist/apps/api/src` 会重复一层。
@@ -89,22 +93,39 @@ Nest CLI 的 assets manager 把 **tsconfig 的 effective rootDir** 当 strip roo
 `pnpm build` / `pnpm build:stage` 构建末尾会跑
 `node infra/scripts/verify-build-assets.ts <dist 根>` 机械核对
 `public/favicon.ico`、`public/images/demo.png`、`i18n/en_US/index.json`、
-`views/template/mailer/welcome.hbs` 是否落盘。**升级 Nest CLI 后先跑构建**：断言红了说明
-strip root / outDir 的契约变了，按上面两条重新对齐，而不是把断言删掉。
+`views/template/mailer/welcome.hbs` 是否落盘，并同时断言 **产物里没有未改写的
+`require('@walnut-server/…')` / `require('@/…')`**、**每个 lib 的
+`dist/libs/<name>/src/index.js` 存在**、**api / worker 的入口 `main.js` 存在**。
+**升级 Nest CLI 后先跑构建**：断言红了说明 strip root / outDir 或 paths 注入契约变了，按上面
+两条重新对齐，而不是把断言删掉。
 
 ## 路径映射
 
-SWC 配置中的 `jsc.paths` 与 tsconfig.json 保持一致：
+路径别名的**唯一真源**是 `apps/server/tsconfig.json` 的 `compilerOptions.paths`：
 
 - `@/*` → `./apps/api/src/*`
-- `@walnut-server/config` → `./libs/config/src`
-- `@walnut-server/const` → `./libs/const/src`
-- `@walnut-server/db` → `./libs/db/src`
-- `@walnut-server/utils` → `./libs/utils/src`
-- `@walnut-server/types` → `./libs/types/src`
-- `@walnut-server/decorators` → `./libs/decorators/src`
-- `@walnut-server/pipes` → `./libs/pipes/src`
-- `@walnut-server/exceptions` → `./libs/exceptions/src`
+- `@walnut-server/<lib>` → `./libs/<lib>/src`
+- `@walnut-server/<lib>/*` → `./libs/<lib>/src/*`
+
+**三份 `infra/swc/*.swcrc` 不写 `jsc.paths` / `jsc.baseUrl`**（2026-11-29，ADR 0032）：Nest CLI 12
+的 SWC builder 会自动把 tsconfig 的 `paths` + `pathsBasePath` 注入 `swcOptions`
+（`@nestjs/cli/lib/compiler/defaults/swc-defaults.js`），`.swcrc` 里再手抄一份没有消费者，而且
+两份表会互相掩盖错误。别名漏注入由构建末尾的 `verify-build-assets.ts` 断言（产物里不允许残留
+`require('@walnut-server/…')`）。
+
+## 构建输入（`filenames`）
+
+三份 `infra/nest/*.json` 的 `compilerOptions.builder.options.filenames` 固定为 4 条：
+
+```json
+["apps/api/src", "apps/cli/src", "apps/worker/src", "libs"]
+```
+
+`apps/api/src` **必须在首位** —— Nest 的 watch 只递归盯 `filenames[0]`。`libs` 是目录递归
+（`@swc/cli` 会遍历子目录），`libs/**/*.spec.ts` 由 tsconfig 的 `exclude` 挡掉；`nest build api`
+再用 `exclude` 挡掉 `apps/cli/**`（纯工具、不进镜像），cli 只在 `openapi:export` 里单独构建。
+三份 nest 配置的 `projects` 只有 api / cli / worker 三个 application 块 —— 每个 lib 的
+`tsconfig.lib.json` 与 library project 块已删除（没有 `nest build <lib>` 的调用点）。
 
 ## 性能对比
 
@@ -130,7 +151,9 @@ rootDir）又跑回仓库根了 —— 去掉 `apps/server/tsconfig.json` 里的
 推断（见上节「strip root 与 `assets[].outDir` 的关系」）。
 
 ### 2. 路径解析失败
-检查 SWC 配置中的 `jsc.paths` 是否与 tsconfig.json 一致。
+先看 `apps/server/tsconfig.json` 的 `compilerOptions.paths`（唯一真源）里有没有这个别名，再看
+`pnpm build` 末尾的 `verify-build-assets.ts` 是否报「产物仍含未改写的编译期别名导入」。**不要去
+`.swcrc` 里补 `jsc.paths`** —— 那张表已删除，补回去只会制造第二真源。
 
 ### 3. 装饰器元数据丢失
 确保 SWC 配置包含：

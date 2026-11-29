@@ -11,16 +11,19 @@
 
 2026-10 的「libs 解耦批 0-10」按依赖方向把业务模块逐层搬进 `libs/`：批 0 先立注册一致性门禁与
 libs 边界 lint，批 1-9 依次下沉基建、技术设施、共享能力、身份内核与各领域域，批 10 收官时
-共 **34 个内部 lib**，app 剩组合根、wire DTO 与依赖 app 侧能力（guard/wire DTO）的 controller。批次 0-9 回答「搬哪些、搬到哪」；批 10 回答
+把内部 lib 扩到数十个（**计数口径**：`libs/` 下含 `src/index.ts` 的目录数，以磁盘为准，不在此
+写死），app 剩组合根、wire DTO 与依赖 app 侧能力（guard/wire DTO）的 controller。批次 0-9 回答「搬哪些、搬到哪」；批 10 回答
 三个形态问题：
 
 1. 分层怎么变成**机械可检查**的规则，而不是只写在文档里的意图；
 2. app 与「可部署入口」是什么关系（worker / cli 是不是新服务）；
 3. lib 需要 app 侧能力时如何反转依赖，而不 import app。
 
-## Decision 1: 34 个内部 lib 按六层组织，依赖只能单向
+## Decision 1: 内部 lib 按六层组织，依赖只能单向
 
-分层以**依赖方向**为判据（下层不知道上层），不以目录名或业务重要度为判据：
+分层以**依赖方向**为判据（下层不知道上层），不以目录名或业务重要度为判据。下表是 2026-10-31
+的快照；**层内 lib 的权威清单是 `apps/server/eslint.config.ts` 的分层名单**（`lib-registration.drift.spec.ts`
+按「`libs/` 下含 `src/index.ts` 的目录」机械对账），不要拿本表的行数当计数。
 
 | 层 | lib | 说明 |
 |----|-----|------|
@@ -61,13 +64,14 @@ libs 边界 lint，批 1-9 依次下沉基建、技术设施、共享能力、�
   分层门禁对它们全部失效，而 libs 下当前没有任何运行时动态 import，确需按需加载时在评审中显式
   豁免。类型位的 `import('x')`（`typeof import('x')`）是 TSImportType 节点、不产生运行时依赖边，
   不在该 selector 内。
-- **`lib-registration.drift.spec.ts`**：以磁盘 `libs/<name>` 为基准，五处注册面全等 ——
-  ① `tsconfig.json` paths、② 三份 `infra/nest/*.json` 的 filenames / projects、
-  ③ 三份 `infra/swc/*.swcrc` paths、④ `apps/api/tsconfig.app.json` include、
-  ⑤ `eslint.config.ts` 的分层名单（`INFRA_LIBS` / `TECH_BASE_LIBS` / `TECH_ASSEMBLE_LIBS` /
-  `DOMAIN_LIBS` / `TOP_LIBS` / `EXCEPTION_LIBS`）与 `layer(name, libs, banned)` 的接线（lib 归属 + banned 集合对账，
-  防「名单对了、接线错了」）；
-  application（api / cli / worker）不参与对账。
+- **`lib-registration.drift.spec.ts`**：以磁盘（`libs/` 下含 `src/index.ts` 的目录）为基准对账
+  **两个按 lib 登记的注册面** —— ① `tsconfig.json` paths、② `eslint.config.ts` 的分层名单
+  （`INFRA_LIBS` / `TECH_BASE_LIBS` / `TECH_ASSEMBLE_LIBS` / `DOMAIN_LIBS` / `TOP_LIBS` /
+  `EXCEPTION_LIBS`）与 `layer(name, libs, banned)` 的接线（lib 归属 + banned 集合对账，
+  防「名单对了、接线错了」）。折叠后的输入面（nest `filenames` 的 `libs` 通配、三份 app
+  tsconfig 的 `libs` 通配、`projects` 只剩 api / cli / worker）只做**结构断言**，不再逐 lib 枚举；
+  产物级契约由 `infra/scripts/verify-build-assets.ts` 断言（别名改写 / lib index / 入口）。
+  收缩理由与历史五面清单见 [ADR 0032](./0032-backend-tsconfig-single-source-and-build-assertions.md)。
 - **`dto-entity.drift.spec.ts`** 与 **`eslint-data-scope-entities.drift.spec.ts`**：
   DTO ↔ Entity 字段形状、数据范围实体清单 ↔ ESLint 规则文本，各自单向对账。
 - **`repo-global.drift.spec.ts`**（2026-11-03，D10）：`*.repo.module.ts` 的 `@Global` 判据 ——
@@ -155,6 +159,9 @@ db / cron / 各域 HTTP 组合根 / guard 与 interceptor。`apps/worker` 与 `a
   `apps/cli/src` / `apps/worker/src` 进入全局 filenames。api 构建只用 `exclude` 挡掉 cli
   （纯工具、不进镜像）；worker 入口随 api 构建一起产出 `dist/apps/worker`，这样默认镜像里
   就带着「可选第二进程」的入口，Dockerfile 的 CMD 无需变化。
+  **2026-11-29 更新（ADR 0032）**：`filenames` 已折叠为 4 条 —— `apps/api/src`（必须首位，
+  watch 只盯它）、`apps/cli/src`、`apps/worker/src`、`libs`（目录递归；spec 由 tsconfig
+  exclude 挡掉）。不再逐 lib 列目录。
 - worker 通过相对路径 `../../api/src/app/app.module` 复用 `AppModule`（根 tsconfig 的
   `rootDir` 覆盖整个 `apps/server/`）；不为 worker 新增 `@/*` 之外的第二套别名。
 

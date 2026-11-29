@@ -111,6 +111,16 @@ The `env` field in turbo.json matters **only for cached build tasks** (`turbo bu
 - `@walnut-server/*` paths — these point to server-internal NestJS libraries (`libs/*`) which are NOT pnpm workspace packages. These paths are the only resolution mechanism for internal libs (no `workspace:*` protocol exists for them).
 - `@/*` paths — local convenience alias within each package (`src/*`), not cross-package.
 
+> **2026-11-29 追记（ADR 0032）：`@walnut-server/*` 的消费链已收敛为单表。**
+> 上面「4 files to keep in sync」里的三份 SWC 副本已删除。现在的链路是
+> **`apps/server/tsconfig.json` 的 `paths` → Nest CLI 的 `swcDefaultsFactory` 注入
+> `swcOptions.jsc.paths` + `baseUrl`（`pathsBasePath`）→ `@swc/cli` 编译期改写**；
+> `infra/swc/*.swcrc` 只保留 parser / transform / target / minify 等真实 SWC 选项。
+> 因此 `@walnut-server/*` 仍然「只走 tsconfig paths」（跨包 `@walnut/*` 仍只走 workspace
+> 符号链接 + `exports`，与本决策的结论一致），但不再有需要同步的第二/第三/第四张表。
+> 产物级兜底：`infra/scripts/verify-build-assets.ts` 断言 `dist/**/*.js` 里没有未改写的
+> `require('@walnut-server/…')`。
+
 ## Consequences
 
 1. **Turborepo cache correctness:** `turbo build` now correctly invalidates when any `VITE_*` variable or mode changes.

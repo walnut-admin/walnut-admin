@@ -51,7 +51,7 @@
 >
 > **证据口径**：提交号优先；只有文档结论的写文件与章节。探针类数字都带测量方法，引用时看判据不看绝对值。
 
-### 1. ✅ 已清零（24 条）
+### 1. ✅ 已清零（25 条）
 
 | ID | 条目 | 类别 | 证据或提交号 | 跟进方式 | 解除条件 |
 |----|------|------|--------------|----------|----------|
@@ -87,6 +87,7 @@
 | A30 | server 性能与 P6 修复批（cron N+1、迁移漂移、锁缓存、drift spec、SMS 死键） | ✅ | `30f9dd35`：MFA 收敛 cron 与设备活性 cron 的查询从 O(N) 降到常数（批量 `IN` + Map 索引 + 块 500 分批写 + 缓存双写 20 路有界并发），+20 测试含查询次数直接断言 + `4b0eb499`：设备列表接口 9→3 条语句 + `2b5993a4`：`sys_log_operate.operation` 幂等纠正迁移（dev 库已执行，23502 静默丢日志消除；未改动任何已应用迁移）、用户软删 best-effort 清锁缓存、`process.d.ts` ↔ validation 双向 drift spec（两向红验证）、腾讯 SMS 死键三份加密 env 清场 + `03c77f49`：deploy.yml 前置断言 APP_PASS 不许是 dev 引导密码 | 完成；线上凭据轮换是用户操作（C07），drift spec 随键集演进维护 | 已解除 |
 | A31 | 构建产物治理与两道新门禁（首屏 gz -34.4%） | ✅ | `97246b08`：压缩插件 threshold 1024（.gz/.br 各 -224）+ `450e76d0`：四个懒包组把 ali-oss / echarts / codemirror / vanilla-jsoneditor 出首屏（vendor gz 1.98→1.27MB，初始闭包 chunk 数 12 不变；rolldown moduleIds 口径验证非字符串 grep）+ `dd0ed334`：`lint:cycles` 进 prepush（Tarjan SCC + 互引对基线比对，1.2s）与 `check:bundle-budget` 接 release.yml images job（首屏 gz 1.5MiB 预算 + dist 禁 .map）+ `36cf7676`：基线随 SCC 消解更新（2→1 SCC、6→1 互引对）。两道门禁均带造红/还原自测与单测 | 完成；glob 展开边口径在 C12；可选下一刀在 C13 | 已解除 |
 | A32 | client 与 tooling 真实缺陷小修 | ✅ | `90939115`：`wbtoa`/`watob` 弃用 `escape`/`unescape` 全局改 TextEncoder/TextDecoder（语义等价 + 4 组往返测试）+ `45044065`：`check-turbo-cache` 的 JSONC 解析失败消息链（`[object Object]` → `flattenDiagnosticMessageText`）与 iconify 异步 `forEach` 陷阱（改 `forEachSync`） | 完成 | 已解除 |
+| D21 | `apps/api` tsconfig 独立 `-p` 的既有 rootDir 形态 | ✅（2026-11-29 修复） | ADR 0032（P4）：`apps/api/tsconfig.app.json` 补 `"rootDir": "../../"`；`tsrs -p apps/api/tsconfig.app.json --noEmit` 从 3 条 TS6059 → **0 诊断**；`pnpm build` / `build:stage` 与产物断言绿（assets strip root 仍等价 `apps/server`，dist 无 `apps/server/...` 嵌套） | 已完成；per-app 独立类型检查的形态可用 | 已解除 |
 
 **A21 的根因链与上游调研（2026-11-28）**
 
@@ -145,7 +146,7 @@
 | C14 | default profile 全量并发下 J9 的负载敏感超时 | ✅（**2026-11-29 拍板 ①+② 组合，已实施**） | 根因深挖（比 B05 更进一步）：顶层 workers 本就是 1，「并发」是全 project **累计负载**——限流器把全部 loopback 归一成 127.0.0.1，default 全量时 1 分钟桶实测 155~291/120；真正杀死 J9 的是 `fill` 的 action timeout=0（元素不出现就静默轮询到 teardown，报错只剩「browser has been closed」）+ 前端拦截器把 42900/40603 统一跳转 `/not-allowed`（元素永不回来）。处置 ①：J9 等待判据全部 web-first 断言化 + 步骤级预算（UI 段 90s、用例 150s，依据=限流窗口 60s × 1.5 倍 + DB 轮询余量，注释写明）+ 诊断助手（失败现场带 URL/行数/最近 12 条业务响应）+ PG 轮询间隔节流；处置 ②：journey project 钉 `workers:1 + fullyParallel:false`（当前行为零变化，把负载顺序钉成项目契约；retries 仍 0，不靠重试掩盖）。验证：J9 单跑 4.7s、**default 全量连续两轮 54/54 全绿**（第二轮负载更重仍绿）、journey 13/13 快路径不变慢 | 完成；e2e 不变量逐条未破（未 FLUSH、未碰 dev 库、UA/XFF 口径原样） | 已解除；若未来调高顶层 workers，journey 的串行契约已在项目级钉住 |
 | C15 | 首屏二级刀：opaque 与 sentry replay 的静态边 | 📋 | C13 审计的剩余发现（修源后仍在入口闭包、且静态边存在——vendor 组拆不动，需要源码级动作）：① `@serenity-kit/opaque` **81.4KB gz**（单模块），因 `store/modules/user/user-auth.ts` 静态 import 而真在首屏——它是 OPAQUE 登录协议库，登录页才需要；② `@sentry-internal/replay` **41.1KB gz** 经 `@sentry/browser` 静态进入（replay 是会话回放插件，可配置化或延后加载）。另有一个既有后端问题顺带记录：登录页首启时 `/api/app/monitor/user/state` 返回 50000（`AppMonitorUserEntity.deviceId` undefined） | ①改按需 import（登录流程内动态取）②sentry replay 改配置开关/延后；都过 bundle-budget 黑名单/预算与 e2e 冒烟 | 两项移出入口闭包（黑名单可收录）或明确接受并登记 |
 
-### 4. 🚫 做不到 / 刻意保留（18 条）
+### 4. 🚫 做不到 / 刻意保留（17 条）
 
 | ID | 条目 | 类别 | 证据或提交号 | 跟进方式 | 解除条件 |
 |----|------|------|--------------|----------|----------|
@@ -169,7 +170,6 @@
 | D18 | 不重划 Vite 分包 / 共享包不改 ESM-only | 🚫 | 成熟 Vite 8 应用只动 minify 与文件名；后端 `require` 是既成事实；评估 §6.3 / §7.3 | 保持 `codeSplitting.groups` 现状；CJS 维护模式够用 | 单独立项，带运行期证据 |
 | D19 | server 的 `strictPropertyInitialization: false` 刻意保留 | 🚫 | P3 三份 tsconfig 对照：strict 族其余全部一致，唯一显式放宽是这一条（server 自有组合根）。原因：TypeORM 实体由 ORM 水合、Nest DI 属性由构造器装饰器初始化——生态惯用取舍；前端两包已随预设 `true` | 保留；server 严格旗沿组合根逐旗推进（A26），不动这一条 | TypeORM/Nest 生态出现实体字段初始化的惯用形态（如 `declare` 惯例全仓落地）再评估 |
 | D20 | mailer 真实发信未本地验证 | 🚫 | `771d06da` 升版验证做到：mailer 3 spec 全过 + `nest start` 实际启动 + `[MailLog] Initiating` 日志；真实发信需完整 auth/OTP 流程 + 真实邮箱，本地无直连发信端点。preview-email 的可选 peer 在 override 后不再安装（mailer 侧惰性 require 有缺失降级，`preview` 命令本就注释状态） | 真实发信验证随下一次线上认证流程自然发生；届时留意 nodemailer 10.6.1 的连接行为 | 线上真实发信成功一次 |
-| D21 | `apps/api` tsconfig 独立 `-p` 的既有 rootDir 形态 | 🚫 | A26 批次顺带发现：直接 `tsrs -p apps/api/tsconfig.app.json` 会报 3 条 TS6059（`rootDir` 相关，与严格旗无关的既有配置形态，显式关旗同样出现） | 不修——仓库的 server 类型门禁走根 tsconfig、生产构建走 SWC，均不触发此形态；只有将来要做 per-app 独立检查才需要先修 rootDir | 出现 per-app 独立类型检查需求时，先修 rootDir 形态再接门禁 |
 | D22 | UA-parser AGPL 与 tinymce GPL 双许可的决策 | 🚫 | 依赖许可证性质问题（非功能/安全问题）：`ua-parser-js` 2.x 为 AGPL（本批已随安全升版到 2.0.10，未换库）；tinymce 为 GPL 双许可 | 不阻塞功能与发版；换库 / 回退旧版 / 商业授权 / 接受 AGPL 四选一是所有者决策，单独立项 | 所有者拍板其一并落档（若换库，随升版批次一起做回归） |
 
 ### 5. 决策点 ①：oxfmt 的 `sortImports` / `sortPackageJson` 要不要现在开

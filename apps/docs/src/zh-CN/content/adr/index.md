@@ -94,6 +94,7 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 | [0029](./0029-command-table-and-entry.md) | 命令表与统一入口 | Accepted |
 | [0030](./0030-admin-build-config-as-tooling-package.md) | admin 构建配置抽出为 tooling 包 | Accepted |
 | [0031](./0031-rust-toolchain-migration.md) | 前端工具链 Rust 化：oxfmt / oxlint / tsdown / tsrs / TNB | Accepted |
+| [0032](./0032-backend-tsconfig-single-source-and-build-assertions.md) | 后端 tsconfig 单真源与产物断言 | Accepted |
 
 > 已登记的 ADR 目前全部是 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被

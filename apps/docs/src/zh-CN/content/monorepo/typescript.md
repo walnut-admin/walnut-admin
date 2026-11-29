@@ -65,9 +65,32 @@ Walnut Admin 是一个**异构工具链**的全栈 monorepo——前端用 ESM +
 | `noEmit` | `true` | `false`（SWC 需要 .js） |
 | `verbatimModuleSyntax` | `true` | 与 CJS 不兼容 |
 
-> 2026-08-08 收紧：后端启用 `strict: true`（仅保留 `strictPropertyInitialization: false`——NestJS 依赖注入属性由构造器装饰器初始化）。全仓 `tsc --noEmit` 零错误通过，含 `noImplicitAny`/`strictBindCallApply`/`strictFunctionTypes`。
+> **2026-11-29 配置收敛（ADR 0032）**：后端 tsconfig 现在是**单真源**形态。
+> `@walnut-server/*` 别名的唯一登记处是 `apps/server/tsconfig.json` 的 `compilerOptions.paths` ——
+> Nest CLI 12 的 SWC builder 会把 `paths` + `pathsBasePath` 自动注入 `swcOptions`
+> （`swc-defaults.js`），所以三份 `infra/swc/*.swcrc` 里手抄的 `jsc.paths` / `jsc.baseUrl`
+> 已全部删除（保留 parser / transform / target / minify 等真实选项）。三份 nest 配置的
+> `filenames` 折叠为 4 条（`apps/api/src` 必须首位 —— watch 只盯它；再加 `apps/cli/src`、
+> `apps/worker/src`、`libs` 通配），三份 app tsconfig 的 include 折叠为 `src/**/*` +
+> `../../libs/*/src/**/*`；32 份零消费者的 `libs/*/tsconfig.lib.json` 与三份 nest 配置里的
+> 96 个 library project 块删除（仓库里没有 `nest build <lib>` 的调用点）。
+> `apps/api/tsconfig.app.json` 显式 `rootDir: "../../"`，`tsrs -p apps/api/tsconfig.app.json --noEmit`
+> 从 3 条 TS6059 变为 0 诊断（迁移 Ledger D21 解除）。构建末尾
+> `infra/scripts/verify-build-assets.ts` 断言产物里没有未改写的 `require('@walnut-server/…')`、
+> 每个 lib 的 `dist/libs/<name>/src/index.js` 与 api / worker 入口都在。
 >
-> 2026-11-29 再收紧（严格旗沿组合根逐旗推进，全部真修零豁免，见迁移 Ledger A26 / D19–D21）：`noImplicitOverride` / `noImplicitReturns` / `noFallthroughCasesInSwitch` / `allowUnreachableCode: false` / `noUnusedLocals` / `noUnusedParameters` / `isolatedModules`（SWC 逐文件形态的对齐约束）。`strictPropertyInitialization: false` 是唯一刻意保留项。同日 `noUncheckedIndexedAccess` 全仓启用（预设 `base.json` 一处 + server 组合根一处），packages / server / admin 约 990 处索引访问全部真修。
+> `module: "nodenext"` + `moduleResolution: "nodenext"` + `resolvePackageJsonExports: true`
+> 是 Nest 12 官方模板形态（package 无 `type: module` 时仍输出 CJS），本仓 2026-11-29 评估后
+> **本轮未采用**：server 实测 260 条诊断（170 × TS1272 decorated signature 的 `import type`、
+> 31 × TS2835 `@walnut/contract` 的 ESM 相对导入扩展名、55 × TS2339 augment 漂移），超过
+> 「受影响面 ≤20 处」的接受阈值，回退为 `commonjs` / node10，单独立项迁移。
+>
+> 2026-08-08 收紧：后端启用 `strict: true`（仅保留 `strictPropertyInitialization: false`——NestJS
+> 依赖注入属性由构造器装饰器初始化）。全仓 `tsc --noEmit` 零错误通过，含
+> `noImplicitAny`/`strictBindCallApply`/`strictFunctionTypes`。
+>
+> 2026-11-29 再收紧（严格旗沿组合根逐旗推进，全部真修零豁免，见迁移 Ledger A26 / D19–D20——
+> D21 的 rootDir 形态已随 ADR 0032 解除）：`noImplicitOverride` / `noImplicitReturns` / `noFallthroughCasesInSwitch` / `allowUnreachableCode: false` / `noUnusedLocals` / `noUnusedParameters` / `isolatedModules`（SWC 逐文件形态的对齐约束）。`strictPropertyInitialization: false` 是唯一刻意保留项。同日 `noUncheckedIndexedAccess` 全仓启用（预设 `base.json` 一处 + server 组合根一处），packages / server / admin 约 990 处索引访问全部真修。
 
 ### 4. 不用 TypeScript Project References
 

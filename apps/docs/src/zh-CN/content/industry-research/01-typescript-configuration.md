@@ -23,13 +23,18 @@
 
 ### 1.1 为什么不用 TypeScript Project References？
 
-**业界结论：不推荐在 monorepo 中使用 TypeScript Project References。** 这与 Walnut Admin [ADR-0010](../adr/0010-no-ts-project-references.md) 的结论一致。
+**先说结论：这不是「业界不推荐」的绝对命题。** 在 Vite / SWC / esbuild 负责实际产物的前端工程里，
+project references 常常收益为零（构建器不读 `references`）；但在需要 `tsc -b` 做增量构建的
+**可发布包 / 多包 SDK** 场景，它是官方推荐且被广泛使用的形态 —— NestJS 自身对需要 `tsc -b`
+的可发布包就是这么做的。Walnut Admin [ADR-0010](../adr/0010-no-ts-project-references.md) 的
+结论是**在本仓的异构工具链下不采用**，不是对全行业的判断。
 
-原因：
+本仓不采用的具体原因：
 - **构建工具冲突**：Vite、SWC、esbuild 等构建器不理解 project references，直接忽略 `references` 字段
 - **维护成本高**：需要在每个包的 tsconfig 中维护 `references` 数组，一旦 A→B→C 依赖链变化，三处都要改
 - **增量构建伪收益**：Turbo 的缓存 + 任务编排已经解决了增量构建问题，TS project references 的增量编译优势被 Turbo 替代
 - **编辑器性能问题**：大型 project references 图会导致 VS Code 的 TypeScript server 内存占用飙升
+- **本仓后端是单一 Nest CLI 内部 monorepo**：lib 不是独立发布单元，没有 `tsc -b` 的消费面（见 ADR 0007 / 0032）
 
 **替代方案**：通过 pnpm workspace + package `exports` 字段，让 TypeScript 通过 node_modules 符号链接解析类型，走标准的模块解析路径。
 
@@ -92,10 +97,15 @@
 |-------------------|---------|
 | 全部 ESM | `"module": "NodeNext"` + `"moduleResolution": "NodeNext"` |
 | Vite/esbuild 构建 | `"moduleResolution": "bundler"` + `"allowImportingTsExtensions": true` |
-| CJS 后端 (NestJS) | `"module": "commonjs"` + `"moduleResolution": "node"` |
+| CJS 后端 (NestJS) | `"module": "nodenext"` + `"moduleResolution": "nodenext"`（package 无 `type: module` 时输出仍是 CJS；Nest 12 官方模板形态） |
 | 发布到 npm | `"declaration": true` + `"declarationMap": true` |
 | 内部 only（不发布） | 可省略 declaration，但**建议保留**（编辑器体验更好） |
 | 使用枚举 | 开启 `"isolatedDeclarations": false`（否则每个 enum 需单独声明文件） |
+
+> **本仓现状（2026-11-29，ADR 0032）**：`apps/server` 仍是 `module: "commonjs"` +
+> `moduleResolution: "node"`。上表的 nodenext 是官方方向，但本仓实测 260 条诊断（decorated
+> signature 的 `import type`、契约包 ESM 相对导入扩展名、augment 漂移），超过可接受面，单独
+> 立项迁移；不要因为「模板这么写」就随手改掉 server 的 module 设置。
 
 ### 2.3 异构工具链的分层策略
 
