@@ -26,7 +26,9 @@ export function useBuildEnv(env: Record<string, string>): IViteEnv {
     },
 
     build: {
-      outDir: env.VITE_BUILD_OUT_DIR ?? '',
+      // 缺省必须是真实目录名：空串会让 Vite 8 把 outDir 解析为项目根，并把根加入
+      // watcher 的 ignore ⇒ dev 模式整个 src 失去 HMR（2026-11-29 P2 实测定位）
+      outDir: env.VITE_BUILD_OUT_DIR ?? 'dist',
       obfuscator: env.VITE_BUILD_OBFUSCATOR === 'true',
       dropConsole: env.VITE_BUILD_DROP_CONSOLE === 'true',
       compression: env.VITE_BUILD_COMPRESSION === 'true',
