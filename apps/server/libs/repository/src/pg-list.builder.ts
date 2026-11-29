@@ -3,8 +3,8 @@ import type { EntityMetadata, ObjectLiteral, SelectQueryBuilder } from 'typeorm'
 import type { IWalnutPgListCondition, WalnutPgColumnKind } from './pg-column-op'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { normalizeListPage } from '@walnut-server/utils/list-page'
-import isNil from 'lodash/isNil'
-import isObject from 'lodash/isObject'
+import isNil from 'lodash/isNil.js'
+import isObject from 'lodash/isObject.js'
 import {
   createPgColumnKindResolver,
   defaultPgListSort,

@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import { Injectable } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { AES_GCM_WIRE } from '@walnut/contract/crypto-wire'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 
 @Injectable()
 export class AppTechCryptoService {

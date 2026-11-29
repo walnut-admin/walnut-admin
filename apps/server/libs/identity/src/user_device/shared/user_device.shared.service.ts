@@ -3,7 +3,7 @@ import type { IIdentityDeviceService, IIdentityMonitorRepository } from '../../i
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { isDev } from '@walnut-server/config/utils/env'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import {
   WALNUT_ADMIN_IDENTITY_DEVICE_SERVICE,
   WALNUT_ADMIN_IDENTITY_MONITOR_REPOSITORY,

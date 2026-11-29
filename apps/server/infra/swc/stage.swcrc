@@ -15,8 +15,5 @@
     "target": "es2022",
     "keepClassNames": true
   },
-  "module": {
-    "type": "commonjs"
-  },
   "minify": false
 }

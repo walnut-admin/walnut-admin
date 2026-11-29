@@ -2,7 +2,7 @@ import type { TransformOptions } from 'class-transformer'
 import { applyDecorators } from '@nestjs/common'
 import { Transform } from 'class-transformer'
 
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import {
   WalnutAdminDecoratorTransformStringEmailMask,
   WalnutAdminDecoratorTransformStringPhoneNumberMask,

@@ -22,7 +22,7 @@ import {
       useFactory: (configService: ConfigService) => ({
         fallbackLanguage: configService.get('app.i18n.fallback') as string,
         loaderOptions: {
-          path: join(__dirname, '../i18n/'),
+          path: join(import.meta.dirname, '../i18n/'),
           watch: true,
         },
         logging: isDev,

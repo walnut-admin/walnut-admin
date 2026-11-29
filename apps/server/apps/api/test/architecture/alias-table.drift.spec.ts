@@ -10,11 +10,15 @@ import { SERVER_ROOT } from './module-graph'
  * 三份手抄副本，本文件逐键对账四张表。Nest CLI 12 的 SWC builder 已把 tsconfig 的 `paths` +
  * `pathsBasePath` 自动注入 `swcOptions`（`swc-defaults.js`），手抄副本没有消费者；更糟的是
  * `deepMerge(swcOptions, swcrc)` 让两份表**互相掩盖错误**（实测：只改坏一份，产物仍然全绿）。
- * 副本删除后本文件改成守两件事：
+ * 副本删除后本文件改成守三件事：
  *
  * ① **tsconfig paths ↔ 磁盘**：`@/*` 指向 `apps/api/src`；每个 `@walnut-server/<name>` 指向
  *    `libs/<name>/src`，且键集合 ≡ 磁盘上含 `src/index.ts` 的 lib 目录集合；
- * ② **不许把镜像加回来**：三份 swcrc 出现 `jsc.paths` 或 `jsc.baseUrl` 即红（含篡改自测）。
+ * ② **不许把镜像加回来**：三份 swcrc 出现 `jsc.paths` 或 `jsc.baseUrl` 即红（含篡改自测）；
+ * ③ **不许写顶层 `module`**：产物格式的真源是 `package.json#type` + tsconfig（ESM），
+ *    `.swcrc` 的 `module` 会被 Nest CLI deepMerge 覆盖掉它自动给的
+ *    `module: { type: 'es6', resolveFully: true }` —— `type: module` 包里产出 CJS 即
+ *    启动报 `exports is not defined`（P1 翻转时最易漏的一步）。
  *
  * 与 `lib-registration.drift.spec.ts` ① 的分工：那边守「注册面齐全」（新增 lib 必须登记）；
  * 本文件守「这张表本身没抄错」（值指到别的 lib / 指向不存在的目录 / 外来别名混入），以及
@@ -115,14 +119,20 @@ function collectTsconfigProblems(
   return problems
 }
 
-/** 一份 swcrc 中与别名镜像有关的形状（`jsc` 允许其它真实选项，如 parser / transform） */
+/** 一份 swcrc 中与别名镜像 / 产物格式有关的形状（`jsc` 允许其它真实选项，如 parser / transform） */
 interface ISwcrcAliasMirror {
+  module?: unknown
   jsc?: { baseUrl?: unknown; paths?: unknown; [key: string]: unknown }
 }
 
-/** ② 一份 swcrc 是否把别名镜像加回来了（空数组 = 干净） */
+/** ② / ③ 一份 swcrc 是否把别名镜像或模块格式覆盖加回来了（空数组 = 干净） */
 function collectMirrorProblems(swcrc: ISwcrcAliasMirror): string[] {
   const problems: string[] = []
+  if (swcrc.module !== undefined)
+    problems.push(
+      '顶层 module 又出现了 —— .swcrc 会 deepMerge 覆盖 Nest CLI 的 es6/resolveFully；' +
+        '产物格式真源是 package.json#type + tsconfig',
+    )
   if (swcrc.jsc?.baseUrl !== undefined)
     problems.push(
       'jsc.baseUrl 又出现了 —— Nest CLI 会从 tsconfig 注入 pathsBasePath，副本没有消费者',
@@ -178,15 +188,24 @@ describe('路径别名表：tsconfig 是唯一真源，值与磁盘逐项对账'
     expect(collectTsconfigProblems(badApi, diskLibs, true).join('\n')).toContain('@/* 应指向')
   })
 
-  it.each(SWCRC_FILES)('%s 不携带 jsc.paths / jsc.baseUrl（别名只由 tsconfig 注入）', (file) => {
-    const swcrc = readJson<ISwcrcAliasMirror>(file)
-    expect(collectMirrorProblems(swcrc)).toEqual([])
-  })
+  it.each(SWCRC_FILES)(
+    '%s 不携带 jsc.paths / jsc.baseUrl / 顶层 module（别名与格式只由 tsconfig + package.json 注入）',
+    (file) => {
+      const swcrc = readJson<ISwcrcAliasMirror>(file)
+      expect(collectMirrorProblems(swcrc)).toEqual([])
+    },
+  )
 
-  it('自测：给 swcrc 塞回 baseUrl / paths 必须报红（证明镜像回潮拦得住）', () => {
+  it('自测：给 swcrc 塞回 baseUrl / paths / module 必须报红（证明镜像与格式覆盖回潮拦得住）', () => {
     expect(
-      collectMirrorProblems({ jsc: { baseUrl: '.', paths: { '@/*': ['apps/api/src/*'] } } }),
-    ).toHaveLength(2)
+      collectMirrorProblems({
+        module: { type: 'commonjs' },
+        jsc: { baseUrl: '.', paths: { '@/*': ['apps/api/src/*'] } },
+      }),
+    ).toHaveLength(3)
+    expect(collectMirrorProblems({ module: { type: 'es6' } })).toEqual([
+      expect.stringContaining('顶层 module 又出现了'),
+    ])
     expect(collectMirrorProblems({ jsc: { parser: { syntax: 'typescript' } } })).toEqual([])
   })
 })

@@ -28,7 +28,7 @@ import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppTokenService } from '@walnut-server/token'
 import { RequestHeaders } from '@walnut/contract/http'
 import { buildSignRaw, splitPathAndQuery, stripApiPrefix } from '@walnut/utils/sign-raw'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 
 const WalnutAdminConstDecoratorSignFreeKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_SIGN_FREE')
 

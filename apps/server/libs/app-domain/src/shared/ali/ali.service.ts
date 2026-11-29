@@ -1,9 +1,17 @@
 import * as $OpenApi from '@alicloud/openapi-client'
-import Sts20150401, * as $Sts20150401 from '@alicloud/sts20150401'
+import Sts20150401Module, * as $Sts20150401 from '@alicloud/sts20150401'
 import { Injectable } from '@nestjs/common'
 
 import { ConfigService } from '@nestjs/config'
 import { buildAliOSSStsPolicy } from './ali.policy'
+
+/**
+ * 同一个 CJS 默认导出互操作问题（见 libs/sms/src/aliyun/aliyun.sms.service.ts 头注释）：
+ * Node ESM 拿到的是 module.exports，类在 `.default` 上；Vite/Vitest/SWC 会先解一层。
+ */
+const Sts20150401 =
+  (Sts20150401Module as unknown as { default?: typeof Sts20150401Module }).default ??
+  Sts20150401Module
 
 async function generateSTSToken(
   accessKeyId: string,

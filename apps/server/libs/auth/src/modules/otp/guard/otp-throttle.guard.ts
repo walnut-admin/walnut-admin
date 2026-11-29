@@ -2,7 +2,7 @@ import type { ThrottlerModuleOptions, ThrottlerRequest } from '@nestjs/throttler
 import { Injectable, Logger, Type } from '@nestjs/common'
 import { ModuleRef, Reflector } from '@nestjs/core'
 import { ThrottlerGuard, ThrottlerStorage } from '@nestjs/throttler'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import { otpType } from '../const/otp.const'
 import { OtpVerifyDTO } from '../dto/otp.dto'
 import { OTP_THROTTLE_SERVICE_KEY } from './otp-throttle.const'

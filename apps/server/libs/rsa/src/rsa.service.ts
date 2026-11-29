@@ -16,7 +16,7 @@ import {
   WalnutAdminExceptionRsaPubKeyNotFound,
 } from '@walnut-server/exceptions/business/rsa'
 import { AES_GCM_WIRE, AppKeyTypeConst } from '@walnut/contract/crypto-wire'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import { WALNUT_ADMIN_KEY_STORE } from './rsa.ports'
 
 /**

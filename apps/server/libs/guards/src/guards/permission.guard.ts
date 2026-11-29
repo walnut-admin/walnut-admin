@@ -12,7 +12,7 @@ import { getWalnutAdminCookie } from '@walnut-server/cookie'
 
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { Role } from '@walnut/contract'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 
 @Injectable()
 export class WalnutAdminGuardPermission implements CanActivate {

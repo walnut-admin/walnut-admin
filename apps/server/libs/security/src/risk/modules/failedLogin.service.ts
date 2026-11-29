@@ -10,7 +10,7 @@ import { IWalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/deco
 import { SharedIpService } from '@walnut-server/ip'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import {
   calcScoreAndLevel,
   SecurityRiskConfigService,

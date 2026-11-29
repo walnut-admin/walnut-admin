@@ -1,8 +1,8 @@
 import type { ClassConstructor, TransformOptions } from 'class-transformer'
 import { plainToInstance, Transform } from 'class-transformer'
-import cloneDeep from 'lodash/cloneDeep'
-import isNil from 'lodash/isNil'
-import isPlainObject from 'lodash/isPlainObject'
+import cloneDeep from 'lodash/cloneDeep.js'
+import isNil from 'lodash/isNil.js'
+import isPlainObject from 'lodash/isPlainObject.js'
 
 /**
  * 缺省值填充（toClassOnly / toPlainOnly 双向）。

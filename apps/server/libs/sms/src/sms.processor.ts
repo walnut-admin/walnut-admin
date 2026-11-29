@@ -7,7 +7,7 @@ import { WalnutAdminConstAppQueue } from '@walnut-server/const/app/queue'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminCommonBasicProcessor } from '@walnut-server/queue'
 
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import { AliyunSmsService } from './aliyun/aliyun.sms.service'
 
 @Processor(WalnutAdminConstAppQueue.PHONE)

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { AppTechRedisService } from '@walnut-server/cache'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import { SecurityRiskConfigService } from '../risk.config.service'
 
 export interface ChallengeParams {

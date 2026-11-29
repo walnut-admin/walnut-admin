@@ -10,7 +10,7 @@ import {
   SysUserIdentitySharedService,
   SysUserRepositoryService,
 } from '@walnut-server/identity'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import { AuthSharedService } from '../../shared/shared.service'
 
 /**

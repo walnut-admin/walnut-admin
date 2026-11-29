@@ -21,14 +21,17 @@ import {
 } from '../../../../infra/scripts/verify-build-assets'
 
 // 构建后断言的逻辑单测（脚本本体在 infra/scripts/，cli 入口 main() 不在此测）。
-// 钉四组契约：
+// 钉五组契约：
 //   1. 静态资产：全就位 → 空数组；缺一个 → 只报缺的那个；
 //   2. 入口与 lib 产物：清单里的文件缺了就报；
 //   3. lib 清单由根 tsconfig paths 推出（不另手抄一份）；
-//   4. 产物里残留 `require('@/…')` / `require('@walnut-server/…')` 必须被抓到。
+//   4. 产物里残留 `require('@/…')` / `require('@walnut-server/…')` 必须被抓到；
+//   5. ESM 三判据（package type / 相对 specifier 扩展名 / 入口 ESM 语法）由
+//      checkBuildOutput 接线，构建末尾必跑。
 
 let root: string
 let tsconfigPath: string
+let packageJsonPath: string
 let fixtureCount = 0
 
 const LIB_NAMES = ['bar', 'foo'] as const
@@ -43,15 +46,19 @@ beforeEach(() => {
     writeFileSync(join(root, asset), 'x')
   }
 
+  // P1 起默认构建是 ESM：入口写成 ESM 形态，CJS 形态由 checkEntryEsmSyntax 的用例单独构造。
   for (const entry of REQUIRED_ENTRIES) {
     mkdirSync(join(root, entry, '..'), { recursive: true })
-    writeFileSync(join(root, entry), 'exports.x = 1\n')
+    writeFileSync(join(root, entry), "import { x } from './dep.js'\nexport const main = x\n")
   }
 
   for (const lib of LIB_NAMES) {
     mkdirSync(join(root, 'libs', lib, 'src'), { recursive: true })
-    writeFileSync(join(root, 'libs', lib, 'src', 'index.js'), 'exports.x = 1\n')
+    writeFileSync(join(root, 'libs', lib, 'src', 'index.js'), 'export const x = 1\n')
   }
+
+  packageJsonPath = join(root, 'package.json')
+  writeFileSync(packageJsonPath, JSON.stringify({ type: 'module' }))
 
   tsconfigPath = join(root, 'tsconfig.json')
   writeFileSync(
@@ -143,24 +150,28 @@ describe('verify-build-assets', () => {
   })
 
   it('checkBuildOutput 全绿；任一类问题都并入同一份清单', () => {
-    expect(checkBuildOutput(root, tsconfigPath)).toEqual([])
+    expect(checkBuildOutput(root, tsconfigPath, packageJsonPath)).toEqual([])
 
     rmSync(join(root, 'apps/api/src/public/favicon.ico'))
     rmSync(join(root, 'apps/worker/src/main.js'))
     rmSync(join(root, 'libs/foo/src/index.js'))
+    writeFileSync(packageJsonPath, JSON.stringify({ type: 'commonjs' }))
     writeFileSync(join(root, 'apps/api/src/leak.js'), 'require("@/app/app.module")\n')
+    writeFileSync(join(root, 'apps/api/src/no-ext.js'), "import './dep'\n")
 
-    const problems = checkBuildOutput(root, tsconfigPath)
+    const problems = checkBuildOutput(root, tsconfigPath, packageJsonPath)
     expect(problems).toContain('缺少必需资产：apps/api/src/public/favicon.ico')
     expect(problems).toContain('缺少构建入口：apps/worker/src/main.js')
     expect(problems).toContain('缺少 lib 产物入口：libs/foo/src/index.js')
     expect(problems).toContain('产物仍含未改写的编译期别名导入：apps/api/src/leak.js')
+    expect(problems.join('\n')).toContain('ESM 相对导入缺少扩展名')
+    expect(problems.join('\n')).toContain('package.json 的 type 必须是 "module"')
   })
 })
 
-// P0 新增：ESM 产物门禁的纯逻辑与单测。**本批不接线到 build** ——
-// 现有产物是 CJS，跑 ESM 断言必红；P1 翻转 `type: module` 时再把它挂上。
-describe('产物级 ESM 门禁（P1 接线前的逻辑就绪）', () => {
+// ESM 产物门禁的纯逻辑与单测。P1 起由 checkBuildOutput 接线到 build 末尾
+// （聚合用例见上面的 checkBuildOutput 两条）。
+describe('产物级 ESM 门禁（P1 已接线）', () => {
   const writeDist = (file: string, content: string): void => {
     mkdirSync(join(root, file, '..'), { recursive: true })
     writeFileSync(join(root, file), content)
@@ -237,7 +248,10 @@ describe('产物级 ESM 门禁（P1 接线前的逻辑就绪）', () => {
   })
 
   it('checkEntryEsmSyntax：CJS 入口报错；换成 ESM 后全绿；缺入口也报', () => {
-    // beforeEach 写的入口是 `exports.x = 1`（CJS）：既没有 import/export，也残留 CJS 语法
+    // beforeEach 的入口是 ESM；这里先换成 CJS（`exports.x = 1`）：既没有 import/export，
+    // 也残留 CJS 语法
+    for (const entry of REQUIRED_ENTRIES) writeDist(entry, 'exports.x = 1\n')
+
     const problems = checkEntryEsmSyntax(root)
     expect(problems.filter((problem) => problem.includes('残留 CJS 语法'))).toHaveLength(2)
     expect(problems.filter((problem) => problem.includes('不是 ESM 语法'))).toHaveLength(2)

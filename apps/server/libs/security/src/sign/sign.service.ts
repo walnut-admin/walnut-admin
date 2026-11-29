@@ -5,7 +5,7 @@ import {
   AppTechCacheRsaService,
   AppTechCacheSignService,
 } from '@walnut-server/cache'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import { SecuritySignHandShakeRequestDTO } from './sign.dto'
 
 @Injectable()

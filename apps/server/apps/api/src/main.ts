@@ -102,7 +102,7 @@ async function bootstrap() {
 
   /* static file */
   // test: http://127.0.0.1:3000/static/images/demo.png
-  app.useStaticAssets(join(__dirname, '/public'), {
+  app.useStaticAssets(join(import.meta.dirname, '/public'), {
     prefix: `/${APIPrefix}/v${APIVersion}/static/`,
     setHeaders(res: IWalnutAdminExpressResponse, _path, _stat) {
       // TODO not working, IDM would init
@@ -111,7 +111,7 @@ async function bootstrap() {
   })
 
   /* email template */
-  app.setBaseViewsDir(join(__dirname, '/views/'))
+  app.setBaseViewsDir(join(import.meta.dirname, '/views/'))
   /* hbs engine for email */
   app.setViewEngine('hbs')
 

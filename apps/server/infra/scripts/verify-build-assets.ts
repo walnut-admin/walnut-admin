@@ -9,14 +9,15 @@
  * 日志与缺失的邮件模板 / i18n 文案暴露 —— 因此必须在构建期红，不能拖到运行期才发现。
  *
  * 背景二（别名与入口）：`@walnut-server/*` / `@/*` 是编译期别名（tsconfig paths，Nest CLI 会
- * 自动注入 SWC）。它们**一旦漏注入**，SWC 不会报错，只是把 specifier 原样留在 `require()` 里，
- * 产物在启动时才 MODULE_NOT_FOUND。同理，某个 lib 的入口没落盘（filenames 漏了目录）也不会
- * 让构建失败。本脚本因此同时断言：
- *   - 产物里没有任何未改写的 `require('@walnut-server/…')` / `require('@/…')`；
+ * 自动注入 SWC）。它们**一旦漏注入**，SWC 不会报错，只是把 specifier 原样留在产物里（ESM 的
+ * `import ... from` 或 CJS 的 `require(...)`），产物在启动时才 MODULE_NOT_FOUND。同理，某个
+ * lib 的入口没落盘（filenames 漏了目录）也不会让构建失败。本脚本因此同时断言：
+ *   - 产物里没有任何未改写的 `@walnut-server/…` / `@/…` 导入（import / require 两种形态）；
  *   - 根 tsconfig paths 推出的每个 lib 都有 `dist/libs/<name>/src/index.js`；
- *   - 每个构建入口（api / worker 的 `main.js`）都在。
- * 这三条是「paths 单真源 + filenames 折叠」两轮配置收敛的**产物级**验收判据：配置改错了，
- * 这里红，而不是等到线上 502。
+ *   - 每个构建入口（api / worker 的 `main.js`）都在，且是 ESM 语法；
+ *   - package.json 的 `type` 是 `module`，且 dist 下相对 specifier 全部带 Node ESM 可解析扩展名。
+ * 这组断言是「paths 单真源 + filenames 折叠 + ESM 产物格式」的**产物级**验收判据：
+ * 配置改错了，这里红，而不是等到线上 502。
  *
  * 用法（在 apps/server 下）：node infra/scripts/verify-build-assets.ts <dist 根目录>
  *   pnpm build       -> ... && node infra/scripts/verify-build-assets.ts dist
@@ -160,8 +161,7 @@ export function hasEsmExtension(specifier: string): boolean {
  * ESM 产物门禁：扫描 dist 下全部 .js（跳过 public 子目录的静态资源与 node_modules），
  * 相对 specifier 必须以 `.js/.mjs/.cjs/.json/.node` 结尾 —— 不以 `/` 结尾、不能无扩展名。
  *
- * 返回问题行清单（空数组 = 全部可解析）。**本批不接线到 build**：P0 阶段产物还是 CJS，
- * 跑 ESM 断言必红；P1 翻转时在 `main()` / `checkBuildOutput` 的调用点把它挂上。
+ * 返回问题行清单（空数组 = 全部可解析）。由 `checkBuildOutput` 接线，构建末尾必跑。
  */
 export function checkEsmSpecifiers(distRoot: string): string[] {
   const problems: string[] = []
@@ -198,7 +198,8 @@ export function checkPackageType(packageJsonPath: string): string[] {
 
 /**
  * 入口 ESM 语法断言：默认构建的两个入口必须是 ESM（有 import/export、没有 require/module.exports），
- * 且文件存在。CJS 产物在 P0 阶段会红 —— 所以本函数只导出、不挂进 `checkBuildOutput`。
+ * 且文件存在。由 `checkBuildOutput` 接线 —— `type: module` 下入口若残留 CJS，启动即
+ * `exports is not defined`。
  */
 export function checkEntryEsmSyntax(
   distRoot: string,
@@ -228,12 +229,20 @@ export function checkEntryEsmSyntax(
 }
 
 /**
- * 全量产物断言（资产 + 入口 + lib index + 别名改写），返回问题行清单。
- * 空数组 = 产物形状与配置契约一致。
+ * 全量产物断言（package type + 资产 + 入口 + lib index + 别名改写 + ESM specifier + 入口 ESM
+ * 语法），返回问题行清单。空数组 = 产物形状与配置契约一致。
+ *
+ * `packageJsonPath` 显式传入（`main()` 给 `process.cwd()/package.json`），让本函数保持可单测：
+ * spec 用 tmp 目录里的 fixture manifest，不依赖运行 spec 时的 cwd。
  */
-export function checkBuildOutput(distRoot: string, tsconfigPath: string): string[] {
+export function checkBuildOutput(
+  distRoot: string,
+  tsconfigPath: string,
+  packageJsonPath: string,
+): string[] {
   const problems: string[] = []
 
+  for (const problem of checkPackageType(packageJsonPath)) problems.push(problem)
   for (const asset of checkAssets(distRoot)) problems.push(`缺少必需资产：${asset}`)
   for (const entry of checkEntries(distRoot)) problems.push(`缺少构建入口：${entry}`)
 
@@ -242,6 +251,10 @@ export function checkBuildOutput(distRoot: string, tsconfigPath: string): string
 
   for (const file of collectAliasLeaks(distRoot))
     problems.push(`产物仍含未改写的编译期别名导入：${file}`)
+
+  // ESM 产物格式三判据（P1 起产物是 ESM；`public/**` 的静态资源不参与 specifier 扫描）
+  for (const problem of checkEsmSpecifiers(distRoot)) problems.push(problem)
+  for (const problem of checkEntryEsmSyntax(distRoot)) problems.push(problem)
 
   return problems
 }
@@ -254,7 +267,11 @@ function main(): void {
     process.exit(1)
   }
 
-  const problems = checkBuildOutput(distRoot, join(process.cwd(), 'tsconfig.json'))
+  const problems = checkBuildOutput(
+    distRoot,
+    join(process.cwd(), 'tsconfig.json'),
+    join(process.cwd(), 'package.json'),
+  )
 
   if (problems.length > 0) {
     console.error(`[verify-build-assets] ${distRoot} 有 ${problems.length} 个产物问题：`)
@@ -263,19 +280,18 @@ function main(): void {
     }
     console.error(
       '[verify-build-assets] 资产问题多半是 Nest CLI assets 的 strip root 与 outDir 不再匹配；' +
-        '别名 / lib 产物问题看 infra/README.md「路径映射」与「静态资源处理」',
+        '别名 / ESM 产物问题看 infra/README.md「路径映射」与「构建输入」',
     )
     process.exit(1)
   }
 
   console.log(
     `[verify-build-assets] ${distRoot} 产物校验通过（${REQUIRED_ASSETS.length} 项资产、` +
-      `${REQUIRED_ENTRIES.length} 个入口、lib index 与别名改写）`,
+      `${REQUIRED_ENTRIES.length} 个入口、lib index 与别名改写、package type / ESM specifier / 入口 ESM 语法）`,
   )
 }
 
-// 直跑守卫：被 spec import 时不执行（server tsconfig 是 module=commonjs，import.meta
-// 过不了 tsc，故用 argv 入口名判断；改名文件需同步这里）
-if ((process.argv[1] ?? '').endsWith('verify-build-assets.ts')) {
+// 直跑守卫：被 spec import 时不执行（Node 24 原生支持的 import.meta.main）
+if (import.meta.main) {
   main()
 }

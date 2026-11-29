@@ -35,7 +35,7 @@ profile 仍串行（全局锁），CI 每个 job 独立 runner / checkout。
 
 ```bash
 pnpm setup-env                                   # apps/server/env-local/.env.stage（seed 要 AUTH_OPAQUE_SECRET）
-pnpm build                                        # @walnut/utils / @walnut/contract 的 CJS dist（lib/protocol 经 require 消费）
+pnpm build                                        # @walnut/utils / @walnut/contract 的双格式 dist（CJS 供 lib/protocol 的 require，ESM 供 server 的 import）
 pnpm walnut build:stage                          # admin → apps/admin/dist-staging
 pnpm --filter @walnut/server build:stage          # 后端 → apps/server/dist-stage
 pnpm --filter @walnut/e2e exec playwright install chromium

@@ -52,12 +52,15 @@ export const SERVER_MAIN_FILE = path.join(SERVER_DIST_DIR, 'apps/api/src/main.js
  * `exports.require` 指向 `dist/*.cjs`。E2E 的 Node 原生执行腿消费的是它与后端**同一份**产物，
  * 缺了它 webServer 启动时才会报模块找不到（Playwright 表现为 180s 超时）—— preflight 要把
  * 这类失败提前成退出码 2。
+ *
+ * 同名 ESM 产物（`dist/sign-raw.js`，`exports.import`）也在，P1 起由 server 的 ESM 侧消费；
+ * 这里检查 `.cjs` 是因为 lib/protocol 走 require 条件。
  */
 export const UTILS_SIGN_RAW_DIST_FILE = path.join(
   REPO_ROOT,
   'packages/platform-any/utils-core/dist/sign-raw.cjs',
 )
-/** `@walnut/contract` 的 CJS 产物（`lib/protocol/contract.ts` 的 require 消费；同上） */
+/** `@walnut/contract` 的 CJS 产物（`lib/protocol/contract.ts` 的 require 消费；同名 ESM `dist/index.js` 供 server 的 import 消费，同上） */
 export const CONTRACT_DIST_FILE = path.join(
   REPO_ROOT,
   'packages/platform-any/contract/dist/index.cjs',

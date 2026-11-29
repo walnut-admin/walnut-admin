@@ -17,7 +17,7 @@ import {
 import { getOperationStrategy } from '@walnut-server/security/sensitive/sensitive.config'
 import { SecuritySensitiveService } from '@walnut-server/security/sensitive/sensitive.service'
 import { IWalnutAdminGuardRequireSensitiveOptions } from '@walnut-server/security/sensitive/sensitive.type'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 
 const WALNUT_ADMIN_REQUIRE_SENSITIVE_KEY = Symbol('WALNUT_ADMIN_CONST_DECORATOR_REQUIRE_SENSITIVE')
 

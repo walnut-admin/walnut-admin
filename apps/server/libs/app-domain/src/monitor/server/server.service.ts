@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common'
-import omit from 'lodash/omit'
+import omit from 'lodash/omit.js'
 
 import * as systemInfo from 'systeminformation'
 

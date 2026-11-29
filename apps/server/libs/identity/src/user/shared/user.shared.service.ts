@@ -8,7 +8,7 @@ import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.e
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { WalnutAdminExceptionUserBannedToSignin } from '@walnut-server/exceptions/business/auth'
 import { AppTokenService } from '@walnut-server/token'
-import omit from 'lodash/omit'
+import omit from 'lodash/omit.js'
 import { WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR } from '../../identity.ports'
 import { SysUserDeviceSharedService } from '../../user_device/shared/user_device.shared.service'
 import { SysUserEntity } from '../entity/user.entity'

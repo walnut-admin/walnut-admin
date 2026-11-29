@@ -11,11 +11,11 @@ import {
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { normalizeListPage } from '@walnut-server/utils/list-page'
 
-import filter from 'lodash/filter'
-import get from 'lodash/get'
-import isNil from 'lodash/isNil'
-import orderBy from 'lodash/orderBy'
-import slice from 'lodash/slice'
+import filter from 'lodash/filter.js'
+import get from 'lodash/get.js'
+import isNil from 'lodash/isNil.js'
+import orderBy from 'lodash/orderBy.js'
+import slice from 'lodash/slice.js'
 import sizeof from 'object-sizeof'
 import { AppTechRedisService } from './redis/redis.service'
 

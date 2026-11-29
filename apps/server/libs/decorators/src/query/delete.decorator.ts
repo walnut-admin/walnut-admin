@@ -1,7 +1,7 @@
 import { DefaultValuePipe, ParseIntPipe, Query } from '@nestjs/common'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
 
-import merge from 'lodash/merge'
+import merge from 'lodash/merge.js'
 
 const delConst = {
   0: 0,

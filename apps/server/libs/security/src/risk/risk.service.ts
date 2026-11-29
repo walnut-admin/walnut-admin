@@ -1,7 +1,7 @@
 import type { IAuthRiskService } from '@walnut-server/auth'
 import { Injectable, Logger } from '@nestjs/common'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import { ChallengeParams, SecurityRiskChallengeStateService } from './modules/challenge.service'
 import { SecurityRiskDeviceService } from './modules/device.service'
 import { SecurityRiskFailedLoginService } from './modules/failedLogin.service'

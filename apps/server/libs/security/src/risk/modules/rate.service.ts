@@ -3,7 +3,7 @@ import { SharedBLPathService } from '@walnut-server/blpath'
 import { AppTechRedisService } from '@walnut-server/cache'
 import { SharedIpService } from '@walnut-server/ip'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import {
   calcScoreAndLevel,
   SecurityRiskConfigService,

@@ -24,7 +24,7 @@ import {
   WalnutAdminExceptionDataScopeTransactionRequiredError,
 } from '@walnut-server/exceptions/business/auth'
 import { IWalnutAdminRequestList } from '@walnut-server/list'
-import cloneDeep from 'lodash/cloneDeep'
+import cloneDeep from 'lodash/cloneDeep.js'
 import { DataSource } from 'typeorm'
 import {
   applyPgListQuery,

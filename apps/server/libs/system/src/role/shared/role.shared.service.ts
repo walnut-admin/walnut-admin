@@ -5,7 +5,7 @@ import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
 
 import { RoleType } from '@walnut/contract'
-import uniqBy from 'lodash/uniqBy'
+import uniqBy from 'lodash/uniqBy.js'
 import { SysRoleRepoService } from '../repo/role.repo.service'
 
 /**

@@ -9,7 +9,7 @@ import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-se
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { Recordable } from 'easy-fns-ts'
 import isLocalhostIp from 'is-localhost-ip'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import { firstValueFrom } from 'rxjs'
 import { WALNUT_ADMIN_BLACKLIST_REPOSITORY } from './ip.ports'
 

@@ -3,7 +3,7 @@ import type { IDeviceCacheRow } from '../repo/device.repo.service'
 import { Injectable } from '@nestjs/common'
 import { AppTechCacheDeviceService } from '@walnut-server/cache'
 import { runAfterCommit } from '@walnut-server/db'
-import chunk from 'lodash/chunk'
+import chunk from 'lodash/chunk.js'
 import { IDeviceLocationHistoryItem, SysDeviceEntity } from '../entity/device.entity'
 import { SysDeviceRepositoryService } from '../repo/device.repo.service'
 

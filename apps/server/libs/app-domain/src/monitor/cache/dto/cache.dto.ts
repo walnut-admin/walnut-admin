@@ -1,4 +1,5 @@
 import type { IWalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
+import type { Dayjs } from 'dayjs'
 import { ApiProperty } from '@nestjs/swagger'
 import { WalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
 import {
@@ -13,7 +14,6 @@ import {
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
 import { RealPartialType } from '@walnut-server/utils/dto'
-import { Dayjs } from 'dayjs'
 
 export class AppMonitorCacheDTO {
   constructor(partial: Partial<AppMonitorCacheDTO>) {

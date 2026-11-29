@@ -4,7 +4,7 @@ import type { Recordable } from 'easy-fns-ts'
 import { PartialType, PickType } from '@nestjs/swagger'
 import { Expose, plainToInstance, Transform } from 'class-transformer'
 import { IsOptional } from 'class-validator'
-import remove from 'lodash/remove'
+import remove from 'lodash/remove.js'
 
 // https://github.com/nestjs/swagger/issues/806#issuecomment-1467675007
 // this function actually used `RealPickType` cause `@Exclude` do not work

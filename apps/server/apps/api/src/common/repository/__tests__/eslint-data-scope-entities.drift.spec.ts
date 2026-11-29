@@ -76,10 +76,9 @@ function diffEntityLists(parsed: string[], registered: string[]): IEntityListDif
 /**
  * 仓库根：从本 spec 所在目录向上找 `pnpm-workspace.yaml`。
  *
- * 为什么不用 `import.meta.url`：server 的 tsconfig 是 `module=commonjs`（ADR 0012），
- * `import.meta` 过不了 `tsc --noEmit`（同款取舍见 dto-entity.drift.spec.ts 的注释）。
- * `__dirname` 在 vitest 的 SSR transform 与编译后的 CJS 里都可用，且从它向上找根
- * 与 cwd 无关 —— 比 `process.cwd()` 更能扛住「在别的目录跑测试」。
+ * `import.meta.dirname` 由 Vitest 的 SSR transform 提供（server 已是 ESM，
+ * `package.json#type=module`），且从它向上找根与 cwd 无关 —— 比 `process.cwd()`
+ * 更能扛住「在别的目录跑测试」。
  */
 function findRepoRoot(start: string): string {
   let dir = start
@@ -95,7 +94,7 @@ function findRepoRoot(start: string): string {
   }
 }
 
-const NEST_TS_PATH = join(findRepoRoot(__dirname), 'tooling/eslint-config/nest.ts')
+const NEST_TS_PATH = join(findRepoRoot(import.meta.dirname), 'tooling/eslint-config/nest.ts')
 
 const ACTION_HINT =
   '加实体要同步 nest.ts 的 walnut/data-scope/direct-repository 正则，或从 WALNUT_DATA_SCOPE_ENTITIES 删'

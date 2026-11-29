@@ -83,8 +83,8 @@ describe('assertWalnutPgAppBootstrapPassword（L5 生产防呆）', () => {
 
 /**
  * 仓库根：从本 spec 所在目录向上找 `pnpm-workspace.yaml`（与
- * eslint-data-scope-entities.drift.spec.ts 同款；不用 import.meta —— server 是
- * module=commonjs，import.meta 过不了 tsc --noEmit）。
+ * eslint-data-scope-entities.drift.spec.ts 同款；`import.meta.dirname` 由 Vitest 的
+ * SSR transform 提供，不依赖 cwd）。
  */
 function findRepoRoot(start: string): string {
   let dir = start
@@ -101,7 +101,7 @@ function findRepoRoot(start: string): string {
 }
 
 const MIGRATION_PATH = join(
-  findRepoRoot(__dirname),
+  findRepoRoot(import.meta.dirname),
   'apps/server/apps/api/migrations/1793360000000-DataScopePhase3Rls.ts',
 )
 

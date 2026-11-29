@@ -7,7 +7,7 @@ import {
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
 import { AppTokenService } from '@walnut-server/token'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 
 /**
  * Auth Session 存储结构

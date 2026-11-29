@@ -38,7 +38,7 @@ export class AppMailerConfigService implements MailerOptionsFactory {
         // <产物根>/libs/mailer/src，故从这里回退到产物根再进 apps/api/src/views ——
         // 与 main.ts 的 setBaseViewsDir 同源。注意：这是运行期路径字符串，编译期不可见，
         // 挪动 views 或产物布局时这里只会运行期炸。
-        dir: join(__dirname, '../../../apps/api/src/views/template/mailer'),
+        dir: join(import.meta.dirname, '../../../apps/api/src/views/template/mailer'),
         adapter: new HandlebarsAdapter(),
         options: {
           strict: true,

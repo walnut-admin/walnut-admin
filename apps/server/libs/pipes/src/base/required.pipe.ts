@@ -1,6 +1,6 @@
 import { ArgumentMetadata, Injectable, PipeTransform } from '@nestjs/common'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 
 @Injectable()
 export class WalnutAdminPipeRequired implements PipeTransform {

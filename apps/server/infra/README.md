@@ -97,10 +97,12 @@ Nest CLI 的 assets manager 把 **tsconfig 的 effective rootDir** 当 strip roo
 `node infra/scripts/verify-build-assets.ts <dist 根>` 机械核对
 `public/favicon.ico`、`public/images/demo.png`、`i18n/en_US/index.json`、
 `views/template/mailer/welcome.hbs` 是否落盘，并同时断言 **产物里没有未改写的
-`require('@walnut-server/…')` / `require('@/…')`**、**每个 lib 的
-`dist/libs/<name>/src/index.js` 存在**、**api / worker 的入口 `main.js` 存在**。
-**升级 Nest CLI 后先跑构建**：断言红了说明 strip root / outDir 或 paths 注入契约变了，按上面
-两条重新对齐，而不是把断言删掉。
+`@walnut-server/…` / `@/…` 导入（`require(...)` 与 `from '…'` 两种形态）**、**每个 lib 的
+`dist/libs/<name>/src/index.js` 存在**、**api / worker 的入口 `main.js` 存在且是 ESM 语法**、
+**`package.json` 的 `type` 是 `module`**、**dist 下相对 specifier 全部带 Node ESM 可解析扩展名
+（跳过 `public/**`）**。
+**升级 Nest CLI 后先跑构建**：断言红了说明 strip root / outDir / paths 注入 / 产物格式契约变了，
+按上面的约定重新对齐，而不是把断言删掉。
 
 ## 路径映射
 
@@ -114,7 +116,14 @@ Nest CLI 的 assets manager 把 **tsconfig 的 effective rootDir** 当 strip roo
 的 SWC builder 会自动把 tsconfig 的 `paths` + `pathsBasePath` 注入 `swcOptions`
 （`@nestjs/cli/lib/compiler/defaults/swc-defaults.js`），`.swcrc` 里再手抄一份没有消费者，而且
 两份表会互相掩盖错误。别名漏注入由构建末尾的 `verify-build-assets.ts` 断言（产物里不允许残留
-`require('@walnut-server/…')`）。
+`@walnut-server/…` / `@/…` 的导入）。
+
+产物**模块格式**同理只有一处真源：`package.json` 的 `"type": "module"` + 根 `tsconfig.json` 的
+`module: esnext` / `moduleResolution: bundler`。Nest CLI 12 在 ESM 项目且 tsconfig module ≥ ES2015
+时自动给 SWC `module: { type: 'es6', resolveFully: true }`，并把 `paths` 别名与无扩展名相对导入
+改写成带 `.js` 的完整 specifier（目录导入改写成 `/index.js`）。**三份 swcrc 也不许写顶层
+`module`**：`.swcrc` 会 deepMerge 覆盖这份自动配置，漏删的后果是 `type: module` 包里产出 CJS、
+启动即 `exports is not defined`（`alias-table.drift.spec.ts` 机械守这条）。
 
 ## 构建输入（`filenames`）
 
@@ -129,6 +138,12 @@ Nest CLI 的 assets manager 把 **tsconfig 的 effective rootDir** 当 strip roo
 再用 `exclude` 挡掉 `apps/cli/**`（纯工具、不进镜像），cli 只在 `openapi:export` 里单独构建。
 三份 nest 配置的 `projects` 只有 api / cli / worker 三个 application 块 —— 每个 lib 的
 `tsconfig.lib.json` 与 library project 块已删除（没有 `nest build <lib>` 的调用点）。
+
+三份 `infra/swc/*.swcrc` 只负责语法转换与压缩（`jsc.parser` / `jsc.transform` / `minify`）；
+**产物格式（ESM）不归它们管** —— `type: module` 与 tsconfig 的 `module` 一起触发 Nest CLI 注入
+`module: { type: 'es6', resolveFully: true }`（见「路径映射」最后一段），`.swcrc` 里写 `module`
+只会把它覆盖回 CJS。构建末尾的 `verify-build-assets.ts` 会断言 package type、相对 specifier
+扩展名与入口 ESM 语法；这三条红都说明配置漂移，先对齐配置再排查运行期。
 
 ## 性能对比
 
@@ -176,6 +191,17 @@ rootDir）又跑回仓库根了 —— 去掉 `apps/server/tsconfig.json` 里的
   }
 }
 ```
+
+### 4. `exports is not defined` / `ERR_MODULE_NOT_FOUND`（ESM 产物）
+
+`apps/server` 是 `"type": "module"`，dist 里的 `.js` 必须由 Node 当 ESM 加载：
+
+- 启动报 `exports is not defined` / `module is not defined`：产物被编成了 CJS。先查三份 `.swcrc`
+  是否又出现顶层 `module` 键（deepMerge 覆盖 Nest CLI 的 es6 配置），再查 tsconfig 的 `module`
+  是否被改回低于 ES2015；
+- 报 `Cannot find module '…/x'` 且 specifier 无扩展名：Nest CLI 的 `resolveFully` 没生效 —— 同
+  上面的配置检查；构建末尾的 `verify-build-assets.ts` 本应在此前就红；
+- 报 `package.json` 的 `type` 不是 `module`：不要改 node 参数绕过，按本节恢复配置真源。
 
 ## 命令速查
 

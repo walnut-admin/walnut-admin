@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 
 export function TransformToGHz(): PropertyDecorator {
   return Transform(({ value }) => {

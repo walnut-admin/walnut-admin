@@ -17,6 +17,7 @@
     "type": "git",
     "url": "https://github.com/walnut-admin/walnut-admin.git"
   },
+  "type": "module",
   "scripts": {
     "build": "cross-env NODE_ENV=production nest build api -c infra/nest/prod.json && node infra/scripts/verify-build-assets.ts dist",
     "build:stage": "cross-env NODE_ENV=stage nest build api -c infra/nest/stage.json && node infra/scripts/verify-build-assets.ts dist-stage",

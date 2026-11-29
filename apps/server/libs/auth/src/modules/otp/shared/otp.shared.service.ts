@@ -8,7 +8,7 @@ import { AppMailerService } from '@walnut-server/mailer'
 import { AliyunSmsService, AppSmsService } from '@walnut-server/sms'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import { generateVerifyCode } from '@walnut-server/utils/general'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import { OtpSettingService } from '../otp.setting.service'
 
 @Injectable()

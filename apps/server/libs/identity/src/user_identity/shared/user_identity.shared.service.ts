@@ -7,7 +7,7 @@ import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.e
 import type { IIdentityOtpService } from '../../identity.ports'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { maskIdentityValue } from '@walnut-server/utils/mask'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import { IOtpType, WALNUT_ADMIN_IDENTITY_OTP_SERVICE } from '../../identity.ports'
 
 import { SysUserIdentityStatusResponseDTO } from '../dto/user_identity.dto'

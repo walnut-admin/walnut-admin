@@ -6,7 +6,7 @@ import { WalnutAdminConstDecoratorEncryptMetadataKey } from '@walnut-server/cons
 import { WalnutAdminExceptionRsaDecryptFailed } from '@walnut-server/exceptions/business/rsa'
 import { SecurityRsaService } from '@walnut-server/rsa'
 import { Recordable } from 'easy-fns-ts'
-import isNil from 'lodash/isNil'
+import isNil from 'lodash/isNil.js'
 import { Observable, throwError } from 'rxjs'
 import { catchError, tap } from 'rxjs/operators'
 

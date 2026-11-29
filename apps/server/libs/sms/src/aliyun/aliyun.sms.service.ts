@@ -1,10 +1,19 @@
-import Dypnsapi20170525, * as $Dypnsapi20170525 from '@alicloud/dypnsapi20170525'
+import Dypnsapi20170525Module, * as $Dypnsapi20170525 from '@alicloud/dypnsapi20170525'
 import * as $OpenApi from '@alicloud/openapi-client'
 import * as $Util from '@alicloud/tea-util'
 import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
+
+/**
+ * 阿里云 SDK 是 tsc 编译的 CJS（`exports.default = Client`）。Node ESM 的 default 导入拿到的是
+ * `module.exports`（真正的类在 `.default` 上），而 Vite/Vitest/SWC 的互操作会先按 `__esModule`
+ * 解一层 —— 两种形态在这里收敛到同一个构造函数。ADR 0033（待落）记录 ESM 翻转的互操作面。
+ */
+const Dypnsapi20170525 =
+  (Dypnsapi20170525Module as unknown as { default?: typeof Dypnsapi20170525Module }).default ??
+  Dypnsapi20170525Module
 
 /**
  * Aliyun SMS Template Code Mapping
@@ -75,7 +84,7 @@ interface VerifySmsResponseBody {
 export class AliyunSmsService {
   protected readonly logger = new Logger(AliyunSmsService.name)
 
-  private readonly client: Dypnsapi20170525
+  private readonly client: InstanceType<typeof Dypnsapi20170525Module>
 
   /** Aliyun SMS Endpoint */
   private readonly ALIYUN_SMS_ENDPOINT = 'dypnsapi.aliyuncs.com'
