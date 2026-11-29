@@ -27,7 +27,9 @@ function getDebugInfo(metric: MetricWithAttribution) {
       const { attribution } = metric
       return {
         debug_event: attribution.interactionType,
-        debug_time: Math.round(attribution.interactionTime),
+        // web-vitals 6 把 interactionTime / interactionTarget 改成可选（事件时长低于浏览器上报阈值
+        // 时不会派发 entry），缺失时按 0 上报，避免 GA 侧收到 NaN。
+        debug_time: Math.round(attribution.interactionTime ?? 0),
         debug_load_state: attribution.loadState,
         debug_target: attribution.interactionTarget || '(not set)',
         debug_interaction_delay: Math.round(attribution.inputDelay),

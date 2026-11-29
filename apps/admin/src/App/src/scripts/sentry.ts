@@ -14,9 +14,11 @@ export function setupSentry(app: App, router: Router) {
     app,
     dsn,
     environment: import.meta.env.MODE,
-    // Setting this option to true will send default PII data to Sentry.
-    // For example, automatic IP address collection on events
-    sendDefaultPii: true,
+    // LINK https://docs.sentry.io/platforms/javascript/migration/v10-to-v11/
+    // v11 移除了 `sendDefaultPii`：PII 采集改由 `dataCollection` 分项控制，其默认值
+    // （userInfo / cookies / httpHeaders / urlQueryParams / httpBodies 全开）恰好等于旧的
+    // `sendDefaultPii: true`，删掉即保持原意；反过来若旧代码靠 v10 的「默认不采集」兜底，
+    // 升到 v11 就必须显式收窄 `dataCollection`（本仓刻意保持全开，与旧配置一致）。
     integrations: [Sentry.browserTracingIntegration({ router }), Sentry.replayIntegration()],
     // Tracing
     tracesSampleRate: 1.0, // Capture 100% of the transactions
@@ -25,7 +27,5 @@ export function setupSentry(app: App, router: Router) {
     // Session Replay
     replaysSessionSampleRate: 0.1, // This sets the sample rate at 10%. You may want to change it to 100% while in development and then sample at a lower rate in production.
     replaysOnErrorSampleRate: 1.0, // If you're not already sampling the entire session, change the sample rate to 100% when sampling sessions where errors occur.,
-    // Logs
-    enableLogs: true,
   })
 }

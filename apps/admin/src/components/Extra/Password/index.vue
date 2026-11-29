@@ -3,7 +3,7 @@ import type { ProgressStatus } from 'naive-ui'
 import type { EffectScope } from 'vue'
 import type { ICompExtraPasswordProps } from './types'
 import { useDebounceFn } from '@vueuse/core'
-import { zxcvbnAsync } from '@zxcvbn-ts/core'
+import { ZxcvbnFactory } from '@zxcvbn-ts/core'
 import { effectScope, onUnmounted, ref, watch } from 'vue'
 import { statusTable } from './utils'
 
@@ -23,6 +23,10 @@ const emits = defineEmits<{ submit: [] }>()
 
 const value = defineModel<string | null | undefined>('value', { required: true })
 
+// zxcvbn-ts 4 移除了模块级 `zxcvbnAsync`，改成工厂实例：`new ZxcvbnFactory(options).checkAsync()`。
+// 本仓从未安装语言包（@zxcvbn-ts/language-*），v3 也是无字典模式（只按猜测复杂度打分）。
+const zxcvbn = new ZxcvbnFactory()
+
 const percentage = ref(0)
 const status = ref<ProgressStatus>('success')
 
@@ -34,7 +38,7 @@ async function calculatePasswordStrength(password: string | null | undefined) {
   }
 
   try {
-    const result = await zxcvbnAsync(password)
+    const result = await zxcvbn.checkAsync(password)
     const score = result?.score ?? 0
 
     status.value = statusTable[score] ?? 'success'

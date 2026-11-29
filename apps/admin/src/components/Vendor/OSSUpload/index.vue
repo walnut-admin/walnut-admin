@@ -26,7 +26,9 @@ const props = withDefaults(defineProps<ICompVendorOSSUploadProps>(), {
   preview: true,
 })
 
-const value = defineModel<string[]>('value', { default: [] })
+// vue 3.5.34→3.5.46 之间 `defineModel` 的 `default` 改走 `InferDefault`（与 `withDefaults` 同口径）：
+// 非原生类型必须给工厂，字面量 `[]` 不再被接受。
+const value = defineModel<string[]>('value', { default: () => [] })
 
 const { t } = useAppI18n()
 

@@ -1,3 +1,4 @@
+import type { MarkdownIt as MarkdownItInstance } from 'markdown-it'
 import { formatTimeAgoIntl } from '@vueuse/core'
 import MarkdownIt from 'markdown-it'
 import { FORMAT_CACHE_MAX } from '../config/constants'
@@ -66,9 +67,9 @@ export function clearFormatCache() {
   segmentCache.clear()
 }
 
-let mdWithHighlight: MarkdownIt | null = null
+let mdWithHighlight: MarkdownItInstance | null = null
 
-function getMdWithHighlight(): MarkdownIt {
+function getMdWithHighlight(): MarkdownItInstance {
   if (!mdWithHighlight) {
     mdWithHighlight = new MarkdownIt({
       breaks: true,
