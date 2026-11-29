@@ -49,6 +49,7 @@
     "@codemirror/theme-one-dark": "catalog:",
     "@codemirror/view": "catalog:",
     "@fingerprintjs/fingerprintjs": "catalog:",
+    "@sentry/replay": "catalog:",
     "@sentry/vue": "catalog:",
     "@serenity-kit/opaque": "catalog:",
     "@simplewebauthn/browser": "catalog:",

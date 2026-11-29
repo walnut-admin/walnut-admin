@@ -4,18 +4,17 @@ import * as Sentry from '@sentry/vue'
 import { useAppEnvSentry } from '@/hooks/app/useAppEnv'
 
 /**
- * C15：Session Replay 从 `Sentry.init` 的静态集成改为首屏后惰性加载。
+ * Session Replay 从 `Sentry.init` 的静态集成改为首屏后惰性加载（C15），
+ * 且**从本地按需 chunk 加载**而不是第三方 CDN（本批）。
  *
- * 形态取 @sentry/vue 11.20.0 的官方「Lazy Loading Integrations」里不会放大首屏的那条：
- * `Sentry.lazyLoadIntegration('replayIntegration')` —— init 只带 browserTracing，
- * replay（@sentry/replay 的会话回放实现）在被调用时才从 Sentry CDN 拉取并挂到
- * init 建立的 client 上。
+ * 形态：init 只带 browserTracing；`@sentry/replay` 的 `replayIntegration` 在首屏空闲后由
+ * 本地动态 `import()` 拉取，代码进自己的按需 chunk。上一版用
+ * `Sentry.lazyLoadIntegration('replayIntegration')` 从 browser.sentry-cdn.com 拉脚本 ——
+ * 行为相同，但运行时要依赖第三方 CDN，所有者已拍板去掉。
  *
- * 为什么不写 `import('@sentry/replay')`：本仓 `.npmrc` 是 `hoist: false`，@sentry/replay
- * 不是 `@walnut/admin` 的直接依赖，源码里的裸导入解析不到（@sentry/browser 自己能解析
- * 是因为它的 .pnpm 目录里有兄弟依赖）。官方文档里的 `import('@sentry/vue')` 在本仓同样
- * 拆不出 chunk：本文件已静态 import @sentry/vue 用于 init，动态 import 同一模块只会复用
- * 入口 chunk，replay 依旧留在入口闭包里。
+ * `@sentry/replay` 必须声明为 `@walnut/admin` 的直接依赖：本仓 pnpm 是 `hoist: false`，
+ * 源码里的裸导入只认 package.json 里写过的包（@sentry/browser 自己能 import 它，是因为
+ * 它的 .pnpm 目录里有兄弟依赖）。
  *
  * 采样率（`replaysSessionSampleRate` / `replaysOnErrorSampleRate`）仍留在 init 里 ——
  * replay 集成在 `addIntegration` 时才读 client options，延迟添加不改变采样语义。
@@ -24,12 +23,12 @@ import { useAppEnvSentry } from '@/hooks/app/useAppEnv'
  */
 function setupReplayLazyLoad() {
   const loadReplay = () => {
-    Sentry.lazyLoadIntegration('replayIntegration')
-      .then((replayIntegration) => {
+    import('@sentry/replay')
+      .then(({ replayIntegration }) => {
         Sentry.addIntegration(replayIntegration())
       })
       .catch((error: unknown) => {
-        // replay 是可选观测能力：广告拦截器 / 网络故障都会让 CDN 请求失败，静默降级。
+        // replay 是可选观测能力：chunk 加载失败（发版换 hash、断网、缓存陈旧）不影响主流程，静默降级。
         // 必须 catch —— 未处理的 rejection 会被 runtime-fatal 当成应用级故障弹全屏遮罩。
         console.warn('[sentry] Session Replay 惰性加载失败，本次会话不录制回放', error)
       })

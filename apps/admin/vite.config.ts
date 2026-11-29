@@ -246,6 +246,16 @@ const LAZY_VENDOR_GROUPS = [
     test: /node_modules[\\/]@tinymce[\\/]tinymce-vue[\\/]/,
     includeDependenciesRecursively: false,
   },
+  {
+    // Session Replay（本地化：`@sentry/replay` 由首屏空闲后的动态 import 拉取，不再走
+    // browser.sentry-cdn.com）。必须单独成组：否则会被兜底 vendor 组收走，而 vendor 是入口
+    // chunk 的静态依赖 —— 动态 import 救不回来，整个 replay 实现会继续算进首屏闭包
+    // （与 vendor-opaque 同一个坑，C13 审计已留档）。关掉依赖递归：@sentry/core /
+    // @sentry/browser-utils 与入口共享，不能跟着搬进懒 chunk。
+    name: 'vendor-replay',
+    test: /node_modules[\\/]@sentry[\\/]replay[\\/]/,
+    includeDependenciesRecursively: false,
+  },
 ]
 
 // https://vitejs.dev/config/
