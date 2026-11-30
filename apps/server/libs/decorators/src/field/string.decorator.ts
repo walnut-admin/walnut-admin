@@ -36,7 +36,11 @@ export function WalnutAdminDecoratorFieldString(options: IWADStrOpt): PropertyDe
       minItems: options?.arrayOptions?.minSize,
       ...(isNumber(minLen) ? { minLength: minLen } : {}),
       ...(isNumber(maxLen) ? { maxLength: maxLen } : {}),
-      ...(pattern === undefined ? {} : { pattern }),
+      // OpenAPI 的 pattern 只能是字符串：RegExp 取 source（flags 有意不进文档，
+      // 运行时校验的 flags 由 validator 的 Matches 原样保留，P3-1）。
+      ...(pattern === undefined
+        ? {}
+        : { pattern: pattern instanceof RegExp ? pattern.source : pattern }),
       ...options?.swaggerOptions,
     }),
   )
