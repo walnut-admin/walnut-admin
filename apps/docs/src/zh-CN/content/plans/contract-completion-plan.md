@@ -62,7 +62,7 @@
 | C5  | wire 枚举上收 + 可迁档小枚举（G5）         | —                  | 否（值集不变，只换真源）                    | ✅（`84f7966d` contract / `f5b461d9` server / `bccf2b6f` api-types / `3a28af17` admin）                                                        |
 | C6  | 校验常量 + field 装饰器 swagger 同步（G6） | 建议 C5 后         | 是                                          | ✅（`5464d608` contract / `d27904e5` server / `1761f012` admin）                                                                               |
 | C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                          | ✅（`3e072a99` contract / `9d6e67b5` server / `543f920d` admin / `0e001cb8` tooling）                                                          |
-| C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                          | ☐                                                                                                                                              |
+| C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                          | ✅（`8c533845` contract / `e7beea6f` route parity / `fe54b920` admin / `9a99ea09` e2e）                                                        |
 | C9  | 拍板项评估（不默认执行）                   | C1-C8 评审         | —                                           | ☐                                                                                                                                              |
 
 建议主线：C0 → C1 → C2 →（C3 ∥ C5 → C6 → C7 → C8）→ C4 → C9。
@@ -292,6 +292,17 @@ export const PasswordPolicyConst = {
 5. C3 的 e2e 权限串收编在本批合流验收。
 
 **验收**：admin api 目录 grep 无裸前缀字符串（豁免显式清单）；e2e 桥之外 grep 不到 contract 已有常量的字面量（豁免：redact 脱敏名单、server-only 常量文件）；`EndpointData` 断言生效。
+
+**验收（已执行，2026-12-01）**：prepush 全绿；`pnpm walnut openapi:check` 零 diff（server 方法级装饰器一个未动）。实扫口径与计划/盘点的偏差与取舍：
+
+1. **contract 新增 13 条**：`AppRoutes.MONITOR_USER_STATE` / `MONITOR_USER_FORCE_QUIT`、`AuthRoutes.OAUTH_GITHUB_SSE` / `OAUTH_GITEE_SSE`、`SecurityRoutes.SENSITIVE_VERIFY`、`SystemEndpointRoutes` 的 device 六动作（current-active-user / history-users / lock / unlock / ban / unban）与 log snapshot / device。计划写「device 五个动作」，实扫为六个；`user_device` 四动作与 `identity` 各动态段（unbind / status / check / bind / send-code / verify）**已在既有常量中**，无新增。
+2. **动态段表达（新先例）**：既有 contract 常量全是静态段；device / log 的 `:id` 是**中间路径段**，静态前缀表达不出来，故首次引入 `:id` 占位模板（route parity 的「带参路由 pattern」断言负责锚定），admin 消费面用 `.replace(':id', id)` 填值。SSE 的 `:fp` 是尾段，按 `USER_LOCK_RESET` 惯例只到静态段、由消费面拼接。
+3. **route parity 扫描面补 `@Sse`**：`@Sse` 不在方法级谓词表里，新 SSE 常量会立即报「反孤儿」；`test(server)` 提交把 `Sse` 纳入扫描（纯测试面，openapi 零影响），同时把 OAuth SSE 两端点纳入路由覆盖断言。
+4. **admin**：15 处 `BaseAPI` 构造点改 `baseAPI: <contract 前缀>`（构造入参由 `model/section` 两步拼接改为单前缀）；`/list` `/deleteMany` `/clear` 收进 `base.ts` 的 `BaseAPISuffix`（本地常量，不进 contract）；心跳 URL / `Authorization` 头 / OAuth SSE / `HelloAPI` 的 root 路径全部改常量。admin `src/api/**` 无裸前缀字面量。
+5. **e2e 桥**：按实际消费扩容 `Role` / `RoleMode` / `MenuType` / `MenuTernal` / `WalnutAdminSocketEvents` / `WalnutAdminConstAppSettingForceQuitStrategy` / `RequestHeaders` / `DataScope` / `LockModeConst`，并补 DB 断言实际用到的操作日志类型 / 设置类型 / 身份 type×purpose / 安全等级；`WalnutAdminSseEvents` 无 e2e 消费，按桥头「只导出真正用到」纪律**未导出**。角色名、socket 事件、强制退出策略、锁屏模式、请求头、菜单类型 / 角色模式全部改桥；`DEVICE_ID` 改 `DEVICE_COOKIE_NAME`（`apps/e2e/scripts/env.ts`，本身已是 contract cookie 基名的派生）。`MenuTernal` / `DataScope` 的消费点是实体的 DDL 默认值断言（`meta.ternal='none'`、`role.dataScope=ALL`）。
+6. **server-only 常量**：新建 `apps/e2e/lib/server-consts.ts`（缓存键段、裸 `sensitive_op`、`app_setting` 键、risk 键前缀、risk factor，逐条注 server 真源 file 位置），`apps/e2e/lib/redis.ts` / `apps/e2e/lib/pg.ts` / `apps/e2e/scripts/runtime-reset.ts` / `apps/e2e/scripts/prepare-db.ts` 与相关 spec 改为 import；值逐字未变。`apps/e2e/scripts/redis-gc.ts` 的键族表保持独立 —— 它的职责是对账 GC 键形，不是消费键。
+7. **`EndpointData` 断言**：路径参数约束到 `keyof paths & string`，手写假路径在类型实参处直接 TS2344（已注入 `'/definitely-not-a-real-path'` 自测报红并回退）；动态拼接路径（`${...}/${id}`）改用显式命名的 `DynamicEndpointData` 降级，避免把协议客户端既有的动态调用面全部打红 —— 降级是显式 API，不是静默 fallback。
+8. **残留（记录不改行为）**：`lib/pg.ts` 的 `sys_user_mfa.type = 'totp' | 'webauthn'` 仍是字面量 —— contract 的 MFA 类型是数组常量（无具名对象），取下标比字面量更脆；`lock.spec` 等对 `readLockCache(..., 'global')` 的 `'global'` 是锁缓存设备槽位，与设置作用域值同名但语义不同，未收。
 
 ### C9 拍板项评估（不默认执行）
 
