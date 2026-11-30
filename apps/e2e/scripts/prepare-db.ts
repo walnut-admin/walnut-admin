@@ -39,6 +39,8 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { Client } from 'pg'
+import { Role, RoleMode } from '../lib/protocol/contract.ts'
+import { ServerSettingKey } from '../lib/server-consts.ts'
 import {
   ARTIFACT_DIR,
   assertE2eDatabase,
@@ -194,7 +196,7 @@ async function promoteAdminToRoot(
 
   const roleRows = await client.query<{ id: string }>(
     'SELECT id FROM sys_role WHERE role_name = $1',
-    ['root'],
+    [Role.ROOT],
   )
   const roleId = roleRows.rows[0]?.id
   if (roleId === undefined) {
@@ -208,9 +210,9 @@ async function promoteAdminToRoot(
   ])
   await client.query(
     `UPDATE sys_user
-        SET role_mode = 'combinable', current_role_id = $2, mfa_setup = false, status = true
+        SET role_mode = $3, current_role_id = $2, mfa_setup = false, status = true
       WHERE id = $1`,
-    [userId, roleId],
+    [userId, roleId, RoleMode.COMBINE],
   )
   const menuResult = await client.query(
     'INSERT INTO sys_role_menu (role_id, menu_id) SELECT $1, id FROM sys_menu ON CONFLICT DO NOTHING',
@@ -243,7 +245,7 @@ async function promoteAdminToRoot(
  * 只改这两个键（count / size / ttl 原样）—— 别把测试专用的其它值写进源码。
  */
 async function relaxCapForTests(client: Client): Promise<void> {
-  const key = 'app.global.capjs.config'
+  const key = ServerSettingKey.APP_GLOBAL_CAPJS_CONFIG
   const { rows } = await client.query<{ setting_value: string }>(
     'SELECT setting_value FROM app_setting WHERE setting_key = $1',
     [key],

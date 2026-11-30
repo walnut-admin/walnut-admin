@@ -45,22 +45,36 @@ import { createLoginableUser, deleteLoginableUser, loginAs } from '../../lib/acc
 import { newBrowserContext, resolveDeviceId, trackDevice } from '../../lib/device-fixtures.ts'
 import { findRoleIdByName, withPg } from '../../lib/pg.ts'
 import {
+  Role,
   SystemEndpointRoutes,
   WalnutAdminConstAppResponseCode,
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSysUserIdentityPurpose,
+  WalnutAdminConstSysUserIdentityType,
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
 import { withRedis } from '../../lib/redis.ts'
+import { SENSITIVE_OP_KEY_PREFIX, ServerCacheKey } from '../../lib/server-consts.ts'
 import { captureEnvelopes, loginViaUI, waitForEnvelope } from '../../lib/ui.ts'
 import { expect, test } from '../fixtures.ts'
 
 /** 验证码缓存的键前缀（`WalnutAdminConstAppCacheKeys.AUTH_VERIFY_CODE` + 服务端统一前缀） */
-const VERIFY_CODE_KEY_PREFIX = 'WALNUT_CACHE_AUTH:VERIFY_CODE'
+const VERIFY_CODE_KEY_PREFIX = `${ServerCacheKey.PREFIX}_${ServerCacheKey.AUTH_VERIFY_CODE}`
 
 /** 40119 的 level（守卫装饰器写死 account_critical；verify 端点的必填入参） */
-const SENSITIVE_LEVEL = 'account_critical'
+const SENSITIVE_LEVEL = WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL
+
+const IDENTITY_EMAIL = WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS
+const PURPOSE_LOGIN = WalnutAdminConstSysUserIdentityPurpose.LOGIN
+const PURPOSE_SECURITY = WalnutAdminConstSysUserIdentityPurpose.SECURITY
+
+/** 本用例只消费 email / phone 两类身份（identity type 全集在 contract，UI 面是窄化） */
+type IdentityType =
+  | typeof WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS
+  | typeof WalnutAdminConstSysUserIdentityType.PHONE_NUMBER
 
 /** unbind 端点的 URL 片段（前端经 /api 反代，用 endsWith 判） */
-const UNBIND_EMAIL_SECURITY = '/system/user/identity/unbind/emailAddress/security'
+const UNBIND_EMAIL_SECURITY = `${SystemEndpointRoutes.USER_IDENTITY_UNBIND}/${IDENTITY_EMAIL}/${PURPOSE_SECURITY}`
 
 /**
  * naive-ui 的确认对话框（`useAppConfirm` → `dialog.warning`）**没有 testid**
@@ -132,14 +146,11 @@ async function deleteVerifyCode(userId: string, identifier: string): Promise<voi
 }
 
 /** security 用途的身份行数（`/me` 安全页的解绑对象就是它） */
-async function countSecurityIdentity(
-  userId: string,
-  type: 'emailAddress' | 'phoneNumber',
-): Promise<number> {
+async function countSecurityIdentity(userId: string, type: IdentityType): Promise<number> {
   return withPg(async (pg) => {
     const { rows } = await pg.query<{ c: number }>(
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
-      [userId, type, 'security'],
+      [userId, type, PURPOSE_SECURITY],
     )
     return rows[0]?.c ?? 0
   })
@@ -149,7 +160,9 @@ async function countSecurityIdentity(
 async function hasSensitiveGrant(userId: string, deviceId: string): Promise<boolean> {
   return withRedis(
     async (redis) =>
-      (await redis.exists(`sensitive_op:${userId}:${deviceId}:${SENSITIVE_LEVEL}`)) === 1,
+      (await redis.exists(
+        `${SENSITIVE_OP_KEY_PREFIX}:${userId}:${deviceId}:${SENSITIVE_LEVEL}`,
+      )) === 1,
   )
 }
 
@@ -162,7 +175,7 @@ async function hasSensitiveGrant(userId: string, deviceId: string): Promise<bool
  */
 async function createSensitiveUser(userNamePrefix: string): Promise<SensitiveFixtureUser> {
   const root = await rootClient()
-  const roleId = await withPg((pg) => findRoleIdByName(pg, 'admin'))
+  const roleId = await withPg((pg) => findRoleIdByName(pg, Role.ADMIN))
 
   const user = await createLoginableUser(root, { userNamePrefix, roleId })
 
@@ -175,13 +188,13 @@ async function createSensitiveUser(userNamePrefix: string): Promise<SensitiveFix
   const email = uniqueEmail('e2e-sensitive')
   await client.root<boolean>(
     'POST',
-    `${SystemEndpointRoutes.USER_IDENTITY_CHECK}/emailAddress/login`,
+    `${SystemEndpointRoutes.USER_IDENTITY_CHECK}/${IDENTITY_EMAIL}/${PURPOSE_LOGIN}`,
     { identifier: email },
   )
   const code = await waitForVerifyCode(user.userId, email)
   await client.root<boolean>(
     'POST',
-    `${SystemEndpointRoutes.USER_IDENTITY_BIND}/emailAddress/login`,
+    `${SystemEndpointRoutes.USER_IDENTITY_BIND}/${IDENTITY_EMAIL}/${PURPOSE_LOGIN}`,
     {
       identifier: email,
       verifyCode: code,
@@ -189,7 +202,7 @@ async function createSensitiveUser(userNamePrefix: string): Promise<SensitiveFix
     },
   )
 
-  const bound = await countSecurityIdentity(user.userId, 'emailAddress')
+  const bound = await countSecurityIdentity(user.userId, IDENTITY_EMAIL)
   if (bound !== 1) {
     throw new Error(`[e2e/sensitive] security 用途邮箱应有 1 行，实际 ${bound}`)
   }
@@ -314,13 +327,13 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
 
         // ⑧ PG：security 用途行被删、login 用途行不动（业务腿真的执行了）
         expect(
-          await countSecurityIdentity(user.userId, 'emailAddress'),
+          await countSecurityIdentity(user.userId, IDENTITY_EMAIL),
           'security 身份行应已删除',
         ).toBe(0)
         const loginRows = await withPg(async (pg) => {
           const { rows } = await pg.query<{ c: number }>(
             'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
-            [user.userId, 'emailAddress', 'login'],
+            [user.userId, IDENTITY_EMAIL, PURPOSE_LOGIN],
           )
           return rows[0]?.c ?? 0
         })
@@ -391,7 +404,7 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
         ).toEqual([WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED])
 
         // ③ 业务状态没被动过：身份行还在、没有授权键
-        expect(await countSecurityIdentity(user.userId, 'emailAddress'), '错码不应删掉身份行').toBe(
+        expect(await countSecurityIdentity(user.userId, IDENTITY_EMAIL), '错码不应删掉身份行').toBe(
           1,
         )
         expect(await hasSensitiveGrant(user.userId, deviceId), '错码不应写授权键').toBe(false)
@@ -409,7 +422,7 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
           20_000,
         )
         expect(
-          await countSecurityIdentity(user.userId, 'emailAddress'),
+          await countSecurityIdentity(user.userId, IDENTITY_EMAIL),
           '验证通过后身份行应删除',
         ).toBe(0)
       } finally {

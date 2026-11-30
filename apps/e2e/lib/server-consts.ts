@@ -1,0 +1,92 @@
+/**
+ * E2E 的 **server-only 常量** 单一真源：直连 PG / Redis 的键、`app_setting` 键、
+ * 风控因子。这些值在 server 有真源（见每条注释的 file 位置），但**没有跨端消费者** ——
+ * C8 口径明确它们不进 `@walnut/contract`（进了会变成「测试需要什么就往契约里加」）。
+ *
+ * 纪律：本文件是全仓 e2e 侧唯一允许出现这些字面量的地方；spec / lib 改为 import。
+ * server 改键名 / 键形 / 设置键时，这里是唯一同步点；`lib/protocol/contract.ts` 的桥
+ * 只负责跨端契约，不承接 server-only 值。
+ */
+
+/**
+ * Redis 应用缓存键段 —— 来源 `apps/server/libs/const/src/app/cache.ts` 的
+ * `WalnutAdminConstAppCacheKeys`（值逐字对齐）。实际 Redis 键由
+ * `libs/cache/src/service/cache.service.ts` 的 `getWalnutAdminCacheKey` 在前面加
+ * `WALNUT_CACHE_` 前缀。
+ */
+export const ServerCacheKey = {
+  /** `getWalnutAdminCacheKey` 的全局前缀（拼 key 时补 `_`） */
+  PREFIX: 'WALNUT_CACHE',
+
+  APP_SETTING: 'APP:SETTING',
+  APP_MURLOCK: 'APP:MURLOCK',
+
+  AUTH_PERMISSIONS: 'AUTH:PERMISSIONS',
+  AUTH_SESSIONS: 'AUTH:SESSIONS',
+  AUTH_OPAQUE_STATE: 'AUTH:OPAQUE_STATE',
+  AUTH_MFA_VERIFIED: 'AUTH:MFA:VERIFIED',
+  AUTH_MFA_TOTP: 'AUTH:MFA:TOTP',
+  AUTH_MFA_WEBAUTN: 'AUTH:MFA:WEBAUTN',
+  AUTH_VERIFY_CODE: 'AUTH:VERIFY_CODE',
+
+  SECURITY_LOCK: 'SECURITY:LOCK',
+  SECURITY_RSA_PUB_KEY: 'SECURITY:RSA:PUB_KEY',
+  SECURITY_SIGN_TICKET: 'SECURITY:SIGN:TICKET',
+  SECURITY_SIGN_AES_KEY: 'SECURITY:SIGN:AES_KEY',
+  SECURITY_CAP_TOKEN: 'SECURITY:CAP_TOKEN',
+
+  SYS_LANG_LIST_PUBLIC: 'SYSTEM:LANGUAGE:PUBLIC_LIST',
+  SYS_DEVICE: 'SYSTEM:DEVICE',
+  SYS_DEVICE_COOKIE_RENEW: 'SYSTEM:DEVICE:COOKIE_RENEW',
+} as const
+
+/**
+ * 敏感操作二次验证的授权键前缀 —— 来源
+ * `apps/server/libs/security/src/sensitive/sensitive.service.ts` 的
+ * `sensitive_op:${userId}:${deviceId}:${level}`。
+ *
+ * **裸 Redis 键**：不经 `WALNUT_CACHE_` 前缀（与缓存服务的键是两套拼法）。
+ */
+export const SENSITIVE_OP_KEY_PREFIX = 'sensitive_op'
+
+/**
+ * `app_setting` 设置键 —— 来源 `apps/server/libs/const/src/app/cache.ts` 的
+ * `WalnutAdminConstAppSettingKeys`（值逐字对齐）。
+ */
+export const ServerSettingKey = {
+  APP_GLOBAL_IP_BLACKLIST: 'app.global.ipBlackList',
+  APP_GLOBAL_CAPJS_CONFIG: 'app.global.capjs.config',
+  APP_GLOBAL_FORCE_QUIT_CONFIG: 'app.global.forceQuit.config',
+  APP_FUNCTIONAL_FRONT_TRANSITION: 'app.functional.front.transition',
+  APP_AUTH_MFA: 'app.auth.mfa',
+
+  /** `app.auth.*` 设置族前缀（列表过滤用；server 没有单值常量，但键族由 seed 保证） */
+  APP_AUTH_PREFIX: 'app.auth.',
+} as const
+
+/**
+ * 风控 Redis 键前缀 —— 来源
+ * `apps/server/libs/security/src/risk/risk.config.service.ts` 的 `redis` 表
+ * （`deviceInfo` / `userDeviceInfo` / `failedLoginInfo` / `ratePrefix` / `challenge`），
+ * 以及 `apps/server/libs/ip/src/ip.service.ts` 的 `ipTempBlackListRedisKey`。
+ */
+export const ServerRiskKey = {
+  DEVICE: 'risk:device',
+  USER_DEVICE: 'risk:user_device',
+  FAILED_LOGIN: 'risk:failed_login',
+  RATE: 'risk:rate',
+  CHALLENGE: 'risk:challenge',
+  IP_BLACKLIST: 'risk:ip_blacklist',
+} as const
+
+/**
+ * 风控因子字面量 —— 来源
+ * `apps/server/libs/security/src/risk/risk.config.service.ts` 的
+ * `WalnutAdminConstRiskFactor`（Redis 评估缓存 / challenge 标记里存的就是这些字符串；
+ * 不是业务码，不在 contract）。
+ */
+export const RISK_FACTOR = {
+  DEVICE_NEW: 'DEVICE_NEW',
+  USER_DEVICE_UNTRUSTED: 'USER_DEVICE_UNTRUSTED',
+  USER_DEVICE_TRUST_EXPIRED: 'USER_DEVICE_TRUST_EXPIRED',
+} as const

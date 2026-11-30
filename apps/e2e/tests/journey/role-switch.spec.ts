@@ -9,6 +9,8 @@ import {
 } from '../../lib/pg.ts'
 import {
   AuthRoutes,
+  MenuType,
+  RequestHeaders,
   SystemEndpointRoutes,
   SystemPermissions,
   SystemRoutes,
@@ -67,7 +69,7 @@ async function permissionsAfterRefresh(
     'GET',
     AuthRoutes.PERMISSIONS,
     {
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: { [RequestHeaders.AUTHORIZATION]: `Bearer ${accessToken}` },
     },
   )
   return envelope.data.permissionStrings
@@ -86,9 +88,9 @@ test.describe('角色切换 journey', { tag: '@journey' }, () => {
       // 1. 两个角色：A=User+user:list，B=Role+role:list（都带 dept:list）
       const ids = await withPg(async (pg) => {
         return {
-          systemCatalog: await findMenuIdByPath(pg, 'system', 'catalog'),
-          userMenu: await findMenuIdByName(pg, 'User', 'menu'),
-          roleMenu: await findMenuIdByName(pg, 'Role', 'menu'),
+          systemCatalog: await findMenuIdByPath(pg, 'system', MenuType.CATALOG),
+          userMenu: await findMenuIdByName(pg, 'User', MenuType.MENU),
+          roleMenu: await findMenuIdByName(pg, 'Role', MenuType.MENU),
           deptList: await findElementMenuIdByPermission(pg, SystemPermissions.DEPT.LIST),
           userList: await findElementMenuIdByPermission(pg, ROLE_A_PERMISSION),
           roleList: await findElementMenuIdByPermission(pg, ROLE_B_PERMISSION),

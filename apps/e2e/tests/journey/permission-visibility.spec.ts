@@ -9,6 +9,7 @@ import {
 } from '../../lib/pg.ts'
 import {
   AuthRoutes,
+  MenuType,
   SystemPermissions,
   SystemRoutes,
   WalnutAdminConstAppResponseCode,
@@ -96,8 +97,8 @@ test.describe('权限可见性 journey', { tag: '@journey' }, () => {
       // 1. 造角色：只给 system catalog + User menu + dept:list（没有任何 user element 行）
       const [systemCatalogId, userMenuId, deptListId] = await withPg(async (pg) => {
         return [
-          await findMenuIdByPath(pg, 'system', 'catalog'),
-          await findMenuIdByName(pg, 'User', 'menu'),
+          await findMenuIdByPath(pg, 'system', MenuType.CATALOG),
+          await findMenuIdByName(pg, 'User', MenuType.MENU),
           await findElementMenuIdByPermission(pg, SystemPermissions.DEPT.LIST),
         ] as const
       })
@@ -257,8 +258,8 @@ test.describe('权限可见性 journey', { tag: '@journey' }, () => {
     try {
       const [systemCatalogId, userMenuId] = await withPg(async (pg) => {
         return [
-          await findMenuIdByPath(pg, 'system', 'catalog'),
-          await findMenuIdByName(pg, 'User', 'menu'),
+          await findMenuIdByPath(pg, 'system', MenuType.CATALOG),
+          await findMenuIdByName(pg, 'User', MenuType.MENU),
         ] as const
       })
       const role = await root.root<{ id: string }>('POST', SystemRoutes.ROLE, {

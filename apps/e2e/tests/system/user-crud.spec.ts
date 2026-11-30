@@ -15,7 +15,7 @@ import { randomBytes } from 'node:crypto'
 import { trackDevice, uniqueLocalIp } from '../../lib/device-fixtures.ts'
 import { withPg } from '../../lib/pg.ts'
 import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
-import { SystemRoutes } from '../../lib/protocol/contract.ts'
+import { Role, SystemRoutes } from '../../lib/protocol/contract.ts'
 import { readCredentials } from '../../scripts/env.ts'
 import { expect, test } from '../fixtures.ts'
 
@@ -23,7 +23,7 @@ async function visitorRoleId(): Promise<string> {
   return withPg(async (pg) => {
     const { rows } = await pg.query<{ id: string }>(
       'SELECT id FROM sys_role WHERE role_name = $1',
-      ['visitor'],
+      [Role.VISITOR],
     )
     const id = rows[0]?.id
     if (id === undefined) {

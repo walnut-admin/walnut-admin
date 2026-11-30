@@ -12,7 +12,7 @@
  * 里现算；页面上下文里拿不到 AppAxios 实例，而重放在页面里签又会绕过「协议客户端」这层
  * 可断言的真源。Node 侧走同一份 sign-raw 纯函数（@walnut/utils/sign-raw）才有意义。
  */
-import type { EndpointData, HttpMethod } from './api-types.ts'
+import type { DynamicEndpointData, HttpMethod } from './api-types.ts'
 import { randomUUID } from 'node:crypto'
 import * as opaque from '@serenity-kit/opaque'
 import { generateSync } from 'otplib'
@@ -21,6 +21,7 @@ import { E2ePreconditionError } from '../../scripts/failure.ts'
 import { uniqueLocalIp } from '../device-fixtures.ts'
 import {
   AuthRoutes,
+  RequestHeaders,
   SecurityRoutes,
   SystemEndpointRoutes,
   WalnutAdminConstAppResponseCode,
@@ -213,7 +214,7 @@ export class WalnutProtocolClient {
     method: M,
     path: P,
     options?: RequestOptions,
-  ): Promise<WalnutEnvelope<EndpointData<P, M>>>
+  ): Promise<WalnutEnvelope<DynamicEndpointData<P, M>>>
   request<T>(method: HttpMethod, path: string, options?: RequestOptions): Promise<WalnutEnvelope<T>>
   async request<T = Record<string, unknown>>(
     method: HttpMethod,
@@ -268,8 +269,8 @@ export class WalnutProtocolClient {
     options: RequestOptions,
   ): Promise<Response> {
     const headers: Record<string, string> = {
-      'user-agent': SIGN_USER_AGENT,
-      'x-fingerprint': this.fingerprint,
+      [RequestHeaders.USER_AGENT]: SIGN_USER_AGENT,
+      [RequestHeaders.FINGERPRINT]: this.fingerprint,
       ...(this.realIp === null ? {} : { 'x-forwarded-for': this.realIp }),
       ...options.headers,
     }
@@ -298,15 +299,15 @@ export class WalnutProtocolClient {
         ua: SIGN_USER_AGENT,
       })
 
-      headers['x-sign'] =
+      headers[RequestHeaders.SIGN] =
         this.auth !== null
           ? computeDualFactorSign(
               raw,
               deriveApiSignKey(this.auth.sessionKey, this.aesKey, this.hkdfInfo),
             )
           : computeSingleFactorSign(raw, this.aesKey)
-      headers['x-timestamp'] = String(timestamp)
-      headers['x-nonce'] = nonce
+      headers[RequestHeaders.TIMESTAMP] = String(timestamp)
+      headers[RequestHeaders.NONCE] = nonce
     }
 
     if (this.cookies.size > 0) {
@@ -345,7 +346,7 @@ export class WalnutProtocolClient {
     path: P,
     body?: unknown,
     headers?: Record<string, string>,
-  ): Promise<EndpointData<P, M>>
+  ): Promise<DynamicEndpointData<P, M>>
   root<T>(
     method: HttpMethod,
     path: string,
@@ -363,7 +364,7 @@ export class WalnutProtocolClient {
     }
     const envelope = await this.request<T>(method, path, {
       body,
-      headers: { Authorization: `Bearer ${this.auth.accessToken}`, ...headers },
+      headers: { [RequestHeaders.AUTHORIZATION]: `Bearer ${this.auth.accessToken}`, ...headers },
     })
     return envelope.data
   }
