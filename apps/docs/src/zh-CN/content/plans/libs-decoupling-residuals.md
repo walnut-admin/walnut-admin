@@ -120,13 +120,13 @@ setup-node@24（V5）。
 
 ## U 批（packages 上收）新增留档
 
-### 【需产品确认】敏感操作验证方式的三套词汇
+### 【已收口（C5，2026-11-30）】敏感操作验证方式的三套词汇
 
-- server 授权真源：`password / sms / mfa / email`（VerifyMethod，sensitive.const）
+- server 授权真源：`password / sms / mfa / email`（VerifyMethod，**已上收 `@walnut/contract/security`**，sensitive.const 现为 re-export 壳）
 - MFA 登录：`totp / webauthn`（SysUserMfaType，已上收 contract/mfa）
-- OTP 发送：`email / sms`（otpType，按 ADR 决定留 server）
-- 前端 VerifyAuthMethodType：`sms / email / totp / webauthn`（缺 password，已改由 contract/mfa + 本地联合）
-- 归一方向需产品语义映射确认后再上收 `libs/security/src/sensitive/sensitive.const.ts`。
+- OTP 发送：`email / sms`（otpType，**已上收 contract/identity**，键名按 contract 规范改为 `EMAIL`/`SMS`，值不变）
+- 前端 VerifyAuthMethodType：`sms / email / totp / webauthn`（缺 password，已改由 contract/mfa + 本地联合；映射函数已加穷尽断言——contract 新增 method 时编译红）
+- 残留：三套词汇的产品语义映射（server `mfa` ↔ 组件 `totp/webauthn`）仍是刻意适配层，归一与否留产品侧。
 
 ### 【既有风险，未修】签名序列化的 undefined 字段边界
 

@@ -215,7 +215,7 @@ contract 新模块规划（示意命名，批内定稿）：
 | `identity.ts` | 用户身份 type（4 值）、身份 purpose（2 值）、OTP 通道（email / sms）、OPAQUE 客户端错误码（passwordError / serverStaticKeyMismatch）、OAuth 提供方                 |
 | `security.ts` | 安全等级（basic / account_critical / financial / admin_critical）、敏感操作类型（8 值）、验证方式（password / sms / mfa / email）                                  |
 | `audit.ts`    | 登录日志认证类型（8 值）、操作日志动作（10 值，含 AUTH）、操作日志类型（11 值）                                                                                    |
-| 既有模块扩容  | App 设置类型 / 作用域并入 setting、App 缓存类型、应用日志类型（application / error）、HTTP 方法并入 http                                                           |
+| 既有模块扩容  | App 设置类型 / 作用域并入 setting、应用日志类型（application / error）、HTTP 方法并入 http；**App 缓存类型实为新增模块 `./cache`（C5 review 订正——base 树无该文件）**  |
 | 可迁档小枚举  | 部门 / 岗位 / 职工状态、字典标签类型（5 值）、用户性别（数值 0/1/2/9）、设备关联 / 设备类型（desktop / mobile / tablet / bot）、App key 状态、风控降级原因（3 值） |
 
 配套修改：
@@ -229,7 +229,7 @@ contract 新模块规划（示意命名，批内定稿）：
 **验收（已执行，2026-11-30）**：prepush 30/30 段全绿；contract 快照一次有意 diff（仅新增模块条目与既有模块的新增键，既有值逐字未动）；`pnpm walnut openapi:check` 零 diff（值集不变，只换真源）。实扫与盘点的对照与偏差记账：
 
 1. **值集清单（模块 × 值数）**：identity 4/2/2/2/3（身份 type / purpose / OTP 通道 / OPAQUE 客户端错误码 / OAuth 提供方）；security 4/8/4 + 风控降级原因 3；audit 8/10/11 + 应用日志类型 2；domain 2/2/3/5/4/3/4/3（部门 / 岗位 / 职工状态、字典标签类型、性别数值 0/1/2/9、设备关联 / 设备类型、App key 状态）；cache 5；setting 3/2（类型 / 作用域，`scope` 值保持 C0 口径）；http 7。与 2026-11-30 盘点逐项一致，无值集差异。
-2. **两处形态变化（值逐字不变）**：OAuth provider 由 server 的扁平数组改为 contract 具名对象（`Object.values` / `IsEnum` / CHECK 对账均按值集消费，openapi 不暴露该 DTO）；`otpType` 的键由小写 `email`/`sms` 改为 contract 的 `EMAIL`/`SMS`（server 内无 `.email` / `.sms` 消费，grep 复核；`OtpIdentityTypeMap` 的键改取 contract 常量）。
+2. **三处形态变化（值逐字不变）**：OAuth provider 由 server 的扁平数组改为 contract 具名对象（`Object.values` / `IsEnum` / CHECK 对账均按值集消费，openapi 不暴露该 DTO）；`otpType` 的键由小写 `email`/`sms` 改为 contract 的 `EMAIL`/`SMS`（server 内无 `.email` / `.sms` 消费，grep 复核；`OtpIdentityTypeMap` 的键改取 contract 常量）；OPAQUE 客户端错误码的键按 contract 命名规范重排为 `PASSWORD_ERROR`/`SERVER_STATIC_KEY_MISMATCH`（C5 review 补记——原 const 是 `opaque.dto.ts` 文件内局部量、从未导出，无外部消费面）。
 3. **真源壳改造清单**（23 个 server 文件）：identity.const / otp.const / opaque.dto / sensitive.const / logAuth / logOperate / setting / cache / logger.dto / methods + 可迁档 9 个文件（dept / post / employee / dict-data / user.const / device-geo.dto / user_device.dto / key.const / risk.sensitivity）；魔法串清理 2 个 service（sensitive / user_identity）；`identity.ports` 的 socket 事件联合改引用 `WalnutAdminSocketEvents`（删第二份字面量）。grep 判据：真源文件内无值字面量残留（仅 re-export 行 / server-only 键名与标题文案）。
 4. **admin 消费面（6 文件）**：api-types 的身份 type / purpose 改 `Extract` / 生成物派生；sensitiveVerify + VerifyAuth types 的 level / operationType 改 contract 闭集类型（meta 解析加运行期值集守卫，不再 `as` 放行）；两套词表映射改显式 switch + `const _exhaustive: never` 穷尽断言（仓内惯用式），自测注入假 method 时 `sensitiveVerify.ts` 的 never 赋值编译红；日志页筛选项 / 操作日志 `UPDATE` 快照判断 / OPAQUE 客户端错误码改契约常量。**残留（记录不改行为）**：操作日志的方法筛选项仍手写 5 个方法串（HTTP 方法值集已进 contract，消费改造不属于本批验收点）。
 
