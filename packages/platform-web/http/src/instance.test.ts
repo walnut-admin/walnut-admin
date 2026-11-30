@@ -149,7 +149,7 @@ describe('axios instance', () => {
 
     await expect(client.request({ url: '/api/probe' })).rejects.toThrow('request transform failed')
     expect(adapter).not.toHaveBeenCalled()
-    // 当前接线：请求拦截器抛出的错误由响应侧 catch 接住（requestInterceptorsCatch 不参与）
+    // 当前接线：请求拦截器抛出的错误由响应侧 catch 接住（axios 单拦截器对的 rejected 位永不触发）
     expect(responseInterceptorsCatch).toHaveBeenCalledTimes(1)
   })
 

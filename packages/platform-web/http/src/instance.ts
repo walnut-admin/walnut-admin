@@ -11,22 +11,19 @@ export class Axios {
   }
 
   private createInterceptors(transform: AxiosTransformers) {
-    const {
-      requestInterceptors,
-      requestInterceptorsCatch,
-      responseInterceptors,
-      responseInterceptorsCatch,
-    } = transform
+    const { requestInterceptors, responseInterceptors, responseInterceptorsCatch } = transform
 
-    this.createRequestInterceptor(requestInterceptors, requestInterceptorsCatch)
+    // 请求侧只挂 fulfilled：axios 单拦截器对的 rejected 位前面没有任何可抛错节点，
+    // 永远不会触发（fulfilled 自己抛的错由响应侧 catch 接住，测试已钉住该事实）。
+    // 不提供 rejected 参数，避免给消费者留下「在这里处理错误」的误导性 API。
+    this.createRequestInterceptor(requestInterceptors)
     this.createResponseInterceptor(responseInterceptors, responseInterceptorsCatch)
   }
 
   private createRequestInterceptor(
-    interceptor: AxiosTransformers['requestInterceptors'],
-    error?: AxiosTransformers['requestInterceptorsCatch'],
+    interceptor: NonNullable<AxiosTransformers['requestInterceptors']>,
   ) {
-    this.instance.interceptors.request.use(interceptor, error)
+    this.instance.interceptors.request.use(interceptor)
   }
 
   private createResponseInterceptor(

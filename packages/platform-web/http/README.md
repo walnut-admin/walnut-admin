@@ -10,7 +10,7 @@
 
 ## 它是什么
 
-- `instance.ts` —— `Axios` 类：`axios.create()` + 四个拦截器挂载点（`requestInterceptors` / `requestInterceptorsCatch` / `responseInterceptors` / `responseInterceptorsCatch`），对外暴露 `request` / `get` / `post` / `put` / `patch` / `delete` / `isCancel`。
+- `instance.ts` —— `Axios` 类：`axios.create()` + 三个拦截器挂载点（`requestInterceptors` / `responseInterceptors` / `responseInterceptorsCatch`；请求侧只挂 fulfilled —— axios 单拦截器对的 rejected 位前面没有任何可抛错节点，永不触发），对外暴露 `request` / `get` / `post` / `put` / `patch` / `delete` / `isCancel`。
 - `adapters/` —— 四个 axios adapter：`id`（`nanoid(16)` 生成 `_requestId`）、`cancel`（`AbortController` 取消池）、`cache`（LRU，命中条件是 `method === 'get' && _cache`）、`throttle`（`_throttle` 毫秒内的同 URL GET 复用同一 promise）。`composeAdapters(options)` 用 `reduceRight` 把它们叠在 axios 的 `fetch` adapter 之上，装配顺序是 id → cancel → cache → throttle。
 - `types.ts` —— `AxiosConfig` / `AxiosTransformers`，以及 **axios 的模块增强**：`_carryToken` / `_timestamp` / `_cache` / `_cache_force_update` / `_throttle` / `_cancelOnRouteChange` / `_autoEncryptRequestData` / `_autoDecryptResponseData` 等机制字段都挂在 `AxiosRequestConfig` 上。**业务类型不在这里再导出**：跨端契约（`ResponseBase` / `BaseListParams` / …）直接 import `@walnut/contract`（ADR 0004：无包装层）。
 - `utils.ts` —— `buildSortedURL`（缓存 key 的构造）。签名 nonce 已迁到 admin（`apps/admin/src/utils/security/nonce.ts`）—— 它不是 HTTP 机制。

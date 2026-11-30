@@ -48,7 +48,7 @@
 5. **Token**：`_carryToken` 为真时写 `Authorization: Bearer <token>`。
 6. **时间戳**：`_timestamp` 为真时在 query 追加 `t=Date.now()`。
 
-`requestInterceptorsCatch` 只把错误继续 reject。
+请求侧只挂 fulfilled，没有 rejected 处理位：axios 单拦截器对的 rejected 位前面没有任何可抛错节点，永不触发；请求拦截器抛出的错误统一由响应侧 catch 接住（见下节）。
 
 ## 五、响应拦截器（`interceptors/response/`）
 
