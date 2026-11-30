@@ -5,6 +5,7 @@
  *
  * 别名命名对齐 admin 侧原 `IModels.X` / `IResponseData.X.Y` 名称（OpenAPI codegen
  * 二期全模块替换）：逐名平移，`X` 即 server Safe/响应 DTO 的 wire 真源。
+ * 请求面别名见文件末尾的 `AuthXxxRequest` / `SystemXxxRequest` 段（C1 契约收口）。
  *
  * 一致性：prepush 的「openapi 一致性」段跑 导出 → 生成 → `git diff --exit-code`，
  * server DTO 漂移会在这里变红。
@@ -264,3 +265,75 @@ export type AuthMfaWebauthnRegisterOptions =
  */
 export type AuthMfaWebauthnAuthenticateOptions =
   components['schemas']['SysUserMfaWebauthnAuthenticateOptionsDTO']
+
+// ---------------------------------------------------------------- request DTOs
+//
+// 请求面语义别名（C1 契约收口）：命名 `AuthXxxRequest` / `SystemXxxRequest`，与上面的
+// 出参别名对称；`XxxRequest` 即 server 请求 DTO 的 wire 真源。
+//
+// 与出参别名的一个关键差异：这里**不加** `& { id: string }` 之类的补丁 —— 请求面就是
+// 生成物本身（判据见 `apps/admin/src/api/request.d.ts` 的 `System.Deivce.Initial` 先例）。
+// admin 的 API 函数直接消费这些别名，`request.d.ts` 只保留需要理由的手写残留
+// （登录表单模型 / Google / WebAuthn 三方交集 / Device.Initial）。
+
+export type AuthOtpSendRequest = components['schemas']['OtpSendDTO']
+
+export type AuthOtpVerifyRequest = components['schemas']['OtpVerifyDTO']
+
+export type AuthMfaTotpBindRequest = components['schemas']['SysUserMfaBindTotpDTO']
+
+export type AuthMfaTotpVerifyRequest = components['schemas']['SysUserMfaDeviceVerifyTotpDTO']
+
+export type AuthMfaWebauthnRegisterOptionsRequest =
+  components['schemas']['SysUserMfaWebauthnRegisterOptionsDTO']
+
+/**
+ * WebAuthn 注册校验的 wire 面。`response` 在生成侧是 `{ [key: string]: unknown }`
+ * （server DTO 不复制 WebAuthn 的全部字段），admin 侧与 `@simplewebauthn/browser` 的
+ * `RegistrationResponseJSON` 取交集后使用 —— 见 `apps/admin/src/api/request.d.ts`。
+ */
+export type AuthMfaWebauthnRegisterVerifyRequest =
+  components['schemas']['SysUserMfaWebauthnRegisterVerifyDTO']
+
+/** WebAuthn 认证校验的 wire 面（`response` 同 RegisterVerify 的说明）。 */
+export type AuthMfaWebauthnAuthenticateVerifyRequest =
+  components['schemas']['SysUserMfaWebauthnAuthenticateVerifyDTO']
+
+export type AuthOpaqueStartSignInRequest = components['schemas']['AuthOpaqueStartSignInDTO']
+
+export type AuthOpaqueFinishSignInRequest = components['schemas']['AuthOpaqueFinishSignInDTO']
+
+/**
+ * 客户端错误上报（passwordError / serverStaticKeyMismatch）。
+ * 联合值目前直接由生成 schema 携带；C5 把值集上收 contract 后，这里改为从 contract 派生。
+ */
+export type AuthOpaqueClientErrorRequest = components['schemas']['AuthOpaqueClientErrorDTO']
+
+export type AuthOpaqueStartChangePasswordRequest =
+  components['schemas']['AuthOpaqueStartChangePasswordDTO']
+
+export type AuthOpaqueFinishChangePasswordRequest =
+  components['schemas']['AuthOpaqueFinishChangePasswordDTO']
+
+export type AuthOpaqueStartChangePasswordForAdminRequest =
+  components['schemas']['AuthOpaqueStartChangePasswordForAdminDTO']
+
+export type AuthOpaqueFinishChangePasswordForAdminRequest =
+  components['schemas']['AuthOpaqueFinishChangePasswordForAdminDTO']
+
+export type SystemDeletedRecoverRequest = components['schemas']['SysDeletedDTORecoverRequest']
+
+export type SystemUserIdentityCheckRequest = components['schemas']['SysUserIdentityCheckRequestDTO']
+
+export type SystemUserIdentityBindRequest = components['schemas']['SysUserIdentityBindRequestDTO']
+
+export type SystemUserIdentityVerifyRequest =
+  components['schemas']['SysUserIdentityVerifyRequestDTO']
+
+export type SystemUserIdentityStatusRequest =
+  components['schemas']['SysUserIdentityStatusRequestDTO']
+
+export type SystemUserDeviceUpdateNameRequest = components['schemas']['SysUserDeviceUpdateNameDTO']
+
+/** `PUT /system/user/device/unlock/{deviceId}` 的 body（`lockPwdHash` 可缺省）。 */
+export type SystemUserLockUnLockRequest = components['schemas']['SysUserLockUnLockDto']
