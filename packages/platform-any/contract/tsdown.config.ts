@@ -35,6 +35,7 @@ const entries = {
   token: resolve(import.meta.dirname, 'src/token.ts'),
   'token-key': resolve(import.meta.dirname, 'src/token-key.ts'),
   'user-lock': resolve(import.meta.dirname, 'src/user-lock.ts'),
+  validation: resolve(import.meta.dirname, 'src/validation.ts'),
 }
 
 export default defineConfig({

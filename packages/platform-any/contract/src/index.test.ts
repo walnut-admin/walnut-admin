@@ -67,6 +67,25 @@ import { WalnutAdminSocketEvents, WalnutAdminSocketRooms } from './socket'
 import { WalnutAdminSseEvents } from './sse'
 import { WalnutAdminConstAppTokenKey } from './token-key'
 import { LockModeConst } from './user-lock'
+import {
+  AREA_DEPTH_VALUES,
+  BACKUP_CODE_MAX_LENGTH,
+  DEFAULT_PAGE,
+  DEFAULT_PAGE_SIZE,
+  DEVICE_IP_HISTORY_MAX_SIZE,
+  GEO_COORDINATES_LENGTH,
+  GEO_LATITUDE_MAX,
+  GEO_LATITUDE_MIN,
+  GEO_LONGITUDE_MAX,
+  GEO_LONGITUDE_MIN,
+  LOCK_PASSWORD_MAX_LENGTH,
+  LOCK_PASSWORD_MIN_LENGTH,
+  LOGIN_MAX_LENGTH,
+  LOGIN_MIN_LENGTH,
+  MAX_PAGE_SIZE,
+  ROLE_DEPT_IDS_MAX_SIZE,
+  VERIFY_CODE_LENGTH,
+} from './validation'
 
 /**
  * 契约快照测试 — @walnut/contract 是前后端共享的 API 契约。
@@ -245,6 +264,30 @@ describe('contract snapshots', () => {
       SharedRoutes,
       SystemEndpointRoutes,
       SystemRoutes,
+    }).toMatchSnapshot()
+  })
+
+  // C6：校验常量是 server 校验 / OpenAPI 文档 / admin 表单三处的同一份真源。
+  // 任何数字变化都会同时放宽或收紧两端行为，必须显式决策（快照 diff 即提醒）。
+  it('validation limits never change silently', () => {
+    expect({
+      MAX_PAGE_SIZE,
+      DEFAULT_PAGE_SIZE,
+      DEFAULT_PAGE,
+      LOGIN_MIN_LENGTH,
+      LOGIN_MAX_LENGTH,
+      LOCK_PASSWORD_MIN_LENGTH,
+      LOCK_PASSWORD_MAX_LENGTH,
+      VERIFY_CODE_LENGTH,
+      BACKUP_CODE_MAX_LENGTH,
+      ROLE_DEPT_IDS_MAX_SIZE,
+      DEVICE_IP_HISTORY_MAX_SIZE,
+      GEO_LONGITUDE_MIN,
+      GEO_LONGITUDE_MAX,
+      GEO_LATITUDE_MIN,
+      GEO_LATITUDE_MAX,
+      GEO_COORDINATES_LENGTH,
+      AREA_DEPTH_VALUES,
     }).toMatchSnapshot()
   })
 })
