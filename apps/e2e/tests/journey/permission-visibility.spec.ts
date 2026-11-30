@@ -9,6 +9,7 @@ import {
 } from '../../lib/pg.ts'
 import {
   AuthRoutes,
+  SystemPermissions,
   SystemRoutes,
   WalnutAdminConstAppResponseCode,
 } from '../../lib/protocol/contract.ts'
@@ -97,7 +98,7 @@ test.describe('权限可见性 journey', { tag: '@journey' }, () => {
         return [
           await findMenuIdByPath(pg, 'system', 'catalog'),
           await findMenuIdByName(pg, 'User', 'menu'),
-          await findElementMenuIdByPermission(pg, 'system:dept:list'),
+          await findElementMenuIdByPermission(pg, SystemPermissions.DEPT.LIST),
         ] as const
       })
       const role = await root.root<{ id: string }>('POST', SystemRoutes.ROLE, {
@@ -118,7 +119,7 @@ test.describe('权限可见性 journey', { tag: '@journey' }, () => {
         // 2. 协议侧：菜单在（路由树有 User）、user 权限串不在
         const ownPermissions = await permissionsAs(user, totpSecret!)
         expect(ownPermissions.permissionStrings, 'dept:list 是页面依赖的辅助权限，应在').toContain(
-          'system:dept:list',
+          SystemPermissions.DEPT.LIST,
         )
         const ownUserPermissions = ownPermissions.permissionStrings.filter((item) =>
           item.startsWith('system:user:'),
@@ -135,10 +136,10 @@ test.describe('权限可见性 journey', { tag: '@journey' }, () => {
         // root 对照：权限串全量（root 短路取全部菜单）
         const rootPermissions = await root.root<PermissionsPayload>('GET', AuthRoutes.PERMISSIONS)
         for (const permission of [
-          'system:user:list',
-          'system:user:create',
-          'system:user:read',
-          'system:user:delete',
+          SystemPermissions.USER.LIST,
+          SystemPermissions.USER.CREATE,
+          SystemPermissions.USER.READ,
+          SystemPermissions.USER.DELETE,
         ]) {
           expect(rootPermissions.permissionStrings, `root 权限串应含 ${permission}`).toContain(
             permission,
@@ -176,7 +177,7 @@ test.describe('权限可见性 journey', { tag: '@journey' }, () => {
           )
           expect(
             listEntry,
-            `没有 system:user:list 时不该发出 list 请求（实际 ${listEntry?.url ?? '未发出'}）`,
+            `没有 ${SystemPermissions.USER.LIST} 时不该发出 list 请求（实际 ${listEntry?.url ?? '未发出'}）`,
           ).toBeUndefined()
 
           // 表头 create（auths.create 未授予）与行内按钮都不渲染
@@ -318,7 +319,7 @@ test.describe('权限可见性 journey', { tag: '@journey' }, () => {
           )
           expect(
             deptTreeEntry,
-            `无 system:dept:list 时不该发出 dept/tree 请求（实际 ${deptTreeEntry?.url ?? '未发出'}）`,
+            `无 ${SystemPermissions.DEPT.LIST} 时不该发出 dept/tree 请求（实际 ${deptTreeEntry?.url ?? '未发出'}）`,
           ).toBeUndefined()
         } finally {
           captured.stop()

@@ -46,6 +46,8 @@ const mod = load()
 export const WalnutAdminConstCookieKeys = mod.WalnutAdminConstCookieKeys
 // 来源：packages/platform-any/contract/src/menu.ts —— 菜单类型（catalog / menu / element）
 export const MenuType = mod.MenuType
+// 来源：packages/platform-any/contract/src/permissions.ts —— 权限码（C3 上收）
+export const SystemPermissions = mod.SystemPermissions
 // 来源：packages/platform-any/contract/src/response-code.ts —— 业务响应码
 export const WalnutAdminConstAppResponseCode = mod.WalnutAdminConstAppResponseCode
 // 来源：packages/platform-any/contract/src/routes.ts —— 认证 / 安全 / 系统 / 应用路由

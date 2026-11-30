@@ -10,6 +10,7 @@ import {
 import {
   AuthRoutes,
   SystemEndpointRoutes,
+  SystemPermissions,
   SystemRoutes,
   WalnutAdminConstAppResponseCode,
 } from '../../lib/protocol/contract.ts'
@@ -42,8 +43,8 @@ import { createJourneyUser } from './journey-support.ts'
  * 界面（路由 / 侧边栏 / 按钮 / 旧路由 404）。
  */
 
-const ROLE_A_PERMISSION = 'system:user:list'
-const ROLE_B_PERMISSION = 'system:role:list'
+const ROLE_A_PERMISSION = SystemPermissions.USER.LIST
+const ROLE_B_PERMISSION = SystemPermissions.ROLE.LIST
 
 interface PermissionsPayload {
   permissionStrings: string[]
@@ -88,7 +89,7 @@ test.describe('角色切换 journey', { tag: '@journey' }, () => {
           systemCatalog: await findMenuIdByPath(pg, 'system', 'catalog'),
           userMenu: await findMenuIdByName(pg, 'User', 'menu'),
           roleMenu: await findMenuIdByName(pg, 'Role', 'menu'),
-          deptList: await findElementMenuIdByPermission(pg, 'system:dept:list'),
+          deptList: await findElementMenuIdByPermission(pg, SystemPermissions.DEPT.LIST),
           userList: await findElementMenuIdByPermission(pg, ROLE_A_PERMISSION),
           roleList: await findElementMenuIdByPermission(pg, ROLE_B_PERMISSION),
         }
@@ -228,7 +229,7 @@ test.describe('角色切换 journey', { tag: '@journey' }, () => {
         })
         await expect(
           page.getByTestId('role-create-btn'),
-          '没有 system:role:create 时创建按钮应隐藏',
+          `没有 ${SystemPermissions.ROLE.CREATE} 时创建按钮应隐藏`,
         ).toHaveCount(0)
         await expect(
           page.locator('[data-testid="sidebar-menu-item"]').filter({ hasText: '用户管理' }),

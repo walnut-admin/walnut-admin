@@ -49,7 +49,8 @@ test('用户 CRUD：root 造 → 改 → 查列表 → 删', { tag: '@smoke' }, 
 
     const roles = [await visitorRoleId()]
 
-    // 1. 造。显式泛型用 `@walnut/api-types` 的 Safe 别名（生成侧 id 可选，别名补成必填）：
+    // 1. 造。显式泛型用 `@walnut/api-types` 的 `SystemUser`（= 生成物 `SysUserDTOResponse`
+    //    本体；C2 起响应 DTO 的 id 必填，不再有「别名补 id」的垫层）：
     //    「调用点可覆盖默认推导」的范本。
     const created = await client.root<SystemUser>('POST', SystemRoutes.USER, {
       userName,
