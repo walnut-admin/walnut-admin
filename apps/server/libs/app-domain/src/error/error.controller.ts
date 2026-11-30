@@ -23,7 +23,10 @@ import {
   WalnutAdminExceptionRequestDataError,
 } from '@walnut-server/exceptions/base/400'
 
-import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import {
+  WalnutAdminExceptionDataNotFound,
+  WalnutAdminExceptionRouteNotFound,
+} from '@walnut-server/exceptions/base/404'
 
 import {
   WalnutAdminExceptionBlackListPathDetected,
@@ -157,6 +160,7 @@ export class AppErrorController {
       40300: WalnutAdminExceptionForbidden,
       40400: WalnutAdminExceptionNotFound,
       40401: WalnutAdminExceptionDataNotFound,
+      40402: WalnutAdminExceptionRouteNotFound,
       40600: WalnutAdminExceptionNotAcceptable,
       40601: WalnutAdminExceptionUserAgentOSNotAcceptable,
       40602: WalnutAdminExceptionUserAgentBrowserNotAcceptable,
