@@ -128,11 +128,16 @@ export type SystemDeviceInitialResponse = components['schemas']['SysDeviceDTOIni
 export type SystemLang = components['schemas']['SysLangDTOResponse']
 
 /**
- * 列表行是**按 key 分组**的聚合结果：`groupKey` 是分组键（= key），不是主键 id（D16②）。
- * 响应面 DTO（`SysLocaleDTOResponse`）把 `id` 与 `groupKey` 一并标成必填 —— 两个键的
- * 语义分别由 server 的 locale.dto 注释钉住（list 行的分组键、单行响应的 uuid）。
+ * locale **list 行**（按 key 分组的聚合行）：`groupKey` 是分组键（= key），不是主键 id（D16②）；
+ * 行上**没有 id**（repo 聚合映射 + 单测钉死）。单行响应（create/update/delete 的实体行，
+ * `SysLocaleDTOResponse`）与 read 的语言映射（`{ [langId]: value, key }`）是另外两种 wire
+ * 形态，不能共用这一个别名 —— 详见 server 的 locale.dto.ts / locale.controller.ts。
+ *
+ * 生成侧 schema 名由 `RealPartialType(RealPickType(SysLocaleDTOSafe, [...]))` 推导而来，
+ * 字段集固定（groupKey 必填、key/process/createdAt/updatedAt 可选）时名字稳定。
  */
-export type SystemLocale = components['schemas']['SysLocaleDTOResponse']
+export type SystemLocale =
+  components['schemas']['SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial']
 
 /** `GET /system/lang/list/public` 行形态（order / lang / description 三列 raw 投影）。 */
 export type SystemLangPublicListItem = components['schemas']['SysLangDTOListPublicResponse']
