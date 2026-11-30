@@ -17,7 +17,8 @@ import {
   SharedLocationDTO,
   SharedUserAgentDTO,
 } from '@walnut-server/list'
-import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import { RealPartialType, RealPickType, ResponseRowPartialType } from '@walnut-server/utils/dto'
+import { DEVICE_IP_HISTORY_MAX_SIZE } from '@walnut/contract'
 import { Expose } from 'class-transformer'
 import { IsOptional } from 'class-validator'
 import { SysDeviceEntity } from '../entity/device.entity'
@@ -69,11 +70,11 @@ export class SysDeviceDTOBase extends WalnutAdminCommonBasicModel {
   @WalnutAdminDecoratorFieldObject(SharedIpLocationHistoryDTO, {
     isArray: true,
     arrayOptions: {
-      maxSize: 5,
+      maxSize: DEVICE_IP_HISTORY_MAX_SIZE,
     },
     swaggerOptions: {
       title: 'IP location history, synced with ipHistory',
-      description: 'Stores up to 5 recent IP-location pairs',
+      description: `Stores up to ${DEVICE_IP_HISTORY_MAX_SIZE} recent IP-location pairs`,
     },
   })
   locationHistory: SharedIpLocationHistoryDTO[]
@@ -104,7 +105,7 @@ export class SysDeviceDTOBase extends WalnutAdminCommonBasicModel {
     arrayOptions: {
       unique: true,
       minSize: 1,
-      maxSize: 5,
+      maxSize: DEVICE_IP_HISTORY_MAX_SIZE,
     },
     swaggerOptions: {
       title: 'ip address, with history support',
@@ -324,7 +325,7 @@ export class SysDeviceDTOListRequest extends CreateWalnutAdminRequestListDTO(
 
 export class SysDeviceDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 主键 id 必填（响应侧事实）
-  RealPickType(RealPartialType(SysDeviceDTOSafe, { requiredKeys: ['id'] }), [
+  RealPickType(ResponseRowPartialType(SysDeviceDTOSafe, ['id']), [
     'id',
     'active',
     'banned',

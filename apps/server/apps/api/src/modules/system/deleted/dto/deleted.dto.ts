@@ -9,7 +9,12 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import {
+  RealOmitType,
+  RealPartialType,
+  RealPickType,
+  ResponseRowPartialType,
+} from '@walnut-server/utils/dto'
 import { Expose, Transform } from 'class-transformer'
 import { WalnutAdminCommonBasicModel } from '@/common/model/base.model'
 import { WalnutAdminVirtualUserDTO } from '@/common/model/virtual/user'
@@ -209,7 +214,7 @@ export class SystemDeletedDTOListRequest extends CreateWalnutAdminRequestListDTO
 
 export class SystemDeletedDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 主键 id 必填（响应侧事实）；content 列按既有口径剔除
-  RealOmitType(RealPartialType(SysDeletedDTOSafe, { requiredKeys: ['id'] }), ['content'] as const),
+  RealOmitType(ResponseRowPartialType(SysDeletedDTOSafe, ['id']), ['content'] as const),
 ) {}
 
 // read

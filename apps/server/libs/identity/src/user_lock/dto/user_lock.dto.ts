@@ -9,6 +9,7 @@ import {
 } from '@walnut-server/decorators/field'
 import { WalnutAdminDecoratorFieldObject } from '@walnut-server/decorators/field/object.decorator'
 import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import { LOCK_PASSWORD_MAX_LENGTH, LOCK_PASSWORD_MIN_LENGTH } from '@walnut/contract'
 import { Expose } from 'class-transformer'
 import { WalnutAdminCommonBasicModel } from '../../shared/base.model'
 import { SysUserDeviceDTO } from '../../user_device/dto/user_device.dto'
@@ -58,10 +59,11 @@ export class SysUserLockDTOBase extends WalnutAdminCommonBasicModel {
     default: null,
     // Q4（2026-11-27）：锁屏密码长度 6–64 —— 约束落在基座字段上，偏好写入（security 模式）
     // 与解锁（unlock / 设备解锁）共用同一口径；不含「禁止与登录口令相同」（服务端没有可
-    // 比对的登录明文，见设计稿 §8 Q4）
+    // 比对的登录明文，见设计稿 §8 Q4）。C6 起长度取 `@walnut/contract`（admin 两个页面
+    // 引用同一份，不再手抄）。
     validateOptions: {
-      minLen: 6,
-      maxLen: 64,
+      minLen: LOCK_PASSWORD_MIN_LENGTH,
+      maxLen: LOCK_PASSWORD_MAX_LENGTH,
     },
     swaggerOptions: {
       title: 'lock password hash',

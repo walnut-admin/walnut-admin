@@ -13,7 +13,7 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealOmitType, RealPartialType } from '@walnut-server/utils/dto'
+import { RealOmitType, RealPartialType, ResponseRowPartialType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 
 // 批 4 结构重构：schema/ 并入 dto/（原 schema/log.auth.schema.ts 的 SysLogAuthModel
@@ -206,7 +206,7 @@ export class SysLogAuthDTOListRequest extends CreateWalnutAdminRequestListDTO(
 
 export class SysLogAuthDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 主键 id 必填（响应侧事实）
-  RealPartialType(SysLogAuthDTOSafe, { requiredKeys: ['id'] }),
+  ResponseRowPartialType(SysLogAuthDTOSafe, ['id']),
 ) {}
 
 // delete

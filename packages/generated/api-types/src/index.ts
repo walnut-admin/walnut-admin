@@ -144,11 +144,11 @@ export type SystemLang = components['schemas']['SysLangDTOResponse']
  * `SysLocaleDTOResponse`）与 read 的语言映射（`{ [langId]: value, key }`）是另外两种 wire
  * 形态，不能共用这一个别名 —— 详见 server 的 locale.dto.ts / locale.controller.ts。
  *
- * 生成侧 schema 名由 `RealPartialType(RealPickType(SysLocaleDTOSafe, [...]))` 推导而来，
- * 字段集固定（groupKey 必填、key/process/createdAt/updatedAt 可选）时名字稳定。
+ * 生成侧 schema 名是 server 的**具名**类 `SysLocaleDTOListRow`（C6 rider）—— 此前指向
+ * `RealPartialType(RealPickType(...))` 的派生类名，改 pick 顺序就会换名，别名稳定性被
+ * 实现细节绑架。字段集不变（groupKey 必填、key/process/createdAt/updatedAt 可选）。
  */
-export type SystemLocale =
-  components['schemas']['SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial']
+export type SystemLocale = components['schemas']['SysLocaleDTOListRow']
 
 /** `GET /system/lang/list/public` 行形态（order / lang / description 三列 raw 投影）。 */
 export type SystemLangPublicListItem = components['schemas']['SysLangDTOListPublicResponse']

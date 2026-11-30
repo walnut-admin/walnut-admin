@@ -24,7 +24,12 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import {
+  RealOmitType,
+  RealPartialType,
+  RealPickType,
+  ResponseRowPartialType,
+} from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 
 // 批 4 结构重构：schema/ 并入 dto/（原 schema/log.operate.schema.ts 的 SysLogOperateModel
@@ -334,7 +339,7 @@ export class SysLogOperateDTOListRequest extends CreateWalnutAdminRequestListDTO
 
 export class SysLogOperateDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 主键 id 必填（响应侧事实）
-  RealPartialType(SysLogOperateDTOSafe, { requiredKeys: ['id'] }),
+  ResponseRowPartialType(SysLogOperateDTOSafe, ['id']),
 ) {}
 
 // read

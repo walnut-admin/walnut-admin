@@ -8,6 +8,7 @@ import { WalnutAdminExceptionNotFound } from '@walnut-server/exceptions'
 import { SharedIpService } from '@walnut-server/ip'
 import { SharedLocationDTO } from '@walnut-server/list'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
+import { DEVICE_IP_HISTORY_MAX_SIZE } from '@walnut/contract'
 import chunk from 'lodash/chunk.js'
 import { DataSource, In } from 'typeorm'
 import { SysDeviceEntity } from '../entity/device.entity'
@@ -323,7 +324,7 @@ export class SysDeviceRepositoryService {
    * 逻辑：
    * 1. 同时更新 ipHistory 和 locationHistory
    * 2. 保持两者同步（相同的索引对应相同的记录）
-   * 3. 最多保留 5 条历史记录
+   * 3. 最多保留 `DEVICE_IP_HISTORY_MAX_SIZE`（5）条历史记录
    * 4. 更新 locationInfo 为最新位置
    *
    * @param deviceId - Device ID
@@ -364,8 +365,8 @@ export class SysDeviceRepositoryService {
         timestamp: AppDayjs().valueOf(),
       })
 
-      // 保持最多 5 条记录
-      if (device.ipHistory.length > 5) {
+      // 保持最多 DEVICE_IP_HISTORY_MAX_SIZE 条记录
+      if (device.ipHistory.length > DEVICE_IP_HISTORY_MAX_SIZE) {
         device.ipHistory.shift()
         device.locationHistory.shift()
       }

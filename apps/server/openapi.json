@@ -23982,6 +23982,7 @@
           },
           "priority": {
             "type": "number",
+            "minimum": 0,
             "title": "order priority"
           }
         },
@@ -23996,11 +23997,14 @@
           "page": {
             "type": "number",
             "default": 1,
+            "minimum": 1,
             "title": "page number"
           },
           "pageSize": {
             "type": "number",
             "default": 10,
+            "minimum": 1,
+            "maximum": 9999,
             "title": "page size"
           }
         },
@@ -28050,7 +28054,10 @@
           },
           "value": {
             "type": "string",
-            "title": "i18n value"
+            "title": "i18n value",
+            "nullable": true,
+            "default": null,
+            "description": "translation for this lang; null means not translated yet (sys_locale.value nullable)"
           },
           "id": {
             "type": "string",
@@ -28070,7 +28077,9 @@
           "process": {
             "type": "number",
             "title": "translate process",
-            "description": "fraction (0-1) of finished translations for the key (admin displays × 100)"
+            "description": "fraction (0-1) of finished translations for the key — always null on single-row responses (list-only aggregate column)",
+            "nullable": true,
+            "default": null
           }
         },
         "required": [
@@ -28080,7 +28089,7 @@
           "langId"
         ]
       },
-      "SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial": {
+      "SysLocaleDTOListRow": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -28121,7 +28130,7 @@
             "title": "list response data",
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial"
+              "$ref": "#/components/schemas/SysLocaleDTOListRow"
             }
           },
           "total": {
@@ -28841,6 +28850,7 @@
         "properties": {
           "deptCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "dept code",
             "description": "unique business key"
           },
@@ -28857,6 +28867,7 @@
           "phone": {
             "type": "string",
             "default": null,
+            "maxLength": 32,
             "title": "contact phone",
             "nullable": true
           },
@@ -28930,6 +28941,7 @@
           },
           "deptCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "dept code",
             "description": "unique business key"
           },
@@ -28946,6 +28958,7 @@
           "phone": {
             "type": "string",
             "default": null,
+            "maxLength": 32,
             "title": "contact phone",
             "nullable": true
           },
@@ -28994,6 +29007,7 @@
         "properties": {
           "deptCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "dept code",
             "description": "unique business key"
           },
@@ -29029,6 +29043,7 @@
           "phone": {
             "type": "string",
             "default": null,
+            "maxLength": 32,
             "title": "contact phone",
             "nullable": true
           },
@@ -29056,6 +29071,7 @@
         "properties": {
           "deptCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "dept code",
             "description": "unique business key"
           },
@@ -29091,6 +29107,7 @@
           "phone": {
             "type": "string",
             "default": null,
+            "maxLength": 32,
             "title": "contact phone",
             "nullable": true
           },
@@ -29138,6 +29155,7 @@
           },
           "deptCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "dept code",
             "description": "unique business key"
           },
@@ -29154,6 +29172,7 @@
           "phone": {
             "type": "string",
             "default": null,
+            "maxLength": 32,
             "title": "contact phone",
             "nullable": true
           },
@@ -29297,6 +29316,7 @@
           },
           "postCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "post code",
             "description": "unique business key"
           },
@@ -29345,6 +29365,7 @@
         "properties": {
           "postCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "post code",
             "description": "unique business key"
           },
@@ -29387,6 +29408,7 @@
         "properties": {
           "postCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "post code",
             "description": "unique business key"
           },
@@ -29441,6 +29463,7 @@
           },
           "postCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "post code",
             "description": "unique business key"
           },
@@ -29585,6 +29608,7 @@
           },
           "employeeNo": {
             "type": "string",
+            "maxLength": 64,
             "title": "employee no",
             "description": "unique business key, the payroll number"
           },
@@ -29673,6 +29697,7 @@
           },
           "employeeNo": {
             "type": "string",
+            "maxLength": 64,
             "title": "employee no",
             "description": "unique business key, the payroll number"
           },
@@ -29735,6 +29760,7 @@
         "properties": {
           "employeeNo": {
             "type": "string",
+            "maxLength": 64,
             "title": "employee no",
             "description": "unique business key, the payroll number"
           },
@@ -29785,6 +29811,7 @@
         "properties": {
           "employeeNo": {
             "type": "string",
+            "maxLength": 64,
             "title": "employee no",
             "description": "unique business key, the payroll number"
           },
@@ -29847,6 +29874,7 @@
           },
           "employeeNo": {
             "type": "string",
+            "maxLength": 64,
             "title": "employee no",
             "description": "unique business key, the payroll number"
           },
@@ -32181,6 +32209,8 @@
           "lockPwdHash": {
             "type": "string",
             "default": null,
+            "minLength": 6,
+            "maxLength": 64,
             "title": "lock password hash"
           }
         }
@@ -32589,6 +32619,8 @@
           "lockPwdHash": {
             "type": "string",
             "default": null,
+            "minLength": 6,
+            "maxLength": 64,
             "title": "lock password hash"
           },
           "lockMode": {
@@ -32707,6 +32739,8 @@
           },
           "code": {
             "type": "string",
+            "minLength": 6,
+            "maxLength": 6,
             "title": "code"
           },
           "tempTotpId": {
@@ -32730,6 +32764,8 @@
           },
           "code": {
             "type": "string",
+            "minLength": 6,
+            "maxLength": 20,
             "title": "code"
           }
         },

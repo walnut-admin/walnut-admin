@@ -14,6 +14,13 @@ import {
 } from '@walnut-server/decorators/field'
 import { WalnutAdminDecoratorFieldObject } from '@walnut-server/decorators/field/object.decorator'
 import { RealPartialType } from '@walnut-server/utils/dto'
+import {
+  GEO_COORDINATES_LENGTH,
+  GEO_LATITUDE_MAX,
+  GEO_LATITUDE_MIN,
+  GEO_LONGITUDE_MAX,
+  GEO_LONGITUDE_MIN,
+} from '@walnut/contract'
 import { DeviceTypeConst } from '@walnut/contract/domain'
 
 // C5：设备类型值集上收 `@walnut/contract/domain`（本 DTO 只消费，不持有真源）。
@@ -22,8 +29,8 @@ export { DeviceTypeConst, type IDeviceTypeConst } from '@walnut/contract/domain'
 export class SharedLngLatDTO {
   @WalnutAdminDecoratorFieldNumber({
     validateOptions: {
-      min: -180,
-      max: 180,
+      min: GEO_LONGITUDE_MIN,
+      max: GEO_LONGITUDE_MAX,
     },
     swaggerOptions: {
       title: 'longitude',
@@ -33,8 +40,8 @@ export class SharedLngLatDTO {
 
   @WalnutAdminDecoratorFieldNumber({
     validateOptions: {
-      min: -90,
-      max: 90,
+      min: GEO_LATITUDE_MIN,
+      max: GEO_LATITUDE_MAX,
     },
     swaggerOptions: {
       title: 'latitude',
@@ -72,8 +79,8 @@ export class SharedGeoPointDTO {
   @WalnutAdminDecoratorFieldNumber({
     isArray: true,
     arrayOptions: {
-      minSize: 2,
-      maxSize: 2,
+      minSize: GEO_COORDINATES_LENGTH,
+      maxSize: GEO_COORDINATES_LENGTH,
       unique: true,
     },
     swaggerOptions: {

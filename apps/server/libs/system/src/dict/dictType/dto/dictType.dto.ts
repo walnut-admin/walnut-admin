@@ -11,7 +11,7 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import { RealPartialType, RealPickType, ResponseRowPartialType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 import { SysDictDataDTOPopulatedDictData } from '../../dictData/dto/dictData.dto'
 
@@ -127,7 +127,7 @@ export class SysDictTypeDTOListRequest extends CreateWalnutAdminRequestListDTO(
 
 export class SysDictTypeDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 主键 id 必填（响应侧事实）
-  RealPartialType(SysDictTypeDTOSafe, { requiredKeys: ['id'] }),
+  ResponseRowPartialType(SysDictTypeDTOSafe, ['id']),
 ) {}
 
 // create

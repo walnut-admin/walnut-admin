@@ -11,7 +11,7 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import { RealPartialType, RealPickType, ResponseRowPartialType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 
 // 批 4 结构重构：schema/ 并入 dto/（原 schema/lang.schema.ts 的 SysLangModel
@@ -143,7 +143,7 @@ export class SysLangDTOListRequest extends CreateWalnutAdminRequestListDTO(
 
 export class SysLangDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 主键 id 必填（响应侧事实）
-  RealPartialType(SysLangDTOSafe, { requiredKeys: ['id'] }),
+  ResponseRowPartialType(SysLangDTOSafe, ['id']),
 ) {}
 
 /**

@@ -13,7 +13,7 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealPartialType } from '@walnut-server/utils/dto'
+import { RealPartialType, ResponseRowPartialType } from '@walnut-server/utils/dto'
 
 export class AppMonitorCacheDTO {
   constructor(partial: Partial<AppMonitorCacheDTO>) {
@@ -85,7 +85,7 @@ export class AppMonitorCacheDTOListRequest extends CreateWalnutAdminRequestListD
 
 export class AppMonitorCacheDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 稳定 id 必填（组装行恒有，见 AppMonitorCacheDTO.id 的语义说明）
-  RealPartialType(AppMonitorCacheDTO, { requiredKeys: ['id'] }),
+  ResponseRowPartialType(AppMonitorCacheDTO, ['id']),
 ) {}
 
 /**

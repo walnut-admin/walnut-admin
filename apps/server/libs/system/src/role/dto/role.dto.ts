@@ -13,7 +13,13 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import {
+  RealOmitType,
+  RealPartialType,
+  RealPickType,
+  ResponseRowPartialType,
+} from '@walnut-server/utils/dto'
+import { ROLE_DEPT_IDS_MAX_SIZE } from '@walnut/contract'
 import { Expose } from 'class-transformer'
 import { SysMenuDTOSafe } from '../../menu/dto/menu.dto'
 
@@ -138,15 +144,19 @@ export class SysRoleDTO extends SysRoleDTOBase {
   // 只拦脏数据/误传，不做业务限制。超限走全局 ValidationPipe 的既有 40099 通道
   // （class-validator 默认消息，仓库校验消息本来就不走 i18n），http 元数据补
   // maxItems 供 openapi 消费（与 demo.dto 的 maxItems/maxSize 同款口径）。
+  // C6：上限值取 `@walnut/contract` 的 ROLE_DEPT_IDS_MAX_SIZE（单处真源）。
   @Expose()
   @ApiProperty({
     type: String,
     isArray: true,
     default: [],
-    maxItems: 200,
+    maxItems: ROLE_DEPT_IDS_MAX_SIZE,
     example: ['0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c'],
   })
-  @WalnutAdminDecoratorValidatorUuid(undefined, true, { unique: true, maxSize: 200 })
+  @WalnutAdminDecoratorValidatorUuid(undefined, true, {
+    unique: true,
+    maxSize: ROLE_DEPT_IDS_MAX_SIZE,
+  })
   declare deptIds: string[]
 }
 
@@ -199,7 +209,7 @@ export class SysRoleDTOListRequest extends CreateWalnutAdminRequestListDTO(
 
 export class SysRoleDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 主键 id 必填（响应侧事实）
-  RealPartialType(SysRoleDTOSafeWithoutMenus, { requiredKeys: ['id'] }),
+  ResponseRowPartialType(SysRoleDTOSafeWithoutMenus, ['id']),
 ) {}
 
 // create

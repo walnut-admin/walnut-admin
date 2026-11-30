@@ -14,7 +14,12 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import {
+  RealOmitType,
+  RealPartialType,
+  RealPickType,
+  ResponseRowPartialType,
+} from '@walnut-server/utils/dto'
 import { CacheKeyStrategy, MenuTernal, MenuType } from '@walnut/contract/menu'
 import { Expose, Type } from 'class-transformer'
 import { ValidateNested } from 'class-validator'
@@ -580,7 +585,7 @@ export class SysMenuDTOListRequest extends CreateWalnutAdminRequestListDTO(
 
 export class SysMenuDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial（行是字段集一致、全部可缺省的形状）+ 主键 id 必填（响应侧事实）
-  RealPartialType(SysMenuDTOSafe, { requiredKeys: ['id'] }),
+  ResponseRowPartialType(SysMenuDTOSafe, ['id']),
 ) {}
 
 // create —— B5-5 口径统一（对齐 role/setting/dict 的 Intersection 形态、user 的

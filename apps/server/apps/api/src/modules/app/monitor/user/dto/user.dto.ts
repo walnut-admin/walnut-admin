@@ -8,7 +8,7 @@ import {
   SharedLocationDTO,
   SharedUserAgentDTO,
 } from '@walnut-server/list'
-import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import { RealPartialType, RealPickType, ResponseRowPartialType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 import { WalnutAdminVirtualDeviceDTO } from '@/common/model/virtual/device'
 import { WalnutAdminVirtualUserDTO } from '@/common/model/virtual/user'
@@ -174,7 +174,7 @@ export class AppMonitorUserDTOListRequest extends CreateWalnutAdminRequestListDT
 
 export class AppMonitorUserDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 主键 id 必填（响应侧事实）
-  RealPartialType(AppMonitorUserDTO, { requiredKeys: ['id'] }),
+  ResponseRowPartialType(AppMonitorUserDTO, ['id']),
 ) {}
 
 // read

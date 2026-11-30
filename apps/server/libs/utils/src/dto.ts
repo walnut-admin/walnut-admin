@@ -86,17 +86,6 @@ export interface RealPartialTypeOptions {
    * service 侧对 undefined 的过滤仍然成立。显式传 null（清空字段）原样保留。
    */
   preserveAbsent?: boolean
-  /**
-   * 拉回必填的键（**只给响应行用**，C2 / D5）：
-   * `PartialType` 把所有键都标成 `required: false`，但 list 响应行的主键（`id`）
-   * 由 ClassSerializer 恒下发 —— swagger 面必须如实标必填，`@walnut/api-types`
-   * 的别名层才不用再手写 `& { id: string }` 垫层。
-   *
-   * 只覆盖 swagger 的 `required`（合并到 PartialType 已复制的属性元数据上），
-   * 不动 class-validator 侧的 `IsOptional`：响应 DTO 不进入参校验，而请求派生
-   * （list 过滤 / create / update）的可选性必须保持「缺省即不改」的 wire 语义。
-   */
-  requiredKeys?: readonly PropertyKey[]
 }
 
 export function RealPartialType<C extends Type<any>>(
@@ -119,12 +108,6 @@ export function RealPartialType<C extends Type<any>>(
     IsOptional({ always: true })(TargetClass.prototype as Recordable, propertyKey as string)
   })
 
-  // 响应行主键等「Partial 之外仍恒有」的键：把 swagger 的 required 覆盖回 true
-  // （type 等其余属性元数据由 PartialType 复制进来的那份保留）
-  options.requiredKeys?.forEach((propertyKey) => {
-    ApiProperty({ required: true })(TargetClass.prototype as Recordable, String(propertyKey))
-  })
-
   if (options.preserveAbsent) {
     keys.forEach((propertyKey) => {
       Transform(
@@ -143,4 +126,42 @@ export function RealPartialType<C extends Type<any>>(
   return withSwaggerSchemaName(TargetClass, `${classRef.name}Partial`) as Type<
     Partial<InstanceType<C>>
   >
+}
+
+/**
+ * 响应行专用 Partial（C2 / D5 的 `requiredKeys`，C6 rider 加了防误用入口）。
+ *
+ * 为什么单独立一个名字而不是给 `RealPartialType` 加选项：`requiredKeys` 只对
+ * **响应 DTO**成立 —— `PartialType` 把所有键标成 `required: false`，但 list 响应行的
+ * 主键（`id`）由 ClassSerializer 恒下发，swagger 面必须如实标必填。把它混进
+ * `RealPartialType` 的通用选项里，请求派生（list 过滤 / create / update）也能传，
+ * 一旦误传就会出现「文档说必填、validator 说可缺省」的双真源。
+ *
+ * 本函数只覆盖 swagger 的 `required`，不动 class-validator 侧的 `IsOptional`
+ * （响应 DTO 不进入参校验）。`requiredKeys` 里的键必须真实存在于派生类，否则
+ * `ApiProperty` 会**静默**写到不存在的属性上 —— 这里直接抛错（拼错键名的失败
+ * 从「openapi 少个 required」变成模块加载期异常）。
+ */
+export function ResponseRowPartialType<C extends Type<any>, K extends keyof InstanceType<C>>(
+  classRef: C,
+  requiredKeys: readonly K[],
+): Type<Partial<InstanceType<C>>> {
+  const PartialTypeClass = RealPartialType(classRef)
+
+  const availableKeys = Object.keys(plainToInstance(PartialTypeClass, {}))
+  const missingKeys = requiredKeys
+    .map((key) => String(key))
+    .filter((key) => !availableKeys.includes(key))
+  if (missingKeys.length > 0) {
+    throw new Error(
+      `ResponseRowPartialType: ${classRef.name} has no property(ies) ${missingKeys.join(', ')} — ` +
+        `requiredKeys must be a subset of the partial class keys (${availableKeys.join(', ')})`,
+    )
+  }
+
+  requiredKeys.forEach((propertyKey) => {
+    ApiProperty({ required: true })(PartialTypeClass.prototype as Recordable, String(propertyKey))
+  })
+
+  return PartialTypeClass
 }

@@ -11,7 +11,12 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import {
+  RealOmitType,
+  RealPartialType,
+  RealPickType,
+  ResponseRowPartialType,
+} from '@walnut-server/utils/dto'
 import { Expose, Type } from 'class-transformer'
 import { ValidateNested } from 'class-validator'
 import { SysDeptStatusConst } from '../dept.const'
@@ -144,7 +149,7 @@ export class SysDeptDTOListRequest extends CreateWalnutAdminRequestListDTO(
 
 export class SysDeptDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 主键 id 必填（响应侧事实）
-  RealPartialType(SysDeptDTOSafe, { requiredKeys: ['id'] }),
+  ResponseRowPartialType(SysDeptDTOSafe, ['id']),
 ) {}
 
 // create：deptCode / deptName / status 必填，其余可选（sortOrder / 联系方式 / 父节点）

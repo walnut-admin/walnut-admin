@@ -10,7 +10,7 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import { RealPickType, ResponseRowPartialType } from '@walnut-server/utils/dto'
 import { AppLoggerLogType } from '@walnut/contract/audit'
 
 // C5：应用日志类型（application / error）上收 `@walnut/contract/audit`；
@@ -105,7 +105,7 @@ export class AppLoggerDTOListRequest extends CreateWalnutAdminRequestListDTO(
 
 export class AppLoggerDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 稳定 id 必填（组装行恒有，见 AppLoggerDTO.id 的语义说明）
-  RealPartialType(AppLoggerDTO, { requiredKeys: ['id'] }),
+  ResponseRowPartialType(AppLoggerDTO, ['id']),
 ) {}
 
 /**

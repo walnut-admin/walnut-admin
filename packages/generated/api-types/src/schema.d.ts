@@ -6114,8 +6114,12 @@ export interface components {
             updatedAt?: string;
             /** i18n key */
             key: string;
-            /** i18n value */
-            value: string;
+            /**
+             * i18n value
+             * @description translation for this lang; null means not translated yet (sys_locale.value nullable)
+             * @default null
+             */
+            value: string | null;
             /** @default null */
             id: string;
             /** @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c */
@@ -6128,11 +6132,12 @@ export interface components {
             groupKey?: string | null;
             /**
              * translate process
-             * @description fraction (0-1) of finished translations for the key (admin displays × 100)
+             * @description fraction (0-1) of finished translations for the key — always null on single-row responses (list-only aggregate column)
+             * @default null
              */
-            process?: number;
+            process?: number | null;
         };
-        SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial: {
+        SysLocaleDTOListRow: {
             /**
              * default createdAt
              * Format: date-time
@@ -6160,7 +6165,7 @@ export interface components {
         };
         SysLocaleDTOListResponse: {
             /** list response data */
-            data: components["schemas"]["SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial"][];
+            data: components["schemas"]["SysLocaleDTOListRow"][];
             /** list total count */
             total: number;
         };

@@ -19,7 +19,12 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import {
+  RealOmitType,
+  RealPartialType,
+  RealPickType,
+  ResponseRowPartialType,
+} from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 
 // 批 4 结构重构：schema/ 并入 dto/（原 schema/setting.schema.ts 的 AppSettingModel
@@ -127,7 +132,7 @@ export class AppSettingDTOListRequest extends CreateWalnutAdminRequestListDTO(
 
 export class AppSettingDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 主键 id 必填（响应侧事实）
-  RealPartialType(AppSettingDTOSafe, { requiredKeys: ['id'] }),
+  ResponseRowPartialType(AppSettingDTOSafe, ['id']),
 ) {}
 
 // create

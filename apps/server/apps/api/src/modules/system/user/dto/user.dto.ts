@@ -6,7 +6,7 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import { RealPartialType, RealPickType, ResponseRowPartialType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 import {
   WalnutAdminVirtualRolesCountDTO,
@@ -102,7 +102,7 @@ export class SysUserDTOListRequest extends CreateWalnutAdminRequestListDTO(
 
 export class SysUserDTOListResponse extends CreateWalnutAdminResponseListDTO(
   // 响应行：Partial + 主键 id 必填（响应侧事实）
-  RealPickType(RealPartialType(SysUserDTOSafe, { requiredKeys: ['id'] }), [
+  RealPickType(ResponseRowPartialType(SysUserDTOSafe, ['id']), [
     'id',
     'userName',
     'nickName',
