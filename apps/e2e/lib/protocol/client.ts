@@ -16,7 +16,8 @@ import type { EndpointData, HttpMethod } from './api-types.ts'
 import { randomUUID } from 'node:crypto'
 import * as opaque from '@serenity-kit/opaque'
 import { generateSync } from 'otplib'
-import { BACKEND_API_BASE, BACKEND_ORIGIN } from '../../scripts/env.ts'
+import { BACKEND_API_BASE, BACKEND_ORIGIN, readServerStageEnv } from '../../scripts/env.ts'
+import { E2ePreconditionError } from '../../scripts/failure.ts'
 import { uniqueLocalIp } from '../device-fixtures.ts'
 import {
   AuthRoutes,
@@ -56,7 +57,24 @@ interface RequestOptions {
   headers?: Record<string, string>
 }
 
-const OPAQUE_SERVER_IDENTIFIER = 'walnut-admin'
+/**
+ * OPAQUE server identifier：**必须**与服务端 `app.name` 一致（`libs/config` 读
+ * `APP_NAME`），否则 `startLogin` 40103 / `finishLogin` 直接失败。与
+ * `lib/account-fixtures.ts` 同一读法（`.env.stage` 的 `APP_NAME`）—— 部署改名时
+ * 这里跟着 env 走，不再有第二份硬编码。
+ */
+function opaqueServerIdentifier(): string {
+  const appName = readServerStageEnv().APP_NAME
+
+  if (appName === undefined || appName === '') {
+    throw new E2ePreconditionError(
+      '[e2e/protocol] .env.stage 缺 APP_NAME —— OPAQUE identifiers 依赖与服务端同源的 app.name' +
+        '（先跑 `pnpm setup-env`）',
+    )
+  }
+
+  return appName
+}
 
 /** device/initial 撞 42900 时最多换几个地址重放（见 bootstrap 注释；每个地址一个 /60s 桶） */
 const BOOTSTRAP_REAL_IP_RETRY_LIMIT = 8
@@ -453,7 +471,7 @@ export class WalnutProtocolClient {
       clientLoginState,
       loginResponse: start.data,
       password,
-      identifiers: { client: userName, server: OPAQUE_SERVER_IDENTIFIER },
+      identifiers: { client: userName, server: opaqueServerIdentifier() },
     })
 
     if (!loginResult) {
