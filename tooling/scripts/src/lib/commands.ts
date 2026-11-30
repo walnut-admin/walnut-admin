@@ -512,8 +512,8 @@ export const COMMANDS: readonly Command[] = [
   {
     id: 'lint:seed',
     group: '门禁',
-    label: '初始化数据形态（集合 / 体积 / 凭据形状 / 引用完整性）',
-    why: '这份数据随仓库发布并被直接灌进库，失效方式全是静默的：私钥进公开仓、开发者账号被发布、引用断裂后侧边栏空掉。',
+    label: '初始化数据形态（集合 / 体积 / 凭据 / 引用 / 权限·字典 parity / 菜单↔视图）',
+    why: '这份数据随仓库发布并被直接灌进库，失效方式全是静默的：私钥进公开仓、开发者账号被发布、引用断裂后侧边栏空掉、菜单 component 匹配不到 admin 视图变空白页、字典 label 缺翻译显示裸 key。',
     argv: ['exec', 'walnut-check-seed'],
   },
   {
