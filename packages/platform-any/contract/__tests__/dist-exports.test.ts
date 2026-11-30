@@ -7,9 +7,11 @@
  * ② barrel 漏跑 —— `scripts/build-barrel.ts` 覆盖 `dist/index.cjs`；它没跑时 index 只剩
  *    tsdown 自己 bundle 的那一份，键集会变。
  *
- * 读的是**真实产物**。前置条件由 `test` 脚本保证（`pnpm run build && vitest run`）：
- * turbo 的 `test` 只有 `dependsOn: ["^build"]`（只建依赖包、不建自己），CI 里 `turbo run test`
- * 之前也没有 build 步骤 —— 直接把「没构建」判红会在干净检出上让 CI 必红，所以改成脚本自带前置。
+ * 读的是**真实产物**。构建由 turbo 图保证：本包 `turbo.json` 给 `test` 配了
+ * `dependsOn: ["^build", "build"]`，`turbo run test` 会先构建本包再跑用例。
+ * 不把 `pnpm run build` 写进 `test` 脚本：tsdown 的 clean 会清空 dist，测试侧重建会与
+ * 并行读 dist 的消费者（apps/e2e 经 createRequire 读 dist/index.cjs）竞态；直接跑
+ * `vitest run` 时需先 `pnpm --filter @walnut/contract build`。
  */
 import { existsSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
