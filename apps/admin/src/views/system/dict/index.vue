@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { SystemDictType } from '@walnut/api-types'
-import { SystemPermissions } from '@walnut/contract'
+import { DictTypeNameConst, SystemPermissions } from '@walnut/contract'
 import { computed } from 'vue'
 import { dictTypeAPI } from '@/api/system/dict'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -245,7 +245,7 @@ const [
           path: 'status',
         },
         componentProp: {
-          dictType: 'sys_shared_status',
+          dictType: DictTypeNameConst.SYS_SHARED_STATUS,
           renderType: 'radio',
           defaultValue: true,
           componentProps: {

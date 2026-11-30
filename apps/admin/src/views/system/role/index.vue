@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { SystemDeptTree, SystemMenu, SystemRole } from '@walnut/api-types'
 import type { IActionType } from '@walnut/types/universal'
-import { DataScope, SystemPermissions } from '@walnut/contract'
+import { DataScope, DictTypeNameConst, SystemPermissions } from '@walnut/contract'
 import { computed } from 'vue'
 import { roleAPI } from '@/api/system/role'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -331,7 +331,7 @@ const [register, { onOpenCreateForm, onReadAndOpenUpdateForm, onGetActionType, o
             path: 'status',
           },
           componentProp: {
-            dictType: 'sys_shared_status',
+            dictType: DictTypeNameConst.SYS_SHARED_STATUS,
             renderType: 'radio',
             defaultValue: true,
             componentProps: {

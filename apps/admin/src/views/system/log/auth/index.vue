@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { SystemLogAuth } from '@walnut/api-types'
-import { SystemPermissions } from '@walnut/contract'
+import { DictTypeNameConst, SystemPermissions } from '@walnut/contract'
 import { logAuthAPI } from '@/api/system/log'
 
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -151,7 +151,7 @@ const [register, { onDeleteManyConfirm, onDeleteConfirm, onApiList, onGetApiList
             compare: 'default',
           },
           extendType: 'dict',
-          dictType: 'sys_shared_success',
+          dictType: DictTypeNameConst.SYS_SHARED_SUCCESS,
           filter: true,
           filterMultiple: false,
         },
@@ -164,7 +164,7 @@ const [register, { onDeleteManyConfirm, onDeleteConfirm, onApiList, onGetApiList
             compare: 'default',
           },
           extendType: 'dict',
-          dictType: 'sys_auth_type',
+          dictType: DictTypeNameConst.SYS_AUTH_TYPE,
           filter: true,
 
           // use dict name as column title

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { SystemLang } from '@walnut/api-types'
-import { SystemPermissions } from '@walnut/contract'
+import { DictTypeNameConst, SystemPermissions } from '@walnut/contract'
 import { langAPI } from '@/api/system/lang'
 import { useCRUD } from '@/components/Advanced/CRUD'
 import {
@@ -207,7 +207,7 @@ const [register, { onOpenCreateForm, onReadAndOpenUpdateForm }] = useCRUD<System
           path: 'status',
         },
         componentProp: {
-          dictType: 'sys_shared_status',
+          dictType: DictTypeNameConst.SYS_SHARED_STATUS,
           renderType: 'radio',
           defaultValue: true,
           componentProps: {

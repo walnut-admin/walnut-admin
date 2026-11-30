@@ -1,7 +1,12 @@
 <script lang="ts" setup>
 import type { SystemUser } from '@walnut/api-types'
 import { useState } from '@walnut/client/hooks/core/useState'
-import { LOGIN_MAX_LENGTH, LOGIN_MIN_LENGTH, SystemPermissions } from '@walnut/contract'
+import {
+  DictTypeNameConst,
+  LOGIN_MAX_LENGTH,
+  LOGIN_MIN_LENGTH,
+  SystemPermissions,
+} from '@walnut/contract'
 import { computed } from 'vue'
 import { clearPasswordAPI, userAPI } from '@/api/system/user'
 import { resetUserLockAPI } from '@/api/system/user_lock'
@@ -374,7 +379,7 @@ const [
           path: 'status',
         },
         componentProp: {
-          dictType: 'sys_shared_status',
+          dictType: DictTypeNameConst.SYS_SHARED_STATUS,
           renderType: 'radio',
           defaultValue: true,
           componentProps: {

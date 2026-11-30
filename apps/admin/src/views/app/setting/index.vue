@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { AppSettings } from '@walnut/api-types'
-import { AppPermissions } from '@walnut/contract'
+import { AppPermissions, DictTypeNameConst } from '@walnut/contract'
 import { computed } from 'vue'
 import { appSettingAPI, refreshAppSettingsCacheAPI } from '@/api/app/setting'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -151,7 +151,7 @@ const [register, { onOpenCreateForm, onApiList, onReadAndOpenUpdateForm, onGetAc
           key: 'settingType',
           width: 120,
           extendType: 'dict',
-          dictType: 'app_setting_type',
+          dictType: DictTypeNameConst.APP_SETTING_TYPE,
           filter: true,
           useDictNameAsTitle: true,
         },
@@ -251,7 +251,7 @@ const [register, { onOpenCreateForm, onApiList, onReadAndOpenUpdateForm, onGetAc
             label: true,
           },
           componentProp: {
-            dictType: 'app_setting_type',
+            dictType: DictTypeNameConst.APP_SETTING_TYPE,
           },
         },
 

@@ -1,6 +1,7 @@
 import type { Fn } from '@walnut/types/universal'
 import type { BaseDataType, StringOrNumber } from 'easy-fns-ts'
 import type { ExtractPropTypes, PropType } from 'vue'
+import { DictBooleanValueConst } from '@walnut/contract'
 import { omit } from 'lodash-es'
 import { defineComponent, ref, watch } from 'vue'
 
@@ -42,15 +43,17 @@ export function WithValue<T>(WrappedComponent: ReturnType<typeof defineComponent
               (props.value as string).split(props.valueSeparator).map((ov) => fn(ov)))
       }
 
+      // 字典布尔值协议（`sys_shared_status` 的 seed 值是字符串 'true' / 'false'），
+      // 字面量真源在 @walnut/contract/dict —— 别在这里手抄。
       const transformBoolean = (val: any) => {
         if (props.valueType === 'string') {
-          if (val === true) return 'true'
-          if (val === false) return 'false'
+          if (val === true) return DictBooleanValueConst.TRUE
+          if (val === false) return DictBooleanValueConst.FALSE
         }
 
         if (props.valueType === 'boolean') {
-          if (val === 'true') return true
-          if (val === 'false') return false
+          if (val === DictBooleanValueConst.TRUE) return true
+          if (val === DictBooleanValueConst.FALSE) return false
           return val
         }
       }

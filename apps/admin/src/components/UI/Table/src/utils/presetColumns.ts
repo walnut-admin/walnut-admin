@@ -1,4 +1,5 @@
 import type { WTable } from '../types'
+import { DictTypeNameConst } from '@walnut/contract'
 
 export const WTablePresetOrderColumn: Pick<WTable.Column<any>, 'key' | 'width'> = {
   key: 'order',
@@ -12,7 +13,7 @@ export const WTablePresetStatusColumn: Pick<
   key: 'status',
   width: 120,
   extendType: 'dict',
-  dictType: 'sys_shared_status',
+  dictType: DictTypeNameConst.SYS_SHARED_STATUS,
   filter: true,
   filterMultiple: false,
 }

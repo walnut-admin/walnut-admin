@@ -2,7 +2,7 @@
 import type { SystemDevice, SystemLogOperate } from '@walnut/api-types'
 import type { IWalnutAdminConstAppHTTPMethods } from '@walnut/contract/http'
 import type { Recordable } from 'easy-fns-ts'
-import { SystemPermissions } from '@walnut/contract'
+import { DictTypeNameConst, SystemPermissions } from '@walnut/contract'
 import { WalnutAdminConstDecoratorLogOperateAction } from '@walnut/contract/audit'
 import { WalnutAdminConstAppHTTPMethods } from '@walnut/contract/http'
 import { computed, ref } from 'vue'
@@ -225,7 +225,7 @@ const [register, { onReadAndOpenUpdateForm, onApiList, onGetApiListParams, onGet
           key: 'actionType',
           width: 140,
           extendType: 'dict',
-          dictType: 'sys_action_type',
+          dictType: DictTypeNameConst.SYS_ACTION_TYPE,
           sorter: {
             multiple: 2,
             compare: 'default',
@@ -240,7 +240,7 @@ const [register, { onReadAndOpenUpdateForm, onApiList, onGetApiListParams, onGet
           key: 'operation',
           width: 140,
           extendType: 'dict',
-          dictType: 'sys_operate_type',
+          dictType: DictTypeNameConst.SYS_OPERATE_TYPE,
           sorter: {
             multiple: 3,
             compare: 'default',
@@ -284,7 +284,7 @@ const [register, { onReadAndOpenUpdateForm, onApiList, onGetApiListParams, onGet
             compare: 'default',
           },
           extendType: 'dict',
-          dictType: 'sys_shared_success',
+          dictType: DictTypeNameConst.SYS_SHARED_SUCCESS,
           filter: true,
           filterMultiple: false,
         },
