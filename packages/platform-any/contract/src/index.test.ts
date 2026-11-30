@@ -11,6 +11,7 @@ import { WalnutAdminConstAppCacheType } from './cache'
 import { WalnutAdminConstCookieKeys } from './cookie'
 import { AES_GCM_WIRE, AppKeyTypeConst } from './crypto-wire'
 import { DataScope } from './data-scope'
+import { DictBooleanValueConst, DictTypeNameConst } from './dict'
 import {
   AppKeyStatusConst,
   DeviceLinkConst,
@@ -173,6 +174,12 @@ describe('contract snapshots', () => {
 
   it('app cache types never change silently', () => {
     expect(WalnutAdminConstAppCacheType).toMatchSnapshot()
+  })
+
+  // C7：字典类型名与布尔值协议是 admin 的 `dictType` 消费面 + seed 值的同一份真源。
+  // 类型名改一个字母 = 列上永远取不到标签；'true'/'false' 是 wire 协议，不是 JS 布尔。
+  it('dict type names and boolean value protocol never change silently', () => {
+    expect({ DictTypeNameConst, DictBooleanValueConst }).toMatchSnapshot()
   })
 
   it('domain enum value sets never change silently', () => {

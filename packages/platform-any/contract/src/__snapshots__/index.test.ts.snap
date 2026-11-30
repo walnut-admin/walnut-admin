@@ -250,6 +250,31 @@ exports[`contract snapshots > data scope tiers never change silently 1`] = `
 }
 `;
 
+exports[`contract snapshots > dict type names and boolean value protocol never change silently 1`] = `
+{
+  "DictBooleanValueConst": {
+    "FALSE": "false",
+    "TRUE": "true",
+  },
+  "DictTypeNameConst": {
+    "APP_CACHE_TYPE": "app_cache_type",
+    "APP_SETTING_TYPE": "app_setting_type",
+    "GBT_EDU": "gbt_edu",
+    "GBT_EMPLOY": "gbt_employ",
+    "GBT_HEALTH_1": "gbt_health_1",
+    "GBT_MARRIAGE": "gbt_marriage",
+    "GBT_NATION": "gbt_nation",
+    "GBT_SEX": "gbt_sex",
+    "SYS_ACTION_TYPE": "sys_action_type",
+    "SYS_AUTH_TYPE": "sys_auth_type",
+    "SYS_OPERATE_TYPE": "sys_operate_type",
+    "SYS_SHARED_STATUS": "sys_shared_status",
+    "SYS_SHARED_SUCCESS": "sys_shared_success",
+    "SYS_TYPE": "sys_type",
+  },
+}
+`;
+
 exports[`contract snapshots > domain enum value sets never change silently 1`] = `
 {
   "AppKeyStatusConst": {
@@ -652,6 +677,8 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "DataScope",
   "DeviceLinkConst",
   "DeviceTypeConst",
+  "DictBooleanValueConst",
+  "DictTypeNameConst",
   "FilterOpValues",
   "GEO_COORDINATES_LENGTH",
   "GEO_LATITUDE_MAX",

@@ -23,6 +23,13 @@ export { AES_GCM_WIRE, AppKeyTypeConst, type AppKeyTypeConstType } from './crypt
 export { DataScope, type DataScopeKey, type DataScopeType } from './data-scope'
 
 export {
+  DictBooleanValueConst,
+  type DictBooleanValueConstType,
+  DictTypeNameConst,
+  type DictTypeNameConstType,
+} from './dict'
+
+export {
   AppKeyStatusConst,
   type AppKeyStatusConstType,
   DeviceLinkConst,
