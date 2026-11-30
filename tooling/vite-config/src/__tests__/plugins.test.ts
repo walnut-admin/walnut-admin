@@ -1,8 +1,27 @@
 import type { ViteConfigPluginsOptions } from '../types.ts'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { useBuildEnv } from '../env/use-build-env.ts'
 import { createVitePlugins } from '../plugins/index.ts'
 import { createLegacyPlugin } from '../plugins/legacy.ts'
+
+/**
+ * vite-plugin-csp-guard@4.0.1 的发布包损坏：dist 缺失其代码引用的
+ * `dist/internal/bin-trie-flags.js`，纯 Node ESM / Vitest 加载即
+ * SyntaxError（rolldown 构建不受影响）。本文件只断言「我们的开关逻辑
+ * 是否挂上插件名」，上游行为不在测试面内 —— stub 掉加载即可。
+ * 上游修复发布后可移除本 mock。
+ */
+vi.mock('vite-plugin-csp-guard', () => {
+  const csp = (options?: Record<string, unknown>) => ({ name: 'vite-plugin-csp-guard', options })
+  return { default: csp, csp }
+})
+vi.mock('@iconify/tools', () => {
+  const IconSet = class {
+    constructor(public data: unknown) {}
+  }
+  return { IconSet }
+})
+vi.mock('@iconify/utils', () => ({ getIcons: () => ({}) }))
 
 const CSP_PLUGIN = 'vite-plugin-csp-guard'
 const SENTRY_PLUGIN = 'sentry-vite-plugin'

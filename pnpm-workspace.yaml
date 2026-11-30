@@ -290,7 +290,7 @@ catalog:
   '@dotenvx/dotenvx': 2.19.0
   '@fingerprintjs/fingerprintjs': 5.3.0
   '@iconify/json': 2.2.562
-  '@iconify/tools': 5.0.14
+  '@iconify/tools': 5.0.11
   '@iconify/types': 2.0.0
   '@iconify/utils': 3.1.7
   '@iconify/vue': 5.0.5
