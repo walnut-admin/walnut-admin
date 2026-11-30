@@ -61,7 +61,7 @@
 | C4  | drift 盲区 + spec 覆盖率 + 菜单对账（G4）  | 建议 C3 后         | 否                                          | ☐                                                                                                                                              |
 | C5  | wire 枚举上收 + 可迁档小枚举（G5）         | —                  | 否（值集不变，只换真源）                    | ✅（`84f7966d` contract / `f5b461d9` server / `bccf2b6f` api-types / `3a28af17` admin）                                                        |
 | C6  | 校验常量 + field 装饰器 swagger 同步（G6） | 建议 C5 后         | 是                                          | ✅（`5464d608` contract / `d27904e5` server / `1761f012` admin）                                                                               |
-| C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                          | ☐                                                                                                                                              |
+| C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                          | ✅（`3e072a99` contract / `9d6e67b5` server / `543f920d` admin / `0e001cb8` tooling）                                                          |
 | C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                          | ☐                                                                                                                                              |
 | C9  | 拍板项评估（不默认执行）                   | C1-C8 评审         | —                                           | ☐                                                                                                                                              |
 
@@ -106,7 +106,7 @@
 17. `apps/server/libs/const/src/app/task.ts` 两个零注册 cron 名（`AUTH_STATE` / `SYS_INIT_DEVICE_ID_LIST`）删除或注明保留理由。
 18. `apps/admin/src/views/system/log/operate/schema.ts` 的 `actionType` 字典名改 `sys_action_type`（现状错用 `sys_operate_type`，与表格列不一致，见附录 A §4）。
 
-**验收（已执行，2026-11-30）**：prepush 30/30 段全绿；contract 快照一次有意 diff（transport +2）；openapi 有意 diff 实际仅 BasicMode 3 处 enum——MFA transport 常量不在任何暴露 DTO，无 openapi 影响（计划原预期两者都有，已订正）。代码级手测点逐项自查通过，其中一处归属回填：「日志页 AUTH 行中文标签」依赖 C7 的 `sys_action_type` seed 补值，**归属改判 C7**（C0 review P1 处置，取改法 B；当前 AUTH 行动作列为空白属既有状态）。两路 review 的另一处 P1（user 批量删除死按钮）按用户拍板处置：撤回 auths + 删 seed 死权限（见第 3 条订正）；其余 P2 / P3 挂账见附录 D。
+**验收（已执行，2026-11-30）**：prepush 30/30 段全绿；contract 快照一次有意 diff（transport +2）；openapi 有意 diff 实际仅 BasicMode 3 处 enum——MFA transport 常量不在任何暴露 DTO，无 openapi 影响（计划原预期两者都有，已订正）。代码级手测点逐项自查通过，其中一处归属回填：「日志页 AUTH 行中文标签」依赖 C7 的 `sys_action_type` seed 补值，**归属改判 C7**（C0 review P1 处置，取改法 B；C7 已补 seed + 中文标签：`9d6e67b5`）。两路 review 的另一处 P1（user 批量删除死按钮）按用户拍板处置：撤回 auths + 删 seed 死权限（见第 3 条订正）；其余 P2 / P3 挂账见附录 D。
 
 ### C1 请求类型生成化（G1）
 
@@ -245,13 +245,13 @@ export const PasswordPolicyConst = {
 } as const
 ```
 
-| 常量               | 值                                                                         | server 消费点                                                                  | admin 消费点                                                                               |
-| ------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| 分页上限 / 默认    | `MAX_PAGE_SIZE=9999`、`DEFAULT_PAGE_SIZE=10`、`DEFAULT_PAGE=1`             | `libs/utils/src/list-page.ts`、`libs/list/src/list.dto.ts`                     | `useTableAPIListParams.ts`、`useTableAPI.ts` 分页选项                                      |
-| 锁屏密码长度       | `6..64`                                                                    | `user_lock.dto.ts`                                                             | `tab3/device.vue`、`tab5/index.vue`（两处手抄收编）                                        |
+| 常量               | 值                                                                         | server 消费点                                                                                                                                                               | admin 消费点                                                                               |
+| ------------------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 分页上限 / 默认    | `MAX_PAGE_SIZE=9999`、`DEFAULT_PAGE_SIZE=10`、`DEFAULT_PAGE=1`             | `libs/utils/src/list-page.ts`、`libs/list/src/list.dto.ts`                                                                                                                  | `useTableAPIListParams.ts`、`useTableAPI.ts` 分页选项                                      |
+| 锁屏密码长度       | `6..64`                                                                    | `user_lock.dto.ts`                                                                                                                                                          | `tab3/device.vue`、`tab5/index.vue`（两处手抄收编）                                        |
 | 登录口令长度（D3） | `8..80`                                                                    | ~~OPAQUE 注册 / 改密入口 DTO 加 Length 校验~~ **已纠偏（见下「与清单的偏差」）**：OPAQUE start/finish 是协议消息，server 无明文字段可挂——8..80 仅在持有明文的客户端表单执行 | 管理端重置（现状已是 8/80）、个人页改密（8/32 → 8/80）、`components/Extra/Password` 默认值 |
-| TOTP 长度          | `VERIFY_CODE_LENGTH=6`、`BACKUP_CODE_MAX_LENGTH=20`                        | `totp.dto.ts`                                                                  | VerifyAuth 输入框（C0 已修 UI，本批收常量）                                                |
-| 其他可迁 limits    | role `deptIds≤200`、设备 `ipHistory≤5`、坐标范围、行政区划 depth `0..4` 等 | 各 DTO                                                                         | 暂无消费点的先入库备用                                                                     |
+| TOTP 长度          | `VERIFY_CODE_LENGTH=6`、`BACKUP_CODE_MAX_LENGTH=20`                        | `totp.dto.ts`                                                                                                                                                               | VerifyAuth 输入框（C0 已修 UI，本批收常量）                                                |
+| 其他可迁 limits    | role `deptIds≤200`、设备 `ipHistory≤5`、坐标范围、行政区划 depth `0..4` 等 | 各 DTO                                                                                                                                                                      | 暂无消费点的先入库备用                                                                     |
 
 **结构修复（本批最高杠杆项）**：`apps/server/libs/decorators/src/field/string.decorator.ts`（及 number.decorator）把 `validateOptions` 的 `minLen/maxLen/min/max/pattern` 同步写进 `swaggerOptions`（显式传入的 swaggerOptions 优先）。现状两者不通，OpenAPI 全是裸 string，这是 admin 被迫手抄约束的根因。修复后生成物自带 minLength / maxLength / minimum / maximum。
 
@@ -273,6 +273,8 @@ export const PasswordPolicyConst = {
 4. **新门禁**：seed ↔ contract parity 扩展进 `tooling/scripts/src/ci/check-seed.ts`——语义枚举型字典的 data 值集必须与 contract / server const 全等（展示型字典如 `gbt_*` 不纳管）。
 
 **验收**：4 张字典 seed 与 contract 全等；admin 操作日志 AUTH 行有中文标签、缓存页类型列无裸值；seed parity spec 绿。**风险**：seed 变更需老环境重灌（幂等 upsert 口径见数据库初始化文档）。
+
+**验收（已执行，2026-12-01）**：prepush 30/30 段全绿；openapi 零 diff（本批不碰 DTO）；`db:seed:pg` 幂等重放 10 表通过。dict type 名实扫 14 个、与计划口径一致，contract 新增 `dict.ts`（`DictTypeNameConst` + `DictBooleanValueConst`，tsdown entry / barrel / 快照三件套齐）。4 张 seed 值集与 contract 全等（auth 8 / action 10 / operate 11 / cache 5），`sys_shared_status` 的 `'true'/'false'` 一并纳入 parity；8 个新 label key 的 zh_CN / en_US 翻译进 `sys_locale`，旧值翻译保留（老库残留的旧字典行仍能显示标签）。admin 19 处非 demo `dictType`（13 个文件）改 `DictTypeNameConst`（demo 页保留字面量作示例）；cache 删除禁用集按新值重写为 `built-in` / `auth` / `system`（与 server `cache.service.clear()` 保护集同口径）；`WithValue` 改引 `DictBooleanValueConst`；dict detail 的 tagType 选项从 `SysDictDataTagTypeConst` 派生。门禁 `check-seed.ts` 的 `DICT_CONTRACT_PARITY` 覆盖 5 组（4 语义字典 + 布尔值协议），源码解析 contract、常量缺失/空集 fail loudly、双向全等，用例 +6（33 项）。**遗留**：老库按 upsert 口径不回收旧字典行（`qq` / 旧 cache 类型仍在库内，翻译保留）；A§4 的「值已一致的 3 张」（`app_setting_type` / `sys_type` / `gbt_sex`）未并入本批 parity，`gbt_sex` 还涉及字典字符串 ↔ DTO 数值的映射口径（待拍板）。
 
 ### C8 路由常量补全 + e2e 桥扩容（G8）
 
@@ -310,16 +312,16 @@ export const PasswordPolicyConst = {
 
 ### A§2 wire 枚举（C5）
 
-| 值集                                        | server 真源（示例）                                                                                               | 值                                             | 备注                                        |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------- |
-| 用户身份类型                                | `libs/identity/src/user_identity/identity.const.ts`                                                               | phoneNumber / emailAddress / idCard / password | admin 手写窄化为 2 值 → 改显式 Extract      |
-| 用户身份用途                                | 同上                                                                                                              | login / security                               |                                             |
-| OTP 通道                                    | `libs/auth/src/modules/otp/const/otp.const.ts`                                                                    | email / sms                                    | request.d.ts 手写镜像                       |
-| OPAQUE 客户端错误码                         | `opaque.dto.ts`                                                                                                   | passwordError / serverStaticKeyMismatch        | request.d.ts 手写镜像                       |
-| 安全等级 / 敏感操作类型 / 验证方式          | `libs/security/src/sensitive/sensitive.const.ts`                                                                  | 4 值 / 8 值 / 4 值                             | 40119 meta 是跨端协议；收 contract 后类型化 |
-| 登录认证类型 / 操作动作 / 操作类型          | `libs/const/src/decorator/logAuth.ts`、`logOperate.ts`                                                            | 8 值 / 10 值 / 11 值                           | 与字典 seed 三方漂移（C7 修正）             |
-| App 设置类型 / 作用域 / 缓存类型 / 日志类型 | `libs/const/src/app/setting.ts`、`cache.ts`、logger DTO                                                           | 3 / 2 / 5 / 2 值                               | 作用域值修正在 C0（D2）                     |
-| 可迁档小枚举                                | dept / post / employee 状态、dict 标签类型、性别、OAuth provider、设备关联 / 设备类型、App key 状态、风控降级原因 | 各 2-8 值                                      | 同批收编（D4）                              |
+| 值集                                        | server 真源（示例）                                                                                               | 值                                             | 备注                                          |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------- |
+| 用户身份类型                                | `libs/identity/src/user_identity/identity.const.ts`                                                               | phoneNumber / emailAddress / idCard / password | admin 手写窄化为 2 值 → 改显式 Extract        |
+| 用户身份用途                                | 同上                                                                                                              | login / security                               |                                               |
+| OTP 通道                                    | `libs/auth/src/modules/otp/const/otp.const.ts`                                                                    | email / sms                                    | request.d.ts 手写镜像                         |
+| OPAQUE 客户端错误码                         | `opaque.dto.ts`                                                                                                   | passwordError / serverStaticKeyMismatch        | request.d.ts 手写镜像                         |
+| 安全等级 / 敏感操作类型 / 验证方式          | `libs/security/src/sensitive/sensitive.const.ts`                                                                  | 4 值 / 8 值 / 4 值                             | 40119 meta 是跨端协议；收 contract 后类型化   |
+| 登录认证类型 / 操作动作 / 操作类型          | `libs/const/src/decorator/logAuth.ts`、`logOperate.ts`                                                            | 8 值 / 10 值 / 11 值                           | 与字典 seed 三方漂移（C7 已对齐：`9d6e67b5`） |
+| App 设置类型 / 作用域 / 缓存类型 / 日志类型 | `libs/const/src/app/setting.ts`、`cache.ts`、logger DTO                                                           | 3 / 2 / 5 / 2 值                               | 作用域值修正在 C0（D2）                       |
+| 可迁档小枚举                                | dept / post / employee 状态、dict 标签类型、性别、OAuth provider、设备关联 / 设备类型、App key 状态、风控降级原因 | 各 2-8 值                                      | 同批收编（D4）                                |
 
 不迁（留 server）：RT 吊销原因、风控等级 / 类型 / 因子、验证强度、运行环境、WebAuthn 第三方标准值、demo 枚举。
 
@@ -330,6 +332,8 @@ export const PasswordPolicyConst = {
 ### A§4 字典（C7）
 
 语义枚举型 4 张纳管（对齐 C5 的 audit / app 枚举）：`sys_auth_type`、`sys_action_type`、`sys_operate_type`、`app_cache_type`；值已一致的 3 张随后跟进：`app_setting_type`、`sys_type`、`gbt_sex`（注意字典值是字符串、DTO 是数值）；展示型（`sys_shared_status` / `sys_shared_success` / `gbt_*` 等）不纳管值集，但 `sys_shared_status` 的 `'true'/'false'` 值协议进 contract 常量（admin `WithValue.tsx` 在用）。
+
+C7 已执行：4 张语义字典 + 布尔值协议由 `check-seed.ts` 的 `DICT_CONTRACT_PARITY` 全等核对（`3e072a99` / `9d6e67b5` / `0e001cb8`）；「值已一致的 3 张」未并入本批，`gbt_sex` 的字符串 ↔ 数值映射口径待拍板。
 
 ### A§5 明确不迁（备忘）
 
