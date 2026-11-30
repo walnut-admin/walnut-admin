@@ -41,6 +41,10 @@ import { describe, expect, it } from 'vitest'
  *      复合装饰器盲区是同型先例）。
  *    - controller 之外的权限字符串（api-spec / e2e / seed）不在本守卫面内：seed 侧由
  *      `tooling/scripts/src/ci/check-seed.ts` 做单侧包含（`sys_menu.permission ⊆ 全集`）。
+ *    - **import 别名盲区（C4 记录）**：`import { WalnutAdminDecoratorHasPermission as HP }`
+ *      之后再 `@HP(...)` 的执行点当前**扫不到**（扫描器按装饰器原名匹配，不解析 import
+ *      别名表）。全仓目前 0 处此形态，因此风险低；一旦出现，要么改回原名，要么在扫描前
+ *      解析 import 别名表 —— 那时本守卫的覆盖面才算完整。
  *    - `permission.guard.ts` 的 visitor 白名单已直接引用 contract（`AppPermissions.SHARED.ALI.STS`），
  *      不再是裸串；它不属于装饰器实参，不参与锚定。
  *
