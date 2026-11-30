@@ -566,6 +566,14 @@ export const COMMANDS: readonly Command[] = [
     budgetMs: 5 * MINUTE,
   },
   {
+    id: 'deploy:verify-stage',
+    group: '门禁',
+    label: '部署 staging 断言（pnpm deploy --prod 产物的 ESM 面）',
+    why: '进镜像的是 pnpm deploy 复制/重装出来的 stage 目录，不是工作区里的 dist：type: module 有没有带过去、workspace 包的 ESM dist 在不在、@walnut/contract 会不会解析回 src/index.ts、入口能不能按 ESM 解析，这几件只在容器启动时才爆炸，而构建/lint/类型/单测全绿。五条断言在 stage 目录里实测（含 import.meta.resolve 与 node --check）；缺 stage 退 2（deploy 还没跑）、探针跑不起来退 3。参数是 stage 目录，缺省 build/image/server。',
+    argv: ['exec', 'node', 'apps/server/infra/scripts/verify-deploy-stage.ts'],
+    positionalArgs: '[stageDir]',
+  },
+  {
     id: 'check:bundle-budget',
     group: '门禁',
     label: '首屏载荷预算（入口闭包 + 登录页闭包 gzip、重依赖黑名单、sourcemap 残留）',

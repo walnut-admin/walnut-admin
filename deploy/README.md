@@ -202,6 +202,17 @@ docker build --build-arg NGINX_BASE=walnut-admin/nginx-brotli:local -f apps/admi
 docker build -f apps/server/Dockerfile build/image/server
 ```
 
+> **后端 stage 是 ESM 产物（P1 起）**：`apps/server/package.json` 的 `type: "module"` 由 `pnpm deploy`
+> 原样带进 stage 根（也就是镜像里的 `/app/package.json`），所以 `apps/server/Dockerfile` 的
+> `CMD ["node", "dist/apps/api/src/main.js"]` 与 compose 里 worker 的
+> `command: [node, dist/apps/worker/src/main.js]` **无需改动** —— Node 按最近的 `package.json`
+> 把 `.js` 当 ESM 解析。deploy 之后用 `pnpm walnut deploy:verify-stage <stageDir>`
+> （省略参数 = `build/image/server`）跑五条部署面断言：stage 的 package type、
+> `@walnut/contract` / `@walnut/utils` 的 ESM dist 是否随包、stage 内
+> `import.meta.resolve('@walnut/contract')` 是否落在 `dist/index.js`（不是 `src/index.ts`）、
+> 入口 `node --check`、入口没有未改写的 `@walnut-server/*` 别名。缺 stage 退 2（deploy 还没跑），
+> 探针不可执行退 3（未验证），断言不成立退 1。
+
 对照与自查（不需要真的构建，`--print` 会把解析后的 context / dockerfile 打出来）：
 
 ```bash
