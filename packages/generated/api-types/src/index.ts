@@ -15,19 +15,23 @@ import type { components } from './schema'
 export type { components, paths } from './schema'
 
 /**
- * Safe 响应别名统一加 `& { id: string }`：swagger 里 id 标成可选（同一个 DTO 类兼任
- * list 查询过滤，那里 id 可选），但 Safe 响应经 ClassSerializer **必含** id（uuid）——
- * 这是响应侧恒真的事实，同时让 `BaseAPI<T extends { id: string }>` 的泛型约束对生成
- * 类型继续成立。生成类型的 `createdAt`/`updatedAt` 是 string（ISO），与旧手写镜像的
- * Date 形态不同 —— 替换后以生成为准。
+ * 响应别名直接指向 server 的**响应面 DTO**（`*DTOResponse`），不再手写 `& { id: string }`
+ * 垫层（契约收口 C2 / D5）：server 侧对每个「Safe DTO 兼任请求派生基座」的模块派生了
+ * 响应子类，把主键 `id` 在 swagger 面标成必填 —— 响应恒有 id 这件事现在只有一处真源，
+ * `BaseAPI<T extends { id: string }>` 的泛型约束照旧成立。
+ *
+ * 无数据库主键的组装行（AppLogger / AppMonitorCache，D6）由 server 补真实稳定 id，
+ * 别名同样直连生成 schema。生成类型的 `createdAt`/`updatedAt` 是 string（ISO），与
+ * 旧手写镜像的 Date 形态不同 —— 替换后以生成为准。
  */
 
 // ---------------------------------------------------------------- system menu
 
 /**
- * server `SysMenuDTOSafe`（menu 模块 Safe DTO）的生成别名 —— admin 侧 menu 链路的 wire 真源。
+ * server `SysMenuDTOResponse`（menu 响应面 DTO：Safe 字段 + 主键 id 必填）的生成别名 ——
+ * admin 侧 menu 链路的 wire 真源。
  */
-export type SystemMenu = components['schemas']['SysMenuDTOSafe'] & { id: string }
+export type SystemMenu = components['schemas']['SysMenuDTOResponse']
 
 /**
  * server `SysMenuDTOTree`（menu 树节点：Safe 剔 pid/createdAt/updatedAt + children）的生成别名。
@@ -44,7 +48,7 @@ export type SystemMenuTreeResponse = components['schemas']['SysMenuDTOTreeRespon
 
 // ---------------------------------------------------------------- system role
 
-export type SystemRole = components['schemas']['SysRoleDTOSafe'] & { id: string }
+export type SystemRole = components['schemas']['SysRoleDTOResponse']
 
 // ---------------------------------------------------------------- system dept
 
@@ -52,7 +56,7 @@ export type SystemRole = components['schemas']['SysRoleDTOSafe'] & { id: string 
  * server `SysDeptDTOSafe`（dept 模块 Safe DTO）的生成别名 —— 部门平表行
  * （数据权限二期批 2 起 admin 的部门树选择器消费）。
  */
-export type SystemDept = components['schemas']['SysDeptDTOSafe'] & { id: string }
+export type SystemDept = components['schemas']['SysDeptDTOResponse']
 
 /**
  * `GET /system/dept/tree` 的树节点（server `SysDeptDTOTree` 自带递归 children），
@@ -62,7 +66,7 @@ export type SystemDeptTree = components['schemas']['SysDeptDTOTree']
 
 // ---------------------------------------------------------------- system user
 
-export type SystemUser = components['schemas']['SysUserDTOSafe'] & { id: string }
+export type SystemUser = components['schemas']['SysUserDTOResponse']
 
 /**
  * `GET /system/user/{id}`（以及 `/system/device/{id}/current-active-user`）响应。
@@ -99,15 +103,13 @@ export type SystemUserLockStatus = components['schemas']['SysUserLockPreferenceD
 
 // ---------------------------------------------------------------- system device
 
-export type SystemDevice = components['schemas']['SysDeviceDTOSafe'] & { id: string }
+export type SystemDevice = components['schemas']['SysDeviceDTOResponse']
 
 /**
  * `GET /system/device/{id}/history-users` 行形态（userName/nickName/id/lastActiveAt 摘要）。
  * P3-11 已补 `isArray: true`：端点响应 data 在生成 schema 里就是本类型的数组。
  */
-export type SystemDeviceHistoryUser = components['schemas']['SysDeviceDTOHistoryUsersResponse'] & {
-  id: string
-}
+export type SystemDeviceHistoryUser = components['schemas']['SysDeviceDTOHistoryUsersResponse']
 
 /**
  * `POST /system/device/initial` 响应 —— 设备注册回显的公开面（codegen 收尾批校正）：
@@ -122,23 +124,23 @@ export type SystemDeviceInitialResponse = components['schemas']['SysDeviceDTOIni
 // （零 locale 时 finished / total 在 JS 侧为 NaN，JSON 序列化为 null）；locale 的
 // process 是 0..1 小数（admin 列表 × 100 展示）。
 
-export type SystemLang = components['schemas']['SysLangDTO'] & { id: string }
+export type SystemLang = components['schemas']['SysLangDTOResponse']
 
 /**
  * 列表行是**按 key 分组**的聚合结果：`groupKey` 是分组键（= key），不是主键 id（D16②）。
- * `id` 仍按上面的 Safe 响应约定显式补上 —— swagger 的 `SysLocaleDTO.id` 是 `default: null`
- * 且不在 required 里（同一个 DTO 兼任 list 过滤面），但响应行经 ClassSerializer 必含 uuid。
+ * 响应面 DTO（`SysLocaleDTOResponse`）把 `id` 与 `groupKey` 一并标成必填 —— 两个键的
+ * 语义分别由 server 的 locale.dto 注释钉住（list 行的分组键、单行响应的 uuid）。
  */
-export type SystemLocale = components['schemas']['SysLocaleDTO'] & { id: string; groupKey: string }
+export type SystemLocale = components['schemas']['SysLocaleDTOResponse']
 
 /** `GET /system/lang/list/public` 行形态（order / lang / description 三列 raw 投影）。 */
 export type SystemLangPublicListItem = components['schemas']['SysLangDTOListPublicResponse']
 
 // ---------------------------------------------------------------- system dict
 
-export type SystemDictType = components['schemas']['SysDictTypeDTOSafe'] & { id: string }
+export type SystemDictType = components['schemas']['SysDictTypeDTOResponse']
 
-export type SystemDictData = components['schemas']['SysDictDataDTOSafe'] & { id: string }
+export type SystemDictData = components['schemas']['SysDictDataDTOResponse']
 
 /** dict type 携带 dictData 的聚合响应（`GET /system/dict/type/s`，MapDictValue）。 */
 export type SystemDictTypeWithDictData = components['schemas']['SysDictTypeDTOWithDictDataResponse']
@@ -148,36 +150,36 @@ export type SystemDictDataPopulated = components['schemas']['SysDictDataDTOPopul
 
 // ---------------------------------------------------------------- system log
 
-export type SystemLogOperate = components['schemas']['SysLogOperateDTO'] & { id: string }
+export type SystemLogOperate = components['schemas']['SysLogOperateDTOResponse']
 
 /** `GET /system/log/operate/{id}/snapshot` 响应（前后镜像对象）。 */
 export type SystemLogOperateSnapshot = components['schemas']['SysLogOperateDTOSnapshotResponse']
 
-export type SystemLogAuth = components['schemas']['SysLogAuthDTO'] & { id: string }
+export type SystemLogAuth = components['schemas']['SysLogAuthDTOResponse']
 
 // ---------------------------------------------------------------- system deleted
 
-export type SystemDeleted = components['schemas']['SysDeletedDTOSafe'] & { id: string }
+export type SystemDeleted = components['schemas']['SysDeletedDTOResponse']
 
 // ---------------------------------------------------------------- app
 
-export type AppSettings = components['schemas']['AppSettingDTOSafe'] & { id: string }
+export type AppSettings = components['schemas']['AppSettingDTOResponse']
 
 /**
- * app logger 行。注意：`AppLoggerDTO` 本身没有 id（server 从日志文件列表组装，
- * admin CRUD 用 filePath 做 rowKey）—— 这里的 `& { id: string }` 是为满足 BaseAPI
- * 泛型约束的历史虚构（与旧 IModels.AppLogger extends IModels.Base 同一档），已登记
- * DESIGN-ISSUES；server 若补真实 id 可直接摘掉。
+ * app logger 行。`id` 是 server 下发的**稳定派生标识**（= 日志文件相对路径，见
+ * `AppLoggerDTO` 注释）—— 行由日志文件列表组装、没有数据库主键，但响应恒有该键，
+ * 别名直连生成 schema，不再手写 `& { id: string }` 垫层。admin CRUD 仍用 filePath 做 rowKey。
  */
-export type AppLogger = components['schemas']['AppLoggerDTO'] & { id: string }
+export type AppLogger = components['schemas']['AppLoggerDTO']
 
 /**
- * app monitor cache 行。同 AppLogger：`AppMonitorCacheDTO` 无 id（rowKey 用 key），
- * `& { id: string }` 是约束性虚构，见 DESIGN-ISSUES。
+ * app monitor cache 行。`id` 是 server 下发的**稳定派生标识**（= Redis 全量 key，见
+ * `AppMonitorCacheDTO` 注释）；`key` 仍是展示键（admin 的 rowKey 用法不变）。
+ * 别名直连生成 schema，约束性虚构已随 D6 消掉。
  */
-export type AppMonitorCache = components['schemas']['AppMonitorCacheDTO'] & { id: string }
+export type AppMonitorCache = components['schemas']['AppMonitorCacheDTO']
 
-export type AppMonitorUser = components['schemas']['AppMonitorUserDTO'] & { id: string }
+export type AppMonitorUser = components['schemas']['AppMonitorUserDTOResponse']
 
 /** `GET /app/logger/{logType}/{fileName}?page=n` 响应（30 行/页，与 list 行不同形）。 */
 export type AppLoggerReadResponse = components['schemas']['AppLoggerReadResponseDTO']
