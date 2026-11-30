@@ -12,7 +12,6 @@ export interface AxiosConfig {
 
 export interface AxiosTransformers<T = any> {
   requestInterceptors?: (config: InternalAxiosRequestConfig) => Promise<InternalAxiosRequestConfig>
-  requestInterceptorsCatch?: (error: Error) => void
   responseInterceptors?: (res: AxiosResponse) => Promise<T | void>
   responseInterceptorsCatch?: <E = any>(error: AxiosError<E>) => void
 }
