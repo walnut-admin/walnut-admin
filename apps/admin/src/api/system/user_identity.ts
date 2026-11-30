@@ -14,6 +14,11 @@ import { getAppAxios } from '@/utils/http/instance'
  * `type` / `purpose` 是**路径参数**（server `user_identity.controller.ts` 用
  * `@Param('type')` / `@Param('purpose')` 取值，body 只剩 DTO 字段）—— 因此这里的函数签名
  * 把路径参数显式前置、body 用生成 DTO，不再把路径字段混进请求体对象。
+ *
+ * body 是**整包透传**（`data` 原样进请求体），依赖调用点传**对象字面量**：server 全局
+ * ValidationPipe 开了 `forbidNonWhitelisted: true`，body 里多一个 DTO 白名单外的键就是
+ * 40099。未来若把带额外运行时键的变量（表单模型 / store 快照等）直接传进来，会在运行时
+ * 变成 400 —— 那时请先在调用点显式挑出 DTO 字段，别放宽这里的签名。
  */
 
 /**

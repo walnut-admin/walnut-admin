@@ -25,9 +25,13 @@ export interface LoginFormModel {
  * 请求面**手写残留**容器。
  *
  * 判据沿用 `System.Deivce.Initial` 的先例（见其注释）：**请求面就是生成物本身，不再有 shim**。
- * server 有请求 DTO 的端点一律消费 `@walnut/api-types` 的 `AuthXxxRequest` /
- * `SystemXxxRequest` 语义别名（C1 契约收口），这里保留的每一条都带「为什么推导不了」的理由；
- * 新增成员前先确认两件事：server 是否真的读这个 body、生成物是否真的缺这块形状。
+ * 本容器的成员都消费 `@walnut/api-types` 的 `AuthXxxRequest` / `SystemXxxRequest` 语义别名
+ * （C1 契约收口），保留的每一条都带「为什么推导不了」的理由；新增成员前先确认两件事：
+ * server 是否真的读这个 body、生成物是否真的缺这块形状。
+ *
+ * 范围限定：这条判据只说**本容器成员**。容器之外的请求面例外（如 `/auth/mfa/verify` 的内联
+ * `{ trusted }`、`clearPasswordAPI` 手写的 `{ id }`）不在本容器/本批范围内，别据此反推它们也
+ * 该生成化。
  */
 export namespace IRequestPayload {
   export namespace Auth {
@@ -79,9 +83,10 @@ export namespace IRequestPayload {
     export namespace Deivce {
       /**
        * `POST /system/device/initial` 的请求体 —— wire 真源是 server 的 `SysDeviceDTOInitialRequest`
-       * （apps/server/libs/system/src/device/dto/device.dto.ts:211 =
-       * `RealPickType(SysDeviceDTOSafe, ['sr', 'vp', 'hardwareInfo', 'deviceInfo', 'private'])`），
-       * 生成形态见 packages/generated/api-types/src/schema.d.ts:5253。
+       * （`RealPickType(SysDeviceDTOSafe, ['sr', 'vp', 'hardwareInfo', 'deviceInfo', 'private'])`，
+       * 见 `apps/server/libs/system/src/device/dto/device.dto.ts`），生成形态在
+       * `packages/generated/api-types/src/schema.d.ts` 的 `components['schemas']` 里（按名检索，
+       * 不引行号 —— 本注释只指向判据，避免生成物重排后行号腐烂）。
        *
        * 为什么不再用 `Omit<SystemDevice, 'id' | 'deviceName'>`：SystemDevice 是**实体 / 响应**面，
        * 会凭空要求 deviceId / ip / locationInfo / locationHistory … 这些只有服务端才填的键，
