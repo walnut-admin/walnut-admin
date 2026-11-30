@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest'
  *      `Group.KEY` 常量引用（按 contract/routes.ts 解析成值）、`'x', { ...options }`
  *      （options 与路径无关，本守卫只取路径，options 原文留在 catalog 里供报告）；
  *      **options-only（`@Controller({ path: 'x' })`）与数组路径不支持**；
- *    - 方法级 `@Get/@Post/@Put/@Patch/@Delete/@Options/@Head/@All`：支持无参（path = ''）、
+ *    - 方法级 `@Get/@Post/@Put/@Patch/@Delete/@Options/@Head/@All/@Sse`：支持无参（path = ''）、
  *      单字面量、`Group.KEY` 常量引用、`'x', { ...options }`（如 `{ version }`）；
  *      数组路径 / 计算路径 / 模板串 / 拼接路径不支持 —— 这些形态**不静默跳过**，直接
  *      `expect.fail` 并提示扩展扫描器。
@@ -70,6 +70,9 @@ const HTTP_VERB_DECORATORS = [
   'Options',
   'Head',
   'All',
+  // `@Sse('sse/:fp')` 与 HTTP 谓词一样是方法级路由（OAuth 登录 token 通道）；漏扫会让
+  // 该类路由既不受覆盖断言约束、也无法锚定 `AuthRoutes.OAUTH_*_SSE` 常量。
+  'Sse',
 ] as const
 
 type HttpVerbDecorator = (typeof HTTP_VERB_DECORATORS)[number]
