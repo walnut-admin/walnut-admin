@@ -1,9 +1,12 @@
 import type {
   AuthMfaAvailableMethod,
   AuthMfaTotpBind,
+  AuthMfaTotpBindRequest,
   AuthMfaTotpGenerate,
+  AuthMfaTotpVerifyRequest,
   AuthMfaWebauthnAuthenticateOptions,
   AuthMfaWebauthnRegisterOptions,
+  AuthMfaWebauthnRegisterOptionsRequest,
   AuthTokenPayload,
 } from '@walnut/api-types'
 import type { IRequestPayload } from '../request'
@@ -33,18 +36,21 @@ export function authMfaVerifyAPI(trusted: boolean) {
 
 /**
  * @description generate totp
+ *
+ * server `POST /system/user/mfa/totp/generate` 没有 `@Body()`（totp.controller.ts:51-58：
+ * 只用 user + deviceId），旧的 `{ name }` 请求体被全局 ValidationPipe 白名单静默忽略 ——
+ * C1 起本函数不再带 data 参数，避免再写出「看起来传了、服务端收不到」的调用。
  */
-export function authMfaTotpGenerateAPI(data: IRequestPayload.Auth.MFA.Totp.Generate) {
+export function authMfaTotpGenerateAPI() {
   return getAppAxios().post<AuthMfaTotpGenerate>({
     url: SystemEndpointRoutes.USER_MFA_TOTP_GENERATE,
-    data,
   })
 }
 
 /**
  * @description verify totp
  */
-export function authMfaTotpVerifyAPI(data: IRequestPayload.Auth.MFA.Totp.Verify) {
+export function authMfaTotpVerifyAPI(data: AuthMfaTotpVerifyRequest) {
   return getAppAxios().post<AuthTokenPayload>({
     url: SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
     data,
@@ -54,7 +60,7 @@ export function authMfaTotpVerifyAPI(data: IRequestPayload.Auth.MFA.Totp.Verify)
 /**
  * @description bind totp
  */
-export function authMfaTotpBindAPI(data: IRequestPayload.Auth.MFA.Totp.Bind) {
+export function authMfaTotpBindAPI(data: AuthMfaTotpBindRequest) {
   return getAppAxios().post<AuthMfaTotpBind>({
     url: SystemEndpointRoutes.USER_MFA_TOTP_BIND,
     data,
@@ -85,9 +91,7 @@ export function authMfaTotpUpdateStatusAPI(status: boolean) {
 /**
  * @description get webauthn register options
  */
-export function authMfaWebauthnRegisterOptionsAPI(
-  data: IRequestPayload.Auth.MFA.Webauthn.RegisterOptions,
-) {
+export function authMfaWebauthnRegisterOptionsAPI(data: AuthMfaWebauthnRegisterOptionsRequest) {
   return getAppAxios().post<AuthMfaWebauthnRegisterOptions>({
     url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_REGISTER_OPTIONS,
     data,

@@ -1,5 +1,6 @@
+import type { AuthOtpVerifyRequest } from '@walnut/api-types'
 import type { Ref } from 'vue'
-import type { IRequestPayload } from '@/api/request'
+import type { IRequestPayload, LoginFormModel } from '@/api/request'
 import type { IStoreUser } from '@/store/types'
 import { enhancedAesGcmLocalStorage } from '@walnut/client/persistent/enhance/index'
 
@@ -75,7 +76,7 @@ function loadOpaque(): Promise<OpaqueModule> {
   return opaqueModulePromise
 }
 
-type RememberStorage = Ref<Partial<Omit<IRequestPayload.Auth.Password, 'rememberMe'>> | null>
+type RememberStorage = Ref<Partial<Omit<LoginFormModel, 'rememberMe'>> | null>
 
 /**
  * 「记住我」的持久化值。**占位 ref**：`hydrateUserAuthStorage()` 会把 `useAppStorageAsync`
@@ -166,7 +167,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
     setAccessToken(payload: string) {
       this.accessToken = payload
     },
-    setRemember(payload: IRequestPayload.Auth.Password | undefined) {
+    setRemember(payload: LoginFormModel | undefined) {
       this.remember = payload
     },
 
@@ -260,7 +261,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
     /**
      * @description email way to auth
      */
-    async AuthWithEmailAddress(payload: IRequestPayload.Auth.OTP.Verify) {
+    async AuthWithEmailAddress(payload: AuthOtpVerifyRequest) {
       const res = await verifyWithOTPAPI(payload)
 
       // execute core fn
@@ -270,7 +271,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
     /**
      * @description text message way to auth
      */
-    async AuthWithPhoneNumber(payload: IRequestPayload.Auth.OTP.Verify) {
+    async AuthWithPhoneNumber(payload: AuthOtpVerifyRequest) {
       const res = await verifyWithOTPAPI(payload)
 
       // execute core fn
@@ -293,7 +294,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
     /**
      * @description opaque way to auth
      */
-    async AuthWithOpaque(payload: IRequestPayload.Auth.Password) {
+    async AuthWithOpaque(payload: LoginFormModel) {
       const { userName, password } = payload
 
       try {

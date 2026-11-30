@@ -1,161 +1,81 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/browser'
 import type {
+  AuthMfaWebauthnAuthenticateVerifyRequest,
+  AuthMfaWebauthnRegisterVerifyRequest,
   components,
-  SystemDeleted,
-  SystemUser,
-  SystemUserIdentityPurpose,
-  SystemUserIdentityType,
 } from '@walnut/api-types'
 
-export namespace IRequestPayload {
-  export namespace App {}
+/**
+ * 客户端**登录表单模型** —— 不是 wire 类型，因此不在 `IRequestPayload` 里。
+ *
+ * OPAQUE 链路里明文 `password` 只用于本地派生 `startLoginRequest` / `finishLoginRequest`：
+ * server 永远收不到它（`AuthOpaqueStartSignInDTO` 只有 `userName` + `start`，
+ * `AuthOpaqueFinishSignInDTO` 只有 `userName` + `finish`）。早先放在
+ * `IRequestPayload.Auth.Password` 里会让人误以为服务端有 password 入参 —— 移到顶层并改名。
+ *
+ * `rememberMe` 是纯前端「记住我」开关，不参与任何请求。
+ */
+export interface LoginFormModel {
+  userName: string
+  password: string
+  rememberMe?: boolean
+}
 
+/**
+ * 请求面**手写残留**容器。
+ *
+ * 判据沿用 `System.Deivce.Initial` 的先例（见其注释）：**请求面就是生成物本身，不再有 shim**。
+ * server 有请求 DTO 的端点一律消费 `@walnut/api-types` 的 `AuthXxxRequest` /
+ * `SystemXxxRequest` 语义别名（C1 契约收口），这里保留的每一条都带「为什么推导不了」的理由；
+ * 新增成员前先确认两件事：server 是否真的读这个 body、生成物是否真的缺这块形状。
+ */
+export namespace IRequestPayload {
   export namespace Auth {
     export namespace MFA {
-      export namespace Totp {
-        export interface Generate {
-          name: string
-        }
-
-        export interface Bind {
-          name: string
-          code: string
-          tempTotpId: string
-        }
-
-        export interface Verify {
-          trusted: boolean
-          code: string
-        }
-      }
-
       export namespace Webauthn {
-        export interface RegisterOptions {
-          name: string
-        }
-
-        export interface RegisterVerify {
-          name: string
+        /**
+         * **三方类型交集**（保留理由）：生成 schema 的 `response` 是 `{ [key: string]: unknown }`
+         * ——server DTO 只做 `@WalnutAdminDecoratorFieldObject(Object, { any: true })` 把整个
+         * WebAuthn 响应当不透明对象收下，不复制它的字段表（那是 W3C / @simplewebauthn 的
+         * 外部协议，不该在 server DTO 里再写第三份）。而浏览器 `startRegistration()` 的产出是
+         * `@simplewebauthn/browser` 的 `RegistrationResponseJSON`，比 wire 松类型精确得多。
+         *
+         * 形态是「生成物去掉松 `response`」∩「三方精确 response」：`name` 等 wire 字段来自
+         * 生成物，`response` 来自三方包 —— 调用点因此能直接把 `startRegistration` 的返回值
+         * 塞进来，也能被 `satisfies` 机械检查。
+         *
+         * 为什么用 `Omit` 而不是裸 `A & { response: B }`：三方类型是 interface，TS 的
+         * interface 没有隐式 index signature，`B` 不满足生成物的 `{ [key: string]: unknown }`
+         * ⇒ 裸交集会让「B 的实例」不可赋值，只能靠 `as` 硬塞（本批禁止新增断言）。`Omit`
+         * 明确表达同一件事：wire 键集取自生成物、`response` 取自三方包。
+         */
+        export type RegisterVerify = Omit<AuthMfaWebauthnRegisterVerifyRequest, 'response'> & {
           response: RegistrationResponseJSON
         }
 
-        export interface AuthenticateVerify {
-          trusted: boolean
+        /** 同 RegisterVerify：`response` 收窄为 `AuthenticationResponseJSON`。 */
+        export type AuthenticateVerify = Omit<
+          AuthMfaWebauthnAuthenticateVerifyRequest,
+          'response'
+        > & {
           response: AuthenticationResponseJSON
         }
       }
     }
-    export interface KickOutAllDevices {
-      type: string
-    }
 
-    export interface KickOutAllDevicesForAdmin extends KickOutAllDevices {
-      // 目标用户主键（PG uuid，对齐 Safe DTO 的 id 契约）
-      id: string
-    }
-
-    export namespace OTP {
-      interface Base {
-        type: 'sms' | 'email'
-      }
-      export interface Send extends Base {
-        identifier: string
-      }
-
-      export interface Verify extends Send {
-        // server `OtpVerifyDTO` 与生成物均为 string（纯数字内容由 UI / 服务端校验），
-        // 原先写 number 与两处真源都错位。
-        verifyCode: string
-      }
-    }
-
-    export interface Password {
-      userName: string
-      password: string
-      rememberMe?: boolean
-    }
-
+    /**
+     * Google FedCM 登录（保留理由）：body 由 passport strategy 经 `usernameField` 消费，
+     * server 的 controller **没有** `@Body()`、也没有请求 DTO 参与校验（原
+     * `libs/auth/src/modules/google/google.dto.ts` 是死 DTO，C1 已删）—— wire 形状没有
+     * server 真源可生成，只能手写。改字段前先改 `google.strategy.ts` 的读取键。
+     */
     export interface Google {
       credential: string
       select_by: string
     }
-
-    export namespace Opaque {
-      export namespace Admin {
-        // 管理端按 user 主键（uuid）定位，对齐 server AuthOpaqueAdminUserIdDTO（B7a）
-        export interface UpdatePasswordStart extends Opaque.Register.Start {
-          id: string
-        }
-
-        export interface UpdatePasswordFinish extends Opaque.Register.Finish {
-          id: string
-        }
-
-        export interface ResetPasswordStart extends Opaque.Register.Start {
-          id: string
-        }
-
-        export interface ResetPasswordFinish extends Opaque.Register.Finish {
-          id: string
-        }
-      }
-      export namespace Login {
-        export interface Start extends Pick<SystemUser, 'userName'>, Opaque.Register.Start {}
-
-        export interface Finish extends Pick<SystemUser, 'userName'>, Opaque.Register.Finish {}
-
-        export interface ClientError extends Pick<SystemUser, 'userName'> {
-          clientError: 'passwordError' | 'serverStaticKeyMismatch'
-        }
-      }
-
-      export namespace Register {
-        export interface Start {
-          start: string
-        }
-
-        export interface Finish {
-          finish: string
-        }
-      }
-    }
   }
 
-  export namespace Security {}
-
-  export namespace Shared {}
-
   export namespace System {
-    export namespace UserIdentity {
-      export interface Status {
-        type: SystemUserIdentityType
-        purpose: SystemUserIdentityPurpose
-        status: boolean
-      }
-      export interface Verify {
-        type: SystemUserIdentityType
-        purpose: SystemUserIdentityPurpose
-        verifyCode: string
-      }
-      export interface Check {
-        type: SystemUserIdentityType
-        purpose: SystemUserIdentityPurpose
-        identifier: string
-      }
-
-      export interface Bind {
-        type: SystemUserIdentityType
-        purpose: SystemUserIdentityPurpose
-        identifier: string
-        verifyCode: string
-        setAsSecurity: boolean
-      }
-    }
-    export namespace Deleted {
-      // B9 起 sys_deleted 迁 PG：主键响应契约 `_id` → `id`（uuid）
-      export type Recover = Pick<SystemDeleted, 'id' | 'deletedId'>
-    }
-
     export namespace Deivce {
       /**
        * `POST /system/device/initial` 的请求体 —— wire 真源是 server 的 `SysDeviceDTOInitialRequest`
@@ -179,26 +99,6 @@ export namespace IRequestPayload {
        * openapi.json 一一对应，调用点不必再靠断言遮掩。
        */
       export type Initial = components['schemas']['SysDeviceDTOInitialRequest']
-    }
-
-    export namespace UserDevice {
-      export interface UpdateName {
-        deviceId: string
-        deviceName: string
-      }
-
-      export interface ForceQuit {
-        deviceId: string
-      }
-
-      export interface Lock {
-        deviceId: string
-      }
-
-      export interface Unlock {
-        deviceId: string
-        lockPwdHash?: string
-      }
     }
   }
 }

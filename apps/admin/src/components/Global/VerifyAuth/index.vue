@@ -153,9 +153,8 @@ async function onVerifyCode(code: string) {
       })
     } else if (mode === 'bind' && (method.type === 'sms' || method.type === 'email')) {
       // Bind mode: bind then verify
-      await bindUserIdentityAPI({
-        type: method.type === 'sms' ? 'phoneNumber' : 'emailAddress',
-        purpose,
+      // `type` / `purpose` 是路径参数，与 body 分开传（server 从 @Param 取）
+      await bindUserIdentityAPI(method.type === 'sms' ? 'phoneNumber' : 'emailAddress', purpose, {
         identifier: identityInputRef.value?.getIdentifier() as string,
         setAsSecurity: false,
         verifyCode: code,
@@ -167,9 +166,7 @@ async function onVerifyCode(code: string) {
       })
     } else if (method.type === 'sms' || method.type === 'email') {
       // Verify mode: just verify
-      await verifyUserIdentityAPI({
-        type: method.type === 'sms' ? 'phoneNumber' : 'emailAddress',
-        purpose,
+      await verifyUserIdentityAPI(method.type === 'sms' ? 'phoneNumber' : 'emailAddress', purpose, {
         verifyCode: code,
       })
       compStoreVerifyAuth.onVerifiedVerifyAuthModal({
@@ -271,11 +268,11 @@ async function onCheckInput() {
     identityInputRef.value.restoreValidation()
     loading.value = true
     try {
-      await checkUserIdentityAPI({
-        type: getIsSms.value ? 'phoneNumber' : 'emailAddress',
-        purpose: localOptions.value.purpose,
-        identifier: identityInputRef.value.getIdentifier()!,
-      })
+      await checkUserIdentityAPI(
+        getIsSms.value ? 'phoneNumber' : 'emailAddress',
+        localOptions.value.purpose,
+        { identifier: identityInputRef.value.getIdentifier()! },
+      )
       currentStep.value = 'verify'
     } finally {
       loading.value = false

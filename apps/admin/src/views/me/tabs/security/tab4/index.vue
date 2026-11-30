@@ -128,9 +128,7 @@ async function onDropdownSelect(key: number, type: SystemUserIdentityType) {
   if (key === 0) {
     const { confirmed } = await useAppConfirm(t('app.base.confirm'), { maskClosable: false })
     if (confirmed) {
-      await updateUserIdentityStatusAPI({
-        type,
-        purpose: 'security',
+      await updateUserIdentityStatusAPI(type, 'security', {
         status: !status.value[type]?.status,
       })
       useAppMsgSuccess()

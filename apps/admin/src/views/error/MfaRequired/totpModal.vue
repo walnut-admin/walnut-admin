@@ -45,9 +45,8 @@ const canVerify = computed(() => verifyCode.value.length === 6)
 async function onBind() {
   try {
     loading.value = true
-    const res = await authMfaTotpGenerateAPI({
-      name: appStoreFingerprint.getDeviceNameFromFingerprint,
-    })
+    // 该端点没有 @Body()：请求体里的 name 会被服务端白名单静默丢弃（C1 起不再传）
+    const res = await authMfaTotpGenerateAPI()
     totpData.value = res
     currentStep.value = 1
     show.value = true

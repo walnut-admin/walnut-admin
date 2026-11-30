@@ -292,7 +292,7 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
             textProp: () => t('app.base.lockDevice'),
           },
           async onPresetClick(rowData) {
-            await lockUserDeviceAPI({ deviceId: rowData.deviceId! })
+            await lockUserDeviceAPI(rowData.deviceId!)
             useAppMsgSuccess()
             const timeId = setTimeout(async () => {
               await onApiList()
@@ -334,7 +334,7 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
             textProp: () => t('app.monitor.user.forceLogout'),
           },
           async onPresetClick(rowData) {
-            await forceQuitUserDeviceAPI({ deviceId: rowData.deviceId! })
+            await forceQuitUserDeviceAPI(rowData.deviceId!)
             useAppMsgSuccess()
             const timeId = setTimeout(async () => {
               await onApiList()
@@ -349,7 +349,7 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
 })
 
 async function doUnlockDevice(deviceId: string, lockPwdHash: string) {
-  await unlockUserDeviceAPI({ deviceId, lockPwdHash })
+  await unlockUserDeviceAPI(deviceId, { lockPwdHash })
   useAppMsgSuccess()
   const timeId = setTimeout(async () => {
     await onApiList()
@@ -359,8 +359,7 @@ async function doUnlockDevice(deviceId: string, lockPwdHash: string) {
 
 async function onUpdateDeviceNameYes(_: any, done: () => void) {
   try {
-    await updateUserDeviceNameAPI({
-      deviceId: updateDeviceNameData.value.deviceId,
+    await updateUserDeviceNameAPI(updateDeviceNameData.value.deviceId, {
       deviceName: updateDeviceNameData.value.deviceName,
     })
     useAppMsgSuccess()

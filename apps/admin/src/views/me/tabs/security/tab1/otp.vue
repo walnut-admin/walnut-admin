@@ -98,15 +98,11 @@ const [registerVerify, { onOpen: onOpenVerifyModal, onClose: onCloseVerifyModal 
 
 async function onVerify() {
   if (actionType.value === 'verify') {
-    await verifyUserIdentityAPI({
-      type: type.value!,
-      purpose,
+    await verifyUserIdentityAPI(type.value!, purpose, {
       verifyCode: formDataVerify.value.verifyCode!.join(''),
     })
   } else {
-    await bindUserIdentityAPI({
-      type: type.value!,
-      purpose,
+    await bindUserIdentityAPI(type.value!, purpose, {
       identifier:
         type.value === 'phoneNumber'
           ? formDataPhone.value.identifier!
@@ -138,9 +134,7 @@ const [registerPhone, { onOpen: onOpenPhoneModal, onClose: onClosePhoneModal }] 
     title: computed(() => t('security.phone.modalTitle')),
     onYes: async (_, done) => {
       try {
-        await checkUserIdentityAPI({
-          type: 'phoneNumber',
-          purpose,
+        await checkUserIdentityAPI('phoneNumber', purpose, {
           identifier: formDataPhone.value.identifier!,
         })
         onClosePhoneModal()
@@ -227,9 +221,7 @@ const [registerEmail, { onOpen: onOpenEmailModal, onClose: onCloseEmailModal }] 
     title: computed(() => t('security.email.modalTitle')),
     onYes: async (_, done) => {
       try {
-        await checkUserIdentityAPI({
-          type: 'emailAddress',
-          purpose,
+        await checkUserIdentityAPI('emailAddress', purpose, {
           identifier: formDataEmail.value.identifier!,
         })
         onCloseEmailModal()
