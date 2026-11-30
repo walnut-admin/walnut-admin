@@ -43,6 +43,7 @@ import {
 } from '@walnut-server/guards'
 import { SysLogAuthSharedService } from '@walnut-server/system'
 import { AuthRoutes, MePermissions } from '@walnut/contract'
+import { OpaqueClientError } from '@walnut/contract/identity'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import {
   AuthOpaqueClientErrorDTO,
@@ -132,7 +133,7 @@ export class AuthOpaqueUserController {
     })
 
     // Extra warning for potential MITM attack
-    if (dto.clientError === 'serverStaticKeyMismatch') {
+    if (dto.clientError === OpaqueClientError.SERVER_STATIC_KEY_MISMATCH) {
       this.logger.warn(`Possible MITM attack detected for user: ${dto.userName}, IP: ${req.realIp}`)
     }
 

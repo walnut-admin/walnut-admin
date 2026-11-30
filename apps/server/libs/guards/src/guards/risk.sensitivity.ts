@@ -1,3 +1,4 @@
+import type { IWalnutAdminConstAppHTTPMethods } from '@walnut/contract/http'
 import { AuthRoutes, SecurityRoutes } from '@walnut/contract'
 
 /**
@@ -48,8 +49,11 @@ export type WalnutAdminRiskSensitivity = 'fail-close' | 'fail-open'
 export type { IWalnutAdminConstRiskDegradedReason as WalnutAdminRiskDegradedReason } from '@walnut/contract/security'
 
 export interface IWalnutAdminRiskRouteSensitivity {
-  /** HTTP 谓词（大写）。Nest 的 `@Sse` 是 GET 语义的长连接，按 GET 登记 */
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  /**
+   * HTTP 谓词（大写）。Nest 的 `@Sse` 是 GET 语义的长连接，按 GET 登记。
+   * 显式取 contract 方法集的业务子集：OPTIONS / HEAD 不登记端点敏感度。
+   */
+  method: Extract<IWalnutAdminConstAppHTTPMethods, 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'>
   /** openapi.json 形态的路径（无全局前缀；`:name` 为路径参数段） */
   path: string
   sensitivity: WalnutAdminRiskSensitivity

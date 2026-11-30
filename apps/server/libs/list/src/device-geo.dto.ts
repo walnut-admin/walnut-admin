@@ -1,4 +1,3 @@
-import type { IDeviceTypeConst } from '@walnut/contract/domain'
 /**
  * 设备定位相关 DTO（设备类型 / 经纬度 / 屏幕尺寸 / UA / 硬件 / IP 归属地）。
  *
@@ -6,6 +5,7 @@ import type { IDeviceTypeConst } from '@walnut/contract/domain'
  * 容易误以为属于列表共享契约），本批只改文件名与引用路径，类名保持不变（类名属于
  * API 面）。
  */
+import type { IDeviceTypeConst } from '@walnut/contract/domain'
 import {
   WalnutAdminDecoratorFieldDate,
   WalnutAdminDecoratorFieldEnum,

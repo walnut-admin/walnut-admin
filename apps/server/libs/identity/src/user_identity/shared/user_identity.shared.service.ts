@@ -7,6 +7,7 @@ import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.e
 import type { IIdentityOtpService } from '../../identity.ports'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { maskIdentityValue } from '@walnut-server/utils/mask'
+import { OtpType } from '@walnut/contract/identity'
 import isNil from 'lodash/isNil.js'
 import { IOtpType, WALNUT_ADMIN_IDENTITY_OTP_SERVICE } from '../../identity.ports'
 
@@ -14,6 +15,7 @@ import { SysUserIdentityStatusResponseDTO } from '../dto/user_identity.dto'
 import {
   IWalnutAdminConstSysUserIdentityPurpose,
   IWalnutAdminConstSysUserIdentityType,
+  WalnutAdminConstSysUserIdentityType,
 } from '../identity.const'
 import { SysUserIdentityRepositoryService } from '../repo/user_identity.repo.service'
 
@@ -86,7 +88,7 @@ export class SysUserIdentitySharedService {
       const { type, purpose: identityPurpose, maskedValue, verified, createdAt, status } = identity
 
       // Password has no purpose distinction
-      if (type === 'password') {
+      if (type === WalnutAdminConstSysUserIdentityType.PASSWORD) {
         result.password = {
           set: true,
           lastChanged: createdAt,
@@ -95,7 +97,11 @@ export class SysUserIdentitySharedService {
       }
 
       // Only include identities matching the requested purpose
-      if ((type === 'phoneNumber' || type === 'emailAddress') && identityPurpose === purpose) {
+      if (
+        (type === WalnutAdminConstSysUserIdentityType.PHONE_NUMBER ||
+          type === WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS) &&
+        identityPurpose === purpose
+      ) {
         result[type] = {
           bound: true,
           maskedValue,
@@ -291,7 +297,7 @@ export class SysUserIdentitySharedService {
 
   // Get OTP type from identity type
   getOtpType(type: IWalnutAdminConstSysUserIdentityType): IOtpType {
-    return type === 'phoneNumber' ? 'sms' : 'email'
+    return type === WalnutAdminConstSysUserIdentityType.PHONE_NUMBER ? OtpType.SMS : OtpType.EMAIL
   }
 
   // Verify OTP code, throws if invalid
