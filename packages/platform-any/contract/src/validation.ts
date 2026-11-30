@@ -52,7 +52,10 @@ export const LOCK_PASSWORD_MIN_LENGTH = 6
 /** 锁屏密码长度上限（同上） */
 export const LOCK_PASSWORD_MAX_LENGTH = 64
 
-/** TOTP 动态码长度 —— 绑定与校验端点都要求严格 6 位数字 */
+/**
+ * TOTP 动态码长度：**绑定端点**严格 6 位（minLen = maxLen）；
+ * **验证端点**下限 6、上限 `BACKUP_CODE_MAX_LENGTH`（兼容 `XXXX-XXXX-XXXX` 备用码）。
+ */
 export const VERIFY_CODE_LENGTH = 6
 
 /**
@@ -86,6 +89,7 @@ export const GEO_COORDINATES_LENGTH = 2
 
 /**
  * 行政区划层级值集：0 省 / 1 市 / 2 区县 / 3 街道 / 4 村居。
- * server `SharedAreaDTO.depth` 的 `onlyIn` 值集（`AREA_DEPTH_MIN..AREA_DEPTH_MAX` 的离散形态）。
+ * server `SharedAreaDTO.depth` 的 `onlyIn` 值集 —— 这个数组就是完整真源，
+ * 新增层级只改这里（不另设 MIN/MAX 常量再派生）。
  */
 export const AREA_DEPTH_VALUES = [0, 1, 2, 3, 4] as const
