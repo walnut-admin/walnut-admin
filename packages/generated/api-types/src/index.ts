@@ -77,10 +77,21 @@ export type SystemUserReadResponse = SystemUser
 
 /**
  * user identity 的类型/用途 —— admin 只暴露 phoneNumber / emailAddress 两条路径
- * （生成 SysUserIdentityDTO.type 还含 idCard/password，是 server 实体全集，非 admin UI 面）。
+ * （生成 `SysUserIdentityListItemDTO.type` 还含 idCard/password，是 server 实体全集，
+ * 非 admin UI 面）。
+ *
+ * C5：窄化改为**显式派生**而不是手写镜像 ——
+ * - `type` 用 `Extract<生成物, 'phoneNumber' | 'emailAddress'>`：server 增删 wire 值集
+ *   时这里立即跟着变（值被删 → 联合变窄 / 变 never，编译可见），admin 的 UI 面值
+ *   （两条路径）由本别名自己声明，不是第二份 wire 真源；
+ * - `purpose` 全集就是 2 值，直接从生成物派生，不再手写联合。
  */
-export type SystemUserIdentityType = 'phoneNumber' | 'emailAddress'
-export type SystemUserIdentityPurpose = 'login' | 'security'
+export type SystemUserIdentityType = Extract<
+  components['schemas']['SysUserIdentityListItemDTO']['type'],
+  'phoneNumber' | 'emailAddress'
+>
+export type SystemUserIdentityPurpose =
+  components['schemas']['SysUserIdentityListItemDTO']['purpose']
 
 /** `POST /system/user/identity/list` 行形态（wire 安全字段子集：value/valueHash 密文面永不出接口），admin 暂无直连消费，铺齐备用。 */
 export type SystemUserIdentity = components['schemas']['SysUserIdentityListItemDTO']
@@ -313,7 +324,8 @@ export type AuthOpaqueFinishSignInRequest = components['schemas']['AuthOpaqueFin
 
 /**
  * 客户端错误上报（passwordError / serverStaticKeyMismatch）。
- * 联合值目前直接由生成 schema 携带；C5 把值集上收 contract 后，这里改为从 contract 派生。
+ * 值集真源在 `@walnut/contract/identity` 的 `OpaqueClientError`（C5 已上收）；
+ * 本别名保持生成物形态，两侧值集逐字一致（contract 快照 + openapi 零 diff 双闸）。
  */
 export type AuthOpaqueClientErrorRequest = components['schemas']['AuthOpaqueClientErrorDTO']
 
