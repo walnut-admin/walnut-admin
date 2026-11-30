@@ -15022,5 +15022,133 @@
     "value": "解锁该设备",
     "created_at": "2026-11-27T00:00:00.000Z",
     "updated_at": "2026-11-27T00:00:00.000Z"
+  },
+  {
+    "id": "93a11a18-2516-4b4b-998a-196bd35a9d7e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.sys_auth_type.otp",
+    "value": "OTP认证",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "9ca28627-a023-43ea-8fc9-604abae1a257",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.sys_auth_type.otp",
+    "value": "OTP Auth",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "7c0c8800-23e4-46e9-b636-645fb45fef7b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.sys_auth_type.other.google_fed_cm",
+    "value": "Google认证（FedCM）",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "fc1c9b55-4208-470a-8ee7-e954b0440968",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.sys_auth_type.other.google_fed_cm",
+    "value": "Google OAuth (FedCM)",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "db316a3b-5892-4340-97ae-595a186aca11",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.sys_operate_action.auth",
+    "value": "认证",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "685c1c90-8788-4e13-8674-e5b1d57ba4c3",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.sys_operate_action.auth",
+    "value": "Auth",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "b0b733cf-acc0-4ed6-a174-e7d894f3b943",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.sys_operate_type.opaque_change_password",
+    "value": "OPAQUE 修改密码",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "ba14f8a5-c4e8-4bbf-a87b-06dfce12c66f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.sys_operate_type.opaque_change_password",
+    "value": "OPAQUE Change Password",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "23048e25-7c82-430c-9520-302a32a602c1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.sys_operate_type.user_lock_reset",
+    "value": "重置锁屏",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "6af4d852-26de-42c6-9a3e-667a81d8955d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.sys_operate_type.user_lock_reset",
+    "value": "Reset Screen Lock",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "ae8efc7e-71be-4060-89da-fba0df22e252",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.app_cache_type.auth",
+    "value": "认证缓存",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "e6f6ad6a-2195-4d15-812a-00c0a3f37796",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.app_cache_type.auth",
+    "value": "Auth Cache",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "c37695fe-a018-4c39-9a91-8ca9eb3b8d47",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.app_cache_type.shared",
+    "value": "共享缓存",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "81553f8b-ef83-41f3-8604-03f73a019b43",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.app_cache_type.shared",
+    "value": "Shared Cache",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "0af35544-1d34-47d4-a7b3-33cb4cb4b963",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.app_cache_type.system",
+    "value": "系统缓存",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "6bdfe8e6-a279-451c-aed0-a28526df589d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.app_cache_type.system",
+    "value": "System Cache",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
   }
 ]
