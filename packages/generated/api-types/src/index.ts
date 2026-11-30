@@ -53,7 +53,7 @@ export type SystemRole = components['schemas']['SysRoleDTOResponse']
 // ---------------------------------------------------------------- system dept
 
 /**
- * server `SysDeptDTOSafe`（dept 模块 Safe DTO）的生成别名 —— 部门平表行
+ * server `SysDeptDTOResponse`（dept 响应面 DTO）的生成别名 —— 部门平表行
  * （数据权限二期批 2 起 admin 的部门树选择器消费）。
  */
 export type SystemDept = components['schemas']['SysDeptDTOResponse']
@@ -70,7 +70,8 @@ export type SystemUser = components['schemas']['SysUserDTOResponse']
 
 /**
  * `GET /system/user/{id}`（以及 `/system/device/{id}/current-active-user`）响应。
- * 生成形态与 SysUserDTOSafe 完全一致（server 就是同一 DTO 类两种装饰），复用 SystemUser。
+ * 生成形态与 `SysUserDTOResponse` 一致（server 的 `SysUserDTOReadResponse` 就是它的
+ * 响应子类），复用 SystemUser。
  */
 export type SystemUserReadResponse = SystemUser
 
