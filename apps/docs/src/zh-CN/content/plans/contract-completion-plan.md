@@ -1,0 +1,340 @@
+# 前后端契约收口计划
+
+> **定位**：把[前后端契约方案评估](/content/industry-research/frontend-backend-contract-assessment)判定的残差与 2026-11-30 三路盘点（server 侧语义值穷举 / admin 侧手写镜像反查 / OSS 共享包分类）的结论落成可执行批次。评估篇负责「为什么」，本篇负责「怎么做、怎么验」。
+> **读者**：评审与执行批次的仓库所有者与 agent。各批独立可交付，按序号推进但允许并行（openapi 有意 diff 的批次除外，见 §3 串行约束）。
+> **权威边界**：批次拆解、验收标准与已拍板决策以本篇为真源；路线判定以评估篇为真源；[ADR 0016](/content/adr/0016-validation-strategy) / [ADR 0023](/content/adr/0023-contract-uplift-and-route-parity-gates) 的决策不因本篇改变 —— 本篇是 0023 模式的延续收尾。盘点证据（file:line 级）以附录为准，与代码冲突时以代码为准并回改本篇。
+> **状态**：**v2（2026-11-30 评审后扩写），未开工**。批次表随推进更新勾选。
+
+## 0. 已拍板决策（2026-11-30 评审）
+
+| #   | 决策项    | 结论                                                                                                                                  | 落点              |
+| --- | --------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| D1  | 收束范围  | 四组全收：权限码 + seed parity、wire 枚举包、校验常量 + OpenAPI 结构修复、字典对齐                                                    | C3 / C5 / C6 / C7 |
+| D2  | BasicMode | 统一到 `scope`（运行时现状；改 server 类型声明，seed 与 admin 不动，零数据迁移）                                                      | C0                |
+| D3  | 登录口令  | **8..80**，仅长度进 contract；复杂度只作前端 UX 提示（`checkStrStrong` 保留不强制），不做服务端校验                                   | C6                |
+| D4  | 顺带收编  | 可迁档小枚举、路由常量补全、e2e 桥扩容 + 常量收编三项纳入                                                                             | C5 / C8           |
+| D5  | C2 方案   | 方案 A：server 拆响应面 DTO（id 必填），alias 层垫层全删                                                                              | C2                |
+| D6  | 无 id 行  | AppLogger / AppMonitorCache 由 server 补真实 id，BaseAPI 约束不变；C2 验收 = 垫层清零                                                 | C2                |
+| D7  | 不纳入    | 加密信封 tag/字段 contract 化、生成物替换扩大（SettingBackend / user_preference wire / updateProfile 等）—— 记入附录 D 候选，不排批次 | 附录 D            |
+
+## 1. 目标与非目标
+
+**目标**（G0-G8）：
+
+| 编号 | 目标                                                                                          | 主要证据（附录） |
+| ---- | --------------------------------------------------------------------------------------------- | ---------------- |
+| G0   | P0 缺陷修复：今天就坏 / 静默失效的漂移清零                                                    | 附录 B           |
+| G1   | 请求类型生成化：`apps/admin/src/api/request.d.ts` 手写面收敛到带理由残留                      | 附录 C §1        |
+| G2   | shim 源头修复：`packages/generated/api-types/src/index.ts` 垫层清零（方案 A + 无 id 行补 id） | 附录 C §1        |
+| G3   | 权限码上收 contract + 双 parity 门禁（controller ↔ contract、seed ⊆ 全集）                    | 附录 A §1 / C §3 |
+| G4   | route parity 盲区收口 + spec 路由覆盖率 + 菜单 name/component 对账                            | 附录 C §4        |
+| G5   | wire 枚举上收（应迁 9 组 + 可迁档小枚举）+ admin 手写窄化改显式派生                           | 附录 A §2        |
+| G6   | 校验约束常量上收 + field 装饰器 min/max/pattern 同步进 OpenAPI（结构修复）                    | 附录 A §3        |
+| G7   | 字典对齐：dict type 名进 contract、4 张漂移 seed 修正、seed ↔ contract parity                 | 附录 A §4        |
+| G8   | 路由常量补全（15 处 BaseAPI 前缀 + 方法级端点）+ e2e 桥扩容与常量收编                         | 附录 C §2 / §7   |
+
+**非目标**（判定依据见评估篇；本次评审排除项见 D7 与附录 D）：
+
+- 不迁移 Zod / Standard Schema（ADR 0016 触发条件未满足）。
+- 不引入 tRPC / ts-rest / oRPC，不引入 hey-api / orval / kubb 生成 client（评估篇 §4.5）。
+- 不给 `@walnut/http` 加任何 workspace 依赖。
+- 不动 contract 的「语义轨 vs wire 轨」分工与 `openapi:check` 零 diff 门禁本身。
+- 不做登录口令复杂度的服务端校验（D3：OPAQUE 架构下服务端只见派生参数，强校验无意义）。
+- 不迁 env 派生值（ADR 0003）：API 前缀 / 版本、cookie `__Secure-` 前缀逻辑、token 有效期、cron / 队列名等（盘点已逐项标「不该迁」，见附录 A §5）。
+
+## 2. 每批验收基线
+
+机械验收，全绿才准提交：`pnpm lint` / `pnpm types:check` / `pnpm test` / `pnpm prepush`（已含 contract 快照、entries drift、route parity、openapi 零 diff、docs-refs、adr、doc-ts）+ 该批新增门禁通过 + 该批「手测点」。
+
+**openapi 有意 diff 的串行约束**：C0（BasicMode / MFA transport）、C2（响应 DTO）、C6（min/max 进 OpenAPI）都会改 `apps/server/openapi.json`。这三个批次之间**串行推进**（每批单独 PR、diff 逐条审、重跑 `pnpm openapi:generate`），与其他批次并行不受限。
+
+**提交口径**：scope 用真实包名（`feat(admin)` / `feat(server)` / `feat(contract)` / `feat(e2e)` 等）；C0 / C2 / C6 的 openapi 变更各自单独成批，不与其他职责混提交。
+
+## 3. 批次总览
+
+| 批  | 内容                                       | 前置               | openapi 有意 diff                  | 状态 |
+| --- | ------------------------------------------ | ------------------ | ---------------------------------- | ---- |
+| C0  | P0 缺陷修复与死物清理（G0）                | —                  | 是（BasicMode / MFA transport）    | ☐    |
+| C1  | 请求类型生成化（G1）                       | —                  | 可能（server 补 Google body 文档） | ☐    |
+| C2  | Safe shim 源头修复（G2，方案 A + 补 id）   | —                  | 是                                 | ☐    |
+| C3  | 权限码上收 + 双 parity 门禁（G3）          | —                  | 否                                 | ☐    |
+| C4  | drift 盲区 + spec 覆盖率 + 菜单对账（G4）  | 建议 C3 后         | 否                                 | ☐    |
+| C5  | wire 枚举上收 + 可迁档小枚举（G5）         | —                  | 否（值集不变，只换真源）           | ☐    |
+| C6  | 校验常量 + field 装饰器 swagger 同步（G6） | 建议 C5 后         | 是                                 | ☐    |
+| C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                 | ☐    |
+| C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                 | ☐    |
+| C9  | 拍板项评估（不默认执行）                   | C1-C8 评审         | —                                  | ☐    |
+
+建议主线：C0 → C1 → C2 →（C3 ∥ C5 → C6 → C7 → C8）→ C4 → C9。
+
+## 4. 批次详解
+
+### C0 P0 缺陷修复与死物清理（G0）
+
+盘点确认「今天就坏 / 静默失效」的清单，全部是修复、不涉及新门禁。文件级工作分解：
+
+**权限错配（4 处）**：
+
+1. `apps/admin/src/views/me/tabs/security/tab3/device.vue` 解锁按钮的 `auth` 由 `system:user:device:lock` 改为 `system:user:device:unlock`（server 端点要求 unlock：现状只授 lock 的角色看得到按钮但必然 40105、只授 unlock 的看不到按钮）。
+2. `apps/server/db/seed/sys_menu.json` 补登记 `system:user:device:unlock`（seed 现缺该权限，不补则上一条修完按钮仍不可见）；重灌 seed 按数据库初始化口径执行。
+3. `apps/admin/src/views/system/user/index.vue` 的 `auths` 补 `system:user:deleteMany`（现状批量删除入口回退到 `force-auth` 判定，对所有角色隐藏）。
+4. `apps/admin/src/views/app/monitor/cache/index.vue` 的「清空全部」按钮补 `app:monitor:cache:clear` 门禁。
+5. `apps/admin/src/views/app/monitor/server/index.vue` 给 cpu / os / disk / battery / time 五张卡补 `WAppAuthorize`（现状仅 memory / system / network 三卡有门禁，其余直接吃 40105）。
+
+**BasicMode 统一 scope（D2）**：
+
+6. `apps/server/libs/const/src/app/setting.ts` 的设置作用域常量值统一为 `scope`（类型声明与 seed / admin 运行时对齐；seed `apps/server/db/seed/app_setting.json` 与 `apps/admin/src/const/app.ts` 不动）；`openapi.json` 的 `mode` enum 随导出更新。
+
+**认证链路**：
+
+7. `apps/e2e/lib/protocol/client.ts` 的 OPAQUE server identifier 硬编码改为读 env（与 `apps/e2e/lib/account-fixtures.ts` 同源取 `APP_NAME`；现状一处读 env 一处硬编码，部署改名时登录必坏）。
+8. `apps/admin/src/api/request.d.ts` 的 `OTP.Verify.verifyCode` 由 `number` 改 `string`（server 与生成物均为 string，现状类型错位）。
+9. TOTP 输入框由固定 6 位改 6..20（`apps/admin/src/components/Global/VerifyAuth/components/VerifyCode.vue`、`apps/admin/src/views/error/MfaRequired/totpModal.vue`、`apps/admin/src/views/error/MfaVerified/index.vue`），对齐 server `totp.dto.ts` 的备用码通道（现状 UI maxlength=6 导致备用码登录不可达；若产品确认不做备用码登录则回退为记录理由，见附录 D）。
+
+**server 侧缺口**：
+
+10. 响应码 i18n 补三键：`apps/server/apps/api/src/i18n/zh_CN/response.json` 与 `en_US/response.json`（及 `apps/server/libs/types/src/i18n.generated.d.ts`）补 `40608` / `40609` / `40610`（guard 真的会抛，现状返回未翻译 key）。
+11. 错误演练 ErrorMap 补缺码：`apps/server/libs/app-domain/src/error/error.controller.ts` 补 `40608 / 40609 / 40610 / 40667 / 42900 / 42901 / 50002 / 50003 / 50303`。
+12. contract MFA transport 值集补 `cable` / `smart-card`（`packages/platform-any/contract/src/mfa.ts`，对齐 server WebAuthn DTO 的 7 值标准集）；`apps/server/libs/identity/src/user_mfa/webauthn/webauthn.service.ts` 的允许集（4 值）是策略而非值集，保持并在注释标注两者关系。
+
+**死物清理**：
+
+13. 删除 `apps/admin/src/utils/persistent/migrate.ts` 的 `/api/reset-cookies` 调用（server 无此路由，每次升级白打 404）。
+14. `apps/admin/src/utils/http/interceptors/response/catch.ts` 的 `{ name: '500' }` 改 `layoutConst.serverError.name`（`'500'` 不是任何内置路由名）。
+15. 删除 `apps/admin/src/const/app.ts` 的 `AppConstFontSize`（名为 FontSize 实为 Locale、全仓零消费）与 `apps/admin/src/socket/event.ts` 的 `AppSocketRooms` 死导出。
+16. `apps/server/apps/api/src/socket/socket.gateway.ts` 的 dev 遗留事件（`hello` / `onMessage`，注释自认不在类型定义中）删除或标注 dev-only，批内定。
+17. `apps/server/libs/const/src/app/task.ts` 两个零注册 cron 名（`AUTH_STATE` / `SYS_INIT_DEVICE_ID_LIST`）删除或注明保留理由。
+18. `apps/admin/src/views/system/log/operate/schema.ts` 的 `actionType` 字典名改 `sys_action_type`（现状错用 `sys_operate_type`，与表格列不一致，见附录 A §4）。
+
+**验收**：prepush 全绿（contract 快照与 openapi 零 diff 各有一次有意 diff）；手测点：URL 掩码 / 水印生效（BasicMode）、授 unlock 权限的角色可见解锁按钮、批量删除入口出现、备用码能登录、日志页 AUTH 行有中文标签。
+
+### C1 请求类型生成化（G1）
+
+判据沿用 device initial 先例（`apps/admin/src/api/request.d.ts` 的 `System.Deivce.Initial` 注释）：**请求面就是生成物本身，不再有 shim**。`request.d.ts` 共 31 个手写成员（口径 2026-11-30），逐项归属：
+
+| 成员                                                       | 归属                                      | 说明                                                                                                                                                                                      |
+| ---------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Auth.OTP.Send / Verify`                                   | 改生成物（`OtpSendDTO` / `OtpVerifyDTO`） | `verifyCode` 类型修正在 C0 已做                                                                                                                                                           |
+| `Auth.MFA.Totp.Bind / Verify`                              | 改生成物                                  | 生成 schema 已齐                                                                                                                                                                          |
+| `Auth.MFA.Webauthn.RegisterVerify / AuthenticateVerify`    | 改生成 schema + 三方类型交集              | 保留 `@simplewebauthn/browser` 的 `RegistrationResponseJSON` / `AuthenticationResponseJSON`（三方类型比 wire 更精确），其余字段取交集                                                     |
+| `Auth.MFA.Totp.Generate`                                   | **删除**                                  | server 该端点无 `@Body()`，手发的 `{ name }` 被静默忽略；连带删 `apps/admin/src/api/auth/mfa.ts` 的 data 参数与拼名逻辑                                                                   |
+| `Auth.KickOutAllDevices / KickOutAllDevicesForAdmin`       | **删除**                                  | 无 server 真源、无调用方                                                                                                                                                                  |
+| `Auth.Opaque.Register.Start / Finish`                      | **删除**                                  | 无调用方                                                                                                                                                                                  |
+| `Auth.Opaque.Login.* / Admin.*`                            | 改生成物                                  | `AuthOpaqueStartSignInDTO` 等；`ClientError` 联合改从 contract 派生（依赖 C5，可先类型后常量）                                                                                            |
+| `Auth.Password`                                            | **保留 + 改名** `LoginFormModel`          | 客户端表单模型：OPAQUE 流程 server 永远收不到明文 password；移出 `IRequestPayload` 命名空间                                                                                               |
+| `Auth.Google`                                              | server 侧批内小拍板                       | `libs/auth/src/modules/google/google.dto.ts` 是死 DTO（controller 无 `@Body()`，body 由 passport strategy 读）——推荐挂上 DTO 让 OpenAPI 文档化，或删 DTO；admin 裁决前保留手写 + 理由注释 |
+| `System.UserIdentity.Status / Verify / Check / Bind`       | 改生成物 + 显式路径参数                   | server 把 `type/purpose` 放路径、body 只剩剩余字段；现状手写混在一起会掩盖分工                                                                                                            |
+| `System.Deleted.Recover`                                   | 改生成物（`SysDeletedDTORecoverRequest`） |                                                                                                                                                                                           |
+| `System.Deivce.Initial`                                    | 保留（已是生成物）                        | 仓内正确范例                                                                                                                                                                              |
+| `System.UserDevice.UpdateName / ForceQuit / Lock / Unlock` | 改生成物 + 路径参数                       | `deviceId` 走路径，body 只剩字段                                                                                                                                                          |
+
+**验收**：`request.d.ts` 只剩 4 条带理由条目（LoginFormModel、Google、WebAuthn 三方交集、Device.Initial）；admin 全量编译零新增 `as`。
+
+### C2 Safe shim 源头修复（G2，D5 / D6 已拍板）
+
+1. **server 拆响应面**：在 `ApiWalnutOkResponse` / CRUD 工厂的**响应声明**处换用 id 必填的响应 DTO（对 Safe DTO 派生响应子类或重声明 `id` 必填），list 过滤面不动。涉及模块 = alias 层垫层的全部出现：menu / role / dept / user / device / device historyUsers / lang / locale（`groupKey` 语义一并进响应 DTO）/ dictType / dictData / logOperate / logAuth / deleted / appSetting。
+2. **无 id 行补 id（D6）**：`AppLoggerDTO` / `AppMonitorCacheDTO` 在 server 侧补真实 id 字段（uuid 或稳定标识），admin 的 rowKey 逻辑不变。
+3. **admin 删垫层**：`packages/generated/api-types/src/index.ts` 全部 `& { id: string }` 与 `& { id: string; groupKey: string }` 手写垫层删除（DESIGN-ISSUES 两处虚构随 server 补 id 一并消掉）。
+
+**验收**：alias 层垫层清零；`openapi:check` 有意 diff 一次、单 PR；admin 全量编译过；contract 快照不受影响（wire 轨变更走 OpenAPI diff 审阅）。
+
+### C3 权限码上收 + 双 parity 门禁（G3）
+
+迁移模式沿用 ADR 0023 Decision 1（按值迁 + server re-export 壳）。全集：29 个 controller 的 128 个唯一权限串（口径 2026-11-30 盘点，附录 A §1）。
+
+1. contract 新增 permissions 模块（形态示意，全集以盘点表为准）：
+
+   ```ts
+   // 示意（非定稿）：分组与全集以 C3 盘点表为准
+   export const SystemPermissions = {
+     USER: {
+       LIST: 'system:user:list',
+       CREATE: 'system:user:create',
+       DELETE_MANY: 'system:user:deleteMany',
+     },
+   } as const
+
+   type Leaves<T> = T extends string ? T : Leaves<T[keyof T]>
+   export type SystemPermission = Leaves<typeof SystemPermissions>
+   ```
+
+   范围：`system:*` 全部、`app:setting/*`、`app:monitor/*`、`app:logger/*`、`app:key:read`、`app:shared:*`、`me:auth:opaque:changePassword`、TOTP / OPAQUE 权限；`app:health:*` 一并收（可迁档）；`app:demo:*` / `app:error:test` 不收（无跨端消费）。
+
+2. server：29 个 controller 的本地 `const Permissions` 改引用 contract（或薄 re-export），`WalnutAdminDecoratorHasPermission` 实参不变。
+3. admin：50 处模板拼接 + 22 处字面量改常量引用（消费面清单见附录 C §3）；`authKey` 约定映射随常量化消失。
+4. e2e：`apps/e2e/lib/protocol/contract.ts` 桥增导出权限常量；spec 里 23 处手写权限串改桥（与 C8 桥扩容协同，权限部分属本批）。
+5. **新门禁两条**：
+   - permissions parity spec（落 `apps/server/apps/api/test/architecture/`，仿 route parity）：扫描全部 `HasPermission` 装饰器实参 ↔ contract 全集，双向锚定 + 全局唯一。
+   - seed 权限 parity（扩展 `tooling/scripts/src/ci/check-seed.ts`）：`sys_menu.json` 中出现的权限串 ⊆ controller 权限全集（单向往，防死权限；「每个权限必须有菜单登记」不做强约束）。
+6. seed 对账：删除 2 个死权限（`system:role:delete`、`app:health:database`）；补登记仅限「页面存在但 seed 缺登记导致不可见」的项（C0 已处理 unlock；其余 code-real-but-seed-missing 项列附录 A §1，是否进菜单是产品侧决策）。
+
+**验收**：admin / e2e grep 不到 `system:` / `app:` 权限模板拼接与裸字面量（豁免：demo 页与显式清单）；server 本地 const 清零；两条 parity spec 双向绿；contract 快照已审。
+
+**风险**：权限串改名是行为变更——快照 + 双 parity 三闸兜住；`sys_menu` 运行时数据是数据不是代码，本批只对账不重编菜单结构。
+
+### C4 drift 盲区收口 + spec 覆盖率 + 菜单对账（G4）
+
+1. route parity spec 支持 `WalnutCrudDecorators` 展开的路由（解析工厂调用参数，不硬编码 controller 清单），消掉 spec 头注释的已知盲区主体。
+2. **spec 路由覆盖率测试**（新增；评估篇 §5.5：Formbricks 防漂移三件套里本仓唯一缺的一件）：断言每条真实路由（含 CRUD 展开）都出现在 `apps/server/openapi.json` 的 `paths` 里。分工：route parity 管「路由 ↔ contract 常量」，覆盖率管「路由 ↔ 文档」。
+3. 菜单对账：先实测 `apps/admin/src/router/utils/route.ts` 的 `resolveViewModules` 对「`node.component` 匹配不到 glob 集合」的行为（现状返回 undefined 仍注册路由 → 页面空白无编译红）；按实测结果补「seed 菜单 component ∈ glob 集合」与「seed 菜单 name ↔ admin 组件 `defineOptions({ name })`」的对账门禁（keep-alive / tab 缓存依赖两者一致；形态可以是 e2e 断言或构建期校验脚本）。
+4. （拍板项）oasdiff 接线：判据不变（出现第二个 API 消费者时价值转正），落点 CI openapi job 之后，接 prepush 表要过三表同步纪律。
+
+**验收**：route parity spec 头注释盲区清单清零或逐条带理由；覆盖率 spec 绿；菜单对账门禁（若实测确需）落地并绿。
+
+### C5 wire 枚举上收 + 可迁档小枚举（G5）
+
+按值迁 + server re-export 壳；**只换真源不改值**（BasicMode 的值修正在 C0 已做），openapi 零 diff。
+
+contract 新模块规划（示意命名，批内定稿）：
+
+| 新模块        | 收编内容（全集见附录 A §2）                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `identity.ts` | 用户身份 type（4 值）、身份 purpose（2 值）、OTP 通道（email / sms）、OPAQUE 客户端错误码（passwordError / serverStaticKeyMismatch）、OAuth 提供方                 |
+| `security.ts` | 安全等级（basic / account_critical / financial / admin_critical）、敏感操作类型（8 值）、验证方式（password / sms / mfa / email）                                  |
+| `audit.ts`    | 登录日志认证类型（8 值）、操作日志动作（10 值，含 AUTH）、操作日志类型（11 值）                                                                                    |
+| 既有模块扩容  | App 设置类型 / 作用域并入 setting、App 缓存类型、应用日志类型（application / error）、HTTP 方法并入 http                                                           |
+| 可迁档小枚举  | 部门 / 岗位 / 职工状态、字典标签类型（5 值）、用户性别（数值 0/1/2/9）、设备关联 / 设备类型（desktop / mobile / tablet / bot）、App key 状态、风控降级原因（3 值） |
+
+配套修改：
+
+1. server：各 const 文件改 re-export 壳（`libs/const/src/decorator/*`、`libs/security/src/sensitive/sensitive.const.ts`、`libs/auth/src/modules/otp/const/otp.const.ts`、`libs/identity/src/user_identity/identity.const.ts`、`libs/const/src/app/setting.ts`、`libs/const/src/app/cache.ts`、`libs/app-domain/src/logger/dto/logger.dto.ts` 等）；顺带消灭 server 自身魔法串（`libs/security/src/sensitive/sensitive.service.ts` 的身份 / 通道字面量、`libs/identity/src/user_identity/user_identity.service.ts` 的用途字面量）。
+2. `apps/server/libs/identity/src/identity.ports.ts` 重复的 socket 事件联合改引用 contract（删第二份字面量）。
+3. admin：`packages/generated/api-types/src/index.ts` 手写窄化（身份 type / purpose）改显式派生形态——`Extract<生成物类型, 'phoneNumber' | 'emailAddress'>`，server 改值集时编译可见；`sensitiveVerify.ts` / `VerifyAuth/types.ts` 用 contract 类型，映射函数加穷尽断言（server 新增 method 时编译红）；`views/app/logger/index.vue` 过滤项、`views/system/log/operate/index.vue` 的 `'UPDATE'` 比较改常量。
+
+**验收**：contract 快照 / entries drift 绿；server 各 const 文件零字面量（只剩 re-export）；openapi 零 diff；admin 40119 处理链路的 level / operationType 不再是裸 string。
+
+### C6 校验常量 + field 装饰器 swagger 同步（G6，D3 已拍板）
+
+**常量上收**（值即 server 真源，admin 镜像全部改为引用）：
+
+```ts
+// 示意（非定稿）：数值为 2026-11-30 评审拍板（D3）
+export const PasswordPolicyConst = {
+  LOGIN_MIN_LENGTH: 8,
+  LOGIN_MAX_LENGTH: 80,
+} as const
+```
+
+| 常量               | 值                                                                         | server 消费点                                                                  | admin 消费点                                                                               |
+| ------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| 分页上限 / 默认    | `MAX_PAGE_SIZE=9999`、`DEFAULT_PAGE_SIZE=10`、`DEFAULT_PAGE=1`             | `libs/utils/src/list-page.ts`、`libs/list/src/list.dto.ts`                     | `useTableAPIListParams.ts`、`useTableAPI.ts` 分页选项                                      |
+| 锁屏密码长度       | `6..64`                                                                    | `user_lock.dto.ts`                                                             | `tab3/device.vue`、`tab5/index.vue`（两处手抄收编）                                        |
+| 登录口令长度（D3） | `8..80`                                                                    | OPAQUE 注册 / 改密入口 DTO 加 Length 校验（登录不校验——OPAQUE 登录链路无明文） | 管理端重置（现状已是 8/80）、个人页改密（8/32 → 8/80）、`components/Extra/Password` 默认值 |
+| TOTP 长度          | `VERIFY_CODE_LENGTH=6`、`BACKUP_CODE_MAX_LENGTH=20`                        | `totp.dto.ts`                                                                  | VerifyAuth 输入框（C0 已修 UI，本批收常量）                                                |
+| 其他可迁 limits    | role `deptIds≤200`、设备 `ipHistory≤5`、坐标范围、行政区划 depth `0..4` 等 | 各 DTO                                                                         | 暂无消费点的先入库备用                                                                     |
+
+**结构修复（本批最高杠杆项）**：`apps/server/libs/decorators/src/field/string.decorator.ts`（及 number.decorator）把 `validateOptions` 的 `minLen/maxLen/min/max/pattern` 同步写进 `swaggerOptions`（显式传入的 swaggerOptions 优先）。现状两者不通，OpenAPI 全是裸 string，这是 admin 被迫手抄约束的根因。修复后生成物自带 minLength / maxLength / minimum / maximum。
+
+**验收**：openapi 有意 diff 一次（约束出现，单 PR）；server 校验装饰器无裸长度字面量（grep 判据）；admin 三处口令规则一致且引用常量；行为注记——登录不受影响（OPAQUE 不校验明文），仅新口令在注册 / 改密时受 8..80 约束。
+
+### C7 字典对齐（G7）
+
+1. contract 收编 **dict type 名常量**（14 个类型名，不迁数据行——数据仍走 DB / 字典通道交付）。
+2. 修正 4 张漂移 seed（`apps/server/db/seed/sys_dict_data.json`，重灌按 seed 口径）：
+   - `sys_auth_type`：删死值 `qq`，补 `otp` / `googleFedCM`（对齐登录认证类型 8 值）；
+   - `sys_action_type`：补 `AUTH`（OPAQUE 改密 / 清密会真写这个动作）；
+   - `sys_operate_type`：补 `auth.opaque.changePassword` / `user.lock.reset`；
+   - `app_cache_type`：对齐 App 缓存类型 5 值（现状 seed 与 server 值集几乎不重合）。
+3. admin 配套：`views/app/monitor/cache/index.vue` 的禁用列表按新值集重写（现状用旧值判断，等于失效）；`components/HOC/WithValue.tsx` 的 `'true'/'false'` 改用 contract 常量（sys_shared_status 的 seed 值协议）+ 纳入 parity；`views/system/dict/detail.vue` 的 tagType 选项改字典数据驱动或常量。
+4. **新门禁**：seed ↔ contract parity 扩展进 `tooling/scripts/src/ci/check-seed.ts`——语义枚举型字典的 data 值集必须与 contract / server const 全等（展示型字典如 `gbt_*` 不纳管）。
+
+**验收**：4 张字典 seed 与 contract 全等；admin 操作日志 AUTH 行有中文标签、缓存页类型列无裸值；seed parity spec 绿。**风险**：seed 变更需老环境重灌（幂等 upsert 口径见数据库初始化文档）。
+
+### C8 路由常量补全 + e2e 桥扩容（G8）
+
+**contract routes 补方法级端点常量**（route parity 会自动双向锚定，防止漏）：`AppRoutes.MONITOR_USER_STATE`（`useMonitor.ts` 心跳）、SSE 路径段（`AuthRoutes` 的 OAUTH_GITHUB_SSE / OAUTH_GITEE_SSE，对应 `@Sse('sse/:fp')`）、`SystemEndpointRoutes` 补 device 五个动作端点、log snapshot / device、user_device 四个动作端点、identity unbind 等（清单见附录 C §4）。admin `api/base.ts` 的通用后缀（`/list` `/deleteMany` `/clear`）做成 BaseAPI 本地常量（单一实现，不进 contract）。
+
+**admin 配套**：15 处 `BaseAPI` 构造点的 `model/section` 字符串改传 contract 前缀（清单：附录 C §2）；`views/auth/src/shared/other.vue` SSE URL 改常量拼接；`api/index.ts` 的 `url: ''` 改 `AppRoutes.ROOT`；`useMonitor.ts` 的 `Authorization` 头改 `RequestHeaders.AUTHORIZATION`。
+
+**e2e 桥扩容与常量收编**：
+
+1. `apps/e2e/lib/protocol/contract.ts` 补导出：`Role`、`RoleMode`、`MenuType`、`MenuTernal`、`WalnutAdminSocketEvents`、`WalnutAdminSseEvents`、`WalnutAdminConstAppSettingForceQuitStrategy`、`RequestHeaders`、`DataScope`、`LockModeConst`（权限常量随 C3）。
+2. e2e 手写改桥：socket 事件与强制退出策略（`tests/journey/force-quit.spec.ts`、`lock.spec.ts`）、裸 `DEVICE_ID`、角色名（`Role.ADMIN` / `VISITOR`；`test-home` 是 seed fixture 保留）、DB enum 值（`lib/pg.ts` 的菜单类型、`apps/e2e/scripts/prepare-db.ts` 的角色模式）。
+3. server-only 常量（e2e 直连 DB / Redis 的键、risk factor、setting key）**不进 contract**，集中在 `apps/e2e/lib/` 单一常量文件并注明 server 真源位置（现状散在 redis.ts / pg.ts / 各 spec）。
+4. `apps/e2e/lib/protocol/api-types.ts` 的 `EndpointData` 增加路径存在性编译断言（手写路径不存在于 `paths` 时要类型报错，而不是静默退化为宽类型）。
+5. C3 的 e2e 权限串收编在本批合流验收。
+
+**验收**：admin api 目录 grep 无裸前缀字符串（豁免显式清单）；e2e 桥之外 grep 不到 contract 已有常量的字面量（豁免：redact 脱敏名单、server-only 常量文件）；`EndpointData` 断言生效。
+
+### C9 拍板项评估（不默认执行）
+
+| 项                       | 形态                                                                                                                                   | 启动判据                                                       |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `paths` 推导 API 签名    | admin API 函数的 path / method / query 改用 `@walnut/api-types` 的 `paths` 字面类型（e2e `EndpointData` 同形态），不引入 openapi-fetch | C1 完成后仍有形状失真残留，或新增 API 函数手写签名出错率可感知 |
+| oasdiff / Spectral       | CI diff 段 / spec lint                                                                                                                 | 同 C4 拍板项                                                   |
+| Standard Schema 绿场试点 | 新建 NestJS 绿场模块用 Zod schema DTO（ADR 0016 触发条件之一）                                                                         | 出现真绿场模块且接受双范式过渡期                               |
+| 加密信封字段 contract 化 | `AES_256_GCM` tag 与信封字段名进 contract                                                                                              | 本次未纳入（D7）；出现第二消费者时重提                         |
+| 生成物替换扩大           | SettingBackend / AppSettingPublic / user_preference wire / updateProfile / clearPassword / LockRoute 六处改生成物                      | 本次未纳入（D7）；随相关模块迭代顺带做                         |
+| 缓存键 e2e 契约化        | server 缓存 / 锁键前缀进 contract 供 e2e 消费                                                                                          | 倾向不迁（e2e 已集中常量文件）；清理逻辑频繁漂移时重提         |
+| AppConstDevice 改名      | admin 断点适配器词汇改名（如 AppConstBreakpoint），避免与 server 设备类型枚举混淆                                                      | 随 admin 重构顺带                                              |
+
+## 5. 附录 A：server 侧应迁清单总表（口径 2026-11-30 盘点）
+
+### A§1 权限码（C3）
+
+29 个 controller、去重 128 个动作串；分组按前缀 `system:*`（identity / role / menu / dict / lang / locale / log / dept / post / employee / deleted / device / user_device / user_lock / user_preference / mfa / opaque）、`app:*`（setting / monitor / logger / key / shared / health）、`me:*`（opaque changePassword）。完整「模块 → 动作全集 → 前端消费位置」在 C3 执行前以当批复扫为准。seed 漂移：`system:role:delete` / `app:health:database` 是死权限（代码无对应端点）；`app:demo:*`、`app:error:test`、`app:health:postgres`、`app:key:read`、`app:shared:*`、`system:dict:data:deleteMany`、`system:user:device:unlock`、`system:user:mfa:totp:*`、`system:user:pass:reset`、`system:user:preference:*`、`system:user:updateProfile` 代码有而 seed 未登记（是否进菜单属产品侧，parity 门禁只查「seed ⊆ 全集」）。
+
+### A§2 wire 枚举（C5）
+
+| 值集                                        | server 真源（示例）                                                                                               | 值                                             | 备注                                        |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------- |
+| 用户身份类型                                | `libs/identity/src/user_identity/identity.const.ts`                                                               | phoneNumber / emailAddress / idCard / password | admin 手写窄化为 2 值 → 改显式 Extract      |
+| 用户身份用途                                | 同上                                                                                                              | login / security                               |                                             |
+| OTP 通道                                    | `libs/auth/src/modules/otp/const/otp.const.ts`                                                                    | email / sms                                    | request.d.ts 手写镜像                       |
+| OPAQUE 客户端错误码                         | `opaque.dto.ts`                                                                                                   | passwordError / serverStaticKeyMismatch        | request.d.ts 手写镜像                       |
+| 安全等级 / 敏感操作类型 / 验证方式          | `libs/security/src/sensitive/sensitive.const.ts`                                                                  | 4 值 / 8 值 / 4 值                             | 40119 meta 是跨端协议；收 contract 后类型化 |
+| 登录认证类型 / 操作动作 / 操作类型          | `libs/const/src/decorator/logAuth.ts`、`logOperate.ts`                                                            | 8 值 / 10 值 / 11 值                           | 与字典 seed 三方漂移（C7 修正）             |
+| App 设置类型 / 作用域 / 缓存类型 / 日志类型 | `libs/const/src/app/setting.ts`、`cache.ts`、logger DTO                                                           | 3 / 2 / 5 / 2 值                               | 作用域值修正在 C0（D2）                     |
+| 可迁档小枚举                                | dept / post / employee 状态、dict 标签类型、性别、OAuth provider、设备关联 / 设备类型、App key 状态、风控降级原因 | 各 2-8 值                                      | 同批收编（D4）                              |
+
+不迁（留 server）：RT 吊销原因、风控等级 / 类型 / 因子、验证强度、运行环境、WebAuthn 第三方标准值、demo 枚举。
+
+### A§3 校验常量（C6）
+
+见 §4 C6 的表；另有可迁档：geo 坐标范围 / 元组长度、行政区划深度、部门 / 岗位 / 职工编码长度（低优先，无 admin 消费点）。不迁：口令复杂度（D3）、用户名规则（server 无真源）、手机 / 邮箱校验正则（server 只有掩码正则，语义不同——若要统一，server DTO 启用校验后再收）、文件大小 / 类型（无上传限制真源）、env secret 长度（ADR 0003）。
+
+### A§4 字典（C7）
+
+语义枚举型 4 张纳管（对齐 C5 的 audit / app 枚举）：`sys_auth_type`、`sys_action_type`、`sys_operate_type`、`app_cache_type`；值已一致的 3 张随后跟进：`app_setting_type`、`sys_type`、`gbt_sex`（注意字典值是字符串、DTO 是数值）；展示型（`sys_shared_status` / `sys_shared_success` / `gbt_*` 等）不纳管值集，但 `sys_shared_status` 的 `'true'/'false'` 值协议进 contract 常量（admin `WithValue.tsx` 在用）。
+
+### A§5 明确不迁（备忘）
+
+env 派生值、cookie 前缀逻辑、cron / 队列 / 锁名、server 内部枚举（RT 吊销原因、风控、回收站 modelName）、WebAuthn 第三方值、纯前端持久化键（`AppConstPersistKey`）、部署配置（socket path、OPAQUE identifier 由 env / 配置下发）。
+
+## 6. 附录 B：P0 缺陷清单（= C0 工作分解索引）
+
+权限错配 4 处（unlock 用 lock 权限 / deleteMany 无消费 / cache clear 无门禁 / monitor 五卡无门禁）；BasicMode 三方不一致（D2）；e2e OPAQUE identifier 不一致；`verifyCode` 类型错位；TOTP 备用码 UI 不可达；响应码 i18n 缺 3 键；ErrorMap 缺 9 码；`/api/reset-cookies` 死调用；stale 路由名 `'500'`；contract MFA transport 5/7；admin / server 死代码若干（见 §4 C0）。
+
+## 7. 附录 C：admin / e2e 侧收编与保留清单（口径 2026-11-30 盘点）
+
+- **C§1** `request.d.ts` 逐项归属：见 §4 C1 表。
+- **C§2** BaseAPI 15 处前缀清单（C8）：user / role / menu / dict-type / dict-data / locale / lang / device / deleted / log-operate / log-auth / app-setting / app-logger / monitor-cache / monitor-user（执行时以当批 grep 复扫为准）。
+- **C§3** 权限消费面（C3）：约 20 个 view / hook 的 auths 与模板拼接位置、e2e 23 处手写权限串——执行时以当批 grep 复扫为准。
+- **C§4** 方法级路径残留（C8）：device 五动作、log snapshot / device、user_device 四动作、identity 动态段、locale message、me switch-role、lock reset、monitor force-quit / state、logger 分页、sensitive verify、root 端点。
+- **C§5** 保留 + 理由（不收编）：响应码比较（已全走 contract）、HTTP 标准状态码与 Content-Type、`AppConstDevice`（断点词汇，建议改名挂 C9）、`Auth.Password`（C1 改名）、WebAuthn 三方类型、`VerifyAuthMethodType` 适配层（两套词表刻意并存，映射函数加穷尽断言即可）、前端本地存储键（AI / IDB / migrate 版本键）、e2e 脱敏名单、内置路由 name/path（前端自有；seed 菜单 name 对账归 C4）。
+
+## 8. 附录 D：未纳入候选与开放问题
+
+**未纳入候选（本次评审排除，D7）**：见 §4 C9 后三行。
+
+**开放问题**：
+
+1. TOTP 备用码登录：C0 已按 server 真源（6..20）放开 UI；若产品确认不做备用码登录，回退为「记录理由并维持 6 位」。
+2. Locale 扩展性：contract 的 Locale 是封闭值集（zh_CN / en_US），但 Lang CRUD 运行时可插任意 lang（message 端点静默回退 en_US）——「只支持两语言加校验」还是「Locale 可扩展」是产品决策，超本计划范围。
+3. `system:deleted:recover:mine` server 有权限而 admin 无入口；`system:user:pass:reset` 同——是否暴露入口是产品侧。
+4. monitor server 卡片是否按卡拆权限展示（C0 只补齐门禁，不做 UI 重排）。
+5. 口令复杂度 UX 规则（`checkStrStrong` 的档位文案）是否统一——不强制、不进 contract，仅 UX。
+
+## 9. 门禁接线与文档随批
+
+- 新增测试的落点固定：server 侧 parity spec 进 `apps/server/apps/api/test/architecture/`（ADR 0023 Decision 3 同目录）；contract 用例进 `packages/platform-any/contract/src/index.test.ts`；seed parity 进 `tooling/scripts/src/ci/check-seed.ts`。
+- 接 prepush / CI 新段时，遵守「门禁表只有一处」与三表同步纪律（prepush / local-ci / release 的表互相引用且有测试钉死）。
+- 每批完成：更新本篇批次表勾选；评估篇残差表述的对应处回填「已收口（批次号 + 日期）」。
+
+## 相关文档
+
+- [前后端契约方案评估](/content/industry-research/frontend-backend-contract-assessment) —— 路线判定与开源案例证据
+- [ADR 0023 契约上收与路由门禁](/content/adr/0023-contract-uplift-and-route-parity-gates) —— C3 / C8 迁移模式来源
+- [ADR 0016 验证策略](/content/adr/0016-validation-strategy) 与 [Zod 评估](/content/adr/zod-evaluation) —— 非目标依据
+- [ADR 0004 直接契约消费](/content/adr/0004-direct-contract-consumption) —— contract 不做包装层
+- [ADR 0003 无默认环境值](/content/adr/0003-no-env-defaults) —— 不迁 env 派生值的依据
