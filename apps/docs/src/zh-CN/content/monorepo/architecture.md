@@ -9,7 +9,7 @@ Walnut Admin 是一个**全栈 TypeScript monorepo**，采用 **Turborepo + pnpm
 
 - 仓库形态与包分组：[ADR 0017](../adr/0017-package-reorganization.md)
 - 版本策略：[ADR 0008](../adr/0008-unified-versioning-separate-deploy.md) / [ADR 0011](../adr/0011-dependency-governance-release.md)
-- 前后端工具链分歧：[ADR 0012](../adr/0012-toolchain-divergence.md)
+- 前后端工具链分歧：[ADR 0012](../adr/0012-toolchain-divergence.md)（模块系统已于 2026-11 统一为 ESM：[ADR 0033](../adr/0033-server-esm-migration.md)）
 
 ### 技术栈速览
 
@@ -38,7 +38,7 @@ Walnut Admin 是一个**全栈 TypeScript monorepo**，采用 **Turborepo + pnpm
 | ------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 跨端常量（响应码、枚举、路由）                          | `@walnut/contract`                 | `packages/platform-any/contract/src/`                                              | 前后端**直接消费**、不加包装层（ADR 0004）；有快照测试守护，改了会 diff                                                                                                                                             |
 | 跨端类型（前后端都要用）                                | `@walnut/types`                    | `packages/platform-any/types/src/<x>.d.ts`，并在 `src/index.d.ts` 补具名 re-export | 纯类型、零运行时；子路径 `@walnut/types/<x>` 与根 `@walnut/types` 都可用                                                                                                                                            |
-| 纯函数工具（不碰 DOM、不碰 Vue）                        | `@walnut/utils`                    | `packages/platform-any/utils-core/src/`                                            | 目标是**后端也能以 CJS 消费** ⇒ 引 Vue/DOM 就出界（ADR 0006）；必须补测试                                                                                                                                           |
+| 纯函数工具（不碰 DOM、不碰 Vue）                        | `@walnut/utils`                    | `packages/platform-any/utils-core/src/`                                            | 目标是**后端也能消费**（双格式 dist：ESM 主线 + CJS 兼容面）⇒ 引 Vue/DOM 就出界（ADR 0006）；必须补测试                                                                                                             |
 | 浏览器工具 / Vue composable                             | `@walnut/client`                   | `packages/platform-web/client/src/`                                                | 仅浏览器；Vue / pinia 是 peerDependency                                                                                                                                                                             |
 | HTTP 实例 / 适配器机制                                  | `@walnut/http`                     | `packages/platform-web/http/src/`                                                  | 只放机制：包名是 `@walnut/http`（旧名 axios），零 workspace 依赖；不认识业务码                                                                                                                                      |
 | HTTP 拦截器 / 安全策略                                  | `apps/admin`                       | `apps/admin/src/utils/http/interceptors/`                                          | 加解密、签名、token 刷新、错误提示与自愈重放都在 admin；缓存判据（`isBusinessSuccess`）也由 admin 注入                                                                                                              |
@@ -166,7 +166,7 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 
 ### 关键设计决策
 
-1. **异构 Toolchain**：前端 ESM + Vite + `moduleResolution: "bundler"`；后端 CJS + NestJS CLI + SWC + `moduleResolution: "node"`。Server **不继承**任何 `@walnut/tsconfig` 预设（ADR 0012）。
+1. **同一模块系统、两条构建链**：前后端都是 ESM（`type: module`），前端 Vite + `moduleResolution: "bundler"`，后端 Nest CLI + SWC + 同一套 `esnext` / `bundler` 语义；差异在装饰器元数据、发射形态与内部 lib 的 `paths`（ADR 0012 / [ADR 0033](../adr/0033-server-esm-migration.md)）。Server **不继承**任何 `@walnut/tsconfig` 预设。
 2. **两个命名空间**：`@walnut/*`（外层，pnpm workspace 包）和 `@walnut-server/*`（内层，NestJS internal libs）。物理分离，无命名冲突。
 3. **catalog 统一版本**：依赖版本只写在 `pnpm-workspace.yaml` 的 `catalog:` 段，`catalogMode: strict` 阻止包内直接写版本号。
 4. **`hoist: false`**：严格依赖隔离 —— 每个包只能解析自己 `package.json` 中声明的依赖。仅有少数**精确包名**的 `publicHoistPattern` 例外被提升到根 `node_modules/`。
@@ -223,7 +223,7 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 ### 消费方式
 
 - **前端**（Vite）：通过 `workspace:*` symlink 直接消费源码（JIT 模式，ADR 0005）
-- **后端**（NestJS）：通过 `workspace:*` symlink 消费 CJS 构建产物（`exports` 的 `require` 条件，ADR 0002）
+- **后端**（NestJS，`type: module`）：通过 `workspace:*` symlink 消费**ESM 构建产物**（`exports` 的 `import` 条件，ADR 0002 / 0033）；`require` 条件保留给仍走 require 的 CJS 消费方（如 `apps/e2e` 的 `lib/protocol`）
 - **不发布 npm**：当前为内部 monorepo。平台包不含 `private` 字段（表示代码公开可见，**不**代表要发布到 npm）；各 app 与 `@walnut/scripts` / `@walnut/release` / `@walnut/tsconfig` 为 `private: true`。
 
 ## 后端内部库体系
@@ -273,4 +273,5 @@ apps/server/libs/
 - [ADR 0006 运行时 API 分层](../adr/0006-runtime-api-separation.md) ｜ [ADR 0007 后端 lib 不提升为包](../adr/0007-backend-libs-not-workspace.md)
 - [ADR 0008 统一版本](../adr/0008-unified-versioning-separate-deploy.md) ｜ [ADR 0010 不用 Project References](../adr/0010-no-ts-project-references.md) ｜ [ADR 0011 依赖治理与发版](../adr/0011-dependency-governance-release.md)
 - [ADR 0012 前后端工具链分歧](../adr/0012-toolchain-divergence.md) ｜ [ADR 0013 Barrel 策略](../adr/0013-barrel-exports-policy.md) ｜ [ADR 0017 包重组](../adr/0017-package-reorganization.md) ｜ [ADR 0019 tsconfig 预设与无 `.mjs`](../adr/0019-tsconfig-presets-and-no-mjs.md)
+- [ADR 0032 后端 tsconfig 单真源与产物断言](../adr/0032-backend-tsconfig-single-source-and-build-assertions.md) ｜ [ADR 0033 server 全面 ESM 迁移](../adr/0033-server-esm-migration.md)
 - 全部决策（含**已否决**的）：[ADR 索引](../adr/index.md)

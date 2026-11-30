@@ -41,6 +41,12 @@ The question: should they be promoted to pnpm workspace packages like `@walnut/c
 
 4. **The boundary is already correct**: `@walnut/contract` and `@walnut/utils` (pure, framework-agnostic) bridge the gap via pnpm workspace. The NestJS-coupled code stays where it belongs — inside the server.
 
+> **2026-11-30 订正（[ADR 0033](./0033-server-esm-migration.md)）**：上面第 1 条（「模块系统不匹配」）
+> **已不成立** —— server 与前端现在同为 ESM（`type: module` + `esnext` / `bundler`）。结论不变，
+> 支撑它的是第 2–4 条：装饰器元数据 / DI 耦合、SWC 统一编译（不读 project references，也没有
+> `nest build <lib>` 的调用点）、以及内部 lib 没有自己的 `package.json` / `exports` 面（「公开面」
+> 只有 tsconfig `paths` 一条）。别再拿 CJS/ESM 分歧当这条决策的主要理由。
+
 ## Alternatives considered
 
 - **Promote the backend libs to pnpm workspace packages** (like `@walnut/client` and `@walnut/contract`) —— the CommonJS backend libs would form a second class of workspace packages consumable only by the backend, they are tightly coupled to NestJS (`@Injectable()`, `emitDecoratorMetadata`), and SWC would have to resolve them as external dependencies, adding configuration complexity without benefit; the boundary is already bridged by the pure, framework-agnostic `@walnut/contract` and `@walnut/utils`.

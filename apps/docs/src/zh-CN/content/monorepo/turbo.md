@@ -28,7 +28,7 @@ Walnut Admin 使用 **Turborepo 2.11** 作为任务编排引擎。它负责解�
       "env": ["VITE_*", "MODE"],
     },
     "dev": {
-      "dependsOn": ["^build"], // 先构建上游 CJS 产物（server 运行时 require 依赖）
+      "dependsOn": ["^build"], // 先构建上游产物（server 运行时 import 双格式 dist 的 ESM 面）
       "persistent": true, // 长期运行（dev server）
       "interruptible": true, // 允许被信号中断（配合 persistent）
       "cache": false, // 不缓存
@@ -61,7 +61,7 @@ Walnut Admin 使用 **Turborepo 2.11** 作为任务编排引擎。它负责解�
 执行序：contract#build → utils#build → client#build → admin#build
 ```
 
-**`dev` / `test` 也依赖 `^build`**：后端运行时 `require('@walnut/contract')` 走 `exports.require` → `dist/index.cjs`（见 ADR 0002），而 `dist/` 是 gitignore 的构建产物。fresh clone 后直接 `pnpm dev:server` 若缺这一步会 MODULE_NOT_FOUND——因此 `dev` 与 `test` 都先跑一次 `^build`（Turbo 缓存，通常 <1s）。
+**`dev` / `test` 也依赖 `^build`**：后端运行时 `import '@walnut/contract'` 走 `exports.import` → `dist/index.js`（见 ADR 0002 / 0033），而 `dist/` 是 gitignore 的构建产物。fresh clone 后直接 `pnpm dev:server` 若缺这一步会 MODULE_NOT_FOUND——因此 `dev` 与 `test` 都先跑一次 `^build`（Turbo 缓存，通常 <1s）。
 
 **`build:stage` 是独立任务**：`pnpm walnut build:stage` = `turbo build:stage --filter=@walnut/admin`，由 admin 的 `build:stage`（`vite build --mode stage`）脚本承载，替代早期 `turbo build -- -- --mode stage` 的三重 `--` 透传（透传参数会泄漏给图中所有任务，且链路脆弱）。
 

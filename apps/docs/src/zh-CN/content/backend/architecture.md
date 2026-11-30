@@ -15,10 +15,11 @@
 
 **源码不在** `src/walnut/admin/com/app/` —— 那是三仓合并前的路径，已废弃。
 
-为什么这些 lib 不提升为 workspace 包（CJS + NestJS 耦合 + SWC 编译，不适合当 ESM workspace 包）：
+为什么这些 lib 不提升为 workspace 包（NestJS 装饰器元数据 + SWC 统一编译 + 没有自己的 `package.json` / `exports` 面）：
 见 [ADR 0007 后端内部库不参与 workspace](../adr/0007-backend-libs-not-workspace.md)。
 分层、组合根与 worker/cli 的定位见 [ADR 0022 后端领域 lib 分层与组合根形态](../adr/0022-backend-lib-layering-and-composition-roots.md)。
-工具链为什么与前端分叉，见 [ADR 0012 前后端工具链分歧](../adr/0012-toolchain-divergence.md)。
+工具链为什么与前端分叉，见 [ADR 0012 前后端工具链分歧](../adr/0012-toolchain-divergence.md)；
+lib 与 app 一起以 ESM 产物运行（`type: module` + SWC `resolveFully`），见 [ADR 0033 server 全面 ESM 迁移](../adr/0033-server-esm-migration.md)。
 
 ## 目录结构
 

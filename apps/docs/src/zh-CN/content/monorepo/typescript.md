@@ -2,7 +2,7 @@
 
 ## 概述
 
-Walnut Admin 是一个**异构工具链**的全栈 monorepo——前端用 ESM + Vite + `moduleResolution: "bundler"`，后端用 CJS + NestJS CLI + SWC。TypeScript 的配置策略要同时兼容这两种模块系统，还要区分**代码由谁执行**：被 Node 原生剥离类型执行的（bin / 构建脚本 / 配置）、被 Vite 编译的（浏览器 + Vue）、以及只有工具自己加载的（纯 JSON 预设）。
+Walnut Admin 是一个**异构工具链**的全栈 monorepo——前端用 ESM + Vite + `moduleResolution: "bundler"`，后端用 ESM（`type: module`）+ NestJS CLI + SWC。两端的**模块系统已统一**（[ADR 0033](../adr/0033-server-esm-migration.md)），差异只剩「谁构建、产物长什么样、要不要装饰器元数据」。TypeScript 的配置策略还要区分**代码由谁执行**：被 Node 原生剥离类型执行的（bin / 构建脚本 / 配置）、被 Vite 编译的（浏览器 + Vue）、以及只有工具自己加载的（纯 JSON 预设）。
 
 ## 我们做了什么
 
@@ -52,38 +52,44 @@ Walnut Admin 是一个**异构工具链**的全栈 monorepo——前端用 ESM +
 
 > 原先根 `tsconfig.base.json` 把 `jsx: "preserve"` + `jsxImportSource: "vue"` 放进了基线，于是纯逻辑包也悄悄拿到了 Vue JSX 支持——同一个假阴性。提取时把 `jsx` / `jsxImportSource` / `types` / `erasableSyntaxOnly` 全部挪出基线（`lib` 收紧为只有 `ESNext`），JSX 只在 `vue.json` 里出现。
 
-### 3. 后端不 extends 任何预设
+### 3. 后端不 extends 任何预设（但模块语义已与基线一致）
 
-`apps/server/tsconfig.json` 是**完全独立**的——不 extends 任何 `@walnut/tsconfig` 预设（`tsconfig.base.json` 已删除，其位置由 `base.json` 取代）。原因：后端使用 CJS + `moduleResolution: "node"` + `experimentalDecorators`（NestJS 必需），与基线的 ESM + `bundler` 完全冲突：
+`apps/server/tsconfig.json` 是**完全独立**的——不 extends 任何 `@walnut/tsconfig` 预设（`tsconfig.base.json` 已删除，其位置由 `base.json` 取代）。2026-11 的 ESM 迁移（[ADR 0033](../adr/0033-server-esm-migration.md)）之后，`module` / `moduleResolution` 与基线**同值**（`esnext` + `bundler`），CJS/ESM 分歧消失；仍然自包含的理由是**装饰器 / 发射 / 内部别名**三组约束——它们必须在组合根上显式可见（`rootDir` 与 assets 的 strip root 联动、`paths` 是内部 lib 的唯一真源、`emitDecoratorMetadata` 的开关直接决定 DI 行为）：
 
-| 选项                     | `base.json`（前端/基线） | server（后端）          |
-| ------------------------ | ------------------------ | ----------------------- |
-| `module`                 | `ESNext`                 | `commonjs`              |
-| `moduleResolution`       | `bundler`                | `node`                  |
-| `experimentalDecorators` | —                        | `true`                  |
-| `emitDecoratorMetadata`  | —                        | `true`                  |
-| `noEmit`                 | `true`                   | `false`（SWC 需要 .js） |
-| `verbatimModuleSyntax`   | `true`                   | 与 CJS 不兼容           |
+| 选项                     | `base.json`（前端/基线） | server（2026-11 起）                                                                                          |
+| ------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `module`                 | `ESNext`                 | `esnext`（同值）                                                                                              |
+| `moduleResolution`       | `bundler`                | `bundler`（同值；原为默认 `node10`）                                                                          |
+| `target`                 | `ESNext`                 | `es2022`                                                                                                      |
+| `experimentalDecorators` | —                        | `true`（NestJS 必需）                                                                                         |
+| `emitDecoratorMetadata`  | —                        | `true`（NestJS 必需）                                                                                         |
+| `noEmit`                 | `true`                   | `false`（SWC 需要 `.js` 产物）                                                                                |
+| `verbatimModuleSyntax`   | `true`                   | 未设置（ESM 翻转后已无 CJS 冲突；同类约束由 `isolatedModules` + `import type` 纪律承担，ADR 0033 Decision 3） |
+| `erasableSyntaxOnly`     | `true`（`ts.json`）      | 未设置（SWC 处理装饰器与发射）                                                                                |
 
 > **2026-11-29 配置收敛（ADR 0032）**：后端 tsconfig 现在是**单真源**形态。
 > `@walnut-server/*` 别名的唯一登记处是 `apps/server/tsconfig.json` 的 `compilerOptions.paths` ——
 > Nest CLI 12 的 SWC builder 会把 `paths` + `pathsBasePath` 自动注入 `swcOptions`
 > （`swc-defaults.js`），所以三份 `infra/swc/*.swcrc` 里手抄的 `jsc.paths` / `jsc.baseUrl`
 > 已全部删除（保留 parser / transform / target / minify 等真实选项）。三份 nest 配置的
-> `filenames` 折叠为 4 条（`apps/api/src` 必须首位 —— watch 只盯它；再加 `apps/cli/src`、
-> `apps/worker/src`、`libs` 通配），三份 app tsconfig 的 include 折叠为 `src/**/*` +
-> `../../libs/*/src/**/*`；32 份零消费者的 `libs/*/tsconfig.lib.json` 与三份 nest 配置里的
-> 96 个 library project 块删除（仓库里没有 `nest build <lib>` 的调用点）。
-> `apps/api/tsconfig.app.json` 显式 `rootDir: "../../"`，`tsrs -p apps/api/tsconfig.app.json --noEmit`
-> 从 3 条 TS6059 变为 0 诊断（迁移 Ledger D21 解除）。构建末尾
-> `infra/scripts/verify-build-assets.ts` 断言产物里没有未改写的 `require('@walnut-server/…')`、
-> 每个 lib 的 `dist/libs/<name>/src/index.js` 与 api / worker 入口都在。
+> `filenames` 折叠为 4 条（`apps/api/src` 为首位约定；再加 `apps/cli/src`、`apps/worker/src`、
+> `libs` 通配 —— P2 实测 watch 覆盖全部四条，见 ADR 0033 Decision 6），三份 app tsconfig 的
+> include 折叠为 `src/**/*` + `../../libs/*/src/**/*`；32 份零消费者的
+> `libs/*/tsconfig.lib.json` 与三份 nest 配置里的 96 个 library project 块删除（仓库里没有
+> `nest build <lib>` 的调用点）。`apps/api/tsconfig.app.json` 显式 `rootDir: "../../"`，
+> `tsrs -p apps/api/tsconfig.app.json --noEmit` 从 3 条 TS6059 变为 0 诊断（迁移 Ledger D21
+> 解除）。构建末尾 `infra/scripts/verify-build-assets.ts` 断言产物里没有未改写的
+> `@walnut-server/…` / `@/…` 导入、每个 lib 的 `dist/libs/<name>/src/index.js` 与 api / worker
+> 入口都在。
 >
-> `module: "nodenext"` + `moduleResolution: "nodenext"` + `resolvePackageJsonExports: true`
-> 是 Nest 12 官方模板形态（package 无 `type: module` 时仍输出 CJS），本仓 2026-11-29 评估后
-> **本轮未采用**：server 实测 260 条诊断（170 × TS1272 decorated signature 的 `import type`、
-> 31 × TS2835 `@walnut/contract` 的 ESM 相对导入扩展名、55 × TS2339 augment 漂移），超过
-> 「受影响面 ≤20 处」的接受阈值，回退为 `commonjs` / node10，单独立项迁移。
+> **2026-11-30 ESM 翻转（ADR 0033）**：`module` 从 `commonjs` 改成 `esnext`、
+> `moduleResolution` 从默认 `node10` 改成显式 `bundler`，`apps/server/package.json` 加
+> `"type": "module"`。扩展名不由人写：Nest CLI 12 在 ESM 项目里自动给 SWC
+> `module: { type: 'es6', resolveFully: true }`，把相对导入补成完整 specifier；`.swcrc` 一旦
+> 写 `module` 会 deepMerge 覆盖它（`alias-table.drift.spec.ts` 机械拦）。产物门禁从「别名
+> 残留」扩到 **ESM 三判据**：`package.json#type === module`、dist 下相对 specifier 带 Node ESM
+> 可解析扩展名、入口是 ESM 语法。`nodenext` 仍然否决：替代路径要手写 2077 处 `.js` +
+> 59 处 augment 漂移（ADR 0033 Decision 2）。
 >
 > 2026-08-08 收紧：后端启用 `strict: true`（仅保留 `strictPropertyInitialization: false`——NestJS
 > 依赖注入属性由构造器装饰器初始化）。全仓 `tsc --noEmit` 零错误通过，含

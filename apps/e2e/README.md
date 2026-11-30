@@ -53,11 +53,11 @@ fail-fast（退出码 2）。`default` 的值与改造前逐字相同。
 
 ## 退出码（先记住这三档）
 
-| 码  | 含义               | 什么时候出现                                                                                                                                                                          |
-| --- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0   | 成功               | 全部用例通过                                                                                                                                                                          |
-| 1   | 跑起来了但结果不对 | 用例失败、脚本自身报错、子进程（migration / seed / pg_dump / pg_restore）以其它非零码退出                                                                                             |
-| 2   | **环境没准备好**   | 缺 `.env.stage`、缺 workspace CJS dist 或 stage 产物、PG / Redis 连不上、PG 容器不可读、端口被占、没装 chromium、**基线漂移 / 数据路径脏 / 基线文件不可用**；seed 以 2 退出也原样透传 |
+| 码  | 含义               | 什么时候出现                                                                                                                                                                             |
+| --- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0   | 成功               | 全部用例通过                                                                                                                                                                             |
+| 1   | 跑起来了但结果不对 | 用例失败、脚本自身报错、子进程（migration / seed / pg_dump / pg_restore）以其它非零码退出                                                                                                |
+| 2   | **环境没准备好**   | 缺 `.env.stage`、缺 workspace 双格式 dist 或 stage 产物、PG / Redis 连不上、PG 容器不可读、端口被占、没装 chromium、**基线漂移 / 数据路径脏 / 基线文件不可用**；seed 以 2 退出也原样透传 |
 
 看到 2 就不必怀疑用例：按报错里的「处置」把前置补齐再跑。Playwright 自己的退出码原样透传
 （它用 1 表示有用例失败）。
@@ -158,12 +158,14 @@ docker compose -f apps/e2e/docker-compose.yml down -v
 2. 后端 stage env 已解密：`apps/server/env-local/.env.stage` 存在（`pnpm setup-env`，需要根
    `.env.keys`）。prepare-db 把它整份复制成 seed 的 env（0600、seed 一结束就删）—— OPAQUE 口令
    必须与后端同一把密钥，只给数据库几项不够。
-3. **workspace 包的 CJS 产物已构建**：`pnpm build`（`@walnut/utils` 的 `dist/sign-raw.cjs` 与
-   `@walnut/contract` 的 `dist/index.cjs`）。`lib/protocol/sign-raw.ts` / `contract.ts` 经
-   `require` 消费它们 —— 缺了会在 webServer 启动时炸成 180s 超时；preflight 现在会提前以
-   退出码 2 报出并给修复命令。
-4. stage 产物已构建：`apps/server/dist-stage`（`pnpm --filter @walnut/server build:stage`）与
-   `apps/admin/dist-staging`（`pnpm walnut build:stage`）。
+3. **workspace 包的双格式 dist 已构建**：`pnpm build`（同一次 `tsdown` 产出 CJS 与 ESM 两套产物
+   —— `@walnut/utils` 的 `dist/sign-raw.{cjs,js}` 与 `@walnut/contract` 的 `dist/index.{cjs,js}`）。
+   `lib/protocol/sign-raw.ts` / `contract.ts` 经 **`require` 条件**消费 `dist/*.cjs`（这是 E2E
+   自己的 Node 原生执行腿）；后端 stage 进程以 ESM 消费 `dist/*.js`（见 ADR 0033）。缺了会在
+   webServer 启动时炸成 180s 超时；preflight 现在会提前以退出码 2 报出并给修复命令。
+4. stage 产物已构建：`apps/server/dist-stage`（`pnpm --filter @walnut/server build:stage`，产物是
+   ESM：`type: module` 由 `apps/server/package.json` 决定）与 `apps/admin/dist-staging`
+   （`pnpm walnut build:stage`）。
 5. Playwright 浏览器已安装：`pnpm --filter @walnut/e2e exec playwright install chromium`。
 6. **当前 profile 的三个端口空闲**（default 是 3001 / 3002 / 4173；命名 profile 是 3101–3105 /
    3011–3015 / 4181–4185 —— 后端、socket.io、静态代理）。复用已在监听的进程时见下面
@@ -208,7 +210,7 @@ WASM 都已自托管（同源加载）；`e2e:network`（当前是 U1b：api.ip.
    （基 key + profile 序号）。两个 worktree / 两个 profile 同时跑时，第二个在**全局锁**上等待；
    120s 内抢不到就报「谁在持锁」并退出（一轮全量远超这个时长，所以实际表现是第二个直接失败）。
    锁不在 prepare 结束就放：否则后一个 run 的 `DROP DATABASE` 会删掉前一个正在用的库；
-2. `scripts/preflight.ts` 查前置（env / **workspace CJS dist** / 两处 stage 产物 / chromium /
+2. `scripts/preflight.ts` 查前置（env / **workspace 双格式 dist 的 CJS 面** / 两处 stage 产物 / chromium /
    PG·Redis 可达 / **PG 容器可读** / **当前 profile 的三个端口**空闲）——**在动库之前**，失败按
    退出码 2 收场（`E2E_REUSE_SERVER=1` 时端口改成「可达 + 身份」检查，见下）；
 3. **基线决策**（`scripts/baseline.ts` 的 `ensureTestDatabase`，整段在同一把锁内）：清单有效、
@@ -493,7 +495,7 @@ checkout）；同一 job 内不会并发两个 profile 的 prepare。
 基线清单，名字带 profile（`e2e-diagnostics-<profile>`）—— trace、截图、HTML 报告不上传
 （不变量 8）。上传步骤带 `steps.redact.outcome == 'success'` 闸门：脱敏失败宁可不传（宁可少
 artifact，不可泄露）。另有一个**非诊断** artifact：prepare 的 `e2e-stage-bundle`（前端
-`dist-staging` + 后端 `dist-stage` + 两个 workspace CJS dist），只做跨 job 构建产物中转、
+`dist-staging` + 后端 `dist-stage` + 两个 workspace 包的 `dist` —— 都是双格式产物），只做跨 job 构建产物中转、
 保留 1 天、不含 `env-local` 与密钥。细节看 workflow 文件头与优化文档 P1-6 的落地记录。
 
 ## 排障

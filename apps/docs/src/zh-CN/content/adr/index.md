@@ -68,7 +68,7 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 | ADR                                                                   | 决策                                                                              | 状态     |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------- |
 | [0001](./0001-package-naming.md)                                      | 包命名——诚实命名，不用 "shared" / "core"                                          | Accepted |
-| [0002](./0002-dual-mode-consumption.md)                               | 双模式消费——`"source"` 给 Vite，CJS 构建给后端                                    | Accepted |
+| [0002](./0002-dual-mode-consumption.md)                               | 双模式消费——`"source"` 给 Vite，双格式 dist（ESM 主线 + CJS 兼容面）给 Node       | Accepted |
 | [0003](./0003-no-env-defaults.md)                                     | 共享包不做环境变量默认值                                                          | Accepted |
 | [0004](./0004-direct-contract-consumption.md)                         | 直接 import `@walnut/contract`，不加包装层                                        | Accepted |
 | [0005](./0005-jit-vs-build.md)                                        | 前端 only 包 JIT（源码），共享包构建 CJS                                          | Accepted |
@@ -99,12 +99,15 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 | [0030](./0030-admin-build-config-as-tooling-package.md)               | admin 构建配置抽出为 tooling 包                                                   | Accepted |
 | [0031](./0031-rust-toolchain-migration.md)                            | 前端工具链 Rust 化：oxfmt / oxlint / tsdown / tsrs / TNB                          | Accepted |
 | [0032](./0032-backend-tsconfig-single-source-and-build-assertions.md) | 后端 tsconfig 单真源与产物断言                                                    | Accepted |
+| [0033](./0033-server-esm-migration.md)                                | server 全面 ESM 迁移                                                              | Accepted |
 
 > 已登记的 ADR 目前全部是 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被
-> [0031](./0031-rust-toolchain-migration.md) **部分取代** —— 按 ADR 不回溯的惯例，0014 原文与
-> 状态都不改，取代关系只在新篇声明。枚举的价值在于：真出现 `Rejected` / `Superseded by ADR-NNNN`
-> 时，有地方放、也有门禁保证它被填对。
+> [0031](./0031-rust-toolchain-migration.md) **部分取代**；[0032](./0032-backend-tsconfig-single-source-and-build-assertions.md)
+> 的 Decision 5（`module: nodenext` 本轮不采用）已被 [0033](./0033-server-esm-migration.md)
+> **推进**（决策方向不变，落地形态换成 `esnext` / `bundler` + SWC `resolveFully`）—— 按 ADR
+> 不回溯的惯例，原文与状态都不改，取代 / 推进关系只在新篇声明。枚举的价值在于：真出现
+> `Rejected` / `Superseded by ADR-NNNN` 时，有地方放、也有门禁保证它被填对。
 
 ## 补充文档
 

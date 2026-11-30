@@ -18,20 +18,34 @@ This divergence is not an accident — it reflects the different deployment mode
 
 **Why the shared baseline is incompatible with the server:**
 
-| Option                   | `@walnut/tsconfig` baseline (`base.json` / `vue.json`) | `apps/server/tsconfig.json` (backend) |
-| ------------------------ | ------------------------------------------------------ | ------------------------------------- |
-| `module`                 | `ESNext`                                               | `commonjs`                            |
-| `moduleResolution`       | `bundler`                                              | `node`                                |
-| `target`                 | `ESNext`                                               | `es2022`                              |
-| `experimentalDecorators` | — (not set)                                            | `true` (required by NestJS)           |
-| `emitDecoratorMetadata`  | — (not set)                                            | `true` (required by NestJS)           |
-| `noEmit`                 | `true` (Vite handles output)                           | `false` (SWC needs `.js` output)      |
-| `verbatimModuleSyntax`   | `true`                                                 | incompatible with CJS `require()`     |
-| `erasableSyntaxOnly`     | `true` in `ts.json`                                    | not set (SWC handles decorators/emit) |
+| Option                   | `@walnut/tsconfig` baseline (`base.json` / `vue.json`) | `apps/server/tsconfig.json` (backend)                                    |
+| ------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `module`                 | `ESNext`                                               | `commonjs`（2026-11 起为 `esnext`，见下方追记）                          |
+| `moduleResolution`       | `bundler`                                              | `node`（2026-11 起为 `bundler`）                                         |
+| `target`                 | `ESNext`                                               | `es2022`                                                                 |
+| `experimentalDecorators` | — (not set)                                            | `true` (required by NestJS)                                              |
+| `emitDecoratorMetadata`  | — (not set)                                            | `true` (required by NestJS)                                              |
+| `noEmit`                 | `true` (Vite handles output)                           | `false` (SWC needs `.js` output)                                         |
+| `verbatimModuleSyntax`   | `true`                                                 | incompatible with CJS `require()`（ESM 翻转后不再是 CJS 冲突；仍未设置） |
+| `erasableSyntaxOnly`     | `true` in `ts.json`                                    | not set (SWC handles decorators/emit)                                    |
 
 Forcing the server to extend a shared preset would require `compilerOptions` overrides for every single divergent field — defeating the purpose of a shared base. Worse, a future developer adding a frontend-oriented option to a preset (e.g., `jsx: "preserve"`, which lives in `vue.json`) could silently break the server build. The presets were split by **runtime environment** precisely so that this class of assumption stops leaking across packages; the server sits outside all three environments.
 
 **This is permanent.** The CJS-vs-ESM divide is a fundamental property of the architecture, not a transitional state. If a future backend utility is extracted to a pnpm workspace package, it will follow the `@walnut/utils` pattern (Vite CJS build, `require` condition in `exports`), not a shared tsconfig base.
+
+> **2026-11-30 追记（部分被 [ADR 0033](./0033-server-esm-migration.md) 取代）**：上面那句
+> 「**This is permanent** / CJS-vs-ESM divide」**不再成立** —— server 已在 P0–P3 批次整批翻成 ESM
+> （`type: module` + `module: esnext` + `moduleResolution: bundler` + SWC `resolveFully`），
+> `module` / `moduleResolution` 两行现在与基线**同值**，CJS/ESM 的分歧消失。本决策的其余部分
+> 仍然有效：**不自包含地 extends 共享预设**这一结论不变 —— 剩余差异是**装饰器 / 发射**面的
+> （`experimentalDecorators` / `emitDecoratorMetadata` / `noEmit: false` / `target: es2022` /
+> 根 `paths` 与 `rootDir` 约定 / `composite: false`），这些字段一旦被预设继承进来，前端取向的
+> 选项仍可能静默污染后端构建，理由与本文前半段一致。
+>
+> 也**不**强求新增 `@walnut/tsconfig/nest.json` 预设：现有差异只剩「装饰器 + SWC 发射 + 内部
+> lib 别名」三组，每一条都必须在组合根上显式可见（`rootDir` 与 assets 的 strip root 是联动
+> 约定，见 ADR 0032 / `infra/README.md`）；把它们藏进一层预设，等于把一个要对着产物断言读的
+> 配置块挪到看不见的地方。**自包含 + 产物断言**是这套形态的验收面，不是历史遗留。
 
 ### Non-decision: No shared backend tsconfig base
 

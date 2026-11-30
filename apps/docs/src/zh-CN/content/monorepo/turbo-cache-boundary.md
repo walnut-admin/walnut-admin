@@ -304,8 +304,8 @@ turbo 再恢复 = 精确产物；未命中 ⇒ clean 先清、Vite 再在空目�
 同一批旧 hash chunk。照同一套模式补齐：admin 的 `clean:build`（`rimraf dist`）在根 `turbo.json`
 里 `cache: false`、挂进 `build.dependsOn`（与 `build:stage` 的 `clean:stage` 同形态）。
 **刻意不扩到所有包**：hash chunk 是 **Vite** 独有的风险；其余包的 `build` 产物是固定名文件
-（`dist/*.cjs`、`dist-stage/**` 的编译结果），additive 恢复不会「多出一套」，反而让每个包白付
-一次 `rimraf`。判据是「产物里有没有随内容变化的文件名」，不是「这个包也构建」。
+（`dist/*.js` / `dist/*.cjs`、`dist-stage/**` 的编译结果），additive 恢复不会「多出一套」，反而
+让每个包白付一次 `rimraf`。判据是「产物里有没有随内容变化的文件名」，不是「这个包也构建」。
 
 **负对照（同日，本机 12 核 Windows；口径 = 同一条缓存条目的冷跑 vs 命中回放）**：
 

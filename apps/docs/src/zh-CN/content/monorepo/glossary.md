@@ -42,7 +42,7 @@
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **catalog**                 | `pnpm-workspace.yaml` 的 `catalog:` 段 —— 依赖版本的**唯一**书写处。`catalogMode: strict` 下包内只能写 `"catalog:"`                                                                              |
 | **`workspace:*`**           | workspace 内部引用的唯一写法（syncpack 强制）                                                                                                                                                    |
-| **双模式消费**              | 同一个包经 `exports` 条件同时服务两端：`"source"` 给 Vite 读源码，`"require"` 给后端读 CJS 产物（ADR 0002）                                                                                      |
+| **双模式消费**              | 同一个包经 `exports` 条件同时服务两端：`"source"` 给 Vite 读源码，`"import"` 给后端读 ESM 产物（`"require"` 条件保留给仍走 require 的 CJS 消费方；双格式 dist 见 ADR 0002 / 0033）               |
 | **JIT / 源码直消费**        | `exports` 直接指向 `.ts` 源码，由消费方的打包器编译，**没有构建步骤**。`platform-web/*` 与 `@walnut/types` 属于这一类（ADR 0005）                                                                |
 | **barrel / 选择性 barrel**  | 包入口的 `index.ts`。ADR 0013 规定包入口用**显式具名 re-export**，`export *` 一次都不用；app 代码则**不建** barrel                                                                               |
 | **意图（intent）**          | 一次发版的版本变更声明。`pnpm change` 写、`pnpm version -r` 消费；文件仍是 changesets 格式（`.changeset/*.md`）                                                                                  |
@@ -58,7 +58,7 @@
 1. **共享包不做环境相关默认值。** 工具函数收参数，由调用方决定 dev/prod 行为。
 2. **共享包里不写 `import.meta.env` / `process.env`。** 那是 app 层的事。
 3. **直接消费 `@walnut/contract`。** 不加包装层 —— 直接从源码 import 类型与常量（ADR 0004）。
-4. **`private: true` 的包只被本仓源码消费。** CJS 构建产物**只**为后端消费而存在。
+4. **`private: true` 的包只被本仓源码消费。** 构建产物（ESM 主线 + CJS 兼容面的双格式 dist）**只**为本仓的 Node 消费方存在。
 
 > 上面前三条由 `pnpm lint`（ESLint 预设里有对应规则）与 ADR 约束；第 4 条是约定 —— 它意味着
 > 「`private` 字段的缺失**不**代表要发布到 npm」，见[架构地图](./architecture.md)的消费方式一节。

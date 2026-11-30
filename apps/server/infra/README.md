@@ -133,7 +133,10 @@ Nest CLI 的 assets manager 把 **tsconfig 的 effective rootDir** 当 strip roo
 ["apps/api/src", "apps/cli/src", "apps/worker/src", "libs"]
 ```
 
-`apps/api/src` **必须在首位** —— Nest 的 watch 只递归盯 `filenames[0]`。`libs` 是目录递归
+`apps/api/src` 放在首位（约定：dev 的主入口写在最前）。**别再用「Nest 的 watch 只递归盯
+`filenames[0]`」解释这条** —— 2026-11-30 的 P2 实测（ADR 0033 Decision 6）推翻了这个假设：
+Nest CLI 12 的 watch 覆盖**全部四条** filenames，`libs` 下新增 / 修改 / 删除文件都会触发
+重编译与自动重启。`libs` 是目录递归
 （`@swc/cli` 会遍历子目录），`libs/**/*.spec.ts` 由 tsconfig 的 `exclude` 挡掉；`nest build api`
 再用 `exclude` 挡掉 `apps/cli/**`（纯工具、不进镜像），cli 只在 `openapi:export` 里单独构建。
 三份 nest 配置的 `projects` 只有 api / cli / worker 三个 application 块 —— 每个 lib 的

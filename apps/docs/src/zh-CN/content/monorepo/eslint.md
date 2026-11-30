@@ -32,7 +32,7 @@ export default baseConfig()
 | 预设 | 文件 | 适用场景 |
 |------|------|---------|
 | `vue` | `vue.ts` | `apps/admin`、`apps/docs`——Vue 3 + TypeScript（+ UnoCSS） |
-| `nest` | `nest.ts` | `apps/server`——NestJS + CJS + decorators（带本地装饰器排序规则 `nest-local-rules.ts`） |
+| `nest` | `nest.ts` | `apps/server`——NestJS + ESM + decorators（带本地装饰器排序规则 `nest-local-rules.ts`；`ts/consistent-type-imports` 刻意关闭，理由见 [ADR 0033](../adr/0033-server-esm-migration.md) Decision 3） |
 | `base` | `base.ts` | **根 `eslint.config.ts`**、`apps/e2e`、`packages/generated/api-types`，以及没有自己配置的包（platform-any/*、platform-web/*、tooling/*）—— 纯平台无关基线（不开 Vue / UnoCSS）+ 两条脚本入口规则 `script-rules.ts` |
 
 各消费者在包根写一行 `eslint.config.ts`：

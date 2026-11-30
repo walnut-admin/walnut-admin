@@ -41,13 +41,13 @@ project references 常常收益为零（构建器不读 `references`）；但在
 
 ### 1.2 Walnut Admin 现状对照
 
-| 方面               | 业界标准                                     | Walnut Admin                        | 差距                                     |
-| ------------------ | -------------------------------------------- | ----------------------------------- | ---------------------------------------- |
-| 根 tsconfig        | `tsconfig.base.json`，全仓库共享             | ✅ `tsconfig.base.json`             | 无                                       |
-| config 包          | `@repo/typescript-config` 可发布的 config 包 | ❌ 没有                             | 不需要——当前规模用 root base config 足够 |
-| 后端 tsconfig      | extends root base，`module: "commonjs"`      | ✅ `apps/server/tsconfig.json` 独立 | 符合 ADR-0012                            |
-| source/declaration | `declaration: true` + `declarationMap: true` | ⚠️ 部分有                           | `@walnut/contract` 有，其他 package 无   |
-| noEmit 检查        | `tsc --noEmit` 作为独立的类型检查任务        | ✅ `types:check` 任务存在           | 无                                       |
+| 方面               | 业界标准                                     | Walnut Admin                                                               | 差距                                     |
+| ------------------ | -------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------- |
+| 根 tsconfig        | `tsconfig.base.json`，全仓库共享             | ✅ `tsconfig.base.json`                                                    | 无                                       |
+| config 包          | `@repo/typescript-config` 可发布的 config 包 | ❌ 没有                                                                    | 不需要——当前规模用 root base config 足够 |
+| 后端 tsconfig      | extends root base，`module: "commonjs"`      | ✅ `apps/server/tsconfig.json` 独立（`esnext` / `bundler`，2026-11-30 起） | 符合 ADR-0012 / 0033                     |
+| source/declaration | `declaration: true` + `declarationMap: true` | ⚠️ 部分有                                                                  | `@walnut/contract` 有，其他 package 无   |
+| noEmit 检查        | `tsc --noEmit` 作为独立的类型检查任务        | ✅ `types:check` 任务存在                                                  | 无                                       |
 
 ---
 
@@ -103,14 +103,16 @@ project references 常常收益为零（构建器不读 `references`）；但在
 | 内部 only（不发布） | 可省略 declaration，但**建议保留**（编辑器体验更好）                                                                        |
 | 使用枚举            | 开启 `"isolatedDeclarations": false`（否则每个 enum 需单独声明文件）                                                        |
 
-> **本仓现状（2026-11-29，ADR 0032）**：`apps/server` 仍是 `module: "commonjs"` +
-> `moduleResolution: "node"`。上表的 nodenext 是官方方向，但本仓实测 260 条诊断（decorated
-> signature 的 `import type`、契约包 ESM 相对导入扩展名、augment 漂移），超过可接受面，单独
-> 立项迁移；不要因为「模板这么写」就随手改掉 server 的 module 设置。
+> **本仓现状（2026-11-30 订正，ADR 0033）**：`apps/server` 已是 `type: module` +
+> `module: "esnext"` + `moduleResolution: "bundler"`（ESM 迁移 P0–P3 落地）。上表的 nodenext
+> 是官方方向，但本仓实测它的替代路径要手写 2077 处 `.js` + 59 处 augment 漂移（另有 170 处
+> decorated signature 的 `import type`），超过可接受面；本仓改用 bundler + SWC `resolveFully`
+> 在编译期补扩展名，并由产物断言兜底。不要因为「模板这么写」就把 server 改回 nodenext 或
+> commonjs（2026-11-29 的旧口径「仍是 commonjs/node」已失效）。
 
 ### 2.3 异构工具链的分层策略
 
-Walnut Admin 同时包含 **ESM/Vite（前端）** 和 **CJS/SWC（后端）** 两套构建体系。业界推荐做法（参考 CSS-Tricks、Sentry、Vercel 等工程团队的公开文档）：
+Walnut Admin 同时包含 **ESM/Vite（前端）** 与 **ESM/SWC（后端）** 两套构建体系（模块系统已统一，构建链仍是两条；2026-11-30 订正）。业界推荐做法（参考 CSS-Tricks、Sentry、Vercel 等工程团队的公开文档）：
 
 ```jsonc
 // tsconfig.base.json        ← 纯语言级选项（strict、target、lib）
@@ -141,13 +143,14 @@ Walnut Admin 同时包含 **ESM/Vite（前端）** 和 **CJS/SWC（后端）** �
 ```
 
 ```jsonc
-// apps/server/tsconfig.json  ← 后端：extends base + 后端专用选项
+// apps/server/tsconfig.json  ← 后端：不 extends 任何预设 + 后端专用选项（2026-11-30 现状）
 {
-  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "module": "commonjs",
-    "moduleResolution": "node",
-    "declaration": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "declaration": false,
     "outDir": "./dist",
     "paths": {
       "@walnut-server/config/*": ["./libs/config/src/*"],

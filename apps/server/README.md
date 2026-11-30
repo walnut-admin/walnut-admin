@@ -1,10 +1,13 @@
 # `@walnut/server` — Walnut Admin 后端
 
 NestJS 12 + SWC + PostgreSQL（TypeORM）+ Redis。**内部 Nest CLI monorepo**：`apps/api/` 与 `libs/` 不是 pnpm
-workspace 包，靠 `apps/server/tsconfig.json` 的 paths（`@walnut-server/*`）解析，与 app 一起由 SWC 编译。
+workspace 包，靠 `apps/server/tsconfig.json` 的 paths（`@walnut-server/*`）解析，与 app 一起由 SWC 编译成
+**ESM**（`package.json` 的 `"type": "module"` + tsconfig `esnext` / `bundler`；相对导入的扩展名由 Nest CLI
+注入的 SWC `resolveFully` 在编译期补齐）。
 
 > 为什么不做成 workspace 包：见 [ADR 0007](../docs/src/zh-CN/content/adr/0007-backend-libs-not-workspace.md)
-> （CJS + NestJS 耦合 + SWC 编译，不适合当 ESM 包）。
+> （NestJS 装饰器元数据 + SWC 统一编译 + 没有自己的 `package.json` / `exports` 面）。
+> ESM 形态与被否决的路径：见 [ADR 0033](../docs/src/zh-CN/content/adr/0033-server-esm-migration.md)。
 
 | 想看什么                                                                         | 去哪                                                                    |
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -65,11 +68,11 @@ API 文档（Scalar API Reference）：<http://localhost:3000/api>
 
 ```bash
 pnpm dev            # 开发（watch；静态资源随 assets 拷入 dist）
-pnpm build          # 生产构建（末尾校验 dist 的 i18n/public/views 资产）
+pnpm build          # 生产构建（末尾校验资产 + 别名改写 + ESM 产物形状）
 pnpm build:stage    # stage 构建（同上，dist-stage）
-pnpm start:prod     # 直接跑产物
+pnpm start:prod     # 直接跑产物（node dist/apps/api/src/main.js，ESM）
 pnpm lint           # ESLint（fix: pnpm lint:fix）
-pnpm types:check    # tsc --noEmit --pretty
+pnpm types:check    # tsrs --noEmit --pretty
 pnpm test           # vitest
 pnpm test:cov       # 覆盖率
 ```
