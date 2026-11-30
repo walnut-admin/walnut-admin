@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { stripComments } from './route-scan'
 
@@ -16,6 +17,8 @@ import { stripComments } from './route-scan'
  * - 生成物有、JSON 没有 → 生成物过期（或 JSON 被删键没重生成）；
  * - JSON 有、生成物没有 → 生成物缺键（新键不可被类型消费）；
  * - 两个语言目录（zh_CN / en_US）**各自**与生成物全等 —— 同时钉住语言间键集一致。
+ * - response namespace 与 contract 响应码 enum 同源：两个语言都必须覆盖全部业务码
+ *   （除 20000）—— 生成物 parity 管不到「两边同时缺一个码」的情况。
  *
  * 解析口径（照 check-seed 的源码/文件解析手法）：
  * - JSON 用 `JSON.parse` 展平成叶子路径（**用段数组序列化**比较：`{"a.b": "x"}` 与
@@ -27,6 +30,25 @@ import { stripComments } from './route-scan'
 
 export const I18N_ROOT = join(process.cwd(), 'apps/api/src/i18n')
 export const I18N_GENERATED_FILE = join(process.cwd(), 'libs/types/src/i18n.generated.d.ts')
+
+/**
+ * 全站业务错误码（contract 响应码 enum 去掉 20000 SUCCESS）—— response namespace 的
+ * 翻译面必须**逐码覆盖**它。生成物 parity 只保证「JSON ↔ d.ts 一致」，两个语言都缺同一个
+ * 码时照样全绿；这里把「码表 → 翻译」这条真正的运行期依赖钉住。
+ */
+export const TRANSLATED_ERROR_CODES: readonly string[] = Object.values(
+  WalnutAdminConstAppResponseCode,
+)
+  .filter((code) => code !== WalnutAdminConstAppResponseCode.SUCCESS)
+  .map(String)
+
+/** 缺翻译的错误码（纯函数；真实断言与篡改自测共用同一实现） */
+export function collectUncoveredResponseCodes(
+  keys: ReadonlySet<string>,
+  codes: readonly string[] = TRANSLATED_ERROR_CODES,
+): string[] {
+  return codes.filter((code) => !keys.has(code))
+}
 
 /** 段数组 → 稳定可比较的键（`\u0000` 不会出现在键名里，避免点号歧义） */
 function serializePath(segments: readonly string[]): string {
@@ -325,11 +347,42 @@ describe('i18n 生成物 parity（apps/api/src/i18n/* ↔ libs/types/src/i18n.ge
     ).toBe(true)
   })
 
-  it('错误码翻译与 ErrorMap 的码表同源（response.json 至少覆盖全部 4xx/5xx 码）', () => {
-    // 这条只做弱交叉：ErrorMap 的逐码判据在 error-map.drift.spec.ts；这里保证
-    // 「码有了但翻译没有」不会被漏到运行期（校验点更全的是 ErrorMap spec）
-    const zh = localeData.get('zh_CN')!.get('response')!
-    const en = localeData.get('en_US')!.get('response')!
-    expect(diffKeySets('zh_CN/response.json', zh, 'en_US/response.json', en)).toEqual([])
+  it('错误码翻译覆盖：zh_CN / en_US 的 response.json 都覆盖 contract 全部错误码（除 20000）', () => {
+    // 真正的判据是「码表 ⊆ 翻译」：response namespace 的键集必须覆盖 contract 响应码
+    // enum 的每一个业务码 —— 缺一个就是运行期把 i18n key 原文吐给用户。原实现只比
+    // zh vs en，两个语言同时缺同一个码时全绿（spec 名不副实，C4 review P2-1）。
+    expect(TRANSLATED_ERROR_CODES.length, 'contract 错误码数（除 20000）').toBeGreaterThan(10)
+
+    for (const locale of locales) {
+      const keys = localeData.get(locale)!.get('response')!
+      expect(
+        collectUncoveredResponseCodes(keys),
+        `${locale}/response.json 缺少这些错误码的翻译（页面会显示 i18n key 原文）—— ` +
+          '补 JSON 后重新生成 i18n.generated.d.ts',
+      ).toEqual([])
+    }
+
+    // 原双语一致断言保留：两个语言必须有同一套 response 键
+    expect(
+      diffKeySets(
+        'zh_CN/response.json',
+        localeData.get('zh_CN')!.get('response')!,
+        'en_US/response.json',
+        localeData.get('en_US')!.get('response')!,
+      ),
+    ).toEqual([])
+  })
+
+  it('篡改自测：从 zh_CN/response.json 删掉一个错误码键后必须报缺翻译', () => {
+    const anchor = String(WalnutAdminConstAppResponseCode.NOT_FOUND_ROUTE_NOT_FOUND)
+    const tampered = new Set(localeData.get('zh_CN')!.get('response'))
+    expect(tampered.has(anchor), `篡改锚点 ${anchor} 不在 zh_CN/response.json 里`).toBe(true)
+    tampered.delete(anchor)
+
+    const missing = collectUncoveredResponseCodes(tampered)
+    expect(
+      missing,
+      `删掉 ${anchor} 后必须报缺翻译，实际：${missing.join(' | ') || '（空）'}`,
+    ).toContain(anchor)
   })
 })
