@@ -20,10 +20,8 @@ export class Axios {
     this.createResponseInterceptor(responseInterceptors, responseInterceptorsCatch)
   }
 
-  private createRequestInterceptor(
-    interceptor: NonNullable<AxiosTransformers['requestInterceptors']>,
-  ) {
-    this.instance.interceptors.request.use(interceptor)
+  private createRequestInterceptor(interceptor: AxiosTransformers['requestInterceptors']) {
+    if (interceptor) this.instance.interceptors.request.use(interceptor)
   }
 
   private createResponseInterceptor(
