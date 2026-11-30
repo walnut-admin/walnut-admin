@@ -42,6 +42,8 @@ const [register, { onReadAndOpenUpdateForm, onDeleteConfirm, onApiList }] =
           textProp: () => t('app.cache.clear'),
           type: 'error',
           icon: 'ant-design:delete-outlined',
+          // 清空端点要 app:monitor:cache:clear（cache.controller.ts），补门禁防 40105
+          auth: `app:monitor:${authKey}:clear`,
           onClick: async () => {
             const { confirmed } = await useAppConfirm(t('app.cache.clear.confirm'))
 

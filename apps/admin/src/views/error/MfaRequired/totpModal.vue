@@ -37,6 +37,8 @@ const totpData = ref<AuthMfaTotpGenerate>()
 const verifyCode = ref('')
 const backupCodes = ref<string[]>([])
 
+// 绑定端点 `SysUserMfaBindTotpDTO` 是严格 6 位数字（minLen=maxLen=6 + numberString），
+// 与登录验证端点（6..20，含备用码）不是同一条通道 —— 这里保持 6 位，不要跟随放长。
 const canVerify = computed(() => verifyCode.value.length === 6)
 
 // start generate totpy

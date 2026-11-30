@@ -22,7 +22,9 @@ export const logOperateFormSchema: WForm.Schema.Item<SystemLogOperate>[] = [
       span: 1,
       type: 'dict',
       typeProps: {
-        dictType: 'sys_operate_type',
+        // actionType 列对应字典 sys_action_type（与 index.vue 的列定义一致）；
+        // 原先错用 sys_operate_type，标签取不到值。
+        dictType: 'sys_action_type',
       },
     },
   },

@@ -22,9 +22,17 @@ const emit = defineEmits<{
 
 const selectedMethod = inject<Ref<VerifyAuthMethod>>('selectedMethod')!
 
+/**
+ * TOTP 走 `/system/user/mfa/totp/verify`，服务端 DTO 是 6..20（TOTP 6 位数字 +
+ * 备用码 `XXXX-XXXX-XXXX`）；SMS / Email 仍是 6 位数字码。两种输入的控件形态不同：
+ * 前者用普通输入框（长度可变），后者用 OTP 分格输入。
+ */
+const isTotp = computed(() => selectedMethod.value?.type === 'totp')
+
 // Form data - using useState pattern from otp.vue
 const { stateRef: formData } = useState({
   verifyCode: [] as string[],
+  verifyCodeText: '',
   description: null,
 })
 
@@ -48,11 +56,32 @@ const [register] = useForm<typeof formData.value>({
         labelPlacement: 'top',
         labelAlign: 'left',
       },
+      visibleProp: {
+        vIf: computed(() => !isTotp.value),
+      },
       componentProp: {
         block: true,
         // `Raw:InputOtp` 是 naive-ui 的 `n-input-otp`，它直接调用 props.onFinish
         // （源码 `call(onFinish, value)`，不走 Vue 的 emit 包装）⇒ 用错误边界接住 rejection
         onFinish: withErrorBoundary('onVerify', onVerify),
+      },
+    },
+    {
+      type: 'Base:Input',
+      formProp: {
+        path: 'verifyCodeText',
+        labelPlacement: 'top',
+        labelAlign: 'left',
+      },
+      visibleProp: {
+        vIf: isTotp,
+      },
+      componentProp: {
+        maxlength: 20,
+        clearable: true,
+        placeholder: '000000 / XXXX-XXXX-XXXX',
+        // 输满 6 位后按回车即可提交；备用码继续输入到 14 位也可以（服务端会归一化分段）
+        onKeyupEnter: withErrorBoundary('onVerify', onVerify),
       },
     },
   ],
@@ -62,11 +91,15 @@ const [register] = useForm<typeof formData.value>({
  * Handle verification submit
  */
 async function onVerify() {
-  if (!formData.value.verifyCode?.length || formData.value.verifyCode.length < 6) {
+  // TOTP 通道：6..20（备用码 14 字符）；SMS / Email 通道仍是 6 位分格码
+  const code = isTotp.value
+    ? formData.value.verifyCodeText.trim()
+    : formData.value.verifyCode.join('')
+
+  if (code.length < 6 || code.length > 20) {
     return
   }
 
-  const code = formData.value.verifyCode.join('')
   emit('verify', code)
 }
 

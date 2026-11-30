@@ -70,7 +70,11 @@ const mfaMethods = ref<MfaMethod[]>([
   },
 ])
 
-const canVerify = computed(() => verifyCode.value.length === 6)
+/**
+ * 同一端点兼收 TOTP（6 位数字）与备用码（`XXXX-XXXX-XXXX`，14 字符），
+ * 服务端 DTO 约束 6..20 —— UI 跟随放长到 20，否则备用码登录不可达。
+ */
+const canVerify = computed(() => verifyCode.value.length >= 6)
 
 async function onInit() {
   try {
@@ -243,15 +247,15 @@ onBeforeMount(async () => {
         </p>
 
         <div class="mb-6">
-          <!-- data-testid：E2E 填写 6 位 TOTP 的输入框（placeholder 文案不是稳定契约） -->
+          <!-- data-testid：E2E 填写 TOTP / 备用码的输入框（placeholder 文案不是稳定契约） -->
           <NInput
             ref="nInputRef"
             v-model:value="verifyCode"
             placeholder="000000"
             size="large"
-            maxlength="6"
+            maxlength="20"
             :input-props="mfaCodeInputProps"
-            :allow-input="(value: string) => /^\d*$/.test(value)"
+            :allow-input="(value: string) => /^[A-Za-z0-9-]*$/.test(value)"
             class="text-center text-2xl tracking-widest font-mono"
             @keyup.enter="verifyTotp"
           >

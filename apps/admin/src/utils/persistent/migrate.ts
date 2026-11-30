@@ -42,10 +42,8 @@ export function setupStorageMigrations() {
     // clear sessionStorage
     sessionStorage.clear()
 
-    // clear backend cookies (async, doesn't block startup)
-    fetch('/api/reset-cookies', { method: 'POST' }).catch((err) => {
-      console.error('[storage-migration] Failed to clear backend cookies:', err)
-    })
+    // 原先这里还 POST /api/reset-cookies —— server 没有这条路由（每次升级白打 404）；
+    // 服务端 cookie 由下一次请求的 401 链路 / 重新登录自然覆盖，不需要前端主动清。
 
     console.log(`[storage-migration] All storage cleared`)
   } else {

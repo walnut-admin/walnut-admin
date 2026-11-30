@@ -3,11 +3,14 @@ import { isCancel } from 'axios'
 import { useAppNotiError } from '@/hooks/component/useNoti'
 import { AppI18n } from '@/locales/index'
 import { useAppRouterPush } from '@/router/index'
+import { layoutConst } from '@/router/routes/builtin'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 
 export async function responseInterceptorsCatch(err: AxiosError) {
   if (err.message === 'Network Error') {
-    await useAppRouterPush({ name: '500' })
+    // `'500'` 不是任何内置路由名（真实 name 是 layoutConst.serverError.name = 'App500'），
+    // 旧写法会让网络错误静默停在原地。
+    await useAppRouterPush({ name: layoutConst.serverError.name })
     return Promise.reject(err)
   }
 

@@ -126,6 +126,9 @@ const [
       read: `system:${key}:read`,
       update: `system:${key}:update`,
       delete: `system:${key}:delete`,
+      // 批量删除端点要求 deleteMany（user.controller.ts），缺这条会回退到 force-auth
+      // 判定，入口对所有角色隐藏。
+      deleteMany: `system:${key}:deleteMany`,
     },
 
     queryFormProps: {

@@ -63,7 +63,9 @@ export namespace IRequestPayload {
       }
 
       export interface Verify extends Send {
-        verifyCode: number
+        // server `OtpVerifyDTO` 与生成物均为 string（纯数字内容由 UI / 服务端校验），
+        // 原先写 number 与两处真源都错位。
+        verifyCode: string
       }
     }
 

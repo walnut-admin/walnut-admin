@@ -310,7 +310,9 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
             icon: 'mdi:lock-open-variant-outline',
           },
           buttonProps: {
-            auth: `system:user:device:lock`,
+            // 服务端端点要求 UNLOCK（user_device.controller.ts）；原先错用 lock，
+            // 只授 lock 的角色看得到按钮却必然 40105，只授 unlock 的反而看不到。
+            auth: `system:user:device:unlock`,
             type: 'warning',
             textProp: () => t('app.base.unlockDevice'),
           },
