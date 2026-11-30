@@ -17,11 +17,11 @@
 
 **总判定：本仓契约走的是路线 A（OpenAPI 中枢），而这恰好是 2026 年 REST 生态的成熟主流 —— 不换路线；真正的欠账集中在三处残差，全部可以在现有路线内收口，不需要引入任何新范式。** 开源案例（第 5 节）印证该判定：11 个仓库的归纳里本仓已是「OpenAPI 中枢 + 生成物入库 + 防漂移闸」的完备形态，soybean v3 草案甚至把与本仓现状同构的形态当作未来目标去规划。
 
-| 提问                    | 业界主流做法                                                                                            | 本仓现状                                                                                                                 | 判定                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| 1. 路由地址             | 三档：硬编码字符串（反模式）→ 集中常量表 + parity 门禁 → 生成物即路由表（`paths` 字面类型，拼错编译红） | 常量表（`packages/platform-any/contract/src/routes.ts`）+ route parity drift spec + `openapi:export` 零 diff（ADR 0023） | **已在主流上限**；残差：drift spec 对 CRUD 复合装饰器有盲区                                    |
-| 2. 模型接口与数据库设计 | 实体不出后端，wire DTO 隔离，前端用生成物；例外是 Prisma / Drizzle 小项目直接用 infer 类型              | entity 私有于 libs 数据面；DTO 谱系 + `ClassSerializer` 受控；`@walnut/api-types` 是唯一 wire 镜像                       | **无欠账，是强项**；残差：Safe DTO 兼任过滤面导致 `id` 可选，前端别名层垫了 `& { id: string }` |
-| 3. 接口入参出参         | DTO 单真源 → OpenAPI → 类型 / 客户端生成；消费端三形态（schemas + 手写签名 / `paths` 推导 / 全 SDK）    | 出参已生成化；入参已生成化（C1 收口，`request.d.ts` 只剩 4 条带理由残留）                                                | 请求类型生成化**已收口（C1，2026-11-30）**；剩余欠账是 Safe 别名 shim 源头修复（C2）           |
+| 提问                    | 业界主流做法                                                                                            | 本仓现状                                                                                                                 | 判定                                                                                            |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| 1. 路由地址             | 三档：硬编码字符串（反模式）→ 集中常量表 + parity 门禁 → 生成物即路由表（`paths` 字面类型，拼错编译红） | 常量表（`packages/platform-any/contract/src/routes.ts`）+ route parity drift spec + `openapi:export` 零 diff（ADR 0023） | **已在主流上限**；残差：drift spec 对 CRUD 复合装饰器有盲区                                     |
+| 2. 模型接口与数据库设计 | 实体不出后端，wire DTO 隔离，前端用生成物；例外是 Prisma / Drizzle 小项目直接用 infer 类型              | entity 私有于 libs 数据面；DTO 谱系 + `ClassSerializer` 受控；`@walnut/api-types` 是唯一 wire 镜像                       | **无欠账，是强项**；残差：Safe DTO 兼任过滤面导致 `id` 可选，前端别名层垫了 `& { id: string }`  |
+| 3. 接口入参出参         | DTO 单真源 → OpenAPI → 类型 / 客户端生成；消费端三形态（schemas + 手写签名 / `paths` 推导 / 全 SDK）    | 出参已生成化；入参已生成化（C1 收口，`request.d.ts` 只剩 4 条带理由残留）                                                | 请求类型生成化**已收口（C1，2026-11-30）**；Safe 别名 shim 源头修复**已收口（C2，2026-11-30）** |
 
 四条路线的一句话判定：
 
@@ -35,7 +35,7 @@
 **最重要的三条残差**（即收口计划的靶心）：
 
 1. **请求类型手写**：C1 前 `apps/admin/src/api/request.d.ts` 的 `IRequestPayload` 命名空间以手写 interface 为主（31 个成员，口径 2026-11-30），而同文件里已有「请求面就是生成物本身」的先例（`System.Deivce.Initial` 直接取 `components['schemas']['SysDeviceDTOInitialRequest']`）—— 说明这不是路线问题，是覆盖面问题。**已收口（C1，2026-11-30）**：31 个手写成员收敛为 4 条带理由残留（登录表单模型 `LoginFormModel`、`Google`、WebAuthn 三方交集、`Device.Initial`），其余请求面消费 `@walnut/api-types` 的 `AuthXxxRequest` / `SystemXxxRequest` 语义别名。
-2. **Safe 别名 shim**：`packages/generated/api-types/src/index.ts` 对 Safe 响应统一 `& { id: string }`，根源在 server 侧同一个 DTO 类兼任「list 过滤面（id 可选）」与「响应面（id 恒有）」；另有 AppLogger / AppMonitorCache 两处「约束性虚构」（DTO 本身无 id，垫 id 只为满足 `BaseAPI` 泛型约束，已登记 DESIGN-ISSUES）。
+2. **Safe 别名 shim**：`packages/generated/api-types/src/index.ts` 对 Safe 响应统一 `& { id: string }`，根源在 server 侧同一个 DTO 类兼任「list 过滤面（id 可选）」与「响应面（id 恒有）」；另有 AppLogger / AppMonitorCache 两处「约束性虚构」（DTO 本身无 id，垫 id 只为满足 `BaseAPI` 泛型约束，已登记 DESIGN-ISSUES）。**已收口（C2，2026-11-30）**：server 为相关模块派生响应面 DTO（`id` 进 `required`，locale 的 `groupKey` 一并必填），AppLogger / AppMonitorCache 补真实稳定 `id`（日志文件相对路径 / Redis 全量 key）；别名层的 `& { id: string }` / `& { id: string; groupKey: string }` 垫层清零。
 3. **权限码无跨端 parity**：`system:menu:create` 这类动作码 server 侧散在各 controller 的本地 `const Permissions`，admin 侧靠模板字符串拼（`` `system:${key}:create` ``），contract 只有权限**类型**枚举没有动作码全集 —— 这是 ADR 0023「按值上收」模式唯一没覆盖的高频契约面，改名 / 删码两端都不会红。
 
 ## 3. 本仓现状基线（契约双轨制）
@@ -82,7 +82,7 @@ server DTO（class-validator + @ApiProperty / 自定义 field 装饰器）
 
 **接口入参出参** —— 出参已生成化，入参已收口（C1）：
 
-- 出参：admin 82 个文件 import `@walnut/api-types`（口径 2026-11-30），业务 API 函数的响应泛型全部来自生成物别名；`src/api/types/frontend-shapes.ts` 只保留「不可从 swagger 推导」的前端消费形态（如 `AuthPermissions` 变换结果）。别名层垫了三类 shim：「Safe `& { id: string }`」（响应恒真补偿）、「无 id DTO 的约束性虚构」（AppLogger / AppMonitorCache）、「端点响应别名」（正确形态，不是 shim）。
+- 出参：admin 82 个文件 import `@walnut/api-types`（口径 2026-11-30），业务 API 函数的响应泛型全部来自生成物别名；`src/api/types/frontend-shapes.ts` 只保留「不可从 swagger 推导」的前端消费形态（如 `AuthPermissions` 变换结果）。别名层历史上垫过三类 shim：「Safe `& { id: string }`」（响应恒真补偿）、「无 id DTO 的约束性虚构」（AppLogger / AppMonitorCache）、「端点响应别名」（正确形态，不是 shim）——前两类**已随 C2（2026-11-30）从 server 源头收口**（响应面 DTO 的 `id` 必填 + 组装行补真实稳定 id），现在只剩第三类。
 - 入参：**已收口（C1，2026-11-30）**。`apps/admin/src/api/request.d.ts` 只剩 4 条带理由残留（`LoginFormModel` 客户端表单模型、`Google`、WebAuthn 三方交集、`Device.Initial`），OTP / TOTP / WebAuthn options / OPAQUE / Deleted.Recover / UserIdentity / UserDevice 的请求面全部改消费 `@walnut/api-types` 的 `AuthXxxRequest` / `SystemXxxRequest` 语义别名；路径参数（identity 的 type/purpose、device 的 deviceId）在 API 函数签名里显式前置，body 只留生成 DTO。
 
 ## 4. 路线全景
@@ -238,7 +238,7 @@ server DTO（class-validator + @ApiProperty / 自定义 field 装饰器）
 
 - **业界答案**：共识是「实体不出后端」，前端拿 wire DTO 或生成物；把 ORM 实体类型直接给前端（常见于 Prisma `User` / Drizzle infer 的小项目）被成熟项目视为反模式 —— 实体形状是存储优化对象，一改动就波及前端，且序列化形态（`Date` → ISO string、关联的 inflate / deflate）在类型上不可见。案例反例都有实仓出处（§5.3b / §5.4）：Twenty 的 `@Entity` + `@ObjectType` 同体（DB 迁移 = API breaking）、Cal.com 前端 56 处 import `@calcom/prisma`、soybean-nestjs 的 DTO 直接 `@IsEnum(Status)` 把 Prisma 枚举漏到契约面。
 - **本仓已有**：分层完整（entity 私有 → DTO 谱系 → ClassSerializer 受控 → 生成物镜像），且比多数开源项目多了两道闸（ClassSerializer 强制 `@Expose`、openapi 零 diff）。**这一问没有欠账。**
-- **残差与去向**：Safe DTO 兼任过滤面导致响应面 `id` 可选 → 前端别名层垫 shim → 计划批次 C2 从 server 源头修复（拆出响应面 DTO 或注解响应面必填），顺带清掉 AppLogger / AppMonitorCache 两处约束性虚构。
+- **残差与去向**：Safe DTO 兼任过滤面导致响应面 `id` 可选 → 前端别名层垫 shim → **已收口（C2，2026-11-30）**：server 在响应声明处改用响应面 DTO（`id` 恒有，locale 的 `groupKey` 一并必填），AppLogger / AppMonitorCache 由 server 补真实稳定 id（日志文件相对路径 / Redis 全量 key），别名层垫层清零、BaseAPI 的 `{ id: string }` 约束不变。
 
 ### 6.3 接口入参出参
 
