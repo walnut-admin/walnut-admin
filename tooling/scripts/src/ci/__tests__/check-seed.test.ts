@@ -13,13 +13,17 @@ import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import {
+  ADMIN_ROUTE_FILE,
   ADMIN_VIEWS_DIR,
+  ADMIN_VIEWS_GLOB,
   collectFindings,
   collectMenuViewFindings,
+  CONTRACT_MENU_FILE,
   CONTRACT_PERMISSIONS_FILE,
   DICT_CONTRACT_PARITY,
   FORBIDDEN_COLLECTIONS,
   loadContractDictValues,
+  loadContractMenuEnums,
   loadContractPermissions,
   parseContractConstValues,
   parseContractPermissions,
@@ -645,6 +649,34 @@ describe('菜单 ↔ admin 视图对账（C4 / G4）', () => {
     ) as Array<Record<string, unknown>>
     const findings = collectMenuViewFindings(menuRows, modules, SEED_DIR)
     expect(findings).toEqual([])
+  })
+
+  it('真实仓库：contract 菜单枚举可解析（MenuType / MenuTernal 值集非空且未漂移）', () => {
+    const enums = loadContractMenuEnums(REPO_ROOT)
+    expect([...enums.types].sort()).toEqual(['catalog', 'element', 'menu'])
+    expect([...enums.ternals].sort()).toEqual(['external', 'internal', 'none'])
+    expect(existsSync(join(REPO_ROOT, CONTRACT_MENU_FILE))).toBe(true)
+  })
+
+  it('反例：type 拼成未知值（Menu）→ 报红（否则整行从 component/name 对账里静默消失）', () => {
+    // 对账只查 type = 'menu'：'Menu' 会让该行被过滤掉，component/name 判据完全看不到它
+    const root = makeRepo(menuCollections({ type: 'Menu' }))
+    expect(details(root)).toContain('type 不是 contract MenuType 值集')
+  })
+
+  it('反例：ternal 拼成未知值（External）→ 报红（否则会被当成非 none 跳过）', () => {
+    const root = makeRepo(menuCollections({ ternal: 'External' }))
+    expect(details(root)).toContain('ternal 不是 contract MenuTernal 值集')
+  })
+
+  it('glob 锚点：route.ts 的 import.meta.glob 字面量与 ADMIN_VIEWS_DIR 的 fs 枚举口径一致', () => {
+    // 门禁按 ADMIN_VIEWS_DIR 递归枚举视图；route.ts 的 glob 一旦改窄（如只收 views/system），
+    // 两边判定口径分叉且没有任何报错 —— 这行源码锚点就是分叉的报警器（C4 review P3-7）。
+    const source = readFileSync(join(REPO_ROOT, ADMIN_ROUTE_FILE), 'utf8')
+    expect(
+      source,
+      `${ADMIN_ROUTE_FILE} 缺 glob 字面量（route.ts 的 glob 改窄 / 换形态了？）`,
+    ).toContain(`import.meta.glob('${ADMIN_VIEWS_GLOB}')`)
   })
 
   it('反例：component 不在 glob 集合 → 报红（空白页且构建不报错）', () => {

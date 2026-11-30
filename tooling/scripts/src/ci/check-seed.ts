@@ -26,7 +26,9 @@
  * 解析 `KEY: '值'` 叶子，要求 seed 的 dict data 值集与 contract **全等**（缺一多一都红，
  * 重复值单独报，受管 label 必须在 zh_CN / en_US 的 `sys_locale` 存在）。
  * 菜单 ↔ 视图对账（C4）读 admin 构建面的同一 glob 集合（`ADMIN_VIEWS_DIR` 递归枚举）+
- * 每个 .vue 的 `defineOptions({ name })`（见 `collectMenuViewFindings`）。
+ * 每个 .vue 的 `defineOptions({ name })`（见 `collectMenuViewFindings`）；对账**之前**先
+ * 校验全部 `sys_menu` 行的 `type` / `ternal` ∈ contract `MenuType` / `MenuTernal`
+ * （见 `menuEnumFindings`）—— 未知值会让该行从对账里静默消失。
  *
  * ## 本门禁**查不到**的那一面（别把它当成已被某道闸覆盖）
  *
@@ -231,6 +233,33 @@ export function loadContractPermissions(repoRoot = REPO_ROOT): ReadonlySet<strin
   return parseContractPermissions(readFileSync(join(repoRoot, CONTRACT_PERMISSIONS_FILE), 'utf8'))
 }
 
+/**
+ * 菜单枚举契约的源码路径（C4 review P2-3）。
+ *
+ * `sys_menu.type` / `sys_menu.ternal` 的值集真源是 contract 的 `MenuType` / `MenuTernal`
+ * （`export const NAME = { KEY: '字面量' } as const`，与字典 parity 同一解析手法）。
+ * 为什么单列：component/name 对账只查 `type = 'menu'` 且 `ternal = 'none'` 的行 ——
+ * `type: 'Menu'` 这类拼错值会让整行从对账里**静默消失**，所以必须先做枚举校验。
+ */
+export const CONTRACT_MENU_FILE = 'packages/platform-any/contract/src/menu.ts'
+
+export interface IContractMenuEnums {
+  types: ReadonlySet<string>
+  ternals: ReadonlySet<string>
+}
+
+/**
+ * 读取真实仓库的菜单枚举值集（`MenuType` / `MenuTernal`）。
+ * 文件缺失 / 常量形态变化一律抛（复用 `parseContractConstValues` 的 fail loudly 口径）。
+ */
+export function loadContractMenuEnums(repoRoot = REPO_ROOT): IContractMenuEnums {
+  const text = readFileSync(join(repoRoot, CONTRACT_MENU_FILE), 'utf8')
+  return {
+    types: parseContractConstValues(text, 'MenuType', `${CONTRACT_MENU_FILE}#MenuType`),
+    ternals: parseContractConstValues(text, 'MenuTernal', `${CONTRACT_MENU_FILE}#MenuTernal`),
+  }
+}
+
 /** 一张字典的 parity 来源：字典类型名 + contract 源码文件 + 常量名 */
 export interface DictParitySource {
   dictType: string
@@ -365,8 +394,9 @@ interface Row extends Record<string, unknown> {}
 /**
  * 收集所有问题（纯函数式：给个仓库根目录就能跑，便于用例拿临时目录构造反例）。
  *
- * `contractPermissions` / `contractDictValues` 缺省用真实仓库的 contract 值集：夹具根目录是
- * 临时目录、不含 `packages/`，判据的来源必须是「仓库当前真正的契约」。
+ * `contractPermissions` / `contractDictValues` / `contractMenuEnums` 缺省用真实仓库的
+ * contract 值集：夹具根目录是临时目录、不含 `packages/`，判据的来源必须是「仓库当前
+ * 真正的契约」。
  *
  * `adminViewModules` 缺省从 `repoRoot` 的 admin 源码读（夹具根目录没有 admin 源码时返回
  * `null`，菜单↔视图对账跳过 —— 真实门禁路径由 `main` 断言目录存在，不会静默跳过）。
@@ -377,6 +407,7 @@ export function collectFindings(
   contractPermissions: ReadonlySet<string> = loadContractPermissions(),
   contractDictValues: ReadonlyMap<string, ReadonlySet<string>> = loadContractDictValues(),
   adminViewModules: readonly IAdminViewModule[] | null = readAdminViewModules(repoRoot),
+  contractMenuEnums: IContractMenuEnums = loadContractMenuEnums(),
 ): SeedFinding[] {
   const dir = join(repoRoot, seedDir)
   const findings: SeedFinding[] = []
@@ -482,6 +513,7 @@ export function collectFindings(
 
   findings.push(...referentialFindings(loaded, seedDir))
   findings.push(...appSettingFindings(loaded.get('app_setting'), seedDir))
+  findings.push(...menuEnumFindings(loaded.get('sys_menu'), contractMenuEnums, seedDir))
   findings.push(...menuPermissionFindings(loaded.get('sys_menu'), contractPermissions, seedDir))
   findings.push(...collectMenuViewFindings(loaded.get('sys_menu'), adminViewModules, seedDir))
   findings.push(
@@ -646,6 +678,15 @@ function dictParityFindings(
  */
 export const ADMIN_VIEWS_DIR = 'apps/admin/src/views'
 
+/**
+ * glob 锚点（C4 review P3-7）：`ADMIN_VIEWS_DIR` 的 fs 枚举镜像的是 route.ts 里那行
+ * `import.meta.glob`（`../../views` 递归匹配全部 `.vue`）。route.ts 把 glob 改窄（例如只收
+ * `views/system`）时，门禁仍按全量视图对账 —— 判定口径分叉且无人发现。用例直接断言
+ * route.ts 源码含该字面量（真实仓库用例），改窄 / 换形态立刻红。
+ */
+export const ADMIN_ROUTE_FILE = 'apps/admin/src/router/utils/route.ts'
+export const ADMIN_VIEWS_GLOB = '../../views/**/*.vue'
+
 /** 一个 admin 视图组件：component 标识（相对 views 的路径去掉 .vue）+ defineOptions name */
 export interface IAdminViewModule {
   component: string
@@ -770,6 +811,54 @@ export function collectMenuViewFindings(
           '（keep-alive include 用的是菜单 name，组件名不一致时该页缓存静默失效）—— ' +
           '两边对齐到同一个名字',
       })
+    }
+  }
+
+  return findings
+}
+
+/**
+ * `sys_menu.type` / `sys_menu.ternal` 枚举校验（C4 review P2-3）。
+ *
+ * 为什么必须做在 component/name 对账**之前**：对账只查 `type = 'menu'` 且
+ * `ternal = 'none'` 的行。把 `type` 拼成 `Menu` / `elementt` 之类的未知值，整行就会从
+ * 对账里静默消失（门禁变安慰剂）；`ternal` 同理（未知值被当成非 none 跳过）。
+ *
+ * 值集来自 contract 源码（`MenuType` / `MenuTernal`，`loadContractMenuEnums`）。`ternal`
+ * 缺省（null / undefined）按列默认值 `none` 处理 —— 与 `collectMenuViewFindings` 的过滤
+ * 口径 `String(row.ternal ?? 'none')` 一致；`type` 是必填列，null / 未知值都判红。
+ */
+export function menuEnumFindings(
+  rows: Row[] | undefined,
+  enums: IContractMenuEnums,
+  seedDir: string,
+): SeedFinding[] {
+  if (rows === undefined) return []
+
+  const findings: SeedFinding[] = []
+  const types = [...enums.types].sort().join(', ')
+  const ternals = [...enums.ternals].sort().join(', ')
+
+  for (const [index, row] of rows.entries()) {
+    const where = `第 ${index} 行（${String(row.title ?? row.name ?? row.id)}）`
+
+    if (typeof row.type !== 'string' || !enums.types.has(row.type))
+      findings.push({
+        file: `${seedDir}/sys_menu.json`,
+        detail:
+          `${where} 的 type 不是 contract MenuType 值集 [${types}] 之一` +
+          `（收到 ${JSON.stringify(row.type)}）—— 未知 type 会让菜单对账整行静默跳过`,
+      })
+
+    // ternal 缺省 = none（列默认值），只有显式值才参与枚举校验
+    if (row.ternal !== null && row.ternal !== undefined) {
+      if (typeof row.ternal !== 'string' || !enums.ternals.has(row.ternal))
+        findings.push({
+          file: `${seedDir}/sys_menu.json`,
+          detail:
+            `${where} 的 ternal 不是 contract MenuTernal 值集 [${ternals}] 之一` +
+            `（收到 ${JSON.stringify(row.ternal)}）—— 未知 ternal 会让菜单对账整行静默跳过`,
+        })
     }
   }
 
@@ -1038,7 +1127,7 @@ export function main(): void {
   if (findings.length === 0) {
     line(
       'ok',
-      '数据集形态正确：必需表齐全、无凭据形状、无 Extended JSON 残留、体积在预算内、引用完整、裁剪已生效、菜单权限 ⊆ contract 全集、受管字典值集 ⇔ contract 全等（label 双语齐全、无重复值）、菜单 component ∈ admin 视图集合且 name 与 defineOptions 一致',
+      '数据集形态正确：必需表齐全、无凭据形状、无 Extended JSON 残留、体积在预算内、引用完整、裁剪已生效、菜单 type/ternal ∈ contract 枚举、菜单权限 ⊆ contract 全集、受管字典值集 ⇔ contract 全等（label 双语齐全、无重复值）、菜单 component ∈ admin 视图集合且 name 与 defineOptions 一致',
     )
     // best effort：只在「seed 输入面真的变了」时提醒一句（口径见文件头）。
     // 拿不到 diff、git 不在、路径形态变了 —— 一律安静跳过，**绝不判红**。
