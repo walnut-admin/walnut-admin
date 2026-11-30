@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { AppPermissions } from '@walnut/contract'
 import AppMonitorServerBattery from './src/battery.vue'
 import AppMonitorServerCPU from './src/cpu.vue'
 import AppMonitorServerDisk from './src/disk.vue'
@@ -19,7 +20,7 @@ defineOptions({
       <n-grid cols="1" :x-gap="4" :y-gap="4" responsive="screen">
         <n-grid-item>
           <WAppAuthorize
-            value="app:monitor:server:cpu"
+            :value="AppPermissions.MONITOR.SERVER.CPU"
             preset="tip"
             preset-width="100%"
             preset-height="230px"
@@ -32,7 +33,7 @@ defineOptions({
 
         <n-grid-item>
           <WAppAuthorize
-            value="app:monitor:server:memory"
+            :value="AppPermissions.MONITOR.SERVER.MEMORY"
             preset="tip"
             preset-width="100%"
             preset-height="230px"
@@ -45,7 +46,7 @@ defineOptions({
 
         <n-grid-item>
           <WAppAuthorize
-            value="app:monitor:server:os"
+            :value="AppPermissions.MONITOR.SERVER.OS"
             preset="tip"
             preset-width="100%"
             preset-height="230px"
@@ -58,7 +59,7 @@ defineOptions({
 
         <n-grid-item>
           <WAppAuthorize
-            value="app:monitor:server:system"
+            :value="AppPermissions.MONITOR.SERVER.SYSTEM"
             preset="tip"
             preset-width="100%"
             preset-height="230px"
@@ -75,7 +76,7 @@ defineOptions({
       <n-grid cols="1" :x-gap="4" :y-gap="4" responsive="screen">
         <n-grid-item>
           <WAppAuthorize
-            value="app:monitor:server:disk"
+            :value="AppPermissions.MONITOR.SERVER.DISK"
             preset="tip"
             preset-width="100%"
             preset-height="230px"
@@ -88,7 +89,7 @@ defineOptions({
 
         <n-grid-item>
           <WAppAuthorize
-            value="app:monitor:server:battery"
+            :value="AppPermissions.MONITOR.SERVER.BATTERY"
             preset="tip"
             preset-width="100%"
             preset-height="230px"
@@ -101,7 +102,7 @@ defineOptions({
 
         <n-grid-item>
           <WAppAuthorize
-            value="app:monitor:server:time"
+            :value="AppPermissions.MONITOR.SERVER.TIME"
             preset="tip"
             preset-width="100%"
             preset-height="230px"
@@ -114,7 +115,7 @@ defineOptions({
 
         <n-grid-item>
           <WAppAuthorize
-            value="app:monitor:server:network"
+            :value="AppPermissions.MONITOR.SERVER.NETWORK"
             preset="tip"
             preset-width="100%"
             preset-height="230px"

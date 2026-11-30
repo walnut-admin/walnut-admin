@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { SystemDictType } from '@walnut/api-types'
+import { SystemPermissions } from '@walnut/contract'
 import { computed } from 'vue'
 import { dictTypeAPI } from '@/api/system/dict'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -20,7 +21,6 @@ const { t } = useAppI18n()
 
 // locale unique key
 const localeKey = 'dictType'
-const authKey = 'dict:type'
 const keyField = 'id'
 
 const [
@@ -51,10 +51,10 @@ const [
     ],
 
     auths: {
-      list: `system:${authKey}:list`,
-      create: `system:${authKey}:create`,
-      read: `system:${authKey}:read`,
-      update: `system:${authKey}:update`,
+      list: SystemPermissions.DICT.TYPE.LIST,
+      create: SystemPermissions.DICT.TYPE.CREATE,
+      read: SystemPermissions.DICT.TYPE.READ,
+      update: SystemPermissions.DICT.TYPE.UPDATE,
     },
 
     queryFormProps: {

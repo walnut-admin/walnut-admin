@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { SystemUserDeviceListItem } from '@walnut/api-types'
 import { useState } from '@walnut/client/hooks/core/useState'
+import { SystemPermissions } from '@walnut/contract'
 import { computed, ref } from 'vue'
 import {
   forceQuitUserDeviceAPI,
@@ -143,7 +144,7 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
   striped: true,
   rowKey: (row) => row.deviceId!,
   auths: {
-    list: 'system:user:device:list',
+    list: SystemPermissions.USER.DEVICE.LIST,
   },
   apiProps: {
     listApi: listUserDevicesAPI,
@@ -271,7 +272,7 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
             textProp: () => t('app.security.device.updateName'),
             type: 'info',
             size: 'small',
-            auth: `system:user:device:updateName`,
+            auth: SystemPermissions.USER.DEVICE.UPDATE_NAME,
           },
           iconProps: {
             icon: 'mdi:update',
@@ -287,7 +288,7 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
             icon: 'mdi:lock-outline',
           },
           buttonProps: {
-            auth: `system:user:device:lock`,
+            auth: SystemPermissions.USER.DEVICE.LOCK,
             type: 'warning',
             textProp: () => t('app.base.lockDevice'),
           },
@@ -312,7 +313,7 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
           buttonProps: {
             // 服务端端点要求 UNLOCK（user_device.controller.ts）；原先错用 lock，
             // 只授 lock 的角色看得到按钮却必然 40105，只授 unlock 的反而看不到。
-            auth: `system:user:device:unlock`,
+            auth: SystemPermissions.USER.DEVICE.UNLOCK,
             type: 'warning',
             textProp: () => t('app.base.unlockDevice'),
           },
@@ -329,7 +330,7 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
             icon: 'ant-design:logout-outlined',
           },
           buttonProps: {
-            auth: `system:user:device:forceQuit`,
+            auth: SystemPermissions.USER.DEVICE.FORCE_QUIT,
             type: 'error',
             textProp: () => t('app.monitor.user.forceLogout'),
           },

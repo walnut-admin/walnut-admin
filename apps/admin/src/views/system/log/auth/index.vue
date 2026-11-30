@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { SystemLogAuth } from '@walnut/api-types'
+import { SystemPermissions } from '@walnut/contract'
 import { logAuthAPI } from '@/api/system/log'
 
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -10,8 +11,6 @@ defineOptions({
 
 // locale unique key
 const localeKey = 'log.auth'
-// auth key
-const authKey = 'log:auth'
 const keyField = 'id'
 
 const [register, { onDeleteManyConfirm, onDeleteConfirm, onApiList, onGetApiListParams }] =
@@ -35,9 +34,9 @@ const [register, { onDeleteManyConfirm, onDeleteConfirm, onApiList, onGetApiList
       ],
 
       auths: {
-        list: `system:${authKey}:list`,
-        delete: `system:${authKey}:delete`,
-        deleteMany: `system:${authKey}:deleteMany`,
+        list: SystemPermissions.LOG.AUTH.LIST,
+        delete: SystemPermissions.LOG.AUTH.DELETE,
+        deleteMany: SystemPermissions.LOG.AUTH.DELETE_MANY,
       },
 
       queryFormProps: {

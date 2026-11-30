@@ -25,9 +25,11 @@ export interface LoginFormModel {
  * 请求面**手写残留**容器。
  *
  * 判据沿用 `System.Deivce.Initial` 的先例（见其注释）：**请求面就是生成物本身，不再有 shim**。
- * 本容器的成员都消费 `@walnut/api-types` 的 `AuthXxxRequest` / `SystemXxxRequest` 语义别名
- * （C1 契约收口），保留的每一条都带「为什么推导不了」的理由；新增成员前先确认两件事：
- * server 是否真的读这个 body、生成物是否真的缺这块形状。
+ * 本容器的成员按来源分三类：语义别名（`@walnut/api-types` 的 `AuthXxxRequest`）为主；
+ * `System.Deivce.Initial` 从生成物 `components` 直取（生成 schema 本体）；`Google` 是**无
+ * server 真源**的例外（controller 无 `@Body()`，原 DTO 在 C1 已删）。保留的每一条都带
+ * 「为什么推导不了」的理由；新增成员前先确认两件事：server 是否真的读这个 body、
+ * 生成物是否真的缺这块形状。
  *
  * 范围限定：这条判据只说**本容器成员**。容器之外的请求面例外（如 `/auth/mfa/verify` 的内联
  * `{ trusted }`、`clearPasswordAPI` 手写的 `{ id }`）不在本容器/本批范围内，别据此反推它们也

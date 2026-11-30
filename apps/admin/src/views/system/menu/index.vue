@@ -6,6 +6,7 @@ import type { IAppSystemMenuForm } from './types'
 import type { WForm } from '@/components/UI/Form'
 import { objectToPaths, pathsToObject } from '@walnut/client/browser/shared'
 import { useState } from '@walnut/client/hooks/core/useState'
+import { SystemPermissions } from '@walnut/contract'
 import { omit } from 'lodash-es'
 
 import { computed, ref } from 'vue'
@@ -31,6 +32,23 @@ const { t } = useAppI18n()
 // ref
 const actionType = ref<IActionType>('create')
 const targetTreeItem = ref<string>('')
+
+/**
+ * 表单动作 → 权限点。动作集合封闭（create / update）：原来的模板拼接
+ * `` `system:menu:${actionType.value}` `` 把类型值直接当权限段，新增动作时会静默拼出
+ * 不存在的权限串；这里逐个列常量，`detail`（类型里的只读动作）在菜单页没有表单入口，
+ * 落到 read 只为穷尽 IActionType。
+ */
+function getMenuFormPermission(action: IActionType): string {
+  switch (action) {
+    case 'create':
+      return SystemPermissions.MENU.CREATE
+    case 'update':
+      return SystemPermissions.MENU.UPDATE
+    default:
+      return SystemPermissions.MENU.READ
+  }
+}
 
 const loading = ref(false)
 
@@ -80,8 +98,8 @@ const [registerTree] = useTree<SystemMenu>({
   maxHeight: '75vh',
 
   auths: {
-    delete: 'system:menu:delete',
-    update: 'system:menu:update',
+    delete: SystemPermissions.MENU.DELETE,
+    update: SystemPermissions.MENU.UPDATE,
   },
 
   extraDropdownOptions: [
@@ -182,7 +200,7 @@ const [register, { validate, restoreValidation }] = useForm<IAppSystemMenuForm>(
           {
             textProp: () => t('app.base.save'),
             type: 'primary',
-            auth: computed(() => `system:menu:${actionType.value}`),
+            auth: computed(() => getMenuFormPermission(actionType.value)),
             loading,
             disabled: loading,
             onClick: async () => {
@@ -206,7 +224,7 @@ const [register, { validate, restoreValidation }] = useForm<IAppSystemMenuForm>(
           },
           {
             textProp: () => t('app.base.reset'),
-            auth: computed(() => `system:menu:${actionType.value}`),
+            auth: computed(() => getMenuFormPermission(actionType.value)),
             loading,
             disabled: loading,
             onClick: async () => {

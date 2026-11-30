@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { SystemDeptTree, SystemMenu, SystemRole } from '@walnut/api-types'
 import type { IActionType } from '@walnut/types/universal'
-import { DataScope } from '@walnut/contract'
+import { DataScope, SystemPermissions } from '@walnut/contract'
 import { computed } from 'vue'
 import { roleAPI } from '@/api/system/role'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -125,10 +125,10 @@ const [register, { onOpenCreateForm, onReadAndOpenUpdateForm, onGetActionType, o
       ],
 
       auths: {
-        list: `system:${key}:list`,
-        create: `system:${key}:create`,
-        read: `system:${key}:read`,
-        update: `system:${key}:update`,
+        list: SystemPermissions.ROLE.LIST,
+        create: SystemPermissions.ROLE.CREATE,
+        read: SystemPermissions.ROLE.READ,
+        update: SystemPermissions.ROLE.UPDATE,
       },
 
       queryFormProps: {

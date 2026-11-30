@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { SystemDevice, SystemLogOperate } from '@walnut/api-types'
 import type { Recordable } from 'easy-fns-ts'
+import { SystemPermissions } from '@walnut/contract'
 import { computed, ref } from 'vue'
 import { getLogOperateDeviceAPI, getLogOperateSnapshotAPI, logOperateAPI } from '@/api/system/log'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -16,14 +17,12 @@ defineOptions({
 const { t } = useAppI18n()
 
 const auths = {
-  getSnapshot: 'system:log:operate:getSnapshot',
-  getDevice: 'system:log:operate:getDevice',
+  getSnapshot: SystemPermissions.LOG.OPERATE.GET_SNAPSHOT,
+  getDevice: SystemPermissions.LOG.OPERATE.GET_DEVICE,
 }
 
 // locale unique key
 const localeKey = 'log.operate'
-// auth key
-const authKey = 'log:operate'
 const keyField = 'id'
 
 const showMerge = ref(false)
@@ -103,8 +102,8 @@ const [register, { onReadAndOpenUpdateForm, onApiList, onGetApiListParams, onGet
       singleLine: false,
 
       auths: {
-        list: `system:${authKey}:list`,
-        read: `system:${authKey}:read`,
+        list: SystemPermissions.LOG.OPERATE.LIST,
+        read: SystemPermissions.LOG.OPERATE.READ,
       },
 
       queryFormProps: {

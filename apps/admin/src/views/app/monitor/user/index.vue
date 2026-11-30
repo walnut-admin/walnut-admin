@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { AppMonitorUser } from '@walnut/api-types'
+import { AppPermissions } from '@walnut/contract'
 import { computed } from 'vue'
 import { forceQuitAPI, monitorUserAPI } from '@/api/app/monitor/user'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -13,7 +14,6 @@ defineOptions({
 
 // locale unique key
 const localeKey = 'app.monitor.user'
-const authKey = 'user'
 const keyField = 'id'
 
 const { t } = useAppI18n()
@@ -31,8 +31,8 @@ const [register, { onReadAndOpenUpdateForm, onApiList }] = useCRUD<AppMonitorUse
     polling: 10000,
 
     auths: {
-      list: `app:monitor:${authKey}:list`,
-      read: `app:monitor:${authKey}:read`,
+      list: AppPermissions.MONITOR.USER.LIST,
+      read: AppPermissions.MONITOR.USER.READ,
     },
 
     // clear default built in actions
@@ -303,7 +303,7 @@ const [register, { onReadAndOpenUpdateForm, onApiList }] = useCRUD<AppMonitorUse
               icon: 'ant-design:logout-outlined',
             },
             buttonProps: {
-              auth: `app:monitor:${authKey}:forceQuit`,
+              auth: AppPermissions.MONITOR.USER.FORCE_QUIT,
               type: 'error',
               textProp: () => t('app.monitor.user.forceLogout'),
             },

@@ -2,6 +2,7 @@
 import type { SystemLocale } from '@walnut/api-types'
 import type { OptionDataItem } from 'easy-fns-ts'
 import type { WForm } from '@/components/UI/Form'
+import { SystemPermissions } from '@walnut/contract'
 import { computed, onActivated, onBeforeMount, onMounted, ref, watch } from 'vue'
 import { localeAPI } from '@/api/system/locale'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -84,12 +85,12 @@ const [
     ],
 
     auths: {
-      list: `system:${key}:list`,
-      create: `system:${key}:create`,
-      read: `system:${key}:read`,
-      update: `system:${key}:update`,
-      delete: `system:${key}:delete`,
-      deleteMany: `system:${key}:deleteMany`,
+      list: SystemPermissions.LOCALE.LIST,
+      create: SystemPermissions.LOCALE.CREATE,
+      read: SystemPermissions.LOCALE.READ,
+      update: SystemPermissions.LOCALE.UPDATE,
+      delete: SystemPermissions.LOCALE.DELETE,
+      deleteMany: SystemPermissions.LOCALE.DELETE_MANY,
     },
 
     queryFormProps: {

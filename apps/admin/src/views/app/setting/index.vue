@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { AppSettings } from '@walnut/api-types'
+import { AppPermissions } from '@walnut/contract'
 import { computed } from 'vue'
 import { appSettingAPI, refreshAppSettingsCacheAPI } from '@/api/app/setting'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -17,7 +18,6 @@ defineOptions({
 
 // locale unique key
 const localeKey = 'appSetting'
-const authKey = 'app:setting'
 const keyField = 'id'
 
 const { t } = useAppI18n()
@@ -52,15 +52,15 @@ const [register, { onOpenCreateForm, onApiList, onReadAndOpenUpdateForm, onGetAc
             useAppMsgSuccess()
           },
           debounce: 300,
-          auth: `${authKey}:cache:refresh`,
+          auth: AppPermissions.SETTING.CACHE_REFRESH,
         },
       ],
 
       auths: {
-        list: `${authKey}:list`,
-        create: `${authKey}:create`,
-        read: `${authKey}:read`,
-        update: `${authKey}:update`,
+        list: AppPermissions.SETTING.LIST,
+        create: AppPermissions.SETTING.CREATE,
+        read: AppPermissions.SETTING.READ,
+        update: AppPermissions.SETTING.UPDATE,
       },
 
       queryFormProps: {

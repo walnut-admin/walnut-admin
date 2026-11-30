@@ -1,5 +1,6 @@
 <script lang="tsx" setup>
 import type { AppLogger } from '@walnut/api-types'
+import { AppPermissions } from '@walnut/contract'
 import { computed } from 'vue'
 import { appLoggerAPI } from '@/api/app/logger'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -13,7 +14,6 @@ defineOptions({
 
 // locale unique key
 const localeKey = 'appLogger'
-const authKey = 'app:logger'
 const keyField = 'filePath'
 
 const { t } = useAppI18n()
@@ -29,8 +29,8 @@ const [register, { onApiList, onReadAndOpenUpdateForm, onGetFormData }] = useCRU
     singleLine: false,
 
     auths: {
-      list: `${authKey}:list`,
-      read: `${authKey}:read`,
+      list: AppPermissions.LOGGER.LIST,
+      read: AppPermissions.LOGGER.READ,
     },
 
     queryFormProps: {

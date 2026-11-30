@@ -1,5 +1,6 @@
 <script lang="tsx" setup>
 import type { AppMonitorCache } from '@walnut/api-types'
+import { AppPermissions } from '@walnut/contract'
 import { monitorCacheAPI } from '@/api/app/monitor/cache'
 import { useCRUD } from '@/components/Advanced/CRUD'
 // TODO 111
@@ -16,7 +17,6 @@ defineOptions({
 
 // locale unique key
 const localeKey = 'appCache'
-const authKey = 'cache'
 const keyField = 'key'
 
 const { t } = useAppI18n()
@@ -42,8 +42,8 @@ const [register, { onReadAndOpenUpdateForm, onDeleteConfirm, onApiList }] =
           textProp: () => t('app.cache.clear'),
           type: 'error',
           icon: 'ant-design:delete-outlined',
-          // 清空端点要 app:monitor:cache:clear（cache.controller.ts），补门禁防 40105
-          auth: `app:monitor:${authKey}:clear`,
+          // 清空端点要 AppPermissions.MONITOR.CACHE.CLEAR（cache.controller.ts），补门禁防 40105
+          auth: AppPermissions.MONITOR.CACHE.CLEAR,
           onClick: async () => {
             const { confirmed } = await useAppConfirm(t('app.cache.clear.confirm'))
 
@@ -57,9 +57,9 @@ const [register, { onReadAndOpenUpdateForm, onDeleteConfirm, onApiList }] =
       ],
 
       auths: {
-        list: `app:monitor:${authKey}:list`,
-        read: `app:monitor:${authKey}:read`,
-        delete: `app:monitor:${authKey}:delete`,
+        list: AppPermissions.MONITOR.CACHE.LIST,
+        read: AppPermissions.MONITOR.CACHE.READ,
+        delete: AppPermissions.MONITOR.CACHE.DELETE,
       },
 
       queryFormProps: {

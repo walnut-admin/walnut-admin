@@ -1,6 +1,6 @@
 import type { SystemDeptTree } from '@walnut/api-types'
 import type { IAppResponseError } from '@/utils/http/types'
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { SystemPermissions, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { computed, onMounted, ref } from 'vue'
 import { getDeptTreeAPI } from '@/api/system/dept'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
@@ -18,7 +18,7 @@ const deptTreeRef = ref<SystemDeptTree[]>([])
 let pending: Promise<void> | null = null
 
 /** `GET /system/dept/tree` 的守卫权限点（服务端 dept 控制器按它判 40105） */
-const DEPT_TREE_PERMISSION = 'system:dept:list'
+const DEPT_TREE_PERMISSION = SystemPermissions.DEPT.LIST
 
 /**
  * 40105 = 「菜单给了、`system:dept:list` 没给」的**正常拒绝**，不是运行时故障。

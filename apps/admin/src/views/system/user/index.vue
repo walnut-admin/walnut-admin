@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { SystemUser } from '@walnut/api-types'
 import { useState } from '@walnut/client/hooks/core/useState'
+import { SystemPermissions } from '@walnut/contract'
 import { computed } from 'vue'
 import { clearPasswordAPI, userAPI } from '@/api/system/user'
 import { resetUserLockAPI } from '@/api/system/user_lock'
@@ -121,11 +122,11 @@ const [
     ],
 
     auths: {
-      list: `system:${key}:list`,
-      create: `system:${key}:create`,
-      read: `system:${key}:read`,
-      update: `system:${key}:update`,
-      delete: `system:${key}:delete`,
+      list: SystemPermissions.USER.LIST,
+      create: SystemPermissions.USER.CREATE,
+      read: SystemPermissions.USER.READ,
+      update: SystemPermissions.USER.UPDATE,
+      delete: SystemPermissions.USER.DELETE,
     },
 
     queryFormProps: {
@@ -266,7 +267,7 @@ const [
               textProp: () => t('app.security.lock.reset'),
               type: 'warning',
               size: 'small',
-              auth: 'system:user:lock:reset',
+              auth: SystemPermissions.USER.LOCK.RESET,
             },
             iconProps: {
               icon: 'mdi:lock-open-variant-outline',
@@ -287,7 +288,7 @@ const [
               textProp: () => t('dict.sys_operate_type.update_password'),
               type: 'info',
               size: 'small',
-              auth: `system:${key}:pass:update`,
+              auth: SystemPermissions.USER.PASS.UPDATE,
             },
             iconProps: {
               icon: 'mdi:update',
@@ -317,7 +318,7 @@ const [
               textProp: () => t('dict.sys_operate_type.clear_password'),
               type: 'warning',
               size: 'small',
-              auth: `system:${key}:pass:clear`,
+              auth: SystemPermissions.USER.PASS.CLEAR,
             },
             iconProps: {
               icon: 'mdi:lock-reset',
