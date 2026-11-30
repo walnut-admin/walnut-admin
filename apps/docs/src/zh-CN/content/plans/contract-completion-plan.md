@@ -201,6 +201,7 @@
 4. （拍板项）oasdiff 接线：判据不变（出现第二个 API 消费者时价值转正），落点 CI openapi job 之后，接 prepush 表要过三表同步纪律。
 5. （C0 review 挂账转正）ErrorMap 补 `40402`（`NOT_FOUND_ROUTE_NOT_FOUND` 有异常类无映射，错误演练会 `new undefined()` → 50000）；新增「响应码 enum（除 20000）⊆ ErrorMap 键集」机械门禁，杜绝同类缺口；新增 i18n JSON ↔ `apps/server/libs/types/src/i18n.generated.d.ts` 的 parity 测试（照 check-seed 形态——该生成物无守卫，曾长期漂移 50+ 键）。
 6. （C3 review 挂账转正，门禁加固）`check-seed.ts` 的 contract 解析先剥注释再取串（现状 `/…/g` 会把注释里的单引号串算进全集）+ 补「注释串不算数」「`permission` 非字符串」「contract 文件缺失抛错」三条用例；permissions parity spec 头注释补「import 别名盲区」（`import { … as HP }` 形式的执行点当前不可见，全仓无别名故风险低），或扫描前解析 import 别名表。
+7. （C7 review 挂账转正，门禁增强）字典 parity 增强：受管字典的值集比较由 `Set` 改排序数组并显式报重复值；受管字典行的 label 必须在 zh_CN / en_US 的 `sys_locale` 中存在（缺翻译判红）；`app_setting_type` / `sys_type` 两张值集现成、有真实消费点，一并纳入 parity（`gbt_sex` 的字符串 ↔ 数值映射口径待拍板，缓纳）。
 
 **验收**：route parity spec 头注释盲区清单清零或逐条带理由；覆盖率 spec 绿；菜单对账门禁（若实测确需）落地并绿；ErrorMap 全覆盖门禁与 i18n parity 门禁绿。
 
@@ -272,9 +273,9 @@ export const PasswordPolicyConst = {
 3. admin 配套：`views/app/monitor/cache/index.vue` 的禁用列表按新值集重写（现状用旧值判断，等于失效）；`components/HOC/WithValue.tsx` 的 `'true'/'false'` 改用 contract 常量（sys_shared_status 的 seed 值协议）+ 纳入 parity；`views/system/dict/detail.vue` 的 tagType 选项改字典数据驱动或常量。
 4. **新门禁**：seed ↔ contract parity 扩展进 `tooling/scripts/src/ci/check-seed.ts`——语义枚举型字典的 data 值集必须与 contract / server const 全等（展示型字典如 `gbt_*` 不纳管）。
 
-**验收**：4 张字典 seed 与 contract 全等；admin 操作日志 AUTH 行有中文标签、缓存页类型列无裸值；seed parity spec 绿。**风险**：seed 变更需老环境重灌（幂等 upsert 口径见数据库初始化文档）。
+**验收**：4 张字典 seed 与 contract 全等；admin 操作日志 AUTH 行有中文标签、缓存页类型列无裸值；seed parity spec 绿。**风险**：`db:seed:pg` 是 upsert-only——重放**不会回收**老库的旧字典行（「重灌」不成立，收敛只能重建库或定向 migration）；处置口径：`qq` 行保留（历史 `sys_log_auth` 行的标签翻译仍需要），旧 `app_cache_type` 6 行可定向 migration 清理或允许残留（见验收执行段的跟进）。
 
-**验收（已执行，2026-12-01）**：prepush 30/30 段全绿；openapi 零 diff（本批不碰 DTO）；`db:seed:pg` 幂等重放 10 表通过。dict type 名实扫 14 个、与计划口径一致，contract 新增 `dict.ts`（`DictTypeNameConst` + `DictBooleanValueConst`，tsdown entry / barrel / 快照三件套齐）。4 张 seed 值集与 contract 全等（auth 8 / action 10 / operate 11 / cache 5），`sys_shared_status` 的 `'true'/'false'` 一并纳入 parity；8 个新 label key 的 zh_CN / en_US 翻译进 `sys_locale`，旧值翻译保留（老库残留的旧字典行仍能显示标签）。admin 19 处非 demo `dictType`（13 个文件）改 `DictTypeNameConst`（demo 页保留字面量作示例）；cache 删除禁用集按新值重写为 `built-in` / `auth` / `system`（与 server `cache.service.clear()` 保护集同口径）；`WithValue` 改引 `DictBooleanValueConst`；dict detail 的 tagType 选项从 `SysDictDataTagTypeConst` 派生。门禁 `check-seed.ts` 的 `DICT_CONTRACT_PARITY` 覆盖 5 组（4 语义字典 + 布尔值协议），源码解析 contract、常量缺失/空集 fail loudly、双向全等，用例 +6（33 项）。**遗留**：老库按 upsert 口径不回收旧字典行（`qq` / 旧 cache 类型仍在库内，翻译保留）；A§4 的「值已一致的 3 张」（`app_setting_type` / `sys_type` / `gbt_sex`）未并入本批 parity，`gbt_sex` 还涉及字典字符串 ↔ DTO 数值的映射口径（待拍板）。
+**验收（已执行，2026-12-01）**：prepush 30/30 段全绿；openapi 零 diff（本批不碰 DTO）；`db:seed:pg` 幂等重放 10 表通过。dict type 名实扫 14 个、与计划口径一致，contract 新增 `dict.ts`（`DictTypeNameConst` + `DictBooleanValueConst`，tsdown entry / barrel / 快照三件套齐）。4 张 seed 值集与 contract 全等（auth 8 / action 10 / operate 11 / cache 5），`sys_shared_status` 的 `'true'/'false'` 一并纳入 parity；8 个新 label key 的 zh_CN / en_US 翻译进 `sys_locale`，旧值翻译保留（老库残留的旧字典行仍能显示标签）。admin 19 处非 demo `dictType`（13 个文件）改 `DictTypeNameConst`（demo 页保留字面量作示例）；cache 删除禁用集按新值重写为 `built-in` / `auth` / `system`（与 server `cache.service.clear()` 保护集同口径）；`WithValue` 改引 `DictBooleanValueConst`；dict detail 的 tagType 选项从 `SysDictDataTagTypeConst` 派生。门禁 `check-seed.ts` 的 `DICT_CONTRACT_PARITY` 覆盖 5 组（4 语义字典 + 布尔值协议），源码解析 contract、常量缺失/空集 fail loudly、双向全等，check-seed 用例 +5（33 项；C7 全批新增 6 条，含 contract 快照 1 条）。**遗留**：老库按 upsert 口径不回收旧字典行（`qq` 行保留——历史 `sys_log_auth` 行标签翻译仍需要；旧 cache 类型 6 行可定向 migration 或允许残留，**重放不收敛**）；A§4 的「值已一致的 3 张」（`app_setting_type` / `sys_type` / `gbt_sex`）未并入本批 parity——前两张有真实消费点且 contract 值集现成，并入下一轮门禁增强成本低；`gbt_sex` 涉及字典字符串 ↔ DTO 数值的映射口径（待拍板）。**review 跟进（P2）**：单条缓存删除的 server 侧防呆以独立 `fix(server)` 跟进（保护集抽单一常量 + 删除入口拒绝受保护类型 + API spec），contract `cache.ts` 注释与 README 计数一并订正。
 
 ### C8 路由常量补全 + e2e 桥扩容（G8）
 
