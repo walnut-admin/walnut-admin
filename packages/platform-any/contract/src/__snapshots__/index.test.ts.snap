@@ -245,6 +245,201 @@ exports[`contract snapshots > mfa methods and transports never change silently 1
 }
 `;
 
+exports[`contract snapshots > permission codes never change silently 1`] = `
+{
+  "AppPermissions": {
+    "HEALTH": {
+      "DISK": "app:health:disk",
+      "MEMORY_HEAP": "app:health:memory-heap",
+      "MEMORY_RSS": "app:health:memory-rss",
+      "NETWORK": "app:health:network",
+      "POSTGRES": "app:health:postgres",
+    },
+    "KEY": {
+      "READ": "app:key:read",
+    },
+    "LOGGER": {
+      "LIST": "app:logger:list",
+      "READ": "app:logger:read",
+    },
+    "MONITOR": {
+      "CACHE": {
+        "CLEAR": "app:monitor:cache:clear",
+        "DELETE": "app:monitor:cache:delete",
+        "LIST": "app:monitor:cache:list",
+        "READ": "app:monitor:cache:read",
+      },
+      "SERVER": {
+        "BATTERY": "app:monitor:server:battery",
+        "CPU": "app:monitor:server:cpu",
+        "DISK": "app:monitor:server:disk",
+        "MEMORY": "app:monitor:server:memory",
+        "NETWORK": "app:monitor:server:network",
+        "OS": "app:monitor:server:os",
+        "SYSTEM": "app:monitor:server:system",
+        "TIME": "app:monitor:server:time",
+      },
+      "USER": {
+        "FORCE_QUIT": "app:monitor:user:forceQuit",
+        "LIST": "app:monitor:user:list",
+        "READ": "app:monitor:user:read",
+      },
+    },
+    "SETTING": {
+      "CACHE_REFRESH": "app:setting:cache:refresh",
+      "CREATE": "app:setting:create",
+      "LIST": "app:setting:list",
+      "READ": "app:setting:read",
+      "UPDATE": "app:setting:update",
+    },
+    "SHARED": {
+      "ALI": {
+        "STS": "app:shared:ali:sts",
+      },
+      "AREA": {
+        "CHILDREN_LIST": "app:shared:area:children:list",
+        "FEEDBACK_LIST": "app:shared:area:feedback:list",
+      },
+    },
+  },
+  "MePermissions": {
+    "AUTH": {
+      "OPAQUE": {
+        "CHANGE_PASSWORD": "me:auth:opaque:changePassword",
+      },
+    },
+  },
+  "SystemPermissions": {
+    "DELETED": {
+      "DELETE_MANY": "system:deleted:deleteMany",
+      "LIST": "system:deleted:list",
+      "READ": "system:deleted:read",
+      "RECOVER": "system:deleted:recover",
+      "RECOVER_MINE": "system:deleted:recover:mine",
+    },
+    "DEPT": {
+      "CREATE": "system:dept:create",
+      "DELETE": "system:dept:delete",
+      "LIST": "system:dept:list",
+      "READ": "system:dept:read",
+      "UPDATE": "system:dept:update",
+    },
+    "DEVICE": {
+      "BAN": "system:device:ban",
+      "GET_CURRENT_USER": "system:device:getCurrentUser",
+      "GET_HISTORY_USERS": "system:device:getHistoryUsers",
+      "LIST": "system:device:list",
+      "LOCK": "system:device:lock",
+      "READ": "system:device:read",
+      "UNBAN": "system:device:unban",
+      "UNLOCK": "system:device:unlock",
+    },
+    "DICT": {
+      "DATA": {
+        "CREATE": "system:dict:data:create",
+        "DELETE": "system:dict:data:delete",
+        "DELETE_MANY": "system:dict:data:deleteMany",
+        "LIST": "system:dict:data:list",
+        "READ": "system:dict:data:read",
+        "UPDATE": "system:dict:data:update",
+      },
+      "TYPE": {
+        "CREATE": "system:dict:type:create",
+        "DELETE": "system:dict:type:delete",
+        "LIST": "system:dict:type:list",
+        "READ": "system:dict:type:read",
+        "UPDATE": "system:dict:type:update",
+      },
+    },
+    "EMPLOYEE": {
+      "CREATE": "system:employee:create",
+      "DELETE": "system:employee:delete",
+      "LIST": "system:employee:list",
+      "READ": "system:employee:read",
+      "UPDATE": "system:employee:update",
+    },
+    "LANG": {
+      "CREATE": "system:lang:create",
+      "LIST": "system:lang:list",
+      "READ": "system:lang:read",
+      "UPDATE": "system:lang:update",
+    },
+    "LOCALE": {
+      "CREATE": "system:locale:create",
+      "DELETE": "system:locale:delete",
+      "DELETE_MANY": "system:locale:deleteMany",
+      "LIST": "system:locale:list",
+      "READ": "system:locale:read",
+      "UPDATE": "system:locale:update",
+    },
+    "LOG": {
+      "AUTH": {
+        "DELETE": "system:log:auth:delete",
+        "DELETE_MANY": "system:log:auth:deleteMany",
+        "LIST": "system:log:auth:list",
+      },
+      "OPERATE": {
+        "GET_DEVICE": "system:log:operate:getDevice",
+        "GET_SNAPSHOT": "system:log:operate:getSnapshot",
+        "LIST": "system:log:operate:list",
+        "READ": "system:log:operate:read",
+      },
+    },
+    "MENU": {
+      "CREATE": "system:menu:create",
+      "DELETE": "system:menu:delete",
+      "LIST": "system:menu:list",
+      "READ": "system:menu:read",
+      "UPDATE": "system:menu:update",
+    },
+    "POST": {
+      "CREATE": "system:post:create",
+      "DELETE": "system:post:delete",
+      "LIST": "system:post:list",
+      "READ": "system:post:read",
+      "UPDATE": "system:post:update",
+    },
+    "ROLE": {
+      "CREATE": "system:role:create",
+      "LIST": "system:role:list",
+      "READ": "system:role:read",
+      "UPDATE": "system:role:update",
+    },
+    "USER": {
+      "CREATE": "system:user:create",
+      "DELETE": "system:user:delete",
+      "DEVICE": {
+        "FORCE_QUIT": "system:user:device:forceQuit",
+        "LIST": "system:user:device:list",
+        "LOCK": "system:user:device:lock",
+        "UNLOCK": "system:user:device:unlock",
+        "UPDATE_NAME": "system:user:device:updateName",
+      },
+      "LIST": "system:user:list",
+      "LOCK": {
+        "RESET": "system:user:lock:reset",
+      },
+      "MFA_TOTP": {
+        "UPDATE_STATUS": "system:user:mfa:totp:updateStatus",
+      },
+      "PASS": {
+        "CLEAR": "system:user:pass:clear",
+        "UPDATE": "system:user:pass:update",
+      },
+      "PREFERENCE": {
+        "UPDATE_ACCESSIBILITY": "system:user:preference:updateAccessibility",
+        "UPDATE_BASIC": "system:user:preference:updateBasic",
+        "UPDATE_LAYOUT": "system:user:preference:updateLayout",
+        "UPDATE_THEME": "system:user:preference:updateTheme",
+      },
+      "READ": "system:user:read",
+      "UPDATE": "system:user:update",
+      "UPDATE_PROFILE": "system:user:updateProfile",
+    },
+  },
+}
+`;
+
 exports[`contract snapshots > preference value sets never change silently 1`] = `
 {
   "CVDConst": {
@@ -287,6 +482,7 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
 [
   "AES_GCM_WIRE",
   "AppKeyTypeConst",
+  "AppPermissions",
   "AppRoutes",
   "AuthRoutes",
   "CVDConst",
@@ -295,6 +491,7 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "FilterOpValues",
   "Locale",
   "LockModeConst",
+  "MePermissions",
   "MenuTernal",
   "MenuType",
   "RequestHeaders",
@@ -304,6 +501,7 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "SharedRoutes",
   "SortOrderValues",
   "SystemEndpointRoutes",
+  "SystemPermissions",
   "SystemRoutes",
   "WalnutAdminConstAppResponseCode",
   "WalnutAdminConstAppSettingForceQuitStrategy",

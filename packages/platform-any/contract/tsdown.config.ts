@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'tsdown'
 
 /**
- * 包入口 + 19 个公共模块，键名必须与 `src/<x>.ts` 文件名逐字一致。
+ * 包入口 + 公共模块，键名必须与 `src/<x>.ts` 文件名逐字一致。
  *
  * 这三处此前全靠人工同步（entries ⇄ `src/index.ts` barrel ⇄ `package.json` exports），
  * 漏登记的症状是**静默**的（dist 少产物 / 子路径 import 404 / barrel 少一个值）。
@@ -18,6 +18,7 @@ const entries = {
   menu: resolve(import.meta.dirname, 'src/menu.ts'),
   mfa: resolve(import.meta.dirname, 'src/mfa.ts'),
   pagination: resolve(import.meta.dirname, 'src/pagination.ts'),
+  permissions: resolve(import.meta.dirname, 'src/permissions.ts'),
   preference: resolve(import.meta.dirname, 'src/preference.ts'),
   response: resolve(import.meta.dirname, 'src/response.ts'),
   'response-code': resolve(import.meta.dirname, 'src/response-code.ts'),

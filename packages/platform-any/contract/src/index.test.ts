@@ -10,6 +10,7 @@ import * as contract from './index'
 import { CacheKeyStrategy, MenuTernal, MenuType } from './menu'
 import { WalnutAdminConstSysUserMfaType, WalnutAdminConstSysUserMfaWebauthnTransport } from './mfa'
 import { FilterOpValues, SortOrderValues } from './pagination'
+import { AppPermissions, MePermissions, SystemPermissions } from './permissions'
 import {
   colorModeConst,
   CVDConst,
@@ -135,6 +136,12 @@ describe('contract snapshots', () => {
 
   it('token keys never change silently', () => {
     expect(WalnutAdminConstAppTokenKey).toMatchSnapshot()
+  })
+
+  // C3：权限码是**跨端行为契约** —— 改一个字母就是运行期 40105（菜单 seed / 角色授权
+  // 都按字面量匹配）。值零变更的迁移由本快照 + server 的 permissions-parity 双闸兜住。
+  it('permission codes never change silently', () => {
+    expect({ SystemPermissions, AppPermissions, MePermissions }).toMatchSnapshot()
   })
 
   it('api routes never change silently', () => {

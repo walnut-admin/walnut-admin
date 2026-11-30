@@ -37,6 +37,16 @@ export {
 } from './pagination'
 
 export {
+  type AppPermission,
+  AppPermissions,
+  type MePermission,
+  MePermissions,
+  type Permission,
+  type SystemPermission,
+  SystemPermissions,
+} from './permissions'
+
+export {
   colorModeConst,
   CVDConst,
   fontSizeConst,
