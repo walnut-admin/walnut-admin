@@ -10,6 +10,7 @@ import {
   WalnutAdminConstAppSettingKeys,
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import { WalnutAdminConstAppSettingScopeType } from '@walnut-server/const/app/setting'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { Role } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
@@ -417,7 +418,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     // scope 语义不变：显式改 LOCAL 后 scopeResolver 读用户自身 roleMode（localKey）
     const restore = await overrideAppSettings(app, {
       [WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_ROLE]: JSON.stringify({
-        scope: 'local',
+        scope: WalnutAdminConstAppSettingScopeType.LOCAL,
         globalValue: WalnutAdminConstRoleMode.COMBINE,
         localKey: 'roleMode',
         defaultRole: WALNUT_DEFAULT_VISITOR_ROLE_UUID,

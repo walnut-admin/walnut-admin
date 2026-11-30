@@ -15,10 +15,9 @@ interface ISocketServerToClientEvents {
   ) => void
 }
 
-// Client -> Server 事件（客户端发送给服务端）
-interface ISocketClientToServerEvents {
-  hello: (data: string) => void
-}
+// Client -> Server 事件：本命名空间只做服务端推送（LOCK / UNLOCK / FORCE_QUIT），
+// 客户端不向服务端发业务事件；原 dev 遗留的 `hello` 已随 C0 死物清理解除。
+interface ISocketClientToServerEvents {}
 
 // 服务器之间的事件（集群模式下使用）
 interface ISocketInterServerEvents {

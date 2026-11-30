@@ -11,7 +11,9 @@ export {
 
 export const WalnutAdminConstAppSettingScopeType = {
   GLOBAL: 'global',
-  LOCAL: 'local',
+  // D2（契约收口 C0）：运行时只认 seed / admin 已经在用的 `scope`；
+  // 旧值 `local` 是类型声明漂移（无任何逻辑依赖它，改名零数据迁移）。
+  LOCAL: 'scope',
 } as const
 
 export type IWalnutAdminConstAppSettingScopeType = ValueOf<

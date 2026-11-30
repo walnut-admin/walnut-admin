@@ -26568,7 +26568,7 @@
             "type": "string",
             "enum": [
               "global",
-              "local"
+              "scope"
             ],
             "title": "functional switch scope"
           },
@@ -26594,7 +26594,7 @@
             "type": "string",
             "enum": [
               "global",
-              "local"
+              "scope"
             ],
             "title": "functional switch scope"
           },
@@ -26621,7 +26621,7 @@
             "type": "string",
             "enum": [
               "global",
-              "local"
+              "scope"
             ],
             "title": "functional switch scope"
           },

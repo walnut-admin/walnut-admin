@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ForbiddenException,
   GatewayTimeoutException,
+  HttpException,
+  HttpStatus,
   HttpVersionNotSupportedException,
   InternalServerErrorException,
   NotFoundException,
@@ -67,6 +69,46 @@ export class WalnutAdminExceptionInternalServerError extends InternalServerError
       errMsg = `response.${errCode}`,
     } = payload || {}
     super({ errType: InternalServerErrorException.name, errCode, errMsg })
+  }
+}
+
+/** 缓存层错误（50002）—— 500 家族的子码，供错误演练端点点播覆盖。 */
+export class WalnutAdminExceptionCacheError extends WalnutAdminExceptionInternalServerError {
+  constructor() {
+    super({ errCode: WalnutAdminConstAppResponseCode.INTERNAL_SERVER_ERROR_CACHE })
+    this.name = 'WalnutAdminExceptionCacheError'
+  }
+}
+
+/** 消息队列错误（50003）—— 500 家族的子码，供错误演练端点点播覆盖。 */
+export class WalnutAdminExceptionMQError extends WalnutAdminExceptionInternalServerError {
+  constructor() {
+    super({ errCode: WalnutAdminConstAppResponseCode.INTERNAL_SERVER_ERROR_MQ })
+    this.name = 'WalnutAdminExceptionMQError'
+  }
+}
+
+/**
+ * 请求过于频繁（42900）。
+ *
+ * Nest 内置没有 429 的具名异常类（throttler 自带 `ThrottlerException`，但 exceptions
+ * 包不依赖 @nestjs/throttler）；用 `HttpException` + 自定义响应壳，handler 认 `errCode`
+ * 后原样透出，覆盖 `pnpm walnut` 里「错误演练」对 429 家族的枚举。
+ */
+export class WalnutAdminExceptionTooManyRequests extends HttpException {
+  constructor(payload?: IWalnutAdminExceptionConstructor) {
+    const {
+      errCode = WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS,
+      errMsg = `response.${errCode}`,
+    } = payload || {}
+    super({ errType: HttpException.name, errCode, errMsg }, HttpStatus.TOO_MANY_REQUESTS)
+  }
+}
+
+/** 接口限流（42901）—— 与 42900 分开：前者是频率，后者是配额 / 限流策略命中。 */
+export class WalnutAdminExceptionTooManyRequestsRateLimited extends WalnutAdminExceptionTooManyRequests {
+  constructor() {
+    super({ errCode: WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS_RATE_LIMITED })
   }
 }
 

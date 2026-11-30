@@ -40,6 +40,12 @@ import { SysUserMfaWebauthnAuthenticateVerifyDTO } from './webauthn.dto'
 export class SysUserMfaWebauthnService {
   private readonly MFA_ENCRYPTION_KEY = 'crypto.mfaKey'
 
+  /**
+   * 允许集是**策略**而非值集：值集真源是 contract（`WalnutAdminConstSysUserMfaWebauthnTransport`，
+   * 7 值，= server `webauthn.dto.ts` 的 AuthenticatorTransportFuture 全集）；这里只放行
+   * 本仓实际支持的 4 种认证器通道。两者是两层，别把策略收窄当成值集不齐去「补齐」——
+   * 也不要把值集带到这里（策略变更属产品 / 兼容性决策）。
+   */
   private readonly allowedTransports = ['ble', 'nfc', 'internal', 'usb'] as AuthenticatorTransport[]
 
   // WebAuthn config

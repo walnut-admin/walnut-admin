@@ -263,7 +263,7 @@ export class AppSettingDTOPublicResponse {
  *
  * service 侧把每条 setting 的 scope 解析结果拍平成 { status, mode, value }（mode 即 scope，
  * value 即命中的 globalValue / localValue），admin store 直接消费这个形态做前端开关：
- * status = 功能总开关、mode = 作用域（global 全局 / local 用户级）、value = 取值。
+ * status = 功能总开关、mode = 作用域（global 全局 / scope 用户级）、value = 取值。
  *
  * F-18（DOC-07）：此前该端点 200 无 schema（api-types 里退化成 unknown），这里只补文档形状，
  * 运行时仍返回 setting.service 的普通对象（DOC-19 的权限面收敛另议）。

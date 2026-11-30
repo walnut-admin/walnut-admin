@@ -5296,7 +5296,7 @@ export interface components {
              * functional switch scope
              * @enum {string}
              */
-            mode: "global" | "local";
+            mode: "global" | "scope";
             /** functional switch value (boolean flag) */
             value: boolean;
         };
@@ -5307,7 +5307,7 @@ export interface components {
              * functional switch scope
              * @enum {string}
              */
-            mode: "global" | "local";
+            mode: "global" | "scope";
             /** watermark config (free-form object) */
             value: {
                 [key: string]: unknown;
@@ -5320,7 +5320,7 @@ export interface components {
              * functional switch scope
              * @enum {string}
              */
-            mode: "global" | "local";
+            mode: "global" | "scope";
             /** page transition name */
             value: string;
         };
