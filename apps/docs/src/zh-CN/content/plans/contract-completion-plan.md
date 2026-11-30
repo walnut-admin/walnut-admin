@@ -200,6 +200,7 @@
 3. 菜单对账：先实测 `apps/admin/src/router/utils/route.ts` 的 `resolveViewModules` 对「`node.component` 匹配不到 glob 集合」的行为（现状返回 undefined 仍注册路由 → 页面空白无编译红）；按实测结果补「seed 菜单 component ∈ glob 集合」与「seed 菜单 name ↔ admin 组件 `defineOptions({ name })`」的对账门禁（keep-alive / tab 缓存依赖两者一致；形态可以是 e2e 断言或构建期校验脚本）。
 4. （拍板项）oasdiff 接线：判据不变（出现第二个 API 消费者时价值转正），落点 CI openapi job 之后，接 prepush 表要过三表同步纪律。
 5. （C0 review 挂账转正）ErrorMap 补 `40402`（`NOT_FOUND_ROUTE_NOT_FOUND` 有异常类无映射，错误演练会 `new undefined()` → 50000）；新增「响应码 enum（除 20000）⊆ ErrorMap 键集」机械门禁，杜绝同类缺口；新增 i18n JSON ↔ `apps/server/libs/types/src/i18n.generated.d.ts` 的 parity 测试（照 check-seed 形态——该生成物无守卫，曾长期漂移 50+ 键）。
+6. （C3 review 挂账转正，门禁加固）`check-seed.ts` 的 contract 解析先剥注释再取串（现状 `/…/g` 会把注释里的单引号串算进全集）+ 补「注释串不算数」「`permission` 非字符串」「contract 文件缺失抛错」三条用例；permissions parity spec 头注释补「import 别名盲区」（`import { … as HP }` 形式的执行点当前不可见，全仓无别名故风险低），或扫描前解析 import 别名表。
 
 **验收**：route parity spec 头注释盲区清单清零或逐条带理由；覆盖率 spec 绿；菜单对账门禁（若实测确需）落地并绿；ErrorMap 全覆盖门禁与 i18n parity 门禁绿。
 

@@ -58,6 +58,7 @@
 | `./menu`          | `MenuType` / `MenuTernal` / `CacheKeyStrategy`                                                                                                            |
 | `./mfa`           | `WalnutAdminConstSysUserMfaType` / `WalnutAdminConstSysUserMfaWebauthnTransport`（+ 派生类型）                                                            |
 | `./pagination`    | `SortOrder` / `SortOrderValues` / `SortParam` / `BaseSortParams` / `BasePageParams` / `BaseListParams` / `BaseListResponse`                               |
+| `./permissions`   | `SystemPermissions` / `AppPermissions` / `MePermissions`（+ `SystemPermission` / `AppPermission` / `MePermission` 派生联合）                              |
 | `./preference`    | `fontSizeConst` / `fontSizeValues` / `colorModeConst` / `CVDConst` / `layoutModeConst`（+ 派生类型）                                                      |
 | `./response`      | `ResponseBase<T>`（`code` / `msg` / `data`，外加可选 `requestId` / `meta` / `_devMsg`）                                                                   |
 | `./response-code` | `WalnutAdminConstAppResponseCode` / `IWalnutAdminConstAppResponseCode`                                                                                    |
