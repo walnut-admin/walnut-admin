@@ -21,7 +21,7 @@
 | ----------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | 1. 路由地址             | 三档：硬编码字符串（反模式）→ 集中常量表 + parity 门禁 → 生成物即路由表（`paths` 字面类型，拼错编译红） | 常量表（`packages/platform-any/contract/src/routes.ts`）+ route parity drift spec + `openapi:export` 零 diff（ADR 0023） | **已在主流上限**；残差：drift spec 对 CRUD 复合装饰器有盲区                                    |
 | 2. 模型接口与数据库设计 | 实体不出后端，wire DTO 隔离，前端用生成物；例外是 Prisma / Drizzle 小项目直接用 infer 类型              | entity 私有于 libs 数据面；DTO 谱系 + `ClassSerializer` 受控；`@walnut/api-types` 是唯一 wire 镜像                       | **无欠账，是强项**；残差：Safe DTO 兼任过滤面导致 `id` 可选，前端别名层垫了 `& { id: string }` |
-| 3. 接口入参出参         | DTO 单真源 → OpenAPI → 类型 / 客户端生成；消费端三形态（schemas + 手写签名 / `paths` 推导 / 全 SDK）    | 出参已生成化；**入参仍手写为主**（`apps/admin/src/api/request.d.ts` 的 `IRequestPayload` 命名空间）                      | **主要欠账**：请求类型生成化 + shim 源头修复                                                   |
+| 3. 接口入参出参         | DTO 单真源 → OpenAPI → 类型 / 客户端生成；消费端三形态（schemas + 手写签名 / `paths` 推导 / 全 SDK）    | 出参已生成化；入参已生成化（C1 收口，`request.d.ts` 只剩 4 条带理由残留）                                                | 请求类型生成化**已收口（C1，2026-11-30）**；剩余欠账是 Safe 别名 shim 源头修复（C2）           |
 
 四条路线的一句话判定：
 
@@ -34,7 +34,7 @@
 
 **最重要的三条残差**（即收口计划的靶心）：
 
-1. **请求类型手写**：`apps/admin/src/api/request.d.ts` 的 `IRequestPayload` 命名空间仍以手写 interface 为主（约 25 个，口径 2026-11-30），而同文件里已有「请求面就是生成物本身」的先例（`System.Deivce.Initial` 直接取 `components['schemas']['SysDeviceDTOInitialRequest']`）—— 说明这不是路线问题，是覆盖面问题。
+1. **请求类型手写**：`apps/admin/src/api/request.d.ts` 的 `IRequestPayload` 命名空间仍以手写 interface 为主（约 25 个，口径 2026-11-30），而同文件里已有「请求面就是生成物本身」的先例（`System.Deivce.Initial` 直接取 `components['schemas']['SysDeviceDTOInitialRequest']`）—— 说明这不是路线问题，是覆盖面问题。**已收口（C1，2026-11-30）**：31 个手写成员收敛为 4 条带理由残留（登录表单模型 `LoginFormModel`、`Google`、WebAuthn 三方交集、`Device.Initial`），其余请求面消费 `@walnut/api-types` 的 `AuthXxxRequest` / `SystemXxxRequest` 语义别名。
 2. **Safe 别名 shim**：`packages/generated/api-types/src/index.ts` 对 Safe 响应统一 `& { id: string }`，根源在 server 侧同一个 DTO 类兼任「list 过滤面（id 可选）」与「响应面（id 恒有）」；另有 AppLogger / AppMonitorCache 两处「约束性虚构」（DTO 本身无 id，垫 id 只为满足 `BaseAPI` 泛型约束，已登记 DESIGN-ISSUES）。
 3. **权限码无跨端 parity**：`system:menu:create` 这类动作码 server 侧散在各 controller 的本地 `const Permissions`，admin 侧靠模板字符串拼（`` `system:${key}:create` ``），contract 只有权限**类型**枚举没有动作码全集 —— 这是 ADR 0023「按值上收」模式唯一没覆盖的高频契约面，改名 / 删码两端都不会红。
 
@@ -80,10 +80,10 @@ server DTO（class-validator + @ApiProperty / 自定义 field 装饰器）
 - 前端拿到的永远是生成物而非实体：`@walnut/api-types/src/schema.d.ts` 由 openapi.json 机械生成（`--default-non-nullable=false` 保可选性不失真），别名层补语义名（`SystemUser` 等），并明确注释 `createdAt` / `updatedAt` 是 ISO string 不是 `Date`。
 - 数据库设计本身的文档真源是[数据模型与表设计](/content/backend/schema)（现状文档），前端没有也不需要有 DB 形状的类型。
 
-**接口入参出参** —— 出参已生成化，入参欠账：
+**接口入参出参** —— 出参已生成化，入参已收口（C1）：
 
 - 出参：admin 82 个文件 import `@walnut/api-types`（口径 2026-11-30），业务 API 函数的响应泛型全部来自生成物别名；`src/api/types/frontend-shapes.ts` 只保留「不可从 swagger 推导」的前端消费形态（如 `AuthPermissions` 变换结果）。别名层垫了三类 shim：「Safe `& { id: string }`」（响应恒真补偿）、「无 id DTO 的约束性虚构」（AppLogger / AppMonitorCache）、「端点响应别名」（正确形态，不是 shim）。
-- 入参：`apps/admin/src/api/request.d.ts` 的 `IRequestPayload` 命名空间仍手写（Auth 的 MFA / OTP / OPAQUE 系、System 的 UserIdentity / UserDevice 系等），只有 device initial 与 sensitive verify 两处直接用生成 schema；同文件注释里记录了 device 一次完整的「shim 删除」过程（`--default-non-nullable=false` 修复可选性失真后，请求面直接 = 生成物）。
+- 入参：**已收口（C1，2026-11-30）**。`apps/admin/src/api/request.d.ts` 只剩 4 条带理由残留（`LoginFormModel` 客户端表单模型、`Google`、WebAuthn 三方交集、`Device.Initial`），OTP / TOTP / WebAuthn options / OPAQUE / Deleted.Recover / UserIdentity / UserDevice 的请求面全部改消费 `@walnut/api-types` 的 `AuthXxxRequest` / `SystemXxxRequest` 语义别名；路径参数（identity 的 type/purpose、device 的 deviceId）在 API 函数签名里显式前置，body 只留生成 DTO。
 
 ## 4. 路线全景
 
@@ -244,7 +244,7 @@ server DTO（class-validator + @ApiProperty / 自定义 field 装饰器）
 
 - **业界答案**：DTO（或 schema）是入参出参的唯一真源，前端类型一律生成或推断，不手写；消费端按投入从轻到重三形态 —— ① `components['schemas']` + 手写函数签名（最低投入）；② `paths` 推导（调用即约束，无需生成 client 代码）；③ 全 SDK 生成。本仓机制层（加密 / 签名 / 刷新 token 的 axios 策略层）决定了 ③ 不划算、① 与 ② 可以组合 —— Novu 的实践反向印证了 ③（生成的 SDK 在内部前端被显式注释禁用，`@walnut/http` 与之同构）。案例的另一条印证：Formbricks 防漂移三件套里，本仓已备齐两件（生成物入库 + 逐字节零 diff），唯缺 spec 路由覆盖率测试（§5.5）；soybean v3 草案的目标态与本仓现状同构。
 - **本仓已有**：出参全量 ①，e2e 已用 ②（`EndpointData`）。
-- **残差与去向**：入参 `IRequestPayload` 约 25 个手写 interface → 计划批次 C1 逐模块替换为生成 schema（server 缺请求 DTO 的端点先补 DTO，这本身也是 Scalar 文档完整性的收益）；替换判据沿用 device initial 的先例 —— 「请求面就是生成物本身，不再有 shim」。
+- **残差与去向**：入参 `IRequestPayload` 约 25 个手写 interface → 计划批次 C1 逐模块替换为生成 schema（server 缺请求 DTO 的端点先补 DTO，这本身也是 Scalar 文档完整性的收益）；替换判据沿用 device initial 的先例 —— 「请求面就是生成物本身，不再有 shim」。**已收口（C1，2026-11-30）**：残留 4 条且各带理由；唯一没有 server 真源的 Google 登录不改「手写」形态，而是删掉了 server 那个零消费的死 DTO（body 由 passport strategy 消费，controller 无 `@Body()`）。
 
 ## 7. 结论与建议
 

@@ -52,18 +52,18 @@
 
 ## 3. 批次总览
 
-| 批  | 内容                                       | 前置               | openapi 有意 diff                  | 状态                                                                              |
-| --- | ------------------------------------------ | ------------------ | ---------------------------------- | --------------------------------------------------------------------------------- |
-| C0  | P0 缺陷修复与死物清理（G0）                | —                  | 是（BasicMode / MFA transport）    | ✅（`8f1a5c16` contract / `aa4f5c1b` server / `4756b0f9` e2e / `521c23f4` admin） |
-| C1  | 请求类型生成化（G1）                       | —                  | 可能（server 补 Google body 文档） | ☐                                                                                 |
-| C2  | Safe shim 源头修复（G2，方案 A + 补 id）   | —                  | 是                                 | ☐                                                                                 |
-| C3  | 权限码上收 + 双 parity 门禁（G3）          | —                  | 否                                 | ☐                                                                                 |
-| C4  | drift 盲区 + spec 覆盖率 + 菜单对账（G4）  | 建议 C3 后         | 否                                 | ☐                                                                                 |
-| C5  | wire 枚举上收 + 可迁档小枚举（G5）         | —                  | 否（值集不变，只换真源）           | ☐                                                                                 |
-| C6  | 校验常量 + field 装饰器 swagger 同步（G6） | 建议 C5 后         | 是                                 | ☐                                                                                 |
-| C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                 | ☐                                                                                 |
-| C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                 | ☐                                                                                 |
-| C9  | 拍板项评估（不默认执行）                   | C1-C8 评审         | —                                  | ☐                                                                                 |
+| 批  | 内容                                       | 前置               | openapi 有意 diff                           | 状态                                                                              |
+| --- | ------------------------------------------ | ------------------ | ------------------------------------------- | --------------------------------------------------------------------------------- |
+| C0  | P0 缺陷修复与死物清理（G0）                | —                  | 是（BasicMode / MFA transport）             | ✅（`8f1a5c16` contract / `aa4f5c1b` server / `4756b0f9` e2e / `521c23f4` admin） |
+| C1  | 请求类型生成化（G1）                       | —                  | 否（实际零 diff：删的是从未被扫描的死 DTO） | ✅（`91021031` api-types / `34f0c608` admin / `7556bb29` server）                 |
+| C2  | Safe shim 源头修复（G2，方案 A + 补 id）   | —                  | 是                                          | ☐                                                                                 |
+| C3  | 权限码上收 + 双 parity 门禁（G3）          | —                  | 否                                          | ☐                                                                                 |
+| C4  | drift 盲区 + spec 覆盖率 + 菜单对账（G4）  | 建议 C3 后         | 否                                          | ☐                                                                                 |
+| C5  | wire 枚举上收 + 可迁档小枚举（G5）         | —                  | 否（值集不变，只换真源）                    | ☐                                                                                 |
+| C6  | 校验常量 + field 装饰器 swagger 同步（G6） | 建议 C5 后         | 是                                          | ☐                                                                                 |
+| C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                          | ☐                                                                                 |
+| C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                          | ☐                                                                                 |
+| C9  | 拍板项评估（不默认执行）                   | C1-C8 评审         | —                                           | ☐                                                                                 |
 
 建议主线：C0 → C1 → C2 →（C3 ∥ C5 → C6 → C7 → C8）→ C4 → C9。
 
@@ -129,6 +129,14 @@
 | `System.UserDevice.UpdateName / ForceQuit / Lock / Unlock` | 改生成物 + 路径参数                       | `deviceId` 走路径，body 只剩字段                                                                                                                                                          |
 
 **验收**：`request.d.ts` 只剩 4 条带理由条目（LoginFormModel、Google、WebAuthn 三方交集、Device.Initial）；admin 全量编译零新增 `as`。
+
+**验收（已执行，2026-11-30）**：prepush 30/30 段全绿（lint / types:check / test 各包全过）；`request.d.ts` 31 → 4 条带理由残留；admin 的 `as` 断言计数与基线持平（零新增、零删减）。**openapi 零 diff**（Google 按「删除死 DTO」方案处置，该 DTO 从未进入 swagger 扫描），因此本批未单独成 openapi 提交。与归属表的三处偏差已按批内小拍板处置并如实记账：
+
+1. `Auth.Opaque.Admin` 实际只有两个成员有 server 真源（`password/update/start|finish`；另有 `password/clear` 走 `clearPasswordAPI` 的手写 `{ id }`）。`ResetPasswordStart/Finish` 既无 server 端点也无调用方 —— 属死成员，从「改生成物」改判为删除。
+2. 「`Totp.Generate` 的指纹拼名逻辑」不在 `mfa.ts`（那里只有透传），而在调用点 `views/error/MfaRequired/totpModal.vue` 的 `name` 入参上；随 `data` 参数一并移除，bind 通道的指纹名保留（server 真收）。
+3. `packages/generated/api-types` 的语义别名提交用 `tooling` scope：commitlint 的 `SCOPES` 白名单未登记 `api-types`（README 既定的兜底口径），发版归属仍按路径优先落在 `@walnut/api-types`。登记新 scope 是独立的小改动，未夹带进本批。
+
+另记一处实现取舍：WebAuthn 的「三方交集」采用 `Omit<生成物, 'response'> & { response: 三方类型 }` 而非裸 `A & { response: B }` —— 三方类型是 interface、没有隐式 index signature，裸交集会让 `RegistrationResponseJSON` 不可赋值给生成物的 `{ [key: string]: unknown }`，只能靠 `as` 硬塞（本批禁止新增断言）。
 
 ### C2 Safe shim 源头修复（G2，D5 / D6 已拍板）
 
