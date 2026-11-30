@@ -3,6 +3,7 @@ import { RequestHeaders as RequestHeadersContract } from '@walnut/contract/http'
 import { Locale as LocaleContract } from '@walnut/contract/i18n'
 import { colorModeConst, CVDConst, layoutModeConst } from '@walnut/contract/preference'
 import { Role } from '@walnut/contract/role'
+import { WalnutAdminConstAppSettingScopeType } from '@walnut/contract/setting'
 import { LockModeConst } from '@walnut/contract/user-lock'
 
 export const AppConstDevice = {
@@ -39,9 +40,11 @@ export const AppConstLockMode = LockModeConst
 
 export type ValueOfAppConstLockMode = ValueOf<typeof AppConstLockMode>
 
+// 作用域值集上收 @walnut/contract/setting；`SCOPE` 是 admin 视图面既有键名，
+// 值取 contract 的 `LOCAL`（即 wire 的 `scope`，C0/D2 已统一）
 export const AppConstBasicMode = {
-  GLOBAL: 'global',
-  SCOPE: 'scope',
+  GLOBAL: WalnutAdminConstAppSettingScopeType.GLOBAL,
+  SCOPE: WalnutAdminConstAppSettingScopeType.LOCAL,
 } as const
 
 export type ValueOfAppConstBasicMode = ValueOf<typeof AppConstBasicMode>

@@ -12,8 +12,8 @@ import { getAppAxios } from '@/utils/http/instance'
  * `level` / `operationType` 必须取自 40119 响应的 `meta`（服务端守卫装饰器元数据），
  * 不要在前端写死：`operationType` 缺省会被 controller 直接拦成 40099。
  *
- * `method` 是**服务端口径**（password / sms / mfa / email，真源
- * `apps/server/libs/security/src/sensitive/sensitive.const.ts` 的 `WalnutAdminConstVerifyMethod`），
+ * `method` 是**服务端口径**（password / sms / mfa / email，真源 `@walnut/contract/security`
+ * 的 `WalnutAdminConstVerifyMethod`），
  * 与组件那套 sms / email / totp / webauthn 不是同一套词表，映射只在 40119 接线处做一次。
  */
 export function verifySensitiveAPI(

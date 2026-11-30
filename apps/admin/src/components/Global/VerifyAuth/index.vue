@@ -7,6 +7,10 @@ import type {
   VerifyAuthSensitiveChallenge,
   VerifyAuthStep,
 } from './types'
+import {
+  WalnutAdminConstSysUserIdentityPurpose,
+  WalnutAdminConstSysUserIdentityType,
+} from '@walnut/contract/identity'
 import { WalnutAdminConstSysUserMfaType } from '@walnut/contract/mfa'
 import { WalnutAdminConstVerifyMethod } from '@walnut/contract/security'
 import { computed, provide, ref, useTemplateRef, watch } from 'vue'
@@ -70,7 +74,7 @@ const localOptions = computed<Required<VerifyAuthOptions>>(() => ({
   preSelectedMethod: undefined as unknown as VerifyAuthMethodType,
   allowedMethods: undefined as unknown as VerifyAuthMethodType[],
   showTrusted: true,
-  purpose: 'security',
+  purpose: WalnutAdminConstSysUserIdentityPurpose.SECURITY,
   showSetAsSecurity: false,
   sensitive: undefined as unknown as VerifyAuthSensitiveChallenge,
   ...options.value,
@@ -104,7 +108,9 @@ async function onMethodSelect(method: VerifyAuthMethod) {
 
     try {
       await sendCodeForVerifyAPI(
-        method.type === 'sms' ? 'phoneNumber' : 'emailAddress',
+        method.type === 'sms'
+          ? WalnutAdminConstSysUserIdentityType.PHONE_NUMBER
+          : WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
         localOptions.value.purpose,
       )
     } catch (e) {
@@ -154,11 +160,17 @@ async function onVerifyCode(code: string) {
     } else if (mode === 'bind' && (method.type === 'sms' || method.type === 'email')) {
       // Bind mode: bind then verify
       // `type` / `purpose` 是路径参数，与 body 分开传（server 从 @Param 取）
-      await bindUserIdentityAPI(method.type === 'sms' ? 'phoneNumber' : 'emailAddress', purpose, {
-        identifier: identityInputRef.value?.getIdentifier() as string,
-        setAsSecurity: false,
-        verifyCode: code,
-      })
+      await bindUserIdentityAPI(
+        method.type === 'sms'
+          ? WalnutAdminConstSysUserIdentityType.PHONE_NUMBER
+          : WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
+        purpose,
+        {
+          identifier: identityInputRef.value?.getIdentifier() as string,
+          setAsSecurity: false,
+          verifyCode: code,
+        },
+      )
       compStoreVerifyAuth.onVerifiedVerifyAuthModal({
         verified: true,
         method: method.type,
@@ -166,9 +178,15 @@ async function onVerifyCode(code: string) {
       })
     } else if (method.type === 'sms' || method.type === 'email') {
       // Verify mode: just verify
-      await verifyUserIdentityAPI(method.type === 'sms' ? 'phoneNumber' : 'emailAddress', purpose, {
-        verifyCode: code,
-      })
+      await verifyUserIdentityAPI(
+        method.type === 'sms'
+          ? WalnutAdminConstSysUserIdentityType.PHONE_NUMBER
+          : WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
+        purpose,
+        {
+          verifyCode: code,
+        },
+      )
       compStoreVerifyAuth.onVerifiedVerifyAuthModal({
         verified: true,
         method: method.type,
@@ -281,7 +299,9 @@ async function onCheckInput() {
     loading.value = true
     try {
       await checkUserIdentityAPI(
-        getIsSms.value ? 'phoneNumber' : 'emailAddress',
+        getIsSms.value
+          ? WalnutAdminConstSysUserIdentityType.PHONE_NUMBER
+          : WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
         localOptions.value.purpose,
         { identifier: identityInputRef.value.getIdentifier()! },
       )

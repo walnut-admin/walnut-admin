@@ -1,8 +1,10 @@
 <script lang="ts" setup>
 import type { SystemDevice, SystemLogOperate } from '@walnut/api-types'
+import type { IWalnutAdminConstAppHTTPMethods } from '@walnut/contract/http'
 import type { Recordable } from 'easy-fns-ts'
 import { SystemPermissions } from '@walnut/contract'
 import { WalnutAdminConstDecoratorLogOperateAction } from '@walnut/contract/audit'
+import { WalnutAdminConstAppHTTPMethods } from '@walnut/contract/http'
 import { computed, ref } from 'vue'
 import { getLogOperateDeviceAPI, getLogOperateSnapshotAPI, logOperateAPI } from '@/api/system/log'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -25,6 +27,23 @@ const auths = {
 // locale unique key
 const localeKey = 'log.operate'
 const keyField = 'id'
+
+/**
+ * 操作日志方法筛选项 —— contract 7 值方法集里的**业务子集**：日志只记业务请求，
+ * OPTIONS / HEAD 永远不会出现。显式 `Extract` 子集，别改成 `Object.values` 全量。
+ */
+type LogOperateFilterMethod = Extract<
+  IWalnutAdminConstAppHTTPMethods,
+  'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+>
+
+const LOG_OPERATE_FILTER_METHODS: LogOperateFilterMethod[] = [
+  WalnutAdminConstAppHTTPMethods.GET,
+  WalnutAdminConstAppHTTPMethods.POST,
+  WalnutAdminConstAppHTTPMethods.PUT,
+  WalnutAdminConstAppHTTPMethods.PATCH,
+  WalnutAdminConstAppHTTPMethods.DELETE,
+]
 
 const showMerge = ref(false)
 const mergeLoading = ref(false)
@@ -240,10 +259,7 @@ const [register, { onReadAndOpenUpdateForm, onApiList, onGetApiListParams, onGet
             compare: 'default',
           },
           filter: true,
-          filterOptions: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((i) => ({
-            value: i,
-            label: i,
-          })),
+          filterOptions: LOG_OPERATE_FILTER_METHODS.map((i) => ({ value: i, label: i })),
         },
 
         {

@@ -5,6 +5,7 @@ import type {
 } from '@walnut/contract/security'
 import type { VerifyAuthMethodType } from '@/components/Global/VerifyAuth/types'
 import { SingletonPromise } from '@walnut/client/queue'
+import { WalnutAdminConstSysUserIdentityPurpose } from '@walnut/contract/identity'
 import {
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
@@ -169,7 +170,7 @@ export function SingletonPromiseSensitiveVerify(meta: unknown): Promise<boolean>
       mode: 'verify',
       // 敏感验证的可用方式由**安全身份**（purpose=security）供给，服务端 `getUserAvailableMethods`
       // 也只看 security 身份 —— 这里的 purpose 必须是 security，否则发码会打到登录身份上。
-      purpose: 'security',
+      purpose: WalnutAdminConstSysUserIdentityPurpose.SECURITY,
       allowedMethods: descriptor.allowedMethods,
       sensitive: {
         level: descriptor.level,
