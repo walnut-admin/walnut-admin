@@ -12,11 +12,14 @@
  * | 有人直接 dump 了未裁剪的 `sys_user` | 开发者本人账号被发布出去（原始导出里就有） |
  * | 引用被改坏（角色指向不存在的菜单、用户指向不存在的角色） | 登录后侧边栏/权限**空掉**，而没有任何报错 |
  * | 菜单登记了没有 controller 执行点的权限串 | 授了也不生效（死权限），管理员误以为按钮能用 |
+ * | 字典 seed 值与 contract 枚举漂移（新增/删除枚举值没同步字典） | 日志 / 缓存页的类型列显示裸值（`otp` / `AUTH` 而不是中文标签） |
  * | 有人把 Extended JSON（`$oid` / `$date`）塞回来 | 真源退回「Mongo 形态 + 运行时映射」，中间层又会长出来 |
  *
  * 判据落在**数据本身 + contract 源码**（不需要数据库），所以它能进 prepush 与 CI。
  * 菜单权限 parity（C3）的唯一外部输入是 `packages/platform-any/contract/src/permissions.ts`
  * 的字面量文本（`CONTRACT_PERMISSIONS_FILE`），按源码解析而不是 import 构建产物。
+ * 字典 parity（C7）同理：按 `DICT_CONTRACT_PARITY` 的「字典类型名 → contract 文件 + 常量名」
+ * 解析 `KEY: '值'` 叶子，要求 seed 的 dict data 值集与 contract **全等**（缺一多一都红）。
  *
  * ## 本门禁**查不到**的那一面（别把它当成已被某道闸覆盖）
  *
@@ -215,6 +218,117 @@ export function loadContractPermissions(repoRoot = REPO_ROOT): ReadonlySet<strin
   return parseContractPermissions(readFileSync(join(repoRoot, CONTRACT_PERMISSIONS_FILE), 'utf8'))
 }
 
+/** 一张字典的 parity 来源：字典类型名 + contract 源码文件 + 常量名 */
+export interface DictParitySource {
+  dictType: string
+  contractFile: string
+  contractConst: string
+}
+
+/**
+ * 字典 parity 表（C7）—— 语义枚举型 4 张 + 字典布尔值协议 1 组。
+ *
+ * 值集真源是 contract 的领域模块（C5 上收），字典数据只是它们的**展示副本**：
+ * server 写日志 / 缓存时落下的是 contract 值，admin 的 `dictType` 列按值查字典行取标签。
+ * seed 少一个值 = 该值显示裸串；多一个值 = 死行（永远匹配不到新数据）。
+ * 展示型字典（`gbt_*`）不纳管 —— 它们的值集是国标文本，不是交叉 wire 枚举。
+ *
+ * `sys_shared_status` 不是语义枚举，但它的 `'true'` / `'false'` 是 admin `WithValue`
+ * 与表格布尔列的**值协议**（C7 上收为 `DictBooleanValueConst`），所以一并全等核对。
+ */
+export const DICT_CONTRACT_PARITY: ReadonlyArray<DictParitySource> = [
+  {
+    dictType: 'sys_auth_type',
+    contractFile: 'packages/platform-any/contract/src/audit.ts',
+    contractConst: 'WalnutAdminConstDecoratorLogAuthType',
+  },
+  {
+    dictType: 'sys_action_type',
+    contractFile: 'packages/platform-any/contract/src/audit.ts',
+    contractConst: 'WalnutAdminConstDecoratorLogOperateAction',
+  },
+  {
+    dictType: 'sys_operate_type',
+    contractFile: 'packages/platform-any/contract/src/audit.ts',
+    contractConst: 'WalnutAdminConstDecoratorLogOperateType',
+  },
+  {
+    dictType: 'app_cache_type',
+    contractFile: 'packages/platform-any/contract/src/cache.ts',
+    contractConst: 'WalnutAdminConstAppCacheType',
+  },
+  {
+    dictType: 'sys_shared_status',
+    contractFile: 'packages/platform-any/contract/src/dict.ts',
+    contractConst: 'DictBooleanValueConst',
+  },
+]
+
+/**
+ * 从 contract 源码提取某个 `as const` 常量对象的值集。
+ *
+ * 只认 `export const NAME = { KEY: '字面量' … } as const` 形态（与仓内常量写法一致）。
+ * 找不到常量块、或块里一个值都没解析到 —— 直接抛：静默空集会让 parity 永远通过。
+ */
+export function parseContractConstValues(
+  text: string,
+  constName: string,
+  source = `${constName}`,
+): Set<string> {
+  const block = text.match(
+    new RegExp(`export const ${constName}\\s*=\\s*\\{([\\s\\S]*?)\\}\\s*as const`),
+  )?.[1]
+
+  if (block === undefined) {
+    throw new Error(
+      `${source} 里找不到 \`export const ${constName} = { … } as const\` —— ` +
+        '字典 parity 只支持字面量对象形态；请恢复该形态或同步本解析器。',
+    )
+  }
+
+  const values = [...block.matchAll(/:\s*'([^']+)'/g)].map((match) => match[1]!)
+
+  if (values.length === 0) {
+    throw new Error(
+      `${source} 的 ${constName} 里没有解析到任何 \`KEY: '字面量'\` 值 —— ` +
+        '空值集会让字典 parity 静默通过，请同步本解析器。',
+    )
+  }
+
+  return new Set(values)
+}
+
+/**
+ * 读取真实仓库里全部受管字典的 contract 值集（`dictType → 值集`）。
+ *
+ * 与权限 parity 同一口径：读**源码文本**，不 import 构建产物；文件缺失 / 常量形态变化
+ * 一律抛（fail loudly），不静默退化成空集。
+ */
+export function loadContractDictValues(
+  repoRoot = REPO_ROOT,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const sources = new Map<string, string>()
+  const result = new Map<string, Set<string>>()
+
+  for (const entry of DICT_CONTRACT_PARITY) {
+    let text = sources.get(entry.contractFile)
+    if (text === undefined) {
+      text = readFileSync(join(repoRoot, entry.contractFile), 'utf8')
+      sources.set(entry.contractFile, text)
+    }
+    result.set(
+      entry.dictType,
+      parseContractConstValues(
+        text,
+        entry.contractConst,
+        `${entry.contractFile}#${entry.contractConst}`,
+      ),
+    )
+  }
+
+  return result
+}
+
 export interface SeedFinding {
   file: string
   detail: string
@@ -225,13 +339,14 @@ interface Row extends Record<string, unknown> {}
 /**
  * 收集所有问题（纯函数式：给个仓库根目录就能跑，便于用例拿临时目录构造反例）。
  *
- * `contractPermissions` 缺省用真实仓库的 contract 权限全集：夹具根目录是临时目录、不含
- * `packages/`，判据的来源必须是「仓库当前真正的契约」。
+ * `contractPermissions` / `contractDictValues` 缺省用真实仓库的 contract 值集：夹具根目录是
+ * 临时目录、不含 `packages/`，判据的来源必须是「仓库当前真正的契约」。
  */
 export function collectFindings(
   repoRoot: string,
   seedDir = 'apps/server/db/seed',
   contractPermissions: ReadonlySet<string> = loadContractPermissions(),
+  contractDictValues: ReadonlyMap<string, ReadonlySet<string>> = loadContractDictValues(),
 ): SeedFinding[] {
   const dir = join(repoRoot, seedDir)
   const findings: SeedFinding[] = []
@@ -338,6 +453,75 @@ export function collectFindings(
   findings.push(...referentialFindings(loaded, seedDir))
   findings.push(...appSettingFindings(loaded.get('app_setting'), seedDir))
   findings.push(...menuPermissionFindings(loaded.get('sys_menu'), contractPermissions, seedDir))
+  findings.push(
+    ...dictParityFindings(
+      loaded.get('sys_dict_type'),
+      loaded.get('sys_dict_data'),
+      contractDictValues,
+      seedDir,
+    ),
+  )
+  return findings
+}
+
+/**
+ * 字典值集 parity（C7）：受管字典的 `sys_dict_data.value` 集合必须与 contract 值集**全等**。
+ *
+ * 为什么是两个方向都要查：
+ * - seed 少值 → server 落库的新值在字典里查不到标签，日志 / 缓存页显示裸串（静默、只影响展示）；
+ * - seed 多值 → 死行永远匹配不到新数据，还会在筛选下拉里出现（让人误以为该值仍在用）。
+ *
+ * 受管字典的类型行必须存在：只删字典类型会让整张表从核对里消失（空集 vs 空集恒通过），
+ * 所以缺类型行本身也判红。缺失集合文件不在这里重复报（`REQUIRED_COLLECTIONS` 已覆盖）。
+ */
+function dictParityFindings(
+  typeRows: Row[] | undefined,
+  dataRows: Row[] | undefined,
+  contractValues: ReadonlyMap<string, ReadonlySet<string>>,
+  seedDir: string,
+): SeedFinding[] {
+  if (typeRows === undefined || dataRows === undefined) return []
+
+  const findings: SeedFinding[] = []
+  const typeIdByName = new Map(typeRows.map((row) => [String(row.type), String(row.id)]))
+
+  for (const [dictType, expected] of contractValues) {
+    const typeId = typeIdByName.get(dictType)
+    if (typeId === undefined) {
+      findings.push({
+        file: `${seedDir}/sys_dict_type.json`,
+        detail:
+          `缺少受管字典类型 ${dictType}（contract 有对应值集，字典 seed 却没有这张表）—— ` +
+          'parity 会因空集恒通过，所以这里直接判红',
+      })
+      continue
+    }
+
+    const actual = new Set(
+      dataRows.filter((row) => String(row.type_id) === typeId).map((row) => String(row.value)),
+    )
+
+    for (const value of expected) {
+      if (!actual.has(value))
+        findings.push({
+          file: `${seedDir}/sys_dict_data.json`,
+          detail:
+            `字典 ${dictType} 缺少值 \`${value}\`（contract 有、seed 没有）—— ` +
+            '该值落库后日志 / 缓存页会显示裸串，从 contract 同步一行 dict data',
+        })
+    }
+
+    for (const value of actual) {
+      if (!expected.has(value))
+        findings.push({
+          file: `${seedDir}/sys_dict_data.json`,
+          detail:
+            `字典 ${dictType} 含 contract 之外的值 \`${value}\`（死行：没有代码会写入这个值）` +
+            '—— 从 seed 删除该行，或先把它登记进 contract 的枚举',
+        })
+    }
+  }
+
   return findings
 }
 
@@ -596,7 +780,7 @@ export function main(): void {
   if (findings.length === 0) {
     line(
       'ok',
-      '数据集形态正确：必需表齐全、无凭据形状、无 Extended JSON 残留、体积在预算内、引用完整、裁剪已生效、菜单权限 ⊆ contract 全集',
+      '数据集形态正确：必需表齐全、无凭据形状、无 Extended JSON 残留、体积在预算内、引用完整、裁剪已生效、菜单权限 ⊆ contract 全集、受管字典值集 ⇔ contract 全等',
     )
     // best effort：只在「seed 输入面真的变了」时提醒一句（口径见文件头）。
     // 拿不到 diff、git 不在、路径形态变了 —— 一律安静跳过，**绝不判红**。

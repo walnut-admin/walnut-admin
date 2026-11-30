@@ -15,8 +15,11 @@ import { REPO_ROOT } from '../../lib/repo-root.ts'
 import {
   collectFindings,
   CONTRACT_PERMISSIONS_FILE,
+  DICT_CONTRACT_PARITY,
   FORBIDDEN_COLLECTIONS,
+  loadContractDictValues,
   loadContractPermissions,
+  parseContractConstValues,
   parseContractPermissions,
   REQUIRED_COLLECTIONS,
   REQUIRED_JUNCTION_COLLECTIONS,
@@ -57,8 +60,50 @@ function row(id: string, extra: Record<string, unknown> = {}): Record<string, un
   return { id, created_at: TS, updated_at: TS, ...extra }
 }
 
-/** 一份"最小合法"的行形态数据集：满足必需表、引用自洽、已裁剪 */
+/** 受管字典的固定 type_id（夹具用；真实 id 在任何合法 uuid 下等价） */
+const DICT_TYPE_IDS: Record<string, string> = {
+  sys_auth_type: '00000000-0000-5000-8000-000000000001',
+  sys_action_type: '00000000-0000-5000-8000-000000000002',
+  sys_operate_type: '00000000-0000-5000-8000-000000000003',
+  app_cache_type: '00000000-0000-5000-8000-000000000004',
+  sys_shared_status: '00000000-0000-5000-8000-000000000005',
+}
+
+/**
+ * 受管字典的最小合法数据：类型行 + 与 contract **全等**的 data 值集。
+ *
+ * 值来自真实 contract（C7 的 parity 来源就是它）—— 夹具不手抄第二份值集，
+ * 否则 contract 一改，夹具会以「测试先红」的形式误导人。反例测试再按需删/加。
+ */
+function dictCollections(): { sys_dict_type: unknown[]; sys_dict_data: unknown[] } {
+  const contract = loadContractDictValues(REPO_ROOT)
+  const sys_dict_type: unknown[] = []
+  const sys_dict_data: unknown[] = []
+
+  for (const [type, values] of contract) {
+    const id = DICT_TYPE_IDS[type]
+    if (id === undefined) throw new Error(`夹具缺少受管字典 ${type} 的 type_id`)
+    sys_dict_type.push(row(id, { type, name: `dict.name.${type}`, status: true }))
+    for (const value of values)
+      sys_dict_data.push(
+        row(`00000000-0000-5000-8000-${String(sys_dict_data.length + 1).padStart(12, '0')}`, {
+          type_id: id,
+          label: `dict.${type}.${value}`,
+          value,
+          sort_order: sys_dict_data.length,
+          status: true,
+          tag_type: 'info',
+          description: null,
+        }),
+      )
+  }
+
+  return { sys_dict_type, sys_dict_data }
+}
+
+/** 一份"最小合法"的行形态数据集：满足必需表、引用自洽、已裁剪、受管字典值与 contract 全等 */
 function validCollections(): Record<string, unknown> {
+  const dict = dictCollections()
   return {
     app_setting: [
       row('11111111-1111-5111-8111-111111111111', {
@@ -75,8 +120,8 @@ function validCollections(): Record<string, unknown> {
         setting_type: 'functional',
       }),
     ],
-    sys_dict_data: [],
-    sys_dict_type: [],
+    sys_dict_data: dict.sys_dict_data,
+    sys_dict_type: dict.sys_dict_type,
     sys_lang: [row(LANG_ID, { lang: 'zh_CN', sort_order: 2, status: true })],
     sys_locale: [
       row('33333333-3333-5333-8333-333333333333', {
@@ -323,6 +368,71 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     expect(allowed.has('me:auth:opaque:changePassword')).toBe(true)
     expect(allowed.has('app:demo:create')).toBe(false)
     expect(existsSync(join(REPO_ROOT, CONTRACT_PERMISSIONS_FILE))).toBe(true)
+  })
+
+  it('字典 parity：seed 缺 contract 值 → 报红（日志/缓存页会显示裸值）', () => {
+    const collections = validCollections()
+    const data = collections.sys_dict_data as Array<Record<string, unknown>>
+    collections.sys_dict_data = data.filter(
+      (item) => !(item.type_id === DICT_TYPE_IDS.sys_auth_type && item.value === 'otp'),
+    )
+    expect(details(makeRepo(collections))).toContain('字典 sys_auth_type 缺少值 `otp`')
+  })
+
+  it('字典 parity：seed 多出 contract 没有的死值 → 报红', () => {
+    const collections = validCollections()
+    collections.sys_dict_data = [
+      ...(collections.sys_dict_data as Array<Record<string, unknown>>),
+      row('00000000-0000-5000-8000-00000000dead', {
+        type_id: DICT_TYPE_IDS.sys_auth_type,
+        label: 'dict.sys_auth_type.other.qq',
+        value: 'qq',
+        sort_order: 99,
+        status: true,
+        tag_type: 'info',
+        description: null,
+      }),
+    ]
+    expect(details(makeRepo(collections))).toContain('字典 sys_auth_type 含 contract 之外的值 `qq`')
+  })
+
+  it('字典 parity：受管字典类型行缺失 → 报红（不能因空集恒通过）', () => {
+    const collections = validCollections()
+    collections.sys_dict_type = (
+      collections.sys_dict_type as Array<Record<string, unknown>>
+    ).filter((item) => item.type !== 'app_cache_type')
+    expect(details(makeRepo(collections))).toContain('缺少受管字典类型 app_cache_type')
+  })
+
+  it('字典 parity：contract 常量块缺失或解析为空都必须抛错（不能静默变空集）', () => {
+    expect(() => parseContractConstValues('export const Foo = { A: 1 } as const', 'Foo')).toThrow(
+      '没有解析到任何',
+    )
+    expect(() => parseContractConstValues('export const Bar = {} as const', 'Foo')).toThrow(
+      '找不到',
+    )
+  })
+
+  it('字典 parity：真实 contract 可解析且覆盖 4 张语义字典 + 布尔值协议', () => {
+    const values = loadContractDictValues(REPO_ROOT)
+    expect([...values.keys()].sort()).toEqual(
+      DICT_CONTRACT_PARITY.map((entry) => entry.dictType).sort(),
+    )
+    expect(values.get('sys_auth_type')?.size).toBe(8)
+    expect(values.get('sys_auth_type')?.has('otp')).toBe(true)
+    expect(values.get('sys_auth_type')?.has('googleFedCM')).toBe(true)
+    expect(values.get('sys_auth_type')?.has('qq')).toBe(false)
+    expect(values.get('sys_action_type')?.has('AUTH')).toBe(true)
+    expect(values.get('sys_operate_type')?.has('auth.opaque.changePassword')).toBe(true)
+    expect(values.get('sys_operate_type')?.has('user.lock.reset')).toBe(true)
+    expect([...values.get('app_cache_type')!].sort()).toEqual([
+      'auth',
+      'built-in',
+      'controller',
+      'shared',
+      'system',
+    ])
+    expect([...values.get('sys_shared_status')!].sort()).toEqual(['false', 'true'])
   })
 
   it('行形态：id 不是 uuid / 列集不一致 / junction 带了 id', () => {
