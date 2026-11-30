@@ -1,12 +1,7 @@
-import type { ValueOf } from 'easy-fns-ts'
-
 /**
- * 部门状态（varchar + CHECK，取值真源）。
- * migration `ck_dept_status` / DTO 的 IsEnum 元数据都以此为源（新增枚举值先改这里）。
+ * 部门状态（varchar + CHECK，取值真源在 `@walnut/contract/domain`）。
+ * migration `ck_dept_status` / DTO 的 IsEnum 元数据都按该值集校验（C5：值集上收，
+ * 本文件退化为 re-export 壳）。新增枚举值先改 contract。
  */
-export const SysDeptStatusConst = {
-  ENABLED: 'enabled',
-  DISABLED: 'disabled',
-} as const
 
-export type ISysDeptStatus = ValueOf<typeof SysDeptStatusConst>
+export { type ISysDeptStatus, SysDeptStatusConst } from '@walnut/contract/domain'

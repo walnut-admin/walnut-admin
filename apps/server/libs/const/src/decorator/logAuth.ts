@@ -1,23 +1,10 @@
-import type { ValueOf } from 'easy-fns-ts'
+// C5：登录认证类型值集已上收 `@walnut/contract/audit`（跨端展示 / 字典 seed 同源）；
+// 本文件保留 server-only 的装饰器元数据键（Symbol 不跨端，前后端无法共享运行期 Symbol 实例）。
 
-export const WalnutAdminConstDecoratorLogAuthType = {
-  OPAQUE: 'opaque',
-
-  QR: 'qrcode',
-
-  OTP: 'otp',
-  OTP_EMAIL: 'emailAddress',
-  OTP_PHONE: 'phoneNumber',
-
-  OAUTH_GITHUB: 'github',
-  OAUTH_GITEE: 'gitee',
-  OAUTH_GOOGLE_FED_CM: 'googleFedCM',
-  // ...
-} as const
-
-export type IWalnutAdminConstDecoratorLogAuthType = ValueOf<
-  typeof WalnutAdminConstDecoratorLogAuthType
->
+export {
+  type IWalnutAdminConstDecoratorLogAuthType,
+  WalnutAdminConstDecoratorLogAuthType,
+} from '@walnut/contract/audit'
 
 /**
  * 认证日志装饰器的元数据键（libs 解耦批 7 从 app 的 `log.auth.decorator` 移来）。

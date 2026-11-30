@@ -1,47 +1,15 @@
 import type { ValueOf } from 'easy-fns-ts'
 
-export const WalnutAdminConstDecoratorLogOperateAction = {
-  OTHER: 'OTHER',
-  CREATE: 'CREATE',
-  UPDATE: 'UPDATE',
-  DELETE: 'DELETE',
-  DELETE_MANY: 'DELETE_MANY',
-  IMPORT: 'IMPORT',
-  EXPORT: 'EXPORT',
-  CLEAR: 'CLEAR',
-  REFRESH: 'REFRESH',
-  AUTH: 'AUTH',
-} as const
+// C5：操作动作 / 操作类型两组 wire 值集已上收 `@walnut/contract/audit`；
+// 本文件保留 server-only 的操作标题映射（`WalnutAdminConstDecoratorLogOperateTitle`，
+// 中文展示文案，不跨端 —— admin 显示走字典 `sys_action_type` / `sys_operate_type`）。
 
-export type IWalnutAdminConstDecoratorLogOperateAction = ValueOf<
-  typeof WalnutAdminConstDecoratorLogOperateAction
->
-
-// <module>.<operation>
-export const WalnutAdminConstDecoratorLogOperateType = {
-  DELETED_RECOVER: 'deleted.recover',
-
-  APP_MONITOR_USER_FORCE_QUIT: 'appMonitorUser.forceQuit',
-
-  USER_UPDATE_PASSWORD: 'user.updatePassword',
-  USER_CLEAR_PASSWORD: 'user.clearPassword',
-
-  DEVICE_LOCK: 'device.lock',
-  DEVICE_UNLOCK: 'device.unlock',
-  DEVICE_BAN: 'device.ban',
-  DEVICE_UNBAN: 'device.unban',
-
-  APP_SETTING_REFRESH_CACHE: 'appSetting.refreshCache',
-
-  AUTH_OPAQUE_CHANGE_PASSWORD: 'auth.opaque.changePassword',
-
-  // L1（2026-11-27）：管理员重置某用户的锁屏（Q6，只解锁 + 清计次，不读不碰 hash）
-  USER_LOCK_RESET: 'user.lock.reset',
-}
-
-export type IWalnutAdminConstDecoratorLogOperateType = ValueOf<
-  typeof WalnutAdminConstDecoratorLogOperateType
->
+export {
+  type IWalnutAdminConstDecoratorLogOperateAction,
+  type IWalnutAdminConstDecoratorLogOperateType,
+  WalnutAdminConstDecoratorLogOperateAction,
+  WalnutAdminConstDecoratorLogOperateType,
+} from '@walnut/contract/audit'
 
 export const WalnutAdminConstDecoratorLogOperateTitle = {
   USER: '用户',

@@ -1,14 +1,6 @@
-import type { ValueOf } from 'easy-fns-ts'
-
-// app supported http methods
-export const WalnutAdminConstAppHTTPMethods = {
-  GET: 'GET',
-  POST: 'POST',
-  PUT: 'PUT',
-  PATCH: 'PATCH',
-  DELETE: 'DELETE',
-  OPTIONS: 'OPTIONS',
-  HEAD: 'HEAD',
-} as const
-
-export type IWalnutAdminConstAppHTTPMethods = ValueOf<typeof WalnutAdminConstAppHTTPMethods>
+// C5：HTTP 方法值集上收 `@walnut/contract/http`（错误演练 DTO / 守卫白名单跨端同源）；
+// 本文件退化为 re-export 壳，既有 import 面不变。
+export {
+  type IWalnutAdminConstAppHTTPMethods,
+  WalnutAdminConstAppHTTPMethods,
+} from '@walnut/contract/http'

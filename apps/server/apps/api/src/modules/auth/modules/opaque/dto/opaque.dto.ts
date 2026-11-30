@@ -1,3 +1,4 @@
+import type { IOpaqueClientError } from '@walnut/contract/identity'
 import { ApiProperty, IntersectionType } from '@nestjs/swagger'
 import {
   WalnutAdminDecoratorFieldEnum,
@@ -5,7 +6,7 @@ import {
 } from '@walnut-server/decorators/field'
 import { WalnutAdminDecoratorValidatorUuid } from '@walnut-server/decorators/validator'
 import { RealPickType } from '@walnut-server/utils/dto'
-import { ValueOf } from 'easy-fns-ts'
+import { OpaqueClientError } from '@walnut/contract/identity'
 import { SysUserDTOSafe } from '@/modules/system/user/dto/user.dto'
 
 class AuthOpaqueStartDTO {
@@ -31,24 +32,20 @@ export class AuthOpaqueStartSignInDTO extends IntersectionType(
   AuthOpaqueStartDTO,
 ) {}
 
-const signInFinishClientError = {
-  passwordError: 'passwordError',
-  serverStaticKeyMismatch: 'serverStaticKeyMismatch',
-} as const
-
-type ISignInFinishClientError = ValueOf<typeof signInFinishClientError>
+// C5：客户端错误码值集上收 `@walnut/contract/identity`（DTO 只保留 swagger 文档面）；
+// enum 形态不变（对象映射），openapi 的 enum 数组逐字一致。
 export class AuthOpaqueFinishSignInDTO extends IntersectionType(
   RealPickType(SysUserDTOSafe, ['userName']),
   AuthOpaqueFinishDTO,
 ) {}
 
 export class AuthOpaqueClientErrorDTO extends RealPickType(SysUserDTOSafe, ['userName']) {
-  @WalnutAdminDecoratorFieldEnum(() => signInFinishClientError, {
+  @WalnutAdminDecoratorFieldEnum(() => OpaqueClientError, {
     swaggerOptions: {
       title: 'clientError',
     },
   })
-  clientError: ISignInFinishClientError
+  clientError: IOpaqueClientError
 }
 
 export class AuthOpaqueStartSignUpDTO extends AuthOpaqueStartDTO {}

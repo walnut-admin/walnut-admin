@@ -1,3 +1,4 @@
+import type { AppLoggerLogTypeType } from '@walnut/contract/audit'
 import {
   WalnutAdminDecoratorFieldDate,
   WalnutAdminDecoratorFieldEnum,
@@ -10,14 +11,11 @@ import {
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
 import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
-import { ValueOf } from 'easy-fns-ts'
+import { AppLoggerLogType } from '@walnut/contract/audit'
 
-export const AppLoggerLogType = {
-  APPLICATION: 'application',
-  ERROR: 'error',
-} as const
-
-export type AppLoggerLogTypeType = ValueOf<typeof AppLoggerLogType>
+// C5：应用日志类型（application / error）上收 `@walnut/contract/audit`；
+// 本 DTO 保留 swagger / 校验面，值集不再是第二份真源。
+export { AppLoggerLogType, type AppLoggerLogTypeType } from '@walnut/contract/audit'
 
 /**
  * 日志文件行（list 响应面）。

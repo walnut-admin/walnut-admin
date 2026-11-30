@@ -1,3 +1,4 @@
+import type { IDeviceTypeConst } from '@walnut/contract/domain'
 /**
  * 设备定位相关 DTO（设备类型 / 经纬度 / 屏幕尺寸 / UA / 硬件 / IP 归属地）。
  *
@@ -13,16 +14,10 @@ import {
 } from '@walnut-server/decorators/field'
 import { WalnutAdminDecoratorFieldObject } from '@walnut-server/decorators/field/object.decorator'
 import { RealPartialType } from '@walnut-server/utils/dto'
-import { ValueOf } from 'easy-fns-ts'
+import { DeviceTypeConst } from '@walnut/contract/domain'
 
-export const DeviceTypeConst = {
-  DESKTOP: 'desktop',
-  MOBILE: 'mobile',
-  TABLET: 'tablet',
-  BOT: 'bot',
-} as const
-
-export type IDeviceTypeConst = ValueOf<typeof DeviceTypeConst>
+// C5：设备类型值集上收 `@walnut/contract/domain`（本 DTO 只消费，不持有真源）。
+export { DeviceTypeConst, type IDeviceTypeConst } from '@walnut/contract/domain'
 
 export class SharedLngLatDTO {
   @WalnutAdminDecoratorFieldNumber({

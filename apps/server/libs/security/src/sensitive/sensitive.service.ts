@@ -8,13 +8,14 @@ import type {
 import type { ISensitivePermissionData } from './sensitive.type'
 
 import { Injectable } from '@nestjs/common'
-import { OtpSharedService } from '@walnut-server/auth'
+import { OtpSharedService, otpType } from '@walnut-server/auth'
 
 import { AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import {
   SysUserIdentitySharedService,
   WalnutAdminConstSysUserIdentityPurpose,
+  WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import isNil from 'lodash/isNil.js'
@@ -168,7 +169,7 @@ export class SecuritySensitiveService {
     // Check phone (security purpose)
     const phoneIdentity = await this.userIdentitySharedService.findIdentity(
       userId,
-      'phoneNumber',
+      WalnutAdminConstSysUserIdentityType.PHONE_NUMBER,
       securityPurpose,
       undefined,
     )
@@ -183,7 +184,7 @@ export class SecuritySensitiveService {
     // Check email (security purpose)
     const emailIdentity = await this.userIdentitySharedService.findIdentity(
       userId,
-      'emailAddress',
+      WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
       securityPurpose,
       undefined,
     )
@@ -251,13 +252,13 @@ export class SecuritySensitiveService {
       // Get phone identity (security purpose)
       const identifier = await this.userIdentitySharedService.getDecryptedIdentifier(
         userId,
-        'phoneNumber',
+        WalnutAdminConstSysUserIdentityType.PHONE_NUMBER,
         WalnutAdminConstSysUserIdentityPurpose.SECURITY,
         undefined,
       )
 
       // Verify code via OTP service
-      return await this.otpSharedService.verifyCode('sms', identifier, code, userId)
+      return await this.otpSharedService.verifyCode(otpType.SMS, identifier, code, userId)
     } catch {
       return false
     }
@@ -271,13 +272,13 @@ export class SecuritySensitiveService {
       // Get email identity (security purpose)
       const identifier = await this.userIdentitySharedService.getDecryptedIdentifier(
         userId,
-        'emailAddress',
+        WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
         WalnutAdminConstSysUserIdentityPurpose.SECURITY,
         undefined,
       )
 
       // Verify code via OTP service
-      return await this.otpSharedService.verifyCode('email', identifier, code, userId)
+      return await this.otpSharedService.verifyCode(otpType.EMAIL, identifier, code, userId)
     } catch {
       return false
     }
