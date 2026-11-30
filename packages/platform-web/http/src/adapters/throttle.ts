@@ -26,23 +26,39 @@ export function createThrottleAdapter(
 
       if (_throttle) {
         const recordCacheWithRequest = (index: string, config: InternalAxiosRequestConfig) => {
+          // holder 让异步回调能拿到「本次请求的 promise」做身份比较（先建 promise 再回填；
+          // 回调最早也在微任务里执行，回填一定已完成）。
+          const holder: { promise?: AxiosPromise } = {}
+
           const responsePromise = (async () => {
             try {
               const response = await adapter(config)
+
+              // 只在「当前记录仍是本次请求」时改写：旧请求晚到的结果不能覆盖/逐出
+              // 同 key 上更新的一次请求（LRU 过期后重发、并发窗口边界都会出现这种交错）。
+              const isCurrent = throttleAdapterCache.get(index)?.value === holder.promise
+
               if (isBusinessSuccess(response.data)) {
-                throttleAdapterCache.set(index, {
-                  timestamp: Date.now(),
-                  value: Promise.resolve(response),
-                })
-              } else {
+                if (isCurrent) {
+                  throttleAdapterCache.set(index, {
+                    timestamp: Date.now(),
+                    value: Promise.resolve(response),
+                  })
+                }
+              } else if (isCurrent) {
                 throttleAdapterCache.delete(index)
               }
+
               return response
             } catch (reason) {
-              throttleAdapterCache.delete(index)
+              if (throttleAdapterCache.get(index)?.value === holder.promise) {
+                throttleAdapterCache.delete(index)
+              }
               throw reason
             }
           })()
+
+          holder.promise = responsePromise
 
           throttleAdapterCache.set(index, {
             timestamp: Date.now(),

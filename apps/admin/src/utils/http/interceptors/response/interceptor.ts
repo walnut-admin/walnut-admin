@@ -14,7 +14,7 @@ import {
 } from '@/router/routes/mainout'
 import { useAppStoreRoute } from '@/store/modules/app/app-route'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
-import { getAppAxios } from '../../instance'
+import { replayAppRequest } from '@/utils/http/replay'
 import { SingletonPromiseCapJSInteraction, SingletonPromiseCapJSRefresh } from './capJSToken'
 import { decryptResponseValue } from './crypto'
 import { SingletonPromiseDeviceReset } from './device'
@@ -69,7 +69,7 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
   // manually call cap global modal and verify
   if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED) {
     await SingletonPromiseCapJSInteraction()
-    return await getAppAxios().request(config)
+    return await replayAppRequest(config)
   }
 
   // cap js token refresh required
@@ -89,7 +89,7 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     const capToken = await SingletonPromiseCapJSRefresh()
 
     if (capToken) {
-      return await getAppAxios().request(config)
+      return await replayAppRequest(config)
     }
 
     // 空串 = 无感刷新失败（WASM 被 CSP 拦 / cap.js 服务不可用 / 用户环境不支持）。
@@ -101,13 +101,13 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
   // when access token is expired, call refresh token api to get new token
   if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED) {
     await SingletonPromiseRefreshToken(config)
-    return await getAppAxios().request(config)
+    return await replayAppRequest(config)
   }
 
   // when signature is expired, call session key api to get new aes key
   if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE) {
     await SingletonPromiseSign()
-    return await getAppAxios().request(config)
+    return await replayAppRequest(config)
   }
 
   // refresh token is expired, so this user need to signout and re-signin
@@ -122,13 +122,13 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     // allow to execute encrypt logic in request interceptor again
     config._encrypted = false
     await SingletonPromiseRsaDecryptFailed(res)
-    return await getAppAxios().request(config)
+    return await replayAppRequest(config)
   }
 
   // rsa pub key not found
   if (code === WalnutAdminConstAppResponseCode.BAD_REQUEST_RSA_PUB_KEY_NOT_FOUND) {
     await SingletonPromiseRsaPubKeyNotFound()
-    return await getAppAxios().request(config)
+    return await replayAppRequest(config)
   }
 
   // P0-1：设备 cookie 过期 / 被清 / 行没了 —— 40605 是**可自愈**的，不是永久拒绝。
@@ -155,15 +155,10 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
       // URL 复用在途 promise：自愈前发出的同 URL 请求 B 可能早于 initial 的 Set-Cookie 落盘
       // 而拿到 40605，且 B 的拦截器已把**共享的同一个 config** 的 `_deviceResetRetried` 置
       // true；重放若复用 B 的在途 promise，就会带着这个 flag 再吃一次 40605 ⇒ 被踢到
-      // /not-allowed?type=device（自然复现率 12.5%）。两个开关各拦一层：
-      // - `_cache_force_update`：cache 适配器的 `if (!responsePromise || _cache_force_update)`
-      //   分支丢弃在途 promise、新建真实请求（并覆写缓存占位）；
-      // - `_throttle = 0`：throttle 适配器的 `if (_throttle)` 是真值判断 ⇒ 0 让整段跳过。
-      // 只对这次重放关闭去重——非 GET / 没有 `_cache`/`_throttle` 的请求上这些开关是无操作。
+      // /not-allowed?type=device（自然复现率 12.5%）。
+      // 绕开两层去重的开关收口在 replayAppRequest（`@/utils/http/replay`），这里不再手写。
       // E2E U8 用例守此行为（apps/e2e/tests/risk/device.spec.ts）。
-      config._cache_force_update = true
-      config._throttle = 0
-      return await getAppAxios().request(config)
+      return await replayAppRequest(config)
     }
   }
 
@@ -230,8 +225,8 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
   // 与 40117 / 40605 同一套自愈纪律：
   // - `_sensitiveVerifyRetried`：每个请求最多自愈一次 —— 验证通过后重放仍 40119（level 不匹配 /
   //   授权过期边界）就落到下面的统一提示，绝不再弹第二次窗（否则是无限弹窗）；
-  // - 重放前关掉 cache / throttle 两层按 URL 复用在途 promise 的去重（同 40605 的理由：
-  //   自愈前发出的同 URL 请求可能带着旧结果回来，复用它的在途 promise 等于没重放）；
+  // - 重放统一走 replayAppRequest，关掉 cache / throttle 两层按 URL 复用在途 promise 的去重
+  //   （同 40605 的理由：自愈前发出的同 URL 请求可能带着旧结果回来，复用它的在途 promise 等于没重放）；
   // - 并发 40119 由 `SingletonPromiseSensitiveVerify` 并成一次弹窗，各自拿到结果再重放。
   if (
     code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED &&
@@ -242,9 +237,7 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     const verified = await SingletonPromiseSensitiveVerify(meta)
 
     if (verified) {
-      config._cache_force_update = true
-      config._throttle = 0
-      return await getAppAxios().request(config)
+      return await replayAppRequest(config)
     }
 
     // 用户取消 / 描述符不可用：交给函数末尾的统一错误路径（提示 + reject），不回滚业务状态。

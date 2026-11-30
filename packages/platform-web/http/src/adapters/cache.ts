@@ -29,11 +29,19 @@ export function createCacheAdapter(
           responsePromise = (async () => {
             try {
               const response = await adapter(config)
-              if (!isBusinessSuccess(response.data)) cacheAdapterCache.delete(index)
+
+              // 逐出只在「当前占位仍是本次请求」时做：`_cache_force_update` 会用新 promise
+              // 覆写同一个 key，旧请求晚到的失败不能把新请求的占位删掉。
+              if (
+                !isBusinessSuccess(response.data) &&
+                cacheAdapterCache.get(index) === responsePromise
+              ) {
+                cacheAdapterCache.delete(index)
+              }
 
               return response
             } catch (reason) {
-              cacheAdapterCache.delete(index)
+              if (cacheAdapterCache.get(index) === responsePromise) cacheAdapterCache.delete(index)
               throw reason
             }
           })()

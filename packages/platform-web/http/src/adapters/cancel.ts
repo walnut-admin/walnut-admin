@@ -32,13 +32,8 @@ function addToCancelPool(
   })
 }
 
-function removeFromCancelPool(id: string, excuteCancel = false) {
-  const target = AxiosCancelPool.get(id)
-
-  if (target) {
-    excuteCancel && target.ac.abort()
-    AxiosCancelPool.delete(id)
-  }
+function removeFromCancelPool(id: string) {
+  AxiosCancelPool.delete(id)
 }
 
 // cancel the latest request that do not receive a response

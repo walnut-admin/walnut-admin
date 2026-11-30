@@ -14,6 +14,7 @@
 - `adapters/` —— 四个 axios adapter：`id`（`nanoid(16)` 生成 `_requestId`）、`cancel`（`AbortController` 取消池）、`cache`（LRU，命中条件是 `method === 'get' && _cache`）、`throttle`（`_throttle` 毫秒内的同 URL GET 复用同一 promise）。`composeAdapters(options)` 用 `reduceRight` 把它们叠在 axios 的 `fetch` adapter 之上，装配顺序是 id → cancel → cache → throttle。
 - `types.ts` —— `AxiosConfig` / `AxiosTransformers`，以及 **axios 的模块增强**：`_carryToken` / `_timestamp` / `_cache` / `_cache_force_update` / `_throttle` / `_cancelOnRouteChange` / `_autoEncryptRequestData` / `_autoDecryptResponseData` 等机制字段都挂在 `AxiosRequestConfig` 上。**业务类型不在这里再导出**：跨端契约（`ResponseBase` / `BaseListParams` / …）直接 import `@walnut/contract`（ADR 0004：无包装层）。
 - `utils.ts` —— `buildSortedURL`（缓存 key 的构造）。签名 nonce 已迁到 admin（`apps/admin/src/utils/security/nonce.ts`）—— 它不是 HTTP 机制。
+- `replay.ts` —— `replayWithoutDedup(client, config)`：自愈重放的不变量收口 —— 重放时置 `_cache_force_update` / `_throttle = 0`，绕开 cache / throttle 两层按 URL 复用在途 promise 的去重（理由见文件头注释）。admin 经 `@/utils/http/replay` 的薄封装调用。
 
 **边界**：本包只提供**机制**，不提供**策略**。加解密、签名、refresh token / cap token 刷新、错误提示、全局验证弹窗全部由 admin 的拦截器注入（`apps/admin/src/utils/http/interceptors/**`）——`Axios` 构造时只收 `originalConfig` + `transformers` 两个入参。它也不是业务 API 层，包内没有任何 API 函数，也**不认识任何业务响应码**：cache / throttle 是否命中由调用方通过 `composeAdapters({ isBusinessSuccess })` 注入的谓词决定（默认 `() => true`）。
 
@@ -34,6 +35,7 @@
 | `removeAllCancel` / `removeCurrentPageRequests` / `removeLatestRequest` | `@walnut/http/adapters/cancel` |
 | `AxiosConfig` / `AxiosTransformers`（+ axios 模块增强）                 | `@walnut/http/types`           |
 | `buildSortedURL`                                                        | `@walnut/http/utils`           |
+| `replayWithoutDedup`                                                    | `@walnut/http/replay`          |
 
 各 adapter 工厂（`createCacheAdapter` / `createThrottleAdapter` / `idAdapter` / `cancelAdapter`）一直只在子路径上（由 `composeAdapters` 内部装配）。
 
@@ -92,7 +94,7 @@ export function createAfterEachGuard(router: Router) {
 
 ## 已知限制与延后工作
 
-- **没有 `test` 脚本，也没有 `vitest.config.ts`**：ADR 0015 的 Consequences 原文就是「`@walnut/http` still needs its `vitest.config.ts` and `test` script (currently missing both)」，至今未补 —— 对照 `package.json` 的 `scripts` 段与包内文件列表。
+- **测试**：包级 vitest 用例与源码同目录（`src/**/*.test.ts`，`pnpm test`）；`@walnut/http` 的机制逻辑不再靠 admin 的 E2E 兜底。
 - **拦截器策略全部在 app 侧**：URL 加解密（`interceptors/request/crypto.ts`、`response/crypto.ts`）、签名（`response/sign.ts`）、refresh / cap token（`response/refreshToken.ts`、`capJSToken.ts`）都还在 `apps/admin/src/utils/http/interceptors/` —— 把它们抽成 `@walnut/security` 是待办 A9（目录尚未创建），ADR 0017 §5 只完成了 `location.pathname` 的抽象。
 - **旧名的残留面**：`@walnut/axios` 在 `tooling/scripts/src/ci/check-doc-refs.ts` 的 `ALLOWED_MISSING_PACKAGES` 豁免表内，所以门禁不会拦它。2026-09-23 之前这掩盖了一处**真漂移** —— 活文档 `apps/docs/src/zh-CN/content/introduction.md` 的包清单仍把它当现存包（已改正为 `@walnut/http`）。现在提它的只剩**改名决策的历史记录**（ADR 0001/0005/0010/0013/0017）与冻结语料（`industry-research/07`），那两类引用是合理的。
 

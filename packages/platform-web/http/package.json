@@ -13,6 +13,8 @@
     "lint": "eslint . --concurrency=4",
     "lint:fix": "eslint . --fix --concurrency=4",
     "types:check": "tsrs --noEmit --pretty",
+    "test": "vitest run --passWithNoTests",
+    "test:watch": "vitest",
     "clean": "rimraf dist",
     "clean:all": "rimraf dist node_modules"
   },
@@ -22,10 +24,13 @@
     "nanoid": "catalog:"
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "catalog:",
     "@walnut/tsconfig": "workspace:*",
+    "@walnut/vitest-config": "workspace:*",
     "rimraf": "catalog:",
     "tsrs": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "engines": {
     "node": ">=24.15.0",
