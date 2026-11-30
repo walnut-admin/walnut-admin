@@ -119,10 +119,10 @@
 | `Auth.MFA.Webauthn.RegisterVerify / AuthenticateVerify`    | 改生成 schema + 三方类型交集              | 保留 `@simplewebauthn/browser` 的 `RegistrationResponseJSON` / `AuthenticationResponseJSON`（三方类型比 wire 更精确），其余字段取交集                                                     |
 | `Auth.MFA.Totp.Generate`                                   | **删除**                                  | server 该端点无 `@Body()`，手发的 `{ name }` 被静默忽略；连带删 `apps/admin/src/api/auth/mfa.ts` 的 data 参数与拼名逻辑                                                                   |
 | `Auth.KickOutAllDevices / KickOutAllDevicesForAdmin`       | **删除**                                  | 无 server 真源、无调用方                                                                                                                                                                  |
-| `Auth.Opaque.Register.Start / Finish`                      | **删除**                                  | 无调用方                                                                                                                                                                                  |
+| `Auth.Opaque.Register.Start / Finish`                      | **删除**                                  | 原被改密 API（`api/auth/opaque.ts`）借名，改用生成物后成为死成员（C1 review 订正：非「无调用方」）                                                                                          |
 | `Auth.Opaque.Login.* / Admin.*`                            | 改生成物                                  | `AuthOpaqueStartSignInDTO` 等；`ClientError` 联合改从 contract 派生（依赖 C5，可先类型后常量）                                                                                            |
 | `Auth.Password`                                            | **保留 + 改名** `LoginFormModel`          | 客户端表单模型：OPAQUE 流程 server 永远收不到明文 password；移出 `IRequestPayload` 命名空间                                                                                               |
-| `Auth.Google`                                              | server 侧批内小拍板                       | `libs/auth/src/modules/google/google.dto.ts` 是死 DTO（controller 无 `@Body()`，body 由 passport strategy 读）——推荐挂上 DTO 让 OpenAPI 文档化，或删 DTO；admin 裁决前保留手写 + 理由注释 |
+| `Auth.Google`                                              | server 侧批内小拍板                       | `libs/auth/src/modules/google/google.dto.ts` 是死 DTO（controller 无 `@Body()`，body 由 passport strategy 读）——推荐挂上 DTO 让 OpenAPI 文档化，或删 DTO；admin 裁决前保留手写 + 理由注释。**已裁决（编排方）：删 DTO**（行为零变更；挂 `@Body` 会凭空引入校验语义）——已执行（`7556bb29`，该文件已删除） |
 | `System.UserIdentity.Status / Verify / Check / Bind`       | 改生成物 + 显式路径参数                   | server 把 `type/purpose` 放路径、body 只剩剩余字段；现状手写混在一起会掩盖分工                                                                                                            |
 | `System.Deleted.Recover`                                   | 改生成物（`SysDeletedDTORecoverRequest`） |                                                                                                                                                                                           |
 | `System.Deivce.Initial`                                    | 保留（已是生成物）                        | 仓内正确范例                                                                                                                                                                              |
@@ -135,6 +135,7 @@
 1. `Auth.Opaque.Admin` 实际只有两个成员有 server 真源（`password/update/start|finish`；另有 `password/clear` 走 `clearPasswordAPI` 的手写 `{ id }`）。`ResetPasswordStart/Finish` 既无 server 端点也无调用方 —— 属死成员，从「改生成物」改判为删除。
 2. 「`Totp.Generate` 的指纹拼名逻辑」不在 `mfa.ts`（那里只有透传），而在调用点 `views/error/MfaRequired/totpModal.vue` 的 `name` 入参上；随 `data` 参数一并移除，bind 通道的指纹名保留（server 真收）。
 3. `packages/generated/api-types` 的语义别名提交用 `tooling` scope：commitlint 的 `SCOPES` 白名单未登记 `api-types`（README 既定的兜底口径），发版归属仍按路径优先落在 `@walnut/api-types`。登记新 scope 是独立的小改动，未夹带进本批。
+4. （C1 review 订正）「`Opaque.Register.Start/Finish` 无调用方」表述不实：它们原被 `api/auth/opaque.ts` 的改密 API 借名（调用点 `user-auth.ts`），改用生成物 `AuthOpaqueStart/FinishChangePasswordRequest` 后才成为死成员——删除正确、理由已在本表订正。
 
 另记一处实现取舍：WebAuthn 的「三方交集」采用 `Omit<生成物, 'response'> & { response: 三方类型 }` 而非裸 `A & { response: B }` —— 三方类型是 interface、没有隐式 index signature，裸交集会让 `RegistrationResponseJSON` 不可赋值给生成物的 `{ [key: string]: unknown }`，只能靠 `as` 硬塞（本批禁止新增断言）。
 
@@ -168,7 +169,7 @@
 
    范围：`system:*` 全部（**不含** `system:user:deleteMany` 与 `system:role:delete`——用户与角色不支持批量 / 单个删除，此二者是死权限；前者已在 C0 从 seed 移除，后者随本批 seed 对账移除）、`app:setting/*`、`app:monitor/*`、`app:logger/*`、`app:key:read`、`app:shared:*`、`me:auth:opaque:changePassword`、TOTP / OPAQUE 权限；`app:health:*` 一并收（可迁档）；`app:demo:*` / `app:error:test` 不收（无跨端消费）。
 
-2. server：29 个 controller 的本地 `const Permissions` 改引用 contract（或薄 re-export），`WalnutAdminDecoratorHasPermission` 实参不变；顺带清理死常量（如 `apps/server/apps/api/src/modules/system/identity/user.controller.ts` 的 `DELETE_MANY`——自初始版本起无引用，随本次上收一并删除）。
+2. server：29 个 controller 的本地 `const Permissions` 改引用 contract（或薄 re-export），`WalnutAdminDecoratorHasPermission` 实参不变；顺带清理死常量（如 `apps/server/apps/api/src/modules/system/identity/user.controller.ts` 的 `DELETE_MANY` 与 `PASSWORD_RESET`——无端点、不在 seed，随本次上收一并删除）；同批清理 password 侧死物：`libs/identity/src/user/dto/password.dto.ts` 的 `ResetPasswordDto` / `UpdatePasswordDto`（零引用，C1 review 发现）。
 3. admin：50 处模板拼接 + 22 处字面量改常量引用（消费面清单见附录 C §3）；`authKey` 约定映射随常量化消失。
 4. e2e：`apps/e2e/lib/protocol/contract.ts` 桥增导出权限常量；spec 里 23 处手写权限串改桥（与 C8 桥扩容协同，权限部分属本批）。
 5. **新门禁两条**：
@@ -343,6 +344,7 @@ env 派生值、cookie 前缀逻辑、cron / 队列 / 锁名、server 内部枚�
 - 新增异常类内联于 `base.exception.ts` 且仅 500 子码赋 `this.name`，与 406 / 503 家族风格不一致（无功能影响）。
 - C0 修复后本地库残留（`db:seed:pg` 是 upsert-only 不回收旧行）：旧 `system:user:deleteMany` 菜单行与更早的 `demo/table/base` 残留行仍在库里，需重建库（e2e preflight 路径）或手删；seed 真源已正确（172 行），CI 部署通道每次跑 seed 但同样不回收——纯本地/历史库运维项。
 - `apps/docs/src/zh-CN/content/frontend/base/axios.md` 的「两侧 catch」表述相对重构后的 `@walnut/http` 已旧（并行 http 工作遗留，归 http 层作者处理）。
+- C1 发现：commitlint `SCOPES` 白名单未登记 `api-types`（`feat(api-types)` 被 `scope-enum` 拒），现按 commitlint-config README 的 `tooling` 兜底口径提交；发版归属不受影响（路径优先）。是否正式登记进 SCOPES 单独立项（涉及 commitlint-config README 与发版归属表）。
 
 ## 9. 门禁接线与文档随批
 

@@ -34,7 +34,7 @@
 
 **最重要的三条残差**（即收口计划的靶心）：
 
-1. **请求类型手写**：`apps/admin/src/api/request.d.ts` 的 `IRequestPayload` 命名空间仍以手写 interface 为主（约 25 个，口径 2026-11-30），而同文件里已有「请求面就是生成物本身」的先例（`System.Deivce.Initial` 直接取 `components['schemas']['SysDeviceDTOInitialRequest']`）—— 说明这不是路线问题，是覆盖面问题。**已收口（C1，2026-11-30）**：31 个手写成员收敛为 4 条带理由残留（登录表单模型 `LoginFormModel`、`Google`、WebAuthn 三方交集、`Device.Initial`），其余请求面消费 `@walnut/api-types` 的 `AuthXxxRequest` / `SystemXxxRequest` 语义别名。
+1. **请求类型手写**：C1 前 `apps/admin/src/api/request.d.ts` 的 `IRequestPayload` 命名空间以手写 interface 为主（31 个成员，口径 2026-11-30），而同文件里已有「请求面就是生成物本身」的先例（`System.Deivce.Initial` 直接取 `components['schemas']['SysDeviceDTOInitialRequest']`）—— 说明这不是路线问题，是覆盖面问题。**已收口（C1，2026-11-30）**：31 个手写成员收敛为 4 条带理由残留（登录表单模型 `LoginFormModel`、`Google`、WebAuthn 三方交集、`Device.Initial`），其余请求面消费 `@walnut/api-types` 的 `AuthXxxRequest` / `SystemXxxRequest` 语义别名。
 2. **Safe 别名 shim**：`packages/generated/api-types/src/index.ts` 对 Safe 响应统一 `& { id: string }`，根源在 server 侧同一个 DTO 类兼任「list 过滤面（id 可选）」与「响应面（id 恒有）」；另有 AppLogger / AppMonitorCache 两处「约束性虚构」（DTO 本身无 id，垫 id 只为满足 `BaseAPI` 泛型约束，已登记 DESIGN-ISSUES）。
 3. **权限码无跨端 parity**：`system:menu:create` 这类动作码 server 侧散在各 controller 的本地 `const Permissions`，admin 侧靠模板字符串拼（`` `system:${key}:create` ``），contract 只有权限**类型**枚举没有动作码全集 —— 这是 ADR 0023「按值上收」模式唯一没覆盖的高频契约面，改名 / 删码两端都不会红。
 
@@ -244,7 +244,7 @@ server DTO（class-validator + @ApiProperty / 自定义 field 装饰器）
 
 - **业界答案**：DTO（或 schema）是入参出参的唯一真源，前端类型一律生成或推断，不手写；消费端按投入从轻到重三形态 —— ① `components['schemas']` + 手写函数签名（最低投入）；② `paths` 推导（调用即约束，无需生成 client 代码）；③ 全 SDK 生成。本仓机制层（加密 / 签名 / 刷新 token 的 axios 策略层）决定了 ③ 不划算、① 与 ② 可以组合 —— Novu 的实践反向印证了 ③（生成的 SDK 在内部前端被显式注释禁用，`@walnut/http` 与之同构）。案例的另一条印证：Formbricks 防漂移三件套里，本仓已备齐两件（生成物入库 + 逐字节零 diff），唯缺 spec 路由覆盖率测试（§5.5）；soybean v3 草案的目标态与本仓现状同构。
 - **本仓已有**：出参全量 ①，e2e 已用 ②（`EndpointData`）。
-- **残差与去向**：入参 `IRequestPayload` 约 25 个手写 interface → 计划批次 C1 逐模块替换为生成 schema（server 缺请求 DTO 的端点先补 DTO，这本身也是 Scalar 文档完整性的收益）；替换判据沿用 device initial 的先例 —— 「请求面就是生成物本身，不再有 shim」。**已收口（C1，2026-11-30）**：残留 4 条且各带理由；唯一没有 server 真源的 Google 登录不改「手写」形态，而是删掉了 server 那个零消费的死 DTO（body 由 passport strategy 消费，controller 无 `@Body()`）。
+- **残差与去向**：入参 `IRequestPayload` 31 个手写成员（C1 前口径）→ 计划批次 C1 逐模块替换为生成 schema（server 缺请求 DTO 的端点先补 DTO，这本身也是 Scalar 文档完整性的收益）；替换判据沿用 device initial 的先例 —— 「请求面就是生成物本身，不再有 shim」。**已收口（C1，2026-11-30）**：残留 4 条且各带理由；唯一没有 server 真源的 Google 登录不改「手写」形态，而是删掉了 server 那个零消费的死 DTO（body 由 passport strategy 消费，controller 无 `@Body()`）。
 
 ## 7. 结论与建议
 
