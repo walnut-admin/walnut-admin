@@ -24,7 +24,6 @@ export * from './dto/identity.dto'
 export * from './modules/cookie/cookie.module'
 export * from './modules/cookie/cookie.service'
 
-export * from './modules/google/google.dto'
 export * from './modules/google/google.module'
 export * from './modules/google/google.service'
 export * from './modules/google/google.strategy'
