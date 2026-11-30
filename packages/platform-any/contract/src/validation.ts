@@ -36,8 +36,10 @@ export const DEFAULT_PAGE = 1
  * 登录口令长度下限（D3 拍板 8..80）。
  *
  * OPAQUE 链路里 server 只收 `start` / `finish` 协议消息、**永远收不到明文口令**
- * （见 admin `api/request.d.ts` 的说明），所以该约束在 server 侧只能进 admin
- * 设置口令表单 / OpenAPI 之外的文档面；真正的执行点是持有明文的客户端。
+ * （见 admin `api/request.d.ts` 的说明）—— 所以本常量没有 server DTO 消费点：
+ * 执行面是持有明文的 admin 设置口令 / 改密表单（C6 三处引用），server 侧只在
+ * 文档上与前端对齐。若要求服务端硬约束，需改变 OPAQUE 前提（客户端上报明文或
+ * 长度），属安全拍板项，见计划 C6 的偏差记账。
  */
 export const LOGIN_MIN_LENGTH = 8
 
