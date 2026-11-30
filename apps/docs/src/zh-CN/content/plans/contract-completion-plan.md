@@ -52,18 +52,18 @@
 
 ## 3. 批次总览
 
-| 批  | 内容                                       | 前置               | openapi 有意 diff                           | 状态                                                                              |
-| --- | ------------------------------------------ | ------------------ | ------------------------------------------- | --------------------------------------------------------------------------------- |
-| C0  | P0 缺陷修复与死物清理（G0）                | —                  | 是（BasicMode / MFA transport）             | ✅（`8f1a5c16` contract / `aa4f5c1b` server / `4756b0f9` e2e / `521c23f4` admin） |
-| C1  | 请求类型生成化（G1）                       | —                  | 否（实际零 diff：删的是从未被扫描的死 DTO） | ✅（`91021031` api-types / `34f0c608` admin / `7556bb29` server）                 |
-| C2  | Safe shim 源头修复（G2，方案 A + 补 id）   | —                  | 是                                          | ✅（`b0b9bd66` server / `23544c66` api-types / `342c5c68` admin）                 |
-| C3  | 权限码上收 + 双 parity 门禁（G3）          | —                  | 否                                          | ☐                                                                                 |
-| C4  | drift 盲区 + spec 覆盖率 + 菜单对账（G4）  | 建议 C3 后         | 否                                          | ☐                                                                                 |
-| C5  | wire 枚举上收 + 可迁档小枚举（G5）         | —                  | 否（值集不变，只换真源）                    | ☐                                                                                 |
-| C6  | 校验常量 + field 装饰器 swagger 同步（G6） | 建议 C5 后         | 是                                          | ☐                                                                                 |
-| C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                          | ☐                                                                                 |
-| C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                          | ☐                                                                                 |
-| C9  | 拍板项评估（不默认执行）                   | C1-C8 评审         | —                                           | ☐                                                                                 |
+| 批  | 内容                                       | 前置               | openapi 有意 diff                           | 状态                                                                                                                                           |
+| --- | ------------------------------------------ | ------------------ | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| C0  | P0 缺陷修复与死物清理（G0）                | —                  | 是（BasicMode / MFA transport）             | ✅（`8f1a5c16` contract / `aa4f5c1b` server / `4756b0f9` e2e / `521c23f4` admin）                                                              |
+| C1  | 请求类型生成化（G1）                       | —                  | 否（实际零 diff：删的是从未被扫描的死 DTO） | ✅（`91021031` api-types / `34f0c608` admin / `7556bb29` server）                                                                              |
+| C2  | Safe shim 源头修复（G2，方案 A + 补 id）   | —                  | 是                                          | ✅（`b0b9bd66` server / `23544c66` api-types / `342c5c68` admin）                                                                              |
+| C3  | 权限码上收 + 双 parity 门禁（G3）          | —                  | 否                                          | ✅（`a2ba22f4` contract / `7026a584` server / `4a1e98a9` parity / `64e022d1` admin / `4eacfd6b` e2e / `9b661c5f` seed / `7ed3d2a6` seed gate） |
+| C4  | drift 盲区 + spec 覆盖率 + 菜单对账（G4）  | 建议 C3 后         | 否                                          | ☐                                                                                                                                              |
+| C5  | wire 枚举上收 + 可迁档小枚举（G5）         | —                  | 否（值集不变，只换真源）                    | ☐                                                                                                                                              |
+| C6  | 校验常量 + field 装饰器 swagger 同步（G6） | 建议 C5 后         | 是                                          | ☐                                                                                                                                              |
+| C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                          | ☐                                                                                                                                              |
+| C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                          | ☐                                                                                                                                              |
+| C9  | 拍板项评估（不默认执行）                   | C1-C8 评审         | —                                           | ☐                                                                                                                                              |
 
 建议主线：C0 → C1 → C2 →（C3 ∥ C5 → C6 → C7 → C8）→ C4 → C9。
 
@@ -182,6 +182,16 @@
 **验收**：admin / e2e grep 不到 `system:` / `app:` 权限模板拼接与裸字面量（豁免：demo 页与显式清单）；server 本地 const 清零；两条 parity spec 双向绿；contract 快照已审。
 
 **风险**：权限串改名是行为变更——快照 + 双 parity 三闸兜住；`sys_menu` 运行时数据是数据不是代码，本批只对账不重编菜单结构。
+
+**验收（已执行，2026-11-30）**：prepush 30/30 全绿；OpenAPI 零 diff（权限串值不变、`HasPermission` 不进 swagger）；contract 快照一次有意 diff（仅新增 permissions 模块条目与 3 个运行时分组导出）。实扫口径与 2026-11-30 盘点的差异已记账：
+
+1. **controller 面**：带权限执行点的 controller 32 个 = `const Permissions` 文件 29 个（含 demo / error）+ 3 个命名变体（`opaque.admin` / `opaque.user` / `totp`）。按计划排除 demo / error 后**上收 30 个**；那两个排除项保留本地常量（`app:demo:*` / `app:error:test` 无跨端消费），因此「本地 `const Permissions` 清零」严格成立面是 27/27（含该变量名的文件），另有 3 个变体名一并清零。
+2. **权限串全集**：实扫 128 个唯一串（含死常量与 `app:key:read` 的 SetMetadata 形态）→ contract 收 **116 个**。差集 = demo 6 个（`app:demo:*` ×5 + `app:error:test`）+ 死常量 6 个（`system:user:deleteMany` / `system:user:pass:reset` / `system:lang:delete` / `system:user:mfa:totp:showQrcode|rebind|showBackupCodes`）。盘点表里的 `system:role:delete` 只在 seed 出现（代码从未声明），不属 contract 面。
+3. **死权限实际 4 个而非 2 个**：除计划内的 `system:role:delete` / `app:health:database` 外，当批复扫发现 `system:lang:delete`（代码有常量、seed 有行、无 delete 端点）与 totp 的 3 个 `// TODO fulfill` 占位常量；本批一并清理。seed 删除 3 行（role:delete / health:database / lang:delete），均未被 `sys_role_menu` 授予。
+4. **admin 消费面**：19 个文件（10 处 `authKey` 模板拼接 + menu 页动态动作拼接 + 其余字面量）；`system:lang:delete` / `system:lang:deleteMany` 两个 phantom auths 随死权限移除；demo 页（`views/demo/**`）按计划豁免。
+5. **两条门禁**：permissions parity spec 8 条用例（双向锚定 + contract 值唯一/形态 + 扫描完整性 + 两个篡改自测）；`check-seed` 新增 4 条用例（死权限报红 / 正对照 / 空解析抛错 / 真实 contract 可解析）。`WalnutCrudDecorators` 不接收也不生成权限实参（权限始终是 controller 里独立的 `HasPermission` 装饰器），该边界在 spec 头注释如实记录。
+6. **e2e**：桥增导出 `SystemPermissions`；4 个 spec 的手写权限串改桥（注释保留为说明文字）。
+7. `pnpm walnut openapi:check` 零 diff；`pnpm walnut db:seed:pg` 幂等重放通过（upsert-only 不回收旧行，本地历史库的 3 行死权限需重建库或手删）。
 
 ### C4 drift 盲区收口 + spec 覆盖率 + 菜单对账（G4）
 

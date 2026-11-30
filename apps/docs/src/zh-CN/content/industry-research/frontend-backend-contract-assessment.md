@@ -36,7 +36,7 @@
 
 1. **请求类型手写**：C1 前 `apps/admin/src/api/request.d.ts` 的 `IRequestPayload` 命名空间以手写 interface 为主（31 个成员，口径 2026-11-30），而同文件里已有「请求面就是生成物本身」的先例（`System.Deivce.Initial` 直接取 `components['schemas']['SysDeviceDTOInitialRequest']`）—— 说明这不是路线问题，是覆盖面问题。**已收口（C1，2026-11-30）**：31 个手写成员收敛为 4 条带理由残留（登录表单模型 `LoginFormModel`、`Google`、WebAuthn 三方交集、`Device.Initial`），其余请求面消费 `@walnut/api-types` 的 `AuthXxxRequest` / `SystemXxxRequest` 语义别名。
 2. **Safe 别名 shim**：`packages/generated/api-types/src/index.ts` 对 Safe 响应统一 `& { id: string }`，根源在 server 侧同一个 DTO 类兼任「list 过滤面（id 可选）」与「响应面（id 恒有）」；另有 AppLogger / AppMonitorCache 两处「约束性虚构」（DTO 本身无 id，垫 id 只为满足 `BaseAPI` 泛型约束，已登记 DESIGN-ISSUES）。**已收口（C2，2026-11-30）**：server 为相关模块派生响应面 DTO（`id` 进 `required`，locale 的 `groupKey` 一并必填），AppLogger / AppMonitorCache 补真实稳定 `id`（日志文件相对路径 / Redis 全量 key）；别名层的 `& { id: string }` / `& { id: string; groupKey: string }` 垫层清零。
-3. **权限码无跨端 parity**：`system:menu:create` 这类动作码 server 侧散在各 controller 的本地 `const Permissions`，admin 侧靠模板字符串拼（`` `system:${key}:create` ``），contract 只有权限**类型**枚举没有动作码全集 —— 这是 ADR 0023「按值上收」模式唯一没覆盖的高频契约面，改名 / 删码两端都不会红。
+3. **权限码无跨端 parity**：`system:menu:create` 这类动作码 server 侧散在各 controller 的本地 `const Permissions`，admin 侧靠模板字符串拼（`` `system:${key}:create` ``），contract 只有权限**类型**枚举没有动作码全集 —— 这是 ADR 0023「按值上收」模式唯一没覆盖的高频契约面，改名 / 删码两端都不会红。**已收口（C3，2026-11-30）**：`SystemPermissions` / `AppPermissions` / `MePermissions` 三组常量进 contract（116 个真实执行点，值零变更），controller / admin 消费面全部改引用；新增 permissions parity spec（装饰器 ↔ contract 双向锚定 + 唯一）与 `check-seed` 的 `sys_menu.permission ⊆ 全集` 单侧门禁，当批复扫额外清掉 4 个死权限（`system:role:delete` / `app:health:database` / `system:lang:delete` / totp 三个 TODO 常量中的死项）。
 
 ## 3. 本仓现状基线（契约双轨制）
 
@@ -56,13 +56,15 @@ server DTO（class-validator + @ApiProperty / 自定义 field 装饰器）
 
 ### 3.2 已有门禁清单
 
-| 门禁                   | 管什么                                                                                                  | 在哪                                                                                        |
-| ---------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| contract 快照          | 错误码数值、路由路径、wire 常量的静默变化必须显式审阅                                                   | `packages/platform-any/contract/src/index.test.ts`（21 个快照 + 结构用例）                  |
-| contract entries drift | `src/<x>.ts` ↔ tsdown entries ↔ barrel ↔ package.json exports 四处全等；禁 `export *`                   | `packages/platform-any/contract/__tests__/entries.drift.test.ts`                            |
-| route parity           | 每条真实路由被 contract 值覆盖、每个 contract 值被真实路由锚定（反孤儿）、分组域与全局唯一              | `apps/server/apps/api/test/architecture/route-catalog.drift.spec.ts`（ADR 0023 Decision 3） |
-| OpenAPI 零 diff        | 「代码 ↔ openapi.json ↔ schema.d.ts」三者同步；两段检查 + prepush 对暂存区补一道 index vs HEAD 的防假绿 | `apps/server/package.json` 的 `openapi:check:*`；CI 有独立 openapi job                      |
-| swagger 形状单测       | bearer 注入、servers、关键端点 200 schema、enum 参数                                                    | `apps/server/apps/api/src/common/swagger/__tests__/`                                        |
+| 门禁                   | 管什么                                                                                                       | 在哪                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| contract 快照          | 错误码数值、路由路径、wire 常量、权限码的静默变化必须显式审阅                                                | `packages/platform-any/contract/src/index.test.ts`（快照 + 结构用例）                       |
+| contract entries drift | `src/<x>.ts` ↔ tsdown entries ↔ barrel ↔ package.json exports 四处全等；禁 `export *`                        | `packages/platform-any/contract/__tests__/entries.drift.test.ts`                            |
+| route parity           | 每条真实路由被 contract 值覆盖、每个 contract 值被真实路由锚定（反孤儿）、分组域与全局唯一                   | `apps/server/apps/api/test/architecture/route-catalog.drift.spec.ts`（ADR 0023 Decision 3） |
+| permissions parity     | 每个 `HasPermission` / 权限 `SetMetadata` 实参被 contract 覆盖、每个 contract 值被真实执行点锚定、值全局唯一 | `apps/server/apps/api/test/architecture/permissions-parity.drift.spec.ts`（C3，2026-11-30） |
+| seed 权限 parity       | `sys_menu.permission ⊆ contract 权限全集`（单向往，防死权限）                                                | `tooling/scripts/src/ci/check-seed.ts`（C3，2026-11-30）                                    |
+| OpenAPI 零 diff        | 「代码 ↔ openapi.json ↔ schema.d.ts」三者同步；两段检查 + prepush 对暂存区补一道 index vs HEAD 的防假绿      | `apps/server/package.json` 的 `openapi:check:*`；CI 有独立 openapi job                      |
+| swagger 形状单测       | bearer 注入、servers、关键端点 200 schema、enum 参数                                                         | `apps/server/apps/api/src/common/swagger/__tests__/`                                        |
 
 已知盲区（写在 spec 头注释，口径 2026-11-30）：route parity 扫不到 `WalnutCrudDecorators` 复合装饰器生成的路由；前缀常量同源自洽时两侧一起改不会红（`openapi:export` 零 diff 兜底）。
 
@@ -222,7 +224,7 @@ server DTO（class-validator + @ApiProperty / 自定义 field 装饰器）
 
 - **印证一（路线）**：本仓 = 案例中「OpenAPI 中枢 + 生成物入库 + 防漂移闸」的完备形态；soybean v3 把与本仓现状同构的形态当作**目标态**去规划 —— 业界正在收敛到这条路线，本仓已经在终点附近。
 - **印证二（闸门）**：Formbricks 的三件套里，本仓已有两件（生成物入库 + `openapi:check` 逐字节零 diff ≈ 它的 `schemas:check`），**缺「spec 路由覆盖率测试」**（每条真实路由都出现在 openapi.json 的 paths 里，顺带覆盖 CRUD 复合装饰器盲区）→ 收口计划 C4。
-- **校准一（路由常量）**：业界只共享「前缀 + 版本 + 信封」，本仓的全量路由常量表 + parity 门禁在案例集中**最激进但成立** —— 因为 parity 门禁把维护成本机械化了，不必回退；新增契约面（权限码，计划 C3）沿用同一模式即可。
+- **校准一（路由常量）**：业界只共享「前缀 + 版本 + 信封」，本仓的全量路由常量表 + parity 门禁在案例集中**最激进但成立** —— 因为 parity 门禁把维护成本机械化了，不必回退；新增契约面（权限码）**已沿用（C3，2026-11-30）**同一模式：常量进 contract + 双向 parity 门禁。
 - **校准二（两种共享形态各取所长）**：Novu 证明「手写共享 DTO 包」可行（且它拒绝把生成 SDK 塞给内部前端），本仓把这一形态用在**语义轨**（contract：错误码 / 枚举 / 常量），把生成形态用在 **wire 轨**（api-types）—— 恰好是两种形态的分工版，不需要改道。
 - **不学 Twenty**：`@Entity` + `@ObjectType` 双装饰让 DB 迁移直接变 API breaking；本仓 entity 私有 + DTO 谱系 + mapper 的分层正是对的做法，保持。
 
