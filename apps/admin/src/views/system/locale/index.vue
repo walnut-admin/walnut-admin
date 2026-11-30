@@ -27,6 +27,16 @@ const key = 'locale'
 // 行 key 与 read/delete 的路径参数都用它（locale 的 CRUD 本来就按 key 操作）
 const keyField = 'groupKey'
 
+/**
+ * list 的**查询面**比行多两个文档级过滤字段：`value` / `langId` 由 server 从 filters
+ * 里摘出来单独下传（locale.service.list），不落在行上。WTable 的 query 模型复用 T，
+ * 这里把查询面并进 CRUD 泛型（行字段一个不少，两个过滤键可选）。
+ */
+type SystemLocaleQuery = SystemLocale & {
+  value?: string | null
+  langId?: string | null
+}
+
 const langList = ref<OptionDataItem[]>([])
 onBeforeMount(async () => {
   langList.value = await appStoreLocale.onGetLangList()
@@ -43,7 +53,7 @@ const [
     onApiList,
     onSetDefaultQueryFormData,
   },
-] = useCRUD<SystemLocale>({
+] = useCRUD<SystemLocaleQuery>({
   baseAPI: localeAPI,
 
   safeForm: true,
@@ -231,7 +241,7 @@ const [
     labelWidth: 120,
     xGap: 0,
     // @ts-expect-error create/update form schemas
-    schemas: computed<WForm.Schema.Item<SystemLocale>[]>(() => [
+    schemas: computed<WForm.Schema.Item<SystemLocaleQuery>[]>(() => [
       {
         type: 'Base:Input',
         formProp: {
@@ -243,10 +253,10 @@ const [
         },
       },
 
-      ...langList.value.map<WForm.Schema.Item<SystemLocale>>((i) => ({
+      ...langList.value.map<WForm.Schema.Item<SystemLocaleQuery>>((i) => ({
         type: 'Base:Input',
         formProp: {
-          path: i.value as keyof SystemLocale,
+          path: i.value as keyof SystemLocaleQuery,
           label: i.label,
           locale: false,
           rule: false,
@@ -283,7 +293,7 @@ onActivated(() => {
 
 <template>
   <div>
-    <!-- @vue-generic {SystemLocale} -->
+    <!-- @vue-generic {SystemLocaleQuery} -->
     <WCRUD @hook="register" />
   </div>
 </template>

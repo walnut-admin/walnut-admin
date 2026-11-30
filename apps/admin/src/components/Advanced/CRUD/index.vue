@@ -1,4 +1,4 @@
-<script lang="ts" setup generic="T extends { id: string }">
+<script lang="ts" setup generic="T extends object">
 import type { IActionType } from '@walnut/types/universal'
 import type { StringOrNumber } from 'easy-fns-ts'
 import type { WCrud } from './types'
@@ -60,10 +60,14 @@ const getBaseApi = computed(() => getProps.value.baseAPI!)
 const getFormData = computed(() =>
   getProps.value.strictFormData
     ? pick(formData.value, [
+        // DeepKeyOf<T> 是模板字面量并集（含 a.b 路径），泛型上下文里无法直接断言成 keyof T；
+        // 这里只取 schema 声明的顶层 path，运行期过滤完即键名（既有行为，不变）
         ...(getProps.value.formProps?.schemas
           ?.filter((i) => i.formProp?.path)
-          .map((i) => i.formProp?.path) as (keyof T)[]),
-        'id',
+          .map((i) => i.formProp?.path) as unknown as (keyof T)[]),
+        // 有主键的模块把 id 一并带上；无主键行（locale 的 list 行）没有这个键，
+        // 运行期 pick 不到即忽略 —— 不能借类型断言把它变回必填
+        'id' as keyof T,
       ])
     : formData.value,
 )
