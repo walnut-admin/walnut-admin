@@ -37,12 +37,12 @@ import {
 import type { LocaleType } from '@walnut/contract'
 import {
   LocalePayloadTransformPipe,
-  SysLocaleDTO,
   SysLocaleDTOCreateRequest,
   SysLocaleDTOCreateResponse,
   SysLocaleDTODeleteResponse,
   SysLocaleDTOListRequest,
   SysLocaleDTOListResponse,
+  SysLocaleDTOResponse,
   SysLocaleDTOUpdateRequest,
   SysLocaleDTOUpdateResponse,
   SysLocaleService,
@@ -70,7 +70,9 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.LOCALE,
-  DTO: SysLocaleDTO,
+  // C2 / D5：create/read/update/delete 的响应面 id / groupKey 恒有 —— 用响应版 DTO 声明
+  // （SysLocaleDTO 继续只做请求派生基座，list 过滤面不受影响）
+  DTO: SysLocaleDTOResponse,
   // list 行不是完整 SysLocaleDTO：controller 返回的 SysLocaleDTOListResponse 只含
   // RealPartialType(RealPickType(SysLocaleDTOSafe, [groupKey, key, process, createdAt, updatedAt]))
   // —— 分组聚合行，没有 value / langId（P2-6 收尾）。

@@ -163,6 +163,24 @@ export class SysDeletedDTOSafe extends SysDeletedDTO {
   }
 }
 
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * Safe 同时是请求派生基座（list 过滤 / recover 定位键），那里 id 必须可选 ——
+ * 响应子类只在**响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；
+ * `id` 的 `@Expose` 从 `SysDeletedDTO` 继承，运行时序列化零变化，这里只覆盖
+ * swagger 的 `required`。
+ */
+export class SysDeletedDTOResponse extends SysDeletedDTOSafe {
+  constructor(partial?: Partial<SysDeletedDTOResponse>) {
+    super(partial ?? {})
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+}
+
 class SysDeletedDTOSafeRequest extends RealPartialType(
   RealOmitType(SysDeletedDTOSafe, ['deletedAt'] as const),
 ) {
@@ -190,14 +208,15 @@ export class SystemDeletedDTOListRequest extends CreateWalnutAdminRequestListDTO
 ) {}
 
 export class SystemDeletedDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealOmitType(RealPartialType(SysDeletedDTOSafe), ['content'] as const),
+  // 响应行：Partial + 主键 id 必填（响应侧事实）；content 列按既有口径剔除
+  RealOmitType(RealPartialType(SysDeletedDTOSafe, { requiredKeys: ['id'] }), ['content'] as const),
 ) {}
 
 // read
-export class SystemDeletedDTOReadResponse extends SysDeletedDTOSafe {}
+export class SystemDeletedDTOReadResponse extends SysDeletedDTOResponse {}
 
 // delete
-export class SystemDeletedDTODeleteResponse extends SysDeletedDTOSafe {}
+export class SystemDeletedDTODeleteResponse extends SysDeletedDTOResponse {}
 
 // recover
 export class SysDeletedDTORecoverRequest extends RealPickType(SysDeletedDTOSafe, [

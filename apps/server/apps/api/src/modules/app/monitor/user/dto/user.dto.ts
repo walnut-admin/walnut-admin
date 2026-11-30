@@ -61,6 +61,24 @@ export class AppMonitorUserDTO extends IntersectionType(
   declare userId: string | null
 }
 
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：`AppMonitorUserDTO` 的字段面 + 主键 `id` 恒有。
+ *
+ * `AppMonitorUserDTO` 同时是请求派生基座（list 过滤 / 心跳 state 的 RealPartial 源），
+ * 那里 id 必须可选 —— 响应子类只在**响应声明处**（CRUD 工厂的 DTO /
+ * `ApiWalnutOkResponse`）使用；`id` 的 `@Expose` 从 `AppMonitorUserDTO` 继承，
+ * 运行时序列化零变化，这里只覆盖 swagger 的 `required`。
+ */
+export class AppMonitorUserDTOResponse extends AppMonitorUserDTO {
+  constructor(partial?: Partial<AppMonitorUserDTOResponse>) {
+    super(partial ?? {})
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+}
+
 // ─── 请求面专有的指纹字段（P0-2）──────────────────────────────────────────────
 
 /**
@@ -155,8 +173,9 @@ export class AppMonitorUserDTOListRequest extends CreateWalnutAdminRequestListDT
 ) {}
 
 export class AppMonitorUserDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPartialType(AppMonitorUserDTO),
+  // 响应行：Partial + 主键 id 必填（响应侧事实）
+  RealPartialType(AppMonitorUserDTO, { requiredKeys: ['id'] }),
 ) {}
 
 // read
-export class AppMonitorUserDTOReadResponse extends AppMonitorUserDTO {}
+export class AppMonitorUserDTOReadResponse extends AppMonitorUserDTOResponse {}

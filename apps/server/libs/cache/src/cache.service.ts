@@ -599,6 +599,9 @@ return redis.call('DEL', KEYS[1])`,
       const expireTime = !isNil(value.ttl) ? startTime.add(value.ttl, 'second') : null
 
       cachedArrayData.push({
+        // 稳定派生 id（契约收口 C2 / D6）：全量 Redis key 是行身份（唯一），
+        // 展示键（去前缀）留给 key 列（见 AppMonitorCacheDTO.id 的语义说明）
+        id: key,
         // 使用去除前缀后的 key，前端展示更友好
         key: getDisplayKey(key),
         valueBytes: sizeof(value.v),

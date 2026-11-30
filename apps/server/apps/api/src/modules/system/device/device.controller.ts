@@ -31,7 +31,7 @@ import {
   SysDeviceDTOListRequest,
   SysDeviceDTOListResponse,
   SysDeviceDTOReadResponse,
-  SysDeviceDTOSafe,
+  SysDeviceDTOResponse,
   SysDeviceService,
   SysDeviceSettingService,
 } from '@walnut-server/system'
@@ -54,8 +54,9 @@ const Permissions = {
 
 const { WalnutAdminDecoratorRead, WalnutAdminDecoratorList } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.DEVICE,
-  DTO: SysDeviceDTOSafe,
-  // list 行不是完整 SysDeviceDTOSafe：controller 返回的 SysDeviceDTOListResponse 只 pick
+  // C2 / D5：read 的响应面 id 恒有 —— 用响应版 DTO 声明（Safe 继续只做请求派生基座）
+  DTO: SysDeviceDTOResponse,
+  // list 行不是完整 SysDeviceDTOResponse：controller 返回的 SysDeviceDTOListResponse 只 pick
   // id/active/banned/locked/deviceId/riskScore/deviceName/sr/hardwareInfo/deviceInfo/locationInfo
   // （P2-6 收尾）。把真实响应类交给 list 装饰器，swagger 行 schema 才与 wire 一致。
   listResponseDTO: SysDeviceDTOListResponse,

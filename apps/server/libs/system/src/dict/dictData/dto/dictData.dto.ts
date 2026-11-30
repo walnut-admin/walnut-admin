@@ -112,6 +112,25 @@ export class SysDictDataDTOSafe extends SysDictDataDTO {
   }
 }
 
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * Safe 同时是请求派生基座（list 过滤 / create / update），那里 id 必须可选 ——
+ * 响应子类只在**响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；
+ * `id` 的 `@Expose` 从 `SysDictDataDTO` 继承，运行时序列化零变化，这里只覆盖
+ * swagger 的 `required`。
+ */
+export class SysDictDataDTOResponse extends SysDictDataDTOSafe {
+  constructor(partial?: Partial<SysDictDataDTOResponse>) {
+    super()
+    Object.assign(this, partial)
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+}
+
 class SysDictDataDTOSafeRequest extends RealPartialType(
   RealOmitType(SysDictDataDTOSafe, ['tagType'] as const),
 ) {
@@ -138,7 +157,8 @@ export class SysDictDataDTOListRequest extends CreateWalnutAdminRequestListDTO(
 ) {}
 
 export class SysDictDataDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPartialType(SysDictDataDTOSafe),
+  // 响应行：Partial + 主键 id 必填（响应侧事实）
+  RealPartialType(SysDictDataDTOSafe, { requiredKeys: ['id'] }),
 ) {}
 
 // create
@@ -153,10 +173,10 @@ export class SysDictDataDTOCreateRequest extends IntersectionType(
   ] as const),
   RealPartialType(RealPickType(SysDictDataDTOSafe, ['description'] as const)),
 ) {}
-export class SysDictDataDTOCreateResponse extends SysDictDataDTOSafe {}
+export class SysDictDataDTOCreateResponse extends SysDictDataDTOResponse {}
 
 // read
-export class SysDictDataDTOReadResponse extends SysDictDataDTOSafe {}
+export class SysDictDataDTOReadResponse extends SysDictDataDTOResponse {}
 
 // update —— 白名单同 create 的可选形态 + 真 PATCH 语义（preserveAbsent，2026-11 F2）
 export class SysDictDataDTOUpdateRequest extends RealPartialType(
@@ -171,10 +191,10 @@ export class SysDictDataDTOUpdateRequest extends RealPartialType(
   ] as const),
   { preserveAbsent: true },
 ) {}
-export class SysDictDataDTOUpdateResponse extends SysDictDataDTOSafe {}
+export class SysDictDataDTOUpdateResponse extends SysDictDataDTOResponse {}
 
 // delete
-export class SysDictDataDTODeleteResponse extends SysDictDataDTOSafe {}
+export class SysDictDataDTODeleteResponse extends SysDictDataDTOResponse {}
 
 export class SysDictDataDTOPopulatedDictData extends RealPickType(SysDictDataDTOSafe, [
   'value',

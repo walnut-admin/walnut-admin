@@ -107,6 +107,32 @@ export class SysLocaleDTOSafe extends SysLocaleDTO {
   }
 }
 
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + `id` / `groupKey` 必填。
+ *
+ * - `id`：Safe 同时是请求派生基座（list 过滤 / create / update），那里 id 可选；
+ *   响应行经 ClassSerializer 恒有 uuid，这里把 swagger 的 required 覆盖回必填。
+ * - `groupKey`：locale 的 list 是**按 key 分组**的聚合行（D16②），分组键恒有 ——
+ *   别名层 `SystemLocale` 的 rowKey 直接消费它，必须进响应 DTO 的 required。
+ *   注意它是 list 行字段：read/create/update/delete 的单行响应 wire 上不带它，
+ *   文档面按「响应 DTO 的对外契约」统一标必填（与 list 行 schema 同一语义）。
+ *
+ * 运行时零变化：两个键都可缺省的 `@Expose` 元数据仍继承自 `SysLocaleDTO`。
+ */
+export class SysLocaleDTOResponse extends SysLocaleDTOSafe {
+  constructor(partial?: Partial<SysLocaleDTOResponse>) {
+    super(partial ?? {})
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare groupKey: string
+}
+
 // list
 // L2 sort 白名单：与 locale.repo.service aggregateList 的 SORT_ALIAS_MAP 对齐
 // （key/process/createdAt/updatedAt 可落 SQL ORDER BY）；admin locale 列表排 key +
@@ -127,6 +153,8 @@ export class SysLocaleDTOListResponse extends CreateWalnutAdminResponseListDTO(
       'createdAt',
       'updatedAt',
     ] as const),
+    // 响应行：Partial + 分组键 groupKey 必填（分组聚合行恒有；列表行的 id 不存在）
+    { requiredKeys: ['groupKey'] },
   ),
 ) {}
 
@@ -135,7 +163,7 @@ export class SysLocaleDTOCreateRequest extends IntersectionType(
   RealPickType(SysLocaleDTOSafe, ['langId', 'key'] as const),
   RealPartialType(RealPickType(SysLocaleDTOSafe, ['value'] as const)),
 ) {}
-export class SysLocaleDTOCreateResponse extends SysLocaleDTOSafe {}
+export class SysLocaleDTOCreateResponse extends SysLocaleDTOResponse {}
 
 // update
 export class SysLocaleDTOUpdateRequest extends IntersectionType(
@@ -149,7 +177,7 @@ export class SysLocaleDTOUpdateRequest extends IntersectionType(
   })
   oldKey: string
 }
-export class SysLocaleDTOUpdateResponse extends SysLocaleDTOSafe {}
+export class SysLocaleDTOUpdateResponse extends SysLocaleDTOResponse {}
 
 // delete
-export class SysLocaleDTODeleteResponse extends SysLocaleDTOSafe {}
+export class SysLocaleDTODeleteResponse extends SysLocaleDTOResponse {}

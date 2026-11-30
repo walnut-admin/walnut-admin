@@ -1,7 +1,7 @@
 import type { Type } from '@nestjs/common'
 import type { TransformFnParams } from 'class-transformer'
 import type { Recordable } from 'easy-fns-ts'
-import { PartialType, PickType } from '@nestjs/swagger'
+import { ApiProperty, PartialType, PickType } from '@nestjs/swagger'
 import { Expose, plainToInstance, Transform } from 'class-transformer'
 import { IsOptional } from 'class-validator'
 import remove from 'lodash/remove.js'
@@ -86,6 +86,17 @@ export interface RealPartialTypeOptions {
    * service 侧对 undefined 的过滤仍然成立。显式传 null（清空字段）原样保留。
    */
   preserveAbsent?: boolean
+  /**
+   * 拉回必填的键（**只给响应行用**，C2 / D5）：
+   * `PartialType` 把所有键都标成 `required: false`，但 list 响应行的主键（`id`）
+   * 由 ClassSerializer 恒下发 —— swagger 面必须如实标必填，`@walnut/api-types`
+   * 的别名层才不用再手写 `& { id: string }` 垫层。
+   *
+   * 只覆盖 swagger 的 `required`（合并到 PartialType 已复制的属性元数据上），
+   * 不动 class-validator 侧的 `IsOptional`：响应 DTO 不进入参校验，而请求派生
+   * （list 过滤 / create / update）的可选性必须保持「缺省即不改」的 wire 语义。
+   */
+  requiredKeys?: readonly PropertyKey[]
 }
 
 export function RealPartialType<C extends Type<any>>(
@@ -106,6 +117,12 @@ export function RealPartialType<C extends Type<any>>(
 
   keys.forEach((propertyKey) => {
     IsOptional({ always: true })(TargetClass.prototype as Recordable, propertyKey as string)
+  })
+
+  // 响应行主键等「Partial 之外仍恒有」的键：把 swagger 的 required 覆盖回 true
+  // （type 等其余属性元数据由 PartialType 复制进来的那份保留）
+  options.requiredKeys?.forEach((propertyKey) => {
+    ApiProperty({ required: true })(TargetClass.prototype as Recordable, String(propertyKey))
   })
 
   if (options.preserveAbsent) {

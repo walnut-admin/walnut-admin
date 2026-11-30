@@ -20,13 +20,13 @@ import {
 } from '@walnut-server/guards'
 
 import {
-  SysLangDTO,
   SysLangDTOCreateRequest,
   SysLangDTOCreateResponse,
   SysLangDTOListPublicResponse,
   SysLangDTOListRequest,
   SysLangDTOListResponse,
   SysLangDTOReadResponse,
+  SysLangDTOResponse,
   SysLangDTOUpdateRequest,
   SysLangDTOUpdateResponse,
   SysLangService,
@@ -49,7 +49,9 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.LANG,
-  DTO: SysLangDTO,
+  // C2 / D5：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // （SysLangDTO 继续只做请求派生基座，list 过滤面不受影响）
+  DTO: SysLangDTOResponse,
   // list 行是 RealPartialType(SysLangDTOSafe)：字段集与 SysLangDTO 一致，但全部可选
   // （P2-6 收尾）。把真实响应类交给 list 装饰器，行 schema 不再把字段标成 required。
   listResponseDTO: SysLangDTOListResponse,

@@ -14,6 +14,8 @@ import type { Dayjs } from 'dayjs'
 
 /** 列表行：与 `AppMonitorCacheDTO` 的实例形状一致（逐字段同型） */
 export interface IWalnutAdminCacheListRow {
+  /** 稳定派生 id（契约收口 C2 / D6）：Redis 全量 key（带前缀），行身份而非展示键 */
+  id: string
   key: string
   valueBytes: number
   expire: number

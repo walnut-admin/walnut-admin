@@ -158,6 +158,25 @@ export class SysRoleDTOSafe extends SysRoleDTO {
   }
 }
 
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * Safe 同时是请求派生基座（list 过滤 / create / update），那里 id 必须可选 ——
+ * 响应子类只在**响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；
+ * `id` 的 `@Expose` 从 `SysRoleDTO` 继承，运行时序列化零变化，这里只覆盖 swagger
+ * 的 `required`。
+ */
+export class SysRoleDTOResponse extends SysRoleDTOSafe {
+  constructor(partial?: Partial<SysRoleDTOResponse>) {
+    super()
+    Object.assign(this, partial)
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+}
+
 export class SysRoleDTOSafeWithoutMenus extends RealOmitType(SysRoleDTOSafe, [
   'menus',
   'deptIds',
@@ -179,7 +198,8 @@ export class SysRoleDTOListRequest extends CreateWalnutAdminRequestListDTO(
 ) {}
 
 export class SysRoleDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPartialType(SysRoleDTOSafeWithoutMenus),
+  // 响应行：Partial + 主键 id 必填（响应侧事实）
+  RealPartialType(SysRoleDTOSafeWithoutMenus, { requiredKeys: ['id'] }),
 ) {}
 
 // create
@@ -191,10 +211,10 @@ export class SysRoleDTOCreateRequest extends IntersectionType(
   // CUSTOM 部门清单可省略（缺省 = 空清单 → 默认拒绝）；在 create 时直接落 junction
   RealPartialType(RealPickType(SysRoleDTOSafe, ['deptIds'] as const)),
 ) {}
-export class SysRoleDTOCreateResponse extends SysRoleDTOSafe {}
+export class SysRoleDTOCreateResponse extends SysRoleDTOResponse {}
 
 // read
-export class SysRoleDTOReadResponse extends SysRoleDTOSafe {}
+export class SysRoleDTOReadResponse extends SysRoleDTOResponse {}
 
 // update —— 全字段可选 + 真 PATCH 语义（preserveAbsent，2026-11 F2）：
 // 未提供的键保持 undefined（menus/dataScope/deptIds 未给 = junction / 列不动）；
@@ -211,7 +231,7 @@ export class SysRoleDTOUpdateRequest extends RealPartialType(
   ] as const),
   { preserveAbsent: true },
 ) {}
-export class SysRoleDTOUpdateResponse extends SysRoleDTOSafe {}
+export class SysRoleDTOUpdateResponse extends SysRoleDTOResponse {}
 
 // delete
-export class SysRoleDTODeleteResponse extends SysRoleDTOSafe {}
+export class SysRoleDTODeleteResponse extends SysRoleDTOResponse {}

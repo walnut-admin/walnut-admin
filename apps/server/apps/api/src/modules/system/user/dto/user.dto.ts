@@ -72,6 +72,25 @@ export class SysUserDTOSafe extends SysUserDTO {
   }
 }
 
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * Safe 同时是请求派生基座（list 过滤 / create / update / monitor 的查询过滤），
+ * 那里 id 必须可选 —— 响应子类只在**响应声明处**（CRUD 工厂的 DTO /
+ * `ApiWalnutOkResponse`）使用；`id` 的 `@Expose` 从 `SysUserDTO` 继承，运行时
+ * 序列化零变化，这里只覆盖 swagger 的 `required`。
+ */
+export class SysUserDTOResponse extends SysUserDTOSafe {
+  constructor(partial?: Partial<SysUserDTOResponse>) {
+    super()
+    Object.assign(this, partial)
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+}
+
 // list
 // L2 sort 白名单：admin user 列表排 status/createdAt/updatedAt（views/system/user
 // 三个 preset 列，updatedAt 为 defaultSortOrder descend）。createdAt 有
@@ -82,7 +101,8 @@ export class SysUserDTOListRequest extends CreateWalnutAdminRequestListDTO(
 ) {}
 
 export class SysUserDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPickType(RealPartialType(SysUserDTOSafe), [
+  // 响应行：Partial + 主键 id 必填（响应侧事实）
+  RealPickType(RealPartialType(SysUserDTOSafe, { requiredKeys: ['id'] }), [
     'id',
     'userName',
     'nickName',
@@ -105,10 +125,10 @@ export class SysUserDTOCreateRequest extends IntersectionType(
   RealPickType(SysUserDTOSafe, ['userName', 'status', 'roles'] as const),
   RealPartialType(RealPickType(SysUserDTOSafe, ['deptId'] as const)),
 ) {}
-export class SysUserDTOCreateResponse extends SysUserDTOSafe {}
+export class SysUserDTOCreateResponse extends SysUserDTOResponse {}
 
 // read
-export class SysUserDTOReadResponse extends SysUserDTOSafe {}
+export class SysUserDTOReadResponse extends SysUserDTOResponse {}
 
 // update —— 全字段可选 + 真 PATCH 语义（preserveAbsent，2026-11 F2）：
 // 未提供的键保持 undefined（roles 未给 = junction 不动；deptId 未给 = 部门不动），
@@ -117,7 +137,7 @@ export class SysUserDTOUpdateRequest extends RealPartialType(
   RealPickType(SysUserDTOSafe, ['userName', 'status', 'roles', 'deptId'] as const),
   { preserveAbsent: true },
 ) {}
-export class SysUserDTOUpdateResponse extends SysUserDTOSafe {}
+export class SysUserDTOUpdateResponse extends SysUserDTOResponse {}
 
 // delete
-export class SysUserDTODeleteResponse extends SysUserDTOSafe {}
+export class SysUserDTODeleteResponse extends SysUserDTOResponse {}

@@ -28,10 +28,10 @@ import { AppRoutes } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
 import { plainToInstance } from 'class-transformer'
 import {
-  AppMonitorUserDTO,
   AppMonitorUserDTOListRequest,
   AppMonitorUserDTOListResponse,
   AppMonitorUserDTOReadResponse,
+  AppMonitorUserDTOResponse,
   AppMonitorUserDTOUpdateState,
 } from './dto/user.dto'
 
@@ -43,8 +43,9 @@ const Permissions = {
 
 const { WalnutAdminDecoratorList, WalnutAdminDecoratorRead } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.APP_MONITOR_USER,
-  DTO: AppMonitorUserDTO,
-  // list 行是 RealPartialType(AppMonitorUserDTO)：字段集一致、全部可选（P2-6 收尾）。
+  // C2 / D5：read 的响应面 id 恒有 —— 用响应版 DTO 声明（AppMonitorUserDTO 继续只做派生基座）
+  DTO: AppMonitorUserDTOResponse,
+  // list 行是 RealPartialType(AppMonitorUserDTO)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
   listResponseDTO: AppMonitorUserDTOListResponse,
 })
 

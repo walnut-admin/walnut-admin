@@ -24,7 +24,7 @@ import {
   SysMenuDTOListRequest,
   SysMenuDTOListResponse,
   SysMenuDTOReadResponse,
-  SysMenuDTOSafe,
+  SysMenuDTOResponse,
   SysMenuDTOTreeResponse,
   SysMenuDTOUpdateRequest,
   SysMenuDTOUpdateResponse,
@@ -49,8 +49,10 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.MENU,
-  DTO: SysMenuDTOSafe,
-  // list 行是 RealPartialType(SysMenuDTOSafe)：字段集一致、全部可选（P2-6 收尾）。
+  // C2 / D5：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // （Safe 继续只做请求派生基座，list 过滤面不受影响）
+  DTO: SysMenuDTOResponse,
+  // list 行是 RealPartialType(SysMenuDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
   listResponseDTO: SysMenuDTOListResponse,
 })
 

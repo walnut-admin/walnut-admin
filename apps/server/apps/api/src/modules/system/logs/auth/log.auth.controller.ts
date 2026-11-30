@@ -14,10 +14,10 @@ import {
 } from '@walnut-server/decorators/params'
 import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@walnut-server/guards'
 import {
-  SysLogAuthDTO,
   SysLogAuthDTODeleteResponse,
   SysLogAuthDTOListRequest,
   SysLogAuthDTOListResponse,
+  SysLogAuthDTOResponse,
   SysLogAuthService,
 } from '@walnut-server/system'
 import { SystemRoutes } from '@walnut/contract'
@@ -32,8 +32,9 @@ const Permissions = {
 const { WalnutAdminDecoratorDelete, WalnutAdminDecoratorDeleteMany, WalnutAdminDecoratorList } =
   WalnutCrudDecorators({
     title: WalnutAdminConstDecoratorLogOperateTitle.LOG_AUTH,
-    DTO: SysLogAuthDTO,
-    // list 行是 RealPartialType(SysLogAuthDTOSafe)：字段集一致、全部可选（P2-6 收尾）。
+    // C2 / D5：delete 的响应面 id 恒有 —— 用响应版 DTO 声明（SysLogAuthDTO 继续只做派生基座）
+    DTO: SysLogAuthDTOResponse,
+    // list 行是 RealPartialType(SysLogAuthDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
     listResponseDTO: SysLogAuthDTOListResponse,
   })
 

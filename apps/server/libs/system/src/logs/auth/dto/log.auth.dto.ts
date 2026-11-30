@@ -150,6 +150,24 @@ export class SysLogAuthDTOSafe extends SysLogAuthDTO {
   }
 }
 
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * Safe 同时是请求派生基座（list 过滤），那里 id 必须可选 —— 响应子类只在
+ * **响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；`id` 的
+ * `@Expose` 从 `SysLogAuthDTO` 继承，运行时序列化零变化，这里只覆盖 swagger
+ * 的 `required`。
+ */
+export class SysLogAuthDTOResponse extends SysLogAuthDTOSafe {
+  constructor(partial?: Partial<SysLogAuthDTOResponse>) {
+    super(partial ?? {})
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+}
+
 class SysLogAuthDTOSafeRequest extends RealPartialType(
   RealOmitType(SysLogAuthDTOSafe, ['type'] as const),
 ) {
@@ -187,8 +205,9 @@ export class SysLogAuthDTOListRequest extends CreateWalnutAdminRequestListDTO(
 ) {}
 
 export class SysLogAuthDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPartialType(SysLogAuthDTOSafe),
+  // 响应行：Partial + 主键 id 必填（响应侧事实）
+  RealPartialType(SysLogAuthDTOSafe, { requiredKeys: ['id'] }),
 ) {}
 
 // delete
-export class SysLogAuthDTODeleteResponse extends SysLogAuthDTOSafe {}
+export class SysLogAuthDTODeleteResponse extends SysLogAuthDTOResponse {}

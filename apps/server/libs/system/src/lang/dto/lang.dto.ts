@@ -114,6 +114,24 @@ export class SysLangDTOSafe extends SysLangDTO {
   }
 }
 
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * Safe 同时是请求派生基座（list 过滤 / create / update），那里 id 必须可选 ——
+ * 响应子类只在**响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；
+ * `id` 的 `@Expose` 从 `SysLangDTO` 继承，运行时序列化零变化，这里只覆盖 swagger
+ * 的 `required`。
+ */
+export class SysLangDTOResponse extends SysLangDTOSafe {
+  constructor(partial?: Partial<SysLangDTOResponse>) {
+    super(partial ?? {})
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+}
+
 // list
 // L2 sort 白名单：admin lang 列表排 order（defaultSortOrder ascend）/status/
 // createdAt/updatedAt（views/system/lang 四个 preset 列）。order → sort_order 列，
@@ -124,7 +142,8 @@ export class SysLangDTOListRequest extends CreateWalnutAdminRequestListDTO(
 ) {}
 
 export class SysLangDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPartialType(SysLangDTOSafe),
+  // 响应行：Partial + 主键 id 必填（响应侧事实）
+  RealPartialType(SysLangDTOSafe, { requiredKeys: ['id'] }),
 ) {}
 
 /**
@@ -163,17 +182,17 @@ export class SysLangDTOCreateRequest extends RealPickType(SysLangDTOSafe, [
   'order',
   'status',
 ] as const) {}
-export class SysLangDTOCreateResponse extends SysLangDTOSafe {}
+export class SysLangDTOCreateResponse extends SysLangDTOResponse {}
 
 // read
-export class SysLangDTOReadResponse extends SysLangDTOSafe {}
+export class SysLangDTOReadResponse extends SysLangDTOResponse {}
 
 // update —— 真 PATCH 语义（preserveAbsent，2026-11 F2）：未提供的键保持 undefined
 export class SysLangDTOUpdateRequest extends RealPartialType(
   RealPickType(SysLangDTOSafe, ['lang', 'description', 'order', 'status'] as const),
   { preserveAbsent: true },
 ) {}
-export class SysLangDTOUpdateResponse extends SysLangDTOSafe {}
+export class SysLangDTOUpdateResponse extends SysLangDTOResponse {}
 
 // delete
-export class SysLangDTODeleteResponse extends SysLangDTOSafe {}
+export class SysLangDTODeleteResponse extends SysLangDTOResponse {}

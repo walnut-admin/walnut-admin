@@ -10,10 +10,10 @@ import { WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
 import {
   assembleSysDevice,
   SysDeviceDTOReadResponse,
-  SysLogOperateDTO,
   SysLogOperateDTOListRequest,
   SysLogOperateDTOListResponse,
   SysLogOperateDTOReadResponse,
+  SysLogOperateDTOResponse,
   SysLogOperateDTOSnapshotResponse,
   SysLogOperateService,
 } from '@walnut-server/system'
@@ -29,8 +29,9 @@ const Permissions = {
 
 const { WalnutAdminDecoratorRead, WalnutAdminDecoratorList } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.LOG_OPERATE,
-  DTO: SysLogOperateDTO,
-  // list 行是 RealPartialType(SysLogOperateDTOSafe)：字段集一致、全部可选（P2-6 收尾）。
+  // C2 / D5：read 的响应面 id 恒有 —— 用响应版 DTO 声明（SysLogOperateDTO 继续只做派生基座）
+  DTO: SysLogOperateDTOResponse,
+  // list 行是 RealPartialType(SysLogOperateDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
   listResponseDTO: SysLogOperateDTOListResponse,
   extra: {
     needOperateLog: false,

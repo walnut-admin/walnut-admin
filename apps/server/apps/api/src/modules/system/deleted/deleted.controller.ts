@@ -26,7 +26,7 @@ import { plainToInstance } from 'class-transformer'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import {
   SysDeletedDTORecoverRequest,
-  SysDeletedDTOSafe,
+  SysDeletedDTOResponse,
   SystemDeletedDTODeleteResponse,
   SystemDeletedDTOListRequest,
   SystemDeletedDTOListResponse,
@@ -44,7 +44,8 @@ const Permissions = {
 const { WalnutAdminDecoratorRead, WalnutAdminDecoratorDeleteMany, WalnutAdminDecoratorList } =
   WalnutCrudDecorators({
     title: WalnutAdminConstDecoratorLogOperateTitle.DELETED,
-    DTO: SysDeletedDTOSafe,
+    // C2 / D5：read 的响应面 id 恒有 —— 用响应版 DTO 声明（Safe 继续只做请求派生基座）
+    DTO: SysDeletedDTOResponse,
     // list 行是 RealOmitType(RealPartialType(SysDeletedDTOSafe), ['content'])：
     // content 是 jsonb 旁路，列表行不带（P2-6 收尾）。
     listResponseDTO: SystemDeletedDTOListResponse,

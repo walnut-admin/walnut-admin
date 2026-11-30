@@ -78,9 +78,15 @@ export class AppLoggerService {
         try {
           const stat = await fs.stat(`${logDir}/${filePath}`)
 
+          // id = 稳定派生标识（契约收口 C2 / D6）：日志文件相对路径，全列表唯一。
+          // 与 filePath 同值但语义不同 —— filePath 是「文件在哪」，id 是「行是谁」；
+          // 行由 fs.stat 组装、没有数据库主键，id 就是这个稳定标识（见 DTO 注释）。
+          const normalizedFilePath = logType ? `${logType}/${filePath}` : filePath
+
           return {
+            id: normalizedFilePath,
             fileName: path.basename(filePath),
-            filePath: logType ? `${logType}/${filePath}` : filePath,
+            filePath: normalizedFilePath,
             fileSize: stat.size,
             fileMTime: stat.mtime,
             logType:

@@ -19,7 +19,7 @@ import {
   SysUserDTOListRequest,
   SysUserDTOListResponse,
   SysUserDTOReadResponse,
-  SysUserDTOSafe,
+  SysUserDTOResponse,
   SysUserDTOUpdateRequest,
   SysUserDTOUpdateResponse,
 } from '@/modules/system/user/dto/user.dto'
@@ -43,8 +43,10 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.USER,
-  DTO: SysUserDTOSafe,
-  // list 行不是完整 SysUserDTOSafe：controller 返回的 SysUserDTOListResponse 只 pick
+  // C2 / D5：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // （Safe 继续只做请求派生基座，list 过滤面不受影响）
+  DTO: SysUserDTOResponse,
+  // list 行不是完整 SysUserDTOResponse：controller 返回的 SysUserDTOListResponse 只 pick
   // id/userName/nickName/status/createdAt/updatedAt/roles_count（P2-6 偏差 2）。
   // 把真实响应类交给 list 装饰器，swagger 行 schema 才与 wire 一致。
   listResponseDTO: SysUserDTOListResponse,

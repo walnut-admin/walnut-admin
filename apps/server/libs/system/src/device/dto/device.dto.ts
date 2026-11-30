@@ -192,6 +192,25 @@ export class SysDeviceDTOSafe extends SysDeviceDTO {
 }
 
 /**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * Safe 同时是请求派生基座（list 过滤 / initial / 写路径），那里 id 必须可选
+ * （`SysDeviceDTO` 的 id 带 `IsOptional`）—— 响应子类只在**响应声明处**
+ * （CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；`@Expose` 继承自
+ * `SysDeviceDTO`，运行时序列化零变化，这里只覆盖 swagger 的 `required`。
+ */
+export class SysDeviceDTOResponse extends SysDeviceDTOSafe {
+  constructor(partial?: Partial<SysDeviceDTOResponse>) {
+    super()
+    Object.assign(this, partial)
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+}
+
+/**
  * B6：sys_device 的 sr / vp / geoLocation 已拍平为数值列（phase2 4.8），实体即 POJO；
  * 出参组装回 Mongo 版的嵌套对象形态（前端无感，menu meta 拍平组装的同款手法）。
  */
@@ -304,7 +323,8 @@ export class SysDeviceDTOListRequest extends CreateWalnutAdminRequestListDTO(
 ) {}
 
 export class SysDeviceDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPickType(RealPartialType(SysDeviceDTOSafe), [
+  // 响应行：Partial + 主键 id 必填（响应侧事实）
+  RealPickType(RealPartialType(SysDeviceDTOSafe, { requiredKeys: ['id'] }), [
     'id',
     'active',
     'banned',
@@ -320,4 +340,4 @@ export class SysDeviceDTOListResponse extends CreateWalnutAdminResponseListDTO(
 ) {}
 
 // read
-export class SysDeviceDTOReadResponse extends SysDeviceDTOSafe {}
+export class SysDeviceDTOReadResponse extends SysDeviceDTOResponse {}
