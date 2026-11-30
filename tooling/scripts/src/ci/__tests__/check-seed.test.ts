@@ -7,14 +7,17 @@
  *
  * 夹具用**行形态**（`{ id, … }` + junction 独立文件）—— 那正是现在的真源形态。
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import {
   collectFindings,
+  CONTRACT_PERMISSIONS_FILE,
   FORBIDDEN_COLLECTIONS,
+  loadContractPermissions,
+  parseContractPermissions,
   REQUIRED_COLLECTIONS,
   REQUIRED_JUNCTION_COLLECTIONS,
   seedInputsTouched,
@@ -278,6 +281,48 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     const collections = validCollections()
     collections.sys_menu = [row(MENU_ID, { pid: GHOST_ID, title: '首页' })]
     expect(details(makeRepo(collections))).toContain('pid 指向不存在的菜单')
+  })
+
+  it('菜单权限 parity：seed 里出现没有 controller 执行点的死权限 → 报红', () => {
+    const withDead = validCollections()
+    withDead.sys_menu = [
+      row(MENU_ID, {
+        pid: null,
+        type: 'element',
+        title: '删除角色（死权限）',
+        permission: 'system:role:delete',
+      }),
+    ]
+    expect(details(makeRepo(withDead))).toContain('不在 contract 权限全集里')
+  })
+
+  it('菜单权限 parity：contract 里的真实权限通过（正向对照）', () => {
+    const withReal = validCollections()
+    withReal.sys_menu = [
+      row(MENU_ID, {
+        pid: null,
+        type: 'element',
+        title: '查看用户',
+        permission: 'system:user:list',
+      }),
+    ]
+    expect(collectFindings(makeRepo(withReal))).toEqual([])
+  })
+
+  it('菜单权限 parity：contract 解析为空时必须抛错（不能静默变成空集）', () => {
+    expect(() => parseContractPermissions('export const SystemPermissions = {} as const')).toThrow(
+      '没有解析到任何权限串',
+    )
+  })
+
+  it('菜单权限 parity：真实 contract 源码可解析且包含跨域权限值', () => {
+    const allowed = loadContractPermissions(REPO_ROOT)
+    expect(allowed.size).toBeGreaterThan(100)
+    expect(allowed.has('system:user:list')).toBe(true)
+    expect(allowed.has('app:key:read')).toBe(true)
+    expect(allowed.has('me:auth:opaque:changePassword')).toBe(true)
+    expect(allowed.has('app:demo:create')).toBe(false)
+    expect(existsSync(join(REPO_ROOT, CONTRACT_PERMISSIONS_FILE))).toBe(true)
   })
 
   it('行形态：id 不是 uuid / 列集不一致 / junction 带了 id', () => {

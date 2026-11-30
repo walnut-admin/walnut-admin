@@ -11,9 +11,12 @@
  * | 有人塞了 `shared_area` | 89MB 进 git 历史，克隆与每次 diff 都陪葬 |
  * | 有人直接 dump 了未裁剪的 `sys_user` | 开发者本人账号被发布出去（原始导出里就有） |
  * | 引用被改坏（角色指向不存在的菜单、用户指向不存在的角色） | 登录后侧边栏/权限**空掉**，而没有任何报错 |
+ * | 菜单登记了没有 controller 执行点的权限串 | 授了也不生效（死权限），管理员误以为按钮能用 |
  * | 有人把 Extended JSON（`$oid` / `$date`）塞回来 | 真源退回「Mongo 形态 + 运行时映射」，中间层又会长出来 |
  *
- * 判据全部落在**数据本身**（不需要数据库），所以它能进 prepush 与 CI。
+ * 判据落在**数据本身 + contract 源码**（不需要数据库），所以它能进 prepush 与 CI。
+ * 菜单权限 parity（C3）的唯一外部输入是 `packages/platform-any/contract/src/permissions.ts`
+ * 的字面量文本（`CONTRACT_PERMISSIONS_FILE`），按源码解析而不是 import 构建产物。
  *
  * ## 本门禁**查不到**的那一面（别把它当成已被某道闸覆盖）
  *
@@ -175,6 +178,43 @@ export const FORBIDDEN_KEYS = [
 /** Extended JSON 包装：曾经的真源形态，现在是「退化信号」 */
 export const LEGACY_EJSON_MARKERS = ['"$oid"', '"$date"']
 
+/**
+ * 权限码契约的**源码路径**（C3：权限码上收）。
+ *
+ * 本门禁不 import `@walnut/contract`（tooling/scripts 没有该 workspace 依赖，且这里要的是
+ * 「随仓库提交的源码文本」而不是构建产物）；按 `KEY: '值'` 的字面量形态解析。
+ * 解析结果为空 = 契约文件被改成了生成式/计算式形态 —— 直接 fail loudly，不能静默变成空集
+ * （空集会让本门禁永远通过）。
+ */
+export const CONTRACT_PERMISSIONS_FILE = 'packages/platform-any/contract/src/permissions.ts'
+
+/** 权限串形态（与 contract permissions.ts 的叶子一致：前缀 + 非空段，允许连字符 / 驼峰） */
+export const PERMISSION_VALUE_PATTERN = /^(?:system|app|me):[\w-]+(?::[\w-]+)*$/
+
+/**
+ * 从 contract permissions.ts 源码提取权限全集。
+ * 只认单引号字面量叶子；值形态受 `PERMISSION_VALUE_PATTERN` 约束。
+ */
+export function parseContractPermissions(text: string): Set<string> {
+  const values = [...text.matchAll(/'([^']+)'/g)]
+    .map((match) => match[1]!)
+    .filter((value) => PERMISSION_VALUE_PATTERN.test(value))
+
+  if (values.length === 0) {
+    throw new Error(
+      `${CONTRACT_PERMISSIONS_FILE} 里没有解析到任何权限串（只支持 KEY: '字面量' 形态）。` +
+        '解析为空会让 seed 权限 parity 静默通过 —— 请恢复字面量形态或同步本解析器。',
+    )
+  }
+
+  return new Set(values)
+}
+
+/** 读取真实仓库里的 contract 权限全集（用例的默认值；夹具根目录里没有 packages/） */
+export function loadContractPermissions(repoRoot = REPO_ROOT): ReadonlySet<string> {
+  return parseContractPermissions(readFileSync(join(repoRoot, CONTRACT_PERMISSIONS_FILE), 'utf8'))
+}
+
 export interface SeedFinding {
   file: string
   detail: string
@@ -182,8 +222,17 @@ export interface SeedFinding {
 
 interface Row extends Record<string, unknown> {}
 
-/** 收集所有问题（纯函数式：给个仓库根目录就能跑，便于用例拿临时目录构造反例） */
-export function collectFindings(repoRoot: string, seedDir = 'apps/server/db/seed'): SeedFinding[] {
+/**
+ * 收集所有问题（纯函数式：给个仓库根目录就能跑，便于用例拿临时目录构造反例）。
+ *
+ * `contractPermissions` 缺省用真实仓库的 contract 权限全集：夹具根目录是临时目录、不含
+ * `packages/`，判据的来源必须是「仓库当前真正的契约」。
+ */
+export function collectFindings(
+  repoRoot: string,
+  seedDir = 'apps/server/db/seed',
+  contractPermissions: ReadonlySet<string> = loadContractPermissions(),
+): SeedFinding[] {
   const dir = join(repoRoot, seedDir)
   const findings: SeedFinding[] = []
   const add = (file: string, detail: string): void => {
@@ -288,6 +337,50 @@ export function collectFindings(repoRoot: string, seedDir = 'apps/server/db/seed
 
   findings.push(...referentialFindings(loaded, seedDir))
   findings.push(...appSettingFindings(loaded.get('app_setting'), seedDir))
+  findings.push(...menuPermissionFindings(loaded.get('sys_menu'), contractPermissions, seedDir))
+  return findings
+}
+
+/**
+ * `sys_menu.permission ⊆ contract 权限全集`（C3：seed 权限 parity，单向往）。
+ *
+ * 为什么单向往：菜单登记是**产品侧**决策（哪些权限点进菜单、授给哪个角色），
+ * 「每个权限都必须有菜单行」不是机械事实；但反过来「菜单里出现没有 controller 执行点的
+ * 权限串」一定是死权限 —— 授了也不会生效，还会让管理员误以为按钮能用。
+ *
+ * 只查 `permission` 列（element 行的权限点）；catalog / menu 行该列为 null，不参与。
+ */
+function menuPermissionFindings(
+  rows: Row[] | undefined,
+  allowed: ReadonlySet<string>,
+  seedDir: string,
+): SeedFinding[] {
+  if (rows === undefined) return []
+
+  const findings: SeedFinding[] = []
+  for (const [index, row] of rows.entries()) {
+    const permission = row.permission
+    if (permission === null || permission === undefined || permission === '') continue
+
+    if (typeof permission !== 'string') {
+      findings.push({
+        file: `${seedDir}/sys_menu.json`,
+        detail: `第 ${index} 行的 permission 必须是字符串或 null（收到 ${typeof permission}）`,
+      })
+      continue
+    }
+
+    if (!allowed.has(permission)) {
+      const title = typeof row.title === 'string' ? row.title : String(row.id)
+      findings.push({
+        file: `${seedDir}/sys_menu.json`,
+        detail:
+          `第 ${index} 行（${title}）的权限串 ${permission} 不在 contract 权限全集里` +
+          '（死权限：没有 HasPermission 执行点；从 seed 删除该行，或先给 controller 补端点并在 contract 登记）',
+      })
+    }
+  }
+
   return findings
 }
 
@@ -503,7 +596,7 @@ export function main(): void {
   if (findings.length === 0) {
     line(
       'ok',
-      '数据集形态正确：必需表齐全、无凭据形状、无 Extended JSON 残留、体积在预算内、引用完整、裁剪已生效',
+      '数据集形态正确：必需表齐全、无凭据形状、无 Extended JSON 残留、体积在预算内、引用完整、裁剪已生效、菜单权限 ⊆ contract 全集',
     )
     // best effort：只在「seed 输入面真的变了」时提醒一句（口径见文件头）。
     // 拿不到 diff、git 不在、路径形态变了 —— 一律安静跳过，**绝不判红**。
