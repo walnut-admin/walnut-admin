@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { SystemUser } from '@walnut/api-types'
 import { useState } from '@walnut/client/hooks/core/useState'
-import { SystemPermissions } from '@walnut/contract'
+import { LOGIN_MAX_LENGTH, LOGIN_MIN_LENGTH, SystemPermissions } from '@walnut/contract'
 import { computed } from 'vue'
 import { clearPasswordAPI, userAPI } from '@/api/system/user'
 import { resetUserLockAPI } from '@/api/system/user_lock'
@@ -67,8 +67,8 @@ const [registerUpdatePassword, { onOpen }] = useForm<typeof updatePasswordFormDa
           {
             key: 'newPassword',
             type: 'string',
-            min: 8,
-            max: 80,
+            min: LOGIN_MIN_LENGTH,
+            max: LOGIN_MAX_LENGTH,
             required: true,
             message: 'Password is not valid',
           },

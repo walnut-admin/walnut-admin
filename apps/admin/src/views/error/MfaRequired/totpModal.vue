@@ -3,6 +3,7 @@ import type { AuthMfaTotpGenerate } from '@walnut/api-types'
 import type { InputInst } from 'naive-ui'
 import type { InputHTMLAttributes } from 'vue'
 import { downloadByBlob } from '@walnut/client/browser/file/download'
+import { VERIFY_CODE_LENGTH } from '@walnut/contract'
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { authMfaTotpBindAPI, authMfaTotpGenerateAPI, authMfaTotpUnbindAPI } from '@/api/auth/mfa'
 import { name } from '@/const/package-info'
@@ -39,7 +40,8 @@ const backupCodes = ref<string[]>([])
 
 // 绑定端点 `SysUserMfaBindTotpDTO` 是严格 6 位数字（minLen=maxLen=6 + numberString），
 // 与登录验证端点（6..20，含备用码）不是同一条通道 —— 这里保持 6 位，不要跟随放长。
-const canVerify = computed(() => verifyCode.value.length === 6)
+// C6：长度取合同常量 VERIFY_CODE_LENGTH（server DTO / VerifyCode 输入框同源）。
+const canVerify = computed(() => verifyCode.value.length === VERIFY_CODE_LENGTH)
 
 // start generate totpy
 async function onBind() {
@@ -208,7 +210,7 @@ defineExpose({
           v-model:value="verifyCode"
           placeholder="000000"
           size="large"
-          maxlength="6"
+          :maxlength="VERIFY_CODE_LENGTH"
           :allow-input="(value: string) => /^\d*$/.test(value)"
           :input-props="totpCodeInputProps"
           class="text-center text-2xl tracking-widest font-mono"

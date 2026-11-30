@@ -2,6 +2,7 @@
 import type { components } from '@walnut/api-types'
 import type { InputHTMLAttributes } from 'vue'
 import type { ValueOfAppConstLockMode } from '@/const/app'
+import { LOCK_PASSWORD_MAX_LENGTH, LOCK_PASSWORD_MIN_LENGTH } from '@walnut/contract'
 import { computed, onBeforeMount, reactive, ref } from 'vue'
 import { updateLockPreferenceAPI } from '@/api/system/user_lock'
 import { AppConstLockMode } from '@/const/app'
@@ -69,7 +70,10 @@ function validate(): string | null {
 
   // Q3：本期不支持「清除锁屏密码」—— 密码框留空 = 不修改（security 模式下必须库里已有）
   if (form.lockPwd) {
-    if (form.lockPwd.length < 6 || form.lockPwd.length > 64) {
+    if (
+      form.lockPwd.length < LOCK_PASSWORD_MIN_LENGTH ||
+      form.lockPwd.length > LOCK_PASSWORD_MAX_LENGTH
+    ) {
       return t('app.security.lock.invalidPwd')
     }
 

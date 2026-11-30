@@ -3,6 +3,7 @@ import type { ProgressStatus } from 'naive-ui'
 import type { EffectScope } from 'vue'
 import type { ICompExtraPasswordProps } from './types'
 import { useDebounceFn } from '@vueuse/core'
+import { LOGIN_MAX_LENGTH, LOGIN_MIN_LENGTH } from '@walnut/contract'
 import { ZxcvbnFactory } from '@zxcvbn-ts/core'
 import { effectScope, onUnmounted, ref, watch } from 'vue'
 import { statusTable } from './utils'
@@ -11,9 +12,10 @@ defineOptions({
   name: 'WCompExtraPasswordInput',
 })
 
+// 缺省长度取合同常量（D3 8..80）：调用方不传时与 server 文档 / OPAQUE 表单同一口径
 const {
-  maxlength = 80,
-  minlength = 8,
+  maxlength = LOGIN_MAX_LENGTH,
+  minlength = LOGIN_MIN_LENGTH,
   progress = false,
   capslock = false,
   inputProps,

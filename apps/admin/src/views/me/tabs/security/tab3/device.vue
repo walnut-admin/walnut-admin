@@ -1,7 +1,11 @@
 <script lang="ts" setup>
 import type { SystemUserDeviceListItem } from '@walnut/api-types'
 import { useState } from '@walnut/client/hooks/core/useState'
-import { SystemPermissions } from '@walnut/contract'
+import {
+  LOCK_PASSWORD_MAX_LENGTH,
+  LOCK_PASSWORD_MIN_LENGTH,
+  SystemPermissions,
+} from '@walnut/contract'
 import { computed, ref } from 'vue'
 import {
   forceQuitUserDeviceAPI,
@@ -102,8 +106,8 @@ const [registerUnlockDevice, { onOpen: onOpenUnlockDeviceModal }] = useForm<
           {
             key: 'lockPwdHash',
             type: 'string',
-            min: 6,
-            max: 64,
+            min: LOCK_PASSWORD_MIN_LENGTH,
+            max: LOCK_PASSWORD_MAX_LENGTH,
             required: true,
             message: t('app.security.lock.invalidPwd'),
           },

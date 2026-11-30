@@ -7,6 +7,7 @@ import type { SorterMultiple } from 'naive-ui/es/data-table/src/interface'
 import type { Ref } from 'vue'
 import type { WTable } from '../types'
 import type { ICompUITableHooksAPIListParams } from './useTableAPIListParams'
+import { DEFAULT_PAGE_SIZE } from '@walnut/contract'
 import { isFunction, isNumber, isUndefined } from 'easy-fns-ts'
 import { cloneDeep } from 'lodash-es'
 import { computed, onMounted, ref } from 'vue'
@@ -71,7 +72,8 @@ export function useTableAPI<T>(
                 pageSize: apiListParams.value.page?.pageSize,
                 showSizePicker: true,
                 showQuickJumper: true,
-                pageSizes: [10, 30, 50],
+                // C6：首档与 server 默认 pageSize 同源；30 / 50 是纯前端可选项
+                pageSizes: [DEFAULT_PAGE_SIZE, 30, 50],
                 pageSlot: 7,
                 // 分页 / 排序 / 筛选回调都是 naive-ui 直接调用的 props（`call(...)`，
                 // 不走 Vue 的 emit 包装）⇒ async 回调的 rejection 必须自己接住

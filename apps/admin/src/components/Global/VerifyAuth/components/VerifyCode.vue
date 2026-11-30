@@ -2,6 +2,7 @@
 import type { Ref } from 'vue'
 import type { VerifyAuthMethod } from '../types'
 import { useState } from '@walnut/client/hooks/core/useState'
+import { BACKUP_CODE_MAX_LENGTH, VERIFY_CODE_LENGTH } from '@walnut/contract'
 import { computed, inject } from 'vue'
 import { useForm } from '@/components/UI/Form'
 import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
@@ -77,7 +78,8 @@ const [register] = useForm<typeof formData.value>({
         vIf: isTotp,
       },
       componentProp: {
-        maxlength: 20,
+        // C6：上限取合同常量（server `SysUserMfaDeviceVerifyTotpDTO` 的 maxLen 同源）
+        maxlength: BACKUP_CODE_MAX_LENGTH,
         clearable: true,
         placeholder: '000000 / XXXX-XXXX-XXXX',
         // 输满 6 位后按回车即可提交；备用码继续输入到 14 位也可以（服务端会归一化分段）
@@ -96,7 +98,7 @@ async function onVerify() {
     ? formData.value.verifyCodeText.trim()
     : formData.value.verifyCode.join('')
 
-  if (code.length < 6 || code.length > 20) {
+  if (code.length < VERIFY_CODE_LENGTH || code.length > BACKUP_CODE_MAX_LENGTH) {
     return
   }
 
