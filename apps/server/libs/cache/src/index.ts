@@ -4,6 +4,7 @@ export type {
   IWalnutAdminCacheListRow,
   IWalnutAdminCacheListSort,
 } from './cache-list.types'
+export { WALNUT_ADMIN_CACHE_PROTECTED_TYPES } from './cache-protected'
 export { CacheConfigService } from './cache.config.service'
 export { AppTechCacheModule } from './cache.module'
 export { AppTechCacheService } from './cache.service'

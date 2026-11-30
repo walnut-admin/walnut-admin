@@ -14,9 +14,11 @@ import { createApiApp } from '../../helpers/create-api-app'
  * `app/monitor/server` 八个只读端点冒烟。
  *
  * 缓存用例：经 AppTechCacheService.set 造真实 Redis 键（`WALNUT_CACHE_<key>`，shared
- * 类型）→ read/list 命中 → delete 后键消失。`clear` 只清非保护类型（built-in/auth/system
- * 豁免）—— 放在最后一个用例：断言本轮 shared 键被清、AUTH 类型的 MFA verified 键幸存；
- * 全局副作用兜底为本 spec 结束后即关闭 app（集成轮内串行，无并行 spec 受影响）。
+ * 类型）→ read/list 命中 → delete 后键消失。单条 delete 与 clear 共用保护集
+ * （built-in/auth/system）：受保护类型的键 → 40099 且键原样保留，shared/controller 照常删。
+ * `clear` 只清非保护类型 —— 放在最后一个用例：断言本轮 shared 键被清、AUTH 类型的
+ * MFA verified 键幸存；全局副作用兜底为本 spec 结束后即关闭 app（集成轮内串行，无并行
+ * spec 受影响）。
  *
  * server 用例：cpu/mem/os/sys/disk/battery/time/network 断言形状非空（battery 在无电池
  * 主机上字段可为 null，只断言对象形状）。
@@ -126,6 +128,49 @@ describe('B 段：app/monitor/cache + monitor/server（真实 HTTP 全链 + 真�
     expectOk(res, 'monitor cache delete')
 
     await expectKeyGone(cacheKeyA)
+  })
+
+  it('cache delete 受保护类型 → 40099 拒绝，键仍在（built-in / auth / system 防直调 API 误删）', async () => {
+    // 受保护键由服务端 set 造（外部无法写缓存）：直接 DELETE 曾被删掉 → 踢人 / 绕锁定 / 丢语言包
+    const protectedKeys = [
+      {
+        key: `MONITOR:APISPEC:${seed8}:GUARD:BUILTIN`,
+        type: WalnutAdminConstAppCacheType.BUILT_IN,
+      },
+      { key: `MONITOR:APISPEC:${seed8}:GUARD:AUTH`, type: WalnutAdminConstAppCacheType.AUTH },
+      { key: `MONITOR:APISPEC:${seed8}:GUARD:SYSTEM`, type: WalnutAdminConstAppCacheType.SYSTEM },
+    ] as const
+
+    for (const item of protectedKeys) {
+      await cacheService.set(item.key, { guarded: true }, { t: item.type, ttl: 3600 })
+      expect(await api.hasWalnutCacheKey(item.key)).toBe(true)
+
+      const res = await api.root('DELETE', api.apiPath(`/app/monitor/cache/${item.key}`))
+
+      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+      expect((bodyOf(res) as unknown as { _devMsg?: string })._devMsg).toContain(item.type)
+      // 拒绝发生在删除之前：无需轮询，键必须原封不动
+      expect(await api.hasWalnutCacheKey(item.key)).toBe(true)
+    }
+  })
+
+  it('cache delete 可回收类型 → 20000，键消失（shared / controller 不受保护集影响）', async () => {
+    const deletableKeys = [
+      { key: `MONITOR:APISPEC:${seed8}:GUARD:SHARED`, type: WalnutAdminConstAppCacheType.SHARED },
+      {
+        key: `MONITOR:APISPEC:${seed8}:GUARD:CONTROLLER`,
+        type: WalnutAdminConstAppCacheType.CONTROLLER,
+      },
+    ] as const
+
+    for (const item of deletableKeys) {
+      await cacheService.set(item.key, { reclaimable: true }, { t: item.type, ttl: 3600 })
+
+      const res = await api.root('DELETE', api.apiPath(`/app/monitor/cache/${item.key}`))
+      expectOk(res, 'monitor cache delete (reclaimable)')
+
+      await expectKeyGone(item.key)
+    }
   })
 
   it('server 八个只读端点 → 20000，形状非空', async () => {
