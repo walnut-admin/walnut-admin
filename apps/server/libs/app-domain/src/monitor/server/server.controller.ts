@@ -8,7 +8,7 @@ import {
   WalnutAdminInterceptorResponseLooseSerializer,
 } from '@walnut-server/guards'
 
-import { AppRoutes, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
 
 import {
   AppMonitorServerDTOBattery,
@@ -22,17 +22,6 @@ import {
 } from './server.dto'
 import { AppMonitorServerService } from './server.service'
 
-const Permissions = {
-  CPU: 'app:monitor:server:cpu',
-  MEM: 'app:monitor:server:memory',
-  OS: 'app:monitor:server:os',
-  SYS: 'app:monitor:server:system',
-  DISK: 'app:monitor:server:disk',
-  BATTERY: 'app:monitor:server:battery',
-  TIME: 'app:monitor:server:time',
-  NETWORK: 'app:monitor:server:network',
-} as const
-
 @Controller(AppRoutes.MONITOR_SERVER)
 // F-48（DOC-12）：本 controller 此前**没有** @ApiTags，Scalar / openapi.json 里它的操作
 // 落在无标签组 —— 按「标签 = 路由前缀」的全站口径补上（与 app/monitor/cache 等一致）。
@@ -44,7 +33,7 @@ export class AppMonitorServerController {
 
   @Get('cpu')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.CPU)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.SERVER.CPU)
   @ApiWalnutOkResponse({
     description: 'get server CPU info (systeminformation subset)',
     DTO: AppMonitorServerDTOCPU,
@@ -55,7 +44,7 @@ export class AppMonitorServerController {
 
   @Get('mem')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.MEM)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.SERVER.MEMORY)
   @ApiWalnutOkResponse({
     description: 'get server memory info (systeminformation subset)',
     DTO: AppMonitorServerDTOMem,
@@ -66,7 +55,7 @@ export class AppMonitorServerController {
 
   @Get('os')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.OS)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.SERVER.OS)
   @ApiWalnutOkResponse({
     description: 'get server OS info (systeminformation subset)',
     DTO: AppMonitorServerDTOOS,
@@ -77,7 +66,7 @@ export class AppMonitorServerController {
 
   @Get('sys')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.SYS)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.SERVER.SYSTEM)
   @ApiWalnutOkResponse({
     description: 'get server system info (systeminformation subset)',
     DTO: AppMonitorServerDTOSystem,
@@ -88,7 +77,7 @@ export class AppMonitorServerController {
 
   @Get('disk')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.DISK)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.SERVER.DISK)
   @ApiWalnutOkResponse({
     description: 'get server disk layout (systeminformation subset)',
     DTO: AppMonitorServerDTODisk,
@@ -100,7 +89,7 @@ export class AppMonitorServerController {
 
   @Get('battery')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.BATTERY)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.SERVER.BATTERY)
   @ApiWalnutOkResponse({
     description: 'get server battery info (systeminformation subset)',
     DTO: AppMonitorServerDTOBattery,
@@ -111,7 +100,7 @@ export class AppMonitorServerController {
 
   @Get('time')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.TIME)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.SERVER.TIME)
   @ApiWalnutOkResponse({
     description: 'get server time info (systeminformation subset)',
     DTO: AppMonitorServerDTOTime,
@@ -122,7 +111,7 @@ export class AppMonitorServerController {
 
   @Get('network')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.NETWORK)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.SERVER.NETWORK)
   @ApiWalnutOkResponse({
     description: 'get server network info (systeminformation subset)',
     DTO: AppMonitorServerDTONetwork,

@@ -10,17 +10,13 @@ import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@wa
 import { SysUserMeService } from '@walnut-server/identity'
 
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { SysUserDTOResponse } from '@/modules/system/user/dto/user.dto'
 import {
   SysUserMeDTOUpdateProfileRequest,
   SysUserMeSecurityTab2ResponseDTO,
 } from '@/modules/system/user/dto/user.me.dto'
-
-const Permissions = {
-  UPDATE_PROFILE: 'system:user:updateProfile',
-} as const
 
 @Controller(SystemRoutes.USER_ME)
 @ApiTags('system/user/me')
@@ -29,7 +25,7 @@ export class SysUserMeController {
 
   @Put('profile')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE_PROFILE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.UPDATE_PROFILE)
   @ApiWalnutOkResponse({
     description: 'update profile',
     DTO: SysUserDTOResponse,

@@ -31,16 +31,8 @@ import {
   SysLangDTOUpdateResponse,
   SysLangService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  CREATE: 'system:lang:create',
-  READ: 'system:lang:read',
-  UPDATE: 'system:lang:update',
-  DELETE: 'system:lang:delete',
-  LIST: 'system:lang:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -66,19 +58,19 @@ const {
 export class SysLangController {
   constructor(private readonly langService: SysLangService) {}
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LANG.CREATE)
   @WalnutAdminDecoratorCreate()
   async create(@Body() payload: SysLangDTOCreateRequest) {
     return plainToInstance(SysLangDTOCreateResponse, await this.langService.create(payload))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LANG.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysLangDTOReadResponse, await this.langService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LANG.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
     @Body() payload: SysLangDTOUpdateRequest,
@@ -87,7 +79,7 @@ export class SysLangController {
     return plainToInstance(SysLangDTOUpdateResponse, await this.langService.update(id, payload))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LANG.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysLangDTOListRequest) {
     return plainToInstance(SysLangDTOListResponse, await this.langService.list(payload))

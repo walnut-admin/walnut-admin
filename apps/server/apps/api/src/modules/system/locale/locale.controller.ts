@@ -48,18 +48,9 @@ import {
   SysLocaleService,
 } from '@walnut-server/system'
 import { getAllConstraints } from '@walnut-server/utils/response'
-import { Locale, SystemRoutes } from '@walnut/contract'
+import { Locale, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { ValidationError } from 'class-validator'
-
-const Permissions = {
-  CREATE: 'system:locale:create',
-  READ: 'system:locale:read',
-  UPDATE: 'system:locale:update',
-  DELETE: 'system:locale:delete',
-  DELETE_MANY: 'system:locale:deleteMany',
-  LIST: 'system:locale:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -233,7 +224,7 @@ export class SysLocaleController {
     return this.localeService.getLocaleMessage(locale, cache === 1)
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.CREATE)
   @WalnutAdminDecoratorCreate()
   @WalnutTx()
   @ApiBody({
@@ -254,7 +245,7 @@ export class SysLocaleController {
   // read「专用响应声明」的手法），路由 / 参数 / description 与工厂产物保持逐字一致。
   @Get(':key')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.READ)
   @ApiParam({
     name: 'key',
     type: String,
@@ -272,7 +263,7 @@ export class SysLocaleController {
     return this.localeService.read(key)
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.UPDATE)
   @WalnutAdminDecoratorUpdate()
   @WalnutTx()
   @ApiBody({
@@ -288,7 +279,7 @@ export class SysLocaleController {
     return res.map((i) => plainToInstance(SysLocaleDTOUpdateResponse, i))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.DELETE)
   @WalnutAdminDecoratorDelete('key')
   @WalnutTx()
   async delete(
@@ -300,7 +291,7 @@ export class SysLocaleController {
     return res.map((i) => plainToInstance(SysLocaleDTODeleteResponse, i))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE_MANY)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.DELETE_MANY)
   @WalnutAdminDecoratorDeleteMany('keys')
   @WalnutTx()
   async deleteMany(
@@ -312,7 +303,7 @@ export class SysLocaleController {
     return res.map((i) => plainToInstance(SysLocaleDTODeleteResponse, i))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() params: SysLocaleDTOListRequest) {
     return plainToInstance(SysLocaleDTOListResponse, await this.localeService.list(params))

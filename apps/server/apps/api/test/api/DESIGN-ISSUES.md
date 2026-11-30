@@ -6,7 +6,7 @@
 >
 > **本文件只保留开放条目**（未修复且未豁免）。已修复、已豁免与裁决确认的条目全文在
 > [`DESIGN-ISSUES-ARCHIVE.md`](./DESIGN-ISSUES-ARCHIVE.md)：条目号永久保留，测试断言/提交信息中
-> 对旧条目号的引用不受影响。部分修复但仍有残余面的条目（P2-18 / P3-14）继续留在本文件，
+> 对旧条目号的引用不受影响。部分修复但仍有残余面的条目（P2-18）继续留在本文件，
 > 标题或正文注明剩余面。
 >
 > **分级口径**：
@@ -19,9 +19,10 @@
 > 每条四要素：**位置**（源码）、**现象**、**实测证据**（spec + 用例）、**建议**（一句话）。
 > 「钉现状」用例属于 characterization test：修复对应问题时必须同步改断言，不是测试坏了。
 >
-> **统计：开放 17 条（P0 × 0 / P1 × 0 / P2 × 5 / P3 × 12）**。新条目编号顺延到已用最大号之后
+> **统计：开放 16 条（P0 × 0 / P1 × 0 / P2 × 5 / P3 × 11）**。新条目编号顺延到已用最大号之后
 > （当前最大 P3-38，下一个 P3-39），不复用归档里的编号。P2-28 已修复（批 W2-A），按本批要求
-> 就地标注、待归档批次统一迁入归档。
+> 就地标注、待归档批次统一迁入归档。P3-14 已于 2026-11-30 完整收口（C2 补 list 行真实 id），
+> 全文移入归档。
 
 ---
 
@@ -161,31 +162,6 @@
 - 【部署口径 2026-10-28：单实例部署，本条降级为 backlog 观察】
 
 ## P3 契约不一致
-
-### P3-14 logger / monitor-cache 行无 `id`，两个 read 端点无 schema —— 【read schema 已补：2026-10-29】
-
-> 收尾批已给 `GET /app/logger/:logType/:fileName` 补 `AppLoggerReadResponseDTO`
-> （wire 零变化，admin 改用生成别名）；文档债批次又给 `GET /app/monitor/cache/{key}`
-> 补 `AppMonitorCacheReadResponseDTO`（`{ value }`，value 为任意 JSON、缺失键 null）。
-> **剩余观察**：两个 list 行的 `id` 虚构（等 server 决定是否给两表真实主键后再摘）。
-
-- **位置**：① `app/logger`（list 行 = `AppLoggerDTO`，无 id；`read` 手工返回
-  `{fileName, filePath, fileContent: string[]}` 无任何 swagger 装饰）；②
-  `app/monitor/cache`（list 行 = `AppMonitorCacheDTO`，无 id；`read` 手工返回 `{value}`）。
-- **现象**：admin `BaseAPI<T extends { id: string }>` 下这两个模块的行类型被迫带
-  约束性虚构 `id`（CRUD 实际用 `filePath` / `key` 做 rowKey）；read 端点响应与 list 行
-  不同形且无 schema，admin 只能手写。
-- **实测证据**：`logger.service.read` / `cache.controller.read` 返回字面量；
-  `views/app/logger/index.vue` `keyField = 'filePath'`、`views/app/monitor/cache/index.vue`
-  `keyField = 'key'`。
-- **建议**：给 read 端点补专用响应 DTO（顺带修 `dictData` 同类的「手工返回无文档」面）；
-  id 虚构可在 server 决定是否给两表真实主键后再摘。
-- **修法（2026-10-29，文档债批次）**：cache read 改为显式 `@Get(':key')` +
-  `@ApiWalnutOkResponse({ DTO: AppMonitorCacheReadResponseDTO })` + `@ApiParam`（同 logger
-  read 手法，不再复用 CRUD read 的行 DTO）；`value` 用 `oneOf`（string/number/boolean/
-  object/array + nullable）表达任意 JSON，生成 `value: string | number | boolean |
-  { [key: string]: unknown } | unknown[] | null`。wire 零变化；admin 缓存详情抽屉仍按
-  `{ value }` 消费。
 
 ### P3-17 ENDPOINTS.md 的 sensitive verify 请求形态与 DTO 不符（文档大轮次 A 段，新登记）
 

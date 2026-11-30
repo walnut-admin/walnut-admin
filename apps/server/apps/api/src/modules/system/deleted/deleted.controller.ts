@@ -21,7 +21,7 @@ import {
 } from '@walnut-server/guards'
 
 import { SysDeletedService } from '@walnut-server/system'
-import { Role, SystemRoutes } from '@walnut/contract'
+import { Role, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import {
@@ -32,14 +32,6 @@ import {
   SystemDeletedDTOListResponse,
   SystemDeletedDTOReadResponse,
 } from './dto/deleted.dto'
-
-const Permissions = {
-  READ: 'system:deleted:read',
-  LIST: 'system:deleted:list',
-  DELETE_MANY: 'system:deleted:deleteMany',
-  RECOVER: 'system:deleted:recover',
-  RECOVER_MINE: 'system:deleted:recover:mine',
-} as const
 
 const { WalnutAdminDecoratorRead, WalnutAdminDecoratorDeleteMany, WalnutAdminDecoratorList } =
   WalnutCrudDecorators({
@@ -59,13 +51,13 @@ const { WalnutAdminDecoratorRead, WalnutAdminDecoratorDeleteMany, WalnutAdminDec
 export class SysDeletedController {
   constructor(private readonly deletedService: SysDeletedService) {}
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DELETED.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SystemDeletedDTOReadResponse, await this.deletedService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE_MANY)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DELETED.DELETE_MANY)
   @WalnutAdminDecoratorHasRole(
     [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
     WalnutAdminConstDecoratorRoleMode.OR,
@@ -76,7 +68,7 @@ export class SysDeletedController {
     return deleted.map((i) => plainToInstance(SystemDeletedDTODeleteResponse, i))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DELETED.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SystemDeletedDTOListRequest) {
     return plainToInstance(SystemDeletedDTOListResponse, await this.deletedService.list(payload))
@@ -88,7 +80,7 @@ export class SysDeletedController {
   // 自己删的行（属主校验在 service），不再复用管理端 `system:deleted:recover`。
   // root 仍按 permission.guard 的短路放行；菜单 seed 里 `system:deleted:recover:mine`
   // element 行本就存在，按角色在管理台勾选即可授权。
-  @WalnutAdminDecoratorHasPermission(Permissions.RECOVER_MINE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DELETED.RECOVER_MINE)
   @WalnutTx()
   // F-18（DOC-07）：recover 两个端点的 200 此前无 schema（handler 返回 boolean）。
   @ApiWalnutOkResponse({
@@ -105,7 +97,7 @@ export class SysDeletedController {
 
   @Post('recover')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.RECOVER)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DELETED.RECOVER)
   @WalnutAdminDecoratorHasRole(
     [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
     WalnutAdminConstDecoratorRoleMode.OR,

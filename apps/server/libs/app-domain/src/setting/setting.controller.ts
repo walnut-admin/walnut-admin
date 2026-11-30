@@ -19,7 +19,7 @@ import {
   WalnutAdminGuardLockFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AppRoutes } from '@walnut/contract'
+import { AppPermissions, AppRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import {
   AppSettingDTOCreateRequest,
@@ -35,14 +35,6 @@ import {
 } from './dto/setting.dto'
 import { AppSettingRepositoryService } from './repo/setting.repo.service'
 import { AppSettingService } from './setting.service'
-
-const Permissions = {
-  CREATE: 'app:setting:create',
-  READ: 'app:setting:read',
-  UPDATE: 'app:setting:update',
-  LIST: 'app:setting:list',
-  CACHE_REFRESH: 'app:setting:cache:refresh',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -101,19 +93,19 @@ export class AppSettingController {
     return this.settingService.getPrivateSettings()
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.CREATE)
   @WalnutAdminDecoratorCreate()
   async create(@Body() payload: AppSettingDTOCreateRequest) {
     return plainToInstance(AppSettingDTOCreateResponse, await this.settingService.create(payload))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(AppSettingDTOReadResponse, await this.settingService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
     @Body() payload: AppSettingDTOUpdateRequest,
@@ -125,7 +117,7 @@ export class AppSettingController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: AppSettingDTOListRequest) {
     return plainToInstance(AppSettingDTOListResponse, await this.settingService.list(payload))
@@ -133,7 +125,7 @@ export class AppSettingController {
 
   @Post('cache/refresh')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.CACHE_REFRESH)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.CACHE_REFRESH)
   @ApiWalnutOkResponse({
     description: 'refresh the app setting cache from app_setting table',
     primitive: 'boolean',

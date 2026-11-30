@@ -42,7 +42,7 @@ import {
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
 import { SysLogAuthSharedService } from '@walnut-server/system'
-import { AuthRoutes } from '@walnut/contract'
+import { AuthRoutes, MePermissions } from '@walnut/contract'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import {
   AuthOpaqueClientErrorDTO,
@@ -54,10 +54,6 @@ import {
   AuthOpaqueStartSignUpDTO,
 } from '../dto/opaque.dto'
 import { AuthOpaqueUserGuard } from './opaque.user.guard'
-
-const WalnutAdminConstPermissionOpaque = {
-  CHANGE_PASSWORD: 'me:auth:opaque:changePassword',
-} as const
 
 @Controller(AuthRoutes.OPAQUE_USER)
 @ApiTags('auth/opaque/user')
@@ -222,7 +218,7 @@ export class AuthOpaqueUserController {
 
   @Post('change-password/start')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(WalnutAdminConstPermissionOpaque.CHANGE_PASSWORD)
+  @WalnutAdminDecoratorHasPermission(MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD)
   @WalnutAdminDecoratorFunctionalGuard<IWalnutAdminConstAppSettingAuthOpaqueKeys>(
     WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE,
     'change',
@@ -240,7 +236,7 @@ export class AuthOpaqueUserController {
 
   @Post('change-password/finish')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(WalnutAdminConstPermissionOpaque.CHANGE_PASSWORD)
+  @WalnutAdminDecoratorHasPermission(MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD)
   @WalnutAdminDecoratorFunctionalGuard<IWalnutAdminConstAppSettingAuthOpaqueKeys>(
     WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE,
     'change',

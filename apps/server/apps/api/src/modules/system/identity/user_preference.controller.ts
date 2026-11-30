@@ -19,14 +19,7 @@ import {
   SysUserPreferenceResponseDTO,
   SysUserPreferenceService,
 } from '@walnut-server/identity'
-import { SystemEndpointRoutes } from '@walnut/contract'
-
-const Permissions = {
-  UPDATE_BASIC: 'system:user:preference:updateBasic',
-  UPDATE_ACCESSIBILITY: 'system:user:preference:updateAccessibility',
-  UPDATE_THEME: 'system:user:preference:updateTheme',
-  UPDATE_LAYOUT: 'system:user:preference:updateLayout',
-} as const
+import { SystemEndpointRoutes, SystemPermissions } from '@walnut/contract'
 
 @Controller(SystemEndpointRoutes.USER_PREFERENCE)
 @ApiTags('system/user/preference')
@@ -53,7 +46,7 @@ export class SysUserPreferenceController {
 
   @Patch('basic')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE_BASIC)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.PREFERENCE.UPDATE_BASIC)
   @ApiWalnutOkResponse({
     description: 'Update current user basic preference',
     primitive: 'boolean',
@@ -67,7 +60,7 @@ export class SysUserPreferenceController {
 
   @Patch('accessibility')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE_ACCESSIBILITY)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.PREFERENCE.UPDATE_ACCESSIBILITY)
   @ApiWalnutOkResponse({
     description: 'Update current user accessibility preference',
     primitive: 'boolean',
@@ -81,7 +74,7 @@ export class SysUserPreferenceController {
 
   @Patch('theme')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE_THEME)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.PREFERENCE.UPDATE_THEME)
   @ApiWalnutOkResponse({
     description: 'Update current user theme preference',
     primitive: 'boolean',
@@ -95,7 +88,7 @@ export class SysUserPreferenceController {
 
   @Patch('layout')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE_LAYOUT)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.PREFERENCE.UPDATE_LAYOUT)
   @ApiWalnutOkResponse({
     description: 'Update current user layout preference',
     primitive: 'boolean',

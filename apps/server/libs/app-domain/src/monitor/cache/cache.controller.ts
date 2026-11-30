@@ -15,20 +15,13 @@ import {
 } from '@walnut-server/guards'
 import { WalnutAdminPipeCacheKey } from '@walnut-server/pipes'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
-import { AppRoutes, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
 import {
   AppMonitorCacheDTO,
   AppMonitorCacheDTOListRequest,
   AppMonitorCacheDTOListResponse,
   AppMonitorCacheReadResponseDTO,
 } from './dto/cache.dto'
-
-const Permissions = {
-  LIST: 'app:monitor:cache:list',
-  READ: 'app:monitor:cache:read',
-  DELETE: 'app:monitor:cache:delete',
-  CLEAR: 'app:monitor:cache:clear',
-} as const
 
 const { WalnutAdminDecoratorList, WalnutAdminDecoratorDelete } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.APP_CACHE,
@@ -50,7 +43,7 @@ export class AppMonitorCacheController {
 
   @Get(':key')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.CACHE.READ)
   @ApiParam({
     name: 'key',
     type: String,
@@ -76,7 +69,7 @@ export class AppMonitorCacheController {
   // need to define before `WalnutAdminDecoratorDelete`
   @Delete('/clear')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.CLEAR)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.CACHE.CLEAR)
   // F-18（DOC-07）：clear 此前 200 无 schema（handler 返回 boolean）。
   @ApiWalnutOkResponse({
     description: 'clear the whole app cache',
@@ -91,7 +84,7 @@ export class AppMonitorCacheController {
     return true
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.CACHE.DELETE)
   @WalnutAdminDecoratorDelete('key')
   async deleteCache(@Param('key', new WalnutAdminPipeCacheKey()) key: string) {
     // P2-4 契约：delete 是 **fire-and-forget** —— 响应先于 Redis DEL 落盘，data 恒为空
@@ -109,7 +102,7 @@ export class AppMonitorCacheController {
     return res
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.CACHE.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: AppMonitorCacheDTOListRequest) {
     const res = await this.cacheService.list(payload)

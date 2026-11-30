@@ -25,16 +25,8 @@ import {
   SysDictTypeDTOWithDictDataResponse,
   SysDictTypeService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  CREATE: 'system:dict:type:create',
-  READ: 'system:dict:type:read',
-  UPDATE: 'system:dict:type:update',
-  DELETE: 'system:dict:type:delete',
-  LIST: 'system:dict:type:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -83,19 +75,19 @@ export class SysDictTypeController {
     return dictData.map((i) => plainToInstance(SysDictTypeDTOWithDictDataResponse, i))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.TYPE.CREATE)
   @WalnutAdminDecoratorCreate()
   async create(@Body() payload: SysDictTypeDTOCreateRequest) {
     return plainToInstance(SysDictTypeDTOCreateResponse, await this.dictTypeService.create(payload))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.TYPE.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysDictTypeDTOReadResponse, await this.dictTypeService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.TYPE.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
     @Body() payload: SysDictTypeDTOUpdateRequest,
@@ -107,7 +99,7 @@ export class SysDictTypeController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.TYPE.DELETE)
   @WalnutAdminDecoratorDelete()
   @WalnutTx()
   async delete(
@@ -121,7 +113,7 @@ export class SysDictTypeController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.TYPE.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysDictTypeDTOListRequest) {
     return plainToInstance(SysDictTypeDTOListResponse, await this.dictTypeService.list(payload))

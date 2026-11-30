@@ -23,16 +23,8 @@ import {
   SysDeptDTOUpdateResponse,
   SysDeptService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  CREATE: 'system:dept:create',
-  READ: 'system:dept:read',
-  UPDATE: 'system:dept:update',
-  DELETE: 'system:dept:delete',
-  LIST: 'system:dept:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -68,7 +60,7 @@ export class SysDeptController {
 
   @Get('tree')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.LIST)
   @ApiWalnutOkResponse({
     description: 'return full dept tree',
     DTO: SysDeptDTOTree,
@@ -80,7 +72,7 @@ export class SysDeptController {
 
   @Get('children')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.LIST)
   @ApiQuery({
     name: 'parentId',
     type: String,
@@ -103,7 +95,7 @@ export class SysDeptController {
 
   @Get(':id/subtree')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.LIST)
   @ApiWalnutOkResponse({
     description: 'return the subtree rooted at one dept (recursive CTE)',
     DTO: SysDeptDTOTree,
@@ -115,20 +107,20 @@ export class SysDeptController {
   // F-25：create / update 与 delete 统一事务口径 —— service 的「查重 / 存在性 / 防环」
   // 前置校验与随后的写腿必须在同一事务里（并把 em 逐层透传），否则校验与写入之间
   // 存在可被并发穿过的窗口；update 的防环读腿还要在事务内加行锁（见 service）。
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.CREATE)
   @WalnutAdminDecoratorCreate()
   @WalnutTx()
   async create(@WalnutTxSession() ctx: WalnutTxContext, @Body() payload: SysDeptDTOCreateRequest) {
     return plainToInstance(SysDeptDTOCreateResponse, await this.deptService.create(payload, ctx.em))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysDeptDTOReadResponse, await this.deptService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.UPDATE)
   @WalnutAdminDecoratorUpdate()
   @WalnutTx()
   async update(
@@ -142,7 +134,7 @@ export class SysDeptController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.DELETE)
   @WalnutAdminDecoratorDelete()
   @WalnutTx()
   async delete(
@@ -156,7 +148,7 @@ export class SysDeptController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysDeptDTOListRequest) {
     return plainToInstance(SysDeptDTOListResponse, await this.deptService.list(payload))

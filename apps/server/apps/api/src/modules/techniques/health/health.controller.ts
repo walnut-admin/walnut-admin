@@ -12,17 +12,9 @@ import {
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorHasRole,
 } from '@walnut-server/guards'
-import { AppRoutes, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
 import { AppTechHealthProbeService } from './health.probe.service'
 import { AppTechHealthCheckOkResponse } from './health.swagger'
-
-const Permissions = {
-  NETWORK: 'app:health:network',
-  PG: 'app:health:postgres',
-  MH: 'app:health:memory-heap',
-  MR: 'app:health:memory-rss',
-  DISK: 'app:health:disk',
-} as const
 
 /**
  * 磁盘健康检查的根路径（P3-22）：Windows 检查系统盘 `C:/`，类 Unix（容器 / Linux /
@@ -49,7 +41,7 @@ export class AppTechHealthController {
   // 4A：这五个端点原先只有 200 的 response description、没有 operation summary（OpenAPI 里
   // summary 与 description 是两个字段）—— 这里逐个补 @ApiOperation({ summary })。
   @Get('network')
-  @WalnutAdminDecoratorHasPermission(Permissions.NETWORK)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.HEALTH.NETWORK)
   @ApiOperation({
     summary: 'Network reachability probe',
   })
@@ -61,7 +53,7 @@ export class AppTechHealthController {
   }
 
   @Get('postgres')
-  @WalnutAdminDecoratorHasPermission(Permissions.PG)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.HEALTH.POSTGRES)
   @ApiOperation({
     summary: 'PostgreSQL connectivity probe',
   })
@@ -73,7 +65,7 @@ export class AppTechHealthController {
   }
 
   @Get('memory-heap')
-  @WalnutAdminDecoratorHasPermission(Permissions.MH)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.HEALTH.MEMORY_HEAP)
   @ApiOperation({
     summary: 'Process heap usage probe',
   })
@@ -85,7 +77,7 @@ export class AppTechHealthController {
   }
 
   @Get('memory-rss')
-  @WalnutAdminDecoratorHasPermission(Permissions.MR)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.HEALTH.MEMORY_RSS)
   @ApiOperation({
     summary: 'Process resident set size probe',
   })
@@ -97,7 +89,7 @@ export class AppTechHealthController {
   }
 
   @Get('disk')
-  @WalnutAdminDecoratorHasPermission(Permissions.DISK)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.HEALTH.DISK)
   @ApiOperation({
     summary: 'Root volume disk usage probe',
   })

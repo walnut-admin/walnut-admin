@@ -5,14 +5,9 @@ import { WalnutAdminDecoratorQueryArray } from '@walnut-server/decorators/query'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
 import { WalnutAdminPipeAreaPcode } from '@walnut-server/pipes'
-import { SharedRoutes } from '@walnut/contract'
+import { AppPermissions, SharedRoutes } from '@walnut/contract'
 import { SharedAreaService } from './area.service'
 import { SharedAreaDTO } from './dto/area.dto'
-
-const Permissions = {
-  AREA_CHILDREN_LIST: 'app:shared:area:children:list',
-  AREA_FEEDBACK_LIST: 'app:shared:area:feedback:list',
-} as const
 
 @Controller(SharedRoutes.AREA)
 @ApiTags('shared/area')
@@ -21,7 +16,7 @@ export class SharedAreaController {
 
   @Get('children')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.AREA_CHILDREN_LIST)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SHARED.AREA.CHILDREN_LIST)
   @ApiWalnutOkResponse({
     description: 'lazy load cascader data with `pcode`',
     DTO: SharedAreaDTO,
@@ -35,7 +30,7 @@ export class SharedAreaController {
 
   @Get('feedback')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.AREA_FEEDBACK_LIST)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SHARED.AREA.FEEDBACK_LIST)
   // F-49（DOC-13）：codes 是**数组**（WalnutAdminDecoratorQueryArray 按 ',' 切分），
   // 原先声明 type: String 与实现不符。
   @ApiQuery({

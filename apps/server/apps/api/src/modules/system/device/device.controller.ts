@@ -35,22 +35,11 @@ import {
   SysDeviceService,
   SysDeviceSettingService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import { SysUserDTOReadResponse } from '@/modules/system/user/dto/user.dto'
 import { SysDeviceDTOHistoryUsersResponse } from './dto/device.history-users.dto'
-
-const Permissions = {
-  READ: 'system:device:read',
-  LIST: 'system:device:list',
-  GET_CURRENT_USER: 'system:device:getCurrentUser',
-  GET_HISTORY_USERS: 'system:device:getHistoryUsers',
-  LOCK: 'system:device:lock',
-  UNLOCK: 'system:device:unlock',
-  BANNED: 'system:device:ban',
-  UNBANNED: 'system:device:unban',
-} as const
 
 const { WalnutAdminDecoratorRead, WalnutAdminDecoratorList } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.DEVICE,
@@ -116,7 +105,10 @@ export class SysDeviceController {
 
   @Get(':id/current-active-user')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission([Permissions.READ, Permissions.GET_CURRENT_USER], 'and')
+  @WalnutAdminDecoratorHasPermission(
+    [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.GET_CURRENT_USER],
+    'and',
+  )
   @ApiParam({
     name: 'id',
     type: String,
@@ -136,7 +128,10 @@ export class SysDeviceController {
 
   @Get(':id/history-users')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission([Permissions.READ, Permissions.GET_HISTORY_USERS], 'and')
+  @WalnutAdminDecoratorHasPermission(
+    [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.GET_HISTORY_USERS],
+    'and',
+  )
   @ApiParam({
     name: 'id',
     type: String,
@@ -159,7 +154,10 @@ export class SysDeviceController {
 
   @Patch(':id/lock')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission([Permissions.READ, Permissions.LOCK], 'and')
+  @WalnutAdminDecoratorHasPermission(
+    [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.LOCK],
+    'and',
+  )
   @WalnutTx()
   @ApiParam({
     name: 'id',
@@ -182,7 +180,10 @@ export class SysDeviceController {
 
   @Patch(':id/unlock')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission([Permissions.READ, Permissions.UNLOCK], 'and')
+  @WalnutAdminDecoratorHasPermission(
+    [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.UNLOCK],
+    'and',
+  )
   @WalnutTx()
   @ApiParam({
     name: 'id',
@@ -208,7 +209,10 @@ export class SysDeviceController {
 
   @Patch(':id/ban')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission([Permissions.READ, Permissions.BANNED], 'and')
+  @WalnutAdminDecoratorHasPermission(
+    [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.BAN],
+    'and',
+  )
   @WalnutTx()
   @ApiParam({
     name: 'id',
@@ -231,7 +235,10 @@ export class SysDeviceController {
 
   @Patch(':id/unban')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission([Permissions.READ, Permissions.UNBANNED], 'and')
+  @WalnutAdminDecoratorHasPermission(
+    [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.UNBAN],
+    'and',
+  )
   @WalnutTx()
   @ApiParam({
     name: 'id',
@@ -255,7 +262,7 @@ export class SysDeviceController {
     return this.deviceService.unban(id, ctx.em)
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEVICE.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(
@@ -264,7 +271,7 @@ export class SysDeviceController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEVICE.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysDeviceDTOListRequest) {
     const result = await this.deviceService.list(payload)

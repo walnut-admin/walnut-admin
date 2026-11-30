@@ -8,13 +8,9 @@ import {
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
-import { SharedRoutes } from '@walnut/contract'
+import { AppPermissions, SharedRoutes } from '@walnut/contract'
 import { SharedAliOSSDTO } from './ali.dto'
 import { SharedAliService } from './ali.service'
-
-const Permissions = {
-  ALI_OSS_STS: 'app:shared:ali:sts',
-} as const
 
 @Controller(SharedRoutes.ALI)
 @ApiTags('shared/ali')
@@ -22,7 +18,7 @@ export class SharedAliController {
   constructor(private readonly sharedAliService: SharedAliService) {}
 
   @Get('/sts')
-  @WalnutAdminDecoratorHasPermission(Permissions.ALI_OSS_STS)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SHARED.ALI.STS)
   @ApiWalnutOkResponse({
     description:
       'get Ali OSS STS token (accessKeyId/accessKeySecret/stsToken are RSA envelope payload strings)',

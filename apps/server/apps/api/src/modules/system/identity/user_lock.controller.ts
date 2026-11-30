@@ -40,13 +40,8 @@ import {
   SysUserLockVerifyStartDto,
 } from '@walnut-server/identity'
 import { WalnutAdminPipeUuid } from '@walnut-server/pipes'
-import { SystemEndpointRoutes } from '@walnut/contract'
+import { SystemEndpointRoutes, SystemPermissions } from '@walnut/contract'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
-
-const Permissions = {
-  // Q6（2026-11-27）：管理员重置某用户的锁屏（只解锁 + 清计次，不读不碰 hash）
-  RESET: 'system:user:lock:reset',
-} as const
 
 @Controller(SystemEndpointRoutes.USER_LOCK)
 @ApiTags('system/user/lock')
@@ -251,7 +246,7 @@ export class SysUserLockController {
    */
   @Put('reset/:userId')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.RESET)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.LOCK.RESET)
   @WalnutTx()
   @ApiWalnutOkResponse({
     description:

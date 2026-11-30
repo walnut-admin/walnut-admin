@@ -20,15 +20,8 @@ import {
   SysRoleService,
 } from '@walnut-server/system'
 
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  CREATE: 'system:role:create',
-  READ: 'system:role:read',
-  UPDATE: 'system:role:update',
-  LIST: 'system:role:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -57,20 +50,20 @@ const {
 export class SysRoleController {
   constructor(private readonly roleService: SysRoleService) {}
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.CREATE)
   @WalnutAdminDecoratorCreate()
   @WalnutTx()
   async create(@WalnutTxSession() ctx: WalnutTxContext, @Body() payload: SysRoleDTOCreateRequest) {
     return plainToInstance(SysRoleDTOCreateResponse, await this.roleService.create(payload, ctx.em))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysRoleDTOReadResponse, await this.roleService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.UPDATE)
   @WalnutAdminDecoratorUpdate()
   @WalnutTx()
   async update(
@@ -84,7 +77,7 @@ export class SysRoleController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysRoleDTOListRequest) {
     return plainToInstance(SysRoleDTOListResponse, await this.roleService.list(payload))

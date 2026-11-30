@@ -23,17 +23,8 @@ import {
   SysDictDataDTOUpdateResponse,
   SysDictDataService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  CREATE: 'system:dict:data:create',
-  READ: 'system:dict:data:read',
-  UPDATE: 'system:dict:data:update',
-  DELETE: 'system:dict:data:delete',
-  DELETE_MANY: 'system:dict:data:deleteMany',
-  LIST: 'system:dict:data:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -61,19 +52,19 @@ const {
 export class SysDictDataController {
   constructor(private readonly dictDataService: SysDictDataService) {}
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.DATA.CREATE)
   @WalnutAdminDecoratorCreate()
   async create(@Body() payload: SysDictDataDTOCreateRequest) {
     return plainToInstance(SysDictDataDTOCreateResponse, await this.dictDataService.create(payload))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.DATA.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysDictDataDTOReadResponse, await this.dictDataService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.DATA.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
     @Body() payload: SysDictDataDTOUpdateRequest,
@@ -85,7 +76,7 @@ export class SysDictDataController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.DATA.DELETE)
   @WalnutAdminDecoratorDelete()
   @WalnutTx()
   async delete(
@@ -99,9 +90,9 @@ export class SysDictDataController {
     )
   }
 
-  // P1-12 修复（2026-10-28）：Permissions.DELETE_MANY 常量原已存在但装饰器未接线，
+  // P1-12 修复（2026-10-28）：SystemPermissions.DICT.DATA.DELETE_MANY 常量原已存在但装饰器未接线，
   // 路由 40400；补挂 deleteMany（逐行软删 + locale 级联软删，与单删同语义）。
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE_MANY)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.DATA.DELETE_MANY)
   @WalnutAdminDecoratorDeleteMany()
   @WalnutTx()
   async deleteMany(
@@ -114,7 +105,7 @@ export class SysDictDataController {
     return deleted.map((i) => plainToInstance(SysDictDataDTODeleteResponse, i))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.DATA.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysDictDataDTOListRequest) {
     return plainToInstance(SysDictDataDTOListResponse, await this.dictDataService.list(payload))

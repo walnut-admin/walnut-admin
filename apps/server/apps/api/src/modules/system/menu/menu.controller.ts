@@ -30,16 +30,8 @@ import {
   SysMenuDTOUpdateResponse,
   SysMenuService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  CREATE: 'system:menu:create',
-  READ: 'system:menu:read',
-  UPDATE: 'system:menu:update',
-  DELETE: 'system:menu:delete',
-  LIST: 'system:menu:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -88,7 +80,7 @@ export class SysMenuController {
     return plainToInstance(SysMenuDTOTreeResponse, res)
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.CREATE)
   @WalnutAdminDecoratorCreate()
   async create(@Body() payload: SysMenuDTOCreateRequest) {
     return plainToInstance(
@@ -97,13 +89,13 @@ export class SysMenuController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysMenuDTOReadResponse, assembleSysMenu(await this.menuService.read(id)))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
     @Body() payload: SysMenuDTOUpdateRequest,
@@ -115,7 +107,7 @@ export class SysMenuController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.DELETE)
   @WalnutAdminDecoratorDelete()
   @WalnutTx()
   // F-50（DOC-14）：_cascade 由 WalnutAdminDecoratorQueryDeleteCascade 生成，
@@ -141,7 +133,7 @@ export class SysMenuController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysMenuDTOListRequest) {
     const res = await this.menuService.list(payload)

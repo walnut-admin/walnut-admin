@@ -11,7 +11,7 @@ import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { getWalnutAdminCookie } from '@walnut-server/cookie'
 
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
-import { Role } from '@walnut/contract'
+import { AppPermissions, Role } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 
 @Injectable()
@@ -23,7 +23,7 @@ export class WalnutAdminGuardPermission implements CanActivate {
     private readonly cachePermissionsService: AppTechCachePermissionsService,
   ) {}
 
-  private readonly visitorWhiteListPermissions: string[] = ['app:shared:ali:sts']
+  private readonly visitorWhiteListPermissions: string[] = [AppPermissions.SHARED.ALI.STS]
 
   private getVisitorWhiteListPermissions(p: string) {
     if (this.visitorWhiteListPermissions.includes(p)) return true

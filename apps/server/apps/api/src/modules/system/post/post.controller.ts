@@ -20,16 +20,8 @@ import {
   SysPostDTOUpdateResponse,
   SysPostService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  CREATE: 'system:post:create',
-  READ: 'system:post:read',
-  UPDATE: 'system:post:update',
-  DELETE: 'system:post:delete',
-  LIST: 'system:post:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -50,19 +42,19 @@ const {
 export class SysPostController {
   constructor(private readonly postService: SysPostService) {}
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.POST.CREATE)
   @WalnutAdminDecoratorCreate()
   async create(@Body() payload: SysPostDTOCreateRequest) {
     return plainToInstance(SysPostDTOCreateResponse, await this.postService.create(payload))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.POST.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysPostDTOReadResponse, await this.postService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.POST.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
     @Body() payload: SysPostDTOUpdateRequest,
@@ -71,7 +63,7 @@ export class SysPostController {
     return plainToInstance(SysPostDTOUpdateResponse, await this.postService.update(id, payload))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.POST.DELETE)
   @WalnutAdminDecoratorDelete()
   @WalnutTx()
   async delete(
@@ -85,7 +77,7 @@ export class SysPostController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.POST.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysPostDTOListRequest) {
     return plainToInstance(SysPostDTOListResponse, await this.postService.list(payload))

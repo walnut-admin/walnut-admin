@@ -20,14 +20,8 @@ import {
   SysLogAuthDTOResponse,
   SysLogAuthService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  DELETE: 'system:log:auth:delete',
-  DELETE_MANY: 'system:log:auth:deleteMany',
-  LIST: 'system:log:auth:list',
-} as const
 
 const { WalnutAdminDecoratorDelete, WalnutAdminDecoratorDeleteMany, WalnutAdminDecoratorList } =
   WalnutCrudDecorators({
@@ -49,7 +43,7 @@ const { WalnutAdminDecoratorDelete, WalnutAdminDecoratorDeleteMany, WalnutAdminD
 export class SysLogAuthController {
   constructor(private readonly logAuthService: SysLogAuthService) {}
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LOG.AUTH.DELETE)
   @WalnutAdminDecoratorDelete()
   @WalnutTx()
   async delete(
@@ -63,7 +57,7 @@ export class SysLogAuthController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE_MANY)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LOG.AUTH.DELETE_MANY)
   @WalnutAdminDecoratorDeleteMany()
   @WalnutTx()
   async deleteMany(
@@ -76,7 +70,7 @@ export class SysLogAuthController {
     return deleted.map((i) => plainToInstance(SysLogAuthDTODeleteResponse, i))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LOG.AUTH.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysLogAuthDTOListRequest) {
     return plainToInstance(SysLogAuthDTOListResponse, await this.logAuthService.list(payload))

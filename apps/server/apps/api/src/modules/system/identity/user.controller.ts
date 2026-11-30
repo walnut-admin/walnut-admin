@@ -10,7 +10,7 @@ import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 
 import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@walnut-server/guards'
 import { SysUserCrudService } from '@walnut-server/identity'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import {
   SysUserDTOCreateRequest,
@@ -23,17 +23,6 @@ import {
   SysUserDTOUpdateRequest,
   SysUserDTOUpdateResponse,
 } from '@/modules/system/user/dto/user.dto'
-
-const Permissions = {
-  CREATE: 'system:user:create',
-  READ: 'system:user:read',
-  UPDATE: 'system:user:update',
-  DELETE: 'system:user:delete',
-  DELETE_MANY: 'system:user:deleteMany',
-  LIST: 'system:user:list',
-  PASSWORD_UPDATE: 'system:user:pass:update',
-  PASSWORD_RESET: 'system:user:pass:reset',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -66,7 +55,7 @@ const {
 export class SysUserController {
   constructor(private readonly userCrudService: SysUserCrudService) {}
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.CREATE)
   @WalnutAdminDecoratorCreate()
   @WalnutTx()
   async create(@WalnutTxSession() ctx: WalnutTxContext, @Body() payload: SysUserDTOCreateRequest) {
@@ -76,13 +65,13 @@ export class SysUserController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysUserDTOReadResponse, await this.userCrudService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.UPDATE)
   @WalnutAdminDecoratorUpdate()
   @WalnutTx()
   async update(
@@ -96,7 +85,7 @@ export class SysUserController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.DELETE)
   @WalnutAdminDecoratorDelete()
   @WalnutTx()
   async delete(
@@ -110,7 +99,7 @@ export class SysUserController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysUserDTOListRequest) {
     return plainToInstance(SysUserDTOListResponse, await this.userCrudService.list(payload))

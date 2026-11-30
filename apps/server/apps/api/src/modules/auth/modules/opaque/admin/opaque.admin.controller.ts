@@ -11,18 +11,13 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
-import { AuthRoutes } from '@walnut/contract'
+import { AuthRoutes, SystemPermissions } from '@walnut/contract'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import {
   AuthOpaqueClearPasswordForAdminDTO,
   AuthOpaqueFinishChangePasswordForAdminDTO,
   AuthOpaqueStartChangePasswordForAdminDTO,
 } from '../dto/opaque.dto'
-
-const WalnutAdminConstPermissionOpaqueAdmin = {
-  PASSWORD_UPDATE: 'system:user:pass:update',
-  PASSWORD_CLEAR: 'system:user:pass:clear',
-} as const
 
 @Controller(AuthRoutes.OPAQUE_ADMIN)
 @ApiTags('auth/opaque/admin')
@@ -31,7 +26,7 @@ export class AuthOpaqueAdminController {
 
   @Post('password/update/start')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(WalnutAdminConstPermissionOpaqueAdmin.PASSWORD_UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.PASS.UPDATE)
   @ApiWalnutOkResponse({
     description: 'Start password change with registration request',
     primitive: 'string',
@@ -42,7 +37,7 @@ export class AuthOpaqueAdminController {
 
   @Post('password/update/finish')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(WalnutAdminConstPermissionOpaqueAdmin.PASSWORD_UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.PASS.UPDATE)
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'Finish password change with new registration record',
@@ -63,7 +58,7 @@ export class AuthOpaqueAdminController {
 
   @Post('password/clear')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(WalnutAdminConstPermissionOpaqueAdmin.PASSWORD_CLEAR)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.PASS.CLEAR)
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'Clear password for user',
