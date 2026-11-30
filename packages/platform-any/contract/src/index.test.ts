@@ -1,11 +1,35 @@
 import type { IWalnutAdminSocketEventDataMap } from './socket'
 
 import { describe, expect, it } from 'vitest'
+import {
+  AppLoggerLogType,
+  WalnutAdminConstDecoratorLogAuthType,
+  WalnutAdminConstDecoratorLogOperateAction,
+  WalnutAdminConstDecoratorLogOperateType,
+} from './audit'
+import { WalnutAdminConstAppCacheType } from './cache'
 import { WalnutAdminConstCookieKeys } from './cookie'
 import { AES_GCM_WIRE, AppKeyTypeConst } from './crypto-wire'
 import { DataScope } from './data-scope'
-import { RequestHeaders } from './http'
+import {
+  AppKeyStatusConst,
+  DeviceLinkConst,
+  DeviceTypeConst,
+  SysDeptStatusConst,
+  SysDictDataTagTypeConst,
+  SysEmployeeStatusConst,
+  SysPostStatusConst,
+  SysUserGenderConst,
+} from './domain'
+import { RequestHeaders, WalnutAdminConstAppHTTPMethods } from './http'
 import { Locale } from './i18n'
+import {
+  OpaqueClientError,
+  OtpType,
+  WalnutAdminConstSysUserIdentityPurpose,
+  WalnutAdminConstSysUserIdentityType,
+  WalnutAdminConstSysUserOAuthProvider,
+} from './identity'
 import * as contract from './index'
 import { CacheKeyStrategy, MenuTernal, MenuType } from './menu'
 import { WalnutAdminConstSysUserMfaType, WalnutAdminConstSysUserMfaWebauthnTransport } from './mfa'
@@ -28,7 +52,17 @@ import {
   SystemEndpointRoutes,
   SystemRoutes,
 } from './routes'
-import { WalnutAdminConstAppSettingForceQuitStrategy } from './setting'
+import {
+  WalnutAdminConstRiskDegradedReason,
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+  WalnutAdminConstVerifyMethod,
+} from './security'
+import {
+  WalnutAdminConstAppSettingForceQuitStrategy,
+  WalnutAdminConstAppSettingScopeType,
+  WalnutAdminConstAppSettingType,
+} from './setting'
 import { WalnutAdminSocketEvents, WalnutAdminSocketRooms } from './socket'
 import { WalnutAdminSseEvents } from './sse'
 import { WalnutAdminConstAppTokenKey } from './token-key'
@@ -74,6 +108,65 @@ describe('contract snapshots', () => {
 
   it('request header names never change silently', () => {
     expect(RequestHeaders).toMatchSnapshot()
+  })
+
+  it('http methods never change silently', () => {
+    expect(WalnutAdminConstAppHTTPMethods).toMatchSnapshot()
+  })
+
+  it('identity / otp / opaque / oauth vocabulary never changes silently', () => {
+    expect({
+      WalnutAdminConstSysUserIdentityType,
+      WalnutAdminConstSysUserIdentityPurpose,
+      OtpType,
+      OpaqueClientError,
+      WalnutAdminConstSysUserOAuthProvider,
+    }).toMatchSnapshot()
+  })
+
+  it('sensitive operation vocabulary never changes silently', () => {
+    expect({
+      WalnutAdminConstSecurityLevel,
+      WalnutAdminConstSecuritySensitiveType,
+      WalnutAdminConstVerifyMethod,
+    }).toMatchSnapshot()
+  })
+
+  it('risk degraded reasons never change silently', () => {
+    expect(WalnutAdminConstRiskDegradedReason).toMatchSnapshot()
+  })
+
+  it('audit log vocabulary never changes silently', () => {
+    expect({
+      WalnutAdminConstDecoratorLogAuthType,
+      WalnutAdminConstDecoratorLogOperateAction,
+      WalnutAdminConstDecoratorLogOperateType,
+      AppLoggerLogType,
+    }).toMatchSnapshot()
+  })
+
+  it('app setting type / scope never change silently', () => {
+    expect({
+      WalnutAdminConstAppSettingType,
+      WalnutAdminConstAppSettingScopeType,
+    }).toMatchSnapshot()
+  })
+
+  it('app cache types never change silently', () => {
+    expect(WalnutAdminConstAppCacheType).toMatchSnapshot()
+  })
+
+  it('domain enum value sets never change silently', () => {
+    expect({
+      SysDeptStatusConst,
+      SysPostStatusConst,
+      SysEmployeeStatusConst,
+      SysDictDataTagTypeConst,
+      SysUserGenderConst,
+      DeviceLinkConst,
+      DeviceTypeConst,
+      AppKeyStatusConst,
+    }).toMatchSnapshot()
   })
 
   it('locale values never change silently', () => {

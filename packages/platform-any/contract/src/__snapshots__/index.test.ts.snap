@@ -153,12 +153,80 @@ exports[`contract snapshots > api routes never change silently 1`] = `
 }
 `;
 
+exports[`contract snapshots > app cache types never change silently 1`] = `
+{
+  "AUTH": "auth",
+  "BUILT_IN": "built-in",
+  "CONTROLLER": "controller",
+  "SHARED": "shared",
+  "SYSTEM": "system",
+}
+`;
+
 exports[`contract snapshots > app key types never change silently 1`] = `
 {
   "AES_KEY_URL": "AES_KEY_URL",
   "JWT_AT": "JWT_AT",
   "JWT_RT": "JWT_RT",
   "RSA_PAIR": "RSA_PAIR",
+}
+`;
+
+exports[`contract snapshots > app setting type / scope never change silently 1`] = `
+{
+  "WalnutAdminConstAppSettingScopeType": {
+    "GLOBAL": "global",
+    "LOCAL": "scope",
+  },
+  "WalnutAdminConstAppSettingType": {
+    "AUTH": "auth",
+    "FUNCTIONAL": "functional",
+    "GLOBAL": "global",
+  },
+}
+`;
+
+exports[`contract snapshots > audit log vocabulary never changes silently 1`] = `
+{
+  "AppLoggerLogType": {
+    "APPLICATION": "application",
+    "ERROR": "error",
+  },
+  "WalnutAdminConstDecoratorLogAuthType": {
+    "OAUTH_GITEE": "gitee",
+    "OAUTH_GITHUB": "github",
+    "OAUTH_GOOGLE_FED_CM": "googleFedCM",
+    "OPAQUE": "opaque",
+    "OTP": "otp",
+    "OTP_EMAIL": "emailAddress",
+    "OTP_PHONE": "phoneNumber",
+    "QR": "qrcode",
+  },
+  "WalnutAdminConstDecoratorLogOperateAction": {
+    "AUTH": "AUTH",
+    "CLEAR": "CLEAR",
+    "CREATE": "CREATE",
+    "DELETE": "DELETE",
+    "DELETE_MANY": "DELETE_MANY",
+    "EXPORT": "EXPORT",
+    "IMPORT": "IMPORT",
+    "OTHER": "OTHER",
+    "REFRESH": "REFRESH",
+    "UPDATE": "UPDATE",
+  },
+  "WalnutAdminConstDecoratorLogOperateType": {
+    "APP_MONITOR_USER_FORCE_QUIT": "appMonitorUser.forceQuit",
+    "APP_SETTING_REFRESH_CACHE": "appSetting.refreshCache",
+    "AUTH_OPAQUE_CHANGE_PASSWORD": "auth.opaque.changePassword",
+    "DELETED_RECOVER": "deleted.recover",
+    "DEVICE_BAN": "device.ban",
+    "DEVICE_LOCK": "device.lock",
+    "DEVICE_UNBAN": "device.unban",
+    "DEVICE_UNLOCK": "device.unlock",
+    "USER_CLEAR_PASSWORD": "user.clearPassword",
+    "USER_LOCK_RESET": "user.lock.reset",
+    "USER_UPDATE_PASSWORD": "user.updatePassword",
+  },
 }
 `;
 
@@ -182,6 +250,53 @@ exports[`contract snapshots > data scope tiers never change silently 1`] = `
 }
 `;
 
+exports[`contract snapshots > domain enum value sets never change silently 1`] = `
+{
+  "AppKeyStatusConst": {
+    "ACTIVE": "ACTIVE",
+    "DEPRECATED": "DEPRECATED",
+    "DISABLED": "DISABLED",
+  },
+  "DeviceLinkConst": {
+    "ADMIN": "admin",
+    "SYSTEM": "system",
+    "USER": "user",
+  },
+  "DeviceTypeConst": {
+    "BOT": "bot",
+    "DESKTOP": "desktop",
+    "MOBILE": "mobile",
+    "TABLET": "tablet",
+  },
+  "SysDeptStatusConst": {
+    "DISABLED": "disabled",
+    "ENABLED": "enabled",
+  },
+  "SysDictDataTagTypeConst": {
+    "ERROR": "error",
+    "INFO": "info",
+    "PRIMARY": "primary",
+    "SUCCESS": "success",
+    "WARNING": "warning",
+  },
+  "SysEmployeeStatusConst": {
+    "ACTIVE": "active",
+    "PROBATION": "probation",
+    "RESIGNED": "resigned",
+  },
+  "SysPostStatusConst": {
+    "DISABLED": "disabled",
+    "ENABLED": "enabled",
+  },
+  "SysUserGenderConst": {
+    "FEMALE": 2,
+    "MALE": 1,
+    "UNDESCRIBED": 9,
+    "UNKNOWN": 0,
+  },
+}
+`;
+
 exports[`contract snapshots > filter op values never change silently 1`] = `
 {
   "EQ": "eq",
@@ -197,6 +312,46 @@ exports[`contract snapshots > force quit strategies never change silently 1`] = 
   "FORCE_COUNTDOWN_MODAL": "FORCE_COUNTDOWN_MODAL",
   "FORCE_IMMEDIATE_SIGNOUT": "FORCE_IMMEDIATE_SIGNOUT",
   "MANUAL_COUNTDOWN_MODAL": "MANUAL_COUNTDOWN_MODAL",
+}
+`;
+
+exports[`contract snapshots > http methods never change silently 1`] = `
+{
+  "DELETE": "DELETE",
+  "GET": "GET",
+  "HEAD": "HEAD",
+  "OPTIONS": "OPTIONS",
+  "PATCH": "PATCH",
+  "POST": "POST",
+  "PUT": "PUT",
+}
+`;
+
+exports[`contract snapshots > identity / otp / opaque / oauth vocabulary never changes silently 1`] = `
+{
+  "OpaqueClientError": {
+    "PASSWORD_ERROR": "passwordError",
+    "SERVER_STATIC_KEY_MISMATCH": "serverStaticKeyMismatch",
+  },
+  "OtpType": {
+    "EMAIL": "email",
+    "SMS": "sms",
+  },
+  "WalnutAdminConstSysUserIdentityPurpose": {
+    "LOGIN": "login",
+    "SECURITY": "security",
+  },
+  "WalnutAdminConstSysUserIdentityType": {
+    "EMAIL_ADDRESS": "emailAddress",
+    "ID_CARD": "idCard",
+    "PASSWORD": "password",
+    "PHONE_NUMBER": "phoneNumber",
+  },
+  "WalnutAdminConstSysUserOAuthProvider": {
+    "GITEE": "gitee",
+    "GITHUB": "github",
+    "GOOGLE_ONE_TAP": "google-one-tap",
+  },
 }
 `;
 
@@ -481,34 +636,59 @@ exports[`contract snapshots > preference value sets never change silently 1`] = 
 exports[`contract snapshots > public API surface stays stable 1`] = `
 [
   "AES_GCM_WIRE",
+  "AppKeyStatusConst",
   "AppKeyTypeConst",
+  "AppLoggerLogType",
   "AppPermissions",
   "AppRoutes",
   "AuthRoutes",
   "CVDConst",
   "CacheKeyStrategy",
   "DataScope",
+  "DeviceLinkConst",
+  "DeviceTypeConst",
   "FilterOpValues",
   "Locale",
   "LockModeConst",
   "MePermissions",
   "MenuTernal",
   "MenuType",
+  "OpaqueClientError",
+  "OtpType",
   "RequestHeaders",
   "Role",
   "RoleMode",
   "SecurityRoutes",
   "SharedRoutes",
   "SortOrderValues",
+  "SysDeptStatusConst",
+  "SysDictDataTagTypeConst",
+  "SysEmployeeStatusConst",
+  "SysPostStatusConst",
+  "SysUserGenderConst",
   "SystemEndpointRoutes",
   "SystemPermissions",
   "SystemRoutes",
+  "WalnutAdminConstAppCacheType",
+  "WalnutAdminConstAppHTTPMethods",
   "WalnutAdminConstAppResponseCode",
   "WalnutAdminConstAppSettingForceQuitStrategy",
+  "WalnutAdminConstAppSettingScopeType",
+  "WalnutAdminConstAppSettingType",
   "WalnutAdminConstAppTokenKey",
   "WalnutAdminConstCookieKeys",
+  "WalnutAdminConstDecoratorLogAuthType",
+  "WalnutAdminConstDecoratorLogOperateAction",
+  "WalnutAdminConstDecoratorLogOperateType",
+  "WalnutAdminConstRiskDegradedReason",
+  "WalnutAdminConstSecurityLevel",
+  "WalnutAdminConstSecuritySensitiveType",
+  "WalnutAdminConstSysUserIdentityPurpose",
+  "WalnutAdminConstSysUserIdentityType",
   "WalnutAdminConstSysUserMfaType",
   "WalnutAdminConstSysUserMfaWebauthnTransport",
+  "WalnutAdminConstSysUserOAuthProvider",
+  "WalnutAdminConstVerifyMethod",
   "WalnutAdminSocketEvents",
   "WalnutAdminSocketRooms",
   "WalnutAdminSseEvents",
@@ -600,6 +780,14 @@ exports[`contract snapshots > response codes never change silently 1`] = `
 }
 `;
 
+exports[`contract snapshots > risk degraded reasons never change silently 1`] = `
+{
+  "NO_DEVICE_ID": "no-device-id",
+  "RISK_EVALUATION_FAILED": "risk-evaluation-failed",
+  "RISK_RECOMMENDATION_MISSING": "risk-recommendation-missing",
+}
+`;
+
 exports[`contract snapshots > role modes never change silently 1`] = `
 {
   "COMBINE": "combinable",
@@ -613,6 +801,33 @@ exports[`contract snapshots > roles never change silently 1`] = `
   "DEVELOPER": "developer",
   "ROOT": "root",
   "VISITOR": "visitor",
+}
+`;
+
+exports[`contract snapshots > sensitive operation vocabulary never changes silently 1`] = `
+{
+  "WalnutAdminConstSecurityLevel": {
+    "ACCOUNT_CRITICAL": "account_critical",
+    "ADMIN_CRITICAL": "admin_critical",
+    "BASIC": "basic",
+    "FINANCIAL": "financial",
+  },
+  "WalnutAdminConstSecuritySensitiveType": {
+    "EMAIL_BIND": "email_bind",
+    "EMAIL_CHANGE": "email_change",
+    "EMAIL_STATUS_TOGGLE": "email_status_toggle",
+    "IDENTITY_MANAGE": "identity_manage",
+    "PASSWORD_CHANGE": "password_change",
+    "PHONE_BIND": "phone_bind",
+    "PHONE_CHANGE": "phone_change",
+    "PHONE_STATUS_TOGGLE": "phone_status_toggle",
+  },
+  "WalnutAdminConstVerifyMethod": {
+    "EMAIL": "email",
+    "MFA": "mfa",
+    "PASSWORD": "password",
+    "SMS": "sms",
+  },
 }
 `;
 

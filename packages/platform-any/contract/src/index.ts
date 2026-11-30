@@ -2,15 +2,65 @@
 // See ADR 0013 for barrel export policy
 
 // ADR-0017 additions — shared constants previously duplicated across frontend/backend
+
+export {
+  AppLoggerLogType,
+  type AppLoggerLogTypeType,
+  type IWalnutAdminConstDecoratorLogAuthType,
+  type IWalnutAdminConstDecoratorLogOperateAction,
+  type IWalnutAdminConstDecoratorLogOperateType,
+  WalnutAdminConstDecoratorLogAuthType,
+  WalnutAdminConstDecoratorLogOperateAction,
+  WalnutAdminConstDecoratorLogOperateType,
+} from './audit'
+
+export { type IWalnutAdminConstAppCacheType, WalnutAdminConstAppCacheType } from './cache'
+
 export { WalnutAdminConstCookieKeys } from './cookie'
 
 export { AES_GCM_WIRE, AppKeyTypeConst, type AppKeyTypeConstType } from './crypto-wire'
 
 export { DataScope, type DataScopeKey, type DataScopeType } from './data-scope'
 
-export { RequestHeaders } from './http'
+export {
+  AppKeyStatusConst,
+  type AppKeyStatusConstType,
+  DeviceLinkConst,
+  DeviceTypeConst,
+  type IDeviceLinkConst,
+  type IDeviceTypeConst,
+  type ISysDeptStatus,
+  type ISysEmployeeStatus,
+  type ISysPostStatus,
+  SysDeptStatusConst,
+  SysDictDataTagTypeConst,
+  type SysDictDataTagTypeConstType,
+  SysEmployeeStatusConst,
+  SysPostStatusConst,
+  SysUserGenderConst,
+  type SysUserGenderConstType,
+} from './domain'
+
+export {
+  type IWalnutAdminConstAppHTTPMethods,
+  RequestHeaders,
+  WalnutAdminConstAppHTTPMethods,
+} from './http'
 
 export { Locale, type LocaleType } from './i18n'
+
+export {
+  type IOpaqueClientError,
+  type IOtpType,
+  type IWalnutAdminConstSysUserIdentityPurpose,
+  type IWalnutAdminConstSysUserIdentityType,
+  type IWalnutAdminConstSysUserOAuthProvider,
+  OpaqueClientError,
+  OtpType,
+  WalnutAdminConstSysUserIdentityPurpose,
+  WalnutAdminConstSysUserIdentityType,
+  WalnutAdminConstSysUserOAuthProvider,
+} from './identity'
 
 export { CacheKeyStrategy, MenuTernal, MenuType } from './menu'
 export type { IWalnutAdminMenuMeta } from './menu'
@@ -77,9 +127,24 @@ export {
 } from './routes'
 
 export {
+  type IWalnutAdminConstRiskDegradedReason,
+  type IWalnutAdminConstSecurityLevel,
+  type IWalnutAdminConstSecuritySensitiveType,
+  type IWalnutAdminConstVerifyMethod,
+  WalnutAdminConstRiskDegradedReason,
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+  WalnutAdminConstVerifyMethod,
+} from './security'
+
+export {
   type IWalnutAdminConstAppSettingForceQuit,
   type IWalnutAdminConstAppSettingForceQuitStrategy,
+  type IWalnutAdminConstAppSettingScopeType,
+  type IWalnutAdminConstAppSettingType,
   WalnutAdminConstAppSettingForceQuitStrategy,
+  WalnutAdminConstAppSettingScopeType,
+  WalnutAdminConstAppSettingType,
 } from './setting'
 
 export {
