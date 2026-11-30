@@ -17,7 +17,10 @@ vi.mock('vite-plugin-csp-guard', () => {
 })
 vi.mock('@iconify/tools', () => {
   const IconSet = class {
-    constructor(public data: unknown) {}
+    data: unknown
+    constructor(data: unknown) {
+      this.data = data
+    }
   }
   return { IconSet }
 })
