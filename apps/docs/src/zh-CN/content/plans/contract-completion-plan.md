@@ -60,7 +60,7 @@
 | C3  | 权限码上收 + 双 parity 门禁（G3）          | —                  | 否                                          | ✅（`a2ba22f4` contract / `7026a584` server / `4a1e98a9` parity / `64e022d1` admin / `4eacfd6b` e2e / `9b661c5f` seed / `7ed3d2a6` seed gate） |
 | C4  | drift 盲区 + spec 覆盖率 + 菜单对账（G4）  | 建议 C3 后         | 否                                          | ☐                                                                                                                                              |
 | C5  | wire 枚举上收 + 可迁档小枚举（G5）         | —                  | 否（值集不变，只换真源）                    | ✅（`84f7966d` contract / `f5b461d9` server / `bccf2b6f` api-types / `3a28af17` admin）                                                        |
-| C6  | 校验常量 + field 装饰器 swagger 同步（G6） | 建议 C5 后         | 是                                          | ☐                                                                                                                                              |
+| C6  | 校验常量 + field 装饰器 swagger 同步（G6） | 建议 C5 后         | 是                                          | ✅（`5464d608` contract / `d27904e5` server / `1761f012` admin）                                                                               |
 | C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                          | ☐                                                                                                                                              |
 | C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                          | ☐                                                                                                                                              |
 | C9  | 拍板项评估（不默认执行）                   | C1-C8 评审         | —                                           | ☐                                                                                                                                              |
@@ -210,13 +210,13 @@
 
 contract 新模块规划（示意命名，批内定稿）：
 
-| 新模块        | 收编内容（全集见附录 A §2）                                                                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `identity.ts` | 用户身份 type（4 值）、身份 purpose（2 值）、OTP 通道（email / sms）、OPAQUE 客户端错误码（passwordError / serverStaticKeyMismatch）、OAuth 提供方                 |
-| `security.ts` | 安全等级（basic / account_critical / financial / admin_critical）、敏感操作类型（8 值）、验证方式（password / sms / mfa / email）                                  |
-| `audit.ts`    | 登录日志认证类型（8 值）、操作日志动作（10 值，含 AUTH）、操作日志类型（11 值）                                                                                    |
-| 既有模块扩容  | App 设置类型 / 作用域并入 setting、应用日志类型（application / error）、HTTP 方法并入 http；**App 缓存类型实为新增模块 `./cache`（C5 review 订正——base 树无该文件）**  |
-| 可迁档小枚举  | 部门 / 岗位 / 职工状态、字典标签类型（5 值）、用户性别（数值 0/1/2/9）、设备关联 / 设备类型（desktop / mobile / tablet / bot）、App key 状态、风控降级原因（3 值） |
+| 新模块        | 收编内容（全集见附录 A §2）                                                                                                                                           |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identity.ts` | 用户身份 type（4 值）、身份 purpose（2 值）、OTP 通道（email / sms）、OPAQUE 客户端错误码（passwordError / serverStaticKeyMismatch）、OAuth 提供方                    |
+| `security.ts` | 安全等级（basic / account_critical / financial / admin_critical）、敏感操作类型（8 值）、验证方式（password / sms / mfa / email）                                     |
+| `audit.ts`    | 登录日志认证类型（8 值）、操作日志动作（10 值，含 AUTH）、操作日志类型（11 值）                                                                                       |
+| 既有模块扩容  | App 设置类型 / 作用域并入 setting、应用日志类型（application / error）、HTTP 方法并入 http；**App 缓存类型实为新增模块 `./cache`（C5 review 订正——base 树无该文件）** |
+| 可迁档小枚举  | 部门 / 岗位 / 职工状态、字典标签类型（5 值）、用户性别（数值 0/1/2/9）、设备关联 / 设备类型（desktop / mobile / tablet / bot）、App key 状态、风控降级原因（3 值）    |
 
 配套修改：
 
@@ -256,6 +256,10 @@ export const PasswordPolicyConst = {
 **结构修复（本批最高杠杆项）**：`apps/server/libs/decorators/src/field/string.decorator.ts`（及 number.decorator）把 `validateOptions` 的 `minLen/maxLen/min/max/pattern` 同步写进 `swaggerOptions`（显式传入的 swaggerOptions 优先）。现状两者不通，OpenAPI 全是裸 string，这是 admin 被迫手抄约束的根因。修复后生成物自带 minLength / maxLength / minimum / maximum。
 
 **验收**：openapi 有意 diff 一次（约束出现，单 PR）；server 校验装饰器无裸长度字面量（grep 判据）；admin 三处口令规则一致且引用常量；行为注记——登录不受影响（OPAQUE 不校验明文），仅新口令在注册 / 改密时受 8..80 约束。
+
+**验收（已执行，2026-12-01）**：prepush 全绿（30 段，含 openapi 一致性「导出 → 生成 → git diff」）。常量落在 contract 新模块 `validation.ts`（值集类仍留各领域模块），三件套齐全：tsdown entry / 选择性 barrel / `index.test.ts` 快照。`openapi.json` 一次有意 diff（**+40 / −4 行**，逐条可解释）：① 31 处约束字段——list 分页 `page.minimum` / `pageSize.minimum+maximum`、`SortDTO.priority.minimum`、锁屏 `lockPwdHash` 6..64、TOTP `code` 6..6 与 6..20 直接来自本批常量；dept `deptCode` 64 / `phone` 32、post `postCode` 64、employee `employeeNo` 64 是**装饰器结构修复的连带面**（这些 DTO 仍是字面量，见「遗留」）；② locale 单行响应 `value` / `process` 补 `nullable` + `default` + 描述（wire 对齐：value 列 nullable、process 单行恒 null）；③ locale list 行 schema 由派生名 `SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial` 改为具名 `SysLocaleDTOListRow`（schema 体逐字不变，`SystemLocale` 别名改指具名类）。装饰器侧 `pattern` 同时补了 validator 支持（`Matches` + swagger `pattern`），当前无 DTO 使用。`RealPartialType.requiredKeys` 拆成 `ResponseRowPartialType`（响应行专用名 + 键名不在派生类时模块加载期抛错），16 处调用点随之改名、openapi 零变化。
+
+**与清单的偏差（待拍板）**：OPAQUE 注册 / 改密 DTO **没有加** 8..80 Length —— server 侧的 `start` / `finish` 是 OPAQUE 协议消息（base64 派生记录），明文口令从未离开客户端，对协议消息套 8..80 会拒绝合法请求，服务端不存在「新口令」字段。该约束只能在持有明文的 admin 表单执行（本批已三处统一）；若要求服务端硬约束，需客户端额外上报明文或长度，违反 OPAQUE 前提，属安全 / 产品拍板项。**遗留**：dept / post / employee 编码长度（A§3「低优先」档）仍是 DTO 内字面量，grep 判据下仍可见 —— 未纳入本批。
 
 ### C7 字典对齐（G7）
 
