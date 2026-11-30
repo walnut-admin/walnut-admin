@@ -1,9 +1,10 @@
 /**
  * 权限码契约（C3：权限码上收）。
  *
- * 这里的每个值都是**服务端真实执行**的权限串 —— 来源是 29 个 controller 的
- * `@WalnutAdminDecoratorHasPermission(...)`（`walnutServerPermissions` 对齐）与
- * `app:key:read`（`AppKeyCurrentGuard` 走 `SetMetadata` 的同源权限元数据）。
+ * 这里的每个值都是**服务端真实执行**的权限串 —— 来源是 32 个带权限执行点的 controller
+ * （按计划排除 demo / error 演练端点后 30 个）里的 `@WalnutAdminDecoratorHasPermission(...)`，
+ * 加上 `app:key:read`（`AppKeyCurrentGuard` 走 `SetMetadata` 的同源权限元数据）。
+ * 实扫口径：128 个唯一串 → 排除 demo / error 6 个与死常量 6 个后收 116 个。
  *
  * 三条纪律：
  *
