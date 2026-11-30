@@ -77,7 +77,7 @@
 
 1. `apps/admin/src/views/me/tabs/security/tab3/device.vue` 解锁按钮的 `auth` 由 `system:user:device:lock` 改为 `system:user:device:unlock`（server 端点要求 unlock：现状只授 lock 的角色看得到按钮但必然 40105、只授 unlock 的看不到按钮）。
 2. `apps/server/db/seed/sys_menu.json` 补登记 `system:user:device:unlock`（seed 现缺该权限，不补则上一条修完按钮仍不可见）；重灌 seed 按数据库初始化口径执行。
-3. `apps/admin/src/views/system/user/index.vue` 的 `auths` 补 `system:user:deleteMany`（现状批量删除入口回退到 `force-auth` 判定，对所有角色隐藏）。
+3. ~~`apps/admin/src/views/system/user/index.vue` 的 `auths` 补 `system:user:deleteMany`~~（**已撤销，2026-11-30 用户拍板**）：实施后 review 发现 server 从未实现 user 批量删除端点，补 auths 会把死按钮变成可见的死按钮；产品口径是**用户与角色都不支持批量删除**（角色连单个删除都没有），无端点是设计使然——已撤回该 auth 并从 seed 删除 `system:user:deleteMany` 死权限行（数据一并移除）。
 4. `apps/admin/src/views/app/monitor/cache/index.vue` 的「清空全部」按钮补 `app:monitor:cache:clear` 门禁。
 5. `apps/admin/src/views/app/monitor/server/index.vue` 给 cpu / os / disk / battery / time 五张卡补 `WAppAuthorize`（现状仅 memory / system / network 三卡有门禁，其余直接吃 40105）。
 
@@ -89,7 +89,7 @@
 
 7. `apps/e2e/lib/protocol/client.ts` 的 OPAQUE server identifier 硬编码改为读 env（与 `apps/e2e/lib/account-fixtures.ts` 同源取 `APP_NAME`；现状一处读 env 一处硬编码，部署改名时登录必坏）。
 8. `apps/admin/src/api/request.d.ts` 的 `OTP.Verify.verifyCode` 由 `number` 改 `string`（server 与生成物均为 string，现状类型错位）。
-9. TOTP 输入框由固定 6 位改 6..20（`apps/admin/src/components/Global/VerifyAuth/components/VerifyCode.vue`、`apps/admin/src/views/error/MfaRequired/totpModal.vue`、`apps/admin/src/views/error/MfaVerified/index.vue`），对齐 server `totp.dto.ts` 的备用码通道（现状 UI maxlength=6 导致备用码登录不可达；若产品确认不做备用码登录则回退为记录理由，见附录 D）。
+9. TOTP 输入框按 server 真源调整（已按实际结构执行，含一处清单纠偏）：登录 / 备用码通道改 6..20——`apps/admin/src/components/Global/VerifyAuth/components/VerifyCode.vue` 的 TOTP 分支拆为可变文本框（SMS / Email 仍为 6 位分格 OTP 输入）、`apps/admin/src/views/error/MfaVerified/index.vue` maxlength=20；`apps/admin/src/views/error/MfaRequired/totpModal.vue` 是**绑定**通道（`SysUserMfaBindTotpDTO` 严格 6 位数字），保持 6 位并加理由注释——计划原列该文件属误列（C0 review 已核）。
 
 **server 侧缺口**：
 
@@ -106,7 +106,7 @@
 17. `apps/server/libs/const/src/app/task.ts` 两个零注册 cron 名（`AUTH_STATE` / `SYS_INIT_DEVICE_ID_LIST`）删除或注明保留理由。
 18. `apps/admin/src/views/system/log/operate/schema.ts` 的 `actionType` 字典名改 `sys_action_type`（现状错用 `sys_operate_type`，与表格列不一致，见附录 A §4）。
 
-**验收**：prepush 全绿（contract 快照与 openapi 零 diff 各有一次有意 diff）；手测点：URL 掩码 / 水印生效（BasicMode）、授 unlock 权限的角色可见解锁按钮、批量删除入口出现、备用码能登录、日志页 AUTH 行有中文标签。
+**验收（已执行，2026-11-30）**：prepush 30/30 段全绿；contract 快照一次有意 diff（transport +2）；openapi 有意 diff 实际仅 BasicMode 3 处 enum——MFA transport 常量不在任何暴露 DTO，无 openapi 影响（计划原预期两者都有，已订正）。代码级手测点逐项自查通过，其中一处归属回填：「日志页 AUTH 行中文标签」依赖 C7 的 `sys_action_type` seed 补值，**归属改判 C7**（C0 review P1 处置，取改法 B；当前 AUTH 行动作列为空白属既有状态）。两路 review 的另一处 P1（user 批量删除死按钮）按用户拍板处置：撤回 auths + 删 seed 死权限（见第 3 条订正）；其余 P2 / P3 挂账见附录 D。
 
 ### C1 请求类型生成化（G1）
 
@@ -158,15 +158,15 @@
    export type SystemPermission = Leaves<typeof SystemPermissions>
    ```
 
-   范围：`system:*` 全部、`app:setting/*`、`app:monitor/*`、`app:logger/*`、`app:key:read`、`app:shared:*`、`me:auth:opaque:changePassword`、TOTP / OPAQUE 权限；`app:health:*` 一并收（可迁档）；`app:demo:*` / `app:error:test` 不收（无跨端消费）。
+   范围：`system:*` 全部（**不含** `system:user:deleteMany` 与 `system:role:delete`——用户与角色不支持批量 / 单个删除，此二者是死权限；前者已在 C0 从 seed 移除，后者随本批 seed 对账移除）、`app:setting/*`、`app:monitor/*`、`app:logger/*`、`app:key:read`、`app:shared:*`、`me:auth:opaque:changePassword`、TOTP / OPAQUE 权限；`app:health:*` 一并收（可迁档）；`app:demo:*` / `app:error:test` 不收（无跨端消费）。
 
-2. server：29 个 controller 的本地 `const Permissions` 改引用 contract（或薄 re-export），`WalnutAdminDecoratorHasPermission` 实参不变。
+2. server：29 个 controller 的本地 `const Permissions` 改引用 contract（或薄 re-export），`WalnutAdminDecoratorHasPermission` 实参不变；顺带清理死常量（如 `apps/server/apps/api/src/modules/system/identity/user.controller.ts` 的 `DELETE_MANY`——自初始版本起无引用，随本次上收一并删除）。
 3. admin：50 处模板拼接 + 22 处字面量改常量引用（消费面清单见附录 C §3）；`authKey` 约定映射随常量化消失。
 4. e2e：`apps/e2e/lib/protocol/contract.ts` 桥增导出权限常量；spec 里 23 处手写权限串改桥（与 C8 桥扩容协同，权限部分属本批）。
 5. **新门禁两条**：
    - permissions parity spec（落 `apps/server/apps/api/test/architecture/`，仿 route parity）：扫描全部 `HasPermission` 装饰器实参 ↔ contract 全集，双向锚定 + 全局唯一。
    - seed 权限 parity（扩展 `tooling/scripts/src/ci/check-seed.ts`）：`sys_menu.json` 中出现的权限串 ⊆ controller 权限全集（单向往，防死权限；「每个权限必须有菜单登记」不做强约束）。
-6. seed 对账：删除 2 个死权限（`system:role:delete`、`app:health:database`）；补登记仅限「页面存在但 seed 缺登记导致不可见」的项（C0 已处理 unlock；其余 code-real-but-seed-missing 项列附录 A §1，是否进菜单是产品侧决策）。
+6. seed 对账：删除 2 个死权限（`system:role:delete`、`app:health:database`；`system:user:deleteMany` 已在 C0 修复中移除）；补登记仅限「页面存在但 seed 缺登记导致不可见」的项（C0 已处理 unlock；其余 code-real-but-seed-missing 项列附录 A §1，是否进菜单是产品侧决策）。
 
 **验收**：admin / e2e grep 不到 `system:` / `app:` 权限模板拼接与裸字面量（豁免：demo 页与显式清单）；server 本地 const 清零；两条 parity spec 双向绿；contract 快照已审。
 
@@ -178,8 +178,9 @@
 2. **spec 路由覆盖率测试**（新增；评估篇 §5.5：Formbricks 防漂移三件套里本仓唯一缺的一件）：断言每条真实路由（含 CRUD 展开）都出现在 `apps/server/openapi.json` 的 `paths` 里。分工：route parity 管「路由 ↔ contract 常量」，覆盖率管「路由 ↔ 文档」。
 3. 菜单对账：先实测 `apps/admin/src/router/utils/route.ts` 的 `resolveViewModules` 对「`node.component` 匹配不到 glob 集合」的行为（现状返回 undefined 仍注册路由 → 页面空白无编译红）；按实测结果补「seed 菜单 component ∈ glob 集合」与「seed 菜单 name ↔ admin 组件 `defineOptions({ name })`」的对账门禁（keep-alive / tab 缓存依赖两者一致；形态可以是 e2e 断言或构建期校验脚本）。
 4. （拍板项）oasdiff 接线：判据不变（出现第二个 API 消费者时价值转正），落点 CI openapi job 之后，接 prepush 表要过三表同步纪律。
+5. （C0 review 挂账转正）ErrorMap 补 `40402`（`NOT_FOUND_ROUTE_NOT_FOUND` 有异常类无映射，错误演练会 `new undefined()` → 50000）；新增「响应码 enum（除 20000）⊆ ErrorMap 键集」机械门禁，杜绝同类缺口；新增 i18n JSON ↔ `apps/server/libs/types/src/i18n.generated.d.ts` 的 parity 测试（照 check-seed 形态——该生成物无守卫，曾长期漂移 50+ 键）。
 
-**验收**：route parity spec 头注释盲区清单清零或逐条带理由；覆盖率 spec 绿；菜单对账门禁（若实测确需）落地并绿。
+**验收**：route parity spec 头注释盲区清单清零或逐条带理由；覆盖率 spec 绿；菜单对账门禁（若实测确需）落地并绿；ErrorMap 全覆盖门禁与 i18n parity 门禁绿。
 
 ### C5 wire 枚举上收 + 可迁档小枚举（G5）
 
@@ -272,7 +273,7 @@ export const PasswordPolicyConst = {
 
 ### A§1 权限码（C3）
 
-29 个 controller、去重 128 个动作串；分组按前缀 `system:*`（identity / role / menu / dict / lang / locale / log / dept / post / employee / deleted / device / user_device / user_lock / user_preference / mfa / opaque）、`app:*`（setting / monitor / logger / key / shared / health）、`me:*`（opaque changePassword）。完整「模块 → 动作全集 → 前端消费位置」在 C3 执行前以当批复扫为准。seed 漂移：`system:role:delete` / `app:health:database` 是死权限（代码无对应端点）；`app:demo:*`、`app:error:test`、`app:health:postgres`、`app:key:read`、`app:shared:*`、`system:dict:data:deleteMany`、`system:user:device:unlock`、`system:user:mfa:totp:*`、`system:user:pass:reset`、`system:user:preference:*`、`system:user:updateProfile` 代码有而 seed 未登记（是否进菜单属产品侧，parity 门禁只查「seed ⊆ 全集」）。
+29 个 controller、去重 128 个动作串；分组按前缀 `system:*`（identity / role / menu / dict / lang / locale / log / dept / post / employee / deleted / device / user_device / user_lock / user_preference / mfa / opaque）、`app:*`（setting / monitor / logger / key / shared / health）、`me:*`（opaque changePassword）。完整「模块 → 动作全集 → 前端消费位置」在 C3 执行前以当批复扫为准。seed 漂移：`system:role:delete` / `app:health:database` 是死权限（代码无对应端点）；`system:user:deleteMany` 同为死权限（用户不支持批量删除，无端点），已在 C0 修复中从 seed 移除；`app:demo:*`、`app:error:test`、`app:health:postgres`、`app:key:read`、`app:shared:*`、`system:dict:data:deleteMany`、`system:user:device:unlock`、`system:user:mfa:totp:*`、`system:user:pass:reset`、`system:user:preference:*`、`system:user:updateProfile` 代码有而 seed 未登记（是否进菜单属产品侧，parity 门禁只查「seed ⊆ 全集」）。
 
 ### A§2 wire 枚举（C5）
 
@@ -303,7 +304,7 @@ env 派生值、cookie 前缀逻辑、cron / 队列 / 锁名、server 内部枚�
 
 ## 6. 附录 B：P0 缺陷清单（= C0 工作分解索引）
 
-权限错配 4 处（unlock 用 lock 权限 / deleteMany 无消费 / cache clear 无门禁 / monitor 五卡无门禁）；BasicMode 三方不一致（D2）；e2e OPAQUE identifier 不一致；`verifyCode` 类型错位；TOTP 备用码 UI 不可达；响应码 i18n 缺 3 键；ErrorMap 缺 9 码；`/api/reset-cookies` 死调用；stale 路由名 `'500'`；contract MFA transport 5/7；admin / server 死代码若干（见 §4 C0）。
+权限错配 4 处（unlock 用 lock 权限 / deleteMany 死按钮——已撤销并删死权限 / cache clear 无门禁 / monitor 五卡无门禁）；BasicMode 三方不一致（D2）；e2e OPAQUE identifier 不一致；`verifyCode` 类型错位；TOTP 备用码 UI 不可达；响应码 i18n 缺 3 键；ErrorMap 缺 9 码；`/api/reset-cookies` 死调用；stale 路由名 `'500'`；contract MFA transport 5/7；admin / server 死代码若干（见 §4 C0）。
 
 ## 7. 附录 C：admin / e2e 侧收编与保留清单（口径 2026-11-30 盘点）
 
@@ -324,6 +325,16 @@ env 派生值、cookie 前缀逻辑、cron / 队列 / 锁名、server 内部枚�
 3. `system:deleted:recover:mine` server 有权限而 admin 无入口；`system:user:pass:reset` 同——是否暴露入口是产品侧。
 4. monitor server 卡片是否按卡拆权限展示（C0 只补齐门禁，不做 UI 重排）。
 5. 口令复杂度 UX 规则（`checkStrStrong` 的档位文案）是否统一——不强制、不进 contract，仅 UX。
+
+**C0 review 挂账（P3，随相关批次顺带或单独裁决）**：
+
+- `libs/security/src/sensitive/sensitive.service.ts` 的 `verifyMfaCode` 仍为 TODO/false——敏感操作走 TOTP 永远失败（**既有缺陷**，非本批引入；C0 让 TOTP 输入可达但结果未变）。建议单独立项。
+- `MfaVerified` 验证按钮以 `>=6` 判定，半截备用码（7-13 位）也可点亮按钮（服务端 40000 兜底）；要更精确可判 `=== 6 || 归一化后 === 12`。
+- e2e `lib/account-fixtures.ts` 只判 `APP_NAME === undefined`，新 `lib/protocol/client.ts` 还判空串——判定对齐。
+- `i18n.generated.d.ts` 的 `import type { Path }` 形态与生成器默认输出（`import { Path }`）不一致，重生成会回滚产生噪音 diff——确认固定产出形态。
+- 新增异常类内联于 `base.exception.ts` 且仅 500 子码赋 `this.name`，与 406 / 503 家族风格不一致（无功能影响）。
+- C0 修复后本地库残留（`db:seed:pg` 是 upsert-only 不回收旧行）：旧 `system:user:deleteMany` 菜单行与更早的 `demo/table/base` 残留行仍在库里，需重建库（e2e preflight 路径）或手删；seed 真源已正确（172 行），CI 部署通道每次跑 seed 但同样不回收——纯本地/历史库运维项。
+- `apps/docs/src/zh-CN/content/frontend/base/axios.md` 的「两侧 catch」表述相对重构后的 `@walnut/http` 已旧（并行 http 工作遗留，归 http 层作者处理）。
 
 ## 9. 门禁接线与文档随批
 
