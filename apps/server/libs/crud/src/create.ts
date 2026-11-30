@@ -9,7 +9,7 @@ export function WalnutAdminDecoratorCreate(options: IWalnutAdminCrudOptions) {
 
   const { title, needOperateLog = true } = operateLog
 
-  const { DTO, description = `添加 ${title}` } = swagger
+  const { DTO, description = `添加 ${title}`, isArray = false } = swagger
 
   const decorators = [
     Post(),
@@ -17,6 +17,7 @@ export function WalnutAdminDecoratorCreate(options: IWalnutAdminCrudOptions) {
     ApiWalnutOkResponse({
       description,
       DTO,
+      isArray,
     }),
   ]
 

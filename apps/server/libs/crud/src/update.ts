@@ -10,7 +10,7 @@ export function WalnutAdminDecoratorUpdate(options: IWalnutAdminCrudOptions, fie
 
   const { title, needOperateLog = true } = operateLog
 
-  const { DTO, description = `修改 ${title}` } = swagger
+  const { DTO, description = `修改 ${title}`, isArray = false } = swagger
 
   const decorators = [
     Put(`:${field}`),
@@ -18,6 +18,7 @@ export function WalnutAdminDecoratorUpdate(options: IWalnutAdminCrudOptions, fie
     ApiWalnutOkResponse({
       description,
       DTO,
+      isArray,
     }),
     ApiParam({
       name: field,

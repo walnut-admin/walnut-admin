@@ -63,20 +63,24 @@ const Permissions = {
 
 const {
   WalnutAdminDecoratorCreate,
-  WalnutAdminDecoratorRead,
   WalnutAdminDecoratorUpdate,
   WalnutAdminDecoratorDelete,
   WalnutAdminDecoratorDeleteMany,
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.LOCALE,
-  // C2 / D5：create/read/update/delete 的响应面 id / groupKey 恒有 —— 用响应版 DTO 声明
-  // （SysLocaleDTO 继续只做请求派生基座，list 过滤面不受影响）
+  // C2 / D5：create/update/delete 的响应面是**单行实体**，id 恒有 —— 用单行响应 DTO 声明。
+  // P2-1 订正：groupKey 不是单行字段（wire 上 run-time 物化为 null），不再要求必填；
+  // read 端点返回语言映射 `{ [langId]: value, key }`，单独用 LOCALE_READ_DATA_SCHEMA 文档化。
   DTO: SysLocaleDTOResponse,
   // list 行不是完整 SysLocaleDTO：controller 返回的 SysLocaleDTOListResponse 只含
   // RealPartialType(RealPickType(SysLocaleDTOSafe, [groupKey, key, process, createdAt, updatedAt]))
   // —— 分组聚合行，没有 value / langId（P2-6 收尾）。
   listResponseDTO: SysLocaleDTOListResponse,
+  // P2-1：locale 的写入 body 是「翻译映射」，service 按 langId 拆成实体行批量落库，
+  // controller 返回的是**实体数组**（create/update/delete/deleteMany 都是）——
+  // 此前文档标成单对象，与 wire 不符。
+  responseIsArray: true,
 })
 
 const RawBody = createParamDecorator((_data: unknown, ctx: ExecutionContext): any => {
@@ -156,6 +160,27 @@ const LOCALE_MESSAGE_DATA_SCHEMA: SchemaObject = {
 }
 
 /**
+ * P2-1（2026-11-30）：`GET /system/locale/{key}` 的 data 是**语言映射**，不是单行实体 ——
+ *
+ *   { [langId(uuid)]: 译文 | null, key }
+ *
+ * 服务端 `locale.service.read` 把 `findByKey` 的实体行聚成 map（`langId -> value`）再拼上
+ * `key`；wire 上没有 id / groupKey / createdAt 等实体字段。此前的 CRUD read 工厂复用
+ * `DTO: SysLocaleDTOResponse`（单行实体），把响应说成了不存在的形态。映射型响应无法用
+ * 类 DTO 表达动态 langId 键，按同文件 message 端点的手法用内联 schema 文档化
+ * （Logger / Cache 的 read 是固定字段对象，所以那边用专用响应类）。
+ * `key` 与语言 uuid 不会撞名；additionalProperties 只作用于 properties 未声明的键。
+ */
+const LOCALE_READ_DATA_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['key'],
+  properties: {
+    key: { type: 'string', description: 'locale message key' },
+  },
+  additionalProperties: { type: 'string', nullable: true },
+}
+
+/**
  * B2 迁移模板（controller 层）：事务句柄 `ctx.dbSession` → `ctx.em`（已迁侧取 em）；
  * `.toObject()` 移除（PG 实体即 POJO），统一 plainToInstance(DTO, entity)。
  */
@@ -224,8 +249,25 @@ export class SysLocaleController {
     return res.map((i) => plainToInstance(SysLocaleDTOCreateResponse, i))
   }
 
+  // P2-1：read 的 wire 是语言映射（见 LOCALE_READ_DATA_SCHEMA），不是单行实体 ——
+  // CRUD 工厂的 read 只能复用行 DTO，这里改为显式 Get + 专用映射 schema（同 cache / logger
+  // read「专用响应声明」的手法），路由 / 参数 / description 与工厂产物保持逐字一致。
+  @Get(':key')
+  @HttpCode(HttpStatus.OK)
   @WalnutAdminDecoratorHasPermission(Permissions.READ)
-  @WalnutAdminDecoratorRead('key')
+  @ApiParam({
+    name: 'key',
+    type: String,
+    required: true,
+    description: '国际化 key',
+  })
+  @ApiOkResponse({
+    description: '根据 key 查询 国际化',
+    schema: WalnutAdminSwaggerResponseSuccessSchemeData(LOCALE_READ_DATA_SCHEMA),
+  })
+  @ApiOperation({
+    summary: '根据 key 查询 国际化',
+  })
   async read(@Param('key') key: string) {
     return this.localeService.read(key)
   }

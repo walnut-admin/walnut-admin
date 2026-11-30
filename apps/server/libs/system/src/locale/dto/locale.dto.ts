@@ -108,16 +108,19 @@ export class SysLocaleDTOSafe extends SysLocaleDTO {
 }
 
 /**
- * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + `id` / `groupKey` 必填。
+ * **单行**响应 DTO（契约收口 C2 / D5；P2-1 订正）：create / update / delete / deleteMany
+ * 的响应行是**实体行** —— `{ id, langId, key, value, groupKey: null, process: null,
+ * createdAt, updatedAt }`，不是 list 的聚合行。
  *
- * - `id`：Safe 同时是请求派生基座（list 过滤 / create / update），那里 id 可选；
- *   响应行经 ClassSerializer 恒有 uuid，这里把 swagger 的 required 覆盖回必填。
- * - `groupKey`：locale 的 list 是**按 key 分组**的聚合行（D16②），分组键恒有 ——
- *   别名层 `SystemLocale` 的 rowKey 直接消费它，必须进响应 DTO 的 required。
- *   注意它是 list 行字段：read/create/update/delete 的单行响应 wire 上不带它，
- *   文档面按「响应 DTO 的对外契约」统一标必填（与 list 行 schema 同一语义）。
+ * - `id`：实体主键恒有（ClassSerializer 出站），required: true。
+ * - `groupKey`：**不是单行字段**。它只由 list 的聚合投影注入（D16②）；
+ *   单行响应上继承来的 `@Expose` 键被字段 transform 物化成 `null`（nil → null），
+ *   所以这里表达为 nullable 且不进 required —— 「分组键必填」的语义只属于 list 行
+ *   （`SysLocaleDTOListResponse` 的 `requiredKeys: ['groupKey']`）。
+ * - read 端点（`GET /system/locale/{key}`）另走映射响应 schema（controller 内联）：
+ *   `{ [langId(uuid)]: 译文 | null, key }` —— 根本没有 id / groupKey。
  *
- * 运行时零变化：两个键都可缺省的 `@Expose` 元数据仍继承自 `SysLocaleDTO`。
+ * 运行时零变化：swagger 元数据覆盖不改 `@Expose` 与字段 transform（均继承自 `SysLocaleDTO`）。
  */
 export class SysLocaleDTOResponse extends SysLocaleDTOSafe {
   constructor(partial?: Partial<SysLocaleDTOResponse>) {
@@ -128,8 +131,18 @@ export class SysLocaleDTOResponse extends SysLocaleDTOSafe {
   @ApiProperty({ type: String, required: true })
   declare id: string
 
+  // 单行响应上 groupKey 恒为 null（见类注释）：nullable 覆盖基类的 required: false 标量声明，
+  // title / description 一并重述（swagger explorer 以子类元数据为准，不继承基类文案）
   @Expose()
-  @ApiProperty({ type: String, required: true })
+  @ApiProperty({
+    type: String,
+    required: false,
+    nullable: true,
+    default: null,
+    title: 'group key',
+    description:
+      'grouped i18n key (Mongo $group._id); NOT the row primary key — always null on single-row responses (list-only field)',
+  })
   declare groupKey: string
 }
 

@@ -6122,9 +6122,10 @@ export interface components {
             langId: string;
             /**
              * group key
-             * @description grouped i18n key (Mongo $group._id); NOT the row primary key
+             * @description grouped i18n key (Mongo $group._id); NOT the row primary key — always null on single-row responses (list-only field)
+             * @default null
              */
-            groupKey: string;
+            groupKey?: string | null;
             /**
              * translate process
              * @description fraction (0-1) of finished translations for the key (admin displays × 100)
@@ -12727,7 +12728,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLocaleDTOResponse"];
+                        data?: components["schemas"]["SysLocaleDTOResponse"][];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12763,7 +12764,12 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLocaleDTOResponse"];
+                        data?: {
+                            /** @description locale message key */
+                            key: string;
+                        } & {
+                            [key: string]: string | null;
+                        };
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12799,7 +12805,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLocaleDTOResponse"];
+                        data?: components["schemas"]["SysLocaleDTOResponse"][];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12847,7 +12853,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLocaleDTOResponse"];
+                        data?: components["schemas"]["SysLocaleDTOResponse"][];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12883,7 +12889,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLocaleDTOResponse"];
+                        data?: components["schemas"]["SysLocaleDTOResponse"][];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000

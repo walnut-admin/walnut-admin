@@ -10650,7 +10650,10 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          }
                         },
                         "code": {
                           "type": "number",
@@ -10768,7 +10771,20 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          "type": "object",
+                          "required": [
+                            "key"
+                          ],
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "description": "locale message key"
+                            }
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "nullable": true
+                          }
                         },
                         "code": {
                           "type": "number",
@@ -10884,7 +10900,10 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          }
                         },
                         "code": {
                           "type": "number",
@@ -11035,7 +11054,10 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          }
                         },
                         "code": {
                           "type": "number",
@@ -11153,7 +11175,10 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          }
                         },
                         "code": {
                           "type": "number",
@@ -28038,7 +28063,9 @@
           "groupKey": {
             "type": "string",
             "title": "group key",
-            "description": "grouped i18n key (Mongo $group._id); NOT the row primary key"
+            "description": "grouped i18n key (Mongo $group._id); NOT the row primary key — always null on single-row responses (list-only field)",
+            "nullable": true,
+            "default": null
           },
           "process": {
             "type": "number",
@@ -28050,8 +28077,7 @@
           "key",
           "value",
           "id",
-          "langId",
-          "groupKey"
+          "langId"
         ]
       },
       "SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial": {

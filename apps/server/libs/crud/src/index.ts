@@ -35,13 +35,19 @@ interface WalnutAdminCrudDecoratorsOptions {
    * 缺省时 list 的行 schema 退回完整 `DTO`；见 `WalnutAdminDecoratorList` 的说明。
    */
   listResponseDTO?: ClassConstructor<any>
+  /**
+   * create / update / delete / deleteMany 的响应 `data` 是否为**数组**（默认单对象）。
+   * 缺省 false 保持全站既有文档形态；locale 的写入是按 langId 拆行的批量映射，
+   * controller 返回实体数组 —— 由调用方显式声明，避免文档再把数组标成单对象。
+   */
+  responseIsArray?: boolean
   extra?: {
     needOperateLog?: boolean
   }
 }
 
 export function WalnutCrudDecorators(options: WalnutAdminCrudDecoratorsOptions) {
-  const { title, DTO, listResponseDTO, extra = {} } = options
+  const { title, DTO, listResponseDTO, responseIsArray = false, extra = {} } = options
 
   const { needOperateLog = true } = extra
 
@@ -59,14 +65,14 @@ export function WalnutCrudDecorators(options: WalnutAdminCrudDecoratorsOptions) 
           action: WalnutAdminConstDecoratorLogOperateAction.CREATE,
           needOperateLog,
         },
-        swagger: { DTO },
+        swagger: { DTO, isArray: responseIsArray },
       }),
 
     WalnutAdminDecoratorRead: (field?: string) =>
       WalnutAdminDecoratorRead(
         {
           operateLog: { title, needOperateLog },
-          swagger: { DTO },
+          swagger: { DTO, isArray: responseIsArray },
         },
         field,
       ),
@@ -78,7 +84,7 @@ export function WalnutCrudDecorators(options: WalnutAdminCrudDecoratorsOptions) 
           action: WalnutAdminConstDecoratorLogOperateAction.UPDATE,
           needOperateLog,
         },
-        swagger: { DTO },
+        swagger: { DTO, isArray: responseIsArray },
       }),
 
     WalnutAdminDecoratorDelete: (field?: string) =>
@@ -89,7 +95,7 @@ export function WalnutCrudDecorators(options: WalnutAdminCrudDecoratorsOptions) 
             action: WalnutAdminConstDecoratorLogOperateAction.DELETE,
             needOperateLog,
           },
-          swagger: { DTO },
+          swagger: { DTO, isArray: responseIsArray },
         },
         field,
       ),
@@ -102,7 +108,7 @@ export function WalnutCrudDecorators(options: WalnutAdminCrudDecoratorsOptions) 
             action: WalnutAdminConstDecoratorLogOperateAction.DELETE_MANY,
             needOperateLog,
           },
-          swagger: { DTO },
+          swagger: { DTO, isArray: responseIsArray },
         },
         field,
       ),

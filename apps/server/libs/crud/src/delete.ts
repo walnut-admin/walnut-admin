@@ -14,7 +14,7 @@ export function WalnutAdminDecoratorDelete(
 
   const { title, needOperateLog = true } = operateLog
 
-  const { DTO, description = `根据 ${field} 删除 ${title}` } = swagger
+  const { DTO, description = `根据 ${field} 删除 ${title}`, isArray = false } = swagger
 
   const decorators = [
     Delete(`:${field}`),
@@ -22,6 +22,7 @@ export function WalnutAdminDecoratorDelete(
     ApiWalnutOkResponse({
       description,
       DTO,
+      isArray,
     }),
     ApiParam({
       name: field,
