@@ -1,6 +1,7 @@
 import type { AppMonitorUser } from '@walnut/api-types'
 import { useEventListener } from '@vueuse/core'
 import { useSharedDocumentVisibility } from '@walnut/client/hooks/vueuse/useDocumentVisibility'
+import { AppRoutes, RequestHeaders } from '@walnut/contract'
 import { watch } from 'vue'
 import { useAppEnvProxy } from '@/hooks/app/useAppEnv'
 import { AppRouter } from '@/router/index'
@@ -44,9 +45,9 @@ export function sendUserMonitorBeacon(
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
 
-  if (token) headers.Authorization = `Bearer ${token}`
+  if (token) headers[RequestHeaders.AUTHORIZATION] = `Bearer ${token}`
 
-  void fetch(`${httpUrl}/app/monitor/user/state`, {
+  void fetch(`${httpUrl}${AppRoutes.MONITOR_USER_STATE}`, {
     method: 'POST',
     // 与 sendBeacon 语义对齐：请求在页面卸载 / 销毁后仍会被发出
     keepalive: true,

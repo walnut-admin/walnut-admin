@@ -3,13 +3,12 @@ import type {
   AuthOpaqueStartChangePasswordForAdminRequest,
   SystemUser,
 } from '@walnut/api-types'
-import { AuthRoutes } from '@walnut/contract'
+import { AuthRoutes, SystemRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const userAPI = new BaseAPI<SystemUser>({
-  model: 'system',
-  section: 'user',
+  baseAPI: SystemRoutes.USER,
 })
 
 /**

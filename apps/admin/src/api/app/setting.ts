@@ -5,8 +5,7 @@ import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const appSettingAPI = new BaseAPI<AppSettings>({
-  model: 'app',
-  section: 'setting',
+  baseAPI: AppRoutes.SETTING,
 })
 
 /**

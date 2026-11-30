@@ -4,8 +4,7 @@ import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const appLoggerAPI = new BaseAPI<AppLogger>({
-  model: 'app',
-  section: 'logger',
+  baseAPI: AppRoutes.LOGGER,
 })
 
 export function readAppLoggerMoreAPI(id: string, page: number) {

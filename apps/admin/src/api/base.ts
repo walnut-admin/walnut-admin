@@ -5,6 +5,18 @@ import { getAppAxios } from '@/utils/http/instance'
 
 export type BaseAPIType<T extends object> = InstanceType<typeof BaseAPI<T>>
 
+/**
+ * CRUD 通用方法后缀（BaseAPI 内部协议，**不进 contract**）。
+ *
+ * 它们不是跨端命名端点：admin 与 server 的 CRUD 工厂（`WalnutCrudDecorators`）各自
+ * 约定 `list` / `deleteMany/:id` / `clear` 三件套，值只在本文件出现一次。
+ */
+const BaseAPISuffix = {
+  LIST: '/list',
+  DELETE_MANY: '/deleteMany',
+  CLEAR: '/clear',
+} as const
+
 function omitUnnecessaryFields<T extends object>(data: T) {
   // PG 化后主键是 id（uuid）：create 不带 id（服务端生成），update 的 id 只走 URL 参数，
   // body 一律剔除（服务端 Safe DTO 的 RealPickType 也不收 id）
@@ -18,28 +30,30 @@ function omitUnnecessaryFields<T extends object>(data: T) {
  *
  * 有主键的模块照旧：update 的路径参数默认取 `data.id`；无主键行（locale）由调用方用
  * `pathKeyField` 指定真实标识字段。
+ *
+ * `baseAPI` 直接接 contract 的路由前缀常量（绝对路径，如 `SystemRoutes.USER`），
+ * 不再由 `model` / `section` 两段字符串拼出来 —— 前缀的唯一真源在 `@walnut/contract`。
  */
 export class BaseAPI<T extends object> {
   private readonly baseAPI: string
   private readonly pathKeyField: keyof T & string
 
   constructor({
-    model,
-    section,
+    baseAPI,
     pathKeyField = 'id' as keyof T & string,
   }: {
-    model: string
-    section: string
+    /** contract 路由前缀常量（绝对路径，如 `SystemRoutes.USER` / `AppRoutes.LOGGER`） */
+    baseAPI: string
     /** update 路径参数的取值字段（默认主键 `id`；无主键行按真实标识指定） */
     pathKeyField?: keyof T & string
   }) {
-    this.baseAPI = `/${model}/${section}`
+    this.baseAPI = baseAPI
     this.pathKeyField = pathKeyField
   }
 
   list(data?: BaseListParams<T>) {
     return getAppAxios().post<BaseListResponse<T>>({
-      url: `${this.baseAPI}/list`,
+      url: `${this.baseAPI}${BaseAPISuffix.LIST}`,
       data,
     })
   }
@@ -77,13 +91,13 @@ export class BaseAPI<T extends object> {
 
   deleteMany(id: string) {
     return getAppAxios().delete<T[]>({
-      url: `${this.baseAPI}/deleteMany/${id}`,
+      url: `${this.baseAPI}${BaseAPISuffix.DELETE_MANY}/${id}`,
     })
   }
 
   clear() {
     return getAppAxios().delete<T>({
-      url: `${this.baseAPI}/clear`,
+      url: `${this.baseAPI}${BaseAPISuffix.CLEAR}`,
     })
   }
 }

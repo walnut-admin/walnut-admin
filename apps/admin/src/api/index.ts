@@ -5,7 +5,7 @@ import { getAppAxios } from '@/utils/http/instance'
 
 export function HelloAPI(config: AxiosRequestConfig<string>) {
   return getAppAxios().get<string>({
-    url: '',
+    url: AppRoutes.ROOT,
     ...config,
   })
 }

@@ -1,11 +1,10 @@
 import type { SystemLang, SystemLangPublicListItem } from '@walnut/api-types'
-import { SystemEndpointRoutes } from '@walnut/contract'
+import { SystemEndpointRoutes, SystemRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const langAPI = new BaseAPI<SystemLang>({
-  model: 'system',
-  section: 'lang',
+  baseAPI: SystemRoutes.LANG,
 })
 
 /**

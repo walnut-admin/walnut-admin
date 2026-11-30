@@ -1,7 +1,7 @@
 import type { SystemLocale } from '@walnut/api-types'
 import type { Recordable } from 'easy-fns-ts'
 import type { ValueOfAppConstLocale } from '@/const/app'
-import { SystemEndpointRoutes } from '@walnut/contract'
+import { SystemEndpointRoutes, SystemRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
@@ -12,8 +12,7 @@ import { BaseAPI } from '../base'
  * 一个真实标识 —— 用 read 回包的 `key`（`groupKey` 只存在于 list 行，不能拿来做 form 的 id）。
  */
 export const localeAPI = new BaseAPI<SystemLocale>({
-  model: 'system',
-  section: 'locale',
+  baseAPI: SystemRoutes.LOCALE,
   pathKeyField: 'key',
 })
 

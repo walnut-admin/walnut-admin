@@ -20,7 +20,7 @@ export function verifySensitiveAPI(
   data: components['schemas']['SecuritySensitiveVerifyRequestDTO'],
 ) {
   return getAppAxios().post<boolean>({
-    url: `${SecurityRoutes.SENSITIVE}/verify`,
+    url: SecurityRoutes.SENSITIVE_VERIFY,
     data: {
       level: data.level,
       operationType: data.operationType,

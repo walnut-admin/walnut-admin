@@ -4,12 +4,11 @@ import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../../base'
 
 export const monitorUserAPI = new BaseAPI<AppMonitorUser>({
-  model: 'app',
-  section: 'monitor/user',
+  baseAPI: AppRoutes.MONITOR_USER,
 })
 
 export function forceQuitAPI(id: string) {
   return getAppAxios().delete({
-    url: `${AppRoutes.MONITOR_USER}/force-quit/${id}`,
+    url: `${AppRoutes.MONITOR_USER_FORCE_QUIT}/${id}`,
   })
 }

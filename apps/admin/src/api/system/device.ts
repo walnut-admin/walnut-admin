@@ -16,43 +16,43 @@ import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const deviceAPI = new BaseAPI<SystemDevice>({
-  model: 'system',
-  section: 'device',
+  baseAPI: SystemRoutes.DEVICE,
 })
 
+// 契约里 device 动作端点是 `:id` 模板（id 是中间路径段）；消费面填值。
 export function getDeviceCurrentActiveUserAPI(id: string) {
   return getAppAxios().get<SystemUser>({
-    url: `${SystemRoutes.DEVICE}/${id}/current-active-user`,
+    url: SystemEndpointRoutes.DEVICE_CURRENT_ACTIVE_USER.replace(':id', id),
   })
 }
 
 export function getDeviceHistoryUsersAPI(id: string) {
   return getAppAxios().get<SystemDeviceHistoryUser[]>({
-    url: `${SystemRoutes.DEVICE}/${id}/history-users`,
+    url: SystemEndpointRoutes.DEVICE_HISTORY_USERS.replace(':id', id),
   })
 }
 
 export function lockDeviceAPI(id: string) {
   return getAppAxios().patch<boolean>({
-    url: `${SystemRoutes.DEVICE}/${id}/lock`,
+    url: SystemEndpointRoutes.DEVICE_LOCK.replace(':id', id),
   })
 }
 
 export function unlockDeviceAPI(id: string) {
   return getAppAxios().patch<boolean>({
-    url: `${SystemRoutes.DEVICE}/${id}/unlock`,
+    url: SystemEndpointRoutes.DEVICE_UNLOCK.replace(':id', id),
   })
 }
 
 export function banDeviceAPI(id: string) {
   return getAppAxios().patch<boolean>({
-    url: `${SystemRoutes.DEVICE}/${id}/ban`,
+    url: SystemEndpointRoutes.DEVICE_BAN.replace(':id', id),
   })
 }
 
 export function unbanDeviceAPI(id: string) {
   return getAppAxios().patch<boolean>({
-    url: `${SystemRoutes.DEVICE}/${id}/unban`,
+    url: SystemEndpointRoutes.DEVICE_UNBAN.replace(':id', id),
   })
 }
 
