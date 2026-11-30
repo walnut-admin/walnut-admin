@@ -59,7 +59,7 @@
 | C2  | Safe shim 源头修复（G2，方案 A + 补 id）   | —                  | 是                                          | ✅（`b0b9bd66` server / `23544c66` api-types / `342c5c68` admin）                                                                              |
 | C3  | 权限码上收 + 双 parity 门禁（G3）          | —                  | 否                                          | ✅（`a2ba22f4` contract / `7026a584` server / `4a1e98a9` parity / `64e022d1` admin / `4eacfd6b` e2e / `9b661c5f` seed / `7ed3d2a6` seed gate） |
 | C4  | drift 盲区 + spec 覆盖率 + 菜单对账（G4）  | 建议 C3 后         | 否                                          | ☐                                                                                                                                              |
-| C5  | wire 枚举上收 + 可迁档小枚举（G5）         | —                  | 否（值集不变，只换真源）                    | ☐                                                                                                                                              |
+| C5  | wire 枚举上收 + 可迁档小枚举（G5）         | —                  | 否（值集不变，只换真源）                    | ✅（`84f7966d` contract / `f5b461d9` server / `bccf2b6f` api-types / `3a28af17` admin）                                                        |
 | C6  | 校验常量 + field 装饰器 swagger 同步（G6） | 建议 C5 后         | 是                                          | ☐                                                                                                                                              |
 | C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                          | ☐                                                                                                                                              |
 | C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                          | ☐                                                                                                                                              |
@@ -225,6 +225,13 @@ contract 新模块规划（示意命名，批内定稿）：
 3. admin：`packages/generated/api-types/src/index.ts` 手写窄化（身份 type / purpose）改显式派生形态——`Extract<生成物类型, 'phoneNumber' | 'emailAddress'>`，server 改值集时编译可见；`sensitiveVerify.ts` / `VerifyAuth/types.ts` 用 contract 类型，映射函数加穷尽断言（server 新增 method 时编译红）；`views/app/logger/index.vue` 过滤项、`views/system/log/operate/index.vue` 的 `'UPDATE'` 比较改常量。
 
 **验收**：contract 快照 / entries drift 绿；server 各 const 文件零字面量（只剩 re-export）；openapi 零 diff；admin 40119 处理链路的 level / operationType 不再是裸 string。
+
+**验收（已执行，2026-11-30）**：prepush 30/30 段全绿；contract 快照一次有意 diff（仅新增模块条目与既有模块的新增键，既有值逐字未动）；`pnpm walnut openapi:check` 零 diff（值集不变，只换真源）。实扫与盘点的对照与偏差记账：
+
+1. **值集清单（模块 × 值数）**：identity 4/2/2/2/3（身份 type / purpose / OTP 通道 / OPAQUE 客户端错误码 / OAuth 提供方）；security 4/8/4 + 风控降级原因 3；audit 8/10/11 + 应用日志类型 2；domain 2/2/3/5/4/3/4/3（部门 / 岗位 / 职工状态、字典标签类型、性别数值 0/1/2/9、设备关联 / 设备类型、App key 状态）；cache 5；setting 3/2（类型 / 作用域，`scope` 值保持 C0 口径）；http 7。与 2026-11-30 盘点逐项一致，无值集差异。
+2. **两处形态变化（值逐字不变）**：OAuth provider 由 server 的扁平数组改为 contract 具名对象（`Object.values` / `IsEnum` / CHECK 对账均按值集消费，openapi 不暴露该 DTO）；`otpType` 的键由小写 `email`/`sms` 改为 contract 的 `EMAIL`/`SMS`（server 内无 `.email` / `.sms` 消费，grep 复核；`OtpIdentityTypeMap` 的键改取 contract 常量）。
+3. **真源壳改造清单**（23 个 server 文件）：identity.const / otp.const / opaque.dto / sensitive.const / logAuth / logOperate / setting / cache / logger.dto / methods + 可迁档 9 个文件（dept / post / employee / dict-data / user.const / device-geo.dto / user_device.dto / key.const / risk.sensitivity）；魔法串清理 2 个 service（sensitive / user_identity）；`identity.ports` 的 socket 事件联合改引用 `WalnutAdminSocketEvents`（删第二份字面量）。grep 判据：真源文件内无值字面量残留（仅 re-export 行 / server-only 键名与标题文案）。
+4. **admin 消费面（6 文件）**：api-types 的身份 type / purpose 改 `Extract` / 生成物派生；sensitiveVerify + VerifyAuth types 的 level / operationType 改 contract 闭集类型（meta 解析加运行期值集守卫，不再 `as` 放行）；两套词表映射改显式 switch + `const _exhaustive: never` 穷尽断言（仓内惯用式），自测注入假 method 时 `sensitiveVerify.ts` 的 never 赋值编译红；日志页筛选项 / 操作日志 `UPDATE` 快照判断 / OPAQUE 客户端错误码改契约常量。**残留（记录不改行为）**：操作日志的方法筛选项仍手写 5 个方法串（HTTP 方法值集已进 contract，消费改造不属于本批验收点）。
 
 ### C6 校验常量 + field 装饰器 swagger 同步（G6，D3 已拍板）
 
