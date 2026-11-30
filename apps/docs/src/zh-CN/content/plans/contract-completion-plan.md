@@ -202,6 +202,7 @@
 5. （C0 review 挂账转正）ErrorMap 补 `40402`（`NOT_FOUND_ROUTE_NOT_FOUND` 有异常类无映射，错误演练会 `new undefined()` → 50000）；新增「响应码 enum（除 20000）⊆ ErrorMap 键集」机械门禁，杜绝同类缺口；新增 i18n JSON ↔ `apps/server/libs/types/src/i18n.generated.d.ts` 的 parity 测试（照 check-seed 形态——该生成物无守卫，曾长期漂移 50+ 键）。
 6. （C3 review 挂账转正，门禁加固）`check-seed.ts` 的 contract 解析先剥注释再取串（现状 `/…/g` 会把注释里的单引号串算进全集）+ 补「注释串不算数」「`permission` 非字符串」「contract 文件缺失抛错」三条用例；permissions parity spec 头注释补「import 别名盲区」（`import { … as HP }` 形式的执行点当前不可见，全仓无别名故风险低），或扫描前解析 import 别名表。
 7. （C7 review 挂账转正，门禁增强）字典 parity 增强：受管字典的值集比较由 `Set` 改排序数组并显式报重复值；受管字典行的 label 必须在 zh_CN / en_US 的 `sys_locale` 中存在（缺翻译判红）；`app_setting_type` / `sys_type` 两张值集现成、有真实消费点，一并纳入 parity（`gbt_sex` 的字符串 ↔ 数值映射口径待拍板，缓纳）。
+8. （C8 review 挂账转正，门禁加固）route parity 的 pattern 匹配补「模板段逐段同名」断言（contract `:id` vs 路由 `:idd` 当前不红——占位名失配会让运行期 URL 残留 `:param` 静默 404）+ 篡改自测；e2e `server-consts.ts` 增加源码解析机械 parity（仿 check-seed 手法，server 改键名不再只靠全量 e2e 兜底）。
 
 **验收**：route parity spec 头注释盲区清单清零或逐条带理由；覆盖率 spec 绿；菜单对账门禁（若实测确需）落地并绿；ErrorMap 全覆盖门禁与 i18n parity 门禁绿。
 
@@ -279,7 +280,7 @@ export const PasswordPolicyConst = {
 
 ### C8 路由常量补全 + e2e 桥扩容（G8）
 
-**contract routes 补方法级端点常量**（route parity 会自动双向锚定，防止漏）：`AppRoutes.MONITOR_USER_STATE`（`useMonitor.ts` 心跳）、SSE 路径段（`AuthRoutes` 的 OAUTH_GITHUB_SSE / OAUTH_GITEE_SSE，对应 `@Sse('sse/:fp')`）、`SystemEndpointRoutes` 补 device 五个动作端点、log snapshot / device、user_device 四个动作端点、identity unbind 等（清单见附录 C §4）。admin `api/base.ts` 的通用后缀（`/list` `/deleteMany` `/clear`）做成 BaseAPI 本地常量（单一实现，不进 contract）。
+**contract routes 补方法级端点常量**（route parity 会自动双向锚定，防止漏）：`AppRoutes.MONITOR_USER_STATE`（`useMonitor.ts` 心跳）、SSE 路径段（`AuthRoutes` 的 OAUTH_GITHUB_SSE / OAUTH_GITEE_SSE，对应 `@Sse('sse/:fp')`）、`SystemEndpointRoutes` 补 device 六个动作端点（C8 实扫订正：原计划写五个）、log snapshot / device、user_device 四个动作端点、identity unbind 等（清单见附录 C §4）。admin `api/base.ts` 的通用后缀（`/list` `/deleteMany` `/clear`）做成 BaseAPI 本地常量（单一实现，不进 contract）。
 
 **admin 配套**：15 处 `BaseAPI` 构造点的 `model/section` 字符串改传 contract 前缀（清单：附录 C §2）；`views/auth/src/shared/other.vue` SSE URL 改常量拼接；`api/index.ts` 的 `url: ''` 改 `AppRoutes.ROOT`；`useMonitor.ts` 的 `Authorization` 头改 `RequestHeaders.AUTHORIZATION`。
 
