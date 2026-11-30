@@ -1,15 +1,27 @@
 import type { SystemUserIdentityPurpose } from '@walnut/api-types'
 import type { IWalnutAdminConstSysUserMfaType } from '@walnut/contract/mfa'
+import type {
+  IWalnutAdminConstSecurityLevel,
+  IWalnutAdminConstSecuritySensitiveType,
+  IWalnutAdminConstVerifyMethod,
+} from '@walnut/contract/security'
 /**
  * Secondary Authentication Types
  * Unified secondary authentication for sensitive operations
  */
 
 /**
- * Supported authentication method types
- * （MFA 两档来自 @walnut/contract，前后端同一值集）
+ * Supported authentication method types（组件词表）。
+ *
+ * - `sms` / `email` 与 server 词表同名 —— 用 `Extract` 从 contract 的 VerifyMethod
+ *   派生，server 删值 / 改名时这里编译可见；
+ * - MFA 两档来自 @walnut/contract 的 mfa 模块（前后端同一值集）；
+ * - 注意这是**组件词表**，不是 server 词表：`totp` 在 server 侧是 `mfa`，`password`
+ *   不进组件（映射见 `sensitiveVerify.ts` / `index.vue` 的两条穷尽函数）。
  */
-export type VerifyAuthMethodType = 'sms' | 'email' | IWalnutAdminConstSysUserMfaType
+export type VerifyAuthMethodType =
+  | Extract<IWalnutAdminConstVerifyMethod, 'sms' | 'email'>
+  | IWalnutAdminConstSysUserMfaType
 
 /**
  * Flow mode - determines which flow to use
@@ -50,12 +62,15 @@ export interface VerifyAuthMethod {
  * 哪一档（`sensitive_op:<userId>:<deviceId>:<level>`），`operationType` 决定服务端的
  * 可用方式策略并按 verify 端点的必填项校验。设置它 = 「这次验证是为敏感操作放行」：
  * 组件会先发码、并把码交给 `POST /security/sensitive/verify`，而不是只做身份 verify。
+ *
+ * C5：两字段改用 `@walnut/contract/security` 的封闭值集类型（不再裸 string）；
+ * 运行期由拦截器的类型守卫按同一组值校验，契约漂移不会静默穿透。
  */
 export interface VerifyAuthSensitiveChallenge {
   /** 服务端安全等级（basic / account_critical / financial / admin_critical） */
-  level: string
+  level: IWalnutAdminConstSecurityLevel
   /** 敏感操作类型（identity_manage / email_status_toggle / …） */
-  operationType: string
+  operationType: IWalnutAdminConstSecuritySensitiveType
 }
 
 /**

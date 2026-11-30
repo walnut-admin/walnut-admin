@@ -2,6 +2,7 @@
 import type { SystemDevice, SystemLogOperate } from '@walnut/api-types'
 import type { Recordable } from 'easy-fns-ts'
 import { SystemPermissions } from '@walnut/contract'
+import { WalnutAdminConstDecoratorLogOperateAction } from '@walnut/contract/audit'
 import { computed, ref } from 'vue'
 import { getLogOperateDeviceAPI, getLogOperateSnapshotAPI, logOperateAPI } from '@/api/system/log'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -344,7 +345,8 @@ const [register, { onReadAndOpenUpdateForm, onApiList, onGetApiListParams, onGet
             loading: computed(() => mergeLoading.value),
             disabled: computed((): boolean => {
               const formData = onGetFormData()
-              return formData.value.actionType !== 'UPDATE'
+              // 只有 UPDATE 行有 before/after 快照（C5：动作值改 contract 常量）
+              return formData.value.actionType !== WalnutAdminConstDecoratorLogOperateAction.UPDATE
             }),
             async onClick() {
               mergeLoading.value = true

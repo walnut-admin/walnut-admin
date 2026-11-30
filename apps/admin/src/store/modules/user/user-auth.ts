@@ -3,6 +3,7 @@ import type { Ref } from 'vue'
 import type { IRequestPayload, LoginFormModel } from '@/api/request'
 import type { IStoreUser } from '@/store/types'
 import { enhancedAesGcmLocalStorage } from '@walnut/client/persistent/enhance/index'
+import { OpaqueClientError } from '@walnut/contract/identity'
 
 import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
 import { defineStore } from 'pinia'
@@ -327,7 +328,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
         if (!loginResult) {
           await opaqueLoginClientErrorAPI({
             userName,
-            clientError: 'passwordError',
+            clientError: OpaqueClientError.PASSWORD_ERROR,
           })
           return
         }
@@ -339,7 +340,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
         if (serverStaticPublicKey !== import.meta.env.VITE_SERVER_STATIC_PUBLIC_KEY) {
           await opaqueLoginClientErrorAPI({
             userName,
-            clientError: 'serverStaticKeyMismatch',
+            clientError: OpaqueClientError.SERVER_STATIC_KEY_MISMATCH,
           })
           return
         }
