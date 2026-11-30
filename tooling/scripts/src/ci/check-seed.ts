@@ -12,14 +12,21 @@
  * | 有人直接 dump 了未裁剪的 `sys_user` | 开发者本人账号被发布出去（原始导出里就有） |
  * | 引用被改坏（角色指向不存在的菜单、用户指向不存在的角色） | 登录后侧边栏/权限**空掉**，而没有任何报错 |
  * | 菜单登记了没有 controller 执行点的权限串 | 授了也不生效（死权限），管理员误以为按钮能用 |
+ * | 菜单的 component 在 admin 视图里不存在 | `resolveViewModules` 返回 undefined，路由照样注册 —— **空白页**，构建不报错 |
+ * | 菜单 name 与视图 `defineOptions({ name })` 不一致 | keep-alive 按名字匹配，该页缓存**静默失效** |
  * | 字典 seed 值与 contract 枚举漂移（新增/删除枚举值没同步字典） | 日志 / 缓存页的类型列显示裸值（`otp` / `AUTH` 而不是中文标签） |
+ * | 字典 label 缺 zh_CN / en_US 翻译，或同值重复行 | 页面显示裸 key；下拉出现两个同值选项且排序不确定 |
  * | 有人把 Extended JSON（`$oid` / `$date`）塞回来 | 真源退回「Mongo 形态 + 运行时映射」，中间层又会长出来 |
  *
  * 判据落在**数据本身 + contract 源码**（不需要数据库），所以它能进 prepush 与 CI。
  * 菜单权限 parity（C3）的唯一外部输入是 `packages/platform-any/contract/src/permissions.ts`
- * 的字面量文本（`CONTRACT_PERMISSIONS_FILE`），按源码解析而不是 import 构建产物。
- * 字典 parity（C7）同理：按 `DICT_CONTRACT_PARITY` 的「字典类型名 → contract 文件 + 常量名」
- * 解析 `KEY: '值'` 叶子，要求 seed 的 dict data 值集与 contract **全等**（缺一多一都红）。
+ * 的字面量文本（`CONTRACT_PERMISSIONS_FILE`），按源码解析而不是 import 构建产物
+ * （**先剥注释**：注释里的旧权限串不算数）。
+ * 字典 parity（C7 / C4）同理：按 `DICT_CONTRACT_PARITY` 的「字典类型名 → contract 文件 + 常量名」
+ * 解析 `KEY: '值'` 叶子，要求 seed 的 dict data 值集与 contract **全等**（缺一多一都红，
+ * 重复值单独报，受管 label 必须在 zh_CN / en_US 的 `sys_locale` 存在）。
+ * 菜单 ↔ 视图对账（C4）读 admin 构建面的同一 glob 集合（`ADMIN_VIEWS_DIR` 递归枚举）+
+ * 每个 .vue 的 `defineOptions({ name })`（见 `collectMenuViewFindings`）。
  *
  * ## 本门禁**查不到**的那一面（别把它当成已被某道闸覆盖）
  *
@@ -40,7 +47,7 @@
  * （`sys_user_role` / `sys_role_menu`）各有独立文件、没有 `id` 列。时间列是 ISO 字符串。
  */
 import type { SeedPolicy } from '../db/policy.ts'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
 import { findUnmaskedPersonal } from '../db/anonymize.ts'
@@ -48,9 +55,10 @@ import { applyPolicy, SEED_POLICY } from '../db/policy.ts'
 import { JUNCTION_TABLES, SEED_TABLES } from '../db/seed-reshape.ts'
 import { UUID_RE } from '../db/uuid5.ts'
 import { runSync } from '../lib/child-run.ts'
-import { ViolationError } from '../lib/errors.ts'
+import { PreconditionError, ViolationError } from '../lib/errors.ts'
 import { err, line, lineErr, out } from '../lib/log.ts'
 import { REPO_ROOT } from '../lib/repo-root.ts'
+import { stripComments } from './check-dynamic-imports.ts'
 
 /**
  * seed 的**输入面**：动到其中任一个，双库对拍（`pnpm db:seed:verify`）就必须手动跑一次。
@@ -197,9 +205,14 @@ export const PERMISSION_VALUE_PATTERN = /^(?:system|app|me):[\w-]+(?::[\w-]+)*$/
 /**
  * 从 contract permissions.ts 源码提取权限全集。
  * 只认单引号字面量叶子；值形态受 `PERMISSION_VALUE_PATTERN` 约束。
+ *
+ * C4（C3 review 挂账）：**先剥注释再取串**。旧实现直接对原文 `/…/g`，注释里被
+ * 注释掉的旧权限串（`// 'system:role:delete'`）会被算进全集 —— 于是 seed 里残留
+ * 死权限行也能通过 parity（「contract 有它」），而代码侧根本没有执行点。
  */
 export function parseContractPermissions(text: string): Set<string> {
-  const values = [...text.matchAll(/'([^']+)'/g)]
+  const code = stripComments(text)
+  const values = [...code.matchAll(/'([^']+)'/g)]
     .map((match) => match[1]!)
     .filter((value) => PERMISSION_VALUE_PATTERN.test(value))
 
@@ -261,6 +274,19 @@ export const DICT_CONTRACT_PARITY: ReadonlyArray<DictParitySource> = [
     dictType: 'sys_shared_status',
     contractFile: 'packages/platform-any/contract/src/dict.ts',
     contractConst: 'DictBooleanValueConst',
+  },
+  // C4（C7 review 挂账）：两张「值已一致、有真实消费点」的字典并入 parity。
+  // app_setting_type 是 `sys_setting.setting_type` 的 wire 值集（server 设置行 / admin
+  // 设置页筛选都消费）；sys_type 是 `sys_dict_data.tag_type`（Naive UI tag type 同形）。
+  {
+    dictType: 'app_setting_type',
+    contractFile: 'packages/platform-any/contract/src/setting.ts',
+    contractConst: 'WalnutAdminConstAppSettingType',
+  },
+  {
+    dictType: 'sys_type',
+    contractFile: 'packages/platform-any/contract/src/domain.ts',
+    contractConst: 'SysDictDataTagTypeConst',
   },
 ]
 
@@ -341,12 +367,16 @@ interface Row extends Record<string, unknown> {}
  *
  * `contractPermissions` / `contractDictValues` 缺省用真实仓库的 contract 值集：夹具根目录是
  * 临时目录、不含 `packages/`，判据的来源必须是「仓库当前真正的契约」。
+ *
+ * `adminViewModules` 缺省从 `repoRoot` 的 admin 源码读（夹具根目录没有 admin 源码时返回
+ * `null`，菜单↔视图对账跳过 —— 真实门禁路径由 `main` 断言目录存在，不会静默跳过）。
  */
 export function collectFindings(
   repoRoot: string,
   seedDir = 'apps/server/db/seed',
   contractPermissions: ReadonlySet<string> = loadContractPermissions(),
   contractDictValues: ReadonlyMap<string, ReadonlySet<string>> = loadContractDictValues(),
+  adminViewModules: readonly IAdminViewModule[] | null = readAdminViewModules(repoRoot),
 ): SeedFinding[] {
   const dir = join(repoRoot, seedDir)
   const findings: SeedFinding[] = []
@@ -453,10 +483,13 @@ export function collectFindings(
   findings.push(...referentialFindings(loaded, seedDir))
   findings.push(...appSettingFindings(loaded.get('app_setting'), seedDir))
   findings.push(...menuPermissionFindings(loaded.get('sys_menu'), contractPermissions, seedDir))
+  findings.push(...collectMenuViewFindings(loaded.get('sys_menu'), adminViewModules, seedDir))
   findings.push(
     ...dictParityFindings(
       loaded.get('sys_dict_type'),
       loaded.get('sys_dict_data'),
+      loaded.get('sys_lang'),
+      loaded.get('sys_locale'),
       contractDictValues,
       seedDir,
     ),
@@ -465,11 +498,19 @@ export function collectFindings(
 }
 
 /**
- * 字典值集 parity（C7）：受管字典的 `sys_dict_data.value` 集合必须与 contract 值集**全等**。
+ * 字典值集 parity（C7 / C4 增强）：受管字典的 `sys_dict_data.value` 集合必须与 contract
+ * 值集**全等**，且每组值集显式按**排序数组**比较。
  *
  * 为什么是两个方向都要查：
  * - seed 少值 → server 落库的新值在字典里查不到标签，日志 / 缓存页显示裸串（静默、只影响展示）；
  * - seed 多值 → 死行永远匹配不到新数据，还会在筛选下拉里出现（让人误以为该值仍在用）。
+ *
+ * C4 增强（C7 review 挂账）：
+ * - **显式报重复值**：旧实现把 seed 值塞进 `Set`，同类型同值两行会静默去重 —— 下拉里出现
+ *   两个同值选项 / 排序不确定，而 parity 照样绿。现在先按数组统计重复再比较排序后的值集。
+ * - **label 必须已翻译**：受管字典行是展示副本，`label` 是 i18n key，必须在 zh_CN 与
+ *   en_US 的 `sys_locale` 里都存在 —— 缺一个语言就是裸 key 显示在页面上（C7 新增的
+ *   8 个 label 键当时就是靠人工补的，没有机械判据）。
  *
  * 受管字典的类型行必须存在：只删字典类型会让整张表从核对里消失（空集 vs 空集恒通过），
  * 所以缺类型行本身也判红。缺失集合文件不在这里重复报（`REQUIRED_COLLECTIONS` 已覆盖）。
@@ -477,6 +518,8 @@ export function collectFindings(
 function dictParityFindings(
   typeRows: Row[] | undefined,
   dataRows: Row[] | undefined,
+  langRows: Row[] | undefined,
+  localeRows: Row[] | undefined,
   contractValues: ReadonlyMap<string, ReadonlySet<string>>,
   seedDir: string,
 ): SeedFinding[] {
@@ -484,6 +527,31 @@ function dictParityFindings(
 
   const findings: SeedFinding[] = []
   const typeIdByName = new Map(typeRows.map((row) => [String(row.type), String(row.id)]))
+
+  // label 必须在两种语言的 sys_locale 里都存在（缺 lang 行 / 缺 locale 行都判红）
+  const langIdByCode = new Map((langRows ?? []).map((row) => [String(row.lang), String(row.id)]))
+  const localeKeysByLang = new Map<string, Set<string>>()
+  for (const row of localeRows ?? []) {
+    const langId = String(row.lang_id)
+    const keys = localeKeysByLang.get(langId) ?? new Set<string>()
+    keys.add(String(row.key))
+    localeKeysByLang.set(langId, keys)
+  }
+
+  const TRANSLATED_LANGS = ['zh_CN', 'en_US'] as const
+  // 受管字典行有翻译核对面 ⇒ 两种语言的语言行必须存在（缺了就无法核对；不重复报
+  // 「缺 sys_lang.json 文件」，那是 REQUIRED_COLLECTIONS 的职责）
+  if (langRows !== undefined) {
+    for (const lang of TRANSLATED_LANGS) {
+      if (!langIdByCode.has(lang))
+        findings.push({
+          file: `${seedDir}/sys_lang.json`,
+          detail:
+            `缺少语言 ${lang} 的 sys_lang 行 —— 受管字典 label 的翻译完整性无法核对` +
+            '（缺翻译会以裸 key 显示在页面上）',
+        })
+    }
+  }
 
   for (const [dictType, expected] of contractValues) {
     const typeId = typeIdByName.get(dictType)
@@ -497,28 +565,211 @@ function dictParityFindings(
       continue
     }
 
-    const actual = new Set(
-      dataRows.filter((row) => String(row.type_id) === typeId).map((row) => String(row.value)),
-    )
+    const rows = dataRows.filter((row) => String(row.type_id) === typeId)
+    const actualValues = rows.map((row) => String(row.value))
+    const uniqueActual = new Set(actualValues)
 
-    for (const value of expected) {
-      if (!actual.has(value))
+    // 重复值：同类型同值多行（旧实现 Set 去重后会静默通过）
+    const duplicated = [
+      ...new Set(actualValues.filter((value, index) => actualValues.indexOf(value) !== index)),
+    ]
+    for (const value of duplicated.sort())
+      findings.push({
+        file: `${seedDir}/sys_dict_data.json`,
+        detail:
+          `字典 ${dictType} 的值 \`${value}\` 重复出现（同一 type_id + value 多行）—— ` +
+          '下拉会出现两个同值选项且排序不确定；删到只剩一行',
+      })
+
+    const actualSorted = [...uniqueActual].sort()
+    const expectedSorted = [...expected].sort()
+
+    for (const value of expectedSorted) {
+      if (!uniqueActual.has(value))
         findings.push({
           file: `${seedDir}/sys_dict_data.json`,
           detail:
             `字典 ${dictType} 缺少值 \`${value}\`（contract 有、seed 没有）—— ` +
-            '该值落库后日志 / 缓存页会显示裸串，从 contract 同步一行 dict data',
+            `该值落库后日志 / 缓存页会显示裸串；contract 值集 = [${expectedSorted.join(', ')}]，` +
+            `seed 值集 = [${actualSorted.join(', ')}]`,
         })
     }
 
-    for (const value of actual) {
+    for (const value of actualSorted) {
       if (!expected.has(value))
         findings.push({
           file: `${seedDir}/sys_dict_data.json`,
           detail:
             `字典 ${dictType} 含 contract 之外的值 \`${value}\`（死行：没有代码会写入这个值）` +
-            '—— 从 seed 删除该行，或先把它登记进 contract 的枚举',
+            `—— contract 值集 = [${expectedSorted.join(', ')}]，seed 值集 = [${actualSorted.join(', ')}]`,
         })
+    }
+
+    // 受管字典行 label 必须在 zh_CN / en_US 的 sys_locale 存在（缺翻译判红）
+    for (const row of rows) {
+      const value = String(row.value)
+      const label = row.label
+
+      if (typeof label !== 'string' || label === '') {
+        findings.push({
+          file: `${seedDir}/sys_dict_data.json`,
+          detail: `字典 ${dictType} 的值 \`${value}\` 的 label 必须是非空 i18n key（收到 ${typeof label}）`,
+        })
+        continue
+      }
+
+      for (const lang of TRANSLATED_LANGS) {
+        const langId = langIdByCode.get(lang)
+        if (langId === undefined) continue
+
+        if (!(localeKeysByLang.get(langId)?.has(label) ?? false))
+          findings.push({
+            file: `${seedDir}/sys_locale.json`,
+            detail:
+              `字典 ${dictType} 的值 \`${value}\` 的 label \`${label}\` 在 ${lang} 的 sys_locale 里不存在` +
+              '—— 页面会显示裸 key，补一行翻译（两个语言都要）',
+          })
+      }
+    }
+  }
+
+  return findings
+}
+
+// ─── 菜单 ↔ admin 视图对账（C4 / G4）────────────────────────────────────────────
+
+/**
+ * admin 视图根目录。**glob 集合的真源是 admin 构建面**
+ * （`src/router/utils/route.ts` 的 `import.meta.glob`，以 `../../views` 为根递归匹配
+ * 全部 `.vue`），这里按文件系统递归枚举同一集合（判定规则完全相同：
+ * `views/<component>.vue` 是 component 的归属文件）。
+ */
+export const ADMIN_VIEWS_DIR = 'apps/admin/src/views'
+
+/** 一个 admin 视图组件：component 标识（相对 views 的路径去掉 .vue）+ defineOptions name */
+export interface IAdminViewModule {
+  component: string
+  name: string | null
+  file: string
+}
+
+function listVueFiles(dir: string, prefix = ''): string[] {
+  const found: string[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`
+    if (entry.isDirectory()) found.push(...listVueFiles(join(dir, entry.name), rel))
+    else if (entry.isFile() && entry.name.endsWith('.vue')) found.push(rel)
+  }
+  return found
+}
+
+/**
+ * 读 admin 视图组件清单（component → defineOptions name）。
+ *
+ * 目录不存在返回 `null`：本函数同时被单元测试的临时仓库根复用（夹具里没有 admin 源码）。
+ * **真实门禁路径（`main`）会先断言目录存在**，所以「admin 目录被删/搬走」不会静默跳过。
+ */
+export function readAdminViewModules(repoRoot = REPO_ROOT): IAdminViewModule[] | null {
+  const viewsRoot = join(repoRoot, ADMIN_VIEWS_DIR)
+  if (!existsSync(viewsRoot)) return null
+
+  return listVueFiles(viewsRoot)
+    .map((file) => {
+      const text = readFileSync(join(viewsRoot, file), 'utf8')
+      // 组件名只认 `defineOptions({ … name: 'X' … })` 的顶层写法（仓内视图的约定；
+      // 无名的都是非菜单组件，不参与本对账）
+      const options = /defineOptions\s*\(\s*\{([\s\S]*?)\}\s*\)/.exec(text)?.[1] ?? ''
+      const name = /\bname\s*:\s*['"]([^'"]+)['"]/.exec(options)?.[1] ?? null
+
+      return {
+        component: file.replace(/\.vue$/, ''),
+        name,
+        file: `${ADMIN_VIEWS_DIR}/${file}`,
+      }
+    })
+    .sort((left, right) => left.component.localeCompare(right.component))
+}
+
+/**
+ * seed 菜单 ↔ admin 视图对账（C4 实测结论见文件头）：
+ *
+ * `resolveViewModules(node.component)` 在 glob 集合里匹配不到时返回 `undefined`，
+ * `buildRoutes` 仍然把这条记录注册进 vue-router（组件缺失 / 子路由缺失）—— 访问该菜单
+ * 是**空白页**，构建与类型检查都不报错。名字侧同理：keep-alive 的 `include` 用的是
+ * 菜单 name，而组件缓存按 `defineOptions({ name })` 匹配，两者不一致时缓存静默失效
+ * （tab 切回来重新渲染，没有任何报错）。
+ *
+ * 判据（只查 `type = 'menu'` 且 `ternal = 'none'` 的行：catalog 由父级组件兜底，
+ * external / internal 由 `resolveIFrameComponent` 兜底，都不需要视图文件）：
+ * 1. `component` 必须命中 glob 集合；
+ * 2. 目标组件必须有 `defineOptions({ name })`，且与菜单 `name` 相同。
+ */
+export function collectMenuViewFindings(
+  menuRows: Row[] | undefined,
+  viewModules: readonly IAdminViewModule[] | null,
+  seedDir: string,
+): SeedFinding[] {
+  if (menuRows === undefined || viewModules === null) return []
+
+  const findings: SeedFinding[] = []
+  const byComponent = new Map(viewModules.map((module) => [module.component, module]))
+
+  for (const [index, row] of menuRows.entries()) {
+    if (row.type !== 'menu') continue
+    if (String(row.ternal ?? 'none') !== 'none') continue
+
+    const where = `第 ${index} 行（${String(row.name ?? row.title ?? row.id)}）`
+    const name = row.name
+    const component = row.component
+
+    if (typeof name !== 'string' || name === '') {
+      findings.push({
+        file: `${seedDir}/sys_menu.json`,
+        detail: `${where} 是 menu 行，但 name 不是非空字符串（路由名 / keep-alive 依赖它）`,
+      })
+      continue
+    }
+
+    if (typeof component !== 'string' || component === '') {
+      findings.push({
+        file: `${seedDir}/sys_menu.json`,
+        detail:
+          `${where} 是 ternal=none 的 menu 行，但 component 为空 —— ` +
+          'buildRoutes 会拿到 undefined 组件并照样注册（空白页）',
+      })
+      continue
+    }
+
+    const module = byComponent.get(component)
+    if (module === undefined) {
+      findings.push({
+        file: `${seedDir}/sys_menu.json`,
+        detail:
+          `${where} 的 component \`${component}\` 在 ${ADMIN_VIEWS_DIR} 下找不到对应 .vue` +
+          `（import.meta.glob 集合里没有它）—— resolveViewModules 返回 undefined，` +
+          '菜单访问是空白页且构建不报错',
+      })
+      continue
+    }
+
+    if (module.name === null) {
+      findings.push({
+        file: module.file,
+        detail:
+          `菜单 ${name} 对应的视图没有 defineOptions({ name }) —— keep-alive 按组件名匹配，` +
+          '缓存会静默失效；补上 name 并与 seed 菜单 name 对齐',
+      })
+      continue
+    }
+
+    if (module.name !== name) {
+      findings.push({
+        file: module.file,
+        detail:
+          `视图的 defineOptions name \`${module.name}\` 与 seed 菜单 name \`${name}\` 不一致` +
+          '（keep-alive include 用的是菜单 name，组件名不一致时该页缓存静默失效）—— ' +
+          '两边对齐到同一个名字',
+      })
     }
   }
 
@@ -769,6 +1020,13 @@ function referentialFindings(
 
 export function main(): void {
   const repoRoot = process.cwd()
+  // admin 视图是菜单对账的另一半真源：目录不在 ⇒ 该判据会静默跳过，所以拒绝当绿灯
+  if (!existsSync(join(repoRoot, ADMIN_VIEWS_DIR)))
+    throw new PreconditionError(
+      `${ADMIN_VIEWS_DIR} 不存在 —— 菜单 ↔ 视图对账（component ∈ glob / name ↔ defineOptions）` +
+        '无法执行；这不是「没有问题」，先确认 admin 源码树完整',
+    )
+
   const files = readdirSync(join(repoRoot, 'apps/server/db/seed')).filter((f) =>
     f.endsWith('.json'),
   )
@@ -780,7 +1038,7 @@ export function main(): void {
   if (findings.length === 0) {
     line(
       'ok',
-      '数据集形态正确：必需表齐全、无凭据形状、无 Extended JSON 残留、体积在预算内、引用完整、裁剪已生效、菜单权限 ⊆ contract 全集、受管字典值集 ⇔ contract 全等',
+      '数据集形态正确：必需表齐全、无凭据形状、无 Extended JSON 残留、体积在预算内、引用完整、裁剪已生效、菜单权限 ⊆ contract 全集、受管字典值集 ⇔ contract 全等（label 双语齐全、无重复值）、菜单 component ∈ admin 视图集合且 name 与 defineOptions 一致',
     )
     // best effort：只在「seed 输入面真的变了」时提醒一句（口径见文件头）。
     // 拿不到 diff、git 不在、路径形态变了 —— 一律安静跳过，**绝不判红**。

@@ -7,13 +7,15 @@
  *
  * 夹具用**行形态**（`{ id, … }` + junction 独立文件）—— 那正是现在的真源形态。
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import {
+  ADMIN_VIEWS_DIR,
   collectFindings,
+  collectMenuViewFindings,
   CONTRACT_PERMISSIONS_FILE,
   DICT_CONTRACT_PARITY,
   FORBIDDEN_COLLECTIONS,
@@ -21,6 +23,7 @@ import {
   loadContractPermissions,
   parseContractConstValues,
   parseContractPermissions,
+  readAdminViewModules,
   REQUIRED_COLLECTIONS,
   REQUIRED_JUNCTION_COLLECTIONS,
   seedInputsTouched,
@@ -32,6 +35,7 @@ const ROLE_ID = 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6'
 const MENU_ID = '001b1262-ac50-5fbf-8bf0-cca2a87c8353'
 const USER_ID = '404d0cbd-1328-58e5-a5a7-e9f5de7c0895'
 const LANG_ID = '0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c'
+const EN_LANG_ID = '0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1d'
 const GHOST_ID = '55555555-5555-5555-8555-555555555555'
 
 const roots: string[] = []
@@ -60,6 +64,32 @@ function row(id: string, extra: Record<string, unknown> = {}): Record<string, un
   return { id, created_at: TS, updated_at: TS, ...extra }
 }
 
+/** 往临时仓库根写一个 admin 视图（component 相对 views；name = null 时不写 defineOptions） */
+function writeView(root: string, component: string, name: string | null): void {
+  const file = join(root, ADMIN_VIEWS_DIR, `${component}.vue`)
+  mkdirSync(dirname(file), { recursive: true })
+  const body =
+    name === null ? 'const notANamedComponent = true\n' : `defineOptions({ name: '${name}' })\n`
+  writeFileSync(file, `<script setup lang="ts">\n${body}</script>\n`)
+}
+
+/** 一棵「只有一个 menu 行」的合法数据集（菜单↔视图对账用） */
+function menuCollections(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const collections = validCollections()
+  collections.sys_menu = [
+    row(MENU_ID, {
+      pid: null,
+      type: 'menu',
+      ternal: 'none',
+      name: 'Role',
+      component: 'system/role/index',
+      title: '角色',
+      ...extra,
+    }),
+  ]
+  return collections
+}
+
 /** 受管字典的固定 type_id（夹具用；真实 id 在任何合法 uuid 下等价） */
 const DICT_TYPE_IDS: Record<string, string> = {
   sys_auth_type: '00000000-0000-5000-8000-000000000001',
@@ -67,12 +97,14 @@ const DICT_TYPE_IDS: Record<string, string> = {
   sys_operate_type: '00000000-0000-5000-8000-000000000003',
   app_cache_type: '00000000-0000-5000-8000-000000000004',
   sys_shared_status: '00000000-0000-5000-8000-000000000005',
+  app_setting_type: '00000000-0000-5000-8000-000000000006',
+  sys_type: '00000000-0000-5000-8000-000000000007',
 }
 
 /**
  * 受管字典的最小合法数据：类型行 + 与 contract **全等**的 data 值集。
  *
- * 值来自真实 contract（C7 的 parity 来源就是它）—— 夹具不手抄第二份值集，
+ * 值来自真实 contract（C7 / C4 的 parity 来源就是它）—— 夹具不手抄第二份值集，
  * 否则 contract 一改，夹具会以「测试先红」的形式误导人。反例测试再按需删/加。
  */
 function dictCollections(): { sys_dict_type: unknown[]; sys_dict_data: unknown[] } {
@@ -101,6 +133,28 @@ function dictCollections(): { sys_dict_type: unknown[]; sys_dict_data: unknown[]
   return { sys_dict_type, sys_dict_data }
 }
 
+/** 受管字典 label 的双语翻译行（zh_CN + en_US 各一份；label 从夹具的 dict data 推） */
+function dictLocaleRows(data: unknown[]): unknown[] {
+  const labels = [
+    ...new Set((data as Array<Record<string, unknown>>).map((row) => String(row.label))),
+  ]
+  const rows: unknown[] = []
+
+  for (const langId of [LANG_ID, EN_LANG_ID]) {
+    for (const label of labels) {
+      rows.push(
+        row(`00000000-0000-5000-8001-${String(rows.length + 1).padStart(12, '0')}`, {
+          lang_id: langId,
+          key: label,
+          value: `t:${label}`,
+        }),
+      )
+    }
+  }
+
+  return rows
+}
+
 /** 一份"最小合法"的行形态数据集：满足必需表、引用自洽、已裁剪、受管字典值与 contract 全等 */
 function validCollections(): Record<string, unknown> {
   const dict = dictCollections()
@@ -122,13 +176,18 @@ function validCollections(): Record<string, unknown> {
     ],
     sys_dict_data: dict.sys_dict_data,
     sys_dict_type: dict.sys_dict_type,
-    sys_lang: [row(LANG_ID, { lang: 'zh_CN', sort_order: 2, status: true })],
+    sys_lang: [
+      row(LANG_ID, { lang: 'zh_CN', sort_order: 2, status: true }),
+      row(EN_LANG_ID, { lang: 'en_US', sort_order: 1, status: true }),
+    ],
     sys_locale: [
       row('33333333-3333-5333-8333-333333333333', {
         lang_id: LANG_ID,
         key: 'app.base.yes',
-        value: 'Yes',
+        value: '是',
       }),
+      // 受管字典的 label 必须在两种语言里都有翻译（C4 增强）
+      ...dictLocaleRows(dict.sys_dict_data),
     ],
     // 顶层菜单的 pid 是 null（真实数据就是这么表达的）
     sys_menu: [row(MENU_ID, { pid: null, type: 'catalog', title: '首页' })],
@@ -360,6 +419,35 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     )
   })
 
+  it('菜单权限 parity：contract 注释里的权限串不算数（先剥注释再取串，C4）', () => {
+    const contract = [
+      "// 已下线：'system:ghost:list' 不应被算进全集",
+      "/* 'system:ghost:delete' 同理 */",
+      'export const SystemPermissions = {',
+      "  USER: { LIST: 'system:user:list' },",
+      '} as const',
+    ].join('\n')
+
+    const allowed = parseContractPermissions(contract)
+    expect(allowed.has('system:user:list')).toBe(true)
+    expect(allowed.has('system:ghost:list')).toBe(false)
+    expect(allowed.has('system:ghost:delete')).toBe(false)
+  })
+
+  it('菜单权限 parity：permission 不是字符串 → 报红（而不是被 String() 洗成合法串）', () => {
+    const collections = validCollections()
+    collections.sys_menu = [
+      row(MENU_ID, { pid: null, type: 'element', title: '坏行', permission: 123 }),
+    ]
+    expect(details(makeRepo(collections))).toContain('permission 必须是字符串或 null')
+  })
+
+  it('菜单权限 parity：contract 文件缺失时 loadContractPermissions 必须抛错', () => {
+    const root = makeRepo(validCollections())
+    expect(existsSync(join(root, CONTRACT_PERMISSIONS_FILE))).toBe(false)
+    expect(() => loadContractPermissions(root)).toThrow()
+  })
+
   it('菜单权限 parity：真实 contract 源码可解析且包含跨域权限值', () => {
     const allowed = loadContractPermissions(REPO_ROOT)
     expect(allowed.size).toBeGreaterThan(100)
@@ -402,6 +490,51 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
       collections.sys_dict_type as Array<Record<string, unknown>>
     ).filter((item) => item.type !== 'app_cache_type')
     expect(details(makeRepo(collections))).toContain('缺少受管字典类型 app_cache_type')
+  })
+
+  it('字典 parity：同类型同值重复行 → 显式报重复（旧实现 Set 去重后静默通过，C4）', () => {
+    const collections = validCollections()
+    collections.sys_dict_data = [
+      ...(collections.sys_dict_data as Array<Record<string, unknown>>),
+      row('00000000-0000-5000-8000-00000000dup0', {
+        type_id: DICT_TYPE_IDS.sys_auth_type,
+        label: 'dict.sys_auth_type.otp',
+        value: 'otp',
+        sort_order: 99,
+        status: true,
+        tag_type: 'info',
+        description: null,
+      }),
+    ]
+    expect(details(makeRepo(collections))).toContain('字典 sys_auth_type 的值 `otp` 重复出现')
+  })
+
+  it('字典 parity：受管字典 label 缺 en_US 翻译 → 报红（C4）', () => {
+    const collections = validCollections()
+    collections.sys_locale = (collections.sys_locale as Array<Record<string, unknown>>).filter(
+      (item) => !(item.lang_id === EN_LANG_ID && item.key === 'dict.sys_auth_type.otp'),
+    )
+    expect(details(makeRepo(collections))).toContain(
+      '字典 sys_auth_type 的值 `otp` 的 label `dict.sys_auth_type.otp` 在 en_US 的 sys_locale 里不存在',
+    )
+  })
+
+  it('字典 parity：缺 en_US 语言行 → 报红（翻译完整性无法核对）', () => {
+    const collections = validCollections()
+    collections.sys_lang = [row(LANG_ID, { lang: 'zh_CN', sort_order: 2, status: true })]
+    expect(details(makeRepo(collections))).toContain('缺少语言 en_US 的 sys_lang 行')
+  })
+
+  it('字典 parity：app_setting_type / sys_type 已纳入（C4，contract 值集现成）', () => {
+    const values = loadContractDictValues(REPO_ROOT)
+    expect([...values.get('app_setting_type')!].sort()).toEqual(['auth', 'functional', 'global'])
+    expect([...values.get('sys_type')!].sort()).toEqual([
+      'error',
+      'info',
+      'primary',
+      'success',
+      'warning',
+    ])
   })
 
   it('字典 parity：contract 常量块缺失或解析为空都必须抛错（不能静默变空集）', () => {
@@ -484,6 +617,76 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     )
     const root = makeRepo({ ...validCollections(), sys_locale: big })
     expect(details(root)).toContain('超过预算')
+  })
+})
+
+/**
+ * 菜单 ↔ admin 视图对账（C4 / G4）。
+ *
+ * 实测背景（2026-12-01）：`resolveViewModules` 在 glob 集合里匹配不到 component 时返回
+ * `undefined`，`buildRoutes` 仍然把记录注册进 vue-router —— 菜单访问是空白页，构建与
+ * 类型检查都不报错。name 侧：keep-alive 的 include 用菜单 name、组件缓存按
+ * `defineOptions({ name })` 匹配，不一致时缓存静默失效。
+ */
+describe('菜单 ↔ admin 视图对账（C4 / G4）', () => {
+  it('真实仓库：admin 视图集合可读且规模合理（门禁面不是空的）', () => {
+    const modules = readAdminViewModules(REPO_ROOT)
+    expect(modules, 'admin 视图目录必须存在（main() 有前置断言）').not.toBeNull()
+    expect(modules!.length, '读到的 .vue 数').toBeGreaterThan(100)
+    expect(modules!.some((module) => module.component === 'system/role/index')).toBe(true)
+  })
+
+  it('真实仓库：seed 的每个 menu 行都能命中视图且 name 与 defineOptions 一致', () => {
+    // 反例在这里手工构造（临时仓库根）；真实数据由「本仓当前干净」整体兜住，
+    // 这里显式钉住真实输入的可解析性（防止 readAdminViewModules 演变成静默空集）
+    const modules = readAdminViewModules(REPO_ROOT)!
+    const menuRows = JSON.parse(
+      readFileSync(join(REPO_ROOT, SEED_DIR, 'sys_menu.json'), 'utf8'),
+    ) as Array<Record<string, unknown>>
+    const findings = collectMenuViewFindings(menuRows, modules, SEED_DIR)
+    expect(findings).toEqual([])
+  })
+
+  it('反例：component 不在 glob 集合 → 报红（空白页且构建不报错）', () => {
+    const root = makeRepo(menuCollections({ component: 'system/role/not-exists' }))
+    writeView(root, 'system/role/index', 'Role')
+
+    expect(details(root)).toContain('在 apps/admin/src/views 下找不到对应 .vue')
+  })
+
+  it('反例：视图 defineOptions name 与 seed 菜单 name 不一致 → 报红（keep-alive 静默失效）', () => {
+    const root = makeRepo(menuCollections())
+    writeView(root, 'system/role/index', 'RoleTypo')
+
+    expect(details(root)).toContain('与 seed 菜单 name `Role` 不一致')
+  })
+
+  it('反例：视图缺 defineOptions({ name }) → 报红', () => {
+    const root = makeRepo(menuCollections())
+    writeView(root, 'system/role/index', null)
+
+    expect(details(root)).toContain('没有 defineOptions({ name })')
+  })
+
+  it('反例：ternal=none 的 menu 行 component 为空 → 报红（会拿到 undefined 组件）', () => {
+    const root = makeRepo(menuCollections({ component: '' }))
+    writeView(root, 'system/role/index', 'Role')
+
+    expect(details(root)).toContain('但 component 为空')
+  })
+
+  it('正对照：component 命中 + name 一致 → 零问题', () => {
+    const root = makeRepo(menuCollections())
+    writeView(root, 'system/role/index', 'Role')
+
+    expect(collectFindings(root)).toEqual([])
+  })
+
+  it('夹具根无 admin 源码时跳过（临时目录），真实门禁由 main() 的前置断言兜住', () => {
+    const root = makeRepo(menuCollections())
+    expect(readAdminViewModules(root)).toBeNull()
+    // 没有视图目录 → 对账面不可用 → collectFindings 不误报（真实路径不会走到这里）
+    expect(details(root)).not.toContain('找不到对应 .vue')
   })
 })
 
