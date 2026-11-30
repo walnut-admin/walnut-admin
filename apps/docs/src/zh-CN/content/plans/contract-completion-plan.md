@@ -58,7 +58,7 @@
 | C1  | 请求类型生成化（G1）                       | —                  | 否（实际零 diff：删的是从未被扫描的死 DTO） | ✅（`91021031` api-types / `34f0c608` admin / `7556bb29` server）                                                                              |
 | C2  | Safe shim 源头修复（G2，方案 A + 补 id）   | —                  | 是                                          | ✅（`b0b9bd66` server / `23544c66` api-types / `342c5c68` admin）                                                                              |
 | C3  | 权限码上收 + 双 parity 门禁（G3）          | —                  | 否                                          | ✅（`a2ba22f4` contract / `7026a584` server / `4a1e98a9` parity / `64e022d1` admin / `4eacfd6b` e2e / `9b661c5f` seed / `7ed3d2a6` seed gate） |
-| C4  | drift 盲区 + spec 覆盖率 + 菜单对账（G4）  | 建议 C3 后         | 否                                          | ☐                                                                                                                                              |
+| C4  | drift 盲区 + spec 覆盖率 + 菜单对账（G4）  | 建议 C3 后         | 否                                          | ✅（`7633bd84` route parity / `69338a06` ErrorMap+i18n / `e30b7ec8` 盲区记录 / `ef9caf3c` seed 门禁 / `652c9113` 菜单名对齐）                  |
 | C5  | wire 枚举上收 + 可迁档小枚举（G5）         | —                  | 否（值集不变，只换真源）                    | ✅（`84f7966d` contract / `f5b461d9` server / `bccf2b6f` api-types / `3a28af17` admin）                                                        |
 | C6  | 校验常量 + field 装饰器 swagger 同步（G6） | 建议 C5 后         | 是                                          | ✅（`5464d608` contract / `d27904e5` server / `1761f012` admin）                                                                               |
 | C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                          | ✅（`3e072a99` contract / `9d6e67b5` server / `543f920d` admin / `0e001cb8` tooling）                                                          |
@@ -205,6 +205,17 @@
 8. （C8 review 挂账转正，门禁加固）route parity 的 pattern 匹配补「模板段逐段同名」断言（contract `:id` vs 路由 `:idd` 当前不红——占位名失配会让运行期 URL 残留 `:param` 静默 404）+ 篡改自测；e2e `server-consts.ts` 增加源码解析机械 parity（仿 check-seed 手法，server 改键名不再只靠全量 e2e 兜底）。
 
 **验收**：route parity spec 头注释盲区清单清零或逐条带理由；覆盖率 spec 绿；菜单对账门禁（若实测确需）落地并绿；ErrorMap 全覆盖门禁与 i18n parity 门禁绿。
+
+**验收（已执行，2026-12-01）**：prepush 30/30 段全绿；`openapi.json` 零 diff（本批不碰 server 装饰器 / DTO，prepush 的 openapi 段与 `git diff --stat` 双重确认）。
+
+1. **route parity 补面**：扫描器抽到 `apps/server/apps/api/test/architecture/route-scan.ts`（route parity 与覆盖率 spec 共用同一份解析结果）。复合装饰器按「`const { … } = WalnutCrudDecorators({…})` 解构绑定 + 调用点实参」展开：工厂绑定的 Read/Update/Delete/DeleteMany 第一参是 field，直接 import 原装饰器（logger 的 list）走 options, field 两参；verb / path 与 `libs/crud/src/*.ts` 逐条锚定（`Post('list')` / `Get(\`:${field}\`)`…），工厂形态一变即红；缺省 field 从`config.ts`与 read/update 的`= 'id'` 解析，不抄第二份。实扫 47 个 controller / 198 条路由 / 19 个 CRUD controller 展开 74 条；头注释原「复合装饰器盲区」主体清零，剩余边界（多行 / 数组路径 / import 别名与非解构形态）如实保留且后者直接 fail 而非静默漏。
+2. **覆盖率 spec**：`openapi-route-coverage.drift.spec.ts` 断言扫描出的每条路由（含 CRUD 展开）都在 `openapi.json` 的 `paths` 里，`{id}` ↔ `:id` 归一后比较；当前 176 条去重路径与 openapi paths 数（176）相等。差集自测从 paths 里删一条真实路由必须报缺。
+3. **占位名一致性（C8 review P2-1）**：`matchesRoutePattern` 在两侧都是模板段时要求逐段同名（`:id` vs `:idd` 必须红，`:id(\\d+)` 的正则体仍只当通配）。篡改自测只改路由一侧（`:id/` → `:idd/`）：断言 a) 的前缀兜底仍然绿，唯一报错是「段形相同但占位名不一致」——证明新判据是自己的牙，不是被覆盖断言顺带兜住。
+4. **菜单对账（实测结论与形态选择）**：实测 `resolveViewModules` 在 glob 集合里匹配不到时返回 `undefined`，`buildRoutes` 不判空、把记录照样注册进 vue-router（memory history 下 `resolve` 仍能命中、`getRoutes` 也能列出）——访问是空白页，构建 / 类型检查零报错；name 侧 keep-alive 的 `include` 用菜单 name、组件缓存按 `defineOptions({ name })` 匹配，不一致时缓存静默失效。门禁**落在既有 `check-seed.ts`**（prepush 的 seed 段自动生效，不新增 bin / 命令表 / prepush 条目）而不是新脚本或 e2e 断言：判据只需要读两个仓内文件（`apps/server/db/seed/sys_menu.json` + `apps/admin/src/views/**`），e2e 要起全栈且覆盖不到构建期；`main()` 前置断言 views 目录存在（夹具根目录无 admin 源码时由测试显式跳过，不会静默关闸）。真实数据命中 1 处既有漂移：seed 菜单 `UseTableDemo` ↔ 组件 `defineOptions name: 'UseTable'`（e2e 的 routeName 也是前者）——按「路由名不动」对齐组件名（`652c9113`）。
+5. **ErrorMap**（C0 挂账）：补 `40402 → WalnutAdminExceptionRouteNotFound`；新增 `error-map.drift.spec.ts`（enum 除 20000 与 ErrorMap 键集**双向**全等，两条篡改自测：删 40402 / 插入 enum 外 50999）；`error.api-spec.ts` 的手抄清单同步补齐 C0 的 9 码 + 40402（56 码），集成冒烟（真实 HTTP + PG/Redis）逐码通过。
+6. **i18n parity**（C0 挂账）：`i18n-generated.drift.spec.ts` 解析 `i18n.generated.d.ts`（递归下降，只认 `"key": string` / 嵌套对象）并与 zh_CN / en_US 全部 namespace 的 JSON 叶子键集双向全等（段数组序列化，`{"a.b": …}` 与 `{"a":{"b":…}}` 不混同）；篡改自测覆盖「生成物缺键」「JSON 多键」。
+7. **check-seed 加固**（C3 / C7 挂账）：contract 权限解析先剥注释（`stripComments` 与 dynamic-imports 门禁同一实现）；补注释串 / `permission` 非字符串 / contract 文件缺失三条用例。字典 parity：值集改排序数组并显式报重复值、受管 label 必须在 zh_CN / en_US `sys_locale` 存在（缺语言行也红）、`app_setting_type` / `sys_type` 纳入（`gbt_sex` 的字符串 ↔ 数值映射仍待拍板，缓纳）；perms parity 头注释补 import 别名盲区（`e30b7ec8`）。用例 33 → 48。
+8. **遗留**：oasdiff 接线（拍板项）未动；plan 第 8 条的后半「e2e `server-consts.ts` 源码解析 parity」不在本批 7 项内，仍挂账 —— 本批只落了该条前半（占位名断言）。
 
 ### C5 wire 枚举上收 + 可迁档小枚举（G5）
 
