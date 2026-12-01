@@ -7,7 +7,7 @@
 
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import {
   APPROVED_BREAKINGS_FILE,
@@ -16,6 +16,7 @@ import {
   isCi,
   oasdiffArgs,
   parseTally,
+  resolveDockerImage,
 } from '../contract-diff.ts'
 
 const files = {
@@ -58,6 +59,27 @@ describe('oasdiffArgs —— 两条获取通道', () => {
     for (const kind of ['binary', 'docker'] as const) {
       expect(oasdiffArgs(kind, files)).toContain('--fail-on')
     }
+  })
+})
+
+describe('resolveDockerImage —— OASDIFF_DOCKER_IMAGE 覆盖（不是注释里的空承诺）', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('未设置 / 空串 / 纯空白都落到默认镜像', () => {
+    expect(resolveDockerImage({})).toBe(DEFAULT_OASDIFF_DOCKER_IMAGE)
+    expect(resolveDockerImage({ OASDIFF_DOCKER_IMAGE: '' })).toBe(DEFAULT_OASDIFF_DOCKER_IMAGE)
+    expect(resolveDockerImage({ OASDIFF_DOCKER_IMAGE: '   ' })).toBe(DEFAULT_OASDIFF_DOCKER_IMAGE)
+  })
+
+  it('覆盖值去首尾空白后生效（钉版本 tag / 换镜像源）', () => {
+    expect(resolveDockerImage({ OASDIFF_DOCKER_IMAGE: ' tufin/oasdiff:v1.41.0 ' })).toBe(
+      'tufin/oasdiff:v1.41.0',
+    )
+  })
+
+  it('默认参数读 process.env（vi.stubEnv 走真实取值路径）', () => {
+    vi.stubEnv('OASDIFF_DOCKER_IMAGE', 'example.test/oasdiff:pinned')
+    expect(resolveDockerImage()).toBe('example.test/oasdiff:pinned')
   })
 })
 
@@ -109,11 +131,9 @@ describe('已批准 breaking 账本', () => {
     .split(/\r?\n/)
     .filter((line) => line.trim() !== '' && !line.trimStart().startsWith('#'))
 
-  it('不是空表（空表 = 当前分支相对 main 的 39 条已批准 breaking 没人记账）', () => {
-    expect(lines.length).toBeGreaterThan(0)
-  })
-
-  it('每条都是 `METHOD /path <说明>` 形态（err-ignore 的匹配靠这三段）', () => {
+  it('每行都是 `METHOD /path <说明>` 形态（err-ignore 的匹配靠这三段；空表合法）', () => {
+    // 合并进 main 后整表清空（甚至删文件）是文档承诺的路径：空表 = 无已批准项，
+    // contract:diff 照常按 --fail-on ERR 出结果。所以这里只钉行形态，**不**要求非空。
     const bad = lines.filter(
       (line) => !/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/\S+ \S+/.test(line.trim()),
     )

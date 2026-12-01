@@ -1,18 +1,18 @@
-# oasdiff 已批准 breaking 的放行表（contract:diff 的 --err-ignore 输入）
+# oasdiff 已批准 breaking 的放行表（contract:diff 的 --err-ignore 输入；只对 ERR 级生效）
 #
 # 格式（oasdiff 官方 IGNORING-CHANGES）：每行 = `METHOD /path` + 该条变更的说明文本；
-# 匹配是「方法 + 路径 + 说明」的精确组合 —— 同一端点新增一条**不同**的 breaking 不会被放过去。
-# 以 # 开头的行不是变更行，oasdiff 会忽略。
+# 匹配是「方法 + 路径 + 说明」的精确组合 —— 同一端点新增一条**不同**的 ERR 级 breaking
+# 不会被放过去（WARN 级当前放行、不判红）。以 # 开头的行不是变更行，oasdiff 会忽略。
 #
 # 本表的 39 条全部来自已评审、已执行的契约批次（相对 main 的累计差异）：
 #   · C6（5464d608 / d27904e5 / 1761f012）—— 校验常量 + field 装饰器把 min/max/minLength/
 #     maxLength 同步进 OpenAPI：分页与 SortDTO 的 minimum、dept/post/employee 编码长度、
 #     锁屏口令 6..64、TOTP 6..20 等；
 #   · C10-2（18323514）—— SysLangDTOBase.lang 收紧为 ['zh_CN','en_US']（request-property-became-enum）。
-# 合并进 main 之后这些行不再命中（oasdiff 不对未命中的 ignore 行告警），届时整表可删；
+# 合并入 main 后本表清空（文件缺失或为空都合法）—— 39 条历史见 git 历史与计划 C11 回填；
 # 这是一次性的「已批准破坏」账本，不是长期豁免清单。
 #
-# 维护口径：新增一条 breaking 时，先确认它确实被评审接受，再把 oasdiff 报出的
+# 维护口径：新增一条 ERR 级 breaking 时，先确认它确实被评审接受，再把 oasdiff 报出的
 # `METHOD /path <说明>` 原样加进来，并在提交信息里点明出处（批次 / PR）。
 
 POST /app/demo/list the `sort/items/priority` request property's min was set to `0.00`

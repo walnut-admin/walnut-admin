@@ -24,19 +24,22 @@
  *
  * ## 保守档
  *
- * `--fail-on ERR`：只有 oasdiff 判定为**确定破坏**（level=ERR）的变更才非零退出；WARN
- * （「仅凭 spec 无法确认」）与 INFO 只打印计数。这是「从保守档起步」的口径 —— 首跑在
- * C0-C10 的累计改动上有 80 条 WARN，全部是 required 收紧 / enum 追加这类需要人工判读的项，
- * 现在把它们判红只会逼人摘闸。收紧到 `--fail-on WARN` 之前，先给这 80 条建同样的 ignore。
+ * `--fail-on ERR`：只有 oasdiff 判定为**确定破坏**（level=ERR）的变更才非零退出 —— **ERR 级**
+ * 的新增 breaking 仍会红；**WARN 级当前放行**（不阻塞、只打印计数）。WARN 是「仅凭 spec 无法
+ * 确认」的形态：首跑在 C0-C10 的累计改动上有 80 条（19 max-set / 38 min-set / 3 enum-value-added /
+ * 4 type-changed / 16 required-removed；其中 20 条是 /system/locale 响应形状的有意修正），
+ * 现在把它们判红只会逼人摘闸。注意：`--fail-on ERR` 档下**新增的 WARN 级 breaking 会静默通过**；
+ * 收敛为 WARN ignore 账本是 C12 首项，账本建好后再收紧到 `--fail-on WARN`。
  *
  * ## 已批准的 breaking 放行
  *
- * 当前分支相对 main 的 breaking 里有一部分是**已评审、已执行**的批次变更（C6 的 required /
- * min-max 收紧、C10-2 的 lang enum）。它们逐条记在
+ * 当前分支相对 main 的 **ERR 级** breaking 里有一部分是**已评审、已执行**的批次变更（C6 的
+ * required / min-max 收紧、C10-2 的 lang enum）。它们逐条记在
  * `tooling/scripts/contract/oasdiff-approved-breakings.txt`（oasdiff 的 `--err-ignore` 格式：
  * 每行 `METHOD /path <该条变更的说明>`，可带注释），匹配是「方法 + 路径 + 说明文本」的精确组合：
- * 同一端点新增一条**不同**的 breaking 不会被这张表放过去。合并进 main 之后这些行自然失效，
- * 届时删表即可（未命中的 ignore 行 oasdiff 不告警）。
+ * 同一端点新增一条**不同**的 ERR 级 breaking 不会被这张表放过去（WARN 级当前本就不判红）。
+ * 合并进 main 之后这些行自然失效，届时整表清空即可 —— 文件缺失或为空都合法，行为 = 无已批准项，
+ * 直接按 `--fail-on ERR` 出结果。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -59,6 +62,16 @@ export const BASELINE_REFS = ['origin/main', 'main'] as const
 export const DEFAULT_OASDIFF_DOCKER_IMAGE = 'tufin/oasdiff:latest'
 /** 保守档：只有 level=ERR 才判红 */
 export const FAIL_ON = 'ERR'
+
+/**
+ * 纯函数：docker 回退镜像的最终取值。
+ *
+ * `OASDIFF_DOCKER_IMAGE`（去首尾空白后非空）优先于默认值 —— docker 回退的镜像 tag 允许
+ * 使用者钉版本 / 换镜像源，而不改脚本。空白字符串视为未设置，避免 `--` 传进 docker 变成空镜像。
+ */
+export function resolveDockerImage(env: NodeJS.ProcessEnv = process.env): string {
+  return env.OASDIFF_DOCKER_IMAGE?.trim() || DEFAULT_OASDIFF_DOCKER_IMAGE
+}
 
 /** 本进程是否在 GitHub Actions 里（决定「工具/基线缺失」是红还是跳过） */
 export function isCi(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -193,10 +206,6 @@ export async function main(): Promise<void> {
     throw new PreconditionError(
       `${OPENAPI_FILE} 不存在：先 \`pnpm walnut openapi:check:export\` 产出生成物。`,
     )
-  if (!existsSync(path.join(REPO_ROOT, APPROVED_BREAKINGS_FILE)))
-    throw new PreconditionError(
-      `${APPROVED_BREAKINGS_FILE} 不存在：已批准的 breaking 放行表是这条门禁的判据之一（空表也要有文件）。`,
-    )
 
   const ref = pickBaselineRef()
   if (ref === null) {
@@ -238,15 +247,23 @@ export async function main(): Promise<void> {
       )
     writeFileSync(baseFile, show.stdout)
     copyFileSync(path.join(REPO_ROOT, OPENAPI_FILE), revisionFile)
-    copyFileSync(path.join(REPO_ROOT, APPROVED_BREAKINGS_FILE), approvedFile)
+    // 放行表允许缺失或为空：合并进 main 后整表清空（甚至删文件）是文档承诺的路径。
+    // 缺失时落一个空文件 —— oasdiff 的 --err-ignore 需要一个可读路径，空文件 = 无已批准项。
+    const approvedPath = path.join(REPO_ROOT, APPROVED_BREAKINGS_FILE)
+    if (existsSync(approvedPath)) copyFileSync(approvedPath, approvedFile)
+    else writeFileSync(approvedFile, '')
 
     const chunks: string[] = []
     const command = kind === 'binary' ? 'oasdiff' : 'docker'
-    const args = oasdiffArgs(kind, {
-      base: baseFile,
-      revision: revisionFile,
-      approved: approvedFile,
-    })
+    const args = oasdiffArgs(
+      kind,
+      {
+        base: baseFile,
+        revision: revisionFile,
+        approved: approvedFile,
+      },
+      resolveDockerImage(),
+    )
     let exitCode = 0
     try {
       await runArgs(command, args, {

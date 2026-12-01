@@ -311,10 +311,11 @@ oasdiff 获取按环境分派：本机 PATH 上的二进制 → 本机 docker da
 先 `git fetch` 一次 `origin/main`，再装钉版 oasdiff（v1.41.0 + 官方 sha256），最后跑同一条
 `pnpm walnut contract:diff`。
 
-当前分支相对 main 的 39 条已批准 breaking（C6 的 min/max/minLength/maxLength 收紧、
+当前分支相对 main 的 39 条已批准 **ERR 级** breaking（C6 的 min/max/minLength/maxLength 收紧、
 C10-2 的 lang enum）逐条记在 `contract/oasdiff-approved-breakings.txt`（oasdiff 的 `--err-ignore`
-格式：`METHOD /path <说明>` 精确组合）。同一端点新增一条**不同**的 breaking 仍会红；合并进 main
-后整张表自然失效，可整体删除。
+格式：`METHOD /path <说明>` 精确组合）。同一端点新增一条**不同**的 ERR 级 breaking 仍会红
+（WARN 级当前本就不判红）；合并进 main 后整张表失效，届时整表清空 —— 文件缺失或为空都合法，
+行为等于「无已批准项，直接按 `--fail-on ERR` 出结果」。
 
 接表口径：`contract:lint` 进 prepush 与发版电池（Spectral 是 devDependency，装了就在）；
 `contract:diff` 进 prepush（按可用性跳过）但**不进发版电池**——它依赖外部二进制 / docker daemon，
