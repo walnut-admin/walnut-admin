@@ -70,7 +70,10 @@ function probeCommand(command: string, args: readonly string[]): boolean {
   try {
     const result = spawnSync(command, [...args], {
       stdio: 'ignore',
-      timeout: 10_000,
+      // 30s 而不是 10s：Windows 上 20MB 的 Go 二进制在杀软扫描 / 满载时启动可超过 10s，
+      // 10s 实测把一次真跑判成「工具缺失」（2026-12-01 本机一次 13s 的 contract:diff 即此）。
+      // 探测失败只会退化成「跳过未验证」，不该因为一台忙机器而误判。
+      timeout: 30_000,
       windowsHide: true,
       // 不传 shell：Windows 上 `oasdiff` 由 CreateProcess 按 PATH 解析到 .exe，
       // `docker` 同理解析到 docker.exe；shell:true 只会把参数再交给一层 cmd。
