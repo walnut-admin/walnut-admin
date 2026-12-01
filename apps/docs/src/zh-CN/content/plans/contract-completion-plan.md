@@ -21,7 +21,7 @@
 
 | #   | 决策项             | 结论                                                                                                                                                                                                                                                                       | 落点       |
 | --- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| D8  | 敏感操作 MFA 通道  | **实现**：`verifyMfaCode` 真实 TOTP 校验 + 40119 按用户绑定下发 mfa 方式 + int-spec（终结「禁用且烂尾」状态）                                                                                                                                                              | C10-1      |
+| D8  | 敏感操作 MFA 通道  | **实现**：`verifyMfaCode` 真实 TOTP 校验 + 40119 按用户绑定下发 mfa 方式 + int-spec（终结「禁用且烂尾」状态）；**策略扩围（owner 追认，2026-12-01）**：`identity_manage` / `email_status_toggle` 两个 operation 覆盖追加 mfa——此二者是全部敏感守卫端点，不补则 D8 效果不可达；纯追加无降级（mfa=HIGH ≥ account_critical 的 MEDIUM） | C10-1      |
 | D9  | Locale 扩展口径    | **封闭**：Lang CRUD 加 contract Locale 值集校验（非法 lang 40099）+ DB CHECK，消灭「插入了但界面静默回退英文」                                                                                                                                                             | C10-2      |
 | D10 | paths 推导立项     | **下一轮立项**：先统一占位语法（contract `:id` → OpenAPI `{id}`，route parity 与消费面同步），再切 admin API 签名到 `EndpointData` 同形态                                                                                                                                  | 下一轮批次 |
 | —   | oasdiff / Spectral | 拍板暂缓（仓库所有者要求先补工具背景说明，见评估篇 §4.1 与本计划 C4 第 4 条；判据不变：第二个 API 消费者出现时价值转正）                                                                                                                                                   | 待定       |
@@ -423,7 +423,7 @@ env 派生值、cookie 前缀逻辑、cron / 队列 / 锁名、server 内部枚�
 
 **C0 review 挂账（P3，随相关批次顺带或单独裁决）**：
 
-- `libs/security/src/sensitive/sensitive.service.ts` 的 `verifyMfaCode` 仍为 TODO/false——敏感操作走 TOTP 永远失败（**既有缺陷**，非本批引入；C0 让 TOTP 输入可达但结果未变）。**已由 C10-1 收口（2026-12-01，`57868bfd`）**。
+- `libs/security/src/sensitive/sensitive.service.ts` 的 `verifyMfaCode` **曾为 TODO/false**（敏感操作走 TOTP 永远失败——既有缺陷，非夜批引入）。**已由 C10-1 收口（2026-12-01，`57868bfd`）**。
 - `MfaVerified` 验证按钮以 `>=6` 判定，半截备用码（7-13 位）也可点亮按钮（服务端 40000 兜底）；要更精确可判 `=== 6 || 归一化后 === 12`。
 - e2e `lib/account-fixtures.ts` 只判 `APP_NAME === undefined`，新 `lib/protocol/client.ts` 还判空串——判定对齐。
 - `i18n.generated.d.ts` 的 `import type { Path }` 形态与生成器默认输出（`import { Path }`）不一致，重生成会回滚产生噪音 diff——确认固定产出形态。
