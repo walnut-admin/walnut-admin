@@ -19,12 +19,12 @@
 
 **晨会拍板（2026-12-01）**：
 
-| #   | 决策项             | 结论                                                                                                                              | 落点       |
-| --- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| D8  | 敏感操作 MFA 通道  | **实现**：`verifyMfaCode` 真实 TOTP 校验 + 40119 按用户绑定下发 mfa 方式 + int-spec（终结「禁用且烂尾」状态）                        | C10-1      |
-| D9  | Locale 扩展口径    | **封闭**：Lang CRUD 加 contract Locale 值集校验（非法 lang 40099）+ DB CHECK，消灭「插入了但界面静默回退英文」                       | C10-2      |
-| D10 | paths 推导立项     | **下一轮立项**：先统一占位语法（contract `:id` → OpenAPI `{id}`，route parity 与消费面同步），再切 admin API 签名到 `EndpointData` 同形态 | 下一轮批次 |
-| —   | oasdiff / Spectral | 拍板暂缓（仓库所有者要求先补工具背景说明，见评估篇 §4.1 与本计划 C4 第 4 条；判据不变：第二个 API 消费者出现时价值转正）              | 待定       |
+| #   | 决策项             | 结论                                                                                                                                                                                                                                                                       | 落点       |
+| --- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| D8  | 敏感操作 MFA 通道  | **实现**：`verifyMfaCode` 真实 TOTP 校验 + 40119 按用户绑定下发 mfa 方式 + int-spec（终结「禁用且烂尾」状态）                                                                                                                                                              | C10-1      |
+| D9  | Locale 扩展口径    | **封闭**：Lang CRUD 加 contract Locale 值集校验（非法 lang 40099）+ DB CHECK，消灭「插入了但界面静默回退英文」                                                                                                                                                             | C10-2      |
+| D10 | paths 推导立项     | **下一轮立项**：先统一占位语法（contract `:id` → OpenAPI `{id}`，route parity 与消费面同步），再切 admin API 签名到 `EndpointData` 同形态                                                                                                                                  | 下一轮批次 |
+| —   | oasdiff / Spectral | 拍板暂缓（仓库所有者要求先补工具背景说明，见评估篇 §4.1 与本计划 C4 第 4 条；判据不变：第二个 API 消费者出现时价值转正）                                                                                                                                                   | 待定       |
 | D11 | 契约工具链落位     | **方案一**：不建新包，Spectral / oasdiff / 可迁移的 fs 型 parity 落 `tooling/scripts` 的 `contract:*` 命令族（ADR 0029「命令表唯一家」；check-seed 先例）；server 只留 export CLI（AppModule 组合根，ADR 0022 D4）与 ErrorMap 类码校验（import server 运行时）两个搬不动的 | C11        |
 
 ## 1. 目标与非目标
@@ -342,6 +342,8 @@ export const PasswordPolicyConst = {
 
 **C10-1 敏感操作 TOTP 校验实现（D8）**：终结「40119 链路禁用 MFA 且 `verifyMfaCode` 烂尾」的状态——`sensitive.service` 的 `verifyMfaCode` 实现真实 TOTP 校验（复用登录链路的 TOTP 校验内部实现，不抄第二份）、`getUserAvailableMethods` 按用户绑定下发 mfa 方式、校验失败走既有 40119 重试语义、int-spec 钉全链（绑定 TOTP → 40119 下发 mfa → verify code → 操作放行；错码拒绝）。注意：这是**行为变更**——绑定了 TOTP 的用户做敏感操作将多一道强验证；challenge 方式的选择仍走既有 sensitive 框架（sms/email 按原逻辑并存）。验收：int-spec + 单测 + prepush；openapi 预期零 diff（40119 meta 不在 swagger 面）。
 
+> **状态：✅（2026-12-01，`57868bfd` / `59010270` / `feaa1bdd`）**。实现：登录链校验核心抽为 `SysUserMfaTotpService.verifyTotpOrBackupCode`（TOTP 窗口 / 备用码归一化 / 一次性消费 / 行锁同源），`verifyMfaCode` 只做失败归一（false → 既有 40000 `verificationFailed`，不抛 500）。**40119 下发语义**：`getUserAvailableMethods` 在 `supportedMethods` 允许时按已绑定启用中 TOTP 追加 mfa（sms → email → mfa，preferredMethod 仍取首项）；`identity_manage` / `email_status_toggle` 的 operation 覆盖补回 mfa（原覆盖省略只因校验未实现），sms/email 原逻辑并存。刻意未做：只绑 webauthn 的用户不列 mfa（敏感侧尚无 webauthn 校验）。admin 侧零改动（C0/C5 的 `mfa→totp` 映射与 6..20 输入已可达）；e2e S1 的「TOTP 不该出现」旧断言随行为变更更新。
+
 **C10-2 Locale 封闭校验（D9）**：Lang CRUD 加 contract Locale 值集校验（`lang.dto.ts` 的 lang 字段挂 contract 值集——onlyIn 或 pipe，非法 lang 40099）+ DB 迁移为 `sys_lang` 加 CHECK 约束；效果：消灭「插入了但 locale message 静默回退 en_US」的失效态。验收：校验生效（非法 lang 被拒）+ 迁移幂等 + prepush；本批可能产生 openapi diff（lang DTO 若进 swagger 面，逐条审）。
 
 ### C9 之外的新一轮立项（D10，晨会拍板）
@@ -421,7 +423,7 @@ env 派生值、cookie 前缀逻辑、cron / 队列 / 锁名、server 内部枚�
 
 **C0 review 挂账（P3，随相关批次顺带或单独裁决）**：
 
-- `libs/security/src/sensitive/sensitive.service.ts` 的 `verifyMfaCode` 仍为 TODO/false——敏感操作走 TOTP 永远失败（**既有缺陷**，非本批引入；C0 让 TOTP 输入可达但结果未变）。建议单独立项。
+- `libs/security/src/sensitive/sensitive.service.ts` 的 `verifyMfaCode` 仍为 TODO/false——敏感操作走 TOTP 永远失败（**既有缺陷**，非本批引入；C0 让 TOTP 输入可达但结果未变）。**已由 C10-1 收口（2026-12-01，`57868bfd`）**。
 - `MfaVerified` 验证按钮以 `>=6` 判定，半截备用码（7-13 位）也可点亮按钮（服务端 40000 兜底）；要更精确可判 `=== 6 || 归一化后 === 12`。
 - e2e `lib/account-fixtures.ts` 只判 `APP_NAME === undefined`，新 `lib/protocol/client.ts` 还判空串——判定对齐。
 - `i18n.generated.d.ts` 的 `import type { Path }` 形态与生成器默认输出（`import { Path }`）不一致，重生成会回滚产生噪音 diff——确认固定产出形态。

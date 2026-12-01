@@ -196,8 +196,9 @@ sys_user_device 1 ── 1 当前用户的锁屏状态  (locked 列；与 sys_de
 所有端点都在 `/system/user/identity` 下，按 token 的 `userId` 自维度操作，其余端点
 **没有** `@HasPermission`。敏感操作守卫（`account_critical`）挂在三处（P2-25，
 2026-10-29）：`PUT status/:type/:purpose`（`email_status_toggle`）与
-`PUT update/:type/:purpose` / `DELETE unbind/:type/:purpose`（`identity_manage`，
-支持 email/sms 两种安全身份验证）。
+`PUT update/:type/:purpose` / `DELETE unbind/:type/:purpose`（`identity_manage`）。
+验证方式：前两者支持 email + sms（`identity_manage` 可验证邮箱或手机），C10-1 起
+另对已绑定启用中 TOTP 的用户下发 mfa（与 sms/email 并存，见 3.3 的 40119 描述符）。
 
 | 步骤             | 端点                             | 行为                                                                                                                                                                                                                                       |
 | ---------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
