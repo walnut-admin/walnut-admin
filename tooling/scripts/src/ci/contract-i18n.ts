@@ -38,8 +38,8 @@ export const I18N_ROOT = 'apps/server/apps/api/src/i18n'
 export const I18N_GENERATED_FILE = 'apps/server/libs/types/src/i18n.generated.d.ts'
 /** contract 响应码的源码路径（不 import 运行时：只读数字字面量对象） */
 export const CONTRACT_RESPONSE_CODE_FILE = 'packages/platform-any/contract/src/response-code.ts'
-/** 成功码；翻译面不要求覆盖它（它不走错误文案） */
-const SUCCESS_CODE = 20000
+/** 业务码约定：5 位数字（前三位 HTTP 语义 + 后两位细分）。解析时逐个校验，不靠正则静默漏掉。 */
+const BUSINESS_CODE_PATTERN = /^\d{5}$/
 
 /** 解析器遇到「不支持的形态 / 无法解析的输入」时抛这个（改代码就能过，不是脚本崩了） */
 export class I18nScanError extends Error {
@@ -57,7 +57,8 @@ function fail(message: string): never {
  * 从 contract 源码解析「需要翻译的业务错误码」（除 SUCCESS）。
  *
  * 与 i18n 其余判据同一口径：找不到常量块 / 一个码都没解析到 ⇒ 抛（空码表会让
- * 「错误码翻译覆盖」永远通过）。
+ * 「错误码翻译覆盖」永远通过）。SUCCESS 的码值从**解析结果**取（不再硬编码 20000）：
+ * 码表改值时这里跟着走，不会出现「硬编码的旧成功码被当成错误码要求翻译」。
  */
 export function parseTranslatedErrorCodes(text: string): string[] {
   const stripped = stripComments(text)
@@ -69,9 +70,28 @@ export function parseTranslatedErrorCodes(text: string): string[] {
       `${CONTRACT_RESPONSE_CODE_FILE} 里找不到 \`export const WalnutAdminConstAppResponseCode = { … } as const\``,
     )
 
-  const codes = [...block.matchAll(/\b([A-Z][A-Z0-9_]*)\s*:\s*(\d{5})\b/g)]
-    .map((match) => ({ key: match[1]!, code: Number(match[2]) }))
-    .filter((entry) => entry.key !== 'SUCCESS' && entry.code !== SUCCESS_CODE)
+  // 先按「任意整数」收键值，再逐个校验位数：写错成 4 位 / 6 位时 fail loudly，
+  // 而不是让 `\d{5}` 静默跳过该键（那会让「翻译覆盖」少一个码却仍然绿）。
+  const entries = [...block.matchAll(/\b([A-Z][A-Z0-9_]*)\s*:\s*(\d+)\b/g)].map((match) => ({
+    key: match[1]!,
+    code: Number(match[2]),
+  }))
+  for (const entry of entries) {
+    if (!BUSINESS_CODE_PATTERN.test(String(entry.code)))
+      throw new I18nScanError(
+        `${CONTRACT_RESPONSE_CODE_FILE} 的 ${entry.key}: ${entry.code} 不是 5 位业务码` +
+          '（约定：前三位 HTTP 语义 + 后两位细分）',
+      )
+  }
+
+  const successCode = entries.find((entry) => entry.key === 'SUCCESS')?.code
+  if (successCode === undefined)
+    throw new I18nScanError(
+      `${CONTRACT_RESPONSE_CODE_FILE} 里找不到 SUCCESS 码 —— 无法判定哪个码不要求翻译`,
+    )
+
+  const codes = entries
+    .filter((entry) => entry.key !== 'SUCCESS' && entry.code !== successCode)
     .map((entry) => String(entry.code))
 
   if (codes.length === 0)

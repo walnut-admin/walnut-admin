@@ -154,6 +154,19 @@ describe('contract-i18n —— 夹具反例（每条判据都要能红）', () =
       ),
     ).toThrow(I18nScanError)
   })
+
+  it('业务码不是 5 位 / 缺 SUCCESS 键 ⇒ fail loudly（不靠正则静默跳过）', () => {
+    expect(() =>
+      parseTranslatedErrorCodes(
+        `export const WalnutAdminConstAppResponseCode = {\n  SUCCESS: 20000,\n  BAD_REQUEST: 4000,\n} as const\n`,
+      ),
+    ).toThrow(/不是 5 位业务码/)
+    expect(() =>
+      parseTranslatedErrorCodes(
+        `export const WalnutAdminConstAppResponseCode = {\n  BAD_REQUEST: 40000,\n} as const\n`,
+      ),
+    ).toThrow(/找不到 SUCCESS/)
+  })
 })
 
 describe('i18n 单点判据', () => {

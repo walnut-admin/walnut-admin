@@ -769,18 +769,13 @@ export function collectFindings(
       )
   }
 
-  // 排除前缀只出现在 demo / error controller（不许把真权限藏进排除名单）
+  // 排除前缀只出现在 demo / error controller —— 逐条违规已由 collectCoverageProblems 报出，
+  // 这里只钉基础面：演练端点的排除面必须非空（否则「排除前缀」无从校验）。
   const excludedEntries = scan.entries.filter((entry) =>
     EXCLUDED_PREFIXES.some((prefix) => entry.value.startsWith(prefix)),
   )
   if (excludedEntries.length === 0)
     add(scanRoot, 'demo / error 的权限实参数为 0（演练端点的排除面失去了校验对象）')
-  for (const entry of excludedEntries)
-    if (!isExcludedFile(entry.file))
-      add(
-        entry.file,
-        `${entry.file}:${entry.line} 的 ${entry.value} 命中排除前缀，但文件不是 demo / error controller`,
-      )
 
   return findings
 }

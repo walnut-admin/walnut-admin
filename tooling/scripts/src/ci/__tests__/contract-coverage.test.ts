@@ -134,11 +134,6 @@ describe('contract-coverage —— 真实仓库', () => {
   it('本仓当前零问题（这条会在路由 / openapi 漂移时先红）', () => {
     expect(collectFindings(REPO_ROOT)).toEqual([])
   })
-
-  it('扫描面规模有下限（openapi paths 与扫描路由都不是空集）', () => {
-    const findings = collectFindings(REPO_ROOT)
-    expect(findings).toEqual([])
-  })
 })
 
 describe('contract-coverage —— 夹具正对照', () => {

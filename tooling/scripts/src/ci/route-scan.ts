@@ -1145,24 +1145,7 @@ export function collectGroupStructureProblems(groups: IContractGroup[]): string[
   return problems
 }
 
-/** 全部判定合并（篡改自测与各断言共用同一套逻辑，避免自测跑另一条空转路径） */
-export function collectAllProblems(
-  catalog: IControllerCatalogEntry[],
-  contractText: string,
-): string[] {
-  const groups = parseContractGroups(contractText)
-  const entries = groups.flatMap((group) => group.entries)
-
-  return [
-    ...collectPrefixProblems(catalog, entries),
-    ...collectRouteCoverageProblems(catalog, entries),
-    ...collectContractOrphanProblems(catalog, entries),
-    ...collectGroupStructureProblems(groups),
-  ]
-}
-
 export interface ILoadedRouteCatalog {
-  contractText: string
   groups: IContractGroup[]
   entries: IContractEntry[]
   contractRefs: ReadonlyMap<string, string>
@@ -1183,5 +1166,5 @@ export function loadRouteCatalog(repoRoot = REPO_ROOT): ILoadedRouteCatalog {
     parseControllerFile(file, contractRefs, repoRoot),
   )
 
-  return { contractText, groups, entries, contractRefs, catalog }
+  return { groups, entries, contractRefs, catalog }
 }
