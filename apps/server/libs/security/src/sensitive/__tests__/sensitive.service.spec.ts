@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm'
+import { Logger } from '@nestjs/common'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { describe, expect, it, vi } from 'vitest'
@@ -116,6 +117,26 @@ describe('performVerification mfa 分支（verifyMfaCode）：失败收成 false
     )
 
     await expect(service.performVerification(USER_ID, 'mfa', '123456')).resolves.toBe(false)
+  })
+
+  it('基础设施异常 ⇒ 仍 false（不抛 500），但记 warn：含 userId、不含 credential（P3-2）', async () => {
+    const { service, userMfaTotpService } = createService()
+    userMfaTotpService.verifyTotpOrBackupCode.mockRejectedValue(new Error('db connection lost'))
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    try {
+      await expect(service.performVerification(USER_ID, 'mfa', '654321')).resolves.toBe(false)
+
+      expect(warn).toHaveBeenCalledTimes(1)
+      const message = String(warn.mock.calls[0]?.[0] ?? '')
+      // 失败留痕：userId 与异常摘要可定位基础设施故障
+      expect(message).toContain(USER_ID)
+      expect(message).toContain('db connection lost')
+      // 安全：用户提交的 TOTP / 备用码绝不进日志
+      expect(message).not.toContain('654321')
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('备用码走同一入口：带分隔符 / 大小写混杂的 credential 原样透传（归一化在共用核心）', async () => {

@@ -7,7 +7,7 @@ import type {
 } from './sensitive.const'
 import type { ISensitivePermissionData } from './sensitive.type'
 
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { OtpSharedService, otpType } from '@walnut-server/auth'
 
 import { AppTechRedisService } from '@walnut-server/cache'
@@ -33,6 +33,8 @@ export class SecuritySensitiveService {
   ) {}
 
   private readonly EXPIRY_SECONDS = 15 * 60 // 15 minutes
+
+  private readonly logger = new Logger(SecuritySensitiveService.name)
 
   private get redis() {
     return this.redisService.getClient()
@@ -315,7 +317,17 @@ export class SecuritySensitiveService {
     try {
       await this.userMfaTotpService.verifyTotpOrBackupCode(userId, code, em)
       return true
-    } catch {
+    } catch (error) {
+      // P3-2（C10-1 微修复）：安全上 fail-closed —— 基础设施错误（DB / 解密 / otplib
+      // 异常）与「码不对」同收成 false，由 verifyAndGrantPermission 统一抛既有 40000，
+      // 不把内部异常形态泄漏给调用方。但失败要留痕，否则基础设施故障会被伪装成
+      // 用户输错码、只表现为「怎么都验不过」。
+      // **credential（TOTP / 备用码）绝不进日志**：只记 userId 与异常摘要。
+      this.logger.warn(
+        `verifyMfaCode failed for user ${userId}: ${
+          error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+        }`,
+      )
       return false
     }
   }

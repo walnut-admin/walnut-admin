@@ -244,14 +244,23 @@ export class SysUserMfaTotpService {
   }
 
   /**
-   * 用户是否已绑定**启用中**的 TOTP（C10-1：敏感操作 40119 的下发判据）。
+   * 用户是否已绑定**启用中且 secret 非空**的 TOTP（C10-1：敏感操作 40119 的下发判据）。
    *
    * 与登录 verify 的读取口径同源：只认 `status=true` 的 totp 行（备用码耗尽停用的行
    * 在登录链也不可用），webauthn-only 用户不算 —— 敏感操作侧目前只有 TOTP 校验实现。
+   *
+   * P3-3（C10-1 微修复）：必须带 secret 读（`findTotpWithSecretByUserId`）。只判
+   * `status=true` 时，secret 为空的坏行会让 40119 下发 mfa，而校验核心读不到 secret
+   * （40401 / 解密失败），用户永远验不过。secret 为空 = 未启用。
    */
   async isTotpEnabled(userId: string, em?: EntityManager): Promise<boolean> {
-    const totpDevice = await this.sysUserMfaRepo.findActiveTotpByUserId(userId, em)
-    return !isNil(totpDevice)
+    const totpDevice = await this.sysUserMfaRepo.findTotpWithSecretByUserId(userId, em)
+
+    return (
+      !isNil(totpDevice) &&
+      !isNil(totpDevice.totpSecretCiphertext) &&
+      totpDevice.totpSecretCiphertext !== ''
+    )
   }
 
   /**
