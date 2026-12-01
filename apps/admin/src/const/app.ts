@@ -6,14 +6,15 @@ import { Role } from '@walnut/contract/role'
 import { WalnutAdminConstAppSettingScopeType } from '@walnut/contract/setting'
 import { LockModeConst } from '@walnut/contract/user-lock'
 
-export const AppConstDevice = {
+// UI 断点桶（不是 wire 设备类型；server 的 DeviceTypeConst 是另一套值集）
+export const AppConstBreakpoint = {
   MOBILE: 'mobile',
   TABLET: 'tablet',
   LAPTOP: 'laptop',
   DESKTOP: 'desktop',
 } as const
 
-export type ValueOfAppConstDevice = ValueOf<typeof AppConstDevice>
+export type ValueOfAppConstBreakpoint = ValueOf<typeof AppConstBreakpoint>
 
 export const AppConstLocale = {
   EN_US: LocaleContract.en_US,

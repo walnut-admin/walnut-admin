@@ -18,9 +18,9 @@ import type { LoginFormModel } from '@/api/request'
 import type { VerifyAuthOptions, VerifyAuthResult } from '@/components/Global/VerifyAuth/types'
 import type {
   ValueOfAppConstBasicMode,
+  ValueOfAppConstBreakpoint,
   ValueOfAppConstCollapseMode,
   ValueOfAppConstColorMode,
-  ValueOfAppConstDevice,
   ValueOfAppConstLayoutMode,
   ValueOfAppConstLocale,
   ValueOfAppConstTabAffixMode,
@@ -43,7 +43,7 @@ export namespace IStoreApp {
    * App adapter state
    */
   export interface Adapter {
-    device: ValueOfAppConstDevice
+    device: ValueOfAppConstBreakpoint
   }
 
   /**

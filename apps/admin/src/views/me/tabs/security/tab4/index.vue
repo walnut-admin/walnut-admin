@@ -1,6 +1,7 @@
 <script lang="tsx" setup>
 import type { MeSecurityTab1Status, SystemUserIdentityType } from '@walnut/api-types'
 import type { DropdownOption } from 'naive-ui'
+import { WalnutAdminConstSysUserIdentityType } from '@walnut/contract/identity'
 import { onBeforeMount, ref, useTemplateRef } from 'vue'
 import {
   getSecurityTab1StatusAPI2,
@@ -34,10 +35,10 @@ function getIconType(item?: MeSecurityTab1Status['phoneNumber']) {
 
 function getDescription(item: MeSecurityTab1Status['phoneNumber'], type: SystemUserIdentityType) {
   if (!item?.bound) {
-    if (type === 'phoneNumber') {
+    if (type === WalnutAdminConstSysUserIdentityType.PHONE_NUMBER) {
       return t('security.phone.desc')
     }
-    if (type === 'emailAddress') {
+    if (type === WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS) {
       return t('security.email.desc')
     }
   }
@@ -79,7 +80,7 @@ async function onInit() {
 
 // E2E 稳定选择器的短后缀（contract 枚举值是 phoneNumber / emailAddress，不适合直接进 testid）
 function getIdentityTestId(type: SystemUserIdentityType) {
-  return type === 'phoneNumber' ? 'phone' : 'email'
+  return type === WalnutAdminConstSysUserIdentityType.PHONE_NUMBER ? 'phone' : 'email'
 }
 
 function dropdownOptions(type: SystemUserIdentityType): DropdownOption[] {
@@ -171,7 +172,7 @@ onBeforeMount(onInit)
           v-if="!status.phoneNumber?.bound"
           type="primary"
           size="small"
-          @click="() => onBind('phoneNumber')"
+          @click="() => onBind(WalnutAdminConstSysUserIdentityType.PHONE_NUMBER)"
         >
           {{ $t('app.base.bind') }}
         </n-button>
@@ -179,10 +180,12 @@ onBeforeMount(onInit)
         <n-dropdown
           v-else
           trigger="hover"
-          :options="dropdownOptions('phoneNumber')"
+          :options="dropdownOptions(WalnutAdminConstSysUserIdentityType.PHONE_NUMBER)"
           :show-arrow="true"
           placement="top"
-          @select="(key: number) => onDropdownSelect(key, 'phoneNumber')"
+          @select="
+            (key: number) => onDropdownSelect(key, WalnutAdminConstSysUserIdentityType.PHONE_NUMBER)
+          "
         >
           <!-- data-testid：40119 旅程先点开手机号的操作菜单 -->
           <n-button type="info" size="small" data-testid="me-security-phone-action">
@@ -192,7 +195,9 @@ onBeforeMount(onInit)
       </template>
 
       <n-thing
-        :description="getDescription(status.phoneNumber!, 'phoneNumber')"
+        :description="
+          getDescription(status.phoneNumber!, WalnutAdminConstSysUserIdentityType.PHONE_NUMBER)
+        "
         description-class="text-sm text-gray-400"
       >
         <template #header>
@@ -219,7 +224,7 @@ onBeforeMount(onInit)
           v-if="!status.emailAddress?.bound"
           type="primary"
           size="small"
-          @click="() => onBind('emailAddress')"
+          @click="() => onBind(WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS)"
         >
           {{ $t('app.base.bind') }}
         </n-button>
@@ -227,10 +232,13 @@ onBeforeMount(onInit)
         <n-dropdown
           v-else
           trigger="hover"
-          :options="dropdownOptions('emailAddress')"
+          :options="dropdownOptions(WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS)"
           :show-arrow="true"
           placement="top"
-          @select="(key: number) => onDropdownSelect(key, 'emailAddress')"
+          @select="
+            (key: number) =>
+              onDropdownSelect(key, WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS)
+          "
         >
           <!-- data-testid：40119 旅程先点开邮箱的操作菜单 -->
           <n-button type="info" size="small" data-testid="me-security-email-action">
@@ -240,7 +248,9 @@ onBeforeMount(onInit)
       </template>
 
       <n-thing
-        :description="getDescription(status.emailAddress!, 'emailAddress')"
+        :description="
+          getDescription(status.emailAddress!, WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS)
+        "
         description-class="text-sm text-gray-400"
       >
         <template #header>
