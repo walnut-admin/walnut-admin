@@ -86,7 +86,7 @@ export function flattenedKeys(payload: Record<string, unknown>): string[] {
 - **曾经的 contract 内联问题随 D7 消失**：老版本把 `@walnut/contract/crypto-wire` 打进产物（构建期快照而非引用），根因是 `crypto/const.ts` 住在这里；该文件已搬到 `@walnut/client`，本包现在**不 import 任何 workspace 包**，产物面只有自己的三个条目。
 - **server 侧纯函数部分上收（U3 批）**：`objectToPaths` / `pathsToObject` 已迁入本包（server 与 client 双端 re-export 消费）；`generateVerifyCode` / `sleep` / `regexMap` / `maskEmail` / `maskPhone` / `maskSensitiveFields` / `getPackageJsonData` / `AppDayjs` 仍为 server 专属（无跨端消费或 Nest/Node 耦合）。
 - **构建产物不再包含声明文件**（随 tsdown 迁移解决）：`dts: false` —— `types` 字段指向 `src`，`dist` 只留**双格式产物**（`.js` / `.cjs`），没有 `d.ts`、也没有 sourcemap。迁移前的 dts 插件会把 `*.test.ts` 的 `.d.ts` 一起产出（产物面比公开面大），现在这条限制消失。
-- **`test` 脚本先构建再跑用例**（`pnpm run build && vitest run`）：其中一个门禁用真实 `import()` 加载 dist 产物（`__tests__/dist-exports.test.ts`），跳过构建会测到旧产物 / 缺产物 —— 判据同样是 `packages/platform-any/utils-core/package.json`。
+- **`test` 脚本不构建，构建由 turbo 图保证**（`test` 脚本只跑 `vitest run`，本包 `turbo.json` 的 `test.dependsOn` 含同包 `build`）：其中一个门禁用真实 `import()` 加载 dist 产物（`__tests__/dist-exports.test.ts`），跳过构建会测到旧产物 / 缺产物 —— 判据是 `packages/platform-any/utils-core/turbo.json`。直接把 `pnpm run build` 写进 `test` 脚本会与并行读 dist 的 e2e 竞态，别再改回去。
 - **同源候选已按判据重判**：`LRUMap<K, V>` 与 `extractJSON` / `isBufferWaitingForJSON`（还在 `apps/admin/src/components/Global/AI/utils/` 下）只有前端消费，按本包现在的判据**不进这里**（ADR 0017 当时写的是「可选择性放入」）。
 
 ## 相关

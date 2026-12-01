@@ -1,10 +1,13 @@
 {
   "extends": ["//"],
   "tags": ["shared", "pure", "platform-any"],
-  // `test` 脚本自己是 `pnpm run build && vitest run`（要验 dist 的导出），而根 turbo 的 `test`
-  // 只挂 `^build` —— 本包自己的 `build` 由**别的包**的 `^build` 触发，两条 task 于是在同一份
-  // `dist/` 上并发写：tsdown 的 clean 会落在对方 vitest 读产物之间。
-  // 这里把自家的 `build` 显式串进来：数组是**整键替换**不是追加，所以 `^build` 必须一起写。
+  // `test` 只跑 `vitest run`（`__tests__/dist-exports.test.ts` 验的是 dist 产物），构建由
+  // 这里的同包 `build` 依赖保证：数组是**整键替换**不是追加，所以 `^build` 必须一起写。
+  //
+  // 为什么不把 `pnpm run build` 写进 `test` 脚本：tsdown 的 `clean: true` 会先清空 dist，
+  // 测试侧重建会与**并行**读 dist 的消费者（apps/e2e 经 createRequire 读 utils 的
+  // dist/index.cjs）在同一份产物上竞态（2026-11-28 冷缓存实测过 ENOENT）。构建留在
+  // turbo 图里，所有读取方都排在 build 之后，test 本身不再写产物。
   "tasks": {
     "test": {
       "dependsOn": ["^build", "build"]

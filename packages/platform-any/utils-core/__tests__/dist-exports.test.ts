@@ -5,7 +5,11 @@
  * 产物缺失、`export { default as x }` 变形、入口键集漂移。用**真实 `import()`** 逐个加载，
  * 因为静态键检测对 ESM 不适用，能证明门户可用的只有解析器自己。
  *
- * 读的是**真实产物**，前置条件由 `test` 脚本保证（`pnpm run build && vitest run`）。
+ * 读的是**真实产物**。构建由 turbo 图保证：本包 `turbo.json` 给 `test` 配了
+ * `dependsOn: ["^build", "build"]`，`turbo run test` 会先构建本包再跑用例。
+ * 不把 `pnpm run build` 写进 `test` 脚本：tsdown 的 clean 会清空 dist，测试侧重建会与
+ * 并行读 dist 的消费者（apps/e2e 经 createRequire 读 dist/index.cjs）竞态；直接跑
+ * `vitest run` 时需先 `pnpm --filter @walnut/utils build`。
  */
 import { existsSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
