@@ -22,18 +22,23 @@ libs 边界 lint，批 1-9 依次下沉基建、技术设施、共享能力、�
 ## Decision 1: 内部 lib 按六层组织，依赖只能单向
 
 分层以**依赖方向**为判据（下层不知道上层），不以目录名或业务重要度为判据。下表是 2026-10-31
-的快照；**层内 lib 的权威清单是 `apps/server/eslint.config.ts` 的分层名单**（`lib-registration.drift.spec.ts`
-按「`libs/` 下含 `src/index.ts` 的目录」机械对账），不要拿本表的行数当计数。
+的快照，**2026-12-01 按现状订正过两处**：`context` 已并入 `als`（2026-11-04），`delay` 抽出后
+成死库、已于 2026-11 删除。**层内 lib 的权威清单仍是 `apps/server/eslint.config.ts` 的分层名单**
+（`lib-registration.drift.spec.ts` 按「`libs/` 下含 `src/index.ts` 的目录」机械对账），
+不要拿本表的行数当计数。
 
-| 层                        | lib                                                                                                        | 说明                                                                                                                            |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| 基建（9）                 | `config` `const` `context` `db` `decorators` `exceptions` `pipes` `types` `utils`                          | 不依赖任何领域概念                                                                                                              |
-| 技术 · tech-base（14）    | `als` `blpath` `cookie` `crypto` `delay` `lock` `queue` `sse` `cache` `throttle` `mailer` `sms` `rsa` `ip` | 纯技术设施（缓存 / 队列 / 加密 / 邮件短信 / IP），不感知域与数据面                                                              |
-| 技术 · tech-assemble（5） | `repository` `list` `crud` `scope-resolver` `token`                                                        | 跨域装配内核（仓储基座、列表、CRUD、数据范围、token）                                                                           |
-| identity 内核（1）        | `identity`                                                                                                 | 用户身份栈（用户 / 设备 / MFA / OAuth / 偏好），被 system / auth / security 共同消费                                            |
-| 领域域（3）               | `system` `auth` `security`                                                                                 | 各自的 service / repository / entity 与 shared 能力                                                                             |
-| 装配（1）                 | `guards`                                                                                                   | guard / decorator / interceptor 装配层 —— import identity / system / auth / security 来装配安全链；`app-domain` 再依赖 `guards` |
-| app-domain（1）           | `app-domain`                                                                                               | app / shared 域的数据面（demo / error / key / logger / monitor / setting / area / ali / mask）                                  |
+| 层                        | lib                                                                                                | 说明                                                                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 基建（8）                 | `config` `const` `db` `decorators` `exceptions` `pipes` `types` `utils`                            | 不依赖任何领域概念                                                                                                              |
+| 技术 · tech-base（13）    | `als` `blpath` `cookie` `crypto` `lock` `queue` `sse` `cache` `throttle` `mailer` `sms` `rsa` `ip` | 纯技术设施（缓存 / 队列 / 加密 / 邮件短信 / IP），不感知域与数据面                                                              |
+| 技术 · tech-assemble（5） | `repository` `list` `crud` `scope-resolver` `token`                                                | 跨域装配内核（仓储基座、列表、CRUD、数据范围、token）                                                                           |
+| identity 内核（1）        | `identity`                                                                                         | 用户身份栈（用户 / 设备 / MFA / OAuth / 偏好），被 system / auth / security 共同消费                                            |
+| 领域域（3）               | `system` `auth` `security`                                                                         | 各自的 service / repository / entity 与 shared 能力                                                                             |
+| 装配（1）                 | `guards`                                                                                           | guard / decorator / interceptor 装配层 —— import identity / system / auth / security 来装配安全链；`app-domain` 再依赖 `guards` |
+| app-domain（1）           | `app-domain`                                                                                       | app / shared 域的数据面（demo / error / key / logger / monitor / setting / area / ali / mask）                                  |
+
+注：表中括号里的数字是**该行 lib 数**（非层数），行数按 lib 而非层计 —— 装配层含 `guards` 与
+`app-domain` 两个 lib，分行列出。
 
 > **2026-11-02 更新**：技术层在 `eslint.config.ts` 里拆成两条 `layer` —— `TECH_LIBS` 已拆成
 > `TECH_BASE_LIBS` + `TECH_ASSEMBLE_LIBS`，允许边只有 assemble → base 单向（反向即违规）；
@@ -279,8 +284,11 @@ db / cron / 各域 HTTP 组合根 / guard 与 interceptor。`apps/worker` 与 `a
 - 默认部署形态不变：未设 `WORKER_STANDALONE` 时 api 行为与解耦前一致，`openapi.json` 零 diff
   是每次改动的裁判；worker 是**可选**入口，`WORKER_STANDALONE=true` 时 api 让出 cron，
   worker 的组合根承接（见 `apps/worker/README.md`）。
-- 新增内部 lib 的动作固定为「建目录 + 五处注册（paths / nest / swc / tsconfig include /
-  ESLint 分层名单）+ lint 通过」；漏任何一处 drift spec 会红（第 ⑤ 面即分层名单对账）。
+- 新增内部 lib 的动作固定为「建目录 + 3 处注册（根 `tsconfig.json` 的 `paths`、
+  `eslint.config.ts` 的分层名单、`lib-registration.drift.spec.ts` 的分层矩阵）+ lint 通过」，
+  `pnpm walnut scaffold:lib` 可一键完成。注册面已按
+  [ADR 0032](./0032-backend-tsconfig-single-source-and-build-assertions.md) 从五处折叠为三处
+  （nest `filenames` / app include / `projects` 只做结构断言）；漏任何一处 drift spec 会红。
 - 新增领域的能力默认拆成「lib 数据面 + app HTTP 组合根」两层；只有确认不触碰 wire DTO /
   guard 装配时才考虑把 controller 也下沉。
 - **锁只有一个端口**（D11）：`WALNUT_ADMIN_LOCK` + `WalnutLockService` 在 `libs/lock`，murlock 是
@@ -297,3 +305,10 @@ db / cron / 各域 HTTP 组合根 / guard 与 interceptor。`apps/worker` 与 `a
 - [ADR 0012](./0012-toolchain-divergence.md)：server 自有 tsconfig / SWC 工具链
 - [ADR 0013](./0013-barrel-exports-policy.md)：barrel 策略（约束 workspace package 入口；lib barrel 的 `export *` 不受该条约束）
 - [架构待办](../monorepo/architecture-todo.md) 的 A12：内部 lib 抽取计划（批 0-10 已执行完毕）
+
+## 2026-12-01 追记：分层表的真源
+
+Decision 1 的层表只是**快照**：唯一真源是 `apps/server/eslint.config.ts` 的分层名单
+（`INFRA_LIBS` / `EXCEPTION_LIBS` / `TECH_BASE_LIBS` / `TECH_ASSEMBLE_LIBS` / `DOMAIN_LIBS` /
+`TOP_LIBS`），磁盘目录与名单的对账由 `lib-registration.drift.spec.ts` 机械完成。本表的 lib
+名单与计数不要单独引用；lib 有增删时以该文件与 `apps/server/libs/` 目录为准。

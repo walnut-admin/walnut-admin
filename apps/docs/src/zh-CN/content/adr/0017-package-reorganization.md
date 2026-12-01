@@ -734,3 +734,24 @@ interface VerifyAuthHandler {
 - [ADR-0011](0011-dependency-governance-release.md) — 依赖治理 + changeset 发布
 - [ADR-0012](0012-toolchain-divergence.md) — 前后端工具链分歧（含 tag-based boundaries）
 - [ADR-0013](0013-barrel-exports-policy.md) — Barrel export 策略
+
+## 2026-12-01 追记：Phase 3.x 清单的走向与 `createWalnutStore` 的实际收益
+
+本 ADR 的 Phase 3.x 清单与「24 个 store 文件去样板」的收益描述，与 2026-12-01 的现状不符。
+原文与 `Remaining Checklist` 不回溯改写，订正如下；实施口径以
+[package-extraction-plan.md](../plans/package-extraction-plan.md) 为准。
+
+- **`@walnut/ui`（Step 3.1 / 决策 4 相关）**：**已于 2026-11 整体删除** —— 抽包后 Form 的组件
+  注册表悬空、`Base:Switch` 静默不渲染，透传组件全部回到 `apps/admin/src/components/UI/`。
+  2026-12-01 拍板改为**中期分批重建**，约束：源码直消费起步（包级 `build.outputs: []`）、
+  `vue` / `naive-ui` 仅设 peerDependencies、**零 store / i18n / router / 业务依赖**、重三方
+  （echarts / codemirror / tinymce 类）不进包；Form / Table / CRUD / Tree 永不整体迁包
+  （headless 拆分是长期触发项）。批次与验收见新计划。
+- **`@walnut/i18n`（Step 3.2）**：未建，且**维持不建** —— 语言包的运行时真源在后端数据库，
+  admin 本地 `messages` 为空，没有可共享的语言资产；本文设想的 `LocaleFetcher` / `LocaleCache`
+  只是单 app 的启动接线。
+- **`@walnut/security`（Step 3.3）**：未建，且**维持不建** —— 密码学原语已在 `@walnut/client`，
+  admin 残余是 store / router / axios 编排；抽包需要三组 provider 接口，而消费方只有一个。
+- **`createWalnutStore`（Step 3.4）**：收益描述**已失效** —— 工厂落地后实测 0 个消费点，
+  admin 的 store 仍各自手写 `useInside` / `useOutside` 访问器。它已纳入短期退役（连同
+  `@walnut/client` 的 `pinia` peer 声明）。
