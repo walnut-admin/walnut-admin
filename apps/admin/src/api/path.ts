@@ -1,14 +1,43 @@
+import type { ApiPath, ApiPathPrefix } from '@walnut/api-types'
+
 /**
- * 路由模板填参（contract 占位常量 → 实际请求 URL）。
+ * 路由模板填参 / 动态拼接（contract 路由常量 → 实际请求 URL）。
  *
  * 占位语法与 OpenAPI paths 同源：`{name}`（C9 / D10 统一；Nest 源仍是 `:name`，
- * route parity 在比对时把两种语法归一为同一占位名）。选共享 helper 而不是各调用点
- * `.replace('{id}', id)` 的原因：
- * - 8 个消费点形态完全相同（单占位、参数必填），helper 是一处实现、一处演进；
- * - 第二段把 template 参数约束到 `ApiPath` 后，常量值是否真的存在于 openapi paths
- *   由类型检查兜底（写错 / 改名 = 编译红），`replace` 直调没有这个锚点；
- * - 替换用函数形式，参数里的 `$&` / `$'` 不会被当成替换模式注入。
+ * route parity 在比对时把两种语法归一为同一占位名）。两个 helper 各自带类型约束：
+ *
+ * - {@link fillRoute}：`template` 必须是 `paths` 的键（`ApiPath`），同时按模板里的
+ *   占位名要求实参 —— 模板写错 / 改名 / 参数名不匹配都是编译红；
+ * - {@link appendRoute}：`prefix` 只能取 `ApiPathPrefix`（paths 里动态路径的静态前缀）
+ *   —— 尾参端点的前缀拼错 / 改名同样编译红；完整路径由 route parity 与真实调用面兜底。
+ *
+ * 替换用函数形式，参数里的 `$&` / `$'` 不会被当成替换模式注入。
  */
-export function fillRoute(template: string, params: Record<string, string>): string {
+export function fillRoute<P extends ApiPath>(
+  template: P,
+  params: Record<TemplateParamNames<P>, string>,
+): string {
+  return applyParams(template, params)
+}
+
+/**
+ * 动态尾段拼接（contract 前缀 + 运行时段）。
+ *
+ * 只做 `/` 连接；传给它的前缀受 {@link ApiPathPrefix} 约束，这是「动态拼接」的
+ * 显式 API（不是 `string` 兜底）—— 静态端点请直接用 `satisfies ApiPath` 或 fillRoute。
+ */
+export function appendRoute<P extends ApiPathPrefix>(
+  prefix: P,
+  ...segments: (string | number)[]
+): string {
+  return [prefix, ...segments].join('/')
+}
+
+/** 从路径模板里抽出全部占位名（`/x/{a}/{b}` → `'a' | 'b'`） */
+type TemplateParamNames<P extends string> = P extends `${string}{${infer Name}}${infer Rest}`
+  ? Name | TemplateParamNames<Rest>
+  : never
+
+function applyParams(template: string, params: Readonly<Record<string, string>>): string {
   return template.replace(/\{(\w+)\}/g, (match, name: string) => params[name] ?? match)
 }

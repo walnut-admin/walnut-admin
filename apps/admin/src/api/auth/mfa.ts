@@ -1,4 +1,5 @@
 import type {
+  ApiPath,
   AuthMfaAvailableMethod,
   AuthMfaTotpBind,
   AuthMfaTotpBindRequest,
@@ -18,7 +19,7 @@ import { getAppAxios } from '@/utils/http/instance'
  */
 export function authMfaStatusAPI() {
   return getAppAxios().get<AuthMfaAvailableMethod[]>({
-    url: AuthRoutes.MFA_STATUS,
+    url: AuthRoutes.MFA_STATUS satisfies ApiPath,
   })
 }
 
@@ -27,7 +28,7 @@ export function authMfaStatusAPI() {
  */
 export function authMfaVerifyAPI(trusted: boolean) {
   return getAppAxios().post<AuthTokenPayload>({
-    url: AuthRoutes.MFA_VERIFY,
+    url: AuthRoutes.MFA_VERIFY satisfies ApiPath,
     data: {
       trusted,
     },
@@ -43,7 +44,7 @@ export function authMfaVerifyAPI(trusted: boolean) {
  */
 export function authMfaTotpGenerateAPI() {
   return getAppAxios().post<AuthMfaTotpGenerate>({
-    url: SystemEndpointRoutes.USER_MFA_TOTP_GENERATE,
+    url: SystemEndpointRoutes.USER_MFA_TOTP_GENERATE satisfies ApiPath,
   })
 }
 
@@ -52,7 +53,7 @@ export function authMfaTotpGenerateAPI() {
  */
 export function authMfaTotpVerifyAPI(data: AuthMfaTotpVerifyRequest) {
   return getAppAxios().post<AuthTokenPayload>({
-    url: SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
+    url: SystemEndpointRoutes.USER_MFA_TOTP_VERIFY satisfies ApiPath,
     data,
   })
 }
@@ -62,7 +63,7 @@ export function authMfaTotpVerifyAPI(data: AuthMfaTotpVerifyRequest) {
  */
 export function authMfaTotpBindAPI(data: AuthMfaTotpBindRequest) {
   return getAppAxios().post<AuthMfaTotpBind>({
-    url: SystemEndpointRoutes.USER_MFA_TOTP_BIND,
+    url: SystemEndpointRoutes.USER_MFA_TOTP_BIND satisfies ApiPath,
     data,
   })
 }
@@ -72,7 +73,7 @@ export function authMfaTotpBindAPI(data: AuthMfaTotpBindRequest) {
  */
 export function authMfaTotpUnbindAPI() {
   return getAppAxios().delete<boolean>({
-    url: SystemEndpointRoutes.USER_MFA_TOTP_UNBIND,
+    url: SystemEndpointRoutes.USER_MFA_TOTP_UNBIND satisfies ApiPath,
   })
 }
 
@@ -81,7 +82,7 @@ export function authMfaTotpUnbindAPI() {
  */
 export function authMfaTotpUpdateStatusAPI(status: boolean) {
   return getAppAxios().put<boolean>({
-    url: SystemEndpointRoutes.USER_MFA_TOTP_STATUS,
+    url: SystemEndpointRoutes.USER_MFA_TOTP_STATUS satisfies ApiPath,
     data: {
       status,
     },
@@ -93,7 +94,7 @@ export function authMfaTotpUpdateStatusAPI(status: boolean) {
  */
 export function authMfaWebauthnRegisterOptionsAPI(data: AuthMfaWebauthnRegisterOptionsRequest) {
   return getAppAxios().post<AuthMfaWebauthnRegisterOptions>({
-    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_REGISTER_OPTIONS,
+    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_REGISTER_OPTIONS satisfies ApiPath,
     data,
   })
 }
@@ -105,7 +106,7 @@ export function authMfaWebauthnRegisterVerifyAPI(
   data: IRequestPayload.Auth.MFA.Webauthn.RegisterVerify,
 ) {
   return getAppAxios().post<boolean>({
-    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_REGISTER_VERIFY,
+    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_REGISTER_VERIFY satisfies ApiPath,
     data,
   })
 }
@@ -115,7 +116,7 @@ export function authMfaWebauthnRegisterVerifyAPI(
  */
 export function authMfaWebauthnAuthenticateOptionsAPI() {
   return getAppAxios().post<AuthMfaWebauthnAuthenticateOptions>({
-    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_OPTIONS,
+    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_OPTIONS satisfies ApiPath,
   })
 }
 
@@ -126,7 +127,7 @@ export function authMfaWebauthnAuthenticateVerifyAPI(
   data: IRequestPayload.Auth.MFA.Webauthn.AuthenticateVerify,
 ) {
   return getAppAxios().post<AuthTokenPayload>({
-    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY,
+    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY satisfies ApiPath,
     data,
   })
 }

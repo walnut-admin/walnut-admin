@@ -1,13 +1,14 @@
-import type { MeSecurityTab2Status, SystemUser } from '@walnut/api-types'
+import type { ApiPath, MeSecurityTab2Status, SystemUser } from '@walnut/api-types'
 import { SystemEndpointRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
+import { appendRoute } from '../path'
 
 /**
  * @description switch role
  */
 export function switchRoleAPI(roleId: string) {
   return getAppAxios().patch<boolean>({
-    url: `${SystemEndpointRoutes.USER_ME_SWITCH_ROLE}/${roleId}`,
+    url: appendRoute(SystemEndpointRoutes.USER_ME_SWITCH_ROLE, roleId),
   })
 }
 
@@ -16,7 +17,7 @@ export function switchRoleAPI(roleId: string) {
  */
 export function getUserProfileAPI() {
   return getAppAxios().get<SystemUser>({
-    url: SystemEndpointRoutes.USER_ME_PROFILE,
+    url: SystemEndpointRoutes.USER_ME_PROFILE satisfies ApiPath,
   })
 }
 
@@ -26,7 +27,7 @@ export function getUserProfileAPI() {
  */
 export function updateProfileAPI(data: Partial<SystemUser>) {
   return getAppAxios().put<boolean>({
-    url: SystemEndpointRoutes.USER_ME_PROFILE,
+    url: SystemEndpointRoutes.USER_ME_PROFILE satisfies ApiPath,
     data,
   })
 }
@@ -36,6 +37,6 @@ export function updateProfileAPI(data: Partial<SystemUser>) {
  */
 export function getSecurityTab2StatusAPI() {
   return getAppAxios().get<MeSecurityTab2Status>({
-    url: SystemEndpointRoutes.USER_ME_SECURITY_TAB2,
+    url: SystemEndpointRoutes.USER_ME_SECURITY_TAB2 satisfies ApiPath,
   })
 }

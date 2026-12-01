@@ -9,6 +9,7 @@ import type {
 } from '@walnut/api-types'
 import { SystemEndpointRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
+import { appendRoute } from '../path'
 
 /*
  * `type` / `purpose` 是**路径参数**（server `user_identity.controller.ts` 用
@@ -26,7 +27,7 @@ import { getAppAxios } from '@/utils/http/instance'
  */
 export function getSecurityTab1StatusAPI2(purpose: SystemUserIdentityPurpose) {
   return getAppAxios().get<MeSecurityTab1Status>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_STATUS}/${purpose}`,
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_STATUS, purpose),
   })
 }
 
@@ -39,7 +40,7 @@ export function checkUserIdentityAPI(
   data: SystemUserIdentityCheckRequest,
 ) {
   return getAppAxios().post<boolean>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_CHECK}/${type}/${purpose}`,
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_CHECK, type, purpose),
     data,
   })
 }
@@ -53,7 +54,7 @@ export function bindUserIdentityAPI(
   data: SystemUserIdentityBindRequest,
 ) {
   return getAppAxios().post<boolean>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_BIND}/${type}/${purpose}`,
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_BIND, type, purpose),
     data,
   })
 }
@@ -66,7 +67,7 @@ export function unBindUserIdentityAPI(
   purpose: SystemUserIdentityPurpose,
 ) {
   return getAppAxios().delete<boolean>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_UNBIND}/${type}/${purpose}`,
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_UNBIND, type, purpose),
   })
 }
 
@@ -78,7 +79,7 @@ export function sendCodeForVerifyAPI(
   purpose: SystemUserIdentityPurpose,
 ) {
   return getAppAxios().post<boolean>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_SEND_CODE}/${type}/${purpose}`,
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_SEND_CODE, type, purpose),
   })
 }
 
@@ -91,7 +92,7 @@ export function updateUserIdentityStatusAPI(
   data: SystemUserIdentityStatusRequest,
 ) {
   return getAppAxios().put<boolean>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_STATUS}/${type}/${purpose}`,
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_STATUS, type, purpose),
     data,
   })
 }
@@ -105,7 +106,7 @@ export function verifyUserIdentityAPI(
   data: SystemUserIdentityVerifyRequest,
 ) {
   return getAppAxios().post<boolean>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_VERIFY}/${type}/${purpose}`,
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_VERIFY, type, purpose),
     data,
   })
 }

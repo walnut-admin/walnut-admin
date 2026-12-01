@@ -1,4 +1,4 @@
-import type { SystemDeptTree } from '@walnut/api-types'
+import type { ApiPath, SystemDeptTree } from '@walnut/api-types'
 import { SystemEndpointRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 
@@ -6,6 +6,6 @@ import { getAppAxios } from '@/utils/http/instance'
 // 部门管理页本批不做 —— 写路径继续走 server 的 system/dept CRUD。
 export function getDeptTreeAPI() {
   return getAppAxios().get<SystemDeptTree[]>({
-    url: SystemEndpointRoutes.DEPT_TREE,
+    url: SystemEndpointRoutes.DEPT_TREE satisfies ApiPath,
   })
 }

@@ -1,7 +1,8 @@
-import type { components, SystemUserLockStatus } from '@walnut/api-types'
+import type { ApiPath, components, SystemUserLockStatus } from '@walnut/api-types'
 import type { IStoreApp } from '@/store/types'
 import { SystemEndpointRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
+import { appendRoute } from '../path'
 
 /**
  * 锁屏偏好写入（`PATCH /system/user/lock/preference`）。
@@ -16,7 +17,7 @@ export function updateLockPreferenceAPI(
   data: components['schemas']['SysUserLockPreferenceUpdateDto'],
 ) {
   return getAppAxios().patch<boolean>({
-    url: SystemEndpointRoutes.USER_LOCK_PREFERENCE,
+    url: SystemEndpointRoutes.USER_LOCK_PREFERENCE satisfies ApiPath,
     data,
     _autoEncryptRequestData: ['lockPwdHash'],
   })
@@ -25,14 +26,14 @@ export function updateLockPreferenceAPI(
 // get lock status
 export function getLockStatusAPI() {
   return getAppAxios().get<SystemUserLockStatus>({
-    url: SystemEndpointRoutes.USER_LOCK_READ,
+    url: SystemEndpointRoutes.USER_LOCK_READ satisfies ApiPath,
   })
 }
 
 // lock
 export function lockAPI(lockRoute: IStoreApp.LockRoute) {
   return getAppAxios().patch<boolean>({
-    url: SystemEndpointRoutes.USER_LOCK,
+    url: SystemEndpointRoutes.USER_LOCK satisfies ApiPath,
     data: { lockRoute },
   })
 }
@@ -45,7 +46,7 @@ export function lockAPI(lockRoute: IStoreApp.LockRoute) {
  */
 export function unlockAPI(lockPwdHash?: string) {
   return getAppAxios().patch<boolean>({
-    url: SystemEndpointRoutes.USER_LOCK_UNLOCK,
+    url: SystemEndpointRoutes.USER_LOCK_UNLOCK satisfies ApiPath,
     data: lockPwdHash ? { lockPwdHash } : {},
     _autoEncryptRequestData: ['lockPwdHash'],
   })
@@ -59,7 +60,7 @@ export function unlockAPI(lockPwdHash?: string) {
  */
 export function verifyStartAPI(data: components['schemas']['SysUserLockVerifyStartDto']) {
   return getAppAxios().post<string>({
-    url: SystemEndpointRoutes.USER_LOCK_VERIFY_START,
+    url: SystemEndpointRoutes.USER_LOCK_VERIFY_START satisfies ApiPath,
     data,
   })
 }
@@ -72,7 +73,7 @@ export function verifyStartAPI(data: components['schemas']['SysUserLockVerifySta
  */
 export function verifyFinishAPI(data: components['schemas']['SysUserLockVerifyFinishDto']) {
   return getAppAxios().post<boolean>({
-    url: SystemEndpointRoutes.USER_LOCK_VERIFY_FINISH,
+    url: SystemEndpointRoutes.USER_LOCK_VERIFY_FINISH satisfies ApiPath,
     data,
   })
 }
@@ -84,6 +85,6 @@ export function verifyFinishAPI(data: components['schemas']['SysUserLockVerifyFi
  */
 export function resetUserLockAPI(userId: string) {
   return getAppAxios().put<boolean>({
-    url: `${SystemEndpointRoutes.USER_LOCK_RESET}/${userId}`,
+    url: appendRoute(SystemEndpointRoutes.USER_LOCK_RESET, userId),
   })
 }

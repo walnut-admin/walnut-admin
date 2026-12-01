@@ -1,4 +1,5 @@
 import type {
+  ApiPath,
   SystemDevice,
   SystemDeviceHistoryUser,
   SystemDeviceInitialResponse,
@@ -65,7 +66,7 @@ export async function initialDeviceAPI() {
   const isPrivate = await getIsInIncognitoMode()
 
   return getAppAxios().post<SystemDeviceInitialResponse>({
-    url: SystemEndpointRoutes.DEVICE_INITIAL,
+    url: SystemEndpointRoutes.DEVICE_INITIAL satisfies ApiPath,
     data: {
       // 批次 11 / P4：不再发 `deviceName` —— B5 起设备名由服务端生成（`<类型>_<8hex>`），
       // 这里再发只会被 wire 白名单判成 40099。

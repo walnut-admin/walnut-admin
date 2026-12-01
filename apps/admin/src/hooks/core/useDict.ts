@@ -92,7 +92,8 @@ export function useDict(types: string | string[]) {
     loading.value = true
     try {
       if (isStringType) {
-        const res = await getDictByTypeAPI(types)
+        // 生成物/服务端口径是 string[]（单元素数组在 wire 上就是 `types=<value>`）
+        const res = await getDictByTypeAPI([types])
         const [first] = res
         if (first) setDictIntoMap(types, first)
         return res

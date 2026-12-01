@@ -1,9 +1,10 @@
-import type { SystemLocale } from '@walnut/api-types'
+import type { EndpointQuery, SystemLocale } from '@walnut/api-types'
 import type { Recordable } from 'easy-fns-ts'
 import type { ValueOfAppConstLocale } from '@/const/app'
 import { SystemEndpointRoutes, SystemRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
+import { appendRoute } from '../path'
 
 /**
  * locale 的 CRUD 与其余模块不同形：list 行是按 key 分组的聚合行（`groupKey`，**没有 id**），
@@ -23,9 +24,8 @@ export const localeAPI = new BaseAPI<SystemLocale>({
  */
 export function getI18nMsgAPI(lang: ValueOfAppConstLocale, cache = 1) {
   return getAppAxios().get<Recordable>({
-    url: `${SystemEndpointRoutes.LOCALE_MESSAGE}/${lang}`,
-    params: {
-      cache,
-    },
+    url: appendRoute(SystemEndpointRoutes.LOCALE_MESSAGE, lang),
+    // query 真源 = paths['/system/locale/message/{locale}']['get']（cache 可选，缺省 1）
+    params: { cache } satisfies EndpointQuery<'/system/locale/message/{locale}', 'GET'>,
   })
 }

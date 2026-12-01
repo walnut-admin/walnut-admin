@@ -1,4 +1,4 @@
-import type { AuthTokenPayload } from '@walnut/api-types'
+import type { ApiPath, AuthTokenPayload } from '@walnut/api-types'
 import type { IRequestPayload } from '../request'
 import { AuthRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
@@ -12,7 +12,7 @@ import { getAppAxios } from '@/utils/http/instance'
  */
 export function authWithGoogleAPI(data: IRequestPayload.Auth.Google) {
   return getAppAxios().post<AuthTokenPayload>({
-    url: AuthRoutes.GOOGLE,
+    url: AuthRoutes.GOOGLE satisfies ApiPath,
     data,
   })
 }

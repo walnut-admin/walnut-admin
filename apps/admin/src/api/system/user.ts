@@ -1,4 +1,5 @@
 import type {
+  ApiPath,
   AuthOpaqueFinishChangePasswordForAdminRequest,
   AuthOpaqueStartChangePasswordForAdminRequest,
   SystemUser,
@@ -16,7 +17,7 @@ export const userAPI = new BaseAPI<SystemUser>({
  */
 export function clearPasswordAPI(data: { id: string }) {
   return getAppAxios().post<boolean>({
-    url: AuthRoutes.OPAQUE_ADMIN_PASSWORD_CLEAR,
+    url: AuthRoutes.OPAQUE_ADMIN_PASSWORD_CLEAR satisfies ApiPath,
     data,
   })
 }
@@ -26,7 +27,7 @@ export function clearPasswordAPI(data: { id: string }) {
  */
 export function updatePasswordStartAPI(data: AuthOpaqueStartChangePasswordForAdminRequest) {
   return getAppAxios().post<string>({
-    url: AuthRoutes.OPAQUE_ADMIN_PASSWORD_UPDATE_START,
+    url: AuthRoutes.OPAQUE_ADMIN_PASSWORD_UPDATE_START satisfies ApiPath,
     data,
   })
 }
@@ -36,7 +37,7 @@ export function updatePasswordStartAPI(data: AuthOpaqueStartChangePasswordForAdm
  */
 export function updatePasswordFinishAPI(data: AuthOpaqueFinishChangePasswordForAdminRequest) {
   return getAppAxios().post<boolean>({
-    url: AuthRoutes.OPAQUE_ADMIN_PASSWORD_UPDATE_FINISH,
+    url: AuthRoutes.OPAQUE_ADMIN_PASSWORD_UPDATE_FINISH satisfies ApiPath,
     data,
   })
 }

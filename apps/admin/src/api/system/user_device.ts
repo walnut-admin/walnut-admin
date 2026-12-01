@@ -1,4 +1,5 @@
 import type {
+  ApiPath,
   SystemUserDeviceListItem,
   SystemUserDeviceUpdateNameRequest,
   SystemUserLockUnLockRequest,
@@ -6,6 +7,7 @@ import type {
 import type { BaseListResponse } from '@walnut/contract'
 import { SystemEndpointRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
+import { appendRoute } from '../path'
 
 /*
  * `deviceId` 是**路径参数**（server `user_device.controller.ts` 的 `@Param('deviceId')`），
@@ -22,7 +24,7 @@ import { getAppAxios } from '@/utils/http/instance'
  */
 export function listUserDevicesAPI() {
   return getAppAxios().get<BaseListResponse<SystemUserDeviceListItem>>({
-    url: SystemEndpointRoutes.USER_DEVICE_LIST,
+    url: SystemEndpointRoutes.USER_DEVICE_LIST satisfies ApiPath,
   })
 }
 
@@ -31,7 +33,7 @@ export function listUserDevicesAPI() {
  */
 export function updateUserDeviceNameAPI(deviceId: string, data: SystemUserDeviceUpdateNameRequest) {
   return getAppAxios().put<boolean>({
-    url: `${SystemEndpointRoutes.USER_DEVICE_UPDATE_NAME}/${deviceId}`,
+    url: appendRoute(SystemEndpointRoutes.USER_DEVICE_UPDATE_NAME, deviceId),
     data,
   })
 }
@@ -41,7 +43,7 @@ export function updateUserDeviceNameAPI(deviceId: string, data: SystemUserDevice
  */
 export function forceQuitUserDeviceAPI(deviceId: string) {
   return getAppAxios().delete<boolean>({
-    url: `${SystemEndpointRoutes.USER_DEVICE_FORCE_QUIT}/${deviceId}`,
+    url: appendRoute(SystemEndpointRoutes.USER_DEVICE_FORCE_QUIT, deviceId),
   })
 }
 
@@ -50,7 +52,7 @@ export function forceQuitUserDeviceAPI(deviceId: string) {
  */
 export function lockUserDeviceAPI(deviceId: string) {
   return getAppAxios().put<boolean>({
-    url: `${SystemEndpointRoutes.USER_DEVICE_LOCK}/${deviceId}`,
+    url: appendRoute(SystemEndpointRoutes.USER_DEVICE_LOCK, deviceId),
   })
 }
 
@@ -62,7 +64,7 @@ export function lockUserDeviceAPI(deviceId: string) {
  */
 export function unlockUserDeviceAPI(deviceId: string, data: SystemUserLockUnLockRequest) {
   return getAppAxios().put<boolean>({
-    url: `${SystemEndpointRoutes.USER_DEVICE_UNLOCK}/${deviceId}`,
+    url: appendRoute(SystemEndpointRoutes.USER_DEVICE_UNLOCK, deviceId),
     // 与 `unlockAPI`（user_lock.ts）同款：缺省密码时不带该键（拦截器对空串也不加密，
     // 这里保持 body 形状与旧实现一致）
     data: data.lockPwdHash ? { lockPwdHash: data.lockPwdHash } : {},

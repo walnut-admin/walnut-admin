@@ -1,4 +1,4 @@
-import type { SystemMenu, SystemMenuTreeResponse } from '@walnut/api-types'
+import type { ApiPath, SystemMenu, SystemMenuTreeResponse } from '@walnut/api-types'
 import { SystemEndpointRoutes, SystemRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
@@ -12,6 +12,6 @@ export const menuAPI = new BaseAPI<SystemMenu>({
 // get tree data for menu page
 export function getMenuTreeAPI() {
   return getAppAxios().get<SystemMenuTreeResponse>({
-    url: SystemEndpointRoutes.MENU_TREE,
+    url: SystemEndpointRoutes.MENU_TREE satisfies ApiPath,
   })
 }
