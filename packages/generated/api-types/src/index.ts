@@ -10,7 +10,7 @@
  * 一致性：prepush 的「openapi 一致性」段跑 导出 → 生成 → `git diff --exit-code`，
  * server DTO 漂移会在这里变红。
  */
-import type { components } from './schema'
+import type { components, paths } from './schema'
 
 export type { components, paths } from './schema'
 
@@ -357,3 +357,93 @@ export type SystemUserDeviceUpdateNameRequest = components['schemas']['SysUserDe
 
 /** `PUT /system/user/device/unlock/{deviceId}` 的 body（`lockPwdHash` 可缺省）。 */
 export type SystemUserLockUnLockRequest = components['schemas']['SysUserLockUnLockDto']
+
+// ---------------------------------------------------------------- paths 推导工具
+//
+// C9 / D10：admin API 函数的 url / query 直接由生成物的 `paths` 推导（e2e
+// `lib/protocol/api-types.ts` 已验证同一形态，本包是它的 admin 侧同源别名层）。
+// 仍是**纯类型、零运行时** —— 不引入 client 生成器，也不改变 `schema.d.ts` 的产出方式。
+//
+// 判据：手写字面量路径必须存在于 `paths`（类型实参 / `satisfies` 处当场报错），
+// 需要动态拼接时走显式的 `DynamicEndpointData` / `ApiPathPrefix`，没有 `string` 兜底。
+
+/** 协议方法名（大写，与 axios / fetch 的 method 同形） */
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+
+/** 生成物里的路径表用小写方法名（`paths['/system/user/list']['post']`） */
+type MethodKey<M extends HttpMethod> = Lowercase<M>
+
+/**
+ * 生成物里的合法路径（`paths` 的字符串键）。
+ *
+ * 手写路径不存在于 `paths` 时，把它用作 `ApiPath` 实参（或 `satisfies ApiPath`）
+ * 会在类型检查处直接报错（TS2344 / TS1360），而不是静默退化成宽类型。
+ */
+export type ApiPath = keyof paths & string
+
+/** 某路径 + 方法的操作对象；方法不在生成物里就是 `never` */
+type OperationAt<P extends ApiPath, M extends HttpMethod> =
+  MethodKey<M> extends keyof paths[P] ? NonNullable<paths[P][MethodKey<M>]> : never
+
+/**
+ * 端点声明的 query 参数类型（生成物的 `parameters.query`）。
+ *
+ * 端点没有 query 时是 `never` —— 调用点写 `params` 会立刻不满足约束；
+ * query 全可选的端点保留生成物的可选性（与 openapi.json 一一对应）。
+ */
+export type EndpointQuery<P extends ApiPath, M extends HttpMethod> =
+  OperationAt<P, M> extends { parameters: { query?: infer Query } } ? NonNullable<Query> : never
+
+/** 操作对象的 JSON 响应壳（`{ data?, code?, msg? }`） */
+type JsonBodyOf<Op> = Op extends {
+  responses: { 200: { content: { 'application/json': infer Body } } }
+}
+  ? Body
+  : never
+
+/**
+ * 壳里的 `data`。生成侧把它标成可选（同一个 DTO 有时兼任入参），但成功响应必然带
+ * `data`（非 20000 的壳在客户端已经抛错），所以这里去掉 optional。
+ */
+type DataOf<Body> = Body extends { data?: infer Data } ? NonNullable<Data> : never
+
+type BodyOf<P extends ApiPath, M extends HttpMethod> = JsonBodyOf<OperationAt<P, M>>
+
+/**
+ * 某端点成功响应的 `data` 类型（与 e2e `lib/protocol/api-types.ts` 同一推导）。
+ *
+ * 条件写成分发关闭的元组（`[T] extends [never]`）：直接用 `T extends never` 在 `T` 是
+ * 未解析的泛型时会得到 `never` 而不是分支结果。
+ */
+export type EndpointData<P extends ApiPath, M extends HttpMethod> = [BodyOf<P, M>] extends [never]
+  ? Record<string, unknown>
+  : [DataOf<BodyOf<P, M>>] extends [never]
+    ? Record<string, unknown>
+    : DataOf<BodyOf<P, M>>
+
+/**
+ * 动态拼接路径的**显式降级**：`P` 是含运行时 id 的模板串（如
+ * `` `${SystemRoutes.USER}/${id}` ``）时不在 `paths` 键集里，按既有口径回落宽类型。
+ *
+ * 与 {@link EndpointData} 的分工：**手写字面量**请用 `EndpointData`（路径拼错 = 编译红）；
+ * 只有真的拼不出来才用本别名 —— 它不是静默吞错的逃生门，是动态拼接这一类的显式 API。
+ */
+export type DynamicEndpointData<P extends string, M extends HttpMethod> = P extends ApiPath
+  ? EndpointData<P, M>
+  : Record<string, unknown>
+
+/**
+ * 动态尾段 URL 的静态前缀集合：`paths` 里**以占位段收尾**的路径去掉尾部占位段后的
+ * 前缀（`/system/user/device/update-name/{deviceId}` → `/system/user/device/update-name`）。
+ *
+ * contract 的尾参端点常量（`USER_DEVICE_UPDATE_NAME` 等）与 CRUD 前缀（`SystemRoutes.USER`
+ * 等）都落在这一联合里；admin 的动态拼接收敛到它，「前缀拼错 / 端点改名」在类型实参处
+ * 直接报错。中间参模板（`/system/device/{id}/lock`）**不是**前缀 —— 它整条就是 `paths`
+ * 键，用 `ApiPath` 本身约束。
+ */
+export type ApiPathPrefix = StripTrailingPlaceholders<Extract<ApiPath, `${string}{${string}}`>>
+
+/** 去掉尾部连续占位段（`{...}`）后的静态前缀；中间参模板原样保留 */
+type StripTrailingPlaceholders<P extends string> = P extends `${infer Head}/{${string}}`
+  ? StripTrailingPlaceholders<Head>
+  : P
