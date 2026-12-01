@@ -27761,7 +27761,11 @@
           },
           "lang": {
             "type": "string",
-            "title": "language short"
+            "title": "language short",
+            "enum": [
+              "zh_CN",
+              "en_US"
+            ]
           },
           "description": {
             "type": "string",
@@ -27812,7 +27816,11 @@
         "properties": {
           "lang": {
             "type": "string",
-            "title": "language short"
+            "title": "language short",
+            "enum": [
+              "zh_CN",
+              "en_US"
+            ]
           },
           "description": {
             "type": "string",
@@ -27842,7 +27850,11 @@
         "properties": {
           "lang": {
             "type": "string",
-            "title": "language short"
+            "title": "language short",
+            "enum": [
+              "zh_CN",
+              "en_US"
+            ]
           },
           "description": {
             "type": "string",
@@ -27878,7 +27890,11 @@
           },
           "lang": {
             "type": "string",
-            "title": "language short"
+            "title": "language short",
+            "enum": [
+              "zh_CN",
+              "en_US"
+            ]
           },
           "description": {
             "type": "string",
@@ -28020,7 +28036,11 @@
           },
           "lang": {
             "type": "string",
-            "title": "language short"
+            "title": "language short",
+            "enum": [
+              "zh_CN",
+              "en_US"
+            ]
           },
           "description": {
             "type": "string",

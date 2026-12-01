@@ -97,6 +97,7 @@ import {
   SysRoleDTOBase,
   SysRoleEntity,
 } from '@walnut-server/system'
+import { Locale } from '@walnut/contract'
 import { CacheKeyStrategy, MenuTernal, MenuType } from '@walnut/contract/menu'
 import { plainToInstance } from 'class-transformer'
 import { getMetadataStorage, validateSync } from 'class-validator'
@@ -746,6 +747,8 @@ const ENUM_SOURCE_CASES: ReadonlyArray<IEnumSourceCase> = [
     column: 'tag_type',
     source: SysDictDataTagTypeConst,
   },
+  // C10-2 / D9：语言代号封闭到 contract Locale（DTO onlyIn / OpenAPI enum / DB CHECK 三处同集）
+  { constraintName: 'ck_sys_lang_lang', table: 'sys_lang', column: 'lang', source: Locale },
   {
     constraintName: 'ck_user_device_link_type',
     table: 'sys_user_device',

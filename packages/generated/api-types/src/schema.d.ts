@@ -5927,8 +5927,11 @@ export interface components {
              * @description If you change the field name of updatedAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying
              */
             updatedAt?: string;
-            /** language short */
-            lang: string;
+            /**
+             * language short
+             * @enum {string}
+             */
+            lang: "zh_CN" | "en_US";
             /** language describe */
             description: string;
             /**
@@ -5955,8 +5958,11 @@ export interface components {
             process?: number | null;
         };
         SysLangDTOCreateRequest: {
-            /** language short */
-            lang: string;
+            /**
+             * language short
+             * @enum {string}
+             */
+            lang: "zh_CN" | "en_US";
             /** language describe */
             description: string;
             /**
@@ -5972,8 +5978,11 @@ export interface components {
             status: boolean;
         };
         SysLangDTOUpdateRequest: {
-            /** language short */
-            lang?: string;
+            /**
+             * language short
+             * @enum {string}
+             */
+            lang?: "zh_CN" | "en_US";
             /** language describe */
             description?: string;
             /**
@@ -6001,8 +6010,11 @@ export interface components {
              * @description If you change the field name of updatedAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying
              */
             updatedAt?: string;
-            /** language short */
-            lang?: string;
+            /**
+             * language short
+             * @enum {string}
+             */
+            lang?: "zh_CN" | "en_US";
             /** language describe */
             description?: string;
             /**
@@ -6094,8 +6106,11 @@ export interface components {
              * @default null
              */
             order: number;
-            /** language short */
-            lang: string;
+            /**
+             * language short
+             * @enum {string}
+             */
+            lang: "zh_CN" | "en_US";
             /** language describe */
             description: string;
         };

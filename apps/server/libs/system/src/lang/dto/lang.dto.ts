@@ -12,7 +12,15 @@ import {
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
 import { RealPartialType, RealPickType, ResponseRowPartialType } from '@walnut-server/utils/dto'
+import { Locale } from '@walnut/contract'
 import { Expose } from 'class-transformer'
+
+/**
+ * Lang CRUD 的封闭值集（C10-2 / D9）：契约 `Locale` 是唯一真源，
+ * 运行时 `IsIn`、OpenAPI `enum`、DB `ck_sys_lang_lang` 三处同集。
+ * 非法值（如 ja_JP）在 DTO 层即 40099，不再落库后被 locale message 静默回退 en_US。
+ */
+const LANG_VALUE_SET = [...Object.values(Locale)]
 
 // 批 4 结构重构：schema/ 并入 dto/（原 schema/lang.schema.ts 的 SysLangModel
 // 改名 SysLangDTOBase），装饰器与字段本体零改动
@@ -28,6 +36,12 @@ export class SysLangDTOBase extends WalnutAdminCommonBasicModel {
   @WalnutAdminDecoratorFieldString({
     swaggerOptions: {
       title: 'language short',
+      // C10-2 / D9：enum 是 DTO 层值集的 OpenAPI 文档面（class-validator 的 IsIn
+      // 不会被 swagger 自动读取），与 validateOptions.onlyIn 同数组、同源 contract。
+      enum: LANG_VALUE_SET,
+    },
+    validateOptions: {
+      onlyIn: LANG_VALUE_SET,
     },
   })
   lang: LocaleType
@@ -163,6 +177,8 @@ export class SysLangDTOListPublicResponse {
   @WalnutAdminDecoratorFieldString({
     swaggerOptions: {
       title: 'language short',
+      // 出参同集：sys_lang 有 CHECK 兜底，public 行只可能落 contract Locale
+      enum: LANG_VALUE_SET,
     },
   })
   lang: LocaleType
