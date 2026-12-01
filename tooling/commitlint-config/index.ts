@@ -13,6 +13,8 @@ const SCOPES = [
   // platform-web
   'client',
   'http',
+  // generated（packages/generated/api-types：openapi 生成物，零手写）
+  'api-types',
   // tooling
   'eslint-config',
   'commitlint-config',
