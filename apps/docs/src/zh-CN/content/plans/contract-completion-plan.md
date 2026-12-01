@@ -74,6 +74,7 @@
 | C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                          | ✅（`3e072a99` contract / `9d6e67b5` server / `543f920d` admin / `0e001cb8` tooling）                                                          |
 | C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                          | ✅（`8c533845` contract / `e7beea6f` route parity / `fe54b920` admin / `9a99ea09` e2e）                                                        |
 | C9  | 拍板项评估（不默认执行）                   | C1-C8 评审         | —                                           | ☐                                                                                                                                              |
+| C11 | 契约工具链接入（Spectral + oasdiff，D11）  | C10                | 否（工具只读）                              | ✅（提交清单见 §4 C11 验收段）                                                                                                                 |
 
 建议主线：C0 → C1 → C2 →（C3 ∥ C5 → C6 → C7 → C8）→ C4 → C9。
 
@@ -225,7 +226,7 @@
 5. **ErrorMap**（C0 挂账）：补 `40402 → WalnutAdminExceptionRouteNotFound`；新增 `error-map.drift.spec.ts`（enum 除 20000 与 ErrorMap 键集**双向**全等，两条篡改自测：删 40402 / 插入 enum 外 50999）；`error.api-spec.ts` 的手抄清单同步补齐 C0 的 9 码 + 40402（56 码），集成冒烟（真实 HTTP + PG/Redis）逐码通过。
 6. **i18n parity**（C0 挂账）：`i18n-generated.drift.spec.ts` 解析 `i18n.generated.d.ts`（递归下降，只认 `"key": string` / 嵌套对象）并与 zh_CN / en_US 全部 namespace 的 JSON 叶子键集双向全等（段数组序列化，`{"a.b": …}` 与 `{"a":{"b":…}}` 不混同）；篡改自测覆盖「生成物缺键」「JSON 多键」。
 7. **check-seed 加固**（C3 / C7 挂账）：contract 权限解析先剥注释（`stripComments` 与 dynamic-imports 门禁同一实现）；补注释串 / `permission` 非字符串 / contract 文件缺失三条用例。字典 parity：重复值显式判红（报错消息用排序数组保证确定性，成员比较为 Set 语义）、受管 label 必须在 zh_CN / en_US `sys_locale` 存在（缺语言行也红）、`app_setting_type` / `sys_type` 纳入（`gbt_sex` 的字符串 ↔ 数值映射仍待拍板，缓纳）；perms parity 头注释补 import 别名盲区（`e30b7ec8`）。用例 33 → 48。
-8. **遗留**：oasdiff 接线（拍板项）未动；plan 第 8 条的后半「e2e `server-consts.ts` 源码解析 parity」不在本批 7 项内，仍挂账 —— 本批只落了该条前半（占位名断言）。
+8. **遗留**：~~oasdiff 接线（拍板项）未动~~ —— **C11 已接**（`contract:diff`，见 §4 C11）；plan 第 8 条的后半「e2e `server-consts.ts` 源码解析 parity」不在本批 7 项内，仍挂账 —— 本批只落了该条前半（占位名断言）。
 
 ### C5 wire 枚举上收 + 可迁档小枚举（G5）
 
@@ -359,6 +360,19 @@ paths 推导立项为下一轮批次：① 统一占位语法（contract routes 
 3. **命令族接线**：`tooling/scripts/src/lib/commands.ts` 登记 contract 族 + prepush 段（Spectral 段本地跑；oasdiff 段以「本地有二进制才跑、CI 必跑」的可用性判据落地）——全程遵守三表同步纪律（prepush / local-ci / release 互相引用且有测试钉死）。
 
 **验收**：`pnpm walnut contract:lint` / `contract:diff` 两条命令可用；首跑 findings 分诊清单（修复 or allowlist 逐条）；prepush 30→32 段全绿 + gate-wiring 测试同步；openapi.json 零 diff（工具只读不写）。
+
+**验收（已执行，2026-12-01）**：两条命令真跑；prepush 32 段（新增 `contract-lint` / `contract-diff`）。实现决策与首跑分诊如实记录：
+
+1. **Spectral 形态（依赖最简 + 仓库纪律）**：`@stoplight/spectral-cli` 6.17.1 进 `@walnut/scripts` devDependencies（catalog 新增条目；transitive 的 `rollup@2.80.0` 被 pnpm 的 trustPolicy 判「可信度下降」，按既有惯例只豁免这一个精确版本）。**`.ts` ruleset 实测不可行**：Spectral 6.17.1 的加载器报 `Unexpected token (Note that you need plugins to import files that are not JavaScript)`，YAML 里的内联 JS 也报 `Function is not defined` —— 最终形态是 `tooling/scripts/contract/spectral.yaml` + 内置函数（pattern / truthy / `spectral:oas` 的两条内置规则，其余全 off），**没有新建任何 `.js`**。规则 7 条：operationId 命名（`^[A-Z][A-Za-z0-9]*Controller_[a-z][A-Za-z0-9]*$`）、操作必须有 description、200 响应存在 / 有 content / 每个 media type 有 schema、operationId 唯一、`oas3-schema`。
+2. **首跑 findings 分诊（200 条，全部「修复 or 显式 allowlist」二选一）**：196 条「缺 description」（存量只有 summary；补描述要改 server 并重导 openapi.json，超出 C11 只读边界 → 逐条 allowlist）；2 条 `OAuthGiteeController_OAuth` / `OAuthGithubController_OAuth`（`@Get('url') OAuth()` 的 PascalCase 方法名；正则不放宽，逐条 allowlist）；2 条 `oas3-schema`（`/auth/opaque/user/login/client-error` 与 `/app/error/{code}` 的响应 `data` 是 `{ type: 'null' }` —— 3.1 语法 vs 生成物 3.0.0，逐条 allowlist 并留作后续结构修复）。allowlist 是 `contract/allowlist.json`（键 = `<code>|<jsonpath>`，理由按 code 记录）；不在表里的 finding 判红，表里未命中的键只提示。**0 条未批准**。
+3. **oasdiff 接线**：基线优先 `origin/main`、其次 `main`（`git show <ref>:apps/server/openapi.json` 落临时文件；`runSync` 补 `maxBuffer` 选项 —— openapi.json 已 >1MB，默认 1MB 上限会让 stdout 变空、看起来像「基线不存在」）。获取顺序 = 本机二进制 → docker daemon（`tufin/oasdiff` 镜像，官方 README 口径；非 `oasdiff/oasdiff`）→ 本地 `SkippedError`（退出码 3）/ CI `PreconditionError`（`GITHUB_ACTIONS=true`，退出码 2）。**保守档 = `--fail-on ERR`**（1.41.0 实测默认不断红，必须显式给）。CI 的 openapi job 末尾三步：fetch `origin/main` → 装钉版 oasdiff v1.41.0（官方 sha256 校验）→ 跑 `pnpm walnut contract:diff`。
+4. **真跑证据（本地，基线 origin/main）**：`contract:diff` 报 0 error / 80 warning / 0 info（退出 0）；把已批准放行表临时清空后同一命令报 **39 处未批准 breaking**（退出 1），逐条与已知批次一致：19 条分页 / SortDTO `minimum`、13 条 dept/post/employee `maxLength`、5 条锁屏/TOTP `minLength`、2 条 `lang` enum 收紧（C6 + C10-2）。39 条逐条记入 `contract/oasdiff-approved-breakings.txt`（oasdiff `--err-ignore` 的 `METHOD /path <说明>` 精确组合）；80 条 WARN 在保守档不阻塞（`required` 收紧 / enum 追加等需人工判读的形态）。`contract:lint` 真跑 200 findings 全部命中 allowlist、0 条未批准。
+5. **接线与三表**：命令表登记 `contract:lint` / `contract:diff`（bin `walnut-contract-lint` / `walnut-contract-diff`）；prepush 30→32 段（新段与 `gate-wiring.test.ts`、`prepush.test.ts` 的整表断言同步）；**`contract:lint` 进发版电池**（Spectral 是 devDependency，装了就在；`steps.test.ts` 与 release.md 的电池表同步）；**`contract:diff` 不进电池**（依赖外部二进制 / docker，权威触发面在 CI，`BATTERY_EXEMPT` 记口径）、也不进 `ci:local`（那里只复刻构建类步骤）。`ci-workflow.test.ts` 的 `sha256sum` 断言从「全文件禁用」收窄为「sha256sum 与 tokensList 同现」——旧内联 worker 冒烟的形态仍被钉住，C11 的资产校验不会误报。
+6. **零 diff**：两条命令只读 openapi.json / schema.d.ts；本批提交前 `git diff --stat -- apps/server/openapi.json` 为空。
+7. **提交清单**：`1f373f4a` feat(tooling)（工具实现 + 依赖）/ `9a51303c` ci(tooling)（ci.yml 接线）/ `cea948bc` feat(tooling)（prepush + 发版电池 + release.md 电池表）/ `f4ccc2fa` fix(tooling)（oasdiff 探测超时 10s→30s，杀软/满载下的假「工具缺失」）/ `7936bb61` test(tooling)（admin-credential 的 OPAQUE mock 与共享 worker 隔离，消除跨文件泄漏）/ 本 docs 提交（ci-cd.md 命令文档 + 计划勾选）。
+8. **附带修复（C11 暴露的既有隐患）**：`@walnut/vitest-config` 的 `isolate: false` 下，`admin-credential.test.ts` 的文件级 `vi.mock('@serenity-kit/opaque')` 与 `seed.test.ts` 的真实模块互相污染（`--maxWorkers=1` 两个方向都能稳定复现；C11 新增两个测试文件改变了 worker 分批，把它从偶发变成 prepush 间歇红）。按 vitest 预设头注释的口径修：本文件 `beforeAll` 里 `resetModules` 后动态导入拿 mock 版，`afterAll` 用非提升的 `doUnmock` + `resetModules` 把真实模块还给后续文件；纯函数符号保持静态导入。
+
+**遗留 / 待拍板**：① 196 条 description allowlist 是存量基线，补描述时删对应键即可（未命中的键只提示）；若产品/团队决定「summary 即文档」而不补 description，则应把规则改成 summary ∨ description 并清空这 196 条。② `oasdiff-approved-breakings.txt` 是「相对 main 的一次性已批准账本」，合并进 main 后整表失效，**何时删（合并当批 vs 后续清理）待拍板**；③ docker 回退镜像用 `tufin/oasdiff:latest`（默认值可被 `OASDIFF_DOCKER_IMAGE` 覆盖），是否钉版本 tag 待确认（Docker Hub 版本 tag 命名未在本机实测）；④ 保守档不判 WARN，收紧前需为 80 条 WARN 建同类 ignore。
 
 ### C12 parity 迁移（D11 后半，C11 之后）
 
