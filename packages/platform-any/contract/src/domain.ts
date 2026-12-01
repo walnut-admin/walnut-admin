@@ -89,6 +89,23 @@ export const DeviceTypeConst = {
 
 export type IDeviceTypeConst = ValueOf<typeof DeviceTypeConst>
 
+/**
+ * 设备 UA 派生信息 wire shape（`sys_device.device_info`，6 字段）。
+ *
+ * 刻意为纯 interface：contract 禁止拖 class-validator / swagger 进前端包，服务端带装饰器的
+ * `SharedUserAgentDTO`（`libs/list/src/device-geo.dto.ts`）implements 它 —— 同
+ * `IWalnutAdminMenuMeta` 先例。openapi 的 `SharedUserAgentDTOPartial` 由 server 类的装饰器
+ * 反射生成，与这里的纯类型无关。
+ */
+export interface IWalnutAdminSharedUserAgent {
+  os: string
+  browser: string
+  type: IDeviceTypeConst
+  netType: string
+  platform: string
+  isp: string
+}
+
 /** App key 状态（`app_key.status`，CHECK `ck_app_key_status`） */
 export const AppKeyStatusConst = {
   ACTIVE: 'ACTIVE',

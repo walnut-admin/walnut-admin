@@ -39,6 +39,7 @@ export {
   type ISysDeptStatus,
   type ISysEmployeeStatus,
   type ISysPostStatus,
+  type IWalnutAdminSharedUserAgent,
   SysDeptStatusConst,
   SysDictDataTagTypeConst,
   type SysDictDataTagTypeConstType,
