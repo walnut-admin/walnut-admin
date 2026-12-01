@@ -1026,7 +1026,7 @@ describe('B7c auth login chain (on real PG)', () => {
       await identityShared.verifyIdentity(userId, 'phoneNumber', 'security', pgDataSource.manager)
     })
 
-    it('可用方式列举：password 已摘除（P1-5：opaque record 无法明文比对）+ sms/email（security verified）；mfa 未实现不列', async () => {
+    it('可用方式列举：password 已摘除（P1-5：opaque record 无法明文比对）+ sms/email（security verified）；未绑定 TOTP 不列 mfa', async () => {
       const methods = await sensitiveService.getUserAvailableMethods(userId, [
         'password',
         'sms',
@@ -1079,7 +1079,7 @@ describe('B7c auth login chain (on real PG)', () => {
       expect(await sensitiveService.hasPermission(userId, deviceId, 'basic')).toBe(false)
     })
 
-    it('不可用方式（mfa 校验未实现，availableMethods 恒不含）→ verifyMethodNotAllowed', async () => {
+    it('不可用方式（未绑定 TOTP，availableMethods 不含 mfa）→ verifyMethodNotAllowed', async () => {
       await expect(
         sensitiveService.verifyAndGrantPermission(
           userId,
