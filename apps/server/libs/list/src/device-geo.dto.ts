@@ -5,7 +5,7 @@
  * 容易误以为属于列表共享契约），本批只改文件名与引用路径，类名保持不变（类名属于
  * API 面）。
  */
-import type { IDeviceTypeConst } from '@walnut/contract/domain'
+import type { IDeviceTypeConst, IWalnutAdminSharedUserAgent } from '@walnut/contract/domain'
 import {
   WalnutAdminDecoratorFieldDate,
   WalnutAdminDecoratorFieldEnum,
@@ -91,7 +91,10 @@ export class SharedGeoPointDTO {
   coordinates: number[]
 }
 
-export class SharedUserAgentDTO {
+// C5/契约收口：形状的纯类型真源在 `@walnut/contract/domain` 的
+// `IWalnutAdminSharedUserAgent`（contract 禁止拖 class-validator / swagger 进前端包），
+// 本类是 wire 面装饰器壳并 implements 它；类名属于 API 面，保持不变。
+export class SharedUserAgentDTO implements IWalnutAdminSharedUserAgent {
   @WalnutAdminDecoratorFieldString({
     swaggerOptions: {
       title: 'operating system',
