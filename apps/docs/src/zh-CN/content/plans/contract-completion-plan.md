@@ -19,16 +19,16 @@
 
 **晨会拍板（2026-12-01）**：
 
-| #   | 决策项               | 结论                                                                                                                                                                                                                                                                                                                                | 落点       |
-| --- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| D8  | 敏感操作 MFA 通道    | **实现**：`verifyMfaCode` 真实 TOTP 校验 + 40119 按用户绑定下发 mfa 方式 + int-spec（终结「禁用且烂尾」状态）；**策略扩围（owner 追认，2026-12-01）**：`identity_manage` / `email_status_toggle` 两个 operation 覆盖追加 mfa——此二者是全部敏感守卫端点，不补则 D8 效果不可达；纯追加无降级（mfa=HIGH ≥ account_critical 的 MEDIUM） | C10-1      |
-| D9  | Locale 扩展口径      | **封闭**：Lang CRUD 加 contract Locale 值集校验（非法 lang 40099）+ DB CHECK，消灭「插入了但界面静默回退英文」                                                                                                                                                                                                                      | C10-2      |
-| D10 | paths 推导立项       | **升级为本轮开工（2026-12-01 二次拍板）**：①统一占位语法（contract `:id` → OpenAPI `{id}`，route parity 与消费面同步），②admin API 签名切 `EndpointData` 同形态——完成后前端对 openapi.json 的类型消费达 100%                                                                                                                        | C13 后派发 |
-| —   | oasdiff / Spectral   | **已拍板接入（owner 指令「两个都接、不等第二个消费者」）**：2026-12-01 重新联网核验后路线无更优替代——已随 C11 落地（Spectral 进 prepush、oasdiff 进 CI openapi job + `contract:diff` 命令）                                                                                                                                         | C11        |
-| D11 | 契约工具链落位       | **方案一**：不建新包，Spectral / oasdiff / 可迁移的 fs 型 parity 落 `tooling/scripts` 的 `contract:*` 命令族（ADR 0029「命令表唯一家」；check-seed 先例）；server 只留 export CLI（AppModule 组合根，ADR 0022 D4）与 ErrorMap 类码校验（import server 运行时）两个搬不动的                                                          | C11        |
-| D12 | minStrength 纸面矛盾 | **维持现实 + 文档化**：account_critical 实际允许 email（LOW）验证——安全上可接受（email 已验证过本人身份）；minStrength 语义写清为「策略意图声明，执行面由 supportedMethods 决定」；「真实执行强度闸」列为未来安全增强（会阻断未绑手机/TOTP 的用户）                                                                                 | C13        |
-| D13 | gbt_sex 映射口径     | **映射表纳入 parity**：check-seed 校验 dict 字符串值与 DTO 数值按 `String(v)` 映射后全等（映射规则写死并注明原因）                                                                                                                                                                                                                  | C13        |
-| D14 | 产品 UX 三件         | **挂账**：recover:mine 入口、admin 语言页收敛只读、monitor 卡片重排——等真实用户反馈或产品排期                                                                                                                                                                                                                                       | 附录 D     |
+| #   | 决策项               | 结论                                                                                                                                                                                                                                                                                                                                | 落点         |
+| --- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| D8  | 敏感操作 MFA 通道    | **实现**：`verifyMfaCode` 真实 TOTP 校验 + 40119 按用户绑定下发 mfa 方式 + int-spec（终结「禁用且烂尾」状态）；**策略扩围（owner 追认，2026-12-01）**：`identity_manage` / `email_status_toggle` 两个 operation 覆盖追加 mfa——此二者是全部敏感守卫端点，不补则 D8 效果不可达；纯追加无降级（mfa=HIGH ≥ account_critical 的 MEDIUM） | C10-1        |
+| D9  | Locale 扩展口径      | **封闭**：Lang CRUD 加 contract Locale 值集校验（非法 lang 40099）+ DB CHECK，消灭「插入了但界面静默回退英文」                                                                                                                                                                                                                      | C10-2        |
+| D10 | paths 推导立项       | **升级为本轮开工（2026-12-01 二次拍板）**：①统一占位语法（contract `:id` → OpenAPI `{id}`，route parity 与消费面同步），②admin API 签名切 `EndpointData` 同形态——完成后前端对 openapi.json 的类型消费达 100%                                                                                                                        | C9（已执行） |
+| —   | oasdiff / Spectral   | **已拍板接入（owner 指令「两个都接、不等第二个消费者」）**：2026-12-01 重新联网核验后路线无更优替代——已随 C11 落地（Spectral 进 prepush、oasdiff 进 CI openapi job + `contract:diff` 命令）                                                                                                                                         | C11          |
+| D11 | 契约工具链落位       | **方案一**：不建新包，Spectral / oasdiff / 可迁移的 fs 型 parity 落 `tooling/scripts` 的 `contract:*` 命令族（ADR 0029「命令表唯一家」；check-seed 先例）；server 只留 export CLI（AppModule 组合根，ADR 0022 D4）与 ErrorMap 类码校验（import server 运行时）两个搬不动的                                                          | C11          |
+| D12 | minStrength 纸面矛盾 | **维持现实 + 文档化**：account_critical 实际允许 email（LOW）验证——安全上可接受（email 已验证过本人身份）；minStrength 语义写清为「策略意图声明，执行面由 supportedMethods 决定」；「真实执行强度闸」列为未来安全增强（会阻断未绑手机/TOTP 的用户）                                                                                 | C13          |
+| D13 | gbt_sex 映射口径     | **映射表纳入 parity**：check-seed 校验 dict 字符串值与 DTO 数值按 `String(v)` 映射后全等（映射规则写死并注明原因）                                                                                                                                                                                                                  | C13          |
+| D14 | 产品 UX 三件         | **挂账**：recover:mine 入口、admin 语言页收敛只读、monitor 卡片重排——等真实用户反馈或产品排期                                                                                                                                                                                                                                       | 附录 D       |
 
 ## 1. 目标与非目标
 
@@ -76,7 +76,7 @@
 | C6  | 校验常量 + field 装饰器 swagger 同步（G6） | 建议 C5 后         | 是                                          | ✅（`5464d608` contract / `d27904e5` server / `1761f012` admin）                                                                               |
 | C7  | 字典对齐（G7）                             | C5（枚举模块就位） | 否                                          | ✅（`3e072a99` contract / `9d6e67b5` server / `543f920d` admin / `0e001cb8` tooling）                                                          |
 | C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                          | ✅（`8c533845` contract / `e7beea6f` route parity / `fe54b920` admin / `9a99ea09` e2e）                                                        |
-| C9  | 拍板项评估（不默认执行）                   | C1-C8 评审         | —                                           | ☐                                                                                                                                              |
+| C9  | paths 推导（D10：占位语法统一 + 签名推导） | C8                 | 否（server 装饰器未动，openapi 零 diff）    | ✅（`a326a869` contract / `8736a2da` api-types / `10c776c9` admin）                                                                            |
 | C11 | 契约工具链接入（Spectral + oasdiff，D11）  | C10                | 否（工具只读）                              | ✅（提交清单见 §4 C11 验收段）                                                                                                                 |
 | C12 | parity 迁移 + WARN 收敛（D11 后半）        | C11                | 否（工具只读）                              | ✅（提交清单见 §4 C12 验收段）                                                                                                                 |
 
@@ -333,15 +333,16 @@ export const PasswordPolicyConst = {
 
 ### C9 拍板项评估（不默认执行）
 
-| 项                       | 形态                                                                                                                                   | 启动判据                                                       |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `paths` 推导 API 签名    | admin API 函数的 path / method / query 改用 `@walnut/api-types` 的 `paths` 字面类型（e2e `EndpointData` 同形态），不引入 openapi-fetch | C1 完成后仍有形状失真残留，或新增 API 函数手写签名出错率可感知 |
-| oasdiff / Spectral       | CI diff 段 / spec lint                                                                                                                 | 同 C4 拍板项                                                   |
-| Standard Schema 绿场试点 | 新建 NestJS 绿场模块用 Zod schema DTO（ADR 0016 触发条件之一）                                                                         | 出现真绿场模块且接受双范式过渡期                               |
-| 加密信封字段 contract 化 | `AES_256_GCM` tag 与信封字段名进 contract                                                                                              | 本次未纳入（D7）；出现第二消费者时重提                         |
-| 生成物替换扩大           | SettingBackend / AppSettingPublic / user_preference wire / updateProfile / clearPassword / LockRoute 六处改生成物                      | 本次未纳入（D7）；随相关模块迭代顺带做                         |
-| 缓存键 e2e 契约化        | server 缓存 / 锁键前缀进 contract 供 e2e 消费                                                                                          | 倾向不迁（e2e 已集中常量文件）；清理逻辑频繁漂移时重提         |
-| AppConstDevice 改名      | admin 断点适配器词汇改名（如 AppConstBreakpoint），避免与 server 设备类型枚举混淆                                                      | 随 admin 重构顺带                                              |
+> D10 的 `paths` 推导已升级为 C9 实施项并完成（实现与验收见本节后的「D10 paths 推导」）；下表只保留其余评估项。
+
+| 项                       | 形态                                                                                                              | 启动判据                                               |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| oasdiff / Spectral       | CI diff 段 / spec lint                                                                                            | 同 C4 拍板项                                           |
+| Standard Schema 绿场试点 | 新建 NestJS 绿场模块用 Zod schema DTO（ADR 0016 触发条件之一）                                                    | 出现真绿场模块且接受双范式过渡期                       |
+| 加密信封字段 contract 化 | `AES_256_GCM` tag 与信封字段名进 contract                                                                         | 本次未纳入（D7）；出现第二消费者时重提                 |
+| 生成物替换扩大           | SettingBackend / AppSettingPublic / user_preference wire / updateProfile / clearPassword / LockRoute 六处改生成物 | 本次未纳入（D7）；随相关模块迭代顺带做                 |
+| 缓存键 e2e 契约化        | server 缓存 / 锁键前缀进 contract 供 e2e 消费                                                                     | 倾向不迁（e2e 已集中常量文件）；清理逻辑频繁漂移时重提 |
+| AppConstDevice 改名      | admin 断点适配器词汇改名（如 AppConstBreakpoint），避免与 server 设备类型枚举混淆                                 | 随 admin 重构顺带                                      |
 
 ### C10 晨会增补批次（2026-12-01，D8 / D9）
 
@@ -353,9 +354,21 @@ export const PasswordPolicyConst = {
 
 > **状态：✅（2026-12-01，`18323514`）**。实现：`SysLangDTOBase.lang` 的 `validateOptions.onlyIn` 取 `[...Object.values(Locale)]`（contract 唯一真源），同一数组写进 `swaggerOptions.enum`；非法 lang 由全局 ValidationPipe 的 `WalnutAdminExceptionRequestDataError` 收敛为 **40099**，create / update 都从该基座派生，覆盖全部 Lang 写端点。迁移 `1793420000000-SysLangLocaleCheck`：先 `DELETE FROM sys_lang WHERE lang NOT IN ('zh_CN', 'en_US')` —— 外键 `fk_locale_lang` 是 `ON DELETE CASCADE`，子表翻译随行消失，无需先删 `sys_locale`，且全库没有其它表引用 `sys_lang`；再 `DROP CONSTRAINT IF EXISTS` + 建 `ck_sys_lang_lang`，新库由 `InitSchema` 建表时直接带同一约束。枚举三方守卫（DTO `IsIn` ↔ contract `Locale` ↔ `InitSchema` CHECK）已登记进 `dto-entity.drift.spec.ts`，DTO / 实体 / 迁移任一处漂移即红。**行为变更**：管理员不能再新建 zh_CN / en_US 之外的语言（旧行为是插入后 locale message 静默回退 en_US）；重复 create 合法值仍走既有 DB 23505 → 40000。**openapi 有意 diff**：`SysLangDTOResponse` / `SysLangDTOCreateRequest` / `SysLangDTOUpdateRequest` / `SysLangDTOSafePartial` / `SysLangDTOListPublicResponse` 五个 schema 的 `lang` 字段新增 `enum: ["zh_CN", "en_US"]`，`packages/generated/api-types` 的 `schema.d.ts` 同步生成 `"zh_CN" | "en_US"` union（admin 侧类型检查无改动）。**验证**：dev PG 实跑「预置 ja_JP + 子 locale → 迁移 up 清理 → CHECK 拒二次插入（23514 / `ck_sys_lang_lang`）→ down/up 可逆（**schema 可逆**——down 只删约束，不复活被清理的非法行）」；`pnpm test`（server 146 files / 1161 tests）、`pnpm lint`、`pnpm types:check` 全绿；`pnpm prepush` 的 C10-2 相关段全绿（openapi 段在生成物提交后零 diff），整表复跑仅红在并行 C10-1 review 的未提交 `sensitive` DTO / 单测文件（格式与 `describe` 大小写），与本批文件无关 —— 本批文件定向 eslint / oxfmt 全绿；`db:seed:pg` 幂等重放通过（sys_lang 两行），`lint:seed` 通过。**遗留 / 待拍板**：① 旧 api-spec / int-spec 的「任意代号建语言」fixture 已改复用 seed 的 zh_CN / en_US —— 新建语言与「改名清旧代号消息缓存」链路按 D9 不再可达，P2-17 只保留 update 侧的缓存重算断言；② 零 locale 语言的 0/0 计数用例在 seed 恒有两语言的前提下不可达，已从 int-spec 移除；③ admin 语言管理页仍是自由文本输入，非法值现在在提交时收到 40099（本批未改 UI，是否改为 enum 下拉待拍板）。
 
-### C9 之外的新一轮立项（D10，晨会拍板）
+### D10 paths 推导（升级为 C9 实施，晨会拍板）
 
-paths 推导立项为下一轮批次：① 统一占位语法（contract routes 的 `:id` → OpenAPI 的 `{id}`，route parity spec 与 admin/e2e 消费面同步——C8 review 已提示两套语法不同源的风险）；② admin API 签名切 `EndpointData` 同形态（e2e 已验证该形态，盘点发现的 5 处手写 query 参数届时全类型化）。本计划范围内不执行。**二次拍板（2026-12-01）升级：本轮接着做，C13 之后派发。**
+paths 推导立项为下一轮批次：① 统一占位语法（contract routes 的 `:id` → OpenAPI 的 `{id}`，route parity spec 与 admin/e2e 消费面同步——C8 review 已提示两套语法不同源的风险）；② admin API 签名切 `EndpointData` 同形态（e2e 已验证该形态，盘点发现的 5 处手写 query 参数届时全类型化）。**二次拍板（2026-12-01）升级：本轮接着做，C13 之后派发。**
+
+> **状态：✅（2026-12-01，C9 执行；`a326a869` contract / `8736a2da` api-types / `10c776c9` admin）**。实现与验收：
+>
+> 1. **占位语法统一**：contract 的中间参模板 `:id` → `{id}`（与 openapi paths 同源，常量值可直接做 `ApiPath` 实参）；admin 消费面统一走 `fillRoute(常量, { id })`（helper 在 `apps/admin/src/api/path.ts`）。消费点形态相同（单占位、参数必填），选共享 helper 而非逐点 `.replace` —— 第二段给它加了 `P extends ApiPath` 与占位名参数校验。
+> 2. **route parity 归一**：`isPlaceholderSegment` 同时识别 Nest 的 `:id` 与 contract 的 `{id}`，两侧模板段按占位名逐段比对；contract `{idd}` vs 路由 `:id` 与反向 `{id}` vs `:idd` 都会红，篡改自测补了反向用例。contract 快照随值形态更新（parity 的常量条数不变，值集口径变化属预期）；openapi 零 diff（server 装饰器未动）。
+> 3. **api-types 类型底座**：新增纯类型工具 `ApiPath`（`keyof paths & string`）、`EndpointQuery`（端点 query 生成类型）、`EndpointData` / `DynamicEndpointData`（成功响应 data 推导，与 e2e 桥同源）、`ApiPathPrefix`（动态尾段路径的静态前缀集合）。
+> 4. **admin 签名切换**：静态端点 url 用 contract 常量 `satisfies ApiPath`；中间参模板走 `fillRoute`；尾参 / 动态前缀走 `appendRoute`（前缀约束到 `ApiPathPrefix`）；`BaseAPI` 的 `baseAPI` 约束到 `ApiPathPrefix`、内部 URL 统一由 `appendRoute` 拼。5 处手写 query 全类型化：dict `types`、locale `cache`、logger `page`（从 URL 串改走 `params`）、area `pcode` / `codes`。响应类型保持现状（仍为 `@walnut/api-types` 语义别名）。
+> 5. **消费点修正**：`useDict` 单类型分支改传单元素数组（wire 等价）；`AreaCascader` 顶层树显式传 `'0'` —— server 侧 `pcode` 管道必填，原无参调用会在运行期 40099。
+> 6. **注入自测**：假静态路径 → TS1360；假动态前缀 → TS2345；logger query `page: string` → TS2322；全部回退后 admin 类型检查全绿。
+> 7. **验收**：`pnpm lint` / `pnpm types:check` / `pnpm test` / `pnpm prepush` 全绿（prepush 36 段：35 真跑 + contract-diff 本机缺 oasdiff 跳过）；openapi 零 diff。
+>
+> **遗留 / 待拍板**：① `AppRoutes.KEY_AES_URL` 不在 paths 键集（它是 `/app/key/current/{type}` 的静态实例），admin 改走 `appendRoute(KEY_CURRENT, AppKeyTypeConst.AES_KEY_URL)`；该常量保留未删，是否收敛成模板常量（`/app/key/current/{type}`）待拍板。② `useMonitor.ts` 的心跳 `fetch` 与 `security/cap.ts` 的第三方 widget 基址不是 API 函数（无 `url` 配置），未纳入本批 url 约束。③ `BaseAPI` 的 CRUD 后缀（`/list` / `/deleteMany` / `/clear`）是模块内部协议，类型层只约束前缀；个别模块不提供全部方法端点，端点存在性仍由 route parity 与真实调用面兜底。
 
 ### C11 契约工具链接入（D11，落 `tooling/scripts` 命令族）
 
