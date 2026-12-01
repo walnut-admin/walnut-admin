@@ -5,7 +5,8 @@
  * - 部门 / 岗位 / 职工状态：`libs/system/src/{dept,post,employee}/*.const.ts`
  * - 字典标签类型：`libs/system/src/dict/dictData/dict-data.const.ts`
  * - 用户性别：`libs/identity/src/user/user.const.ts`（**数值** 0 / 1 / 2 / 9，
- *   GB 标准；字典值是字符串是 C7 的对齐问题，wire / DTO 面保持数值）
+ *   GB 标准；字典值是字符串是历史形态，wire / DTO 面保持数值 —— D13 起由
+ *   check-seed 的 `stringifiedNumber` 映射纳入字典 parity）
  * - 设备关联 / 设备类型：`libs/identity/src/user_device/dto/user_device.dto.ts`、
  *   `libs/list/src/device-geo.dto.ts`
  * - App key 状态：`libs/app-domain/src/key/key.const.ts`
@@ -59,7 +60,8 @@ export type SysDictDataTagTypeConstType = ValueOf<typeof SysDictDataTagTypeConst
 
 /**
  * 用户性别（`sys_user.gender`，CHECK `ck_user_gender`）—— **数值** 0 / 1 / 2 / 9。
- * 字典 `gbt_sex` 的值是字符串（C7 对齐项），wire / DTO 面保持数值，不改型。
+ * 字典 `gbt_sex` 的值列是字符串 `'0'`…（历史形态），wire / DTO 面保持数值、不改型；
+ * check-seed 的字典 parity 按 `stringifiedNumber` 显式映射（`String(v)`）后全等比对（D13）。
  */
 export const SysUserGenderConst = {
   UNKNOWN: 0,
