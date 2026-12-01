@@ -234,6 +234,11 @@ sys_user_device 1 ── 1 当前用户的锁屏状态  (locked 列；与 sys_de
 | `GET /security/sensitive/check?level=&type=` | 有授权 → `{ needsVerification: false, remainingSeconds }`；无授权 → 按 `SECURITY_LEVEL_STRATEGIES[level].supportedMethods` 求 `availableMethods`（security purpose 的已验证手机/邮箱对应的 `sms` / `email`）；完全无可用方式 → **40000** `noVerifyMethodAvailable`（不是 40119）                                                            |
 | `POST /security/sensitive/verify`            | body `{ level, operationType, method, credential }`（四项全必填 —— `operationType` 缺省被 controller 拦成 40099，取值来自 40119 的 `meta`）；method 必须在 `availableMethods` 内，credential 走 OTP 校验；成功后写 `sensitive_op:<userId>:<deviceId>:<level>`，TTL **900 秒**，值为 `{ operationType, verifyMethod, grantedAt, expiresAt }` |
 
+策略对象里的 `minStrength` 是**策略意图声明，不由代码执行**：用户实际可选的方式由
+`supportedMethods` 决定。`account_critical` 允许 email（`LOW`）通过是有意的产品现实
+（email 已验证过本人身份）；强执强度闸会阻断未绑手机 / TOTP 的用户，属未来安全增强，
+不是现状（D12）。
+
 授权的生命周期与覆盖面：
 
 - 键只以 `(userId, deviceId, level)` 为粒度；`operationType` 只写入值里，**不参与键**，
