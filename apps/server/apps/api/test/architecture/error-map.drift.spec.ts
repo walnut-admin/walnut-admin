@@ -3,7 +3,7 @@ import { relative, resolve } from 'node:path'
 import * as serverExceptions from '@walnut-server/exceptions'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
-import { stripComments } from './route-scan'
+import { stripComments } from './text-utils'
 
 /**
  * 错误演练 ErrorMap 全覆盖守卫（C4 / C0 review 挂账转正）。

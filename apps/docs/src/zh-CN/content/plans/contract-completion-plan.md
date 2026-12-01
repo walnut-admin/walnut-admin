@@ -219,7 +219,7 @@
 
 **验收（已执行，2026-12-01）**：prepush 30/30 段全绿；`openapi.json` 零 diff（本批不碰 server 装饰器 / DTO，prepush 的 openapi 段与 `git diff --stat` 双重确认）。
 
-1. **route parity 补面**：扫描器抽到 `apps/server/apps/api/test/architecture/route-scan.ts`（route parity 与覆盖率 spec 共用同一份解析结果）。复合装饰器按「`const { … } = WalnutCrudDecorators({…})` 解构绑定 + 调用点实参」展开：工厂绑定的 Read/Update/Delete/DeleteMany 第一参是 field，直接 import 原装饰器（logger 的 list）走 options, field 两参；verb / path 与 `libs/crud/src/*.ts` 逐条锚定（`Post('list')` / `Get(\`:${field}\`)`…），工厂形态一变即红；缺省 field 从`config.ts`与 read/update 的`= 'id'` 解析，不抄第二份。实扫 47 个 controller / 198 条路由 / 19 个 CRUD controller 展开 74 条；头注释原「复合装饰器盲区」主体清零，剩余边界（多行 / 数组路径 / import 别名与非解构形态）如实保留且后者直接 fail 而非静默漏。
+1. **route parity 补面**：扫描器抽到 server 的 architecture drift spec 目录（C12 已整体迁至 `tooling/scripts/src/ci/route-scan.ts`，route parity 与覆盖率两条命令共用同一份解析结果）。复合装饰器按「`const { … } = WalnutCrudDecorators({…})` 解构绑定 + 调用点实参」展开：工厂绑定的 Read/Update/Delete/DeleteMany 第一参是 field，直接 import 原装饰器（logger 的 list）走 options, field 两参；verb / path 与 `libs/crud/src/*.ts` 逐条锚定（`Post('list')` / `Get(\`:${field}\`)`…），工厂形态一变即红；缺省 field 从`config.ts`与 read/update 的`= 'id'` 解析，不抄第二份。实扫 47 个 controller / 198 条路由 / 19 个 CRUD controller 展开 74 条；头注释原「复合装饰器盲区」主体清零，剩余边界（多行 / 数组路径 / import 别名与非解构形态）如实保留且后者直接 fail 而非静默漏。
 2. **覆盖率 spec**：`openapi-route-coverage.drift.spec.ts` 断言扫描出的每条路由（含 CRUD 展开）都在 `openapi.json` 的 `paths` 里，`{id}` ↔ `:id` 归一后比较；断言**子集 + 基数相等**（`routes.size === documented.size`，C4 review P2-2 补——此前「176 == 176」只是观测不是闸），非 controller 来源的路径走显式 allowlist（初始为空）。差集自测从 paths 里删一条真实路由必须报缺。
 3. **占位名一致性（C8 review P2-1）**：`matchesRoutePattern` 在两侧都是模板段时要求逐段同名（`:id` vs `:idd` 必须红，`:id(\\d+)` 的正则体仍只当通配）。篡改自测只改路由一侧（`:id/` → `:idd/`）：前缀兜底断言仍绿、报错含通用孤儿行 + 精确的「段形相同但占位名不一致」诊断——证明新判据是自己的牙，不是被覆盖断言顺带兜住。
 4. **菜单对账（实测结论与形态选择）**：实测 `resolveViewModules` 在 glob 集合里匹配不到时返回 `undefined`，`buildRoutes` 不判空、把记录照样注册进 vue-router（memory history 下 `resolve` 仍能命中、`getRoutes` 也能列出）——访问是空白页，构建 / 类型检查零报错；name 侧 keep-alive 的 `include` 用菜单 name、组件缓存按 `defineOptions({ name })` 匹配，不一致时缓存静默失效。门禁**落在既有 `check-seed.ts`**（prepush 的 seed 段自动生效，不新增 bin / 命令表 / prepush 条目）而不是新脚本或 e2e 断言：判据只需要读两个仓内文件（`apps/server/db/seed/sys_menu.json` + `apps/admin/src/views/**`），e2e 要起全栈且覆盖不到构建期；`main()` 前置断言 views 目录存在（夹具根目录无 admin 源码时由测试显式跳过，不会静默关闸）。真实数据命中 1 处既有漂移：seed 菜单 `UseTableDemo` ↔ 组件 `defineOptions name: 'UseTable'`（e2e 的 routeName 也是前者）——按「路由名不动」对齐组件名（`652c9113`）。
@@ -450,7 +450,7 @@ env 派生值、cookie 前缀逻辑、cron / 队列 / 锁名、server 内部枚�
 
 ## 9. 门禁接线与文档随批
 
-- 新增测试的落点固定：server 侧 parity spec 进 `apps/server/apps/api/test/architecture/`（ADR 0023 Decision 3 同目录）；contract 用例进 `packages/platform-any/contract/src/index.test.ts`；seed parity 进 `tooling/scripts/src/ci/check-seed.ts`。
+- 新增测试的落点固定：**C12 起 fs 型 parity 的常驻家在 `tooling/scripts` 的 `contract:*` 命令族**（`src/ci/contract-*.ts` + `bin/`，逻辑与用例同目录）；只有需要 import server 运行时的检查（ErrorMap 类码）才进 `apps/server/apps/api/test/architecture/`（ADR 0023 Decision 3 同目录）；contract 用例进 `packages/platform-any/contract/src/index.test.ts`；seed parity 进 `tooling/scripts/src/ci/check-seed.ts`。
 - 接 prepush / CI 新段时，遵守「门禁表只有一处」与三表同步纪律（prepush / local-ci / release 的表互相引用且有测试钉死）。
 - 每批完成：更新本篇批次表勾选；评估篇残差表述的对应处回填「已收口（批次号 + 日期）」。
 
