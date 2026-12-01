@@ -22,7 +22,8 @@
  *
  * 1. **恰好两次** unbind 响应：`[40119, 20000]` —— 证明「弹了一次窗、只重放一次」；
  * 2. 授权键 `sensitive_op:<userId>:<deviceId>:account_critical` 存在（Redis）；
- * 3. 弹窗按 `meta.availableMethods` 收窄了方式（TOTP 已绑但不该出现）；
+ * 3. 弹窗按 `meta.availableMethods` 列出方式（email + totp 均由服务端清单给出 —— C10-1
+ *    起 `identity_manage` 覆盖含 mfa，TOTP 已绑定用户不再被排除）；
  * 4. PG：security 用途的身份行被删、login 用途不动（业务腿真的执行了）。
  *
  * ## 验证码从哪来
@@ -271,16 +272,16 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
         await page.goto('/me/security/4')
         await requestUnbindEmailSecurity(page)
 
-        // ① 弹窗出现，且方式被 meta.availableMethods 收窄成 email
-        //    （该用户 TOTP 已绑定 —— 若客户端没按服务端清单过滤，这里会多出一张 totp 卡）
+        // ① 弹窗出现，方式按 meta.availableMethods 列出：email + totp 都在
+        //    （C10-1：mfa 校验落地后 identity_manage 覆盖补回 mfa，TOTP 已绑定即下发）
         await expect(
           page.locator(METHOD_EMAIL),
           '40119 应弹出全局二次验证（email 方式）',
         ).toBeVisible({ timeout: 20_000 })
         await expect(
           page.locator(METHOD_TOTP),
-          'TOTP 不在服务端给出的可用方式里，不该出现在弹窗',
-        ).toHaveCount(0)
+          'C10-1 起 40119 的 availableMethods 含 mfa，TOTP 卡应出现',
+        ).toBeVisible()
 
         // ② 选 email：组件这一侧主动 send-code（40119 没有调用方，弹窗就是入口）
         await page.locator(METHOD_EMAIL).click()
