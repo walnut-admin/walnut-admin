@@ -1,0 +1,56 @@
+# oasdiff 已批准 breaking 的放行表（contract:diff 的 --err-ignore 输入）
+#
+# 格式（oasdiff 官方 IGNORING-CHANGES）：每行 = `METHOD /path` + 该条变更的说明文本；
+# 匹配是「方法 + 路径 + 说明」的精确组合 —— 同一端点新增一条**不同**的 breaking 不会被放过去。
+# 以 # 开头的行不是变更行，oasdiff 会忽略。
+#
+# 本表的 39 条全部来自已评审、已执行的契约批次（相对 main 的累计差异）：
+#   · C6（5464d608 / d27904e5 / 1761f012）—— 校验常量 + field 装饰器把 min/max/minLength/
+#     maxLength 同步进 OpenAPI：分页与 SortDTO 的 minimum、dept/post/employee 编码长度、
+#     锁屏口令 6..64、TOTP 6..20 等；
+#   · C10-2（18323514）—— SysLangDTOBase.lang 收紧为 ['zh_CN','en_US']（request-property-became-enum）。
+# 合并进 main 之后这些行不再命中（oasdiff 不对未命中的 ignore 行告警），届时整表可删；
+# 这是一次性的「已批准破坏」账本，不是长期豁免清单。
+#
+# 维护口径：新增一条 breaking 时，先确认它确实被评审接受，再把 oasdiff 报出的
+# `METHOD /path <说明>` 原样加进来，并在提交信息里点明出处（批次 / PR）。
+
+POST /app/demo/list the `sort/items/priority` request property's min was set to `0.00`
+POST /app/logger/list the `sort/items/priority` request property's min was set to `0.00`
+POST /app/monitor/cache/list the `sort/items/priority` request property's min was set to `0.00`
+POST /app/monitor/user/list the `sort/items/priority` request property's min was set to `0.00`
+POST /app/setting/list the `sort/items/priority` request property's min was set to `0.00`
+POST /system/deleted/list the `sort/items/priority` request property's min was set to `0.00`
+POST /system/dept the `deptCode` request property's maxLength was set to `64`
+POST /system/dept the `phone` request property's maxLength was set to `32`
+POST /system/dept/list the `sort/items/priority` request property's min was set to `0.00`
+PUT /system/dept/{id} the `deptCode` request property's maxLength was set to `64`
+PUT /system/dept/{id} the `phone` request property's maxLength was set to `32`
+POST /system/device/list the `sort/items/priority` request property's min was set to `0.00`
+POST /system/dict/data/list the `sort/items/priority` request property's min was set to `0.00`
+POST /system/dict/type/list the `sort/items/priority` request property's min was set to `0.00`
+POST /system/employee the `employeeNo` request property's maxLength was set to `64`
+POST /system/employee/list the `sort/items/priority` request property's min was set to `0.00`
+PUT /system/employee/{id} the `employeeNo` request property's maxLength was set to `64`
+POST /system/lang request property `lang` was restricted to a list of enum values
+POST /system/lang/list the `sort/items/priority` request property's min was set to `0.00`
+PUT /system/lang/{id} request property `lang` was restricted to a list of enum values
+POST /system/locale/list the `sort/items/priority` request property's min was set to `0.00`
+POST /system/log/auth/list the `sort/items/priority` request property's min was set to `0.00`
+POST /system/log/operate/list the `sort/items/priority` request property's min was set to `0.00`
+POST /system/menu/list the `sort/items/priority` request property's min was set to `0.00`
+POST /system/post the `postCode` request property's maxLength was set to `64`
+POST /system/post/list the `sort/items/priority` request property's min was set to `0.00`
+PUT /system/post/{id} the `postCode` request property's maxLength was set to `64`
+POST /system/role/list the `sort/items/priority` request property's min was set to `0.00`
+PUT /system/user/device/unlock/{deviceId} the `lockPwdHash` request property's maxLength was set to `64`
+PUT /system/user/device/unlock/{deviceId} the `lockPwdHash` request property's minLength was set to `6`
+POST /system/user/list the `sort/items/priority` request property's min was set to `0.00`
+PATCH /system/user/lock/preference the `lockPwdHash` request property's maxLength was set to `64`
+PATCH /system/user/lock/preference the `lockPwdHash` request property's minLength was set to `6`
+PATCH /system/user/lock/unlock the `lockPwdHash` request property's maxLength was set to `64`
+PATCH /system/user/lock/unlock the `lockPwdHash` request property's minLength was set to `6`
+POST /system/user/mfa/totp/bind the `code` request property's maxLength was set to `6`
+POST /system/user/mfa/totp/bind the `code` request property's minLength was set to `6`
+POST /system/user/mfa/totp/verify the `code` request property's maxLength was set to `20`
+POST /system/user/mfa/totp/verify the `code` request property's minLength was set to `6`

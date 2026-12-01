@@ -453,6 +453,26 @@ export const COMMANDS: readonly Command[] = [
     argv: ['-C', 'apps/server', 'openapi:check:schema'],
   },
   {
+    id: 'contract:lint',
+    group: '门禁',
+    label: '契约 lint（Spectral：operationId / description / 200 schema / 唯一性）',
+    why:
+      'openapi.json 是前端类型的真源，但 operationId 改名、200 响应丢 schema、重复 operationId 这些' +
+      '都不影响 server 编译与单测，也不会被 openapi 的「导出 → 生成 → git diff」发现（那份门禁只保证' +
+      '锁步、不评价形态）。规则集与 allowlist 在 tooling/scripts/contract/；只读生成物。',
+    argv: ['exec', 'walnut-contract-lint'],
+  },
+  {
+    id: 'contract:diff',
+    group: '门禁',
+    label: '契约 breaking diff（oasdiff，基线 origin/main）',
+    why:
+      '破坏性契约变更只有在合并进 main 之前拦得住：合并之后 main 与自己的基线不再有 diff。' +
+      '本地按 oasdiff 可用性降级（本机二进制 → docker → 跳过），CI 的 openapi job 是权威闸门；' +
+      '已批准的 breaking 逐条记在 tooling/scripts/contract/oasdiff-approved-breakings.txt。',
+    argv: ['exec', 'walnut-contract-diff'],
+  },
+  {
     id: 'lint:workflows',
     group: '门禁',
     label: 'workflow 校验（actionlint）',
