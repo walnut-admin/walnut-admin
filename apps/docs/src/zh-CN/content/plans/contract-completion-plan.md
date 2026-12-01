@@ -357,7 +357,7 @@ paths 推导立项为下一轮批次：① 统一占位语法（contract routes 
 
 1. **Spectral 接入**：`@stoplight/spectral-cli` 进 `@walnut/scripts` devDeps + 定制 ruleset（起步收敛：operationId 稳定命名约定 / 规范正确性子集，首跑 findings 走「修复或显式 allowlist」分诊，不允许静默忽略）；新增 `pnpm walnut contract:lint` 命令（`tooling/scripts` 命令表 + bin），进 prepush 段（三表同步纪律 + gate-wiring 测试）。注意仓库纪律：不新建 `.mjs`/`.cjs`——ruleset 形态若 Spectral 加载器吃不了 `.ts`，用 YAML + 内联表达式，实施时验证并报告。
 2. **oasdiff 接入**：新增 `pnpm walnut contract:diff` wrapper（`tooling/scripts`）：基线 = `git show main:apps/server/openapi.json` 临时落盘 vs 当前，`oasdiff breaking` 非零退出即红；二进制获取按环境分派（CI 走 GitHub Action / 二进制下载，本地 Windows 文档化官方安装方式，不强制本地跑——**门禁主体在 CI**）；规则从保守档起步。
-3. **命令族接线**：`tooling/scripts/src/lib/commands.ts` 登记 contract 族 + prepush 段（Spectral 段本地跑；oasdiff 段以「本地有二进制才跑、CI 必跑」的可用性判据落地）——全程遵守三表同步纪律（prepush / local-ci / release 互相引用且有测试钉死）。
+3. **命令族接线**：`tooling/scripts/src/lib/commands.ts` 登记 contract 族 + prepush 段（Spectral 段本地跑；oasdiff 段以「本地有二进制才跑、CI 必跑」的可用性判据落地）——全程遵守三表同步纪律（prepush / release / CI workflow 互相引用且有测试钉死；`contract:lint` 不进 local-ci —— 那里只复刻构建类步骤）。
 
 **验收**：`pnpm walnut contract:lint` / `contract:diff` 两条命令可用；首跑 findings 分诊清单（修复 or allowlist 逐条）；prepush 30→32 段全绿 + gate-wiring 测试同步；openapi.json 零 diff（工具只读不写）。
 
