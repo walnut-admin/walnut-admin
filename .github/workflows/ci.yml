@@ -471,6 +471,16 @@ jobs:
       - name: Contract i18n parity
         run: pnpm walnut contract:i18n
 
+      # ── e2e 私有镜像的 parity（C12 review 挂账）────────────────────────────
+      # `apps/e2e/lib/server-consts.test.ts` 源码解析 server-only 常量真源（Redis 键 /
+      # app_setting / 风控因子），但 e2e **不是** @walnut/server 的依赖下游，CI 的
+      # `--affected` 选不中它；本 job 又已具备 node / pnpm / 依赖与 server checkout。
+      # 因此在这里无条件真跑（fork PR 上也跑；约 0.3s）—— 只改 server 键名的 PR 也能红。
+      # 本地 `turbo run test` 的缓存失效靠 `apps/e2e/turbo.json` 的 test.inputs
+      # （`$TURBO_ROOT$` 列 server 真源），两处一起才闭环。
+      - name: E2E server-consts parity
+        run: pnpm --filter @walnut/e2e exec vitest run lib/server-consts.test.ts
+
       # actions/checkout 默认 depth=1，PR 的 origin/main 取不到 ⇒ 显式拉一次 refspec 到
       # refs/remotes/origin/main（contract:diff 的基线优先级正是 origin/main > main）。
       # --depth=1 只取基线提交，够 `git show <ref>:apps/server/openapi.json` 读那一份文件。
