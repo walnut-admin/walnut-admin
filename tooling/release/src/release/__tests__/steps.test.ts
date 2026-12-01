@@ -60,6 +60,7 @@ describe('releaseBatteryArgvs —— 会跑的那几行', () => {
       ['lint:emoji'],
       ['lint:seed'],
       ['openapi:check'],
+      ['contract:lint'],
       ['lint:dts'],
       ['lint:turbo-cache'],
       ['lint:lockfile'],

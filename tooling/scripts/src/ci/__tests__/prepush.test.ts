@@ -185,6 +185,8 @@ describe('pREPUSH_GATES —— 表本身', () => {
       'emoji',
       'seed',
       'openapi',
+      'contract-lint',
+      'contract-diff',
       'dts',
       'turbo-cache',
       'lockfile',

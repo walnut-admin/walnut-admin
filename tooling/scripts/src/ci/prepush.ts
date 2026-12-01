@@ -332,6 +332,22 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: '前端类型真源是 server 装饰器反射出的 openapi.json（`@walnut/api-types` 的 schema.d.ts 从它生成）。server DTO 改了而生成物没跟着重导出时，前端类型就在静默说谎，且没有任何编译错误——只有这里重跑「导出+生成+diff」能看见。注意：导出要引导 AppModule，本地需要 `pnpm setup-env` 解密出的 env-local 与 WSL 容器（PG 5432 / Redis 6379）在线，环境不在时这一段必然失败——修好环境再推，不许为此摘闸。',
   },
   {
+    id: 'contract-lint',
+    label: '契约 lint（Spectral：operationId / description / 200 schema / 唯一性）',
+    // 规则集 + allowlist 在 tooling/scripts/contract/；Spectral 是 @walnut/scripts 的 devDependency，
+    // 正常 pnpm install 之后必然可用（sources 见 contract-lint.ts 头注释）。
+    argv: ['contract:lint'],
+    why: 'openapi.json 是前端类型的真源，但 operationId 改名、200 响应丢 schema、重复 operationId 都不影响 server 编译与单测，也不被 openapi 的「导出 → 生成 → git diff」发现 —— 那一份只保证生成物与当前导出锁步，不评价文档形态。首跑 200 条 finding 已逐条分诊（196 条 description 存量 + 2 条 PascalCase 方法名 + 2 条 OAS 3.0 的 type:null），全部带理由进 allowlist；新增违规直接红。',
+  },
+  {
+    id: 'contract-diff',
+    label: '契约 breaking diff（oasdiff，基线 origin/main）',
+    // 本机没有 oasdiff 二进制、也没有 docker daemon 时子进程退 3（SkippedError），本段显示
+    // 「跳过未验证」而不判红；CI 的 openapi job 装了 oasdiff，是权威闸门（workflow 见 ci.yml）。
+    argv: ['contract:diff'],
+    why: '破坏性契约变更只有在合并进 main **之前**拦得住：合并之后 main 与自己的基线不再有 diff。本地这一段是提前量（按 oasdiff / docker 可用性降级），CI 的 openapi job 才是权威闸门。保守档只判 oasdiff 的 ERR（确定破坏）；当前分支相对 main 的 39 条已批准 breaking（C6 约束收紧 / C10-2 lang enum）逐条记在 contract/oasdiff-approved-breakings.txt，同端点新增的**不同** breaking 仍会红。',
+  },
+  {
     id: 'dts',
     label: '手写 .d.ts 检查（关掉 skipLibCheck，只报仓库内文件）',
     argv: ['lint:dts'],
