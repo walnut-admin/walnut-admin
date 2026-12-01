@@ -17,6 +17,16 @@
 | D6  | 无 id 行  | AppLogger / AppMonitorCache 由 server 补真实 id，BaseAPI 约束不变；C2 验收 = 垫层清零                                                 | C2                |
 | D7  | 不纳入    | 加密信封 tag/字段 contract 化、生成物替换扩大（SettingBackend / user_preference wire / updateProfile 等）—— 记入附录 D 候选，不排批次 | 附录 D            |
 
+**晨会拍板（2026-12-01）**：
+
+| #   | 决策项             | 结论                                                                                                                              | 落点       |
+| --- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| D8  | 敏感操作 MFA 通道  | **实现**：`verifyMfaCode` 真实 TOTP 校验 + 40119 按用户绑定下发 mfa 方式 + int-spec（终结「禁用且烂尾」状态）                        | C10-1      |
+| D9  | Locale 扩展口径    | **封闭**：Lang CRUD 加 contract Locale 值集校验（非法 lang 40099）+ DB CHECK，消灭「插入了但界面静默回退英文」                       | C10-2      |
+| D10 | paths 推导立项     | **下一轮立项**：先统一占位语法（contract `:id` → OpenAPI `{id}`，route parity 与消费面同步），再切 admin API 签名到 `EndpointData` 同形态 | 下一轮批次 |
+| —   | oasdiff / Spectral | 拍板暂缓（仓库所有者要求先补工具背景说明，见评估篇 §4.1 与本计划 C4 第 4 条；判据不变：第二个 API 消费者出现时价值转正）              | 待定       |
+| D11 | 契约工具链落位     | **方案一**：不建新包，Spectral / oasdiff / 可迁移的 fs 型 parity 落 `tooling/scripts` 的 `contract:*` 命令族（ADR 0029「命令表唯一家」；check-seed 先例）；server 只留 export CLI（AppModule 组合根，ADR 0022 D4）与 ErrorMap 类码校验（import server 运行时）两个搬不动的 | C11        |
+
 ## 1. 目标与非目标
 
 **目标**（G0-G8）：
@@ -327,6 +337,28 @@ export const PasswordPolicyConst = {
 | 生成物替换扩大           | SettingBackend / AppSettingPublic / user_preference wire / updateProfile / clearPassword / LockRoute 六处改生成物                      | 本次未纳入（D7）；随相关模块迭代顺带做                         |
 | 缓存键 e2e 契约化        | server 缓存 / 锁键前缀进 contract 供 e2e 消费                                                                                          | 倾向不迁（e2e 已集中常量文件）；清理逻辑频繁漂移时重提         |
 | AppConstDevice 改名      | admin 断点适配器词汇改名（如 AppConstBreakpoint），避免与 server 设备类型枚举混淆                                                      | 随 admin 重构顺带                                              |
+
+### C10 晨会增补批次（2026-12-01，D8 / D9）
+
+**C10-1 敏感操作 TOTP 校验实现（D8）**：终结「40119 链路禁用 MFA 且 `verifyMfaCode` 烂尾」的状态——`sensitive.service` 的 `verifyMfaCode` 实现真实 TOTP 校验（复用登录链路的 TOTP 校验内部实现，不抄第二份）、`getUserAvailableMethods` 按用户绑定下发 mfa 方式、校验失败走既有 40119 重试语义、int-spec 钉全链（绑定 TOTP → 40119 下发 mfa → verify code → 操作放行；错码拒绝）。注意：这是**行为变更**——绑定了 TOTP 的用户做敏感操作将多一道强验证；challenge 方式的选择仍走既有 sensitive 框架（sms/email 按原逻辑并存）。验收：int-spec + 单测 + prepush；openapi 预期零 diff（40119 meta 不在 swagger 面）。
+
+**C10-2 Locale 封闭校验（D9）**：Lang CRUD 加 contract Locale 值集校验（`lang.dto.ts` 的 lang 字段挂 contract 值集——onlyIn 或 pipe，非法 lang 40099）+ DB 迁移为 `sys_lang` 加 CHECK 约束；效果：消灭「插入了但 locale message 静默回退 en_US」的失效态。验收：校验生效（非法 lang 被拒）+ 迁移幂等 + prepush；本批可能产生 openapi diff（lang DTO 若进 swagger 面，逐条审）。
+
+### C9 之外的新一轮立项（D10，晨会拍板）
+
+paths 推导立项为下一轮批次：① 统一占位语法（contract routes 的 `:id` → OpenAPI 的 `{id}`，route parity spec 与 admin/e2e 消费面同步——C8 review 已提示两套语法不同源的风险）；② admin API 签名切 `EndpointData` 同形态（e2e 已验证该形态，盘点发现的 5 处手写 query 参数届时全类型化）。本计划范围内不执行。
+
+### C11 契约工具链接入（D11，落 `tooling/scripts` 命令族）
+
+1. **Spectral 接入**：`@stoplight/spectral-cli` 进 `@walnut/scripts` devDeps + 定制 ruleset（起步收敛：operationId 稳定命名约定 / 规范正确性子集，首跑 findings 走「修复或显式 allowlist」分诊，不允许静默忽略）；新增 `pnpm walnut contract:lint` 命令（`tooling/scripts` 命令表 + bin），进 prepush 段（三表同步纪律 + gate-wiring 测试）。注意仓库纪律：不新建 `.mjs`/`.cjs`——ruleset 形态若 Spectral 加载器吃不了 `.ts`，用 YAML + 内联表达式，实施时验证并报告。
+2. **oasdiff 接入**：新增 `pnpm walnut contract:diff` wrapper（`tooling/scripts`）：基线 = `git show main:apps/server/openapi.json` 临时落盘 vs 当前，`oasdiff breaking` 非零退出即红；二进制获取按环境分派（CI 走 GitHub Action / 二进制下载，本地 Windows 文档化官方安装方式，不强制本地跑——**门禁主体在 CI**）；规则从保守档起步。
+3. **命令族接线**：`tooling/scripts/src/lib/commands.ts` 登记 contract 族 + prepush 段（Spectral 段本地跑；oasdiff 段以「本地有二进制才跑、CI 必跑」的可用性判据落地）——全程遵守三表同步纪律（prepush / local-ci / release 互相引用且有测试钉死）。
+
+**验收**：`pnpm walnut contract:lint` / `contract:diff` 两条命令可用；首跑 findings 分诊清单（修复 or allowlist 逐条）；prepush 30→32 段全绿 + gate-wiring 测试同步；openapi.json 零 diff（工具只读不写）。
+
+### C12 parity 迁移（D11 后半，C11 之后）
+
+fs 型 parity 检查从 server vitest 迁入 `tooling/scripts`（check-seed 形态）：route parity + 覆盖率、permissions parity、i18n parity（各自带篡改自测的形态改写为 check 脚本 + 用例）；迁后 server vitest 去重（不在两处跑）。**留在 server 不迁**：ErrorMap 类码校验（import `@walnut-server/exceptions` 运行时）、`export-openapi.ts`（AppModule 组合根）。判据与边界见 D11。
 
 ## 5. 附录 A：server 侧应迁清单总表（口径 2026-11-30 盘点）
 
