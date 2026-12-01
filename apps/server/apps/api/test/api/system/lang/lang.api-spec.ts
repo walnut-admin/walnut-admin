@@ -40,6 +40,8 @@ interface LangRow {
   description?: string
   status?: boolean
   order?: number
+  localesTotalCount?: number
+  localesFinishedCount?: number
 }
 
 interface LangPublicRow {
@@ -206,6 +208,12 @@ describe('A 段试点：system/lang CRUD + public 响应缓存（真实 HTTP 全
     expect(list.total).toBe(1)
     expect(list.data[0]?.lang).toBe(LANG_ZH)
     expect(list.data[0]?.id).toBe(langZhId)
+    // 行附 locale 计数（P3-10 的 PG list 覆写）：seed 语言包保证 total > 0，finished ⊆ total
+    expect(list.data[0]?.localesTotalCount).toBeGreaterThan(0)
+    expect(list.data[0]?.localesFinishedCount).toBeGreaterThanOrEqual(0)
+    expect(list.data[0]?.localesFinishedCount).toBeLessThanOrEqual(
+      list.data[0]?.localesTotalCount ?? 0,
+    )
   })
 
   it('update 后 public 立见新值（P2-5：after-commit 缓存失效）', async () => {

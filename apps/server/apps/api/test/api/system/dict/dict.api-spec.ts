@@ -1,7 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
-import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutModelName } from '@walnut-server/db'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -191,10 +190,6 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
       await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
-      // locale 级联会触发全量消息缓存刷新（键名是大写 lang 代号，seed 片段不匹配）
-      await api.cleanupFixedCacheKeys(
-        `${WalnutAdminConstAppCacheKeys.SYS_LOCALE_MESSAGES}:D${seed8.toUpperCase()}`,
-      )
     }
     await app.close()
   })
