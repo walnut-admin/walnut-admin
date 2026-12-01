@@ -258,7 +258,8 @@ describe('contract snapshots', () => {
   })
 
   // C3：权限码是**跨端行为契约** —— 改一个字母就是运行期 40105（菜单 seed / 角色授权
-  // 都按字面量匹配）。值零变更的迁移由本快照 + server 的 permissions-parity 双闸兜住。
+  // 都按字面量匹配）。值零变更的迁移由本快照 + tooling/scripts 的 `contract:permissions`
+  // 双闸兜住（C12 从 server spec 迁入）。
   it('permission codes never change silently', () => {
     expect({ SystemPermissions, AppPermissions, MePermissions }).toMatchSnapshot()
   })

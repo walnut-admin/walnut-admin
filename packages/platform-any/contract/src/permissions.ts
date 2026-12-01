@@ -11,8 +11,9 @@
  * 1. **值零变更**：本模块只换真源，不改任何既有权限串的拼写；改名属于破坏性变更
  *    （菜单 seed / 角色授权 / 运行期缓存都会失配），要单独走快照 + 双 parity 评审。
  * 2. **只收真实执行点**：没有 controller 端点的权限串（死权限）不进本模块 ——
- *    server 侧的 `permissions-parity` 门禁会反向断言「每个 contract 值都被真实装饰器
- *    锚定」，死权限会在那里报红。seed 只做单侧包含（`sys_menu.permission ⊆ 全集`）。
+ *    `tooling/scripts` 的 `contract:permissions` 门禁（C12 从 server spec 迁入）会反向断言
+ *    「每个 contract 值都被真实装饰器锚定」，死权限会在那里报红。seed 只做单侧包含
+ *    （`sys_menu.permission ⊆ 全集`）。
  * 3. **不进本模块**：`app:demo:*` / `app:error:test`（仅服务端演练端点，无跨端消费）。
  *
  * 分组按路由域（`system:*` / `app:*` / `me:*`），次级按模块、再按动作；`Leaves<T>`

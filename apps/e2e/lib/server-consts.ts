@@ -11,7 +11,7 @@
 /**
  * Redis 应用缓存键段 —— 来源 `apps/server/libs/const/src/app/cache.ts` 的
  * `WalnutAdminConstAppCacheKeys`（值逐字对齐）。实际 Redis 键由
- * `libs/cache/src/service/cache.service.ts` 的 `getWalnutAdminCacheKey` 在前面加
+ * `apps/server/libs/cache/src/cache.service.ts` 的 `getWalnutAdminCacheKey` 在前面加
  * `WALNUT_CACHE_` 前缀。
  */
 export const ServerCacheKey = {

@@ -56,15 +56,15 @@ server DTO（class-validator + @ApiProperty / 自定义 field 装饰器）
 
 ### 3.2 已有门禁清单
 
-| 门禁                   | 管什么                                                                                                       | 在哪                                                                                        |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| contract 快照          | 错误码数值、路由路径、wire 常量、权限码的静默变化必须显式审阅                                                | `packages/platform-any/contract/src/index.test.ts`（快照 + 结构用例）                       |
-| contract entries drift | `src/<x>.ts` ↔ tsdown entries ↔ barrel ↔ package.json exports 四处全等；禁 `export *`                        | `packages/platform-any/contract/__tests__/entries.drift.test.ts`                            |
-| route parity           | 每条真实路由被 contract 值覆盖、每个 contract 值被真实路由锚定（反孤儿）、分组域与全局唯一                   | `apps/server/apps/api/test/architecture/route-catalog.drift.spec.ts`（ADR 0023 Decision 3） |
-| permissions parity     | 每个 `HasPermission` / 权限 `SetMetadata` 实参被 contract 覆盖、每个 contract 值被真实执行点锚定、值全局唯一 | `apps/server/apps/api/test/architecture/permissions-parity.drift.spec.ts`（C3，2026-11-30） |
-| seed 权限 parity       | `sys_menu.permission ⊆ contract 权限全集`（单向往，防死权限）                                                | `tooling/scripts/src/ci/check-seed.ts`（C3，2026-11-30）                                    |
-| OpenAPI 零 diff        | 「代码 ↔ openapi.json ↔ schema.d.ts」三者同步；两段检查 + prepush 对暂存区补一道 index vs HEAD 的防假绿      | `apps/server/package.json` 的 `openapi:check:*`；CI 有独立 openapi job                      |
-| swagger 形状单测       | bearer 注入、servers、关键端点 200 schema、enum 参数                                                         | `apps/server/apps/api/src/common/swagger/__tests__/`                                        |
+| 门禁                   | 管什么                                                                                                       | 在哪                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| contract 快照          | 错误码数值、路由路径、wire 常量、权限码的静默变化必须显式审阅                                                | `packages/platform-any/contract/src/index.test.ts`（快照 + 结构用例）                            |
+| contract entries drift | `src/<x>.ts` ↔ tsdown entries ↔ barrel ↔ package.json exports 四处全等；禁 `export *`                        | `packages/platform-any/contract/__tests__/entries.drift.test.ts`                                 |
+| route parity           | 每条真实路由被 contract 值覆盖、每个 contract 值被真实路由锚定（反孤儿）、分组域与全局唯一                   | `tooling/scripts/src/ci/contract-routes.ts`（`pnpm walnut contract:routes`，C12 迁入）           |
+| permissions parity     | 每个 `HasPermission` / 权限 `SetMetadata` 实参被 contract 覆盖、每个 contract 值被真实执行点锚定、值全局唯一 | `tooling/scripts/src/ci/contract-permissions.ts`（`pnpm walnut contract:permissions`，C12 迁入） |
+| seed 权限 parity       | `sys_menu.permission ⊆ contract 权限全集`（单向往，防死权限）                                                | `tooling/scripts/src/ci/check-seed.ts`（C3，2026-11-30）                                         |
+| OpenAPI 零 diff        | 「代码 ↔ openapi.json ↔ schema.d.ts」三者同步；两段检查 + prepush 对暂存区补一道 index vs HEAD 的防假绿      | `apps/server/package.json` 的 `openapi:check:*`；CI 有独立 openapi job                           |
+| swagger 形状单测       | bearer 注入、servers、关键端点 200 schema、enum 参数                                                         | `apps/server/apps/api/src/common/swagger/__tests__/`                                             |
 
 已知盲区（写在 spec 头注释，口径 2026-11-30）：route parity 扫不到 `WalnutCrudDecorators` 复合装饰器生成的路由；前缀常量同源自洽时两侧一起改不会红（`openapi:export` 零 diff 兜底）。
 
