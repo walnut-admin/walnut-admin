@@ -474,6 +474,46 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-contract-diff'],
   },
   {
+    id: 'contract:routes',
+    group: '门禁',
+    label: '契约路由 parity（controller 路由 ↔ contract 路由常量）',
+    why:
+      'server controller 全部写裸字面量路径、contract 是跨端路由真源：前缀缺常量、路由没被覆盖、' +
+      'contract 值没有执行点（孤儿）、占位名漂移（`:id` vs `:idd`）都是静默失效（消费面按名字替换占位）。' +
+      'C12 从 server 的 route-catalog.drift.spec 迁入：纯 fs 解析、不 import server 运行时，所以住 tooling。',
+    argv: ['exec', 'walnut-contract-routes'],
+  },
+  {
+    id: 'contract:coverage',
+    group: '门禁',
+    label: '契约路由覆盖率（扫描路由 ↔ openapi.json paths）',
+    why:
+      'openapi.json 是前端类型真源：新增 controller 路由忘了 swagger 装饰器 / 用了 @ApiExcludeEndpoint / ' +
+      '路由形态反射不到，端点会从文档里静默消失。本段双向对账（路由 ⊆ paths，paths 全部入账）+ 基数相等；' +
+      'prepush 的 openapi 段只保证「导出物与提交物一致」，不保证「导出物完整」。C12 从 server spec 迁入。',
+    argv: ['exec', 'walnut-contract-coverage'],
+  },
+  {
+    id: 'contract:permissions',
+    group: '门禁',
+    label: '契约权限码 parity（权限装饰器 ↔ contract 权限码）',
+    why:
+      '权限串拼错 / 新增端点忘登记 / contract 里有死权限，都不影响编译与单测。本段双向锚定（装饰器实参 ⊆ contract、' +
+      '每个 contract 值有执行点）、值唯一且形态合法，demo / error 演练端点的排除前缀只许出现在那两个 controller。' +
+      'C12 从 server spec 迁入；contract 权限码按源码解析（不 import dist）。',
+    argv: ['exec', 'walnut-contract-permissions'],
+  },
+  {
+    id: 'contract:i18n',
+    group: '门禁',
+    label: '契约 i18n parity（JSON ↔ 生成物 ↔ contract 响应码）',
+    why:
+      "i18n.generated.d.ts 是 I18nPath 唯一真源且此前零守卫：改完 JSON 忘重新生成，t('response.40402') " +
+      '就在类型层面消失。本段双向全等（zh_CN / en_US 各自比）+ response 覆盖 contract 全部业务码 ' +
+      '（两个语言同时缺同一个码只有这里看得见）。C12 从 server spec 迁入。',
+    argv: ['exec', 'walnut-contract-i18n'],
+  },
+  {
     id: 'lint:workflows',
     group: '门禁',
     label: 'workflow 校验（actionlint）',

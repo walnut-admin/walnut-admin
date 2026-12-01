@@ -348,6 +348,32 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: '破坏性契约变更只有在合并进 main **之前**拦得住：合并之后 main 与自己的基线不再有 diff。本地这一段是提前量（按 oasdiff / docker 可用性降级），CI 的 openapi job 才是权威闸门。档位是 fail-on WARN（C12 起）：当前分支相对 main 的 39 条 ERR 与 80 条 WARN 逐条记在 contract/ 的两份一次性账本里，同端点新增的**不同** breaking（ERR 或 WARN）仍会红。',
   },
   {
+    id: 'contract-routes',
+    label: '契约路由 parity（controller 路由 ↔ contract 路由常量）',
+    // C12 从 server 的 architecture drift spec 迁入（纯 fs 解析、不 import server 运行时），
+    // 与 contract-lint / contract-diff 同住 contract:* 命令族。
+    argv: ['contract:routes'],
+    why: '前缀缺常量、路由没被覆盖、contract 值没有执行点（孤儿）、占位名漂移（`:id` vs `:idd`）全是静默失效：消费面按名字替换占位，路由改了不红直到运行期 404。迁移后 server vitest 不再跑同一份检查（去重），这里就是唯一触发面。',
+  },
+  {
+    id: 'contract-coverage',
+    label: '契约路由覆盖率（扫描路由 ↔ openapi.json paths）',
+    argv: ['contract:coverage'],
+    why: 'openapi.json 是前端类型真源：新增路由忘写 swagger 装饰器 / 被 @ApiExcludeEndpoint / 路由形态反射不到，端点会从文档里静默消失（前端类型与 e2e 桥都缺）。openapi 段只保证导出物与提交物一致，不保证导出物完整 —— 本段双向 + 基数对账补这一面。',
+  },
+  {
+    id: 'contract-permissions',
+    label: '契约权限码 parity（权限装饰器 ↔ contract 权限码）',
+    argv: ['contract:permissions'],
+    why: '权限串拼错、新端点忘登记、contract 里有死权限都不影响编译与单测。本段双向锚定 + 唯一性/形态检查；demo / error 演练端点的排除前缀只许出现在那两个 controller —— 把真权限藏进排除名单会在这里红。',
+  },
+  {
+    id: 'contract-i18n',
+    label: '契约 i18n parity（JSON ↔ i18n.generated.d.ts ↔ contract 响应码）',
+    argv: ['contract:i18n'],
+    why: "生成物是 I18nPath 的唯一真源且此前零守卫：改完 JSON 忘重新生成，`t('response.40402')` 就在类型层面消失，运行期直接回 key 原文。本段双向全等（两种语言各自比）+ response 覆盖 contract 全部业务码（两边同时缺一个码只有这里看得见）。",
+  },
+  {
     id: 'dts',
     label: '手写 .d.ts 检查（关掉 skipLibCheck，只报仓库内文件）',
     argv: ['lint:dts'],

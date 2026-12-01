@@ -274,11 +274,18 @@ bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/script
 
 装完 `pnpm walnut ci:local --only=actionlint` 应变成 exit 0，完整跑也就跟着从 3 变 0。各平台的二进制包都在 <https://github.com/rhysd/actionlint/releases>。
 
-## 契约工具链（`pnpm walnut contract:lint` / `contract:diff`）
+## 契约工具链（`pnpm walnut contract:*`）
 
-两条命令都**只读** `apps/server/openapi.json`（工具不写生成物），判据与 allowlist 住在
+`contract:*` 命令族住在 `tooling/scripts/src/ci/`，判据与 allowlist / 账本住在
 `tooling/scripts/contract/`。它们补的是 openapi 一致性门禁看不见的那一面：那份门禁只保证
 「DTO ↔ 生成物锁步」，不评价文档形态，也拦不住合并进 main 的破坏性契约变更。
+
+C12 起另有四条**源码 / 生成物 parity** 命令（从 server 的 architecture drift spec 迁入，
+只在 `tooling/scripts` 跑一份）：`contract:routes`（controller 路由 ↔ contract 路由常量）、
+`contract:coverage`（扫描路由 ↔ openapi.json paths）、`contract:permissions`（权限装饰器 ↔
+contract 权限码）、`contract:i18n`（i18n JSON ↔ `i18n.generated.d.ts` ↔ contract 响应码）。
+它们全部只读源码 / 生成物、不 import server 运行时。ErrorMap 类码校验与 openapi 导出 CLI
+仍留 server（前者 import `@walnut-server/exceptions` 运行时，后者要引导 AppModule 组合根）。
 
 ### `contract:lint`（Spectral）
 

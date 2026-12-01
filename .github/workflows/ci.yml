@@ -458,6 +458,19 @@ jobs:
       - name: Contract lint (Spectral)
         run: pnpm walnut contract:lint
 
+      # ── C12 parity 迁移（D11 后半）──────────────────────────────────────────
+      # 四条都只读源码 / 生成物（不 import server 运行时、不需要 secret / 数据库），
+      # fork PR 上也真跑。C12 起它们从 server 的 architecture drift spec 迁到这里，
+      # server vitest 不再跑同一份检查（去重）；prepush 段与命令表同源。
+      - name: Contract routes parity
+        run: pnpm walnut contract:routes
+      - name: Contract route coverage
+        run: pnpm walnut contract:coverage
+      - name: Contract permissions parity
+        run: pnpm walnut contract:permissions
+      - name: Contract i18n parity
+        run: pnpm walnut contract:i18n
+
       # actions/checkout 默认 depth=1，PR 的 origin/main 取不到 ⇒ 显式拉一次 refspec 到
       # refs/remotes/origin/main（contract:diff 的基线优先级正是 origin/main > main）。
       # --depth=1 只取基线提交，够 `git show <ref>:apps/server/openapi.json` 读那一份文件。
