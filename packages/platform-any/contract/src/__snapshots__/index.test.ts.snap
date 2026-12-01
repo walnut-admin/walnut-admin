@@ -17,7 +17,6 @@ exports[`contract snapshots > api routes never change silently 1`] = `
     "ERROR": "/app/error",
     "HEALTH": "/app/health",
     "KEY": "/app/key",
-    "KEY_AES_URL": "/app/key/current/AES_KEY_URL",
     "KEY_CURRENT": "/app/key/current",
     "LOGGER": "/app/logger",
     "MONITOR_CACHE": "/app/monitor/cache",
