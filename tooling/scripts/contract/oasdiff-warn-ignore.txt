@@ -1,0 +1,108 @@
+# oasdiff WARN ignore 账本（contract:diff 的 --warn-ignore 输入；只对 WARN 级生效）
+#
+# 格式（oasdiff 官方 IGNORING-CHANGES）：每行 = `METHOD /path` + 该条变更的说明文本；
+# 匹配是「方法 + 路径 + 说明」的精确组合 —— 同一端点新增一条**不同**的 WARN 也不会被放过去，
+# 未入账的 WARN 在 --fail-on WARN 档下直接判红。以 # 开头的行不是变更行，oasdiff 会忽略。
+#
+# 本表的 80 条全部来自已评审、已执行的契约批次（相对 main 的累计差异），按来源分组：
+#   · C6（校验常量 + field 装饰器把 min/max 同步进 OpenAPI）：57 条 —— 19 个 list 端点的
+#     page min 1 / pageSize min 1 / pageSize max 9999（WalnutAdminRequestListPageDTO）；
+#   · C2（响应面 DTO 拆分）：20 条 —— /system/locale 的 data 由单行对象变数组、required 形状
+#     随之调整（18 条：4 type-changed + 14 required-removed），以及 /system/log/operate/{id} 的
+#     快照列退出 read 文档（2 required-removed）；
+#   · C0（D2 BasicMode 统一为 scope）：3 条 —— /app/setting/private 的 mode enum 追加 `scope`。
+#
+# 生命周期与 oasdiff-approved-breakings.txt 同款：这是「相对 main 的一次性账本」，
+# **合并入 main 后整表清空**（文件缺失或为空都合法）—— 空白账本 + --fail-on WARN 会让
+# 下一轮新增的 WARN 直接判红。清空后不要在 main 上重新建一份「存量 WARN」的账本；
+# 新增 WARN 若确实可接受，逐条评审后临时加入，并在同批 PR 里说明来源。
+#
+# 维护口径：新增一条 WARN 级 breaking 时，先确认它确实被评审接受，再把 oasdiff 报出的
+# `METHOD /path <说明>` 原样加进来，并在提交信息里点明出处（批次 / PR）。
+
+# ─── C6（校验常量同步进 OpenAPI：分页 page / pageSize 的 min / max）───
+POST /app/demo/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /app/demo/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /app/demo/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /app/logger/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /app/logger/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /app/logger/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /app/monitor/cache/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /app/monitor/cache/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /app/monitor/cache/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /app/monitor/user/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /app/monitor/user/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /app/monitor/user/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /app/setting/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /app/setting/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /app/setting/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/deleted/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/deleted/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/deleted/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/dept/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/dept/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/dept/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/device/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/device/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/device/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/dict/data/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/dict/data/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/dict/data/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/dict/type/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/dict/type/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/dict/type/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/employee/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/employee/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/employee/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/lang/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/lang/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/lang/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/locale/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/locale/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/locale/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/log/auth/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/log/auth/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/log/auth/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/log/operate/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/log/operate/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/log/operate/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/menu/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/menu/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/menu/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/post/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/post/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/post/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/role/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/role/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/role/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+POST /system/user/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's max was set to `9999.00`
+POST /system/user/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/page` request property's min was set to `1.00`
+POST /system/user/list the `page/allOf[#/components/schemas/WalnutAdminRequestListPageDTO]/pageSize` request property's min was set to `1.00`
+
+# ─── C2（响应面 DTO 拆分：locale 单行 → 数组、required 形状；log/operate 快照列退出 read 文档）───
+POST /system/locale the `allOf[subschema #1]/data` response's property `type` changed from `object` to `array<object>` for status `200`
+POST /system/locale removed the required property `allOf[subschema #1]/data/key` from the response with the `200` status
+POST /system/locale removed the required property `allOf[subschema #1]/data/langId` from the response with the `200` status
+POST /system/locale removed the required property `allOf[subschema #1]/data/value` from the response with the `200` status
+DELETE /system/locale/deleteMany/{keys} the `allOf[subschema #1]/data` response's property `type` changed from `object` to `array<object>` for status `200`
+DELETE /system/locale/deleteMany/{keys} removed the required property `allOf[subschema #1]/data/key` from the response with the `200` status
+DELETE /system/locale/deleteMany/{keys} removed the required property `allOf[subschema #1]/data/langId` from the response with the `200` status
+DELETE /system/locale/deleteMany/{keys} removed the required property `allOf[subschema #1]/data/value` from the response with the `200` status
+PUT /system/locale/{id} the `allOf[subschema #1]/data` response's property `type` changed from `object` to `array<object>` for status `200`
+PUT /system/locale/{id} removed the required property `allOf[subschema #1]/data/key` from the response with the `200` status
+PUT /system/locale/{id} removed the required property `allOf[subschema #1]/data/langId` from the response with the `200` status
+PUT /system/locale/{id} removed the required property `allOf[subschema #1]/data/value` from the response with the `200` status
+DELETE /system/locale/{key} the `allOf[subschema #1]/data` response's property `type` changed from `object` to `array<object>` for status `200`
+DELETE /system/locale/{key} removed the required property `allOf[subschema #1]/data/key` from the response with the `200` status
+DELETE /system/locale/{key} removed the required property `allOf[subschema #1]/data/langId` from the response with the `200` status
+DELETE /system/locale/{key} removed the required property `allOf[subschema #1]/data/value` from the response with the `200` status
+GET /system/locale/{key} removed the required property `allOf[subschema #1]/data/langId` from the response with the `200` status
+GET /system/locale/{key} removed the required property `allOf[subschema #1]/data/value` from the response with the `200` status
+GET /system/log/operate/{id} removed the required property `allOf[subschema #1]/data/snapshotAfter` from the response with the `200` status
+GET /system/log/operate/{id} removed the required property `allOf[subschema #1]/data/snapshotBefore` from the response with the `200` status
+
+# ─── C0（D2 BasicMode 统一为 scope：private 设置的 mode enum 追加 scope）───
+GET /app/setting/private added the new `scope` enum value to the `allOf[subschema #1]/data/hijackRefresh/allOf[#/components/schemas/AppSettingDTOPrivateFlagResponse]/mode` response property for the response status `200` (shared schema: `AppSettingDTOPrivateFlagResponse`, also at `allOf[subschema #1]/data/maskUrl/allOf[#/components/schemas/AppSettingDTOPrivateFlagResponse]/mode`)
+GET /app/setting/private added the new `scope` enum value to the `allOf[subschema #1]/data/transition/allOf[#/components/schemas/AppSettingDTOPrivateTransitionResponse]/mode` response property for the response status `200`
+GET /app/setting/private added the new `scope` enum value to the `allOf[subschema #1]/data/watermark/allOf[#/components/schemas/AppSettingDTOPrivateWatermarkResponse]/mode` response property for the response status `200`
+

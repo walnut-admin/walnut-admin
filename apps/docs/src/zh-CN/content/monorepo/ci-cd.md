@@ -302,12 +302,10 @@ YAML + 内置函数，没有新建任何 `.js`。
 ### `contract:diff`（oasdiff）
 
 基线 = `git show origin/main:apps/server/openapi.json`（`origin/main` 优先，其次本地 `main`），
-与当前生成物各落临时文件，跑 `oasdiff breaking --fail-on ERR`。**保守档**：**ERR 级**的新增
-breaking 仍会红，**WARN 级当前放行**（不阻塞、只打计数）；INFO 同理只打计数。首跑在 C0-C10 的
-累计改动上有 80 条 WARN（19 max-set / 38 min-set / 3 enum-value-added / 4 type-changed /
-16 required-removed，其中 20 条是 `/system/locale` 响应形状的有意修正）—— 当前档位下**新增的
-WARN 级 breaking 会静默通过**；收敛为 WARN ignore 账本是 C12 首项，账本建好后再收紧到
-`--fail-on WARN`。
+与当前生成物各落临时文件，跑 `oasdiff breaking --fail-on WARN`。**档位是 WARN**（C12 起）：
+未入账的 **ERR 与 WARN** 都非零退出，INFO 只打计数。C11 起步档是 `--fail-on ERR`（WARN 放行），
+那会让新增的 WARN 级 breaking 静默通过；C12 为存量 80 条 WARN 建了同类 `--warn-ignore` 账本后
+把档位收紧到 WARN。80 条的构成与来源批次（C6 57 / C2 20 / C0 3）逐条记在账本文件头。
 
 oasdiff 获取按环境分派：本机 PATH 上的二进制 → 本机 docker daemon（`tufin/oasdiff` 镜像）→
 都没有时**本地** `SkippedError`（退出码 3，prepush 显示「跳过未验证」）、**CI**
@@ -315,11 +313,17 @@ oasdiff 获取按环境分派：本机 PATH 上的二进制 → 本机 docker da
 先 `git fetch` 一次 `origin/main`，再装钉版 oasdiff（v1.41.0 + 官方 sha256），最后跑同一条
 `pnpm walnut contract:diff`。
 
-当前分支相对 main 的 39 条已批准 **ERR 级** breaking（C6 的 min/max/minLength/maxLength 收紧、
-C10-2 的 lang enum）逐条记在 `contract/oasdiff-approved-breakings.txt`（oasdiff 的 `--err-ignore`
-格式：`METHOD /path <说明>` 精确组合）。同一端点新增一条**不同**的 ERR 级 breaking 仍会红
-（WARN 级当前本就不判红）；合并进 main 后整张表失效，届时整表清空 —— 文件缺失或为空都合法，
-行为等于「无已批准项，直接按 `--fail-on ERR` 出结果」。
+放行分两份账本，都是一次性账本：
+
+- **ERR 级**：`contract/oasdiff-approved-breakings.txt`（`--err-ignore`）。当前 39 条来自 C6 的
+  min/max/minLength/maxLength 收紧与 C10-2 的 lang enum。
+- **WARN 级**：`contract/oasdiff-warn-ignore.txt`（`--warn-ignore`）。当前 80 条来自 C6 的分页
+  min/max（57）、C2 的 locale 响应形状与 log/operate 快照列（20）、C0 的 BasicMode `scope`
+  enum（3）。
+
+两表都按 `METHOD /path <说明>` 精确匹配：同一端点新增一条**不同**的 breaking 仍会红。合并进
+main 后整表失效，届时整表清空（文件缺失或为空都合法）—— 行为等于「无已批准项，直接按
+`--fail-on WARN` 出结果」。
 
 接表口径：`contract:lint` 进 prepush 与发版电池（Spectral 是 devDependency，装了就在）；
 `contract:diff` 进 prepush（按可用性跳过）但**不进发版电池**——它依赖外部二进制 / docker daemon，

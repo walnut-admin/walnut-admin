@@ -17,24 +17,28 @@ import {
   oasdiffArgs,
   parseTally,
   resolveDockerImage,
+  WARN_IGNORE_FILE,
 } from '../contract-diff.ts'
 
 const files = {
   base: path.join(REPO_ROOT, 'tmp', 'base.json'),
   revision: path.join(REPO_ROOT, 'tmp', 'current.json'),
   approved: path.join(REPO_ROOT, 'tmp', 'approved-breakings.txt'),
+  warnIgnored: path.join(REPO_ROOT, 'tmp', 'warn-ignore.txt'),
 }
 
 describe('oasdiffArgs —— 两条获取通道', () => {
-  it('本机二进制：breaking + 两个文件 + 显式 fail-on ERR + err-ignore', () => {
+  it('本机二进制：breaking + 两个文件 + 显式 fail-on WARN + 两份 ignore', () => {
     expect(oasdiffArgs('binary', files)).toEqual([
       'breaking',
       files.base,
       files.revision,
       '--fail-on',
-      'ERR',
+      'WARN',
       '--err-ignore',
       files.approved,
+      '--warn-ignore',
+      files.warnIgnored,
     ])
   })
 
@@ -46,6 +50,7 @@ describe('oasdiffArgs —— 两条获取通道', () => {
     expect(argv).toContain('/specs/base.json')
     expect(argv).toContain('/specs/current.json')
     expect(argv).toContain('/specs/approved-breakings.txt')
+    expect(argv).toContain('/specs/warn-ignore.txt')
     expect(argv).toContain('--fail-on')
     expect(argv).toContain(FAIL_ON)
   })
@@ -54,10 +59,15 @@ describe('oasdiffArgs —— 两条获取通道', () => {
     expect(oasdiffArgs('docker', files, 'tufin/oasdiff:v1.41.0')).toContain('tufin/oasdiff:v1.41.0')
   })
 
-  it('不依赖 oasdiff 的默认 fail-on：argv 里必须显式写出来', () => {
-    // 1.41.0 实测：不给 --fail-on 时只打印统计、退出码 0 —— 那会让这段门禁永远绿
+  it('不依赖 oasdiff 的默认 fail-on：argv 里必须显式写出来（C12 起档位为 WARN）', () => {
+    // 1.41.0 实测：不给 --fail-on 时只打印统计、退出码 0 —— 那会让这段门禁永远绿。
+    // C12 起档位收紧到 WARN：ERR 与未入账的 WARN 都必须非零退出。
+    expect(FAIL_ON).toBe('WARN')
     for (const kind of ['binary', 'docker'] as const) {
-      expect(oasdiffArgs(kind, files)).toContain('--fail-on')
+      const argv = oasdiffArgs(kind, files)
+      expect(argv).toContain('--fail-on')
+      expect(argv[argv.indexOf('--fail-on') + 1]).toBe(FAIL_ON)
+      expect(argv).toContain('--warn-ignore')
     }
   })
 })
@@ -111,6 +121,16 @@ describe('parseTally —— 统计行', () => {
     })
   })
 
+  it('全部 change 被两份 ignore 吃掉（`No breaking changes to report…`）也读成全 0', () => {
+    // C12 收紧到 --fail-on WARN 且 80 条全部入账后，1.41.0 打的是这句（不是 No changes）
+    expect(parseTally('No breaking changes to report, but the specs are different.')).toEqual({
+      changes: 0,
+      errors: 0,
+      warnings: 0,
+      infos: 0,
+    })
+  })
+
   it('读不到统计行 ⇒ null（调用方用通用文案兜底，不瞎猜）', () => {
     expect(parseTally('')).toBeNull()
     expect(parseTally('something went wrong')).toBeNull()
@@ -126,17 +146,34 @@ describe('isCi —— 本地跳过 / CI 判红的分派开关', () => {
   })
 })
 
-describe('已批准 breaking 账本', () => {
-  const lines = readFileSync(path.join(REPO_ROOT, APPROVED_BREAKINGS_FILE), 'utf8')
+/** 账本里的变更行（去掉空行与 # 注释） */
+function ledgerLines(rel: string): string[] {
+  return readFileSync(path.join(REPO_ROOT, rel), 'utf8')
     .split(/\r?\n/)
     .filter((line) => line.trim() !== '' && !line.trimStart().startsWith('#'))
+}
 
-  it('每行都是 `METHOD /path <说明>` 形态（err-ignore 的匹配靠这三段；空表合法）', () => {
+describe('已批准的 breaking 账本（ERR + WARN 两份）', () => {
+  it('每行都是 `METHOD /path <说明>` 形态（ignore 的匹配靠这三段；空表合法）', () => {
     // 合并进 main 后整表清空（甚至删文件）是文档承诺的路径：空表 = 无已批准项，
-    // contract:diff 照常按 --fail-on ERR 出结果。所以这里只钉行形态，**不**要求非空。
-    const bad = lines.filter(
-      (line) => !/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/\S+ \S+/.test(line.trim()),
-    )
-    expect(bad).toEqual([])
+    // contract:diff 照常按 --fail-on WARN 出结果。所以这里只钉行形态，**不**要求非空。
+    for (const rel of [APPROVED_BREAKINGS_FILE, WARN_IGNORE_FILE]) {
+      const bad = ledgerLines(rel).filter(
+        (line) => !/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/\S+ \S+/.test(line.trim()),
+      )
+      expect(bad, `${rel} 有非 \`METHOD /path <说明>\` 形态的行`).toEqual([])
+    }
+  })
+
+  it('warn 账本当前入账 80 条（C0 3 / C2 20 / C6 57）—— 删行即红，证明档位确实在判 WARN', () => {
+    // 这是一次性账本（合并后清空），数量在这里只是「C12 收敛时的快照」；清空后本用例
+    // 会随账本一起删（见文件头生命周期）。分组数比总数更重要：漏一组说明来源没对齐。
+    const lines = ledgerLines(WARN_IGNORE_FILE)
+    expect(lines).toHaveLength(80)
+    expect(lines.filter((line) => line.includes('added the new'))).toHaveLength(3)
+    // C2 组：4 type-changed + 16 required-removed（locale 18 + log/operate 2）
+    expect(lines.filter((line) => line.includes('`type` changed'))).toHaveLength(4)
+    expect(lines.filter((line) => line.includes('removed the required property'))).toHaveLength(16)
+    expect(lines.filter((line) => line.includes('request property'))).toHaveLength(57)
   })
 })

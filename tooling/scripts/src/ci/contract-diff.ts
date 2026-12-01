@@ -22,24 +22,24 @@
  * 其次本地 `main`。都没有（新分支 / 浅克隆 / 只在 PR 上）时**本地**输出提示并跳过；
  * CI 侧由 workflow 先 `git fetch --no-tags --depth=1 origin main`，缺基线按前置条件不满足判红。
  *
- * ## 保守档
+ * ## 档位（C12：WARN 收敛后收紧）
  *
- * `--fail-on ERR`：只有 oasdiff 判定为**确定破坏**（level=ERR）的变更才非零退出 —— **ERR 级**
- * 的新增 breaking 仍会红；**WARN 级当前放行**（不阻塞、只打印计数）。WARN 是「仅凭 spec 无法
- * 确认」的形态：首跑在 C0-C10 的累计改动上有 80 条（19 max-set / 38 min-set / 3 enum-value-added /
- * 4 type-changed / 16 required-removed；其中 20 条是 /system/locale 响应形状的有意修正），
- * 现在把它们判红只会逼人摘闸。注意：`--fail-on ERR` 档下**新增的 WARN 级 breaking 会静默通过**；
- * 收敛为 WARN ignore 账本是 C12 首项，账本建好后再收紧到 `--fail-on WARN`。
+ * `--fail-on WARN`：UNIGNORED 的 ERR 与 WARN 都非零退出（INFO 只打计数）。C11 起步档是
+ * `--fail-on ERR`、WARN 放行 —— 那会让**新增的 WARN 级 breaking 静默通过**；C12 为存量
+ * 80 条 WARN 建了同款账本（见下），档位随之收紧。新增的 WARN 若确实可接受，逐条入账并
+ * 在 PR 里说明来源；否则修掉。
  *
- * ## 已批准的 breaking 放行
+ * ## 两份放行账本
  *
- * 当前分支相对 main 的 **ERR 级** breaking 里有一部分是**已评审、已执行**的批次变更（C6 的
- * required / min-max 收紧、C10-2 的 lang enum）。它们逐条记在
- * `tooling/scripts/contract/oasdiff-approved-breakings.txt`（oasdiff 的 `--err-ignore` 格式：
- * 每行 `METHOD /path <该条变更的说明>`，可带注释），匹配是「方法 + 路径 + 说明文本」的精确组合：
- * 同一端点新增一条**不同**的 ERR 级 breaking 不会被这张表放过去（WARN 级当前本就不判红）。
- * 合并进 main 之后这些行自然失效，届时整表清空即可 —— 文件缺失或为空都合法，行为 = 无已批准项，
- * 直接按 `--fail-on ERR` 出结果。
+ * 1. **ERR 账本**：`tooling/scripts/contract/oasdiff-approved-breakings.txt`（`--err-ignore`）。
+ *    当前分支相对 main 的 ERR 级 breaking 里有一部分是**已评审、已执行**的批次变更（C6 的
+ *    required / min-max 收紧、C10-2 的 lang enum）。匹配是「方法 + 路径 + 说明文本」的精确
+ *    组合：同一端点新增一条**不同**的 ERR 级 breaking 不会被这张表放过去。
+ * 2. **WARN 账本**：`tooling/scripts/contract/oasdiff-warn-ignore.txt`（`--warn-ignore`）。
+ *    80 条存量 WARN 逐条注明来源批次（C0 / C2 / C6），形态与匹配口径同 ERR 账本。
+ *
+ * 两份账本都是「相对 main 的一次性账本」：合并进 main 之后这些行自然失效，届时整表清空即可
+ * —— 文件缺失或为空都合法，行为 = 无已批准项，直接按 `--fail-on WARN` 出结果。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -56,12 +56,19 @@ import { REPO_ROOT } from '../lib/repo-root.ts'
 export const OPENAPI_FILE = 'apps/server/openapi.json'
 /** 已批准的 breaking 放行表（相对仓库根；格式见文件头） */
 export const APPROVED_BREAKINGS_FILE = 'tooling/scripts/contract/oasdiff-approved-breakings.txt'
+/** 已批准的 WARN 放行账本（C12；格式与匹配口径同 ERR 放行表） */
+export const WARN_IGNORE_FILE = 'tooling/scripts/contract/oasdiff-warn-ignore.txt'
 /** 基线 ref 的优先顺序：远端跟踪分支优先（本地 main 可能落后） */
 export const BASELINE_REFS = ['origin/main', 'main'] as const
 /** 本地 docker 回退用的镜像（可用 OASDIFF_DOCKER_IMAGE 覆盖） */
 export const DEFAULT_OASDIFF_DOCKER_IMAGE = 'tufin/oasdiff:latest'
-/** 保守档：只有 level=ERR 才判红 */
-export const FAIL_ON = 'ERR'
+/**
+ * 判红档位：**WARN**（C12 起）。UNIGNORED 的 ERR 与 WARN 都非零退出；INFO 只打计数。
+ *
+ * C11 起步档是 `ERR`（存量 80 条 WARN 未入账），那会让新增的 WARN 静默通过；账本建好后
+ * 收紧到 WARN。别退回 ERR：那等于把「仅凭 spec 无法确认」的形态重新变成静默通道。
+ */
+export const FAIL_ON = 'WARN'
 
 /**
  * 纯函数：docker 回退镜像的最终取值。
@@ -119,12 +126,13 @@ export type OasdiffRunnerKind = 'binary' | 'docker'
 /**
  * 组装 oasdiff 的 argv（纯函数：二进制 / docker 两条通道的差异只在这里）。
  *
- * 两条通道都显式给 `--fail-on ERR`（**不依赖工具的默认值**：1.41.0 实测默认不断红，
- * 只打印统计）与 `--err-ignore`（已批准 breaking 的放行表）。
+ * 两条通道都显式给 `--fail-on WARN`（**不依赖工具的默认值**：1.41.0 实测默认不断红，
+ * 只打印统计）、`--err-ignore`（已批准 ERR breaking 的放行表）与 `--warn-ignore`
+ * （存量 WARN 账本）。
  */
 export function oasdiffArgs(
   kind: OasdiffRunnerKind,
-  files: { base: string; revision: string; approved: string },
+  files: { base: string; revision: string; approved: string; warnIgnored: string },
   dockerImage = DEFAULT_OASDIFF_DOCKER_IMAGE,
 ): string[] {
   if (kind === 'binary')
@@ -136,6 +144,8 @@ export function oasdiffArgs(
       FAIL_ON,
       '--err-ignore',
       files.approved,
+      '--warn-ignore',
+      files.warnIgnored,
     ]
   // docker：整个临时目录挂到 /specs，容器内的路径全部是绝对路径（镜像的 WORKDIR 不依赖）
   return [
@@ -153,6 +163,8 @@ export function oasdiffArgs(
     FAIL_ON,
     '--err-ignore',
     '/specs/approved-breakings.txt',
+    '--warn-ignore',
+    '/specs/warn-ignore.txt',
   ]
 }
 
@@ -166,8 +178,12 @@ export interface DiffTally {
 
 /** 纯函数：从 oasdiff 的 text 输出里读统计行；读不到返回 null（调用方用通用文案兜底） */
 export function parseTally(output: string): DiffTally | null {
-  // 零差异时 oasdiff 打的是 `No changes detected`（1.41.0 实测），没有统计行
+  // 零差异时 oasdiff 打的是 `No changes detected`（1.41.0 实测），没有统计行。
+  // 全部 change 都被 ignore 时打的是 `No breaking changes to report, but the specs are
+  // different.`（C12 收紧到 --fail-on WARN 后全量入账即此形态）—— 两者都读成全 0。
   if (/No changes(?: detected)?/i.test(output))
+    return { changes: 0, errors: 0, warnings: 0, infos: 0 }
+  if (/No breaking changes to report/i.test(output))
     return { changes: 0, errors: 0, warnings: 0, infos: 0 }
   const match = /(\d+) changes?: (\d+) errors?, (\d+) warnings?, (\d+) infos?/i.exec(output)
   if (match === null) return null
@@ -233,6 +249,7 @@ export async function main(): Promise<void> {
     const baseFile = path.join(workDir, 'base.json')
     const revisionFile = path.join(workDir, 'current.json')
     const approvedFile = path.join(workDir, 'approved-breakings.txt')
+    const warnIgnoreFile = path.join(workDir, 'warn-ignore.txt')
 
     // 基线用 `git show` 落盘（不是 git worktree / 不是子模块）：只读、不碰工作区。
     // maxBuffer 必须放宽：openapi.json 已超过 1MB，spawnSync 的默认上限会让 stdout 变空
@@ -248,10 +265,14 @@ export async function main(): Promise<void> {
     writeFileSync(baseFile, show.stdout)
     copyFileSync(path.join(REPO_ROOT, OPENAPI_FILE), revisionFile)
     // 放行表允许缺失或为空：合并进 main 后整表清空（甚至删文件）是文档承诺的路径。
-    // 缺失时落一个空文件 —— oasdiff 的 --err-ignore 需要一个可读路径，空文件 = 无已批准项。
+    // 缺失时落一个空文件 —— oasdiff 的 --err-ignore / --warn-ignore 需要一个可读路径，
+    // 空文件 = 无已批准项。
     const approvedPath = path.join(REPO_ROOT, APPROVED_BREAKINGS_FILE)
     if (existsSync(approvedPath)) copyFileSync(approvedPath, approvedFile)
     else writeFileSync(approvedFile, '')
+    const warnIgnorePath = path.join(REPO_ROOT, WARN_IGNORE_FILE)
+    if (existsSync(warnIgnorePath)) copyFileSync(warnIgnorePath, warnIgnoreFile)
+    else writeFileSync(warnIgnoreFile, '')
 
     const chunks: string[] = []
     const command = kind === 'binary' ? 'oasdiff' : 'docker'
@@ -261,6 +282,7 @@ export async function main(): Promise<void> {
         base: baseFile,
         revision: revisionFile,
         approved: approvedFile,
+        warnIgnored: warnIgnoreFile,
       },
       resolveDockerImage(),
     )
@@ -294,22 +316,24 @@ export async function main(): Promise<void> {
 
     if (exitCode === 0) {
       if (verbose) out(output.trimEnd())
-      else if (tally !== null && tally.warnings > 0)
+      else if (tally !== null && (tally.errors > 0 || tally.warnings > 0))
         out(
-          `保守档只判 ERR：${tally.warnings} 处 warning 不阻塞（加 --verbose 看清单；` +
-            '它们多是 required 收紧 / enum 追加这类需人工判读的形态）。',
+          `未入账的 breaking 为 0（已入账的 ERR / WARN 见两份账本；加 --verbose 看 oasdiff 原始输出）。`,
         )
       return
     }
 
-    // 非零：未批准的 breaking。完整清单是唯一能定位的线索，必须打出来（--verbose 与否都打）。
+    // 非零：未批准的 breaking（ERR 或 WARN 级）。完整清单是唯一能定位的线索，必须打出来
+    // （--verbose 与否都打）。
     err(output.trimEnd() || '（oasdiff 没有输出，只有非零退出码）')
     lineErr(
       'violation',
-      `修法：要么回退这次破坏性变更；要么把它逐条加进 ${APPROVED_BREAKINGS_FILE}（带理由）。`,
+      `修法：要么回退这次破坏性变更；要么把它逐条加进 ${APPROVED_BREAKINGS_FILE}（ERR 级）` +
+        `或 ${WARN_IGNORE_FILE}（WARN 级），带理由与来源批次。`,
     )
     throw new ViolationError(
-      `${tally?.errors ?? '若干'} 处未批准的 breaking change（基线 ${ref}，保守档 fail-on ${FAIL_ON}）`,
+      `${tally?.errors ?? '若干'} 处未批准的 ERR / ${tally?.warnings ?? '若干'} 处未入账的 WARN breaking change` +
+        `（基线 ${ref}，档位 fail-on ${FAIL_ON}）`,
     )
   } finally {
     rmSync(workDir, { recursive: true, force: true })

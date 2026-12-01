@@ -465,11 +465,12 @@ export const COMMANDS: readonly Command[] = [
   {
     id: 'contract:diff',
     group: '门禁',
-    label: '契约 breaking diff（oasdiff，基线 origin/main）',
+    label: '契约 breaking diff（oasdiff，基线 origin/main，档位 fail-on WARN）',
     why:
       '破坏性契约变更只有在合并进 main 之前拦得住：合并之后 main 与自己的基线不再有 diff。' +
       '本地按 oasdiff 可用性降级（本机二进制 → docker → 跳过），CI 的 openapi job 是权威闸门；' +
-      '已批准的 breaking 逐条记在 tooling/scripts/contract/oasdiff-approved-breakings.txt。',
+      '已批准的 ERR / WARN 分别记在 tooling/scripts/contract/oasdiff-approved-breakings.txt 与 ' +
+      'oasdiff-warn-ignore.txt（均是一次性账本，合并后清空）。',
     argv: ['exec', 'walnut-contract-diff'],
   },
   {

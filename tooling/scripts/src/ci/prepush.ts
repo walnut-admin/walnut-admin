@@ -341,11 +341,11 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
   },
   {
     id: 'contract-diff',
-    label: '契约 breaking diff（oasdiff，基线 origin/main）',
+    label: '契约 breaking diff（oasdiff，基线 origin/main，fail-on WARN）',
     // 本机没有 oasdiff 二进制、也没有 docker daemon 时子进程退 3（SkippedError），本段显示
     // 「跳过未验证」而不判红；CI 的 openapi job 装了 oasdiff，是权威闸门（workflow 见 ci.yml）。
     argv: ['contract:diff'],
-    why: '破坏性契约变更只有在合并进 main **之前**拦得住：合并之后 main 与自己的基线不再有 diff。本地这一段是提前量（按 oasdiff / docker 可用性降级），CI 的 openapi job 才是权威闸门。保守档只判 oasdiff 的 ERR（确定破坏）；当前分支相对 main 的 39 条已批准 breaking（C6 约束收紧 / C10-2 lang enum）逐条记在 contract/oasdiff-approved-breakings.txt，同端点新增的**不同** breaking 仍会红。',
+    why: '破坏性契约变更只有在合并进 main **之前**拦得住：合并之后 main 与自己的基线不再有 diff。本地这一段是提前量（按 oasdiff / docker 可用性降级），CI 的 openapi job 才是权威闸门。档位是 fail-on WARN（C12 起）：当前分支相对 main 的 39 条 ERR 与 80 条 WARN 逐条记在 contract/ 的两份一次性账本里，同端点新增的**不同** breaking（ERR 或 WARN）仍会红。',
   },
   {
     id: 'dts',
