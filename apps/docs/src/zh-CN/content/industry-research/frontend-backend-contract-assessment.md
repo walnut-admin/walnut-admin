@@ -66,7 +66,7 @@ server DTO（class-validator + @ApiProperty / 自定义 field 装饰器）
 | OpenAPI 零 diff        | 「代码 ↔ openapi.json ↔ schema.d.ts」三者同步；两段检查 + prepush 对暂存区补一道 index vs HEAD 的防假绿      | `apps/server/package.json` 的 `openapi:check:*`；CI 有独立 openapi job                           |
 | swagger 形状单测       | bearer 注入、servers、关键端点 200 schema、enum 参数                                                         | `apps/server/apps/api/src/common/swagger/__tests__/`                                             |
 
-已知盲区（写在 spec 头注释，口径 2026-11-30）：route parity 扫不到 `WalnutCrudDecorators` 复合装饰器生成的路由；前缀常量同源自洽时两侧一起改不会红（`openapi:export` 零 diff 兜底）。
+已知盲区（口径 2026-11-30，C4/C12 收口后更新）：route parity 对 CRUD 复合装饰器的盲区**已收口**——`WalnutCrudDecorators` 展开规则已写进 `contract-routes.ts`（19 个 CRUD controller 展开 74 条）；占位名逐段同名断言（C8/C12）与 `@Sse` 谓词亦已覆盖。仍保留的盲区：前缀常量同源自洽时两侧一起改不会红（`openapi:export` 零 diff 兜底）、import 别名形式的执行点不可见（全仓无别名，头注释记录）。
 
 ### 3.3 三个问题的现状定位
 
