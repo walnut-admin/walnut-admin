@@ -19,16 +19,16 @@
 
 **晨会拍板（2026-12-01）**：
 
-| #   | 决策项               | 结论                                                                                                                                                                                                                                                                                                                                | 落点         |
-| --- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| D8  | 敏感操作 MFA 通道    | **实现**：`verifyMfaCode` 真实 TOTP 校验 + 40119 按用户绑定下发 mfa 方式 + int-spec（终结「禁用且烂尾」状态）；**策略扩围（owner 追认，2026-12-01）**：`identity_manage` / `email_status_toggle` 两个 operation 覆盖追加 mfa——此二者是全部敏感守卫端点，不补则 D8 效果不可达；纯追加无降级（mfa=HIGH ≥ account_critical 的 MEDIUM） | C10-1        |
-| D9  | Locale 扩展口径      | **封闭**：Lang CRUD 加 contract Locale 值集校验（非法 lang 40099）+ DB CHECK，消灭「插入了但界面静默回退英文」                                                                                                                                                                                                                      | C10-2        |
-| D10 | paths 推导立项       | **升级为本轮开工（2026-12-01 二次拍板）**：①统一占位语法（contract `:id` → OpenAPI `{id}`，route parity 与消费面同步），②admin API 签名切 `EndpointData` 同形态——完成后前端对 openapi.json 的类型消费达 100%                                                                                                                        | C9（已执行） |
-| —   | oasdiff / Spectral   | **已拍板接入（owner 指令「两个都接、不等第二个消费者」）**：2026-12-01 重新联网核验后路线无更优替代——已随 C11 落地（Spectral 进 prepush、oasdiff 进 CI openapi job + `contract:diff` 命令）                                                                                                                                         | C11          |
-| D11 | 契约工具链落位       | **方案一**：不建新包，Spectral / oasdiff / 可迁移的 fs 型 parity 落 `tooling/scripts` 的 `contract:*` 命令族（ADR 0029「命令表唯一家」；check-seed 先例）；server 只留 export CLI（AppModule 组合根，ADR 0022 D4）与 ErrorMap 类码校验（import server 运行时）两个搬不动的                                                          | C11          |
-| D12 | minStrength 纸面矛盾 | **维持现实 + 文档化**：account_critical 实际允许 email（LOW）验证——安全上可接受（email 已验证过本人身份）；minStrength 语义写清为「策略意图声明，执行面由 supportedMethods 决定」；「真实执行强度闸」列为未来安全增强（会阻断未绑手机/TOTP 的用户）                                                                                 | C13          |
-| D13 | gbt_sex 映射口径     | **映射表纳入 parity**：check-seed 校验 dict 字符串值与 DTO 数值按 `String(v)` 映射后全等（映射规则写死并注明原因）                                                                                                                                                                                                                  | C13          |
-| D14 | 产品 UX 三件         | **挂账**：recover:mine 入口、admin 语言页收敛只读、monitor 卡片重排——等真实用户反馈或产品排期                                                                                                                                                                                                                                       | 附录 D       |
+| #   | 决策项               | 结论                                                                                                                                                                                                                                                                                                                                                        | 落点         |
+| --- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| D8  | 敏感操作 MFA 通道    | **实现**：`verifyMfaCode` 真实 TOTP 校验 + 40119 按用户绑定下发 mfa 方式 + int-spec（终结「禁用且烂尾」状态）；**策略扩围（owner 追认，2026-12-01）**：`identity_manage` / `email_status_toggle` 两个 operation 覆盖追加 mfa——此二者是全部敏感守卫端点，不补则 D8 效果不可达；纯追加无降级（mfa=HIGH ≥ account_critical 的 MEDIUM）                         | C10-1        |
+| D9  | Locale 扩展口径      | **封闭**：Lang CRUD 加 contract Locale 值集校验（非法 lang 40099）+ DB CHECK，消灭「插入了但界面静默回退英文」                                                                                                                                                                                                                                              | C10-2        |
+| D10 | paths 推导立项       | **升级为本轮开工（2026-12-01 二次拍板）**：①占位语法统一（contract `:id` → OpenAPI `{id}`，route parity 与消费面同步）；②admin url/query 切 paths 推导（95 个 API 函数全约束，5 处手写 query 类型化）——**url/query 的路径字面量 100% 受 paths 约束（响应面不在内）**；响应类型按硬验收不重做（保持语义别名），`EndpointData` 仅作基座导出、待响应面批次启用 | C9（已执行） |
+| —   | oasdiff / Spectral   | **已拍板接入（owner 指令「两个都接、不等第二个消费者」）**：2026-12-01 重新联网核验后路线无更优替代——已随 C11 落地（Spectral 进 prepush、oasdiff 进 CI openapi job + `contract:diff` 命令）                                                                                                                                                                 | C11          |
+| D11 | 契约工具链落位       | **方案一**：不建新包，Spectral / oasdiff / 可迁移的 fs 型 parity 落 `tooling/scripts` 的 `contract:*` 命令族（ADR 0029「命令表唯一家」；check-seed 先例）；server 只留 export CLI（AppModule 组合根，ADR 0022 D4）与 ErrorMap 类码校验（import server 运行时）两个搬不动的                                                                                  | C11          |
+| D12 | minStrength 纸面矛盾 | **维持现实 + 文档化**：account_critical 实际允许 email（LOW）验证——安全上可接受（email 已验证过本人身份）；minStrength 语义写清为「策略意图声明，执行面由 supportedMethods 决定」；「真实执行强度闸」列为未来安全增强（会阻断未绑手机/TOTP 的用户）                                                                                                         | C13          |
+| D13 | gbt_sex 映射口径     | **映射表纳入 parity**：check-seed 校验 dict 字符串值与 DTO 数值按 `String(v)` 映射后全等（映射规则写死并注明原因）                                                                                                                                                                                                                                          | C13          |
+| D14 | 产品 UX 三件         | **挂账**：recover:mine 入口、admin 语言页收敛只读、monitor 卡片重排——等真实用户反馈或产品排期                                                                                                                                                                                                                                                               | 附录 D       |
 
 ## 1. 目标与非目标
 
@@ -356,19 +356,21 @@ export const PasswordPolicyConst = {
 
 ### D10 paths 推导（升级为 C9 实施，晨会拍板）
 
-paths 推导立项为下一轮批次：① 统一占位语法（contract routes 的 `:id` → OpenAPI 的 `{id}`，route parity spec 与 admin/e2e 消费面同步——C8 review 已提示两套语法不同源的风险）；② admin API 签名切 `EndpointData` 同形态（e2e 已验证该形态，盘点发现的 5 处手写 query 参数届时全类型化）。**二次拍板（2026-12-01）升级：本轮接着做，C13 之后派发。**
+paths 推导立项为下一轮批次：① 统一占位语法（contract routes 的 `:id` → OpenAPI 的 `{id}`，route parity spec 与 admin/e2e 消费面同步——C8 review 已提示两套语法不同源的风险）；② admin API 签名切 `EndpointData` 同形态（e2e 已验证该形态，盘点发现的 5 处手写 query 参数届时全类型化）。**二次拍板（2026-12-01）升级：本轮接着做，已实施（见下方 C9 回填；`2e58bc9b` 提交信息里的「D15」即本项二次拍板，未另立决策行）。**
 
 > **状态：✅（2026-12-01，C9 执行；`a326a869` contract / `8736a2da` api-types / `10c776c9` admin）**。实现与验收：
+>
+> **口径限定**：本批只覆盖 **url / query 的路径字面量**（95 个 API 函数全约束）；响应类型按硬验收**不重做**，仍为 `@walnut/api-types` 语义别名，`EndpointData` 仅作基座导出、待响应面批次启用。
 >
 > 1. **占位语法统一**：contract 的中间参模板 `:id` → `{id}`（与 openapi paths 同源，常量值可直接做 `ApiPath` 实参）；admin 消费面统一走 `fillRoute(常量, { id })`（helper 在 `apps/admin/src/api/path.ts`）。消费点形态相同（单占位、参数必填），选共享 helper 而非逐点 `.replace` —— 第二段给它加了 `P extends ApiPath` 与占位名参数校验。
 > 2. **route parity 归一**：`isPlaceholderSegment` 同时识别 Nest 的 `:id` 与 contract 的 `{id}`，两侧模板段按占位名逐段比对；contract `{idd}` vs 路由 `:id` 与反向 `{id}` vs `:idd` 都会红，篡改自测补了反向用例。contract 快照随值形态更新（parity 的常量条数不变，值集口径变化属预期）；openapi 零 diff（server 装饰器未动）。
 > 3. **api-types 类型底座**：新增纯类型工具 `ApiPath`（`keyof paths & string`）、`EndpointQuery`（端点 query 生成类型）、`EndpointData` / `DynamicEndpointData`（成功响应 data 推导，与 e2e 桥同源）、`ApiPathPrefix`（动态尾段路径的静态前缀集合）。
-> 4. **admin 签名切换**：静态端点 url 用 contract 常量 `satisfies ApiPath`；中间参模板走 `fillRoute`；尾参 / 动态前缀走 `appendRoute`（前缀约束到 `ApiPathPrefix`）；`BaseAPI` 的 `baseAPI` 约束到 `ApiPathPrefix`、内部 URL 统一由 `appendRoute` 拼。5 处手写 query 全类型化：dict `types`、locale `cache`、logger `page`（从 URL 串改走 `params`）、area `pcode` / `codes`。响应类型保持现状（仍为 `@walnut/api-types` 语义别名）。
+> 4. **admin 签名切换**：静态端点 url 用 contract 常量 `satisfies ApiPath`；中间参模板走 `fillRoute`；尾参 / 动态前缀走 `appendRoute`（前缀约束到 `ApiPathPrefix`）；`BaseAPI` 的 `baseAPI` 约束到 `ApiPathPrefix`、内部 URL 统一由 `appendRoute` 拼。**覆盖 95 个 API 函数**（其中 70 处静态端点 `satisfies ApiPath`，其余走 `fillRoute` / `appendRoute`）。5 处手写 query 全类型化：dict `types`、locale `cache`、logger `page`（从 URL 串改走 `params`）、area `pcode` / `codes`。响应类型保持现状（仍为 `@walnut/api-types` 语义别名）。
 > 5. **消费点修正**：`useDict` 单类型分支改传单元素数组（wire 等价）；`AreaCascader` 顶层树显式传 `'0'` —— server 侧 `pcode` 管道必填，原无参调用会在运行期 40099。
 > 6. **注入自测**：假静态路径 → TS1360；假动态前缀 → TS2345；logger query `page: string` → TS2322；全部回退后 admin 类型检查全绿。
 > 7. **验收**：`pnpm lint` / `pnpm types:check` / `pnpm test` / `pnpm prepush` 全绿（prepush 36 段：35 真跑 + contract-diff 本机缺 oasdiff 跳过）；openapi 零 diff。
 >
-> **遗留 / 待拍板**：① `AppRoutes.KEY_AES_URL` 不在 paths 键集（它是 `/app/key/current/{type}` 的静态实例），admin 改走 `appendRoute(KEY_CURRENT, AppKeyTypeConst.AES_KEY_URL)`；该常量保留未删，是否收敛成模板常量（`/app/key/current/{type}`）待拍板。② `useMonitor.ts` 的心跳 `fetch` 与 `security/cap.ts` 的第三方 widget 基址不是 API 函数（无 `url` 配置），未纳入本批 url 约束。③ `BaseAPI` 的 CRUD 后缀（`/list` / `/deleteMany` / `/clear`）是模块内部协议，类型层只约束前缀；个别模块不提供全部方法端点，端点存在性仍由 route parity 与真实调用面兜底。
+> **遗留 / 待拍板**：① `AppRoutes.KEY_AES_URL` 已删除（C9 review：它是 `/app/key/current/{type}` 的静态实例、不是模板，且已无消费者；admin 消费点只保留 `appendRoute(KEY_CURRENT, AppKeyTypeConst.AES_KEY_URL)` 一种表达，contract 快照随之收敛）。② `useMonitor.ts` 的心跳 `fetch` 与 `security/cap.ts` 的第三方 widget 基址不是 API 函数（无 `url` 配置），未纳入本批 url 约束。③ 前缀由 `ApiPathPrefix` 类型约束；后缀（`/list` / `/deleteMany` / `/clear`）是 BaseAPI 内部字面量——**route parity 看不到它们**，运行期由真实调用面兜底；多数模块不实现 clear/deleteMany，不对其做存在性断言。若要补门禁，按『每个 BaseAPI 实例实际使用的方法 × openapi paths』做消费表。
 
 ### C11 契约工具链接入（D11，落 `tooling/scripts` 命令族）
 
@@ -403,7 +405,7 @@ fs 型 parity 检查从 server vitest 迁入 `tooling/scripts`（check-seed 形�
 
    | 命令                   | 实现（`tooling/scripts/src/ci/`）      | server 原 spec（已删）                 | 用例 | 真实仓库口径                                          |
    | ---------------------- | -------------------------------------- | -------------------------------------- | ---- | ----------------------------------------------------- |
-   | `contract:routes`      | `contract-routes.ts` + `route-scan.ts` | `route-catalog.drift.spec.ts`          | 13   | 47 controller / 198 路由（CRUD 展开 74）/ 常量 140 条 |
+   | `contract:routes`      | `contract-routes.ts` + `route-scan.ts` | `route-catalog.drift.spec.ts`          | 14   | 47 controller / 198 路由（CRUD 展开 74）/ 常量 139 条 |
    | `contract:coverage`    | `contract-coverage.ts`                 | `openapi-route-coverage.drift.spec.ts` | 9    | 扫描路由 176 = openapi paths 176                      |
    | `contract:permissions` | `contract-permissions.ts`              | `permissions-parity.drift.spec.ts`     | 11   | 828 文件 / 138 实参 / contract 116 码                 |
    | `contract:i18n`        | `contract-i18n.ts`                     | `i18n-generated.drift.spec.ts`         | 11   | 4 namespace / 56 业务码 / 双语各自全等                |
