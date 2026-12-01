@@ -200,6 +200,34 @@ describe('C10-1：敏感操作 TOTP 全链（绑定 → 40119 → verify 错/对
     expect(await activeGrant()).toBe(false)
   })
 
+  it('P2-1：邮箱开关（EMAIL_STATUS_TOGGLE）→ 40119 的 availableMethods 含 mfa、不含 sms', async () => {
+    // 该端点守卫挂的是 EMAIL_STATUS_TOGGLE（与 identity_manage 不同的 operation 覆盖）：
+    // 策略 [email, mfa]。用户已有 security email + 启用中 TOTP ⇒ 两种方式都应下发。
+    const denied = await api.root(
+      'PUT',
+      api.apiPath('/system/user/identity/status/emailAddress/security'),
+      { status: false },
+    )
+    const body = bodyOf<null>(denied)
+
+    expect(body.code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+    )
+
+    const challenge = body.meta as unknown as ChallengeMeta
+    expect(challenge.needsVerification).toBe(true)
+    expect(challenge.level).toBe('account_critical')
+    expect(challenge.operationType).toBe('email_status_toggle')
+    expect(challenge.availableMethods).toContain('email')
+    expect(challenge.availableMethods).toContain('mfa')
+    // 策略覆盖只放行 email + mfa：sms 不在 EMAIL_STATUS_TOGGLE 的 supportedMethods 里
+    expect(challenge.availableMethods).not.toContain('sms')
+
+    // 未授权 ⇒ 没有授权键；守卫在业务腿前拦下，邮箱状态未变
+    expect(await activeGrant()).toBe(false)
+    expect(await securityIdentityRows('emailAddress')).toBe(1)
+  })
+
   it('verify 错码 → 40000 verificationFailed、不授权（可重试）', async () => {
     const wrong = await wrongTotp()
     const res = await verifySensitive(wrong)
@@ -275,5 +303,49 @@ describe('C10-1：敏感操作 TOTP 全链（绑定 → 40119 → verify 错/对
     expect(data.needsVerification).toBe(true)
     expect(data.availableMethods).toEqual(['mfa'])
     expect(data.preferredMethod).toBe('mfa')
+  })
+
+  it('P2-2：TOTP 停用（status=false，如备用码耗尽）⇒ 40119 不含 mfa；直接提交 mfa 40000 且不授权', async () => {
+    // 安全核心判据：停用的 TOTP 不得被 40119 当作可用方式，也不能被 verify 接受。
+    // 重建一个 security email（策略里 email 仍可用），再模拟「备用码耗尽停用 totp 行」。
+    await revokeGrant()
+    await createSecurityIdentity('emailAddress', `sens-totp-off-${seed8}@walnut.local`)
+    await api.pgDataSource.query(
+      `UPDATE sys_user_mfa SET status = false WHERE user_id = $1 AND type = 'totp'`,
+      [fixture!.userId],
+    )
+
+    // 1) 40119 挑战面：availableMethods 只剩 email（mfa 不因 status=false 的行下发）
+    const denied = await api.root(
+      'PUT',
+      api.apiPath('/system/user/identity/status/emailAddress/security'),
+      { status: false },
+    )
+    const deniedBody = bodyOf<null>(denied)
+
+    expect(deniedBody.code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+    )
+
+    const challenge = deniedBody.meta as unknown as ChallengeMeta
+    expect(challenge.operationType).toBe('email_status_toggle')
+    expect(challenge.availableMethods).toEqual(['email'])
+    expect(challenge.availableMethods).not.toContain('mfa')
+    expect(challenge.preferredMethod).toBe('email')
+
+    // 2) 直接提交 mfa（即使 credential 是当前有效 TOTP）⇒ 40000，且不写授权键
+    const direct = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
+      level: 'account_critical',
+      operationType: 'email_status_toggle',
+      method: 'mfa',
+      credential: await currentTotp(),
+    })
+    const directBody = bodyOf<null>(direct)
+
+    expect(directBody.code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+    expect((directBody as unknown as { _devMsg?: string })._devMsg).toBe(
+      'business.auth.verifyMethodNotAllowed',
+    )
+    expect(await activeGrant()).toBe(false)
   })
 })
