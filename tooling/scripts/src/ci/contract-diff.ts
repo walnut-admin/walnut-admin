@@ -16,6 +16,12 @@
  * CI 的红是有意的：workflow 里装了 oasdiff，装不上说明那份接线坏了；把「工具没装上」读成
  * 「没有 breaking」正是本仓反复防的那种静默失效。
  *
+ * ## docker 通道的定性
+ *
+ * docker 回退**只服务本地**，定位是 best-effort：默认镜像 `tufin/oasdiff:latest`，可用
+ * `OASDIFF_DOCKER_IMAGE` 覆盖（钉版本 / 换镜像源）。CI 权威闸门始终用钉版二进制，docker
+ * 通道装没装、镜像拉不拉得动都不进入 CI 判据 —— 别把它当第二个权威通道。
+ *
  * ## 基线从哪来
  *
  * `git show <ref>:apps/server/openapi.json`，ref 优先 `origin/main`（本地存在的最新远端基线），
@@ -60,7 +66,7 @@ export const APPROVED_BREAKINGS_FILE = 'tooling/scripts/contract/oasdiff-approve
 export const WARN_IGNORE_FILE = 'tooling/scripts/contract/oasdiff-warn-ignore.txt'
 /** 基线 ref 的优先顺序：远端跟踪分支优先（本地 main 可能落后） */
 export const BASELINE_REFS = ['origin/main', 'main'] as const
-/** 本地 docker 回退用的镜像（可用 OASDIFF_DOCKER_IMAGE 覆盖） */
+/** 本地 docker 回退用的镜像（best-effort；可用 OASDIFF_DOCKER_IMAGE 覆盖钉版本 / 换源） */
 export const DEFAULT_OASDIFF_DOCKER_IMAGE = 'tufin/oasdiff:latest'
 /**
  * 判红档位：**WARN**（C12 起）。UNIGNORED 的 ERR 与 WARN 都非零退出；INFO 只打计数。

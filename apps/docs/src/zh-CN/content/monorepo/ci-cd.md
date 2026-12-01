@@ -320,6 +320,10 @@ oasdiff 获取按环境分派：本机 PATH 上的二进制 → 本机 docker da
 先 `git fetch` 一次 `origin/main`，再装钉版 oasdiff（v1.41.0 + 官方 sha256），最后跑同一条
 `pnpm walnut contract:diff`。
 
+docker 回退**只服务本地**，定位是 best-effort：默认镜像 `tufin/oasdiff:latest`，可用
+`OASDIFF_DOCKER_IMAGE` 覆盖（钉版本 / 换镜像源）。镜像有没有装、拉不拉得动都不进入 CI 判据
+—— CI 始终用钉版二进制，别把 docker 通道当第二个权威通道。
+
 放行分两份账本，都是一次性账本：
 
 - **ERR 级**：`contract/oasdiff-approved-breakings.txt`（`--err-ignore`）。当前 39 条来自 C6 的
