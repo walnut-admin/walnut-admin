@@ -6,13 +6,13 @@
 
 ## 触发矩阵
 
-| Workflow            | 触发                                                                | 内容                                                                                                                                                                                                                                                      | 是否会构建容器 |
-| ------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| `ci.yml`            | push `main`、PR                                                     | 门禁步骤一律调入口（`pnpm walnut <id>`）：boundaries → affected lint/types:check/test → 根级配置 lint（`pnpm walnut lint:root`，不进 affected 图）→ affected 自检 → syncpack → `pnpm change check` → server 构建（+ 有 secret 时 admin 构建）             | ❌             |
-| `workflow-lint.yml` | `.github/**` 变更                                                   | actionlint 校验所有 workflow 与本地 composite action                                                                                                                                                                                                      | ❌             |
-| `e2e.yml`           | `schedule`（每日 UTC 19:00 ≈ 北京 03:00）、`workflow_dispatch`      | 全链路 E2E：**prepare job** 解密 env → 全量构建 + 两处 stage 产物 → 上传 `e2e-stage-bundle`；**matrix 五 job**（`smoke` / `risk` / `network` / `pages` / `journey`）各自 install / 解密 / 下载产物，跑 `pnpm walnut e2e --project=<profile>`。**不进 PR** | ❌             |
-| `release.yml`       | tag `v*.*.*`，或 `workflow_dispatch`（**ref 选那个 tag**）          | verify ∥ images → GitHub Release → 自动部署；手动补跑时可勾 `skip_deploy` —— **只验证镜像构建、不碰生产**                                                                                                                                                 | ✅ 仅此一处    |
-| `deploy.yml`        | `workflow_call`（被 release 复用）/ `workflow_dispatch`（回滚重发） | 纯部署：校验镜像存在 → 生成 env → scp → `compose pull && up -d --wait` → 健康检查 → **部署后验证（post-verify）**。入参 `image_tag`（必填）+ `environment`（默认 `prod`，目前只有 `prod`）                                                                | ❌             |
+| Workflow            | 触发                                                                | 内容                                                                                                                                                                                                                                                                                                                                            | 是否会构建容器 |
+| ------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `ci.yml`            | push `main`、PR                                                     | 门禁步骤一律调入口（`pnpm walnut <id>`）：boundaries → affected lint/types:check/test → 根级配置 lint（`pnpm walnut lint:root`，不进 affected 图）→ affected 自检 → syncpack → `pnpm change check` → server 构建（+ 有 secret 时 admin 构建）；openapi job 末尾跑契约工具链（`pnpm walnut contract:lint` + 对 main 的 `contract:diff`，见下文） | ❌             |
+| `workflow-lint.yml` | `.github/**` 变更                                                   | actionlint 校验所有 workflow 与本地 composite action                                                                                                                                                                                                                                                                                            | ❌             |
+| `e2e.yml`           | `schedule`（每日 UTC 19:00 ≈ 北京 03:00）、`workflow_dispatch`      | 全链路 E2E：**prepare job** 解密 env → 全量构建 + 两处 stage 产物 → 上传 `e2e-stage-bundle`；**matrix 五 job**（`smoke` / `risk` / `network` / `pages` / `journey`）各自 install / 解密 / 下载产物，跑 `pnpm walnut e2e --project=<profile>`。**不进 PR**                                                                                       | ❌             |
+| `release.yml`       | tag `v*.*.*`，或 `workflow_dispatch`（**ref 选那个 tag**）          | verify ∥ images → GitHub Release → 自动部署；手动补跑时可勾 `skip_deploy` —— **只验证镜像构建、不碰生产**                                                                                                                                                                                                                                       | ✅ 仅此一处    |
+| `deploy.yml`        | `workflow_call`（被 release 复用）/ `workflow_dispatch`（回滚重发） | 纯部署：校验镜像存在 → 生成 env → scp → `compose pull && up -d --wait` → 健康检查 → **部署后验证（post-verify）**。入参 `image_tag`（必填）+ `environment`（默认 `prod`，目前只有 `prod`）                                                                                                                                                      | ❌             |
 
 发布流仍是 `pnpm release`（pnpm 原生版本管理：`pnpm change` 写意图 → `pnpm version -r` 消费 → git-cliff 逐包渲染 changelog → commit → tag `vX.Y.Z` → push 分支与 tag，见 [发布 & 发版指南](./release.md)）。
 **tag 因此成为"只构建一次"的锚点**：失败后在该 run 上点 _Re-run all jobs_ 即可，缓存命中后通常个位数分钟。
@@ -273,6 +273,73 @@ bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/script
 ```
 
 装完 `pnpm walnut ci:local --only=actionlint` 应变成 exit 0，完整跑也就跟着从 3 变 0。各平台的二进制包都在 <https://github.com/rhysd/actionlint/releases>。
+
+## 契约工具链（`pnpm walnut contract:*`）
+
+`contract:*` 命令族住在 `tooling/scripts/src/ci/`，判据与 allowlist / 账本住在
+`tooling/scripts/contract/`。它们补的是 openapi 一致性门禁看不见的那一面：那份门禁只保证
+「DTO ↔ 生成物锁步」，不评价文档形态，也拦不住合并进 main 的破坏性契约变更。
+
+C12 起另有四条**源码 / 生成物 parity** 命令（从 server 的 architecture drift spec 迁入，
+只在 `tooling/scripts` 跑一份）：`contract:routes`（controller 路由 ↔ contract 路由常量）、
+`contract:coverage`（扫描路由 ↔ openapi.json paths）、`contract:permissions`（权限装饰器 ↔
+contract 权限码）、`contract:i18n`（i18n JSON ↔ `i18n.generated.d.ts` ↔ contract 响应码）。
+它们全部只读源码 / 生成物、不 import server 运行时。ErrorMap 类码校验与 openapi 导出 CLI
+仍留 server（前者 import `@walnut-server/exceptions` 运行时，后者要引导 AppModule 组合根）。
+
+### `contract:lint`（Spectral）
+
+规则集是 `tooling/scripts/contract/spectral.yaml`，起步 7 条：operationId 命名
+（`<Controller>_<lowerCamelMethod>`）、每个操作必须有 summary 或 description（二者至少其一）、
+200 响应必须存在 / 有 content / 每个 media type 有 schema、operationId 唯一（`spectral:oas` 内置）、
+OAS 3.0 结构正确性（内置 `oas3-schema`）。Spectral 6.17.1 没有 baseline 机制，所以**放行由本仓自己做**：
+`contract/allowlist.json` 按 `<规则 code>|<findings JSONPath>` 精确放行，每条规则的理由写在
+`reasons` 里。当前 4 条 finding 全部在 allowlist：
+
+- 2 条 `...Controller_OAuth`（PascalCase 方法名）：改名要动 server controller，逐条放行。
+- 2 条 `oas3-schema`：两个空返回端点的 `data` 是 `{ type: 'null' }`（OpenAPI 3.1 语法，生成物声明
+  3.0.0），逐条放行并留作后续结构修复项。
+
+196 个存量端点只有 summary（Nest 的 `@ApiOperation({ summary })` 即承载端点语义），规则因此收敛为
+「summary ∨ description 至少其一」，不要求补 description；原先那 196 条 description allowlist 键已清空。
+不在 allowlist 的 finding ⇒ 退出码 1；allowlist 里没命中的键只提示。
+`.ts` 规则集**不可行**（Spectral 加载器不吃 TypeScript、YAML 里也不支持内联 JS），所以规则集是
+YAML + 内置函数，没有新建任何 `.js`。
+
+### `contract:diff`（oasdiff）
+
+基线 = `git show origin/main:apps/server/openapi.json`（`origin/main` 优先，其次本地 `main`），
+与当前生成物各落临时文件，跑 `oasdiff breaking --fail-on WARN`。**档位是 WARN**（C12 起）：
+未入账的 **ERR 与 WARN** 都非零退出，INFO 只打计数。C11 起步档是 `--fail-on ERR`（WARN 放行），
+那会让新增的 WARN 级 breaking 静默通过；C12 为存量 80 条 WARN 建了同类 `--warn-ignore` 账本后
+把档位收紧到 WARN。80 条的构成与来源批次（C6 57 / C2 20 / C0 3）逐条记在账本文件头。
+
+oasdiff 获取按环境分派：本机 PATH 上的二进制 → 本机 docker daemon（`tufin/oasdiff` 镜像）→
+都没有时**本地** `SkippedError`（退出码 3，prepush 显示「跳过未验证」）、**CI**
+（`GITHUB_ACTIONS=true`）前置条件不满足（退出码 2，红）。CI 的 `openapi` job 是权威闸门：
+先 `git fetch` 一次 `origin/main`，再装钉版 oasdiff（v1.41.0 + 官方 sha256），最后跑同一条
+`pnpm walnut contract:diff`。
+
+docker 回退**只服务本地**，定位是 best-effort：默认镜像 `tufin/oasdiff:latest`，可用
+`OASDIFF_DOCKER_IMAGE` 覆盖（钉版本 / 换镜像源）。镜像有没有装、拉不拉得动都不进入 CI 判据
+—— CI 始终用钉版二进制，别把 docker 通道当第二个权威通道。
+
+放行分两份账本，都是一次性账本：
+
+- **ERR 级**：`contract/oasdiff-approved-breakings.txt`（`--err-ignore`）。当前 39 条来自 C6 的
+  min/max/minLength/maxLength 收紧与 C10-2 的 lang enum。
+- **WARN 级**：`contract/oasdiff-warn-ignore.txt`（`--warn-ignore`）。当前 80 条来自 C6 的分页
+  min/max（57）、C2 的 locale 响应形状与 log/operate 快照列（20）、C0 的 BasicMode `scope`
+  enum（3）。
+
+两表都按 `METHOD /path <说明>` 精确匹配：同一端点新增一条**不同**的 breaking 仍会红。合并进
+main 后整表失效，届时整表清空（文件缺失或为空都合法）—— 行为等于「无已批准项，直接按
+`--fail-on WARN` 出结果」。
+
+接表口径：`contract:lint` 进 prepush 与发版电池（Spectral 是 devDependency，装了就在）；
+`contract:diff` 进 prepush（按可用性跳过）但**不进发版电池**——它依赖外部二进制 / docker daemon，
+权威触发面在 CI（`gate-wiring.test.ts` 的 `BATTERY_EXEMPT` 记了这条），也不进 `ci:local`（那里只
+复刻构建类步骤）。
 
 ## 相关
 

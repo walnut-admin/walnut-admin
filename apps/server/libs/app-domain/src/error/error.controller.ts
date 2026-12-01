@@ -5,12 +5,16 @@ import { WalnutAdminSwaggerResponseSuccessSchemeData } from '@walnut-server/deco
 import { WalnutAdminExceptionDatabaseError } from '@walnut-server/exceptions/app/database'
 import {
   WalnutAdminExceptionBadRequest,
+  WalnutAdminExceptionCacheError,
   WalnutAdminExceptionForbidden,
   WalnutAdminExceptionGatewayTimeout,
   WalnutAdminExceptionHttpVersionNotSupported,
   WalnutAdminExceptionInternalServerError,
+  WalnutAdminExceptionMQError,
   WalnutAdminExceptionNotFound,
   WalnutAdminExceptionRequestTimeout,
+  WalnutAdminExceptionTooManyRequests,
+  WalnutAdminExceptionTooManyRequestsRateLimited,
   WalnutAdminExceptionUnauthorized,
 } from '@walnut-server/exceptions/base.exception'
 import {
@@ -19,15 +23,22 @@ import {
   WalnutAdminExceptionRequestDataError,
 } from '@walnut-server/exceptions/base/400'
 
-import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import {
+  WalnutAdminExceptionDataNotFound,
+  WalnutAdminExceptionRouteNotFound,
+} from '@walnut-server/exceptions/base/404'
 
 import {
+  WalnutAdminExceptionBlackListPathDetected,
+  WalnutAdminExceptionBotDetected,
   WalnutAdminExceptionDeviceBanned,
   WalnutAdminExceptionDeviceLocked,
   WalnutAdminExceptionDeviceNotAcceptable,
   WalnutAdminExceptionIPNotAcceptable,
   WalnutAdminExceptionNotAcceptable,
   WalnutAdminExceptionRiskTooHigh,
+  WalnutAdminExceptionRiskUnavailable,
+  WalnutAdminExceptionSuspiciousRequest,
   WalnutAdminExceptionUserAgentBrowserNotAcceptable,
   WalnutAdminExceptionUserAgentNotAcceptable,
   WalnutAdminExceptionUserAgentOSNotAcceptable,
@@ -36,6 +47,7 @@ import {
 import {
   WalnutAdminExceptionServiceUnavailable,
   WalnutAdminExceptionServiceUnavailableDependencyDown,
+  WalnutAdminExceptionServiceUnavailableMaintenance,
 } from '@walnut-server/exceptions/base/503'
 
 import { WalnutAdminExceptionEndPointUnavailable } from '@walnut-server/exceptions/business/app'
@@ -148,6 +160,7 @@ export class AppErrorController {
       40300: WalnutAdminExceptionForbidden,
       40400: WalnutAdminExceptionNotFound,
       40401: WalnutAdminExceptionDataNotFound,
+      40402: WalnutAdminExceptionRouteNotFound,
       40600: WalnutAdminExceptionNotAcceptable,
       40601: WalnutAdminExceptionUserAgentOSNotAcceptable,
       40602: WalnutAdminExceptionUserAgentBrowserNotAcceptable,
@@ -156,13 +169,22 @@ export class AppErrorController {
       40605: WalnutAdminExceptionDeviceNotAcceptable,
       40606: WalnutAdminExceptionDeviceLocked,
       40607: WalnutAdminExceptionDeviceBanned,
+      40608: WalnutAdminExceptionBotDetected,
+      40609: WalnutAdminExceptionSuspiciousRequest,
+      40610: WalnutAdminExceptionBlackListPathDetected,
       40666: WalnutAdminExceptionRiskTooHigh,
+      40667: WalnutAdminExceptionRiskUnavailable,
       40800: WalnutAdminExceptionRequestTimeout,
+      42900: WalnutAdminExceptionTooManyRequests,
+      42901: WalnutAdminExceptionTooManyRequestsRateLimited,
       50000: WalnutAdminExceptionInternalServerError,
       50001: WalnutAdminExceptionDatabaseError,
+      50002: WalnutAdminExceptionCacheError,
+      50003: WalnutAdminExceptionMQError,
       50300: WalnutAdminExceptionServiceUnavailable,
       50301: WalnutAdminExceptionEndPointUnavailable,
       50302: WalnutAdminExceptionServiceUnavailableDependencyDown,
+      50303: WalnutAdminExceptionServiceUnavailableMaintenance,
       50400: WalnutAdminExceptionGatewayTimeout,
       50500: WalnutAdminExceptionHttpVersionNotSupported,
     }

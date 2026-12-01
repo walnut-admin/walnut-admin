@@ -450,3 +450,58 @@ jobs:
       - name: Note skipped OpenAPI segment ①
         if: env.DOTENVX_KEYS == ''
         run: echo "::notice::未配置 ENV_KEYS secret，只跑了 OpenAPI 段②（openapi.json → schema.d.ts）；段①（重导出 openapi.json）需要有 PG/Redis 与解密后的 env，fork PR 上跳过"
+
+      # ── C11 契约工具链 ──────────────────────────────────────────────────────
+      # 两条都只读 apps/server/openapi.json，不需要 secret ⇒ 不设 if：fork PR 上也真跑。
+      # 契约 lint 的判据在 tooling/scripts/contract/（规则集 + allowlist）；
+      # 命令入口是 `pnpm walnut contract:lint`，与 prepush 段同一条（三表同源）。
+      - name: Contract lint (Spectral)
+        run: pnpm walnut contract:lint
+
+      # ── C12 parity 迁移（D11 后半）──────────────────────────────────────────
+      # 四条都只读源码 / 生成物（不 import server 运行时、不需要 secret / 数据库），
+      # fork PR 上也真跑。C12 起它们从 server 的 architecture drift spec 迁到这里，
+      # server vitest 不再跑同一份检查（去重）；prepush 段与命令表同源。
+      - name: Contract routes parity
+        run: pnpm walnut contract:routes
+      - name: Contract route coverage
+        run: pnpm walnut contract:coverage
+      - name: Contract permissions parity
+        run: pnpm walnut contract:permissions
+      - name: Contract i18n parity
+        run: pnpm walnut contract:i18n
+
+      # ── e2e 私有镜像的 parity（C12 review 挂账）────────────────────────────
+      # `apps/e2e/lib/server-consts.test.ts` 源码解析 server-only 常量真源（Redis 键 /
+      # app_setting / 风控因子），但 e2e **不是** @walnut/server 的依赖下游，CI 的
+      # `--affected` 选不中它；本 job 又已具备 node / pnpm / 依赖与 server checkout。
+      # 因此在这里无条件真跑（fork PR 上也跑；约 0.3s）—— 只改 server 键名的 PR 也能红。
+      # 本地 `turbo run test` 的缓存失效靠 `apps/e2e/turbo.json` 的 test.inputs
+      # （`$TURBO_ROOT$` 列 server 真源），两处一起才闭环。
+      - name: E2E server-consts parity
+        run: pnpm --filter @walnut/e2e exec vitest run lib/server-consts.test.ts
+
+      # actions/checkout 默认 depth=1，PR 的 origin/main 取不到 ⇒ 显式拉一次 refspec 到
+      # refs/remotes/origin/main（contract:diff 的基线优先级正是 origin/main > main）。
+      # --depth=1 只取基线提交，够 `git show <ref>:apps/server/openapi.json` 读那一份文件。
+      - name: Fetch main baseline for contract diff
+        run: git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+
+      # oasdiff 是 Go 单二进制，没有 npm 包。钉 v1.41.0 + 官方 checksums.txt 的 sha256：
+      # 版本串同时出现在 URL / 资产名 / 校验和行里，升版时三处一起改（改漏一处 curl 404 或校验失败）。
+      - name: Install oasdiff (pinned)
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/oasdiff.tar.gz"
+          curl --fail --silent --show-error --location \
+            https://github.com/oasdiff/oasdiff/releases/download/v1.41.0/oasdiff_1.41.0_linux_amd64.tar.gz \
+            --output "$archive"
+          echo "96365453163118e6503eb71742643d9ee67f91aedbaadd1a1ce9c6213e3b71c7  $archive" | sha256sum --check --strict
+          tar --extract --gzip --file "$archive" --directory "$RUNNER_TEMP" oasdiff
+          "$RUNNER_TEMP/oasdiff" --version
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      # CI 里 oasdiff 必须可用（GITHUB_ACTIONS=true 时工具缺失 → 前置条件不满足、退出码 2）；
+      # 本地阶段按可用性跳过、不判红。权威闸门就是这一步（PR 合并前）。
+      - name: Contract breaking diff vs main
+        run: pnpm walnut contract:diff

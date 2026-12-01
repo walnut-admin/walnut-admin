@@ -453,6 +453,67 @@ export const COMMANDS: readonly Command[] = [
     argv: ['-C', 'apps/server', 'openapi:check:schema'],
   },
   {
+    id: 'contract:lint',
+    group: '门禁',
+    label: '契约 lint（Spectral：operationId / summary|description / 200 schema / 唯一性）',
+    why:
+      'openapi.json 是前端类型的真源，但 operationId 改名、200 响应丢 schema、重复 operationId 这些' +
+      '都不影响 server 编译与单测，也不会被 openapi 的「导出 → 生成 → git diff」发现（那份门禁只保证' +
+      '锁步、不评价形态）。规则集与 allowlist 在 tooling/scripts/contract/；只读生成物。',
+    argv: ['exec', 'walnut-contract-lint'],
+  },
+  {
+    id: 'contract:diff',
+    group: '门禁',
+    label: '契约 breaking diff（oasdiff，基线 origin/main，档位 fail-on WARN）',
+    why:
+      '破坏性契约变更只有在合并进 main 之前拦得住：合并之后 main 与自己的基线不再有 diff。' +
+      '本地按 oasdiff 可用性降级（本机二进制 → docker → 跳过），CI 的 openapi job 是权威闸门；' +
+      '已批准的 ERR / WARN 分别记在 tooling/scripts/contract/oasdiff-approved-breakings.txt 与 ' +
+      'oasdiff-warn-ignore.txt（均是一次性账本，合并后清空）。',
+    argv: ['exec', 'walnut-contract-diff'],
+  },
+  {
+    id: 'contract:routes',
+    group: '门禁',
+    label: '契约路由 parity（controller 路由 ↔ contract 路由常量）',
+    why:
+      'server controller 全部写裸字面量路径、contract 是跨端路由真源：前缀缺常量、路由没被覆盖、' +
+      'contract 值没有执行点（孤儿）、占位名漂移（contract `{id}` vs 路由 `:idd`）都是静默失效（消费面按名字填参）。' +
+      'C12 从 server 的 route-catalog.drift.spec 迁入：纯 fs 解析、不 import server 运行时，所以住 tooling。',
+    argv: ['exec', 'walnut-contract-routes'],
+  },
+  {
+    id: 'contract:coverage',
+    group: '门禁',
+    label: '契约路由覆盖率（扫描路由 ↔ openapi.json paths）',
+    why:
+      'openapi.json 是前端类型真源：新增 controller 路由忘了 swagger 装饰器 / 用了 @ApiExcludeEndpoint / ' +
+      '路由形态反射不到，端点会从文档里静默消失。本段双向对账（路由 ⊆ paths，paths 全部入账）+ 基数相等；' +
+      'prepush 的 openapi 段只保证「导出物与提交物一致」，不保证「导出物完整」。C12 从 server spec 迁入。',
+    argv: ['exec', 'walnut-contract-coverage'],
+  },
+  {
+    id: 'contract:permissions',
+    group: '门禁',
+    label: '契约权限码 parity（权限装饰器 ↔ contract 权限码）',
+    why:
+      '权限串拼错 / 新增端点忘登记 / contract 里有死权限，都不影响编译与单测。本段双向锚定（装饰器实参 ⊆ contract、' +
+      '每个 contract 值有执行点）、值唯一且形态合法，demo / error 演练端点的排除前缀只许出现在那两个 controller。' +
+      'C12 从 server spec 迁入；contract 权限码按源码解析（不 import dist）。',
+    argv: ['exec', 'walnut-contract-permissions'],
+  },
+  {
+    id: 'contract:i18n',
+    group: '门禁',
+    label: '契约 i18n parity（JSON ↔ 生成物 ↔ contract 响应码）',
+    why:
+      "i18n.generated.d.ts 是 I18nPath 唯一真源且此前零守卫：改完 JSON 忘重新生成，t('response.40402') " +
+      '就在类型层面消失。本段双向全等（zh_CN / en_US 各自比）+ response 覆盖 contract 全部业务码 ' +
+      '（两个语言同时缺同一个码只有这里看得见）。C12 从 server spec 迁入。',
+    argv: ['exec', 'walnut-contract-i18n'],
+  },
+  {
     id: 'lint:workflows',
     group: '门禁',
     label: 'workflow 校验（actionlint）',
@@ -512,8 +573,8 @@ export const COMMANDS: readonly Command[] = [
   {
     id: 'lint:seed',
     group: '门禁',
-    label: '初始化数据形态（集合 / 体积 / 凭据形状 / 引用完整性）',
-    why: '这份数据随仓库发布并被直接灌进库，失效方式全是静默的：私钥进公开仓、开发者账号被发布、引用断裂后侧边栏空掉。',
+    label: '初始化数据形态（集合 / 体积 / 凭据 / 引用 / 权限·字典 parity / 菜单↔视图）',
+    why: '这份数据随仓库发布并被直接灌进库，失效方式全是静默的：私钥进公开仓、开发者账号被发布、引用断裂后侧边栏空掉、菜单 component 匹配不到 admin 视图变空白页、字典 label 缺翻译显示裸 key。',
     argv: ['exec', 'walnut-check-seed'],
   },
   {

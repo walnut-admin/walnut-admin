@@ -1,4 +1,4 @@
-import type { AuthSecretKeys, AuthTokenPayload } from '@walnut/api-types'
+import type { ApiPath, AuthSecretKeys, AuthTokenPayload } from '@walnut/api-types'
 import type { AuthPermissions } from './types/frontend-shapes'
 import { AuthRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
@@ -8,7 +8,7 @@ import { getAppAxios } from '@/utils/http/instance'
  */
 export function signoutAPI() {
   return getAppAxios().post({
-    url: AuthRoutes.SIGNOUT,
+    url: AuthRoutes.SIGNOUT satisfies ApiPath,
   })
 }
 
@@ -17,7 +17,7 @@ export function signoutAPI() {
  */
 export function refreshTokenAPI() {
   return getAppAxios().post<AuthTokenPayload>({
-    url: AuthRoutes.REFRESH,
+    url: AuthRoutes.REFRESH satisfies ApiPath,
   })
 }
 
@@ -26,7 +26,7 @@ export function refreshTokenAPI() {
  */
 export function getPermissionsAPI() {
   return getAppAxios().get<AuthPermissions>({
-    url: AuthRoutes.PERMISSIONS,
+    url: AuthRoutes.PERMISSIONS satisfies ApiPath,
   })
 }
 
@@ -35,7 +35,7 @@ export function getPermissionsAPI() {
  */
 export function getBaiduKeyAPI() {
   return getAppAxios().get<AuthSecretKeys>({
-    url: AuthRoutes.KEYS,
+    url: AuthRoutes.KEYS satisfies ApiPath,
     _autoDecryptResponseData: ['B'],
     _cache: true,
   })

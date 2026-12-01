@@ -6,15 +6,20 @@
  * E2E 的类型检查不会红 —— 只有某条字段断言碰巧失败才会暴露。现在默认 `T` 从生成物的
  * `paths[路径][方法]` 推导，调用点仍可显式覆盖（`request<string>` / `root<SystemUser>`）。
  *
+ * 推导只有一份实现（C9 / P3-1）：`EndpointData` / `DynamicEndpointData` / `HttpMethod` 直接
+ * 从 `@walnut/api-types` 重导出，与 admin 侧 API 签名共用同一套 paths 工具；本文件只保留
+ * E2E 专属的命名别名（分页壳 / 行类型，见下），不再各自维护一份条件类型。
+ *
  * 两个边界：
  * - **纯类型，零运行时**：`import type` 在 Node 的类型剥离里直接消失，不新增构建步骤；
- * - 动态拼接的路径（含运行时 id，如 `${SystemRoutes.USER}/${id}`）在类型层对不上生成物，回落到
+ * - 手写字面量路径走 `EndpointData`：**路径不存在于 `paths` 直接编译红**（类型参数约束到
+ *   `keyof paths`），不再静默退化成宽类型；动态拼接的路径（含运行时 id，如
+ *   `${SystemRoutes.USER}/${id}`）用 `DynamicEndpointData` 显式降级到
  *   `Record<string, unknown>` —— 关键端点用契约里的字面量常量就能命中生成类型。
  */
-import type { paths } from '@walnut/api-types'
+import type { EndpointData } from '@walnut/api-types'
 
-/** 协议客户端支持的方法（大写，与 fetch 的 method 同形） */
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+export type { DynamicEndpointData, EndpointData, HttpMethod } from '@walnut/api-types'
 
 /**
  * `POST /system/user/list` 成功响应的 `data`（分页壳 `{ data, total }`）。
@@ -45,40 +50,3 @@ export type AppSettingListPage = EndpointData<'/app/setting/list', 'POST'>
  * `APP:SETTING` …），不是 Redis 原始键 —— 缓存清空用例按它做等值过滤。
  */
 export type AppMonitorCacheListPage = EndpointData<'/app/monitor/cache/list', 'POST'>
-
-/** 生成物的路径表用小写方法名（`paths['/system/user/list']['post']`） */
-type MethodKey<M extends HttpMethod> = Lowercase<M>
-
-/** 某路径 + 方法的 200 操作对象；路径或方法不在生成物里就是 `never` */
-type OperationOf<P extends string, M extends HttpMethod> = P extends keyof paths
-  ? MethodKey<M> extends keyof paths[P]
-    ? NonNullable<paths[P][MethodKey<M>]>
-    : never
-  : never
-
-/** 操作对象的 JSON 响应壳（`{ data?, code?, msg? }`） */
-type JsonBodyOf<Op> = Op extends {
-  responses: { 200: { content: { 'application/json': infer Body } } }
-}
-  ? Body
-  : never
-
-/**
- * 壳里的 `data`。生成侧把它标成可选（同一个 DTO 有时兼任入参），但**成功响应必然带 data** ——
- * 这是 E2E 走 `request` 的前提（非 20000 的壳在客户端已经抛错），所以这里去掉 optional。
- */
-type DataOf<Body> = Body extends { data?: infer Data } ? NonNullable<Data> : never
-
-type BodyOf<P extends string, M extends HttpMethod> = JsonBodyOf<OperationOf<P, M>>
-
-/**
- * 某端点成功响应的 `data` 类型。
- *
- * 注意条件写成分发关闭的元组（`[T] extends [never]`）：直接用 `T extends never` 在 `T` 是
- * 未解析的泛型时会得到 `never` 而不是分支结果。
- */
-export type EndpointData<P extends string, M extends HttpMethod> = [BodyOf<P, M>] extends [never]
-  ? Record<string, unknown>
-  : [DataOf<BodyOf<P, M>>] extends [never]
-    ? Record<string, unknown>
-    : DataOf<BodyOf<P, M>>

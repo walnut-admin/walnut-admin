@@ -1,3 +1,4 @@
+import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 
 /**
@@ -27,14 +28,17 @@ import isNil from 'lodash/isNil.js'
  *
  * 上限/缺省值与 list DTO 的声明同源（`libs/list/src/list.dto.ts:22,36`：
  * `min: 1` / `max: 9999` / `default: 1` / `default: 10`）。
+ *
+ * C6 起真源在 `@walnut/contract` 的 `validation.ts`（admin 表格初始分页也引用同一份）；
+ * 这里的三个名字是 server 内部既有消费面的兼容别名。
  */
 
-/** pageSize 上限 —— 与 `libs/list/src/list.dto.ts:36` 的 `max: 9999` 同源 */
-export const WALNUT_LIST_PAGE_SIZE_MAX = 9999
-/** pageSize 缺省 —— 与 `libs/list/src/list.dto.ts:32-42` 的 `default: 10` 同源 */
-export const WALNUT_LIST_PAGE_SIZE_DEFAULT = 10
-/** page 缺省 —— 与 `libs/list/src/list.dto.ts:18` 的 `default: 1` 同源 */
-export const WALNUT_LIST_PAGE_DEFAULT = 1
+/** pageSize 上限 —— 与 list DTO 的 `max` 同源（C6 起取 `@walnut/contract`） */
+export const WALNUT_LIST_PAGE_SIZE_MAX = MAX_PAGE_SIZE
+/** pageSize 缺省 —— 与 list DTO 的 `default` 同源（C6 起取 `@walnut/contract`） */
+export const WALNUT_LIST_PAGE_SIZE_DEFAULT = DEFAULT_PAGE_SIZE
+/** page 缺省 —— 与 list DTO 的 `default` 同源（C6 起取 `@walnut/contract`） */
+export const WALNUT_LIST_PAGE_DEFAULT = DEFAULT_PAGE
 
 export interface IWalnutNormalizedListPage {
   page: number

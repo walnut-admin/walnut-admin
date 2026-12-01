@@ -20,7 +20,7 @@ import {
   WalnutAdminDecoratorHasRole,
 } from '@walnut-server/guards'
 import { WalnutAdminPipeLogFileName, WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
-import { AppRoutes, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
 import {
   AppLoggerDTO,
   AppLoggerDTOListRequest,
@@ -30,18 +30,13 @@ import {
 } from './dto/logger.dto'
 import { AppLoggerService } from './logger.service'
 
-const Permissions = {
-  LIST: 'app:logger:list',
-  READ: 'app:logger:read',
-} as const
-
 @Controller(AppRoutes.LOGGER)
 @ApiTags('app/logger')
 @WalnutAdminDecoratorHasRole([Role.ADMIN, Role.DEVELOPER], WalnutAdminConstDecoratorRoleMode.OR)
 export class AppLoggerController {
   constructor(private readonly appLoggerService: AppLoggerService) {}
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.LOGGER.LIST)
   @WalnutAdminDecoratorList({
     swagger: {
       DTO: AppLoggerDTO,
@@ -56,7 +51,7 @@ export class AppLoggerController {
 
   @Get(':logType/:fileName')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.LOGGER.READ)
   @ApiWalnutOkResponse({
     description: 'read log file content (30 lines per page)',
     DTO: AppLoggerReadResponseDTO,

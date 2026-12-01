@@ -18,6 +18,7 @@ import {
   IWalnutAdminConstSysUserIdentityPurpose,
   IWalnutAdminConstSysUserIdentityType,
   WalnutAdminConstSysUserIdentityPurpose,
+  WalnutAdminConstSysUserIdentityType,
 } from './identity.const'
 import { SysUserIdentityRepositoryService } from './repo/user_identity.repo.service'
 import { SysUserIdentitySharedService } from './shared/user_identity.shared.service'
@@ -117,7 +118,7 @@ export class SysUserIdentityService {
     )
 
     // Step 6: Handle security identity if needed
-    if (setAsSecurity && purpose === 'login') {
+    if (setAsSecurity && purpose === WalnutAdminConstSysUserIdentityPurpose.LOGIN) {
       await this.handleSecurityIdentity(userId, type, identityValue, em)
     }
 
@@ -179,7 +180,7 @@ export class SysUserIdentityService {
     //
     // P2-25（2026-10-29）：password 不再豁免 keep-one 判据 —— 旧实现把 password 排除在外，
     // 只有口令一种登录方式的用户可以把口令解绑掉，账号再无任何可用登录方式。
-    if (purpose === 'login') {
+    if (purpose === WalnutAdminConstSysUserIdentityPurpose.LOGIN) {
       await this.assertCanUnbind(userId, type, em)
     }
 
@@ -196,12 +197,17 @@ export class SysUserIdentityService {
 
     // Count other verified and active login methods (excluding current one)
     const otherVerifiedLoginMethods = allIdentities.filter(
-      (i) => i.type !== type && i.purpose === 'login' && i.verified && i.status,
+      (i) =>
+        i.type !== type &&
+        i.purpose === WalnutAdminConstSysUserIdentityPurpose.LOGIN &&
+        i.verified &&
+        i.status,
     )
 
     // Also check if user has another password set（当前解绑的就是 password 时不算兜底）
     const hasOtherPassword =
-      type !== 'password' && allIdentities.some((i) => i.type === 'password' && i.status)
+      type !== WalnutAdminConstSysUserIdentityType.PASSWORD &&
+      allIdentities.some((i) => i.type === WalnutAdminConstSysUserIdentityType.PASSWORD && i.status)
 
     // If no other verified login methods and no password, deny unbind
     if (otherVerifiedLoginMethods.length === 0 && !hasOtherPassword) {

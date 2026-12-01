@@ -9,6 +9,8 @@ import {
   withPg,
 } from '../../lib/pg.ts'
 import {
+  RequestHeaders,
+  Role,
   SystemEndpointRoutes,
   SystemRoutes,
   WalnutAdminConstAppResponseCode,
@@ -203,7 +205,7 @@ async function createDeletableUser(
   root: Awaited<ReturnType<typeof rootClient>>,
 ): Promise<{ id: string; userName: string }> {
   const userName = uniqueUserName('e2e-recycle')
-  const visitorRoleId = await withPg((pg) => findRoleIdByName(pg, 'visitor'))
+  const visitorRoleId = await withPg((pg) => findRoleIdByName(pg, Role.VISITOR))
   const created = await root.root<{ id: string }>('POST', SystemRoutes.USER, {
     userName,
     status: true,
@@ -366,7 +368,9 @@ test.describe('回收站闭环 journey', { tag: '@journey' }, () => {
 
       // 5. 真删不可恢复：业务行仍在回收站外（40401），用旧双键 recover 也必须 40401
       // requestFree 不会自动带 Authorization（只有 root() 会）—— 显式带 root 的 AT
-      const authorization = { Authorization: `Bearer ${root.tokens!.accessToken}` }
+      const authorization = {
+        [RequestHeaders.AUTHORIZATION]: `Bearer ${root.tokens!.accessToken}`,
+      }
       const gone = await root.requestFree<{ code: number }>(
         'GET',
         `${SystemRoutes.USER}/${user.id}`,

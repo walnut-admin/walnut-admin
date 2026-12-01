@@ -52,13 +52,13 @@
   },
   "lint-staged": {
     "*.{ts,tsx,vue,js}": [
-      "oxlint --fix",
+      "oxlint --fix --no-error-on-unmatched-pattern",
       "eslint --fix --concurrency=4",
-      "oxfmt --write"
+      "oxfmt --write --no-error-on-unmatched-pattern"
     ],
     "*.{json,yml,yaml}": [
       "eslint --fix --concurrency=4",
-      "oxfmt --write"
+      "oxfmt --write --no-error-on-unmatched-pattern"
     ]
   },
   "engines": {

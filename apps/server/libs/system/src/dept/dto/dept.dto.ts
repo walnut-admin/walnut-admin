@@ -11,7 +11,12 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import {
+  RealOmitType,
+  RealPartialType,
+  RealPickType,
+  ResponseRowPartialType,
+} from '@walnut-server/utils/dto'
 import { Expose, Type } from 'class-transformer'
 import { ValidateNested } from 'class-validator'
 import { SysDeptStatusConst } from '../dept.const'
@@ -117,6 +122,25 @@ export class SysDeptDTOSafe extends SysDeptDTO {
   }
 }
 
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * Safe 同时是请求派生基座（list 过滤 / create / update），那里 id 必须可选 ——
+ * 响应子类只在**响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；
+ * `id` 的 `@Expose` 从 `SysDeptDTO` 继承，运行时序列化零变化，这里只覆盖 swagger
+ * 的 `required`。
+ */
+export class SysDeptDTOResponse extends SysDeptDTOSafe {
+  constructor(partial?: Partial<SysDeptDTOResponse>) {
+    super()
+    Object.assign(this, partial)
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+}
+
 // list：admin 部门树表格排序按 sortOrder / createdAt
 export class SysDeptDTOListRequest extends CreateWalnutAdminRequestListDTO(
   RealPartialType(SysDeptDTOSafe),
@@ -124,7 +148,8 @@ export class SysDeptDTOListRequest extends CreateWalnutAdminRequestListDTO(
 ) {}
 
 export class SysDeptDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPartialType(SysDeptDTOSafe),
+  // 响应行：Partial + 主键 id 必填（响应侧事实）
+  ResponseRowPartialType(SysDeptDTOSafe, ['id']),
 ) {}
 
 // create：deptCode / deptName / status 必填，其余可选（sortOrder / 联系方式 / 父节点）
@@ -134,10 +159,10 @@ export class SysDeptDTOCreateRequest extends IntersectionType(
     RealPickType(SysDeptDTOSafe, ['parentId', 'leader', 'phone', 'email', 'sortOrder'] as const),
   ),
 ) {}
-export class SysDeptDTOCreateResponse extends SysDeptDTOSafe {}
+export class SysDeptDTOCreateResponse extends SysDeptDTOResponse {}
 
 // read
-export class SysDeptDTOReadResponse extends SysDeptDTOSafe {}
+export class SysDeptDTOReadResponse extends SysDeptDTOResponse {}
 
 // update：与 create 同形 —— **PUT 是整体替换**（必填核仍必填；可选字段缺省即清空，
 // 如不给 parentId = 提升为根部门）。与 lang / dictType / role 的 update 口径一致；
@@ -148,16 +173,17 @@ export class SysDeptDTOUpdateRequest extends IntersectionType(
     RealPickType(SysDeptDTOSafe, ['parentId', 'leader', 'phone', 'email', 'sortOrder'] as const),
   ),
 ) {}
-export class SysDeptDTOUpdateResponse extends SysDeptDTOSafe {}
+export class SysDeptDTOUpdateResponse extends SysDeptDTOResponse {}
 
 // delete
-export class SysDeptDTODeleteResponse extends SysDeptDTOSafe {}
+export class SysDeptDTODeleteResponse extends SysDeptDTOResponse {}
 
 /**
  * 部门树节点 —— 树端点 / 子树端点的出参形态（`children` 是组装字段，实体无列；
  * 它是派生 DTO、不是 `*DTOBase`，不进 dto↔entity 漂移守卫的基座清单）。
+ * 基座用响应版 Safe（id 恒有）；Schema 名由本类名决定（SysDeptDTOTree 不变）。
  */
-export class SysDeptDTOTree extends RealOmitType(SysDeptDTOSafe, [
+export class SysDeptDTOTree extends RealOmitType(SysDeptDTOResponse, [
   'parentId',
   'createdAt',
   'updatedAt',

@@ -409,6 +409,7 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '测试基建 Rust 化计划',
           link: '/content/plans/testing-infrastructure-rust-plan',
         },
+        { text: '前后端契约收口计划', link: '/content/plans/contract-completion-plan' },
       ],
     },
     {
@@ -439,6 +440,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '测试基建 Rust 化评估',
           link: '/content/industry-research/testing-infrastructure-rust-assessment',
+        },
+        {
+          text: '前后端契约方案评估',
+          link: '/content/industry-research/frontend-backend-contract-assessment',
         },
       ],
     },

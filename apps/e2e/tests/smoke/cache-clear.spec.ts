@@ -21,12 +21,13 @@
 import type { AppMonitorCacheListPage } from '../../lib/protocol/api-types.ts'
 import { AppRoutes, AuthRoutes, SystemEndpointRoutes } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
+import { ServerCacheKey } from '../../lib/server-consts.ts'
 import { expect, test } from '../fixtures.ts'
 
-/** 服务端 `WalnutAdminConstAppCacheKeys.SYS_LANG_LIST_PUBLIC`（server-only const，未上 contract） */
-const PUBLIC_LANG_CACHE_KEY = 'SYSTEM:LANGUAGE:PUBLIC_LIST'
+/** 服务端 `WalnutAdminConstAppCacheKeys.SYS_LANG_LIST_PUBLIC`（server-only，见 server-consts） */
+const PUBLIC_LANG_CACHE_KEY = ServerCacheKey.SYS_LANG_LIST_PUBLIC
 /** 服务端 `WalnutAdminConstAppCacheKeys.APP_SETTING`（BUILT_IN，clear 的受保护类型） */
-const APP_SETTING_CACHE_KEY = 'APP:SETTING'
+const APP_SETTING_CACHE_KEY = ServerCacheKey.APP_SETTING
 
 interface PermissionsSnapshot {
   permissionMenuTree: unknown[]

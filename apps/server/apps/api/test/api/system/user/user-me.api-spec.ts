@@ -89,6 +89,19 @@ describe('C 段：system/user/me profile + security-tab2（真实 HTTP 全链）
     expect(row.description).toBe(`me-spec desc ${seed8}`)
   })
 
+  it('PUT profile 提交字符串性别（字典 gbt_sex 的实际形态）→ 转换为数值并持久化', async () => {
+    const updateRes = await api.root('PUT', api.apiPath('/system/user/me/profile'), {
+      userName: fixture!.userName,
+      nickName: `nick-str-${seed8}`,
+      gender: '2',
+    })
+    expectOk(updateRes, 'me profile update string gender')
+    expect(bodyOf<ProfileRow>(updateRes).data.gender).toBe(2)
+
+    const readRes = await api.root('GET', api.apiPath('/system/user/me/profile'))
+    expect(bodyOf<ProfileRow>(readRes).data.gender).toBe(2)
+  })
+
   it('PUT profile 缺必填 userName/nickName → 40099；gender 越枚举 → 40099', async () => {
     const missing = await api.root('PUT', api.apiPath('/system/user/me/profile'), {
       nickName: 'x',
@@ -101,6 +114,16 @@ describe('C 段：system/user/me profile + security-tab2（真实 HTTP 全链）
       gender: 5,
     })
     expect(bodyOf(badGender).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+
+    // 宽进只认数字字符串：转换后仍越枚举一样 40099
+    const badGenderString = await api.root('PUT', api.apiPath('/system/user/me/profile'), {
+      userName: fixture!.userName,
+      nickName: 'x',
+      gender: '3',
+    })
+    expect(bodyOf(badGenderString).code).toBe(
+      WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+    )
   })
 
   it('GET security-tab2 → 初始双通道全关的形状', async () => {

@@ -1,4 +1,5 @@
 import type {
+  ApiPath,
   SystemDevice,
   SystemDeviceHistoryUser,
   SystemDeviceInitialResponse,
@@ -14,45 +15,47 @@ import {
 import { SystemEndpointRoutes, SystemRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
+import { fillRoute } from '../path'
 
 export const deviceAPI = new BaseAPI<SystemDevice>({
-  model: 'system',
-  section: 'device',
+  baseAPI: SystemRoutes.DEVICE,
 })
 
+// 契约里 device 动作端点是 `{id}` 模板（id 是中间路径段，语法与 openapi paths 同源）；
+// 消费面用 fillRoute 填值。
 export function getDeviceCurrentActiveUserAPI(id: string) {
   return getAppAxios().get<SystemUser>({
-    url: `${SystemRoutes.DEVICE}/${id}/current-active-user`,
+    url: fillRoute(SystemEndpointRoutes.DEVICE_CURRENT_ACTIVE_USER, { id }),
   })
 }
 
 export function getDeviceHistoryUsersAPI(id: string) {
   return getAppAxios().get<SystemDeviceHistoryUser[]>({
-    url: `${SystemRoutes.DEVICE}/${id}/history-users`,
+    url: fillRoute(SystemEndpointRoutes.DEVICE_HISTORY_USERS, { id }),
   })
 }
 
 export function lockDeviceAPI(id: string) {
   return getAppAxios().patch<boolean>({
-    url: `${SystemRoutes.DEVICE}/${id}/lock`,
+    url: fillRoute(SystemEndpointRoutes.DEVICE_LOCK, { id }),
   })
 }
 
 export function unlockDeviceAPI(id: string) {
   return getAppAxios().patch<boolean>({
-    url: `${SystemRoutes.DEVICE}/${id}/unlock`,
+    url: fillRoute(SystemEndpointRoutes.DEVICE_UNLOCK, { id }),
   })
 }
 
 export function banDeviceAPI(id: string) {
   return getAppAxios().patch<boolean>({
-    url: `${SystemRoutes.DEVICE}/${id}/ban`,
+    url: fillRoute(SystemEndpointRoutes.DEVICE_BAN, { id }),
   })
 }
 
 export function unbanDeviceAPI(id: string) {
   return getAppAxios().patch<boolean>({
-    url: `${SystemRoutes.DEVICE}/${id}/unban`,
+    url: fillRoute(SystemEndpointRoutes.DEVICE_UNBAN, { id }),
   })
 }
 
@@ -63,7 +66,7 @@ export async function initialDeviceAPI() {
   const isPrivate = await getIsInIncognitoMode()
 
   return getAppAxios().post<SystemDeviceInitialResponse>({
-    url: SystemEndpointRoutes.DEVICE_INITIAL,
+    url: SystemEndpointRoutes.DEVICE_INITIAL satisfies ApiPath,
     data: {
       // 批次 11 / P4：不再发 `deviceName` —— B5 起设备名由服务端生成（`<类型>_<8hex>`），
       // 这里再发只会被 wire 白名单判成 40099。

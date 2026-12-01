@@ -3,6 +3,7 @@ import type { SystemUserIdentityPurpose, SystemUserIdentityType } from '@walnut/
 import type { ICompExtraPhoneNumberInputUpdateParams } from '@/components/Extra/PhoneNumberInput'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { isEmailAddress, isPhoneNumber } from '@walnut/client/regex'
+import { WalnutAdminConstSysUserIdentityType } from '@walnut/contract/identity'
 import { computed, ref } from 'vue'
 import {
   bindUserIdentityAPI,
@@ -98,21 +99,17 @@ const [registerVerify, { onOpen: onOpenVerifyModal, onClose: onCloseVerifyModal 
 
 async function onVerify() {
   if (actionType.value === 'verify') {
-    await verifyUserIdentityAPI({
-      type: type.value!,
-      purpose,
+    await verifyUserIdentityAPI(type.value!, purpose, {
       verifyCode: formDataVerify.value.verifyCode!.join(''),
     })
   } else {
-    await bindUserIdentityAPI({
-      type: type.value!,
-      purpose,
+    await bindUserIdentityAPI(type.value!, purpose, {
       identifier:
-        type.value === 'phoneNumber'
+        type.value === WalnutAdminConstSysUserIdentityType.PHONE_NUMBER
           ? formDataPhone.value.identifier!
           : formDataEmail.value.identifier!,
       setAsSecurity:
-        type.value === 'phoneNumber'
+        type.value === WalnutAdminConstSysUserIdentityType.PHONE_NUMBER
           ? formDataPhone.value.setAsSecurity
           : formDataEmail.value.setAsSecurity,
       verifyCode: formDataVerify.value.verifyCode!.join(''),
@@ -138,9 +135,7 @@ const [registerPhone, { onOpen: onOpenPhoneModal, onClose: onClosePhoneModal }] 
     title: computed(() => t('security.phone.modalTitle')),
     onYes: async (_, done) => {
       try {
-        await checkUserIdentityAPI({
-          type: 'phoneNumber',
-          purpose,
+        await checkUserIdentityAPI(WalnutAdminConstSysUserIdentityType.PHONE_NUMBER, purpose, {
           identifier: formDataPhone.value.identifier!,
         })
         onClosePhoneModal()
@@ -227,9 +222,7 @@ const [registerEmail, { onOpen: onOpenEmailModal, onClose: onCloseEmailModal }] 
     title: computed(() => t('security.email.modalTitle')),
     onYes: async (_, done) => {
       try {
-        await checkUserIdentityAPI({
-          type: 'emailAddress',
-          purpose,
+        await checkUserIdentityAPI(WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS, purpose, {
           identifier: formDataEmail.value.identifier!,
         })
         onCloseEmailModal()
@@ -309,9 +302,9 @@ defineExpose({
     maskedValue.value = _maskedValue
     needTip.value = _needTip
 
-    if (_type === 'phoneNumber') {
+    if (_type === WalnutAdminConstSysUserIdentityType.PHONE_NUMBER) {
       onOpenPhoneModal()
-    } else if (_type === 'emailAddress') {
+    } else if (_type === WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS) {
       onOpenEmailModal()
     }
   },

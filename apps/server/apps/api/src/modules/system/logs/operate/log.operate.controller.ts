@@ -10,27 +10,21 @@ import { WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
 import {
   assembleSysDevice,
   SysDeviceDTOReadResponse,
-  SysLogOperateDTO,
   SysLogOperateDTOListRequest,
   SysLogOperateDTOListResponse,
   SysLogOperateDTOReadResponse,
+  SysLogOperateDTOResponse,
   SysLogOperateDTOSnapshotResponse,
   SysLogOperateService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  READ: 'system:log:operate:read',
-  LIST: 'system:log:operate:list',
-  GET_SNAPSHOT: 'system:log:operate:getSnapshot',
-  GET_DEVICE: 'system:log:operate:getDevice',
-} as const
 
 const { WalnutAdminDecoratorRead, WalnutAdminDecoratorList } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.LOG_OPERATE,
-  DTO: SysLogOperateDTO,
-  // list 行是 RealPartialType(SysLogOperateDTOSafe)：字段集一致、全部可选（P2-6 收尾）。
+  // C2 / D5：read 的响应面 id 恒有 —— 用响应版 DTO 声明（SysLogOperateDTO 继续只做派生基座）
+  DTO: SysLogOperateDTOResponse,
+  // list 行是 RealPartialType(SysLogOperateDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
   listResponseDTO: SysLogOperateDTOListResponse,
   extra: {
     needOperateLog: false,
@@ -51,7 +45,10 @@ export class SysLogOperateController {
 
   @Get(':id/device')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission([Permissions.READ, Permissions.GET_DEVICE], 'and')
+  @WalnutAdminDecoratorHasPermission(
+    [SystemPermissions.LOG.OPERATE.READ, SystemPermissions.LOG.OPERATE.GET_DEVICE],
+    'and',
+  )
   @ApiParam({
     name: 'id',
     type: String,
@@ -70,7 +67,10 @@ export class SysLogOperateController {
 
   @Get(':id/snapshot')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission([Permissions.READ, Permissions.GET_SNAPSHOT], 'and')
+  @WalnutAdminDecoratorHasPermission(
+    [SystemPermissions.LOG.OPERATE.READ, SystemPermissions.LOG.OPERATE.GET_SNAPSHOT],
+    'and',
+  )
   @ApiParam({
     name: 'id',
     type: String,
@@ -88,13 +88,13 @@ export class SysLogOperateController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LOG.OPERATE.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysLogOperateDTOReadResponse, await this.logOperateService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.LOG.OPERATE.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysLogOperateDTOListRequest) {
     return plainToInstance(SysLogOperateDTOListResponse, await this.logOperateService.list(payload))

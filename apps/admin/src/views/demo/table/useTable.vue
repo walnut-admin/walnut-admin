@@ -3,7 +3,9 @@ import { useTable } from '@/components/UI/Table'
 import { openExternalLink } from '@/utils/window/open'
 
 defineOptions({
-  name: 'UseTable',
+  // 与 seed 菜单 `UseTableDemo` 对齐（keep-alive include 用路由名，组件按这个 name 匹配；
+  // 菜单对账门禁 lint:seed 会拦不一致）
+  name: 'UseTableDemo',
 })
 
 interface DemoData {

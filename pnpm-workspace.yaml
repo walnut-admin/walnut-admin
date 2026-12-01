@@ -22,6 +22,11 @@ trustPolicyExclude:
   # 整包所有版本都被拒。**只豁免要装的那一个精确版本**，策略本身不关（执行计划 §9.1、§11 第 7 行）。
   - tsrs@7.1.0-beta.tsrs5
   - undici-types@6.21.0
+  # rollup 2.80.0：@stoplight/spectral-cli（contract:lint，C11）→ spectral-ruleset-bundler 的
+  # `rollup: ^2.80.0` 只能落到 2.x 线。2.80.0 发布于 2026-02-22、由同一维护者 lukastaegert
+  # 发布（2.79.2 之后的新补丁），pnpm 的 no-downgrade 把它判成可信度下降。**只豁免这一个精确
+  # 版本**，策略本身不关；它只在 spectral 装载 ruleset 时参与打包，不进入任何运行时产物。
+  - rollup@2.80.0
 # 以下 4 项是 pnpm 设置，必须写在 pnpm-workspace.yaml：
 # pnpm 只从 .npmrc 读取 auth/registry，其余设置不会生效。
 #
@@ -332,6 +337,11 @@ catalog:
   '@simplewebauthn/server': 13.3.3
   '@socket.io/admin-ui': 0.5.1
   '@standard-schema/spec': 1.1.0
+  # OpenAPI lint（`pnpm walnut contract:lint`，C11）。6.17.1 发布于 2026-11-06，满足
+  # minimumReleaseAge；规则引擎与内置函数集在 spectral-core，CLI 只多一个 yargs 入口。
+  # 选 CLI 而不是 core + 手写编排：本仓只要「跑一次规则集、拿 JSON findings」，CLI 的
+  # `--format json` 恰好就是那个出口，自建编排只会多一份要维护的规则装载逻辑。
+  '@stoplight/spectral-cli': 6.17.1
   '@supercharge/request-ip': 1.2.0
   '@swc/cli': 0.8.1
   '@swc/core': 1.16.22

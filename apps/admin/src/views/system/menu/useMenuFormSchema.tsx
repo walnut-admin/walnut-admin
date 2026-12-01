@@ -6,6 +6,7 @@ import type { ComputedRef, Ref } from 'vue'
 
 import type { IAppSystemMenuForm } from './types'
 import type { WForm } from '@/components/UI/Form'
+import { DictTypeNameConst } from '@walnut/contract'
 import { findPath } from 'easy-fns-ts'
 import { computed } from 'vue'
 // TODO 111
@@ -88,7 +89,7 @@ export function useMenuFormSchema(
         label: 'status',
       },
       componentProp: {
-        dictType: 'sys_shared_status',
+        dictType: DictTypeNameConst.SYS_SHARED_STATUS,
         renderType: 'radio',
         defaultValue: true,
         componentProps: {

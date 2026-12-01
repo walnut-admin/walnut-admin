@@ -1,16 +1,7 @@
 /**
  * Dict Data Module Constants
- * （自 schema/dictData.schema.ts 搬出：schema 只留 DTO 元数据类，业务常量归 const 文件）
+ * （C5：标签类型值集上收 `@walnut/contract/domain`，本文件退化为 re-export 壳；
+ * schema 只留 DTO 元数据类，业务常量归 contract。）
  */
 
-import type { ValueOf } from 'easy-fns-ts'
-
-export const SysDictDataTagTypeConst = {
-  PRIMARY: 'primary',
-  INFO: 'info',
-  SUCCESS: 'success',
-  WARNING: 'warning',
-  ERROR: 'error',
-} as const
-
-export type SysDictDataTagTypeConstType = ValueOf<typeof SysDictDataTagTypeConst>
+export { SysDictDataTagTypeConst, type SysDictDataTagTypeConstType } from '@walnut/contract/domain'

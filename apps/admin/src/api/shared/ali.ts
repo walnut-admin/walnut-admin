@@ -1,4 +1,4 @@
-import type { SharedAliStsToken } from '@walnut/api-types'
+import type { ApiPath, SharedAliStsToken } from '@walnut/api-types'
 import { SharedRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 
@@ -7,7 +7,7 @@ import { getAppAxios } from '@/utils/http/instance'
  */
 export function getAliSTSTokenAPI() {
   return getAppAxios().get<SharedAliStsToken>({
-    url: SharedRoutes.ALI_STS,
+    url: SharedRoutes.ALI_STS satisfies ApiPath,
     _autoDecryptResponseData: ['accessKeyId', 'accessKeySecret', 'stsToken'],
   })
 }

@@ -14,13 +14,13 @@ import type {
 } from 'naive-ui'
 import type { CSSProperties, Ref } from 'vue'
 import type { RouteMeta, RouteRecordNameGeneric } from 'vue-router'
-import type { IRequestPayload } from '@/api/request'
+import type { LoginFormModel } from '@/api/request'
 import type { VerifyAuthOptions, VerifyAuthResult } from '@/components/Global/VerifyAuth/types'
 import type {
   ValueOfAppConstBasicMode,
+  ValueOfAppConstBreakpoint,
   ValueOfAppConstCollapseMode,
   ValueOfAppConstColorMode,
-  ValueOfAppConstDevice,
   ValueOfAppConstLayoutMode,
   ValueOfAppConstLocale,
   ValueOfAppConstTabAffixMode,
@@ -43,7 +43,7 @@ export namespace IStoreApp {
    * App adapter state
    */
   export interface Adapter {
-    device: ValueOfAppConstDevice
+    device: ValueOfAppConstBreakpoint
   }
 
   /**
@@ -303,7 +303,7 @@ export namespace IStoreUser {
   export interface Auth {
     loading?: boolean
     accessToken?: Ref<string | null>
-    remember?: Ref<Partial<Omit<IRequestPayload.Auth.Password, 'rememberMe'>> | null>
+    remember?: Ref<Partial<Omit<LoginFormModel, 'rememberMe'>> | null>
   }
 
   /**

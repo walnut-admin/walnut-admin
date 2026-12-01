@@ -3680,7 +3680,7 @@ export interface components {
             /** virtual device */
             device?: components["schemas"]["SysDeviceDTOSafe"];
             /** @default null */
-            id?: string;
+            id: string;
             /** @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c */
             userId?: string | null;
         };
@@ -3690,7 +3690,7 @@ export interface components {
             /** list total count */
             total: number;
         };
-        AppMonitorUserDTO: {
+        AppMonitorUserDTOResponse: {
             /**
              * default createdAt
              * Format: date-time
@@ -3737,7 +3737,7 @@ export interface components {
             /** virtual device */
             device: components["schemas"]["SysDeviceDTOSafe"];
             /** @default null */
-            id?: string;
+            id: string;
             /** @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c */
             userId?: string | null;
         };
@@ -3902,7 +3902,7 @@ export interface components {
             /** menu meta data, lots of fields */
             meta: components["schemas"]["SysMenuMetaDTOBasePartial"];
             /** @default null */
-            id?: string;
+            id: string;
             children?: components["schemas"]["SysMenuDTOTree"][];
         };
         VueRouteMetaDTO: {
@@ -4913,7 +4913,7 @@ export interface components {
              */
             page: components["schemas"]["WalnutAdminRequestListPageDTO"];
         };
-        SysDeletedDTOSafe: {
+        SysDeletedDTOResponse: {
             /**
              * default createdAt
              * Format: date-time
@@ -4950,7 +4950,7 @@ export interface components {
             /** virtual user */
             user: components["schemas"]["SysUserDTOSafe"];
             /** @default null */
-            id?: string;
+            id: string;
             /** @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c */
             deletedId: string;
             /** @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c */
@@ -4993,7 +4993,7 @@ export interface components {
             /** virtual user */
             user?: components["schemas"]["SysUserDTOSafe"];
             /** @default null */
-            id?: string;
+            id: string;
             /** @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c */
             deletedId?: string;
             /** @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c */
@@ -5079,6 +5079,11 @@ export interface components {
             } | unknown[]) | null;
         };
         AppMonitorCacheDTO: {
+            /**
+             * stable row id (full redis key, including the WALNUT_CACHE_ prefix)
+             * @description not a database primary key — assembled rows use the full redis key as id; `key` is the display key
+             */
+            id: string;
             /** cache key */
             key: string;
             /** cache value bytes */
@@ -5096,6 +5101,11 @@ export interface components {
             expireTime: string;
         };
         AppMonitorCacheDTOPartial: {
+            /**
+             * stable row id (full redis key, including the WALNUT_CACHE_ prefix)
+             * @description not a database primary key — assembled rows use the full redis key as id; `key` is the display key
+             */
+            id: string;
             /** cache key */
             key?: string;
             /** cache value bytes */
@@ -5296,7 +5306,7 @@ export interface components {
              * functional switch scope
              * @enum {string}
              */
-            mode: "global" | "local";
+            mode: "global" | "scope";
             /** functional switch value (boolean flag) */
             value: boolean;
         };
@@ -5307,7 +5317,7 @@ export interface components {
              * functional switch scope
              * @enum {string}
              */
-            mode: "global" | "local";
+            mode: "global" | "scope";
             /** watermark config (free-form object) */
             value: {
                 [key: string]: unknown;
@@ -5320,7 +5330,7 @@ export interface components {
              * functional switch scope
              * @enum {string}
              */
-            mode: "global" | "local";
+            mode: "global" | "scope";
             /** page transition name */
             value: string;
         };
@@ -5334,7 +5344,7 @@ export interface components {
             /** transition switch */
             transition: components["schemas"]["AppSettingDTOPrivateTransitionResponse"];
         };
-        AppSettingDTOSafe: {
+        AppSettingDTOResponse: {
             /**
              * default createdAt
              * Format: date-time
@@ -5364,7 +5374,7 @@ export interface components {
              */
             remark: string;
             /** @default null */
-            id?: string;
+            id: string;
         };
         AppSettingDTOCreateRequest: {
             /** setting name */
@@ -5432,7 +5442,7 @@ export interface components {
              */
             remark?: string;
             /** @default null */
-            id?: string;
+            id: string;
         };
         AppSettingDTOListResponse: {
             /** list response data */
@@ -5494,6 +5504,11 @@ export interface components {
             page: components["schemas"]["WalnutAdminRequestListPageDTO"];
         };
         AppLoggerDTOPartial: {
+            /**
+             * stable row id (derived from the log file path)
+             * @description not a database primary key — assembled rows use the log file path as id
+             */
+            id: string;
             /** log file name */
             fileName?: string;
             /** log file path */
@@ -5518,6 +5533,11 @@ export interface components {
             total: number;
         };
         AppLoggerDTO: {
+            /**
+             * stable row id (derived from the log file path)
+             * @description not a database primary key — assembled rows use the log file path as id
+             */
+            id: string;
             /** log file name */
             fileName: string;
             /** log file path */
@@ -5704,7 +5724,7 @@ export interface components {
             /** virtual roles list */
             roles_list: components["schemas"]["SysRoleDTOSafe"][];
             /** @default null */
-            id?: string;
+            id: string;
             /**
              * @default []
              * @example [
@@ -5732,12 +5752,76 @@ export interface components {
              */
             nickName: string | null;
             /** @default null */
-            id?: string;
+            id: string;
             /**
              * last active time
              * Format: date-time
              */
             lastActiveAt?: string;
+        };
+        SysDeviceDTOResponse: {
+            /**
+             * default createdAt
+             * Format: date-time
+             * @description If you change the field name of createdAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying
+             */
+            createdAt?: string;
+            /**
+             * default updatedAt
+             * Format: date-time
+             * @description If you change the field name of updatedAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying
+             */
+            updatedAt?: string;
+            /** device name, normally cannot change */
+            deviceName: string;
+            /** device id, also maybe known as fingerprint for client */
+            deviceId: string;
+            /** device user agent information */
+            deviceInfo: components["schemas"]["SharedUserAgentDTOPartial"];
+            /** hardware information */
+            hardwareInfo: components["schemas"]["SharedHardwareDTOPartial"];
+            /** location information */
+            locationInfo: components["schemas"]["SharedLocationDTOPartial"];
+            /**
+             * IP location history, synced with ipHistory
+             * @description Stores up to 5 recent IP-location pairs
+             */
+            locationHistory: components["schemas"]["SharedIpLocationHistoryDTO"][];
+            /** screen resolution */
+            sr: components["schemas"]["SharedHeightWidthDTO"];
+            /** view port */
+            vp: components["schemas"]["SharedHeightWidthDTO"];
+            /** ip address */
+            ip: string;
+            /** ip address, with history support */
+            ipHistory: string[];
+            /**
+             * device active status
+             * @default false
+             */
+            active: boolean;
+            /**
+             * device lock status
+             * @default false
+             */
+            locked: boolean;
+            /**
+             * device ban status
+             * @default false
+             */
+            banned: boolean;
+            /**
+             * device private/incognito
+             * @default false
+             */
+            private: boolean;
+            /** geo location, longitude and latitude */
+            geoLocation: components["schemas"]["SharedGeoPointDTOPartial"];
+            /** device risk score */
+            riskScore: number;
+            id: string;
+            /** location */
+            location: string;
         };
         SysDeviceDTOSafePartialPickIdActiveBannedLockedDeviceIdRiskScoreDeviceNameSrHardwareInfoDeviceInfoLocationInfo: {
             /** device name, normally cannot change */
@@ -5769,7 +5853,7 @@ export interface components {
             banned?: boolean;
             /** device risk score */
             riskScore?: number;
-            id?: string;
+            id: string;
         };
         SysDeviceDTOListResponse: {
             /** list response data */
@@ -5830,7 +5914,7 @@ export interface components {
              */
             page: components["schemas"]["WalnutAdminRequestListPageDTO"];
         };
-        SysLangDTO: {
+        SysLangDTOResponse: {
             /**
              * default createdAt
              * Format: date-time
@@ -5843,8 +5927,11 @@ export interface components {
              * @description If you change the field name of updatedAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying
              */
             updatedAt?: string;
-            /** language short */
-            lang: string;
+            /**
+             * language short
+             * @enum {string}
+             */
+            lang: "zh_CN" | "en_US";
             /** language describe */
             description: string;
             /**
@@ -5863,7 +5950,7 @@ export interface components {
             /** current lang's locales finished count */
             localesFinishedCount: number;
             /** @default null */
-            id?: string;
+            id: string;
             /**
              * translate process
              * @description percentage (0-100); null when the lang has zero locales (NaN → null)
@@ -5871,8 +5958,11 @@ export interface components {
             process?: number | null;
         };
         SysLangDTOCreateRequest: {
-            /** language short */
-            lang: string;
+            /**
+             * language short
+             * @enum {string}
+             */
+            lang: "zh_CN" | "en_US";
             /** language describe */
             description: string;
             /**
@@ -5888,8 +5978,11 @@ export interface components {
             status: boolean;
         };
         SysLangDTOUpdateRequest: {
-            /** language short */
-            lang?: string;
+            /**
+             * language short
+             * @enum {string}
+             */
+            lang?: "zh_CN" | "en_US";
             /** language describe */
             description?: string;
             /**
@@ -5917,8 +6010,11 @@ export interface components {
              * @description If you change the field name of updatedAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying
              */
             updatedAt?: string;
-            /** language short */
-            lang?: string;
+            /**
+             * language short
+             * @enum {string}
+             */
+            lang?: "zh_CN" | "en_US";
             /** language describe */
             description?: string;
             /**
@@ -5937,7 +6033,7 @@ export interface components {
             /** current lang's locales finished count */
             localesFinishedCount?: number;
             /** @default null */
-            id?: string;
+            id: string;
             /**
              * translate process
              * @description percentage (0-100); null when the lang has zero locales (NaN → null)
@@ -6010,12 +6106,15 @@ export interface components {
              * @default null
              */
             order: number;
-            /** language short */
-            lang: string;
+            /**
+             * language short
+             * @enum {string}
+             */
+            lang: "zh_CN" | "en_US";
             /** language describe */
             description: string;
         };
-        SysLocaleDTO: {
+        SysLocaleDTOResponse: {
             /**
              * default createdAt
              * Format: date-time
@@ -6030,24 +6129,30 @@ export interface components {
             updatedAt?: string;
             /** i18n key */
             key: string;
-            /** i18n value */
-            value: string;
+            /**
+             * i18n value
+             * @description translation for this lang; null means not translated yet (sys_locale.value nullable)
+             * @default null
+             */
+            value: string | null;
             /** @default null */
-            id?: string;
+            id: string;
             /** @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c */
             langId: string;
             /**
              * group key
-             * @description grouped i18n key (Mongo $group._id); NOT the row primary key
+             * @description grouped i18n key (Mongo $group._id); NOT the row primary key — always null on single-row responses (list-only field)
+             * @default null
              */
-            groupKey?: string;
+            groupKey?: string | null;
             /**
              * translate process
-             * @description fraction (0-1) of finished translations for the key (admin displays × 100)
+             * @description fraction (0-1) of finished translations for the key — always null on single-row responses (list-only aggregate column)
+             * @default null
              */
-            process?: number;
+            process?: number | null;
         };
-        SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial: {
+        SysLocaleDTOListRow: {
             /**
              * default createdAt
              * Format: date-time
@@ -6066,7 +6171,7 @@ export interface components {
              * group key
              * @description grouped i18n key (Mongo $group._id); NOT the row primary key
              */
-            groupKey?: string;
+            groupKey: string;
             /**
              * translate process
              * @description fraction (0-1) of finished translations for the key (admin displays × 100)
@@ -6075,7 +6180,7 @@ export interface components {
         };
         SysLocaleDTOListResponse: {
             /** list response data */
-            data: components["schemas"]["SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial"][];
+            data: components["schemas"]["SysLocaleDTOListRow"][];
             /** list total count */
             total: number;
         };
@@ -6159,7 +6264,7 @@ export interface components {
             /** dict data with dict type */
             dictData: components["schemas"]["SysDictDataDTOPopulatedDictData"][];
         };
-        SysDictTypeDTOSafe: {
+        SysDictTypeDTOResponse: {
             /**
              * default createdAt
              * Format: date-time
@@ -6185,7 +6290,7 @@ export interface components {
             /** populated dict data count */
             dictDataCount?: number;
             /** @default null */
-            id?: string;
+            id: string;
         };
         SysDictTypeDTOCreateRequest: {
             /** dict name */
@@ -6233,7 +6338,7 @@ export interface components {
             /** populated dict data count */
             dictDataCount?: number;
             /** @default null */
-            id?: string;
+            id: string;
         };
         SysDictTypeDTOListResponse: {
             /** list response data */
@@ -6294,7 +6399,7 @@ export interface components {
              */
             page: components["schemas"]["WalnutAdminRequestListPageDTO"];
         };
-        SysDictDataDTOSafe: {
+        SysDictDataDTOResponse: {
             /**
              * default createdAt
              * Format: date-time
@@ -6333,7 +6438,7 @@ export interface components {
              */
             description: string;
             /** @default null */
-            id?: string;
+            id: string;
             /** @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c */
             typeId: string;
         };
@@ -6434,7 +6539,7 @@ export interface components {
              */
             description?: string;
             /** @default null */
-            id?: string;
+            id: string;
             /** @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c */
             typeId?: string;
         };
@@ -6535,10 +6640,10 @@ export interface components {
              */
             status: "enabled" | "disabled";
             /** @default null */
-            id?: string;
+            id: string;
             children?: components["schemas"]["SysDeptDTOTree"][];
         };
-        SysDeptDTOSafe: {
+        SysDeptDTOResponse: {
             /**
              * default createdAt
              * Format: date-time
@@ -6595,7 +6700,7 @@ export interface components {
              */
             status: "enabled" | "disabled";
             /** @default null */
-            id?: string;
+            id: string;
         };
         SysDeptDTOCreateRequest: {
             /**
@@ -6744,7 +6849,7 @@ export interface components {
              */
             status?: "enabled" | "disabled";
             /** @default null */
-            id?: string;
+            id: string;
         };
         SysDeptDTOListResponse: {
             /** list response data */
@@ -7293,7 +7398,7 @@ export interface components {
              */
             page: components["schemas"]["WalnutAdminRequestListPageDTO"];
         };
-        SysLogAuthDTO: {
+        SysLogAuthDTOResponse: {
             /**
              * default createdAt
              * Format: date-time
@@ -7361,7 +7466,7 @@ export interface components {
              */
             authenticatedAt?: string;
             /** @default null */
-            id?: string;
+            id: string;
             /**
              * @default null
              * @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c
@@ -7436,7 +7541,7 @@ export interface components {
              */
             authenticatedAt?: string;
             /** @default null */
-            id?: string;
+            id: string;
             /**
              * @default null
              * @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c
@@ -7562,7 +7667,7 @@ export interface components {
             geoLocation: components["schemas"]["SharedGeoPointDTOPartial"];
             /** device risk score */
             riskScore: number;
-            id?: string;
+            id: string;
             /** location */
             location: string;
         };
@@ -7576,7 +7681,7 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        SysLogOperateDTO: {
+        SysLogOperateDTOResponse: {
             /**
              * default createdAt
              * Format: date-time
@@ -7636,16 +7741,8 @@ export interface components {
              * Format: date-time
              */
             operatedAt?: string;
-            /** @description snapshot before, mask sensitive object */
-            snapshotBefore: {
-                [key: string]: unknown;
-            };
-            /** @description snapshot after, mask sensitive object */
-            snapshotAfter: {
-                [key: string]: unknown;
-            };
             /** @default null */
-            id?: string;
+            id: string;
             /**
              * @default null
              * @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c
@@ -7713,7 +7810,7 @@ export interface components {
              */
             operatedAt?: string;
             /** @default null */
-            id?: string;
+            id: string;
             /**
              * @default null
              * @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c
@@ -7797,6 +7894,67 @@ export interface components {
             fullTree: components["schemas"]["SysMenuDTOTree"][];
             treeWithoutTypeElement: components["schemas"]["SysMenuDTOTree"][];
             menuActiveNamesOptions: components["schemas"]["MenuActiveNameItem"][];
+        };
+        SysMenuDTOResponse: {
+            /**
+             * default createdAt
+             * Format: date-time
+             * @description If you change the field name of createdAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying
+             */
+            createdAt?: string;
+            /**
+             * default updatedAt
+             * Format: date-time
+             * @description If you change the field name of updatedAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying
+             */
+            updatedAt?: string;
+            /**
+             * basic menu type, mostly used in front end
+             * @description catalog => like folder, can only have child nodes. menu => refer to route. element => front end element permission
+             * @default catalog
+             * @example catalog
+             * @enum {string}
+             */
+            type: "catalog" | "menu" | "element";
+            /**
+             * route path
+             * @description used for vue router path
+             * @default null
+             */
+            path: string;
+            /**
+             * route name
+             * @description used for vue router name, should be unique, also used for keep-alive flags
+             * @default null
+             */
+            name: string;
+            /**
+             * route component file path
+             * @description used for vue router to find target file path
+             * @default null
+             */
+            component: string;
+            /**
+             * route title
+             * @description used for route page title, mostly is i18n format
+             * @default null
+             */
+            title: string;
+            /**
+             * route icon
+             * @description used for route icon, shown in menus and tabs
+             * @default null
+             */
+            icon: string;
+            /** menu meta data, lots of fields */
+            meta: components["schemas"]["SysMenuMetaDTOBasePartial"];
+            /** @default null */
+            id: string;
+            /**
+             * @default null
+             * @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c
+             */
+            pid: string | null;
         };
         SysMenuDTOCreateRequest: {
             /**
@@ -7946,7 +8104,7 @@ export interface components {
             /** menu meta data, lots of fields */
             meta?: components["schemas"]["SysMenuMetaDTOBasePartial"];
             /** @default null */
-            id?: string;
+            id: string;
             /**
              * @default null
              * @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c
@@ -8011,6 +8169,71 @@ export interface components {
              *     }
              */
             page: components["schemas"]["WalnutAdminRequestListPageDTO"];
+        };
+        SysRoleDTOResponse: {
+            /**
+             * default createdAt
+             * Format: date-time
+             * @description If you change the field name of createdAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying
+             */
+            createdAt?: string;
+            /**
+             * default updatedAt
+             * Format: date-time
+             * @description If you change the field name of updatedAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying
+             */
+            updatedAt?: string;
+            /**
+             * role name
+             * @description unique string
+             * @default null
+             */
+            roleName: string;
+            /**
+             * role description
+             * @description short describe
+             * @default null
+             */
+            description: string;
+            /**
+             * role order
+             * @description should be int
+             * @default null
+             */
+            order: number;
+            /**
+             * role status
+             * @description false => users wont retrieve current role menus(permissions)
+             * @default true
+             */
+            status: boolean;
+            /**
+             * role data scope
+             * @description 1=ALL 2=CUSTOM(dept list via sys_role_dept) 3=DEPT 4=DEPT_AND_CHILD 5=SELF 6=DEPT_OR_SELF
+             * @default 1
+             * @enum {number}
+             */
+            dataScope: 1 | 2 | 3 | 4 | 5 | 6;
+            /** current role's user count */
+            usersCount: number;
+            /** populated menus list */
+            menusList: components["schemas"]["SysMenuDTOSafe"][];
+            /** @default null */
+            id: string;
+            /**
+             * @default []
+             * @example [
+             *       "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
+             *     ]
+             */
+            menus: string[];
+            /**
+             * @default []
+             * @example [
+             *       "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
+             *     ]
+             */
+            deptIds: string[];
         };
         SysRoleDTOCreateRequest: {
             /**
@@ -8155,7 +8378,7 @@ export interface components {
             /** populated menus list */
             menusList?: components["schemas"]["SysMenuDTOSafe"][];
             /** @default null */
-            id?: string;
+            id: string;
         };
         SysRoleDTOListResponse: {
             /** list response data */
@@ -8215,6 +8438,103 @@ export interface components {
              *     }
              */
             page: components["schemas"]["WalnutAdminRequestListPageDTO"];
+        };
+        SysUserDTOResponse: {
+            /**
+             * default createdAt
+             * Format: date-time
+             * @description If you change the field name of createdAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying
+             */
+            createdAt?: string;
+            /**
+             * default updatedAt
+             * Format: date-time
+             * @description If you change the field name of updatedAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying
+             */
+            updatedAt?: string;
+            /**
+             * user name
+             * @description should be unique, used for normal password sign in
+             * @default null
+             */
+            userName: string;
+            /**
+             * user nick name
+             * @description feel free to change
+             * @default null
+             */
+            nickName: string | null;
+            /**
+             * age
+             * @description should be int and positive
+             * @default null
+             */
+            age: number;
+            /**
+             * gender
+             * @description follow GB standard, go internet it
+             * @default 9
+             * @example 9
+             * @enum {number}
+             */
+            gender: 0 | 1 | 2 | 9;
+            /**
+             * avatar
+             * @description maybe a transform in the future
+             * @default null
+             */
+            avatar: string;
+            /**
+             * description
+             * @description feel free to change
+             * @default null
+             */
+            description: string;
+            /**
+             * user status
+             * @description false => user cannot sign in anymore, also should ban tokens as well
+             * @default true
+             */
+            status: boolean;
+            /**
+             * role mode
+             * @description switch => user can switch role freely; combine => user's role is combined by system, along with the permission, user would access all permission in the roles he has
+             * @default switchable
+             * @example switchable
+             * @enum {string}
+             */
+            roleMode: "switchable" | "combinable";
+            /**
+             * MFA setup
+             * @description true => user has setup MFA
+             * @default false
+             */
+            mfaSetup: boolean;
+            /**
+             * dept id
+             * @description owning dept for department-scoped data permissions; null => no dept
+             * @default null
+             * @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c
+             */
+            deptId: string | null;
+            /** virtual roles count */
+            roles_count: number;
+            /** virtual roles list */
+            roles_list: components["schemas"]["SysRoleDTOSafe"][];
+            /** @default null */
+            id: string;
+            /**
+             * @default []
+             * @example [
+             *       "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
+             *     ]
+             */
+            roles: string[];
+            /**
+             * @default null
+             * @example 0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c
+             */
+            currentRole: string | null;
         };
         SysUserDTOCreateRequest: {
             /**
@@ -8306,7 +8626,7 @@ export interface components {
             /** virtual roles count */
             roles_count?: number;
             /** @default null */
-            id?: string;
+            id: string;
         };
         SysUserDTOListResponse: {
             /** list response data */
@@ -9521,7 +9841,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["AppMonitorUserDTO"];
+                        data?: components["schemas"]["AppMonitorUserDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -10921,7 +11241,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDeletedDTOSafe"];
+                        data?: components["schemas"]["SysDeletedDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -10957,7 +11277,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDeletedDTOSafe"];
+                        data?: components["schemas"]["SysDeletedDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -11613,7 +11933,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["AppSettingDTOSafe"];
+                        data?: components["schemas"]["AppSettingDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -11649,7 +11969,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["AppSettingDTOSafe"];
+                        data?: components["schemas"]["AppSettingDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -11689,7 +12009,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["AppSettingDTOSafe"];
+                        data?: components["schemas"]["AppSettingDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12122,7 +12442,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDeviceDTOSafe"];
+                        data?: components["schemas"]["SysDeviceDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12196,7 +12516,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLangDTO"];
+                        data?: components["schemas"]["SysLangDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12232,7 +12552,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLangDTO"];
+                        data?: components["schemas"]["SysLangDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12272,7 +12592,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLangDTO"];
+                        data?: components["schemas"]["SysLangDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12428,7 +12748,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLocaleDTO"];
+                        data?: components["schemas"]["SysLocaleDTOResponse"][];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12464,7 +12784,12 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLocaleDTO"];
+                        data?: {
+                            /** @description locale message key */
+                            key: string;
+                        } & {
+                            [key: string]: string | null;
+                        };
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12500,7 +12825,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLocaleDTO"];
+                        data?: components["schemas"]["SysLocaleDTOResponse"][];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12548,7 +12873,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLocaleDTO"];
+                        data?: components["schemas"]["SysLocaleDTOResponse"][];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12584,7 +12909,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLocaleDTO"];
+                        data?: components["schemas"]["SysLocaleDTOResponse"][];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12694,7 +13019,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDictTypeDTOSafe"];
+                        data?: components["schemas"]["SysDictTypeDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12730,7 +13055,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDictTypeDTOSafe"];
+                        data?: components["schemas"]["SysDictTypeDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12770,7 +13095,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDictTypeDTOSafe"];
+                        data?: components["schemas"]["SysDictTypeDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12806,7 +13131,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDictTypeDTOSafe"];
+                        data?: components["schemas"]["SysDictTypeDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12880,7 +13205,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDictDataDTOSafe"];
+                        data?: components["schemas"]["SysDictDataDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12916,7 +13241,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDictDataDTOSafe"];
+                        data?: components["schemas"]["SysDictDataDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12956,7 +13281,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDictDataDTOSafe"];
+                        data?: components["schemas"]["SysDictDataDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12992,7 +13317,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDictDataDTOSafe"];
+                        data?: components["schemas"]["SysDictDataDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -13028,7 +13353,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDictDataDTOSafe"];
+                        data?: components["schemas"]["SysDictDataDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -13134,7 +13459,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDeptDTOSafe"][];
+                        data?: components["schemas"]["SysDeptDTOResponse"][];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -13206,7 +13531,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDeptDTOSafe"];
+                        data?: components["schemas"]["SysDeptDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -13242,7 +13567,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDeptDTOSafe"];
+                        data?: components["schemas"]["SysDeptDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -13282,7 +13607,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDeptDTOSafe"];
+                        data?: components["schemas"]["SysDeptDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -13318,7 +13643,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysDeptDTOSafe"];
+                        data?: components["schemas"]["SysDeptDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -13839,7 +14164,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLogAuthDTO"];
+                        data?: components["schemas"]["SysLogAuthDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -13875,7 +14200,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLogAuthDTO"];
+                        data?: components["schemas"]["SysLogAuthDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14020,7 +14345,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysLogOperateDTO"];
+                        data?: components["schemas"]["SysLogOperateDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14127,7 +14452,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysMenuDTOSafe"];
+                        data?: components["schemas"]["SysMenuDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14163,7 +14488,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysMenuDTOSafe"];
+                        data?: components["schemas"]["SysMenuDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14203,7 +14528,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysMenuDTOSafe"];
+                        data?: components["schemas"]["SysMenuDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14242,7 +14567,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysMenuDTOSafe"];
+                        data?: components["schemas"]["SysMenuDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14316,7 +14641,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysRoleDTOSafe"];
+                        data?: components["schemas"]["SysRoleDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14352,7 +14677,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysRoleDTOSafe"];
+                        data?: components["schemas"]["SysRoleDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14392,7 +14717,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysRoleDTOSafe"];
+                        data?: components["schemas"]["SysRoleDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14466,7 +14791,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysUserDTOSafe"];
+                        data?: components["schemas"]["SysUserDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14502,7 +14827,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysUserDTOSafe"];
+                        data?: components["schemas"]["SysUserDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14542,7 +14867,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysUserDTOSafe"];
+                        data?: components["schemas"]["SysUserDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14578,7 +14903,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysUserDTOSafe"];
+                        data?: components["schemas"]["SysUserDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14648,7 +14973,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysUserDTOSafe"];
+                        data?: components["schemas"]["SysUserDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14685,7 +15010,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysUserDTOSafe"];
+                        data?: components["schemas"]["SysUserDTOResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000

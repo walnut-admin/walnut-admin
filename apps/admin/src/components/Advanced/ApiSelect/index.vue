@@ -6,6 +6,7 @@ import type { PropType } from 'vue'
 import type { IWalnutTableListState } from '@/components/UI/Table/src/hooks/useTableAPIListParams'
 import { useDebounceFn } from '@vueuse/core'
 import { useState } from '@walnut/client/hooks/core/useState'
+import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE } from '@walnut/contract/validation'
 import { isFunction } from 'easy-fns-ts'
 import { computed, onMounted, ref } from 'vue'
 import { WithValueProps } from '@/components/HOC/WithValue'
@@ -44,7 +45,7 @@ const valueOptions = ref<OptionDataItem[]>([])
 
 // 批次 4-A：界面态（query 是搜索关键字 bag）→ wire 由 toWalnutListParams 转换
 const { stateRef: params, resetState } = useState<IWalnutTableListState<Recordable>>({
-  page: { page: 1, pageSize: 10 },
+  page: { page: DEFAULT_PAGE, pageSize: DEFAULT_PAGE_SIZE },
   query: {},
   sort: [],
 })

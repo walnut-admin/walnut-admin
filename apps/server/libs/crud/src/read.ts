@@ -7,7 +7,7 @@ export function WalnutAdminDecoratorRead(options: IWalnutAdminCrudOptions, field
 
   const { title } = operateLog
 
-  const { DTO, description = `根据 ${field} 查询 ${title}` } = swagger
+  const { DTO, description = `根据 ${field} 查询 ${title}`, isArray = false } = swagger
 
   return applyDecorators(
     Get(`:${field}`),
@@ -15,6 +15,7 @@ export function WalnutAdminDecoratorRead(options: IWalnutAdminCrudOptions, field
     ApiWalnutOkResponse({
       description,
       DTO,
+      isArray,
     }),
     ApiParam({
       name: field,

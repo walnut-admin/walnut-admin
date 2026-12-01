@@ -259,7 +259,7 @@ export async function runArgs(
 export function runSync(
   cmd: string,
   args: string[],
-  opts: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
+  opts: { cwd?: string; env?: NodeJS.ProcessEnv; maxBuffer?: number } = {},
 ): { code: number; stdout: string; stderr: string } {
   const result = spawnSync(cmd, args, {
     cwd: opts.cwd,
@@ -267,6 +267,9 @@ export function runSync(
     stdio: ['inherit', 'pipe', 'pipe'],
     shell: false,
     windowsHide: process.platform === 'win32',
+    // spawnSync 的默认 maxBuffer 是 1MB：读 openapi.json（>1MB）那一类大输出会被判成
+    // 失败且 stdout 为空（2026-12-01 contract:diff 实测）。缺省值不变，调用方按需放宽。
+    ...(opts.maxBuffer === undefined ? {} : { maxBuffer: opts.maxBuffer }),
   })
   return {
     // spawn 失败时 `status` 是 null（错误在 `error` 里）—— 那种情况绝不能被读成 0

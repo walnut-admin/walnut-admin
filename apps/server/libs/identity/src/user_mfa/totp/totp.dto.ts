@@ -1,5 +1,6 @@
 import { WalnutAdminDecoratorFieldString } from '@walnut-server/decorators/field'
 import { RealPickType } from '@walnut-server/utils/dto'
+import { BACKUP_CODE_MAX_LENGTH, VERIFY_CODE_LENGTH } from '@walnut/contract'
 import { SysUserDeviceDTO } from '../../user_device/dto/user_device.dto'
 import { SysUserMfaDTOBase } from '../dto/user_mfa.dto'
 
@@ -47,8 +48,8 @@ export class SysUserMfaGenerateTotpResponseDTO {
 export class SysUserMfaBindTotpDTO extends RealPickType(SysUserMfaDTOBase, ['name'] as const) {
   @WalnutAdminDecoratorFieldString({
     validateOptions: {
-      maxLen: 6,
-      minLen: 6,
+      maxLen: VERIFY_CODE_LENGTH,
+      minLen: VERIFY_CODE_LENGTH,
       numberString: true,
     },
     swaggerOptions: {
@@ -85,9 +86,10 @@ export class SysUserMfaDeviceVerifyTotpDTO extends RealPickType(SysUserDeviceDTO
   @WalnutAdminDecoratorFieldString({
     // P3-23（2026-10-29）：同一端点兼收 TOTP（6 位数字）与备用码（12 位字母数字，
     // 可带分隔符 → 最长 14 字符）—— 通道由 service 先 TOTP 后备用码回落判定。
+    // C6 起上下限取 `@walnut/contract`（admin 验证码输入框引用同一份）。
     validateOptions: {
-      maxLen: 20,
-      minLen: 6,
+      maxLen: BACKUP_CODE_MAX_LENGTH,
+      minLen: VERIFY_CODE_LENGTH,
     },
     swaggerOptions: {
       title: 'code',

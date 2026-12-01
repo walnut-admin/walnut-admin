@@ -40,6 +40,7 @@ import {
 import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import {
   AuthRoutes,
+  RequestHeaders,
   SystemEndpointRoutes,
   SystemRoutes,
   WalnutAdminConstAppResponseCode,
@@ -64,7 +65,7 @@ async function profileEnvelope(client: WalnutProtocolClient): Promise<Envelope> 
     throw new Error('[e2e] 请求前没有登录态（先 login）')
   }
   return client.requestFree<Envelope>('GET', SystemEndpointRoutes.USER_ME_PROFILE, {
-    headers: { Authorization: `Bearer ${tokens.accessToken}` },
+    headers: { [RequestHeaders.AUTHORIZATION]: `Bearer ${tokens.accessToken}` },
   })
 }
 
@@ -179,7 +180,7 @@ test.describe('auth 面矩阵（MFA / 会话 / 登出）', { tag: '@risk' }, () 
         SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
         {
           body: { code: backupCode, trusted: false },
-          headers: { Authorization: `Bearer ${tokens.accessToken}` },
+          headers: { [RequestHeaders.AUTHORIZATION]: `Bearer ${tokens.accessToken}` },
         },
       )
       expect(reuse.code, `已消费的备用码应被拒 40000，实际 ${reuse.code} ${reuse.msg ?? ''}`).toBe(

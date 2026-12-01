@@ -20,6 +20,11 @@ import {
   E2E_PG_PORT,
   E2E_PG_USER,
 } from '../scripts/env.ts'
+import { MenuType, WalnutAdminConstDecoratorLogOperateType } from './protocol/contract.ts'
+import { ServerSettingKey } from './server-consts.ts'
+
+/** 菜单行类型（`sys_menu.type`）：本文件的查询只涉及 menu / catalog 两档 */
+type IMenuRowType = typeof MenuType.MENU | typeof MenuType.CATALOG
 
 export interface SysDeviceRow {
   id: string
@@ -301,8 +306,8 @@ export async function expireLockBackoff(client: Client, userId: string): Promise
 export async function countLockResetAuditRows(client: Client, userId: string): Promise<number> {
   const { rows } = await client.query<{ c: number }>(
     `SELECT count(*)::int AS c FROM sys_log_operate
-      WHERE operation = 'user.lock.reset' AND success = true AND url LIKE '%' || $1 || '%'`,
-    [userId],
+      WHERE operation = $2 AND success = true AND url LIKE '%' || $1 || '%'`,
+    [userId, WalnutAdminConstDecoratorLogOperateType.USER_LOCK_RESET],
   )
   return rows[0]?.c ?? 0
 }
@@ -341,8 +346,8 @@ export async function setUserDeviceTrustExpiredAt(
   return result.rowCount ?? 0
 }
 
-/** `app_setting` 的永久 IP 黑名单键（服务端 `WalnutAdminConstAppSettingKeys.APP_GLOBAL_IP_BLACKLIST`，键名逐字） */
-export const APP_SETTING_KEY_IP_BLACKLIST = 'app.global.ipBlackList'
+/** `app_setting` 的永久 IP 黑名单键（来源见 `server-consts.ts`） */
+export const APP_SETTING_KEY_IP_BLACKLIST = ServerSettingKey.APP_GLOBAL_IP_BLACKLIST
 
 /** 读某条 app_setting 的原始 `setting_value`（不存在返回 null） */
 export async function readAppSettingValue(client: Client, key: string): Promise<string | null> {
@@ -403,8 +408,8 @@ export async function findElementMenuIdByPermission(
   permission: string,
 ): Promise<string> {
   const { rows } = await client.query<{ id: string }>(
-    "SELECT id FROM sys_menu WHERE permission = $1 AND type = 'element' AND status = true ORDER BY sort_order LIMIT 1",
-    [permission],
+    'SELECT id FROM sys_menu WHERE permission = $1 AND type = $2 AND status = true ORDER BY sort_order LIMIT 1',
+    [permission, MenuType.ELEMENT],
   )
   const id = rows[0]?.id
   if (id === undefined) {
@@ -423,7 +428,7 @@ export async function findElementMenuIdByPermission(
 export async function findMenuIdByName(
   client: Client,
   name: string,
-  type: 'menu' | 'catalog' = 'menu',
+  type: IMenuRowType = MenuType.MENU,
 ): Promise<string> {
   const { rows } = await client.query<{ id: string }>(
     'SELECT id FROM sys_menu WHERE name = $1 AND type = $2 ORDER BY sort_order LIMIT 1',
@@ -440,7 +445,7 @@ export async function findMenuIdByName(
 export async function findMenuIdByPath(
   client: Client,
   path: string,
-  type: 'menu' | 'catalog' = 'catalog',
+  type: IMenuRowType = MenuType.CATALOG,
 ): Promise<string> {
   const { rows } = await client.query<{ id: string }>(
     'SELECT id FROM sys_menu WHERE path = $1 AND type = $2 ORDER BY sort_order LIMIT 1',

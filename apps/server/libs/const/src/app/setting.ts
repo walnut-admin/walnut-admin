@@ -1,3 +1,4 @@
+import type { IWalnutAdminConstAppSettingScopeType } from '@walnut/contract/setting'
 import type { ValueOf } from 'easy-fns-ts'
 
 // force-quit 的 wire 值集已上收 @walnut/contract（前端 socket 同源消费）；
@@ -9,23 +10,14 @@ export {
   WalnutAdminConstAppSettingForceQuitStrategy,
 } from '@walnut/contract/setting'
 
-export const WalnutAdminConstAppSettingScopeType = {
-  GLOBAL: 'global',
-  LOCAL: 'local',
-} as const
-
-export type IWalnutAdminConstAppSettingScopeType = ValueOf<
-  typeof WalnutAdminConstAppSettingScopeType
->
-
-// system setting type, extend this as need grow
-export const WalnutAdminConstAppSettingType = {
-  AUTH: 'auth',
-  GLOBAL: 'global',
-  FUNCTIONAL: 'functional',
-} as const
-
-export type IWalnutAdminConstAppSettingType = ValueOf<typeof WalnutAdminConstAppSettingType>
+// C5：设置类型 / 作用域是 `sys_setting.setting_type` / `mode` 的 wire 值集，
+// 上收 @walnut/contract/setting；作用域值在 C0（D2）已统一为 `scope`，contract 保持该值。
+export {
+  type IWalnutAdminConstAppSettingScopeType,
+  type IWalnutAdminConstAppSettingType,
+  WalnutAdminConstAppSettingScopeType,
+  WalnutAdminConstAppSettingType,
+} from '@walnut/contract/setting'
 
 export const WalnutAdminConstRevokeRTType = {
   // RT 轮换（revoke-and-insert，2026-10-27）：旧 jti 行轮换即撤销的唯一非安全类原因

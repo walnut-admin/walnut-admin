@@ -3,7 +3,7 @@ import type { WCrud } from './types'
 import { isInSetup } from '@walnut/client/browser/shared'
 import { shallowRef, unref, watchEffect } from 'vue'
 
-export function useCRUD<T extends { id: string }>(
+export function useCRUD<T extends object>(
   props: WCrud.Hooks.UseCRUD.Props<T>,
 ): WCrud.Hooks.UseCRUD.ReturnType<T> {
   isInSetup()

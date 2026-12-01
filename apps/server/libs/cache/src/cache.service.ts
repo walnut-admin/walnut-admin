@@ -4,10 +4,7 @@ import type {
   IWalnutAdminCacheListRow,
 } from './cache-list.types'
 import { Injectable, Logger } from '@nestjs/common'
-import {
-  IWalnutAdminConstAppCacheType,
-  WalnutAdminConstAppCacheType,
-} from '@walnut-server/const/app/cache'
+import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { normalizeListPage } from '@walnut-server/utils/list-page'
 
@@ -17,6 +14,7 @@ import isNil from 'lodash/isNil.js'
 import orderBy from 'lodash/orderBy.js'
 import slice from 'lodash/slice.js'
 import sizeof from 'object-sizeof'
+import { WALNUT_ADMIN_CACHE_PROTECTED_TYPES } from './cache-protected'
 import { AppTechRedisService } from './redis/redis.service'
 
 interface WalnutAdminCacheContent<T = any> extends IWalnutAdminCacheOptions {
@@ -339,6 +337,31 @@ return redis.call('DEL', KEYS[1])`,
   }
 
   /**
+   * 单条删除入口的防呆 —— 监控 API 的 `monitor cache delete` 专用。
+   *
+   * 缓存信封里的 `t` 属 `WALNUT_ADMIN_CACHE_PROTECTED_TYPES`（built-in / auth / system）
+   * 时拒绝：这三类是运行时状态，直调 API 删 `AUTH:SESSIONS` 会踢人、删 `SECURITY:LOCK`
+   * 绕锁定、删 `SYSTEM:*` 丢语言包 / 设备快照。`clear()` 走同一保护集。
+   *
+   * 为什么不塞进 `del()`：`del()` 是内部服务的合法删除通道（mfa / permissions /
+   * verifyCode / lang / locale / lock 都要删 AUTH / SYSTEM 键），保护是「运营入口不许
+   * 清运行时状态」的策略，不是缓存库的全局语义。
+   *
+   * 检查与真正的 DEL 之间不是原子的（两次 Redis 往返）：受保护类型只能由服务端写入，
+   * 外部无法在窗口内把普通键换成受保护类型 —— 这里挡的是直调 API 的误删。
+   * 缺失键 / 无 `t` 的历史数据放行（删除本身是 no-op，与 `clear()` 的跳过口径一致）。
+   */
+  public async assertDeletable(key: string): Promise<void> {
+    const cached = await this.getWholeCache(key)
+
+    if (cached !== null && WALNUT_ADMIN_CACHE_PROTECTED_TYPES.has(cached.t)) {
+      throw new WalnutAdminExceptionRequestDataError(
+        `cache type "${cached.t}" is protected from monitor clear/single delete`,
+      )
+    }
+  }
+
+  /**
    * Delete cache by pattern (supports wildcards like a:b:*)
    * @param pattern - Pattern with wildcard support, e.g., 'USER:*', 'SESSION:123:*'
    * @returns Array of deleted keys
@@ -521,17 +544,11 @@ return redis.call('DEL', KEYS[1])`,
   public async clear() {
     const allCachedData = await this.getAllCacheData()
 
-    const cacheTypeDoNotClear = new Set<IWalnutAdminConstAppCacheType>([
-      WalnutAdminConstAppCacheType.BUILT_IN,
-      WalnutAdminConstAppCacheType.AUTH,
-      WalnutAdminConstAppCacheType.SYSTEM,
-    ])
-
     this.logger.log(`[CacheClear] | Starting cache clear operation`)
 
-    // 获取所有需要删除的 key
+    // 获取所有需要删除的 key（保护集与单条删除共用：cache-protected.ts）
     const keysToDelete = Object.entries(allCachedData)
-      .filter(([, v]) => !cacheTypeDoNotClear.has(v.t))
+      .filter(([, v]) => !WALNUT_ADMIN_CACHE_PROTECTED_TYPES.has(v.t))
       .map(([k]) => k)
 
     if (keysToDelete.length === 0) {
@@ -599,6 +616,9 @@ return redis.call('DEL', KEYS[1])`,
       const expireTime = !isNil(value.ttl) ? startTime.add(value.ttl, 'second') : null
 
       cachedArrayData.push({
+        // 稳定派生 id（契约收口 C2 / D6）：全量 Redis key 是行身份（唯一），
+        // 展示键（去前缀）留给 key 列（见 AppMonitorCacheDTO.id 的语义说明）
+        id: key,
         // 使用去除前缀后的 key，前端展示更友好
         key: getDisplayKey(key),
         valueBytes: sizeof(value.v),

@@ -1,0 +1,95 @@
+/**
+ * Shared validation limits (校验常量) — the single source of truth for both ends.
+ *
+ * 本模块只收**约束值**（长度 / 范围 / 数量上限），不收 wire 值集：值集继续住在
+ * 各领域模块（`mfa.ts` / `user-lock.ts` / `domain.ts` …）。两者的区别是：
+ * 值集是「合法取值有哪些」，本模块是「一个取值允许多长 / 多大 / 落在哪个区间」。
+ *
+ * 为什么必须上收（C6）：这些数字原先同时手抄在 server 的 class-validator 选项、
+ * server 的 OpenAPI 声明与 admin 的表单规则里。三处各自漂移的后果不是编译错误，
+ * 而是「文档写的约束 / 运行时真校验 / 前端先挡一道」互相对不上 —— 例如锁屏密码
+ * 6..64 在 server DTO 与两个 admin 页面各写一遍，个人页改密则写成 8..32。
+ *
+ * 消费约定：
+ * - server DTO 的 `validateOptions` 与 `swaggerOptions` 都从这里取值；field 装饰器
+ *   会把 `minLen` / `maxLen` / `min` / `max` / `pattern` 同步进 OpenAPI（C6 结构修复）；
+ * - admin 的表单规则 / 输入框 `minlength` / `maxlength` / 分页选项引用同一常量。
+ *
+ * D3（2026-11-30 评审）：登录口令只把长度（8..80）收进合同；复杂度规则
+ * （admin `checkStrStrong`）保留为纯前端 UX 提示，不做服务端校验。
+ */
+
+// ---------------------------------------------------------------- 列表分页
+
+/** pageSize 上限 —— server `normalizeListPage` 的 clamp 与 list DTO 的 `max` 同源 */
+export const MAX_PAGE_SIZE = 9999
+
+/** pageSize 缺省值（list DTO 的 `default` 与 admin 表格的初始分页同源） */
+export const DEFAULT_PAGE_SIZE = 10
+
+/** page 缺省值（list DTO 的 `default` 与 admin 表格的初始分页同源） */
+export const DEFAULT_PAGE = 1
+
+// ---------------------------------------------------------------- 口令 / 验证码长度
+
+/**
+ * 登录口令长度下限（D3 拍板 8..80）。
+ *
+ * OPAQUE 链路里 server 只收 `start` / `finish` 协议消息、**永远收不到明文口令**
+ * （见 admin `api/request.d.ts` 的说明）—— 所以本常量没有 server DTO 消费点：
+ * 执行面是持有明文的 admin 设置口令 / 改密表单（C6 三处引用），server 侧只在
+ * 文档上与前端对齐。若要求服务端硬约束，需改变 OPAQUE 前提（客户端上报明文或
+ * 长度），属安全拍板项，见计划 C6 的偏差记账。
+ */
+export const LOGIN_MIN_LENGTH = 8
+
+/** 登录口令长度上限（D3 拍板 8..80） */
+export const LOGIN_MAX_LENGTH = 80
+
+/** 锁屏密码长度下限（server `SysUserLockDTOBase.lockPwdHash` 与 admin 锁屏设置同源） */
+export const LOCK_PASSWORD_MIN_LENGTH = 6
+
+/** 锁屏密码长度上限（同上） */
+export const LOCK_PASSWORD_MAX_LENGTH = 64
+
+/**
+ * TOTP 动态码长度：**绑定端点**严格 6 位（minLen = maxLen）；
+ * **验证端点**下限 6、上限 `BACKUP_CODE_MAX_LENGTH`（兼容 `XXXX-XXXX-XXXX` 备用码）。
+ */
+export const VERIFY_CODE_LENGTH = 6
+
+/**
+ * 备用码最大长度（绑定时生成的 `XXXX-XXXX-XXXX` 可带分隔符，最长 20；
+ * `SysUserMfaDeviceVerifyTotpDTO` 与 admin 验证码输入框共用）
+ */
+export const BACKUP_CODE_MAX_LENGTH = 20
+
+// ---------------------------------------------------------------- 其他数量 / 范围上限
+
+/** 角色 CUSTOM 数据权限的部门清单上限（`sys_role_dept` 的输入防脏数据阈值） */
+export const ROLE_DEPT_IDS_MAX_SIZE = 200
+
+/** 设备 IP 历史保留条数（server 写路径裁剪与 DTO 数组 maxSize 同源） */
+export const DEVICE_IP_HISTORY_MAX_SIZE = 5
+
+/** 经度下限（WGS84 / GCJ-02 通用） */
+export const GEO_LONGITUDE_MIN = -180
+
+/** 经度上限 */
+export const GEO_LONGITUDE_MAX = 180
+
+/** 纬度下限 */
+export const GEO_LATITUDE_MIN = -90
+
+/** 纬度上限 */
+export const GEO_LATITUDE_MAX = 90
+
+/** geo 坐标元组长度（`[longitude, latitude]` 二元组） */
+export const GEO_COORDINATES_LENGTH = 2
+
+/**
+ * 行政区划层级值集：0 省 / 1 市 / 2 区县 / 3 街道 / 4 村居。
+ * server `SharedAreaDTO.depth` 的 `onlyIn` 值集 —— 这个数组就是完整真源，
+ * 新增层级只改这里（不另设 MIN/MAX 常量再派生）。
+ */
+export const AREA_DEPTH_VALUES = [0, 1, 2, 3, 4] as const

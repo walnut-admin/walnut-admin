@@ -1,4 +1,4 @@
-import type { SecuritySignAesKey } from '@walnut/api-types'
+import type { ApiPath, SecuritySignAesKey } from '@walnut/api-types'
 import { SecurityRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 
@@ -7,7 +7,7 @@ import { getAppAxios } from '@/utils/http/instance'
  */
 export async function signInitialAPI(rsaPubKey: string, force = false) {
   return await getAppAxios().post({
-    url: SecurityRoutes.SIGN_INITIAL,
+    url: SecurityRoutes.SIGN_INITIAL satisfies ApiPath,
     data: {
       rsaPubKey,
       force,
@@ -20,7 +20,7 @@ export async function signInitialAPI(rsaPubKey: string, force = false) {
  */
 export async function signAesKeyAPI() {
   return await getAppAxios().post<SecuritySignAesKey>({
-    url: SecurityRoutes.SIGN_AES_KEY,
+    url: SecurityRoutes.SIGN_AES_KEY satisfies ApiPath,
     _autoDecryptResponseData: ['aesKey'],
   })
 }

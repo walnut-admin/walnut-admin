@@ -14,7 +14,12 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import {
+  RealOmitType,
+  RealPartialType,
+  RealPickType,
+  ResponseRowPartialType,
+} from '@walnut-server/utils/dto'
 import { CacheKeyStrategy, MenuTernal, MenuType } from '@walnut/contract/menu'
 import { Expose, Type } from 'class-transformer'
 import { ValidateNested } from 'class-validator'
@@ -494,8 +499,31 @@ export class SysMenuDTOSafe extends SysMenuDTO {
   }
 }
 
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * `SysMenuDTOSafe` 同时是**请求派生基座**（list 过滤 / create / update 的
+ * RealPartial/RealPick 源），那里 id 不进 wire、必须保持可选 —— 所以不在它上面
+ * 直接标必填，而是派生这个响应子类，只在**响应声明处**（CRUD 工厂的 DTO /
+ * `ApiWalnutOkResponse`）使用。
+ *
+ * 运行时零变化：`id` 的 `@Expose` 从 `SysMenuDTO` 继承（ClassSerializer 的
+ * `excludeExtraneousValues` 仍放行它），这里只覆盖 swagger 的 `required`。
+ */
+export class SysMenuDTOResponse extends SysMenuDTOSafe {
+  constructor(partial?: Partial<SysMenuDTOResponse>) {
+    super()
+    Object.assign(this, partial)
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+}
+
 // menu tree dto
-export class SysMenuDTOTree extends RealOmitType(SysMenuDTOSafe, [
+// 树节点同样是响应行（id 恒有），基座用响应版 Safe —— Schema 名由本类名决定（SysMenuDTOTree 不变）
+export class SysMenuDTOTree extends RealOmitType(SysMenuDTOResponse, [
   'pid',
   'createdAt',
   'updatedAt',
@@ -556,7 +584,8 @@ export class SysMenuDTOListRequest extends CreateWalnutAdminRequestListDTO(
 ) {}
 
 export class SysMenuDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPartialType(SysMenuDTOSafe),
+  // 响应行：Partial（行是字段集一致、全部可缺省的形状）+ 主键 id 必填（响应侧事实）
+  ResponseRowPartialType(SysMenuDTOSafe, ['id']),
 ) {}
 
 // create —— B5-5 口径统一（对齐 role/setting/dict 的 Intersection 形态、user 的
@@ -583,10 +612,10 @@ export class SysMenuDTOCreateRequest extends IntersectionType(
     ] as const),
   ),
 ) {}
-export class SysMenuDTOCreateResponse extends SysMenuDTOSafe {}
+export class SysMenuDTOCreateResponse extends SysMenuDTOResponse {}
 
 // read
-export class SysMenuDTOReadResponse extends SysMenuDTOSafe {}
+export class SysMenuDTOReadResponse extends SysMenuDTOResponse {}
 
 // update —— Create 的整体可选形态 + 真 PATCH 语义（preserveAbsent）：
 // - 白名单同 Create（id / createdAt / updatedAt 不进写路径，主键只走路由参数），全字段可选；
@@ -597,7 +626,7 @@ export class SysMenuDTOReadResponse extends SysMenuDTOSafe {}
 export class SysMenuDTOUpdateRequest extends RealPartialType(SysMenuDTOCreateRequest, {
   preserveAbsent: true,
 }) {}
-export class SysMenuDTOUpdateResponse extends SysMenuDTOSafe {}
+export class SysMenuDTOUpdateResponse extends SysMenuDTOResponse {}
 
 // delete
-export class SysMenuDTODeleteResponse extends SysMenuDTOSafe {}
+export class SysMenuDTODeleteResponse extends SysMenuDTOResponse {}

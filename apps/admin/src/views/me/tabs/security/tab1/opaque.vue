@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { useState } from '@walnut/client/hooks/core/useState'
+import { LOGIN_MAX_LENGTH, LOGIN_MIN_LENGTH } from '@walnut/contract'
 import { computed, ref } from 'vue'
 import { useForm } from '@/components/UI/Form'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
@@ -19,8 +20,9 @@ const { t } = useAppI18n()
 
 const loading = ref(false)
 
-const min = 8
-const max = 32
+// D3（2026-11-30 拍板）：登录口令 8..80，与设置口令表单 / Extra:Password 缺省值同源
+const min = LOGIN_MIN_LENGTH
+const max = LOGIN_MAX_LENGTH
 
 const { stateRef: formData, resetState: resetFormData } = useState({
   newPassword: undefined,

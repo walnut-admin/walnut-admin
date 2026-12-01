@@ -1,6 +1,11 @@
 <script lang="ts" setup>
 import type { SystemUserDeviceListItem } from '@walnut/api-types'
 import { useState } from '@walnut/client/hooks/core/useState'
+import {
+  LOCK_PASSWORD_MAX_LENGTH,
+  LOCK_PASSWORD_MIN_LENGTH,
+  SystemPermissions,
+} from '@walnut/contract'
 import { computed, ref } from 'vue'
 import {
   forceQuitUserDeviceAPI,
@@ -101,8 +106,8 @@ const [registerUnlockDevice, { onOpen: onOpenUnlockDeviceModal }] = useForm<
           {
             key: 'lockPwdHash',
             type: 'string',
-            min: 6,
-            max: 64,
+            min: LOCK_PASSWORD_MIN_LENGTH,
+            max: LOCK_PASSWORD_MAX_LENGTH,
             required: true,
             message: t('app.security.lock.invalidPwd'),
           },
@@ -143,7 +148,7 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
   striped: true,
   rowKey: (row) => row.deviceId!,
   auths: {
-    list: 'system:user:device:list',
+    list: SystemPermissions.USER.DEVICE.LIST,
   },
   apiProps: {
     listApi: listUserDevicesAPI,
@@ -271,7 +276,7 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
             textProp: () => t('app.security.device.updateName'),
             type: 'info',
             size: 'small',
-            auth: `system:user:device:updateName`,
+            auth: SystemPermissions.USER.DEVICE.UPDATE_NAME,
           },
           iconProps: {
             icon: 'mdi:update',
@@ -287,12 +292,12 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
             icon: 'mdi:lock-outline',
           },
           buttonProps: {
-            auth: `system:user:device:lock`,
+            auth: SystemPermissions.USER.DEVICE.LOCK,
             type: 'warning',
             textProp: () => t('app.base.lockDevice'),
           },
           async onPresetClick(rowData) {
-            await lockUserDeviceAPI({ deviceId: rowData.deviceId! })
+            await lockUserDeviceAPI(rowData.deviceId!)
             useAppMsgSuccess()
             const timeId = setTimeout(async () => {
               await onApiList()
@@ -310,7 +315,9 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
             icon: 'mdi:lock-open-variant-outline',
           },
           buttonProps: {
-            auth: `system:user:device:lock`,
+            // 服务端端点要求 UNLOCK（user_device.controller.ts）；原先错用 lock，
+            // 只授 lock 的角色看得到按钮却必然 40105，只授 unlock 的反而看不到。
+            auth: SystemPermissions.USER.DEVICE.UNLOCK,
             type: 'warning',
             textProp: () => t('app.base.unlockDevice'),
           },
@@ -327,12 +334,12 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
             icon: 'ant-design:logout-outlined',
           },
           buttonProps: {
-            auth: `system:user:device:forceQuit`,
+            auth: SystemPermissions.USER.DEVICE.FORCE_QUIT,
             type: 'error',
             textProp: () => t('app.monitor.user.forceLogout'),
           },
           async onPresetClick(rowData) {
-            await forceQuitUserDeviceAPI({ deviceId: rowData.deviceId! })
+            await forceQuitUserDeviceAPI(rowData.deviceId!)
             useAppMsgSuccess()
             const timeId = setTimeout(async () => {
               await onApiList()
@@ -347,7 +354,7 @@ const [register, { onApiList }] = useTable<SystemUserDeviceListItem>({
 })
 
 async function doUnlockDevice(deviceId: string, lockPwdHash: string) {
-  await unlockUserDeviceAPI({ deviceId, lockPwdHash })
+  await unlockUserDeviceAPI(deviceId, { lockPwdHash })
   useAppMsgSuccess()
   const timeId = setTimeout(async () => {
     await onApiList()
@@ -357,8 +364,7 @@ async function doUnlockDevice(deviceId: string, lockPwdHash: string) {
 
 async function onUpdateDeviceNameYes(_: any, done: () => void) {
   try {
-    await updateUserDeviceNameAPI({
-      deviceId: updateDeviceNameData.value.deviceId,
+    await updateUserDeviceNameAPI(updateDeviceNameData.value.deviceId, {
       deviceName: updateDeviceNameData.value.deviceName,
     })
     useAppMsgSuccess()

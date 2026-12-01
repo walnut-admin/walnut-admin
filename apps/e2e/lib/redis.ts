@@ -14,18 +14,17 @@ import {
   E2E_REDIS_PASS,
   E2E_REDIS_PORT,
 } from '../scripts/env.ts'
+import { SENSITIVE_OP_KEY_PREFIX, ServerCacheKey, ServerRiskKey } from './server-consts.ts'
 
 /** `AppTechCacheService` 的全局前缀（cache.service.ts 的 getWalnutAdminCacheKey） */
-const CACHE_PREFIX = 'WALNUT_CACHE'
-const SYS_DEVICE = 'SYSTEM:DEVICE'
-const SYS_DEVICE_COOKIE_RENEW = 'SYSTEM:DEVICE:COOKIE_RENEW'
+const CACHE_PREFIX = ServerCacheKey.PREFIX
 
 function deviceCacheKey(deviceId: string): string {
-  return `${CACHE_PREFIX}_${SYS_DEVICE}:${deviceId}`
+  return `${CACHE_PREFIX}_${ServerCacheKey.SYS_DEVICE}:${deviceId}`
 }
 
 export function deviceCookieRenewKey(deviceId: string): string {
-  return `${CACHE_PREFIX}_${SYS_DEVICE_COOKIE_RENEW}:${deviceId}`
+  return `${CACHE_PREFIX}_${ServerCacheKey.SYS_DEVICE_COOKIE_RENEW}:${deviceId}`
 }
 
 /**
@@ -33,7 +32,7 @@ export function deviceCookieRenewKey(deviceId: string): string {
  * `lockCrossDevice=true` 写 `<uid>:global`，false 写 `<uid>:<deviceId>`。
  */
 export function lockCacheKey(userId: string, deviceId = 'global'): string {
-  return `${CACHE_PREFIX}_SECURITY:LOCK:${userId}:${deviceId}`
+  return `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_LOCK}:${userId}:${deviceId}`
 }
 
 /**
@@ -59,7 +58,7 @@ export async function readLockCache(
 
 /** 设备级 MFA 已验证缓存键（`mfa.cache`；D3 的 40115 回归要把它删掉） */
 export function mfaVerifiedKey(userId: string, deviceId: string): string {
-  return `${CACHE_PREFIX}_AUTH:MFA:VERIFIED:${userId}:${deviceId}`
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_VERIFIED}:${userId}:${deviceId}`
 }
 
 /** 删设备级 MFA 已验证缓存（模拟「本设备尚未完成 MFA」；不碰其它键） */
@@ -111,7 +110,7 @@ export async function deleteDeviceKeys(client: E2eRedisClient, deviceId: string)
 
 /** 风险模块的设备缓存（键形如 `risk:device:<deviceId>`；TTL 10 分钟） */
 export function riskDeviceKey(deviceId: string): string {
-  return `risk:device:${deviceId}`
+  return `${ServerRiskKey.DEVICE}:${deviceId}`
 }
 
 /**
@@ -119,7 +118,7 @@ export function riskDeviceKey(deviceId: string): string {
  * 与 {@link deleteRiskDeviceState} 同一键形：清理与用例断言共用一处，别在 spec 里手拼。
  */
 export function riskChallengeKeyPattern(deviceId: string): string {
-  return `risk:challenge:device:${deviceId}:*`
+  return `${ServerRiskKey.CHALLENGE}:device:${deviceId}:*`
 }
 
 /** 读风险评估结果（factors / level / score），没评估过返回 null */
@@ -135,7 +134,7 @@ export async function readRiskDevice(
 
 /** user-device 作用域的评估缓存（键形 `risk:user_device:<userId>:<deviceId>`；TTL 10 分钟） */
 export function riskUserDeviceKey(userId: string, deviceId: string): string {
-  return `risk:user_device:${userId}:${deviceId}`
+  return `${ServerRiskKey.USER_DEVICE}:${userId}:${deviceId}`
 }
 
 /** 读 user-device 风险评估结果（U14 / U15 的 Redis 判据：factors 里有没有 USER_DEVICE_*） */
@@ -161,12 +160,12 @@ export function riskChallengeUserDeviceKey(
   deviceId: string,
   factor: string,
 ): string {
-  return `risk:challenge:user-device:${userId}:${deviceId}:${factor}`
+  return `${ServerRiskKey.CHALLENGE}:user-device:${userId}:${deviceId}:${factor}`
 }
 
 /** 失败登录计数键（`failedLogin.service` 的 getInfoKey：`risk:failed_login:<identifier>:<deviceId>`） */
 export function riskFailedLoginKey(identifier: string, deviceId: string): string {
-  return `risk:failed_login:${identifier}:${deviceId}`
+  return `${ServerRiskKey.FAILED_LOGIN}:${identifier}:${deviceId}`
 }
 
 /**
@@ -177,7 +176,7 @@ export function riskFailedLoginKey(identifier: string, deviceId: string): string
  * 必须「用完立刻精确删」的原因（workers=1 时窗口内没有并发用例）。
  */
 export function ipTempBlacklistKey(normalizedIp: string): string {
-  return `risk:ip_blacklist:${normalizedIp}`
+  return `${ServerRiskKey.IP_BLACKLIST}:${normalizedIp}`
 }
 
 /** 精确删该设备的 CAP token 校验缓存（`SECURITY:CAP_TOKEN:<deviceId>:*`；不 FLUSH） */
@@ -185,7 +184,9 @@ export async function deleteCapTokenCache(
   client: E2eRedisClient,
   deviceId: string,
 ): Promise<number> {
-  return deleteByPatterns(client, [`${CACHE_PREFIX}_SECURITY:CAP_TOKEN:${deviceId}:*`])
+  return deleteByPatterns(client, [
+    `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_CAP_TOKEN}:${deviceId}:*`,
+  ])
 }
 
 /**
@@ -202,7 +203,7 @@ export async function deleteUserDeviceRiskState(
 ): Promise<number> {
   return deleteByPatterns(client, [
     riskUserDeviceKey(userId, deviceId),
-    `risk:challenge:user-device:${userId}:${deviceId}:*`,
+    `${ServerRiskKey.CHALLENGE}:user-device:${userId}:${deviceId}:*`,
   ])
 }
 
@@ -223,11 +224,11 @@ export async function deleteUserDeviceRiskState(
 export function riskDeviceStatePatterns(deviceId: string): string[] {
   return [
     riskDeviceKey(deviceId),
-    `risk:user_device:*:${deviceId}`,
-    `risk:failed_login:*:${deviceId}`,
-    `risk:rate:device:${deviceId}:*`,
+    `${ServerRiskKey.USER_DEVICE}:*:${deviceId}`,
+    `${ServerRiskKey.FAILED_LOGIN}:*:${deviceId}`,
+    `${ServerRiskKey.RATE}:device:${deviceId}:*`,
     riskChallengeKeyPattern(deviceId),
-    `risk:challenge:user-device:*:${deviceId}:*`,
+    `${ServerRiskKey.CHALLENGE}:user-device:*:${deviceId}:*`,
   ]
 }
 
@@ -261,7 +262,9 @@ export async function deleteAuthSessionsForDevice(
   client: E2eRedisClient,
   deviceId: string,
 ): Promise<number> {
-  return deleteByPatterns(client, [`${CACHE_PREFIX}_AUTH:SESSIONS:*:${deviceId}:*`])
+  return deleteByPatterns(client, [
+    `${CACHE_PREFIX}_${ServerCacheKey.AUTH_SESSIONS}:*:${deviceId}:*`,
+  ])
 }
 
 /**
@@ -269,7 +272,7 @@ export async function deleteAuthSessionsForDevice(
  * 踢下线 / 登出后应为空 —— 与 {@link deleteAuthSessionsForDevice} 同一键形。
  */
 export function authSessionKeyPattern(deviceId: string): string {
-  return `${CACHE_PREFIX}_AUTH:SESSIONS:*:${deviceId}:*`
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_SESSIONS}:*:${deviceId}:*`
 }
 
 /**
@@ -280,7 +283,7 @@ export function authSessionKeyPattern(deviceId: string): string {
  * 该键由 `/auth/permissions` 调用时服务端写入，不需要 fixture 伪造。
  */
 export function permissionsCachePattern(userId: string): string {
-  return `${CACHE_PREFIX}_AUTH:PERMISSIONS:${userId}:*`
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_PERMISSIONS}:${userId}:*`
 }
 
 /**
@@ -344,26 +347,26 @@ export function deviceScopedKeyPatterns(deviceId: string): string[] {
   return [
     deviceCacheKey(deviceId),
     deviceCookieRenewKey(deviceId),
-    `${CACHE_PREFIX}_AUTH:SESSIONS:*:${deviceId}:*`,
-    `${CACHE_PREFIX}_AUTH:PERMISSIONS:*:${deviceId}`,
-    `${CACHE_PREFIX}_AUTH:MFA:VERIFIED:*:${deviceId}`,
-    `${CACHE_PREFIX}_AUTH:MFA:TOTP:*:${deviceId}`,
-    `${CACHE_PREFIX}_AUTH:MFA:WEBAUTN:*:${deviceId}:*`,
-    `${CACHE_PREFIX}_AUTH:OPAQUE_STATE:*:${deviceId}:*`,
-    `${CACHE_PREFIX}_SECURITY:SIGN:TICKET:${deviceId}`,
-    `${CACHE_PREFIX}_SECURITY:SIGN:AES_KEY:${deviceId}`,
-    `${CACHE_PREFIX}_SECURITY:CAP_TOKEN:${deviceId}:*`,
-    `${CACHE_PREFIX}_SECURITY:RSA:PUB_KEY:${deviceId}`,
-    `${CACHE_PREFIX}_SECURITY:LOCK:*:${deviceId}`,
+    `${CACHE_PREFIX}_${ServerCacheKey.AUTH_SESSIONS}:*:${deviceId}:*`,
+    `${CACHE_PREFIX}_${ServerCacheKey.AUTH_PERMISSIONS}:*:${deviceId}`,
+    `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_VERIFIED}:*:${deviceId}`,
+    `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_TOTP}:*:${deviceId}`,
+    `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_WEBAUTN}:*:${deviceId}:*`,
+    `${CACHE_PREFIX}_${ServerCacheKey.AUTH_OPAQUE_STATE}:*:${deviceId}:*`,
+    `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_SIGN_TICKET}:${deviceId}`,
+    `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_SIGN_AES_KEY}:${deviceId}`,
+    `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_CAP_TOKEN}:${deviceId}:*`,
+    `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_RSA_PUB_KEY}:${deviceId}`,
+    `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_LOCK}:*:${deviceId}`,
     // 敏感操作二次验证授权键（SecuritySensitiveService，裸 Redis 键，TTL 15 分钟）
-    `sensitive_op:*:${deviceId}:*`,
-    `APP:MURLOCK:CAP:${deviceId}`,
-    `APP:MURLOCK:DEVICE:IP_CHANGE:${deviceId}`,
-    `APP:MURLOCK:LOCK_GUARD:*:${deviceId}`,
-    `APP:MURLOCK:SIGN:${deviceId}`,
-    `APP:MURLOCK:RISK:FAILED_LOGIN:${deviceId}:*`,
-    `APP:MURLOCK:RISK:DEVICE:${deviceId}`,
-    `APP:MURLOCK:RISK:USER_DEVICE:*:${deviceId}`,
+    `${SENSITIVE_OP_KEY_PREFIX}:*:${deviceId}:*`,
+    `${ServerCacheKey.APP_MURLOCK}:CAP:${deviceId}`,
+    `${ServerCacheKey.APP_MURLOCK}:DEVICE:IP_CHANGE:${deviceId}`,
+    `${ServerCacheKey.APP_MURLOCK}:LOCK_GUARD:*:${deviceId}`,
+    `${ServerCacheKey.APP_MURLOCK}:SIGN:${deviceId}`,
+    `${ServerCacheKey.APP_MURLOCK}:RISK:FAILED_LOGIN:${deviceId}:*`,
+    `${ServerCacheKey.APP_MURLOCK}:RISK:DEVICE:${deviceId}`,
+    `${ServerCacheKey.APP_MURLOCK}:RISK:USER_DEVICE:*:${deviceId}`,
   ]
 }
 

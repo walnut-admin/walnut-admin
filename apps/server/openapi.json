@@ -1498,7 +1498,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/AppMonitorUserDTO"
+                          "$ref": "#/components/schemas/AppMonitorUserDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -5715,7 +5715,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDeletedDTOSafe"
+                          "$ref": "#/components/schemas/SysDeletedDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -5833,7 +5833,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDeletedDTOSafe"
+                          "$ref": "#/components/schemas/SysDeletedDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -8020,7 +8020,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/AppSettingDTOSafe"
+                          "$ref": "#/components/schemas/AppSettingDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -8138,7 +8138,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/AppSettingDTOSafe"
+                          "$ref": "#/components/schemas/AppSettingDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -8264,7 +8264,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/AppSettingDTOSafe"
+                          "$ref": "#/components/schemas/AppSettingDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -9675,7 +9675,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDeviceDTOSafe"
+                          "$ref": "#/components/schemas/SysDeviceDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -9911,7 +9911,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLangDTO"
+                          "$ref": "#/components/schemas/SysLangDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -10029,7 +10029,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLangDTO"
+                          "$ref": "#/components/schemas/SysLangDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -10155,7 +10155,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLangDTO"
+                          "$ref": "#/components/schemas/SysLangDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -10650,7 +10650,10 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLocaleDTO"
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          }
                         },
                         "code": {
                           "type": "number",
@@ -10768,7 +10771,20 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLocaleDTO"
+                          "type": "object",
+                          "required": [
+                            "key"
+                          ],
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "description": "locale message key"
+                            }
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "nullable": true
+                          }
                         },
                         "code": {
                           "type": "number",
@@ -10884,7 +10900,10 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLocaleDTO"
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          }
                         },
                         "code": {
                           "type": "number",
@@ -11035,7 +11054,10 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLocaleDTO"
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          }
                         },
                         "code": {
                           "type": "number",
@@ -11153,7 +11175,10 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLocaleDTO"
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SysLocaleDTOResponse"
+                          }
                         },
                         "code": {
                           "type": "number",
@@ -11510,7 +11535,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDictTypeDTOSafe"
+                          "$ref": "#/components/schemas/SysDictTypeDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -11628,7 +11653,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDictTypeDTOSafe"
+                          "$ref": "#/components/schemas/SysDictTypeDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -11754,7 +11779,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDictTypeDTOSafe"
+                          "$ref": "#/components/schemas/SysDictTypeDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -11870,7 +11895,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDictTypeDTOSafe"
+                          "$ref": "#/components/schemas/SysDictTypeDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -12106,7 +12131,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDictDataDTOSafe"
+                          "$ref": "#/components/schemas/SysDictDataDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -12224,7 +12249,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDictDataDTOSafe"
+                          "$ref": "#/components/schemas/SysDictDataDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -12350,7 +12375,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDictDataDTOSafe"
+                          "$ref": "#/components/schemas/SysDictDataDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -12466,7 +12491,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDictDataDTOSafe"
+                          "$ref": "#/components/schemas/SysDictDataDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -12584,7 +12609,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDictDataDTOSafe"
+                          "$ref": "#/components/schemas/SysDictDataDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -12933,7 +12958,7 @@
                         "data": {
                           "type": "array",
                           "items": {
-                            "$ref": "#/components/schemas/SysDeptDTOSafe"
+                            "$ref": "#/components/schemas/SysDeptDTOResponse"
                           }
                         },
                         "code": {
@@ -13169,7 +13194,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDeptDTOSafe"
+                          "$ref": "#/components/schemas/SysDeptDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -13287,7 +13312,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDeptDTOSafe"
+                          "$ref": "#/components/schemas/SysDeptDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -13413,7 +13438,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDeptDTOSafe"
+                          "$ref": "#/components/schemas/SysDeptDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -13529,7 +13554,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysDeptDTOSafe"
+                          "$ref": "#/components/schemas/SysDeptDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -15203,7 +15228,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLogAuthDTO"
+                          "$ref": "#/components/schemas/SysLogAuthDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -15321,7 +15346,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLogAuthDTO"
+                          "$ref": "#/components/schemas/SysLogAuthDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -15793,7 +15818,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysLogOperateDTO"
+                          "$ref": "#/components/schemas/SysLogOperateDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -16137,7 +16162,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysMenuDTOSafe"
+                          "$ref": "#/components/schemas/SysMenuDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -16255,7 +16280,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysMenuDTOSafe"
+                          "$ref": "#/components/schemas/SysMenuDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -16381,7 +16406,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysMenuDTOSafe"
+                          "$ref": "#/components/schemas/SysMenuDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -16510,7 +16535,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysMenuDTOSafe"
+                          "$ref": "#/components/schemas/SysMenuDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -16746,7 +16771,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysRoleDTOSafe"
+                          "$ref": "#/components/schemas/SysRoleDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -16864,7 +16889,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysRoleDTOSafe"
+                          "$ref": "#/components/schemas/SysRoleDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -16990,7 +17015,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysRoleDTOSafe"
+                          "$ref": "#/components/schemas/SysRoleDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -17226,7 +17251,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysUserDTOSafe"
+                          "$ref": "#/components/schemas/SysUserDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -17344,7 +17369,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysUserDTOSafe"
+                          "$ref": "#/components/schemas/SysUserDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -17470,7 +17495,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysUserDTOSafe"
+                          "$ref": "#/components/schemas/SysUserDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -17586,7 +17611,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysUserDTOSafe"
+                          "$ref": "#/components/schemas/SysUserDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -17822,7 +17847,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysUserDTOSafe"
+                          "$ref": "#/components/schemas/SysUserDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -17928,7 +17953,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SysUserDTOSafe"
+                          "$ref": "#/components/schemas/SysUserDTOResponse"
                         },
                         "code": {
                           "type": "number",
@@ -23779,7 +23804,10 @@
             "nullable": true,
             "example": "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "AppMonitorUserDTOListResponse": {
         "type": "object",
@@ -23801,7 +23829,7 @@
           "total"
         ]
       },
-      "AppMonitorUserDTO": {
+      "AppMonitorUserDTOResponse": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -23882,7 +23910,8 @@
           "left",
           "currentRouter",
           "user",
-          "device"
+          "device",
+          "id"
         ]
       },
       "FilterDTO": {
@@ -23953,6 +23982,7 @@
           },
           "priority": {
             "type": "number",
+            "minimum": 0,
             "title": "order priority"
           }
         },
@@ -23967,11 +23997,14 @@
           "page": {
             "type": "number",
             "default": 1,
+            "minimum": 1,
             "title": "page number"
           },
           "pageSize": {
             "type": "number",
             "default": 10,
+            "minimum": 1,
+            "maximum": 9999,
             "title": "page size"
           }
         },
@@ -24158,7 +24191,8 @@
           "component",
           "title",
           "icon",
-          "meta"
+          "meta",
+          "id"
         ]
       },
       "VueRouteMetaDTO": {
@@ -25787,7 +25821,7 @@
           "page"
         ]
       },
-      "SysDeletedDTOSafe": {
+      "SysDeletedDTOResponse": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -25856,6 +25890,7 @@
           "collectionName",
           "deletedAt",
           "user",
+          "id",
           "deletedId",
           "deletedBy",
           "logOperateId"
@@ -25918,7 +25953,10 @@
             "nullable": true,
             "example": "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "SystemDeletedDTOListResponse": {
         "type": "object",
@@ -26063,6 +26101,11 @@
       "AppMonitorCacheDTO": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "stable row id (full redis key, including the WALNUT_CACHE_ prefix)",
+            "description": "not a database primary key — assembled rows use the full redis key as id; `key` is the display key"
+          },
           "key": {
             "type": "string",
             "title": "cache key"
@@ -26096,6 +26139,7 @@
           }
         },
         "required": [
+          "id",
           "key",
           "valueBytes",
           "expire",
@@ -26107,6 +26151,11 @@
       "AppMonitorCacheDTOPartial": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "stable row id (full redis key, including the WALNUT_CACHE_ prefix)",
+            "description": "not a database primary key — assembled rows use the full redis key as id; `key` is the display key"
+          },
           "key": {
             "type": "string",
             "title": "cache key"
@@ -26138,7 +26187,10 @@
             "format": "date-time",
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "AppMonitorCacheDTOListResponse": {
         "type": "object",
@@ -26568,7 +26620,7 @@
             "type": "string",
             "enum": [
               "global",
-              "local"
+              "scope"
             ],
             "title": "functional switch scope"
           },
@@ -26594,7 +26646,7 @@
             "type": "string",
             "enum": [
               "global",
-              "local"
+              "scope"
             ],
             "title": "functional switch scope"
           },
@@ -26621,7 +26673,7 @@
             "type": "string",
             "enum": [
               "global",
-              "local"
+              "scope"
             ],
             "title": "functional switch scope"
           },
@@ -26679,7 +26731,7 @@
           "transition"
         ]
       },
-      "AppSettingDTOSafe": {
+      "AppSettingDTOResponse": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -26730,7 +26782,8 @@
           "settingKey",
           "settingValue",
           "settingType",
-          "remark"
+          "remark",
+          "id"
         ]
       },
       "AppSettingDTOCreateRequest": {
@@ -26846,7 +26899,10 @@
             "type": "string",
             "default": null
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "AppSettingDTOListResponse": {
         "type": "object",
@@ -26942,6 +26998,11 @@
       "AppLoggerDTOPartial": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "stable row id (derived from the log file path)",
+            "description": "not a database primary key — assembled rows use the log file path as id"
+          },
           "fileName": {
             "type": "string",
             "title": "log file name"
@@ -26967,7 +27028,10 @@
             ],
             "title": "log file type"
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "AppLoggerDTOListResponse": {
         "type": "object",
@@ -26992,6 +27056,11 @@
       "AppLoggerDTO": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "stable row id (derived from the log file path)",
+            "description": "not a database primary key — assembled rows use the log file path as id"
+          },
           "fileName": {
             "type": "string",
             "title": "log file name"
@@ -27019,6 +27088,7 @@
           }
         },
         "required": [
+          "id",
           "fileName",
           "filePath",
           "fileSize",
@@ -27330,6 +27400,7 @@
           "deptId",
           "roles_count",
           "roles_list",
+          "id",
           "roles",
           "currentRole"
         ]
@@ -27362,7 +27433,154 @@
         },
         "required": [
           "userName",
-          "nickName"
+          "nickName",
+          "id"
+        ]
+      },
+      "SysDeviceDTOResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "title": "default createdAt",
+            "description": "If you change the field name of createdAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "title": "default updatedAt",
+            "description": "If you change the field name of updatedAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying"
+          },
+          "deviceName": {
+            "type": "string",
+            "title": "device name, normally cannot change"
+          },
+          "deviceId": {
+            "type": "string",
+            "title": "device id, also maybe known as fingerprint for client"
+          },
+          "deviceInfo": {
+            "title": "device user agent information",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SharedUserAgentDTOPartial"
+              }
+            ]
+          },
+          "hardwareInfo": {
+            "title": "hardware information",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SharedHardwareDTOPartial"
+              }
+            ]
+          },
+          "locationInfo": {
+            "title": "location information",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SharedLocationDTOPartial"
+              }
+            ]
+          },
+          "locationHistory": {
+            "maxItems": 5,
+            "title": "IP location history, synced with ipHistory",
+            "description": "Stores up to 5 recent IP-location pairs",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharedIpLocationHistoryDTO"
+            }
+          },
+          "sr": {
+            "title": "screen resolution",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SharedHeightWidthDTO"
+              }
+            ]
+          },
+          "vp": {
+            "title": "view port",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SharedHeightWidthDTO"
+              }
+            ]
+          },
+          "ip": {
+            "type": "string",
+            "title": "ip address"
+          },
+          "ipHistory": {
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "ip address, with history support",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "active": {
+            "type": "boolean",
+            "default": false,
+            "title": "device active status"
+          },
+          "locked": {
+            "type": "boolean",
+            "default": false,
+            "title": "device lock status"
+          },
+          "banned": {
+            "type": "boolean",
+            "default": false,
+            "title": "device ban status"
+          },
+          "private": {
+            "type": "boolean",
+            "default": false,
+            "title": "device private/incognito"
+          },
+          "geoLocation": {
+            "title": "geo location, longitude and latitude",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SharedGeoPointDTOPartial"
+              }
+            ]
+          },
+          "riskScore": {
+            "type": "number",
+            "title": "device risk score"
+          },
+          "id": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string",
+            "title": "location"
+          }
+        },
+        "required": [
+          "deviceName",
+          "deviceId",
+          "deviceInfo",
+          "hardwareInfo",
+          "locationInfo",
+          "locationHistory",
+          "sr",
+          "vp",
+          "ip",
+          "ipHistory",
+          "active",
+          "locked",
+          "banned",
+          "private",
+          "geoLocation",
+          "riskScore",
+          "id",
+          "location"
         ]
       },
       "SysDeviceDTOSafePartialPickIdActiveBannedLockedDeviceIdRiskScoreDeviceNameSrHardwareInfoDeviceInfoLocationInfo": {
@@ -27430,7 +27648,10 @@
           "id": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "SysDeviceDTOListResponse": {
         "type": "object",
@@ -27523,7 +27744,7 @@
           "page"
         ]
       },
-      "SysLangDTO": {
+      "SysLangDTOResponse": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -27540,7 +27761,11 @@
           },
           "lang": {
             "type": "string",
-            "title": "language short"
+            "title": "language short",
+            "enum": [
+              "zh_CN",
+              "en_US"
+            ]
           },
           "description": {
             "type": "string",
@@ -27582,7 +27807,8 @@
           "order",
           "status",
           "localesTotalCount",
-          "localesFinishedCount"
+          "localesFinishedCount",
+          "id"
         ]
       },
       "SysLangDTOCreateRequest": {
@@ -27590,7 +27816,11 @@
         "properties": {
           "lang": {
             "type": "string",
-            "title": "language short"
+            "title": "language short",
+            "enum": [
+              "zh_CN",
+              "en_US"
+            ]
           },
           "description": {
             "type": "string",
@@ -27620,7 +27850,11 @@
         "properties": {
           "lang": {
             "type": "string",
-            "title": "language short"
+            "title": "language short",
+            "enum": [
+              "zh_CN",
+              "en_US"
+            ]
           },
           "description": {
             "type": "string",
@@ -27656,7 +27890,11 @@
           },
           "lang": {
             "type": "string",
-            "title": "language short"
+            "title": "language short",
+            "enum": [
+              "zh_CN",
+              "en_US"
+            ]
           },
           "description": {
             "type": "string",
@@ -27691,7 +27929,10 @@
             "title": "translate process",
             "description": "percentage (0-100); null when the lang has zero locales (NaN → null)"
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "SysLangDTOListResponse": {
         "type": "object",
@@ -27795,7 +28036,11 @@
           },
           "lang": {
             "type": "string",
-            "title": "language short"
+            "title": "language short",
+            "enum": [
+              "zh_CN",
+              "en_US"
+            ]
           },
           "description": {
             "type": "string",
@@ -27808,7 +28053,7 @@
           "description"
         ]
       },
-      "SysLocaleDTO": {
+      "SysLocaleDTOResponse": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -27829,7 +28074,10 @@
           },
           "value": {
             "type": "string",
-            "title": "i18n value"
+            "title": "i18n value",
+            "nullable": true,
+            "default": null,
+            "description": "translation for this lang; null means not translated yet (sys_locale.value nullable)"
           },
           "id": {
             "type": "string",
@@ -27842,21 +28090,26 @@
           "groupKey": {
             "type": "string",
             "title": "group key",
-            "description": "grouped i18n key (Mongo $group._id); NOT the row primary key"
+            "description": "grouped i18n key (Mongo $group._id); NOT the row primary key — always null on single-row responses (list-only field)",
+            "nullable": true,
+            "default": null
           },
           "process": {
             "type": "number",
             "title": "translate process",
-            "description": "fraction (0-1) of finished translations for the key (admin displays × 100)"
+            "description": "fraction (0-1) of finished translations for the key — always null on single-row responses (list-only aggregate column)",
+            "nullable": true,
+            "default": null
           }
         },
         "required": [
           "key",
           "value",
+          "id",
           "langId"
         ]
       },
-      "SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial": {
+      "SysLocaleDTOListRow": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -27885,7 +28138,10 @@
             "title": "translate process",
             "description": "fraction (0-1) of finished translations for the key (admin displays × 100)"
           }
-        }
+        },
+        "required": [
+          "groupKey"
+        ]
       },
       "SysLocaleDTOListResponse": {
         "type": "object",
@@ -27894,7 +28150,7 @@
             "title": "list response data",
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial"
+              "$ref": "#/components/schemas/SysLocaleDTOListRow"
             }
           },
           "total": {
@@ -28043,7 +28299,7 @@
           "dictData"
         ]
       },
-      "SysDictTypeDTOSafe": {
+      "SysDictTypeDTOResponse": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -28095,7 +28351,8 @@
           "name",
           "type",
           "status",
-          "description"
+          "description",
+          "id"
         ]
       },
       "SysDictTypeDTOCreateRequest": {
@@ -28192,7 +28449,10 @@
             "type": "string",
             "default": null
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "SysDictTypeDTOListResponse": {
         "type": "object",
@@ -28285,7 +28545,7 @@
           "page"
         ]
       },
-      "SysDictDataDTOSafe": {
+      "SysDictDataDTOResponse": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -28351,6 +28611,7 @@
           "status",
           "tagType",
           "description",
+          "id",
           "typeId"
         ]
       },
@@ -28508,7 +28769,10 @@
             "type": "string",
             "example": "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "SysDictDataDTOListResponse": {
         "type": "object",
@@ -28606,6 +28870,7 @@
         "properties": {
           "deptCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "dept code",
             "description": "unique business key"
           },
@@ -28622,6 +28887,7 @@
           "phone": {
             "type": "string",
             "default": null,
+            "maxLength": 32,
             "title": "contact phone",
             "nullable": true
           },
@@ -28666,10 +28932,11 @@
           "phone",
           "email",
           "sortOrder",
-          "status"
+          "status",
+          "id"
         ]
       },
-      "SysDeptDTOSafe": {
+      "SysDeptDTOResponse": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -28694,6 +28961,7 @@
           },
           "deptCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "dept code",
             "description": "unique business key"
           },
@@ -28710,6 +28978,7 @@
           "phone": {
             "type": "string",
             "default": null,
+            "maxLength": 32,
             "title": "contact phone",
             "nullable": true
           },
@@ -28749,7 +29018,8 @@
           "phone",
           "email",
           "sortOrder",
-          "status"
+          "status",
+          "id"
         ]
       },
       "SysDeptDTOCreateRequest": {
@@ -28757,6 +29027,7 @@
         "properties": {
           "deptCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "dept code",
             "description": "unique business key"
           },
@@ -28792,6 +29063,7 @@
           "phone": {
             "type": "string",
             "default": null,
+            "maxLength": 32,
             "title": "contact phone",
             "nullable": true
           },
@@ -28819,6 +29091,7 @@
         "properties": {
           "deptCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "dept code",
             "description": "unique business key"
           },
@@ -28854,6 +29127,7 @@
           "phone": {
             "type": "string",
             "default": null,
+            "maxLength": 32,
             "title": "contact phone",
             "nullable": true
           },
@@ -28901,6 +29175,7 @@
           },
           "deptCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "dept code",
             "description": "unique business key"
           },
@@ -28917,6 +29192,7 @@
           "phone": {
             "type": "string",
             "default": null,
+            "maxLength": 32,
             "title": "contact phone",
             "nullable": true
           },
@@ -28947,7 +29223,10 @@
             "type": "string",
             "default": null
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "SysDeptDTOListResponse": {
         "type": "object",
@@ -29057,6 +29336,7 @@
           },
           "postCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "post code",
             "description": "unique business key"
           },
@@ -29105,6 +29385,7 @@
         "properties": {
           "postCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "post code",
             "description": "unique business key"
           },
@@ -29147,6 +29428,7 @@
         "properties": {
           "postCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "post code",
             "description": "unique business key"
           },
@@ -29201,6 +29483,7 @@
           },
           "postCode": {
             "type": "string",
+            "maxLength": 64,
             "title": "post code",
             "description": "unique business key"
           },
@@ -29345,6 +29628,7 @@
           },
           "employeeNo": {
             "type": "string",
+            "maxLength": 64,
             "title": "employee no",
             "description": "unique business key, the payroll number"
           },
@@ -29433,6 +29717,7 @@
           },
           "employeeNo": {
             "type": "string",
+            "maxLength": 64,
             "title": "employee no",
             "description": "unique business key, the payroll number"
           },
@@ -29495,6 +29780,7 @@
         "properties": {
           "employeeNo": {
             "type": "string",
+            "maxLength": 64,
             "title": "employee no",
             "description": "unique business key, the payroll number"
           },
@@ -29545,6 +29831,7 @@
         "properties": {
           "employeeNo": {
             "type": "string",
+            "maxLength": 64,
             "title": "employee no",
             "description": "unique business key, the payroll number"
           },
@@ -29607,6 +29894,7 @@
           },
           "employeeNo": {
             "type": "string",
+            "maxLength": 64,
             "title": "employee no",
             "description": "unique business key, the payroll number"
           },
@@ -29746,7 +30034,7 @@
           "page"
         ]
       },
-      "SysLogAuthDTO": {
+      "SysLogAuthDTOResponse": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -29847,6 +30135,7 @@
           "msg",
           "type",
           "deviceId",
+          "id",
           "userId"
         ]
       },
@@ -29939,7 +30228,10 @@
             "default": null,
             "example": "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "SysLogAuthDTOListResponse": {
         "type": "object",
@@ -30174,6 +30466,7 @@
           "private",
           "geoLocation",
           "riskScore",
+          "id",
           "location"
         ]
       },
@@ -30196,7 +30489,7 @@
           "snapshotAfter"
         ]
       },
-      "SysLogOperateDTO": {
+      "SysLogOperateDTOResponse": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -30313,16 +30606,6 @@
             "type": "string",
             "title": "operatedAt, also known as createdAt"
           },
-          "snapshotBefore": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "snapshot before, mask sensitive object"
-          },
-          "snapshotAfter": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "snapshot after, mask sensitive object"
-          },
           "id": {
             "type": "string",
             "default": null
@@ -30352,8 +30635,7 @@
           "ip",
           "invokingMethod",
           "success",
-          "snapshotBefore",
-          "snapshotAfter",
+          "id",
           "userId"
         ]
       },
@@ -30483,7 +30765,10 @@
             "default": null,
             "example": "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "SysLogOperateDTOListResponse": {
         "type": "object",
@@ -30623,6 +30908,94 @@
           "fullTree",
           "treeWithoutTypeElement",
           "menuActiveNamesOptions"
+        ]
+      },
+      "SysMenuDTOResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "title": "default createdAt",
+            "description": "If you change the field name of createdAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "title": "default updatedAt",
+            "description": "If you change the field name of updatedAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "catalog",
+              "menu",
+              "element"
+            ],
+            "default": "catalog",
+            "title": "basic menu type, mostly used in front end",
+            "description": "catalog => like folder, can only have child nodes. menu => refer to route. element => front end element permission",
+            "example": "catalog"
+          },
+          "path": {
+            "type": "string",
+            "default": null,
+            "title": "route path",
+            "description": "used for vue router path"
+          },
+          "name": {
+            "type": "string",
+            "default": null,
+            "title": "route name",
+            "description": "used for vue router name, should be unique, also used for keep-alive flags"
+          },
+          "component": {
+            "type": "string",
+            "default": null,
+            "title": "route component file path",
+            "description": "used for vue router to find target file path"
+          },
+          "title": {
+            "type": "string",
+            "default": null,
+            "title": "route title",
+            "description": "used for route page title, mostly is i18n format"
+          },
+          "icon": {
+            "type": "string",
+            "default": null,
+            "title": "route icon",
+            "description": "used for route icon, shown in menus and tabs"
+          },
+          "meta": {
+            "title": "menu meta data, lots of fields",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SysMenuMetaDTOBasePartial"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "default": null
+          },
+          "pid": {
+            "type": "string",
+            "default": null,
+            "nullable": true,
+            "example": "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
+          }
+        },
+        "required": [
+          "type",
+          "path",
+          "name",
+          "component",
+          "title",
+          "icon",
+          "meta",
+          "id",
+          "pid"
         ]
       },
       "SysMenuDTOCreateRequest": {
@@ -30825,7 +31198,10 @@
             "nullable": true,
             "example": "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "SysMenuDTOListResponse": {
         "type": "object",
@@ -30916,6 +31292,109 @@
           "filters",
           "sort",
           "page"
+        ]
+      },
+      "SysRoleDTOResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "title": "default createdAt",
+            "description": "If you change the field name of createdAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "title": "default updatedAt",
+            "description": "If you change the field name of updatedAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying"
+          },
+          "roleName": {
+            "type": "string",
+            "default": null,
+            "title": "role name",
+            "description": "unique string"
+          },
+          "description": {
+            "type": "string",
+            "default": null,
+            "title": "role description",
+            "description": "short describe"
+          },
+          "order": {
+            "type": "number",
+            "default": null,
+            "title": "role order",
+            "description": "should be int"
+          },
+          "status": {
+            "type": "boolean",
+            "default": true,
+            "title": "role status",
+            "description": "false => users wont retrieve current role menus(permissions)"
+          },
+          "dataScope": {
+            "type": "number",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "default": 1,
+            "title": "role data scope",
+            "description": "1=ALL 2=CUSTOM(dept list via sys_role_dept) 3=DEPT 4=DEPT_AND_CHILD 5=SELF 6=DEPT_OR_SELF"
+          },
+          "usersCount": {
+            "type": "number",
+            "title": "current role's user count"
+          },
+          "menusList": {
+            "title": "populated menus list",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SysMenuDTOSafe"
+            }
+          },
+          "id": {
+            "type": "string",
+            "default": null
+          },
+          "menus": {
+            "default": [],
+            "example": [
+              "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deptIds": {
+            "default": [],
+            "maxItems": 200,
+            "example": [
+              "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "roleName",
+          "description",
+          "order",
+          "status",
+          "dataScope",
+          "usersCount",
+          "menusList",
+          "id",
+          "menus",
+          "deptIds"
         ]
       },
       "SysRoleDTOCreateRequest": {
@@ -31120,7 +31599,10 @@
             "type": "string",
             "default": null
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "SysRoleDTOListResponse": {
         "type": "object",
@@ -31211,6 +31693,146 @@
           "filters",
           "sort",
           "page"
+        ]
+      },
+      "SysUserDTOResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "title": "default createdAt",
+            "description": "If you change the field name of createdAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "title": "default updatedAt",
+            "description": "If you change the field name of updatedAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying"
+          },
+          "userName": {
+            "type": "string",
+            "default": null,
+            "title": "user name",
+            "description": "should be unique, used for normal password sign in"
+          },
+          "nickName": {
+            "type": "string",
+            "default": null,
+            "title": "user nick name",
+            "description": "feel free to change",
+            "nullable": true
+          },
+          "age": {
+            "type": "number",
+            "default": null,
+            "title": "age",
+            "description": "should be int and positive"
+          },
+          "gender": {
+            "type": "number",
+            "enum": [
+              0,
+              1,
+              2,
+              9
+            ],
+            "default": 9,
+            "title": "gender",
+            "description": "follow GB standard, go internet it",
+            "example": 9
+          },
+          "avatar": {
+            "type": "string",
+            "default": null,
+            "title": "avatar",
+            "description": "maybe a transform in the future"
+          },
+          "description": {
+            "type": "string",
+            "default": null,
+            "title": "description",
+            "description": "feel free to change"
+          },
+          "status": {
+            "type": "boolean",
+            "default": true,
+            "title": "user status",
+            "description": "false => user cannot sign in anymore, also should ban tokens as well"
+          },
+          "roleMode": {
+            "type": "string",
+            "enum": [
+              "switchable",
+              "combinable"
+            ],
+            "default": "switchable",
+            "title": "role mode",
+            "description": "switch => user can switch role freely; combine => user's role is combined by system, along with the permission, user would access all permission in the roles he has",
+            "example": "switchable"
+          },
+          "mfaSetup": {
+            "type": "boolean",
+            "default": false,
+            "title": "MFA setup",
+            "description": "true => user has setup MFA"
+          },
+          "deptId": {
+            "type": "string",
+            "default": null,
+            "title": "dept id",
+            "description": "owning dept for department-scoped data permissions; null => no dept",
+            "nullable": true,
+            "example": "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
+          },
+          "roles_count": {
+            "type": "number",
+            "title": "virtual roles count"
+          },
+          "roles_list": {
+            "title": "virtual roles list",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SysRoleDTOSafe"
+            }
+          },
+          "id": {
+            "type": "string",
+            "default": null
+          },
+          "roles": {
+            "default": [],
+            "example": [
+              "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "currentRole": {
+            "type": "string",
+            "nullable": true,
+            "default": null,
+            "example": "0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c"
+          }
+        },
+        "required": [
+          "userName",
+          "nickName",
+          "age",
+          "gender",
+          "avatar",
+          "description",
+          "status",
+          "roleMode",
+          "mfaSetup",
+          "deptId",
+          "roles_count",
+          "roles_list",
+          "id",
+          "roles",
+          "currentRole"
         ]
       },
       "SysUserDTOCreateRequest": {
@@ -31330,7 +31952,10 @@
             "type": "string",
             "default": null
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
       },
       "SysUserDTOListResponse": {
         "type": "object",
@@ -31604,6 +32229,8 @@
           "lockPwdHash": {
             "type": "string",
             "default": null,
+            "minLength": 6,
+            "maxLength": 64,
             "title": "lock password hash"
           }
         }
@@ -32012,6 +32639,8 @@
           "lockPwdHash": {
             "type": "string",
             "default": null,
+            "minLength": 6,
+            "maxLength": 64,
             "title": "lock password hash"
           },
           "lockMode": {
@@ -32130,6 +32759,8 @@
           },
           "code": {
             "type": "string",
+            "minLength": 6,
+            "maxLength": 6,
             "title": "code"
           },
           "tempTotpId": {
@@ -32153,6 +32784,8 @@
           },
           "code": {
             "type": "string",
+            "minLength": 6,
+            "maxLength": 20,
             "title": "code"
           }
         },

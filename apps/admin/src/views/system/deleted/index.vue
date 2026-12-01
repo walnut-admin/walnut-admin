@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { SystemDeleted, SystemLogOperate } from '@walnut/api-types'
+import { SystemPermissions } from '@walnut/contract'
 import { computed, ref } from 'vue'
 import { deletedAPI, recoverAPI } from '@/api/system/deleted'
 import { logOperateAPI } from '@/api/system/log'
@@ -16,8 +17,6 @@ defineOptions({
 
 // locale unique key
 const localeKey = 'deleted'
-// auth key
-const authKey = 'deleted'
 // B9 起 sys_deleted 迁 PG：主键响应契约 `_id` → `id`（uuid）
 const keyField = 'id'
 
@@ -77,9 +76,9 @@ const [register, { onReadAndOpenUpdateForm, onDeleteManyConfirm, onApiList, onGe
       ],
 
       auths: {
-        list: `system:${authKey}:list`,
-        read: `system:${authKey}:read`,
-        deleteMany: `system:${authKey}:deleteMany`,
+        list: SystemPermissions.DELETED.LIST,
+        read: SystemPermissions.DELETED.READ,
+        deleteMany: SystemPermissions.DELETED.DELETE_MANY,
       },
 
       queryFormProps: {
@@ -236,7 +235,7 @@ const [register, { onReadAndOpenUpdateForm, onDeleteManyConfirm, onApiList, onGe
                 textProp: () => t('table.deleted.recover'),
                 type: 'warning',
                 size: 'small',
-                auth: `system:${authKey}:recover`,
+                auth: SystemPermissions.DELETED.RECOVER,
               },
               iconProps: {
                 icon: 'mdi:backup-restore',

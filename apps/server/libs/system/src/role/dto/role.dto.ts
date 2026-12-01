@@ -13,7 +13,13 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import {
+  RealOmitType,
+  RealPartialType,
+  RealPickType,
+  ResponseRowPartialType,
+} from '@walnut-server/utils/dto'
+import { ROLE_DEPT_IDS_MAX_SIZE } from '@walnut/contract'
 import { Expose } from 'class-transformer'
 import { SysMenuDTOSafe } from '../../menu/dto/menu.dto'
 
@@ -138,15 +144,19 @@ export class SysRoleDTO extends SysRoleDTOBase {
   // 只拦脏数据/误传，不做业务限制。超限走全局 ValidationPipe 的既有 40099 通道
   // （class-validator 默认消息，仓库校验消息本来就不走 i18n），http 元数据补
   // maxItems 供 openapi 消费（与 demo.dto 的 maxItems/maxSize 同款口径）。
+  // C6：上限值取 `@walnut/contract` 的 ROLE_DEPT_IDS_MAX_SIZE（单处真源）。
   @Expose()
   @ApiProperty({
     type: String,
     isArray: true,
     default: [],
-    maxItems: 200,
+    maxItems: ROLE_DEPT_IDS_MAX_SIZE,
     example: ['0e5a2b4c-9d8e-4f3a-b2c1-6d5e4f3a2b1c'],
   })
-  @WalnutAdminDecoratorValidatorUuid(undefined, true, { unique: true, maxSize: 200 })
+  @WalnutAdminDecoratorValidatorUuid(undefined, true, {
+    unique: true,
+    maxSize: ROLE_DEPT_IDS_MAX_SIZE,
+  })
   declare deptIds: string[]
 }
 
@@ -156,6 +166,25 @@ export class SysRoleDTOSafe extends SysRoleDTO {
     super()
     Object.assign(this, partial)
   }
+}
+
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * Safe 同时是请求派生基座（list 过滤 / create / update），那里 id 必须可选 ——
+ * 响应子类只在**响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；
+ * `id` 的 `@Expose` 从 `SysRoleDTO` 继承，运行时序列化零变化，这里只覆盖 swagger
+ * 的 `required`。
+ */
+export class SysRoleDTOResponse extends SysRoleDTOSafe {
+  constructor(partial?: Partial<SysRoleDTOResponse>) {
+    super()
+    Object.assign(this, partial)
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
 }
 
 export class SysRoleDTOSafeWithoutMenus extends RealOmitType(SysRoleDTOSafe, [
@@ -179,7 +208,8 @@ export class SysRoleDTOListRequest extends CreateWalnutAdminRequestListDTO(
 ) {}
 
 export class SysRoleDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPartialType(SysRoleDTOSafeWithoutMenus),
+  // 响应行：Partial + 主键 id 必填（响应侧事实）
+  ResponseRowPartialType(SysRoleDTOSafeWithoutMenus, ['id']),
 ) {}
 
 // create
@@ -191,10 +221,10 @@ export class SysRoleDTOCreateRequest extends IntersectionType(
   // CUSTOM 部门清单可省略（缺省 = 空清单 → 默认拒绝）；在 create 时直接落 junction
   RealPartialType(RealPickType(SysRoleDTOSafe, ['deptIds'] as const)),
 ) {}
-export class SysRoleDTOCreateResponse extends SysRoleDTOSafe {}
+export class SysRoleDTOCreateResponse extends SysRoleDTOResponse {}
 
 // read
-export class SysRoleDTOReadResponse extends SysRoleDTOSafe {}
+export class SysRoleDTOReadResponse extends SysRoleDTOResponse {}
 
 // update —— 全字段可选 + 真 PATCH 语义（preserveAbsent，2026-11 F2）：
 // 未提供的键保持 undefined（menus/dataScope/deptIds 未给 = junction / 列不动）；
@@ -211,7 +241,7 @@ export class SysRoleDTOUpdateRequest extends RealPartialType(
   ] as const),
   { preserveAbsent: true },
 ) {}
-export class SysRoleDTOUpdateResponse extends SysRoleDTOSafe {}
+export class SysRoleDTOUpdateResponse extends SysRoleDTOResponse {}
 
 // delete
-export class SysRoleDTODeleteResponse extends SysRoleDTOSafe {}
+export class SysRoleDTODeleteResponse extends SysRoleDTOResponse {}

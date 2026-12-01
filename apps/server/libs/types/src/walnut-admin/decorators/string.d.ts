@@ -7,6 +7,13 @@ declare global {
     lower?: boolean
     minLen?: number
     maxLen?: number
+    /**
+     * 正则约束：运行时走 class-validator 的 `Matches`，OpenAPI 侧由 field 装饰器
+     * 自动同步为 schema 的 `pattern`（C6 结构修复）。显式 `swaggerOptions.pattern`
+     * 优先。RegExp 的 flags（如 `i`）在**运行时保留**；schema 的 pattern 只能是
+     * 字符串，文档侧取 `source`（有意不带 flags）。
+     */
+    pattern?: string | RegExp
     url?: boolean
     phoneNumber?: boolean
     email?: boolean

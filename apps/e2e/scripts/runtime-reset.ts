@@ -13,6 +13,7 @@
  */
 import type { Client } from 'pg'
 import { createClient } from 'redis'
+import { ServerCacheKey } from '../lib/server-consts.ts'
 import {
   assertE2eRedisPort,
   E2E_PG_APP_PASS,
@@ -55,7 +56,10 @@ export async function clearAppSettingCache(): Promise<void> {
   redis.on('error', () => {})
   try {
     await redis.connect()
-    await redis.del(['WALNUT_CACHE_APP:SETTING', 'APP:SETTING'])
+    await redis.del([
+      `${ServerCacheKey.PREFIX}_${ServerCacheKey.APP_SETTING}`,
+      ServerCacheKey.APP_SETTING,
+    ])
   } finally {
     await redis.quit().catch(() => {})
   }

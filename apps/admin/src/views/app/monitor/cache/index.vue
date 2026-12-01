@@ -1,5 +1,6 @@
 <script lang="tsx" setup>
 import type { AppMonitorCache } from '@walnut/api-types'
+import { AppPermissions, DictTypeNameConst, WalnutAdminConstAppCacheType } from '@walnut/contract'
 import { monitorCacheAPI } from '@/api/app/monitor/cache'
 import { useCRUD } from '@/components/Advanced/CRUD'
 // TODO 111
@@ -16,8 +17,18 @@ defineOptions({
 
 // locale unique key
 const localeKey = 'appCache'
-const authKey = 'cache'
 const keyField = 'key'
+
+/**
+ * 单条删除在 UI 侧禁用的缓存分类 —— 与 server `cache.service.clear()` 的保护集同口径：
+ * `built-in` / `auth` / `system` 属于运行时状态（换掉会踢人 / 丢权限），
+ * `controller` / `shared` 是读穿缓存，可安全回收。
+ */
+const UNDELETABLE_CACHE_TYPES: readonly string[] = [
+  WalnutAdminConstAppCacheType.BUILT_IN,
+  WalnutAdminConstAppCacheType.AUTH,
+  WalnutAdminConstAppCacheType.SYSTEM,
+]
 
 const { t } = useAppI18n()
 
@@ -42,6 +53,8 @@ const [register, { onReadAndOpenUpdateForm, onDeleteConfirm, onApiList }] =
           textProp: () => t('app.cache.clear'),
           type: 'error',
           icon: 'ant-design:delete-outlined',
+          // 清空端点要 AppPermissions.MONITOR.CACHE.CLEAR（cache.controller.ts），补门禁防 40105
+          auth: AppPermissions.MONITOR.CACHE.CLEAR,
           onClick: async () => {
             const { confirmed } = await useAppConfirm(t('app.cache.clear.confirm'))
 
@@ -55,9 +68,9 @@ const [register, { onReadAndOpenUpdateForm, onDeleteConfirm, onApiList }] =
       ],
 
       auths: {
-        list: `app:monitor:${authKey}:list`,
-        read: `app:monitor:${authKey}:read`,
-        delete: `app:monitor:${authKey}:delete`,
+        list: AppPermissions.MONITOR.CACHE.LIST,
+        read: AppPermissions.MONITOR.CACHE.READ,
+        delete: AppPermissions.MONITOR.CACHE.DELETE,
       },
 
       queryFormProps: {
@@ -115,7 +128,7 @@ const [register, { onReadAndOpenUpdateForm, onDeleteConfirm, onApiList }] =
           key: 'type',
           width: 250,
           extendType: 'dict',
-          dictType: 'app_cache_type',
+          dictType: DictTypeNameConst.APP_CACHE_TYPE,
           filter: true,
           useDictNameAsTitle: true,
         },
@@ -171,12 +184,7 @@ const [register, { onReadAndOpenUpdateForm, onDeleteConfirm, onApiList }] =
             {
               _builtInType: 'delete',
               _disabled(rowData) {
-                return [
-                  'built-in',
-                  'auth-permissions',
-                  'verify-code',
-                  'sys-device-id-list',
-                ].includes(rowData.type!)
+                return UNDELETABLE_CACHE_TYPES.includes(rowData.type!)
               },
               async onPresetClick(rowData) {
                 await onDeleteConfirm(rowData[keyField]!)

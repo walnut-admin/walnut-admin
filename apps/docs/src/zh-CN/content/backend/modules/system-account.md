@@ -196,8 +196,9 @@ sys_user_device 1 ── 1 当前用户的锁屏状态  (locked 列；与 sys_de
 所有端点都在 `/system/user/identity` 下，按 token 的 `userId` 自维度操作，其余端点
 **没有** `@HasPermission`。敏感操作守卫（`account_critical`）挂在三处（P2-25，
 2026-10-29）：`PUT status/:type/:purpose`（`email_status_toggle`）与
-`PUT update/:type/:purpose` / `DELETE unbind/:type/:purpose`（`identity_manage`，
-支持 email/sms 两种安全身份验证）。
+`PUT update/:type/:purpose` / `DELETE unbind/:type/:purpose`（`identity_manage`）。
+验证方式：前两者支持 email + sms（`identity_manage` 可验证邮箱或手机），C10-1 起
+另对已绑定启用中 TOTP 的用户下发 mfa（与 sms/email 并存，见 3.3 的 40119 描述符）。
 
 | 步骤             | 端点                             | 行为                                                                                                                                                                                                                                       |
 | ---------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -232,6 +233,11 @@ sys_user_device 1 ── 1 当前用户的锁屏状态  (locked 列；与 sys_de
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /security/sensitive/check?level=&type=` | 有授权 → `{ needsVerification: false, remainingSeconds }`；无授权 → 按 `SECURITY_LEVEL_STRATEGIES[level].supportedMethods` 求 `availableMethods`（security purpose 的已验证手机/邮箱对应的 `sms` / `email`）；完全无可用方式 → **40000** `noVerifyMethodAvailable`（不是 40119）                                                            |
 | `POST /security/sensitive/verify`            | body `{ level, operationType, method, credential }`（四项全必填 —— `operationType` 缺省被 controller 拦成 40099，取值来自 40119 的 `meta`）；method 必须在 `availableMethods` 内，credential 走 OTP 校验；成功后写 `sensitive_op:<userId>:<deviceId>:<level>`，TTL **900 秒**，值为 `{ operationType, verifyMethod, grantedAt, expiresAt }` |
+
+策略对象里的 `minStrength` 是**策略意图声明，不由代码执行**：用户实际可选的方式由
+`supportedMethods` 决定。`account_critical` 允许 email（`LOW`）通过是有意的产品现实
+（email 已验证过本人身份）；强执强度闸会阻断未绑手机 / TOTP 的用户，属未来安全增强，
+不是现状（D12）。
 
 授权的生命周期与覆盖面：
 

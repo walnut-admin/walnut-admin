@@ -9,14 +9,19 @@ import {
 
 import { WalnutAdminDecoratorFieldObject } from '@walnut-server/decorators/field/object.decorator'
 
-import { WALNUT_LIST_PAGE_SIZE_MAX } from '@walnut-server/utils/list-page'
-import { FilterOpValues, SortOrderValues } from '@walnut/contract'
+import {
+  DEFAULT_PAGE,
+  DEFAULT_PAGE_SIZE,
+  FilterOpValues,
+  MAX_PAGE_SIZE,
+  SortOrderValues,
+} from '@walnut/contract'
 import { ClassConstructor, plainToInstance } from 'class-transformer'
 
 // request list page dto
 class WalnutAdminRequestListPageDTO {
   @WalnutAdminDecoratorFieldNumber({
-    default: 1,
+    default: DEFAULT_PAGE,
     swaggerOptions: {
       title: 'page number',
     },
@@ -30,12 +35,13 @@ class WalnutAdminRequestListPageDTO {
   readonly page: number
 
   @WalnutAdminDecoratorFieldNumber({
-    default: 10,
+    default: DEFAULT_PAGE_SIZE,
     swaggerOptions: {
       title: 'page size',
     },
-    // 上限与 builder / logger / cache 的 clamp 同源（R3 P2-3：原先两处 9999 字面量，靠注释宣称同源）
-    validateOptions: { int: true, min: 1, max: WALNUT_LIST_PAGE_SIZE_MAX, positive: true },
+    // 上限与 builder / logger / cache 的 clamp 同源（R3 P2-3：原先两处 9999 字面量）；
+    // C6 起真源统一为 `@walnut/contract` 的 MAX_PAGE_SIZE
+    validateOptions: { int: true, min: 1, max: MAX_PAGE_SIZE, positive: true },
     transformOptions: {
       req: {
         defaultTransform: true,
@@ -199,11 +205,11 @@ export function CreateWalnutAdminRequestListDTO<T>(
     readonly sort: SortDTO[]
 
     @WalnutAdminDecoratorFieldObject(WalnutAdminRequestListPageDTO, {
-      default: { page: 1, pageSize: 10 },
+      default: { page: DEFAULT_PAGE, pageSize: DEFAULT_PAGE_SIZE },
       swaggerOptions: {
         example: {
-          page: 1,
-          pageSize: 10,
+          page: DEFAULT_PAGE,
+          pageSize: DEFAULT_PAGE_SIZE,
         },
       },
       validateOptions: { required: false, nestedWhenPresent: true },

@@ -19,7 +19,7 @@ import {
   WalnutAdminGuardLockFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AppRoutes } from '@walnut/contract'
+import { AppPermissions, AppRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import {
   AppSettingDTOCreateRequest,
@@ -29,20 +29,12 @@ import {
   AppSettingDTOPrivateResponse,
   AppSettingDTOPublicResponse,
   AppSettingDTOReadResponse,
-  AppSettingDTOSafe,
+  AppSettingDTOResponse,
   AppSettingDTOUpdateRequest,
   AppSettingDTOUpdateResponse,
 } from './dto/setting.dto'
 import { AppSettingRepositoryService } from './repo/setting.repo.service'
 import { AppSettingService } from './setting.service'
-
-const Permissions = {
-  CREATE: 'app:setting:create',
-  READ: 'app:setting:read',
-  UPDATE: 'app:setting:update',
-  LIST: 'app:setting:list',
-  CACHE_REFRESH: 'app:setting:cache:refresh',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -51,8 +43,10 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.APP_SETTING,
-  DTO: AppSettingDTOSafe,
-  // list 行是 RealPartialType(AppSettingDTOSafe)：字段集一致、全部可选（P2-6 收尾）。
+  // C2 / D5：create/read/update 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // （Safe 继续只做请求派生基座，list 过滤面不受影响）
+  DTO: AppSettingDTOResponse,
+  // list 行是 RealPartialType(AppSettingDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
   listResponseDTO: AppSettingDTOListResponse,
 })
 
@@ -99,19 +93,19 @@ export class AppSettingController {
     return this.settingService.getPrivateSettings()
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.CREATE)
   @WalnutAdminDecoratorCreate()
   async create(@Body() payload: AppSettingDTOCreateRequest) {
     return plainToInstance(AppSettingDTOCreateResponse, await this.settingService.create(payload))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(AppSettingDTOReadResponse, await this.settingService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
     @Body() payload: AppSettingDTOUpdateRequest,
@@ -123,7 +117,7 @@ export class AppSettingController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: AppSettingDTOListRequest) {
     return plainToInstance(AppSettingDTOListResponse, await this.settingService.list(payload))
@@ -131,7 +125,7 @@ export class AppSettingController {
 
   @Post('cache/refresh')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.CACHE_REFRESH)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.CACHE_REFRESH)
   @ApiWalnutOkResponse({
     description: 'refresh the app setting cache from app_setting table',
     primitive: 'boolean',

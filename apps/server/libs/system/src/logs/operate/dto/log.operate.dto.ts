@@ -24,7 +24,12 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealOmitType, RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import {
+  RealOmitType,
+  RealPartialType,
+  RealPickType,
+  ResponseRowPartialType,
+} from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 
 // 批 4 结构重构：schema/ 并入 dto/（原 schema/log.operate.schema.ts 的 SysLogOperateModel
@@ -250,6 +255,25 @@ export class SysLogOperateDTOSafe extends RealOmitType(SysLogOperateDTO, [
   }
 }
 
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * Safe 同时是请求派生基座（list 过滤），那里 id 必须可选 —— 响应子类只在
+ * **响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；`id` 的
+ * `@Expose` 从 `SysLogOperateDTO` 继承，运行时序列化零变化，这里只覆盖 swagger
+ * 的 `required`。
+ */
+export class SysLogOperateDTOResponse extends SysLogOperateDTOSafe {
+  constructor(partial?: Partial<SysLogOperateDTOResponse>) {
+    super()
+    Object.assign(this, partial)
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+}
+
 class SysLogOperateDTOSafeRequest extends RealPartialType(
   RealOmitType(SysLogOperateDTOSafe, ['actionType', 'operation', 'operatedAt', 'method'] as const),
 ) {
@@ -314,11 +338,12 @@ export class SysLogOperateDTOListRequest extends CreateWalnutAdminRequestListDTO
 ) {}
 
 export class SysLogOperateDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPartialType(SysLogOperateDTOSafe),
+  // 响应行：Partial + 主键 id 必填（响应侧事实）
+  ResponseRowPartialType(SysLogOperateDTOSafe, ['id']),
 ) {}
 
 // read
-export class SysLogOperateDTOReadResponse extends SysLogOperateDTOSafe {}
+export class SysLogOperateDTOReadResponse extends SysLogOperateDTOResponse {}
 
 // snapshot
 export class SysLogOperateDTOSnapshotResponse extends RealPickType(SysLogOperateDTO, [

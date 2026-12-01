@@ -12,8 +12,10 @@ import {
 } from '../../lib/pg.ts'
 import { WalnutProtocolRequestError } from '../../lib/protocol/client.ts'
 import {
+  LockModeConst,
   SystemEndpointRoutes,
   WalnutAdminConstAppResponseCode,
+  WalnutAdminSocketEvents,
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
 import {
@@ -240,7 +242,7 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
         lockPwd: LOCK_PWD,
         crossDevice: true,
       })
-      expect(preferenceBody.lockMode).toBe('security')
+      expect(preferenceBody.lockMode).toBe(LockModeConst.SECURITY)
       expect(preferenceBody.lockCrossDevice).toBe(true)
       expectCipherEnvelope(preferenceBody.lockPwdHash, LOCK_PWD)
 
@@ -258,7 +260,7 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
         .toBe(true)
 
       const lockRow = await readLockRow(user.userId)
-      expect(lockRow?.lockMode).toBe('security')
+      expect(lockRow?.lockMode).toBe(LockModeConst.SECURITY)
       expect(lockRow?.lockPwdHash, '锁屏密码必须是 bcrypt 哈希，不能落明文').toMatch(/^\$2[aby]\$/)
 
       // 3. 前 4 次失败只计次（无 retryAfterSec），第 5 次起 30s 退避；全程停在 /lock（D4）
@@ -367,7 +369,7 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
       )
       expect(
         ((await (await defaultRead).json()) as ServerEnvelope<{ lockMode?: string }>).data.lockMode,
-      ).toBe('default')
+      ).toBe(LockModeConst.DEFAULT)
 
       await page.getByTestId('lock-trigger').click()
       await page.waitForURL((url) => url.pathname === '/lock', { timeout: 20_000 })
@@ -383,7 +385,7 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
       )
       await page.waitForURL((url) => url.pathname !== '/lock', { timeout: 30_000 })
       await expect
-        .poll(() => socketFrames.some((frame) => frame.includes('lock:unlock')), {
+        .poll(() => socketFrames.some((frame) => frame.includes(WalnutAdminSocketEvents.UNLOCK)), {
           timeout: 15_000,
           message: '浏览器 socket 没有收到 UNLOCK 帧',
         })

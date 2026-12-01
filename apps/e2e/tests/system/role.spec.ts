@@ -30,7 +30,12 @@ import {
   findRoleIdByName,
   withPg,
 } from '../../lib/pg.ts'
-import { AuthRoutes, SystemRoutes } from '../../lib/protocol/contract.ts'
+import {
+  AuthRoutes,
+  DataScope,
+  SystemPermissions,
+  SystemRoutes,
+} from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
 import { permissionsCachePattern, scanKeys, withRedis } from '../../lib/redis.ts'
 import { expect, test } from '../fixtures.ts'
@@ -39,9 +44,9 @@ import { expect, test } from '../fixtures.ts'
 const SEED_ROLE_WITH_MENUS = 'test-home'
 
 /** 三个稳定权限串（seed 的 element 菜单；A/B 用于授权整组替换，C 用于用户换角色） */
-const PERM_A = 'system:user:create'
-const PERM_B = 'system:role:create'
-const PERM_C = 'system:dict:type:create'
+const PERM_A = SystemPermissions.USER.CREATE
+const PERM_B = SystemPermissions.ROLE.CREATE
+const PERM_C = SystemPermissions.DICT.TYPE.CREATE
 
 async function permissionStrings(
   client: Awaited<ReturnType<typeof rootClient>>,
@@ -106,6 +111,7 @@ test(
       roleId = created.id
       expect(created.id).toMatch(/^[0-9a-f-]{36}$/)
       expect(created.menus).toEqual([menuA])
+      expect(created.dataScope, '未传 dataScope 时应回落到 DDL 默认 ALL').toBe(DataScope.ALL)
 
       const detailAfterCreate = await root.root<SystemRole>('GET', `${SystemRoutes.ROLE}/${roleId}`)
       expect(detailAfterCreate.menus).toEqual([menuA])

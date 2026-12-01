@@ -24,27 +24,22 @@ import {
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { AppTokenService } from '@walnut-server/token'
-import { AppRoutes } from '@walnut/contract'
+import { AppPermissions, AppRoutes } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
 import { plainToInstance } from 'class-transformer'
 import {
-  AppMonitorUserDTO,
   AppMonitorUserDTOListRequest,
   AppMonitorUserDTOListResponse,
   AppMonitorUserDTOReadResponse,
+  AppMonitorUserDTOResponse,
   AppMonitorUserDTOUpdateState,
 } from './dto/user.dto'
 
-const Permissions = {
-  LIST: 'app:monitor:user:list',
-  READ: 'app:monitor:user:read',
-  FORCE_QUIT: 'app:monitor:user:forceQuit',
-} as const
-
 const { WalnutAdminDecoratorList, WalnutAdminDecoratorRead } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.APP_MONITOR_USER,
-  DTO: AppMonitorUserDTO,
-  // list 行是 RealPartialType(AppMonitorUserDTO)：字段集一致、全部可选（P2-6 收尾）。
+  // C2 / D5：read 的响应面 id 恒有 —— 用响应版 DTO 声明（AppMonitorUserDTO 继续只做派生基座）
+  DTO: AppMonitorUserDTOResponse,
+  // list 行是 RealPartialType(AppMonitorUserDTO)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
   listResponseDTO: AppMonitorUserDTOListResponse,
 })
 
@@ -97,7 +92,7 @@ export class AppMonitorUserController {
     return payload?.userId ?? null
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.USER.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: AppMonitorUserDTOListRequest) {
     return plainToInstance(
@@ -106,7 +101,7 @@ export class AppMonitorUserController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.USER.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(AppMonitorUserDTOReadResponse, await this.monitorUserService.read(id))
@@ -114,7 +109,7 @@ export class AppMonitorUserController {
 
   @Delete('force-quit/:id')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.FORCE_QUIT)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.USER.FORCE_QUIT)
   @WalnutTx()
   // F-18（DOC-07）：force-quit 此前既没有 200 schema，也没有 {id} 路径参数文档
   // （@WalnutAdminDecoratorParamUuid 是自定义参数装饰器，swagger 反射不到）。

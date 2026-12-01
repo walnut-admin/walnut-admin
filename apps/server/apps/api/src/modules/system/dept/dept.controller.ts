@@ -17,22 +17,14 @@ import {
   SysDeptDTOListRequest,
   SysDeptDTOListResponse,
   SysDeptDTOReadResponse,
-  SysDeptDTOSafe,
+  SysDeptDTOResponse,
   SysDeptDTOTree,
   SysDeptDTOUpdateRequest,
   SysDeptDTOUpdateResponse,
   SysDeptService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  CREATE: 'system:dept:create',
-  READ: 'system:dept:read',
-  UPDATE: 'system:dept:update',
-  DELETE: 'system:dept:delete',
-  LIST: 'system:dept:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -42,8 +34,10 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.DEPT,
-  DTO: SysDeptDTOSafe,
-  // list 行是 RealPartialType(SysDeptDTOSafe)：字段集一致、全部可选（P2-6 收尾）。
+  // C2 / D5：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // （Safe 继续只做请求派生基座，list 过滤面不受影响）
+  DTO: SysDeptDTOResponse,
+  // list 行是 RealPartialType(SysDeptDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
   listResponseDTO: SysDeptDTOListResponse,
 })
 
@@ -66,7 +60,7 @@ export class SysDeptController {
 
   @Get('tree')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.LIST)
   @ApiWalnutOkResponse({
     description: 'return full dept tree',
     DTO: SysDeptDTOTree,
@@ -78,7 +72,7 @@ export class SysDeptController {
 
   @Get('children')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.LIST)
   @ApiQuery({
     name: 'parentId',
     type: String,
@@ -87,7 +81,7 @@ export class SysDeptController {
   })
   @ApiWalnutOkResponse({
     description: 'return direct children of one dept',
-    DTO: SysDeptDTOSafe,
+    DTO: SysDeptDTOResponse,
     isArray: true,
   })
   async children(@Query('parentId') parentId?: string) {
@@ -96,12 +90,12 @@ export class SysDeptController {
     }
 
     const normalized = parentId === undefined || parentId === '' ? null : parentId
-    return plainToInstance(SysDeptDTOSafe, await this.deptService.children(normalized))
+    return plainToInstance(SysDeptDTOResponse, await this.deptService.children(normalized))
   }
 
   @Get(':id/subtree')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.LIST)
   @ApiWalnutOkResponse({
     description: 'return the subtree rooted at one dept (recursive CTE)',
     DTO: SysDeptDTOTree,
@@ -113,20 +107,20 @@ export class SysDeptController {
   // F-25：create / update 与 delete 统一事务口径 —— service 的「查重 / 存在性 / 防环」
   // 前置校验与随后的写腿必须在同一事务里（并把 em 逐层透传），否则校验与写入之间
   // 存在可被并发穿过的窗口；update 的防环读腿还要在事务内加行锁（见 service）。
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.CREATE)
   @WalnutAdminDecoratorCreate()
   @WalnutTx()
   async create(@WalnutTxSession() ctx: WalnutTxContext, @Body() payload: SysDeptDTOCreateRequest) {
     return plainToInstance(SysDeptDTOCreateResponse, await this.deptService.create(payload, ctx.em))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysDeptDTOReadResponse, await this.deptService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.UPDATE)
   @WalnutAdminDecoratorUpdate()
   @WalnutTx()
   async update(
@@ -140,7 +134,7 @@ export class SysDeptController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.DELETE)
   @WalnutAdminDecoratorDelete()
   @WalnutTx()
   async delete(
@@ -154,7 +148,7 @@ export class SysDeptController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DEPT.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysDeptDTOListRequest) {
     return plainToInstance(SysDeptDTOListResponse, await this.deptService.list(payload))

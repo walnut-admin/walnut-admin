@@ -11,8 +11,16 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import { RealPartialType, RealPickType, ResponseRowPartialType } from '@walnut-server/utils/dto'
+import { Locale } from '@walnut/contract'
 import { Expose } from 'class-transformer'
+
+/**
+ * Lang CRUD 的封闭值集（C10-2 / D9）：契约 `Locale` 是唯一真源，
+ * 运行时 `IsIn`、OpenAPI `enum`、DB `ck_sys_lang_lang` 三处同集。
+ * 非法值（如 ja_JP）在 DTO 层即 40099，不再落库后被 locale message 静默回退 en_US。
+ */
+const LANG_VALUE_SET = [...Object.values(Locale)]
 
 // 批 4 结构重构：schema/ 并入 dto/（原 schema/lang.schema.ts 的 SysLangModel
 // 改名 SysLangDTOBase），装饰器与字段本体零改动
@@ -28,6 +36,12 @@ export class SysLangDTOBase extends WalnutAdminCommonBasicModel {
   @WalnutAdminDecoratorFieldString({
     swaggerOptions: {
       title: 'language short',
+      // C10-2 / D9：enum 是 DTO 层值集的 OpenAPI 文档面（class-validator 的 IsIn
+      // 不会被 swagger 自动读取），与 validateOptions.onlyIn 同数组、同源 contract。
+      enum: LANG_VALUE_SET,
+    },
+    validateOptions: {
+      onlyIn: LANG_VALUE_SET,
     },
   })
   lang: LocaleType
@@ -114,6 +128,24 @@ export class SysLangDTOSafe extends SysLangDTO {
   }
 }
 
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * Safe 同时是请求派生基座（list 过滤 / create / update），那里 id 必须可选 ——
+ * 响应子类只在**响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；
+ * `id` 的 `@Expose` 从 `SysLangDTO` 继承，运行时序列化零变化，这里只覆盖 swagger
+ * 的 `required`。
+ */
+export class SysLangDTOResponse extends SysLangDTOSafe {
+  constructor(partial?: Partial<SysLangDTOResponse>) {
+    super(partial ?? {})
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
+}
+
 // list
 // L2 sort 白名单：admin lang 列表排 order（defaultSortOrder ascend）/status/
 // createdAt/updatedAt（views/system/lang 四个 preset 列）。order → sort_order 列，
@@ -124,7 +156,8 @@ export class SysLangDTOListRequest extends CreateWalnutAdminRequestListDTO(
 ) {}
 
 export class SysLangDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPartialType(SysLangDTOSafe),
+  // 响应行：Partial + 主键 id 必填（响应侧事实）
+  ResponseRowPartialType(SysLangDTOSafe, ['id']),
 ) {}
 
 /**
@@ -144,6 +177,8 @@ export class SysLangDTOListPublicResponse {
   @WalnutAdminDecoratorFieldString({
     swaggerOptions: {
       title: 'language short',
+      // 出参同集：sys_lang 有 CHECK 兜底，public 行只可能落 contract Locale
+      enum: LANG_VALUE_SET,
     },
   })
   lang: LocaleType
@@ -163,17 +198,17 @@ export class SysLangDTOCreateRequest extends RealPickType(SysLangDTOSafe, [
   'order',
   'status',
 ] as const) {}
-export class SysLangDTOCreateResponse extends SysLangDTOSafe {}
+export class SysLangDTOCreateResponse extends SysLangDTOResponse {}
 
 // read
-export class SysLangDTOReadResponse extends SysLangDTOSafe {}
+export class SysLangDTOReadResponse extends SysLangDTOResponse {}
 
 // update —— 真 PATCH 语义（preserveAbsent，2026-11 F2）：未提供的键保持 undefined
 export class SysLangDTOUpdateRequest extends RealPartialType(
   RealPickType(SysLangDTOSafe, ['lang', 'description', 'order', 'status'] as const),
   { preserveAbsent: true },
 ) {}
-export class SysLangDTOUpdateResponse extends SysLangDTOSafe {}
+export class SysLangDTOUpdateResponse extends SysLangDTOResponse {}
 
 // delete
-export class SysLangDTODeleteResponse extends SysLangDTOSafe {}
+export class SysLangDTODeleteResponse extends SysLangDTOResponse {}

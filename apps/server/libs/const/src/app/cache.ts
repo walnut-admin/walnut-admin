@@ -39,16 +39,12 @@ export const WalnutAdminConstAppCacheKeys = {
 export type IWalnutAdminConstAppCacheKeys = ValueOf<typeof WalnutAdminConstAppCacheKeys>
 
 // global cache type
-export const WalnutAdminConstAppCacheType = {
-  // cannot be clean through controller
-  BUILT_IN: 'built-in',
-  AUTH: 'auth',
-  CONTROLLER: 'controller',
-  SHARED: 'shared',
-  SYSTEM: 'system',
-} as const
-
-export type IWalnutAdminConstAppCacheType = ValueOf<typeof WalnutAdminConstAppCacheType>
+// C5：缓存分类值集上收 @walnut/contract/cache（字典 app_cache_type 的 seed 对齐归 C7）；
+// 缓存 key 字面量仍是 server 实现细节，留在本文件。
+export {
+  type IWalnutAdminConstAppCacheType,
+  WalnutAdminConstAppCacheType,
+} from '@walnut/contract/cache'
 
 // system setting keys
 export const WalnutAdminConstAppSettingKeys = {

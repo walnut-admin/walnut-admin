@@ -7,7 +7,7 @@ import { computed, ref, toRaw, watch } from 'vue'
 const tempStorageMap = ref(new Map())
 const freezeInitStorageMap = ref(new Map())
 
-export function useSafeForm<T extends { id: string }>(
+export function useSafeForm<T extends object>(
   formData: Ref<T>,
   props: ComputedRef<WCrud.Props<T>>,
   actionType: Ref<IActionType>,

@@ -8,7 +8,7 @@ import {
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
 import { WalnutAdminDecoratorValidatorUuid } from '@walnut-server/decorators/validator'
-import { Expose } from 'class-transformer'
+import { Expose, Transform } from 'class-transformer'
 import { WalnutAdminCommonBasicModel } from '../../shared/base.model'
 import { SysUserGenderConst } from '../user.const'
 
@@ -58,6 +58,21 @@ export class SysUserDTOBase extends WalnutAdminCommonBasicModel {
   })
   age: number
 
+  // 字典 gbt_sex 的 value 列是字符串（`sys_dict_data.value` text），admin 的
+  // `Business:Dict` 把选项 value 原样写回表单 —— 个人页（`views/me/tabs/basic.vue`）
+  // 提交的是 `'0'…'9'`，而 wire 契约（openapi）与 CHECK 约束都是数值枚举
+  // （`SysUserGenderConst`）。
+  // 宽进严收：只把**数字字符串**转成数值（`IsEnum` 仍按数值校验，`'3'` 依旧 40099）；
+  // 空串 / null / 未提交 / 非数字字符串原样保留 —— 空串交给 `IsNotEmpty`、
+  // 非数字交给 `IsEnum`，不把空串静默转成 0（`Number('') === 0`）。`toClassOnly` 只作用于入参方向。
+  // `@Transform` 不产生 swagger 元数据，openapi 零 diff。
+  @Transform(
+    ({ value }: { value: unknown }) =>
+      typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value))
+        ? Number(value)
+        : value,
+    { toClassOnly: true },
+  )
   @WalnutAdminDecoratorFieldEnum(() => SysUserGenderConst, {
     default: SysUserGenderConst.UNDESCRIBED,
     swaggerOptions: {

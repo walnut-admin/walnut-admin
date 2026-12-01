@@ -89,11 +89,13 @@ describe('A 段试点：system/locale 非标 CRUD + message 缓存开关（真�
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
 
-    // message 端点只认 contract Locale 枚举（zh_CN / en_US）——seed 真名 lang 才能全链打穿
+    // message 端点只认 contract Locale 枚举（zh_CN / en_US）——seed 真名 lang 才能全链打穿。
+    // C10-2 / D9 后 sys_lang 是封闭值集 + DB CHECK：不能再建 `x<seed8>` 这类任意代号，
+    // 第二语言固定用 seed 的 en_US（`seedLang` 命中既有行时 created=false，afterAll 不删）。
     const zh = await seedLang('zh_CN')
     langIdZh = zh.id
     langIdZhCreated = zh.created
-    const other = await seedLang(`x${seed8}`)
+    const other = await seedLang('en_US')
     langIdOther = other.id
     langIdOtherCreated = other.created
   })

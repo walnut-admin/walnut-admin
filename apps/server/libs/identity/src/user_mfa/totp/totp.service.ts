@@ -177,24 +177,28 @@ export class SysUserMfaTotpService {
   }
 
   /**
-   * verify TOTP
-   * （B7b 归一：mfa 表写腿迁 PG —— B7a 的双句柄（em + dbSession）收成单 em）
+   * 校验 TOTP / 备用码（登录链与敏感操作**共用的唯一实现**，C10-1）。
    *
-   * P3-23（2026-10-29）：复用本端点作为备用码校验通道 —— `code` 先按 TOTP 校验，
-   * 失败后回落备用码比对（命中即消费，一次性语义）；两者都不中统一 40000
-   * （`business.auth.verifyCodeError`），不再有裸 Nest 异常。命中备用码后的响应与
-   * TOTP 成功同形态（同一 post-verification，RT 轮换 + 新 AT）。
+   * 行为与 P3-23 的登录通道完全一致：`code` 先按 TOTP 校验（6 位数字才交给 otplib，
+   * `epochTolerance=30` 与 bind 同窗口），未命中回落备用码（归一化 → 逐项解密确定性
+   * 哈希 → 常量时间比对，命中即从列表消费，一次性；列表清空停用 totp 行），通过后
+   * 刷新 `lastUsedAt`。失败语义也保持原样：
+   *
+   * - 未绑定 / 无 secret → 40401（DataNotFound）；
+   * - 码不对（TOTP 与备用码都不中）→ 40000 `business.auth.verifyCodeError`。
+   *
+   * 敏感操作侧（`SecuritySensitiveService.verifyMfaCode`）把失败收成 false，由
+   * `verifyAndGrantPermission` 统一抛 `business.auth.verificationFailed`（40119 重试
+   * 语义）—— 不另写第二份校验。
+   *
+   * @param userId 用户 id（totp 行按用户维度读取，与登录 verify 同口径）
+   * @param code 用户输入：6 位数字走 TOTP，否则按备用码归一化比对
+   * @param em 事务句柄；非空时读 secret/备用码走悲观写锁（并发同一备用码只消费一次）
    */
-  async verifyTotp(
-    jti: string,
-    deviceId: string,
-    user: IWalnutAdminAccessTokenPayload,
-    dto: SysUserMfaDeviceVerifyTotpDTO,
-    em?: EntityManager,
-  ) {
+  async verifyTotpOrBackupCode(userId: string, code: string, em?: EntityManager): Promise<void> {
     // 同一事务内读 secret + 备用码列表并加行锁：并发用同一枚备用码时只有一路能消费
     const totpDevice = await this.sysUserMfaRepo.findTotpWithSecretAndBackupCodesByUserId(
-      user.userId,
+      userId,
       em,
       !isNil(em),
     )
@@ -206,7 +210,7 @@ export class SysUserMfaTotpService {
     let verified = false
 
     // 6 位数字串才可能是 TOTP；备用码是 12 位字母数字（3x4），无需交给 otplib
-    if (/^\d{6}$/.test(dto.code)) {
+    if (/^\d{6}$/.test(code)) {
       // decrypt TOTP secret using crypto service
       const secret = this.cryptoService.decrypt(
         totpDevice.totpSecretCiphertext,
@@ -217,7 +221,7 @@ export class SysUserMfaTotpService {
       const result = await verify({
         strategy: 'totp',
         secret,
-        token: dto.code,
+        token: code,
         // v13 uses epochTolerance instead of window
         epochTolerance: 30,
       })
@@ -227,7 +231,7 @@ export class SysUserMfaTotpService {
 
     // TOTP 未命中 → 回落备用码；命中即从列表删除（一次性）
     if (!verified) {
-      verified = this.consumeBackupCode(totpDevice, user.userId, dto.code)
+      verified = this.consumeBackupCode(totpDevice, userId, code)
     }
 
     if (!verified) {
@@ -237,6 +241,44 @@ export class SysUserMfaTotpService {
     // update last used time（TOTP 与备用码两条成功路径共用）
     totpDevice.lastUsedAt = new Date()
     await this.sysUserMfaRepo.saveMfa(totpDevice, em)
+  }
+
+  /**
+   * 用户是否已绑定**启用中且 secret 非空**的 TOTP（C10-1：敏感操作 40119 的下发判据）。
+   *
+   * 与登录 verify 的读取口径同源：只认 `status=true` 的 totp 行（备用码耗尽停用的行
+   * 在登录链也不可用），webauthn-only 用户不算 —— 敏感操作侧目前只有 TOTP 校验实现。
+   *
+   * P3-3（C10-1 微修复）：必须带 secret 读（`findTotpWithSecretByUserId`）。只判
+   * `status=true` 时，secret 为空的坏行会让 40119 下发 mfa，而校验核心读不到 secret
+   * （40401 / 解密失败），用户永远验不过。secret 为空 = 未启用。
+   */
+  async isTotpEnabled(userId: string, em?: EntityManager): Promise<boolean> {
+    const totpDevice = await this.sysUserMfaRepo.findTotpWithSecretByUserId(userId, em)
+
+    return (
+      !isNil(totpDevice) &&
+      !isNil(totpDevice.totpSecretCiphertext) &&
+      totpDevice.totpSecretCiphertext !== ''
+    )
+  }
+
+  /**
+   * verify TOTP
+   * （B7b 归一：mfa 表写腿迁 PG —— B7a 的双句柄（em + dbSession）收成单 em）
+   *
+   * P3-23（2026-10-29）：复用本端点作为备用码校验通道 —— 校验核心已抽到
+   * `verifyTotpOrBackupCode`（敏感操作侧共用），本方法只保留登录链后置动作：
+   * 命中备用码后的响应与 TOTP 成功同形态（同一 post-verification，RT 轮换 + 新 AT）。
+   */
+  async verifyTotp(
+    jti: string,
+    deviceId: string,
+    user: IWalnutAdminAccessTokenPayload,
+    dto: SysUserMfaDeviceVerifyTotpDTO,
+    em?: EntityManager,
+  ) {
+    await this.verifyTotpOrBackupCode(user.userId, dto.code, em)
 
     // post verification
     // B7b 归一：post verification 全链 PG —— 单 em 透传

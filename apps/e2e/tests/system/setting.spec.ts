@@ -19,14 +19,15 @@ import type { AppSettings } from '@walnut/api-types'
 import type { AppSettingListPage } from '../../lib/protocol/api-types.ts'
 import { randomBytes } from 'node:crypto'
 import { deleteAppSettingByKey, readAppSettingValue, withPg } from '../../lib/pg.ts'
-import { AppRoutes } from '../../lib/protocol/contract.ts'
+import { AppRoutes, WalnutAdminConstAppSettingType } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
+import { ServerSettingKey } from '../../lib/server-consts.ts'
 import { expect, test } from '../fixtures.ts'
 
-/** 服务端 `WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_FRONT_TRANSITION`（server-only const，未上 contract） */
-const TRANSITION_SETTING_KEY = 'app.functional.front.transition'
-/** 服务端 `WalnutAdminConstAppSettingType.FUNCTIONAL`（server-only const，未上 contract） */
-const SETTING_TYPE_FUNCTIONAL = 'functional'
+/** 服务端 `WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_FRONT_TRANSITION`（server-only，见 server-consts） */
+const TRANSITION_SETTING_KEY = ServerSettingKey.APP_FUNCTIONAL_FRONT_TRANSITION
+/** 设置类型 wire 值（contract `WalnutAdminConstAppSettingType`） */
+const SETTING_TYPE_FUNCTIONAL = WalnutAdminConstAppSettingType.FUNCTIONAL
 
 interface TransitionSettingValue {
   status: boolean
@@ -72,13 +73,15 @@ test(
 
       // 2. 列表 + 过滤：seed 的 auth 设置存在（app.auth.*）
       const seedList = await root.root<AppSettingListPage>('POST', `${AppRoutes.SETTING}/list`, {
-        filters: [{ field: 'settingKey', op: 'like', value: 'app.auth.' }],
+        filters: [{ field: 'settingKey', op: 'like', value: ServerSettingKey.APP_AUTH_PREFIX }],
         page: { page: 1, pageSize: 50 },
       })
       expect(seedList.total, 'app_setting 列表没有 app.auth.* 的 seed 行').toBeGreaterThan(0)
-      const mfaSetting = seedList.data.find((row) => row.settingKey === 'app.auth.mfa')
+      const mfaSetting = seedList.data.find(
+        (row) => row.settingKey === ServerSettingKey.APP_AUTH_MFA,
+      )
       expect(mfaSetting, 'seed 的 app.auth.mfa 设置行不在列表里').not.toBeUndefined()
-      expect(mfaSetting!.settingType).toBe('auth')
+      expect(mfaSetting!.settingType).toBe(WalnutAdminConstAppSettingType.AUTH)
       expect(typeof mfaSetting!.settingValue).toBe('string')
 
       // 3. 新建设置（唯一 key）→ read / list 过滤都只命中这一行

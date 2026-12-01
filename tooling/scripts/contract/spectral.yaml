@@ -1,0 +1,116 @@
+# OpenAPI 契约 lint 的**唯一规则集**（`pnpm walnut contract:lint`，C11 / D11）。
+#
+# ## 为什么是 YAML 而不是 `.ts`
+#
+# 本仓纪律：不新建 `.mjs` / `.cjs`，配置与脚本一律 `.ts`（根 AGENTS.md 关键纪律 10）。
+# 实测（2026-12-01，@stoplight/spectral-cli 6.17.1）：Spectral 的 ruleset 加载器**不吃 `.ts`**
+# （报 `Unexpected token (Note that you need plugins to import files that are not JavaScript)`），
+# 也不支持在 YAML 里写内联 JS（`function: "function (targetVal) {...}"` 报 `Function is not defined`）。
+# 两条路都不通，所以本文件用 YAML + Spectral 内置函数（pattern / truthy / 内置 OAS 规则）表达：
+# 没有自定义 JS 函数，也就没有 `.js` 文件要新建。
+#
+# ## 起步集合（「首跑 findings 可分诊」是选规则的判据）
+#
+# 只收 7 条，全部是「生成物里能机械判定、且违反后客户端会真的坏」的形态：
+#   ① operationId 稳定命名（Nest Swagger 的 `Controller_method` 惯例）；
+#   ② 每个操作必须有 summary 或 description（二者至少其一；Nest 的 @ApiOperation({ summary })
+#     已承载端点语义，196 个存量端点全部只有 summary —— 2026-12-01 实扫 198 个操作无双缺）；
+#   ③/④ 响应 200 必须存在、必须有 content、每个 media type 必须有 schema；
+#   ⑤ 重复 operationId（spectral:oas 内置）；
+#   ⑥ OAS 3.0 结构正确性（spectral:oas 内置 oas3-schema）。
+# 刻意**不**继承整套 `spectral:oas`：那会带进 operation-tags / info-contact 等一大批与本仓
+# 生成器习惯无关的规则，首跑 findings 无法分诊 —— 等于把「规则集」变成「噪音源」。
+# 下面 `extends: [["spectral:oas", "off"]]` 只借用它的一条内置函数（oas3-schema 与
+# operation-operationId-unique 的实现），其余规则全部关掉。
+#
+# ## allowlist 不是在这里做的
+#
+# Spectral 本身没有 baseline / allowlist 机制（6.17.1 实测；只有 --fail-severity 与 overrides）。
+# 「首跑 findings 走修复或显式 allowlist」由 `contract-lint.ts` 在拿到 JSON findings 之后做，
+# 条目与理由在 `allowlist.json`。所以**不要**在这里把规则 severity 调成 off/warn 来「消音」：
+# 那会让 allowlist 里那条理由失去锚点，也让新违规直接穿过去。
+extends:
+  - - spectral:oas
+    - off
+
+rules:
+  # ── 内置：OAS 3.0 结构正确性 ─────────────────────────────────────────────
+  # 生成物是 OpenAPI 3.0.0。本规则会报「type: 'null'」这类 3.1 才合法的形态 ——
+  # 首跑在 2 个空返回端点上命中，已按 allowlist 记录（修它要改 server 侧，见 allowlist.json）。
+  oas3-schema: error
+
+  # ── 内置：operationId 唯一 ────────────────────────────────────────────────
+  operation-operationId-unique: error
+
+  # ── ① operationId 稳定命名 ────────────────────────────────────────────────
+  # 实扫口径（2026-12-01，198 个操作 / 46 个 controller）：全部是 `<Controller>_<method>`，
+  # 唯一不合「方法段小写开头」的是两个 `@Get('url') OAuth()` → `OAuthGiteeController_OAuth` /
+  # `OAuthGithubController_OAuth`（PascalCase 方法名）。这两条走 allowlist 而不是放宽正则：
+  # 放宽会让「方法段大小写随意」变成合法形态，而 operationId 是生成 client 的方法名来源。
+  contract-operation-id-pattern:
+    description: operationId must follow the Nest Swagger convention `<Controller>_<lowerCamelMethod>`
+    message: operationId 不符合 `<Controller>_<lowerCamelMethod>` 约定（见 tooling/scripts/contract/spectral.yaml）
+    severity: error
+    given: $.paths[*][get,put,post,delete,options,head,patch]
+    then:
+      field: operationId
+      function: pattern
+      functionOptions:
+        match: '^[A-Z][A-Za-z0-9]*Controller_[a-z][A-Za-z0-9]*$'
+
+  # ── ② 每个操作必须有 summary 或 description（二者至少其一） ──────────────
+  # 端点语义由 Nest 的 @ApiOperation({ summary }) 承载：实扫 198 个操作全部有非空 summary
+  # （196 个仅 summary、2 个 summary + description，2026-12-01）。要求「必须有 description」
+  # 会逼 server 侧为存量端点重复表述、并让 openapi.json 产生与 C11 只读边界冲突的批量 diff；
+  # 规则因此收敛为「summary ∨ description 至少其一」，两者都缺才是真正没有文档的端点。
+  contract-operation-description:
+    description: every operation must carry a non-empty summary or description
+    message: 操作缺少 summary 与 description（Nest 的 @ApiOperation 至少需要其一）
+    severity: error
+    given: $.paths[*][get,put,post,delete,options,head,patch]
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          anyOf:
+            - required: [summary]
+              properties:
+                summary:
+                  type: string
+                  minLength: 1
+            - required: [description]
+              properties:
+                description:
+                  type: string
+                  minLength: 1
+
+  # ── ③/④ 响应 200 的内容面 ────────────────────────────────────────────────
+  # 三条分开而不是一条复合规则：失败时 finder 的 path 直接指向缺的那一层
+  # （responses.200 / content / content[*].schema），allowlist 也就能精确到层。
+  contract-operation-response-200:
+    description: every operation must declare a 200 response
+    message: 操作缺少 200 响应（本仓所有端点都走 WalnutAdminOkResponse，缺 200 说明装饰器没进 swagger 面）
+    severity: error
+    given: $.paths[*][get,put,post,delete,options,head,patch]
+    then:
+      field: responses.200
+      function: truthy
+
+  contract-operation-response-200-content:
+    description: the 200 response must declare at least one media type
+    message: 200 响应缺少 content（没有 media type 就没有响应体可生成）
+    severity: error
+    given: $.paths[*][get,put,post,delete,options,head,patch].responses.200
+    then:
+      field: content
+      function: truthy
+
+  contract-operation-response-200-schema:
+    description: every 200 media type must declare a schema
+    message: 200 响应的 media type 缺少 schema（$ref 或内联均可）
+    severity: error
+    given: $.paths[*][get,put,post,delete,options,head,patch].responses.200.content[*]
+    then:
+      field: schema
+      function: truthy

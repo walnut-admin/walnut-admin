@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { SystemLang } from '@walnut/api-types'
+import { DictTypeNameConst, SystemPermissions } from '@walnut/contract'
 import { langAPI } from '@/api/system/lang'
 import { useCRUD } from '@/components/Advanced/CRUD'
 import {
@@ -43,13 +44,14 @@ const [register, { onOpenCreateForm, onReadAndOpenUpdateForm }] = useCRUD<System
       },
     ],
 
+    // 服务端 lang 只有 create/read/update/list 四件（CRUD 不工厂化 delete / deleteMany），
+    // 历史 auths 里的 `system:lang:delete` / `system:lang:deleteMany` 是无端点的死权限，
+    // 随 C3 权限码上收一并移除（seed 的同名菜单行也一并删除）。
     auths: {
-      list: `system:${key}:list`,
-      create: `system:${key}:create`,
-      read: `system:${key}:read`,
-      update: `system:${key}:update`,
-      delete: `system:${key}:delete`,
-      deleteMany: `system:${key}:deleteMany`,
+      list: SystemPermissions.LANG.LIST,
+      create: SystemPermissions.LANG.CREATE,
+      read: SystemPermissions.LANG.READ,
+      update: SystemPermissions.LANG.UPDATE,
     },
 
     queryFormProps: {
@@ -205,7 +207,7 @@ const [register, { onOpenCreateForm, onReadAndOpenUpdateForm }] = useCRUD<System
           path: 'status',
         },
         componentProp: {
-          dictType: 'sys_shared_status',
+          dictType: DictTypeNameConst.SYS_SHARED_STATUS,
           renderType: 'radio',
           defaultValue: true,
           componentProps: {

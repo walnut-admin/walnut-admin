@@ -13,12 +13,31 @@ import {
   CreateWalnutAdminRequestListDTO,
   CreateWalnutAdminResponseListDTO,
 } from '@walnut-server/list'
-import { RealPartialType } from '@walnut-server/utils/dto'
+import { RealPartialType, ResponseRowPartialType } from '@walnut-server/utils/dto'
 
 export class AppMonitorCacheDTO {
   constructor(partial: Partial<AppMonitorCacheDTO>) {
     Object.assign(this, partial)
   }
+
+  /**
+   * 稳定派生 id（契约收口 C2 / D6）：**Redis 全量 key**（带 `WALNUT_CACHE_` 前缀，
+   * 与 `cache.service.list` 内部扫到的键同值），全列表唯一 —— 缓存行是从 Redis
+   * 扫描结果内存组装出来的，没有数据库主键，全量 key 就是它的真实标识。
+   *
+   * 与 `key` 的分工：`key` 是**展示键**（去前缀后的形态，read/delete 端点用它），
+   * `id` 是行身份。`@walnut/api-types` 的 `AppMonitorCache` 曾用 `& { id: string }`
+   * 兜住 `BaseAPI<T extends { id: string }>` 的约束（DESIGN-ISSUES 虚构项），server
+   * 下发这个键后垫层删除；admin 的 rowKey 仍用 `key`（不变）。
+   */
+  @WalnutAdminDecoratorFieldString({
+    swaggerOptions: {
+      title: 'stable row id (full redis key, including the WALNUT_CACHE_ prefix)',
+      description:
+        'not a database primary key — assembled rows use the full redis key as id; `key` is the display key',
+    },
+  })
+  id: string
 
   @WalnutAdminDecoratorFieldString({
     swaggerOptions: {
@@ -65,7 +84,8 @@ export class AppMonitorCacheDTOListRequest extends CreateWalnutAdminRequestListD
 ) {}
 
 export class AppMonitorCacheDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPartialType(AppMonitorCacheDTO),
+  // 响应行：Partial + 稳定 id 必填（组装行恒有，见 AppMonitorCacheDTO.id 的语义说明）
+  ResponseRowPartialType(AppMonitorCacheDTO, ['id']),
 ) {}
 
 /**

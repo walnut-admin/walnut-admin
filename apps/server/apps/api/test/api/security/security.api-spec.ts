@@ -199,7 +199,7 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
     expect(data.availableMethods).not.toContain('password')
     expect(data.availableMethods).toContain('sms')
     expect(data.availableMethods).toContain('email')
-    // mfa 校验未实现，恒不列（B7c 钉现状）
+    // C10-1：mfa 只在用户已绑定启用中 TOTP 时下发 —— 本用户未绑定，恒不列
     expect(data.availableMethods).not.toContain('mfa')
     expect(data.preferredMethod).toBe('sms')
   })
@@ -270,7 +270,7 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
     expect(granted.remainingSeconds).toBeGreaterThan(0)
   })
 
-  it('sensitive verify 参数面：method 不在支持面（mfa 未实现）→ 40000 verifyMethodNotAllowed', async () => {
+  it('sensitive verify 参数面：basic 策略不含 mfa 且用户未绑定 ⇒ 40000 verifyMethodNotAllowed', async () => {
     const res = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
       level: 'basic',
       operationType: 'password_change',

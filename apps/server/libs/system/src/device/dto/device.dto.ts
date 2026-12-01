@@ -17,7 +17,8 @@ import {
   SharedLocationDTO,
   SharedUserAgentDTO,
 } from '@walnut-server/list'
-import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
+import { RealPartialType, RealPickType, ResponseRowPartialType } from '@walnut-server/utils/dto'
+import { DEVICE_IP_HISTORY_MAX_SIZE } from '@walnut/contract'
 import { Expose } from 'class-transformer'
 import { IsOptional } from 'class-validator'
 import { SysDeviceEntity } from '../entity/device.entity'
@@ -69,11 +70,11 @@ export class SysDeviceDTOBase extends WalnutAdminCommonBasicModel {
   @WalnutAdminDecoratorFieldObject(SharedIpLocationHistoryDTO, {
     isArray: true,
     arrayOptions: {
-      maxSize: 5,
+      maxSize: DEVICE_IP_HISTORY_MAX_SIZE,
     },
     swaggerOptions: {
       title: 'IP location history, synced with ipHistory',
-      description: 'Stores up to 5 recent IP-location pairs',
+      description: `Stores up to ${DEVICE_IP_HISTORY_MAX_SIZE} recent IP-location pairs`,
     },
   })
   locationHistory: SharedIpLocationHistoryDTO[]
@@ -104,7 +105,7 @@ export class SysDeviceDTOBase extends WalnutAdminCommonBasicModel {
     arrayOptions: {
       unique: true,
       minSize: 1,
-      maxSize: 5,
+      maxSize: DEVICE_IP_HISTORY_MAX_SIZE,
     },
     swaggerOptions: {
       title: 'ip address, with history support',
@@ -189,6 +190,25 @@ export class SysDeviceDTOSafe extends SysDeviceDTO {
     },
   })
   location: string
+}
+
+/**
+ * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ *
+ * Safe 同时是请求派生基座（list 过滤 / initial / 写路径），那里 id 必须可选
+ * （`SysDeviceDTO` 的 id 带 `IsOptional`）—— 响应子类只在**响应声明处**
+ * （CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；`@Expose` 继承自
+ * `SysDeviceDTO`，运行时序列化零变化，这里只覆盖 swagger 的 `required`。
+ */
+export class SysDeviceDTOResponse extends SysDeviceDTOSafe {
+  constructor(partial?: Partial<SysDeviceDTOResponse>) {
+    super()
+    Object.assign(this, partial)
+  }
+
+  @Expose()
+  @ApiProperty({ type: String, required: true })
+  declare id: string
 }
 
 /**
@@ -304,7 +324,8 @@ export class SysDeviceDTOListRequest extends CreateWalnutAdminRequestListDTO(
 ) {}
 
 export class SysDeviceDTOListResponse extends CreateWalnutAdminResponseListDTO(
-  RealPickType(RealPartialType(SysDeviceDTOSafe), [
+  // 响应行：Partial + 主键 id 必填（响应侧事实）
+  RealPickType(ResponseRowPartialType(SysDeviceDTOSafe, ['id']), [
     'id',
     'active',
     'banned',
@@ -320,4 +341,4 @@ export class SysDeviceDTOListResponse extends CreateWalnutAdminResponseListDTO(
 ) {}
 
 // read
-export class SysDeviceDTOReadResponse extends SysDeviceDTOSafe {}
+export class SysDeviceDTOReadResponse extends SysDeviceDTOResponse {}

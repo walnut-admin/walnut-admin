@@ -7,14 +7,16 @@ import type {
 } from './sensitive.const'
 import type { ISensitivePermissionData } from './sensitive.type'
 
-import { Injectable } from '@nestjs/common'
-import { OtpSharedService } from '@walnut-server/auth'
+import { Injectable, Logger } from '@nestjs/common'
+import { OtpSharedService, otpType } from '@walnut-server/auth'
 
 import { AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import {
   SysUserIdentitySharedService,
+  SysUserMfaTotpService,
   WalnutAdminConstSysUserIdentityPurpose,
+  WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import isNil from 'lodash/isNil.js'
@@ -27,9 +29,12 @@ export class SecuritySensitiveService {
     private readonly redisService: AppTechRedisService,
     private readonly userIdentitySharedService: SysUserIdentitySharedService,
     private readonly otpSharedService: OtpSharedService,
+    private readonly userMfaTotpService: SysUserMfaTotpService,
   ) {}
 
   private readonly EXPIRY_SECONDS = 15 * 60 // 15 minutes
+
+  private readonly logger = new Logger(SecuritySensitiveService.name)
 
   private get redis() {
     return this.redisService.getClient()
@@ -157,10 +162,16 @@ export class SecuritySensitiveService {
    *   明文口令比对还原（修复前该方式恒 verify 失败却仍出现在可用列表里）；
    * - 探测腿改容错：缺失某类 security 身份时**跳过该方式**（不用 getIdentityOrThrow），
    *   有其余可用方式即可正常进入 40119 验证流程，不会整条探测腿 40401。
+   *
+   * C10-1（2026-12-01，D8）：按用户**已绑定启用中 TOTP** 的状态追加 mfa 方式（未绑定
+   * 不下发）。顺序沿用框架既有语义：sms → email → mfa 依次 push，`preferredMethod` 仍是
+   * 数组首项（既有用户的默认方式不变，mfa 只作为可选项出现）；是否下发仍由调用方传入的
+   * `supportedMethods`（level / operation 策略）裁决。
    */
   async getUserAvailableMethods(
     userId: string,
     supportedMethods: IWalnutAdminConstVerifyMethod[],
+    em?: EntityManager,
   ): Promise<IWalnutAdminConstVerifyMethod[]> {
     const methods: IWalnutAdminConstVerifyMethod[] = []
     const securityPurpose = WalnutAdminConstSysUserIdentityPurpose.SECURITY
@@ -168,9 +179,9 @@ export class SecuritySensitiveService {
     // Check phone (security purpose)
     const phoneIdentity = await this.userIdentitySharedService.findIdentity(
       userId,
-      'phoneNumber',
+      WalnutAdminConstSysUserIdentityType.PHONE_NUMBER,
       securityPurpose,
-      undefined,
+      em,
     )
     if (
       phoneIdentity?.verified &&
@@ -183,9 +194,9 @@ export class SecuritySensitiveService {
     // Check email (security purpose)
     const emailIdentity = await this.userIdentitySharedService.findIdentity(
       userId,
-      'emailAddress',
+      WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
       securityPurpose,
-      undefined,
+      em,
     )
     if (
       emailIdentity?.verified &&
@@ -195,37 +206,43 @@ export class SecuritySensitiveService {
       methods.push(WalnutAdminConstVerifyMethod.EMAIL)
     }
 
-    // TODO: Check MFA from MFA module
-    // if (supportedMethods.includes(WalnutAdminConstVerifyMethod.MFA)) {
-    //   const mfaEnabled = await this.mfaService.isEnabled(userId)
-    //   if (mfaEnabled) {
-    //     methods.push(WalnutAdminConstVerifyMethod.MFA)
-    //   }
-    // }
+    // Check TOTP / MFA（C10-1：只认已绑定且启用中的 TOTP；webauthn-only 不算 ——
+    // 敏感操作侧目前只有 TOTP 校验实现）
+    if (
+      supportedMethods.includes(WalnutAdminConstVerifyMethod.MFA) &&
+      (await this.userMfaTotpService.isTotpEnabled(userId, em))
+    ) {
+      methods.push(WalnutAdminConstVerifyMethod.MFA)
+    }
 
     return methods
   }
 
   /**
    * Perform verification based on method
+   *
+   * C10-1：MFA 分支复用登录链的 `verifyTotpOrBackupCode`（TOTP 窗口 / 归一化 / 备用码
+   * 消费语义同源）；事务句柄随 `verifyAndGrantPermission` 的 `em` 透传，备用码消费
+   * 走与登录链相同的行锁通道。
    */
   async performVerification(
     userId: string,
     method: IWalnutAdminConstVerifyMethod,
     credential: string,
+    em?: EntityManager,
   ): Promise<boolean> {
     switch (method) {
       case WalnutAdminConstVerifyMethod.PASSWORD:
         return this.verifyPassword(userId, credential)
 
       case WalnutAdminConstVerifyMethod.SMS:
-        return this.verifySmsCode(userId, credential)
+        return this.verifySmsCode(userId, credential, em)
 
       case WalnutAdminConstVerifyMethod.EMAIL:
-        return this.verifyEmailCode(userId, credential)
+        return this.verifyEmailCode(userId, credential, em)
 
       case WalnutAdminConstVerifyMethod.MFA:
-        return this.verifyMfaCode(userId, credential)
+        return this.verifyMfaCode(userId, credential, em)
 
       default:
         return false
@@ -246,18 +263,18 @@ export class SecuritySensitiveService {
   /**
    * Verify SMS code
    */
-  private async verifySmsCode(userId: string, code: string): Promise<boolean> {
+  private async verifySmsCode(userId: string, code: string, em?: EntityManager): Promise<boolean> {
     try {
       // Get phone identity (security purpose)
       const identifier = await this.userIdentitySharedService.getDecryptedIdentifier(
         userId,
-        'phoneNumber',
+        WalnutAdminConstSysUserIdentityType.PHONE_NUMBER,
         WalnutAdminConstSysUserIdentityPurpose.SECURITY,
-        undefined,
+        em,
       )
 
       // Verify code via OTP service
-      return await this.otpSharedService.verifyCode('sms', identifier, code, userId)
+      return await this.otpSharedService.verifyCode(otpType.SMS, identifier, code, userId)
     } catch {
       return false
     }
@@ -266,29 +283,53 @@ export class SecuritySensitiveService {
   /**
    * Verify Email code
    */
-  private async verifyEmailCode(userId: string, code: string): Promise<boolean> {
+  private async verifyEmailCode(
+    userId: string,
+    code: string,
+    em?: EntityManager,
+  ): Promise<boolean> {
     try {
       // Get email identity (security purpose)
       const identifier = await this.userIdentitySharedService.getDecryptedIdentifier(
         userId,
-        'emailAddress',
+        WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
         WalnutAdminConstSysUserIdentityPurpose.SECURITY,
-        undefined,
+        em,
       )
 
       // Verify code via OTP service
-      return await this.otpSharedService.verifyCode('email', identifier, code, userId)
+      return await this.otpSharedService.verifyCode(otpType.EMAIL, identifier, code, userId)
     } catch {
       return false
     }
   }
 
   /**
-   * Verify MFA code
+   * Verify MFA code（C10-1，D8：终结「禁用且烂尾」状态）
+   *
+   * 复用登录链的 TOTP 校验核心（`SysUserMfaTotpService.verifyTotpOrBackupCode`）：
+   * 同一个 6 位窗口（epochTolerance=30）、同一套备用码归一化与一次性消费语义。
+   * 失败（未绑定 / 错码 / 备用码不中）统一收成 false —— 不把内部异常形态泄漏成 500，
+   * 由 `verifyAndGrantPermission` 抛既有的 `business.auth.verificationFailed`（40000），
+   * 前端 VerifyAuth 停在验证步可重试（40119 重试语义）。
    */
-  private async verifyMfaCode(_userId: string, _code: string): Promise<boolean> {
-    // TODO: Implement MFA verification
-    return false
+  private async verifyMfaCode(userId: string, code: string, em?: EntityManager): Promise<boolean> {
+    try {
+      await this.userMfaTotpService.verifyTotpOrBackupCode(userId, code, em)
+      return true
+    } catch (error) {
+      // P3-2（C10-1 微修复）：安全上 fail-closed —— 基础设施错误（DB / 解密 / otplib
+      // 异常）与「码不对」同收成 false，由 verifyAndGrantPermission 统一抛既有 40000，
+      // 不把内部异常形态泄漏给调用方。但失败要留痕，否则基础设施故障会被伪装成
+      // 用户输错码、只表现为「怎么都验不过」。
+      // **credential（TOTP / 备用码）绝不进日志**：只记 userId 与异常摘要。
+      this.logger.warn(
+        `verifyMfaCode failed for user ${userId}: ${
+          error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+        }`,
+      )
+      return false
+    }
   }
 
   /**
@@ -336,8 +377,9 @@ export class SecuritySensitiveService {
    * Verify user identity and grant permission
    *
    * B7c 迁移：事务句柄签名 `dbSession?: ClientSession` → `em?: EntityManager`。
-   * 注意：上游 Mongo 版该形参即未接线（identity 读腿走缺省连接级 manager，`_` 前缀
-   * 声明未使用）—— 缺陷原样迁移登记（phase3-plan §6 B7c），不在本批顺手接线。
+   * C10-1：上游 `em` 开始**真实接线**（MFA 分支）：可用方式探测与 TOTP/备用码校验
+   * 都挂到请求事务上 —— 备用码消费与登录链同口径，事务内 `FOR UPDATE` 保证并发同一
+   * 备用码只被消费一次。
    */
   async verifyAndGrantPermission(
     userId: string,
@@ -347,10 +389,10 @@ export class SecuritySensitiveService {
     method: IWalnutAdminConstVerifyMethod,
     credential: string,
     supportedMethods: IWalnutAdminConstVerifyMethod[],
-    _em?: EntityManager,
+    em?: EntityManager,
   ): Promise<void> {
     // Check if method is allowed
-    const availableMethods = await this.getUserAvailableMethods(userId, supportedMethods)
+    const availableMethods = await this.getUserAvailableMethods(userId, supportedMethods, em)
 
     if (!availableMethods.includes(method)) {
       throw new WalnutAdminExceptionBadRequest({
@@ -359,7 +401,7 @@ export class SecuritySensitiveService {
     }
 
     // Perform verification
-    const isValid = await this.performVerification(userId, method, credential)
+    const isValid = await this.performVerification(userId, method, credential, em)
 
     if (!isValid) {
       throw new WalnutAdminExceptionBadRequest({

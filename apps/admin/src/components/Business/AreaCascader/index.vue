@@ -30,7 +30,8 @@ async function onLoad(option: CascaderOption) {
 }
 
 async function onInit() {
-  const res = await getAreaChildrenByPcodeAPI()
+  // 顶层树：pcode 在 server 侧必填，'0' 是 area.service 的缺省根
+  const res = await getAreaChildrenByPcodeAPI('0')
   options.value = res.map((i) => ({
     ...i,
     isLeaf: depth === 0,
@@ -43,14 +44,14 @@ async function onFeedback() {
 
   // single feedback
   if (!multiple && typeof value.value === 'string') {
-    const feedback = await getAreaFeedbackByCodeAPI(value.value)
+    const feedback = await getAreaFeedbackByCodeAPI([value.value])
 
     options.value = feedback
   }
 
   // multiple feedback
   if (multiple && Array.isArray(value.value)) {
-    const feedbacks = await getAreaFeedbackByCodeAPI(value.value.join(','))
+    const feedbacks = await getAreaFeedbackByCodeAPI(value.value)
 
     options.value = feedbacks
   }

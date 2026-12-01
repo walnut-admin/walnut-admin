@@ -24,22 +24,14 @@ import {
   SysMenuDTOListRequest,
   SysMenuDTOListResponse,
   SysMenuDTOReadResponse,
-  SysMenuDTOSafe,
+  SysMenuDTOResponse,
   SysMenuDTOTreeResponse,
   SysMenuDTOUpdateRequest,
   SysMenuDTOUpdateResponse,
   SysMenuService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  CREATE: 'system:menu:create',
-  READ: 'system:menu:read',
-  UPDATE: 'system:menu:update',
-  DELETE: 'system:menu:delete',
-  LIST: 'system:menu:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -49,8 +41,10 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.MENU,
-  DTO: SysMenuDTOSafe,
-  // list 行是 RealPartialType(SysMenuDTOSafe)：字段集一致、全部可选（P2-6 收尾）。
+  // C2 / D5：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // （Safe 继续只做请求派生基座，list 过滤面不受影响）
+  DTO: SysMenuDTOResponse,
+  // list 行是 RealPartialType(SysMenuDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
   listResponseDTO: SysMenuDTOListResponse,
 })
 
@@ -86,7 +80,7 @@ export class SysMenuController {
     return plainToInstance(SysMenuDTOTreeResponse, res)
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.CREATE)
   @WalnutAdminDecoratorCreate()
   async create(@Body() payload: SysMenuDTOCreateRequest) {
     return plainToInstance(
@@ -95,13 +89,13 @@ export class SysMenuController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysMenuDTOReadResponse, assembleSysMenu(await this.menuService.read(id)))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
     @Body() payload: SysMenuDTOUpdateRequest,
@@ -113,7 +107,7 @@ export class SysMenuController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.DELETE)
   @WalnutAdminDecoratorDelete()
   @WalnutTx()
   // F-50（DOC-14）：_cascade 由 WalnutAdminDecoratorQueryDeleteCascade 生成，
@@ -139,7 +133,7 @@ export class SysMenuController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysMenuDTOListRequest) {
     const res = await this.menuService.list(payload)

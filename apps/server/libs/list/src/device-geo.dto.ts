@@ -5,6 +5,7 @@
  * 容易误以为属于列表共享契约），本批只改文件名与引用路径，类名保持不变（类名属于
  * API 面）。
  */
+import type { IDeviceTypeConst, IWalnutAdminSharedUserAgent } from '@walnut/contract/domain'
 import {
   WalnutAdminDecoratorFieldDate,
   WalnutAdminDecoratorFieldEnum,
@@ -13,22 +14,23 @@ import {
 } from '@walnut-server/decorators/field'
 import { WalnutAdminDecoratorFieldObject } from '@walnut-server/decorators/field/object.decorator'
 import { RealPartialType } from '@walnut-server/utils/dto'
-import { ValueOf } from 'easy-fns-ts'
+import {
+  GEO_COORDINATES_LENGTH,
+  GEO_LATITUDE_MAX,
+  GEO_LATITUDE_MIN,
+  GEO_LONGITUDE_MAX,
+  GEO_LONGITUDE_MIN,
+} from '@walnut/contract'
+import { DeviceTypeConst } from '@walnut/contract/domain'
 
-export const DeviceTypeConst = {
-  DESKTOP: 'desktop',
-  MOBILE: 'mobile',
-  TABLET: 'tablet',
-  BOT: 'bot',
-} as const
-
-export type IDeviceTypeConst = ValueOf<typeof DeviceTypeConst>
+// C5：设备类型值集上收 `@walnut/contract/domain`（本 DTO 只消费，不持有真源）。
+export { DeviceTypeConst, type IDeviceTypeConst } from '@walnut/contract/domain'
 
 export class SharedLngLatDTO {
   @WalnutAdminDecoratorFieldNumber({
     validateOptions: {
-      min: -180,
-      max: 180,
+      min: GEO_LONGITUDE_MIN,
+      max: GEO_LONGITUDE_MAX,
     },
     swaggerOptions: {
       title: 'longitude',
@@ -38,8 +40,8 @@ export class SharedLngLatDTO {
 
   @WalnutAdminDecoratorFieldNumber({
     validateOptions: {
-      min: -90,
-      max: 90,
+      min: GEO_LATITUDE_MIN,
+      max: GEO_LATITUDE_MAX,
     },
     swaggerOptions: {
       title: 'latitude',
@@ -77,8 +79,8 @@ export class SharedGeoPointDTO {
   @WalnutAdminDecoratorFieldNumber({
     isArray: true,
     arrayOptions: {
-      minSize: 2,
-      maxSize: 2,
+      minSize: GEO_COORDINATES_LENGTH,
+      maxSize: GEO_COORDINATES_LENGTH,
       unique: true,
     },
     swaggerOptions: {
@@ -89,7 +91,10 @@ export class SharedGeoPointDTO {
   coordinates: number[]
 }
 
-export class SharedUserAgentDTO {
+// C5/契约收口：形状的纯类型真源在 `@walnut/contract/domain` 的
+// `IWalnutAdminSharedUserAgent`（contract 禁止拖 class-validator / swagger 进前端包），
+// 本类是 wire 面装饰器壳并 implements 它；类名属于 API 面，保持不变。
+export class SharedUserAgentDTO implements IWalnutAdminSharedUserAgent {
   @WalnutAdminDecoratorFieldString({
     swaggerOptions: {
       title: 'operating system',

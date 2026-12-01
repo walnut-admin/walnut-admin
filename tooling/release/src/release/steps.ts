@@ -136,6 +136,39 @@ const RELEASE_BATTERY: BatteryStep[] = [
   // @walnut/api-types 生成物三者锁步。要引导 AppModule（PG/Redis 在线）—— 发版机与
   // 本地 prepush 同一套环境，能跑；CI 没有数据库服务，故 gate-wiring 的 CI 侧走豁免表。
   { id: 'openapi', label: 'OpenAPI 一致性（导出 → 生成 → git diff）', argv: ['openapi:check'] },
+  // 同上（prepush 在 openapi 段之后的契约 lint 段）。Spectral 是 @walnut/scripts 的
+  // devDependency，发版机 `pnpm install` 之后必然可用；它只读 openapi.json，秒级。
+  // contract:diff 刻意**不进**本表：它依赖外部 oasdiff 二进制（或 docker daemon），发版机
+  // 不保证可用；CI 的 openapi job 每次装 oasdiff 后跑同一条命令，是权威触发面
+  // （gate-wiring.test.ts 的 BATTERY_EXEMPT 记了这条口径）。
+  {
+    id: 'contract-lint',
+    label: '契约 lint（Spectral，openapi.json）',
+    argv: ['contract:lint'],
+  },
+  // C12：四条 parity 检查从 server 的 architecture drift spec 迁到 tooling/scripts 的
+  // contract:* 命令族（纯 fs 解析、不需要 PG/Redis）。server vitest 已去重，发版面若漏了
+  // 它们就再也没有别的触发面 —— 所以整组进电池（秒级）。
+  {
+    id: 'contract-routes',
+    label: '契约路由 parity（controller 路由 ↔ contract 路由常量）',
+    argv: ['contract:routes'],
+  },
+  {
+    id: 'contract-coverage',
+    label: '契约路由覆盖率（扫描路由 ↔ openapi.json paths）',
+    argv: ['contract:coverage'],
+  },
+  {
+    id: 'contract-permissions',
+    label: '契约权限码 parity（权限装饰器 ↔ contract 权限码）',
+    argv: ['contract:permissions'],
+  },
+  {
+    id: 'contract-i18n',
+    label: '契约 i18n parity（JSON ↔ 生成物 ↔ contract 响应码）',
+    argv: ['contract:i18n'],
+  },
   // 同上。手写的 `.d.ts` 关掉 `skipLibCheck` 查一遍 —— 那些文件里的错平时会静默退化成 any。
   { id: 'dts', label: '手写 .d.ts 检查（关掉 skipLibCheck）', argv: ['lint:dts'] },
   // 同上。turbo.json 写错一个产物目录/依赖边不会报错，只会让 turbo 报 FULL TURBO 却少跑或少产出；

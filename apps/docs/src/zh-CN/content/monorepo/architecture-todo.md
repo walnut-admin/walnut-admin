@@ -175,7 +175,8 @@
 | **store 工厂迁移**       | **M** | `createWalnutStore()` 只在 `@walnut/client` 内部被引用（`src/index.ts` + `store/createWalnutStore.ts`），admin 侧 26 个 store 文件 **0 处**使用（判据：`rg createWalnutStore apps/admin`）。新 store 优先用它，别再复制模式                                                                                                                                                                                                                                                                                                                                                      |
 
 > 已完成但仍需记住口径的两条：**API 路由迁移收尾**（U2 批）47 个 controller 前缀全部改用 contract 常量，
-> `route-catalog.drift.spec` 即 parity 门禁；**server 方法级路径仍是相对字面量**（Nest 的方法路径相对前缀，
+> parity 门禁即 `pnpm walnut contract:routes`（`tooling/scripts/src/ci/contract-routes.ts`，2026-12-01 C12 迁入，
+> 原名为 server 侧 `route-catalog.drift.spec`）；**server 方法级路径仍是相对字面量**（Nest 的方法路径相对前缀，
 > 换成绝对常量会改变路由），由 openapi 零 diff 兜底。
 
 ### P3 — 远期 / 条件触发

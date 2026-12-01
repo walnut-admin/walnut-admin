@@ -1,44 +1,61 @@
 import type {
   MeSecurityTab1Status,
+  SystemUserIdentityBindRequest,
+  SystemUserIdentityCheckRequest,
   SystemUserIdentityPurpose,
+  SystemUserIdentityStatusRequest,
   SystemUserIdentityType,
+  SystemUserIdentityVerifyRequest,
 } from '@walnut/api-types'
-import type { IRequestPayload } from '../request'
 import { SystemEndpointRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
+import { appendRoute } from '../path'
+
+/*
+ * `type` / `purpose` 是**路径参数**（server `user_identity.controller.ts` 用
+ * `@Param('type')` / `@Param('purpose')` 取值，body 只剩 DTO 字段）—— 因此这里的函数签名
+ * 把路径参数显式前置、body 用生成 DTO，不再把路径字段混进请求体对象。
+ *
+ * body 是**整包透传**（`data` 原样进请求体），依赖调用点传**对象字面量**：server 全局
+ * ValidationPipe 开了 `forbidNonWhitelisted: true`，body 里多一个 DTO 白名单外的键就是
+ * 40099。未来若把带额外运行时键的变量（表单模型 / store 快照等）直接传进来，会在运行时
+ * 变成 400 —— 那时请先在调用点显式挑出 DTO 字段，别放宽这里的签名。
+ */
 
 /**
  * @description get user center security tab 1 status
  */
 export function getSecurityTab1StatusAPI2(purpose: SystemUserIdentityPurpose) {
   return getAppAxios().get<MeSecurityTab1Status>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_STATUS}/${purpose}`,
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_STATUS, purpose),
   })
 }
 
 /**
  * @description check user identity
  */
-export function checkUserIdentityAPI(data: IRequestPayload.System.UserIdentity.Check) {
+export function checkUserIdentityAPI(
+  type: SystemUserIdentityType,
+  purpose: SystemUserIdentityPurpose,
+  data: SystemUserIdentityCheckRequest,
+) {
   return getAppAxios().post<boolean>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_CHECK}/${data.type}/${data.purpose}`,
-    data: {
-      identifier: data.identifier,
-    },
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_CHECK, type, purpose),
+    data,
   })
 }
 
 /**
  * @description bind user identity
  */
-export function bindUserIdentityAPI(data: IRequestPayload.System.UserIdentity.Bind) {
+export function bindUserIdentityAPI(
+  type: SystemUserIdentityType,
+  purpose: SystemUserIdentityPurpose,
+  data: SystemUserIdentityBindRequest,
+) {
   return getAppAxios().post<boolean>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_BIND}/${data.type}/${data.purpose}`,
-    data: {
-      identifier: data.identifier,
-      verifyCode: data.verifyCode,
-      setAsSecurity: data.setAsSecurity,
-    },
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_BIND, type, purpose),
+    data,
   })
 }
 
@@ -50,7 +67,7 @@ export function unBindUserIdentityAPI(
   purpose: SystemUserIdentityPurpose,
 ) {
   return getAppAxios().delete<boolean>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_UNBIND}/${type}/${purpose}`,
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_UNBIND, type, purpose),
   })
 }
 
@@ -62,30 +79,34 @@ export function sendCodeForVerifyAPI(
   purpose: SystemUserIdentityPurpose,
 ) {
   return getAppAxios().post<boolean>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_SEND_CODE}/${type}/${purpose}`,
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_SEND_CODE, type, purpose),
   })
 }
 
 /**
  * @description update user identity status
  */
-export function updateUserIdentityStatusAPI(data: IRequestPayload.System.UserIdentity.Status) {
+export function updateUserIdentityStatusAPI(
+  type: SystemUserIdentityType,
+  purpose: SystemUserIdentityPurpose,
+  data: SystemUserIdentityStatusRequest,
+) {
   return getAppAxios().put<boolean>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_STATUS}/${data.type}/${data.purpose}`,
-    data: {
-      status: data.status,
-    },
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_STATUS, type, purpose),
+    data,
   })
 }
 
 /**
  * @description verify user identity
  */
-export function verifyUserIdentityAPI(data: IRequestPayload.System.UserIdentity.Verify) {
+export function verifyUserIdentityAPI(
+  type: SystemUserIdentityType,
+  purpose: SystemUserIdentityPurpose,
+  data: SystemUserIdentityVerifyRequest,
+) {
   return getAppAxios().post<boolean>({
-    url: `${SystemEndpointRoutes.USER_IDENTITY_VERIFY}/${data.type}/${data.purpose}`,
-    data: {
-      verifyCode: data.verifyCode,
-    },
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_VERIFY, type, purpose),
+    data,
   })
 }

@@ -1174,6 +1174,25 @@
   `fontSizeConst` 为值集真源。生成类型 `fontSize: 10 | 12 | 14 | 16 | 20`
   （openapi `enum: [10,12,14,16,20]`）。
 
+### P3-14 logger / monitor-cache 行无 `id`，两个 read 端点无 schema —— 【已收口 2026-11-30（C2）】
+
+- **位置**：① `app/logger`（list 行 = `AppLoggerDTO`，无 id；`read` 手工返回
+  `{fileName, filePath, fileContent: string[]}` 无任何 swagger 装饰）；②
+  `app/monitor/cache`（list 行 = `AppMonitorCacheDTO`，无 id；`read` 手工返回 `{value}`）。
+- **现象**：admin `BaseAPI<T extends { id: string }>` 下这两个模块的行类型被迫带
+  约束性虚构 `id`（CRUD 实际用 `filePath` / `key` 做 rowKey）；read 端点响应与 list 行
+  不同形且无 schema，admin 只能手写。
+- **实测证据**：`logger.service.read` / `cache.controller.read` 返回字面量；
+  `views/app/logger/index.vue` `keyField = 'filePath'`、`views/app/monitor/cache/index.vue`
+  `keyField = 'key'`。
+- **建议**：给 read 端点补专用响应 DTO（顺带修 `dictData` 同类的「手工返回无文档」面）；
+  id 虚构可在 server 决定是否给两表真实主键后再摘。
+- **修法（分段）**：read 端点专用响应 DTO 于 2026-10-29 文档债批次补齐
+  （`AppLoggerReadResponseDTO` / `AppMonitorCacheReadResponseDTO`，wire 零变化）；剩余
+  「list 行 id 虚构」由 C2（D6：无 id 行补真实 id）在 server 侧给 `AppLoggerDTO` /
+  `AppMonitorCacheDTO` 补稳定 id，`packages/generated/api-types/src/index.ts` 的
+  `& { id: string }` 垫层随之清零。本条至此完整收口。
+
 ### P3-15 `AppMonitorUserDTO.userId` 标必填 `string`，wire 上未登录访客为 `null` —— 【已修复 2026-10-29】
 
 - **位置**：`app/monitor/user/dto/user.dto.ts`（`@Expose() userId: string` 无可空标记）。

@@ -1,16 +1,8 @@
 /**
  * User Module Constants
- * （自 schema/user.schema.ts 搬出：schema 只留 DTO 元数据类，业务常量归 const 文件；
- * gender 枚举按 GB 标准定义，admin 侧未消费，故留在 server 模块内）
+ * （C5：性别值集上收 `@walnut/contract/domain`，本文件退化为 re-export 壳；
+ * 性别是 GB 标准的**数值**枚举 0 / 1 / 2 / 9 —— 字典 gbt_sex 是字符串，C7 对齐，
+ * wire / DTO 面保持数值。）
  */
 
-import type { ValueOf } from 'easy-fns-ts'
-
-export const SysUserGenderConst = {
-  UNKNOWN: 0,
-  MALE: 1,
-  FEMALE: 2,
-  UNDESCRIBED: 9,
-} as const
-
-export type SysUserGenderConstType = ValueOf<typeof SysUserGenderConst>
+export { SysUserGenderConst, type SysUserGenderConstType } from '@walnut/contract/domain'

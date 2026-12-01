@@ -15,20 +15,13 @@ import {
 } from '@walnut-server/guards'
 import { WalnutAdminPipeCacheKey } from '@walnut-server/pipes'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
-import { AppRoutes, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
 import {
   AppMonitorCacheDTO,
   AppMonitorCacheDTOListRequest,
   AppMonitorCacheDTOListResponse,
   AppMonitorCacheReadResponseDTO,
 } from './dto/cache.dto'
-
-const Permissions = {
-  LIST: 'app:monitor:cache:list',
-  READ: 'app:monitor:cache:read',
-  DELETE: 'app:monitor:cache:delete',
-  CLEAR: 'app:monitor:cache:clear',
-} as const
 
 const { WalnutAdminDecoratorList, WalnutAdminDecoratorDelete } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.APP_CACHE,
@@ -50,7 +43,7 @@ export class AppMonitorCacheController {
 
   @Get(':key')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.CACHE.READ)
   @ApiParam({
     name: 'key',
     type: String,
@@ -76,7 +69,7 @@ export class AppMonitorCacheController {
   // need to define before `WalnutAdminDecoratorDelete`
   @Delete('/clear')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.CLEAR)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.CACHE.CLEAR)
   // F-18（DOC-07）：clear 此前 200 无 schema（handler 返回 boolean）。
   @ApiWalnutOkResponse({
     description: 'clear the whole app cache',
@@ -91,13 +84,19 @@ export class AppMonitorCacheController {
     return true
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.CACHE.DELETE)
   @WalnutAdminDecoratorDelete('key')
   async deleteCache(@Param('key', new WalnutAdminPipeCacheKey()) key: string) {
     // P2-4 契约：delete 是 **fire-and-forget** —— 响应先于 Redis DEL 落盘，data 恒为空
     // （`void` 表达式值为 undefined，序列化后无 data）。客户端不得把 20000 当作「键已
     // 消失」的同步保证；需要确认删除请随后 GET read（键缺失回 value: null）。该语义由
     // monitor.api-spec 的「响应后键消失（轮询）」用例钉住。
+    //
+    // C7 review 跟进（防呆）：单条删除与 clear 共用保护集 —— built-in / auth / system 是
+    // 运行时状态（直调 API 删 AUTH:SESSIONS 会踢人、删 SECURITY:LOCK 绕锁定）。检查必须
+    // 在 fire-and-forget 之前 await 完：拒绝时抛受控 40099，键保持原样、不做任何删除。
+    await this.cacheService.assertDeletable(key)
+
     // 异常兜底统一走 fireAndForget：rejection 记日志不外泄（Redis 抖动不再是进程级
     // unhandledRejection），即便如此，返回的 res 仍是 void → 响应 data 恒为空（P2-4 契约不变）。
     const res = fireAndForget(this.cacheService.del(key), this.logger, 'monitor cache delete')
@@ -109,7 +108,7 @@ export class AppMonitorCacheController {
     return res
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.CACHE.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: AppMonitorCacheDTOListRequest) {
     const res = await this.cacheService.list(payload)

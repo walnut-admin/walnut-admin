@@ -288,9 +288,10 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
   },
   {
     id: 'seed',
-    label: '初始化数据形态（必需集合 / 禁入集合 / 体积 / 凭据形状 / 引用完整性）',
+    label:
+      '初始化数据形态（必需集合 / 禁入集合 / 体积 / 凭据形状 / 引用完整性 / 权限·字典 parity / 菜单↔视图）',
     argv: ['lint:seed'],
-    why: '这份数据**随仓库发布、并被 `db:seed` 直接灌进库**，失效方式全是静默的：有人把 `app_key`（真私钥 PEM、AES keyB64）或凭证表手工导进来 = 私钥进公开仓；有人塞 `shared_area` = 89MB 进 git 历史；有人直接 dump 未裁剪的 `sys_user` = 开发者本人账号被发布（原始导出里就有）；引用被改坏（角色指向不存在的菜单）= 登录后侧边栏空掉且不报错。判据全落在数据本身、不需要数据库，所以能进这道闸。',
+    why: '这份数据**随仓库发布、并被 `db:seed` 直接灌进库**，失效方式全是静默的：有人把 `app_key`（真私钥 PEM、AES keyB64）或凭证表手工导进来 = 私钥进公开仓；有人塞 `shared_area` = 89MB 进 git 历史；有人直接 dump 未裁剪的 `sys_user` = 开发者本人账号被发布（原始导出里就有）；引用被改坏（角色指向不存在的菜单）= 登录后侧边栏空掉且不报错。C4 起还覆盖「菜单 component 在 admin 视图里不存在 = 空白页」「菜单 name 与 defineOptions 不一致 = keep-alive 静默失效」「字典 label 缺双语翻译 / 同值重复行」。判据全落在数据与源码文本上、不需要数据库，所以能进这道闸。',
   },
   {
     id: 'openapi',
@@ -329,6 +330,48 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     //   openapi:generate 写 schema.d.ts）—— 它红的时候工作区已经被改过了：别当成「只是检查
     //   没过」，先看 git diff 判断改动是真实的新生成物还是被旧环境写脏。
     why: '前端类型真源是 server 装饰器反射出的 openapi.json（`@walnut/api-types` 的 schema.d.ts 从它生成）。server DTO 改了而生成物没跟着重导出时，前端类型就在静默说谎，且没有任何编译错误——只有这里重跑「导出+生成+diff」能看见。注意：导出要引导 AppModule，本地需要 `pnpm setup-env` 解密出的 env-local 与 WSL 容器（PG 5432 / Redis 6379）在线，环境不在时这一段必然失败——修好环境再推，不许为此摘闸。',
+  },
+  {
+    id: 'contract-lint',
+    label: '契约 lint（Spectral：operationId / summary|description / 200 schema / 唯一性）',
+    // 规则集 + allowlist 在 tooling/scripts/contract/；Spectral 是 @walnut/scripts 的 devDependency，
+    // 正常 pnpm install 之后必然可用（sources 见 contract-lint.ts 头注释）。
+    argv: ['contract:lint'],
+    why: 'openapi.json 是前端类型的真源，但 operationId 改名、200 响应丢 schema、重复 operationId 都不影响 server 编译与单测，也不被 openapi 的「导出 → 生成 → git diff」发现 —— 那一份只保证生成物与当前导出锁步，不评价文档形态。规则为「summary ∨ description 至少其一」（196 个存量端点只有 summary，Nest 的 @ApiOperation({ summary }) 即承载端点语义）；当前 allowlist 只剩 2 条 PascalCase 方法名 + 2 条 OAS 3.0 的 type:null，新增违规直接红。',
+  },
+  {
+    id: 'contract-diff',
+    label: '契约 breaking diff（oasdiff，基线 origin/main，fail-on WARN）',
+    // 本机没有 oasdiff 二进制、也没有 docker daemon 时子进程退 3（SkippedError），本段显示
+    // 「跳过未验证」而不判红；CI 的 openapi job 装了 oasdiff，是权威闸门（workflow 见 ci.yml）。
+    argv: ['contract:diff'],
+    why: '破坏性契约变更只有在合并进 main **之前**拦得住：合并之后 main 与自己的基线不再有 diff。本地这一段是提前量（按 oasdiff / docker 可用性降级），CI 的 openapi job 才是权威闸门。档位是 fail-on WARN（C12 起）：当前分支相对 main 的 39 条 ERR 与 80 条 WARN 逐条记在 contract/ 的两份一次性账本里，同端点新增的**不同** breaking（ERR 或 WARN）仍会红。',
+  },
+  {
+    id: 'contract-routes',
+    label: '契约路由 parity（controller 路由 ↔ contract 路由常量）',
+    // C12 从 server 的 architecture drift spec 迁入（纯 fs 解析、不 import server 运行时），
+    // 与 contract-lint / contract-diff 同住 contract:* 命令族。
+    argv: ['contract:routes'],
+    why: '前缀缺常量、路由没被覆盖、contract 值没有执行点（孤儿）、占位名漂移（contract `{id}` vs 路由 `:idd`）全是静默失效：消费面按名字填参，路由改了不红直到运行期 404。迁移后 server vitest 不再跑同一份检查（去重），这里就是唯一触发面。',
+  },
+  {
+    id: 'contract-coverage',
+    label: '契约路由覆盖率（扫描路由 ↔ openapi.json paths）',
+    argv: ['contract:coverage'],
+    why: 'openapi.json 是前端类型真源：新增路由忘写 swagger 装饰器 / 被 @ApiExcludeEndpoint / 路由形态反射不到，端点会从文档里静默消失（前端类型与 e2e 桥都缺）。openapi 段只保证导出物与提交物一致，不保证导出物完整 —— 本段双向 + 基数对账补这一面。',
+  },
+  {
+    id: 'contract-permissions',
+    label: '契约权限码 parity（权限装饰器 ↔ contract 权限码）',
+    argv: ['contract:permissions'],
+    why: '权限串拼错、新端点忘登记、contract 里有死权限都不影响编译与单测。本段双向锚定 + 唯一性/形态检查；demo / error 演练端点的排除前缀只许出现在那两个 controller —— 把真权限藏进排除名单会在这里红。',
+  },
+  {
+    id: 'contract-i18n',
+    label: '契约 i18n parity（JSON ↔ i18n.generated.d.ts ↔ contract 响应码）',
+    argv: ['contract:i18n'],
+    why: "生成物是 I18nPath 的唯一真源且此前零守卫：改完 JSON 忘重新生成，`t('response.40402')` 就在类型层面消失，运行期直接回 key 原文。本段双向全等（两种语言各自比）+ response 覆盖 contract 全部业务码（两边同时缺一个码只有这里看得见）。",
   },
   {
     id: 'dts',

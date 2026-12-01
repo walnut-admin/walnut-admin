@@ -132,6 +132,18 @@
     "updated_at": "2025-07-30T06:42:07.457Z"
   },
   {
+    "id": "185f6162-cff4-470e-8229-6479b222f981",
+    "type_id": "cff333d5-4b50-5d47-a1db-e1298fa09d74",
+    "label": "dict.app_cache_type.shared",
+    "value": "shared",
+    "sort_order": 4,
+    "status": true,
+    "tag_type": "info",
+    "description": null,
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
     "id": "1b8c344b-e556-5d71-b8df-a1f83f1a8865",
     "type_id": "d9f83031-71a5-5a61-bc5a-3fdaf82c710a",
     "label": "dict.nation.hz",
@@ -190,6 +202,18 @@
     "description": null,
     "created_at": "2022-04-05T11:55:53.050Z",
     "updated_at": "2022-04-05T11:55:53.050Z"
+  },
+  {
+    "id": "25b8f351-b979-449f-b072-23c4c5728447",
+    "type_id": "978daccd-2845-52b2-ad2f-41883e239b9d",
+    "label": "dict.sys_auth_type.otp",
+    "value": "otp",
+    "sort_order": 5,
+    "status": true,
+    "tag_type": "info",
+    "description": null,
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
   },
   {
     "id": "2600f916-c1a0-5af2-8dd0-214d2a05f3e8",
@@ -274,18 +298,6 @@
     "description": null,
     "created_at": "2025-11-07T07:12:10.495Z",
     "updated_at": "2025-11-07T07:12:10.495Z"
-  },
-  {
-    "id": "2e417eb6-d0c4-507b-a7f9-5453f2bcb00f",
-    "type_id": "cff333d5-4b50-5d47-a1db-e1298fa09d74",
-    "label": "dict.app_cache_type.verify_code",
-    "value": "verify-code",
-    "sort_order": 4,
-    "status": true,
-    "tag_type": "warning",
-    "description": null,
-    "created_at": "2022-09-29T08:22:58.519Z",
-    "updated_at": "2022-09-29T08:22:58.519Z"
   },
   {
     "id": "2e8468c3-ee3f-5827-8a24-b18433c12e5e",
@@ -504,18 +516,6 @@
     "updated_at": "2022-04-05T12:11:24.717Z"
   },
   {
-    "id": "4419533f-8219-50dd-8a43-bb67360a7d36",
-    "type_id": "cff333d5-4b50-5d47-a1db-e1298fa09d74",
-    "label": "dict.app_cache_type.auth_permissions",
-    "value": "auth-permissions",
-    "sort_order": 2,
-    "status": true,
-    "tag_type": "info",
-    "description": null,
-    "created_at": "2022-09-29T08:21:50.379Z",
-    "updated_at": "2022-09-29T08:21:50.379Z"
-  },
-  {
     "id": "464979d9-e563-55ae-b9bf-7ba79d17c08a",
     "type_id": "59c83cda-edfd-5f0e-9a48-caada5c5c8a4",
     "label": "dict.edu.zdzkjy",
@@ -612,16 +612,16 @@
     "updated_at": "2022-04-05T12:01:23.877Z"
   },
   {
-    "id": "4e551891-7614-57d9-a250-6bd17f0d7c6d",
-    "type_id": "cff333d5-4b50-5d47-a1db-e1298fa09d74",
-    "label": "dict.app_cache_type.locales",
-    "value": "sys-locale-messages",
-    "sort_order": 6,
+    "id": "4d7cdf67-e3c5-4c08-ae94-3937bf858957",
+    "type_id": "28479366-45c9-5798-bc22-da930a4f3a71",
+    "label": "dict.sys_operate_type.opaque_change_password",
+    "value": "auth.opaque.changePassword",
+    "sort_order": 10,
     "status": true,
     "tag_type": "warning",
     "description": null,
-    "created_at": "2022-09-29T08:23:16.980Z",
-    "updated_at": "2025-05-26T05:19:23.650Z"
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
   },
   {
     "id": "50f3a6dd-3c26-57b4-9c34-168721aedaec",
@@ -744,6 +744,18 @@
     "updated_at": "2022-10-09T09:07:55.779Z"
   },
   {
+    "id": "6095cb2c-d138-408e-994d-dc1bcb5ee571",
+    "type_id": "cff333d5-4b50-5d47-a1db-e1298fa09d74",
+    "label": "dict.app_cache_type.auth",
+    "value": "auth",
+    "sort_order": 2,
+    "status": true,
+    "tag_type": "warning",
+    "description": null,
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
     "id": "60b8821e-11ed-57b9-b07d-bab0bde57c49",
     "type_id": "978daccd-2845-52b2-ad2f-41883e239b9d",
     "label": "dict.sys_auth_type.email",
@@ -862,18 +874,6 @@
     "description": null,
     "created_at": "2022-04-05T12:07:04.153Z",
     "updated_at": "2022-04-05T12:07:04.153Z"
-  },
-  {
-    "id": "6da366c0-f944-5c5a-866d-49596255ef05",
-    "type_id": "cff333d5-4b50-5d47-a1db-e1298fa09d74",
-    "label": "dict.app_cache_type.sysLangIdList",
-    "value": "sys-lang-id-list",
-    "sort_order": 7,
-    "status": true,
-    "tag_type": "warning",
-    "description": null,
-    "created_at": "2025-05-26T05:20:28.425Z",
-    "updated_at": "2025-05-26T05:20:28.425Z"
   },
   {
     "id": "7003e8b2-31e3-5bc2-a84c-5012ed889d73",
@@ -1140,18 +1140,6 @@
     "updated_at": "2022-04-05T09:50:13.492Z"
   },
   {
-    "id": "8c99af0b-7665-5cfb-96c2-c5d433f9c978",
-    "type_id": "cff333d5-4b50-5d47-a1db-e1298fa09d74",
-    "label": "dict.app_cache_type.sysDeviceIdList",
-    "value": "sys-device-id-list",
-    "sort_order": 5,
-    "status": true,
-    "tag_type": "info",
-    "description": null,
-    "created_at": "2025-05-26T05:19:15.359Z",
-    "updated_at": "2025-05-26T05:19:15.359Z"
-  },
-  {
     "id": "8d43d07e-7c9d-5f34-810d-49bfdcc1b784",
     "type_id": "28479366-45c9-5798-bc22-da930a4f3a71",
     "label": "dict.sys_operate_type.deleted_recover",
@@ -1224,6 +1212,18 @@
     "updated_at": "2022-04-05T11:52:15.470Z"
   },
   {
+    "id": "9a3a1ef1-3f3a-4c48-b4ac-00c790a4bb2e",
+    "type_id": "cff333d5-4b50-5d47-a1db-e1298fa09d74",
+    "label": "dict.app_cache_type.system",
+    "value": "system",
+    "sort_order": 5,
+    "status": true,
+    "tag_type": "warning",
+    "description": null,
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
     "id": "9a9761f5-bb09-5065-9240-5cc112a1458f",
     "type_id": "59c83cda-edfd-5f0e-9a48-caada5c5c8a4",
     "label": "dict.edu.yjsbjy",
@@ -1270,6 +1270,18 @@
     "description": null,
     "created_at": "2022-04-05T11:58:43.358Z",
     "updated_at": "2022-04-05T11:58:43.358Z"
+  },
+  {
+    "id": "9d5b421f-0dcd-42bf-8678-746067aabe49",
+    "type_id": "28479366-45c9-5798-bc22-da930a4f3a71",
+    "label": "dict.sys_operate_type.user_lock_reset",
+    "value": "user.lock.reset",
+    "sort_order": 11,
+    "status": true,
+    "tag_type": "warning",
+    "description": null,
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
   },
   {
     "id": "9d6b06db-dde8-5d0f-a694-c081f1abde43",
@@ -1426,6 +1438,18 @@
     "description": null,
     "created_at": "2022-04-05T09:42:21.618Z",
     "updated_at": "2022-04-05T09:42:21.618Z"
+  },
+  {
+    "id": "ad69bfae-e3fd-4a0f-ae20-410b76594550",
+    "type_id": "4c894f9d-e00c-5bb5-ac56-d094351ab8b4",
+    "label": "dict.sys_operate_action.auth",
+    "value": "AUTH",
+    "sort_order": 10,
+    "status": true,
+    "tag_type": "warning",
+    "description": null,
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
   },
   {
     "id": "ad85ee2a-7f5b-51d3-ab9b-b9f898429d41",
@@ -1680,16 +1704,16 @@
     "updated_at": "2022-04-01T09:04:40.839Z"
   },
   {
-    "id": "cdf8ca5d-2d30-50bf-a72a-6ea054ff97e0",
+    "id": "cd9f4a54-9b88-450c-9cb1-ea316e9def37",
     "type_id": "978daccd-2845-52b2-ad2f-41883e239b9d",
-    "label": "dict.sys_auth_type.other.qq",
-    "value": "qq",
-    "sort_order": 5,
+    "label": "dict.sys_auth_type.other.google_fed_cm",
+    "value": "googleFedCM",
+    "sort_order": 8,
     "status": true,
-    "tag_type": "primary",
+    "tag_type": "info",
     "description": null,
-    "created_at": "2022-09-14T02:04:03.117Z",
-    "updated_at": "2022-09-14T02:51:25.306Z"
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
   },
   {
     "id": "cef9f2f2-7c2c-502f-8b6e-b9bd9c7c3bc2",
@@ -1978,18 +2002,6 @@
     "description": "系统默认状态假值",
     "created_at": "2022-02-20T03:33:59.175Z",
     "updated_at": "2022-03-24T09:50:49.280Z"
-  },
-  {
-    "id": "fd1ee856-ccd8-5455-81be-56b00732a223",
-    "type_id": "cff333d5-4b50-5d47-a1db-e1298fa09d74",
-    "label": "dict.app_cache_type.sharedArea",
-    "value": "shared-area",
-    "sort_order": 8,
-    "status": true,
-    "tag_type": "error",
-    "description": null,
-    "created_at": "2025-05-26T05:20:43.332Z",
-    "updated_at": "2025-05-26T05:20:43.332Z"
   },
   {
     "id": "fea94f82-d836-52e1-bedc-47a5a0666704",

@@ -2,7 +2,7 @@
 
 /* eslint-disable */
 /* prettier-ignore */
-import { Path } from "nestjs-i18n"
+import type { Path } from "nestjs-i18n"
 /* prettier-ignore */
 export type I18nTranslations = {
     "business": {
@@ -13,10 +13,56 @@ export type I18nTranslations = {
             "delete": {
                 "recoverFail": string;
             };
+            "dept": {
+                "parentNotFound": string;
+                "parentCycle": string;
+                "hasChildren": string;
+                "hasEmployees": string;
+            };
+            "post": {
+                "hasEmployees": string;
+            };
+            "employee": {
+                "deptNotFound": string;
+                "postNotFound": string;
+                "userNotFound": string;
+            };
+            "user": {
+                "unLock": {
+                    "pwdErr": string;
+                    "pwdRequired": string;
+                    "pwdLocked": string;
+                    "pwdLength": string;
+                };
+            };
         };
         "auth": {
+            "opaque": {
+                "passwordError": string;
+                "serverStaticKeyMismatch": string;
+            };
             "sendVerifyCodeError": string;
             "verifyCodeError": string;
+            "invalidOtpType": string;
+            "authFailed": string;
+            "emailAlreadyBound": string;
+            "identityAlreadyBound": string;
+            "identityAlreadyUsed": string;
+            "useVerifyEndpoint": string;
+            "noVerifyMethodAvailable": string;
+            "verifyMethodNotAllowed": string;
+            "verificationFailed": string;
+            "sensitiveVerificationRequired": string;
+            "unbindAtLeastOneLoginMethodRequired": string;
+            "mfa": {
+                "verifyFail": string;
+                "totp": {
+                    "alreadyBound": string;
+                };
+                "webauthn": {
+                    "alreadyBound": string;
+                };
+            };
         };
     };
     "email": {
@@ -44,8 +90,9 @@ export type I18nTranslations = {
         "40000": string;
         "40001": string;
         "40002": string;
-        "40003": string;
-        "40004": string;
+        "40011": string;
+        "40012": string;
+        "40099": string;
         "40100": string;
         "40101": string;
         "40102": string;
@@ -58,21 +105,42 @@ export type I18nTranslations = {
         "40109": string;
         "40110": string;
         "40111": string;
+        "40112": string;
+        "40113": string;
+        "40114": string;
+        "40115": string;
+        "40116": string;
+        "40117": string;
+        "40118": string;
+        "40119": string;
         "40300": string;
         "40400": string;
         "40401": string;
+        "40402": string;
         "40600": string;
         "40601": string;
         "40602": string;
         "40603": string;
         "40604": string;
         "40605": string;
+        "40606": string;
+        "40607": string;
+        "40608": string;
+        "40609": string;
+        "40610": string;
+        "40666": string;
+        "40667": string;
         "40800": string;
         "42900": string;
+        "42901": string;
         "50000": string;
         "50001": string;
+        "50002": string;
+        "50003": string;
         "50300": string;
         "50301": string;
+        "50302": string;
+        "50303": string;
         "50400": string;
         "50500": string;
     };

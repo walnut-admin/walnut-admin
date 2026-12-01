@@ -36,7 +36,8 @@ cd apps/server && pnpm gen:doc:serve  # 生成后起本地静态服务（常驻�
 1. **路由页是空的（或几乎为空）**。compodoc 只认字面量形式的路由路径；本仓 controller 的
    `@Controller(...)` 前缀全部是对 `@walnut/contract` 路由常量的引用（`Group.KEY`），它解析不了。
    所以产物里的路由栏没有参考价值 —— 路由的真源是 `apps/server/openapi.json` 与
-   `apps/server/apps/api/test/architecture/route-catalog.drift.spec.ts`，不是 compodoc。
+   `tooling/scripts/src/ci/contract-routes.ts`（C12 起；原 server 的 route-catalog drift spec
+   已整体迁入 `tooling/scripts` 的 `contract:routes` 命令），不是 compodoc。
 
 2. **JSON 导出缺 controllers 与 entities**。`-e json` 产出的文件名是 `documentation.json`，
    但其顶层只有 pipes / interfaces / injectables / guards / interceptors / classes / directives /

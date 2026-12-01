@@ -1,3 +1,4 @@
+import type { ValidationArguments, ValidatorConstraintInterface } from 'class-validator'
 import type {
   IWalnutAdminConstSecurityLevel,
   IWalnutAdminConstVerifyMethod,
@@ -8,12 +9,45 @@ import {
   WalnutAdminDecoratorFieldNumber,
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
+import { BACKUP_CODE_MAX_LENGTH, VERIFY_CODE_LENGTH } from '@walnut/contract'
+import { Validate, ValidatorConstraint } from 'class-validator'
 import {
   IWalnutAdminConstSecuritySensitiveType,
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
   WalnutAdminConstVerifyMethod,
 } from './sensitive.const'
+
+/**
+ * P3-4（C10-1 微修复）：`credential` 的**条件**长度校验 —— 仅 method=mfa 时要求 6..20。
+ *
+ * 服务端校验核心本身 fail-closed（错码 / 超长一律 40000），这里补的是管道层防御纵深。
+ * 6..20 与登录链 `SysUserMfaDeviceVerifyTotpDTO` 同源（`@walnut/contract` 的
+ * `VERIFY_CODE_LENGTH` / `BACKUP_CODE_MAX_LENGTH`）：TOTP 6 位、备用码最多 20 字符。
+ * 其余 method（email / sms）长度由各自 OTP 通道判定，这里一律跳过 —— 因此不能用
+ * `@ValidateIf` 挂在字段上（它会把该字段的 IsString / IsNotEmpty 一并跳过），改用
+ * 「条件内返回 true」的约束实现，基础校验始终生效。
+ */
+@ValidatorConstraint({ name: 'sensitiveCredentialMfaLength', async: false })
+class SensitiveCredentialMfaLengthConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown, args: ValidationArguments): boolean {
+    const { method } = args.object as SecuritySensitiveVerifyRequestDTO
+
+    if (method !== WalnutAdminConstVerifyMethod.MFA) {
+      return true
+    }
+
+    return (
+      typeof value === 'string' &&
+      value.length >= VERIFY_CODE_LENGTH &&
+      value.length <= BACKUP_CODE_MAX_LENGTH
+    )
+  }
+
+  defaultMessage(): string {
+    return `credential must be ${VERIFY_CODE_LENGTH}-${BACKUP_CODE_MAX_LENGTH} characters when method is mfa`
+  }
+}
 
 /**
  * 敏感操作检查的 wire 响应面。
@@ -81,6 +115,8 @@ export class SecuritySensitiveVerifyRequestDTO {
   })
   method: IWalnutAdminConstVerifyMethod
 
+  // P3-4：条件长度（仅 method=mfa，6..20）—— 见文件顶部约束类；email/sms 不受限。
+  @Validate(SensitiveCredentialMfaLengthConstraint)
   @WalnutAdminDecoratorFieldString({
     swaggerOptions: {
       title: 'credential',

@@ -10,17 +10,13 @@ import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@wa
 import { SysUserMeService } from '@walnut-server/identity'
 
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-import { SysUserDTOSafe } from '@/modules/system/user/dto/user.dto'
+import { SysUserDTOResponse } from '@/modules/system/user/dto/user.dto'
 import {
   SysUserMeDTOUpdateProfileRequest,
   SysUserMeSecurityTab2ResponseDTO,
 } from '@/modules/system/user/dto/user.me.dto'
-
-const Permissions = {
-  UPDATE_PROFILE: 'system:user:updateProfile',
-} as const
 
 @Controller(SystemRoutes.USER_ME)
 @ApiTags('system/user/me')
@@ -29,17 +25,17 @@ export class SysUserMeController {
 
   @Put('profile')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE_PROFILE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.UPDATE_PROFILE)
   @ApiWalnutOkResponse({
     description: 'update profile',
-    DTO: SysUserDTOSafe,
+    DTO: SysUserDTOResponse,
   })
   async updateProfile(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Body() payload: SysUserMeDTOUpdateProfileRequest,
   ) {
     const profile = await this.userMeService.updateProfile(user.userId, payload)
-    return plainToInstance(SysUserDTOSafe, profile)
+    return plainToInstance(SysUserDTOResponse, profile)
   }
 
   // TODO should remove
@@ -62,11 +58,11 @@ export class SysUserMeController {
   @HttpCode(HttpStatus.OK)
   @ApiWalnutOkResponse({
     description: 'Get current user profile',
-    DTO: SysUserDTOSafe,
+    DTO: SysUserDTOResponse,
   })
   async getProfile(@WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload) {
     const res = await this.userMeService.getUserProfile(user.userId)
-    return plainToInstance(SysUserDTOSafe, res)
+    return plainToInstance(SysUserDTOResponse, res)
   }
 
   @Patch('role/switch/:roleId')

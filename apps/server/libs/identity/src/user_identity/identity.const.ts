@@ -1,28 +1,16 @@
 /**
  * User Identity Module Constants
- * （自 schema/user_identity.schema.ts 搬出：schema 只留 DTO 元数据类，业务常量归 const 文件）
+ * （C5：wire 值集上收 `@walnut/contract/identity`；本文件退化为 re-export 壳，
+ * 既有 import 面不变 —— server 侧仍从 `@walnut-server/identity` 消费同一组名字。）
+ *
+ * 身份 type（phoneNumber / emailAddress / idCard / password）与 purpose（login /
+ * security）是跨端 wire 值集（DTO 校验 + 40119 协议 + admin 安全中心共用）。
+ * 真源改值必须同时改 contract 快照与 DB CHECK（`dto-entity.drift.spec.ts` 会拦）。
  */
 
-import type { ValueOf } from 'easy-fns-ts'
-
-// Identity type constants
-export const WalnutAdminConstSysUserIdentityType = {
-  PHONE_NUMBER: 'phoneNumber',
-  EMAIL_ADDRESS: 'emailAddress',
-  ID_CARD: 'idCard',
-  PASSWORD: 'password',
-} as const
-
-export type IWalnutAdminConstSysUserIdentityType = ValueOf<
-  typeof WalnutAdminConstSysUserIdentityType
->
-
-// Identity purpose constants
-export const WalnutAdminConstSysUserIdentityPurpose = {
-  LOGIN: 'login',
-  SECURITY: 'security',
-} as const
-
-export type IWalnutAdminConstSysUserIdentityPurpose = ValueOf<
-  typeof WalnutAdminConstSysUserIdentityPurpose
->
+export {
+  type IWalnutAdminConstSysUserIdentityPurpose,
+  type IWalnutAdminConstSysUserIdentityType,
+  WalnutAdminConstSysUserIdentityPurpose,
+  WalnutAdminConstSysUserIdentityType,
+} from '@walnut/contract/identity'

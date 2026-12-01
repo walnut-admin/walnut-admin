@@ -1,7 +1,7 @@
 import { tryOnBeforeMount } from '@vueuse/core'
 import { useAppBreakpoints } from '@walnut/client/hooks/vueuse/useBreakpoints'
 import { useWindowResize } from '@walnut/client/hooks/vueuse/useResize'
-import { AppConstDevice } from '@/const/app'
+import { AppConstBreakpoint } from '@/const/app'
 import { useAppStoreAdapter } from '@/store/modules/app/app-adapter'
 import { useAppStoreMenu } from '@/store/modules/app/app-menu'
 
@@ -19,7 +19,7 @@ export function useAppResize() {
       // 3.no more collapse
       // 4.mobile only show `left-menu` layout
 
-      appStoreAdapter.setDevice(AppConstDevice.MOBILE)
+      appStoreAdapter.setDevice(AppConstBreakpoint.MOBILE)
       appStoreMenu.setCollapse(false)
       // appSetting.settings.app.layout = AppConstLayoutMode.LEFT_MENU
     }
@@ -30,7 +30,7 @@ export function useAppResize() {
       // 2.device => 'tablet'
       // 3.auto collapse
 
-      appStoreAdapter.setDevice(AppConstDevice.TABLET)
+      appStoreAdapter.setDevice(AppConstBreakpoint.TABLET)
       appStoreMenu.setCollapse(true)
     }
 
@@ -40,7 +40,7 @@ export function useAppResize() {
       // 2.device => 'laptop'
       // 3.no collapse
 
-      appStoreAdapter.setDevice(AppConstDevice.LAPTOP)
+      appStoreAdapter.setDevice(AppConstBreakpoint.LAPTOP)
       appStoreMenu.setCollapse(false)
     }
 
@@ -50,7 +50,7 @@ export function useAppResize() {
       // 2.device => 'desktop'
       // 3.no collapse
 
-      appStoreAdapter.setDevice(AppConstDevice.DESKTOP)
+      appStoreAdapter.setDevice(AppConstBreakpoint.DESKTOP)
       appStoreMenu.setCollapse(false)
     }
   }

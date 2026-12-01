@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { SystemDictData } from '@walnut/api-types'
+import { DictTypeNameConst, SysDictDataTagTypeConst, SystemPermissions } from '@walnut/contract'
 import { computed } from 'vue'
 import { dictDataAPI } from '@/api/system/dict'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -27,7 +28,6 @@ const typeId = useRouterParam('id')
 
 // locale unique key
 const localeKey = 'dictData'
-const authKey = 'dict:data'
 const keyField = 'id'
 
 // n-page-header 把 onBack 直接交给内部 NButton 的 onClick prop（直接调用）⇒ 用错误边界接住 rejection
@@ -63,12 +63,12 @@ const [register, { onOpenCreateForm, onReadAndOpenUpdateForm, onDeleteConfirm, o
       ],
 
       auths: {
-        list: `system:${authKey}:list`,
-        create: `system:${authKey}:create`,
-        read: `system:${authKey}:read`,
-        update: `system:${authKey}:update`,
-        delete: `system:${authKey}:delete`,
-        deleteMany: `system:${authKey}:deleteMany`,
+        list: SystemPermissions.DICT.DATA.LIST,
+        create: SystemPermissions.DICT.DATA.CREATE,
+        read: SystemPermissions.DICT.DATA.READ,
+        update: SystemPermissions.DICT.DATA.UPDATE,
+        delete: SystemPermissions.DICT.DATA.DELETE,
+        deleteMany: SystemPermissions.DICT.DATA.DELETE_MANY,
       },
 
       queryFormProps: {
@@ -152,7 +152,7 @@ const [register, { onOpenCreateForm, onReadAndOpenUpdateForm, onDeleteConfirm, o
           key: 'tagType',
           width: 140,
           extendType: 'dict',
-          dictType: 'sys_type',
+          dictType: DictTypeNameConst.SYS_TYPE,
           filter: true,
         },
 
@@ -274,28 +274,12 @@ const [register, { onOpenCreateForm, onReadAndOpenUpdateForm, onDeleteConfirm, o
           },
           componentProp: {
             clearable: true,
-            options: [
-              {
-                value: 'primary',
-                label: 'primary',
-              },
-              {
-                value: 'info',
-                label: 'info',
-              },
-              {
-                value: 'success',
-                label: 'success',
-              },
-              {
-                value: 'warning',
-                label: 'warning',
-              },
-              {
-                value: 'error',
-                label: 'error',
-              },
-            ],
+            // tag 风格枚举的真源是 `sys_dict_data.tag_type`（contract domain.ts），
+            // 选项从常量派生，别再手抄第二份。
+            options: Object.values(SysDictDataTagTypeConst).map((value) => ({
+              value,
+              label: value,
+            })),
           },
         },
 
@@ -316,7 +300,7 @@ const [register, { onOpenCreateForm, onReadAndOpenUpdateForm, onDeleteConfirm, o
             path: 'status',
           },
           componentProp: {
-            dictType: 'sys_shared_status',
+            dictType: DictTypeNameConst.SYS_SHARED_STATUS,
             renderType: 'radio',
             defaultValue: true,
             componentProps: {

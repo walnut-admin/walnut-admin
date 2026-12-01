@@ -1,9 +1,13 @@
 import type {
+  ApiPath,
   AuthMfaAvailableMethod,
   AuthMfaTotpBind,
+  AuthMfaTotpBindRequest,
   AuthMfaTotpGenerate,
+  AuthMfaTotpVerifyRequest,
   AuthMfaWebauthnAuthenticateOptions,
   AuthMfaWebauthnRegisterOptions,
+  AuthMfaWebauthnRegisterOptionsRequest,
   AuthTokenPayload,
 } from '@walnut/api-types'
 import type { IRequestPayload } from '../request'
@@ -15,7 +19,7 @@ import { getAppAxios } from '@/utils/http/instance'
  */
 export function authMfaStatusAPI() {
   return getAppAxios().get<AuthMfaAvailableMethod[]>({
-    url: AuthRoutes.MFA_STATUS,
+    url: AuthRoutes.MFA_STATUS satisfies ApiPath,
   })
 }
 
@@ -24,7 +28,7 @@ export function authMfaStatusAPI() {
  */
 export function authMfaVerifyAPI(trusted: boolean) {
   return getAppAxios().post<AuthTokenPayload>({
-    url: AuthRoutes.MFA_VERIFY,
+    url: AuthRoutes.MFA_VERIFY satisfies ApiPath,
     data: {
       trusted,
     },
@@ -33,20 +37,23 @@ export function authMfaVerifyAPI(trusted: boolean) {
 
 /**
  * @description generate totp
+ *
+ * server `POST /system/user/mfa/totp/generate` 没有 `@Body()`（totp.controller.ts:51-58：
+ * 只用 user + deviceId），旧的 `{ name }` 请求体被全局 ValidationPipe 白名单静默忽略 ——
+ * C1 起本函数不再带 data 参数，避免再写出「看起来传了、服务端收不到」的调用。
  */
-export function authMfaTotpGenerateAPI(data: IRequestPayload.Auth.MFA.Totp.Generate) {
+export function authMfaTotpGenerateAPI() {
   return getAppAxios().post<AuthMfaTotpGenerate>({
-    url: SystemEndpointRoutes.USER_MFA_TOTP_GENERATE,
-    data,
+    url: SystemEndpointRoutes.USER_MFA_TOTP_GENERATE satisfies ApiPath,
   })
 }
 
 /**
  * @description verify totp
  */
-export function authMfaTotpVerifyAPI(data: IRequestPayload.Auth.MFA.Totp.Verify) {
+export function authMfaTotpVerifyAPI(data: AuthMfaTotpVerifyRequest) {
   return getAppAxios().post<AuthTokenPayload>({
-    url: SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
+    url: SystemEndpointRoutes.USER_MFA_TOTP_VERIFY satisfies ApiPath,
     data,
   })
 }
@@ -54,9 +61,9 @@ export function authMfaTotpVerifyAPI(data: IRequestPayload.Auth.MFA.Totp.Verify)
 /**
  * @description bind totp
  */
-export function authMfaTotpBindAPI(data: IRequestPayload.Auth.MFA.Totp.Bind) {
+export function authMfaTotpBindAPI(data: AuthMfaTotpBindRequest) {
   return getAppAxios().post<AuthMfaTotpBind>({
-    url: SystemEndpointRoutes.USER_MFA_TOTP_BIND,
+    url: SystemEndpointRoutes.USER_MFA_TOTP_BIND satisfies ApiPath,
     data,
   })
 }
@@ -66,7 +73,7 @@ export function authMfaTotpBindAPI(data: IRequestPayload.Auth.MFA.Totp.Bind) {
  */
 export function authMfaTotpUnbindAPI() {
   return getAppAxios().delete<boolean>({
-    url: SystemEndpointRoutes.USER_MFA_TOTP_UNBIND,
+    url: SystemEndpointRoutes.USER_MFA_TOTP_UNBIND satisfies ApiPath,
   })
 }
 
@@ -75,7 +82,7 @@ export function authMfaTotpUnbindAPI() {
  */
 export function authMfaTotpUpdateStatusAPI(status: boolean) {
   return getAppAxios().put<boolean>({
-    url: SystemEndpointRoutes.USER_MFA_TOTP_STATUS,
+    url: SystemEndpointRoutes.USER_MFA_TOTP_STATUS satisfies ApiPath,
     data: {
       status,
     },
@@ -85,11 +92,9 @@ export function authMfaTotpUpdateStatusAPI(status: boolean) {
 /**
  * @description get webauthn register options
  */
-export function authMfaWebauthnRegisterOptionsAPI(
-  data: IRequestPayload.Auth.MFA.Webauthn.RegisterOptions,
-) {
+export function authMfaWebauthnRegisterOptionsAPI(data: AuthMfaWebauthnRegisterOptionsRequest) {
   return getAppAxios().post<AuthMfaWebauthnRegisterOptions>({
-    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_REGISTER_OPTIONS,
+    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_REGISTER_OPTIONS satisfies ApiPath,
     data,
   })
 }
@@ -101,7 +106,7 @@ export function authMfaWebauthnRegisterVerifyAPI(
   data: IRequestPayload.Auth.MFA.Webauthn.RegisterVerify,
 ) {
   return getAppAxios().post<boolean>({
-    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_REGISTER_VERIFY,
+    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_REGISTER_VERIFY satisfies ApiPath,
     data,
   })
 }
@@ -111,7 +116,7 @@ export function authMfaWebauthnRegisterVerifyAPI(
  */
 export function authMfaWebauthnAuthenticateOptionsAPI() {
   return getAppAxios().post<AuthMfaWebauthnAuthenticateOptions>({
-    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_OPTIONS,
+    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_OPTIONS satisfies ApiPath,
   })
 }
 
@@ -122,7 +127,7 @@ export function authMfaWebauthnAuthenticateVerifyAPI(
   data: IRequestPayload.Auth.MFA.Webauthn.AuthenticateVerify,
 ) {
   return getAppAxios().post<AuthTokenPayload>({
-    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY,
+    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY satisfies ApiPath,
     data,
   })
 }

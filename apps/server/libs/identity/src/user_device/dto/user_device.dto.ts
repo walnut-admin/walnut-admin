@@ -1,3 +1,4 @@
+import type { IDeviceLinkConst } from '@walnut/contract/domain'
 import { IntersectionType } from '@nestjs/swagger'
 import {
   WalnutAdminDecoratorFieldBoolean,
@@ -7,25 +8,20 @@ import {
 } from '@walnut-server/decorators/field'
 import { CreateWalnutAdminResponseListDTO } from '@walnut-server/list'
 import { RealPickType } from '@walnut-server/utils/dto'
+import { DeviceLinkConst } from '@walnut/contract/domain'
 import { Expose } from 'class-transformer'
-import { ValueOf } from 'easy-fns-ts'
 import { WalnutAdminCommonBasicModel } from '../../shared/base.model'
 
 // 批 4 结构重构：schema/ 并入 dto/（原 schema/user_device.schema.ts 的 SysUserDeviceModel
 // 改名 SysUserDeviceDTOBase，DeviceLinkConst / IDeviceLinkConst 随基座类一并搬入），
 // 装饰器与字段本体零改动
 //
+// C5：DeviceLinkConst 值集上收 `@walnut/contract/domain`，这里只消费 + re-export。
+//
 // B6 起本基座不再注册进 Mongoose（模型注册随迁移摘除），仅作为 DTO 链的
 // 校验/swagger 元数据基座保留；@Prop / virtual 不再有运行时语义。
 // userId 的 uuid 校验在 DTO 子类重声明（同 B1 模板）；deviceId 保持字符串业务键。
-
-export const DeviceLinkConst = {
-  USER: 'user',
-  ADMIN: 'admin',
-  SYSTEM: 'system',
-} as const
-
-type IDeviceLinkConst = ValueOf<typeof DeviceLinkConst>
+export { DeviceLinkConst, type IDeviceLinkConst } from '@walnut/contract/domain'
 
 export class SysUserDeviceDTOBase extends WalnutAdminCommonBasicModel {
   @WalnutAdminDecoratorFieldString({

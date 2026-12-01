@@ -3,13 +3,10 @@ import type { IWalnutAdminConstRevokeRTType } from '@walnut-server/const/app/set
 import { Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import {
-  MessageBody,
   OnGatewayConnection,
   OnGatewayDisconnect,
   OnGatewayInit,
-  SubscribeMessage,
   WebSocketGateway,
-  WebSocketServer,
 } from '@nestjs/websockets'
 import { instrument } from '@socket.io/admin-ui'
 
@@ -45,14 +42,6 @@ export class SocketGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     private readonly socketAuthMiddleware: SocketAuthMiddleware,
     private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
   ) {}
-
-  @WebSocketServer()
-  private readonly server: Namespace<
-    ISocketClientToServerEvents,
-    ISocketServerToClientEvents,
-    ISocketInterServerEvents,
-    ISocketData
-  >
 
   afterInit(
     namespace: Namespace<
@@ -149,12 +138,5 @@ export class SocketGateway implements OnGatewayInit, OnGatewayConnection, OnGate
   // disconnection
   async handleDisconnect(client: ISocket) {
     this.logger.log(`Client disconnected: ${client.id}`)
-  }
-
-  @SubscribeMessage('hello')
-  onHello(@MessageBody() data: string) {
-    this.logger.log(data)
-    // 这个事件不在类型定义中，如果需要类型安全，应该加到 ISocketServerToClientEvents
-    this.server.emit('onMessage' as any, { msg: 'Hello world', content: data })
   }
 }

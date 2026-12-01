@@ -1,12 +1,11 @@
-import type { AppSettings } from '@walnut/api-types'
+import type { ApiPath, AppSettings } from '@walnut/api-types'
 import type { AppSettingPrivate, AppSettingPublic } from '../types/frontend-shapes'
 import { AppRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const appSettingAPI = new BaseAPI<AppSettings>({
-  model: 'app',
-  section: 'setting',
+  baseAPI: AppRoutes.SETTING,
 })
 
 /**
@@ -14,7 +13,7 @@ export const appSettingAPI = new BaseAPI<AppSettings>({
  */
 export function getPublicSettingsAPI() {
   return getAppAxios().get<AppSettingPublic>({
-    url: AppRoutes.SETTING_PUBLIC,
+    url: AppRoutes.SETTING_PUBLIC satisfies ApiPath,
     _cancelOnRouteChange: false,
   })
 }
@@ -24,7 +23,7 @@ export function getPublicSettingsAPI() {
  */
 export function getPrivateSettingsAPI() {
   return getAppAxios().get<AppSettingPrivate>({
-    url: AppRoutes.SETTING_PRIVATE,
+    url: AppRoutes.SETTING_PRIVATE satisfies ApiPath,
   })
 }
 
@@ -33,6 +32,6 @@ export function getPrivateSettingsAPI() {
  */
 export function refreshAppSettingsCacheAPI() {
   return getAppAxios().post<boolean>({
-    url: AppRoutes.SETTING_CACHE_REFRESH,
+    url: AppRoutes.SETTING_CACHE_REFRESH satisfies ApiPath,
   })
 }

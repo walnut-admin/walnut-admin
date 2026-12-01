@@ -17,6 +17,11 @@ export const AuthRoutes = {
   GOOGLE: '/auth/google',
   OAUTH_GITHUB_URL: '/auth/oauth/github/url',
   OAUTH_GITEE_URL: '/auth/oauth/gitee/url',
+  // OAuth 登录的 SSE 通道（server `@Sse('sse/:fp')`）：常量只到静态段，`:fp` 是
+  // 浏览器指纹、由消费面拼接（admin `views/auth/src/shared/other.vue`）—— 这与
+  // `USER_LOCK_RESET` 等「参数段留给调用方」的既有惯例一致。
+  OAUTH_GITHUB_SSE: '/auth/oauth/github/sse',
+  OAUTH_GITEE_SSE: '/auth/oauth/gitee/sse',
   // controller 前缀（@Controller('...')）—— 与 apps/server 的 AuthMfa / Otp / OAuth* /
   // Opaque* controller 一一对应；方法级命名端点按需再加
   MFA: '/auth/mfa',
@@ -105,6 +110,20 @@ export const SystemEndpointRoutes = {
   USER_PREFERENCE_THEME: '/system/user/preference/theme',
   USER_PREFERENCE_LAYOUT: '/system/user/preference/layout',
   DEVICE_INITIAL: '/system/device/initial',
+  // device 动作端点：`id` 是**中间路径参数**（server `@Get(':id/current-active-user')`），
+  // 常量只能保留占位段（静态段不是完整路由的前缀）。占位语法与 OpenAPI paths 同源
+  // （`{id}`，C9 / D10）：常量值因此可以**直接做 `ApiPath` 实参**，消费面用
+  // `fillRoute(常量, { id })` 填值；route parity 的「带参路由 pattern」断言负责锚定
+  // （Nest 源是 `:id`，比对时两种语法归一为同一占位名）。
+  DEVICE_CURRENT_ACTIVE_USER: '/system/device/{id}/current-active-user',
+  DEVICE_HISTORY_USERS: '/system/device/{id}/history-users',
+  DEVICE_LOCK: '/system/device/{id}/lock',
+  DEVICE_UNLOCK: '/system/device/{id}/unlock',
+  DEVICE_BAN: '/system/device/{id}/ban',
+  DEVICE_UNBAN: '/system/device/{id}/unban',
+  // 操作日志的关联读（`id` 中间段，同上）
+  LOG_OPERATE_SNAPSHOT: '/system/log/operate/{id}/snapshot',
+  LOG_OPERATE_DEVICE: '/system/log/operate/{id}/device',
   MENU_TREE: '/system/menu/tree',
   DEPT_TREE: '/system/dept/tree',
   LANG_LIST_PUBLIC: '/system/lang/list/public',
@@ -119,7 +138,6 @@ export const AppRoutes = {
   SETTING_PRIVATE: '/app/setting/private',
   SETTING_CACHE_REFRESH: '/app/setting/cache/refresh',
   KEY_CURRENT: '/app/key/current',
-  KEY_AES_URL: '/app/key/current/AES_KEY_URL',
   DEPS: '/deps',
   MONITOR_SERVER_CPU: '/app/monitor/server/cpu',
   MONITOR_SERVER_MEM: '/app/monitor/server/mem',
@@ -129,6 +147,9 @@ export const AppRoutes = {
   MONITOR_SERVER_BATTERY: '/app/monitor/server/battery',
   MONITOR_SERVER_TIME: '/app/monitor/server/time',
   MONITOR_SERVER_NETWORK: '/app/monitor/server/network',
+  // 在线用户监控：心跳上报（匿名可达，带 AT 时关联用户）与管理员强制下线
+  MONITOR_USER_STATE: '/app/monitor/user/state',
+  MONITOR_USER_FORCE_QUIT: '/app/monitor/user/force-quit',
   // controller 前缀（@Controller('...')）—— 与 apps/server 的 AppRoot / AppSetting /
   // AppKey / AppLogger / AppHealth / AppDemo / AppError / AppMonitor* controller 一一对应
   ROOT: '/',
@@ -154,6 +175,8 @@ export const SecurityRoutes = {
   CAP: '/security/cap',
   RSA: '/security/rsa',
   SENSITIVE: '/security/sensitive',
+  // 敏感操作二次验证（40119 的放行入口）
+  SENSITIVE_VERIFY: '/security/sensitive/verify',
   SIGN: '/security/sign',
 } as const
 

@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { SystemUser } from '@walnut/api-types'
 import type { WAvatarUploadInst } from '@/components/Business/AvatarUpload'
+import { DictTypeNameConst } from '@walnut/contract'
 import { omit, pick } from 'lodash-es'
 import { computed, ref, useTemplateRef } from 'vue'
 import { updateProfileAPI } from '@/api/system/user_me'
@@ -87,7 +88,7 @@ const [register, { validate }] = useForm<typeof formData.value>({
         rule: false,
       },
       componentProp: {
-        dictType: 'gbt_sex',
+        dictType: DictTypeNameConst.GBT_SEX,
         renderType: 'radio',
         componentProps: {
           button: true,

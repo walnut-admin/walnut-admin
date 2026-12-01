@@ -22,16 +22,8 @@ import {
   SysEmployeeDTOUpdateResponse,
   SysEmployeeService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  CREATE: 'system:employee:create',
-  READ: 'system:employee:read',
-  UPDATE: 'system:employee:update',
-  DELETE: 'system:employee:delete',
-  LIST: 'system:employee:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -60,7 +52,7 @@ export class SysEmployeeController {
 
   @Post(':id/bind-user')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.EMPLOYEE.UPDATE)
   @WalnutTx()
   @ApiParam({ name: 'id', type: String, required: true, description: 'employee id' })
   @ApiWalnutOkResponse({
@@ -80,7 +72,7 @@ export class SysEmployeeController {
 
   @Post(':id/unbind-user')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.EMPLOYEE.UPDATE)
   @WalnutTx()
   @ApiParam({ name: 'id', type: String, required: true, description: 'employee id' })
   @ApiWalnutOkResponse({
@@ -97,19 +89,19 @@ export class SysEmployeeController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.EMPLOYEE.CREATE)
   @WalnutAdminDecoratorCreate()
   async create(@Body() payload: SysEmployeeDTOCreateRequest) {
     return plainToInstance(SysEmployeeDTOCreateResponse, await this.employeeService.create(payload))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.EMPLOYEE.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysEmployeeDTOReadResponse, await this.employeeService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.EMPLOYEE.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
     @Body() payload: SysEmployeeDTOUpdateRequest,
@@ -121,7 +113,7 @@ export class SysEmployeeController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.EMPLOYEE.DELETE)
   @WalnutAdminDecoratorDelete()
   @WalnutTx()
   async delete(
@@ -135,7 +127,7 @@ export class SysEmployeeController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.EMPLOYEE.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysEmployeeDTOListRequest) {
     return plainToInstance(SysEmployeeDTOListResponse, await this.employeeService.list(payload))

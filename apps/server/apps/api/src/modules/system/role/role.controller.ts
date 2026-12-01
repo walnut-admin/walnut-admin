@@ -14,21 +14,14 @@ import {
   SysRoleDTOListRequest,
   SysRoleDTOListResponse,
   SysRoleDTOReadResponse,
-  SysRoleDTOSafe,
+  SysRoleDTOResponse,
   SysRoleDTOUpdateRequest,
   SysRoleDTOUpdateResponse,
   SysRoleService,
 } from '@walnut-server/system'
 
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  CREATE: 'system:role:create',
-  READ: 'system:role:read',
-  UPDATE: 'system:role:update',
-  LIST: 'system:role:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -37,8 +30,10 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.ROLE,
-  DTO: SysRoleDTOSafe,
-  // list 行不是完整 SysRoleDTOSafe：controller 返回的 SysRoleDTOListResponse 只含
+  // C2 / D5：create/read/update 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // （Safe 继续只做请求派生基座，list 过滤面不受影响）
+  DTO: SysRoleDTOResponse,
+  // list 行不是完整 SysRoleDTOResponse：controller 返回的 SysRoleDTOListResponse 只含
   // RealPartialType(SysRoleDTOSafeWithoutMenus)（menus / deptIds 不在行里）。
   // 把真实响应类交给 list 装饰器，swagger 行 schema 才与 wire 一致（P2-6 收尾）。
   listResponseDTO: SysRoleDTOListResponse,
@@ -55,20 +50,20 @@ const {
 export class SysRoleController {
   constructor(private readonly roleService: SysRoleService) {}
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.CREATE)
   @WalnutAdminDecoratorCreate()
   @WalnutTx()
   async create(@WalnutTxSession() ctx: WalnutTxContext, @Body() payload: SysRoleDTOCreateRequest) {
     return plainToInstance(SysRoleDTOCreateResponse, await this.roleService.create(payload, ctx.em))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysRoleDTOReadResponse, await this.roleService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.UPDATE)
   @WalnutAdminDecoratorUpdate()
   @WalnutTx()
   async update(
@@ -82,7 +77,7 @@ export class SysRoleController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysRoleDTOListRequest) {
     return plainToInstance(SysRoleDTOListResponse, await this.roleService.list(payload))

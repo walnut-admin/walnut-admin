@@ -7,12 +7,16 @@ import {
 import { openDevice, resolveDeviceId, trackDevice } from '../../lib/device-fixtures.ts'
 import { countActiveRefreshTokensForDevice, findMonitorUserRow, withPg } from '../../lib/pg.ts'
 import {
+  RequestHeaders,
   SystemEndpointRoutes,
   WalnutAdminConstAppResponseCode,
+  WalnutAdminConstAppSettingForceQuitStrategy,
+  WalnutAdminSocketEvents,
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
 import { authSessionKeyPattern, scanKeys, withRedis } from '../../lib/redis.ts'
 import { captureEnvelopes, LOGIN_USERNAME_SELECTOR, loginViaUI } from '../../lib/ui.ts'
+import { DEVICE_COOKIE_NAME } from '../../scripts/env.ts'
 import { expect, test } from '../fixtures.ts'
 import {
   captureSocketFrames,
@@ -113,12 +117,12 @@ test.describe('socket 强踢 journey', { tag: '@journey' }, () => {
       // 2. socket 投递：帧里必须有 force:quit，且策略是 seed 的 immediate signout
       const frame = await waitForSocketEvent(
         socketFrames,
-        'force:quit',
+        WalnutAdminSocketEvents.FORCE_QUIT,
         '重置口令后浏览器没收到 FORCE_QUIT（socket 投递链断了 / 心跳行不在房间）',
         20_000,
         page,
       )
-      expect(frame).toContain('FORCE_IMMEDIATE_SIGNOUT')
+      expect(frame).toContain(WalnutAdminConstAppSettingForceQuitStrategy.FORCE_IMMEDIATE_SIGNOUT)
 
       // 3. DOM 落地：自动登出回登录页，应用外壳卸载
       await page.waitForURL((url) => url.pathname === '/auth', { timeout: 30_000 })
@@ -127,7 +131,7 @@ test.describe('socket 强踢 journey', { tag: '@journey' }, () => {
 
       // 设备身份在登出后保留（证明是 signout 而不是设备重置 —— 后者会清 DEVICE_ID cookie）
       const deviceCookieAfter = (await page.context().cookies()).find(
-        (cookie) => cookie.name === 'DEVICE_ID',
+        (cookie) => cookie.name === DEVICE_COOKIE_NAME,
       )
       expect(
         deviceCookieAfter,
@@ -136,15 +140,19 @@ test.describe('socket 强踢 journey', { tag: '@journey' }, () => {
 
       // 4. 旧 AT 被拒：40101（JWT validate 查 AUTH:SESSIONS 会话键，已随 security-policy 清空）
       const replay = await page.evaluate(
-        async ({ at, url }) => {
+        async ({ at, url, authorizationHeader }) => {
           const response = await fetch(url, {
             method: 'GET',
-            headers: { Authorization: `Bearer ${at}` },
+            headers: { [authorizationHeader]: `Bearer ${at}` },
             credentials: 'include',
           })
           return (await response.json()) as { code: number }
         },
-        { at: oldBrowserAt!, url: '/api/system/user/me/profile' },
+        {
+          at: oldBrowserAt!,
+          url: `/api${SystemEndpointRoutes.USER_ME_PROFILE}`,
+          authorizationHeader: RequestHeaders.AUTHORIZATION,
+        },
       )
       expect(replay.code, `旧 AT 重放应 40101（会话键已清），实际 ${replay.code}`).toBe(
         WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
@@ -172,7 +180,10 @@ test.describe('socket 强踢 journey', { tag: '@journey' }, () => {
       const protocolReplay = await deviceA.requestFree<ServerEnvelope>(
         'GET',
         SystemEndpointRoutes.USER_ME_PROFILE,
-        { sign: false, headers: { Authorization: `Bearer ${deviceATokens!.accessToken}` } },
+        {
+          sign: false,
+          headers: { [RequestHeaders.AUTHORIZATION]: `Bearer ${deviceATokens!.accessToken}` },
+        },
       )
       expect(protocolReplay.code, '协议设备的旧 AT 应 40101').toBe(
         WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,

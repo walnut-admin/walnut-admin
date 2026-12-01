@@ -17,16 +17,8 @@ import {
   SysUserLockUnLockDto,
 } from '@walnut-server/identity'
 import { WalnutAdminPipeDeviceId } from '@walnut-server/pipes'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  LIST: 'system:user:device:list',
-  UPDATE_NAME: 'system:user:device:updateName',
-  FORCE_QUIT: 'system:user:device:forceQuit',
-  LOCK: 'system:user:device:lock',
-  UNLOCK: 'system:user:device:unlock',
-} as const
 
 /**
  * B6 迁移（controller 层）：数据面 PG 写走 `ctx.em`。B7b 归一：doSignout /
@@ -39,7 +31,7 @@ export class SysUserDeviceController {
 
   @Get('list')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.DEVICE.LIST)
   @ApiWalnutOkResponse({
     // F-21：原描述是复制粘贴残留（'get security tab1 status'），实现是「当前用户的设备列表」
     description: 'get current user device list',
@@ -58,7 +50,7 @@ export class SysUserDeviceController {
 
   @Put('update-name/:deviceId')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE_NAME)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.DEVICE.UPDATE_NAME)
   @ApiWalnutOkResponse({
     description: 'update user device name',
     primitive: 'boolean',
@@ -74,7 +66,7 @@ export class SysUserDeviceController {
 
   @Delete('force-quit/:deviceId')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.FORCE_QUIT)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.DEVICE.FORCE_QUIT)
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'force quit user device',
@@ -91,7 +83,7 @@ export class SysUserDeviceController {
 
   @Put('lock/:deviceId')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.LOCK)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.DEVICE.LOCK)
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'lock user device',
@@ -108,7 +100,7 @@ export class SysUserDeviceController {
 
   @Put('unlock/:deviceId')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(Permissions.UNLOCK)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.DEVICE.UNLOCK)
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'unlock user device',

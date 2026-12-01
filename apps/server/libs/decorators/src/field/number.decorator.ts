@@ -1,10 +1,19 @@
 import { applyDecorators } from '@nestjs/common'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { Expose } from 'class-transformer'
+import { isNumber } from 'class-validator'
 
 import { WalnutAdminDecoratorTransformerNumber as WADTN } from '../transformer/base/number.transformer'
 import { WalnutAdminDecoratorValidatorNumber as WADVN } from '../validator/base/number.validator'
 
+/**
+ * 字段装饰器 = 运行时校验 + 序列化转换 + **同一份** OpenAPI 元数据。
+ *
+ * C6 结构修复：`validateOptions` 的 `min` / `max` 自动翻成 `minimum` / `maximum`
+ * 写进 swagger。只取**显式传入**的 `min` / `max`（validator 的缺省值
+ * `Number.MIN_SAFE_INTEGER..MAX_SAFE_INTEGER` 是兜底，不是约束声明，不进文档）。
+ * `swaggerOptions` 仍在最后 spread —— 显式声明永远赢。
+ */
 export function WalnutAdminDecoratorFieldNumber(options: IWADNumOpt): PropertyDecorator {
   const decorators = [
     // used for list request payload sort field key
@@ -23,6 +32,8 @@ export function WalnutAdminDecoratorFieldNumber(options: IWADNumOpt): PropertyDe
   const apiPropertyDecorator =
     options?.validateOptions?.optional === true ? ApiPropertyOptional : ApiProperty
 
+  const { min, max } = options?.validateOptions ?? {}
+
   decorators.unshift(
     apiPropertyDecorator({
       type: Number,
@@ -30,8 +41,8 @@ export function WalnutAdminDecoratorFieldNumber(options: IWADNumOpt): PropertyDe
       isArray: options?.isArray,
       maxItems: options?.arrayOptions?.maxSize,
       minItems: options?.arrayOptions?.minSize,
-      maximum: options?.swaggerOptions?.maxLength,
-      minimum: options?.swaggerOptions?.minLength,
+      ...(isNumber(min) ? { minimum: min } : {}),
+      ...(isNumber(max) ? { maximum: max } : {}),
       ...options?.swaggerOptions,
     }),
   )

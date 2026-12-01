@@ -1,5 +1,7 @@
 import type { LocaleType } from '@walnut/contract'
+import type { IOtpType } from '@walnut/contract/identity'
 import type { EntityManager } from 'typeorm'
+import { WalnutAdminSocketEvents } from '@walnut/contract/socket'
 
 /**
  * 身份内核的依赖反转端口（libs 解耦批 6）。
@@ -18,8 +20,11 @@ import type { EntityManager } from 'typeorm'
 
 // ─── OTP（auth/modules/otp/shared/otp.shared.service）───────────────────────────
 
-/** OTP 通道类型（原 auth otp.const 的 IOtpType；auth 侧 re-export 保持旧 import 面） */
-export type IOtpType = 'email' | 'sms'
+/**
+ * OTP 通道类型（原 auth otp.const 的 IOtpType；C5 起真源在 `@walnut/contract/identity`，
+ * 本文件与 auth 侧都只是 re-export / 引用，不再持有第二份字面量联合）。
+ */
+export type { IOtpType } from '@walnut/contract/identity'
 
 export const WALNUT_ADMIN_IDENTITY_OTP_SERVICE = Symbol('WALNUT_ADMIN_IDENTITY_OTP_SERVICE')
 
@@ -156,8 +161,13 @@ export interface IIdentityMonitorRepository {
 
 // ─── 在线监控 socket 通知（app/monitor/user/shared/user.shared.service）─────────
 
-/** user_lock 只发 lock/unlock 两个事件 */
-export type IIdentitySocketEvent = 'lock:lock' | 'lock:unlock'
+/**
+ * user_lock 只发 lock / unlock 两个事件 —— 事件名真源在 `@walnut/contract/socket`
+ * （C5 去重：此前这里与 contract 各有一份字面量联合）。
+ */
+export type IIdentitySocketEvent =
+  | typeof WalnutAdminSocketEvents.LOCK
+  | typeof WalnutAdminSocketEvents.UNLOCK
 
 export const WALNUT_ADMIN_IDENTITY_USER_NOTIFIER = Symbol('WALNUT_ADMIN_IDENTITY_USER_NOTIFIER')
 

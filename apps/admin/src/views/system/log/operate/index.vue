@@ -1,6 +1,10 @@
 <script lang="ts" setup>
 import type { SystemDevice, SystemLogOperate } from '@walnut/api-types'
+import type { IWalnutAdminConstAppHTTPMethods } from '@walnut/contract/http'
 import type { Recordable } from 'easy-fns-ts'
+import { DictTypeNameConst, SystemPermissions } from '@walnut/contract'
+import { WalnutAdminConstDecoratorLogOperateAction } from '@walnut/contract/audit'
+import { WalnutAdminConstAppHTTPMethods } from '@walnut/contract/http'
 import { computed, ref } from 'vue'
 import { getLogOperateDeviceAPI, getLogOperateSnapshotAPI, logOperateAPI } from '@/api/system/log'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -16,15 +20,30 @@ defineOptions({
 const { t } = useAppI18n()
 
 const auths = {
-  getSnapshot: 'system:log:operate:getSnapshot',
-  getDevice: 'system:log:operate:getDevice',
+  getSnapshot: SystemPermissions.LOG.OPERATE.GET_SNAPSHOT,
+  getDevice: SystemPermissions.LOG.OPERATE.GET_DEVICE,
 }
 
 // locale unique key
 const localeKey = 'log.operate'
-// auth key
-const authKey = 'log:operate'
 const keyField = 'id'
+
+/**
+ * 操作日志方法筛选项 —— contract 7 值方法集里的**业务子集**：日志只记业务请求，
+ * OPTIONS / HEAD 永远不会出现。显式 `Extract` 子集，别改成 `Object.values` 全量。
+ */
+type LogOperateFilterMethod = Extract<
+  IWalnutAdminConstAppHTTPMethods,
+  'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+>
+
+const LOG_OPERATE_FILTER_METHODS: LogOperateFilterMethod[] = [
+  WalnutAdminConstAppHTTPMethods.GET,
+  WalnutAdminConstAppHTTPMethods.POST,
+  WalnutAdminConstAppHTTPMethods.PUT,
+  WalnutAdminConstAppHTTPMethods.PATCH,
+  WalnutAdminConstAppHTTPMethods.DELETE,
+]
 
 const showMerge = ref(false)
 const mergeLoading = ref(false)
@@ -103,8 +122,8 @@ const [register, { onReadAndOpenUpdateForm, onApiList, onGetApiListParams, onGet
       singleLine: false,
 
       auths: {
-        list: `system:${authKey}:list`,
-        read: `system:${authKey}:read`,
+        list: SystemPermissions.LOG.OPERATE.LIST,
+        read: SystemPermissions.LOG.OPERATE.READ,
       },
 
       queryFormProps: {
@@ -206,7 +225,7 @@ const [register, { onReadAndOpenUpdateForm, onApiList, onGetApiListParams, onGet
           key: 'actionType',
           width: 140,
           extendType: 'dict',
-          dictType: 'sys_action_type',
+          dictType: DictTypeNameConst.SYS_ACTION_TYPE,
           sorter: {
             multiple: 2,
             compare: 'default',
@@ -221,7 +240,7 @@ const [register, { onReadAndOpenUpdateForm, onApiList, onGetApiListParams, onGet
           key: 'operation',
           width: 140,
           extendType: 'dict',
-          dictType: 'sys_operate_type',
+          dictType: DictTypeNameConst.SYS_OPERATE_TYPE,
           sorter: {
             multiple: 3,
             compare: 'default',
@@ -240,10 +259,7 @@ const [register, { onReadAndOpenUpdateForm, onApiList, onGetApiListParams, onGet
             compare: 'default',
           },
           filter: true,
-          filterOptions: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((i) => ({
-            value: i,
-            label: i,
-          })),
+          filterOptions: LOG_OPERATE_FILTER_METHODS.map((i) => ({ value: i, label: i })),
         },
 
         {
@@ -268,7 +284,7 @@ const [register, { onReadAndOpenUpdateForm, onApiList, onGetApiListParams, onGet
             compare: 'default',
           },
           extendType: 'dict',
-          dictType: 'sys_shared_success',
+          dictType: DictTypeNameConst.SYS_SHARED_SUCCESS,
           filter: true,
           filterMultiple: false,
         },
@@ -345,7 +361,8 @@ const [register, { onReadAndOpenUpdateForm, onApiList, onGetApiListParams, onGet
             loading: computed(() => mergeLoading.value),
             disabled: computed((): boolean => {
               const formData = onGetFormData()
-              return formData.value.actionType !== 'UPDATE'
+              // 只有 UPDATE 行有 before/after 快照（C5：动作值改 contract 常量）
+              return formData.value.actionType !== WalnutAdminConstDecoratorLogOperateAction.UPDATE
             }),
             async onClick() {
               mergeLoading.value = true

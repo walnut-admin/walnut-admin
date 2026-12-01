@@ -1,14 +1,21 @@
-import type { AuthTokenPayload } from '@walnut/api-types'
-import type { IRequestPayload } from '../request'
+import type {
+  ApiPath,
+  AuthOpaqueClientErrorRequest,
+  AuthOpaqueFinishChangePasswordRequest,
+  AuthOpaqueFinishSignInRequest,
+  AuthOpaqueStartChangePasswordRequest,
+  AuthOpaqueStartSignInRequest,
+  AuthTokenPayload,
+} from '@walnut/api-types'
 import { AuthRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 
 /**
  * @description opaque login start
  */
-export function opaqueLoginStartAPI(data: IRequestPayload.Auth.Opaque.Login.Start) {
+export function opaqueLoginStartAPI(data: AuthOpaqueStartSignInRequest) {
   return getAppAxios().post<string>({
-    url: AuthRoutes.OPAQUE_USER_LOGIN_START,
+    url: AuthRoutes.OPAQUE_USER_LOGIN_START satisfies ApiPath,
     data,
   })
 }
@@ -16,9 +23,9 @@ export function opaqueLoginStartAPI(data: IRequestPayload.Auth.Opaque.Login.Star
 /**
  * @description opaque login finish
  */
-export function opaqueLoginFinishAPI(data: IRequestPayload.Auth.Opaque.Login.Finish) {
+export function opaqueLoginFinishAPI(data: AuthOpaqueFinishSignInRequest) {
   return getAppAxios().post<AuthTokenPayload>({
-    url: AuthRoutes.OPAQUE_USER_LOGIN_FINISH,
+    url: AuthRoutes.OPAQUE_USER_LOGIN_FINISH satisfies ApiPath,
     data,
   })
 }
@@ -26,9 +33,9 @@ export function opaqueLoginFinishAPI(data: IRequestPayload.Auth.Opaque.Login.Fin
 /**
  * @description opaque login client error
  */
-export function opaqueLoginClientErrorAPI(data: IRequestPayload.Auth.Opaque.Login.ClientError) {
+export function opaqueLoginClientErrorAPI(data: AuthOpaqueClientErrorRequest) {
   return getAppAxios().post<boolean>({
-    url: AuthRoutes.OPAQUE_USER_LOGIN_CLIENT_ERROR,
+    url: AuthRoutes.OPAQUE_USER_LOGIN_CLIENT_ERROR satisfies ApiPath,
     data,
   })
 }
@@ -36,9 +43,9 @@ export function opaqueLoginClientErrorAPI(data: IRequestPayload.Auth.Opaque.Logi
 /**
  * @description opaque change password start
  */
-export function opaqueChangePasswordStartAPI(data: IRequestPayload.Auth.Opaque.Register.Start) {
+export function opaqueChangePasswordStartAPI(data: AuthOpaqueStartChangePasswordRequest) {
   return getAppAxios().post<string>({
-    url: AuthRoutes.OPAQUE_USER_CHANGE_PASSWORD_START,
+    url: AuthRoutes.OPAQUE_USER_CHANGE_PASSWORD_START satisfies ApiPath,
     data,
   })
 }
@@ -46,9 +53,9 @@ export function opaqueChangePasswordStartAPI(data: IRequestPayload.Auth.Opaque.R
 /**
  * @description opaque change password finish
  */
-export function opaqueChangePasswordFinishAPI(data: IRequestPayload.Auth.Opaque.Register.Finish) {
+export function opaqueChangePasswordFinishAPI(data: AuthOpaqueFinishChangePasswordRequest) {
   return getAppAxios().post<boolean>({
-    url: AuthRoutes.OPAQUE_USER_CHANGE_PASSWORD_FINISH,
+    url: AuthRoutes.OPAQUE_USER_CHANGE_PASSWORD_FINISH satisfies ApiPath,
     data,
   })
 }

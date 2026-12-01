@@ -2,15 +2,73 @@
 // See ADR 0013 for barrel export policy
 
 // ADR-0017 additions — shared constants previously duplicated across frontend/backend
+
+export {
+  AppLoggerLogType,
+  type AppLoggerLogTypeType,
+  type IWalnutAdminConstDecoratorLogAuthType,
+  type IWalnutAdminConstDecoratorLogOperateAction,
+  type IWalnutAdminConstDecoratorLogOperateType,
+  WalnutAdminConstDecoratorLogAuthType,
+  WalnutAdminConstDecoratorLogOperateAction,
+  WalnutAdminConstDecoratorLogOperateType,
+} from './audit'
+
+export { type IWalnutAdminConstAppCacheType, WalnutAdminConstAppCacheType } from './cache'
+
 export { WalnutAdminConstCookieKeys } from './cookie'
 
 export { AES_GCM_WIRE, AppKeyTypeConst, type AppKeyTypeConstType } from './crypto-wire'
 
 export { DataScope, type DataScopeKey, type DataScopeType } from './data-scope'
 
-export { RequestHeaders } from './http'
+export {
+  DictBooleanValueConst,
+  type DictBooleanValueConstType,
+  DictTypeNameConst,
+  type DictTypeNameConstType,
+} from './dict'
+
+export {
+  AppKeyStatusConst,
+  type AppKeyStatusConstType,
+  DeviceLinkConst,
+  DeviceTypeConst,
+  type IDeviceLinkConst,
+  type IDeviceTypeConst,
+  type ISysDeptStatus,
+  type ISysEmployeeStatus,
+  type ISysPostStatus,
+  type IWalnutAdminSharedUserAgent,
+  SysDeptStatusConst,
+  SysDictDataTagTypeConst,
+  type SysDictDataTagTypeConstType,
+  SysEmployeeStatusConst,
+  SysPostStatusConst,
+  SysUserGenderConst,
+  type SysUserGenderConstType,
+} from './domain'
+
+export {
+  type IWalnutAdminConstAppHTTPMethods,
+  RequestHeaders,
+  WalnutAdminConstAppHTTPMethods,
+} from './http'
 
 export { Locale, type LocaleType } from './i18n'
+
+export {
+  type IOpaqueClientError,
+  type IOtpType,
+  type IWalnutAdminConstSysUserIdentityPurpose,
+  type IWalnutAdminConstSysUserIdentityType,
+  type IWalnutAdminConstSysUserOAuthProvider,
+  OpaqueClientError,
+  OtpType,
+  WalnutAdminConstSysUserIdentityPurpose,
+  WalnutAdminConstSysUserIdentityType,
+  WalnutAdminConstSysUserOAuthProvider,
+} from './identity'
 
 export { CacheKeyStrategy, MenuTernal, MenuType } from './menu'
 export type { IWalnutAdminMenuMeta } from './menu'
@@ -35,6 +93,16 @@ export {
   SortOrderValues,
   type SortParam,
 } from './pagination'
+
+export {
+  type AppPermission,
+  AppPermissions,
+  type MePermission,
+  MePermissions,
+  type Permission,
+  type SystemPermission,
+  SystemPermissions,
+} from './permissions'
 
 export {
   colorModeConst,
@@ -67,9 +135,24 @@ export {
 } from './routes'
 
 export {
+  type IWalnutAdminConstRiskDegradedReason,
+  type IWalnutAdminConstSecurityLevel,
+  type IWalnutAdminConstSecuritySensitiveType,
+  type IWalnutAdminConstVerifyMethod,
+  WalnutAdminConstRiskDegradedReason,
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+  WalnutAdminConstVerifyMethod,
+} from './security'
+
+export {
   type IWalnutAdminConstAppSettingForceQuit,
   type IWalnutAdminConstAppSettingForceQuitStrategy,
+  type IWalnutAdminConstAppSettingScopeType,
+  type IWalnutAdminConstAppSettingType,
   WalnutAdminConstAppSettingForceQuitStrategy,
+  WalnutAdminConstAppSettingScopeType,
+  WalnutAdminConstAppSettingType,
 } from './setting'
 
 export {
@@ -92,3 +175,23 @@ export {
 export { WalnutAdminConstAppTokenKey } from './token-key'
 
 export { type ILockModeConst, LockModeConst } from './user-lock'
+
+export {
+  AREA_DEPTH_VALUES,
+  BACKUP_CODE_MAX_LENGTH,
+  DEFAULT_PAGE,
+  DEFAULT_PAGE_SIZE,
+  DEVICE_IP_HISTORY_MAX_SIZE,
+  GEO_COORDINATES_LENGTH,
+  GEO_LATITUDE_MAX,
+  GEO_LATITUDE_MIN,
+  GEO_LONGITUDE_MAX,
+  GEO_LONGITUDE_MIN,
+  LOCK_PASSWORD_MAX_LENGTH,
+  LOCK_PASSWORD_MIN_LENGTH,
+  LOGIN_MAX_LENGTH,
+  LOGIN_MIN_LENGTH,
+  MAX_PAGE_SIZE,
+  ROLE_DEPT_IDS_MAX_SIZE,
+  VERIFY_CODE_LENGTH,
+} from './validation'

@@ -16,7 +16,7 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminDecoratorHasRole } from '@walnut-server/guards'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
-import { AppRoutes, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
 
 import type { AppKeyTypeConstType } from './key.const'
 import { plainToInstance } from 'class-transformer'
@@ -24,11 +24,6 @@ import { AppKeyCurrentResponseDTO, AppKeyDTOInit, AppKeyDTOSafe } from './dto/ke
 import { AppKeyTypeConst } from './key.const'
 import { AppKeyCurrentGuard } from './key.current.guard'
 import { AppKeyService } from './key.service'
-
-/** P0-6：key 管理面读权限点（root 短路；只在 RSA_PAIR 视图上生效，见 AppKeyCurrentGuard） */
-const Permissions = {
-  READ: 'app:key:read',
-} as const
 
 /**
  * B4 迁移（controller 层，模板同 demo）：事务句柄 `ctx.dbSession` → `ctx.em`；
@@ -48,7 +43,7 @@ export class AppKeyController {
     DTO: AppKeyCurrentResponseDTO,
   })
   @UseGuards(AppKeyCurrentGuard)
-  @SetMetadata(WalnutAdminConstDecoratorPermissionMetadataKey.PERMISSION, Permissions.READ)
+  @SetMetadata(WalnutAdminConstDecoratorPermissionMetadataKey.PERMISSION, AppPermissions.KEY.READ)
   async getCurrent(
     @Param('type', new WalnutAdminPipeParamEnum(AppKeyTypeConst))
     type: AppKeyTypeConstType,

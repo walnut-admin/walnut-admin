@@ -72,7 +72,8 @@ export class SysLocaleSharedService {
 
     await Promise.all(
       langs.map(async (i) => {
-        // entity.lang 列型是 string；DB 值域由 seed / DTO 校验收敛到 contract Locale
+        // entity.lang 列型是 string；DB 值域由 seed / DTO 校验收敛到 contract Locale，
+        // 另有 DB CHECK `ck_sys_lang_lang` 兜底（C10-2 / D9）
         const lang = i.lang as LocaleType
 
         const data = await this.langRepoService.findMessagesByLang(lang)

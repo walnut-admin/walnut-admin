@@ -1,12 +1,15 @@
-import type { SystemUser } from '@walnut/api-types'
-import type { IRequestPayload } from '../request'
-import { AuthRoutes } from '@walnut/contract'
+import type {
+  ApiPath,
+  AuthOpaqueFinishChangePasswordForAdminRequest,
+  AuthOpaqueStartChangePasswordForAdminRequest,
+  SystemUser,
+} from '@walnut/api-types'
+import { AuthRoutes, SystemRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const userAPI = new BaseAPI<SystemUser>({
-  model: 'system',
-  section: 'user',
+  baseAPI: SystemRoutes.USER,
 })
 
 /**
@@ -14,7 +17,7 @@ export const userAPI = new BaseAPI<SystemUser>({
  */
 export function clearPasswordAPI(data: { id: string }) {
   return getAppAxios().post<boolean>({
-    url: AuthRoutes.OPAQUE_ADMIN_PASSWORD_CLEAR,
+    url: AuthRoutes.OPAQUE_ADMIN_PASSWORD_CLEAR satisfies ApiPath,
     data,
   })
 }
@@ -22,11 +25,9 @@ export function clearPasswordAPI(data: { id: string }) {
 /**
  * @description update password start
  */
-export function updatePasswordStartAPI(
-  data: IRequestPayload.Auth.Opaque.Admin.UpdatePasswordStart,
-) {
+export function updatePasswordStartAPI(data: AuthOpaqueStartChangePasswordForAdminRequest) {
   return getAppAxios().post<string>({
-    url: AuthRoutes.OPAQUE_ADMIN_PASSWORD_UPDATE_START,
+    url: AuthRoutes.OPAQUE_ADMIN_PASSWORD_UPDATE_START satisfies ApiPath,
     data,
   })
 }
@@ -34,11 +35,9 @@ export function updatePasswordStartAPI(
 /**
  * @description update password finish
  */
-export function updatePasswordFinishAPI(
-  data: IRequestPayload.Auth.Opaque.Admin.UpdatePasswordFinish,
-) {
+export function updatePasswordFinishAPI(data: AuthOpaqueFinishChangePasswordForAdminRequest) {
   return getAppAxios().post<boolean>({
-    url: AuthRoutes.OPAQUE_ADMIN_PASSWORD_UPDATE_FINISH,
+    url: AuthRoutes.OPAQUE_ADMIN_PASSWORD_UPDATE_FINISH satisfies ApiPath,
     data,
   })
 }

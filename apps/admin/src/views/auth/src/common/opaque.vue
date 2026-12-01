@@ -1,5 +1,5 @@
 <script lang="tsx" setup>
-import type { IRequestPayload } from '@/api/request'
+import type { LoginFormModel } from '@/api/request'
 // TODO 111
 import { NButton, NCheckbox } from 'naive-ui'
 import { computed, onMounted, ref } from 'vue'
@@ -20,7 +20,7 @@ const userStoreAuth = useAppStoreUserAuth()
 const appStoreNaive = useAppStoreNaive()
 const appStoreBackendSettings = useAppStoreSettingBackend()
 
-const accountFormData = ref<IRequestPayload.Auth.Password>({
+const accountFormData = ref<LoginFormModel>({
   userName: '',
   password: '',
   rememberMe: true,

@@ -22,7 +22,8 @@
  *
  * 1. **恰好两次** unbind 响应：`[40119, 20000]` —— 证明「弹了一次窗、只重放一次」；
  * 2. 授权键 `sensitive_op:<userId>:<deviceId>:account_critical` 存在（Redis）；
- * 3. 弹窗按 `meta.availableMethods` 收窄了方式（TOTP 已绑但不该出现）；
+ * 3. 40119 的 wire 层 `meta.availableMethods` 含 email + mfa（C10-1 起 `identity_manage`
+ *    覆盖补回 mfa，TOTP 已绑定用户不再被排除），且弹窗按该清单列出 email + totp 两张卡；
  * 4. PG：security 用途的身份行被删、login 用途不动（业务腿真的执行了）。
  *
  * ## 验证码从哪来
@@ -45,22 +46,36 @@ import { createLoginableUser, deleteLoginableUser, loginAs } from '../../lib/acc
 import { newBrowserContext, resolveDeviceId, trackDevice } from '../../lib/device-fixtures.ts'
 import { findRoleIdByName, withPg } from '../../lib/pg.ts'
 import {
+  Role,
   SystemEndpointRoutes,
   WalnutAdminConstAppResponseCode,
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSysUserIdentityPurpose,
+  WalnutAdminConstSysUserIdentityType,
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
 import { withRedis } from '../../lib/redis.ts'
+import { SENSITIVE_OP_KEY_PREFIX, ServerCacheKey } from '../../lib/server-consts.ts'
 import { captureEnvelopes, loginViaUI, waitForEnvelope } from '../../lib/ui.ts'
 import { expect, test } from '../fixtures.ts'
 
 /** 验证码缓存的键前缀（`WalnutAdminConstAppCacheKeys.AUTH_VERIFY_CODE` + 服务端统一前缀） */
-const VERIFY_CODE_KEY_PREFIX = 'WALNUT_CACHE_AUTH:VERIFY_CODE'
+const VERIFY_CODE_KEY_PREFIX = `${ServerCacheKey.PREFIX}_${ServerCacheKey.AUTH_VERIFY_CODE}`
 
 /** 40119 的 level（守卫装饰器写死 account_critical；verify 端点的必填入参） */
-const SENSITIVE_LEVEL = 'account_critical'
+const SENSITIVE_LEVEL = WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL
+
+const IDENTITY_EMAIL = WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS
+const PURPOSE_LOGIN = WalnutAdminConstSysUserIdentityPurpose.LOGIN
+const PURPOSE_SECURITY = WalnutAdminConstSysUserIdentityPurpose.SECURITY
+
+/** 本用例只消费 email / phone 两类身份（identity type 全集在 contract，UI 面是窄化） */
+type IdentityType =
+  | typeof WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS
+  | typeof WalnutAdminConstSysUserIdentityType.PHONE_NUMBER
 
 /** unbind 端点的 URL 片段（前端经 /api 反代，用 endsWith 判） */
-const UNBIND_EMAIL_SECURITY = '/system/user/identity/unbind/emailAddress/security'
+const UNBIND_EMAIL_SECURITY = `${SystemEndpointRoutes.USER_IDENTITY_UNBIND}/${IDENTITY_EMAIL}/${PURPOSE_SECURITY}`
 
 /**
  * naive-ui 的确认对话框（`useAppConfirm` → `dialog.warning`）**没有 testid**
@@ -132,14 +147,11 @@ async function deleteVerifyCode(userId: string, identifier: string): Promise<voi
 }
 
 /** security 用途的身份行数（`/me` 安全页的解绑对象就是它） */
-async function countSecurityIdentity(
-  userId: string,
-  type: 'emailAddress' | 'phoneNumber',
-): Promise<number> {
+async function countSecurityIdentity(userId: string, type: IdentityType): Promise<number> {
   return withPg(async (pg) => {
     const { rows } = await pg.query<{ c: number }>(
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
-      [userId, type, 'security'],
+      [userId, type, PURPOSE_SECURITY],
     )
     return rows[0]?.c ?? 0
   })
@@ -149,7 +161,9 @@ async function countSecurityIdentity(
 async function hasSensitiveGrant(userId: string, deviceId: string): Promise<boolean> {
   return withRedis(
     async (redis) =>
-      (await redis.exists(`sensitive_op:${userId}:${deviceId}:${SENSITIVE_LEVEL}`)) === 1,
+      (await redis.exists(
+        `${SENSITIVE_OP_KEY_PREFIX}:${userId}:${deviceId}:${SENSITIVE_LEVEL}`,
+      )) === 1,
   )
 }
 
@@ -162,7 +176,7 @@ async function hasSensitiveGrant(userId: string, deviceId: string): Promise<bool
  */
 async function createSensitiveUser(userNamePrefix: string): Promise<SensitiveFixtureUser> {
   const root = await rootClient()
-  const roleId = await withPg((pg) => findRoleIdByName(pg, 'admin'))
+  const roleId = await withPg((pg) => findRoleIdByName(pg, Role.ADMIN))
 
   const user = await createLoginableUser(root, { userNamePrefix, roleId })
 
@@ -175,13 +189,13 @@ async function createSensitiveUser(userNamePrefix: string): Promise<SensitiveFix
   const email = uniqueEmail('e2e-sensitive')
   await client.root<boolean>(
     'POST',
-    `${SystemEndpointRoutes.USER_IDENTITY_CHECK}/emailAddress/login`,
+    `${SystemEndpointRoutes.USER_IDENTITY_CHECK}/${IDENTITY_EMAIL}/${PURPOSE_LOGIN}`,
     { identifier: email },
   )
   const code = await waitForVerifyCode(user.userId, email)
   await client.root<boolean>(
     'POST',
-    `${SystemEndpointRoutes.USER_IDENTITY_BIND}/emailAddress/login`,
+    `${SystemEndpointRoutes.USER_IDENTITY_BIND}/${IDENTITY_EMAIL}/${PURPOSE_LOGIN}`,
     {
       identifier: email,
       verifyCode: code,
@@ -189,7 +203,7 @@ async function createSensitiveUser(userNamePrefix: string): Promise<SensitiveFix
     },
   )
 
-  const bound = await countSecurityIdentity(user.userId, 'emailAddress')
+  const bound = await countSecurityIdentity(user.userId, IDENTITY_EMAIL)
   if (bound !== 1) {
     throw new Error(`[e2e/sensitive] security 用途邮箱应有 1 行，实际 ${bound}`)
   }
@@ -256,28 +270,50 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
 
       try {
         await page.goto('/me/security/4')
-        await requestUnbindEmailSecurity(page)
 
-        // ① 弹窗出现，且方式被 meta.availableMethods 收窄成 email
-        //    （该用户 TOTP 已绑定 —— 若客户端没按服务端清单过滤，这里会多出一张 totp 卡）
+        // ① 先钉服务端 wire：40119 的 availableMethods 必须含 email + mfa（C10-1）。
+        //    这条比 UI 卡片断言更早失败、也更能定位问题：2026-12-01 的终局跑在下面的
+        //    totp 卡断言变红，根因是 dist-stage 仍是 C10-1 之前的产物（40119 只回 email），
+        //    不是账号没绑 TOTP。看到这里红先核对 stage 产物时间
+        //    （`pnpm --filter @walnut/server build:stage`）。
+        const challengeResponse = page.waitForResponse(
+          (response) => response.url().endsWith(UNBIND_EMAIL_SECURITY) && response.status() === 200,
+          { timeout: 20_000 },
+        )
+        await requestUnbindEmailSecurity(page)
+        const challenge = await challengeResponse
+        const challengeBody = (await challenge.json()) as {
+          code: number
+          meta?: { availableMethods?: string[] }
+        }
+        expect(challengeBody.code, '首次 unbind 应被 40119 拦下').toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+        )
+        expect(
+          challengeBody.meta?.availableMethods,
+          '40119 的 availableMethods 应由服务端给出 email + mfa（C10-1；旧产物只回 email）',
+        ).toEqual(expect.arrayContaining(['email', 'mfa']))
+
+        // ② 弹窗出现，方式按 meta.availableMethods 列出：email + totp 都在
+        //    （C10-1：mfa 校验落地后 identity_manage 覆盖补回 mfa，TOTP 已绑定即下发）
         await expect(
           page.locator(METHOD_EMAIL),
           '40119 应弹出全局二次验证（email 方式）',
         ).toBeVisible({ timeout: 20_000 })
         await expect(
           page.locator(METHOD_TOTP),
-          'TOTP 不在服务端给出的可用方式里，不该出现在弹窗',
-        ).toHaveCount(0)
+          'C10-1 起 40119 的 availableMethods 含 mfa，TOTP 卡应出现',
+        ).toBeVisible()
 
-        // ② 选 email：组件这一侧主动 send-code（40119 没有调用方，弹窗就是入口）
+        // ③ 选 email：组件这一侧主动 send-code（40119 没有调用方，弹窗就是入口）
         await page.locator(METHOD_EMAIL).click()
         await expect(page.locator(VERIFY_CODE_BOX)).toBeVisible({ timeout: 20_000 })
 
-        // ③ 从真实缓存读码 → 输满 6 位 → onFinish 提交 /security/sensitive/verify
+        // ④ 从真实缓存读码 → 输满 6 位 → onFinish 提交 /security/sensitive/verify
         const code = await waitForVerifyCode(user.userId, user.email)
         await typeOtp(page, code)
 
-        // ④ 弹窗关闭 + 原 DELETE 被自动重放
+        // ⑤ 弹窗关闭 + 原 DELETE 被自动重放
         await expect(page.locator(METHOD_EMAIL), '验证成功后弹窗应关闭').toBeHidden({
           timeout: 20_000,
         })
@@ -289,7 +325,7 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
           20_000,
         )
 
-        // ⑤ 恰好两次 unbind：40119（被拦）→ 20000（重放成功）。多于两次 = 重入 / 无限弹窗。
+        // ⑥ 恰好两次 unbind：40119（被拦）→ 20000（重放成功）。多于两次 = 重入 / 无限弹窗。
         const unbindCalls = envelopes.entries.filter((entry) =>
           entry.url.endsWith(UNBIND_EMAIL_SECURITY),
         )
@@ -301,26 +337,26 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
           WalnutAdminConstAppResponseCode.SUCCESS,
         ])
 
-        // ⑥ 授权键落在本设备 + 本 level 上（服务端行为，不是前端伪造的放行）
+        // ⑦ 授权键落在本设备 + 本 level 上（服务端行为，不是前端伪造的放行）
         expect(
           await hasSensitiveGrant(user.userId, deviceId),
           '验证通过后应有 sensitive_op 授权键',
         ).toBe(true)
 
-        // ⑦ UI 状态跟着变：邮箱行回到「未绑定」（操作菜单消失）
+        // ⑧ UI 状态跟着变：邮箱行回到「未绑定」（操作菜单消失）
         await expect(page.locator('[data-testid="me-security-email-action"]')).toHaveCount(0, {
           timeout: 20_000,
         })
 
-        // ⑧ PG：security 用途行被删、login 用途行不动（业务腿真的执行了）
+        // ⑨ PG：security 用途行被删、login 用途行不动（业务腿真的执行了）
         expect(
-          await countSecurityIdentity(user.userId, 'emailAddress'),
+          await countSecurityIdentity(user.userId, IDENTITY_EMAIL),
           'security 身份行应已删除',
         ).toBe(0)
         const loginRows = await withPg(async (pg) => {
           const { rows } = await pg.query<{ c: number }>(
             'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
-            [user.userId, 'emailAddress', 'login'],
+            [user.userId, IDENTITY_EMAIL, PURPOSE_LOGIN],
           )
           return rows[0]?.c ?? 0
         })
@@ -391,7 +427,7 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
         ).toEqual([WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED])
 
         // ③ 业务状态没被动过：身份行还在、没有授权键
-        expect(await countSecurityIdentity(user.userId, 'emailAddress'), '错码不应删掉身份行').toBe(
+        expect(await countSecurityIdentity(user.userId, IDENTITY_EMAIL), '错码不应删掉身份行').toBe(
           1,
         )
         expect(await hasSensitiveGrant(user.userId, deviceId), '错码不应写授权键').toBe(false)
@@ -409,7 +445,7 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
           20_000,
         )
         expect(
-          await countSecurityIdentity(user.userId, 'emailAddress'),
+          await countSecurityIdentity(user.userId, IDENTITY_EMAIL),
           '验证通过后身份行应删除',
         ).toBe(0)
       } finally {

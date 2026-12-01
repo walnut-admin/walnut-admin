@@ -4,6 +4,7 @@ import {
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
 import { WalnutAdminCommonBasicModel } from '@walnut-server/identity'
+import { AREA_DEPTH_VALUES } from '@walnut/contract'
 
 import { Expose, Type } from 'class-transformer'
 
@@ -44,8 +45,9 @@ export class SharedAreaDTO extends SharedAreaDTOBase {
     swaggerOptions: {
       title: 'depth, 0,1,2,3,4',
     },
+    // C6：层级值集取 `@walnut/contract`（AREA_DEPTH_VALUES = 0 省 / 1 市 / 2 区县 / 3 街道 / 4 村居）
     validateOptions: {
-      onlyIn: [0, 1, 2, 3, 4],
+      onlyIn: [...AREA_DEPTH_VALUES],
     },
   })
   depth: number

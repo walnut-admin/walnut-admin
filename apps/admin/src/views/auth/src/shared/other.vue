@@ -6,6 +6,7 @@ import type {
 } from '@walnut/contract/sse'
 import type { Recordable } from 'easy-fns-ts'
 import { useEventListener } from '@vueuse/core'
+import { AuthRoutes } from '@walnut/contract'
 import { WalnutAdminSseEvents } from '@walnut/contract/sse'
 import { computed, onUnmounted } from 'vue'
 import { getGiteeURIAPI, getGitHubURIAPI } from '@/api/auth/third'
@@ -34,6 +35,12 @@ let childWindow: Window | null
 const oauthSseEvents: Record<string, IWalnutAdminSseEvents | undefined> = {
   gitee: WalnutAdminSseEvents.OAUTH_GITEE,
   github: WalnutAdminSseEvents.OAUTH_GITHUB,
+}
+
+/** OAuth SSE 通道（contract 常量到静态段，`:fp` 指纹由调用处拼接） */
+const oauthSseRoutes: Record<string, string | undefined> = {
+  gitee: AuthRoutes.OAUTH_GITEE_SSE,
+  github: AuthRoutes.OAUTH_GITHUB_SSE,
 }
 
 const iconArr = computed(() =>
@@ -73,8 +80,11 @@ async function onOAuth(type: string) {
 
   const { httpUrl } = useAppEnvProxy()
 
+  const sseRoute = oauthSseRoutes[type]
+  if (sseRoute === undefined) return
+
   const eventSource = new EventSource(
-    `${httpUrl}/auth/oauth/${type}/sse/${appStoreFingerprint.getFingerprint}`,
+    `${httpUrl}${sseRoute}/${appStoreFingerprint.getFingerprint}`,
     { withCredentials: true },
   )
 

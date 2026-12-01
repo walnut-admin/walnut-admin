@@ -21,16 +21,11 @@ import {
   SysUserMfaTotpService,
   SysUserMfaUpdateStatusDTO,
 } from '@walnut-server/identity'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 
-// TODO fulfill
-const PERMISSIONS_USER_MFA_TOTOP = {
-  UPDATE_STATUS: 'system:user:mfa:totp:updateStatus',
-  SHOW_QRCODE: 'system:user:mfa:totp:showQrcode',
-  REBIND: 'system:user:mfa:totp:rebind',
-  SHOW_BACKUP_CODES: 'system:user:mfa:totp:showBackupCodes',
-} as const
-
+// 该 controller 目前只有 updateStatus 一个受权限门禁的端点；generate / bind / unbind /
+// verify 是登录态自助流程（MFAFree / LockFree 放行），不挂权限点。历史遗留的
+// showQrcode / rebind / showBackupCodes 三个权限常量从未有端点，随 C3 上收一并删除。
 @Controller(SystemRoutes.USER_MFA_TOTP)
 @ApiTags('system/user/mfa/totp')
 @WalnutAdminGuardMFAFree()
@@ -119,7 +114,7 @@ export class SysUserMfaTotpController {
 
   @Put('status')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(PERMISSIONS_USER_MFA_TOTOP.UPDATE_STATUS)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.MFA_TOTP.UPDATE_STATUS)
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'update TOTP device status',

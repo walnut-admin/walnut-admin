@@ -1,5 +1,6 @@
 import type { BaseListParams, BasePageParams, BaseSortParams } from '@walnut/contract'
 import { useState } from '@walnut/client/hooks/core/useState'
+import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE } from '@walnut/contract'
 import { computed } from 'vue'
 import { toWalnutListParams } from '@/utils/table/list-filters'
 
@@ -32,8 +33,9 @@ export function useTableAPIListParams<T>() {
     query: {} as T,
     sort: [],
     page: {
-      page: 1,
-      pageSize: 10,
+      // C6：初始分页取合同常量（server list DTO 的 default 同源）
+      page: DEFAULT_PAGE,
+      pageSize: DEFAULT_PAGE_SIZE,
     },
   })
 

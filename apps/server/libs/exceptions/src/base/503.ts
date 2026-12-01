@@ -18,3 +18,12 @@ export class WalnutAdminExceptionServiceUnavailableDependencyDown extends Walnut
     })
   }
 }
+
+/** 维护中（50303）—— 503 家族子码，供错误演练端点点播覆盖。 */
+export class WalnutAdminExceptionServiceUnavailableMaintenance extends WalnutAdminExceptionServiceUnavailable {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_MAINTENANCE,
+    })
+  }
+}

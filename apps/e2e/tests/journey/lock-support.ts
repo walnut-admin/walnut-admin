@@ -15,11 +15,11 @@ import type { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import { createLoginableUser, loginAs } from '../../lib/account-fixtures.ts'
 import { openDevice, resolveDeviceId, trackDevice } from '../../lib/device-fixtures.ts'
 import { findRoleIdByName, withPg } from '../../lib/pg.ts'
-import { SystemEndpointRoutes } from '../../lib/protocol/contract.ts'
+import { LockModeConst, Role, SystemEndpointRoutes } from '../../lib/protocol/contract.ts'
 import { loginViaUI } from '../../lib/ui.ts'
 
 /** seed 里的非 root 管理角色：有 `/me` 与用户管理权限，MFA guard 走正常路径 */
-const LOCK_TEST_ROLE = 'admin'
+const LOCK_TEST_ROLE = Role.ADMIN
 
 export interface LockTestUser {
   user: LoginableUser
@@ -72,7 +72,7 @@ export function securityLockPreference(
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
   return {
-    lockMode: 'security',
+    lockMode: LockModeConst.SECURITY,
     lockIdleSec: 300,
     lockSecuritySec: 60,
     lockCrossDevice: false,

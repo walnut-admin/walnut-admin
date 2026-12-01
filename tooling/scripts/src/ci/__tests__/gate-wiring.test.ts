@@ -217,6 +217,11 @@ const BATTERY_EXEMPT: Record<string, string> = {
   // tag 后、镜像构建前再跑一次（比本地电池更不依赖人）。
   cycles:
     '发版电池由 @walnut/release 维护；cycles 在 prepush 与 release.yml 的 verify job 都有触发面',
+  // contract:diff 依赖外部 oasdiff 二进制（或 docker daemon），发版机不保证可用；而 CI 的
+  // openapi job 每次装 oasdiff 后跑同一条命令 —— 权威触发面在 CI（那里必跑、缺失即红）。
+  // 本地 prepush 仍按可用性跑（无工具时退 3 显示「跳过未验证」）。
+  'contract-diff':
+    'CI 的 openapi job 装 oasdiff 后跑同一条命令（权威触发面）；发版机不保证有 oasdiff / docker',
 }
 
 /** 某段门禁在 CI 文本里有没有触发面：`pnpm <name>`、`pnpm run <name>` 或 `pnpm walnut <name>` */

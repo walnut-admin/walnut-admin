@@ -29,7 +29,7 @@
     "lint": "eslint . --concurrency=4",
     "lint:fix": "eslint . --fix --concurrency=4",
     "types:check": "tsrs --noEmit --pretty",
-    "test": "pnpm run build && vitest run",
+    "test": "vitest run",
     "test:watch": "vitest",
     "clean": "rimraf dist",
     "clean:all": "rimraf dist node_modules"

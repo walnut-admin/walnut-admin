@@ -1,3 +1,4 @@
+import type { ApiPath } from '@walnut/api-types'
 import { SecurityRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 
@@ -6,6 +7,6 @@ import { getAppAxios } from '@/utils/http/instance'
  */
 export async function rsaPublicKeyAPI() {
   return await getAppAxios().get<string>({
-    url: SecurityRoutes.RSA_PUBLIC_KEY,
+    url: SecurityRoutes.RSA_PUBLIC_KEY satisfies ApiPath,
   })
 }

@@ -20,6 +20,7 @@ import type { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import { createLoginableUser, loginAs } from '../../lib/account-fixtures.ts'
 import { openDevice, resolveDeviceId, trackDevice } from '../../lib/device-fixtures.ts'
 import { findRoleIdByName, withPg } from '../../lib/pg.ts'
+import { Role } from '../../lib/protocol/contract.ts'
 import {
   describeFailureContext,
   LOGIN_PASSWORD_SELECTOR,
@@ -56,7 +57,7 @@ export async function createJourneyUser(
   prefix: string,
   options: { roleName?: string; roleId?: string; bindTotp?: boolean } = {},
 ): Promise<JourneyUser> {
-  const roleName = options.roleName ?? 'admin'
+  const roleName = options.roleName ?? Role.ADMIN
   const roleId = options.roleId ?? (await withPg((pg) => findRoleIdByName(pg, roleName)))
   const user = await createLoginableUser(root, { userNamePrefix: prefix, roleId })
   const client = await loginAs(user)

@@ -1,15 +1,41 @@
 import type { IWalnutAdminSocketEventDataMap } from './socket'
 
 import { describe, expect, it } from 'vitest'
+import {
+  AppLoggerLogType,
+  WalnutAdminConstDecoratorLogAuthType,
+  WalnutAdminConstDecoratorLogOperateAction,
+  WalnutAdminConstDecoratorLogOperateType,
+} from './audit'
+import { WalnutAdminConstAppCacheType } from './cache'
 import { WalnutAdminConstCookieKeys } from './cookie'
 import { AES_GCM_WIRE, AppKeyTypeConst } from './crypto-wire'
 import { DataScope } from './data-scope'
-import { RequestHeaders } from './http'
+import { DictBooleanValueConst, DictTypeNameConst } from './dict'
+import {
+  AppKeyStatusConst,
+  DeviceLinkConst,
+  DeviceTypeConst,
+  SysDeptStatusConst,
+  SysDictDataTagTypeConst,
+  SysEmployeeStatusConst,
+  SysPostStatusConst,
+  SysUserGenderConst,
+} from './domain'
+import { RequestHeaders, WalnutAdminConstAppHTTPMethods } from './http'
 import { Locale } from './i18n'
+import {
+  OpaqueClientError,
+  OtpType,
+  WalnutAdminConstSysUserIdentityPurpose,
+  WalnutAdminConstSysUserIdentityType,
+  WalnutAdminConstSysUserOAuthProvider,
+} from './identity'
 import * as contract from './index'
 import { CacheKeyStrategy, MenuTernal, MenuType } from './menu'
 import { WalnutAdminConstSysUserMfaType, WalnutAdminConstSysUserMfaWebauthnTransport } from './mfa'
 import { FilterOpValues, SortOrderValues } from './pagination'
+import { AppPermissions, MePermissions, SystemPermissions } from './permissions'
 import {
   colorModeConst,
   CVDConst,
@@ -27,11 +53,40 @@ import {
   SystemEndpointRoutes,
   SystemRoutes,
 } from './routes'
-import { WalnutAdminConstAppSettingForceQuitStrategy } from './setting'
+import {
+  WalnutAdminConstRiskDegradedReason,
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+  WalnutAdminConstVerifyMethod,
+} from './security'
+import {
+  WalnutAdminConstAppSettingForceQuitStrategy,
+  WalnutAdminConstAppSettingScopeType,
+  WalnutAdminConstAppSettingType,
+} from './setting'
 import { WalnutAdminSocketEvents, WalnutAdminSocketRooms } from './socket'
 import { WalnutAdminSseEvents } from './sse'
 import { WalnutAdminConstAppTokenKey } from './token-key'
 import { LockModeConst } from './user-lock'
+import {
+  AREA_DEPTH_VALUES,
+  BACKUP_CODE_MAX_LENGTH,
+  DEFAULT_PAGE,
+  DEFAULT_PAGE_SIZE,
+  DEVICE_IP_HISTORY_MAX_SIZE,
+  GEO_COORDINATES_LENGTH,
+  GEO_LATITUDE_MAX,
+  GEO_LATITUDE_MIN,
+  GEO_LONGITUDE_MAX,
+  GEO_LONGITUDE_MIN,
+  LOCK_PASSWORD_MAX_LENGTH,
+  LOCK_PASSWORD_MIN_LENGTH,
+  LOGIN_MAX_LENGTH,
+  LOGIN_MIN_LENGTH,
+  MAX_PAGE_SIZE,
+  ROLE_DEPT_IDS_MAX_SIZE,
+  VERIFY_CODE_LENGTH,
+} from './validation'
 
 /**
  * 契约快照测试 — @walnut/contract 是前后端共享的 API 契约。
@@ -73,6 +128,71 @@ describe('contract snapshots', () => {
 
   it('request header names never change silently', () => {
     expect(RequestHeaders).toMatchSnapshot()
+  })
+
+  it('http methods never change silently', () => {
+    expect(WalnutAdminConstAppHTTPMethods).toMatchSnapshot()
+  })
+
+  it('identity / otp / opaque / oauth vocabulary never changes silently', () => {
+    expect({
+      WalnutAdminConstSysUserIdentityType,
+      WalnutAdminConstSysUserIdentityPurpose,
+      OtpType,
+      OpaqueClientError,
+      WalnutAdminConstSysUserOAuthProvider,
+    }).toMatchSnapshot()
+  })
+
+  it('sensitive operation vocabulary never changes silently', () => {
+    expect({
+      WalnutAdminConstSecurityLevel,
+      WalnutAdminConstSecuritySensitiveType,
+      WalnutAdminConstVerifyMethod,
+    }).toMatchSnapshot()
+  })
+
+  it('risk degraded reasons never change silently', () => {
+    expect(WalnutAdminConstRiskDegradedReason).toMatchSnapshot()
+  })
+
+  it('audit log vocabulary never changes silently', () => {
+    expect({
+      WalnutAdminConstDecoratorLogAuthType,
+      WalnutAdminConstDecoratorLogOperateAction,
+      WalnutAdminConstDecoratorLogOperateType,
+      AppLoggerLogType,
+    }).toMatchSnapshot()
+  })
+
+  it('app setting type / scope never change silently', () => {
+    expect({
+      WalnutAdminConstAppSettingType,
+      WalnutAdminConstAppSettingScopeType,
+    }).toMatchSnapshot()
+  })
+
+  it('app cache types never change silently', () => {
+    expect(WalnutAdminConstAppCacheType).toMatchSnapshot()
+  })
+
+  // C7：字典类型名与布尔值协议是 admin 的 `dictType` 消费面 + seed 值的同一份真源。
+  // 类型名改一个字母 = 列上永远取不到标签；'true'/'false' 是 wire 协议，不是 JS 布尔。
+  it('dict type names and boolean value protocol never change silently', () => {
+    expect({ DictTypeNameConst, DictBooleanValueConst }).toMatchSnapshot()
+  })
+
+  it('domain enum value sets never change silently', () => {
+    expect({
+      SysDeptStatusConst,
+      SysPostStatusConst,
+      SysEmployeeStatusConst,
+      SysDictDataTagTypeConst,
+      SysUserGenderConst,
+      DeviceLinkConst,
+      DeviceTypeConst,
+      AppKeyStatusConst,
+    }).toMatchSnapshot()
   })
 
   it('locale values never change silently', () => {
@@ -137,6 +257,13 @@ describe('contract snapshots', () => {
     expect(WalnutAdminConstAppTokenKey).toMatchSnapshot()
   })
 
+  // C3：权限码是**跨端行为契约** —— 改一个字母就是运行期 40105（菜单 seed / 角色授权
+  // 都按字面量匹配）。值零变更的迁移由本快照 + tooling/scripts 的 `contract:permissions`
+  // 双闸兜住（C12 从 server spec 迁入）。
+  it('permission codes never change silently', () => {
+    expect({ SystemPermissions, AppPermissions, MePermissions }).toMatchSnapshot()
+  })
+
   it('api routes never change silently', () => {
     expect({
       AppRoutes,
@@ -145,6 +272,30 @@ describe('contract snapshots', () => {
       SharedRoutes,
       SystemEndpointRoutes,
       SystemRoutes,
+    }).toMatchSnapshot()
+  })
+
+  // C6：校验常量是 server 校验 / OpenAPI 文档 / admin 表单三处的同一份真源。
+  // 任何数字变化都会同时放宽或收紧两端行为，必须显式决策（快照 diff 即提醒）。
+  it('validation limits never change silently', () => {
+    expect({
+      MAX_PAGE_SIZE,
+      DEFAULT_PAGE_SIZE,
+      DEFAULT_PAGE,
+      LOGIN_MIN_LENGTH,
+      LOGIN_MAX_LENGTH,
+      LOCK_PASSWORD_MIN_LENGTH,
+      LOCK_PASSWORD_MAX_LENGTH,
+      VERIFY_CODE_LENGTH,
+      BACKUP_CODE_MAX_LENGTH,
+      ROLE_DEPT_IDS_MAX_SIZE,
+      DEVICE_IP_HISTORY_MAX_SIZE,
+      GEO_LONGITUDE_MIN,
+      GEO_LONGITUDE_MAX,
+      GEO_LATITUDE_MIN,
+      GEO_LATITUDE_MAX,
+      GEO_COORDINATES_LENGTH,
+      AREA_DEPTH_VALUES,
     }).toMatchSnapshot()
   })
 })

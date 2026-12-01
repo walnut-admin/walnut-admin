@@ -1,6 +1,6 @@
 <script lang="tsx" setup>
+import type { AuthOtpVerifyRequest } from '@walnut/api-types'
 import type { NullableRecord } from 'easy-fns-ts'
-import type { IRequestPayload } from '@/api/request'
 import type { ICompExtraPhoneNumberInputUpdateParams } from '@/components/Extra/PhoneNumberInput'
 import { isPhoneNumber } from '@walnut/client/regex'
 // TODO 111
@@ -25,7 +25,7 @@ const userStoreAuth = useAppStoreUserAuth()
 const appStoreNaive = useAppStoreNaive()
 
 const countryCallingCode = ref()
-const SMSFormData = reactive<NullableRecord<IRequestPayload.Auth.OTP.Verify & { agree: string }>>({
+const SMSFormData = reactive<NullableRecord<AuthOtpVerifyRequest & { agree: string }>>({
   type: 'sms',
   identifier: null,
   verifyCode: null,

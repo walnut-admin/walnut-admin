@@ -92,12 +92,69 @@ describe('system/locale swagger 声明（F-19 / F-20）', () => {
     expect(additional.type).toBe('string')
   }
 
+  /** 200 响应壳里 `data` 的 schema（壳形状的唯一来源是 WalnutAdminSwaggerResponseSuccessSchemeData） */
+  function responseDataSchema(
+    path: string,
+    method: 'get' | 'post' | 'put' | 'delete',
+  ): SchemaObject {
+    const operation = document.paths[path]?.[method]
+    expect(operation, `${method.toUpperCase()} ${path}`).toBeDefined()
+
+    const responses = operation!.responses as Record<string, ResponseObject>
+    const schema = responses['200']?.content?.['application/json']?.schema as SchemaObject
+    expect(schema, `${method.toUpperCase()} ${path} 200`).toBeDefined()
+
+    const shell = (schema.allOf as SchemaObject[])[0]
+    const data = (shell?.properties as Record<string, SchemaObject>).data
+    expect(data, `${method.toUpperCase()} ${path} data`).toBeDefined()
+
+    return data!
+  }
+
   it('创建端点的 requestBody 是翻译映射（此前完全缺席）', () => {
     expectLocaleMappingBody(requestBodySchema('/system/locale', 'post'))
   })
 
   it('更新端点的 requestBody 同样是翻译映射', () => {
     expectLocaleMappingBody(requestBodySchema('/system/locale/{id}', 'put'))
+  })
+
+  it('create/update/delete/deleteMany 的 200 data 是实体数组（P2-1：wire 是数组）', () => {
+    for (const [path, method] of [
+      ['/system/locale', 'post'],
+      ['/system/locale/{id}', 'put'],
+      ['/system/locale/{key}', 'delete'],
+      ['/system/locale/deleteMany/{keys}', 'delete'],
+    ] as const) {
+      const data = responseDataSchema(path, method)
+
+      expect(data.type, `${method.toUpperCase()} ${path}`).toBe('array')
+      // ReferenceObject 与 SchemaObject 分开：items 是 $ref（api-types 侧的 schema 名）
+      expect((data.items as { $ref?: string }).$ref, `${method.toUpperCase()} ${path}`).toBe(
+        '#/components/schemas/SysLocaleDTOResponse',
+      )
+    }
+  })
+
+  it('单行响应 DTO 的 id 必填，groupKey 不是必填（P2-1：nullable，只属于 list 行）', () => {
+    const schema = document.components!.schemas!.SysLocaleDTOResponse as SchemaObject
+    const required = schema.required as string[]
+    const groupKey = (schema.properties as Record<string, SchemaObject>).groupKey
+
+    expect(required).toEqual(expect.arrayContaining(['id', 'key', 'value', 'langId']))
+    expect(required).not.toContain('groupKey')
+    expect(groupKey?.nullable).toBe(true)
+  })
+
+  it('read 的 200 是语言映射 { [langId]: value, key }，不是单行实体（P2-1）', () => {
+    const data = responseDataSchema('/system/locale/{key}', 'get')
+    const properties = data.properties as Record<string, SchemaObject>
+
+    expect(data.type).toBe('object')
+    expect(data.required).toEqual(['key'])
+    expect(properties.key?.type).toBe('string')
+    expect((data.additionalProperties as SchemaObject).type).toBe('string')
+    expect((data.additionalProperties as SchemaObject).nullable).toBe(true)
   })
 
   it('message 的 locale 是必填路径枚举（此前参数完全缺失）', () => {

@@ -1,4 +1,3 @@
-export * from './dto/password.dto'
 export * from './dto/user.dto'
 export * from './entity/user-role.entity'
 export * from './entity/user.entity'

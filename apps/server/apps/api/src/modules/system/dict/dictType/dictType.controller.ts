@@ -19,22 +19,14 @@ import {
   SysDictTypeDTOListRequest,
   SysDictTypeDTOListResponse,
   SysDictTypeDTOReadResponse,
-  SysDictTypeDTOSafe,
+  SysDictTypeDTOResponse,
   SysDictTypeDTOUpdateRequest,
   SysDictTypeDTOUpdateResponse,
   SysDictTypeDTOWithDictDataResponse,
   SysDictTypeService,
 } from '@walnut-server/system'
-import { SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
-
-const Permissions = {
-  CREATE: 'system:dict:type:create',
-  READ: 'system:dict:type:read',
-  UPDATE: 'system:dict:type:update',
-  DELETE: 'system:dict:type:delete',
-  LIST: 'system:dict:type:list',
-} as const
 
 const {
   WalnutAdminDecoratorCreate,
@@ -44,8 +36,10 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.DICT_TYPE,
-  DTO: SysDictTypeDTOSafe,
-  // list 行是 RealPartialType(SysDictTypeDTOSafe)：字段集一致、全部可选（P2-6 收尾）。
+  // C2 / D5：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // （Safe 继续只做请求派生基座，list 过滤面不受影响）
+  DTO: SysDictTypeDTOResponse,
+  // list 行是 RealPartialType(SysDictTypeDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
   listResponseDTO: SysDictTypeDTOListResponse,
 })
 
@@ -81,19 +75,19 @@ export class SysDictTypeController {
     return dictData.map((i) => plainToInstance(SysDictTypeDTOWithDictDataResponse, i))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.CREATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.TYPE.CREATE)
   @WalnutAdminDecoratorCreate()
   async create(@Body() payload: SysDictTypeDTOCreateRequest) {
     return plainToInstance(SysDictTypeDTOCreateResponse, await this.dictTypeService.create(payload))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.READ)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.TYPE.READ)
   @WalnutAdminDecoratorRead()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysDictTypeDTOReadResponse, await this.dictTypeService.read(id))
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.TYPE.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
     @Body() payload: SysDictTypeDTOUpdateRequest,
@@ -105,7 +99,7 @@ export class SysDictTypeController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.DELETE)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.TYPE.DELETE)
   @WalnutAdminDecoratorDelete()
   @WalnutTx()
   async delete(
@@ -119,7 +113,7 @@ export class SysDictTypeController {
     )
   }
 
-  @WalnutAdminDecoratorHasPermission(Permissions.LIST)
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.TYPE.LIST)
   @WalnutAdminDecoratorList()
   async list(@Body() payload: SysDictTypeDTOListRequest) {
     return plainToInstance(SysDictTypeDTOListResponse, await this.dictTypeService.list(payload))

@@ -1,0 +1,74 @@
+import { plainToInstance } from 'class-transformer'
+import { validateSync } from 'class-validator'
+import { describe, expect, it } from 'vitest'
+import { SysUserMeDTOUpdateProfileRequest } from '../user.me.dto'
+
+/**
+ * 个人页改性别（admin `views/me/tabs/basic.vue` + `Business:Dict`）提交的是**字符串**：
+ * 字典 `gbt_sex` 的值列是字符串（`sys_dict_data.value` text），组件把选项 value 原样写回
+ * `formData.gender`；而 DTO 的 gender 是数值枚举（`SysUserGenderConst` 0/1/2/9）。
+ *
+ * 修法（C13 收口）：DTO 侧宽进 —— `@Transform` 把数字字符串转成数值，`IsEnum` 仍按数值
+ * 校验（`'3'` 依旧 40099）。本 spec 用与全局 ValidationPipe 相同的口径
+ * （`transform: true` + `exposeUnsetFields: false`）钉住入参形态。
+ */
+function parse(body: Record<string, unknown>) {
+  return plainToInstance(SysUserMeDTOUpdateProfileRequest, body, {
+    exposeUnsetFields: false,
+  }) as unknown as Record<string, unknown>
+}
+
+/** 与 ValidationPipe 的 exceptionFactory 口径一致：所有约束都被收集，这里只看 gender 的 */
+function genderConstraints(body: Record<string, unknown>) {
+  const error = validateSync(parse(body)).find((e) => e.property === 'gender')
+  return Object.keys(error?.constraints ?? {})
+}
+
+const required = { userName: 'me-user', nickName: 'nick' }
+
+describe('me profile DTO / gender：字符串数字宽进、数值枚举严收', () => {
+  it(`字符串 '1' 转换为数值 1 并放行（字典 gbt_sex 的实际提交形态）`, () => {
+    const instance = parse({ ...required, gender: '1' })
+
+    expect(instance.gender).toBe(1)
+    expect(genderConstraints({ ...required, gender: '1' })).toEqual([])
+  })
+
+  it(`字符串 '0' 转换为数值 0（falsy 的枚举值不能被吞掉）`, () => {
+    const instance = parse({ ...required, gender: '0' })
+
+    expect(instance.gender).toBe(0)
+    expect(genderConstraints({ ...required, gender: '0' })).toEqual([])
+  })
+
+  it('数值 1 原样放行（int-spec 既有的数值提交不回退）', () => {
+    const instance = parse({ ...required, gender: 1 })
+
+    expect(instance.gender).toBe(1)
+    expect(genderConstraints({ ...required, gender: 1 })).toEqual([])
+  })
+
+  it(`非法字符串 '3' 仍被数值枚举拒绝（40099 的 isEnum 约束）`, () => {
+    expect(genderConstraints({ ...required, gender: '3' })).toContain('isEnum')
+  })
+
+  it('非数字字符串同样被拒（宽进只认数字字符串）', () => {
+    expect(genderConstraints({ ...required, gender: 'male' })).toContain('isEnum')
+  })
+
+  it('未提交 gender 不落键（空值保持原样，不物化成 null / NaN）', () => {
+    const instance = parse(required)
+
+    expect(Object.hasOwn(instance, 'gender')).toBe(false)
+    expect(instance.gender).toBeUndefined()
+    expect(genderConstraints(required)).toEqual([])
+  })
+
+  it('显式 null 保留原样且按 Partial 语义放行（清空语义未被改写）', () => {
+    const instance = parse({ ...required, gender: null })
+
+    expect(Object.hasOwn(instance, 'gender')).toBe(true)
+    expect(instance.gender).toBeNull()
+    expect(genderConstraints({ ...required, gender: null })).toEqual([])
+  })
+})

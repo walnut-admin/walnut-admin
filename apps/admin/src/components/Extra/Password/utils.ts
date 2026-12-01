@@ -2,6 +2,11 @@ import type { ProgressStatus } from 'naive-ui'
 
 /**
  * @description check string strength
+ *
+ * **仅 UX**（D3，2026-11-30 拍板）：这是输入框下方的强度分档提示，不参与表单校验、
+ * 不阻止提交、不进 `@walnut/contract`。登录口令的硬约束只有长度
+ * （LOGIN_MIN_LENGTH..LOGIN_MAX_LENGTH）；OPAQUE 架构下服务端只见派生参数，复杂度
+ * 校验没有意义 —— 别把这里的档位升级成 `required` 规则。
  */
 export function checkStrStrong(str: string) {
   if (!str) return 0

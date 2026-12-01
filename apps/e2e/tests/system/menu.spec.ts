@@ -27,8 +27,10 @@ import { randomBytes } from 'node:crypto'
 import { countDeletedRows, findRootMenuId, findUserIdByUserName, withPg } from '../../lib/pg.ts'
 import {
   AuthRoutes,
+  MenuTernal,
   MenuType,
   SystemEndpointRoutes,
+  SystemPermissions,
   SystemRoutes,
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
@@ -36,8 +38,8 @@ import { permissionsCachePattern, scanKeys, withRedis } from '../../lib/redis.ts
 import { readCredentials } from '../../scripts/env.ts'
 import { expect, test } from '../fixtures.ts'
 
-/** 种子里一个稳定 element 菜单的权限串（只读断言用；与 sys_menu.json 同源） */
-const SEED_MENU_PERMISSION = 'system:menu:create'
+/** 种子里一个稳定 element 菜单的权限串（只读断言用；值来自 contract） */
+const SEED_MENU_PERMISSION = SystemPermissions.MENU.CREATE
 
 function flattenTree(nodes: SystemMenuTree[]): SystemMenuTree[] {
   const out: SystemMenuTree[] = []
@@ -169,8 +171,9 @@ test(
       expect(catalog.meta.permission).toBeNull()
       expect(catalog.meta.order).toBe(5)
       expect(catalog.meta.status).toBe(true)
-      // 未给的 meta 键按实体 @Column 默认值回填（transition='fade' 是 entity DDL 默认）
+      // 未给的 meta 键按实体 @Column 默认值回填（transition='fade' / ternal='none' 是 entity DDL 默认）
       expect(catalog.meta.transition).toBe('fade')
+      expect(catalog.meta.ternal).toBe(MenuTernal.NONE)
 
       // 3. 新建 element（挂在 catalog 下；权限串是 write 路径的唯一前缀）
       const elementPermission = `${prefix}:read`

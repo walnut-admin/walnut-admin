@@ -1,0 +1,14 @@
+{
+  "$comment": "Spectral findings 的显式 allowlist（pnpm walnut contract:lint）。键的形态是 `<规则 code>|<finding JSONPath 用 . 连接>`；理由按规则 code 记在 reasons 里，逐条键位表达「具体哪一处被放行」。不在本表里的 finding 一律判红；本表里未被任何 finding 命中的键只提示（不判红）。196 条 description 键已随规则收敛为「summary ∨ description 至少其一」而清空（2026-12-01，C11 review P3-1）。",
+  "version": 1,
+  "reasons": {
+    "contract-operation-id-pattern": "两个 OAuth 端点的方法是 PascalCase（@Get('url') OAuth()），生成 OAuthGiteeController_OAuth / OAuthGithubController_OAuth。改名要动 server controller 并改 openapi.json（超出 C11 只读边界）；正则保持「方法段小写开头」不放宽，只放行这两条。",
+    "oas3-schema": "两个空返回端点的响应 data 是 { type: 'null' } —— OpenAPI 3.1 语法，而生成物声明 3.0.0（/auth/opaque/user/login/client-error 与 /app/error/{code}）。修它要改 server 侧 DTO / 生成器（会改 openapi.json，超出 C11 只读边界），逐条放行并留作后续结构修复项。"
+  },
+  "allow": [
+    "contract-operation-id-pattern|paths./auth/oauth/gitee/url.get.operationId",
+    "contract-operation-id-pattern|paths./auth/oauth/github/url.get.operationId",
+    "oas3-schema|paths./app/error/{code}.get.responses.200.content.application/json.schema.allOf.0.properties.data.type",
+    "oas3-schema|paths./auth/opaque/user/login/client-error.post.responses.200.content.application/json.schema.allOf.0.properties.data.type"
+  ]
+}

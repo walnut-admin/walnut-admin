@@ -97,6 +97,7 @@ import {
   SysRoleDTOBase,
   SysRoleEntity,
 } from '@walnut-server/system'
+import { Locale } from '@walnut/contract'
 import { CacheKeyStrategy, MenuTernal, MenuType } from '@walnut/contract/menu'
 import { plainToInstance } from 'class-transformer'
 import { getMetadataStorage, validateSync } from 'class-validator'
@@ -685,6 +686,13 @@ interface IEnumSourceCase {
   source: Record<string | number, string | number> | readonly string[] | null
   /** source 为 null 时必填：内联源在哪个文件 */
   inlineSourceDto?: string
+  /**
+   * 存在性守卫：该约束的值集必须能在 DTO 的 IsEnum/IsIn 元数据里找到。
+   * ③ 的 coveredConstraints 只收集「DTO 真有枚举元数据的字段」—— DTO 侧
+   * onlyIn/IsEnum 被删掉时，值集等值断言会因无元数据而空转。置位后缺失即红。
+   * 无 DTO 面的写死通道（如 ck_refresh_token_revoke_reason）保持不置位。
+   */
+  expectDtoEnum?: boolean
 }
 
 const ENUM_SOURCE_CASES: ReadonlyArray<IEnumSourceCase> = [
@@ -693,6 +701,7 @@ const ENUM_SOURCE_CASES: ReadonlyArray<IEnumSourceCase> = [
     table: 'app_setting',
     column: 'setting_type',
     source: WalnutAdminConstAppSettingType,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_app_demo_enum',
@@ -700,135 +709,183 @@ const ENUM_SOURCE_CASES: ReadonlyArray<IEnumSourceCase> = [
     column: 'demo_enum',
     source: null,
     inlineSourceDto: 'libs/app-domain/src/demo/dto/demo.dto.ts（DemoConst 内联未导出）',
+    expectDtoEnum: true,
   },
-  { constraintName: 'ck_app_key_type', table: 'app_key', column: 'type', source: AppKeyTypeConst },
+  {
+    constraintName: 'ck_app_key_type',
+    table: 'app_key',
+    column: 'type',
+    source: AppKeyTypeConst,
+    expectDtoEnum: true,
+  },
   {
     constraintName: 'ck_app_key_status',
     table: 'app_key',
     column: 'status',
     source: AppKeyStatusConst,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_app_error_method',
     table: 'app_error',
     column: 'method',
     source: WalnutAdminConstAppHTTPMethods,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_app_error_env',
     table: 'app_error',
     column: 'env',
     source: WalnutAdminConstAppEnv,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_user_gender',
     table: 'sys_user',
     column: 'gender',
     source: SysUserGenderConst,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_user_role_mode',
     table: 'sys_user',
     column: 'role_mode',
     source: WalnutAdminConstRoleMode,
+    expectDtoEnum: true,
   },
-  { constraintName: 'ck_menu_type', table: 'sys_menu', column: 'type', source: MenuType },
-  { constraintName: 'ck_menu_ternal', table: 'sys_menu', column: 'ternal', source: MenuTernal },
+  {
+    constraintName: 'ck_menu_type',
+    table: 'sys_menu',
+    column: 'type',
+    source: MenuType,
+    expectDtoEnum: true,
+  },
+  {
+    constraintName: 'ck_menu_ternal',
+    table: 'sys_menu',
+    column: 'ternal',
+    source: MenuTernal,
+    expectDtoEnum: true,
+  },
   {
     constraintName: 'ck_menu_cache_key_strategy',
     table: 'sys_menu',
     column: 'cache_key_strategy',
     source: CacheKeyStrategy,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_dict_data_tag_type',
     table: 'sys_dict_data',
     column: 'tag_type',
     source: SysDictDataTagTypeConst,
+    expectDtoEnum: true,
+  },
+  // C10-2 / D9：语言代号封闭到 contract Locale（DTO onlyIn / OpenAPI enum / DB CHECK 三处同集）
+  {
+    constraintName: 'ck_sys_lang_lang',
+    table: 'sys_lang',
+    column: 'lang',
+    source: Locale,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_user_device_link_type',
     table: 'sys_user_device',
     column: 'link_type',
     source: DeviceLinkConst,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_user_identity_type',
     table: 'sys_user_identity',
     column: 'type',
     source: WalnutAdminConstSysUserIdentityType,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_user_identity_purpose',
     table: 'sys_user_identity',
     column: 'purpose',
     source: WalnutAdminConstSysUserIdentityPurpose,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_user_lock_mode',
     table: 'sys_user_lock',
     column: 'lock_mode',
     source: LockModeConst,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_user_mfa_type',
     table: 'sys_user_mfa',
     column: 'type',
     source: WalnutAdminConstSysUserMfaType,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_user_oauth_provider',
     table: 'sys_user_oauth',
     column: 'provider',
     source: WalnutAdminConstSysUserOAuthProvider,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_user_preference_font_size',
     table: 'sys_user_preference',
     column: 'font_size',
     source: fontSizeConst,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_user_preference_color_mode',
     table: 'sys_user_preference',
     column: 'color_mode',
     source: colorModeConst,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_user_preference_cvd',
     table: 'sys_user_preference',
     column: 'cvd',
     source: CVDConst,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_user_preference_layout_mode',
     table: 'sys_user_preference',
     column: 'layout_mode',
     source: layoutModeConst,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_log_auth_type',
     table: 'sys_log_auth',
     column: 'type',
     source: WalnutAdminConstDecoratorLogAuthType,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_log_operate_action_type',
     table: 'sys_log_operate',
     column: 'action_type',
     source: WalnutAdminConstDecoratorLogOperateAction,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_log_operate_operation',
     table: 'sys_log_operate',
     column: 'operation',
     source: WalnutAdminConstDecoratorLogOperateType,
+    expectDtoEnum: true,
   },
   {
     constraintName: 'ck_log_operate_method',
     table: 'sys_log_operate',
     column: 'method',
     source: WalnutAdminConstAppHTTPMethods,
+    expectDtoEnum: true,
   },
   // 后端写死通道（无 DTO 面）：revoke_reason 全部由 auth/refresh 与 force-quit 代码写入
   {
@@ -1032,6 +1089,16 @@ describe('枚举三方守卫（DTO IsEnum/IsIn ↔ 源常量 ↔ InitSchema CHEC
         }
       }
     }
+
+    // 存在性守卫（P2-1）：coveredConstraints 只收「DTO 真有 IsEnum/IsIn 元数据」的约束。
+    // 少了这段，DTO 侧 onlyIn/IsEnum 被整段删掉时值集比对会因无元数据而空转（假绿）。
+    const missingDtoCoverage = ENUM_SOURCE_CASES.filter((c) => c.expectDtoEnum === true)
+      .map((c) => c.constraintName)
+      .filter((name) => !coveredConstraints.has(name))
+    expect(
+      missingDtoCoverage,
+      'expectDtoEnum 登记的约束未出现在 DTO 枚举元数据覆盖集（DTO 的 IsEnum/IsIn 被删或属性/表名对不上）',
+    ).toEqual([])
 
     expect(problems).toEqual([])
   })

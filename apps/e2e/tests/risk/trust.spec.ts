@@ -31,6 +31,7 @@ import {
 } from '../../lib/pg.ts'
 import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import {
+  RequestHeaders,
   SystemEndpointRoutes,
   WalnutAdminConstAppResponseCode,
 } from '../../lib/protocol/contract.ts'
@@ -41,9 +42,9 @@ import {
   riskChallengeUserDeviceKey,
   withRedis,
 } from '../../lib/redis.ts'
+import { RISK_FACTOR } from '../../lib/server-consts.ts'
 import { readCredentials } from '../../scripts/env.ts'
 import { expect, test } from '../fixtures.ts'
-import { RISK_FACTOR } from './risk-support.ts'
 
 const HOUR_MS = 60 * 60 * 1000
 
@@ -77,7 +78,7 @@ async function profileEnvelope(
     'GET',
     SystemEndpointRoutes.USER_ME_PROFILE,
     {
-      headers: { Authorization: `Bearer ${tokens.accessToken}` },
+      headers: { [RequestHeaders.AUTHORIZATION]: `Bearer ${tokens.accessToken}` },
     },
   )
 }

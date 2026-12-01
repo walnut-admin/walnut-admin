@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { components } from '@walnut/api-types'
+import type { IWalnutAdminConstVerifyMethod } from '@walnut/contract/security'
 import type {
   VerifyAuthMethod,
   VerifyAuthMethodType,
@@ -7,7 +7,12 @@ import type {
   VerifyAuthSensitiveChallenge,
   VerifyAuthStep,
 } from './types'
+import {
+  WalnutAdminConstSysUserIdentityPurpose,
+  WalnutAdminConstSysUserIdentityType,
+} from '@walnut/contract/identity'
 import { WalnutAdminConstSysUserMfaType } from '@walnut/contract/mfa'
+import { WalnutAdminConstVerifyMethod } from '@walnut/contract/security'
 import { computed, provide, ref, useTemplateRef, watch } from 'vue'
 import { authMfaTotpVerifyAPI } from '@/api/auth/mfa'
 import { verifySensitiveAPI } from '@/api/security/sensitive'
@@ -55,7 +60,7 @@ const selectedMethod = ref<VerifyAuthMethod>()
 const loading = ref(true)
 
 // MFA 方法值集的单一真源是 @walnut/contract（server 侧同一数组做 enum 校验）
-const [mfaTotp] = WalnutAdminConstSysUserMfaType
+const [mfaTotp, mfaWebauthn] = WalnutAdminConstSysUserMfaType
 
 /** Component refs */
 const identityInputRef = useTemplateRef('identityInputRef')
@@ -69,7 +74,7 @@ const localOptions = computed<Required<VerifyAuthOptions>>(() => ({
   preSelectedMethod: undefined as unknown as VerifyAuthMethodType,
   allowedMethods: undefined as unknown as VerifyAuthMethodType[],
   showTrusted: true,
-  purpose: 'security',
+  purpose: WalnutAdminConstSysUserIdentityPurpose.SECURITY,
   showSetAsSecurity: false,
   sensitive: undefined as unknown as VerifyAuthSensitiveChallenge,
   ...options.value,
@@ -103,7 +108,9 @@ async function onMethodSelect(method: VerifyAuthMethod) {
 
     try {
       await sendCodeForVerifyAPI(
-        method.type === 'sms' ? 'phoneNumber' : 'emailAddress',
+        method.type === 'sms'
+          ? WalnutAdminConstSysUserIdentityType.PHONE_NUMBER
+          : WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
         localOptions.value.purpose,
       )
     } catch (e) {
@@ -135,12 +142,11 @@ async function onVerifyCode(code: string) {
       // 40119：把码交给敏感验证端点（授权写 Redis，原请求由拦截器重放）。
       // 注意服务端的 method 词表是 password/sms/mfa/email —— 组件的 totp 对应 mfa。
       //
-      // `level` / `operationType` 是 40119 `meta` 里的运行时字符串（服务端守卫装饰器的枚举），
-      // 这里按生成类型收口；非法值由服务端 controller 校验拒绝（40099），不在前端复制枚举表。
-      type SensitiveVerifyPayload = components['schemas']['SecuritySensitiveVerifyRequestDTO']
+      // `level` / `operationType` 已是 contract 值集类型（拦截器的守卫在解析 40119
+      // meta 时按同一组值校验过），这里直接透传，不再断言。
       await verifySensitiveAPI({
-        level: sensitive.level as SensitiveVerifyPayload['level'],
-        operationType: sensitive.operationType as SensitiveVerifyPayload['operationType'],
+        level: sensitive.level,
+        operationType: sensitive.operationType,
         method: toServerVerifyMethod(method.type),
         credential: code,
       })
@@ -153,13 +159,18 @@ async function onVerifyCode(code: string) {
       })
     } else if (mode === 'bind' && (method.type === 'sms' || method.type === 'email')) {
       // Bind mode: bind then verify
-      await bindUserIdentityAPI({
-        type: method.type === 'sms' ? 'phoneNumber' : 'emailAddress',
+      // `type` / `purpose` 是路径参数，与 body 分开传（server 从 @Param 取）
+      await bindUserIdentityAPI(
+        method.type === 'sms'
+          ? WalnutAdminConstSysUserIdentityType.PHONE_NUMBER
+          : WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
         purpose,
-        identifier: identityInputRef.value?.getIdentifier() as string,
-        setAsSecurity: false,
-        verifyCode: code,
-      })
+        {
+          identifier: identityInputRef.value?.getIdentifier() as string,
+          setAsSecurity: false,
+          verifyCode: code,
+        },
+      )
       compStoreVerifyAuth.onVerifiedVerifyAuthModal({
         verified: true,
         method: method.type,
@@ -167,11 +178,15 @@ async function onVerifyCode(code: string) {
       })
     } else if (method.type === 'sms' || method.type === 'email') {
       // Verify mode: just verify
-      await verifyUserIdentityAPI({
-        type: method.type === 'sms' ? 'phoneNumber' : 'emailAddress',
+      await verifyUserIdentityAPI(
+        method.type === 'sms'
+          ? WalnutAdminConstSysUserIdentityType.PHONE_NUMBER
+          : WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
         purpose,
-        verifyCode: code,
-      })
+        {
+          verifyCode: code,
+        },
+      )
       compStoreVerifyAuth.onVerifiedVerifyAuthModal({
         verified: true,
         method: method.type,
@@ -202,13 +217,25 @@ async function onVerifyCode(code: string) {
 
 /**
  * 组件方法 → 服务端 `WalnutAdminConstVerifyMethod`。
- * totp/webauthn 在服务端同属 `mfa`（webauthn 不在敏感验证的可用方式里，这里只做穷举收口）。
+ * 组件词表（sms / email / totp / webauthn）与 server 词表（password / sms / mfa / email）
+ * 刻意不同：totp / webauthn 在服务端同属 `mfa`，`password` 不在组件面。
+ *
+ * `default` 分支是**穷尽断言**：`VerifyAuthMethodType` 新增值而这里没归类时编译红
+ * （仓内惯用式：把剩余值赋给 `never`）。
  */
-function toServerVerifyMethod(
-  type: VerifyAuthMethodType,
-): components['schemas']['SecuritySensitiveVerifyRequestDTO']['method'] {
-  if (type === 'sms' || type === 'email') return type
-  return 'mfa'
+function toServerVerifyMethod(type: VerifyAuthMethodType): IWalnutAdminConstVerifyMethod {
+  switch (type) {
+    case WalnutAdminConstVerifyMethod.SMS:
+    case WalnutAdminConstVerifyMethod.EMAIL:
+      return type
+    case mfaTotp:
+    case mfaWebauthn:
+      return WalnutAdminConstVerifyMethod.MFA
+    default: {
+      const _exhaustive: never = type
+      return _exhaustive
+    }
+  }
 }
 
 /**
@@ -271,11 +298,13 @@ async function onCheckInput() {
     identityInputRef.value.restoreValidation()
     loading.value = true
     try {
-      await checkUserIdentityAPI({
-        type: getIsSms.value ? 'phoneNumber' : 'emailAddress',
-        purpose: localOptions.value.purpose,
-        identifier: identityInputRef.value.getIdentifier()!,
-      })
+      await checkUserIdentityAPI(
+        getIsSms.value
+          ? WalnutAdminConstSysUserIdentityType.PHONE_NUMBER
+          : WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
+        localOptions.value.purpose,
+        { identifier: identityInputRef.value.getIdentifier()! },
+      )
       currentStep.value = 'verify'
     } finally {
       loading.value = false

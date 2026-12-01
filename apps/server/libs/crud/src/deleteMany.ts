@@ -14,7 +14,7 @@ export function WalnutAdminDecoratorDeleteMany(
 
   const { title, needOperateLog = true } = operateLog
 
-  const { DTO, description = `根据 ${field} (逗号分割)删除 ${title}` } = swagger
+  const { DTO, description = `根据 ${field} (逗号分割)删除 ${title}`, isArray = false } = swagger
 
   const decorators = [
     Delete(`/deleteMany/:${field}`),
@@ -22,6 +22,7 @@ export function WalnutAdminDecoratorDeleteMany(
     ApiWalnutOkResponse({
       description,
       DTO,
+      isArray,
     }),
     ApiParam({
       name: field,

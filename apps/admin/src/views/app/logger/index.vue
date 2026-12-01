@@ -1,5 +1,7 @@
 <script lang="tsx" setup>
 import type { AppLogger } from '@walnut/api-types'
+import { AppPermissions } from '@walnut/contract'
+import { AppLoggerLogType } from '@walnut/contract/audit'
 import { computed } from 'vue'
 import { appLoggerAPI } from '@/api/app/logger'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -13,7 +15,6 @@ defineOptions({
 
 // locale unique key
 const localeKey = 'appLogger'
-const authKey = 'app:logger'
 const keyField = 'filePath'
 
 const { t } = useAppI18n()
@@ -29,8 +30,8 @@ const [register, { onApiList, onReadAndOpenUpdateForm, onGetFormData }] = useCRU
     singleLine: false,
 
     auths: {
-      list: `${authKey}:list`,
-      read: `${authKey}:read`,
+      list: AppPermissions.LOGGER.LIST,
+      read: AppPermissions.LOGGER.READ,
     },
 
     queryFormProps: {
@@ -86,7 +87,8 @@ const [register, { onApiList, onReadAndOpenUpdateForm, onGetFormData }] = useCRU
         },
         filter: true,
         filterMultiple: false,
-        filterOptions: ['application', 'error'].map((i) => ({
+        // C5：筛选项 = contract 的 AppLoggerLogType 值集（application / error），不再手写镜像
+        filterOptions: Object.values(AppLoggerLogType).map((i) => ({
           value: i,
           label: i,
         })),

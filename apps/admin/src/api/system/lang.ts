@@ -1,11 +1,10 @@
-import type { SystemLang, SystemLangPublicListItem } from '@walnut/api-types'
-import { SystemEndpointRoutes } from '@walnut/contract'
+import type { ApiPath, SystemLang, SystemLangPublicListItem } from '@walnut/api-types'
+import { SystemEndpointRoutes, SystemRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
 
 export const langAPI = new BaseAPI<SystemLang>({
-  model: 'system',
-  section: 'lang',
+  baseAPI: SystemRoutes.LANG,
 })
 
 /**
@@ -14,7 +13,7 @@ export const langAPI = new BaseAPI<SystemLang>({
  */
 export async function getLangListPublicAPI() {
   const lists = await getAppAxios().get<SystemLangPublicListItem[]>({
-    url: SystemEndpointRoutes.LANG_LIST_PUBLIC,
+    url: SystemEndpointRoutes.LANG_LIST_PUBLIC satisfies ApiPath,
   })
 
   return lists.map((i) => ({

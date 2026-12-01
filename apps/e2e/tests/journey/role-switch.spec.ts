@@ -9,7 +9,10 @@ import {
 } from '../../lib/pg.ts'
 import {
   AuthRoutes,
+  MenuType,
+  RequestHeaders,
   SystemEndpointRoutes,
+  SystemPermissions,
   SystemRoutes,
   WalnutAdminConstAppResponseCode,
 } from '../../lib/protocol/contract.ts'
@@ -42,8 +45,8 @@ import { createJourneyUser } from './journey-support.ts'
  * 界面（路由 / 侧边栏 / 按钮 / 旧路由 404）。
  */
 
-const ROLE_A_PERMISSION = 'system:user:list'
-const ROLE_B_PERMISSION = 'system:role:list'
+const ROLE_A_PERMISSION = SystemPermissions.USER.LIST
+const ROLE_B_PERMISSION = SystemPermissions.ROLE.LIST
 
 interface PermissionsPayload {
   permissionStrings: string[]
@@ -66,7 +69,7 @@ async function permissionsAfterRefresh(
     'GET',
     AuthRoutes.PERMISSIONS,
     {
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: { [RequestHeaders.AUTHORIZATION]: `Bearer ${accessToken}` },
     },
   )
   return envelope.data.permissionStrings
@@ -85,10 +88,10 @@ test.describe('角色切换 journey', { tag: '@journey' }, () => {
       // 1. 两个角色：A=User+user:list，B=Role+role:list（都带 dept:list）
       const ids = await withPg(async (pg) => {
         return {
-          systemCatalog: await findMenuIdByPath(pg, 'system', 'catalog'),
-          userMenu: await findMenuIdByName(pg, 'User', 'menu'),
-          roleMenu: await findMenuIdByName(pg, 'Role', 'menu'),
-          deptList: await findElementMenuIdByPermission(pg, 'system:dept:list'),
+          systemCatalog: await findMenuIdByPath(pg, 'system', MenuType.CATALOG),
+          userMenu: await findMenuIdByName(pg, 'User', MenuType.MENU),
+          roleMenu: await findMenuIdByName(pg, 'Role', MenuType.MENU),
+          deptList: await findElementMenuIdByPermission(pg, SystemPermissions.DEPT.LIST),
           userList: await findElementMenuIdByPermission(pg, ROLE_A_PERMISSION),
           roleList: await findElementMenuIdByPermission(pg, ROLE_B_PERMISSION),
         }
@@ -228,7 +231,7 @@ test.describe('角色切换 journey', { tag: '@journey' }, () => {
         })
         await expect(
           page.getByTestId('role-create-btn'),
-          '没有 system:role:create 时创建按钮应隐藏',
+          `没有 ${SystemPermissions.ROLE.CREATE} 时创建按钮应隐藏`,
         ).toHaveCount(0)
         await expect(
           page.locator('[data-testid="sidebar-menu-item"]').filter({ hasText: '用户管理' }),

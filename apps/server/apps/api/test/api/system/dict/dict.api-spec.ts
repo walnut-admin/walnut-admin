@@ -1,7 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
-import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutModelName } from '@walnut-server/db'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -68,6 +67,8 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
   /** P2-23 级联恢复用例的 locale 载体（lang 直插 + locale 行直插） */
   const localePrefix = `dict-label-${seed8}`
   let localeLangId = ''
+  /** C10-2 / D9：语言表封闭值集 —— seed 已有 zh_CN 时复用，afterAll 不能删它（FK CASCADE 会带走 947 条语言包） */
+  let localeLangCreated = false
   let fixture: WalnutRootUserFixture | null = null
 
   /** 本轮创建的行 id（PG 硬删行按 id 清；软删快照按 deleted_id 清） */
@@ -129,12 +130,23 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
 
-    // P2-23 级联恢复用例的 locale 载体：lang 行直插（locale 级联只按 key 软删，不校验 lang）
+    // P2-23 级联恢复用例的 locale 载体：C10-2 / D9 后 lang 是封闭值集（zh_CN / en_US，
+    // 且 seed 层已含两行），不能再直插 `d<seed8>`；复用 seed 的 zh_CN，载体只需一个 id。
     const langRows: Array<{ id: string }> = await api.pgDataSource.query(
-      'INSERT INTO sys_lang (lang, description, "sort_order", status) VALUES ($1, $2, 1, true) RETURNING id',
-      [`d${seed8}`, `dict-spec ${seed8}`],
+      'INSERT INTO sys_lang (lang, description, "sort_order", status) VALUES ($1, $2, 1, true) ON CONFLICT (lang) DO NOTHING RETURNING id',
+      ['zh_CN', `dict-spec ${seed8}`],
     )
-    localeLangId = langRows[0]?.id ?? ''
+    const [langRow] = langRows
+    if (langRow) {
+      localeLangId = langRow.id
+      localeLangCreated = true
+    } else {
+      const existing: Array<{ id: string }> = await api.pgDataSource.query(
+        'SELECT id FROM sys_lang WHERE lang = $1',
+        ['zh_CN'],
+      )
+      localeLangId = existing[0]?.id ?? ''
+    }
   })
 
   afterEach(async () => {
@@ -171,17 +183,13 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
       await api.pgDataSource.query("DELETE FROM sys_deleted WHERE content ->> 'key' LIKE $1", [
         `${localePrefix}%`,
       ])
-      if (localeLangId !== '') {
+      if (localeLangCreated && localeLangId !== '') {
         await api.pgDataSource.query('DELETE FROM sys_lang WHERE id = $1', [localeLangId])
       }
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
       await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
-      // locale 级联会触发全量消息缓存刷新（键名是大写 lang 代号，seed 片段不匹配）
-      await api.cleanupFixedCacheKeys(
-        `${WalnutAdminConstAppCacheKeys.SYS_LOCALE_MESSAGES}:D${seed8.toUpperCase()}`,
-      )
     }
     await app.close()
   })

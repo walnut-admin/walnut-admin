@@ -1,3 +1,4 @@
+import type * as AdminCredential from '../admin-credential.ts'
 /**
  * `src/db/admin-credential.ts` 的 **identifiers 契约**用例（真实密码学由 seed.test.ts 的握手用例覆盖）。
  *
@@ -14,20 +15,30 @@ import { Buffer } from 'node:buffer'
 import { createDecipheriv } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import {
   buildOpaqueIdentifiers,
-  buildPasswordIdentity,
   decryptIdentityValue,
   encryptIdentityValue,
   OPAQUE_SERVER_IDENTIFIER,
-  verifyPasswordIdentity,
 } from '../admin-credential.ts'
 
 /** ① 的加密/哈希入参（形状与后端一致：32 字节 base64 密钥 + 任意盐） */
 const ENC_KEY = Buffer.alloc(32, 7).toString('base64')
 const HASH_SALT = 'spec-identity-salt'
+
+/**
+ * 用到 OPAQUE 的两个入口从**动态重导入**的模块实例上取。
+ *
+ * 为什么不能像其它符号一样静态 import：`@walnut/vitest-config` 是 `isolate: false`（同一
+ * worker 复用模块图），而本文件要 `vi.mock` 掉 `@serenity-kit/opaque`。若真实模块已经被
+ * 同 worker 里先跑的 `seed.test.ts` 求值过，文件级 `vi.mock` 就不生效（vitest 配置头注释
+ * 写明的代价）；反过来本文件的 mock 会泄漏给后续文件。`beforeAll` 里 `resetModules` 后
+ * 再动态导入，保证本文件拿到 mock 版；`afterAll` 里 `unmock` + `resetModules` 把真实模块
+ * 还给后续文件。两个方向都用 `--maxWorkers=1` 实测过。
+ */
+let api: typeof AdminCredential
 
 const opaque = vi.hoisted(() => ({
   startRegistration: vi.fn(() => ({
@@ -65,8 +76,19 @@ vi.mock('@serenity-kit/opaque', () => ({
   },
 }))
 
+beforeAll(async () => {
+  vi.resetModules()
+  api = await import('../admin-credential.ts')
+})
+
 beforeEach(() => {
   vi.clearAllMocks()
+})
+
+afterAll(() => {
+  // `vi.unmock` 会被提升到文件顶层（等于在导入之前就解除 mock），这里要用非提升的 doUnmock
+  vi.doUnmock('@serenity-kit/opaque')
+  vi.resetModules()
 })
 
 describe('buildOpaqueIdentifiers（注册与登录共用的唯一出口）', () => {
@@ -88,7 +110,7 @@ describe('buildOpaqueIdentifiers（注册与登录共用的唯一出口）', () 
 
 describe('buildPasswordIdentity（--admin 注册侧）', () => {
   it('finishRegistration 带上与 UI 登录一致的 identifiers', () => {
-    buildPasswordIdentity('u1', 'visitor', 'pw-123456', 'server-setup', ENC_KEY, HASH_SALT)
+    api.buildPasswordIdentity('u1', 'visitor', 'pw-123456', 'server-setup', ENC_KEY, HASH_SALT)
 
     expect(opaque.finishRegistration).toHaveBeenCalledTimes(1)
     expect(opaque.finishRegistration).toHaveBeenCalledWith({
@@ -100,8 +122,8 @@ describe('buildPasswordIdentity（--admin 注册侧）', () => {
   })
 
   it('用户名进入 client identifier（换账号就换 client，server 恒定）', () => {
-    buildPasswordIdentity('u1', 'admin', 'pw-123456', 'server-setup', ENC_KEY, HASH_SALT)
-    buildPasswordIdentity('u2', 'tron97', 'pw-123456', 'server-setup', ENC_KEY, HASH_SALT)
+    api.buildPasswordIdentity('u1', 'admin', 'pw-123456', 'server-setup', ENC_KEY, HASH_SALT)
+    api.buildPasswordIdentity('u2', 'tron97', 'pw-123456', 'server-setup', ENC_KEY, HASH_SALT)
 
     expect(opaque.finishRegistration).toHaveBeenNthCalledWith(
       1,
@@ -118,7 +140,7 @@ describe('buildPasswordIdentity（--admin 注册侧）', () => {
   })
 
   it('服务端注册响应仍按 userName 做 userIdentifier（identifiers 不替代它）', () => {
-    buildPasswordIdentity('u1', 'visitor', 'pw-123456', 'server-setup', ENC_KEY, HASH_SALT)
+    api.buildPasswordIdentity('u1', 'visitor', 'pw-123456', 'server-setup', ENC_KEY, HASH_SALT)
 
     expect(opaque.createRegistrationResponse).toHaveBeenCalledWith({
       serverSetup: 'server-setup',
@@ -128,7 +150,7 @@ describe('buildPasswordIdentity（--admin 注册侧）', () => {
   })
 
   it('①：value 是 AES-GCM 密文（可解密回 registrationRecord），valueHash 是盐化 HMAC（不是 record 本身）', () => {
-    const identity = buildPasswordIdentity(
+    const identity = api.buildPasswordIdentity(
       'u1',
       'visitor',
       'pw-123456',
@@ -189,7 +211,7 @@ describe('decryptIdentityValue（encryptIdentityValue 的镜像，供 db:credent
 
 describe('verifyPasswordIdentity（--admin 自带的登录验证）', () => {
   it('登录两侧也带同一份 identifiers —— 注册绑定了什么，登录就必须原样提供', () => {
-    const proof = verifyPasswordIdentity(
+    const proof = api.verifyPasswordIdentity(
       'visitor',
       'pw-123456',
       'registration-record',

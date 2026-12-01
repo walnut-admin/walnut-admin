@@ -65,6 +65,8 @@ const UP_SECTIONS: string[][] = [
   ],
   [
     // phase2 4.4 sys_lang（7 列 / 2 索引；lang 按 Q2 定案补 UNIQUE）
+    // C10-2 / D9：lang 封闭到 contract Locale 值集（新库在 InitSchema 就带约束；
+    // 存量库由 1793420000000-SysLangLocaleCheck 清理后补同一约束）
     `CREATE TABLE sys_lang (
       id uuid NOT NULL DEFAULT gen_random_uuid(),
       lang varchar(16) NOT NULL,
@@ -73,7 +75,8 @@ const UP_SECTIONS: string[][] = [
       status boolean NOT NULL DEFAULT true,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
-      CONSTRAINT pk_sys_lang PRIMARY KEY (id)
+      CONSTRAINT pk_sys_lang PRIMARY KEY (id),
+      CONSTRAINT ck_sys_lang_lang CHECK (lang IN ('zh_CN', 'en_US'))
     )`,
     'CREATE UNIQUE INDEX uq_lang ON sys_lang (lang)',
   ],

@@ -22,6 +22,7 @@ import { loginDevice, trackDevice, uniqueLocalIp } from '../../lib/device-fixtur
 import { findUserDeviceRow, findUserIdByUserName, withPg } from '../../lib/pg.ts'
 import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import {
+  RequestHeaders,
   SystemEndpointRoutes,
   SystemRoutes,
   WalnutAdminConstAppResponseCode,
@@ -33,6 +34,7 @@ import {
   riskChallengeUserDeviceKey,
   withRedis,
 } from '../../lib/redis.ts'
+import { RISK_FACTOR, ServerRiskKey } from '../../lib/server-consts.ts'
 import {
   captureEnvelopes,
   navigateInApp,
@@ -42,7 +44,6 @@ import {
 } from '../../lib/ui.ts'
 import { CAPJS_COOKIE_NAME, readCredentials, readServerCookieSecret } from '../../scripts/env.ts'
 import { expect, test } from '../fixtures.ts'
-import { RISK_FACTOR } from './risk-support.ts'
 
 test.describe('post-auth CAP 重武装', { tag: '@risk' }, () => {
   test('U13 CAP 重新武装：40116 → cap-widget → 求解后重放 20000（post-auth 因子由同一请求的后鉴权腿标记）', async ({
@@ -126,7 +127,7 @@ test.describe('post-auth CAP 重武装', { tag: '@risk' }, () => {
 
       // 状态落点 2：pre-auth 的 critical 因子同样被这次求解覆盖（同一枚 CAP token 标记两腿）
       const deviceMarker = await withRedis((redis) =>
-        redis.exists(`risk:challenge:device:${deviceId}:${RISK_FACTOR.DEVICE_NEW}`),
+        redis.exists(`${ServerRiskKey.CHALLENGE}:device:${deviceId}:${RISK_FACTOR.DEVICE_NEW}`),
       )
       expect(deviceMarker, 'DEVICE_NEW 的挑战标记没有落 Redis').toBe(1)
 
@@ -148,7 +149,7 @@ test.describe('post-auth CAP 重武装', { tag: '@risk' }, () => {
     if (tokens === null) {
       throw new Error('[e2e] 登录后没有 tokens')
     }
-    const authHeader = { Authorization: `Bearer ${tokens.accessToken}` }
+    const authHeader = { [RequestHeaders.AUTHORIZATION]: `Bearer ${tokens.accessToken}` }
 
     // 签名合法（持有 APP_COOKIE_SECRET）+ 值不是 `<hex>:<hex>` ⇒ 40111 的唯一入口。
     // ⑤（2026-11）：secret 已换成不含 `#` 的十六进制串，E2E 直读与 dotenv 解析同值

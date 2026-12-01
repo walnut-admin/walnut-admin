@@ -4,6 +4,7 @@ import type { DataTableColumn } from 'naive-ui'
 import type { WForm } from '@/components/UI/Form'
 import type { IWalnutTableListState } from '@/components/UI/Table/src/hooks/useTableAPIListParams'
 import { useState } from '@walnut/client/hooks/core/useState'
+import { SystemPermissions } from '@walnut/contract'
 import { computed, onMounted, ref } from 'vue'
 import {
   banDeviceAPI,
@@ -30,13 +31,13 @@ defineOptions({
 })
 
 const auths = {
-  READ: 'system:device:read',
-  GET_CURRENT_USER: 'system:device:getCurrentUser',
-  GET_HISTORY_USERS: 'system:device:getHistoryUsers',
-  LOCK: 'system:device:lock',
-  UNLOCK: 'system:device:unlock',
-  BANNED: 'system:device:ban',
-  UNBANNED: 'system:device:unban',
+  READ: SystemPermissions.DEVICE.READ,
+  GET_CURRENT_USER: SystemPermissions.DEVICE.GET_CURRENT_USER,
+  GET_HISTORY_USERS: SystemPermissions.DEVICE.GET_HISTORY_USERS,
+  LOCK: SystemPermissions.DEVICE.LOCK,
+  UNLOCK: SystemPermissions.DEVICE.UNLOCK,
+  BANNED: SystemPermissions.DEVICE.BAN,
+  UNBANNED: SystemPermissions.DEVICE.UNBAN,
 }
 
 const { t } = useAppI18n()

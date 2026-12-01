@@ -1,5 +1,16 @@
+import type {
+  IWalnutAdminConstSecurityLevel,
+  IWalnutAdminConstSecuritySensitiveType,
+  IWalnutAdminConstVerifyMethod,
+} from '@walnut/contract/security'
 import type { VerifyAuthMethodType } from '@/components/Global/VerifyAuth/types'
 import { SingletonPromise } from '@walnut/client/queue'
+import { WalnutAdminConstSysUserIdentityPurpose } from '@walnut/contract/identity'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+  WalnutAdminConstVerifyMethod,
+} from '@walnut/contract/security'
 import { useStoreCompVerifyAuth } from '@/store/modules/component/comp-verify-auth'
 
 /**
@@ -30,11 +41,38 @@ import { useStoreCompVerifyAuth } from '@/store/modules/component/comp-verify-au
  */
 const sensitiveVerifyQueue = new SingletonPromise<boolean>()
 
+/**
+ * 40119 挑战描述符。`level` / `operationType` 用 `@walnut/contract/security` 的封闭
+ * 值集类型（C5 之前是裸 string）—— 服务端新增 / 改名时 contract 快照与这里同步可见。
+ */
 export interface SensitiveChallengeDescriptor {
-  level: string
-  operationType: string
+  level: IWalnutAdminConstSecurityLevel
+  operationType: IWalnutAdminConstSecuritySensitiveType
   /** 组件词表里的可用方式（服务端 method 词表已映射） */
   allowedMethods: VerifyAuthMethodType[]
+}
+
+/**
+ * 运行期值集守卫（契约漂移 / 老服务端的边界）：
+ * `meta` 是 wire 数据，不是类型系统能保证的收窄 —— 用 contract 值集做真实校验，
+ * 而不是 `as` 断言把未知值放行。未知值返回 null，拦截器落到统一错误提示。
+ */
+const SECURITY_LEVELS = new Set<string>(Object.values(WalnutAdminConstSecurityLevel))
+const SENSITIVE_OPERATION_TYPES = new Set<string>(
+  Object.values(WalnutAdminConstSecuritySensitiveType),
+)
+const VERIFY_METHODS = new Set<string>(Object.values(WalnutAdminConstVerifyMethod))
+
+function isSecurityLevel(value: unknown): value is IWalnutAdminConstSecurityLevel {
+  return typeof value === 'string' && SECURITY_LEVELS.has(value)
+}
+
+function isSensitiveOperationType(value: unknown): value is IWalnutAdminConstSecuritySensitiveType {
+  return typeof value === 'string' && SENSITIVE_OPERATION_TYPES.has(value)
+}
+
+function isVerifyMethod(value: unknown): value is IWalnutAdminConstVerifyMethod {
+  return typeof value === 'string' && VERIFY_METHODS.has(value)
 }
 
 /**
@@ -44,7 +82,28 @@ export interface SensitiveChallengeDescriptor {
  * - `mfa` 在组件里是 `totp`（server 侧 TOTP 走 mfa 分支）；
  * - `password` 不进组件：服务端 P1-5 已把它从可用列表摘除（identity 的 value 是 opaque
  *   record，无法明文比对），组件也没有口令步骤。
+ *
+ * `default` 分支是**穷尽断言**：server 的 method 词表新增值而这里没归类时，
+ * `never` 赋值编译报错（仓内惯用式，同 AI 业务解析器）。
  */
+function toComponentMethod(
+  method: IWalnutAdminConstVerifyMethod,
+): VerifyAuthMethodType | undefined {
+  switch (method) {
+    case WalnutAdminConstVerifyMethod.SMS:
+    case WalnutAdminConstVerifyMethod.EMAIL:
+      return method
+    case WalnutAdminConstVerifyMethod.MFA:
+      return 'totp'
+    case WalnutAdminConstVerifyMethod.PASSWORD:
+      return undefined
+    default: {
+      const _exhaustive: never = method
+      return _exhaustive
+    }
+  }
+}
+
 function toComponentMethods(methods: unknown): VerifyAuthMethodType[] {
   if (!Array.isArray(methods)) {
     return []
@@ -53,17 +112,21 @@ function toComponentMethods(methods: unknown): VerifyAuthMethodType[] {
   const mapped: VerifyAuthMethodType[] = []
 
   for (const method of methods) {
-    if (method === 'sms' || method === 'email') {
-      mapped.push(method)
-    } else if (method === 'mfa') {
-      mapped.push('totp')
+    if (!isVerifyMethod(method)) {
+      continue
+    }
+
+    const componentMethod = toComponentMethod(method)
+
+    if (componentMethod !== undefined) {
+      mapped.push(componentMethod)
     }
   }
 
   return mapped
 }
 
-/** 从 40119 的 `meta` 解析挑战描述符；缺关键键返回 null（老服务端 / 契约漂移） */
+/** 从 40119 的 `meta` 解析挑战描述符；缺关键键 / 值不在契约内返回 null */
 export function parseSensitiveChallenge(meta: unknown): SensitiveChallengeDescriptor | null {
   if (typeof meta !== 'object' || meta === null) {
     return null
@@ -72,12 +135,7 @@ export function parseSensitiveChallenge(meta: unknown): SensitiveChallengeDescri
   const challenge = meta as Record<string, unknown>
   const { level, operationType } = challenge
 
-  if (
-    typeof level !== 'string' ||
-    level === '' ||
-    typeof operationType !== 'string' ||
-    operationType === ''
-  ) {
+  if (!isSecurityLevel(level) || !isSensitiveOperationType(operationType)) {
     return null
   }
 
@@ -112,7 +170,7 @@ export function SingletonPromiseSensitiveVerify(meta: unknown): Promise<boolean>
       mode: 'verify',
       // 敏感验证的可用方式由**安全身份**（purpose=security）供给，服务端 `getUserAvailableMethods`
       // 也只看 security 身份 —— 这里的 purpose 必须是 security，否则发码会打到登录身份上。
-      purpose: 'security',
+      purpose: WalnutAdminConstSysUserIdentityPurpose.SECURITY,
       allowedMethods: descriptor.allowedMethods,
       sensitive: {
         level: descriptor.level,

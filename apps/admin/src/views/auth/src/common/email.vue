@@ -1,6 +1,6 @@
 <script lang="tsx" setup>
+import type { AuthOtpVerifyRequest } from '@walnut/api-types'
 import type { NullableRecord } from 'easy-fns-ts'
-import type { IRequestPayload } from '@/api/request'
 import { isEmailAddress } from '@walnut/client/regex'
 // TODO 111
 import { NRadio, NText } from 'naive-ui'
@@ -23,14 +23,12 @@ const { t } = useAppI18n()
 const userStoreAuth = useAppStoreUserAuth()
 const appStoreNaive = useAppStoreNaive()
 
-const emailFormData = reactive<NullableRecord<IRequestPayload.Auth.OTP.Verify & { agree: string }>>(
-  {
-    type: 'email',
-    identifier: null,
-    verifyCode: null,
-    agree: null,
-  },
-)
+const emailFormData = reactive<NullableRecord<AuthOtpVerifyRequest & { agree: string }>>({
+  type: 'email',
+  identifier: null,
+  verifyCode: null,
+  agree: null,
+})
 
 async function onSignIn() {
   userStoreAuth.setLoading(true)
