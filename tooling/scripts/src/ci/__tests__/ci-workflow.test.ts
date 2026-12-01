@@ -159,6 +159,10 @@ describe('ci.yml × LOCAL_CI_STEPS —— 构建类步骤只有一份逻辑', ()
     // 也不许有哪一步自己 grep 日志里的 cron 计数。
     expect(ci).not.toContain('node dist/apps/worker/src/main.js')
     expect(ci).not.toMatch(/grep -\S+ .*cron jobs:/)
-    expect(ci).not.toMatch(/sha256sum/)
+    // 原来的判据是「全文件不许出现 sha256sum」，它针对的是旧内联实现里
+    // `sha256sum .data/tokensList.json` 的起止校验。2026-12-01（C11）起 openapi job 用
+    // `sha256sum --check` 校验下载的 oasdiff 资产 —— 与 worker 冒烟无关，所以把断言收窄到
+    // 「sha256sum 与 tokensList 同现」这个真正的旧形态上。
+    expect(ci).not.toMatch(/sha256sum[^\n]*tokensList/)
   })
 })
