@@ -75,6 +75,7 @@
 | C8  | 路由常量补全 + e2e 桥扩容（G8）            | C3（权限常量）     | 否                                          | ✅（`8c533845` contract / `e7beea6f` route parity / `fe54b920` admin / `9a99ea09` e2e）                                                        |
 | C9  | 拍板项评估（不默认执行）                   | C1-C8 评审         | —                                           | ☐                                                                                                                                              |
 | C11 | 契约工具链接入（Spectral + oasdiff，D11）  | C10                | 否（工具只读）                              | ✅（提交清单见 §4 C11 验收段）                                                                                                                 |
+| C12 | parity 迁移 + WARN 收敛（D11 后半）        | C11                | 否（工具只读）                              | ✅（提交清单见 §4 C12 验收段）                                                                                                                 |
 
 建议主线：C0 → C1 → C2 →（C3 ∥ C5 → C6 → C7 → C8）→ C4 → C9。
 
@@ -377,6 +378,43 @@ paths 推导立项为下一轮批次：① 统一占位语法（contract routes 
 ### C12 parity 迁移（D11 后半，C11 之后）
 
 fs 型 parity 检查从 server vitest 迁入 `tooling/scripts`（check-seed 形态）：route parity + 覆盖率、permissions parity、i18n parity（各自带篡改自测的形态改写为 check 脚本 + 用例）；迁后 server vitest 去重（不在两处跑）。**留在 server 不迁**：ErrorMap 类码校验（import `@walnut-server/exceptions` 运行时）、`export-openapi.ts`（AppModule 组合根）。判据与边界见 D11。
+
+**验收（已执行，2026-12-01）**：prepush 32→36 段全绿；`openapi.json` 零 diff（本批只读）。
+
+1. **WARN 收敛账本（C11 遗留④）**：新增 `tooling/scripts/contract/oasdiff-warn-ignore.txt`（80 条，`--warn-ignore`），档位 `FAIL_ON` 由 `ERR` 收紧为 `WARN`；两条 oasdiff 通道都显式带 `--err-ignore` + `--warn-ignore`。账本按来源分组：C6 57 条（19 个 list 端点的 page min 1 / pageSize min 1 / pageSize max 9999）、C2 20 条（locale 响应形状 18 + log/operate 快照列 2）、C0 3 条（BasicMode `scope` enum）。文件头注明生命周期与 ERR 账本同款：合并入 main 后整表清空。**真跑**：`contract:diff` 报 0 error / 0 warning（退出 0，基线 origin/main，本机二进制）；删掉账本一行后同一命令报 1 处未入账 WARN（退出 1），还原后恢复 0。`parseTally` 补认「No breaking changes to report…」（全量入账后的输出形态）。
+
+2. **四件 fs 型 parity 迁入**（等价搬迁：检查逻辑逐行保留，只改运行形态并把 `process.cwd()` 参数化为 `repoRoot`）：
+
+   | 命令                   | 实现（`tooling/scripts/src/ci/`）      | server 原 spec（已删）                 | 用例 | 真实仓库口径                                          |
+   | ---------------------- | -------------------------------------- | -------------------------------------- | ---- | ----------------------------------------------------- |
+   | `contract:routes`      | `contract-routes.ts` + `route-scan.ts` | `route-catalog.drift.spec.ts`          | 13   | 47 controller / 198 路由（CRUD 展开 74）/ 常量 140 条 |
+   | `contract:coverage`    | `contract-coverage.ts`                 | `openapi-route-coverage.drift.spec.ts` | 9    | 扫描路由 176 = openapi paths 176                      |
+   | `contract:permissions` | `contract-permissions.ts`              | `permissions-parity.drift.spec.ts`     | 11   | 828 文件 / 138 实参 / contract 116 码                 |
+   | `contract:i18n`        | `contract-i18n.ts`                     | `i18n-generated.drift.spec.ts`         | 11   | 4 namespace / 56 业务码 / 双语各自全等                |
+
+   迁入前确认四件全是 fs / 解析型（不 import server 运行时）。contract 运行时值改**源码解析**（照 check-seed 口径）：权限码解析 `permissions.ts` 的三个 `as const` 分组对象树（保留嵌套路径解析，替代原运行期导入）、i18n 业务码解析 `response-code.ts` 的数字字面量。命令名按 `contract:*` 族内聚：四条与 `contract:lint` / `contract:diff` 并列，一条命令只报一类问题（红点定位不混）。可红性：每件的 vitest 用例都含夹具目录篡改（contract 值写错 / 占位名 `:id`→`:idd` / openapi 缺路径 / 加假路径 / 权限实参未登记 / 死契约值 / 生成物缺键 / JSON 多键 / 缺业务码翻译），另有解析失败 fail loudly（CRUD 工厂锚点 / contract 计算值 / 模板串权限实参 / 非字符串叶子）；篡改后红、还原后绿由用例与真跑各证一次。
+
+3. **server 侧去重**：删除四件原 spec 与 `route-scan.ts`；`error-map.drift.spec.ts` 的 `stripComments` 依赖抽到 `apps/api/test/architecture/text-utils.ts`（只留 ErrorMap 还需要的函数）。server vitest 146 files / 1143 tests 全绿，`test/architecture` 下不再有这四件；server `types:check` 通过。
+
+4. **server-consts 机械 parity（C8 遗留）**：落在 `apps/e2e/lib/server-consts.test.ts`（9 用例）。落点判据=「谁跑得便宜」：判定对象就是 e2e 自己的 `lib/server-consts.ts`（import 本体而不是再解析一份源码），运行面是既有的 `vitest`（`turbo run test` / prepush 的 test 段已覆盖），不需要新命令 / bin / prepush 段 / CI 步骤；`contract:*` 是跨端契约的闸，不该背 e2e 私有镜像。对账方式：`ServerCacheKey` / `ServerSettingKey` / `RISK_FACTOR` 按「键存在 + 值逐字相等」，`ServerRiskKey` 按值集合（e2e 键名与 server 表键名不同），`PREFIX` / `APP_AUTH_PREFIX` / `SENSITIVE_OP_KEY_PREFIX` 钉派生前缀真源；负对照证明值漂移 / 键名漂移 / server 形态变化都会红。
+
+5. **留 server 的判据（D11）**：`error-map.drift.spec.ts` 必须 `import * as serverExceptions from '@walnut-server/exceptions'` 并实例化每个异常类核验 `getResponse().errCode` —— 这是 server 运行时（Nest 依赖图），tooling 侧不 import 运行时，所以留 server；`export-openapi.ts` 要引导 AppModule（组合根，ADR 0022 D4），同样留 server。四件迁移件均无 runtime import，才进 tooling。
+
+6. **接线**：命令表 + bin（`walnut-contract-{routes,coverage,permissions,i18n}`）；prepush 32→36 段；CI 的 openapi job 在 contract lint 后追加四步（只读、不需要 secret）；发版电池与 `release.md` 电池表同步（四条都在，gate-wiring 不豁免）；`prepush.test.ts` / `steps.test.ts` 的整表断言同步。`ci:local` 不进（那里只复刻构建类步骤）。
+
+7. **零 diff 与全量验证**：`git diff --stat -- apps/server/openapi.json` 为空；`pnpm lint` / `pnpm types:check` / `pnpm test` / `pnpm prepush` 真跑全绿（摘要见提交说明）。
+
+8. **提交清单**：`d88b9083` feat(tooling)（WARN 账本 + 档位切换）/ `5b5369ee` feat(tooling)（四件迁移 + 命令 / prepush / CI / 发版电池接线）/ `d9c08b50` test(server)（删除已迁 spec，去重）/ `c033a355` test(e2e)（server-consts parity）/ 本 docs 提交（计划 C12 勾选与回填）。
+
+**遗留 / 待拍板**：
+
+① 两份 oasdiff 账本（ERR 39 / WARN 80）都是「相对 main 的一次性账本」，合并入 main 后清空 —— 与 C11 遗留②同口径；清空后 `--fail-on WARN` 会让下一轮新增 WARN 直接判红。
+② 任务口径写「20 条 /system/locale 响应形状」，实际 C2 组 20 条 = locale 18（4 type-changed + 14 required-removed）+ log/operate 快照列 2；账本按实际逐条记录。
+③ `contract:permissions` 保留了原 spec 的「实参数 > 100 / contract 码 > 100」防退化阈值；若将来权限面合法收缩到 100 以下，应把它改成结构判据而不是放宽数字。
+④ 原 spec 的两处已知盲区原样保留：route parity 的前缀常量对已常量化 controller 是同源自洽（真实改动由 openapi 零 diff 拦）、permissions 的 import 别名扫描不到。
+⑤ 迁移后的 `contract:*` 四条命令在 `tooling/scripts` 的 vitest 里跑真实仓库（零 findings）+ 夹具反例；server 侧不再有同一检查。
+⑥ docker 回退镜像仍是 `tufin/oasdiff:latest`（`OASDIFF_DOCKER_IMAGE` 可覆盖）—— 本机访问 Docker Hub 超时，无法实测版本 tag 命名，C11 遗留③继续挂账；钉版只需改 `DEFAULT_OASDIFF_DOCKER_IMAGE` 与对应测试一行。
+⑦ 源码解析与运行期导入有一处必然差异：权限码 / 响应码里若出现非字面量叶子（计算值 / spread），解析器会**跳过**而不是报错；当前两个 contract 文件全是字面量，若将来引入计算值，解析器要同步扩展（与 check-seed 的常量解析同一边界）。
 
 ## 5. 附录 A：server 侧应迁清单总表（口径 2026-11-30 盘点）
 
