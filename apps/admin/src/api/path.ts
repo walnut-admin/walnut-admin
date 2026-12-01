@@ -25,6 +25,10 @@ export function fillRoute<P extends ApiPath>(
  *
  * 只做 `/` 连接；传给它的前缀受 {@link ApiPathPrefix} 约束，这是「动态拼接」的
  * 显式 API（不是 `string` 兜底）—— 静态端点请直接用 `satisfies ApiPath` 或 fillRoute。
+ *
+ * 段参数的类型是 `(string | number)[]`，**类型约束已排除 `undefined` 脏段**；若运行期
+ * 仍传入 `undefined`（绕过类型检查），`join('/')` 会把它收敛成**空段**（相邻 `/` 保留），
+ * 不会像旧模板串那样拼出字面量 `undefined`。
  */
 export function appendRoute<P extends ApiPathPrefix>(
   prefix: P,
