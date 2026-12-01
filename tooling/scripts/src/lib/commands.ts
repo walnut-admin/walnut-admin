@@ -455,7 +455,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: 'contract:lint',
     group: '门禁',
-    label: '契约 lint（Spectral：operationId / description / 200 schema / 唯一性）',
+    label: '契约 lint（Spectral：operationId / summary|description / 200 schema / 唯一性）',
     why:
       'openapi.json 是前端类型的真源，但 operationId 改名、200 响应丢 schema、重复 operationId 这些' +
       '都不影响 server 编译与单测，也不会被 openapi 的「导出 → 生成 → git diff」发现（那份门禁只保证' +

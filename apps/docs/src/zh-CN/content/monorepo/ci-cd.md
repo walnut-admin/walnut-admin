@@ -283,27 +283,31 @@ bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/script
 ### `contract:lint`（Spectral）
 
 规则集是 `tooling/scripts/contract/spectral.yaml`，起步 7 条：operationId 命名
-（`<Controller>_<lowerCamelMethod>`）、每个操作必须有 description、200 响应必须存在 / 有 content /
-每个 media type 有 schema、operationId 唯一（`spectral:oas` 内置）、OAS 3.0 结构正确性
-（内置 `oas3-schema`）。Spectral 6.17.1 没有 baseline 机制，所以**放行由本仓自己做**：
+（`<Controller>_<lowerCamelMethod>`）、每个操作必须有 summary 或 description（二者至少其一）、
+200 响应必须存在 / 有 content / 每个 media type 有 schema、operationId 唯一（`spectral:oas` 内置）、
+OAS 3.0 结构正确性（内置 `oas3-schema`）。Spectral 6.17.1 没有 baseline 机制，所以**放行由本仓自己做**：
 `contract/allowlist.json` 按 `<规则 code>|<findings JSONPath>` 精确放行，每条规则的理由写在
-`reasons` 里。首跑 200 条 finding 已逐条分诊：
+`reasons` 里。当前 4 条 finding 全部在 allowlist：
 
-- 196 条「操作缺 description」：存量只有 summary，补描述要改 server 侧并重导 `openapi.json`
-  （C11 的边界是工具只读）—— 逐条放行；新增端点缺 description 仍会红。
 - 2 条 `...Controller_OAuth`（PascalCase 方法名）：改名要动 server controller，逐条放行。
 - 2 条 `oas3-schema`：两个空返回端点的 `data` 是 `{ type: 'null' }`（OpenAPI 3.1 语法，生成物声明
   3.0.0），逐条放行并留作后续结构修复项。
 
-不在 allowlist 的 finding ⇒ 退出码 1；allowlist 里没命中的键只提示（补完描述后删键是清理动作）。
+196 个存量端点只有 summary（Nest 的 `@ApiOperation({ summary })` 即承载端点语义），规则因此收敛为
+「summary ∨ description 至少其一」，不要求补 description；原先那 196 条 description allowlist 键已清空。
+不在 allowlist 的 finding ⇒ 退出码 1；allowlist 里没命中的键只提示。
 `.ts` 规则集**不可行**（Spectral 加载器不吃 TypeScript、YAML 里也不支持内联 JS），所以规则集是
 YAML + 内置函数，没有新建任何 `.js`。
 
 ### `contract:diff`（oasdiff）
 
 基线 = `git show origin/main:apps/server/openapi.json`（`origin/main` 优先，其次本地 `main`），
-与当前生成物各落临时文件，跑 `oasdiff breaking --fail-on ERR`。**保守档**：只有 ERR（确定破坏）
-判红，WARN / INFO 只打计数。
+与当前生成物各落临时文件，跑 `oasdiff breaking --fail-on ERR`。**保守档**：**ERR 级**的新增
+breaking 仍会红，**WARN 级当前放行**（不阻塞、只打计数）；INFO 同理只打计数。首跑在 C0-C10 的
+累计改动上有 80 条 WARN（19 max-set / 38 min-set / 3 enum-value-added / 4 type-changed /
+16 required-removed，其中 20 条是 `/system/locale` 响应形状的有意修正）—— 当前档位下**新增的
+WARN 级 breaking 会静默通过**；收敛为 WARN ignore 账本是 C12 首项，账本建好后再收紧到
+`--fail-on WARN`。
 
 oasdiff 获取按环境分派：本机 PATH 上的二进制 → 本机 docker daemon（`tufin/oasdiff` 镜像）→
 都没有时**本地** `SkippedError`（退出码 3，prepush 显示「跳过未验证」）、**CI**

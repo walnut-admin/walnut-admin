@@ -333,11 +333,11 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
   },
   {
     id: 'contract-lint',
-    label: '契约 lint（Spectral：operationId / description / 200 schema / 唯一性）',
+    label: '契约 lint（Spectral：operationId / summary|description / 200 schema / 唯一性）',
     // 规则集 + allowlist 在 tooling/scripts/contract/；Spectral 是 @walnut/scripts 的 devDependency，
     // 正常 pnpm install 之后必然可用（sources 见 contract-lint.ts 头注释）。
     argv: ['contract:lint'],
-    why: 'openapi.json 是前端类型的真源，但 operationId 改名、200 响应丢 schema、重复 operationId 都不影响 server 编译与单测，也不被 openapi 的「导出 → 生成 → git diff」发现 —— 那一份只保证生成物与当前导出锁步，不评价文档形态。首跑 200 条 finding 已逐条分诊（196 条 description 存量 + 2 条 PascalCase 方法名 + 2 条 OAS 3.0 的 type:null），全部带理由进 allowlist；新增违规直接红。',
+    why: 'openapi.json 是前端类型的真源，但 operationId 改名、200 响应丢 schema、重复 operationId 都不影响 server 编译与单测，也不被 openapi 的「导出 → 生成 → git diff」发现 —— 那一份只保证生成物与当前导出锁步，不评价文档形态。规则为「summary ∨ description 至少其一」（196 个存量端点只有 summary，Nest 的 @ApiOperation({ summary }) 即承载端点语义）；当前 allowlist 只剩 2 条 PascalCase 方法名 + 2 条 OAS 3.0 的 type:null，新增违规直接红。',
   },
   {
     id: 'contract-diff',

@@ -13,7 +13,8 @@
 #
 # 只收 7 条，全部是「生成物里能机械判定、且违反后客户端会真的坏」的形态：
 #   ① operationId 稳定命名（Nest Swagger 的 `Controller_method` 惯例）；
-#   ② 每个操作必须有 description（C11 任务口径；196 个存量走 allowlist，见下）；
+#   ② 每个操作必须有 summary 或 description（二者至少其一；Nest 的 @ApiOperation({ summary })
+#     已承载端点语义，196 个存量端点全部只有 summary —— 2026-12-01 实扫 198 个操作无双缺）；
 #   ③/④ 响应 200 必须存在、必须有 content、每个 media type 必须有 schema；
 #   ⑤ 重复 operationId（spectral:oas 内置）；
 #   ⑥ OAS 3.0 结构正确性（spectral:oas 内置 oas3-schema）。
@@ -57,19 +58,32 @@ rules:
       functionOptions:
         match: '^[A-Z][A-Za-z0-9]*Controller_[a-z][A-Za-z0-9]*$'
 
-  # ── ② 每个操作必须有 description ──────────────────────────────────────────
-  # 存量 196 个操作只有 summary（Nest 的 @ApiOperation({ summary }) 只写 summary 字段），
-  # 补 description 属于 server 侧批量改动、且会改 openapi.json —— 超出 C11 的「工具只读」边界。
-  # 因此它们逐条进 allowlist（一条规则 + 196 条 operation path，理由见 allowlist.json）；
-  # 新增端点缺 description 会直接失败。
+  # ── ② 每个操作必须有 summary 或 description（二者至少其一） ──────────────
+  # 端点语义由 Nest 的 @ApiOperation({ summary }) 承载：实扫 198 个操作全部有非空 summary
+  # （196 个仅 summary、2 个 summary + description，2026-12-01）。要求「必须有 description」
+  # 会逼 server 侧为存量端点重复表述、并让 openapi.json 产生与 C11 只读边界冲突的批量 diff；
+  # 规则因此收敛为「summary ∨ description 至少其一」，两者都缺才是真正没有文档的端点。
   contract-operation-description:
-    description: every operation must carry a non-empty description
-    message: 操作缺少 description（Nest 的 @ApiOperation 需要显式 description 字段）
+    description: every operation must carry a non-empty summary or description
+    message: 操作缺少 summary 与 description（Nest 的 @ApiOperation 至少需要其一）
     severity: error
     given: $.paths[*][get,put,post,delete,options,head,patch]
     then:
-      field: description
-      function: truthy
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          anyOf:
+            - required: [summary]
+              properties:
+                summary:
+                  type: string
+                  minLength: 1
+            - required: [description]
+              properties:
+                description:
+                  type: string
+                  minLength: 1
 
   # ── ③/④ 响应 200 的内容面 ────────────────────────────────────────────────
   # 三条分开而不是一条复合规则：失败时 finder 的 path 直接指向缺的那一层
