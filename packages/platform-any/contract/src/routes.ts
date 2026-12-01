@@ -111,17 +111,19 @@ export const SystemEndpointRoutes = {
   USER_PREFERENCE_LAYOUT: '/system/user/preference/layout',
   DEVICE_INITIAL: '/system/device/initial',
   // device 动作端点：`id` 是**中间路径参数**（server `@Get(':id/current-active-user')`），
-  // 常量只能保留 `:id` 占位段（静态段不是完整路由的前缀）。消费面用
-  // `.replace(':id', id)` 填值；route parity 的「带参路由 pattern」断言负责锚定。
-  DEVICE_CURRENT_ACTIVE_USER: '/system/device/:id/current-active-user',
-  DEVICE_HISTORY_USERS: '/system/device/:id/history-users',
-  DEVICE_LOCK: '/system/device/:id/lock',
-  DEVICE_UNLOCK: '/system/device/:id/unlock',
-  DEVICE_BAN: '/system/device/:id/ban',
-  DEVICE_UNBAN: '/system/device/:id/unban',
+  // 常量只能保留占位段（静态段不是完整路由的前缀）。占位语法与 OpenAPI paths 同源
+  // （`{id}`，C9 / D10）：常量值因此可以**直接做 `ApiPath` 实参**，消费面用
+  // `fillRoute(常量, { id })` 填值；route parity 的「带参路由 pattern」断言负责锚定
+  // （Nest 源是 `:id`，比对时两种语法归一为同一占位名）。
+  DEVICE_CURRENT_ACTIVE_USER: '/system/device/{id}/current-active-user',
+  DEVICE_HISTORY_USERS: '/system/device/{id}/history-users',
+  DEVICE_LOCK: '/system/device/{id}/lock',
+  DEVICE_UNLOCK: '/system/device/{id}/unlock',
+  DEVICE_BAN: '/system/device/{id}/ban',
+  DEVICE_UNBAN: '/system/device/{id}/unban',
   // 操作日志的关联读（`id` 中间段，同上）
-  LOG_OPERATE_SNAPSHOT: '/system/log/operate/:id/snapshot',
-  LOG_OPERATE_DEVICE: '/system/log/operate/:id/device',
+  LOG_OPERATE_SNAPSHOT: '/system/log/operate/{id}/snapshot',
+  LOG_OPERATE_DEVICE: '/system/log/operate/{id}/device',
   MENU_TREE: '/system/menu/tree',
   DEPT_TREE: '/system/dept/tree',
   LANG_LIST_PUBLIC: '/system/lang/list/public',

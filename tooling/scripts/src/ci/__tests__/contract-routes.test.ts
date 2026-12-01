@@ -37,7 +37,7 @@ const DEFAULT_CONTRACT_ROUTES = `export const SystemRoutes = {
 } as const
 
 export const SystemEndpointRoutes = {
-  DEMO_LOCK: '/system/demo/:id/lock',
+  DEMO_LOCK: '/system/demo/{id}/lock',
 } as const
 
 export const AppRoutes = {
@@ -224,7 +224,26 @@ describe('contract-routes —— 夹具反例（每条判据都要能红）', ()
     expect(
       details.some(
         (detail) =>
-          detail.includes('SystemEndpointRoutes.DEMO_LOCK=/system/demo/:id/lock') &&
+          detail.includes('SystemEndpointRoutes.DEMO_LOCK=/system/demo/{id}/lock') &&
+          detail.includes('占位名不一致'),
+      ),
+    ).toBe(true)
+  })
+
+  it('contract 占位名从 {id} 改成 {idd} ⇒ 同样报「段形相同但占位名不一致」（反向）', () => {
+    const root = makeRepo({
+      contractRoutes: DEFAULT_CONTRACT_ROUTES.replace(
+        "DEMO_LOCK: '/system/demo/{id}/lock'",
+        "DEMO_LOCK: '/system/demo/{idd}/lock'",
+      ),
+    })
+    const details = collectFindings(root).map((finding) => finding.detail)
+
+    expect(details.some((detail) => detail.includes('未覆盖'))).toBe(false)
+    expect(
+      details.some(
+        (detail) =>
+          detail.includes('SystemEndpointRoutes.DEMO_LOCK=/system/demo/{idd}/lock') &&
           detail.includes('占位名不一致'),
       ),
     ).toBe(true)
@@ -273,19 +292,25 @@ describe('contract-routes —— 夹具反例（每条判据都要能红）', ()
 })
 
 describe('route-scan —— 单点判据（直接钉纯函数，避免自测互相掩护）', () => {
-  it('pattern 匹配要求占位名逐段同名（C4 / P2-1：`:id` vs `:idd` 必须不匹配）', () => {
-    expect(matchesRoutePattern('/system/device/:id/lock', '/system/device/:id/lock')).toBe(true)
+  it('pattern 匹配要求占位名逐段同名（C4 / P2-1；C9 起 `{id}` 与 `:id` 同义）', () => {
+    // contract 侧 `{}` ↔ Nest 侧 `:`：语法不同、名字相同 ⇒ 匹配
+    expect(matchesRoutePattern('/system/device/{id}/lock', '/system/device/:id/lock')).toBe(true)
+    expect(matchesRoutePattern('/system/device/{id}/lock', '/system/device/:idd/lock')).toBe(false)
+    // 反向：contract 占位名写错，路由侧正确 ⇒ 也必须不匹配
+    expect(matchesRoutePattern('/system/device/{idd}/lock', '/system/device/:id/lock')).toBe(false)
+    // 同语法仍是逐段同名
     expect(matchesRoutePattern('/system/device/:id/lock', '/system/device/:idd/lock')).toBe(false)
     // 字面量段 ↔ 模板段仍然允许（方法常量 ↔ 带参路由的既有口径）
     expect(matchesRoutePattern('/app/key/current/AES_KEY_URL', '/app/key/current/:type')).toBe(true)
     // `:id(\\d+)` 的正则体只当通配，但名字仍要一致
-    expect(matchesRoutePattern('/x/:id', '/x/:id(\\d+)')).toBe(true)
-    expect(matchesRoutePattern('/x/:idd', '/x/:id(\\d+)')).toBe(false)
+    expect(matchesRoutePattern('/x/{id}', '/x/:id(\\d+)')).toBe(true)
+    expect(matchesRoutePattern('/x/{idd}', '/x/:id(\\d+)')).toBe(false)
   })
 
   it('isContractValueAnchored：占位名不同不算锚定', () => {
-    expect(isContractValueAnchored('/x/:id/lock', new Set(), ['/x/:id/lock'])).toBe(true)
-    expect(isContractValueAnchored('/x/:id/lock', new Set(), ['/x/:idd/lock'])).toBe(false)
+    expect(isContractValueAnchored('/x/{id}/lock', new Set(), ['/x/:id/lock'])).toBe(true)
+    expect(isContractValueAnchored('/x/{id}/lock', new Set(), ['/x/:idd/lock'])).toBe(false)
+    expect(isContractValueAnchored('/x/{idd}/lock', new Set(), ['/x/:id/lock'])).toBe(false)
   })
 
   it('parseContractGroups：只认 KEY: 字面量单行形态（计算值直接 fail）', () => {

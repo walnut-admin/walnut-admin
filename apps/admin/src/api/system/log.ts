@@ -7,6 +7,7 @@ import type {
 import { SystemEndpointRoutes, SystemRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
+import { fillRoute } from '../path'
 
 export const logOperateAPI = new BaseAPI<SystemLogOperate>({
   baseAPI: SystemRoutes.LOG_OPERATE,
@@ -14,13 +15,13 @@ export const logOperateAPI = new BaseAPI<SystemLogOperate>({
 
 export function getLogOperateSnapshotAPI(id: string) {
   return getAppAxios().get<SystemLogOperateSnapshot>({
-    url: SystemEndpointRoutes.LOG_OPERATE_SNAPSHOT.replace(':id', id),
+    url: fillRoute(SystemEndpointRoutes.LOG_OPERATE_SNAPSHOT, { id }),
   })
 }
 
 export function getLogOperateDeviceAPI(id: string) {
   return getAppAxios().get<SystemDevice>({
-    url: SystemEndpointRoutes.LOG_OPERATE_DEVICE.replace(':id', id),
+    url: fillRoute(SystemEndpointRoutes.LOG_OPERATE_DEVICE, { id }),
   })
 }
 

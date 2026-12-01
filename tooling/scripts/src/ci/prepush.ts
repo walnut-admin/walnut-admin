@@ -353,7 +353,7 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     // C12 从 server 的 architecture drift spec 迁入（纯 fs 解析、不 import server 运行时），
     // 与 contract-lint / contract-diff 同住 contract:* 命令族。
     argv: ['contract:routes'],
-    why: '前缀缺常量、路由没被覆盖、contract 值没有执行点（孤儿）、占位名漂移（`:id` vs `:idd`）全是静默失效：消费面按名字替换占位，路由改了不红直到运行期 404。迁移后 server vitest 不再跑同一份检查（去重），这里就是唯一触发面。',
+    why: '前缀缺常量、路由没被覆盖、contract 值没有执行点（孤儿）、占位名漂移（contract `{id}` vs 路由 `:idd`）全是静默失效：消费面按名字填参，路由改了不红直到运行期 404。迁移后 server vitest 不再跑同一份检查（去重），这里就是唯一触发面。',
   },
   {
     id: 'contract-coverage',

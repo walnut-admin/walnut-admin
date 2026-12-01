@@ -14,45 +14,47 @@ import {
 import { SystemEndpointRoutes, SystemRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { BaseAPI } from '../base'
+import { fillRoute } from '../path'
 
 export const deviceAPI = new BaseAPI<SystemDevice>({
   baseAPI: SystemRoutes.DEVICE,
 })
 
-// 契约里 device 动作端点是 `:id` 模板（id 是中间路径段）；消费面填值。
+// 契约里 device 动作端点是 `{id}` 模板（id 是中间路径段，语法与 openapi paths 同源）；
+// 消费面用 fillRoute 填值。
 export function getDeviceCurrentActiveUserAPI(id: string) {
   return getAppAxios().get<SystemUser>({
-    url: SystemEndpointRoutes.DEVICE_CURRENT_ACTIVE_USER.replace(':id', id),
+    url: fillRoute(SystemEndpointRoutes.DEVICE_CURRENT_ACTIVE_USER, { id }),
   })
 }
 
 export function getDeviceHistoryUsersAPI(id: string) {
   return getAppAxios().get<SystemDeviceHistoryUser[]>({
-    url: SystemEndpointRoutes.DEVICE_HISTORY_USERS.replace(':id', id),
+    url: fillRoute(SystemEndpointRoutes.DEVICE_HISTORY_USERS, { id }),
   })
 }
 
 export function lockDeviceAPI(id: string) {
   return getAppAxios().patch<boolean>({
-    url: SystemEndpointRoutes.DEVICE_LOCK.replace(':id', id),
+    url: fillRoute(SystemEndpointRoutes.DEVICE_LOCK, { id }),
   })
 }
 
 export function unlockDeviceAPI(id: string) {
   return getAppAxios().patch<boolean>({
-    url: SystemEndpointRoutes.DEVICE_UNLOCK.replace(':id', id),
+    url: fillRoute(SystemEndpointRoutes.DEVICE_UNLOCK, { id }),
   })
 }
 
 export function banDeviceAPI(id: string) {
   return getAppAxios().patch<boolean>({
-    url: SystemEndpointRoutes.DEVICE_BAN.replace(':id', id),
+    url: fillRoute(SystemEndpointRoutes.DEVICE_BAN, { id }),
   })
 }
 
 export function unbanDeviceAPI(id: string) {
   return getAppAxios().patch<boolean>({
-    url: SystemEndpointRoutes.DEVICE_UNBAN.replace(':id', id),
+    url: fillRoute(SystemEndpointRoutes.DEVICE_UNBAN, { id }),
   })
 }
 

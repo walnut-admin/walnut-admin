@@ -950,19 +950,34 @@ export function pathSegments(path: string): string[] {
   return path === '/' ? [] : path.split('/').filter(Boolean)
 }
 
-/** 占位段的名字：`:id` → `id`，`:id(\\d+)` → `id`（正则体只当通配，不校验内容） */
+/**
+ * 占位段识别：Nest 源的 `:id` / `:id(\d+)` 与 OpenAPI（以及 C9 起的 contract 值）的
+ * `{id}` 是同一语义的两种语法。controller 侧永远是 `:`，contract 侧自 C9 / D10 起是
+ * `{}` —— 比对时归一到同一占位名，而不是要求两侧逐字相同。
+ */
+export function isPlaceholderSegment(segment: string): boolean {
+  return segment.startsWith(':') || /^\{[^}]*\}$/.test(segment)
+}
+
+/**
+ * 占位段的名字：`:id` → `id`，`:id(\d+)` → `id`，`{id}` → `id`
+ * （正则约束体只当通配，不校验内容；两侧语法统一后名字才是消费面的锚）。
+ */
 export function placeholderName(segment: string): string {
+  if (segment.startsWith('{')) return segment.slice(1, -1)
+
   const name = segment.slice(1)
   const parenIndex = name.indexOf('(')
   return parenIndex === -1 ? name : name.slice(0, parenIndex)
 }
 
 /**
- * 带参路由 pattern 与具体路径匹配（`:name` / `:name(regex)` 都按单段通配）。
+ * 带参路由 pattern 与具体路径匹配（`:name` / `:name(regex)` / `{name}` 都按单段通配）。
  *
  * C4（C8 review P2-1）：**两侧都是模板段时必须逐段同名**。`:id` 与 `:idd` 段形相同、
  * 名字不同，旧实现会认为匹配 —— 于是契约里的占位名写错（或路由改名）在反孤儿断言里
- * 静默通过。名字是消费面 `.replace(':id', …)` 的锚，必须一致。
+ * 静默通过。名字是消费面填参（`fillRoute(…, { id })`）的锚，必须一致；C9 起 contract
+ * 侧写 `{id}`、controller 侧写 `:id`，比对前按名字归一。
  */
 export function matchesRoutePattern(concrete: string, pattern: string): boolean {
   const concreteSegments = pathSegments(concrete)
@@ -972,11 +987,11 @@ export function matchesRoutePattern(concrete: string, pattern: string): boolean 
   return patternSegments.every((segment, index) => {
     const concreteSegment = concreteSegments[index]
 
-    if (!segment.startsWith(':')) return segment === concreteSegment
+    if (!isPlaceholderSegment(segment)) return segment === concreteSegment
     if (concreteSegment === '' || concreteSegment === undefined) return false
 
-    // 占位名一致性：contract `:id` vs 路由 `:idd` 必须红
-    if (concreteSegment.startsWith(':'))
+    // 占位名一致性：contract `{id}` vs 路由 `:idd`（以及反向 `{idd}` vs `:id`）必须红
+    if (isPlaceholderSegment(concreteSegment))
       return placeholderName(concreteSegment) === placeholderName(segment)
 
     return true
@@ -1069,21 +1084,22 @@ export function collectContractOrphanProblems(
     )
 
     // 诊断增强：同形但占位名不同时给出精确原因（否则上面那条读起来像「路由不存在」）
-    if (entry.value.includes(':')) {
+    if (entry.value.includes(':') || entry.value.includes('{')) {
       const valueSegments = pathSegments(entry.value)
       const shapeMatch = routeFullPaths.find(
         (route) =>
           pathSegments(route).length === valueSegments.length &&
           pathSegments(route).every((segment, index) => {
             const valueSegment = valueSegments[index]
-            if (segment.startsWith(':') && valueSegment?.startsWith(':')) return true
+            if (isPlaceholderSegment(segment) && valueSegment !== undefined)
+              return isPlaceholderSegment(valueSegment)
             return segment === valueSegment
           }),
       )
       if (shapeMatch !== undefined)
         problems.push(
           `contract 常量 ${entry.group}.${entry.key}=${entry.value} 与路由 ${shapeMatch} 段形相同但` +
-            '占位名不一致（`:id` vs `:idd`）—— 消费面按名字替换占位，名字必须逐段同名',
+            '占位名不一致（contract `{id}` vs 路由 `:idd`，或反向）—— 消费面按名字填参，名字必须逐段同名',
         )
     }
   }

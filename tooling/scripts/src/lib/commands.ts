@@ -479,7 +479,7 @@ export const COMMANDS: readonly Command[] = [
     label: '契约路由 parity（controller 路由 ↔ contract 路由常量）',
     why:
       'server controller 全部写裸字面量路径、contract 是跨端路由真源：前缀缺常量、路由没被覆盖、' +
-      'contract 值没有执行点（孤儿）、占位名漂移（`:id` vs `:idd`）都是静默失效（消费面按名字替换占位）。' +
+      'contract 值没有执行点（孤儿）、占位名漂移（contract `{id}` vs 路由 `:idd`）都是静默失效（消费面按名字填参）。' +
       'C12 从 server 的 route-catalog.drift.spec 迁入：纯 fs 解析、不 import server 运行时，所以住 tooling。',
     argv: ['exec', 'walnut-contract-routes'],
   },
