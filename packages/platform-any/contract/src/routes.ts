@@ -138,7 +138,6 @@ export const AppRoutes = {
   SETTING_PRIVATE: '/app/setting/private',
   SETTING_CACHE_REFRESH: '/app/setting/cache/refresh',
   KEY_CURRENT: '/app/key/current',
-  KEY_AES_URL: '/app/key/current/AES_KEY_URL',
   DEPS: '/deps',
   MONITOR_SERVER_CPU: '/app/monitor/server/cpu',
   MONITOR_SERVER_MEM: '/app/monitor/server/mem',
