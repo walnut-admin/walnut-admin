@@ -22,9 +22,11 @@
  * 菜单权限 parity（C3）的唯一外部输入是 `packages/platform-any/contract/src/permissions.ts`
  * 的字面量文本（`CONTRACT_PERMISSIONS_FILE`），按源码解析而不是 import 构建产物
  * （**先剥注释**：注释里的旧权限串不算数）。
- * 字典 parity（C7 / C4）同理：按 `DICT_CONTRACT_PARITY` 的「字典类型名 → contract 文件 + 常量名」
- * 解析 `KEY: '值'` 叶子，要求 seed 的 dict data 值集与 contract **全等**（缺一多一都红，
- * 重复值单独报，受管 label 必须在 zh_CN / en_US 的 `sys_locale` 存在）。
+ * 字典 parity（C7 / C4 / D13）同理：按 `DICT_CONTRACT_PARITY` 的「字典类型名 → contract
+ * 文件 + 常量名」解析 `KEY: '值'` / `KEY: 数值` 叶子，要求 seed 的 dict data 值集与
+ * contract **全等**（缺一多一都红，重复值单独报，受管 label 必须在 zh_CN / en_US 的
+ * `sys_locale` 存在）。dict 值列是字符串、contract 是数值的字典（`gbt_sex`）必须在
+ * 条目上显式声明 `valueMapping`，比对处不做隐式转换。
  * 菜单 ↔ 视图对账（C4）读 admin 构建面的同一 glob 集合（`ADMIN_VIEWS_DIR` 递归枚举）+
  * 每个 .vue 的 `defineOptions({ name })`（见 `collectMenuViewFindings`）；对账**之前**先
  * 校验全部 `sys_menu` 行的 `type` / `ternal` ∈ contract `MenuType` / `MenuTernal`
@@ -260,20 +262,32 @@ export function loadContractMenuEnums(repoRoot = REPO_ROOT): IContractMenuEnums 
   }
 }
 
-/** 一张字典的 parity 来源：字典类型名 + contract 源码文件 + 常量名 */
+/**
+ * contract 值 → `sys_dict_data.value`（字符列）的映射规则。
+ *
+ * 只在**显式声明**时生效，parity 比对处不做任何隐式转换：字典值列是字符串，而部分
+ * contract 常量是数值（GB 标准小整数等），两种形态必须由条目自己说清怎么对齐。
+ */
+export type DictValueMapping = 'stringifiedNumber'
+
+/** 一张字典的 parity 来源：字典类型名 + contract 源码文件 + 常量名（+ 可选值映射） */
 export interface DictParitySource {
   dictType: string
   contractFile: string
   contractConst: string
+  valueMapping?: DictValueMapping
 }
 
 /**
- * 字典 parity 表（C7）—— 语义枚举型 4 张 + 字典布尔值协议 1 组。
+ * 字典 parity 表（C7 / C4 / D13）—— 语义枚举型 4 张 + 字典布尔值协议 1 组 +
+ * 性别数值映射 1 组。
  *
  * 值集真源是 contract 的领域模块（C5 上收），字典数据只是它们的**展示副本**：
  * server 写日志 / 缓存时落下的是 contract 值，admin 的 `dictType` 列按值查字典行取标签。
  * seed 少一个值 = 该值显示裸串；多一个值 = 死行（永远匹配不到新数据）。
- * 展示型字典（`gbt_*`）不纳管 —— 它们的值集是国标文本，不是交叉 wire 枚举。
+ * 纯展示型字典（`gbt_nation` / `gbt_edu` 等）不纳管 —— 它们的值集是国标文本，
+ * 不是交叉 wire 枚举。`gbt_sex` 例外（D13）：它是 `sys_user.gender` 的字典副本，
+ * 值集与 contract `SysUserGenderConst` 一一对应，只是 dict 列存字符串、DTO 存数值。
  *
  * `sys_shared_status` 不是语义枚举，但它的 `'true'` / `'false'` 是 admin `WithValue`
  * 与表格布尔列的**值协议**（C7 上收为 `DictBooleanValueConst`），所以一并全等核对。
@@ -317,19 +331,23 @@ export const DICT_CONTRACT_PARITY: ReadonlyArray<DictParitySource> = [
     contractFile: 'packages/platform-any/contract/src/domain.ts',
     contractConst: 'SysDictDataTagTypeConst',
   },
+  // D13：`gbt_sex` 的 dict value 是字符串 `'0'`/`'1'`/`'2'`/`'9'`，contract
+  // `SysUserGenderConst` 是数值 0/1/2/9（GB 标准；wire / DTO 面保持数值，历史语义如此）。
+  // 映射规则在条目上显式声明，parity 按 `String(v)` 对齐后全等比对。
+  {
+    dictType: 'gbt_sex',
+    contractFile: 'packages/platform-any/contract/src/domain.ts',
+    contractConst: 'SysUserGenderConst',
+    valueMapping: 'stringifiedNumber',
+  },
 ]
 
 /**
- * 从 contract 源码提取某个 `as const` 常量对象的值集。
+ * 定位 contract 源码里 `export const NAME = { … } as const` 的常量块。
  *
- * 只认 `export const NAME = { KEY: '字面量' … } as const` 形态（与仓内常量写法一致）。
- * 找不到常量块、或块里一个值都没解析到 —— 直接抛：静默空集会让 parity 永远通过。
+ * 找不到 —— 直接抛：静默空集会让 parity 永远通过。
  */
-export function parseContractConstValues(
-  text: string,
-  constName: string,
-  source = `${constName}`,
-): Set<string> {
+function extractContractConstBlock(text: string, constName: string, source: string): string {
   const block = text.match(
     new RegExp(`export const ${constName}\\s*=\\s*\\{([\\s\\S]*?)\\}\\s*as const`),
   )?.[1]
@@ -340,6 +358,22 @@ export function parseContractConstValues(
         '字典 parity 只支持字面量对象形态；请恢复该形态或同步本解析器。',
     )
   }
+
+  return block
+}
+
+/**
+ * 从 contract 源码提取某个 `as const` 常量对象的**字符串**值集。
+ *
+ * 只认 `export const NAME = { KEY: '字面量' … } as const` 形态（与仓内常量写法一致）。
+ * 块里一个值都没解析到 —— 直接抛：静默空集会让 parity 永远通过。
+ */
+export function parseContractConstValues(
+  text: string,
+  constName: string,
+  source = `${constName}`,
+): Set<string> {
+  const block = extractContractConstBlock(text, constName, source)
 
   const values = [...block.matchAll(/:\s*'([^']+)'/g)].map((match) => match[1]!)
 
@@ -354,16 +388,61 @@ export function parseContractConstValues(
 }
 
 /**
+ * 从 contract 源码提取某个 `as const` 常量对象的**数值**值集（D13）。
+ *
+ * 只认 `export const NAME = { KEY: 数字 … } as const` 形态。供 `stringifiedNumber`
+ * 映射使用；块里一个数值都没解析到同样直接抛（防止映射静默退化成空集）。
+ */
+export function parseContractConstNumberValues(
+  text: string,
+  constName: string,
+  source = `${constName}`,
+): Set<number> {
+  const block = extractContractConstBlock(text, constName, source)
+
+  const values = [...block.matchAll(/:\s*(-?\d+(?:\.\d+)?)/g)].map((match) => Number(match[1]))
+
+  if (values.length === 0) {
+    throw new Error(
+      `${source} 的 ${constName} 里没有解析到任何 \`KEY: 数值字面量\` 值 —— ` +
+        '数值映射（stringifiedNumber）只支持数值字面量对象形态；请恢复该形态或同步本解析器。',
+    )
+  }
+
+  return new Set(values)
+}
+
+/**
+ * 映射规则实现表：规则名 → 「contract 源码 → seed 值集（字符串）」。
+ *
+ * `Record<DictValueMapping, …>` 强制穷举：新增规则必须在这里落实现，parity 比对处
+ * 永远拿不到「未映射的数值」—— 隐式转换没有入口。
+ *
+ * `stringifiedNumber` 的原因（D13）：`sys_dict_data.value` 是字符列，`gbt_sex` 历史
+ * 落库值就是 `'0'`/`'1'`/`'2'`/`'9'`；而 contract `SysUserGenderConst` 是 DTO / wire
+ * 面的数值 0/1/2/9（GB 标准 + `sys_user.gender` smallint + CHECK 约束）。两侧都不能
+ * 改型，所以只在此处按 `String(v)` 对齐，语义上仍是同一组枚举值。
+ */
+const DICT_VALUE_MAPPING_IMPLS: Record<
+  DictValueMapping,
+  (text: string, constName: string, source: string) => ReadonlySet<string>
+> = {
+  stringifiedNumber: (text, constName, source) =>
+    new Set([...parseContractConstNumberValues(text, constName, source)].map((v) => String(v))),
+}
+
+/**
  * 读取真实仓库里全部受管字典的 contract 值集（`dictType → 值集`）。
  *
  * 与权限 parity 同一口径：读**源码文本**，不 import 构建产物；文件缺失 / 常量形态变化
- * 一律抛（fail loudly），不静默退化成空集。
+ * 一律抛（fail loudly），不静默退化成空集。条目声明了 `valueMapping` 的，按映射表
+ * 转成 dict 值列的字符串形态后再返回。
  */
 export function loadContractDictValues(
   repoRoot = REPO_ROOT,
 ): ReadonlyMap<string, ReadonlySet<string>> {
   const sources = new Map<string, string>()
-  const result = new Map<string, Set<string>>()
+  const result = new Map<string, ReadonlySet<string>>()
 
   for (const entry of DICT_CONTRACT_PARITY) {
     let text = sources.get(entry.contractFile)
@@ -371,14 +450,14 @@ export function loadContractDictValues(
       text = readFileSync(join(repoRoot, entry.contractFile), 'utf8')
       sources.set(entry.contractFile, text)
     }
-    result.set(
-      entry.dictType,
-      parseContractConstValues(
-        text,
-        entry.contractConst,
-        `${entry.contractFile}#${entry.contractConst}`,
-      ),
-    )
+
+    const source = `${entry.contractFile}#${entry.contractConst}`
+    const parse =
+      entry.valueMapping === undefined
+        ? parseContractConstValues
+        : DICT_VALUE_MAPPING_IMPLS[entry.valueMapping]
+
+    result.set(entry.dictType, parse(text, entry.contractConst, source))
   }
 
   return result

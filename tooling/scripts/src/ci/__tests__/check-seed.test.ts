@@ -25,6 +25,7 @@ import {
   loadContractDictValues,
   loadContractMenuEnums,
   loadContractPermissions,
+  parseContractConstNumberValues,
   parseContractConstValues,
   parseContractPermissions,
   readAdminViewModules,
@@ -103,6 +104,7 @@ const DICT_TYPE_IDS: Record<string, string> = {
   sys_shared_status: '00000000-0000-5000-8000-000000000005',
   app_setting_type: '00000000-0000-5000-8000-000000000006',
   sys_type: '00000000-0000-5000-8000-000000000007',
+  gbt_sex: '00000000-0000-5000-8000-000000000008',
 }
 
 /**
@@ -541,6 +543,56 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     ])
   })
 
+  it('字典 parity：gbt_sex 按 stringifiedNumber 映射纳入（D13）', () => {
+    const values = loadContractDictValues(REPO_ROOT)
+    expect([...values.get('gbt_sex')!].sort()).toEqual(['0', '1', '2', '9'])
+    expect(DICT_CONTRACT_PARITY.find((entry) => entry.dictType === 'gbt_sex')?.valueMapping).toBe(
+      'stringifiedNumber',
+    )
+  })
+
+  it('字典 parity：gbt_sex 改坏 seed 值 → 报红（映射后仍按全等比对）', () => {
+    const collections = validCollections()
+    const data = collections.sys_dict_data as Array<Record<string, unknown>>
+    collections.sys_dict_data = data.map((item) =>
+      item.type_id === DICT_TYPE_IDS.gbt_sex && item.value === '9' ? { ...item, value: '8' } : item,
+    )
+
+    const message = details(makeRepo(collections))
+    expect(message).toContain('字典 gbt_sex 缺少值 `9`')
+    expect(message).toContain('字典 gbt_sex 含 contract 之外的值 `8`')
+  })
+
+  it('字典 parity：gbt_sex 改坏 contract 数值 → 报红（映射后仍按全等比对）', () => {
+    const contract = new Map(loadContractDictValues(REPO_ROOT))
+    // 模拟 contract 侧漏掉 9（如把 UNDESCRIBED 删了），seed 未动
+    contract.set('gbt_sex', new Set(['0', '1', '2']))
+
+    const message = collectFindings(
+      makeRepo(validCollections()),
+      SEED_DIR,
+      loadContractPermissions(),
+      contract,
+    )
+      .map((finding) => finding.detail)
+      .join('\n')
+
+    expect(message).toContain('字典 gbt_sex 含 contract 之外的值 `9`')
+  })
+
+  it('字典 parity：数值常量解析（D13）与形态错误 fail loudly', () => {
+    const text = 'export const Gender = {\n  UNKNOWN: 0,\n  MALE: 1,\n} as const'
+    expect([...parseContractConstNumberValues(text, 'Gender')].sort()).toEqual([0, 1])
+
+    // 字符串值不会被数值解析器隐式接受（不做 Number('0') 式兜底）
+    expect(() =>
+      parseContractConstNumberValues("export const Foo = { A: '0' } as const", 'Foo'),
+    ).toThrow('没有解析到任何')
+    expect(() =>
+      parseContractConstNumberValues('export const Foo = { A: 0 } as const', 'Bar'),
+    ).toThrow('找不到')
+  })
+
   it('字典 parity：contract 常量块缺失或解析为空都必须抛错（不能静默变空集）', () => {
     expect(() => parseContractConstValues('export const Foo = { A: 1 } as const', 'Foo')).toThrow(
       '没有解析到任何',
@@ -550,7 +602,7 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     )
   })
 
-  it('字典 parity：真实 contract 可解析且覆盖 4 张语义字典 + 布尔值协议', () => {
+  it('字典 parity：真实 contract 可解析且覆盖 DICT_CONTRACT_PARITY 全表', () => {
     const values = loadContractDictValues(REPO_ROOT)
     expect([...values.keys()].sort()).toEqual(
       DICT_CONTRACT_PARITY.map((entry) => entry.dictType).sort(),
