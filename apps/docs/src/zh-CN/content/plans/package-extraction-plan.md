@@ -222,7 +222,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 
 **手动冒烟**（不可省）：用 `Base:Switch`、`Base:Select` 等 schema 的页面逐个打开确认渲染；这类断链**没有任何构建门禁能拦**，只有肉眼。
 
-**验收**：`pnpm walnut boundaries` / `lint:turbo-cache` / `lint:exports` / `syncpack:lint` / `check` 绿；admin `types:check` + 生产预览手测清单全过；`check-doc-refs` 的 `ALLOWED_MISSING_PACKAGES` **删掉 `@walnut/ui` 条目**（它当前的理由是「已删除」，建包后不删会让门禁恒真）。
+**验收**：`pnpm walnut boundaries` / `lint:turbo-cache` / `lint:exports` / `syncpack:lint` / `check` 绿；admin `types:check` + 生产预览手测清单全过；`lint:docs-refs` 的 `ALLOWED_MISSING_PACKAGES` **删掉 `@walnut/ui` 条目**（它当前的理由是「已删除」，建包后不删会让门禁恒真）。
 
 ### M2 UI 包批次 2（纯展示件）
 
@@ -297,7 +297,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 5. **类型 / 运行时解析口径**：双模包（contract / utils）的 `types` 指 src、`import` / `require` 指 dist —— 运行时条件若指回 src，`pnpm deploy` 进 `node_modules` 后 Node 拒绝类型剥离（`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`）。源码直消费的包（client / http / UI 包）`exports` 直接指 `./src/*.ts`，只能被前端 bundler 消费、**不能进后端 `dependencies`**。反过来，运行时 import 走 dist ⇒ 裸 `pnpm dev` 需要 dist 存在（turbo `dev dependsOn ^build` 兜底）。
 6. **两条后端硬红线别越界**：SWC 搬源码（产物逃出 dist、exit 0 假绿）与装饰器元数据（tsdown / rolldown 不发射 `design:paramtypes`、运行期静默 DI 失败）。所有「把 lib 变成包」的想法先对照这两条。
 7. **平台方向**：`platform-any` 禁 `platform-web` —— 所以 `@walnut/utils` 不能 import `@walnut/client`；`platform-web` 禁 `platform-node`；UI 包在 platform-web 组，后端不可能依赖它。新包声明 tags 时先看根 `turbo.json` 的既有规则。
-8. **文档门禁的隐藏状态**：`tooling/scripts/src/ci/check-doc-refs.ts` 的 `ALLOWED_MISSING_PACKAGES` 里 `@walnut/ui` 的理由是「已删除」；建包后不删条目，门禁就变成恒真。同理，新增计划里提到的**尚未存在的路径**不要写成反引号路径（路径检查会把 `packages/...` 形态当真），要么等建出来再写，要么写进围栏代码块。
+8. **文档门禁的隐藏状态**：`pnpm walnut lint:docs-refs`（脚本 `tooling/scripts/src/ci/check-doc-refs.ts`）的 `ALLOWED_MISSING_PACKAGES` 里 `@walnut/ui` 的理由是「已删除」；建包后不删条目，门禁就变成恒真。同理，新增计划里提到的**尚未存在的路径**不要写成反引号路径（路径检查会把 `packages/...` 形态当真），要么等建出来再写，要么写进围栏代码块。
 9. **`~/*` 别名**：只有 tsconfig 声明、没有 Vite 定义、0 使用 —— 在 S5 移除；不要在迁包时顺手用它。
 
 ## 7. 批次验收清单

@@ -11,17 +11,18 @@
 
 **模板标签**（`<W组件名>`，admin src 全量，含 demo）：
 
-| 标签           | 处数 | 非 demo 位置                                                                 | demo 位置                    |
-| -------------- | ---- | ---------------------------------------------------------------------------- | ---------------------------- |
-| `WSelect`      | 10   | components/Extra/TransitionSelect/index.vue（1）                             | demo/UI/Select.vue 等（9）   |
-| `WRadio`       | 3    | views/system/menu/useMenuFormSchema.tsx（1，**已有显式 import**）            | demo/UI/Radio.vue（2）       |
-| `WDropdown`    | 2    | components/UI/Tree/index.vue（1）                                            | demo/UI/Dropdown.vue（1）    |
-| `WTreeSelect`  | 2    | —                                                                            | demo/UI/TreeSelect.vue（2）  |
-| `WDynamicTags` | 2    | —                                                                            | demo/UI/DynamicTags.vue（2） |
-| `WDatePicker`  | 1    | —                                                                            | demo/UI/DatePicker.vue（1）  |
-| 其余 4 个      | 0    | —（`WInputNumber` / `WSwitch` / `WTimePicker` / `WCheckbox` 无任何模板标签） | —                            |
+| 标签           | 处数 | 非 demo 位置                                                                                                                             | demo 位置                       |
+| -------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `WSelect`      | 17   | Advanced/ApiSelect、Business/Dict、Extra/CountryCallingSelect、Extra/LocaleSelect、Extra/TransitionSelect、Vendor/LocationPicker（各 1） | demo/UI/Select.vue（6）等（11） |
+| `WRadio`       | 5    | Business/Dict/index.vue（1）；views/system/menu/useMenuFormSchema.tsx（1，**已有显式 import**）                                          | demo/UI/Radio.vue（3）          |
+| `WDropdown`    | 2    | components/UI/Tree/index.vue（1，**已有显式 import**）                                                                                   | demo/UI/Dropdown.vue（1）       |
+| `WTreeSelect`  | 4    | —                                                                                                                                        | demo/UI/TreeSelect.vue（4）     |
+| `WDynamicTags` | 2    | —                                                                                                                                        | demo/UI/DynamicTags.vue（2）    |
+| `WDatePicker`  | 1    | —                                                                                                                                        | demo/UI/DatePicker.vue（1）     |
+| `WCheckbox`    | 7    | components/Business/Dict/index.vue（1）                                                                                                  | demo/UI/Checkbox.vue（6）       |
+| 其余 3 个      | 0    | —（`WInputNumber` / `WSwitch` / `WTimePicker` 无任何模板标签）                                                                           | —                               |
 
-非 kebab 写法（`<w-select>` 类）与动态 `resolveComponent(...)` 全仓 0 处。**真正依赖 vite resolver 的非 demo 点只有 2 处**。
+非 kebab 写法（`<w-select>` 类）与动态 `resolveComponent(...)` 全仓 0 处。**真正依赖 vite resolver 的非 demo 点共 8 处**：`WSelect` 6 处（ApiSelect / Dict / CountryCallingSelect / LocaleSelect / TransitionSelect / LocationPicker）+ Dict 的 `WRadio` / `WCheckbox` 各 1 处；Tree 的 `WDropdown` 与 menu 的 `WRadio` 已显式 import。
 
 **componentMap**（`apps/admin/src/components/UI/Form/src/components/FormItem/componentMap.ts`）：`BUILT_IN_UI` 表含本批 9 个组件（Checkbox / DatePicker / DynamicTags / InputNumber / Radio / Select / Switch / TimePicker / TreeSelect）；**Dropdown 不在 componentMap**（只走模板标签 + hook）。
 
@@ -263,7 +264,7 @@ export default vueConfig()
 
 - 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/TreeSelect/`（129 行）
 - import：types.ts ← `naive-ui`（类型）；index.vue ← `easy-fns-ts`（Recordable / StringOrNumber / TreeNodeItem 类型 + **findPath 运行时**）、`naive-ui`（TreeSelectInst 类型）、`./types`（类型）、`vue`（computed / nextTick / onMounted / ref / useTemplateRef / watch）
-- 消费面：模板标签 2（demo）；componentMap 1 条；schema `Base:TreeSelect` 非 demo 3 处（system/menu、system/user、system/role）
+- 消费面：模板标签 4（均在 demo，`demo/UI/TreeSelect.vue`）；componentMap 1 条；schema `Base:TreeSelect` 非 demo 3 处（system/menu、system/user、system/role）
 - 迁移动作：整目录平移；import 零改写（easy-fns-ts 说明符不变）
 - 同步改动点：componentMap；d.ts 的 `WTreeSelect` 条目改来源
 
@@ -272,7 +273,7 @@ export default vueConfig()
 - 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/Select/`（64 行）
 - import：index.ts ← `./types`（类型）、`@walnut/hoc/WithValue`（WithValue，运行时；H1 已改写为包说明符，搬包时逐字保留，见 [HOC 包实施计划](./hoc-package-plan.md)）、`./index.vue`；index.vue ← `easy-fns-ts`（Recordable 类型）、`naive-ui`（SelectOption / SelectProps 类型 + **`naive-ui/es/_internal/select-menu/src/interface` 的 RenderOption 类型——深导入，§1.3①**）、`./types`（类型）、`vue`（useAttrs）
 - types.ts ← `naive-ui`（类型）+ `@walnut/hoc/WithValue`（WithValueProp 类型；H1 已改写，搬包时逐字保留）
-- 消费面：模板标签 10（TransitionSelect 1 + demo 9，**本批标签用量最大**）；componentMap 1 条；schema `Base:Select` 非 demo 18 处（DevSettings、me/tabs/preference、system/dict/detail、system/locale、system/menu、system/role）；显式 import：Dict/types.ts 类型 1 处
+- 消费面：模板标签 17（非 demo 6：ApiSelect / Dict / CountryCallingSelect / LocaleSelect / TransitionSelect / LocationPicker；demo 11，**本批标签用量最大**）；componentMap 1 条；schema `Base:Select` 非 demo 18 处（DevSettings、me/tabs/preference、system/dict/detail、system/locale、system/menu、system/role）；显式 import：Dict/types.ts 类型 1 处
 - 迁移动作：整目录平移；WithValue 已是包说明符（H1 改写），import 零改写；TransitionSelect 的 `<WSelect>` 由 resolver 接管（零改动），可选改显式 import
 - 同步改动点：componentMap；d.ts 的 `WSelect` 条目改来源；Dict/types.ts 类型说明符改写（可随本卡或与 Radio/Checkbox 合并提交）
 
@@ -280,7 +281,7 @@ export default vueConfig()
 
 - 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/Radio/`（46 行）
 - import：index.ts ← `./types`、`@walnut/hoc/WithValue`（H1 已改写，搬包时逐字保留）；index.vue ← `./types`；types.ts ← `naive-ui`（类型）+ `@walnut/hoc/WithValue`（H1 已改写）
-- 消费面：模板标签 3（demo 2 + system/menu 的 tsx 1，后者**已有显式 import**）；componentMap 1 条；schema `Base:Radio` 非 demo 2 处（system/menu、layout 顶栏切换角色弹窗）
+- 消费面：模板标签 5（非 demo 2：Dict/index.vue 1 + system/menu 的 tsx 1，后者**已有显式 import**；demo 3）；componentMap 1 条；schema `Base:Radio` 非 demo 2 处（system/menu、layout 顶栏切换角色弹窗）
 - 迁移动作：整目录平移；WithValue import 已是包说明符，零改写；useMenuFormSchema.tsx 的 `import WRadio from '@/components/UI/Radio'` 改 `@walnut/ui/components/Radio/index`（随本卡提交）
 - 同步改动点：componentMap；d.ts 的 `WRadio` 条目改来源
 
@@ -288,7 +289,7 @@ export default vueConfig()
 
 - 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/Checkbox/`（36 行）
 - import：与 Radio 同构（index.ts / types.ts 各一处 `@walnut/hoc/WithValue`，H1 已改写）
-- 消费面：模板标签 0；componentMap 1 条；schema `Base:Checkbox` 非 demo 0 处（仅 demo）；显式 import：Dict/types.ts 类型 1 处
+- 消费面：模板标签 7（非 demo 1：components/Business/Dict/index.vue；demo 6）；componentMap 1 条；schema `Base:Checkbox` 非 demo 0 处（仅 demo）；显式 import：Dict/types.ts 类型 1 处
 - 迁移动作：整目录平移；WithValue import 已是包说明符，零改写
 - 同步改动点：componentMap；d.ts 无条目；Dict/types.ts 类型说明符改写
 
@@ -334,27 +335,29 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
 
 `resolve` 里的查找顺序不变：先查 admin glob 的 `componentMap`，未命中再查 `UI_PACKAGE_COMPONENTS`——**迁移前映射是休眠的**（admin 源码里的同名组件先命中），组件迁出后自动切换到包来源。因此这张表可以在建包批一次性加全 10 个名字（含尚未迁移的），后续每个迁移提交不需要再动 vite.config.ts。
 
-- **显式 import 并存**：非模板消费**本来就必须显式**（useDropdown / props 类型 / tsx 里的 WRadio），这是「结合」中不可省的一半；产品代码里仅剩的 2 处 resolver 依赖标签（Tree 的 `<WDropdown>`、TransitionSelect 的 `<WSelect>`）**建议**顺手改显式 import（编译期可见优于运行期解析），但不作硬性要求——resolver 已保证它们不破。
+- **显式 import 并存**：非模板消费**本来就必须显式**（useDropdown / props 类型 / tsx 里的 WRadio），这是「结合」中不可省的一半；产品代码里仍有 8 处 resolver 依赖标签（6 处 `<WSelect>` + Dict 的 `<WRadio>` / `<WCheckbox>`；Tree 的 `<WDropdown>` 已在 S2 显式化、menu 的 `<WRadio>` 本来就有显式 import）**建议**逐步改显式 import（编译期可见优于运行期解析），但不作硬性要求——resolver 已保证它们不破。
 
 **选型依据（量化，2026-12-02 实测）**：
 
-| 选项             | 改动面                                                      | 后果                                                                                                 |
-| ---------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| 只扩 resolver    | vite.config.ts 一处                                         | 非模板消费（useDropdown 等 4 类）仍必须显式 import——「只扩 resolver」根本没有覆盖它们的路径；不成立  |
-| 全部显式 import  | 10 个文件 20 处标签补 import，其中 18 处在 demo             | demo 是低维护展示区，为迁包翻 8 个 demo 文件不成比例；且这些标签的 d.ts 声明直接消失，模板失去类型面 |
-| **结合（推荐）** | vite.config.ts 一处 + demo 零改动 + 产品代码 2 处建议显式化 | 存量标签全部继续工作；显式 import 覆盖非模板面；d.ts 新来源条目照常生成                              |
+| 选项             | 改动面                                                                                       | 后果                                                                                                |
+| ---------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 只扩 resolver    | vite.config.ts 一处                                                                          | 非模板消费（useDropdown 等 4 类）仍必须显式 import——「只扩 resolver」根本没有覆盖它们的路径；不成立 |
+| 全部显式 import  | 38 处标签补 import（28 处在 demo，涉及 12 个 demo 文件）                                     | demo 是低维护展示区，为迁包翻一批 demo 文件不成比例；且这些标签的 d.ts 声明直接消失，模板失去类型面 |
+| **结合（推荐）** | vite.config.ts 一处 + demo 零改动 + 产品代码 8 处建议显式化（S2 已改 Tree 的 `<WDropdown>`） | 存量标签全部继续工作；显式 import 覆盖非模板面；d.ts 新来源条目照常生成                             |
 
 **残余风险自查法**：静态映射表漏名字的失效方式与旧 glob 一模一样（resolver 返回 undefined → 运行期 `Failed to resolve component` 警告，构建不红）——拦它的门禁是 §3.3 的 d.ts diff 审阅 + §6 冒烟（一个组件同时出现在 componentMap 与映射表两张清单里，逐张卡核对即可）。不做「blind fallback」（`W<名>` 未命中就盲指包路径）——那会把所有未知 W 标签变成构建期模块解析错误，改变未知组件的失败语义，影响面不可控。
 
 ### 3.3 components.d.ts（提交进仓的生成物）
 
-**真实再生成流程**：这份 d.ts 的唯一产出者是 unplugin-vue-components 插件，在真实的 `pnpm dev` / `pnpm build` 期间扫描写出（`pre*` 钩子不生成它）；配置了 `syncMode: 'append'`——**声明只增不减**，删除 / 挪走的组件会留下陈旧条目（现状已有实证：`WCheckbox` 在 d.ts 里有一条声明，但全仓 0 处 `<WCheckbox>` 标签——就是历史上某次删除后没清理的陈旧条目）。
+**真实再生成流程**：这份 d.ts 的唯一产出者是 unplugin-vue-components 插件，在真实的 `pnpm dev` / `pnpm build` 期间扫描写出（`pre*` 钩子不生成它）；配置了 `syncMode: 'append'`——**声明只增不减**，删除 / 挪走的组件会留下陈旧条目。某一条到底是不是陈旧条目，唯一判据是**全仓 grep 模板标签**，不是「感觉这个组件没人用」。
+
+> ⚠️ **`WCheckbox` 条目是活声明，切勿按「清理陈旧条目」删除**：2026-12-02 实测全仓 7 处 `<WCheckbox>`——`apps/admin/src/components/Business/Dict/index.vue` 1 处（产品代码，非 demo）+ `views/demo/UI/Checkbox.vue` 6 处。此前把它记成「历史上某次删除后没清理的陈旧条目」是误判。
 
 执行口径：
 
 1. **每个迁移提交顺手机械改 d.ts**：把该组件的条目来源手工改成新说明符（`@walnut/ui/components/<Name>/index`），两处都要改（`declare module 'vue'` 的 GlobalComponents 块 + 底部 `For TSX support` 的 `declare global` 块）。不改的后果是**响的**：陈旧条目指向已删除的 `@/components/UI/...` 文件，vue-tsc 直接报模块不存在——这是好事（强制收口），但会让中间提交的 types:check 变红，所以按提交粒度同步改。
 2. **S4 跑一次真实 `pnpm dev`（或 `pnpm build`）让插件重写校验**：git diff 应为**空或仅注释性抖动**——因为手工改写用的说明符与 resolver 返回值逐字一致。diff 非空时逐行审，找出手工改写与插件产出的偏差。
-3. **预期终态 diff**（相对迁移前）：7 个条目改来源（`WDatePicker` / `WDynamicTags` / `WDropdown` / `WTreeSelect` / `WSelect` / `WRadio` / `WCheckbox`——注意 `WCheckbox` 现条目本来就是陈旧的，改后变成指向包来源的真条目）；`WInputNumber` / `WSwitch` / `WTimePicker` 本来就没有条目（无标签用法），**不应出现**；若生成中出现这仨名字，说明插件把包内组件误当全局组件扫描了，停下来排查（预期不会：unplugin 的 include/exclude 按模块真实路径过滤，包源码经 workspace symlink 解析到真实路径后不在 node_modules 下）。
+3. **预期终态 diff**（相对迁移前）：7 个条目改来源（`WDatePicker` / `WDynamicTags` / `WDropdown` / `WTreeSelect` / `WSelect` / `WRadio` / `WCheckbox`——`WCheckbox` 是活条目，全仓 7 处标签）；`WInputNumber` / `WSwitch` / `WTimePicker` 本来就没有条目（无标签用法），**不应出现**；若生成中出现这仨名字，说明插件把包内组件误当全局组件扫描了，停下来排查（预期不会：unplugin 的 include/exclude 按模块真实路径过滤，包源码经 workspace symlink 解析到真实路径后不在 node_modules 下）。
 4. 新来源条目的形态：
 
 ```ts
@@ -392,6 +395,8 @@ apps/admin/src/components/UI/Checkbox/
 
 每步一个提交；S1–S3 期间每步提交后跑该步的验证命令再进下一步。**执行前置**：短期批（S1–S6）已全部实施、`pnpm install` 干净、`git status` 干净。
 
+> **执行偏离记录（2026-12-02）**：批次 1 执行时发现 S1–S3 的分组漏了 §2.4 DynamicTags / §2.5 TimePicker 两张卡（分组只列了 8 个组件），由补迁提交 `61a98681` 补齐（10 组件齐）；下面 S3.5 记录这次补迁。
+
 **S0 · commitlint scope 登记（独立小提交，先于一切）**
 
 - 改 `tooling/commitlint-config/index.ts`：SCOPES 的 platform-web 段（client / http 行旁）加 `'ui'` 与 `'hoc'`（**一次登记两个**——hoc 先行批次也会用，避免 H2 再插一条登记提交）。
@@ -409,7 +414,7 @@ apps/admin/src/components/UI/Checkbox/
 5. `pnpm install`（lockfile 的 importers 段出现新包，catalog 零变化）。
 6. 提交：`feat(ui): 建立 @walnut/ui 包并迁移 DatePicker/InputNumber/Switch`。
 
-- 验证：`pnpm walnut boundaries` / `lint:turbo-cache` / `lint:exports` / `lint:lockfile` / `syncpack:lint` / `check-doc-refs` 全绿；`pnpm test`（根，versioning-config.test.ts 锁步用例绿）；admin 目录 `pnpm types:check` 绿；`pnpm --filter @walnut/admin build` 绿且无 `Failed to resolve component` 警告。
+- 验证：`pnpm walnut boundaries` / `lint:turbo-cache` / `lint:exports` / `lint:lockfile` / `syncpack:lint` / `lint:docs-refs` 全绿；`pnpm test`（根，versioning-config.test.ts 锁步用例绿）；admin 目录 `pnpm types:check` 绿；`pnpm --filter @walnut/admin build` 绿且无 `Failed to resolve component` 警告。
 - **关键观察点（本包唯一真正的未知数）**：包内 .vue 经 workspace symlink 被消费时，unplugin-vue-components 与 NaiveUiResolver 是否照常处理（判断依据：Vite 默认解析 symlink 到真实路径，包源码不在 node_modules 下）。症状若出现（`n-date-picker` 不渲染 / 警告），在本步停下排查，不要继续 S2。
 
 **S2 · TreeSelect + Dropdown（`feat(ui)` 提交）**
@@ -422,10 +427,19 @@ apps/admin/src/components/UI/Checkbox/
 
 **S3 · Select + Radio + Checkbox（`feat(ui)` 提交）**
 
-1. 迁移 §2.8–§2.10 三卡：componentMap 三条 + Dict/types.ts 三条类型说明符改写 + useMenuFormSchema.tsx 的 WRadio default import 改写 + d.ts 三条改源（WSelect / WRadio；WCheckbox 的陈旧条目改成真条目）。
+1. 迁移 §2.8–§2.10 三卡：componentMap 三条 + Dict/types.ts 三条类型说明符改写 + useMenuFormSchema.tsx 的 WRadio default import 改写 + d.ts 三条改源（WSelect / WRadio / WCheckbox）。
 2. 提交：`feat(ui): 迁移 Select/Radio/Checkbox 值转换组件`。
 
 - 验证：admin `types:check` 绿。
+
+**S3.5 · 补迁 DynamicTags + TimePicker（`feat(ui)` 提交，执行偏离补记）**
+
+S1–S3 的分组漏了 §2.4 / §2.5 两张卡，由补迁提交 `61a98681` 单独补齐（10 组件齐）；分组未回填进 S1–S3，保留为独立步骤以如实反映提交史。
+
+1. 迁移 §2.4 / §2.5 两卡：整目录平移 + componentMap 两条改写 + `Form/src/types.ts` 两处类型说明符 + d.ts 的 `WDynamicTags` 改源（TimePicker 无标签用法，不新增条目）。
+2. 提交：`feat(ui): 补迁 DynamicTags 与 TimePicker 完成批次 1`。
+
+- 验证：admin `types:check` 绿；`BUILT_IN_UI` 的 9 条 admin 来源全部指向 `@walnut/ui`。
 
 **S4 · d.ts 真实再生成 + diff 审阅（`feat(admin)` 或并入 S3 后的独立小提交）**
 
@@ -471,7 +485,7 @@ apps/admin/src/components/UI/Checkbox/
 | `pnpm walnut syncpack:lint`                | 绿——workspace 引用 `workspace:*`、其余 `catalog:`                                        |
 | `pnpm walnut lint:lockfile`                | 绿——catalog ↔ pnpm-lock 锁步（新包只动 importers）                                       |
 | `pnpm walnut check`                        | 绿——ESLint 轨（ui 本地 vue 预设）+ 类型 + 测试 + oxlint + oxfmt                          |
-| `pnpm walnut check-doc-refs`               | 绿——且 `ALLOWED_MISSING_PACKAGES` 已无 `@walnut/ui` 条目（包已真实存在，门禁不再是恒真） |
+| `pnpm walnut lint:docs-refs`               | 绿——且 `ALLOWED_MISSING_PACKAGES` 已无 `@walnut/ui` 条目（包已真实存在，门禁不再是恒真） |
 | admin `pnpm types:check`（admin 目录执行） | 绿——d.ts 新旧条目均指向真实文件                                                          |
 | `pnpm --filter @walnut/admin build`        | 绿——chunk 产物正常，无组件解析警告                                                       |
 | §6 冒烟清单                                | 全部通过（生产 preview 下逐条勾）                                                        |
@@ -492,7 +506,7 @@ apps/admin/src/components/UI/Checkbox/
 
 1. **静默断渲染（最高风险，2026-11 真实事故）**：三处同步漏一处的症状与自查法——症状：构建 / 类型检查全绿，页面组件区域空白，控制台 `Failed to resolve component: W<名>`（resolver 漏）或 Form schema 项不渲染（componentMap 漏）。自查三步：① 该组件名在 componentMap 与 `UI_PACKAGE_COMPONENTS` 两张清单里的说明符都指向存在的文件；② d.ts 两块（GlobalComponents + declare global）都有该组件且来源一致；③ §6 清单逐条肉眼过。三步都过仍有空白时，先看浏览器控制台而非构建日志。
 2. **peer 双实例**：vue / naive-ui 只设 peer、消费方（admin）经同一 catalog 版本解析——源码直消费形态下 ui 包的源码被 admin 的 bundler 直接编译，根本不存在「包自带一份 vue」的路径；双实例风险只在将来 dist 化（L1 触发条件）时重新评估。ui 包 devDependencies 里的 vue / naive-ui 镜像只为自身类型检查，不进消费方图。
-3. **components.d.ts diff 审阅**：`syncMode: 'append'` 让声明只增不减——每提交手工同步 + S4 插件重写对账的双保险见 §3.3；`WCheckbox` 的现存陈旧条目证明「不看 diff 会积累垃圾」。预期外的新名字（尤其 `WInputNumber` / `WSwitch` / `WTimePicker` 不该出现）= 排查信号。
+3. **components.d.ts diff 审阅**：`syncMode: 'append'` 让声明只增不减——每提交手工同步 + S4 插件重写对账的双保险见 §3.3；`WCheckbox` 的条目曾被误读成「陈旧条目」，实测是活声明（7 处标签）——删任何条目之前先 grep 标签。预期外的新名字（尤其 `WInputNumber` / `WSwitch` / `WTimePicker` 不该出现）= 排查信号。
 4. **`@/` 别名禁入包**：包 tsconfig 无 `@` alias，`@/` 是 admin 专属——包内组件不得出现 `@/` import；反过来 admin 侧也不得反向 import 包内相对路径（`@walnut/ui/src/...` 形态），只能走 exports 说明符。knip 对 admin 的 `src/components/**` 豁免不受影响（包不在该目录下）。
 5. **重三方禁入**：echarts / codemirror / tinymce / @zxcvbn-ts 类一律不进 dependencies（纯净度硬约束，ADR 0034 决策 2）；本批 10 个组件的 import 枚举（§1.2 注释）就是准入名单，批次 2 迁入新组件时按实际 import 重新枚举、不预抄。
 6. **主计划 §6 的其余风险对照**：风险 5（解析口径）——ui 是 `exports` 直指 src 的纯 bundler 包，**不得进后端 dependencies**（boundaries 的 platform-web tag 已结构禁止）；风险 3（verify-deploy-stage）——ui 不产 dist、不进 server 依赖，清单零动作（§1.7 #12 已核对判据）；风险 8（doc-refs 豁免）——删条目与建包同提交。
