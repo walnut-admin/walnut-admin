@@ -1,8 +1,8 @@
 <script lang="ts" setup>
 import type { Fn } from '@walnut/types/universal'
 import type { ICompUIButtonRetryProps } from './types'
+import WButtonRetryPresentational from '@walnut/ui-composite/components/ButtonRetry/index'
 import { useCountdownStorage } from '@/hooks/component/useCountdown'
-import WButtonRetryPresentational from './presentational.vue'
 
 defineOptions({
   name: 'WCompUIButtonRetry',
