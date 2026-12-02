@@ -1,5 +1,6 @@
 import type { App } from 'vue'
 import { removeStorageItemsContaining } from '@walnut/client/persistent/shared'
+import { UI_PERMISSION_SEAT } from '@walnut/ui/permission'
 import { AppConstPersistKey } from '@/const/persistent'
 import { installI18n } from '@/locales'
 import { loadLocaleMessages } from '@/locales/load'
@@ -7,6 +8,7 @@ import { setupRouter } from '@/router'
 import { createRouterGuard } from '@/router/guard'
 import { hydrateAppSecurityStorage } from '@/store/modules/app/app-security'
 import { hydrateUserAuthStorage } from '@/store/modules/user/user-auth'
+import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { setupStore } from '@/store/pinia'
 import { isDev } from '@/utils/constant/vue'
 import { setupAppAxios } from '@/utils/http'
@@ -116,6 +118,19 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
     // 所以「实例已就绪」必须由启动序列显式保证，而不是靠某处 import 的副作用。
     { name: 'axios', level: 'blocking', run: setupAppAxios },
     { name: 'store', level: 'blocking', run: () => setupStore(app) },
+    // UI 包的权限座位（`@walnut/ui/permission`）：base 的 Button 不再直接 import 本仓的
+    // user-permission store，改由宿主 provide。必须在 mount 之前完成 —— 未 provide 时组件
+    // 的 fallback 是「全允许」，带 `auth` 的按钮会照常出现（只是 UI 层可见性，服务端仍兜底）。
+    {
+      name: 'ui-permission-seat',
+      level: 'blocking',
+      run: () => {
+        const permission = useAppStoreUserPermission()
+        app.provide(UI_PERMISSION_SEAT, {
+          hasPermission: (code: string) => permission.hasPermission(code),
+        })
+      },
+    },
     // 持久化登录态（access token / remember me / 客户端 RSA 密钥对 / session key）。
     // 改造前这些是 store 模块顶层的 `await useAppStorageAsync(...)`：整张 import 图被挂住，
     // 才「顺带」保证了第一次读取时已就绪。现在由这一步显式保证 —— 必须早于 `sign`
