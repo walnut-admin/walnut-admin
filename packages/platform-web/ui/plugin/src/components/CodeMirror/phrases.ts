@@ -10,9 +10,9 @@
  * （CodeMirror 一直显示英文文案）。宿主要中文词条时用组件的 `phrasesLoader` prop 提供
  * （例如自己 fetch public 文件），不要指望默认实现能读到 public。
  *
- * 单独成文件的原因：`withDefaults` 的默认值在 `<script setup>` 编译期被提升，不能引用同文件
- * 里本地声明的变量（Vue 编译器会报 `defineProps() cannot reference locally declared variables`）；
- * import 进来的绑定不受这条限制。
+ * 单独成文件的原因：组件里由 `resolvePhrasesLoader()` 在调用点回落（`props.phrasesLoader ??
+ * defaultPhrasesLoader`）；函数型 prop 不能交给 `withDefaults` —— Vue 对 `type === Function`
+ * 的 prop 不调用默认工厂，会把工厂函数本身当成 prop 值。
  */
 import type { Recordable } from 'easy-fns-ts'
 import { Locale } from '@walnut/contract/i18n'

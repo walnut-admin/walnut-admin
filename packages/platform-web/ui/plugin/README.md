@@ -56,13 +56,20 @@ prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composi
 `tinymce` 在 `peerDependencies` 里只为 `RawEditorOptions` 的类型（devDep 装同一版本），
 不是运行期 import。
 
-**CodeMirror 的语言词条契约**：默认加载器与迁移前一致 —— 仅中文（`zh_CN`）用
-`import.meta.glob('/vendor/codeMirror/langs/zh-CN.js')` 尝试取词条，其它语言回退空对象
-（CodeMirror 英文默认文案）。**迁移盘点时核实**：`import.meta.glob` 是 Vite 的构建期宏，
-绝对路径相对**宿主项目根**、`public/` 资产不参与匹配 —— admin 的语言文件在
-`apps/admin/public/vendor/codeMirror/langs/zh-CN.js`，默认实现实际命中 0 个模块，迁移前后都
-显示英文。宿主要中文词条时用 `phrasesLoader` prop 提供加载器（参数是当前语言码，例如自己
-fetch public 文件），不要指望默认实现能读到 public。
+**CodeMirror 的语言词条契约**：`phrasesLoader` prop 未传时，组件在调用点回落到内置
+`defaultPhrasesLoader`（`resolvePhrasesLoader()` 的 `props.phrasesLoader ?? defaultPhrasesLoader`）
+—— 默认实现仅中文（`zh_CN`）用 `import.meta.glob('/vendor/codeMirror/langs/zh-CN.js')` 尝试取词条，
+其它语言返回 `undefined`，组件以 `{}` 兜底（CodeMirror 英文默认文案）。**注意**：`import.meta.glob`
+是 Vite 的构建期宏，绝对路径相对**宿主项目根**、`public/` 资产不参与匹配 —— admin 的语言文件在
+`apps/admin/public/vendor/codeMirror/langs/zh-CN.js`，内置实现实际命中 0 个模块，迁移前后都显示英文。
+宿主要中文词条时用 `phrasesLoader` prop 提供加载器（参数是当前语言码，例如自己 fetch public 文件），
+不要指望内置实现能读到 public。
+
+**已知边界（默认 phrasesLoader 无单测兜底）**：函数型 prop 不能交给 `withDefaults`（Vue 对
+`type === Function` 的 prop 不调用默认工厂，会把工厂本身当成 prop 值），因此默认实现由调用点
+`??` 回落。本包没有包级 test runner（见 architecture-todo 的「四包包级 test runner 已决定暂不补」），
+这条默认路径没有单测；回归时按「默认参数下 `phrases` 解析为对象（或 `{}`），不能是函数」在
+admin 页面冒烟 / 运行时断言验证。
 
 **Cropper 的消费者编译契约**：组件模板用的是 cropperjs 2 的**原生自定义元素**
 （`<cropper-canvas>` / `<cropper-image>` / `<cropper-selection>` …）。Vue 模板编译器必须把它们

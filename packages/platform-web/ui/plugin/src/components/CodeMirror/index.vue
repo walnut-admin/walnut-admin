@@ -19,14 +19,18 @@ defineOptions({
   name: 'WCompVendorCodeMirror',
 })
 
+// 函数型 prop 不能走 `withDefaults`：Vue 的 `resolvePropValue` 对 `type === Function`
+// 的 prop **不调用**默认工厂，会把 `() => defaultPhrasesLoader` 本身当成 prop 值。
+// 默认实现改为调用点显式回落（`props.phrasesLoader ?? defaultPhrasesLoader`）。
 const props = withDefaults(defineProps<ICompVendorCodeMirrorProps>(), {
   placeholder: 'Code goes here...',
   height: '300px',
   autofocus: false,
-  phrasesLoader: () => defaultPhrasesLoader,
 })
 
 const emits = defineEmits<{ blur: [e: ViewUpdate]; focus: [e: ViewUpdate] }>()
+
+const resolvePhrasesLoader = () => props.phrasesLoader ?? defaultPhrasesLoader
 
 const value = defineModel<string>('value')
 
@@ -53,7 +57,7 @@ const phrases = ref()
 watch(
   () => locale.value,
   async (v) => {
-    phrases.value = (await props.phrasesLoader(v)) ?? {}
+    phrases.value = (await resolvePhrasesLoader()(v)) ?? {}
   },
   {
     immediate: true,
