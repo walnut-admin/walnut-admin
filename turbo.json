@@ -42,6 +42,13 @@
           "deny": ["kind-app"]
         }
       },
+      // 工具链包只能依赖工具链包（2026-12-02 · C3 起 allow）。
+      // 工具链是「给仓库自己用、不随业务发布」的叶子：依赖业务包会让工具链反过来被业务语义绑住。
+      "kind-tooling": {
+        "dependencies": {
+          "allow": ["kind-tooling"]
+        }
+      },
       // 平台无关包只能依赖平台无关包（2026-12-02 · C2 起由 deny 升为 allow）。
       // allow 是**传递闭包**语义：新增包若漏了 platform tag，会作为传递依赖直接判红。
       "platform-any": {
@@ -78,6 +85,9 @@
       // 反向断言（每个 key 必须有包声明它）由 `pnpm walnut lint:turbo-cache` 守。
       "kind-generated": {
         "dependencies": {
+          // devDeps 里的 tsconfig / eslint-config 是工具链包，不能只许自身。
+          "allow": ["kind-generated", "kind-tooling"],
+          // deny 与 allow 重叠，C5 统一删冗余。
           "deny": ["kind-app", "platform-node"]
         }
       }
