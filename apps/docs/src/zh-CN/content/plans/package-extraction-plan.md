@@ -94,7 +94,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 **条目**（迁移手法按条目不统一，见下；共同点是「值上收 contract、server 不留第二份字面量」）：
 
 1. **C1 加密信封类型**：server `apps/server/libs/rsa/src/rsa.service.ts` 与 admin `apps/admin/src/utils/http/interceptors/request/crypto.ts` 各有一个同名 `CipherEnvelope`（请求信封，字段一致）—— 上收进 contract 既有的 `crypto-wire` 模块（已承载 AES-GCM 长度常量与 `AppKeyTypeConst`），两侧改 import 该类型。**响应信封是另一回事**：`response/crypto.ts` 没有 envelope 声明（server 组装 `{ cipher, key }`、admin 直接解构），需在 contract 新命名一个 interface（与请求信封分开命名，批内定稿），admin 解析处改注解。
-2. **C2 UUID 判据**：`apps/server/libs/pipes/src/base/uuid.pipe.ts` 等处的正则副本与 admin `apps/admin/src/utils/table/list-filters.ts` 的私有 `UUID_RE` 同形不同源。contract 新增 UUID 判据模块（命名批内定），导出 pattern 常量 + 守卫函数；判据函数是 pipe 内部直接调用，**server 没有公开壳可留**，各处改 import 即可。
+2. **C2 UUID 判据**：`apps/server/libs/pipes/src/base/uuid.pipe.ts` 等处的正则副本与 admin 侧 list-filters（原文件 apps/admin/src/utils/table/list-filters.ts，已于 S3 上收 `@walnut/utils`）的私有 `UUID_RE` 同形不同源。contract 新增 UUID 判据模块（命名批内定），导出 pattern 常量 + 守卫函数；判据函数是 pipe 内部直接调用，**server 没有公开壳可留**，各处改 import 即可。
 3. **C4 批量 id 分隔符**：server `apps/server/libs/const/src/app/config.ts` 的 `idSeparator` 与 admin `apps/admin/src/components/UI/Table/src/hooks/useTableAPI.ts` 的 `join(',')` 是同一条 wire 约定。分隔符上收 contract 常量；这条是**常量转发**，server 的 config 改 re-export 壳。C2 / C4 这类**值判据**会让 migration 里的字面量保留一份（设备 id 的 C3 同理，见 §6 风险 4）。
 
 **关键步骤**：
@@ -135,11 +135,11 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 
 **条目**（D5 的纯度优先判据，去向是 platform-any **不是** client）：
 
-| 函数                | 现状位置                                          | 纯度判据                                                                             |
-| ------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `withErrorBoundary` | `apps/admin/src/utils/error/withErrorBoundary.ts` | 纯 Promise 错误边界，零平台专有 API；注释里的 naive-ui 是使用场景说明、不是依赖      |
-| `list-filters`      | `apps/admin/src/utils/table/list-filters.ts`      | 只 import `@walnut/contract` 的类型，零 DOM                                          |
-| `generateNonce`     | `apps/admin/src/utils/security/nonce.ts`          | 只用 `globalThis.crypto.getRandomValues`（浏览器与 Node 均原生），不引 `node:crypto` |
+| 函数                | 现状位置                                                                        | 纯度判据                                                                             |
+| ------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `withErrorBoundary` | apps/admin/src/utils/error/withErrorBoundary.ts（已于 S3 上收 `@walnut/utils`） | 纯 Promise 错误边界，零平台专有 API；注释里的 naive-ui 是使用场景说明、不是依赖      |
+| `list-filters`      | apps/admin/src/utils/table/list-filters.ts（已于 S3 上收 `@walnut/utils`）      | 只 import `@walnut/contract` 的类型，零 DOM                                          |
+| `generateNonce`     | apps/admin/src/utils/security/nonce.ts（已于 S3 上收 `@walnut/utils`）          | 只用 `globalThis.crypto.getRandomValues`（浏览器与 Node 均原生），不引 `node:crypto` |
 
 **关键步骤**：
 
@@ -165,7 +165,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 
 **条目**：
 
-1. `apps/admin/src/utils/persistent/Cookie.ts` 只是一层转发 shim：删文件，消费方直连 `@walnut/client/browser/cookie`。
+1. apps/admin/src/utils/persistent/Cookie.ts 只是一层转发 shim（已于 S5 删除）：消费方直连 `@walnut/client/browser/cookie`。
 2. `apps/admin/src/hooks/app/useAppTextSelection.ts` **保留**（用户定性：全局选区监听工具函数，当前 `apps/admin/src/layout/default/index.vue` 的 `:54` 在用、待接入更多场景；2026-12-01 调研曾按 console.log 实现误判为调试残留，不删）。
 3. `~/*` 别名：`apps/admin/tsconfig.json` 声明了 `~/*` → `./types/*`，但 Vite 未定义、全仓 0 使用 → 移除声明（可选，随批做；留着会让下一个人以为它可用）。
 4. `const` 再导出 shim 直连评估：`apps/admin/src/const/menu.ts` / `apps/admin/src/const/app.ts` 里把 contract 常量重新导出为 `AppConst*` 命名。**判据不是「删 shim」而是「这层命名是否承担了仓内词汇」**——它给 admin 提供稳定的本地词汇，删掉会把 contract 的模块名散进视图。结论倾向保留，但在文件头注明「真源在 contract、这里只是别名」；确需直连的只做单独一两个点，不整批改。
