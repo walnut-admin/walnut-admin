@@ -386,6 +386,12 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: 'turbo.json 里漏一个产物目录、少挂一条依赖边、tags 写错一个字符，症状全是**静默的** —— `FULL TURBO` + exit 0，但门禁回放了旧结论，或那个包**根本没被 boundaries 检查**。2026-09-23 实测到前者（`pnpm build:stage` 报成功却一个文件都没产出）。',
   },
   {
+    id: 'ui-layers',
+    label: 'UI 目录组的层内禁止面（@/ 别名 / vue-i18n / 模板 $t / 深路径）',
+    argv: ['lint:ui-layers'],
+    why: '包边界挡不住 `@/` 别名、`vue-i18n` import、模板 `$t(` 与 `@walnut/ui/src/...` 深路径 —— 它们在 Vite 的兜底解析或类型增强下**构建期不报错**，换一个消费方才炸；其中 vue-i18n 一旦进包还会让分层探针整体失效。扫描面是 UI 组各子包的 `src/`，新增子包自动纳入。',
+  },
+  {
     id: 'lockfile',
     label: 'catalog 与锁文件锁步（catalog ↔ pnpm-lock）',
     argv: ['lint:lockfile'],

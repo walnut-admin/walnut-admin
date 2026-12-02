@@ -193,6 +193,7 @@ describe('pREPUSH_GATES —— 表本身', () => {
       'contract-i18n',
       'dts',
       'turbo-cache',
+      'ui-layers',
       'lockfile',
       'nginx-headers',
       'post-verify',
