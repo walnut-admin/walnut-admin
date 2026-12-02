@@ -19,8 +19,7 @@ function pathResolve(dir: string) {
  * 迁入 `@walnut/ui` 的组件：admin 的目录 glob 看不到包内组件，这里按名字面量映射。
  * 映射指向包内组件入口（带 `/index` 后缀，exports 的 `./*` 通配不补它）。
  *
- * 表里一次列全**已迁入与规划中**的组件名是刻意为之：查找顺序是「先 admin glob、未命中再查本表」，
- * 所以迁移前这些条目是**休眠的**（admin 源码里的同名组件先命中），组件迁出后自动切换到包来源。
+ * 查找顺序是「先 admin glob、未命中再查本表」—— 同名的本地组件始终优先。
  * 新增组件仍要在这里登记一行（与 componentMap / components.d.ts 是同一批三处同步）。
  */
 const UI_PACKAGE_COMPONENTS: Record<string, string> = {
@@ -57,6 +56,7 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   TimePicker: '@walnut/ui/components/TimePicker/index',
   Title: '@walnut/ui/components/Title/index',
   Transition: '@walnut/ui-motion/components/Transition/index',
+  TransitionSelect: '@walnut/ui-composite/components/TransitionSelect/index',
   TreeSelect: '@walnut/ui-composite/components/TreeSelect/index',
   VerifyCode: '@walnut/ui-composite/components/VerifyCode/index',
 }
@@ -84,7 +84,7 @@ function WalnutAdminComponentResolver(): ComponentResolver {
           return componentMap[componentName]
         }
 
-        // admin glob 未命中 ⇒ 组件可能已迁入 @walnut/ui（休眠映射见本文件顶部）
+        // admin glob 未命中 ⇒ 组件已迁入 @walnut/ui（映射见本文件顶部）
         return UI_PACKAGE_COMPONENTS[componentName]
       }
     },
