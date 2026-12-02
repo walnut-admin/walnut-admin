@@ -233,7 +233,7 @@ export default vueConfig()
 
 ### 2.4 DynamicTags（A 类）
 
-- 现路径：`apps/admin/src/components/UI/DynamicTags/`（21 行）
+- 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/DynamicTags/`（21 行）
 - import：types.ts ← `naive-ui`（类型）；index.vue ← `./types`（类型）+ `naive-ui`（NDynamicTags，运行时）
 - 消费面：模板标签 2（demo）；componentMap 1 条；schema `Base:DynamicTags` 非 demo 0 处（仅 demo/form/baseForm）
 - 迁移动作：整目录平移；import 零改写
@@ -241,7 +241,7 @@ export default vueConfig()
 
 ### 2.5 TimePicker（A 类）
 
-- 现路径：`apps/admin/src/components/UI/TimePicker/`（21 行）
+- 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/TimePicker/`（21 行）
 - import：types.ts ← `naive-ui`（类型）；index.vue ← `./types`（类型）+ `naive-ui`（NTimePicker，运行时）
 - 消费面：模板标签 0；componentMap 1 条；schema `Base:TimePicker` 非 demo 0 处（仅 demo）
 - 迁移动作：整目录平移；import 零改写
