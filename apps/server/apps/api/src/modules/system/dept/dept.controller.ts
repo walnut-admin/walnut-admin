@@ -24,6 +24,7 @@ import {
   SysDeptService,
 } from '@walnut-server/system'
 import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { isUuid } from '@walnut/contract/id'
 import { plainToInstance } from 'class-transformer'
 
 const {
@@ -42,8 +43,7 @@ const {
 })
 
 // children 的 parentId 是可选 query（缺省 = 根层）：与路由参数的必填 pipe 不同，
-// 这里做「给了就必须是 uuid」的语法级校验，非法值回 40002
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// 这里做「给了就必须是 uuid」的语法级校验（真源 `@walnut/contract/id`），非法值回 40002
 
 /**
  * 部门 controller —— 标准 CRUD + 三个只读树端点：
@@ -85,7 +85,7 @@ export class SysDeptController {
     isArray: true,
   })
   async children(@Query('parentId') parentId?: string) {
-    if (parentId !== undefined && parentId !== '' && !UUID_REGEX.test(parentId)) {
+    if (parentId !== undefined && parentId !== '' && !isUuid(parentId)) {
       throw new WalnutAdminExceptionInvalidID()
     }
 

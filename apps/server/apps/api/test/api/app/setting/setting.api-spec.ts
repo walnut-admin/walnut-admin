@@ -3,6 +3,7 @@ import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { AppSettingRepositoryService } from '@walnut-server/app-domain'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -18,8 +19,6 @@ import { createApiApp } from '../../helpers/create-api-app'
  * settingKey，不动 seed 行；afterEach/afterAll 删行后手动再 extract 一次，把缓存还原到
  * 「不含本轮测试行」的现场。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface SettingRow {
   id: string
@@ -136,7 +135,7 @@ describe('B 段：app/setting public/private + CRUD + cache/refresh（真实 HTT
     const createRes = await api.root('POST', api.apiPath('/app/setting'), settingPayload('c1'))
     expectOk(createRes, 'setting create')
     const created = bodyOf<SettingRow>(createRes).data
-    expect(created.id).toMatch(UUID_RE)
+    expect(created.id).toMatch(UUID_PATTERN)
     expect(created.settingKey).toBe(`${keyPrefix}.c1`)
 
     const readRes = await api.root('GET', api.apiPath(`/app/setting/${created.id}`))

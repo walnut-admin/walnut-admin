@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -19,8 +20,6 @@ import { createApiApp } from '../../helpers/create-api-app'
  * 拦截器落库是 `void insertToLogOperate(...)` 的 fire-and-forget —— 断言一律带轮询。
  * 装饰器入参无 operateType（CRUD update 只传 title/action）→ operation 列空（钉现状）。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface LogOperateRow {
   id: string
@@ -135,7 +134,7 @@ describe('D 段：system/log/operate list/read/snapshot/device（真实写操作
     expectOk(updateRes, 'dict type update (log producer)')
 
     const updateRow = await waitForOperateLogRow(`${marker}-updated`)
-    expect(updateRow.id).toMatch(UUID_RE)
+    expect(updateRow.id).toMatch(UUID_PATTERN)
     expect(updateRow.title).toBe('字典类型')
     expect(updateRow.actionType).toBe('UPDATE')
     expect(updateRow.operation).toBeNull()

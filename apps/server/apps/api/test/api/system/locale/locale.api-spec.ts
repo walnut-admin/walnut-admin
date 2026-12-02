@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -21,8 +22,6 @@ import { createApiApp } from '../../helpers/create-api-app'
  * message 缓存（extractLocaleMessagesIntoCacheForCronJob），因此「缓存过期态 vs 新鲜态」
  * 的对拍用 PG 直插行（绕过 refresh）做：cache=1 命中旧缓存，cache=0 回源见新行。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface LocaleRow {
   id: string
@@ -147,7 +146,7 @@ describe('A 段试点：system/locale 非标 CRUD + message 缓存开关（真�
     const rows = bodyOf<LocaleRow[]>(res).data
     expect(rows).toHaveLength(2)
     for (const row of rows) {
-      expect(row.id).toMatch(UUID_RE)
+      expect(row.id).toMatch(UUID_PATTERN)
       expect(row.key).toBe(keyOf('k1'))
     }
   })

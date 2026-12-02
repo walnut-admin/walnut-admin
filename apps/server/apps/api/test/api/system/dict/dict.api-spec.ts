@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { WalnutModelName } from '@walnut-server/db'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -22,8 +23,6 @@ import { createApiApp } from '../../helpers/create-api-app'
  * （dictData.service.delete → localeSharedService.deleteByKey）—— 本轮 label 用唯一
  * seed 前缀，不命中任何 locale 行，级联腿空转。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface DictTypeRow {
   id: string
@@ -196,7 +195,7 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
 
   it('dictType create → uuid 主键；read 回读一致', async () => {
     const created = await createDictType('R1')
-    expect(created.id).toMatch(UUID_RE)
+    expect(created.id).toMatch(UUID_PATTERN)
 
     const readRes = await api.root('GET', api.apiPath(`/system/dict/type/${created.id}`))
     expectOk(readRes, 'dict type read')

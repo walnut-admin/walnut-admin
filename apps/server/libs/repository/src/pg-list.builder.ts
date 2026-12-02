@@ -11,6 +11,7 @@ import {
   escapeLikePattern,
   isPgListOpAllowed,
   isPgSortableColumnKind,
+  isPgUuidString,
   isWalnutPgFilterOp,
   normalizeSortOrder,
   resolvePgFilterCondition,
@@ -440,9 +441,7 @@ export async function executePgListQuery<T extends ObjectLiteral>(
 /** 兼容路径专用：旧的 typeof 推断（仅当调用方没给列类型解析器时使用；SQL 层仍会重裁决） */
 function legacyConditionFromValue(value: unknown): Omit<IWalnutPgListCondition, 'raw'> | undefined {
   if (typeof value === 'string') {
-    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
-      ? { op: 'eq', value }
-      : { op: 'ilike', value }
+    return isPgUuidString(value) ? { op: 'eq', value } : { op: 'ilike', value }
   }
 
   if (typeof value === 'boolean' || typeof value === 'number') {

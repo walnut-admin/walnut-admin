@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { AppTechCacheDeviceService } from '@walnut-server/cache'
 import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptions/base/406'
 import { SysDeviceService } from '@walnut-server/system'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import supertest from 'supertest'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -34,8 +35,6 @@ import { WALNUT_TEST_USER_AGENT } from '../../helpers/sign-handshake'
  *   表内行即绑定历史），按 lastActiveAt 降序；
  * - Throttle 是 4 次/60s（tracker=realIp），本文件 initial 总调用数压在限额内。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface DeviceRow {
   id: string
@@ -149,7 +148,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
       [secondDeviceId],
     )
     extraDeviceRowId = rows[0]?.id ?? ''
-    expect(extraDeviceRowId).toMatch(UUID_RE)
+    expect(extraDeviceRowId).toMatch(UUID_PATTERN)
 
     // bootstrap 建的第一台设备：read（:id 是行 uuid，不是业务键）回嵌套 sr/vp
     const readRes = await api.root('GET', api.apiPath(`/system/device/${bootstrapDeviceRowId}`))

@@ -10,6 +10,7 @@ import {
   randomBytes,
 } from 'node:crypto'
 
+import type { CipherResponseEnvelope } from '@walnut/contract/crypto-wire'
 import { objectToPaths } from '@walnut-server/utils/general'
 
 /**
@@ -129,10 +130,9 @@ export function computeDualFactorSign(raw: string, derivedKey: Buffer): string {
  * envelope = base64(JSON{ cipher: base64, key: base64 })，key = RSA-OAEP-SHA256(aesKey|iv|tag)
  */
 export function decryptAesKeyEnvelope(privateKeyPem: string, envelopeBase64: string): string {
-  const payload = JSON.parse(Buffer.from(envelopeBase64, 'base64').toString('utf8')) as {
-    cipher: string
-    key: string
-  }
+  const payload = JSON.parse(
+    Buffer.from(envelopeBase64, 'base64').toString('utf8'),
+  ) as CipherResponseEnvelope
 
   const keyBlob = privateDecrypt(
     {

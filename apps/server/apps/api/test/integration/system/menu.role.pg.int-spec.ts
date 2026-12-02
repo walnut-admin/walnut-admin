@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common'
 import type { IWalnutAdminMenuMeta } from '@walnut/contract/menu'
 import type { DataSource } from 'typeorm'
+import { UUID_PATTERN } from '@walnut/contract/id'
 
 import { randomUUID } from 'node:crypto'
 
@@ -115,7 +116,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
         } as IWalnutAdminMenuMeta,
       })
 
-      expect(created.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+      expect(created.id).toMatch(UUID_PATTERN)
       // pid 可空（根节点），显式 null 原样落库
       expect(created.pid).toBeNull()
       // 给 出的字段落拍平列
@@ -327,7 +328,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
         }),
       )
 
-      expect(created.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+      expect(created.id).toMatch(UUID_PATTERN)
       expect([...created.menus].sort()).toEqual([menuA.id, menuB.id].sort())
 
       const junction = await pgDataSource.query<Array<{ c: number }>>(

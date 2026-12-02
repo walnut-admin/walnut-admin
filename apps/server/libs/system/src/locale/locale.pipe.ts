@@ -1,16 +1,16 @@
 import { ArgumentMetadata, Injectable, PipeTransform } from '@nestjs/common'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
+import { isUuid } from '@walnut/contract/id'
 import { Recordable } from 'easy-fns-ts'
 
 // B2 迁移：langId 从 ObjectId 十六进制串改为 uuid（phase2 4.5），过滤口径同步换 ——
-// 语法级校验（8-4-4-4-12 hex），与 WalnutAdminPipeUuid / pg-list.builder 同一正则
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// 判据真源在 `@walnut/contract/id`（与 WalnutAdminPipeUuid / pg-column-op 同一份），本文件不写字面量。
 
 @Injectable()
 export class LocalePayloadTransformPipe implements PipeTransform<any, any> {
   transform(value: Recordable, _metadata: ArgumentMetadata) {
     const payload = Object.keys(value)
-      .filter((i) => UUID_REGEX.test(i))
+      .filter((i) => isUuid(i))
       .map((item) => ({
         langId: item,
         key: value.key as string,

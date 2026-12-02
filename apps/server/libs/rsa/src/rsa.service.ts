@@ -9,6 +9,7 @@ import {
   randomBytes,
 } from 'node:crypto'
 
+import type { CipherEnvelope, CipherResponseEnvelope } from '@walnut/contract/crypto-wire'
 import { Inject, Injectable } from '@nestjs/common'
 import { AppTechCacheRsaService } from '@walnut-server/cache'
 import {
@@ -78,7 +79,7 @@ export class SecurityRsaService {
       keyBlob,
     )
 
-    const payload = {
+    const payload: CipherResponseEnvelope = {
       cipher: ct.toString('base64'),
       key: encKey.toString('base64'),
     }
@@ -97,14 +98,6 @@ export class SecurityRsaService {
    * JSON.parse / Buffer 解码的异常会冒成 50000，客户端拿不到「清公钥重试」的自愈信号。
    */
   async decryptRequestValueWIthServerRsaPrivKey(value: string) {
-    interface CipherEnvelope {
-      enc: 'AES_256_GCM'
-      key: string
-      iv: string
-      ct: string
-      tag: string
-    }
-
     try {
       if (typeof value !== 'string' || value.length === 0) {
         throw new WalnutAdminExceptionRsaDecryptFailed()

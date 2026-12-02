@@ -4,6 +4,7 @@ import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { WalnutAdminConstDataScope } from '@walnut-server/const/app/dataScope'
 import { SysRoleRepoService } from '@walnut-server/system'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -19,8 +20,6 @@ import { createApiApp } from '../../helpers/create-api-app'
  * root 守卫判据（B5 迁移口径）：PG 侧根角色按 role_name 全库唯一判定（'root' 行），
  * create/update 双层拦；本 spec 的 fixture root 角色行正好当「真实根角色」靶子。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface RoleRow {
   id: string
@@ -201,7 +200,7 @@ describe('C 段：system/role CRUD 四件 + menus junction + root 守卫（真�
 
   it('create 缺省 menus → 空数组 + junction 无行；read 回 usersCount=0', async () => {
     const created = await createRole('R1')
-    expect(created.id).toMatch(UUID_RE)
+    expect(created.id).toMatch(UUID_PATTERN)
     expect(created.menus).toEqual([])
 
     const readRes = await api.root('GET', api.apiPath(`/system/role/${created.id}`))

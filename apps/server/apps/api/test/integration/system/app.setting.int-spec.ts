@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm'
 import { randomUUID } from 'node:crypto'
 
 import { AppSettingRepositoryService, AppSettingService } from '@walnut-server/app-domain'
+import { UUID_PATTERN } from '@walnut/contract/id'
 
 import { AppTechCacheService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
@@ -56,7 +57,7 @@ describe('B4 app_setting (on real PG)', () => {
     const payload = uniquePayload()
 
     const created = await settingService.create(payload)
-    expect(created.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+    expect(created.id).toMatch(UUID_PATTERN)
     expect(created.settingKey).toBe(payload.settingKey)
     expect(created.createdAt).toBeInstanceOf(Date)
 

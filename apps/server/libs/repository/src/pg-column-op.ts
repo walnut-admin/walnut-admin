@@ -1,5 +1,6 @@
 import type { EntityMetadata } from 'typeorm'
 import { Logger } from '@nestjs/common'
+import { isUuid } from '@walnut/contract/id'
 import isNil from 'lodash/isNil.js'
 
 /**
@@ -119,10 +120,10 @@ export function escapeLikePattern(value: string): string {
   return String(value).replace(ILIKE_ESCAPE_REGEX, (c) => `\\${c}`)
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
+// uuid 判据真源在 `@walnut/contract/id`（C2 / S1）：这里只保留 repository 的语义命名
+// （「这个字符串能不能按 PG uuid 列解释」），不再维护第二份正则。
 export function isPgUuidString(value: unknown): value is string {
-  return typeof value === 'string' && UUID_RE.test(value)
+  return isUuid(value)
 }
 
 const NUMERIC_RE = /^-?\d+(?:\.\d+)?$/
