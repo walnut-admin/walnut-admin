@@ -17,8 +17,11 @@
     "clean:all": "rimraf dist node_modules"
   },
   "dependencies": {
+    "@iconify/vue": "catalog:",
+    "@vueuse/core": "catalog:",
     "@walnut/client": "workspace:*",
     "@walnut/hoc": "workspace:*",
+    "@walnut/types": "workspace:*",
     "easy-fns-ts": "catalog:"
   },
   "devDependencies": {

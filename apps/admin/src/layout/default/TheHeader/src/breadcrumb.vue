@@ -10,7 +10,7 @@ import { computed } from 'vue'
 import { getTheme } from '@/App/src/naive/src/theme'
 
 // TODO 111
-import WIcon from '@/components/UI/Icon'
+import WIcon from '@walnut/ui/components/Icon/index'
 
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { isDark } from '@/hooks/app/useAppDark'

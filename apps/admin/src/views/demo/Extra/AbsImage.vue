@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { WCompExtraAbsImageInst } from '@/components/Extra/AbsImage'
+import type { WCompExtraAbsImageInst } from '@walnut/ui/components/AbsImage/index'
 import {
   downloadByBase64,
   downloadByBlob,

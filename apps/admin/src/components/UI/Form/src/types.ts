@@ -3,6 +3,8 @@ import type { DeepKeyOf } from '@walnut/client/types/vue-object-key'
 import type { IDeepMaybeRef } from '@walnut/client/types/vue-ref'
 import type { ShortEmits } from '@walnut/types/object-key'
 import type { Fn, IActionType } from '@walnut/types/universal'
+// ui types
+import type { ICompUIButtonProps } from '@walnut/ui/components/Button/index'
 import type { ICompUICheckboxProps } from '@walnut/ui/components/Checkbox/index'
 import type { ICompUIDatePickerProps } from '@walnut/ui/components/DatePicker/index'
 import type { ICompUIDynamicTagsProps } from '@walnut/ui/components/DynamicTags/index'
@@ -26,17 +28,15 @@ import type {
 } from 'naive-ui'
 import type { LabelAlign, LabelPlacement } from 'naive-ui/es/form/src/interface'
 import type { ComputedRef, CSSProperties, Ref, VNode } from 'vue'
-// ui types
-import type { ICompUIButtonProps } from '../../Button'
 import type { ICompUIButtonConfirmProps } from '../../ButtonConfirm'
 import type { ICompUIButtonGroupProps } from '../../ButtonGroup'
 
 import type { ICompUIButtonRetryProps } from '../../ButtonRetry'
 
-import type { ICompUIColorPickerProps } from '../../ColorPicker'
+import type { ICompUIColorPickerProps } from '@walnut/ui/components/ColorPicker/index'
+import type { ICompUIInputProps } from '@walnut/ui/components/Input/index'
 import type { ICompUIDescriptionProps, ICompUIDescriptionsItem } from '../../Descriptions'
 import type { ICompUIDrawerProps } from '../../Drawer'
-import type { ICompUIInputProps } from '../../Input'
 import type { ICompUIModalProps } from '../../Modal'
 import type { ICompUITreeProps } from '../../Tree'
 // extend

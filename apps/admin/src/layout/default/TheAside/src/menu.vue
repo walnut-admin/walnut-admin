@@ -2,11 +2,11 @@
 import type { SystemMenu } from '@walnut/api-types'
 import type { MenuOption } from 'naive-ui'
 import type { ValueOfAppConstMenuTernal, ValueOfAppConstMenuType } from '@/const/menu'
+// TODO 111
+import WIcon from '@walnut/ui/components/Icon/index'
 import { findPath, formatTree } from 'easy-fns-ts'
 import { omit } from 'lodash-es'
 import { computed, nextTick, ref, toRaw, watch } from 'vue'
-// TODO 111
-import WIcon from '@/components/UI/Icon'
 import { AppConstMenuTernal, AppConstMenuType } from '@/const/menu'
 import { useAppMessage } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'

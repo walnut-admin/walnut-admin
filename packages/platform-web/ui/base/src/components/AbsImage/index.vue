@@ -2,6 +2,7 @@
 import type { UploadFileInfo } from 'naive-ui'
 import { useObjectUrl } from '@vueuse/core'
 import { blobToBase64 } from '@walnut/client/browser/file/base64'
+import { NUpload } from 'naive-ui'
 import { shallowRef } from 'vue'
 
 defineOptions({
@@ -27,12 +28,12 @@ defineExpose({
 </script>
 
 <template>
-  <n-upload
+  <NUpload
     :default-upload="false"
     :show-file-list="false"
     accept=".jpg, .jpeg, .png"
     @change="onUploadChange"
   >
     <slot />
-  </n-upload>
+  </NUpload>
 </template>

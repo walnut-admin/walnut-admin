@@ -1,7 +1,7 @@
 export { default } from './index.vue'
 
 export interface WCompExtraAbsImageInst {
-  onGetBlobURL: () => Promise<string>
+  onGetBlobURL: () => string | undefined
   onGetBase64: () => Promise<string>
-  onGetBlob: () => Blob
+  onGetBlob: () => Blob | undefined
 }

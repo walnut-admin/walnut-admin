@@ -24,15 +24,23 @@ function pathResolve(dir: string) {
  * 后续每个迁移提交不需要再动本文件。
  */
 const UI_PACKAGE_COMPONENTS: Record<string, string> = {
+  AbsImage: '@walnut/ui/components/AbsImage/index',
+  Arrow: '@walnut/ui/components/Arrow/index',
+  Button: '@walnut/ui/components/Button/index',
   Checkbox: '@walnut/ui/components/Checkbox/index',
+  ColorPicker: '@walnut/ui/components/ColorPicker/index',
   DatePicker: '@walnut/ui/components/DatePicker/index',
   DynamicTags: '@walnut/ui/components/DynamicTags/index',
   Dropdown: '@walnut/ui/components/Dropdown/index',
+  Icon: '@walnut/ui/components/Icon/index',
+  Input: '@walnut/ui/components/Input/index',
   InputNumber: '@walnut/ui/components/InputNumber/index',
+  Message: '@walnut/ui/components/Message/index',
   Radio: '@walnut/ui/components/Radio/index',
   Select: '@walnut/ui/components/Select/index',
   Switch: '@walnut/ui/components/Switch/index',
   TimePicker: '@walnut/ui/components/TimePicker/index',
+  Title: '@walnut/ui/components/Title/index',
   TreeSelect: '@walnut/ui/components/TreeSelect/index',
 }
 

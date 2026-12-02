@@ -1,5 +1,7 @@
 <script lang="ts" setup>
 import type { ICompExtraMessageProps } from './types'
+import { NTooltip } from 'naive-ui'
+import WIcon from '../Icon/index.vue'
 
 defineOptions({
   name: 'WCompExtraMessage',
@@ -12,7 +14,7 @@ withDefaults(defineProps<ICompExtraMessageProps>(), {
 
 <template>
   <span class="leading-0">
-    <n-tooltip v-bind="$attrs">
+    <NTooltip v-bind="$attrs">
       <template #default>
         <template v-if="typeof msg === 'string'">
           <div class="whitespace-pre-line">{{ msg }}</div>
@@ -28,6 +30,6 @@ withDefaults(defineProps<ICompExtraMessageProps>(), {
       <template #trigger>
         <WIcon :icon="icon" width="16" />
       </template>
-    </n-tooltip>
+    </NTooltip>
   </span>
 </template>

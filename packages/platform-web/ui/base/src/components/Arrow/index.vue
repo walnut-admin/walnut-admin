@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { ICompExtraArrowProps } from './types'
 import { computed } from 'vue'
+import WIcon from '../Icon/index.vue'
 
 defineOptions({
   name: 'WCompExtraArrow',

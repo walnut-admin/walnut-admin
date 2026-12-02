@@ -2,15 +2,14 @@
 import type { IconifyIconLoaderAbort } from '@iconify/vue'
 import type { ICompUIIconProps } from './types'
 import { Icon, iconLoaded, loadIcons } from '@iconify/vue'
+import { NSkeleton } from 'naive-ui'
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 
 defineOptions({
   name: 'WCompUIIcon',
 })
 
 const props = withDefaults(defineProps<ICompUIIconProps>(), { inline: true })
-const userStorePreference = useAppStoreUserPreference()
 
 // Variable to store function to cancel loading
 const loader = ref<IconifyIconLoaderAbort>()
@@ -18,16 +17,19 @@ const loader = ref<IconifyIconLoaderAbort>()
 // Icon status
 const loaded = ref<boolean>()
 
+/**
+ * 尺寸：`size`（px）优先，其次 `width` / `height`，最后 16。
+ *
+ * 原 admin 版把 px 除以 `user-preference.getFontSize` 再输出 rem —— 宿主把根字号设成
+ * 同一个数，渲染结果仍是等量 px。base 不再依赖宿主 store，直接输出 px，视觉等价。
+ */
 const getSize = computed(() => {
-  // use width first, then height, default 24
-  const raw = props.width ?? props.height ?? 24
+  const raw = props.size ?? props.width ?? props.height ?? 16
 
-  //  transform string to number
   const px =
-    typeof raw === 'number' ? raw : Number.parseFloat(String(raw).replace(/[^0-9.]/g, '')) || 24
+    typeof raw === 'number' ? raw : Number.parseFloat(String(raw).replace(/[^0-9.]/g, '')) || 16
 
-  // transform to rem（core logic: divide by current font size）
-  return `${px / userStorePreference.getFontSize}rem`
+  return `${px}px`
 })
 
 // Function to check if icon data is available

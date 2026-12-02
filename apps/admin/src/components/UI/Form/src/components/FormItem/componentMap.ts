@@ -56,17 +56,17 @@ type SchemaComponentKey = StripPrefix<keyof WForm.Schema.ComponentPropPool<unkno
 /** 一张注册表：key 必须落在 `SchemaComponentKey` 里，值必须能解析出 `Component` */
 type FormItemTable = Partial<Record<SchemaComponentKey, ModuleLoader>>
 
-/** 内建表单项（`Base:<key>`）—— 9 条已迁 `@walnut/ui`，其余仍在 admin 的 `src/components/UI/`（2026-12 批次 1） */
+/** 内建表单项（`Base:<key>`）—— 12 条已迁 `@walnut/ui`，其余仍在 admin 的 `src/components/UI/`（2026-12 P1） */
 const BUILT_IN_UI = {
-  Button: () => import('@/components/UI/Button'),
+  Button: () => import('@walnut/ui/components/Button/index'),
   ButtonConfirm: () => import('@/components/UI/ButtonConfirm'),
   ButtonGroup: () => import('@/components/UI/ButtonGroup'),
   ButtonRetry: () => import('@/components/UI/ButtonRetry'),
   Checkbox: () => import('@walnut/ui/components/Checkbox/index'),
-  ColorPicker: () => import('@/components/UI/ColorPicker'),
+  ColorPicker: () => import('@walnut/ui/components/ColorPicker/index'),
   DatePicker: () => import('@walnut/ui/components/DatePicker/index'),
   DynamicTags: () => import('@walnut/ui/components/DynamicTags/index'),
-  Input: () => import('@/components/UI/Input'),
+  Input: () => import('@walnut/ui/components/Input/index'),
   InputNumber: () => import('@walnut/ui/components/InputNumber/index'),
   Radio: () => import('@walnut/ui/components/Radio/index'),
   Select: () => import('@walnut/ui/components/Select/index'),

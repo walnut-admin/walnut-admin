@@ -4,7 +4,7 @@ import { computed } from 'vue'
 
 import { useDropdown } from '@walnut/ui/components/Dropdown/useDropdown'
 // TODO 111
-import WIcon from '@/components/UI/Icon'
+import WIcon from '@walnut/ui/components/Icon/index'
 
 defineOptions({
   name: 'DropdownDemo',

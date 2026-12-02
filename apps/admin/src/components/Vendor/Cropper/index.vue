@@ -1,6 +1,6 @@
 <script lang="ts" setup>
+import type { WCompExtraAbsImageInst } from '@walnut/ui/components/AbsImage/index'
 import type { ICompVendorCropperProps } from './types'
-import type { WCompExtraAbsImageInst } from '@/components/Extra/AbsImage'
 import { useDebounceFn } from '@vueuse/core'
 import { base64ToBlob } from '@walnut/client/browser/file/base64'
 import { downloadByUrl } from '@walnut/client/browser/file/download'
