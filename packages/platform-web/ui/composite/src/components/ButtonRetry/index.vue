@@ -1,32 +1,45 @@
 <script lang="ts" setup>
-import type { ICompUIButtonProps } from '@walnut/ui/components/Button/index'
-import type { ICompUIButtonRetryPresentationalProps } from './types'
-import WButton from '@walnut/ui/components/Button/index'
-import { useAttrs } from 'vue'
+import type { Fn } from '@walnut/types/universal'
+import type { ICompUIButtonRetryProps } from './types'
+import { useCountdownStorage } from '../../hooks/useCountdown'
+import WButtonRetryPresentational from './presentational.vue'
 
 defineOptions({
-  name: 'WCompUIButtonRetryPresentational',
+  name: 'WCompUIButtonRetry',
 })
 
-const { countdownText } = defineProps<ICompUIButtonRetryPresentationalProps>()
+const { retrySeconds = 60, retryKey } = defineProps<ICompUIButtonRetryProps>()
+const emits = defineEmits<{ click: [e: MouseEvent]; retryClick: [startCountDown: Fn] }>()
 
-const emits = defineEmits<{ click: [e: MouseEvent]; retryClick: [] }>()
+/**
+ * 倒计时包装（持久化 Map + i18n 文案）：实现随 `useCountdownStorage` 一起住在 composite，
+ * 展示契约交给 `presentational.vue`（只收 `countdownText`）。2026-12 B1 从 admin 的
+ * `UI/ButtonRetry` 整目录迁入 —— 包内不再有宿主包装层。
+ */
+const { retryText, resume } = useCountdownStorage({
+  persistKey: retryKey,
+  persistSeconds: retrySeconds,
+})
 
-const attrs = useAttrs() as ICompUIButtonProps
-
-function onButtonClick(e: MouseEvent) {
+function onClick(e: MouseEvent) {
   emits('click', e)
-  emits('retryClick')
 }
+
+function onRetryClick() {
+  emits('retryClick', () => resume())
+}
+
+defineExpose({
+  onStartCountdown: () => resume(),
+})
 </script>
 
 <template>
-  <WButton
-    :disabled="!!countdownText"
-    :debounce="0"
-    :text-prop="countdownText ?? attrs.textProp"
-    @click="onButtonClick"
+  <WButtonRetryPresentational
+    :countdown-text="retryText"
+    @click="onClick"
+    @retry-click="onRetryClick"
   >
     <slot />
-  </WButton>
+  </WButtonRetryPresentational>
 </template>

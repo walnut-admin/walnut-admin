@@ -29,6 +29,7 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   Button: '@walnut/ui/components/Button/index',
   ButtonConfirm: '@walnut/ui-composite/components/ButtonConfirm/index',
   ButtonGroup: '@walnut/ui-composite/components/ButtonGroup/index',
+  ButtonRetry: '@walnut/ui-composite/components/ButtonRetry/index',
   CapsLockTooltip: '@walnut/ui-composite/components/CapsLockTooltip/index',
   Card: '@walnut/ui-composite/components/Card/index',
   Checkbox: '@walnut/ui-composite/components/Checkbox/index',

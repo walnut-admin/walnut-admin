@@ -29,7 +29,7 @@
 | Dropdown         | 右键定位 + `useProps` + 命令式 hook                                       | naive-ui · `@walnut/client`                                       |
 | ButtonConfirm    | `n-popconfirm` + base Button；确认文案走 `useUiT()` 座位                  | naive-ui · `@walnut/ui`                                           |
 | ButtonGroup      | `n-button-group` + base Button 列表                                       | naive-ui · `@walnut/ui`                                           |
-| ButtonRetry      | 纯展示件：收 `countdownText`，有文案时禁用；倒计时由调用方驱动            | `@walnut/ui`                                                      |
+| ButtonRetry      | 倒计时包装（`retryKey` / 持久化恢复）+ 纯展示件（`presentational.vue`）  | `@walnut/ui` · `@walnut/types` · `@walnut/client`                |
 | IconButton       | base Button + base Icon；tooltip / confirm 两种叠加态                     | naive-ui · `@walnut/ui` · `@vueuse/core`                          |
 | Card             | `n-card` + base Arrow / composite IconButton 的 header 预设               | naive-ui · `@walnut/ui`                                           |
 | DemoCard         | demo 页卡片外壳：`WCard`(collapse) + `WTitle`                             | `@walnut/ui`                                                      |

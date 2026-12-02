@@ -31,7 +31,7 @@ import type {
 import type { LabelAlign, LabelPlacement } from 'naive-ui/es/form/src/interface'
 import type { ComputedRef, CSSProperties, Ref, VNode } from 'vue'
 
-import type { ICompUIButtonRetryProps } from '../../ButtonRetry'
+import type { ICompUIButtonRetryProps } from '@walnut/ui-composite/components/ButtonRetry/index'
 
 import type { ICompUIColorPickerProps } from '@walnut/ui/components/ColorPicker/index'
 import type { ICompUIInputProps } from '@walnut/ui/components/Input/index'

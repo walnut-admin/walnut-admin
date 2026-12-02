@@ -1,3 +1,3 @@
 export { default } from './index.vue'
 
-export type { ICompUIButtonRetryPresentationalProps } from './types'
+export type { ICompUIButtonRetryPresentationalProps, ICompUIButtonRetryProps } from './types'

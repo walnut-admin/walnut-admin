@@ -6,7 +6,7 @@ import { NInputOtp } from 'naive-ui'
 import { useFormItem } from 'naive-ui/es/_mixins'
 import { nextTick, ref, watch } from 'vue'
 import { useCountdownStorage } from '../../hooks/useCountdown'
-import WButtonRetry from '../ButtonRetry/index.vue'
+import WButtonRetry from '../ButtonRetry/presentational.vue'
 
 defineOptions({
   name: 'WCompExtraVerifyCode',
