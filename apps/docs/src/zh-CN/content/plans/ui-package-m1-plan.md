@@ -209,7 +209,7 @@ export default vueConfig()
 
 ### 2.1 DatePicker（A 类）
 
-- 现路径：`apps/admin/src/components/UI/DatePicker/`（20 行：index.ts 3 + index.vue 13 + types.ts 4）
+- 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/DatePicker/`（20 行：index.ts 3 + index.vue 13 + types.ts 4）
 - import：types.ts ← `naive-ui`（DatePickerProps，类型）；index.vue ← `./types`（类型）
 - 消费面：模板标签 1（demo）；componentMap 1 条（`DatePicker`）；schema `Base:DatePicker` 非 demo 3 处（system/deleted、system/log/auth、system/log/operate）
 - 迁移动作：整目录平移；import 零改写
@@ -217,7 +217,7 @@ export default vueConfig()
 
 ### 2.2 InputNumber（A 类）
 
-- 现路径：`apps/admin/src/components/UI/InputNumber/`（29 行）
+- 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/InputNumber/`（29 行）
 - import：types.ts ← `naive-ui`（类型）；index.vue ← `./types`（类型）
 - 消费面：模板标签 0；componentMap 1 条；schema `Base:InputNumber` 非 demo 15 处（DevSettings 五个面板、system/dict/detail、system/lang、system/menu、system/role）
 - 迁移动作：整目录平移；import 零改写
@@ -225,7 +225,7 @@ export default vueConfig()
 
 ### 2.3 Switch（A 类）
 
-- 现路径：`apps/admin/src/components/UI/Switch/`（31 行）
+- 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/Switch/`（31 行）
 - import：types.ts ← `naive-ui`（类型）；index.vue ← `./types`（类型）+ `naive-ui`（NSwitch，运行时具名导入）
 - 消费面：模板标签 0；componentMap 1 条；schema `Base:Switch` 非 demo 40 处（DevSettings 七个面板、me/tabs/preference 三页、system/menu）——**本批消费面最大的键**（2026-11 事故的主角）
 - 迁移动作：整目录平移；import 零改写
@@ -249,7 +249,7 @@ export default vueConfig()
 
 ### 2.6 Dropdown（A 类，唯一依赖 `@walnut/client`）
 
-- 现路径：`apps/admin/src/components/UI/Dropdown/`（94 行：index.ts 5 + index.vue 47 + types.ts 14 + useDropdown.ts 28）
+- 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/Dropdown/`（94 行：index.ts 5 + index.vue 47 + types.ts 14 + useDropdown.ts 28）
 - import 逐文件：
   - index.vue ← `./types`（类型）、`@walnut/client/hooks/core/useProps`（useProps，**运行时**）、`vue`（ref）
   - types.ts ← `@walnut/client/hooks/core/useProps`（IHooksUseProps，类型）、`naive-ui`（DropdownProps，类型）
@@ -261,7 +261,7 @@ export default vueConfig()
 
 ### 2.7 TreeSelect（A 类，唯一依赖 `easy-fns-ts` 的 A 类件）
 
-- 现路径：`apps/admin/src/components/UI/TreeSelect/`（129 行）
+- 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/TreeSelect/`（129 行）
 - import：types.ts ← `naive-ui`（类型）；index.vue ← `easy-fns-ts`（Recordable / StringOrNumber / TreeNodeItem 类型 + **findPath 运行时**）、`naive-ui`（TreeSelectInst 类型）、`./types`（类型）、`vue`（computed / nextTick / onMounted / ref / useTemplateRef / watch）
 - 消费面：模板标签 2（demo）；componentMap 1 条；schema `Base:TreeSelect` 非 demo 3 处（system/menu、system/user、system/role）
 - 迁移动作：整目录平移；import 零改写（easy-fns-ts 说明符不变）
@@ -269,7 +269,7 @@ export default vueConfig()
 
 ### 2.8 Select（C 类）
 
-- 现路径：`apps/admin/src/components/UI/Select/`（64 行）
+- 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/Select/`（64 行）
 - import：index.ts ← `./types`（类型）、`@walnut/hoc/WithValue`（WithValue，运行时；H1 已改写为包说明符，搬包时逐字保留，见 [HOC 包实施计划](./hoc-package-plan.md)）、`./index.vue`；index.vue ← `easy-fns-ts`（Recordable 类型）、`naive-ui`（SelectOption / SelectProps 类型 + **`naive-ui/es/_internal/select-menu/src/interface` 的 RenderOption 类型——深导入，§1.3①**）、`./types`（类型）、`vue`（useAttrs）
 - types.ts ← `naive-ui`（类型）+ `@walnut/hoc/WithValue`（WithValueProp 类型；H1 已改写，搬包时逐字保留）
 - 消费面：模板标签 10（TransitionSelect 1 + demo 9，**本批标签用量最大**）；componentMap 1 条；schema `Base:Select` 非 demo 18 处（DevSettings、me/tabs/preference、system/dict/detail、system/locale、system/menu、system/role）；显式 import：Dict/types.ts 类型 1 处
@@ -278,7 +278,7 @@ export default vueConfig()
 
 ### 2.9 Radio（C 类）
 
-- 现路径：`apps/admin/src/components/UI/Radio/`（46 行）
+- 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/Radio/`（46 行）
 - import：index.ts ← `./types`、`@walnut/hoc/WithValue`（H1 已改写，搬包时逐字保留）；index.vue ← `./types`；types.ts ← `naive-ui`（类型）+ `@walnut/hoc/WithValue`（H1 已改写）
 - 消费面：模板标签 3（demo 2 + system/menu 的 tsx 1，后者**已有显式 import**）；componentMap 1 条；schema `Base:Radio` 非 demo 2 处（system/menu、layout 顶栏切换角色弹窗）
 - 迁移动作：整目录平移；WithValue import 已是包说明符，零改写；useMenuFormSchema.tsx 的 `import WRadio from '@/components/UI/Radio'` 改 `@walnut/ui/components/Radio/index`（随本卡提交）
@@ -286,7 +286,7 @@ export default vueConfig()
 
 ### 2.10 Checkbox（C 类）
 
-- 现路径：`apps/admin/src/components/UI/Checkbox/`（36 行）
+- 原路径（已迁出至 `@walnut/ui`）：admin 的 `src/components/UI/Checkbox/`（36 行）
 - import：与 Radio 同构（index.ts / types.ts 各一处 `@walnut/hoc/WithValue`，H1 已改写）
 - 消费面：模板标签 0；componentMap 1 条；schema `Base:Checkbox` 非 demo 0 处（仅 demo）；显式 import：Dict/types.ts 类型 1 处
 - 迁移动作：整目录平移；WithValue import 已是包说明符，零改写
