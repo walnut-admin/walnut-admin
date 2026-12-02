@@ -189,20 +189,20 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 
 ### 各包职责
 
-| 包                          | 职责                                                                                                                                                        | 关键依赖                                        |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `@walnut/contract`          | 共享类型、DTO、枚举、API 契约                                                                                                                               | 零运行时依赖                                    |
-| `@walnut/utils`             | 纯函数（regex、queue、crypto）                                                                                                                              | contract + types                                |
-| `@walnut/types`             | 环境类型声明（universal / storage / deep-ref / object-key）                                                                                                 | 零依赖                                          |
-| `@walnut/client`            | 浏览器工具 + Vue composables（store 工厂 `createWalnutStore` 已于 2026-12 退役）             | Vue 3（peer）                                   |
-| `@walnut/http`              | HTTP 实例 / 适配器机制（策略在 admin）                                                                                                                      | axios + lru-cache + nanoid（零 workspace 依赖） |
-| `@walnut/eslint-config`     | ESLint 共享预设（base / vue / nest）                                                                                                                        | ESLint（peer）                                  |
-| `@walnut/commitlint-config` | commitlint 规则（scope-enum 等）                                                                                                                            | commitlint                                      |
-| `@walnut/tsconfig`          | 纯 JSON tsconfig 预设，无依赖、无源码                                                                                                                       | 无                                              |
-| `@walnut/vitest-config`     | 共享 Vitest 预设（发现规则 / 环境 / 覆盖率）                                                                                                                | vitest（peer）                                  |
-| `@walnut/vite-config`       | Vite 插件表 / 开发代理 / 环境变量 schema / 构建期读写工具                                                                                                   | vite、vue（peer）                               |
-| `@walnut/scripts`           | 仓库级脚本通用层：`lib/` 纯逻辑、`ci/` 门禁、`env/` 加解密，经 bin 被根 scripts 调用                                                                        | `@dotenvx/dotenvx`、`typescript`                |
-| `@walnut/release`           | 发版编排（`src/release/`），bin `walnut-release`                                                                                                            | `@walnut/scripts`、git-cliff、yaml              |
+| 包                          | 职责                                                                                 | 关键依赖                                        |
+| --------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `@walnut/contract`          | 共享类型、DTO、枚举、API 契约                                                        | 零运行时依赖                                    |
+| `@walnut/utils`             | 纯函数（regex、queue、crypto）                                                       | contract + types                                |
+| `@walnut/types`             | 环境类型声明（universal / storage / deep-ref / object-key）                          | 零依赖                                          |
+| `@walnut/client`            | 浏览器工具 + Vue composables（store 工厂 `createWalnutStore` 已于 2026-12 退役）     | Vue 3（peer）                                   |
+| `@walnut/http`              | HTTP 实例 / 适配器机制（策略在 admin）                                               | axios + lru-cache + nanoid（零 workspace 依赖） |
+| `@walnut/eslint-config`     | ESLint 共享预设（base / vue / nest）                                                 | ESLint（peer）                                  |
+| `@walnut/commitlint-config` | commitlint 规则（scope-enum 等）                                                     | commitlint                                      |
+| `@walnut/tsconfig`          | 纯 JSON tsconfig 预设，无依赖、无源码                                                | 无                                              |
+| `@walnut/vitest-config`     | 共享 Vitest 预设（发现规则 / 环境 / 覆盖率）                                         | vitest（peer）                                  |
+| `@walnut/vite-config`       | Vite 插件表 / 开发代理 / 环境变量 schema / 构建期读写工具                            | vite、vue（peer）                               |
+| `@walnut/scripts`           | 仓库级脚本通用层：`lib/` 纯逻辑、`ci/` 门禁、`env/` 加解密，经 bin 被根 scripts 调用 | `@dotenvx/dotenvx`、`typescript`                |
+| `@walnut/release`           | 发版编排（`src/release/`），bin `walnut-release`                                     | `@walnut/scripts`、git-cliff、yaml              |
 
 > **每个包自己的「契约 / 配置 / 扩展点 / 已知限制」写在它自己的 `README.md` 里**，不在这里重复 ——
 > 那些内容离代码越近越不容易漂。逐包入口：

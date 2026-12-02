@@ -64,12 +64,12 @@ interface**，不是新建模块：
 
 ## Decision 5: 实施形态（S1 已落地）
 
-| 条目 | 模块 | 导出名 | 消费方改法 |
-| ---- | ---- | ------ | ---------- |
-| C1 请求信封 | `@walnut/contract/crypto-wire` | `CipherEnvelope` | admin 请求拦截器 / server rsa service 直接 import type |
-| C1 响应信封 | `@walnut/contract/crypto-wire` | `CipherResponseEnvelope` | admin 响应拦截器 / server rsa service 直接 import type |
-| C2 UUID 判据 | `@walnut/contract/id` | `UUID_PATTERN` / `isUuid` | server pipe 与 controller 直接 import；admin `list-filters` 删除本地副本 |
-| C4 批量 id 分隔符 | `@walnut/contract/id` | `BATCH_ID_SEPARATOR` | admin 直接 import；server config 一行 re-export + 引用 |
+| 条目              | 模块                           | 导出名                    | 消费方改法                                                               |
+| ----------------- | ------------------------------ | ------------------------- | ------------------------------------------------------------------------ |
+| C1 请求信封       | `@walnut/contract/crypto-wire` | `CipherEnvelope`          | admin 请求拦截器 / server rsa service 直接 import type                   |
+| C1 响应信封       | `@walnut/contract/crypto-wire` | `CipherResponseEnvelope`  | admin 响应拦截器 / server rsa service 直接 import type                   |
+| C2 UUID 判据      | `@walnut/contract/id`          | `UUID_PATTERN` / `isUuid` | server pipe 与 controller 直接 import；admin `list-filters` 删除本地副本 |
+| C4 批量 id 分隔符 | `@walnut/contract/id`          | `BATCH_ID_SEPARATOR`      | admin 直接 import；server config 一行 re-export + 引用                   |
 
 contract 每新增一个模块要动**五处注册面**：`src/<x>.ts`、`tsdown.config.ts` 的 entries、
 `src/index.ts` 的具名 barrel（禁 `export *`、禁 default）、`package.json#exports`（`./*` 通配但
