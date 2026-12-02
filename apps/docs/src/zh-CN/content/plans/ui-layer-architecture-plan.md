@@ -13,7 +13,7 @@ P0–P5 已全部落地。本篇此后是**现行判据（§3–§6）+ 执行�
 - **四包结构**：`packages/platform-web/ui/` 是目录组容器（无 `package.json`，不参与 turbo 包图），下挂 `base/`（`@walnut/ui`）、`composite/`（`@walnut/ui-composite`）、`motion/`（`@walnut/ui-motion`）、`plugin/`（`@walnut/ui-plugin`）四个源码直消费子包。组级规则真源在 `packages/platform-web/ui/README.md`，逐包事实在各子包 README。
 - **组件归属终态**：base = DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Input / ColorPicker / AbsImage / Icon / Message / Title / Arrow / Button；composite = Select / TreeSelect / Dropdown / Radio / Checkbox / ButtonConfirm / ButtonGroup / ButtonRetry / IconButton / Card / Copy / VerifyCode / CapsLockTooltip / EmailInput / Scrollbar / QRCode / JSON / TransitionSelect；motion = Transition / Flipper / FlipClock / TextScroll（+ 过渡名常量）；plugin = Password / SignPad。
 - **advanced / business 留 admin（不建包）**：Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect，以及 Dict / DictLabel / RoleSelect / AvatarUpload / AreaCascader / LocaleSelect 等业务组件；workspace 里没有 advanced / business 包。
-- **未迁项与阻断**：PhoneNumberInput 因内部 `CountryCallingSelect` 读宿主 store / locales（`ui-business` 面）留 admin；IconPicker 因 `virtual:icon/*`、`mockListApi` 与 admin `WModal` 依赖留 admin；重三方（echarts / codemirror / tinymce / cropperjs / ali-oss / mind-elixir）继续留 admin，触发条件是第二个前端消费方或明确发布需求。
+- **未迁项与阻断**：PhoneNumberInput 因内部 `CountryCallingSelect` 读宿主 store / locales（`ui-business` 面）留 admin；IconPicker 因 `virtual:icon/*`、`mockListApi` 与 admin `WModal` 依赖留 admin；DemoCard 是 demo 页专用展示件，LocationPicker 读宿主 store（geo-ip / app-key）且封装地图能力，两者留 admin；Eyedropper 已删除（能力内联进 base 的 `ColorPicker`）。重三方与宿主构建期虚拟模块（cropperjs / echarts / codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*`）继续留 admin，触发条件是第二个前端消费方或明确发布需求。
 - **P5 收尾**：`ApiSelect` 的消息能力改为 `@walnut/ui/message` 的 inject 座位（不再直连 admin 的 `useAppMessage`），为第二个前端 app 留出替换点；Form / Table 的 headless 拆分保持长期触发项（第二个前端 app 或独立设计系统）。
 
 ## 0. 结论速览
@@ -70,27 +70,36 @@ P0–P5 已全部落地。本篇此后是**现行判据（§3–§6）+ 执行�
 
 ### 3.1 六层定义
 
-| 层 id          | 定义                                                  | 落地形态         | 典型组件                                                                         |
-| -------------- | ----------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------- |
-| `ui-base`      | naive 透传 + 零依赖的静态展示原语（Arrow / Title 类） | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title     |
-| `ui-composite` | 组合 base 或 naive，产出新的字段/展示契约             | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode        |
-| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示              | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                    |
-| `ui-plugin`    | 以三方库为能力核心的封装                              | 包（P4 起）      | Password（zxcvbn）/ PhoneNumberInput（libphonenumber）/ SignPad（signature_pad） |
-| `ui-advanced`  | 复杂表单/表格/树/弹层编排                             | **admin 目录层** | Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect           |
-| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件      | **admin 目录层** | Dict / DictLabel / RoleSelect / AvatarUpload / AreaCascader / LocaleSelect       |
+| 层 id          | 定义                                                  | 落地形态         | 典型组件                                                                            |
+| -------------- | ----------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------- |
+| `ui-base`      | naive 透传 + 零依赖的静态展示原语（Arrow / Title 类） | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title        |
+| `ui-composite` | 组合 base 或 naive，产出新的字段/展示契约             | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode           |
+| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示              | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                       |
+| `ui-plugin`    | 以**轻三方库**为能力核心的封装                        | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）；PhoneNumberInput 因内嵌宿主件留 admin |
+| `ui-advanced`  | 复杂表单/表格/树/弹层编排                             | **admin 目录层** | Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect              |
+| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件      | **admin 目录层** | Dict / DictLabel / RoleSelect / AvatarUpload / AreaCascader / LocaleSelect          |
 
 `App/`、`Global/`、`Global/AI` 是**宿主应用面**，不在这六层里；不要为了「归层」把它们硬塞进 `ui-business`。
 
 ### 3.2 判定顺序（可机械执行）
 
-对每个待迁组件按顺序问，命中即停：
+对每个待迁组件按顺序问，命中即停。**先算全依赖面**：组件 import 的模块之外，**模板标签经
+resolver 解析到的组件、组合到的 admin 组件、宿主构建期虚拟模块（`virtual:*`）都算依赖**。
+命中 admin 组件 / `virtual:*` / `@/` 业务面且解耦不掉 → **留 admin**。
 
 1. 有 `@/store` / `@/router` / `@/api` / `@/locales` / `vue-i18n` / `$t`？→ **先判断能否用 props / inject 解耦**（如 Button 的 `auth`、Icon 的 `getFontSize`、Scrollbar 的 `reducedMotion`）；解耦不掉 → `ui-business`，不进包。
-2. import 了白名单外的三方能力库（zxcvbn / libphonenumber / signature_pad / cropperjs / echarts / codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue）？→ `ui-plugin`。
-3. import 了 `@walnut/ui` 中**已属于 composite 及以上**的组件，或 `@walnut/hoc/WithValue`，或把 base 组件组合成新的 options / 弹层 / 请求 / 持久化契约？→ `ui-composite`（base 组件之间可以互相组合，不算越层）。
-4. 只 import `naive-ui` 与轻工具（`vue` / `@vueuse/core` / `easy-fns-ts` / `lodash-es` / `@iconify/vue`），只做透传；或是零依赖的静态展示原语？→ `ui-base`。
-5. 不 import `naive-ui`、且做过渡 / 动画 / 滚动等**时间维度**的展示？→ `ui-motion`。
-6. 有 Table / Form / CRUD 级编排，或 import `@walnut/contract` 的分页/校验契约？→ `ui-advanced`。
+2. import 了**轻三方能力库**（zxcvbn / signature_pad / html-to-image / libphonenumber 类）？→ `ui-plugin`，能力库走 **optional peer**（不进 `dependencies`）。
+3. import 了**重三方或宿主构建期虚拟模块**（cropperjs / echarts / codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*`）？→ **留 admin**；触发条件 = 第二个前端消费方或明确发布需求，届时再评估子路径 / optional peer 形态。
+4. import 了 `@walnut/ui` 中**已属于 composite 及以上**的组件，或 `@walnut/hoc/WithValue`，或把 base 组件组合成新的 options / 弹层 / 请求 / 持久化契约？→ `ui-composite`（base 组件之间可以互相组合，不算越层）。
+5. 只 import `naive-ui` 与轻工具（`vue` / `@vueuse/core` / `easy-fns-ts` / `lodash-es` / `@iconify/vue`），只做透传；或是零依赖的静态展示原语？→ `ui-base`。
+6. 不 import `naive-ui`、且做过渡 / 动画 / 滚动等**时间维度**的展示？→ `ui-motion`。
+7. 有 Table / Form / CRUD 级编排，或 import `@walnut/contract` 的分页/校验契约？→ `ui-advanced`。
+
+**都不命中 → 留 admin**：不要为了「归层」硬塞进最接近的包。
+
+**plugin 内的业务子件必须通过 slot / props 注入，不得内嵌 admin 组件。** `PhoneNumberInput` 是反例：
+本体只是 libphonenumber 的轻封装，但内嵌了读 store 的 `CountryCallingSelect`，于是整个组件只能留在
+宿主。需要共享子件时，把它做成 props / slot，或先把子件本身解耦。
 
 **轻三方白名单**只有五项：`vue`、`@vueuse/core`、`easy-fns-ts`、`lodash-es`、`@iconify/vue`。平台包（`@walnut/client` / `@walnut/contract` / `@walnut/types` / `@walnut/utils`）不算三方，按实际 import 登记。
 
@@ -134,7 +143,7 @@ packages/platform-web/ui/                      ← 目录组容器：无 package
 ├── motion/                                    ← @walnut/ui-motion（P3）
 │   └── src/components/<Name>/{index.ts,index.vue,types.ts}
 └── plugin/                                    ← @walnut/ui-plugin（P4，只放轻三方；重三方留 admin）
-    └── src/plugins/<name>/{index.ts,index.vue,types.ts}
+    └── src/components/<name>/{index.ts,index.vue,types.ts}
 ```
 
 ### 5.2 manifest 要素
@@ -147,7 +156,13 @@ packages/platform-web/ui/                      ← 目录组容器：无 package
   "type": "module",
   "exports": { "./*": "./src/*.ts" },
   "peerDependencies": { "vue": "catalog:", "naive-ui": "catalog:" },
-  "dependencies": {}, // P0 沿用现状（client / hoc / easy-fns-ts，因 5 个 composite 组件仍在）；P2 平移后按实际 import 收缩
+  "dependencies": {
+    "@iconify/vue": "catalog:",
+    "@vueuse/core": "catalog:",
+    "@walnut/client": "workspace:*",
+    "@walnut/types": "workspace:*",
+    "easy-fns-ts": "catalog:",
+  }, // P1 扩建后按实际 import 登记（Icon 的 @iconify/vue、AbsImage / ColorPicker 的 @vueuse/core 等）
   "walnut": { "platform": "web", "type": "ui", "runtime": ["dom", "vue"] },
 }
 ```
@@ -161,8 +176,13 @@ packages/platform-web/ui/                      ← 目录组容器：无 package
   "exports": { "./*": "./src/*.ts" },
   "peerDependencies": { "vue": "catalog:", "naive-ui": "catalog:" },
   "dependencies": {
+    "@vueuse/core": "catalog:",
+    "@walnut/client": "workspace:*",
     "@walnut/hoc": "workspace:*",
+    "@walnut/types": "workspace:*",
     "@walnut/ui": "workspace:*",
+    "@walnut/ui-motion": "workspace:*",
+    "@walnut/utils": "workspace:*",
     "easy-fns-ts": "catalog:",
   },
 }
@@ -180,7 +200,7 @@ motion 的 peer 只有 `vue`；plugin 的 peer 是 `vue` + 每个插件一条 **
 | ui-plugin           | ✓            | ✓            | ✓         | —         | ✓             |
 | admin               | ✓            | ✓            | ✓         | ✓         | ✓             |
 
-P0 是**过渡态**：composite 的 5 个组件仍在 `@walnut/ui` 里，包方向暂时是 ui → hoc；P2 把它们平移出去后矩阵才成立。
+P0 曾是**过渡态**（composite 类组件仍在 `@walnut/ui` 里，包方向暂时是 ui → hoc）；P2a 把它们平移出去后矩阵已成立，现行状态以 §4 与组容器 README 为准。
 
 ### 5.4 机械登记面（每建一个包都要过）
 
@@ -207,36 +227,72 @@ P0 是**过渡态**：composite 的 5 个组件仍在 `@walnut/ui` 里，包方�
 
 **「只有 business 层可直接用宿主 `$t`」不成立，也不建议**：`$t` 的可用性依赖宿主的类型增强与全局注入，business 包一旦用它，就把 i18n 引擎与宿主启动顺序写进了包的隐式契约。business 层要 i18n，就显式 `import { useI18n } from 'vue-i18n'` 并把 `vue-i18n` 设为 peer——契约写在 `package.json` 里，而不是写在模板的魔法变量里。
 
-### 6.3 座位契约（composite 起可用）
+### 6.3 座位契约（实施后的真实形态）
+
+座位统一放在 base 包（最低层，上层都能 import），通过 `@walnut/ui/<seat>` 子路径可达；
+**宿主 provide 的是对象座位，不是裸函数**。四个座位：
+
+| 座位          | 模块 / 注入键                                         | 契约                                                                                                                       | 未 provide 时的 fallback                                                               |
+| ------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| i18n          | `@walnut/ui/i18n` 的 `UI_I18N_SEAT`                   | `UiI18nSeat { t(key, params?, fallback?): string }`                                                                        | `useUiT()` 返回 identity：`fallback ?? key`，不崩、不猜语言                            |
+| permission    | `@walnut/ui/permission` 的 `UI_PERMISSION_SEAT`       | `UiPermissionSeat { hasPermission(code): boolean }`                                                                        | `useUiPermission()` 返回 `() => true`（全允许；真正的边界在服务端）                    |
+| message       | `@walnut/ui/message` 的 `UI_MESSAGE_SEAT`             | `UiMessageSeat { success? / error? / warning? / info?(msg) }`（四个方法均可选）                                            | `useUiMessage()` 返回空座位，调用方用可选链 `useUiMessage().info?.(msg)`，组件照常工作 |
+| accessibility | `@walnut/ui/accessibility` 的 `UI_ACCESSIBILITY_SEAT` | `UiAccessibilitySeat { reducedMotion?: MaybeRefOrGetter<boolean> }`；取值函数 `useUiReducedMotion(): ComputedRef<boolean>` | 回退到 `prefers-reduced-motion` 媒体查询（`@walnut/client` 的共享监听）                |
+
+实施后的 i18n 座位（`base/src/i18n.ts`）：
 
 ```ts
-// 目标位置：packages/platform-web/ui/base/src/i18n.ts（路径属规划）
 import type { InjectionKey } from 'vue'
 import { inject } from 'vue'
 
-export type UiTranslate = (key: string, params?: Record<string, unknown>) => string
+export interface UiI18nSeat {
+  t: (key: string, params?: Record<string, unknown>, fallback?: string) => string
+}
 
-export const UI_I18N_KEY: InjectionKey<UiTranslate> = Symbol('walnut-ui-i18n')
+export const UI_I18N_SEAT: InjectionKey<UiI18nSeat> = Symbol('walnut-ui-i18n-seat')
 
-/** 唯一 i18n 通道（只能在 setup 里调用）：宿主 provide 真翻译；未 provide 时返回 key，不崩、不猜语言。 */
-export function useUiT(): UiTranslate {
-  return inject(UI_I18N_KEY, (key) => key)
+const identityTranslate: UiI18nSeat['t'] = (key, _params, fallback) => fallback ?? key
+
+export function useUiT(): UiI18nSeat['t'] {
+  return inject(UI_I18N_SEAT, null)?.t ?? identityTranslate
 }
 ```
 
-宿主在 bootstrap 里 `app.provide(UI_I18N_KEY, (key, params) => t(key, params))`。座位放在 base 包里是因为它是最低层、上层都要能 import；**base 组件自己不调用它**，「base 零 i18n」指的是零引擎、零字典、零文案，不是零契约。
+**为什么是对象座位**：早期草案写的是 `UiTranslate = (key, params?) => string` 的裸函数 +
+`UI_I18N_KEY`。照那份实现时，宿主若按「座位」的直觉写 `inject(...)?.t` 会得到 `undefined`，
+随后**静默退化成 identity** —— 不报错，只是永远显示 key。现在的契约把 `t` 包在对象里，key 名统一为
+`UI_I18N_SEAT`，宿主与包层从同一模块 import；签名也补了第三个 `fallback` 参数（包内共享默认文案），
+未 provide 或 key 缺失时按 `fallback ?? key` 返回。
+
+宿主在 bootstrap 里 provide（admin 的实现见 `apps/admin/src/App/src/bootstrap.ts` 的
+`ui-i18n-seat` / `ui-permission-seat` / `ui-message-seat` / `ui-accessibility-seat` 四步）：
+
+```ts
+app.provide(UI_I18N_SEAT, {
+  t: (key, params, fallback) => {
+    if (!i18n.global.te(key)) return fallback ?? key
+    return String(i18n.global.t(key, params ?? {}))
+  },
+})
+```
+
+座位放在 base 包里是因为它是最低层、上层都要能 import；**base 组件自己不调用它**，「base 零 i18n」
+指的是零引擎、零字典、零文案，不是零契约。
 
 ### 6.4 当前 5 处的修法
 
 | 组件              | 处数 | 位置                        | 修法                                                       |
 | ----------------- | ---- | --------------------------- | ---------------------------------------------------------- |
-| `EmailInput`      | 1    | placeholder                 | 改 `placeholder` prop（默认空），调用方传 `$t(...)`        |
+| `EmailInput`      | 1    | placeholder                 | 改 `placeholderText` prop（默认空），调用方传 `$t(...)`    |
 | `CapsLockTooltip` | 1    | tooltip 文案                | 改 `text` prop；`Password` 内部用 `useUiT()` 取值后传入    |
 | `QRCode`          | 3    | expired / refresh / success | 改 `expiredText` / `refreshText` / `successText` 三个 prop |
 
 P2 先给 `EmailInput` / `CapsLockTooltip` 用 props 解阻断（零新基建、零字典 key 耦合），`QRCode` 的 3 处随 P3 顺延；座位在 P2 落地，供 `CapsLockTooltip` 被 `Password` 嵌套时共享文案。两者不是二选一：**跨包边界用 props，包内共享用座位**。
 
-## 7. 已迁 10 个组件的归属（2026-12-02 口径）
+## 7. M1 已迁组件的归属（历史口径）
+
+> **这一节记录 M1 批次 1 的迁移快照，不是现行归属。** 现行归属见本文开头的「实施结果」（P0–P5
+> 之后的四包终态）；本节只用于对照 M1 当时的分类与依赖，别据此判断某个组件现在住哪。
 
 | 组件        | 实现要点                                                            | 实际依赖                           | 归属           |
 | ----------- | ------------------------------------------------------------------- | ---------------------------------- | -------------- |
@@ -251,7 +307,7 @@ P2 先给 `EmailInput` / `CapsLockTooltip` 用 props 解阻断（零新基建、
 | TreeSelect  | 值 / 路径 / 展开键派生，indeterminate 处理                          | easy-fns-ts                        | `ui-composite` |
 | Dropdown    | 右键定位 + `useProps` + 命令式 hook                                 | `@walnut/client`                   | `ui-composite` |
 
-**结论：现有 `@walnut/ui` 恰好是 5 个 base + 5 个 composite 的混合物**——这正是用户说的「层次不同的组件混在一个包里」的最小样本。
+**M1 当时的结论：现有 `@walnut/ui` 恰好是 5 个 base + 5 个 composite 的混合物**——这正是用户说的「层次不同的组件混在一个包里」的最小样本。P2a 已把 composite 类组件平移出去，现状见「实施结果」。
 
 **原地演进 vs 新建组搬迁**：推荐**目录组容器 + 现有包整体下沉到 `base/`，包名不变**。
 
@@ -272,13 +328,13 @@ P2 先给 `EmailInput` / `CapsLockTooltip` 用 props 解阻断（零新基建、
 
 ### P1 base 层扩建
 
-- 目标组件：`Input` / `ColorPicker` / `AbsImage` / `Title` / `Message` / `Arrow`（零依赖静态原语）；先做三个宿主解耦：`Button`（`auth` → inject 权限座位或 prop）、`Icon`（`getFontSize` → prop，默认 16）、`ButtonRetry`（`useCountdownStorage` → prop/状态注入，解耦后因带倒计时行为归 composite）。`Card` / `ButtonGroup` 组合了 base 组件，按 §3.2 归 composite，不进 base。
+- 目标组件：`Input` / `ColorPicker` / `AbsImage` / `Title` / `Message` / `Arrow`（零依赖静态原语）；先做三个宿主解耦：`Button`（`auth` → inject 权限座位或 prop）、`Icon`（`getFontSize` → prop，默认 16）、`ButtonRetry`（倒计时 → 纯展示件进 composite，持久化包装留 admin）。`Card` / `ButtonGroup` 组合了 base 组件，按 §3.2 归 composite，不进 base。
 - 前置：`lint:ui-layers` 脚本与层 tag 就位；base 组件改显式 import naive 组件。
 - 验收：base 包 `$t` 0、`@/` 0、`vue-i18n` 不在依赖；`Button` / `Icon` 的权限与字号行为在 admin 侧有等价回归（现有页面冒烟）。
 
 ### P2 composite 层
 
-- 目标：把已迁的 5 个 composite 组件平移出 base；从 admin 迁 `ButtonConfirm` / `ButtonGroup` / `ButtonRetry` / `IconButton` / `Card` / `Copy` / `VerifyCode` / `CapsLockTooltip` / `EmailInput` / `IconPicker` / `Scrollbar`（`reducedMotion` 改 `prefers-reduced-motion` 或 prop）。`Password` 带 zxcvbn，按 §3.2 归 plugin（P4）。
+- 目标：把已迁的 composite 类组件平移出 base；从 admin 迁 `ButtonConfirm` / `ButtonGroup` / `ButtonRetry` / `IconButton` / `Card` / `Copy` / `VerifyCode` / `CapsLockTooltip` / `EmailInput` / `Scrollbar`（`reducedMotion` 改 `prefers-reduced-motion` 或 prop）。`IconPicker` 因 `virtual:icon/*` + admin `WModal` 未迁（见「实施结果」）；`Password` 带 zxcvbn，按 §3.2 归 plugin（P4）。
 - **顺序约束（2026-12-02 实测）**：`QRCode` 与 `JSON` 用了 `<WTransition>`，`TransitionSelect` 用了 `@/const/transition`。这两样东西要到 P3 才进 motion 包，所以这三个组件**顺延到 P3 之后**迁 composite——否则 composite 会反向 import admin 的 `Extra/Transition` 与 `@/const/transition`，违反纯净度。
 - 前置：§6.4 的 `EmailInput` / `CapsLockTooltip` 两处 `$t` 改为 props（`QRCode` 的 3 处随 P3 顺延）；座位落地并在 admin bootstrap provide；`Scrollbar` 与 store 解耦。
 - 验收：composite 只依赖 base / motion / hoc / 平台包；`$t` 0；`pnpm build` + 冒烟。
@@ -291,7 +347,7 @@ P2 先给 `EmailInput` / `CapsLockTooltip` 用 props 解阻断（零新基建、
 
 ### P4 plugin 层（轻三方试点）
 
-- 目标：`Password`（zxcvbn）/ `PhoneNumberInput`（libphonenumber）/ `SignPad`（signature_pad）三个轻三方；重三方（echarts / codemirror / tinymce / cropperjs / ali-oss / mind-elixir）**继续留 admin**，触发条件是第二个前端消费方或明确发布需求。
+- 目标：`Password`（zxcvbn）/ `SignPad`（signature_pad）两个轻三方；`PhoneNumberInput`（libphonenumber）本应是轻三方，但内嵌读宿主 store 的 `CountryCallingSelect`，按 §3.2 前置条款留 admin。重三方与宿主虚拟模块（cropperjs / echarts / codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*`）**继续留 admin**，触发条件是第二个前端消费方或明确发布需求。
 - 前置：`peerDependenciesMeta.optional` 的写法与 devDependencies 的 typecheck 形态在第一个插件上验证通过。
 - 验收：plugin 无 `@/` import；每个插件一条 exports 子路径；admin 侧按需安装 peer 后冒烟。
 
