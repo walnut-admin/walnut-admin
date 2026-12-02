@@ -42,9 +42,12 @@
           "deny": ["kind-app"]
         }
       },
-      // 平台无关包不能依赖 web / node 平台包（原样保留）。
+      // 平台无关包只能依赖平台无关包（2026-12-02 · C2 起由 deny 升为 allow）。
+      // allow 是**传递闭包**语义：新增包若漏了 platform tag，会作为传递依赖直接判红。
       "platform-any": {
         "dependencies": {
+          "allow": ["platform-any"],
+          // deny 与 allow 重叠（allow 已隐含禁止其余 tag），C5 统一删冗余 deny。
           "deny": ["platform-web", "platform-node"]
         }
       },
