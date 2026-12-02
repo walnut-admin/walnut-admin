@@ -28,7 +28,7 @@
 | `ui-base`      | naive 透传 + 零依赖的静态展示原语                | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title                                    |
 | `ui-composite` | 组合 base 或 naive，产出新的字段 / 展示契约      | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode / CountryCallingSelect / AreaCascader |
 | `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示         | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                                                   |
-| `ui-plugin`    | 以轻三方库为能力核心的封装                       | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）                                                                    |
+| `ui-plugin`    | 以三方库为能力核心的封装                         | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）/ Vendor 封装（Mindmap / CodeMirror / ECharts / Tinymce / Cropper） |
 | `ui-advanced`  | 复杂表单 / 表格 / 树 / 弹层编排                  | **admin 目录层** | Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect                                          |
 | `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件 | **admin 目录层** | Dict / DictLabel / RoleSelect / AvatarUpload / LocaleSelect                                                     |
 
@@ -44,9 +44,11 @@ admin 组件、宿主构建期虚拟模块（`virtual:*`）都算依赖**。命�
    props / inject 解耦；解耦不掉 → `ui-business`，不进包。
 2. import 了**轻三方能力库**（zxcvbn / signature_pad / html-to-image / libphonenumber 类）？→
    `ui-plugin`，能力库走 **optional peer**（不进 `dependencies`）。
-3. import 了**重三方或宿主构建期虚拟模块**（cropperjs / echarts / codemirror / tinymce / ali-oss /
-   mind-elixir / json-editor-vue、`virtual:*`）？→ **留 admin**。触发条件 = 第二个前端消费方或
-   明确发布需求，届时再评估子路径 / optional peer 形态。
+3. import 了**重三方**（cropperjs / echarts / codemirror / tinymce / ali-oss / mind-elixir /
+   json-editor-vue 一类）？→ `ui-plugin`（ADR 0037 Decision 3 取代 ADR 0034 的「重三方留
+   admin」）：三方库走 **optional peer**，宿主 public 资产（tinymce 脚本 / CodeMirror 语言包）
+   与消费者编译配置（cropperjs 的 `isCustomElement`）留在消费方并在 plugin README 记契约。
+   **`virtual:*` 等宿主构建期虚拟模块仍留 admin**。
 4. import 了 `@walnut/ui` 中**已属于 composite 及以上**的组件，或 `@walnut/hoc/WithValue`，
    或把 base 组件组合成新的 options / 弹层 / 请求 / 持久化契约？→ `ui-composite`
    （base 组件之间可以互相组合，不算越层）。
@@ -88,7 +90,10 @@ P4 落地 `@walnut/ui-plugin`（Password / SignPad），plugin → base / compos
 （`useUiT` / CapsLockTooltip / Icon）随之启用；三方能力库走 **optional peer**，不进
 `dependencies`。B3 批把 `CountryCallingSelect` 解耦后迁入 composite、`PhoneNumberInput`
 （libphonenumber optional peer）迁入 plugin，plugin → composite 的边由此真正使用，
-见 [plugin README](./plugin/README.md)。
+见 [plugin README](./plugin/README.md)。B4 批起按 ADR 0037 Decision 3 把 Vendor 封装
+（Mindmap / CodeMirrorMerge / CodeMirror / ECharts / Tinymce / Cropper …）迁入 plugin：
+主题 / 语言 / 无障碍偏好分别走 base 的 `useUiDarkMode` / `useUiLocale` / `useUiReducedMotion`
+座位，宿主 public 与编译配置契约写在 plugin README。
 `pnpm walnut lint:ui-layers` 的依赖方向规则会按本表逐包核对 import；新增依赖前先查这张表，
 不要在层与层之间开反向边。
 
@@ -108,10 +113,12 @@ P4 落地 `@walnut/ui-plugin`（Password / SignPad），plugin → base / compos
 `<style>` 块或 CSS import（base：Arrow 的旋转 / 过渡规则、Icon 的 `svg { outline: none }`；motion：
 TextScroll 的全局 `@keyframes text_scroll_horizontal`、FlipClock / Flipper 的 scoped 样式；composite：
 Modal 的全屏 `.modal-fullscreen` 规则与 CountryCallingSelect 的 `icon.css` 国旗样式），声明为
-`["**/*.vue", "**/*.css"]`；`@walnut/ui-plugin` 当前零样式
-（plugin 的 SignPad 是空 `<style scoped></style>`），声明 `false`。**触发条件**：任一标 `false`
-的子包新增非空 `<style>` 或 CSS import，必须同步把该包改成白名单 —— 否则支持 `sideEffects`
-的打包器会把样式树摇掉（对外发布前尤其危险；当前 admin 的 Vite 8 构建只在裸包名解析处应用
+`["**/*.vue", "**/*.css"]`；`@walnut/ui-plugin` 零样式（SignPad 是空 `<style scoped></style>`），
+但 **ECharts 的 `on-demand.ts` 在 import 时执行 `echarts.use([...])`**，所以声明为
+`["**/on-demand.ts"]`（不是 `false`；否则支持 `sideEffects` 的打包器会把注册树摇掉）。
+**触发条件**：任一标 `false` 的子包新增非空 `<style>` / CSS import / 有副作用的模块，
+必须同步把该包改成白名单 —— 否则支持 `sideEffects`
+的打包器会把样式或副作用树摇掉（对外发布前尤其危险；当前 admin 的 Vite 8 构建只在裸包名解析处应用
 `sideEffects`，相对 CSS import 不受影响，所以构建绿灯不能证明这条声明安全）。
 
 ## 6. 容器为什么有一份 `tsconfig.json`

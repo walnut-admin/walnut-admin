@@ -238,8 +238,8 @@ P0 曾是**过渡态**（composite 类组件仍在 `@walnut/ui` 里，包方向�
 | permission    | `@walnut/ui/permission` 的 `UI_PERMISSION_SEAT`       | `UiPermissionSeat { hasPermission(code): boolean }`                                                                        | `useUiPermission()` 返回 `() => true`（全允许；真正的边界在服务端）                    |
 | message       | `@walnut/ui/message` 的 `UI_MESSAGE_SEAT`             | `UiMessageSeat { success? / error? / warning? / info?(msg) }`（四个方法均可选）                                            | `useUiMessage()` 返回空座位，调用方用可选链 `useUiMessage().info?.(msg)`，组件照常工作 |
 | accessibility | `@walnut/ui/accessibility` 的 `UI_ACCESSIBILITY_SEAT` | `UiAccessibilitySeat { reducedMotion?: MaybeRefOrGetter<boolean> }`；取值函数 `useUiReducedMotion(): ComputedRef<boolean>` | 回退到 `prefers-reduced-motion` 媒体查询（`@walnut/client` 的共享监听）                |
-| theme         | `@walnut/ui/theme` 的 `UI_THEME_SEAT`                 | `UiThemeSeat { isDark?: MaybeRefOrGetter<boolean> }`；取值函数 `useUiDarkMode(): ComputedRef<boolean>`                      | 恒为 `false`（亮色；暗色是宿主偏好，组件不替宿主猜）                                   |
-| locale        | `@walnut/ui/locale` 的 `UI_LOCALE_SEAT`               | `UiLocaleSeat { locale?: MaybeRefOrGetter<string> }`；取值函数 `useUiLocale(): ComputedRef<string>`                         | 恒为 `en_US`（admin / contract 的默认语言）                                            |
+| theme         | `@walnut/ui/theme` 的 `UI_THEME_SEAT`                 | `UiThemeSeat { isDark?: MaybeRefOrGetter<boolean> }`；取值函数 `useUiDarkMode(): ComputedRef<boolean>`                     | 恒为 `false`（亮色；暗色是宿主偏好，组件不替宿主猜）                                   |
+| locale        | `@walnut/ui/locale` 的 `UI_LOCALE_SEAT`               | `UiLocaleSeat { locale?: MaybeRefOrGetter<string> }`；取值函数 `useUiLocale(): ComputedRef<string>`                        | 恒为 `en_US`（admin / contract 的默认语言）                                            |
 
 实施后的 i18n 座位（`base/src/i18n.ts`）：
 

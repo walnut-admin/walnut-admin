@@ -18,19 +18,20 @@
 
 `src/components/<Name>/` 下**多数组件三件**（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型）；
 无自有 props 类型时可省 `types.ts`，子组件放同目录或 `src/`。形态与它在 admin 的原位置逐字一致
-（迁移是整目录平移，不是文件重组；Password 额外带 `utils.ts`）：
+（迁移是整目录平移，不是文件重组；Password 额外带 `utils.ts`，CodeMirror 带 `language.ts` /
+`phrases.ts`，Tinymce 带 `resource.ts`）：
 
-| 组件             | 形态                                                                                  | 实际依赖                                                                                                                              |
-| ---------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 组件             | 形态                                                                                  | 实际依赖                                                                                                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CodeMirror       | `vue-codemirror` 编辑器 + 撤销/重做/搜索工具条；文案 / 语言 / 主题走三个座位          | `vue-codemirror` / `codemirror` / `@codemirror/{commands,search,theme-one-dark,view,autocomplete,lang-javascript}`（optional peer）· `@walnut/contract` · `@walnut/ui` |
-| CodeMirrorMerge  | `@codemirror/merge` 双栏 JSON diff；暗色主题走 `useUiDarkMode()` 座位                 | `codemirror` / `@codemirror/{merge,lang-json,state,theme-one-dark}`（optional peer）                                                  |
-| Cropper          | `cropperjs` 2 的原生自定义元素裁剪器；文案走 `useUiT()` 座位                          | `cropperjs`（optional peer）· `@walnut/client` · `@walnut/ui` · `@walnut/ui-composite` · `@walnut/utils` · `@vueuse/core` · `nanoid` |
-| ECharts          | `echarts/core` 按需注册的图表容器；暗色 / 语言 / reducedMotion 走三个座位             | `echarts`（optional peer）· `@walnut/ui` · `lodash-es`                                                                                |
-| Mindmap          | `mind-elixir` 思维导图容器；暗色主题走 `useUiDarkMode()` 座位                         | `mind-elixir`（optional peer）· `@walnut/ui` · `easy-fns-ts`                                                                          |
-| Password         | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件                 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                       |
-| PhoneNumberInput | `n-grid` + `n-input` 电话号码输入；国家码选择复用 composite 的 `CountryCallingSelect` | `libphonenumber-js`（optional peer）· `@walnut/ui` · `@walnut/ui-composite`                                                           |
-| SignPad          | `signature_pad` 画板 + 水印 + 画笔/颜色/撤销/下载工具条                               | `signature_pad` / `html-to-image`（optional peer）· `@walnut/client` · `@walnut/hoc` · `@walnut/ui` · `@walnut/utils` · `easy-fns-ts` |
-| Tinymce          | `@tinymce/tinymce-vue` 富文本；皮肤 / 语言走座位，脚本地址走 `scriptSrc` prop         | `@tinymce/tinymce-vue`（optional peer）· `tinymce`（optional peer，仅类型；运行时是宿主 public 脚本）· `easy-fns-ts`                   |
+| CodeMirrorMerge  | `@codemirror/merge` 双栏 JSON diff；暗色主题走 `useUiDarkMode()` 座位                 | `codemirror` / `@codemirror/{merge,lang-json,state,theme-one-dark}`（optional peer）                                                                                   |
+| Cropper          | `cropperjs` 2 的原生自定义元素裁剪器；文案走 `useUiT()` 座位                          | `cropperjs`（optional peer）· `@walnut/client` · `@walnut/ui` · `@walnut/ui-composite` · `@walnut/utils` · `@vueuse/core` · `nanoid`                                   |
+| ECharts          | `echarts/core` 按需注册的图表容器；暗色 / 语言 / reducedMotion 走三个座位             | `echarts`（optional peer）· `@walnut/ui` · `lodash-es`                                                                                                                 |
+| Mindmap          | `mind-elixir` 思维导图容器；暗色主题走 `useUiDarkMode()` 座位                         | `mind-elixir`（optional peer）· `@walnut/ui` · `easy-fns-ts`                                                                                                           |
+| Password         | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件                 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                                                        |
+| PhoneNumberInput | `n-grid` + `n-input` 电话号码输入；国家码选择复用 composite 的 `CountryCallingSelect` | `libphonenumber-js`（optional peer）· `@walnut/ui` · `@walnut/ui-composite`                                                                                            |
+| SignPad          | `signature_pad` 画板 + 水印 + 画笔/颜色/撤销/下载工具条                               | `signature_pad` / `html-to-image`（optional peer）· `@walnut/client` · `@walnut/hoc` · `@walnut/ui` · `@walnut/utils` · `easy-fns-ts`                                  |
+| Tinymce          | `@tinymce/tinymce-vue` 富文本；皮肤 / 语言走座位，脚本地址走 `scriptSrc` prop         | `@tinymce/tinymce-vue`（optional peer）· `tinymce`（optional peer，仅类型；运行时是宿主 public 脚本）· `easy-fns-ts`                                                   |
 
 `PhoneNumberInput` 的内嵌子件 `CountryCallingSelect` 已在 B3 批解耦（geo store → `defaultCountry`
 prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composite 的组件入口；默认国家码由
@@ -78,12 +79,14 @@ prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composi
 在构建期解析失败（这是**有意的失败面**：不让宿主在不知情的情况下把三方能力带进 bundle）。
 `naive-ui` 与 `vue` 不是 optional —— 本层所有组件都依赖它们，和 base / composite 同口径。
 
-## 准入判据（组级 §3.2 的落点）
+## 准入判据（组级 §3 的落点）
 
 import 了**轻三方能力库**（zxcvbn / signature_pad / html-to-image / libphonenumber 类）→ plugin，
-能力库走 **optional peer**。**重三方与宿主构建期虚拟模块继续留 admin**：cropperjs / echarts /
-codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*` 一律不进本包，
-触发条件是第二个前端消费方或明确发布需求。
+能力库走 **optional peer**。import 了**重三方**（cropperjs / echarts / codemirror / tinymce /
+mind-elixir / json-editor-vue 一类）→ 同样进本包（ADR 0037 Decision 3 取代 ADR 0034 的
+「重三方留 admin」），三方库同样走 optional peer；宿主 public 资产（tinymce 脚本 / CodeMirror
+语言包）与消费者编译配置（cropperjs 的 `isCustomElement`）留在消费方，契约见上文。
+**`virtual:*` 等宿主构建期虚拟模块仍留 admin**。
 
 **业务子件必须通过 slot / props 注入**：本层组件不得内嵌读 store / api / locales 的 admin 组件。
 允许内嵌**已在下层包内、且不读宿主状态**的组件（`PhoneNumberInput` → composite 的

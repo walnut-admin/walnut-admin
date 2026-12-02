@@ -249,7 +249,7 @@ const LAZY_VENDOR_GROUPS = [
     includeDependenciesRecursively: false,
   },
   {
-    // 思维导图组件（单个大模块），只在 Vendor/Mindmap 懒组件里用。
+    // 思维导图组件（单个大模块），只在 @walnut/ui-plugin 的 Mindmap 懒组件里用。
     name: 'vendor-mindmap',
     test: /node_modules[\\/]mind-elixir[\\/]/,
     includeDependenciesRecursively: false,
