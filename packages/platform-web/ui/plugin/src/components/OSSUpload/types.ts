@@ -14,7 +14,8 @@ export interface ICompVendorOSSUploadStsToken {
  * STS 凭证 provider：宿主注入（admin 传 `getAliSTSTokenAPI`）。
  *
  * 包入口（`index.ts`）**不调用**它；组件在 `onMounted` 里通过
- * `AliOSSClient.instance.setStsProvider()` 绑定，首次上传 / 取 client 时才惰性请求。
+ * `AliOSSClient.instance.setStsProvider()` 绑定并立即 `await getConfig()`
+ * （挂载即取，不是首次上传 / 取 client 时才请求）。
  */
 export type ICompVendorOSSUploadStsProvider = () => Promise<ICompVendorOSSUploadStsToken>
 

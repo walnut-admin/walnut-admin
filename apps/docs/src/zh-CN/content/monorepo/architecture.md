@@ -190,7 +190,7 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 @walnut/utils             ← 双端同源 + 平台无关纯函数（只依赖 contract，ADR 0035）
     ↑
 @walnut/client  @walnut/http  @walnut/hoc
-    ← 浏览器/Vue 层（client 依赖 utils + contract；http 只依赖 npm 包；hoc 依赖 contract/types，peer 仅 vue）
+    ← 浏览器/Vue 层（client 依赖 api-types + utils + contract；http 只依赖 npm 包；hoc 依赖 contract/types，peer 仅 vue）
     ↑
 @walnut/ui (base)  @walnut/ui-motion
     ← UI 目录组的两个底层：base 依赖 client / types / easy-fns-ts，peer 仅 vue / naive-ui；
@@ -198,7 +198,7 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
     ↑
 @walnut/ui-composite   ← 组合 base / motion / hoc，产出新的字段 / 展示契约
     ↑
-@walnut/ui-plugin      ← 以三方库为能力核心的轻封装；三方能力库走 optional peer
+@walnut/ui-plugin      ← 以三方库为能力核心的封装（轻 / 重能力库都进本包）；三方能力库走 optional peer
     ↑
 @walnut/admin          ← 消费所有共享包（含四层 UI）
 ```
@@ -212,12 +212,12 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 | `@walnut/contract`          | 共享类型、DTO、枚举、API 契约                                                                              | 零运行时依赖                                                                                                                                                                                                                                               |
 | `@walnut/utils`             | 双端同源 + 平台无关纯函数（sign-raw / object-paths / error-boundary / list-filters / nonce）               | `@walnut/contract`                                                                                                                                                                                                                                         |
 | `@walnut/types`             | 环境类型声明（universal / storage / deep-ref / object-key）                                                | 零依赖                                                                                                                                                                                                                                                     |
-| `@walnut/client`            | 浏览器工具 + Vue composables（store 工厂 `createWalnutStore` 已于 2026-12 退役）                           | Vue 3（peer）                                                                                                                                                                                                                                              |
+| `@walnut/client`            | 浏览器工具 + Vue composables（store 工厂 `createWalnutStore` 已于 2026-12 退役）                           | Vue 3（peer）、`@walnut/api-types`、`@walnut/contract`、`@walnut/types`、`@walnut/utils`、`@vueuse/core`、`detectincognitojs`、`easy-fns-ts`、`idb`、`js-base64`、`lodash-es`、`superjson`                                                                 |
 | `@walnut/hoc`               | 值转换（`WithValue`）与统一乐观壳异步组件（`createOptimisticAsyncComponent`，即时 / 延迟双模式）           | Vue 3（peer）、`@walnut/contract`、`@walnut/types`                                                                                                                                                                                                         |
 | `@walnut/http`              | HTTP 实例 / 适配器机制（策略在 admin）                                                                     | axios + lru-cache + nanoid（零 workspace 依赖）                                                                                                                                                                                                            |
 | `@walnut/ui`                | base 层：naive-ui 透传与零依赖展示原语（DatePicker / Input / Button / Icon / Arrow …）                     | Vue 3 / naive-ui（peer）、`@walnut/client`、`@walnut/types`、`@iconify/vue`、`@vueuse/core`、`easy-fns-ts`                                                                                                                                                 |
-| `@walnut/ui-composite`      | composite 层：组合 base / motion / hoc，产出新的字段 / 展示契约（Select / Radio / ButtonConfirm …）        | Vue 3 / naive-ui（peer）、`@walnut/ui`、`@walnut/ui-motion`、`@walnut/hoc`、`@walnut/client`、`@walnut/types`、`@walnut/utils`、`@vueuse/core`、`easy-fns-ts`                                                                                              |
-| `@walnut/ui-motion`         | motion 层：过渡 / 翻牌 / 滚动等时间维度展示（Transition / Flipper / FlipClock / TextScroll）               | Vue 3（peer，唯一 peer）、`@walnut/client`、`@vueuse/core`、`easy-fns-ts`、`lodash-es`                                                                                                                                                                     |
+| `@walnut/ui-composite`      | composite 层：组合 base / motion / hoc，产出新的字段 / 展示契约（Select / Radio / ButtonConfirm …）        | Vue 3 / naive-ui（peer）、`@walnut/ui`、`@walnut/ui-motion`、`@walnut/hoc`、`@walnut/client`、`@walnut/types`、`@walnut/utils`、`@vueuse/core`、`easy-fns-ts`、`lodash-es`                                                                                 |
+| `@walnut/ui-motion`         | motion 层：过渡 / 翻牌 / 滚动等时间维度展示（Transition / Flipper / FlipClock / TextScroll）               | Vue 3（peer，唯一 peer）、`@walnut/client`、`@vueuse/core`、`animate.css`、`easy-fns-ts`、`lodash-es`                                                                                                                                                      |
 | `@walnut/ui-plugin`         | plugin 层：以三方库为能力核心的封装（Password / SignPad / Vendor 封装 …），轻 / 重能力库均走 optional peer | Vue 3 / naive-ui（peer）+ 各组件的能力库（optional peer，清单以 plugin manifest 为判据）、`@walnut/ui`、`@walnut/ui-composite`、`@walnut/hoc`、`@walnut/client`、`@walnut/contract`、`@walnut/utils`、`@vueuse/core`、`easy-fns-ts`、`lodash-es`、`nanoid` |
 | `@walnut/eslint-config`     | ESLint 共享预设（base / vue / nest）                                                                       | ESLint（peer）                                                                                                                                                                                                                                             |
 | `@walnut/commitlint-config` | commitlint 规则（scope-enum 等）                                                                           | commitlint                                                                                                                                                                                                                                                 |

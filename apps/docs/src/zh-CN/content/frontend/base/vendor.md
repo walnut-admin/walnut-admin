@@ -2,7 +2,7 @@
 
 > **2026-12-03 迁移说明**：admin 的 `components/Vendor` 目录已清空。第三方库的 Vue 封装
 > （Mindmap / CodeMirror / CodeMirrorMerge / ECharts / Tinymce / Cropper / JSONEditor /
-> LocationPicker / OSSUpload，以及 P4 已迁的 Password / SignPad / PhoneNumberInput）全部住在
+> LocationPicker / OSSUpload，以及 P4 已迁的 Password / SignPad 与 B3 已迁的 PhoneNumberInput）全部住在
 > workspace 包 `@walnut/ui-plugin`；三方能力库按 **optional peer** 登记，不随包进 `dependencies`。
 > 宿主 public 资产与消费者编译配置的三项契约（tinymce / cropperjs / ali-oss）写在
 > [plugin README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/ui/plugin/README.md)。

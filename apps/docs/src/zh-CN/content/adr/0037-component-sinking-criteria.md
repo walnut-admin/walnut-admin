@@ -66,7 +66,9 @@ ADR 0034 重建 `@walnut/ui` 后，UI 分层四包（base / composite / motion /
   `ButtonRetry`、`AppFullScreen`、`AppNotAuthorized`（后两者是 Modal / Table 的前置解耦件）。
 - **解耦后迁 7 个**：`Modal / Drawer / Descriptions`（advanced 三件，Modal 是 11 个文件的
   枢纽）、`Dict / DictLabel`（generic 化：收 `options` / `fetchOptions` / `tagType` props，
-  字典 store 不进包）、`CountryCallingSelect`（geo store 改 `defaultCountry` prop）、
+  字典 store 不进包；**实现偏差说明（2026-12-03）**：实际落地为 `options` / `labelResolver` /
+  `loading`，`tagType` 在 `DictLabel` —— 按 ADR 不回溯惯例保留 Decision 原文）、
+  `CountryCallingSelect`（geo store 改 `defaultCountry` prop）、
   `PhoneNumberInput`（libphonenumber optional peer）。
 - **generic 化加做 `AreaCascader`**（3 个 area API 改 loader props），随解耦批迁 composite。
 - **留置但做一项前置解绑**：`BaseAPIType`（`apps/admin/src/api/base.ts`，绑定 admin axios

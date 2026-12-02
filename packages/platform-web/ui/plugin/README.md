@@ -22,20 +22,23 @@
 `phrases.ts`，Tinymce 带 `resource.ts`，JSONEditor 带 `json-editor-dark.css`，OSSUpload 带
 `ali-client.ts`）：
 
-| 组件             | 形态                                                                                  | 实际依赖                                                                                                                                                               |
-| ---------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CodeMirror       | `vue-codemirror` 编辑器 + 撤销/重做/搜索工具条；文案 / 语言 / 主题走三个座位          | `vue-codemirror` / `codemirror` / `@codemirror/{commands,search,theme-one-dark,view,autocomplete,lang-javascript}`（optional peer）· `@walnut/contract` · `@walnut/ui` |
-| CodeMirrorMerge  | `@codemirror/merge` 双栏 JSON diff；暗色主题走 `useUiDarkMode()` 座位                 | `codemirror` / `@codemirror/{merge,lang-json,state,theme-one-dark}`（optional peer）                                                                                   |
-| Cropper          | `cropperjs` 2 的原生自定义元素裁剪器；文案走 `useUiT()` 座位                          | `cropperjs`（optional peer）· `@walnut/client` · `@walnut/ui` · `@walnut/ui-composite` · `@walnut/utils` · `@vueuse/core` · `nanoid`                                   |
-| ECharts          | `echarts/core` 按需注册的图表容器；暗色 / 语言 / reducedMotion 走三个座位             | `echarts`（optional peer）· `@walnut/ui` · `lodash-es`                                                                                                                 |
-| JSONEditor       | `json-editor-vue` 树形 JSON 编辑；暗色走 `useUiDarkMode()` 座位，暗色 CSS 随包分发    | `json-editor-vue`（optional peer）· `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                                                                             |
-| LocationPicker   | 百度地图 WebGL 选点；`ak` / `defaultCenter` 由宿主 props 注入                         | `@walnut/ui` · `@walnut/ui-composite` · `@walnut/utils` · `@vueuse/core` · `naive-ui`                                                                                  |
-| Mindmap          | `mind-elixir` 思维导图容器；暗色主题走 `useUiDarkMode()` 座位                         | `mind-elixir`（optional peer）· `@walnut/ui` · `easy-fns-ts`                                                                                                           |
-| OSSUpload        | `ali-oss` 上传（单传 / 分片）；STS 走 `stsProvider` prop，`AliOSSClient` 子路径导出   | `ali-oss`（optional peer）· `@walnut/client` · `@walnut/ui` · `@walnut/ui-composite` · `@walnut/utils` · `easy-fns-ts` · `lodash-es`                                   |
-| Password         | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件                 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                                                        |
-| PhoneNumberInput | `n-grid` + `n-input` 电话号码输入；国家码选择复用 composite 的 `CountryCallingSelect` | `libphonenumber-js`（optional peer）· `@walnut/ui` · `@walnut/ui-composite`                                                                                            |
-| SignPad          | `signature_pad` 画板 + 水印 + 画笔/颜色/撤销/下载工具条                               | `signature_pad` / `html-to-image`（optional peer）· `@walnut/client` · `@walnut/hoc` · `@walnut/ui` · `@walnut/utils` · `easy-fns-ts`                                  |
-| Tinymce          | `@tinymce/tinymce-vue` 富文本；皮肤 / 语言走座位，脚本地址走 `scriptSrc` prop         | `@tinymce/tinymce-vue`（optional peer）· `tinymce`（optional peer，仅类型；运行时是宿主 public 脚本）· `easy-fns-ts`                                                   |
+| 组件             | 形态                                                                                  | 关键依赖                                                                                                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CodeMirror       | `vue-codemirror` 编辑器 + 撤销/重做/搜索工具条；文案 / 语言 / 主题走三个座位          | `vue-codemirror` / `codemirror` / `@codemirror/{autocomplete,commands,lang-javascript,search,theme-one-dark,view}`（optional peer）· `@walnut/contract` · `@walnut/hoc` · `@walnut/ui` · `easy-fns-ts` · `naive-ui` |
+| CodeMirrorMerge  | `@codemirror/merge` 双栏 JSON diff；暗色主题走 `useUiDarkMode()` 座位                 | `codemirror` / `@codemirror/{lang-json,merge,state,theme-one-dark}`（optional peer）· `@walnut/hoc` · `@walnut/ui`                                                                                                  |
+| Cropper          | `cropperjs` 2 的原生自定义元素裁剪器；文案走 `useUiT()` 座位                          | `cropperjs`（optional peer）· `@walnut/client` · `@walnut/hoc` · `@walnut/ui` · `@walnut/ui-composite` · `@walnut/utils` · `@vueuse/core` · `nanoid` · `naive-ui`                                                   |
+| ECharts          | `echarts/core` 按需注册的图表容器；暗色 / 语言 / reducedMotion 走三个座位             | `echarts`（optional peer）· `@walnut/hoc` · `@walnut/ui` · `@vueuse/core` · `easy-fns-ts` · `lodash-es`                                                                                                             |
+| JSONEditor       | `json-editor-vue` 树形 JSON 编辑；暗色走 `useUiDarkMode()` 座位，暗色 CSS 随包分发    | `json-editor-vue`（optional peer）· `@walnut/hoc` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                                                                                                          |
+| LocationPicker   | 百度地图 WebGL 选点；`ak` / `akProvider` / `defaultCenter` 由宿主 props 注入          | `@walnut/ui` · `@walnut/ui-composite` · `@walnut/utils` · `@vueuse/core` · `naive-ui`                                                                                                                               |
+| Mindmap          | `mind-elixir` 思维导图容器；暗色主题走 `useUiDarkMode()` 座位                         | `mind-elixir`（optional peer）· `@walnut/hoc` · `@walnut/ui` · `easy-fns-ts`                                                                                                                                        |
+| OSSUpload        | `ali-oss` 上传（单传 / 分片）；STS 走 `stsProvider` prop，`AliOSSClient` 子路径导出   | `ali-oss`（optional peer）· `@walnut/client` · `@walnut/hoc` · `@walnut/ui` · `@walnut/utils` · `easy-fns-ts` · `lodash-es` · `naive-ui`                                                                            |
+| Password         | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件                 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core` · `naive-ui`                                                                                        |
+| PhoneNumberInput | `n-grid` + `n-input` 电话号码输入；国家码选择复用 composite 的 `CountryCallingSelect` | `libphonenumber-js`（optional peer）· `@walnut/ui` · `@walnut/ui-composite` · `naive-ui`                                                                                                                            |
+| SignPad          | `signature_pad` 画板 + 水印 + 画笔/颜色/撤销/下载工具条                               | `signature_pad` / `html-to-image`（optional peer）· `@walnut/client` · `@walnut/hoc` · `@walnut/ui` · `@walnut/utils` · `easy-fns-ts` · `naive-ui`                                                                  |
+| Tinymce          | `@tinymce/tinymce-vue` 富文本；皮肤 / 语言走座位，脚本地址走 `scriptSrc` prop         | `@tinymce/tinymce-vue`（optional peer）· `tinymce`（optional peer，仅类型；运行时是宿主 public 脚本）· `@walnut/hoc` · `@walnut/ui` · `easy-fns-ts` · `naive-ui`                                                    |
+
+表内按源码 import 逐组件校对（`vue` 是所有组件的隐式 peer，未逐行列出）；`codemirror` 在 CodeMirror 行是
+`vue-codemirror` 的运行期 peer，宿主装 `vue-codemirror` 时一并安装。
 
 `PhoneNumberInput` 的内嵌子件 `CountryCallingSelect` 已在 B3 批解耦（geo store → `defaultCountry`
 prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composite 的组件入口；默认国家码由
@@ -101,7 +104,7 @@ admin 页面冒烟 / 运行时断言验证。
 API**（迁移前是先 `AliOSSClient.instance.getConfig()` 再 import）。STS 凭证由宿主经
 `stsProvider` prop 注入，形状与 admin 的 `getAliSTSTokenAPI` 返回一致：
 `() => Promise<{ accessKeyId, accessKeySecret, stsToken, region, bucket }>`；组件在 `onMounted`
-里 `setStsProvider()` 并惰性取 token。`AliOSSClient` 通过
+里 `setStsProvider()` 并立即 `await getConfig()` 取 token（挂载即取，不是首次上传才请求）。`AliOSSClient` 通过
 `@walnut/ui-plugin/components/OSSUpload/ali-client` 子路径单独导出（admin 的 `AvatarUpload`
 用它 `getClient()`，在消费点先 `setStsProvider(getAliSTSTokenAPI)`）。错误提示不再由 client
 弹 toast：`upload` / `multiUpload` 收可选的 `onError` 回调，组件传 `useUiMessage()` 座位的
@@ -143,8 +146,8 @@ mind-elixir / json-editor-vue 一类）→ 同样进本包（ADR 0037 Decision 3
 - 源码里的每个裸包说明符都必须在 `dependencies` / `devDependencies` / `peerDependencies`
   之一声明（`lint:ui-layers` 的 `undeclared-dependency` 规则；optional peer 也在这三处之内）；
 - 每个非必选 peer 必须**三处齐备**：`peerDependencies` + `peerDependenciesMeta.<name>.optional`
-  + `devDependencies`（peer / dev 两处版本同为 `catalog:`）。`vue` / `naive-ui` 两个必选 peer
-  不参与核对；缺任一处由 `lint:ui-layers` 的 `optional-peer-manifest` 规则报出。
+  - `devDependencies`（peer / dev 两处版本同为 `catalog:`）。`vue` / `naive-ui` 两个必选 peer
+    不参与核对；缺任一处由 `lint:ui-layers` 的 `optional-peer-manifest` 规则报出。
 
 ## 导出面
 
@@ -212,7 +215,7 @@ mind-elixir / json-editor-vue 一类）→ 同样进本包（ADR 0037 Decision 3
   `LocationPicker` 随迁入（无 npm peer）：`ak`（或异步 `akProvider`）与 `defaultCenter` 改 props，
   宿主 store 读取移到 admin demo，百度地图全局类型随组件迁入 `types.ts`。`OSSUpload` 随迁入，`ali-oss` 按 optional
   peer 三处登记；**入口副作用反模式修复**——入口不再 `getConfig()`，STS 改 `stsProvider` prop、
-  组件 `onMounted` 惰性取 token，`AliOSSClient` 单独导出到
+  组件 `onMounted` 立即取 token，`AliOSSClient` 单独导出到
   `@walnut/ui-plugin/components/OSSUpload/ali-client`（admin 的 `AvatarUpload` 改走该子路径）。
   admin 的 `components/Vendor/` 目录至此清空。
 

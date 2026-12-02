@@ -87,7 +87,7 @@ const BUILT_IN_EXTRA = {
   TransitionSelect: () => import('@walnut/ui-composite/components/TransitionSelect/index'),
 } satisfies FormItemTable
 
-/** 业务表单项（`Business:<key>`）—— 位于 `apps/admin/src/components/Business/` */
+/** 业务表单项（`Business:<key>`）—— 已迁包的条目直接用包说明符，其余位于 `apps/admin/src/components/Business/` */
 const BUILT_IN_BUSINESS = {
   AreaCascader: () => import('@walnut/ui-composite/components/AreaCascader/index'),
   Dict: () => import('@/components/Business/Dict'),
