@@ -28,13 +28,15 @@ Tailwind v3 兼容）· Pinia · Vue Router（web history）· Vue I18n
 ## 组件与 store 约定
 
 - 组件一律 `ComponentName/index.ts`（导出）+ `ComponentName/index.vue`（实现）。
+- **新增 / 迁移 UI 组件 = 改 componentMap + 跑 `pnpm --filter @walnut/admin build` 重生成 dts + 手动冒烟**。
+  componentMap、vite resolver、`types/generated/components.d.ts` 三处同步缺一处 = 构建全绿但页面
+  **静默不渲染**（没有构建门禁能拦，只有冒烟能抓）。
 - API 函数以 `API` 结尾。
 - **`apps/admin/build/` 只剩 app 专属的构建脚本与常量**（codegen、路径）——
   Vite 插件表 / 开发代理 / env schema 已抽到 [`@walnut/vite-config`](../../tooling/vite-config/)；
   改它等于改构建，别在里面写业务逻辑。
 - store 一律手写 `defineStore` + inside / outside 访问器（现状模式）；`createWalnutStore()`
   工厂已于 2026-12 退役（全仓 0 消费），新 store 别再找它。
-- 仓库级的组件与 store 约定见根 [`AGENTS.md`](../../AGENTS.md) 的「关键纪律」8 / 9。
 
 ## 三个容易踩的生成物
 
