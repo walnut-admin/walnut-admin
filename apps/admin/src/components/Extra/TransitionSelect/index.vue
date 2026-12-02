@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { SelectMixedOption } from 'naive-ui/es/select/src/interface'
+import { transitionNames } from '@walnut/ui-motion/const/transition'
 import { ref } from 'vue'
-import { AppConstTransitionName } from '@/const/transition'
 
 defineOptions({
   name: 'WCompExtraTransitionSelect',
@@ -10,7 +10,7 @@ defineOptions({
 const value = defineModel<string | null>('value')
 
 function getChilren(group: string) {
-  return Object.entries(AppConstTransitionName)
+  return Object.entries(transitionNames)
     .map(([key, value]) => ({
       value,
       label: key,
