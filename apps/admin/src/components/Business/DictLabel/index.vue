@@ -1,7 +1,9 @@
 <script lang="ts" setup>
 import type { ICompBusinessDictLabelProps } from './types'
-import { computed, onBeforeMount } from 'vue'
-import { getDictTarget, useDict } from '@/hooks/core/useDict'
+import WDictLabel from '@walnut/ui-composite/components/DictLabel/index'
+import { NSpin } from 'naive-ui'
+import { onBeforeMount } from 'vue'
+import { useDict } from '@/hooks/core/useDict'
 
 defineOptions({
   name: 'WCompBusinessDictLabel',
@@ -9,9 +11,12 @@ defineOptions({
 
 const { dictType, dictValue } = defineProps<ICompBusinessDictLabelProps>()
 
-const { loading, execDict } = useDict(dictType)
-
-const target = computed(() => getDictTarget(dictType, dictValue as string))
+/**
+ * 宿主薄壳：字典的拉取 / 缓存是 admin 的宿主能力（`@/api` + 模块级 Map），
+ * 展示契约已下沉到 `@walnut/ui-composite` 的 `DictLabel`（只收 `options` / `dictValue`）。
+ * 保留本目录与 `WDictLabel` 解析名，Table / Descriptions 的宿主消费面零改动。
+ */
+const { loading, execDict, dictData } = useDict(dictType)
 
 async function onInit() {
   if (!dictType) {
@@ -25,12 +30,7 @@ onBeforeMount(onInit)
 </script>
 
 <template>
-  <n-spin :show="loading" :content-style="{ width: '100% !important' }">
-    <template v-if="target">
-      <n-tag v-if="target.tagType" :type="target.tagType">
-        {{ $t(target.label!) }}
-      </n-tag>
-      <span v-else>{{ $t(target.label!) }}</span>
-    </template>
-  </n-spin>
+  <NSpin :show="loading" :content-style="{ width: '100% !important' }">
+    <WDictLabel :options="dictData?.dictData" :dict-value="dictValue" />
+  </NSpin>
 </template>
