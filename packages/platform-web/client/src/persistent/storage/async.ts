@@ -1,13 +1,72 @@
 import type { IStorageAsync, IStorageData, IStorageOptions } from '@walnut/types/storage'
 import type { Ref } from 'vue'
-import { useDebounceFn } from '@vueuse/core'
+import { tryOnUnmounted, useDebounceFn } from '@vueuse/core'
 import { cloneDeep } from 'lodash-es'
 import superjson from 'superjson'
 import { ref, shallowReactive, watch } from 'vue'
 import { version } from '../../../package.json' with { type: 'json' }
-import { useExpireTimer } from '../../timer/useExpireTimer'
 import { getStorageKey } from '../shared'
 import { asyncLocalStorage } from './localStorage'
+
+interface ExpireTimerOptions {
+  onExpire: () => void | Promise<void>
+}
+
+function createExpireTimer(opts: ExpireTimerOptions) {
+  const { onExpire } = opts
+
+  // Save the timeout ID for easy cancellation
+  let timerId: ReturnType<typeof setTimeout> | null = null
+
+  // Clear the current timer
+  function stop() {
+    if (timerId) {
+      clearTimeout(timerId)
+      timerId = null
+    }
+  }
+
+  /* ---------- The following is the implementation of setLongTimeout ---------- */
+  function setLongTimeout(callback: () => void | Promise<void>, delay: number) {
+    const MAX_TIMEOUT = 2 ** 31 - 1 // 2147483647
+
+    if (delay <= MAX_TIMEOUT) {
+      timerId = setTimeout(callback, delay)
+      return
+    }
+
+    timerId = setTimeout(() => {
+      setLongTimeout(callback, delay - MAX_TIMEOUT)
+    }, MAX_TIMEOUT)
+  }
+
+  /**
+   * Set or refresh the timer
+   * @param expireAt Expiration timestamp; pass null to cancel immediately
+   */
+  function arm(expireAt: number | null) {
+    stop()
+
+    if (expireAt === null) return
+
+    const now = Date.now()
+    const delay = expireAt - now
+
+    if (delay <= 0) {
+      // Already expired, trigger asynchronously
+      Promise.resolve().then(onExpire)
+      return
+    }
+
+    // Long timeout implementation
+    setLongTimeout(onExpire, delay)
+  }
+
+  // Automatically clean up when the component is unmounted
+  tryOnUnmounted(stop)
+
+  return { arm, clear: stop }
+}
 
 function toShallowReactive<T>(value: T): T {
   if (
@@ -39,7 +98,7 @@ export async function useAppStorageAsync<T>(
   let isInitializing = true // 添加初始化标志
   let cachedExpireTime: number | null = null // 缓存过期时间
 
-  const { arm: armExpireTimer, clear: clearExpireTimer } = useExpireTimer({
+  const { arm: armExpireTimer, clear: clearExpireTimer } = createExpireTimer({
     onExpire: async () => {
       resetToInitial()
     },
