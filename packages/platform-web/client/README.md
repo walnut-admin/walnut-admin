@@ -16,9 +16,9 @@
 - `hooks/` —— Vue composable：`core/`（`useState` / `useProps` / `useContext` / `useLocalRefresh`）、`vueuse/`（vueuse 薄封装）、`web/`、`component/`
 - `persistent/` —— 存储子系统：`storage/`（sync / async 两个与 `ref` 同形的 composable；过期定时器逻辑内联在其中）、`idb/`（存在 IndexedDB 里的 AES-GCM 主密钥）、`enhance/`（AES-GCM / Base64 增强层；`async.ts` / `sync.ts` 是给任意 `Storage` 套透明加解密的装饰器，2026-11 从 `@walnut/utils` 搬来）
 - `types/` —— Vue 专属类型声明（`.d.ts`）
-- `queue.ts`、`regex.ts` —— 顶层单文件：`SingletonPromise<T>`（并发去重）与 `isEmailAddress` / `isPhoneNumber`（全锚定）。**这两个与环境无关，但只有前端消费**，2026-11 批次 4（决策 D7）从 `@walnut/utils` 下沉到这里 —— 不要因为它们「看起来像纯函数」又把它们上提到 platform-any。
+- `queue.ts`、`regex.ts` —— 顶层单文件：`SingletonPromise<T>`（并发去重）与 `isEmailAddress` / `isPhoneNumber`（全锚定）。这两个不依赖浏览器 API，留在这里的理由是**消费者位置与当前批次范围**：2026-11 批次 4（决策 D7）从 `@walnut/utils` 下沉到这里，当时只有前端消费；将来出现跨端消费者时，按 ADR 0035 的纯度判据（零平台专有 API + ≥1 消费者）迁回 platform-any，而不是「纯函数不能上提」。
 
-**边界**：只有**两端对同一批字节 / 同一棵树负责**的算法才进 `@walnut/utils`（2026-11 起只剩 `sign-raw` 与 `object-paths`，见决策 D7）—— 「纯函数」本身不再是上提的理由；跨端共享的类型与常量进 `@walnut/types` / `@walnut/contract`；HTTP 机制进 `@walnut/http`；UI 组件留在 `apps/admin`（2026-11 起不再有 `@walnut/ui` 包）。本包不能被 `@walnut/server` 引用 —— turbo 边界（`backend` → deny `platform-web`）与 ESLint（`@walnut/eslint-config/nest` 的 `no-restricted-imports`）各拦一道。
+**边界**：`@walnut/utils`（platform-any）的准入是 ADR 0035 的**纯度判据** —— 零平台专有 API + ≥1 真实消费者，消费者只在前端不影响准入；密码学 / 安全类另加「两端逐字节同源」（`sign-raw` / `object-paths`）。所以本包只放依赖 Vue / 浏览器 API 的工具，纯函数不要仅因「只有前端消费」就留在这里。跨端共享的类型与常量进 `@walnut/types` / `@walnut/contract`；HTTP 机制进 `@walnut/http`；UI 组件留在 `apps/admin`（2026-11 起不再有 `@walnut/ui` 包）。本包不能被 `@walnut/server` 引用 —— turbo 边界（`backend` → deny `platform-web`）与 ESLint（`@walnut/eslint-config/nest` 的 `no-restricted-imports`）各拦一道。
 
 ## 导出面
 
@@ -52,8 +52,9 @@ scrollTop.value.dashboard = 320
 ```
 
 ```ts
-// 2. 桶入口：Web Crypto 的 AES-256-GCM（默认产出 iv|ciphertext|tag 的 Base64）
-import { aesGcmDecrypt, aesGcmEncrypt, generateAes256Key } from '@walnut/client'
+// 2. Web Crypto 子路径：AES-256-GCM（默认产出 iv|ciphertext|tag 的 Base64）
+import { generateAes256Key } from '@walnut/client/browser/crypto/shared'
+import { aesGcmDecrypt, aesGcmEncrypt } from '@walnut/client/browser/crypto/symmetric/aes-gcm'
 
 const key = await generateAes256Key()
 const cipher = await aesGcmEncrypt(key, 'hello')
@@ -71,7 +72,7 @@ const plain = await aesGcmDecrypt(key, cipher) // 解不开时返回 null，不�
 
 - **用例面很窄**：`vitest.config.ts`（jsdom + `@vitejs/plugin-vue`）与 `test: vitest run --passWithNoTests` 都在，但包内只有 `src/browser/__tests__/shared.test.ts` 一个用例文件（覆盖 `browser/shared.ts` 的纯函数面，D7 下沉后与 `@walnut/utils` 的同源断言仍在这里对拍）；ADR 0015 给本包定的覆盖率目标是 80%，离得更远的是用例数量而不是配置。
 - **`browser/shared.ts` 混了两类东西**：`detectDeviceType` / `getCPUCoreCount` 需要浏览器，而 `getBoolean` / `getFunctionBoolean` / `objectToPaths` / `pathsToObject` 是纯函数 —— ADR 0017 §4「已知问题」记的就是这条（Phase 2 可考虑分离）。
-- **ADR 0017 §4 的「从 apps/admin 迁入」清单没走完**：`utils/persistent/migrate.ts`（`setupStorageMigrations()`）、`utils/window/open.ts`（仍直接 import `@/router/routes/mainout`）、`hooks/component/useCountdown.ts`、`hooks/component/useDriver.ts` 至今留在 admin —— 对照 ADR 0017 §4 的迁入表与实际文件位置；同表中 `Cookie` 一条已完成（admin 只剩一行重导出）。
+- **ADR 0017 §4 的「从 apps/admin 迁入」清单没走完**：`utils/persistent/migrate.ts`（`setupStorageMigrations()`）、`utils/window/open.ts`（仍直接 import `@/router/routes/mainout`）、`hooks/component/useCountdown.ts`、`hooks/component/useDriver.ts` 至今留在 admin —— 对照 ADR 0017 §4 的迁入表与实际文件位置；同表中 `Cookie` 一条已完成：shim 已删，admin 消费方直连 `@walnut/client/browser/cookie`。
 - **持久化载荷里的 `_v` 没有消费方**：`storage/{sync,async}.ts` 写入时都记 `_v: version`（包版本），但读回只解析 `v` 与 `e`（过期时间），全仓对 `_v` 只有这两处写入 + 类型声明 —— 也就是说跨版本迁移仍由 admin 的 `utils/persistent/migrate.ts` 承担，而它正是上面那条未迁入的清单成员。
 - **`./types/*` 只能 `import type`**：该子路径映射到 `src/types/*.d.ts`，运行时 import 会落到没有 JS 产物的文件；要取值就走 `./*`。
 
