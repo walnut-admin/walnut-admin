@@ -585,6 +585,13 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-check-turbo-cache'],
   },
   {
+    id: 'lint:ui-layers',
+    group: '门禁',
+    label: 'UI 目录组的层内禁止面（@/ 别名 / vue-i18n / 模板 $t / @walnut/ui/src 深路径）',
+    why: '包边界挡不住这三类写法：@/ 别名靠 Vite 兜底、vue-i18n 会让同 program 内所有 $t 变合法（分层探针失效）、模板 $t 依赖宿主全局注入。扫描面是组内各子包的 src/，新增子包自动纳入。',
+    argv: ['exec', 'walnut-check-ui-layers'],
+  },
+  {
     id: 'lint:pre-hooks',
     group: '门禁',
     // 措辞从**名单本身**推导：名字住在 ci/pre-hook-consumers.ts（唯一真源），
