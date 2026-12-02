@@ -15,8 +15,9 @@
 
 ## 它是什么
 
-`src/components/<Name>/` 下每个组件固定三件（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型），
-形态与它在 admin 里的原位置逐字一致（迁移是整目录平移，不是文件重组）：
+`src/components/<Name>/` 下**多数组件三件**（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型）；
+无自有 props 类型时可省 `types.ts`，子组件放同目录或 `src/`。形态与它在 admin 里的原位置逐字一致
+（迁移是整目录平移，不是文件重组）：
 
 | 组件        | 形态                                                                   |
 | ----------- | ---------------------------------------------------------------------- |
@@ -36,7 +37,7 @@
 
 ## 已迁出：composite 层（P2a）
 
-以下 5 个组件已整体平移到 [`@walnut/ui-composite`](../composite/README.md)，实现逐字未改：
+以下 M1 的 composite 类组件已整体平移到 [`@walnut/ui-composite`](../composite/README.md)，实现逐字未改：
 
 | 组件       | 迁出原因                                          |
 | ---------- | ------------------------------------------------- |
@@ -101,8 +102,9 @@
   admin 侧也只能走上面的 exports 说明符，不得 import `@walnut/ui/src/...`。
 - **不产 dist、不进后端**：`platform-web` turbo tag 让 `backend` 结构上不可能依赖本包；
   `verify-deploy-stage` 的产物清单与本包无关。
-- **本包不设独立测试 runner**：验收靠 admin 的 `types:check` 与生产构建 / 页面冒烟
-  （ADR 0034 Consequences；是否需要包级 `test` 任务留到批次 2 之后）。
+- **本包不设独立测试 runner**：验收靠 admin 的 `types:check` 与生产构建 / 页面冒烟。2026-12-02
+  决定**暂不补**包级 `test` 任务（迁移代码逐行平移、无新增纯函数），判据与解冻条件见
+  [架构待办「UI 分层遗留」](../../../../apps/docs/src/zh-CN/content/monorepo/architecture-todo.md#ui-分层遗留2026-12-02)。
 
 ## admin 侧的三处发现机制
 
@@ -120,15 +122,15 @@
 
 - 2026-12-02 M1 S1：建包 + 迁入 DatePicker / InputNumber / Switch（A 类纯透传，实现逐字未改）。
 - 2026-12-02 M1 S2–S3：迁入 TreeSelect / Dropdown、Select / Radio / Checkbox。
-- 2026-12-02 M1 补迁（`61a98681`）：S1–S3 分组漏列的 DynamicTags / TimePicker 补齐 —— 至此
-  10 个组件全部在包内（A 类 7 + C 类 3）。详见
+- 2026-12-02 M1 补迁（`61a98681`）：S1–S3 分组漏列的 DynamicTags / TimePicker 补齐 —— 至此 M1
+  批次 1 的组件全部在包内（A 类 + C 类）。详见
   [`ui-package-m1-plan.md`](../../../../apps/docs/src/zh-CN/content/plans/ui-package-m1-plan.md)。
 - 2026-12-02 P0：目录组容器化，本包整体下沉到 `base/`，包名与 exports 不变（消费方零改动）。
-- 2026-12-02 P1：base 扩建 + 自包含化。7 个组件改为显式 import naive 组件（不再依赖宿主
+- 2026-12-02 P1：base 扩建 + 自包含化。M1 迁入的组件改为显式 import naive 组件（不再依赖宿主
   resolver）；迁入 Icon / Message / Title / Arrow / Input / ColorPicker / AbsImage / Button
   （Icon 的字号改 `size` prop、Button 的 `auth` 改 inject 权限座位、Input 的 `copiable`
-  自带剪贴板反馈）；ButtonRetry 只做倒计时解耦，仍留 admin（P2 随 composite 迁）。
-- 2026-12-02 P2a：5 个 composite 组件（Radio / Checkbox / Select / TreeSelect / Dropdown）
+  自带剪贴板反馈）；ButtonRetry 的纯展示件在 P2b 进 composite，持久化包装留 admin。
+- 2026-12-02 P2a：M1 的 composite 类组件（Radio / Checkbox / Select / TreeSelect / Dropdown）
   整体平移到 `@walnut/ui-composite`；base 删除 `@walnut/hoc` 依赖，矩阵 `ui ✗ hoc` 生效。
 
 ## 相关

@@ -14,8 +14,10 @@
 
 ## 它是什么
 
-`src/components/<Name>/` 下每个组件固定三件（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型），
-与它在 admin 的 `components/Extra/` 里的原位置逐字一致（迁移是整目录平移，不是文件重组）：
+`src/components/<Name>/` 下**多数组件三件**（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型）；
+无自有 props 类型时可省 `types.ts`，子组件放同目录或 `src/`（FlipClock 的 `item.vue`、
+TextScroll 的 `src/*.vue` 就是这两种形态）。与它在 admin 的 `components/Extra/` 里的原位置逐字一致
+（迁移是整目录平移，不是文件重组）：
 
 | 组件       | 形态                                                                 | 实际依赖                                      |
 | ---------- | -------------------------------------------------------------------- | --------------------------------------------- |
@@ -81,7 +83,7 @@ TransitionSelect 不是模板标签注册项（它走 Form 的 `componentMap`）
 
 - 2026-12-02 P3：从 admin 的 `components/Extra/` 整目录平移 Transition / Flipper / FlipClock /
   TextScroll，实现逐字未改（只把 `@/const/transition` 改成包内相对路径）；同时把
-  `@/const/transition` 上收为 `src/const/transition.ts`，admin 侧 7 处 import 与
+  `@/const/transition` 上收为 `src/const/transition.ts`，admin 侧的相关 import 与
   `const/index.ts` barrel、`store/types.d.ts` 全部改源，旧文件删除。
 
 ## 相关
