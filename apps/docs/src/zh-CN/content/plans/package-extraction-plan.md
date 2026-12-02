@@ -75,15 +75,15 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 
 **中期（无触发条件，按序执行）**：
 
-| 批  | 内容                                                                | 前置                                             |
-| --- | ------------------------------------------------------------------- | ------------------------------------------------ |
-| M1  | `@walnut/ui` 建包 + 批次 1（A 类透传 + C 类值转换）                 | S5 清完 admin 的死面                             |
-| M2  | UI 包批次 2（B 类纯展示件）                                         | M1 建包 + 三处同步机制稳定                       |
-| M3  | hooks 参数化迁 client：`useAppDark` / `openOAuthWindow` 拆分        | M2（先让 UI 包的消费面固定）                     |
-| M4  | 包治理：contract dist barrel / `sideEffects: false` / 发布模拟      | M1（新包建立后统一治理）                         |
-| M5  | server 六层边界看守核对（保留既有 ESLint 分层规则，只补待证实盲区） | —（可与 M1-M4 并行）                             |
-| M6  | turbo tag 分轴（kind / platform / layer）+ deny → allow             | 以 `apps/server/eslint.config.ts` 现有层名单为准 |
-| M7  | naive 强耦合 hook 的 adapter 评估（可选）                           | M1 / M2（UI 包消费面稳定）                       |
+| 批  | 内容                                                                                      | 前置                                             |
+| --- | ----------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| M1  | `@walnut/ui` 建包 + 批次 1（A 类透传 + C 类值转换）——**已实施（2026-12-02），待人工冒烟** | S5 清完 admin 的死面                             |
+| M2  | UI 包批次 2（B 类纯展示件）                                                               | M1 建包 + 三处同步机制稳定                       |
+| M3  | hooks 参数化迁 client：`useAppDark` / `openOAuthWindow` 拆分                              | M2（先让 UI 包的消费面固定）                     |
+| M4  | 包治理：contract dist barrel / `sideEffects: false` / 发布模拟                            | M1（新包建立后统一治理）                         |
+| M5  | server 六层边界看守核对（保留既有 ESLint 分层规则，只补待证实盲区）                       | —（可与 M1-M4 并行）                             |
+| M6  | turbo tag 分轴（kind / platform / layer）+ deny → allow                                   | 以 `apps/server/eslint.config.ts` 现有层名单为准 |
+| M7  | naive 强耦合 hook 的 adapter 评估（可选）                                                 | M1 / M2（UI 包消费面稳定）                       |
 
 **长期（触发条件制）**：见 §5。触发条件未满足时**不排期、不预研到代码**。
 
@@ -189,7 +189,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 
 ## 4. 中期（无触发条件，按序执行）
 
-### M1 `@walnut/ui` 建包 + 批次 1
+### M1 `@walnut/ui` 建包 + 批次 1（已实施 2026-12-02 · 待人工冒烟；执行细则见 [M1 细致计划](./ui-package-m1-plan.md)）
 
 **建包**（按仓库既有的新建包 checklist，判据不抄步骤）：platform-web 组；`private: true`、`type: module`；`exports` 的 `./*` 指 `./src/*.ts`；`peerDependencies` 只放 `vue` + `naive-ui`（catalog 版本）；`dependencies` **如实登记迁入组件的实际 import**：`@walnut/client`（Dropdown 的 `useProps` / `isInSetup`）、`@walnut/hoc`（Select / Radio / Checkbox 的 `WithValue`，方向单向 ui → hoc）、`easy-fns-ts`（TreeSelect / Select）；批次 2 再补 `@zxcvbn-ts/core`、`@vueuse/core` 等（Transition 所需的 `lodash-es` 届时一并登记）。**HOC 已拆出为独立包**（`@walnut/hoc`，先于 M1 实施），其依赖与迁移步骤见 [HOC 包实施计划](./hoc-package-plan.md)。**纯净度评估**：这些都是平台基建与轻三方，且 `hoist: false` 下必须显式声明、否则包内解析直接失败；store / i18n / router / 业务依赖仍为零。包级 `turbo.json` 的 `tags` 为 `["shared", "platform-web"]`（带 `shared` 才能继承「shared 不得依赖 app」）、`build.outputs: []`；`tsconfig` 用 `vue.json` 预设；登记进 `pnpm-workspace.yaml` 的 `versioning.fixed` 组、commitlint `SCOPES`、knip 与文档三处（架构页 / turbo 包表 / package-scripts）。
 
