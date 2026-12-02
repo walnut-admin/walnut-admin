@@ -42,6 +42,13 @@
           "deny": ["kind-app"]
         }
       },
+      // 应用 / 宿主不能依赖另一个应用（2026-12-02 · C4 起 deny，当前 0 条 app→app 边）。
+      // 这一轴刻意不设 allow：apps 依赖库、生成物与工具链都是合法的。
+      "kind-app": {
+        "dependencies": {
+          "deny": ["kind-app"]
+        }
+      },
       // 工具链包只能依赖工具链包（2026-12-02 · C3 起 allow）。
       // 工具链是「给仓库自己用、不随业务发布」的叶子：依赖业务包会让工具链反过来被业务语义绑住。
       "kind-tooling": {
@@ -58,11 +65,13 @@
           "deny": ["platform-web", "platform-node"]
         }
       },
-      // Node 平台包不能依赖 web 平台包（原样保留）。
+      // Node 平台包只能依赖 Node 或平台无关包（2026-12-02 · C4 起由 deny 升 allow）。
       // 原 `backend` deny `platform-web` 被它覆盖 —— apps/server 同时声明 platform-node；
       // 而 kind-app 还包含 admin / docs / e2e，不能把「禁 web」挂到 kind-app 上。
       "platform-node": {
         "dependencies": {
+          "allow": ["platform-node", "platform-any"],
+          // deny 与 allow 重叠，C5 统一删冗余。
           "deny": ["platform-web"]
         }
       },
@@ -73,6 +82,9 @@
       // 反向断言见 `pnpm walnut lint:turbo-cache`：boundaries.tags 的每个 key 都必须有包声明它。
       "platform-web": {
         "dependencies": {
+          // 前端包只能依赖 web 或平台无关包（2026-12-02 · C4 起由 deny 升 allow）。
+          "allow": ["platform-web", "platform-any"],
+          // deny 与 allow 重叠，C5 统一删冗余。
           "deny": ["platform-node"]
         }
       },
