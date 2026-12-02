@@ -12,9 +12,9 @@
 
 ```vue
 <script lang="ts" setup>
-import type { WSignPadInst } from '@/components/Vendor/SignPad'
+import type { ICompVendorSignPadInst } from '@walnut/ui-plugin/components/SignPad/index'
 
-const signPadRef = ref<WSignPadInst>()
+const signPadRef = ref<ICompVendorSignPadInst>()
 const image = ref()
 
 async function onGetSign() {

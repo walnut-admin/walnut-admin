@@ -93,7 +93,10 @@ P4 落地 `@walnut/ui-plugin`（Password / SignPad），plugin → base / compos
 见 [plugin README](./plugin/README.md)。B4 批起按 ADR 0037 Decision 3 把 Vendor 封装
 （Mindmap / CodeMirrorMerge / CodeMirror / ECharts / Tinymce / Cropper …）迁入 plugin：
 主题 / 语言 / 无障碍偏好分别走 base 的 `useUiDarkMode` / `useUiLocale` / `useUiReducedMotion`
-座位，宿主 public 与编译配置契约写在 plugin README。
+座位，宿主 public 与编译配置契约写在 plugin README。B5 批收尾依赖 Modal 的三个
+（JSONEditor / LocationPicker / OSSUpload，Modal 已在 B2 迁 composite）：JSONEditor 的暗色 CSS
+随包分发（plugin 的 `sideEffects` 因此扩到 `**/*.css`），LocationPicker 的 AK / 中心点走 props，
+OSSUpload 的 STS provider 走 props 且 `AliOSSClient` 单独子路径导出；admin 的 `Vendor/` 目录清空。
 `pnpm walnut lint:ui-layers` 的依赖方向规则会按本表逐包核对 import；新增依赖前先查这张表，
 不要在层与层之间开反向边。
 
@@ -113,9 +116,10 @@ P4 落地 `@walnut/ui-plugin`（Password / SignPad），plugin → base / compos
 `<style>` 块或 CSS import（base：Arrow 的旋转 / 过渡规则、Icon 的 `svg { outline: none }`；motion：
 TextScroll 的全局 `@keyframes text_scroll_horizontal`、FlipClock / Flipper 的 scoped 样式；composite：
 Modal 的全屏 `.modal-fullscreen` 规则与 CountryCallingSelect 的 `icon.css` 国旗样式），声明为
-`["**/*.vue", "**/*.css"]`；`@walnut/ui-plugin` 零样式（SignPad 是空 `<style scoped></style>`），
-但 **ECharts 的 `on-demand.ts` 在 import 时执行 `echarts.use([...])`**，所以声明为
-`["**/on-demand.ts"]`（不是 `false`；否则支持 `sideEffects` 的打包器会把注册树摇掉）。
+`["**/*.vue", "**/*.css"]`；`@walnut/ui-plugin` 声明为
+`["**/on-demand.ts", "**/*.css"]`：**ECharts 的 `on-demand.ts` 在 import 时执行
+`echarts.use([...])`**，B5 迁入的 **JSONEditor 又带 `json-editor-dark.css`**（随组件 import 的暗色
+主题变量）。不写 `false` —— 否则支持 `sideEffects` 的打包器会把注册树与主题样式一起树摇掉。
 **触发条件**：任一标 `false` 的子包新增非空 `<style>` / CSS import / 有副作用的模块，
 必须同步把该包改成白名单 —— 否则支持 `sideEffects`
 的打包器会把样式或副作用树摇掉（对外发布前尤其危险；当前 admin 的 Vite 8 构建只在裸包名解析处应用

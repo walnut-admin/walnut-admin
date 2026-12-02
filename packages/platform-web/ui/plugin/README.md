@@ -19,7 +19,8 @@
 `src/components/<Name>/` 下**多数组件三件**（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型）；
 无自有 props 类型时可省 `types.ts`，子组件放同目录或 `src/`。形态与它在 admin 的原位置逐字一致
 （迁移是整目录平移，不是文件重组；Password 额外带 `utils.ts`，CodeMirror 带 `language.ts` /
-`phrases.ts`，Tinymce 带 `resource.ts`）：
+`phrases.ts`，Tinymce 带 `resource.ts`，JSONEditor 带 `json-editor-dark.css`，OSSUpload 带
+`ali-client.ts`）：
 
 | 组件             | 形态                                                                                  | 实际依赖                                                                                                                                                               |
 | ---------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -27,7 +28,10 @@
 | CodeMirrorMerge  | `@codemirror/merge` 双栏 JSON diff；暗色主题走 `useUiDarkMode()` 座位                 | `codemirror` / `@codemirror/{merge,lang-json,state,theme-one-dark}`（optional peer）                                                                                   |
 | Cropper          | `cropperjs` 2 的原生自定义元素裁剪器；文案走 `useUiT()` 座位                          | `cropperjs`（optional peer）· `@walnut/client` · `@walnut/ui` · `@walnut/ui-composite` · `@walnut/utils` · `@vueuse/core` · `nanoid`                                   |
 | ECharts          | `echarts/core` 按需注册的图表容器；暗色 / 语言 / reducedMotion 走三个座位             | `echarts`（optional peer）· `@walnut/ui` · `lodash-es`                                                                                                                 |
+| JSONEditor       | `json-editor-vue` 树形 JSON 编辑；暗色走 `useUiDarkMode()` 座位，暗色 CSS 随包分发    | `json-editor-vue`（optional peer）· `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                                                                             |
+| LocationPicker   | 百度地图 WebGL 选点；`ak` / `defaultCenter` 由宿主 props 注入                         | `@walnut/ui` · `@walnut/ui-composite` · `@walnut/utils` · `@vueuse/core` · `naive-ui`                                                                                  |
 | Mindmap          | `mind-elixir` 思维导图容器；暗色主题走 `useUiDarkMode()` 座位                         | `mind-elixir`（optional peer）· `@walnut/ui` · `easy-fns-ts`                                                                                                           |
+| OSSUpload        | `ali-oss` 上传（单传 / 分片）；STS 走 `stsProvider` prop，`AliOSSClient` 子路径导出   | `ali-oss`（optional peer）· `@walnut/client` · `@walnut/ui` · `@walnut/ui-composite` · `@walnut/utils` · `easy-fns-ts` · `lodash-es`                                   |
 | Password         | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件                 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                                                        |
 | PhoneNumberInput | `n-grid` + `n-input` 电话号码输入；国家码选择复用 composite 的 `CountryCallingSelect` | `libphonenumber-js`（optional peer）· `@walnut/ui` · `@walnut/ui-composite`                                                                                            |
 | SignPad          | `signature_pad` 画板 + 水印 + 画笔/颜色/撤销/下载工具条                               | `signature_pad` / `html-to-image`（optional peer）· `@walnut/client` · `@walnut/hoc` · `@walnut/ui` · `@walnut/utils` · `easy-fns-ts`                                  |
@@ -66,6 +70,31 @@ fetch public 文件），不要指望默认实现能读到 public。
 **第二个消费方必须复制这条规则**。组件文档只承诺元素名以 `cropper-` 开头。
 `nanoid` 是运行期依赖（组件内生成 id），因此进 `dependencies` 而不是 optional peer。
 
+**JSONEditor 的暗色 CSS 随包**：`.jse-theme-dark` 的主题变量从 admin 的 public
+（`/assets/css/json-editor-dark.css` + `useLinkTag`）迁入包内 `JSONEditor/json-editor-dark.css`，
+由 `index.vue` 直接 import。规则只作用于 `.jse-theme-dark`，亮色下无副作用；因此 plugin 的
+`sideEffects` 白名单必须包含 `**/*.css`（见组容器 README §5），否则支持 `sideEffects` 的打包器
+会把主题变量树摇掉。文案走 `useUiT()`（`app.base.checkOrEdit`，英文 fallback `Check/Edit`），
+暗色走 `useUiDarkMode()`，`WButton` / `WModal` 分别显式 import 自 base / composite。
+
+**LocationPicker 的宿主注入**：百度地图脚本（`window.BMapGL`）由组件在首次打开时按 `ak` 动态加载，
+没有 npm peer。`ak`（admin 从 `app-key` store 的 `initBaiduKey()` 取）与 `defaultCenter`
+（`{ lng, lat }`，admin 从 `app-geo-ip` store 取）都是 props；包内不 import 宿主 store。
+`window.BMapGL` / `__onBMapLoaded` / `BMAP_ANCHOR_TOP_LEFT` 的全局声明随组件住在
+`LocationPicker/types.ts`（原在 admin 的 `types/window.d.ts`）。脚本加载 / 初始化失败仍由
+`withErrorBoundary` 接住，与迁移前一致。`comp.location.title` 在库语言包里没有条目（迁移前
+`$t` 也原样显示 key），因此 `useUiT()` 不额外传 fallback，保持迁移前的渲染结果。
+
+**OSSUpload 的入口契约（ADR 0037 的 ali-oss 例外）**：`index.ts` 只做组件懒加载，**入口不调宿主
+API**（迁移前是先 `AliOSSClient.instance.getConfig()` 再 import）。STS 凭证由宿主经
+`stsProvider` prop 注入，形状与 admin 的 `getAliSTSTokenAPI` 返回一致：
+`() => Promise<{ accessKeyId, accessKeySecret, stsToken, region, bucket }>`；组件在 `onMounted`
+里 `setStsProvider()` 并惰性取 token。`AliOSSClient` 通过
+`@walnut/ui-plugin/components/OSSUpload/ali-client` 子路径单独导出（admin 的 `AvatarUpload`
+用它 `getClient()`，在消费点先 `setStsProvider(getAliSTSTokenAPI)`）。错误提示不再由 client
+弹 toast：`upload` / `multiUpload` 收可选的 `onError` 回调，组件传 `useUiMessage()` 座位的
+`error`；文案走 `useUiT()`（`comp.alioss.*`，带英文 fallback）。
+
 ## optional peer 契约（本层最关键的形态）
 
 三方能力库**不进 `dependencies`**，而是同时出现在三处：
@@ -75,7 +104,7 @@ fetch public 文件），不要指望默认实现能读到 public。
 2. **`devDependencies` 装同一版本（`catalog:`）** —— 只为包内 `vue-tsc` / ESLint 提供类型，
    不构成运行期依赖；
 3. **宿主自己装**（admin 的 `package.json` 已装 `@zxcvbn-ts/core` / `html-to-image` /
-   `libphonenumber-js` / `signature_pad`）。
+   `libphonenumber-js` / `signature_pad` / `json-editor-vue` / `ali-oss`）。
 
 **消费方契约**：用哪个插件组件，就必须装它对应的 optional peer。没装时该组件的 import 链
 在构建期解析失败（这是**有意的失败面**：不让宿主在不知情的情况下把三方能力带进 bundle）。
@@ -123,8 +152,9 @@ mind-elixir / json-editor-vue 一类）→ 同样进本包（ADR 0037 Decision 3
 
 ## 纯净度约束
 
-- **能力库只走 optional peer**：`@zxcvbn-ts/core` / `signature_pad` / `html-to-image` /
-  `libphonenumber-js` 不在 `dependencies`，也不在别的层的包里。
+- **能力库只走 optional peer**：轻三方（`@zxcvbn-ts/core` / `signature_pad` / `html-to-image` /
+  `libphonenumber-js`）与重三方（`ali-oss` / `json-editor-vue` 等）都不在 `dependencies`，
+  也不在别的层的包里。
 - **平台包与轻工具才是 `dependencies`**：`@walnut/*` 与 `@vueuse/core` / `easy-fns-ts`。
 - **`@/` 别名禁入包**：包内只用相对导入，admin 侧只能走上面的 exports 说明符。
 - **不产 dist、不进后端**：`platform-web` turbo tag 让 `backend` 结构上不可能依赖本包。
@@ -161,6 +191,15 @@ mind-elixir / json-editor-vue 一类）→ 同样进本包（ADR 0037 Decision 3
   `CodeMirror` 随迁入，`vue-codemirror` / `codemirror` / 6 个 `@codemirror/*` 按 optional peer
   登记；`$t` / locale / isDark 改走 `useUiT` / `useUiLocale` / `useUiDarkMode` 座位，public
   语言文件加载改为 `phrasesLoader` prop（默认实现保持原 `/vendor/codeMirror` 路径）。
+- 2026-12-03 B5：Vendor 第二批收尾。`JSONEditor` 从 admin 的 `Vendor/` 迁入，`json-editor-vue`
+  按 optional peer 三处登记；暗色 CSS 从宿主 public 迁入包内（`json-editor-dark.css`），
+  `isDark` / `$t` 改走 `useUiDarkMode` / `useUiT` 座位，`WButton` / `WModal` 显式 import。
+  `LocationPicker` 随迁入（无 npm peer）：`ak` 与 `defaultCenter` 改 props，宿主 store 读取移到
+  admin demo，百度地图全局类型随组件迁入 `types.ts`。`OSSUpload` 随迁入，`ali-oss` 按 optional
+  peer 三处登记；**入口副作用反模式修复**——入口不再 `getConfig()`，STS 改 `stsProvider` prop、
+  组件 `onMounted` 惰性取 token，`AliOSSClient` 单独导出到
+  `@walnut/ui-plugin/components/OSSUpload/ali-client`（admin 的 `AvatarUpload` 改走该子路径）。
+  admin 的 `components/Vendor/` 目录至此清空。
 
 ## 相关
 
