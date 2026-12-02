@@ -1,0 +1,110 @@
+# `@walnut/ui-plugin`（plugin 层）
+
+> Walnut Admin 的 UI **插件层**：以三方库为能力核心的封装，**源码直消费**。
+> 本包是 [UI 目录组](../README.md) 的 plugin 层成员；六层模型、准入判据与依赖方向矩阵以
+> 组容器 README 为真源，本文件只写 plugin 层自己的事实。
+> 依赖方向单向：`admin → ui-plugin → { @walnut/ui, @walnut/ui-composite, @walnut/ui-motion, @walnut/hoc, 平台包 }`；
+> 本包不依赖任何 app，也不反向依赖 admin 的目录层。
+
+|               |                                                                                                                                                                                                                 |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-web/ui/plugin`                                                                                                                                                                               |
+| 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                                                                                                                          |
+| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`）                                                                                                                 |
+| 依赖          | 运行期 `@walnut/ui` / `@walnut/ui-composite` / `@walnut/client` / `@walnut/contract` / `@walnut/hoc` / `@walnut/utils` / `@vueuse/core` / `easy-fns-ts`；peer `vue` + `naive-ui` + 每个插件的能力库（optional） |
+
+## 它是什么
+
+`src/components/<Name>/` 下每个组件固定三件（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型），
+与它在 admin 的原位置逐字一致（迁移是整目录平移，不是文件重组；Password 额外带 `utils.ts`）：
+
+| 组件     | 形态                                                                  | 实际依赖                                                                                                                              |
+| -------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Password | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                       |
+| SignPad  | `signature_pad` 画板 + 水印 + 画笔/颜色/撤销/下载工具条               | `signature_pad` / `html-to-image`（optional peer）· `@walnut/client` · `@walnut/hoc` · `@walnut/ui` · `@walnut/utils` · `easy-fns-ts` |
+
+`PhoneNumberInput` **暂未迁入**：它内部渲染 admin 的 `CountryCallingSelect`，后者直接读
+`@/store/modules/app/app-geo-ip`（IP 归属地）与 `@/locales`，属于 §3.2 判据 1 的 `ui-business`
+面。解耦它需要先为「默认国家码」定一个 props / inject 座位并改动 auth 表单的公共契约，
+不是 P4 的轻三方试点范围。它继续留在 `apps/admin/src/components/Extra/PhoneNumberInput/`。
+
+## optional peer 契约（本层最关键的形态）
+
+三方能力库**不进 `dependencies`**，而是同时出现在三处：
+
+1. **`peerDependencies` + `peerDependenciesMeta.<name>.optional: true`** —— 声明「组件需要它，
+   但只有用到该组件时才必须装」；
+2. **`devDependencies` 装同一版本（`catalog:`）** —— 只为包内 `vue-tsc` / ESLint 提供类型，
+   不构成运行期依赖；
+3. **宿主自己装**（admin 的 `package.json` 已装 `@zxcvbn-ts/core` / `html-to-image` /
+   `signature_pad`）。
+
+**消费方契约**：用哪个插件组件，就必须装它对应的 optional peer。没装时该组件的 import 链
+在构建期解析失败（这是**有意的失败面**：不让宿主在不知情的情况下把三方能力带进 bundle）。
+`naive-ui` 与 `vue` 不是 optional —— 本层所有组件都依赖它们，和 base / composite 同口径。
+
+## 准入判据（组级 §3.2 的落点）
+
+import 了白名单外的三方能力库 → plugin。**重三方继续留 admin**：echarts / codemirror / tinymce /
+cropperjs / ali-oss / mind-elixir / json-editor-vue 一律不进本包，触发条件是第二个前端消费方
+或明确发布需求。
+
+层内禁止面（由 `pnpm walnut lint:ui-layers` + 包边界共同守）：
+
+- 禁止 `@/store` / `@/router` / `@/api` / `@/locales` / `vue-i18n` / 模板 `$t`；
+- 禁止反向依赖 admin；允许依赖 base / composite / motion / hoc（矩阵见组容器 README §4）；
+- 禁止 `@walnut/ui/src/...` 深路径，一律走 exports 子路径；
+- 源码里的每个裸包说明符都必须在 `dependencies` / `devDependencies` / `peerDependencies`
+  之一声明（`lint:ui-layers` 的 `undeclared-dependency` 规则；optional peer 也在这三处之内）。
+
+## 导出面
+
+只有一条子路径通配，**没有桶入口**（与 base / composite / motion 同口径）：
+
+| 入口  | 指向       | 说明                                                                       |
+| ----- | ---------- | -------------------------------------------------------------------------- |
+| `./*` | `src/*.ts` | 逐文件子路径；组件入口必须写成 `@walnut/ui-plugin/components/<Name>/index` |
+
+`./*` 通配**不补 `/index`**：说明符要带 `/index` 后缀，例如
+`import WPassword from '@walnut/ui-plugin/components/Password/index'`。包内相对 import 不受 exports 约束。
+
+## i18n
+
+本层**不 import `vue-i18n`**，模板也禁止 `$t`。Password 的 CapsLock 文案走 base 包
+`@walnut/ui/i18n` 的 `useUiT()` 座位（key `comp.password.capslock`），由宿主在
+`apps/admin/src/App/src/bootstrap.ts` 的 `ui-i18n-seat` 步骤 provide；CapsLockTooltip 本身只收
+`tooltipText` prop。SignPad 没有用户可见文案。
+
+## 纯净度约束
+
+- **能力库只走 optional peer**：`@zxcvbn-ts/core` / `signature_pad` / `html-to-image` 不在
+  `dependencies`，也不在别的层的包里。
+- **平台包与轻工具才是 `dependencies`**：`@walnut/*` 与 `@vueuse/core` / `easy-fns-ts`。
+- **`@/` 别名禁入包**：包内只用相对导入，admin 侧只能走上面的 exports 说明符。
+- **不产 dist、不进后端**：`platform-web` turbo tag 让 `backend` 结构上不可能依赖本包。
+
+## admin 侧的三处发现机制
+
+与 base / composite 相同，三处必须同时成立（漏一处的症状是**构建全绿、页面静默不渲染**）：
+
+1. **vite resolver**：`apps/admin/vite.config.ts` 的 `UI_PACKAGE_COMPONENTS` 按 `W<组件名>`
+   找到本包入口（模板标签用）；
+2. **`components.d.ts`**：`apps/admin/types/generated/components.d.ts` 的条目来源同步改写；
+3. **componentMap / 显式 import**：Password 走 Form 的 componentMap；SignPad 只走模板标签；
+   类型消费方（Form 的 `types.ts`、demo 页）改成本包的 exports 说明符。
+
+## 迁移史
+
+- 2026-12-02 P4：建包；从 admin 迁入 Password（`Extra/`）与 SignPad（`Vendor/`），实现逐字未改，
+  只补显式 import（naive 组件、`@walnut/ui-composite` 的 CapsLockTooltip、`@walnut/ui` 的 Icon）
+  并把三方能力库改为 optional peer。PhoneNumberInput 因 `CountryCallingSelect` 的 `@/store`
+  依赖阻断，留 admin（见上文）。
+
+## 相关
+
+- [UI 目录组（组级规则真源）](../README.md)
+- [base 子包](../base/README.md)（`@walnut/ui`）
+- [composite 子包](../composite/README.md)（`@walnut/ui-composite`）
+- [motion 子包](../motion/README.md)（`@walnut/ui-motion`）
+- [ADR 0034：`@walnut/ui` 分批重建](../../../../apps/docs/src/zh-CN/content/adr/0034-ui-package-phased-rebuild.md)
+- [UI 层级架构计划](../../../../apps/docs/src/zh-CN/content/plans/ui-layer-architecture-plan.md)
