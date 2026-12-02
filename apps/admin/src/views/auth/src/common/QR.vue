@@ -20,7 +20,14 @@ function onRefreshQRCode(cb: Fn) {
 
 <template>
   <div class="mt-4 vstack items-center justify-center gap-y-2">
-    <WQRCode :url="url" :expire-seconds="5" @refresh="onRefreshQRCode" />
+    <WQRCode
+      :url="url"
+      :expire-seconds="5"
+      :expired-text="$t('comp.qrcode.expired')"
+      :refresh-text="$t('comp.qrcode.refresh')"
+      :success-text="$t('app.base.success')"
+      @refresh="onRefreshQRCode"
+    />
 
     <span class="break-all">{{ $t('form.app.auth.scan') }}</span>
   </div>

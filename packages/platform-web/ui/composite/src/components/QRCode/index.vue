@@ -2,13 +2,22 @@
 import type { Fn } from '@walnut/types/universal'
 import type { ICompExtraQRCodeProps } from './types'
 import { useIntervalFn } from '@vueuse/core'
+import WTransition from '@walnut/ui-motion/components/Transition/index'
+import { NButton, NQrCode, NResult } from 'naive-ui'
 import { ref } from 'vue'
 
 defineOptions({
   name: 'WCompExtraQRCode',
 })
 
-const { expireSeconds, size = 100, padding = 12 } = defineProps<ICompExtraQRCodeProps>()
+const {
+  expireSeconds,
+  size = 100,
+  padding = 12,
+  expiredText = '',
+  refreshText = '',
+  successText = '',
+} = defineProps<ICompExtraQRCodeProps>()
 
 const emits = defineEmits<{ refresh: [callback: Fn] }>()
 
@@ -39,7 +48,7 @@ function onRefresh() {
     class="relative"
     :style="{ height: `${size + padding * 2}px`, width: `${size + padding * 2}px` }"
   >
-    <n-qr-code
+    <NQrCode
       :value="url"
       alt="QR Code"
       class="transition transition-all"
@@ -53,19 +62,19 @@ function onRefresh() {
       <div class="abs-center">
         <template v-if="!isActive">
           <div class="mb-2 whitespace-nowrap text-gray-200 font-bold">
-            {{ $t('comp.qrcode.expired') }}
+            {{ expiredText }}
           </div>
 
-          <n-button size="tiny" type="info" round @click="onRefresh">
-            {{ $t('comp.qrcode.refresh') }}
-          </n-button>
+          <NButton size="tiny" type="info" round @click="onRefresh">
+            {{ refreshText }}
+          </NButton>
         </template>
 
-        <n-result
+        <NResult
           v-if="success"
           size="small"
           status="success"
-          :description="$t('app.base.success')"
+          :description="successText"
           class="text-gray-100"
         />
       </div>

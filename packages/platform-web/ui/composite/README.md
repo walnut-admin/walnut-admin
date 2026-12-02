@@ -3,15 +3,15 @@
 > Walnut Admin 的 UI **组合层**：组合 naive-ui / base 组件，产出新的字段或展示契约，
 > **源码直消费**。本包是 [UI 目录组](../README.md) 的 composite 层成员；六层模型、准入判据与
 > 依赖方向矩阵以组容器 README 为真源，本文件只写 composite 层自己的事实。
-> 依赖方向单向：`admin → ui-composite → { @walnut/ui, @walnut/hoc, @walnut/client, @walnut/utils }`；
-> 矩阵还允许本层依赖 `@walnut/ui-motion`（P3 落地后）。本包不依赖任何 app，也不反向依赖 admin 的目录层。
+> 依赖方向单向：`admin → ui-composite → { @walnut/ui, @walnut/ui-motion, @walnut/hoc, @walnut/client, @walnut/utils }`；
+> 矩阵还允许本层依赖 `@walnut/ui-motion`（P3 已落地）。本包不依赖任何 app，也不反向依赖 admin 的目录层。
 
 |               |                                                                                                                                                         |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 目录          | `packages/platform-web/ui/composite`                                                                                                                    |
 | 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                                                                  |
 | 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 空 `outputs`）                                     |
-| 依赖          | 运行期 `@walnut/ui` / `@walnut/client` / `@walnut/hoc` / `@walnut/types` / `@walnut/utils` / `@vueuse/core` / `easy-fns-ts`；peer 仅 `vue` + `naive-ui` |
+| 依赖          | 运行期 `@walnut/ui` / `@walnut/ui-motion` / `@walnut/client` / `@walnut/hoc` / `@walnut/types` / `@walnut/utils` / `@vueuse/core` / `easy-fns-ts`；peer 仅 `vue` + `naive-ui` |
 
 ## 它是什么
 
@@ -35,11 +35,15 @@
 | CapsLockTooltip | CapsLock 状态提示；文案由 `tooltipText` prop 传入                         | naive-ui · `@vueuse/core`                    |
 | EmailInput      | 邮箱后缀自动补全；占位文案由 `placeholderText` prop 传入                  | naive-ui · `@walnut/client`                  |
 | Scrollbar       | naive Scrollbar 封装 + 横向滚轮劫持；reducedMotion 读媒体查询             | naive-ui · `@walnut/client` · `@vueuse/core` |
+| QRCode          | `n-qr-code` + 过期倒计时浮层；三处文案由 props 传入                       | naive-ui · `@walnut/ui-motion` · `@vueuse/core` · `@walnut/types` |
+| JSON            | `n-code` + Scrollbar + Copy 悬停按钮，带 JSON 格式化                      | naive-ui · `@walnut/ui-motion` · `@vueuse/core` |
+| TransitionSelect | 过渡名分组下拉（值来自 `@walnut/ui-motion/const/transition`）            | naive-ui · `@walnut/ui-motion`               |
 
 **依赖是逐组件 grep 出来的，不是预抄的**：`@walnut/ui` 只被真正组合 base 组件的成员命中
 （ButtonConfirm / ButtonGroup / ButtonRetry / IconButton / Card）；`@walnut/client` 命中 Dropdown
 （`useProps` / `isInSetup`）、EmailInput（共享 navigator language）、Scrollbar（共享
-prefers-reduced-motion）与倒计时 hook 的持久化存储。
+prefers-reduced-motion）与倒计时 hook 的持久化存储；`@walnut/ui-motion` 命中 QRCode / JSON
+（过渡浮层）与 TransitionSelect（过渡名常量）。
 
 `src/hooks/useCountdown.ts` 是 ButtonRetry / VerifyCode 共用的倒计时实现（持久化 Map + `useUiT()`
 文案）。它从 admin 的 `hooks/component/useCountdown` 迁入，admin 侧保留 re-export 供 ForceQuit
@@ -70,7 +74,8 @@ prefers-reduced-motion）与倒计时 hook 的持久化存储。
 
 ## i18n
 
-公开文案走 props（`EmailInput.placeholderText` / `CapsLockTooltip.tooltipText`）；包内共享文案走
+公开文案走 props（`EmailInput.placeholderText` / `CapsLockTooltip.tooltipText` /
+`QRCode.expiredText` / `QRCode.refreshText` / `QRCode.successText`）；包内共享文案走
 base 包 `@walnut/ui/i18n` 的 `useUiT()` 座位（`t(key, params?, fallback?)`，identity fallback）。
 本包**不 import `vue-i18n`**，模板也禁止 `$t`。宿主在 `apps/admin/src/App/src/bootstrap.ts` 的
 `ui-i18n-seat` 步骤 provide 座位。
@@ -88,7 +93,7 @@ base 包 `@walnut/ui/i18n` 的 `useUiT()` 座位（`t(key, params?, fallback?)`�
 
 1. **componentMap**：`apps/admin/src/components/UI/Form/src/components/FormItem/componentMap.ts`
    的懒加载说明符指向本包（ButtonConfirm / ButtonGroup / Checkbox / EmailInput / Radio / Select /
-   TreeSelect / VerifyCode；ButtonRetry 的持久化包装仍在 admin）；
+   TreeSelect / VerifyCode / TransitionSelect；ButtonRetry 的持久化包装仍在 admin）；
 2. **vite resolver**：`apps/admin/vite.config.ts` 的 `UI_PACKAGE_COMPONENTS` 按 `W<组件名>`
    找到本包入口（模板标签用）；
 3. **`components.d.ts`**：`apps/admin/types/generated/components.d.ts` 的条目来源同步改写。
@@ -102,6 +107,10 @@ base 包 `@walnut/ui/i18n` 的 `useUiT()` 座位（`t(key, params?, fallback?)`�
   `EmailInput` / `CapsLockTooltip` 的 `$t` 改 props，其余文案走 `useUiT()` 座位；Scrollbar 的
   reducedMotion 改读 `@walnut/client` 的共享媒体查询。IconPicker 因 `virtual:icon/*`、
   `mockListApi` 与 admin `WModal` 依赖未迁（留 admin）。
+- 2026-12-02 P3（顺延项）：从 admin 迁入 QRCode / JSON / TransitionSelect；QRCode 的 3 处 `$t`
+  改 `expiredText` / `refreshText` / `successText` props；三者的 `<WTransition>` / `<WCopy>` /
+  `<WScrollbar>` / `<WSelect>` 与 naive 组件都改为显式 import，`@/const/transition` 换成本包的
+  motion 依赖（`@walnut/ui-motion/const/transition`）。
 
 ## 相关
 

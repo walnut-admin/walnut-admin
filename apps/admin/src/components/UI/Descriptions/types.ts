@@ -1,6 +1,6 @@
+import type { ICompExtraJSONProps } from '@walnut/ui-composite/components/JSON/index'
 import type { BaseDataType } from 'easy-fns-ts'
 import type { DescriptionItemProps, DescriptionsProps, TagProps, TextProps } from 'naive-ui'
-import type { ICompExtraJSONProps } from '@/components/Extra/JSON'
 
 export interface ICompUIDescTypeTag<T> extends ICompUIDescItemExtend<T, TagProps> {
   type?: 'tag'

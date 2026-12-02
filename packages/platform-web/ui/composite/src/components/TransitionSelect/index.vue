@@ -2,6 +2,7 @@
 import type { SelectMixedOption } from 'naive-ui/es/select/src/interface'
 import { transitionNames } from '@walnut/ui-motion/const/transition'
 import { ref } from 'vue'
+import WSelect from '../Select/index.vue'
 
 defineOptions({
   name: 'WCompExtraTransitionSelect',

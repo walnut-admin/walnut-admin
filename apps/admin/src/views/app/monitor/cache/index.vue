@@ -1,10 +1,9 @@
 <script lang="tsx" setup>
 import type { AppMonitorCache } from '@walnut/api-types'
 import { AppPermissions, DictTypeNameConst, WalnutAdminConstAppCacheType } from '@walnut/contract'
+import WJSON from '@walnut/ui-composite/components/JSON/index'
 import { monitorCacheAPI } from '@/api/app/monitor/cache'
 import { useCRUD } from '@/components/Advanced/CRUD'
-// TODO 111
-import WJSON from '@/components/Extra/JSON'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'

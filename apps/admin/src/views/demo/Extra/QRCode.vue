@@ -33,7 +33,13 @@ function onRefresh(callback: Fn) {
       <n-list-item>
         <WTitle prefix="bar" class="mb-2"> With specific expired seconds </WTitle>
 
-        <WQRCode :url="url2" :expire-seconds="5" @refresh="onRefresh" />
+        <WQRCode
+          :url="url2"
+          :expire-seconds="5"
+          :expired-text="$t('comp.qrcode.expired')"
+          :refresh-text="$t('comp.qrcode.refresh')"
+          @refresh="onRefresh"
+        />
       </n-list-item>
 
       <n-list-item>
@@ -42,7 +48,7 @@ function onRefresh(callback: Fn) {
 
           <n-switch v-model:value="success" class="mb-2" />
 
-          <WQRCode :url="url" :success="success" />
+          <WQRCode :url="url" :success="success" :success-text="$t('app.base.success')" />
         </n-space>
       </n-list-item>
     </n-list>

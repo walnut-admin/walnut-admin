@@ -22,6 +22,7 @@
     "@walnut/hoc": "workspace:*",
     "@walnut/types": "workspace:*",
     "@walnut/ui": "workspace:*",
+    "@walnut/ui-motion": "workspace:*",
     "@walnut/utils": "workspace:*",
     "easy-fns-ts": "catalog:"
   },

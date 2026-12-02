@@ -1949,6 +1949,9 @@ importers:
       '@walnut/ui':
         specifier: workspace:*
         version: link:../base
+      '@walnut/ui-motion':
+        specifier: workspace:*
+        version: link:../motion
       '@walnut/utils':
         specifier: workspace:*
         version: link:../../../platform-any/utils-core

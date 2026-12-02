@@ -84,7 +84,7 @@ const BUILT_IN_EXTRA = {
   Password: () => import('@/components/Extra/Password'),
   PhoneNumberInput: () => import('@/components/Extra/PhoneNumberInput'),
   VerifyCode: () => import('@walnut/ui-composite/components/VerifyCode/index'),
-  TransitionSelect: () => import('@/components/Extra/TransitionSelect'),
+  TransitionSelect: () => import('@walnut/ui-composite/components/TransitionSelect/index'),
 } satisfies FormItemTable
 
 /** 业务表单项（`Business:<key>`）—— 位于 `apps/admin/src/components/Business/` */
