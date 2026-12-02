@@ -5,15 +5,18 @@ import { json } from '@codemirror/lang-json'
 import { MergeView } from '@codemirror/merge'
 import { EditorState } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
+import { useUiDarkMode } from '@walnut/ui/theme'
 import { basicSetup, EditorView } from 'codemirror'
 import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
-import { isDark } from '@/hooks/app/useAppDark'
 
 const props = withDefaults(defineProps<ICompVendorCodeMirrorMergeProps>(), {
   height: 400,
   readOnly: true,
   showRevertControls: false,
 })
+
+// 暗色主题走宿主座位（`@walnut/ui/theme`）：包内不再 import admin 的 useAppDark
+const isDark = useUiDarkMode()
 
 const containerRef = useTemplateRef<HTMLDivElement>('containerRef')
 let mergeView: MergeView | null = null

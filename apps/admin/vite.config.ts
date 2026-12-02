@@ -36,6 +36,7 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   CapsLockTooltip: '@walnut/ui-composite/components/CapsLockTooltip/index',
   Card: '@walnut/ui-composite/components/Card/index',
   Checkbox: '@walnut/ui-composite/components/Checkbox/index',
+  CodeMirrorMerge: '@walnut/ui-plugin/components/CodeMirrorMerge/index',
   ColorPicker: '@walnut/ui/components/ColorPicker/index',
   Copy: '@walnut/ui-composite/components/Copy/index',
   CountryCallingSelect: '@walnut/ui-composite/components/CountryCallingSelect/index',

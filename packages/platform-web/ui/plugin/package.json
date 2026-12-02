@@ -28,9 +28,14 @@
     "easy-fns-ts": "catalog:"
   },
   "devDependencies": {
+    "@codemirror/lang-json": "catalog:",
+    "@codemirror/merge": "catalog:",
+    "@codemirror/state": "catalog:",
+    "@codemirror/theme-one-dark": "catalog:",
     "@walnut/eslint-config": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "@zxcvbn-ts/core": "catalog:",
+    "codemirror": "catalog:",
     "html-to-image": "catalog:",
     "libphonenumber-js": "catalog:",
     "mind-elixir": "catalog:",
@@ -42,7 +47,12 @@
     "vue-tsc": "catalog:"
   },
   "peerDependencies": {
+    "@codemirror/lang-json": "catalog:",
+    "@codemirror/merge": "catalog:",
+    "@codemirror/state": "catalog:",
+    "@codemirror/theme-one-dark": "catalog:",
     "@zxcvbn-ts/core": "catalog:",
+    "codemirror": "catalog:",
     "html-to-image": "catalog:",
     "libphonenumber-js": "catalog:",
     "mind-elixir": "catalog:",
@@ -51,7 +61,22 @@
     "vue": "catalog:"
   },
   "peerDependenciesMeta": {
+    "@codemirror/lang-json": {
+      "optional": true
+    },
+    "@codemirror/merge": {
+      "optional": true
+    },
+    "@codemirror/state": {
+      "optional": true
+    },
+    "@codemirror/theme-one-dark": {
+      "optional": true
+    },
     "@zxcvbn-ts/core": {
+      "optional": true
+    },
+    "codemirror": {
       "optional": true
     },
     "html-to-image": {

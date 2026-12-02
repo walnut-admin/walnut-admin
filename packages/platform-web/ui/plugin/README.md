@@ -22,6 +22,7 @@
 
 | 组件             | 形态                                                                                  | 实际依赖                                                                                                                              |
 | ---------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| CodeMirrorMerge  | `@codemirror/merge` 双栏 JSON diff；暗色主题走 `useUiDarkMode()` 座位                 | `codemirror` / `@codemirror/{merge,lang-json,state,theme-one-dark}`（optional peer）                                                  |
 | Mindmap          | `mind-elixir` 思维导图容器；暗色主题走 `useUiDarkMode()` 座位                         | `mind-elixir`（optional peer）· `@walnut/ui` · `easy-fns-ts`                                                                          |
 | Password         | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件                 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                       |
 | PhoneNumberInput | `n-grid` + `n-input` 电话号码输入；国家码选择复用 composite 的 `CountryCallingSelect` | `libphonenumber-js`（optional peer）· `@walnut/ui` · `@walnut/ui-composite`                                                           |
@@ -114,6 +115,8 @@ codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*` 一
   `@walnut/ui-composite/components/CountryCallingSelect/index`；naive 的 grid / input 改显式 import。
 - 2026-12-03 B4：Vendor 第一批开始。`Mindmap` 从 admin 的 `Vendor/` 迁入，`mind-elixir` 按
   optional peer 三处登记；`isDark` 改走 `@walnut/ui/theme` 的 `useUiDarkMode()` 座位。
+  `CodeMirrorMerge` 随迁入，`codemirror` / `@codemirror/{merge,lang-json,state,theme-one-dark}`
+  按 optional peer 三处登记，暗色同样走主题座位。
 
 ## 相关
 
