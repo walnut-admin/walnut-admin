@@ -16,7 +16,6 @@ Tailwind v3 兼容）· Pinia · Vue Router（web history）· Vue I18n
 | 别名 | 指向 |
 |------|------|
 | `@/*` | `apps/admin/src/*` |
-| `~/*` | `apps/admin/types/*` |
 
 - 跨模块**禁止相对路径**。
 - **不许隐式全局**：`unplugin-auto-import` 已于 2026-09-29 **移除**（ADR 0020）—— vue / vue-router /

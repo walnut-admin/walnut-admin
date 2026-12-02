@@ -6,6 +6,10 @@ import { Role } from '@walnut/contract/role'
 import { WalnutAdminConstAppSettingScopeType } from '@walnut/contract/setting'
 import { LockModeConst } from '@walnut/contract/user-lock'
 
+// 本文件是 admin 的本地词汇层：wire 值集的真源在 @walnut/contract，
+// 这里用 `AppConst*` 命名重新导出（视图侧只认这套名字）。不要整批改直连。
+// 仅 admin 自己的值（断点 / 折叠模式等）在这里定义。
+
 // UI 断点桶（不是 wire 设备类型；server 的 DeviceTypeConst 是另一套值集）
 export const AppConstBreakpoint = {
   MOBILE: 'mobile',
