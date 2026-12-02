@@ -3,6 +3,7 @@ import type { Recordable } from 'easy-fns-ts'
 import type { SelectOption, SelectProps } from 'naive-ui'
 import type { RenderOption } from 'naive-ui/es/_internal/select-menu/src/interface'
 import type { ICompUISelectProps } from './types'
+import { NSelect, NTooltip } from 'naive-ui'
 import { useAttrs } from 'vue'
 
 defineOptions({
@@ -17,7 +18,7 @@ const attrs = useAttrs() as SelectProps
 const renderOption: RenderOption = ({ node, option, selected }) => {
   const label = (option as SelectOption).label
   return props.tooltip && label && label.length > props.tooltipThreshold ? (
-    <n-tooltip {...props.tooltipProps}>
+    <NTooltip {...props.tooltipProps}>
       {{
         default: () =>
           attrs.renderLabel ? (
@@ -27,7 +28,7 @@ const renderOption: RenderOption = ({ node, option, selected }) => {
           ),
         trigger: () => node,
       }}
-    </n-tooltip>
+    </NTooltip>
   ) : (
     node
   )
@@ -35,9 +36,9 @@ const renderOption: RenderOption = ({ node, option, selected }) => {
 </script>
 
 <template>
-  <n-select :render-option="renderOption">
+  <NSelect :render-option="renderOption">
     <template v-for="(slot, index) of Object.keys($slots)" :key="index" #[slot]>
       <slot :name="slot" />
     </template>
-  </n-select>
+  </NSelect>
 </template>

@@ -3,6 +3,7 @@ import type { Recordable, StringOrNumber, TreeNodeItem } from 'easy-fns-ts'
 import type { TreeSelectInst } from 'naive-ui'
 import type { ICompUITreeSelectProps } from './types'
 import { findPath } from 'easy-fns-ts'
+import { NTreeSelect } from 'naive-ui'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 defineOptions({
@@ -104,7 +105,7 @@ defineExpose({})
 </script>
 
 <template>
-  <n-tree-select
+  <NTreeSelect
     ref="nTreeSelctRef"
     v-model:expanded-keys="expandedKeys"
     v-model:indeterminate-keys="indeterminateKeys"

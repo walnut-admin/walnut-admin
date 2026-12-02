@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { ICompUIDropdownInst, ICompUIDropdownProps } from './types'
 import { useProps } from '@walnut/client/hooks/core/useProps'
+import { NDropdown } from 'naive-ui'
 import { ref } from 'vue'
 
 defineOptions({
@@ -35,7 +36,7 @@ defineExpose({
 </script>
 
 <template>
-  <n-dropdown
+  <NDropdown
     v-bind="getProps.dropdownProps"
     trigger="manual"
     placement="bottom-start"

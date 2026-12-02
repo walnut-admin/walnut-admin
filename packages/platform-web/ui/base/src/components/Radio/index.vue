@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { ICompUIRadioProps } from './types'
+import { NRadio, NRadioButton, NRadioGroup, NSpace } from 'naive-ui'
 
 defineOptions({
   name: 'WCompUIRadio',
@@ -9,18 +10,18 @@ withDefaults(defineProps<ICompUIRadioProps>(), { button: false })
 </script>
 
 <template>
-  <n-radio-group>
+  <NRadioGroup>
     <template v-if="!button">
-      <n-space>
-        <n-radio v-for="item in options" v-bind="item" :key="item.value as string">
+      <NSpace>
+        <NRadio v-for="item in options" v-bind="item" :key="item.value as string">
           {{ item.label }}
-        </n-radio>
-      </n-space>
+        </NRadio>
+      </NSpace>
     </template>
     <template v-else>
-      <n-radio-button v-for="item in options" v-bind="item" :key="item.value as string">
+      <NRadioButton v-for="item in options" v-bind="item" :key="item.value as string">
         {{ item.label }}
-      </n-radio-button>
+      </NRadioButton>
     </template>
-  </n-radio-group>
+  </NRadioGroup>
 </template>

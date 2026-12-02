@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { ICompUICheckboxProps } from './types'
+import { NCheckbox, NCheckboxGroup, NSpace } from 'naive-ui'
 
 defineOptions({
   name: 'WCompUICheckbox',
@@ -9,11 +10,11 @@ defineProps<ICompUICheckboxProps>()
 </script>
 
 <template>
-  <n-checkbox-group>
-    <n-space>
-      <n-checkbox v-for="item in options" :key="item.value" v-bind="item">
+  <NCheckboxGroup>
+    <NSpace>
+      <NCheckbox v-for="item in options" :key="item.value" v-bind="item">
         {{ item.label }}
-      </n-checkbox>
-    </n-space>
-  </n-checkbox-group>
+      </NCheckbox>
+    </NSpace>
+  </NCheckboxGroup>
 </template>
