@@ -23,14 +23,14 @@
 
 ## 2. 六层模型
 
-| 层 id          | 定义                                             | 落地形态         | 典型组件                                                                                                        |
-| -------------- | ------------------------------------------------ | ---------------- | --------------------------------------------------------------------------------------------------------------- |
-| `ui-base`      | naive 透传 + 零依赖的静态展示原语                | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title                                    |
-| `ui-composite` | 组合 base 或 naive，产出新的字段 / 展示契约      | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode / CountryCallingSelect / AreaCascader |
-| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示         | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                                                   |
-| `ui-plugin`    | 以三方库为能力核心的封装                         | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）/ Vendor 封装（Mindmap / CodeMirror / ECharts / Tinymce / Cropper） |
-| `ui-advanced`  | 复杂表单 / 表格 / 树 / 弹层编排                  | **admin 目录层** | Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect                                          |
-| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件 | **admin 目录层** | Dict / DictLabel / RoleSelect / AvatarUpload / LocaleSelect                                                     |
+| 层 id          | 定义                                             | 落地形态         | 典型组件                                                                                                            |
+| -------------- | ------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `ui-base`      | naive 透传 + 零依赖的静态展示原语                | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title                                        |
+| `ui-composite` | 组合 base 或 naive，产出新的字段 / 展示契约      | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode / CountryCallingSelect / AreaCascader     |
+| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示         | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                                                       |
+| `ui-plugin`    | 以三方库为能力核心的封装                         | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）/ Vendor 封装（CodeMirror / ECharts / Tinymce / Cropper / OSSUpload …） |
+| `ui-advanced`  | 复杂表单 / 表格 / 树 / 弹层编排                  | **admin 目录层** | Form / Table / Tree / CRUD                                                                                          |
+| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件 | **admin 目录层** | Dict / DictLabel（仅取数薄壳）/ RoleSelect / AvatarUpload / LocaleSelect                                            |
 
 `App/`、`Global/`、`Global/AI` 是**宿主应用面**，不属于这六层；不要为了「归层」把它们塞进 `ui-business`。
 
@@ -63,6 +63,11 @@ admin 组件、宿主构建期虚拟模块（`virtual:*`）都算依赖**。命�
 B3 批先把 `CountryCallingSelect` 的 geo store 解耦成 `defaultCountry` prop 并迁入 composite，
 `PhoneNumberInput` 才随之内嵌包内子件迁入 plugin。需要共享子件时，把它做成 props / slot，或先把
 子件本身解耦。
+
+**宿主状态一律走座位**：i18n / permission / message / accessibility / theme / locale 的
+`InjectionKey` 与 composable 都住在 base 包的 `src/*.ts`（`@walnut/ui/<seat>` 可达），
+逐座位契约、fallback 与消费者见 [base README](./base/README.md)。组件需要新的宿主能力时，
+先加座位，不要在包内 import 宿主 store / router / api。
 
 **轻三方白名单**只有五项：`vue`、`@vueuse/core`、`easy-fns-ts`、`lodash-es`、`@iconify/vue`。
 平台包（`@walnut/client` / `@walnut/contract` / `@walnut/types` / `@walnut/utils`）不算三方，
@@ -107,7 +112,7 @@ OSSUpload 的 STS provider 走 props 且 `AliOSSClient` 单独子路径导出；
 | 包边界 + `hoist: false`      | base 的 program 里没有 `@/` 别名与 `vue-i18n`，写错 import 在解析 / 类型阶段就失败                                                                                                                                                                         |
 | `vue-tsc`                    | i18n 的天然探针：base 里写 `$t` 必是 TS2339。**不要**为消音给 base 加 `vue-i18n` 类型依赖                                                                                                                                                                  |
 | `pnpm walnut lint:ui-layers` | 逐子包扫源码：`@/` 别名、`vue-i18n` import、`.vue` 模板里的 `$t(`、`@walnut/ui/src/...` 深路径、**跨层依赖方向（§4 矩阵）**、**motion 的 `naive-ui`（源码 + `package.json`）**、**plugin 的裸 import 必须在 manifest 三个依赖字段之一声明** —— 报文件 + 行 |
-| `pnpm walnut boundaries`     | 层 tag 的依赖方向由根 `turbo.json` 的 `boundaries.tags` 声明；层 tag 随 P2/P3/P4 逐个落地                                                                                                                                                                  |
+| `pnpm walnut boundaries`     | 包级方向由 M6 的三轴 tag（`kind-lib` + `platform-web`）表达；层间方向（§4 矩阵）由 `lint:ui-layers` 逐包核对，`layer-*` 轴为 L3/L5 预留、当前未启用                                                                                                        |
 | 显式 import naive 组件       | base 层禁止依赖宿主的 NaiveUiResolver 解析 `<n-…>`（第二个消费方必须能自包含）                                                                                                                                                                             |
 
 `lint:ui-layers` 的扫描面是 `packages/platform-web/ui/*/src/**`，新增子包自动纳入，不需要改脚本。
@@ -139,7 +144,7 @@ Vite 8 / rolldown 在 transform `.vue` 时会解析 tsconfig，且实测会**越
 2. `tooling/commitlint-config/index.ts` 的 `SCOPES` 加新 scope；`knip.config.ts` 的 `workspaces`
    加 `'packages/platform-web/ui/<子包>'`。
 3. 子包自己的 `package.json` / `turbo.json` / `tsconfig.json` / `eslint.config.ts` / `README.md`，
-   `turbo.json` 的 tags 至少包含 `["shared", "platform-web"]`（`lint:turbo-cache` 按目录前缀断言）。
+   `turbo.json` 的 tags 用三轴口径 `["kind-lib", "platform-web"]`（`lint:turbo-cache` 按目录前缀与轴覆盖断言）。
 4. 消费方（`apps/admin/package.json`）按需加 `workspace:*` 依赖；exports 一律 `./*` 子路径通配，
    不建 barrel。
 5. 文档三处（架构页包表 / 目录树 / package-scripts）与 `check-doc-refs.ts` 的

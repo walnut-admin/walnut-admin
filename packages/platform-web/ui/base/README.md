@@ -88,9 +88,21 @@
   `warning` / `info` 四个方法**均可选**，按需实现）；
 - `useUiMessage()` 取不到时返回**空座位**：调用方用可选链 `useUiMessage().info?.(msg)`，
   组件照常工作、只是不弹提示；
-- 消费者是留 admin 的 `Advanced/ApiSelect`（`ui-advanced` 层不迁包）。这条座位是
+- 消费者是 `<WApiSelect>` 与 plugin 的 `OSSUpload`（上传失败提示）；这条座位是
   「将来第二个前端 app 可替换消息实现」的接缝；base 组件自己不消费它，admin 在
   `bootstrap.ts` 的 `ui-message-seat` 步骤把现有 `useAppMessage` 接进来。
+
+## 无障碍偏好座位
+
+`src/accessibility.ts` 是 UI 层的「减少动态效果」通道（`@walnut/ui/accessibility` 可达）：
+
+- `UI_ACCESSIBILITY_SEAT`：宿主在 bootstrap 里 `app.provide` 的注入座位
+  （`UiAccessibilitySeat { reducedMotion?: MaybeRefOrGetter<boolean> }`）；
+- `useUiReducedMotion(): ComputedRef<boolean>` 取不到时回退到 `prefers-reduced-motion`
+  媒体查询（`@walnut/client` 的共享 composable）—— 这是组件在第二个消费方 / 单测 / storybook
+  里也能独立运行的最小保证；
+- 消费者是 composite 的 `Scrollbar` 与 plugin 的 `ECharts`（动画时长）；
+  admin 在 `bootstrap.ts` 的 `ui-accessibility-seat` 步骤把用户偏好的 getter 接进来。
 
 ## 主题座位
 
@@ -100,9 +112,9 @@
   （`UiThemeSeat { isDark?: MaybeRefOrGetter<boolean> }`，值 / ref / getter 均可）；
 - `useUiDarkMode(): ComputedRef<boolean>` 取不到时**恒为 `false`**（亮色）：组件照常渲染，
   只是不跟进暗色 —— 暗色是宿主的展示偏好，组件不替宿主猜；
-- 消费者是 plugin 的 Vendor 封装（`ECharts` / `Tinymce` / `CodeMirror` / `Mindmap`）；
-  admin 在 `bootstrap.ts` 的 `ui-theme-seat` 步骤把 `useAppDark` 的 `isDark` 接进来
-  （传 getter，切换主题后组件立即响应）。
+- 消费者是 plugin 的 Vendor 封装（`ECharts` / `Tinymce` / `CodeMirror` / `CodeMirrorMerge` /
+  `Mindmap` / `JSONEditor`）；admin 在 `bootstrap.ts` 的 `ui-theme-seat` 步骤把 `useAppDark`
+  的 `isDark` 接进来（传 getter，切换主题后组件立即响应）。
 
 ## 语言座位
 
@@ -114,13 +126,15 @@
   的默认语言一致）；
 - 值是**宿主原值**（本仓 `zh_CN` / `en_US`，与 contract 的 `Locale` 同口径），不做 BCP-47
   归一化 —— 三方库按这个形态取语言包（ECharts 的 `split('_')`、Tinymce 的 `language`）；
+- 消费者是 plugin 的 `CodeMirror` / `ECharts` / `Tinymce`；
 - admin 在 `bootstrap.ts` 的 `ui-locale-seat` 步骤把 app-locale store 的 `getLocale`
   接进来（传 getter，切换语言后组件立即响应）。
 
 ## 纯净度约束
 
-- **组件库只有 naive-ui**：echarts / codemirror / tinymce / `@zxcvbn-ts` 一类重三方**一律不进**
-  `dependencies`（ADR 0034 决策 2）。新增组件时按实际 import 重新枚举依赖，不预抄。
+- **本包不 import 任何能力库**：echarts / codemirror / tinymce / `@zxcvbn-ts` 一类三方能力库
+  一律不进 `dependencies`；plugin 层以 **optional peer** 封装（ADR 0037 Decision 3 取代
+  ADR 0034 的「重三方留 admin」）。新增组件时按实际 import 重新枚举依赖，不预抄。
 - **peer 只放必须单例的两个**：`vue`（组件实例 / reactivity 单例）与 `naive-ui`（组件库本体 /
   provide-inject 上下文）。`easy-fns-ts` 这类工具库是 `dependencies`。
 - **`@/` 别名禁入包**：本包 tsconfig 自包含，没有 admin 的 `@` alias；包内只用相对导入，
