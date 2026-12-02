@@ -93,6 +93,14 @@ export const ALLOWED_MISSING_PATHS: Record<string, string> = {
   // 「提及某路径**正是因为**它不存在」是合法写法，机械检查分辨不了，只能豁免：
   // 两处原文分别是「根 `scripts/` 目录已不存在」与「根 `scripts/` 目录不存在，根 scripts 只经 bin 调用」。
   'scripts/': '根 scripts/ 目录已取消（拆进 tooling/ 的 scripts 包）；引用处在说它不存在',
+  // M1 子计划的迁移卡与 §4 删除清单按设计记录**迁移前**的 admin 路径；S1（2026-12-02）把三个
+  // A 类组件整目录迁进 @walnut/ui 后这些路径即成为历史。计划文档在 S5 后续批次会继续被回改
+  // （文档头部的「以代码为准并回改本篇」），届时随文档更新删掉对应条目；在此之前豁免。
+  // S2 / S3 迁移其余组件时同理，不要往这里预塞未发生的路径。
+  'apps/admin/src/components/UI/DatePicker/': 'M1 S1 已迁入 @walnut/ui；计划文档记录的是迁移前路径',
+  'apps/admin/src/components/UI/InputNumber/':
+    'M1 S1 已迁入 @walnut/ui；计划文档记录的是迁移前路径',
+  'apps/admin/src/components/UI/Switch/': 'M1 S1 已迁入 @walnut/ui；计划文档记录的是迁移前路径',
 }
 
 /**
@@ -111,8 +119,6 @@ export const ALLOWED_MISSING_PACKAGES: Record<string, string> = {
   '@walnut/ai': '已删除的空壳包',
   '@walnut/r3-ghost':
     '从未存在 —— R3 评审报告记录"包名/路径分别受检"的三连实验时用的探针包名；报告本身不改（它记录的是实验），因此按 prose 引用豁免',
-  '@walnut/ui':
-    '已删除（2026-11，批次 1 / 决策 D1：3 个 naive 透传组件回 apps/admin/src/components/UI/）。活文档里的引用只剩 ADR 0012/0017、已完成的 proposal 与 admin CHANGELOG 等历史叙述；M1 子计划重建后应删掉本条',
   // 名称 ≠ 目录名，容易被写错；正名是 @walnut/utils
   '@walnut/utils-core': '包名是 @walnut/utils，`utils-core` 只是目录名',
   // 归档的抽取提案 / 行业调研里的示例名

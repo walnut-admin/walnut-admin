@@ -223,6 +223,11 @@ const config: KnipConfig = {
     'packages/platform-web/hoc': {
       project: ['src/**/*.{ts,tsx}'],
     },
+    // 有 `.vue`（组件实现）：project 必须把三种扩展名都收进来。
+    // 刻意不写 entry —— `./*` 子路径通配按 client / http 口径推导入口。
+    'packages/platform-web/ui': {
+      project: ['src/**/*.{ts,tsx,vue}'],
+    },
     // tooling/* 刻意**不写 entry**：knip 能从 package.json 的 `exports`（预设/通用能力）
     // 与 `bin`（命令入口）自己推出入口文件。显式列一遍既是重复，也会随包结构变化而腐化 ——
     // knip 的 Configuration hints 一直在提示这一点，本轮按其建议删掉。

@@ -1,0 +1,49 @@
+{
+  "name": "@walnut/ui",
+  "version": "0.1.24",
+  "private": true,
+  "description": "Walnut Admin 的纯净 UI 组件包：naive-ui 透传与值转换，源码直消费",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "build": "echo 'ui: pure source, no build needed'",
+    "lint": "eslint . --concurrency=4",
+    "lint:fix": "eslint . --fix --concurrency=4",
+    "types:check": "vue-tsc --noEmit",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist node_modules"
+  },
+  "dependencies": {
+    "@walnut/client": "workspace:*",
+    "@walnut/hoc": "workspace:*",
+    "easy-fns-ts": "catalog:"
+  },
+  "devDependencies": {
+    "@walnut/eslint-config": "workspace:*",
+    "@walnut/tsconfig": "workspace:*",
+    "naive-ui": "catalog:",
+    "rimraf": "catalog:",
+    "typescript": "catalog:",
+    "vue": "catalog:",
+    "vue-tsc": "catalog:"
+  },
+  "peerDependencies": {
+    "naive-ui": "catalog:",
+    "vue": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.15.0",
+    "pnpm": ">=12.0.0"
+  },
+  "walnut": {
+    "platform": "web",
+    "type": "ui",
+    "runtime": [
+      "dom",
+      "vue"
+    ]
+  }
+}

@@ -16,6 +16,27 @@ function pathResolve(dir: string) {
 }
 
 /**
+ * 迁入 `@walnut/ui` 的组件：admin 的目录 glob 看不到包内组件，这里按名字面量映射。
+ * 映射指向包内组件入口（带 `/index` 后缀，exports 的 `./*` 通配不补它）。
+ *
+ * 表里一次列全 10 个名字（含尚未迁入的）是刻意为之：查找顺序是「先 admin glob、未命中再查本表」，
+ * 所以迁移前这些条目是**休眠的**（admin 源码里的同名组件先命中），组件迁出后自动切换到包来源，
+ * 后续每个迁移提交不需要再动本文件。
+ */
+const UI_PACKAGE_COMPONENTS: Record<string, string> = {
+  Checkbox: '@walnut/ui/components/Checkbox/index',
+  DatePicker: '@walnut/ui/components/DatePicker/index',
+  DynamicTags: '@walnut/ui/components/DynamicTags/index',
+  Dropdown: '@walnut/ui/components/Dropdown/index',
+  InputNumber: '@walnut/ui/components/InputNumber/index',
+  Radio: '@walnut/ui/components/Radio/index',
+  Select: '@walnut/ui/components/Select/index',
+  Switch: '@walnut/ui/components/Switch/index',
+  TimePicker: '@walnut/ui/components/TimePicker/index',
+  TreeSelect: '@walnut/ui/components/TreeSelect/index',
+}
+
+/**
  * admin 的组件命名约定：`src/components/<分类>/<组件>/index.ts` 注册为 `W<组件>`。
  * 这是 app 自己的约定（不是 Vite 配置层的通用能力），所以 resolver 留在这里、经 options 传进去。
  */
@@ -37,6 +58,9 @@ function WalnutAdminComponentResolver(): ComponentResolver {
         if (componentMap[componentName]) {
           return componentMap[componentName]
         }
+
+        // admin glob 未命中 ⇒ 组件可能已迁入 @walnut/ui（休眠映射见本文件顶部）
+        return UI_PACKAGE_COMPONENTS[componentName]
       }
     },
   }

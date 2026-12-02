@@ -1,0 +1,77 @@
+# `@walnut/ui`
+
+> Walnut Admin 的纯净 UI 组件包：naive-ui 透传与值转换，**源码直消费**。
+> 依赖方向单向：`admin → ui → hoc`；本包不依赖任何 app，也不依赖 HOC 以外的组件库封装。
+
+|               |                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-web/ui`                                                                                          |
+| 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                              |
+| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 空 `outputs`） |
+| 依赖          | 运行期仅 `@walnut/client` / `@walnut/hoc` / `easy-fns-ts`；peer 仅 `vue` + `naive-ui`                               |
+
+## 它是什么
+
+`src/components/<Name>/` 下每个组件固定三件（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型），
+形态与它在 admin 里的原位置逐字一致（迁移是整目录平移，不是文件重组）：
+
+| 组件        | 形态                                                        |
+| ----------- | ----------------------------------------------------------- |
+| DatePicker  | A 类纯透传                                                  |
+| InputNumber | A 类纯透传（`suffix` 插槽）                                 |
+| Switch      | A 类纯透传（`checked` / `unchecked` 文案）                  |
+| DynamicTags | A 类纯透传                                                  |
+| TimePicker  | A 类纯透传                                                  |
+| Dropdown    | A 类，唯一依赖 `@walnut/client`（`useProps` / `isInSetup`） |
+| TreeSelect  | A 类，唯一依赖 `easy-fns-ts`（`findPath`）                  |
+| Select      | C 类值转换，依赖 `@walnut/hoc/WithValue`                    |
+| Radio       | C 类值转换，依赖 `@walnut/hoc/WithValue`                    |
+| Checkbox    | C 类值转换，依赖 `@walnut/hoc/WithValue`                    |
+
+## 导出面
+
+只有一条子路径通配，**没有桶入口**（与 `client` / `http` 同口径）：
+
+| 入口  | 指向       | 说明                                                                |
+| ----- | ---------- | ------------------------------------------------------------------- |
+| `./*` | `src/*.ts` | 逐文件子路径；组件入口必须写成 `@walnut/ui/components/<Name>/index` |
+
+`./*` 通配**不补 `/index`**：说明符要带 `/index` 后缀，例如
+`import WDatePicker from '@walnut/ui/components/DatePicker/index'`。包内相对 import 不受 exports 约束。
+
+## 纯净度约束
+
+- **组件库只有 naive-ui**：echarts / codemirror / tinymce / `@zxcvbn-ts` 一类重三方**一律不进**
+  `dependencies`（ADR 0034 决策 2）。新增组件时按实际 import 重新枚举依赖，不预抄。
+- **peer 只放必须单例的两个**：`vue`（组件实例 / reactivity 单例）与 `naive-ui`（组件库本体 /
+  provide-inject 上下文）。`easy-fns-ts` 这类工具库是 `dependencies`。
+- **`@/` 别名禁入包**：本包 tsconfig 自包含，没有 admin 的 `@` alias；包内只用相对导入，
+  admin 侧也只能走上面的 exports 说明符，不得 import `@walnut/ui/src/...`。
+- **不产 dist、不进后端**：`platform-web` turbo tag 让 `backend` 结构上不可能依赖本包；
+  `verify-deploy-stage` 的产物清单与本包无关。
+- **本包不设独立测试 runner**：验收靠 admin 的 `types:check` 与生产构建 / 页面冒烟
+  （ADR 0034 Consequences；是否需要包级 `test` 任务留到批次 2 之后）。
+
+## admin 侧的三处发现机制
+
+组件迁出 admin 后仍要能被三套彼此不认识的机制找到，三处必须同时成立（漏一处的症状是
+**构建全绿、页面静默不渲染**）：
+
+1. **componentMap**：`apps/admin/src/components/UI/Form/src/components/FormItem/componentMap.ts`
+   的懒加载说明符改成本包子路径（字面量 import，缺文件当场红）；
+2. **vite resolver**：`apps/admin/vite.config.ts` 的 `UI_PACKAGE_COMPONENTS` 静态映射表按
+   `W<组件名>` 找到本包入口（模板标签用）；
+3. **`components.d.ts`**：`apps/admin/types/generated/components.d.ts` 的条目来源同步改写，
+   否则 vue-tsc 会报旧路径模块不存在。
+
+## 迁移史
+
+- 2026-12-02 M1 S1：建包 + 迁入 DatePicker / InputNumber / Switch（A 类纯透传，实现逐字未改）。
+  其后按批次迁入 TreeSelect / Dropdown、Select / Radio / Checkbox，见
+  [`ui-package-m1-plan.md`](../../../apps/docs/src/zh-CN/content/plans/ui-package-m1-plan.md)。
+
+## 相关
+
+- [ADR 0034：UI 包分批重建](../../../apps/docs/src/zh-CN/content/adr/0034-ui-package-phased-rebuild.md)
+- [UI 包 M1 细致计划](../../../apps/docs/src/zh-CN/content/plans/ui-package-m1-plan.md)
+- [HOC 包](../../../packages/platform-web/hoc/README.md)（`WithValue` 与异步组件工厂）
