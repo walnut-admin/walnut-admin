@@ -10,7 +10,7 @@
 
 ```vue
 <template>
-  <WIcon icon="mdi:home" color="#ff0000" size="24" />
+  <WIcon icon="mdi:home" color="#ff0000" :size="24" />
 </template>
 ```
 

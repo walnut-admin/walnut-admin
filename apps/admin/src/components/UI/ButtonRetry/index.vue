@@ -12,8 +12,9 @@ const { retrySeconds = 60, retryKey } = defineProps<ICompUIButtonRetryProps>()
 const emits = defineEmits<{ click: [e: MouseEvent]; retryClick: [startCountDown: Fn] }>()
 
 /**
- * 倒计时（持久化 Map + i18n 文案）留在 admin 的包装层：
- * `presentational.vue` 只收 `countdownText`，P2 可直接平移进 composite 包。
+ * 倒计时（持久化 Map + i18n 文案）留在 admin 的持久化包装层：
+ * 纯展示件在 `@walnut/ui-composite` 的 ButtonRetry（只收 `countdownText`），
+ * 本文件负责 persistKey / 倒计时恢复，并把文案与事件转交给它。
  */
 const { retryText, resume } = useCountdownStorage({
   persistKey: retryKey,
