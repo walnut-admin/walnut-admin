@@ -5,6 +5,7 @@
   "description": "Axios-based HTTP client — primarily browser, core logic is dual-runtime capable",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     "./*": "./src/*.ts"
   },

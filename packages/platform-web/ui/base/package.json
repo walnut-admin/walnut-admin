@@ -5,6 +5,10 @@
   "description": "Walnut Admin 的纯净 UI 组件包：naive-ui 透传与零依赖展示原语，源码直消费",
   "license": "MIT",
   "type": "module",
+  "sideEffects": [
+    "**/*.vue",
+    "**/*.css"
+  ],
   "exports": {
     "./*": "./src/*.ts"
   },

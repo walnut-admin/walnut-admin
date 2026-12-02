@@ -5,6 +5,7 @@
   "description": "Walnut Admin 的 UI 组合层：组合 naive-ui / base 组件并产出新的字段契约，源码直消费",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     "./*": "./src/*.ts"
   },

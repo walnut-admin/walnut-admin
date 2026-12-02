@@ -5,6 +5,7 @@
   "description": "Vue 3 composables and browser utilities for Walnut Admin frontend",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     "./*": "./src/*.ts",
     "./types/*": "./src/types/*.d.ts"
