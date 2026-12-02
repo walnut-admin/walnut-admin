@@ -1,5 +1,8 @@
 <script lang="ts" setup>
 import type { WAppFullScreenProps } from './types'
+import WIcon from '@walnut/ui/components/Icon/index'
+import { useUiT } from '@walnut/ui/i18n'
+import { NTooltip } from 'naive-ui'
 
 defineOptions({
   name: 'AppFullScreen',
@@ -8,13 +11,19 @@ defineOptions({
 withDefaults(defineProps<WAppFullScreenProps>(), {
   size: '28',
 })
+
+const t = useUiT()
 </script>
 
 <template>
   <div>
-    <n-tooltip trigger="hover">
+    <NTooltip trigger="hover">
       <template #default>
-        {{ isFullscreen ? $t('app.base.minimize') : $t('app.base.maximize') }}
+        {{
+          isFullscreen
+            ? t('app.base.minimize', undefined, 'Minimize')
+            : t('app.base.maximize', undefined, 'Maximize')
+        }}
       </template>
 
       <template #trigger>
@@ -24,6 +33,6 @@ withDefaults(defineProps<WAppFullScreenProps>(), {
           @click="clickEvent"
         />
       </template>
-    </n-tooltip>
+    </NTooltip>
   </div>
 </template>

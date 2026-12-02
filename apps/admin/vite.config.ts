@@ -25,6 +25,7 @@ function pathResolve(dir: string) {
 const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   AbsImage: '@walnut/ui/components/AbsImage/index',
   ApiSelect: '@walnut/ui-composite/components/ApiSelect/index',
+  AppFullScreen: '@walnut/ui-composite/components/AppFullScreen/index',
   Arrow: '@walnut/ui/components/Arrow/index',
   Button: '@walnut/ui/components/Button/index',
   ButtonConfirm: '@walnut/ui-composite/components/ButtonConfirm/index',
