@@ -1,10 +1,10 @@
 <script lang="ts" setup>
 import type { MindElixirData, Options } from 'mind-elixir'
 import type { CSSProperties } from 'vue'
+import { useUiDarkMode } from '@walnut/ui/theme'
 import { genString } from 'easy-fns-ts'
 import MindElixir from 'mind-elixir'
 import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { isDark } from '@/hooks/app/useAppDark'
 
 defineOptions({
   name: 'WCompVendorMindmap',
@@ -15,6 +15,9 @@ const { data, options } = defineProps<{
   data: MindElixirData
   style: CSSProperties
 }>()
+
+// 暗色主题走宿主座位（`@walnut/ui/theme`）：包内不再 import admin 的 useAppDark
+const isDark = useUiDarkMode()
 
 const mindmapId = ref(`mindmap-${genString(8)}`)
 

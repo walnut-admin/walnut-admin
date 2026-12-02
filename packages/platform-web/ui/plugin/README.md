@@ -22,6 +22,7 @@
 
 | 组件             | 形态                                                                                  | 实际依赖                                                                                                                              |
 | ---------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Mindmap          | `mind-elixir` 思维导图容器；暗色主题走 `useUiDarkMode()` 座位                         | `mind-elixir`（optional peer）· `@walnut/ui` · `easy-fns-ts`                                                                          |
 | Password         | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件                 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                       |
 | PhoneNumberInput | `n-grid` + `n-input` 电话号码输入；国家码选择复用 composite 的 `CountryCallingSelect` | `libphonenumber-js`（optional peer）· `@walnut/ui` · `@walnut/ui-composite`                                                           |
 | SignPad          | `signature_pad` 画板 + 水印 + 画笔/颜色/撤销/下载工具条                               | `signature_pad` / `html-to-image`（optional peer）· `@walnut/client` · `@walnut/hoc` · `@walnut/ui` · `@walnut/utils` · `easy-fns-ts` |
@@ -111,6 +112,8 @@ codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*` 一
 - 2026-12-03 B3：从 admin 迁入 PhoneNumberInput。`libphonenumber-js` 按 optional peer 三处登记；
   `$t` 改 `useUiT()` 带英文 fallback；内嵌的 `<WCountryCallingSelect>` 改为显式 import
   `@walnut/ui-composite/components/CountryCallingSelect/index`；naive 的 grid / input 改显式 import。
+- 2026-12-03 B4：Vendor 第一批开始。`Mindmap` 从 admin 的 `Vendor/` 迁入，`mind-elixir` 按
+  optional peer 三处登记；`isDark` 改走 `@walnut/ui/theme` 的 `useUiDarkMode()` 座位。
 
 ## 相关
 

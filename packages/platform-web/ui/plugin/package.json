@@ -33,6 +33,7 @@
     "@zxcvbn-ts/core": "catalog:",
     "html-to-image": "catalog:",
     "libphonenumber-js": "catalog:",
+    "mind-elixir": "catalog:",
     "naive-ui": "catalog:",
     "rimraf": "catalog:",
     "signature_pad": "catalog:",
@@ -44,6 +45,7 @@
     "@zxcvbn-ts/core": "catalog:",
     "html-to-image": "catalog:",
     "libphonenumber-js": "catalog:",
+    "mind-elixir": "catalog:",
     "naive-ui": "catalog:",
     "signature_pad": "catalog:",
     "vue": "catalog:"
@@ -56,6 +58,9 @@
       "optional": true
     },
     "libphonenumber-js": {
+      "optional": true
+    },
+    "mind-elixir": {
       "optional": true
     },
     "signature_pad": {

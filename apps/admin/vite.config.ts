@@ -54,6 +54,7 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   InputNumber: '@walnut/ui/components/InputNumber/index',
   JSON: '@walnut/ui-composite/components/JSON/index',
   Message: '@walnut/ui/components/Message/index',
+  Mindmap: '@walnut/ui-plugin/components/Mindmap/index',
   Modal: '@walnut/ui-composite/components/Modal/index',
   Password: '@walnut/ui-plugin/components/Password/index',
   PhoneNumberInput: '@walnut/ui-plugin/components/PhoneNumberInput/index',
