@@ -106,6 +106,6 @@ ADR 0034 重建 `@walnut/ui` 后，UI 分层四包（base / composite / motion /
   的"重三方不进包"被本篇 Decision 3 取代，按不回溯惯例原文不改，取代关系在此声明）
 - [ADR 0017](./0017-package-reorganization.md) — platform-web 分组
 - [UI 分层架构计划](../plans/ui-layer-architecture-plan.md) — 四包容器与座位契约
-- [`packages/platform-web/ui/README.md`](../../../../../packages/platform-web/ui/README.md) —
+- [`packages/platform-web/ui/README.md`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/ui/README.md) —
   组级准入判据（§3 将随本轮更新）
 - [package 抽离实施计划](../plans/package-extraction-plan.md) — 主计划与遗留项登记

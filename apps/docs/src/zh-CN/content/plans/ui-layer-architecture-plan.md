@@ -3,18 +3,32 @@
 > **定位**：把 `@walnut/ui` 从「一个包装了 M1 迁入组件的包」升级为**按层组织、按层约束**的架构专项。M2 因此不再是「再迁一批纯展示件」——`$t` 报错只是第一道裂缝，真正要回答的是：哪些组件属于同一层、层与层靠什么隔离、i18n 归谁、Form/Table 的红线怎么在新结构里表达。
 > **读者**：仓库所有者（§9 待拍板）、执行 M2 的 agent（§8 是顺序，§5 是目标形态）。
 > **权威边界**：分层模型与准入判据以本篇为真源；包形态的既有约束（源码直消费 / peer 策略 / 纯净度硬约束）以 [ADR 0034](/content/adr/0034-ui-package-phased-rebuild) 为真源；M1 的迁移卡与三处同步机制见 [M1 计划](./ui-package-m1-plan.md)；批次骨架与 M2 的原始定义见 [主计划](./package-extraction-plan.md)。与代码冲突时以代码为准并回改本篇。
-> **状态**：**已实施（2026-12-02）· P0-P5**。2026-12-02 用户给出五层方向并拍板四包方案；P0–P5 已全部落地（见下方「实施结果」），代码与文档以实施后口径为准。
+> **状态**：**P0–P5 已实施（2026-12-02）；B1–B5 组件下沉已实施（2026-12-03）**。2026-12-02 用户给出五层方向并拍板四包方案；P0–P5 与后续 B1–B5 均已落地（见下方「实施结果」），代码与文档以实施后口径为准。
 > **口径**：本篇所有文件数 / 行数 / 依赖命中 / `$t` 处数均为 **2026-12-02 实测**（遍历 `apps/admin/src/components` 下 `.vue` / `.ts` / `.tsx`，按组件目录聚合；依赖按命中文件数计，`$t(` 按出现次数计）。数字会随迁移变化，执行时以代码为准。
 
-## 实施结果（2026-12-02）
+## 实施结果
+
+### P0–P5（2026-12-02）
 
 P0–P5 已全部落地。本篇此后是**现行判据（§3–§6）+ 执行记录（§7 / §8）**的混合体：准入判据与依赖方向仍以本篇为真源，迁移路线只作历史。
 
 - **四包结构**：`packages/platform-web/ui/` 是目录组容器（无 `package.json`，不参与 turbo 包图），下挂 `base/`（`@walnut/ui`）、`composite/`（`@walnut/ui-composite`）、`motion/`（`@walnut/ui-motion`）、`plugin/`（`@walnut/ui-plugin`）四个源码直消费子包。组级规则真源在 `packages/platform-web/ui/README.md`，逐包事实在各子包 README。
-- **组件归属终态**：base = DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Input / ColorPicker / AbsImage / Icon / Message / Title / Arrow / Button；composite = Select / TreeSelect / Dropdown / Radio / Checkbox / ButtonConfirm / ButtonGroup / ButtonRetry / IconButton / Card / Copy / VerifyCode / CapsLockTooltip / EmailInput / Scrollbar / QRCode / JSON / TransitionSelect；motion = Transition / Flipper / FlipClock / TextScroll（+ 过渡名常量）；plugin = Password / SignPad。
-- **advanced / business 留 admin（不建包）**：Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect，以及 Dict / DictLabel / RoleSelect / AvatarUpload / AreaCascader / LocaleSelect 等业务组件；workspace 里没有 advanced / business 包。
-- **未迁项与阻断**：PhoneNumberInput 因内部 `CountryCallingSelect` 读宿主 store / locales（`ui-business` 面）留 admin；IconPicker 因 `virtual:icon/*`、`mockListApi` 与 admin `WModal` 依赖留 admin；DemoCard 是 demo 页专用展示件，LocationPicker 读宿主 store（geo-ip / app-key）且封装地图能力，两者留 admin；Eyedropper 已删除（能力内联进 base 的 `ColorPicker`）。重三方与宿主构建期虚拟模块（cropperjs / echarts / codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*`）继续留 admin，触发条件是第二个前端消费方或明确发布需求。
+- **P0–P5 结束时的组件归属**：base = DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Input / ColorPicker / AbsImage / Icon / Message / Title / Arrow / Button；composite = Select / TreeSelect / Dropdown / Radio / Checkbox / ButtonConfirm / ButtonGroup / ButtonRetry / IconButton / Card / Copy / VerifyCode / CapsLockTooltip / EmailInput / Scrollbar / QRCode / JSON / TransitionSelect；motion = Transition / Flipper / FlipClock / TextScroll（+ 过渡名常量）；plugin = Password / SignPad。**这一行是 P0–P5 快照，B 批之后以本节「B1–B5」为准。**
+- **P0–P5 结束时的 advanced / business 归属**：Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect，以及 Dict / DictLabel / RoleSelect / AvatarUpload / AreaCascader / LocaleSelect 等留 admin；workspace 里没有 advanced / business 包。
 - **P5 收尾**：`ApiSelect` 的消息能力改为 `@walnut/ui/message` 的 inject 座位（不再直连 admin 的 `useAppMessage`），为第二个前端 app 留出替换点；Form / Table 的 headless 拆分保持长期触发项（第二个前端 app 或独立设计系统）。
+
+### B1–B5（2026-12-03）
+
+B1–B5 在 P0–P5 的四包结构上按 [ADR 0037](/content/adr/0037-component-sinking-criteria) 完成组件下沉与 Vendor 封装搬迁。组件归属以各包 `src/components/` 目录与 README 为判据，本节只记批次动作。
+
+- **B1（判据与前置解绑）**：ADR 0037 固化三层下沉判据；`BaseAPIType` 解绑宿主 axios 实例并迁 `@walnut/client`（`src/api/base.ts`，HTTP 客户端函数注入），`IWalnutTableListState` 上收 `@walnut/contract`（`src/pagination.ts`）。headless 本体不启动。
+- **B2（composite 解耦批）**：ApiSelect / DemoCard / ButtonRetry（倒计时包装补全）/ AppFullScreen / AppNotAuthorized / DictLabel / Dict / Modal / Drawer / Descriptions 迁 composite；Dict / DictLabel 的字典取数与缓存留 admin 薄壳，Modal 的 `.modal-fullscreen` 让 composite 首次有非空样式、`sideEffects` 改白名单。
+- **B3（composite / plugin 解耦批）**：CountryCallingSelect 的 geo store 改 `defaultCountry` prop 后迁 composite；AreaCascader 的三个 area API 改 loader props 后迁 composite；PhoneNumberInput（`libphonenumber-js` optional peer）迁 plugin。
+- **B4（Vendor 第一批 + 两个座位）**：base 新增 `UI_THEME_SEAT` / `UI_LOCALE_SEAT`；Mindmap / CodeMirrorMerge / ECharts / Tinymce / Cropper / CodeMirror 迁 plugin，暗色 / 语言 / reducedMotion 分别走 theme / locale / accessibility 座位，能力库按 optional peer 三处登记。
+- **B5（Vendor 收尾）**：JSONEditor / LocationPicker / OSSUpload 迁 plugin；JSONEditor 的暗色 CSS 随包（plugin `sideEffects` 扩到 `**/*.css`），LocationPicker 的 AK / 中心点 props 化，OSSUpload 的 STS 改 `stsProvider` prop 且入口不再调宿主 API；admin `components/Vendor/` 清空。
+- **终态归属**：base 承接 naive 透传 / 零依赖原语，并持有 i18n / permission / message / accessibility / theme / locale 座位；composite 承接组合层；motion 承接动效件与过渡名常量；plugin 承接三方能力封装。admin 残留 `UI/`（Form / Table / Tree）、`Advanced/`（CRUD / RoleSelect）、`Business/`（Dict / DictLabel 薄壳 + AvatarUpload）、`Extra/`（IconPicker / LocaleSelect）、`App/` 与 `Global/` 宿主壳件。
+- **不做**：Form / Table / CRUD / Tree 仍留 admin（ADR 0034 Decision 4 维持有效）；LocaleSelect / IconPicker / AvatarUpload 留 admin（宿主能力 / 业务薄壳）；headless（form-core / table-core）不启动；Tree 不迁。
+- **既有行为遗留（不是本轮回归）**：CodeMirror 默认 `import.meta.glob` 匹配不到 `public/`，中文词条从未生效（正确通道是 `phrasesLoader` prop）；`comp.location.title` 在语言库无条目、渲染为 key 原文。两者登记在架构待办的「UI 分层遗留」。
 
 ## 0. 结论速览
 
@@ -70,14 +84,14 @@ P0–P5 已全部落地。本篇此后是**现行判据（§3–§6）+ 执行�
 
 ### 3.1 六层定义
 
-| 层 id          | 定义                                                  | 落地形态         | 典型组件                                                                            |
-| -------------- | ----------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------- |
-| `ui-base`      | naive 透传 + 零依赖的静态展示原语（Arrow / Title 类） | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title        |
-| `ui-composite` | 组合 base 或 naive，产出新的字段/展示契约             | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode           |
-| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示              | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                       |
-| `ui-plugin`    | 以**轻三方库**为能力核心的封装                        | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）；PhoneNumberInput 因内嵌宿主件留 admin |
-| `ui-advanced`  | 复杂表单/表格/树/弹层编排                             | **admin 目录层** | Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect              |
-| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件      | **admin 目录层** | Dict / DictLabel / RoleSelect / AvatarUpload / AreaCascader / LocaleSelect          |
+| 层 id          | 定义                                                        | 落地形态         | 典型组件                                                                                                            |
+| -------------- | ----------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `ui-base`      | naive 透传 + 零依赖的静态展示原语（Arrow / Title 类）       | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title                                        |
+| `ui-composite` | 组合 base 或 naive，产出新的字段/展示契约                   | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode                                           |
+| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示                    | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                                                       |
+| `ui-plugin`    | 以三方库为能力核心的封装（轻 / 重能力库均走 optional peer） | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）/ Vendor 封装（CodeMirror / ECharts / Tinymce / Cropper / OSSUpload …） |
+| `ui-advanced`  | 复杂表单/表格/树/弹层编排                                   | **admin 目录层** | Form / Table / Tree / CRUD                                                                                          |
+| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件            | **admin 目录层** | Dict / DictLabel（仅取数薄壳）/ RoleSelect / AvatarUpload / LocaleSelect                                            |
 
 `App/`、`Global/`、`Global/AI` 是**宿主应用面**，不在这六层里；不要为了「归层」把它们硬塞进 `ui-business`。
 
@@ -89,7 +103,11 @@ resolver 解析到的组件、组合到的 admin 组件、宿主构建期虚拟�
 
 1. 有 `@/store` / `@/router` / `@/api` / `@/locales` / `vue-i18n` / `$t`？→ **先判断能否用 props / inject 解耦**（如 Button 的 `auth`、Icon 的 `getFontSize`、Scrollbar 的 `reducedMotion`）；解耦不掉 → `ui-business`，不进包。
 2. import 了**轻三方能力库**（zxcvbn / signature_pad / html-to-image / libphonenumber 类）？→ `ui-plugin`，能力库走 **optional peer**（不进 `dependencies`）。
-3. import 了**重三方或宿主构建期虚拟模块**（cropperjs / echarts / codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*`）？→ **留 admin**；触发条件 = 第二个前端消费方或明确发布需求，届时再评估子路径 / optional peer 形态。
+3. import 了**重三方**（cropperjs / echarts / codemirror / tinymce / ali-oss / mind-elixir /
+   json-editor-vue 一类）？→ `ui-plugin`，能力库走 **optional peer**（ADR 0037 Decision 3 取代
+   ADR 0034 的「重三方留 admin」）；宿主 public 资产（tinymce 脚本 / CodeMirror 语言包）与消费者
+   编译配置（cropperjs 的 `isCustomElement`）留在消费方。**`virtual:*` 等宿主构建期虚拟模块仍留
+   admin**。
 4. import 了 `@walnut/ui` 中**已属于 composite 及以上**的组件，或 `@walnut/hoc/WithValue`，或把 base 组件组合成新的 options / 弹层 / 请求 / 持久化契约？→ `ui-composite`（base 组件之间可以互相组合，不算越层）。
 5. 只 import `naive-ui` 与轻工具（`vue` / `@vueuse/core` / `easy-fns-ts` / `lodash-es` / `@iconify/vue`），只做透传；或是零依赖的静态展示原语？→ `ui-base`。
 6. 不 import `naive-ui`、且做过渡 / 动画 / 滚动等**时间维度**的展示？→ `ui-motion`。
@@ -97,16 +115,21 @@ resolver 解析到的组件、组合到的 admin 组件、宿主构建期虚拟�
 
 **都不命中 → 留 admin**：不要为了「归层」硬塞进最接近的包。
 
-**plugin 内的业务子件必须通过 slot / props 注入，不得内嵌 admin 组件。** `PhoneNumberInput` 是反例：
-本体只是 libphonenumber 的轻封装，但内嵌了读 store 的 `CountryCallingSelect`，于是整个组件只能留在
-宿主。需要共享子件时，把它做成 props / slot，或先把子件本身解耦。
+**plugin 内的业务子件必须通过 slot / props 注入，不得内嵌 admin 组件。** `PhoneNumberInput`
+曾是反例：本体只是 libphonenumber 的轻封装，但内嵌了读 store 的 `CountryCallingSelect`，整个组件
+只能留在宿主。B3 批按「先解耦子件再一起迁」处理 —— `CountryCallingSelect` 的 geo store 改
+`defaultCountry` prop 后迁 composite，`PhoneNumberInput` 随之内嵌包内子件迁 plugin。需要共享子件
+时，把它做成 props / slot，或先把子件本身解耦。
 
 **轻三方白名单**只有五项：`vue`、`@vueuse/core`、`easy-fns-ts`、`lodash-es`、`@iconify/vue`。平台包（`@walnut/client` / `@walnut/contract` / `@walnut/types` / `@walnut/utils`）不算三方，按实际 import 登记。
 
 ### 3.3 机械守卫（不靠人记）
 
 1. **包边界 + `hoist: false`**：base 包里没有 `@/` 别名，也没有 `vue-i18n` 依赖，写错 import 在解析/类型阶段就失败；跨层依赖未声明同样解析失败。
-2. **`turbo boundaries` 分层 tag**：每个层包在自己的 `turbo.json` 声明层 tag，根 `turbo.json` 的 `boundaries.tags` 写「本层不得依赖哪些层」。`ui-base` deny `ui-composite` / `ui-motion` / `ui-plugin`；`ui-motion` deny 其余三层；`ui-composite` deny `ui-plugin`；`ui-plugin` 不 deny 上层（它是包栈顶）。每加一个 tag，`lint:turbo-cache` 的反向断言要求有包真的声明它。
+2. **`turbo boundaries` 三轴 tag**：四包在各自 `turbo.json` 声明 `["kind-lib", "platform-web"]`，
+   由根 `turbo.json` 的 allow 矩阵保证 `platform-web` 不被后端依赖；**层间方向（§4 矩阵）由
+   `lint:ui-layers` 逐包核对**。`layer-*` 轴为将来 server lib 升包预留，当前未启用、也不承担
+   UI 四包的层规则。
 3. **`pnpm walnut lint:ui-layers`（新增，P1 交付）**：逐包扫描源码里的禁止说明符（`@/`、`vue-i18n`、模板 `$t`）与 `package.json` 的依赖方向；一条脚本同时守「层内禁止面」与「层间方向」，带负向自测（注入一条违规必须红）。
 4. **`vue-tsc` 是 i18n 的天然探针**：base 的 TS 程序里没有 `vue-i18n`，任何 `$t` 都会 TS2339——M1 的 5 处报错就是这套机制的实证。**不要在 base 里加 `vue-i18n` 的类型依赖来消音**，那等于把探针拆掉。
 5. **显式 import naive 组件**：base 层禁止依赖宿主 resolver 解析 `<n-…>`（§2 第 6 条）。
@@ -142,7 +165,7 @@ packages/platform-web/ui/                      ← 目录组容器：无 package
 │   └── src/components/<Name>/{index.ts,index.vue,types.ts}
 ├── motion/                                    ← @walnut/ui-motion（P3）
 │   └── src/components/<Name>/{index.ts,index.vue,types.ts}
-└── plugin/                                    ← @walnut/ui-plugin（P4，只放轻三方；重三方留 admin）
+└── plugin/                                    ← @walnut/ui-plugin（P4 起；轻 / 重能力库均走 optional peer）
     └── src/components/<name>/{index.ts,index.vue,types.ts}
 ```
 
@@ -188,7 +211,7 @@ packages/platform-web/ui/                      ← 目录组容器：无 package
 }
 ```
 
-motion 的 peer 只有 `vue`；plugin 的 peer 是 `vue` + 每个插件一条 **optional peer**（重三方不进 `dependencies`，只进 devDependencies 供包内 typecheck）。
+motion 的 peer 只有 `vue`；plugin 的 peer 是 `vue` + `naive-ui` + 每个插件的能力库（**optional peer** 三处登记：`peerDependencies` / `peerDependenciesMeta.optional` / `devDependencies`，不进 `dependencies`）。
 
 ### 5.3 依赖方向矩阵（目标态）
 
@@ -349,6 +372,8 @@ P2 先给 `EmailInput` / `CapsLockTooltip` 用 props 解阻断（零新基建、
 - 验收：motion 的 peer 只有 `vue`，无 `naive-ui` 依赖；admin 里 `@/const/transition` 的 7 处 import 收敛为 0（迁移完成后删除该文件）。
 
 ### P4 plugin 层（轻三方试点）
+
+> **历史路线**：本节是 P4 当时的范围（只迁 Password / SignPad）。B4–B5 已按 [ADR 0037](/content/adr/0037-component-sinking-criteria) Decision 3 把 Vendor 封装（含重三方）全部迁入 plugin，终态见「实施结果 · B1–B5」。
 
 - 目标：`Password`（zxcvbn）/ `SignPad`（signature_pad）两个轻三方；`PhoneNumberInput`（libphonenumber）本应是轻三方，但内嵌读宿主 store 的 `CountryCallingSelect`，按 §3.2 前置条款留 admin。重三方与宿主虚拟模块（cropperjs / echarts / codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*`）**继续留 admin**，触发条件是第二个前端消费方或明确发布需求。
 - 前置：`peerDependenciesMeta.optional` 的写法与 devDependencies 的 typecheck 形态在第一个插件上验证通过。

@@ -77,6 +77,27 @@ materials / element-plus 的 peer 策略）。
   `test` 任务留到批次 2 之后按实际测试面决定。
 - 中性：最终包名与目录组在 M1 建包批定稿；本 ADR 只固定「源码直消费 + 纯净度 + 批次划分」三条。
 
+## 2026-12-03 追记：ADR 0037 对 Decision 2 / Decision 4 的后续
+
+> 按 ADR 不回溯惯例，正文 Decision 不改写；本追记只声明取代关系与后续事实。
+
+- **Decision 2 中「重三方（echarts / codemirror / tinymce 类）不进包」一句已被
+  [ADR 0037](./0037-component-sinking-criteria.md) Decision 3 取代**：Vendor 的 Vue 封装
+  （Mindmap / CodeMirror / CodeMirrorMerge / ECharts / Tinymce / Cropper / JSONEditor /
+  LocationPicker / OSSUpload）已全部迁入 `@walnut/ui-plugin`，三方能力库按 **optional peer**
+  三处登记（`peerDependencies` + `peerDependenciesMeta.optional` + `devDependencies`），
+  不随组件进 `dependencies`。宿主侧契约（tinymce 的 public 资产、cropperjs 的
+  `isCustomElement`、ali-oss 的 `stsProvider`）写在
+  [plugin README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/ui/plugin/README.md)。
+  ADR 0037 同时保留了本文的两条边界：`virtual:*` 等宿主构建期虚拟模块仍留 admin；
+  组件不读宿主 store / router / api。
+- **Decision 4（Form / Table / CRUD / Tree 永不整体迁包）维持有效**：Form / Table / Tree 与
+  CRUD 仍在 admin `components/`，本轮只完成 headless 的最小前置解绑 —— `BaseAPIType` 迁
+  `@walnut/client`（`src/api/base.ts`，HTTP 客户端函数注入），不启动 form-core / table-core。
+- **Decision 1 / Decision 3 的其余约束不变**：源码直消费、`vue` / `naive-ui` 仅 peer、
+  平台包与轻工具依赖、批次化迁移与三处发现机制同步仍然有效。`IWalnutTableListState` 上收
+  `@walnut/contract`（`src/pagination.ts`）与 `BaseAPIType` 同属「按值前置解绑」，不改变包边界。
+
 ## Related
 
 - [ADR 0017](./0017-package-reorganization.md) — platform-web 分组与 2026-12-01 追记（UI 删除与重建口径）
