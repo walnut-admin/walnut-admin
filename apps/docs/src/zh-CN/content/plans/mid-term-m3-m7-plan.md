@@ -17,6 +17,8 @@
 
 ## 1. M3 · hooks 参数化迁 `@walnut/client`
 
+> **实施状态（2026-12-02）**：已实施。client 新增 `packages/platform-web/client/src/hooks/web/useDarkMode.ts`（`createDarkMode` / `useDarkMode`）与 `packages/platform-web/client/src/browser/window/open.ts`（`openOAuthWindow` 逐字保留 features 串、不加 `noopener`）；admin 的 `apps/admin/src/hooks/app/useAppDark.ts` 改为模块顶层共享单例 wrapper（路径与导出名不变），`apps/admin/src/utils/window/open.ts` 只保留 `openExternalLink`。
+
 ### 1.1 迁移清单与实测依据
 
 | 对象                                                                              | 决定         | 依据（2026-12-02 实测）                                                                                                                                                                                                          |

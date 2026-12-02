@@ -38,7 +38,9 @@
 | `browser/crypto/**`                        | `aesGcmEncrypt` / `aesGcmDecrypt`、`generateAes256Key`、`generateRsaOaepKeyPair`、`deriveApiSignKey`、`hmacSha256`、`importRsaPublicKey`、`importAesKeyFromRaw` / `exportAesKeyToRaw`                                                              |
 | `browser/file/**`                          | `base64ToBlob` / `blobToBase64` / `imgUrlToBase64`、`downloadByBlob` / `downloadByBase64` / `downloadByUrl` / `downloadByOnlineUrl`                                                                                                                |
 | `browser/shared` + `browser/window/base64` | `detectDeviceType`、`getBoolean`、`getFunctionBoolean`、`getCPUCoreCount`、`getMemoryGB`、`getGPUArchitecture`、`getIsInIncognitoMode`、`isInSetup`、`getDefaultSlotText`、`watob` / `wbtoa`                                                       |
+| `browser/window/open`                      | `openOAuthWindow`（固定 600×900 的 OAuth 弹窗；不加 `noopener`，调用方依赖返回窗口 `close()`）                                                                                                                                                     |
 | `hooks/**`                                 | `useState`、`useProps`（+ 类型 `IHooksUseProps`）、`useContext`、`localRefreshFlag` / `toggleLocalRefreshFlag`、vueuse 薄封装（`useSharedBattery` / `useSharedNetwork` / `useWindowResize` …）、`useBlob`、`useLinkTag`、`useGlobalAsyncComponent` |
+| `hooks/web/useDarkMode`                    | `createDarkMode` / `useDarkMode`（共享单例：可写 `isDark` + `toggleDark`，含 View Transition 扩散动画与 vueuse `useDark` 持久化）                                                                                                                  |
 | `persistent/**`                            | `enhancedAesGcmLocalStorage`、`enhancedBase64LocalStorage`、`getStorageIdbKey`、`removeStorageItemsContaining`                                                                                                                                     |
 
 ## 怎么用
@@ -72,7 +74,7 @@ const plain = await aesGcmDecrypt(key, cipher) // 解不开时返回 null，不�
 
 - **用例面很窄**：`vitest.config.ts`（jsdom + `@vitejs/plugin-vue`）与 `test: vitest run --passWithNoTests` 都在，但包内只有 `src/browser/__tests__/shared.test.ts` 一个用例文件（覆盖 `browser/shared.ts` 的纯函数面，D7 下沉后与 `@walnut/utils` 的同源断言仍在这里对拍）；ADR 0015 给本包定的覆盖率目标是 80%，离得更远的是用例数量而不是配置。
 - **`browser/shared.ts` 混了两类东西**：`detectDeviceType` / `getCPUCoreCount` 需要浏览器，而 `getBoolean` / `getFunctionBoolean` / `objectToPaths` / `pathsToObject` 是纯函数 —— ADR 0017 §4「已知问题」记的就是这条（Phase 2 可考虑分离）。
-- **ADR 0017 §4 的「从 apps/admin 迁入」清单没走完**：`utils/persistent/migrate.ts`（`setupStorageMigrations()`）、`utils/window/open.ts`（仍直接 import `@/router/routes/mainout`）、`hooks/component/useCountdown.ts`、`hooks/component/useDriver.ts` 至今留在 admin —— 对照 ADR 0017 §4 的迁入表与实际文件位置；同表中 `Cookie` 一条已完成：shim 已删，admin 消费方直连 `@walnut/client/browser/cookie`。
+- **ADR 0017 §4 的「从 apps/admin 迁入」清单没走完**：`utils/persistent/migrate.ts`（`setupStorageMigrations()`）、`utils/window/open.ts` 里的 `openExternalLink`（仍直接 import `@/router/routes/mainout`，路由图是 app 专属）、`hooks/component/useCountdown.ts`、`hooks/component/useDriver.ts` 至今留在 admin —— 对照 ADR 0017 §4 的迁入表与实际文件位置；同表中 `Cookie` 一条已完成：shim 已删，admin 消费方直连 `@walnut/client/browser/cookie`。2026-12 M3 已迁入 `openOAuthWindow`（`browser/window/open`）与暗色模式控制器（`hooks/web/useDarkMode`），admin 只留 `useAppDark` wrapper 与 `openExternalLink`。
 - **持久化载荷里的 `_v` 没有消费方**：`storage/{sync,async}.ts` 写入时都记 `_v: version`（包版本），但读回只解析 `v` 与 `e`（过期时间），全仓对 `_v` 只有这两处写入 + 类型声明 —— 也就是说跨版本迁移仍由 admin 的 `utils/persistent/migrate.ts` 承担，而它正是上面那条未迁入的清单成员。
 - **`./types/*` 只能 `import type`**：该子路径映射到 `src/types/*.d.ts`，运行时 import 会落到没有 JS 产物的文件；要取值就走 `./*`。
 

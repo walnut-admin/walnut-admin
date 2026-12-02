@@ -6,6 +6,7 @@ import type {
 } from '@walnut/contract/sse'
 import type { Recordable } from 'easy-fns-ts'
 import { useEventListener } from '@vueuse/core'
+import { openOAuthWindow } from '@walnut/client/browser/window/open'
 import { AuthRoutes } from '@walnut/contract'
 import { WalnutAdminSseEvents } from '@walnut/contract/sse'
 import { computed, onUnmounted } from 'vue'
@@ -16,7 +17,6 @@ import { useAppI18n } from '@/locales/index'
 import { useAppStoreFingerprint } from '@/store/modules/app/app-fingerprint'
 import { useAppStoreSettingBackend } from '@/store/modules/app/app-setting-backend'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
-import { openOAuthWindow } from '@/utils/window/open'
 import { useGoogleOneTap } from '../hooks/useGoogleOneTap'
 
 defineOptions({
