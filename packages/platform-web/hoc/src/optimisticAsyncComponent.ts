@@ -140,6 +140,16 @@ export function resetLoaderCaches(): void {
   loaderPromises.clear()
 }
 
+/**
+ * 放弃在途 promise 的记账（超时路径用）。
+ *
+ * 超时后原 promise 可能永远不 settle；不删表会让自定义 `onError` 的 `retry()` 复用同一个
+ * 挂起 promise —— loader 永远不会重新执行，等于重试也只会再超时一次（P2-3①）。
+ */
+function forgetPendingLoader(key: number): void {
+  loaderPromises.delete(key)
+}
+
 /** 执行 / 复用 loader promise，并把 ESM 模块形态归一为组件。 */
 function loadComponent<T extends Component>(loader: OptimisticLoader<T>, key: number): Promise<T> {
   const resolved = resolvedLoaderCache.get(key)
@@ -239,8 +249,8 @@ function normalizeError(error: unknown): Error {
  * 统一乐观壳异步组件：一个函数两种模式。
  *
  * - 即时模式（不传 `triggerProp`）：挂载即加载，壳立即上屏；loader resolve 后补足最短
- *   展示 + 双 rAF + 淡出撤壳。零 options 调用等价于旧 `createAsyncComponent`（只是更快的
- *   首帧反馈与自绘视觉）。
+ *   展示 + 双 rAF，随后撤壳、内容以 `fadeTransition` 淡入。零 options 调用等价于旧
+ *   `createAsyncComponent`（只是更快的首帧反馈与自绘视觉）。
  * - 延迟模式（传 `triggerProp`）：组件渲染后不 import，首次 trigger 为真才加载；壳当拍
  *   上屏，守到内容 emit `readyEvent`、探测到 `probeSelector`、或 `maxHoldMs` 硬上限后撤壳；
  *   trigger 转假时壳立即消失（不淡出），按 `destroyAfter` 延迟销毁实例。
@@ -278,8 +288,13 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
 
     setup(_, { attrs, slots }) {
       const comp = shallowRef<Component>()
-      const cachedAtSetup = resolvedLoaderCache.get(loaderKey)
-      if (cachedAtSetup) comp.value = cachedAtSetup
+      // 即时模式：setup 就采纳缓存（挂载即热路径，壳不进入渲染）。
+      // 延迟模式：不能在 setup 采纳 —— 那会让 trigger 为假时也直接渲染内容，绕过触发语义；
+      // 缓存在 watch 的首次 visible === true 分支里采纳（P2-1）。
+      if (!delayed) {
+        const cachedAtSetup = resolvedLoaderCache.get(loaderKey)
+        if (cachedAtSetup) comp.value = cachedAtSetup
+      }
       const shellHolding = ref(false)
       const fadeShell = ref(false)
       const error = shallowRef<Error | null>(null)
@@ -337,7 +352,7 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
         cancelFrames()
       }
 
-      /** 撤壳唯一出口（淡出档）；幂等 —— readyEvent / 探测 / 硬上限可能先后到达。 */
+      /** 撤壳唯一出口（淡出档，仅延迟模式）；幂等 —— readyEvent / 探测 / 硬上限可能先后到达。 */
       function hideShellWithFade(): void {
         clearShellTimers()
         fadeShell.value = true
@@ -347,6 +362,10 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
       /**
        * 内容就绪后的撤壳时序：先补足最短展示，再等两帧。
        * 第一帧让内容这次 patch 真正画出来；第二帧再撤壳，避免「壳先消失、内容差一帧」。
+       *
+       * 即时模式的壳是流内元素，**不能**走淡出：`<Transition>` 离场期间元素仍占布局，
+       * 会与同拍挂载的内容形成双份占位、把宿主撑高。即时模式直接移除壳，平滑由内容自身
+       * 的 `appear` 淡入承担；延迟模式的壳绝对定位在 stage 上，离场不占布局，才走淡出。
        */
       function revealWhenPainted(): void {
         if (!shellHolding.value || revealTimer !== undefined) return
@@ -355,15 +374,29 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
         revealTimer = setTimeout(() => {
           revealTimer = undefined
           nextFrame(() => {
-            nextFrame(() => hideShellWithFade())
+            nextFrame(() => {
+              if (delayed) hideShellWithFade()
+              else hideShellImmediately()
+            })
           })
         }, wait)
       }
 
+      /**
+       * 壳上屏 + 重新布防。
+       *
+       * 延迟模式的探测链 / 硬上限必须在这里布防（而不是只在 watch 首次触发分支里）：
+       * `maxHoldMs` 撤壳后 loader 才 reject、自定义 `onError` 重试重新上屏壳时，如果不重新
+       * 布防，壳会永久停留（P2-3②）。
+       */
       function showShell(): void {
         openedAt = Date.now()
         fadeShell.value = false
         shellHolding.value = true
+        if (delayed) {
+          startProbeChain()
+          startMaxHold()
+        }
       }
 
       /** 延迟模式的兜底探测链：probeSelector 命中 → 撤壳；到硬上限无条件撤壳。 */
@@ -410,6 +443,37 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
         revealWhenPainted()
       }
 
+      /**
+       * 延迟模式内容 props：宿主可能通过 `onContentReady` 传了自己的监听，直接覆盖会让
+       * 宿主收不到事件（P2-2）。包一层：先转发宿主监听，再走本 HOC 的撤壳时序。
+       */
+      function withReadyListener(source: Record<string, unknown>): Record<string, unknown> {
+        const props = { ...source }
+        const hostListener = props[readyListenerKey]
+        props[readyListenerKey] = (payload?: unknown): void => {
+          try {
+            if (typeof hostListener === 'function') {
+              ;(hostListener as (value?: unknown) => void)(payload)
+            }
+          } finally {
+            handleContentReady()
+          }
+        }
+        return props
+      }
+
+      /**
+       * 即时模式内容 props：内容没有包装层，淡入时长（CSS 变量）得注入内容根元素。
+       * 宿主自己的 `style` 原样保留（数组形式由 Vue 归一合并）。
+       */
+      function withFadeVar(source: Record<string, unknown>): Record<string, unknown> {
+        const props = { ...source }
+        const hostStyle = props.style
+        const fadeVar = { '--walnut-hoc-fade-ms': `${fadeMs}ms` }
+        props.style = hostStyle === undefined ? fadeVar : [hostStyle, fadeVar]
+        return props
+      }
+
       function hideShellImmediately(): void {
         clearShellTimers()
         fadeShell.value = false
@@ -447,6 +511,9 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
             timeoutTimer = undefined
             if (id !== requestId) return
             requestId += 1
+            // 放弃在途 promise：否则 retry() 复用同一个可能永不 settle 的 promise，
+            // loader 永远不会重新执行（P2-3①）。
+            forgetPendingLoader(loaderKey)
             handleLoadFailure(
               new Error(`Walnut hoc: async component timed out after ${timeoutMs}ms.`),
             )
@@ -515,9 +582,8 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
                 comp.value = cached
                 return
               }
+              // 壳上屏并布防探测 / 硬上限（showShell 内一并处理）
               showShell()
-              startProbeChain()
-              startMaxHold()
               beginLoad(1)
               return
             }
@@ -557,7 +623,12 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
                       class: 'walnut-hoc-shell',
                       'data-walnut-hoc-shell': '',
                       style: [
-                        content ? 'position:absolute;inset:0;' : '',
+                        // 延迟模式：内容已挂载 → 壳绝对定位盖在 stage 上（stage 是定位祖先）。
+                        // 即时模式：壳是流内占位，绝不 absolute —— 没有 stage 时包含块会变成
+                        // 视口 / 祖先，spinner 会跳到页面中心（P1）。
+                        delayed && content
+                          ? 'position:absolute;inset:0;'
+                          : 'width:100%;height:100%;',
                         `--walnut-hoc-fade-ms:${fadeMs}ms;`,
                       ].join(''),
                     },
@@ -570,9 +641,14 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
         let contentNode: ReturnType<typeof h> | null = null
         if (error.value) {
           contentNode = h(errorComponent, { error: error.value })
-        } else if (content) {
-          const contentProps: Record<string, unknown> = { ...attrs }
-          if (delayed) contentProps[readyListenerKey] = handleContentReady
+        } else if (content && (delayed || !holding)) {
+          // 即时模式只在壳撤掉后渲染内容：壳与内容都是流内元素，同帧出现会双份占位、
+          // 把宿主撑高。撤壳与内容挂载同拍（Transition appear 淡入）等价于「壳换成内容」，
+          // 既零定位依赖，也没有双份布局。
+          const contentProps: Record<string, unknown> = delayed
+            ? withReadyListener(attrs)
+            : withFadeVar(attrs)
+
           const inner = h(content, contentProps, slots as Slots)
 
           contentNode = delayed
@@ -592,12 +668,29 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
               )
             : inner
 
-          if (transition) {
-            contentNode = h(Transition, { name: transition }, { default: () => contentNode })
+          // 延迟模式用宿主显式配置的 transition；即时模式默认用 fadeTransition 做内容淡入。
+          const contentTransition = delayed ? transition : (transition ?? fadeTransition)
+          if (contentTransition) {
+            // 先取出待包裹的 vnode：闭包里再读 contentNode 会拿到下面这个 Transition vnode
+            // 自身，形成自引用（渲染时栈溢出 / 无限递归）。
+            const transitionBody = contentNode
+            contentNode = h(
+              Transition,
+              { name: contentTransition, appear: !delayed },
+              { default: () => transitionBody },
+            )
           }
         }
 
-        return [contentNode, shellNode]
+        if (!delayed) return [contentNode, shellNode]
+
+        // 延迟模式：stage 提供定位祖先 + grid 叠放（内容与壳同占 1/1）。
+        // 当前零消费者：多一层 div 换取「壳盖住已挂载内容」而不碰宿主布局；
+        // 即时模式没有这一层（零新增 DOM、零定位依赖）。
+        return h('div', { class: 'walnut-hoc-stage', 'data-walnut-hoc-stage': '' }, [
+          contentNode,
+          shellNode,
+        ])
       }
     },
   })
