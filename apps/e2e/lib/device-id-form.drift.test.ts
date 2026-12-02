@@ -10,6 +10,11 @@
  * - `lib/device-fixtures.ts` 的 `waitForRegisteredDevice` 内联正则（等待设备登记完成）；
  * - `lib/redact.ts` 的 `DEVICE_ID_VALUE`（日志脱敏，按 `\b` 边界匹配行内裸值）。
  *
+ * 覆盖范围：`lib/` 与 `scripts/` 下这三份副本受本静态门禁约束；`tests/**` 里
+ * `mobile/layout.spec.ts`、`risk/device.spec.ts`、`setup/stack.setup.ts`、`setup/auth.setup.ts`
+ * 等处的 `d1_` 正则是**运行时使用**（断言服务端签发结果），不是独立真源副本，不在本静态门禁
+ * 内 —— 写错不会在这里报，而是在 Playwright 运行时红。
+ *
  * 三份都只服务 e2e、没有跨端消费者 ⇒ 不进 `@walnut/contract`（在为 e2e 私有镜像造一份
  * 判据就是第二个真源）。代价是 server 改形态时副本会静默过期：redis-gc 把合法 id 判成
  * 「跳过」、fixture 等到超时、脱敏把新形态漏进 artifact。本文件把副本与真源机械对账。
