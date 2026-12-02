@@ -38,7 +38,7 @@ const message = useUiMessage()
 const uploadRef = useTemplateRef<UploadInst>('uploadRef')
 const fileList = ref<UploadFileInfo[]>()
 
-// STS provider 在 onMounted 里绑定并惰性取 token（迁移前由入口 import 前调 getConfig）；
+// STS provider 在 onMounted 里绑定并立即取 token（挂载即取，不是惰性；迁移前由入口 import 前调 getConfig）；
 // 只有 config 就绪后 getFullUrl 才可用，fileList 的 URL 也在那之后构建。
 const configReady = ref(false)
 
@@ -160,6 +160,7 @@ onMounted(async () => {
     syncFileList()
   } catch (error) {
     console.error('[OSSUpload] failed to init AliOSSClient', error)
+    message.error?.(t('comp.alioss.initFailed', undefined, 'Failed to initialize file upload'))
   }
 })
 
