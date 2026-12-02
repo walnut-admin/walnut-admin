@@ -1004,6 +1004,9 @@ importers:
       '@walnut/contract':
         specifier: workspace:*
         version: link:../../packages/platform-any/contract
+      '@walnut/hoc':
+        specifier: workspace:*
+        version: link:../../packages/platform-web/hoc
       '@walnut/http':
         specifier: workspace:*
         version: link:../../packages/platform-web/http
@@ -1793,6 +1796,40 @@ importers:
       vue:
         specifier: 'catalog:'
         version: 3.5.46(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)
+
+  packages/platform-web/hoc:
+    dependencies:
+      '@walnut/contract':
+        specifier: workspace:*
+        version: link:../../platform-any/contract
+      '@walnut/types':
+        specifier: workspace:*
+        version: link:../../platform-any/types
+      easy-fns-ts:
+        specifier: 'catalog:'
+        version: 2.1.1
+      lodash-es:
+        specifier: 'catalog:'
+        version: 4.18.1
+    devDependencies:
+      '@types/lodash-es':
+        specifier: 'catalog:'
+        version: 4.17.12
+      '@walnut/tsconfig':
+        specifier: workspace:*
+        version: link:../../../tooling/tsconfig
+      rimraf:
+        specifier: 'catalog:'
+        version: 6.1.4
+      typescript:
+        specifier: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
+        version: typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
+      vue:
+        specifier: 'catalog:'
+        version: 3.5.46(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)
+      vue-tsc:
+        specifier: 'catalog:'
+        version: 3.3.14(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)
 
   packages/platform-web/http:
     dependencies:

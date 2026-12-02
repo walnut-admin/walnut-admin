@@ -60,6 +60,7 @@
     "@walnut/api-types": "workspace:*",
     "@walnut/client": "workspace:*",
     "@walnut/contract": "workspace:*",
+    "@walnut/hoc": "workspace:*",
     "@walnut/http": "workspace:*",
     "@walnut/types": "workspace:*",
     "@walnut/utils": "workspace:*",

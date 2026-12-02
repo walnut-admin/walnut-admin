@@ -132,6 +132,7 @@ versioning:
       - '@walnut/types'
       - '@walnut/client'
       - '@walnut/http'
+      - '@walnut/hoc'
       - '@walnut/api-types'
       - '@walnut/eslint-config'
       - '@walnut/commitlint-config'

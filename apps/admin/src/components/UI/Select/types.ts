@@ -1,6 +1,6 @@
 import type { SelectProps, TooltipProps } from 'naive-ui'
 
-import type { WithValueProp } from '@/components/HOC/WithValue'
+import type { WithValueProp } from '@walnut/hoc/WithValue'
 
 // TODO 000
 export interface ICompUISelectProps

@@ -1,0 +1,9 @@
+{
+  "extends": ["//"],
+  "tags": ["shared", "platform-web"],
+  "tasks": {
+    "build": {
+      "outputs": []
+    }
+  }
+}

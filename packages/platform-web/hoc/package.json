@@ -1,0 +1,48 @@
+{
+  "name": "@walnut/hoc",
+  "version": "0.1.24",
+  "private": true,
+  "description": "Walnut Admin 的高阶组件包：值转换与异步组件工厂，不依赖任何组件库，源码直消费",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./WithValue": "./src/WithValue.tsx",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "build": "echo 'hoc: pure source, no build needed'",
+    "lint": "eslint . --concurrency=4",
+    "lint:fix": "eslint . --fix --concurrency=4",
+    "types:check": "vue-tsc --noEmit",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist node_modules"
+  },
+  "dependencies": {
+    "@walnut/contract": "workspace:*",
+    "@walnut/types": "workspace:*",
+    "easy-fns-ts": "catalog:",
+    "lodash-es": "catalog:"
+  },
+  "devDependencies": {
+    "@types/lodash-es": "catalog:",
+    "@walnut/tsconfig": "workspace:*",
+    "rimraf": "catalog:",
+    "typescript": "catalog:",
+    "vue": "catalog:",
+    "vue-tsc": "catalog:"
+  },
+  "peerDependencies": {
+    "vue": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.15.0",
+    "pnpm": ">=12.0.0"
+  },
+  "walnut": {
+    "platform": "web",
+    "type": "hoc",
+    "runtime": [
+      "vue"
+    ]
+  }
+}

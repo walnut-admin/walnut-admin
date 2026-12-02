@@ -218,6 +218,11 @@ const config: KnipConfig = {
     'packages/platform-web/http': {
       project: ['src/**/*.ts'],
     },
+    // `./WithValue` 是 .tsx（包里唯一一个），`project` 要把它一起收进来 ——
+    // 只写 `*.ts` 会让这个入口背后的文件变成分析盲区。
+    'packages/platform-web/hoc': {
+      project: ['src/**/*.{ts,tsx}'],
+    },
     // tooling/* 刻意**不写 entry**：knip 能从 package.json 的 `exports`（预设/通用能力）
     // 与 `bin`（命令入口）自己推出入口文件。显式列一遍既是重复，也会随包结构变化而腐化 ——
     // knip 的 Configuration hints 一直在提示这一点，本轮按其建议删掉。

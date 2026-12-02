@@ -1,6 +1,6 @@
 import type { ICompUISelectProps } from './types'
 
-import { WithValue } from '@/components/HOC/WithValue'
+import { WithValue } from '@walnut/hoc/WithValue'
 import RawWSelect from './index.vue'
 
 export default WithValue<ICompUISelectProps>(RawWSelect)

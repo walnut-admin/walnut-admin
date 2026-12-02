@@ -1,6 +1,6 @@
 import type { ICompUIRadioProps } from './types'
 
-import { WithValue } from '@/components/HOC/WithValue'
+import { WithValue } from '@walnut/hoc/WithValue'
 import RawWRadio from './index.vue'
 
 export default WithValue<ICompUIRadioProps>(RawWRadio)
