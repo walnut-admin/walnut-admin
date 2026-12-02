@@ -10,25 +10,33 @@
 | 目录          | `packages/platform-web/ui/base`                                                                                     |
 | 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                              |
 | 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 空 `outputs`） |
-| 依赖          | 运行期仅 `@walnut/client` / `@walnut/hoc` / `easy-fns-ts`；peer 仅 `vue` + `naive-ui`                               |
+| 依赖          | 运行期 `@walnut/client` / `@walnut/hoc` / `@walnut/types` / `easy-fns-ts` / `@vueuse/core` / `@iconify/vue`；peer 仅 `vue` + `naive-ui` |
 
 ## 它是什么
 
 `src/components/<Name>/` 下每个组件固定三件（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型），
 形态与它在 admin 里的原位置逐字一致（迁移是整目录平移，不是文件重组）：
 
-| 组件        | 形态                                                        |
-| ----------- | ----------------------------------------------------------- |
-| DatePicker  | A 类纯透传                                                  |
-| InputNumber | A 类纯透传（`suffix` 插槽）                                 |
-| Switch      | A 类纯透传（`checked` / `unchecked` 文案）                  |
-| DynamicTags | A 类纯透传                                                  |
-| TimePicker  | A 类纯透传                                                  |
-| Dropdown    | A 类，唯一依赖 `@walnut/client`（`useProps` / `isInSetup`） |
-| TreeSelect  | A 类，唯一依赖 `easy-fns-ts`（`findPath`）                  |
-| Select      | C 类值转换，依赖 `@walnut/hoc/WithValue`                    |
-| Radio       | C 类值转换，依赖 `@walnut/hoc/WithValue`                    |
-| Checkbox    | C 类值转换，依赖 `@walnut/hoc/WithValue`                    |
+| 组件        | 形态                                                                 |
+| ----------- | -------------------------------------------------------------------- |
+| DatePicker  | A 类纯透传                                                           |
+| InputNumber | A 类纯透传（`suffix` 插槽）                                          |
+| Switch      | A 类纯透传（`checked` / `unchecked` 文案）                           |
+| DynamicTags | A 类纯透传                                                           |
+| TimePicker  | A 类纯透传                                                           |
+| Input       | A 类透传 + 值修饰 / `copiable`（自带剪贴板反馈，不依赖 admin 的 Copy） |
+| ColorPicker | A 类透传 + 内联 eyedropper（`useEyeDropper`）                        |
+| AbsImage    | A 类，`@walnut/client` 的 blob→base64 + `@vueuse/core` 的对象 URL    |
+| Icon        | A 类，`@iconify/vue`；`size` prop（px）替代宿主的字号 store          |
+| Message     | A 类静态展示原语（tooltip 文案 via `msg`）                           |
+| Title       | A 类静态展示原语（帮助文案 via `helpMessage`）                       |
+| Arrow       | A 类静态展示原语（展开方向 + 过渡样式）                              |
+| Button      | A 类透传 + `auth` 走 inject 权限座位                                 |
+| Dropdown    | A 类，唯一依赖 `@walnut/client`（`useProps` / `isInSetup`）           |
+| TreeSelect  | A 类，唯一依赖 `easy-fns-ts`（`findPath`）                            |
+| Select      | C 类值转换，依赖 `@walnut/hoc/WithValue`                             |
+| Radio       | C 类值转换，依赖 `@walnut/hoc/WithValue`                             |
+| Checkbox    | C 类值转换，依赖 `@walnut/hoc/WithValue`                             |
 
 > 按组级准入判据，当前包内 5 个 A 类组件属于 base 层、5 个 C 类组件属于 composite 层；
 > P2 会把后者平移出去，包名与 exports 不变。这是计划中的**过渡态**，不是遗漏。
@@ -52,6 +60,16 @@
   `(key, fallback) => fallback ?? key`；
 - **base 组件不消费它**：base 的用户可见文案一律走 props（默认值中性、可为空）；
 - 包内模板**一律禁止** `$t`；base 不 import `vue-i18n`（`vue-tsc` 会把 `$t` 报成 TS2339）。
+
+## 权限座位
+
+`src/permission.ts` 是 `Button.auth` 的宿主能力通道（`@walnut/ui/permission` 可达）：
+
+- `UI_PERMISSION_SEAT`：宿主在 bootstrap 里 `app.provide` 的注入座位（admin 在
+  `bootstrap.ts` 的 `ui-permission-seat` 步骤接入 user-permission store）；
+- `useUiPermission()` 取不到时返回**全允许**的 fallback：座位没 provide 时组件照常渲染，
+  真正的权限边界在服务端；
+- base 不 import 宿主的 store / router / api，这条座位与 `i18n.ts` 同形。
 
 ## 纯净度约束
 
@@ -86,6 +104,10 @@
   10 个组件全部在包内（A 类 7 + C 类 3）。详见
   [`ui-package-m1-plan.md`](../../../../apps/docs/src/zh-CN/content/plans/ui-package-m1-plan.md)。
 - 2026-12-02 P0：目录组容器化，本包整体下沉到 `base/`，包名与 exports 不变（消费方零改动）。
+- 2026-12-02 P1：base 扩建 + 自包含化。7 个组件改为显式 import naive 组件（不再依赖宿主
+  resolver）；迁入 Icon / Message / Title / Arrow / Input / ColorPicker / AbsImage / Button
+  （Icon 的字号改 `size` prop、Button 的 `auth` 改 inject 权限座位、Input 的 `copiable`
+  自带剪贴板反馈）；ButtonRetry 只做倒计时解耦，仍留 admin（P2 随 composite 迁）。
 
 ## 相关
 
