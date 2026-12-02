@@ -41,7 +41,7 @@ Walnut Admin 是一个**异构工具链**的全栈 monorepo——前端用 ESM +
 {
   "extends": "@walnut/tsconfig/vue.json",
   "compilerOptions": {
-    "paths": { "@/*": ["./src/*"], "~/*": ["./types/*"] },
+    "paths": { "@/*": ["./src/*"] },
   },
 }
 ```
