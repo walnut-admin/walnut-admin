@@ -397,11 +397,15 @@ export function collectFindings(dry: TurboDry, cwd = REPO_ROOT): Finding[] {
     {
       prefix: 'packages/platform-any/',
       tag: 'platform-any',
+      required: [] as const,
       forbidden: ['platform-web', 'platform-node'],
     },
     {
       prefix: 'packages/platform-web/',
       tag: 'platform-web',
+      // platform-web 的包同时是共享库：少了 `shared`，`shared → 禁止依赖 app` 那条规则
+      // 不会套到它身上（前端库反向依赖 app 在 boundaries 眼里完全合法）。
+      required: ['shared'] as const,
       forbidden: ['platform-any', 'platform-node'],
     },
   ] as const
@@ -413,6 +417,13 @@ export function collectFindings(dry: TurboDry, cwd = REPO_ROOT): Finding[] {
           rule: 'platform-tag-matches-dir',
           detail: `${dir} 在 ${group.prefix} 下，但 tags ${JSON.stringify(tags)} 里没有 \`${group.tag}\``,
         })
+      for (const required of group.required) {
+        if (!tags.includes(required))
+          findings.push({
+            rule: 'platform-tag-matches-dir',
+            detail: `${dir} 在 ${group.prefix} 下，tags ${JSON.stringify(tags)} 里没有 \`${required}\` —— \`${group.tag}\` 的包同时是共享库，少了它 boundaries 里针对 shared 的规则不会生效`,
+          })
+      }
       for (const bad of group.forbidden) {
         if (tags.includes(bad))
           findings.push({

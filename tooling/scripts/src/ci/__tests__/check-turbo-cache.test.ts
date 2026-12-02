@@ -329,6 +329,15 @@ describe('tags —— 形态 / 平台一致 / 反向断言', () => {
     )
   })
 
+  it('platform-web 目录下的包必须同时含 shared 与 platform-web（漏 shared 也要报）', () => {
+    expect(rulesOf(fixture('packages/platform-web/ui/base', ['shared', 'platform-web']))).toEqual(
+      [],
+    )
+    expect(rulesOf(fixture('packages/platform-web/ui/base', ['platform-web']))).toContain(
+      'platform-tag-matches-dir',
+    )
+  })
+
   it('platform-any 目录下的包声明了 platform-web → 报（规则会套到错的一侧）', () => {
     expect(
       rulesOf(fixture('packages/platform-any/a', ['shared', 'platform-any', 'platform-web'])),
