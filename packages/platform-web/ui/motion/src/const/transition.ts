@@ -1,4 +1,10 @@
-export const AppConstTransitionName = {
+/**
+ * 全部过渡名 —— 与 admin 原先的 `@/const/transition` 逐字一致（P3 上收）。
+ *
+ * 这里是**唯一真源**：motion 组件（Transition 的类型）与 composite（TransitionSelect）
+ * 都从这里取；admin 侧不再保留同名常量文件。
+ */
+export const transitionNames = {
   FADE: 'fade',
   FADE_DOWN: 'fade-down',
   FADE_DOWN_BIG: 'fade-down-big',
@@ -45,5 +51,5 @@ export const AppConstTransitionName = {
   FLIP_Y: 'flip-y',
 } as const
 
-export type ValueOfAppConstTransitionName =
-  (typeof AppConstTransitionName)[keyof typeof AppConstTransitionName]
+/** 过渡名的联合类型（类型名保持与上收前等价，admin 侧只换 import 源） */
+export type ValueOfAppConstTransitionName = (typeof transitionNames)[keyof typeof transitionNames]

@@ -234,6 +234,10 @@ const config: KnipConfig = {
     'packages/platform-web/ui/composite': {
       project: ['src/**/*.{ts,tsx,vue}'],
     },
+    // motion 层（2026-12-02 P3）：过渡 / 动效件，同样不写 entry。
+    'packages/platform-web/ui/motion': {
+      project: ['src/**/*.{ts,tsx,vue}'],
+    },
     // tooling/* 刻意**不写 entry**：knip 能从 package.json 的 `exports`（预设/通用能力）
     // 与 `bin`（命令入口）自己推出入口文件。显式列一遍既是重复，也会随包结构变化而腐化 ——
     // knip 的 Configuration hints 一直在提示这一点，本轮按其建议删掉。

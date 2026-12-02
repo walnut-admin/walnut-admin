@@ -9,7 +9,7 @@
 |                |                                                                                                                                                |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | 目录           | `packages/platform-web/ui`（容器；无 manifest，不参与 turbo / boundaries 的包图）                                                              |
-| 子包           | [`base/`](./base/README.md) → `@walnut/ui`（沿用包名，消费方零改动）；[`composite/`](./composite/README.md) → `@walnut/ui-composite`（P2a 起） |
+| 子包           | [`base/`](./base/README.md) → `@walnut/ui`（沿用包名，消费方零改动）；[`composite/`](./composite/README.md) → `@walnut/ui-composite`（P2a 起）；[`motion/`](./motion/README.md) → `@walnut/ui-motion`（P3 起） |
 | 组级文件       | `README.md`（本文件，规则真源）、`tsconfig.json`（仅转发，见 §6）                                                                              |
 | workspace 登记 | `pnpm-workspace.yaml` 的 `packages` 必须含 `packages/platform-web/ui/*`（`packages/platform-web/*` 只覆盖下一级，匹配不到子包）                |
 
@@ -66,6 +66,9 @@
 TreeSelect / Dropdown）已平移到 `@walnut/ui-composite`，矩阵正式生效。P2b 又从 admin 迁入
 ButtonConfirm / ButtonGroup / ButtonRetry（纯展示件）/ IconButton / Card / Copy / VerifyCode /
 CapsLockTooltip / EmailInput / Scrollbar，composite → base 的边（`@walnut/ui`）由此真正使用。
+P3 落地 `@walnut/ui-motion`（Transition / Flipper / FlipClock / TextScroll 与过渡名常量），
+composite → motion 的边（QRCode / JSON / TransitionSelect）随之启用；motion 是四层包里唯一
+**peer 只有 `vue`** 的层，且禁止 import `naive-ui`。
 `pnpm walnut lint:ui-layers` 的依赖方向规则会按本表逐包核对 import；新增依赖前先查这张表，
 不要在层与层之间开反向边。
 
@@ -105,6 +108,7 @@ Vite 8 / rolldown 在 transform `.vue` 时会解析 tsconfig，且实测会**越
 
 - [base 子包](./base/README.md)（`@walnut/ui`）
 - [composite 子包](./composite/README.md)（`@walnut/ui-composite`）
+- [motion 子包](./motion/README.md)（`@walnut/ui-motion`）
 - [ADR 0034：`@walnut/ui` 分批重建](../../../apps/docs/src/zh-CN/content/adr/0034-ui-package-phased-rebuild.md)
 - [UI 层级架构计划](../../../apps/docs/src/zh-CN/content/plans/ui-layer-architecture-plan.md)
 - [M1 迁移计划](../../../apps/docs/src/zh-CN/content/plans/ui-package-m1-plan.md)
