@@ -755,3 +755,78 @@ interface VerifyAuthHandler {
 - **`createWalnutStore`（Step 3.4）**：收益描述**已失效** —— 工厂落地后实测 0 个消费点，
   admin 的 store 仍各自手写 `useInside` / `useOutside` 访问器。它已纳入短期退役（连同
   `@walnut/client` 的 `pinia` peer 声明）。
+
+## 2026-12-02 追记：M6 turbo tag 分轴（形态 A + 升 allow）
+
+> 执行级条文见 [mid-term-m3-m7-plan.md §4](../plans/mid-term-m3-m7-plan.md)。本追记固定三件事：
+> 基线、形态选择、三轴映射与 allow 矩阵；实施按 C1-C5 分步落地，每步独立可回滚。
+
+### 基线（2026-12-02 实测）
+
+`pnpm exec turbo boundaries`：**Checked 5760 files in 22 packages, no issues found**。
+包数以 `pnpm-workspace.yaml` 的 `packages` 字段为判据（apps 4 + platform-any 3 + platform-web 7 +
+generated 1 + tooling 7）；`build/image/server/turbo.json` 是非 workspace 副本，不参与。
+
+### 形态 A（小写 kebab）
+
+| 维度        | A（`kind-app` / `platform-web`）            | B（`kind:app`）                               |
+| ----------- | ------------------------------------------- | --------------------------------------------- |
+| 门禁改动    | **零**（`tag-shape` 的小写 kebab 正则不变） | 改正则 + `PLATFORM_GROUPS` + 全部测试 fixture |
+| 平台 tag 名 | 一个不改，现有 platform 规则继续匹配        | 全部改冒号形态                                |
+
+选 A。C1 新增的 `tag-axis-coverage` / `tag-axis-value` 是**轴完整性**门禁，不是形态门禁 ——
+它们与形态 A 一起落地，但不改变「tag 必须是小写 kebab」这条既有判据。
+
+### 三轴映射（每个 workspace 包一行）
+
+`layer-*` **只标记、不设规则**：server 的六层是包内概念，硬套到 workspace 包会造第二套语义；
+且 allow 模式下未标记的传递依赖会直接判红。`layer-*` 留给 L3/L5 真正把 server lib 升包时启用。
+
+| 包                          | kind             | platform        | layer         |
+| --------------------------- | ---------------- | --------------- | ------------- |
+| `@walnut/admin`             | `kind-app`       | `platform-web`  | —             |
+| `@walnut/docs`              | `kind-app`       | `platform-web`  | —             |
+| `@walnut/server`            | `kind-app`       | `platform-node` | —             |
+| `@walnut/e2e`               | `kind-app`       | `platform-node` | —             |
+| `@walnut/contract`          | `kind-lib`       | `platform-any`  | `layer-infra` |
+| `@walnut/types`             | `kind-lib`       | `platform-any`  | `layer-infra` |
+| `@walnut/utils`             | `kind-lib`       | `platform-any`  | `layer-infra` |
+| `@walnut/client`            | `kind-lib`       | `platform-web`  | —             |
+| `@walnut/hoc`               | `kind-lib`       | `platform-web`  | —             |
+| `@walnut/http`              | `kind-lib`       | `platform-web`  | —             |
+| `@walnut/ui`                | `kind-lib`       | `platform-web`  | —             |
+| `@walnut/ui-composite`      | `kind-lib`       | `platform-web`  | —             |
+| `@walnut/ui-motion`         | `kind-lib`       | `platform-web`  | —             |
+| `@walnut/ui-plugin`         | `kind-lib`       | `platform-web`  | —             |
+| `@walnut/api-types`         | `kind-generated` | `platform-any`  | `layer-infra` |
+| `@walnut/tsconfig`          | `kind-tooling`   | `platform-any`  | —             |
+| `@walnut/eslint-config`     | `kind-tooling`   | `platform-any`  | —             |
+| `@walnut/commitlint-config` | `kind-tooling`   | `platform-any`  | —             |
+| `@walnut/vitest-config`     | `kind-tooling`   | `platform-any`  | —             |
+| `@walnut/vite-config`       | `kind-tooling`   | `platform-any`  | —             |
+| `@walnut/scripts`           | `kind-tooling`   | `platform-any`  | —             |
+| `@walnut/release`           | `kind-tooling`   | `platform-any`  | —             |
+
+`@walnut/types` / `@walnut/api-types` 的 `walnut.platform` 元数据是 `web`，但 tag 是
+`platform-any`（e2e / server 依赖它们）—— tag 表达「可被谁依赖」，元数据表达「实际消费方」，
+两者不自动同步。
+
+### allow 矩阵（按传递闭包校验）
+
+| 规则 key         | allow                                                                                  |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `platform-any`   | `["platform-any"]`                                                                     |
+| `platform-web`   | `["platform-web", "platform-any"]`                                                     |
+| `platform-node`  | `["platform-node", "platform-any"]`                                                    |
+| `kind-tooling`   | `["kind-tooling"]`                                                                     |
+| `kind-generated` | `["kind-generated", "kind-tooling"]`（devDeps 的 tsconfig / eslint-config 是 tooling） |
+| `kind-lib`       | `["kind-lib", "kind-generated", "kind-tooling"]`                                       |
+| `kind-app`       | 无 allow，只 `deny: ["kind-app"]`（补 app→app 缺口，当前 0 条）                        |
+
+allow 是**传递闭包**语义：未来新增包若漏了 platform tag，会作为传递依赖直接判红（不是静默豁免）。
+
+### 文档待迁移状态
+
+本追记落地时，`monorepo/turbo.md` 的 tags 表与 ADR 0012 Decision 6 的旧表仍是 2026-11/09 的
+口径（`shared` / `app` / `backend` 等单轴标签）。两张表随 C5（`kind-lib` 升 allow、删冗余 deny）
+一起更新；在 C5 之前，以本追记的映射表与各包 `turbo.json` 为准。
