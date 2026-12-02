@@ -14,7 +14,9 @@ withDefaults(defineProps<IAppAuthorizeProps>(), {
 const emits = defineEmits<{ success: [] }>()
 
 const AppAuthorizeIPTC = createOptimisticAsyncComponent(() => import('./IPTC.vue'))
-const AppNotAuthorized = createOptimisticAsyncComponent(() => import('../AppNotAuthorized'))
+const AppNotAuthorized = createOptimisticAsyncComponent(
+  () => import('@walnut/ui-composite/components/AppNotAuthorized/index'),
+)
 
 const userStorePermission = useAppStoreUserPermission()
 

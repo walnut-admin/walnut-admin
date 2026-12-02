@@ -23,6 +23,7 @@
 | ---------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | ApiSelect        | 请求驱动的远程 Select：分页 / 搜索 / 已选值回填，值走 `WithValue`         | naive-ui · `@walnut/contract` · `@walnut/client` · `@walnut/hoc` · `@walnut/ui/message` · `@walnut/utils` · `@vueuse/core` |
 | AppFullScreen    | 全屏切换图标 + tooltip（文案走 `useUiT()` 座位），`index.ts` 走 hoc 异步壳 | naive-ui · `@walnut/ui` · `@walnut/hoc`                           |
+| AppNotAuthorized | 403 结果页（标题 / 描述走 `useUiT()` 座位）                               | naive-ui · `@walnut/ui`                                           |
 | Radio            | options → `n-radio-group` / `n-space` / `n-radio`，值走 `WithValue`       | naive-ui · `@walnut/hoc/WithValue`                                |
 | Checkbox         | options → `n-checkbox-group` / `n-space` / `n-checkbox`，值走 `WithValue` | naive-ui · `@walnut/hoc/WithValue`                                |
 | Select           | tooltip 化的 `renderOption` + 透传 attrs，值走 `WithValue`                | naive-ui · easy-fns-ts · `@walnut/hoc`                            |
