@@ -1,20 +1,48 @@
-import { describe, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import {
   collectFindings,
   declaredDependencies,
   directionRuleOf,
+  layerCoverageFindings,
   listScannedFiles,
   listSubpackages,
   manifestNaiveUiField,
   motionManifestFinding,
   motionRuleOf,
   packageRootOf,
+  pluginManifestFinding,
   readPluginManifest,
   ruleOf,
+  scanAdminDeepPaths,
   scanSource,
   subpackageOf,
 } from '../check-ui-layers.ts'
+
+/** 临时仓库根（只造需要的目录 / 文件；用例结束统一清掉） */
+const tempRoots: string[] = []
+function tempRoot(): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'walnut-ui-layers-'))
+  tempRoots.push(root)
+  return root
+}
+afterEach(() => {
+  for (const root of tempRoots.splice(0)) rmSync(root, { recursive: true, force: true })
+})
+
+const UI_GROUP = 'packages/platform-web/ui'
+const KNOWN_LAYERS = ['base', 'composite', 'motion', 'plugin'] as const
+
+/** 造一个「层目录 + package.json」；返回仓库相对路径 */
+function writeLayerPackage(root: string, layer: string): string {
+  const dir = path.join(root, UI_GROUP, layer)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(path.join(dir, 'package.json'), '{}')
+  return `${UI_GROUP}/${layer}/package.json`
+}
 
 describe('ruleOf —— 说明符到规则的映射', () => {
   it('识别四类违规', () => {
@@ -24,6 +52,19 @@ describe('ruleOf —— 说明符到规则的映射', () => {
     expect(ruleOf('@walnut/ui/src/components/Switch/index')).toBe('deep-ui-path')
   })
 
+  it('五个源码直消费的 UI 包都有深路径规则', () => {
+    for (const specifier of [
+      '@walnut/ui/src/components/Switch/index',
+      '@walnut/ui-composite/src/components/Radio/index',
+      '@walnut/ui-motion/src/components/Transition/index',
+      '@walnut/ui-plugin/src/plugins/Password/index',
+      '@walnut/hoc/src/WithValue/index',
+    ])
+      expect(ruleOf(specifier), specifier).toBe('deep-ui-path')
+    expect(ruleOf('@walnut/ui-composite/src')).toBe('deep-ui-path')
+    expect(ruleOf('@walnut/hoc/src')).toBe('deep-ui-path')
+  })
+
   it('放行包内相对 import、公开子路径与平台包', () => {
     for (const specifier of [
       './index.vue',
@@ -31,6 +72,7 @@ describe('ruleOf —— 说明符到规则的映射', () => {
       'vue',
       'naive-ui',
       '@walnut/ui/components/Switch/index',
+      '@walnut/hoc/WithValue',
       '@walnut/client',
     ])
       expect(ruleOf(specifier), specifier).toBeNull()
@@ -111,6 +153,34 @@ describe('scanSource —— 单文件扫描', () => {
     expect(scanSource('src/d.ts', text)).toEqual([])
   })
 
+  it('字符串正文里的 from / import 不算违规（数据不是代码）', () => {
+    const text = [
+      'const msg = "do not import from \'@/store\'"',
+      'const msg2 = \'never write from "vue-i18n"\'',
+      'const msg3 = "import(\'@/api/user\')"',
+      "import vue from 'vue'",
+    ].join('\n')
+    expect(scanSource('src/x.ts', text)).toEqual([])
+  })
+
+  it('模板字符串正文里的 from / import 不算违规', () => {
+    const text = [
+      "const doc = `do not write from 'vue-i18n' or from '@/store'`",
+      "const doc2 = `import('@/api/user') is forbidden`",
+      "import vue from 'vue'",
+    ].join('\n')
+    expect(scanSource('src/y.ts', text)).toEqual([])
+  })
+
+  it('正则字面量里的引号不会把后续注释变成代码（假红回归）', () => {
+    const text = [
+      'const re = /[\'"]/',
+      "// from '@/store' 与 from 'vue-i18n' 都不允许",
+      "import vue from 'vue'",
+    ].join('\n')
+    expect(scanSource('src/z.ts', text)).toEqual([])
+  })
+
   it('.vue：模板 $t( 报警，行号对应原文件；$tabs 与注释里的 $t 不报', () => {
     const text = [
       '<script setup lang="ts">',
@@ -154,6 +224,61 @@ describe('scanSource —— 单文件扫描', () => {
       '</script>',
     ].join('\n')
     expect(scanSource('src/g.vue', text).map((finding) => finding.rule)).toEqual(['alias-import'])
+  })
+
+  it('.vue：属性值 / 注释里的 <script> 不会破坏块识别（$t 不漏报、script 不误判）', () => {
+    const text = [
+      '<template>',
+      '  <div title="<script>">',
+      "    <span>{{ $t('name') }}</span>",
+      '  </div>',
+      '  <!-- <script> 写在注释里也不影响 -->',
+      '</template>',
+      '<script setup lang="ts">',
+      "import { ref } from 'vue'",
+      'const x = ref(0)',
+      '</script>',
+    ].join('\n')
+    expect(scanSource('src/h.vue', text)).toEqual([
+      {
+        file: 'src/h.vue',
+        line: 3,
+        rule: 'template-dollar-t',
+        snippet: "<span>{{ $t('name') }}</span>",
+      },
+    ])
+  })
+
+  it('.vue：非调用的 :formatter="$t" / v-bind 与 @ 绑定都报', () => {
+    const text = [
+      '<template>',
+      '  <Table :formatter="$t" />',
+      '  <Button @click="$t" />',
+      '  <Input v-bind:placeholder="$t" />',
+      '  <span>{{ $tabs }}</span>',
+      '</template>',
+      '<script setup lang="ts">',
+      "import Table from './Table/index.vue'",
+      '</script>',
+    ].join('\n')
+    const findings = scanSource('src/i.vue', text)
+    expect(findings.map((finding) => [finding.line, finding.rule])).toEqual([
+      [2, 'template-dollar-t'],
+      [3, 'template-dollar-t'],
+      [4, 'template-dollar-t'],
+    ])
+  })
+
+  it('.tsx：$t( / this.$t / JSX {$t} 都报，字符串与注释不报', () => {
+    const text = [
+      "import { defineComponent } from 'vue'",
+      "const a = $t('name')",
+      'const b = this.$t',
+      'const c = <Table formatter={$t} />',
+      'const d = "do not use $t(\'name\')"',
+      "// const old = $t('name')",
+    ].join('\n')
+    expect(scanSource('src/j.tsx', text).map((finding) => finding.line)).toEqual([2, 3, 4])
   })
 })
 
@@ -333,6 +458,129 @@ describe('plugin 声明面 —— 裸 import 必须在 manifest 落地', () => {
   })
 })
 
+describe('pluginManifestFinding —— 声明面前置条件不静默跳过', () => {
+  it('package.json 解析失败 -> manifest-invalid', () => {
+    const root = tempRoot()
+    const dir = path.join(root, UI_GROUP, 'plugin')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, 'package.json'), '{ not json')
+    expect(pluginManifestFinding(root)).toEqual({
+      file: `${UI_GROUP}/plugin/package.json`,
+      line: 1,
+      rule: 'manifest-invalid',
+      snippet: expect.stringContaining('解析失败'),
+    })
+  })
+
+  it('plugin 目录在但 package.json 不在 -> fail-closed', () => {
+    const root = tempRoot()
+    mkdirSync(path.join(root, UI_GROUP, 'plugin'), { recursive: true })
+    expect(pluginManifestFinding(root)?.rule).toBe('manifest-invalid')
+  })
+
+  it('package.json 合法 / plugin 目录都不在 -> 不报', () => {
+    const ok = tempRoot()
+    writeLayerPackage(ok, 'plugin')
+    expect(pluginManifestFinding(ok)).toBeNull()
+    expect(pluginManifestFinding(tempRoot())).toBeNull()
+  })
+})
+
+describe('layerCoverageFindings —— 扫描面自身不许静默缩小', () => {
+  const filesFor = (layers: readonly string[]) =>
+    layers.map((layer) => `${UI_GROUP}/${layer}/src/index.ts`)
+
+  it('四个已知层都有目录 / package.json / 扫描文件 -> 空', () => {
+    const root = tempRoot()
+    for (const layer of KNOWN_LAYERS) writeLayerPackage(root, layer)
+    expect(layerCoverageFindings(root, [...KNOWN_LAYERS], filesFor(KNOWN_LAYERS))).toEqual([])
+  })
+
+  it('删掉一个已知层目录 -> layer-coverage（其余包非空也要红）', () => {
+    const root = tempRoot()
+    for (const layer of ['base', 'composite', 'plugin'] as const) writeLayerPackage(root, layer)
+    const findings = layerCoverageFindings(
+      root,
+      ['base', 'composite', 'plugin'],
+      filesFor(['base', 'composite', 'plugin']),
+    )
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.rule).toBe('layer-coverage')
+    expect(findings[0]?.file).toContain('/motion')
+  })
+
+  it('层目录在但缺 package.json -> manifest-invalid（listSubpackages 会漏掉它）', () => {
+    const root = tempRoot()
+    for (const layer of KNOWN_LAYERS) {
+      if (layer === 'base') mkdirSync(path.join(root, UI_GROUP, 'base'), { recursive: true })
+      else writeLayerPackage(root, layer)
+    }
+    const findings = layerCoverageFindings(
+      root,
+      ['composite', 'motion', 'plugin'],
+      filesFor(['composite', 'motion', 'plugin']),
+    )
+    expect(findings.map((finding) => finding.rule)).toContain('manifest-invalid')
+    expect(findings.some((finding) => finding.file.includes('/base/package.json'))).toBe(true)
+  })
+
+  it('层的 src 没有扫描文件 -> layer-coverage', () => {
+    const root = tempRoot()
+    for (const layer of KNOWN_LAYERS) writeLayerPackage(root, layer)
+    const findings = layerCoverageFindings(
+      root,
+      [...KNOWN_LAYERS],
+      filesFor(['base', 'composite', 'plugin']),
+    )
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.rule).toBe('layer-coverage')
+    expect(findings[0]?.snippet).toContain('motion')
+  })
+
+  it('未知子包目录 -> unknown-subpackage（direction / plugin 规则不会生效）', () => {
+    const root = tempRoot()
+    for (const layer of KNOWN_LAYERS) writeLayerPackage(root, layer)
+    writeLayerPackage(root, 'widgets')
+    const findings = layerCoverageFindings(
+      root,
+      [...KNOWN_LAYERS, 'widgets'],
+      filesFor([...KNOWN_LAYERS, 'widgets']),
+    )
+    expect(findings).toEqual([
+      {
+        file: `${UI_GROUP}/widgets/package.json`,
+        line: 1,
+        rule: 'unknown-subpackage',
+        snippet: expect.stringContaining('widgets'),
+      },
+    ])
+  })
+})
+
+describe('scanAdminDeepPaths —— admin 反向 import UI 包深路径', () => {
+  it('admin 里的 @/ 与 vue-i18n 不报，只报 UI 包深路径', () => {
+    const root = tempRoot()
+    const file = 'apps/admin/src/views/demo/index.ts'
+    mkdirSync(path.join(root, 'apps/admin/src/views/demo'), { recursive: true })
+    writeFileSync(
+      path.join(root, file),
+      [
+        "import store from '@/store'",
+        "import { useI18n } from 'vue-i18n'",
+        "import Radio from '@walnut/ui-composite/src/components/Radio/index'",
+      ].join('\n'),
+    )
+    expect(scanAdminDeepPaths(root, [file])).toEqual([
+      {
+        file,
+        line: 3,
+        rule: 'deep-ui-path',
+        snippet: "import Radio from '@walnut/ui-composite/src/components/Radio/index'",
+      },
+    ])
+  })
+})
+
 describe('真实仓库：UI 目录组的扫描面', () => {
   it('至少识别出 base / composite / motion / plugin 子包，且扫描面非空', () => {
     const subpackages = listSubpackages(REPO_ROOT)
@@ -345,6 +593,13 @@ describe('真实仓库：UI 目录组的扫描面', () => {
 
   it('当前子包源码零违规（新增违规会先在这里红）', () => {
     expect(collectFindings(REPO_ROOT)).toEqual([])
+  })
+
+  it('四个已知层齐全、没有未登记子包，plugin / motion 的声明面干净', () => {
+    const subpackages = listSubpackages(REPO_ROOT)
+    expect(layerCoverageFindings(REPO_ROOT, subpackages)).toEqual([])
+    expect(pluginManifestFinding(REPO_ROOT)).toBeNull()
+    expect(scanAdminDeepPaths(REPO_ROOT)).toEqual([])
   })
 
   it('motion 的 package.json 不声明 naive-ui', () => {
