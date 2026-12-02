@@ -1900,9 +1900,6 @@ importers:
       '@walnut/client':
         specifier: workspace:*
         version: link:../../client
-      '@walnut/hoc':
-        specifier: workspace:*
-        version: link:../../hoc
       '@walnut/types':
         specifier: workspace:*
         version: link:../../../platform-any/types

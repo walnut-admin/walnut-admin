@@ -9,7 +9,7 @@
 |                |                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | 目录           | `packages/platform-web/ui`（容器；无 manifest，不参与 turbo / boundaries 的包图）                                               |
-| 子包           | [`base/`](./base/README.md) → `@walnut/ui`（沿用包名，消费方零改动）                                                            |
+| 子包           | [`base/`](./base/README.md) → `@walnut/ui`（沿用包名，消费方零改动）；[`composite/`](./composite/README.md) → `@walnut/ui-composite`（P2a 起） |
 | 组级文件       | `README.md`（本文件，规则真源）、`tsconfig.json`（仅转发，见 §6）                                                               |
 | workspace 登记 | `pnpm-workspace.yaml` 的 `packages` 必须含 `packages/platform-web/ui/*`（`packages/platform-web/*` 只覆盖下一级，匹配不到子包） |
 
@@ -62,8 +62,9 @@
 | ui-plugin           | ✓            | ✓            | ✓         | —         | ✓             |
 | admin               | ✓            | ✓            | ✓         | ✓         | ✓             |
 
-**P0 是过渡态**：composite 的 5 个组件仍在 `@walnut/ui` 里，包方向暂时是 ui → hoc；
-P2 把它们平移出去后矩阵才成立。新增依赖前先查这张表，不要在层与层之间开反向边。
+**过渡态已结束（2026-12-02 P2a）**：5 个 composite 组件（Radio / Checkbox / Select /
+TreeSelect / Dropdown）已平移到 `@walnut/ui-composite`，矩阵正式生效。`pnpm walnut lint:ui-layers`
+的依赖方向规则会按本表逐包核对 import；新增依赖前先查这张表，不要在层与层之间开反向边。
 
 ## 5. 层内禁止面与机械守卫
 
@@ -71,7 +72,7 @@ P2 把它们平移出去后矩阵才成立。新增依赖前先查这张表，�
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | 包边界 + `hoist: false`      | base 的 program 里没有 `@/` 别名与 `vue-i18n`，写错 import 在解析 / 类型阶段就失败                            |
 | `vue-tsc`                    | i18n 的天然探针：base 里写 `$t` 必是 TS2339。**不要**为消音给 base 加 `vue-i18n` 类型依赖                     |
-| `pnpm walnut lint:ui-layers` | 逐子包扫源码：`@/` 别名、`vue-i18n` import、`.vue` 模板里的 `$t(`、`@walnut/ui/src/...` 深路径 —— 报文件 + 行 |
+| `pnpm walnut lint:ui-layers` | 逐子包扫源码：`@/` 别名、`vue-i18n` import、`.vue` 模板里的 `$t(`、`@walnut/ui/src/...` 深路径、**跨层依赖方向（§4 矩阵）** —— 报文件 + 行 |
 | `pnpm walnut boundaries`     | 层 tag 的依赖方向由根 `turbo.json` 的 `boundaries.tags` 声明；层 tag 随 P2/P3/P4 逐个落地                     |
 | 显式 import naive 组件       | base 层禁止依赖宿主的 NaiveUiResolver 解析 `<n-…>`（第二个消费方必须能自包含）                                |
 
@@ -100,6 +101,7 @@ Vite 8 / rolldown 在 transform `.vue` 时会解析 tsconfig，且实测会**越
 ## 8. 相关
 
 - [base 子包](./base/README.md)（`@walnut/ui`）
+- [composite 子包](./composite/README.md)（`@walnut/ui-composite`）
 - [ADR 0034：`@walnut/ui` 分批重建](../../../apps/docs/src/zh-CN/content/adr/0034-ui-package-phased-rebuild.md)
 - [UI 层级架构计划](../../../apps/docs/src/zh-CN/content/plans/ui-layer-architecture-plan.md)
 - [M1 迁移计划](../../../apps/docs/src/zh-CN/content/plans/ui-package-m1-plan.md)

@@ -1,16 +1,17 @@
 # `@walnut/ui`（base 层）
 
-> Walnut Admin 的纯净 UI 组件包：naive-ui 透传与值转换，**源码直消费**。
+> Walnut Admin 的纯净 UI 组件包：naive-ui 透传与零依赖展示原语，**源码直消费**。
 > 本包是 [UI 目录组](../README.md) 的 **base 层**成员；组级六层模型、准入判据与依赖方向矩阵
 > 见组容器 README，本文件只写 base 层自己的事实。
-> 依赖方向单向：`admin → ui → hoc`；本包不依赖任何 app，也不依赖 HOC 以外的组件库封装。
+> 依赖方向单向：`admin → ui`；base 不依赖 composite / motion / plugin，也不依赖 `@walnut/hoc`
+> （值转换组件已在 P2a 整体平移进 [`@walnut/ui-composite`](../composite/README.md)）。
 
 |               |                                                                                                                     |
 | ------------- | ------------------------------------------------------------------------------------------------------------------- |
 | 目录          | `packages/platform-web/ui/base`                                                                                     |
 | 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                              |
 | 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 空 `outputs`） |
-| 依赖          | 运行期 `@walnut/client` / `@walnut/hoc` / `@walnut/types` / `easy-fns-ts` / `@vueuse/core` / `@iconify/vue`；peer 仅 `vue` + `naive-ui` |
+| 依赖          | 运行期 `@walnut/client` / `@walnut/types` / `easy-fns-ts` / `@vueuse/core` / `@iconify/vue`；peer 仅 `vue` + `naive-ui` |
 
 ## 它是什么
 
@@ -32,14 +33,21 @@
 | Title       | A 类静态展示原语（帮助文案 via `helpMessage`）                       |
 | Arrow       | A 类静态展示原语（展开方向 + 过渡样式）                              |
 | Button      | A 类透传 + `auth` 走 inject 权限座位                                 |
-| Dropdown    | A 类，唯一依赖 `@walnut/client`（`useProps` / `isInSetup`）           |
-| TreeSelect  | A 类，唯一依赖 `easy-fns-ts`（`findPath`）                            |
-| Select      | C 类值转换，依赖 `@walnut/hoc/WithValue`                             |
-| Radio       | C 类值转换，依赖 `@walnut/hoc/WithValue`                             |
-| Checkbox    | C 类值转换，依赖 `@walnut/hoc/WithValue`                             |
 
-> 按组级准入判据，当前包内 5 个 A 类组件属于 base 层、5 个 C 类组件属于 composite 层；
-> P2 会把后者平移出去，包名与 exports 不变。这是计划中的**过渡态**，不是遗漏。
+## 已迁出：composite 层（P2a）
+
+以下 5 个组件已整体平移到 [`@walnut/ui-composite`](../composite/README.md)，实现逐字未改：
+
+| 组件       | 迁出原因                                       |
+| ---------- | ---------------------------------------------- |
+| Radio      | 值转换走 `@walnut/hoc/WithValue`（composite）  |
+| Checkbox   | 值转换走 `@walnut/hoc/WithValue`（composite）  |
+| Select     | 值转换 + tooltip 化的 `renderOption`（composite） |
+| TreeSelect | 值 / 路径 / 展开键派生（composite）            |
+| Dropdown   | 命令式 hook + `useProps`（composite）          |
+
+平移后 base 删除了 `@walnut/hoc` 依赖；`@walnut/client`（AbsImage 的 `blobToBase64`）与
+`easy-fns-ts`（Input 的字符串工具）仍被剩余组件使用，按实际 import 保留。
 
 ## 导出面
 
@@ -108,6 +116,8 @@
   resolver）；迁入 Icon / Message / Title / Arrow / Input / ColorPicker / AbsImage / Button
   （Icon 的字号改 `size` prop、Button 的 `auth` 改 inject 权限座位、Input 的 `copiable`
   自带剪贴板反馈）；ButtonRetry 只做倒计时解耦，仍留 admin（P2 随 composite 迁）。
+- 2026-12-02 P2a：5 个 composite 组件（Radio / Checkbox / Select / TreeSelect / Dropdown）
+  整体平移到 `@walnut/ui-composite`；base 删除 `@walnut/hoc` 依赖，矩阵 `ui ✗ hoc` 生效。
 
 ## 相关
 
