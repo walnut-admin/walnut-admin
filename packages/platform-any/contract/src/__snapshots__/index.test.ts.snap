@@ -681,6 +681,7 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "AppRoutes",
   "AuthRoutes",
   "BACKUP_CODE_MAX_LENGTH",
+  "BATCH_ID_SEPARATOR",
   "CVDConst",
   "CacheKeyStrategy",
   "DEFAULT_PAGE",
@@ -724,6 +725,7 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "SystemEndpointRoutes",
   "SystemPermissions",
   "SystemRoutes",
+  "UUID_PATTERN",
   "VERIFY_CODE_LENGTH",
   "WalnutAdminConstAppCacheType",
   "WalnutAdminConstAppHTTPMethods",
@@ -751,6 +753,7 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "colorModeConst",
   "fontSizeConst",
   "fontSizeValues",
+  "isUuid",
   "layoutModeConst",
 ]
 `;
@@ -926,6 +929,16 @@ exports[`contract snapshots > user lock modes never change silently 1`] = `
   "DEFAULT": "default",
   "IDLE": "idle",
   "SECURITY": "security",
+}
+`;
+
+exports[`contract snapshots > uuid wire pattern and batch id separator never change silently 1`] = `
+{
+  "BATCH_ID_SEPARATOR": ",",
+  "uuidPattern": {
+    "flags": "i",
+    "source": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+  },
 }
 `;
 
