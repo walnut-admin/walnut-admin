@@ -2,7 +2,7 @@
 
 > Vue 3 高阶组件包：值转换（`WithValue`）与统一乐观壳异步组件
 > （`createOptimisticAsyncComponent`）。**peer 只有 `vue`，不依赖任何组件库** ——
-> 这是它与 `@walnut/ui`（M1，尚未建立）的核心分野。
+> 这是它与 [`@walnut/ui`](../ui/README.md) 的核心分野。
 
 |               |                                                                                                                |
 | ------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -77,10 +77,10 @@ await AppSearch.preload()
 - **状态机必须有测试**：`src/optimisticAsyncComponent.test.ts` 用 jsdom + `@vue/test-utils`
   覆盖即时 / 延迟 / 热路径 / 销毁 / 错误面；模块级缓存每例 `beforeEach` 复位。
 
-## 与 `@walnut/ui` 的依赖方向
+## 与 [`@walnut/ui`](../ui/README.md) 的依赖方向
 
-单向：**admin → ui → hoc**。M1 的 UI 包里 Select / Radio / Checkbox 会 import
-`@walnut/hoc/WithValue`，因此 UI 包建包时必须在 `dependencies` 声明 `"@walnut/hoc": "workspace:*"`；
+单向：**admin → ui → hoc**。[`@walnut/ui`](../ui/README.md) 里 Select / Radio / Checkbox 都 import
+`@walnut/hoc/WithValue`，因此 UI 包的 `dependencies` 里声明了 `"@walnut/hoc": "workspace:*"`；
 本包**不**依赖 `@walnut/ui`（HOC 与组件库无关是设计前提）。
 
 ## 迁移史

@@ -18,7 +18,7 @@
 - `types/` —— Vue 专属类型声明（`.d.ts`）
 - `queue.ts`、`regex.ts` —— 顶层单文件：`SingletonPromise<T>`（并发去重）与 `isEmailAddress` / `isPhoneNumber`（全锚定）。这两个不依赖浏览器 API，留在这里的理由是**消费者位置与当前批次范围**：2026-11 批次 4（决策 D7）从 `@walnut/utils` 下沉到这里，当时只有前端消费；将来出现跨端消费者时，按 ADR 0035 的纯度判据（零平台专有 API + ≥1 消费者）迁回 platform-any，而不是「纯函数不能上提」。
 
-**边界**：`@walnut/utils`（platform-any）的准入是 ADR 0035 的**纯度判据** —— 零平台专有 API + ≥1 真实消费者，消费者只在前端不影响准入；密码学 / 安全类另加「两端逐字节同源」（`sign-raw` / `object-paths`）。所以本包只放依赖 Vue / 浏览器 API 的工具，纯函数不要仅因「只有前端消费」就留在这里。跨端共享的类型与常量进 `@walnut/types` / `@walnut/contract`；HTTP 机制进 `@walnut/http`；UI 组件留在 `apps/admin`（2026-11 起不再有 `@walnut/ui` 包）。本包不能被 `@walnut/server` 引用 —— turbo 边界（`backend` → deny `platform-web`）与 ESLint（`@walnut/eslint-config/nest` 的 `no-restricted-imports`）各拦一道。
+**边界**：`@walnut/utils`（platform-any）的准入是 ADR 0035 的**纯度判据** —— 零平台专有 API + ≥1 真实消费者，消费者只在前端不影响准入；密码学 / 安全类另加「两端逐字节同源」（`sign-raw` / `object-paths`）。所以本包只放依赖 Vue / 浏览器 API 的工具，纯函数不要仅因「只有前端消费」就留在这里。跨端共享的类型与常量进 `@walnut/types` / `@walnut/contract`；HTTP 机制进 `@walnut/http`；UI 组件进 `@walnut/ui`（2026-12 批次 1 起）。本包不能被 `@walnut/server` 引用 —— turbo 边界（`backend` → deny `platform-web`）与 ESLint（`@walnut/eslint-config/nest` 的 `no-restricted-imports`）各拦一道。
 
 ## 导出面
 
