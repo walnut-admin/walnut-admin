@@ -400,6 +400,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: 'Package 抽离实施计划', link: '/content/plans/package-extraction-plan' },
         { text: 'HOC 包实施计划', link: '/content/plans/hoc-package-plan' },
         { text: 'M1 @walnut/ui 建包细致计划', link: '/content/plans/ui-package-m1-plan' },
+        { text: 'UI 层级架构计划', link: '/content/plans/ui-layer-architecture-plan' },
         { text: '中期 M3-M7 实施计划', link: '/content/plans/mid-term-m3-m7-plan' },
         { text: 'tooling 收束与根脚本改造计划', link: '/content/plans/tooling-restructure-plan' },
         { text: 'E2E 沙盒测试计划', link: '/content/plans/e2e-sandbox-plan' },
