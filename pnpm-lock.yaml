@@ -1697,6 +1697,10 @@ importers:
         version: typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
 
   packages/platform-any/utils-core:
+    dependencies:
+      '@walnut/contract':
+        specifier: workspace:*
+        version: link:../contract
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

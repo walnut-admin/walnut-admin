@@ -2,12 +2,16 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'tsdown'
 
 /**
- * 只构建**双端同源**的两个子路径 + 包入口（D7 之后）。
- * 别的工具不要去 client 那边复制进来 —— 后端的 CJS 消费面只有 `dist/object-paths.cjs`
+ * 构建**平台无关纯函数**的子路径 + 包入口（D5 之后）：双端同源的 `sign-raw` / `object-paths`，
+ * 加「纯但当前仅一端消费」的 `error-boundary` / `list-filters` / `nonce`。
+ * 别的工具不要去 client 那边复制进来 —— 后端的 CJS 消费面仍只有 `dist/object-paths.cjs`
  * 与 `dist/sign-raw.cjs`（`apps/server` 的 guards 与 `libs/utils` 各 require 其一）。
  */
 const entries = {
   index: resolve(import.meta.dirname, 'src/index.ts'),
+  'error-boundary': resolve(import.meta.dirname, 'src/error-boundary.ts'),
+  'list-filters': resolve(import.meta.dirname, 'src/list-filters.ts'),
+  nonce: resolve(import.meta.dirname, 'src/nonce.ts'),
   'object-paths': resolve(import.meta.dirname, 'src/object-paths.ts'),
   'sign-raw': resolve(import.meta.dirname, 'src/sign-raw.ts'),
 }
@@ -32,10 +36,10 @@ export default defineConfig({
   dts: false,
   // exports 五条件的形状生成器表达不了 ⇒ 手写不动，关掉生成
   exports: false,
-  // 本包**当前零外部运行时依赖**（`src` 只 import 同包的 `./object-paths`）。这行是从 contract
-  // 的配置复制来的防御项：`easy-fns-ts` 不是本包的依赖、也没被 import，写在这里是「将来引入时
-  // 不内联进产物」的占位，而不是现状描述（2026-11-28 订正：旧注释称它是「唯一的外部运行时依赖」，
-  // 与 package.json / src 的实际情况不符）。
+  // 本包的运行时依赖是 `@walnut/contract`（`list-filters` 的 `isUuid` / 类型）。tsdown 的
+  // DepsPlugin 会把 `dependencies` 里的包自动标成 external（`@walnut/contract/id` 的子路径
+  // 也在内），不会内联进产物；这行的 `easy-fns-ts` 是从 contract 的配置复制来的防御项 ——
+  // 它不是本包的依赖、也没被 import，只是「将来引入第三方时不内联」的占位。
   deps: { neverBundle: ['easy-fns-ts'] },
   outputOptions: {
     exports: 'named',
