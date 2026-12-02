@@ -588,8 +588,8 @@ export const COMMANDS: readonly Command[] = [
     id: 'lint:ui-layers',
     group: '门禁',
     label:
-      'UI 目录组的层内禁止面与依赖方向（@/ 别名 / vue-i18n / 模板 $t / @walnut/ui/src 深路径 / 跨层反向依赖 / motion 禁 naive-ui / plugin 未声明 import）',
-    why: '包边界挡不住这些写法：@/ 别名靠 Vite 兜底、vue-i18n 会让同 program 内所有 $t 变合法（分层探针失效）、模板 $t 依赖宿主全局注入、跨层反向依赖会让层级图反向；motion 的 peer 只有 vue，源码与 package.json 都不许出现 naive-ui；plugin 的裸 import 必须在 dependencies / devDependencies / peerDependencies 之一声明。扫描面是组内各子包的 src/，新增子包自动纳入。',
+      'UI 目录组的层内禁止面与依赖方向（@/ 别名 / vue-i18n / 模板 $t / @walnut/ui*/src 深路径 / 跨层反向依赖 / motion 禁 naive-ui / plugin 未声明 import）',
+    why: '包边界挡不住这些写法：@/ 别名靠 Vite 兜底、vue-i18n 会让同 program 内所有 $t 变合法（分层探针失效）、模板 $t 依赖宿主全局注入、@walnut/ui*/src 深路径绕过 exports、跨层反向依赖会让层级图反向；motion 的 peer 只有 vue，源码与 package.json 都不许出现 naive-ui；plugin 的裸 import 必须在 dependencies / devDependencies / peerDependencies 之一声明。扫描面是组内各子包的 src/（外加 admin 对 UI 包的深路径），四个已知层缺失 / src 为空 / 未登记子包都会报，否则规则会静默缩小扫描面。',
     argv: ['exec', 'walnut-check-ui-layers'],
   },
   {
@@ -764,7 +764,7 @@ export const COMMANDS: readonly Command[] = [
     id: 'knip:packages',
     group: '依赖',
     label: '只扫 packages / tooling 两组（knip --workspace）',
-    why: '大仓整跑很慢；改共享包时缩到这两组。',
+    why: '大仓整跑很慢；改共享包时缩到这两组。packages 要同时给两级与三级 glob：UI 组子包在 `packages/platform-web/ui/*`，只写 `packages/*/*` 会把 @walnut/ui-* 整块漏出扫描面。',
     argv: [
       'exec',
       'cross-env',
@@ -772,6 +772,8 @@ export const COMMANDS: readonly Command[] = [
       'knip',
       '--workspace',
       './packages/*/*',
+      '--workspace',
+      './packages/*/*/*',
       '--workspace',
       './tooling/*',
     ],

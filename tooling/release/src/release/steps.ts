@@ -174,11 +174,13 @@ const RELEASE_BATTERY: BatteryStep[] = [
   // 同上。turbo.json 写错一个产物目录/依赖边不会报错，只会让 turbo 报 FULL TURBO 却少跑或少产出；
   // 同一个文件里的 tags 写错则会让那个包**静默豁免于整套 boundaries**。
   { id: 'turbo-cache', label: 'turbo 配置不变量（缓存边界 + tags）', argv: ['lint:turbo-cache'] },
-  // 同上。UI 目录组的层内禁止面（@/ 别名 / vue-i18n / 模板 $t / @walnut/ui/src 深路径）：
-  // 它们在构建期静默通过、换消费方才炸，发版面必须与 prepush / CI 同一条判据。
+  // 同上。UI 目录组的层内禁止面与依赖方向（@/ 别名 / vue-i18n / $t / 深路径 / 跨层方向 /
+  // motion 禁 naive-ui / plugin 未声明）：它们在构建期静默通过、换消费方才炸，发版面必须与
+  // prepush / CI 同一条判据。
   {
     id: 'ui-layers',
-    label: 'UI 目录组的层内禁止面（@/ 别名 / vue-i18n / 模板 $t / 深路径）',
+    label:
+      'UI 目录组的层内禁止面与依赖方向（@/ 别名 / vue-i18n / $t / 深路径 / 跨层方向 / motion 禁 naive-ui / plugin 未声明）',
     argv: ['lint:ui-layers'],
   },
   // 同上。改 catalog 忘了 `pnpm install` = 本地全绿、CI 死在 install —— 发版面必须也看得见。

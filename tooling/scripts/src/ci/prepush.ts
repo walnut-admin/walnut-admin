@@ -387,9 +387,10 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
   },
   {
     id: 'ui-layers',
-    label: 'UI 目录组的层内禁止面（@/ 别名 / vue-i18n / 模板 $t / 深路径）',
+    label:
+      'UI 目录组的层内禁止面与依赖方向（@/ 别名 / vue-i18n / $t / 深路径 / 跨层方向 / motion 禁 naive-ui / plugin 未声明）',
     argv: ['lint:ui-layers'],
-    why: '包边界挡不住 `@/` 别名、`vue-i18n` import、模板 `$t(` 与 `@walnut/ui/src/...` 深路径 —— 它们在 Vite 的兜底解析或类型增强下**构建期不报错**，换一个消费方才炸；其中 vue-i18n 一旦进包还会让分层探针整体失效。扫描面是 UI 组各子包的 `src/`，新增子包自动纳入。',
+    why: '包边界挡不住这些写法：`@/` 别名靠 Vite 兜底、`vue-i18n` 会让同 program 内所有 `$t` 变合法（分层探针失效）、模板 `$t` 依赖宿主全局注入、`@walnut/ui*/src/...` 深路径绕过 exports、跨层反向依赖让层级图反向、motion 的 peer 只有 vue、plugin 的裸 import 可能未登记。扫描面是 UI 组各子包的 `src/`（外加 admin 对 UI 包的深路径）；四个已知层缺失 / src 为空 / 未登记子包都会报，否则规则会静默缩小扫描面。',
   },
   {
     id: 'lockfile',
