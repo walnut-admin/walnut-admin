@@ -87,7 +87,8 @@ watch(
   async () => {
     if (autoDefaultCountry) {
       if (isOnline.value) {
-        if (!defaultCountry) return
+        // 未注入（undefined）时不改当前值；注入空串则与迁移前一致地清空选择
+        if (defaultCountry === undefined) return
 
         loading.value = true
         try {
