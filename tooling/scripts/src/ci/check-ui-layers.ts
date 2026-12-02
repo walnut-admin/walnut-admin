@@ -54,6 +54,7 @@ export type UiLayerRule =
   | 'template-dollar-t'
   | 'deep-ui-path'
   | 'layer-direction'
+  | 'motion-naive-ui'
 
 const RULE_LABEL: Record<UiLayerRule, string> = {
   'alias-import': '@/ 别名',
@@ -61,6 +62,7 @@ const RULE_LABEL: Record<UiLayerRule, string> = {
   'template-dollar-t': '模板 $t',
   'deep-ui-path': '@walnut/ui/src 深路径',
   'layer-direction': '跨层依赖方向',
+  'motion-naive-ui': 'motion 层 import naive-ui',
 }
 
 export interface UiLayerFinding {
@@ -173,6 +175,16 @@ export function ruleOf(specifier: string): UiLayerRule | null {
   return null
 }
 
+/**
+ * motion 层的 **peer 只有 `vue`**（组级矩阵之外的单包硬约束）：任何 `naive-ui` 说明符
+ * （含 `naive-ui/es/...` 子路径）都把 naive 的版本 / 主题绑回了动效件。
+ * 声明面（`package.json` 的依赖字段）由 `manifestNaiveUiField` 另查。
+ */
+export function motionRuleOf(subpackage: string | null, specifier: string): UiLayerRule | null {
+  if (subpackage !== 'motion') return null
+  return specifier === 'naive-ui' || specifier.startsWith('naive-ui/') ? 'motion-naive-ui' : null
+}
+
 /** 层 id（= 子包目录名） */
 export type UiLayer = 'base' | 'composite' | 'motion' | 'plugin'
 
@@ -214,6 +226,40 @@ const ALLOWED_DEPS: Record<UiLayer, ReadonlySet<UiDependencyNode>> = {
 /** 子包目录名 → 层 id；未知目录（未来新增但尚未登记）返回 `null`，不猜 */
 export function layerOfSubpackage(subpackage: string): UiLayer | null {
   return Object.hasOwn(NODE_OF_LAYER, subpackage) ? (subpackage as UiLayer) : null
+}
+
+/**
+ * motion 的 `package.json` 是否在任一依赖字段里声明了 `naive-ui`。
+ *
+ * 返回命中的字段名（`dependencies` / `devDependencies` / `peerDependencies`），`null` = 干净。
+ * 连 devDependency 也不许：它会让 motion 的 TS program 重新获得 naive 的类型面，
+ * 「peer 只有 vue」就不再是机械可验的契约（`vue-tsc` 也看不出边界）。
+ */
+export function manifestNaiveUiField(manifest: {
+  dependencies?: Record<string, string>
+  devDependencies?: Record<string, string>
+  peerDependencies?: Record<string, string>
+}): string | null {
+  for (const field of ['dependencies', 'devDependencies', 'peerDependencies'] as const) {
+    if (Object.hasOwn(manifest[field] ?? {}, 'naive-ui')) return field
+  }
+  return null
+}
+
+/** motion 包声明面的 naive-ui 检查（包不存在时返回 `null`，由扫描面为空另行 precondition） */
+export function motionManifestFinding(repoRoot: string): UiLayerFinding | null {
+  const file = `${GROUP_ROOT}motion/package.json`
+  const abs = path.join(repoRoot, file)
+  if (!existsSync(abs)) return null
+  let manifest: Parameters<typeof manifestNaiveUiField>[0]
+  try {
+    manifest = JSON.parse(readFileSync(abs, 'utf8')) as typeof manifest
+  } catch {
+    return { file, line: 1, rule: 'motion-naive-ui', snippet: 'package.json 解析失败' }
+  }
+  const field = manifestNaiveUiField(manifest)
+  if (field === null) return null
+  return { file, line: 1, rule: 'motion-naive-ui', snippet: `${field} 里声明了 naive-ui` }
 }
 
 /** 说明符指向矩阵里的哪个节点（含子路径）；不是矩阵节点返回 `null` */
@@ -276,7 +322,9 @@ export function scanSource(file: string, text: string): UiLayerFinding[] {
     const specifier = match[2] ?? match[4] ?? match[6]
     if (specifier === undefined) continue
     const rule =
-      ruleOf(specifier) ?? (subpackage === null ? null : directionRuleOf(subpackage, specifier))
+      ruleOf(specifier) ??
+      motionRuleOf(subpackage, specifier) ??
+      (subpackage === null ? null : directionRuleOf(subpackage, specifier))
     if (rule === null) continue
     const { line, snippet } = locate(text, match.index)
     findings.push({ file, line, rule, snippet })
@@ -319,8 +367,13 @@ export function main(): void {
   )
 
   const findings = collectFindings(repoRoot, files)
+  const manifestFinding = motionManifestFinding(repoRoot)
+  if (manifestFinding) findings.push(manifestFinding)
   if (findings.length === 0) {
-    line('ok', '子包内没有 @/ 别名、vue-i18n import、模板 $t(、@walnut/ui/src 深路径或跨层反向依赖')
+    line(
+      'ok',
+      '子包内没有 @/ 别名、vue-i18n import、模板 $t(、@walnut/ui/src 深路径、跨层反向依赖或 motion 的 naive-ui',
+    )
     return
   }
 
@@ -339,6 +392,9 @@ export function main(): void {
   err('模板 $t 依赖宿主的全局注入（跨包文案走 props、包内共享走 @walnut/ui/i18n 的座位）；')
   err(
     '@walnut/ui/src/... 绕过 exports 子路径契约；跨层反向依赖会让层级图反向（矩阵见组容器 README §4）。',
+  )
+  err(
+    'motion 层的 peer 只有 vue：源码与 package.json 都不许出现 naive-ui（否则动效件被 naive 的版本 / 主题绑死）。',
   )
   err('修法见组容器 README（packages/platform-web/ui/README.md）。')
   throw new ViolationError(`UI 子包有 ${findings.length} 处层内违规（明细见上）`)

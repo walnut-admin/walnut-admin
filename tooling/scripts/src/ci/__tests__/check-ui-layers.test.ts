@@ -5,6 +5,9 @@ import {
   directionRuleOf,
   listScannedFiles,
   listSubpackages,
+  manifestNaiveUiField,
+  motionManifestFinding,
+  motionRuleOf,
   ruleOf,
   scanSource,
   subpackageOf,
@@ -28,6 +31,41 @@ describe('ruleOf —— 说明符到规则的映射', () => {
       '@walnut/client',
     ])
       expect(ruleOf(specifier), specifier).toBeNull()
+  })
+})
+
+describe('motionRuleOf —— motion 层 peer 只有 vue', () => {
+  it('motion 的 naive-ui 直连与子路径都报', () => {
+    expect(motionRuleOf('motion', 'naive-ui')).toBe('motion-naive-ui')
+    expect(motionRuleOf('motion', 'naive-ui/es/select/src/interface')).toBe('motion-naive-ui')
+  })
+
+  it('只有 motion 受限：composite / base 的 naive-ui 合法', () => {
+    expect(motionRuleOf('composite', 'naive-ui')).toBeNull()
+    expect(motionRuleOf('base', 'naive-ui')).toBeNull()
+    expect(motionRuleOf(null, 'naive-ui')).toBeNull()
+  })
+
+  it('motion 的 vue / 轻三方放行', () => {
+    for (const specifier of ['vue', '@vueuse/core', 'easy-fns-ts', 'lodash-es'])
+      expect(motionRuleOf('motion', specifier), specifier).toBeNull()
+  })
+})
+
+describe('manifestNaiveUiField —— motion package.json 声明面', () => {
+  it('三类依赖字段任一命中都返回字段名', () => {
+    expect(manifestNaiveUiField({ dependencies: { 'naive-ui': 'catalog:' } })).toBe('dependencies')
+    expect(manifestNaiveUiField({ devDependencies: { 'naive-ui': 'catalog:' } })).toBe(
+      'devDependencies',
+    )
+    expect(manifestNaiveUiField({ peerDependencies: { 'naive-ui': 'catalog:' } })).toBe(
+      'peerDependencies',
+    )
+  })
+
+  it('只声明 vue 时干净', () => {
+    expect(manifestNaiveUiField({ peerDependencies: { vue: 'catalog:' } })).toBeNull()
+    expect(manifestNaiveUiField({})).toBeNull()
   })
 })
 
@@ -186,6 +224,19 @@ describe('scanSource —— 跨层方向按文件所属子包判定', () => {
     ])
   })
 
+  it('motion 文件 import naive-ui 报 motion-naive-ui，composite 文件不报', () => {
+    const motionFile = 'packages/platform-web/ui/motion/src/components/Transition/index.vue'
+    const text = [
+      '<script setup lang="ts">',
+      "import { NButton } from 'naive-ui'",
+      '</script>',
+    ].join('\n')
+    expect(scanSource(motionFile, text).map((finding) => finding.rule)).toEqual(['motion-naive-ui'])
+
+    const compositeFile = 'packages/platform-web/ui/composite/src/components/Scrollbar/index.vue'
+    expect(scanSource(compositeFile, text)).toEqual([])
+  })
+
   it('composite 文件 import base / hoc 合法', () => {
     const file = 'packages/platform-web/ui/composite/src/components/Select/index.ts'
     const text = [
@@ -203,14 +254,19 @@ describe('scanSource —— 跨层方向按文件所属子包判定', () => {
 })
 
 describe('真实仓库：UI 目录组的扫描面', () => {
-  it('至少识别出 base / composite 子包，且扫描面非空', () => {
+  it('至少识别出 base / composite / motion 子包，且扫描面非空', () => {
     const subpackages = listSubpackages(REPO_ROOT)
     expect(subpackages).toContain('base')
     expect(subpackages).toContain('composite')
+    expect(subpackages).toContain('motion')
     expect(listScannedFiles(REPO_ROOT, subpackages).length).toBeGreaterThan(0)
   })
 
   it('当前子包源码零违规（新增违规会先在这里红）', () => {
     expect(collectFindings(REPO_ROOT)).toEqual([])
+  })
+
+  it('motion 的 package.json 不声明 naive-ui', () => {
+    expect(motionManifestFinding(REPO_ROOT)).toBeNull()
   })
 })

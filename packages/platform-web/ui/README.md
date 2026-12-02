@@ -78,7 +78,7 @@ composite → motion 的边（QRCode / JSON / TransitionSelect）随之启用；
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | 包边界 + `hoist: false`      | base 的 program 里没有 `@/` 别名与 `vue-i18n`，写错 import 在解析 / 类型阶段就失败                                                         |
 | `vue-tsc`                    | i18n 的天然探针：base 里写 `$t` 必是 TS2339。**不要**为消音给 base 加 `vue-i18n` 类型依赖                                                  |
-| `pnpm walnut lint:ui-layers` | 逐子包扫源码：`@/` 别名、`vue-i18n` import、`.vue` 模板里的 `$t(`、`@walnut/ui/src/...` 深路径、**跨层依赖方向（§4 矩阵）** —— 报文件 + 行 |
+| `pnpm walnut lint:ui-layers` | 逐子包扫源码：`@/` 别名、`vue-i18n` import、`.vue` 模板里的 `$t(`、`@walnut/ui/src/...` 深路径、**跨层依赖方向（§4 矩阵）**、**motion 的 `naive-ui`（源码 + `package.json`）** —— 报文件 + 行 |
 | `pnpm walnut boundaries`     | 层 tag 的依赖方向由根 `turbo.json` 的 `boundaries.tags` 声明；层 tag 随 P2/P3/P4 逐个落地                                                  |
 | 显式 import naive 组件       | base 层禁止依赖宿主的 NaiveUiResolver 解析 `<n-…>`（第二个消费方必须能自包含）                                                             |
 

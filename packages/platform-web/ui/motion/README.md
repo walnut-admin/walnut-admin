@@ -30,15 +30,15 @@ composite 的 TransitionSelect、admin 的 setting store / Form 都从这里取�
 
 ## 准入判据（组级 §3.2 的落点）
 
-不 import `naive-ui`、且做过渡 / 动画 / 滚动等**时间维度**的展示 → motion。
+不 import Naive UI、且做过渡 / 动画 / 滚动等**时间维度**的展示 → motion。
 **peer 只有 `vue`** 是这一层的硬约束：它保证动效件可以被任何 Vue 消费方复用，
-不会被 naive-ui 的版本 / 主题绑死。
+不会被 Naive UI 的版本 / 主题绑死。
 
 层内禁止面（由 `pnpm walnut lint:ui-layers` + 包边界共同守）：
 
 - 禁止 `@/store` / `@/router` / `@/api` / `@/locales` / `vue-i18n` / 模板 `$t`；
 - 禁止依赖 base / composite / plugin / hoc（矩阵 ✗）——motion 是四层包里的叶子；
-- **禁止 import `naive-ui`**（含类型）：peer 只有 `vue`，`lint:ui-layers` 会机械拦；
+- **禁止 import Naive UI**（含类型）：peer 只有 `vue`，`lint:ui-layers` 会机械拦；
 - 禁止 `@walnut/ui/src/...` 深路径，一律走 exports 子路径。
 
 ## 导出面
@@ -60,7 +60,7 @@ composite 的 TransitionSelect、admin 的 setting store / Form 都从这里取�
 ## 纯净度约束
 
 - **只有轻三方**：`@vueuse/core` / `easy-fns-ts` / `lodash-es` 与平台包 `@walnut/client` 是
-  `dependencies`；`naive-ui` 连 devDependency 都不放（放进来就会重新获得它的类型面）。
+  `dependencies`；Naive UI 连 devDependency 都不放（放进来就会重新获得它的类型面）。
 - **peer 只放 `vue`**：这是 motion 与其余三个层包最大的差异。
 - **`@/` 别名禁入包**：包内只用相对导入，admin 侧只能走上面的 exports 说明符。
 - **不产 dist、不进后端**：`platform-web` turbo tag 让 `backend` 结构上不可能依赖本包。
