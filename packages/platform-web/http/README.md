@@ -13,7 +13,7 @@
 - `instance.ts` —— `Axios` 类：`axios.create()` + 三个拦截器挂载点（`requestInterceptors` / `responseInterceptors` / `responseInterceptorsCatch`；请求侧只挂 fulfilled —— axios 单拦截器对的 rejected 位前面没有任何可抛错节点，永不触发），对外暴露 `request` / `get` / `post` / `put` / `patch` / `delete` / `isCancel`。
 - `adapters/` —— 四个 axios adapter：`id`（`nanoid(16)` 生成 `_requestId`）、`cancel`（`AbortController` 取消池）、`cache`（LRU，命中条件是 `method === 'get' && _cache`）、`throttle`（`_throttle` 毫秒内的同 URL GET 复用同一 promise）。`composeAdapters(options)` 用 `reduceRight` 把它们叠在 axios 的 `fetch` adapter 之上，装配顺序是 id → cancel → cache → throttle。
 - `types.ts` —— `AxiosConfig` / `AxiosTransformers`，以及 **axios 的模块增强**：`_carryToken` / `_timestamp` / `_cache` / `_cache_force_update` / `_throttle` / `_cancelOnRouteChange` / `_autoEncryptRequestData` / `_autoDecryptResponseData` 等机制字段都挂在 `AxiosRequestConfig` 上。**业务类型不在这里再导出**：跨端契约（`ResponseBase` / `BaseListParams` / …）直接 import `@walnut/contract`（ADR 0004：无包装层）。
-- `utils.ts` —— `buildSortedURL`（缓存 key 的构造）。签名 nonce 已迁到 admin（`apps/admin/src/utils/security/nonce.ts`）—— 它不是 HTTP 机制。
+- `utils.ts` —— `buildSortedURL`（缓存 key 的构造）。签名 nonce 已移出本包（先迁 admin，2026-12 上收 `@walnut/utils/nonce`）—— 它不是 HTTP 机制。
 - `replay.ts` —— `replayWithoutDedup(client, config)`：自愈重放的不变量收口 —— 重放时置 `_cache_force_update` / `_throttle = 0`，绕开 cache / throttle 两层按 URL 复用在途 promise 的去重（理由见文件头注释）。admin 经 `@/utils/http/replay` 的薄封装调用。
 
 **边界**：本包只提供**机制**，不提供**策略**。加解密、签名、refresh token / cap token 刷新、错误提示、全局验证弹窗全部由 admin 的拦截器注入（`apps/admin/src/utils/http/interceptors/**`）——`Axios` 构造时只收 `originalConfig` + `transformers` 两个入参。它也不是业务 API 层，包内没有任何 API 函数，也**不认识任何业务响应码**：cache / throttle 是否命中由调用方通过 `composeAdapters({ isBusinessSuccess })` 注入的谓词决定（默认 `() => true`）。
