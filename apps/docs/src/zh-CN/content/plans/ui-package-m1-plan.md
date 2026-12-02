@@ -84,8 +84,11 @@ import 说明符约定：UI 组件入口是 `@walnut/ui/components/<Name>/index`
   // dependencies = 10 个 UI 组件的实际 import 枚举（§2 逐组件卡），不是「看起来需要」：
   // client      ← Dropdown 的 useProps / isInSetup（运行时）
   // easy-fns-ts ← TreeSelect 的 findPath（运行时）+ TreeSelect/Select 类型
+  // hoc         ← Select / Radio / Checkbox 的 WithValue（运行时；HOC 已独立成包，
+  //               方向单向 ui → hoc，hoc 不反向依赖 ui）
   "dependencies": {
     "@walnut/client": "workspace:*",
+    "@walnut/hoc": "workspace:*",
     "easy-fns-ts": "catalog:",
   },
   // peer（vue + naive-ui）在包内自己做类型检查需要可解析 ⇒ devDependencies 镜像一份，

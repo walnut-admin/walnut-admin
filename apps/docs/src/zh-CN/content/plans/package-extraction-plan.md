@@ -191,7 +191,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 
 ### M1 `@walnut/ui` 建包 + 批次 1
 
-**建包**（按仓库既有的新建包 checklist，判据不抄步骤）：platform-web 组；`private: true`、`type: module`；`exports` 的 `./*` 指 `./src/*.ts`；`peerDependencies` 只放 `vue` + `naive-ui`（catalog 版本）；`dependencies` **如实登记迁入组件的实际 import**：`@walnut/client`（Dropdown 的 `useProps` / `isInSetup`）、`easy-fns-ts`（TreeSelect / Select）；批次 2 再补 `@zxcvbn-ts/core`、`@vueuse/core` 等（Transition 所需的 `lodash-es` 届时一并登记）。**HOC 已拆出为独立包**（`@walnut/hoc`），其依赖与迁移步骤见 [HOC 包实施计划](./hoc-package-plan.md)。**纯净度评估**：这些都是平台基建与轻三方，且 `hoist: false` 下必须显式声明、否则包内解析直接失败；store / i18n / router / 业务依赖仍为零。包级 `turbo.json` 的 `tags` 为 `["shared", "platform-web"]`（带 `shared` 才能继承「shared 不得依赖 app」）、`build.outputs: []`；`tsconfig` 用 `vue.json` 预设；登记进 `pnpm-workspace.yaml` 的 `versioning.fixed` 组、commitlint `SCOPES`、knip 与文档三处（架构页 / turbo 包表 / package-scripts）。
+**建包**（按仓库既有的新建包 checklist，判据不抄步骤）：platform-web 组；`private: true`、`type: module`；`exports` 的 `./*` 指 `./src/*.ts`；`peerDependencies` 只放 `vue` + `naive-ui`（catalog 版本）；`dependencies` **如实登记迁入组件的实际 import**：`@walnut/client`（Dropdown 的 `useProps` / `isInSetup`）、`@walnut/hoc`（Select / Radio / Checkbox 的 `WithValue`，方向单向 ui → hoc）、`easy-fns-ts`（TreeSelect / Select）；批次 2 再补 `@zxcvbn-ts/core`、`@vueuse/core` 等（Transition 所需的 `lodash-es` 届时一并登记）。**HOC 已拆出为独立包**（`@walnut/hoc`，先于 M1 实施），其依赖与迁移步骤见 [HOC 包实施计划](./hoc-package-plan.md)。**纯净度评估**：这些都是平台基建与轻三方，且 `hoist: false` 下必须显式声明、否则包内解析直接失败；store / i18n / router / 业务依赖仍为零。包级 `turbo.json` 的 `tags` 为 `["shared", "platform-web"]`（带 `shared` 才能继承「shared 不得依赖 app」）、`build.outputs: []`；`tsconfig` 用 `vue.json` 预设；登记进 `pnpm-workspace.yaml` 的 `versioning.fixed` 组、commitlint `SCOPES`、knip 与文档三处（架构页 / turbo 包表 / package-scripts）。
 
 ```jsonc
 // 示意（字段名与条件以建包批的定稿为准）：源码直消费 + peer 仅 vue / naive-ui
@@ -203,6 +203,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
   "peerDependencies": { "naive-ui": "catalog:", "vue": "catalog:" },
   "dependencies": {
     "@walnut/client": "workspace:*",
+    "@walnut/hoc": "workspace:*",
     "easy-fns-ts": "catalog:",
   },
 }
