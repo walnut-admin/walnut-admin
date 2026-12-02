@@ -1,8 +1,10 @@
 import type { App } from 'vue'
 import { removeStorageItemsContaining } from '@walnut/client/persistent/shared'
 import { UI_I18N_SEAT } from '@walnut/ui/i18n'
+import { UI_MESSAGE_SEAT } from '@walnut/ui/message'
 import { UI_PERMISSION_SEAT } from '@walnut/ui/permission'
 import { AppConstPersistKey } from '@/const/persistent'
+import { useAppMessage } from '@/hooks/component/useMessage'
 import { AppI18n, installI18n } from '@/locales'
 import { loadLocaleMessages } from '@/locales/load'
 import { setupRouter } from '@/router'
@@ -167,6 +169,22 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
       },
     },
     { name: 'locale-messages', level: 'degraded', timeout: true, run: loadLocaleMessages },
+    // UI 包的消息座位（`@walnut/ui/message`）：admin 的 `Advanced/ApiSelect` 不再直接 import
+    // 宿主的 `useAppMessage`，改从 `useUiMessage()` 取。`window.$message` 在 naive 的 provider
+    // 挂载前是 undefined，所以座位方法**调用时**才取（未就绪时静默跳过，与 `useAppMessage`
+    // 返回 `{}` 的口径一致）；这样第二个前端 app 也能用自己的消息实现替换。
+    {
+      name: 'ui-message-seat',
+      level: 'blocking',
+      run: () => {
+        app.provide(UI_MESSAGE_SEAT, {
+          success: (msg) => useAppMessage().success?.(msg),
+          error: (msg) => useAppMessage().error?.(msg),
+          warning: (msg) => useAppMessage().warning?.(msg),
+          info: (msg) => useAppMessage().info?.(msg),
+        })
+      },
+    },
     {
       name: 'router',
       level: 'blocking',

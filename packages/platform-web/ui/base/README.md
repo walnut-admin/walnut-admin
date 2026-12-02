@@ -79,6 +79,18 @@
   真正的权限边界在服务端；
 - base 不 import 宿主的 store / router / api，这条座位与 `i18n.ts` 同形。
 
+## 消息座位
+
+`src/message.ts` 是 UI 层的轻提示通道（`@walnut/ui/message` 可达）：
+
+- `UI_MESSAGE_SEAT`：宿主在 bootstrap 里 `app.provide` 的注入座位（`success` / `error` /
+  `warning` / `info` 四个方法**均可选**，按需实现）；
+- `useUiMessage()` 取不到时返回**空座位**：调用方用可选链 `useUiMessage().info?.(msg)`，
+  组件照常工作、只是不弹提示；
+- 消费者是留 admin 的 `Advanced/ApiSelect`（`ui-advanced` 层不迁包）。这条座位是
+  「将来第二个前端 app 可替换消息实现」的接缝；base 组件自己不消费它，admin 在
+  `bootstrap.ts` 的 `ui-message-seat` 步骤把现有 `useAppMessage` 接进来。
+
 ## 纯净度约束
 
 - **组件库只有 naive-ui**：echarts / codemirror / tinymce / `@zxcvbn-ts` 一类重三方**一律不进**

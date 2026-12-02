@@ -8,11 +8,11 @@ import { useDebounceFn } from '@vueuse/core'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE } from '@walnut/contract/validation'
 import { WithValueProps } from '@walnut/hoc/WithValue'
+import { useUiMessage } from '@walnut/ui/message'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { toWalnutListParams } from '@walnut/utils/list-filters'
 import { isFunction } from 'easy-fns-ts'
 import { computed, onMounted, ref } from 'vue'
-import { useAppMessage } from '@/hooks/component/useMessage'
 
 // TODO rework
 defineOptions({
@@ -42,6 +42,10 @@ const loading = ref(false)
 const total = ref(0)
 const options = ref<OptionDataItem[]>([])
 const valueOptions = ref<OptionDataItem[]>([])
+
+// P5：消息走 UI 层的 inject 座位（`@walnut/ui/message`），不再直连 admin 的 `useAppMessage`。
+// 座位必须在 setup 顶层取（`inject` 只在 setup 内可用），监听器里只消费取到的座位。
+const uiMessage = useUiMessage()
 
 // 批次 4-A：界面态（query 是搜索关键字 bag）→ wire 由 toWalnutListParams 转换
 const { stateRef: params, resetState } = useState<IWalnutTableListState<Recordable>>({
@@ -86,7 +90,7 @@ const onScroll = withErrorBoundary('onScroll', async (e: Event) => {
     (e.target as HTMLElement).scrollTop + (e.target as HTMLElement)?.offsetHeight
   ) {
     if (params.value.page!.page! * 10 >= total.value) {
-      useAppMessage().info('The End of the World')
+      uiMessage.info?.('The End of the World')
       return
     }
 
