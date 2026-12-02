@@ -43,10 +43,12 @@
     "@codemirror/theme-one-dark": "catalog:",
     "@codemirror/view": "catalog:",
     "@tinymce/tinymce-vue": "catalog:",
+    "@types/ali-oss": "catalog:",
     "@types/lodash-es": "catalog:",
     "@walnut/eslint-config": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "@zxcvbn-ts/core": "catalog:",
+    "ali-oss": "catalog:",
     "codemirror": "catalog:",
     "cropperjs": "catalog:",
     "echarts": "catalog:",
@@ -75,6 +77,7 @@
     "@codemirror/view": "catalog:",
     "@tinymce/tinymce-vue": "catalog:",
     "@zxcvbn-ts/core": "catalog:",
+    "ali-oss": "catalog:",
     "codemirror": "catalog:",
     "cropperjs": "catalog:",
     "echarts": "catalog:",
@@ -120,6 +123,9 @@
       "optional": true
     },
     "@zxcvbn-ts/core": {
+      "optional": true
+    },
+    "ali-oss": {
       "optional": true
     },
     "codemirror": {

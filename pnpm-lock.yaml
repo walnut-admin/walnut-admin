@@ -2099,6 +2099,9 @@ importers:
       '@tinymce/tinymce-vue':
         specifier: 'catalog:'
         version: 6.3.0(tinymce@8.11.0)(vue@3.5.46(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2))
+      '@types/ali-oss':
+        specifier: 'catalog:'
+        version: 6.23.5
       '@types/lodash-es':
         specifier: 'catalog:'
         version: 4.17.12
@@ -2111,6 +2114,9 @@ importers:
       '@zxcvbn-ts/core':
         specifier: 'catalog:'
         version: 4.3.0
+      ali-oss:
+        specifier: 'catalog:'
+        version: 6.23.0(supports-color@10.2.2)
       codemirror:
         specifier: 'catalog:'
         version: 6.0.2

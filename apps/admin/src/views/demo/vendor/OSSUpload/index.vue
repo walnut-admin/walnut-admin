@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { Recordable } from 'easy-fns-ts'
 import { ref } from 'vue'
+import { getAliSTSTokenAPI } from '@/api/shared/ali'
 import { useForm } from '@/components/UI/Form'
 
 defineOptions({
@@ -107,6 +108,7 @@ const formData = ref<Recordable>({
 
             <WOSSUpload
               v-model:value="formData.fileList1"
+              :sts-provider="getAliSTSTokenAPI"
               image
               :disabled="configData.disabled"
               :max="configData.max"
@@ -123,6 +125,7 @@ const formData = ref<Recordable>({
 
             <WOSSUpload
               v-model:value="formData.fileList2"
+              :sts-provider="getAliSTSTokenAPI"
               :disabled="configData.disabled"
               :max="configData.max"
               :size="configData.size"

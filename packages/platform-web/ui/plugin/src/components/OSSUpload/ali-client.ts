@@ -1,15 +1,26 @@
 import type { UploadFileInfo } from 'naive-ui'
+import type { ICompVendorOSSUploadStsProvider } from './types'
 import OSS from 'ali-oss'
 import { omit } from 'lodash-es'
-import { getAliSTSTokenAPI } from '@/api/shared/ali'
-import { useAppMessage } from '@/hooks/component/useMessage'
 
+/**
+ * 阿里云 OSS 的宿主无关客户端（单例）。
+ *
+ * 迁移前它直接 import admin 的 `getAliSTSTokenAPI` 与 `useAppMessage` —— 那是宿主能力，
+ * 包边界解析不到，第二个消费方也无处接线。现在：
+ *
+ * - STS 凭证由宿主在消费点通过 `setStsProvider(provider)` 注入（admin 的 OSSUpload demo 与
+ *   AvatarUpload 都传 `getAliSTSTokenAPI`）；**包入口不做任何网络请求**。
+ * - 错误提示不再由本类弹 toast：`upload` / `multiUpload` 收一个可选的 `onError` 回调，
+ *   由组件把 `useUiMessage()` 座位的 `error` 传进来。
+ */
 export class AliOSSClient {
   private static _instance: AliOSSClient
 
   private static config: OSS.Options
   private static client: OSS
   private static checkPoint: OSS.Checkpoint | null
+  private static stsProvider: ICompVendorOSSUploadStsProvider | null = null
 
   private constructor() {
     if (AliOSSClient._instance) throw new Error('Use AliOSSClient.instance instead of new.')
@@ -20,14 +31,27 @@ export class AliOSSClient {
     return AliOSSClient._instance ?? (AliOSSClient._instance = new AliOSSClient())
   }
 
+  /** 绑定 / 替换 STS provider（宿主消费点注入；不触发网络请求）。 */
+  public setStsProvider(provider: ICompVendorOSSUploadStsProvider) {
+    AliOSSClient.stsProvider = provider
+  }
+
   public async getConfig() {
     if (AliOSSClient.config) return AliOSSClient.config
-    const config = await getAliSTSTokenAPI()
+
+    const provider = AliOSSClient.stsProvider
+    if (!provider) {
+      throw new Error(
+        'AliOSSClient: stsProvider is not configured. Call AliOSSClient.instance.setStsProvider() from the host first.',
+      )
+    }
+
+    const config = await provider()
     AliOSSClient.config = {
       ...config,
       refreshSTSTokenInterval: 30 * 60 * 1000, // 30 min
       refreshSTSToken: async () => {
-        const newConfig = await getAliSTSTokenAPI()
+        const newConfig = await provider()
         return omit(newConfig, ['bucket', 'region'])
       },
     }
@@ -50,6 +74,7 @@ export class AliOSSClient {
   public async upload(
     data: UploadFileInfo,
     folder: string,
+    onError?: (msg: string) => void,
   ): Promise<{ id: string; value: string } | undefined> {
     const headers = {
       // 指定该Object被下载时网页的缓存行为。
@@ -85,7 +110,7 @@ export class AliOSSClient {
         value: result.name,
       }
     } catch (error: any) {
-      if (error.name === 'FileAlreadyExistsError') useAppMessage().error('File Already Exists')
+      if (error.name === 'FileAlreadyExistsError') onError?.('File Already Exists')
     }
   }
 
@@ -94,6 +119,7 @@ export class AliOSSClient {
     data: UploadFileInfo,
     folder: string,
     onProcessCallback: (e: { percent: number }) => void,
+    onError?: (msg: string) => void,
   ): Promise<{ id: string; value: string } | undefined> {
     const headers = {
       // 指定该Object被下载时网页的缓存行为。
@@ -145,11 +171,11 @@ export class AliOSSClient {
     } catch (error: any) {
       console.log(error.name)
 
-      if (error.name === 'FileAlreadyExistsError') useAppMessage().error('File Already Exists')
+      if (error.name === 'FileAlreadyExistsError') onError?.('File Already Exists')
 
-      if (error.name === 'cancel') useAppMessage().error('Canceled')
+      if (error.name === 'cancel') onError?.('Canceled')
 
-      if (error.name === 'abort') useAppMessage().error('Aborted')
+      if (error.name === 'abort') onError?.('Aborted')
     }
   }
 

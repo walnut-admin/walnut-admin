@@ -2,13 +2,14 @@
 import type { UploadCustomRequestOptions, UploadFileInfo, UploadInst } from 'naive-ui'
 import type { ICompVendorOSSUploadProps } from './types'
 import { downloadByUrl } from '@walnut/client/browser/file/download'
-import { genString } from 'easy-fns-ts'
-
+import WIcon from '@walnut/ui/components/Icon/index'
+import { useUiT } from '@walnut/ui/i18n'
+import { useUiMessage } from '@walnut/ui/message'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
-import { computed, ref, useTemplateRef, watch } from 'vue'
-import { useAppMessage } from '@/hooks/component/useMessage'
-import { useAppI18n } from '@/locales/index'
-import { AliOSSClient } from './client'
+import { genString } from 'easy-fns-ts'
+import { NButton, NSpace, NUpload, NUploadFileList, NUploadTrigger } from 'naive-ui'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { AliOSSClient } from './ali-client'
 
 defineOptions({
   name: 'WCompVendorOSSUpload',
@@ -30,10 +31,16 @@ const props = withDefaults(defineProps<ICompVendorOSSUploadProps>(), {
 // 非原生类型必须给工厂，字面量 `[]` 不再被接受。
 const value = defineModel<string[]>('value', { default: () => [] })
 
-const { t } = useAppI18n()
+// 文案 / 消息走宿主座位：包内不再 import admin 的 locales 与 useAppMessage
+const t = useUiT()
+const message = useUiMessage()
 
 const uploadRef = useTemplateRef<UploadInst>('uploadRef')
 const fileList = ref<UploadFileInfo[]>()
+
+// STS provider 在 onMounted 里绑定并惰性取 token（迁移前由入口 import 前调 getConfig）；
+// 只有 config 就绪后 getFullUrl 才可用，fileList 的 URL 也在那之后构建。
+const configReady = ref(false)
 
 const getChooseDisabled = computed(
   () => props.disabled || (fileList.value && fileList.value.length >= props.max),
@@ -51,6 +58,18 @@ const getUploadDisabled = computed(
     fileList.value.every(({ status }) => status === 'finished') ||
     getUploadLoading.value,
 )
+
+function syncFileList() {
+  const v = value.value
+  if (v && v.length) {
+    fileList.value = v.map((i) => ({
+      id: genString(8),
+      name: i,
+      status: 'finished',
+      url: AliOSSClient.instance.getFullUrl(`${props.folder}/${i}`),
+    }))
+  }
+}
 
 function onCustomRequest({
   file,
@@ -76,8 +95,8 @@ function onCustomRequest({
   formData.append(file.name, file.file!)
 
   ;(file.file!.size <= props.crossoverSize * 1024
-    ? AliOSSClient.instance.upload(file, props.folder)
-    : AliOSSClient.instance.multiUpload(file, props.folder, onProgress)
+    ? AliOSSClient.instance.upload(file, props.folder, message.error)
+    : AliOSSClient.instance.multiUpload(file, props.folder, onProgress, message.error)
   )
     .then((data) => {
       const { id, value: _value } = data!
@@ -126,45 +145,49 @@ function onDownload(file: UploadFileInfo) {
 
 function onBeforeUpload(data: { file: UploadFileInfo; fileList: UploadFileInfo[] }) {
   if (data.file.file!.size / 1024 > props.size) {
-    useAppMessage().error(`File size should not be more than ${props.size / 1024}M`)
+    message.error?.(`File size should not be more than ${props.size / 1024}M`)
     return false
   }
 
   return true
 }
 
+onMounted(async () => {
+  try {
+    AliOSSClient.instance.setStsProvider(props.stsProvider)
+    await AliOSSClient.instance.getConfig()
+    configReady.value = true
+    syncFileList()
+  } catch (error) {
+    console.error('[OSSUpload] failed to init AliOSSClient', error)
+  }
+})
+
 watch(
   () => value.value,
-  async (v) => {
-    if (v && v.length) {
-      fileList.value = v.map((i) => ({
-        id: genString(8),
-        name: i,
-        status: 'finished',
-        url: AliOSSClient.instance.getFullUrl(`${props.folder}/${i}`),
-      }))
-    }
+  () => {
+    if (!configReady.value) return
+    syncFileList()
   },
   {
     deep: true,
-    immediate: true,
   },
 )
 </script>
 
 <template>
   <div>
-    <n-button
+    <NButton
       v-if="image"
       :disabled="getUploadDisabled"
       :loading="getUploadLoading"
       class="mb-2"
       @click="onUpload"
     >
-      {{ t('comp.alioss.upload') }}
-    </n-button>
+      {{ t('comp.alioss.upload', undefined, 'Upload') }}
+    </NButton>
 
-    <n-upload
+    <NUpload
       ref="uploadRef"
       v-model:file-list="fileList"
       :abstract="!image"
@@ -187,22 +210,26 @@ watch(
       </template>
 
       <template v-else>
-        <n-space size="small">
-          <n-upload-trigger #="{ handleClick }" abstract>
-            <n-button :disabled="getChooseDisabled" @click="handleClick">
-              {{ t('comp.alioss.choose') }}
-            </n-button>
-          </n-upload-trigger>
+        <NSpace size="small">
+          <NUploadTrigger #="{ handleClick }" abstract>
+            <NButton :disabled="getChooseDisabled" @click="handleClick">
+              {{ t('comp.alioss.choose', undefined, 'Choose') }}
+            </NButton>
+          </NUploadTrigger>
 
-          <n-button :disabled="getUploadDisabled" :loading="getUploadLoading" @click="onUpload">
-            {{ getUploadLoading ? t('comp.alioss.uploading') : t('comp.alioss.upload') }}
-          </n-button>
-        </n-space>
+          <NButton :disabled="getUploadDisabled" :loading="getUploadLoading" @click="onUpload">
+            {{
+              getUploadLoading
+                ? t('comp.alioss.uploading', undefined, 'Uploading')
+                : t('comp.alioss.upload', undefined, 'Upload')
+            }}
+          </NButton>
+        </NSpace>
 
         <div class="mt-2">
-          <n-upload-file-list />
+          <NUploadFileList />
         </div>
       </template>
-    </n-upload>
+    </NUpload>
   </div>
 </template>
