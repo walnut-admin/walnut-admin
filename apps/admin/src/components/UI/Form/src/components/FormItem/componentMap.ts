@@ -73,7 +73,7 @@ const BUILT_IN_UI = {
   Switch: () => import('@walnut/ui/components/Switch/index'),
   TimePicker: () => import('@/components/UI/TimePicker'),
   Tree: () => import('@/components/UI/Tree'),
-  TreeSelect: () => import('@/components/UI/TreeSelect'),
+  TreeSelect: () => import('@walnut/ui/components/TreeSelect/index'),
 } satisfies FormItemTable
 
 /** 扩展表单项（`Base:<key>`）—— 位于 `apps/admin/src/components/Extra/` */

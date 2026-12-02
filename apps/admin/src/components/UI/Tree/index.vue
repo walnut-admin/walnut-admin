@@ -9,10 +9,11 @@ import { useProps } from '@walnut/client/hooks/core/useProps'
 import { findPath, formatTree, treeToArr } from 'easy-fns-ts'
 import { cloneDeep } from 'lodash-es'
 
+import WDropdown from '@walnut/ui/components/Dropdown/index'
+import { useDropdown } from '@walnut/ui/components/Dropdown/useDropdown'
 import { computed, nextTick, ref, toRaw, useTemplateRef, watch } from 'vue'
 // TODO 111
 import WTransition from '@/components/Extra/Transition'
-import { useDropdown } from '@/components/UI/Dropdown'
 import WIcon from '@/components/UI/Icon'
 import WIconButton from '@/components/UI/IconButton'
 import { useAppI18n } from '@/locales/index'

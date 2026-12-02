@@ -6,6 +6,7 @@ import type { Fn, IActionType } from '@walnut/types/universal'
 import type { ICompUIDatePickerProps } from '@walnut/ui/components/DatePicker/index'
 import type { ICompUIInputNumberProps } from '@walnut/ui/components/InputNumber/index'
 import type { ICompUISwitchProps } from '@walnut/ui/components/Switch/index'
+import type { ICompUITreeSelectProps } from '@walnut/ui/components/TreeSelect/index'
 import type { BaseDataType, Recordable, StringOrNumber } from 'easy-fns-ts'
 // raw
 import type {
@@ -38,7 +39,6 @@ import type { ICompUIRadioProps } from '../../Radio'
 import type { ICompUISelectProps } from '../../Select'
 import type { ICompUITimePickerProps } from '../../TimePicker'
 import type { ICompUITreeProps } from '../../Tree'
-import type { ICompUITreeSelectProps } from '../../TreeSelect'
 // extend
 import type { ICompUIFormItemExtendDividerProps } from './components/Extend/Divider'
 import type { ICompUIFormItemExtendQueryProps } from './components/Extend/Query'

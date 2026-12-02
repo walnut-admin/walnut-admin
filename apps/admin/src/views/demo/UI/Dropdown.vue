@@ -2,7 +2,7 @@
 import type { DropdownMixedOption } from 'naive-ui/es/dropdown/src/interface'
 import { computed } from 'vue'
 
-import { useDropdown } from '@/components/UI/Dropdown'
+import { useDropdown } from '@walnut/ui/components/Dropdown/useDropdown'
 // TODO 111
 import WIcon from '@/components/UI/Icon'
 
