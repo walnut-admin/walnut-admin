@@ -1,6 +1,6 @@
-import type { ICompUICheckboxProps } from '@/components/UI/Checkbox'
-import type { ICompUIRadioProps } from '@/components/UI/Radio'
-import type { ICompUISelectProps } from '@/components/UI/Select'
+import type { ICompUICheckboxProps } from '@walnut/ui/components/Checkbox/index'
+import type { ICompUIRadioProps } from '@walnut/ui/components/Radio/index'
+import type { ICompUISelectProps } from '@walnut/ui/components/Select/index'
 
 interface ICompBusinessDictSelectProps {
   dictType: string
