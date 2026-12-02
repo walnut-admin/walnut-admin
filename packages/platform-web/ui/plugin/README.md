@@ -52,10 +52,12 @@ prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composi
 不是运行期 import。
 
 **CodeMirror 的语言词条契约**：默认加载器与迁移前一致 —— 仅中文（`zh_CN`）用
-`import.meta.glob('/vendor/codeMirror/langs/zh-CN.js')` 从**宿主 public** 取词条，其它语言
-回退空对象（CodeMirror 英文默认文案）。`import.meta.glob` 是 Vite 的构建期宏、路径相对宿主
-项目根，因此**宿主必须自备该语言文件**（admin 为 `apps/admin/public/vendor/codeMirror/langs/zh-CN.js`）；
-路径不同、没有这份资产或要接其它语言包时，用 `phrasesLoader` prop 覆盖（参数是当前语言码）。
+`import.meta.glob('/vendor/codeMirror/langs/zh-CN.js')` 尝试取词条，其它语言回退空对象
+（CodeMirror 英文默认文案）。**迁移盘点时核实**：`import.meta.glob` 是 Vite 的构建期宏，
+绝对路径相对**宿主项目根**、`public/` 资产不参与匹配 —— admin 的语言文件在
+`apps/admin/public/vendor/codeMirror/langs/zh-CN.js`，默认实现实际命中 0 个模块，迁移前后都
+显示英文。宿主要中文词条时用 `phrasesLoader` prop 提供加载器（参数是当前语言码，例如自己
+fetch public 文件），不要指望默认实现能读到 public。
 
 **Cropper 的消费者编译契约**：组件模板用的是 cropperjs 2 的**原生自定义元素**
 （`<cropper-canvas>` / `<cropper-image>` / `<cropper-selection>` …）。Vue 模板编译器必须把它们
