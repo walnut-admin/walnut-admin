@@ -1,37 +1,39 @@
 <script lang="ts" setup>
 import type { EditorView, ViewUpdate } from '@codemirror/view'
-import type { Recordable } from 'easy-fns-ts'
 import type { ICompVendorCodeMirrorProps } from './types'
 import { redo, undo } from '@codemirror/commands'
 import { closeSearchPanel, openSearchPanel } from '@codemirror/search'
 import { oneDark } from '@codemirror/theme-one-dark'
-
+import { useUiT } from '@walnut/ui/i18n'
+import { useUiLocale } from '@walnut/ui/locale'
+import { useUiDarkMode } from '@walnut/ui/theme'
+import { NButton } from 'naive-ui'
 import { computed, ref, shallowRef, watch } from 'vue'
 // TODO not update any more, move the code to this folder
 // https://github.com/surmon-china/vue-codemirror/blob/main/src/codemirror.ts
 import { Codemirror } from 'vue-codemirror'
-import { AppConstLocale } from '@/const/app'
-import { isDark } from '@/hooks/app/useAppDark'
-
-import { useAppI18n } from '@/locales/index'
-import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { languages } from './language'
+import { defaultPhrasesLoader } from './phrases'
 
 defineOptions({
   name: 'WCompVendorCodeMirror',
 })
 
-withDefaults(defineProps<ICompVendorCodeMirrorProps>(), {
+const props = withDefaults(defineProps<ICompVendorCodeMirrorProps>(), {
   placeholder: 'Code goes here...',
   height: '300px',
   autofocus: false,
+  phrasesLoader: () => defaultPhrasesLoader,
 })
 
 const emits = defineEmits<{ blur: [e: ViewUpdate]; focus: [e: ViewUpdate] }>()
 
 const value = defineModel<string>('value')
 
-const { t } = useAppI18n()
+// 文案 / 语言 / 主题都走宿主座位：包内不再 import admin 的 locales / hooks / store
+const t = useUiT()
+const locale = useUiLocale()
+const isDark = useUiDarkMode()
 
 const infos = ref<{
   selected: number
@@ -48,21 +50,10 @@ const infos = ref<{
 const searchPanelOpen = ref(false)
 const phrases = ref()
 
-const appStoreLocale = useAppStoreLocale()
-
 watch(
-  () => appStoreLocale.locale,
+  () => locale.value,
   async (v) => {
-    const modules = import.meta.glob('/vendor/codeMirror/langs/zh-CN.js')
-
-    for (const path in modules) {
-      const loader = modules[path]
-      if (!loader) continue
-      const res = (await loader()) as { default: Recordable }
-
-      if (v === AppConstLocale.ZH_CN) phrases.value = res.default
-      else phrases.value = {}
-    }
+    phrases.value = (await props.phrasesLoader(v)) ?? {}
   },
   {
     immediate: true,
@@ -142,15 +133,15 @@ function onSearch() {
 
     <div class="h-8 w-full hstack justify-between bg-bodyColor px-2 text-xs">
       <div class="hstack items-center justify-end gap-4">
-        <n-button text size="small" class="text-xs" @click="onUndo">
+        <NButton text size="small" class="text-xs" @click="onUndo">
           {{ t('app.base.undo') }}
-        </n-button>
-        <n-button text size="small" class="text-xs" @click="onRedo">
+        </NButton>
+        <NButton text size="small" class="text-xs" @click="onRedo">
           {{ t('app.base.redo') }}
-        </n-button>
-        <n-button text size="small" class="text-xs" @click="onSearch">
+        </NButton>
+        <NButton text size="small" class="text-xs" @click="onSearch">
           {{ t('app.base.search') }}
-        </n-button>
+        </NButton>
       </div>
 
       <div class="hstack items-center justify-end gap-4">

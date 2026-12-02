@@ -32,10 +32,15 @@
     "nanoid": "catalog:"
   },
   "devDependencies": {
+    "@codemirror/autocomplete": "catalog:",
+    "@codemirror/commands": "catalog:",
+    "@codemirror/lang-javascript": "catalog:",
     "@codemirror/lang-json": "catalog:",
     "@codemirror/merge": "catalog:",
+    "@codemirror/search": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/theme-one-dark": "catalog:",
+    "@codemirror/view": "catalog:",
     "@tinymce/tinymce-vue": "catalog:",
     "@types/lodash-es": "catalog:",
     "@walnut/eslint-config": "workspace:*",
@@ -53,13 +58,19 @@
     "tinymce": "catalog:",
     "typescript": "catalog:",
     "vue": "catalog:",
+    "vue-codemirror": "catalog:",
     "vue-tsc": "catalog:"
   },
   "peerDependencies": {
+    "@codemirror/autocomplete": "catalog:",
+    "@codemirror/commands": "catalog:",
+    "@codemirror/lang-javascript": "catalog:",
     "@codemirror/lang-json": "catalog:",
     "@codemirror/merge": "catalog:",
+    "@codemirror/search": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/theme-one-dark": "catalog:",
+    "@codemirror/view": "catalog:",
     "@tinymce/tinymce-vue": "catalog:",
     "@zxcvbn-ts/core": "catalog:",
     "codemirror": "catalog:",
@@ -71,19 +82,35 @@
     "naive-ui": "catalog:",
     "signature_pad": "catalog:",
     "tinymce": "catalog:",
-    "vue": "catalog:"
+    "vue": "catalog:",
+    "vue-codemirror": "catalog:"
   },
   "peerDependenciesMeta": {
+    "@codemirror/autocomplete": {
+      "optional": true
+    },
+    "@codemirror/commands": {
+      "optional": true
+    },
+    "@codemirror/lang-javascript": {
+      "optional": true
+    },
     "@codemirror/lang-json": {
       "optional": true
     },
     "@codemirror/merge": {
       "optional": true
     },
+    "@codemirror/search": {
+      "optional": true
+    },
     "@codemirror/state": {
       "optional": true
     },
     "@codemirror/theme-one-dark": {
+      "optional": true
+    },
+    "@codemirror/view": {
       "optional": true
     },
     "@tinymce/tinymce-vue": {
@@ -114,6 +141,9 @@
       "optional": true
     },
     "tinymce": {
+      "optional": true
+    },
+    "vue-codemirror": {
       "optional": true
     }
   },

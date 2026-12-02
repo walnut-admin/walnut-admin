@@ -22,6 +22,7 @@
 
 | 组件             | 形态                                                                                  | 实际依赖                                                                                                                              |
 | ---------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| CodeMirror       | `vue-codemirror` 编辑器 + 撤销/重做/搜索工具条；文案 / 语言 / 主题走三个座位          | `vue-codemirror` / `codemirror` / `@codemirror/{commands,search,theme-one-dark,view,autocomplete,lang-javascript}`（optional peer）· `@walnut/contract` · `@walnut/ui` |
 | CodeMirrorMerge  | `@codemirror/merge` 双栏 JSON diff；暗色主题走 `useUiDarkMode()` 座位                 | `codemirror` / `@codemirror/{merge,lang-json,state,theme-one-dark}`（optional peer）                                                  |
 | Cropper          | `cropperjs` 2 的原生自定义元素裁剪器；文案走 `useUiT()` 座位                          | `cropperjs`（optional peer）· `@walnut/client` · `@walnut/ui` · `@walnut/ui-composite` · `@walnut/utils` · `@vueuse/core` · `nanoid` |
 | ECharts          | `echarts/core` 按需注册的图表容器；暗色 / 语言 / reducedMotion 走三个座位             | `echarts`（optional peer）· `@walnut/ui` · `lodash-es`                                                                                |
@@ -48,6 +49,12 @@ prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composi
 `/vendor/tinymce/tinymce.min.js`；第二个消费方把资产放在别处时用 `scriptSrc` 覆盖。
 `tinymce` 在 `peerDependencies` 里只为 `RawEditorOptions` 的类型（devDep 装同一版本），
 不是运行期 import。
+
+**CodeMirror 的语言词条契约**：默认加载器与迁移前一致 —— 仅中文（`zh_CN`）用
+`import.meta.glob('/vendor/codeMirror/langs/zh-CN.js')` 从**宿主 public** 取词条，其它语言
+回退空对象（CodeMirror 英文默认文案）。`import.meta.glob` 是 Vite 的构建期宏、路径相对宿主
+项目根，因此**宿主必须自备该语言文件**（admin 为 `apps/admin/public/vendor/codeMirror/langs/zh-CN.js`）；
+路径不同、没有这份资产或要接其它语言包时，用 `phrasesLoader` prop 覆盖（参数是当前语言码）。
 
 **Cropper 的消费者编译契约**：组件模板用的是 cropperjs 2 的**原生自定义元素**
 （`<cropper-canvas>` / `<cropper-image>` / `<cropper-selection>` …）。Vue 模板编译器必须把它们
@@ -146,6 +153,9 @@ codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*` 一
   语言改走 theme / locale 座位，硬编码的脚本地址改为 `scriptSrc` prop（默认值不变）。
   `Cropper` 随迁入，`cropperjs` 按 optional peer 登记、`nanoid` 进 `dependencies`；`@/locales`
   改走 `useUiT()` 座位，`n-space` 与 base / composite 子件改显式 import。
+  `CodeMirror` 随迁入，`vue-codemirror` / `codemirror` / 6 个 `@codemirror/*` 按 optional peer
+  登记；`$t` / locale / isDark 改走 `useUiT` / `useUiLocale` / `useUiDarkMode` 座位，public
+  语言文件加载改为 `phrasesLoader` prop（默认实现保持原 `/vendor/codeMirror` 路径）。
 
 ## 相关
 
