@@ -40,6 +40,6 @@
  * />
  */
 
-import { createAsyncComponent } from '@/utils/factory/asyncComponent'
+import { createOptimisticAsyncComponent } from '@walnut/hoc/optimisticAsyncComponent'
 
-export default createAsyncComponent(() => import('./index.vue'))
+export default createOptimisticAsyncComponent(() => import('./index.vue'))

@@ -1,0 +1,19 @@
+/* walnut-hoc-spin — 默认壳 / 错误面之外唯一的外部视觉依赖：自绘 SVG 圆环的旋转动画
+   （optimisticAsyncComponent.ts 直接导入本文件，不隐式依赖宿主或其它模块携带 css） */
+@keyframes walnut-hoc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* walnut-hoc-fade — 壳撤出（默认 <Transition name="walnut-hoc-fade">）。
+   时长由 factory 注入壳容器的 --walnut-hoc-fade-ms 控制（缺省 200ms）；只过渡 opacity。
+   淡出期间内容已就绪且可交互：指针不应被正在消失的壳挡住。 */
+.walnut-hoc-fade-leave-active {
+  transition: opacity var(--walnut-hoc-fade-ms, 200ms) ease;
+  pointer-events: none;
+}
+
+.walnut-hoc-fade-leave-to {
+  opacity: 0;
+}

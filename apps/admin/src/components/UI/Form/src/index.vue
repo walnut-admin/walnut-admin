@@ -11,7 +11,7 @@ import { useAppI18n } from '@/locales/index'
 
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 
-import { createAsyncComponent } from '@/utils/factory/asyncComponent'
+import { createOptimisticAsyncComponent } from '@walnut/hoc/optimisticAsyncComponent'
 import WFormItem from '../src/components/FormItem/index.vue'
 
 import WFormExtendDialog from './components/Extend/Dialog'
@@ -52,9 +52,13 @@ const emits = defineEmits<WForm.Emits<T>>()
 
 const userStorePreference = useAppStoreUserPreference()
 
-const WFormItemExtendDivider = createAsyncComponent(() => import('./components/Extend/Divider'))
-const WFormItemExtendQuery = createAsyncComponent(() => import('./components/Extend/Query'))
-const WFormExtendDesc = createAsyncComponent(() => import('./components/Extend/Desc'))
+const WFormItemExtendDivider = createOptimisticAsyncComponent(
+  () => import('./components/Extend/Divider'),
+)
+const WFormItemExtendQuery = createOptimisticAsyncComponent(
+  () => import('./components/Extend/Query'),
+)
+const WFormExtendDesc = createOptimisticAsyncComponent(() => import('./components/Extend/Desc'))
 
 const { t } = useAppI18n()
 

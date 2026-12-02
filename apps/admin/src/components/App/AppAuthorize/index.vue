@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { IAppAuthorizeProps } from './types'
+import { createOptimisticAsyncComponent } from '@walnut/hoc/optimisticAsyncComponent'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
-import { createAsyncComponent } from '@/utils/factory/asyncComponent'
 
 defineOptions({
   name: 'AppAuthorize',
@@ -13,8 +13,8 @@ withDefaults(defineProps<IAppAuthorizeProps>(), {
 
 const emits = defineEmits<{ success: [] }>()
 
-const AppAuthorizeIPTC = createAsyncComponent(() => import('./IPTC.vue'))
-const AppNotAuthorized = createAsyncComponent(() => import('../AppNotAuthorized'))
+const AppAuthorizeIPTC = createOptimisticAsyncComponent(() => import('./IPTC.vue'))
+const AppNotAuthorized = createOptimisticAsyncComponent(() => import('../AppNotAuthorized'))
 
 const userStorePermission = useAppStoreUserPermission()
 

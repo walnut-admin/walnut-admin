@@ -1,7 +1,8 @@
 # `@walnut/hoc`
 
-> Vue 3 高阶组件包：值转换（`WithValue`）与异步组件工厂（`createAsyncComponent`）。
-> **peer 只有 `vue`，不依赖任何组件库** —— 这是它与 `@walnut/ui`（M1，尚未建立）的核心分野。
+> Vue 3 高阶组件包：值转换（`WithValue`）与统一乐观壳异步组件
+> （`createOptimisticAsyncComponent`）。**peer 只有 `vue`，不依赖任何组件库** ——
+> 这是它与 `@walnut/ui`（M1，尚未建立）的核心分野。
 
 |               |                                                                                                                |
 | ------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -14,34 +15,76 @@
 
 无桶入口（与 `client` / `http` 同口径：纯子路径消费）。说明符**不带扩展名**：
 
-| 入口                         | 指向                    | 内容                                                      |
-| ---------------------------- | ----------------------- | --------------------------------------------------------- |
-| `@walnut/hoc/WithValue`      | `src/WithValue.tsx`     | `WithValue` HOC + `WithValueProps` / `WithValueProp` 类型 |
-| `@walnut/hoc/asyncComponent` | `src/asyncComponent.ts` | `createAsyncComponent` 异步组件工厂 + options 类型        |
+| 入口                                   | 指向                              | 内容                                                                     |
+| -------------------------------------- | --------------------------------- | ------------------------------------------------------------------------ |
+| `@walnut/hoc/WithValue`                | `src/WithValue.tsx`               | `WithValue` HOC + `WithValueProps` / `WithValueProp` 类型                |
+| `@walnut/hoc/optimisticAsyncComponent` | `src/optimisticAsyncComponent.ts` | `createOptimisticAsyncComponent` 工厂 + options / shell props / 组件类型 |
 
 `./WithValue` 写成字面量而不是靠通配：它是包里唯一的 `.tsx`，`./*` → `./src/*.ts`
 不含 `.tsx`，两条必须并存（`lint:exports` 会同时核对字面量目标存在与通配命中）。
 
+## `createOptimisticAsyncComponent`：一个函数两种模式
+
+```ts
+import { createOptimisticAsyncComponent } from '@walnut/hoc/optimisticAsyncComponent'
+
+// 即时模式：挂载即加载（旧 createAsyncComponent 的 24 处用法就是这一形态）
+const AppSearch = createOptimisticAsyncComponent(() => import('./index.vue'))
+
+// 延迟模式：首次 triggerProp 为真才 import，壳守到内容就绪
+const HeavyViewer = createOptimisticAsyncComponent(() => import('./HeavyViewer.vue'), {
+  triggerProp: 'visible',
+  probeSelector: '[data-ready]',
+  destroyAfter: 30_000,
+})
+
+// 预取：与真实 import 共用同一个 promise
+await AppSearch.preload()
+```
+
+| 模式                       | 何时 `import()`         | 加载期 UI                    | 撤壳条件                                                                   |
+| -------------------------- | ----------------------- | ---------------------------- | -------------------------------------------------------------------------- |
+| 即时（不传 `triggerProp`） | 挂载即加载              | 默认壳 / 自定义 `shell`      | loader resolve + `minVisibleMs` + 双 rAF + 淡出                            |
+| 延迟（传 `triggerProp`）   | 首次 trigger 为真才加载 | 壳**当拍**上屏（无延迟空窗） | `readyEvent` / `probeSelector` 命中 / `maxHoldMs` 硬上限 + 最短展示 + 淡出 |
+
+其它保证：
+
+- **热路径零壳闪烁**：模块级 `resolvedLoaderCache`（loader 源码串 → 已 resolve 组件）命中时
+  同步挂载真实组件，壳不进入渲染；`destroyAfter` 销毁后重开同样命中。
+- **`preload()`**：按 loader 源码串记忆化 promise，`pointerenter` / `focus` 预取与真实加载
+  共用同一 promise；失败不记账。
+- **壳持有期隔离**（延迟模式）：内容容器标 `inert` + `aria-hidden`，撤壳同拍摘除。
+- **错误面**：默认自绘红字「加载失败」（`var(--walnut-hoc-error-color, #e88080)` 可被宿主覆盖）；
+  默认只对 fetch 类错误重试 3 次，`timeoutMs` 默认 10000、传 0 关闭。
+- **测试隔离钩子**：`resetLoaderCaches()` 清空两个模块级缓存（生产零调用）。
+
 ## 约束
 
-- **不依赖任何组件库**：loading / error 是纯 Vue `h` 自绘（内联 SVG 圆环 + 内联样式居中盒），
-  旋转动画 `@keyframes hoc-spin` 在同包 `src/hoc.css`，由 `asyncComponent.ts` 直接导入 ——
-  不依赖宿主已注册的 naive-ui / Element Plus 组件，也不依赖 UnoCSS 扫描。宿主需要别的视觉时
-  传 `loadingComponent` / `errorComponent` 覆盖，不在包内做主题适配。
+- **不依赖任何组件库**：默认壳 / 错误面是纯 Vue `h` 自绘（内联 SVG 圆环 + 内联样式居中盒，
+  不用 UnoCSS —— 包不在消费方扫描范围内）。旋转动画 `@keyframes walnut-hoc-spin` 与撤壳过渡
+  `walnut-hoc-fade-leave-*` 在同包 `src/hoc.css`，由 `optimisticAsyncComponent.ts` 直接导入，
+  不隐式依赖宿主或其它模块携带 css。宿主需要别的视觉时传 `shell` / `errorComponent` 覆盖，
+  不在包内做主题适配。
 - **`@/` 别名禁入包**：tsconfig 自包含；包内只用相对导入。admin 侧也只能走上面的子路径，
   不得 import `@walnut/hoc/src/...` 深路径。
-- **时序默认值保持 admin 现状**：`delay: 300`、`timeout: 10000`、fetch 类错误最多重试 3 次。
-  不照抄参考仓的 50ms / 无超时 —— admin 的 24 处消费面在现状取值下已验证多年。
+- **时序保持 admin 现状**：`timeoutMs: 10000`、fetch 类错误最多重试 3 次；即时模式**不再有**
+  旧实现的 300ms 无反馈期（壳立即上屏，这是刻意的体验改进）。
+- **状态机必须有测试**：`src/optimisticAsyncComponent.test.ts` 用 jsdom + `@vue/test-utils`
+  覆盖即时 / 延迟 / 热路径 / 销毁 / 错误面；模块级缓存每例 `beforeEach` 复位。
+
+## 与 `@walnut/ui` 的依赖方向
+
+单向：**admin → ui → hoc**。M1 的 UI 包里 Select / Radio / Checkbox 会 import
+`@walnut/hoc/WithValue`，因此 UI 包建包时必须在 `dependencies` 声明 `"@walnut/hoc": "workspace:*"`；
+本包**不**依赖 `@walnut/ui`（HOC 与组件库无关是设计前提）。
 
 ## 迁移史
 
-2026-12-02 用户拍板：HOC 从 M1 的 UI 包拆出、单独成包并先行实施；本包第一批只收两个
-有真实消费者的模块：
+2026-12-02 用户拍板：HOC 从 M1 的 UI 包拆出、单独成包并先行实施。
 
 - `WithValue`：从 admin 的 `components/HOC/WithValue.tsx` **逐字迁入**，import 说明符零改写。
-- `createAsyncComponent`：从 admin 的 `utils/factory/asyncComponent.ts` 迁入，并做**自绘提纯**
-  （原实现把 naive-ui 的 `NSpin` / `NText` 焊进加载态）；API 是原 69 行实现的超集，零 options
-  调用行为不变（仅 loading / error 的视觉从 naive 组件换成自绘）。
-
-参考仓的 Deferred / Optimistic / DeferredOpener / loaderPreload 在 Walnut 目前零消费者，
-按抽包判据列为触发项、不预建（见 `apps/docs/src/zh-CN/content/plans/hoc-package-plan.md` §6）。
+- 旧 `createAsyncComponent`（admin 的 `utils/factory/asyncComponent.ts`）**退役并删除**：
+  它的加载态把 naive-ui `NSpin` / `NText` 焊进实现，且纯转圈在重组件上体验差。
+  admin 侧 24 处调用机械替换为 `createOptimisticAsyncComponent(...)`（零 options = 即时模式 +
+  默认壳），函数名与 import 来源统一改到本包。延迟 / 预取 / 骨架壳是本次新增的能力面，
+  组件级骨架屏按需渐进增强（见 `apps/docs/src/zh-CN/content/plans/hoc-package-plan.md` §6）。

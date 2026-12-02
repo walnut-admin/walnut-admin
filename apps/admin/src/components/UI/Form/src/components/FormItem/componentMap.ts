@@ -1,7 +1,7 @@
 import type { Component } from 'vue'
 import type { WForm } from '../../types'
+import { createOptimisticAsyncComponent } from '@walnut/hoc/optimisticAsyncComponent'
 import { NDynamicInput, NInputOtp, NSlider } from 'naive-ui'
-import { createAsyncComponent } from '@/utils/factory/asyncComponent'
 
 /**
  * 表单 schema 的组件注册表 —— **显式、逐条、模块说明符是字面量**。
@@ -117,7 +117,7 @@ const componentMap = new Map<string, Component>()
 /**
  * 把注册表灌进 `componentMap`。
  *
- * `createAsyncComponent` 要的是「能解析出 Component 的 loader」，而 `import()` 解出的是模块对象，
+ * `createOptimisticAsyncComponent` 要的是「能解析出 Component 的 loader」，而 `import()` 解出的是模块对象，
  * 所以这里统一取一次 `default`（包装与分组无关，因此只写一遍）。
  */
 function register(table: FormItemTable) {
@@ -125,7 +125,7 @@ function register(table: FormItemTable) {
     if (!load) continue
     componentMap.set(
       key,
-      createAsyncComponent(() => load().then((m) => m.default)),
+      createOptimisticAsyncComponent(() => load().then((m) => m.default)),
     )
   }
 }

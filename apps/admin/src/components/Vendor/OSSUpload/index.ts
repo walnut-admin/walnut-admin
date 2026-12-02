@@ -1,7 +1,7 @@
-import { createAsyncComponent } from '@/utils/factory/asyncComponent'
+import { createOptimisticAsyncComponent } from '@walnut/hoc/optimisticAsyncComponent'
 import { AliOSSClient } from './client'
 
-export default createAsyncComponent(async () => {
+export default createOptimisticAsyncComponent(async () => {
   await AliOSSClient.instance.getConfig()
   return import('./index.vue')
 })
