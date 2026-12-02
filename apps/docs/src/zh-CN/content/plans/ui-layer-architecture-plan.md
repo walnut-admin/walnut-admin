@@ -230,7 +230,7 @@ P0 曾是**过渡态**（composite 类组件仍在 `@walnut/ui` 里，包方向�
 ### 6.3 座位契约（实施后的真实形态）
 
 座位统一放在 base 包（最低层，上层都能 import），通过 `@walnut/ui/<seat>` 子路径可达；
-**宿主 provide 的是对象座位，不是裸函数**。四个座位：
+**宿主 provide 的是对象座位，不是裸函数**。六个座位：
 
 | 座位          | 模块 / 注入键                                         | 契约                                                                                                                       | 未 provide 时的 fallback                                                               |
 | ------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -238,6 +238,8 @@ P0 曾是**过渡态**（composite 类组件仍在 `@walnut/ui` 里，包方向�
 | permission    | `@walnut/ui/permission` 的 `UI_PERMISSION_SEAT`       | `UiPermissionSeat { hasPermission(code): boolean }`                                                                        | `useUiPermission()` 返回 `() => true`（全允许；真正的边界在服务端）                    |
 | message       | `@walnut/ui/message` 的 `UI_MESSAGE_SEAT`             | `UiMessageSeat { success? / error? / warning? / info?(msg) }`（四个方法均可选）                                            | `useUiMessage()` 返回空座位，调用方用可选链 `useUiMessage().info?.(msg)`，组件照常工作 |
 | accessibility | `@walnut/ui/accessibility` 的 `UI_ACCESSIBILITY_SEAT` | `UiAccessibilitySeat { reducedMotion?: MaybeRefOrGetter<boolean> }`；取值函数 `useUiReducedMotion(): ComputedRef<boolean>` | 回退到 `prefers-reduced-motion` 媒体查询（`@walnut/client` 的共享监听）                |
+| theme         | `@walnut/ui/theme` 的 `UI_THEME_SEAT`                 | `UiThemeSeat { isDark?: MaybeRefOrGetter<boolean> }`；取值函数 `useUiDarkMode(): ComputedRef<boolean>`                      | 恒为 `false`（亮色；暗色是宿主偏好，组件不替宿主猜）                                   |
+| locale        | `@walnut/ui/locale` 的 `UI_LOCALE_SEAT`               | `UiLocaleSeat { locale?: MaybeRefOrGetter<string> }`；取值函数 `useUiLocale(): ComputedRef<string>`                         | 恒为 `en_US`（admin / contract 的默认语言）                                            |
 
 实施后的 i18n 座位（`base/src/i18n.ts`）：
 
@@ -265,7 +267,8 @@ export function useUiT(): UiI18nSeat['t'] {
 未 provide 或 key 缺失时按 `fallback ?? key` 返回。
 
 宿主在 bootstrap 里 provide（admin 的实现见 `apps/admin/src/App/src/bootstrap.ts` 的
-`ui-i18n-seat` / `ui-permission-seat` / `ui-message-seat` / `ui-accessibility-seat` 四步）：
+`ui-i18n-seat` / `ui-permission-seat` / `ui-message-seat` / `ui-accessibility-seat` /
+`ui-theme-seat` / `ui-locale-seat` 六步）：
 
 ```ts
 app.provide(UI_I18N_SEAT, {

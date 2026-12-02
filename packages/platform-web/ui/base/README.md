@@ -92,6 +92,31 @@
   「将来第二个前端 app 可替换消息实现」的接缝；base 组件自己不消费它，admin 在
   `bootstrap.ts` 的 `ui-message-seat` 步骤把现有 `useAppMessage` 接进来。
 
+## 主题座位
+
+`src/theme.ts` 是 UI 层的暗色主题通道（`@walnut/ui/theme` 可达）：
+
+- `UI_THEME_SEAT`：宿主在 bootstrap 里 `app.provide` 的注入座位
+  （`UiThemeSeat { isDark?: MaybeRefOrGetter<boolean> }`，值 / ref / getter 均可）；
+- `useUiDarkMode(): ComputedRef<boolean>` 取不到时**恒为 `false`**（亮色）：组件照常渲染，
+  只是不跟进暗色 —— 暗色是宿主的展示偏好，组件不替宿主猜；
+- 消费者是 plugin 的 Vendor 封装（`ECharts` / `Tinymce` / `CodeMirror` / `Mindmap`）；
+  admin 在 `bootstrap.ts` 的 `ui-theme-seat` 步骤把 `useAppDark` 的 `isDark` 接进来
+  （传 getter，切换主题后组件立即响应）。
+
+## 语言座位
+
+`src/locale.ts` 是 UI 层的当前语言码通道（`@walnut/ui/locale` 可达）：
+
+- `UI_LOCALE_SEAT`：宿主在 bootstrap 里 `app.provide` 的注入座位
+  （`UiLocaleSeat { locale?: MaybeRefOrGetter<string> }`）；
+- `useUiLocale(): ComputedRef<string>` 取不到时恒为 **`en_US`**（与 admin / `@walnut/contract`
+  的默认语言一致）；
+- 值是**宿主原值**（本仓 `zh_CN` / `en_US`，与 contract 的 `Locale` 同口径），不做 BCP-47
+  归一化 —— 三方库按这个形态取语言包（ECharts 的 `split('_')`、Tinymce 的 `language`）；
+- admin 在 `bootstrap.ts` 的 `ui-locale-seat` 步骤把 app-locale store 的 `getLocale`
+  接进来（传 getter，切换语言后组件立即响应）。
+
 ## 纯净度约束
 
 - **组件库只有 naive-ui**：echarts / codemirror / tinymce / `@zxcvbn-ts` 一类重三方**一律不进**

@@ -2,14 +2,18 @@ import type { App } from 'vue'
 import { removeStorageItemsContaining } from '@walnut/client/persistent/shared'
 import { UI_ACCESSIBILITY_SEAT } from '@walnut/ui/accessibility'
 import { UI_I18N_SEAT } from '@walnut/ui/i18n'
+import { UI_LOCALE_SEAT } from '@walnut/ui/locale'
 import { UI_MESSAGE_SEAT } from '@walnut/ui/message'
 import { UI_PERMISSION_SEAT } from '@walnut/ui/permission'
+import { UI_THEME_SEAT } from '@walnut/ui/theme'
 import { AppConstPersistKey } from '@/const/persistent'
+import { isDark } from '@/hooks/app/useAppDark'
 import { useAppMessage } from '@/hooks/component/useMessage'
 import { AppI18n, installI18n } from '@/locales'
 import { loadLocaleMessages } from '@/locales/load'
 import { setupRouter } from '@/router'
 import { createRouterGuard } from '@/router/guard'
+import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { hydrateAppSecurityStorage } from '@/store/modules/app/app-security'
 import { hydrateUserAuthStorage } from '@/store/modules/user/user-auth'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
@@ -159,6 +163,31 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
         const preference = useAppStoreUserPreference()
         app.provide(UI_ACCESSIBILITY_SEAT, {
           reducedMotion: () => preference.getReducedMotion,
+        })
+      },
+    },
+    // UI 包的主题座位（`@walnut/ui/theme`）：plugin 的 Vendor 封装（ECharts / Tinymce /
+    // CodeMirror / Mindmap …）不再直接 import `@/hooks/app/useAppDark`，改从 `useUiDarkMode()`
+    // 取。`isDark` 是模块级共享单例（`createSharedComposable`），传进座位的是 getter ——
+    // 用户切换主题后组件立即重建，而不是停留在启动时的快照。
+    {
+      name: 'ui-theme-seat',
+      level: 'blocking',
+      run: () => {
+        app.provide(UI_THEME_SEAT, {
+          isDark: () => isDark.value,
+        })
+      },
+    },
+    // UI 包的语言座位（`@walnut/ui/locale`）：Vendor 封装不再读 `@/store/modules/app/app-locale`
+    // 或 `@/const/app`，改从 `useUiLocale()` 取当前语言码（`zh_CN` / `en_US` 原值，与 contract 同口径）。
+    {
+      name: 'ui-locale-seat',
+      level: 'blocking',
+      run: () => {
+        const locale = useAppStoreLocale()
+        app.provide(UI_LOCALE_SEAT, {
+          locale: () => locale.getLocale,
         })
       },
     },
