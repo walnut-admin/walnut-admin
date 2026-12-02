@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { WCropperInst } from '@/components/Vendor/Cropper'
+import type { WCropperInst } from '@walnut/ui-plugin/components/Cropper/index'
 import { imgUrlToBase64 } from '@walnut/client/browser/file/base64'
 import { ref, useTemplateRef, watchEffect } from 'vue'
 import { useAppI18n } from '@/locales/index'

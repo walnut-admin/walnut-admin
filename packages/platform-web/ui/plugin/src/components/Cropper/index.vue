@@ -5,6 +5,9 @@ import { useDebounceFn } from '@vueuse/core'
 import { base64ToBlob } from '@walnut/client/browser/file/base64'
 import { downloadByUrl } from '@walnut/client/browser/file/download'
 import { useBlob } from '@walnut/client/hooks/web/useBlob'
+import WIconButton from '@walnut/ui-composite/components/IconButton/index'
+import WAbsImage from '@walnut/ui/components/AbsImage/index'
+import { useUiT } from '@walnut/ui/i18n'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import {
   CropperCanvas,
@@ -16,9 +19,9 @@ import {
   CropperShade,
   CropperViewer,
 } from 'cropperjs'
+import { NSpace } from 'naive-ui'
 import { customAlphabet } from 'nanoid'
 import { nextTick, ref, shallowRef, useTemplateRef, watchEffect } from 'vue'
-import { useAppI18n } from '@/locales/index'
 
 defineOptions({
   name: 'WCompVendorCropper',
@@ -41,7 +44,8 @@ CropperViewer.$define()
 CropperGrid.$define()
 CropperCrosshair.$define()
 
-const { t } = useAppI18n()
+// 用户可见文案走 base 的 i18n 座位（`@walnut/ui/i18n`）：包内不再 import admin 的 locales
+const t = useUiT()
 
 const selectionId = ref(`cropper-${nanoid(8)}`)
 watchEffect(() => {
@@ -258,7 +262,7 @@ defineExpose({
       </div>
 
       <!-- button area -->
-      <n-space>
+      <NSpace>
         <WAbsImage ref="absImageRef" @change="onUploadChange">
           <WIconButton
             :icon-props="{ icon: 'ant-design:picture-outlined' }"
@@ -276,7 +280,7 @@ defineExpose({
           tooltip
           :tooltip-msg="item.helpMessage"
         />
-      </n-space>
+      </NSpace>
     </div>
   </div>
 </template>

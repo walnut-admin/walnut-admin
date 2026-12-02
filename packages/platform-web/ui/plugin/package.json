@@ -28,7 +28,8 @@
     "@walnut/ui-composite": "workspace:*",
     "@walnut/utils": "workspace:*",
     "easy-fns-ts": "catalog:",
-    "lodash-es": "catalog:"
+    "lodash-es": "catalog:",
+    "nanoid": "catalog:"
   },
   "devDependencies": {
     "@codemirror/lang-json": "catalog:",
@@ -41,6 +42,7 @@
     "@walnut/tsconfig": "workspace:*",
     "@zxcvbn-ts/core": "catalog:",
     "codemirror": "catalog:",
+    "cropperjs": "catalog:",
     "echarts": "catalog:",
     "html-to-image": "catalog:",
     "libphonenumber-js": "catalog:",
@@ -61,6 +63,7 @@
     "@tinymce/tinymce-vue": "catalog:",
     "@zxcvbn-ts/core": "catalog:",
     "codemirror": "catalog:",
+    "cropperjs": "catalog:",
     "echarts": "catalog:",
     "html-to-image": "catalog:",
     "libphonenumber-js": "catalog:",
@@ -90,6 +93,9 @@
       "optional": true
     },
     "codemirror": {
+      "optional": true
+    },
+    "cropperjs": {
       "optional": true
     },
     "echarts": {

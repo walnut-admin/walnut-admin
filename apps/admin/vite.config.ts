@@ -40,6 +40,7 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   ColorPicker: '@walnut/ui/components/ColorPicker/index',
   Copy: '@walnut/ui-composite/components/Copy/index',
   CountryCallingSelect: '@walnut/ui-composite/components/CountryCallingSelect/index',
+  Cropper: '@walnut/ui-plugin/components/Cropper/index',
   DatePicker: '@walnut/ui/components/DatePicker/index',
   DemoCard: '@walnut/ui-composite/components/DemoCard/index',
   Descriptions: '@walnut/ui-composite/components/Descriptions/index',

@@ -23,6 +23,7 @@
 | 组件             | 形态                                                                                  | 实际依赖                                                                                                                              |
 | ---------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | CodeMirrorMerge  | `@codemirror/merge` 双栏 JSON diff；暗色主题走 `useUiDarkMode()` 座位                 | `codemirror` / `@codemirror/{merge,lang-json,state,theme-one-dark}`（optional peer）                                                  |
+| Cropper          | `cropperjs` 2 的原生自定义元素裁剪器；文案走 `useUiT()` 座位                          | `cropperjs`（optional peer）· `@walnut/client` · `@walnut/ui` · `@walnut/ui-composite` · `@walnut/utils` · `@vueuse/core` · `nanoid` |
 | ECharts          | `echarts/core` 按需注册的图表容器；暗色 / 语言 / reducedMotion 走三个座位             | `echarts`（optional peer）· `@walnut/ui` · `lodash-es`                                                                                |
 | Mindmap          | `mind-elixir` 思维导图容器；暗色主题走 `useUiDarkMode()` 座位                         | `mind-elixir`（optional peer）· `@walnut/ui` · `easy-fns-ts`                                                                          |
 | Password         | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件                 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                       |
@@ -47,6 +48,13 @@ prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composi
 `/vendor/tinymce/tinymce.min.js`；第二个消费方把资产放在别处时用 `scriptSrc` 覆盖。
 `tinymce` 在 `peerDependencies` 里只为 `RawEditorOptions` 的类型（devDep 装同一版本），
 不是运行期 import。
+
+**Cropper 的消费者编译契约**：组件模板用的是 cropperjs 2 的**原生自定义元素**
+（`<cropper-canvas>` / `<cropper-image>` / `<cropper-selection>` …）。Vue 模板编译器必须把它们
+当自定义元素，否则会按组件解析、运行时静默不渲染。`isCustomElement` 属于**消费者**的构建配置，
+不能随包分发：admin 在 `apps/admin/vite.config.ts` 里加了 `tag.startsWith('cropper-')`，
+**第二个消费方必须复制这条规则**。组件文档只承诺元素名以 `cropper-` 开头。
+`nanoid` 是运行期依赖（组件内生成 id），因此进 `dependencies` 而不是 optional peer。
 
 ## optional peer 契约（本层最关键的形态）
 
@@ -136,6 +144,8 @@ codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*` 一
   theme / locale / accessibility 三个座位；`on-demand` 子路径保留，`lodash-es` 进 `dependencies`。
   `Tinymce` 随迁入，`@tinymce/tinymce-vue` 与 `tinymce`（类型）按 optional peer 登记；皮肤 /
   语言改走 theme / locale 座位，硬编码的脚本地址改为 `scriptSrc` prop（默认值不变）。
+  `Cropper` 随迁入，`cropperjs` 按 optional peer 登记、`nanoid` 进 `dependencies`；`@/locales`
+  改走 `useUiT()` 座位，`n-space` 与 base / composite 子件改显式 import。
 
 ## 相关
 
