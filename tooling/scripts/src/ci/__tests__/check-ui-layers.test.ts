@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import {
   collectFindings,
+  declaredDependencies,
   directionRuleOf,
   listScannedFiles,
   listSubpackages,
   manifestNaiveUiField,
   motionManifestFinding,
   motionRuleOf,
+  packageRootOf,
+  readPluginManifest,
   ruleOf,
   scanSource,
   subpackageOf,
@@ -249,16 +252,94 @@ describe('scanSource —— 跨层方向按文件所属子包判定', () => {
   it('subpackageOf 从仓库相对路径取子包目录名', () => {
     expect(subpackageOf('packages/platform-web/ui/composite/src/x.ts')).toBe('composite')
     expect(subpackageOf('packages/platform-web/ui/base/src/x.vue')).toBe('base')
+    expect(subpackageOf('packages/platform-web/ui/plugin/src/x.ts')).toBe('plugin')
     expect(subpackageOf('src/x.ts')).toBeNull()
   })
 })
 
+describe('plugin 声明面 —— 裸 import 必须在 manifest 落地', () => {
+  const manifest = {
+    dependencies: { '@walnut/contract': 'workspace:*', '@vueuse/core': 'catalog:' },
+    devDependencies: { 'naive-ui': 'catalog:' },
+    peerDependencies: { '@zxcvbn-ts/core': 'catalog:', vue: 'catalog:' },
+  }
+
+  it('packageRootOf：归一化 scoped / 普通包，跳过相对与虚拟说明符', () => {
+    expect(packageRootOf('@walnut/ui-composite/components/Radio/index')).toBe(
+      '@walnut/ui-composite',
+    )
+    expect(packageRootOf('libphonenumber-js/examples.mobile.json')).toBe('libphonenumber-js')
+    expect(packageRootOf('vue')).toBe('vue')
+    for (const specifier of [
+      './x',
+      '../y',
+      '@/store',
+      '#internal',
+      'node:fs',
+      'fs',
+      'virtual:icon',
+    ])
+      expect(packageRootOf(specifier), specifier).toBeNull()
+  })
+
+  it('declaredDependencies 取三个字段的并集', () => {
+    expect([...declaredDependencies(manifest)].sort()).toEqual([
+      '@vueuse/core',
+      '@walnut/contract',
+      '@zxcvbn-ts/core',
+      'naive-ui',
+      'vue',
+    ])
+  })
+
+  it('plugin 文件 import 未声明的包报 undeclared-dependency', () => {
+    const file = 'packages/platform-web/ui/plugin/src/components/Password/index.vue'
+    const text = [
+      '<script setup lang="ts">',
+      "import { LOGIN_MAX_LENGTH } from '@walnut/contract'",
+      "import { ZxcvbnFactory } from '@zxcvbn-ts/core'",
+      "import { computed } from 'vue'",
+      "import { uniq } from 'lodash-es'",
+      '</script>',
+    ].join('\n')
+    expect(scanSource(file, text, manifest)).toEqual([
+      {
+        file,
+        line: 5,
+        rule: 'undeclared-dependency',
+        snippet: "import { uniq } from 'lodash-es'",
+      },
+    ])
+  })
+
+  it('未声明检查只对 plugin 生效，且 @/ 与 vue-i18n 仍报更具体的规则', () => {
+    const compositeFile = 'packages/platform-web/ui/composite/src/components/Select/index.ts'
+    expect(scanSource(compositeFile, "import x from 'lodash-es'", manifest)).toEqual([])
+
+    const pluginFile = 'packages/platform-web/ui/plugin/src/components/Password/index.ts'
+    expect(
+      scanSource(pluginFile, "import store from '@/store'", manifest).map((f) => f.rule),
+    ).toEqual(['alias-import'])
+    expect(
+      scanSource(pluginFile, "import { useI18n } from 'vue-i18n'", manifest).map((f) => f.rule),
+    ).toEqual(['i18n-engine'])
+  })
+
+  it('真实 plugin manifest 能读出三类声明字段', () => {
+    const real = readPluginManifest(REPO_ROOT)
+    expect(real).not.toBeNull()
+    expect(declaredDependencies(real!).has('@zxcvbn-ts/core')).toBe(true)
+    expect(declaredDependencies(real!).has('signature_pad')).toBe(true)
+  })
+})
+
 describe('真实仓库：UI 目录组的扫描面', () => {
-  it('至少识别出 base / composite / motion 子包，且扫描面非空', () => {
+  it('至少识别出 base / composite / motion / plugin 子包，且扫描面非空', () => {
     const subpackages = listSubpackages(REPO_ROOT)
     expect(subpackages).toContain('base')
     expect(subpackages).toContain('composite')
     expect(subpackages).toContain('motion')
+    expect(subpackages).toContain('plugin')
     expect(listScannedFiles(REPO_ROOT, subpackages).length).toBeGreaterThan(0)
   })
 

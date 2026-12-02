@@ -17,6 +17,9 @@
  * 5. **跨层依赖方向**：包边界只能保证「没声明的依赖解析失败」，但 `composite` 里写
  *    `@walnut/ui-plugin`、`base` 里写 `@walnut/ui-composite` 在 workspace 里可能解析得到 ——
  *    方向错了不一定当场报错，却会让层级图反向。本脚本按组级 README §4 的矩阵逐条核对。
+ * 6. **plugin 的声明面**：源码里的裸 import 必须在 `dependencies` / `devDependencies` /
+ *    `peerDependencies` 之一出现。`hoist: false` 只能拦住「没装」，「装了但没登记」在本机
+ *    可能因为别的包先装过而侥幸解析，干净检出 / 换消费方时才炸。
  *
  * ## 扫描面
  *
@@ -34,6 +37,7 @@
  * - `$t(` 只认 `$t` 后紧跟 `(`（允许空白），`$tabs` / `$title` 之类不误报。
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 
@@ -55,6 +59,7 @@ export type UiLayerRule =
   | 'deep-ui-path'
   | 'layer-direction'
   | 'motion-naive-ui'
+  | 'undeclared-dependency'
 
 const RULE_LABEL: Record<UiLayerRule, string> = {
   'alias-import': '@/ 别名',
@@ -63,6 +68,7 @@ const RULE_LABEL: Record<UiLayerRule, string> = {
   'deep-ui-path': '@walnut/ui/src 深路径',
   'layer-direction': '跨层依赖方向',
   'motion-naive-ui': 'motion 层 import naive-ui',
+  'undeclared-dependency': 'plugin 层 import 未声明',
 }
 
 export interface UiLayerFinding {
@@ -262,6 +268,63 @@ export function motionManifestFinding(repoRoot: string): UiLayerFinding | null {
   return { file, line: 1, rule: 'motion-naive-ui', snippet: `${field} 里声明了 naive-ui` }
 }
 
+/** manifest 里可能声明运行期 / 类型期依赖的三个字段（optional peer 也必须落在其中之一） */
+const MANIFEST_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies'] as const
+
+export interface UiManifest {
+  dependencies?: Record<string, string>
+  devDependencies?: Record<string, string>
+  peerDependencies?: Record<string, string>
+}
+
+/**
+ * 裸说明符 → 包根名：`@scope/name/sub/path` → `@scope/name`，`name/sub` → `name`。
+ *
+ * 返回 `null` = 不归 manifest 管：相对路径、`@/` 别名（另有 alias-import 规则）、
+ * `#` 内部导入、`node:` / Node 内建、`virtual:` 虚拟模块。
+ */
+export function packageRootOf(specifier: string): string | null {
+  if (specifier.startsWith('.') || specifier.startsWith('@/') || specifier.startsWith('#'))
+    return null
+  if (specifier.startsWith('node:') || specifier.startsWith('virtual:')) return null
+
+  if (specifier.startsWith('@')) {
+    const [scope, name] = specifier.split('/')
+    return scope && name ? `${scope}/${name}` : null
+  }
+
+  const [name] = specifier.split('/')
+  if (!name || isBuiltin(name)) return null
+  return name
+}
+
+/** manifest 三个依赖字段的并集（声明面） */
+export function declaredDependencies(manifest: UiManifest): Set<string> {
+  const declared = new Set<string>()
+  for (const field of MANIFEST_FIELDS) {
+    for (const name of Object.keys(manifest[field] ?? {})) declared.add(name)
+  }
+  return declared
+}
+
+/**
+ * plugin 层的**声明面守卫**：源码里的每个裸 import 都必须能在 `dependencies` /
+ * `devDependencies` / `peerDependencies` 之一找到。
+ *
+ * 它防的是「源码 import 了但 manifest 没登记」——`hoist: false` 下这类代码在本机
+ * 可能因为别的包先装过而侥幸解析，CI 干净检出 / 换消费方时必炸。optional peer 也算声明
+ * （它本来就该同时在 peer 与 devDependency 里出现）。
+ */
+export function readPluginManifest(repoRoot: string): UiManifest | null {
+  const abs = path.join(repoRoot, `${GROUP_ROOT}plugin/package.json`)
+  if (!existsSync(abs)) return null
+  try {
+    return JSON.parse(readFileSync(abs, 'utf8')) as UiManifest
+  } catch {
+    return null
+  }
+}
+
 /** 说明符指向矩阵里的哪个节点（含子路径）；不是矩阵节点返回 `null` */
 export function dependencyNodeOf(specifier: string): UiDependencyNode | null {
   for (const node of [
@@ -306,10 +369,17 @@ function locate(text: string, index: number): { line: number; snippet: string } 
 }
 
 /** 扫一个文件（纯函数，供门禁与用例共用） */
-export function scanSource(file: string, text: string): UiLayerFinding[] {
+export function scanSource(
+  file: string,
+  text: string,
+  manifest: UiManifest | null = null,
+): UiLayerFinding[] {
   const findings: UiLayerFinding[] = []
   const isVue = file.endsWith('.vue')
   const subpackage = subpackageOf(file)
+  // plugin 的声明面只在「没有命中其它规则」时检查：`@/` / `vue-i18n` 已有更具体的报法
+  const pluginDeps =
+    subpackage === 'plugin' && manifest !== null ? declaredDependencies(manifest) : null
 
   // ① ② ④ ⑤：说明符 —— `.vue` 只扫 script 块，避免模板里的引号 / URL 干扰
   const importText = isVue ? scriptOnly(text) : text
@@ -325,9 +395,19 @@ export function scanSource(file: string, text: string): UiLayerFinding[] {
       ruleOf(specifier) ??
       motionRuleOf(subpackage, specifier) ??
       (subpackage === null ? null : directionRuleOf(subpackage, specifier))
-    if (rule === null) continue
-    const { line, snippet } = locate(text, match.index)
-    findings.push({ file, line, rule, snippet })
+    if (rule !== null) {
+      const { line, snippet } = locate(text, match.index)
+      findings.push({ file, line, rule, snippet })
+      continue
+    }
+
+    if (pluginDeps !== null) {
+      const root = packageRootOf(specifier)
+      if (root !== null && !pluginDeps.has(root)) {
+        const { line, snippet } = locate(text, match.index)
+        findings.push({ file, line, rule: 'undeclared-dependency', snippet })
+      }
+    }
   }
 
   // ③ 模板 $t( —— 只对 .vue 生效
@@ -349,7 +429,10 @@ export function collectFindings(
   repoRoot: string,
   files: string[] = listScannedFiles(repoRoot),
 ): UiLayerFinding[] {
-  return files.flatMap((file) => scanSource(file, readFileSync(path.join(repoRoot, file), 'utf8')))
+  const pluginManifest = readPluginManifest(repoRoot)
+  return files.flatMap((file) =>
+    scanSource(file, readFileSync(path.join(repoRoot, file), 'utf8'), pluginManifest),
+  )
 }
 
 export function main(): void {
@@ -372,7 +455,7 @@ export function main(): void {
   if (findings.length === 0) {
     line(
       'ok',
-      '子包内没有 @/ 别名、vue-i18n import、模板 $t(、@walnut/ui/src 深路径、跨层反向依赖或 motion 的 naive-ui',
+      '子包内没有 @/ 别名、vue-i18n import、模板 $t(、@walnut/ui/src 深路径、跨层反向依赖、motion 的 naive-ui 或 plugin 的未声明 import',
     )
     return
   }
@@ -395,6 +478,9 @@ export function main(): void {
   )
   err(
     'motion 层的 peer 只有 vue：源码与 package.json 都不许出现 naive-ui（否则动效件被 naive 的版本 / 主题绑死）。',
+  )
+  err(
+    'plugin 层的每个裸 import 都要在 dependencies / devDependencies / peerDependencies 之一声明（optional peer 也在这三处）。',
   )
   err('修法见组容器 README（packages/platform-web/ui/README.md）。')
   throw new ViolationError(`UI 子包有 ${findings.length} 处层内违规（明细见上）`)
