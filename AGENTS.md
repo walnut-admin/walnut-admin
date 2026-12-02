@@ -21,7 +21,7 @@ Node >= 24.15.0 ｜ pnpm >= 12.0.0 ｜ TypeScript TNB（6.0.3 外壳 + tsgo 7.0.
 ```
 # apps/{admin,server,docs} 的包名与技术栈见上面「技术栈与版本」表，这里不重复
 packages/platform-any/   contract · types · utils-core     ← 平台无关（CJS + ESM 双模构建 / 纯类型 / 纯工具 @walnut/utils）
-packages/platform-web/   client · http · hoc              ← 浏览器/Vue（源码直消费，不构建）
+packages/platform-web/   client · http · hoc · ui         ← 浏览器/Vue（源码直消费，不构建）
 packages/generated/      api-types                        ← 生成物（openapi-typescript 从 server 的 openapi.json 产出，零手写）
 tooling/                 ← 工具链（判据「给仓库自己用、不随业务发布」，见 pnpm-workspace.yaml）
                            tsconfig（纯 JSON 预设 base/ts/vue）· eslint-config · commitlint-config ·

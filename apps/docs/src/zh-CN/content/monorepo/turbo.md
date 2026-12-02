@@ -151,6 +151,7 @@ workspace 包一行」，不写死数字）：
 | `@walnut/client`            | `shared`, `platform-web`                                                                                          |
 | `@walnut/http`              | `shared`, `platform-web`                                                                                          |
 | `@walnut/hoc`               | `shared`, `platform-web`                                                                                          |
+| `@walnut/ui`                | `shared`, `platform-web`                                                                                          |
 | `@walnut/api-types`         | `shared`, `generated`                                                                                             |
 | `@walnut/tsconfig`          | `tooling`, `platform-any`                                                                                         |
 | `@walnut/eslint-config`     | `tooling`, `platform-any`                                                                                         |
