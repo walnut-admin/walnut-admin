@@ -2,12 +2,12 @@
 import type { EChartsType } from 'echarts/core'
 import type { ICompVendorEChartsProps } from './types'
 import { tryOnMounted, tryOnUnmounted, useEventListener } from '@vueuse/core'
+import { useUiReducedMotion } from '@walnut/ui/accessibility'
+import { useUiLocale } from '@walnut/ui/locale'
+import { useUiDarkMode } from '@walnut/ui/theme'
 import { genString } from 'easy-fns-ts'
 import { clone } from 'lodash-es'
 import { computed, onActivated, onDeactivated, ref, shallowRef, watch } from 'vue'
-import { isDark } from '@/hooks/app/useAppDark'
-import { useAppStoreLocale } from '@/store/modules/app/app-locale'
-import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import echarts from './on-demand'
 
 defineOptions({
@@ -26,16 +26,17 @@ const chartId = ref(`echarts-${genString(8)}`)
 // （各有一套私有 `_setting`）。混用只会得到一句看起来毫不相干的 TS2322。
 const chartInst = shallowRef<EChartsType>()
 
-const appStoreLocale = useAppStoreLocale()
-const userStorePreference = useAppStoreUserPreference()
+// 主题 / 语言 / 无障碍偏好都走宿主座位：包内不再 import admin 的 hook 与 store
+const isDark = useUiDarkMode()
+const locale = useUiLocale()
+const reducedMotion = useUiReducedMotion()
 
 const getSkinName = computed(() => (isDark.value ? 'dark' : undefined))
 
 const getLangName = computed(() => {
-  const [lang = ''] = appStoreLocale.getLocale.split('_')
+  const [lang = ''] = locale.value.split('_')
   return lang.toUpperCase()
 })
-
 useEventListener('resize', () => {
   chartInst.value?.resize()
 })
@@ -68,10 +69,10 @@ function onInit() {
     isDark.value
       ? Object.assign(options, {
           backgroundColor: 'transparent',
-          animation: !userStorePreference.getReducedMotion,
+          animation: !reducedMotion.value,
         })
       : Object.assign(options, {
-          animation: !userStorePreference.getReducedMotion,
+          animation: !reducedMotion.value,
         }),
   )
 }

@@ -46,6 +46,7 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   Drawer: '@walnut/ui-composite/components/Drawer/index',
   DynamicTags: '@walnut/ui/components/DynamicTags/index',
   Dropdown: '@walnut/ui-composite/components/Dropdown/index',
+  ECharts: '@walnut/ui-plugin/components/ECharts/index',
   EmailInput: '@walnut/ui-composite/components/EmailInput/index',
   FlipClock: '@walnut/ui-motion/components/FlipClock/index',
   Flipper: '@walnut/ui-motion/components/Flipper/index',

@@ -23,6 +23,7 @@
 | 组件             | 形态                                                                                  | 实际依赖                                                                                                                              |
 | ---------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | CodeMirrorMerge  | `@codemirror/merge` 双栏 JSON diff；暗色主题走 `useUiDarkMode()` 座位                 | `codemirror` / `@codemirror/{merge,lang-json,state,theme-one-dark}`（optional peer）                                                  |
+| ECharts          | `echarts/core` 按需注册的图表容器；暗色 / 语言 / reducedMotion 走三个座位             | `echarts`（optional peer）· `@walnut/ui` · `lodash-es`                                                                                |
 | Mindmap          | `mind-elixir` 思维导图容器；暗色主题走 `useUiDarkMode()` 座位                         | `mind-elixir`（optional peer）· `@walnut/ui` · `easy-fns-ts`                                                                          |
 | Password         | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件                 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                       |
 | PhoneNumberInput | `n-grid` + `n-input` 电话号码输入；国家码选择复用 composite 的 `CountryCallingSelect` | `libphonenumber-js`（optional peer）· `@walnut/ui` · `@walnut/ui-composite`                                                           |
@@ -32,6 +33,12 @@
 prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composite 的组件入口；默认国家码由
 宿主经 `defaultCountry` 注入（admin 的三个 auth / otp schema 传 geo store 的
 `getCountryCode`），包内不读宿主 store。
+
+`ECharts` 额外暴露 `./components/ECharts/on-demand` 子路径（同目录 `on-demand.ts`）：消费方需要
+`echarts.graphic` 一类按需注册后的实例时直接从该子路径取（admin 的 `useChartCard` 就这么用），
+它与组件内部共用同一份注册。该文件在 import 时有 `echarts.use([...])` 的副作用，因此本包的
+`sideEffects` 从 `false` 改成白名单 `["**/on-demand.ts"]` —— 否则支持 `sideEffects` 的打包器
+（webpack 等）会把这份注册树摇掉，图表静默不渲染。
 
 ## optional peer 契约（本层最关键的形态）
 
@@ -117,6 +124,8 @@ codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*` 一
   optional peer 三处登记；`isDark` 改走 `@walnut/ui/theme` 的 `useUiDarkMode()` 座位。
   `CodeMirrorMerge` 随迁入，`codemirror` / `@codemirror/{merge,lang-json,state,theme-one-dark}`
   按 optional peer 三处登记，暗色同样走主题座位。
+  `ECharts` 随迁入，`echarts` 按 optional peer 三处登记，暗色 / 语言 / reducedMotion 分别走
+  theme / locale / accessibility 三个座位；`on-demand` 子路径保留，`lodash-es` 进 `dependencies`。
 
 ## 相关
 

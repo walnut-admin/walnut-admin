@@ -5,7 +5,9 @@
   "description": "Walnut Admin 的 UI 插件层：以轻三方库为能力核心的封装，源码直消费，三方能力走 optional peer",
   "license": "MIT",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "**/on-demand.ts"
+  ],
   "exports": {
     "./*": "./src/*.ts"
   },
@@ -25,17 +27,20 @@
     "@walnut/ui": "workspace:*",
     "@walnut/ui-composite": "workspace:*",
     "@walnut/utils": "workspace:*",
-    "easy-fns-ts": "catalog:"
+    "easy-fns-ts": "catalog:",
+    "lodash-es": "catalog:"
   },
   "devDependencies": {
     "@codemirror/lang-json": "catalog:",
     "@codemirror/merge": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/theme-one-dark": "catalog:",
+    "@types/lodash-es": "catalog:",
     "@walnut/eslint-config": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "@zxcvbn-ts/core": "catalog:",
     "codemirror": "catalog:",
+    "echarts": "catalog:",
     "html-to-image": "catalog:",
     "libphonenumber-js": "catalog:",
     "mind-elixir": "catalog:",
@@ -53,6 +58,7 @@
     "@codemirror/theme-one-dark": "catalog:",
     "@zxcvbn-ts/core": "catalog:",
     "codemirror": "catalog:",
+    "echarts": "catalog:",
     "html-to-image": "catalog:",
     "libphonenumber-js": "catalog:",
     "mind-elixir": "catalog:",
@@ -77,6 +83,9 @@
       "optional": true
     },
     "codemirror": {
+      "optional": true
+    },
+    "echarts": {
       "optional": true
     },
     "html-to-image": {
