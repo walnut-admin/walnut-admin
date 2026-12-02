@@ -1,9 +1,8 @@
 <script lang="ts" setup>
 import type { Fn } from '@walnut/types/universal'
-import type { ICompUIButtonProps } from '../Button'
 import type { ICompUIButtonRetryProps } from './types'
-import { useAttrs } from 'vue'
 import { useCountdownStorage } from '@/hooks/component/useCountdown'
+import WButtonRetryPresentational from './presentational.vue'
 
 defineOptions({
   name: 'WCompUIButtonRetry',
@@ -12,15 +11,20 @@ defineOptions({
 const { retrySeconds = 60, retryKey } = defineProps<ICompUIButtonRetryProps>()
 const emits = defineEmits<{ click: [e: MouseEvent]; retryClick: [startCountDown: Fn] }>()
 
-const attrs = useAttrs() as ICompUIButtonProps
-
+/**
+ * 倒计时（持久化 Map + i18n 文案）留在 admin 的包装层：
+ * `presentational.vue` 只收 `countdownText`，P2 可直接平移进 composite 包。
+ */
 const { retryText, resume } = useCountdownStorage({
   persistKey: retryKey,
   persistSeconds: retrySeconds,
 })
 
-function onButtonClick(e: MouseEvent) {
+function onClick(e: MouseEvent) {
   emits('click', e)
+}
+
+function onRetryClick() {
   emits('retryClick', () => resume())
 }
 
@@ -30,12 +34,11 @@ defineExpose({
 </script>
 
 <template>
-  <WButton
-    :disabled="!!retryText"
-    :debounce="0"
-    :text-prop="retryText ?? attrs.textProp"
-    @click="onButtonClick"
+  <WButtonRetryPresentational
+    :countdown-text="retryText"
+    @click="onClick"
+    @retry-click="onRetryClick"
   >
     <slot />
-  </WButton>
+  </WButtonRetryPresentational>
 </template>
