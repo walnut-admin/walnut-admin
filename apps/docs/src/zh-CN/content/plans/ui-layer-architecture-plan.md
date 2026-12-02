@@ -3,8 +3,18 @@
 > **定位**：把 `@walnut/ui` 从「一个包装了 M1 迁入组件的包」升级为**按层组织、按层约束**的架构专项。M2 因此不再是「再迁一批纯展示件」——`$t` 报错只是第一道裂缝，真正要回答的是：哪些组件属于同一层、层与层靠什么隔离、i18n 归谁、Form/Table 的红线怎么在新结构里表达。
 > **读者**：仓库所有者（§9 待拍板）、执行 M2 的 agent（§8 是顺序，§5 是目标形态）。
 > **权威边界**：分层模型与准入判据以本篇为真源；包形态的既有约束（源码直消费 / peer 策略 / 纯净度硬约束）以 [ADR 0034](/content/adr/0034-ui-package-phased-rebuild) 为真源；M1 的迁移卡与三处同步机制见 [M1 计划](./ui-package-m1-plan.md)；批次骨架与 M2 的原始定义见 [主计划](./package-extraction-plan.md)。与代码冲突时以代码为准并回改本篇。
-> **状态**：**调研 · 待拍板（2026-12-02）**。2026-12-02 用户给出五层方向并要求「先好好调研、出 UI 的层级架构计划」；本稿是调研结果与方案，**未执行任何代码改动**。
+> **状态**：**已实施（2026-12-02）· P0-P5**。2026-12-02 用户给出五层方向并拍板四包方案；P0–P5 已全部落地（见下方「实施结果」），代码与文档以实施后口径为准。
 > **口径**：本篇所有文件数 / 行数 / 依赖命中 / `$t` 处数均为 **2026-12-02 实测**（遍历 `apps/admin/src/components` 下 `.vue` / `.ts` / `.tsx`，按组件目录聚合；依赖按命中文件数计，`$t(` 按出现次数计）。数字会随迁移变化，执行时以代码为准。
+
+## 实施结果（2026-12-02）
+
+P0–P5 已全部落地。本篇此后是**现行判据（§3–§6）+ 执行记录（§7 / §8）**的混合体：准入判据与依赖方向仍以本篇为真源，迁移路线只作历史。
+
+- **四包结构**：`packages/platform-web/ui/` 是目录组容器（无 `package.json`，不参与 turbo 包图），下挂 `base/`（`@walnut/ui`）、`composite/`（`@walnut/ui-composite`）、`motion/`（`@walnut/ui-motion`）、`plugin/`（`@walnut/ui-plugin`）四个源码直消费子包。组级规则真源在 `packages/platform-web/ui/README.md`，逐包事实在各子包 README。
+- **组件归属终态**：base = DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Input / ColorPicker / AbsImage / Icon / Message / Title / Arrow / Button；composite = Select / TreeSelect / Dropdown / Radio / Checkbox / ButtonConfirm / ButtonGroup / ButtonRetry / IconButton / Card / Copy / VerifyCode / CapsLockTooltip / EmailInput / Scrollbar / QRCode / JSON / TransitionSelect；motion = Transition / Flipper / FlipClock / TextScroll（+ 过渡名常量）；plugin = Password / SignPad。
+- **advanced / business 留 admin（不建包）**：Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect，以及 Dict / DictLabel / RoleSelect / AvatarUpload / AreaCascader / LocaleSelect 等业务组件；workspace 里没有 advanced / business 包。
+- **未迁项与阻断**：PhoneNumberInput 因内部 `CountryCallingSelect` 读宿主 store / locales（`ui-business` 面）留 admin；IconPicker 因 `virtual:icon/*`、`mockListApi` 与 admin `WModal` 依赖留 admin；重三方（echarts / codemirror / tinymce / cropperjs / ali-oss / mind-elixir）继续留 admin，触发条件是第二个前端消费方或明确发布需求。
+- **P5 收尾**：`ApiSelect` 的消息能力改为 `@walnut/ui/message` 的 inject 座位（不再直连 admin 的 `useAppMessage`），为第二个前端 app 留出替换点；Form / Table 的 headless 拆分保持长期触发项（第二个前端 app 或独立设计系统）。
 
 ## 0. 结论速览
 

@@ -75,15 +75,15 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 
 **中期（无触发条件，按序执行）**：
 
-| 批  | 内容                                                                                      | 前置                                             |
-| --- | ----------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| M1  | `@walnut/ui` 建包 + 批次 1（A 类透传 + C 类值转换）——**已实施（2026-12-02），待人工冒烟** | S5 清完 admin 的死面                             |
-| M2  | UI 包批次 2（B 类纯展示件）                                                               | M1 建包 + 三处同步机制稳定                       |
-| M3  | hooks 参数化迁 client：`useAppDark` / `openOAuthWindow` 拆分                              | M2（先让 UI 包的消费面固定）                     |
-| M4  | 包治理：contract dist barrel / `sideEffects: false` / 发布模拟                            | M1（新包建立后统一治理）                         |
-| M5  | server 六层边界看守核对（保留既有 ESLint 分层规则，只补待证实盲区）                       | —（可与 M1-M4 并行）                             |
-| M6  | turbo tag 分轴（kind / platform / layer）+ deny → allow                                   | 以 `apps/server/eslint.config.ts` 现有层名单为准 |
-| M7  | naive 强耦合 hook 的 adapter 评估（可选）                                                 | M1 / M2（UI 包消费面稳定）                       |
+| 批  | 内容                                                                                                              | 前置                                             |
+| --- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| M1  | `@walnut/ui` 建包 + 批次 1（A 类透传 + C 类值转换）——**已实施（2026-12-02），待人工冒烟**                         | S5 清完 admin 的死面                             |
+| M2  | UI 包批次 2（B 类纯展示件）——**已由 [UI 层级架构专项](./ui-layer-architecture-plan.md) 取代并实施（2026-12-02）** | M1 建包 + 三处同步机制稳定                       |
+| M3  | hooks 参数化迁 client：`useAppDark` / `openOAuthWindow` 拆分                                                      | M2（先让 UI 包的消费面固定）                     |
+| M4  | 包治理：contract dist barrel / `sideEffects: false` / 发布模拟                                                    | M1（新包建立后统一治理）                         |
+| M5  | server 六层边界看守核对（保留既有 ESLint 分层规则，只补待证实盲区）                                               | —（可与 M1-M4 并行）                             |
+| M6  | turbo tag 分轴（kind / platform / layer）+ deny → allow                                                           | 以 `apps/server/eslint.config.ts` 现有层名单为准 |
+| M7  | naive 强耦合 hook 的 adapter 评估（可选）                                                                         | M1 / M2（UI 包消费面稳定）                       |
 
 **长期（触发条件制）**：见 §5。触发条件未满足时**不排期、不预研到代码**。
 
@@ -225,6 +225,8 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 **验收**：`pnpm walnut boundaries` / `lint:turbo-cache` / `lint:exports` / `syncpack:lint` / `check` 绿；admin `types:check` + 生产预览手测清单全过；`lint:docs-refs` 的 `ALLOWED_MISSING_PACKAGES` **删掉 `@walnut/ui` 条目**（它当前的理由是「已删除」，建包后不删会让门禁恒真）。
 
 ### M2 UI 包批次 2（纯展示件）
+
+> **已由 [UI 层级架构专项](./ui-layer-architecture-plan.md) 取代并实施（2026-12-02）**：B 类纯展示件按四层模型分别迁入 base / composite / motion / plugin，本节只保留为历史口径；最终归属与未迁项见该专项的「实施结果」。
 
 迁 EmailInput / Password / Transition / QRCode / CapsLockTooltip / AbsImage 等纯展示组件。它们比 A 类多一层 props 契约，但仍无 store / router / i18n 依赖；迁入前逐个 grep 确认零 `@/` 业务 import（Transition 的 `@/const/transition` 是纯展示词汇，随组件上收；Password 补 `@zxcvbn-ts/core` + `@vueuse/core`、AbsImage 补 `@walnut/client` + `@vueuse/core`，依赖清单如实登记）。
 
