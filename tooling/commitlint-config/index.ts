@@ -13,6 +13,9 @@ const SCOPES = [
   // platform-web
   'client',
   'http',
+  // 高阶组件包（2026-12-02 从 UI 包拆出、先于它落地；ui 是它的后续兄弟包）
+  'hoc',
+  'ui',
   // generated（packages/generated/api-types：openapi 生成物，零手写）
   'api-types',
   // tooling
