@@ -2,14 +2,15 @@ import { useIntervalFn } from '@vueuse/core'
 import { useAppStorageSync } from '@walnut/client/persistent/storage/sync'
 import { useUiT } from '@walnut/ui/i18n'
 import { onBeforeMount, ref } from 'vue'
+import { WALNUT_UI_COUNTDOWN_STORAGE_KEY } from '../const/persistent'
 
 /**
  * 倒计时持久化 Map 的存储键。
  *
- * 与 admin 的 `AppConstPersistKey.COUNTDOWN`（`'COUNTDOWN_MAP'`）保持同一个值：admin 的
- * `@/hooks/component/useCountdown` 已改为 re-export 本 hook，两边读写同一份持久化数据。
+ * 真源是 `../const/persistent` 的 `WALNUT_UI_COUNTDOWN_STORAGE_KEY`（`'COUNTDOWN_MAP'`）：
+ * 宿主的 `AppConstPersistKey.COUNTDOWN` 也从那里 import，两边读写同一份持久化数据。
  */
-const COUNTDOWN_STORAGE_KEY = 'COUNTDOWN_MAP'
+const COUNTDOWN_STORAGE_KEY = WALNUT_UI_COUNTDOWN_STORAGE_KEY
 
 const buttonRetryMapPersistent = useAppStorageSync<Map<string, number>>(
   COUNTDOWN_STORAGE_KEY,
