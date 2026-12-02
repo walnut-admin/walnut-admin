@@ -155,9 +155,9 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 
 **条目**：
 
-1. `packages/platform-web/client/src/store/createWalnutStore.ts` —— 0 消费（admin 与 client 内部都无），连 `packages/platform-web/client/package.json` 的 `pinia` peer / devDependency 声明一并删；`vue` peer 保留（其余 hooks 仍用）。
-2. `packages/platform-web/client/src/hooks/vueuse/useDraggableElement.ts` —— 死导出，删文件。
-3. `packages/platform-web/client/src/timer/useExpireTimer.ts` —— 零**外部**消费，但被 `packages/platform-web/client/src/persistent/storage/{sync,async}.ts` 内部使用：把实现内联进两个调用点（行为逐字不变，`tryOnUnmounted` 等保留），再删独立文件，避免留一个「看起来是公共 API」的内部工具。
+1. **`createWalnutStore`**（store 工厂，已于 S4 删除）—— 0 消费（admin 与 client 内部都无），连 `packages/platform-web/client/package.json` 的 `pinia` peer / devDependency 声明一并删；`vue` peer 保留（其余 hooks 仍用）。
+2. **`useDraggableElement`**（client 的 vueuse hook，已于 S4 删除）—— 死导出，删文件。
+3. **`useExpireTimer`**（client 的 timer hook，已于 S4 删除）—— 零**外部**消费，但被 `packages/platform-web/client/src/persistent/storage/{sync,async}.ts` 内部使用：把实现内联进两个调用点（行为逐字不变，`tryOnUnmounted` 等保留），再删独立文件，避免留一个「看起来是公共 API」的内部工具。
 
 **验收**：client 包 `types:check` / `test` 绿；`grep` 三个符号全仓零命中（`node_modules` / dist 除外）；admin `types:check` 绿；顺手用 `pnpm walnut knip` 复核（它不是硬门禁，只作为反向抽包信号）。
 

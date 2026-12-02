@@ -141,11 +141,6 @@
 - **功能**：提供共享的网络状态监测功能。
 - **使用场景**：需根据网络状态执行不同逻辑（如断网时提示）时。
 
-### <WFrontLink path="/src/hooks/vueuse/useDraggableElement.ts">`useDraggableElement.ts`</WFrontLink>
-
-- **功能**：使指定元素可拖动，支持设置初始位置和拖动回调。
-- **使用场景**：需实现元素拖动（如拖动窗口、卡片）时。
-
 ### <WFrontLink path="/src/hooks/vueuse/usePageLeave.ts">`usePageLeave.ts`</WFrontLink>
 
 - **功能**：提供共享的页面离开状态监测功能。

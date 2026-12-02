@@ -33,8 +33,8 @@ Tailwind v3 兼容）· Pinia · Vue Router（web history）· Vue I18n
 - **`apps/admin/build/` 只剩 app 专属的构建脚本与常量**（codegen、路径）——
   Vite 插件表 / 开发代理 / env schema 已抽到 [`@walnut/vite-config`](../../tooling/vite-config/)；
   改它等于改构建，别在里面写业务逻辑。
-- store 工厂 `createWalnutStore()` 在 [`@walnut/client`](../../packages/platform-web/client/)，
-  但 **admin 侧 26 个 store 文件目前 0 处使用**（待办 A10）—— 新 store 请优先用它，别再复制模式。
+- store 一律手写 `defineStore` + inside / outside 访问器（现状模式）；`createWalnutStore()`
+  工厂已于 2026-12 退役（全仓 0 消费），新 store 别再找它。
 - 仓库级的组件与 store 约定见根 [`AGENTS.md`](../../AGENTS.md) 的「关键纪律」8 / 9。
 
 ## 三个容易踩的生成物
