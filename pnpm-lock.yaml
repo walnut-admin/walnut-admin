@@ -1992,6 +1992,9 @@ importers:
       '@walnut/client':
         specifier: workspace:*
         version: link:../../client
+      animate.css:
+        specifier: 'catalog:'
+        version: 4.1.1
       easy-fns-ts:
         specifier: 'catalog:'
         version: 2.1.1

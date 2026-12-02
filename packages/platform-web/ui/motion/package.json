@@ -19,6 +19,7 @@
   "dependencies": {
     "@vueuse/core": "catalog:",
     "@walnut/client": "workspace:*",
+    "animate.css": "catalog:",
     "easy-fns-ts": "catalog:",
     "lodash-es": "catalog:"
   },

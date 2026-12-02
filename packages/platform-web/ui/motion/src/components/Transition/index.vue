@@ -2,6 +2,7 @@
 import type { RendererElement } from 'vue'
 import type { ICompExtraTransitionProps } from './types'
 import { upperFirst } from 'lodash-es'
+import 'animate.css'
 
 defineOptions({
   name: 'WCompExtraTransition',
