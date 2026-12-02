@@ -6,16 +6,18 @@
   // 刻意**不声明** `backend`：它不是可部署单元，后端的是 `apps/server`。
   "tags": ["app", "e2e", "platform-node"],
   "tasks": {
-    // `lib/server-consts.test.ts` 会**源码解析** server 的常量真源（不 import 运行时）。
-    // 这些文件不在本包目录下，`$TURBO_DEFAULT$` 看不见 ⇒ 必须用 `$TURBO_ROOT$` 显式列出，
-    // 否则 server 改键名后本地 `turbo run test` 会回放旧缓存、parity 门禁假绿。
-    // 清单与 `lib/server-consts.test.ts` 顶部的 `SERVER_*_FILE` 常量逐条对齐（改那头同步这头）。
+    // `lib/server-consts.test.ts` 与 `lib/device-id-form.drift.test.ts` 会**源码解析** server
+    // 的常量真源（不 import 运行时）。这些文件不在本包目录下，`$TURBO_DEFAULT$` 看不见 ⇒
+    // 必须用 `$TURBO_ROOT$` 显式列出，否则 server 改键名 / 设备 id 形态后本地 `turbo run test`
+    // 会回放旧缓存、parity 门禁假绿。
+    // 清单与两个 test 文件顶部的 `SERVER_*_FILE` 常量逐条对齐（改那头同步这头）。
     "test": {
       "inputs": [
         "$TURBO_DEFAULT$",
         "!**/*.md",
         "lib/server-consts.ts",
         "$TURBO_ROOT$/apps/server/libs/const/src/app/cache.ts",
+        "$TURBO_ROOT$/apps/server/libs/const/src/app/device.ts",
         "$TURBO_ROOT$/apps/server/libs/cache/src/cache.service.ts",
         "$TURBO_ROOT$/apps/server/libs/security/src/sensitive/sensitive.service.ts",
         "$TURBO_ROOT$/apps/server/libs/security/src/risk/risk.config.service.ts",
