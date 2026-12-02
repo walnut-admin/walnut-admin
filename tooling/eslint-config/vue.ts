@@ -7,6 +7,7 @@ import { buildOxlintIgnores, oxlintRules } from './base.ts'
 import { commentPolicyConfig } from './comment-rules'
 import { sortOwnershipConfig } from './sort-ownership'
 import { turboEnvVarsConfig } from './turbo-env-vars'
+import { workspaceSpecifiersConfig } from './workspace-specifiers'
 
 /**
  * 浏览器 + Vue 预设：apps/admin、apps/docs、packages/platform-web/{client,http}。
@@ -40,6 +41,8 @@ export default function vueConfig(options: OptionsConfig = {}): WalnutEslintConf
     turboEnvVarsConfig(),
     // 注释里不许有 emoji（纯文字）—— 三个预设共用，理由见 comment-rules.ts 顶部
     commentPolicyConfig(),
+    // 跨 workspace 包的深路径说明符禁令（M4 §2.3）—— 三个预设共用，理由见 workspace-specifiers.ts 顶部
+    ...workspaceSpecifiersConfig(),
     // ── 双轨归属（oxlint 段）────────────────────────────────────────────────
     // oxlint 只 lint `.vue` 的 **script 块**（官方兼容矩阵明示）：模板规则（`vue/*` 的模板侧、
     // unocss 工具类顺序）继续由本预设负责，**没有**搬到 oxlint —— 下面这段只关「script 侧

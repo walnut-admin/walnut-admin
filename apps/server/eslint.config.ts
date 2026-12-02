@@ -3,6 +3,7 @@ import nestConfig, {
   DATA_SCOPE_DIRECT_REPOSITORY_MESSAGE,
   DATA_SCOPE_DIRECT_REPOSITORY_SELECTOR,
 } from '@walnut/eslint-config/nest'
+import { WORKSPACE_SPECIFIER_PATTERNS } from '@walnut/eslint-config/workspace-specifiers'
 
 // ── lib 分层门禁 ───────────────────────────────────────────────────────────────
 // 依赖方向（箭头指向被依赖方，只有上层 import 下层）：
@@ -53,6 +54,10 @@ const COMMON_IMPORT_PATTERNS = [
     group: ['**/apps/api/**', '**/apps/**'],
     message: '内部 lib 禁止相对路径逃逸进 apps/。走 @walnut-server/* 别名，或反转依赖。',
   },
+  // 跨 workspace 包的深路径说明符禁令（M4 §2.3）—— 与 nest 预设同一份真源。
+  // **必须 append 进本数组**：`layer()` / `libsBoundaryConfig` 的 no-restricted-imports
+  // 会整体覆盖预设那一段，漏掉这里 libs 就失去这道守卫（静默失守）。
+  ...WORKSPACE_SPECIFIER_PATTERNS,
 ]
 
 function banned(libs: readonly string[], layer: string) {

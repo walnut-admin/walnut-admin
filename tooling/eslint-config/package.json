@@ -8,7 +8,8 @@
   "exports": {
     "./base": "./base.ts",
     "./vue": "./vue.ts",
-    "./nest": "./nest.ts"
+    "./nest": "./nest.ts",
+    "./workspace-specifiers": "./workspace-specifiers.ts"
   },
   "scripts": {
     "lint": "eslint . --concurrency=4",

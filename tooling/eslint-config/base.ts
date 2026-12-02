@@ -14,6 +14,7 @@ import { commentPolicyConfig } from './comment-rules'
 import scriptRules from './script-rules'
 import { sortOwnershipConfig } from './sort-ownership'
 import { turboEnvVarsConfig } from './turbo-env-vars'
+import { workspaceSpecifiersConfig } from './workspace-specifiers'
 
 /**
  * 各包的 `lint` / `lint:fix` 脚本一律写**固定并发** `--concurrency=4`，不要改回
@@ -138,6 +139,10 @@ export default function baseConfig(options: OptionsConfig = {}): WalnutEslintCon
     turboEnvVarsConfig(),
     // 注释里不许有 emoji（纯文字）—— 三个预设共用，理由见 comment-rules.ts 顶部
     commentPolicyConfig(),
+    // 跨 workspace 包的深路径说明符禁令（M4 §2.3）—— 三个预设共用，理由见 workspace-specifiers.ts 顶部。
+    // 放在各包配置之后：调用方 append 的配置里若也设了 no-restricted-imports，会以后者为准
+    // （flat config 同 rules key 后份覆盖前份），那种包要自己把 patterns 带全。
+    ...workspaceSpecifiersConfig(),
     // 脚本入口的两条形态约定（P1-19）：文件头必须有注释、退出码只能是 0/1/2/3（四态）。
     // 只作用于 `bin/*.ts` —— 那才是「脚本入口」；规则自身的取舍见 script-rules.ts 顶部。
     {

@@ -14,6 +14,7 @@ import { commentPolicyConfig } from './comment-rules'
 import localRules from './nest-local-rules'
 import { sortOwnershipConfig } from './sort-ownership'
 import { turboEnvVarsConfig } from './turbo-env-vars'
+import { WORKSPACE_SPECIFIER_PATTERNS } from './workspace-specifiers'
 
 /**
  * `walnut/data-scope/direct-repository` 的 selector 与提示语。
@@ -85,6 +86,11 @@ export default function nestConfig(options: OptionsConfig = {}): WalnutEslintCon
                 message:
                   '@walnut/http is the frontend HTTP client (browser interceptors, cache, retry). Server should use @nestjs/axios or raw axios.',
               },
+              // 跨 workspace 包的深路径说明符禁令（M4 §2.3）。**必须 spread 进本数组**，
+              // 不能另加一段 config —— flat config 同 rules key 后份整体覆盖前份，会静默丢掉
+              // 上面两条 @walnut/client / @walnut/http 禁令。libs 的层配置在
+              // apps/server/eslint.config.ts 里同样覆盖本规则，那份 COMMON_IMPORT_PATTERNS 也带同一份。
+              ...WORKSPACE_SPECIFIER_PATTERNS,
             ],
           },
         ],
