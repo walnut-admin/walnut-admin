@@ -23,14 +23,14 @@
 
 ## 2. 六层模型
 
-| 层 id          | 定义                                             | 落地形态         | 典型组件                                                                                         |
-| -------------- | ------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------ |
-| `ui-base`      | naive 透传 + 零依赖的静态展示原语                | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title                     |
-| `ui-composite` | 组合 base 或 naive，产出新的字段 / 展示契约      | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode / CountryCallingSelect |
-| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示         | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                                    |
-| `ui-plugin`    | 以轻三方库为能力核心的封装                       | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）                                                     |
-| `ui-advanced`  | 复杂表单 / 表格 / 树 / 弹层编排                  | **admin 目录层** | Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect                           |
-| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件 | **admin 目录层** | Dict / DictLabel / RoleSelect / AvatarUpload / LocaleSelect                                      |
+| 层 id          | 定义                                             | 落地形态         | 典型组件                                                                                                        |
+| -------------- | ------------------------------------------------ | ---------------- | --------------------------------------------------------------------------------------------------------------- |
+| `ui-base`      | naive 透传 + 零依赖的静态展示原语                | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title                                    |
+| `ui-composite` | 组合 base 或 naive，产出新的字段 / 展示契约      | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode / CountryCallingSelect / AreaCascader |
+| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示         | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                                                   |
+| `ui-plugin`    | 以轻三方库为能力核心的封装                       | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）                                                                    |
+| `ui-advanced`  | 复杂表单 / 表格 / 树 / 弹层编排                  | **admin 目录层** | Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect                                          |
+| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件 | **admin 目录层** | Dict / DictLabel / RoleSelect / AvatarUpload / LocaleSelect                                                     |
 
 `App/`、`Global/`、`Global/AI` 是**宿主应用面**，不属于这六层；不要为了「归层」把它们塞进 `ui-business`。
 

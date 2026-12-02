@@ -89,7 +89,7 @@ const BUILT_IN_EXTRA = {
 
 /** 业务表单项（`Business:<key>`）—— 位于 `apps/admin/src/components/Business/` */
 const BUILT_IN_BUSINESS = {
-  AreaCascader: () => import('@/components/Business/AreaCascader'),
+  AreaCascader: () => import('@walnut/ui-composite/components/AreaCascader/index'),
   Dict: () => import('@/components/Business/Dict'),
 } satisfies FormItemTable
 

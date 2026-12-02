@@ -40,6 +40,7 @@
 | Descriptions         | 描述列表：tag / link / json / dict 四类渲染 + 复制按钮；字典候选走 `dictOptions` prop | naive-ui · `@walnut/client` · `@walnut/ui` · `@walnut/ui-motion` · lodash-es                                               |
 | Copy                 | 剪贴板按钮（文字 / 图标两种形态），带错误边界                                         | naive-ui · `@walnut/utils` · `@vueuse/core`                                                                                |
 | CountryCallingSelect | 国家码下拉：国旗 / 首选分组 / 白黑名单；默认国家码由 `defaultCountry` prop 注入       | naive-ui · `@walnut/client` · `@walnut/ui`                                                                                 |
+| AreaCascader         | 区域级联：`loadRoot` / `loadChildren` / `loadFeedback` 三个 loader props 由调用方注入 | naive-ui                                                                                                                   |
 | VerifyCode           | `n-input-otp` + ButtonRetry + 持久化倒计时                                            | naive-ui · `@walnut/utils` · `@vueuse/core`                                                                                |
 | CapsLockTooltip      | CapsLock 状态提示；文案由 `tooltipText` prop 传入                                     | naive-ui · `@vueuse/core`                                                                                                  |
 | EmailInput           | 邮箱后缀自动补全；占位文案由 `placeholderText` prop 传入                              | naive-ui · `@walnut/client`                                                                                                |
@@ -128,9 +129,11 @@ base 包 `@walnut/ui/i18n` 的 `useUiT()` 座位（`t(key, params?, fallback?)`�
   薄壳）、Modal / Drawer / Descriptions（Descriptions 的字典候选改 `dictOptions` prop，外链
   打开内联；Drawer 删除无人使用的 `showInContent`）。composite 由此获得首个非空 `<style>`
   （Modal 的 `.modal-fullscreen`），`sideEffects` 从 `false` 改为白名单。
-- 2026-12-03 B3：从 admin 迁入 CountryCallingSelect。geo store 读取改为 `defaultCountry`
-  prop（在线时宿主注入；离线仍按 `navigator.language` 推断），`$t` 改 `useUiT()` 带 fallback；
-  国旗样式 `icon.css` 随组件进入本包（`sideEffects` 白名单已覆盖 `**/*.css`）。
+- 2026-12-03 B3：从 admin 迁入 CountryCallingSelect 与 AreaCascader。CountryCallingSelect 的
+  geo store 读取改为 `defaultCountry` prop（在线时宿主注入；离线仍按 `navigator.language`
+  推断），`$t` 改 `useUiT()` 带 fallback；国旗样式 `icon.css` 随组件进入本包（`sideEffects`
+  白名单已覆盖 `**/*.css`）。AreaCascader 把 3 个 area API 改为 `loadRoot` / `loadChildren` /
+  `loadFeedback` loader props，admin 侧无生产消费、不留薄壳（demo 与 baseForm 直接绑定 API）。
 
 ## 相关
 

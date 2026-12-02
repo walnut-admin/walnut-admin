@@ -27,6 +27,7 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   ApiSelect: '@walnut/ui-composite/components/ApiSelect/index',
   AppFullScreen: '@walnut/ui-composite/components/AppFullScreen/index',
   AppNotAuthorized: '@walnut/ui-composite/components/AppNotAuthorized/index',
+  AreaCascader: '@walnut/ui-composite/components/AreaCascader/index',
   Arrow: '@walnut/ui/components/Arrow/index',
   Button: '@walnut/ui/components/Button/index',
   ButtonConfirm: '@walnut/ui-composite/components/ButtonConfirm/index',

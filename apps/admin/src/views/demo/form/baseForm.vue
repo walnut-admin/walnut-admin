@@ -4,6 +4,7 @@ import type { Recordable } from 'easy-fns-ts'
 import type { WForm } from '@/components/UI/Form'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { useTemplateRef } from 'vue'
+import { getAreaChildrenByPcodeAPI, getAreaFeedbackByCodeAPI } from '@/api/shared/area'
 import { useAppMessage } from '@/hooks/component/useMessage'
 import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 import { getTreeData, options } from '../data'
@@ -59,6 +60,13 @@ const formRef = useTemplateRef<WForm.Inst.WFormInst<typeof formData.value>>('for
 
 const msg = useAppMessage()
 const appStoreGeoIP = useAppStoreGeoIP()
+
+// 包内 AreaCascader 只收 loader props；API 绑定留在 admin 宿主侧
+const areaLoaders = {
+  loadRoot: () => getAreaChildrenByPcodeAPI('0'),
+  loadChildren: (code: string) => getAreaChildrenByPcodeAPI(code),
+  loadFeedback: (codes: string[]) => getAreaFeedbackByCodeAPI(codes),
+}
 
 const schemas: WForm.Schema.Item<typeof formData.value>[] = [
   {
@@ -441,6 +449,7 @@ const schemas: WForm.Schema.Item<typeof formData.value>[] = [
       showPath: false,
       multiple: true,
       depth: 2,
+      ...areaLoaders,
     },
   },
   {

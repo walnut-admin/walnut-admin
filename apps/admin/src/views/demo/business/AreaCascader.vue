@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { getAreaChildrenByPcodeAPI, getAreaFeedbackByCodeAPI } from '@/api/shared/area'
 import { useAppStoreSettingDev } from '@/store/modules/setting/setting-dev'
 
 defineOptions({
@@ -8,6 +9,13 @@ defineOptions({
 })
 
 const appStoreSettingDev = useAppStoreSettingDev()
+
+// 包内 AreaCascader 只收 loader props；这里的 API 绑定是 admin 宿主侧的事
+const loaders = {
+  loadRoot: () => getAreaChildrenByPcodeAPI('0'),
+  loadChildren: (code: string) => getAreaChildrenByPcodeAPI(code),
+  loadFeedback: (codes: string[]) => getAreaFeedbackByCodeAPI(codes),
+}
 
 const values = ref({
   areaValue1: null,
@@ -44,60 +52,60 @@ const values = ref({
     <WTitle prefix="bar" class="mb-2"> Base single cascader </WTitle>
 
     <n-space vertical>
-      <WAreaCascader v-model:value="values.areaValue1" :depth="0" />
+      <WAreaCascader v-model:value="values.areaValue1" :depth="0" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue2" :depth="1" />
+      <WAreaCascader v-model:value="values.areaValue2" :depth="1" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue3" :depth="2" />
+      <WAreaCascader v-model:value="values.areaValue3" :depth="2" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue4" :depth="3" />
+      <WAreaCascader v-model:value="values.areaValue4" :depth="3" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue5" :depth="4" />
+      <WAreaCascader v-model:value="values.areaValue5" :depth="4" v-bind="loaders" />
     </n-space>
 
     <n-divider />
     <WTitle prefix="bar" class="mb-2"> Base Single feedback </WTitle>
 
     <n-space vertical>
-      <WAreaCascader v-model:value="values.areaValue6" :depth="0" />
+      <WAreaCascader v-model:value="values.areaValue6" :depth="0" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue7" :depth="1" />
+      <WAreaCascader v-model:value="values.areaValue7" :depth="1" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue8" :depth="2" />
+      <WAreaCascader v-model:value="values.areaValue8" :depth="2" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue9" :depth="3" />
+      <WAreaCascader v-model:value="values.areaValue9" :depth="3" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue10" :depth="4" />
+      <WAreaCascader v-model:value="values.areaValue10" :depth="4" v-bind="loaders" />
     </n-space>
 
     <n-divider />
     <WTitle prefix="bar" class="mb-2"> Base multiple cascader </WTitle>
 
     <n-space vertical>
-      <WAreaCascader v-model:value="values.areaValue11" multiple :depth="0" />
+      <WAreaCascader v-model:value="values.areaValue11" multiple :depth="0" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue12" multiple :depth="1" />
+      <WAreaCascader v-model:value="values.areaValue12" multiple :depth="1" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue13" multiple :depth="2" />
+      <WAreaCascader v-model:value="values.areaValue13" multiple :depth="2" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue14" multiple :depth="3" />
+      <WAreaCascader v-model:value="values.areaValue14" multiple :depth="3" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue15" multiple :depth="4" />
+      <WAreaCascader v-model:value="values.areaValue15" multiple :depth="4" v-bind="loaders" />
     </n-space>
 
     <n-divider />
     <WTitle prefix="bar" class="mb-2"> Base multiple feedback </WTitle>
 
     <n-space vertical>
-      <WAreaCascader v-model:value="values.areaValue16" multiple :depth="0" />
+      <WAreaCascader v-model:value="values.areaValue16" multiple :depth="0" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue17" multiple :depth="1" />
+      <WAreaCascader v-model:value="values.areaValue17" multiple :depth="1" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue18" multiple :depth="2" />
+      <WAreaCascader v-model:value="values.areaValue18" multiple :depth="2" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue19" multiple :depth="3" />
+      <WAreaCascader v-model:value="values.areaValue19" multiple :depth="3" v-bind="loaders" />
 
-      <WAreaCascader v-model:value="values.areaValue20" multiple :depth="4" />
+      <WAreaCascader v-model:value="values.areaValue20" multiple :depth="4" v-bind="loaders" />
     </n-space>
   </WDemoCard>
 </template>

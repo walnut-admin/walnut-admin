@@ -1,10 +1,8 @@
 <script lang="ts" setup>
-import type { SharedArea } from '@walnut/api-types'
-import type { TreeNodeItem } from 'easy-fns-ts'
 import type { CascaderOption } from 'naive-ui'
-import type { ICompBusinessAreaCascaderProps } from './types'
+import type { ICompUIAreaCascaderProps } from './types'
+import { NCascader } from 'naive-ui'
 import { onBeforeMount, ref } from 'vue'
-import { getAreaChildrenByPcodeAPI, getAreaFeedbackByCodeAPI } from '@/api/shared/area'
 
 defineOptions({
   name: 'WCompBusinessAreaCascader',
@@ -14,14 +12,17 @@ const {
   depth = 4,
   showPath = true,
   multiple = false,
-} = defineProps<ICompBusinessAreaCascaderProps>()
+  loadRoot,
+  loadChildren,
+  loadFeedback,
+} = defineProps<ICompUIAreaCascaderProps>()
 
 const value = defineModel<string | string[] | null>('value', { required: true })
 
-const options = ref<TreeNodeItem<SharedArea>[]>([])
+const options = ref<CascaderOption[]>([])
 
 async function onLoad(option: CascaderOption) {
-  const res = await getAreaChildrenByPcodeAPI(option.code as string)
+  const res = await loadChildren(option.code as string)
   option.children = res.map((i) => ({
     ...i,
     depth: (option.depth as number) + 1,
@@ -30,8 +31,8 @@ async function onLoad(option: CascaderOption) {
 }
 
 async function onInit() {
-  // 顶层树：pcode 在 server 侧必填，'0' 是 area.service 的缺省根
-  const res = await getAreaChildrenByPcodeAPI('0')
+  // 顶层树的根标识（admin 的 area service 缺省根为 '0'）由宿主在 loadRoot 里绑定
+  const res = await loadRoot()
   options.value = res.map((i) => ({
     ...i,
     isLeaf: depth === 0,
@@ -42,19 +43,9 @@ async function onInit() {
 async function onFeedback() {
   if (!value.value || value.value.length === 0) return
 
-  // single feedback
-  if (!multiple && typeof value.value === 'string') {
-    const feedback = await getAreaFeedbackByCodeAPI([value.value])
-
-    options.value = feedback
-  }
-
-  // multiple feedback
-  if (multiple && Array.isArray(value.value)) {
-    const feedbacks = await getAreaFeedbackByCodeAPI(value.value)
-
-    options.value = feedbacks
-  }
+  // 单选 / 多选共用同一入口：单选包成单元素数组，服务端按 ',' 切分
+  const codes = Array.isArray(value.value) ? value.value : [value.value]
+  options.value = await loadFeedback(codes)
 }
 
 onBeforeMount(async () => {
@@ -64,7 +55,7 @@ onBeforeMount(async () => {
 </script>
 
 <template>
-  <n-cascader
+  <NCascader
     v-model:value="value"
     :options="options"
     :show-path="showPath"

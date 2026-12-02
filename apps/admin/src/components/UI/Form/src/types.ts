@@ -33,6 +33,8 @@ import type { ComputedRef, CSSProperties, Ref, VNode } from 'vue'
 
 import type { ICompUIButtonRetryProps } from '@walnut/ui-composite/components/ButtonRetry/index'
 
+// business
+import type { ICompUIAreaCascaderProps } from '@walnut/ui-composite/components/AreaCascader/index'
 import type {
   ICompUIDescriptionProps,
   ICompUIDescriptionsItem,
@@ -45,8 +47,6 @@ import type { ICompUITreeProps } from '../../Tree'
 // extend
 import type { ICompUIFormItemExtendDividerProps } from './components/Extend/Divider'
 import type { ICompUIFormItemExtendQueryProps } from './components/Extend/Query'
-// business
-import type { ICompBusinessAreaCascaderProps } from '@/components/Business/AreaCascader'
 
 // extra
 import type { ICompExtraEmailInputProps } from '@walnut/ui-composite/components/EmailInput/index'
@@ -356,7 +356,7 @@ export declare namespace WForm {
       'Raw:InputOtp': InputOtpProps
 
       // business
-      'Business:AreaCascader': ICompBusinessAreaCascaderProps
+      'Business:AreaCascader': ICompUIAreaCascaderProps
       'Business:Dict': ICompBusinessDictProps
 
       // extend
