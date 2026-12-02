@@ -1,8 +1,13 @@
 <script lang="ts" setup>
 import type { ICompUIModalProps } from './types'
+import WTitle from '@walnut/ui/components/Title/index'
+import { useUiT } from '@walnut/ui/i18n'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { toggleClass } from 'easy-fns-ts'
+import { NButton, NModal, NSpace, NSpin } from 'naive-ui'
 import { nextTick, ref, useAttrs, useTemplateRef } from 'vue'
+import WAppFullScreen from '../AppFullScreen/index.vue'
+import WScrollbar from '../Scrollbar/index.vue'
 
 defineOptions({
   name: 'WCompUIModal',
@@ -19,6 +24,8 @@ const props = withDefaults(defineProps<ICompUIModalProps>(), {
 const emits = defineEmits<{ yes: []; no: []; fullscreen: [boolean] }>()
 
 const attrs = useAttrs()
+
+const t = useUiT()
 
 const show = defineModel<boolean>('show', { required: true, default: false })
 
@@ -65,7 +72,7 @@ const onUpdateShow = withErrorBoundary('onUpdateShow', async (v: boolean) => {
 </script>
 
 <template>
-  <n-modal
+  <NModal
     ref="modalRef"
     preset="card"
     :show="show"
@@ -98,31 +105,31 @@ const onUpdateShow = withErrorBoundary('onUpdateShow', async (v: boolean) => {
 
     <template #default>
       <WScrollbar :height="isFullscreen ? 'calc(100vh - 180px)' : height">
-        <n-spin :show="loading">
+        <NSpin :show="loading">
           <slot v-if="slotRenderFlag" />
-        </n-spin>
+        </NSpin>
       </WScrollbar>
     </template>
 
     <template #action>
-      <n-space v-if="defaultButton" size="small" class="float-right">
-        <n-button
+      <NSpace v-if="defaultButton" size="small" class="float-right">
+        <NButton
           v-if="attrs.closable"
           size="small"
           :disabled="loading"
           @click="onUpdateShow(false)"
         >
-          {{ $t('app.base.no') }}
-        </n-button>
+          {{ t('app.base.no', undefined, 'No') }}
+        </NButton>
 
-        <n-button size="small" type="primary" :disabled="loading" :loading="loading" @click="onYes">
-          {{ $t('app.base.yes') }}
-        </n-button>
-      </n-space>
+        <NButton size="small" type="primary" :disabled="loading" :loading="loading" @click="onYes">
+          {{ t('app.base.yes', undefined, 'Yes') }}
+        </NButton>
+      </NSpace>
 
       <slot name="action" />
     </template>
-  </n-modal>
+  </NModal>
 </template>
 
 <style>
