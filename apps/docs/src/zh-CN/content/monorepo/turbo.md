@@ -150,6 +150,7 @@ workspace 包一行」，不写死数字）：
 | `@walnut/types`             | `shared`, `pure`, `platform-any`（`walnut.platform` 标 `web`：只有前端消费，见 D6；tag 由目录派生，两者含义不同） |
 | `@walnut/client`            | `shared`, `platform-web`                                                                                          |
 | `@walnut/http`              | `shared`, `platform-web`                                                                                          |
+| `@walnut/hoc`               | `shared`, `platform-web`                                                                                          |
 | `@walnut/api-types`         | `shared`, `generated`                                                                                             |
 | `@walnut/tsconfig`          | `tooling`, `platform-any`                                                                                         |
 | `@walnut/eslint-config`     | `tooling`, `platform-any`                                                                                         |

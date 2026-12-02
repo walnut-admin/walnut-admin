@@ -3,7 +3,7 @@
 > **定位**：本篇是 [Package 抽离实施计划](./package-extraction-plan.md) 中期批的**前置独立子计划**——2026-12-02 用户拍板：HOC 从 M1 的 UI 包中拆出、**单独成包并先行实施**（顺序：HOC → UI）。本篇覆盖建包、`WithValue` 迁入、以及**统一乐观壳 HOC 的设计与实施**（含既有 `createAsyncComponent` 的退役路线）。
 > **读者**：执行本批的仓库所有者与 agent。按 §4 顺序执行，每步带验证命令与预期。
 > **权威边界**：批次拆解与验收口径以主计划为真源；包形态约束以 [ADR 0034](/content/adr/0034-ui-package-phased-rebuild) 的源码直消费与纯净度决策为真源（HOC 比 UI 包更纯：**peer 仅 vue，不依赖任何组件库**）；**组件现状以代码为真源**——本篇消费面数字均为 2026-12-02 实测口径。
-> **状态**：**子计划 · 待实施**（2026-12-02 用户拍板：HOC 独立成包，先于 M1 的 UI 包；同日追加拍板：**以乐观壳 / 骨架壳为默认体验，纯 spin 的旧异步组件退役**）。
+> **状态**：**HOC 批次已实施（2026-12-02）· 待 M1**（2026-12-02 用户拍板：HOC 独立成包、先于 M1 的 UI 包；同日追加拍板：**以乐观壳 / 骨架壳为默认体验，纯 spin 的旧异步组件退役**。实施经 review 修复：缓存键改 loader 身份、即时模式壳改流内 + 内容淡入、延迟模式加 stage 叠放）。
 > **设计参照**：另一仓库 `front-end-of-zhenfei-2` 的 `@zhenfei/hoc`（Vue 3 异步组件高阶封装）。它的核心经验用于本计划：① **纯 Vue 自绘 loading / error，不依赖宿主组件库**（Walnut 现状恰好违反了这条）；② **乐观壳 + 骨架壳 + 「壳守到内容就绪」的守望链**才是重组件首帧的正确体验——纯 spin 会让页面在慢网下「转圈很久、内容突然出现」，视觉上很廉价。③ 该仓把能力拆成四个函数（async / deferred / optimistic / opener），Walnut **不照搬这种拆分**：合成**一个**函数、两种模式（即时 / 延迟），见 §2.2。
 
 ## 0. 结论先行
@@ -222,7 +222,8 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
 
 **实现要点**（可参考另一仓库 `@zhenfei/hoc` 的 `deferredAsyncComponent` / `optimisticAsyncComponent` / `deferredOpener` 三个模块找灵感，但按下列简化，**不照抄**）：
 
-- **模块级两个缓存**：`resolvedLoaderCache`（loader 源码串 → 已 resolve 组件；热路径同步挂载，零壳闪烁）+ loader promise 记忆化（`preload()` 与真实 import 共用同一 promise；失败不记账）。配套导出 `resetLoaderCaches()`（测试隔离用，生产零调用）。
+- **模块级两个缓存，键 = loader 函数身份（不是源码文本）**：`resolvedLoaderCache`（已 resolve 组件；热路径同步挂载，零壳闪烁）+ loader promise 记忆化（`preload()` 与真实 import 共用同一 promise；失败不记账）。实现用 `WeakMap<Function, number>` + 递增 id 生成稳定键，两个 Map 以 id 为键。配套导出 `resetLoaderCaches()`（测试隔离用，生产零调用）。
+  > **⚠ 为什么不能用 `loader.toString()` 作键（2026-12-02 review 抓到的真实 bug）**：参考仓用 loader 源码串做缓存键，前提是它的 loader 都手写在各自位置、源码文本天然不同。Walnut 的 `componentMap` 却在 `register()` **循环里**创建 loader——30 个懒加载项的 loader 源码文本**完全相同**，用文本作键会让它们共享同一缓存槽：任意含 ≥2 个懒加载表单项的表单，第二个字段起全部渲染成第一个字段的组件（生产产物已复现，属全站 schema 表单主路径）。函数身份键彻底消除这类碰撞——同一 wrapper 模块的多次实例共享同一 loader 闭包（热路径仍生效），不同闭包即使文本相同也互不影响。同类隐患：admin 有十九处 `createOptimisticAsyncComponent(() => import('./index.vue'))` 文本相同，此前只因 bundler 把说明符改写成各自 chunk 路径才没撞；身份键不再依赖打包器行为。
 - **即时模式**：setup 即启动 loader；壳上屏 → `minVisibleMs` 补足 → 双 rAF → 淡出撤壳。
 - **延迟模式**：`watch(triggerProp, immediate: true)`；首次真 → 启动；壳持有期给内容容器加 `inert` + `aria-hidden`（撤壳同拍摘除）；就绪事件 / 兜底探测 / 硬上限三路收敛到同一个「撤壳」出口（幂等）。
 - **计时与帧**：原生 `setTimeout` / `requestAnimationFrame`（无 rAF 环境退化宏任务），unmount 全清。
