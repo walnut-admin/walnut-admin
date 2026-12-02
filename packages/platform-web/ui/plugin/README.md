@@ -7,12 +7,12 @@
 > 矩阵允许 `ui-plugin → ui-motion`（见组容器 README §4），但本包当前未使用该边。
 > 本包不依赖任何 app，也不反向依赖 admin 的目录层。
 
-|               |                                                                                                                                                                                                                 |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 目录          | `packages/platform-web/ui/plugin`                                                                                                                                                                               |
-| 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                                                                                                                          |
-| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`）                                                                                                                 |
-| 依赖          | 运行期 `@walnut/ui` / `@walnut/ui-composite` / `@walnut/client` / `@walnut/contract` / `@walnut/hoc` / `@walnut/utils` / `@vueuse/core` / `easy-fns-ts`；peer `vue` + `naive-ui` + 每个插件的能力库（optional） |
+|               |                                                                                                                                                                                                                                          |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-web/ui/plugin`                                                                                                                                                                                                        |
+| 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                                                                                                                                                   |
+| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`）                                                                                                                                          |
+| 依赖          | 运行期 `@walnut/ui` / `@walnut/ui-composite` / `@walnut/client` / `@walnut/contract` / `@walnut/hoc` / `@walnut/utils` / `@vueuse/core` / `easy-fns-ts` / `lodash-es` / `nanoid`；peer `vue` + `naive-ui` + 每个插件的能力库（optional） |
 
 ## 它是什么
 
@@ -45,13 +45,14 @@ prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composi
 `ECharts` 额外暴露 `./components/ECharts/on-demand` 子路径（同目录 `on-demand.ts`）：消费方需要
 `echarts.graphic` 一类按需注册后的实例时直接从该子路径取（admin 的 `useChartCard` 就这么用），
 它与组件内部共用同一份注册。该文件在 import 时有 `echarts.use([...])` 的副作用，因此本包的
-`sideEffects` 从 `false` 改成白名单 `["**/on-demand.ts"]` —— 否则支持 `sideEffects` 的打包器
-（webpack 等）会把这份注册树摇掉，图表静默不渲染。
+`sideEffects` 从 `false` 改成白名单：ECharts 批先列 `["**/on-demand.ts"]`，B5 的 JSONEditor
+暗色 CSS 迁入后扩为 `["**/on-demand.ts", "**/*.css"]`（见组容器 README §5）—— 否则支持
+`sideEffects` 的打包器（webpack 等）会把这份注册树或主题变量摇掉。
 
 **Tinymce 的宿主 public 契约**：`tinymce` 脚本**不打包**，运行时由 `@tinymce/tinymce-vue` 按
 `scriptSrc` 注入 `<script>`。宿主必须自备 public 资产（admin 为 `apps/admin/public/vendor/tinymce`，
-约 4.4 MB / 125 文件，含 skins / plugins / langs / icons），组件默认 `scriptSrc` 是站点根相对路径
-`/vendor/tinymce/tinymce.min.js`；第二个消费方把资产放在别处时用 `scriptSrc` 覆盖。
+含 skins / plugins / langs / icons，体积与文件数以该目录为判据），组件默认 `scriptSrc` 是站点根相对
+路径 `/vendor/tinymce/tinymce.min.js`；第二个消费方把资产放在别处时用 `scriptSrc` 覆盖。
 `tinymce` 在 `peerDependencies` 里只为 `RawEditorOptions` 的类型（devDep 装同一版本），
 不是运行期 import。
 
@@ -103,8 +104,8 @@ API**（迁移前是先 `AliOSSClient.instance.getConfig()` 再 import）。STS 
    但只有用到该组件时才必须装」；
 2. **`devDependencies` 装同一版本（`catalog:`）** —— 只为包内 `vue-tsc` / ESLint 提供类型，
    不构成运行期依赖；
-3. **宿主自己装**（admin 的 `package.json` 已装 `@zxcvbn-ts/core` / `html-to-image` /
-   `libphonenumber-js` / `signature_pad` / `json-editor-vue` / `ali-oss`）。
+3. **宿主自己装**（admin 的 `package.json` 已装它用到的全部能力库；以该 manifest 为判据，
+   本节不抄清单）。
 
 **消费方契约**：用哪个插件组件，就必须装它对应的 optional peer。没装时该组件的 import 链
 在构建期解析失败（这是**有意的失败面**：不让宿主在不知情的情况下把三方能力带进 bundle）。
