@@ -825,8 +825,8 @@ generated 1 + tooling 7）；`build/image/server/turbo.json` 是非 workspace �
 
 allow 是**传递闭包**语义：未来新增包若漏了 platform tag，会作为传递依赖直接判红（不是静默豁免）。
 
-### 文档待迁移状态
+### 文档同步状态
 
-本追记落地时，`monorepo/turbo.md` 的 tags 表与 ADR 0012 Decision 6 的旧表仍是 2026-11/09 的
-口径（`shared` / `app` / `backend` 等单轴标签）。两张表随 C5（`kind-lib` 升 allow、删冗余 deny）
-一起更新；在 C5 之前，以本追记的映射表与各包 `turbo.json` 为准。
+`monorepo/turbo.md` 的 tags 表与 ADR 0012 Decision 6 的追记已随 C5（`kind-lib` 升 allow、
+删冗余 deny）同步到三轴口径；旧单轴 tag 在正文里只作历史记录保留。C0-C5 每步都以
+`pnpm walnut lint:turbo-cache` + `pnpm exec turbo boundaries` + C0 的依赖图快照 diff 验收。

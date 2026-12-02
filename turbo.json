@@ -36,10 +36,11 @@
   //                          `platform-{any,web,node}` / `layer-{infra}`（拼错一个字即红）。
   "boundaries": {
     "tags": {
-      // 原 `shared` deny `app` 的语义平移：库不能依赖应用。
+      // 库只能依赖库 / 生成物 / 工具链（2026-12-02 · C5 起 allow）。
+      // 原 `shared` deny `app` 的语义被 allow 覆盖（`kind-app` 不在 allow 里）。
       "kind-lib": {
         "dependencies": {
-          "deny": ["kind-app"]
+          "allow": ["kind-lib", "kind-generated", "kind-tooling"]
         }
       },
       // 应用 / 宿主不能依赖另一个应用（2026-12-02 · C4 起 deny，当前 0 条 app→app 边）。
@@ -60,9 +61,7 @@
       // allow 是**传递闭包**语义：新增包若漏了 platform tag，会作为传递依赖直接判红。
       "platform-any": {
         "dependencies": {
-          "allow": ["platform-any"],
-          // deny 与 allow 重叠（allow 已隐含禁止其余 tag），C5 统一删冗余 deny。
-          "deny": ["platform-web", "platform-node"]
+          "allow": ["platform-any"]
         }
       },
       // Node 平台包只能依赖 Node 或平台无关包（2026-12-02 · C4 起由 deny 升 allow）。
@@ -70,9 +69,7 @@
       // 而 kind-app 还包含 admin / docs / e2e，不能把「禁 web」挂到 kind-app 上。
       "platform-node": {
         "dependencies": {
-          "allow": ["platform-node", "platform-any"],
-          // deny 与 allow 重叠，C5 统一删冗余。
-          "deny": ["platform-web"]
+          "allow": ["platform-node", "platform-any"]
         }
       },
       // 前端（含 admin、docs 与 platform-web 的库）**不得消费 Node 平台包**。
@@ -83,9 +80,7 @@
       "platform-web": {
         "dependencies": {
           // 前端包只能依赖 web 或平台无关包（2026-12-02 · C4 起由 deny 升 allow）。
-          "allow": ["platform-web", "platform-any"],
-          // deny 与 allow 重叠，C5 统一删冗余。
-          "deny": ["platform-node"]
+          "allow": ["platform-web", "platform-any"]
         }
       },
       // 生成物包（`@walnut/api-types`，2026-11 批次 4 · D9 起在 `packages/generated/` 下）。
@@ -98,9 +93,8 @@
       "kind-generated": {
         "dependencies": {
           // devDeps 里的 tsconfig / eslint-config 是工具链包，不能只许自身。
-          "allow": ["kind-generated", "kind-tooling"],
-          // deny 与 allow 重叠，C5 统一删冗余。
-          "deny": ["kind-app", "platform-node"]
+          // 原 `generated` deny app/backend 的语义被 allow 覆盖（kind-app / platform-node 不在 allow 里）。
+          "allow": ["kind-generated", "kind-tooling"]
         }
       }
     }

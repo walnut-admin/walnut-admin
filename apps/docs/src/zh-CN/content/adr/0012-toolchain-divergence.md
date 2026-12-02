@@ -221,6 +221,20 @@ _(Key names: pnpm's key is `hoist`, not `hoisting` — the misspelling is silent
 - `node_modules/zod` deep import in `validate-env.ts` — pre-existing code smell, not a cross-package boundary concern
 - `vitest/config` in packages without explicit `vitest` devDependency — pre-existing, vitest is installed via pnpm
 
+> **2026-12-02 追记（M6 · 三轴 tag + allow）**：本决策正文与上表是 2026-09/2026-11 的口径
+> （单轴 `app` / `shared` / `backend` / `generated`），**不再对应盘上的 tag**。2026-12-02 起改成
+> 三轴（`kind-*` / `platform-*` / `layer-*`），形态 A（小写连字符，`tag-shape` 正则不变）：
+>
+> - 每包恰好 1 个 `kind-*` + 1 个 `platform-*`（0..1 个 `layer-*`，只标记不设规则），由
+>   `pnpm walnut lint:turbo-cache` 的 `tag-axis-coverage` / `tag-axis-value` 机械守；
+> - 规则从「清一色 deny」升级为 allow 矩阵：`kind-lib` allow `[kind-lib, kind-generated, kind-tooling]`、
+>   `kind-tooling` allow `[kind-tooling]`、`kind-generated` allow `[kind-generated, kind-tooling]`、
+>   `platform-any` allow `[platform-any]`、`platform-web` allow `[platform-web, platform-any]`、
+>   `platform-node` allow `[platform-node, platform-any]`；`kind-app` 只保留 `deny: [kind-app]`；
+> - 原 `backend` deny `platform-web` 被 `platform-node` 的规则覆盖（server 同时声明
+>   `platform-node`）；原 `shared` / `generated` 的 deny 语义由对应 kind 轴的 allow 覆盖；
+> - 22 包映射全表与决策过程见 [ADR 0017 的 2026-12-02 追记](./0017-package-reorganization.md)。
+
 ## Decision 7: ESLint Type-Aware Rules Relaxed for Workspace Imports
 
 **Chosen:** Downgrade `ts/no-unsafe-*` rules from `error` to `warn` in the `nest` ESLint config.

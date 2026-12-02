@@ -120,53 +120,67 @@ Turbo 2.x 的 **Strict Environment Mode** 要求显式声明 task 依赖哪些�
 
 ### 4. Tag-Based 架构边界
 
-Tag-Based 架构边界（Turbo 2.9 引入时是实验特性，2.11 下依然由 `turbo boundaries` 强制执行）——通过标签声明包的角色并强制依赖方向：
+Tag-Based 架构边界（Turbo 2.9 引入时是实验特性，2.11 下依然由 `turbo boundaries` 强制执行）——通过标签声明包的角色并强制依赖方向。2026-12-02（M6）起改为**三轴 tag**：`kind-*`（包的角色）/ `platform-*`（可被谁依赖）/ `layer-*`（预留，仅标记），规则也从清一色 `deny` 升级为 allow 矩阵：
 
 ```jsonc
-// 根 turbo.json（2026-08-08 升级为 platform 维度，见 ADR 0017）
+// 根 turbo.json（2026-12-02 · M6 形态 A：连字符 tag + allow 矩阵）
 {
   "boundaries": {
     "tags": {
-      "shared": { "dependencies": { "deny": ["app"] } }, // shared 包不能依赖 app 包
-      "backend": { "dependencies": { "deny": ["platform-web"] } }, // 后端不能依赖 web 平台包
-      "platform-any": { "dependencies": { "deny": ["platform-web", "platform-node"] } },
-      "platform-node": { "dependencies": { "deny": ["platform-web"] } },
+      // 库只能依赖库 / 生成物 / 工具链
+      "kind-lib": { "dependencies": { "allow": ["kind-lib", "kind-generated", "kind-tooling"] } },
+      // 应用 / 宿主只补一个方向：不能依赖另一个应用
+      "kind-app": { "dependencies": { "deny": ["kind-app"] } },
+      // 工具链只依赖工具链
+      "kind-tooling": { "dependencies": { "allow": ["kind-tooling"] } },
+      // 生成物只依赖生成物 / 工具链（devDeps 的配置包是 tooling）
+      "kind-generated": { "dependencies": { "allow": ["kind-generated", "kind-tooling"] } },
+      // 平台轴：any 只能依赖 any；web 可依赖 web + any；node 可依赖 node + any
+      "platform-any": { "dependencies": { "allow": ["platform-any"] } },
+      "platform-web": { "dependencies": { "allow": ["platform-web", "platform-any"] } },
+      "platform-node": { "dependencies": { "allow": ["platform-node", "platform-any"] } },
     },
   },
 }
 ```
 
-各包的标签（platform 维度，2026-08-08；`tooling/` 于 2026-09-23 拆成 5 个包、同日再加
-`@walnut/vitest-config`，2026-11 再加 `@walnut/vite-config`。本表的行数随包数走 —— 判据是「每个
-workspace 包一行」，不写死数字）：
+allow 是**传递闭包**语义：未来新增包若漏了 platform tag，会作为传递依赖直接判红（不是静默豁免）。
+`layer-*` **只标记、不设规则**：server 的六层是包内概念，硬套到 workspace 包会造第二套语义；它留给
+L3/L5 真正把 server lib 升包时启用。轴完整性由 `pnpm walnut lint:turbo-cache` 的两条规则机械守：
+`tag-axis-coverage`（每包恰好 1 个 `kind-*` + 1 个 `platform-*` + 0..1 个 `layer-*`）与
+`tag-axis-value`（三轴取值白名单，拼错一个字即红）。
 
-| 包                          | 标签                                                                                                              |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `@walnut/admin`             | `app`, `frontend`, `platform-web`                                                                                 |
-| `@walnut/server`            | `app`, `backend`, `platform-node`                                                                                 |
-| `@walnut/docs`              | `app`, `docs`                                                                                                     |
-| `@walnut/utils`             | `shared`, `pure`, `platform-any`                                                                                  |
-| `@walnut/contract`          | `shared`, `pure`, `platform-any`                                                                                  |
-| `@walnut/types`             | `shared`, `pure`, `platform-any`（`walnut.platform` 标 `web`：只有前端消费，见 D6；tag 由目录派生，两者含义不同） |
-| `@walnut/client`            | `shared`, `platform-web`                                                                                          |
-| `@walnut/http`              | `shared`, `platform-web`                                                                                          |
-| `@walnut/hoc`               | `shared`, `platform-web`                                                                                          |
-| `@walnut/ui`                | `shared`, `platform-web`                                                                                          |
-| `@walnut/ui-composite`      | `shared`, `platform-web`                                                                                          |
-| `@walnut/ui-motion`         | `shared`, `platform-web`                                                                                          |
-| `@walnut/ui-plugin`         | `shared`, `platform-web`                                                                                          |
-| `@walnut/api-types`         | `shared`, `generated`                                                                                             |
-| `@walnut/tsconfig`          | `tooling`, `platform-any`                                                                                         |
-| `@walnut/eslint-config`     | `tooling`, `platform-any`                                                                                         |
-| `@walnut/commitlint-config` | `tooling`, `platform-any`                                                                                         |
-| `@walnut/vitest-config`     | `tooling`, `platform-any`                                                                                         |
-| `@walnut/vite-config`       | `tooling`, `platform-any`                                                                                         |
-| `@walnut/scripts`           | `tooling`, `platform-any`                                                                                         |
-| `@walnut/release`           | `tooling`, `platform-any`                                                                                         |
+各包的标签（2026-12-02 · M6；本表的行数随包数走 —— 判据是「每个 workspace 包一行」，不写死数字）：
 
-> `tooling/` 下各包的 workspace 级 `turbo.json` 内容相同（`{"extends": ["//"], "tags": ["tooling", "platform-any"]}`）——
+| 包                          | 标签                                                                                                                                    |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `@walnut/admin`             | `kind-app`, `platform-web`                                                                                                              |
+| `@walnut/docs`              | `kind-app`, `platform-web`                                                                                                              |
+| `@walnut/server`            | `kind-app`, `platform-node`                                                                                                             |
+| `@walnut/e2e`               | `kind-app`, `platform-node`                                                                                                             |
+| `@walnut/contract`          | `kind-lib`, `platform-any`, `layer-infra`                                                                                               |
+| `@walnut/types`             | `kind-lib`, `platform-any`, `layer-infra`（`walnut.platform` 标 `web`：只有前端消费；tag 表达「可被谁依赖」，元数据表达「实际消费方」） |
+| `@walnut/utils`             | `kind-lib`, `platform-any`, `layer-infra`                                                                                               |
+| `@walnut/client`            | `kind-lib`, `platform-web`                                                                                                              |
+| `@walnut/http`              | `kind-lib`, `platform-web`                                                                                                              |
+| `@walnut/hoc`               | `kind-lib`, `platform-web`                                                                                                              |
+| `@walnut/ui`                | `kind-lib`, `platform-web`                                                                                                              |
+| `@walnut/ui-composite`      | `kind-lib`, `platform-web`                                                                                                              |
+| `@walnut/ui-motion`         | `kind-lib`, `platform-web`                                                                                                              |
+| `@walnut/ui-plugin`         | `kind-lib`, `platform-web`                                                                                                              |
+| `@walnut/api-types`         | `kind-generated`, `platform-any`, `layer-infra`                                                                                         |
+| `@walnut/tsconfig`          | `kind-tooling`, `platform-any`                                                                                                          |
+| `@walnut/eslint-config`     | `kind-tooling`, `platform-any`                                                                                                          |
+| `@walnut/commitlint-config` | `kind-tooling`, `platform-any`                                                                                                          |
+| `@walnut/vitest-config`     | `kind-tooling`, `platform-any`                                                                                                          |
+| `@walnut/vite-config`       | `kind-tooling`, `platform-any`                                                                                                          |
+| `@walnut/scripts`           | `kind-tooling`, `platform-any`                                                                                                          |
+| `@walnut/release`           | `kind-tooling`, `platform-any`                                                                                                          |
+
+> `tooling/` 下各包的 workspace 级 `turbo.json` 内容相同（`{"extends": ["//"], "tags": ["kind-tooling", "platform-any"]}`）——
 > 预设包是纯 JSON、脚本包由 Node 原生执行，**没有一个**依赖 `platform-web` 或某个 app。
-> 原先那一行 `@walnut/tooling` 已随拆包消失。
+> 旧单轴 tag（`shared` / `pure` / `app` / `frontend` / `backend` / `docs` / `e2e` / `generated` / `tooling`）
+> 于 2026-12-02 全部退役；迁移决定与 22 包映射见 [ADR 0017 的 2026-12-02 追记](/content/adr/0017-package-reorganization)。
 
 ```bash
 pnpm turbo boundaries   # 检查是否有包违反了边界规则（pre-push 与 CI 中强制执行）
