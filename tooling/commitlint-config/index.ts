@@ -16,6 +16,8 @@ const SCOPES = [
   // 高阶组件包（2026-12-02 从 UI 包拆出、先于它落地；ui 是它的后续兄弟包）
   'hoc',
   'ui',
+  // UI 目录组的 composite 层（2026-12-02 P2a 从 @walnut/ui 平移出 5 个组件后落地）
+  'ui-composite',
   // generated（packages/generated/api-types：openapi 生成物，零手写）
   'api-types',
   // tooling

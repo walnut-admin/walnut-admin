@@ -230,6 +230,10 @@ const config: KnipConfig = {
     'packages/platform-web/ui/base': {
       project: ['src/**/*.{ts,tsx,vue}'],
     },
+    // composite 层（2026-12-02 P2a）：同样有 `.vue`，不写 entry（`./*` 子路径通配即公共面）。
+    'packages/platform-web/ui/composite': {
+      project: ['src/**/*.{ts,tsx,vue}'],
+    },
     // tooling/* 刻意**不写 entry**：knip 能从 package.json 的 `exports`（预设/通用能力）
     // 与 `bin`（命令入口）自己推出入口文件。显式列一遍既是重复，也会随包结构变化而腐化 ——
     // knip 的 Configuration hints 一直在提示这一点，本轮按其建议删掉。

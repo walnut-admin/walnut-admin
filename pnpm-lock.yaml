@@ -1019,6 +1019,9 @@ importers:
       '@walnut/ui':
         specifier: workspace:*
         version: link:../../packages/platform-web/ui/base
+      '@walnut/ui-composite':
+        specifier: workspace:*
+        version: link:../../packages/platform-web/ui/composite
       '@walnut/utils':
         specifier: workspace:*
         version: link:../../packages/platform-any/utils-core
@@ -1903,6 +1906,40 @@ importers:
       '@walnut/types':
         specifier: workspace:*
         version: link:../../../platform-any/types
+      easy-fns-ts:
+        specifier: 'catalog:'
+        version: 2.1.1
+    devDependencies:
+      '@walnut/eslint-config':
+        specifier: workspace:*
+        version: link:../../../../tooling/eslint-config
+      '@walnut/tsconfig':
+        specifier: workspace:*
+        version: link:../../../../tooling/tsconfig
+      naive-ui:
+        specifier: 'catalog:'
+        version: 2.45.3(vue@3.5.46(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2))
+      rimraf:
+        specifier: 'catalog:'
+        version: 6.1.4
+      typescript:
+        specifier: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
+        version: typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
+      vue:
+        specifier: 'catalog:'
+        version: 3.5.46(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)
+      vue-tsc:
+        specifier: 'catalog:'
+        version: 3.3.14(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)
+
+  packages/platform-web/ui/composite:
+    dependencies:
+      '@walnut/client':
+        specifier: workspace:*
+        version: link:../../client
+      '@walnut/hoc':
+        specifier: workspace:*
+        version: link:../../hoc
       easy-fns-ts:
         specifier: 'catalog:'
         version: 2.1.1

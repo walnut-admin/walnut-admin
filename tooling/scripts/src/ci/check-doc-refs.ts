@@ -103,7 +103,6 @@ export const ALLOWED_MISSING_PACKAGES: Record<string, string> = {
   '@walnut/i18n': '规划中（待办 A8）',
   '@walnut/security': '规划中（待办 A9）',
   // 规划中（UI 层级架构计划：M2 升级为 UI 分层专项，逐包落地后逐条删掉）
-  '@walnut/ui-composite': '规划中（UI 层级架构计划 §5：二次封装层）',
   '@walnut/ui-motion': '规划中（UI 层级架构计划 §5：过渡/动效层）',
   '@walnut/ui-plugin': '规划中（UI 层级架构计划 §5：三方插件集成层）',
   // 已更名 / 已删除：引用处都是历史叙述

@@ -64,6 +64,7 @@
     "@walnut/http": "workspace:*",
     "@walnut/types": "workspace:*",
     "@walnut/ui": "workspace:*",
+    "@walnut/ui-composite": "workspace:*",
     "@walnut/utils": "workspace:*",
     "@zxcvbn-ts/core": "catalog:",
     "ali-oss": "catalog:",
