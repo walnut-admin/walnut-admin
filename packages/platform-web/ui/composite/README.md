@@ -6,11 +6,11 @@
 > 依赖方向单向：`admin → ui-composite → { @walnut/ui, @walnut/ui-motion, @walnut/hoc, @walnut/client, @walnut/utils }`；
 > 矩阵还允许本层依赖 `@walnut/ui-motion`（P3 已落地）。本包不依赖任何 app，也不反向依赖 admin 的目录层。
 
-|               |                                                                                                                                                         |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 目录          | `packages/platform-web/ui/composite`                                                                                                                    |
-| 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                                                                  |
-| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 空 `outputs`）                                     |
+|               |                                                                                                                                                                               |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-web/ui/composite`                                                                                                                                          |
+| 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                                                                                        |
+| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 空 `outputs`）                                                           |
 | 依赖          | 运行期 `@walnut/ui` / `@walnut/ui-motion` / `@walnut/client` / `@walnut/hoc` / `@walnut/types` / `@walnut/utils` / `@vueuse/core` / `easy-fns-ts`；peer 仅 `vue` + `naive-ui` |
 
 ## 它是什么
@@ -18,26 +18,26 @@
 `src/components/<Name>/` 下每个组件固定三件（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型），
 与它在 admin / base 里的原位置逐字一致（迁移是整目录平移，不是文件重组）：
 
-| 组件            | 形态                                                                      | 实际依赖                                     |
-| --------------- | ------------------------------------------------------------------------- | -------------------------------------------- |
-| Radio           | options → `n-radio-group` / `n-space` / `n-radio`，值走 `WithValue`       | naive-ui · `@walnut/hoc/WithValue`           |
-| Checkbox        | options → `n-checkbox-group` / `n-space` / `n-checkbox`，值走 `WithValue` | naive-ui · `@walnut/hoc/WithValue`           |
-| Select          | tooltip 化的 `renderOption` + 透传 attrs，值走 `WithValue`                | naive-ui · easy-fns-ts · `@walnut/hoc`       |
-| TreeSelect      | 值 / 路径 / 展开键派生，indeterminate 处理                                | naive-ui · easy-fns-ts                       |
-| Dropdown        | 右键定位 + `useProps` + 命令式 hook                                       | naive-ui · `@walnut/client`                  |
-| ButtonConfirm   | `n-popconfirm` + base Button；确认文案走 `useUiT()` 座位                  | naive-ui · `@walnut/ui`                      |
-| ButtonGroup     | `n-button-group` + base Button 列表                                       | naive-ui · `@walnut/ui`                      |
-| ButtonRetry     | 纯展示件：收 `countdownText`，有文案时禁用；倒计时由调用方驱动            | `@walnut/ui`                                 |
-| IconButton      | base Button + base Icon；tooltip / confirm 两种叠加态                     | naive-ui · `@walnut/ui` · `@vueuse/core`     |
-| Card            | `n-card` + base Arrow / composite IconButton 的 header 预设               | naive-ui · `@walnut/ui`                      |
-| Copy            | 剪贴板按钮（文字 / 图标两种形态），带错误边界                             | naive-ui · `@walnut/utils` · `@vueuse/core`  |
-| VerifyCode      | `n-input-otp` + ButtonRetry + 持久化倒计时                                | naive-ui · `@walnut/utils` · `@vueuse/core`  |
-| CapsLockTooltip | CapsLock 状态提示；文案由 `tooltipText` prop 传入                         | naive-ui · `@vueuse/core`                    |
-| EmailInput      | 邮箱后缀自动补全；占位文案由 `placeholderText` prop 传入                  | naive-ui · `@walnut/client`                  |
-| Scrollbar       | naive Scrollbar 封装 + 横向滚轮劫持；reducedMotion 读媒体查询             | naive-ui · `@walnut/client` · `@vueuse/core` |
-| QRCode          | `n-qr-code` + 过期倒计时浮层；三处文案由 props 传入                       | naive-ui · `@walnut/ui-motion` · `@vueuse/core` · `@walnut/types` |
-| JSON            | `n-code` + Scrollbar + Copy 悬停按钮，带 JSON 格式化                      | naive-ui · `@walnut/ui-motion` · `@vueuse/core` |
-| TransitionSelect | 过渡名分组下拉（值来自 `@walnut/ui-motion/const/transition`）            | naive-ui · `@walnut/ui-motion`               |
+| 组件             | 形态                                                                      | 实际依赖                                                          |
+| ---------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Radio            | options → `n-radio-group` / `n-space` / `n-radio`，值走 `WithValue`       | naive-ui · `@walnut/hoc/WithValue`                                |
+| Checkbox         | options → `n-checkbox-group` / `n-space` / `n-checkbox`，值走 `WithValue` | naive-ui · `@walnut/hoc/WithValue`                                |
+| Select           | tooltip 化的 `renderOption` + 透传 attrs，值走 `WithValue`                | naive-ui · easy-fns-ts · `@walnut/hoc`                            |
+| TreeSelect       | 值 / 路径 / 展开键派生，indeterminate 处理                                | naive-ui · easy-fns-ts                                            |
+| Dropdown         | 右键定位 + `useProps` + 命令式 hook                                       | naive-ui · `@walnut/client`                                       |
+| ButtonConfirm    | `n-popconfirm` + base Button；确认文案走 `useUiT()` 座位                  | naive-ui · `@walnut/ui`                                           |
+| ButtonGroup      | `n-button-group` + base Button 列表                                       | naive-ui · `@walnut/ui`                                           |
+| ButtonRetry      | 纯展示件：收 `countdownText`，有文案时禁用；倒计时由调用方驱动            | `@walnut/ui`                                                      |
+| IconButton       | base Button + base Icon；tooltip / confirm 两种叠加态                     | naive-ui · `@walnut/ui` · `@vueuse/core`                          |
+| Card             | `n-card` + base Arrow / composite IconButton 的 header 预设               | naive-ui · `@walnut/ui`                                           |
+| Copy             | 剪贴板按钮（文字 / 图标两种形态），带错误边界                             | naive-ui · `@walnut/utils` · `@vueuse/core`                       |
+| VerifyCode       | `n-input-otp` + ButtonRetry + 持久化倒计时                                | naive-ui · `@walnut/utils` · `@vueuse/core`                       |
+| CapsLockTooltip  | CapsLock 状态提示；文案由 `tooltipText` prop 传入                         | naive-ui · `@vueuse/core`                                         |
+| EmailInput       | 邮箱后缀自动补全；占位文案由 `placeholderText` prop 传入                  | naive-ui · `@walnut/client`                                       |
+| Scrollbar        | naive Scrollbar 封装 + 横向滚轮劫持；reducedMotion 读媒体查询             | naive-ui · `@walnut/client` · `@vueuse/core`                      |
+| QRCode           | `n-qr-code` + 过期倒计时浮层；三处文案由 props 传入                       | naive-ui · `@walnut/ui-motion` · `@vueuse/core` · `@walnut/types` |
+| JSON             | `n-code` + Scrollbar + Copy 悬停按钮，带 JSON 格式化                      | naive-ui · `@walnut/ui-motion` · `@vueuse/core`                   |
+| TransitionSelect | 过渡名分组下拉（值来自 `@walnut/ui-motion/const/transition`）             | naive-ui · `@walnut/ui-motion`                                    |
 
 **依赖是逐组件 grep 出来的，不是预抄的**：`@walnut/ui` 只被真正组合 base 组件的成员命中
 （ButtonConfirm / ButtonGroup / ButtonRetry / IconButton / Card）；`@walnut/client` 命中 Dropdown

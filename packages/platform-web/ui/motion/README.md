@@ -5,24 +5,24 @@
 > 依赖方向矩阵以组容器 README 为真源，本文件只写 motion 层自己的事实。
 > 依赖方向单向：`admin → ui-motion`，`ui-composite → ui-motion`；motion 自身**不依赖任何层包**。
 
-|               |                                                                                                     |
-| ------------- | --------------------------------------------------------------------------------------------------- |
-| 目录          | `packages/platform-web/ui/motion`                                                                   |
-| 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）               |
-| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`）     |
-| 依赖          | 运行期 `@vueuse/core` / `@walnut/client` / `easy-fns-ts` / `lodash-es`；**peer 只有 `vue`**         |
+|               |                                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-web/ui/motion`                                                               |
+| 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）          |
+| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`） |
+| 依赖          | 运行期 `@vueuse/core` / `@walnut/client` / `easy-fns-ts` / `lodash-es`；**peer 只有 `vue`**     |
 
 ## 它是什么
 
 `src/components/<Name>/` 下每个组件固定三件（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型），
 与它在 admin 的 `components/Extra/` 里的原位置逐字一致（迁移是整目录平移，不是文件重组）：
 
-| 组件       | 形态                                                          | 实际依赖                                    |
-| ---------- | ------------------------------------------------------------- | ------------------------------------------- |
+| 组件       | 形态                                                                 | 实际依赖                                      |
+| ---------- | -------------------------------------------------------------------- | --------------------------------------------- |
 | Transition | animate.css 类名拼装 + Vue 内建 `<Transition>` / `<TransitionGroup>` | `lodash-es` · 包内 `const/transition`（类型） |
-| Flipper    | 3D 翻牌（click / hover 触发）                                 | vue                                         |
-| FlipClock  | 翻页时钟，`useNow` + `formatTime` 驱动 6 位数字               | `@vueuse/core` · `easy-fns-ts`              |
-| TextScroll | 横向 / 纵向滚动文本，支持默认 slot                            | `@vueuse/core` · `@walnut/client`           |
+| Flipper    | 3D 翻牌（click / hover 触发）                                        | vue                                           |
+| FlipClock  | 翻页时钟，`useNow` + `formatTime` 驱动 6 位数字                      | `@vueuse/core` · `easy-fns-ts`                |
+| TextScroll | 横向 / 纵向滚动文本，支持默认 slot                                   | `@vueuse/core` · `@walnut/client`             |
 
 `src/const/transition.ts` 是**过渡名的唯一真源**（2026-12-02 P3 从 admin 的 `@/const/transition`
 上收）：导出 `transitionNames` 与联合类型 `ValueOfAppConstTransitionName`。Transition 的类型、
