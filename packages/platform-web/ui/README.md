@@ -28,7 +28,7 @@
 | `ui-base`      | naive 透传 + 零依赖的静态展示原语                | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title |
 | `ui-composite` | 组合 base 或 naive，产出新的字段 / 展示契约      | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode    |
 | `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示         | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                |
-| `ui-plugin`    | 以三方库为能力核心的封装                         | 包（P4 起）      | Password（zxcvbn）/ PhoneNumberInput / SignPad                               |
+| `ui-plugin`    | 以轻三方库为能力核心的封装                       | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）                                 |
 | `ui-advanced`  | 复杂表单 / 表格 / 树 / 弹层编排                  | **admin 目录层** | Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect       |
 | `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件 | **admin 目录层** | Dict / DictLabel / RoleSelect / AvatarUpload / AreaCascader / LocaleSelect   |
 
@@ -36,16 +36,30 @@
 
 ## 3. 准入判据（按顺序问，命中即停）
 
+**前置：先算全依赖面。** 组件 import 的模块之外，**模板标签经 resolver 解析到的组件、组合到的
+admin 组件、宿主构建期虚拟模块（`virtual:*`）都算依赖**。命中 admin 组件 / `virtual:*` / `@/`
+业务面且解耦不掉 → **留 admin**（`IconPicker` 走 `<WModal>` + `virtual:icon/*`、
+`PhoneNumberInput` 内嵌读 store 的 `CountryCallingSelect`，都是这样被挡下的）。
+
 1. 有 `@/store` / `@/router` / `@/api` / `@/locales` / `vue-i18n` / `$t`？→ 先判断能否用
    props / inject 解耦；解耦不掉 → `ui-business`，不进包。
-2. import 了白名单外的三方能力库（zxcvbn / libphonenumber / signature_pad / cropperjs /
-   echarts / codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue）？→ `ui-plugin`。
-3. import 了 `@walnut/ui` 中**已属于 composite 及以上**的组件，或 `@walnut/hoc/WithValue`，
+2. import 了**轻三方能力库**（zxcvbn / signature_pad / html-to-image / libphonenumber 类）？→
+   `ui-plugin`，能力库走 **optional peer**（不进 `dependencies`）。
+3. import 了**重三方或宿主构建期虚拟模块**（cropperjs / echarts / codemirror / tinymce / ali-oss /
+   mind-elixir / json-editor-vue、`virtual:*`）？→ **留 admin**。触发条件 = 第二个前端消费方或
+   明确发布需求，届时再评估子路径 / optional peer 形态。
+4. import 了 `@walnut/ui` 中**已属于 composite 及以上**的组件，或 `@walnut/hoc/WithValue`，
    或把 base 组件组合成新的 options / 弹层 / 请求 / 持久化契约？→ `ui-composite`
    （base 组件之间可以互相组合，不算越层）。
-4. 只 import `naive-ui` 与轻工具，只做透传；或是零依赖的静态展示原语？→ `ui-base`。
-5. 不 import `naive-ui`、且做过渡 / 动画 / 滚动等**时间维度**的展示？→ `ui-motion`。
-6. 有 Table / Form / CRUD 级编排，或 import `@walnut/contract` 的分页 / 校验契约？→ `ui-advanced`。
+5. 只 import `naive-ui` 与轻工具，只做透传；或是零依赖的静态展示原语？→ `ui-base`。
+6. 不 import `naive-ui`、且做过渡 / 动画 / 滚动等**时间维度**的展示？→ `ui-motion`。
+7. 有 Table / Form / CRUD 级编排，或 import `@walnut/contract` 的分页 / 校验契约？→ `ui-advanced`。
+
+**都不命中 → 留 admin**：不要为了「归层」把它硬塞进最接近的包。
+
+**plugin 内的业务子件必须通过 slot / props 注入，不得内嵌 admin 组件。** `PhoneNumberInput` 是
+反例：本体只是 libphonenumber 的轻封装，但内嵌了读 store 的 `CountryCallingSelect`，于是整个
+组件只能留在宿主。需要共享子件时，把它做成 props / slot，或先把子件本身解耦。
 
 **轻三方白名单**只有五项：`vue`、`@vueuse/core`、`easy-fns-ts`、`lodash-es`、`@iconify/vue`。
 平台包（`@walnut/client` / `@walnut/contract` / `@walnut/types` / `@walnut/utils`）不算三方，
@@ -62,7 +76,7 @@
 | ui-plugin           | ✓            | ✓            | ✓         | —         | ✓             |
 | admin               | ✓            | ✓            | ✓         | ✓         | ✓             |
 
-**过渡态已结束（2026-12-02 P2a）**：5 个 composite 组件（Radio / Checkbox / Select /
+**过渡态已结束（2026-12-02 P2a）**：M1 迁入的 composite 类组件（Radio / Checkbox / Select /
 TreeSelect / Dropdown）已平移到 `@walnut/ui-composite`，矩阵正式生效。P2b 又从 admin 迁入
 ButtonConfirm / ButtonGroup / ButtonRetry（纯展示件）/ IconButton / Card / Copy / VerifyCode /
 CapsLockTooltip / EmailInput / Scrollbar，composite → base 的边（`@walnut/ui`）由此真正使用。

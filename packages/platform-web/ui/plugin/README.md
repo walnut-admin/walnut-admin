@@ -3,7 +3,8 @@
 > Walnut Admin 的 UI **插件层**：以三方库为能力核心的封装，**源码直消费**。
 > 本包是 [UI 目录组](../README.md) 的 plugin 层成员；六层模型、准入判据与依赖方向矩阵以
 > 组容器 README 为真源，本文件只写 plugin 层自己的事实。
-> 依赖方向单向：`admin → ui-plugin → { @walnut/ui, @walnut/ui-composite, @walnut/ui-motion, @walnut/hoc, 平台包 }`；
+> 依赖方向单向：`admin → ui-plugin → { @walnut/ui, @walnut/ui-composite, @walnut/hoc, 平台包 }`；
+> 矩阵允许 `ui-plugin → ui-motion`（见组容器 README §4），但本包当前未使用该边。
 > 本包不依赖任何 app，也不反向依赖 admin 的目录层。
 
 |               |                                                                                                                                                                                                                 |
@@ -15,8 +16,9 @@
 
 ## 它是什么
 
-`src/components/<Name>/` 下每个组件固定三件（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型），
-与它在 admin 的原位置逐字一致（迁移是整目录平移，不是文件重组；Password 额外带 `utils.ts`）：
+`src/components/<Name>/` 下**多数组件三件**（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型）；
+无自有 props 类型时可省 `types.ts`，子组件放同目录或 `src/`。形态与它在 admin 的原位置逐字一致
+（迁移是整目录平移，不是文件重组；Password 额外带 `utils.ts`）：
 
 | 组件     | 形态                                                                  | 实际依赖                                                                                                                              |
 | -------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -45,9 +47,13 @@
 
 ## 准入判据（组级 §3.2 的落点）
 
-import 了白名单外的三方能力库 → plugin。**重三方继续留 admin**：echarts / codemirror / tinymce /
-cropperjs / ali-oss / mind-elixir / json-editor-vue 一律不进本包，触发条件是第二个前端消费方
-或明确发布需求。
+import 了**轻三方能力库**（zxcvbn / signature_pad / html-to-image / libphonenumber 类）→ plugin，
+能力库走 **optional peer**。**重三方与宿主构建期虚拟模块继续留 admin**：cropperjs / echarts /
+codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*` 一律不进本包，
+触发条件是第二个前端消费方或明确发布需求。
+
+**业务子件必须通过 slot / props 注入**：本层组件不得内嵌读 store / api / locales 的 admin 组件。
+`PhoneNumberInput` 就是因此留 admin（见上）。
 
 层内禁止面（由 `pnpm walnut lint:ui-layers` + 包边界共同守）：
 
