@@ -30,11 +30,11 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 
 ### 1.2 三类包的准入
 
-| 组                    | 准入判据                                                                                                                                              | 形态                                                                                 |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `platform-any`        | **零平台专有 API 依赖 + ≥1 真实消费者**（纯度优先，D5）。密码学 / 安全类另加「双端逐字节同源」                                                        | 双模构建（CJS + ESM）、`types` → src、`import` / `require` → dist                    |
-| `platform-web`        | 依赖 vue / 浏览器 API、**不依赖任何 UI 组件库**；需要组件库的进 UI 包                                                                                 | 源码直消费（`exports` → `./src/*.ts`）、包级 `build.outputs: []`、vue 为 peer        |
-| UI 包（`@walnut/ui`） | 纯净度硬约束：peer 仅 `vue` + `naive-ui`；运行时 workspace 依赖仅平台包（contract / client / types），零 store / i18n / router / 业务包；重三方不进包 | 源码直消费起步：`exports` 直指 `./src/*.ts`，只被前端 bundler 消费（见 §6 解析口径） |
+| 组                    | 准入判据                                                                                                                                                                                           | 形态                                                                                 |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `platform-any`        | **零平台专有 API 依赖 + ≥1 真实消费者**（纯度优先，D5）。密码学 / 安全类另加「双端逐字节同源」                                                                                                     | 双模构建（CJS + ESM）、`types` → src、`import` / `require` → dist                    |
+| `platform-web`        | 依赖 vue / 浏览器 API、**不依赖任何 UI 组件库**；需要组件库的进 UI 包                                                                                                                              | 源码直消费（`exports` → `./src/*.ts`）、包级 `build.outputs: []`、vue 为 peer        |
+| UI 包（`@walnut/ui`） | 纯净度硬约束：peer 仅 `vue` + `naive-ui`；运行时 workspace 依赖仅平台包（client），零 store / i18n / router / 业务包；重三方不进包。HOC 已拆出为独立包，见 [HOC 包实施计划](./hoc-package-plan.md) | 源码直消费起步：`exports` 直指 `./src/*.ts`，只被前端 bundler 消费（见 §6 解析口径） |
 
 平台分组的机械守卫已存在：根 `turbo.json` 的 `boundaries` 拒 `platform-any` → `platform-web` / `platform-node`、`platform-web` → `platform-node`、`backend` → `platform-web`。**UI 包放进 `platform-web` 组即自动获得「不被后端依赖」的保证**。
 
@@ -191,7 +191,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 
 ### M1 `@walnut/ui` 建包 + 批次 1
 
-**建包**（按仓库既有的新建包 checklist，判据不抄步骤）：platform-web 组；`private: true`、`type: module`；`exports` 的 `./*` 指 `./src/*.ts`；`peerDependencies` 只放 `vue` + `naive-ui`（catalog 版本）；`dependencies` **如实登记迁入组件的实际 import**：`@walnut/contract`、`@walnut/client`（Dropdown 的 `useProps` / `isInSetup`）、`@walnut/types`（WithValue 的 `@walnut/types/universal`）、`easy-fns-ts`（TreeSelect / Select / WithValue）、`lodash-es`（WithValue / Transition）；批次 2 再补 `@zxcvbn-ts/core`、`@vueuse/core` 等。**纯净度评估**：这些都是平台基建与轻三方，且 `hoist: false` 下必须显式声明、否则包内解析直接失败；store / i18n / router / 业务依赖仍为零。包级 `turbo.json` 的 `tags` 为 `["shared", "platform-web"]`（带 `shared` 才能继承「shared 不得依赖 app」）、`build.outputs: []`；`tsconfig` 用 `vue.json` 预设；登记进 `pnpm-workspace.yaml` 的 `versioning.fixed` 组、commitlint `SCOPES`、knip 与文档三处（架构页 / turbo 包表 / package-scripts）。
+**建包**（按仓库既有的新建包 checklist，判据不抄步骤）：platform-web 组；`private: true`、`type: module`；`exports` 的 `./*` 指 `./src/*.ts`；`peerDependencies` 只放 `vue` + `naive-ui`（catalog 版本）；`dependencies` **如实登记迁入组件的实际 import**：`@walnut/client`（Dropdown 的 `useProps` / `isInSetup`）、`easy-fns-ts`（TreeSelect / Select）；批次 2 再补 `@zxcvbn-ts/core`、`@vueuse/core` 等（Transition 所需的 `lodash-es` 届时一并登记）。**HOC 已拆出为独立包**（`@walnut/hoc`），其依赖与迁移步骤见 [HOC 包实施计划](./hoc-package-plan.md)。**纯净度评估**：这些都是平台基建与轻三方，且 `hoist: false` 下必须显式声明、否则包内解析直接失败；store / i18n / router / 业务依赖仍为零。包级 `turbo.json` 的 `tags` 为 `["shared", "platform-web"]`（带 `shared` 才能继承「shared 不得依赖 app」）、`build.outputs: []`；`tsconfig` 用 `vue.json` 预设；登记进 `pnpm-workspace.yaml` 的 `versioning.fixed` 组、commitlint `SCOPES`、knip 与文档三处（架构页 / turbo 包表 / package-scripts）。
 
 ```jsonc
 // 示意（字段名与条件以建包批的定稿为准）：源码直消费 + peer 仅 vue / naive-ui
@@ -203,10 +203,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
   "peerDependencies": { "naive-ui": "catalog:", "vue": "catalog:" },
   "dependencies": {
     "@walnut/client": "workspace:*",
-    "@walnut/contract": "workspace:*",
-    "@walnut/types": "workspace:*",
     "easy-fns-ts": "catalog:",
-    "lodash-es": "catalog:",
   },
 }
 ```
@@ -214,7 +211,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 **迁入批次 1**：
 
 - **A 类纯透传**（主体只依赖 naive-ui）：DatePicker / InputNumber / Switch / DynamicTags / TimePicker；Dropdown 另依赖 `@walnut/client`（`useProps` / `isInSetup`），TreeSelect 依赖 `easy-fns-ts`。
-- **C 类值转换**（依赖 contract + `@walnut/types` + `easy-fns-ts` + `lodash-es`）：`HOC/WithValue`（`apps/admin/src/components/HOC/WithValue.tsx`）+ Select / Radio / Checkbox（Select 依赖 WithValue）。
+- **C 类值转换**：Select / Radio / Checkbox（通过已拆出的 `@walnut/hoc/WithValue` 复用值转换 HOC，见 [HOC 包实施计划](./hoc-package-plan.md)）。
 
 **三处同步（本批最大风险面）**：admin 有三套彼此不认识的组件发现机制——
 

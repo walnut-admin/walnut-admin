@@ -398,6 +398,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: 'libs 解耦残留与后续', link: '/content/plans/libs-decoupling-residuals' },
         { text: 'Package 下沉提案', link: '/content/plans/package-sinking-proposal' },
         { text: 'Package 抽离实施计划', link: '/content/plans/package-extraction-plan' },
+        { text: 'HOC 包实施计划', link: '/content/plans/hoc-package-plan' },
         { text: 'M1 @walnut/ui 建包细致计划', link: '/content/plans/ui-package-m1-plan' },
         { text: 'tooling 收束与根脚本改造计划', link: '/content/plans/tooling-restructure-plan' },
         { text: 'E2E 沙盒测试计划', link: '/content/plans/e2e-sandbox-plan' },
