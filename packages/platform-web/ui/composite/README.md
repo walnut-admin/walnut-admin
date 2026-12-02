@@ -3,7 +3,7 @@
 > Walnut Admin 的 UI **组合层**：组合 naive-ui / base 组件，产出新的字段或展示契约，
 > **源码直消费**。本包是 [UI 目录组](../README.md) 的 composite 层成员；六层模型、准入判据与
 > 依赖方向矩阵以组容器 README 为真源，本文件只写 composite 层自己的事实。
-> 依赖方向单向：`admin → ui-composite → { @walnut/ui, @walnut/ui-motion, @walnut/hoc, @walnut/client, @walnut/utils }`；
+> 依赖方向单向：`admin → ui-composite → { @walnut/ui, @walnut/ui-motion, @walnut/hoc, @walnut/client, @walnut/contract, @walnut/utils }`；
 > 矩阵还允许本层依赖 `@walnut/ui-motion`（P3 已落地）。本包不依赖任何 app，也不反向依赖 admin 的目录层。
 
 |               |                                                                                                                                                                               |
@@ -11,7 +11,7 @@
 | 目录          | `packages/platform-web/ui/composite`                                                                                                                                          |
 | 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                                                                                        |
 | 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 空 `outputs`）                                                           |
-| 依赖          | 运行期 `@walnut/ui` / `@walnut/ui-motion` / `@walnut/client` / `@walnut/hoc` / `@walnut/types` / `@walnut/utils` / `@vueuse/core` / `easy-fns-ts`；peer 仅 `vue` + `naive-ui` |
+| 依赖          | 运行期 `@walnut/ui` / `@walnut/ui-motion` / `@walnut/client` / `@walnut/contract` / `@walnut/hoc` / `@walnut/types` / `@walnut/utils` / `@vueuse/core` / `easy-fns-ts`；peer 仅 `vue` + `naive-ui` |
 
 ## 它是什么
 
@@ -21,6 +21,7 @@
 
 | 组件             | 形态                                                                      | 实际依赖                                                          |
 | ---------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| ApiSelect        | 请求驱动的远程 Select：分页 / 搜索 / 已选值回填，值走 `WithValue`         | naive-ui · `@walnut/contract` · `@walnut/client` · `@walnut/hoc` · `@walnut/ui/message` · `@walnut/utils` · `@vueuse/core` |
 | Radio            | options → `n-radio-group` / `n-space` / `n-radio`，值走 `WithValue`       | naive-ui · `@walnut/hoc/WithValue`                                |
 | Checkbox         | options → `n-checkbox-group` / `n-space` / `n-checkbox`，值走 `WithValue` | naive-ui · `@walnut/hoc/WithValue`                                |
 | Select           | tooltip 化的 `renderOption` + 透传 attrs，值走 `WithValue`                | naive-ui · easy-fns-ts · `@walnut/hoc`                            |

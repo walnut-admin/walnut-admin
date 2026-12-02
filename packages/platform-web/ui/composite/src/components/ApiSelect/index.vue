@@ -1,9 +1,12 @@
 <script lang="ts" setup>
-import type { BaseListParams, BaseListResponse } from '@walnut/contract/pagination'
+import type {
+  BaseListParams,
+  BaseListResponse,
+  IWalnutTableListState,
+} from '@walnut/contract/pagination'
 import type { OptionDataItem, Recordable, StringOrNumber } from 'easy-fns-ts'
 import type { SelectMixedOption } from 'naive-ui/lib/select/src/interface'
 import type { PropType } from 'vue'
-import type { IWalnutTableListState } from '@/components/UI/Table/src/hooks/useTableAPIListParams'
 import { useDebounceFn } from '@vueuse/core'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE } from '@walnut/contract/validation'
@@ -13,6 +16,7 @@ import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { toWalnutListParams } from '@walnut/utils/list-filters'
 import { isFunction } from 'easy-fns-ts'
 import { computed, onMounted, ref } from 'vue'
+import WSelect from '../Select/index.vue'
 
 // TODO rework
 defineOptions({

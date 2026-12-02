@@ -20,6 +20,7 @@
   "dependencies": {
     "@vueuse/core": "catalog:",
     "@walnut/client": "workspace:*",
+    "@walnut/contract": "workspace:*",
     "@walnut/hoc": "workspace:*",
     "@walnut/types": "workspace:*",
     "@walnut/ui": "workspace:*",

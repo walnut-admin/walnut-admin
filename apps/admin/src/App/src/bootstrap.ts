@@ -198,8 +198,8 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
       },
     },
     { name: 'locale-messages', level: 'degraded', timeout: true, run: loadLocaleMessages },
-    // UI 包的消息座位（`@walnut/ui/message`）：admin 的 `Advanced/ApiSelect` 不再直接 import
-    // 宿主的 `useAppMessage`，改从 `useUiMessage()` 取。`window.$message` 在 naive 的 provider
+    // UI 包的消息座位（`@walnut/ui/message`）：`@walnut/ui-composite` 的 `ApiSelect` 不再直接
+    // import 宿主的 `useAppMessage`，改从 `useUiMessage()` 取。`window.$message` 在 naive 的 provider
     // 挂载前是 undefined，所以座位方法**调用时**才取（未就绪时静默跳过，与 `useAppMessage`
     // 返回 `{}` 的口径一致）；这样第二个前端 app 也能用自己的消息实现替换。
     {

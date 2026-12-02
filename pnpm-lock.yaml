@@ -1946,6 +1946,9 @@ importers:
       '@walnut/client':
         specifier: workspace:*
         version: link:../../client
+      '@walnut/contract':
+        specifier: workspace:*
+        version: link:../../../platform-any/contract
       '@walnut/hoc':
         specifier: workspace:*
         version: link:../../hoc

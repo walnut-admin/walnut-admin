@@ -1,8 +1,8 @@
 <script lang="ts" setup>
 import type { SystemDevice, SystemDeviceHistoryUser, SystemUser } from '@walnut/api-types'
+import type { IWalnutTableListState } from '@walnut/contract'
 import type { DataTableColumn } from 'naive-ui'
 import type { WForm } from '@/components/UI/Form'
-import type { IWalnutTableListState } from '@/components/UI/Table/src/hooks/useTableAPIListParams'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { SystemPermissions } from '@walnut/contract'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'

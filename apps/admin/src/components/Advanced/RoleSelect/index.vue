@@ -1,8 +1,8 @@
 <script lang="ts" setup>
 import type { StringOrNumber } from 'easy-fns-ts'
 import { WithValueProps } from '@walnut/hoc/WithValue'
+import ApiSelect from '@walnut/ui-composite/components/ApiSelect/index'
 import { roleAPI } from '@/api/system/role'
-import ApiSelect from '../ApiSelect'
 
 defineOptions({
   name: 'WRoleSelect',
