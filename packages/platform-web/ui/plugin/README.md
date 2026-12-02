@@ -137,7 +137,10 @@ mind-elixir / json-editor-vue 一类）→ 同样进本包（ADR 0037 Decision 3
 - 禁止反向依赖 admin；允许依赖 base / composite / motion / hoc（矩阵见组容器 README §4）；
 - 禁止 `@walnut/ui/src/...` 深路径，一律走 exports 子路径；
 - 源码里的每个裸包说明符都必须在 `dependencies` / `devDependencies` / `peerDependencies`
-  之一声明（`lint:ui-layers` 的 `undeclared-dependency` 规则；optional peer 也在这三处之内）。
+  之一声明（`lint:ui-layers` 的 `undeclared-dependency` 规则；optional peer 也在这三处之内）；
+- 每个非必选 peer 必须**三处齐备**：`peerDependencies` + `peerDependenciesMeta.<name>.optional`
+  + `devDependencies`（peer / dev 两处版本同为 `catalog:`）。`vue` / `naive-ui` 两个必选 peer
+  不参与核对；缺任一处由 `lint:ui-layers` 的 `optional-peer-manifest` 规则报出。
 
 ## 导出面
 

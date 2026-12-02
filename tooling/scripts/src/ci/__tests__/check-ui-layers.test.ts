@@ -13,6 +13,7 @@ import {
   manifestNaiveUiField,
   motionManifestFinding,
   motionRuleOf,
+  optionalPeerManifestFindings,
   packageRootOf,
   pluginManifestFinding,
   readPluginManifest,
@@ -455,6 +456,69 @@ describe('plugin 声明面 —— 裸 import 必须在 manifest 落地', () => {
     expect(real).not.toBeNull()
     expect(declaredDependencies(real!).has('@zxcvbn-ts/core')).toBe(true)
     expect(declaredDependencies(real!).has('signature_pad')).toBe(true)
+  })
+})
+
+describe('optionalPeerManifestFindings —— optional peer 三处登记', () => {
+  const manifest = {
+    peerDependencies: {
+      vue: 'catalog:',
+      'naive-ui': 'catalog:',
+      'ali-oss': 'catalog:',
+    },
+    peerDependenciesMeta: { 'ali-oss': { optional: true } },
+    devDependencies: { 'ali-oss': 'catalog:' },
+  }
+
+  it('必选 peer 不参与核对，三处齐备的 optional peer 干净', () => {
+    expect(optionalPeerManifestFindings(manifest)).toEqual([])
+  })
+
+  it('非必选 peer 未标 optional -> optional-peer-manifest', () => {
+    expect(
+      optionalPeerManifestFindings(
+        { ...manifest, peerDependenciesMeta: {} },
+        'ui/plugin/package.json',
+      ),
+    ).toEqual([
+      {
+        file: 'ui/plugin/package.json',
+        line: 1,
+        rule: 'optional-peer-manifest',
+        snippet: expect.stringContaining('ali-oss'),
+      },
+    ])
+  })
+
+  it('optional peer 缺 devDependency -> optional-peer-manifest', () => {
+    expect(
+      optionalPeerManifestFindings({ ...manifest, devDependencies: {} }).map((f) => f.snippet),
+    ).toEqual([expect.stringContaining('devDependencies')])
+  })
+
+  it('peer / dev 版本必须同为 catalog: -> optional-peer-manifest', () => {
+    const findings = optionalPeerManifestFindings({
+      ...manifest,
+      devDependencies: { 'ali-oss': '1.0.0' },
+    })
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.rule).toBe('optional-peer-manifest')
+    expect(findings[0]?.snippet).toContain('catalog:')
+  })
+
+  it('meta 标了 optional 但不在 peerDependencies -> optional-peer-manifest', () => {
+    const findings = optionalPeerManifestFindings({
+      ...manifest,
+      peerDependenciesMeta: { ...manifest.peerDependenciesMeta, stale: { optional: true } },
+    })
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.snippet).toContain('stale')
+  })
+
+  it('真实 plugin manifest 的三处登记全部齐备', () => {
+    const real = readPluginManifest(REPO_ROOT)
+    expect(real).not.toBeNull()
+    expect(optionalPeerManifestFindings(real!)).toEqual([])
   })
 })
 

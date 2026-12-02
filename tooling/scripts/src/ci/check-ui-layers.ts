@@ -26,6 +26,11 @@
  * 7. **扫描面本身不许静默缩小**：四个已知层目录必须都在、都有 `package.json`、都有 ≥1 个
  *    扫描文件；未知子包目录必须显式登记（`NODE_OF_LAYER`）或进 allowlist，否则 direction /
  *    plugin 规则根本不会对它生效。plugin 的 `package.json` 缺失 / 解析失败同样 fail-closed。
+ * 8. **plugin 的 optional peer 三处登记**：`peerDependencies` +
+ *    `peerDependenciesMeta.<name>.optional: true` + `devDependencies` 必须同时成立，且 peer /
+ *    dev 两处版本同为 `catalog:`。`undeclared-dependency` 只看「有没有在任何字段声明」，
+ *    看不出 optional 声明是否完整；`vue` / `naive-ui` 是本层必选 peer，其余能力库必须按
+ *    optional 登记（判定见 `optionalPeerManifestFindings`）。
  *
  * ## 扫描面
  *
@@ -70,6 +75,7 @@ export type UiLayerRule =
   | 'layer-direction'
   | 'motion-naive-ui'
   | 'undeclared-dependency'
+  | 'optional-peer-manifest'
   | 'manifest-invalid'
   | 'layer-coverage'
   | 'unknown-subpackage'
@@ -82,6 +88,7 @@ const RULE_LABEL: Record<UiLayerRule, string> = {
   'layer-direction': '跨层依赖方向',
   'motion-naive-ui': 'motion 层 import naive-ui',
   'undeclared-dependency': 'plugin 层 import 未声明',
+  'optional-peer-manifest': 'plugin optional peer 三处登记',
   'manifest-invalid': 'plugin package.json 缺失/不可解析',
   'layer-coverage': '已知层缺失或扫描面为空',
   'unknown-subpackage': '未登记的 UI 子包',
@@ -322,6 +329,7 @@ export interface UiManifest {
   dependencies?: Record<string, string>
   devDependencies?: Record<string, string>
   peerDependencies?: Record<string, string>
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>
 }
 
 /**
@@ -352,6 +360,78 @@ export function declaredDependencies(manifest: UiManifest): Set<string> {
     for (const name of Object.keys(manifest[field] ?? {})) declared.add(name)
   }
   return declared
+}
+
+/**
+ * plugin 层的**必选 peer**：本层所有组件都依赖它们，当前 manifest 里不在
+ * `peerDependenciesMeta` 中（也不要求 optional 形态的 devDependency 登记）。
+ * 以实际 manifest 为判据 —— 若将来某个必选 peer 变成 optional，先改这里再改 manifest。
+ */
+export const PLUGIN_REQUIRED_PEERS: ReadonlySet<string> = new Set(['vue', 'naive-ui'])
+
+/**
+ * plugin 的 optional peer **三处登记**核对（规则 `optional-peer-manifest`）：
+ *
+ * 1. `peerDependencies` 里声明（`declaredDependencies` 的解析面）；
+ * 2. `peerDependenciesMeta.<name>.optional === true`（声明「用到该组件才必须装」）；
+ * 3. `devDependencies` 装同一版本（包内 `vue-tsc` / ESLint 的类型面）；
+ * 4. peer / dev 两处版本值一致且同为 `catalog:`（strict 模式的唯一合法来源）。
+ *
+ * 核对面是「声称为 optional 的 peer」+「所有非必选 peer 必须声明为 optional」：
+ * `vue` / `naive-ui`（`PLUGIN_REQUIRED_PEERS`）不参与本规则，其余 peer 缺任一处都报。
+ * `peerDependenciesMeta` 里标了 optional、却不在 `peerDependencies` 的陈旧条目同样报。
+ */
+export function optionalPeerManifestFindings(
+  manifest: UiManifest,
+  file = `${GROUP_ROOT}plugin/package.json`,
+): UiLayerFinding[] {
+  const findings: UiLayerFinding[] = []
+  const peers = manifest.peerDependencies ?? {}
+  const dev = manifest.devDependencies ?? {}
+  const meta = manifest.peerDependenciesMeta ?? {}
+  const violation = (snippet: string): UiLayerFinding => ({
+    file,
+    line: 1,
+    rule: 'optional-peer-manifest',
+    snippet,
+  })
+
+  for (const name of Object.keys(peers).sort()) {
+    if (PLUGIN_REQUIRED_PEERS.has(name)) continue
+
+    if (meta[name]?.optional !== true) {
+      findings.push(violation(`${name} 是 peer 但未在 peerDependenciesMeta 标 optional`))
+      continue
+    }
+
+    if (!Object.hasOwn(dev, name)) {
+      findings.push(
+        violation(`${name} 是 optional peer 但 devDependencies 未登记（类型检查拿不到同一版本）`),
+      )
+      continue
+    }
+
+    const peerVersion = peers[name]
+    const devVersion = dev[name]
+    if (peerVersion !== 'catalog:' || devVersion !== 'catalog:') {
+      findings.push(
+        violation(
+          `${name} 的 peer / dev 版本必须同为 catalog:（peer=${peerVersion}，dev=${devVersion}）`,
+        ),
+      )
+    }
+  }
+
+  for (const name of Object.keys(meta).sort()) {
+    if (meta[name]?.optional !== true) continue
+    if (!Object.hasOwn(peers, name)) {
+      findings.push(
+        violation(`${name} 在 peerDependenciesMeta 标了 optional 但不在 peerDependencies`),
+      )
+    }
+  }
+
+  return findings
 }
 
 /**
@@ -680,6 +760,7 @@ export function collectFindings(
   if (motionFinding) findings.push(motionFinding)
 
   const pluginManifest = readPluginManifest(repoRoot)
+  if (pluginManifest) findings.push(...optionalPeerManifestFindings(pluginManifest))
   for (const file of files)
     findings.push(...scanSource(file, readSource(repoRoot, file), pluginManifest))
 
@@ -706,7 +787,7 @@ export function main(): void {
   if (findings.length === 0) {
     line(
       'ok',
-      '四个已知层齐全；子包与 admin 里没有 @/ 别名、vue-i18n import、$t 引用、UI 包深路径、跨层反向依赖、motion 的 naive-ui 或 plugin 的未声明 import',
+      '四个已知层齐全；子包与 admin 里没有 @/ 别名、vue-i18n import、$t 引用、UI 包深路径、跨层反向依赖、motion 的 naive-ui、plugin 的未声明 import 或 optional peer 登记缺口',
     )
     return
   }
@@ -732,6 +813,9 @@ export function main(): void {
   )
   err(
     'plugin 层的每个裸 import 都要在 dependencies / devDependencies / peerDependencies 之一声明（optional peer 也在这三处）。',
+  )
+  err(
+    'plugin 的每个 optional peer 必须三处齐备：peerDependencies + peerDependenciesMeta.optional + devDependencies（peer / dev 版本同为 catalog:）。',
   )
   err(
     '已知层缺失 / 子包 src 为空 / 未登记子包都会让规则静默缩小扫描面；plugin 的 package.json 缺失或不可解析时声明面守卫不成立。',
