@@ -208,14 +208,18 @@ types 30、http 11、utils 1。**上述共享包全部有真实消费，没有�
 （不是纯类型），迁移时这两个包要随 UI 包一起声明可用的平台基建依赖与三方依赖；UI 包本身仍只把
 `vue` / `naive-ui` 设 peer。
 
-删除清理（短期，全部是零消费或调试残留）：
+删除清理（短期）：
 
 - admin：`apps/admin/src/utils/persistent/Cookie.ts`（4 行 shim → 消费方直连
-  `@walnut/client/browser/cookie`）、`apps/admin/src/hooks/app/useAppTextSelection.ts`（11 行调试残留）。
+  `@walnut/client/browser/cookie`）。
 - client 死面：`createWalnutStore`（0 消费，pinia 仍在依赖声明）、`useDraggableElement`（死导出）、
   `useExpireTimer`（零**外部**消费；client 内部 `persistent/storage/{sync,async}.ts` 两处在用）。
 - 可选：`~/*` 别名（tsconfig 有声明、Vite 未定义、全仓 0 使用）建议移除声明；
   `const/menu.ts` 与 `const/app.ts` 里的 contract 再导出 shim 酌情直连。
+
+**保留（2026-12-02 改判，不再列为删除项）**：`apps/admin/src/hooks/app/useAppTextSelection.ts`
+——全局选区监听 / 工具函数，`apps/admin/src/layout/default/index.vue:54` 已有调用点；此前「调试残留」
+的判定是误判，待接入更多场景。
 
 **明确不抽**（留 app 是正确形态）：views 全部、api 端点函数、store/modules、router/guard、
 `apps/admin/src/utils/http/interceptors/`（业务安全策略）、components 的 Business / App / Global /
@@ -567,14 +571,14 @@ drift spec）已是超样本水准。
 以下是**结论**，不是步骤；批次编号、验收命令、提交顺序由
 [实施计划](../plans/package-extraction-plan.md) 决定。
 
-| 档             | 计划应承接的结论                                                                                                                                                                                                                   | 判据 / 验收方向                                                                                |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| 短期第一批     | ① 契约四值（C1 / C2 / C4 上收 + C3 门禁优先）；② client 死面（`createWalnutStore` / `useDraggableElement` / `useExpireTimer`）；③ 三个纯函数进 `@walnut/utils`；④ admin 死文件（Cookie shim、`useAppTextSelection`）；⑤ 旧文档订正 | 动 contract 必须五处注册面 + 快照；server 留 re-export 壳；`pnpm types:check` / `pnpm test` 绿 |
-| 中期第一批     | UI 包批次 1（A 类 + C 类），源码直消费；componentMap / vite resolver / `components.d.ts` 三处同步 + 手动冒烟                                                                                                                       | 包内 `grep` 不到 store / router / i18n / 业务 import；demo 页逐项走查                          |
-| 中期第二批     | UI 包批次 2（B 类纯展示件）；`useAppDark` / `openOAuthWindow` 下沉 client（`useAppDark` 零改 wrapper；`openOAuthWindow` 改 1 处 import）                                                                                           | 消费方零改动或仅 import 路径变化；包 peer 声明正确                                             |
-| 中期（可并行） | 包治理：contract 根 barrel 收敛、共享包补 `sideEffects: false`、深路径说明符禁令、tag 分轴                                                                                                                                         | §5.3 的三选一与分轴方案；先快照允许边                                                          |
-| 长期触发       | Form / Table / Tree / CRUD 的 headless 拆分；后端 lib 整库升包（自建 dist + 装饰器元数据对拍）；element-plus 阶段 ③                                                                                                                | 第二个前端 app / 第二个 Node 产品线 / 对外发布（ADR 0007）                                     |
-| 永不           | Form / Table / CRUD / Tree 整体迁包；双层薄包装；typebot 式域小包；Infisical 式分仓                                                                                                                                                | §5.2                                                                                           |
+| 档             | 计划应承接的结论                                                                                                                                                                                            | 判据 / 验收方向                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 短期第一批     | ① 契约四值（C1 / C2 / C4 上收 + C3 门禁优先）；② client 死面（`createWalnutStore` / `useDraggableElement` / `useExpireTimer`）；③ 三个纯函数进 `@walnut/utils`；④ admin 死文件（Cookie shim）；⑤ 旧文档订正 | 动 contract 必须五处注册面 + 快照；server 留 re-export 壳；`pnpm types:check` / `pnpm test` 绿 |
+| 中期第一批     | UI 包批次 1（A 类 + C 类），源码直消费；componentMap / vite resolver / `components.d.ts` 三处同步 + 手动冒烟                                                                                                | 包内 `grep` 不到 store / router / i18n / 业务 import；demo 页逐项走查                          |
+| 中期第二批     | UI 包批次 2（B 类纯展示件）；`useAppDark` / `openOAuthWindow` 下沉 client（`useAppDark` 零改 wrapper；`openOAuthWindow` 改 1 处 import）                                                                    | 消费方零改动或仅 import 路径变化；包 peer 声明正确                                             |
+| 中期（可并行） | 包治理：contract 根 barrel 收敛、共享包补 `sideEffects: false`、深路径说明符禁令、tag 分轴                                                                                                                  | §5.3 的三选一与分轴方案；先快照允许边                                                          |
+| 长期触发       | Form / Table / Tree / CRUD 的 headless 拆分；后端 lib 整库升包（自建 dist + 装饰器元数据对拍）；element-plus 阶段 ③                                                                                         | 第二个前端 app / 第二个 Node 产品线 / 对外发布（ADR 0007）                                     |
+| 永不           | Form / Table / CRUD / Tree 整体迁包；双层薄包装；typebot 式域小包；Infisical 式分仓                                                                                                                         | §5.2                                                                                           |
 
 ### 7.2 交给计划的硬约束（调研结论）
 

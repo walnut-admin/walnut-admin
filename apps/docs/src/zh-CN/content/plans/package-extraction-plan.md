@@ -68,7 +68,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 | S2  | 设备 id 形态 drift 门禁（e2e 三份副本）                                         | —（可与 S1 并行）               | 待实施 |
 | S3  | 纯函数进 `@walnut/utils`：error-boundary / list-filters / nonce                 | S1 的注册面经验可直接复用       | 待实施 |
 | S4  | client 死面退役：`createWalnutStore` / `useDraggableElement` / `useExpireTimer` | —                               | 待实施 |
-| S5  | admin 清理：Cookie shim / `useAppTextSelection` / `~/*` 别名 / const 再导出评估 | S3、S4（import 面稳定后一次清） | 待实施 |
+| S5  | admin 清理：Cookie shim / `~/*` 别名 / const 再导出评估                         | S3、S4（import 面稳定后一次清） | 待实施 |
 | S6  | ADR 补录：UI 包重建 / 纯度准入 / 契约上收三件事                                 | S1 口径定稿后                   | 待实施 |
 
 建议主线：**S1 → S3 → S4 → S5 → S6**，S2 独立可并行。短期不改任何 OpenAPI 面，全部批次共享「`openapi:check` 零 diff」的验收前提。
@@ -166,11 +166,11 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 **条目**：
 
 1. `apps/admin/src/utils/persistent/Cookie.ts` 只是一层转发 shim：删文件，消费方直连 `@walnut/client/browser/cookie`。
-2. `apps/admin/src/hooks/app/useAppTextSelection.ts` 是调试残留：删；连带删除唯一调用点 `apps/admin/src/layout/default/index.vue`（当前 `:54` 的 `useAppTextSelection()`）。
+2. `apps/admin/src/hooks/app/useAppTextSelection.ts` **保留**（用户定性：全局选区监听工具函数，当前 `apps/admin/src/layout/default/index.vue` 的 `:54` 在用、待接入更多场景；2026-12-01 调研曾按 console.log 实现误判为调试残留，不删）。
 3. `~/*` 别名：`apps/admin/tsconfig.json` 声明了 `~/*` → `./types/*`，但 Vite 未定义、全仓 0 使用 → 移除声明（可选，随批做；留着会让下一个人以为它可用）。
 4. `const` 再导出 shim 直连评估：`apps/admin/src/const/menu.ts` / `apps/admin/src/const/app.ts` 里把 contract 常量重新导出为 `AppConst*` 命名。**判据不是「删 shim」而是「这层命名是否承担了仓内词汇」**——它给 admin 提供稳定的本地词汇，删掉会把 contract 的模块名散进视图。结论倾向保留，但在文件头注明「真源在 contract、这里只是别名」；确需直连的只做单独一两个点，不整批改。
 
-**验收**：admin `types:check` / `lint` 绿；`grep` 无 `utils/persistent/Cookie` 与 `useAppTextSelection`；`pnpm walnut build:admin`（或 CI 等价段）确认无按需加载断链。
+**验收**：admin `types:check` / `lint` 绿；`grep` 无 `utils/persistent/Cookie`；`pnpm walnut build:admin`（或 CI 等价段）确认无按需加载断链。
 
 ### S6 ADR 补录
 
