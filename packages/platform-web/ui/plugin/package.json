@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "sideEffects": [
-    "**/on-demand.ts"
+    "**/on-demand.ts",
+    "**/*.css"
   ],
   "exports": {
     "./*": "./src/*.ts"
@@ -50,6 +51,7 @@
     "cropperjs": "catalog:",
     "echarts": "catalog:",
     "html-to-image": "catalog:",
+    "json-editor-vue": "catalog:",
     "libphonenumber-js": "catalog:",
     "mind-elixir": "catalog:",
     "naive-ui": "catalog:",
@@ -77,6 +79,7 @@
     "cropperjs": "catalog:",
     "echarts": "catalog:",
     "html-to-image": "catalog:",
+    "json-editor-vue": "catalog:",
     "libphonenumber-js": "catalog:",
     "mind-elixir": "catalog:",
     "naive-ui": "catalog:",
@@ -129,6 +132,9 @@
       "optional": true
     },
     "html-to-image": {
+      "optional": true
+    },
+    "json-editor-vue": {
       "optional": true
     },
     "libphonenumber-js": {

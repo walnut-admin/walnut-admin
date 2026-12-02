@@ -53,13 +53,13 @@ import type { ICompExtraEmailInputProps } from '@walnut/ui-composite/components/
 import type { ICompExtraVerifyCodeProps } from '@walnut/ui-composite/components/VerifyCode/index'
 import type { ICompExtraTransitionProps } from '@walnut/ui-motion/components/Transition/index'
 import type { ValueOfAppConstTransitionName } from '@walnut/ui-motion/const/transition'
+import type { ICompVendorJSONEditorProps } from '@walnut/ui-plugin/components/JSONEditor/index'
 import type { ICompExtraPasswordProps } from '@walnut/ui-plugin/components/Password/index'
 import type { ICompExtraPhoneNumberInputProps } from '@walnut/ui-plugin/components/PhoneNumberInput/index'
 import type { ICompVendorTinymceProps } from '@walnut/ui-plugin/components/Tinymce/index'
 import type { ICompBusinessDictProps } from '@/components/Business/Dict'
 import type { ICompExtraIconPickerProps } from '@/components/Extra/IconPicker'
 import type { ICompExtraLocaleSelectProps } from '@/components/Extra/LocaleSelect'
-import type { ICompVendorJSONEditorProps } from '@/components/Vendor/JSONEditor'
 
 export declare type RuleType =
   | 'string'
