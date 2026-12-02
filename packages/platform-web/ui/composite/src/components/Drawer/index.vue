@@ -1,8 +1,9 @@
 <script lang="ts" setup>
 import type { ICompUIDrawerProps } from './types'
+import WTitle from '@walnut/ui/components/Title/index'
+import { useUiT } from '@walnut/ui/i18n'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
-import { computed } from 'vue'
-import { useAppRouter } from '@/router/index'
+import { NButton, NDrawer, NDrawerContent, NSpace, NSpin } from 'naive-ui'
 
 defineOptions({
   name: 'WCompUIDrawer',
@@ -12,15 +13,14 @@ const {
   closable = false,
   loading = false,
   defaultButton = true,
-  showInContent = false,
   beforeClose,
 } = defineProps<ICompUIDrawerProps>()
 
 const emits = defineEmits<{ yes: []; no: [] }>()
 
-const show = defineModel<boolean>('show', { required: true, default: false })
+const t = useUiT()
 
-const { currentRoute } = useAppRouter()
+const show = defineModel<boolean>('show', { required: true, default: false })
 
 function onNo() {
   emits('no')
@@ -43,27 +43,11 @@ const onUpdateShow = withErrorBoundary('onUpdateShow', async (v: boolean) => {
     if (!v) onNo()
   }
 })
-
-const getShowInContentProps = computed(() =>
-  showInContent
-    ? {
-        to: `#${String(currentRoute.value.name)}-content`,
-        trapFocus: false,
-        blockScroll: false,
-      }
-    : {},
-)
 </script>
 
 <template>
-  <n-drawer
-    :show="show"
-    native-scrollbar
-    :auto-focus="false"
-    v-bind="getShowInContentProps"
-    @update:show="onUpdateShow"
-  >
-    <n-drawer-content :native-scrollbar="false" :closable="closable">
+  <NDrawer :show="show" native-scrollbar :auto-focus="false" @update:show="onUpdateShow">
+    <NDrawerContent :native-scrollbar="false" :closable="closable">
       <template #header>
         <WTitle prefix="bar" :help-message="helpMessage">
           {{ title }}
@@ -71,29 +55,29 @@ const getShowInContentProps = computed(() =>
       </template>
 
       <template #default>
-        <n-spin :show="loading">
+        <NSpin :show="loading">
           <slot />
-        </n-spin>
+        </NSpin>
       </template>
 
       <template #footer>
         <slot v-if="$slots.footer" name="footer" />
-        <n-space v-else-if="defaultButton" size="small">
-          <n-button size="small" :disabled="loading" @click="onUpdateShow(false)">
-            {{ $t('app.base.no') }}
-          </n-button>
+        <NSpace v-else-if="defaultButton" size="small">
+          <NButton size="small" :disabled="loading" @click="onUpdateShow(false)">
+            {{ t('app.base.no', undefined, 'No') }}
+          </NButton>
 
-          <n-button
+          <NButton
             size="small"
             type="primary"
             :disabled="loading"
             :loading="loading"
             @click="onYes"
           >
-            {{ $t('app.base.yes') }}
-          </n-button>
-        </n-space>
+            {{ t('app.base.yes', undefined, 'Yes') }}
+          </NButton>
+        </NSpace>
       </template>
-    </n-drawer-content>
-  </n-drawer>
+    </NDrawerContent>
+  </NDrawer>
 </template>

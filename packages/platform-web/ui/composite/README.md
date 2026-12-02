@@ -45,6 +45,7 @@
 | QRCode           | `n-qr-code` + 过期倒计时浮层；三处文案由 props 传入                       | naive-ui · `@walnut/ui-motion` · `@vueuse/core` · `@walnut/types` |
 | JSON             | `n-code` + Scrollbar + Copy 悬停按钮，带 JSON 格式化                      | naive-ui · `@walnut/ui-motion` · `@vueuse/core`                   |
 | Modal            | 卡片式弹窗：标题 / 全屏切换 / 滚动内容 / 默认按钮；文案走 `useUiT()` 座位 | naive-ui · `@walnut/ui` · `@walnut/utils` · easy-fns-ts           |
+| Drawer           | 抽屉：标题 / 滚动内容 / 默认按钮；文案走 `useUiT()` 座位                  | naive-ui · `@walnut/ui` · `@walnut/utils`                         |
 | TransitionSelect | 过渡名分组下拉（值来自 `@walnut/ui-motion/const/transition`）             | naive-ui · `@walnut/ui-motion`                                    |
 
 **依赖是逐组件 grep 出来的，不是预抄的**：`@walnut/ui` 只被真正组合 base 组件的成员命中
