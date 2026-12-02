@@ -1,8 +1,10 @@
 {
+  // 组容器的**仅转发** tsconfig：不参与 typecheck，只服务 Vite 8 / rolldown 的 tsconfig 解析。
+  // 参考仓实测：Vite 在 transform `.vue` 时会越过包根再找一层；容器缺 tsconfig 时
+  // `.vue` transform 全档失败（UI 层级架构计划 §9 #7）。子包自己的 tsconfig.json 仍是
+  // 类型检查的真源；本文件只把 extends 目标摆在一个可被解析的位置。
   "extends": "@walnut/tsconfig/vue.json",
-  "compilerOptions": {
-    "types": []
-  },
-  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue"],
-  "exclude": ["node_modules", "dist"]
+  // 覆盖所有子包的源码，让这份转发配置在形态上完整（不会有人拿它跑 tsc）。
+  "include": ["*/src/**/*"],
+  "exclude": ["**/node_modules", "**/dist"]
 }

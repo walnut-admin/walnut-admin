@@ -225,7 +225,9 @@ const config: KnipConfig = {
     },
     // 有 `.vue`（组件实现）：project 必须把三种扩展名都收进来。
     // 刻意不写 entry —— `./*` 子路径通配按 client / http 口径推导入口。
-    'packages/platform-web/ui': {
+    // 2026-12-02 P0 起 `packages/platform-web/ui/` 是目录组容器（无 package.json），
+    // 包本身在 `base/` 子目录；workspace 的 key 必须跟着包目录走。
+    'packages/platform-web/ui/base': {
       project: ['src/**/*.{ts,tsx,vue}'],
     },
     // tooling/* 刻意**不写 entry**：knip 能从 package.json 的 `exports`（预设/通用能力）

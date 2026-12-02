@@ -34,8 +34,14 @@ describe('isWorkspacePackageDir —— 与 pnpm-workspace.yaml 的 packages 字�
       expect(isWorkspacePackageDir(sampleDir(glob)), `glob ${glob} 的样本目录应被认下`).toBe(true)
   })
 
-  it('接受三种形态：apps/<x>、tooling/<x>、packages/<组>/<x>', () => {
-    for (const dir of ['apps/admin', 'tooling/scripts', 'packages/platform-any/contract'])
+  it('接受三种形态：apps/<x>、tooling/<x>、packages/<组>/…/<x>（含目录组容器的子包）', () => {
+    for (const dir of [
+      'apps/admin',
+      'tooling/scripts',
+      'packages/platform-any/contract',
+      // 2026-12-02 P0：`packages/platform-web/ui/` 是组容器（无 manifest），包在 base/ 下
+      'packages/platform-web/ui/base',
+    ])
       expect(isWorkspacePackageDir(dir), dir).toBe(true)
   })
 
