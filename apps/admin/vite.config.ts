@@ -37,6 +37,7 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   Checkbox: '@walnut/ui-composite/components/Checkbox/index',
   ColorPicker: '@walnut/ui/components/ColorPicker/index',
   Copy: '@walnut/ui-composite/components/Copy/index',
+  CountryCallingSelect: '@walnut/ui-composite/components/CountryCallingSelect/index',
   DatePicker: '@walnut/ui/components/DatePicker/index',
   DemoCard: '@walnut/ui-composite/components/DemoCard/index',
   Descriptions: '@walnut/ui-composite/components/Descriptions/index',

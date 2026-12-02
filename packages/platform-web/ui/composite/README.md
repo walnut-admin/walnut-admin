@@ -19,39 +19,42 @@
 无自有 props 类型时可省 `types.ts`，子组件放同目录或 `src/`（如 `TransitionSelect` 复用
 `Select`、只留两件）。形态与它在 admin / base 里的原位置逐字一致（迁移是整目录平移，不是文件重组）：
 
-| 组件             | 形态                                                                                  | 实际依赖                                                                                                                   |
-| ---------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| ApiSelect        | 请求驱动的远程 Select：分页 / 搜索 / 已选值回填，值走 `WithValue`                     | naive-ui · `@walnut/contract` · `@walnut/client` · `@walnut/hoc` · `@walnut/ui/message` · `@walnut/utils` · `@vueuse/core` |
-| AppFullScreen    | 全屏切换图标 + tooltip（文案走 `useUiT()` 座位），`index.ts` 走 hoc 异步壳            | naive-ui · `@walnut/ui` · `@walnut/hoc`                                                                                    |
-| AppNotAuthorized | 403 结果页（标题 / 描述走 `useUiT()` 座位）                                           | naive-ui · `@walnut/ui`                                                                                                    |
-| Radio            | options → `n-radio-group` / `n-space` / `n-radio`，值走 `WithValue`                   | naive-ui · `@walnut/hoc/WithValue`                                                                                         |
-| Checkbox         | options → `n-checkbox-group` / `n-space` / `n-checkbox`，值走 `WithValue`             | naive-ui · `@walnut/hoc/WithValue`                                                                                         |
-| Select           | tooltip 化的 `renderOption` + 透传 attrs，值走 `WithValue`                            | naive-ui · easy-fns-ts · `@walnut/hoc`                                                                                     |
-| TreeSelect       | 值 / 路径 / 展开键派生，indeterminate 处理                                            | naive-ui · easy-fns-ts                                                                                                     |
-| Dropdown         | 右键定位 + `useProps` + 命令式 hook                                                   | naive-ui · `@walnut/client`                                                                                                |
-| ButtonConfirm    | `n-popconfirm` + base Button；确认文案走 `useUiT()` 座位                              | naive-ui · `@walnut/ui`                                                                                                    |
-| ButtonGroup      | `n-button-group` + base Button 列表                                                   | naive-ui · `@walnut/ui`                                                                                                    |
-| ButtonRetry      | 倒计时包装（`retryKey` / 持久化恢复）+ 纯展示件（`presentational.vue`）               | `@walnut/ui` · `@walnut/types` · `@walnut/client`                                                                          |
-| IconButton       | base Button + base Icon；tooltip / confirm 两种叠加态                                 | naive-ui · `@walnut/ui` · `@vueuse/core`                                                                                   |
-| Card             | `n-card` + base Arrow / composite IconButton 的 header 预设                           | naive-ui · `@walnut/ui`                                                                                                    |
-| DemoCard         | demo 页卡片外壳：`WCard`(collapse) + `WTitle`                                         | `@walnut/ui`                                                                                                               |
-| DictLabel        | 字典值展示：`options` 由调用方传入，文案走 `useUiT()` 座位；tagType 决定 tag / 文本   | naive-ui · `@walnut/ui` · easy-fns-ts                                                                                      |
-| Dict             | 字典字段渲染：select / checkbox / radio 三形态，`options` 由调用方传入                | naive-ui · `@walnut/ui`                                                                                                    |
-| Descriptions     | 描述列表：tag / link / json / dict 四类渲染 + 复制按钮；字典候选走 `dictOptions` prop | naive-ui · `@walnut/client` · `@walnut/ui` · `@walnut/ui-motion` · lodash-es                                               |
-| Copy             | 剪贴板按钮（文字 / 图标两种形态），带错误边界                                         | naive-ui · `@walnut/utils` · `@vueuse/core`                                                                                |
-| VerifyCode       | `n-input-otp` + ButtonRetry + 持久化倒计时                                            | naive-ui · `@walnut/utils` · `@vueuse/core`                                                                                |
-| CapsLockTooltip  | CapsLock 状态提示；文案由 `tooltipText` prop 传入                                     | naive-ui · `@vueuse/core`                                                                                                  |
-| EmailInput       | 邮箱后缀自动补全；占位文案由 `placeholderText` prop 传入                              | naive-ui · `@walnut/client`                                                                                                |
-| Scrollbar        | naive Scrollbar 封装 + 横向滚轮劫持；reducedMotion 读媒体查询                         | naive-ui · `@walnut/client` · `@vueuse/core`                                                                               |
-| QRCode           | `n-qr-code` + 过期倒计时浮层；三处文案由 props 传入                                   | naive-ui · `@walnut/ui-motion` · `@vueuse/core` · `@walnut/types`                                                          |
-| JSON             | `n-code` + Scrollbar + Copy 悬停按钮，带 JSON 格式化                                  | naive-ui · `@walnut/ui-motion` · `@vueuse/core`                                                                            |
-| Modal            | 卡片式弹窗：标题 / 全屏切换 / 滚动内容 / 默认按钮；文案走 `useUiT()` 座位             | naive-ui · `@walnut/ui` · `@walnut/utils` · easy-fns-ts                                                                    |
-| Drawer           | 抽屉：标题 / 滚动内容 / 默认按钮；文案走 `useUiT()` 座位                              | naive-ui · `@walnut/ui` · `@walnut/utils`                                                                                  |
-| TransitionSelect | 过渡名分组下拉（值来自 `@walnut/ui-motion/const/transition`）                         | naive-ui · `@walnut/ui-motion`                                                                                             |
+| 组件                 | 形态                                                                                  | 实际依赖                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| ApiSelect            | 请求驱动的远程 Select：分页 / 搜索 / 已选值回填，值走 `WithValue`                     | naive-ui · `@walnut/contract` · `@walnut/client` · `@walnut/hoc` · `@walnut/ui/message` · `@walnut/utils` · `@vueuse/core` |
+| AppFullScreen        | 全屏切换图标 + tooltip（文案走 `useUiT()` 座位），`index.ts` 走 hoc 异步壳            | naive-ui · `@walnut/ui` · `@walnut/hoc`                                                                                    |
+| AppNotAuthorized     | 403 结果页（标题 / 描述走 `useUiT()` 座位）                                           | naive-ui · `@walnut/ui`                                                                                                    |
+| Radio                | options → `n-radio-group` / `n-space` / `n-radio`，值走 `WithValue`                   | naive-ui · `@walnut/hoc/WithValue`                                                                                         |
+| Checkbox             | options → `n-checkbox-group` / `n-space` / `n-checkbox`，值走 `WithValue`             | naive-ui · `@walnut/hoc/WithValue`                                                                                         |
+| Select               | tooltip 化的 `renderOption` + 透传 attrs，值走 `WithValue`                            | naive-ui · easy-fns-ts · `@walnut/hoc`                                                                                     |
+| TreeSelect           | 值 / 路径 / 展开键派生，indeterminate 处理                                            | naive-ui · easy-fns-ts                                                                                                     |
+| Dropdown             | 右键定位 + `useProps` + 命令式 hook                                                   | naive-ui · `@walnut/client`                                                                                                |
+| ButtonConfirm        | `n-popconfirm` + base Button；确认文案走 `useUiT()` 座位                              | naive-ui · `@walnut/ui`                                                                                                    |
+| ButtonGroup          | `n-button-group` + base Button 列表                                                   | naive-ui · `@walnut/ui`                                                                                                    |
+| ButtonRetry          | 倒计时包装（`retryKey` / 持久化恢复）+ 纯展示件（`presentational.vue`）               | `@walnut/ui` · `@walnut/types` · `@walnut/client`                                                                          |
+| IconButton           | base Button + base Icon；tooltip / confirm 两种叠加态                                 | naive-ui · `@walnut/ui` · `@vueuse/core`                                                                                   |
+| Card                 | `n-card` + base Arrow / composite IconButton 的 header 预设                           | naive-ui · `@walnut/ui`                                                                                                    |
+| DemoCard             | demo 页卡片外壳：`WCard`(collapse) + `WTitle`                                         | `@walnut/ui`                                                                                                               |
+| DictLabel            | 字典值展示：`options` 由调用方传入，文案走 `useUiT()` 座位；tagType 决定 tag / 文本   | naive-ui · `@walnut/ui` · easy-fns-ts                                                                                      |
+| Dict                 | 字典字段渲染：select / checkbox / radio 三形态，`options` 由调用方传入                | naive-ui · `@walnut/ui`                                                                                                    |
+| Descriptions         | 描述列表：tag / link / json / dict 四类渲染 + 复制按钮；字典候选走 `dictOptions` prop | naive-ui · `@walnut/client` · `@walnut/ui` · `@walnut/ui-motion` · lodash-es                                               |
+| Copy                 | 剪贴板按钮（文字 / 图标两种形态），带错误边界                                         | naive-ui · `@walnut/utils` · `@vueuse/core`                                                                                |
+| CountryCallingSelect | 国家码下拉：国旗 / 首选分组 / 白黑名单；默认国家码由 `defaultCountry` prop 注入       | naive-ui · `@walnut/client` · `@walnut/ui`                                                                                 |
+| VerifyCode           | `n-input-otp` + ButtonRetry + 持久化倒计时                                            | naive-ui · `@walnut/utils` · `@vueuse/core`                                                                                |
+| CapsLockTooltip      | CapsLock 状态提示；文案由 `tooltipText` prop 传入                                     | naive-ui · `@vueuse/core`                                                                                                  |
+| EmailInput           | 邮箱后缀自动补全；占位文案由 `placeholderText` prop 传入                              | naive-ui · `@walnut/client`                                                                                                |
+| Scrollbar            | naive Scrollbar 封装 + 横向滚轮劫持；reducedMotion 读媒体查询                         | naive-ui · `@walnut/client` · `@vueuse/core`                                                                               |
+| QRCode               | `n-qr-code` + 过期倒计时浮层；三处文案由 props 传入                                   | naive-ui · `@walnut/ui-motion` · `@vueuse/core` · `@walnut/types`                                                          |
+| JSON                 | `n-code` + Scrollbar + Copy 悬停按钮，带 JSON 格式化                                  | naive-ui · `@walnut/ui-motion` · `@vueuse/core`                                                                            |
+| Modal                | 卡片式弹窗：标题 / 全屏切换 / 滚动内容 / 默认按钮；文案走 `useUiT()` 座位             | naive-ui · `@walnut/ui` · `@walnut/utils` · easy-fns-ts                                                                    |
+| Drawer               | 抽屉：标题 / 滚动内容 / 默认按钮；文案走 `useUiT()` 座位                              | naive-ui · `@walnut/ui` · `@walnut/utils`                                                                                  |
+| TransitionSelect     | 过渡名分组下拉（值来自 `@walnut/ui-motion/const/transition`）                         | naive-ui · `@walnut/ui-motion`                                                                                             |
 
 **依赖是逐组件 grep 出来的，不是预抄的**：`@walnut/ui` 只被真正组合 base 组件的成员命中
-（ButtonConfirm / ButtonGroup / ButtonRetry / IconButton / Card）；`@walnut/client` 命中 Dropdown
-（`useProps` / `isInSetup`）、EmailInput（共享 navigator language）、Scrollbar（共享
+（ButtonConfirm / ButtonGroup / ButtonRetry / IconButton / Card），以及 `useUiT()` 文案座位
+（CountryCallingSelect 等）；`@walnut/client` 命中 Dropdown
+（`useProps` / `isInSetup`）、EmailInput（共享 navigator language）、CountryCallingSelect
+（共享 navigator language / network 状态）、Scrollbar（共享
 prefers-reduced-motion）与倒计时 hook 的持久化存储；`@walnut/ui-motion` 命中 QRCode / JSON
 （过渡浮层）与 TransitionSelect（过渡名常量）。
 
@@ -125,6 +128,9 @@ base 包 `@walnut/ui/i18n` 的 `useUiT()` 座位（`t(key, params?, fallback?)`�
   薄壳）、Modal / Drawer / Descriptions（Descriptions 的字典候选改 `dictOptions` prop，外链
   打开内联；Drawer 删除无人使用的 `showInContent`）。composite 由此获得首个非空 `<style>`
   （Modal 的 `.modal-fullscreen`），`sideEffects` 从 `false` 改为白名单。
+- 2026-12-03 B3：从 admin 迁入 CountryCallingSelect。geo store 读取改为 `defaultCountry`
+  prop（在线时宿主注入；离线仍按 `navigator.language` 推断），`$t` 改 `useUiT()` 带 fallback；
+  国旗样式 `icon.css` 随组件进入本包（`sideEffects` 白名单已覆盖 `**/*.css`）。
 
 ## 相关
 

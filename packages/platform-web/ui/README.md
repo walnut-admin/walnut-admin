@@ -23,14 +23,14 @@
 
 ## 2. 六层模型
 
-| 层 id          | 定义                                             | 落地形态         | 典型组件                                                                     |
-| -------------- | ------------------------------------------------ | ---------------- | ---------------------------------------------------------------------------- |
-| `ui-base`      | naive 透传 + 零依赖的静态展示原语                | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title |
-| `ui-composite` | 组合 base 或 naive，产出新的字段 / 展示契约      | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode    |
-| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示         | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                |
-| `ui-plugin`    | 以轻三方库为能力核心的封装                       | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）                                 |
-| `ui-advanced`  | 复杂表单 / 表格 / 树 / 弹层编排                  | **admin 目录层** | Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect       |
-| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件 | **admin 目录层** | Dict / DictLabel / RoleSelect / AvatarUpload / AreaCascader / LocaleSelect   |
+| 层 id          | 定义                                             | 落地形态         | 典型组件                                                                                         |
+| -------------- | ------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------ |
+| `ui-base`      | naive 透传 + 零依赖的静态展示原语                | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title                     |
+| `ui-composite` | 组合 base 或 naive，产出新的字段 / 展示契约      | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode / CountryCallingSelect |
+| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示         | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                                    |
+| `ui-plugin`    | 以轻三方库为能力核心的封装                       | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）                                                     |
+| `ui-advanced`  | 复杂表单 / 表格 / 树 / 弹层编排                  | **admin 目录层** | Form / Table / Tree / Descriptions / Modal / Drawer / CRUD / ApiSelect                           |
+| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件 | **admin 目录层** | Dict / DictLabel / RoleSelect / AvatarUpload / LocaleSelect                                      |
 
 `App/`、`Global/`、`Global/AI` 是**宿主应用面**，不属于这六层；不要为了「归层」把它们塞进 `ui-business`。
 
@@ -38,8 +38,7 @@
 
 **前置：先算全依赖面。** 组件 import 的模块之外，**模板标签经 resolver 解析到的组件、组合到的
 admin 组件、宿主构建期虚拟模块（`virtual:*`）都算依赖**。命中 admin 组件 / `virtual:*` / `@/`
-业务面且解耦不掉 → **留 admin**（`IconPicker` 走 `<WModal>` + `virtual:icon/*`、
-`PhoneNumberInput` 内嵌读 store 的 `CountryCallingSelect`，都是这样被挡下的）。
+业务面且解耦不掉 → **留 admin**（`IconPicker` 走 `<WModal>` + `virtual:icon/*`，就是这样被挡下的）。
 
 1. 有 `@/store` / `@/router` / `@/api` / `@/locales` / `vue-i18n` / `$t`？→ 先判断能否用
    props / inject 解耦；解耦不掉 → `ui-business`，不进包。
@@ -57,9 +56,10 @@ admin 组件、宿主构建期虚拟模块（`virtual:*`）都算依赖**。命�
 
 **都不命中 → 留 admin**：不要为了「归层」把它硬塞进最接近的包。
 
-**plugin 内的业务子件必须通过 slot / props 注入，不得内嵌 admin 组件。** `PhoneNumberInput` 是
-反例：本体只是 libphonenumber 的轻封装，但内嵌了读 store 的 `CountryCallingSelect`，于是整个
-组件只能留在宿主。需要共享子件时，把它做成 props / slot，或先把子件本身解耦。
+**plugin 内的业务子件必须通过 slot / props 注入，不得内嵌 admin 组件。** `PhoneNumberInput`
+曾因此留在宿主：本体只是 libphonenumber 的轻封装，但内嵌了读 store 的 `CountryCallingSelect`。
+B3 批先把 `CountryCallingSelect` 的 geo store 解耦成 `defaultCountry` prop 并迁入 composite。
+需要共享子件时，把它做成 props / slot，或先把子件本身解耦。
 
 **轻三方白名单**只有五项：`vue`、`@vueuse/core`、`easy-fns-ts`、`lodash-es`、`@iconify/vue`。
 平台包（`@walnut/client` / `@walnut/contract` / `@walnut/types` / `@walnut/utils`）不算三方，
@@ -85,8 +85,8 @@ composite → motion 的边（QRCode / JSON / TransitionSelect）随之启用；
 **peer 只有 `vue`** 的层，且禁止 import `naive-ui`。
 P4 落地 `@walnut/ui-plugin`（Password / SignPad），plugin → base / composite 的边
 （`useUiT` / CapsLockTooltip / Icon）随之启用；三方能力库走 **optional peer**，不进
-`dependencies`。PhoneNumberInput 因内部 `CountryCallingSelect` 读宿主 store 暂留 admin，
-原因见 [plugin README](./plugin/README.md)。
+`dependencies`。B3 批把 `CountryCallingSelect` 解耦后迁入 composite，见
+[plugin README](./plugin/README.md)。
 `pnpm walnut lint:ui-layers` 的依赖方向规则会按本表逐包核对 import；新增依赖前先查这张表，
 不要在层与层之间开反向边。
 
@@ -103,9 +103,10 @@ P4 落地 `@walnut/ui-plugin`（Password / SignPad），plugin → base / compos
 `lint:ui-layers` 的扫描面是 `packages/platform-web/ui/*/src/**`，新增子包自动纳入，不需要改脚本。
 
 **`sideEffects` 逐包声明（M4）**：`@walnut/ui`、`@walnut/ui-motion` 与 `@walnut/ui-composite` 有非空
-`<style>` 块（base：Arrow 的旋转 / 过渡规则、Icon 的 `svg { outline: none }`；motion：TextScroll 的全局
-`@keyframes text_scroll_horizontal`、FlipClock / Flipper 的 scoped 样式；composite：Modal 的全屏
-`.modal-fullscreen` 规则），声明为 `["**/*.vue", "**/*.css"]`；`@walnut/ui-plugin` 当前零样式
+`<style>` 块或 CSS import（base：Arrow 的旋转 / 过渡规则、Icon 的 `svg { outline: none }`；motion：
+TextScroll 的全局 `@keyframes text_scroll_horizontal`、FlipClock / Flipper 的 scoped 样式；composite：
+Modal 的全屏 `.modal-fullscreen` 规则与 CountryCallingSelect 的 `icon.css` 国旗样式），声明为
+`["**/*.vue", "**/*.css"]`；`@walnut/ui-plugin` 当前零样式
 （plugin 的 SignPad 是空 `<style scoped></style>`），声明 `false`。**触发条件**：任一标 `false`
 的子包新增非空 `<style>` 或 CSS import，必须同步把该包改成白名单 —— 否则支持 `sideEffects`
 的打包器会把样式树摇掉（对外发布前尤其危险；当前 admin 的 Vite 8 构建只在裸包名解析处应用

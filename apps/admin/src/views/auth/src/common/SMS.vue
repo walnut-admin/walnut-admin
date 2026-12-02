@@ -11,6 +11,7 @@ import { useForm } from '@/components/UI/Form'
 import { useAppMsgWarning } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
 import { mainoutConst } from '@/router/routes/mainout'
+import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 import { useAppStoreNaive } from '@/store/modules/app/app-naive'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import { openExternalLink } from '@/utils/window/open'
@@ -23,6 +24,7 @@ defineOptions({
 const { t } = useAppI18n()
 const userStoreAuth = useAppStoreUserAuth()
 const appStoreNaive = useAppStoreNaive()
+const appStoreGeoIP = useAppStoreGeoIP()
 
 const countryCallingCode = ref()
 const SMSFormData = reactive<NullableRecord<AuthOtpVerifyRequest & { agree: string }>>({
@@ -95,6 +97,7 @@ const [register, { validate }] = useForm<typeof SMSFormData>({
         preferred: true,
         example: true,
         autoDefaultCountry: true,
+        defaultCountry: appStoreGeoIP.getCountryCode,
         onChange: (val: ICompExtraPhoneNumberInputUpdateParams) => {
           countryCallingCode.value = val.countryCallingCode
         },

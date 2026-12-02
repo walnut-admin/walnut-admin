@@ -15,6 +15,7 @@ import { useAppMsgSuccess } from '@/hooks/component/useMessage'
 
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { useAppI18n } from '@/locales/index'
+import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 
 defineOptions({
   name: 'WMeTabSecurityTab1OTP',
@@ -30,6 +31,7 @@ const emits = defineEmits<{
 }>()
 
 const { t } = useAppI18n()
+const appStoreGeoIP = useAppStoreGeoIP()
 
 const actionType = ref<'bind' | 'verify'>('bind')
 const type = ref<SystemUserIdentityType>()
@@ -180,6 +182,7 @@ const [registerPhone, { onOpen: onOpenPhoneModal, onClose: onClosePhoneModal }] 
         preferred: true,
         example: true,
         autoDefaultCountry: true,
+        defaultCountry: appStoreGeoIP.getCountryCode,
         onChange: (val: ICompExtraPhoneNumberInputUpdateParams) => {
           countryCallingCode.value = val.countryCallingCode
         },

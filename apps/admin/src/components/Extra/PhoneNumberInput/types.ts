@@ -9,6 +9,8 @@ export interface ICompExtraPhoneNumberInputProps {
   whiteList?: CountryCode[]
   blackList?: CountryCode[]
   autoDefaultCountry?: boolean
+  /** `autoDefaultCountry` 在线时使用的默认国家码，由宿主注入（admin 侧读 geo store） */
+  defaultCountry?: string
   autoFocusAfterCountrySelect?: boolean
   onUpdate?: (val: ICompExtraPhoneNumberInputUpdateParams) => void
 }

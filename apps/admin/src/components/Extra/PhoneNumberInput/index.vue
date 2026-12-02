@@ -21,6 +21,7 @@ const {
   disabled = false,
   example = false,
   autoDefaultCountry = false,
+  defaultCountry,
   autoFocusAfterCountrySelect = false,
 } = defineProps<ICompExtraPhoneNumberInputProps>()
 
@@ -127,6 +128,7 @@ function onUpdateInputValue(v: string) {
           :flag="flag"
           :preferred="preferred"
           :auto-default-country="autoDefaultCountry"
+          :default-country="defaultCountry"
           :white-list="whiteList"
           :black-list="blackList"
           @update:value="onUpdateSelectValue"

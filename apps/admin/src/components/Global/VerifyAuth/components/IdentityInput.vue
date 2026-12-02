@@ -8,6 +8,7 @@ import { isEmailAddress, isPhoneNumber } from '@walnut/client/regex'
 import { computed, inject, ref } from 'vue'
 import { useForm } from '@/components/UI/Form'
 import { useAppI18n } from '@/locales/index'
+import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 
 /**
  * Step 2: Identity Input (Bind Mode)
@@ -20,6 +21,7 @@ defineOptions({
 })
 
 const { t } = useAppI18n()
+const appStoreGeoIP = useAppStoreGeoIP()
 
 // Form data - using useState pattern from otp.vue
 const { stateRef: formData } = useState({
@@ -69,6 +71,7 @@ const schemas = computed<WForm.Schema.Item<typeof formData.value>[]>(() => {
             preferred: true,
             example: true,
             autoDefaultCountry: true,
+            defaultCountry: appStoreGeoIP.getCountryCode,
             onChange: (val: ICompExtraPhoneNumberInputUpdateParams) => {
               countryCallingCode.value = val.countryCallingCode!
             },

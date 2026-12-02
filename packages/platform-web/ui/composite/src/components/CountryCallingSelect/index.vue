@@ -1,17 +1,17 @@
 <script lang="tsx" setup>
-import type { CountryCode } from 'libphonenumber-js'
 import type { SelectFilter, SelectRenderTag } from 'naive-ui'
 import type { SelectMixedOption } from 'naive-ui/lib/select/src/interface'
 import type { VNodeChild } from 'vue'
 import type {
+  ICompExtraCountryCallingSelectCode,
   ICompExtraCountryCallingSelectOption,
   ICompExtraCountryCallingSelectProps,
 } from './types'
 import { useSharedNavigatorLanguage } from '@walnut/client/hooks/vueuse/useNavigatorLanguage'
 import { useSharedNetwork } from '@walnut/client/hooks/vueuse/useNetwork'
+import { useUiT } from '@walnut/ui/i18n'
 import { computed, ref, watch } from 'vue'
-import { useAppI18n } from '@/locales/index'
-import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
+import WSelect from '../Select/index.vue'
 import options from './data'
 import './icon.css'
 
@@ -24,16 +24,16 @@ const {
   flag = false,
   disabled = false,
   autoDefaultCountry = false,
+  defaultCountry,
   blackList,
   whiteList,
 } = defineProps<ICompExtraCountryCallingSelectProps>()
 
-const value = defineModel<CountryCode>('value', { required: true })
+const value = defineModel<ICompExtraCountryCallingSelectCode>('value', { required: true })
 
-const { t } = useAppI18n()
+const t = useUiT()
 const { isOnline } = useSharedNetwork()
 const { language } = useSharedNavigatorLanguage()
-const appStoreGeoIP = useAppStoreGeoIP()
 
 const loading = ref(false)
 
@@ -62,13 +62,13 @@ const getSortOptions = computed<SelectMixedOption[]>(() => {
     return [
       {
         type: 'group',
-        name: t('app.base.preferred'),
+        name: t('app.base.preferred', undefined, 'Preferred'),
         iso2: '999999',
         children: preferred,
       },
       {
         type: 'group',
-        name: t('app.base.all'),
+        name: t('app.base.all', undefined, 'All'),
         iso2: '000000',
         children: getFilterOptions.value.filter((i) => !regions.includes(i.iso2)),
       },
@@ -79,23 +79,25 @@ const getSortOptions = computed<SelectMixedOption[]>(() => {
 })
 
 // auto detect user country code
-// if user has internet connect, fetch the result from https://ip2c.org/s
-// no internet, use `navigator.language` and new `Intl.Locale` to get the `region` as country code
-// also when no internet, user change the browser language, the country code change reactively
+// online: use the host-provided `defaultCountry` (admin injects geo store result)
+// offline: use `navigator.language` and `Intl.Locale` to get the `region` as country code,
+// and keep reacting when the browser language changes
 watch(
-  () => [autoDefaultCountry, isOnline.value, language.value],
+  () => [autoDefaultCountry, defaultCountry, isOnline.value, language.value],
   async () => {
     if (autoDefaultCountry) {
       if (isOnline.value) {
+        if (!defaultCountry) return
+
         loading.value = true
         try {
-          value.value = appStoreGeoIP.getCountryCode as CountryCode
+          value.value = defaultCountry
         } finally {
           loading.value = false
         }
       } else {
         const locale = new Intl.Locale(language.value!)
-        value.value = locale.region! as CountryCode
+        value.value = locale.region!
       }
     }
   },
@@ -154,7 +156,7 @@ function onFilter(pattern: string, option: ICompExtraCountryCallingSelectOption)
     value-field="iso2"
     filterable
     :filter="onFilter as SelectFilter"
-    :placeholder="$t('app.base.countryCode')"
+    :placeholder="t('app.base.countryCode', undefined, 'Country Code')"
     :render-label="onRenderLabel"
     :render-tag="onRenderTag as unknown as SelectRenderTag"
     :menu-props="{ style: 'width: 250px !important' }"

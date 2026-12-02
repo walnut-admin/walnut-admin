@@ -5,6 +5,7 @@ import type { WForm } from '@/components/UI/Form'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { useTemplateRef } from 'vue'
 import { useAppMessage } from '@/hooks/component/useMessage'
+import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 import { getTreeData, options } from '../data'
 
 defineOptions({
@@ -57,6 +58,7 @@ const { stateRef: formData, resetState: resetFormData } = useState<Recordable>({
 const formRef = useTemplateRef<WForm.Inst.WFormInst<typeof formData.value>>('formRef')
 
 const msg = useAppMessage()
+const appStoreGeoIP = useAppStoreGeoIP()
 
 const schemas: WForm.Schema.Item<typeof formData.value>[] = [
   {
@@ -368,6 +370,7 @@ const schemas: WForm.Schema.Item<typeof formData.value>[] = [
       preferred: true,
       example: true,
       autoDefaultCountry: true,
+      defaultCountry: appStoreGeoIP.getCountryCode,
     },
   },
   {
