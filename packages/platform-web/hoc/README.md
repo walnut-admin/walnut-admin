@@ -49,9 +49,13 @@ await AppSearch.preload()
 
 其它保证：
 
-- **热路径零壳闪烁**：模块级 `resolvedLoaderCache`（loader 源码串 → 已 resolve 组件）命中时
+- **热路径零壳闪烁**：模块级 `resolvedLoaderCache`（**loader 函数身份** → 已 resolve 组件）命中时
   同步挂载真实组件，壳不进入渲染；`destroyAfter` 销毁后重开同样命中。
-- **`preload()`**：按 loader 源码串记忆化 promise，`pointerenter` / `focus` 预取与真实加载
+  > 键必须是 **loader 函数引用**，不能用 `loader.toString()` 源码串：`componentMap` 等场景在循环里
+  > 创建 loader，多个 loader 的源码文本完全相同，用文本作键会让它们共享同一缓存槽（表单字段
+  > 渲染成同一个组件）。实现用 `WeakMap<Function, number>` + 递增 id；同一 loader 闭包跨多次
+  > 调用命中同一 id，不同闭包即使文本相同也各占一槽。
+- **`preload()`**：按同一身份键记忆化 promise，`pointerenter` / `focus` 预取与真实加载
   共用同一 promise；失败不记账。
 - **壳持有期隔离**（延迟模式）：内容容器标 `inert` + `aria-hidden`，撤壳同拍摘除。
 - **错误面**：默认自绘红字「加载失败」（`var(--walnut-hoc-error-color, #e88080)` 可被宿主覆盖）；
@@ -61,8 +65,9 @@ await AppSearch.preload()
 ## 约束
 
 - **不依赖任何组件库**：默认壳 / 错误面是纯 Vue `h` 自绘（内联 SVG 圆环 + 内联样式居中盒，
-  不用 UnoCSS —— 包不在消费方扫描范围内）。旋转动画 `@keyframes walnut-hoc-spin` 与撤壳过渡
-  `walnut-hoc-fade-leave-*` 在同包 `src/hoc.css`，由 `optimisticAsyncComponent.ts` 直接导入，
+  不用 UnoCSS —— 包不在消费方扫描范围内）。旋转动画 `@keyframes walnut-hoc-spin`、
+  内容淡入 `walnut-hoc-fade-enter-*`、延迟模式 stage（`walnut-hoc-stage`）的叠放规则
+  在同包 `src/hoc.css`，由 `optimisticAsyncComponent.ts` 直接导入，
   不隐式依赖宿主或其它模块携带 css。宿主需要别的视觉时传 `shell` / `errorComponent` 覆盖，
   不在包内做主题适配。
 - **`@/` 别名禁入包**：tsconfig 自包含；包内只用相对导入。admin 侧也只能走上面的子路径，
