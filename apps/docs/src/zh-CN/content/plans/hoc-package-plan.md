@@ -38,15 +38,17 @@ packages/platform-web/hoc/
 ├── package.json            ← §1.2 成品内容
 ├── turbo.json              ← §1.3
 ├── tsconfig.json           ← §1.4
+├── vitest.config.ts        ← jsdom + @vitejs/plugin-vue（照 client 包；H2 起有测试）
 ├── README.md               ← 定位 + exports 口径 + 「不依赖组件库」约束 + 迁移史
 └── src/
     ├── WithValue.tsx       ← 从 admin 逐字迁入（.tsx 单文件）
-    ├── asyncComponent.ts   ← 从 admin 迁入 + 自绘提纯（§2.2）
-    ├── hoc.css             ← @keyframes hoc-spin（自绘 spinner 的旋转动画）
+    ├── optimisticAsyncComponent.ts       ← 统一乐观壳 HOC（§2.2）
+    ├── optimisticAsyncComponent.test.ts  ← 六条最小用例
+    ├── hoc.css             ← walnut-hoc-spin keyframes + walnut-hoc-fade 过渡类
     └── css.d.ts            ← `declare module '*.css'`（tsc / vue-tsc 解析 css import）
 ```
 
-无根 barrel（与 client / http 同口径：纯子路径消费，不建 `"."` 入口）——说明符 `@walnut/hoc/WithValue`、`@walnut/hoc/asyncComponent`。包内相对 import 不动。
+无根 barrel（与 client / http 同口径：纯子路径消费，不建 `"."` 入口）——说明符 `@walnut/hoc/WithValue`、`@walnut/hoc/optimisticAsyncComponent`。包内相对 import 不动。
 
 ### 1.2 package.json 成品内容
 
@@ -59,7 +61,7 @@ packages/platform-web/hoc/
   "license": "MIT",
   "type": "module",
   // `.tsx` 一字面量 + `.ts` 通配：WithValue 是唯一的 .tsx 模块，走字面量；
-  // asyncComponent / 将来的纯 ts 模块走通配。说明符不带扩展名。
+  // optimisticAsyncComponent / 将来的纯 ts 模块走通配。说明符不带扩展名。
   "exports": {
     "./WithValue": "./src/WithValue.tsx",
     "./*": "./src/*.ts",
@@ -79,7 +81,7 @@ packages/platform-web/hoc/
   // types       ← WithValue 的 Fn（纯类型）
   // easy-fns-ts ← WithValue 的 BaseDataType / StringOrNumber（纯类型）
   // lodash-es   ← WithValue 的 omit（运行时）
-  // asyncComponent 提纯后零外部依赖（自绘 spinner / error 只用 vue 的 h）
+  // optimisticAsyncComponent 零外部依赖（自绘 spinner / error 只用 vue 的 h）
   "dependencies": {
     "@walnut/contract": "workspace:*",
     "@walnut/types": "workspace:*",
@@ -265,7 +267,7 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
 
 1. 按 §1.2–§1.4 建包骨架（package.json 的 exports 此刻只有 `./*` 一条——`WithValue` 是 `.tsx` 不在通配内，**同提交**加 `./WithValue` 字面量；否则 `lint:exports` 的通配命中检查虽过、但迁移后的 import 解析会失败）。
 2. 按 §1.5 登记面：versioning.fixed、admin dependencies、knip、**删 doc-refs 的 `@walnut/hoc` 豁免条目**（与建包同提交）。
-3. 迁移 §2.1 卡：文件平移 + 5 处消费方 import 改写 + 删原文件。
+3. 迁移 §2.1 卡：文件平移 + 8 处消费方 import 改写（2026-12-02 落地实测：8 文件 / 8 条 import）+ 删原文件。
 4. `pnpm install`（lockfile 只增 importers 段，catalog 零新增）。
 5. 提交：`feat(hoc): 建立 @walnut/hoc 并迁入 WithValue`。
 
@@ -330,7 +332,7 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
 ## 8. 回滚策略（按提交粒度）
 
 - **H0**：纯 scope 登记，可单独 revert，无功能影响。
-- **H1**：revert 即回到迁移前——包目录消失、admin 依赖回退、lockfile 回退、doc-refs 豁免条目恢复、5 处 import 与 WithValue 文件回退，原子闭环。
+- **H1**：revert 即回到迁移前——包目录消失、admin 依赖回退、lockfile 回退、doc-refs 豁免条目恢复、8 处 import 与 WithValue 文件回退，原子闭环。
 - **H2**：revert 即回到 `NSpin` / `NText` 版（admin 原文件与 24 处 import 由 revert 还原）；注意 revert 后不要保留 `.turbo` 缓存导致的假绿——重跑 admin build 确认。- **彻底放弃本计划**：按 H2 → H1 → H0 逆序 revert。
 
 ## 9. 风险与红线
