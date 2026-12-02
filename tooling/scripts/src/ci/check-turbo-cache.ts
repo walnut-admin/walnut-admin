@@ -26,6 +26,25 @@ import { err, line, lineErr, out } from '../lib/log.ts'
 import { getPnpmBin } from '../lib/pnpm-launcher.ts'
 import { REPO_ROOT } from '../lib/repo-root.ts'
 
+/**
+ * 三轴 tag 的取值白名单（2026-12-02 · M6 形态 A）。
+ *
+ * 轴 = 判据维度：kind（包在依赖图里的角色）/ platform（可被谁依赖）/ layer（预留，仅标记）。
+ * 形态 A 用连字符而非冒号：`tag-shape` 的小写 kebab 正则不用改，platform 规则继续匹配。
+ * `layer-*` 当前只许 `layer-infra`，且**只标记、不设边界规则**（理由见 ADR 0017 的
+ * 2026-12-02 追记：server 的六层是包内概念，硬套到 workspace 包会造第二套语义）。
+ */
+const TAG_AXIS_VALUES = new Set([
+  'kind-app',
+  'kind-lib',
+  'kind-tooling',
+  'kind-generated',
+  'platform-any',
+  'platform-web',
+  'platform-node',
+  'layer-infra',
+])
+
 /** 需要 dry-run 解析的任务名（都是会被缓存、且缓存边界出过问题的那些） */
 const PROBE_TASKS = [
   'build',
@@ -389,6 +408,40 @@ export function collectFindings(dry: TurboDry, cwd = REPO_ROOT): Finding[] {
         rule: 'tag-shape',
         detail: `${dir}/turbo.json 的 tags 有重复：${JSON.stringify(cfg.tags)}`,
       })
+
+    // 三轴完整性（2026-12-02 · M6 形态 A）。漏一条轴 = 那条轴上的规则对该包**静默豁免**
+    // （与「整个忘写 tags」同族）。layer 允许 0 个：它是预留轴，当前只有 `layer-infra`。
+    //
+    // 两条规则刻意分开：
+    //   · coverage 按**前缀**计数 —— 抓住「漏轴」与「同一轴声明两次」；
+    //   · value 按**白名单**判定 —— `platform-webb` 这种拼写仍然匹配 `platform-` 前缀，
+    //     只靠计数会静默逃逸（它匹配不上 boundaries 里任何一条规则）。
+    const axisTags = cfg.tags.filter((tag): tag is string => typeof tag === 'string')
+    const kindTags = axisTags.filter((tag) => tag.startsWith('kind-'))
+    const platformTags = axisTags.filter((tag) => tag.startsWith('platform-'))
+    const layerTags = axisTags.filter((tag) => tag.startsWith('layer-'))
+    if (kindTags.length !== 1)
+      findings.push({
+        rule: 'tag-axis-coverage',
+        detail: `${dir}/turbo.json 必须恰好声明 1 个 kind-* tag，实际 ${JSON.stringify(kindTags)}`,
+      })
+    if (platformTags.length !== 1)
+      findings.push({
+        rule: 'tag-axis-coverage',
+        detail: `${dir}/turbo.json 必须恰好声明 1 个 platform-* tag，实际 ${JSON.stringify(platformTags)}`,
+      })
+    if (layerTags.length > 1)
+      findings.push({
+        rule: 'tag-axis-coverage',
+        detail: `${dir}/turbo.json 最多声明 1 个 layer-* tag（可 0 个），实际 ${JSON.stringify(layerTags)}`,
+      })
+    for (const tag of axisTags) {
+      if (!TAG_AXIS_VALUES.has(tag))
+        findings.push({
+          rule: 'tag-axis-value',
+          detail: `${dir}/turbo.json 的 tag \`${tag}\` 不在三轴白名单内（kind-{app,lib,tooling,generated} / platform-{any,web,node} / layer-{infra}）—— 拼错一个字或留着旧轴 tag 都会静默逃逸`,
+        })
+    }
   }
 
   // 平台 tag 与目录组一致（只查两个 `packages/platform-*` 组：那里**目录名就是 tag 的语义**，
@@ -403,9 +456,10 @@ export function collectFindings(dry: TurboDry, cwd = REPO_ROOT): Finding[] {
     {
       prefix: 'packages/platform-web/',
       tag: 'platform-web',
-      // platform-web 的包同时是共享库：少了 `shared`，`shared → 禁止依赖 app` 那条规则
-      // 不会套到它身上（前端库反向依赖 app 在 boundaries 眼里完全合法）。
-      required: ['shared'] as const,
+      // platform-web 的包同时是共享库：少了 `kind-lib`，`kind-lib → 禁止依赖 kind-app`
+      // 那条规则不会套到它身上（前端库反向依赖 app 在 boundaries 眼里完全合法）。
+      // 2026-12-02 起 `shared` 由三轴的 `kind-lib` 取代（原语义平移）。
+      required: ['kind-lib'] as const,
       forbidden: ['platform-any', 'platform-node'],
     },
   ] as const
@@ -421,7 +475,7 @@ export function collectFindings(dry: TurboDry, cwd = REPO_ROOT): Finding[] {
         if (!tags.includes(required))
           findings.push({
             rule: 'platform-tag-matches-dir',
-            detail: `${dir} 在 ${group.prefix} 下，tags ${JSON.stringify(tags)} 里没有 \`${required}\` —— \`${group.tag}\` 的包同时是共享库，少了它 boundaries 里针对 shared 的规则不会生效`,
+            detail: `${dir} 在 ${group.prefix} 下，tags ${JSON.stringify(tags)} 里没有 \`${required}\` —— \`${group.tag}\` 的包同时是共享库，少了它 boundaries 里针对 kind-lib 的规则不会生效`,
           })
       }
       for (const bad of group.forbidden) {
@@ -658,7 +712,9 @@ export function main(): void {
 
   if (findings.length === 0) {
     line('ok', `Turborepo 配置不变量：${tasks} 个 task、${packageDirs(dry).length} 个包，全部成立`)
-    out('  （覆盖两类：缓存边界 —— 产物/outputs/env/依赖边；以及 tags —— 形态/平台一致/反向断言）')
+    out(
+      '  （覆盖两类：缓存边界 —— 产物/outputs/env/依赖边；以及 tags —— 形态/平台一致/三轴覆盖/三轴取值/反向断言）',
+    )
     return
   }
   lineErr('violation', `Turborepo 配置有 ${findings.length} 处问题：\n`)

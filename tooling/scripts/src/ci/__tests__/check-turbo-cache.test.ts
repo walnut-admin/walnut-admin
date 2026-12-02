@@ -252,16 +252,16 @@ describe('边界本身（哈希层的不变量回归）', () => {
 })
 
 /**
- * tags 的三条不变量（P1-17）。
+ * tags 的五条不变量（P1-17 + 2026-12-02 三轴）：形态 / 平台一致 / 轴覆盖 / 轴取值 / 反向断言。
  *
  * 这一段**没法靠改 `dry` 注入**：tags 是 `collectFindings` 从**盘上的 turbo.json** 读的，
  * 不在 dry 里。所以这里搭一个**临时夹具仓库**（`cwd` 指向 tmp），把 `dry` 里的 `directory`
  * 指到夹具包上 —— `packageDirs()` 就是靠 `directory` + `cwd` 还原包目录的。
  */
-describe('tags —— 形态 / 平台一致 / 反向断言', () => {
+describe('tags —— 形态 / 平台一致 / 三轴覆盖 / 三轴取值 / 反向断言', () => {
   const ROOT_TURBO = {
     globalDependencies: [],
-    boundaries: { tags: { shared: { dependencies: { deny: ['app'] } } } },
+    boundaries: { tags: { 'kind-lib': { dependencies: { deny: ['kind-app'] } } } },
     tasks: {
       transit: { dependsOn: ['^transit'] },
       'types:check': { dependsOn: ['transit'] },
@@ -310,27 +310,73 @@ describe('tags —— 形态 / 平台一致 / 反向断言', () => {
     collectFindings(f.dry, f.cwd).map((x) => x.rule)
 
   it('合规的包里里外外都通过（夹具本身是绿的，才谈得上负对照）', () => {
-    expect(rulesOf(fixture('packages/platform-any/a', ['shared', 'platform-any']))).toEqual([])
+    expect(rulesOf(fixture('packages/platform-any/a', ['kind-lib', 'platform-any']))).toEqual([])
+    expect(
+      rulesOf(fixture('packages/platform-any/a', ['kind-lib', 'platform-any', 'layer-infra'])),
+    ).toEqual([])
   })
 
   it('tags 写成大写/下划线 → 报 tag-shape（它匹配不上 boundaries 里任何一条规则）', () => {
-    expect(rulesOf(fixture('packages/platform-any/a', ['shared', 'Platform_Web']))).toContain(
+    expect(rulesOf(fixture('packages/platform-any/a', ['kind-lib', 'Platform_Web']))).toContain(
       'tag-shape',
     )
   })
 
   it('tags 有重复 → 报 tag-shape', () => {
-    expect(rulesOf(fixture('packages/platform-any/a', ['shared', 'shared']))).toContain('tag-shape')
+    expect(
+      rulesOf(fixture('packages/platform-any/a', ['kind-lib', 'kind-lib', 'platform-any'])),
+    ).toContain('tag-shape')
+  })
+
+  it('同一轴声明两个 kind tag → 报 tag-axis-coverage（每轴恰好 1 个）', () => {
+    expect(
+      rulesOf(fixture('packages/platform-any/a', ['kind-lib', 'kind-generated', 'platform-any'])),
+    ).toContain('tag-axis-coverage')
+  })
+
+  it('漏了 kind 轴 → 报 tag-axis-coverage', () => {
+    expect(rulesOf(fixture('packages/platform-any/a', ['platform-any']))).toContain(
+      'tag-axis-coverage',
+    )
+  })
+
+  it('layer 轴超过 1 个 → 报 tag-axis-coverage（预留轴允许 0..1 个）', () => {
+    expect(
+      rulesOf(
+        fixture('packages/platform-any/a', [
+          'kind-lib',
+          'platform-any',
+          'layer-infra',
+          'layer-legacy',
+        ]),
+      ),
+    ).toContain('tag-axis-coverage')
+  })
+
+  it('platform-webb 骗得过前缀计数，但骗不过白名单 → 只报 tag-axis-value', () => {
+    const rules = rulesOf(fixture('packages/platform-any/a', ['kind-lib', 'platform-webb']))
+    expect(rules).toContain('tag-axis-value')
+    // 恰好 1 个 platform-* 前缀 ⇒ coverage 是绿的 —— 这正是两条规则分开的理由
+    expect(rules).not.toContain('tag-axis-coverage')
+  })
+
+  it('旧轴 tag / 冒号形态 → 报 tag-axis-value', () => {
+    expect(
+      rulesOf(fixture('packages/platform-any/a', ['kind-lib', 'platform-any', 'shared'])),
+    ).toContain('tag-axis-value')
+    expect(rulesOf(fixture('packages/platform-any/a', ['kind:app', 'platform-any']))).toContain(
+      'tag-axis-value',
+    )
   })
 
   it('platform-any 目录下的包漏了 platform-any → 报', () => {
-    expect(rulesOf(fixture('packages/platform-any/a', ['shared']))).toContain(
+    expect(rulesOf(fixture('packages/platform-any/a', ['kind-lib']))).toContain(
       'platform-tag-matches-dir',
     )
   })
 
-  it('platform-web 目录下的包必须同时含 shared 与 platform-web（漏 shared 也要报）', () => {
-    expect(rulesOf(fixture('packages/platform-web/ui/base', ['shared', 'platform-web']))).toEqual(
+  it('platform-web 目录下的包必须同时含 kind-lib 与 platform-web（漏 kind-lib 也要报）', () => {
+    expect(rulesOf(fixture('packages/platform-web/ui/base', ['kind-lib', 'platform-web']))).toEqual(
       [],
     )
     expect(rulesOf(fixture('packages/platform-web/ui/base', ['platform-web']))).toContain(
@@ -340,17 +386,21 @@ describe('tags —— 形态 / 平台一致 / 反向断言', () => {
 
   it('platform-any 目录下的包声明了 platform-web → 报（规则会套到错的一侧）', () => {
     expect(
-      rulesOf(fixture('packages/platform-any/a', ['shared', 'platform-any', 'platform-web'])),
+      rulesOf(fixture('packages/platform-any/a', ['kind-lib', 'platform-any', 'platform-web'])),
     ).toContain('platform-tag-matches-dir')
   })
 
   it('boundaries.tags 里有一条没有任何包声明它 → 报 boundary-rule-has-subject（恒关的规则 = 没有规则）', () => {
-    const f = fixture('packages/platform-any/a', ['platform-any']) // 没有 `shared`
+    const f = fixture('packages/platform-any/a', ['platform-any']) // 没有 `kind-lib`
     expect(rulesOf(f)).toContain('boundary-rule-has-subject')
   })
 
   it('apps/* 不参与平台 tag 一致性检查（目录名与平台 tag 没有对应关系）', () => {
-    expect(rulesOf(fixture('apps/docs', ['shared', 'app', 'docs']))).toEqual([])
+    // 夹具里没有 kind-lib 包 ⇒ 根规则 boundary-rule-has-subject 会响，那是夹具的产物；
+    // 本用例只关心「平台 tag 与目录组」这条规则不套到 apps/* 上。
+    expect(rulesOf(fixture('apps/docs', ['kind-app', 'platform-web']))).not.toContain(
+      'platform-tag-matches-dir',
+    )
   })
 })
 

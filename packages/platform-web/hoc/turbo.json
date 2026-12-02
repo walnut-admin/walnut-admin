@@ -1,6 +1,6 @@
 {
   "extends": ["//"],
-  "tags": ["shared", "platform-web"],
+  "tags": ["kind-lib", "platform-web"],
   "tasks": {
     "build": {
       "outputs": []
