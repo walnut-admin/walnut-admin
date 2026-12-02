@@ -51,13 +51,13 @@
 | Drawer               | 抽屉：标题 / 滚动内容 / 默认按钮；文案走 `useUiT()` 座位                              | naive-ui · `@walnut/ui` · `@walnut/utils`                                                                                  |
 | TransitionSelect     | 过渡名分组下拉（值来自 `@walnut/ui-motion/const/transition`）                         | naive-ui · `@walnut/ui-motion`                                                                                             |
 
-**依赖是逐组件 grep 出来的，不是预抄的**：`@walnut/ui` 只被真正组合 base 组件的成员命中
-（ButtonConfirm / ButtonGroup / ButtonRetry / IconButton / Card），以及 `useUiT()` 文案座位
-（CountryCallingSelect 等）；`@walnut/client` 命中 Dropdown
-（`useProps` / `isInSetup`）、EmailInput（共享 navigator language）、CountryCallingSelect
-（共享 navigator language / network 状态）、Scrollbar（共享
-prefers-reduced-motion）与倒计时 hook 的持久化存储；`@walnut/ui-motion` 命中 QRCode / JSON
-（过渡浮层）与 TransitionSelect（过渡名常量）。
+**依赖是逐组件 grep 出来的，不是预抄的**，每个组件的实际 import 列在上表；这里只解释几类
+容易误读的命中：`@walnut/ui` 既来自真正组合 base 子件的成员（ButtonConfirm / ButtonGroup /
+IconButton / Card / Modal / Drawer / Descriptions …），也来自 `useUiT()` 文案座位
+（CountryCallingSelect / Dict / DictLabel / VerifyCode …）；`@walnut/client` 命中 Dropdown
+（`useProps` / `isInSetup`）、EmailInput / CountryCallingSelect（共享 navigator language /
+network）、Scrollbar（共享 prefers-reduced-motion）与倒计时 hook 的持久化存储；
+`@walnut/ui-motion` 命中 QRCode / JSON（过渡浮层）与 TransitionSelect（过渡名常量）。
 
 `src/hooks/useCountdown.ts` 是 ButtonRetry / VerifyCode 共用的倒计时实现（持久化 Map + `useUiT()`
 文案）。它从 admin 的 `hooks/component/useCountdown` 迁入，admin 侧保留 re-export 供 ForceQuit
@@ -106,8 +106,8 @@ base 包 `@walnut/ui/i18n` 的 `useUiT()` 座位（`t(key, params?, fallback?)`�
 与 base 相同，三处必须同时成立（漏一处的症状是**构建全绿、页面静默不渲染**）：
 
 1. **componentMap**：`apps/admin/src/components/UI/Form/src/components/FormItem/componentMap.ts`
-   的懒加载说明符指向本包（ButtonConfirm / ButtonGroup / Checkbox / EmailInput / Radio / Select /
-   TreeSelect / VerifyCode / TransitionSelect；ButtonRetry 的持久化包装仍在 admin）；
+   的懒加载说明符指向本包（现行条目以 `BUILT_IN_UI` / `BUILT_IN_EXTRA` / `BUILT_IN_BUSINESS`
+   三个清单为准，本节不抄清单）；
 2. **vite resolver**：`apps/admin/vite.config.ts` 的 `UI_PACKAGE_COMPONENTS` 按 `W<组件名>`
    找到本包入口（模板标签用）；
 3. **`components.d.ts`**：`apps/admin/types/generated/components.d.ts` 的条目来源同步改写。
