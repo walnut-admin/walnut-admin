@@ -6,11 +6,11 @@
 > 依赖方向单向：`admin → ui`；base 不依赖 composite / motion / plugin，也不依赖 `@walnut/hoc`
 > （值转换组件已在 P2a 整体平移进 [`@walnut/ui-composite`](../composite/README.md)）。
 
-|               |                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------- |
-| 目录          | `packages/platform-web/ui/base`                                                                                     |
-| 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                              |
-| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 空 `outputs`） |
+|               |                                                                                                                         |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-web/ui/base`                                                                                         |
+| 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                                  |
+| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 空 `outputs`）     |
 | 依赖          | 运行期 `@walnut/client` / `@walnut/types` / `easy-fns-ts` / `@vueuse/core` / `@iconify/vue`；peer 仅 `vue` + `naive-ui` |
 
 ## 它是什么
@@ -18,33 +18,33 @@
 `src/components/<Name>/` 下每个组件固定三件（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型），
 形态与它在 admin 里的原位置逐字一致（迁移是整目录平移，不是文件重组）：
 
-| 组件        | 形态                                                                 |
-| ----------- | -------------------------------------------------------------------- |
-| DatePicker  | A 类纯透传                                                           |
-| InputNumber | A 类纯透传（`suffix` 插槽）                                          |
-| Switch      | A 类纯透传（`checked` / `unchecked` 文案）                           |
-| DynamicTags | A 类纯透传                                                           |
-| TimePicker  | A 类纯透传                                                           |
+| 组件        | 形态                                                                   |
+| ----------- | ---------------------------------------------------------------------- |
+| DatePicker  | A 类纯透传                                                             |
+| InputNumber | A 类纯透传（`suffix` 插槽）                                            |
+| Switch      | A 类纯透传（`checked` / `unchecked` 文案）                             |
+| DynamicTags | A 类纯透传                                                             |
+| TimePicker  | A 类纯透传                                                             |
 | Input       | A 类透传 + 值修饰 / `copiable`（自带剪贴板反馈，不依赖 admin 的 Copy） |
-| ColorPicker | A 类透传 + 内联 eyedropper（`useEyeDropper`）                        |
-| AbsImage    | A 类，`@walnut/client` 的 blob→base64 + `@vueuse/core` 的对象 URL    |
-| Icon        | A 类，`@iconify/vue`；`size` prop（px）替代宿主的字号 store          |
-| Message     | A 类静态展示原语（tooltip 文案 via `msg`）                           |
-| Title       | A 类静态展示原语（帮助文案 via `helpMessage`）                       |
-| Arrow       | A 类静态展示原语（展开方向 + 过渡样式）                              |
-| Button      | A 类透传 + `auth` 走 inject 权限座位                                 |
+| ColorPicker | A 类透传 + 内联 eyedropper（`useEyeDropper`）                          |
+| AbsImage    | A 类，`@walnut/client` 的 blob→base64 + `@vueuse/core` 的对象 URL      |
+| Icon        | A 类，`@iconify/vue`；`size` prop（px）替代宿主的字号 store            |
+| Message     | A 类静态展示原语（tooltip 文案 via `msg`）                             |
+| Title       | A 类静态展示原语（帮助文案 via `helpMessage`）                         |
+| Arrow       | A 类静态展示原语（展开方向 + 过渡样式）                                |
+| Button      | A 类透传 + `auth` 走 inject 权限座位                                   |
 
 ## 已迁出：composite 层（P2a）
 
 以下 5 个组件已整体平移到 [`@walnut/ui-composite`](../composite/README.md)，实现逐字未改：
 
-| 组件       | 迁出原因                                       |
-| ---------- | ---------------------------------------------- |
-| Radio      | 值转换走 `@walnut/hoc/WithValue`（composite）  |
-| Checkbox   | 值转换走 `@walnut/hoc/WithValue`（composite）  |
+| 组件       | 迁出原因                                          |
+| ---------- | ------------------------------------------------- |
+| Radio      | 值转换走 `@walnut/hoc/WithValue`（composite）     |
+| Checkbox   | 值转换走 `@walnut/hoc/WithValue`（composite）     |
 | Select     | 值转换 + tooltip 化的 `renderOption`（composite） |
-| TreeSelect | 值 / 路径 / 展开键派生（composite）            |
-| Dropdown   | 命令式 hook + `useProps`（composite）          |
+| TreeSelect | 值 / 路径 / 展开键派生（composite）               |
+| Dropdown   | 命令式 hook + `useProps`（composite）             |
 
 平移后 base 删除了 `@walnut/hoc` 依赖；`@walnut/client`（AbsImage 的 `blobToBase64`）与
 `easy-fns-ts`（Input 的字符串工具）仍被剩余组件使用，按实际 import 保留。
@@ -64,8 +64,8 @@
 
 `src/i18n.ts` 是 **composite 起**的子包共享文案通道（`@walnut/ui/i18n` 可达）：
 
-- `UI_I18N_SEAT`：宿主 `provide` 的注入座位；`useUiT()` 取不到时返回 identity fallback
-  `(key, fallback) => fallback ?? key`；
+- `UI_I18N_SEAT`：宿主 `provide` 的注入座位（`t(key, params?, fallback?)`）；`useUiT()` 取不到时
+  返回 identity fallback `fallback ?? key`；
 - **base 组件不消费它**：base 的用户可见文案一律走 props（默认值中性、可为空）；
 - 包内模板**一律禁止** `$t`；base 不 import `vue-i18n`（`vue-tsc` 会把 `$t` 报成 TS2339）。
 

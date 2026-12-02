@@ -1,8 +1,9 @@
 import type { App } from 'vue'
 import { removeStorageItemsContaining } from '@walnut/client/persistent/shared'
+import { UI_I18N_SEAT } from '@walnut/ui/i18n'
 import { UI_PERMISSION_SEAT } from '@walnut/ui/permission'
 import { AppConstPersistKey } from '@/const/persistent'
-import { installI18n } from '@/locales'
+import { AppI18n, installI18n } from '@/locales'
 import { loadLocaleMessages } from '@/locales/load'
 import { setupRouter } from '@/router'
 import { createRouterGuard } from '@/router/guard'
@@ -149,6 +150,22 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
     { name: 'device-id', level: 'degraded', timeout: true, run: setupDeviceId },
     { name: 'sign', level: 'blocking', timeout: true, run: setupSign },
     { name: 'i18n', level: 'blocking', run: () => installI18n(app) },
+    // UI 包的 i18n 座位（`@walnut/ui/i18n`）：composite 起的子包不再写模板 `$t`，包内共享文案
+    // 一律从 `useUiT()` 取。宿主必须在 mount 之前 provide —— 未 provide 时 fallback 返回 key，
+    // 不会崩，但会显示原始 key。`te` 在**调用时**求值，因此放在 locale-messages 之前也没问题。
+    {
+      name: 'ui-i18n-seat',
+      level: 'blocking',
+      run: () => {
+        const i18n = AppI18n()
+        app.provide(UI_I18N_SEAT, {
+          t: (key, params, fallback) => {
+            if (!i18n.global.te(key)) return fallback ?? key
+            return String(i18n.global.t(key, params ?? {}))
+          },
+        })
+      },
+    },
     { name: 'locale-messages', level: 'degraded', timeout: true, run: loadLocaleMessages },
     {
       name: 'router',
