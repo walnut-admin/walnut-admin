@@ -1750,6 +1750,9 @@ importers:
       '@vueuse/core':
         specifier: 'catalog:'
         version: 15.1.0(vue@3.5.46(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2))
+      '@walnut/api-types':
+        specifier: workspace:*
+        version: link:../../generated/api-types
       '@walnut/contract':
         specifier: workspace:*
         version: link:../../platform-any/contract
