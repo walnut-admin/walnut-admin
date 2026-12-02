@@ -67,7 +67,9 @@
 ## 迁移史
 
 - 2026-12-02 M1 S1：建包 + 迁入 DatePicker / InputNumber / Switch（A 类纯透传，实现逐字未改）。
-  其后按批次迁入 TreeSelect / Dropdown、Select / Radio / Checkbox，见
+- 2026-12-02 M1 S2–S3：迁入 TreeSelect / Dropdown、Select / Radio / Checkbox。
+- 2026-12-02 M1 补迁（`61a98681`）：S1–S3 分组漏列的 DynamicTags / TimePicker 补齐 —— 至此
+  **10 个组件**全部在包内（A 类 7 + C 类 3）。详见
   [`ui-package-m1-plan.md`](../../../apps/docs/src/zh-CN/content/plans/ui-package-m1-plan.md)。
 
 ## 相关

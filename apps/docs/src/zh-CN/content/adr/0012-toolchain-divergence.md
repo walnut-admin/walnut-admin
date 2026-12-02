@@ -197,11 +197,15 @@ _(Key names: pnpm's key is `hoist`, not `hoisting` — the misspelling is silent
 > 同日再随 tooling 拆包恢复为 `@walnut/release`，并新增 `@walnut/tsconfig` / `@walnut/scripts` /
 > `@walnut/vitest-config`
 > （见 [ADR 0019](/content/adr/0019-tsconfig-presets-and-no-mjs)）。
+>
+> **2026-12 注记（追加，不改上文原文）**：`@walnut/ui` 已按
+> [ADR 0034](./0034-ui-package-phased-rebuild.md) 分批重建、批次 1 已实施；上面「已删除」与
+> 下方 Rules 2 的「已于 2026-11 删除」是 2026-11 的口径，只记录当时的表状态。
 
 **Rules:**
 
 1. `shared` packages cannot depend on `app` packages (libraries must not import application code)
-2. `backend` packages cannot depend on `platform-web` packages (server must not import `@walnut/client`/`@walnut/http`；`@walnut/ui` 已于 2026-11 删除，规则覆盖 `platform-web` 整个 tag，不随具体包增减)
+2. `backend` packages cannot depend on `platform-web` packages (server must not import `@walnut/client`/`@walnut/http`；`@walnut/ui` 已于 2026-11 删除，规则覆盖 `platform-web` 整个 tag，不随具体包增减；2026-12 注记：该包已按 [ADR 0034](./0034-ui-package-phased-rebuild.md) 重建，规则本身不变)
 3. `platform-any` packages cannot depend on `platform-web` or `platform-node` (platform-agnostic packages stay runtime-free)
 4. `platform-node` packages cannot depend on `platform-web`
 

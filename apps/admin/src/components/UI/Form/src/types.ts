@@ -320,7 +320,7 @@ export declare namespace WForm {
       }
       'Base:Slot': Record<string, never>
 
-      // @/components/UI
+      // @walnut/ui 已迁 9 类；其余为 admin 留守类型
       'Base:Button': ICompUIButtonProps
       'Base:ButtonConfirm': ICompUIButtonConfirmProps
       'Base:ButtonGroup': ICompUIButtonGroupProps
