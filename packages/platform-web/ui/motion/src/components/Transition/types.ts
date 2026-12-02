@@ -1,4 +1,4 @@
-import type { ValueOfAppConstTransitionName } from '@/const/transition'
+import type { ValueOfAppConstTransitionName } from '../../const/transition'
 
 export type ICompExtraTransitionMode = 'in-out' | 'out-in'
 
