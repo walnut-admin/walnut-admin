@@ -97,6 +97,7 @@ export {
   type FilterOp,
   FilterOpValues,
   type FilterParam,
+  type IWalnutTableListState,
   type SortOrder,
   SortOrderValues,
   type SortParam,

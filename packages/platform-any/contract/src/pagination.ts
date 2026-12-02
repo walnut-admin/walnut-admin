@@ -85,3 +85,19 @@ export interface BaseListResponse<T = any> {
   data: T[]
   total: number
 }
+
+/**
+ * 表格 list 的**界面态**（query 表单模型 / 排序 / 分页）。
+ *
+ * `query` 直接绑在表单 `:model` 上，**不是 wire 形态**：发请求时由
+ * `@walnut/utils/list-filters` 的 `toWalnutListParams` 翻成 `filters: [{ field, op, value }]`。
+ *
+ * 2026-12 B1：随 `ApiSelect` 下沉从 admin 的 `useTableAPIListParams.ts` 上收 —— 组件包
+ * （`@walnut/ui-composite`）需要这个形状但不能反向依赖 admin 的 Table 目录层；
+ * admin 的 `useTableAPIListParams` 仍负责构造与复位，本接口只描述形状。
+ */
+export interface IWalnutTableListState<T> {
+  query: T
+  sort: BaseSortParams<T>
+  page: BasePageParams
+}
