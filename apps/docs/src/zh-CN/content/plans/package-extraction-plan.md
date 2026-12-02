@@ -138,13 +138,13 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 | 函数                | 现状位置                                                                        | 纯度判据                                                                             |
 | ------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `withErrorBoundary` | apps/admin/src/utils/error/withErrorBoundary.ts（已于 S3 上收 `@walnut/utils`） | 纯 Promise 错误边界，零平台专有 API；注释里的 naive-ui 是使用场景说明、不是依赖      |
-| `list-filters`      | apps/admin/src/utils/table/list-filters.ts（已于 S3 上收 `@walnut/utils`）      | 只 import `@walnut/contract` 的类型，零 DOM                                          |
+| `list-filters`      | apps/admin/src/utils/table/list-filters.ts（已于 S3 上收 `@walnut/utils`）      | `isUuid` 运行时判据 + wire 类型；零 DOM                                              |
 | `generateNonce`     | apps/admin/src/utils/security/nonce.ts（已于 S3 上收 `@walnut/utils`）          | 只用 `globalThis.crypto.getRandomValues`（浏览器与 Node 均原生），不引 `node:crypto` |
 
 **关键步骤**：
 
 1. 在 utils 新增三个子路径模块，实现逐字搬、只改 import；每个补 `*.test.ts`（测试范式见 `packages/platform-any/utils-core/src/__tests__/` 的既有测试）。
-2. `list-filters` 只 import 类型 → `@walnut/utils` 新增 `@walnut/contract` 为 workspace 依赖（纯类型，不进运行时产物）。
+2. `list-filters` 运行时 import `isUuid` + wire 类型 → `@walnut/utils` 新增 `@walnut/contract` 为 workspace 依赖（**运行时依赖**，不是纯类型）。
 3. utils 的注册面：`tsdown.config.ts` entries + `src/index.ts` barrel + **包描述改写**（当前描述是「只剩双端同源两件」，加三件后失真）。
 4. admin 改 import：`withErrorBoundary` 有 38 个 import 点（2026-12-01 盘点），可先做 re-export 转发、再逐批直连；删除原文件。
 5. 不改 `@walnut/utils` 的双模构建形态——它仍是 CJS + ESM 产物，server 侧无新增消费，但 admin 的运行时 import 走 dist。
@@ -159,7 +159,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 2. **`useDraggableElement`**（client 的 vueuse hook，已于 S4 删除）—— 死导出，删文件。
 3. **`useExpireTimer`**（client 的 timer hook，已于 S4 删除）—— 零**外部**消费，但被 `packages/platform-web/client/src/persistent/storage/{sync,async}.ts` 内部使用：把实现内联进两个调用点（行为逐字不变，`tryOnUnmounted` 等保留），再删独立文件，避免留一个「看起来是公共 API」的内部工具。
 
-**验收**：client 包 `types:check` / `test` 绿；`grep` 三个符号全仓零命中（`node_modules` / dist 除外）；admin `types:check` 绿；顺手用 `pnpm walnut knip` 复核（它不是硬门禁，只作为反向抽包信号）。
+**验收**：client 包 `types:check` / `test` 绿；`createWalnutStore` / `useDraggableElement` / `useExpireTimer` 在源码面零引用（`*.ts` / `*.tsx` / `*.vue` / `*.json` / `*.yaml`，排除 `*.md` 与 CHANGELOG —— 历史文档里的提及应保留）；admin `types:check` 绿；顺手用 `pnpm walnut knip` 复核（它不是硬门禁，只作为反向抽包信号）。
 
 ### S5 admin 清理
 
