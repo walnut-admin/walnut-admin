@@ -102,8 +102,6 @@ export const ALLOWED_MISSING_PACKAGES: Record<string, string> = {
   // 规划中（架构待办有对应条目，建出来之后应从本清单删掉）
   '@walnut/i18n': '规划中（待办 A8）',
   '@walnut/security': '规划中（待办 A9）',
-  // 规划中（UI 层级架构计划：M2 升级为 UI 分层专项，逐包落地后逐条删掉）
-  '@walnut/ui-plugin': '规划中（UI 层级架构计划 §5：三方插件集成层）',
   // 已更名 / 已删除：引用处都是历史叙述
   '@walnut/axios':
     '已更名 @walnut/http（2026-07）。现在只剩 ADR（改名决策的历史记录）与冻结语料里还提它 —— 2026-09-23 把最后一处活文档（`content/introduction.md` 的包清单）改正后，活文档已零引用',

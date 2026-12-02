@@ -20,6 +20,8 @@ const SCOPES = [
   'ui-composite',
   // UI 目录组的 motion 层（2026-12-02 P3：过渡 / 动效件，peer 只有 vue）
   'ui-motion',
+  // UI 目录组的 plugin 层（2026-12-02 P4：轻三方能力封装，三方库走 optional peer）
+  'ui-plugin',
   // generated（packages/generated/api-types：openapi 生成物，零手写）
   'api-types',
   // tooling

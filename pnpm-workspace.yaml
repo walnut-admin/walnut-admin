@@ -136,6 +136,7 @@ versioning:
       - '@walnut/ui'
       - '@walnut/ui-composite'
       - '@walnut/ui-motion'
+      - '@walnut/ui-plugin'
       - '@walnut/api-types'
       - '@walnut/eslint-config'
       - '@walnut/commitlint-config'
