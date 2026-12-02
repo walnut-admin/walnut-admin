@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompExtraScrollbarInst } from '@/components/Extra/Scrollbar'
+import type { ICompExtraScrollbarInst } from '@walnut/ui-composite/components/Scrollbar/index'
 import { ref, watch } from 'vue'
 
 defineOptions({

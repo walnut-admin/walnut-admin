@@ -329,7 +329,7 @@ const schemas: WForm.Schema.Item<typeof formData.value>[] = [
       label: 'Email Input',
       path: 'formEmailInput',
     },
-    componentProp: {},
+    componentProp: { placeholderText: 'Please input email' },
   },
   {
     type: 'Extra:IconPicker',

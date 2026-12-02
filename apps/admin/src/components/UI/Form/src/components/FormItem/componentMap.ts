@@ -56,11 +56,11 @@ type SchemaComponentKey = StripPrefix<keyof WForm.Schema.ComponentPropPool<unkno
 /** 一张注册表：key 必须落在 `SchemaComponentKey` 里，值必须能解析出 `Component` */
 type FormItemTable = Partial<Record<SchemaComponentKey, ModuleLoader>>
 
-/** 内建表单项（`Base:<key>`）—— 12 条已迁 `@walnut/ui`，其余仍在 admin 的 `src/components/UI/`（2026-12 P1） */
+/** 内建表单项（`Base:<key>`）—— 已迁包的条目直接用包说明符，其余仍在 admin 的 `src/components/UI/` */
 const BUILT_IN_UI = {
   Button: () => import('@walnut/ui/components/Button/index'),
-  ButtonConfirm: () => import('@/components/UI/ButtonConfirm'),
-  ButtonGroup: () => import('@/components/UI/ButtonGroup'),
+  ButtonConfirm: () => import('@walnut/ui-composite/components/ButtonConfirm/index'),
+  ButtonGroup: () => import('@walnut/ui-composite/components/ButtonGroup/index'),
   ButtonRetry: () => import('@/components/UI/ButtonRetry'),
   Checkbox: () => import('@walnut/ui-composite/components/Checkbox/index'),
   ColorPicker: () => import('@walnut/ui/components/ColorPicker/index'),
@@ -76,14 +76,14 @@ const BUILT_IN_UI = {
   TreeSelect: () => import('@walnut/ui-composite/components/TreeSelect/index'),
 } satisfies FormItemTable
 
-/** 扩展表单项（`Base:<key>`）—— 位于 `apps/admin/src/components/Extra/` */
+/** 扩展表单项（`Base:<key>`）—— 已迁包的条目直接用包说明符，其余位于 `apps/admin/src/components/Extra/` */
 const BUILT_IN_EXTRA = {
-  EmailInput: () => import('@/components/Extra/EmailInput'),
+  EmailInput: () => import('@walnut/ui-composite/components/EmailInput/index'),
   IconPicker: () => import('@/components/Extra/IconPicker'),
   LocaleSelect: () => import('@/components/Extra/LocaleSelect'),
   Password: () => import('@/components/Extra/Password'),
   PhoneNumberInput: () => import('@/components/Extra/PhoneNumberInput'),
-  VerifyCode: () => import('@/components/Extra/VerifyCode'),
+  VerifyCode: () => import('@walnut/ui-composite/components/VerifyCode/index'),
   TransitionSelect: () => import('@/components/Extra/TransitionSelect'),
 } satisfies FormItemTable
 

@@ -3,6 +3,7 @@ import type { IDeepMaybeRef } from '@walnut/client/types/vue-ref'
 import type { BaseListParams, BaseListResponse } from '@walnut/contract'
 
 import type { ShortEmits } from '@walnut/types/object-key'
+import type { ICompUIIconButtonProps } from '@walnut/ui-composite/components/IconButton/index'
 import type { ICompUIButtonProps } from '@walnut/ui/components/Button/index'
 import type { NullableRecord, Recordable, StringOrNumber } from 'easy-fns-ts'
 import type {
@@ -22,7 +23,6 @@ import type {
 } from 'naive-ui'
 import type { ComputedRef, HTMLAttributes, Ref, VNodeChild } from 'vue'
 import type { WForm } from '../../Form'
-import type { ICompUIIconButtonProps } from '../../IconButton'
 import type { IWalnutTableListState } from './hooks/useTableAPIListParams'
 
 export declare namespace WTable {

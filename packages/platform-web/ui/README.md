@@ -6,12 +6,12 @@
 > [ADR 0034](../../../apps/docs/src/zh-CN/content/adr/0034-ui-package-phased-rebuild.md) 为准；
 > 迁移顺序见 [UI 层级架构计划](../../../apps/docs/src/zh-CN/content/plans/ui-layer-architecture-plan.md)。
 
-|                |                                                                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| 目录           | `packages/platform-web/ui`（容器；无 manifest，不参与 turbo / boundaries 的包图）                                               |
+|                |                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录           | `packages/platform-web/ui`（容器；无 manifest，不参与 turbo / boundaries 的包图）                                                              |
 | 子包           | [`base/`](./base/README.md) → `@walnut/ui`（沿用包名，消费方零改动）；[`composite/`](./composite/README.md) → `@walnut/ui-composite`（P2a 起） |
-| 组级文件       | `README.md`（本文件，规则真源）、`tsconfig.json`（仅转发，见 §6）                                                               |
-| workspace 登记 | `pnpm-workspace.yaml` 的 `packages` 必须含 `packages/platform-web/ui/*`（`packages/platform-web/*` 只覆盖下一级，匹配不到子包） |
+| 组级文件       | `README.md`（本文件，规则真源）、`tsconfig.json`（仅转发，见 §6）                                                                              |
+| workspace 登记 | `pnpm-workspace.yaml` 的 `packages` 必须含 `packages/platform-web/ui/*`（`packages/platform-web/*` 只覆盖下一级，匹配不到子包）                |
 
 ## 1. 为什么是目录组多子包
 
@@ -63,18 +63,21 @@
 | admin               | ✓            | ✓            | ✓         | ✓         | ✓             |
 
 **过渡态已结束（2026-12-02 P2a）**：5 个 composite 组件（Radio / Checkbox / Select /
-TreeSelect / Dropdown）已平移到 `@walnut/ui-composite`，矩阵正式生效。`pnpm walnut lint:ui-layers`
-的依赖方向规则会按本表逐包核对 import；新增依赖前先查这张表，不要在层与层之间开反向边。
+TreeSelect / Dropdown）已平移到 `@walnut/ui-composite`，矩阵正式生效。P2b 又从 admin 迁入
+ButtonConfirm / ButtonGroup / ButtonRetry（纯展示件）/ IconButton / Card / Copy / VerifyCode /
+CapsLockTooltip / EmailInput / Scrollbar，composite → base 的边（`@walnut/ui`）由此真正使用。
+`pnpm walnut lint:ui-layers` 的依赖方向规则会按本表逐包核对 import；新增依赖前先查这张表，
+不要在层与层之间开反向边。
 
 ## 5. 层内禁止面与机械守卫
 
-| 守卫                         | 作用                                                                                                          |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| 包边界 + `hoist: false`      | base 的 program 里没有 `@/` 别名与 `vue-i18n`，写错 import 在解析 / 类型阶段就失败                            |
-| `vue-tsc`                    | i18n 的天然探针：base 里写 `$t` 必是 TS2339。**不要**为消音给 base 加 `vue-i18n` 类型依赖                     |
+| 守卫                         | 作用                                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 包边界 + `hoist: false`      | base 的 program 里没有 `@/` 别名与 `vue-i18n`，写错 import 在解析 / 类型阶段就失败                                                         |
+| `vue-tsc`                    | i18n 的天然探针：base 里写 `$t` 必是 TS2339。**不要**为消音给 base 加 `vue-i18n` 类型依赖                                                  |
 | `pnpm walnut lint:ui-layers` | 逐子包扫源码：`@/` 别名、`vue-i18n` import、`.vue` 模板里的 `$t(`、`@walnut/ui/src/...` 深路径、**跨层依赖方向（§4 矩阵）** —— 报文件 + 行 |
-| `pnpm walnut boundaries`     | 层 tag 的依赖方向由根 `turbo.json` 的 `boundaries.tags` 声明；层 tag 随 P2/P3/P4 逐个落地                     |
-| 显式 import naive 组件       | base 层禁止依赖宿主的 NaiveUiResolver 解析 `<n-…>`（第二个消费方必须能自包含）                                |
+| `pnpm walnut boundaries`     | 层 tag 的依赖方向由根 `turbo.json` 的 `boundaries.tags` 声明；层 tag 随 P2/P3/P4 逐个落地                                                  |
+| 显式 import naive 组件       | base 层禁止依赖宿主的 NaiveUiResolver 解析 `<n-…>`（第二个消费方必须能自包含）                                                             |
 
 `lint:ui-layers` 的扫描面是 `packages/platform-web/ui/*/src/**`，新增子包自动纳入，不需要改脚本。
 

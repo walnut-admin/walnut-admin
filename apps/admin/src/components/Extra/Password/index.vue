@@ -4,6 +4,7 @@ import type { EffectScope } from 'vue'
 import type { ICompExtraPasswordProps } from './types'
 import { useDebounceFn } from '@vueuse/core'
 import { LOGIN_MAX_LENGTH, LOGIN_MIN_LENGTH } from '@walnut/contract'
+import { useUiT } from '@walnut/ui/i18n'
 import { ZxcvbnFactory } from '@zxcvbn-ts/core'
 import { effectScope, onUnmounted, ref, watch } from 'vue'
 import { statusTable } from './utils'
@@ -22,6 +23,9 @@ const {
 } = defineProps<ICompExtraPasswordProps>()
 
 const emits = defineEmits<{ submit: [] }>()
+
+// CapsLockTooltip 的文案由调用方传入（包层不写 `$t`）；这里从 UI i18n 座位取宿主翻译
+const t = useUiT()
 
 const value = defineModel<string | null | undefined>('value', { required: true })
 
@@ -81,7 +85,7 @@ function onKeyup() {
 
 <template>
   <div class="w-full">
-    <WCapsLockTooltip :lock="capslock">
+    <WCapsLockTooltip :lock="capslock" :tooltip-text="t('comp.password.capslock')">
       <template #default="{ onTargetBlur, onTargetFocus }">
         <n-input
           v-model:value="value"

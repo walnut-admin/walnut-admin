@@ -10,12 +10,12 @@ import { omit } from 'lodash-es'
 import { NA, NDropdown, NTag } from 'naive-ui'
 import { computed, onMounted, reactive, ref, watchEffect } from 'vue'
 
+import WIconButton from '@walnut/ui-composite/components/IconButton/index'
 import WIcon from '@walnut/ui/components/Icon/index'
 import WMessage from '@walnut/ui/components/Message/index'
 import WAppNotAuthorized from '@/components/App/AppNotAuthorized'
 // TODO 111
 import WDictLabel from '@/components/Business/DictLabel'
-import WIconButton from '@/components/UI/IconButton'
 import { getDictDataFromMap, initDict } from '@/hooks/core/useDict'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'

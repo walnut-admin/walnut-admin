@@ -1,5 +1,5 @@
+import type { ICompExtraScrollbarInst } from '@walnut/ui-composite/components/Scrollbar/index'
 import type { Nullable } from 'easy-fns-ts'
-import type { ICompExtraScrollbarInst } from '@/components/Extra/Scrollbar'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useAppRoute } from '@/router/index'
 import { useAppStoreAdapter } from '@/store/modules/app/app-adapter'

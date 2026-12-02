@@ -103,6 +103,7 @@ const schemas = computed<WForm.Schema.Item<typeof formData.value>[]>(() => {
           componentProp: {
             key: 'email',
             clearable: true,
+            placeholderText: t('comp.emailInput.ph'),
           },
           transitionProp: {
             transitionName: 'fade-up-big',

@@ -11,11 +11,11 @@ import { cloneDeep } from 'lodash-es'
 
 import WDropdown from '@walnut/ui-composite/components/Dropdown/index'
 import { useDropdown } from '@walnut/ui-composite/components/Dropdown/useDropdown'
+import WIconButton from '@walnut/ui-composite/components/IconButton/index'
 import WIcon from '@walnut/ui/components/Icon/index'
 import { computed, nextTick, ref, toRaw, useTemplateRef, watch } from 'vue'
 // TODO 111
 import WTransition from '@/components/Extra/Transition'
-import WIconButton from '@/components/UI/IconButton'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 

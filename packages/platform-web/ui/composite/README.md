@@ -3,33 +3,47 @@
 > Walnut Admin 的 UI **组合层**：组合 naive-ui / base 组件，产出新的字段或展示契约，
 > **源码直消费**。本包是 [UI 目录组](../README.md) 的 composite 层成员；六层模型、准入判据与
 > 依赖方向矩阵以组容器 README 为真源，本文件只写 composite 层自己的事实。
-> 依赖方向单向：`admin → ui-composite → { @walnut/hoc, @walnut/client, easy-fns-ts }`；
-> 矩阵还允许本层依赖 `@walnut/ui` / `@walnut/ui-motion`，当前 5 个组件尚未使用（P2b 迁入
-> 真正组合 base 组件的成员时再按实际 import 登记）。本包不依赖任何 app，也不反向依赖 admin 的目录层。
+> 依赖方向单向：`admin → ui-composite → { @walnut/ui, @walnut/hoc, @walnut/client, @walnut/utils }`；
+> 矩阵还允许本层依赖 `@walnut/ui-motion`（P3 落地后）。本包不依赖任何 app，也不反向依赖 admin 的目录层。
 
-|               |                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------- |
-| 目录          | `packages/platform-web/ui/composite`                                                                                |
-| 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                              |
-| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 空 `outputs`） |
-| 依赖          | 运行期 `@walnut/client` / `@walnut/hoc` / `easy-fns-ts`；peer 仅 `vue` + `naive-ui`                                 |
+|               |                                                                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-web/ui/composite`                                                                                                                    |
+| 平台 / 运行时 | `platform: web` · `type: ui` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                                                                  |
+| 消费方式      | 纯源码直消费（JIT）：`exports` 直接指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 空 `outputs`）                                     |
+| 依赖          | 运行期 `@walnut/ui` / `@walnut/client` / `@walnut/hoc` / `@walnut/types` / `@walnut/utils` / `@vueuse/core` / `easy-fns-ts`；peer 仅 `vue` + `naive-ui` |
 
 ## 它是什么
 
 `src/components/<Name>/` 下每个组件固定三件（`index.ts` 导出 + `index.vue` 实现 + `types.ts` 类型），
-与它在 base 里的原位置逐字一致（P2a 是整目录平移，不是文件重组）：
+与它在 admin / base 里的原位置逐字一致（迁移是整目录平移，不是文件重组）：
 
-| 组件       | 形态                                                                 | 实际依赖                                     |
-| ---------- | -------------------------------------------------------------------- | -------------------------------------------- |
-| Radio      | options → `n-radio-group` / `n-space` / `n-radio`，值走 `WithValue`  | naive-ui · `@walnut/hoc/WithValue`           |
-| Checkbox   | options → `n-checkbox-group` / `n-space` / `n-checkbox`，值走 `WithValue` | naive-ui · `@walnut/hoc/WithValue`       |
-| Select     | tooltip 化的 `renderOption` + 透传 attrs，值走 `WithValue`           | naive-ui · easy-fns-ts · `@walnut/hoc`       |
-| TreeSelect | 值 / 路径 / 展开键派生，indeterminate 处理                           | naive-ui · easy-fns-ts                       |
-| Dropdown   | 右键定位 + `useProps` + 命令式 hook                                  | naive-ui · `@walnut/client`                  |
+| 组件            | 形态                                                                      | 实际依赖                                     |
+| --------------- | ------------------------------------------------------------------------- | -------------------------------------------- |
+| Radio           | options → `n-radio-group` / `n-space` / `n-radio`，值走 `WithValue`       | naive-ui · `@walnut/hoc/WithValue`           |
+| Checkbox        | options → `n-checkbox-group` / `n-space` / `n-checkbox`，值走 `WithValue` | naive-ui · `@walnut/hoc/WithValue`           |
+| Select          | tooltip 化的 `renderOption` + 透传 attrs，值走 `WithValue`                | naive-ui · easy-fns-ts · `@walnut/hoc`       |
+| TreeSelect      | 值 / 路径 / 展开键派生，indeterminate 处理                                | naive-ui · easy-fns-ts                       |
+| Dropdown        | 右键定位 + `useProps` + 命令式 hook                                       | naive-ui · `@walnut/client`                  |
+| ButtonConfirm   | `n-popconfirm` + base Button；确认文案走 `useUiT()` 座位                  | naive-ui · `@walnut/ui`                      |
+| ButtonGroup     | `n-button-group` + base Button 列表                                       | naive-ui · `@walnut/ui`                      |
+| ButtonRetry     | 纯展示件：收 `countdownText`，有文案时禁用；倒计时由调用方驱动            | `@walnut/ui`                                 |
+| IconButton      | base Button + base Icon；tooltip / confirm 两种叠加态                     | naive-ui · `@walnut/ui` · `@vueuse/core`     |
+| Card            | `n-card` + base Arrow / composite IconButton 的 header 预设               | naive-ui · `@walnut/ui`                      |
+| Copy            | 剪贴板按钮（文字 / 图标两种形态），带错误边界                             | naive-ui · `@walnut/utils` · `@vueuse/core`  |
+| VerifyCode      | `n-input-otp` + ButtonRetry + 持久化倒计时                                | naive-ui · `@walnut/utils` · `@vueuse/core`  |
+| CapsLockTooltip | CapsLock 状态提示；文案由 `tooltipText` prop 传入                         | naive-ui · `@vueuse/core`                    |
+| EmailInput      | 邮箱后缀自动补全；占位文案由 `placeholderText` prop 传入                  | naive-ui · `@walnut/client`                  |
+| Scrollbar       | naive Scrollbar 封装 + 横向滚轮劫持；reducedMotion 读媒体查询             | naive-ui · `@walnut/client` · `@vueuse/core` |
 
-**依赖是逐组件 grep 出来的，不是预抄的**：P2a 平移时这 5 个组件都不 import `@walnut/ui`，
-所以本包当前**没有** `@walnut/ui` 依赖；P2b 迁入真正组合 base 组件的成员时再按实际 import 添加。
-`@walnut/client` 只被 Dropdown 的 `useProps` / `isInSetup` 命中（平台包不算三方，按实际 import 登记）。
+**依赖是逐组件 grep 出来的，不是预抄的**：`@walnut/ui` 只被真正组合 base 组件的成员命中
+（ButtonConfirm / ButtonGroup / ButtonRetry / IconButton / Card）；`@walnut/client` 命中 Dropdown
+（`useProps` / `isInSetup`）、EmailInput（共享 navigator language）、Scrollbar（共享
+prefers-reduced-motion）与倒计时 hook 的持久化存储。
+
+`src/hooks/useCountdown.ts` 是 ButtonRetry / VerifyCode 共用的倒计时实现（持久化 Map + `useUiT()`
+文案）。它从 admin 的 `hooks/component/useCountdown` 迁入，admin 侧保留 re-export 供 ForceQuit
+与 ButtonRetry 包装继续使用。
 
 ## 准入判据（组级 §3.2 的落点）
 
@@ -47,8 +61,8 @@
 
 只有一条子路径通配，**没有桶入口**（与 base / client / http 同口径）：
 
-| 入口  | 指向       | 说明                                                                       |
-| ----- | ---------- | -------------------------------------------------------------------------- |
+| 入口  | 指向       | 说明                                                                          |
+| ----- | ---------- | ----------------------------------------------------------------------------- |
 | `./*` | `src/*.ts` | 逐文件子路径；组件入口必须写成 `@walnut/ui-composite/components/<Name>/index` |
 
 `./*` 通配**不补 `/index`**：说明符要带 `/index` 后缀，例如
@@ -56,13 +70,15 @@
 
 ## i18n
 
-公开文案走 props；包内共享文案走 base 包 `@walnut/ui/i18n` 的 `useUiT()` 座位
-（identity fallback）。本包**不 import `vue-i18n`**，模板也禁止 `$t`。
+公开文案走 props（`EmailInput.placeholderText` / `CapsLockTooltip.tooltipText`）；包内共享文案走
+base 包 `@walnut/ui/i18n` 的 `useUiT()` 座位（`t(key, params?, fallback?)`，identity fallback）。
+本包**不 import `vue-i18n`**，模板也禁止 `$t`。宿主在 `apps/admin/src/App/src/bootstrap.ts` 的
+`ui-i18n-seat` 步骤 provide 座位。
 
 ## 纯净度约束
 
 - **组件库只有 naive-ui**：重三方一律不进 `dependencies`；新增组件时按实际 import 重新枚举依赖。
-- **peer 只放必须单例的两个**：`vue` 与 `naive-ui`；`easy-fns-ts` 这类工具库是 `dependencies`。
+- **peer 只放必须单例的两个**：`vue` 与 `naive-ui`；`easy-fns-ts` / `@vueuse/core` 这类工具库是 `dependencies`。
 - **`@/` 别名禁入包**：包内只用相对导入，admin 侧只能走上面的 exports 说明符。
 - **不产 dist、不进后端**：`platform-web` turbo tag 让 `backend` 结构上不可能依赖本包。
 
@@ -71,15 +87,21 @@
 与 base 相同，三处必须同时成立（漏一处的症状是**构建全绿、页面静默不渲染**）：
 
 1. **componentMap**：`apps/admin/src/components/UI/Form/src/components/FormItem/componentMap.ts`
-   的懒加载说明符指向本包（Checkbox / Radio / Select / TreeSelect）；
+   的懒加载说明符指向本包（ButtonConfirm / ButtonGroup / Checkbox / EmailInput / Radio / Select /
+   TreeSelect / VerifyCode；ButtonRetry 的持久化包装仍在 admin）；
 2. **vite resolver**：`apps/admin/vite.config.ts` 的 `UI_PACKAGE_COMPONENTS` 按 `W<组件名>`
-   找到本包入口（模板标签用，含 Dropdown）；
+   找到本包入口（模板标签用）；
 3. **`components.d.ts`**：`apps/admin/types/generated/components.d.ts` 的条目来源同步改写。
 
 ## 迁移史
 
 - 2026-12-02 P2a：从 `@walnut/ui`（base）整目录平移 Radio / Checkbox / Select / TreeSelect /
   Dropdown，实现逐字未改；base 同时删除 `@walnut/hoc` 依赖（矩阵要求 base ✗ hoc）。
+- 2026-12-02 P2b：从 admin 迁入 ButtonConfirm / ButtonGroup / ButtonRetry（纯展示件）/
+  IconButton / Card / Copy / VerifyCode / CapsLockTooltip / EmailInput / Scrollbar；
+  `EmailInput` / `CapsLockTooltip` 的 `$t` 改 props，其余文案走 `useUiT()` 座位；Scrollbar 的
+  reducedMotion 改读 `@walnut/client` 的共享媒体查询。IconPicker 因 `virtual:icon/*`、
+  `mockListApi` 与 admin `WModal` 依赖未迁（留 admin）。
 
 ## 相关
 
