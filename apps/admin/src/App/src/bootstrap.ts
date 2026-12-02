@@ -1,5 +1,6 @@
 import type { App } from 'vue'
 import { removeStorageItemsContaining } from '@walnut/client/persistent/shared'
+import { UI_ACCESSIBILITY_SEAT } from '@walnut/ui/accessibility'
 import { UI_I18N_SEAT } from '@walnut/ui/i18n'
 import { UI_MESSAGE_SEAT } from '@walnut/ui/message'
 import { UI_PERMISSION_SEAT } from '@walnut/ui/permission'
@@ -12,6 +13,7 @@ import { createRouterGuard } from '@/router/guard'
 import { hydrateAppSecurityStorage } from '@/store/modules/app/app-security'
 import { hydrateUserAuthStorage } from '@/store/modules/user/user-auth'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
+import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import { setupStore } from '@/store/pinia'
 import { isDev } from '@/utils/constant/vue'
 import { setupAppAxios } from '@/utils/http'
@@ -54,6 +56,18 @@ import { setupSentry } from './scripts/sentry'
 
 /** 单个网络类步骤的超时兜底；到点按「这一步失败」处理，绝不无限等 */
 export const STEP_TIMEOUT_MS = 20_000
+
+/**
+ * 包层中性 i18n key → 宿主字典 key 的兼容映射。
+ *
+ * composite 的 `ButtonConfirm` / `IconButton` 默认确认文案已改成中性 key
+ * `ui.confirm.message`（包层不再硬编码宿主 key），但 admin 的字典里没有这一条。
+ * 把它映射回原有的 `app.base.confirm`，所有未显式传 `confirmMsg` 的确认框文案保持原样；
+ * 第二个宿主可以按自己的字典给 `ui.confirm.message` 提供文案，不必跟随这个别名。
+ */
+const UI_I18N_SEAT_ALIASES: Record<string, string> = {
+  'ui.confirm.message': 'app.base.confirm',
+}
 
 /** 步骤分级；缺省按 `degraded` 处理——忘了标也不会静默吞掉 */
 export type BootstrapStepLevel = 'blocking' | 'degraded' | 'optional'
@@ -134,6 +148,20 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
         })
       },
     },
+    // UI 包的无障碍偏好座位（`@walnut/ui/accessibility`）：composite 的 Scrollbar 不再直接读
+    // `prefers-reduced-motion` 媒体查询，改由宿主 provide 应用内偏好（与 tabs / ECharts / CSS
+    // 同一口径）。`reducedMotion` 传 getter 而不是当前值 —— Pinia getter 在计算属性里读取，
+    // 用户改设置后滚动行为会立即响应，而不是停留在启动时的快照。
+    {
+      name: 'ui-accessibility-seat',
+      level: 'blocking',
+      run: () => {
+        const preference = useAppStoreUserPreference()
+        app.provide(UI_ACCESSIBILITY_SEAT, {
+          reducedMotion: () => preference.getReducedMotion,
+        })
+      },
+    },
     // 持久化登录态（access token / remember me / 客户端 RSA 密钥对 / session key）。
     // 改造前这些是 store 模块顶层的 `await useAppStorageAsync(...)`：整张 import 图被挂住，
     // 才「顺带」保证了第一次读取时已就绪。现在由这一步显式保证 —— 必须早于 `sign`
@@ -162,8 +190,9 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
         const i18n = AppI18n()
         app.provide(UI_I18N_SEAT, {
           t: (key, params, fallback) => {
-            if (!i18n.global.te(key)) return fallback ?? key
-            return String(i18n.global.t(key, params ?? {}))
+            const resolvedKey = UI_I18N_SEAT_ALIASES[key] ?? key
+            if (!i18n.global.te(resolvedKey)) return fallback ?? key
+            return String(i18n.global.t(resolvedKey, params ?? {}))
           },
         })
       },

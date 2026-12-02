@@ -3,7 +3,7 @@ import type { Recordable } from 'easy-fns-ts'
 import type { ScrollbarInst } from 'naive-ui'
 import type { ICompExtraScrollbarInst, ICompExtraScrollbarProps } from './types'
 import { useElementHover, useEventListener } from '@vueuse/core'
-import { useSharedPreferredReducedMotion } from '@walnut/client/hooks/vueuse/usePreferredReducedMotion'
+import { useUiReducedMotion } from '@walnut/ui/accessibility'
 import { NScrollbar } from 'naive-ui'
 import { computed, onMounted, useTemplateRef } from 'vue'
 
@@ -25,14 +25,15 @@ const emits = defineEmits<{ scroll: [] }>()
 const value = defineModel<number>('value', { default: 0 })
 
 /**
- * reducedMotion 解耦（UI 层级架构计划 §3.2 第 1 条）：
+ * reducedMotion 走 UI 无障碍座位（UI 层级架构计划 §3.2 第 1 条）：
  *
- * 原实现读宿主的 `user-preference` store。composite 不能依赖 `@/store`，改为读
- * `@walnut/client` 的共享 `prefers-reduced-motion` 媒体查询 —— admin 的
- * `useAppReducedMotion` 本身就把这个媒体查询同步进 store，所以两条路径同源；
- * 并且包在第二个消费方里不需要再实现一遍宿主偏好。
+ * 原实现读宿主的 `user-preference` store。composite 不能依赖 `@/store`，但直接读
+ * `prefers-reduced-motion` 媒体查询又会与宿主应用内偏好脱钩（用户保存的
+ * `accessibility.reducedMotion` 不写回媒体查询）。现在由宿主 provide
+ * `UI_ACCESSIBILITY_SEAT`，这里用 `useUiReducedMotion()` 取值，与 tabs / ECharts / CSS
+ * 同一口径；未 provide 时该座位回退到媒体查询，第二个消费方仍可独立运行。
  */
-const isReducedMotion = useSharedPreferredReducedMotion()
+const isReducedMotion = useUiReducedMotion()
 
 const getBehavior = computed(() => (isReducedMotion.value ? 'instant' : behavior))
 
