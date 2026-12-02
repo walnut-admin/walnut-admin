@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ICompExtraPhoneNumberInputUpdateParams } from '@/components/Extra/PhoneNumberInput'
+import type { ICompExtraPhoneNumberInputUpdateParams } from '@walnut/ui-plugin/components/PhoneNumberInput/index'
 import { ref } from 'vue'
 import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 

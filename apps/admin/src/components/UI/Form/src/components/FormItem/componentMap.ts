@@ -82,7 +82,7 @@ const BUILT_IN_EXTRA = {
   IconPicker: () => import('@/components/Extra/IconPicker'),
   LocaleSelect: () => import('@/components/Extra/LocaleSelect'),
   Password: () => import('@walnut/ui-plugin/components/Password/index'),
-  PhoneNumberInput: () => import('@/components/Extra/PhoneNumberInput'),
+  PhoneNumberInput: () => import('@walnut/ui-plugin/components/PhoneNumberInput/index'),
   VerifyCode: () => import('@walnut/ui-composite/components/VerifyCode/index'),
   TransitionSelect: () => import('@walnut/ui-composite/components/TransitionSelect/index'),
 } satisfies FormItemTable

@@ -1,7 +1,7 @@
 <script lang="tsx" setup>
 import type { AuthOtpVerifyRequest } from '@walnut/api-types'
+import type { ICompExtraPhoneNumberInputUpdateParams } from '@walnut/ui-plugin/components/PhoneNumberInput/index'
 import type { NullableRecord } from 'easy-fns-ts'
-import type { ICompExtraPhoneNumberInputUpdateParams } from '@/components/Extra/PhoneNumberInput'
 import { isPhoneNumber } from '@walnut/client/regex'
 // TODO 111
 import { NRadio, NText } from 'naive-ui'

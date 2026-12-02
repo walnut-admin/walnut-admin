@@ -54,10 +54,10 @@ import type { ICompExtraVerifyCodeProps } from '@walnut/ui-composite/components/
 import type { ICompExtraTransitionProps } from '@walnut/ui-motion/components/Transition/index'
 import type { ValueOfAppConstTransitionName } from '@walnut/ui-motion/const/transition'
 import type { ICompExtraPasswordProps } from '@walnut/ui-plugin/components/Password/index'
+import type { ICompExtraPhoneNumberInputProps } from '@walnut/ui-plugin/components/PhoneNumberInput/index'
 import type { ICompBusinessDictProps } from '@/components/Business/Dict'
 import type { ICompExtraIconPickerProps } from '@/components/Extra/IconPicker'
 import type { ICompExtraLocaleSelectProps } from '@/components/Extra/LocaleSelect'
-import type { ICompExtraPhoneNumberInputProps } from '@/components/Extra/PhoneNumberInput'
 import type { ICompVendorJSONEditorProps } from '@/components/Vendor/JSONEditor'
 import type { ICompVendorTinymceProps } from '@/components/Vendor/Tinymce'
 

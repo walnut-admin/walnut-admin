@@ -32,6 +32,7 @@
     "@walnut/tsconfig": "workspace:*",
     "@zxcvbn-ts/core": "catalog:",
     "html-to-image": "catalog:",
+    "libphonenumber-js": "catalog:",
     "naive-ui": "catalog:",
     "rimraf": "catalog:",
     "signature_pad": "catalog:",
@@ -42,6 +43,7 @@
   "peerDependencies": {
     "@zxcvbn-ts/core": "catalog:",
     "html-to-image": "catalog:",
+    "libphonenumber-js": "catalog:",
     "naive-ui": "catalog:",
     "signature_pad": "catalog:",
     "vue": "catalog:"
@@ -51,6 +53,9 @@
       "optional": true
     },
     "html-to-image": {
+      "optional": true
+    },
+    "libphonenumber-js": {
       "optional": true
     },
     "signature_pad": {

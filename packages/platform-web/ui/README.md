@@ -58,8 +58,9 @@ admin 组件、宿主构建期虚拟模块（`virtual:*`）都算依赖**。命�
 
 **plugin 内的业务子件必须通过 slot / props 注入，不得内嵌 admin 组件。** `PhoneNumberInput`
 曾因此留在宿主：本体只是 libphonenumber 的轻封装，但内嵌了读 store 的 `CountryCallingSelect`。
-B3 批先把 `CountryCallingSelect` 的 geo store 解耦成 `defaultCountry` prop 并迁入 composite。
-需要共享子件时，把它做成 props / slot，或先把子件本身解耦。
+B3 批先把 `CountryCallingSelect` 的 geo store 解耦成 `defaultCountry` prop 并迁入 composite，
+`PhoneNumberInput` 才随之内嵌包内子件迁入 plugin。需要共享子件时，把它做成 props / slot，或先把
+子件本身解耦。
 
 **轻三方白名单**只有五项：`vue`、`@vueuse/core`、`easy-fns-ts`、`lodash-es`、`@iconify/vue`。
 平台包（`@walnut/client` / `@walnut/contract` / `@walnut/types` / `@walnut/utils`）不算三方，
@@ -85,8 +86,9 @@ composite → motion 的边（QRCode / JSON / TransitionSelect）随之启用；
 **peer 只有 `vue`** 的层，且禁止 import `naive-ui`。
 P4 落地 `@walnut/ui-plugin`（Password / SignPad），plugin → base / composite 的边
 （`useUiT` / CapsLockTooltip / Icon）随之启用；三方能力库走 **optional peer**，不进
-`dependencies`。B3 批把 `CountryCallingSelect` 解耦后迁入 composite，见
-[plugin README](./plugin/README.md)。
+`dependencies`。B3 批把 `CountryCallingSelect` 解耦后迁入 composite、`PhoneNumberInput`
+（libphonenumber optional peer）迁入 plugin，plugin → composite 的边由此真正使用，
+见 [plugin README](./plugin/README.md)。
 `pnpm walnut lint:ui-layers` 的依赖方向规则会按本表逐包核对 import；新增依赖前先查这张表，
 不要在层与层之间开反向边。
 

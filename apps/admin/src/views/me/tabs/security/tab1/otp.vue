@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { SystemUserIdentityPurpose, SystemUserIdentityType } from '@walnut/api-types'
-import type { ICompExtraPhoneNumberInputUpdateParams } from '@/components/Extra/PhoneNumberInput'
+import type { ICompExtraPhoneNumberInputUpdateParams } from '@walnut/ui-plugin/components/PhoneNumberInput/index'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { isEmailAddress, isPhoneNumber } from '@walnut/client/regex'
 import { WalnutAdminConstSysUserIdentityType } from '@walnut/contract/identity'

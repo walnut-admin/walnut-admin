@@ -5,9 +5,11 @@ import type {
   ICompExtraPhoneNumberInputProps,
   ICompExtraPhoneNumberInputUpdateParams,
 } from './types'
+import WCountryCallingSelect from '@walnut/ui-composite/components/CountryCallingSelect/index'
+import { useUiT } from '@walnut/ui/i18n'
 import { getExampleNumber, parsePhoneNumberFromString } from 'libphonenumber-js'
+import { NGi, NGrid, NInput } from 'naive-ui'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
-import { useAppI18n } from '@/locales/index'
 import { getExamplePhoneNumber, phoneNumberExample } from './utils'
 
 defineOptions({
@@ -30,7 +32,7 @@ const emits = defineEmits<{ change: [params: ICompExtraPhoneNumberInputUpdatePar
 const value = defineModel<string | null | undefined>('value', { required: true })
 const countryCode = defineModel<CountryCode>('countryCode', { default: 'CN' })
 
-const { t } = useAppI18n()
+const t = useUiT()
 
 const inputRef = useTemplateRef<InputInst>('inputRef')
 const inputFocus = ref(false)
@@ -52,7 +54,7 @@ const getInputPlaceholder = computed(() => {
     return formatted?.formatNational()
   }
 
-  return t('comp.phoneNumberInput.placeholder')
+  return t('comp.phoneNumberInput.placeholder', undefined, 'Please enter your phone number.')
 })
 
 // get input status based on input phone number valid or not
@@ -120,8 +122,8 @@ function onUpdateInputValue(v: string) {
 
 <template>
   <div>
-    <n-grid :cols="24">
-      <n-gi v-if="countrySelect" :span="getSelectSpan">
+    <NGrid :cols="24">
+      <NGi v-if="countrySelect" :span="getSelectSpan">
         <WCountryCallingSelect
           v-model:value="countryCode"
           :disabled="disabled"
@@ -133,10 +135,10 @@ function onUpdateInputValue(v: string) {
           :black-list="blackList"
           @update:value="onUpdateSelectValue"
         />
-      </n-gi>
+      </NGi>
 
-      <n-gi :span="getInputSpan">
-        <n-input
+      <NGi :span="getInputSpan">
+        <NInput
           ref="inputRef"
           v-model:value="value"
           :input-props="{ type: 'tel', name: 'phoneNumber', autocomplete: 'on', required: true }"
@@ -149,7 +151,7 @@ function onUpdateInputValue(v: string) {
           @focus="onInputFocus"
           @blur="onInputBlur"
         />
-      </n-gi>
-    </n-grid>
+      </NGi>
+    </NGrid>
   </div>
 </template>

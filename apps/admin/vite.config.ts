@@ -55,6 +55,7 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   Message: '@walnut/ui/components/Message/index',
   Modal: '@walnut/ui-composite/components/Modal/index',
   Password: '@walnut/ui-plugin/components/Password/index',
+  PhoneNumberInput: '@walnut/ui-plugin/components/PhoneNumberInput/index',
   QRCode: '@walnut/ui-composite/components/QRCode/index',
   Radio: '@walnut/ui-composite/components/Radio/index',
   Scrollbar: '@walnut/ui-composite/components/Scrollbar/index',

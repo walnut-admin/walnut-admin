@@ -1,7 +1,7 @@
 <script lang="ts" setup>
+import type { ICompExtraPhoneNumberInputUpdateParams } from '@walnut/ui-plugin/components/PhoneNumberInput/index'
 import type { Ref } from 'vue'
 import type { VerifyAuthMethod } from '../types'
-import type { ICompExtraPhoneNumberInputUpdateParams } from '@/components/Extra/PhoneNumberInput'
 import type { WForm } from '@/components/UI/Form'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { isEmailAddress, isPhoneNumber } from '@walnut/client/regex'

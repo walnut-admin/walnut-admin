@@ -20,15 +20,16 @@
 无自有 props 类型时可省 `types.ts`，子组件放同目录或 `src/`。形态与它在 admin 的原位置逐字一致
 （迁移是整目录平移，不是文件重组；Password 额外带 `utils.ts`）：
 
-| 组件     | 形态                                                                  | 实际依赖                                                                                                                              |
-| -------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Password | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                       |
-| SignPad  | `signature_pad` 画板 + 水印 + 画笔/颜色/撤销/下载工具条               | `signature_pad` / `html-to-image`（optional peer）· `@walnut/client` · `@walnut/hoc` · `@walnut/ui` · `@walnut/utils` · `easy-fns-ts` |
+| 组件             | 形态                                                                                  | 实际依赖                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Password         | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件                 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                       |
+| PhoneNumberInput | `n-grid` + `n-input` 电话号码输入；国家码选择复用 composite 的 `CountryCallingSelect` | `libphonenumber-js`（optional peer）· `@walnut/ui` · `@walnut/ui-composite`                                                           |
+| SignPad          | `signature_pad` 画板 + 水印 + 画笔/颜色/撤销/下载工具条                               | `signature_pad` / `html-to-image`（optional peer）· `@walnut/client` · `@walnut/hoc` · `@walnut/ui` · `@walnut/utils` · `easy-fns-ts` |
 
-`PhoneNumberInput` **暂未迁入**：它内部渲染 admin 的 `CountryCallingSelect`，后者直接读
-`@/store/modules/app/app-geo-ip`（IP 归属地）与 `@/locales`，属于 §3.2 判据 1 的 `ui-business`
-面。解耦它需要先为「默认国家码」定一个 props / inject 座位并改动 auth 表单的公共契约，
-不是 P4 的轻三方试点范围。它继续留在 `apps/admin/src/components/Extra/PhoneNumberInput/`。
+`PhoneNumberInput` 的内嵌子件 `CountryCallingSelect` 已在 B3 批解耦（geo store → `defaultCountry`
+prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composite 的组件入口；默认国家码由
+宿主经 `defaultCountry` 注入（admin 的三个 auth / otp schema 传 geo store 的
+`getCountryCode`），包内不读宿主 store。
 
 ## optional peer 契约（本层最关键的形态）
 
@@ -39,7 +40,7 @@
 2. **`devDependencies` 装同一版本（`catalog:`）** —— 只为包内 `vue-tsc` / ESLint 提供类型，
    不构成运行期依赖；
 3. **宿主自己装**（admin 的 `package.json` 已装 `@zxcvbn-ts/core` / `html-to-image` /
-   `signature_pad`）。
+   `libphonenumber-js` / `signature_pad`）。
 
 **消费方契约**：用哪个插件组件，就必须装它对应的 optional peer。没装时该组件的 import 链
 在构建期解析失败（这是**有意的失败面**：不让宿主在不知情的情况下把三方能力带进 bundle）。
@@ -53,7 +54,8 @@ codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*` 一
 触发条件是第二个前端消费方或明确发布需求。
 
 **业务子件必须通过 slot / props 注入**：本层组件不得内嵌读 store / api / locales 的 admin 组件。
-`PhoneNumberInput` 就是因此留 admin（见上）。
+允许内嵌**已在下层包内、且不读宿主状态**的组件（`PhoneNumberInput` → composite 的
+`CountryCallingSelect`）；宿主状态（geo store 的国家码）走 props。
 
 层内禁止面（由 `pnpm walnut lint:ui-layers` + 包边界共同守）：
 
@@ -79,12 +81,13 @@ codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*` 一
 本层**不 import `vue-i18n`**，模板也禁止 `$t`。Password 的 CapsLock 文案走 base 包
 `@walnut/ui/i18n` 的 `useUiT()` 座位（key `comp.password.capslock`），由宿主在
 `apps/admin/src/App/src/bootstrap.ts` 的 `ui-i18n-seat` 步骤 provide；CapsLockTooltip 本身只收
-`tooltipText` prop。SignPad 没有用户可见文案。
+`tooltipText` prop。PhoneNumberInput 的占位文案走同一座位（key
+`comp.phoneNumberInput.placeholder`，带英文 fallback）。SignPad 没有用户可见文案。
 
 ## 纯净度约束
 
-- **能力库只走 optional peer**：`@zxcvbn-ts/core` / `signature_pad` / `html-to-image` 不在
-  `dependencies`，也不在别的层的包里。
+- **能力库只走 optional peer**：`@zxcvbn-ts/core` / `signature_pad` / `html-to-image` /
+  `libphonenumber-js` 不在 `dependencies`，也不在别的层的包里。
 - **平台包与轻工具才是 `dependencies`**：`@walnut/*` 与 `@vueuse/core` / `easy-fns-ts`。
 - **`@/` 别名禁入包**：包内只用相对导入，admin 侧只能走上面的 exports 说明符。
 - **不产 dist、不进后端**：`platform-web` turbo tag 让 `backend` 结构上不可能依赖本包。
@@ -96,8 +99,8 @@ codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*` 一
 1. **vite resolver**：`apps/admin/vite.config.ts` 的 `UI_PACKAGE_COMPONENTS` 按 `W<组件名>`
    找到本包入口（模板标签用）；
 2. **`components.d.ts`**：`apps/admin/types/generated/components.d.ts` 的条目来源同步改写；
-3. **componentMap / 显式 import**：Password 走 Form 的 componentMap；SignPad 只走模板标签；
-   类型消费方（Form 的 `types.ts`、demo 页）改成本包的 exports 说明符。
+3. **componentMap / 显式 import**：Password 与 PhoneNumberInput 走 Form 的 componentMap；
+   SignPad 只走模板标签；类型消费方（Form 的 `types.ts`、demo 页）改成本包的 exports 说明符。
 
 ## 迁移史
 
@@ -105,6 +108,9 @@ codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*` 一
   只补显式 import（naive 组件、`@walnut/ui-composite` 的 CapsLockTooltip、`@walnut/ui` 的 Icon）
   并把三方能力库改为 optional peer。PhoneNumberInput 因 `CountryCallingSelect` 的 `@/store`
   依赖阻断，留 admin（见上文）。
+- 2026-12-03 B3：从 admin 迁入 PhoneNumberInput。`libphonenumber-js` 按 optional peer 三处登记；
+  `$t` 改 `useUiT()` 带英文 fallback；内嵌的 `<WCountryCallingSelect>` 改为显式 import
+  `@walnut/ui-composite/components/CountryCallingSelect/index`；naive 的 grid / input 改显式 import。
 
 ## 相关
 
