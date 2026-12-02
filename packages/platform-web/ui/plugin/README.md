@@ -85,9 +85,13 @@ admin 页面冒烟 / 运行时断言验证。
 会把主题变量树摇掉。文案走 `useUiT()`（`app.base.checkOrEdit`，英文 fallback `Check/Edit`），
 暗色走 `useUiDarkMode()`，`WButton` / `WModal` 分别显式 import 自 base / composite。
 
-**LocationPicker 的宿主注入**：百度地图脚本（`window.BMapGL`）由组件在首次打开时按 `ak` 动态加载，
-没有 npm peer。`ak`（admin 从 `app-key` store 的 `initBaiduKey()` 取）与 `defaultCenter`
-（`{ lng, lat }`，admin 从 `app-geo-ip` store 取）都是 props；包内不 import 宿主 store。
+**LocationPicker 的宿主注入（`ak` / `akProvider` 二选一）**：百度地图脚本（`window.BMapGL`）由组件
+在首次打开时按 AK 动态加载，没有 npm peer。AK 有两种注入方式：`ak`（同步值）或
+`akProvider: () => Promise<string>`（异步；组件在加载脚本前 `await`，用于 AK 必须先请求宿主接口的
+场景 —— admin demo 传 `async () => { await initBaiduKey(); return getBaiduAK }`，消除「点击早于
+网络返回、用空 AK 拼脚本 URL」的竞态）。两者都缺（或解析结果为空串）时 `onOpen` 抛清晰错误，
+由 `withErrorBoundary` 接住。`defaultCenter`（`{ lng, lat }`，admin 从 `app-geo-ip` store 取）
+也是 prop；包内不 import 宿主 store。
 `window.BMapGL` / `__onBMapLoaded` / `BMAP_ANCHOR_TOP_LEFT` 的全局声明随组件住在
 `LocationPicker/types.ts`（原在 admin 的 `types/window.d.ts`）。脚本加载 / 初始化失败仍由
 `withErrorBoundary` 接住，与迁移前一致。`comp.location.title` 在库语言包里没有条目（迁移前
@@ -205,8 +209,8 @@ mind-elixir / json-editor-vue 一类）→ 同样进本包（ADR 0037 Decision 3
 - 2026-12-03 B5：Vendor 第二批收尾。`JSONEditor` 从 admin 的 `Vendor/` 迁入，`json-editor-vue`
   按 optional peer 三处登记；暗色 CSS 从宿主 public 迁入包内（`json-editor-dark.css`），
   `isDark` / `$t` 改走 `useUiDarkMode` / `useUiT` 座位，`WButton` / `WModal` 显式 import。
-  `LocationPicker` 随迁入（无 npm peer）：`ak` 与 `defaultCenter` 改 props，宿主 store 读取移到
-  admin demo，百度地图全局类型随组件迁入 `types.ts`。`OSSUpload` 随迁入，`ali-oss` 按 optional
+  `LocationPicker` 随迁入（无 npm peer）：`ak`（或异步 `akProvider`）与 `defaultCenter` 改 props，
+  宿主 store 读取移到 admin demo，百度地图全局类型随组件迁入 `types.ts`。`OSSUpload` 随迁入，`ali-oss` 按 optional
   peer 三处登记；**入口副作用反模式修复**——入口不再 `getConfig()`，STS 改 `stsProvider` prop、
   组件 `onMounted` 惰性取 token，`AliOSSClient` 单独导出到
   `@walnut/ui-plugin/components/OSSUpload/ali-client`（admin 的 `AvatarUpload` 改走该子路径）。

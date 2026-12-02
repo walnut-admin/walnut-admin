@@ -58,6 +58,17 @@ async function initMap(lng: number, lat: number) {
   createMapClick(BMapGL)
 }
 
+/** 取 AK：`ak` 直接用，`akProvider` 则 await；两者都缺时抛清晰错误（由 withErrorBoundary 接住）。 */
+async function resolveAk(): Promise<string> {
+  const ak = props.ak ?? (props.akProvider ? await props.akProvider() : undefined)
+
+  if (!ak) {
+    throw new Error('[LocationPicker] 缺少百度地图 AK：请提供 ak 或 akProvider')
+  }
+
+  return ak
+}
+
 function loadBMapGL(ak: string) {
   return new Promise((resolve, reject) => {
     if (window.BMapGL?.Map) return resolve(window.BMapGL)
@@ -145,7 +156,7 @@ function onClear() {
 const onOpen = withErrorBoundary('onOpen', async () => {
   modalVisible.value = true
 
-  await loadBMapGL(props.ak)
+  await loadBMapGL(await resolveAk())
   await initMap(props.defaultCenter.lng, props.defaultCenter.lat)
 
   // 3. 回显已有坐标
