@@ -8,7 +8,7 @@ import type { IAppSystemMenuForm } from './types'
 import type { WForm } from '@/components/UI/Form'
 import { DictTypeNameConst } from '@walnut/contract'
 // TODO 111
-import WRadio from '@walnut/ui/components/Radio/index'
+import WRadio from '@walnut/ui-composite/components/Radio/index'
 import { findPath } from 'easy-fns-ts'
 import { computed } from 'vue'
 import { AppConstMenuTernal, AppConstMenuType } from '@/const/menu'

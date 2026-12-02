@@ -62,18 +62,18 @@ const BUILT_IN_UI = {
   ButtonConfirm: () => import('@/components/UI/ButtonConfirm'),
   ButtonGroup: () => import('@/components/UI/ButtonGroup'),
   ButtonRetry: () => import('@/components/UI/ButtonRetry'),
-  Checkbox: () => import('@walnut/ui/components/Checkbox/index'),
+  Checkbox: () => import('@walnut/ui-composite/components/Checkbox/index'),
   ColorPicker: () => import('@walnut/ui/components/ColorPicker/index'),
   DatePicker: () => import('@walnut/ui/components/DatePicker/index'),
   DynamicTags: () => import('@walnut/ui/components/DynamicTags/index'),
   Input: () => import('@walnut/ui/components/Input/index'),
   InputNumber: () => import('@walnut/ui/components/InputNumber/index'),
-  Radio: () => import('@walnut/ui/components/Radio/index'),
-  Select: () => import('@walnut/ui/components/Select/index'),
+  Radio: () => import('@walnut/ui-composite/components/Radio/index'),
+  Select: () => import('@walnut/ui-composite/components/Select/index'),
   Switch: () => import('@walnut/ui/components/Switch/index'),
   TimePicker: () => import('@walnut/ui/components/TimePicker/index'),
   Tree: () => import('@/components/UI/Tree'),
-  TreeSelect: () => import('@walnut/ui/components/TreeSelect/index'),
+  TreeSelect: () => import('@walnut/ui-composite/components/TreeSelect/index'),
 } satisfies FormItemTable
 
 /** 扩展表单项（`Base:<key>`）—— 位于 `apps/admin/src/components/Extra/` */
