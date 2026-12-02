@@ -7,7 +7,7 @@ import type { SorterMultiple } from 'naive-ui/es/data-table/src/interface'
 import type { Ref } from 'vue'
 import type { WTable } from '../types'
 import type { ICompUITableHooksAPIListParams } from './useTableAPIListParams'
-import { DEFAULT_PAGE_SIZE } from '@walnut/contract'
+import { BATCH_ID_SEPARATOR, DEFAULT_PAGE_SIZE } from '@walnut/contract'
 import { isFunction, isNumber, isUndefined } from 'easy-fns-ts'
 import { cloneDeep } from 'lodash-es'
 import { computed, onMounted, ref } from 'vue'
@@ -116,7 +116,9 @@ export function useTableAPI<T>(
 
     if (!confirmed) return
 
-    const res = await props.value.apiProps!.deleteManyApi!(checkedRowKeys.value.join(','))
+    const res = await props.value.apiProps!.deleteManyApi!(
+      checkedRowKeys.value.join(BATCH_ID_SEPARATOR),
+    )
 
     useAppMsgSuccess()
 

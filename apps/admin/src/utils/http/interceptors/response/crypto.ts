@@ -1,3 +1,4 @@
+import type { CipherResponseEnvelope } from '@walnut/contract/crypto-wire'
 import {
   importAesKeyFromRaw,
   importRsaPrivateKey,
@@ -11,7 +12,7 @@ export async function decryptResponseValue(encryptedBase64: string): Promise<str
   try {
     // 1. Parse encrypted payload
     const payloadStr = atob(encryptedBase64)
-    const payload = JSON.parse(payloadStr)
+    const payload = JSON.parse(payloadStr) as CipherResponseEnvelope
     const ct = base64ToUint8Array(payload.cipher)
     const encKey = base64ToUint8Array(payload.key)
 

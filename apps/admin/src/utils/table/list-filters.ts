@@ -5,6 +5,7 @@ import type {
   BaseSortParams,
   FilterParam,
 } from '@walnut/contract'
+import { isUuid } from '@walnut/contract/id'
 
 /**
  * 表格 / 选择器的 **query 表单值 → list 请求的显式 filters**（批次 4-A）。
@@ -39,8 +40,6 @@ import type {
  * `resolvePgFilterCondition`，批次 9 · C6）—— 所以**不要**在前端加「字段 → 列类型」的镜像表，
  * 那是第二个真源，列类型的权威在后端实体元数据里。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function isEmptyValue(value: unknown): boolean {
   if (value === undefined || value === null || value === '') {
@@ -86,7 +85,8 @@ export function buildWalnutListFilter(field: string, value: unknown): FilterPara
   }
 
   if (typeof value === 'string') {
-    return UUID_RE.test(value) ? { field, op: 'eq', value } : { field, op: 'like', value }
+    // uuid 判据真源在 `@walnut/contract/id`（C2 / S1）—— 与 server 的 uuid pipe 同一份
+    return isUuid(value) ? { field, op: 'eq', value } : { field, op: 'like', value }
   }
 
   if (value instanceof Date) {
