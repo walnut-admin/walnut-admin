@@ -3,8 +3,9 @@
 > Walnut Admin 的 UI **组合层**：组合 naive-ui / base 组件，产出新的字段或展示契约，
 > **源码直消费**。本包是 [UI 目录组](../README.md) 的 composite 层成员；六层模型、准入判据与
 > 依赖方向矩阵以组容器 README 为真源，本文件只写 composite 层自己的事实。
-> 依赖方向单向：`admin → ui-composite → { @walnut/ui, @walnut/hoc, @walnut/client }`；
-> 本包不依赖任何 app，也不反向依赖 admin 的目录层。
+> 依赖方向单向：`admin → ui-composite → { @walnut/hoc, @walnut/client, easy-fns-ts }`；
+> 矩阵还允许本层依赖 `@walnut/ui` / `@walnut/ui-motion`，当前 5 个组件尚未使用（P2b 迁入
+> 真正组合 base 组件的成员时再按实际 import 登记）。本包不依赖任何 app，也不反向依赖 admin 的目录层。
 
 |               |                                                                                                                     |
 | ------------- | ------------------------------------------------------------------------------------------------------------------- |
