@@ -1,8 +1,8 @@
 import type { RouteLocationRaw } from 'vue-router'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { computed } from 'vue'
 import { useAppRoute, useAppRouter } from '@/router/index'
 import { useAppStoreSettingScope } from '@/store/modules/setting/setting-scope'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 export function useRouterParam(path: string, defaultValue?: string) {
   const router = useAppRouter()

@@ -3,13 +3,13 @@ import type { components } from '@walnut/api-types'
 import type { InputHTMLAttributes } from 'vue'
 import type { ValueOfAppConstLockMode } from '@/const/app'
 import { LOCK_PASSWORD_MAX_LENGTH, LOCK_PASSWORD_MIN_LENGTH } from '@walnut/contract'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { computed, onBeforeMount, reactive, ref } from 'vue'
 import { updateLockPreferenceAPI } from '@/api/system/user_lock'
 import { AppConstLockMode } from '@/const/app'
 import { useAppMsgError, useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreLock } from '@/store/modules/app/app-lock'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WMeTabSecurityTab5',

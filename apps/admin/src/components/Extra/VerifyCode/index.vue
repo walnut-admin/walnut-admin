@@ -1,9 +1,9 @@
 <script lang="ts" setup>
 import type { Fn } from '@walnut/types/universal'
 import type { ICompExtraVerifyCodeProps } from './types'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { useFormItem } from 'naive-ui/es/_mixins'
 import { nextTick, ref, useTemplateRef, watch } from 'vue'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WCompExtraVerifyCode',

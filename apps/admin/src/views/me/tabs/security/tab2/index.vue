@@ -1,6 +1,7 @@
 <script lang="tsx" setup>
 import type { MeSecurityTab2Status } from '@walnut/api-types'
 import type { DropdownOption } from 'naive-ui'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { computed, onBeforeMount, ref } from 'vue'
 import { authMfaTotpUpdateStatusAPI } from '@/api/auth/mfa'
 import { getSecurityTab2StatusAPI } from '@/api/system/user_me'
@@ -9,7 +10,6 @@ import WIcon from '@/components/UI/Icon'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMsgSuccess, useAppMsgWarning } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WMeTabSecurityTab2',

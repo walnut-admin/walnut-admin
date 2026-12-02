@@ -15,10 +15,10 @@ import { useAppRouter, useAppRouterPush } from '@/router/index'
 import { useAppStoreAdapter } from '@/store/modules/app/app-adapter'
 import { useAppStoreMenu } from '@/store/modules/app/app-menu'
 
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { useAppStoreTab } from '@/store/modules/app/app-tab'
 import { useAppStoreSettingDev } from '@/store/modules/setting/setting-dev'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 import { openExternalLink } from '@/utils/window/open'
 

@@ -1,7 +1,7 @@
 <script lang="ts" setup>
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { ref } from 'vue'
 import { readAppLoggerMoreAPI } from '@/api/app/logger'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 // TODO fucking disaster
 defineOptions({

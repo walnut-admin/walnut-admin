@@ -1,8 +1,8 @@
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { computed } from 'vue'
 import { urlQueryEncrypt } from '@/router/guard/modules/encrypt/querys'
 import { useAppRoute, useAppRouter } from '@/router/index'
 import { useAppStoreSettingScope } from '@/store/modules/setting/setting-scope'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 export function useRouterQuery(path: string, defaultValue?: string) {
   const route = useAppRoute()

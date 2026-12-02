@@ -5,8 +5,8 @@ import {
   downloadByBlob,
   downloadByUrl,
 } from '@walnut/client/browser/file/download'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { ref, shallowRef, useTemplateRef } from 'vue'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'AbsImageDemo',

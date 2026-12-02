@@ -1,8 +1,8 @@
 <script lang="ts" setup>
 import type { ICompUIDrawerProps } from './types'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { computed } from 'vue'
 import { useAppRouter } from '@/router/index'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WCompUIDrawer',

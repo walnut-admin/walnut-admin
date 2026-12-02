@@ -13,8 +13,8 @@ import {
 import { useForm } from '@/components/UI/Form'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
 
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { useAppI18n } from '@/locales/index'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WMeTabSecurityTab1OTP',

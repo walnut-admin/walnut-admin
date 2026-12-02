@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { Fn } from '@walnut/types/universal'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import {
   useAppMsgError,
@@ -14,7 +15,6 @@ import {
   useAppNotiWarning,
 } from '@/hooks/component/useNoti'
 import { useAppStoreNaive } from '@/store/modules/app/app-naive'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'NaiveMsgDemo',

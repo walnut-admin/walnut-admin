@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { ICompExtraCopyProps } from './types'
 import { useClipboard } from '@vueuse/core'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 
 defineOptions({
   name: 'WCompExtraCopy',

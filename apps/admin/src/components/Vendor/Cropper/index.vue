@@ -5,6 +5,7 @@ import { useDebounceFn } from '@vueuse/core'
 import { base64ToBlob } from '@walnut/client/browser/file/base64'
 import { downloadByUrl } from '@walnut/client/browser/file/download'
 import { useBlob } from '@walnut/client/hooks/web/useBlob'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import {
   CropperCanvas,
   CropperCrosshair,
@@ -18,7 +19,6 @@ import {
 import { customAlphabet } from 'nanoid'
 import { nextTick, ref, shallowRef, useTemplateRef, watchEffect } from 'vue'
 import { useAppI18n } from '@/locales/index'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WCompVendorCropper',

@@ -1,9 +1,9 @@
 <script lang="ts" setup>
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { ref } from 'vue'
 import { useCountdownStorage } from '@/hooks/component/useCountdown'
 import { useStoreCompForceQuit } from '@/store/modules/component/comp-force-quit'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WCompGlobalForceQuit',

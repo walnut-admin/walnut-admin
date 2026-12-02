@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { ICompVendorSignPadInst } from '@/components/Vendor/SignPad'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { ref, useTemplateRef } from 'vue'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { url } from './url'
 
 defineOptions({

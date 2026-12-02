@@ -1,8 +1,8 @@
 import type { BaseListParams, BasePageParams, BaseSortParams } from '@walnut/contract'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE } from '@walnut/contract'
+import { toWalnutListParams } from '@walnut/utils/list-filters'
 import { computed } from 'vue'
-import { toWalnutListParams } from '@/utils/table/list-filters'
 
 /**
  * 表格 list 的**界面态**（批次 4-A）。

@@ -7,12 +7,12 @@ import type { IWalnutTableListState } from '@/components/UI/Table/src/hooks/useT
 import { useDebounceFn } from '@vueuse/core'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE } from '@walnut/contract/validation'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
+import { toWalnutListParams } from '@walnut/utils/list-filters'
 import { isFunction } from 'easy-fns-ts'
 import { computed, onMounted, ref } from 'vue'
 import { WithValueProps } from '@/components/HOC/WithValue'
 import { useAppMessage } from '@/hooks/component/useMessage'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
-import { toWalnutListParams } from '@/utils/table/list-filters'
 
 // TODO rework
 defineOptions({

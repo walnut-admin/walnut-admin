@@ -1,9 +1,9 @@
 <script lang="ts" setup>
 import type { MeSecurityTab3Status } from '@/api/types/frontend-shapes'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { onBeforeMount, ref, useTemplateRef } from 'vue'
 import { useAppMsgWarning } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import WAccountSettingsTabSecurityTab3Device from './device.vue'
 
 defineOptions({

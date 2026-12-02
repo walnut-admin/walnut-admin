@@ -1,7 +1,7 @@
 <script lang="ts" setup>
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { useAppMsgError, useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useStoreCompCapJS } from '@/store/modules/component/comp-capjs'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'CapDemo',

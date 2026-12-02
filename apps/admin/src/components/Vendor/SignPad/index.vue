@@ -2,11 +2,11 @@
 import type { ICompVendorSignPadProps } from './types'
 import { downloadByBase64 } from '@walnut/client/browser/file/download'
 import { useWindowResize } from '@walnut/client/hooks/vueuse/useResize'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { genString } from 'easy-fns-ts'
 import { toJpeg, toPng } from 'html-to-image'
 import SignaturePad from 'signature_pad'
 import { onMounted, ref, shallowRef, watchEffect } from 'vue'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'WVendorSignaturePad',

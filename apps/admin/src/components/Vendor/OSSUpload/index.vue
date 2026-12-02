@@ -4,10 +4,10 @@ import type { ICompVendorOSSUploadProps } from './types'
 import { downloadByUrl } from '@walnut/client/browser/file/download'
 import { genString } from 'easy-fns-ts'
 
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useAppMessage } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { AliOSSClient } from './client'
 
 defineOptions({

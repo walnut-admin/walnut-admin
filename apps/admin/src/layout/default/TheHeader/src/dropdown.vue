@@ -10,8 +10,8 @@ import { useAppRouterPush } from '@/router/index'
 
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { openExternalLink } from '@/utils/window/open'
 import WAvatar from '@/views/me/components/avatar.vue'
 import SwitchRole from './switchRole.vue'

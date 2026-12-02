@@ -16,8 +16,8 @@ import { useAppRouter } from '@/router/index'
 import { useAppStoreTab } from '@/store/modules/app/app-tab'
 import { useAppStoreSettingDev } from '@/store/modules/setting/setting-dev'
 
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { isDev } from '@/utils/constant/vue'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { openExternalLink } from '@/utils/window/open'
 import { getTabsContext } from '../hooks/useTabsContext'
 

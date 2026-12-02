@@ -1,9 +1,9 @@
 <script lang="ts" setup>
 import type { SelectMixedOption } from 'naive-ui/es/select/src/interface'
 import type { ValueOfAppConstLocale } from '@/const/app'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { onBeforeMount } from 'vue'
 import { useAppStoreLocale } from '@/store/modules/app/app-locale'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'AppStoreLocalePicker',
