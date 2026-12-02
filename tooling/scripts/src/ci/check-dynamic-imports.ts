@@ -75,11 +75,68 @@ export interface DynamicImportFinding {
   snippet: string
 }
 
-interface Masked {
-  /** 注释被抹成等长空白后的源码（字符串与模板原样保留） */
+export interface Masked {
+  /** 注释被抹成等长空白后的源码（字符串 / 模板 / 正则字面量原样保留） */
   text: string
-  /** `true` = 该下标处在字符串 / 模板字面量的**正文**里（不含定界符本身） */
+  /** `true` = 该下标处在字符串 / 模板 / 正则字面量的**正文**里（不含定界符本身） */
   inStringBody: boolean[]
+}
+
+/**
+ * 这些字符之后出现的 `/` 是正则字面量的起点（不是除号）。
+ *
+ * `<` / `>` 刻意不进表：TSX 的闭合标签 `</div>` 会让 `/` 前一个字是 `<`，
+ * 把标签正文当正则消费掉会制造大片假阴性；而 `<` 后接正则（`a < /re/`）本身极罕见。
+ */
+const REGEX_PREFIX_CHARS = new Set([
+  '(',
+  '[',
+  '{',
+  '=',
+  ',',
+  ':',
+  ';',
+  '!',
+  '&',
+  '|',
+  '?',
+  '+',
+  '-',
+  '*',
+  '%',
+  '^',
+  '~',
+])
+
+/** 这些关键字之后的 `/` 是正则起点（`return /re/`、`typeof /re/` …） */
+const REGEX_PREFIX_WORDS = new Set([
+  'return',
+  'typeof',
+  'case',
+  'in',
+  'of',
+  'new',
+  'delete',
+  'void',
+  'instanceof',
+  'do',
+  'else',
+  'yield',
+  'await',
+  'throw',
+])
+
+/** `index` 处的 `/` 是否正则字面量起点（向前看一个有效 token 的启发式） */
+function isRegexStart(src: string, index: number): boolean {
+  let prev = index - 1
+  while (prev >= 0 && /\s/.test(src[prev]!)) prev -= 1
+  if (prev < 0) return true
+  const c = src[prev]!
+  if (REGEX_PREFIX_CHARS.has(c)) return true
+  if (!/[\w$]/.test(c)) return false
+  let start = prev
+  while (start > 0 && /[\w$]/.test(src[start - 1]!)) start -= 1
+  return REGEX_PREFIX_WORDS.has(src.slice(start, prev + 1))
 }
 
 /**
@@ -88,12 +145,23 @@ interface Masked {
  * 为什么要掩码：说明符本身就在引号/模板里，所以字符串**必须保留**（否则要查的东西被自己抹掉了）；
  * 但反过来，字符串正文里出现的 `import()`（例如一句 ESLint message）又不是代码 —— 靠掩码区分。
  *
+ * 正则字面量也走「正文」：`const re = /['"]/` 里的引号若按字符串定界符处理，会把状态机带偏，
+ * 让后续 `//` 注释被当成代码（假红）。正则体按数据标记，不参与 import 匹配。
+ *
  * 已知边界：模板字面量里的 ${ … }` 内部当正文处理（保守漏报，不会误报）。
  */
-function maskSource(src: string): Masked {
+export function maskSource(src: string): Masked {
   const chars = src.split('')
   const inStringBody = Array.from({ length: src.length }).fill(false) as boolean[]
-  let state: 'code' | 'line' | 'block' | 'single' | 'double' | 'template' = 'code'
+  let state:
+    | 'code'
+    | 'line'
+    | 'block'
+    | 'single'
+    | 'double'
+    | 'template'
+    | 'regex'
+    | 'regex-class' = 'code'
   let i = 0
 
   while (i < src.length) {
@@ -115,6 +183,11 @@ function maskSource(src: string): Masked {
         i += 2
         continue
       }
+      if (c === '/' && isRegexStart(src, i)) {
+        state = 'regex'
+        i += 1
+        continue
+      }
       if (c === "'") {
         state = 'single'
         i += 1
@@ -130,6 +203,41 @@ function maskSource(src: string): Masked {
         i += 1
         continue
       }
+      i += 1
+      continue
+    }
+
+    if (state === 'regex' || state === 'regex-class') {
+      if (c === '\\') {
+        inStringBody[i] = true
+        if (i + 1 < src.length) inStringBody[i + 1] = true
+        i += 2
+        continue
+      }
+      // 正则不能跨行：遇到换行说明启发式猜错了（其实是除号），退回代码态
+      if (c === '\n') {
+        state = 'code'
+        i += 1
+        continue
+      }
+      if (state === 'regex' && c === '[') {
+        state = 'regex-class'
+        inStringBody[i] = true
+        i += 1
+        continue
+      }
+      if (state === 'regex-class' && c === ']') {
+        state = 'regex'
+        inStringBody[i] = true
+        i += 1
+        continue
+      }
+      if (state === 'regex' && c === '/') {
+        state = 'code'
+        i += 1
+        continue
+      }
+      inStringBody[i] = true
       i += 1
       continue
     }

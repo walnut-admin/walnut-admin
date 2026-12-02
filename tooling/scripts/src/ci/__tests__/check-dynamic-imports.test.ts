@@ -28,6 +28,21 @@ describe('stripComments —— 抹注释但保留字符串与偏移', () => {
     const out = stripComments(src)
     expect(out).toContain('import(`./a`)')
   })
+
+  it('正则字面量里的引号不会把状态机带偏（后续 // 仍是注释）', () => {
+    const src = ['const re = /[\'"]/', '// import(`./${key}`) 只是注释', 'const real = 1'].join(
+      '\n',
+    )
+    const out = stripComments(src)
+    expect(out).toContain('const real = 1')
+    expect(out).not.toContain('注释')
+    expect(scanSource('apps/fake/x.ts', src)).toEqual([])
+  })
+
+  it('正则正文里的 import() 不报（那是数据）', () => {
+    expect(hits('const re = /import(x)/')).toEqual([])
+    expect(hits("const re = /import('x')/")).toEqual([])
+  })
 })
 
 describe('scanSource —— 只报「bundler 无法静态解析」的两种形态', () => {
