@@ -55,11 +55,11 @@ import type { ICompExtraTransitionProps } from '@walnut/ui-motion/components/Tra
 import type { ValueOfAppConstTransitionName } from '@walnut/ui-motion/const/transition'
 import type { ICompExtraPasswordProps } from '@walnut/ui-plugin/components/Password/index'
 import type { ICompExtraPhoneNumberInputProps } from '@walnut/ui-plugin/components/PhoneNumberInput/index'
+import type { ICompVendorTinymceProps } from '@walnut/ui-plugin/components/Tinymce/index'
 import type { ICompBusinessDictProps } from '@/components/Business/Dict'
 import type { ICompExtraIconPickerProps } from '@/components/Extra/IconPicker'
 import type { ICompExtraLocaleSelectProps } from '@/components/Extra/LocaleSelect'
 import type { ICompVendorJSONEditorProps } from '@/components/Vendor/JSONEditor'
-import type { ICompVendorTinymceProps } from '@/components/Vendor/Tinymce'
 
 export declare type RuleType =
   | 'string'

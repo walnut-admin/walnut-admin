@@ -2,11 +2,11 @@
 import type { RawEditorOptions } from 'tinymce'
 import type { ICompVendorTinymceProps } from './types'
 import TinymceEditor from '@tinymce/tinymce-vue'
+import { useUiLocale } from '@walnut/ui/locale'
+import { useUiDarkMode } from '@walnut/ui/theme'
 import { genString } from 'easy-fns-ts'
+import { NSpin } from 'naive-ui'
 import { computed, ref, shallowRef, watch } from 'vue'
-
-import { isDark } from '@/hooks/app/useAppDark'
-import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { menubar, plugins, toolbar } from './resource'
 
 defineOptions({
@@ -17,6 +17,10 @@ defineOptions({
 const props = withDefaults(defineProps<ICompVendorTinymceProps>(), {
   disabled: false,
   width: '100%',
+  // 自托管 tinymce 的脚本地址：默认取站点根的 `/vendor/tinymce`（admin 的 public 资产，
+  // 2026-11 从后端 public 搬来，4.4 MB / 125 文件）。**宿主必须自备这份 public 资产**，
+  // 第二个消费方放在别的路径时用 `scriptSrc` 覆盖。
+  scriptSrc: '/vendor/tinymce/tinymce.min.js',
 })
 
 const value = defineModel<string>('value')
@@ -31,11 +35,13 @@ const editorRef = shallowRef<TinymceVueInstance>()
 
 const loading = ref(false)
 
-const appStoreLocale = useAppStoreLocale()
+// 主题 / 语言都走宿主座位：包内不再 import admin 的 hook 与 store
+const isDark = useUiDarkMode()
+const locale = useUiLocale()
 
 const getSkinName = computed(() => (isDark.value ? 'tinymce-5-dark' : 'tinymce-5'))
 
-const getLangName = computed(() => appStoreLocale.locale!)
+const getLangName = computed(() => locale.value)
 
 const tinymceOptions = computed((): RawEditorOptions => {
   return {
@@ -82,25 +88,22 @@ watch(
   },
 )
 
-// 自托管 tinymce 的**唯一来源**是前端自己的 public/vendor（2026-11 批次 4 · D20 从
-// apps/server/apps/api/src/public/js 搬来：那 4.08MB / 125 个文件原本随后端镜像分发，
-// 后端并不消费它）。与 public/vendor 的其它项（codeMirror 等）同约定：站点根相对路径，
-// 不走 VITE_PUBLIC_PATH（各环境都是 '/'，见 apps/admin/env-*.env）。
-const tinymceScriptSrc = '/vendor/tinymce/tinymce.min.js'
+// 自托管 tinymce 的脚本由宿主的 public 资产提供（站点根相对路径，不走 VITE_PUBLIC_PATH）；
+// 默认值见 props 的 `scriptSrc`，第二个消费方放别的路径时覆盖它。
 </script>
 
 <template>
-  <n-spin :show="loading" class="w-full">
+  <NSpin :show="loading" class="w-full">
     <TinymceEditor
       :id="editorId"
       ref="editorRef"
       v-model="value"
-      :tinymce-script-src="tinymceScriptSrc"
+      :tinymce-script-src="scriptSrc"
       api-key="no-api-key"
       license-key="gpl"
       :init="tinymceOptions"
       model-events="change input keydown blur focus paste"
       :disabled="disabled"
     />
-  </n-spin>
+  </NSpin>
 </template>

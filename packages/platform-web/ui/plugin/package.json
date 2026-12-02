@@ -35,6 +35,7 @@
     "@codemirror/merge": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/theme-one-dark": "catalog:",
+    "@tinymce/tinymce-vue": "catalog:",
     "@types/lodash-es": "catalog:",
     "@walnut/eslint-config": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
@@ -47,6 +48,7 @@
     "naive-ui": "catalog:",
     "rimraf": "catalog:",
     "signature_pad": "catalog:",
+    "tinymce": "catalog:",
     "typescript": "catalog:",
     "vue": "catalog:",
     "vue-tsc": "catalog:"
@@ -56,6 +58,7 @@
     "@codemirror/merge": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/theme-one-dark": "catalog:",
+    "@tinymce/tinymce-vue": "catalog:",
     "@zxcvbn-ts/core": "catalog:",
     "codemirror": "catalog:",
     "echarts": "catalog:",
@@ -64,6 +67,7 @@
     "mind-elixir": "catalog:",
     "naive-ui": "catalog:",
     "signature_pad": "catalog:",
+    "tinymce": "catalog:",
     "vue": "catalog:"
   },
   "peerDependenciesMeta": {
@@ -77,6 +81,9 @@
       "optional": true
     },
     "@codemirror/theme-one-dark": {
+      "optional": true
+    },
+    "@tinymce/tinymce-vue": {
       "optional": true
     },
     "@zxcvbn-ts/core": {
@@ -98,6 +105,9 @@
       "optional": true
     },
     "signature_pad": {
+      "optional": true
+    },
+    "tinymce": {
       "optional": true
     }
   },

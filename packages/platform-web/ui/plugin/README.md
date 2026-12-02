@@ -28,6 +28,7 @@
 | Password         | `n-input` + `n-progress` 口令强度提示；CapsLock 提示复用 composite 件                 | `@zxcvbn-ts/core`（optional peer）· `@walnut/contract` · `@walnut/ui` · `@walnut/ui-composite` · `@vueuse/core`                       |
 | PhoneNumberInput | `n-grid` + `n-input` 电话号码输入；国家码选择复用 composite 的 `CountryCallingSelect` | `libphonenumber-js`（optional peer）· `@walnut/ui` · `@walnut/ui-composite`                                                           |
 | SignPad          | `signature_pad` 画板 + 水印 + 画笔/颜色/撤销/下载工具条                               | `signature_pad` / `html-to-image`（optional peer）· `@walnut/client` · `@walnut/hoc` · `@walnut/ui` · `@walnut/utils` · `easy-fns-ts` |
+| Tinymce          | `@tinymce/tinymce-vue` 富文本；皮肤 / 语言走座位，脚本地址走 `scriptSrc` prop         | `@tinymce/tinymce-vue`（optional peer）· `tinymce`（optional peer，仅类型；运行时是宿主 public 脚本）· `easy-fns-ts`                   |
 
 `PhoneNumberInput` 的内嵌子件 `CountryCallingSelect` 已在 B3 批解耦（geo store → `defaultCountry`
 prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composite 的组件入口；默认国家码由
@@ -39,6 +40,13 @@ prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composi
 它与组件内部共用同一份注册。该文件在 import 时有 `echarts.use([...])` 的副作用，因此本包的
 `sideEffects` 从 `false` 改成白名单 `["**/on-demand.ts"]` —— 否则支持 `sideEffects` 的打包器
 （webpack 等）会把这份注册树摇掉，图表静默不渲染。
+
+**Tinymce 的宿主 public 契约**：`tinymce` 脚本**不打包**，运行时由 `@tinymce/tinymce-vue` 按
+`scriptSrc` 注入 `<script>`。宿主必须自备 public 资产（admin 为 `apps/admin/public/vendor/tinymce`，
+约 4.4 MB / 125 文件，含 skins / plugins / langs / icons），组件默认 `scriptSrc` 是站点根相对路径
+`/vendor/tinymce/tinymce.min.js`；第二个消费方把资产放在别处时用 `scriptSrc` 覆盖。
+`tinymce` 在 `peerDependencies` 里只为 `RawEditorOptions` 的类型（devDep 装同一版本），
+不是运行期 import。
 
 ## optional peer 契约（本层最关键的形态）
 
@@ -126,6 +134,8 @@ codemirror / tinymce / ali-oss / mind-elixir / json-editor-vue、`virtual:*` 一
   按 optional peer 三处登记，暗色同样走主题座位。
   `ECharts` 随迁入，`echarts` 按 optional peer 三处登记，暗色 / 语言 / reducedMotion 分别走
   theme / locale / accessibility 三个座位；`on-demand` 子路径保留，`lodash-es` 进 `dependencies`。
+  `Tinymce` 随迁入，`@tinymce/tinymce-vue` 与 `tinymce`（类型）按 optional peer 登记；皮肤 /
+  语言改走 theme / locale 座位，硬编码的脚本地址改为 `scriptSrc` prop（默认值不变）。
 
 ## 相关
 

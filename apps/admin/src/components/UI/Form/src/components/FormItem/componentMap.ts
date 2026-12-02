@@ -107,7 +107,7 @@ const BUILT_IN_EXTEND = {
  */
 const NAMED_EXTRAS = {
   RoleSelect: () => import('@/components/Advanced/RoleSelect'),
-  Tinymce: () => import('@/components/Vendor/Tinymce'),
+  Tinymce: () => import('@walnut/ui-plugin/components/Tinymce/index'),
   JSONEditor: () => import('@/components/Vendor/JSONEditor'),
 } satisfies FormItemTable
 

@@ -68,6 +68,7 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   Switch: '@walnut/ui/components/Switch/index',
   TextScroll: '@walnut/ui-motion/components/TextScroll/index',
   TimePicker: '@walnut/ui/components/TimePicker/index',
+  Tinymce: '@walnut/ui-plugin/components/Tinymce/index',
   Title: '@walnut/ui/components/Title/index',
   Transition: '@walnut/ui-motion/components/Transition/index',
   TransitionSelect: '@walnut/ui-composite/components/TransitionSelect/index',
