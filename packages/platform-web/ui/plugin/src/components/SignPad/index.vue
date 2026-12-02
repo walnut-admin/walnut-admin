@@ -2,9 +2,11 @@
 import type { ICompVendorSignPadProps } from './types'
 import { downloadByBase64 } from '@walnut/client/browser/file/download'
 import { useWindowResize } from '@walnut/client/hooks/vueuse/useResize'
+import WIcon from '@walnut/ui/components/Icon/index'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { genString } from 'easy-fns-ts'
 import { toJpeg, toPng } from 'html-to-image'
+import { NButton, NSlider, NSpace, NTooltip, NWatermark } from 'naive-ui'
 import SignaturePad from 'signature_pad'
 import { onMounted, ref, shallowRef, watchEffect } from 'vue'
 
@@ -161,7 +163,7 @@ defineExpose({
 </script>
 
 <template>
-  <n-watermark
+  <NWatermark
     :id="wrapperId"
     :content="content"
     :font-size="16"
@@ -178,17 +180,17 @@ defineExpose({
 
       <!-- left utils -->
       <div class="signpad-utils absolute left-4 top-1/2 z-1 -translate-y-1/2">
-        <n-space vertical>
-          <n-tooltip :disabled="disabled" trigger="click" placement="right">
+        <NSpace vertical>
+          <NTooltip :disabled="disabled" trigger="click" placement="right">
             <template #trigger>
-              <n-button :disabled="disabled" type="primary" text>
+              <NButton :disabled="disabled" type="primary" text>
                 <WIcon icon="ant-design:font-colors-outlined" width="20" />
-              </n-button>
+              </NButton>
             </template>
 
             <template #default>
               <div class="h-48">
-                <n-slider
+                <NSlider
                   v-model:value="pencil"
                   :max="20"
                   vertical
@@ -199,13 +201,13 @@ defineExpose({
                 />
               </div>
             </template>
-          </n-tooltip>
+          </NTooltip>
 
-          <n-tooltip :disabled="disabled" trigger="click" placement="right">
+          <NTooltip :disabled="disabled" trigger="click" placement="right">
             <template #trigger>
-              <n-button :disabled="disabled" type="info" text>
+              <NButton :disabled="disabled" type="info" text>
                 <WIcon icon="ant-design:bg-colors-outlined" width="20" />
-              </n-button>
+              </NButton>
             </template>
 
             <template #default>
@@ -220,38 +222,38 @@ defineExpose({
                 />
               </div>
             </template>
-          </n-tooltip>
+          </NTooltip>
 
-          <n-button :disabled="disabled" type="warning" text @click="undo">
+          <NButton :disabled="disabled" type="warning" text @click="undo">
             <WIcon icon="ant-design:undo-outlined" width="20" />
-          </n-button>
+          </NButton>
 
-          <n-button :disabled="disabled" type="error" text @click="clear">
+          <NButton :disabled="disabled" type="error" text @click="clear">
             <WIcon icon="ant-design:clear-outlined" width="20" />
-          </n-button>
-        </n-space>
+          </NButton>
+        </NSpace>
       </div>
 
       <!-- right utils -->
       <div class="signpad-utils z-{9999} absolute right-2 top-1/2 -translate-y-1/2">
-        <n-space vertical>
-          <n-button :disabled="disabled" type="primary" text @click="onDownloadImage('png')">
+        <NSpace vertical>
+          <NButton :disabled="disabled" type="primary" text @click="onDownloadImage('png')">
             <div class="hstack items-center justify-center gap-2">
               <span> png </span>
               <WIcon icon="ant-design:download-outlined" width="20" />
             </div>
-          </n-button>
+          </NButton>
 
-          <n-button :disabled="disabled" type="primary" text @click="onDownloadImage('jpeg')">
+          <NButton :disabled="disabled" type="primary" text @click="onDownloadImage('jpeg')">
             <div class="hstack items-center justify-center gap-2">
               <span> jpeg </span>
               <WIcon icon="ant-design:download-outlined" width="20" />
             </div>
-          </n-button>
-        </n-space>
+          </NButton>
+        </NSpace>
       </div>
     </div>
-  </n-watermark>
+  </NWatermark>
 </template>
 
 <style scoped></style>

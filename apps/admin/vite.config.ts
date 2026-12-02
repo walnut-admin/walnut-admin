@@ -51,6 +51,7 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   Radio: '@walnut/ui-composite/components/Radio/index',
   Scrollbar: '@walnut/ui-composite/components/Scrollbar/index',
   Select: '@walnut/ui-composite/components/Select/index',
+  SignPad: '@walnut/ui-plugin/components/SignPad/index',
   Switch: '@walnut/ui/components/Switch/index',
   TextScroll: '@walnut/ui-motion/components/TextScroll/index',
   TimePicker: '@walnut/ui/components/TimePicker/index',
