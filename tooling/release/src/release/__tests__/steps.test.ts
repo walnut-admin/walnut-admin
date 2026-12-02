@@ -67,6 +67,7 @@ describe('releaseBatteryArgvs —— 会跑的那几行', () => {
       ['contract:i18n'],
       ['lint:dts'],
       ['lint:turbo-cache'],
+      ['lint:ui-layers'],
       ['lint:lockfile'],
       ['lint:nginx-headers'],
       ['lint:post-verify'],
