@@ -32,6 +32,7 @@
 | ButtonRetry      | 纯展示件：收 `countdownText`，有文案时禁用；倒计时由调用方驱动            | `@walnut/ui`                                                      |
 | IconButton       | base Button + base Icon；tooltip / confirm 两种叠加态                     | naive-ui · `@walnut/ui` · `@vueuse/core`                          |
 | Card             | `n-card` + base Arrow / composite IconButton 的 header 预设               | naive-ui · `@walnut/ui`                                           |
+| DemoCard         | demo 页卡片外壳：`WCard`(collapse) + `WTitle`                             | `@walnut/ui`                                                      |
 | Copy             | 剪贴板按钮（文字 / 图标两种形态），带错误边界                             | naive-ui · `@walnut/utils` · `@vueuse/core`                       |
 | VerifyCode       | `n-input-otp` + ButtonRetry + 持久化倒计时                                | naive-ui · `@walnut/utils` · `@vueuse/core`                       |
 | CapsLockTooltip  | CapsLock 状态提示；文案由 `tooltipText` prop 传入                         | naive-ui · `@vueuse/core`                                         |

@@ -35,6 +35,7 @@ const UI_PACKAGE_COMPONENTS: Record<string, string> = {
   ColorPicker: '@walnut/ui/components/ColorPicker/index',
   Copy: '@walnut/ui-composite/components/Copy/index',
   DatePicker: '@walnut/ui/components/DatePicker/index',
+  DemoCard: '@walnut/ui-composite/components/DemoCard/index',
   DynamicTags: '@walnut/ui/components/DynamicTags/index',
   Dropdown: '@walnut/ui-composite/components/Dropdown/index',
   EmailInput: '@walnut/ui-composite/components/EmailInput/index',

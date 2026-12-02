@@ -1,5 +1,7 @@
 <script lang="ts" setup>
 import type { ICompExtraDemoCardProps } from './types'
+import WTitle from '@walnut/ui/components/Title/index'
+import WCard from '../Card/index.vue'
 
 defineOptions({
   name: 'WCompExtraDemoCard',
