@@ -92,32 +92,56 @@ export type IWalnutOptimisticComponent<T extends Component = Component> =
 // 模块级缓存（跨实例 / 跨创建点共享；测试用 resetLoaderCaches 复位）
 // ============================================================================
 /**
- * loader 源码串 → 已 resolve 的组件。
+ * loader 函数身份 → 稳定数字 id（首次用到时分配）。
+ *
+ * **不能**用 `loader.toString()` 作键：不同闭包可能源码文本完全相同 —— 典型是 admin
+ * `componentMap` 的 `register()` 循环为每个 schema 项创建
+ * `() => load().then((m) => m.default)`，30 个条目的文本一模一样、行为各不相同；用文本
+ * 作键会让它们共享同一缓存槽，于是第二个字段起全部渲染成第一个注册的组件（生产已复现，
+ * 属全站 schema 表单主路径）。
+ *
+ * 函数身份没有这个问题：同一个闭包跨多次调用命中同一 id（热路径 / `preload()` 语义不变），
+ * 不同闭包即使文本相同也各占一槽。WeakMap：loader 被回收时条目随之释放，不引入泄漏。
+ */
+const loaderIds = new WeakMap<OptimisticLoader<Component>, number>()
+let nextLoaderId = 0
+
+/** 取 loader 的身份 id（同一函数引用永远得到同一 id）。 */
+function loaderKeyOf<T extends Component>(loader: OptimisticLoader<T>): number {
+  const known = loaderIds.get(loader)
+  if (known !== undefined) return known
+  const id = ++nextLoaderId
+  loaderIds.set(loader, id)
+  return id
+}
+
+/**
+ * loader id → 已 resolve 的组件。
  * 命中即同步挂载：第二次打开同一组件（或重建实例）不再出现壳，零闪烁。
  * 只有成功才写；失败 / 进行中不写。
  */
-const resolvedLoaderCache = new Map<string, Component>()
+const resolvedLoaderCache = new Map<number, Component>()
 
 /**
- * loader 源码串 → 进行中 / 已完成的 promise。
+ * loader id → 进行中 / 已完成的 promise。
  * `preload()` 与真实 import 共用同一个 promise，避免预取和点击各拉一次 chunk。
  * 失败不记账（拒绝的 promise 留在表里会让后续加载永远复用同一次失败）。
  */
-const loaderPromises = new Map<string, Promise<Component>>()
+const loaderPromises = new Map<number, Promise<Component>>()
 
-/** 复位模块级缓存（测试隔离钩子；生产零调用）。 */
+/**
+ * 复位模块级缓存（测试隔离钩子；生产零调用）。
+ *
+ * `nextLoaderId` 不复位：WeakMap 里可能仍有存活 loader 的旧 id，把计数器归零会让新
+ * loader 与旧 loader 撞 id。单调递增没有副作用（数字宽度忽略不计）。
+ */
 export function resetLoaderCaches(): void {
   resolvedLoaderCache.clear()
   loaderPromises.clear()
 }
 
-/** 取 loader 的缓存键（同一定义跨调用点命中同一 entry）。 */
-function loaderKeyOf<T extends Component>(loader: OptimisticLoader<T>): string {
-  return loader.toString()
-}
-
 /** 执行 / 复用 loader promise，并把 ESM 模块形态归一为组件。 */
-function loadComponent<T extends Component>(loader: OptimisticLoader<T>, key: string): Promise<T> {
+function loadComponent<T extends Component>(loader: OptimisticLoader<T>, key: number): Promise<T> {
   const resolved = resolvedLoaderCache.get(key)
   if (resolved) return Promise.resolve(resolved as T)
 

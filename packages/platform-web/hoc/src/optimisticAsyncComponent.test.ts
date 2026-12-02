@@ -26,6 +26,16 @@ const ReadyContent = defineComponent({
   },
 })
 
+const ContentA = defineComponent({
+  name: 'WalnutHocTestContentA',
+  setup: () => () => h('div', { class: 'hoc-test-content-a' }, 'a'),
+})
+
+const ContentB = defineComponent({
+  name: 'WalnutHocTestContentB',
+  setup: () => () => h('div', { class: 'hoc-test-content-b' }, 'b'),
+})
+
 /** 等一轮微任务 + 撤壳时序（最短展示 0 时是 setTimeout 0 + 双 rAF） */
 async function flush(delay = 80): Promise<void> {
   await nextTick()
@@ -149,5 +159,28 @@ describe('createOptimisticAsyncComponent', () => {
     expect(wrapper.text()).toContain('加载失败')
     expect(wrapper.find('[data-walnut-hoc-shell]').exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  it('loader 身份键：源码文本相同、闭包不同也互不共享缓存槽（P0 回归）', async () => {
+    // 同一处源码生成的两个闭包：toString() 完全一致、行为不同（componentMap.register 的形态）
+    const make = (component: Component) => () => Promise.resolve(component)
+    const loaderA = make(ContentA)
+    const loaderB = make(ContentB)
+    expect(loaderA.toString()).toBe(loaderB.toString())
+
+    const AsyncA = createOptimisticAsyncComponent(loaderA, { minVisibleMs: 0, fadeMs: 0 })
+    const AsyncB = createOptimisticAsyncComponent(loaderB, { minVisibleMs: 0, fadeMs: 0 })
+
+    const wrapperA = mount(AsyncA)
+    const wrapperB = mount(AsyncB)
+    await flush()
+
+    expect(wrapperA.find('.hoc-test-content-a').exists()).toBe(true)
+    expect(wrapperA.find('.hoc-test-content-b').exists()).toBe(false)
+    expect(wrapperB.find('.hoc-test-content-b').exists()).toBe(true)
+    expect(wrapperB.find('.hoc-test-content-a').exists()).toBe(false)
+
+    wrapperA.unmount()
+    wrapperB.unmount()
   })
 })
