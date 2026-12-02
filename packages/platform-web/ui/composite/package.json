@@ -29,9 +29,11 @@
     "@walnut/ui": "workspace:*",
     "@walnut/ui-motion": "workspace:*",
     "@walnut/utils": "workspace:*",
-    "easy-fns-ts": "catalog:"
+    "easy-fns-ts": "catalog:",
+    "lodash-es": "catalog:"
   },
   "devDependencies": {
+    "@types/lodash-es": "catalog:",
     "@walnut/eslint-config": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "naive-ui": "catalog:",

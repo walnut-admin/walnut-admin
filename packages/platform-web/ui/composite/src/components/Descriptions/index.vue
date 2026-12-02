@@ -7,19 +7,22 @@ import type {
   ICompUIDescTypeLink,
 } from './types'
 import { getBoolean } from '@walnut/client/browser/shared'
+import WTransition from '@walnut/ui-motion/components/Transition/index'
+import { useUiT } from '@walnut/ui/i18n'
 import { omit } from 'lodash-es'
-import { computed, onBeforeMount, reactive, ref } from 'vue'
-import { getDictTarget, initDict } from '@/hooks/core/useDict'
-import { useAppI18n } from '@/locales/index'
-import { openExternalLink } from '@/utils/window/open'
+import { NDescriptions, NDescriptionsItem, NTag, NText } from 'naive-ui'
+import { computed, reactive } from 'vue'
+import WCopy from '../Copy/index.vue'
+import WDictLabel from '../DictLabel/index.vue'
+import WJSON from '../JSON/index.vue'
 
 defineOptions({
   name: 'WCompUIDescriptions',
 })
 
-const { items, colon = false } = defineProps<ICompUIDescriptionProps>()
+const { items, colon = false, dictOptions } = defineProps<ICompUIDescriptionProps>()
 
-const { t } = useAppI18n()
+const t = useUiT()
 
 const getData = computed(() =>
   Object.fromEntries<BaseDataType>(items.map<[string, BaseDataType]>((i) => [i.key!, i.value])),
@@ -29,13 +32,31 @@ const getShowItem = computed<ICompUIDescriptionsItem[]>(() =>
   items.filter((i) => getBoolean(i.show)),
 )
 
+/**
+ * 字典项只按 `dictType` 查调用方传入的选项表；包层不再内嵌 `useDict` / `initDict`。
+ * 未命中时返回空数组 —— `WDictLabel` 与原来的 `getDictTarget` 一样渲染空内容。
+ */
+function getDictOptions(item: ICompUIDescriptionsItem) {
+  if (item.type !== 'dict') return []
+
+  const dictType = (item as ICompUIDescTypeDict<T>).typeProps?.dictType
+  return (dictType && dictOptions?.[dictType]) || []
+}
+
+function getDictTarget(item: ICompUIDescriptionsItem) {
+  if (item.type !== 'dict') return undefined
+
+  return getDictOptions(item).find((i) => i.value === item.value)
+}
+
 function onClickText(item: ICompUIDescriptionsItem) {
   const LinkItem = item as ICompUIDescTypeLink<T>
   const link = LinkItem.typeProps?.link
   const clickEvent = LinkItem.typeProps?.onLinkClick
 
   if (link) {
-    openExternalLink(link)
+    // 与 admin `openExternalLink(link)` 的默认分支逐字一致（safe = false）
+    window.open(link, '_blank', 'noopener=yes, noreferrer=yes')
   }
 
   if (clickEvent) {
@@ -45,28 +66,16 @@ function onClickText(item: ICompUIDescriptionsItem) {
 
 function onFormat(item: ICompUIDescriptionsItem) {
   if (item.type === 'dict') {
-    const target = getDictTarget(item.typeProps?.dictType as string, item.value)
-    return target?.label ? t(target?.label) : ''
+    const target = getDictTarget(item)
+    return target?.label ? t(target.label, undefined, target.label) : ''
   }
 
   return (
     (typeof item.formatter === 'function'
       ? item.formatter(item.value, getData.value)
-      : item.value) ?? t('app.base.none')
+      : item.value) ?? t('app.base.none', undefined, 'None')
   )
 }
-
-const showDict = ref(false)
-onBeforeMount(async () => {
-  if (items.some((i) => i.type === 'dict')) {
-    const usedDictTypes = items
-      .filter((i) => i.type === 'dict')
-      .map((i) => (i as ICompUIDescTypeDict<T>).typeProps?.dictType as string)
-    console.log('WDesc Dict Init', { usedDictTypes })
-    await initDict(usedDictTypes)
-    showDict.value = true
-  }
-})
 
 const hoverMap = reactive(new Map<number, boolean>())
 function onHover(index: number, value: boolean) {
@@ -78,8 +87,8 @@ function isHovering(index: number) {
 </script>
 
 <template>
-  <n-descriptions>
-    <n-descriptions-item
+  <NDescriptions>
+    <NDescriptionsItem
       v-for="(item, index) in getShowItem"
       :key="index"
       v-bind="omit(item, 'label')"
@@ -98,24 +107,24 @@ function isHovering(index: number) {
           @mouseenter="onHover(index, true)"
           @mouseleave="onHover(index, false)"
         >
-          <n-tag v-if="item.type === 'tag'" v-bind="item.typeProps">
+          <NTag v-if="item.type === 'tag'" v-bind="item.typeProps">
             {{ onFormat(item) }}
-          </n-tag>
+          </NTag>
 
-          <n-text
+          <NText
             v-else-if="item.type === 'link'"
             v-bind="item.typeProps"
             class="cursor-pointer"
             @click="onClickText(item)"
           >
             {{ onFormat(item) }}
-          </n-text>
+          </NText>
 
           <WJSON v-else-if="item.type === 'json'" v-bind="item.typeProps" :value="item.value" />
 
           <WDictLabel
-            v-else-if="showDict && item.type === 'dict'"
-            :dict-type="item.typeProps?.dictType as string"
+            v-else-if="item.type === 'dict'"
+            :options="getDictOptions(item)"
             :dict-value="item.value"
           />
 
@@ -132,6 +141,6 @@ function isHovering(index: number) {
           </WTransition>
         </div>
       </template>
-    </n-descriptions-item>
-  </n-descriptions>
+    </NDescriptionsItem>
+  </NDescriptions>
 </template>

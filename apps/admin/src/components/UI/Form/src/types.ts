@@ -33,11 +33,14 @@ import type { ComputedRef, CSSProperties, Ref, VNode } from 'vue'
 
 import type { ICompUIButtonRetryProps } from '@walnut/ui-composite/components/ButtonRetry/index'
 
+import type {
+  ICompUIDescriptionProps,
+  ICompUIDescriptionsItem,
+} from '@walnut/ui-composite/components/Descriptions/index'
 import type { ICompUIDrawerProps } from '@walnut/ui-composite/components/Drawer/index'
 import type { ICompUIModalProps } from '@walnut/ui-composite/components/Modal/index'
 import type { ICompUIColorPickerProps } from '@walnut/ui/components/ColorPicker/index'
 import type { ICompUIInputProps } from '@walnut/ui/components/Input/index'
-import type { ICompUIDescriptionProps, ICompUIDescriptionsItem } from '../../Descriptions'
 import type { ICompUITreeProps } from '../../Tree'
 // extend
 import type { ICompUIFormItemExtendDividerProps } from './components/Extend/Divider'

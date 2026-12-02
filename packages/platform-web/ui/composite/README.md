@@ -37,6 +37,7 @@
 | DemoCard         | demo 页卡片外壳：`WCard`(collapse) + `WTitle`                             | `@walnut/ui`                                                      |
 | DictLabel        | 字典值展示：`options` 由调用方传入，文案走 `useUiT()` 座位；tagType 决定 tag / 文本 | naive-ui · `@walnut/ui` · easy-fns-ts                             |
 | Dict             | 字典字段渲染：select / checkbox / radio 三形态，`options` 由调用方传入    | naive-ui · `@walnut/ui`                                           |
+| Descriptions     | 描述列表：tag / link / json / dict 四类渲染 + 复制按钮；字典候选走 `dictOptions` prop | naive-ui · `@walnut/client` · `@walnut/ui` · `@walnut/ui-motion` · lodash-es |
 | Copy             | 剪贴板按钮（文字 / 图标两种形态），带错误边界                             | naive-ui · `@walnut/utils` · `@vueuse/core`                       |
 | VerifyCode       | `n-input-otp` + ButtonRetry + 持久化倒计时                                | naive-ui · `@walnut/utils` · `@vueuse/core`                       |
 | CapsLockTooltip  | CapsLock 状态提示；文案由 `tooltipText` prop 传入                         | naive-ui · `@vueuse/core`                                         |
@@ -120,6 +121,10 @@ base 包 `@walnut/ui/i18n` 的 `useUiT()` 座位（`t(key, params?, fallback?)`�
   改 `expiredText` / `refreshText` / `successText` props；三者的 `<WTransition>` / `<WCopy>` /
   `<WScrollbar>` / `<WSelect>` 与 naive 组件都改为显式 import，`@/const/transition` 换成本包的
   motion 依赖（`@walnut/ui-motion/const/transition`）。
+- 2026-12-03 B2：从 admin 迁入 DictLabel / Dict（generic 化：收 `options`，字典取数留在 admin
+  薄壳）、Modal / Drawer / Descriptions（Descriptions 的字典候选改 `dictOptions` prop，外链
+  打开内联；Drawer 删除无人使用的 `showInContent`）。composite 由此获得首个非空 `<style>`
+  （Modal 的 `.modal-fullscreen`），`sideEffects` 从 `false` 改为白名单。
 
 ## 相关
 
