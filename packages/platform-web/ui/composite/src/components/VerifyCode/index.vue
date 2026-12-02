@@ -74,7 +74,7 @@ const onOTPFinish = withErrorBoundary('onOTPFinish', async () => {
     />
 
     <WButtonRetry class="col-span-6" type="info" text :countdown-text="retryText" @click="onClick">
-      {{ t('comp.verifyInput.send') }}
+      {{ t('comp.verifyInput.send', undefined, 'Send code') }}
     </WButtonRetry>
   </div>
 </template>

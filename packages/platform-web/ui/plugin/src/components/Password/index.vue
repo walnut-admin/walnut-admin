@@ -87,7 +87,10 @@ function onKeyup() {
 
 <template>
   <div class="w-full">
-    <WCapsLockTooltip :lock="capslock" :tooltip-text="t('comp.password.capslock')">
+    <WCapsLockTooltip
+      :lock="capslock"
+      :tooltip-text="t('comp.password.capslock', undefined, 'Caps lock is on')"
+    >
       <template #default="{ onTargetBlur, onTargetFocus }">
         <NInput
           v-model:value="value"

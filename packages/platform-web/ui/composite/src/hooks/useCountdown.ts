@@ -55,9 +55,13 @@ export function useCountdownStorage({
 
   const { pause, resume } = useIntervalFn(
     () => {
-      retryText.value = t('comp.countdown.label', {
-        delay: _leftSeconds.value,
-      })
+      retryText.value = t(
+        'comp.countdown.label',
+        {
+          delay: _leftSeconds.value,
+        },
+        'Resend in {delay}s',
+      )
 
       if (--_leftSeconds.value < 0) {
         pause()

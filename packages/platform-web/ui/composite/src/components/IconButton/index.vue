@@ -13,7 +13,6 @@ defineOptions({
 withDefaults(defineProps<ICompUIIconButtonProps>(), {
   tooltip: false,
   confirm: false,
-  confirmMsg: 'app.base.confirm',
 })
 
 const emits = defineEmits<{ confirm: [] }>()
@@ -44,7 +43,7 @@ function onPositiveClick() {
     <NPopconfirm v-bind="popConfirmProps" @positive-click="onPositiveClick">
       <template #default>
         <div class="whitespace-nowrap">
-          {{ t(confirmMsg) }}
+          {{ t(confirmMsg ?? 'ui.confirm.message', undefined, confirmMsg ?? 'Are you sure?') }}
         </div>
       </template>
 

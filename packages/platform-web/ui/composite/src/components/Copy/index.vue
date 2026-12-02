@@ -38,7 +38,9 @@ const onClick = withErrorBoundary('onClick', async (e?: MouseEvent) => {
     :disabled="!source"
     @click.stop="onClick"
   >
-    {{ copied ? t('app.base.success') : t('app.base.copy') }}
+    {{
+      copied ? t('app.base.success', undefined, 'Copied') : t('app.base.copy', undefined, 'Copy')
+    }}
   </NButton>
 
   <WIconButton

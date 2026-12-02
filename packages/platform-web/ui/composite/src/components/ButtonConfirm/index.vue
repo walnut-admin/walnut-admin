@@ -8,7 +8,7 @@ defineOptions({
   name: 'WCompUIButtonConfirm',
 })
 
-const { confirmMsg = 'app.base.confirm' } = defineProps<ICompUIButtonConfirmProps>()
+const { confirmMsg } = defineProps<ICompUIButtonConfirmProps>()
 
 const emits = defineEmits<{ confirm: [e: MouseEvent] }>()
 
@@ -22,7 +22,7 @@ function onPositiveClick(e: MouseEvent) {
 <template>
   <NPopconfirm @positive-click="onPositiveClick">
     <template #default>
-      {{ t(confirmMsg) }}
+      {{ t(confirmMsg ?? 'ui.confirm.message', undefined, confirmMsg ?? 'Are you sure?') }}
     </template>
 
     <template #trigger>
