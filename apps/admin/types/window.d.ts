@@ -56,10 +56,5 @@ declare global {
     // 哪天真要用，按 GA4 的实际形状自己声明，别再从 `Gtag` 命名空间里找一个不存在的成员。
     gtag: Gtag.Gtag
     webVitals: WebVitalsAPI
-
-    // baidu map
-    BMapGL: any
-    __onBMapLoaded?: () => void
-    BMAP_ANCHOR_TOP_LEFT: number
   }
 }

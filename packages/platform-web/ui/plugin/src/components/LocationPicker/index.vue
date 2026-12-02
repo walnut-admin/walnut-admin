@@ -1,14 +1,17 @@
 <script lang="ts" setup>
 import type { IWCompVendorLocationPickerProps } from './types'
 import { tryOnScopeDispose, useDebounceFn, useEventListener } from '@vueuse/core'
+import WModal from '@walnut/ui-composite/components/Modal/index'
+import WSelect from '@walnut/ui-composite/components/Select/index'
+import { useUiT } from '@walnut/ui/i18n'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
+import { NInput } from 'naive-ui'
 import { ref, shallowRef } from 'vue'
-import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
-import { useAppStoreKey } from '@/store/modules/app/app-key'
 
 defineOptions({ name: 'WVendorLocationPicker' })
 
 const props = withDefaults(defineProps<IWCompVendorLocationPickerProps>(), {
+  defaultCenter: () => ({ lng: 0, lat: 0 }),
   height: '50vh',
   width: '80vw',
 })
@@ -16,8 +19,10 @@ const props = withDefaults(defineProps<IWCompVendorLocationPickerProps>(), {
 const modelValue = defineModel<string>('value', { required: true })
 const addressValue = defineModel<string>('address')
 
-const appStoreKey = useAppStoreKey()
-const appStoreGeoIP = useAppStoreGeoIP()
+// 文案走宿主座位：包内不再 import admin 的 locales / 模板 `$t`。
+// `comp.location.title` 在库语言包里没有对应条目（迁移前 `$t` 也是原样显示 key），
+// 因此这里不额外给 fallback，保持迁移前的渲染结果。
+const t = useUiT()
 
 const wrapRef = shallowRef<HTMLDivElement>()
 
@@ -140,9 +145,8 @@ function onClear() {
 const onOpen = withErrorBoundary('onOpen', async () => {
   modalVisible.value = true
 
-  await appStoreKey.initBaiduKey()
-  await loadBMapGL(appStoreKey.getBaiduAK!)
-  await initMap(appStoreGeoIP.getLng, appStoreGeoIP.getLat)
+  await loadBMapGL(props.ak)
+  await initMap(props.defaultCenter.lng, props.defaultCenter.lat)
 
   // 3. 回显已有坐标
   if (props.value?.length === 2) {
@@ -169,11 +173,11 @@ tryOnScopeDispose(() => {
 
 <template>
   <div>
-    <n-input readonly :value="addressValue" @click="onOpen" />
+    <NInput readonly :value="addressValue" @click="onOpen" />
 
     <WModal
       v-model:show="modalVisible"
-      :title="$t('comp.location.title')"
+      :title="t('comp.location.title')"
       width="80%"
       height="80%"
       display-directive="show"
