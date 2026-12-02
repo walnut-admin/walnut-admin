@@ -100,6 +100,9 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 | [0031](./0031-rust-toolchain-migration.md)                            | 前端工具链 Rust 化：oxfmt / oxlint / tsdown / tsrs / TNB                          | Accepted |
 | [0032](./0032-backend-tsconfig-single-source-and-build-assertions.md) | 后端 tsconfig 单真源与产物断言                                                    | Accepted |
 | [0033](./0033-server-esm-migration.md)                                | server 全面 ESM 迁移                                                              | Accepted |
+| [0034](./0034-ui-package-phased-rebuild.md)                           | `@walnut/ui` 分批重建：源码直消费 + 纯净度硬约束                                  | Accepted |
+| [0035](./0035-platform-any-purity-admission.md)                       | platform-any 纯度准入判据                                                         | Accepted |
+| [0036](./0036-contract-uplift-cipher-uuid-separator.md)               | 契约上收 C1 / C2 / C4：加密信封、UUID 判据与批量 id 分隔符                        | Accepted |
 
 > 已登记的 ADR 目前全部是 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被
