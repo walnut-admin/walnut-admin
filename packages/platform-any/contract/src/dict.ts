@@ -7,7 +7,7 @@
  *   让 admin 的 `dictType` 消费点不再手抄字符串（改一个字母 = 列上永远取不到标签）。
  * - **字典布尔值协议**：`sys_shared_status` 的 seed 值是字符串 `'true'` / `'false'`
  *   （不是 JS 布尔）。`components/HOC/WithValue.tsx` 的 boolean 适配与表格布尔列的
- *   筛选（`utils/table/list-filters.ts`）都依赖这套字面量，上收后两端同源。
+ *   筛选（`@walnut/utils` 的 `list-filters` 模块）都依赖这套字面量，上收后两端同源。
  *
  * 语义枚举型 4 张字典（`sys_auth_type` / `sys_action_type` / `sys_operate_type` /
  * `app_cache_type`）的**值集**不在本模块，而在对应领域模块（`audit.ts` / `cache.ts`）——

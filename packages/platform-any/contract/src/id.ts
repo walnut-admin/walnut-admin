@@ -4,7 +4,7 @@
  * ## 为什么在 contract
  *
  * UUID 语法判据原先在 server（`libs/pipes` / `dept.controller` / `pg-column-op` /
- * `locale.pipe`）与 admin（`utils/table/list-filters.ts`）各写一份同形正则；批量 id 的
+ * `locale.pipe`）与 admin（`@walnut/utils` 的 `list-filters` 模块）各写一份同形正则；批量 id 的
  * 分隔符同样是两端各自写 `','`。两侧都是 wire 约定，改一处漏一处不会编译报错，只会让
  * 「前端判成 uuid、后端拒收」这类不一致在运行期出现 —— 所以按值上收这里。
  *
