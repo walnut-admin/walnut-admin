@@ -44,6 +44,15 @@
 `./*` 通配**不补 `/index`**：说明符要带 `/index` 后缀，例如
 `import WDatePicker from '@walnut/ui/components/DatePicker/index'`。包内相对 import 不受 exports 约束。
 
+## i18n 座位
+
+`src/i18n.ts` 是 **composite 起**的子包共享文案通道（`@walnut/ui/i18n` 可达）：
+
+- `UI_I18N_SEAT`：宿主 `provide` 的注入座位；`useUiT()` 取不到时返回 identity fallback
+  `(key, fallback) => fallback ?? key`；
+- **base 组件不消费它**：base 的用户可见文案一律走 props（默认值中性、可为空）；
+- 包内模板**一律禁止** `$t`；base 不 import `vue-i18n`（`vue-tsc` 会把 `$t` 报成 TS2339）。
+
 ## 纯净度约束
 
 - **组件库只有 naive-ui**：echarts / codemirror / tinymce / `@zxcvbn-ts` 一类重三方**一律不进**
