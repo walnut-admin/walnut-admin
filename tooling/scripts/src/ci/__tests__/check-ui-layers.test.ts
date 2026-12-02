@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import {
   collectFindings,
+  directionRuleOf,
   listScannedFiles,
   listSubpackages,
   ruleOf,
   scanSource,
+  subpackageOf,
 } from '../check-ui-layers.ts'
 
 describe('ruleOf —— 说明符到规则的映射', () => {
@@ -114,10 +116,97 @@ describe('scanSource —— 单文件扫描', () => {
   })
 })
 
+describe('directionRuleOf —— §5.3 依赖方向矩阵', () => {
+  it('composite 允许 base / motion / hoc，禁止 plugin', () => {
+    for (const specifier of [
+      '@walnut/ui/components/Button/index',
+      '@walnut/ui-motion/components/Transition/index',
+      '@walnut/hoc/WithValue',
+    ])
+      expect(directionRuleOf('composite', specifier), specifier).toBeNull()
+
+    expect(directionRuleOf('composite', '@walnut/ui-plugin/plugins/Password/index')).toBe(
+      'layer-direction',
+    )
+  })
+
+  it('base 禁止 composite / motion / plugin / hoc', () => {
+    for (const specifier of [
+      '@walnut/ui-composite/components/Radio/index',
+      '@walnut/ui-motion/components/Transition/index',
+      '@walnut/ui-plugin/plugins/Password/index',
+      '@walnut/hoc/WithValue',
+    ])
+      expect(directionRuleOf('base', specifier), specifier).toBe('layer-direction')
+  })
+
+  it('motion 禁止 base / composite / plugin / hoc', () => {
+    for (const specifier of [
+      '@walnut/ui/components/Button/index',
+      '@walnut/ui-composite/components/Radio/index',
+      '@walnut/ui-plugin/plugins/Password/index',
+      '@walnut/hoc/WithValue',
+    ])
+      expect(directionRuleOf('motion', specifier), specifier).toBe('layer-direction')
+  })
+
+  it('plugin 允许 base / composite / motion / hoc', () => {
+    for (const specifier of [
+      '@walnut/ui/components/Button/index',
+      '@walnut/ui-composite/components/Radio/index',
+      '@walnut/ui-motion/components/Transition/index',
+      '@walnut/hoc/WithValue',
+    ])
+      expect(directionRuleOf('plugin', specifier), specifier).toBeNull()
+  })
+
+  it('自身包、非矩阵节点与未知子包不报', () => {
+    expect(directionRuleOf('base', '@walnut/ui/components/Button/index')).toBeNull()
+    expect(directionRuleOf('composite', '@walnut/ui-composite/components/Radio/index')).toBeNull()
+    expect(directionRuleOf('composite', '@walnut/client/hooks/core/useProps')).toBeNull()
+    expect(directionRuleOf('base', 'naive-ui')).toBeNull()
+    expect(directionRuleOf('unknown', '@walnut/ui-composite/components/Radio/index')).toBeNull()
+  })
+})
+
+describe('scanSource —— 跨层方向按文件所属子包判定', () => {
+  it('base 文件 import composite 报 layer-direction，行号对应原文件', () => {
+    const file = 'packages/platform-web/ui/base/src/components/Button/index.ts'
+    const text = [
+      "import { computed } from 'vue'",
+      "import Radio from '@walnut/ui-composite/components/Radio/index'",
+    ].join('\n')
+    expect(scanSource(file, text)).toEqual([
+      {
+        file,
+        line: 2,
+        rule: 'layer-direction',
+        snippet: "import Radio from '@walnut/ui-composite/components/Radio/index'",
+      },
+    ])
+  })
+
+  it('composite 文件 import base / hoc 合法', () => {
+    const file = 'packages/platform-web/ui/composite/src/components/Select/index.ts'
+    const text = [
+      "import Button from '@walnut/ui/components/Button/index'",
+      "import { WithValue } from '@walnut/hoc/WithValue'",
+    ].join('\n')
+    expect(scanSource(file, text)).toEqual([])
+  })
+
+  it('subpackageOf 从仓库相对路径取子包目录名', () => {
+    expect(subpackageOf('packages/platform-web/ui/composite/src/x.ts')).toBe('composite')
+    expect(subpackageOf('packages/platform-web/ui/base/src/x.vue')).toBe('base')
+    expect(subpackageOf('src/x.ts')).toBeNull()
+  })
+})
+
 describe('真实仓库：UI 目录组的扫描面', () => {
-  it('至少识别出 base 子包，且扫描面非空', () => {
+  it('至少识别出 base / composite 子包，且扫描面非空', () => {
     const subpackages = listSubpackages(REPO_ROOT)
     expect(subpackages).toContain('base')
+    expect(subpackages).toContain('composite')
     expect(listScannedFiles(REPO_ROOT, subpackages).length).toBeGreaterThan(0)
   })
 

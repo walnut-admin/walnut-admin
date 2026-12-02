@@ -14,6 +14,9 @@
  *    它不经过任何构建门禁，只有本脚本能静态发现。
  * 4. `@walnut/ui/src/...` 深路径：包不构建、exports 是 `./*` 子路径通配，深路径会绕过 exports
  *    契约（改名 / 拆包时静默失效）。包内相对 import（`./` / `../`）不受影响。
+ * 5. **跨层依赖方向**：包边界只能保证「没声明的依赖解析失败」，但 `composite` 里写
+ *    `@walnut/ui-plugin`、`base` 里写 `@walnut/ui-composite` 在 workspace 里可能解析得到 ——
+ *    方向错了不一定当场报错，却会让层级图反向。本脚本按组级 README §4 的矩阵逐条核对。
  *
  * ## 扫描面
  *
@@ -45,13 +48,19 @@ const GROUP_ROOT = 'packages/platform-web/ui/'
 /** 参与扫描的源码后缀 */
 const SCANNED_EXT = ['.ts', '.tsx', '.vue'] as const
 
-export type UiLayerRule = 'alias-import' | 'i18n-engine' | 'template-dollar-t' | 'deep-ui-path'
+export type UiLayerRule =
+  | 'alias-import'
+  | 'i18n-engine'
+  | 'template-dollar-t'
+  | 'deep-ui-path'
+  | 'layer-direction'
 
 const RULE_LABEL: Record<UiLayerRule, string> = {
   'alias-import': '@/ 别名',
   'i18n-engine': 'vue-i18n import',
   'template-dollar-t': '模板 $t',
   'deep-ui-path': '@walnut/ui/src 深路径',
+  'layer-direction': '跨层依赖方向',
 }
 
 export interface UiLayerFinding {
@@ -164,6 +173,79 @@ export function ruleOf(specifier: string): UiLayerRule | null {
   return null
 }
 
+/** 层 id（= 子包目录名） */
+export type UiLayer = 'base' | 'composite' | 'motion' | 'plugin'
+
+/** 依赖方向矩阵里出现的节点：四个层包 + hoc（composite / plugin 允许，base / motion 禁止） */
+export type UiDependencyNode =
+  | '@walnut/ui'
+  | '@walnut/ui-composite'
+  | '@walnut/ui-motion'
+  | '@walnut/ui-plugin'
+  | '@walnut/hoc'
+
+const NODE_OF_LAYER: Record<UiLayer, UiDependencyNode> = {
+  base: '@walnut/ui',
+  composite: '@walnut/ui-composite',
+  motion: '@walnut/ui-motion',
+  plugin: '@walnut/ui-plugin',
+}
+
+/**
+ * 组级 README §4 / 计划 §5.3 的矩阵（**行 = 依赖方，列 = 被依赖**）：
+ *
+ * | 依赖方      | ui   | ui-composite | ui-motion | ui-plugin | hoc  |
+ * | ----------- | ---- | ------------ | --------- | --------- | ---- |
+ * | base        | 自身 | 禁止         | 禁止      | 禁止      | 禁止 |
+ * | composite   | 允许 | 自身         | 允许      | 禁止      | 允许 |
+ * | motion      | 禁止 | 禁止         | 自身      | 禁止      | 禁止 |
+ * | plugin      | 允许 | 允许         | 允许      | 自身      | 允许 |
+ *
+ * 对角线（自身包）不是跨层依赖：单测与真实源码都可能出现 `@walnut/ui/...`
+ * 从 base 内部引用自身导出，按「不适用」放行。
+ */
+const ALLOWED_DEPS: Record<UiLayer, ReadonlySet<UiDependencyNode>> = {
+  base: new Set(),
+  composite: new Set(['@walnut/ui', '@walnut/ui-motion', '@walnut/hoc']),
+  motion: new Set(),
+  plugin: new Set(['@walnut/ui', '@walnut/ui-composite', '@walnut/ui-motion', '@walnut/hoc']),
+}
+
+/** 子包目录名 → 层 id；未知目录（未来新增但尚未登记）返回 `null`，不猜 */
+export function layerOfSubpackage(subpackage: string): UiLayer | null {
+  return Object.hasOwn(NODE_OF_LAYER, subpackage) ? (subpackage as UiLayer) : null
+}
+
+/** 说明符指向矩阵里的哪个节点（含子路径）；不是矩阵节点返回 `null` */
+export function dependencyNodeOf(specifier: string): UiDependencyNode | null {
+  for (const node of [
+    '@walnut/ui-composite',
+    '@walnut/ui-motion',
+    '@walnut/ui-plugin',
+    '@walnut/ui',
+    '@walnut/hoc',
+  ] as const) {
+    if (specifier === node || specifier.startsWith(`${node}/`)) return node
+  }
+  return null
+}
+
+/** 依赖方向规则：`null` = 合法 / 不适用（非矩阵节点、自身包、未知子包） */
+export function directionRuleOf(subpackage: string, specifier: string): 'layer-direction' | null {
+  const layer = layerOfSubpackage(subpackage)
+  if (layer === null) return null
+  const node = dependencyNodeOf(specifier)
+  if (node === null) return null
+  if (node === NODE_OF_LAYER[layer]) return null
+  return ALLOWED_DEPS[layer].has(node) ? null : 'layer-direction'
+}
+
+/** 从仓库相对文件路径取子包目录名（`packages/platform-web/ui/<子包>/src/...`） */
+export function subpackageOf(file: string): string | null {
+  const match = new RegExp(`^${GROUP_ROOT}([^/]+)/`).exec(file)
+  return match?.[1] ?? null
+}
+
 /** 某个下标所在的行号与整行（截断到 140 字符） */
 function locate(text: string, index: number): { line: number; snippet: string } {
   const before = text.slice(0, index)
@@ -181,8 +263,9 @@ function locate(text: string, index: number): { line: number; snippet: string } 
 export function scanSource(file: string, text: string): UiLayerFinding[] {
   const findings: UiLayerFinding[] = []
   const isVue = file.endsWith('.vue')
+  const subpackage = subpackageOf(file)
 
-  // ① ② ④：说明符 —— `.vue` 只扫 script 块，避免模板里的引号 / URL 干扰
+  // ① ② ④ ⑤：说明符 —— `.vue` 只扫 script 块，避免模板里的引号 / URL 干扰
   const importText = isVue ? scriptOnly(text) : text
   const masked = stripComments(importText)
   const specifierRe =
@@ -192,7 +275,8 @@ export function scanSource(file: string, text: string): UiLayerFinding[] {
     if (match === null) break
     const specifier = match[2] ?? match[4] ?? match[6]
     if (specifier === undefined) continue
-    const rule = ruleOf(specifier)
+    const rule =
+      ruleOf(specifier) ?? (subpackage === null ? null : directionRuleOf(subpackage, specifier))
     if (rule === null) continue
     const { line, snippet } = locate(text, match.index)
     findings.push({ file, line, rule, snippet })
@@ -236,7 +320,7 @@ export function main(): void {
 
   const findings = collectFindings(repoRoot, files)
   if (findings.length === 0) {
-    line('ok', '子包内没有 @/ 别名、vue-i18n import、模板 $t( 或 @walnut/ui/src 深路径')
+    line('ok', '子包内没有 @/ 别名、vue-i18n import、模板 $t(、@walnut/ui/src 深路径或跨层反向依赖')
     return
   }
 
@@ -254,7 +338,8 @@ export function main(): void {
   )
   err('模板 $t 依赖宿主的全局注入（跨包文案走 props、包内共享走 @walnut/ui/i18n 的座位）；')
   err(
-    '@walnut/ui/src/... 绕过 exports 子路径契约。修法见组容器 README（packages/platform-web/ui/README.md）。',
+    '@walnut/ui/src/... 绕过 exports 子路径契约；跨层反向依赖会让层级图反向（矩阵见组容器 README §4）。',
   )
+  err('修法见组容器 README（packages/platform-web/ui/README.md）。')
   throw new ViolationError(`UI 子包有 ${findings.length} 处层内违规（明细见上）`)
 }
