@@ -4,8 +4,10 @@ import type { EffectScope } from 'vue'
 import type { ICompExtraPasswordProps } from './types'
 import { useDebounceFn } from '@vueuse/core'
 import { LOGIN_MAX_LENGTH, LOGIN_MIN_LENGTH } from '@walnut/contract'
+import WCapsLockTooltip from '@walnut/ui-composite/components/CapsLockTooltip/index'
 import { useUiT } from '@walnut/ui/i18n'
 import { ZxcvbnFactory } from '@zxcvbn-ts/core'
+import { NInput, NProgress } from 'naive-ui'
 import { effectScope, onUnmounted, ref, watch } from 'vue'
 import { statusTable } from './utils'
 
@@ -87,7 +89,7 @@ function onKeyup() {
   <div class="w-full">
     <WCapsLockTooltip :lock="capslock" :tooltip-text="t('comp.password.capslock')">
       <template #default="{ onTargetBlur, onTargetFocus }">
-        <n-input
+        <NInput
           v-model:value="value"
           type="password"
           show-password-on="click"
@@ -106,7 +108,7 @@ function onKeyup() {
       </template>
     </WCapsLockTooltip>
 
-    <n-progress
+    <NProgress
       v-if="progress"
       class="mt-2"
       :height="10"
