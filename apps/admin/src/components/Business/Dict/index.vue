@@ -1,8 +1,8 @@
 <script lang="ts" setup>
 import type { ICompBusinessDictProps } from './types'
-import { computed, onBeforeMount } from 'vue'
-import { getDictDataFromMap, useDict } from '@/hooks/core/useDict'
-import { useAppI18n } from '@/locales/index'
+import WDict from '@walnut/ui-composite/components/Dict/index'
+import { onBeforeMount } from 'vue'
+import { useDict } from '@/hooks/core/useDict'
 
 defineOptions({
   name: 'WCompBusinessDict',
@@ -12,16 +12,12 @@ const { renderType = 'select', dictType, componentProps } = defineProps<ICompBus
 
 const dictValue = defineModel<any>('value', { required: true })
 
-const { t } = useAppI18n()
-
-const { loading, execDict } = useDict(dictType)
-
-const getTOptions = computed(() =>
-  getDictDataFromMap(dictType)?.map((i) => ({
-    label: t(i.label!),
-    value: i.value,
-  })),
-)
+/**
+ * 宿主薄壳：字典的拉取 / 缓存是 admin 的宿主能力（`@/api` + 模块级 Map），
+ * select / checkbox / radio 的渲染契约已下沉到 `@walnut/ui-composite` 的 `Dict`。
+ * 保留本目录与 `WDict` 解析名，`componentMap` 的 `Business:Dict` 与 9 页 schema 零改动。
+ */
+const { loading, execDict, dictData } = useDict(dictType)
 
 async function onInit() {
   if (!dictType) {
@@ -35,36 +31,12 @@ onBeforeMount(onInit)
 </script>
 
 <template>
-  <n-spin :show="loading" :content-style="{ width: '100% !important' }">
-    <!-- @vue-ignore -->
-    <WSelect
-      v-if="renderType === 'select' && getTOptions?.length"
-      v-model:value="dictValue"
-      :options="getTOptions"
-      v-bind="componentProps"
-    />
-
-    <!-- @vue-ignore -->
-    <WCheckbox
-      v-if="renderType === 'checkbox' && getTOptions?.length"
-      v-model:value="dictValue"
-      :options="getTOptions"
-      v-bind="componentProps"
-      multiple
-    />
-
-    <!-- @vue-ignore -->
-    <WRadio
-      v-if="renderType === 'radio' && getTOptions?.length"
-      v-model:value="dictValue"
-      :options="getTOptions"
-      v-bind="componentProps"
-    />
-  </n-spin>
+  <WDict
+    v-model:value="dictValue"
+    :dict-type="dictType"
+    :render-type="renderType"
+    :options="dictData?.dictData"
+    :component-props="componentProps"
+    :loading="loading"
+  />
 </template>
-
-<style scoped>
-.w-spin-container {
-  width: 100% !important;
-}
-</style>

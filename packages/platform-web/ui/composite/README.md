@@ -36,6 +36,7 @@
 | Card             | `n-card` + base Arrow / composite IconButton 的 header 预设               | naive-ui · `@walnut/ui`                                           |
 | DemoCard         | demo 页卡片外壳：`WCard`(collapse) + `WTitle`                             | `@walnut/ui`                                                      |
 | DictLabel        | 字典值展示：`options` 由调用方传入，文案走 `useUiT()` 座位；tagType 决定 tag / 文本 | naive-ui · `@walnut/ui` · easy-fns-ts                             |
+| Dict             | 字典字段渲染：select / checkbox / radio 三形态，`options` 由调用方传入    | naive-ui · `@walnut/ui`                                           |
 | Copy             | 剪贴板按钮（文字 / 图标两种形态），带错误边界                             | naive-ui · `@walnut/utils` · `@vueuse/core`                       |
 | VerifyCode       | `n-input-otp` + ButtonRetry + 持久化倒计时                                | naive-ui · `@walnut/utils` · `@vueuse/core`                       |
 | CapsLockTooltip  | CapsLock 状态提示；文案由 `tooltipText` prop 传入                         | naive-ui · `@vueuse/core`                                         |

@@ -102,10 +102,10 @@ P4 落地 `@walnut/ui-plugin`（Password / SignPad），plugin → base / compos
 
 `lint:ui-layers` 的扫描面是 `packages/platform-web/ui/*/src/**`，新增子包自动纳入，不需要改脚本。
 
-**`sideEffects` 逐包声明（M4）**：`@walnut/ui` 与 `@walnut/ui-motion` 有非空 `<style>` 块
-（base：Arrow 的旋转 / 过渡规则、Icon 的 `svg { outline: none }`；motion：TextScroll 的全局
-`@keyframes text_scroll_horizontal`、FlipClock / Flipper 的 scoped 样式），声明为
-`["**/*.vue", "**/*.css"]`；`@walnut/ui-composite` 与 `@walnut/ui-plugin` 当前零样式
+**`sideEffects` 逐包声明（M4）**：`@walnut/ui`、`@walnut/ui-motion` 与 `@walnut/ui-composite` 有非空
+`<style>` 块（base：Arrow 的旋转 / 过渡规则、Icon 的 `svg { outline: none }`；motion：TextScroll 的全局
+`@keyframes text_scroll_horizontal`、FlipClock / Flipper 的 scoped 样式；composite：Modal 的全屏
+`.modal-fullscreen` 规则），声明为 `["**/*.vue", "**/*.css"]`；`@walnut/ui-plugin` 当前零样式
 （plugin 的 SignPad 是空 `<style scoped></style>`），声明 `false`。**触发条件**：任一标 `false`
 的子包新增非空 `<style>` 或 CSS import，必须同步把该包改成白名单 —— 否则支持 `sideEffects`
 的打包器会把样式树摇掉（对外发布前尤其危险；当前 admin 的 Vite 8 构建只在裸包名解析处应用
