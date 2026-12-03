@@ -20,8 +20,8 @@ const modelValue = defineModel<string>('value', { required: true })
 const addressValue = defineModel<string>('address')
 
 // 文案走宿主座位：包内不再 import admin 的 locales / 模板 `$t`。
-// `comp.location.title` 在库语言包里没有对应条目（迁移前 `$t` 也是原样显示 key），
-// 因此这里不额外给 fallback，保持迁移前的渲染结果。
+// 标题用宿主语言包已有的 `app.base.location`（seed 里中英双语齐备），
+// 第三个参数是 useUiT 的 fallback，宿主没配该 key 时回退英文。
 const t = useUiT()
 
 const wrapRef = shallowRef<HTMLDivElement>()
@@ -188,7 +188,7 @@ tryOnScopeDispose(() => {
 
     <WModal
       v-model:show="modalVisible"
-      :title="t('comp.location.title')"
+      :title="t('app.base.location', undefined, 'Location')"
       width="80%"
       height="80%"
       display-directive="show"

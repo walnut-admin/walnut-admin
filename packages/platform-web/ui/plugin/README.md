@@ -94,8 +94,9 @@ prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composi
 也是 prop；包内不 import 宿主 store。
 `window.BMapGL` / `__onBMapLoaded` / `BMAP_ANCHOR_TOP_LEFT` 的全局声明随组件住在
 `LocationPicker/types.ts`（原在 admin 的 `types/window.d.ts`）。脚本加载 / 初始化失败仍由
-`withErrorBoundary` 接住，与迁移前一致。`comp.location.title` 在库语言包里没有条目（迁移前
-`$t` 也原样显示 key），因此 `useUiT()` 不额外传 fallback，保持迁移前的渲染结果。
+`withErrorBoundary` 接住，与迁移前一致。标题走宿主已有的 `app.base.location`（seed 的
+`sys_locale.json` 里中英双语齐备，中文「所在位置」/ 英文 `Location`），`useUiT()` 的第三个
+参数带英文 fallback，宿主语言包缺该 key 时也不会渲染原始 key。
 
 **OSSUpload 的入口契约（ADR 0037 的 ali-oss 例外）**：`index.ts` 只做组件懒加载，**入口不调宿主
 API**（迁移前是先 `AliOSSClient.instance.getConfig()` 再 import）。STS 凭证由宿主经
