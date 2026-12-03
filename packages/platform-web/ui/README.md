@@ -69,7 +69,7 @@ admin 组件、宿主构建期虚拟模块（`virtual:*`）都算依赖**。命�
    `ui-plugin`，能力库走 **optional peer**（不进 `dependencies`）。
 3. import 了**重三方**（cropperjs / echarts / codemirror / tinymce / ali-oss / mind-elixir /
    json-editor-vue 一类）？→ `ui-plugin`（ADR 0037 Decision 3 取代 ADR 0034 的「重三方留
-   admin」）：三方库走 **optional peer**，宿主 public 资产（tinymce 脚本 / CodeMirror 语言包）
+   admin」）：三方库走 **optional peer**，宿主 public 资产（如 tinymce 脚本）
    与消费者编译配置（cropperjs 的 `isCustomElement`）留在消费方并在 plugin README 记契约。
    **`virtual:*` 等宿主构建期虚拟模块仍留 admin**。
 4. 命中 §3.1 的任一「不再透传」触发面（调用形态 / 值语义 / 跨渲染状态 / composite+ 能力 /

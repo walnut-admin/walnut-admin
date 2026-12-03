@@ -61,18 +61,15 @@ prop）并迁入 `@walnut/ui-composite`，因此本包现在直接消费 composi
 
 **CodeMirror 的语言词条契约**：`phrasesLoader` prop 未传时，组件在调用点回落到内置
 `defaultPhrasesLoader`（`resolvePhrasesLoader()` 的 `props.phrasesLoader ?? defaultPhrasesLoader`）
-—— 默认实现仅中文（`zh_CN`）用 `import.meta.glob('/vendor/codeMirror/langs/zh-CN.js')` 尝试取词条，
-其它语言返回 `undefined`，组件以 `{}` 兜底（CodeMirror 英文默认文案）。**注意**：`import.meta.glob`
-是 Vite 的构建期宏，绝对路径相对**宿主项目根**、`public/` 资产不参与匹配 —— admin 的语言文件在
-`apps/admin/public/vendor/codeMirror/langs/zh-CN.js`，内置实现实际命中 0 个模块，迁移前后都显示英文。
-宿主要中文词条时用 `phrasesLoader` prop 提供加载器（参数是当前语言码，例如自己 fetch public 文件），
-不要指望内置实现能读到 public。
+—— 默认实现**内置 zh-CN 词条**（`CodeMirror/langs/zh-CN.ts`），其它语言返回 `undefined`，
+组件以 `{}` 兜底（CodeMirror 英文默认文案）。宿主需要其它语言或自有翻译平台时用
+`phrasesLoader` prop 覆盖（参数是当前语言码，例如从宿主 i18n 取词条）；内置词条不依赖
+宿主 `public/` 资产。
 
-**已知边界（默认 phrasesLoader 无单测兜底）**：函数型 prop 不能交给 `withDefaults`（Vue 对
+**默认 phrasesLoader 的回归兜底**：函数型 prop 不能交给 `withDefaults`（Vue 对
 `type === Function` 的 prop 不调用默认工厂，会把工厂本身当成 prop 值），因此默认实现由调用点
-`??` 回落。本包没有包级 test runner（见 architecture-todo 的「四包包级 test runner 已决定暂不补」），
-这条默认路径没有单测；回归时按「默认参数下 `phrases` 解析为对象（或 `{}`），不能是函数」在
-admin 页面冒烟 / 运行时断言验证。
+`??` 回落。这条路径由包级 test runner 的 `phrases.test.ts` 覆盖（zh_CN 返回内置词条、其它
+语言返回 undefined），不再只靠 admin 页面冒烟。
 
 **Cropper 的消费者编译契约**：组件模板用的是 cropperjs 2 的**原生自定义元素**
 （`<cropper-canvas>` / `<cropper-image>` / `<cropper-selection>` …）。Vue 模板编译器必须把它们
@@ -130,8 +127,8 @@ API**（迁移前是先 `AliOSSClient.instance.getConfig()` 再 import）。STS 
 import 了**轻三方能力库**（zxcvbn / signature_pad / html-to-image / libphonenumber 类）→ plugin，
 能力库走 **optional peer**。import 了**重三方**（cropperjs / echarts / codemirror / tinymce /
 mind-elixir / json-editor-vue 一类）→ 同样进本包（ADR 0037 Decision 3 取代 ADR 0034 的
-「重三方留 admin」），三方库同样走 optional peer；宿主 public 资产（tinymce 脚本 / CodeMirror
-语言包）与消费者编译配置（cropperjs 的 `isCustomElement`）留在消费方，契约见上文。
+「重三方留 admin」），三方库同样走 optional peer；宿主 public 资产（如 tinymce 脚本）
+与消费者编译配置（cropperjs 的 `isCustomElement`）留在消费方，契约见上文。
 **`virtual:*` 等宿主构建期虚拟模块仍留 admin**。
 
 **业务子件必须通过 slot / props 注入**：本层组件不得内嵌读 store / api / locales 的 admin 组件。
@@ -207,8 +204,9 @@ mind-elixir / json-editor-vue 一类）→ 同样进本包（ADR 0037 Decision 3
   `Cropper` 随迁入，`cropperjs` 按 optional peer 登记、`nanoid` 进 `dependencies`；`@/locales`
   改走 `useUiT()` 座位，`n-space` 与 base / composite 子件改显式 import。
   `CodeMirror` 随迁入，`vue-codemirror` / `codemirror` / 6 个 `@codemirror/*` 按 optional peer
-  登记；`$t` / locale / isDark 改走 `useUiT` / `useUiLocale` / `useUiDarkMode` 座位，public
-  语言文件加载改为 `phrasesLoader` prop（默认实现保持原 `/vendor/codeMirror` 路径）。
+  登记；`$t` / locale / isDark 改走 `useUiT` / `useUiLocale` / `useUiDarkMode` 座位，词条加载
+  先改为 `phrasesLoader` prop；2026-12-03 A4 批把默认 zh-CN 词条从宿主 public 迁入包内
+  （`CodeMirror/langs/zh-CN.ts`），默认加载器不再读 public。
 - 2026-12-03 B5：Vendor 第二批收尾。`JSONEditor` 从 admin 的 `Vendor/` 迁入，`json-editor-vue`
   按 optional peer 三处登记；暗色 CSS 从宿主 public 迁入包内（`json-editor-dark.css`），
   `isDark` / `$t` 改走 `useUiDarkMode` / `useUiT` 座位，`WButton` / `WModal` 显式 import。

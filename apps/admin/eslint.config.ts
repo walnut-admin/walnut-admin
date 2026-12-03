@@ -1,7 +1,7 @@
 import type { Linter } from 'eslint'
 import vueConfig from '@walnut/eslint-config/vue'
 
-// `public/vendor/**` = **随前端分发的第三方运行时文件**（codeMirror 语言包、tinymce 全家桶），
+// `public/vendor/**` = **随前端分发的第三方运行时文件**（tinymce 全家桶等），
 // 原样搬运、不参与本仓的风格规则：
 //   · tinymce 一批**未压缩**的产物（`plugins/emoticons/js/emojis.js`、`plugins/help/js/i18n/keynav/*.js`）
 //     一进扫描面就是 ~7.4 万条 `style/*` 报错（2026-11 批次 4 · D20 把它们从

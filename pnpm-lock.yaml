@@ -2099,6 +2099,9 @@ importers:
       '@walnut/tsconfig':
         specifier: workspace:*
         version: link:../../../../tooling/tsconfig
+      '@walnut/vitest-config':
+        specifier: workspace:*
+        version: link:../../../../tooling/vitest-config
       '@zxcvbn-ts/core':
         specifier: 'catalog:'
         version: 4.3.0
@@ -2141,6 +2144,9 @@ importers:
       typescript:
         specifier: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
         version: typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.11)(esbuild@0.27.7)(jiti@2.7.0)(sass@1.108.2)(terser@5.49.0)(tsx@4.21.0)(yaml@2.9.1))
       vue:
         specifier: 'catalog:'
         version: 3.5.46(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)

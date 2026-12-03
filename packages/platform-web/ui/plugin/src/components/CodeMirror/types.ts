@@ -15,11 +15,9 @@ export interface ICompVendorCodeMirrorProps {
   /**
    * 语言词条加载器（可选）。
    *
-   * 未传时组件在调用点回落到内置的 `defaultPhrasesLoader`：仅中文（`zh_CN`）用 Vite 的
-   * `import.meta.glob` `/vendor/codeMirror/langs/zh-CN.js` 取词条。注意 glob 的相对根是
-   * **宿主项目根**、`public/` 资产不参与匹配 —— admin 的语言文件在 `public/` 下，内置实现
-   * 实际命中 0 个模块（迁移前后都显示英文）。宿主要中文词条时用本 prop 提供加载器
-   * （例如自己 fetch public 文件）。
+   * 未传时组件在调用点回落到内置的 `defaultPhrasesLoader`：中文（`zh_CN`）返回包内
+   * 内置词条（`./langs/zh-CN`），其它语言返回 `undefined`，组件以 `{}` 兜底。宿主需要
+   * 其它语言或自有翻译平台时用本 prop 提供加载器（参数是当前语言码）。
    *
    * 默认实现不经 `withDefaults`（Vue 对 `type === Function` 的 prop 不调用默认工厂），
    * 由组件内 `resolvePhrasesLoader()` 显式回落。
