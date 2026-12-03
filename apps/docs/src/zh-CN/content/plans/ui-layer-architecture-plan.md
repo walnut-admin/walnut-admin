@@ -2,7 +2,7 @@
 
 > **定位**：把 `@walnut/ui` 从「一个包装了 M1 迁入组件的包」升级为**按层组织、按层约束**的架构专项。M2 因此不再是「再迁一批纯展示件」——`$t` 报错只是第一道裂缝，真正要回答的是：哪些组件属于同一层、层与层靠什么隔离、i18n 归谁、Form/Table 的红线怎么在新结构里表达。
 > **读者**：仓库所有者（§9 待拍板）、执行 M2 的 agent（§8 是顺序，§5 是目标形态）。
-> **权威边界**：分层模型与准入判据以本篇为真源；包形态的既有约束（源码直消费 / peer 策略 / 纯净度硬约束）以 [ADR 0034](/content/adr/0034-ui-package-phased-rebuild) 为真源；M1 的迁移卡与三处同步机制见 [M1 计划](./ui-package-m1-plan.md)；批次骨架与 M2 的原始定义见 [主计划](./package-extraction-plan.md)。与代码冲突时以代码为准并回改本篇。
+> **权威边界**：分层模型与准入判据的**现行真源**是 [UI 目录组 README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/ui/README.md)（§3 判据 + §4 矩阵）；本篇 §3 保留判定顺序与设计理由，与组级冲突时以组级为准。包形态的既有约束（源码直消费 / peer 策略 / 纯净度硬约束）以 [ADR 0034](/content/adr/0034-ui-package-phased-rebuild) 为真源；M1 的迁移卡与三处同步机制见 [M1 计划](./ui-package-m1-plan.md)；批次骨架与 M2 的原始定义见 [主计划](./package-extraction-plan.md)。与代码冲突时以代码为准并回改本篇。
 > **状态**：**P0–P5 已实施（2026-12-02）；B1–B5 组件下沉已实施（2026-12-03）**。2026-12-02 用户给出五层方向并拍板四包方案；P0–P5 与后续 B1–B5 均已落地（见下方「实施结果」），代码与文档以实施后口径为准。
 > **口径**：本篇所有文件数 / 行数 / 依赖命中 / `$t` 处数均为 **2026-12-02 实测**（遍历 `apps/admin/src/components` 下 `.vue` / `.ts` / `.tsx`，按组件目录聚合；依赖按命中文件数计，`$t(` 按出现次数计）。数字会随迁移变化，执行时以代码为准。
 
@@ -10,7 +10,7 @@
 
 ### P0–P5（2026-12-02）
 
-P0–P5 已全部落地。本篇此后是**现行判据（§3–§6）+ 执行记录（§7 / §8）**的混合体：准入判据与依赖方向仍以本篇为真源，迁移路线只作历史。
+P0–P5 已全部落地。本篇此后是**判据说明（§3–§6）+ 执行记录（§7 / §8）**的混合体：准入判据的现行真源在组级 README，本篇保留判定顺序与理由；迁移路线只作历史。
 
 - **四包结构**：`packages/platform-web/ui/` 是目录组容器（无 `package.json`，不参与 turbo 包图），下挂 `base/`（`@walnut/ui`）、`composite/`（`@walnut/ui-composite`）、`motion/`（`@walnut/ui-motion`）、`plugin/`（`@walnut/ui-plugin`）四个源码直消费子包。组级规则真源在 `packages/platform-web/ui/README.md`，逐包事实在各子包 README。
 - **P0–P5 结束时的组件归属**：base = DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Input / ColorPicker / AbsImage / Icon / Message / Title / Arrow / Button；composite = Select / TreeSelect / Dropdown / Radio / Checkbox / ButtonConfirm / ButtonGroup / ButtonRetry / IconButton / Card / Copy / VerifyCode / CapsLockTooltip / EmailInput / Scrollbar / QRCode / JSON / TransitionSelect；motion = Transition / Flipper / FlipClock / TextScroll（+ 过渡名常量）；plugin = Password / SignPad。**这一行是 P0–P5 快照，B 批之后以本节「B1–B5」为准。**
@@ -26,7 +26,7 @@ B1–B5 在 P0–P5 的四包结构上按 [ADR 0037](/content/adr/0037-component
 - **B3（composite / plugin 解耦批）**：CountryCallingSelect 的 geo store 改 `defaultCountry` prop 后迁 composite；AreaCascader 的三个 area API 改 loader props 后迁 composite；PhoneNumberInput（`libphonenumber-js` optional peer）迁 plugin。
 - **B4（Vendor 第一批 + 两个座位）**：base 新增 `UI_THEME_SEAT` / `UI_LOCALE_SEAT`；Mindmap / CodeMirrorMerge / ECharts / Tinymce / Cropper / CodeMirror 迁 plugin，暗色 / 语言 / reducedMotion 分别走 theme / locale / accessibility 座位，能力库按 optional peer 三处登记。
 - **B5（Vendor 收尾）**：JSONEditor / LocationPicker / OSSUpload 迁 plugin；JSONEditor 的暗色 CSS 随包（plugin `sideEffects` 扩到 `**/*.css`），LocationPicker 的 AK / 中心点 props 化，OSSUpload 的 STS 改 `stsProvider` prop 且入口不再调宿主 API；admin `components/Vendor/` 清空。
-- **终态归属**：base 承接 naive 透传 / 零依赖原语，并持有 i18n / permission / message / accessibility / theme / locale 座位；composite 承接组合层；motion 承接动效件与过渡名常量；plugin 承接三方能力封装。admin 残留 `UI/`（Form / Table / Tree）、`Advanced/`（CRUD / RoleSelect）、`Business/`（Dict / DictLabel 薄壳 + AvatarUpload）、`Extra/`（IconPicker / LocaleSelect）、`App/` 与 `Global/` 宿主壳件。
+- **终态归属**：base 承接 naive 透传 / 零依赖原语，并持有 i18n / permission / message / accessibility / theme / locale 座位；composite 承接「在 naive / base 之上追加契约」的一层；motion 承接动效件与过渡名常量；plugin 承接三方能力封装。admin 残留 `UI/`（Form / Table / Tree）、`Advanced/`（CRUD / RoleSelect）、`Business/`（Dict / DictLabel 薄壳 + AvatarUpload）、`Extra/`（IconPicker / LocaleSelect）、`App/` 与 `Global/` 宿主壳件。
 - **不做**：Form / Table / CRUD / Tree 仍留 admin（ADR 0034 Decision 4 维持有效）；LocaleSelect / IconPicker / AvatarUpload 留 admin（宿主能力 / 业务薄壳）；headless（form-core / table-core）不启动；Tree 不迁。
 - **既有行为遗留（不是本轮回归）**：CodeMirror 默认 `import.meta.glob` 匹配不到 `public/`，中文词条从未生效（正确通道是 `phrasesLoader` prop）；`comp.location.title` 在语言库无条目、渲染为 key 原文。两者登记在架构待办的「UI 分层遗留」。
 
@@ -87,7 +87,7 @@ B1–B5 在 P0–P5 的四包结构上按 [ADR 0037](/content/adr/0037-component
 | 层 id          | 定义                                                        | 落地形态         | 典型组件                                                                                                            |
 | -------------- | ----------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `ui-base`      | naive 透传 + 零依赖的静态展示原语（Arrow / Title 类）       | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title                                        |
-| `ui-composite` | 组合 base 或 naive，产出新的字段/展示契约                   | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode                                           |
+| `ui-composite` | 在 naive / base 之上追加契约或能力，产出新的字段 / 展示契约 | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode                                           |
 | `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示                    | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                                                       |
 | `ui-plugin`    | 以三方库为能力核心的封装（轻 / 重能力库均走 optional peer） | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）/ Vendor 封装（CodeMirror / ECharts / Tinymce / Cropper / OSSUpload …） |
 | `ui-advanced`  | 复杂表单/表格/树/弹层编排                                   | **admin 目录层** | Form / Table / Tree / CRUD                                                                                          |
@@ -108,8 +108,11 @@ resolver 解析到的组件、组合到的 admin 组件、宿主构建期虚拟�
    ADR 0034 的「重三方留 admin」）；宿主 public 资产（tinymce 脚本 / CodeMirror 语言包）与消费者
    编译配置（cropperjs 的 `isCustomElement`）留在消费方。**`virtual:*` 等宿主构建期虚拟模块仍留
    admin**。
-4. import 了 `@walnut/ui` 中**已属于 composite 及以上**的组件，或 `@walnut/hoc/WithValue`，或把 base 组件组合成新的 options / 弹层 / 请求 / 持久化契约？→ `ui-composite`（base 组件之间可以互相组合，不算越层）。
-5. 只 import `naive-ui` 与轻工具（`vue` / `@vueuse/core` / `easy-fns-ts` / `lodash-es` / `@iconify/vue`），只做透传；或是零依赖的静态展示原语？→ `ui-base`。
+4. 命中**组级 README §3.1** 的任一「不再透传」触发面（调用形态 / 值语义 / 跨渲染状态 /
+   composite+ 能力 / i18n 文案座位）？→ `ui-composite`。**组合本身不是判据**：base 组件之间
+   互相组合仍留 base（ButtonGroup 落 composite 是因为 `groups` 数组改变了调用形态，不是组合了 Button）。
+5. 只 import `naive-ui`、轻工具（`vue` / `@vueuse/core` / `easy-fns-ts` / `lodash-es` / `@iconify/vue`）
+   与平台包（按实际 import 登记），且仍是透传（组级 README §3.1）；或是零依赖的静态展示原语？→ `ui-base`。
 6. 不 import `naive-ui`、且做过渡 / 动画 / 滚动等**时间维度**的展示？→ `ui-motion`。
 7. 有 Table / Form / CRUD 级编排，或 import `@walnut/contract` 的分页/校验契约？→ `ui-advanced`。
 
