@@ -3,7 +3,7 @@
 > **定位**：把[桌面端套壳选型调研](../industry-research/desktop-shell-research.md)与工程化深查的结论落成**批次骨架**：每批做什么、按什么顺序、验收门禁是什么。「为什么」在调研篇，本篇只写「做什么、怎么验」；逐步操作手册不在本篇。
 > **读者**：执行各阶段的 agent 与评审的仓库所有者。壳选型、主形态与签名策略已于 2026-12-03 定案（Electron + 打包本地 dist，第一版不签名）；P0 缩为纯工程验证。
 > **权威边界**：批次拆解、验收口径与已拍板决策以本篇为真源；壳选型论证与行业案例以调研篇为真源；现状判断以[架构地图](../monorepo/architecture.md)为准。与代码冲突时以代码为准并回改本篇。
-> **状态**：**P0 / P1 / P2 已落地**（2026-12-03 立项；同日壳选型、主形态、签名策略与 platform 路线定案；P2 于同日完成壳最小闭环与 dist 接入方案 A）。P3（分发）/ P4（CI 与发版）未开工。批次表随推进更新勾选。
+> **状态**：**P0 / P1 / P2 / P3 已落地**（2026-12-03 立项；同日壳选型、主形态、签名策略与 platform 路线定案；P2 于同日完成壳最小闭环与 dist 接入方案 A；P3 于同日完成 NSIS 分发配置、打包态资源接入与 Fuses 烧制）。P4（CI 与发版）未开工。批次表随推进更新勾选。
 > **口径**：2026-12-03 口径；数量写判据不抄死数——包数以 `pnpm-workspace.yaml` 的 `packages` 字段为准，门禁段以 `tooling/scripts/src/ci/prepush.ts` 的表为准。desktop 目录与包名已建（`apps/desktop` / `@walnut/desktop`），electron 系依赖已进 catalog；正文里仍只引用**当前真实存在**的路径。
 
 ## 0. 已拍板决策
@@ -79,8 +79,8 @@ apps/desktop/                 # P1 已建（包名 @walnut/desktop）
   src/main/                   # 主进程：窗口编排、loopback 服务、托盘、协议、更新器
   src/preload/                # contextBridge 暴露面（站点可见的 desktop API）
   src/renderer/               # 兜底壳页（loopback 起不来时才加载）
-  resources/                  # 托盘图标等随源码资源（P3 进 extraResources）
-  build/                      # 打包配置、entitlements（P3）
+  resources/                  # 托盘图标等随源码资源（P3 已进 extraResources）
+  build/                      # 打包配置、afterPack 钩子与图标（P3 已落）
 ```
 
 ### 2.2 platform 轴路线（已定案：A）
@@ -110,7 +110,7 @@ electron 的 postinstall 会下载 Electron 二进制，pnpm 默认拒绝执行�
 
 ## 3. 批次骨架
 
-节点标记（沿用 Rust 工具链迁移计划的词汇）：**已落地** / **可直接实施**（前置满足即可开工）/ **需拍板**（所有者决定后才能开工）/ **触发制**（条件满足才排期）/ **观望**（不排期，持续观察上游与数据）/ **否决**（不做）。P0 / P1 / P2 已落地，P3 / P4 未开工；以批次表「状态」列为准。
+节点标记（沿用 Rust 工具链迁移计划的词汇）：**已落地** / **可直接实施**（前置满足即可开工）/ **需拍板**（所有者决定后才能开工）/ **触发制**（条件满足才排期）/ **观望**（不排期，持续观察上游与数据）/ **否决**（不做）。P0 / P1 / P2 / P3 已落地，P4 未开工；以批次表「状态」列为准。
 
 ### 3.0 批次总览
 
@@ -119,7 +119,7 @@ electron 的 postinstall 会下载 Electron 二进制，pnpm 默认拒绝执行�
 | P0  | 工程验证批（electron-vite × Vite 8 / dist 形态 / 自动更新） | —（D1–D6 已拍板）      | 可直接实施 | 进行中（三段构建 / dev 编排 / 启动冒烟 / dist 形态含登录态与 socket 已验；自动更新链待验）       |
 | P1  | workspace 接线批                                            | P0 出口结论            | 可直接实施 | 已落地（骨架 + workspace 接线；安装器与 dist:pack 留 P3）                                        |
 | P2  | 壳最小闭环                                                  | P1                     | 可直接实施 | 已落地（loopback 接入 / 托盘 / deep link / 通知 / 版本协商 / 安全清单；Fuses 与开机自启见 §3.3） |
-| P3  | 分发批（未签名交付 + 放行指引）                             | P2；macOS 分期为资源门 | 可直接实施 | 未开工                                                                                           |
+| P3  | 分发批（未签名交付 + 放行指引）                             | P2；macOS 分期为资源门 | 可直接实施 | 已落地（NSIS 配置 / admin dist extraResources / 图标 / Fuses 烧制 / 放行指引；自动更新留 P4）    |
 | P4  | CI 与发版批                                                 | P2；P3 的分发口径      | 可直接实施 | 未开工                                                                                           |
 
 ### 3.1 P0 工程验证批
@@ -217,6 +217,18 @@ electron 的 postinstall 会下载 Electron 二进制，pnpm 默认拒绝执行�
 - 安装器产物不进 turbo 缓存（`cache: false` 生效核对）。
 - 签名触发路径写入风险表与 §5；本批不设签名验证项。
 
+**落地记录（2026-12-03）**：
+
+- **已落地**：electron-builder 26.18.1 的 NSIS assisted 安装器（appId `com.walnut.admin.desktop`、productName `Walnut Admin`、asar、按用户安装、可改安装目录、artifactName `WalnutAdmin-<version>.exe`）；产物落 `apps/desktop/release/`（gitignored）。
+- **admin dist 进包**：`extraResources` 把 `apps/admin/dist` 拷到 `resources/admin/dist`；主进程打包态用 `process.resourcesPath` 解析、开发态维持 `apps/admin/dist` 相对路径。托盘图标同批进 `resources/tray.png`。
+- **图标**：由 `apps/admin/public/logo.png`（1328×1328，透明底）生成多尺寸 `build/icon.ico`（含 256×256），非占位图。
+- **Fuses**：`afterPack` 钩子 `build/after-pack.ts` 对最终 exe 关闭 `RunAsNode` / `NODE_OPTIONS` / `--inspect*` / `file://` 额外特权，开启 `OnlyLoadAppFromAsar` 与 `EnableEmbeddedAsarIntegrityValidation`；烧写后读回校验，并断言 `resources/admin/dist/index.html` 存在（缺 admin 构建则打包失败）。
+- **更新元数据**：声明 generic provider（占位地址，P4 换真实通道）后产出 `latest.yml`；`.blockmap` 同批生成。`dist:pack` 带 `--publish never`，打包过程不上传。
+- **turbo**：`dist:pack` 在包级 `turbo.json` 声明 `cache: false`，不进根 build 图；安装器产物不进缓存池。
+- **打包态验证（2026-12-03 实跑）**：`pnpm --filter @walnut/desktop dist:pack` 产出 `WalnutAdmin-0.1.24.exe`（约 126 MB，该版本实测）、`latest.yml`、`.exe.blockmap`；直接运行 `win-unpacked/Walnut Admin.exe`（CDP 连接）验证窗口标题 / loopback URL / `#app` / 登录表单 / `desktop.getVersion() = 0.1.24`，主进程日志确认静态根为 `...\resources\admin\dist`；接本机 PG / Redis + 真后端（3300 / 5199）完成 OPAQUE 登录（含 CAP / MFA），`login/finish` 与 `me/profile` 均 200 / 20000，socket.io 轮询与 WebSocket upgrade 通过；`ELECTRON_RUN_AS_NODE=1` 启动被忽略（壳按正常模式启动），Fuses 生效。
+- **不做 / 后置**：托盘常驻模式不做（维持关闭即退出）；开机自启按「按需」后置；自动更新接线留 P4；签名维持 D5（未签名）。
+- **偏差（需所有者知悉）**：任务口径写的「one-click + 允许改安装目录」在 electron-builder 里互斥（`allowToChangeInstallationDirectory` 只在 assisted 安装器生效）。本批选 assisted（可改目录、默认一路下一步）；若必须 one-click，删该选项即可，代价是不能选目录。
+
 **依赖**：P2；macOS 分期不阻塞本批。
 
 ### 3.5 P4 CI 与发版批
@@ -245,22 +257,24 @@ electron 的 postinstall 会下载 Electron 二进制，pnpm 默认拒绝执行�
 
 ### 4.1 风险
 
-| #   | 风险                                     | 影响                                                                                    | 应对                                                                                                                                                         |
-| --- | ---------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | 未签名分发的信任门槛                     | SmartScreen 首启警告、Smart App Control 直接阻断；可信渠道之外不可控                    | 第一版不签名（D5），随包交付放行指引；真实对外分发需求出现时先评估本地离线签名路径，云签名非默认                                                             |
-| 2   | Electron 内置 Node 与仓库 Node 24 的漂移 | 主进程的 Node 版本跟 Electron 发行版走，新语法 / API 可能不可用                         | 主进程代码不能用「本地 Node 24 能跑」当判据；CI 冒烟以 Electron 运行时验证                                                                                   |
-| 3   | electron-vite × Rolldown 无大规模先例    | 三段构建或 CJS 产物组合在实跑中出问题                                                   | P0 必验（三段构建 + dev 编排）；不过关则换构建器，不带问题进 P1                                                                                              |
-| 4   | 壳↔站点 API 契约漂移                     | 远程壳与站点解耦发版后，老壳访问新站点可能调不通                                        | preload 暴露面版本化 + 站点探测 + 降级提示（P2）                                                                                                             |
-| 5   | Chromium 攻击面                          | 老 Chromium 留在用户机器上，漏洞窗口由壳更新节奏决定                                    | 壳更新通道必建（安全补丁季度级）；安全清单与 Fuses 落地                                                                                                      |
-| 6   | turbo 缓存池体积                         | build 的 dist 每包数十 MB；安装器若误入缓存会挤占缓存池                                 | 安装器 `cache: false`；缓存命中异常时按 `lint:turbo-cache` 与盘上产物核对                                                                                    |
-| 7   | macOS runner 费率                        | 约为 Linux 的 10 倍，双架构一轮发布即烧掉大半免费额度                                   | macOS job 只在发版跑，不进 PR；macOS 分期开启前不进矩阵                                                                                                      |
-| 8   | Tauri 期权被 shim 违约侵蚀               | 壳 API 散落在业务 / 渲染代码里后，未来换壳即等于重写                                    | shim 单模块红线（D3）靠评审守住；不因 spike 取消而放松                                                                                                       |
-| 9   | loopback 服务生命周期                    | 随机端口被占用 / 服务异常退出会让窗口白屏；残留 WebSocket 可能拖住退出                  | 启动失败回退内置壳页并留日志；`will-quit` 关闭服务并销毁升级连接；关窗即退出天然收尾                                                                         |
-| 10  | loopback 硬化不足（后手）                | 同机恶意进程 / 网页可访问随机端口，借代理当中继（Host 白名单只挡 DNS rebinding 这一类） | 本批只绑 127.0.0.1 + Host 白名单；一次性 token / 自定义协议头校验登记为后续硬化项                                                                            |
-| 11  | 后端 realIp 在桌面端退化为 127.0.0.1     | IP 维度判定（黑名单 / 限流 / 设备风控）会把全体桌面用户当成同一个来源                   | 已知差异并写进 `loopback.ts` 头部注释；规模化前评估「壳侧透传真实公网 IP」或后端改用会话维度限流                                                             |
-| 12  | Set-Cookie 重写依赖后端写法              | 后端若改 cookie 的 Domain 形态或换签名方式，桌面端登录态可能静默丢失                    | 剥 Domain 的规则有单测；真实后端登录链路已于 2026-12-03 跑通（开发/生产两种 cookie 口径都要回归）                                                            |
-| 13  | 后端 UA 白名单不认 Electron              | 登录前的 `/security/sign/initial` 直接 40602，桌面壳整体不可用                          | 壳侧去掉 UA 的 `Electron/<ver>` token（保留 `@walnut/desktop/<ver>` 可辨识）；更干净的长期做法是后端白名单显式接受 Electron —— **需所有者拍板（改 server）** |
-| 14  | socket.io 与 HTTP 不同端口               | 单一 origin 配置下 `/socket` 会打到 API 端口而 404                                      | `DESKTOP_SOCKET_ORIGIN` 独立配置 + 路径前缀；真实链路（轮询 + ws upgrade）已验证                                                                             |
+| #   | 风险                                     | 影响                                                                                       | 应对                                                                                                                                                         |
+| --- | ---------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | 未签名分发的信任门槛                     | SmartScreen 首启警告、Smart App Control 直接阻断；可信渠道之外不可控                       | 第一版不签名（D5），随包交付放行指引；真实对外分发需求出现时先评估本地离线签名路径，云签名非默认                                                             |
+| 2   | Electron 内置 Node 与仓库 Node 24 的漂移 | 主进程的 Node 版本跟 Electron 发行版走，新语法 / API 可能不可用                            | 主进程代码不能用「本地 Node 24 能跑」当判据；CI 冒烟以 Electron 运行时验证                                                                                   |
+| 3   | electron-vite × Rolldown 无大规模先例    | 三段构建或 CJS 产物组合在实跑中出问题                                                      | P0 必验（三段构建 + dev 编排）；不过关则换构建器，不带问题进 P1                                                                                              |
+| 4   | 壳↔站点 API 契约漂移                     | 远程壳与站点解耦发版后，老壳访问新站点可能调不通                                           | preload 暴露面版本化 + 站点探测 + 降级提示（P2）                                                                                                             |
+| 5   | Chromium 攻击面                          | 老 Chromium 留在用户机器上，漏洞窗口由壳更新节奏决定                                       | 壳更新通道必建（安全补丁季度级）；安全清单与 Fuses 落地                                                                                                      |
+| 6   | turbo 缓存池体积                         | build 的 dist 每包数十 MB；安装器若误入缓存会挤占缓存池                                    | 安装器 `cache: false`；缓存命中异常时按 `lint:turbo-cache` 与盘上产物核对                                                                                    |
+| 7   | macOS runner 费率                        | 约为 Linux 的 10 倍，双架构一轮发布即烧掉大半免费额度                                      | macOS job 只在发版跑，不进 PR；macOS 分期开启前不进矩阵                                                                                                      |
+| 8   | Tauri 期权被 shim 违约侵蚀               | 壳 API 散落在业务 / 渲染代码里后，未来换壳即等于重写                                       | shim 单模块红线（D3）靠评审守住；不因 spike 取消而放松                                                                                                       |
+| 9   | loopback 服务生命周期                    | 随机端口被占用 / 服务异常退出会让窗口白屏；残留 WebSocket 可能拖住退出                     | 启动失败回退内置壳页并留日志；`will-quit` 关闭服务并销毁升级连接；关窗即退出天然收尾                                                                         |
+| 10  | loopback 硬化不足（后手）                | 同机恶意进程 / 网页可访问随机端口，借代理当中继（Host 白名单只挡 DNS rebinding 这一类）    | 本批只绑 127.0.0.1 + Host 白名单；一次性 token / 自定义协议头校验登记为后续硬化项                                                                            |
+| 11  | 后端 realIp 在桌面端退化为 127.0.0.1     | IP 维度判定（黑名单 / 限流 / 设备风控）会把全体桌面用户当成同一个来源                      | 已知差异并写进 `loopback.ts` 头部注释；规模化前评估「壳侧透传真实公网 IP」或后端改用会话维度限流                                                             |
+| 12  | Set-Cookie 重写依赖后端写法              | 后端若改 cookie 的 Domain 形态或换签名方式，桌面端登录态可能静默丢失                       | 剥 Domain 的规则有单测；真实后端登录链路已于 2026-12-03 跑通（开发/生产两种 cookie 口径都要回归）                                                            |
+| 13  | 后端 UA 白名单不认 Electron              | 登录前的 `/security/sign/initial` 直接 40602，桌面壳整体不可用                             | 壳侧去掉 UA 的 `Electron/<ver>` token（保留 `@walnut/desktop/<ver>` 可辨识）；更干净的长期做法是后端白名单显式接受 Electron —— **需所有者拍板（改 server）** |
+| 14  | socket.io 与 HTTP 不同端口               | 单一 origin 配置下 `/socket` 会打到 API 端口而 404                                         | `DESKTOP_SOCKET_ORIGIN` 独立配置 + 路径前缀；真实链路（轮询 + ws upgrade）已验证                                                                             |
+| 15  | 打包态资源路径漂移                       | `extraResources` 落点（admin dist / 托盘图标）与主进程解析不一致时，安装后白屏或托盘无图标 | 路径只在 `resolveAdminDistDir` / `tray.ts` 一处分支；afterPack 断言 `resources/admin/dist/index.html`；打包态冒烟读主进程日志核对静态根                      |
+| 16  | 首次 pack 资源下载                       | Electron / NSIS / 7zip 从 GitHub 下载，受限网络下超时或耗时数分钟                          | 只在命令环境配镜像（`ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR`），不写进仓库；P4 在 CI 侧评估缓存 / 镜像，PR 门禁不打包                          |
 
 ### 4.2 回退
 
