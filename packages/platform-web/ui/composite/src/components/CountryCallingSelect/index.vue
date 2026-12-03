@@ -1,6 +1,5 @@
 <script lang="tsx" setup>
-import type { SelectFilter, SelectRenderTag } from 'naive-ui'
-import type { SelectMixedOption } from 'naive-ui/lib/select/src/interface'
+import type { SelectFilter, SelectProps, SelectRenderTag } from 'naive-ui'
 import type { VNodeChild } from 'vue'
 import type {
   ICompExtraCountryCallingSelectCode,
@@ -14,6 +13,8 @@ import { computed, ref, watch } from 'vue'
 import WSelect from '../Select/index.vue'
 import options from './data'
 import './icon.css'
+
+type SelectMixedOption = NonNullable<SelectProps['options']>[number]
 
 defineOptions({
   name: 'WCompExtraCountryCallingSelect',

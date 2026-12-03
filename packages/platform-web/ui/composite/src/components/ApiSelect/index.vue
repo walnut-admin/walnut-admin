@@ -6,7 +6,7 @@ import type {
 } from '@walnut/contract/pagination'
 import type { TypedValueType } from '@walnut/hoc/valueCodec'
 import type { OptionDataItem, Recordable, StringOrNumber } from 'easy-fns-ts'
-import type { SelectMixedOption } from 'naive-ui/lib/select/src/interface'
+import type { SelectProps } from 'naive-ui'
 import type { PropType } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import { useState } from '@walnut/client/hooks/core/useState'
@@ -17,6 +17,8 @@ import { toWalnutListParams } from '@walnut/utils/list-filters'
 import { isFunction } from 'easy-fns-ts'
 import { computed, onMounted, ref } from 'vue'
 import WSelect from '../Select/index'
+
+type SelectMixedOption = NonNullable<SelectProps['options']>[number]
 
 // TODO rework
 defineOptions({

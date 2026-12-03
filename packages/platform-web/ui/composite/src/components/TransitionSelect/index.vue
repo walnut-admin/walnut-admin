@@ -1,8 +1,10 @@
 <script lang="ts" setup>
-import type { SelectMixedOption } from 'naive-ui/es/select/src/interface'
+import type { SelectProps } from 'naive-ui'
 import { transitionNames } from '@walnut/ui-motion/const/transition'
 import { ref } from 'vue'
 import WSelect from '../Select/index.vue'
+
+type SelectMixedOption = NonNullable<SelectProps['options']>[number]
 
 defineOptions({
   name: 'WCompExtraTransitionSelect',
@@ -10,7 +12,7 @@ defineOptions({
 
 const value = defineModel<string | null>('value')
 
-function getChilren(group: string) {
+function getChildren(group: string) {
   return Object.entries(transitionNames)
     .map(([key, value]) => ({
       value,
@@ -24,7 +26,7 @@ const options = ref<SelectMixedOption[]>(
     type: 'group',
     label: group,
     key: `group-${group}`,
-    children: getChilren(group),
+    children: getChildren(group),
   })),
 )
 </script>

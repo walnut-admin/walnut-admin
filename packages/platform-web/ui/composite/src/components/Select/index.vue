@@ -2,10 +2,11 @@
 import type { TypedValueType } from '@walnut/hoc/valueCodec'
 import type { Recordable } from 'easy-fns-ts'
 import type { SelectOption, SelectProps, TooltipProps } from 'naive-ui'
-import type { RenderOption } from 'naive-ui/es/_internal/select-menu/src/interface'
 import { decodeTypedValue, encodeTypedValue } from '@walnut/hoc/valueCodec'
 import { NSelect, NTooltip } from 'naive-ui'
 import { useAttrs } from 'vue'
+
+type RenderOption = NonNullable<SelectProps['renderOption']>
 
 defineOptions({
   name: 'WCompUISelect',

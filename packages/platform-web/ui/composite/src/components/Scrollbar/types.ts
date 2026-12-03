@@ -1,4 +1,4 @@
-import type { ScrollTo } from 'naive-ui/lib/_internal/scrollbar/src/Scrollbar'
+import type { ScrollbarInst } from 'naive-ui'
 
 export interface ICompExtraScrollbarProps {
   xScrollable?: boolean
@@ -11,7 +11,7 @@ export interface ICompExtraScrollbarProps {
 }
 
 export interface ICompExtraScrollbarInst {
-  scrollTo: ScrollTo
+  scrollTo: ScrollbarInst['scrollTo']
   scrollToStart: () => void
   scrollToEnd: () => void
   scrollToIndex: (index: number) => void
