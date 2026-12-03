@@ -28,7 +28,7 @@ B1–B5 在 P0–P5 的四包结构上按 [ADR 0037](/content/adr/0037-component
 - **B5（Vendor 收尾）**：JSONEditor / LocationPicker / OSSUpload 迁 plugin；JSONEditor 的暗色 CSS 随包（plugin `sideEffects` 扩到 `**/*.css`），LocationPicker 的 AK / 中心点 props 化，OSSUpload 的 STS 改 `stsProvider` prop 且入口不再调宿主 API；admin `components/Vendor/` 清空。
 - **终态归属**：base 承接 naive 透传 / 零依赖原语，并持有 i18n / permission / message / accessibility / theme / locale 座位；composite 承接「在 naive / base 之上追加契约」的一层；motion 承接动效件与过渡名常量；plugin 承接三方能力封装。admin 残留 `UI/`（Form / Table / Tree）、`Advanced/`（CRUD / RoleSelect）、`Business/`（Dict / DictLabel 薄壳 + AvatarUpload）、`Extra/`（IconPicker / LocaleSelect）、`App/` 与 `Global/` 宿主壳件。
 - **不做**：Form / Table / CRUD / Tree 仍留 admin（ADR 0034 Decision 4 维持有效）；LocaleSelect / IconPicker / AvatarUpload 留 admin（宿主能力 / 业务薄壳）；headless（form-core / table-core）不启动；Tree 不迁。
-- **既有行为遗留（不是本轮回归）**：CodeMirror 默认 `import.meta.glob` 匹配不到 `public/`，中文词条从未生效（正确通道是 `phrasesLoader` prop）；`comp.location.title` 在语言库无条目、渲染为 key 原文。两者登记在架构待办的「UI 分层遗留」。
+- **既有行为遗留（已收口）**：CodeMirror 默认词条已移入包内（`CodeMirror/langs/zh-CN.ts`，默认加载器不再读宿主 public）；LocationPicker 标题改用宿主已有的 `app.base.location`（带英文 fallback）。两条均从「UI 分层遗留」移入架构待办的「已彻底关闭」，证据见 [architecture-todo](../monorepo/architecture-todo.md)。
 
 ## 0. 结论速览
 
@@ -105,7 +105,7 @@ resolver 解析到的组件、组合到的 admin 组件、宿主构建期虚拟�
 2. import 了**轻三方能力库**（zxcvbn / signature_pad / html-to-image / libphonenumber 类）？→ `ui-plugin`，能力库走 **optional peer**（不进 `dependencies`）。
 3. import 了**重三方**（cropperjs / echarts / codemirror / tinymce / ali-oss / mind-elixir /
    json-editor-vue 一类）？→ `ui-plugin`，能力库走 **optional peer**（ADR 0037 Decision 3 取代
-   ADR 0034 的「重三方留 admin」）；宿主 public 资产（tinymce 脚本 / CodeMirror 语言包）与消费者
+   ADR 0034 的「重三方留 admin」）；宿主 public 资产（如 tinymce 脚本）与消费者
    编译配置（cropperjs 的 `isCustomElement`）留在消费方。**`virtual:*` 等宿主构建期虚拟模块仍留
    admin**。
 4. 命中**组级 README §3.1** 的任一「不再透传」触发面（调用形态 / 值语义 / 跨渲染状态 /
