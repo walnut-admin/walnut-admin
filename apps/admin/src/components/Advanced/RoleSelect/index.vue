@@ -9,13 +9,13 @@ defineOptions({
 })
 
 // 显式声明值语义 props（不再 spread `WithValueProps`）：value 的形态由 valueType /
-// multiple / valueSeparator 决定，本组件只做业务绑定并把它们转发给 ApiSelect。
+// multiple 决定，本组件只做业务绑定并把它们转发给 ApiSelect。分隔符序列化归 Form
+// 层 codec，本组件不再收 separator。
 withDefaults(
   defineProps<{
     value?: any
     multiple?: boolean
     valueType?: TypedValueType
-    valueSeparator?: string
   }>(),
   {
     valueType: 'string',
@@ -24,7 +24,7 @@ withDefaults(
 
 const emit = defineEmits(['update:value'])
 
-function onUpdateValue(val: StringOrNumber) {
+function onUpdateValue(val: StringOrNumber | StringOrNumber[]) {
   emit('update:value', val)
 }
 
@@ -41,7 +41,6 @@ const readFn = roleAPI.read.bind(roleAPI)
     label-field="roleName"
     :multiple="multiple"
     :value-type="valueType"
-    :value-separator="valueSeparator"
     @update:value="onUpdateValue"
   />
 </template>

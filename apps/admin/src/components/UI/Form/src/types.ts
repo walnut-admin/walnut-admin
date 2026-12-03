@@ -383,7 +383,6 @@ export declare namespace WForm {
 
       'Extend:RoleSelect': {
         multiple?: boolean
-        valueSeparator?: string
         valueType?: 'string' | 'number' | 'boolean'
       }
 
