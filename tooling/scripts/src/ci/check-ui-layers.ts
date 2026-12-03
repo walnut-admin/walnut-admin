@@ -31,11 +31,14 @@
  *    dev 两处版本同为 `catalog:`。`undeclared-dependency` 只看「有没有在任何字段声明」，
  *    看不出 optional 声明是否完整；`vue` / `naive-ui` 是本层必选 peer，其余能力库必须按
  *    optional 登记（判定见 `optionalPeerManifestFindings`）。
+ * 9. **naive-ui 私有路径**：`naive-ui/(es|lib)/...` 不在 naive 的 exports 契约里，类型与组件
+ *    只能从根入口取；私有路径会在小版本升级时静默改名。扫描 `apps/admin/src|types/**` 与
+ *    四个 UI 子包的 `src/**`，存量 allowlist 见 `NAIVE_PRIVATE_PATH_ALLOWED`。
  *
  * ## 扫描面
  *
  * `packages/platform-web/ui/<子包>/src/**` 下的 `.ts` / `.tsx` / `.vue`，外加
- * `apps/admin/src/**`（只查深路径）。子包清单由「组目录下一层且带 `package.json` 的目录」
+ * `apps/admin/src/**` 与 `apps/admin/types/**`（只查 UI 包深路径与 naive 私有路径）。
  * 现算 —— 新增子包**自动纳入**，不需要改脚本；但未知子包会报 `unknown-subpackage`，
  * 直到登记进 `NODE_OF_LAYER`，避免 direction / plugin 规则静默不生效。
  * 用 `lsFilesWithUntracked` 而不是裸 `git ls-files`：新建但还没 `git add` 的源文件也要扫，
@@ -72,6 +75,7 @@ export type UiLayerRule =
   | 'i18n-engine'
   | 'template-dollar-t'
   | 'deep-ui-path'
+  | 'naive-private-path'
   | 'layer-direction'
   | 'motion-naive-ui'
   | 'undeclared-dependency'
@@ -85,6 +89,7 @@ const RULE_LABEL: Record<UiLayerRule, string> = {
   'i18n-engine': 'vue-i18n import',
   'template-dollar-t': '模板 $t',
   'deep-ui-path': '@walnut/ui*/src 深路径',
+  'naive-private-path': 'naive-ui 私有路径',
   'layer-direction': '跨层依赖方向',
   'motion-naive-ui': 'motion 层 import naive-ui',
   'undeclared-dependency': 'plugin 层 import 未声明',
@@ -220,11 +225,24 @@ const DEEP_PATH_ROOTS = [
 export function ruleOf(specifier: string): UiLayerRule | null {
   if (specifier.startsWith('@/')) return 'alias-import'
   if (specifier === 'vue-i18n' || specifier.startsWith('vue-i18n/')) return 'i18n-engine'
+  if (specifier.startsWith('naive-ui/es/') || specifier.startsWith('naive-ui/lib/'))
+    return 'naive-private-path'
   for (const root of DEEP_PATH_ROOTS) {
     if (specifier === `${root}/src` || specifier.startsWith(`${root}/src/`)) return 'deep-ui-path'
   }
   return null
 }
+
+/**
+ * `naive-private-path` 的存量 allowlist（仓库相对路径）。
+ *
+ * 本期只收 2 个还在用 `naive-ui/es/_mixins` 的 `useFormItem` 文件；B 批把它们换成
+ * `@walnut/ui/form-item` 座位后**清空**。规则本身保留在门禁里防回流。
+ */
+export const NAIVE_PRIVATE_PATH_ALLOWED: ReadonlySet<string> = new Set([
+  'apps/admin/src/components/Extra/IconPicker/index.vue',
+  'packages/platform-web/ui/composite/src/components/VerifyCode/index.vue',
+])
 
 /**
  * motion 层的 **peer 只有 `vue`**（组级矩阵之外的单包硬约束）：任何 `naive-ui` 说明符
@@ -623,11 +641,13 @@ function scanSpecifiers(
     const specifier = match[2] ?? match[4] ?? match[6]
     if (specifier === undefined) continue
     const rule =
-      ruleOf(specifier) ??
       motionRuleOf(subpackage, specifier) ??
+      ruleOf(specifier) ??
       (subpackage === null ? null : directionRuleOf(subpackage, specifier))
     if (rule !== null) {
       if (!accept(rule)) continue
+      // 存量 allowlist：只在 naive 私有路径规则上放行，且必须按文件精确匹配
+      if (rule === 'naive-private-path' && NAIVE_PRIVATE_PATH_ALLOWED.has(file)) continue
       const { line, snippet } = locate(text, match.index)
       findings.push({ file, line, rule, snippet })
       continue
@@ -724,9 +744,15 @@ function readSource(repoRoot: string, file: string): string {
   }
 }
 
-/** admin 侧只查深路径：admin 合法使用 `@/` 与 `vue-i18n`，不能整套规则套过去 */
+/**
+ * admin 侧扫描面：`src/**` + `types/**`。
+ *
+ * `types/` 里的全局声明（如 `window.d.ts`）也会 import naive 类型；只扫 `src` 会漏掉它们。
+ * admin 合法使用 `@/` 与 `vue-i18n`，所以这里只查 UI 包深路径与 naive 私有路径。
+ */
 export function listAdminScannedFiles(repoRoot: string): string[] {
-  return lsFilesWithUntracked('apps/admin/src/**')
+  return ['apps/admin/src/**', 'apps/admin/types/**']
+    .flatMap((glob) => lsFilesWithUntracked(glob))
     .filter((file) => SCANNED_EXT.some((ext) => file.endsWith(ext)))
     .filter((file) => existsSync(path.join(repoRoot, file)))
     .sort()
@@ -738,7 +764,7 @@ export function scanAdminDeepPaths(
 ): UiLayerFinding[] {
   return files.flatMap((file) =>
     scanSpecifiers(file, readSource(repoRoot, file), {
-      accept: (rule) => rule === 'deep-ui-path',
+      accept: (rule) => rule === 'deep-ui-path' || rule === 'naive-private-path',
     }),
   )
 }
@@ -787,7 +813,7 @@ export function main(): void {
   if (findings.length === 0) {
     line(
       'ok',
-      '四个已知层齐全；子包与 admin 里没有 @/ 别名、vue-i18n import、$t 引用、UI 包深路径、跨层反向依赖、motion 的 naive-ui、plugin 的未声明 import 或 optional peer 登记缺口',
+      '四个已知层齐全；子包与 admin 里没有 @/ 别名、vue-i18n import、$t 引用、UI 包深路径、naive-ui 私有路径、跨层反向依赖、motion 的 naive-ui、plugin 的未声明 import 或 optional peer 登记缺口',
     )
     return
   }
@@ -807,6 +833,9 @@ export function main(): void {
   err('模板 $t 依赖宿主的全局注入（跨包文案走 props、包内共享走 @walnut/ui/i18n 的座位）；')
   err(
     '@walnut/ui*/src/... 绕过 exports 子路径契约；跨层反向依赖会让层级图反向（矩阵见组容器 README §4）。',
+  )
+  err(
+    'naive-ui/(es|lib)/... 是私有路径：类型与组件从 naive-ui 根入口取（见 apps/admin/src/types/naive.ts 的派生写法）。',
   )
   err(
     'motion 层的 peer 只有 vue：源码与 package.json 都不许出现 naive-ui（否则动效件被 naive 的版本 / 主题绑死）。',

@@ -78,6 +78,18 @@ describe('ruleOf —— 说明符到规则的映射', () => {
     ])
       expect(ruleOf(specifier), specifier).toBeNull()
   })
+
+  it('naive-ui 的 es / lib 私有路径都报，根入口与普通子路径不报', () => {
+    for (const specifier of [
+      'naive-ui/es/dropdown/src/interface',
+      'naive-ui/lib/data-table/src/interface',
+      'naive-ui/es/_mixins',
+    ])
+      expect(ruleOf(specifier), specifier).toBe('naive-private-path')
+    expect(ruleOf('naive-ui')).toBeNull()
+    expect(ruleOf('naive-ui/dist/index.css')).toBeNull()
+    expect(ruleOf('naive-ui/esm/index')).toBeNull()
+  })
 })
 
 describe('motionRuleOf —— motion 层 peer 只有 vue', () => {
@@ -143,6 +155,22 @@ describe('scanSource —— 单文件扫描', () => {
       "import ok from '@walnut/ui/components/Switch/index'",
     ].join('\n')
     expect(scanSource('src/c.ts', text).map((finding) => finding.rule)).toEqual(['deep-ui-path'])
+  })
+
+  it('naive-ui 私有路径报文件 + 行号，根入口 import 不报', () => {
+    const file = 'apps/admin/types/window.d.ts'
+    const text = [
+      "import type { DialogApi } from 'naive-ui'",
+      "import type { DialogApiInjection } from 'naive-ui/lib/dialog/src/DialogProvider'",
+    ].join('\n')
+    expect(scanSource(file, text)).toEqual([
+      {
+        file,
+        line: 2,
+        rule: 'naive-private-path',
+        snippet: "import type { DialogApiInjection } from 'naive-ui/lib/dialog/src/DialogProvider'",
+      },
+    ])
   })
 
   it('注释里提到 @/ 与 vue-i18n 不算违规（本文件自己的注释就写着它们）', () => {
@@ -621,7 +649,7 @@ describe('layerCoverageFindings —— 扫描面自身不许静默缩小', () =>
   })
 })
 
-describe('scanAdminDeepPaths —— admin 反向 import UI 包深路径', () => {
+describe('scanAdminDeepPaths —— admin 反向 import UI 包深路径与 naive 私有路径', () => {
   it('admin 里的 @/ 与 vue-i18n 不报，只报 UI 包深路径', () => {
     const root = tempRoot()
     const file = 'apps/admin/src/views/demo/index.ts'
@@ -640,6 +668,27 @@ describe('scanAdminDeepPaths —— admin 反向 import UI 包深路径', () => 
         line: 3,
         rule: 'deep-ui-path',
         snippet: "import Radio from '@walnut/ui-composite/src/components/Radio/index'",
+      },
+    ])
+  })
+
+  it('types 目录里的 naive 私有路径同样报', () => {
+    const root = tempRoot()
+    const file = 'apps/admin/types/window.d.ts'
+    mkdirSync(path.join(root, 'apps/admin/types'), { recursive: true })
+    writeFileSync(
+      path.join(root, file),
+      [
+        "import type { DialogApi } from 'naive-ui'",
+        "import type { DialogApiInjection } from 'naive-ui/lib/dialog/src/DialogProvider'",
+      ].join('\n'),
+    )
+    expect(scanAdminDeepPaths(root, [file])).toEqual([
+      {
+        file,
+        line: 2,
+        rule: 'naive-private-path',
+        snippet: "import type { DialogApiInjection } from 'naive-ui/lib/dialog/src/DialogProvider'",
       },
     ])
   })
