@@ -3,7 +3,9 @@ import Taro from '@tarojs/taro'
 import { createTaroHttpClient } from './http-client'
 
 /**
- * 开发期后端地址：本机 NestJS（`pnpm dev` 起在 3300），与 desktop 的 smoke 口径一致。
+ * 开发期后端地址：本机 NestJS。`pnpm dev` 默认起在 **3000**，这里是 **3300**（与 desktop 的
+ * `test:smoke` 同口径）；本地联调要么用 `APP_PORT=3300 pnpm dev` 起后端，要么改这一行 /
+ * 后续接构建期 env。
  *
  * `project.config.json` 里 `setting.urlCheck: false` **只允许开发期**这么用：
  *   - 微信开发者工具默认要求 https + 后台配置过的合法域名；
