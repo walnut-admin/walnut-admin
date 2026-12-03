@@ -6,6 +6,29 @@ blockExoticSubdeps: true
 # --- 供应链防护（pnpm 12）---
 # 新发布的版本需存放满 1440 分钟（1 天）才允许解析安装。显式写出以免默认值变化时无声失效。
 minimumReleaseAge: 1440
+# 24h 冷却期的**精确版本**豁免（不是整包豁免，策略本身照旧生效）。
+# 2026-12-04 建 apps/miniapp 时 Babel 7.29.17 这一批协调补丁发布约 23h20m（尚差 40 分钟到
+# 24h），而 `minimumReleaseAge` 默认整轮拒绝安装而不是回退到上一版。Babel 是 Taro 构建链的
+# 必需依赖，逐包回退到 7.29.15/16 会把 parser/template/types 拆成互不配套的一堆版本。
+# 只放行这一个补丁批次；等它自然成熟后这些条目即失效，可整段删除。
+minimumReleaseAgeExclude:
+  - '@babel/code-frame@7.29.17'
+  - '@babel/compat-data@7.29.17'
+  - '@babel/core@7.29.17'
+  - '@babel/generator@7.29.17'
+  - '@babel/helper-compilation-targets@7.29.17'
+  - '@babel/helper-globals@7.29.17'
+  - '@babel/helper-module-imports@7.29.17'
+  - '@babel/helper-module-transforms@7.29.17'
+  - '@babel/helper-string-parser@7.29.17'
+  - '@babel/helper-validator-identifier@7.29.17'
+  - '@babel/helper-validator-option@7.29.17'
+  - '@babel/helpers@7.29.17'
+  - '@babel/parser@7.29.17'
+  - '@babel/runtime@7.29.17'
+  - '@babel/template@7.29.17'
+  - '@babel/traverse@7.29.17'
+  - '@babel/types@7.29.17'
 # 拒绝"可信度下降"的版本：某包此前由可信发布者发布，现在只剩 provenance 或无可信证据时不安装。
 trustPolicy: no-downgrade
 # 例外：以下均为 2019-2024 年间发布的历史版本，发布时 provenance 机制尚未普及，
@@ -27,6 +50,16 @@ trustPolicyExclude:
   # 发布（2.79.2 之后的新补丁），pnpm 的 no-downgrade 把它判成可信度下降。**只豁免这一个精确
   # 版本**，策略本身不关；它只在 spectral 装载 ruleset 时参与打包，不进入任何运行时产物。
   - rollup@2.80.0
+  # detect-port 1.6.1（2024-05-08 发布）：@tarojs/webpack5-runner 4.3.3 的传递依赖
+  # （`detect-port: ^1.5.1` 只能落到 1.x 线，1.6.1 是 1.x 末版）。发布时 provenance 机制
+  # 尚未普及，pnpm 的 no-downgrade 判成 possible package takeover。**只豁免这个精确版本**，
+  # 策略本身不关；它只在 Taro 构建期探测端口，不进入小程序产物。
+  - detect-port@1.6.1
+  # rollup 3.30.0：Taro 4.3.3 的依赖链（@tarojs/plugin-framework-vue3 的 peer `rollup: ^3`
+  # 与 runner 的打包链）只能落到 3.x 线。3.30.0 与上面的 2.80.0 同一情况——由原维护者
+  # lukastaegert 在 2026-02-22 发布的 3.x 老线补丁，pnpm 判成可信度下降。只豁免精确版本；
+  # 它只在 Taro 构建期参与打包，不进入小程序产物。
+  - rollup@3.30.0
 # 以下 4 项是 pnpm 设置，必须写在 pnpm-workspace.yaml：
 # pnpm 只从 .npmrc 读取 auth/registry，其余设置不会生效。
 #
@@ -45,6 +78,13 @@ publicHoistPattern:
   # @vueuse/integrations 的可选 peer sortablejs 需要它做类型解析，
   # 否则 useSortable 选项类型退化，admin 的 Table / Tab 类型检查失败。
   - '@types/sortablejs'
+  # @tarojs/webpack5-runner 在 webpack 编译期往页面 entry 注入裸包名 loader
+  # （`@tarojs/taro-loader/lib/page`），再由 Node `require` 加载。它的
+  # `resolveLoader.modules = ['node_modules']` 只按 issuer 目录上卷，而 pnpm
+  # `hoist: false` 下 Taro 的虚拟 entry 不在 app 的目录树里 ⇒ 找不到（2026-12-04 实测：
+  # `Cannot find module '@tarojs/taro-loader'`）。把它（连同它依赖的 helper / shared）
+  # 公开提升到仓库根 node_modules，是这条上游缺陷的最小修法；不放宽全局 hoisting。
+  - '@tarojs/taro-loader'
   # @unocss/eslint-plugin 的产物 import 它但未声明。
   - '@typescript-eslint/types'
   # langium 源码 import 了 4 个未声明的包（仅经 chevrotain / vscode-languageserver 传递）。
@@ -126,6 +166,7 @@ versioning:
     - - '@walnut/admin'
       - '@walnut/desktop'
       - '@walnut/mobile-app'
+      - '@walnut/miniapp'
       - '@walnut/e2e'
       - '@walnut/server'
       - '@walnut/docs'
@@ -278,7 +319,16 @@ allowBuilds:
   # 保留其构建脚本作为低成本保险。
   '@sentry/cli': true
   '@swc/core': false
+  # Taro 的两个 postinstall 都**不放行**（2026-12-04 · miniapp 批次逐条评审）：
+  #   · @tarojs/binding 默认什么都不做，只在 BUILD_TARO_FROM_SOURCE=1 时才 cargo build；
+  #     本仓用 optionalDependencies 分发的预编译 win32-x64 二进制，不需要构建脚本。
+  #   · @tarojs/cli 的 postinstall 会访问 taro.jd.com，并在可达时执行
+  #     `taro global-config add-plugin @jdtaro/plugin-build-report-performance@latest`
+  #     去装京东私有 registry 的上报插件 —— 这是**运行时遥测 / 供应链面**，本仓不批准。
+  '@tarojs/binding': false
+  '@tarojs/cli': false
   core-js: false
+  core-js-pure: false
   # 放行项 ③（2026-12-03 · 桌面壳 P1）：**electron 的 postinstall 就是下载 Electron 二进制**
   # （install.js）。不放行 ⇒ 本地 / CI 都没有 `electron` 可执行文件，`electron --version`
   # 与启动冒烟直接失败。这是一次**有意的供应链批准动作**（逐条评审后登记），
@@ -305,6 +355,8 @@ catalog:
   '@alicloud/sts20150401': 1.2.0
   '@alicloud/tea-util': 1.4.11
   '@antfu/eslint-config': 10.0.0
+  '@babel/core': 7.29.17
+  '@babel/runtime': 7.29.17
   '@cap.js/server': 4.0.5
   # 移动端原生壳（P0/M1；D6：web 内核在 apps/mobile-app，Android 工程落 infra/native/android）。
   # 三条同版本锁 9.x 线；Capacitor CLI engines 要求 Node >= 24，与仓库基线一致。
@@ -383,6 +435,23 @@ catalog:
   '@swc/cli': 0.8.1
   '@swc/core': 1.16.22
   '@tanstack/vue-virtual': 3.13.54
+  # 微信小程序（apps/miniapp；D4：Taro 自带 Webpack5，不与桌面 Vite 8 共链）。
+  # `@tarojs/*` 全家桶**同版本锁死**：它们之间大量 peer 是精确版本（如
+  # @tarojs/plugin-framework-vue3 的 peer 写死 helper/shared/runtime = 4.3.3），
+  # 只升一条会让 Taro 在构建期报 peer 错位。4.3.3 是 4.3.x 当前稳定线。
+  # `@tarojs/taro-loader` 与 `@tarojs/webpack5-runner` 虽然也是 runner 的传递依赖，
+  # 但 Taro 模板把它们列为直接 devDependency（loader 解析按项目根，不按 runner 包）；
+  # `webpack` 的 peer 被 runner 钉在 5.91.0，跟着 templates 走。
+  '@tarojs/cli': 4.3.3
+  '@tarojs/components': 4.3.3
+  '@tarojs/helper': 4.3.3
+  '@tarojs/plugin-framework-vue3': 4.3.3
+  '@tarojs/plugin-platform-weapp': 4.3.3
+  '@tarojs/runtime': 4.3.3
+  '@tarojs/shared': 4.3.3
+  '@tarojs/taro': 4.3.3
+  '@tarojs/taro-loader': 4.3.3
+  '@tarojs/webpack5-runner': 4.3.3
   '@tinymce/tinymce-vue': 6.3.0
   '@types/ali-oss': 6.23.5
   '@types/codemirror': 5.60.18
@@ -415,6 +484,9 @@ catalog:
   '@vitejs/plugin-vue': 6.0.11
   '@vitejs/plugin-vue-jsx': 5.1.6
   '@vitest/coverage-v8': 5.1.2
+  # 与 catalog 的 vue 同一条 3.5.x 线：SFC 编译器必须与运行时同版本，错一个小版本就可能
+  # 在编译期报 `__vccOpts` / 模板 AST 不匹配。
+  '@vue/compiler-sfc': 3.5.46
   '@vue/test-utils': 2.6.0
   '@vueuse/core': 15.1.0
   '@vueuse/integrations': 15.1.0
@@ -422,6 +494,9 @@ catalog:
   ali-oss: 6.23.0
   animate.css: 4.1.1
   axios: 1.21.1
+  # Taro Webpack5 链的 Babel 预设（4.3.3 与 @tarojs/* 同版本；它自带 @babel/core 的 peer ^7，
+  # 所以 core / runtime 明显锁在 7.x 而不是 8.x）。
+  babel-preset-taro: 4.3.3
   bcryptjs: 3.0.3
   bull: 4.16.5
   cache-manager: 7.2.8
@@ -436,6 +511,10 @@ catalog:
   cors: 2.8.6
   cropperjs: 2.3.1
   cross-env: 10.1.0
+  # Taro 模板把 css-loader / style-loader 列为直接 devDependency：mini 端 SFC 的
+  # `<style>` 块由 webpack 的 css/style loader 链处理，加载器按**项目根**解析。
+  # 7.x / 3.x 是 @tarojs/webpack5-runner 4.3.3 自己依赖的同一条线。
+  css-loader: 7.1.5
   dayjs: 1.11.20
   detectincognitojs: 1.9.0
   driver.js: 1.14.0
@@ -494,6 +573,9 @@ catalog:
   mathjs: 15.3.0
   mermaid: 11.8.0
   mind-elixir: 6.0.3
+  # 微信开发者工具自动化（apps/miniapp 的 test:weapp；0.13.0 是官方 npm 包当前稳定版）。
+  # 只在小程序 e2e 脚本里用，开发者工具缺失时优雅跳过，不进任何产物。
+  miniprogram-automator: 0.13.0
   murlock: 4.4.0
   naive-ui: 2.45.3
   nanoid: 6.0.2
@@ -520,6 +602,8 @@ catalog:
   passport-oauth2: 1.8.0
   pg: 8.23.1
   pinia: 4.1.0
+  # Taro runner 的 postcss 链（pxtransform / cssModules）与 SFC style 编译共用这一条 8.x 线。
+  postcss: 8.5.34
   qrcode: 1.5.4
   qs: 6.17.1
   redis: 5.11.0
@@ -533,6 +617,8 @@ catalog:
   socket.io: 4.8.4
   socket.io-client: 4.8.4
   sortablejs: 1.15.7
+  # Taro 模板把 style-loader 列为直接 devDependency，与 @tarojs/webpack5-runner 的 3.x 线一致。
+  style-loader: 3.3.4
   superjson: 2.2.7
   supertest: 7.2.2
   syncpack: 15.3.2
@@ -540,6 +626,9 @@ catalog:
   taze: 19.11.0
   tinyglobby: 0.2.16
   tinymce: 8.11.0
+  # Taro 模板的 `@/*` 别名解析（config/index.ts 里 webpackChain 挂这个插件）；
+  # 与 tsconfig 的 paths 同源，避免再抄一份 alias 表。
+  tsconfig-paths-webpack-plugin: 4.2.0
   # 共享包（platform-any/{utils-core,contract}）的 lib 打包器，替代 Vite lib 模式 + vite-plugin-dts。
   # 0.x 版本，**精确锁**：0.23 是 breaking 版本，升级要单独成批并跑完全套验收（执行计划 §8.1）。
   tsdown: 0.23.7
@@ -587,10 +676,15 @@ catalog:
   vue: 3.5.46
   vue-codemirror: 6.1.1
   vue-i18n: 11.4.24
+  # Taro 的 Vue3 编译器（@tarojs/plugin-framework-vue3 的 peer 是 ^17.0.0）。
+  vue-loader: 17.4.2
   vue-router: 5.5.3
   vue-tsc: 3.3.14
   vue3-google-signin: 3.0.1
   web-vitals: 6.2.3
+  # @tarojs/webpack5-runner 4.3.3 的 peer **精确**钉 5.91.0（Taro 官方模板同值）。
+  # 这里跟模板走、不追最新 5.x：runner 的 loader 链按这个版本做过对拍。
+  webpack: 5.91.0
   winston: 3.19.0
   winston-daily-rotate-file: 5.0.0
   yaml: 2.9.0
