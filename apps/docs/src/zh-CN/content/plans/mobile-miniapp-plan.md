@@ -3,7 +3,7 @@
 > **定位**：把 [mobile-app / miniapp 选型调研](../industry-research/mobile-miniapp-selection-research.md) 的结论落成**批次骨架**：每批做什么、按什么顺序、验收门禁是什么。「为什么」在调研篇，本篇只写「做什么、怎么验」；逐步操作手册不在本篇。
 > **读者**：执行各阶段的 agent 与评审的仓库所有者。选型已于 2026-12-03 定案，P0 验证批通过后进入 P1。
 > **权威边界**：批次拆解、验收口径与已拍板决策以本篇为真源；选型论证与对比数据以调研篇为真源；现状判断以[架构地图](../monorepo/architecture.md)为准。与代码冲突时以代码为准并回改本篇。
-> **状态**：**进行中**（2026-12-03 立项；同日选型定案并重排 P0；第二轮拍板完成 platform 轴、i18n 形态、key 域与语言切换四项；**2026-12-04 M1**：mobile-app 骨架 + Capacitor Android 工程 + 本机 Android 栈落地，P0 实验三的 Android 壳段以模拟器覆盖；**2026-12-04 M2**：miniapp 骨架（Taro 4.3.3 + Webpack5 + Vue 3）落地，P0 实验一的编译 / 产物 / 体积三项实测通过，真实请求与 automator 运行期验收留待开发者工具就绪）。批次表随推进更新勾选；P0 验证批未过之前不进入 P1。
+> **状态**：**进行中**（2026-12-03 立项；同日选型定案并重排 P0；第二轮拍板完成 platform 轴、i18n 形态、key 域与语言切换四项；**2026-12-04 M1**：mobile-app 骨架 + Capacitor Android 工程 + 本机 Android 栈落地，P0 实验三的 Android 壳段以模拟器覆盖；**2026-12-04 M2**：miniapp 骨架（Taro 4.3.3 + Webpack5 + Vue 3）落地，P0 实验一的编译 / 产物 / 体积三项实测通过，真实请求与 automator 运行期验收留待开发者工具就绪；**2026-12-04 M3**：release 接 Android debug APK 资产（tag → `WalnutMobile-<version>-debug.apk`），PR CI 仍不含 gradle）。批次表随推进更新勾选；P0 验证批未过之前不进入 P1。
 > **口径**：2026-12-03 口径；数量写判据不抄死数——包数以 `pnpm-workspace.yaml` 的 `packages` 字段为准，门禁段以 `tooling/scripts/src/ci/prepush.ts` 的表为准。**尚未存在的路径与包名在正文里不加反引号**（`lint:docs-refs` 会把反引号里的路径当真实引用）。
 
 ## 0. 已拍板决策
@@ -135,7 +135,7 @@ infra/
 | P2  | 共享层适配批                    | P1                | 可直接实施 | 未开工                                                                                                  |
 | P3  | miniapp 最小闭环                | P2                | 可直接实施 | 未开工                                                                                                  |
 | P4  | mobile-app Capacitor 壳最小闭环 | P2；可与 P3 并行  | 可直接实施 | 未开工                                                                                                  |
-| P5  | CI 与发版                       | P3 / P4           | 可直接实施 | 未开工                                                                                                  |
+| P5  | CI 与发版                       | P3 / P4           | 可直接实施 | 进行中（Android debug APK 资产已接 release tag；miniapp / iOS / PR 冒烟未接）                           |
 
 ### 3.1 P0 验证批：共享层接入 + 真机分发链
 
@@ -283,7 +283,7 @@ infra/
 动作：
 
 - CI 用 Node 24（Capacitor 9 CLI engines 要求 Node >= 24；仓库本身要求 Node >= 24.15.0）。
-- 冒烟构建：web build + taro build:weapp + capacitor android assembleDebug + iOS 安装包（P0 实验三口径）一条流水线跑通；真机签名与发布仍留 Fastlane Match 文档与占位步骤。
+- 冒烟构建：web build + taro build:weapp + capacitor android assembleDebug + iOS 安装包（P0 实验三口径）一条流水线跑通；真机签名与发布仍留 Fastlane Match 文档与占位步骤。**M3 边界**：Android `assembleDebug` 只在 release tag 跑，不进 PR CI；PR 里的 mobile-app 仍只走 turbo 的 lint / types:check / test / build（`vite build`）。
 - turbo 任务与缓存：两个 app 的 build 任务声明 outputs；新增配置文件进 globalDependencies（否则改配置不失效缓存）。
 - 新门禁（如有）走三表 + `gate-wiring.test.ts` / `ci-workflow.test.ts`；prepush 表是唯一真源，不在本篇抄段清单。
 - `apps/e2e` 不变量：`SIGN_USER_AGENT` 只一份、XFF 只加在 `/api/`、Redis 只按 deviceId 精确删不 FLUSH、一台机器同一时间一个全量 run；新端不接进 e2e 全量矩阵，直到有独立 profile 与数据隔离设计。
@@ -293,7 +293,18 @@ infra/
 
 - CI 冒烟绿；android assembleDebug 产物可安装；iOS CI 出包可执行（人工按文档走一遍）。
 - `pnpm prepush` 绿；`apps/e2e` 既有套件不受影响。
-- 版本号与 fixed 组锁步；release 编排零改动或仅登记新包。
+- 版本号与 fixed 组锁步；release 编排按需扩 job（M3 已增 Android debug APK，不改既有镜像 / 部署链路）。
+
+**2026-12-04 M3 落地记录（Android debug APK 资产已接）**：
+
+- [x] `.github/workflows/release.yml` 新增 `android` job（与 desktop 并列、都 `needs: release`）：tag `v*.*.*` → ubuntu-latest + temurin JDK 21 → `turbo run build --filter=@walnut/mobile-app` → `cap sync android` → 版本对齐 → `./gradlew assembleDebug` → `WalnutMobile-<version>-debug.apk` 挂 Release（`gh release upload --clobber`）。
+- [x] 签名口径 = **debug APK**：debug keystore 由 Gradle 在 runner 上自动生成并自签，仓库 / CI 不持有签名密钥；iOS / Mac 不做，miniapp 不挂资产（发布走用户手动上传微信后台）。
+- [x] 版本对齐：`versionName` = `apps/mobile-app/package.json` 版本（workflow 先断言 tag = `v<version>`），`versionCode` = `major*1_000_000 + minor*1_000 + patch`；实现与单测在 `apps/mobile-app/build/android-version.ts`，由 `android:version` 脚本在打包前改写 build.gradle（不用 sed：派生规则 + 恰好命中一处的守卫）。
+- [x] PR 门禁边界：`ci.yml` 零改动；mobile-app 的 turbo `build` 仍是 `vite build`（dry-run 任务表无 gradle），gradle 只在 release tag 跑。
+- [x] 本机全链实测（2026-12-04）：APK **4,578,324 B（4.4 MB）**，`aapt dump badging` 读到 `versionName='0.1.24'` / `versionCode='1024'`，内嵌 `assets/public`（dist）与无 `server.url` 的 `capacitor.config.json`；mobile-app 构建不需要解密 env。
+- [ ] 真实 tag 才能验证：ubuntu-latest 上 Android SDK 37 / build-tools 37 的预装或 AGP 自动安装、`gh release upload` 对同一 tag 的 `--clobber`、Gradle 缓存冷热行为。
+
+> 现状边界：release APK 的 web 包走普通 `vite build`，壳内 API base 仍是构建期 `VITE_API_BASE_URL`（默认 `/api`，WebView 没有 Vite proxy）；正式可用的 HTTPS API 地址随 P4 的域名 / CORS 决策落地。M3 只接通「tag → 可安装 APK」的资产链，不改变 P4 的验收口径。
 
 **依赖**：P3 / P4。
 

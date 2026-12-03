@@ -107,6 +107,8 @@ pnpm --filter @walnut/mobile-app android:assemble
 adb install -r infra/native/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
+这是**本机联调**口径；release 资产用普通 `vite build` + `android:version`（见下面的发版一节）。
+
 `build:android` 会设 `MOBILE_APP_ALLOW_MIXED_CONTENT=true` 与 `MOBILE_APP_ANDROID_SCHEME=http`
 （本机后端是 http；实测仅开 mixed-content 仍被 WebView 拦，页面 scheme 一并降到 http 才通），
 并且只让 **debug** 变体允许明文 HTTP
@@ -122,6 +124,38 @@ cd apps/server && \
 SOCKET_SERVER_PORT=5199 \
 APP_CORS_ALLOW_ORIGINS="http://127.0.0.1:3100,http://localhost:3100,http://127.0.0.1:5173,http://localhost:5173,http://localhost,https://localhost" \
 pnpm dev
+```
+
+### 发版：tag 自动挂 debug APK（M3）
+
+推送 `v*.*.*` tag 后，`.github/workflows/release.yml` 的 `android` job 与桌面 job 并列
+（都只 `needs: release`，互不阻塞）：ubuntu-latest + temurin JDK 21 →
+`turbo run build --filter=@walnut/mobile-app` → `cap sync android` → 版本对齐 →
+`./gradlew assembleDebug` → 以 `WalnutMobile-<version>-debug.apk` 挂到该 tag 的 GitHub Release
+（`gh release upload --clobber`，同一 tag 重跑覆盖旧资产）。
+
+- **签名口径**：debug APK。debug keystore 由 Gradle 在 runner 的 `~/.android` 自动生成并自签，
+  仓库 / CI 不持有任何签名密钥；产物用于侧载与内测，**不能上应用商店**。正式签名另立批次。
+- **versionName / versionCode 对齐**：`versionName` = `apps/mobile-app/package.json` 的版本
+  （fixed 组与全仓锁步；workflow 会先断言 tag = `v<version>`）；`versionCode` =
+  `major*1_000_000 + minor*1_000 + patch`（0.1.24 → 1024）。Gradle 里的值由
+  `pnpm --filter @walnut/mobile-app android:version` 在打包前改写，实现与单测在
+  `build/android-version.ts`；**不要手改 `app/build.gradle` 的这两行**（脚本会覆盖）。
+- **发布构建不带本机联调变量**：走普通 `vite build`（https scheme、无 `allowMixedContent`），
+  不是 `build:android`（那条脚本只配 http 后端联调）。
+- 需要解密 env 的只有 admin / server；mobile-app 只读仓内 `.env` / `.env.android`，
+  所以 android job 没有 `decrypt-env` 步骤。
+- 现状边界：壳内 API base 仍取构建期 `VITE_API_BASE_URL`（默认 `/api`，WebView 里没有 Vite
+  proxy），正式可用的 HTTPS API 地址随 P4 的域名 / CORS 决策落地；本批只接通
+  「tag → 可安装 APK」这条资产链。
+
+本机复现 release 的打包顺序（不改提交，`build.gradle` 会被脚本改写）：
+
+```bash
+pnpm exec turbo run build --filter=@walnut/mobile-app
+pnpm --filter @walnut/mobile-app exec cap sync android
+pnpm --filter @walnut/mobile-app android:version
+pnpm --filter @walnut/mobile-app android:assemble
 ```
 
 ### Maestro
@@ -153,5 +187,5 @@ Capacitor 的 WebView 内容不在原生 accessibility 树里，flow 用
 
 - 业务页面、路由、登录态、i18n 接入（P2 起）。
 - 相机 / Preferences 等原生能力（P4）。
-- iOS 工程与 CI（P4 / P5）；本批不发版、不接 CI。
+- iOS 工程与 CI（P4 / P5）；Android **debug** APK 已随 release tag 挂资产（M3），但 gradle 不进 PR CI。
 - `server.url` / API 地址的发布形态（P4 定 HTTPS 域名与 CORS 白名单）。
