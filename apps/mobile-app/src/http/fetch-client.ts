@@ -46,6 +46,8 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Bas
     }
 
     const response = await fetchImpl(joinApiUrl(baseURL, url), init)
+    // 非 JSON 响应（网关 HTML 错误页 / 204 / 空 body）解析失败时 payload 为 undefined，
+    // 错误按 HTTP status 报；业务信封只在能解析出 `{ code, msg, data }` 时生效。
     const payload = (await response.json().catch(() => undefined)) as ResponseBase<T> | undefined
 
     if (!response.ok || payload?.code !== WalnutAdminConstAppResponseCode.SUCCESS) {

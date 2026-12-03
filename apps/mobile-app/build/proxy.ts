@@ -21,6 +21,7 @@ export function parseDevProxy(raw: string | undefined): DevProxyRule[] {
     return []
   }
 
+  // VITE_PROXY 是开发者手填的 JSON；格式错误直接抛，让 dev server 启动失败而不是静默不走代理。
   const tuples = JSON.parse(raw) as DevProxyTuple[]
 
   return tuples
