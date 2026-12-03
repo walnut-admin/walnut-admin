@@ -3,7 +3,7 @@
 > **定位**：把 [mobile-app / miniapp 选型调研](../industry-research/mobile-miniapp-selection-research.md) 的结论落成**批次骨架**：每批做什么、按什么顺序、验收门禁是什么。「为什么」在调研篇，本篇只写「做什么、怎么验」；逐步操作手册不在本篇。
 > **读者**：执行各阶段的 agent 与评审的仓库所有者。选型已于 2026-12-03 定案，P0 验证批通过后进入 P1。
 > **权威边界**：批次拆解、验收口径与已拍板决策以本篇为真源；选型论证与对比数据以调研篇为真源；现状判断以[架构地图](../monorepo/architecture.md)为准。与代码冲突时以代码为准并回改本篇。
-> **状态**：**进行中**（2026-12-03 立项；同日选型定案并重排 P0；第二轮拍板完成 platform 轴、i18n 形态、key 域与语言切换四项；**2026-12-04 M1**：mobile-app 骨架 + Capacitor Android 工程 + 本机 Android 栈落地，P0 实验三的 Android 壳段以模拟器覆盖；miniapp 与 P0 实验一尚未开工）。批次表随推进更新勾选；P0 验证批未过之前不进入 P1。
+> **状态**：**进行中**（2026-12-03 立项；同日选型定案并重排 P0；第二轮拍板完成 platform 轴、i18n 形态、key 域与语言切换四项；**2026-12-04 M1**：mobile-app 骨架 + Capacitor Android 工程 + 本机 Android 栈落地，P0 实验三的 Android 壳段以模拟器覆盖；**2026-12-04 M2**：miniapp 骨架（Taro 4.3.3 + Webpack5 + Vue 3）落地，P0 实验一的编译 / 产物 / 体积三项实测通过，真实请求与 automator 运行期验收留待开发者工具就绪）。批次表随推进更新勾选；P0 验证批未过之前不进入 P1。
 > **口径**：2026-12-03 口径；数量写判据不抄死数——包数以 `pnpm-workspace.yaml` 的 `packages` 字段为准，门禁段以 `tooling/scripts/src/ci/prepush.ts` 的表为准。**尚未存在的路径与包名在正文里不加反引号**（`lint:docs-refs` 会把反引号里的路径当真实引用）。
 
 ## 0. 已拍板决策
@@ -106,7 +106,7 @@ infra/
 | 草案项           | 现状（2026-12-03）                                                                                                                                                                                                                                                                                                                                          | 结论                                                                                                                                                                                                                       |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | apps/mobile-web  | **已建（2026-12-04 M1）**：apps/mobile-app（`@walnut/mobile-app`），Vue 3 + Vite 8 + Capacitor 9；web 内核独立 Vite 配置，首页经 fetch adapter 调通真实后端。Capacitor 只消费 webDir 产物、与 Vue / Vite 版本零耦合                                                                                                                                         | P1 的 mobile-app 段已落地；仓库口径 mobile-app。不复用 admin 的业务耦合面                                                                                                                                                  |
-| apps/miniapp     | 不存在；Taro 4.x 对 Vue 3 一等支持，但 `@tarojs/plugin-framework-vue3` 的 peer 锁 Vite ^4 / Webpack ^5                                                                                                                                                                                                                                                      | P1 新建 app；生产走 Taro 自带 Webpack5（D4）                                                                                                                                                                               |
+| apps/miniapp     | **已建（2026-12-04 M2）**：apps/miniapp（`@walnut/miniapp`），Taro 4.3.3 + 自带 Webpack5 + Vue 3，只有一个首页；共享层经 `mini.compile.include` + webpack alias 消费 platform-any 源码，产物无 `process` / `Buffer`。`@tarojs/plugin-framework-vue3` 的 peer 锁 Vite ^4 / Webpack ^5                                                                        | P1 的 miniapp 段已落地；生产走 Taro 自带 Webpack5（D4）；运行时真实请求与 automator 用例待开发者工具就绪后跑                                                                                                               |
 | packages/api     | 无独立 api 包。HTTP 机制在 `@walnut/http`（axios 实例与缓存 / 取消 / 限流等 adapters，platform-web），生成类型在 `@walnut/api-types`，`@walnut/client` 的 `api/base` 已有 `BaseAPIHttpClient` 的 getter 注入面（但包本身是 platform-web、依赖 DOM / Vue）。**mobile-app 已用 fetch 实现该结构接口**（apps/mobile-app/src/http/fetch-client.ts），未引 axios | 对应既有三包 + **传输 adapter 缝隙已打样**（mobile-app 段）。小程序端不整体 import `@walnut/client` / `@walnut/http`，只消费经纯度审计的子路径与生成类型；是否把 BaseAPI 上收 platform-any 按触发制评估                    |
 | packages/domain  | 不存在；业务逻辑现分在 admin 的 store / views 与 server 的领域 libs                                                                                                                                                                                                                                                                                         | 触发制：至少两端消费同一段非 UI 逻辑（2+ 真实消费者）才建；先留在各 app                                                                                                                                                    |
 | packages/schemas | 无跨端运行时 schema 包。后端 DTO 仍走 class-validator（ADR 0016 维持）；zod 4 只用于构建期 env 校验（配置在 `tooling/vite-config/src/env/`）；admin 表单没有 zod 校验层                                                                                                                                                                                     | **已拍板建包**（D8）：包名定为 schemas（本仓 @walnut 作用域、platform-any 纯 TS）；ADR 0016 是**后端**校验策略（class-validator 维持），前端不受其阻断；其触发条件第 1 / 4 条由本专项满足。首个消费面 = 新端表单校验（P2） |
@@ -128,14 +128,14 @@ infra/
 
 ### 3.0 批次总览
 
-| 批  | 内容                            | 前置              | 标记       | 状态                                                         |
-| --- | ------------------------------- | ----------------- | ---------- | ------------------------------------------------------------ |
-| P0  | 验证批：共享层接入 + 真机分发链 | —（所有者已拍板） | 可直接实施 | 进行中（实验三 Android 壳段已验；实验一 / preloadRule 未做） |
-| P1  | workspace 准备批                | P0 验证批通过     | 可直接实施 | 进行中（mobile-app 已建；miniapp 未建）                      |
-| P2  | 共享层适配批                    | P1                | 可直接实施 | 未开工                                                       |
-| P3  | miniapp 最小闭环                | P2                | 可直接实施 | 未开工                                                       |
-| P4  | mobile-app Capacitor 壳最小闭环 | P2；可与 P3 并行  | 可直接实施 | 未开工                                                       |
-| P5  | CI 与发版                       | P3 / P4           | 可直接实施 | 未开工                                                       |
+| 批  | 内容                            | 前置              | 标记       | 状态                                                                                                    |
+| --- | ------------------------------- | ----------------- | ---------- | ------------------------------------------------------------------------------------------------------- |
+| P0  | 验证批：共享层接入 + 真机分发链 | —（所有者已拍板） | 可直接实施 | 进行中（实验三 Android 壳段已验；实验一编译 / 产物 / 体积已验，真实请求待 automator；preloadRule 未做） |
+| P1  | workspace 准备批                | P0 验证批通过     | 可直接实施 | 进行中（mobile-app / miniapp 骨架均已建；platform-mini 轴已落）                                         |
+| P2  | 共享层适配批                    | P1                | 可直接实施 | 未开工                                                                                                  |
+| P3  | miniapp 最小闭环                | P2                | 可直接实施 | 未开工                                                                                                  |
+| P4  | mobile-app Capacitor 壳最小闭环 | P2；可与 P3 并行  | 可直接实施 | 未开工                                                                                                  |
+| P5  | CI 与发版                       | P3 / P4           | 可直接实施 | 未开工                                                                                                  |
 
 ### 3.1 P0 验证批：共享层接入 + 真机分发链
 
@@ -151,6 +151,17 @@ infra/
 4. 体积：主包 ≤ 2MB；产物分析确认共享层没有把大依赖拖进主包。
 
 验收：上述四条逐条通过并留档（编译配置、接口记录、产物分析）。**不过关则两端共享逻辑层架构重设计**，不进入 P1。
+
+**2026-12-04 M2 实测（编译态）**：
+
+- **接入方式**：`mini.compile.include` 用函数匹配 `packages/platform-any/{contract,utils-core}/src` 的**真实路径**（pnpm 符号链接经 webpack `resolve.symlinks` 还原后的路径）。Taro 的 mini resolver 只配 `mainFields`、不认 `exports` 的 `source` 条件，所以在 `webpackChain` 里同时把两个包 alias 到同一份 `src` **目录**（解析层）；`compile.include` 决定 Babel 是否编译它们。两层缺一不可 —— 只 alias 不 include 会把 TS 语法原样留在产物里。
+- **源码而非预编译产物**：`pnpm --filter @walnut/miniapp build:weapp`（Webpack5）通过；把 `packages/platform-any/{contract,utils-core}/dist` 临时移走后重编仍通过 ⇒ 编译的是共享包源码，不是 tsdown 产物。
+- **产物证据**：`dist/pages/index/index.js` 含 contract 的 `Locale` 常量（`zh_CN` / `en_US`）与 utils `stripApiPrefix` 的输出字符串；`process.env` / `Buffer.*` / `fs` 等 Node 内建零命中（唯一的 `process` 是 Vue runtime 的方法名，不是 Node 全局）。
+- **体积**：主包 **267.1 KB（0.26 MB）**，上限 2MB；`apps/miniapp/scripts/check-main-package-size.ts` 已接进 `build` 后置（分包按 `app.json` 的 `subPackages` 排除）。
+- **HTTP 注入**：`src/http/taro-client.ts` 用 `Taro.request` 实现与 `BaseAPIHttpClient` **同形**的结构接口（不 import 任何 platform-web 包，避免碰 boundaries），URL 映射 / 统一信封解包的单测已通过；首页的真实请求代码已就位，**运行期验收随 automator**。
+- **automator 挂点**：`test/weapp.e2e.spec.ts` + `test:weapp`；`cliPath` 可被 `MINIAPP_DEVTOOLS_CLI` 覆盖，`projectPath` 指向 `dist`（Taro 在产物里生成 `miniprogramRoot: './'` 的 project.config.json）。开发者工具缺失时整组优雅 skip 并打印「安全设置 → CLI / HTTP」指引（本机当前未装工具，skip 输出已实测）。
+
+> 当前状态：第 1 / 2 / 4 条已满足并有上述实测；第 3 条只差「开发者工具 + 本机后端」下的运行期调用记录（automator 用例已就位，待工具安装后执行）。
 
 **实验三：设备与分发链（模拟器先行，真机项留外部验证）**
 
@@ -174,24 +185,28 @@ infra/
 
 动作：
 
-1. [x] mobile-app 骨架已建（2026-12-04 M1：Vue 3 + Vite 8 + 独立配置，零业务内容）；miniapp 骨架未建（Taro 自带 Webpack5）。
-2. [x] mobile-app 段已完成：包名 @walnut/mobile-app、commitlint scope `mobile-app`、文档三处（架构页 / turbo 包表 / package-scripts）已登记；miniapp 段未做。
-3. [x] mobile-app 已加进 `pnpm-workspace.yaml` 的 fixed 组（组成员数 == 有 version 的包数由 `versioning-config.test.ts` 机械拦）；miniapp 未加。
-4. [ ] **mobile-app 段已完成**：已声明 `kind-app` + `platform-web`，`lint:turbo-cache` 绿。**miniapp 段未做**：`platform-mini`、`check-turbo-cache.ts` 三轴白名单与根 `turbo.json` boundaries 规则随 miniapp 批次。桌面壳走路线 A（platform-web）、不加 platform-desktop，与桌面篇 D6 互认。
-5. [x] mobile-app 已 extends `@walnut/tsconfig/vue.json`；miniapp 的 `ts.json` 未落地（Taro 模板要求专属 compilerOptions 时做局部覆盖，不新增预设）。
-6. [x] `@capacitor/{core,cli,android}` 9.0.0 已进 catalog（三包同版，`catalogMode: strict` 下包内写 `catalog:`）；`@tarojs/*` 未加。
-7. [x] mobile-app 独立 Vite 配置、不 import `@walnut/vite-config`、不共享桌面 Vite 插件表；miniapp 未涉及。
+1. [x] 两个骨架均已建（2026-12-04：M1 mobile-app = Vue 3 + Vite 8 + 独立配置；M2 miniapp = Taro 4.3.3 + 自带 Webpack5，零业务内容）。
+2. [x] 包名与 commitlint scope 已登记：`@walnut/mobile-app` / `mobile-app`、`@walnut/miniapp` / `miniapp`。**文档三处（架构页 / turbo 包表 / package-scripts）的 miniapp 行尚未补**——本批按主对话约束只改本篇，随文档批次补齐。
+3. [x] 两个 app 都已加进 `pnpm-workspace.yaml` 的 fixed 组（组成员数 == 有 version 的包数由 `versioning-config.test.ts` 机械拦；2026-12-04 重跑绿）。
+4. [x] **platform-mini 轴已落地（D12，2026-12-04 M2）**：根 `turbo.json` 的 `boundaries.tags` 增加 `platform-mini`（allow = platform-mini / platform-any）；`check-turbo-cache.ts` 的三轴取值白名单增加 `platform-mini`（错误文案同步），并补了两条钉死用例（合法值通过、`platform-minii` 近似拼写仍判红）；`apps/miniapp/turbo.json` 声明 `kind-app` + `platform-mini`。`pnpm walnut lint:turbo-cache` / `pnpm walnut boundaries` 绿。桌面壳走路线 A（platform-web）、不加 platform-desktop，与桌面篇 D6 互认。
+5. [x] miniapp 的 tsconfig 从 `@walnut/tsconfig/ts.json` 起步（**无 DOM**），把 config / scripts / test 拆到 `tsconfig.node.json`（只在那里给 Node 类型），`src/**` 保持 `types: []` 以挡住 `process` / `Buffer` 的类型面；Taro / Vue SFC 类型检查下没有触发预设覆写，`erasableSyntaxOnly` 命中的构造函数参数属性已改成显式字段。
+6. [x] `@tarojs/*` 4.3.3 全家族已进 catalog（含 `babel-preset-taro` / `taro-loader` / `webpack5-runner`；`webpack` 跟 runner 的 peer 精确值 5.91.0）；`miniprogram-automator` 0.13.0 进 devDeps。
+7. [x] miniapp 拥有自己的 Taro Webpack5 配置（`config/index.ts`），不 import `@walnut/vite-config`、不共享桌面 Vite 插件表；`@/*` 别名由 tsconfig-paths-webpack-plugin 读取同一份 paths。
 
 验收门禁：
 
-- [x] `pnpm install --frozen-lockfile` / `pnpm walnut boundaries` / `lint:turbo-cache` / `syncpack:lint` / `versioning-config.test.ts` 绿（mobile-app 段 2026-12-04 实测；miniapp 加入后需重跑）。
-- [x] mobile-app 的最小 dev / build 冒烟已过，web 产物已被 Capacitor 消费（M1 已提前接壳；原计划 P4 才接壳的条目被 P0 实验三覆盖）；miniapp 冒烟待做。
-- [x] 桌面 admin 的构建与 `apps/e2e` 既有用例不受影响（本批不碰 admin 代码）。
-- [x] mobile-app 的 tags / catalog / fixed 成员三处与文档同步；miniapp 段随批次补。
+- [x] `pnpm install --frozen-lockfile` / `pnpm lint` / `pnpm types:check` / `pnpm test` / `pnpm walnut boundaries` / `lint:turbo-cache` / `syncpack:lint` / `format:check` / `lint:root` / `versioning-config.test.ts` 全绿（2026-12-04 M2 实测，25 个包全部参与）。
+- [x] miniapp 的最小 build 冒烟已过（主包 267.1 KB）；automator 用例已就位，开发者工具未装时优雅 skip。
+- [x] 桌面 admin、server 与 `apps/e2e` 的既有 lint / types / test 不受影响（本批不碰这些包的代码；未跑全链路 Playwright）。
+- [x] mobile-app / miniapp 的 tags、catalog、fixed 成员已同步；**miniapp 的文档三处仍待补**（见动作 2）。
 
 **依赖**：P0 验证批通过（platform 轴与 miniapp tsconfig 已定案，见 D12 与批内默认值）。
 
 > **2026-12-04 M1 的执行顺序说明**：本批把 mobile-app 骨架提前到 P0 实验一之前落地——mobile-app 走浏览器 WebView / Vite 链，不依赖 Taro 的共享层结论；P0 实验三的 Android 壳段已用模拟器覆盖。**P0 实验一（Taro 共享层）仍未过**，miniapp 段继续以它为前置，不因 mobile-app 段通过而放行。
+
+> **2026-12-04 M2 的执行记录**：miniapp 骨架落地时踩到两处 pnpm + Taro 的解析缺陷，修法与判据已写进 `pnpm-workspace.yaml`：① Taro 往 entry 注入裸包名 `@tarojs/taro-loader` 后由 Node `require`，`hoist: false` 下必须把它加进 `publicHoistPattern`（webpack 的 `resolveLoader` 只管不到这条路径）；② `@tarojs/cli` 的 postinstall 会访问 `taro.jd.com` 并尝试安装京东私有 registry 的上报插件，已按供应链纪律在 `allowBuilds` 明确拒绝（`@tarojs/binding` 的构建脚本同样不需要）。Taro 的 Webpack 持久化缓存与 prebundle 均关闭：前者交给 turbo，后者在 pnpm 严格布局下会多一层 loader 解析风险，且生产构建本来就不启用。
+>
+> **仍未完成的运行期项**：微信开发者工具未安装，`test:weapp` 目前只验证「编译 + 优雅 skip」；automator 的真实页面断言与本机后端请求记录待工具就绪后执行一次，执行通过后才把 P0 实验一第 3 条勾掉。
 
 ### 3.3 P2 共享层适配批
 
