@@ -1,5 +1,5 @@
 /**
- * 值语义 codec：`valueType` / `valueSeparator` 的纯函数实现。
+ * 值语义 codec：`valueType` 的类型转换 + 分隔符序列化的纯函数实现。
  *
  * ## 它是什么
  *
@@ -8,8 +8,13 @@
  * - {@link encodeTypedValue}：出向（控件值 → 表单模型）。
  *
  * 组件（`@walnut/ui-composite` 的 Radio / Checkbox / Select）用
- * `defineModel('value', { get, set })` 直接接本模块，不再经过 HOC 包装层 —— 这样
- * `value` 是组件自己的 model，模板里的 `v-model:value` 与 attrs 透传都不会绕过它。
+ * `defineModel('value', { get, set })` 直接接本模块处理 `valueType` / `multiple`，不再经过
+ * HOC 包装层 —— 这样 `value` 是组件自己的 model，模板里的 `v-model:value` 与 attrs 透传都
+ * 不会绕过它。
+ *
+ * 分隔符序列化（`'1,2'` ⇄ `['1','2']`）描述的是**表单模型形态**，不是控件能力：组件不再收
+ * `valueSeparator` prop，Form 层改用 {@link createSeparatorCodec} 生成 `formProp.codec`
+ * （ADR-0038 追记）。`TypedValueOptions.valueSeparator` 保留在组件边界内供 codec 复用。
  *
  * ## 与旧 `WithValue` 的差异（都是有意修的 bug）
  *

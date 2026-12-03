@@ -37,20 +37,20 @@
 
 表中 Input / ColorPicker / AbsImage / Button 的「+」都是**自包含增强**：剪贴板反馈、eyedropper、
 blob→base64、权限座位都在组件内部完成，**不改变消费方的调用形态与 `v-model` 的值类型** ——
-按组级 §3.1 的口径仍是透传。一旦调用形态或值语义变了（options / groups 数组、`valueType` / `valueSeparator`
+按组级 §3.1 的口径仍是透传。一旦调用形态或值语义变了（options / groups 数组、`valueType`
 值转换、跨渲染状态、composite+ 能力、i18n 文案座位），就落 composite。
 
 ## 已迁出：composite 层（P2a）
 
 以下 M1 的 composite 类组件已整体平移到 [`@walnut/ui-composite`](../composite/README.md)，实现逐字未改：
 
-| 组件       | 迁出原因                                                                         |
-| ---------- | -------------------------------------------------------------------------------- |
-| Radio      | 值语义（`valueType` / `valueSeparator`）走 `@walnut/hoc/valueCodec`（composite） |
-| Checkbox   | 值语义（`valueType` / `valueSeparator`）走 `@walnut/hoc/valueCodec`（composite） |
-| Select     | 值转换 + tooltip 化的 `renderOption`（composite）                                |
-| TreeSelect | 值 / 路径 / 展开键派生（composite）                                              |
-| Dropdown   | 命令式 hook + `useProps`（composite）                                            |
+| 组件       | 迁出原因                                                                   |
+| ---------- | -------------------------------------------------------------------------- |
+| Radio      | 值语义（`valueType` / `multiple`）走 `@walnut/hoc/valueCodec`（composite） |
+| Checkbox   | 值语义（`valueType` / `multiple`）走 `@walnut/hoc/valueCodec`（composite） |
+| Select     | 值转换 + tooltip 化的 `renderOption`（composite）                          |
+| TreeSelect | 值 / 路径 / 展开键派生（composite）                                        |
+| Dropdown   | 命令式 hook + `useProps`（composite）                                      |
 
 平移后 base 删除了 `@walnut/hoc` 依赖；`@walnut/client`（AbsImage 的 `blobToBase64`）与
 `easy-fns-ts`（Input 的字符串工具）仍被剩余组件使用，按实际 import 保留。

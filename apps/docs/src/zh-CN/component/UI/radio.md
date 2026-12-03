@@ -56,7 +56,6 @@ export interface ICompUIRadioProps extends RadioGroupProps {
   value?: any
   multiple?: boolean
   valueType?: 'string' | 'number' | 'boolean'
-  valueSeparator?: string
   options?: RadioProps[]
   button?: boolean
 }

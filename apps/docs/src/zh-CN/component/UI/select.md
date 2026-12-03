@@ -13,8 +13,9 @@ naive 本身的 select 已经很强大了，所以对于 select 的封装会变�
 
 ## Type
 
-值语义 props（`valueType` / `valueSeparator` / `multiple`）是本组件的公开契约；
-其余 props 继续透传 naive 的 `SelectProps`。
+值语义 props（`valueType` / `multiple`）是本组件的公开契约；其余 props 继续透传 naive 的
+`SelectProps`。分隔符序列化（`'1,2'` ⇄ 数组）由 Form 层的 `formProp.codec` 负责，
+组件不收 separator。
 
 ```ts
 import type { SelectProps, TooltipProps } from 'naive-ui'
@@ -23,7 +24,6 @@ export interface ICompUISelectProps extends SelectProps {
   value?: any
   multiple?: boolean
   valueType?: 'string' | 'number' | 'boolean'
-  valueSeparator?: string
   tooltip?: boolean
   tooltipThreshold?: number
   tooltipProps?: TooltipProps

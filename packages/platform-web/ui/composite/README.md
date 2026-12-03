@@ -87,7 +87,7 @@ network）与倒计时 hook 的持久化存储；
 典型样本（每个都能在下面的组件表里找到同形）：
 
 - **调用形态变了**：ButtonGroup（`groups` 数组替代子件）、Dropdown（命令式 hook）、Scrollbar（命令式 inst）；
-- **值语义变了**：Checkbox / Radio / Select（`@walnut/hoc/valueCodec` 的 `valueType` / `valueSeparator`）、
+- **值语义变了**：Checkbox / Radio / Select（`@walnut/hoc/valueCodec` 的 `valueType` / `multiple`）、
   TreeSelect（indeterminate 回填）；
 - **跨渲染状态**：ApiSelect（请求）、ButtonRetry / VerifyCode（倒计时 + 持久化）、TreeSelect（展开键派生）；
 - **composite+ 能力**：JSON / QRCode / TransitionSelect（`@walnut/ui-motion`）、Card（composite 的 IconButton）；

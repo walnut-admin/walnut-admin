@@ -95,6 +95,23 @@ get 调 `decodeTypedValue`，set 调 `encodeTypedValue`。props 用**字面量�
 - 约束：新增值语义组件必须走 `valueCodec` + `defineModel`，不得再引入 HOC 包装层；
   `@/` 别名与 `@walnut/ui` 反向依赖的红线不变。
 
+## 2026-12-03 追记：valueSeparator 收口到 Form 层 codec
+
+> 按 ADR 不回溯惯例，正文 Decision / Alternatives 不改写；本追记只声明取代关系与后续事实。
+
+- **Decision 4 中「`valueSeparator` 仍留在组件 props（API 兼容）」已被本批取代**：三个 UI
+  包均为 `private: true`、无外部消费者，生产 schema **0 处显式设置**，因此直接删除、不设
+  弃用期。Radio / Checkbox / Select / ApiSelect / RoleSelect 不再声明或转发 `valueSeparator`；
+  组件的 `value` 只按 `valueType` / `multiple` 转换（`defineModel` 仍接 `valueCodec`）。
+- **序列化职责改由 Form 层承担**：`@walnut/hoc/valueCodec` 新增
+  `createSeparatorCodec(separator)` —— 只做 string ⇄ array 的 split / join、空值归一 `null`、
+  不做 `valueType` 强转。admin Form 的 `formProp.codec`（`FieldCodec`）在 FormItem 绑定层
+  decode（模型 → 控件）/ encode（控件 → 模型）model，`extractDefaultFormDataFromSchemas`
+  的默认值也先走 encode。规则校验仍读 model 的 wire 值，语义不变。
+- **Alternatives 中「把 valueSeparator 一并迁 Form / 删掉」的取舍结论同步失效**：当时保留
+  组件 API 的兼容顾虑不成立（见上）；`TypedValueOptions.valueSeparator` 仍留在 `valueCodec`
+  内部作为实现基础，但它不再出现在任何组件的公开 props 上。
+
 ## Related
 
 - [ADR 0034](./0034-ui-package-phased-rebuild.md) — UI 四包重建与源码直消费
@@ -102,4 +119,5 @@ get 调 `decodeTypedValue`，set 调 `encodeTypedValue`。props 用**字面量�
 - [`packages/platform-web/hoc/README.md`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/hoc/README.md) —
   `valueCodec` 导出面与异步组件工厂
 - [hoc-package-plan](../plans/hoc-package-plan.md) — HOC 建包与 WithValue 迁入的历史计划
-- [架构待办](../monorepo/architecture-todo.md) — `valueSeparator` 迁 Form codec 的登记
+- [架构待办](../monorepo/architecture-todo.md) — UI 分层遗留项（`valueSeparator` 迁 Form codec
+  已关闭并留证据）
