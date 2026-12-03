@@ -190,6 +190,33 @@ const config: KnipConfig = {
       project: ['src/**/*.ts', 'build/**/*.ts'],
     },
 
+    // --- 移动端 App（Vue 3 + Vite + Capacitor，2026-12-04 · M1）---
+    //
+    // `entry` 不写：knip 的 vite 插件会从 index.html / vite.config.ts 推出 src/main.ts。
+    // `test/` 只有 Maestro 的 YAML（没有 TS），不必进 project；Android 原生工程在
+    // `infra/native/android`（全局 ignore 里摘掉），不属于本包。
+    'apps/mobile-app': {
+      project: ['src/**/*.{ts,vue}', 'build/**/*.ts', 'scripts/**/*.ts'],
+    },
+
+    // --- 微信小程序（Taro 4.3 + Webpack5，2026-12-04 · M2）---
+    //
+    // Taro 是**约定式入口**，入口不是 import 图：
+    //   · `config/index.ts` 由 `taro build` 按工程约定加载（dev / prod 再从它 import）；
+    //   · `src/app.ts` / `src/app.config.ts` 是 App 入口与全局配置；
+    //   · 页面组件与页面配置由 `app.config.ts` 里的路径字符串按目录发现，没有 import 边。
+    // 不点名 ⇒ 这些文件会全部被判成 unused files。
+    'apps/miniapp': {
+      entry: [
+        'config/index.ts',
+        'src/app.ts',
+        'src/app.config.ts',
+        'src/pages/**/*.vue',
+        'src/pages/**/*.config.ts',
+      ],
+      project: ['src/**/*.{ts,vue}', 'config/**/*.ts', 'scripts/**/*.ts', 'test/**/*.ts'],
+    },
+
     // --- 共享包（严格检查 — 这里 knip 价值最大）---
     //
     // 每个包都写 `project`：不写时 knip 只分析「entry 领进来的文件」，非 entry 的深层文件
@@ -278,10 +305,10 @@ const config: KnipConfig = {
   // 只保留**实测必须**的条目（2026-11-28 用「清空后逐组加回」的办法验证过）：
   //   · `tooling/tsconfig/**`：纯 JSON 预设，会被 knip 读成「未声明依赖 vue / 未解析 tslib」；
   //   · vitest 配置：knip 的 vitest 插件会把 `coverage.provider: 'v8'` 读成对
-  //     `@vitest/coverage-v8` 的依赖，而本仓只有 server 装它（其余包不跑 coverage）。
-  // 其余条目（dist / node_modules / 测试 / .d.ts / scripts / env / infra）都是 knip 默认
-  // 已覆盖或实测删掉后 0 变化的面，不再重复声明。
-  ignore: ['tooling/tsconfig/**', '**/vitest.config.ts'],
+  //     `@vitest/coverage-v8` 的依赖，而本仓只有 server 装它（其余包不跑 coverage）；
+  //   · `infra/native/**`：Capacitor / Gradle 生成的原生工程与 web 资产（`cap sync` 拷进去的
+  //     `public/**` 是 mobile-app 的构建产物副本），全部 gitignored、不是手写 JS 源码。
+  ignore: ['tooling/tsconfig/**', '**/vitest.config.ts', 'infra/native/**'],
 
   // 收尾状态（2026-11-28）：`pnpm knip` exit 0，issues 为 0；剩余的 configuration hint
   // 全是 "Compiled extension excluded by project"（admin 的 .sass/.scss、client/docs 的 .vue）——
@@ -301,6 +328,9 @@ const config: KnipConfig = {
     // `wsl` 是 Windows 自带的可执行文件（e2e 的 pg-container 在 win32 上经
     // `wsl -e bash -c` 进 WSL 的 Docker），不是 npm 依赖。
     'wsl',
+    // `maestro` 是移动端 E2E 的外部 CLI（apps/mobile-app 的 `test:e2e:android`）：
+    // 按 README 装在本机（`%LOCALAPPDATA%\walnut-android\maestro`），刻意不进 npm 依赖。
+    'maestro',
   ],
 
   // ============================================================
@@ -334,6 +364,29 @@ const config: KnipConfig = {
     // 只为满足 catalog 的「有消费者」门禁（pnpm/yaml-no-unused-catalog-item），没有静态 import
     // 可给 knip 看。
     'electron-updater',
+
+    // --- 小程序：Taro 构建链按约定加载，没有静态 import 边 ---
+    // @babel/runtime：babel-preset-taro 注入的运行时 helpers（transform-runtime），源码不 import；
+    // 两个 @tarojs/plugin-*：由 Taro 配置（`framework: 'vue3'` / `--type weapp`）按插件名加载；
+    // @tarojs/runtime：Taro 运行时本体（@tarojs/taro 的底层实现，模板要求直接声明）。
+    '@babel/runtime',
+    '@tarojs/plugin-framework-vue3',
+    '@tarojs/plugin-platform-weapp',
+    '@tarojs/runtime',
+    // 下列 loader 由 @tarojs/webpack5-runner 按 loader 名解析（Taro 模板的既有约定：直接声明
+    // 在 devDependencies 里，而不是依赖 runner 的传递依赖）。css/style 处理 SFC `<style>`，
+    // vue-loader / @vue/compiler-sfc 处理 Vue SFC，taro-loader 由 runner 注入裸包名
+    // （见 pnpm-workspace.yaml 的 publicHoistPattern）。它们都不产生 TS import。
+    '@tarojs/taro-loader',
+    '@tarojs/webpack5-runner',
+    '@vue/compiler-sfc',
+    'css-loader',
+    'style-loader',
+    'vue-loader',
+
+    // --- 移动端：Capacitor 的 Android 平台包由 `cap sync android` 消费（写入
+    // infra/native/android 的 Gradle 工程），没有 import 边。---
+    '@capacitor/android',
 
     // --- 只在被 ignore 的目录里被消费 ---
     // 类型包是 codemirror 的类型来源（tsc 消费，不产生 import 边）；`codemirror` 本身在
