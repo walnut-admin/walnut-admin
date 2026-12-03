@@ -327,4 +327,8 @@ electron 的 postinstall 会下载 Electron 二进制，pnpm 默认拒绝执行�
 - [桌面端套壳选型调研](../industry-research/desktop-shell-research.md) —— 壳选型论证、行业案例、签名实务与 2026-12-03 追记（D1–D6 的论证依据）
 - [mobile-app / miniapp 实施计划](./mobile-miniapp-plan.md) —— D11 与批次顺序互认；桌面批次完成后再启动
 - [Package 抽离实施计划](./package-extraction-plan.md) —— 新端批次接口与共享包治理口径
+- [ADR 0039 多端客户端选型](../adr/0039-multi-end-client-selection.md) —— Electron / Capacitor /
+  Taro 的选型定案与发版资产口径
+- [ADR 0040 桌面壳 loopback 集成](../adr/0040-desktop-shell-loopback-integration.md) —— D7 方案 A
+  的决策记录与安全加固基线
 - [架构地图](../monorepo/architecture.md) —— 现状判据与「我要加 X，该放哪」

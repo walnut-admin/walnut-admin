@@ -55,7 +55,8 @@ Free 装饰器的实现都是 `SetMetadata(Symbol(...), true)`，Guard 用
 Security guard 在 bot 检查之后直接放行，不再查 OS / 浏览器白名单 —— ua-parser-js 会把壳的
 `Electron/<version>` 认成 `browser=Electron`，按解析结果永远过不了白名单。裸
 `Electron/<version>`（没有该 token）**不开**：继续按浏览器白名单拒绝（40602），否则任何
-第三方 Electron 应用都能过。
+第三方 Electron 应用都能过。多端选型与桌面端准入的决策背景见
+[ADR 0039](../../adr/0039-multi-end-client-selection.md)。
 
 ### 1.2 权限与角色（方法级）
 

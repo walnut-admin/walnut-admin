@@ -105,6 +105,8 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 | [0036](./0036-contract-uplift-cipher-uuid-separator.md)               | 契约上收 C1 / C2 / C4：加密信封、UUID 判据与批量 id 分隔符                        | Accepted |
 | [0037](./0037-component-sinking-criteria.md)                          | 组件下沉判据与业务组件留置原则                                                    | Accepted |
 | [0038](./0038-value-conversion-in-component-boundary.md)              | 值转换下沉组件边界（WithValue 退役）                                              | Accepted |
+| [0039](./0039-multi-end-client-selection.md)                          | 多端客户端选型——Electron / Capacitor / Taro，uni-app 出局                         | Accepted |
+| [0040](./0040-desktop-shell-loopback-integration.md)                  | 桌面壳 loopback 集成——本地 dist 服务 + `/api` / `/socket` 反代                    | Accepted |
 
 > 已登记的 ADR 目前全部是 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被
