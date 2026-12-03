@@ -7,7 +7,6 @@
   "type": "module",
   "scripts": {
     "dev": "taro build --type weapp --watch",
-    "dev:weapp": "taro build --type weapp --watch",
     "build": "taro build --type weapp && node scripts/check-main-package-size.ts",
     "build:weapp": "taro build --type weapp",
     "bootstrap:weapp": "taro build --type weapp && node scripts/check-main-package-size.ts",
