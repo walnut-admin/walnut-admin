@@ -384,6 +384,8 @@ catalog:
   '@types/express': 5.0.6
   '@types/express-xss-sanitizer': 2.0.0
   '@types/gtag.js': 0.0.20
+  # `http-proxy` 1.18.1 不自带类型声明，需要显式 devDependency。
+  '@types/http-proxy': 1.17.17
   '@types/lodash': 4.17.24
   '@types/lodash-es': 4.17.12
   '@types/markdown-it': 14.2.0
@@ -456,6 +458,10 @@ catalog:
   helmet: 8.1.0
   highlight.js: 11.12.0
   html-to-image: 1.11.13
+  # 桌面壳 P2（dist 接入方案 A）：主进程的 loopback 服务用它把 /api 与 /socket
+  # （含 WebSocket upgrade）反代到后端。选它而不是手写代理：ws upgrade 的裸 TCP
+  # 管道与错误收尾都在包内，1.18.1 是长期稳定的 1.x 线。
+  http-proxy: 1.18.1
   idb: 8.0.4
   is-localhost-ip: 3.0.1
   isbot: 5.1.37

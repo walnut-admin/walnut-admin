@@ -1,20 +1,42 @@
-import { join, sep } from 'node:path'
+import type { DesktopEnvironment } from '../shared/desktop-api'
+import type { LoopbackServer } from './loopback'
+import { join, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, ipcMain, net, protocol } from 'electron'
-import { IPC_GET_VERSION } from '../shared/ipc'
-import { createMainWindowOptions, WINDOW_HEIGHT, WINDOW_TITLE, WINDOW_WIDTH } from './window'
+import { app, BrowserWindow, ipcMain, net, Notification, protocol, session } from 'electron'
+import { IPC_GET_ENVIRONMENT, IPC_GET_VERSION, IPC_NOTIFY } from '../shared/ipc'
+import { findDeepLink, handleDeepLink, registerProtocolClient } from './deeplink'
+import { startLoopbackServer } from './loopback'
+import { applyNavigationSecurity, applySessionSecurity, isTrustedSender } from './security'
+import { createAppTray } from './tray'
+import {
+  createMainWindowOptions,
+  DESKTOP_SESSION_PARTITION,
+  WINDOW_HEIGHT,
+  WINDOW_TITLE,
+  WINDOW_WIDTH,
+} from './window'
 
 /**
  * 本地渲染产物的自定义协议。
  *
  * 红线：**不用 file:// 加载本地页面**（file:// 下的 XSS 能读全盘）。主进程把 dist/renderer
- * 挂在一个 standard + secure 的协议下，页面拿到的是正常 origin，与将来塞入 admin dist 的
- * 形态一致（history 路由的 fallback 也挂在这一层，见 P2 / P0 侦察）。
+ * 挂在一个 standard + secure 的协议下，页面拿到的是正常 origin。
+ *
+ * P2 起主窗口的**主形态**改为 loopback 服务（见 `./loopback.ts`，计划 D7）：本协议只保留
+ * 「loopback 起不来 / admin dist 缺失」时的兜底壳页。
  */
 const APP_SCHEME = 'walnut'
 const APP_HOST = 'bundle'
 const RENDERER_DIR = join(__dirname, '../renderer')
+
+/**
+ * admin 构建产物目录：默认相对定位到 `apps/admin/dist`。
+ * 打包形态（P3 extraResources）届时通过 `DESKTOP_ADMIN_DIST` 覆盖，本批只跑 dev / 本地形态。
+ */
+function resolveAdminDistDir(): string {
+  return process.env.DESKTOP_ADMIN_DIST ?? resolve(app.getAppPath(), '..', 'admin', 'dist')
+}
 
 // 必须在 app ready 之前注册；standard + secure 让模块脚本与 fetch 正常工作。
 protocol.registerSchemesAsPrivileged([
@@ -40,16 +62,30 @@ function registerAppProtocol(): void {
 }
 
 let mainWindow: BrowserWindow | null = null
+let loopback: LoopbackServer | null = null
+/** 当前窗口应加载的地址（托盘重建窗口时复用）。 */
+let windowEntryUrl = `${APP_SCHEME}://${APP_HOST}/index.html`
+/** 允许导航 / IPC 的壳 origin（loopback 服务不可用时退化为内置协议 origin）。 */
+let shellOrigin = `${APP_SCHEME}://${APP_HOST}`
+
+function focusMainWindow(): void {
+  if (!mainWindow) {
+    createMainWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
 
 function createMainWindow(): BrowserWindow {
   const window = new BrowserWindow(createMainWindowOptions(join(__dirname, '../preload/index.js')))
   mainWindow = window
 
-  // 本批的窗口开在外链上没有任何业务理由；默认拒绝，P2 再按白名单放行。
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  applyNavigationSecurity(window.webContents, { loopbackOrigin: shellOrigin })
 
   window.webContents.on('did-finish-load', () => {
-    console.log('[desktop] renderer 加载完成')
+    console.log(`[desktop] renderer 加载完成：${window.webContents.getURL()}`)
   })
   window.webContents.on('did-fail-load', (_event, code, description, url) => {
     console.error(`[desktop] renderer 加载失败（${code} ${description}）：${url}`)
@@ -60,40 +96,154 @@ function createMainWindow(): BrowserWindow {
 
   console.log(
     `[desktop] 主窗口创建成功：${WINDOW_TITLE}（${WINDOW_WIDTH}×${WINDOW_HEIGHT}），` +
-      `Electron ${process.versions.electron} / Chromium ${process.versions.chrome}`,
+      `Electron ${process.versions.electron} / Chromium ${process.versions.chrome}；入口 ${windowEntryUrl}`,
   )
 
-  const devUrl = process.env.ELECTRON_RENDERER_URL
-  if (devUrl) void window.loadURL(devUrl)
-  else void window.loadURL(`${APP_SCHEME}://${APP_HOST}/index.html`)
-
+  void window.loadURL(windowEntryUrl)
   return window
 }
 
-// 单实例锁：第二次启动不建新窗口，聚焦已有窗口（Windows 平台惯例）。
+function buildEnvironment(): DesktopEnvironment {
+  return {
+    appVersion: app.getVersion(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    platform: process.platform,
+    arch: process.arch,
+  }
+}
+
+function registerIpcHandlers(): void {
+  // 只读信息面：不校验发送方（被读到也不构成副作用），站点 / 冒烟用例都可直接调用。
+  ipcMain.handle(IPC_GET_VERSION, () => app.getVersion())
+  ipcMain.handle(IPC_GET_ENVIRONMENT, () => buildEnvironment())
+
+  ipcMain.handle(IPC_NOTIFY, (event, payload: unknown) => {
+    const senderUrl = event.senderFrame?.url ?? ''
+    if (!isTrustedSender(senderUrl, shellOrigin))
+      throw new Error(`[desktop] notify 来自不可信发送方：${senderUrl}`)
+
+    const { title, body } = (payload ?? {}) as { title?: unknown; body?: unknown }
+    if (typeof title !== 'string' || typeof body !== 'string')
+      throw new TypeError('[desktop] notify 的 title / body 必须是字符串')
+
+    if (!Notification.isSupported()) {
+      console.warn('[desktop] 当前系统不支持 Notification，忽略本次通知')
+      return
+    }
+    new Notification({
+      title: title.slice(0, 120),
+      body: body.slice(0, 500),
+    }).show()
+  })
+}
+
+/**
+ * 去掉 UA 里的 `Electron/<version>` token。
+ *
+ * 后端 `WalnutAdminGuardSecurity` 按 ua-parser-js 的 browser.name 做白名单校验，Electron 的
+ * 默认 UA 会被识别成 `Electron` 而不是 `Chrome`（实测 40602 User Agent Browser Not Acceptable，
+ * 登录前的 `/security/sign/initial` 就被拦下）。Electron 45 的渲染引擎就是 Chromium，这里只抹掉
+ * 引擎标识、保留 `@walnut/desktop/<version>` 作为可辨识 token；壳的身份仍由
+ * `desktop.getEnvironment()` 暴露，不靠 UA。
+ *
+ * 注意这是**壳侧临时口径**：更干净的长期做法是后端白名单显式接受 Electron（需改 server，
+ * 不在本批范围），已登记为计划风险，等所有者拍板。
+ */
+function normalizeUserAgent(): void {
+  const original = app.userAgentFallback
+  const normalized = original.replace(/\sElectron\/\S+/g, '')
+  if (normalized !== original) {
+    app.userAgentFallback = normalized
+    console.log(`[desktop] UA 已规范化（移除 Electron token）：${normalized}`)
+  }
+}
+
+async function bootstrap(): Promise<void> {
+  // Windows 通知需要 AppUserModelID 才有正确的来源标识（开发态也会用 Electron 的默认值）。
+  app.setAppUserModelId('com.walnut.admin')
+  normalizeUserAgent()
+
+  registerAppProtocol()
+  registerProtocolClient()
+
+  try {
+    loopback = await startLoopbackServer({
+      distDir: resolveAdminDistDir(),
+      backendOrigin: process.env.DESKTOP_BACKEND_ORIGIN,
+      socketOrigin: process.env.DESKTOP_SOCKET_ORIGIN,
+    })
+    windowEntryUrl = loopback.url
+    shellOrigin = loopback.url
+  } catch (error) {
+    // loopback 起不来不阻塞窗口：退回内置壳页，并留下可诊断的日志。
+    console.error(`[desktop] loopback 服务启动失败，回退内置壳页：${String(error)}`)
+    const devUrl = process.env.ELECTRON_RENDERER_URL
+    if (devUrl) {
+      windowEntryUrl = devUrl
+      shellOrigin = new URL(devUrl).origin
+    }
+  }
+
+  applySessionSecurity(session.fromPartition(DESKTOP_SESSION_PARTITION), {
+    loopbackOrigin: shellOrigin,
+  })
+  registerIpcHandlers()
+
+  createMainWindow()
+
+  const tray = createAppTray({
+    showMainWindow: focusMainWindow,
+    quit: () => app.quit(),
+  })
+  console.log(tray ? '[desktop] 托盘已创建（菜单：打开主窗 / 退出）' : '[desktop] 托盘未创建')
+
+  // Windows 直接带协议 URL 启动时（未运行实例），URL 在 process.argv 里。
+  const initialLink = findDeepLink(process.argv)
+  if (initialLink) handleDeepLink(initialLink, focusMainWindow)
+
+  console.log(`[desktop] 壳就绪：version=${app.getVersion()}，origin=${shellOrigin}`)
+}
+
+// 单实例锁：第二次启动不建新窗口，聚焦已有窗口；带 deep link 时记录 URL（P2 只做聚焦）。
 const gotTheLock = app.requestSingleInstanceLock()
 if (!gotTheLock) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    if (!mainWindow) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.focus()
+  app.on('second-instance', (_event, argv) => {
+    const link = findDeepLink(argv)
+    if (link) handleDeepLink(link, focusMainWindow)
+    else focusMainWindow()
   })
 
-  void app.whenReady().then(() => {
-    registerAppProtocol()
-    // 壳↔站点版本协商的第一块基石：preload 经 IPC 拿到的是**壳的版本**。
-    ipcMain.handle(IPC_GET_VERSION, () => app.getVersion())
-    createMainWindow()
+  // macOS 的协议入口（P2 不做 macOS 分发，但事件注册是无害的）。
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    handleDeepLink(url, focusMainWindow)
+  })
 
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
+  // 证书错误一律不放行：默认就是拒绝，这里显式拦下是为了防止将来有人加「放行」分支。
+  app.on('certificate-error', (event, _webContents, url, error, _certificate, callback) => {
+    event.preventDefault()
+    callback(false)
+    console.error(`[desktop/security] 拒绝证书错误：${url}（${error}）`)
+  })
+
+  void app
+    .whenReady()
+    .then(bootstrap)
+    .catch((error: unknown) => {
+      console.error(`[desktop] 启动失败：${String(error)}`)
+      app.quit()
     })
-  })
 
-  // Windows-first：窗口全部关闭即退出（macOS 的 activate 惯例留到 macOS 分期再开）。
+  // Windows-first：窗口全部关闭即退出（托盘常驻模式本批不做）。
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
+  })
+
+  app.on('will-quit', () => {
+    void loopback?.close()
   })
 }

@@ -2,7 +2,7 @@
   "name": "@walnut/desktop",
   "version": "0.1.24",
   "private": true,
-  "description": "桌面端壳（Electron + electron-vite）：主进程 / preload / renderer 三段骨架，加载 admin 生态的本地构建产物（P1）",
+  "description": "桌面端壳（Electron + electron-vite）：主进程 loopback 服务承载 admin dist，并把 /api、/socket 反代到后端（P2）",
   "license": "MIT",
   "main": "./dist/main/index.js",
   "scripts": {
@@ -12,9 +12,15 @@
     "lint:fix": "eslint . --fix --concurrency=4",
     "types:check": "tsrs --noEmit --pretty",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:smoke": "electron-vite build && playwright test"
+  },
+  "dependencies": {
+    "http-proxy": "catalog:"
   },
   "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@types/http-proxy": "catalog:",
     "@types/node": "catalog:",
     "@walnut/eslint-config": "workspace:*",
     "@walnut/tsconfig": "workspace:*",

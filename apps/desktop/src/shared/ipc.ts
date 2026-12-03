@@ -5,3 +5,5 @@
  * 主进程注册 handler、preload 调用 invoke，两边都从这里取。
  */
 export const IPC_GET_VERSION = 'desktop:get-version'
+export const IPC_GET_ENVIRONMENT = 'desktop:get-environment'
+export const IPC_NOTIFY = 'desktop:notify'
