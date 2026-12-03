@@ -348,7 +348,7 @@ export declare namespace WForm {
       'Extra:Password': ICompExtraPasswordProps
       'Extra:PhoneNumberInput': ICompExtraPhoneNumberInputProps
       'Extra:VerifyCode': ICompExtraVerifyCodeProps
-      'Extra:TransitionSelect': ICompExtraTransitionProps
+      'Extra:TransitionSelect': ICompUISelectProps
 
       // raw
       'Raw:DynamicInput': DynamicInputProps
