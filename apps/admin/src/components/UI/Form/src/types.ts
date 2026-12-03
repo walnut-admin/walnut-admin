@@ -366,7 +366,7 @@ export declare namespace WForm {
       'Extend:RoleSelect': {
         multiple?: boolean
         valueSeparator?: string
-        valueType?: 'string' | 'number'
+        valueType?: 'string' | 'number' | 'boolean'
       }
 
       'Vendor:Tinymce': ICompVendorTinymceProps
