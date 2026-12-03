@@ -25,9 +25,9 @@
 | ApiSelect            | 请求驱动的远程 Select：分页 / 搜索 / 已选值回填，值走 `WithValue`                                              | naive-ui · `@walnut/contract` · `@walnut/client` · `@walnut/hoc` · `@walnut/ui/message` · `@walnut/utils` · `@vueuse/core` |
 | AppFullScreen        | 全屏切换图标 + tooltip（文案走 `useUiT()` 座位），`index.ts` 走 hoc 异步壳                                     | naive-ui · `@walnut/ui` · `@walnut/hoc`                                                                                    |
 | AppNotAuthorized     | 403 结果页（标题 / 描述走 `useUiT()` 座位）                                                                    | naive-ui · `@walnut/ui`                                                                                                    |
-| Radio                | options → `n-radio-group` / `n-space` / `n-radio`，值走 `WithValue`                                            | naive-ui · `@walnut/hoc/WithValue`                                                                                         |
-| Checkbox             | options → `n-checkbox-group` / `n-space` / `n-checkbox`，值走 `WithValue`                                      | naive-ui · `@walnut/hoc/WithValue`                                                                                         |
-| Select               | tooltip 化的 `renderOption` + 透传 attrs，值走 `WithValue`                                                     | naive-ui · easy-fns-ts · `@walnut/hoc`                                                                                     |
+| Radio                | options → `n-radio-group` / `n-space` / `n-radio`，值走 `valueCodec`                                           | naive-ui · `@walnut/hoc/valueCodec`                                                                                        |
+| Checkbox             | options → `n-checkbox-group` / `n-space` / `n-checkbox`，值走 `valueCodec`                                     | naive-ui · `@walnut/hoc/valueCodec`                                                                                        |
+| Select               | tooltip 化的 `renderOption` + 透传 attrs，值走 `valueCodec`                                                    | naive-ui · easy-fns-ts · `@walnut/hoc/valueCodec`                                                                          |
 | TreeSelect           | 值 / 路径 / 展开键派生，indeterminate 处理                                                                     | naive-ui · easy-fns-ts                                                                                                     |
 | Dropdown             | 右键定位 + `useProps` + 命令式 hook                                                                            | naive-ui · `@walnut/client`                                                                                                |
 | ButtonConfirm        | `n-popconfirm` + base Button；确认文案走 `useUiT()` 座位                                                       | naive-ui · `@walnut/ui`                                                                                                    |
@@ -77,7 +77,7 @@ network）与倒计时 hook 的持久化存储；
 典型样本（每个都能在下面的组件表里找到同形）：
 
 - **调用形态变了**：ButtonGroup（`groups` 数组替代子件）、Dropdown（命令式 hook）、Scrollbar（命令式 inst）；
-- **值语义变了**：Checkbox / Radio / Select（`WithValue` 的 `valueType` / `valueSeparator`）、
+- **值语义变了**：Checkbox / Radio / Select（`@walnut/hoc/valueCodec` 的 `valueType` / `valueSeparator`）、
   TreeSelect（indeterminate 回填）；
 - **跨渲染状态**：ApiSelect（请求）、ButtonRetry / VerifyCode（倒计时 + 持久化）、TreeSelect（展开键派生）；
 - **composite+ 能力**：JSON / QRCode / TransitionSelect（`@walnut/ui-motion`）、Card（composite 的 IconButton）；

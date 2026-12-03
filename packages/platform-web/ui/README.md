@@ -46,8 +46,8 @@
 以下任一发生，就不再是透传，落 composite：
 
 - **调用形态变了**：options 数组替代子件 / slot、groups 数组、slot 作用域、命令式 inst；
-- **值语义变了**：`@walnut/hoc/WithValue` 的 `valueType` / `valueSeparator`、TreeSelect 的
-  indeterminate 回填；
+- **值语义变了**：`valueType` / `valueSeparator`（`@walnut/hoc/valueCodec` 的标量 / 分隔符转换，
+  Radio / Checkbox / Select 用它接 `defineModel`）、TreeSelect 的 indeterminate 回填；
 - **引入跨渲染状态**：倒计时 / 持久化 / 异步请求 / 展开键派生；
 - **消费 composite 及以上能力**：composite+ 组件、`@walnut/hoc`、`@walnut/ui-motion`；
 - **消费 i18n 文案座位**（base 的文案一律走 props；permission 等非文案座位不在此列）。

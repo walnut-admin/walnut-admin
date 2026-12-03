@@ -81,9 +81,10 @@ await AppSearch.preload()
 
 ## 与 [`@walnut/ui`](../ui/README.md) 的依赖方向
 
-单向：**admin → ui → hoc**。[`@walnut/ui`](../ui/README.md) 里 Select / Radio / Checkbox 都 import
-`@walnut/hoc/WithValue`，因此 UI 包的 `dependencies` 里声明了 `"@walnut/hoc": "workspace:*"`；
-本包**不**依赖 `@walnut/ui`（HOC 与组件库无关是设计前提）。
+单向：**admin → ui → hoc**。[`@walnut/ui-composite`](../ui/composite/README.md) 的 Select / Radio /
+Checkbox 现在直接消费 `@walnut/hoc/valueCodec`（`defineModel` 的 get / set 接 codec），
+`WithValue` 包装层只剩公开 API 兼容（Batch 2 删除）；UI 包的 `dependencies` 里因此声明了
+`"@walnut/hoc": "workspace:*"`。本包**不**依赖 `@walnut/ui`（HOC 与组件库无关是设计前提）。
 
 ## 迁移史
 
