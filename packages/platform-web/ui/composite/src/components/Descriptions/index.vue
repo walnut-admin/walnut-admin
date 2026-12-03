@@ -7,6 +7,7 @@ import type {
   ICompUIDescTypeLink,
 } from './types'
 import { getBoolean } from '@walnut/client/browser/shared'
+import { coerceScalar } from '@walnut/hoc/valueCodec'
 import WTransition from '@walnut/ui-motion/components/Transition/index'
 import { useUiT } from '@walnut/ui/i18n'
 import { omit } from 'lodash-es'
@@ -46,7 +47,11 @@ function getDictOptions(item: ICompUIDescriptionsItem) {
 function getDictTarget(item: ICompUIDescriptionsItem) {
   if (item.type !== 'dict') return undefined
 
-  return getDictOptions(item).find((i) => i.value === item.value)
+  // 与 DictLabel 同一套匹配：字典布尔值协议（'true'/'false'）与 JS 布尔互认，
+  // 其余值经 coerceScalar 原样返回，不改变既有严格相等的语义。
+  return getDictOptions(item).find(
+    (i) => coerceScalar(i.value, 'boolean') === coerceScalar(item.value, 'boolean'),
+  )
 }
 
 function onClickText(item: ICompUIDescriptionsItem) {
