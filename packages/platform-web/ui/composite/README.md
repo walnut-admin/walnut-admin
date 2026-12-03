@@ -1,7 +1,8 @@
 # `@walnut/ui-composite`（composite 层）
 
-> Walnut Admin 的 UI **组合层**：组合 naive-ui / base 组件，产出新的字段或展示契约，
-> **源码直消费**。本包是 [UI 目录组](../README.md) 的 composite 层成员；六层模型、准入判据与
+> Walnut Admin 的 UI **组合层**：在 naive-ui / base 之上**追加契约或能力**（值转换 / 请求 /
+> 派生状态 / 文案座位 / 行为增强），产出新的字段或展示契约，**源码直消费**。本包是
+> [UI 目录组](../README.md) 的 composite 层成员；六层模型、准入判据与
 > 依赖方向矩阵以组容器 README 为真源，本文件只写 composite 层自己的事实。
 > 依赖方向单向：`admin → ui-composite → { @walnut/ui, @walnut/ui-motion, @walnut/hoc, @walnut/client, @walnut/contract, @walnut/utils }`；
 > 矩阵还允许本层依赖 `@walnut/ui-motion`（P3 已落地）。本包不依赖任何 app，也不反向依赖 admin 的目录层。
@@ -52,10 +53,11 @@
 | TransitionSelect     | 过渡名分组下拉（值来自 `@walnut/ui-motion/const/transition`）                                                  | naive-ui · `@walnut/ui-motion`                                                                                             |
 
 **依赖是逐组件 grep 出来的，不是预抄的**，每个组件的实际 import 列在上表；这里只解释几类
-容易误读的命中：`@walnut/ui` 既来自真正组合 base 子件的成员（ButtonConfirm / ButtonGroup /
-IconButton / Card / Modal / Drawer / Descriptions …），也来自 `useUiT()` 文案座位
-（CountryCallingSelect / Dict / DictLabel / VerifyCode …）与 `useUiReducedMotion()` 无障碍座位
-（Scrollbar，未 provide 时回落媒体查询）；`@walnut/client` 命中 Dropdown
+容易误读的命中：`@walnut/ui` 的命中分两类 —— 直接 import base 子件（ButtonConfirm / ButtonGroup /
+ButtonRetry / IconButton / Card / DemoCard / AppFullScreen / Modal / Drawer）与 `useUiT()` 文案座位
+（Dict / DictLabel / Descriptions / Copy / VerifyCode / CountryCallingSelect / AppNotAuthorized 等；
+其中 ButtonConfirm / AppFullScreen / IconButton / Modal / Drawer 两类都用）；此外 Scrollbar 用
+`useUiReducedMotion()` 无障碍座位（未 provide 时回落媒体查询）。`@walnut/client` 命中 Dropdown
 （`useProps` / `isInSetup`）、EmailInput / CountryCallingSelect（共享 navigator language /
 network）与倒计时 hook 的持久化存储；
 `@walnut/ui-motion` 命中 QRCode / JSON（过渡浮层）与 TransitionSelect（过渡名常量）。
@@ -66,9 +68,22 @@ network）与倒计时 hook 的持久化存储；
 
 ## 准入判据（组级 §3.2 的落点）
 
-组合 base 或 naive、产出新的 options / 字段 / 弹层 / 值转换契约 → composite。
-典型触发：import `@walnut/hoc/WithValue`、import `@walnut/ui` 中已属于 composite 及以上的组件，
-或把 base 组件组合成新的契约。**base 组件之间互相组合不算越层**，仍留在 base。
+在 naive / base 之上追加契约或能力、产出新的 options / 字段 / 弹层 / 值转换契约 → composite。
+**判据轴是「追加了什么」，不是「组合了几个组件」**：组级 §3.1 的任一「不再透传」触发面都落本层。
+2026-12-03 复核时本层 29 个组件中只有 9 个直接 import base 组件、另 20 个在 naive 之上追加契约
+（口径：`src/components/` 逐组件 grep 运行期 `@walnut/ui/components/*` import；只消费
+`@walnut/ui/i18n` 等座位不计）—— **这是本层的正常形态，不是「漏组合」**。
+
+典型样本（每个都能在下面的组件表里找到同形）：
+
+- **调用形态变了**：ButtonGroup（`groups` 数组替代子件）、Dropdown（命令式 hook）、Scrollbar（命令式 inst）；
+- **值语义变了**：Checkbox / Radio / Select（`WithValue` 的 `valueType` / `valueSeparator`）、
+  TreeSelect（indeterminate 回填）；
+- **跨渲染状态**：ApiSelect（请求）、ButtonRetry / VerifyCode（倒计时 + 持久化）、TreeSelect（展开键派生）；
+- **composite+ 能力**：JSON / QRCode / TransitionSelect（`@walnut/ui-motion`）、Card（composite 的 IconButton）；
+- **i18n 文案座位**：Dict / DictLabel / Modal / Drawer / Copy（`useUiT()`；base 的文案一律 props）。
+
+**base 组件之间互相组合不算越层**，仍留在 base；本层的触发点是上面的契约 / 能力，不是「组合了 base」。
 
 层内禁止面（由 `pnpm walnut lint:ui-layers` + 包边界共同守）：
 

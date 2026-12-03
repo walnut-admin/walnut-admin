@@ -35,6 +35,11 @@
 | Arrow       | A 类静态展示原语（展开方向 + 过渡样式）                                |
 | Button      | A 类透传 + `auth` 走 inject 权限座位                                   |
 
+表中 Input / ColorPicker / AbsImage / Button 的「+」都是**自包含增强**：剪贴板反馈、eyedropper、
+blob→base64、权限座位都在组件内部完成，**不改变消费方的调用形态与 `v-model` 的值类型** ——
+按组级 §3.1 的口径仍是透传。一旦调用形态或值语义变了（options / groups 数组、`WithValue`
+值转换、跨渲染状态、composite+ 能力、i18n 文案座位），就落 composite。
+
 ## 已迁出：composite 层（P2a）
 
 以下 M1 的 composite 类组件已整体平移到 [`@walnut/ui-composite`](../composite/README.md)，实现逐字未改：
@@ -68,6 +73,9 @@
 - `UI_I18N_SEAT`：宿主 `provide` 的注入座位（`t(key, params?, fallback?)`）；`useUiT()` 取不到时
   返回 identity fallback `fallback ?? key`；
 - **base 组件不消费它**：base 的用户可见文案一律走 props（默认值中性、可为空）；
+- 这里的「不消费」只指**文案**座位：permission / message / accessibility / theme / locale 这类
+  **非文案能力座位**不在此列（Button 的 `auth` 就在消费 permission 座位），它们不改变调用形态与
+  值语义；
 - 包内模板**一律禁止** `$t`；base 不 import `vue-i18n`（`vue-tsc` 会把 `$t` 报成 TS2339）。
 
 ## 权限座位

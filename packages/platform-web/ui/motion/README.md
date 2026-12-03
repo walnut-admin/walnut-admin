@@ -61,8 +61,9 @@ composite 的 TransitionSelect、admin 的 setting store / Form 都从这里取�
 
 ## 纯净度约束
 
-- **只有轻三方**：`@vueuse/core` / `easy-fns-ts` / `lodash-es` 与平台包 `@walnut/client` 是
-  `dependencies`；Naive UI 连 devDependency 都不放（放进来就会重新获得它的类型面）。
+- **只有轻三方**：`@vueuse/core` / `easy-fns-ts` / `lodash-es` / `animate.css`（Transition 的
+  样式来源）与平台包 `@walnut/client` 是 `dependencies`；Naive UI 连 devDependency 都不放
+  （放进来就会重新获得它的类型面）。
 - **peer 只放 `vue`**：这是 motion 与其余三个层包最大的差异。
 - **`@/` 别名禁入包**：包内只用相对导入，admin 侧只能走上面的 exports 说明符。
 - **不产 dist、不进后端**：`platform-web` turbo tag 让 `backend` 结构上不可能依赖本包。

@@ -23,18 +23,41 @@
 
 ## 2. 六层模型
 
-| 层 id          | 定义                                             | 落地形态         | 典型组件                                                                                                            |
-| -------------- | ------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `ui-base`      | naive 透传 + 零依赖的静态展示原语                | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title                                        |
-| `ui-composite` | 组合 base 或 naive，产出新的字段 / 展示契约      | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode / CountryCallingSelect / AreaCascader     |
-| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示         | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                                                       |
-| `ui-plugin`    | 以三方库为能力核心的封装                         | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）/ Vendor 封装（CodeMirror / ECharts / Tinymce / Cropper / OSSUpload …） |
-| `ui-advanced`  | 复杂表单 / 表格 / 树 / 弹层编排                  | **admin 目录层** | Form / Table / Tree / CRUD                                                                                          |
-| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件 | **admin 目录层** | Dict / DictLabel（仅取数薄壳）/ RoleSelect / AvatarUpload / LocaleSelect                                            |
+| 层 id          | 定义                                                        | 落地形态         | 典型组件                                                                                                            |
+| -------------- | ----------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `ui-base`      | naive 透传 + 零依赖的静态展示原语                           | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title                                        |
+| `ui-composite` | 在 naive / base 之上追加契约或能力，产出新的字段 / 展示契约 | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode / CountryCallingSelect / AreaCascader     |
+| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示                    | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                                                       |
+| `ui-plugin`    | 以三方库为能力核心的封装                                    | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）/ Vendor 封装（CodeMirror / ECharts / Tinymce / Cropper / OSSUpload …） |
+| `ui-advanced`  | 复杂表单 / 表格 / 树 / 弹层编排                             | **admin 目录层** | Form / Table / Tree / CRUD                                                                                          |
+| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件            | **admin 目录层** | Dict / DictLabel（仅取数薄壳）/ RoleSelect / AvatarUpload / LocaleSelect                                            |
 
 `App/`、`Global/`、`Global/AI` 是**宿主应用面**，不属于这六层；不要为了「归层」把它们塞进 `ui-business`。
 
 ## 3. 准入判据（按顺序问，命中即停）
+
+### 3.1 「透传」的定义（避免按行数 / 组合密度判断）
+
+透传 = 消费方的调用形态与值语义仍是 naive / base 的：既有的 props / slots / events 语义不变，
+`v-model` 的值类型不变，新增的只有可选的自包含便利。满足这一条，即使内部有少量自包含的展示 /
+交互便利（Input 的 `copiable`、ColorPicker 的 eyedropper、AbsImage 的 blob→base64、Button 的
+权限座位），仍是 base。
+
+以下任一发生，就不再是透传，落 composite：
+
+- **调用形态变了**：options 数组替代子件 / slot、groups 数组、slot 作用域、命令式 inst；
+- **值语义变了**：`@walnut/hoc/WithValue` 的 `valueType` / `valueSeparator`、TreeSelect 的
+  indeterminate 回填；
+- **引入跨渲染状态**：倒计时 / 持久化 / 异步请求 / 展开键派生；
+- **消费 composite 及以上能力**：composite+ 组件、`@walnut/hoc`、`@walnut/ui-motion`；
+- **消费 i18n 文案座位**（base 的文案一律走 props；permission 等非文案座位不在此列）。
+
+**行数与组合密度不是判据**：DatePicker（14 行、单 naive）是 base 的极点；Checkbox
+（`index.vue` 20 行，公开导出是 `WithValue` 包过的 options 组件）是 composite 的极点；
+ButtonGroup（17 行、只组合 base Button）是 composite 的最薄样本；Scrollbar（单 `NScrollbar` +
+命令式 inst + 无障碍座位）证明 composite 不等于「组合 ≥2 个组件」。
+
+### 3.2 判定顺序
 
 **前置：先算全依赖面。** 组件 import 的模块之外，**模板标签经 resolver 解析到的组件、组合到的
 admin 组件、宿主构建期虚拟模块（`virtual:*`）都算依赖**。命中 admin 组件 / `virtual:*` / `@/`
@@ -49,10 +72,12 @@ admin 组件、宿主构建期虚拟模块（`virtual:*`）都算依赖**。命�
    admin」）：三方库走 **optional peer**，宿主 public 资产（tinymce 脚本 / CodeMirror 语言包）
    与消费者编译配置（cropperjs 的 `isCustomElement`）留在消费方并在 plugin README 记契约。
    **`virtual:*` 等宿主构建期虚拟模块仍留 admin**。
-4. import 了 `@walnut/ui` 中**已属于 composite 及以上**的组件，或 `@walnut/hoc/WithValue`，
-   或把 base 组件组合成新的 options / 弹层 / 请求 / 持久化契约？→ `ui-composite`
-   （base 组件之间可以互相组合，不算越层）。
-5. 只 import `naive-ui` 与轻工具，只做透传；或是零依赖的静态展示原语？→ `ui-base`。
+4. 命中 §3.1 的任一「不再透传」触发面（调用形态 / 值语义 / 跨渲染状态 / composite+ 能力 /
+   i18n 文案座位）？→ `ui-composite`。**组合本身不是判据**：2026-12-03 复核时 29 个 composite
+   组件中只有 9 个直接 import base 组件，其余靠追加的契约 / 能力落层；base 组件之间互相组合
+   不算越层。
+5. 只 import `naive-ui`、轻工具与平台包（`@walnut/client` / `@walnut/types` / `@walnut/utils` /
+   `@walnut/contract`），且仍是透传（§3.1）；或是零依赖的静态展示原语？→ `ui-base`。
 6. 不 import `naive-ui`、且做过渡 / 动画 / 滚动等**时间维度**的展示？→ `ui-motion`。
 7. 有 Table / Form / CRUD 级编排，或 import `@walnut/contract` 的分页 / 校验契约？→ `ui-advanced`。
 
