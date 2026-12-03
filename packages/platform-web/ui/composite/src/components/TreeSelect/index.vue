@@ -7,7 +7,7 @@ import { NTreeSelect } from 'naive-ui'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 defineOptions({
-  name: 'Name',
+  name: 'WCompUITreeSelect',
 })
 
 const { treeSelectProps, multiple = false } = defineProps<ICompUITreeSelectProps>()
@@ -18,7 +18,7 @@ const value = defineModel<TreeKey | TreeKey[]>('value')
 
 const internalValue = ref<TreeKey | TreeKey[] | null>()
 
-const nTreeSelctRef = useTemplateRef<TreeSelectInst>('nTreeSelctRef')
+const nTreeSelectRef = useTemplateRef<TreeSelectInst>('nTreeSelectRef')
 
 const expandedKeys = ref<TreeKey[]>()
 const indeterminateKeys = ref<TreeKey[]>()
@@ -50,7 +50,7 @@ async function onFeedback() {
     await nextTick()
 
     // expanded keys
-    const data = nTreeSelctRef.value?.getCheckedData()
+    const data = nTreeSelectRef.value?.getCheckedData()
     // get no children node
     const leafNodeKeyList = data?.options
       .filter((i) => !i!.children || i!.children.length === 0)
@@ -106,7 +106,7 @@ defineExpose({})
 
 <template>
   <NTreeSelect
-    ref="nTreeSelctRef"
+    ref="nTreeSelectRef"
     v-model:expanded-keys="expandedKeys"
     v-model:indeterminate-keys="indeterminateKeys"
     :value="internalValue"
