@@ -394,6 +394,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: 'Package 下沉提案', link: '/content/plans/package-sinking-proposal' },
         { text: 'Package 抽离实施计划', link: '/content/plans/package-extraction-plan' },
         { text: 'mobile-app / miniapp 实施计划', link: '/content/plans/mobile-miniapp-plan' },
+        { text: '桌面端壳实施计划', link: '/content/plans/desktop-app-plan' },
         { text: 'HOC 包实施计划', link: '/content/plans/hoc-package-plan' },
         { text: 'M1 @walnut/ui 建包细致计划', link: '/content/plans/ui-package-m1-plan' },
         { text: 'UI 层级架构计划', link: '/content/plans/ui-layer-architecture-plan' },
@@ -457,6 +458,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: 'i18n 跨端拆包调研（2026-12）',
           link: '/content/industry-research/i18n-cross-end-research',
+        },
+        {
+          text: '桌面端壳选型调研（2026-12）',
+          link: '/content/industry-research/desktop-shell-research',
         },
       ],
     },
