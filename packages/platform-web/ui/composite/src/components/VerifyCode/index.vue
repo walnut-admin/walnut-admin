@@ -1,10 +1,10 @@
 <script lang="ts" setup>
 import type { ICompExtraVerifyCodeProps } from './types'
+import { useUiFormItem } from '@walnut/ui/form-item'
 import { useUiT } from '@walnut/ui/i18n'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { NInputOtp } from 'naive-ui'
-import { useFormItem } from 'naive-ui/es/_mixins'
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useCountdownStorage } from '../../hooks/useCountdown'
 import WButtonRetry from '../ButtonRetry/presentational.vue'
 
@@ -16,8 +16,9 @@ const props = defineProps<ICompExtraVerifyCodeProps>()
 
 const t = useUiT()
 
-const formItem = useFormItem(props)
-const { nTriggerFormInput, mergedDisabledRef, mergedStatusRef, mergedSizeRef } = formItem
+// 不要用 naive 的 useFormItem：它会 provide(null) 截断 disabled / status / size 的继承。
+// 座位只补「输完后触发校验」，继承交给 naive 自己处理。
+const formItem = useUiFormItem()
 
 const OTPValue = ref<string[]>()
 
@@ -57,8 +58,13 @@ async function onClick() {
 // `onFinish` 的契约本身是 Promise，必须 await/return 才能把 rejection 交给边界
 const onOTPFinish = withErrorBoundary('onOTPFinish', async () => {
   await nextTick()
-  nTriggerFormInput()
+  formItem?.triggerValidate('input')
   await props.onFinish!(value.value!)
+})
+
+// 复刻 naive useFormItem 的卸载清理：v-if 切换字段时，旧字段的错误态不应残留到新字段
+onBeforeUnmount(() => {
+  formItem?.restoreValidation()
 })
 </script>
 
@@ -67,9 +73,9 @@ const onOTPFinish = withErrorBoundary('onOTPFinish', async () => {
     <NInputOtp
       v-model:value="OTPValue"
       class="col-span-18 mr-2"
-      :status="mergedStatusRef"
-      :disabled="mergedDisabledRef"
-      :size="mergedSizeRef"
+      :status="status"
+      :disabled="disabled"
+      :size="size"
       @finish="onOTPFinish"
     />
 

@@ -138,6 +138,21 @@ blob→base64、权限座位都在组件内部完成，**不改变消费方的�
 - admin 在 `bootstrap.ts` 的 `ui-locale-seat` 步骤把 app-locale store 的 `getLocale`
   接进来（传 getter，切换语言后组件立即响应）。
 
+## 表单校验座位
+
+`src/form-item.ts` 是**per-field** 的校验能力通道（`@walnut/ui/form-item` 可达）：
+
+- `UI_FORM_ITEM_SEAT`：由**宿主的 FormItem 包装层逐项 `provide`**（admin 的 `WFormItem`），
+  把 `triggerValidate(trigger?)` / `restoreValidation()` 接到该表单项对应的 naive `FormItemInst`；
+  它不是全局 bootstrap 座位；
+- `useUiFormItem()` 取不到时返回 `null`：组件照常工作，只是程序化改值后不主动触发校验
+  （单测 / storybook / 第二个消费方的最小保证）；
+- 消费者是 admin 的 `IconPicker` 与 composite 的 `VerifyCode`：它们需要在赋值后按 `input`
+  触发当前表单项校验，但不能用 naive 的 `useFormItem` —— 那个 mixin 会 `provide(null)`
+  **截断继承**，disabled / status / size 的上下文随之丢失；
+- 这是第七个座位；与 i18n / permission / message 等的区别是**逐表单项 provide**，
+  而不是宿主 bootstrap 全局 provide。
+
 ## 纯净度约束
 
 - **本包不 import 任何能力库**：echarts / codemirror / tinymce / `@zxcvbn-ts` 一类三方能力库

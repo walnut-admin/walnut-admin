@@ -42,7 +42,7 @@
 | Copy                 | 剪贴板按钮（文字 / 图标两种形态），带错误边界                                                                  | naive-ui · `@walnut/utils` · `@vueuse/core`                                                                                           |
 | CountryCallingSelect | 国家码下拉：国旗 / 首选分组 / 白黑名单；默认国家码由 `defaultCountry` prop 注入                                | naive-ui · `@walnut/client` · `@walnut/ui`                                                                                            |
 | AreaCascader         | 区域级联：`loadRoot` / `loadChildren` / `loadFeedback` 三个 loader props 由调用方注入                          | naive-ui                                                                                                                              |
-| VerifyCode           | `n-input-otp` + ButtonRetry + 持久化倒计时                                                                     | naive-ui · `@walnut/utils` · `@vueuse/core`                                                                                           |
+| VerifyCode           | `n-input-otp` + ButtonRetry + 持久化倒计时；输完触发校验走 `@walnut/ui/form-item` 座位                         | naive-ui · `@walnut/ui/form-item` · `@walnut/utils` · `@vueuse/core`                                                                  |
 | CapsLockTooltip      | CapsLock 状态提示；文案由 `tooltipText` prop 传入                                                              | naive-ui · `@vueuse/core`                                                                                                             |
 | EmailInput           | 邮箱后缀自动补全；占位文案由 `placeholderText` prop 传入                                                       | naive-ui · `@walnut/client`                                                                                                           |
 | Scrollbar            | naive Scrollbar 封装 + 横向滚轮劫持；reducedMotion 走 `useUiReducedMotion()` 座位（未 provide 时回落媒体查询） | naive-ui · `@walnut/ui` · `@vueuse/core`                                                                                              |
@@ -99,7 +99,8 @@ network）与倒计时 hook 的持久化存储；
 
 - 禁止 `@/store` / `@/router` / `@/api` / `@/locales` / `vue-i18n` / 模板 `$t`；
 - 禁止反向依赖 `@walnut/ui-plugin`（矩阵 ✗）；允许依赖 base / motion / hoc；
-- 禁止 `@walnut/ui/src/...` 深路径，一律走 exports 子路径。
+- 禁止 `@walnut/ui/src/...` 深路径，一律走 exports 子路径；
+- 禁止 `naive-ui/(es|lib)/...` 私有路径，类型与组件从 naive 根入口取。
 
 ## 导出面
 
@@ -119,6 +120,13 @@ network）与倒计时 hook 的持久化存储；
 base 包 `@walnut/ui/i18n` 的 `useUiT()` 座位（`t(key, params?, fallback?)`，identity fallback）。
 本包**不 import `vue-i18n`**，模板也禁止 `$t`。宿主在 `apps/admin/src/App/src/bootstrap.ts` 的
 `ui-i18n-seat` 步骤 provide 座位。
+
+## 表单校验座位
+
+`VerifyCode` 输完 OTP 后要触发当前表单项校验，走 base 包的 `@walnut/ui/form-item` 座位
+（`useUiFormItem()`）：宿主 FormItem 逐项 provide，组件不 import naive 的 `useFormItem`
+（那个 mixin 会 `provide(null)` 截断 disabled / status / size 的继承）。座位契约见
+[base README](../base/README.md#表单校验座位)。
 
 ## 纯净度约束
 
