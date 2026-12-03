@@ -31,11 +31,15 @@ const APP_HOST = 'bundle'
 const RENDERER_DIR = join(__dirname, '../renderer')
 
 /**
- * admin 构建产物目录：默认相对定位到 `apps/admin/dist`。
- * 打包形态（P3 extraResources）届时通过 `DESKTOP_ADMIN_DIST` 覆盖，本批只跑 dev / 本地形态。
+ * admin 构建产物目录：
+ * - 打包态（P3）：extraResources 把它拷到 `resources/admin/dist`，用 `process.resourcesPath` 解析；
+ * - 开发态：相对定位到 `apps/admin/dist`（electron . 的 appPath 是 `apps/desktop`）；
+ * - `DESKTOP_ADMIN_DIST` 显式覆盖两种模式（本地联调 / 冒烟用）。
  */
 function resolveAdminDistDir(): string {
-  return process.env.DESKTOP_ADMIN_DIST ?? resolve(app.getAppPath(), '..', 'admin', 'dist')
+  if (process.env.DESKTOP_ADMIN_DIST) return process.env.DESKTOP_ADMIN_DIST
+  if (app.isPackaged) return join(process.resourcesPath, 'admin', 'dist')
+  return resolve(app.getAppPath(), '..', 'admin', 'dist')
 }
 
 // 必须在 app ready 之前注册；standard + secure 让模块脚本与 fetch 正常工作。
@@ -161,8 +165,8 @@ function normalizeUserAgent(): void {
 }
 
 async function bootstrap(): Promise<void> {
-  // Windows 通知需要 AppUserModelID 才有正确的来源标识（开发态也会用 Electron 的默认值）。
-  app.setAppUserModelId('com.walnut.admin')
+  // Windows 通知需要 AppUserModelID 才有正确的来源标识；与 electron-builder 的 appId 对齐。
+  app.setAppUserModelId('com.walnut.admin.desktop')
   normalizeUserAgent()
 
   registerAppProtocol()

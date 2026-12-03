@@ -1,0 +1,72 @@
+# electron-builder 配置（P3 分发批）。
+#
+# 产物落 `release/`（gitignored）：NSIS 安装器 + win-unpacked 目录 + 更新元数据
+# （latest.yml / *.blockmap，P4 的 electron-updater 通道直接消费这几份）。
+#
+# admin 构建产物**不进 asar**：作为 extraResources 拷到 `resources/admin/dist`，
+# 主进程在打包态用 `process.resourcesPath` 解析（见 src/main/index.ts）。站点是随壳分发的
+# 独立文件，改 admin 构建不需要重打 asar —— 但也要跟着壳一起发版，不承诺热更。
+appId: com.walnut.admin.desktop
+productName: Walnut Admin
+copyright: Copyright © 2026 Walnut Admin
+
+directories:
+  # 打包产物目录；根 .gitignore 已按这个路径忽略（安装器绝不进 git / turbo 缓存）。
+  output: release
+  buildResources: build
+
+# 只把 electron-vite 的三段构建产物与清单打进 asar；生产依赖由 electron-builder 按
+# package.json 的 dependencies 单独收（当前只有 http-proxy，主进程里是外置 require）。
+files:
+  - dist/**/*
+  - package.json
+
+# 站点产物与托盘图标都放 asar 外：loopback 静态服务直接读真实文件，路径在两种模式下都明确。
+extraResources:
+  - from: ../admin/dist
+    to: admin/dist
+    filter:
+      - '**/*'
+  - from: resources/tray.png
+    to: tray.png
+
+asar: true
+
+# 打包后、生成 NSIS 之前烧 Electron Fuses（只能对最终 exe 生效；安装器会原样收走 win-unpacked）。
+# 钩子同时校验 resources/admin/dist 是否真的拷进产物。
+afterPack: ./build/after-pack.ts
+
+# 未签名交付（D5）：不配签名 / 公证选项；产物走内网或可信渠道 + README 的放行指引。
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  # 由 apps/admin/public/logo.png（1328×1328）生成的多尺寸 ico，含 256×256。
+  icon: build/icon.ico
+
+nsis:
+  # oneClick 与「允许改安装目录」互斥（electron-builder 的 allowToChangeInstallationDirectory
+  # 只在 assisted 安装器生效）—— 本批选 assisted，保留改目录能力；安装仍是一路「下一步」，
+  # 默认目录与桌面快捷方式已预置。若将来要真 one-click，删掉 allowToChangeInstallationDirectory
+  # 并改回 oneClick: true 即可（会导致无法选目录）。
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  # 按用户安装，不要求管理员权限（未签名产物在普通用户下可装；企业内网可自行改 perMachine）。
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Walnut Admin
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+
+# 文件名固定去掉架构/版本噪声，方便放行指引里写「下载 latest 的 exe」；
+# latest.yml 内的 sha512 / size 会随产物自动更新。
+artifactName: WalnutAdmin-${version}.${ext}
+
+# 更新元数据（latest.yml）只有声明 publish 才会产出；P3 不接 updater，这里先给 generic
+# provider 的占位地址，P4 落地静态托管 / Releases 时替换成真实 URL 并接 electron-updater。
+# `--publish never` 已写进 dist:pack，打包过程不会尝试上传。
+publish:
+  provider: generic
+  url: https://www.walnut-admin.com/desktop/updates

@@ -90,6 +90,8 @@ apps/e2e/playwright-report/
 # 桌面壳的 Electron 冒烟（playwright.config.ts，`test:smoke`）产物
 apps/desktop/test-results/
 apps/desktop/playwright-report/
+# 桌面壳安装器产物（electron-builder 的 release/：NSIS exe / blockmap / latest.yml），绝不进 git
+apps/desktop/release/
 # smoke 的本地 MFA 状态（首次绑定生成的 TOTP secret；不能提交）
 apps/desktop/.smoke/
 

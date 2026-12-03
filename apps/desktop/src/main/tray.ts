@@ -1,5 +1,6 @@
 import type { Tray } from 'electron'
 import { join } from 'node:path'
+import process from 'node:process'
 import { app, Tray as ElectronTray, Menu, nativeImage } from 'electron'
 export interface TrayHandlers {
   showMainWindow: () => void
@@ -19,7 +20,9 @@ export interface TrayHandlers {
  */
 export function createAppTray(handlers: TrayHandlers): Tray | null {
   const log = handlers.log ?? ((message: string) => console.info(message))
-  const iconPath = join(app.getAppPath(), 'resources', 'tray.png')
+  const iconPath = app.isPackaged
+    ? join(process.resourcesPath, 'tray.png')
+    : join(app.getAppPath(), 'resources', 'tray.png')
   const image = nativeImage.createFromPath(iconPath)
 
   if (image.isEmpty()) {

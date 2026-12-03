@@ -184,7 +184,10 @@ const config: KnipConfig = {
     // 入口自动推导（显式写会报 "Remove redundant entry pattern"）。
     // renderer 本批是纯 HTML（内联脚本），不在 TS 分析面；长出 TS / SFC 时再补 project。
     'apps/desktop': {
-      project: ['src/**/*.ts'],
+      // electron-builder 通过配置字符串加载 afterPack，不是静态 import —— 显式登记成 entry，
+      // 否则它会被当成「无人使用的文件」，里面的 @electron/fuses 也会跟着误报。
+      entry: ['build/after-pack.ts'],
+      project: ['src/**/*.ts', 'build/**/*.ts'],
     },
 
     // --- 共享包（严格检查 — 这里 knip 价值最大）---
@@ -325,11 +328,11 @@ const config: KnipConfig = {
     // 它不是根包的依赖，而是 apps/desktop 的 devDependency，knip 按根配置归因时看不见。
     'electron',
 
-    // --- 桌面壳：catalog 已进、P3/P4 才接线 ---
-    // P1 只建骨架（build / dev / 启动冒烟）；electron-builder 的安装器打包与 electron-updater
-    // 的更新通道分别在 P3 / P4 落地。现在声明它们只为满足 catalog 的「有消费者」门禁
-    // （pnpm/yaml-no-unused-catalog-item），没有静态 import 可给 knip 看。
-    'electron-builder',
+    // --- 桌面壳：catalog 已进、按批次接线 ---
+    // electron-builder 已由 P3 的 dist:pack 脚本与 afterPack 钩子消费（knip 能从脚本里的 bin
+    // 与 build/after-pack.ts 的 import 看见它）；electron-updater 的更新通道留 P4，现在声明
+    // 只为满足 catalog 的「有消费者」门禁（pnpm/yaml-no-unused-catalog-item），没有静态 import
+    // 可给 knip 看。
     'electron-updater',
 
     // --- 只在被 ignore 的目录里被消费 ---

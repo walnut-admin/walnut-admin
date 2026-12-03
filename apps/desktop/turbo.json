@@ -3,8 +3,15 @@
   // 路线 A（2026-12-03 定案，D6）：桌面壳与 admin 同构 —— kind-app + platform-web。
   // 前提是**主进程不依赖 workspace 内的 platform-node 共享包**；Node 能力全部来自 electron
   // 生态的外部 npm 依赖。不新增 platform-desktop 取值。
-  "tags": ["kind-app", "platform-web"]
+  "tags": ["kind-app", "platform-web"],
   // build 的产物目录是 dist/main、dist/preload、dist/renderer，根 turbo.json 的
   // `outputs: ["dist/**", …]` 已完整覆盖，这里不再覆写 build 任务（避免把继承的
   // dependsOn / inputs / env 整块替换掉）。
+  "tasks": {
+    // 安装器打包（P3）：产物几十 MB、输入含版本号与下载资源，进缓存池只会挤占空间；
+    // 只在本地与 P4 的发布 workflow 跑（不在根 build 图里 —— 根 build 不依赖本任务）。
+    "dist:pack": {
+      "cache": false
+    }
+  }
 }

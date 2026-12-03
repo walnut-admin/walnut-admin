@@ -321,6 +321,9 @@ catalog:
   '@commitlint/config-conventional': 21.2.0
   '@compodoc/compodoc': 1.2.1
   '@dotenvx/dotenvx': 2.19.0
+  # 打包产物烧 Electron Fuses（P3 afterPack 钩子直接 import；1.8.0 与 electron-builder
+  # 26.18.1 的传递依赖同版，避免两份实现）。
+  '@electron/fuses': 1.8.0
   '@fingerprintjs/fingerprintjs': 5.3.0
   '@iconify/json': 2.2.562
   '@iconify/tools': 5.0.11
