@@ -4,19 +4,19 @@ import type {
   BaseListResponse,
   IWalnutTableListState,
 } from '@walnut/contract/pagination'
+import type { TypedValueType } from '@walnut/hoc/valueCodec'
 import type { OptionDataItem, Recordable, StringOrNumber } from 'easy-fns-ts'
 import type { SelectMixedOption } from 'naive-ui/lib/select/src/interface'
 import type { PropType } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE } from '@walnut/contract/validation'
-import { WithValueProps } from '@walnut/hoc/WithValue'
 import { useUiMessage } from '@walnut/ui/message'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { toWalnutListParams } from '@walnut/utils/list-filters'
 import { isFunction } from 'easy-fns-ts'
 import { computed, onMounted, ref } from 'vue'
-import WSelect from '../Select/index.vue'
+import WSelect from '../Select/index'
 
 // TODO rework
 defineOptions({
@@ -25,7 +25,18 @@ defineOptions({
 })
 
 const props = defineProps({
-  ...WithValueProps,
+  // 值语义与 Radio / Checkbox / Select 同源（`@walnut/hoc/valueCodec`）：`value` 的形态由
+  // `valueType` / `multiple` / `valueSeparator` 决定。显式声明而不再 spread `WithValueProps`
+  // —— `WithValue` HOC 已删除，这里是本组件自己的受控值契约。
+  value: [String, Number, Boolean, Array] as PropType<
+    string | number | boolean | string[] | number[] | boolean[]
+  >,
+  multiple: Boolean as PropType<boolean>,
+  valueType: {
+    type: String as PropType<TypedValueType>,
+    default: 'string',
+  },
+  valueSeparator: String as PropType<string>,
 
   listFn: {
     type: Function as PropType<(data?: BaseListParams<any>) => Promise<BaseListResponse<any>>>,
@@ -190,6 +201,7 @@ onMounted(async () => {
     :value="value as any"
     :options="getOptions as SelectMixedOption[]"
     :multiple="multiple"
+    :value-type="valueType"
     :value-separator="valueSeparator"
     remote
     clearable
