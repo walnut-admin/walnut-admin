@@ -3,7 +3,7 @@
 > **定位**：把[桌面端套壳选型调研](../industry-research/desktop-shell-research.md)与工程化深查的结论落成**批次骨架**：每批做什么、按什么顺序、验收门禁是什么。「为什么」在调研篇，本篇只写「做什么、怎么验」；逐步操作手册不在本篇。
 > **读者**：执行各阶段的 agent 与评审的仓库所有者。壳选型、主形态与签名策略已于 2026-12-03 定案（Electron + 打包本地 dist，第一版不签名）；P0 缩为纯工程验证。
 > **权威边界**：批次拆解、验收口径与已拍板决策以本篇为真源；壳选型论证与行业案例以调研篇为真源；现状判断以[架构地图](../monorepo/architecture.md)为准。与代码冲突时以代码为准并回改本篇。
-> **状态**：**P0 / P1 / P2 / P3 已落地**（2026-12-03 立项；同日壳选型、主形态、签名策略与 platform 路线定案；P2 于同日完成壳最小闭环与 dist 接入方案 A；P3 于同日完成 NSIS 分发配置、打包态资源接入与 Fuses 烧制）。P4（CI 与发版）未开工。批次表随推进更新勾选。
+> **状态**：**P0 / P1 / P2 / P3 / P4 已落地**（2026-12-03 立项；同日壳选型、主形态、签名策略与 platform 路线定案；P2 于同日完成壳最小闭环与 dist 接入方案 A；P3 于同日完成 NSIS 分发配置、打包态资源接入与 Fuses 烧制；P4 于同日完成 release workflow 的 Windows 安装器 job、GitHub Releases 更新通道与 electron-updater 接线，**真实更新链路待首次 tag 验证**）。批次表随推进更新勾选。
 > **口径**：2026-12-03 口径；数量写判据不抄死数——包数以 `pnpm-workspace.yaml` 的 `packages` 字段为准，门禁段以 `tooling/scripts/src/ci/prepush.ts` 的表为准。desktop 目录与包名已建（`apps/desktop` / `@walnut/desktop`），electron 系依赖已进 catalog；正文里仍只引用**当前真实存在**的路径。
 
 ## 0. 已拍板决策
@@ -110,17 +110,17 @@ electron 的 postinstall 会下载 Electron 二进制，pnpm 默认拒绝执行�
 
 ## 3. 批次骨架
 
-节点标记（沿用 Rust 工具链迁移计划的词汇）：**已落地** / **可直接实施**（前置满足即可开工）/ **需拍板**（所有者决定后才能开工）/ **触发制**（条件满足才排期）/ **观望**（不排期，持续观察上游与数据）/ **否决**（不做）。P0 / P1 / P2 / P3 已落地，P4 未开工；以批次表「状态」列为准。
+节点标记（沿用 Rust 工具链迁移计划的词汇）：**已落地** / **可直接实施**（前置满足即可开工）/ **需拍板**（所有者决定后才能开工）/ **触发制**（条件满足才排期）/ **观望**（不排期，持续观察上游与数据）/ **否决**（不做）。P0–P4 已落地（P4 的真实更新链路待首次 tag 验证，见 §5）；以批次表「状态」列为准。
 
 ### 3.0 批次总览
 
-| 批  | 内容                                                        | 前置                   | 标记       | 状态                                                                                             |
-| --- | ----------------------------------------------------------- | ---------------------- | ---------- | ------------------------------------------------------------------------------------------------ |
-| P0  | 工程验证批（electron-vite × Vite 8 / dist 形态 / 自动更新） | —（D1–D6 已拍板）      | 可直接实施 | 进行中（三段构建 / dev 编排 / 启动冒烟 / dist 形态含登录态与 socket 已验；自动更新链待验）       |
-| P1  | workspace 接线批                                            | P0 出口结论            | 可直接实施 | 已落地（骨架 + workspace 接线；安装器与 dist:pack 留 P3）                                        |
-| P2  | 壳最小闭环                                                  | P1                     | 可直接实施 | 已落地（loopback 接入 / 托盘 / deep link / 通知 / 版本协商 / 安全清单；Fuses 与开机自启见 §3.3） |
-| P3  | 分发批（未签名交付 + 放行指引）                             | P2；macOS 分期为资源门 | 可直接实施 | 已落地（NSIS 配置 / admin dist extraResources / 图标 / Fuses 烧制 / 放行指引；自动更新留 P4）    |
-| P4  | CI 与发版批                                                 | P2；P3 的分发口径      | 可直接实施 | 未开工                                                                                           |
+| 批  | 内容                                                        | 前置                   | 标记       | 状态                                                                                                        |
+| --- | ----------------------------------------------------------- | ---------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
+| P0  | 工程验证批（electron-vite × Vite 8 / dist 形态 / 自动更新） | —（D1–D6 已拍板）      | 可直接实施 | 已落地（三段构建 / dev 编排 / 启动冒烟 / dist 形态含登录态与 socket 已验；自动更新链由 P4 接线）            |
+| P1  | workspace 接线批                                            | P0 出口结论            | 可直接实施 | 已落地（骨架 + workspace 接线；安装器与 dist:pack 留 P3）                                                   |
+| P2  | 壳最小闭环                                                  | P1                     | 可直接实施 | 已落地（loopback 接入 / 托盘 / deep link / 通知 / 版本协商 / 安全清单；Fuses 与开机自启见 §3.3）            |
+| P3  | 分发批（未签名交付 + 放行指引）                             | P2；macOS 分期为资源门 | 可直接实施 | 已落地（NSIS 配置 / admin dist extraResources / 图标 / Fuses 烧制 / 放行指引；自动更新留 P4）               |
+| P4  | CI 与发版批                                                 | P2；P3 的分发口径      | 可直接实施 | 已落地（release.yml desktop job / GitHub Releases 通道 / electron-updater 接线；真实更新待首发验证，见 §5） |
 
 ### 3.1 P0 工程验证批
 
@@ -251,6 +251,16 @@ electron 的 postinstall 会下载 Electron 二进制，pnpm 默认拒绝执行�
 - 三表与钉死测试同步；`pnpm prepush` 绿；`apps/e2e` 既有套件不受影响。
 - 版本号与 fixed 组锁步；release 编排零改动或仅登记新包。
 
+**落地记录（2026-12-03）**：
+
+- **PR 门禁保持轻量**：`ci.yml` 零新增 job —— desktop 由 `turbo run lint / types:check / test --affected` 与 `lint:turbo-cache` 自动覆盖，构建口径是 electron-vite 三段产物（`turbo run build --filter=@walnut/desktop` 实测只含 desktop 自身及其工具链依赖，不含 admin、不含 `dist:pack`）。安装器只在 tag 的 release workflow 里打。
+- **发布 workflow 选型**：扩展现有 `.github/workflows/release.yml`（tag `v*.*.*` 已是触发面，`concurrency` 组按 ref 命名、`cancel-in-progress: false`，天然对同 tag 重复推送防抖），新增 `desktop` job 而**不新建 workflow** —— 仓库里 GitHub Release 的唯一创建点是该文件的 `release` job；第二个 workflow 在同一个 tag 上并发 create 会互抢。`desktop` 用 `needs: [release]` 等 Release 建好再挂资产，`deploy` 刻意不依赖它（桌面失败不阻塞服务端上线）。
+- **desktop job 形态**：`windows-latest`；照 ci.yml 惯例 `pnpm/action-setup` + `actions/setup-node@v4`（Node 24，`cache: pnpm`）+ `pnpm install --frozen-lockfile`；解密 env（admin 构建需要 VITE_*）；先断言 tag 与 `apps/desktop/package.json` 版本一致；`turbo run build --filter=@walnut/admin`（**不能只 filter desktop** —— admin 不是 desktop 的 workspace 依赖，但 `extraResources` 读 `../admin/dist`，已用 `turbo --dry=json` 证明）；`pnpm --filter @walnut/desktop dist:pack`；最后 `gh release upload <tag> <exe> <blockmap> latest.yml --clobber`。`permissions` 只给 job 级 `contents: write`，`GH_TOKEN` 只绑在 upload 这一 step；workflow 无任何签名步骤（D5），job 超时 45 分钟。
+- **更新通道**：`build/electron-builder.yml` 的 publish 从 generic 占位改为 **github provider**（owner/repo 写死为 `walnut-admin/walnut-admin`，取自 git origin；本地与 CI 都不依赖远端配置）。`dist:pack` 仍是 `--publish never`，本地无 `GH_TOKEN` 可正常打包（实测）；产物含 `resources/app-update.yml`（provider: github）与 `latest.yml`。electron-updater 从 devDependencies 挪到 `dependencies`（并且是 `package.json` 里的真实 semver，**不进 catalog**）：electron-builder 26 会校验该字段可解析为 >=4.0.0（`catalog:` 直接让打包失败），且 electron-vite 默认只把 `dependencies` 外置、electron-builder 才会把它与传递依赖收进 asar。
+- **壳内接线**：新增 `src/main/updater.ts`（不 import electron / electron-updater 的纯逻辑，autoUpdater / confirmInstall / 定时器都可注入，便于单测）与 `index.ts` 的打包态动态装载。行为：启动后延迟 8 秒检查一次 + 托盘「检查更新」（60 秒冷却）；`download-progress` 每跨 10% 记一条（百分比 / 已下载 / 总量 / 速率）；下载完成弹「立即重启 / 稍后」，前者 `quitAndInstall()`，后者退出时自动安装（`autoInstallOnAppQuit`）。未打包态只记一行日志、零网络。electron-updater 是 CJS 且 `autoUpdater` 经 `Object.defineProperty` 导出，`import()` 的静态分析拿不到它 —— 打包态实测 `autoUpdater` 为 undefined，改用 `createRequire`（`index.ts` 顶部有注释）。
+- **本地验证口径（2026-12-03）**：updater 单测 9 条（未打包零网络 / 启动延迟 / 检查失败不抛 / 手动冷却 / 下载完成确认与重复事件去重 / 进度日志阈值）；`dist:pack` 无 token 产出三件套；`win-unpacked` 实跑 0.1.24：日志显示找到 GitHub latest Release `v0.1.24`，并按预期在下载 `latest.yml` 时 404（该 Release 尚无本批资产），错误被 updater 捕获、窗口正常。
+- **不做 / 后置**：不做灰度（`stagingPercentage` 本批不用，未签名交付先全量）；不做签名（D5）；不做 macOS / Linux 产物；不在 PR 门禁里打包。
+
 **依赖**：P2；P3（分发口径）。
 
 ## 4. 风险与回退
@@ -275,6 +285,7 @@ electron 的 postinstall 会下载 Electron 二进制，pnpm 默认拒绝执行�
 | 14  | socket.io 与 HTTP 不同端口               | 单一 origin 配置下 `/socket` 会打到 API 端口而 404                                         | `DESKTOP_SOCKET_ORIGIN` 独立配置 + 路径前缀；真实链路（轮询 + ws upgrade）已验证                                                                             |
 | 15  | 打包态资源路径漂移                       | `extraResources` 落点（admin dist / 托盘图标）与主进程解析不一致时，安装后白屏或托盘无图标 | 路径只在 `resolveAdminDistDir` / `tray.ts` 一处分支；afterPack 断言 `resources/admin/dist/index.html`；打包态冒烟读主进程日志核对静态根                      |
 | 16  | 首次 pack 资源下载                       | Electron / NSIS / 7zip 从 GitHub 下载，受限网络下超时或耗时数分钟                          | 只在命令环境配镜像（`ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR`），不写进仓库；P4 在 CI 侧评估缓存 / 镜像，PR 门禁不打包                          |
+| 17  | 自动更新 Release 资产不齐 / 被网络拦     | 检查更新报 404 / 下载失败；用户停留在旧版本，Chromium 漏洞窗口扩大                         | desktop job 失败可对同一 tag 重跑补挂；updater 的错误只记日志、不阻塞壳启动与登录；首发按 §5.1 清单验收                                                      |
 
 ### 4.2 回退
 
@@ -294,6 +305,20 @@ electron 的 postinstall 会下载 Electron 二进制，pnpm 默认拒绝执行�
 | U1  | macOS 分发与 CI 开启时机   | 所有者     | 等真实 mac 用户 / 需求出现，Apple Developer 与 macOS runner 资源到位再开                | 触发时   |
 | U2  | electron-builder 27 线评估 | 架构       | 26.x 稳定线起步；27 线（Ed25519 清单签名等新行为）在 P4 前评估，差异以实测为准          | P4 前    |
 | U3  | 签名能力触发路径           | 所有者     | 出现真实对外分发需求时评估本地离线路径（OV 证书硬件 token、开发机手工签）；云签名非默认 | 触发时   |
+| U4  | 自动更新首次真实链路       | 发版执行人 | 首个 P4 之后的 tag 按 §5.1 清单逐项核对；失败可对同一 tag 重跑 desktop job 补挂资产     | 首次 tag |
+
+### 5.1 首次真实发版验证清单（P4 遗留）
+
+以下事项本地无法完整验证（缺真实 GitHub runner / Release 资产 / 旧版安装态），必须由一个真实 tag 打通：
+
+1. **workflow 在真实 runner 上的行为**：`windows-latest` 上 `pnpm install --frozen-lockfile`、admin 构建、`electron-builder` 下载 Electron / NSIS / 7zip 资源均未被网络策略阻断（限流网络下可能超时；镜像只在命令环境配，不进仓库），45 分钟上限是否充足。
+2. **Release 资产挂接**：`gh release upload` 成功；`gh release view <tag> --json assets` 能列出 `WalnutAdmin-<version>.exe`、`WalnutAdmin-<version>.exe.blockmap`、`latest.yml` 三个资产；Release 既不是 draft 也不是 prerelease（electron-updater 只认 latest）。
+3. **清单与产物一致**：`latest.yml` 的 `version` 等于 tag、`sha512` / `size` 与实际 exe 一致（分发侧可用 `certutil -hashfile <exe> SHA512` 复核）。
+4. **真实升级链路**：安装上一 tag 的 exe（旧版本）→ 启动 → 托盘「检查更新」（或等 8 秒自动检查）→ 日志出现 GitHub latest 查询、`latest.yml` 下载、`download-progress`、`update-downloaded` → 点「立即重启」→ 重启后 `desktop.getVersion()` 为新版本；选择「稍后」时退出应用应自动安装。
+5. **增量更新**：观察 `.blockmap` 是否被请求（服务端 206 / 只下载差量）；失败则退回全量下载也应能完成（`.blockmap` 缺失不应阻塞更新）。
+6. **未签名与更新共存**：SAC 开启的机器升级新版安装器时的行为（可能被直接阻断，按 README 的可信渠道 / 放行指引处理）；SmartScreen 对下载的 exe 的提示符合预期。
+7. **失败不阻塞**：断网启动只有 updater 错误日志、窗口正常；Release 里缺 `latest.yml` 时点击检查只记 404 错误（本地已实测到这一点）。
+8. **重跑语义**：同一 tag 在 Actions 里 Re-run desktop job，`--clobber` 覆盖资产不报 `AlreadyExists`；旧版本 updater 在重跑后仍能拿到完整三件套。
 
 **已关闭（2026-12-03 定案）**：原 U1 壳选型 → D3（Electron）；原 U2 主形态 → D4（打包本地 dist）；原 U3 tags 路线 → D6（路线 A）；原 U4 tsconfig → 批内默认值（ts.json）；原 U5 Windows 签名 → D5（第一版不签名、不引入云服务）；原 U6 macOS 分发 → D5（Windows-first 分期，保留为上表 U1）；原 U7 Tauri 对照 spike → 取消（D3）；原 U8 Linux → 红线（D5 维持）；原 U9 electron-builder 版本线 → 批内默认值（26.x 起步，保留为上表 U2）。
 

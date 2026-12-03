@@ -35,7 +35,7 @@ pnpm --filter @walnut/desktop dist:pack
 产物在 `apps/desktop/release/`（已 gitignore，不进 git / turbo 缓存）：
 
 - `WalnutAdmin-<version>.exe` —— NSIS 安装器；assisted 模式，安装过程中可改安装目录，按用户安装（不强制管理员权限）。
-- `latest.yml` —— electron-updater 的 generic provider 清单（版本号 / 文件 / sha512 / size）；P4 的更新通道直接消费它。
+- `latest.yml` —— electron-updater 的 GitHub provider 清单（版本号 / 文件 / sha512 / size）；随 Release 资产一起发布，自动更新直接消费它。
 - `WalnutAdmin-<version>.exe.blockmap` —— 增量更新用的块索引，与 `latest.yml` 同批上传。
 - `win-unpacked/` —— 未打包目录，可直接运行 `Walnut Admin.exe` 做冒烟。
 
@@ -45,6 +45,39 @@ pnpm --filter @walnut/desktop dist:pack
 
 构建机首次打包会下载 Electron / NSIS / 7zip 资源；网络受限时只在**命令环境**里配镜像
 （例如 `ELECTRON_MIRROR`、`ELECTRON_BUILDER_BINARIES_MIRROR`），不要把镜像写进仓库配置。
+
+## 自动更新（P4）
+
+**通道**：GitHub Releases（`electron-builder.yml` 的 `publish.provider: github`，
+owner/repo = `walnut-admin/walnut-admin`，取自 git origin 并写死，避免本地与 CI 依赖远端配置）。
+打包态 `resources/app-update.yml` 由 electron-builder 生成，electron-updater 的行为是：
+
+1. 查仓库的 **latest** Release（非 draft、非 prerelease）；
+2. 从该 Release 的资产里下载 `latest.yml`（`https://github.com/<owner>/<repo>/releases/download/<tag>/latest.yml`）；
+3. 按清单里的 `sha512` 校验并下载 `WalnutAdmin-<version>.exe`（`.blockmap` 用于增量）。
+
+因此发版时 **exe / `.exe.blockmap` / `latest.yml` 三件套必须挂在同一个 Release 里**，
+由 `.github/workflows/release.yml` 的 `desktop` job 在 tag 推送后自动完成（`gh release upload --clobber`）。
+
+**检查入口**：
+
+- 启动后延迟 8 秒自动检查一次（避开窗口 / loopback 初始化）；
+- 托盘菜单「检查更新」可手动触发（60 秒冷却，避免连点打多轮）；
+- **只在打包态启用**：`app.isPackaged === false` 时只记一行日志，不 import electron-updater、不发任何请求。
+
+**更新语义**：
+
+- 发现新版本自动下载（`autoDownload`），`download-progress` 按每 10% 打一条日志（百分比 / 已下载 / 总量 / 速率）；
+- 下载完成后弹确认框：「立即重启」→ `quitAndInstall()`；「稍后」→ 退出应用时自动安装
+  （`autoInstallOnAppQuit`）；
+- 检查 / 下载失败只记日志，不影响壳启动（离线或被网络策略拦截时退化）；
+- 未签名（D5）与 Windows NSIS 自洽：electron-updater 在 Windows 上不强制校验发布者签名
+  （macOS 的 Squirrel.Mac 才强制），本仓不配 `publisherName`，故不会因未签名而拒绝更新。
+
+**发布口径**：壳随 `versioning.fixed` 组与全仓同版本；`dist:pack` 固定带 `--publish never`
+（本地无 `GH_TOKEN` 也不会尝试上传），上传只发生在 tag 触发的 release workflow。
+首次真实 tag 才能验证的项（真实 runner 打包、GitHub 资产挂接、旧版 → 新版真实下载重启）
+列在计划 §5 的「首次真实发版验证清单」。
 
 ## 未签名交付与放行指引（第一版口径，D5）
 
@@ -76,6 +109,7 @@ Smart App Control（SAC）开启时，未签名且无信誉的应用会被**直�
 
 - 仅 Windows x64；macOS / Linux 不在第一版范围。
 - 未签名：SmartScreen / SAC 的提示按上面的指引处理。
-- 自动更新通道未接（P4）；当前 `latest.yml` 里的 provider 地址是占位值。
+- 自动更新的端到端链路（GitHub Release 资产 → 真实下载 → 重启生效）需首次真实 tag 验证；
+  在那之前，旧版本点击「检查更新」会因 Release 里还没有 `latest.yml` 而记一条错误日志（不影响使用）。
 - 后端看到的客户端 IP 恒为 `127.0.0.1`（loopback 反代所致），IP 维度风控在桌面端会退化；
   详见 `src/main/loopback.ts` 头部注释与计划风险表。
