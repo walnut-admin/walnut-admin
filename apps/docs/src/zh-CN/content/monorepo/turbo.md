@@ -159,6 +159,7 @@ L3/L5 真正把 server lib 升包时启用。轴完整性由 `pnpm walnut lint:t
 | `@walnut/server`            | `kind-app`, `platform-node`                                                                                                             |
 | `@walnut/e2e`               | `kind-app`, `platform-node`                                                                                                             |
 | `@walnut/desktop`           | `kind-app`, `platform-web`（路线 A：主进程零 workspace node 依赖，Node 能力来自 electron 生态的 npm 依赖）                              |
+| `@walnut/mobile-app`        | `kind-app`, `platform-web`（Capacitor 壳承载浏览器 WebView；`platform-mini` 只给 Taro 小程序）                                          |
 | `@walnut/contract`          | `kind-lib`, `platform-any`, `layer-infra`                                                                                               |
 | `@walnut/types`             | `kind-lib`, `platform-any`, `layer-infra`（`walnut.platform` 标 `web`：只有前端消费；tag 表达「可被谁依赖」，元数据表达「实际消费方」） |
 | `@walnut/utils`             | `kind-lib`, `platform-any`, `layer-infra`                                                                                               |
