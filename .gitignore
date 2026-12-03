@@ -87,6 +87,12 @@ apps/e2e/.e2e/
 apps/e2e/test-results/
 apps/e2e/playwright-report/
 
+# 桌面壳的 Electron 冒烟（playwright.config.ts，`test:smoke`）产物
+apps/desktop/test-results/
+apps/desktop/playwright-report/
+# smoke 的本地 MFA 状态（首次绑定生成的 TOTP secret；不能提交）
+apps/desktop/.smoke/
+
 # AI agent workspace (ZCode plans, scratch)
 .zcode/
 
