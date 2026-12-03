@@ -1,6 +1,6 @@
 # 桌面端壳选型调研（2026-12）
 
-> **状态：调研 · 2026-12-03 定版（as-of 快照，不随代码维护）**
+> **状态：调研 · 2026-12-03 定版（as-of 快照，不随代码维护；2026-12-03 追记定案）**
 >
 > **定位**：industry-research 栏目的专项调研——给「桌面端壳」第一批次提供事实基线与外部对照。
 > 配套实施计划见 [desktop-app-plan.md](../plans/desktop-app-plan.md)（与本篇同期创建），它负责「怎么落、
@@ -479,6 +479,38 @@ Ferdium / Rambox 这类 Electron webview 套壳长期存在「上游站点改版
 | 17  | NW.js 社区规模 / Neutralino 无内置更新器           | 为定性结论，未做定量 / 文档级核实                                                                                                            | 作为「不作为主案」的辅助理由，不作硬判据                     |
 | 18  | Cherry Studio / Tauri 官方插件的数量级对比         | 生态规模未做定量统计                                                                                                                         | 只写「第三方生态较小」，不写倍数                             |
 | 19  | 检索限流影响                                       | 部分搜索曾受 429 限流，Wails 文档细节、Ferdium 定位依赖单次抓取                                                                              | 引用前重核；不影响主结论                                     |
+
+## 追记（2026-12-03）：选型定案
+
+> 本节**只追加**：前文 §0–§8 的调研内容、建议与存疑表按 as-of 快照保留、不改写；§0 第 5 条与 §7
+> 的「建议」由本节升级为定案记录；§8 中 Azure 定价等因本次搁置而失效的口径，以本节为准。
+
+**定案一：壳 = Electron（electron-vite + electron-builder）。** 依据：所有者拍板 + 行业证据补强——
+DeepSeek Harness 官方桌面端亦为 Electron（薄 Electron 层包 Web UI、内置 Node 运行时；2026-09 报道，
+非官方技术文档：
+[Binance Square 报道](https://www.binance.com/en/square/post/09-15-2026-deepseek-harness-desktop-app-appears-in-official-repository-366805153281047) 与
+[OrcaRouter 报道](https://orcarouter.ai/blog/deepseek-harness-desktop-app)；其签名做法未核实，不采信）。
+所有者口径「这赛道没有别的太好竞品」。**Tauri 对照 spike 取消**（原 §7.2 的「推到 mobile 批次」不再
+作为实施动作）；Tauri 期权仅靠 §7.3 的 shim 架构红线保留——壳 API 收敛单模块，未来换壳只重写壳层。
+
+**定案二：主形态 = 打包本地 dist。** loadURL 远程站仅作演示 / 灰度模式保留（§5 的形态判断转为定案）。
+
+**定案三：签名 = 第一版不签名。** 不引入云端签名服务（Azure Artifact Signing 搁置 / 否决）与密钥
+管理；Windows 产物走内网 / 可信渠道分发，随包交付 SmartScreen / Smart App Control 放行指引。未来
+出现真实对外分发需求时，优先评估**本地离线路径**（OV 证书硬件 token、开发机手工签）；云签名服务
+不是默认选项。§6.4 的签名资源清单保留作触发时的评估底稿。
+
+**定案四：macOS = Windows-first 分期。** Apple Developer 账号与 macOS CI 等真实 mac 用户 / 需求
+出现再启动（§1 的「三平台可分阶段」按此执行）。
+
+**定案五：tags = 路线 A。** 桌面壳 tags = kind-app + platform-web（与 admin 同构）；配套红线「主
+进程不依赖 workspace 内 platform-node 共享包」（Node 能力来自 electron 生态 npm 外部依赖）；不新增
+platform-desktop。与 mobile 篇 miniapp 的 platform-mini 取值互不牵连。
+
+**批内默认值（按建议落地）**：桌面 tsconfig = `ts.json`（主进程 Node TS；renderer 若长出 SFC 局部
+覆写 vue.json）；electron-builder 26.x 稳定线起步，27 线（Ed25519 清单签名等新行为）在 P4 前评估；
+Linux 维持不做（红线）。实施接线见 [desktop-app-plan.md](../plans/desktop-app-plan.md) 的 D3–D6 与
+§5。
 
 ## 相关文档
 

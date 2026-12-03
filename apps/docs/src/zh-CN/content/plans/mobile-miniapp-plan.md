@@ -3,26 +3,36 @@
 > **定位**：把 [mobile-app / miniapp 选型调研](../industry-research/mobile-miniapp-selection-research.md) 的结论落成**批次骨架**：每批做什么、按什么顺序、验收门禁是什么。「为什么」在调研篇，本篇只写「做什么、怎么验」；逐步操作手册不在本篇。
 > **读者**：执行各阶段的 agent 与评审的仓库所有者。选型已于 2026-12-03 定案，P0 验证批通过后进入 P1。
 > **权威边界**：批次拆解、验收口径与已拍板决策以本篇为真源；选型论证与对比数据以调研篇为真源；现状判断以[架构地图](../monorepo/architecture.md)为准。与代码冲突时以代码为准并回改本篇。
-> **状态**：**规划中 · 未开工**（2026-12-03 立项；同日选型定案并重排 P0）。批次表随推进更新勾选；P0 验证批未过之前不进入 P1。
+> **状态**：**规划中 · 未开工**（2026-12-03 立项；同日选型定案并重排 P0；第二轮拍板完成 platform 轴、i18n 形态、key 域与语言切换四项）。批次表随推进更新勾选；P0 验证批未过之前不进入 P1。
 > **口径**：2026-12-03 口径；数量写判据不抄死数——包数以 `pnpm-workspace.yaml` 的 `packages` 字段为准，门禁段以 `tooling/scripts/src/ci/prepush.ts` 的表为准。**尚未存在的路径与包名在正文里不加反引号**（`lint:docs-refs` 会把反引号里的路径当真实引用）。
 
 ## 0. 已拍板决策
 
 本节把**选型建议输入**固化为可执行决策；论证、对比数据与来源在调研篇，本篇不复述。
 
-| 编号 | 决策项           | 结论                                                                                                                                                                                                                                                                                                                                   | 依据                                               |
-| ---- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| D1   | 应用与位置       | 新增 apps/mobile-app（Vue 3 + Vite web 内核 + Capacitor 原生壳）与 apps/miniapp（Taro Vue 3 微信小程序）。目标拓扑草案里的 mobile-web 即 mobile-app 口径，仓库统一叫 mobile-app。                                                                                                                                                      | 调研篇 · 选型结论；目标拓扑草案（2026-12-03 输入） |
-| D2   | 主选型方向       | **定案**：App 端 = Vue 3 + Vite + Capacitor；小程序 = Taro Vue 3（标准 Vue 生态两栈）。uni-app / uni-app x 彻底出局，**不做对照实验**（UTS spike 与性能实测取消）；理由：Vapor 只覆盖 App 端、小程序无收益，App 端直接用 Vue 原生 H5 + Capacitor。传统 uni-app 出局（官方 App 平台 2027 年初停维）。                                   | 调研篇 · 2026-12-03 追记定案                       |
-| D3   | 共享层纪律       | 共享包只放纯 TS：零 Node API、零 DOM；HTTP 传输走 adapter 注入（App 端 CapacitorHttp，小程序端 Taro.request），**不在共享包绑死 axios**；共享包不认识业务拦截器与 UI。                                                                                                                                                                 | 调研篇 · 共享层与兼容矩阵                          |
-| D4   | 工具链解耦       | miniapp 用 Taro 自带 Webpack5，**不与桌面 Vite 8 共链**；`@tarojs/*` 全家桶用 catalog 锁同一版本；两个 app 各自拥有构建配置，不共享桌面 Vite 插件表。                                                                                                                                                                                  | 调研篇 · Taro 编译链与兼容矩阵                     |
-| D5   | UI 分端分包      | **UI 按端独立、只共享逻辑层**：不抽跨端 UI 组件。miniapp 不复用 web / mobile-app 的 UI；ui-web 对应既有 `@walnut/ui` 组的 base / composite / motion / plugin 子包（概念对应不改名）；ui-mini 触发制新建，首个可复用组件出现前留在 app 内。                                                                                             | 调研篇 · monorepo 组织经验与选型含义               |
-| D6   | 原生壳位置       | 按目标拓扑草案放 infra/native/{android,ios}，Capacitor 的 androidPath / iosPath 指过去；若 PoC 出现工具链摩擦（Gradle / Xcode / CI 路径），回退到 app 内目录，只改配置一行。                                                                                                                                                           | 目标拓扑草案（2026-12-03 输入）                    |
-| D7   | 本篇的真源地位   | 本篇是新端工作的**唯一执行真源**；[Package 抽离实施计划](./package-extraction-plan.md) 只保留接口与指针，不在那边展开新端批次。                                                                                                                                                                                                        | 2026-12-03 所有者口径                              |
-| D8   | 前端共享 Zod 层  | **拍板建独立 schemas 包**（前端共享 Zod 校验层）。ADR 0016 是**后端**校验策略 ADR（NestJS class-validator + 自定义装饰器体系），不是全仓禁令；其触发条件第 1 条（前端接入 Zod）与第 4 条（3+ 前端共享同一后端）由本专项满足；后端 class-validator 维持现状。包名 / 形态（独立包，对齐目标拓扑草案的 schemas 位）与首个消费面在 P2 落。 | 2026-12-03 所有者拍板；ADR 0016 正文与触发条件     |
-| D9   | i18n 拆包        | 方向拍板拆包（重开 ADR 0017 追记的「维持不建」红线）；形态按 [i18n 跨端调研](../industry-research/i18n-cross-end-research.md) 的推荐案评审后落（引擎无关 core 包 + 各端薄 adapter）；包建在 P2，不预建。                                                                                                                               | 2026-12-03 所有者拍板；i18n 调研篇                 |
-| D10  | L4 headless 拆分 | 维持 ADR 0037 **不启动** headless 抽包；新端表单 / 表格端内实现（mobile-app 可消费 `@walnut/ui` 四层包基础能力，miniapp 用 Taro 生态组件）；未来 2+ 端出现同构表单规则的事实再重开 ADR 0037。                                                                                                                                          | 2026-12-03 所有者拍板；ADR 0037 Decision 4         |
-| D11  | 顶层执行顺序     | 桌面端壳（Electron / Tauri 类套壳）为**第一批次**先行——更贴近现有 web 生态、只是壳选型；桌面端计划见 [desktop-app-plan.md](desktop-app-plan.md)。桌面端完成后再启动本篇的 mobile / miniapp 批次。                                                                                                                                      | 2026-12-03 所有者拍板                              |
+| 编号 | 决策项             | 结论                                                                                                                                                                                                                                                                                                                                                                        | 依据                                                                                    |
+| ---- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| D1   | 应用与位置         | 新增 apps/mobile-app（Vue 3 + Vite web 内核 + Capacitor 原生壳）与 apps/miniapp（Taro Vue 3 微信小程序）。目标拓扑草案里的 mobile-web 即 mobile-app 口径，仓库统一叫 mobile-app。                                                                                                                                                                                           | 调研篇 · 选型结论；目标拓扑草案（2026-12-03 输入）                                      |
+| D2   | 主选型方向         | **定案**：App 端 = Vue 3 + Vite + Capacitor；小程序 = Taro Vue 3（标准 Vue 生态两栈）。uni-app / uni-app x 彻底出局，**不做对照实验**（UTS spike 与性能实测取消）；理由：Vapor 只覆盖 App 端、小程序无收益，App 端直接用 Vue 原生 H5 + Capacitor。传统 uni-app 出局（官方 App 平台 2027 年初停维）。                                                                        | 调研篇 · 2026-12-03 追记定案                                                            |
+| D3   | 共享层纪律         | 共享包只放纯 TS：零 Node API、零 DOM；HTTP 传输走 adapter 注入（App 端 CapacitorHttp，小程序端 Taro.request），**不在共享包绑死 axios**；共享包不认识业务拦截器与 UI。                                                                                                                                                                                                      | 调研篇 · 共享层与兼容矩阵                                                               |
+| D4   | 工具链解耦         | miniapp 用 Taro 自带 Webpack5，**不与桌面 Vite 8 共链**；`@tarojs/*` 全家桶用 catalog 锁同一版本；两个 app 各自拥有构建配置，不共享桌面 Vite 插件表。                                                                                                                                                                                                                       | 调研篇 · Taro 编译链与兼容矩阵                                                          |
+| D5   | UI 分端分包        | **UI 按端独立、只共享逻辑层**：不抽跨端 UI 组件。miniapp 不复用 web / mobile-app 的 UI；ui-web 对应既有 `@walnut/ui` 组的 base / composite / motion / plugin 子包（概念对应不改名）；ui-mini 触发制新建，首个可复用组件出现前留在 app 内。                                                                                                                                  | 调研篇 · monorepo 组织经验与选型含义                                                    |
+| D6   | 原生壳位置         | 按目标拓扑草案放 infra/native/{android,ios}，Capacitor 的 androidPath / iosPath 指过去；若 PoC 出现工具链摩擦（Gradle / Xcode / CI 路径），回退到 app 内目录，只改配置一行。                                                                                                                                                                                                | 目标拓扑草案（2026-12-03 输入）                                                         |
+| D7   | 本篇的真源地位     | 本篇是新端工作的**唯一执行真源**；[Package 抽离实施计划](./package-extraction-plan.md) 只保留接口与指针，不在那边展开新端批次。                                                                                                                                                                                                                                             | 2026-12-03 所有者口径                                                                   |
+| D8   | 前端共享 Zod 层    | **拍板建独立 schemas 包**（前端共享 Zod 校验层）。ADR 0016 是**后端**校验策略 ADR（NestJS class-validator + 自定义装饰器体系），不是全仓禁令；其触发条件第 1 条（前端接入 Zod）与第 4 条（3+ 前端共享同一后端）由本专项满足；后端 class-validator 维持现状。包名定为 schemas（本仓 @walnut 作用域、platform-any 纯 TS）；首个消费面 = 新端表单校验（P2 共享层适配批落地）。 | 2026-12-03 所有者拍板；ADR 0016 正文与触发条件                                          |
+| D9   | i18n 拆包          | **形态定案：方案 C**（2026-12-03 形态评审通过）：引擎无关 core 包（i18n-core，platform-any）承载 key 契约与拉取 / 缓存 / 版本协商 / 语言状态机；admin 与 mobile-app 用 vue-i18n adapter，miniapp 用 core 的轻量 t()。包建在 P2，不预建。                                                                                                                                    | 2026-12-03 所有者拍板；[i18n 调研追记](../industry-research/i18n-cross-end-research.md) |
+| D10  | L4 headless 拆分   | 维持 ADR 0037 **不启动** headless 抽包；新端表单 / 表格端内实现（mobile-app 可消费 `@walnut/ui` 四层包基础能力，miniapp 用 Taro 生态组件）；未来 2+ 端出现同构表单规则的事实再重开 ADR 0037。                                                                                                                                                                               | 2026-12-03 所有者拍板；ADR 0037 Decision 4                                              |
+| D11  | 顶层执行顺序       | 桌面端壳（Electron）为**第一批次**先行——更贴近现有 web 生态、只是壳选型；桌面端计划见 [desktop-app-plan.md](desktop-app-plan.md)。桌面端完成后再启动本篇的 mobile / miniapp 批次。                                                                                                                                                                                          | 2026-12-03 所有者拍板                                                                   |
+| D12  | 小程序 platform 轴 | 新增 platform-mini 取值（allow = platform-mini / platform-any），「小程序只能消费纯 TS 共享包」升级为 boundaries 机械门禁；桌面壳走路线 A（platform-web）不新增 platform-desktop——两处与[桌面篇](desktop-app-plan.md) D6 互认。                                                                                                                                             | 2026-12-03 所有者拍板（第二轮）                                                         |
+| D13  | i18n key 命名空间  | **混合模式**：公共文案进公共域单点维护；端特有文案按端分域（mobile.* / miniapp.*）；key 类型按域生成；语言管理页按域筛选。该决策同时是将来「分组按需下发」的基础。                                                                                                                                                                                                          | 2026-12-03 所有者拍板（第二轮）；i18n 调研追记                                          |
+| D14  | miniapp 语言切换   | **v1 就做应用内切换**（不是跟随系统语言）：切换 UI + TabBar / 导航栏标题热刷（Taro.setNavigationBarTitle 逐页刷新）+ 用户偏好持久化（Taro.setStorageSync）。core 的 setLocale 通道与 TabBar 刷新钩子按此设计。                                                                                                                                                              | 2026-12-03 所有者拍板（第二轮）；i18n 调研追记                                          |
+
+**批内默认值（按建议落地，2026-12-03）**：
+
+- miniapp 的 tsconfig 预设 = `ts.json`（无 DOM；Taro 模板若要求专属 compilerOptions 做局部覆盖，不新增预设）。
+- i18n 版本协商一期 = manifest 端点（GET /system/locale/manifest）；ETag 作备选，灰度下发二期。
+- schemas 包名 = 本仓 @walnut 作用域下的 schemas 包（platform-any 纯 TS）；首个消费面 = 新端表单校验。
+- nestjs-i18n 的 92 键维持「与前端字典无交集」现状（不并入 contract）。
 
 ## 1. 目标与原则
 
@@ -31,6 +41,7 @@
 - 在**不动桌面 admin 工具链与行为**的前提下，新增 App（Capacitor 壳）与微信小程序（Taro）两端。
 - 共享层只承载逻辑、类型、schema 与传输接口；两端各自拥有 UI、路由、构建链与发布节奏。
 - **UI 按端独立、逻辑层共享是已定边界**（2026-12-03）：miniapp 是独立的一套 UI，不复用 web / mobile-app 的 H5 UI；共享的只有逻辑层。不再作为待验证项。
+- **小程序端的共享包消费面靠 boundaries 机械拦**（D12）：platform-mini 的 allow 表 = platform-mini / platform-any，误引 platform-web 包直接判红，不再依赖评审记忆。
 - 每批可独立验收、独立回退；选型已于 2026-12-03 定案，P0 只验证共享层接入与真机分发链，不再做选型对比实测。
 - 最终验收口径是一个业务闭环（登录 + 列表 + 表单）在桌面 / App / 小程序三端的业务数据与行为一致（UI 各自独立），而不是「能编译」。
 
@@ -51,6 +62,7 @@
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 不抽跨端 UI 组件                                              | 小程序组件模型、样式隔离与 rpx 和 Web DOM 不同构；跨端抽组件会把两端都做成四不像                                                                 |
 | 不破 platform-any 纯度纪律                                    | 共享包一旦 import DOM / Node API，小程序产物就要 polyfill，主包体积与启动成本立刻失控                                                            |
+| 小程序不消费 platform-web 包（含 `@walnut/ui`）               | platform-mini 的 allow 表机械拦；小程序运行时不等于浏览器，UI 与传输都必须走小程序自己的实现                                                     |
 | 不用 uni-app / uni-app x（2026-12-03 定案出局，未做对照实验） | Vapor 只覆盖 App 端（小程序 / H5 无收益）；App 端直接用 Vue 原生 H5 + Capacitor；传统 uni-app 的 App 平台 2027 年初停维。文献口径保留在调研篇 §7 |
 | 共享包不引入 Node / DOM API                                   | 微信小程序运行环境没有 `process` / `Buffer` / `fs` / `crypto`；App WebView 也不等于浏览器全能力                                                  |
 | 不在共享包绑死 axios                                          | axios 的默认 adapter 依赖 XHR；小程序与原生壳都要注入自己的传输实现，绑定即不可移植                                                              |
@@ -91,20 +103,20 @@ infra/
 
 先说判据：**草案里的一个目录不等于要新建一个包**。映射结果分三种——① 对应既有包（只加消费面或适配缝隙）；② 先留在 app 内、触发制；③ 确需新建包（过 ADR 0035 纯度准入 + 一般抽包门槛）。新建包一律补测试、过建包 checklist。
 
-| 草案项           | 现状（2026-12-03）                                                                                                                                                                                                                                        | 结论                                                                                                                                                                                                             |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| apps/mobile-web  | 不存在；桌面 admin 是 Vue 3 + Vite 8 SPA，Capacitor 只消费 webDir 产物、与 Vue / Vite 版本零耦合                                                                                                                                                          | P1 新建 app；仓库口径 mobile-app。web 内核独立 Vite 配置，不复用 admin 的业务耦合面                                                                                                                              |
-| apps/miniapp     | 不存在；Taro 4.x 对 Vue 3 一等支持，但 `@tarojs/plugin-framework-vue3` 的 peer 锁 Vite ^4 / Webpack ^5                                                                                                                                                    | P1 新建 app；生产走 Taro 自带 Webpack5（D4）                                                                                                                                                                     |
-| packages/api     | 无独立 api 包。HTTP 机制在 `@walnut/http`（axios 实例与缓存 / 取消 / 限流等 adapters，platform-web），生成类型在 `@walnut/api-types`，`@walnut/client` 的 `api/base` 已有 `BaseAPIHttpClient` 的 getter 注入面（但包本身是 platform-web、依赖 DOM / Vue） | 对应既有三包 + **新增传输 adapter 缝隙**（P2）。小程序端不整体 import `@walnut/client` / `@walnut/http`，只消费经纯度审计的子路径与生成类型；是否把 BaseAPI 上收 platform-any 按触发制评估                       |
-| packages/domain  | 不存在；业务逻辑现分在 admin 的 store / views 与 server 的领域 libs                                                                                                                                                                                       | 触发制：至少两端消费同一段非 UI 逻辑（2+ 真实消费者）才建；先留在各 app                                                                                                                                          |
-| packages/schemas | 无跨端运行时 schema 包。后端 DTO 仍走 class-validator（ADR 0016 维持）；zod 4 只用于构建期 env 校验（配置在 `tooling/vite-config/src/env/`）；admin 表单没有 zod 校验层                                                                                   | **已拍板建包**（前端共享 Zod 校验层，D8）：独立包、对齐目标拓扑草案的 schemas 位；包名与首个消费面 P2 定。ADR 0016 是**后端**校验策略（class-validator 维持），前端不受其阻断；其触发条件第 1 / 4 条由本专项满足 |
-| packages/types   | 既有 `@walnut/types`（纯类型、零运行时）                                                                                                                                                                                                                  | 直接消费，不新建                                                                                                                                                                                                 |
-| packages/utils   | 既有 `@walnut/utils`（双端同源 + 平台无关纯函数，ADR 0035）                                                                                                                                                                                               | 直接消费；新增函数按纯度准入，不把「没地方放」的东西扔进去                                                                                                                                                       |
-| packages/i18n    | 现内聚于 `apps/admin/src/locales/`；语言包真源在后端数据库，admin 的 messages 为空                                                                                                                                                                        | **方向已拍板拆包**（重开 ADR 0017 红线，D9）；形态按 [i18n 跨端调研](../industry-research/i18n-cross-end-research.md) 推荐案评审后落（core + 各端薄 adapter）；包建在 P2，不预建                                 |
-| packages/config  | 现内聚于 `apps/admin/src/const/` 与构建期 env schema                                                                                                                                                                                                      | 跨端化触发制；先各自 app 内管理，满足 2+ 消费者或边界收益再建包                                                                                                                                                  |
-| packages/ui-web  | 既有 `@walnut/ui` 组的 base / composite / motion / plugin 子包，组容器在 `packages/platform-web/ui/`                                                                                                                                                      | 概念对应，**不改名**；mobile-app 直接消费这些子包（platform-web 组）                                                                                                                                             |
-| packages/ui-mini | 不存在                                                                                                                                                                                                                                                    | 触发制新建。判据：第二个小程序页面消费同一组件，或组件需要独立测试 / 版本边界；单页面内组件先留在 app                                                                                                            |
-| infra/native     | 不存在                                                                                                                                                                                                                                                    | 按 D6 在 P1 / P4 建目录，**不建 workspace 包**（原生工程不是 TS 包）；Capacitor 配置指过去                                                                                                                       |
+| 草案项           | 现状（2026-12-03）                                                                                                                                                                                                                                        | 结论                                                                                                                                                                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| apps/mobile-web  | 不存在；桌面 admin 是 Vue 3 + Vite 8 SPA，Capacitor 只消费 webDir 产物、与 Vue / Vite 版本零耦合                                                                                                                                                          | P1 新建 app；仓库口径 mobile-app。web 内核独立 Vite 配置，不复用 admin 的业务耦合面                                                                                                                                        |
+| apps/miniapp     | 不存在；Taro 4.x 对 Vue 3 一等支持，但 `@tarojs/plugin-framework-vue3` 的 peer 锁 Vite ^4 / Webpack ^5                                                                                                                                                    | P1 新建 app；生产走 Taro 自带 Webpack5（D4）                                                                                                                                                                               |
+| packages/api     | 无独立 api 包。HTTP 机制在 `@walnut/http`（axios 实例与缓存 / 取消 / 限流等 adapters，platform-web），生成类型在 `@walnut/api-types`，`@walnut/client` 的 `api/base` 已有 `BaseAPIHttpClient` 的 getter 注入面（但包本身是 platform-web、依赖 DOM / Vue） | 对应既有三包 + **新增传输 adapter 缝隙**（P2）。小程序端不整体 import `@walnut/client` / `@walnut/http`，只消费经纯度审计的子路径与生成类型；是否把 BaseAPI 上收 platform-any 按触发制评估                                 |
+| packages/domain  | 不存在；业务逻辑现分在 admin 的 store / views 与 server 的领域 libs                                                                                                                                                                                       | 触发制：至少两端消费同一段非 UI 逻辑（2+ 真实消费者）才建；先留在各 app                                                                                                                                                    |
+| packages/schemas | 无跨端运行时 schema 包。后端 DTO 仍走 class-validator（ADR 0016 维持）；zod 4 只用于构建期 env 校验（配置在 `tooling/vite-config/src/env/`）；admin 表单没有 zod 校验层                                                                                   | **已拍板建包**（D8）：包名定为 schemas（本仓 @walnut 作用域、platform-any 纯 TS）；ADR 0016 是**后端**校验策略（class-validator 维持），前端不受其阻断；其触发条件第 1 / 4 条由本专项满足。首个消费面 = 新端表单校验（P2） |
+| packages/types   | 既有 `@walnut/types`（纯类型、零运行时）                                                                                                                                                                                                                  | 直接消费，不新建                                                                                                                                                                                                           |
+| packages/utils   | 既有 `@walnut/utils`（双端同源 + 平台无关纯函数，ADR 0035）                                                                                                                                                                                               | 直接消费；新增函数按纯度准入，不把「没地方放」的东西扔进去                                                                                                                                                                 |
+| packages/i18n    | 现内聚于 `apps/admin/src/locales/`；语言包真源在后端数据库，admin 的 messages 为空                                                                                                                                                                        | **形态定案：方案 C**（重开 ADR 0017 红线，D9）——i18n-core（platform-any）建包 + admin / mobile-app 的 vue-i18n adapter + miniapp 轻量 t()；key 命名空间按 D13 混合分域；包建在 P2，不预建                                  |
+| packages/config  | 现内聚于 `apps/admin/src/const/` 与构建期 env schema                                                                                                                                                                                                      | 跨端化触发制；先各自 app 内管理，满足 2+ 消费者或边界收益再建包                                                                                                                                                            |
+| packages/ui-web  | 既有 `@walnut/ui` 组的 base / composite / motion / plugin 子包，组容器在 `packages/platform-web/ui/`                                                                                                                                                      | 概念对应，**不改名**；mobile-app 直接消费这些子包（platform-web 组）                                                                                                                                                       |
+| packages/ui-mini | 不存在                                                                                                                                                                                                                                                    | 触发制新建。判据：第二个小程序页面消费同一组件，或组件需要独立测试 / 版本边界；单页面内组件先留在 app                                                                                                                      |
+| infra/native     | 不存在                                                                                                                                                                                                                                                    | 按 D6 在 P1 / P4 建目录，**不建 workspace 包**（原生工程不是 TS 包）；Capacitor 配置指过去                                                                                                                                 |
 
 > 注：zod-evaluation 的 2026-11-04 订正把 zod 4 的消费者写在 admin 的构建配置；该配置已随 ADR 0030 迁到 `tooling/vite-config/src/env/`，本表按现状写。
 
@@ -116,14 +128,14 @@ infra/
 
 ### 3.0 批次总览
 
-| 批  | 内容                            | 前置              | 标记                             | 状态   |
-| --- | ------------------------------- | ----------------- | -------------------------------- | ------ |
-| P0  | 验证批：共享层接入 + 真机分发链 | —（所有者已拍板） | 可直接实施                       | 未开工 |
-| P1  | workspace 准备批                | P0 验证批通过     | 需拍板（platform 轴 / tsconfig） | 未开工 |
-| P2  | 共享层适配批                    | P1                | 可直接实施                       | 未开工 |
-| P3  | miniapp 最小闭环                | P2                | 可直接实施                       | 未开工 |
-| P4  | mobile-app Capacitor 壳最小闭环 | P2；可与 P3 并行  | 可直接实施                       | 未开工 |
-| P5  | CI 与发版                       | P3 / P4           | 可直接实施                       | 未开工 |
+| 批  | 内容                            | 前置              | 标记       | 状态   |
+| --- | ------------------------------- | ----------------- | ---------- | ------ |
+| P0  | 验证批：共享层接入 + 真机分发链 | —（所有者已拍板） | 可直接实施 | 未开工 |
+| P1  | workspace 准备批                | P0 验证批通过     | 可直接实施 | 未开工 |
+| P2  | 共享层适配批                    | P1                | 可直接实施 | 未开工 |
+| P3  | miniapp 最小闭环                | P2                | 可直接实施 | 未开工 |
+| P4  | mobile-app Capacitor 壳最小闭环 | P2；可与 P3 并行  | 可直接实施 | 未开工 |
+| P5  | CI 与发版                       | P3 / P4           | 可直接实施 | 未开工 |
 
 ### 3.1 P0 验证批：共享层接入 + 真机分发链
 
@@ -165,8 +177,8 @@ infra/
 1. 建两个 app 骨架（各自官方模板；最小页面可跑）。mobile-app 的 web 内核用独立 Vite 配置；miniapp 用 Taro 自带 Webpack5。
 2. 包名与提交 scope：两个 app 的包名在 @walnut 作用域下批内定，登记 commitlint 的 SCOPES 与文档三处（架构页 / turbo 包表 / package-scripts）。
 3. versioning.fixed：两个 app 按现有 app 形态声明 version 并加进 `pnpm-workspace.yaml` 的 fixed 组；组成员数 == 有 version 的包数由 `versioning-config.test.ts` 机械拦。
-4. turbo tags：mobile-app 建议 kind-app + platform-web；miniapp 的 platform 轴取值**待拍板**——复用 platform-web，或新增取值（如 platform-mini）。若新增，同批改 `tooling/scripts/src/ci/check-turbo-cache.ts` 的三轴白名单与根 `turbo.json` 的 boundaries 规则，并补反向断言；现行白名单只接受 platform-any / platform-web / platform-node。
-5. tsconfig：mobile-app 建议用 `@walnut/tsconfig` 的 vue.json；miniapp **待拍板**（`ts.json` vs `vue.json`——vue.json 对 SFC 类型检查更自然；Taro 模板要求专属 compilerOptions 时做局部覆盖，不新增预设）。
+4. turbo tags（D12 定案）：mobile-app = kind-app + platform-web；miniapp = kind-app + platform-mini（allow = platform-mini / platform-any），「小程序只能消费纯 TS 共享包」由 allow 表机械拦。同批改 `tooling/scripts/src/ci/check-turbo-cache.ts` 的三轴白名单与根 `turbo.json` 的 boundaries 规则，并补反向断言；现行白名单只接受 platform-any / platform-web / platform-node，本批加 platform-mini。桌面壳走路线 A（platform-web）、不加 platform-desktop，与桌面篇 D6 互认。
+5. tsconfig：mobile-app 用 `@walnut/tsconfig` 的 vue.json；miniapp 用 ts.json（按批内默认值落地，无 DOM）；Taro 模板要求专属 compilerOptions 时做局部覆盖，不新增预设。
 6. catalog：`@tarojs/*` 与 `@capacitor/*` 进 catalog（`catalogMode: strict` 下包内只能写 `catalog:`）；`@tarojs/*` 全家桶锁同一版本（D4）；Capacitor 锁 9.x 线并跟随 minor。
 7. 不把 miniapp 接进桌面 Vite 链：不 import `@walnut/vite-config`，不共享 Vite 插件表。
 
@@ -177,7 +189,7 @@ infra/
 - 桌面 admin 的构建与 `apps/e2e` 既有用例不受影响（P1 不碰 admin 代码）。
 - 新增 tags / catalog / fixed 成员三处与文档同步；knip 无新增误报（新包未消费的导出按触发制处理）。
 
-**依赖**：P0 验证批通过；批内两项待拍板（platform 轴、miniapp tsconfig）先决。
+**依赖**：P0 验证批通过（platform 轴与 miniapp tsconfig 已定案，见 D12 与批内默认值）。
 
 ### 3.3 P2 共享层适配批
 
@@ -186,8 +198,8 @@ infra/
 动作：
 
 1. **HTTP 传输 adapter 化**：定义最小传输接口（url / method / headers / body / response，错误归一），App 端注入 CapacitorHttp（或 fetch + 服务端 CORS），小程序端注入 Taro.request；共享层不 import axios、不直接调 fetch。`@walnut/client` 的 `api/base` 已有 `BaseAPIHttpClient` getter 注入面，可作为接口形状的参照；是否把 BaseAPI 上收 platform-any 按触发制评估（当前它在 platform-web，小程序只消费经审计的子路径）。
-2. **schemas 包落地（前端 Zod 共享校验层，D8）**：新建独立 schemas 包，对齐目标拓扑草案的 schemas 位；包名与首个消费面批内定。技术前提已核实：ADR 0016 是**后端校验策略**（NestJS class-validator + 自定义装饰器体系），不是全仓禁令——其正文原话「The frontend has no runtime schema validation layer」，触发条件第 1 条（前端接入 Zod）与第 4 条（3+ 前端共享同一后端）正是本专项满足的。后端 class-validator 维持现状（封装重、短期不动，未来可能随生态演进拆除）。zod 是纯 JS、零依赖、不用 Node API，两端均可运行（调研篇 §4.3 已核）；首个消费面（登录 / 表单校验）在本批落。
-3. **i18n core 建包挂接点（D9）**：拆包方向已拍板（重开 ADR 0017 追记的「维持不建」红线），形态按 [i18n 跨端调研](../industry-research/i18n-cross-end-research.md) 的推荐案评审后落——推荐案是「引擎无关 core 包（platform-any）+ 各端薄 adapter（admin / mobile 用 vue-i18n，小程序用 core 轻量 t()）」。本批只落 core 建包与 adapter 挂接点，不预建、不扩面；config 仍按原触发制留在 app 内。
+2. **schemas 包落地（前端 Zod 共享校验层，D8）**：新建独立 schemas 包（platform-any 纯 TS），对齐目标拓扑草案的 schemas 位；包名定为 schemas，首个消费面 = 新端表单校验（登录 / 表单先落）。技术前提已核实：ADR 0016 是**后端校验策略**（NestJS class-validator + 自定义装饰器体系），不是全仓禁令——其正文原话「The frontend has no runtime schema validation layer」，触发条件第 1 条（前端接入 Zod）与第 4 条（3+ 前端共享同一后端）正是本专项满足的。后端 class-validator 维持现状（封装重、短期不动，未来可能随生态演进拆除）。zod 是纯 JS、零依赖、不用 Node API，两端均可运行（调研篇 §4.3 已核）。
+3. **i18n-core 建包与挂接（D9 / D13）**：形态已定案为方案 C（评审通过，见 [i18n 调研追记](../industry-research/i18n-cross-end-research.md)）——i18n-core（platform-any）承载 key 契约、拉取 / 缓存 / 版本协商 / 语言状态机；admin / mobile-app 用 vue-i18n adapter，miniapp 用 core 轻量 t()。本批落 core 建包、按 D13 混合域生成 key 类型、接 manifest 版本协商（GET /system/locale/manifest，ETag 作备选、灰度二期），以及各端 adapter 挂接点；不预建、不扩面，config 仍按原触发制留在 app 内。
 4. 若新建包：五处注册面（entries / barrel / exports / 测试 / 文档）一次到位；补 `*.test.ts`；过 ADR 0035 评审并留记录。
 5. **共享包产物审计**：小程序产物无 `process` / `Buffer` 残留；App 端 bundle 不因共享层引入 Node polyfill。
 
@@ -195,7 +207,7 @@ infra/
 
 - 同一接口在桌面 admin、mobile-app、miniapp 各调通一次（桌面行为不变）；两端校验错误文案一致。
 - schemas 包建立并通过建包 checklist；同一 schema 在 App / 小程序各跑一次合法与失败路径，错误文案一致。
-- i18n core 按推荐案评审结论建包或明确暂缓，app 侧 adapter 挂接点写入文档。
+- i18n-core 按方案 C 建包；key 类型按公共域 / 端私有域生成；manifest 版本协商在 core 内接通（服务端端点契约先行），admin / mobile-app adapter 挂接点写入文档。
 - 共享包纯度审计通过：零 Node API、零 DOM、零 Vue 运行时依赖（platform-any 部分）；新包过 ADR 0035。
 - 小程序主包体积仍 < 2MB；产物分析无 Node polyfill。
 - `pnpm test` / `pnpm types:check` / `boundaries` 绿；新包按建包 checklist 全绿。
@@ -204,7 +216,7 @@ infra/
 
 ### 3.4 P3 miniapp 最小闭环
 
-**目标**：登录 + 列表 + 表单一个业务闭环，在微信开发者工具与真机可用。
+**目标**：登录 + 列表 + 表单一个业务闭环，在微信开发者工具与真机可用；并支持应用内语言切换（D14）。
 
 动作：
 
@@ -212,11 +224,15 @@ infra/
 - 分包：主包只放入口与登录；列表 / 表单按业务域分包；配置 `preloadRule`。
 - 注意点（原三端同页面实验的遗留清单，随实验取消转入本批）：① `<script setup>` 下 Taro 组件事件绑定（taro#15489）；② `designWidth` 与 rpx / 1px 边框；③ 组件样式隔离（`styleIsolation` / `addGlobalClass`）；④ 分包 `preloadRule` 仅真机生效（开发者工具不可信）。
 - 登录态与 token 刷新走共享 adapter；错误码映射走 contract（若已有常量）。
+- **i18n 接线（D9 / D13 / D14）**：页面文案统一走 core 的 t()；设置页提供语言切换 UI，语言优先级与持久化语义由 core 统一。
+- **切换生效**：setLocale 回调里统一刷新 TabBar 文案（Taro.setTabBarItem 逐项）与当前页导航栏标题（Taro.setNavigationBarTitle）；页面栈里各页在 onShow 时按 core 状态重设标题。
+- **偏好持久化**：Taro.setStorageSync 存语言码；冷启动 onLaunch 先读本地语言码与语言包缓存，避免首屏闪烁。
 
 验收门禁：
 
 - 微信开发者工具 + iOS / Android 真机各一台：登录、列表分页、表单校验与提交、错误提示全通。
 - 主包 < 2MB；分包预下载真机生效；首屏与列表滚动无阻断。
+- 应用内切换语言在真机可用：TabBar 与导航栏标题即时刷新，重启小程序后语言保持；冷启动首屏无语言闪烁。
 - 与桌面端对同一业务对象增改查结果一致（字段、枚举、错误码）。
 - 小程序端无 Node polyfill、无 DOM API 运行时错误。
 
@@ -266,62 +282,64 @@ infra/
 
 ### 3.7 触发制项
 
-| 项                 | 触发条件                                                    | 届时形态                                                                                                               |
-| ------------------ | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| 热更新方案         | 首个正式发版前                                              | Capawesome（官方推荐）/ Capgo（社区主流，注意 Apple 审核个例）/ 自建三选一；先做合规评估，不把 OTA 写进首版            |
-| domain 包          | 2+ 真实消费者（至少两端消费同一段非 UI 逻辑）               | 纯 TS、零平台 API、过 ADR 0035；先抽函数，不抽「领域层」                                                               |
-| ui-mini 建包       | 第二个小程序页面消费同一组件，或组件需要独立测试 / 版本边界 | 独立包（不与 ui-web 合并）；组件发现与构建面按 Taro 的方式                                                             |
-| H5 端范围          | 首个真实 H5 需求                                            | 优先评估 mobile-app 的 web 内核直接复用；Taro H5 作为备选；不默认三端全开                                              |
-| 鸿蒙               | 首个真实鸿蒙需求 + Taro / Capacitor 路径 PoC                | Taro 有 Harmony 方案、Capacitor 无官方路径；不预研到代码                                                               |
-| BaseAPI / api 上收 | 第二个非 web 消费方 + 纯度审计通过                          | 从 `@walnut/client` 抽纯逻辑到 platform-any；先补测试再搬                                                              |
-| i18n 包            | i18n 调研篇推荐案评审定案后（D9）                           | 按 [i18n 跨端调研](../industry-research/i18n-cross-end-research.md) 推荐案评审后建包（core + 各端 adapter），建包在 P2 |
-| config 包          | P2 评审达到 2+ 消费者或边界收益                             | 过 ADR 0035；否则留 app 内                                                                                             |
-| L4 headless 拆分   | 未来 2+ 端出现同构表单规则的事实（D10）                     | 重开 ADR 0037；当前维持不启动，新端表单 / 表格端内实现                                                                 |
+| 项                 | 触发条件                                                    | 届时形态                                                                                                    |
+| ------------------ | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 热更新方案         | 首个正式发版前                                              | Capawesome（官方推荐）/ Capgo（社区主流，注意 Apple 审核个例）/ 自建三选一；先做合规评估，不把 OTA 写进首版 |
+| domain 包          | 2+ 真实消费者（至少两端消费同一段非 UI 逻辑）               | 纯 TS、零平台 API、过 ADR 0035；先抽函数，不抽「领域层」                                                    |
+| ui-mini 建包       | 第二个小程序页面消费同一组件，或组件需要独立测试 / 版本边界 | 独立包（不与 ui-web 合并）；组件发现与构建面按 Taro 的方式                                                  |
+| H5 端范围          | 首个真实 H5 需求                                            | 优先评估 mobile-app 的 web 内核直接复用；Taro H5 作为备选；不默认三端全开                                   |
+| 鸿蒙               | 首个真实鸿蒙需求 + Taro / Capacitor 路径 PoC                | Taro 有 Harmony 方案、Capacitor 无官方路径；不预研到代码                                                    |
+| BaseAPI / api 上收 | 第二个非 web 消费方 + 纯度审计通过                          | 从 `@walnut/client` 抽纯逻辑到 platform-any；先补测试再搬                                                   |
+| i18n 分组按需下发  | 全量语言包成为主包体积 / 首屏负担                           | core 支持按前缀（`?prefix=`）分组拉取，服务端按前缀查询；一期不做                                           |
+| i18n 版本协商升级  | manifest 一期出现缓存一致性问题，或需要灰度                 | ETag / If-None-Match 作备选；灰度下发按清单比例，二期评估                                                   |
+| config 包          | P2 评审达到 2+ 消费者或边界收益                             | 过 ADR 0035；否则留 app 内                                                                                  |
+| L4 headless 拆分   | 未来 2+ 端出现同构表单规则的事实（D10）                     | 重开 ADR 0037；当前维持不启动，新端表单 / 表格端内实现                                                      |
 
 ## 4. 风险与回退
 
 ### 4.1 风险
 
-| #   | 风险                                                 | 影响                                                                      | 应对                                                                                              |
-| --- | ---------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| 1   | Taro 的 Vite 编译器 peer 锁 ^4                       | 若强行与桌面 Vite 8 共链，装不上或运行期异常                              | D4：miniapp 用 Taro 自带 Webpack5；不共享 Vite 插件表；未来 Taro 支持 Vite 8 再评估               |
-| 2   | OTA 合规                                             | Apple 审核个例（2025 年 Capgo OTA 代码被标记的报告）；上架风险            | 上线前拍板；优先官方推荐的 Capawesome 或自建；OTA 只更新 web 资源，不绕审核边界                   |
-| 3   | 共享包在 Taro 编译链下不可用                         | 共享层接入失败，两端共享逻辑层架构要重设计                                | P0 实验一先验（compile.include / 产物入口、符号链接包、Node 残留）；不过关即重设计，不带问题进 P1 |
-| 4   | 小程序 2MB 主包                                      | 共享层或 UI 依赖把主包撑爆，审核 / 启动失败                               | 产物分析 + 分包；共享层零 Node polyfill；zod 体积纳入分析                                         |
-| 5   | iOS 构建需 macOS 资源                                | P0 实验三的 CI 出包与 P4 / P5 的签名打包                                  | P0 前确认 macOS runner / 云构建预算；真机签名与发布留 P5，不阻塞 P3                               |
-| 6   | Capacitor 9 的 `insetsHandling` / safe-area 行为变化 | 升级或新壳出现底部空白 / 键盘遮挡                                         | 用 `env(safe-area-inset-*)` 或显式设回 css；把键盘与刘海列入 P0 / P4 验收                         |
-| 7   | 双工具链维护成本                                     | Taro Webpack5 + 桌面 Vite 8 两套心智                                      | D4 的代价；用 catalog 锁版本、各自脚本自治；不追求统一构建器                                      |
-| 8   | 共享包被误用（小程序 import platform-web）           | 运行时炸或产物膨胀；boundaries 可能拦不住（miniapp 的 platform tag 待定） | P2 纯度审计 + 产物分析；miniapp 只消费经审计的子路径；必要时加 ESLint import 规则                 |
-| 9   | P0 验证范围失控                                      | 验证变成半个产品，拖死主线                                                | P0 只做实验一 / 实验三清单内项目；超时先收敛结论，不设选型对比时间盒                              |
-| 10  | 性能数字被误读                                       | 用官方 benchmark 或单页数据做全端决策                                     | 所有性能声明必须同页面 / 同设备 / 同业务数据实测；官方数据只校准方法                              |
+| #   | 风险                                                 | 影响                                                           | 应对                                                                                                                     |
+| --- | ---------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Taro 的 Vite 编译器 peer 锁 ^4                       | 若强行与桌面 Vite 8 共链，装不上或运行期异常                   | D4：miniapp 用 Taro 自带 Webpack5；不共享 Vite 插件表；未来 Taro 支持 Vite 8 再评估                                      |
+| 2   | OTA 合规                                             | Apple 审核个例（2025 年 Capgo OTA 代码被标记的报告）；上架风险 | 上线前拍板；优先官方推荐的 Capawesome 或自建；OTA 只更新 web 资源，不绕审核边界                                          |
+| 3   | 共享包在 Taro 编译链下不可用                         | 共享层接入失败，两端共享逻辑层架构要重设计                     | P0 实验一先验（compile.include / 产物入口、符号链接包、Node 残留）；不过关即重设计，不带问题进 P1                        |
+| 4   | 小程序 2MB 主包                                      | 共享层或 UI 依赖把主包撑爆，审核 / 启动失败                    | 产物分析 + 分包；共享层零 Node polyfill；zod 体积纳入分析                                                                |
+| 5   | iOS 构建需 macOS 资源                                | P0 实验三的 CI 出包与 P4 / P5 的签名打包                       | P0 前确认 macOS runner / 云构建预算；真机签名与发布留 P5，不阻塞 P3                                                      |
+| 6   | Capacitor 9 的 `insetsHandling` / safe-area 行为变化 | 升级或新壳出现底部空白 / 键盘遮挡                              | 用 `env(safe-area-inset-*)` 或显式设回 css；把键盘与刘海列入 P0 / P4 验收                                                |
+| 7   | 双工具链维护成本                                     | Taro Webpack5 + 桌面 Vite 8 两套心智                           | D4 的代价；用 catalog 锁版本、各自脚本自治；不追求统一构建器                                                             |
+| 8   | 共享包被误用（小程序 import platform-web）           | 运行时炸或产物膨胀；tag 取值缺失时 boundaries 拦不住           | platform-mini 的 allow 表只放 platform-mini / platform-any（D12），误引 platform-web 直接判红；P2 仍做纯度审计与产物分析 |
+| 9   | P0 验证范围失控                                      | 验证变成半个产品，拖死主线                                     | P0 只做实验一 / 实验三清单内项目；超时先收敛结论，不设选型对比时间盒                                                     |
+| 10  | 性能数字被误读                                       | 用官方 benchmark 或单页数据做全端决策                          | 所有性能声明必须同页面 / 同设备 / 同业务数据实测；官方数据只校准方法                                                     |
+| 11  | 小程序语言切换遗漏页面（TabBar / 导航栏残留旧语言）  | 切换后观感不一致，用户误以为未生效                             | setLocale 回调统一触发 TabBar / 导航栏刷新；验收含重启保持与冷启动无闪烁（D14）                                          |
 
 ### 4.2 回退
 
-| 触发点               | 回退动作                                                                                                        | 影响面                    |
-| -------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| P0 验证批未过        | 实验一不过 → 重设计共享逻辑层；实验三不过 → 修端侧工程或降级 iOS 范围，不进入 P1；PoC 目录 / 分支归档，不入主干 | 零                        |
-| P1 后单个 app 不可行 | 摘除该 app 骨架 + fixed 成员 + commitlint scope + catalog 条目 + 文档登记                                       | 另一个 app 与桌面不受影响 |
-| P2 新包不达标        | 删包与五处注册面；共享层改动按批回退                                                                            | 单包                      |
-| D6 原生壳路径摩擦    | 把 androidPath / iosPath 改回 app 内目录（一行配置），原生工程随 app 走                                         | 目录布局                  |
-| Taro 编译链问题      | 回到 Taro 默认 Webpack5（P1 起就是默认）；不引入 Vite 4 分支                                                    | miniapp                   |
-| Capacitor 升级回归   | 锁回上一 minor（catalog 一条），按 P0 / P4 清单复测                                                             | mobile-app                |
+| 触发点                 | 回退动作                                                                                                        | 影响面                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| P0 验证批未过          | 实验一不过 → 重设计共享逻辑层；实验三不过 → 修端侧工程或降级 iOS 范围，不进入 P1；PoC 目录 / 分支归档，不入主干 | 零                        |
+| P1 后单个 app 不可行   | 摘除该 app 骨架 + fixed 成员 + commitlint scope + catalog 条目 + 文档登记                                       | 另一个 app 与桌面不受影响 |
+| P2 新包不达标          | 删包与五处注册面；共享层改动按批回退                                                                            | 单包                      |
+| D6 原生壳路径摩擦      | 把 androidPath / iosPath 改回 app 内目录（一行配置），原生工程随 app 走                                         | 目录布局                  |
+| Taro 编译链问题        | 回到 Taro 默认 Webpack5（P1 起就是默认）；不引入 Vite 4 分支                                                    | miniapp                   |
+| Capacitor 升级回归     | 锁回上一 minor（catalog 一条），按 P0 / P4 清单复测                                                             | mobile-app                |
+| platform-mini 门禁误伤 | 修正包的 tags 或调整 allow 表；不放宽 miniapp 的共享包消费面                                                    | 单包 / 门禁配置           |
 
 ## 5. 未决问题
 
-| #   | 问题                       | 需要的决定    | 建议默认                                                                                                       | 最晚时点       |
-| --- | -------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------- | -------------- |
-| U1  | miniapp 的 platform 轴取值 | 所有者 + 架构 | 复用 platform-web 改动最小；若需要机械阻止小程序依赖 DOM / 浏览器包，则新增 platform-mini 并同批改白名单与边界 | P1 建骨架前    |
-| U2  | miniapp 的 tsconfig 预设   | 架构          | ts.json 是 Node 原生执行口径、不适合 SFC；选 vue.json + Taro 模板局部覆盖，不新增预设                          | P1             |
-| U3  | 热更新方向                 | 所有者 + 合规 | 上线前在 Capawesome / Capgo / 自建中拍板；首版不带 OTA                                                         | 首个正式发版前 |
-| U4  | iOS 构建资源               | 所有者        | P0 实验三只要求 CI 出安装包；真机测试等 macOS runner / 云构建与苹果账号到位再补                                | P0 实验三前    |
-| U5  | ui-mini 建包时机           | 架构          | 触发制；第二个小程序页面消费同一组件时再评估                                                                   | 触发时         |
-| U6  | schemas 包命名与首个消费面 | 架构          | 独立包、对齐目标拓扑草案 schemas 位；包名批内定；首个消费面（登录 / 表单）在 P2 落                             | P2             |
-| U7  | i18n 推荐案评审            | 所有者 + 架构 | 按 i18n 跨端调研推荐案（core + 各端 adapter）评审定案；包在 P2 建                                              | P2 前          |
+| #   | 问题                    | 需要的决定    | 建议默认                                                                        | 最晚时点       |
+| --- | ----------------------- | ------------- | ------------------------------------------------------------------------------- | -------------- |
+| U1  | 热更新方向              | 所有者 + 合规 | 上线前在 Capawesome / Capgo / 自建中拍板；首版不带 OTA                          | 首个正式发版前 |
+| U2  | iOS 构建资源            | 所有者        | P0 实验三只要求 CI 出安装包；真机测试等 macOS runner / 云构建与苹果账号到位再补 | P0 实验三前    |
+| U3  | ui-mini 建包时机        | 架构          | 触发制；第二个小程序页面消费同一组件时再评估                                    | 触发时         |
+| U4  | manifest 端点服务端落地 | 架构          | 服务端实现归属后端批次；P2 先定端点契约（路径 / 响应形状），前端 core 按契约接  | P2 前          |
+
+**已关闭（2026-12-03 定案）**：原 U1 platform 轴 → D12（platform-mini）；原 U2 miniapp tsconfig → 批内默认值（ts.json）；原 U6 schemas 包命名与首个消费面 → 批内默认值（schemas + 新端表单校验）；原 U7 i18n 推荐案评审 → D9（方案 C）。原 U3 热更新与原 U4 iOS 资源保留为上表 U1 / U2；原 U5 ui-mini 建包时机保留为上表 U3。
 
 ## 6. 相关文档
 
 - [mobile-app / miniapp 选型调研](../industry-research/mobile-miniapp-selection-research.md) —— 选型论证与文献口径（姊妹篇；2026-12-03 追记含定案）
-- [i18n 跨端调研](../industry-research/i18n-cross-end-research.md) —— i18n 拆包方向与 core + adapter 推荐案（D9 的形态依据）
+- [i18n 跨端调研](../industry-research/i18n-cross-end-research.md) —— i18n 方案 C（core + adapter）定案与 2026-12-03 追记（D9 / D13 / D14 的形态依据）
 - [Package 抽离调研](../industry-research/package-extraction-research.md) —— 抽包判据与平台分组的来源
 - [Package 抽离实施计划](./package-extraction-plan.md) —— 共享包治理、UI 下沉与触发制口径的前序计划
 - [架构地图](../monorepo/architecture.md) —— 「我要加 X，该放哪」的现行判据
