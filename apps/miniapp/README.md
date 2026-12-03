@@ -11,12 +11,27 @@
 ## 命令
 
 ```bash
-pnpm --filter @walnut/miniapp build:weapp   # 只编译（dist/）
-pnpm --filter @walnut/miniapp build         # 编译 + 主包体积核对
-pnpm --filter @walnut/miniapp dev           # watch
-pnpm --filter @walnut/miniapp test          # 纯逻辑单测（URL / 信封解包）
-pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 automator 冒烟
+pnpm --filter @walnut/miniapp build:weapp     # 只编译（dist/）
+pnpm --filter @walnut/miniapp build           # 编译 + 主包体积核对
+pnpm --filter @walnut/miniapp bootstrap:weapp # 编译 + 产物存在性 + 主包体积核对
+pnpm --filter @walnut/miniapp dev             # watch
+pnpm --filter @walnut/miniapp test            # 纯逻辑单测（URL / 信封解包）
+pnpm --filter @walnut/miniapp test:weapp      # 编译 + 微信开发者工具 automator 冒烟
 ```
+
+### Bootstrap 冒烟（`bootstrap:weapp`）
+
+运行态需要微信开发者工具（打开 `dist`），所以这里的 bootstrap 是**编译级**的：
+
+```bash
+pnpm --filter @walnut/miniapp bootstrap:weapp
+```
+
+它收口三件事——`taro build --type weapp` 编译通过、`dist/app.json` 存在（产物完整，
+避免「主包 0 KB 也算过」）、主包 ≤ 2MB（`scripts/check-main-package-size.ts`）。
+任何一步失败都非零退出。它**不进 turbo 的 `test` / CI**：Taro 的 Webpack5 全量编译是
+秒级到分钟级的长任务，而真实运行期还依赖本机微信开发者工具；automator 用例是另一条
+更重的链路（`test:weapp`）。
 
 ## 用微信开发者工具打开
 

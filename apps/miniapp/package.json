@@ -10,6 +10,7 @@
     "dev:weapp": "taro build --type weapp --watch",
     "build": "taro build --type weapp && node scripts/check-main-package-size.ts",
     "build:weapp": "taro build --type weapp",
+    "bootstrap:weapp": "taro build --type weapp && node scripts/check-main-package-size.ts",
     "check:size": "node scripts/check-main-package-size.ts",
     "lint": "eslint . --concurrency=4",
     "lint:fix": "eslint . --fix --concurrency=4",

@@ -64,6 +64,13 @@ if (!existsSync(DIST_DIR)) {
   process.exit(1)
 }
 
+// 编译成功才有 app.json。缺它时如果继续算体积，会得到「主包 0.0 KB、通过」的假结论；
+// bootstrap:weapp 的「产物存在」检查就落在这一条。
+if (!existsSync(APP_JSON)) {
+  console.error(`[miniapp:size] 找不到 ${APP_JSON}，编译产物不完整（先跑 build:weapp）`)
+  process.exit(1)
+}
+
 const subPackageRoots = readSubPackageRoots()
 const inSubPackage = (filePath: string) => {
   const relative = path.relative(DIST_DIR, filePath).replace(/\\/g, '/')
