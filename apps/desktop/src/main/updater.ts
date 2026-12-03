@@ -4,7 +4,8 @@
  * 为什么本模块不 import electron / electron-updater：两条硬约束。
  * ① 单元测试跑在普通 Node（vitest）里，import `electron` 只会拿到可执行文件路径、而不是 API；
  * ② 未打包（dev）形态必须**零网络**：只 import 本模块不会建立任何 updater 实例，
- *    真正的 autoUpdater 由 `index.ts` 在 `app.isPackaged` 分支里动态 import 后注入。
+ *    真正的 autoUpdater 由 `index.ts` 在 `app.isPackaged` 分支里用 `createRequire` 装载后注入
+ *    （electron-updater 是 CJS，`import()` 的静态导出分析看不见 `autoUpdater`，见 index.ts 注释）。
  *
  * 更新通道：electron-builder.yml 的 publish = github（owner/repo 写死，取自 git origin）。
  * 打包态的 `resources/app-update.yml` 由 electron-builder 生成，electron-updater 据此

@@ -6,7 +6,8 @@ import { shell } from 'electron'
  *
  * 口径：**默认拒绝**，只按 origin / 协议白名单放行；任何「为方便先放开」的改动都要在这里
  * 留下理由，否则下次审计看不出来是漏了还是故意的。
- * 本批**不**烧 Fuses（runAsNode / nodeCliInspect 等）—— 那是 P3 打包步骤，登记在计划 P3。
+ * 本批**不**在运行时处理 Fuses（runAsNode / nodeCliInspect 等）：它们由打包钩子
+ * `build/after-pack.ts` 在 P3 对最终 exe 烧制并读回校验。
  */
 
 /** 只解析出 origin；非法 URL 返回 null（不抛异常，避免把坏 URL 变成主进程崩溃）。 */

@@ -27,7 +27,8 @@ import {
  * 挂在一个 standard + secure 的协议下，页面拿到的是正常 origin。
  *
  * P2 起主窗口的**主形态**改为 loopback 服务（见 `./loopback.ts`，计划 D7）：本协议只保留
- * 「loopback 起不来 / admin dist 缺失」时的兜底壳页。
+ * 「loopback 服务起不来、且开发态没有 `ELECTRON_RENDERER_URL`」时的兜底壳页。
+ * admin dist 缺失不会走到这里 —— loopback 仍会启动并返回 503 兜底页（见 loopback.ts）。
  */
 const APP_SCHEME = 'walnut'
 const APP_HOST = 'bundle'

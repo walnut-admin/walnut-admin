@@ -209,7 +209,7 @@ function sendText(res: ServerResponse, status: number, text: string): void {
 function sendHtml(res: ServerResponse, status: number, html: string): void {
   res.writeHead(status, {
     'content-type': 'text/html; charset=utf-8',
-    // 与生产 frontend nginx 同口径的三条安全头（CSP 留给 P3 与 admin 产物一起评估）。
+    // 与生产 frontend nginx 同口径的三条安全头；CSP 仍待与 admin 产物一起评估（当前未启用）。
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'SAMEORIGIN',
     'referrer-policy': 'strict-origin-when-cross-origin',

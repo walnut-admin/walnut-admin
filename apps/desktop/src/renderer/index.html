@@ -40,24 +40,6 @@
       <p id="shell-version">壳版本：读取中…</p>
       <p id="shell-api">壳 API：探测中…</p>
     </main>
-    <script type="module">
-      const versionEl = document.querySelector('#shell-version')
-      const apiEl = document.querySelector('#shell-api')
-      const desktop = globalThis.desktop
-
-      if (desktop?.getVersion) {
-        try {
-          const version = await desktop.getVersion()
-          versionEl.textContent = `壳版本：${version}`
-          apiEl.textContent = '壳 API：desktop.getVersion 可用'
-          console.log('[renderer] desktop.getVersion ->', version)
-        } catch (error) {
-          apiEl.textContent = `壳 API：调用失败（${String(error)}）`
-          console.error('[renderer] desktop.getVersion 调用失败', error)
-        }
-      } else {
-        apiEl.textContent = '壳 API：未检测到（不在 Electron 中运行）'
-      }
-    </script>
+    <script type="module" src="./shell.ts"></script>
   </body>
 </html>

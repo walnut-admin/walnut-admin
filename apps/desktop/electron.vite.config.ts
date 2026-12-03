@@ -6,6 +6,11 @@ import { defineConfig } from 'electron-vite'
 // 渲染层 dev server 的端口可由 `DESKTOP_DEV_RENDERER_PORT` 指定（`dev:smoke` 用它挑空闲端口）；
 // 不设时走 Vite 默认（5173，被占用会自动顺延）。strictPort 刻意不开：首选端口在探测与监听
 // 之间被抢占时，让 Vite 自己换一个，比整个冒烟失败更有用。
+//
+// 注意它**不是**主窗口的默认页面源：`src/main/index.ts` 在 loopback 服务起来时加载
+// `http://127.0.0.1:<随机端口>`（承载 apps/admin/dist）；本 dev server 只在 loopback 启动失败
+// 且 `ELECTRON_RENDERER_URL` 存在时作为回退。`dev:smoke` 仍要等它就绪，因为它是
+// `electron-vite dev` 启动链路的一部分。
 const rendererPort = Number(process.env.DESKTOP_DEV_RENDERER_PORT)
 
 // 三段的产物全部落 dist/（turbo 的 build.outputs 已覆盖 dist/**）：

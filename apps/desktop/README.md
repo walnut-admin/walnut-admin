@@ -4,27 +4,29 @@ Electron + electron-vite 的薄壳：主进程在 `127.0.0.1` 随机端口起 lo
 `apps/admin/dist`，并把 `/api`、`/socket` 反代到后端；窗口加载该本地站点，admin 产物零改动。
 架构与批次计划见 [`apps/docs` 的桌面计划](../../apps/docs/src/zh-CN/content/plans/desktop-app-plan.md)。
 
-## 开发命令
+## 本机环境准备
+
+- Node >= 24.15.0、pnpm >= 12.0.0；仓库根执行过 `pnpm install`（Electron 二进制随依赖下载）。
+- Windows x64（第一版只分发 Windows）；无需单独装 Electron / NSIS，打包资源由 electron-builder 首次下载。
+- 静态根 `apps/admin/dist` 必须存在：`pnpm --filter @walnut/admin build`。缺它时壳仍能启动，
+  但窗口会显示 loopback 的 503 兜底页（`dev:smoke` 会提前判红）。
+- `test:smoke` 额外要求本机 PostgreSQL / Redis 与已解密的 `apps/server/env-local`（`pnpm setup-env`），
+  以及一个带口令的账号（见「测试」一节）。
+
+## 本地开发流
 
 ```bash
 pnpm --filter @walnut/admin build        # 先产出 apps/admin/dist（壳的静态根）
-pnpm --filter @walnut/desktop dev        # electron-vite dev（渲染层走 dev server）
+pnpm --filter @walnut/desktop dev        # electron-vite dev
 pnpm --filter @walnut/desktop dev:smoke  # 开发态启动冒烟（起真窗口，约 5s）
 pnpm --filter @walnut/desktop build      # 三段构建 → dist/{main,preload,renderer}
-pnpm --filter @walnut/desktop test       # 主进程纯逻辑单测
-pnpm --filter @walnut/desktop test:smoke # 真 Electron + 真后端冒烟（需要显示环境与 PG/Redis）
 ```
 
-### Bootstrap 冒烟（`dev:smoke`）
-
-只验「开发态能启动、不报错」：脚本先要一个空闲端口（经 `DESKTOP_DEV_RENDERER_PORT` 交给
-renderer），spawn `electron-vite dev`，等到 renderer dev server 就绪行 **且** 主窗口创建 /
-renderer 加载完成日志，再观察 3s；期间命中启动级 error（Vite 启动失败、主进程 bootstrap 失败、
-`Error:` 栈）即非零退出。结束时按进程树收掉（Windows `taskkill /T /F`），不留 Electron 或
-dev server。前置是 `apps/admin/dist` 已构建、本机 Electron 二进制可用。
-
-它**不进 turbo 的 `test` / CI**：真窗口需要显示环境，Linux runner 跑不了；`test:smoke` 另走
-Playwright + 真后端，范围更重。两者都不算单元测试。
+**渲染层实际加载哪一份产物**：只要 `apps/admin/dist/index.html` 存在，主进程就优先启动
+loopback 服务并加载 `http://127.0.0.1:<随机端口>`（承载 admin 产物，含 `/api`、`/socket` 反代）。
+electron-vite 的 renderer dev server 不参与页面加载；`ELECTRON_RENDERER_URL` 只在 loopback
+**启动失败**时作为未打包态的回退（见 `src/main/index.ts` 的 `bootstrap`）。因此改 admin 源码后
+要重新 `pnpm --filter @walnut/admin build`，本批没有 admin HMR 方案。
 
 后端默认指向生产演示站；本机联调时显式覆盖：
 
@@ -37,7 +39,48 @@ pnpm --filter @walnut/desktop dev
 `DESKTOP_ADMIN_DIST` 可覆盖静态根（开发 / 冒烟用）；打包态由 `process.resourcesPath` 指向
 `resources/admin/dist`，不依赖仓库路径。
 
-## 打包（Windows NSIS）
+### Bootstrap 冒烟（`dev:smoke`）
+
+只验「开发态能启动、不报错」：脚本先要一个空闲端口（经 `DESKTOP_DEV_RENDERER_PORT` 交给
+renderer），spawn `electron-vite dev`，等到 renderer dev server 就绪行 **且** 主窗口创建 /
+renderer 加载完成日志，再观察 3s；期间命中启动级 error（Vite 启动失败、主进程 bootstrap 失败、
+`Error:` 栈）即非零退出。结束时按进程树收掉（Windows `taskkill /T /F`），不留 Electron 或
+dev server。前置是 `apps/admin/dist` 已构建、本机 Electron 二进制可用。
+
+它**不进 turbo 的 `test` / CI**：真窗口需要显示环境，Linux runner 跑不了；`test:smoke` 另走
+Playwright + 真后端，范围更重。两者都不算单元测试。
+
+## 测试
+
+```bash
+pnpm --filter @walnut/desktop test       # 主进程纯逻辑单测（vitest）
+pnpm --filter @walnut/desktop dev:smoke  # 开发态启动冒烟（真窗口，不连后端）
+pnpm --filter @walnut/desktop test:smoke # Playwright _electron + 真后端
+```
+
+- `test`（进 turbo `test`）：loopback 的代理映射 / cookie Domain 剥离 / Host 白名单，
+  updater 的「未打包不检查、下载完成才 `quitAndInstall`」等纯逻辑。全部不加载 Electron 运行时。
+- `dev:smoke`：见上一节，只验开发态启动链路。
+- `test:smoke`：真窗口 + 本机 NestJS 后端，覆盖静态承载 → `/api` 反代（OPAQUE 登录、鉴权请求）
+  → `/socket` 反代（轮询 + WebSocket upgrade）→ 登录态与 MFA。前置（缺一项都会以可读错误失败）：
+  1. `apps/admin/dist` 存在（`pnpm --filter @walnut/admin build`）；
+  2. 本机 PG / Redis 可用（默认 `127.0.0.1:5432` / `6379`）；
+  3. `apps/server/env-local` 已解密（`pnpm setup-env`）；
+  4. 目标账号有口令身份：`pnpm walnut db:seed:pg --admin admin --password <pw>`，并把口令放进
+     `DESKTOP_SMOKE_PASSWORD`（用户名默认 `admin`，`DESKTOP_SMOKE_USER` 可覆盖）。
+
+  后端由 Playwright 的 webServer 起在独立端口 3300 / 5199，不碰本地 dev 的 3000 / 5173。
+
+## 发版
+
+壳随 `versioning.fixed` 组与全仓同版本；tag 推送后 `.github/workflows/release.yml` 的 `desktop`
+job 构建并上传三件套。`dist:pack` 固定带 `--publish never`（本地无 `GH_TOKEN` 也不会尝试上传），
+上传只发生在 tag 触发的 release workflow。
+
+首次真实 tag 才能验证的项（真实 runner 打包、GitHub 资产挂接、旧版 → 新版真实下载重启）
+列在计划 §5 的「首次真实发版验证清单」。
+
+## 分发（Windows NSIS）
 
 ```bash
 pnpm --filter @walnut/admin build
@@ -46,8 +89,10 @@ pnpm --filter @walnut/desktop dist:pack
 
 产物在 `apps/desktop/release/`（已 gitignore，不进 git / turbo 缓存）：
 
-- `WalnutAdmin-<version>.exe` —— NSIS 安装器；assisted 模式，安装过程中可改安装目录，按用户安装（不强制管理员权限）。
-- `latest.yml` —— electron-updater 的 GitHub provider 清单（版本号 / 文件 / sha512 / size）；随 Release 资产一起发布，自动更新直接消费它。
+- `WalnutAdmin-<version>.exe` —— NSIS 安装器；assisted 模式，安装过程中可改安装目录，按用户安装
+  （不强制管理员权限）。
+- `latest.yml` —— electron-updater 的 GitHub provider 清单（版本号 / 文件 / sha512 / size）；
+  随 Release 资产一起发布，自动更新直接消费它。
 - `WalnutAdmin-<version>.exe.blockmap` —— 增量更新用的块索引，与 `latest.yml` 同批上传。
 - `win-unpacked/` —— 未打包目录，可直接运行 `Walnut Admin.exe` 做冒烟。
 
@@ -58,7 +103,7 @@ pnpm --filter @walnut/desktop dist:pack
 构建机首次打包会下载 Electron / NSIS / 7zip 资源；网络受限时只在**命令环境**里配镜像
 （例如 `ELECTRON_MIRROR`、`ELECTRON_BUILDER_BINARIES_MIRROR`），不要把镜像写进仓库配置。
 
-## 自动更新（P4）
+### 自动更新（P4）
 
 **通道**：GitHub Releases（`electron-builder.yml` 的 `publish.provider: github`，
 owner/repo = `walnut-admin/walnut-admin`，取自 git origin 并写死，避免本地与 CI 依赖远端配置）。
@@ -86,23 +131,18 @@ owner/repo = `walnut-admin/walnut-admin`，取自 git origin 并写死，避免�
 - 未签名（D5）与 Windows NSIS 自洽：electron-updater 在 Windows 上不强制校验发布者签名
   （macOS 的 Squirrel.Mac 才强制），本仓不配 `publisherName`，故不会因未签名而拒绝更新。
 
-**发布口径**：壳随 `versioning.fixed` 组与全仓同版本；`dist:pack` 固定带 `--publish never`
-（本地无 `GH_TOKEN` 也不会尝试上传），上传只发生在 tag 触发的 release workflow。
-首次真实 tag 才能验证的项（真实 runner 打包、GitHub 资产挂接、旧版 → 新版真实下载重启）
-列在计划 §5 的「首次真实发版验证清单」。
-
-## 未签名交付与放行指引（第一版口径，D5）
+### 未签名交付与放行指引（第一版口径，D5）
 
 第一版**不签名**、不引入云签名服务。产物只走内网 / 可信渠道；对外分发出现真实需求时再评估
 本地离线签名（OV 证书硬件 token / 开发机手工签），云签名不是默认选项。
 
-### SmartScreen（首次运行）
+#### SmartScreen（首次运行）
 
 1. 双击安装器，若出现「Windows 已保护你的电脑」蓝屏提示，点「更多信息」。
 2. 确认应用名与来源后点「仍要运行」。
 3. 安装完成后从开始菜单 / 桌面快捷方式启动；后续启动通常不再拦截（除非文件被替换）。
 
-### Smart App Control（Win11）
+#### Smart App Control（Win11）
 
 Smart App Control（SAC）开启时，未签名且无信誉的应用会被**直接阻断**，且**不能按应用逐条放行**。
 可选路径：
@@ -112,10 +152,31 @@ Smart App Control（SAC）开启时，未签名且无信誉的应用会被**直�
   重新开启，属于不可逆操作，应作为组织级决定。
 - 需要临时验证时，使用未开启 SAC 的测试机，或按组织安全策略处理。
 
-### 完整性核对
+#### 完整性核对
 
 分发时把 `latest.yml` 里的 `sha512` 一并给出；接收方可用
 `certutil -hashfile WalnutAdmin-<version>.exe SHA512` 对照，确认文件未被替换。
+
+## 工具链覆盖
+
+本端已被仓库「三件套」实际扫到（2026-12-04 R3 用临时违规探针逐项实测，探针已删除）：
+
+| 面               | 命令（本仓入口）                                         | 本端覆盖                                                                                                                                                     | 实测                                                                    |
+| ---------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| 格式             | `pnpm walnut format:check`（oxfmt，唯一真源）            | `src/**`、`test/**`、`build/**`、`scripts/**`、`*.config.ts`、README                                                                                         | 故意写坏 `src/__coverage_probe.ts` 的行距 / 引号 → `oxfmt --check` 报红 |
+| Lint             | `pnpm lint`（`turbo lint` → 本包 `eslint .`，base 预设） | 同上 + `package.json`（catalog 例外在 `eslint.config.ts`）                                                                                                   | 未用变量在 `src/` 与 `electron.vite.config.ts` 均被 ESLint 抓住         |
+| Lint（快速通道） | `pnpm walnut lint:oxlint`（根 `.oxlintrc.json`）         | 与 ESLint 同一 ignore 面；只跑 correctness 兜底                                                                                                              | 重复对象键只被 oxlint 抓住（ESLint 侧该规则由双轨去重段关闭）           |
+| 类型             | `pnpm types:check` → 本包 `tsrs --noEmit`（tsgo 引擎）   | `src/**/*.ts`、`test/**/*.ts`、`build/**/*.ts`、`scripts/**/*.ts`、`electron.vite.config.ts`、`eslint.config.ts`、`playwright.config.ts`、`vitest.config.ts` | 类型错误在 `src/` 与 `electron.vite.config.ts` 都报红                   |
+
+有意排除 / 不适用：
+
+- `src/renderer/index.html` 本身只是 HTML 模板（没有内联脚本）：兜底页逻辑在
+  `src/renderer/shell.ts`，随 `src/**/*.ts` 进 lint / 类型检查；HTML 本身由 electron-vite 打包时消费，
+  没有 HTML 插件可 lint。
+- 本端目前**没有 Vue SFC**，所以 `eslint.config.ts` 用 base 预设而不是 vue 预设；将来 renderer
+  长出 `.vue` 时再换预设（文件顶部注释已写判据）。
+- `release/`、`test-results/`、`dist/`：构建 / 测试产物，gitignore 且被 oxfmt、ESLint 的 ignore 面排除。
+- `build/electron-builder.yml`：打包配置，不进 TS 类型程序。
 
 ## 已知限制
 
