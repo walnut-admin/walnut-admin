@@ -125,6 +125,7 @@ versioning:
     # 类型是 string[][]（组的数组，每组是包名的数组）。单组也要写成嵌套序列。
     - - '@walnut/admin'
       - '@walnut/desktop'
+      - '@walnut/mobile-app'
       - '@walnut/e2e'
       - '@walnut/server'
       - '@walnut/docs'
@@ -305,6 +306,11 @@ catalog:
   '@alicloud/tea-util': 1.4.11
   '@antfu/eslint-config': 10.0.0
   '@cap.js/server': 4.0.5
+  # 移动端原生壳（P0/M1；D6：web 内核在 apps/mobile-app，Android 工程落 infra/native/android）。
+  # 三条同版本锁 9.x 线；Capacitor CLI engines 要求 Node >= 24，与仓库基线一致。
+  '@capacitor/android': 9.0.0
+  '@capacitor/cli': 9.0.0
+  '@capacitor/core': 9.0.0
   # 终端多选界面（`pnpm walnut` 不带参数时的分组勾选）。1.9.0 发布于 2026-11-09，
   # 满足 minimumReleaseAge；只用 groupMultiselect / isCancel，取消的文案与退出码由入口自己给。
   '@clack/prompts': 1.9.0
