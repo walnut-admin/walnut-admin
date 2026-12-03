@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { coerceScalar, decodeTypedValue, encodeTypedValue } from './valueCodec'
+import {
+  coerceScalar,
+  createSeparatorCodec,
+  decodeTypedValue,
+  encodeTypedValue,
+} from './valueCodec'
 
 describe('coerceScalar', () => {
   it('string：任意标量转字符串', () => {
@@ -196,5 +201,58 @@ describe('decode / encode 往返（字典布尔值协议）', () => {
     expect(
       encodeTypedValue(decoded, { valueType: 'boolean', multiple: true, valueSeparator: ',' }),
     ).toBe('true,false')
+  })
+})
+
+describe('createSeparatorCodec（表单模型 ⇄ 控件值，string ⇄ array）', () => {
+  const codec = createSeparatorCodec('|')
+
+  it('decode：字符串按分隔符 split 成数组', () => {
+    expect(codec.decode('1|2')).toEqual(['1', '2'])
+    expect(createSeparatorCodec(',').decode('a,b,c')).toEqual(['a', 'b', 'c'])
+  })
+
+  it('decode：单元素 / 空值', () => {
+    expect(codec.decode('1')).toEqual(['1'])
+    for (const empty of [null, undefined, '', Number.NaN]) {
+      expect(codec.decode(empty)).toBeNull()
+    }
+  })
+
+  it('decode：已是数组原样返回；非字符串模型原样返回（不做类型强转）', () => {
+    const array = ['1', '2']
+    expect(codec.decode(array)).toBe(array)
+    expect(codec.decode(1)).toBe(1)
+    expect(codec.decode(true)).toBe(true)
+  })
+
+  it('encode：数组 join；单元素 / 空数组', () => {
+    expect(codec.encode(['1', '2'])).toBe('1|2')
+    expect(codec.encode(['1'])).toBe('1')
+    expect(codec.encode([1, 2])).toBe('1|2')
+    expect(codec.encode([])).toBe('')
+  })
+
+  it('encode：空值归一 null；非数组原样返回', () => {
+    for (const empty of [null, undefined, '', Number.NaN]) {
+      expect(codec.encode(empty)).toBeNull()
+    }
+    expect(codec.encode('1|2')).toBe('1|2')
+    expect(codec.encode(1)).toBe(1)
+  })
+
+  it('往返幂等：wire 字符串 → 控件数组 → wire 字符串', () => {
+    for (const wire of ['1|2', '1', 'a|b|c']) {
+      expect(codec.encode(codec.decode(wire))).toBe(wire)
+    }
+  })
+
+  it('与 valueType 分层叠加：codec 管序列化形态，组件管类型语义', () => {
+    const wire = '1|2'
+    const control = decodeTypedValue(codec.decode(wire), { valueType: 'number', multiple: true })
+    expect(control).toEqual([1, 2])
+
+    const back = codec.encode(encodeTypedValue(control, { valueType: 'number', multiple: true }))
+    expect(back).toBe('1|2')
   })
 })
