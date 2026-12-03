@@ -665,3 +665,79 @@ drift spec）已是超样本水准。
 | AHA programming                 | https://kentcdodds.com/blog/aha-programming                                  | 避免过早抽象                                              |
 | pnpm catalogs                   | https://pnpm.io/catalogs                                                     | catalog 统一版本                                          |
 | knip monorepo                   | https://knip.dev/features/monorepos-and-workspaces                           | 死代码 / 反向抽包信号                                     |
+
+## 追记（2026-12-03）：新端驱动的 packages 拓扑展望
+
+> 本节**只追加**：前文的现状盘点、三档结论与 §6 的决策记录一字不改，仍然是本篇的活口径。
+
+背景：仓库计划新增 apps/mobile-app（Vue 3 + Vite 构建 web 内核、Capacitor 打原生壳）与
+apps/miniapp（Taro + Vue 3 的微信小程序）。两端的选型调研见同目录的
+[mobile-miniapp-selection-research.md](./mobile-miniapp-selection-research.md)，实施计划见
+[../plans/mobile-miniapp-plan.md](../plans/mobile-miniapp-plan.md)。本节的唯一任务是回答一个问题：
+**所有者给出的目标拓扑草案，按本仓的现状与判据看，每一项各自落在哪里**——不排批次、不建包。
+
+选型已于 2026-12-03 定案（Capacitor 一栈 + Taro 一栈的「标准 Vue 生态两栈拆分」），uni-app x 出局、
+不做对照实验；下面的映射按主案生效。定案依据与文献口径以选型篇的 2026-12-03 追记为准。
+
+### 目标拓扑草案（2026-12-03 输入）
+
+```text
+apps/
+  mobile-web/       # Vue 3 + Vite + Capacitor（仓库口径统一叫 mobile-app）
+  miniapp/          # Taro Vue
+
+packages/
+  api/              # API 请求和接口定义
+  domain/           # 业务领域逻辑
+  schemas/          # Zod / 数据检验
+  types/            # TypeScript 类型
+  utils/            # 纯 JS/TS 工具
+  i18n/             # 国际化
+  config/           # 跨端配置
+  ui-web/           # Web UI
+  ui-mini/          # 小程序 UI
+
+infra/
+  native/
+    android/
+    ios/
+```
+
+**这是外部输入草案，按本仓判据映射落地**：草案列的是概念，不是建包清单；每一项是否成立、以什么
+名字与形态落地，取决于下表的现状对齐与判据，最终由实施计划逐批拍板。草案里的 mobile-web 与
+仓库口径的 mobile-app 是同一物的两个名字，落地统一用后者。
+
+### 草案概念 ↔ 本仓现状
+
+| 草案概念     | 本仓现状（2026-12-03 核对）                                                                                                                                                                                                                                                                                        | 落地判据 / 去向                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| api          | 已由既有包分担：`@walnut/client` 的 `BaseAPI` / `BaseAPIType`（HTTP 客户端以结构接口 `BaseAPIHttpClient` 注入，不绑实现）、`@walnut/http` 的 axios 机制层（拦截器 / 缓存 / 取消 / 节流）、`@walnut/api-types` 的 OpenAPI 生成物。admin 的端点函数在 `apps/admin/src/api/`，按 §3.1 的判定留 app                    | 不新建同义包。缺的是**传输 adapter 缝隙**：`@walnut/http` 的 `Axios` 构造只收 axios 的 `AxiosRequestConfig` 与拦截器三元组，没有独立传输抽象（axios 的 `adapter` 配置可作临时注入点，但没有为 Capacitor / Taro 定义过契约）；Taro 的 `Taro.request` 不是 axios，小程序侧只能另实现 `BaseAPIHttpClient` 结构面。缝隙形态与端点是否上收（2+ 真实重复才上收）由实施计划定，共享包不绑死 axios |
+| domain       | 不存在。业务逻辑现在分布在 admin 的 `views` / `store` 与 server 的领域 lib（后者不升包，ADR 0022）                                                                                                                                                                                                                 | 触发制新建：只有「新端与 admin 复用同一份业务规则」的 2+ 真实消费者出现才成立；进 platform-any 另须 ADR 0035 的纯度准入。方向是共享规则，不是把 admin 的 store 搬成 domain 包                                                                                                                                                                                                              |
+| schemas      | 没有 Zod 契约层。ADR 0016 是**后端校验策略 ADR**（NestJS class-validator + 自定义装饰器体系），不是全仓禁令；其正文原话「The frontend has no runtime schema validation layer」。zod 4 当前只用于构建期 env 校验（见 [ADR 0016](../adr/0016-validation-strategy.md) 与 [zod-evaluation](../adr/zod-evaluation.md)） | **已拍板建包**（前端共享 Zod 校验层）：ADR 0016 的触发条件第 1 条（前端接入 Zod）与第 4 条（3+ 前端共享同一后端）由本专项满足；后端 class-validator 维持现状。schemas 独立包（对齐草案 schemas 位）建包方向已定，包名 / 形态与首个消费面在共享层适配批落                                                                                                                                   |
+| types        | `@walnut/types`：纯类型、零运行时，当前消费方在前端                                                                                                                                                                                                                                                                | 直接复用，不新建同义包。跨端常量与 wire 契约在 `@walnut/contract`、纯类型在 `@walnut/types`（架构地图的两行判据）                                                                                                                                                                                                                                                                          |
+| utils        | `@walnut/utils`：platform-any，纯度准入 = 零平台专有 API + ≥1 真实消费者（ADR 0035）                                                                                                                                                                                                                               | 直接复用；新端的纯函数按同一纯度判据进包，不建「移动端工具包」。共享层纪律（纯 TS、零 Node API、零 DOM）与这条准入同向                                                                                                                                                                                                                                                                     |
+| i18n         | 内聚在 admin：vue-i18n 实例 + `messages: {}`，语言包真源在后端数据库（`apps/admin/src/locales/`）；主计划 §1.3 原列 `@walnut/i18n` 维持不建，2026-12-03 已重开（见右栏）                                                                                                                                           | **方向已拍板拆包**（所有者重开 ADR 0017 追记的「维持不建」红线）：深度调研落地为同目录 [i18n-cross-end-research.md](./i18n-cross-end-research.md)；推荐形态是「引擎无关 core 包（platform-any）+ 各端薄 adapter（admin / mobile 用 vue-i18n，小程序用 core 轻量 t()）」，推荐案待评审定案。包建在共享层适配批，不预建                                                                      |
+| config       | 跨端常量已归 `@walnut/contract`；admin 自己的常量与运行时配置在 `apps/admin/src/const/`；构建期 env schema 在 `@walnut/vite-config`                                                                                                                                                                                | 触发制。只有出现「新端与 admin 必须读同一份运行时配置、且它不属于 contract 的常量面」的事实时才新建；否则复用既有三处                                                                                                                                                                                                                                                                      |
+| ui-web       | 已有四层 UI 包：`@walnut/ui`（base）/ `@walnut/ui-composite` / `@walnut/ui-motion` / `@walnut/ui-plugin`；源码直消费、peer 仅 vue / naive-ui、三方能力库走 optional peer（ADR 0037）                                                                                                                               | **概念对应、不改名、不另建 ui-web 包**。mobile-app 的 web 内核与 admin 同为 Vue + 浏览器，可消费四层（peer 与样式假设在移动端是否成立由实施计划验证）；miniapp 不能复用——无 DOM，naive-ui 不可用                                                                                                                                                                                           |
+| ui-mini      | 不存在                                                                                                                                                                                                                                                                                                             | 触发制新建。它是 Taro 运行时上的第一方组件层，依赖形态与四层 UI 包不同（不是浏览器，也没有 naive-ui），组归、peer 与准入要新写；包名与目录在立项时按仓内命名判据定，草案的 ui-mini 只是概念占位                                                                                                                                                                                            |
+| infra/native | 仓库没有 infra 顶层目录，也没有 android / ios 工程                                                                                                                                                                                                                                                                 | 触发制新建，且**不属于 packages 抽离**：它是应用外壳工程，落在实施计划的端侧构建段与仓库结构判据里；packages 侧不为它预先造任何包                                                                                                                                                                                                                                                          |
+
+表外补充：
+
+- 草案没有列 contract：跨端常量与 wire 契约仍由 `@walnut/contract` 独立承担（ADR 0004 无包装层），
+  不并进草案的 types 位。
+- 共享层纪律横贯所有共享包：**纯 TS、零 Node API、零 DOM**——ADR 0035 的纯度判据在这条纪律下
+  直接可用。Taro 默认不编译 node_modules，pnpm 符号链接形态的共享包由谁转译（Taro 侧编译配置，
+  还是共享包自建产物）必须在实施计划里显式回答；这是构建问题，不是拓扑映射本身。
+- 草案的层级里没有「生成物」位：`@walnut/api-types` 的可再生性（`openapi:check` 双段门禁）是
+  现有契约链的组成部分，新端消费 API 类型时沿用，不复制生成链路。
+
+**与本篇的关系**：本节不改本篇的任何结论——§0 的三档剩余工作、§6 的五项决策、§7 的硬约束继续
+有效，新端工作的执行真源是 [mobile-miniapp-plan.md](../plans/mobile-miniapp-plan.md)。建包判据
+继续适用：一般门槛 = **2+ 真实消费者，或存在非复用型边界收益**（主计划
+[§1.1](../plans/package-extraction-plan.md)）；进 platform-any 另加 ADR 0035 的纯度准入。草案里的
+每个 packages 条目在被判据接纳前都只是概念，不构成建包承诺。
+
+**2026-12-03 补充拍板**：桌面端壳（Electron / Tauri 类套壳）加入新端清单，作为**第一批次**先行
+——它更贴近现有 web 生态，只是壳选型。拓扑草案树本身不改（仍是外部输入原样）；桌面端计划另文
+（尚未存在），建成后与本篇互链。
