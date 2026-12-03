@@ -64,9 +64,17 @@ nsis:
 # latest.yml 内的 sha512 / size 会随产物自动更新。
 artifactName: WalnutAdmin-${version}.${ext}
 
-# 更新元数据（latest.yml）只有声明 publish 才会产出；P3 不接 updater，这里先给 generic
-# provider 的占位地址，P4 落地静态托管 / Releases 时替换成真实 URL 并接 electron-updater。
-# `--publish never` 已写进 dist:pack，打包过程不会尝试上传。
+# 更新通道（P4）：GitHub Releases（owner/repo 取自 git origin：
+# https://github.com/walnut-admin/walnut-admin.git，这里写死是为了让本地打包与 CI 都不依赖
+# git 远端配置）。只有声明 publish 才会产出 latest.yml / app-update.yml：
+#   · latest.yml 与安装器、*.blockmap 一起由 release.yml 的 desktop job 用 `gh release upload`
+#     挂到该 tag 的 Release（不由 electron-builder 上传）；
+#   · app-update.yml 进 resources，electron-updater 按它走 GitHub API + Releases 下载路径；
+#   · `--publish never` 已写进 dist:pack ⇒ 本地无 GH_TOKEN 也不会尝试上传。
+# 更新语义：只认 GitHub 的 latest（非 draft / 非 prerelease）Release；灰度字段
+# stagingPercentage 本批不使用（未签名交付先全量）。
 publish:
-  provider: generic
-  url: https://www.walnut-admin.com/desktop/updates
+  provider: github
+  owner: walnut-admin
+  repo: walnut-admin
+  releaseType: release

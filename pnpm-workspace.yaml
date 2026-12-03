@@ -441,8 +441,10 @@ catalog:
   # electron-builder / electron-updater 走 26.x 稳定线（当前 26.18.1 / 6.8.12）——
   # `latest` dist-tag 仍指 26.18.0 / 6.8.11，但 v26 tag 是同一稳定线的新补丁，
   # 两者都发布于 2026-10-26，已过冷却期。27.x 是 alpha，P4 前再评估（计划 §5 U2）。
+  # electron-updater 刻意**不进 catalog**：它在 apps/desktop 的 `dependencies` 里（运行时依赖），
+  # 而 electron-builder 会校验该字段必须是 semver（`catalog:` 会被判成非法版本、打包直接失败）。
+  # 版本真源因此是 apps/desktop/package.json 本身；升级时改那里并同步 lockfile。
   electron-builder: 26.18.1
-  electron-updater: 6.8.12
   electron-vite: 6.0.0
   eslint: 10.16.0
   # ESLint 退出格式职责后的兜底（关掉与 oxfmt 冲突的格式化规则），见 tooling/eslint-config 三个预设。
