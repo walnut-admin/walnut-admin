@@ -172,7 +172,8 @@ packages/platform-web/hoc/
 - **原路径**：admin 的 `src/components/HOC/WithValue.tsx`（109 行；本批迁移后原文件删除）
 - **import 清单**：`@walnut/types/universal`（`Fn`，类型）、`easy-fns-ts`（`BaseDataType` / `StringOrNumber`，类型）、`vue`（`ExtractPropTypes` / `PropType` / `defineComponent` / `ref` / `watch`）、`@walnut/contract`（`DictBooleanValueConst`，**运行时**，根入口 import——是否改 `@walnut/contract/dict` 子路径留给 M4 的 barrel 治理统一裁决）、`lodash-es`（`omit`，运行时）
 - **实现逐字不改**（含 `defineComponent` 形态与 props 声明）。
-- **迁移动作**：文件平移到 `packages/platform-web/hoc/src/WithValue.tsx`，import 说明符零改写（它本来就只用 vue / contract / types / easy-fns-ts / lodash-es，无 `@/` 依赖）。
+- **迁移动作**：文件平移到 hoc 包的 `src/WithValue.tsx`（**2026-12-03 已按 ADR-0038 删除**，
+  值语义改由 `src/valueCodec.ts` 承担），import 说明符零改写（它本来就只用 vue / contract / types / easy-fns-ts / lodash-es，无 `@/` 依赖）。
 - **消费方改写（admin 侧）**：以 grep `components/HOC/WithValue` 的精确结果为准（2026-12-02 实测为 Select / Radio / Checkbox 各自的 `index.ts` / `types.ts`，加 ApiSelect / RoleSelect 两处 `WithValueProps` 类型 import）——全部改为 `@walnut/hoc/WithValue`（**注意**：这三个 UI 组件在 M1 才迁 UI 包；H1 阶段它们仍是 admin 组件、import 包说明符完全合法）。
 - **删除原文件**：迁移完成后删掉 admin 的 `src/components/HOC/WithValue.tsx`（`HOC/` 目录随之清空则连目录删）。
 

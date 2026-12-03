@@ -230,11 +230,6 @@ const sidebar: DefaultTheme.Sidebar = {
           ],
         },
         {
-          text: 'HOC —— 高阶组件',
-          collapsed: true,
-          items: [{ text: 'WithValue', link: '/component/HOC/withValue' }],
-        },
-        {
           text: 'UI —— 原子化基础组件',
           collapsed: true,
           items: [

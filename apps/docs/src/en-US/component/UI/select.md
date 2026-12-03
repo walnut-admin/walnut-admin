@@ -13,30 +13,28 @@ naive 本身的 select 已经很强大了，所以对于 select 的封装会变�
 
 ## Type
 
-`WithValueProp` 具体查看[高阶组件](/component/HOC/withValue)
+值语义 props（`valueType` / `valueSeparator` / `multiple`）是本组件的公开契约；
+其余 props 继续透传 naive 的 `SelectProps`。
 
 ```ts
-import type { WithValueProp } from '/@/components/HOC/WithValue'
-import type { SelectProps } from 'naive-ui'
+import type { SelectProps, TooltipProps } from 'naive-ui'
 
-import { props } from './props'
-
-type ExtendProps = Partial<ExtractPropTypes<typeof props>>
-
-export interface WSelectProps extends SelectProps, ExtendProps, WithValueProp {}
+export interface ICompUISelectProps extends SelectProps {
+  value?: any
+  multiple?: boolean
+  valueType?: 'string' | 'number' | 'boolean'
+  valueSeparator?: string
+  tooltip?: boolean
+  tooltipThreshold?: number
+  tooltipProps?: TooltipProps
+}
 ```
 
 ## Export
 
-select 的导出是套了层 WithValue 的高阶组件，这和其他基本的组件导出不一样。
+组件直接导出 SFC（`index.ts` → `index.vue`）；`value` 是组件自己的 `defineModel`，
+值转换由 `@walnut/hoc/valueCodec` 的 `decodeTypedValue` / `encodeTypedValue` 完成。
 
 ```ts
-import { WithValue } from '../../HOC/WithValue'
-import WSelect from './src/index.vue'
-
-const HOCSelect = WithValue(WSelect)
-
-export * from './src/types'
-
-export default HOCSelect
+export { default } from './index.vue'
 ```
