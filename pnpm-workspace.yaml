@@ -124,6 +124,7 @@ versioning:
   fixed:
     # 类型是 string[][]（组的数组，每组是包名的数组）。单组也要写成嵌套序列。
     - - '@walnut/admin'
+      - '@walnut/desktop'
       - '@walnut/e2e'
       - '@walnut/server'
       - '@walnut/docs'
@@ -251,6 +252,15 @@ packageExtensions:
   '@nestjs/platform-express':
     peerDependencies:
       rxjs: '*'
+  # electron-vite@6.0.0 在自己的产物里 `require.resolve('electron/package.json')`（读 Electron 大版本
+  # 决定 target），但 package.json 里**没有声明 electron**，完全依赖 npm/yarn 的 hoisting。
+  # 本仓 `hoist: false` ⇒ electron 只在 apps/desktop/node_modules 下，electron-vite 的虚拟存储目录
+  # 里解析不到，`electron-vite build` 直接 `Cannot find module 'electron/package.json'`（2026-12-03 实测）。
+  # 声明成 peer 后 pnpm 会把消费者的 electron 链进同一虚拟存储目录（与上面 rxjs 同款修法），
+  # 不放开全局 hoisting。
+  electron-vite:
+    peerDependencies:
+      electron: '*'
 allowBuilds:
   # 以下全部拒绝。原生模块（@swc/core、esbuild、sharp、@parcel/watcher、
   # msgpackr-extract、rs-module-lexer）经 optionalDependencies 分发预编译产物，
@@ -268,6 +278,14 @@ allowBuilds:
   '@sentry/cli': true
   '@swc/core': false
   core-js: false
+  # 放行项 ③（2026-12-03 · 桌面壳 P1）：**electron 的 postinstall 就是下载 Electron 二进制**
+  # （install.js）。不放行 ⇒ 本地 / CI 都没有 `electron` 可执行文件，`electron --version`
+  # 与启动冒烟直接失败。这是一次**有意的供应链批准动作**（逐条评审后登记），
+  # 不是顺手 install；二进制下载走 Electron 官方源，镜像只允许在命令环境变量里临时设置。
+  electron: true
+  # electron-builder 的传递依赖，只在 Squirrel.Windows 安装器路径上跑构建脚本；
+  # 本仓第一版用 NSIS（P3），不需要它 —— 按供应链纪律显式拒绝，而不是留成 pnpm 的占位符。
+  electron-winstaller: false
   esbuild: false
   json-editor-vue: false
   # 放行项 ②：**lefthook 的 postinstall 就是「装 git 钩子」那一步**（`lefthook install`）。
@@ -412,6 +430,15 @@ catalog:
   driver.js: 1.14.0
   easy-fns-ts: 2.1.1
   echarts: 6.1.0
+  # ── 桌面壳（apps/desktop，2026-12-03 · P1）──
+  # Electron 45 是当前稳定大版本线；45.6.0 发布于 2026-12-02，已过 minimumReleaseAge（24h）。
+  electron: 45.6.0
+  # electron-builder / electron-updater 走 26.x 稳定线（当前 26.18.1 / 6.8.12）——
+  # `latest` dist-tag 仍指 26.18.0 / 6.8.11，但 v26 tag 是同一稳定线的新补丁，
+  # 两者都发布于 2026-10-26，已过冷却期。27.x 是 alpha，P4 前再评估（计划 §5 U2）。
+  electron-builder: 26.18.1
+  electron-updater: 6.8.12
+  electron-vite: 6.0.0
   eslint: 10.16.0
   # ESLint 退出格式职责后的兜底（关掉与 oxfmt 冲突的格式化规则），见 tooling/eslint-config 三个预设。
   # 锁 10.1.8：10.1.9 发布于 2026-11-27、未过 minimumReleaseAge；两个版本都带 `/flat` 子路径。

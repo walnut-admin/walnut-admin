@@ -178,6 +178,15 @@ const config: KnipConfig = {
       project: ['**/*.ts'],
     },
 
+    // --- 桌面壳（Electron，2026-12-03 · P1）---
+    //
+    // `entry` 不写：knip 的 electron-vite 插件会从 `electron.vite.config.ts` 的 main / preload
+    // 入口自动推导（显式写会报 "Remove redundant entry pattern"）。
+    // renderer 本批是纯 HTML（内联脚本），不在 TS 分析面；长出 TS / SFC 时再补 project。
+    'apps/desktop': {
+      project: ['src/**/*.ts'],
+    },
+
     // --- 共享包（严格检查 — 这里 knip 价值最大）---
     //
     // 每个包都写 `project`：不写时 knip 只分析「entry 领进来的文件」，非 entry 的深层文件
@@ -312,6 +321,16 @@ const config: KnipConfig = {
 
     // --- pnpm packageExtensions 的 peer（knip 的 pnpm 插件把它当根配置依赖） ---
     'rxjs',
+    // electron-vite 缺声明 electron（见 pnpm-workspace.yaml 的 packageExtensions）；
+    // 它不是根包的依赖，而是 apps/desktop 的 devDependency，knip 按根配置归因时看不见。
+    'electron',
+
+    // --- 桌面壳：catalog 已进、P3/P4 才接线 ---
+    // P1 只建骨架（build / dev / 启动冒烟）；electron-builder 的安装器打包与 electron-updater
+    // 的更新通道分别在 P3 / P4 落地。现在声明它们只为满足 catalog 的「有消费者」门禁
+    // （pnpm/yaml-no-unused-catalog-item），没有静态 import 可给 knip 看。
+    'electron-builder',
+    'electron-updater',
 
     // --- 只在被 ignore 的目录里被消费 ---
     // 类型包是 codemirror 的类型来源（tsc 消费，不产生 import 边）；`codemirror` 本身在
