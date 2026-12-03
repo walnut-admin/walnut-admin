@@ -1,0 +1,47 @@
+{
+  "name": "@walnut/mobile-app",
+  "version": "0.1.24",
+  "private": true,
+  "description": "移动端 App 骨架（Vue 3 + Vite + Capacitor）：web 内核消费共享层，Android 原生壳走 Capacitor；本批零业务内容",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:android": "node scripts/dev-android.ts",
+    "build": "vite build",
+    "build:android": "cross-env MOBILE_APP_ALLOW_MIXED_CONTENT=true MOBILE_APP_ANDROID_SCHEME=http vite build --mode android && cross-env MOBILE_APP_ALLOW_MIXED_CONTENT=true MOBILE_APP_ANDROID_SCHEME=http cap sync android",
+    "android:assemble": "node scripts/assemble-android.ts",
+    "lint": "eslint . --concurrency=4",
+    "lint:fix": "eslint . --fix --concurrency=4",
+    "types:check": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e:android": "maestro test test/maestro/home.yaml"
+  },
+  "dependencies": {
+    "@capacitor/android": "catalog:",
+    "@capacitor/core": "catalog:",
+    "@walnut/client": "workspace:*",
+    "@walnut/contract": "workspace:*",
+    "@walnut/utils": "workspace:*",
+    "vue": "catalog:"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "catalog:",
+    "@types/node": "catalog:",
+    "@vitejs/plugin-vue": "catalog:",
+    "@walnut/eslint-config": "workspace:*",
+    "@walnut/tsconfig": "workspace:*",
+    "@walnut/vitest-config": "workspace:*",
+    "cross-env": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "vue-tsc": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.15.0",
+    "pnpm": ">=12.0.0"
+  }
+}

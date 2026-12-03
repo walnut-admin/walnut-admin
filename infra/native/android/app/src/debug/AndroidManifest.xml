@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  debug 变体专用：允许明文 HTTP，供本机后端（10.0.2.2:3000）联调。
+  只合并进 debug APK；release 构建不受影响（发布链路应使用 HTTPS）。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:usesCleartextTraffic="true" />
+</manifest>

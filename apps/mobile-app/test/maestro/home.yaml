@@ -1,0 +1,13 @@
+appId: com.walnut.mobile
+# Capacitor 的 WebView 内容不在原生 accessibility 树里，必须走 devtools 层级。
+# 这是 metadata 级配置（--- 之前），不是 launchApp 的选项。
+androidWebViewHierarchy: devtools
+---
+- launchApp:
+    clearState: true
+- assertVisible: Walnut Mobile
+- assertVisible: Vue 3 + Vite + Capacitor 骨架
+- assertVisible:
+    id: home-screen
+- assertVisible:
+    id: locale-count
