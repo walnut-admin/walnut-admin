@@ -23,14 +23,14 @@
 
 ## 2. 六层模型
 
-| 层 id          | 定义                                                        | 落地形态         | 典型组件                                                                                                            |
-| -------------- | ----------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `ui-base`      | naive 透传 + 零依赖的静态展示原语                           | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title                                        |
-| `ui-composite` | 在 naive / base 之上追加契约或能力，产出新的字段 / 展示契约 | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / QRCode / CountryCallingSelect / AreaCascader     |
-| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示                    | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                                                       |
-| `ui-plugin`    | 以三方库为能力核心的封装                                    | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）/ Vendor 封装（CodeMirror / ECharts / Tinymce / Cropper / OSSUpload …） |
-| `ui-advanced`  | 复杂表单 / 表格 / 树 / 弹层编排                             | **admin 目录层** | Form / Table / Tree / CRUD                                                                                          |
-| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件            | **admin 目录层** | Dict / DictLabel（仅取数薄壳）/ RoleSelect / AvatarUpload / LocaleSelect                                            |
+| 层 id          | 定义                                                        | 落地形态         | 典型组件                                                                                                                     |
+| -------------- | ----------------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `ui-base`      | naive 透传 + 零依赖的静态展示原语                           | 包（P0 起）      | DatePicker / InputNumber / Switch / DynamicTags / TimePicker / Arrow / Title                                                 |
+| `ui-composite` | 在 naive / base 之上追加契约或能力，产出新的字段 / 展示契约 | 包（P2 起）      | Select / TreeSelect / Dropdown / ButtonGroup / Card / EmailInput / IconPicker / QRCode / CountryCallingSelect / AreaCascader |
+| `ui-motion`    | 过渡、翻牌、滚动文本等**时间维度**的展示                    | 包（P3 起）      | Transition / Flipper / FlipClock / TextScroll                                                                                |
+| `ui-plugin`    | 以三方库为能力核心的封装                                    | 包（P4 起）      | Password（zxcvbn）/ SignPad（signature_pad）/ Vendor 封装（CodeMirror / ECharts / Tinymce / Cropper / OSSUpload …）          |
+| `ui-advanced`  | 复杂表单 / 表格 / 树 / 弹层编排                             | **admin 目录层** | Form / Table / Tree / CRUD                                                                                                   |
+| `ui-business`  | 依赖 api / store / router / 业务 i18n 的业务组件            | **admin 目录层** | Dict / DictLabel（仅取数薄壳）/ RoleSelect / AvatarUpload / LocaleSelect                                                     |
 
 `App/`、`Global/`、`Global/AI` 是**宿主应用面**，不属于这六层；不要为了「归层」把它们塞进 `ui-business`。
 
@@ -62,7 +62,10 @@ ButtonGroup（17 行、只组合 base Button）是 composite 的最薄样本；S
 
 **前置：先算全依赖面。** 组件 import 的模块之外，**模板标签经 resolver 解析到的组件、组合到的
 admin 组件、宿主构建期虚拟模块（`virtual:*`）都算依赖**。命中 admin 组件 / `virtual:*` / `@/`
-业务面且解耦不掉 → **留 admin**（`IconPicker` 走 `<WModal>` + `virtual:icon/*`，就是这样被挡下的）。
+业务面且解耦不掉 → **留 admin**。虚拟模块的读取若能收口到宿主薄壳、以普通 props 注入清单
+（IconPicker 的 `icons` / `sets`），组件本体就不算「依赖 `virtual:*`」，可按后续条目继续判定 ——
+2026-12-03 R5 批即按此口径把 IconPicker 迁入 composite，`apps/admin/src/components/Extra/IconPicker/`
+只留注入虚拟清单的适配器。
 
 1. 有 `@/store` / `@/router` / `@/api` / `@/locales` / `vue-i18n` / `$t`？→ 先判断能否用
    props / inject 解耦；解耦不掉 → `ui-business`，不进包。
@@ -72,10 +75,11 @@ admin 组件、宿主构建期虚拟模块（`virtual:*`）都算依赖**。命�
    json-editor-vue 一类）？→ `ui-plugin`（ADR 0037 Decision 3 取代 ADR 0034 的「重三方留
    admin」）：三方库走 **optional peer**，宿主 public 资产（如 tinymce 脚本）
    与消费者编译配置（cropperjs 的 `isCustomElement`）留在消费方并在 plugin README 记契约。
-   **`virtual:*` 等宿主构建期虚拟模块仍留 admin**。
+   **`virtual:*` 等宿主构建期虚拟模块的 import 仍留 admin**；读取收口到宿主薄壳、以 props
+   注入清单后，组件本体不受此限（参见 §3.2 前置与 IconPicker）。
 4. 命中 §3.1 的任一「不再透传」触发面（调用形态 / 值语义 / 跨渲染状态 / composite+ 能力 /
-   i18n 文案座位）？→ `ui-composite`。**组合本身不是判据**：2026-12-03 复核时 29 个 composite
-   组件中只有 9 个直接 import base 组件，其余靠追加的契约 / 能力落层；base 组件之间互相组合
+   i18n 文案座位）？→ `ui-composite`。**组合本身不是判据**：2026-12-03 复核时 30 个 composite
+   组件中只有 10 个直接 import base 组件，其余靠追加的契约 / 能力落层；base 组件之间互相组合
    不算越层。
 5. 只 import `naive-ui`、轻工具与平台包（`@walnut/client` / `@walnut/types` / `@walnut/utils` /
    `@walnut/contract`），且仍是透传（§3.1）；或是零依赖的静态展示原语？→ `ui-base`。

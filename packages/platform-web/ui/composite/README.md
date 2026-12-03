@@ -45,6 +45,7 @@
 | VerifyCode           | `n-input-otp` + ButtonRetry + 持久化倒计时；输完触发校验走 `@walnut/ui/form-item` 座位                         | naive-ui · `@walnut/ui/form-item` · `@walnut/utils` · `@vueuse/core`                                                                  |
 | CapsLockTooltip      | CapsLock 状态提示；文案由 `tooltipText` prop 传入                                                              | naive-ui · `@vueuse/core`                                                                                                             |
 | EmailInput           | 邮箱后缀自动补全；占位文案由 `placeholderText` prop 传入                                                       | naive-ui · `@walnut/client`                                                                                                           |
+| IconPicker           | 图标选择器：扁平图标清单 + tab 分组 + 本地分页；清单由 `icons` / `sets` props 注入，文案走 `useUiT()` 座位     | naive-ui · `@walnut/ui` · `@vueuse/core` · 同包 Modal                                                                                 |
 | Scrollbar            | naive Scrollbar 封装 + 横向滚轮劫持；reducedMotion 走 `useUiReducedMotion()` 座位（未 provide 时回落媒体查询） | naive-ui · `@walnut/ui` · `@vueuse/core`                                                                                              |
 | QRCode               | `n-qr-code` + 过期倒计时浮层；三处文案由 props 传入                                                            | naive-ui · `@walnut/ui-motion` · `@vueuse/core` · `@walnut/types`                                                                     |
 | JSON                 | `n-code` + Scrollbar + Copy 悬停按钮，带 JSON 格式化                                                           | naive-ui · `@walnut/ui-motion` · `@vueuse/core`                                                                                       |
@@ -54,9 +55,10 @@
 
 **依赖是逐组件 grep 出来的，不是预抄的**，每个组件的实际 import 列在上表；这里只解释几类
 容易误读的命中：`@walnut/ui` 的命中分两类 —— 直接 import base 子件（ButtonConfirm / ButtonGroup /
-ButtonRetry / IconButton / Card / DemoCard / AppFullScreen / Modal / Drawer）与 `useUiT()` 文案座位
-（Dict / DictLabel / Descriptions / Copy / VerifyCode / CountryCallingSelect / AppNotAuthorized 等；
-其中 ButtonConfirm / AppFullScreen / IconButton / Modal / Drawer 两类都用）；此外 Scrollbar 用
+ButtonRetry / IconButton / Card / DemoCard / AppFullScreen / Modal / Drawer / IconPicker）与
+`useUiT()` 文案座位（Dict / DictLabel / Descriptions / Copy / VerifyCode / CountryCallingSelect /
+AppNotAuthorized / IconPicker 等；其中 ButtonConfirm / AppFullScreen / IconButton / Modal / Drawer
+两类都用）；此外 Scrollbar 用
 `useUiReducedMotion()` 无障碍座位（未 provide 时回落媒体查询）。`@walnut/client` 命中 Dropdown
 （`useProps` / `isInSetup`）、EmailInput / CountryCallingSelect（共享 navigator language /
 network）与倒计时 hook 的持久化存储；
@@ -80,7 +82,7 @@ network）与倒计时 hook 的持久化存储；
 
 在 naive / base 之上追加契约或能力、产出新的 options / 字段 / 弹层 / 值转换契约 → composite。
 **判据轴是「追加了什么」，不是「组合了几个组件」**：组级 §3.1 的任一「不再透传」触发面都落本层。
-2026-12-03 复核时本层 29 个组件中只有 9 个直接 import base 组件、另 20 个在 naive 之上追加契约
+2026-12-03 复核时本层 30 个组件中只有 10 个直接 import base 组件、另 20 个在 naive 之上追加契约
 （口径：`src/components/` 逐组件 grep 运行期 `@walnut/ui/components/*` import；只消费
 `@walnut/ui/i18n` 等座位不计）—— **这是本层的正常形态，不是「漏组合」**。
 
@@ -153,8 +155,8 @@ base 包 `@walnut/ui/i18n` 的 `useUiT()` 座位（`t(key, params?, fallback?)`�
 - 2026-12-02 P2b：从 admin 迁入 ButtonConfirm / ButtonGroup / ButtonRetry（纯展示件）/
   IconButton / Card / Copy / VerifyCode / CapsLockTooltip / EmailInput / Scrollbar；
   `EmailInput` / `CapsLockTooltip` 的 `$t` 改 props，其余文案走 `useUiT()` 座位；Scrollbar 的
-  reducedMotion 改读 `@walnut/client` 的共享媒体查询。IconPicker 因 `virtual:icon/*`、
-  `mockListApi` 与 admin `WModal` 依赖未迁（留 admin）。
+  reducedMotion 改读 `@walnut/client` 的共享媒体查询。IconPicker 当时因宿主虚拟图标清单、
+  本地分页 mock 与 admin `WModal` 依赖未迁（留 admin）。
 - 2026-12-02 P3（顺延项）：从 admin 迁入 QRCode / JSON / TransitionSelect；QRCode 的 `$t`
   改 `expiredText` / `refreshText` / `successText` props；三者的 `<WTransition>` / `<WCopy>` /
   `<WScrollbar>` / `<WSelect>` 与 naive 组件都改为显式 import，`@/const/transition` 换成本包的
@@ -168,6 +170,12 @@ base 包 `@walnut/ui/i18n` 的 `useUiT()` 座位（`t(key, params?, fallback?)`�
   推断），`$t` 改 `useUiT()` 带 fallback；国旗样式 `icon.css` 随组件进入本包（`sideEffects`
   白名单已覆盖 `**/*.css`）。AreaCascader 把 3 个 area API 改为 `loadRoot` / `loadChildren` /
   `loadFeedback` loader props，admin 侧无生产消费、不留薄壳（demo 与 baseForm 直接绑定 API）。
+- 2026-12-03 R5：IconPicker 迁入本包。宿主虚拟图标清单（`virtual:*`）的读取收口在
+  `apps/admin/src/components/Extra/IconPicker/index.vue` 薄适配器，组件本体收 `icons` /
+  `sets` props；4 处 `$t` 改 `useUiT()`（带英文 fallback），模板 naive 组件全部显式 import，
+  分页改组件内 slice（`@walnut/client/browser/shared` 的分页 mock 随之删除）。`sets` 缺省时
+  从 icons 前缀派生；没有图标的前缀不生成 tab，模型前缀不在生效分组时回落 `All`。admin 的
+  componentMap / resolver / `components.d.ts` 三处零改动（适配器仍在原路径）。
 
 ## 相关
 

@@ -102,6 +102,26 @@ ADR 0034 重建 `@walnut/ui` 后，UI 分层四包（base / composite / motion /
 - 中性：`LocaleSelect` 与 `AppLocalePicker` 功能重叠，两者都留 admin；`RemoteSelect` 实测
   不存在（0 命中），相关计划条目作废。
 
+## 2026-12-03 追记：`virtual:*` 红线收口到宿主薄壳
+
+> 按 ADR 不回溯惯例，正文 Decision 不改写；本追记只声明口径修订与后续事实。
+
+- **Decision 2 第 4 条修订为：红线约束的是组件本体对虚拟模块的直接依赖，不是「组件永远不能
+  迁」。** 把 `virtual:*` 的读取收口到宿主薄壳、以 `icons` / `sets` 这类普通 props 注入清单后，
+  组件本体可按 Decision 1 的判据迁包；虚拟模块的 import 仍然只出现在宿主
+  （`rg 'virtual:icon' packages/platform-web` 的源码面为 0）。这条口径取代正文里
+  「`IconPicker`（`virtual:icon/*`）……永远留在 admin」的举例。
+- **IconPicker 按此口径迁入 `@walnut/ui-composite`**：`virtual:icon/list` / `virtual:icon/set`
+  的 import 留在 `apps/admin/src/components/Extra/IconPicker/index.vue`（薄适配器，组件本体收
+  `icons: string[]` / `sets?: string[]`，`sets` 缺省时从图标前缀派生）；4 处 `$t` 改
+  `useUiT()`（带英文 fallback），模板里的 naive 组件全部显式 import，本地分页取代
+  `@walnut/client` 的分页 mock（该导出已删除）。admin 的三处发现机制不变：componentMap 仍指向
+  适配器路径，resolver 与 `components.d.ts` 零改动。
+- **Decision 2 的其余三条不变**：编排壳、业务薄壳、宿主能力域仍留 admin；`LocaleSelect`
+  仍因 locale store + router 留置（与虚拟模块无关）。组级判据已同步到
+  [`packages/platform-web/ui/README.md`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/ui/README.md)
+  §3.2 前置与 §3.2 第 3 条。
+
 ## Related
 
 - [ADR 0034](./0034-ui-package-phased-rebuild.md) — UI 重建的纯净度硬约束与批次划分（Decision 2
