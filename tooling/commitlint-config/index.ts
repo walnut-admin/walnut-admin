@@ -2,6 +2,8 @@
 const SCOPES = [
   // apps
   'admin',
+  // 桌面壳（apps/desktop：Electron + electron-vite，2026-12-03 P1）
+  'desktop',
   'server',
   'docs',
   // 全链路沙盒测试包（apps/e2e：真实浏览器 × 真实后端 × 独立库）
