@@ -3,21 +3,22 @@ import type { InputInst } from 'naive-ui'
 import type { ICompExtraIconPickerProps } from './types'
 import { watchThrottled } from '@vueuse/core'
 import { mockListApi } from '@walnut/client/browser/shared'
-import { useFormItem } from 'naive-ui/es/_mixins'
+import { useUiFormItem } from '@walnut/ui/form-item'
 import iconList from 'virtual:icon/list'
 import iconSet from 'virtual:icon/set'
-import { computed, nextTick, onBeforeMount, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeMount, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 
 defineOptions({
   name: 'WCompExtraIconPicker',
 })
 
-const props = withDefaults(defineProps<ICompExtraIconPickerProps>(), {
+withDefaults(defineProps<ICompExtraIconPickerProps>(), {
   preset: 'input',
 })
 
-const formItem = useFormItem(props)
-const { nTriggerFormInput, mergedDisabledRef, mergedStatusRef, mergedSizeRef } = formItem
+// 不要用 naive 的 useFormItem：它会 provide(null) 截断 disabled / status / size 的继承。
+// 座位只补「赋值后触发校验」，继承交给 naive 自己处理。
+const formItem = useUiFormItem()
 
 const ALL = 'All'
 
@@ -112,13 +113,16 @@ function onChooseIcon(icon: string) {
   value.value = icon
 
   // fix not trigger rule in form
-  nTriggerFormInput()
+  formItem?.triggerValidate('input')
 }
 
 function onClear(e: MouseEvent) {
   e.stopPropagation()
   onPageInit()
   value.value = ''
+
+  // 清空同样要触发校验（必填字段清空后应立即标红）
+  formItem?.triggerValidate('input')
 }
 
 function onMouseEnter(icon: string) {
@@ -150,6 +154,11 @@ function onFeedback() {
 onBeforeMount(() => {
   onFeedback()
 })
+
+// 复刻 naive useFormItem 的卸载清理：v-if 切换字段时，旧字段的错误态不应残留到新字段
+onBeforeUnmount(() => {
+  formItem?.restoreValidation()
+})
 </script>
 
 <template>
@@ -161,9 +170,9 @@ onBeforeMount(() => {
     clearable
     readonly
     copiable
-    :status="mergedStatusRef"
-    :disabled="mergedDisabledRef"
-    :size="mergedSizeRef"
+    :status="status"
+    :disabled="disabled"
+    :size="size"
     @click="onOpenPopover"
     @clear="onClear"
   >
@@ -199,14 +208,18 @@ onBeforeMount(() => {
   >
     <n-spin :show="loading">
       <div class="relative vstack items-center justify-center">
-        <n-input
-          v-model:value="filters"
-          size="small"
-          clearable
-          :placeholder="$t('comp.iconPicker.ph')"
-          class="mb-3 mt-1 w-full border-b-cool-gray-50"
-          @change="onPageInit"
-        />
+        <!-- 弹窗内容经 Teleport 到 body，但组件树仍在当前表单项内：包一层无 path 的 NFormItem
+             重建校验上下文，避免搜索框继承外层字段的 error status（只屏蔽 status，不产生校验） -->
+        <n-form-item :show-feedback="false" :show-label="false" class="mb-3 mt-1 w-full">
+          <n-input
+            v-model:value="filters"
+            size="small"
+            clearable
+            :placeholder="$t('comp.iconPicker.ph')"
+            class="w-full border-b-cool-gray-50"
+            @change="onPageInit"
+          />
+        </n-form-item>
 
         <n-tabs
           v-model:value="currentTab"

@@ -236,13 +236,10 @@ export function ruleOf(specifier: string): UiLayerRule | null {
 /**
  * `naive-private-path` 的存量 allowlist（仓库相对路径）。
  *
- * 本期只收 2 个还在用 `naive-ui/es/_mixins` 的 `useFormItem` 文件；B 批把它们换成
- * `@walnut/ui/form-item` 座位后**清空**。规则本身保留在门禁里防回流。
+ * **已清零**（2026-12-03 B 批把最后两个 `useFormItem` 换成 `@walnut/ui/form-item` 座位）。
+ * 规则本身保留在门禁里防回流；新增豁免必须在这里写明理由，别把规则关掉。
  */
-export const NAIVE_PRIVATE_PATH_ALLOWED: ReadonlySet<string> = new Set([
-  'apps/admin/src/components/Extra/IconPicker/index.vue',
-  'packages/platform-web/ui/composite/src/components/VerifyCode/index.vue',
-])
+export const NAIVE_PRIVATE_PATH_ALLOWED: ReadonlySet<string> = new Set()
 
 /**
  * motion 层的 **peer 只有 `vue`**（组级矩阵之外的单包硬约束）：任何 `naive-ui` 说明符
