@@ -1,6 +1,6 @@
 # `@walnut/hoc`
 
-> Vue 3 高阶组件包：值转换（`WithValue`）与统一乐观壳异步组件
+> Vue 3 高阶组件包：值语义 codec（`valueCodec`）与统一乐观壳异步组件
 > （`createOptimisticAsyncComponent`）。**peer 只有 `vue`，不依赖任何组件库** ——
 > 这是它与 [`@walnut/ui`](../ui/README.md) 的核心分野。
 
@@ -9,7 +9,7 @@
 | 目录          | `packages/platform-web/hoc`                                                                                    |
 | 平台 / 运行时 | `platform: web` · `type: hoc` · `runtime: vue`（`package.json` 的 `walnut` 块）                                |
 | 消费方式      | 纯源码直消费：`exports` 指向 `src/**`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 显式声明空 `outputs`） |
-| 依赖          | 运行期仅 `@walnut/contract` / `@walnut/types` / `easy-fns-ts` / `lodash-es`；peer 仅 `vue`                     |
+| 依赖          | 运行期仅 `@walnut/contract`（codec 的布尔值协议常量）；peer 仅 `vue`                                           |
 
 ## 导出面
 
@@ -17,13 +17,24 @@
 
 | 入口                                   | 指向                              | 内容                                                                                                      |
 | -------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `@walnut/hoc/WithValue`                | `src/WithValue.tsx`               | `WithValue` HOC + `WithValueProps` / `WithValueProp` 类型                                                 |
 | `@walnut/hoc/valueCodec`               | `src/valueCodec.ts`               | `valueType` / `valueSeparator` 的纯函数 codec（`decodeTypedValue` / `encodeTypedValue` / `coerceScalar`） |
 | `@walnut/hoc/optimisticAsyncComponent` | `src/optimisticAsyncComponent.ts` | `createOptimisticAsyncComponent` 工厂 + options / shell props / 组件类型                                  |
 
-`./WithValue` 写成字面量而不是靠通配：它是包里唯一的 `.tsx`，`./*` → `./src/*.ts`
-不含 `.tsx`，两条必须并存（`lint:exports` 会同时核对字面量目标存在与通配命中）。
-`./valueCodec` 也按字面量登记：它是 UI 组件直接消费的稳定入口，别让它只靠通配命中。
+`./valueCodec` 按字面量登记（而不是只靠 `./*` 通配）：它是 UI 组件与 Dict / DictLabel /
+表格布尔列直接消费的稳定入口，`lint:exports` 会同时核对字面量目标存在与通配命中。
+
+## 值语义 codec
+
+`valueCodec` 是 `valueType` / `valueSeparator` 的**纯函数**实现，与组件库无关：
+
+- `decodeTypedValue`：表单模型 → 控件期望值（空值归一为 `null`、数组逐项转换、
+  `multiple + valueSeparator` 的字符串先 split）；
+- `encodeTypedValue`：控件值 → 表单模型（布尔值按字典 wire 协议映射、数组按需 join）；
+- `coerceScalar`：单值转换（`string` / `number` / 布尔协议）。
+
+它由 [`@walnut/ui-composite`](../ui/composite/README.md) 的 Radio / Checkbox / Select 通过
+`defineModel('value', { get, set })` 直接消费 —— 值转换在**组件边界**完成，不再有 HOC 包装层
+（ADR-0038）。`Dict` 的 options 映射、`DictLabel` / `Descriptions` 的布尔字典匹配也复用它。
 
 ## `createOptimisticAsyncComponent`：一个函数两种模式
 
@@ -77,13 +88,14 @@ await AppSearch.preload()
 - **时序保持 admin 现状**：`timeoutMs: 10000`、fetch 类错误最多重试 3 次；即时模式**不再有**
   旧实现的 300ms 无反馈期（壳立即上屏，这是刻意的体验改进）。
 - **状态机必须有测试**：`src/optimisticAsyncComponent.test.ts` 用 jsdom + `@vue/test-utils`
-  覆盖即时 / 延迟 / 热路径 / 销毁 / 错误面；模块级缓存每例 `beforeEach` 复位。
+  覆盖即时 / 延迟 / 热路径 / 销毁 / 错误面；模块级缓存每例 `beforeEach` 复位；
+  `src/valueCodec.test.ts` 覆盖 codec 的 string / number / boolean × 标量 / 数组 / 分隔符 / 空值。
 
 ## 与 [`@walnut/ui`](../ui/README.md) 的依赖方向
 
 单向：**admin → ui → hoc**。[`@walnut/ui-composite`](../ui/composite/README.md) 的 Select / Radio /
-Checkbox 现在直接消费 `@walnut/hoc/valueCodec`（`defineModel` 的 get / set 接 codec），
-`WithValue` 包装层只剩公开 API 兼容（Batch 2 删除）；UI 包的 `dependencies` 里因此声明了
+Checkbox 直接消费 `@walnut/hoc/valueCodec`（`defineModel` 的 get / set 接 codec），
+ApiSelect 也经这三个组件复用同一份值语义；UI 包的 `dependencies` 里因此声明了
 `"@walnut/hoc": "workspace:*"`。本包**不**依赖 `@walnut/ui`（HOC 与组件库无关是设计前提）。
 
 ## 迁移史
@@ -91,6 +103,9 @@ Checkbox 现在直接消费 `@walnut/hoc/valueCodec`（`defineModel` 的 get / s
 2026-12-02 用户拍板：HOC 从 M1 的 UI 包拆出、单独成包并先行实施。
 
 - `WithValue`：从 admin 的 `components/HOC/WithValue.tsx` **逐字迁入**，import 说明符零改写。
+- **2026-12-03 Batch 2（ADR-0038）：`WithValue` 退役并删除**。值转换下沉到组件边界
+  （`valueCodec` + 三个组件的 `defineModel`）；`@walnut/types` / `easy-fns-ts` / `lodash-es`
+  依赖随之清空，包内只剩 `@walnut/contract` 与 `vue` peer。
 - 旧 `createAsyncComponent`（admin 的 `utils/factory/asyncComponent.ts`）**退役并删除**：
   它的加载态把 naive-ui `NSpin` / `NText` 焊进实现，且纯转圈在重组件上体验差。
   admin 侧 24 处调用机械替换为 `createOptimisticAsyncComponent(...)`（零 options = 即时模式 +

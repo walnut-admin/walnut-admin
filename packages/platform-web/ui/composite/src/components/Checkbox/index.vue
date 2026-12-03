@@ -8,8 +8,9 @@ defineOptions({
   name: 'WCompUICheckbox',
 })
 
-// 字面量键声明：SFC 编译器解析不了跨文件的 `Omit<WithValueProp, …>` mapped type，
-// 那会让 valueType / valueSeparator / multiple 落到 attrs 透传。`value` 与 defineModel 合并。
+// 字面量键声明：SFC 编译器解析不了跨文件的 mapped type（`Omit<…>` /
+// `Partial<ExtractPropTypes<…>>`），那会让 valueType / valueSeparator / multiple 落到
+// attrs 透传。`value` 与 defineModel 合并。
 const props = withDefaults(
   defineProps<{
     value?: any

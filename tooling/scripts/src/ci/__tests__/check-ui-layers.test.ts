@@ -59,7 +59,7 @@ describe('ruleOf —— 说明符到规则的映射', () => {
       '@walnut/ui-composite/src/components/Radio/index',
       '@walnut/ui-motion/src/components/Transition/index',
       '@walnut/ui-plugin/src/plugins/Password/index',
-      '@walnut/hoc/src/WithValue/index',
+      '@walnut/hoc/src/valueCodec/index',
     ])
       expect(ruleOf(specifier), specifier).toBe('deep-ui-path')
     expect(ruleOf('@walnut/ui-composite/src')).toBe('deep-ui-path')
@@ -73,7 +73,7 @@ describe('ruleOf —— 说明符到规则的映射', () => {
       'vue',
       'naive-ui',
       '@walnut/ui/components/Switch/index',
-      '@walnut/hoc/WithValue',
+      '@walnut/hoc/valueCodec',
       '@walnut/client',
     ])
       expect(ruleOf(specifier), specifier).toBeNull()
@@ -288,7 +288,7 @@ describe('directionRuleOf —— §5.3 依赖方向矩阵', () => {
     for (const specifier of [
       '@walnut/ui/components/Button/index',
       '@walnut/ui-motion/components/Transition/index',
-      '@walnut/hoc/WithValue',
+      '@walnut/hoc/valueCodec',
     ])
       expect(directionRuleOf('composite', specifier), specifier).toBeNull()
 
@@ -302,7 +302,7 @@ describe('directionRuleOf —— §5.3 依赖方向矩阵', () => {
       '@walnut/ui-composite/components/Radio/index',
       '@walnut/ui-motion/components/Transition/index',
       '@walnut/ui-plugin/plugins/Password/index',
-      '@walnut/hoc/WithValue',
+      '@walnut/hoc/valueCodec',
     ])
       expect(directionRuleOf('base', specifier), specifier).toBe('layer-direction')
   })
@@ -312,7 +312,7 @@ describe('directionRuleOf —— §5.3 依赖方向矩阵', () => {
       '@walnut/ui/components/Button/index',
       '@walnut/ui-composite/components/Radio/index',
       '@walnut/ui-plugin/plugins/Password/index',
-      '@walnut/hoc/WithValue',
+      '@walnut/hoc/valueCodec',
     ])
       expect(directionRuleOf('motion', specifier), specifier).toBe('layer-direction')
   })
@@ -322,7 +322,7 @@ describe('directionRuleOf —— §5.3 依赖方向矩阵', () => {
       '@walnut/ui/components/Button/index',
       '@walnut/ui-composite/components/Radio/index',
       '@walnut/ui-motion/components/Transition/index',
-      '@walnut/hoc/WithValue',
+      '@walnut/hoc/valueCodec',
     ])
       expect(directionRuleOf('plugin', specifier), specifier).toBeNull()
   })
@@ -370,7 +370,7 @@ describe('scanSource —— 跨层方向按文件所属子包判定', () => {
     const file = 'packages/platform-web/ui/composite/src/components/Select/index.ts'
     const text = [
       "import Button from '@walnut/ui/components/Button/index'",
-      "import { WithValue } from '@walnut/hoc/WithValue'",
+      "import { decodeTypedValue } from '@walnut/hoc/valueCodec'",
     ].join('\n')
     expect(scanSource(file, text)).toEqual([])
   })

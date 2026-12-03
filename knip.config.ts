@@ -218,10 +218,10 @@ const config: KnipConfig = {
     'packages/platform-web/http': {
       project: ['src/**/*.ts'],
     },
-    // `./WithValue` 是 .tsx（包里唯一一个），`project` 要把它一起收进来 ——
-    // 只写 `*.ts` 会让这个入口背后的文件变成分析盲区。
+    // 纯 `.ts`（WithValue 的 `.tsx` 已于 2026-12-03 Batch 2 删除）：不写 `entry`，
+    // `./valueCodec` 与 `./*` 两个 exports 会按 client / http 口径推导公共面。
     'packages/platform-web/hoc': {
-      project: ['src/**/*.{ts,tsx}'],
+      project: ['src/**/*.ts'],
     },
     // 有 `.vue`（组件实现）：project 必须把三种扩展名都收进来。
     // 刻意不写 entry —— `./*` 子路径通配按 client / http 口径推导入口。

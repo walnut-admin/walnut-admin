@@ -53,7 +53,7 @@
 - **消费 i18n 文案座位**（base 的文案一律走 props；permission 等非文案座位不在此列）。
 
 **行数与组合密度不是判据**：DatePicker（14 行、单 naive）是 base 的极点；Checkbox
-（`index.vue` 20 行，公开导出是 `WithValue` 包过的 options 组件）是 composite 的极点；
+（`index.vue` 20 行，公开导出是接 `valueCodec` 的 options 组件）是 composite 的极点；
 ButtonGroup（17 行、只组合 base Button）是 composite 的最薄样本；Scrollbar（单 `NScrollbar` +
 命令式 inst + 无障碍座位）证明 composite 不等于「组合 ≥2 个组件」。
 
