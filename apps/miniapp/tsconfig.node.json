@@ -1,0 +1,18 @@
+{
+  "extends": "@walnut/tsconfig/ts.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"]
+    },
+    // 构建配置 / 体积脚本 / automator 用例都在 Node 里跑（Taro CLI 用进程 cwd 定位工程）。
+    "types": ["node"]
+  },
+  "include": [
+    "config/**/*.ts",
+    "scripts/**/*.ts",
+    "test/**/*.ts",
+    "vitest.config.ts",
+    "vitest.e2e.config.ts"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

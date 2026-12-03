@@ -1,0 +1,8 @@
+/* 小程序全局样式：保持极小，仅做布局基线。 */
+page {
+  box-sizing: border-box;
+  min-height: 100%;
+  background-color: #0f172a;
+  color: #e2e8f0;
+  font-size: 28rpx;
+}

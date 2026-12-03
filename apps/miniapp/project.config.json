@@ -1,0 +1,15 @@
+{
+  "miniprogramRoot": "./dist",
+  "projectname": "walnut-miniapp",
+  "description": "Walnut Mini 骨架（Taro 4.3 + Webpack5 + Vue 3）。appid 当前是 touristappid 占位槽：接真实小程序时替换为微信公众平台的 AppID。setting.urlCheck=false 仅限开发期直连本机 http://127.0.0.1:3300/w/v1；真机 / 体验版 / 线上必须改回 true 并在微信后台登记合法域名。",
+  "appid": "touristappid",
+  "setting": {
+    "urlCheck": false,
+    "es6": false,
+    "enhance": false,
+    "compileHotReLoad": false,
+    "postcss": false,
+    "minified": false
+  },
+  "compileType": "miniprogram"
+}

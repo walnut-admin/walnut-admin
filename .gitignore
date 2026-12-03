@@ -11,6 +11,8 @@ release-notes.md
 dist/
 dist-*/
 dev-dist/
+# Taro 4 的 SWC 编译缓存（apps/miniapp 首次构建时生成，含平台二进制插件）
+apps/miniapp/.swc/
 
 # TypeScript
 *.tsbuildinfo
