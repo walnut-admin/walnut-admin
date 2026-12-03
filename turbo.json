@@ -201,6 +201,19 @@
     "DESKTOP_SMOKE_USER",
     "DESKTOP_SMOKE_PASSWORD",
     "DESKTOP_SMOKE_TOTP_SECRET",
+    // 移动端 App 的本地调试旋钮（`apps/mobile-app`）：
+    //   · `MOBILE_APP_SERVER_URL` —— dev:android 传给 Capacitor 的 live reload 地址（只在这一轮
+    //     的 `cap run` 里存在，绝不进 capacitor.config.ts 的提交内容）；
+    //   · `MOBILE_APP_ALLOW_MIXED_CONTENT` —— build:android 打开 WebView mixed content，供 http 本机后端；
+    //   · `MOBILE_APP_ANDROID_SCHEME` —— build:android 把页面 scheme 降到 http，绕开 WebView 的
+    //     mixed-content 拦截（实测仅开 allowMixedContent 仍被拦）；
+    //   · `MOBILE_APP_DEV_HOST` / `MOBILE_APP_DEV_PORT` —— dev-android 脚本的宿主地址 / 端口。
+    // 这些只决定「这次调试连哪、装哪个壳」，不改变 turbo 的任何 task 产物 —— 只需可见、不进哈希。
+    "MOBILE_APP_SERVER_URL",
+    "MOBILE_APP_ALLOW_MIXED_CONTENT",
+    "MOBILE_APP_ANDROID_SCHEME",
+    "MOBILE_APP_DEV_HOST",
+    "MOBILE_APP_DEV_PORT",
     // `db:seed --admin` 的口令回退来源（同样由 `no-undeclared-env-vars` 抓出）：命令行参数更好，
     // 但它会进 shell 历史 —— CI / 脚本里用环境变量更合适。只需可见、不进哈希（不影响任何产物）。
     "SEED_ADMIN_PASSWORD",

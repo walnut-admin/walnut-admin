@@ -4,6 +4,8 @@ const SCOPES = [
   'admin',
   // 桌面壳（apps/desktop：Electron + electron-vite，2026-12-03 P1）
   'desktop',
+  // 移动端（apps/mobile-app：Vue 3 + Vite web 内核 + Capacitor Android 壳，2026-12-04 M1）
+  'mobile-app',
   'server',
   'docs',
   // 全链路沙盒测试包（apps/e2e：真实浏览器 × 真实后端 × 独立库）
