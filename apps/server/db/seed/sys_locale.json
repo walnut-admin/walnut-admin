@@ -15150,5 +15150,21 @@
     "value": "System Cache",
     "created_at": "2026-12-01T00:00:00.000Z",
     "updated_at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "4f1419fd-a25f-4533-9605-abf3a736de94",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "comp.alioss.initFailed",
+    "value": "文件上传初始化失败",
+    "created_at": "2026-12-03T00:00:00.000Z",
+    "updated_at": "2026-12-03T00:00:00.000Z"
+  },
+  {
+    "id": "2cfa9e0a-a5be-4a28-bba1-92ae32c38c3a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "comp.alioss.initFailed",
+    "value": "Failed to initialize file upload",
+    "created_at": "2026-12-03T00:00:00.000Z",
+    "updated_at": "2026-12-03T00:00:00.000Z"
   }
 ]
