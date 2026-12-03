@@ -1,14 +1,7 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import IconPicker from './index.vue'
-
-// WIcon 会用 @iconify/vue 发起网络请求；冒烟只验证 tab / 分页派生，图标本体用空实现占位
-vi.mock('@iconify/vue', () => ({
-  Icon: { name: 'Icon', props: { icon: String }, render: () => null },
-  iconLoaded: () => true,
-  loadIcons: () => () => {},
-}))
 
 // 只断言 tab 的 name（naive 2.45.3 的标签文本在 jsdom 下渲染成注释，属上游行为；
 // name 才是 tab 分组的契约，文本由 locale 包提供）
