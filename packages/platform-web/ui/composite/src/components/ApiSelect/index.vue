@@ -28,8 +28,9 @@ defineOptions({
 
 const props = defineProps({
   // 值语义与 Radio / Checkbox / Select 同源（`@walnut/hoc/valueCodec`）：`value` 的形态由
-  // `valueType` / `multiple` / `valueSeparator` 决定。显式声明而不再 spread `WithValueProps`
+  // `valueType` / `multiple` 决定。显式声明而不再 spread `WithValueProps`
   // —— `WithValue` HOC 已删除，这里是本组件自己的受控值契约。
+  // 分隔符序列化（`'1,2'` ⇄ 数组）归 Form 层 codec，本组件不再收 separator。
   value: [String, Number, Boolean, Array] as PropType<
     string | number | boolean | string[] | number[] | boolean[]
   >,
@@ -38,7 +39,6 @@ const props = defineProps({
     type: String as PropType<TypedValueType>,
     default: 'string',
   },
-  valueSeparator: String as PropType<string>,
 
   listFn: {
     type: Function as PropType<(data?: BaseListParams<any>) => Promise<BaseListResponse<any>>>,
@@ -162,23 +162,16 @@ async function onReset(cleanOptions = true) {
 
 async function onFeedback() {
   if (props.multiple) {
-    if (props.valueSeparator) {
-      for (const item of (props.value as string).split(props.valueSeparator) as StringOrNumber[]) {
-        const isExisted = options.value.some((i) => i.value === item)
+    // multiple 分支只接受数组：组件不再收 separator，字符串模型应由 Form 层 codec
+    // 先解码成数组。这里保留单元素兜底 —— 直接对字符串 for...of 会按字符迭代。
+    const values = (Array.isArray(props.value) ? props.value : [props.value]) as StringOrNumber[]
 
-        if (!isExisted) {
-          const res = await props.readFn(item)
-          valueOptions.value = valueOptions.value.concat(onGetOptionItem(res))
-        }
-      }
-    } else {
-      for (const item of props.value as StringOrNumber[]) {
-        const isExisted = options.value.some((i) => i.value === item)
+    for (const item of values) {
+      const isExisted = options.value.some((i) => i.value === item)
 
-        if (!isExisted) {
-          const res = await props.readFn(item)
-          valueOptions.value = valueOptions.value.concat(onGetOptionItem(res))
-        }
+      if (!isExisted) {
+        const res = await props.readFn(item)
+        valueOptions.value = valueOptions.value.concat(onGetOptionItem(res))
       }
     }
   } else {
@@ -204,7 +197,6 @@ onMounted(async () => {
     :options="getOptions as SelectMixedOption[]"
     :multiple="multiple"
     :value-type="valueType"
-    :value-separator="valueSeparator"
     remote
     clearable
     filterable

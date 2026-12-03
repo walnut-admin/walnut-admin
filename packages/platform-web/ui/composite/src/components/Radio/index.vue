@@ -10,14 +10,13 @@ defineOptions({
 
 // 字面量键声明：SFC 编译器只解析字面量 / 具名类型，跨文件的 mapped type（`Omit<…>` /
 // `Partial<ExtractPropTypes<…>>`）解析不出来，运行时会把 props 丢给 attrs 透传
-// （valueType / valueSeparator 会变成 DOM attribute）。`value` 由 defineModel 声明，
-// 这里的同名键与之合并（编译期 mergeModels）。
+// （valueType 会变成 DOM attribute）。`value` 由 defineModel 声明，这里的同名键与之合并
+// （编译期 mergeModels）。分隔符序列化归 Form 层 codec，组件不再收 separator。
 const props = withDefaults(
   defineProps<{
     value?: any
     multiple?: boolean
     valueType?: TypedValueType
-    valueSeparator?: string
     options?: RadioProps[]
     button?: boolean
   }>(),

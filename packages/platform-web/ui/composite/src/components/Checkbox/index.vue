@@ -9,14 +9,13 @@ defineOptions({
 })
 
 // 字面量键声明：SFC 编译器解析不了跨文件的 mapped type（`Omit<…>` /
-// `Partial<ExtractPropTypes<…>>`），那会让 valueType / valueSeparator / multiple 落到
-// attrs 透传。`value` 与 defineModel 合并。
+// `Partial<ExtractPropTypes<…>>`），那会让 valueType / multiple 落到 attrs 透传。
+// `value` 与 defineModel 合并。分隔符序列化归 Form 层 codec，组件不再收 separator。
 const props = withDefaults(
   defineProps<{
     value?: any
     multiple?: boolean
     valueType?: TypedValueType
-    valueSeparator?: string
     options: CheckboxProps[]
   }>(),
   {
