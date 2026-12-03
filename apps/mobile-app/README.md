@@ -86,6 +86,21 @@ pnpm --filter @walnut/mobile-app dev      # http://127.0.0.1:5173
 与 `apps/admin` 的 `useAppEnvProxy` 同语义（前缀去掉、尾部保留）。首页显示后端返回的
 `zh_CN` 语言包条数即共享层 + 真实后端打通。
 
+### Bootstrap 冒烟（`dev:smoke`）
+
+```bash
+pnpm --filter @walnut/mobile-app dev:smoke
+```
+
+只验「dev server 能起来 + 首页可访问」：脚本先要一个空闲端口（本机 5173 常被占用），
+spawn `vite dev --strictPort`，轮询 `http://127.0.0.1:<port>/` 直到 200 且 HTML 含 `#app`
+挂载点，再观察 1s；启动级 error（Vite 启动失败 / `Error:` 栈）或进程提前退出即非零退出。
+结束时按进程树收掉（Windows `taskkill /T /F`），不留 dev server。
+
+后端没启动**不算失败**：本脚本不发 `/api` 请求，代理失败属于运行期数据问题，不是 bootstrap
+问题。它**不进 turbo 的 `test` / CI**：要真起 dev server 并走 HTTP，属于本机开发环境检查；
+纯逻辑（URL 映射 / 代理表）仍由 `test` 覆盖。
+
 ### Android live reload
 
 先启动模拟器并确认 `adb devices`，再：

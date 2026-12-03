@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "dev:android": "node scripts/dev-android.ts",
+    "dev:smoke": "node scripts/dev-smoke.ts",
     "build": "vite build",
     "build:android": "cross-env MOBILE_APP_ALLOW_MIXED_CONTENT=true MOBILE_APP_ANDROID_SCHEME=http vite build --mode android && cross-env MOBILE_APP_ALLOW_MIXED_CONTENT=true MOBILE_APP_ANDROID_SCHEME=http cap sync android",
     "android:assemble": "node scripts/assemble-android.ts",
