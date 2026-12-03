@@ -17,7 +17,13 @@ export interface ICompUIDictProps {
   renderType?: 'select' | 'checkbox' | 'radio'
   /** 字典选项，由调用方负责获取 / 缓存 */
   options?: ICompUIDictOption[]
-  /** 透传给对应渲染件（WSelect / WCheckbox / WRadio）的 props */
+  /**
+   * 透传给对应渲染件（WSelect / WCheckbox / WRadio）的 props。
+   *
+   * `valueType` 默认 `'string'`：字典选项值是 number 且表单模型也是 number 时必须显式
+   * `'number'`（否则 options 与回写模型都会变成字符串）；布尔字典必须显式 `'boolean'`，
+   * options 与 model 才能双向映射、回显命中。
+   */
   componentProps?: ICompUISelectProps | ICompUICheckboxProps | ICompUIRadioProps
   /** 取数中的加载态（由宿主薄壳传入） */
   loading?: boolean

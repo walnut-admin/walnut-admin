@@ -66,6 +66,16 @@ network）与倒计时 hook 的持久化存储；
 文案）。它从 admin 的 `hooks/component/useCountdown` 迁入，admin 侧保留 re-export 供 ForceQuit
 与 ButtonRetry 包装继续使用。
 
+### Dict 的 `valueType` 使用指引
+
+`Dict` 的 `componentProps.valueType` 默认是 `'string'`，`options` 的 value 会按它做标量转换
+（`src/components/Dict/index.vue` 的 `getTOptions`）。**字典选项值是 number（如性别 0/1/2）
+且表单模型也是 number 时，宿主 Form schema 必须在 `componentProp.componentProps` 里显式
+`valueType: 'number'`** —— 默认 `'string'` 下 options 映射会把选项转成字符串，点击后模型
+回写字符串（服务端 transformer 兜底，但不属于前端契约）。**布尔字典必须显式
+`valueType: 'boolean'`** —— options 与 model 双向映射才能回显（`sys_shared_status` 的
+`'true'` / `'false'` 就是这一形态）。
+
 ## 准入判据（组级 §3.2 的落点）
 
 在 naive / base 之上追加契约或能力、产出新的 options / 字段 / 弹层 / 值转换契约 → composite。

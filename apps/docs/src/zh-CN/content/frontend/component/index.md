@@ -28,6 +28,14 @@ admin 在 `apps/admin/src/App/src/bootstrap.ts` 统一 provide；逐座位契约
 （能力内联进 base 的 `ColorPicker`）。触发条件与解冻条件见
 [架构待办：UI 分层遗留](/content/monorepo/architecture-todo#ui-分层遗留2026-12-02)。
 
+**`LocaleSelect` 与 `AppLocalePicker` 不是重复件**：`LocaleSelect` 是**表单内选择 locale 值的字段件**
+（`Extra:LocaleSelect`，生产消费方 `apps/admin/src/views/system/menu/useMenuFormSchema.tsx` 与
+`apps/admin/src/views/system/dict/`），值进出表单模型、选项来自当前 locale 的 messages；
+`AppLocalePicker` 是**宿主壳的全局语言切换开关**（挂在 `layout/default/TheHeader` 与
+`layout/mainout`），点选后走 locale store 的 action（`onLoadMessageCache`）切换应用语言。
+[ADR 0037](/content/adr/0037-component-sinking-criteria) Consequences 里「功能重叠」的措辞
+按 ADR 不回溯惯例保留原文，准确口径以本段为准。
+
 ## 旧组件页
 
 `/component/<分类>/` 下的逐组件文档是 **legacy 快照**，不再同步新归属；需要组件细节时先看对应包的
