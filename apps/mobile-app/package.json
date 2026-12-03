@@ -11,6 +11,7 @@
     "build": "vite build",
     "build:android": "cross-env MOBILE_APP_ALLOW_MIXED_CONTENT=true MOBILE_APP_ANDROID_SCHEME=http vite build --mode android && cross-env MOBILE_APP_ALLOW_MIXED_CONTENT=true MOBILE_APP_ANDROID_SCHEME=http cap sync android",
     "android:assemble": "node scripts/assemble-android.ts",
+    "android:version": "node scripts/sync-android-version.ts",
     "lint": "eslint . --concurrency=4",
     "lint:fix": "eslint . --fix --concurrency=4",
     "types:check": "vue-tsc --noEmit",

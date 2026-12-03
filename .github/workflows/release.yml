@@ -464,6 +464,122 @@ jobs:
             echo "| latest.yml | $(test -f apps/desktop/release/latest.yml && sha256sum apps/desktop/release/latest.yml | cut -c1-16 || echo n/a) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # ---------- 3.6 Android debug APK（与桌面 job 并列，都 needs release）----------
+  # 资产口径（2026-12-04 拍板）：**debug APK**。Gradle 在 runner 的 ~/.android 自动生成
+  # debug keystore 并自签，不需要任何仓库 / 组织密钥；产物可直接侧载。iOS / Mac 不做；
+  # miniapp 不挂资产（发布走用户手动上传微信后台）。
+  # 与 desktop 互不阻塞：两个 job 都只 needs release，任一失败不影响另一个。
+  android:
+    name: Build Android debug APK
+    needs: [release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # Capacitor 9 的 Android 模板按 source/target 21 编译，JDK 17 直接失败
+      # （"无效的源发行版：21"，M1 本机实测）。ubuntu-latest 预装 Android SDK 与 licenses，
+      # 这里不写 ANDROID_HOME / ANDROID_SDK_ROOT，用 runner 已导出的环境值。
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # 与 desktop 同口径的版本锁步现场复核：fixed 组保证 mobile-app 与全仓同版本，
+      # 但 tag 可能被手工推送；versionName / APK 资产名都以这个版本为准。
+      - name: Assert tag matches mobile-app version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./apps/mobile-app/package.json').version")
+          if [ "v${version}" != "${{ github.ref_name }}" ]; then
+            echo "::error::tag ${{ github.ref_name }} 与 apps/mobile-app 版本 v${version} 不一致"
+            exit 1
+          fi
+
+      # 为什么不用 build:android：那条脚本是**本机联调**口径（androidScheme=http +
+      # allowMixedContent，只配 http 后端）；发布包走普通 build（https、无明文豁免），
+      # dist 由下面的 cap sync 原样嵌进 APK。
+      # 不需要解密 env：mobile-app 只读仓内 .env / .env.android；本地 dry-run 证明
+      # `--filter=@walnut/mobile-app` 只带出它自己 + 共享包依赖（contract / utils / client /
+      # types / api-types 与 tooling 包），不会带出 admin / server / miniapp 的构建。
+      - name: Build mobile web bundle
+        run: pnpm exec turbo run build --filter=@walnut/mobile-app
+
+      # 用 sync 而不是 copy：copy 只同步 dist + capacitor.config.json，**不会**生成
+      # assets/capacitor.plugins.json —— 那是 gitignore 的生成物，fresh checkout 里没有；
+      # 缺失时 Capacitor 启动会报 "Error loading plugins"（零插件时还能跑，P4 加原生能力就会踩）。
+      # sync = copy + update，update 负责生成插件清单；本机实测 0.13s、不调 gradle。
+      - name: Sync web assets into Android project
+        working-directory: apps/mobile-app
+        run: pnpm exec cap sync android
+
+      # 版本对齐：versionName 取包版本，versionCode = major*1e6 + minor*1e3 + patch。
+      # 单独脚本而不是 sed 的原因：versionCode 有派生规则、且要求 build.gradle 里恰好命中
+      # 一处（缺失 / 重复直接失败）；规则与守卫在 apps/mobile-app/build/android-version.ts 有单测。
+      - name: Align Android versionName/versionCode
+        run: pnpm --filter @walnut/mobile-app android:version
+
+      # 缓存 key 含 wrapper 配置与所有 gradle 构建脚本：依赖坐标变了就换 key，
+      # 避免拿旧缓存去猜；restore-keys 保留跨版本的热缓存。
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('infra/native/android/gradle/wrapper/gradle-wrapper.properties', 'infra/native/android/**/*.gradle') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      # --no-daemon：一次性 CI 进程，别把 daemon 留在 runner 上。
+      # compileSdk / build-tools 37 若 runner 镜像未预装，由 AGP 自动下载（镜像已接受 licenses）；
+      # 首次真实 tag 需在 run 日志里确认这一步没有回退到旧 SDK。
+      - name: Assemble debug APK
+        working-directory: infra/native/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK to GitHub Release
+        shell: bash
+        # token 只在这一步可见（与 desktop 同口径的最小暴露面）。
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.ref_name }}"
+          version="${tag#v}"
+          mkdir -p dist-android
+          cp infra/native/android/app/build/outputs/apk/debug/app-debug.apk \
+            "dist-android/WalnutMobile-${version}-debug.apk"
+          ls -lh dist-android/*.apk
+          # --clobber：同一 tag 的重跑（失败后 Re-run all jobs）覆盖旧资产而不是报 AlreadyExists。
+          gh release upload "$tag" dist-android/*.apk --clobber
+
+      # 汇总留档：APK 体积与 versionName（排查「用户下载到哪个版本」用，与 desktop summary 同形）。
+      - name: Android artifact summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo ""
+            echo "| Android 产物 | 值 |"
+            echo "| --- | --- |"
+            echo "| APK | $(ls -lh dist-android/*.apk 2>/dev/null | awk '{print $5}' || echo n/a) |"
+            echo "| versionName | $(grep -E '^[[:space:]]*versionName' infra/native/android/app/build.gradle 2>/dev/null | tr -s ' ' | cut -d' ' -f2- || echo n/a) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # ---------- 4. 自动部署（复用 deploy.yml，与手动回滚走同一条路径）----------
   # 刻意不 needs desktop：桌面安装器构建失败不应阻塞服务端上线（两者产物独立，
   # 桌面资产可事后对同一 tag 重跑 desktop job 补挂）。
