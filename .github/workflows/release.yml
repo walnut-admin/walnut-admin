@@ -365,7 +365,108 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # ---------- 3.5 桌面端安装器（Windows，未签名交付 D5）----------
+  # 为什么挂在同一个 workflow、且 needs release：
+  #   · 仓库已有 tag → GitHub Release 的唯一创建点（release job，正文来自 changelog-latest.md）。
+  #     另起一个 tag workflow 会与它抢同一个 Release（两个进程同时 create 必有一个失败）；
+  #   · 这里只做「构建 + 把三件套挂到已存在的 Release」，用 runner 自带的 gh CLI，
+  #     不引第三方 action，也不需要 electron-builder 的 publish 通道（dist:pack 仍是 --publish never）。
+  #   · 资产语义与 electron-updater 的 github provider 对齐：latest.yml / *.exe / *.exe.blockmap
+  #     必须在同一个**非 draft、非 prerelease** 的 Release 里（updater 查 /releases/latest，
+  #     再按 latest.yml 的 sha512 下载安装器）。
+  # 代价：release job 要等 images job，桌面构建排在它之后 —— 发版是低频动作，接受这个串行。
+  desktop:
+    name: Build desktop installer (Windows)
+    needs: [release]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      # secrets 不能进 if（见 ci.yml 顶部注释）：先绑到 env，再由 decrypt action 使用。
+      DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # admin 构建需要 VITE_*（zod fail-fast）；tag 只可能从本仓推送，ENV_KEYS 必然可用。
+      - name: Decrypt environment files
+        uses: ./.github/actions/decrypt-env
+        with:
+          keys: ${{ env.DOTENVX_KEYS }}
+
+      # 版本锁步的现场复核：fixed 组保证 desktop 与全仓同版本，但 tag 可能被手工推送。
+      # 产物文件名（WalnutAdmin-<version>.exe）与 tag 不一致时，updater 的 latest.yml 会对不上
+      # Release 资产 —— 在花十分钟打包之前就拦下。
+      - name: Assert tag matches desktop version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          if [ "v${version}" != "${{ github.ref_name }}" ]; then
+            echo "::error::tag ${{ github.ref_name }} 与 apps/desktop 版本 v${version} 不一致"
+            exit 1
+          fi
+
+      # 实测（turbo --dry=json）：`--filter=@walnut/desktop` 只带出 desktop 自己（admin 不是它的
+      # workspace 依赖），但 electron-builder 的 extraResources 读的是 ../admin/dist。所以 admin
+      # 必须显式构建；desktop 的 electron-vite 构建由 dist:pack 内部完成，不重复跑。
+      - name: Build admin (desktop static root)
+        run: pnpm exec turbo run build --filter=@walnut/admin
+
+      # NSIS + Fuses（afterPack 钩子）+ latest.yml。无任何签名步骤（D5）；本地/CI 都是
+      # --publish never，上传只由下一步的 gh 完成。
+      - name: Package desktop (NSIS, unsigned)
+        run: pnpm --filter @walnut/desktop dist:pack
+
+      - name: Upload update assets to GitHub Release
+        shell: bash
+        # token 只在这一步可见（最小暴露面）：前面的 install / 构建不继承写权限凭据。
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.ref_name }}"
+          assets=(
+            apps/desktop/release/WalnutAdmin-*.exe
+            apps/desktop/release/WalnutAdmin-*.exe.blockmap
+            apps/desktop/release/latest.yml
+          )
+          for asset in "${assets[@]}"; do
+            if [ ! -f "$asset" ]; then
+              echo "::error::缺少发布资产：${asset}"
+              exit 1
+            fi
+            ls -lh "$asset"
+          done
+          # --clobber：同一 tag 的重跑（失败后 Re-run all jobs）覆盖旧资产而不是报 AlreadyExists。
+          gh release upload "$tag" "${assets[@]}" --clobber
+
+      # 汇总留档：安装器体积与 latest.yml 摘要（排查「用户下载到哪个版本」用）。
+      - name: Desktop artifact summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo ""
+            echo "| 桌面产物 | 值 |"
+            echo "| --- | --- |"
+            echo "| 安装器 | $(ls -lh apps/desktop/release/*.exe 2>/dev/null | awk '{print $5}' || echo n/a) |"
+            echo "| latest.yml | $(test -f apps/desktop/release/latest.yml && sha256sum apps/desktop/release/latest.yml | cut -c1-16 || echo n/a) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # ---------- 4. 自动部署（复用 deploy.yml，与手动回滚走同一条路径）----------
+  # 刻意不 needs desktop：桌面安装器构建失败不应阻塞服务端上线（两者产物独立，
+  # 桌面资产可事后对同一 tag 重跑 desktop job 补挂）。
   deploy:
     name: Deploy to prod
     needs: [verify, images, release]
