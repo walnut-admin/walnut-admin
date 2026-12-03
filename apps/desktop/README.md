@@ -9,10 +9,22 @@ Electron + electron-vite 的薄壳：主进程在 `127.0.0.1` 随机端口起 lo
 ```bash
 pnpm --filter @walnut/admin build        # 先产出 apps/admin/dist（壳的静态根）
 pnpm --filter @walnut/desktop dev        # electron-vite dev（渲染层走 dev server）
+pnpm --filter @walnut/desktop dev:smoke  # 开发态启动冒烟（起真窗口，约 5s）
 pnpm --filter @walnut/desktop build      # 三段构建 → dist/{main,preload,renderer}
 pnpm --filter @walnut/desktop test       # 主进程纯逻辑单测
 pnpm --filter @walnut/desktop test:smoke # 真 Electron + 真后端冒烟（需要显示环境与 PG/Redis）
 ```
+
+### Bootstrap 冒烟（`dev:smoke`）
+
+只验「开发态能启动、不报错」：脚本先要一个空闲端口（经 `DESKTOP_DEV_RENDERER_PORT` 交给
+renderer），spawn `electron-vite dev`，等到 renderer dev server 就绪行 **且** 主窗口创建 /
+renderer 加载完成日志，再观察 3s；期间命中启动级 error（Vite 启动失败、主进程 bootstrap 失败、
+`Error:` 栈）即非零退出。结束时按进程树收掉（Windows `taskkill /T /F`），不留 Electron 或
+dev server。前置是 `apps/admin/dist` 已构建、本机 Electron 二进制可用。
+
+它**不进 turbo 的 `test` / CI**：真窗口需要显示环境，Linux runner 跑不了；`test:smoke` 另走
+Playwright + 真后端，范围更重。两者都不算单元测试。
 
 后端默认指向生产演示站；本机联调时显式覆盖：
 
