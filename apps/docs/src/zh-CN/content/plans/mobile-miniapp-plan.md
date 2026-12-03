@@ -186,7 +186,7 @@ infra/
 动作：
 
 1. [x] 两个骨架均已建（2026-12-04：M1 mobile-app = Vue 3 + Vite 8 + 独立配置；M2 miniapp = Taro 4.3.3 + 自带 Webpack5，零业务内容）。
-2. [x] 包名与 commitlint scope 已登记：`@walnut/mobile-app` / `mobile-app`、`@walnut/miniapp` / `miniapp`。**文档三处（架构页 / turbo 包表 / package-scripts）的 miniapp 行尚未补**——本批按主对话约束只改本篇，随文档批次补齐。
+2. [x] 包名与 commitlint scope 已登记：`@walnut/mobile-app` / `mobile-app`、`@walnut/miniapp` / `miniapp`。文档三处（架构页 / turbo 包表 / package-scripts）的 miniapp 行已随 2026-12-04 文档批次补齐。
 3. [x] 两个 app 都已加进 `pnpm-workspace.yaml` 的 fixed 组（组成员数 == 有 version 的包数由 `versioning-config.test.ts` 机械拦；2026-12-04 重跑绿）。
 4. [x] **platform-mini 轴已落地（D12，2026-12-04 M2）**：根 `turbo.json` 的 `boundaries.tags` 增加 `platform-mini`（allow = platform-mini / platform-any）；`check-turbo-cache.ts` 的三轴取值白名单增加 `platform-mini`（错误文案同步），并补了两条钉死用例（合法值通过、`platform-minii` 近似拼写仍判红）；`apps/miniapp/turbo.json` 声明 `kind-app` + `platform-mini`。`pnpm walnut lint:turbo-cache` / `pnpm walnut boundaries` 绿。桌面壳走路线 A（platform-web）、不加 platform-desktop，与桌面篇 D6 互认。
 5. [x] miniapp 的 tsconfig 从 `@walnut/tsconfig/ts.json` 起步（**无 DOM**），把 config / scripts / test 拆到 `tsconfig.node.json`（只在那里给 Node 类型），`src/**` 保持 `types: []` 以挡住 `process` / `Buffer` 的类型面；Taro / Vue SFC 类型检查下没有触发预设覆写，`erasableSyntaxOnly` 命中的构造函数参数属性已改成显式字段。
@@ -198,7 +198,7 @@ infra/
 - [x] `pnpm install --frozen-lockfile` / `pnpm lint` / `pnpm types:check` / `pnpm test` / `pnpm walnut boundaries` / `lint:turbo-cache` / `syncpack:lint` / `format:check` / `lint:root` / `versioning-config.test.ts` 全绿（2026-12-04 M2 实测，25 个包全部参与）。
 - [x] miniapp 的最小 build 冒烟已过（主包 267.1 KB）；automator 用例已就位，开发者工具未装时优雅 skip。
 - [x] 桌面 admin、server 与 `apps/e2e` 的既有 lint / types / test 不受影响（本批不碰这些包的代码；未跑全链路 Playwright）。
-- [x] mobile-app / miniapp 的 tags、catalog、fixed 成员已同步；**miniapp 的文档三处仍待补**（见动作 2）。
+- [x] mobile-app / miniapp 的 tags、catalog、fixed 成员已同步；miniapp 的文档三处已补齐（见动作 2）。
 
 **依赖**：P0 验证批通过（platform 轴与 miniapp tsconfig 已定案，见 D12 与批内默认值）。
 
@@ -371,6 +371,8 @@ infra/
 - [Package 抽离调研](../industry-research/package-extraction-research.md) —— 抽包判据与平台分组的来源
 - [Package 抽离实施计划](./package-extraction-plan.md) —— 共享包治理、UI 下沉与触发制口径的前序计划
 - [架构地图](../monorepo/architecture.md) —— 「我要加 X，该放哪」的现行判据
+- [ADR 0039 多端客户端选型](../adr/0039-multi-end-client-selection.md) —— Capacitor / Taro 与
+  uni-app 出局的选型定案、共享层纪律与发版资产口径
 - [ADR 0035 platform-any 纯度准入](../adr/0035-platform-any-purity-admission.md) —— 新建共享包的准入判据
 - [ADR 0037 组件下沉判据](../adr/0037-component-sinking-criteria.md) —— UI 分包与业务组件留置的边界
 - [ADR 0016 Validation Strategy](../adr/0016-validation-strategy.md) 与 [Zod 评估](../adr/zod-evaluation.md) —— 后端 class-validator 现状与 zod 触发条件
