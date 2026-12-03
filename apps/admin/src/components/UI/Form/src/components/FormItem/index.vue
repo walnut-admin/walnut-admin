@@ -38,19 +38,39 @@ const getFormItemDictLabel = computed(
 )
 
 const getFormItemProps = computed(() => {
+  // codec 只服务下面的 fieldValue 绑定层，不能作为 attr 落到 n-form-item
   if (isBoolean(item?.formProp?.rule) && isBoolean(item?.formProp?.label)) {
-    return omit(clone(item?.formProp), 'rule', 'label')
+    return omit(clone(item?.formProp), 'rule', 'label', 'codec')
   }
 
   if (isBoolean(item?.formProp?.rule)) {
-    return omit(clone(item?.formProp), 'rule')
+    return omit(clone(item?.formProp), 'rule', 'codec')
   }
 
   if (isBoolean(item?.formProp?.label)) {
-    return omit(clone(item?.formProp), 'label')
+    return omit(clone(item?.formProp), 'label', 'codec')
   }
 
-  return item.formProp
+  return omit(item.formProp, 'codec')
+})
+
+// 表单模型 ⇄ 控件值：codec 为空的一侧原样透传，无 codec 的字段行为与改造前一致。
+const fieldValue = computed({
+  get() {
+    const path = item.formProp?.path as string | undefined
+    if (!path) return undefined
+
+    const model = getProps.value.model as Record<string, any>
+    const raw = model[path]
+    return item.formProp?.codec?.decode ? item.formProp.codec.decode(raw) : raw
+  },
+  set(value: any) {
+    const path = item.formProp?.path as string | undefined
+    if (!path) return
+
+    const model = getProps.value.model as Record<string, any>
+    model[path] = item.formProp?.codec?.encode ? item.formProp.codec.encode(value) : value
+  },
 })
 
 function FormItemRender() {
@@ -89,11 +109,10 @@ const getBuiltInComp = formItemUtils.getTargetComponent(item)
     <template #default>
       <FormItemRender v-if="item.type === 'Base:Render'" />
       <slot v-else-if="item.type === 'Base:Slot'" :name="item.formProp?.path" />
-      <!-- @vue-expect-error -->
       <component
         :is="getBuiltInComp"
         v-if="getBuiltInComp"
-        v-model:value="getProps.model![item.formProp?.path!]"
+        v-model:value="fieldValue"
         v-bind="item.componentProp"
         :class="getProps.formItemComponentClass"
       />

@@ -83,6 +83,20 @@ export declare type RuleType =
   | 'pattern'
   | 'any'
 
+/**
+ * 表单字段 codec：表单模型（model，wire 形态）与控件值之间的双向转换。
+ *
+ * - `decode`：**模型 → 控件**。FormItem 从 model 读出值后、交给控件之前调用；
+ * - `encode`：**控件 → 模型**。控件回传值后、写回 model 之前调用。
+ *
+ * 为空的一侧原样透传（无 codec 的表单项行为零变化）。codec 只挂在 `formProp` 上、
+ * 只服务 FormItem 的绑定层，不会透传给 `n-form-item` 或控件组件。
+ */
+export interface FieldCodec {
+  decode?: (modelValue: any) => any
+  encode?: (controlValue: any) => any
+}
+
 export declare namespace WForm {
   type FormDialogPreset = 'modal' | 'drawer'
 
@@ -426,6 +440,12 @@ export declare namespace WForm {
        * @deprecated
        */
       baseRuleApplied?: boolean
+
+      /**
+       * @description 模型 ⇄ 控件值的双向 codec（如分隔符字符串 ⇄ 数组）。
+       * 见 {@link FieldCodec}；不传时绑定层原样读写 model。
+       */
+      codec?: FieldCodec
     }
 
     interface DynamicSchemaItemProps<T extends keyof ComponentPropPool<D>, D, EP = any> {

@@ -249,10 +249,13 @@ export function extractDefaultFormDataFromSchemas<T>(schemas: SchemaItem<T>[]) {
   return Object.fromEntries(
     unref(schemas)
       .filter((i) => i.formProp?.path)
-      .map<[string, WForm.DefaultValue]>((i) => [
-        i.formProp!.path as string,
-        i?.componentProp?.defaultValue ?? null,
-      ]),
+      .map<[string, WForm.DefaultValue]>((i) => {
+        const defaultValue = i?.componentProp?.defaultValue ?? null
+        const encode = i.formProp?.codec?.encode
+
+        // 默认值直接写 model，必须与控件回传走同一条出向（有 codec 时先 encode）
+        return [i.formProp!.path as string, encode ? encode(defaultValue) : defaultValue]
+      }),
   ) as T
 }
 
