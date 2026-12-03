@@ -14,6 +14,10 @@ defineOptions({
 
 withDefaults(defineProps<ICompExtraIconPickerProps>(), {
   preset: 'input',
+  // Boolean prop 缺省会被 Vue 转成 false（挡住表单项的 disabled 继承），显式声明 undefined
+  status: undefined,
+  disabled: undefined,
+  size: undefined,
 })
 
 // 不要用 naive 的 useFormItem：它会 provide(null) 截断 disabled / status / size 的继承。

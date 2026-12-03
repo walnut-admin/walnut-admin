@@ -12,7 +12,12 @@ defineOptions({
   name: 'WCompExtraVerifyCode',
 })
 
-const props = defineProps<ICompExtraVerifyCodeProps>()
+const props = withDefaults(defineProps<ICompExtraVerifyCodeProps>(), {
+  // Boolean prop 缺省会被 Vue 转成 false（挡住表单项的 disabled 继承），显式声明 undefined
+  status: undefined,
+  disabled: undefined,
+  size: undefined,
+})
 
 const t = useUiT()
 
