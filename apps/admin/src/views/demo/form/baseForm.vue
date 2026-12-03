@@ -3,6 +3,7 @@ import type { Fn } from '@walnut/types/universal'
 import type { Recordable } from 'easy-fns-ts'
 import type { WForm } from '@/components/UI/Form'
 import { useState } from '@walnut/client/hooks/core/useState'
+import { createSeparatorCodec } from '@walnut/hoc/valueCodec'
 import { useTemplateRef } from 'vue'
 import { getAreaChildrenByPcodeAPI, getAreaFeedbackByCodeAPI } from '@/api/shared/area'
 import { useAppMessage } from '@/hooks/component/useMessage'
@@ -180,12 +181,13 @@ const schemas: WForm.Schema.Item<typeof formData.value>[] = [
     formProp: {
       label: 'Checkbox',
       path: 'formCheckbox',
+      // 模型仍是 '1|3' 形态，序列化由 Form 层 codec 负责（ADR-0038 追记）
+      codec: createSeparatorCodec('|'),
     },
     componentProp: {
       options,
       valueType: 'number',
       multiple: true,
-      valueSeparator: '|',
     },
   },
   {
@@ -265,12 +267,13 @@ const schemas: WForm.Schema.Item<typeof formData.value>[] = [
     formProp: {
       label: 'Select',
       path: 'formSelect',
+      // 模型仍是 '1,3' 形态，序列化由 Form 层 codec 负责（ADR-0038 追记）
+      codec: createSeparatorCodec(','),
     },
     componentProp: {
       options,
       valueType: 'number',
       multiple: true,
-      valueSeparator: ',',
     },
   },
   {
