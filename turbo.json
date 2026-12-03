@@ -275,8 +275,8 @@
     },
     "build": {
       // `clean:build` 的同包依赖：缓存命中时也先清产物目录（additive 恢复的补丁，见下方 clean:* 注释）。
-      // 只有 admin 定义这个脚本；其余包缺脚本时 turbo 报 `<NONEXISTENT>` 并跳过（与 build:stage 的
-      // clean:stage 同形态，不是错误）。
+      // 只有产物里带随内容变化的文件名的包才定义这个脚本（判据在下方 clean:* 注释）；其余包缺脚本时
+      // turbo 报 `<NONEXISTENT>` 并跳过（与 build:stage 的 clean:stage 同形态，不是错误）。
       "dependsOn": ["^build", "clean:build"],
       "outputs": ["dist/**", ".vitepress/dist/**"],
       // `env-local/**` 必须显式写：Vite 的 `envDir` 就是它（apps/admin/build/constant.ts），
@@ -303,11 +303,12 @@
     // 两条 clean 都设 cache:false（每次都跑）、并作为**同包构建任务的依赖**先执行：缓存命中时它
     // 清目录、turbo 再恢复 = 精确产物；未命中时它先清、Vite 再空目录构建。
     //   · clean:stage —— build:stage 的依赖，清 `dist-staging`（2026-11-25，见 turbo-cache-boundary §4.8）；
-    //   · clean:build —— build 的依赖，清 prod 的 `dist`（2026-11-26 收尾）。
-    // **范围只收窄到 admin**：hash chunk 是 **Vite** 独有的风险；其余包的 build 产物是固定名文件
-    // （`dist/*.cjs`、`dist-stage/**` 的编译结果），增量恢复不会多出一套，反而白付一次 rimraf。
-    // 判据是「产物里有没有随内容变化的文件名」，不是「这个包也构建」。clean:* 只有真需要清产物的
-    // 包才定义（目前只有 admin）。
+    //   · clean:build —— build 的依赖，清 prod 的 `dist`（2026-11-26 收尾，2026-12-04 扩到桌面 / 移动端）。
+    // **判据是「产物里有没有随内容变化的文件名」，不是「这个包也构建」**：hash chunk 是 Vite 产物
+    // 的风险，additive 恢复会留下旧分块；固定名的编译产物（`dist/*.cjs`、`dist-stage/**`）不会。
+    // 因此 clean:build 跟着「Vite 哈希产物」走：admin 的 `dist`、desktop 的 `dist`（含 main / preload /
+    // renderer 三段，renderer/assets 带 hash）、mobile-app 的 `dist`；其余包不定义，免得白付一次 rimraf。
+    // apps/docs 的 `.vitepress/dist` 同样是 Vite 哈希产物，本轮未接入（不在当前 arc 范围内），后续按同一判据补上。
     "clean:stage": {
       "dependsOn": [],
       "cache": false
