@@ -1,25 +1,27 @@
 import type { IHooksUseProps } from '@walnut/client/hooks/core/useProps'
+import type { IWalnutTableListState } from '@walnut/contract'
 import type { Recordable } from 'easy-fns-ts'
-import type { DropdownOption, TagProps } from 'naive-ui'
-import type { FilterOption } from 'naive-ui/es/data-table/src/interface'
+import type { DataTableBaseColumn, DropdownOption, TagProps } from 'naive-ui'
 import type { Ref } from 'vue'
 import type { WTable } from '../types'
-import type { IWalnutTableListState } from './useTableAPIListParams'
 import { getBoolean, getFunctionBoolean } from '@walnut/client/browser/shared'
 import { omit } from 'lodash-es'
 import { NA, NDropdown, NTag } from 'naive-ui'
 import { computed, onMounted, reactive, ref, watchEffect } from 'vue'
 
-import WAppNotAuthorized from '@/components/App/AppNotAuthorized'
+import WAppNotAuthorized from '@walnut/ui-composite/components/AppNotAuthorized/index'
+import WIconButton from '@walnut/ui-composite/components/IconButton/index'
+import WIcon from '@walnut/ui/components/Icon/index'
+import WMessage from '@walnut/ui/components/Message/index'
 // TODO 111
 import WDictLabel from '@/components/Business/DictLabel'
-import WMessage from '@/components/Extra/Message'
-import WIcon from '@/components/UI/Icon'
-import WIconButton from '@/components/UI/IconButton'
 import { getDictDataFromMap, initDict } from '@/hooks/core/useDict'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { getTableTranslated } from '../utils'
+
+// naive-ui 根入口不导出 FilterOption（只在 data-table/src/interface 私有路径），从公开列类型派生。
+type FilterOption = NonNullable<DataTableBaseColumn['filterOptions']>[number]
 
 // Extend Naive UI columns
 export function useTableColumns<T>(

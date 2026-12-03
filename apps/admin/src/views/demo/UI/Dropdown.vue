@@ -1,10 +1,10 @@
 <script lang="tsx" setup>
-import type { DropdownMixedOption } from 'naive-ui/es/dropdown/src/interface'
+import type { DropdownMixedOption } from '@/types/naive'
 import { computed } from 'vue'
 
-import { useDropdown } from '@/components/UI/Dropdown'
+import { useDropdown } from '@walnut/ui-composite/components/Dropdown/useDropdown'
 // TODO 111
-import WIcon from '@/components/UI/Icon'
+import WIcon from '@walnut/ui/components/Icon/index'
 
 defineOptions({
   name: 'DropdownDemo',

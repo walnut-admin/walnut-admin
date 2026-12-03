@@ -1,0 +1,166 @@
+<script lang="tsx" setup>
+import type { SelectFilter, SelectProps, SelectRenderTag } from 'naive-ui'
+import type { VNodeChild } from 'vue'
+import type {
+  ICompExtraCountryCallingSelectCode,
+  ICompExtraCountryCallingSelectOption,
+  ICompExtraCountryCallingSelectProps,
+} from './types'
+import { useSharedNavigatorLanguage } from '@walnut/client/hooks/vueuse/useNavigatorLanguage'
+import { useSharedNetwork } from '@walnut/client/hooks/vueuse/useNetwork'
+import { useUiT } from '@walnut/ui/i18n'
+import { computed, ref, watch } from 'vue'
+import WSelect from '../Select/index.vue'
+import options from './data'
+import './icon.css'
+
+type SelectMixedOption = NonNullable<SelectProps['options']>[number]
+
+defineOptions({
+  name: 'WCompExtraCountryCallingSelect',
+})
+
+const {
+  preferred = false,
+  flag = false,
+  disabled = false,
+  autoDefaultCountry = false,
+  defaultCountry,
+  blackList,
+  whiteList,
+} = defineProps<ICompExtraCountryCallingSelectProps>()
+
+const value = defineModel<ICompExtraCountryCallingSelectCode>('value', { required: true })
+
+const t = useUiT()
+const { isOnline } = useSharedNetwork()
+const { language } = useSharedNavigatorLanguage()
+
+const loading = ref(false)
+
+const getFilterOptions = computed(() => {
+  // white list select options
+  if (whiteList?.length)
+    return options.filter(({ iso2 }) => whiteList!.some((c) => c.toUpperCase() === iso2))
+
+  // black list select options
+  if (blackList?.length) {
+    return options.filter(
+      ({ iso2 }) =>
+        !blackList!.includes(iso2.toUpperCase()) && !blackList!.includes(iso2.toLowerCase()),
+    )
+  }
+
+  return options
+})
+
+const getSortOptions = computed<SelectMixedOption[]>(() => {
+  // apply preferred select options
+  if (preferred) {
+    const regions = window.navigator.languages.map((i) => new Intl.Locale(i).region)
+    const preferred = getFilterOptions.value.filter((i) => regions.includes(i.iso2))
+
+    return [
+      {
+        type: 'group',
+        name: t('app.base.preferred', undefined, 'Preferred'),
+        iso2: '999999',
+        children: preferred,
+      },
+      {
+        type: 'group',
+        name: t('app.base.all', undefined, 'All'),
+        iso2: '000000',
+        children: getFilterOptions.value.filter((i) => !regions.includes(i.iso2)),
+      },
+    ]
+  }
+
+  return getFilterOptions.value
+})
+
+// auto detect user country code
+// online: use the host-provided `defaultCountry` (admin injects geo store result)
+// offline: use `navigator.language` and `Intl.Locale` to get the `region` as country code,
+// and keep reacting when the browser language changes
+watch(
+  () => [autoDefaultCountry, defaultCountry, isOnline.value, language.value],
+  async () => {
+    if (autoDefaultCountry) {
+      if (isOnline.value) {
+        // 未注入（undefined）时不改当前值；注入空串则与迁移前一致地清空选择
+        if (defaultCountry === undefined) return
+
+        loading.value = true
+        try {
+          value.value = defaultCountry
+        } finally {
+          loading.value = false
+        }
+      } else {
+        const locale = new Intl.Locale(language.value!)
+        value.value = locale.region!
+      }
+    }
+  },
+  { immediate: true, deep: true },
+)
+
+function onRenderLabel(option: ICompExtraCountryCallingSelectOption): VNodeChild {
+  if (option?.type === 'group') return <div>{option.name}</div>
+
+  return (
+    <div class="grid grid-cols-12 w-48 items-center gap-x-1" title={option.name}>
+      {flag && (
+        <div class="col-span-2">
+          <div class={['w-flag', `w-flag-${option.iso2.toLowerCase()}`]}></div>
+        </div>
+      )}
+      <div class="col-span-3">+{option.dialCode}</div>
+      <div class="col-span-auto">{option.name}</div>
+    </div>
+  )
+}
+
+function onRenderTag({ option }: { option: ICompExtraCountryCallingSelectOption }) {
+  return (
+    <div class="grid grid-cols-12 items-center gap-x-1" title={option.name}>
+      {flag && (
+        <div class="col-span-5">
+          <div class={['w-flag', `w-flag-${option.iso2.toLowerCase()}`]}></div>
+        </div>
+      )}
+      <div class="col-span-7">+{option.dialCode}</div>
+    </div>
+  )
+}
+
+function onFilter(pattern: string, option: ICompExtraCountryCallingSelectOption) {
+  const filterableFields = ['name', 'iso2', 'dialCode']
+
+  if (
+    filterableFields.some((i) =>
+      (option[i] as string).toLowerCase().includes(pattern.toLowerCase()),
+    )
+  )
+    return true
+
+  return false
+}
+</script>
+
+<template>
+  <WSelect
+    v-model:value="value"
+    :loading="loading"
+    :disabled="loading || disabled"
+    :options="getSortOptions"
+    value-field="iso2"
+    filterable
+    :filter="onFilter as SelectFilter"
+    :placeholder="t('app.base.countryCode', undefined, 'Country Code')"
+    :render-label="onRenderLabel"
+    :render-tag="onRenderTag as unknown as SelectRenderTag"
+    :menu-props="{ style: 'width: 250px !important' }"
+  />
+</template>

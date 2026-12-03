@@ -98,3 +98,10 @@ security / app-domain 等域），`apps/api/src` 只剩组合根、wire DTO 与 
 （照 `@walnut/contract` 的样板），而**不是**搬源码；并且第一关必须是
 「tsc 产出 dist 后装饰器元数据与 SWC 等价」的验证 —— 这批库有 25 个文件依赖 Nest 装饰器元数据，
 错了的症状是静默的（接口 200 但字段消失）。
+
+## 2026-12-01 追记：内部 lib 的当前计数
+
+上面 2026-10-31 追记里的「**34 个**」已不成立：2026-12-01 复核为 **32 个**。差额来自两处 ——
+`delay` 抽出后成为死库、2026-11 已删除；`context` 已并入 `als`（2026-11-04，两套
+AsyncLocalStorage 模块合一、实例不合并）。计数不要单独引用，判据是
+`apps/server/eslint.config.ts` 的分层名单（与磁盘目录由 `lib-registration.drift.spec.ts` 对账）。

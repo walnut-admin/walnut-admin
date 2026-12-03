@@ -10,6 +10,7 @@ import {
 import { WalnutAdminExceptionNotFound } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionDataExists } from '@walnut-server/exceptions/base/400'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgDataSource } from '../helpers/create-integration-app'
 import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
@@ -50,7 +51,7 @@ describe('B4 app_key (on real PG)', () => {
   it('initFirst：首个 key 落库（uuid 主键 / meta jsonb / validEnd +30d）', async () => {
     const created = await keyService.initFirst(AppKeyTypeConst.RSA_PAIR)
 
-    expect(created!.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+    expect(created!.id).toMatch(UUID_PATTERN)
     expect(created!.type).toBe(AppKeyTypeConst.RSA_PAIR)
     expect(created!.version).toBe(1)
     expect(created!.status).toBe('ACTIVE')

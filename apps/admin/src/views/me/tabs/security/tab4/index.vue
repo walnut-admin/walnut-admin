@@ -2,6 +2,8 @@
 import type { MeSecurityTab1Status, SystemUserIdentityType } from '@walnut/api-types'
 import type { DropdownOption } from 'naive-ui'
 import { WalnutAdminConstSysUserIdentityType } from '@walnut/contract/identity'
+// TODO 111
+import WIcon from '@walnut/ui/components/Icon/index'
 import { onBeforeMount, ref, useTemplateRef } from 'vue'
 import {
   getSecurityTab1StatusAPI2,
@@ -9,8 +11,6 @@ import {
   unBindUserIdentityAPI,
   updateUserIdentityStatusAPI,
 } from '@/api/system/user_identity'
-// TODO 111
-import WIcon from '@/components/UI/Icon'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'

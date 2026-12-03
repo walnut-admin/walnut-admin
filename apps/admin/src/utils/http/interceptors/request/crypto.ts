@@ -1,3 +1,4 @@
+import type { CipherEnvelope } from '@walnut/contract/crypto-wire'
 import {
   exportAesKeyToRaw,
   generateAes256Key,
@@ -7,14 +8,6 @@ import {
 import { aesGcmEncrypt } from '@walnut/client/browser/crypto/symmetric/aes-gcm'
 import { arrayBufferToBase64, uint8ArrayToBase64 } from '@walnut/client/browser/crypto/transformer'
 import { useAppStoreSecurity } from '@/store/modules/app/app-security'
-
-interface CipherEnvelope {
-  enc: 'AES_256_GCM'
-  key: string // base64(RSA-OAEP encrypted AES key)
-  iv: string // base64(12-byte IV)
-  ct: string // base64(ciphertext)
-  tag: string // base64(16-byte GCM tag)
-}
 
 export async function encryptRequestValue(value: string) {
   // 1. Generate AES-256 key

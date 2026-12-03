@@ -230,11 +230,6 @@ const sidebar: DefaultTheme.Sidebar = {
           ],
         },
         {
-          text: 'HOC —— 高阶组件',
-          collapsed: true,
-          items: [{ text: 'WithValue', link: '/component/HOC/withValue' }],
-        },
-        {
           text: 'UI —— 原子化基础组件',
           collapsed: true,
           items: [
@@ -397,6 +392,11 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '现代化路线图', link: '/content/plans/modernization-roadmap' },
         { text: 'libs 解耦残留与后续', link: '/content/plans/libs-decoupling-residuals' },
         { text: 'Package 下沉提案', link: '/content/plans/package-sinking-proposal' },
+        { text: 'Package 抽离实施计划', link: '/content/plans/package-extraction-plan' },
+        { text: 'HOC 包实施计划', link: '/content/plans/hoc-package-plan' },
+        { text: 'M1 @walnut/ui 建包细致计划', link: '/content/plans/ui-package-m1-plan' },
+        { text: 'UI 层级架构计划', link: '/content/plans/ui-layer-architecture-plan' },
+        { text: '中期 M3-M7 实施计划', link: '/content/plans/mid-term-m3-m7-plan' },
         { text: 'tooling 收束与根脚本改造计划', link: '/content/plans/tooling-restructure-plan' },
         { text: 'E2E 沙盒测试计划', link: '/content/plans/e2e-sandbox-plan' },
         { text: 'apps/e2e 改造优化方案', link: '/content/plans/e2e-optimization-plan' },
@@ -444,6 +444,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '前后端契约方案评估',
           link: '/content/industry-research/frontend-backend-contract-assessment',
+        },
+        {
+          text: 'Package 抽离调研（2026-12）',
+          link: '/content/industry-research/package-extraction-research',
         },
       ],
     },

@@ -1,12 +1,12 @@
+import type { ValueOfAppConstTransitionName } from '@walnut/ui-motion/const/transition'
 import type { WatermarkProps } from 'naive-ui'
 import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router'
-import type { ValueOfAppConstTransitionName } from '@/const'
 import type { IStoreSetting } from '@/store/types'
+import { transitionNames } from '@walnut/ui-motion/const/transition'
 import { defineStore } from 'pinia'
 import { getCurrentInstance } from 'vue'
 import { getPrivateSettingsAPI } from '@/api/app/setting'
 import { AppConstBasicMode } from '@/const/app'
-import { AppConstTransitionName } from '@/const/transition'
 import { AppRouter } from '@/router/index'
 import { patchRouter } from '@/router/utils/patch'
 import { useAppStoreRoute } from '@/store/modules/app/app-route'
@@ -46,7 +46,7 @@ const useAppStoreSettingScopeInside = defineStore(StoreKeys.SETTING_SCOPE, {
     transition: {
       status: true,
       mode: AppConstBasicMode.GLOBAL,
-      value: AppConstTransitionName.FADE,
+      value: transitionNames.FADE,
     },
   }),
 
@@ -90,7 +90,7 @@ const useAppStoreSettingScopeInside = defineStore(StoreKeys.SETTING_SCOPE, {
         if (state.transition.mode === AppConstBasicMode.GLOBAL) return state.transition.value
 
         if (state.transition.mode === AppConstBasicMode.SCOPE) {
-          // 生成 meta 把 transition 放宽为 string；前端路由写入面恒为 AppConstTransitionName 联合
+          // 生成 meta 把 transition 放宽为 string；前端路由写入面恒为 transitionNames 联合
           return (
             (route?.meta?.transition as ValueOfAppConstTransitionName | undefined) ??
             state.transition.value

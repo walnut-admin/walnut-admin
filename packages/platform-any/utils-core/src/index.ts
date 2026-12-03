@@ -1,15 +1,23 @@
 /**
  * `@walnut/utils` 的包入口。
  *
- * 2026-11 批次 4 · D7 之后本包只剩**双端同源**的两件事（判据：两端是否对同一批字节 /
- * 同一棵树负责）：
- *   ① `sign-raw` —— 请求签名原文构造：前后端必须**逐字节**一致，各算各的必然漂移；
- *   ② `object-paths` —— 嵌套对象 ↔ 扁平 path：后端审计日志扁平化与前端扁平化是同一棵树。
+ * 本包的准入判据是**平台无关的纯函数**（D5，2026-12-01 拍板），分两类：
+ *   ① **双端同源** —— 两端对同一批字节 / 同一棵树负责，各算各的必然漂移：
+ *      `sign-raw`（请求签名原文构造）、`object-paths`（嵌套对象 ↔ 扁平 path）；
+ *   ② **平台无关纯函数** —— 零平台专有 API，当前可能只有一端消费：
+ *      `error-boundary`（事件处理器错误边界）、`list-filters`（query 表单值 → 显式 filters）、
+ *      `nonce`（签名 nonce）。
  *
- * 其余（crypto 常量与 base64 转换器、regex、SingletonPromise、存储增强层）**后端 0 消费**，
- * 已下沉到 `@walnut/client`（`browser/crypto/{const,transformer}`、`regex`、`queue`、
- * `persistent/enhance/{sync,async}`）—— 它们不是「与后端共享的字节」，只是「前端单方面的工具」。
+ * 前端专属、依赖浏览器 API 的工具仍在 `@walnut/client`（crypto 常量与 base64 转换器、regex、
+ * SingletonPromise、存储增强层）—— 判据是「是否碰平台专有 API」，不是「有没有第二个消费方」。
  */
+export { withErrorBoundary } from './error-boundary'
+
+// 表格 / 选择器的界面态 → list 请求体（纯函数，不是前端专属）
+export { buildWalnutListFilter, buildWalnutListFilters, toWalnutListParams } from './list-filters'
+
+export { generateNonce } from './nonce'
+
 export { objectToPaths, pathsToObject } from './object-paths'
 
 export type { ObjectToPathsOptions, PathRecord } from './object-paths'

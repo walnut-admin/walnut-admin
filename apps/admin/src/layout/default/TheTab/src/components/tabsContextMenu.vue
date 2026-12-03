@@ -2,11 +2,11 @@
 import type { DropdownOption } from 'naive-ui'
 import type { ValueOfAppConstTabDeleteType } from '@/const/tab'
 import { downloadByBase64 } from '@walnut/client/browser/file/download'
+// TODO 111
+import WIcon from '@walnut/ui/components/Icon/index'
 import { toJpeg } from 'html-to-image'
 import { computed } from 'vue'
 import { getThemeOverridesCommon } from '@/App/src/naive/src/theme'
-// TODO 111
-import WIcon from '@/components/UI/Icon'
 import { AppConstTabDeleteType } from '@/const/tab'
 import { useRedirect } from '@/hooks/core/useRedirect'
 
@@ -16,8 +16,8 @@ import { useAppRouter } from '@/router/index'
 import { useAppStoreTab } from '@/store/modules/app/app-tab'
 import { useAppStoreSettingDev } from '@/store/modules/setting/setting-dev'
 
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { isDev } from '@/utils/constant/vue'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { openExternalLink } from '@/utils/window/open'
 import { getTabsContext } from '../hooks/useTabsContext'
 

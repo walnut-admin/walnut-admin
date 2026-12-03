@@ -1,0 +1,11 @@
+{
+  "extends": ["//"],
+  "tags": ["kind-lib", "platform-web"],
+  // 与 client 同款：源码直消费、`build` 只是一句 echo —— 必须显式声明空 outputs，
+  // 否则根 `build` 任务的 `outputs` 会让 turbo 每次刷 "no output files found for task"。
+  "tasks": {
+    "build": {
+      "outputs": []
+    }
+  }
+}

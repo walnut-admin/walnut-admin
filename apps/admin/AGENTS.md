@@ -16,7 +16,6 @@ Tailwind v3 兼容）· Pinia · Vue Router（web history）· Vue I18n
 | 别名 | 指向 |
 |------|------|
 | `@/*` | `apps/admin/src/*` |
-| `~/*` | `apps/admin/types/*` |
 
 - 跨模块**禁止相对路径**。
 - **不许隐式全局**：`unplugin-auto-import` 已于 2026-09-29 **移除**（ADR 0020）—— vue / vue-router /
@@ -29,13 +28,20 @@ Tailwind v3 兼容）· Pinia · Vue Router（web history）· Vue I18n
 ## 组件与 store 约定
 
 - 组件一律 `ComponentName/index.ts`（导出）+ `ComponentName/index.vue`（实现）。
+- **新增组件按来源分两种**：
+  ① **包内组件**（`@walnut/ui*`）→ `apps/admin/vite.config.ts` 的 `UI_PACKAGE_COMPONENTS` 加一行
+  （说明符带 `/index`）+ 若是 Form 表单项再加 `componentMap` + `pnpm --filter @walnut/admin build`
+  重生成 dts + 手动冒烟；
+  ② **admin 本地组件** → 只按目录约定放 `index.ts` / `index.vue`，`types/generated/components.d.ts`
+  由 build 生成、**不手改**。
+  d.ts 缺失只影响类型 / IDE；**真正影响渲染的是 resolver 与 componentMap** —— 漏一处的症状是
+  构建全绿、页面静默不渲染，只有冒烟能抓。
 - API 函数以 `API` 结尾。
 - **`apps/admin/build/` 只剩 app 专属的构建脚本与常量**（codegen、路径）——
   Vite 插件表 / 开发代理 / env schema 已抽到 [`@walnut/vite-config`](../../tooling/vite-config/)；
   改它等于改构建，别在里面写业务逻辑。
-- store 工厂 `createWalnutStore()` 在 [`@walnut/client`](../../packages/platform-web/client/)，
-  但 **admin 侧 26 个 store 文件目前 0 处使用**（待办 A10）—— 新 store 请优先用它，别再复制模式。
-- 仓库级的组件与 store 约定见根 [`AGENTS.md`](../../AGENTS.md) 的「关键纪律」8 / 9。
+- store 一律手写 `defineStore` + inside / outside 访问器（现状模式）；`createWalnutStore()`
+  工厂已于 2026-12 退役（全仓 0 消费），新 store 别再找它。
 
 ## 三个容易踩的生成物
 

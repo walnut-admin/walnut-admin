@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -31,8 +32,6 @@ import { createApiApp } from '../../helpers/create-api-app'
  * 40000」证明合法值确实穿过 DTO 到达 repository（创建全新语言的能力按 D9
  * 有意消失）。afterEach 把两行的 description / status / order 还原。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface LangRow {
   id: string
@@ -176,7 +175,7 @@ describe('A 段试点：system/lang CRUD + public 响应缓存（真实 HTTP 全
   it('read → 20000，seed 行回读一致（把响应 DTO 的 lang enum 真打一次）', async () => {
     const row = await readLang(langZhId)
 
-    expect(row.id).toMatch(UUID_RE)
+    expect(row.id).toMatch(UUID_PATTERN)
     expect(row.id).toBe(langZhId)
     expect(row.lang).toBe(LANG_ZH)
     expect(row.status).toBe(true)

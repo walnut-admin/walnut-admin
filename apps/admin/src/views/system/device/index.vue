@@ -1,10 +1,12 @@
 <script lang="ts" setup>
 import type { SystemDevice, SystemDeviceHistoryUser, SystemUser } from '@walnut/api-types'
+import type { IWalnutTableListState } from '@walnut/contract'
 import type { DataTableColumn } from 'naive-ui'
 import type { WForm } from '@/components/UI/Form'
-import type { IWalnutTableListState } from '@/components/UI/Table/src/hooks/useTableAPIListParams'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { SystemPermissions } from '@walnut/contract'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
+import { toWalnutListParams } from '@walnut/utils/list-filters'
 import { computed, onMounted, ref } from 'vue'
 import {
   banDeviceAPI,
@@ -21,8 +23,6 @@ import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreAdapter } from '@/store/modules/app/app-adapter'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
-import { toWalnutListParams } from '@/utils/table/list-filters'
 
 import DeviceCard from './card.vue'
 
@@ -110,7 +110,7 @@ async function onApiList() {
   loading.value = true
 
   try {
-    // 批次 4-A：界面态 → wire（query → filters），转换口径见 @/utils/table/list-filters
+    // 批次 4-A：界面态 → wire（query → filters），转换口径见 @walnut/utils/list-filters
     const res = await deviceAPI.list(toWalnutListParams(listParams.value))
     data.value = res.data
     total.value = res.total

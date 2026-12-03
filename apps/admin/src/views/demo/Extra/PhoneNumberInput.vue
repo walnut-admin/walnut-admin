@@ -1,11 +1,14 @@
 <script lang="ts" setup>
-import type { ICompExtraPhoneNumberInputUpdateParams } from '@/components/Extra/PhoneNumberInput'
+import type { ICompExtraPhoneNumberInputUpdateParams } from '@walnut/ui-plugin/components/PhoneNumberInput/index'
 import { ref } from 'vue'
+import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 
 defineOptions({
   name: 'PhoneInputDemo',
   defaultView: false,
 })
+
+const appStoreGeoIP = useAppStoreGeoIP()
 
 const state = ref<any>({
   phoneNumber1: '13866665555',
@@ -42,7 +45,12 @@ function onUpdate(val: ICompExtraPhoneNumberInputUpdateParams) {
           Intl.Locale(navigator.language).region` to get country cdoe)
         </WTitle>
 
-        <WPhoneNumberInput v-model:value="state.phoneNumber2" class="w-80" auto-default-country />
+        <WPhoneNumberInput
+          v-model:value="state.phoneNumber2"
+          class="w-80"
+          auto-default-country
+          :default-country="appStoreGeoIP.getCountryCode"
+        />
       </n-list-item>
 
       <n-list-item>

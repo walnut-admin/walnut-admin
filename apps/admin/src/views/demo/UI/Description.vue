@@ -1,5 +1,7 @@
 <script lang="ts" setup>
-import type { ICompUIDescriptionsItem } from '@/components/UI/Descriptions'
+import type { ICompUIDescriptionsItem } from '@walnut/ui-composite/components/Descriptions/index'
+import { computed, onBeforeMount } from 'vue'
+import { getDictDataFromMap, initDict } from '@/hooks/core/useDict'
 
 defineOptions({
   name: 'DescriptionDemo',
@@ -124,6 +126,14 @@ const descs: ICompUIDescriptionsItem[] = [
     },
   },
 ]
+
+const dictTypes = ['gbt_sex', 'sys_shared_status']
+
+const dictOptions = computed(() =>
+  Object.fromEntries(dictTypes.map((type) => [type, getDictDataFromMap(type) ?? []])),
+)
+
+onBeforeMount(() => initDict(dictTypes))
 </script>
 
 <template>
@@ -134,6 +144,7 @@ const descs: ICompUIDescriptionsItem[] = [
 
         <WDescriptions
           :items="descs"
+          :dict-options="dictOptions"
           size="small"
           label-placement="left"
           bordered

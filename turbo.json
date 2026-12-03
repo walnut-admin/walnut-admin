@@ -27,53 +27,74 @@
   // 小核 CI 上 `'50%'` 会只剩 1 个 worker、反而可能欠配）。判据与两次实测见
   // apps/docs/src/zh-CN/content/monorepo/turbo.md「不设 vitest 的 maxWorkers」。
   "concurrency": "4",
+  // ── tag 三轴（2026-12-02 · M6 形态 A）────────────────────────────────────────
+  // 轴 = 判据维度：kind（包的角色）/ platform（可被谁依赖）/ layer（预留，仅标记）。
+  // 形态 A 用连字符（`kind-app`）而非冒号：`tag-shape` 的小写 kebab 正则不用改，
+  // platform 规则也继续匹配。轴完整性由 `pnpm walnut lint:turbo-cache` 的两条规则守：
+  //   · tag-axis-coverage —— 每包恰好 1 个 kind-* + 1 个 platform-* + 0..1 个 layer-*；
+  //   · tag-axis-value    —— 只许 `kind-{app,lib,tooling,generated}` /
+  //                          `platform-{any,web,node}` / `layer-{infra}`（拼错一个字即红）。
   "boundaries": {
     "tags": {
-      "shared": {
+      // 库只能依赖库 / 生成物 / 工具链（2026-12-02 · C5 起 allow）。
+      // 原 `shared` deny `app` 的语义被 allow 覆盖（`kind-app` 不在 allow 里）。
+      "kind-lib": {
         "dependencies": {
-          "deny": ["app"]
+          "allow": ["kind-lib", "kind-generated", "kind-tooling"]
         }
       },
-      "backend": {
+      // 应用 / 宿主不能依赖另一个应用（2026-12-02 · C4 起 deny，当前 0 条 app→app 边）。
+      // 这一轴刻意不设 allow：apps 依赖库、生成物与工具链都是合法的。
+      "kind-app": {
         "dependencies": {
-          "deny": ["platform-web"]
+          "deny": ["kind-app"]
         }
       },
+      // 工具链包只能依赖工具链包（2026-12-02 · C3 起 allow）。
+      // 工具链是「给仓库自己用、不随业务发布」的叶子：依赖业务包会让工具链反过来被业务语义绑住。
+      "kind-tooling": {
+        "dependencies": {
+          "allow": ["kind-tooling"]
+        }
+      },
+      // 平台无关包只能依赖平台无关包（2026-12-02 · C2 起由 deny 升为 allow）。
+      // allow 是**传递闭包**语义：新增包若漏了 platform tag，会作为传递依赖直接判红。
       "platform-any": {
         "dependencies": {
-          "deny": ["platform-web", "platform-node"]
+          "allow": ["platform-any"]
         }
       },
+      // Node 平台包只能依赖 Node 或平台无关包（2026-12-02 · C4 起由 deny 升 allow）。
+      // 原 `backend` deny `platform-web` 被它覆盖 —— apps/server 同时声明 platform-node；
+      // 而 kind-app 还包含 admin / docs / e2e，不能把「禁 web」挂到 kind-app 上。
       "platform-node": {
         "dependencies": {
-          "deny": ["platform-web"]
+          "allow": ["platform-node", "platform-any"]
+        }
+      },
+      // 前端（含 admin、docs 与 platform-web 的库）**不得消费 Node 平台包**。
+      // 这条规则补的是一个此前**完全不存在**的方向：给 apps/admin 加一条 @walnut/server
+      // 依赖时 boundaries 一声不响 —— 前端可以合法地依赖后端包，直到运行时或打包时才炸。
+      // 一条规则同时守住「前端 app」和「前端库」两侧。
+      // 反向断言见 `pnpm walnut lint:turbo-cache`：boundaries.tags 的每个 key 都必须有包声明它。
+      "platform-web": {
+        "dependencies": {
+          // 前端包只能依赖 web 或平台无关包（2026-12-02 · C4 起由 deny 升 allow）。
+          "allow": ["platform-web", "platform-any"]
         }
       },
       // 生成物包（`@walnut/api-types`，2026-11 批次 4 · D9 起在 `packages/generated/` 下）。
       // 它由 openapi-typescript 从 `apps/server/openapi.json` 机械产出、**零手写**：
       //   · 不许依赖 app —— 生成物反过来 import 应用代码，等于把生成链变成环；
-      //   · 不许被后端依赖（backend tag）—— 后端要的类型真源是 DTO 本身，拿生成物当输入会让
-      //     「DTO 改 → 重导 → 生成物变 → 后端类型变」形成自指的循环。
+      //   · 不许依赖 platform-node —— 后端要的类型真源是 DTO 本身，拿生成物当输入会让
+      //     「DTO 改 → 重导 → 生成物变 → 后端类型变」形成自指的循环
+      //     （原 `generated` deny `backend` 的语义平移：后端两个包都是 platform-node）。
       // 反向断言（每个 key 必须有包声明它）由 `pnpm walnut lint:turbo-cache` 守。
-      "generated": {
+      "kind-generated": {
         "dependencies": {
-          "deny": ["app", "backend"]
-        }
-      },
-      // 前端（含 admin 与 platform-web 两个库）**不得消费 Node 平台包**。
-      // 这条规则补的是一个此前**完全不存在**的方向：上面 4 条里没有任何一条约束它，
-      // 实测（批次 2 的 R1 复核）给 apps/admin 加一条 @walnut/server 依赖时 boundaries
-      // 一声不响 —— 前端可以合法地依赖后端包，直到运行时或打包时才炸。
-      //
-      // 为什么挂在已有的 `platform-web` 上、而不是新建 `frontend` 键：这条 tag 由
-      // apps/admin 与 packages/platform-web/{client,http} 共同声明（api-types 于 2026-11
-      // 批次 4 挪到 packages/generated/ 并改声明 generated），
-      // 一条规则同时守住「前端 app」和「前端库」两侧；而 `frontend` 只有 apps/admin
-      // 声明，是个只服务单个包的键（将来真出现第二个前端 app 再议）。
-      // 反向断言见 `pnpm walnut lint:turbo-cache`：boundaries.tags 的每个 key 都必须有包声明它。
-      "platform-web": {
-        "dependencies": {
-          "deny": ["platform-node"]
+          // devDeps 里的 tsconfig / eslint-config 是工具链包，不能只许自身。
+          // 原 `generated` deny app/backend 的语义被 allow 覆盖（kind-app / platform-node 不在 allow 里）。
+          "allow": ["kind-generated", "kind-tooling"]
         }
       }
     }

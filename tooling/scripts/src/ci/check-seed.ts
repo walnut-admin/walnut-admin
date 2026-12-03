@@ -289,8 +289,9 @@ export interface DictParitySource {
  * 不是交叉 wire 枚举。`gbt_sex` 例外（D13）：它是 `sys_user.gender` 的字典副本，
  * 值集与 contract `SysUserGenderConst` 一一对应，只是 dict 列存字符串、DTO 存数值。
  *
- * `sys_shared_status` 不是语义枚举，但它的 `'true'` / `'false'` 是 admin `WithValue`
- * 与表格布尔列的**值协议**（C7 上收为 `DictBooleanValueConst`），所以一并全等核对。
+ * `sys_shared_status` 不是语义枚举，但它的 `'true'` / `'false'` 是
+ * `@walnut/hoc/valueCodec` 与表格布尔列的**值协议**（C7 上收为 `DictBooleanValueConst`），
+ * 所以一并全等核对。
  */
 export const DICT_CONTRACT_PARITY: ReadonlyArray<DictParitySource> = [
   {

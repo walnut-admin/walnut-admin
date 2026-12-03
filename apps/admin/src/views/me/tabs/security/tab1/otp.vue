@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { SystemUserIdentityPurpose, SystemUserIdentityType } from '@walnut/api-types'
-import type { ICompExtraPhoneNumberInputUpdateParams } from '@/components/Extra/PhoneNumberInput'
+import type { ICompExtraPhoneNumberInputUpdateParams } from '@walnut/ui-plugin/components/PhoneNumberInput/index'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { isEmailAddress, isPhoneNumber } from '@walnut/client/regex'
 import { WalnutAdminConstSysUserIdentityType } from '@walnut/contract/identity'
@@ -13,8 +13,9 @@ import {
 import { useForm } from '@/components/UI/Form'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
 
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { useAppI18n } from '@/locales/index'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
+import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 
 defineOptions({
   name: 'WMeTabSecurityTab1OTP',
@@ -30,6 +31,7 @@ const emits = defineEmits<{
 }>()
 
 const { t } = useAppI18n()
+const appStoreGeoIP = useAppStoreGeoIP()
 
 const actionType = ref<'bind' | 'verify'>('bind')
 const type = ref<SystemUserIdentityType>()
@@ -180,6 +182,7 @@ const [registerPhone, { onOpen: onOpenPhoneModal, onClose: onClosePhoneModal }] 
         preferred: true,
         example: true,
         autoDefaultCountry: true,
+        defaultCountry: appStoreGeoIP.getCountryCode,
         onChange: (val: ICompExtraPhoneNumberInputUpdateParams) => {
           countryCallingCode.value = val.countryCallingCode
         },
@@ -265,6 +268,7 @@ const [registerEmail, { onOpen: onOpenEmailModal, onClose: onCloseEmailModal }] 
       },
       componentProp: {
         clearable: true,
+        placeholderText: t('comp.emailInput.ph'),
       },
       transitionProp: {
         transitionName: 'fade-up-big',

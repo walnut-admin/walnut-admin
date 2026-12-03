@@ -18,7 +18,13 @@ export { type IWalnutAdminConstAppCacheType, WalnutAdminConstAppCacheType } from
 
 export { WalnutAdminConstCookieKeys } from './cookie'
 
-export { AES_GCM_WIRE, AppKeyTypeConst, type AppKeyTypeConstType } from './crypto-wire'
+export {
+  AES_GCM_WIRE,
+  AppKeyTypeConst,
+  type AppKeyTypeConstType,
+  type CipherEnvelope,
+  type CipherResponseEnvelope,
+} from './crypto-wire'
 
 export { DataScope, type DataScopeKey, type DataScopeType } from './data-scope'
 
@@ -57,6 +63,8 @@ export {
 
 export { Locale, type LocaleType } from './i18n'
 
+export { BATCH_ID_SEPARATOR, isUuid, UUID_PATTERN } from './id'
+
 export {
   type IOpaqueClientError,
   type IOtpType,
@@ -89,6 +97,7 @@ export {
   type FilterOp,
   FilterOpValues,
   type FilterParam,
+  type IWalnutTableListState,
   type SortOrder,
   SortOrderValues,
   type SortParam,

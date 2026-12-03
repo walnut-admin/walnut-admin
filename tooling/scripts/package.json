@@ -24,6 +24,7 @@
     "walnut-check-seed": "./bin/check-seed.ts",
     "walnut-check-source-secrets": "./bin/check-source-secrets.ts",
     "walnut-check-turbo-cache": "./bin/check-turbo-cache.ts",
+    "walnut-check-ui-layers": "./bin/check-ui-layers.ts",
     "walnut-check-workflow-shell": "./bin/check-workflow-shell.ts",
     "walnut-ci-local": "./bin/local-ci.ts",
     "walnut-contract-coverage": "./bin/contract-coverage.ts",

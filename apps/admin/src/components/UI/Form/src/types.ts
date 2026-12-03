@@ -3,6 +3,19 @@ import type { DeepKeyOf } from '@walnut/client/types/vue-object-key'
 import type { IDeepMaybeRef } from '@walnut/client/types/vue-ref'
 import type { ShortEmits } from '@walnut/types/object-key'
 import type { Fn, IActionType } from '@walnut/types/universal'
+import type { ICompUIButtonConfirmProps } from '@walnut/ui-composite/components/ButtonConfirm/index'
+import type { ICompUIButtonGroupProps } from '@walnut/ui-composite/components/ButtonGroup/index'
+import type { ICompUICheckboxProps } from '@walnut/ui-composite/components/Checkbox/index'
+import type { ICompUIRadioProps } from '@walnut/ui-composite/components/Radio/index'
+import type { ICompUISelectProps } from '@walnut/ui-composite/components/Select/index'
+import type { ICompUITreeSelectProps } from '@walnut/ui-composite/components/TreeSelect/index'
+// ui types
+import type { ICompUIButtonProps } from '@walnut/ui/components/Button/index'
+import type { ICompUIDatePickerProps } from '@walnut/ui/components/DatePicker/index'
+import type { ICompUIDynamicTagsProps } from '@walnut/ui/components/DynamicTags/index'
+import type { ICompUIInputNumberProps } from '@walnut/ui/components/InputNumber/index'
+import type { ICompUISwitchProps } from '@walnut/ui/components/Switch/index'
+import type { ICompUITimePickerProps } from '@walnut/ui/components/TimePicker/index'
 import type { BaseDataType, Recordable, StringOrNumber } from 'easy-fns-ts'
 // raw
 import type {
@@ -15,48 +28,42 @@ import type {
   InputOtpProps,
   SliderProps,
 } from 'naive-ui'
-import type { LabelAlign, LabelPlacement } from 'naive-ui/es/form/src/interface'
 import type { ComputedRef, CSSProperties, Ref, VNode } from 'vue'
-// ui types
-import type { ICompUIButtonProps } from '../../Button'
-import type { ICompUIButtonConfirmProps } from '../../ButtonConfirm'
-import type { ICompUIButtonGroupProps } from '../../ButtonGroup'
 
-import type { ICompUIButtonRetryProps } from '../../ButtonRetry'
-import type { ICompUICheckboxProps } from '../../Checkbox'
+import type { ICompUIButtonRetryProps } from '@walnut/ui-composite/components/ButtonRetry/index'
 
-import type { ICompUIColorPickerProps } from '../../ColorPicker'
-import type { ICompUIDatePickerProps } from '../../DatePicker'
-import type { ICompUIDescriptionProps, ICompUIDescriptionsItem } from '../../Descriptions'
-import type { ICompUIDrawerProps } from '../../Drawer'
-import type { ICompUIDynamicTagsProps } from '../../DynamicTags'
-import type { ICompUIInputProps } from '../../Input'
-import type { ICompUIInputNumberProps } from '../../InputNumber'
-import type { ICompUIModalProps } from '../../Modal'
-import type { ICompUIRadioProps } from '../../Radio'
-import type { ICompUISelectProps } from '../../Select'
-import type { ICompUISwitchProps } from '../../Switch'
-import type { ICompUITimePickerProps } from '../../TimePicker'
+// business
+import type { ICompUIAreaCascaderProps } from '@walnut/ui-composite/components/AreaCascader/index'
+import type {
+  ICompUIDescriptionProps,
+  ICompUIDescriptionsItem,
+} from '@walnut/ui-composite/components/Descriptions/index'
+import type { ICompUIDrawerProps } from '@walnut/ui-composite/components/Drawer/index'
+import type { ICompUIModalProps } from '@walnut/ui-composite/components/Modal/index'
+import type { ICompUIColorPickerProps } from '@walnut/ui/components/ColorPicker/index'
+import type { ICompUIInputProps } from '@walnut/ui/components/Input/index'
 import type { ICompUITreeProps } from '../../Tree'
-import type { ICompUITreeSelectProps } from '../../TreeSelect'
 // extend
 import type { ICompUIFormItemExtendDividerProps } from './components/Extend/Divider'
 import type { ICompUIFormItemExtendQueryProps } from './components/Extend/Query'
-// business
-import type { ICompBusinessAreaCascaderProps } from '@/components/Business/AreaCascader'
 
-import type { ICompBusinessDictProps } from '@/components/Business/Dict'
 // extra
-import type { ICompExtraEmailInputProps } from '@/components/Extra/EmailInput'
+import type { ICompExtraEmailInputProps } from '@walnut/ui-composite/components/EmailInput/index'
+import type { ICompExtraVerifyCodeProps } from '@walnut/ui-composite/components/VerifyCode/index'
+import type { ICompExtraTransitionProps } from '@walnut/ui-motion/components/Transition/index'
+import type { ValueOfAppConstTransitionName } from '@walnut/ui-motion/const/transition'
+import type { ICompVendorJSONEditorProps } from '@walnut/ui-plugin/components/JSONEditor/index'
+import type { ICompExtraPasswordProps } from '@walnut/ui-plugin/components/Password/index'
+import type { ICompExtraPhoneNumberInputProps } from '@walnut/ui-plugin/components/PhoneNumberInput/index'
+import type { ICompVendorTinymceProps } from '@walnut/ui-plugin/components/Tinymce/index'
+import type { ICompBusinessDictProps } from '@/components/Business/Dict'
 import type { ICompExtraIconPickerProps } from '@/components/Extra/IconPicker'
 import type { ICompExtraLocaleSelectProps } from '@/components/Extra/LocaleSelect'
-import type { ICompExtraPasswordProps } from '@/components/Extra/Password'
-import type { ICompExtraPhoneNumberInputProps } from '@/components/Extra/PhoneNumberInput'
-import type { ICompExtraTransitionProps } from '@/components/Extra/Transition'
-import type { ICompExtraVerifyCodeProps } from '@/components/Extra/VerifyCode'
-import type { ICompVendorJSONEditorProps } from '@/components/Vendor/JSONEditor'
-import type { ICompVendorTinymceProps } from '@/components/Vendor/Tinymce'
-import type { ValueOfAppConstTransitionName } from '@/const/transition'
+
+// naive-ui 根入口不导出 LabelAlign / LabelPlacement（只在 form/src/interface 私有路径），
+// 从公开的 FormItemProps 派生。
+type LabelAlign = NonNullable<FormItemProps['labelAlign']>
+type LabelPlacement = NonNullable<FormItemProps['labelPlacement']>
 
 export declare type RuleType =
   | 'string'
@@ -75,6 +82,20 @@ export declare type RuleType =
   | 'email'
   | 'pattern'
   | 'any'
+
+/**
+ * 表单字段 codec：表单模型（model，wire 形态）与控件值之间的双向转换。
+ *
+ * - `decode`：**模型 → 控件**。FormItem 从 model 读出值后、交给控件之前调用；
+ * - `encode`：**控件 → 模型**。控件回传值后、写回 model 之前调用。
+ *
+ * 为空的一侧原样透传（无 codec 的表单项行为零变化）。codec 只挂在 `formProp` 上、
+ * 只服务 FormItem 的绑定层，不会透传给 `n-form-item` 或控件组件。
+ */
+export interface FieldCodec {
+  decode?: (modelValue: any) => any
+  encode?: (controlValue: any) => any
+}
 
 export declare namespace WForm {
   type FormDialogPreset = 'modal' | 'drawer'
@@ -320,7 +341,7 @@ export declare namespace WForm {
       }
       'Base:Slot': Record<string, never>
 
-      // @/components/UI
+      // @walnut/ui 已迁 9 类；其余为 admin 留守类型
       'Base:Button': ICompUIButtonProps
       'Base:ButtonConfirm': ICompUIButtonConfirmProps
       'Base:ButtonGroup': ICompUIButtonGroupProps
@@ -345,7 +366,7 @@ export declare namespace WForm {
       'Extra:Password': ICompExtraPasswordProps
       'Extra:PhoneNumberInput': ICompExtraPhoneNumberInputProps
       'Extra:VerifyCode': ICompExtraVerifyCodeProps
-      'Extra:TransitionSelect': ICompExtraTransitionProps
+      'Extra:TransitionSelect': ICompUISelectProps
 
       // raw
       'Raw:DynamicInput': DynamicInputProps
@@ -353,7 +374,7 @@ export declare namespace WForm {
       'Raw:InputOtp': InputOtpProps
 
       // business
-      'Business:AreaCascader': ICompBusinessAreaCascaderProps
+      'Business:AreaCascader': ICompUIAreaCascaderProps
       'Business:Dict': ICompBusinessDictProps
 
       // extend
@@ -362,8 +383,7 @@ export declare namespace WForm {
 
       'Extend:RoleSelect': {
         multiple?: boolean
-        valueSeparator?: string
-        valueType?: 'string' | 'number'
+        valueType?: 'string' | 'number' | 'boolean'
       }
 
       'Vendor:Tinymce': ICompVendorTinymceProps
@@ -419,6 +439,12 @@ export declare namespace WForm {
        * @deprecated
        */
       baseRuleApplied?: boolean
+
+      /**
+       * @description 模型 ⇄ 控件值的双向 codec（如分隔符字符串 ⇄ 数组）。
+       * 见 {@link FieldCodec}；不传时绑定层原样读写 model。
+       */
+      codec?: FieldCodec
     }
 
     interface DynamicSchemaItemProps<T extends keyof ComponentPropPool<D>, D, EP = any> {

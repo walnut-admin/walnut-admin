@@ -1,18 +1,29 @@
 # <WPageTitle></WPageTitle>
 
+> **2026-12-03 迁移说明**：admin 的 `components/Vendor` 目录已清空。第三方库的 Vue 封装
+> （Mindmap / CodeMirror / CodeMirrorMerge / ECharts / Tinymce / Cropper / JSONEditor /
+> LocationPicker / OSSUpload，以及 P4 已迁的 Password / SignPad 与 B3 已迁的 PhoneNumberInput）全部住在
+> workspace 包 `@walnut/ui-plugin`；三方能力库按 **optional peer** 登记，不随包进 `dependencies`。
+> 宿主 public 资产与消费者编译配置的三项契约（tinymce / cropperjs / ali-oss）写在
+> [plugin README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/ui/plugin/README.md)。
+> 本页保留为插件分类导航，具体组件细节以各包 README 与源码为准。
+
 ## 一、插件分类概述
 
 项目中的第三方插件分为两类：
 
-1. **UI组件类**：位于<WFrontLink path="/src/components/Vendor">`components/Vendor`</WFrontLink>目录下，带有UI界面，可能需要配合表单录入或实现特殊功能。详情查看[组件章节](../component/index.md)。
+1. **UI 封装类**：以三方库为能力核心的 Vue 封装，住在
+   `packages/platform-web/ui/plugin/src/components/`（`@walnut/ui-plugin`），按 optional peer
+   消费；组件入口与依赖清单见 plugin README，组件归属见[组件章节](../component/index.md)。
 
 2. **功能性辅助类**：通过编程方式调用，提供各种功能性支持。
 
-## 二、非<WFrontLink path="/src/components/Vendor">`components/Vendor`</WFrontLink>目录下的第三方插件
+## 二、不封装进 `@walnut/ui-plugin` 的第三方插件
 
 ### 1. [crypto-js]
 
 - **功能**：实现数据的加密和解密，包括请求数据加密、响应数据解密、storage数据加密等。
+- **位置**：仍在 admin 的加解密工具链里，不是 UI 组件。
 
 ### 2. [highlight.js]
 
@@ -27,17 +38,19 @@
 
 - **功能**：将HTML页面转换为图片。
 - **项目应用**：在layout的tabs中，右键选项卡有"快照"功能，可对当前页面内容进行图片输出。
+- **包契约**：同时是 `@walnut/ui-plugin` 中 SignPad 的 optional peer。
 
 ### 5. [libphonenumber-js]
 
 - **功能**：处理手机号相关逻辑。
-- **关联组件**：与`PhoneNumberInput`组件深度绑定。
-- **详情**：可查看components章节。
+- **包契约**：是 `@walnut/ui-plugin` 中 `PhoneNumberInput` 的 optional peer；国家码选择复用
+  composite 的 `CountryCallingSelect`。
 
 ### 6. [mind-elixir]
 
 - **功能**：思维导图组件，支持动态编辑、导入、导出等功能。
 - **特点**：文档全面，功能满足绝大多数需求。
+- **包契约**：是 `@walnut/ui-plugin` 中 `Mindmap` 的 optional peer。
 
 ### 7. [sortablejs]
 

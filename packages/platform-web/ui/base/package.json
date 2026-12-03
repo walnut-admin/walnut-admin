@@ -1,0 +1,62 @@
+{
+  "name": "@walnut/ui",
+  "version": "0.1.24",
+  "private": true,
+  "description": "Walnut Admin 的纯净 UI 组件包：naive-ui 透传与零依赖展示原语，源码直消费",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": [
+    "**/*.vue",
+    "**/*.css"
+  ],
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "build": "echo 'ui: pure source, no build needed'",
+    "lint": "eslint . --concurrency=4",
+    "lint:fix": "eslint . --fix --concurrency=4",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "types:check": "vue-tsc --noEmit",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist node_modules"
+  },
+  "dependencies": {
+    "@iconify/vue": "catalog:",
+    "@vueuse/core": "catalog:",
+    "@walnut/client": "workspace:*",
+    "@walnut/types": "workspace:*",
+    "easy-fns-ts": "catalog:"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "catalog:",
+    "@vue/test-utils": "catalog:",
+    "@walnut/eslint-config": "workspace:*",
+    "@walnut/tsconfig": "workspace:*",
+    "@walnut/vitest-config": "workspace:*",
+    "jsdom": "catalog:",
+    "naive-ui": "catalog:",
+    "rimraf": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "vue": "catalog:",
+    "vue-tsc": "catalog:"
+  },
+  "peerDependencies": {
+    "naive-ui": "catalog:",
+    "vue": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.15.0",
+    "pnpm": ">=12.0.0"
+  },
+  "walnut": {
+    "platform": "web",
+    "type": "ui",
+    "runtime": [
+      "dom",
+      "vue"
+    ]
+  }
+}

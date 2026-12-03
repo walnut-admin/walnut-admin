@@ -24,6 +24,7 @@ import {
 } from './domain'
 import { RequestHeaders, WalnutAdminConstAppHTTPMethods } from './http'
 import { Locale } from './i18n'
+import { BATCH_ID_SEPARATOR, UUID_PATTERN } from './id'
 import {
   OpaqueClientError,
   OtpType,
@@ -174,6 +175,15 @@ describe('contract snapshots', () => {
 
   it('app cache types never change silently', () => {
     expect(WalnutAdminConstAppCacheType).toMatchSnapshot()
+  })
+
+  // C2 / C4：uuid 的语法判据与批量 id 分隔符是跨端 wire 值 —— 改一个字符就会让
+  // 「前端判成 uuid、后端拒收」或 deleteMany 拆错项，由快照拦。
+  it('uuid wire pattern and batch id separator never change silently', () => {
+    expect({
+      uuidPattern: { source: UUID_PATTERN.source, flags: UUID_PATTERN.flags },
+      BATCH_ID_SEPARATOR,
+    }).toMatchSnapshot()
   })
 
   // C7：字典类型名与布尔值协议是 admin 的 `dictType` 消费面 + seed 值的同一份真源。

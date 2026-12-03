@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { AppMonitorServerOs } from '@walnut/api-types'
-import type { ICompUIDescriptionsItem } from '@/components/UI/Descriptions'
+import type { ICompUIDescriptionsItem } from '@walnut/ui-composite/components/Descriptions/index'
 import { computed, onBeforeMount, ref } from 'vue'
 import { getOSInfoAPI } from '@/api/app/monitor/server'
 import { useAppI18n } from '@/locales/index'

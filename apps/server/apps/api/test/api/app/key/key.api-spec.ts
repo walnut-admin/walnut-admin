@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { AppKeyEntity } from '@walnut-server/app-domain'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -25,8 +26,6 @@ import { createApiApp } from '../../helpers/create-api-app'
  *   见 permission-chain spec），响应永不含 privateKeyPem；AES_KEY_URL 保持登录可读
  *   （admin 前端 URL 掩码的客户端分发密钥）。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface KeyMeta {
   publicKeyPem?: string
@@ -145,7 +144,7 @@ describe('B 段：app/key current/init/rotate（真实 HTTP 全链 + rotate 事�
     expectOk(res, 'key rotate')
 
     const created = bodyOf<KeyRow>(res).data
-    expect(created.id).toMatch(UUID_RE)
+    expect(created.id).toMatch(UUID_PATTERN)
     expect(created.version).toBe(seededRsaVersion + 1)
     expect(created.status).toBe('ACTIVE')
     expect(created.meta?.publicKeyPem).toBeTruthy()
@@ -173,7 +172,7 @@ describe('B 段：app/key current/init/rotate（真实 HTTP 全链 + rotate 事�
     const initRes = await api.root('POST', api.apiPath('/app/key/init'), { type: 'AES_KEY_URL' })
     expectOk(initRes, 'key init first')
     const created = bodyOf<KeyRow>(initRes).data
-    expect(created.id).toMatch(UUID_RE)
+    expect(created.id).toMatch(UUID_PATTERN)
     expect(created.version).toBe(1)
     expect(created.status).toBe('ACTIVE')
     expect(created.meta?.keyB64).toBeTruthy()

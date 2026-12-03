@@ -1,8 +1,8 @@
 <script lang="ts" setup>
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { useAppMessage } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'AppErrorMissingPermissions',

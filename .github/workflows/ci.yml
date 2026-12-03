@@ -189,6 +189,12 @@ jobs:
       - name: Turbo cache boundary check
         run: pnpm walnut lint:turbo-cache
 
+      # UI 目录组各子包的层内禁止面与依赖方向：`@/` 别名、`vue-i18n` import、`$t` 引用、
+      # `@walnut/ui*/src` 深路径、跨层反向依赖、motion 的 naive-ui、plugin 未声明 import。
+      # 包边界挡不住它们（Vite 兜底解析 / 类型增强），只有这条静态扫描看得见。
+      - name: UI layer purity check
+        run: pnpm walnut lint:ui-layers
+
       # 「改 catalog 一行忘了 pnpm install」= 本地必然全绿、CI 必然死在 install
       # （`--frozen-lockfile`）。这是唯一看得见它的地方。
       - name: Catalog / lockfile lockstep check

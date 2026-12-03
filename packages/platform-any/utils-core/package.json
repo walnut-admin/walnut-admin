@@ -2,9 +2,10 @@
   "name": "@walnut/utils",
   "version": "0.1.24",
   "private": true,
-  "description": "两端同源的纯函数只有两件：sign-raw（请求签名原文，前后端逐字节一致）+ object-paths（嵌套对象 ↔ 扁平 path）；其余工具后端 0 消费，在 @walnut/client",
+  "description": "平台无关的纯函数：双端同源（sign-raw 请求签名原文 / object-paths 嵌套对象 ↔ 扁平 path）+ 平台无关纯函数（error-boundary / list-filters / nonce）；零平台专有 API",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./src/index.ts",
@@ -34,6 +35,9 @@
     "clean": "rimraf dist",
     "clean:all": "rimraf dist node_modules"
   },
+  "dependencies": {
+    "@walnut/contract": "workspace:*"
+  },
   "devDependencies": {
     "@types/node": "catalog:",
     "@walnut/tsconfig": "workspace:*",
@@ -51,6 +55,8 @@
   "walnut": {
     "platform": "any",
     "type": "utils",
-    "runtime": "none"
+    "runtime": [
+      "web-crypto"
+    ]
   }
 }

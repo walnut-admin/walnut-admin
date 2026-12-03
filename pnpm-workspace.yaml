@@ -132,6 +132,11 @@ versioning:
       - '@walnut/types'
       - '@walnut/client'
       - '@walnut/http'
+      - '@walnut/hoc'
+      - '@walnut/ui'
+      - '@walnut/ui-composite'
+      - '@walnut/ui-motion'
+      - '@walnut/ui-plugin'
       - '@walnut/api-types'
       - '@walnut/eslint-config'
       - '@walnut/commitlint-config'
@@ -147,6 +152,11 @@ packages:
   - 'apps/*'
   - 'packages/platform-any/*'
   - 'packages/platform-web/*'
+  # UI 目录组（2026-12-02 · P0）：`packages/platform-web/ui/` 是**组容器**（无 package.json），
+  # 子包在其下一级（`ui/base/` 等）。上一条 `packages/platform-web/*` 只覆盖到组容器的下一级，
+  # 匹配不到组内子包 —— 漏这一条会让 `@walnut/ui` 从 workspace 里静默消失（pnpm 照样装得动
+  # admin 里已有的 node_modules，CI 的 --frozen-lockfile 才会炸）。判据见组容器 README §7。
+  - 'packages/platform-web/ui/*'
   # 生成物包（2026-11 批次 4 · D9：@walnut/api-types 从 platform-web 挪到这里）。
   # 判据是「谁产生它」而不是「谁消费它」：它由 openapi-typescript 从 apps/server/openapi.json
   # 机械生成、一个字都不手写，和手写的 platform-web 包放在同一组只会让「这个目录能不能手改」
@@ -376,6 +386,7 @@ catalog:
   '@vitejs/plugin-vue': 6.0.11
   '@vitejs/plugin-vue-jsx': 5.1.6
   '@vitest/coverage-v8': 5.1.2
+  '@vue/test-utils': 2.6.0
   '@vueuse/core': 15.1.0
   '@vueuse/integrations': 15.1.0
   '@zxcvbn-ts/core': 4.3.0

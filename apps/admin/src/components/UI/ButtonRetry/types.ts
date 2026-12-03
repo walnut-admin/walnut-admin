@@ -1,9 +1,0 @@
-import type { Fn } from '@walnut/types/universal'
-import type { ICompUIButtonProps } from '../Button'
-
-// TODO 000
-export interface ICompUIButtonRetryProps extends /* @vue-ignore */ ICompUIButtonProps {
-  retryKey?: string
-  retrySeconds?: number
-  onRetryClick?: (startCountdown: Fn) => void
-}

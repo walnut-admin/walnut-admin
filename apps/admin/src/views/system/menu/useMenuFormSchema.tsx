@@ -7,10 +7,10 @@ import type { ComputedRef, Ref } from 'vue'
 import type { IAppSystemMenuForm } from './types'
 import type { WForm } from '@/components/UI/Form'
 import { DictTypeNameConst } from '@walnut/contract'
+// TODO 111
+import WRadio from '@walnut/ui-composite/components/Radio/index'
 import { findPath } from 'easy-fns-ts'
 import { computed } from 'vue'
-// TODO 111
-import WRadio from '@/components/UI/Radio'
 import { AppConstMenuTernal, AppConstMenuType } from '@/const/menu'
 import { AppI18n } from '@/locales/index'
 import { isProd } from '@/utils/constant/vue'

@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { WalnutModelName } from '@walnut-server/db'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -24,8 +25,6 @@ import { createApiApp } from '../../helpers/create-api-app'
  * - clearPassword 走 opaque admin 通道（`POST /auth/opaque/admin/password/clear`，
  *   权限 system:user:pass:clear）：删 password identity 行，恒 true。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface UserRow {
   id: string
@@ -116,7 +115,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
 
   it('create 带 roles → junction 落行 + currentRole 首角色；read 回 roles + roles_list', async () => {
     const created = await createUser('R1', [bizRoleId])
-    expect(created.id).toMatch(UUID_RE)
+    expect(created.id).toMatch(UUID_PATTERN)
     expect(created.roles).toEqual([bizRoleId])
     expect(created.currentRole).toBe(bizRoleId)
 

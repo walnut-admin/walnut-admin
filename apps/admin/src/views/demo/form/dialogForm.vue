@@ -17,7 +17,6 @@ const configData = ref({
   draggable: true,
   fullscreen: true,
   resizable: true,
-  showInContent: false,
   closeConfirm: false,
   title: 'Title',
   height: 40,
@@ -96,16 +95,6 @@ const [register1] = useForm<typeof configData.value>({
       },
     },
     {
-      type: 'Base:Switch',
-      formProp: {
-        path: 'showInContent',
-        label: 'Only show in content',
-      },
-      visibleProp: {
-        vShow: computed(() => configData.value.preset === 'drawer'),
-      },
-    },
-    {
       type: 'Raw:Slider',
       formProp: {
         path: 'width',
@@ -138,7 +127,6 @@ const [register2, { onOpen }] = useForm<typeof formData.value>({
     draggable: computed(() => configData.value.draggable),
     fullscreen: computed(() => configData.value.fullscreen),
     resizable: computed(() => configData.value.resizable),
-    showInContent: computed(() => configData.value.showInContent),
     defaultWidth: computed(() => `${configData.value.width}%`),
     width: computed(() => `${configData.value.width}%`),
     height: computed(() => `${configData.value.height}%`),

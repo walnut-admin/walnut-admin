@@ -3,9 +3,9 @@ import type { Ref } from 'vue'
 import type { VerifyAuthMethod } from '../types'
 import { useState } from '@walnut/client/hooks/core/useState'
 import { BACKUP_CODE_MAX_LENGTH, VERIFY_CODE_LENGTH } from '@walnut/contract'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { computed, inject } from 'vue'
 import { useForm } from '@/components/UI/Form'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 /**
  * Step 3: Verification Code Input

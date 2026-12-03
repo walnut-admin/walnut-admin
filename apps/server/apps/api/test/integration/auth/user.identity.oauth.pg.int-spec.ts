@@ -16,6 +16,7 @@ import {
   SysUserSharedService,
 } from '@walnut-server/identity'
 import { SysRoleBasicRepository } from '@walnut-server/system'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
 import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
@@ -129,7 +130,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
         roles: [roleAId, roleBId],
       })
 
-      expect(created.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+      expect(created.id).toMatch(UUID_PATTERN)
       expect([...created.roles].sort()).toEqual([roleAId, roleBId].sort())
       expect(created.currentRole).toBe(roleAId)
 
@@ -322,9 +323,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
       async () => {
         const created = await identityRepoService.createIdentity(identityPayload())
 
-        expect(created.id).toMatch(
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-        )
+        expect(created.id).toMatch(UUID_PATTERN)
         expect(created.verified).toBe(false)
         expect(created.status).toBe(true)
         expect(created.isPrimary).toBe(true)
@@ -449,7 +448,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
       'bindOAuthForUser：首绑插入；同 (user, provider) 重绑更新 providerId（同一行）',
       async () => {
         const bound = await oauthRepoService.bindOAuthForUser(userId, 'gitee', 'gp-1')
-        expect(bound.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+        expect(bound.id).toMatch(UUID_PATTERN)
         expect(bound.providerId).toBe('gp-1')
         expect(bound.status).toBe(true)
 

@@ -6,6 +6,7 @@ import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../../helpers/api-client'
@@ -35,8 +36,6 @@ import { makeMonitorState, makeSeed8 } from '../../../helpers/factories'
  * 负对照：把 service 的 filter 改回 `{ visitorId }`，第 2 条会红（攻击者会把受害者的行
  * 写成自己的设备）；把 DTO 的 `deviceId` 加回 pick 列表，第 3 条会红。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface MonitorRow {
   id: string
@@ -167,7 +166,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
   }
   it('state（带 AT）→ 20000，在线状态 upsert 落库（行键 = cookie deviceId，指纹仅作校验）', async () => {
     monitorIdA = await createOnlineMonitorA()
-    expect(monitorIdA).toMatch(UUID_RE)
+    expect(monitorIdA).toMatch(UUID_PATTERN)
 
     const rows: Array<Record<string, unknown>> = await api.pgDataSource.query(
       'SELECT user_id, device_id, visitor_id, auth, is_left, current_router FROM app_monitor_user WHERE device_id = $1',

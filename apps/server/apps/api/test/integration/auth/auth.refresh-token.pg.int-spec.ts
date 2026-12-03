@@ -315,6 +315,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
         'SELECT id, user_id, device_id, revoked FROM auth_refresh_token WHERE jti = $1',
         [jti],
       )
+    // 断言 DB uuidv7 版本位，非 C2 判据，刻意不复用 UUID_PATTERN
     expect(rows[0]?.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
     expect(rows[0]?.user_id).toBe(userId)
     expect(rows[0]?.device_id).toBe(deviceId)

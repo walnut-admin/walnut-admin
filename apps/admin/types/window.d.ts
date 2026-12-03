@@ -2,10 +2,7 @@
 // 而本工程的 `compilerOptions.types` 是空数组 ⇒ 它不会被自动加载 ⇒ 原来那行
 // `import type * as Gtag from 'gtag.js'` 从来就没生效过（`Gtag.DataLayer` 一直静默是 any）。
 /// <reference types="gtag.js" />
-import type { DialogApiInjection } from 'naive-ui/lib/dialog/src/DialogProvider'
-import type { LoadingBarApiInjection } from 'naive-ui/lib/loading-bar/src/LoadingBarProvider'
-import type { MessageApiInjection } from 'naive-ui/lib/message/src/MessageProvider'
-import type { NotificationApiInjection } from 'naive-ui/lib/notification/src/NotificationProvider'
+import type { DialogApi, LoadingBarApi, MessageApi, NotificationApi } from 'naive-ui'
 import type { App } from 'vue'
 import type {
   CLSMetricWithAttribution,
@@ -38,11 +35,11 @@ declare global {
     // apps/admin/public/vendor/cap/README.md）。
     CAP_CUSTOM_WASM_URL: string
 
-    // naive relative
-    $loadingBar: LoadingBarApiInjection
-    $message: MessageApiInjection
-    $notification: NotificationApiInjection
-    $dialog: DialogApiInjection
+    // naive relative（根入口的 Api 别名，见 naive-ui 的 `DialogApiInjection as DialogApi` 等导出）
+    $loadingBar: LoadingBarApi
+    $message: MessageApi
+    $notification: NotificationApi
+    $dialog: DialogApi
 
     // 这里**不再**声明 `echarts`（2026-09-29）：它原先按 `echarts/core`（ESM）声明，而 echarts
     // 自己用 **UMD 全局**声明了同一个 `Window.echarts` ⇒ 接口合并成一个**交集**，两边各有一套私有
@@ -56,10 +53,5 @@ declare global {
     // 哪天真要用，按 GA4 的实际形状自己声明，别再从 `Gtag` 命名空间里找一个不存在的成员。
     gtag: Gtag.Gtag
     webVitals: WebVitalsAPI
-
-    // baidu map
-    BMapGL: any
-    __onBMapLoaded?: () => void
-    BMAP_ANCHOR_TOP_LEFT: number
   }
 }

@@ -1,0 +1,44 @@
+/* walnut-hoc-spin — 默认壳 / 错误面之外唯一的外部视觉依赖：自绘 SVG 圆环的旋转动画
+   （optimisticAsyncComponent.ts 直接导入本文件，不隐式依赖宿主或其它模块携带 css） */
+@keyframes walnut-hoc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 壳永不拦截指针：延迟模式持有期它盖在已挂载内容上，淡出期也应让点击穿透。
+   壳的语义是占位；需要交互的「壳」不该经由本 HOC 提供。 */
+.walnut-hoc-shell {
+  pointer-events: none;
+}
+
+/* walnut-hoc-fade — 即时模式内容淡入 / 延迟模式壳淡出共用的 <Transition name>。
+   时长由 factory 注入的 --walnut-hoc-fade-ms 控制（缺省 200ms）；只过渡 opacity。
+   淡出期间内容已就绪且可交互：指针不应被正在消失的壳挡住。 */
+.walnut-hoc-fade-enter-active {
+  transition: opacity var(--walnut-hoc-fade-ms, 200ms) ease;
+}
+
+.walnut-hoc-fade-enter-from {
+  opacity: 0;
+}
+
+.walnut-hoc-fade-leave-active {
+  transition: opacity var(--walnut-hoc-fade-ms, 200ms) ease;
+  pointer-events: none;
+}
+
+.walnut-hoc-fade-leave-to {
+  opacity: 0;
+}
+
+/* 延迟模式的 stage：定位祖先 + grid 叠放（内容与壳同占 1/1，壳再 absolute 盖上去）。
+   即时模式不渲染 stage —— 零新增 DOM、零定位依赖。 */
+.walnut-hoc-stage {
+  position: relative;
+  display: grid;
+}
+
+.walnut-hoc-stage > * {
+  grid-area: 1 / 1;
+}

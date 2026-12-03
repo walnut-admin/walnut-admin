@@ -1,6 +1,6 @@
 # package 下沉探索：跨端共享面的下一批候选
 
-> **状态：【提案·待拍板】｜ 日期：2026-11-02**
+> **状态：【已被 package-extraction 系列取代（2026-12-01），见 [package-extraction-plan.md](./package-extraction-plan.md)】｜ 日期：2026-11-02**
 >
 > 输入：解耦 22 提交（34 个后端内部 lib 八层分层）、契约上收（contract 新增
 > setting / mfa / user-lock / preference / sse / socket 六模块，123 条路由常量 +
@@ -11,6 +11,29 @@
 > 「落地批次建议」逐批执行。约束底线沿用：ADR 0007（后端内部 lib 不提升为 workspace
 > 包）、ADR 0016（校验栈不迁 zod）、路线图 §3（HTTP 出入参 100% 由 OpenAPI 生成，
 > contract 只放两端运行时共享物）。
+
+## 现实归属（2026-12-01 订正）
+
+> 本提案已被 package-extraction 系列取代：实施口径见
+> [package-extraction-plan.md](./package-extraction-plan.md)，现状盘点与判断依据见
+> [package-extraction-research.md](../industry-research/package-extraction-research.md)。下文 §0–§7 保留提案当时的
+> 判断与读数，不再作为执行依据；各候选的最终去向以下表为准。
+
+| 编号 | 当时的提案 | 现实归属（2026-12-01） |
+| ---- | ---------- | ---------------------- |
+| C1 | 修 `@walnut/ui` 抽包断裂 | **已反转**：2026-11 整体删除 `@walnut/ui`（透传组件回到 admin），断裂前提消失；UI 包转为中期分批重建，见新计划 |
+| C2 | 退役 `createWalnutStore` 与 client 死导出 | **未做**，纳入新计划短期（退役 `createWalnutStore` + `pinia` 声明、清 `useDraggableElement` / `useExpireTimer` 等死面） |
+| C3 | 权限串对账门禁（先门禁不迁字符串） | **已落地**：`pnpm walnut contract:permissions` 做 controller ↔ `@walnut/contract` 权限码双向锚定；seed 侧由 `lint:seed` 门禁做单侧包含 |
+| C4 | OpenAPI 请求体收口、退役手写 `request.d.ts` | **大部分完成**：`models.d.ts` 已退役、生成类型覆盖主链路；`apps/admin/src/api/request.d.ts` 仍有残余手写类型未退役 |
+| C5 | `@walnut/ui` 首批零依赖组件迁移 | **已反转**：随 UI 包删除，组件全部留在 `apps/admin`；迁移清单并入新计划的 UI 重建批次 |
+| C6 | 权限目录常量整体上收（原文 P2 暂不做） | **已做**（与本提案结论相反）：权限码已进 `@walnut/contract` 的 `permissions.ts`，并由上述 parity 门禁守住 |
+| C7 | `mask` 系列双端化 | **未做**，维持 server-only（`apps/server/libs/utils/src/mask.ts` 是唯一实现） |
+| C8 | cookie / token-key 注释与消费登记体检 | **未做**：两处注释仍写着 frontend consumers / used by both |
+| C9 | `@walnut/i18n` | 维持不建 |
+| C10 | `@walnut/security` | 维持不建 |
+| C11 | 共享运行时校验（zod / Standard Schema） | 维持不做（ADR 0016 触发条件未变） |
+| C12 | 字典 / 格式化 / 环境判定 / 存储 key | 维持不做 |
+| C13 | UI 巨型组件抽包 | 维持不做：Form / Table / CRUD / Tree 永不整体迁包，headless 拆分是长期触发项 |
 
 ## 0. 结论先行
 

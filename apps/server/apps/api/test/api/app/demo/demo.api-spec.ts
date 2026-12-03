@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { WalnutModelName } from '@walnut-server/db'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -19,8 +20,6 @@ import { createApiApp } from '../../helpers/create-api-app'
  * 登录形态：describe 级 beforeAll 完成握手 + opaque 注册/登录（root 短路权限，
  * MFA 设备 verified 缓存走真实缓存通道）；数据 afterEach 清，库/缓存 afterAll 收口。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** AppDemoDTOCreateResponse 的被验字段面 */
 interface DemoRow {
@@ -117,7 +116,7 @@ describe('A 段试点：app/demo 标准 CRUD（真实 HTTP 全链）', () => {
     expectOk(res, 'demo create')
 
     const row = bodyOf<DemoRow>(res).data
-    expect(row.id).toMatch(UUID_RE)
+    expect(row.id).toMatch(UUID_PATTERN)
     createdIds.push(row.id)
   })
 

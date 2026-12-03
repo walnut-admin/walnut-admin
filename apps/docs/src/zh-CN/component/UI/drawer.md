@@ -2,6 +2,12 @@
 
 基于 naive-ui 的[drawer](https://www.naiveui.com/zh-CN/os-theme/components/drawer)二次封装。
 
+:::warning 历史页面
+Drawer 已迁入 `@walnut/ui-composite`，现行入口是
+`@walnut/ui-composite/components/Drawer/index`（消费方式见包 README）。本页只保留旧版 API
+记录；`showInContent` prop 已删除，迁移后不再生效。
+:::
+
 :::info
 无需引入，可直接使用
 :::
@@ -163,15 +169,14 @@ const [register] = useForm<typeof configFormData.value>({
 
 ## Props
 
-| 名称            | 类型     | 默认值 | 说明                              |
-| --------------- | -------- | ------ | --------------------------------- |
-| closable        | boolean  | -      | 是否显示关闭按钮                  |
-| title           | string   | -      | 抽屉标题                          |
-| loading         | boolean  | false  | 是否显示加载状态                  |
-| help-message    | string   | -      | 标题帮助提示信息                  |
-| default-button  | boolean  | true   | 是否显示默认确认/取消按钮         |
-| show-in-content | boolean  | false  | 是否在内容区域显示                |
-| before-close    | function | -      | 关闭前回调（返回false可阻止关闭） |
+| 名称           | 类型     | 默认值 | 说明                              |
+| -------------- | -------- | ------ | --------------------------------- |
+| closable       | boolean  | -      | 是否显示关闭按钮                  |
+| title          | string   | -      | 抽屉标题                          |
+| loading        | boolean  | false  | 是否显示加载状态                  |
+| help-message   | string   | -      | 标题帮助提示信息                  |
+| default-button | boolean  | true   | 是否显示默认确认/取消按钮         |
+| before-close   | function | -      | 关闭前回调（返回false可阻止关闭） |
 
 ## Type
 
@@ -184,7 +189,6 @@ interface ICompUIDrawerProps extends /* @vue-ignore */ DrawerProps {
   loading?: boolean
   helpMessage?: string
   defaultButton?: boolean
-  showInContent?: boolean
   beforeClose?: () => Promise<boolean>
 }
 ```

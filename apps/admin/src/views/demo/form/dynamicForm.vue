@@ -1,6 +1,6 @@
 <script lang="ts" setup>
+import type { ValueOfAppConstTransitionName } from '@walnut/ui-motion/const/transition'
 import type { WForm } from '@/components/UI/Form'
-import type { ValueOfAppConstTransitionName } from '@/const/transition'
 import { computed, ref } from 'vue'
 import { useForm } from '@/components/UI/Form'
 

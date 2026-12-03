@@ -39,18 +39,24 @@ export interface WorkspacePackage {
 }
 
 /**
- * 包目录的形态：`apps/<x>`、`tooling/<x>` 或 `packages/<组>/<x>`（根的 `package.json` 不算包）。
+ * 包目录的形态：`apps/<x>`、`tooling/<x>` 或 `packages/<组>/…/<x>`（根的 `package.json` 不算包）。
  *
  * 与 `pnpm-workspace.yaml` 的 `packages` 字段**逐条对应**（`apps/*`、`tooling/*`、
- * `packages/<组>/*`）；改目录组时两处必须一起改。`workspace.test.ts` 把这条对应关系钉住：
- * 它读 workspace glob、把每个 `*` 换成占位段，要求全部被本谓词认下。
+ * `packages/<组>/*`，以及目录组容器的 `packages/<组>/<容器>/*`）；改目录组时两处必须一起改。
+ * `workspace.test.ts` 把这条对应关系钉住：它读 workspace glob、把每个 `*` 换成占位段，
+ * 要求全部被本谓词认下。
+ *
+ * `packages/` 下允许**多层**：2026-12-02 P0 起 `packages/platform-web/ui/` 是目录组容器
+ * （无 manifest），真正的包在 `ui/base/`。把层数写死成两段会让 `@walnut/ui` 从
+ * `workspacePackages()` 里**静默消失** —— 发版审计、exports 门禁、pre-hooks 门禁同时少一截
+ * 扫描面（见 workspace.test.ts 头注释那条判据）。
  *
  * 为什么不直接读 `pnpm-workspace.yaml` 用 glob 匹配：本模块与 release 包的归属逻辑都只要
  * 「这个目录是不是包」，而 glob 库在这里是多余依赖；谓词保持纯函数，测试也简单。
  */
-const PACKAGE_DIR = /^(?:apps\/[^/]+|tooling\/[^/]+|packages\/[^/]+\/[^/]+)$/
+const PACKAGE_DIR = /^(?:apps\/[^/]+|tooling\/[^/]+|packages\/(?:[^/]+\/)+[^/]+)$/
 
-/** 该仓库相对目录是否是 workspace 包目录（`apps/<x>` / `tooling/<x>` / `packages/<组>/<x>`） */
+/** 该仓库相对目录是否是 workspace 包目录（`apps/<x>` / `tooling/<x>` / `packages/…/<x>`） */
 export function isWorkspacePackageDir(dir: string): boolean {
   return PACKAGE_DIR.test(dir)
 }

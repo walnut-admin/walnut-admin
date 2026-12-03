@@ -1,6 +1,6 @@
 # `@walnut/client`
 
-> 浏览器 API + Vue composables + Pinia store 工厂 —— 前端唯一允许直接碰 DOM / Web Crypto / IndexedDB 的共享包。
+> 浏览器 API + Vue composables —— 前端唯一允许直接碰 DOM / Web Crypto / IndexedDB 的共享包。
 
 |               |                                                                                                                                 |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -14,12 +14,12 @@
 
 - `browser/` —— 只用浏览器 API、**不依赖 Vue**：`crypto/`（RSA-OAEP / AES-GCM / HMAC-SHA256 / HKDF 的 Web Crypto 包装 + `const.ts` 算法常量 + `transformer.ts` 字节/Base64/Hex/UTF-8 变换）、`file/`（base64 ↔ Blob、四个下载函数）、`cookie.ts`、`window/base64.ts`、`shared.ts`（设备与浏览器能力探测，并 re-export `@walnut/utils/object-paths`）
 - `hooks/` —— Vue composable：`core/`（`useState` / `useProps` / `useContext` / `useLocalRefresh`）、`vueuse/`（vueuse 薄封装）、`web/`、`component/`
-- `persistent/` —— 存储子系统：`storage/`（sync / async 两个与 `ref` 同形的 composable）、`idb/`（存在 IndexedDB 里的 AES-GCM 主密钥）、`enhance/`（AES-GCM / Base64 增强层；`async.ts` / `sync.ts` 是给任意 `Storage` 套透明加解密的装饰器，2026-11 从 `@walnut/utils` 搬来）
-- `store/` —— `createWalnutStore()`，把「setup 内 / setup 外都要能取到 store」的样板收成一处
-- `timer/`、`types/` —— 长延时定时器（绕开 `setTimeout` 上限）、Vue 专属类型声明（`.d.ts`）
-- `queue.ts`、`regex.ts` —— 顶层单文件：`SingletonPromise<T>`（并发去重）与 `isEmailAddress` / `isPhoneNumber`（全锚定）。**这两个与环境无关，但只有前端消费**，2026-11 批次 4（决策 D7）从 `@walnut/utils` 下沉到这里 —— 不要因为它们「看起来像纯函数」又把它们上提到 platform-any。
+- `persistent/` —— 存储子系统：`storage/`（sync / async 两个与 `ref` 同形的 composable；过期定时器逻辑内联在其中）、`idb/`（存在 IndexedDB 里的 AES-GCM 主密钥）、`enhance/`（AES-GCM / Base64 增强层；`async.ts` / `sync.ts` 是给任意 `Storage` 套透明加解密的装饰器，2026-11 从 `@walnut/utils` 搬来）
+- `types/` —— Vue 专属类型声明（`.d.ts`）
+- `api/` —— 宿主无关的 CRUD 客户端：`base.ts` 的 `BaseAPI` / `BaseAPIType`（泛型 CRUD 请求面，HTTP 客户端经 `client: () => BaseAPIHttpClient` **函数注入**，不 import 宿主实例）与 `path.ts` 的路由模板填参 / 拼接 helper（`fillRoute` / `appendRoute`）。2026-12 B1 从 admin 的 `api/base.ts` / `api/path.ts` 下沉，admin 保留 re-export + `getAppAxios` 绑定层
+- `queue.ts`、`regex.ts` —— 顶层单文件：`SingletonPromise<T>`（并发去重）与 `isEmailAddress` / `isPhoneNumber`（全锚定）。这两个不依赖浏览器 API，留在这里的理由是**消费者位置与当前批次范围**：2026-11 批次 4（决策 D7）从 `@walnut/utils` 下沉到这里，当时只有前端消费；将来出现跨端消费者时，按 ADR 0035 的纯度判据（零平台专有 API + ≥1 消费者）迁回 platform-any，而不是「纯函数不能上提」。
 
-**边界**：只有**两端对同一批字节 / 同一棵树负责**的算法才进 `@walnut/utils`（2026-11 起只剩 `sign-raw` 与 `object-paths`，见决策 D7）—— 「纯函数」本身不再是上提的理由；跨端共享的类型与常量进 `@walnut/types` / `@walnut/contract`；HTTP 机制进 `@walnut/http`；UI 组件留在 `apps/admin`（2026-11 起不再有 `@walnut/ui` 包）。本包不能被 `@walnut/server` 引用 —— turbo 边界（`backend` → deny `platform-web`）与 ESLint（`@walnut/eslint-config/nest` 的 `no-restricted-imports`）各拦一道。
+**边界**：`@walnut/utils`（platform-any）的准入是 ADR 0035 的**纯度判据** —— 零平台专有 API + ≥1 真实消费者，消费者只在前端不影响准入；密码学 / 安全类另加「两端逐字节同源」（`sign-raw` / `object-paths`）。所以本包只放依赖 Vue / 浏览器 API 的工具，纯函数不要仅因「只有前端消费」就留在这里。跨端共享的类型与常量进 `@walnut/types` / `@walnut/contract`；HTTP 机制进 `@walnut/http`；UI 组件进 `@walnut/ui`（2026-12 批次 1 起）。本包不能被 `@walnut/server` 引用 —— turbo 边界（`backend` → deny `platform-web`）与 ESLint（`@walnut/eslint-config/nest` 的 `no-restricted-imports`）各拦一道。
 
 ## 导出面
 
@@ -39,9 +39,10 @@
 | `browser/crypto/**`                        | `aesGcmEncrypt` / `aesGcmDecrypt`、`generateAes256Key`、`generateRsaOaepKeyPair`、`deriveApiSignKey`、`hmacSha256`、`importRsaPublicKey`、`importAesKeyFromRaw` / `exportAesKeyToRaw`                                                              |
 | `browser/file/**`                          | `base64ToBlob` / `blobToBase64` / `imgUrlToBase64`、`downloadByBlob` / `downloadByBase64` / `downloadByUrl` / `downloadByOnlineUrl`                                                                                                                |
 | `browser/shared` + `browser/window/base64` | `detectDeviceType`、`getBoolean`、`getFunctionBoolean`、`getCPUCoreCount`、`getMemoryGB`、`getGPUArchitecture`、`getIsInIncognitoMode`、`isInSetup`、`getDefaultSlotText`、`watob` / `wbtoa`                                                       |
+| `browser/window/open`                      | `openOAuthWindow`（固定 600×900 的 OAuth 弹窗；不加 `noopener`，调用方依赖返回窗口 `close()`）                                                                                                                                                     |
 | `hooks/**`                                 | `useState`、`useProps`（+ 类型 `IHooksUseProps`）、`useContext`、`localRefreshFlag` / `toggleLocalRefreshFlag`、vueuse 薄封装（`useSharedBattery` / `useSharedNetwork` / `useWindowResize` …）、`useBlob`、`useLinkTag`、`useGlobalAsyncComponent` |
+| `hooks/web/useDarkMode`                    | `createDarkMode` / `useDarkMode`（共享单例：可写 `isDark` + `toggleDark`，含 View Transition 扩散动画与 vueuse `useDark` 持久化）                                                                                                                  |
 | `persistent/**`                            | `enhancedAesGcmLocalStorage`、`enhancedBase64LocalStorage`、`getStorageIdbKey`、`removeStorageItemsContaining`                                                                                                                                     |
-| `store/createWalnutStore`                  | `createWalnutStore`                                                                                                                                                                                                                                |
 
 ## 怎么用
 
@@ -54,41 +55,27 @@ scrollTop.value.dashboard = 320
 ```
 
 ```ts
-// 2. 桶入口：Web Crypto 的 AES-256-GCM（默认产出 iv|ciphertext|tag 的 Base64）
-import { aesGcmDecrypt, aesGcmEncrypt, generateAes256Key } from '@walnut/client'
+// 2. Web Crypto 子路径：AES-256-GCM（默认产出 iv|ciphertext|tag 的 Base64）
+import { generateAes256Key } from '@walnut/client/browser/crypto/shared'
+import { aesGcmDecrypt, aesGcmEncrypt } from '@walnut/client/browser/crypto/symmetric/aes-gcm'
 
 const key = await generateAes256Key()
 const cipher = await aesGcmEncrypt(key, 'hello')
 const plain = await aesGcmDecrypt(key, cipher) // 解不开时返回 null，不抛
 ```
 
-```ts
-// 3. store 工厂：setup 内用当前实例，setup 外回落到传入的 pinia
-import { createWalnutStore } from '@walnut/client'
-import { createPinia } from 'pinia'
-import { ref } from 'vue'
-
-const pinia = createPinia()
-
-export const useCounterStore = createWalnutStore('counter', pinia, () => {
-  const count = ref(0)
-  return { count }
-})
-```
-
 ## 依赖与边界
 
-- **运行期依赖**：`@vueuse/core`、`@walnut/contract`（`browser/crypto/const.ts` 从 `AES_GCM_WIRE` 派生算法常量）、`@walnut/types`、`@walnut/utils`（只剩 `object-paths` 一个入口）、`detectincognitojs`、`easy-fns-ts`、`idb`、`js-base64`（`browser/crypto/transformer.ts`）、`lodash-es`、`superjson`（版本一律经 `catalog:`）。
-- **peerDependencies**：`vue` + `pinia` —— 单例由宿主 app 提供；2026-08-08 从 `dependencies` 移入 peer。
+- **运行期依赖**：`@vueuse/core`、`@walnut/api-types`（`api/path.ts` 的 `ApiPath` / `ApiPathPrefix` 约束）、`@walnut/contract`（`browser/crypto/const.ts` 从 `AES_GCM_WIRE` 派生算法常量，`api/base.ts` 用分页契约）、`@walnut/types`、`@walnut/utils`（只剩 `object-paths` 一个入口）、`detectincognitojs`、`easy-fns-ts`、`idb`、`js-base64`（`browser/crypto/transformer.ts`）、`lodash-es`、`superjson`（版本一律经 `catalog:`）。
+- **peerDependencies**：`vue` —— 单例由宿主 app 提供；2026-08-08 从 `dependencies` 移入 peer。
 - **谁依赖它**：`@walnut/admin`（`workspace:*`）。它自己既不依赖 `@walnut/http`，也不依赖 admin 的组件树。
 - **turbo 标签**：`shared` + `platform-web` —— `shared` 不得依赖任何 app 包，`platform-any` / `platform-node` 不得依赖 `platform-web`。
 
 ## 已知限制与延后工作
 
-- **store 工厂零消费者（A10）**：`createWalnutStore()` 目前只在包内出现（`src/store/createWalnutStore.ts`；它原来还从桶入口导出一份，桶已于 D8 删除），admin 侧的 store 文件 0 处使用 —— 待办 A10；`apps/admin/AGENTS.md` 也写着「新 store 请优先用它，别再复制模式」。
 - **用例面很窄**：`vitest.config.ts`（jsdom + `@vitejs/plugin-vue`）与 `test: vitest run --passWithNoTests` 都在，但包内只有 `src/browser/__tests__/shared.test.ts` 一个用例文件（覆盖 `browser/shared.ts` 的纯函数面，D7 下沉后与 `@walnut/utils` 的同源断言仍在这里对拍）；ADR 0015 给本包定的覆盖率目标是 80%，离得更远的是用例数量而不是配置。
 - **`browser/shared.ts` 混了两类东西**：`detectDeviceType` / `getCPUCoreCount` 需要浏览器，而 `getBoolean` / `getFunctionBoolean` / `objectToPaths` / `pathsToObject` 是纯函数 —— ADR 0017 §4「已知问题」记的就是这条（Phase 2 可考虑分离）。
-- **ADR 0017 §4 的「从 apps/admin 迁入」清单没走完**：`utils/persistent/migrate.ts`（`setupStorageMigrations()`）、`utils/window/open.ts`（仍直接 import `@/router/routes/mainout`）、`hooks/component/useCountdown.ts`、`hooks/component/useDriver.ts` 至今留在 admin —— 对照 ADR 0017 §4 的迁入表与实际文件位置；同表中 `Cookie` 一条已完成（admin 只剩一行重导出）。
+- **ADR 0017 §4 的「从 apps/admin 迁入」清单没走完**：`utils/persistent/migrate.ts`（`setupStorageMigrations()`）、`utils/window/open.ts` 里的 `openExternalLink`（仍直接 import `@/router/routes/mainout`，路由图是 app 专属）、`hooks/component/useCountdown.ts`、`hooks/component/useDriver.ts` 至今留在 admin —— 对照 ADR 0017 §4 的迁入表与实际文件位置；同表中 `Cookie` 一条已完成：shim 已删，admin 消费方直连 `@walnut/client/browser/cookie`。2026-12 M3 已迁入 `openOAuthWindow`（`browser/window/open`）与暗色模式控制器（`hooks/web/useDarkMode`），admin 只留 `useAppDark` wrapper 与 `openExternalLink`。
 - **持久化载荷里的 `_v` 没有消费方**：`storage/{sync,async}.ts` 写入时都记 `_v: version`（包版本），但读回只解析 `v` 与 `e`（过期时间），全仓对 `_v` 只有这两处写入 + 类型声明 —— 也就是说跨版本迁移仍由 admin 的 `utils/persistent/migrate.ts` 承担，而它正是上面那条未迁入的清单成员。
 - **`./types/*` 只能 `import type`**：该子路径映射到 `src/types/*.d.ts`，运行时 import 会落到没有 JS 产物的文件；要取值就走 `./*`。
 
@@ -99,5 +86,5 @@ export const useCounterStore = createWalnutStore('counter', pinia, () => {
 - [ADR 0013：桶导出策略](../../../apps/docs/src/zh-CN/content/adr/0013-barrel-exports-policy.md)
 - [ADR 0015：测试策略](../../../apps/docs/src/zh-CN/content/adr/0015-testing-strategy.md)
 - [ADR 0017：Package 重组（§4 是本包）](../../../apps/docs/src/zh-CN/content/adr/0017-package-reorganization.md)
-- [Monorepo 架构总览](../../../apps/docs/src/zh-CN/content/monorepo/index.md) ｜ [架构待办（A10）](../../../apps/docs/src/zh-CN/content/monorepo/architecture-todo.md)
+- [Monorepo 架构总览](../../../apps/docs/src/zh-CN/content/monorepo/index.md) ｜ [架构待办](../../../apps/docs/src/zh-CN/content/monorepo/architecture-todo.md)
 - [apps/admin 指引](../../../apps/admin/AGENTS.md)（store 与组件约定）

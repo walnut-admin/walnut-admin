@@ -231,7 +231,7 @@
   - ✅ **安全响应头**（B4）：不是"学它"，而是这块**两边都不合格** —— 本仓动手时实测出自家的 `api.conf` 一个头都没有。
 - **顺手把缓存策略也实测了一遍**（因为上面那条要判"适不适用"，必须先知道我们到底缓存了什么）：
   - `location /static/` 的 `expires 1y; immutable` **是对的** —— 实测该目录下 **484 个非压缩文件全部带 hash**（换内容必然换文件名，所以"换不掉"这个经典事故不成立）；`index.html` 没有任何缓存头（SPA 最怕的那条坑不存在）。
-  - `assets/` 与 `vendor/` 是**稳定文件名**（`assets/ai_finish.mp3`、`assets/css/driver-dark.css`、`vendor/codeMirror/langs/zh-CN.js`）且**没有任何缓存头** ⇒ 每次重新验证。**结论：保持不动** —— 给稳定名加长缓存才是危险方向（改了用户拿不到），真要收益应当先让那些文件 hash 化，那属于构建配置，不在这一档里。理由已就地写进 `deploy/nginx/frontend-server.conf` 的注释。
+  - `assets/` 与 `vendor/` 是**稳定文件名**（`assets/ai_finish.mp3`、`assets/css/driver-dark.css`、`vendor/cap/cap_wasm.js`）且**没有任何缓存头** ⇒ 每次重新验证。**结论：保持不动** —— 给稳定名加长缓存才是危险方向（改了用户拿不到），真要收益应当先让那些文件 hash 化，那属于构建配置，不在这一档里。理由已就地写进 `deploy/nginx/frontend-server.conf` 的注释。
 - 类型 / schema：Z 用 `ts-json-schema-generator` 生成**交付契约**；本仓的 `genJSONSchemas.ts` 生成的是编辑器提示用的 schema（无消费者、无门禁）。**不建议现在扩成契约** —— 本仓没有「客户配置文件」这类交付物。
 
 ---

@@ -1,7 +1,7 @@
 import type { Component } from 'vue'
 import type { WForm } from '../../types'
+import { createOptimisticAsyncComponent } from '@walnut/hoc/optimisticAsyncComponent'
 import { NDynamicInput, NInputOtp, NSlider } from 'naive-ui'
-import { createAsyncComponent } from '@/utils/factory/asyncComponent'
 
 /**
  * 表单 schema 的组件注册表 —— **显式、逐条、模块说明符是字面量**。
@@ -56,40 +56,40 @@ type SchemaComponentKey = StripPrefix<keyof WForm.Schema.ComponentPropPool<unkno
 /** 一张注册表：key 必须落在 `SchemaComponentKey` 里，值必须能解析出 `Component` */
 type FormItemTable = Partial<Record<SchemaComponentKey, ModuleLoader>>
 
-/** 内建表单项（`Base:<key>`）—— 位于 `apps/admin/src/components/UI/` */
+/** 内建表单项（`Base:<key>`）—— 已迁包的条目直接用包说明符，其余仍在 admin 的 `src/components/UI/` */
 const BUILT_IN_UI = {
-  Button: () => import('@/components/UI/Button'),
-  ButtonConfirm: () => import('@/components/UI/ButtonConfirm'),
-  ButtonGroup: () => import('@/components/UI/ButtonGroup'),
-  ButtonRetry: () => import('@/components/UI/ButtonRetry'),
-  Checkbox: () => import('@/components/UI/Checkbox'),
-  ColorPicker: () => import('@/components/UI/ColorPicker'),
-  DatePicker: () => import('@/components/UI/DatePicker'),
-  DynamicTags: () => import('@/components/UI/DynamicTags'),
-  Input: () => import('@/components/UI/Input'),
-  InputNumber: () => import('@/components/UI/InputNumber'),
-  Radio: () => import('@/components/UI/Radio'),
-  Select: () => import('@/components/UI/Select'),
-  Switch: () => import('@/components/UI/Switch'),
-  TimePicker: () => import('@/components/UI/TimePicker'),
+  Button: () => import('@walnut/ui/components/Button/index'),
+  ButtonConfirm: () => import('@walnut/ui-composite/components/ButtonConfirm/index'),
+  ButtonGroup: () => import('@walnut/ui-composite/components/ButtonGroup/index'),
+  ButtonRetry: () => import('@walnut/ui-composite/components/ButtonRetry/index'),
+  Checkbox: () => import('@walnut/ui-composite/components/Checkbox/index'),
+  ColorPicker: () => import('@walnut/ui/components/ColorPicker/index'),
+  DatePicker: () => import('@walnut/ui/components/DatePicker/index'),
+  DynamicTags: () => import('@walnut/ui/components/DynamicTags/index'),
+  Input: () => import('@walnut/ui/components/Input/index'),
+  InputNumber: () => import('@walnut/ui/components/InputNumber/index'),
+  Radio: () => import('@walnut/ui-composite/components/Radio/index'),
+  Select: () => import('@walnut/ui-composite/components/Select/index'),
+  Switch: () => import('@walnut/ui/components/Switch/index'),
+  TimePicker: () => import('@walnut/ui/components/TimePicker/index'),
   Tree: () => import('@/components/UI/Tree'),
-  TreeSelect: () => import('@/components/UI/TreeSelect'),
+  TreeSelect: () => import('@walnut/ui-composite/components/TreeSelect/index'),
 } satisfies FormItemTable
 
-/** 扩展表单项（`Base:<key>`）—— 位于 `apps/admin/src/components/Extra/` */
+/** 扩展表单项（`Base:<key>`）—— 已迁包的条目直接用包说明符，其余位于 `apps/admin/src/components/Extra/` */
 const BUILT_IN_EXTRA = {
-  EmailInput: () => import('@/components/Extra/EmailInput'),
+  EmailInput: () => import('@walnut/ui-composite/components/EmailInput/index'),
   IconPicker: () => import('@/components/Extra/IconPicker'),
   LocaleSelect: () => import('@/components/Extra/LocaleSelect'),
-  Password: () => import('@/components/Extra/Password'),
-  PhoneNumberInput: () => import('@/components/Extra/PhoneNumberInput'),
-  VerifyCode: () => import('@/components/Extra/VerifyCode'),
-  TransitionSelect: () => import('@/components/Extra/TransitionSelect'),
+  Password: () => import('@walnut/ui-plugin/components/Password/index'),
+  PhoneNumberInput: () => import('@walnut/ui-plugin/components/PhoneNumberInput/index'),
+  VerifyCode: () => import('@walnut/ui-composite/components/VerifyCode/index'),
+  TransitionSelect: () => import('@walnut/ui-composite/components/TransitionSelect/index'),
 } satisfies FormItemTable
 
-/** 业务表单项（`Business:<key>`）—— 位于 `apps/admin/src/components/Business/` */
+/** 业务表单项（`Business:<key>`）—— 已迁包的条目直接用包说明符，其余位于 `apps/admin/src/components/Business/` */
 const BUILT_IN_BUSINESS = {
-  AreaCascader: () => import('@/components/Business/AreaCascader'),
+  AreaCascader: () => import('@walnut/ui-composite/components/AreaCascader/index'),
   Dict: () => import('@/components/Business/Dict'),
 } satisfies FormItemTable
 
@@ -107,8 +107,8 @@ const BUILT_IN_EXTEND = {
  */
 const NAMED_EXTRAS = {
   RoleSelect: () => import('@/components/Advanced/RoleSelect'),
-  Tinymce: () => import('@/components/Vendor/Tinymce'),
-  JSONEditor: () => import('@/components/Vendor/JSONEditor'),
+  Tinymce: () => import('@walnut/ui-plugin/components/Tinymce/index'),
+  JSONEditor: () => import('@walnut/ui-plugin/components/JSONEditor/index'),
 } satisfies FormItemTable
 
 /** Form component map */
@@ -117,7 +117,7 @@ const componentMap = new Map<string, Component>()
 /**
  * 把注册表灌进 `componentMap`。
  *
- * `createAsyncComponent` 要的是「能解析出 Component 的 loader」，而 `import()` 解出的是模块对象，
+ * `createOptimisticAsyncComponent` 要的是「能解析出 Component 的 loader」，而 `import()` 解出的是模块对象，
  * 所以这里统一取一次 `default`（包装与分组无关，因此只写一遍）。
  */
 function register(table: FormItemTable) {
@@ -125,7 +125,7 @@ function register(table: FormItemTable) {
     if (!load) continue
     componentMap.set(
       key,
-      createAsyncComponent(() => load().then((m) => m.default)),
+      createOptimisticAsyncComponent(() => load().then((m) => m.default)),
     )
   }
 }

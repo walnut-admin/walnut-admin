@@ -7,6 +7,7 @@ import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
@@ -35,8 +36,6 @@ import { decryptAesKeyEnvelope } from '../helpers/sign-handshake'
  * （受控空树；单测见 menu.shared.service.spec）。本文件仍造 CATALOG 根 + MENU 子级两行，
  * 因为「响应顶层是首根的 children」的树形状断言需要子节点；afterAll 清行还现场。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface PermissionMenuNode {
   name?: string
@@ -138,7 +137,7 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
     })
     expectOk(catalogRes, 'menu catalog create')
     const catalogId = bodyOf<{ id: string }>(catalogRes).data.id
-    expect(catalogId).toMatch(UUID_RE)
+    expect(catalogId).toMatch(UUID_PATTERN)
     menuIds.push(catalogId)
 
     const createRes = await api.root('POST', api.apiPath('/system/menu'), {
@@ -152,7 +151,7 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
     })
     expectOk(createRes, 'menu create for permissions')
     const menuId = bodyOf<{ id: string }>(createRes).data.id
-    expect(menuId).toMatch(UUID_RE)
+    expect(menuId).toMatch(UUID_PATTERN)
     menuIds.push(menuId)
   })
 

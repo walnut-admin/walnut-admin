@@ -1,6 +1,6 @@
 <script lang="ts" setup>
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { useAppStoreMenu } from '@/store/modules/app/app-menu'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'App404',

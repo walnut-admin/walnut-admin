@@ -8,6 +8,7 @@ import { ALSRequestService } from '@walnut-server/als'
 import { AppDemoEntity } from '@walnut-server/app-domain'
 import { WalnutAdminConstDataScopeMode } from '@walnut-server/const/app/dataScope'
 import { WalnutModelName, WalnutPGConnectionName } from '@walnut-server/db'
+import { UUID_PATTERN } from '@walnut/contract/id'
 
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { WalnutAdminExceptionDataScopeContextMissing } from '@walnut-server/exceptions/business/auth'
@@ -112,7 +113,7 @@ describe('WalnutAdminCommonPgBaseRepository (on real PG)', () => {
     const created = await repo.create(payload)
 
     // PK 未传 → DB 默认 gen_random_uuid() 生成，save 后回带
-    expect(created.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+    expect(created.id).toMatch(UUID_PATTERN)
     expect(created.demoString).toBe(payload.demoString)
     expect(created.createdAt).toBeInstanceOf(Date)
     expect(created.updatedAt).toBeInstanceOf(Date)

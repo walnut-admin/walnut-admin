@@ -1,4 +1,5 @@
 import type { ValueOf } from 'easy-fns-ts'
+import { WALNUT_UI_COUNTDOWN_STORAGE_KEY } from '@walnut/ui-composite/const/persistent'
 
 export const AppConstPersistKey = {
   ACCESS_TOKEN: 'ACCESS_TOKEN',
@@ -28,7 +29,7 @@ export const AppConstPersistKey = {
   GEO_IP_GEO_INFO: 'GEO_IP_GEO_INFO',
 
   // count down
-  COUNTDOWN: 'COUNTDOWN_MAP',
+  COUNTDOWN: WALNUT_UI_COUNTDOWN_STORAGE_KEY,
 } as const
 
 export const AppConstStorageType = {

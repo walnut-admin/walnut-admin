@@ -1,4 +1,4 @@
 {
   "extends": ["//"],
-  "tags": ["app", "backend", "platform-node"]
+  "tags": ["kind-app", "platform-node"]
 }

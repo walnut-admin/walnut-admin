@@ -14,8 +14,8 @@ import { useRouterParam } from '@/hooks/web/useRouterParam'
 import { useRouterQuery } from '@/hooks/web/useRouterQuery'
 import { useAppI18n } from '@/locales/index'
 
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { useAppRouterPush } from '@/router/index'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'DictDetail',

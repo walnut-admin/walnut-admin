@@ -6,8 +6,9 @@
  *   DB / 字典通道交付（`apps/server/db/seed/sys_dict_data.json`），这里只上收名字，
  *   让 admin 的 `dictType` 消费点不再手抄字符串（改一个字母 = 列上永远取不到标签）。
  * - **字典布尔值协议**：`sys_shared_status` 的 seed 值是字符串 `'true'` / `'false'`
- *   （不是 JS 布尔）。`components/HOC/WithValue.tsx` 的 boolean 适配与表格布尔列的
- *   筛选（`utils/table/list-filters.ts`）都依赖这套字面量，上收后两端同源。
+ *   （不是 JS 布尔）。`@walnut/hoc/valueCodec` 的 boolean 适配、Dict / DictLabel 的
+ *   选项映射、以及表格布尔列的筛选（`@walnut/utils` 的 `list-filters` 模块）都依赖这套
+ *   字面量，上收后两端同源。
  *
  * 语义枚举型 4 张字典（`sys_auth_type` / `sys_action_type` / `sys_operate_type` /
  * `app_cache_type`）的**值集**不在本模块，而在对应领域模块（`audit.ts` / `cache.ts`）——
@@ -59,9 +60,10 @@ export type DictTypeNameConstType = ValueOf<typeof DictTypeNameConst>
 /**
  * 字典布尔值协议（`sys_shared_status` 的 seed 值）。
  *
- * 字典值是**字符串**而非 JS 布尔：admin 的 `WithValue` 在 `valueType: 'boolean'` 时
- * 与 `'true'` / `'false'` 互转；表格布尔列筛选也按下发值裁决 eq（`libs/repository`
- * 的 `pg-column-op.ts`）。改这套字面量等于改 wire 协议，别改。
+ * 字典值是**字符串**而非 JS 布尔：`@walnut/hoc/valueCodec` 在 `valueType: 'boolean'`
+ * 时与 `'true'` / `'false'` 互转（Dict / DictLabel 的匹配同样走这套转换）；表格布尔列
+ * 筛选也按下发值裁决 eq（`libs/repository` 的 `pg-column-op.ts`）。改这套字面量等于改
+ * wire 协议，别改。
  */
 export const DictBooleanValueConst = {
   TRUE: 'true',

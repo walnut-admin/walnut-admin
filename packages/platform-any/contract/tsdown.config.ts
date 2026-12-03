@@ -19,6 +19,7 @@ const entries = {
   domain: resolve(import.meta.dirname, 'src/domain.ts'),
   http: resolve(import.meta.dirname, 'src/http.ts'),
   i18n: resolve(import.meta.dirname, 'src/i18n.ts'),
+  id: resolve(import.meta.dirname, 'src/id.ts'),
   identity: resolve(import.meta.dirname, 'src/identity.ts'),
   menu: resolve(import.meta.dirname, 'src/menu.ts'),
   mfa: resolve(import.meta.dirname, 'src/mfa.ts'),

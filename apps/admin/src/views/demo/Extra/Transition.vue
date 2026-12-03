@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { ValueOfAppConstTransitionName } from '@/const/transition'
+import type { ValueOfAppConstTransitionName } from '@walnut/ui-motion/const/transition'
 import { random } from 'lodash-es'
 import { computed, ref } from 'vue'
 import { useForm } from '@/components/UI/Form'

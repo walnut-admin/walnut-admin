@@ -1,4 +1,4 @@
 {
   "extends": ["//"],
-  "tags": ["tooling", "platform-any"]
+  "tags": ["kind-tooling", "platform-any"]
 }

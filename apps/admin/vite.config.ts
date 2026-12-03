@@ -16,6 +16,72 @@ function pathResolve(dir: string) {
 }
 
 /**
+ * 迁入 `@walnut/ui` 的组件：admin 的目录 glob 看不到包内组件，这里按名字面量映射。
+ * 映射指向包内组件入口（带 `/index` 后缀，exports 的 `./*` 通配不补它）。
+ *
+ * 查找顺序是「先 admin glob、未命中再查本表」—— 同名的本地组件始终优先。
+ * 新增组件仍要在这里登记一行（与 componentMap / components.d.ts 是同一批三处同步）。
+ */
+const UI_PACKAGE_COMPONENTS: Record<string, string> = {
+  AbsImage: '@walnut/ui/components/AbsImage/index',
+  ApiSelect: '@walnut/ui-composite/components/ApiSelect/index',
+  AppFullScreen: '@walnut/ui-composite/components/AppFullScreen/index',
+  AppNotAuthorized: '@walnut/ui-composite/components/AppNotAuthorized/index',
+  AreaCascader: '@walnut/ui-composite/components/AreaCascader/index',
+  Arrow: '@walnut/ui/components/Arrow/index',
+  Button: '@walnut/ui/components/Button/index',
+  ButtonConfirm: '@walnut/ui-composite/components/ButtonConfirm/index',
+  ButtonGroup: '@walnut/ui-composite/components/ButtonGroup/index',
+  ButtonRetry: '@walnut/ui-composite/components/ButtonRetry/index',
+  CapsLockTooltip: '@walnut/ui-composite/components/CapsLockTooltip/index',
+  Card: '@walnut/ui-composite/components/Card/index',
+  Checkbox: '@walnut/ui-composite/components/Checkbox/index',
+  CodeMirror: '@walnut/ui-plugin/components/CodeMirror/index',
+  CodeMirrorMerge: '@walnut/ui-plugin/components/CodeMirrorMerge/index',
+  ColorPicker: '@walnut/ui/components/ColorPicker/index',
+  Copy: '@walnut/ui-composite/components/Copy/index',
+  CountryCallingSelect: '@walnut/ui-composite/components/CountryCallingSelect/index',
+  Cropper: '@walnut/ui-plugin/components/Cropper/index',
+  DatePicker: '@walnut/ui/components/DatePicker/index',
+  DemoCard: '@walnut/ui-composite/components/DemoCard/index',
+  Descriptions: '@walnut/ui-composite/components/Descriptions/index',
+  Drawer: '@walnut/ui-composite/components/Drawer/index',
+  DynamicTags: '@walnut/ui/components/DynamicTags/index',
+  Dropdown: '@walnut/ui-composite/components/Dropdown/index',
+  ECharts: '@walnut/ui-plugin/components/ECharts/index',
+  EmailInput: '@walnut/ui-composite/components/EmailInput/index',
+  FlipClock: '@walnut/ui-motion/components/FlipClock/index',
+  Flipper: '@walnut/ui-motion/components/Flipper/index',
+  Icon: '@walnut/ui/components/Icon/index',
+  IconButton: '@walnut/ui-composite/components/IconButton/index',
+  Input: '@walnut/ui/components/Input/index',
+  InputNumber: '@walnut/ui/components/InputNumber/index',
+  JSON: '@walnut/ui-composite/components/JSON/index',
+  JSONEditor: '@walnut/ui-plugin/components/JSONEditor/index',
+  LocationPicker: '@walnut/ui-plugin/components/LocationPicker/index',
+  Message: '@walnut/ui/components/Message/index',
+  Mindmap: '@walnut/ui-plugin/components/Mindmap/index',
+  Modal: '@walnut/ui-composite/components/Modal/index',
+  OSSUpload: '@walnut/ui-plugin/components/OSSUpload/index',
+  Password: '@walnut/ui-plugin/components/Password/index',
+  PhoneNumberInput: '@walnut/ui-plugin/components/PhoneNumberInput/index',
+  QRCode: '@walnut/ui-composite/components/QRCode/index',
+  Radio: '@walnut/ui-composite/components/Radio/index',
+  Scrollbar: '@walnut/ui-composite/components/Scrollbar/index',
+  Select: '@walnut/ui-composite/components/Select/index',
+  SignPad: '@walnut/ui-plugin/components/SignPad/index',
+  Switch: '@walnut/ui/components/Switch/index',
+  TextScroll: '@walnut/ui-motion/components/TextScroll/index',
+  TimePicker: '@walnut/ui/components/TimePicker/index',
+  Tinymce: '@walnut/ui-plugin/components/Tinymce/index',
+  Title: '@walnut/ui/components/Title/index',
+  Transition: '@walnut/ui-motion/components/Transition/index',
+  TransitionSelect: '@walnut/ui-composite/components/TransitionSelect/index',
+  TreeSelect: '@walnut/ui-composite/components/TreeSelect/index',
+  VerifyCode: '@walnut/ui-composite/components/VerifyCode/index',
+}
+
+/**
  * admin 的组件命名约定：`src/components/<分类>/<组件>/index.ts` 注册为 `W<组件>`。
  * 这是 app 自己的约定（不是 Vite 配置层的通用能力），所以 resolver 留在这里、经 options 传进去。
  */
@@ -37,6 +103,9 @@ function WalnutAdminComponentResolver(): ComponentResolver {
         if (componentMap[componentName]) {
           return componentMap[componentName]
         }
+
+        // admin glob 未命中 ⇒ 组件已迁入 @walnut/ui（映射见本文件顶部）
+        return UI_PACKAGE_COMPONENTS[componentName]
       }
     },
   }
@@ -183,7 +252,7 @@ const LAZY_VENDOR_GROUPS = [
     includeDependenciesRecursively: false,
   },
   {
-    // 思维导图组件（单个大模块），只在 Vendor/Mindmap 懒组件里用。
+    // 思维导图组件（单个大模块），只在 @walnut/ui-plugin 的 Mindmap 懒组件里用。
     name: 'vendor-mindmap',
     test: /node_modules[\\/]mind-elixir[\\/]/,
     includeDependenciesRecursively: false,

@@ -5,6 +5,7 @@ import type { ComputedRef, InputHTMLAttributes } from 'vue'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { BACKUP_CODE_MAX_LENGTH, VERIFY_CODE_LENGTH } from '@walnut/contract'
 import { WalnutAdminConstSysUserMfaType } from '@walnut/contract/mfa'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { computed, nextTick, onBeforeMount, ref, useTemplateRef } from 'vue'
 import {
   authMfaStatusAPI,
@@ -16,7 +17,6 @@ import { useAppI18n } from '@/locales/index'
 import { mainoutMfaVerifiedRoute } from '@/router/routes/mainout'
 import { useAppStoreRoute } from '@/store/modules/app/app-route'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 import { getWebAuthnErrorMessage } from '../MfaRequired/shared'
 
 defineOptions({

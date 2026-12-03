@@ -1,10 +1,11 @@
 <script lang="ts" setup>
-import type { WCropperInst } from '@/components/Vendor/Cropper'
+import type { WCropperInst } from '@walnut/ui-plugin/components/Cropper/index'
 import { imgUrlToBase64 } from '@walnut/client/browser/file/base64'
+import { AliOSSClient } from '@walnut/ui-plugin/components/OSSUpload/ali-client'
 import { ref, useTemplateRef, watchEffect } from 'vue'
+import { getAliSTSTokenAPI } from '@/api/shared/ali'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
-import { AliOSSClient } from '../../Vendor/OSSUpload/client'
 
 defineOptions({
   name: 'WCompBusinessAvatarUpload',
@@ -52,6 +53,9 @@ async function onOSSUpload() {
   loading.value = true
 
   try {
+    // 包入口不再调宿主 API：STS provider 由消费点注入（admin 的实现就是 getAliSTSTokenAPI）
+    AliOSSClient.instance.setStsProvider(getAliSTSTokenAPI)
+
     const client = await AliOSSClient.instance.getClient()
 
     const headers = {

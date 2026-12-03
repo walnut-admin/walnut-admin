@@ -218,6 +218,30 @@ const config: KnipConfig = {
     'packages/platform-web/http': {
       project: ['src/**/*.ts'],
     },
+    // 纯 `.ts`（WithValue 的 `.tsx` 已于 2026-12-03 Batch 2 删除）：不写 `entry`，
+    // `./valueCodec` 与 `./*` 两个 exports 会按 client / http 口径推导公共面。
+    'packages/platform-web/hoc': {
+      project: ['src/**/*.ts'],
+    },
+    // 有 `.vue`（组件实现）：project 必须把三种扩展名都收进来。
+    // 刻意不写 entry —— `./*` 子路径通配按 client / http 口径推导入口。
+    // 2026-12-02 P0 起 `packages/platform-web/ui/` 是目录组容器（无 package.json），
+    // 包本身在 `base/` 子目录；workspace 的 key 必须跟着包目录走。
+    'packages/platform-web/ui/base': {
+      project: ['src/**/*.{ts,tsx,vue}'],
+    },
+    // composite 层（2026-12-02 P2a）：同样有 `.vue`，不写 entry（`./*` 子路径通配即公共面）。
+    'packages/platform-web/ui/composite': {
+      project: ['src/**/*.{ts,tsx,vue}'],
+    },
+    // motion 层（2026-12-02 P3）：过渡 / 动效件，同样不写 entry。
+    'packages/platform-web/ui/motion': {
+      project: ['src/**/*.{ts,tsx,vue}'],
+    },
+    // plugin 层（2026-12-02 P4）：轻三方能力封装，同样不写 entry。
+    'packages/platform-web/ui/plugin': {
+      project: ['src/**/*.{ts,tsx,vue}'],
+    },
     // tooling/* 刻意**不写 entry**：knip 能从 package.json 的 `exports`（预设/通用能力）
     // 与 `bin`（命令入口）自己推出入口文件。显式列一遍既是重复，也会随包结构变化而腐化 ——
     // knip 的 Configuration hints 一直在提示这一点，本轮按其建议删掉。

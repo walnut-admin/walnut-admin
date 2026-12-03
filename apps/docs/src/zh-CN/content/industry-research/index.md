@@ -21,6 +21,7 @@
 | [Rust 化工具链迁移评估](./rust-toolchain-migration-assessment.md)   | oxlint / oxfmt / TS7 / tsrs / tsdown 的成熟度判定、差距分析与分轨道风险评估                                                            |
 | [测试基建 Rust 化评估](./testing-infrastructure-rust-assessment.md) | vitest / playwright / node:test 的 Rust 替代面判定、官方与本机 bench、装饰器元数据硬约束                                               |
 | [前后端契约方案评估](./frontend-backend-contract-assessment.md)     | 路由地址 / 模型与数据库 / 接口出入参三问的路线全景（OpenAPI 中枢、端到端 RPC、Schema 单真源、GraphQL）、开源项目契约实践与本仓残差定位 |
+| [Package 抽离调研](./package-extraction-research.md)                | 历史文档考古、仓内前后端与 packages 现状盘点、13 个业界 monorepo 与 Turborepo/Nx 方法论的 package 设计参照、抽包判据合成               |
 
 ## 主要参考来源
 

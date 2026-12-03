@@ -1,7 +1,8 @@
 <script lang="ts" setup generic="T">
-import type { ICompUIDescriptionsItem } from '@/components/UI/Descriptions'
+import type { ICompUIDescriptionsItem } from '@walnut/ui-composite/components/Descriptions/index'
 import { get } from 'lodash-es'
-import { computed } from 'vue'
+import { computed, onBeforeMount } from 'vue'
+import { getDictDataFromMap, initDict } from '@/hooks/core/useDict'
 import { useAppI18n } from '@/locales/index'
 import { useFormContext } from '../../../hooks/useFormContext'
 import { formItemUtils } from '../../../utils'
@@ -35,6 +36,27 @@ const getDescItems = computed(() => {
         }) as ICompUIDescriptionsItem,
     )
 })
+
+/**
+ * 字典取数是宿主能力：schema 里的 `dictType` 汇总后一次性 `initDict`，
+ * 再把 `dictType -> options` 的表交给包层 Descriptions（包内不再内嵌 `useDict`）。
+ */
+const dictTypes = computed(() => [
+  ...new Set(
+    formSchemas.value
+      .filter((i) => i.descriptionProp?.type === 'dict')
+      .map((i) => (i.descriptionProp?.typeProps as { dictType?: string } | undefined)?.dictType)
+      .filter((i): i is string => !!i),
+  ),
+])
+
+const dictOptions = computed(() =>
+  Object.fromEntries(dictTypes.value.map((type) => [type, getDictDataFromMap(type) ?? []])),
+)
+
+onBeforeMount(async () => {
+  if (dictTypes.value.length) await initDict(dictTypes.value)
+})
 </script>
 
 <template>
@@ -44,5 +66,6 @@ const getDescItems = computed(() => {
     :label-align="formProps.labelAlign"
     :label-style="{ width: `${formProps.labelWidth}px` }"
     :items="getDescItems"
+    :dict-options="dictOptions"
   />
 </template>

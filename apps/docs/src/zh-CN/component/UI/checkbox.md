@@ -109,12 +109,17 @@ const state = ref<Recordable>({
 
 ## Type
 
+值语义 props（`valueType` / `multiple`）是本组件的公开契约；其余 props 继续透传 naive 的
+`CheckboxProps`。分隔符序列化（`'1,2'` ⇄ 数组）由 Form 层的 `formProp.codec` 负责，
+组件不收 separator。
+
 ```ts
 import type { CheckboxProps } from 'naive-ui'
-import type { WithValueProp } from '@/components/HOC/WithValue'
 
-interface ICompUICheckboxProps
-  extends /* @vue-ignore */ CheckboxProps, /* @vue-ignore */ Omit<WithValueProp, 'value'> {
+export interface ICompUICheckboxProps extends CheckboxProps {
+  value?: any
+  multiple?: boolean
+  valueType?: 'string' | 'number' | 'boolean'
   options: CheckboxProps[]
 }
 ```

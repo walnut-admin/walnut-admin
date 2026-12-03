@@ -1,9 +1,9 @@
 <script lang="ts" setup>
 import type { WAvatarUploadInst } from '@/components/Business/AvatarUpload'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { ref, useTemplateRef } from 'vue'
 import { useAppMsgInfo, useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 defineOptions({
   name: 'AvatarUploadDemo',

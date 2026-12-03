@@ -1,16 +1,16 @@
 # Lib Extraction Recommendations
 
-> 📦 **归档文档（2026-07-26，历史计划）**：这是一份**未被执行的内部 lib 抽取计划**。
-> 其中的候选清单、耦合分析与推荐顺序仍可作为参考，但**包名 scope 与部分文件路径在归档时做过修正**
-> （原稿把后端内部 lib 写成前端 scope `@walnut/*`，已全部改为 `@walnut-server/*`）。
-> 当前架构决策请看 [ADR 0007](/content/adr/0007-backend-libs-not-workspace)（后端 lib 保持 NestJS CLI
-> internal libraries，不提升为 workspace 包）——**这份计划与之并不冲突**：它提议的落点是
-> `apps/server/libs/`（内部 lib），不是 pnpm workspace 包。
-> 是否执行见[架构待办事项](/content/monorepo/architecture-todo)的「A12」。
+> 📦 **归档文档（2026-07-26，历史计划）**：这是一份**已执行完毕的内部 lib 抽取计划**
+> （批 0-10 落地）。其中的候选清单、耦合分析与推荐顺序保留当时的判断，**包名 scope 与部分文件
+> 路径在归档时做过修正**（原稿把后端内部 lib 写成前端 scope `@walnut/*`，已全部改为
+> `@walnut-server/*`）。两条例外：`delay` 抽出后成为死库、2026-11 已删除；`context` 并入
+> `als`（2026-11-04）。当前架构决策与终态分层见 [ADR 0007](/content/adr/0007-backend-libs-not-workspace)
+> 与 [ADR 0022](/content/adr/0022-backend-lib-layering-and-composition-roots)——**这份计划与之并不冲突**：
+> 它提议的落点是 `apps/server/libs/`（内部 lib），不是 pnpm workspace 包。
 >
 > 原位置：`apps/server/docs/lib-extraction-recommendations.md`
 
-日期：2026-07-26 ｜ 状态：已归档（未执行）｜ 原文：339 行
+日期：2026-07-26 ｜ 状态：已归档（已执行完毕，批 0-10）｜ 原文：339 行
 
 ## Overview
 

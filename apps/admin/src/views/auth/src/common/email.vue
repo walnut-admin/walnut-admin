@@ -91,6 +91,7 @@ const [register, { validate }] = useForm<typeof emailFormData>({
       },
       componentProp: {
         clearable: true,
+        placeholderText: t('comp.emailInput.ph'),
       },
       transitionProp: {
         transitionName: 'fade-up-big',

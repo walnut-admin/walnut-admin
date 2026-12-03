@@ -6,6 +6,9 @@
  *    `{ default: foo }`；本仓公共模块禁止 default 导出（`src/index.ts` 的 barrel 也只做具名再导出）。
  * ② barrel 漏跑 —— `scripts/build-barrel.ts` 覆盖 `dist/index.cjs`；它没跑时 index 只剩
  *    tsdown 自己 bundle 的那一份，键集会变。
+ * ③ barrel **偏离公共 API** —— CJS 面是「对每个子模块通配聚合」生成的，天然是子模块并集的
+ *    超集；只比「并集」抓不到「`src/index.ts` 少导出 / 多导出」。M4 起再加一条：产物 index 的
+ *    键集必须**等于 `src/index.ts` 的运行时导出集**（选择性 barrel 才是公共 API）。
  *
  * 读的是**真实产物**。构建由 turbo 图保证：本包 `turbo.json` 给 `test` 配了
  * `dependsOn: ["^build", "build"]`，`turbo run test` 会先构建本包再跑用例。
@@ -74,6 +77,14 @@ describe('dist 产物形状（CJS）', () => {
 
     expect(indexKeys).toEqual([...union].sort())
   })
+
+  it('index.cjs 的键集 = src/index.ts 的运行时导出集（通配 barrel 不许偏离公共 API）', async () => {
+    const indexKeys = Object.keys(require_(join(distDir, 'index.cjs')) as object).sort()
+    // vitest 直接转译 TS：拿到的就是 `src/index.ts` 的**运行时**导出集（`export type` 不出现）。
+    // 与上面「并集」断言分工：那条抓产物漂移，这条抓 barrel 与公共 API 的偏离。
+    const sourceKeys = Object.keys(await import('../src/index.ts')).sort()
+    expect(indexKeys).toEqual(sourceKeys)
+  })
 })
 
 /**
@@ -125,6 +136,14 @@ describe('dist 产物形状（ESM）', () => {
     }
 
     expect(indexKeys).toEqual([...union].sort())
+  })
+
+  it('index.js 的键集 = src/index.ts 的运行时导出集（选择性 barrel 不许偏离公共 API）', async () => {
+    const indexKeys = Object.keys(await importDist('index.js')).sort()
+    // ESM 产物由 tsdown 从 `src/index.ts` 生成；这条与 CJS 那条同判据（M4 §2.1），
+    // 差别只在产物形态 —— CJS 是通配聚合，ESM 是选择性 barrel，两边都不能偏离源入口。
+    const sourceKeys = Object.keys(await import('../src/index.ts')).sort()
+    expect(indexKeys).toEqual(sourceKeys)
   })
 
   it('子路径 ESM 入口（dist/<module>.js）可直接 import 且具名导出可用', async () => {

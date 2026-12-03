@@ -5,8 +5,7 @@
     "tsBuildInfoFile": "./node_modules/.cache/tsconfig.tsbuildinfo",
     // baseUrl 已移除：TS7 / tsrs 判它是 TS5102 硬错误，ignoreDeprecations 无效
     "paths": {
-      "@/*": ["./src/*"],
-      "~/*": ["./types/*"]
+      "@/*": ["./src/*"]
     },
     "typeRoots": ["./node_modules/@types/", "./types"],
     "types": []

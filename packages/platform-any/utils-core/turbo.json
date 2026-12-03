@@ -1,6 +1,6 @@
 {
   "extends": ["//"],
-  "tags": ["shared", "pure", "platform-any"],
+  "tags": ["kind-lib", "platform-any", "layer-infra"],
   // `test` 只跑 `vitest run`（`__tests__/dist-exports.test.ts` 验的是 dist 产物），构建由
   // 这里的同包 `build` 依赖保证：数组是**整键替换**不是追加，所以 `^build` 必须一起写。
   //

@@ -107,7 +107,7 @@ unique 索引实体 25 = migration 25（**0 处只写 entity 不写 migration**�
 - **ui 抽包断裂（P0）**：见 03 的同一条
 - **http 与 client 不是「两套并存」**：机制在包（725 行）/ 策略在 admin（559 行），全仓仅 1 个 `AppAxios`、
   0 处 `axios.create`。真正并存的是**类型层**：分页类型 8 个 admin 文件直连 contract、2 个仍走 `http/types.ts` 包装
-- **client 消费率 44% 但耦合极少**：`@/` 别名 0 处、admin 类型引用 0 处、业务耦合只有 `mockListApi`(19 行)
+- **client 消费率 44% 但耦合极少**：`@/` 别名 0 处、admin 类型引用 0 处、业务耦合曾只有分页 mock（19 行；R5 迁 IconPicker 时已删除）
   - `_v: version` 死字段（写进用户存储格式、包内无人读）
 - **api-types 不是「抽离」是 codegen**：78 文件独占消费、81% 消费率、12 死导出。
   门禁硬发现：**CI 无 `ENV_KEYS` 时只打 notice 跳过**（`ci.yml:379-381`）⇒ fork PR 漂移可静默合入

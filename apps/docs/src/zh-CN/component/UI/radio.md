@@ -50,10 +50,12 @@ const options = ref([
 ## Type
 
 ```ts
-import type { WithValueProp } from '@/components/HOC/WithValue'
 import type { RadioGroupProps, RadioProps } from 'naive-ui'
 
-interface ICompUIRadioProps extends /* @vue-ignore */ RadioGroupProps, /* @vue-ignore */ Omit<WithValueProp, 'value' | 'multiple'> {
+export interface ICompUIRadioProps extends RadioGroupProps {
+  value?: any
+  multiple?: boolean
+  valueType?: 'string' | 'number' | 'boolean'
   options?: RadioProps[]
   button?: boolean
 }

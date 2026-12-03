@@ -8,6 +8,7 @@ import {
 
 import { AppTechCacheService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { In } from 'typeorm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgDataSource } from '../helpers/create-integration-app'
@@ -102,7 +103,7 @@ describe('B4 shared_area tree (recursive CTE + CYCLE, on real PG)', () => {
     expect(target!.name).toBe('测试区一')
     expect(target!.code).toBe('910101')
     expect(target!.pcode).toBe('9101')
-    expect(target!.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+    expect(target!.id).toMatch(UUID_PATTERN)
   })
 
   it('findByCode 查无此码 → null（service 层返回 [] 的前提）', async () => {

@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-server/cache'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -30,8 +31,6 @@ import { createApiApp } from '../../helpers/create-api-app'
  *   同款），行 DTO = RealPickType 安全字段子集 —— `value`（AES-256-GCM 密文）与
  *   `valueHash`（HMAC 查找键）自 wire 面剔除，spec 断言行字段面齐全且无两密文键。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface IdentityStatus {
   password: { set: boolean; lastChanged: string }
@@ -311,7 +310,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
       'SELECT id FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
       [fixture!.userId, 'emailAddress', 'login'],
     )
-    expect(rows[0]?.id).toMatch(UUID_RE)
+    expect(rows[0]?.id).toMatch(UUID_PATTERN)
   })
 
   it('POST list → 20000 行形态（P1-6① @Allow 可达；F-03 已修：安全字段面齐全、无 value/valueHash 密文键）', async () => {
@@ -332,7 +331,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     for (const row of list.data) {
       expect(row).not.toHaveProperty('value')
       expect(row).not.toHaveProperty('valueHash')
-      expect(row.id).toMatch(UUID_RE)
+      expect(row.id).toMatch(UUID_PATTERN)
       expect(row.userId).toBe(fixture!.userId)
       expect(typeof row.type).toBe('string')
       expect(typeof row.purpose).toBe('string')

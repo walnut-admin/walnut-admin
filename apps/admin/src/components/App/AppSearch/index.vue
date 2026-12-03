@@ -1,8 +1,8 @@
 <script lang="ts" setup>
 import type { SystemMenu } from '@walnut/api-types'
+import type { ICompExtraScrollbarInst } from '@walnut/ui-composite/components/Scrollbar/index'
 import type { TreeNodeItem } from 'easy-fns-ts'
 import type { InputInst } from 'naive-ui'
-import type { ICompExtraScrollbarInst } from '@/components/Extra/Scrollbar'
 import { useEventListener } from '@vueuse/core'
 import Fuse from 'fuse.js'
 import { cloneDeep } from 'lodash-es'

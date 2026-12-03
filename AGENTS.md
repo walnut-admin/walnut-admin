@@ -21,7 +21,7 @@ Node >= 24.15.0 ｜ pnpm >= 12.0.0 ｜ TypeScript TNB（6.0.3 外壳 + tsgo 7.0.
 ```
 # apps/{admin,server,docs} 的包名与技术栈见上面「技术栈与版本」表，这里不重复
 packages/platform-any/   contract · types · utils-core     ← 平台无关（CJS + ESM 双模构建 / 纯类型 / 纯工具 @walnut/utils）
-packages/platform-web/   client · http                    ← 浏览器/Vue（源码直消费，不构建）
+packages/platform-web/   client · http · hoc · ui         ← 浏览器/Vue（源码直消费，不构建）
 packages/generated/      api-types                        ← 生成物（openapi-typescript 从 server 的 openapi.json 产出，零手写）
 tooling/                 ← 工具链（判据「给仓库自己用、不随业务发布」，见 pnpm-workspace.yaml）
                            tsconfig（纯 JSON 预设 base/ts/vue）· eslint-config · commitlint-config ·
@@ -51,7 +51,7 @@ tooling/                 ← 工具链（判据「给仓库自己用、不随业
 | 目录 | 指引 | 里面写了什么规则 |
 |------|------|------------------|
 | `apps/server/` | [`apps/server/AGENTS.md`](./apps/server/AGENTS.md) | 内部 Nest monorepo 的形态、`@walnut-server/*` 命名空间策略、必须从本目录运行的命令、Repository / Shared Service 与 DTO 规则、**Guard 顺序**（全部后端规矩） |
-| `apps/admin/` | [`apps/admin/AGENTS.md`](./apps/admin/AGENTS.md) | `@/*` `~/*` 别名、**禁止隐式全局**、组件与 store 的约定 |
+| `apps/admin/` | [`apps/admin/AGENTS.md`](./apps/admin/AGENTS.md) | `@/*` 别名、**禁止隐式全局**、组件与 store 的约定 |
 | `apps/docs/` | [`apps/docs/AGENTS.md`](./apps/docs/AGENTS.md) | VitePress 结构、**死链校验与 `${{ }}` 两个坑**、新增页面要改侧边栏 |
 | `apps/e2e/` | [`apps/e2e/AGENTS.md`](./apps/e2e/AGENTS.md) | 全链路 E2E 的编排顺序（锁 → preflight → 重建库 → playwright）、端口与安全闸、**必须保持的不变量**（UA 只一份、XFF 只加 `/api/`、不 FLUSH Redis、一台机器一个全量 run）与排障 |
 
@@ -94,7 +94,7 @@ pnpm setup-env        # 解密 env-encrypted/ → env-local/（需根 .env.keys�
 
 1. **依赖**：只用 pnpm；新依赖一律走 `catalog:`（`pnpm-workspace.yaml`，strict 模式强制）；workspace 内部引用用 `workspace:*`（syncpack 强制）。
 2. **提交**：conventional commits，scope 必填，且必须是 workspace 包名（如 `feat(admin): …`、`fix(contract): …`）或基础设施 scope（`docker` / `deploy` / `pnpm` / `release` —— `release` 只给发版记账提交 `chore(release): vX.Y.Z` 用，工具链包的改动走 `tooling`）。发版归属**路径优先、scope 兜底、否则挂到载体包 `@walnut/scripts`**（只动仓库级/基建文件的提交按 type 正常参与版本升级，见 release.md —— 2026-09-30 改的口径，别再退回"基建不产生意图"；载体必须是**真实包名**，自造名字会被 `pnpm change` 拒）。pre-push = `pnpm prepush`（**门禁表只有一处**：`tooling/scripts/src/ci/prepush.ts`，含 fixed 组锁步段）；钩子由 lefthook 托管（根 `lefthook.yml`，ADR 0018），装没装上用 `pnpm walnut hooks:check` 机械核对。
-3. **导入**：admin 用 `@/*` → `apps/admin/src/*`、`~/*` → `apps/admin/types/*`；server 用 `@/*` → `apps/api/src/*`、`@walnut-server/*` → `libs/*/src`。跨模块禁止相对路径。
+3. **导入**：admin 用 `@/*` → `apps/admin/src/*`；server 用 `@/*` → `apps/api/src/*`、`@walnut-server/*` → `libs/*/src`。跨模块禁止相对路径。
 4. **显式导入（不许隐式全局）**：admin 的 `unplugin-auto-import` 已于 2026-09-29 **移除**（ADR 0020）—— vue / vue-router / `@vueuse/core` / `src/{const,locales,router,store/modules,hooks,socket}` 以及 `useForm`/`useTable`/`useCRUD` 这些全部要显式 import。**别把它加回来**：隐式全局在大型项目里是灾难（读代码时看不出依赖、删文件不报错、`tsc` 之外的工具看不见）。`vue-tsc` 是这条纪律的机械守卫 —— 漏了 import 会直接红。`packages/**` 同理（那两处从来不在扫描范围内）。
 5. **共享契约**：跨端常量只改 `@walnut/contract`（前后端直接消费，无包装层，ADR 0004）；contract 有快照测试守护，改动会触发快照 diff。
 6. **测试**：新增纯函数/工具必须补测试（现有模式见 `packages/platform-any/utils-core/src/**/*.test.ts`）。

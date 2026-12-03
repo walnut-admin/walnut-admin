@@ -1,20 +1,20 @@
 <script lang="tsx" setup generic="T extends Record<string, any>">
 import type { StringOrNumber, TreeNodeItem } from 'easy-fns-ts'
-import type { DropdownOption, TreeInst, TreeOption } from 'naive-ui'
-import type { DropdownMixedOption } from 'naive-ui/es/dropdown/src/interface'
-import type { TreeNodeProps, TreeRenderProps } from 'naive-ui/es/tree/src/interface'
+import type { DropdownOption, TreeInst, TreeOption, TreeProps } from 'naive-ui'
 import type { ICompUITreeInst, ICompUITreeProps } from './types'
+import type { DropdownMixedOption } from '@/types/naive'
 import { useProps } from '@walnut/client/hooks/core/useProps'
 
 import { findPath, formatTree, treeToArr } from 'easy-fns-ts'
 import { cloneDeep } from 'lodash-es'
 
+import WDropdown from '@walnut/ui-composite/components/Dropdown/index'
+import { useDropdown } from '@walnut/ui-composite/components/Dropdown/useDropdown'
+import WIconButton from '@walnut/ui-composite/components/IconButton/index'
+import WTransition from '@walnut/ui-motion/components/Transition/index'
+import WIcon from '@walnut/ui/components/Icon/index'
 import { computed, nextTick, ref, toRaw, useTemplateRef, watch } from 'vue'
 // TODO 111
-import WTransition from '@/components/Extra/Transition'
-import { useDropdown } from '@/components/UI/Dropdown'
-import WIcon from '@/components/UI/Icon'
-import WIconButton from '@/components/UI/IconButton'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 
@@ -30,6 +30,11 @@ const props = defineProps<ICompUITreeProps<T>>()
 const emits = defineEmits<{ hook: [inst: ICompUITreeInst<T>] }>()
 
 type TreeKey = StringOrNumber
+
+// naive-ui 根入口不导出 TreeNodeProps / TreeRenderProps（只在 tree/src/interface 私有路径），
+// 从公开的 TreeProps 上派生，语义不变。
+type TreeNodeProps = NonNullable<TreeProps['nodeProps']>
+type TreeRenderProps = Parameters<NonNullable<TreeProps['renderPrefix']>>[0]
 
 const value = defineModel<TreeKey | TreeKey[]>('value')
 

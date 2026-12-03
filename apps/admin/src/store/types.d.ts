@@ -5,6 +5,7 @@ import type {
   SystemUserLockStatus,
 } from '@walnut/api-types'
 import type { IFontSizeConst } from '@walnut/contract/preference'
+import type { ValueOfAppConstTransitionName } from '@walnut/ui-motion/const/transition'
 import type { Nullable, OptionDataItem, Recordable, TreeNodeItem } from 'easy-fns-ts'
 import type {
   MessageReactive,
@@ -27,7 +28,6 @@ import type {
   ValueOfAppConstTabCloseMode,
   ValueOfAppConstTabStyleMode,
   ValueOfAppConstTabUtilsShowMode,
-  ValueOfAppConstTransitionName,
   ValueOfAppCVD,
 } from '@/const'
 

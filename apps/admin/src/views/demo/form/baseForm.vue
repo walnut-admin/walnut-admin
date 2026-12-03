@@ -3,8 +3,11 @@ import type { Fn } from '@walnut/types/universal'
 import type { Recordable } from 'easy-fns-ts'
 import type { WForm } from '@/components/UI/Form'
 import { useState } from '@walnut/client/hooks/core/useState'
+import { createSeparatorCodec } from '@walnut/hoc/valueCodec'
 import { useTemplateRef } from 'vue'
+import { getAreaChildrenByPcodeAPI, getAreaFeedbackByCodeAPI } from '@/api/shared/area'
 import { useAppMessage } from '@/hooks/component/useMessage'
+import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 import { getTreeData, options } from '../data'
 
 defineOptions({
@@ -57,6 +60,14 @@ const { stateRef: formData, resetState: resetFormData } = useState<Recordable>({
 const formRef = useTemplateRef<WForm.Inst.WFormInst<typeof formData.value>>('formRef')
 
 const msg = useAppMessage()
+const appStoreGeoIP = useAppStoreGeoIP()
+
+// 包内 AreaCascader 只收 loader props；API 绑定留在 admin 宿主侧
+const areaLoaders = {
+  loadRoot: () => getAreaChildrenByPcodeAPI('0'),
+  loadChildren: (code: string) => getAreaChildrenByPcodeAPI(code),
+  loadFeedback: (codes: string[]) => getAreaFeedbackByCodeAPI(codes),
+}
 
 const schemas: WForm.Schema.Item<typeof formData.value>[] = [
   {
@@ -170,12 +181,13 @@ const schemas: WForm.Schema.Item<typeof formData.value>[] = [
     formProp: {
       label: 'Checkbox',
       path: 'formCheckbox',
+      // 模型仍是 '1|3' 形态，序列化由 Form 层 codec 负责（ADR-0038 追记）
+      codec: createSeparatorCodec('|'),
     },
     componentProp: {
       options,
       valueType: 'number',
       multiple: true,
-      valueSeparator: '|',
     },
   },
   {
@@ -255,12 +267,13 @@ const schemas: WForm.Schema.Item<typeof formData.value>[] = [
     formProp: {
       label: 'Select',
       path: 'formSelect',
+      // 模型仍是 '1,3' 形态，序列化由 Form 层 codec 负责（ADR-0038 追记）
+      codec: createSeparatorCodec(','),
     },
     componentProp: {
       options,
       valueType: 'number',
       multiple: true,
-      valueSeparator: ',',
     },
   },
   {
@@ -329,7 +342,7 @@ const schemas: WForm.Schema.Item<typeof formData.value>[] = [
       label: 'Email Input',
       path: 'formEmailInput',
     },
-    componentProp: {},
+    componentProp: { placeholderText: 'Please input email' },
   },
   {
     type: 'Extra:IconPicker',
@@ -368,6 +381,7 @@ const schemas: WForm.Schema.Item<typeof formData.value>[] = [
       preferred: true,
       example: true,
       autoDefaultCountry: true,
+      defaultCountry: appStoreGeoIP.getCountryCode,
     },
   },
   {
@@ -438,6 +452,7 @@ const schemas: WForm.Schema.Item<typeof formData.value>[] = [
       showPath: false,
       multiple: true,
       depth: 2,
+      ...areaLoaders,
     },
   },
   {

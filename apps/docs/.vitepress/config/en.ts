@@ -184,12 +184,6 @@ const sidebar: DefaultTheme.Sidebar = {
       },
 
       {
-        text: 'HOC Components',
-        collapsed: true,
-        items: [{ text: 'WithValue', link: '/component/HOC/withValue' }],
-      },
-
-      {
         text: 'Advanced Components',
         collapsed: true,
         items: [

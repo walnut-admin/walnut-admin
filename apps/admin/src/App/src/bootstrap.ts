@@ -1,12 +1,23 @@
 import type { App } from 'vue'
 import { removeStorageItemsContaining } from '@walnut/client/persistent/shared'
+import { UI_ACCESSIBILITY_SEAT } from '@walnut/ui/accessibility'
+import { UI_I18N_SEAT } from '@walnut/ui/i18n'
+import { UI_LOCALE_SEAT } from '@walnut/ui/locale'
+import { UI_MESSAGE_SEAT } from '@walnut/ui/message'
+import { UI_PERMISSION_SEAT } from '@walnut/ui/permission'
+import { UI_THEME_SEAT } from '@walnut/ui/theme'
 import { AppConstPersistKey } from '@/const/persistent'
-import { installI18n } from '@/locales'
+import { isDark } from '@/hooks/app/useAppDark'
+import { useAppMessage } from '@/hooks/component/useMessage'
+import { AppI18n, installI18n } from '@/locales'
 import { loadLocaleMessages } from '@/locales/load'
 import { setupRouter } from '@/router'
 import { createRouterGuard } from '@/router/guard'
+import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { hydrateAppSecurityStorage } from '@/store/modules/app/app-security'
 import { hydrateUserAuthStorage } from '@/store/modules/user/user-auth'
+import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
+import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import { setupStore } from '@/store/pinia'
 import { isDev } from '@/utils/constant/vue'
 import { setupAppAxios } from '@/utils/http'
@@ -49,6 +60,18 @@ import { setupSentry } from './scripts/sentry'
 
 /** 单个网络类步骤的超时兜底；到点按「这一步失败」处理，绝不无限等 */
 export const STEP_TIMEOUT_MS = 20_000
+
+/**
+ * 包层中性 i18n key → 宿主字典 key 的兼容映射。
+ *
+ * composite 的 `ButtonConfirm` / `IconButton` 默认确认文案已改成中性 key
+ * `ui.confirm.message`（包层不再硬编码宿主 key），但 admin 的字典里没有这一条。
+ * 把它映射回原有的 `app.base.confirm`，所有未显式传 `confirmMsg` 的确认框文案保持原样；
+ * 第二个宿主可以按自己的字典给 `ui.confirm.message` 提供文案，不必跟随这个别名。
+ */
+const UI_I18N_SEAT_ALIASES: Record<string, string> = {
+  'ui.confirm.message': 'app.base.confirm',
+}
 
 /** 步骤分级；缺省按 `degraded` 处理——忘了标也不会静默吞掉 */
 export type BootstrapStepLevel = 'blocking' | 'degraded' | 'optional'
@@ -116,6 +139,58 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
     // 所以「实例已就绪」必须由启动序列显式保证，而不是靠某处 import 的副作用。
     { name: 'axios', level: 'blocking', run: setupAppAxios },
     { name: 'store', level: 'blocking', run: () => setupStore(app) },
+    // UI 包的权限座位（`@walnut/ui/permission`）：base 的 Button 不再直接 import 本仓的
+    // user-permission store，改由宿主 provide。必须在 mount 之前完成 —— 未 provide 时组件
+    // 的 fallback 是「全允许」，带 `auth` 的按钮会照常出现（只是 UI 层可见性，服务端仍兜底）。
+    {
+      name: 'ui-permission-seat',
+      level: 'blocking',
+      run: () => {
+        const permission = useAppStoreUserPermission()
+        app.provide(UI_PERMISSION_SEAT, {
+          hasPermission: (code: string) => permission.hasPermission(code),
+        })
+      },
+    },
+    // UI 包的无障碍偏好座位（`@walnut/ui/accessibility`）：composite 的 Scrollbar 不再直接读
+    // `prefers-reduced-motion` 媒体查询，改由宿主 provide 应用内偏好（与 tabs / ECharts / CSS
+    // 同一口径）。`reducedMotion` 传 getter 而不是当前值 —— Pinia getter 在计算属性里读取，
+    // 用户改设置后滚动行为会立即响应，而不是停留在启动时的快照。
+    {
+      name: 'ui-accessibility-seat',
+      level: 'blocking',
+      run: () => {
+        const preference = useAppStoreUserPreference()
+        app.provide(UI_ACCESSIBILITY_SEAT, {
+          reducedMotion: () => preference.getReducedMotion,
+        })
+      },
+    },
+    // UI 包的主题座位（`@walnut/ui/theme`）：plugin 的 Vendor 封装（ECharts / Tinymce /
+    // CodeMirror / Mindmap …）不再直接 import `@/hooks/app/useAppDark`，改从 `useUiDarkMode()`
+    // 取。`isDark` 是模块级共享单例（`createSharedComposable`），传进座位的是 getter ——
+    // 用户切换主题后组件立即重建，而不是停留在启动时的快照。
+    {
+      name: 'ui-theme-seat',
+      level: 'blocking',
+      run: () => {
+        app.provide(UI_THEME_SEAT, {
+          isDark: () => isDark.value,
+        })
+      },
+    },
+    // UI 包的语言座位（`@walnut/ui/locale`）：Vendor 封装不再读 `@/store/modules/app/app-locale`
+    // 或 `@/const/app`，改从 `useUiLocale()` 取当前语言码（`zh_CN` / `en_US` 原值，与 contract 同口径）。
+    {
+      name: 'ui-locale-seat',
+      level: 'blocking',
+      run: () => {
+        const locale = useAppStoreLocale()
+        app.provide(UI_LOCALE_SEAT, {
+          locale: () => locale.getLocale,
+        })
+      },
+    },
     // 持久化登录态（access token / remember me / 客户端 RSA 密钥对 / session key）。
     // 改造前这些是 store 模块顶层的 `await useAppStorageAsync(...)`：整张 import 图被挂住，
     // 才「顺带」保证了第一次读取时已就绪。现在由这一步显式保证 —— 必须早于 `sign`
@@ -134,7 +209,40 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
     { name: 'device-id', level: 'degraded', timeout: true, run: setupDeviceId },
     { name: 'sign', level: 'blocking', timeout: true, run: setupSign },
     { name: 'i18n', level: 'blocking', run: () => installI18n(app) },
+    // UI 包的 i18n 座位（`@walnut/ui/i18n`）：composite 起的子包不再写模板 `$t`，包内共享文案
+    // 一律从 `useUiT()` 取。宿主必须在 mount 之前 provide —— 未 provide 时 fallback 返回 key，
+    // 不会崩，但会显示原始 key。`te` 在**调用时**求值，因此放在 locale-messages 之前也没问题。
+    {
+      name: 'ui-i18n-seat',
+      level: 'blocking',
+      run: () => {
+        const i18n = AppI18n()
+        app.provide(UI_I18N_SEAT, {
+          t: (key, params, fallback) => {
+            const resolvedKey = UI_I18N_SEAT_ALIASES[key] ?? key
+            if (!i18n.global.te(resolvedKey)) return fallback ?? key
+            return String(i18n.global.t(resolvedKey, params ?? {}))
+          },
+        })
+      },
+    },
     { name: 'locale-messages', level: 'degraded', timeout: true, run: loadLocaleMessages },
+    // UI 包的消息座位（`@walnut/ui/message`）：`@walnut/ui-composite` 的 `ApiSelect` 不再直接
+    // import 宿主的 `useAppMessage`，改从 `useUiMessage()` 取。`window.$message` 在 naive 的 provider
+    // 挂载前是 undefined，所以座位方法**调用时**才取（未就绪时静默跳过，与 `useAppMessage`
+    // 返回 `{}` 的口径一致）；这样第二个前端 app 也能用自己的消息实现替换。
+    {
+      name: 'ui-message-seat',
+      level: 'blocking',
+      run: () => {
+        app.provide(UI_MESSAGE_SEAT, {
+          success: (msg) => useAppMessage().success?.(msg),
+          error: (msg) => useAppMessage().error?.(msg),
+          warning: (msg) => useAppMessage().warning?.(msg),
+          info: (msg) => useAppMessage().info?.(msg),
+        })
+      },
+    },
     {
       name: 'router',
       level: 'blocking',

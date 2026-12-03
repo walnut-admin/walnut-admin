@@ -7,6 +7,7 @@ import {
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
 import { WalnutModelName } from '@walnut-server/db'
+import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -30,8 +31,6 @@ import { createApiApp } from '../../helpers/create-api-app'
  *   GET tree 回受控空树（fullTree=[]），不再 `fullTree[0].children` TypeError → 50000
  *   （空表形态由 menu.shared.service.spec 单测覆盖，集成层用例顺序仍先建菜单）。
  */
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface MenuMeta {
   order?: number | null
@@ -246,7 +245,7 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
         url: 'https://example.com/menu-spec',
       },
     })
-    expect(created.id).toMatch(UUID_RE)
+    expect(created.id).toMatch(UUID_PATTERN)
 
     const readRes = await api.root('GET', api.apiPath(`/system/menu/${created.id}`))
     expectOk(readRes, 'menu read')

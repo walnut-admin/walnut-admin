@@ -1,7 +1,0 @@
-export interface ICompVendorCodeMirrorProps {
-  value: string
-  placeholder?: string
-  disabled?: boolean
-  height?: string
-  autofocus?: boolean
-}

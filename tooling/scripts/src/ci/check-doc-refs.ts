@@ -111,8 +111,6 @@ export const ALLOWED_MISSING_PACKAGES: Record<string, string> = {
   '@walnut/ai': '已删除的空壳包',
   '@walnut/r3-ghost':
     '从未存在 —— R3 评审报告记录"包名/路径分别受检"的三连实验时用的探针包名；报告本身不改（它记录的是实验），因此按 prose 引用豁免',
-  '@walnut/ui':
-    '已删除（2026-11，批次 1 / 决策 D1：3 个 naive 透传组件回 apps/admin/src/components/UI/）。活文档里的引用只剩 ADR 0012/0017、已完成的 proposal 与 admin CHANGELOG 等历史叙述',
   // 名称 ≠ 目录名，容易被写错；正名是 @walnut/utils
   '@walnut/utils-core': '包名是 @walnut/utils，`utils-core` 只是目录名',
   // 归档的抽取提案 / 行业调研里的示例名

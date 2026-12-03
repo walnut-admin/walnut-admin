@@ -1,8 +1,8 @@
 import type { ValueOfAppConstLocale } from '@/const/app'
+import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { watch } from 'vue'
 import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
-import { withErrorBoundary } from '@/utils/error/withErrorBoundary'
 
 export function useAppLocale() {
   const userStorePreference = useAppStoreUserPreference()
