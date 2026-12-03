@@ -1,14 +1,17 @@
 import type { DesktopEnvironment } from '../shared/desktop-api'
 import type { LoopbackServer } from './loopback'
+import type { AutoUpdaterPort, UpdaterController } from './updater'
+import { createRequire } from 'node:module'
 import { join, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, ipcMain, net, Notification, protocol, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, Notification, protocol, session } from 'electron'
 import { IPC_GET_ENVIRONMENT, IPC_GET_VERSION, IPC_NOTIFY } from '../shared/ipc'
 import { findDeepLink, handleDeepLink, registerProtocolClient } from './deeplink'
 import { startLoopbackServer } from './loopback'
 import { applyNavigationSecurity, applySessionSecurity, isTrustedSender } from './security'
 import { createAppTray } from './tray'
+import { setupAutoUpdater } from './updater'
 import {
   createMainWindowOptions,
   DESKTOP_SESSION_PARTITION,
@@ -29,6 +32,14 @@ import {
 const APP_SCHEME = 'walnut'
 const APP_HOST = 'bundle'
 const RENDERER_DIR = join(__dirname, '../renderer')
+
+/**
+ * electron-updater 是 CJS 包，`autoUpdater` 用 `Object.defineProperty` 导出 —— Node 对
+ * `import()` 的静态导出分析看不见它（2026-12-03 打包态实测：解构出来的 `autoUpdater` 是
+ * undefined，日志表现为 `Cannot set properties of undefined`）。主进程产物是 CJS，
+ * 这里直接用 createRequire 拿 module.exports；未打包态不会走到这一行。
+ */
+const requireCjs = createRequire(__filename)
 
 /**
  * admin 构建产物目录：
@@ -164,6 +175,47 @@ function normalizeUserAgent(): void {
   }
 }
 
+/**
+ * 自动更新（P4）：
+ * - **未打包态零网络**：不 import electron-updater，只返回一个「不检查」的控制器；
+ * - 打包态：用 createRequire 装载 electron-updater（dependencies 里的运行时依赖，由
+ *   electron-builder 随包收录；`build.externalizeDeps` 默认把 dependencies 外置，
+ *   不打进主进程 bundle），由 `resources/app-update.yml`（publish = github）决定通道。
+ * - 更新下载完成 → 模态确认 → `quitAndInstall()`（NSIS 静默升级，未签名可用，见 D5）。
+ */
+async function setupUpdater(): Promise<UpdaterController> {
+  const currentVersion = app.getVersion()
+
+  if (!app.isPackaged) {
+    return setupAutoUpdater({
+      isPackaged: false,
+      currentVersion,
+      log: (message) => console.info(message),
+    })
+  }
+
+  const { autoUpdater } = requireCjs('electron-updater') as { autoUpdater: AutoUpdaterPort }
+  return setupAutoUpdater({
+    isPackaged: true,
+    currentVersion,
+    autoUpdater,
+    confirmInstall: async ({ version }) => {
+      const { response } = await dialog.showMessageBox({
+        type: 'info',
+        title: '发现新版本',
+        message: `Walnut Admin ${version} 已下载完成`,
+        detail: `当前版本 ${currentVersion}。重启应用即可完成安装；选择「稍后」会在退出应用时自动安装。`,
+        buttons: ['立即重启', '稍后'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      })
+      return response === 0
+    },
+    log: (message) => console.info(message),
+  })
+}
+
 async function bootstrap(): Promise<void> {
   // Windows 通知需要 AppUserModelID 才有正确的来源标识；与 electron-builder 的 appId 对齐。
   app.setAppUserModelId('com.walnut.admin.desktop')
@@ -197,11 +249,29 @@ async function bootstrap(): Promise<void> {
 
   createMainWindow()
 
+  // 更新是锦上添花：模块缺失 / 初始化异常时降级为「不检查」，绝不让壳启动失败。
+  let updater: UpdaterController = {
+    enabled: false,
+    checkForUpdates: async () => {
+      console.warn('[desktop/updater] 更新模块不可用，本次检查被忽略')
+    },
+  }
+  try {
+    updater = await setupUpdater()
+  } catch (error) {
+    console.error(`[desktop/updater] 初始化失败，跳过自动更新：${String(error)}`)
+  }
+
   const tray = createAppTray({
     showMainWindow: focusMainWindow,
     quit: () => app.quit(),
+    checkForUpdates: () => {
+      void updater.checkForUpdates()
+    },
   })
-  console.log(tray ? '[desktop] 托盘已创建（菜单：打开主窗 / 退出）' : '[desktop] 托盘未创建')
+  console.log(
+    tray ? '[desktop] 托盘已创建（菜单：打开主窗 / 检查更新 / 退出）' : '[desktop] 托盘未创建',
+  )
 
   // Windows 直接带协议 URL 启动时（未运行实例），URL 在 process.argv 里。
   const initialLink = findDeepLink(process.argv)

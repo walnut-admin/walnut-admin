@@ -1,15 +1,17 @@
 import type { Tray } from 'electron'
+import type { TrayMenuHandlers } from './tray-menu'
 import { join } from 'node:path'
 import process from 'node:process'
 import { app, Tray as ElectronTray, Menu, nativeImage } from 'electron'
-export interface TrayHandlers {
-  showMainWindow: () => void
-  quit: () => void
+import { buildTrayMenuTemplate } from './tray-menu'
+
+export interface TrayHandlers extends TrayMenuHandlers {
   log?: (message: string) => void
 }
 
 /**
- * 托盘（P2 最小形态）：图标 + 两项菜单（打开主窗 / 退出），双击 / 单击聚焦主窗。
+ * 托盘（P2 最小形态 + P4 检查更新）：图标 + 菜单（打开主窗 / 检查更新 / 退出），
+ * 双击 / 单击聚焦主窗。
  *
  * 刻意**不做**「关闭窗口后常驻托盘」：本批窗口关闭即退出（`window-all-closed` → quit），
  * 托盘只作为窗口存在期间的系统入口与退出通道。常驻模式需要连同「隐藏窗口 + 单实例重开」
@@ -32,13 +34,7 @@ export function createAppTray(handlers: TrayHandlers): Tray | null {
 
   const tray = new ElectronTray(image)
   tray.setToolTip('Walnut Admin')
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: '打开主窗', click: handlers.showMainWindow },
-      { type: 'separator' },
-      { label: '退出', click: handlers.quit },
-    ]),
-  )
+  tray.setContextMenu(Menu.buildFromTemplate(buildTrayMenuTemplate(handlers)))
   tray.on('click', handlers.showMainWindow)
   tray.on('double-click', handlers.showMainWindow)
 
