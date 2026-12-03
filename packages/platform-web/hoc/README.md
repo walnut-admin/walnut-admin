@@ -15,13 +15,15 @@
 
 无桶入口（与 `client` / `http` 同口径：纯子路径消费）。说明符**不带扩展名**：
 
-| 入口                                   | 指向                              | 内容                                                                     |
-| -------------------------------------- | --------------------------------- | ------------------------------------------------------------------------ |
-| `@walnut/hoc/WithValue`                | `src/WithValue.tsx`               | `WithValue` HOC + `WithValueProps` / `WithValueProp` 类型                |
-| `@walnut/hoc/optimisticAsyncComponent` | `src/optimisticAsyncComponent.ts` | `createOptimisticAsyncComponent` 工厂 + options / shell props / 组件类型 |
+| 入口                                   | 指向                              | 内容                                                                                                      |
+| -------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `@walnut/hoc/WithValue`                | `src/WithValue.tsx`               | `WithValue` HOC + `WithValueProps` / `WithValueProp` 类型                                                 |
+| `@walnut/hoc/valueCodec`               | `src/valueCodec.ts`               | `valueType` / `valueSeparator` 的纯函数 codec（`decodeTypedValue` / `encodeTypedValue` / `coerceScalar`） |
+| `@walnut/hoc/optimisticAsyncComponent` | `src/optimisticAsyncComponent.ts` | `createOptimisticAsyncComponent` 工厂 + options / shell props / 组件类型                                  |
 
 `./WithValue` 写成字面量而不是靠通配：它是包里唯一的 `.tsx`，`./*` → `./src/*.ts`
 不含 `.tsx`，两条必须并存（`lint:exports` 会同时核对字面量目标存在与通配命中）。
+`./valueCodec` 也按字面量登记：它是 UI 组件直接消费的稳定入口，别让它只靠通配命中。
 
 ## `createOptimisticAsyncComponent`：一个函数两种模式
 

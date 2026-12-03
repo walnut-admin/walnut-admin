@@ -10,6 +10,7 @@
   ],
   "exports": {
     "./WithValue": "./src/WithValue.tsx",
+    "./valueCodec": "./src/valueCodec.ts",
     "./*": "./src/*.ts"
   },
   "scripts": {
