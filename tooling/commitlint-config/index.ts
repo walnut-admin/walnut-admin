@@ -6,6 +6,8 @@ const SCOPES = [
   'desktop',
   // 移动端（apps/mobile-app：Vue 3 + Vite web 内核 + Capacitor Android 壳，2026-12-04 M1）
   'mobile-app',
+  // 微信小程序（apps/miniapp：Taro 4.3 + Webpack5 + Vue 3，2026-12-04 M2）
+  'miniapp',
   'server',
   'docs',
   // 全链路沙盒测试包（apps/e2e：真实浏览器 × 真实后端 × 独立库）

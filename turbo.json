@@ -33,7 +33,8 @@
   // platform 规则也继续匹配。轴完整性由 `pnpm walnut lint:turbo-cache` 的两条规则守：
   //   · tag-axis-coverage —— 每包恰好 1 个 kind-* + 1 个 platform-* + 0..1 个 layer-*；
   //   · tag-axis-value    —— 只许 `kind-{app,lib,tooling,generated}` /
-  //                          `platform-{any,web,node}` / `layer-{infra}`（拼错一个字即红）。
+  //                          `platform-{any,web,node,mini}` / `layer-{infra}`（拼错一个字即红）。
+  //                          platform-mini 是 2026-12-04 M2 新增的小程序轴值（D12）。
   "boundaries": {
     "tags": {
       // 库只能依赖库 / 生成物 / 工具链（2026-12-02 · C5 起 allow）。
@@ -81,6 +82,18 @@
         "dependencies": {
           // 前端包只能依赖 web 或平台无关包（2026-12-02 · C4 起由 deny 升 allow）。
           "allow": ["platform-web", "platform-any"]
+        }
+      },
+      // 小程序（微信小程序 / Taro 运行时，2026-12-04 · M2 / D12）。
+      // 小程序运行环境**不是浏览器**：没有 DOM / XHR / XHR 侧 axios adapter，也没有 Node 的
+      // process / Buffer；UI 与传输必须走 Taro 自己的实现。因此它的消费面只放 mini + any：
+      //   · 误引 platform-web 的包（@walnut/client / @walnut/http / @walnut/ui…）直接判红；
+      //   · 误引 platform-node 的后端包同理。
+      // 这条规则与桌面壳的路线 A（platform-web、不新增 platform-desktop）互认：
+      // 只有小程序新增轴值。反向断言（每个 key 必须有包声明它）由 lint:turbo-cache 守。
+      "platform-mini": {
+        "dependencies": {
+          "allow": ["platform-mini", "platform-any"]
         }
       },
       // 生成物包（`@walnut/api-types`，2026-11 批次 4 · D9 起在 `packages/generated/` 下）。
