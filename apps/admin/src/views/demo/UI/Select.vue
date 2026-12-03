@@ -1,6 +1,9 @@
 <script lang="ts" setup>
-import type { SelectMixedOption } from 'naive-ui/es/select/src/interface'
+import type { SelectProps } from 'naive-ui'
 import { reactive, ref } from 'vue'
+
+// naive-ui 根入口不导出 SelectMixedOption（只在 select/src/interface 私有路径），从公开 props 派生。
+type SelectMixedOption = NonNullable<SelectProps['options']>[number]
 
 defineOptions({
   name: 'SelectDemo',

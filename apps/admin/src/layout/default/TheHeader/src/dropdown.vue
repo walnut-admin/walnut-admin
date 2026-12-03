@@ -1,5 +1,5 @@
 <script lang="tsx" setup>
-import type { DropdownMixedOption } from 'naive-ui/lib/dropdown/src/interface'
+import type { DropdownMixedOption } from '@/types/naive'
 // TODO 111
 import WIcon from '@walnut/ui/components/Icon/index'
 import { computed, useTemplateRef } from 'vue'

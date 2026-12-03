@@ -2,7 +2,6 @@ import type { IHooksUseProps } from '@walnut/client/hooks/core/useProps'
 
 import type { NullableRecord, StringOrNumber } from 'easy-fns-ts'
 import type { DataTableBaseColumn, DataTableFilterState, DataTableSortState } from 'naive-ui'
-import type { SorterMultiple } from 'naive-ui/es/data-table/src/interface'
 
 import type { Ref } from 'vue'
 import type { WTable } from '../types'
@@ -19,6 +18,9 @@ import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { extractDefaultFormDataFromSchemas } from '../../../Form/src/utils'
 import { generateDefaultSortParams, generateSortParams } from '../utils'
+
+// naive-ui 根入口不导出 SorterMultiple（只在 data-table/src/interface 私有路径），从公开列类型派生。
+type SorterMultiple = Extract<NonNullable<DataTableBaseColumn['sorter']>, { multiple: number }>
 
 export function useTableAPI<T>(
   inst: Ref<WTable.Inst.NDataTableInst | null>,

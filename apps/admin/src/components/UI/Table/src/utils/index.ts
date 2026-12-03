@@ -1,11 +1,13 @@
 import type { BaseSortParams } from '@walnut/contract'
-import type { DataTableSortState } from 'naive-ui'
-import type { SorterMultiple } from 'naive-ui/lib/data-table/src/interface'
+import type { DataTableBaseColumn, DataTableSortState } from 'naive-ui'
 import type { ComputedRef } from 'vue'
 import type { WTable } from '../types'
 import { getBoolean } from '@walnut/client/browser/shared'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreLocale } from '@/store/modules/app/app-locale'
+
+// naive-ui 根入口不导出 SorterMultiple（只在 data-table/src/interface 私有路径），从公开列类型派生。
+type SorterMultiple = Extract<NonNullable<DataTableBaseColumn['sorter']>, { multiple: number }>
 
 export const extendedTablePropKeys: (keyof WTable.Props)[] = [
   'testId',

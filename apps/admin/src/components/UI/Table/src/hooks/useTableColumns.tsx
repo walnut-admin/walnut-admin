@@ -1,8 +1,7 @@
 import type { IHooksUseProps } from '@walnut/client/hooks/core/useProps'
 import type { IWalnutTableListState } from '@walnut/contract'
 import type { Recordable } from 'easy-fns-ts'
-import type { DropdownOption, TagProps } from 'naive-ui'
-import type { FilterOption } from 'naive-ui/es/data-table/src/interface'
+import type { DataTableBaseColumn, DropdownOption, TagProps } from 'naive-ui'
 import type { Ref } from 'vue'
 import type { WTable } from '../types'
 import { getBoolean, getFunctionBoolean } from '@walnut/client/browser/shared'
@@ -20,6 +19,9 @@ import { getDictDataFromMap, initDict } from '@/hooks/core/useDict'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { getTableTranslated } from '../utils'
+
+// naive-ui 根入口不导出 FilterOption（只在 data-table/src/interface 私有路径），从公开列类型派生。
+type FilterOption = NonNullable<DataTableBaseColumn['filterOptions']>[number]
 
 // Extend Naive UI columns
 export function useTableColumns<T>(

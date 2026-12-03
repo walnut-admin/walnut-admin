@@ -1,9 +1,8 @@
 <script lang="tsx" setup generic="T extends Record<string, any>">
 import type { StringOrNumber, TreeNodeItem } from 'easy-fns-ts'
-import type { DropdownOption, TreeInst, TreeOption } from 'naive-ui'
-import type { DropdownMixedOption } from 'naive-ui/es/dropdown/src/interface'
-import type { TreeNodeProps, TreeRenderProps } from 'naive-ui/es/tree/src/interface'
+import type { DropdownOption, TreeInst, TreeOption, TreeProps } from 'naive-ui'
 import type { ICompUITreeInst, ICompUITreeProps } from './types'
+import type { DropdownMixedOption } from '@/types/naive'
 import { useProps } from '@walnut/client/hooks/core/useProps'
 
 import { findPath, formatTree, treeToArr } from 'easy-fns-ts'
@@ -31,6 +30,11 @@ const props = defineProps<ICompUITreeProps<T>>()
 const emits = defineEmits<{ hook: [inst: ICompUITreeInst<T>] }>()
 
 type TreeKey = StringOrNumber
+
+// naive-ui 根入口不导出 TreeNodeProps / TreeRenderProps（只在 tree/src/interface 私有路径），
+// 从公开的 TreeProps 上派生，语义不变。
+type TreeNodeProps = NonNullable<TreeProps['nodeProps']>
+type TreeRenderProps = Parameters<NonNullable<TreeProps['renderPrefix']>>[0]
 
 const value = defineModel<TreeKey | TreeKey[]>('value')
 

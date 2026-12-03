@@ -1,5 +1,5 @@
 <script lang="tsx" setup>
-import type { DropdownMixedOption } from 'naive-ui/es/dropdown/src/interface'
+import type { DropdownMixedOption } from '@/types/naive'
 import { computed } from 'vue'
 
 import { useDropdown } from '@walnut/ui-composite/components/Dropdown/useDropdown'

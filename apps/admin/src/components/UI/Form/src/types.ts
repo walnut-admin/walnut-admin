@@ -28,7 +28,6 @@ import type {
   InputOtpProps,
   SliderProps,
 } from 'naive-ui'
-import type { LabelAlign, LabelPlacement } from 'naive-ui/es/form/src/interface'
 import type { ComputedRef, CSSProperties, Ref, VNode } from 'vue'
 
 import type { ICompUIButtonRetryProps } from '@walnut/ui-composite/components/ButtonRetry/index'
@@ -60,6 +59,11 @@ import type { ICompVendorTinymceProps } from '@walnut/ui-plugin/components/Tinym
 import type { ICompBusinessDictProps } from '@/components/Business/Dict'
 import type { ICompExtraIconPickerProps } from '@/components/Extra/IconPicker'
 import type { ICompExtraLocaleSelectProps } from '@/components/Extra/LocaleSelect'
+
+// naive-ui 根入口不导出 LabelAlign / LabelPlacement（只在 form/src/interface 私有路径），
+// 从公开的 FormItemProps 派生。
+type LabelAlign = NonNullable<FormItemProps['labelAlign']>
+type LabelPlacement = NonNullable<FormItemProps['labelPlacement']>
 
 export declare type RuleType =
   | 'string'
