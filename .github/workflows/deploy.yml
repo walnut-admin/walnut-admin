@@ -385,6 +385,19 @@ jobs:
             echo "仍保留的 mongo 相关卷（若有）："
             docker volume ls --format '{{.Name}}' 2>/dev/null | grep -i mongo || echo "  （无）"
 
+            # ---- 数据库结构迁移（migration:run）----
+            #
+            # 为什么必须在 seed 之前：应用启动**不**自动跑迁移（backend/postgresql.md 明文口径），
+            # 全新数据卷里没有表 —— seed 的前置检查会因缺 app_setting 表拒绝执行（v0.2.0/v0.2.1/
+            # v0.2.2 三连失败的根因）。跑完迁移建好表结构，seed 才能注入参考数据，backend 才能就绪。
+            # 幂等：migration:run 记录已执行迁移，重复部署只跑未执行的增量。
+            echo "--- phase: 数据库结构迁移（migration:run）"
+            docker compose exec -T backend sh -c \
+              'test -f node_modules/typeorm/typeorm.js && test -f dist/apps/cli/src/data-source.cli.js' \
+              || { echo "ERROR: backend 镜像缺 typeorm CLI 或 data-source 编译产物，无法跑迁移"; exit 1; }
+            docker compose run --rm -T backend \
+              node node_modules/typeorm/typeorm.js migration:run -d dist/apps/cli/src/data-source.cli.js
+
             echo "=== 部署后 ==="
             docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
             docker inspect --format '{{.Name}} → {{.Config.Image}}' walnut-nginx walnut-frontend walnut-backend
