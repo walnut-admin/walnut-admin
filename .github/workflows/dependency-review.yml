@@ -1,0 +1,29 @@
+name: Dependency review
+
+# G2：PR 增量依赖闸（GitHub 原生 dependency-review-action）。
+#
+# 它只看本 PR 的依赖 diff：critical / high 拉新即红。零基线维护，与 G1 的快照闸互补 ——
+# G1 管仓库全量（存量只减不增、防新人绕过 PR），G2 管 PR 增量（评审时就能看见）。
+#
+# **本文件不需要 secrets**。workflow 里禁止把 secrets 上下文写进 step/job 的 if
+# （GitHub 会把整个文件判为 "Invalid workflow file"、启动即失败 0 个 job；教训见 ci.yml 顶部）。
+# 该 action 也不需要任何 token 之外的凭据：仓库的 Dependency Graph 已由 GitHub 侧提供。
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    name: Dependency review (fail on high)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Dependency review
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high

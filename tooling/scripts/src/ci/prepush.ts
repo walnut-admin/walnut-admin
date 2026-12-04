@@ -399,6 +399,14 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: '「升级依赖」在本仓 = 改 catalog 一行，而改了声明忘了 `pnpm install` 时**本地必然全绿**（所有门禁都用既有 node_modules）、**CI 必然红**（`--frozen-lockfile`），连打 tag 的发版面一起炸。这是唯一看得见它的地方。',
   },
   {
+    id: 'audit',
+    label: '依赖审计快照（新增 (GHSA, pkg) 即红）',
+    // 快照文件与初值由批 7 登记完成后生成（`pnpm walnut audit:baseline`）；在它生成之前
+    // 本段以「前置条件未满足」退出 2 并打印生成指引 —— 这是门禁先落地的预期状态，不是 crash。
+    argv: ['audit:check'],
+    why: '存量漏洞不阻塞推送，但**新增**一条带洞依赖必须在推送前红，而不是等下一轮 Dependabot 扫描再积出几百条。与 auditConfig 互补：ignore 挡已判不可达的条目，快照兜真实可达但暂未修的存量（只减不增，清一条删一条）。',
+  },
+  {
     id: 'nginx-headers',
     label: '入口 nginx 安全响应头（conf.d）',
     argv: ['lint:nginx-headers'],

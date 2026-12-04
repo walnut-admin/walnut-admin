@@ -49,6 +49,7 @@ describe('releaseBatteryArgvs —— 会跑的那几行', () => {
       ['types:check:root'],
       ['exec', 'turbo', 'run', 'test'],
       ['syncpack:lint'],
+      ['audit:check'],
       ['change', 'check'],
       ['lint:workflows'],
       ['lint:workflows-shell'],

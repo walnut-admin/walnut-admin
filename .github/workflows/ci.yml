@@ -255,6 +255,12 @@ jobs:
       - name: Dependency consistency (syncpack)
         run: pnpm walnut syncpack:lint
 
+      # G1 快照闸：存量漏洞记在 tooling/scripts/src/ci/audit-baseline.json（批 7 登记完成后
+      # 由 `pnpm walnut audit:baseline` 生成初值），当前命中必须是快照子集 —— 新增
+      # (GHSA, pkg) 即红，存量不阻塞。快照缺失时这一步会明确报「先跑 audit:baseline」。
+      - name: Dependency audit snapshot (pnpm walnut audit:check)
+        run: pnpm walnut audit:check
+
       # 拦住「某个包的版本漂出 versioning.fixed 组」——在本 PR 上拦，而不是等到发版那天
       # 才发现 fixed 组锁步失败（那时 tag 与镜像已经在路上）。
       - name: Workspace version lockstep (pnpm change check)

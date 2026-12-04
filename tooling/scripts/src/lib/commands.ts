@@ -609,6 +609,14 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-check-catalog-lockstep'],
   },
   {
+    id: 'audit:check',
+    group: '门禁',
+    label: '依赖审计快照比较（当前 pnpm audit 命中 ⊆ 快照）',
+    why: '存量漏洞不阻塞推送，但新增 (GHSA, pkg) 必须当场红；快照只减不增，清一条删一条。与 auditConfig.ignoreGhsas 互补：那层挡已判不可达的条目，这层兜真实可达但暂未修的存量。',
+    argv: ['exec', 'walnut-audit-check'],
+    budgetMs: 5 * MINUTE,
+  },
+  {
     id: 'lint:nginx-headers',
     group: '门禁',
     label: '入口 nginx 安全响应头（conf.d）',
@@ -745,6 +753,22 @@ export const COMMANDS: readonly Command[] = [
     label: '列出可升级的依赖（taze major -l）',
     why: '只读：先看哪些包有大版本，再决定逐条升。',
     argv: ['exec', 'taze', 'major', '-l'],
+  },
+  {
+    id: 'audit:baseline',
+    group: '依赖',
+    label: '生成依赖审计快照（pnpm audit --json → audit-baseline.json）',
+    why: 'audit:check 的真源：快照只记录「预期存留」的 (GHSA, pkg)，每条 reason 指向 auditConfig 条目 / 残余注释 / 处置决定。重跑保留已有 reason，并移除已无命中的旧条目。',
+    argv: ['exec', 'walnut-audit-baseline'],
+    budgetMs: 5 * MINUTE,
+  },
+  {
+    id: 'security:reconcile',
+    group: '依赖',
+    label: 'GitHub Dependabot open alerts 对账（只读三张清单）',
+    why: 'pnpm 的接受清单与 GitHub 告警看板是两本账：不按季度对账，「已接受」会一直开在 207 条的看板上、真欠账被淹没。本命令只读输出可 dismiss / 应关注 / 新增欠账，不执行 dismiss。',
+    argv: ['exec', 'walnut-security-reconcile'],
+    budgetMs: 5 * MINUTE,
   },
   {
     id: 'knip',
