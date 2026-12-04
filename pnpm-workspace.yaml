@@ -332,6 +332,19 @@ overrides:
   # glob 14 自带 minimatch 11.0.9（干净副本），顺带闭环 minimatch@10.2.6 运行期残余。
   # 验收：server build + 单测 + compodoc 文档生成 + 邮件模板渲染路径（glob.sync 调用面跨 13→14）。
   glob@13.0.6: 14.0.7
+  # html-minifier：miniapp(dev) → @tarojs/webpack5-runner@4.3.3（声明 ^4.0.0，锁内 4.0.0）→
+  # MiniPlugin 的 minifyXML 分支 `require('html-minifier').minify`（仅 collapseWhitespace 开启时执行，
+  # 本仓 miniapp 配置未开启该开关，构建期不触发；副本仍在安装面）。
+  # 锁内 4.0.0 命中两条 high：GHSA-pfq8-rq6v-vf5m（vulnerable <=4.0.0）与
+  # GHSA-9wmg-23wv-h297（>=3.1.1 <5.0.1）。官方 4.x 线无补丁，修复只存在于 5.x ⇒ 必须跨 major
+  # 4→5。取满足 24h 龄期的最新 5.x：5.5.2 发布于 2026-12-03T08:55:59Z（复核时龄期约 20h，不足）
+  # ⇒ 落 5.5.1（2026-12-02T09:23:38Z，龄期约 44h）。5.x 为 ESM-only（type: module，exports 仅
+  # import），与 Taro 的 CJS `require` 存在潜在不兼容（Node 24 的 require(esm) 可兜底无 TLA 的
+  # ESM）；因本仓未开 minifyXML，构建不会执行该 require，API 面风险需人工复核。
+  # 回退路径：若后续开启 minifyXML 或升级 Taro 后该 require 报 ERR_REQUIRE_ESM/API 变化，
+  # 删除本条 override 并重装（或 `git revert` 本提交）；届时两条 GHSA 转接受登记（判据②）。
+  # 验收：pnpm -C apps/miniapp build（weapp）通过；锁内 html-minifier 仅 5.5.1。
+  html-minifier: 5.5.1
   # i18next：server(dev) → @compodoc/compodoc@2.0.0 的**精确钉 26.3.3**（再往上是
   # @compodoc/ngd-transformer 等，不影响）。锁内该副本命中 GHSA-6jcc-5g8w-32mx（moderate，
   # deepExtend 递归继承内建原型、可污染共享内建对象的 DoS，patched >=26.3.4）。
