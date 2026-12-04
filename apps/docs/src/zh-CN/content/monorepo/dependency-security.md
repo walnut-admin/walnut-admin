@@ -1,0 +1,174 @@
+# 依赖安全治理：三档处置、门禁与对账
+
+> **这一页回答什么**：拿到一条漏洞告警该走哪条路、门禁什么时候会红、红了怎么办、
+> GitHub 侧的告警看板怎么和 pnpm 侧的接受登记对账。
+>
+> **口径**：本页不抄读数（告警数 / 包数 / 版本号都会腐烂）。现状以命令输出与
+> `pnpm-workspace.yaml` 为准；新增或修改处置规则时先改判据，再改这里的文字。
+
+## 0. 三本账，各管一段
+
+| 账本        | 位置                                                                                                       | 记什么                                           | 谁在看                                              |
+| ----------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------- |
+| 接受登记    | `pnpm-workspace.yaml` 的 `auditConfig.ignoreGhsas`                                                         | 已判**不可达**的 (GHSA, 包) 及判据               | `pnpm audit` 直接过滤，不进输出                     |
+| audit 快照  | `audit-baseline.json`（规划中，由 `pnpm walnut audit:baseline` 生成，与 `tooling/scripts/src/ci/` 同目录） | **真实可达但暂未修**的存量，每条带 reason 指针   | `pnpm walnut audit:check` 只允许「当前命中 ⊆ 快照」 |
+| GitHub 看板 | Dependabot alerts                                                                                          | 上游 advisory 的全部 open 告警，不认 pnpm 的登记 | 人 + `pnpm walnut security:reconcile` 对账          |
+
+三层**互补、不互相替代**：`ignoreGhsas` 让不可达项不进 audit；快照兜住真实可达的存量；
+Dependabot 看板是上游视角的全集。只改其中一层，另两层就会漂。
+
+## 1. 三档处置判据
+
+### 档一 · 升级（第一选择）
+
+semver 兼容范围内有补丁 → 改 **catalog** 或直接依赖声明。本仓「升级依赖」通常就是改
+`pnpm-workspace.yaml` 的 `catalog:` 一行（见 [pnpm Catalog](./pnpm-catalog.md)）。
+
+判据：消费者声明的范围**允许**补丁版本，且升级后锁文件真的解析到新版本。改了声明没跑
+`pnpm install` 会在 CI 的 `--frozen-lockfile` 与 `lint:lockfile` 段当场红。
+
+### 档二 · override 钉版
+
+适用：消费者声明的范围允许补丁版，但锁文件冻结在旧解析；或需要跨 consumer 统一同一份副本。
+在 `pnpm-workspace.yaml` 的 `overrides:` 段钉版。**每条必须四件套**（缺一件就不许合）：
+
+```yaml
+overrides:
+  # ① 链路上下文：谁拉的、哪条边、运行时还是构建期
+  # ② GHSA 引用：命中的 advisory 与 patched 范围
+  # ③ 钉版理由：为什么是这个版本、为什么不跨 major
+  # ④ 验收标准：跑什么能证明没坏
+  some-package: 1.2.3
+```
+
+- **跨 major 的钉版必须真实构建验证**（simple-git 4.x 先例）：编译通过不等于调用面没变，
+  要列出实际跑过的构建 / 测试 / 页面回归。
+- **只钉命中的消费者副本**时用 selective override（`'glob@13.0.6': '14.0.7'` 形态），
+  不要用一个全局键把别的 major 线一起改掉。
+- 钉版是**临时脚手架**：上游升级后要复核消费者声明范围，能解除就解除（`tar` 这类
+  electron-builder 链上的 override 尤其如此）。
+
+### 档三 · 接受登记
+
+只有满足下列判据之一才允许进 `auditConfig.ignoreGhsas`，**每条都要带注释说明是哪一档**：
+
+1. ① **仅 docs 站**：只在文档站构建 / 预览时可达，不随 admin / server 产物出包；
+2. ② **仅构建期工具链**：只在构建期执行，不进 dist、不进运行时；
+3. ③ **装了不加载**：服务端装了但运行期不加载（可选 peer 的未使用 adapter、bin-only 依赖等）。
+
+**真实可达且处置不了的项不许登记**。这类走 `pnpm-workspace.yaml` 文件尾的**残余注释**显式
+留痕（不下 ignore），让它们继续出现在 `pnpm audit` 输出里，直到有补丁或换掉消费链。
+登记 / 残余的复评触发照抄文件头：docs 站升级批次、对应上游发补丁、mailer 启用 MJML adapter、
+或下一次 audit 基线复核（**复核先删已无命中的登记条目，再重跑**）。
+
+反例：嫌告警吵就 ignore、把整条工具链加进 ignore 只留结论、reason 写「accepted」而不写指针
+—— 这三种都会让下一轮的人无法判断它为什么可以留下。
+
+## 2. 处置决策树
+
+1. **定位链路**：`pnpm -C <importer> why <pkg>`，或直接读 `pnpm-lock.yaml` 的
+   `importers:` / `packages:` 段。同包多 major 共存是常态，必须逐副本对 `vulnerable_range` 判命中。
+2. **判可达性**：运行期可达 / 仅构建期 / 仅 docs / 装了不加载。判据要能说出来源
+   （哪条边、哪个 adapter、哪个 bin）。
+3. **可达** → 档一升级；范围允许但锁文件不跟 → 档二 override；无补丁 → 在
+   「换包 / 升父包 / 等上游」三选一，并把选择写进残余注释或处置记录。
+4. **不可达** → 档三登记，写明判据 ①②③ 中的哪一个。
+5. **落门禁**：任何「新增」都必须能被 G1 或 G2 拦住（见下节）；修完 / 登记完再更新快照。
+
+## 3. 门禁清单
+
+| 闸                                      | 触发面                                                                                           | 何时红                                                                                        | 红了怎么办                                                                                                                                    |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **G1** `pnpm walnut audit:check`        | 本地 `prepush`（`tooling/scripts/src/ci/prepush.ts` 的 `audit` 段）、CI 的 quality job、发版电池 | 当前 `pnpm audit` 出现快照外的 **(GHSA, 包)**；快照文件缺失时是「前置条件未满足」（退出码 2） | 先按决策树处置新增项；确认要存留就 `pnpm walnut audit:baseline --reason "<指针>"` 更新快照并 review。快照缺失就先跑 `audit:baseline` 生成初值 |
+| **G2** `dependency-review`              | PR（`.github/workflows/dependency-review.yml`）                                                  | 本 PR 新增依赖里有 critical / high（`fail-on-severity: high`）                                | 升级 / 钉版 / 换包；它只看增量，不接受「存量也有」作为理由                                                                                    |
+| **G3** `pnpm walnut security:reconcile` | 人工季度对账 + 大升级批次后                                                                      | 不红：只读输出三张清单                                                                        | 按第 4 节 dismiss / 处置；新增欠账回到决策树                                                                                                  |
+| **G4** Dependabot version-update PR     | **未开启**（有意取舍）                                                                           | —                                                                                             | 本仓升级节奏是 catalog + 人工批次，自动 PR 会绕过批次验收并冲掉 overrides；将来要开只考虑 minor / patch + 分组 + 低频                         |
+
+补充：**G1 的「只减不增」是刻意的**。清账完成前 audit 全量是红的，按阈值设闸会立刻被整段
+豁免；快照让存量可见、新增必红。清掉一条就从快照删一条 —— `audit:check` 会把「快照里已无命中」
+的条目提示出来，删除动作本身就是清账进度。
+
+## 4. GitHub 侧对账 SOP
+
+### 4.1 拉取 open alerts
+
+- 端点：`GET /repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100`；
+- **不支持 `page` 参数**（会 400），必须读响应 `Link` 头的 `rel="next"` 游标翻页；
+- 认证：本地 `git credential fill` 里的 PAT（alerts 端点要求 `security_events` 或 repo admin）。
+  仓库里已把方法固化成 `pnpm walnut security:reconcile`（`tooling/scripts/src/ci/security-reconcile.ts`），
+  它只读、不执行任何写操作。
+
+### 4.2 三张清单怎么用
+
+- **可 dismiss**：GHSA 命中 `auditConfig.ignoreGhsas` —— 已按判据 ①②③ 接受，GitHub 侧可以关；
+- **应关注**：命中 audit 快照 —— 真实可达但暂未修，保持 open，按快照里的 reason 推进；
+- **新增欠账**：两边都不在 —— 回到决策树，处置完再更新登记或快照。
+
+注意：Dependabot 按「告警」计、pnpm 按「advisory × 解析副本」计，两边总数对不上是正常的。
+**对账一律以 (包, GHSA) 集合为准，不比总数。**
+
+### 4.3 dismiss 的动作与理由
+
+- `PATCH /repos/{owner}/{repo}/dependabot/alerts/{number}`，`state: "dismissed"`；
+- 理由映射：
+  - 判据 ③（装了不加载）→ `not_used`；
+  - 判据 ①②（仅 docs 站 / 仅构建期）→ `tolerable_risk`；
+- `dismissed_comment` **必须写指针**：指向 `auditConfig` 条目、残余注释或处置记录，
+  不许只写「accepted」/「已接受」。
+- 权限：dismiss 需要 `security_events` 级权限。本地 PAT 的 GET 已验证可用；**批量 dismiss 前
+  先用一条验证 PATCH 权限**，不行就换 `gh auth login` 后用 `gh api`。
+- dismiss 不等于修复：告警随时可 reopen，理由留痕在告警上；季度对账保证不漂移。
+
+## 5. 本仓案例索引
+
+### 5.1 overrides 先例（四件套范式）
+
+`pnpm-workspace.yaml` 的 `overrides:` 段每条都是先例，代表条目：
+
+| 条目                                                                          | 它示范了什么                                                                                                |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `body-parser` / `path-to-regexp`                                              | 升父包（platform-express → express）后锁文件复用旧解析，「升外壳没升到洞」——override 才让真正可达的副本换版 |
+| `devalue`                                                                     | 锁文件冻结在旧版、消费者范围允许补丁；钉 5.x 而不跨 6.x，因为 svelte 声明的是 5.x API 面                    |
+| `fast-uri`                                                                    | 钉精确版本而不是 `>=` 范围：registry 已有 4.x，范围会跨 major 解析                                          |
+| `simple-git`                                                                  | 跨 major 钉版 + **真实构建验证**（unplugin-info 的 branch / log / rev-parse 调用面）                        |
+| `uuid`                                                                        | 不追最新：选「修掉通告且 CJS 可加载」的最低版本（bull 是 `require('uuid')`）                                |
+| `sanitize-html`                                                               | 消费者钉 `~2.13.0`，但运行期 XSS 面必须 override 到 2.x 最新补丁                                            |
+| `mongoose` / `moment` / `ip-address` / `nodemailer` / `preview-email` / `zod` | 可选 peer、日志轮转、SDK 传递链的「统一副本 + 清通告」低风险收敛                                            |
+
+### 5.2 残余（不登记 ignore）
+
+只出现在 `pnpm-workspace.yaml` 文件尾的残余注释里，不登记 ignore：
+
+- **glob / minimatch**：mailer 的 HandlebarsAdapter 运行期 `require('glob')`，真实可达。
+  处置方案是**批 1 的 selective override**（只钉 mailer 精确声明的 `glob@13.0.6` → 14.0.7，
+  不碰 10.x / 13.x 的其他声明）；合入后从残余注释移除。现状以文件尾注释为准。
+- **hbs**：server 直接用 hbs 渲染邮件模板（`apps/server/apps/api/src/main.ts` 的
+  `setViewEngine('hbs')`），上游 `patched_versions` 为 null，没有修复版本 —— 保持残余，
+  等上游或做「换模板引擎」的独立任务。
+
+### 5.3 本轮判例
+
+1. **body-parser 坑**：父包升级成功不等于洞被修掉；要看锁文件里真正被解析的副本。
+2. **simple-git 跨 major**：override 跨 major 时，「编得过」不算验收，要跑构建期实际调用面。
+3. **uuid 的最低可行版本**：最新版不是默认答案，CJS / ESM 形态先于版本号做判据。
+4. **fast-uri 的精确钉版**：范围写法会把未来的 major 拉进来，安全补丁一律钉精确版本。
+5. **sanitize-html 的运行期面**：`~` 声明挡不住 override，运行期 XSS 优先于「尊重声明范围」。
+6. **glob 的 selective override**：只改 mailer 那一条声明命中的副本，避免误伤其他 major 线。
+7. **无补丁家族**（decompress / adm-zip / html-minifier / git-clone 等）：换包、升父包、
+   等上游三选一，处置不了就按判据 ② / ③ 登记，不许含糊 ignore。
+8. **计数口径差异**：Dependabot 与 `pnpm audit` 的总数天然对不上，对账只比 (包, GHSA) 集合。
+
+## 6. 运维口径（防退化）
+
+- `minimumReleaseAge`（24h 冷却）的 `minimumReleaseAgeExclude` **加条目必须带理由**；
+  现有 Babel 批次条目是范式，补丁自然成熟后整段删除。
+- `allowBuilds` 默认拒绝，白名单每条带理由；不要为了装某个包放开全局构建脚本。
+- `auditConfig.ignoreGhsas` 的复核：**先删已无命中的条目，再重跑 `pnpm audit`**；
+  新增登记必须落在判据 ①②③ 内，真实可达走残余注释。
+- audit 快照的复核：与 `auditConfig` 同期做；`audit:check` 提示「快照里已无命中」时，
+  删除对应条目并提交（那就是清账动作）。
+- 新告警的入口：第 2 节决策树 → 第 3 节门禁 → 第 4 节 GitHub 对账。
+
+相关：`pnpm-workspace.yaml` 的 overrides / auditConfig 注释是判据的原始出处；
+pnpm 的 catalog 与供应链防护见 [pnpm Catalog](./pnpm-catalog.md) 与
+[pnpm-workspace.yaml 详解](./pnpm-workspace-config.md)。
