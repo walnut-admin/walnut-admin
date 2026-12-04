@@ -906,6 +906,10 @@
   dir: tooling/scripts
   intents:
     - wide-poets-invite
+"@walnut/scripts@0.2.3":
+  dir: tooling/scripts
+  intents:
+    - mean-mails-jump
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:

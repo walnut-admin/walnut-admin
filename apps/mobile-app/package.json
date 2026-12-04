@@ -1,6 +1,6 @@
 {
   "name": "@walnut/mobile-app",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "移动端 App 骨架（Vue 3 + Vite + Capacitor）：web 内核消费共享层，Android 原生壳走 Capacitor；本批零业务内容",
   "license": "MIT",
