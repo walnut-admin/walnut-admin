@@ -52,6 +52,16 @@ pnpm --filter @walnut/miniapp bootstrap:weapp # 编译 + 产物存在性 + 主�
   不认 `exports.source` 条件的 resolver。
   只 alias 不 include 时产物里会留 TS 语法；只 include 不 alias 时解析到 `dist/index.js`。
 
+### 编译链（Webpack5）
+
+- **2026 年仍用 Webpack5 的判据**：Taro 的 vite-runner peer 仍锁 Vite ^4（已事实 EOL），
+  小程序编译没有 dev server / 真 HMR、Vite 的核心收益不存在；官方默认模板与下载量也都在
+  webpack 分支一侧。完整证据与两个重开评估的哨兵见
+  [移动端计划的 2026-12-04 D4 复议记录](../../apps/docs/src/zh-CN/content/plans/mobile-miniapp-plan.md)。
+- **持久化缓存已开启**（`cache.enable: true`）：开启首跑 15.6s → 命中缓存 4.9s（webpack
+  自身 7.15s → 0.59s），产物与开启前逐字节一致；dev 的预编译（prebundle）按 Taro 默认判据
+  显式声明为 dev-only，不污染生产包。
+
 ### Bootstrap 冒烟（`bootstrap:weapp`）
 
 运行态需要微信开发者工具（打开 `dist`），所以这里的 bootstrap 是**编译级**的：

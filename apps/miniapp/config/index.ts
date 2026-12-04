@@ -70,19 +70,33 @@ export default defineConfig<'webpack5'>(async (merge: WebpackMerge) => {
       options: {},
     },
     framework: 'vue3',
-    // D4：Taro 自带 Webpack5。**prebundle 关闭**：它只在 dev 默认开启，会再套一层
-    // esbuild 子编译（在 pnpm `hoist: false` 下多一层 loader / 依赖解析面）；本仓本来
-    // 就有 turbo 缓存，预打包收益很小。关掉后 dev / prod 走同一条主编译路径。
+    // D4 复议（2026-12-04，所有者质疑「miniapp 用 Webpack 不现代」触发专项调研）：
+    // **维持 Webpack5**。证据：① @tarojs/vite-runner 4.3.3 的 peer 仍锁 vite ^4，而
+    // Vite 4 已事实 EOL（末版 4.5.14，2025-04-30）；② 小程序编译没有 dev server、没有
+    // 真 HMR，Vite 的核心收益不存在；③ webpack5-runner 周下载 33,772 vs vite-runner
+    // 12,363，官方模板 webpack 分支锁 5.104.1，官方 issue 口径是遇坑换回 webpack 模板；
+    // ④ 强升 Vite 5/6 的社区案例全翻车、零成功；⑤ Taro 官方下一个编译器的押注是 Rspack
+    // （open PR #19694）。两个哨兵出现任一即重开评估：@tarojs/rspack-runner 的 PR #19694
+    // 进 stable；vite-runner 的 peer 松绑到桌面 Vite 8 一侧。迁移 = 换 compiler 字段一行。
+    // prebundle：Taro 的默认判据是 `config.mode !== 'production'`（dev 开、prod 关；官方
+    // 理由是 esbuild 单独打包依赖会让产物体积略微变大）。这里**显式声明同一个判据**，
+    // 而不是裸 `enable: true`——后者会在生产模式也跑 Module Federation 的预编译，把
+    // dist/prebundle/* 带进主包（2026-12-04 实测：267.1 → 380+ KB，且 app.js 改为引用
+    // remoteEntry），违背「生产单一路径 + 产物不变」。
     compiler: {
       type: 'webpack5',
       prebundle: {
-        enable: false,
+        enable: process.env.NODE_ENV === 'development',
       },
     },
-    // Taro 的 Webpack 持久化缓存默认关（模板同值）：本仓构建由 turbo 缓存，双层缓存
-    // 只会让「改了共享包源码却没重编」的排查变复杂。
+    // Webpack5 持久化缓存（官方文档「强烈建议开启」）：dev / prod 都把 cache.type 设为
+    // filesystem，缓存目录为 node_modules/.cache/webpack/<NODE_ENV>-<TARO_ENV>（dev 的
+    // prebundle 另用 node_modules/.taro）。与 turbo 缓存层次不同——turbo 缓存整次构建，
+    // webpack 缓存的是模块编译结果，单文件改动后的二次构建明显更快（2026-12-04 实测：
+    // 开启首跑 15.6s → 命中缓存 4.9s，webpack 自身 7.15s → 0.59s）。
+    // 陈旧产物排查：删 node_modules/.cache/webpack 与 node_modules/.taro 后重跑。
     cache: {
-      enable: false,
+      enable: true,
     },
     mini: {
       // P0 实验一的核心开关：把 pnpm 符号链接过来的共享包源码从 `node_modules` 豁免里
