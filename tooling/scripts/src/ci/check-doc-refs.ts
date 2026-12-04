@@ -93,6 +93,13 @@ export const ALLOWED_MISSING_PATHS: Record<string, string> = {
   // 「提及某路径**正是因为**它不存在」是合法写法，机械检查分辨不了，只能豁免：
   // 两处原文分别是「根 `scripts/` 目录已不存在」与「根 `scripts/` 目录不存在，根 scripts 只经 bin 调用」。
   'scripts/': '根 scripts/ 目录已取消（拆进 tooling/ 的 scripts 包）；引用处在说它不存在',
+  // 以下三条被「依赖安全整改计划」引用（plans/dependency-security-remediation-plan.md）：
+  'tooling/scripts/src/ci/audit-baseline.json':
+    '规划中（依赖安全整改批 8：audit:check 快照门禁的基线文件；建出来后应从本清单删掉）',
+  'apps/docs/src/zh-CN/content/monorepo/dependency-security.md':
+    '规划中（依赖安全整改批 8：依赖安全治理页；建出来后应从本清单删掉）',
+  '.github/dependabot.yml':
+    '有意不创建（评估后决定不开 Dependabot version-update PR，引用处在记录这个取舍）',
 }
 
 /**

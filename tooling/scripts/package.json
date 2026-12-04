@@ -5,6 +5,8 @@
   "description": "仓库级脚本的通用层：纯逻辑工具（src/lib）、仓库门禁（src/ci）、env 加解密（src/env）。不对外导出成品功能，只导出被其它工具包复用的模块与 bin（清单见下方 bin 字段，别在描述里抄数量）。",
   "license": "MIT",
   "bin": {
+    "walnut-audit-baseline": "./bin/audit-baseline.ts",
+    "walnut-audit-check": "./bin/audit-check.ts",
     "walnut-check": "./bin/check.ts",
     "walnut-check-adr": "./bin/check-adr.ts",
     "walnut-check-bundle-budget": "./bin/check-bundle-budget.ts",
@@ -43,6 +45,7 @@
     "walnut-lint-workflows": "./bin/lint-workflows.ts",
     "walnut-prepush": "./bin/prepush.ts",
     "walnut-scaffold-lib": "./bin/scaffold-lib.ts",
+    "walnut-security-reconcile": "./bin/security-reconcile.ts",
     "walnut-setup-env": "./bin/setup-env.ts",
     "walnut-smoke-dist": "./bin/smoke-dist.ts"
   },

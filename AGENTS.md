@@ -105,6 +105,7 @@ pnpm setup-env        # 解密 env-encrypted/ → env-local/（需根 .env.keys�
 10. **不许新建 `.mjs` / `.cjs`**：配置、ESLint 预设、bin、构建脚本一律 `.ts`；所有 `.ts` 入口都由 Node 24 原生类型剥离执行（**仓库内已无任何 `tsx` 依赖** —— 连 `apps/admin` 的 `predev` 也改走 `node`），该约束由 `ts.json` 的 `erasableSyntaxOnly` 在编译期保证（ADR 0019）。
 11. **改文档要过门禁**：`pnpm walnut lint:docs-refs` 校验正文里引用的包名与仓库路径；`pnpm walnut lint:adr` 校验 ADR 形态（形状约定见 [`adr/index.md`](./apps/docs/src/zh-CN/content/adr/index.md)）；`pnpm walnut lint:doc-ts` 校验标成 `ts` 的代码块能按 TypeScript 解析（**JSON 别标成 `ts`**，有意伪代码写 `// @pseudo`）；`pnpm walnut lint:doc-budget` 校验常驻文件没膨胀；`pnpm walnut build:docs` 会因死链失败。**别在正文里写原始 `${{ }}`**（VitePress 当 Vue 插值，构建直接炸 —— 见 [`apps/docs/AGENTS.md`](./apps/docs/AGENTS.md)）。**也别写会腐烂的计数**（包数 / bin 数 / 依赖条目数）—— 那类数字没有门禁拦得住；优先写判据。细节见同一个文件的重要约定 8 / 9。
 12. **格式化**：唯一真源是 oxfmt（配置在根 `.oxfmtrc.json`，门禁 `pnpm walnut format:check`；排序也归它：`sortPackageJson` / `sortImports`）；ESLint 已 `stylistic: false`、只用 `eslint-config-prettier` 兜底。lint-staged 顺序 `oxlint --fix` → `eslint --fix` → `oxfmt --write`（**格式化器收尾**：后跑的工具不得改写前跑工具的输出结构）。别加回 Prettier，别手改格式。
+13. **依赖安全三档处置**：漏洞告警按「升级（catalog）→ override 钉版 → 接受登记（auditConfig 判据）」三档走，判据与门禁见文档站 dependency-security 页；不许绕过 `audit:check` 快照闸新增欠账（prepush / CI 各一道）。
 
 ## 资源
 

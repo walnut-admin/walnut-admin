@@ -289,6 +289,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '🚀 CI/CD 与容器构建', link: '/content/monorepo/ci-cd' },
         { text: 'Knip 死代码检测', link: '/content/monorepo/knip' },
         { text: 'pnpm-workspace.yaml 详解', link: '/content/monorepo/pnpm-workspace-config' },
+        { text: '依赖安全治理（三档处置 / 门禁）', link: '/content/monorepo/dependency-security' },
         { text: 'Syncpack 版本一致性', link: '/content/monorepo/syncpack' },
         { text: '环境变量加密管理', link: '/content/monorepo/env-management' },
         { text: 'Worktree 环境初始化', link: '/content/monorepo/worktree' },
@@ -413,6 +414,7 @@ const sidebar: DefaultTheme.Sidebar = {
           link: '/content/plans/testing-infrastructure-rust-plan',
         },
         { text: '前后端契约收口计划', link: '/content/plans/contract-completion-plan' },
+        { text: '依赖安全整改计划', link: '/content/plans/dependency-security-remediation-plan' },
       ],
     },
     {

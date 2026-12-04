@@ -195,6 +195,7 @@ describe('pREPUSH_GATES —— 表本身', () => {
       'turbo-cache',
       'ui-layers',
       'lockfile',
+      'audit',
       'nginx-headers',
       'post-verify',
       'exports',
