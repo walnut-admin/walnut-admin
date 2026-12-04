@@ -120,6 +120,11 @@ jobs:
           mkdir -p deploy-files/nginx
           cp -a deploy/nginx/conf.d deploy-files/nginx/conf.d
           cp -a deploy/nginx/frontend-server.conf deploy-files/nginx/frontend-server.conf
+          # compose 文件本身也一起上传：服务器上那份同样是**首次初始化时手工拷贝**的，不同步
+          # 就会出现"仓库里已经没有 mongo、线上 compose 还在起 mongo"（2026-12 事故：旧 compose
+          # 读不到新的 MONGODB_* 变量，mongo 服务 crash-loop）。同步带备份 + config 校验 + 回滚，
+          # 见 Deploy on server。
+          cp deploy/docker-compose.yml deploy-files/docker-compose.yml
           # postgres / redis 两个容器的凭据都从解密产物提取：POSTGRES_* 与 backend 那份 env 的
           # DATABASE_PG_* 同源同值（compose 里 postgres 服务与 backend 连的是同一套账号）
           cat > deploy-files/.env <<EOF
@@ -217,7 +222,134 @@ jobs:
               fi
             fi
 
+            # ---- 同步 docker-compose.yml（仓库是唯一真源）----
+            #
+            # 为什么必须同步：服务器上那份 compose 是**首次初始化时手工拷贝**的（deploy/README.md），
+            # 之后仓库对 compose 的任何改动（healthcheck / 服务集合 / 卷 / 启动参数）都到不了线上。
+            # 2026-12 事故实测：服务器上还是 mongo 时代的旧 compose（`docker compose config --services`
+            # 能列出 prod-mongodb-*），新 .env 已不含 MONGODB_* ⇒ 旧 mongo 服务读空变量 crash-loop；
+            # 同时旧 compose 的 postgres 定义也与仓库不一致。
+            #
+            # 三道护栏（与 nginx 同步同形）：
+            #   1) 覆盖前把现有 compose 备份到 compose-backup/<时间戳>/；
+            #   2) 覆盖后用 `docker compose config -q` 校验（YAML 结构 + 变量插值）；
+            #   3) 校验不通过 ⇒ 从备份自动回滚，并**让部署失败**（compose 是部署骨架，不能像 nginx
+            #      那样"维持原样"继续跑 —— 否则会在旧拓扑上静默部署新镜像）。
+            if [ -f deploy-files/docker-compose.yml ]; then
+              echo "--- phase: 同步 docker-compose.yml"
+              ts="$(date +%Y%m%d%H%M%S)"
+              mkdir -p "compose-backup/$ts"
+              cp -a docker-compose.yml "compose-backup/$ts/docker-compose.yml" 2>/dev/null || true
+              cp -f deploy-files/docker-compose.yml docker-compose.yml
+              if docker compose config -q; then
+                echo "  ok   compose 已同步、config 校验通过（备份：compose-backup/$ts）"
+                echo "  服务集合：$(docker compose config --services | tr '\n' ' ')"
+              else
+                if [ -f "compose-backup/$ts/docker-compose.yml" ]; then
+                  cp -f "compose-backup/$ts/docker-compose.yml" docker-compose.yml
+                  echo "ERROR: 新的 docker-compose.yml 未通过 docker compose config，已回滚（备份：compose-backup/$ts）"
+                else
+                  echo "ERROR: 新的 docker-compose.yml 未通过 docker compose config，且没有可回滚的旧文件"
+                fi
+                exit 1
+              fi
+              # orphan 处理（所有者 2026-12 拍板：mongo 相关全部移除）：
+              # 同步后的 compose 已无 mongo 服务 ⇒ 旧 compose 创建的 prod-mongodb-* 是本项目的
+              # orphan，随下面 `docker compose up -d --remove-orphans` 自动移除（**只删容器**，
+              # 不动任何数据卷）。这里先打印将移除的孤儿容器，以及不属于本项目、不会被误删的
+              # 独立 mongo compose 项目（docker compose ls 对照）。
+              project="$(basename "$PWD")"
+              declared=" $(docker compose config --services | tr '\n' ' ') "
+              orphans=""
+              for c in $(docker ps -a --filter "label=com.docker.compose.project=$project" --format '{{.Names}}'); do
+                svc="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c" 2>/dev/null || true)"
+                case "$declared" in
+                  *" $svc "*) ;;
+                  *) orphans="$orphans $c" ;;
+                esac
+              done
+              if [ -n "$orphans" ]; then
+                echo "  WARN 检测到本项目 orphan 容器：$orphans（PG 迁移遗留的 mongo）"
+                echo "       将随本次 compose up --remove-orphans 移除（只删容器，数据卷保留）"
+              fi
+              # 独立 compose 项目里的 mongo **不归本项目管**：只检测 + 提示，绝不执行 down/rm。
+              mongo_projects="$(docker compose ls --all 2>/dev/null | grep -i mongo || true)"
+              if [ -n "$mongo_projects" ]; then
+                echo "  WARN 检测到独立的 mongo compose 项目（本流程不会删除）："
+                printf '%s\n' "$mongo_projects" | sed 's/^/       /'
+                echo "       处置：所有者确认后手工 docker compose -p <项目名> down（数据卷另行确认）"
+              fi
+              # 跨项目的 mongo 容器也点出来：若不属于本项目，--remove-orphans 不会碰它们。
+              mongo_containers="$(docker ps -a --filter 'name=prod-mongodb-' --format '{{.Names}}' || true)"
+              if [ -n "$mongo_containers" ]; then
+                echo "  WARN 检测到 mongo 容器（按 compose 项目区分归属）："
+                for c in $mongo_containers; do
+                  p="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c" 2>/dev/null || true)"
+                  echo "       $c（compose 项目：${p:-未知}）"
+                done
+                echo "       属于本项目（$project）的将随 --remove-orphans 移除；属于独立项目的请按上面的提示手工处理"
+              fi
+            fi
+
             rm -rf deploy-files
+
+            # ---- 同步数据库应用角色口令（幂等；必须在 compose up 之前）----
+            #
+            # 背景：compose 的 POSTGRES_PASSWORD 只在数据卷**首次初始化**时生效，之后改 .env
+            # **不会**改卷内角色口令。2026-12 事故：v0.2.1 换了新的随机口令，卷内还是 v0.2.0
+            # 初始化时的旧口令 ⇒ backend 认证失败 ⇒ unhealthy ⇒ `compose up --wait` 中止。
+            # 这里每次部署都把 role 的口令显式对齐到本次 env，幂等可重放。
+            #
+            # 口令不进日志、不进 argv：
+            #   - 值不放在 psql 的 `-v` 参数里（那会出现在 docker exec 的 argv / ps 里），而是用
+            #     `docker exec -e APP_PASS`（只传变量名，值由 docker CLI 从自身环境继承）带进容器；
+            #   - SQL 用 psql 的 `\getenv` 从环境取变量、`:'app_pass'` 做 SQL 字面量绑定
+            #     （引号/反斜杠由 psql 负责转义）—— SQL 文本里也没有明文；
+            #   - psql 的 stdout/stderr 全部丢弃，失败只报退出码（错误消息可能回显语句行）。
+            # 容器不存在（首部署）时跳过：此时 compose 会用 POSTGRES_PASSWORD 初始化卷与角色。
+            if docker inspect prod-postgres >/dev/null 2>&1; then
+              echo "--- phase: 同步数据库角色口令"
+              APP_USER="$(grep -m1 '^DATABASE_PG_APP_USER=' env/.env.production | cut -d= -f2- | tr -d '"')"
+              APP_PASS="$(grep -m1 '^DATABASE_PG_APP_PASS=' env/.env.production | cut -d= -f2- | tr -d '"')"
+              PG_SUPERUSER="$(grep -m1 '^POSTGRES_USER=' .env | cut -d= -f2- | tr -d '"')"
+              test -n "$APP_USER" || { echo "ERROR: env/.env.production 缺少 DATABASE_PG_APP_USER"; exit 1; }
+              test -n "$APP_PASS" || { echo "ERROR: env/.env.production 缺少 DATABASE_PG_APP_PASS"; exit 1; }
+              test -n "$PG_SUPERUSER" || { echo "ERROR: .env 缺少 POSTGRES_USER"; exit 1; }
+              if [ "$(docker inspect -f '{{.State.Running}}' prod-postgres)" != "true" ]; then
+                echo "  prod-postgres 未运行，先启动以同步口令（compose up 会复用它）"
+                docker start prod-postgres >/dev/null
+              fi
+              i=0
+              until docker exec prod-postgres pg_isready -U "$PG_SUPERUSER" -d postgres >/dev/null 2>&1; do
+                i=$((i + 1))
+                if [ "$i" -ge 60 ]; then
+                  echo "ERROR: prod-postgres 60s 内未就绪，无法同步角色口令"
+                  exit 1
+                fi
+                sleep 1
+              done
+              # 先确认 `docker exec -e APP_PASS`（只传变量名）确实把值继承进了容器。
+              # 万一没继承，psql 的 :'app_pass' 会变成空串、悄悄把口令置空 —— 宁可在这里红。
+              if ! APP_PASS="$APP_PASS" docker exec -e APP_PASS prod-postgres sh -c 'test -n "$APP_PASS"' >/dev/null 2>&1; then
+                echo "ERROR: docker exec 未能把 APP_PASS 传入容器（口令未打印）"
+                exit 1
+              fi
+              if APP_PASS="$APP_PASS" docker exec -i -e APP_PASS prod-postgres \
+                psql -U "$PG_SUPERUSER" -d postgres -v app_user="$APP_USER" >/dev/null 2>&1 <<'SQL'
+            \getenv app_pass APP_PASS
+            ALTER ROLE :"app_user" WITH PASSWORD :'app_pass';
+            SQL
+              then
+                echo "  ok   数据库角色口令已同步：$APP_USER"
+              else
+                echo "ERROR: 数据库角色口令同步失败（psql 非零退出；口令未打印）"
+                echo "       处置：确认角色 $APP_USER 已在库内存在，见 deploy/README.md 的 PG 迁移说明"
+                exit 1
+              fi
+            else
+              echo "--- phase: 同步数据库角色口令：跳过（prod-postgres 不存在，首部署由 POSTGRES_PASSWORD 初始化）"
+            fi
+
             # 只替换 IMG_TAG 行，保留服务器上的人工配置（如有）
             if grep -q '^IMG_TAG=' .env; then
               sed -i "s/^IMG_TAG=.*/IMG_TAG=${{ env.TAG }}/" .env
@@ -238,7 +370,14 @@ jobs:
             # 抛异常 ⇒ 容器起不来）。所以顺序必须是：up -d（不等）→ 注入参考数据 → 再等健康
             # （见后面 "Wait for health after seeding" 一步）。这里**不能**用 --wait，
             # 否则首次部署到空库时会在数据注入之前就超时失败。
-            docker compose up -d
+            #
+            # --remove-orphans（所有者 2026-12 拍板）：同步后的 compose 已无 mongo 服务，
+            # 旧 compose 留下的 prod-mongodb-* 在这里被清掉。它**只删除服务集合里不存在的容器**，
+            # 不碰任何数据卷 —— mongo 数据卷仍保留在服务器上，由所有者确认后手工处理。
+            docker compose up -d --remove-orphans
+            echo "mongo 容器已按 orphan 移除（若原先存在）；数据卷保留在服务器上，如确认永不再用可手动 docker volume rm"
+            echo "仍保留的 mongo 相关卷（若有）："
+            docker volume ls --format '{{.Name}}' 2>/dev/null | grep -i mongo || echo "  （无）"
 
             echo "=== 部署后 ==="
             docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
@@ -258,10 +397,10 @@ jobs:
       # /health/* 经 nginx 必须 404（挡板生效，见 W2-B）。详见 deploy/post-verify.sh
       # 按 Release 记录的 digest **核对**线上实际产物（P3-lite 的后半）。
       #
-      # 为什么"核对"而不是"改成按 digest 拉取"：compose 文件在服务器上是**手工维护的一份拷贝**
-      # （见 deploy/README.md 的首次初始化），要按 digest 拉取就得把三处 `image:` 改成
-      # `…@sha256:…` 并同步改服务器上那份 —— 漏改一次就**静默退回按 tag 拉取**，风险比收益大。
-      # 核对方案完全不碰 compose：拉取照旧走 `:vX.Y.Z`，事后逐镜像比对 RepoDigests。
+      # 为什么"核对"而不是"改成按 digest 拉取"：digest 在镜像构建完成后才产生，仓库内 compose
+      # 只能写 tag；要按 digest 拉取得在部署时动态改写 compose，多一层改写/校验就多一个静默
+      # 退回按 tag 拉取的面。核对方案完全不碰 compose：拉取照旧走 `:vX.Y.Z`，事后逐镜像比对
+      # RepoDigests。
       #
       # 它抓的是什么：tag 被重打、镜像被重建、或 registry 上被别人覆盖 —— 那时线上跑的已经不是
       # 发布时那份产物，而**只看 tag 永远看不出来**。比对不上就红，并把两边都打出来。
@@ -394,6 +533,15 @@ jobs:
             docker cp seed-staging/seed "$BID":/app/seed-ref
             docker cp seed-tooling/. "$BID":/app/seed-tooling/
 
+            echo "--- phase: db:seed:pg dry-run（装载计划 / 行数，不写入）"
+            # 部署前对账：同一条命令先跑 --dry-run。它仍会连库读表元数据、解析全部 seed 文件
+            # 并打印每张表的「文档 N / upsert 0」—— seed 资产损坏或表/列对不上会在这里红，
+            # 阻断后面的真实写入；正常输出完整留在 job 日志里供复核。
+            docker compose exec -T backend node /app/seed-tooling/bin/db-seed-pg.ts \
+              --seed-dir /app/seed-ref \
+              --env-file /app/env-local/.env.production \
+              --dry-run
+
             echo "--- phase: db:seed:pg（按 id upsert，库收敛到仓）"
             docker compose exec -T backend node /app/seed-tooling/bin/db-seed-pg.ts \
               --seed-dir /app/seed-ref \
@@ -437,9 +585,9 @@ jobs:
             set -e
             cd /home/ubuntu/walnut-admin/deploy
             if docker compose version --short | awk -F. '{ exit !($2 >= 17) }'; then
-              docker compose up -d --wait --wait-timeout 180
+              docker compose up -d --wait --wait-timeout 180 --remove-orphans
             else
-              docker compose up -d
+              docker compose up -d --remove-orphans
             fi
             echo "=== 健康检查后 ==="
             docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'

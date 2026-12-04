@@ -64,7 +64,11 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      # NestJS 冷启动实测约 40s（含启动期装配 / 迁移）：start_period 必须覆盖它，否则首批探针
+      # 失败会被计入 retries，`docker compose up -d --wait` 会在后端还没起来时提前判 unhealthy
+      # （2026-12 事故：窗口 30s 时部署 37s 就放弃 → 依赖 backend 健康的 nginx 停在 Created）。
+      # 90s = 冷启动 40s + 余量；interval / timeout / retries 保持原值不动。
+      start_period: 90s
 
   # cron / 队列消费从 web 进程分流的第二进程（D3=A：真接线）。
   # **同一镜像、只换 command**：入口 dist/apps/worker/src/main.js 由 api 的同一次 `nest build api`

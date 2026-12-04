@@ -14,10 +14,11 @@ docker compose version   # 确认 Compose v2
 
 ```bash
 mkdir -p /home/ubuntu/walnut-admin/deploy
-# 从本仓库拷贝 deploy/ 目录（docker-compose.yml、nginx/ 等；.env 与 env/ 由 CI 自动生成）
+# 从本仓库拷贝 deploy/ 目录作为初始骨架（nginx/ 等；docker-compose.yml 与 nginx/conf.d
+# 由 CI 每次部署自动同步，.env 与 env/ 也由 CI 自动生成）
 # 目录结构：
 #   /home/ubuntu/walnut-admin/deploy/
-#   ├── docker-compose.yml
+#   ├── docker-compose.yml    ← CI 每次部署同步（覆盖前备份到 compose-backup/）
 #   ├── .env                  ← CI 自动生成（IMG_TAG + 数据层密码）
 #   ├── env/.env.production   ← CI 自动生成（后端 env，见 deploy/env/README.md）
 #   ├── nginx/
@@ -78,6 +79,9 @@ images（构建推送镜像）  ┘
 cd /home/ubuntu/walnut-admin/deploy && docker compose pull && docker compose up -d --wait
 ```
 
+- 服务器上的 `docker-compose.yml` 每次部署由 CI 从仓库同步（覆盖前备份到 `compose-backup/<时间戳>/`；
+  `docker compose config` 校验失败会自动回滚并中止部署）。`up -d --remove-orphans` 会移除服务集合里
+  已不存在的旧容器 —— **只删容器，不删任何数据卷**
 - commit / PR 只跑质量门禁（`ci.yml`，不含 Docker）；只有 tag 才构建镜像
 - 构建失败的补救：在该 run 上点 **Re-run all jobs**（同一个 tag，缓存命中后会快很多）
 - 镜像 tag = 发布 tag（如 `v1.2.3`）；TCR 上同时保留 `nginx:brotli` 稳定别名
@@ -98,7 +102,7 @@ cd /home/ubuntu/walnut-admin/deploy && docker compose pull && docker compose up 
    刷新为仓内值，junction 关联只补缺不回收，签名密钥缺 ACTIVE 才现造。幂等，重复跑安全。
 4. 在 postgres 容器里用 `psql` 打印每张参考表的行数 —— 那就是可复核的证据。
 
-**语义变更（相对 mongoimport 时代，明说）**：旧通道"集合非空就整集跳过"，代价是后续版本新增的行
+**语义变更（明说）**：旧的"集合非空就整集跳过"通道，代价是后续版本新增的行
 永远到不了已有数据的库；现在收敛到仓，仓是唯一真源。**运维在后台改过的菜单名 / 设置，必须走回灌
 通道带进仓库**（`pnpm walnut db:export:pg` 出差异 → PR 审 → 随发版走），否则下次部署会被冲掉。
 
@@ -118,6 +122,29 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://www.walnut-admin.com/api/syste
 **口令凭证不在这条路径上**：演示账号与第一个管理员的口令是 OPAQUE 注册记录，**绑定本环境的
 `AUTH_OPAQUE_SECRET`**，不能随仓库发布。它的建立是显式的一次性操作（见
 [`backend/postgresql.md`](../apps/docs/src/zh-CN/content/backend/postgresql.md) 的「哪些数据刻意不在仓库里」）。
+
+### 线上导出（回灌）通道
+
+线上后台改过 `sys_role` / `sys_menu` / `sys_locale` / `sys_dict_*` 等**仓内真源表**后，必须把差异
+带回仓库，否则下次部署的 seed 会把它冲掉（收敛语义见上一节）。工具化入口：
+**Actions → DB Export → Run workflow**（`.github/workflows/db-export.yml`，仅手动触发）。
+
+- `anonymize`（默认 `true`）：脱敏导出，给开发/排查用；设 `false` 会**原样导出生产数据**，
+  workflow 会打醒目 WARN 并写进 summary。
+- `only`（可选）：逗号分隔的集合名（如 `sys_menu,sys_role`），留空 = 仓内 seed 目录的全部集合。
+- 产物是 **workflow artifact，保留 7 天，绝不挂 GitHub Release**（未脱敏时就是真实数据；
+  脱敏也是有损的，不是发行物）。服务器上的临时产物在取回后立即删除。
+
+导出在服务器 **backend 容器**里执行，连接参数用容器内已挂载的 `/app/env-local/.env.production`
+（不上传、不落盘任何 env）。取回后重生成仓内真源并 review：
+
+```bash
+pnpm walnut db:seed:reshape --from <下载并解压的导出目录>   # 快照 → apps/server/db/seed（行形态）
+git diff apps/server/db/seed                                # 只提交确实要回灌的行
+```
+
+> 导出走管理角色（`DATABASE_PG_USER`，需 superuser / BYPASSRLS）：`SET row_security = off` 对普通角色
+> 会**直接报错**而不是静默少行 —— 这是有意的 fail-loud。
 
 ### 部署后验证（post-verify）
 
@@ -246,8 +273,9 @@ docker exec walnut-nginx nginx -s reload
 ## 数据层说明
 
 - 卷名 `postgres_data` / `redis_prod_data` 都是**新卷**：PG 是本次迁移新建的库；redis 换官方镜像后
-  卷内路径从 bitnami 的 `/bitnami/redis/data` 变成 `/data`，旧卷不兼容、内容只有缓存/会话，直接弃
-  （旧 `mongodb_master_data` 卷随迁移退役，数据已由 ETL 搬入 PG，确认不再需要后在服务器上手工删）
+  卷内路径从 bitnami 的 `/bitnami/redis/data` 变成 `/data`，旧卷不兼容、内容只有缓存/会话，直接弃。
+  部署链路只创建/挂载 `postgres_data` / `redis_prod_data` / `cap_data`；服务器上的其他历史卷不在
+  本流程管理范围内，确认永不再用后可在服务器上手工 `docker volume rm`（先 `docker volume ls` 核对）
 - 卷名 `cap_data` 挂 backend 的 `/app/.data`：CAP 人机验证的 token 文件 `tokensList.json` 在那里
   （`apps/server/libs/security/src/cap/cap.service.ts`）。不挂卷时每次重建容器都从空文件开始，
   滚动重启会让**已签发但尚未校验**的 token 全部失效，前端表现为 CAP 校验失败。单实例前提不变 ——
