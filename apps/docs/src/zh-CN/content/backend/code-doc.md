@@ -18,16 +18,17 @@
 在仓库根执行：
 
 ```bash
-pnpm walnut gen:doc        # 只生成，产物落在 apps/server/.tmp/compodoc/
+pnpm walnut gen:doc        # 只生成，产物落在 apps/server/node_modules/.compodoc/
 cd apps/server && pnpm gen:doc:serve  # 生成后起本地静态服务（常驻，Ctrl+C 退出）
 ```
 
 在 `apps/server/` 下直接跑 `pnpm gen:doc` / `pnpm gen:doc:serve` 等价 —— 两条脚本定义在
 `apps/server/package.json`，`compodoc` 是包 `@compodoc/compodoc` 的 bin 名（包名不能当命令用）。
 
-生成完打开 `apps/server/.tmp/compodoc/index.html`；用 `gen:doc:serve` 时直接访问它打印的地址。
+生成完打开 `apps/server/node_modules/.compodoc/index.html`；用 `gen:doc:serve` 时直接访问它打印的地址。
 全量生成两三分钟、产物约 60 MB（2026-11-24 在本仓实测的口径，随代码规模增长）。
-产物目录已被根 `.gitignore` 忽略，不进版本库，看完删掉即可。
+产物落在 `node_modules` 下：天然不进版本库，也不在 turbo boundaries 的扫描面内
+（产物会复制 compodoc 自带的 Angular 模板源码，放在 `.tmp/` 下会被误判成包源码的边界违规），看完删掉即可。
 
 两条脚本刻意分开：`gen:doc:serve` 会起服务并**阻塞**当前终端，所以命令表里只登记了 `gen:doc`。
 

@@ -1034,10 +1034,12 @@ export const COMMANDS: readonly Command[] = [
   {
     id: 'gen:doc',
     group: '工具',
-    label: '生成后端代码文档（compodoc，产物在 apps/server/.tmp/compodoc）',
+    label: '生成后端代码文档（compodoc，产物在 apps/server/node_modules/.compodoc）',
     why:
       'compodoc 提供代码结构视图（模块图 / 注入关系 / 每方法装饰器清单），与 Swagger 的 HTTP 面互补；' +
-      '产物落 apps/server/.tmp/compodoc（已被 gitignore），全量生成以分钟计，所以只做本地产物、不进 CI。',
+      '产物落 apps/server/node_modules/.compodoc —— node_modules 天然不进版本库、也不在 turbo boundaries 的扫描面内' +
+      '（产物会复制 compodoc 自带的 Angular 模板源码，放在 .tmp 下会被误判成包源码的边界违规）。' +
+      '全量生成以分钟计，所以只做本地产物、不进 CI。',
     argv: ['-C', 'apps/server', 'gen:doc'],
     budgetMs: 4 * MINUTE, // 全量生成实测两次为 116s / 187s（机器负载不同），留余量
   },

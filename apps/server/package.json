@@ -47,8 +47,8 @@
     "test:debug": "vitest --inspect-brk --inspect --logHeapUsage --no-file-parallelism --config ./apps/api/vitest.config.ts",
     "test:e2e": "vitest run --config ./apps/api/vitest.config.e2e.ts",
     "test:integration": "vitest run --config ./apps/api/vitest.config.integration.ts",
-    "gen:doc": "compodoc -p tsconfig.json -d .tmp/compodoc --hideGenerator",
-    "gen:doc:serve": "compodoc -p tsconfig.json -d .tmp/compodoc -s",
+    "gen:doc": "compodoc -p tsconfig.json -d node_modules/.compodoc --hideGenerator",
+    "gen:doc:serve": "compodoc -p tsconfig.json -d node_modules/.compodoc -s",
     "madge": "madge --circular --ts-config tsconfig.json apps/api/src libs --extensions js,ts,tsx"
   },
   "dependencies": {
