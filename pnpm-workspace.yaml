@@ -477,6 +477,21 @@ overrides:
   # 验收：pnpm -C apps/miniapp build（weapp；仓内无独立 H5 脚本）。轮播组件页面视觉回归
   # 本环境做不了，需人工验证。
   swiper: 12.1.4
+  # tar：三条 dev/打包链共用同一副本（锁内 7.5.24）——
+  # ① desktop → electron-builder → app-builder-lib@26.18.1（^7.5.7）→ tar（打包/解包依赖）
+  # ② app-builder-lib → @electron/rebuild@4.2.1 → node-gyp@12.4.0（^7.5.4）→ tar（原生模块）
+  # ③ mobile-app → @capacitor/cli@9.0.0（^7.5.3）→ tar（模板解压）
+  # 7.5.24 命中 19 条 GHSA（18 high + 1 moderate，GHSA-7c32-79xj-j3jp 等，最高 patched >=8.0.2；
+  # 其余均 >=8.0.0）。7.x 线止于 7.5.24、无回补 ⇒ 修复只存在于 8.x，必须跨 major 7→8。
+  # tar 8.0.2 为 8.0.x 线满足全部 19 条的最低版本；8.x 是双模产物（exports 同时给 require/import，
+  # node-gyp 的 CJS 加载面不断），engines node>=22（仓内 Node 24）。风险集中在 7→8 API 面，
+  # 由「electron-vite build + 完整 NSIS 打包」真实链路把关（依赖解包/装配步骤会执行 tar）。
+  # 回退路径：若 NSIS 打包在 tar 相关步骤（解包/依赖装配）报错，删除本条 override 后重装
+  # （或 `git revert` 本提交），19 条转接受登记（判据②）；环境性失败（Electron 二进制下载
+  # 中断、签名工具缺失）不回退，待本地复验。
+  # 验收：① pnpm -C apps/desktop build ② pnpm -C apps/desktop dist:pack（完整 NSIS）
+  # ③ pnpm -C apps/mobile-app build:android 的 cap sync 面（若有脚本）→ 锁内 tar 仅 8.0.2。
+  tar: 8.0.2
   # terser：广布单副本（vite@8 optional dep → admin/desktop/mobile-app/client/vite-config；
   # vite@5 → docs；terser-webpack-plugin + htmlnano → miniapp/mjml）。锁内 5.49.0 命中
   # GHSA-6jpm-p5cq-9q44（moderate，输入 sourcemap 的 sourcesContent 泄漏源码，patched
