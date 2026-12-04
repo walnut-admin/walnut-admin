@@ -252,6 +252,21 @@ overrides:
   # 不 override 的话「升 platform-express」只升了外壳、没升到真正达的洞。
   # body-parser 2.4.0 发布于 2026-10-22，其 qs ^6.16.1 顺带把 body-parser 自带的 qs 6.15.3 抬走。
   body-parser: 2.4.0
+  # brace-expansion@^1 / @^2：1.x/2.x 两条维护线的旧副本，锁内命中 1.1.16 / 2.1.2。
+  # 链路全在 dev/构建面：1.1.16 ← minimatch@3.1.5 ← eslint@8 遗留树（@eslint/eslintrc /
+  # @humanwhocodes/config-array）、@electron/asar / dir-compare、@stoplight/spectral-core、
+  # fork-ts-checker-webpack-plugin、glob@7.2.3、multimatch、postcss-url；
+  # 2.1.2 ← minimatch@5.1.9（@redocly/openapi-core / filelist→jake）与 minimatch@9.0.9
+  # （@electron/universal / @swc/cli / editorconfig / glob@10.5.0）。
+  # 5 条 GHSA（6j4f / mh99 / q2hr / qhr7 / rgw5，最高 patched 1.1.21 + 2.1.7）：1.1.21 覆盖
+  # 1.x 全部 5 条；2.x 取 2.1.8（维护线最新）——复核时 GHSA-q2hr 的 2.x range 已是 <2.1.7，
+  # 原计划的 2.1.4 不够，故按仓内「线内最新补丁」惯例落 2.1.8。
+  # **不碰 5.1.0**：mailer 运行期 glob → minimatch 10/11 声明的是 ^5（干净副本），
+  # scoped selector 只命中 ^1/^2 声明，不会把它抬走。
+  # 验收：miniapp build（Taro）/ server build（@swc/cli）/ docs build（stylus）+ 锁内
+  # 1.1.16、2.1.2 消失，5.1.0 仍在。
+  brace-expansion@^1: 1.1.21
+  brace-expansion@^2: 2.1.8
   # cross-spawn：广谱 dev 面（cross-env / electron-builder / eslint / execa 系 / wds →
   # default-gateway / @tarojs-helper / MCP SDK）。锁内 7.0.6 命中 GHSA-ghv9-86vm-4v8m
   # （critical，Windows 批处理命令注入）与 GHSA-m6qr-m48x-3xhh（high，反斜杠参数注入），
@@ -334,6 +349,14 @@ overrides:
   # **不全局**——会打到 4.3.2 / 5.5.0 消费者，破坏其 API 面。
   # 验收：docs build（gray-matter front-matter 解析）。
   js-yaml@^3.13.1: 3.15.2
+  # launch-editor：根(dev) → node-modules-inspector 与 miniapp(dev) → @tarojs/webpack5-runner /
+  # @tarojs/taro → webpack-dev-server@4.15.2（声明 ^2.6.0）的 dev server「打开编辑器」入口。
+  # 锁内 2.14.1 命中 3 条（GHSA-698v-4r3x-3vcv / GHSA-r825-w8mm-5pxw moderate +
+  # GHSA-587h-7wmj-h5pm high，range <=2.14.1）。2.14.2 为补丁级修复版，^2.6.0 容纳。
+  # **这 3 条 GHSA id 与 docs 站 vite 5.4.21 共用**，修复后仍须留在 auditConfig 的 vitepress
+  # 段（替 vite 继续登记）；本 override 只消除 launch-editor 这一路命中。
+  # 验收：miniapp build + dev server 冒烟（构建面同链）。
+  launch-editor: 2.14.2
   # minimist：miniapp(dev) → miniprogram-automator → jimp@0.6.8 → @jimp/core → mkdirp@0.5.1
   # （**exact 钉 0.0.8**）。锁内 0.0.8 命中 GHSA-vh95-rmgr-6w4m（moderate）与
   # GHSA-xvch-5gv4-984h（critical，原型污染）。钉 1.2.8 统一到树上事实标准版本
@@ -417,6 +440,13 @@ overrides:
   # 全局钉会把它抬到 8.x 直接断链。8.23.0 树内已有副本，同 major 补丁线。
   # 验收：server socket.io 网关连接冒烟（e2e 登录/推送路径）。
   socket.io-adapter>ws: 8.23.0
+  # svgo@^4：server(prod optional peer) → @nestjs-modules/mailer → mjml → mjml-core → htmlnano
+  # 与 tooling/vite-config → vite-plugin-image-optimizer（构建/不加载链）。锁内 4.0.2 命中
+  # GHSA-4vpr-x523-8j87（moderate）与 GHSA-w27v-7q3p-w38r（high），range >=4.0.0 <4.1.0。
+  # 4.1.0（树内已有副本：postcss-svgo / @iconify/tools）同时满足 htmlnano 的 peer ^4.0.0 与
+  # image-optimizer 的 peer >=4；svgo@3.3.5 不在 range、不动。
+  # 验收：server build（mailer 装配面）+ docs build（image-optimizer 真实执行）+ 锁内 4.0.2 消失。
+  svgo@^4: 4.1.0
   # terser：广布单副本（vite@8 optional dep → admin/desktop/mobile-app/client/vite-config；
   # vite@5 → docs；terser-webpack-plugin + htmlnano → miniapp/mjml）。锁内 5.49.0 命中
   # GHSA-6jpm-p5cq-9q44（moderate，输入 sourcemap 的 sourcesContent 泄漏源码，patched
@@ -424,6 +454,17 @@ overrides:
   # 验收：admin + miniapp + docs 各 build 一次（覆盖三类消费者）。
   terser: 5.51.4
   typescript: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
+  # undici@7.29.0：desktop(dev) → electron → @electron/get（optionalDependencies ^7.24.4）、
+  # server(dev) → @compodoc/compodoc → cheerio@1.1.2（^7.12.0）、tooling/vite-config →
+  # vite-plugin-csp-guard → cheerio@1.2.0（^7.19.0）三条 dev/build 链。
+  # 锁内 7.29.0 命中 18 条 GHSA（7.x range 最高 patched 7.30.1）；7.30.3 是 7.x 最新补丁。
+  # **必须 scoped**——6.28.0（mjml → juice → cheerio@1.0.0 / @vercel/blob / node-gyp）与
+  # 8.14.0（jsdom / vite-plugin-mkcert）是另外两条语义线，全局钉会跨 major 强抬。
+  # 注（2026-12-04 复核）：18 条里已有 8 条把 range 扩到 6.x（patched >=6.29.1），6.28.0 副本
+  # 仍命中，按判据③留在 auditConfig（本 override 只负责 7.x 面）。
+  # 验收：desktop build + server build + compodoc gen:doc + docs build；锁内 7.29.0 消失，
+  # 6.28.0 / 8.14.0 保留。
+  undici@7.29.0: 7.30.3
   # uuid：bull 4.16.5 的 uuid ^8.3.0 解析到 8.x，带 1 moderate（v3/v5/v6 传 buf 时缺缓冲区
   # 边界检查，patched >=11.1.1）。钉 11.1.1 而不是最新 14.x：uuid 12+ 只发 ESM，bull 是
   # `require('uuid')` 的 CJS 消费者；11.1.1 的 exports 同时提供 require/import，恰好是
@@ -914,11 +955,18 @@ auditConfig:
     # mermaid 11.8.0 → 11.16.1、dompurify → 3.5.1、vitepress → @vueuse/integrations 的 axios
     # 副本 → 1.21.1：原 axios 组 20 条与 mermaid 簇 18 条（mermaid 11 + dompurify 5 + lodash-es 2）
     # 的 ignore 已全部删除。复评触发与批 2 相同：docs 站 vitepress / mermaid 升级批次。
+    # ── 已闭环（批 6，2026-12-04）──
+    # 用 overrides 收掉「可转升级」面：undici 7.29.0 → 7.30.3（删 10 条 7.x-only GHSA；
+    # 8 条已扩到 6.x、6.28.0 仍命中，见下段）、svgo 4.0.2 → 4.1.0（删 2 条）、
+    # brace-expansion 1.1.16/2.1.2 → 1.1.21/2.1.8（删 5 条）。launch-editor 2.14.1 → 2.14.2
+    # 的 3 条 GHSA id 与 docs vite 5.4.21 共用，不能删，继续留在上面的 vitepress 段（vite 面）。
     # KaTeX 0.16.47：docs 的 mermaid 子树 + tooling/eslint-config 的 markdown 数学插件，
     # 两处都是构建/文档渲染期，不进发布产物。
     - GHSA-238p-pmpm-9mq7
-    # ── 构建期工具链：esbuild 0.21.5（docs 的 vite 5.4.21）/ 0.27.7（tooling 的 unplugin 族）──
+    # ── 构建期工具链：esbuild 0.21.5（docs 的 vite 5.4.21 + miniapp 的 @tarojs/helper 4.3.3）/
+    # 0.27.7（tooling 的 unplugin 族 + vite 8）──
     # 只影响 dev server 的文件读取面；本仓构建不跑长驻 dev server，产物里也没有 esbuild。
+    # 0.28.2 已在锁内（不在 range），无需处理。
     - GHSA-67mh-4wv8-2f99
     - GHSA-g7r4-m6w7-qqqr
     # ── 构建期工具链：sharp 0.34.5（tooling 的 vite-plugin-image-optimizer 直接依赖）──
@@ -929,36 +977,23 @@ auditConfig:
     - GHSA-wq5f-xc86-pv6w
     # ── 服务端「装了但不加载」链：@nestjs-modules/mailer 的 mjml 可选 peer（未启用 MJML adapter）──
     # 本仓 mailer 只用 HandlebarsAdapter（libs/mailer/mailer.config.service.ts）；mjml 是 mailer 的
-    # optional peer，pnpm 会自动安装，但 mjml.adapter 从未被 import。下面 4 组（brace-expansion /
-    # svgo / undici / 部分 glob、minimatch）的全部命中路径都在这条链上；
-    # 另有 murlock 的 del-cli（bin-only，murlock 的运行时 dist 不 require 它）与
-    # tooling 的 javascript-obfuscator / vite-plugin-csp-guard / vite-plugin-image-optimizer（构建期）。
+    # optional peer，pnpm 会自动安装，但 mjml.adapter 从未被 import。
+    # 下面 8 条 undici 全部命中 undici@6.28.0 副本（主路径 mjml → juice → cheerio@1.0.0；
+    # 同一副本还被 @vercel/blob 与 node-gyp 共用）：2026-12-04 复核时这些 GHSA 的 range 已从
+    # 7.x 扩到 6.x（patched >=6.29.1），6.28.0 按判据③（装了但运行期不加载/仅构建期）保留，
+    # 升级需等 mailer/MJML 批次或 6.x 统一解析。
     # 注意：mailer 运行期的 glob 13 → minimatch 10 → brace-expansion 5.1.0 是**干净副本**，
-    # 这里忽略的 brace-expansion 只覆盖 mjml 子树里的 1.x / 2.x 旧副本。
-    - GHSA-6j4f-fj2g-mc7p
-    - GHSA-mh99-v99m-4gvg
-    - GHSA-q2hr-2g5m-vwhr
-    - GHSA-qhr7-859c-m2p7
-    - GHSA-rgw5-rvv9-x895
-    - GHSA-4vpr-x523-8j87
-    - GHSA-w27v-7q3p-w38r
-    - GHSA-2gqq-gqf2-x968
-    - GHSA-2jfj-6hjv-fm6j
+    # 1.x / 2.x 旧副本已随批 6 override 消除（1.1.21 / 2.1.8）。
+    # brace-expansion / svgo 两组已在批 6 全部删除；murlock 的 del-cli（bin-only）与 tooling 的
+    # javascript-obfuscator / vite-plugin-csp-guard / vite-plugin-image-optimizer 也随批 6 的
+    # overrides 一并闭环。
     - GHSA-2m5v-pch6-74hx
     - GHSA-3wwx-pv8p-q78v
-    - GHSA-3xpg-4rpp-hhhm
     - GHSA-4qv8-2p9j-2685
-    - GHSA-4w7w-5xrc-9h26
-    - GHSA-55wc-3pg8-jfw6
-    - GHSA-8436-99hf-9mmv
     - GHSA-9fm3-97px-rjf6
-    - GHSA-f72v-6w45-q472
-    - GHSA-pmjh-fq2x-6v4x
     - GHSA-qrxm-fqhp-jwvm
     - GHSA-r53p-7pc4-xj5r
     - GHSA-rfgv-xxqx-mfg5
-    - GHSA-rx4f-c7p8-82vq
-    - GHSA-w293-vg96-wgc3
     - GHSA-xjj6-f33q-929c
 
 # 残余（**不登记 ignore**，让它们继续出现在 audit 里）：
