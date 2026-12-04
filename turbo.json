@@ -33,7 +33,8 @@
   // platform 规则也继续匹配。轴完整性由 `pnpm walnut lint:turbo-cache` 的两条规则守：
   //   · tag-axis-coverage —— 每包恰好 1 个 kind-* + 1 个 platform-* + 0..1 个 layer-*；
   //   · tag-axis-value    —— 只许 `kind-{app,lib,tooling,generated}` /
-  //                          `platform-{any,web,node}` / `layer-{infra}`（拼错一个字即红）。
+  //                          `platform-{any,web,node,mini}` / `layer-{infra}`（拼错一个字即红）。
+  //                          platform-mini 是 2026-12-04 M2 新增的小程序轴值（D12）。
   "boundaries": {
     "tags": {
       // 库只能依赖库 / 生成物 / 工具链（2026-12-02 · C5 起 allow）。
@@ -81,6 +82,18 @@
         "dependencies": {
           // 前端包只能依赖 web 或平台无关包（2026-12-02 · C4 起由 deny 升 allow）。
           "allow": ["platform-web", "platform-any"]
+        }
+      },
+      // 小程序（微信小程序 / Taro 运行时，2026-12-04 · M2 / D12）。
+      // 小程序运行环境**不是浏览器**：没有 DOM / XHR / XHR 侧 axios adapter，也没有 Node 的
+      // process / Buffer；UI 与传输必须走 Taro 自己的实现。因此它的消费面只放 mini + any：
+      //   · 误引 platform-web 的包（@walnut/client / @walnut/http / @walnut/ui…）直接判红；
+      //   · 误引 platform-node 的后端包同理。
+      // 这条规则与桌面壳的路线 A（platform-web、不新增 platform-desktop）互认：
+      // 只有小程序新增轴值。反向断言（每个 key 必须有包声明它）由 lint:turbo-cache 守。
+      "platform-mini": {
+        "dependencies": {
+          "allow": ["platform-mini", "platform-any"]
         }
       },
       // 生成物包（`@walnut/api-types`，2026-11 批次 4 · D9 起在 `packages/generated/` 下）。
@@ -182,6 +195,38 @@
     "GITHUB_API_URL",
     "GH_TOKEN",
     "GITHUB_TOKEN",
+    // electron-vite dev 注入的 renderer dev server URL（apps/desktop 主进程据此决定 dev 加载地址；
+    // build 产物固定走自定义协议 walnut://）。只决定这一轮加载哪个 URL，不改变任何 task 产物
+    // —— 只需可见、不进哈希。
+    "ELECTRON_RENDERER_URL",
+    // 桌面壳 P2 的运行时旋钮（`apps/desktop/src/main/{index,loopback}.ts`）：
+    //   · `DESKTOP_BACKEND_ORIGIN` —— loopback 服务反代 /api 的上游（默认生产演示站边缘）；
+    //   · `DESKTOP_SOCKET_ORIGIN` —— /socket 的上游（缺省回退 backend origin；本机直连时
+    //     后端 socket.io 是独立端口，如 `http://127.0.0.1:5173/walnut-path`）；
+    //   · `DESKTOP_ADMIN_DIST` —— admin 构建产物目录覆盖（P3 打包形态用 extraResources 指过去）。
+    // 三者只决定「这次壳连哪、读哪份 dist」，不改变任何 task 的产物 —— 只需可见、不进哈希。
+    "DESKTOP_BACKEND_ORIGIN",
+    "DESKTOP_SOCKET_ORIGIN",
+    "DESKTOP_ADMIN_DIST",
+    // `test:smoke` 的真实登录凭据（`apps/desktop/test/smoke/app.spec.ts`）：账号默认 admin，
+    // 口令由 `db:seed:pg --admin` 在本机建立；TOTP secret 用于「MFA 已绑定」后的验证步。
+    // 只被测试进程读取，不改变任何 task 产物 —— 只需可见、不进哈希。
+    "DESKTOP_SMOKE_USER",
+    "DESKTOP_SMOKE_PASSWORD",
+    "DESKTOP_SMOKE_TOTP_SECRET",
+    // 移动端 App 的本地调试旋钮（`apps/mobile-app`）：
+    //   · `MOBILE_APP_SERVER_URL` —— dev:android 传给 Capacitor 的 live reload 地址（只在这一轮
+    //     的 `cap run` 里存在，绝不进 capacitor.config.ts 的提交内容）；
+    //   · `MOBILE_APP_ALLOW_MIXED_CONTENT` —— build:android 打开 WebView mixed content，供 http 本机后端；
+    //   · `MOBILE_APP_ANDROID_SCHEME` —— build:android 把页面 scheme 降到 http，绕开 WebView 的
+    //     mixed-content 拦截（实测仅开 allowMixedContent 仍被拦）；
+    //   · `MOBILE_APP_DEV_HOST` / `MOBILE_APP_DEV_PORT` —— dev-android 脚本的宿主地址 / 端口。
+    // 这些只决定「这次调试连哪、装哪个壳」，不改变 turbo 的任何 task 产物 —— 只需可见、不进哈希。
+    "MOBILE_APP_SERVER_URL",
+    "MOBILE_APP_ALLOW_MIXED_CONTENT",
+    "MOBILE_APP_ANDROID_SCHEME",
+    "MOBILE_APP_DEV_HOST",
+    "MOBILE_APP_DEV_PORT",
     // `db:seed --admin` 的口令回退来源（同样由 `no-undeclared-env-vars` 抓出）：命令行参数更好，
     // 但它会进 shell 历史 —— CI / 脚本里用环境变量更合适。只需可见、不进哈希（不影响任何产物）。
     "SEED_ADMIN_PASSWORD",
@@ -230,8 +275,8 @@
     },
     "build": {
       // `clean:build` 的同包依赖：缓存命中时也先清产物目录（additive 恢复的补丁，见下方 clean:* 注释）。
-      // 只有 admin 定义这个脚本；其余包缺脚本时 turbo 报 `<NONEXISTENT>` 并跳过（与 build:stage 的
-      // clean:stage 同形态，不是错误）。
+      // 只有产物里带随内容变化的文件名的包才定义这个脚本（判据在下方 clean:* 注释）；其余包缺脚本时
+      // turbo 报 `<NONEXISTENT>` 并跳过（与 build:stage 的 clean:stage 同形态，不是错误）。
       "dependsOn": ["^build", "clean:build"],
       "outputs": ["dist/**", ".vitepress/dist/**"],
       // `env-local/**` 必须显式写：Vite 的 `envDir` 就是它（apps/admin/build/constant.ts），
@@ -258,11 +303,12 @@
     // 两条 clean 都设 cache:false（每次都跑）、并作为**同包构建任务的依赖**先执行：缓存命中时它
     // 清目录、turbo 再恢复 = 精确产物；未命中时它先清、Vite 再空目录构建。
     //   · clean:stage —— build:stage 的依赖，清 `dist-staging`（2026-11-25，见 turbo-cache-boundary §4.8）；
-    //   · clean:build —— build 的依赖，清 prod 的 `dist`（2026-11-26 收尾）。
-    // **范围只收窄到 admin**：hash chunk 是 **Vite** 独有的风险；其余包的 build 产物是固定名文件
-    // （`dist/*.cjs`、`dist-stage/**` 的编译结果），增量恢复不会多出一套，反而白付一次 rimraf。
-    // 判据是「产物里有没有随内容变化的文件名」，不是「这个包也构建」。clean:* 只有真需要清产物的
-    // 包才定义（目前只有 admin）。
+    //   · clean:build —— build 的依赖，清 prod 的 `dist`（2026-11-26 收尾，2026-12-04 扩到桌面 / 移动端）。
+    // **判据是「产物里有没有随内容变化的文件名」，不是「这个包也构建」**：hash chunk 是 Vite 产物
+    // 的风险，additive 恢复会留下旧分块；固定名的编译产物（`dist/*.cjs`、`dist-stage/**`）不会。
+    // 因此 clean:build 跟着「Vite 哈希产物」走：admin 的 `dist`、desktop 的 `dist`（含 main / preload /
+    // renderer 三段，renderer/assets 带 hash）、mobile-app 的 `dist`；其余包不定义，免得白付一次 rimraf。
+    // apps/docs 的 `.vitepress/dist` 同样是 Vite 哈希产物，本轮未接入（不在当前 arc 范围内），后续按同一判据补上。
     "clean:stage": {
       "dependsOn": [],
       "cache": false

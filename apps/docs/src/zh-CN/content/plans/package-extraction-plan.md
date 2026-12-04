@@ -332,3 +332,51 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 - [架构待办事项](/content/monorepo/architecture-todo) —— 架构债唯一真源（D19 等既成决策在此）
 
 > 旧文档（`package-sinking-proposal.md`、ADR 0007 / 0017 / 0022、归档索引）的订正由独立任务负责，结果以落地后的文本为准；本篇不回写它们的正文。
+
+## 追记（2026-12-03）：mobile/miniapp 新端批次接口
+
+> 本节**只追加**：S / M / L 的既有条目、验收口径、勾选状态与决策 D1–D5 一律不改。
+
+**执行真源**：apps/mobile-app（Vue 3 + Vite 构建 web 内核、Capacitor 打原生壳）与 apps/miniapp
+（Taro + Vue 3 的微信小程序）相关的所有批次，唯一执行真源是
+[mobile-miniapp-plan.md](mobile-miniapp-plan.md)（同目录）；选型依据见
+[../industry-research/mobile-miniapp-selection-research.md](../industry-research/mobile-miniapp-selection-research.md)，
+拓扑草案与本仓现状的完整映射见调研篇的
+[2026-12-03 追记](../industry-research/package-extraction-research.md)。本篇只登记**接口**：哪些既有
+条目会被新端改变语义、哪些继续有效、哪些明确不由新计划自动接管。已实施的短期与中期批次不因新端
+重开。
+
+**执行顺序补充（2026-12-03）**：桌面端壳已由所有者拍板为第一批次先行（更贴近现有 web 生态，壳选型专项另文）；本篇既有批次的语义与勾选状态不变。
+
+### 与既有批次的交互点
+
+| 既有条目                                                    | 类型   | 与新端的关系 / 归属                                                                                                                                                                                                                      |
+| ----------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| §1.1 抽包判据、§1.2 三类包准入                              | 判据   | 继续适用，新端建包不豁免。新端若引入小程序运行时这一平台形态，现有三类准入（platform-any / platform-web / UI 包）都没有对应位 —— 组归与准入的缺口由新计划先行定义，本篇不改既有三类                                                      |
+| §1.3 不做清单：`@walnut/i18n` / `@walnut/security` 维持不建 | 红线   | 所有者已于 2026-12-03 重开 i18n 方向（ADR 0017 追记的「维持不建」红线在方向层面解除）：拆包方向已拍板，形态按 [i18n 跨端调研](../industry-research/i18n-cross-end-research.md) 推荐案评审后落，包建在共享层适配批；security 维持不建。   |
+| §1.3 不做清单 / 校验策略：ADR 0016                          | 接口   | 新计划已拍板前端共享 Zod 层（独立 schemas 包，D8）：ADR 0016 是**后端**校验策略（class-validator 维持），不是全仓禁令，前端 Zod 层与之不冲突；其触发条件第 1 / 4 条由新端专项满足。包建在共享层适配批。                                  |
+| §1.3 不做清单：Form / Table / CRUD / Tree 整体迁包          | 红线   | 新增前端消费方不改变红线。新计划已显式表态（D10）：新端表单 / 表格端内实现，**不触发** headless 拆分；不得以「第二个前端 app 已出现」为由默认启动（ADR 0037 Decision 4 的 2026-12-03 结论不变）                                          |
+| L1 UI 包进阶                                                | 触发项 | 触发条件「≥2 前端消费方」在 mobile-app 的 web 内核消费四层 UI 包时成立；是否本轮做双条件 `exports` 由新计划判定，L1 的既有形态描述不改                                                                                                   |
+| L2 api-client 包                                            | 触发项 | 触发条件「第二个前端 app」被新端满足，且 miniapp 不能走 axios 正是 L2 的形态动因：**api 层的跨端化由新计划接管**。L2 的既有前置（`BaseAPIType` 已解绑、迁 `@walnut/client/api/base`）继续有效                                            |
+| L4 Form / Table headless                                    | 触发项 | 新计划已显式表态（D10）：**维持不启动**；新端表单 / 表格端内实现（mobile-app 可消费四层 UI 包基础能力，miniapp 用 Taro 生态组件）；触发制——未来 2+ 端出现同构表单规则的事实再重开 ADR 0037。ADR 0037 Decision 4 的 2026-12-03 结论不变。 |
+| L3 / L5 / L7                                                | 触发项 | 均不触发：新端都是前端应用，不产生第二个 Node 产品、第二个 Nest 消费方，也不涉及对外发布                                                                                                                                                 |
+| M4 包治理                                                   | 已实施 | 新包沿用同一套治理（`sideEffects` 判据、深路径说明符禁令、contract 注册面），新计划不另立门禁表                                                                                                                                          |
+| M6 tag 三轴                                                 | 已实施 | 新端包必须落 `kind-*` / `platform-*` / `layer-*`。当前 platform 白名单只有 `platform-{any,web,node}`，小程序运行时没有对应取值 —— 新计划立项时先定取值、同步 `lint:turbo-cache` 的白名单，别让门禁先红                                   |
+| §7 批次验收清单                                             | 门禁   | 新端批次沿用全批基线（`pnpm lint` / `pnpm types:check` / `pnpm test` / `pnpm prepush`）；新增门禁一律按架构地图的六步接线，不另立脚本与门禁表                                                                                            |
+
+### 映射摘要（同调研篇追记，简化）
+
+- api：不新建同义包——`@walnut/client`（`BaseAPI` 注入面）+ `@walnut/http`（axios 机制）+
+  `@walnut/api-types`（生成物）已覆盖类型与机制；缺的是不与 axios 绑死的传输 adapter 缝隙。
+- types / utils：`@walnut/types` 与 `@walnut/utils` 直接复用，后者受 ADR 0035 纯度准入。
+- schemas：已拍板建独立包（前端共享 Zod 校验层）——ADR 0016 是后端校验策略（class-validator
+  维持），不是全仓禁令；其触发条件第 1 / 4 条由新端专项满足。包建在共享层适配批。
+- domain / config：当前不存在或内聚在 admin → 触发制。
+- i18n：2026-12-03 已拍板拆包（重开 ADR 0017 追记的「维持不建」），形态按
+  [i18n 跨端调研](../industry-research/i18n-cross-end-research.md) 推荐案评审后落，包建在共享层适配批。
+- ui-web：即既有四层 UI 包（`@walnut/ui` / `@walnut/ui-composite` / `@walnut/ui-motion` /
+  `@walnut/ui-plugin`），概念对应、不改名；ui-mini → 触发制新建。
+- infra/native：触发制新建，且不属于 packages 抽离。
+
+两篇的口径边界不变：本篇管既有批次的执行与验收，新端批次的「做什么、按什么顺序、怎么验」只在
+[mobile-miniapp-plan.md](mobile-miniapp-plan.md) 里维护。

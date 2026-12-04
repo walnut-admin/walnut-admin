@@ -1,0 +1,47 @@
+{
+  "name": "@walnut/desktop",
+  "version": "0.1.24",
+  "private": true,
+  "description": "桌面端壳（Electron + electron-vite）：主进程 loopback 服务承载 admin dist，并把 /api、/socket 反代到后端；提供未签名 Windows NSIS 分发（P3）与 GitHub Releases 自动更新（P4）",
+  "license": "MIT",
+  "main": "./dist/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "dev:smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/dev-smoke.ts",
+    "build": "electron-vite build",
+    "clean:build": "rimraf dist",
+    "dist:pack": "electron-vite build && electron-builder --win --publish never --config build/electron-builder.yml",
+    "lint": "eslint . --concurrency=4",
+    "lint:fix": "eslint . --fix --concurrency=4",
+    "types:check": "tsrs --noEmit --pretty",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:smoke": "electron-vite build && playwright test"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.12",
+    "http-proxy": "catalog:"
+  },
+  "devDependencies": {
+    "@electron/fuses": "catalog:",
+    "@playwright/test": "catalog:",
+    "@types/http-proxy": "catalog:",
+    "@types/node": "catalog:",
+    "@walnut/eslint-config": "workspace:*",
+    "@walnut/tsconfig": "workspace:*",
+    "@walnut/vitest-config": "workspace:*",
+    "electron": "catalog:",
+    "electron-builder": "catalog:",
+    "electron-vite": "catalog:",
+    "eslint": "catalog:",
+    "rimraf": "catalog:",
+    "tsrs": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.15.0",
+    "pnpm": ">=12.0.0"
+  }
+}

@@ -19,7 +19,7 @@ IP -> Security -> Device -> Risk(前) -> CAP(前) -> JWT -> Risk(后) -> CAP(后
 | #   | Guard                        | 职责                                                                                           | 主要失败码                                    | 跳过装饰器                                                                                                               |
 | --- | ---------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | 1   | `WalnutAdminGuardIP`         | 查 `realIp` 是否在永久（`APP:SETTING` 的 `app.global.ipBlackList`）或临时（Redis）黑名单       | 40603                                         | `@WalnutAdminGuardIpFree()`（**当前 0 处调用**：批次 8 / B3 撤掉了全部 4 处豁免 —— IP 黑名单没有中间件兜底，豁免即缺口） |
-| 2   | `WalnutAdminGuardSecurity`   | UA 存在性、恶意路径、bot、可疑请求、OS/浏览器白名单                                            | 40604 / 40610 / 40608 / 40609 / 40601 / 40602 | 无（仅 dev 的 `isPostman` 旁路）                                                                                         |
+| 2   | `WalnutAdminGuardSecurity`   | UA 存在性、恶意路径、bot、可疑请求、OS/浏览器白名单（第一方桌面 token 显式放行）               | 40604 / 40610 / 40608 / 40609 / 40601 / 40602 | 无（仅 dev 的 `isPostman` 旁路）                                                                                         |
 | 3   | `WalnutAdminGuardDevice`     | 校验签名 `DEVICE_ID` cookie；缓存/DB 查设备行；封禁与锁定判定；IP 漂移时更新设备 IP            | 40605 / 40606 / 40607                         | `@WalnutAdminGuardDeviceFree()`                                                                                          |
 | 4   | `WalnutAdminGuardRisk`（前） | 采集 pre-auth 频率，评估 IP/设备/失败登录/位置/频率，写 `request.risk`                         | 40666（当前不可达，见 P1-13）                 | 无                                                                                                                       |
 | 5   | `WalnutAdminGuardCap`（前）  | 读 `request.risk.comprehensive.recommendation`；强制 `CAPJS_TOKEN` cookie 与缓存校验           | 40111 / 40116 / 40117                         | `@WalnutAdminGuardCapFree()`                                                                                             |
@@ -49,6 +49,14 @@ Free 装饰器的实现都是 `SetMetadata(Symbol(...), true)`，Guard 用
 
 `req.isPostman` 是开发态旁路：`UserAgentMiddleware` 只在 `isDev` 且 UA 含 `PostmanRuntime`
 时置 true；Security / Device / CAP / Sign 四家会跳过。IP / Risk / MFA / Lock 不跳过。
+
+**第一方桌面客户端**（`@walnut/desktop` Electron 壳）走显式白名单：UA 里带合法
+`@walnut/desktop/<semver>` token（版本段按 semver 形状校验、token 以空白为边界）时，
+Security guard 在 bot 检查之后直接放行，不再查 OS / 浏览器白名单 —— ua-parser-js 会把壳的
+`Electron/<version>` 认成 `browser=Electron`，按解析结果永远过不了白名单。裸
+`Electron/<version>`（没有该 token）**不开**：继续按浏览器白名单拒绝（40602），否则任何
+第三方 Electron 应用都能过。多端选型与桌面端准入的决策背景见
+[ADR 0039](../../adr/0039-multi-end-client-selection.md)。
 
 ### 1.2 权限与角色（方法级）
 

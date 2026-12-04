@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- P2 会改为 onHeadersReceived 层的 CSP；这里先用 meta 版压住 Electron 的开发期警告。 -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws:"
+    />
+    <title>Walnut Admin</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      body {
+        display: grid;
+        min-height: 100vh;
+        margin: 0;
+        place-items: center;
+      }
+      main {
+        text-align: center;
+        padding: 2rem;
+      }
+      h1 {
+        margin: 0 0 0.75rem;
+        font-size: 1.5rem;
+      }
+      p {
+        margin: 0.25rem 0;
+        opacity: 0.75;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>桌面壳就绪</h1>
+      <p id="shell-version">壳版本：读取中…</p>
+      <p id="shell-api">壳 API：探测中…</p>
+    </main>
+    <script type="module" src="./shell.ts"></script>
+  </body>
+</html>

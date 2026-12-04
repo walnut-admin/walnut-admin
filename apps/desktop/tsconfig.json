@@ -1,0 +1,21 @@
+{
+  "extends": "@walnut/tsconfig/ts.json",
+  "compilerOptions": {
+    // 主进程 / preload 跑在 Electron 自带的 Node 里；renderer 是纯 HTML + 一个兜底页脚本
+    // （src/renderer/shell.ts），不建 vue 预设。DOM 同时为 Electron 类型定义里的 Web API
+    // （MessagePort / AbortSignal 等）提供类型；主进程代码不访问 document / window。
+    "lib": ["ESNext", "DOM"],
+    "types": ["node"]
+  },
+  "include": [
+    "src/**/*.ts",
+    "test/**/*.ts",
+    "build/**/*.ts",
+    "scripts/**/*.ts",
+    "electron.vite.config.ts",
+    "eslint.config.ts",
+    "playwright.config.ts",
+    "vitest.config.ts"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

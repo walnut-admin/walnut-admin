@@ -11,6 +11,8 @@ release-notes.md
 dist/
 dist-*/
 dev-dist/
+# Taro 4 的 SWC 编译缓存（apps/miniapp 首次构建时生成，含平台二进制插件）
+apps/miniapp/.swc/
 
 # TypeScript
 *.tsbuildinfo
@@ -86,6 +88,14 @@ apps/e2e/.auth/
 apps/e2e/.e2e/
 apps/e2e/test-results/
 apps/e2e/playwright-report/
+
+# 桌面壳的 Electron 冒烟（playwright.config.ts，`test:smoke`）产物
+apps/desktop/test-results/
+apps/desktop/playwright-report/
+# 桌面壳安装器产物（electron-builder 的 release/：NSIS exe / blockmap / latest.yml），绝不进 git
+apps/desktop/release/
+# smoke 的本地 MFA 状态（首次绑定生成的 TOTP secret；不能提交）
+apps/desktop/.smoke/
 
 # AI agent workspace (ZCode plans, scratch)
 .zcode/

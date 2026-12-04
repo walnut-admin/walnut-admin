@@ -1,0 +1,22 @@
+{
+  "extends": "@walnut/tsconfig/vue.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.vue",
+    "types/**/*.d.ts",
+    "build/**/*.ts",
+    "scripts/**/*.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "capacitor.config.ts",
+    "eslint.config.ts"
+  ],
+  // Android 原生工程按 D6 在 `infra/native/android`（Capacitor 的 android.path 指过去），
+  // 不在本包的 tsconfig 面里 —— 这里只检查 web 内核、构建脚本与配置。
+  "exclude": ["node_modules", "dist"]
+}

@@ -42,6 +42,9 @@ const TAG_AXIS_VALUES = new Set([
   'platform-any',
   'platform-web',
   'platform-node',
+  // 小程序（微信小程序 / Taro 运行时，2026-12-04 · M2 / D12）：只能消费 platform-mini 与
+  // platform-any。它既不是浏览器 WebView（platform-web），也不是 Node（platform-node）。
+  'platform-mini',
   'layer-infra',
 ])
 
@@ -439,7 +442,7 @@ export function collectFindings(dry: TurboDry, cwd = REPO_ROOT): Finding[] {
       if (!TAG_AXIS_VALUES.has(tag))
         findings.push({
           rule: 'tag-axis-value',
-          detail: `${dir}/turbo.json 的 tag \`${tag}\` 不在三轴白名单内（kind-{app,lib,tooling,generated} / platform-{any,web,node} / layer-{infra}）—— 拼错一个字或留着旧轴 tag 都会静默逃逸`,
+          detail: `${dir}/turbo.json 的 tag \`${tag}\` 不在三轴白名单内（kind-{app,lib,tooling,generated} / platform-{any,web,node,mini} / layer-{infra}）—— 拼错一个字或留着旧轴 tag 都会静默逃逸`,
         })
     }
   }

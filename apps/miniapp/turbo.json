@@ -1,0 +1,8 @@
+{
+  "extends": ["//"],
+  // 微信小程序是独立的一套 UI 与传输实现（D4 / D5）：Taro 自带 Webpack5 编译链，
+  // 不消费任何浏览器 / Node 平台的 workspace 包。platform-mini 的 allow 表见根 turbo.json
+  // （只放 platform-mini / platform-any）—— 误引 platform-web / platform-node 会被
+  // `pnpm walnut boundaries` 直接判红。
+  "tags": ["kind-app", "platform-mini"]
+}

@@ -365,7 +365,232 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # ---------- 3.5 桌面端安装器（Windows，未签名交付 D5）----------
+  # 为什么挂在同一个 workflow、且 needs release：
+  #   · 仓库已有 tag → GitHub Release 的唯一创建点（release job，正文来自 changelog-latest.md）。
+  #     另起一个 tag workflow 会与它抢同一个 Release（两个进程同时 create 必有一个失败）；
+  #   · 这里只做「构建 + 把三件套挂到已存在的 Release」，用 runner 自带的 gh CLI，
+  #     不引第三方 action，也不需要 electron-builder 的 publish 通道（dist:pack 仍是 --publish never）。
+  #   · 资产语义与 electron-updater 的 github provider 对齐：latest.yml / *.exe / *.exe.blockmap
+  #     必须在同一个**非 draft、非 prerelease** 的 Release 里（updater 查 /releases/latest，
+  #     再按 latest.yml 的 sha512 下载安装器）。
+  # 代价：release job 要等 images job，桌面构建排在它之后 —— 发版是低频动作，接受这个串行。
+  desktop:
+    name: Build desktop installer (Windows)
+    needs: [release]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      # secrets 不能进 if（见 ci.yml 顶部注释）：先绑到 env，再由 decrypt action 使用。
+      DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # admin 构建需要 VITE_*（zod fail-fast）；tag 只可能从本仓推送，ENV_KEYS 必然可用。
+      - name: Decrypt environment files
+        uses: ./.github/actions/decrypt-env
+        with:
+          keys: ${{ env.DOTENVX_KEYS }}
+
+      # 版本锁步的现场复核：fixed 组保证 desktop 与全仓同版本，但 tag 可能被手工推送。
+      # 产物文件名（WalnutAdmin-<version>.exe）与 tag 不一致时，updater 的 latest.yml 会对不上
+      # Release 资产 —— 在花十分钟打包之前就拦下。
+      - name: Assert tag matches desktop version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          # ref_name 先落变量再比较：Actions 表达式内插是字面量替换，直接比较会被 shellcheck 判 SC2193。
+          tag="${{ github.ref_name }}"
+          if [ "v${version}" != "${tag}" ]; then
+            echo "::error::tag ${tag} 与 apps/desktop 版本 v${version} 不一致"
+            exit 1
+          fi
+
+      # 实测（turbo --dry=json）：`--filter=@walnut/desktop` 只带出 desktop 自己（admin 不是它的
+      # workspace 依赖），但 electron-builder 的 extraResources 读的是 ../admin/dist。所以 admin
+      # 必须显式构建；desktop 的 electron-vite 构建由 dist:pack 内部完成，不重复跑。
+      - name: Build admin (desktop static root)
+        run: pnpm exec turbo run build --filter=@walnut/admin
+
+      # NSIS + Fuses（afterPack 钩子）+ latest.yml。无任何签名步骤（D5）；本地/CI 都是
+      # --publish never，上传只由下一步的 gh 完成。
+      - name: Package desktop (NSIS, unsigned)
+        run: pnpm --filter @walnut/desktop dist:pack
+
+      - name: Upload update assets to GitHub Release
+        shell: bash
+        # token 只在这一步可见（最小暴露面）：前面的 install / 构建不继承写权限凭据。
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.ref_name }}"
+          assets=(
+            apps/desktop/release/WalnutAdmin-*.exe
+            apps/desktop/release/WalnutAdmin-*.exe.blockmap
+            apps/desktop/release/latest.yml
+          )
+          for asset in "${assets[@]}"; do
+            if [ ! -f "$asset" ]; then
+              echo "::error::缺少发布资产：${asset}"
+              exit 1
+            fi
+            ls -lh "$asset"
+          done
+          # --clobber：同一 tag 的重跑（失败后 Re-run all jobs）覆盖旧资产而不是报 AlreadyExists。
+          gh release upload "$tag" "${assets[@]}" --clobber
+
+      # 汇总留档：安装器体积与 latest.yml 摘要（排查「用户下载到哪个版本」用）。
+      - name: Desktop artifact summary
+        if: always()
+        shell: bash
+        run: |
+          # find + du 代替 ls 解析（shellcheck SC2012）；无产物时 n/a。
+          exe_size=$(find apps/desktop/release -maxdepth 1 -name '*.exe' -exec du -h {} + 2>/dev/null | awk 'NR==1{print $1}')
+          {
+            echo ""
+            echo "| 桌面产物 | 值 |"
+            echo "| --- | --- |"
+            echo "| 安装器 | ${exe_size:-n/a} |"
+            echo "| latest.yml | $(test -f apps/desktop/release/latest.yml && sha256sum apps/desktop/release/latest.yml | cut -c1-16 || echo n/a) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------- 3.6 Android debug APK（与桌面 job 并列，都 needs release）----------
+  # 资产口径（2026-12-04 拍板）：**debug APK**。Gradle 在 runner 的 ~/.android 自动生成
+  # debug keystore 并自签，不需要任何仓库 / 组织密钥；产物可直接侧载。iOS / Mac 不做；
+  # miniapp 不挂资产（发布走用户手动上传微信后台）。
+  # 与 desktop 互不阻塞：两个 job 都只 needs release，任一失败不影响另一个。
+  android:
+    name: Build Android debug APK
+    needs: [release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # Capacitor 9 的 Android 模板按 source/target 21 编译，JDK 17 直接失败
+      # （"无效的源发行版：21"，M1 本机实测）。ubuntu-latest 预装 Android SDK 与 licenses，
+      # 这里不写 ANDROID_HOME / ANDROID_SDK_ROOT，用 runner 已导出的环境值。
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # 与 desktop 同口径的版本锁步现场复核：fixed 组保证 mobile-app 与全仓同版本，
+      # 但 tag 可能被手工推送；versionName / APK 资产名都以这个版本为准。
+      - name: Assert tag matches mobile-app version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./apps/mobile-app/package.json').version")
+          # 同 desktop：ref_name 落变量，避免字面量折叠的 SC2193。
+          tag="${{ github.ref_name }}"
+          if [ "v${version}" != "${tag}" ]; then
+            echo "::error::tag ${tag} 与 apps/mobile-app 版本 v${version} 不一致"
+            exit 1
+          fi
+
+      # 为什么不用 build:android：那条脚本是**本机联调**口径（androidScheme=http +
+      # allowMixedContent，只配 http 后端）；发布包走普通 build（https、无明文豁免），
+      # dist 由下面的 cap sync 原样嵌进 APK。
+      # 不需要解密 env：mobile-app 只读仓内 .env / .env.android；本地 dry-run 证明
+      # `--filter=@walnut/mobile-app` 只带出它自己 + 共享包依赖（contract / utils / client /
+      # types / api-types 与 tooling 包），不会带出 admin / server / miniapp 的构建。
+      - name: Build mobile web bundle
+        run: pnpm exec turbo run build --filter=@walnut/mobile-app
+
+      # 用 sync 而不是 copy：copy 只同步 dist + capacitor.config.json，**不会**生成
+      # assets/capacitor.plugins.json —— 那是 gitignore 的生成物，fresh checkout 里没有；
+      # 缺失时 Capacitor 启动会报 "Error loading plugins"（零插件时还能跑，P4 加原生能力就会踩）。
+      # sync = copy + update，update 负责生成插件清单；本机实测 0.13s、不调 gradle。
+      - name: Sync web assets into Android project
+        working-directory: apps/mobile-app
+        run: pnpm exec cap sync android
+
+      # 版本对齐：versionName 取包版本，versionCode = major*1e6 + minor*1e3 + patch。
+      # 单独脚本而不是 sed 的原因：versionCode 有派生规则、且要求 build.gradle 里恰好命中
+      # 一处（缺失 / 重复直接失败）；规则与守卫在 apps/mobile-app/build/android-version.ts 有单测。
+      - name: Align Android versionName/versionCode
+        run: pnpm --filter @walnut/mobile-app android:version
+
+      # 缓存 key 含 wrapper 配置与所有 gradle 构建脚本：依赖坐标变了就换 key，
+      # 避免拿旧缓存去猜；restore-keys 保留跨版本的热缓存。
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('infra/native/android/gradle/wrapper/gradle-wrapper.properties', 'infra/native/android/**/*.gradle') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      # --no-daemon：一次性 CI 进程，别把 daemon 留在 runner 上。
+      # compileSdk / build-tools 37 若 runner 镜像未预装，由 AGP 自动下载（镜像已接受 licenses）；
+      # 首次真实 tag 需在 run 日志里确认这一步没有回退到旧 SDK。
+      - name: Assemble debug APK
+        working-directory: infra/native/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK to GitHub Release
+        shell: bash
+        # token 只在这一步可见（与 desktop 同口径的最小暴露面）。
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.ref_name }}"
+          version="${tag#v}"
+          mkdir -p dist-android
+          cp infra/native/android/app/build/outputs/apk/debug/app-debug.apk \
+            "dist-android/WalnutMobile-${version}-debug.apk"
+          ls -lh dist-android/*.apk
+          # --clobber：同一 tag 的重跑（失败后 Re-run all jobs）覆盖旧资产而不是报 AlreadyExists。
+          gh release upload "$tag" dist-android/*.apk --clobber
+
+      # 汇总留档：APK 体积与 versionName（排查「用户下载到哪个版本」用，与 desktop summary 同形）。
+      - name: Android artifact summary
+        if: always()
+        shell: bash
+        run: |
+          # find + du 代替 ls 解析（shellcheck SC2012）；无产物时 n/a。
+          apk_size=$(find dist-android -maxdepth 1 -name '*.apk' -exec du -h {} + 2>/dev/null | awk 'NR==1{print $1}')
+          {
+            echo ""
+            echo "| Android 产物 | 值 |"
+            echo "| --- | --- |"
+            echo "| APK | ${apk_size:-n/a} |"
+            echo "| versionName | $(grep -E '^[[:space:]]*versionName' infra/native/android/app/build.gradle 2>/dev/null | tr -s ' ' | cut -d' ' -f2- || echo n/a) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # ---------- 4. 自动部署（复用 deploy.yml，与手动回滚走同一条路径）----------
+  # 刻意不 needs desktop：桌面安装器构建失败不应阻塞服务端上线（两者产物独立，
+  # 桌面资产可事后对同一 tag 重跑 desktop job 补挂）。
   deploy:
     name: Deploy to prod
     needs: [verify, images, release]

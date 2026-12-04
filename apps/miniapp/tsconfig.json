@@ -1,0 +1,17 @@
+{
+  "extends": "@walnut/tsconfig/ts.json",
+  "compilerOptions": {
+    // Taro 的 Vue3 编译链按 `jsx: preserve` 处理 SFC / TSX（Taro 模板的硬要求）。
+    "jsx": "preserve",
+    "paths": {
+      "@/*": ["./src/*"]
+    },
+    // **刻意清空自动 @types 引入**：`hoist: false` 下 @types/node 就在本包的
+    // node_modules/@types 里，不关掉它会让 src/** 也能解析 `process` / `Buffer` ——
+    // 那是 platform-any 纯度纪律要拦的东西。Node 全局只在 tsconfig.node.json 里给
+    // config / scripts / test 用。
+    "types": []
+  },
+  "include": ["src/**/*.ts", "src/**/*.vue", "types/**/*.d.ts"],
+  "exclude": ["node_modules", "dist"]
+}

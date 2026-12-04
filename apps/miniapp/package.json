@@ -1,0 +1,62 @@
+{
+  "name": "@walnut/miniapp",
+  "version": "0.1.24",
+  "private": true,
+  "description": "微信小程序骨架（Taro 4.3 + Webpack5 + Vue 3）：消费 platform-any 共享层，本批零业务内容",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "taro build --type weapp --watch",
+    "build": "taro build --type weapp && node scripts/check-main-package-size.ts",
+    "build:weapp": "taro build --type weapp",
+    "bootstrap:weapp": "taro build --type weapp && node scripts/check-main-package-size.ts",
+    "check:size": "node scripts/check-main-package-size.ts",
+    "lint": "eslint . --concurrency=4",
+    "lint:fix": "eslint . --fix --concurrency=4",
+    "types:check": "vue-tsc --noEmit && vue-tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:weapp": "pnpm build:weapp && vitest run --config vitest.e2e.config.ts"
+  },
+  "dependencies": {
+    "@babel/runtime": "catalog:",
+    "@tarojs/components": "catalog:",
+    "@tarojs/helper": "catalog:",
+    "@tarojs/plugin-framework-vue3": "catalog:",
+    "@tarojs/plugin-platform-weapp": "catalog:",
+    "@tarojs/runtime": "catalog:",
+    "@tarojs/shared": "catalog:",
+    "@tarojs/taro": "catalog:",
+    "@walnut/contract": "workspace:*",
+    "@walnut/types": "workspace:*",
+    "@walnut/utils": "workspace:*",
+    "vue": "catalog:"
+  },
+  "devDependencies": {
+    "@babel/core": "catalog:",
+    "@tarojs/cli": "catalog:",
+    "@tarojs/taro-loader": "catalog:",
+    "@tarojs/webpack5-runner": "catalog:",
+    "@types/node": "catalog:",
+    "@vue/compiler-sfc": "catalog:",
+    "@walnut/eslint-config": "workspace:*",
+    "@walnut/tsconfig": "workspace:*",
+    "@walnut/vitest-config": "workspace:*",
+    "babel-preset-taro": "catalog:",
+    "css-loader": "catalog:",
+    "eslint": "catalog:",
+    "miniprogram-automator": "catalog:",
+    "postcss": "catalog:",
+    "style-loader": "catalog:",
+    "tsconfig-paths-webpack-plugin": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "vue-loader": "catalog:",
+    "vue-tsc": "catalog:",
+    "webpack": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.15.0",
+    "pnpm": ">=12.0.0"
+  }
+}

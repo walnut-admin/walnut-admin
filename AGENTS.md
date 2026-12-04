@@ -13,6 +13,7 @@
 | `apps/admin/` | `@walnut/admin` | Vue 3 + Vite 8 + Naive UI + UnoCSS（前端 SPA，默认端口 3100） |
 | `apps/server/` | `@walnut/server` | NestJS 12 + SWC + TypeORM + PostgreSQL + Redis（**自有内部 Nest monorepo**） |
 | `apps/docs/` | `@walnut/docs` | VitePress 文档站（端口 8886） |
+| `apps/desktop/` | `@walnut/desktop` | Electron 45 + electron-vite（桌面壳：loopback 承载 admin dist + 反代后端） |
 
 Node >= 24.15.0 ｜ pnpm >= 12.0.0 ｜ TypeScript TNB（6.0.3 外壳 + tsgo 7.0.2 引擎）｜ Turbo 2.11.2
 

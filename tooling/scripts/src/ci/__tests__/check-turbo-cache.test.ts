@@ -360,6 +360,21 @@ describe('tags —— 形态 / 平台一致 / 三轴覆盖 / 三轴取值 / 反�
     expect(rules).not.toContain('tag-axis-coverage')
   })
 
+  it('platform-mini 是白名单里的合法轴值（apps/miniapp 形态）', () => {
+    // 夹具根 turbo 只有 kind-lib 一条规则，apps 夹具会因此报 boundary-rule-has-subject
+    // （夹具的产物，与本用例无关 —— 与 apps/* 平台一致性用例同一处理）。
+    const rules = rulesOf(fixture('apps/miniapp', ['kind-app', 'platform-mini']))
+    expect(rules).not.toContain('tag-axis-value')
+    expect(rules).not.toContain('tag-axis-coverage')
+    expect(rules).not.toContain('platform-tag-matches-dir')
+  })
+
+  it('platform-minii 这种近似拼写仍要报 tag-axis-value', () => {
+    const rules = rulesOf(fixture('apps/miniapp', ['kind-app', 'platform-minii']))
+    expect(rules).toContain('tag-axis-value')
+    expect(rules).not.toContain('tag-axis-coverage')
+  })
+
   it('旧轴 tag / 冒号形态 → 报 tag-axis-value', () => {
     expect(
       rulesOf(fixture('packages/platform-any/a', ['kind-lib', 'platform-any', 'shared'])),

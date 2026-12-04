@@ -1,0 +1,6 @@
+{
+  "extends": ["//"],
+  // 移动端是浏览器 WebView（Capacitor 壳只承载 dist），走 platform-web；
+  // platform-mini 是小程序专用值，mobile-app 不声明。
+  "tags": ["kind-app", "platform-web"]
+}

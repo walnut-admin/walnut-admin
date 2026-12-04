@@ -120,10 +120,10 @@ Turbo 2.x 的 **Strict Environment Mode** 要求显式声明 task 依赖哪些�
 
 ### 4. Tag-Based 架构边界
 
-Tag-Based 架构边界（Turbo 2.9 引入时是实验特性，2.11 下依然由 `turbo boundaries` 强制执行）——通过标签声明包的角色并强制依赖方向。2026-12-02（M6）起改为**三轴 tag**：`kind-*`（包的角色）/ `platform-*`（可被谁依赖）/ `layer-*`（预留，仅标记），规则也从清一色 `deny` 升级为 allow 矩阵：
+Tag-Based 架构边界（Turbo 2.9 引入时是实验特性，2.11 下依然由 `turbo boundaries` 强制执行）——通过标签声明包的角色并强制依赖方向。2026-12-02（M6）起改为**三轴 tag**：`kind-*`（包的角色）/ `platform-*`（可被谁依赖）/ `layer-*`（预留，仅标记），规则也从清一色 `deny` 升级为 allow 矩阵；2026-12-04（M2）为小程序新增 `platform-mini`：
 
 ```jsonc
-// 根 turbo.json（2026-12-02 · M6 形态 A：连字符 tag + allow 矩阵）
+// 根 turbo.json（2026-12-04：M6 三轴 + platform-mini）
 {
   "boundaries": {
     "tags": {
@@ -135,10 +135,11 @@ Tag-Based 架构边界（Turbo 2.9 引入时是实验特性，2.11 下依然由 
       "kind-tooling": { "dependencies": { "allow": ["kind-tooling"] } },
       // 生成物只依赖生成物 / 工具链（devDeps 的配置包是 tooling）
       "kind-generated": { "dependencies": { "allow": ["kind-generated", "kind-tooling"] } },
-      // 平台轴：any 只能依赖 any；web 可依赖 web + any；node 可依赖 node + any
+      // 平台轴：any 只能依赖 any；web 可依赖 web + any；node 可依赖 node + any；mini 可依赖 mini + any
       "platform-any": { "dependencies": { "allow": ["platform-any"] } },
       "platform-web": { "dependencies": { "allow": ["platform-web", "platform-any"] } },
       "platform-node": { "dependencies": { "allow": ["platform-node", "platform-any"] } },
+      "platform-mini": { "dependencies": { "allow": ["platform-mini", "platform-any"] } },
     },
   },
 }
@@ -158,6 +159,9 @@ L3/L5 真正把 server lib 升包时启用。轴完整性由 `pnpm walnut lint:t
 | `@walnut/docs`              | `kind-app`, `platform-web`                                                                                                              |
 | `@walnut/server`            | `kind-app`, `platform-node`                                                                                                             |
 | `@walnut/e2e`               | `kind-app`, `platform-node`                                                                                                             |
+| `@walnut/desktop`           | `kind-app`, `platform-web`（路线 A：主进程零 workspace node 依赖，Node 能力来自 electron 生态的 npm 依赖）                              |
+| `@walnut/mobile-app`        | `kind-app`, `platform-web`（Capacitor 壳承载浏览器 WebView；`platform-mini` 只给 Taro 小程序）                                          |
+| `@walnut/miniapp`           | `kind-app`, `platform-mini`（Taro 微信小程序；只消费 `platform-mini` / `platform-any`，误引 platform-web / platform-node 包直接判红）   |
 | `@walnut/contract`          | `kind-lib`, `platform-any`, `layer-infra`                                                                                               |
 | `@walnut/types`             | `kind-lib`, `platform-any`, `layer-infra`（`walnut.platform` 标 `web`：只有前端消费；tag 表达「可被谁依赖」，元数据表达「实际消费方」） |
 | `@walnut/utils`             | `kind-lib`, `platform-any`, `layer-infra`                                                                                               |

@@ -13,11 +13,16 @@ import {
   WalnutAdminExceptionUserAgentOSNotAcceptable,
 } from '@walnut-server/exceptions/base/406'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
+import { UAParser } from 'ua-parser-js'
 import { describe, expect, it, vi } from 'vitest'
-import { WALNUT_ADMIN_PERMANENT_BLACKLIST_PATHS, WalnutAdminGuardSecurity } from '../security.guard'
+import {
+  isWalnutDesktopClientUserAgent,
+  WALNUT_ADMIN_PERMANENT_BLACKLIST_PATHS,
+  WalnutAdminGuardSecurity,
+} from '../security.guard'
 
 /**
- * Security guard 的六条腿（`security.guard.ts` 50–105）与它们的**顺序**：
+ * Security guard 的七条腿（`security.guard.ts` 50–120）与它们的**顺序**：
  *
  * | 输入 | 出口 |
  * |------|------|
@@ -25,6 +30,7 @@ import { WALNUT_ADMIN_PERMANENT_BLACKLIST_PATHS, WalnutAdminGuardSecurity } from
  * | 无 `userAgent` | 40604 |
  * | `stripApiPrefix(path)` 命中永久黑名单 | 40610 + **把 realIp 写进永久黑名单**（副作用） |
  * | `isBot` | 40608 |
+ * | 第一方桌面 UA token（`@walnut/desktop/<semver>`） | 放行（OS / 浏览器白名单都不读） |
  * | `isSuspicious` | 40609 |
  * | OS 不在白名单（含缺失） | 40601 |
  * | 浏览器不在白名单（含缺失） | 40602 |
@@ -38,7 +44,10 @@ import { WALNUT_ADMIN_PERMANENT_BLACKLIST_PATHS, WalnutAdminGuardSecurity } from
  * 反例（钉顺序 / 钉判据的那几条）：
  * - `isBot && isSuspicious` ⇒ 40608（bot 先判），黑名单路径 + bot ⇒ **40610**（路径最前）；
  * - `whiteList: []` ⇒ 40601（空名单不是「全放行」）；
- * - 白名单条目大小写/空白归一后做**子串**匹配（`'  mac os  '` 命中 `Mac OS X`）。
+ * - 白名单条目大小写/空白归一后做**子串**匹配（`'  mac os  '` 命中 `Mac OS X`）；
+ * - 桌面 token 在 bot 之后、suspicious 之前：纯 token UA 解析不出 os/browser 会被判
+ *   suspicious，但第一方桌面客户端已由所有者纳入信任模型；**裸 `Electron/<version>`
+ *   不带 token 继续落浏览器白名单 40602**（第三方 Electron 应用不开）。
  */
 
 const API_PREFIX = 'w'
@@ -46,6 +55,13 @@ const API_VERSION = '1'
 const BLACKLIST_PROBE_PATH = '/w/v1/wp-admin/setup.php'
 const SAFE_PROBE_PATH = '/w/v1/system/user/preference/read'
 const PROBE_IP = '203.0.113.31'
+
+/** 真实壳 UA：Electron 默认 UA 去掉 ` Electron/<version>` 后仍带 `@walnut/desktop/<version>` token */
+const DESKTOP_UA_WITH_ELECTRON =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) @walnut/desktop/0.1.24 Chrome/128.0.0.0 Electron/45.0.0 Safari/537.36'
+/** 裸 Electron UA：没有任何 `@walnut/desktop` token，第三方 Electron 应用就长这样 */
+const BARE_ELECTRON_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Electron/45.0.0 Safari/537.36'
 
 interface IWhitelists {
   os?: string[]
@@ -357,6 +373,116 @@ describe('security guard：浏览器白名单收紧', () => {
     )
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionUserAgentBrowserNotAcceptable)
+  })
+})
+
+describe('security guard：第一方桌面客户端 UA（@walnut/desktop/<semver>）', () => {
+  /** 浏览器白名单刻意不含 Electron：放行只能来自桌面 token，而不是解析结果 */
+  const DESKTOP_WHITELISTS = { os: ['Windows'], browser: ['Chrome'] }
+
+  it('放行：壳 UA 解析成 browser=Electron（不在白名单）⇒ 凭身份 token 放行', async () => {
+    const env = await createEnv(DESKTOP_WHITELISTS)
+    const parsed = UAParser(DESKTOP_UA_WITH_ELECTRON)
+
+    // 防止 ua-parser-js 升级后把该 UA 解析成 Chrome，导致用例静默失去验证力
+    expect(parsed.browser.name).toBe('Electron')
+
+    await expect(env.guard.canActivate(createContext({ userAgent: parsed }))).resolves.toBe(true)
+  })
+
+  it.each([
+    '@walnut/desktop/0.1.24',
+    '@walnut/desktop/1.0.0',
+    '@walnut/desktop/10.20.30',
+    '@walnut/desktop/1.2.3-beta.1',
+    '@walnut/desktop/1.2.3-rc.1+build.2',
+  ])('识别合法 semver 版本形状：%s', (ua) => {
+    expect(isWalnutDesktopClientUserAgent(ua)).toBe(true)
+  })
+
+  it('顺序：纯 token UA（解析不出 os/browser ⇒ isSuspicious=true）仍放行', async () => {
+    const env = await createEnv(DESKTOP_WHITELISTS)
+
+    await expect(
+      env.guard.canActivate(
+        createContext({
+          isSuspicious: true,
+          userAgent: { ua: '@walnut/desktop/0.1.24' },
+        }),
+      ),
+    ).resolves.toBe(true)
+  })
+
+  it('顺序：桌面 token + isBot ⇒ 40608（bot 先判）', async () => {
+    const env = await createEnv(DESKTOP_WHITELISTS)
+
+    const error = await caught(
+      env.guard.canActivate(
+        createContext({ isBot: true, userAgent: UAParser(DESKTOP_UA_WITH_ELECTRON) }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionBotDetected)
+  })
+
+  it('顺序：桌面 token + 黑名单路径 ⇒ 40610（路径最前，且写永久黑名单）', async () => {
+    const env = await createEnv(DESKTOP_WHITELISTS)
+
+    const error = await caught(
+      env.guard.canActivate(
+        createContext({
+          path: BLACKLIST_PROBE_PATH,
+          userAgent: UAParser(DESKTOP_UA_WITH_ELECTRON),
+        }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionBlackListPathDetected)
+    expect(env.addToPermanentBlackList).toHaveBeenCalledWith(PROBE_IP)
+  })
+
+  it('拒绝：裸 Electron/45（无 @walnut/desktop token）⇒ 40602（第三方 Electron 不开）', async () => {
+    const env = await createEnv(DESKTOP_WHITELISTS)
+    const parsed = UAParser(BARE_ELECTRON_UA)
+
+    expect(parsed.browser.name).toBe('Electron')
+
+    const error = await caught(env.guard.canActivate(createContext({ userAgent: parsed })))
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionUserAgentBrowserNotAcceptable)
+    expect(errCodeOf(error)).toBe(
+      WalnutAdminConstAppResponseCode.NOT_ACCEPTABLE_BROWSER_UNSUPPORTED,
+    )
+  })
+
+  it.each([
+    '@walnut/desktop/', // 无版本
+    '@walnut/desktop/1.2', // 段数不够
+    '@walnut/desktop/1.2.3.4', // 段数过多
+    '@walnut/desktop/01.2.3', // 前导零不是合法 semver
+    '@walnut/desktop/0.1.24../../evil', // 路径穿越后缀
+    '@walnut/desktop/1.2.3evil', // 版本段后直接粘伪造字符
+    '@walnut/desktop/1.2.3-../../evil', // 预发布段里塞斜杠
+    'foo@walnut/desktop/1.2.3', // token 不在空白边界
+    'Electron/45.0.0', // 裸 Electron
+  ])('拒绝非规范 token：%s', (ua) => {
+    expect(isWalnutDesktopClientUserAgent(ua)).toBe(false)
+  })
+
+  it('拒绝：伪造后缀（@walnut/desktop/0.1.24../../evil）⇒ 40602', async () => {
+    const env = await createEnv(DESKTOP_WHITELISTS)
+    const ua =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) @walnut/desktop/0.1.24../../evil Chrome/128.0.0.0 Electron/45.0.0 Safari/537.36'
+
+    const error = await caught(env.guard.canActivate(createContext({ userAgent: UAParser(ua) })))
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionUserAgentBrowserNotAcceptable)
+  })
+
+  it('回归：既有浏览器 UA 不命中桌面分支，白名单照旧放行', async () => {
+    const env = await createEnv()
+
+    await expect(env.guard.canActivate(createContext())).resolves.toBe(true)
   })
 })
 
