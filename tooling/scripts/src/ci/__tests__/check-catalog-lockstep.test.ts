@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -14,13 +15,11 @@ import {
   topLevelSection,
 } from '../check-catalog-lockstep.ts'
 
+/** 按「`pnpm-workspace.yaml` + `.git`」锚点找仓库根（worktree 的目录名任意，不能按名字判） */
 function findRoot(start: string): string {
   let dir = path.resolve(start)
   for (;;) {
-    if (
-      path.basename(dir) === 'walnut-admin' &&
-      path.basename(path.dirname(dir)) === 'walnut-admin'
-    )
+    if (existsSync(path.join(dir, 'pnpm-workspace.yaml')) && existsSync(path.join(dir, '.git')))
       return dir
     const up = path.dirname(dir)
     if (up === dir) throw new Error(`从 ${start} 向上找不到仓库根`)

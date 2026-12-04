@@ -30,14 +30,17 @@ import { describe, expect, it } from 'vitest'
 import { COMMANDS, KEPT_ROOT_SCRIPTS, resolveCommandArgv } from '../../lib/commands.ts'
 import { PREPUSH_GATES } from '../prepush.ts'
 
-/** 测试自己解析仓库根（vitest 下 `import.meta.dirname` 不可靠，不依赖被测模块的常量） */
+/**
+ * 测试自己解析仓库根（vitest 下 `import.meta.dirname` 不可靠，不依赖被测模块的常量）。
+ *
+ * 锚点判据是「`pnpm-workspace.yaml` + `.git`」而不是目录名：linked worktree 的目录名
+ * 是任意的（`wt-gates-fix` / `wt-release-notes`），按 `walnut-admin/walnut-admin` 判会
+ * 在 worktree 里直接抛「找不到仓库根」，整个文件一条用例都跑不了。
+ */
 function findRoot(start: string): string {
   let dir = path.resolve(start)
   for (;;) {
-    if (
-      path.basename(dir) === 'walnut-admin' &&
-      path.basename(path.dirname(dir)) === 'walnut-admin'
-    )
+    if (existsSync(path.join(dir, 'pnpm-workspace.yaml')) && existsSync(path.join(dir, '.git')))
       return dir
     const up = path.dirname(dir)
     if (up === dir) throw new Error(`从 ${start} 向上找不到仓库根`)
