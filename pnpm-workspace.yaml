@@ -60,6 +60,13 @@ trustPolicyExclude:
   # lukastaegert 在 2026-02-22 发布的 3.x 老线补丁，pnpm 判成可信度下降。只豁免精确版本；
   # 它只在 Taro 构建期参与打包，不进入小程序产物。
   - rollup@3.30.0
+  # vite 5.4.21：docs 站 vitepress 的 `vite: ^5.4.14` 唯一可达的 5.x 末版（2025-10-20 发布），
+  # 由 vitebot 发布并带 SLSA provenance + npm publish attestation（workflow = vitejs/vite
+  # publish.yml，与锁内 5.4.19/5.4.20 的证据形状完全一致）。no-downgrade 判成 possible package
+  # takeover，是因为更早发布的 7.1.3-7.1.5 走了 GitHub Actions OIDC trusted publishing（证据更强）
+  # ——与 tsrs 条目同型的「发布者身份切换」误判。**只豁免这一个精确版本**，策略本身不关；
+  # 它只在 docs 站构建期执行，不进入任何发布产物。
+  - vite@5.4.21
 # 以下 4 项是 pnpm 设置，必须写在 pnpm-workspace.yaml：
 # pnpm 只从 .npmrc 读取 auth/registry，其余设置不会生效。
 #
@@ -215,6 +222,12 @@ packages:
 # 只改 catalog 时，未在 package.json 直接声明 typescript 的包仍会解析到 stock TS
 # （catalog 只管显式写 `catalog:` 的声明）；nest CLI 从仓库根解析，必须拿到 TNB 外壳。
 overrides:
+  # axios：docs 站 vitepress 1.6.x → @vueuse/integrations（optional peer）的副本，锁文件里是 1.16.0
+  # （20 条 GHSA：6 high + 14 moderate，GHSA-3pq3-5fj3-cg6v / GHSA-42h9-826w-cgv3 / GHSA-44g4-m2mj-wpvx 等）。
+  # catalog 的 axios 已是 1.21.1（server 生产同版本已验证），peer 范围 `^1` 容纳，override 把
+  # docs 副本对齐到同版，admin/server 的解析面不变。
+  # 验收：pnpm -C apps/docs why axios = 1.21.1 + docs build + admin/server build（axios 直连面）。
+  axios: 1.21.1
   # body-parser / path-to-regexp：这两个必须在 runtime 的 express 链上（platform-express 12.6.3 → express 5.3.0）。
   # pnpm 解析新 express 时复用了锁文件里旧的 2.3.0 / 8.3.0（都满足新范围，但都带通告），
   # 不 override 的话「升 platform-express」只升了外壳、没升到真正达的洞。
@@ -227,6 +240,12 @@ overrides:
   # 不跨 6.x 是刻意的，6.0 会超出 svelte 声明的 API 面（本 override 只改 svelte 内部副本的解析）。
   # 验收：admin build + e2e smoke + JSON 编辑器页面（系统工具 → JSON 编辑器）实际打开核验。
   devalue: 5.9.4
+  # dompurify：docs 站 vitepress-mermaid-renderer → mermaid 的渲染净化子树（单副本，前 mermaid 批次已接受 5 条）。
+  # 锁内 3.4.12 还带两条 open：GHSA-hrxw-jjj6-2g2j（<3.5.0）与 GHSA-qm7q-q8h9-jg8q（<3.4.18）。
+  # 升 mermaid 时 pnpm 会复用锁内满足 `^3.3.3` 的旧解析（body-parser 先例），不显式钉则这组不会消失；
+  # 3.5.1（2026-12-02 发布、已满 24h 龄期）同时覆盖 <3.5.0 与 <3.4.18 两条线，避免 3.4.18 中间态。
+  # 验收：pnpm -C apps/docs why dompurify = 3.5.1 + docs build + mermaid 图页面预览。
+  dompurify: 3.5.1
   # engine.io：socket.io 4.8.4 的 ~6.6.0 允许 6.6.13；锁文件里仍是 6.6.9
   # （Engine.IO 协议修订号不匹配 DoS，patched >=6.6.10），用 override 强制重解析。
   engine.io: 6.6.13
@@ -581,7 +600,11 @@ catalog:
   madge: 8.0.0
   markdown-it: 15.0.3
   mathjs: 15.3.0
-  mermaid: 11.8.0
+  # docs 站图表渲染（apps/docs → vitepress-mermaid-renderer peer `^11.0.0`）。
+  # 11.8.0 → 11.16.1（修复版）：11.16.x 的 parser 已换代 @mermaid-js/parser ^1.2.0，连带清
+  # lodash-es 2 + 旧 dompurify 副本（后者另由 overrides 显式钉 3.5.1，防锁内旧解析复用）。
+  # 验收：docs build + 图型视觉回归（radar/architecture/xy/gantt/sequence/classDef）。
+  mermaid: 11.16.1
   mind-elixir: 6.0.3
   # 微信开发者工具自动化（apps/miniapp 的 test:weapp；0.13.0 是官方 npm 包当前稳定版）。
   # 只在小程序 e2e 脚本里用，开发者工具缺失时优雅跳过，不进任何产物。
@@ -591,7 +614,11 @@ catalog:
   nanoid: 6.0.2
   nest-winston: 2.0.0
   nestjs-i18n: 10.6.0
-  node-modules-inspector: 2.3.3
+  # 依赖图巡检 CLI（根 devDependency，只在本地跑）。2.3.3 → 2.7.0：2.7.0 移除了内置 MCP server
+  # 集成，依赖树不再有 hono 9 + @hono/node-server 2 + @modelcontextprotocol/sdk@1 4（共 15 单元）；
+  # 新依赖里的 @devframes/agentic 走 @modelcontextprotocol/{client,server} 新版（无 hono）。
+  # 2026-09-16 发布、已满 24h 龄期。验收：pnpm exec node-modules-inspector --help + 本地出图。
+  node-modules-inspector: 2.7.0
   object-sizeof: 2.6.5
   # OpenAPI 3.x → TypeScript 类型生成（api-types 包的 `generate` 用）。
   # 7.13.0 为 latest 稳定（2026-02-11 发布）；上游仓库 8.4k stars、2026-09 仍有提交，维护活跃。
@@ -676,7 +703,9 @@ catalog:
   vite-plugin-restart: 2.0.0
   vite-plugin-vue-devtools: 8.2.1
   vite-tsconfig-paths: 6.1.1
-  vitepress: 1.6.3
+  # 1.x 末版补丁（1.6.3 → 1.6.4，依赖面不变、vite 仍是 `^5.4.14`）；升 2.x / Vite 8 是独立批次。
+  # 本批的锁内 vite refresh（5.4.19 → 5.4.21）在此范围的补丁槽位内完成。
+  vitepress: 1.6.4
   vitepress-mermaid-renderer: 1.1.5
   vitepress-plugin-pagefind: 0.4.14
   vitepress-plugin-tabs: 0.7.3
@@ -712,68 +741,32 @@ catalog:
 # 两者同义。这里按本轮指令沿用 auditConfig（实测 12.5.1 生效、无告警、计入 ignored 统计）。
 auditConfig:
   ignoreGhsas:
-    # ── docs 站：vitepress 1.6.3 → vite 5.4.19（1 high + 7 moderate + 3 low）──
+    # ── docs 站：vitepress 1.6.4 → vite 5.4.21（1 high + 6 moderate + 1 low，refresh 后）──
     # 只在 docs 站构建/预览时可达，不随发布产物出包；app 侧 vite 8.4.0 干净。
-    # vitepress 升 2.x / Vite 8 是独立批次（文档站全量回归），本轮不动。
+    # 批 2 的锁内 refresh（5.4.19 → 5.4.21）已清 GHSA-g4jq-h2w9-997c / GHSA-jqfw-vq24-v9c3 /
+    # GHSA-93m4-6634-74q7 三条；剩余 8 条的修复都在 vite 6.4.x，vitepress 1.x 锁死 vite ^5
+    # 到不了，等 vitepress 2 stable（与 Vite 8 同一独立批次）。
     - GHSA-4w7w-66w2-5vf9
     - GHSA-587h-7wmj-h5pm
     - GHSA-698v-4r3x-3vcv
-    - GHSA-93m4-6634-74q7
     - GHSA-9jrq-w75r-8gcw
     - GHSA-fx2h-pf6j-xcff
-    - GHSA-g4jq-h2w9-997c
-    - GHSA-jqfw-vq24-v9c3
     - GHSA-r825-w8mm-5pxw
     - GHSA-rq7h-c2jc-7f22
     - GHSA-v6wh-96g9-6wx3
-    # ── docs 站：vitepress → @vueuse/integrations → axios 1.16.0（6 high + 14 moderate）──
-    # docs 站专用副本（admin/server 自己声明的是 catalog 的 axios 1.21.1，已无通告）。
-    # 不在本轮 A 清单；复评随 vitepress/@vueuse 升级批次一起看。
-    - GHSA-3pq3-5fj3-cg6v
-    - GHSA-42h9-826w-cgv3
-    - GHSA-44g4-m2mj-wpvx
-    - GHSA-4hqw-qxg8-jxx2
-    - GHSA-542g-h47m-68v8
-    - GHSA-7q8q-rj6j-mhjq
-    - GHSA-9fr6-4gfg-395g
-    - GHSA-f4gw-2p7v-4548
-    - GHSA-gcfj-64vw-6mp9
-    - GHSA-hcpx-6fm6-wx23
-    - GHSA-j8rh-479h-cp32
-    - GHSA-jqh4-m9w3-8hp9
-    - GHSA-m8m8-qj5v-23w3
-    - GHSA-mghh-pgcx-3jjj
-    - GHSA-mmx7-hfxf-jppx
-    - GHSA-mwf2-3pr3-8698
-    - GHSA-pmv8-rq9r-6j72
-    - GHSA-vh66-26gq-q6x8
-    - GHSA-x97p-jq2g-jp4f
-    - GHSA-xj6q-8x83-jv6g
-    # ── docs 站：vitepress-mermaid-renderer → mermaid 11.8.0 及其子树（10 moderate + 1 low）──
-    # mermaid 本体 11 条；dompurify 5 条（3 low + 2 moderate）、lodash-es 2 条（1 high + 1 moderate）
-    # 都是 mermaid 的渲染/解析子树，只随 docs 站出包。
-    - GHSA-2v8p-3f2j-5mp7
-    - GHSA-3rrr-jr9j-h3q3
-    - GHSA-6m6c-36f7-fhxh
-    - GHSA-6x64-9x62-f2gx
-    - GHSA-7rqq-prvp-x9jh
-    - GHSA-87f9-hvmw-gh4p
-    - GHSA-8gwm-58g9-j8pw
-    - GHSA-c4c3-pg64-4m4v
-    - GHSA-ghcm-xqfw-q4vr
-    - GHSA-rhh3-jpg6-66xh
-    - GHSA-xcj9-5m2h-648r
-    - GHSA-55q2-fjhq-7xh7
-    - GHSA-6688-9rhm-gjv2
-    - GHSA-c6gr-qvv4-5v3f
-    - GHSA-cg2g-xh64-v4q7
-    - GHSA-mrv2-3pqr-j5jr
+    # lodash@4.17.21：miniapp(dev) → @tarojs/plugin-framework-vue3（Taro 构建期）。它与 lodash-es
+    # 共用同一条 GHSA（r5fr / xxjr）；lodash-es 副本已随 mermaid 11.16.1 消除，这条 lodash 老副本
+    # 仍被 Taro 插件钉在 4.17.21（判据②：构建期、不进小程序产物；升级随 Taro 批次，不单独 override）。
     - GHSA-r5fr-rjxr-66jc
     - GHSA-xxjr-mmjv-4gpg
+    # ── 已闭环（批 2，2026-12-04）──
+    # mermaid 11.8.0 → 11.16.1、dompurify → 3.5.1、vitepress → @vueuse/integrations 的 axios
+    # 副本 → 1.21.1：原 axios 组 20 条与 mermaid 簇 18 条（mermaid 11 + dompurify 5 + lodash-es 2）
+    # 的 ignore 已全部删除。复评触发与批 2 相同：docs 站 vitepress / mermaid 升级批次。
     # KaTeX 0.16.47：docs 的 mermaid 子树 + tooling/eslint-config 的 markdown 数学插件，
     # 两处都是构建/文档渲染期，不进发布产物。
     - GHSA-238p-pmpm-9mq7
-    # ── 构建期工具链：esbuild 0.21.5（docs 的 vite 5.4.19）/ 0.27.7（tooling 的 unplugin 族）──
+    # ── 构建期工具链：esbuild 0.21.5（docs 的 vite 5.4.21）/ 0.27.7（tooling 的 unplugin 族）──
     # 只影响 dev server 的文件读取面；本仓构建不跑长驻 dev server，产物里也没有 esbuild。
     - GHSA-67mh-4wv8-2f99
     - GHSA-g7r4-m6w7-qqqr
