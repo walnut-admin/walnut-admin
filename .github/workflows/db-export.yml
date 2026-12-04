@@ -1,0 +1,201 @@
+name: DB Export
+
+# 线上 PG → 回灌通道（手动触发，**不**随 push / PR 自动跑）。
+#
+# 用途：线上后台改过 sys_role / sys_menu / sys_locale / sys_dict_* 等**仓内真源表**后，
+# 把库里的现状导出来 → `db:seed:reshape` 拍平成仓内 seed 形态 → diff → PR。否则下次部署
+# 的 seed 会把线上改动冲掉（收敛语义见 deploy/README.md 的「参考数据注入」）。
+#
+# 产物只作为 **workflow artifact 保留 7 天，绝不挂 GitHub Release**：anonymize=false 时它就是
+# 真实生产数据；脱敏也是有损的，不是发行物。
+#
+# 数据通道：在服务器上的 **backend 容器**里执行（与部署时的 seed 通道同一运行体）。连接参数
+# 用容器内已挂载的 /app/env-local/.env.production，**不上传、不落盘任何 env 文件**。
+#
+# 用法：Actions → DB Export → Run workflow
+#   anonymize（默认 true）：脱敏导出；false = 原样导出生产数据（workflow 会打醒目 WARN）
+#   only：逗号分隔的集合名（如 sys_menu,sys_role），留空 = 仓内 seed 目录的全部集合
+
+on:
+  workflow_dispatch:
+    inputs:
+      anonymize:
+        description: 脱敏导出（false 时产物含真实生产数据）
+        required: false
+        type: boolean
+        default: true
+      only:
+        description: 只导出这些集合（逗号分隔，如 sys_menu,sys_role；留空导出全部）
+        required: false
+        type: string
+
+concurrency:
+  group: db-export
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    name: Export production DB snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Package export tooling
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -euo pipefail
+          # 输入经 env 传入、不拼进脚本（防注入）；这里只允许表名与逗号，连空格都不放行
+          # （appleboy/ssh-action 的 envs 在远端拼 export 语句，带空格/引号的值可能被拆开）
+          if [ -n "$ONLY" ] && ! printf '%s' "$ONLY" | grep -Eq '^[A-Za-z0-9_,]+$'; then
+            echo "::error::only 只允许表名与逗号（例：sys_menu,sys_role），不要空格或引号"
+            exit 1
+          fi
+          mkdir -p export-files/seed-tooling
+          cp -r tooling/scripts/bin tooling/scripts/src export-files/seed-tooling/
+          # export-pg 用 seed 目录的**文件名清单**决定导出哪些集合（--only 只是收窄），
+          # 所以把仓内 seed 目录一起带进容器；它只用于列清单，不会被写回。
+          cp -r apps/server/db/seed export-files/seed-tooling/seed-ref
+          printf '{"type":"module"}\n' > export-files/seed-tooling/package.json
+          tar -czf export-files/seed-tooling.tar.gz -C export-files/seed-tooling .
+          rm -rf export-files/seed-tooling
+          ls -l export-files
+
+      - name: Prepare export directory on server
+        uses: appleboy/ssh-action@v0.1.10
+        with:
+          host: ${{ secrets.PROD_SERVER_HOST }}
+          username: ${{ secrets.PROD_SERVER_USERNAME }}
+          password: ${{ secrets.PROD_SERVER_PASSWORD }}
+          script: |
+            set -e
+            rm -rf /home/ubuntu/walnut-admin/db-export/export-files
+            mkdir -p /home/ubuntu/walnut-admin/db-export
+
+      - name: Upload export tooling to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.PROD_SERVER_HOST }}
+          username: ${{ secrets.PROD_SERVER_USERNAME }}
+          password: ${{ secrets.PROD_SERVER_PASSWORD }}
+          source: export-files/
+          target: /home/ubuntu/walnut-admin/db-export/
+
+      # 未脱敏是**有意的**高风险操作：在 runner 侧打 annotation（远端 ssh 的 ::warning::
+      # 不会变成注解），并写进 step summary。
+      - name: Warn when export is not anonymized
+        if: inputs.anonymize == false
+        run: |
+          echo "::warning::anonymize=false —— 本次导出包含真实生产数据（未脱敏），artifact 仅保留 7 天；下载后请立即处理并按需删除"
+          {
+            echo ""
+            echo "> **WARN**：本次导出**未脱敏**，artifact 含真实生产数据，仅保留 7 天。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Export on server
+        uses: appleboy/ssh-action@v0.1.10
+        env:
+          ANONYMIZE: ${{ inputs.anonymize }}
+          ONLY: ${{ inputs.only }}
+        with:
+          host: ${{ secrets.PROD_SERVER_HOST }}
+          username: ${{ secrets.PROD_SERVER_USERNAME }}
+          password: ${{ secrets.PROD_SERVER_PASSWORD }}
+          command_timeout: 10m
+          envs: ANONYMIZE,ONLY
+          script: |
+            set -e
+            cd /home/ubuntu/walnut-admin/db-export
+
+            # 每次从干净目录开始，避免上一次 --only 的残留文件混进本次产物
+            rm -rf seed-tooling out
+            mkdir -p seed-tooling out
+            tar xzf export-files/seed-tooling.tar.gz -C seed-tooling
+            test -d seed-tooling/bin || { echo "ERROR: 工具包里没有 bin/"; exit 1; }
+            test -d seed-tooling/seed-ref || { echo "ERROR: 工具包里没有 seed-ref/"; exit 1; }
+
+            # 在部署目录里用 compose 找 backend（与 seed 步骤同一口径）
+            cd /home/ubuntu/walnut-admin/deploy
+            BID=$(docker compose ps -q backend)
+            test -n "$BID" || { echo "ERROR: 找不到 backend 容器（服务没起来？）"; exit 1; }
+
+            # 工具链拷进 /app（Node 按导入文件位置向上找 node_modules，放 /tmp 会找不到 pg）
+            docker exec -T "$BID" rm -rf /app/seed-tooling /app/db-export
+            docker cp /home/ubuntu/walnut-admin/db-export/seed-tooling/. "$BID":/app/seed-tooling/
+
+            set -- node /app/seed-tooling/bin/db-export-pg.ts \
+              --seed-dir /app/seed-tooling/seed-ref \
+              --env-file /app/env-local/.env.production \
+              --out /app/db-export
+            if [ "$ANONYMIZE" = "true" ]; then
+              set -- "$@" --anonymize
+            else
+              echo "WARN anonymize=false：本次导出的是真实生产数据（未脱敏）"
+            fi
+            if [ -n "$ONLY" ]; then set -- "$@" --only "$ONLY"; fi
+
+            echo "--- phase: db:export:pg（在 backend 容器内）"
+            docker exec -T "$BID" "$@"
+
+            # 产物先落到服务器目录，随后由 runner 用 scp 取回；容器内临时目录立即清理
+            OUT=/home/ubuntu/walnut-admin/db-export/out
+            rm -rf "$OUT"
+            mkdir -p "$OUT"
+            docker cp "$BID":/app/db-export/. "$OUT/"
+            docker exec -T "$BID" rm -rf /app/seed-tooling /app/db-export
+            echo "导出文件："
+            ls -l "$OUT"
+
+      - name: Download export from server
+        env:
+          SSHPASS: ${{ secrets.PROD_SERVER_PASSWORD }}
+          SUSER: ${{ secrets.PROD_SERVER_USERNAME }}
+          SHOST: ${{ secrets.PROD_SERVER_HOST }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >/dev/null 2>&1 || true
+          sudo apt-get install -y -qq sshpass >/dev/null 2>&1 || true
+          command -v sshpass >/dev/null 2>&1 || { echo "::error::没装上 sshpass，无法取回导出产物"; exit 1; }
+          mkdir -p db-export
+          sshpass -e scp -r -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            "$SUSER@$SHOST:/home/ubuntu/walnut-admin/db-export/out" db-export/
+          test -n "$(ls -A db-export/out)" || { echo "::error::取回的导出目录为空"; exit 1; }
+          ls -l db-export/out
+          # 产物已到 runner，服务器上不再保留（真实数据少留一份）。清理失败只告警，
+          # 不能让它把后面的 artifact 上传挡掉。
+          sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            "$SUSER@$SHOST" 'rm -rf /home/ubuntu/walnut-admin/db-export/out' \
+            || echo "::warning::服务器上的导出目录清理失败（不影响已取回的产物，请手工删除 /home/ubuntu/walnut-admin/db-export/out）"
+
+      - name: Upload artifact (never a release asset)
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-export-${{ github.run_id }}
+          path: db-export/out/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Summary
+        if: always()
+        env:
+          ANONYMIZE: ${{ inputs.anonymize }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          {
+            echo "## 线上数据库导出"
+            echo ""
+            echo "| 项 | 值 |"
+            echo "| --- | --- |"
+            echo "| 脱敏 | \`${ANONYMIZE}\` |"
+            echo "| only | \`${ONLY:-（全部）}\` |"
+            echo "| 产物 | workflow artifact \`db-export-${{ github.run_id }}\`，保留 7 天 |"
+            echo "| Release | **未挂载**（数据类产物不进 GitHub Release） |"
+            echo ""
+            if [ "$ANONYMIZE" != "true" ]; then
+              echo "> **WARN**：未脱敏产物含真实生产数据，下载后请立即妥善处理并按需删除。"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
