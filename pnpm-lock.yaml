@@ -976,6 +976,7 @@ overrides:
   smol-toml: 1.9.1
   socket.io-adapter>ws: 8.23.0
   svgo@^4: 4.1.0
+  swiper: 12.1.4
   terser: 5.51.4
   typescript: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
   undici@7.29.0: 7.30.3
@@ -2075,7 +2076,7 @@ importers:
         version: typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.11)(esbuild@0.27.7)(jiti@2.7.0)(sass@1.108.2)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.1))
+        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.11)(esbuild@0.27.7)(jiti@2.7.0)(sass@1.108.2)(stylus@0.64.0(supports-color@10.2.2))(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.1))
 
   packages/platform-web/client:
     dependencies:
@@ -18047,8 +18048,8 @@ packages:
   swagger-ui-dist@5.34.0:
     resolution: {integrity: sha512-H6tAIjr3XqE31PbkZl0OFya1ziRLDfTwh3J6OHdumPtPCLfjTnyLeagl/55kFNZcTOz9a9QI9WP0FXldwiGJag==}
 
-  swiper@11.1.15:
-    resolution: {integrity: sha512-IzWeU34WwC7gbhjKsjkImTuCRf+lRbO6cnxMGs88iVNKDwV+xQpBCJxZ4bNH6gSrIbbyVJ1kuGzo3JTtz//CBw==}
+  swiper@12.1.4:
+    resolution: {integrity: sha512-bihiwoKMOQwW8FfdUbo1DgkVH25E+4ZELIq0oopL1KTKBteLuaTMi/wwFjMxtlhTkk45k3XQ89D1Fvv0spSqBA==}
     engines: {node: '>= 4.7.0'}
 
   symbol-tree@3.2.4:
@@ -21827,6 +21828,18 @@ snapshots:
       - crossws
       - ocache
 
+  '@devframes/agentic@1.4.0(crossws@0.4.17(srvx@1.0.8))(devframe@1.4.0)':
+    dependencies:
+      '@modelcontextprotocol/client': 2.4.0
+      '@modelcontextprotocol/server': 2.4.0
+      devframe: 1.4.0(@devframes/agentic@1.4.0)(cac@7.1.1)(srvx@1.0.8)
+      h3: 2.0.8(crossws@0.4.17(srvx@1.0.8))
+      pathe: 2.0.3
+    transitivePeerDependencies:
+      - crossws
+      - ocache
+    optional: true
+
   '@devframes/service-open@1.4.0(devframe@1.4.0)':
     dependencies:
       devframe: 1.4.0(@devframes/agentic@1.4.0)(cac@7.1.1)(srvx@0.12.5)
@@ -25336,7 +25349,7 @@ snapshots:
       hammerjs: 2.0.10
       hls.js: 1.7.4
       resolve-pathname: 3.0.0
-      swiper: 11.1.15
+      swiper: 12.1.4
       tslib: 2.9.1
     optionalDependencies:
       vue: 3.5.46(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)
@@ -29610,11 +29623,11 @@ snapshots:
   devframe@1.4.0(@devframes/agentic@1.4.0)(cac@7.1.1)(srvx@1.0.8):
     dependencies:
       crossws: 0.4.17(srvx@1.0.8)
-      h3: 2.0.8(crossws@0.4.17(srvx@0.12.5))
+      h3: 2.0.8(crossws@0.4.17(srvx@1.0.8))
       nostics: 1.4.0
       pathe: 2.0.3
     optionalDependencies:
-      '@devframes/agentic': 1.4.0(crossws@0.4.17(srvx@0.12.5))(devframe@1.4.0)
+      '@devframes/agentic': 1.4.0(crossws@0.4.17(srvx@1.0.8))(devframe@1.4.0)
       cac: 7.1.1
     transitivePeerDependencies:
       - ocache
@@ -31584,6 +31597,13 @@ snapshots:
       srvx: 1.0.8
     optionalDependencies:
       crossws: 0.4.17(srvx@0.12.5)
+
+  h3@2.0.8(crossws@0.4.17(srvx@1.0.8)):
+    dependencies:
+      rou3: 1.0.0
+      srvx: 1.0.8
+    optionalDependencies:
+      crossws: 0.4.17(srvx@1.0.8)
 
   hachure-fill@0.5.2: {}
 
@@ -37777,7 +37797,7 @@ snapshots:
     dependencies:
       '@scarf/scarf': 1.4.0
 
-  swiper@11.1.15: {}
+  swiper@12.1.4: {}
 
   symbol-tree@3.2.4: {}
 

@@ -454,6 +454,16 @@ overrides:
   # image-optimizer 的 peer >=4；svgo@3.3.5 不在 range、不动。
   # 验收：server build（mailer 装配面）+ docs build（image-optimizer 真实执行）+ 锁内 4.0.2 消失。
   svgo@^4: 4.1.0
+  # swiper：miniapp → @tarojs/components@4.3.3 的**精确钉 11.1.15**（H5 轮播组件实现；weapp 构建
+  # 不走该分支，但副本随安装面进入 node_modules）。锁内 11.1.15 命中 GHSA-hmx5-qpq5-p643
+  # （critical，vulnerable >=6.5.1 <12.1.2，patched >=12.1.2）。修复只存在于 12.x ⇒ 必须跨
+  # major 11→12；Taro 对 swiper 的调用面窄（仅 H5 端 Swiper 组件的 props / 实例方法），
+  # 由 miniapp 全量构建把关。12.1.4 为 12.x 线最新（2026-04-29 发布，龄期充足）。
+  # 回退路径：若 H5 轮播运行期回归，删除本条 override 后重装（或 `git revert` 本提交）；
+  # weapp 产物不依赖 swiper，回退不影响小程序构建面。
+  # 验收：pnpm -C apps/miniapp build（weapp；仓内无独立 H5 脚本）。轮播组件页面视觉回归
+  # 本环境做不了，需人工验证。
+  swiper: 12.1.4
   # terser：广布单副本（vite@8 optional dep → admin/desktop/mobile-app/client/vite-config；
   # vite@5 → docs；terser-webpack-plugin + htmlnano → miniapp/mjml）。锁内 5.49.0 命中
   # GHSA-6jpm-p5cq-9q44（moderate，输入 sourcemap 的 sourcesContent 泄漏源码，patched
