@@ -293,19 +293,23 @@ jobs:
 
             rm -rf deploy-files
 
-            # ---- 同步数据库应用角色口令（幂等；必须在 compose up 之前）----
+            # ---- 同步数据库应用角色（幂等；必须在 compose up 之前）----
             #
             # 背景：compose 的 POSTGRES_PASSWORD 只在数据卷**首次初始化**时生效，之后改 .env
             # **不会**改卷内角色口令。2026-12 事故：v0.2.1 换了新的随机口令，卷内还是 v0.2.0
             # 初始化时的旧口令 ⇒ backend 认证失败 ⇒ unhealthy ⇒ `compose up --wait` 中止。
-            # 这里每次部署都把 role 的口令显式对齐到本次 env，幂等可重放。
+            # 这里每次部署都把 role 显式对齐到本次 env，幂等可重放。
+            #
+            # 角色不存在时自动 CREATE（全新数据卷的首次部署自愈；v0.2.2 实测新卷只有
+            # POSTGRES_USER 角色，RLS 运行时角色 walnut_app 缺失会让 backend 无法就绪）。
+            # 实现用 psql 的 \gexec + format(%I/%L)：不存在则 CREATE，随后总是对齐口令。
             #
             # 口令不进日志、不进 argv：
             #   - 值不放在 psql 的 `-v` 参数里（那会出现在 docker exec 的 argv / ps 里），而是用
             #     `docker exec -e APP_PASS`（只传变量名，值由 docker CLI 从自身环境继承）带进容器；
             #   - SQL 用 psql 的 `\getenv` 从环境取变量、`:'app_pass'` 做 SQL 字面量绑定
             #     （引号/反斜杠由 psql 负责转义）—— SQL 文本里也没有明文；
-            #   - psql 的 stdout/stderr 全部丢弃，失败只报退出码（错误消息可能回显语句行）。
+            #   - psql 带 ON_ERROR_STOP=1，stdout/stderr 全部丢弃，失败只报退出码。
             # 容器不存在（首部署）时跳过：此时 compose 会用 POSTGRES_PASSWORD 初始化卷与角色。
             if docker inspect prod-postgres >/dev/null 2>&1; then
               echo "--- phase: 同步数据库角色口令"
@@ -335,15 +339,17 @@ jobs:
                 exit 1
               fi
               if APP_PASS="$APP_PASS" docker exec -i -e APP_PASS prod-postgres \
-                psql -U "$PG_SUPERUSER" -d postgres -v app_user="$APP_USER" >/dev/null 2>&1 <<'SQL'
+                psql -v ON_ERROR_STOP=1 -U "$PG_SUPERUSER" -d postgres -v app_user="$APP_USER" >/dev/null 2>&1 <<'SQL'
             \getenv app_pass APP_PASS
-            ALTER ROLE :"app_user" WITH PASSWORD :'app_pass';
+            SELECT format('CREATE ROLE %I WITH LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD %L', :'app_user', :'app_pass')
+              WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'app_user') \gexec
+            SELECT format('ALTER ROLE %I WITH PASSWORD %L', :'app_user', :'app_pass') \gexec
             SQL
               then
-                echo "  ok   数据库角色口令已同步：$APP_USER"
+                echo "  ok   数据库角色已确保存在且口令已同步：$APP_USER"
               else
-                echo "ERROR: 数据库角色口令同步失败（psql 非零退出；口令未打印）"
-                echo "       处置：确认角色 $APP_USER 已在库内存在，见 deploy/README.md 的 PG 迁移说明"
+                echo "ERROR: 数据库角色创建/口令同步失败（psql 非零退出；口令未打印）"
+                echo "       处置：检查 env/.env.production 的 DATABASE_PG_APP_USER / DATABASE_PG_APP_PASS 取值"
                 exit 1
               fi
             else
