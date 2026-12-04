@@ -292,6 +292,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '依赖安全治理（三档处置 / 门禁）', link: '/content/monorepo/dependency-security' },
         { text: 'Syncpack 版本一致性', link: '/content/monorepo/syncpack' },
         { text: '环境变量加密管理', link: '/content/monorepo/env-management' },
+        { text: 'Worktree 环境初始化', link: '/content/monorepo/worktree' },
         { text: '📋 架构待办事项', link: '/content/monorepo/architecture-todo' },
         {
           text: '　⤷ 搁置（未落地的设计）',

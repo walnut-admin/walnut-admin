@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { REPO_ROOT } from '../../lib/repo-root.ts'
 import {
   ciStepsWritingBuildProducts,
   collectFindings,
@@ -16,11 +15,24 @@ import {
 } from '../check-turbo-cache.ts'
 
 /**
- * 仓库根经锚点判定（`pnpm-workspace.yaml` + `.git` 存在性，见 `lib/repo-root.ts`）：
- * 锚点式在 git worktree 下同样成立（worktree 的 `.git` 是文件，只判存在性），
- * 不依赖目录名形态。路径断言一律显式传 `cwd`，不依赖被测模块内部常量。
+ * 测试自己解析仓库根：被测模块的 `REPO_ROOT` 走 `import.meta.dirname`，
+ * 那个值在**vitest 的转换管线**下与 Node 直跑时不一致（生产路径是 Node 直跑 bin，
+ * 不受影响）。测试一律显式传 `cwd`，不依赖任何模块级常量。
+ *
+ * 锚点用「`pnpm-workspace.yaml` + `.git`」而不是 `walnut-admin/walnut-admin` 目录名：
+ * linked worktree 的目录名任意，按名字判会在 worktree 里直接找不到根。
  */
-const ROOT = REPO_ROOT
+function findRoot(start: string): string {
+  let dir = path.resolve(start)
+  for (;;) {
+    if (existsSync(path.join(dir, 'pnpm-workspace.yaml')) && existsSync(path.join(dir, '.git')))
+      return dir
+    const up = path.dirname(dir)
+    if (up === dir) throw new Error(`从 ${start} 向上找不到仓库根`)
+    dir = up
+  }
+}
+const ROOT = findRoot(process.cwd())
 const read = (rel: string) => readTurboJson(path.join(ROOT, rel))
 const dry = loadTurboDry(ROOT)
 

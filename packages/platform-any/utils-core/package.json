@@ -1,6 +1,6 @@
 {
   "name": "@walnut/utils",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "private": true,
   "description": "平台无关的纯函数：双端同源（sign-raw 请求签名原文 / object-paths 嵌套对象 ↔ 扁平 path）+ 平台无关纯函数（error-boundary / list-filters / nonce）；零平台专有 API",
   "license": "MIT",

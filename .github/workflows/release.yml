@@ -352,6 +352,16 @@ jobs:
           tar -czf "apps/server/db/.pack/walnut-admin-seed-${VERSION}.tar.gz" -C apps/server/db/.pack/staging .
           rm -rf apps/server/db/.pack/staging
 
+      # 正文转义 @：changelog 里的 @token（作者名 / 包名 / ts-nocheck 等）会被 GitHub
+      # 当成用户提及，把同名真实用户渲染进 Contributors 面板（v0.2.0 实测出现
+      # "global / ts-nocheck" 两个陌生头像）。在 @ 后插零宽空格打断提及解析：
+      # 显示不变、提及失效、Contributors 面板随之消失；代价是复制正文多一个不可见字符。
+      - name: Neutralize at-mentions in release notes
+        run: |
+          set -euo pipefail
+          perl -CSD -i -pe 's/@(?=[A-Za-z0-9])/@\x{200B}/g' changelog-latest.md
+          grep -c $'\xe2\x80\x8b' changelog-latest.md >/dev/null && echo "已转义 $(grep -o $'\xe2\x80\x8b' changelog-latest.md | wc -l) 处 @"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:

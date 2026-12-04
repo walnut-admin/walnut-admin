@@ -1,5 +1,17 @@
 # @walnut/admin
 
+## 0.2.2
+
+### 修复
+
+- [`0400119`](https://github.com/walnut-admin/walnut-admin/commit/040011993062f34c5b2b1de52ab748c1cd06a6c1) by @Zhaocl1997 **deploy** 部署前同步数据库角色口令与 compose 文件（worktree 事故修复）
+
+## 0.2.1
+
+### 基建（CI / 构建 / 部署）
+
+- [`94e4a5b`](https://github.com/walnut-admin/walnut-admin/commit/94e4a5b41b35759448012eb36ac1f406a3e02fa3) by @Zhaocl1997 **tooling** release notes 转义 @ 提及，避免 Contributors 面板误关联陌生用户
+
 ## 0.2.0
 
 ### 新功能

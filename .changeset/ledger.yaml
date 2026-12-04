@@ -897,6 +897,15 @@
     - young-books-shout
     - young-eagles-pump
     - young-onions-flash
+"@walnut/scripts@0.2.1":
+  dir: tooling/scripts
+  intents:
+    - light-falcons-taste
+    - loud-beans-learn
+"@walnut/scripts@0.2.2":
+  dir: tooling/scripts
+  intents:
+    - wide-poets-invite
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
@@ -1113,6 +1122,10 @@
     - young-icons-tell
     - young-pots-live
     - young-tigers-melt
+"@walnut/server@0.2.1":
+  dir: apps/server
+  intents:
+    - new-insects-fry
 "@walnut/tsconfig@0.1.0":
   dir: packages/tooling/tsconfig
   intents:
