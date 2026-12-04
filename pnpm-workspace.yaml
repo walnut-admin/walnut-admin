@@ -970,12 +970,14 @@ catalog:
 # 判据（每条必须满足其一，否则不许登记）：① 只存在于 docs 站（不随 admin/server 产物出包）；
 # ② 只在构建期工具链执行（不进 dist、不进运行时）；③ 服务端装了但运行期不加载的链
 # （可选 peer 的未使用 adapter / bin-only 依赖）。
-# **真实可达且本批处置不了的项不登记**：glob / minimatch / hbs 三条继续出现在 audit 里，
-# 让 ignore 不遮蔽运行期面（各自原因见文件末尾的「残余」注释与 C09 报告）。
+# **真实可达且本批处置不了的项不登记**：hbs 继续出现在 audit 里（运行期可达、上游无补丁），
+# 让 ignore 不遮蔽运行期面（原因见文件末尾的「残余」注释与 C09 报告）；glob / minimatch 的
+# 运行期副本已随批 1 闭环，只剩构建/不加载面的残留副本（判据②③，见下方分组注释）。
 # 复评触发：docs 站 vitepress 升级批次、mailer 启用 MJML adapter、对应上游发布补丁版本、
-# 或下一次 audit 基线复核（届时先删掉已无命中的条目再重跑）。
+# Taro 升级批次、或下一次 audit 基线复核（届时先删掉已无命中的条目再重跑）。
 # 注：pnpm 12 的现行键名是 `audit.ignore`；`auditConfig.ignoreGhsas` 仍是**被读取的弃用别名**，
 # 两者同义。这里按本轮指令沿用 auditConfig（实测 12.5.1 生效、无告警、计入 ignored 统计）。
+# 处置判据与三档流程见文档站 dependency-security 页。
 auditConfig:
   ignoreGhsas:
     # ── docs 站：vitepress 1.6.4 → vite 5.4.21（1 high + 6 moderate + 1 low，refresh 后）──
@@ -996,6 +998,40 @@ auditConfig:
     # 仍被 Taro 插件钉在 4.17.21（判据②：构建期、不进小程序产物；升级随 Taro 批次，不单独 override）。
     - GHSA-r5fr-rjxr-66jc
     - GHSA-xxjr-mmjv-4gpg
+    # ── miniapp Taro dev 工具链：webpack-dev-server 4.15.2 + webpack-dev-middleware 5.3.4（判据②）──
+    # 链路：apps/miniapp → @tarojs/taro / @tarojs/webpack5-runner → wds 4.15.2（dev server）；
+    # wdm 5.3.4 是 wds4 的依赖副本。只在 miniapp dev / 构建期执行，不进小程序产物；wds 4.x 已无
+    # 补丁线（修复只在 5.2.x+，wdm 修复在 7.4.6+、跨两个 major），Taro 4.3.3 仍锁定 4.15.2，
+    # 跨 major 强升会破坏其 HMR 内部状态。复评触发 = Taro 升级批次（随官方升 wds5 后删除本组）。
+    - GHSA-9jgg-88mc-972h
+    - GHSA-4v9v-hfq4-rm2v
+    - GHSA-79cf-xcqc-c78w
+    - GHSA-mx8g-39q3-5c79
+    - GHSA-f5vj-f2hx-8m93
+    - GHSA-m28w-2pqf-7qgj
+    - GHSA-g84c-rxfj-3j2c
+    # ── miniapp Taro CLI 模板链：git-clone / decompress / got / phin / http-cache-semantics ──
+    # 判据②（仅构建期 / dev 工具链），decompress 兼③；以下都只在 `taro init` 脚手架或
+    # miniapp e2e（automator）路径触达，不进产物运行时。
+    # git-clone@0.1.0：download-git-repo 克隆模板（patched 为 null）；摘除条件 = Taro 更换模板
+    # 获取方式（改 npm 包 / 内置模板）后复查。
+    - GHSA-8jmw-wjr8-2x66
+    # decompress@4.2.1：download-git-repo → download@7 → decompress，上游 2020 年后无发版
+    # （4 条 patched 均为 null）；仅 `taro init` 拉取 git 模板时执行（②），模板仓库由开发者自选、
+    # 不在服务端运行期输入面（③）。
+    - GHSA-mp2f-45pm-3cg9
+    - GHSA-h39j-r5qq-r9mm
+    - GHSA-jwp9-9v96-94mx
+    - GHSA-hrh2-vp3x-79xf
+    # got@8.3.2 / got@9.6.0：download@7 → got@8（模板下载）与 latest-version → package-json →
+    # got@9（CLI 版本查询）两条旧副本；Taro 冻结在旧 download/package-json 上，随 Taro 升级复评。
+    - GHSA-pfrx-2q88-qq97
+    # phin@2.9.3：miniprogram-automator → jimp@0.6.8 → @jimp/core → phin，仅 e2e 截图比对的
+    # 图像处理路径（dev 期）；jimp 0.6.8 声明 ^2.9.1，2.x 无补丁，3.7.1 副本干净。
+    - GHSA-x565-32qp-m3vf
+    # http-cache-semantics 3.8.1：got@8 → cacheable-request@2.1.4（该子链唯一 2.x 副本）带出的
+    # 唯一命中；只出现在 `taro init` 模板下载链（判据③：运行期不执行模板下载），主链 4.2.0 干净。
+    - GHSA-rc47-6667-2j5j
     # ── 已闭环（批 2，2026-12-04）──
     # mermaid 11.8.0 → 11.16.1、dompurify → 3.5.1、vitepress → @vueuse/integrations 的 axios
     # 副本 → 1.21.1：原 axios 组 20 条与 mermaid 簇 18 条（mermaid 11 + dompurify 5 + lodash-es 2）
@@ -1020,6 +1056,18 @@ auditConfig:
     - GHSA-f88m-g3jw-g9cj
     - GHSA-rgj7-g3m4-5g8c
     - GHSA-wq5f-xc86-pv6w
+    # ── 构建 / 不加载残余副本：glob 10.5.0·11.1.0、minimatch 9.0.9·10.2.6（判据②③）──
+    # glob 13.0.6 的**运行期副本**（mailer → glob）已随批 1 的 selective override
+    # `'glob@13.0.6': '14.0.7'` 闭环；这里命中的是 stylus / js-beautify（构建与 docs 渲染）、
+    # mjml-cli（mailer 未启用的 MJML 可选 peer）、@tarojs/plugin-doctor（miniapp CLI 自检）的
+    # 10.5.0 / 11.1.0 副本 —— 修复版 13.0.7 在消费者声明范围之外，等上游抬范围 / Taro 批次复评。
+    - GHSA-3g3m-2fjr-6pw4
+    # minimatch 两条（GHSA-g3hv <11.0.1；GHSA-c859 <=11.0.7）同时命中 9.0.9（@electron/universal、
+    # @swc/cli、editorconfig@1.x、glob@10.5.0）与 10.2.6（@nestjs/cli、app-builder-lib、mjml-cli、
+    # glob@11.1.0）残留副本；10.2.6 的**运行期副本**（mailer → glob 13）已随批 1 闭环，余下全是
+    # 构建期 / CLI / 不加载链（判据②③），等上游升级副本来清。
+    - GHSA-g3hv-75wg-m249
+    - GHSA-c859-jr93-m5j4
     # ── 服务端「装了但不加载」链：@nestjs-modules/mailer 的 mjml 可选 peer（未启用 MJML adapter）──
     # 本仓 mailer 只用 HandlebarsAdapter（libs/mailer/mailer.config.service.ts）；mjml 是 mailer 的
     # optional peer，pnpm 会自动安装，但 mjml.adapter 从未被 import。
@@ -1045,8 +1093,9 @@ auditConfig:
 # - [已闭环 2026-12-04] glob@13.0.6 / GHSA-3g3m-2fjr-6pw4 与 minimatch@10.2.6 /
 #   GHSA-g3hv-75wg-m249：旧口径「修法只有跨 major」已过时——glob 14.0.7 已发布，经上方
 #   overrides 的 'glob@13.0.6' selective 钉版落地（自带 minimatch 11.0.9 干净副本），两条
-#   运行期残余随依赖安全整改批 1 闭环；构建/不加载面上的 glob 10.5.0/11.1.0、minimatch
-#   9.0.9 残留副本走 auditConfig 登记面（见下方 ignore 清单），不再列残余。
+#   **运行期**残余随依赖安全整改批 1 闭环；构建/不加载面上的 glob 10.5.0/11.1.0、minimatch
+#   9.0.9/10.2.6 残留副本已在批 7 按判据②③登记进上方 auditConfig（「构建 / 不加载残余副本」
+#   分组），不再列残余。
 # - hbs@4.4.0 / GHSA-7f5c-rpf4-86p8：server 直接用 hbs 渲染邮件模板；上游 patched_versions 为 null
 #   （无修复版本），只能等上游或换模板引擎 —— 属「真实可达且确实处置不了」。
 #   代码级出路（待独立任务评估）：main.ts 的 setViewEngine('hbs') 可否移除/换直用
