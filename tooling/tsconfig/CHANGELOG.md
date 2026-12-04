@@ -1,5 +1,20 @@
 # @walnut/tsconfig
 
+## 0.2.0
+
+### 新功能
+
+- [`0ed610a`](https://github.com/walnut-admin/walnut-admin/commit/0ed610aba261e5910f2180ab7154b33e2bf814c7) by @Zhaocl1997 **docs** C03——markdown 纳入 oxfmt 格式化面（225 文件，HTML 终审零正文变化）
+
+### 重构
+
+- [`9783437`](https://github.com/walnut-admin/walnut-admin/commit/97834370a5e7ee1583ee307bb64ac9c9ac04d202) by @Zhaocl1997 **tooling** tsconfig / eslint / commitlint / vitest-config 四包迁移修正
+- [`75f0703`](https://github.com/walnut-admin/walnut-admin/commit/75f0703e73f309ed79faa2b4513ff92f22aacd89) by @Zhaocl1997 **tooling** 全仓启用 noUncheckedIndexedAccess 并清零（三刀约 990 处）
+
+### 基建（CI / 构建 / 部署）
+
+- [`e5d145a`](https://github.com/walnut-admin/walnut-admin/commit/e5d145a17525c7792174944755205dfb8cc57c0d) by @Zhaocl1997 **server** 清理依赖与兼容再导出层（raw-body/tencentcloud/6 处兼容层）
+
 ## 0.1.0
 
 ### 新功能

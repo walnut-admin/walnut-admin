@@ -1,5 +1,40 @@
 # @walnut/client
 
+## 0.2.0
+
+### 新功能
+
+- [`5b05134`](https://github.com/walnut-admin/walnut-admin/commit/5b051346a1b0cd3d5eeba8469be1ee0b42e7bd9c) by @Zhaocl1997 **utils** U3——server 消费 @walnut/utils，签名原文与路径序列化真上收
+- [`c7dcdaf`](https://github.com/walnut-admin/walnut-admin/commit/c7dcdaf1843e39598e1a94129646186787f3a076) by @Zhaocl1997 **contract** list 入参换显式 filters wire，排序补主键兜底
+- [`0ed610a`](https://github.com/walnut-admin/walnut-admin/commit/0ed610aba261e5910f2180ab7154b33e2bf814c7) by @Zhaocl1997 **docs** C03——markdown 纳入 oxfmt 格式化面（225 文件，HTML 终审零正文变化）
+- [`6f57279`](https://github.com/walnut-admin/walnut-admin/commit/6f572799bf278b9d316399126677ebce084caffd) by @Zhaocl1997 **client** 迁入暗色模式控制器与 OAuth 弹窗打开函数
+- [`6681c65`](https://github.com/walnut-admin/walnut-admin/commit/6681c6592ff7650e000c6a02f07403319aa00a60) by @Zhaocl1997 **client** BaseAPI 解绑宿主 axios 实例并下沉平台包
+- [`9428fab`](https://github.com/walnut-admin/walnut-admin/commit/9428fab08f612c81829af8290fa339513e041483) by @Zhaocl1997 **client** 补 path 路由工具与 BaseAPI 单测
+- [`d5dc2fb`](https://github.com/walnut-admin/walnut-admin/commit/d5dc2fb7d841c0d64639f1b21b7c6d3a36941fe8) by @Zhaocl1997 **client** 删除 mockListApi 死导出
+
+### 修复
+
+- [`ff5ffdf`](https://github.com/walnut-admin/walnut-admin/commit/ff5ffdfe45bbbc8e035e64a0085e2b5772c35e6f) by @Zhaocl1997 **admin** 表单组件注册表改静态映射并删除 @walnut/ui
+- [`4436d82`](https://github.com/walnut-admin/walnut-admin/commit/4436d825cda73d7749898f43cd1fad155da4b8fb) by @Zhaocl1997 **tooling** 两个全仓扫描用例显式放宽超时，避免大树上假红
+- [`b382a58`](https://github.com/walnut-admin/walnut-admin/commit/b382a5800886841f04e4654dad93decc98b28beb) by @Zhaocl1997 **admin** device initial 用 wire 真源 + satisfies，两处类型松动真修
+- [`671ccd9`](https://github.com/walnut-admin/walnut-admin/commit/671ccd916f640c629b3bbfb69186f9cf10f3b404) by @Zhaocl1997 **client** crossOrigin 改小写 anonymous，跨域图转 base64 静默失败
+- [`771d06d`](https://github.com/walnut-admin/walnut-admin/commit/771d06da5f375a73f0745753313ca50f5c44247b) by @Zhaocl1997 **pnpm** 依赖安全升版——24 条 catalog + Nest 线 + 6 override，清 72 条 audit 通告
+- [`9093911`](https://github.com/walnut-admin/walnut-admin/commit/90939115baced15993c912aa74aa47e4989612d9) by @Zhaocl1997 **client** wbtoa/watob 弃用 escape/unescape 技巧改 TextEncoder/TextDecoder
+
+### 重构
+
+- [`9238dcc`](https://github.com/walnut-admin/walnut-admin/commit/9238dcc885b2cb06ab7aca675cbafe2aa8c95ca6) by @Zhaocl1997 **server** 测试目录重整——接口按模块、集成按领域、单测收进 __tests__/
+- [`75f0703`](https://github.com/walnut-admin/walnut-admin/commit/75f0703e73f309ed79faa2b4513ff92f22aacd89) by @Zhaocl1997 **tooling** 全仓启用 noUncheckedIndexedAccess 并清零（三刀约 990 处）
+- [`f185790`](https://github.com/walnut-admin/walnut-admin/commit/f1857904754491687b7e9ee606d4ce499a50fe17) by @Zhaocl1997 **client** 退役 createWalnutStore / useDraggableElement / useExpireTimer
+
+### 基建（CI / 构建 / 部署）
+
+- [`82c39f2`](https://github.com/walnut-admin/walnut-admin/commit/82c39f21c7fd89edeb2539734657e2839d9ba9fd) by @Zhaocl1997 **pnpm** 全仓 tsconfig 移除 baseUrl，admin paths 改相对写法（TS7/tsrs/type-aware 前置）
+- [`6086088`](https://github.com/walnut-admin/walnut-admin/commit/60860886f37d45c7997e076de794973eaa162319) by @Zhaocl1997 **pnpm** tsrs 影子接线（types:check:tsrs report-only），server tsBuildInfo 分离
+- [`6e0e68d`](https://github.com/walnut-admin/walnut-admin/commit/6e0e68db007611fdc41a46f6be2687d884bc2857) by @Zhaocl1997 **pnpm** tsrs 整批转正——types:check 主脚本切换，影子面退役
+- [`413f6ad`](https://github.com/walnut-admin/walnut-admin/commit/413f6ad995baa187304a190d3e1f85d1a29032bb) by @Zhaocl1997 **pnpm** knip 修绿（142→0）与依赖卫生，docs 接入 vue-tsc，迁移 Ledger 落盘
+- [`e5d145a`](https://github.com/walnut-admin/walnut-admin/commit/e5d145a17525c7792174944755205dfb8cc57c0d) by @Zhaocl1997 **server** 清理依赖与兼容再导出层（raw-body/tencentcloud/6 处兼容层）
+
 ## 0.1.0
 
 ### 新功能

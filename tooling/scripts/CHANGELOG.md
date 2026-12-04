@@ -1,5 +1,91 @@
 # @walnut/scripts
 
+## 0.2.0
+
+### 新功能
+
+- [`b5837c3`](https://github.com/walnut-admin/walnut-admin/commit/b5837c3f3f54361d315cd407f94f6a35097fc291) by @Zhaocl1997 **tooling** 新增仓库级命令表与按名解析
+- [`349e10f`](https://github.com/walnut-admin/walnut-admin/commit/349e10f8bbf94e0cd304530b7f852df9c4bd84ac) by @Zhaocl1997 **tooling** 新增统一入口 pnpm walnut
+- [`2d41b22`](https://github.com/walnut-admin/walnut-admin/commit/2d41b22779705136d49e8b26b5cab60de5759525) by @Zhaocl1997 **tooling** clean:all 改为入口进程内删除
+- [`9624c76`](https://github.com/walnut-admin/walnut-admin/commit/9624c7687611783eec373b53ab3120f719204160) by @Zhaocl1997 **tooling** GitHub 工具下沉共享 lib
+- [`9ed2ccd`](https://github.com/walnut-admin/walnut-admin/commit/9ed2ccd3df3b0e6d7ae90cba40a58860745c4242) by @Zhaocl1997 **tooling** docs:version 刷新文档站版本号
+- [`688ab8d`](https://github.com/walnut-admin/walnut-admin/commit/688ab8d930eac570a543507a78afe566a0d66a4f) by @Zhaocl1997 **tooling** post-verify 行为测试接成门禁
+- [`df9c9ad`](https://github.com/walnut-admin/walnut-admin/commit/df9c9ad0cdd218ef8ae88df38fd823a1c4062834) by @Zhaocl1997 **tooling** 推送前门禁——重道互斥、逐段预算、原生崩溃识别
+- [`276116b`](https://github.com/walnut-admin/walnut-admin/commit/276116b060751e890b4f278bf705805c39bc5cb5) by @Zhaocl1997 **tooling** 本地 CI 的 admin 构建关闭 Sentry 上传
+- [`d7dd07f`](https://github.com/walnut-admin/walnut-admin/commit/d7dd07f9375e890be6fba5b9f07952966235097f) by @Zhaocl1997 **tooling** 命令表新增 gen:doc
+- [`7057f74`](https://github.com/walnut-admin/walnut-admin/commit/7057f746b3f5b8a3d87797660845b5d3f621ad1a) by @Zhaocl1997 **tooling** 命令表新增 e2e 入口
+- [`c6a23d8`](https://github.com/walnut-admin/walnut-admin/commit/c6a23d83cffac33c99ff54b284e870271a5a3562) by @Zhaocl1997 **tooling** 命令表新增 e2e:stack:* / e2e:clean / e2e:redis-gc
+- [`6dc1cd8`](https://github.com/walnut-admin/walnut-admin/commit/6dc1cd8a8f56ddfa33a8f2c7543cd98a93e1047c) by @Zhaocl1997 **e2e** stack-per-profile——profile 真源、IP 段偏移、锁嵌套与栈命令感知
+- [`2fe256e`](https://github.com/walnut-admin/walnut-admin/commit/2fe256e4e79ccf28a7e24718d51ad75b15f71a13) by @Zhaocl1997 **e2e** pages/journey 两 profile 与 CI matrix 扩至 5 job
+- [`aaf602e`](https://github.com/walnut-admin/walnut-admin/commit/aaf602e90304dd8840cd041b786fcfb334082706) by @Zhaocl1997 **e2e** 新增 e2e:default 入口；自愈标记按消费者隔离
+- [`239f73b`](https://github.com/walnut-admin/walnut-admin/commit/239f73bfa62b61a6bccd138c68a72dd2b1fb0c9a) by @Zhaocl1997 **tooling** db:credential-check 口令凭证探针命令
+- [`8e5b5f8`](https://github.com/walnut-admin/walnut-admin/commit/8e5b5f82ba444d99b4b1cc1732233687873b2717) by @Zhaocl1997 **tooling** prepush 对 Windows 原生崩溃（0xC0000005）自动重试一次
+- [`dd0ed33`](https://github.com/walnut-admin/walnut-admin/commit/dd0ed3340a8d9253fc6efe53a7a1b5b79c1942bc) by @Zhaocl1997 **tooling** 前端循环依赖门禁与首屏载荷预算门禁
+- [`0d6e7fe`](https://github.com/walnut-admin/walnut-admin/commit/0d6e7fe13c183de99fd4290d73b0094d3e432b83) by @Zhaocl1997 **tooling** C12——解开 menu glob 真环与 demo 自环，eager glob 边纳入 cycles 判定
+- [`959859f`](https://github.com/walnut-admin/walnut-admin/commit/959859f180dd6cb88879b2c9aa17d67ddb3cd29c) by @Zhaocl1997 **tooling** C13 首屏专项——懒包组 4→19、入口闭包 -40%，门禁三件套固化
+- [`0ed610a`](https://github.com/walnut-admin/walnut-admin/commit/0ed610aba261e5910f2180ab7154b33e2bf814c7) by @Zhaocl1997 **docs** C03——markdown 纳入 oxfmt 格式化面（225 文件，HTML 终审零正文变化）
+- [`e3447f2`](https://github.com/walnut-admin/walnut-admin/commit/e3447f2f4c047543daca74dd0ffffc3463b4c9aa) by @Zhaocl1997 **admin** Sentry replay 本地化——@sentry/replay 直依赖去第三方 CDN
+- [`7532e4a`](https://github.com/walnut-admin/walnut-admin/commit/7532e4aab5b29beb142e867dc3e2a422d530d9cc) by @Zhaocl1997 **server** ESM P3——deploy staging 断言产品化 + WSL 真实部署实测 + ESM 迁移/seed 验证
+- [`1f373f4`](https://github.com/walnut-admin/walnut-admin/commit/1f373f4a999dc794ccf9312ea0daaba303ab10d1) by @Zhaocl1997 **tooling** C11——Spectral/oasdiff 契约工具（contract:lint / contract:diff）
+- [`cea948b`](https://github.com/walnut-admin/walnut-admin/commit/cea948bcc879dc8c4df68bc938383026260f98db) by @Zhaocl1997 **tooling** C11——契约门禁接进 prepush 与发版电池（30→32 段）
+- [`d88b908`](https://github.com/walnut-admin/walnut-admin/commit/d88b9083718ec7fa0eb292d416c2a7f308cbbb7c) by @Zhaocl1997 **tooling** 契约 diff 的 WARN 收敛账本与 fail-on WARN 档位
+- [`5b5369e`](https://github.com/walnut-admin/walnut-admin/commit/5b5369ee221914ce86940d59b6aa7e3d5160c77a) by @Zhaocl1997 **tooling** parity 四件迁入 contract 命令族并接入 prepush / CI / 发版电池
+- [`a326a86`](https://github.com/walnut-admin/walnut-admin/commit/a326a869fb08deb5bccd68ec6c420cd4f1aade08) by @Zhaocl1997 **contract** 路由占位语法统一为 {id}（parity 归一 + admin 消费面同步）
+- [`6faab53`](https://github.com/walnut-admin/walnut-admin/commit/6faab537a2db7bcdebd593d39b94306d7183e7af) by @Zhaocl1997 **ui** 建立 @walnut/ui 包并迁移 DatePicker/InputNumber/Switch
+- [`b54486d`](https://github.com/walnut-admin/walnut-admin/commit/b54486de929445ae3347a43e16e7dda653244296) by @Zhaocl1997 **tooling** 新增 lint:ui-layers 门禁
+- [`c073f3b`](https://github.com/walnut-admin/walnut-admin/commit/c073f3ba7614f2af6f5a5ea6fb9b25038fac61bc) by @Zhaocl1997 **tooling** prepush 接入 lint:ui-layers 并同步 CI/发版电池
+- [`b42ce0d`](https://github.com/walnut-admin/walnut-admin/commit/b42ce0ddb79843d53527b6866f542eaeb0bfd36f) by @Zhaocl1997 **ui-composite** 建包并把 5 个 composite 组件从 base 平移
+- [`a41b145`](https://github.com/walnut-admin/walnut-admin/commit/a41b1451d06fc95a4b2b0ef61433f16c0190faac) by @Zhaocl1997 **tooling** lint:ui-layers 增加跨层依赖方向检查
+- [`25576ec`](https://github.com/walnut-admin/walnut-admin/commit/25576ec472aac88c9faf4feb5d9d8f593fa1aca7) by @Zhaocl1997 **ui-motion** 建立 motion 子包与机械登记面
+- [`1ae8932`](https://github.com/walnut-admin/walnut-admin/commit/1ae89323015464868f5b9b580640e208345b89f4) by @Zhaocl1997 **tooling** lint:ui-layers 增加 motion 禁 naive-ui 守卫
+- [`859b24e`](https://github.com/walnut-admin/walnut-admin/commit/859b24eb0e10367831e24882ac98db56c3941f8b) by @Zhaocl1997 **ui-plugin** 建包并登记 optional peer 形态
+- [`c830326`](https://github.com/walnut-admin/walnut-admin/commit/c8303262d01e846c8379ef5200bdec624218ca7a) by @Zhaocl1997 **tooling** lint:ui-layers 增加 plugin 依赖声明守卫
+- [`40caba9`](https://github.com/walnut-admin/walnut-admin/commit/40caba94b184dcaf7bd01fa1abbb8712930e9a7d) by @Zhaocl1997 **tooling** 机械核对 plugin optional peer 三处登记
+- [`90810d4`](https://github.com/walnut-admin/walnut-admin/commit/90810d4d1f553812fc2251ed742cca9e321f0ab0) by @Zhaocl1997 **tooling** lint:ui-layers 新增 naive 私有路径规则
+- [`e636764`](https://github.com/walnut-admin/walnut-admin/commit/e636764c1a564e643306e651811f07993a527fd5) by @Zhaocl1997 **admin** IconPicker / WFormItem 接入 form-item 座位
+
+### 修复
+
+- [`7961dc4`](https://github.com/walnut-admin/walnut-admin/commit/7961dc48d18097ef7849308fd4a60ac7cafd2226) by @Zhaocl1997 **tooling** db:seed:pg --admin 的 OPAQUE 注册补 identifiers
+- [`43f11ef`](https://github.com/walnut-admin/walnut-admin/commit/43f11ef570e9d8e7e3bbecf862477e48b81c9917) by @Zhaocl1997 **e2e** GC 补锁键族、数据路径清单合一与 stack status --strict
+- [`f6c4678`](https://github.com/walnut-admin/walnut-admin/commit/f6c4678f72056227c1772894bd6572fe766877b4) by @Zhaocl1997 **server** password 身份落库改走 AES 加密与盐化哈希
+- [`65fe3b2`](https://github.com/walnut-admin/walnut-admin/commit/65fe3b2cdcdb98253e318abb10d16f16dad778d0) by @Zhaocl1997 **tooling** check-dist-secrets argv 转发与 dist-staging 纳入扫描
+- [`f17e08f`](https://github.com/walnut-admin/walnut-admin/commit/f17e08f8ed57f9c35302beca9fcd2dc8e4d45e26) by @Zhaocl1997 **pnpm** catalog-lockstep 识别 override 覆盖形态，文档收口 tsrs 转正态
+- [`4504406`](https://github.com/walnut-admin/walnut-admin/commit/45044065974fe13195df8ba2c731985142204732) by @Zhaocl1997 **tooling** 消掉两处 type-aware 真实缺陷（诊断消息链与异步 forEach 陷阱）
+- [`f4ccc2f`](https://github.com/walnut-admin/walnut-admin/commit/f4ccc2fa32e3ea09ac1368ec879d0f18dddc7c7d) by @Zhaocl1997 **tooling** C11——oasdiff 探测超时放宽到 30s（杀软/满载下的假『工具缺失』）
+- [`a09a87e`](https://github.com/walnut-admin/walnut-admin/commit/a09a87ef80203003d3965e3f84c3692556e3fff7) by @Zhaocl1997 **tooling** 契约 diff 的镜像覆盖、WARN 口径与放行表生命周期
+- [`fbe9ba9`](https://github.com/walnut-admin/walnut-admin/commit/fbe9ba99144366cfc4e92704b854d768b67c283c) by @Zhaocl1997 **tooling** maskSource 识别正则字面量，注释不再被引号带偏
+- [`3528492`](https://github.com/walnut-admin/walnut-admin/commit/3528492aa99ad691445a0bab9fbf0b5b9a8891c8) by @Zhaocl1997 **tooling** lint:ui-layers 修字符串假红与 manifest/层覆盖 fail-open
+- [`d52528c`](https://github.com/walnut-admin/walnut-admin/commit/d52528ca2d25c37f318fca3066be39f5fd4de438) by @Zhaocl1997 **tooling** platform-web 包必须同时声明 shared tag
+
+### 性能
+
+- [`602b9e3`](https://github.com/walnut-admin/walnut-admin/commit/602b9e3d64ab92f6b08b55261610a3736d49aba1) by @Zhaocl1997 **admin** C15 二级刀——opaque 与 sentry replay 出首屏（入口再 -23.2%）
+
+### 重构
+
+- [`7679c76`](https://github.com/walnut-admin/walnut-admin/commit/7679c76e95eee9c1ca66afce5a2d61cdb1dba3ea) by @Zhaocl1997 **tooling** scripts 迁移适配——仓库根定位 / workspace 枚举 / 基础 lib
+- [`207e448`](https://github.com/walnut-admin/walnut-admin/commit/207e44830d39b548f9a7fe62d8dedfbb844234df) by @Zhaocl1997 **tooling** db / env / scaffold / smoke 迁移修正
+- [`c136417`](https://github.com/walnut-admin/walnut-admin/commit/c1364175318954aa37c5ca2f167c4575389bd911) by @Zhaocl1997 **tooling** 本地 CI 通道接入命令表
+- [`71f1415`](https://github.com/walnut-admin/walnut-admin/commit/71f1415f8159d8a75f9c6b06ea433ebb85b46dab) by @Zhaocl1997 **tooling** 其余门禁模块适配入口形态、守卫测试重写
+- [`dc93c47`](https://github.com/walnut-admin/walnut-admin/commit/dc93c473cc3bbbfd282b2ae67a2862650597105c) by @Zhaocl1997 **tooling** check-pre-hooks 消费者名单数据驱动，P0 类型检查基线留档
+- [`75f0703`](https://github.com/walnut-admin/walnut-admin/commit/75f0703e73f309ed79faa2b4513ff92f22aacd89) by @Zhaocl1997 **tooling** 全仓启用 noUncheckedIndexedAccess 并清零（三刀约 990 处）
+- [`fdc99ae`](https://github.com/walnut-admin/walnut-admin/commit/fdc99ae9c9fde227fc4b5c93720610fe04092094) by @Zhaocl1997 **ui** 组容器化并将 @walnut/ui 下沉 base/
+- [`9dfead4`](https://github.com/walnut-admin/walnut-admin/commit/9dfead4b63e2f8f42534b600882f40b500410f36) by @Zhaocl1997 **hoc** 删除 WithValue HOC 并清理依赖与全仓引用
+
+### 基建（CI / 构建 / 部署）
+
+- [`82c39f2`](https://github.com/walnut-admin/walnut-admin/commit/82c39f21c7fd89edeb2539734657e2839d9ba9fd) by @Zhaocl1997 **pnpm** 全仓 tsconfig 移除 baseUrl，admin paths 改相对写法（TS7/tsrs/type-aware 前置）
+- [`396320b`](https://github.com/walnut-admin/walnut-admin/commit/396320b42e12214f7e5bf9b8652e7c9f8f64c97d) by @Zhaocl1997 **tooling** oxfmt 正式接入，ESLint 拆除 stylistic，format:check 进门禁三表
+- [`6ee45d6`](https://github.com/walnut-admin/walnut-admin/commit/6ee45d62353e1a0cf516e7c8719d72efbb445c6a) by @Zhaocl1997 **tooling** oxlint 双轨接入（correctness 兜底+去重两段式），lint:oxlint 进 CI
+- [`6086088`](https://github.com/walnut-admin/walnut-admin/commit/60860886f37d45c7997e076de794973eaa162319) by @Zhaocl1997 **pnpm** tsrs 影子接线（types:check:tsrs report-only），server tsBuildInfo 分离
+- [`6e0e68d`](https://github.com/walnut-admin/walnut-admin/commit/6e0e68db007611fdc41a46f6be2687d884bc2857) by @Zhaocl1997 **pnpm** tsrs 整批转正——types:check 主脚本切换，影子面退役
+- [`25cd245`](https://github.com/walnut-admin/walnut-admin/commit/25cd245cb7b041c44683bb714affe69ab5c5fca6) by @Zhaocl1997 **admin** vue-tsc 3.3.14（修 JSONEditor handler 类型+dts 缩减竞态），oxlint 进 prepush
+- [`413f6ad`](https://github.com/walnut-admin/walnut-admin/commit/413f6ad995baa187304a190d3e1f85d1a29032bb) by @Zhaocl1997 **pnpm** knip 修绿（142→0）与依赖卫生，docs 接入 vue-tsc，迁移 Ledger 落盘
+- [`e5d145a`](https://github.com/walnut-admin/walnut-admin/commit/e5d145a17525c7792174944755205dfb8cc57c0d) by @Zhaocl1997 **server** 清理依赖与兼容再导出层（raw-body/tencentcloud/6 处兼容层）
+- [`ca080bf`](https://github.com/walnut-admin/walnut-admin/commit/ca080bf06d76f5045711d84a3f20fd82f914d054) by @Zhaocl1997 **tooling** review 收口——规则选项对齐/排序所有权窄版/ignore 语义/check 入口
+- [`9a51303`](https://github.com/walnut-admin/walnut-admin/commit/9a51303c01e9fb1f747f2a6117ba0aeefa3e7be3) by @Zhaocl1997 **tooling** C11——openapi job 接契约 lint 与 main 基线 breaking diff
+
 ## 0.1.24
 
 ### 修复

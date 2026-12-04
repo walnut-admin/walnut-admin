@@ -1,5 +1,259 @@
 # @walnut/admin
 
+## 0.2.0
+
+### 新功能
+
+- [`62b5da8`](https://github.com/walnut-admin/walnut-admin/commit/62b5da89dd181885cc5e2c12887b163ca5797810) by @Zhaocl1997 **server** B5 迁移 menu/role 到 TypeORM（meta 拍平组装 + junction + defaultRole 订正脚本）
+- [`7497999`](https://github.com/walnut-admin/walnut-admin/commit/749799933a428f59772e25bc4bc3253713b0f35c) by @Zhaocl1997 **server** B9 回收站 PG 化收官——恢复注册表装配，Mongo 数据访问全量下线
+- [`2c27e63`](https://github.com/walnut-admin/walnut-admin/commit/2c27e6321115e3055921c4ac6cb186d36f026348) by @Zhaocl1997 **tooling** Phase 4 数据闭环——ETL/seed:pg/export:pg/对账三重校验
+- [`a4c0105`](https://github.com/walnut-admin/walnut-admin/commit/a4c0105caddfc5b026b3f0e4069e0e71f3f54dbc) by @Zhaocl1997 **server** Phase 5a 摘除 MongoDB——单引擎事务/依赖/env/compose 全量清理
+- [`24374b1`](https://github.com/walnut-admin/walnut-admin/commit/24374b15b015aa4f2be559f2ac47e87f54d4207d) by @Zhaocl1997 **admin** 前端适配 UUID 主键——_id 全量换 id（类型镜像/表格键/请求载荷）
+- [`4b4b47f`](https://github.com/walnut-admin/walnut-admin/commit/4b4b47fd40a667aa8586dcb2427043b0b4fc07d3) by @Zhaocl1997 **server** OpenAPI codegen 第一期——swagger 导出 + api-types 生成包 + menu 全链
+- [`f638e43`](https://github.com/walnut-admin/walnut-admin/commit/f638e43ef307ccc1900390d15f44100aaeb943c8) by @Zhaocl1997 **admin** OpenAPI codegen 二期——全模块替换 IModels，手工镜像退役
+- [`8f5ce31`](https://github.com/walnut-admin/walnut-admin/commit/8f5ce31afc45a71ada8303feec38adda498fa5bf) by @Zhaocl1997 **server** OpenAPI codegen 收尾——swagger 全文档化，IResponseData 退役
+- [`c9b7694`](https://github.com/walnut-admin/walnut-admin/commit/c9b76942b97ac2406c5cde56d4ca9047c7477921) by @Zhaocl1997 **server** 数据权限一期——应用层 scope 注入 + 实体注册表 fail-closed + 角色档位
+- [`f90bcd5`](https://github.com/walnut-admin/walnut-admin/commit/f90bcd51a35f2390a13ce5c34ff3ad895008ca18) by @Zhaocl1997 **server** 数据权限二期批 2——demo 部门归属 + 六档角色表单 + M1-M10 测试矩阵
+- [`38edbdb`](https://github.com/walnut-admin/walnut-admin/commit/38edbdbd1e8af0727964e67a6e81fb4237ea7702) by @Zhaocl1997 **admin** 角色表单六档选项消费契约常量
+- [`a7ec92d`](https://github.com/walnut-admin/walnut-admin/commit/a7ec92d8aec9114ccf9fb5a96bbe6bcf96931009) by @Zhaocl1997 **admin** 角色表单 CUSTOM 非叶子确认框 + CRUD 通用提交前钩子
+- [`1dc0a3d`](https://github.com/walnut-admin/walnut-admin/commit/1dc0a3d655696d64ec9e9eacdb49643988aa74cf) by @Zhaocl1997 **server** libs 解耦批 4——list/crud/scope-resolver/token 抽入 libs
+- [`c4a3c28`](https://github.com/walnut-admin/walnut-admin/commit/c4a3c28a28b39ef781c92d2ba75df584a7c8354d) by @Zhaocl1997 **server** libs 解耦批 10——worker/cli 组合入口 + ADR 0022 文档收尾（收官）
+- [`e1c75d9`](https://github.com/walnut-admin/walnut-admin/commit/e1c75d9fac619889e9280b624d81689d54e6be94) by @Zhaocl1997 **server** libs 解耦 V1——lib 八层方向门禁落地 + 运行态/文档卫生收尾
+- [`76e338a`](https://github.com/walnut-admin/walnut-admin/commit/76e338afdfdbc85e63acd8436328821c1d716e47) by @Zhaocl1997 **server** W2——任务正确性 + 健康探针 + 终审遗留收口（三切面终审修复）
+- [`6f93a49`](https://github.com/walnut-admin/walnut-admin/commit/6f93a49d2f86b5573d03d6f9907c6c2c59d2219a) by @Zhaocl1997 **server** W3+W4——分层守卫补盲 + 命名卫生 + CI openapi 门禁
+- [`d654102`](https://github.com/walnut-admin/walnut-admin/commit/d65410238aee758f8562f3919888b1f3db9754b6) by @Zhaocl1997 **contract** U1——契约上收批（六模块 + entries 门禁 + 双端接线）
+- [`5b05134`](https://github.com/walnut-admin/walnut-admin/commit/5b051346a1b0cd3d5eeba8469be1ee0b42e7bd9c) by @Zhaocl1997 **utils** U3——server 消费 @walnut/utils，签名原文与路径序列化真上收
+- [`3e407fa`](https://github.com/walnut-admin/walnut-admin/commit/3e407fa24690b67515e65ad678652bf5da43bbe1) by @Zhaocl1997 **tooling** openapi job 补建 @walnut/utils——U3 上收后 export 运行时需其 dist
+- [`c737133`](https://github.com/walnut-admin/walnut-admin/commit/c73713395c6ec9744e93650e17c094f073ca06a6) by @Zhaocl1997 **admin** monitor 心跳改 fetch keepalive 并携带 Authorization
+- [`c8d7259`](https://github.com/walnut-admin/walnut-admin/commit/c8d725917b380c088127215a71aa688e72999bca) by @Zhaocl1997 **tooling** 门禁可信化——补 frontend 边界、knip 共享包可见性、madge 进 prepush、lib 脚手架
+- [`fdf7392`](https://github.com/walnut-admin/walnut-admin/commit/fdf7392f08e59f06efe8e3bf8b53ab57c9806492) by @Zhaocl1997 **deploy** worker 接入生产编排与 CI 冒烟
+- [`c7dcdaf`](https://github.com/walnut-admin/walnut-admin/commit/c7dcdaf1843e39598e1a94129646186787f3a076) by @Zhaocl1997 **contract** list 入参换显式 filters wire，排序补主键兜底
+- [`07dacfd`](https://github.com/walnut-admin/walnut-admin/commit/07dacfd6e4fd4f0fe5ea90c195f2e9df4ddc7612) by @Zhaocl1997 **contract** filters wire 的联动收尾（缓存列/装饰器/locale/deleted/前端表格）
+- [`75a308f`](https://github.com/walnut-admin/walnut-admin/commit/75a308f65d0d2861b919921abbd64f9f52491777) by @Zhaocl1997 **tooling** seed 真源重建为 PG 行形态，退役 938 行映射层（D5）
+- [`e90cb37`](https://github.com/walnut-admin/walnut-admin/commit/e90cb37f27d2716719f5e4c53d5a17feb60ae09d) by @Zhaocl1997 **server** B5 收尾——设备 id 形态约束、心跳归属修正、90 天留存、deviceName 摘除
+- [`30698eb`](https://github.com/walnut-admin/walnut-admin/commit/30698ebf30c6c48eb27dd5c49a8c6f11163eb70c) by @Zhaocl1997 **tooling** 新增 pnpm ci:local——把 CI 的构建类步骤搬进本地
+- [`7e8f438`](https://github.com/walnut-admin/walnut-admin/commit/7e8f438fffb5a344ad4bb7c95b199af2e953dfbb) by @Zhaocl1997 **tooling** 抽出 admin 构建配置层为共享包 @walnut/vite-config
+- [`e1c4f3f`](https://github.com/walnut-admin/walnut-admin/commit/e1c4f3f0658bc6fd1c67b619878111393fb63992) by @Zhaocl1997 **tooling** 根脚本收束为 walnut 入口
+- [`5c2e2b8`](https://github.com/walnut-admin/walnut-admin/commit/5c2e2b8988ffc12ff90a0c1cc73668c7d52cd8d3) by @Zhaocl1997 **e2e** 测试库封板机制——快照恢复 + 封板清单
+- [`a6a1e4c`](https://github.com/walnut-admin/walnut-admin/commit/a6a1e4c1f7fba73477a307d192fd35a0cc9c9dac) by @Zhaocl1997 **admin** CAP WASM 自托管到 public/vendor/cap，移除 jsDelivr 依赖
+- [`836936a`](https://github.com/walnut-admin/walnut-admin/commit/836936aa91926c2bc80f066b13a684bacdd2103b) by @Zhaocl1997 **e2e** 数据栈 up/down/status 命令与 .e2e 清理（P2-5）
+- [`1228e0d`](https://github.com/walnut-admin/walnut-admin/commit/1228e0de518c5bc5da3a8345de94bce4ccf3373a) by @Zhaocl1997 **e2e** Redis 设备键对账与孤儿清理（P2-2）
+- [`cd94a81`](https://github.com/walnut-admin/walnut-admin/commit/cd94a8101c2bbe01297b057306e342a197a74ec1) by @Zhaocl1997 **admin** 登录/侧边栏/MFA 加 data-testid 稳定选择器
+- [`6dc1cd8`](https://github.com/walnut-admin/walnut-admin/commit/6dc1cd8a8f56ddfa33a8f2c7543cd98a93e1047c) by @Zhaocl1997 **e2e** stack-per-profile——profile 真源、IP 段偏移、锁嵌套与栈命令感知
+- [`01623c7`](https://github.com/walnut-admin/walnut-admin/commit/01623c7e1fa589a6288ad5c13a19186feed5ecc0) by @Zhaocl1997 **admin** 扩面页面补 data-testid 稳定选择器
+- [`ed659e7`](https://github.com/walnut-admin/walnut-admin/commit/ed659e70977216a463709f68b22a3ac0d1221de5) by @Zhaocl1997 **admin** 40119 二次验证接线 VerifyAuth——拦截、验证与自动重试
+- [`2fe256e`](https://github.com/walnut-admin/walnut-admin/commit/2fe256e4e79ccf28a7e24718d51ad75b15f71a13) by @Zhaocl1997 **e2e** pages/journey 两 profile 与 CI matrix 扩至 5 job
+- [`befd06f`](https://github.com/walnut-admin/walnut-admin/commit/befd06f5aa65a6529ac999ca2f0eb8d5982efda0) by @Zhaocl1997 **server** DecryptRequest 修正并接通请求加密信封
+- [`a7ba96f`](https://github.com/walnut-admin/walnut-admin/commit/a7ba96f4213afca07d6fa0fa61091ef76ab41038) by @Zhaocl1997 **server** 锁屏密码计次退避与登录口令兜底 verify 端点
+- [`b5b9aed`](https://github.com/walnut-admin/walnut-admin/commit/b5b9aedbda0dc089e32d48fb01b0e15e77c29576) by @Zhaocl1997 **admin** 锁屏密码前端三段——设置表单、解锁三态与登录口令兜底
+- [`aaf602e`](https://github.com/walnut-admin/walnut-admin/commit/aaf602e90304dd8840cd041b786fcfb334082706) by @Zhaocl1997 **e2e** 新增 e2e:default 入口；自愈标记按消费者隔离
+- [`d089802`](https://github.com/walnut-admin/walnut-admin/commit/d089802478249a434e05a41a458bac4b811bc3fc) by @Zhaocl1997 **admin** dev 的 vite 启动前等待后端就绪，消除打开页面时的 502
+- [`dd0ed33`](https://github.com/walnut-admin/walnut-admin/commit/dd0ed3340a8d9253fc6efe53a7a1b5b79c1942bc) by @Zhaocl1997 **tooling** 前端循环依赖门禁与首屏载荷预算门禁
+- [`0d6e7fe`](https://github.com/walnut-admin/walnut-admin/commit/0d6e7fe13c183de99fd4290d73b0094d3e432b83) by @Zhaocl1997 **tooling** C12——解开 menu glob 真环与 demo 自环，eager glob 边纳入 cycles 判定
+- [`959859f`](https://github.com/walnut-admin/walnut-admin/commit/959859f180dd6cb88879b2c9aa17d67ddb3cd29c) by @Zhaocl1997 **tooling** C13 首屏专项——懒包组 4→19、入口闭包 -40%，门禁三件套固化
+- [`0ed610a`](https://github.com/walnut-admin/walnut-admin/commit/0ed610aba261e5910f2180ab7154b33e2bf814c7) by @Zhaocl1997 **docs** C03——markdown 纳入 oxfmt 格式化面（225 文件，HTML 终审零正文变化）
+- [`e3447f2`](https://github.com/walnut-admin/walnut-admin/commit/e3447f2f4c047543daca74dd0ffffc3463b4c9aa) by @Zhaocl1997 **admin** Sentry replay 本地化——@sentry/replay 直依赖去第三方 CDN
+- [`0bdb6ce`](https://github.com/walnut-admin/walnut-admin/commit/0bdb6ce757fd8bad32547bc55e13b2c399ec89b2) by @Zhaocl1997 **server** ESM P2——dev/watch 链路实测通过 + P1 遗留清理（OPAQUE ready 竞态收口等）
+- [`7532e4a`](https://github.com/walnut-admin/walnut-admin/commit/7532e4aab5b29beb142e867dc3e2a422d530d9cc) by @Zhaocl1997 **server** ESM P3——deploy staging 断言产品化 + WSL 真实部署实测 + ESM 迁移/seed 验证
+- [`1f373f4`](https://github.com/walnut-admin/walnut-admin/commit/1f373f4a999dc794ccf9312ea0daaba303ab10d1) by @Zhaocl1997 **tooling** C11——Spectral/oasdiff 契约工具（contract:lint / contract:diff）
+- [`5b5369e`](https://github.com/walnut-admin/walnut-admin/commit/5b5369ee221914ce86940d59b6aa7e3d5160c77a) by @Zhaocl1997 **tooling** parity 四件迁入 contract 命令族并接入 prepush / CI / 发版电池
+- [`a326a86`](https://github.com/walnut-admin/walnut-admin/commit/a326a869fb08deb5bccd68ec6c420cd4f1aade08) by @Zhaocl1997 **contract** 路由占位语法统一为 {id}（parity 归一 + admin 消费面同步）
+- [`22f3570`](https://github.com/walnut-admin/walnut-admin/commit/22f3570a4663b6be677f4b0e0cc86fea8818aaa2) by @Zhaocl1997 **utils** 收编 error-boundary / list-filters / nonce 三个平台无关纯函数
+- [`27a957e`](https://github.com/walnut-admin/walnut-admin/commit/27a957e74edff082868e9bbd8aca478dcc4f07f8) by @Zhaocl1997 **hoc** 建立 @walnut/hoc 并迁入 WithValue
+- [`f55a674`](https://github.com/walnut-admin/walnut-admin/commit/f55a6741a0bc9795b01781d8d87d8ffa2bf04cf5) by @Zhaocl1997 **hoc** 统一乐观壳异步组件接管旧 createAsyncComponent
+- [`6faab53`](https://github.com/walnut-admin/walnut-admin/commit/6faab537a2db7bcdebd593d39b94306d7183e7af) by @Zhaocl1997 **ui** 建立 @walnut/ui 包并迁移 DatePicker/InputNumber/Switch
+- [`44292fe`](https://github.com/walnut-admin/walnut-admin/commit/44292fe9374ac32b1196fb75e88ffabd76f1a8e3) by @Zhaocl1997 **ui** 迁移 TreeSelect 与 Dropdown 进 @walnut/ui
+- [`f9d1aa2`](https://github.com/walnut-admin/walnut-admin/commit/f9d1aa29ef9b40ecf0e2b541da56b32a97537572) by @Zhaocl1997 **ui** 迁移 Select/Radio/Checkbox 值转换组件
+- [`61a9868`](https://github.com/walnut-admin/walnut-admin/commit/61a986817f29d1053ad79bf81147e75f0f35a93a) by @Zhaocl1997 **ui** 补迁 DynamicTags 与 TimePicker 完成批次 1
+- [`c073f3b`](https://github.com/walnut-admin/walnut-admin/commit/c073f3ba7614f2af6f5a5ea6fb9b25038fac61bc) by @Zhaocl1997 **tooling** prepush 接入 lint:ui-layers 并同步 CI/发版电池
+- [`90240f2`](https://github.com/walnut-admin/walnut-admin/commit/90240f2cac79fdff1cf54af86765e938f279a1b8) by @Zhaocl1997 **ui** 新增权限座位并在 admin bootstrap 接入
+- [`efe5291`](https://github.com/walnut-admin/walnut-admin/commit/efe529138f8ab0dab37b28923d1840aa6c07b705) by @Zhaocl1997 **ui** 迁入 Icon/Message/Title/Arrow/Input/ColorPicker/AbsImage/Button 到 base 并解耦宿主依赖
+- [`b42ce0d`](https://github.com/walnut-admin/walnut-admin/commit/b42ce0ddb79843d53527b6866f542eaeb0bfd36f) by @Zhaocl1997 **ui-composite** 建包并把 5 个 composite 组件从 base 平移
+- [`25576ec`](https://github.com/walnut-admin/walnut-admin/commit/25576ec472aac88c9faf4feb5d9d8f593fa1aca7) by @Zhaocl1997 **ui-motion** 建立 motion 子包与机械登记面
+- [`1ae8932`](https://github.com/walnut-admin/walnut-admin/commit/1ae89323015464868f5b9b580640e208345b89f4) by @Zhaocl1997 **tooling** lint:ui-layers 增加 motion 禁 naive-ui 守卫
+- [`859b24e`](https://github.com/walnut-admin/walnut-admin/commit/859b24eb0e10367831e24882ac98db56c3941f8b) by @Zhaocl1997 **ui-plugin** 建包并登记 optional peer 形态
+- [`808232a`](https://github.com/walnut-admin/walnut-admin/commit/808232ad75cc3e65ef1fa603605012842fffdbff) by @Zhaocl1997 **ui** 新增消息座位并将 ApiSelect 改为 inject 消费
+- [`e5e6289`](https://github.com/walnut-admin/walnut-admin/commit/e5e62896de55e43da8370d15b91313fe811fb598) by @Zhaocl1997 **ui** add accessibility seat and wire Scrollbar to it
+- [`6f57279`](https://github.com/walnut-admin/walnut-admin/commit/6f572799bf278b9d316399126677ebce084caffd) by @Zhaocl1997 **client** 迁入暗色模式控制器与 OAuth 弹窗打开函数
+- [`f20aa33`](https://github.com/walnut-admin/walnut-admin/commit/f20aa33915ae3d550d436547a1783da079df7694) by @Zhaocl1997 **tooling** M6 C2 platform-any 升 allow
+- [`c964cc2`](https://github.com/walnut-admin/walnut-admin/commit/c964cc2ca1a9c33c5ffc9cb6f7973040920abb4d) by @Zhaocl1997 **tooling** M6 C3 kind-tooling / kind-generated 升 allow
+- [`6a75e8f`](https://github.com/walnut-admin/walnut-admin/commit/6a75e8fa489a9c691749e9d97afc99fc9692c8a9) by @Zhaocl1997 **tooling** M6 C4 platform-web / platform-node 升 allow + kind-app deny
+- [`3a56393`](https://github.com/walnut-admin/walnut-admin/commit/3a56393fb83b619c2e17ef08efda8394c085f0c0) by @Zhaocl1997 **tooling** M6 C5 kind-lib 升 allow 并清理冗余 deny
+- [`6681c65`](https://github.com/walnut-admin/walnut-admin/commit/6681c6592ff7650e000c6a02f07403319aa00a60) by @Zhaocl1997 **client** BaseAPI 解绑宿主 axios 实例并下沉平台包
+- [`5541612`](https://github.com/walnut-admin/walnut-admin/commit/5541612178a17b597d706361c127c62c420f7db9) by @Zhaocl1997 **ui-composite** 迁入 ApiSelect 并改消费面
+- [`19b4870`](https://github.com/walnut-admin/walnut-admin/commit/19b4870269d0e568ff10ba790291ba8cc01539bd) by @Zhaocl1997 **ui-composite** 迁入 DemoCard 并改消费面
+- [`08df712`](https://github.com/walnut-admin/walnut-admin/commit/08df712368d80102d3705c4e05470d2a971d3f37) by @Zhaocl1997 **ui-composite** 迁入 ButtonRetry 倒计时包装
+- [`4e4c699`](https://github.com/walnut-admin/walnut-admin/commit/4e4c699c85c67ce10e66581e130126db7f96724b) by @Zhaocl1997 **ui-composite** 迁入 AppFullScreen
+- [`d703ffb`](https://github.com/walnut-admin/walnut-admin/commit/d703ffb07013c850016e86e1afe84edc10bfef41) by @Zhaocl1997 **ui-composite** 迁入 AppNotAuthorized
+- [`bdf2cb1`](https://github.com/walnut-admin/walnut-admin/commit/bdf2cb10eec8577659ca2b57bfa6461d056176c9) by @Zhaocl1997 **ui-composite** 迁入 DictLabel 并 generic 化字典展示
+- [`227b949`](https://github.com/walnut-admin/walnut-admin/commit/227b9495b5f791986cf19504a6d4c8c4af212e0a) by @Zhaocl1997 **ui-composite** 迁入 Dict 并 generic 化字典字段
+- [`5808f2e`](https://github.com/walnut-admin/walnut-admin/commit/5808f2ee5220a01c28981ed3a945d5588db3e603) by @Zhaocl1997 **ui-composite** 迁入 Modal 并改消费面
+- [`17bbfd2`](https://github.com/walnut-admin/walnut-admin/commit/17bbfd22c5b87097be55be37292569cace917dbb) by @Zhaocl1997 **ui-composite** 迁入 Drawer 并移除 showInContent
+- [`bf4d958`](https://github.com/walnut-admin/walnut-admin/commit/bf4d95856c87343935144b4de99472bca6c9075e) by @Zhaocl1997 **ui-composite** 迁入 Descriptions 并改消费面
+- [`5c3fec3`](https://github.com/walnut-admin/walnut-admin/commit/5c3fec30ac2a1bfea2ae38d5568d7829bb0615f5) by @Zhaocl1997 **ui-composite** 迁入 CountryCallingSelect 并解耦 geo store
+- [`772a83a`](https://github.com/walnut-admin/walnut-admin/commit/772a83ade7d5f22f6b7725e9c67204a87c28f59d) by @Zhaocl1997 **ui-plugin** 迁入 PhoneNumberInput 并登记 libphonenumber 可选 peer
+- [`cb6b98b`](https://github.com/walnut-admin/walnut-admin/commit/cb6b98bcf36d2289f7cca818572bea186912232f) by @Zhaocl1997 **ui-composite** 迁入 AreaCascader 并改为 loader props
+- [`9795ef2`](https://github.com/walnut-admin/walnut-admin/commit/9795ef2decdde02ea2333810da2f3c87f1a65144) by @Zhaocl1997 **ui** 新增主题与语言两个座位供 Vendor 封装解耦
+- [`91616df`](https://github.com/walnut-admin/walnut-admin/commit/91616df03da73b2f35d2cfb47826a8016c9413e4) by @Zhaocl1997 **ui-plugin** 迁入 Mindmap 并登记 mind-elixir 可选 peer
+- [`bd438a9`](https://github.com/walnut-admin/walnut-admin/commit/bd438a92fe490ba80ac1c12e11011f93187df283) by @Zhaocl1997 **ui-plugin** 迁入 CodeMirrorMerge 并登记 codemirror 可选 peer
+- [`1dee800`](https://github.com/walnut-admin/walnut-admin/commit/1dee800bc21c796b51294a9eafc8be04715ca3ba) by @Zhaocl1997 **ui-plugin** 迁入 ECharts 并登记 echarts 可选 peer
+- [`d3205b3`](https://github.com/walnut-admin/walnut-admin/commit/d3205b34c7492600e5e1c59033f53df9fc480a64) by @Zhaocl1997 **ui-plugin** 迁入 Tinymce 并登记 tinymce-vue 可选 peer
+- [`850ccc7`](https://github.com/walnut-admin/walnut-admin/commit/850ccc738552ad287e524427bce2ebed2f08cae2) by @Zhaocl1997 **ui-plugin** 迁入 Cropper 并登记 cropperjs 可选 peer
+- [`0290afe`](https://github.com/walnut-admin/walnut-admin/commit/0290afee90b2dc14ef3a22122b70badbbf602080) by @Zhaocl1997 **ui-plugin** 迁入 CodeMirror 并登记 vue-codemirror 可选 peer
+- [`87d663b`](https://github.com/walnut-admin/walnut-admin/commit/87d663b1665ebc4eb2e8bd7020c8a81ef5381e8a) by @Zhaocl1997 **ui-plugin** 迁入 JSONEditor 并登记 json-editor-vue 可选 peer
+- [`242a751`](https://github.com/walnut-admin/walnut-admin/commit/242a751825bc145d3795dde4cda3f0443c4f2b6f) by @Zhaocl1997 **ui-plugin** 迁入 LocationPicker 并把 baidu AK 与中心点 props 化
+- [`657b24d`](https://github.com/walnut-admin/walnut-admin/commit/657b24d28f461c8a9348800eed6797e5e56e8c2d) by @Zhaocl1997 **ui-plugin** 迁入 OSSUpload 并用 stsProvider 修复入口副作用
+- [`40caba9`](https://github.com/walnut-admin/walnut-admin/commit/40caba94b184dcaf7bd01fa1abbb8712930e9a7d) by @Zhaocl1997 **tooling** 机械核对 plugin optional peer 三处登记
+- [`e576199`](https://github.com/walnut-admin/walnut-admin/commit/e576199c24f35bbe9b687231e45ee9fa1022db9e) by @Zhaocl1997 **ui-composite** Radio/Checkbox/Select 用 defineModel 接值语义 codec
+- [`e5ad6a6`](https://github.com/walnut-admin/walnut-admin/commit/e5ad6a619e49c87d5f47602f94f6f918adbbe1f4) by @Zhaocl1997 **admin** RoleSelect 显式值语义 props 并转发 valueType
+- [`90810d4`](https://github.com/walnut-admin/walnut-admin/commit/90810d4d1f553812fc2251ed742cca9e321f0ab0) by @Zhaocl1997 **tooling** lint:ui-layers 新增 naive 私有路径规则
+- [`e636764`](https://github.com/walnut-admin/walnut-admin/commit/e636764c1a564e643306e651811f07993a527fd5) by @Zhaocl1997 **admin** IconPicker / WFormItem 接入 form-item 座位
+- [`4f62eff`](https://github.com/walnut-admin/walnut-admin/commit/4f62effc3a48ede9327a6960478532539a963842) by @Zhaocl1997 **ui-composite** 补 test runner 与组件挂载冒烟测试
+- [`bb8c745`](https://github.com/walnut-admin/walnut-admin/commit/bb8c74598da520e142b1815aaa2ea0a279f97faf) by @Zhaocl1997 **admin** Form 层引入 FieldCodec 绑定与默认值 encode
+- [`672466a`](https://github.com/walnut-admin/walnut-admin/commit/672466a2bac5d09e813f3f8641cdfecff81543bc) by @Zhaocl1997 **admin** IconPicker 改为虚拟图标清单薄适配器
+- [`dc09b18`](https://github.com/walnut-admin/walnut-admin/commit/dc09b184e5208ace63cefabf1078eefb1864f4c9) by @Zhaocl1997 **desktop** 建桌面壳应用骨架（electron-vite 三段构建跑通）
+- [`b1a2fab`](https://github.com/walnut-admin/walnut-admin/commit/b1a2fabc1fa04202805a07811f545966d6a65857) by @Zhaocl1997 **desktop** P2 壳最小闭环与 loopback 接入
+- [`407aa5e`](https://github.com/walnut-admin/walnut-admin/commit/407aa5e75b96695e1c278b0ce6e71cd4a6db653a) by @Zhaocl1997 **desktop** P3 NSIS 分发配置与 Fuses 烧制
+- [`41ce01f`](https://github.com/walnut-admin/walnut-admin/commit/41ce01f8331709970aa96ec53867e47a8be9fd30) by @Zhaocl1997 **mobile-app** 建移动端骨架（Vue3+Capacitor，共享层经 fetch adapter 打通真实后端）
+- [`cefe54f`](https://github.com/walnut-admin/walnut-admin/commit/cefe54f34425a5dc6c399a1bf232ddb4905f6e1f) by @Zhaocl1997 **miniapp** 建微信小程序骨架（Taro Vue3，共享层 compile.include 打通）
+
+### 修复
+
+- [`cbc9f2c`](https://github.com/walnut-admin/walnut-admin/commit/cbc9f2cf9e021a0a9732de7eeb128def024d443e) by @Zhaocl1997 **admin** 错误覆盖层改用仓库既有风格（UnoCSS + i18n + vueuse）
+- [`3d0ea4a`](https://github.com/walnut-admin/walnut-admin/commit/3d0ea4a2366235dba3f67ae527cbdb6f392bdc35) by @Zhaocl1997 **server** DESIGN-ISSUES 批 1——P0 安全三修与 P1 行为缺陷十修
+- [`1afc7f4`](https://github.com/walnut-admin/walnut-admin/commit/1afc7f4864574b86b2eed473f4925b4e6733d67e) by @Zhaocl1997 **server** 第一梯队五修——备用码通道/菜单树 visitor 拒绝/改密清三键/nonce 原子化/nginx XFF
+- [`274efcc`](https://github.com/walnut-admin/walnut-admin/commit/274efcc4471e6f8b7ae755f33f180534df65f77f) by @Zhaocl1997 **server** 文档债收批——swagger 七条补齐/行为小修六条/前端契约落字/单实例口径登记
+- [`e693fe9`](https://github.com/walnut-admin/walnut-admin/commit/e693fe9b4b90878f6a01e5f88fb29fd5273cde94) by @Zhaocl1997 **server** V5+V5b——终审遗留集中修复 + 三切面终审收口
+- [`e151d7e`](https://github.com/walnut-admin/walnut-admin/commit/e151d7e8cf1bd64c371a5020ed65698dc62608e5) by @Zhaocl1997 **deploy** nginx 对 socket admin UI 路径返回 404
+- [`ff5ffdf`](https://github.com/walnut-admin/walnut-admin/commit/ff5ffdfe45bbbc8e035e64a0085e2b5772c35e6f) by @Zhaocl1997 **admin** 表单组件注册表改静态映射并删除 @walnut/ui
+- [`c60545d`](https://github.com/walnut-admin/walnut-admin/commit/c60545d152de7fc2609da3665b774e5dab6db9e6) by @Zhaocl1997 **admin** 签名握手失败的错误屏加「重置本机密钥并重试」
+- [`6b45edc`](https://github.com/walnut-admin/walnut-admin/commit/6b45edc8fc4f02a209407762c9180d134ca76c91) by @Zhaocl1997 **admin** 启动期消息降级为 console，避免掩盖真实启动错误
+- [`7c3570c`](https://github.com/walnut-admin/walnut-admin/commit/7c3570c60c41667e20702767deceb3ec359bca0c) by @Zhaocl1997 **admin** 补 40608 机器人判定映射，兜底错误带码不再写死 Missing Error Code
+- [`6dd7c78`](https://github.com/walnut-admin/walnut-admin/commit/6dd7c784df2f1819c164f862398064c847b46d13) by @Zhaocl1997 **admin** 设备 cookie 失效时自愈，监控列表改用设备名
+- [`c429167`](https://github.com/walnut-admin/walnut-admin/commit/c42916787986fb00d67d2ffcceff8cce57a33f0e) by @Zhaocl1997 **tooling** 补齐 circular 电池的 fixture 与文档条目（批次 2 R3 挡提交项）
+- [`1a04803`](https://github.com/walnut-admin/walnut-admin/commit/1a04803fd4da989263f459f55b2fc7f0de5e40e6) by @Zhaocl1997 **admin** CAP 刷新失败不再无限重放
+- [`4436d82`](https://github.com/walnut-admin/walnut-admin/commit/4436d825cda73d7749898f43cd1fad155da4b8fb) by @Zhaocl1997 **tooling** 两个全仓扫描用例显式放宽超时，避免大树上假红
+- [`b663d9c`](https://github.com/walnut-admin/walnut-admin/commit/b663d9c60ff5086daa413992e6337551939496b6) by @Zhaocl1997 **deploy** 部署验证覆盖 worker 容器，带 RUN_WORKER 开关
+- [`d70d8d0`](https://github.com/walnut-admin/walnut-admin/commit/d70d8d045723a63ad2ac21ad839ac7ff32f1dd55) by @Zhaocl1997 **contract** priority 在 OpenAPI 里诚实化、字典布尔值筛选可用、knip 判据与文档收口
+- [`9da88d8`](https://github.com/walnut-admin/walnut-admin/commit/9da88d87b60b1083311ba9cf78d6b56805552786) by @Zhaocl1997 **pnpm** 补根 package.json 的行尾换行
+- [`b382a58`](https://github.com/walnut-admin/walnut-admin/commit/b382a5800886841f04e4654dad93decc98b28beb) by @Zhaocl1997 **admin** device initial 用 wire 真源 + satisfies，两处类型松动真修
+- [`ed69cb9`](https://github.com/walnut-admin/walnut-admin/commit/ed69cb959b03185ddc18eda543875dbf65537bbc) by @Zhaocl1997 **contract** 生成时关闭 defaultNonNullable，478 个属性从必填回到可选
+- [`850f4dc`](https://github.com/walnut-admin/walnut-admin/commit/850f4dcccdd5c52a6c06ea1fa4cf5e2fb8e2af4d) by @Zhaocl1997 **admin** 补上 OPAQUE 服务端静态公钥
+- [`7f23f7f`](https://github.com/walnut-admin/walnut-admin/commit/7f23f7f1f186661a2789d1966da9340494cf6fbd) by @Zhaocl1997 **admin** 40605 自愈重放绕开 GET 去重，修复被误踢到无权限页的竞态
+- [`2078257`](https://github.com/walnut-admin/walnut-admin/commit/2078257028f288115d54d9f27148d1eb45acf7e3) by @Zhaocl1997 **e2e** run 级互斥、fixtures 自动清理与前置检查
+- [`3eed153`](https://github.com/walnut-admin/walnut-admin/commit/3eed1532a11d16b704ebce070e3a187193b73d36) by @Zhaocl1997 **admin** stage 构建在缓存命中时也清空产物目录
+- [`3733392`](https://github.com/walnut-admin/walnut-admin/commit/37333925342bf52ec30e5a581e94701a1a9e019a) by @Zhaocl1997 **admin** 国际化管理页补 computed 显式导入（运行时白屏）
+- [`29ed0c0`](https://github.com/walnut-admin/walnut-admin/commit/29ed0c043c55270b80eb8464a0be144cb8ff2281) by @Zhaocl1997 **admin** 运行时错误不再弹全屏遮罩，MFA/锁屏流程信号防逃逸
+- [`f17e08f`](https://github.com/walnut-admin/walnut-admin/commit/f17e08f8ed57f9c35302beca9fcd2dc8e4d45e26) by @Zhaocl1997 **pnpm** catalog-lockstep 识别 override 覆盖形态，文档收口 tsrs 转正态
+- [`0e2362b`](https://github.com/walnut-admin/walnut-admin/commit/0e2362bd6578fda66f6db59f2d9263aafff9c982) by @Zhaocl1997 **admin** 死枚举清理与 dts 注释收口；utils-core 补 drift 测试
+- [`e189fe1`](https://github.com/walnut-admin/walnut-admin/commit/e189fe1445d72b4e6b8831431d4c294849c740d6) by @Zhaocl1997 **admin** vite-plugin-checker 1.1.0 + publicHoist bridge + vueTsc 单 checker
+- [`276254a`](https://github.com/walnut-admin/walnut-admin/commit/276254a70a71e0153866a9ac7620b36c688a3f53) by @Zhaocl1997 **admin** vite.config 对齐原生 loader 兼容形态，iconfont SVG 清脏属性
+- [`31c0dac`](https://github.com/walnut-admin/walnut-admin/commit/31c0dacdcd1d6339f8c3a258ed97577d415b32c0) by @Zhaocl1997 **admin** 部门树 40105 根因修复，废弃菜单删除——两条 e2e fixme 清零
+- [`03c77f4`](https://github.com/walnut-admin/walnut-admin/commit/03c77f49b9034199bd399af4f81077397442af6d) by @Zhaocl1997 **deploy** 部署前置断言 APP_PASS 不许是 dev 引导密码
+- [`771d06d`](https://github.com/walnut-admin/walnut-admin/commit/771d06da5f375a73f0745753313ca50f5c44247b) by @Zhaocl1997 **pnpm** 依赖安全升版——24 条 catalog + Nest 线 + 6 override，清 72 条 audit 通告
+- [`87ba784`](https://github.com/walnut-admin/walnut-admin/commit/87ba7840220e649d0cae5d8d5e647bb62d18238b) by @Zhaocl1997 **admin** 修复 app-tab -1 逃逸与 43 处异步事件处理器浮空
+- [`964b333`](https://github.com/walnut-admin/walnut-admin/commit/964b3332d3e67b5a61daec0fb35da3e36903b9d6) by @Zhaocl1997 **deploy** C10 运维三项落地——Redis maxmemory、CAP 持久卷、Admin UI 口径
+- [`a0a2e6f`](https://github.com/walnut-admin/walnut-admin/commit/a0a2e6f8aff2623aed7c1c6d48363ea44921f0a1) by @Zhaocl1997 **pnpm** C09 全量处置——8 条 override 精确钉版，audit 134→3（93 条登记接受）
+- [`a2db455`](https://github.com/walnut-admin/walnut-admin/commit/a2db455f295e25c77a3fadfdf0642e311a48943d) by @Zhaocl1997 **tooling** vite-config 单测对上游损坏 ESM dist 的隔离——stub + iconify/tools 回退 5.0.11
+- [`521c23f`](https://github.com/walnut-admin/walnut-admin/commit/521c23f4d84514d3927d9b198b41df6b14ca43c4) by @Zhaocl1997 **admin** 契约收口 C0——权限错配、TOTP 备用码入口与死物清理
+- [`06f75ec`](https://github.com/walnut-admin/walnut-admin/commit/06f75ecceafac78bfae3d83faa74a09a89a0220d) by @Zhaocl1997 **admin** 契约收口 C0 修复——撤回 user 批量删除入口（产品口径：用户不支持批量删除）
+- [`f92a326`](https://github.com/walnut-admin/walnut-admin/commit/f92a326cbeaa1b53996e44051bf10a8b20368c9c) by @Zhaocl1997 **pnpm** lint-staged 对 oxfmt/oxlint-ignore 生成物不再假失败
+- [`b12ce45`](https://github.com/walnut-admin/walnut-admin/commit/b12ce45745cdbbf257b40b7c4d9c52bc9c0db2a3) by @Zhaocl1997 **admin** locale 消费面按 list 行 / 单行 wire 事实修正
+- [`652c911`](https://github.com/walnut-admin/walnut-admin/commit/652c91131ea28c0613382447d080b2c6cc010bca) by @Zhaocl1997 **admin** demo/table/useTable 组件名对齐 seed 菜单 UseTableDemo
+- [`950c266`](https://github.com/walnut-admin/walnut-admin/commit/950c266575a3da2951b681b38b5021ec70375cb2) by @Zhaocl1997 **admin** map TransitionSelect and refresh generated component types
+- [`ae577dd`](https://github.com/walnut-admin/walnut-admin/commit/ae577dd51a3fdb867a0e52d9cdc731cb12f425ae) by @Zhaocl1997 **ui-motion** declare animate.css and import it with Transition
+- [`451d47e`](https://github.com/walnut-admin/walnut-admin/commit/451d47e8071ff044a4949625c52d959b7d354b5b) by @Zhaocl1997 **ui-plugin** LocationPicker 用 akProvider 消除 AK 未就绪竞态
+- [`fa04823`](https://github.com/walnut-admin/walnut-admin/commit/fa048238abea5509b1b9e6ccce40a641dc72b967) by @Zhaocl1997 **ui-plugin** CodeMirror 默认词条移入包内并补 test runner
+- [`6813976`](https://github.com/walnut-admin/walnut-admin/commit/68139760cd97499dc7c4d494f96ea9a4b4494608) by @Zhaocl1997 **ui** form-item 继承字段显式声明 undefined 默认值
+
+### 性能
+
+- [`0ee6b21`](https://github.com/walnut-admin/walnut-admin/commit/0ee6b210c57700b249755aab0e91ddf4319291f8) by @Zhaocl1997 **e2e** J1 用退避期拒绝语义替代 30s 硬等
+- [`450e76d`](https://github.com/walnut-admin/walnut-admin/commit/450e76d0fa71d5a243cb691158aa39adf44f4442) by @Zhaocl1997 **admin** 懒加载依赖出首屏 vendor——初始闭包 gz -34.4%
+- [`602b9e3`](https://github.com/walnut-admin/walnut-admin/commit/602b9e3d64ab92f6b08b55261610a3736d49aba1) by @Zhaocl1997 **admin** C15 二级刀——opaque 与 sentry replay 出首屏（入口再 -23.2%）
+
+### 重构
+
+- [`bb50281`](https://github.com/walnut-admin/walnut-admin/commit/bb502811f24798aa7a96a1a178184949868f7b45) by @Zhaocl1997 **server** L1 de-Mongo 命名清理——populated 键/WalnutDB 族/modelName 值/durationMs
+- [`c089422`](https://github.com/walnut-admin/walnut-admin/commit/c08942247f9527512802ac2e28f0f6eb24ffd1a0) by @Zhaocl1997 **admin** U2b——API 路由字面量清零，全面消费 contract 常量
+- [`3e16a11`](https://github.com/walnut-admin/walnut-admin/commit/3e16a11cfb9c753e8713faf598add28eddcda8ba) by @Zhaocl1997 **server** 锁端口化、域缓存显式化、Repository 收敛为两模式
+- [`d9f4233`](https://github.com/walnut-admin/walnut-admin/commit/d9f4233e7c5d52ef29222a18f86d150200561168) by @Zhaocl1997 **server** 切断 guards barrel 到 cap.service 的边，worker 换 AppCoreModule 入口
+- [`d3cd2b5`](https://github.com/walnut-admin/walnut-admin/commit/d3cd2b5c17c59ed550d83dfa1246106578b3a582) by @Zhaocl1997 **server** 退役 DEVICE_ID_ENCRYPTION_KEY（0 消费者，部署契约同步缩到 4 个）
+- [`71f1415`](https://github.com/walnut-admin/walnut-admin/commit/71f1415f8159d8a75f9c6b06ea433ebb85b46dab) by @Zhaocl1997 **tooling** 其余门禁模块适配入口形态、守卫测试重写
+- [`8e34774`](https://github.com/walnut-admin/walnut-admin/commit/8e347749006b4fef159ef8b5187c1803453851a5) by @Zhaocl1997 **admin** vite.config 接线共享包、env 类型改继承
+- [`8f2ec60`](https://github.com/walnut-admin/walnut-admin/commit/8f2ec60be1a2eba8726483c86ca664071f099b16) by @Zhaocl1997 **server** oxlint server 段启用 7 条规则并清零命中（no-deprecated 暂缓）
+- [`cb2f8c8`](https://github.com/walnut-admin/walnut-admin/commit/cb2f8c84d6f149ef46dfc3e473e6df9a697545a7) by @Zhaocl1997 **admin** 类型面收口——Table 回调语义拆分、web-vitals 真类型、浮空收口、barrel 清噪
+- [`568ed82`](https://github.com/walnut-admin/walnut-admin/commit/568ed82d9a97ee6d5739e8f00676f1a69fb88ca3) by @Zhaocl1997 **admin** 消解 60 节点运行时循环巨 SCC——依赖改惰性解析
+- [`75f0703`](https://github.com/walnut-admin/walnut-admin/commit/75f0703e73f309ed79faa2b4513ff92f22aacd89) by @Zhaocl1997 **tooling** 全仓启用 noUncheckedIndexedAccess 并清零（三刀约 990 处）
+- [`5fbd958`](https://github.com/walnut-admin/walnut-admin/commit/5fbd95840883b17b93054758c1bf1d284efb501e) by @Zhaocl1997 **admin** sass 去化——42 文件迁原生 CSS，删除依赖
+- [`5aa128f`](https://github.com/walnut-admin/walnut-admin/commit/5aa128f5a99ccc587f6bf2773f3197d303d59021) by @Zhaocl1997 **admin** axios 分层收敛 C0–C2——接缝清理，@walnut/http 零 workspace 依赖
+- [`e3a067d`](https://github.com/walnut-admin/walnut-admin/commit/e3a067d13315b85564b8e528957de4197694d1bf) by @Zhaocl1997 **http** 删除永不触发的 requestInterceptorsCatch 死接线
+- [`34f0c60`](https://github.com/walnut-admin/walnut-admin/commit/34f0c608e768e945c40d41c7f77f456668e8a232) by @Zhaocl1997 **admin** 契约收口 C1——请求类型生成化
+- [`64e022d`](https://github.com/walnut-admin/walnut-admin/commit/64e022d1def440b4300290bf856c997c87a31ee4) by @Zhaocl1997 **admin** 权限消费面改 contract 常量（C3）
+- [`3a28af1`](https://github.com/walnut-admin/walnut-admin/commit/3a28af17fe92db64c2822306a126f79fc11259b9) by @Zhaocl1997 **admin** 40119 链路 contract 类型化 + 日志/OPAQUE 消费面常量化（C5）
+- [`55407a0`](https://github.com/walnut-admin/walnut-admin/commit/55407a020ab15fa48e72e519f8bef89ef1e09aaa) by @Zhaocl1997 **admin** 作用域/身份/方法筛选项改引用 contract 常量（C5 review P3）
+- [`1761f01`](https://github.com/walnut-admin/walnut-admin/commit/1761f012de624c70080d9afd15aef8b70decfd8a) by @Zhaocl1997 **admin** 口令/锁屏/TOTP/分页规则改引用 contract 常量
+- [`543f920`](https://github.com/walnut-admin/walnut-admin/commit/543f920dd8867cdd184ee249cb4acf9b8585bd6f) by @Zhaocl1997 **admin** 字典消费面改引 contract 常量（C7）
+- [`fe54b92`](https://github.com/walnut-admin/walnut-admin/commit/fe54b9203c6aad326ba773678e50438497ba2255) by @Zhaocl1997 **admin** BaseAPI 前缀与心跳/SSE 路径改契约常量（C8）
+- [`9b8e92a`](https://github.com/walnut-admin/walnut-admin/commit/9b8e92a3696cfb86a800d15eb044645b94be0cb2) by @Zhaocl1997 **admin** 身份类型字面量收编 contract、分页默认值、断点常量改名（X1）
+- [`10c776c`](https://github.com/walnut-admin/walnut-admin/commit/10c776c976aa4f34a72cf5e9da3f0eef69e22a98) by @Zhaocl1997 **admin** API 函数 url/query 签名切 paths 推导（C9 第二段）
+- [`281a7c9`](https://github.com/walnut-admin/walnut-admin/commit/281a7c930229a68b22cc4bd1ecd615c7bf97c070) by @Zhaocl1997 **admin** 收窄 HelloAPI 配置并补 appendRoute 运行期说明
+- [`f185790`](https://github.com/walnut-admin/walnut-admin/commit/f1857904754491687b7e9ee606d4ce499a50fe17) by @Zhaocl1997 **client** 退役 createWalnutStore / useDraggableElement / useExpireTimer
+- [`c16b3c5`](https://github.com/walnut-admin/walnut-admin/commit/c16b3c5daf7b9cf0a89f8e2c5fb8fdf463cc3e46) by @Zhaocl1997 **admin** 消费 contract 的信封类型与 uuid/id 分隔符判据
+- [`52a39ab`](https://github.com/walnut-admin/walnut-admin/commit/52a39ab4acd96bdd3487bd83768a341e49638449) by @Zhaocl1997 **admin** 三纯函数改消费 @walnut/utils
+- [`c2825d5`](https://github.com/walnut-admin/walnut-admin/commit/c2825d59e6f93b43e55248069b0eaa45dfd3bb98) by @Zhaocl1997 **admin** 删 Cookie shim、移除 ~/* 别名、const shim 注明真源
+- [`fdc99ae`](https://github.com/walnut-admin/walnut-admin/commit/fdc99ae9c9fde227fc4b5c93720610fe04092094) by @Zhaocl1997 **ui** 组容器化并将 @walnut/ui 下沉 base/
+- [`aadb7bb`](https://github.com/walnut-admin/walnut-admin/commit/aadb7bb71cf477f850993d0b0e5668b37b3c1df0) by @Zhaocl1997 **admin** ButtonRetry 倒计时解耦为纯展示件 + admin 包装
+- [`2dbd550`](https://github.com/walnut-admin/walnut-admin/commit/2dbd55040f9ea7e56794c8f8e1da248e0b65166c) by @Zhaocl1997 **admin** 三处同步切到 @walnut/ui-composite
+- [`365cb30`](https://github.com/walnut-admin/walnut-admin/commit/365cb307fa02449a43e817cc80cc6cf0e6846038) by @Zhaocl1997 **ui** base 依赖收缩并更新组级说明
+- [`938934e`](https://github.com/walnut-admin/walnut-admin/commit/938934e7b118ad825586d7fc6f5bf07aca577607) by @Zhaocl1997 **ui** i18n 座位支持插值参数并在 admin bootstrap 提供
+- [`ba459d3`](https://github.com/walnut-admin/walnut-admin/commit/ba459d35eccc6791c4f4f774dd66030c250f2bf5) by @Zhaocl1997 **ui-composite** 迁入 ButtonRetry 纯展示件与倒计时 hook
+- [`4cc9a4e`](https://github.com/walnut-admin/walnut-admin/commit/4cc9a4e0a62f65f6980da1e5d06ab2fa4f7ed83d) by @Zhaocl1997 **admin** 三处同步切到 ui-composite 并删除已迁组件
+- [`c35acbd`](https://github.com/walnut-admin/walnut-admin/commit/c35acbdf1a0e7ffd63b7fd7831a089178abec60d) by @Zhaocl1997 **ui-motion** transition 常量上收，admin 消费方切源并删 barrel 导出
+- [`ad41b0f`](https://github.com/walnut-admin/walnut-admin/commit/ad41b0f4fa6b140833e2c18c7e1a4753389be66c) by @Zhaocl1997 **ui-motion** 迁入 Transition/Flipper/FlipClock/TextScroll
+- [`702cc5d`](https://github.com/walnut-admin/walnut-admin/commit/702cc5de9c980d4c674faaf242215c0b04953d4e) by @Zhaocl1997 **ui-composite** 迁入 QRCode/JSON/TransitionSelect 并改显式依赖
+- [`212bef1`](https://github.com/walnut-admin/walnut-admin/commit/212bef164209ddf91b985d27ba237274b52decb8) by @Zhaocl1997 **ui-plugin** 迁入 Password 并切 admin 三处同步
+- [`ce77df5`](https://github.com/walnut-admin/walnut-admin/commit/ce77df544f8509e0e97a3d5ccde176ed33472396) by @Zhaocl1997 **ui-plugin** 迁入 SignPad 并切 admin 三处同步
+- [`008bea1`](https://github.com/walnut-admin/walnut-admin/commit/008bea19eaae4aa4b28e7e8e9c4edc22bb5b1301) by @Zhaocl1997 **admin** 合并 Table 列表态构造点注释
+- [`9dfead4`](https://github.com/walnut-admin/walnut-admin/commit/9dfead4b63e2f8f42534b600882f40b500410f36) by @Zhaocl1997 **hoc** 删除 WithValue HOC 并清理依赖与全仓引用
+- [`138cb76`](https://github.com/walnut-admin/walnut-admin/commit/138cb767223ac5c7f65f75ce7d02eaaa481fab1a) by @Zhaocl1997 **admin** TransitionSelect 表单项类型改用 Select props
+- [`dd3de91`](https://github.com/walnut-admin/walnut-admin/commit/dd3de91c0aae8ae5c51bda39acccd0363cec4bdd) by @Zhaocl1997 **admin** naive 深路径类型改从公开入口派生
+- [`9ee9d95`](https://github.com/walnut-admin/walnut-admin/commit/9ee9d95f4f9e0fef5bb381ee444a786b10542e4d) by @Zhaocl1997 **admin** demo 两个多选字段改用 Form codec 序列化
+- [`a9718cb`](https://github.com/walnut-admin/walnut-admin/commit/a9718cb0c9c9955f2d77c5b48c3edbebff59ef4a) by @Zhaocl1997 **admin** RoleSelect 与 Form 类型删除 valueSeparator
+
+### 基建（CI / 构建 / 部署）
+
+- [`e488556`](https://github.com/walnut-admin/walnut-admin/commit/e488556ee97c83e79b38d0a7b3ac2598e54e0e84) by @Zhaocl1997 **tooling** workflow 步骤收口为入口形态
+- [`24df8c5`](https://github.com/walnut-admin/walnut-admin/commit/24df8c500f767d94d3ec7d969ee35e3dacaa99a4) by @Zhaocl1997 **tooling** nightly E2E 工作流——严格 artifact 口径（junit/json/脱敏日志/stack/基线清单）
+- [`ff90d96`](https://github.com/walnut-admin/walnut-admin/commit/ff90d96f05e6cb74d0af736975200fb112e15995) by @Zhaocl1997 **tooling** nightly 基线跨 run 缓存并切回基线路径
+- [`df0d953`](https://github.com/walnut-admin/walnut-admin/commit/df0d95304e6c996828440cd9b5ccc0eb4f440c1f) by @Zhaocl1997 **tooling** 基线缓存 action 升到 v5（与 ci.yml 同口径）
+- [`a6b22a2`](https://github.com/walnut-admin/walnut-admin/commit/a6b22a2885035aca9707ba3a371581e43a4ccc1f) by @Zhaocl1997 **tooling** nightly CI matrix 三 job 并行（per-profile 基线缓存与 artifact）
+- [`ce66440`](https://github.com/walnut-admin/walnut-admin/commit/ce66440ee53aa8a32bc6aa5afd2f80395298664a) by @Zhaocl1997 **tooling** nightly prepare job 产物共享与 admin prod 构建 clean
+- [`72f1b0a`](https://github.com/walnut-admin/walnut-admin/commit/72f1b0a0c99d62fdde71fe8a97032009739ce081) by @Zhaocl1997 **tooling** E2E 上传加脱敏闸门，敏感验证改用生成类型
+- [`1525ddd`](https://github.com/walnut-admin/walnut-admin/commit/1525ddd6b519514b6d61b53b2f733289505ba181) by @Zhaocl1997 **tooling** 解密步骤 ls 改 find，修 actionlint shellcheck SC2012
+- [`736c5f9`](https://github.com/walnut-admin/walnut-admin/commit/736c5f903332cbcc34db5641ee375958cdc66c1b) by @Zhaocl1997 **admin** vite 升级 8.4.0，移除弃用的 esbuild minify 取值
+- [`82c39f2`](https://github.com/walnut-admin/walnut-admin/commit/82c39f21c7fd89edeb2539734657e2839d9ba9fd) by @Zhaocl1997 **pnpm** 全仓 tsconfig 移除 baseUrl，admin paths 改相对写法（TS7/tsrs/type-aware 前置）
+- [`396320b`](https://github.com/walnut-admin/walnut-admin/commit/396320b42e12214f7e5bf9b8652e7c9f8f64c97d) by @Zhaocl1997 **tooling** oxfmt 正式接入，ESLint 拆除 stylistic，format:check 进门禁三表
+- [`6ee45d6`](https://github.com/walnut-admin/walnut-admin/commit/6ee45d62353e1a0cf516e7c8719d72efbb445c6a) by @Zhaocl1997 **tooling** oxlint 双轨接入（correctness 兜底+去重两段式），lint:oxlint 进 CI
+- [`04ca519`](https://github.com/walnut-admin/walnut-admin/commit/04ca519dfc1e78f5a29ef1673cd4a85a717acf5a) by @Zhaocl1997 **pnpm** .oxlintrc.json 登记进 turbo globalDependencies，修 lint 缓存盲区
+- [`55258b8`](https://github.com/walnut-admin/walnut-admin/commit/55258b80778ecfcf6e41b7e4953e365bec1ee086) by @Zhaocl1997 **contract** tsdown 接管共享包 CJS 构建（utils-core+contract），移除 vite lib 管线
+- [`6086088`](https://github.com/walnut-admin/walnut-admin/commit/60860886f37d45c7997e076de794973eaa162319) by @Zhaocl1997 **pnpm** tsrs 影子接线（types:check:tsrs report-only），server tsBuildInfo 分离
+- [`fc786d4`](https://github.com/walnut-admin/walnut-admin/commit/fc786d47b1307342a346abfb599b8106017c62eb) by @Zhaocl1997 **pnpm** TNB 全引擎转正（tsgo 7.0.2），生成链换 tsrs checker
+- [`6e0e68d`](https://github.com/walnut-admin/walnut-admin/commit/6e0e68db007611fdc41a46f6be2687d884bc2857) by @Zhaocl1997 **pnpm** tsrs 整批转正——types:check 主脚本切换，影子面退役
+- [`25cd245`](https://github.com/walnut-admin/walnut-admin/commit/25cd245cb7b041c44683bb714affe69ab5c5fca6) by @Zhaocl1997 **admin** vue-tsc 3.3.14（修 JSONEditor handler 类型+dts 缩减竞态），oxlint 进 prepush
+- [`413f6ad`](https://github.com/walnut-admin/walnut-admin/commit/413f6ad995baa187304a190d3e1f85d1a29032bb) by @Zhaocl1997 **pnpm** knip 修绿（142→0）与依赖卫生，docs 接入 vue-tsc，迁移 Ledger 落盘
+- [`e5d145a`](https://github.com/walnut-admin/walnut-admin/commit/e5d145a17525c7792174944755205dfb8cc57c0d) by @Zhaocl1997 **server** 清理依赖与兼容再导出层（raw-body/tencentcloud/6 处兼容层）
+- [`ca080bf`](https://github.com/walnut-admin/walnut-admin/commit/ca080bf06d76f5045711d84a3f20fd82f914d054) by @Zhaocl1997 **tooling** review 收口——规则选项对齐/排序所有权窄版/ignore 语义/check 入口
+- [`afd86cb`](https://github.com/walnut-admin/walnut-admin/commit/afd86cbf7b272309cd8b22c6da28aec07ad77a59) by @Zhaocl1997 **tooling** release 流水线补 admin smoke/lint:dist 与 oxlint/format 门禁
+- [`a5b2a5e`](https://github.com/walnut-admin/walnut-admin/commit/a5b2a5ee17113e3eeb51ae225d5a70d4d1d25aa3) by @Zhaocl1997 **pnpm** vitest 5.1.2 升级，contract test/build dist 竞态修复，test:debug 修复
+- [`e829bd5`](https://github.com/walnut-admin/walnut-admin/commit/e829bd5d8190b65750cfe48ca3b158b9016f5163) by @Zhaocl1997 **e2e** playwright 1.59.0 → 1.65.1
+- [`9a51303`](https://github.com/walnut-admin/walnut-admin/commit/9a51303c01e9fb1f747f2a6117ba0aeefa3e7be3) by @Zhaocl1997 **tooling** C11——openapi job 接契约 lint 与 main 基线 breaking diff
+- [`e2c4584`](https://github.com/walnut-admin/walnut-admin/commit/e2c45846d41a22703a1d9991280edaab3e9f10b2) by @Zhaocl1997 **tooling** e2e server-consts parity 接进 openapi job 与 turbo 缓存边界
+- [`b00aa6b`](https://github.com/walnut-admin/walnut-admin/commit/b00aa6b6b4979bccc2297f1fb15b244bf67fa174) by @Zhaocl1997 **tooling** release 增加 Windows 桌面安装器 job
+- [`858c915`](https://github.com/walnut-admin/walnut-admin/commit/858c915ffd891774f8095bc70aecaf89b7da1d07) by @Zhaocl1997 **desktop** publish 切 GitHub Releases，electron-updater 转运行时依赖
+- [`58bf72d`](https://github.com/walnut-admin/walnut-admin/commit/58bf72dcdce97ba44910c8bca7095eceafa973c9) by @Zhaocl1997 **tooling** release 增加 Android debug APK 资产
+- [`77c4265`](https://github.com/walnut-admin/walnut-admin/commit/77c4265326e4bc7a4f7417611e34447301185f83) by @Zhaocl1997 **tooling** 修复 release 工作流的 shellcheck 违规（SC2193/SC2012）
+
 ## 0.1.24
 
 ### 修复

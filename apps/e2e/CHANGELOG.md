@@ -1,0 +1,55 @@
+# @walnut/e2e
+
+## 0.2.0
+
+### 新功能
+
+- [`5c2e2b8`](https://github.com/walnut-admin/walnut-admin/commit/5c2e2b8988ffc12ff90a0c1cc73668c7d52cd8d3) by @Zhaocl1997 **e2e** 测试库封板机制——快照恢复 + 封板清单
+- [`5067b4a`](https://github.com/walnut-admin/walnut-admin/commit/5067b4aab9ad803c0c3c0b3d0d56f452653c96b6) by @Zhaocl1997 **e2e** 契约 bridge、常量收口与 knip 清理
+- [`18dcc9c`](https://github.com/walnut-admin/walnut-admin/commit/18dcc9c66fa22669dbc23b4a14e7bf0274c530b2) by @Zhaocl1997 **e2e** CAP PoW 求解上界与静态代理加固
+- [`836936a`](https://github.com/walnut-admin/walnut-admin/commit/836936aa91926c2bc80f066b13a684bacdd2103b) by @Zhaocl1997 **e2e** 数据栈 up/down/status 命令与 .e2e 清理（P2-5）
+- [`1228e0d`](https://github.com/walnut-admin/walnut-admin/commit/1228e0de518c5bc5da3a8345de94bce4ccf3373a) by @Zhaocl1997 **e2e** Redis 设备键对账与孤儿清理（P2-2）
+- [`6dc1cd8`](https://github.com/walnut-admin/walnut-admin/commit/6dc1cd8a8f56ddfa33a8f2c7543cd98a93e1047c) by @Zhaocl1997 **e2e** stack-per-profile——profile 真源、IP 段偏移、锁嵌套与栈命令感知
+- [`581cec7`](https://github.com/walnut-admin/walnut-admin/commit/581cec7b425598f9c06ec5f0be302bf701d73776) by @Zhaocl1997 **server** 用户详情响应暴露 roles
+- [`2fe256e`](https://github.com/walnut-admin/walnut-admin/commit/2fe256e4e79ccf28a7e24718d51ad75b15f71a13) by @Zhaocl1997 **e2e** pages/journey 两 profile 与 CI matrix 扩至 5 job
+- [`aaf602e`](https://github.com/walnut-admin/walnut-admin/commit/aaf602e90304dd8840cd041b786fcfb334082706) by @Zhaocl1997 **e2e** 新增 e2e:default 入口；自愈标记按消费者隔离
+- [`0ed610a`](https://github.com/walnut-admin/walnut-admin/commit/0ed610aba261e5910f2180ab7154b33e2bf814c7) by @Zhaocl1997 **docs** C03——markdown 纳入 oxfmt 格式化面（225 文件，HTML 终审零正文变化）
+- [`a335cc4`](https://github.com/walnut-admin/walnut-admin/commit/a335cc45d8cee47d02d5744e9f93b97a2beda54b) by @Zhaocl1997 **server** ESM P1 原子翻转——type: module + SWC ESM 发射（98 文件）
+
+### 修复
+
+- [`2078257`](https://github.com/walnut-admin/walnut-admin/commit/2078257028f288115d54d9f27148d1eb45acf7e3) by @Zhaocl1997 **e2e** run 级互斥、fixtures 自动清理与前置检查
+- [`2274a91`](https://github.com/walnut-admin/walnut-admin/commit/2274a91500f326483e765b37566fb515a1a3898f) by @Zhaocl1997 **e2e** 脱敏单测的 JWT 夹具改为分段拼装，避开 source-secrets 门禁
+- [`c5b8ecc`](https://github.com/walnut-admin/walnut-admin/commit/c5b8ecc590c151f4c5335fd6aeb726f2acc58898) by @Zhaocl1997 **server** 列表分页壳/list 行子集/nickName nullable 的 swagger 标注与生成物同步
+- [`a3d41d3`](https://github.com/walnut-admin/walnut-admin/commit/a3d41d3cdaef55ee81aedffdeda0a998aeb4d7f0) by @Zhaocl1997 **e2e** 设备 fixture 清理补全 risk:user-device 与 rate:device 键族
+- [`43f11ef`](https://github.com/walnut-admin/walnut-admin/commit/43f11ef570e9d8e7e3bbecf862477e48b81c9917) by @Zhaocl1997 **e2e** GC 补锁键族、数据路径清单合一与 stack status --strict
+- [`50f7031`](https://github.com/walnut-admin/walnut-admin/commit/50f70310bb021ebdd343c65e1a8445712e63150e) by @Zhaocl1997 **e2e** profile/project 错配在动锁前 fail-fast
+- [`f6c4678`](https://github.com/walnut-admin/walnut-admin/commit/f6c4678f72056227c1772894bd6572fe766877b4) by @Zhaocl1997 **server** password 身份落库改走 AES 加密与盐化哈希
+- [`6f25ed4`](https://github.com/walnut-admin/walnut-admin/commit/6f25ed45ab6d6dbd95d36827dec40c0de2d984c1) by @Zhaocl1997 **server** TOTP unbind 同步账号 mfa_setup
+- [`33a4948`](https://github.com/walnut-admin/walnut-admin/commit/33a494824b394ad60ec8e389990849e21e61def3) by @Zhaocl1997 **server** finishChangePassword 改 upsert——无口令用户可设初始密码
+- [`b8a55ca`](https://github.com/walnut-admin/walnut-admin/commit/b8a55cac26c5d69fa72a97c3cd9df59e4846138f) by @Zhaocl1997 **e2e** 脱敏名单补锁屏与敏感验证字段
+- [`31c0dac`](https://github.com/walnut-admin/walnut-admin/commit/31c0dacdcd1d6339f8c3a258ed97577d415b32c0) by @Zhaocl1997 **admin** 部门树 40105 根因修复，废弃菜单删除——两条 e2e fixme 清零
+- [`4756b0f`](https://github.com/walnut-admin/walnut-admin/commit/4756b0f9a8a484e111f6137e4165a24af093822d) by @Zhaocl1997 **e2e** 契约收口 C0——OPAQUE server identifier 改读 .env.stage
+
+### 性能
+
+- [`1f30ab8`](https://github.com/walnut-admin/walnut-admin/commit/1f30ab8937676a51a9759bf41003c31ffdc8615a) by @Zhaocl1997 **e2e** 登录后 CAP 改竞速，封板库 PoW 难度降到 2
+- [`0ee6b21`](https://github.com/walnut-admin/walnut-admin/commit/0ee6b210c57700b249755aab0e91ddf4319291f8) by @Zhaocl1997 **e2e** J1 用退避期拒绝语义替代 30s 硬等
+
+### 重构
+
+- [`75f0703`](https://github.com/walnut-admin/walnut-admin/commit/75f0703e73f309ed79faa2b4513ff92f22aacd89) by @Zhaocl1997 **tooling** 全仓启用 noUncheckedIndexedAccess 并清零（三刀约 990 处）
+- [`4eacfd6`](https://github.com/walnut-admin/walnut-admin/commit/4eacfd6b329350fe852d937d6c4110bb91a4e788) by @Zhaocl1997 **e2e** 权限串改走 contract 桥（C3）
+- [`9a99ea0`](https://github.com/walnut-admin/walnut-admin/commit/9a99ea0964e26ce6603495a2f6124065cfd89dca) by @Zhaocl1997 **e2e** 契约桥扩容 + server-only 常量收编 + EndpointData 路径断言（C8）
+
+### 基建（CI / 构建 / 部署）
+
+- [`24df8c5`](https://github.com/walnut-admin/walnut-admin/commit/24df8c500f767d94d3ec7d969ee35e3dacaa99a4) by @Zhaocl1997 **tooling** nightly E2E 工作流——严格 artifact 口径（junit/json/脱敏日志/stack/基线清单）
+- [`ff90d96`](https://github.com/walnut-admin/walnut-admin/commit/ff90d96f05e6cb74d0af736975200fb112e15995) by @Zhaocl1997 **tooling** nightly 基线跨 run 缓存并切回基线路径
+- [`82c39f2`](https://github.com/walnut-admin/walnut-admin/commit/82c39f21c7fd89edeb2539734657e2839d9ba9fd) by @Zhaocl1997 **pnpm** 全仓 tsconfig 移除 baseUrl，admin paths 改相对写法（TS7/tsrs/type-aware 前置）
+- [`396320b`](https://github.com/walnut-admin/walnut-admin/commit/396320b42e12214f7e5bf9b8652e7c9f8f64c97d) by @Zhaocl1997 **tooling** oxfmt 正式接入，ESLint 拆除 stylistic，format:check 进门禁三表
+- [`6086088`](https://github.com/walnut-admin/walnut-admin/commit/60860886f37d45c7997e076de794973eaa162319) by @Zhaocl1997 **pnpm** tsrs 影子接线（types:check:tsrs report-only），server tsBuildInfo 分离
+- [`6e0e68d`](https://github.com/walnut-admin/walnut-admin/commit/6e0e68db007611fdc41a46f6be2687d884bc2857) by @Zhaocl1997 **pnpm** tsrs 整批转正——types:check 主脚本切换，影子面退役
+- [`413f6ad`](https://github.com/walnut-admin/walnut-admin/commit/413f6ad995baa187304a190d3e1f85d1a29032bb) by @Zhaocl1997 **pnpm** knip 修绿（142→0）与依赖卫生，docs 接入 vue-tsc，迁移 Ledger 落盘
+- [`e5d145a`](https://github.com/walnut-admin/walnut-admin/commit/e5d145a17525c7792174944755205dfb8cc57c0d) by @Zhaocl1997 **server** 清理依赖与兼容再导出层（raw-body/tencentcloud/6 处兼容层）
+- [`e2c4584`](https://github.com/walnut-admin/walnut-admin/commit/e2c45846d41a22703a1d9991280edaab3e9f10b2) by @Zhaocl1997 **tooling** e2e server-consts parity 接进 openapi job 与 turbo 缓存边界
