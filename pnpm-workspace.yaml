@@ -222,6 +222,25 @@ packages:
 # 只改 catalog 时，未在 package.json 直接声明 typescript 的包仍会解析到 stock TS
 # （catalog 只管显式写 `catalog:` 的声明）；nest CLI 从仓库根解析，必须拿到 TNB 外壳。
 overrides:
+  # @babel/core：server(dev) → @compodoc/compodoc → @babel/preset-env → @babel/core 的旧副本 7.28.6
+  # 命中 GHSA-4x5r-pxfx-6jf8（low，sourceMappingURL 任意文件读取，patched >=7.29.6）。
+  # miniapp 直连的 7.29.17 与 desktop/tooling 的 7.29.7 本身干净——catalog 直连升一档解决不了
+  # 这个单元（直连本来就是干净版）。钉 7.29.17（与 catalog 同值、零冲突，全部父包 ^7 范围容纳），
+  # 顺带三副本收敛为一（zod 同款范式）；compodoc 升级后可移除本条。
+  # 验收：pnpm -C apps/server why @babel/core 唯一副本 + compodoc 生成 + server build/单测。
+  '@babel/core': 7.29.17
+  # @xhmikosr/decompress：server(dev) → @swc/cli → @xhmikosr/bin-wrapper → downloader → decompress
+  # （swc 二进制下载解压，输入源固定 GitHub release）。锁内 11.1.3 命中 GHSA-hrh2-vp3x-79xf
+  # （critical，符号链接链路径穿越，patched >=11.1.4）。父包 downloader 声明 ^11.1.3 容纳，
+  # 同一条 fork 线补丁，CJS 产物与 API 未变。
+  # 验收：干净 install + server build（swc 二进制解压路径）。
+  '@xhmikosr/decompress': 11.1.4
+  # adm-zip：miniapp(dev) → @tarojs/cli（模板 zip 解包，dev 期显式执行）。锁内 0.5.18 命中 8 条
+  # （GHSA-xcpc-8h2w-3j85 / GHSA-7q85-xj36-vmfc / GHSA-rcw4-f5rp-g42v / GHSA-j5f4-cc29-5x44 /
+  # GHSA-8238-w5pm-2374 等 high，唯一标 NONE 的 GHSA-vwc7 range 上界 <=0.6.0）。
+  # @tarojs/cli 声明 ^0.5.12，0.5→0.6 按上游语义兼容；0.6.1 升出 GHSA-vwc7 的 range，8 条全清。
+  # 验收：重装 + pnpm -C apps/miniapp build 跑通。
+  adm-zip: 0.6.1
   # axios：docs 站 vitepress 1.6.x → @vueuse/integrations（optional peer）的副本，锁文件里是 1.16.0
   # （20 条 GHSA：6 high + 14 moderate，GHSA-3pq3-5fj3-cg6v / GHSA-42h9-826w-cgv3 / GHSA-44g4-m2mj-wpvx 等）。
   # catalog 的 axios 已是 1.21.1（server 生产同版本已验证），peer 范围 `^1` 容纳，override 把
@@ -233,6 +252,19 @@ overrides:
   # 不 override 的话「升 platform-express」只升了外壳、没升到真正达的洞。
   # body-parser 2.4.0 发布于 2026-10-22，其 qs ^6.16.1 顺带把 body-parser 自带的 qs 6.15.3 抬走。
   body-parser: 2.4.0
+  # cross-spawn：广谱 dev 面（cross-env / electron-builder / eslint / execa 系 / wds →
+  # default-gateway / @tarojs-helper / MCP SDK）。锁内 7.0.6 命中 GHSA-ghv9-86vm-4v8m
+  # （critical，Windows 批处理命令注入）与 GHSA-m6qr-m48x-3xhh（high，反斜杠参数注入），
+  # patched >=7.1.0；**Windows spawn 是实际触发面，本仓主力环境恰是 win32**。
+  # 钉 7.1.2（7.1.0 当天连发 7.1.1/7.1.2，取含回归修复的末版；父包均 ^7，树内收敛单副本）。
+  # 验收：server build+单测、desktop electron-vite build、release 工具链 spawn 干跑。
+  cross-spawn: 7.1.2
+  # decode-uri-component：miniapp(dev) → @tarojs/cli → download-git-repo → download@7 → got@8 →
+  # cacheable-request → normalize-url → query-string@5。锁内 0.2.2 命中 GHSA-vcc3-ghjq-m6fr
+  # （moderate）与 GHSA-qr28-fpjm-wq7f（high，二次替换 DoS），patched >=0.5.1。
+  # 单函数微模块、API 未变；query-string@5 声明 ^0.2.0，由 override 跨 minor 线强制到 0.5.1。
+  # 验收：重装 + miniapp 构建冒烟（模板下载链的 URL 解析）。
+  decode-uri-component: 0.5.1
   # devalue：json-editor-vue → vanilla-jsoneditor → svelte 链上的传递依赖。
   # 锁文件里是 5.8.2，带 4 high + 2 moderate + 1 low + 1 moderate（GHSA-j22f-vq7h-c4qm /
   # GHSA-mcm9-63f2-9j32 / GHSA-x5rw-q4pp-hg5g / GHSA-r9w8-h9r3-54w4 等，全部 patched >=5.9.3）。
@@ -249,12 +281,32 @@ overrides:
   # engine.io：socket.io 4.8.4 的 ~6.6.0 允许 6.6.13；锁文件里仍是 6.6.9
   # （Engine.IO 协议修订号不匹配 DoS，patched >=6.6.10），用 override 强制重解析。
   engine.io: 6.6.13
+  # engine.io-client>ws：admin PROD socket.io-client → engine.io-client 的 ws 副本（浏览器 bundle
+  # 走全局 WebSocket，ws 只在 Node/SSR 路径加载）。锁内 8.21.1 命中 GHSA-37g9-w4hg-h9qr
+  # （high，无界 pong 响应内存耗尽，patched >=8.23.0）。**必须 scoped**——automator 的
+  # ws@6.2.7（dev）不在 >=8.0.0 range，全局钉会把它抬到 8.x，无告警收益纯增险。
+  # 8.23.0 树内已有副本，同 major 补丁线（上游 tilde 范围之外，由 override 强制）。
+  # 验收：admin build + server socket.io 网关连接冒烟。
+  engine.io-client>ws: 8.23.0
   # fast-uri：tooling/vite-config → unplugin-{vue-components,turbo-console,info} → webpack →
   # schema-utils → ajv → fast-uri，纯构建期链。锁文件 3.1.4，带 6 high + 3 moderate + 2 low
   # （host confusion / SSRF / authority injection 一族，全部 patched >=3.1.9）。
   # 钉 3.1.9 而不是 `>=3.1.7`：registry 已有 4.x，范围会跨 major 解析到 4.2.4；
   # ajv 的依赖范围是 ^3.0.1，3.1.9 才是「该链能接受的最新补丁」。
   fast-uri: 3.1.9
+  # follow-redirects>debug：admin/server/http 的 axios 请求链 + desktop 主进程 http-proxy
+  # （**随安装包分发**）的调试依赖。锁内命中 debug@4.1.1（GHSA-gxpj-cx7g-858c，low，ReDoS，
+  # patched >=4.3.1）。**必须 scoped**——树内 debug 还有 2.6.9/3.2.7/4.3.7/4.4.3，
+  # 全局钉会跨线抬 2.x/3.x 副本直接断链；4.4.3 已被树内 81 个父级引用。
+  # 验收：server 单测 + desktop 构建（http-proxy 反代路径）。
+  follow-redirects>debug: 4.4.3
+  # glob@10.2.6：miniapp(dev) → @tarojs/cli → @tarojs/plugin-doctor@0.0.13（**精确钉 "10.2.6"**，
+  # 构建期诊断）。锁内命中 GHSA-5j98-mcp5-4vw2（high，CLI -c/--cmd 注入，vulnerable range
+  # >=10.2.0 <10.5.0）。selective 钉 10.5.0（in-major 最近补丁；plugin-doctor 只当库用、
+  # 不触 CLI 面）。**不全局**：vite → stylus 的 glob 10.5.0 已干净，11.1.0 与 mailer 的
+  # 14.0.7 各有归属。
+  # 验收：miniapp build 跑通。
+  glob@10.2.6: 10.5.0
   # glob@13.0.6：@nestjs-modules/mailer@3.0.2 对 glob 的**精确声明**（"13.0.6"），运行期
   # HandlebarsAdapter require('glob') 做邮件模板发现——本仓唯一「真实运行时可达」的漏洞面
   # （GHSA-3g3m-2fjr-6pw4 patched ≥13.0.7、GHSA-qxr8-q827-836c patched ≥14.0.6）。
@@ -270,6 +322,29 @@ overrides:
   # NAT64、跨族 isInSubnet、zone id 二次复杂度，patched 最高到 >=10.7.4）。
   # 钉 10.7.7（10.x 线最新）；与 mongoose 同源，只影响锁文件解析，本仓无源码 import。
   ip-address: 10.7.7
+  # jpeg-js：miniapp(dev) → miniprogram-automator → jimp@0.6.8 → @jimp/jpeg（自动化截图解析，
+  # 不出包）。锁内 0.3.7 命中 GHSA-xvf7-4v9q-58w6（high，无限循环）与 GHSA-w7q9-p3jq-fmhm
+  # （moderate，资源消耗），patched >=0.4.4 / >=0.4.0。@jimp/jpeg 声明 ^0.3.4，0.3→0.4 的
+  # decode/encode API 兼容；0.4.4 是该线长期维护末版。
+  # 验收：miniapp automator 截图用例冒烟（开发者工具缺失时按脚本既定跳过）。
+  jpeg-js: 0.4.4
+  # js-yaml@^3.13.1：docs(dev) → vitepress-plugin-pagefind → @sugarat/theme-shared → gray-matter
+  # 的 3.x 副本。锁内 3.15.0 命中 GHSA-5p4m-2wfm-xmqj 与 GHSA-2883-xcg3-v3hh（均 high，
+  # !!omap / merge key 二次复杂度，patched >=3.15.2）。selective 钉 3.15.2（in-major 补丁）。
+  # **不全局**——会打到 4.3.2 / 5.5.0 消费者，破坏其 API 面。
+  # 验收：docs build（gray-matter front-matter 解析）。
+  js-yaml@^3.13.1: 3.15.2
+  # minimist：miniapp(dev) → miniprogram-automator → jimp@0.6.8 → @jimp/core → mkdirp@0.5.1
+  # （**exact 钉 0.0.8**）。锁内 0.0.8 命中 GHSA-vh95-rmgr-6w4m（moderate）与
+  # GHSA-xvch-5gv4-984h（critical，原型污染）。钉 1.2.8 统一到树上事实标准版本
+  # （mkdirp bin 仅做 CLI 参数解析，1.x API 兼容）；锁内 minimist 收敛为单副本。
+  # 验收：miniapp automator 冒烟；grep 锁内 minimist 仅 1.2.8。
+  minimist: 1.2.8
+  # miniprogram-automator>debug：apps/miniapp 的 test:weapp 自动化（**exact 钉 4.1.1**）。
+  # 锁内命中 GHSA-gxpj-cx7g-858c（low，ReDoS，patched >=4.3.1）。**必须 scoped**——
+  # debug 的 2.6.9/3.2.7 副本跨线，全局钉会断链；4.4.3 是树内主流副本。
+  # 验收：miniapp automator 冒烟（开发者工具缺失时优雅跳过）。
+  miniprogram-automator>debug: 4.4.3
   # moment：阿里云 SDK（@darabonba/typescript → moment / moment-timezone）与
   # winston-daily-rotate-file → file-stream-rotator 两条运行期链。锁文件 2.30.1，带 1 moderate
   # （crafted 非字符串 locale 名导致路径穿越，patched >=2.31.0）。这是 A 清单之外在残余重评估里
@@ -281,17 +356,48 @@ overrides:
   # （sanitizeFilter 未应用于 countDocuments / connection-level、hydration 继承属性、
   # Schema.virtual 原型污染等，patched >=9.11.4）。钉 9.13.1（9.x 线最新）。
   mongoose: 9.13.1
+  # morgan：server(dev) → @compodoc/compodoc → @compodoc/live-server（gen:doc -s 预览的
+  # 日志中间件）。锁内 1.11.0 命中 GHSA-jxfw-x594-9x9m（moderate，Unicode 行分隔符日志伪造）
+  # 与 GHSA-9f6g-j8ch-79g4（moderate，引号字段日志注入），patched >=1.12.0 / >=1.12.1。
+  # 钉 1.12.1（同 major 补丁，两条一次清；为此升 compodoc 2.0 不划算）。
+  # 验收：compodoc 生成（API 文档）+ live-server 预览冒烟。
+  morgan: 1.12.1
   # mailer 3.0.2 的可选 peer 在锁文件里仍冻结在旧解析（nodemailer 9.0.3 / preview-email 3.2.0），
   # 两者都带高危通告。peer 范围（nodemailer >=8.0.5、preview-email >=3.0.19）允许新版本，
   # 用 override 显式钉到补丁版本：nodemailer 10.6.1 是 10.x 最新；preview-email 3.4.2 自带
   # mailparser 3.14.2 + nodemailer ^10.3.1，原 mailparser→nodemailer 8.0.5 子树随之消失。
   nodemailer: 10.6.1
   path-to-regexp: 8.4.2
+  # piscina：server(dev) → @swc/cli → piscina（Nest CLI swc 编译 worker）。锁内 4.9.3 命中
+  # GHSA-67c8-pqhq-4rmx（critical，ThreadPool.options 原型污染 gadget 可经
+  # execArgv/loadBalancer/env 走到 RCE，patched >=4.9.4）。@swc/cli 声明 ^4.3.1 容纳。
+  # 验收：Nest CLI swc 构建 + server 单测。
+  piscina: 4.9.4
+  # postcss：miniapp(dev) → @tarojs/webpack5-runner → miniprogram-simulate（声明 ^7.0.23）
+  # 的 7.0.39 远古副本，5 条全部只命中它（GHSA-6g55-p6wh-862q / GHSA-r28c-9q8g-f849 两条
+  # high + 三条 moderate），8.x 副本本身干净。钉 8.5.34（miniapp 直连同款版本，2026-11-27
+  # 发布）：simulate 只用 parse/stringify 基础面，跨 7→8 兼容；顺带清掉 8.5.33 副本并把
+  # 主解析面收敛到单副本（8.5.23 仅剩 @swc/core@1.15.21 → unplugin 的 optional peer
+  # 上下文，是干净版本、不在任何通告 range）。
+  # 验收：miniapp build + 组件单测（simulate 真实跑）+ docs build sanity。
+  postcss: 8.5.34
   preview-email: 3.4.2
   # sanitize-html：express-xss-sanitizer@2.0.2 钉 ~2.13.0，只能 override 到 2.18.2。
   # xss() 中间件挂在每个请求上，2.13 存在 javascript: URI 与 </textarea> 两条校验绕过（存储型 XSS 面）。
   # 2.18 与 2.13 的 API 兼容（同一 2.x 线，无移除项）。
   sanitize-html: 2.18.2
+  # serialize-javascript：miniapp(dev) → copy-webpack-plugin@12 + css-minimizer-webpack-plugin@6
+  # （均 ^6.0.2，构建期序列化缓存元数据）。锁内 6.0.2 命中 GHSA-5c6j-r48x-rmvq（high，RCE）、
+  # GHSA-qj8w-gfj5-8c6v（moderate，CPU 耗尽）、GHSA-m5mm-p8h7-m29v（low，XSS），
+  # patched 最高 >=7.1.3。钉 7.1.4（2026-11-16）；纯 CJS、serialize() API 面 6→7 未变。
+  # 验收：miniapp build（两个 webpack 插件真实执行）。
+  serialize-javascript: 7.1.4
+  # shell-quote：launch-editor@2.14.1 ← miniapp wds4 + 根 node-modules-inspector，
+  # dev 期点击「打开编辑器」才执行。锁内 1.10.0 命中 GHSA-pqg4-j6r4-53mv（critical，
+  # { comment } 后行终止符导致 quote() 命令注入，patched >=1.11.0）。
+  # 钉 1.12.0（1.x 最新；launch-editor 声明 ^1.8.4 容纳）。
+  # 验收：miniapp dev server 冒烟（构建面同链）。
+  shell-quote: 1.12.0
   # simple-git：tooling/vite-config → unplugin-info → simple-git（构建期读 git branch/hash）。
   # 锁文件 3.36.0，带 1 critical + 2 high（unsafe-operation guard 未拦 trailer / config include、
   # long-option 缩写绕过，patched 4.0.0/4.0.1）+ 其内嵌 @simple-git/argv-parser 1.1.1 的
@@ -300,12 +406,53 @@ overrides:
   # 必须真实构建验证：admin build 全程跑通（unplugin-info 在 build 期会执行
   # branch/log/revparse/raw/getRemotes 这条调用面），编不过或 hash 不对就回退本条。
   simple-git: 4.1.0
+  # smol-toml：根(dev) → knip@6.29.0（^1.7.0），仅仓库体检时加载、输入自家 toml。
+  # 锁内 1.7.1 命中 GHSA-r4xh-jqrq-34v2（moderate，parseKey 二次复杂度，patched >=1.9.0）。
+  # 钉 1.9.1（in-major 补丁，零 API 风险）。
+  # 验收：pnpm knip 能正常完成分析（本批不改源码，既有发现与基线一致）。
+  smol-toml: 1.9.1
+  # socket.io-adapter>ws：server **PROD** socket.io → socket.io-adapter（真实运行时面）。
+  # 锁内 ws@8.21.1 命中 GHSA-37g9-w4hg-h9qr（high，无界 pong 响应内存耗尽，
+  # patched >=8.23.0）。**必须 scoped**——automator 的 ws@6.2.7（dev）不在 >=8.0.0 range，
+  # 全局钉会把它抬到 8.x 直接断链。8.23.0 树内已有副本，同 major 补丁线。
+  # 验收：server socket.io 网关连接冒烟（e2e 登录/推送路径）。
+  socket.io-adapter>ws: 8.23.0
+  # terser：广布单副本（vite@8 optional dep → admin/desktop/mobile-app/client/vite-config；
+  # vite@5 → docs；terser-webpack-plugin + htmlnano → miniapp/mjml）。锁内 5.49.0 命中
+  # GHSA-6jpm-p5cq-9q44（moderate，输入 sourcemap 的 sourcesContent 泄漏源码，patched
+  # >=5.51.3）。钉 5.51.4（同 major 补丁线，全消费方 ^5 范围内）。
+  # 验收：admin + miniapp + docs 各 build 一次（覆盖三类消费者）。
+  terser: 5.51.4
   typescript: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
   # uuid：bull 4.16.5 的 uuid ^8.3.0 解析到 8.x，带 1 moderate（v3/v5/v6 传 buf 时缺缓冲区
   # 边界检查，patched >=11.1.1）。钉 11.1.1 而不是最新 14.x：uuid 12+ 只发 ESM，bull 是
   # `require('uuid')` 的 CJS 消费者；11.1.1 的 exports 同时提供 require/import，恰好是
   # 「修掉通告且 CJS 可加载」的最低版本。验收：server 队列单测（入队/执行真实回归）。
   uuid: 11.1.1
+  # vue-command-palette>nanoid：docs(dev) → vitepress-plugin-pagefind → vue-command-palette。
+  # 锁内 nanoid@4.0.2 命中 4 条（GHSA-mwcw-c2x4-8c55 moderate、GHSA-28wg-ghj8-5hjv /
+  # GHSA-2v37-7h3g-55p8 / GHSA-xwg4-73v4-xw9w high，最高 patched >=5.1.16）。
+  # **必须 scoped**——6.0.2（admin/server/http/ui-plugin 直连，已免疫）与 3.3.20（vue 链）
+  # 各有归属，全局钉会跨线。5.1.16 覆盖全部四条；若 nanoid 5 的 ESM-only 产物断掉
+  # vue-command-palette 的 CJS 加载导致 docs build 失败 ⇒ 回退本条，按判据①+③转接受登记。
+  # 验收：pnpm -C apps/docs build 成功。
+  vue-command-palette>nanoid: 5.1.16
+  # webpack：miniapp direct dev（catalog）+ @tarojs/webpack5-runner 的 **peer 精确钉 5.91.0**。
+  # 锁内 5.91.0 命中 GHSA-4vvj-4cpr-p986（moderate，AutoPublicPathRuntimeModule DOM
+  # clobbering → XSS）、GHSA-8fgc-7cc6-rx7x / GHSA-38r7-794h-5758（low，buildHttp 白名单
+  # 绕过 → SSRF）。钉 5.105.4（已覆盖全部 3 条；@nestjs/cli / unplugin 链已在稳定使用）。
+  # **只改 catalog 不够**——runner 的 peer 精确钉会单独装回 5.91.0，override 强制同解析；
+  # 风险：偏离 Taro 模板对拍版本（5.91.0），靠 miniapp 全量 build 实测把关。
+  # 验收：pnpm -C apps/miniapp build（当前只有 weapp 脚本；loader/vue-loader/
+  # html-webpack-plugin 链真实执行）。
+  webpack: 5.105.4
+  # websocket-driver：miniapp Taro → webpack-dev-server@4 → sockjs/faye-websocket +
+  # server(dev) → @compodoc/live-server → faye-websocket；全链 dev/构建期，不进产物。
+  # 锁内 0.7.5 命中 6 条（critical GHSA-v36f-rjg3-3v46 + high GHSA-c4gv-fww2-jp3r /
+  # GHSA-9g4r-f5gq-qjrr / GHSA-7487-9gcw-9w8w / GHSA-v674-7268-hvqh / GHSA-j7r2-xppq-m353，
+  # patched 最高 >=0.8.2）。钉 0.8.3（0.8.x 最新，父包都是开放下限 range）。
+  # 验收：miniapp build + dev server 冒烟；锁内单副本。
+  websocket-driver: 0.8.3
   # zod：只在 tooling/vite-config → vite-plugin-bundle-obfuscator → javascript-obfuscator →
   # @vercel/* 链的嵌套副本（4.1.11）上带 1 high（oversized constrained collections 内存耗尽，
   # patched >=4.6.6）。本仓自己的 zod 已是 catalog 的 4.6.7；override 让嵌套副本同版，
@@ -721,9 +868,13 @@ catalog:
   vue-tsc: 3.3.14
   vue3-google-signin: 3.0.1
   web-vitals: 6.2.3
-  # @tarojs/webpack5-runner 4.3.3 的 peer **精确**钉 5.91.0（Taro 官方模板同值）。
-  # 这里跟模板走、不追最新 5.x：runner 的 loader 链按这个版本做过对拍。
-  webpack: 5.91.0
+  # @tarojs/webpack5-runner 4.3.3 的 peer **精确**钉 5.91.0（Taro 官方模板同值），catalog 只为
+  # miniapp 的直连声明给版本。批 3 依赖安全整改把 catalog 抬到 5.105.4（GHSA-4vvj-4cpr-p986 /
+  # GHSA-8fgc-7cc6-rx7x / GHSA-38r7-794h-5758 三条的修复线）；runner 的精确 peer 会让它单独
+  # 装回 5.91.0 —— 所以同文件 overrides 里另有 `webpack: 5.105.4` 强制同解析。
+  # 风险：偏离 Taro 模板的对拍版本（5.91.0 → 5.105.4），靠 miniapp 全量 build 实测把关；
+  # Taro 升级批次重新对拍后可移除 override 并回 catalog 跟随模板。
+  webpack: 5.105.4
   winston: 3.19.0
   winston-daily-rotate-file: 5.0.0
   yaml: 2.9.0
