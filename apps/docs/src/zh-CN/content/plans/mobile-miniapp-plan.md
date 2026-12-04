@@ -34,6 +34,11 @@
 - schemas 包名 = 本仓 @walnut 作用域下的 schemas 包（platform-any 纯 TS）；首个消费面 = 新端表单校验。
 - nestjs-i18n 的 92 键维持「与前端字典无交集」现状（不并入 contract）。
 
+> **2026-12-04 D4 复议记录**（所有者质疑「miniapp 用 Webpack 不现代」，触发专项调研：npm registry / GitHub / 官方文档直抓）：
+> **结论维持 Webpack5，D4 不变**。证据要点：① @tarojs/vite-runner 4.3.3 的 peer 仍锁 vite ^4，而 Vite 4 已事实 EOL（末版 4.5.14，2025-04-30）；② 小程序编译没有 dev server、没有真 HMR，Vite 的核心收益不存在；③ webpack5-runner 周下载 33,772 vs vite-runner 12,363，官方模板 webpack 分支锁 5.104.1，官方 issue 口径是遇坑换回 webpack 模板；④ 强升 Vite 5/6 的社区案例全翻车、零成功；⑤ Taro 官方下一个编译器押注是 Rspack（open PR #19694，Rust 系）。
+> **两个哨兵**（任一出现即重开评估）：@tarojs/rspack-runner 的 PR #19694 进 stable；vite-runner 的 peer 松绑到桌面 Vite 8 一侧。迁移成本 = `compiler` 字段换一行（Taro 4.3 的 `compiler.runner` 字段已为自定义 runner 预留）。
+> **同批开启两项官方提速**（apps/miniapp/config/index.ts）：`compiler.prebundle` 按 Taro 默认判据**显式声明为 dev-only**（裸 `enable: true` 实测会把 Module Federation 产物 `dist/prebundle/*` 带进生产包，主包 267.1 → 380+ KB，故不采用）；`cache.enable: true` 持久化缓存（开启首跑 15.6s → 命中缓存 4.9s，webpack 自身 7.15s → 0.59s；产物与开启前逐字节一致）。
+
 ## 1. 目标与原则
 
 ### 1.1 目标
