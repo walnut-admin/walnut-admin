@@ -93,6 +93,9 @@ const RELEASE_BATTERY: BatteryStep[] = [
   },
   { id: 'test', label: '测试（不排任何包）', argv: ['exec', 'turbo', 'run', 'test'] },
   { id: 'syncpack', label: '依赖一致性（syncpack）', argv: ['syncpack:lint'] },
+  // G1 快照闸（与 prepush / CI 同一条命令）：发版面也必须在打 tag 前看见「新增带洞依赖」。
+  // 快照初值由批 7 登记完成后生成；缺失时它是「前置条件未满足」退出 2，不是静默通过。
+  { id: 'audit', label: '依赖审计快照（新增 (GHSA, pkg) 即红）', argv: ['audit:check'] },
   { id: 'versioning', label: 'workspace 版本锁步（pnpm change check）', argv: ['change', 'check'] },
   { id: 'workflows', label: 'workflow 校验（actionlint）', argv: ['lint:workflows'] },
   // 同上：@walnut/scripts 的 bin。actionlint 只看得见 YAML 与表达式，**看不见 `run:` / `with.script:`
