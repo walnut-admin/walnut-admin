@@ -332,6 +332,13 @@ overrides:
   # glob 14 自带 minimatch 11.0.9（干净副本），顺带闭环 minimatch@10.2.6 运行期残余。
   # 验收：server build + 单测 + compodoc 文档生成 + 邮件模板渲染路径（glob.sync 调用面跨 13→14）。
   glob@13.0.6: 14.0.7
+  # i18next：server(dev) → @compodoc/compodoc@2.0.0 的**精确钉 26.3.3**（再往上是
+  # @compodoc/ngd-transformer 等，不影响）。锁内该副本命中 GHSA-6jcc-5g8w-32mx（moderate，
+  # deepExtend 递归继承内建原型、可污染共享内建对象的 DoS，patched >=26.3.4）。
+  # 上游精确钉把范围封死，pnpm 不会自行升到修复版；由 override 跨 exact 钉收到 26.3.4
+  # （26.x 同线补丁，API 未变），锁内 i18next 只保留这一个副本。
+  # 验收：pnpm -C apps/server why i18next 唯一 26.3.4 + compodoc gen:doc + server build/单测。
+  i18next: 26.3.4
   # ip-address：mongodb → socks 链（mongoose 可选 peer 与 typeorm 都经 mongodb）+ 阿里云 SDK
   # 的 socks-proxy-agent。锁文件 10.2.2，带 1 high + 5 moderate（leading-zero 解析、isLinkLocal、
   # NAT64、跨族 isInSubnet、zone id 二次复杂度，patched 最高到 >=10.7.4）。
@@ -594,7 +601,7 @@ catalog:
   '@codemirror/view': 6.44.2
   '@commitlint/cli': 21.2.1
   '@commitlint/config-conventional': 21.2.0
-  '@compodoc/compodoc': 1.2.1
+  '@compodoc/compodoc': 2.0.0
   '@dotenvx/dotenvx': 2.19.0
   # 打包产物烧 Electron Fuses（P3 afterPack 钩子直接 import；1.8.0 与 electron-builder
   # 26.18.1 的传递依赖同版，避免两份实现）。
