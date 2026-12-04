@@ -412,8 +412,10 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./apps/desktop/package.json').version")
-          if [ "v${version}" != "${{ github.ref_name }}" ]; then
-            echo "::error::tag ${{ github.ref_name }} 与 apps/desktop 版本 v${version} 不一致"
+          # ref_name 先落变量再比较：Actions 表达式内插是字面量替换，直接比较会被 shellcheck 判 SC2193。
+          tag="${{ github.ref_name }}"
+          if [ "v${version}" != "${tag}" ]; then
+            echo "::error::tag ${tag} 与 apps/desktop 版本 v${version} 不一致"
             exit 1
           fi
 
@@ -456,11 +458,13 @@ jobs:
         if: always()
         shell: bash
         run: |
+          # find + du 代替 ls 解析（shellcheck SC2012）；无产物时 n/a。
+          exe_size=$(find apps/desktop/release -maxdepth 1 -name '*.exe' -exec du -h {} + 2>/dev/null | awk 'NR==1{print $1}')
           {
             echo ""
             echo "| 桌面产物 | 值 |"
             echo "| --- | --- |"
-            echo "| 安装器 | $(ls -lh apps/desktop/release/*.exe 2>/dev/null | awk '{print $5}' || echo n/a) |"
+            echo "| 安装器 | ${exe_size:-n/a} |"
             echo "| latest.yml | $(test -f apps/desktop/release/latest.yml && sha256sum apps/desktop/release/latest.yml | cut -c1-16 || echo n/a) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -504,8 +508,10 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./apps/mobile-app/package.json').version")
-          if [ "v${version}" != "${{ github.ref_name }}" ]; then
-            echo "::error::tag ${{ github.ref_name }} 与 apps/mobile-app 版本 v${version} 不一致"
+          # 同 desktop：ref_name 落变量，避免字面量折叠的 SC2193。
+          tag="${{ github.ref_name }}"
+          if [ "v${version}" != "${tag}" ]; then
+            echo "::error::tag ${tag} 与 apps/mobile-app 版本 v${version} 不一致"
             exit 1
           fi
 
@@ -572,11 +578,13 @@ jobs:
         if: always()
         shell: bash
         run: |
+          # find + du 代替 ls 解析（shellcheck SC2012）；无产物时 n/a。
+          apk_size=$(find dist-android -maxdepth 1 -name '*.apk' -exec du -h {} + 2>/dev/null | awk 'NR==1{print $1}')
           {
             echo ""
             echo "| Android 产物 | 值 |"
             echo "| --- | --- |"
-            echo "| APK | $(ls -lh dist-android/*.apk 2>/dev/null | awk '{print $5}' || echo n/a) |"
+            echo "| APK | ${apk_size:-n/a} |"
             echo "| versionName | $(grep -E '^[[:space:]]*versionName' infra/native/android/app/build.gradle 2>/dev/null | tr -s ' ' | cut -d' ' -f2- || echo n/a) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
