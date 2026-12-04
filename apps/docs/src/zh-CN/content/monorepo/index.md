@@ -33,6 +33,7 @@
 | [CI/CD 与容器构建](./ci-cd.md) | 触发矩阵（commit 只跑门禁 / tag 才构建镜像）、薄镜像与 buildx 缓存 scope、两条硬约束 |
 | [Knip 死代码检测](./knip.md) | 死代码检测、配置设计、已知局限、日常维护 |
 | [环境变量加密管理](./env-management.md) | dotenvx 加密方案、多环境密钥、新成员入职流程 |
+| [Worktree 环境初始化](./worktree.md) | 新 worktree 缺 node_modules / `.env.keys` / `env-local` 时怎么补齐，两个 worktree 特有的坑 |
 | [架构待办事项](./architecture-todo.md) | 未完成的架构 / 工程债 |
 
 ## 相关

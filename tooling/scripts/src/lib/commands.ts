@@ -22,8 +22,10 @@
  *   由工具自己展开。**前提是工具真的会展开**：eslint 与 knip 会；rimraf 默认把参数当字面路径，
  *   Windows 上带 `*` 的路径直接报「Illegal characters in path」。翻译一条带通配符的命令时先查这一点
  *   （`clean:all` 在逐条验证时就是这样失败的，2026-11-23；它后来干脆不再经 rimraf，见下）。
- * - `run`：自定义执行函数。现在只剩 `clean:all`（在入口进程里直接删，因为让 rimraf 删自己所在的
- *   目录做不到以 0 收场）。入口对自定义形态的支持保留着 —— 那是一条可用的形态，不是给这一项特设的。
+ * - `run`：自定义执行函数。`clean:all` 在入口进程里直接删（因为让 rimraf 删自己所在的
+ *   目录做不到以 0 收场）；`worktree:init` 也要在 `pnpm install` **之前**可用，此时
+ *   `node_modules/.bin` 还不存在，经 `exec walnut-*` 会找不到 bin，所以同样走入口进程。
+ *   入口对自定义形态的支持保留着 —— 那是一条可用的形态，不是给某一项特设的。
  *
  * ## 保留在根的那些脚本
  *
@@ -449,7 +451,12 @@ export const COMMANDS: readonly Command[] = [
     id: 'openapi:check:schema',
     group: '门禁',
     label: '只从 openapi.json 重生成 schema.d.ts',
-    why: '不需要引导 AppModule，所以没有数据库也能跑；CI 的无 secret 分支跑的就是它。',
+    why:
+      '不需要引导 AppModule，所以没有数据库也能跑；CI 的无 secret 分支跑的就是它。' +
+      'diff 用 `git -C ../..` 先导航到仓库根、pathspec 写成根相对：' +
+      '原来从 apps/server 直接写 `../../packages/...`，git 一旦把工作区根判成 apps/server' +
+      '（worktree 里继承 GIT_DIR 等场景）就会报 pathspec outside repository；' +
+      '锚定仓库根后主目录与 worktree 行为一致。',
     argv: ['-C', 'apps/server', 'openapi:check:schema'],
   },
   {
@@ -860,6 +867,22 @@ export const COMMANDS: readonly Command[] = [
     label: '解密 env-encrypted/ → env-local/（dotenvx）',
     why: '后端与 openapi 导出都要 env-local；私钥 .env.keys 经 1Password 共享。',
     argv: ['run', 'setup-env'],
+  },
+  {
+    id: 'worktree:init',
+    group: '环境',
+    label: '把主仓库的 .env.keys 与 server env-local 链接进当前 worktree',
+    why:
+      'git worktree 的新目录不共享 gitignored 本地产物：缺 .env.keys 解不了密，缺 apps/server/env-local 时' +
+      'openapi 导出与后端启动必挂。命令把这两项以 Windows junction / POSIX symlink 指回主仓库' +
+      '（文件在 Windows 无符号链接权限时退化为硬链接），链接保持与主区同步；目标已存在则跳过；' +
+      '跨盘或权限受限时用 --copy 降级为一次性拷贝。',
+    // 自定义执行项（惰性 import 同 clean:all）：它必须在 `pnpm install` 之前可用 ——
+    // 那时 node_modules/.bin 还不存在，`exec walnut-worktree-init` 会直接 command not found。
+    run: async (args) => {
+      const { main } = await import('../env/worktree-init.ts')
+      main(args)
+    },
   },
   {
     id: 'encrypt-env',

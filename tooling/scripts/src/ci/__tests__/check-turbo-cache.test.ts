@@ -18,14 +18,14 @@ import {
  * 测试自己解析仓库根：被测模块的 `REPO_ROOT` 走 `import.meta.dirname`，
  * 那个值在**vitest 的转换管线**下与 Node 直跑时不一致（生产路径是 Node 直跑 bin，
  * 不受影响）。测试一律显式传 `cwd`，不依赖任何模块级常量。
+ *
+ * 锚点用「`pnpm-workspace.yaml` + `.git`」而不是 `walnut-admin/walnut-admin` 目录名：
+ * linked worktree 的目录名任意，按名字判会在 worktree 里直接找不到根。
  */
 function findRoot(start: string): string {
   let dir = path.resolve(start)
   for (;;) {
-    if (
-      path.basename(dir) === 'walnut-admin' &&
-      path.basename(path.dirname(dir)) === 'walnut-admin'
-    )
+    if (existsSync(path.join(dir, 'pnpm-workspace.yaml')) && existsSync(path.join(dir, '.git')))
       return dir
     const up = path.dirname(dir)
     if (up === dir) throw new Error(`从 ${start} 向上找不到仓库根`)
