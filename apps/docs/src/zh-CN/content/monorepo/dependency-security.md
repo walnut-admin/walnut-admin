@@ -8,11 +8,11 @@
 
 ## 0. 三本账，各管一段
 
-| 账本        | 位置                                                                                                       | 记什么                                           | 谁在看                                              |
-| ----------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------- |
-| 接受登记    | `pnpm-workspace.yaml` 的 `auditConfig.ignoreGhsas`                                                         | 已判**不可达**的 (GHSA, 包) 及判据               | `pnpm audit` 直接过滤，不进输出                     |
-| audit 快照  | `audit-baseline.json`（规划中，由 `pnpm walnut audit:baseline` 生成，与 `tooling/scripts/src/ci/` 同目录） | **真实可达但暂未修**的存量，每条带 reason 指针   | `pnpm walnut audit:check` 只允许「当前命中 ⊆ 快照」 |
-| GitHub 看板 | Dependabot alerts                                                                                          | 上游 advisory 的全部 open 告警，不认 pnpm 的登记 | 人 + `pnpm walnut security:reconcile` 对账          |
+| 账本        | 位置                                                                                                                           | 记什么                                           | 谁在看                                              |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | --------------------------------------------------- |
+| 接受登记    | `pnpm-workspace.yaml` 的 `auditConfig.ignoreGhsas`                                                                             | 已判**不可达**的 (GHSA, 包) 及判据               | `pnpm audit` 直接过滤，不进输出                     |
+| audit 快照  | `audit-baseline.json`（已生成，内容随清账进度维护，由 `pnpm walnut audit:baseline` 更新，与 `tooling/scripts/src/ci/` 同目录） | **真实可达但暂未修**的存量，每条带 reason 指针   | `pnpm walnut audit:check` 只允许「当前命中 ⊆ 快照」 |
+| GitHub 看板 | Dependabot alerts                                                                                                              | 上游 advisory 的全部 open 告警，不认 pnpm 的登记 | 人 + `pnpm walnut security:reconcile` 对账          |
 
 三层**互补、不互相替代**：`ignoreGhsas` 让不可达项不进 audit；快照兜住真实可达的存量；
 Dependabot 看板是上游视角的全集。只改其中一层，另两层就会漂。
