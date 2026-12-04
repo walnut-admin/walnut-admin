@@ -236,6 +236,16 @@ overrides:
   # 钉 3.1.9 而不是 `>=3.1.7`：registry 已有 4.x，范围会跨 major 解析到 4.2.4；
   # ajv 的依赖范围是 ^3.0.1，3.1.9 才是「该链能接受的最新补丁」。
   fast-uri: 3.1.9
+  # glob@13.0.6：@nestjs-modules/mailer@3.0.2 对 glob 的**精确声明**（"13.0.6"），运行期
+  # HandlebarsAdapter require('glob') 做邮件模板发现——本仓唯一「真实运行时可达」的漏洞面
+  # （GHSA-3g3m-2fjr-6pw4 patched ≥13.0.7、GHSA-qxr8-q827-836c patched ≥14.0.6）。
+  # 钉 14.0.7（14.x 线最新，2026-11-29 发布）同时覆盖两条。pnpm 的 `pkg@version` selector
+  # 语义是「声明范围**包含**该版本即命中」，实测共抬了三个消费者到 14.0.7：mailer（精确钉）
+  # + compodoc ^13.0.0 + js-beautify@2.0.3 ^13.0.6（后两者 dev 面：API 文档生成 / @vue/test-utils）；
+  # stylus ^10.4.5 与 mjml→js-beautify@1.15.4 ^10.4.2 不含 13.0.6、不受影响（仍 10.5.0）。
+  # glob 14 自带 minimatch 11.0.9（干净副本），顺带闭环 minimatch@10.2.6 运行期残余。
+  # 验收：server build + 单测 + compodoc 文档生成 + 邮件模板渲染路径（glob.sync 调用面跨 13→14）。
+  glob@13.0.6: 14.0.7
   # ip-address：mongodb → socks 链（mongoose 可选 peer 与 typeorm 都经 mongodb）+ 阿里云 SDK
   # 的 socks-proxy-agent。锁文件 10.2.2，带 1 high + 5 moderate（leading-zero 解析、isLinkLocal、
   # NAT64、跨族 isInSubnet、zone id 二次复杂度，patched 最高到 >=10.7.4）。
@@ -808,8 +818,12 @@ auditConfig:
     - GHSA-xjj6-f33q-929c
 
 # 残余（**不登记 ignore**，让它们继续出现在 audit 里）：
-# - glob@13.0.6 / GHSA-3g3m-2fjr-6pw4：mailer 的 HandlebarsAdapter 运行期 require('glob')，
-#   真实可达；修法只有 glob >=14.0.2（跨 major，需单独验证 mailer 的 glob.sync 调用面）。
-# - minimatch@10.2.6 / GHSA-g3hv-75wg-m249：glob 13 的运行期子依赖；修法只有 >=11.0.1（跨 major）。
+# - [已闭环 2026-12-04] glob@13.0.6 / GHSA-3g3m-2fjr-6pw4 与 minimatch@10.2.6 /
+#   GHSA-g3hv-75wg-m249：旧口径「修法只有跨 major」已过时——glob 14.0.7 已发布，经上方
+#   overrides 的 'glob@13.0.6' selective 钉版落地（自带 minimatch 11.0.9 干净副本），两条
+#   运行期残余随依赖安全整改批 1 闭环；构建/不加载面上的 glob 10.5.0/11.1.0、minimatch
+#   9.0.9 残留副本走 auditConfig 登记面（见下方 ignore 清单），不再列残余。
 # - hbs@4.4.0 / GHSA-7f5c-rpf4-86p8：server 直接用 hbs 渲染邮件模板；上游 patched_versions 为 null
 #   （无修复版本），只能等上游或换模板引擎 —— 属「真实可达且确实处置不了」。
+#   代码级出路（待独立任务评估）：main.ts 的 setViewEngine('hbs') 可否移除/换直用
+#   handlebars（4.7.10 已在树内、CVE 全补）；验收 = 邮件发送 E2E + server 单测。
