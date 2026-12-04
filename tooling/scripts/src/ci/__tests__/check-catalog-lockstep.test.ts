@@ -1,7 +1,7 @@
 import { tmpdir } from 'node:os'
-import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+import { REPO_ROOT } from '../../lib/repo-root.ts'
 import {
   collectFindings,
   compareCatalogs,
@@ -14,20 +14,8 @@ import {
   topLevelSection,
 } from '../check-catalog-lockstep.ts'
 
-function findRoot(start: string): string {
-  let dir = path.resolve(start)
-  for (;;) {
-    if (
-      path.basename(dir) === 'walnut-admin' &&
-      path.basename(path.dirname(dir)) === 'walnut-admin'
-    )
-      return dir
-    const up = path.dirname(dir)
-    if (up === dir) throw new Error(`从 ${start} 向上找不到仓库根`)
-    dir = up
-  }
-}
-const ROOT = findRoot(process.cwd())
+/** 锚点式仓库根（见 `lib/repo-root.ts`）：worktree 的 `.git` 是文件，因此只判存在性 */
+const ROOT = REPO_ROOT
 
 describe('topLevelSection', () => {
   it('取到下一个顶层键为止', () => {

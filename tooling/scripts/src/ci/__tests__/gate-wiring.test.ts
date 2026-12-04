@@ -28,23 +28,11 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { COMMANDS, KEPT_ROOT_SCRIPTS, resolveCommandArgv } from '../../lib/commands.ts'
+import { REPO_ROOT } from '../../lib/repo-root.ts'
 import { PREPUSH_GATES } from '../prepush.ts'
 
-/** 测试自己解析仓库根（vitest 下 `import.meta.dirname` 不可靠，不依赖被测模块的常量） */
-function findRoot(start: string): string {
-  let dir = path.resolve(start)
-  for (;;) {
-    if (
-      path.basename(dir) === 'walnut-admin' &&
-      path.basename(path.dirname(dir)) === 'walnut-admin'
-    )
-      return dir
-    const up = path.dirname(dir)
-    if (up === dir) throw new Error(`从 ${start} 向上找不到仓库根`)
-    dir = up
-  }
-}
-const ROOT = findRoot(process.cwd())
+/** 锚点式仓库根（见 `lib/repo-root.ts`）：worktree 的 `.git` 是文件，因此只判存在性 */
+const ROOT = REPO_ROOT
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), 'utf8')
 
 const rootScripts = new Set(
