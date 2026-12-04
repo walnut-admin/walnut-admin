@@ -1,6 +1,6 @@
 {
   "name": "@walnut/http",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Axios-based HTTP client — primarily browser, core logic is dual-runtime capable",
   "license": "MIT",

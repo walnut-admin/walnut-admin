@@ -902,6 +902,10 @@
   intents:
     - light-falcons-taste
     - loud-beans-learn
+"@walnut/scripts@0.2.2":
+  dir: tooling/scripts
+  intents:
+    - wide-poets-invite
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:

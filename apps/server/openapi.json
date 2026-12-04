@@ -22786,7 +22786,7 @@
   "info": {
     "title": "NestJS Walnut Admin App",
     "description": "Document of API details\n\nAuthentication: operations that declare `security: [{ bearer: [] }]` require a JWT access token\nin the `Authorization: Bearer <token>` header. Operations without a `security` declaration are\npublic: no JWT is required (JwtFree / all-Free endpoints) -- request signing, device and risk\nguards may still reject a call.\nAuthenticated calls also carry the `DEVICE_ID` cookie (device-scoped request signing and risk checks).\nBusiness errors are returned as HTTP 200 with a typed `body.code` (see the `code` enum of every 200 response).",
-    "version": "0.2.1",
+    "version": "0.2.2",
     "contact": {}
   },
   "tags": [],
