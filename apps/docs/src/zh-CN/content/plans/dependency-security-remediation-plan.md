@@ -1,7 +1,10 @@
 # 依赖安全整改实施计划（Dependabot 对账 + 治理常态化）
 
-> 状态：**计划稿（待评审，未实施）**。基线日期 **2026-12-04**，数据快照来自 GitHub Dependabot
-> alerts API（`state=open`）。本批**只出计划、不动代码**；实施批按 §4 批次另行提交。
+> 状态：**已实施**（2026-12-04）。基线日期 **2026-12-04**，数据快照来自 GitHub Dependabot
+> alerts API（`state=open`）。各批提交：批 1 `f1ccfed0` ｜ 批 2 `6c558c08` ｜ 批 3 `1eb6fb86` ｜
+> 批 4 `55872685`+`1c48b2d4`+`24be408d` ｜ 批 5 `94895939` ｜ 批 6 `58a66d0e` ｜ 批 7
+> `51d61bc8`+`c1b5495f` ｜ 批 8 `5659237a`+`0a55224f`+`aa695a93`+`e5b1e09c` + merge `4412215e`。
+> 实施后以 `pnpm audit` / `pnpm walnut audit:check` 的输出为准，本文读数只作基线对照。
 
 ## 0. 背景与定位
 
@@ -45,6 +48,7 @@ medium 95 / low 19，按 (包 × GHSA) 单元计）。逐条看下来不是「20
 | 未覆盖欠账（单元）            | 112（40 包：critical 9 ｜ high 50 ｜ medium 47 ｜ low 6）                                                                                                          |
 | `pnpm audit`（含现有 ignore） | high 84 ｜ moderate 102 ｜ low 20 ｜ critical 9（2 072 deps）                                                                                                      |
 | 无补丁版本单元                | 8（decompress、adm-zip、html-minifier、git-clone、hbs 等族）                                                                                                       |
+| 实施后读数（2026-12-04）      | audit 可见面 19 → 1（仅 hbs 残余）｜ ignore 面 24 → 42 ｜ GitHub 侧预期 ~164 条随 push 重扫自动关闭、~33 条合法留存（可网页手动 dismiss，非必须）                  |
 
 > 读数差异说明：Dependabot 与 `pnpm audit` 用的是同一份 GitHub advisory DB，但计数口径不同
 > （Dependabot 按「告警」去重、pnpm 按「advisory × 解析副本」计），两边数字对不上是正常的，
@@ -264,6 +268,14 @@ brace-expansion（归属失实）、launch-editor（登记段落错位）、loda
 ① `audit:check` 绿（当前命中 ⊆ 快照）；② 快照条数 = 批 7 登记余量，且每条有指针；
 ③ Dependabot open alerts = 「真实可达待上游」集合（vitepress/sharp/hbs/wds 族 + 未来新告警）；
 ④ 治理页与 AGENTS.md 纪律条已合入。此后新告警按治理页三档处置走，进入常态节奏。
+
+**待主人验证清单（非阻塞，观察到即记录；均已在对应批次做过程序化验收）**：
+
+- **邮件投递**：批 1 的 glob 13→14 后真实发信一封（HandlebarsAdapter 的模板发现路径）；
+- **mermaid 图型视觉**：批 2 后 docs 站 radar / architecture / xy / gantt / sequence / classDef 渲染；
+- **swiper H5 轮播视觉**：批 4a 的 swiper 12.1.4 在 miniapp H5 轮播页的实际表现；
+- **html-minifier ESM 潜在雷**：批 4b 的 5.5.1 在 miniapp 构建中若报 ESM-only 错误，回退转登记；
+- **NSIS 安装冒烟**：批 4c 的 tar 8.0.2 打出的 desktop 安装包安装 / 卸载一次。
 
 ## 5. pnpm 安全策略与门禁（防新增）
 
