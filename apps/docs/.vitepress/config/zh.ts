@@ -412,6 +412,7 @@ const sidebar: DefaultTheme.Sidebar = {
           link: '/content/plans/testing-infrastructure-rust-plan',
         },
         { text: '前后端契约收口计划', link: '/content/plans/contract-completion-plan' },
+        { text: '依赖安全整改计划', link: '/content/plans/dependency-security-remediation-plan' },
       ],
     },
     {
