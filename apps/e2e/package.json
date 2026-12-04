@@ -1,6 +1,6 @@
 {
   "name": "@walnut/e2e",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "全链路 E2E（Playwright）：独立 PG / Redis 栈 + dist-stage 后端 + dist-staging 前端，覆盖设备 / 风控 / auth 面 / 模块链路 / 页面可达 / 跨端旅程；跑之前要 setup-env、build:stage、playwright install 并起数据栈（见 README.md）",
   "type": "module",

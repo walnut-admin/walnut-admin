@@ -1,6 +1,6 @@
 {
   "name": "@walnut/ui-composite",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Walnut Admin 的 UI 组合层：组合 naive-ui / base 组件并产出新的字段契约，源码直消费",
   "license": "MIT",

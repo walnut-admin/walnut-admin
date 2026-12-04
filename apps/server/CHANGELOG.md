@@ -1,5 +1,11 @@
 # @walnut/server
 
+## 0.2.1
+
+### 修复
+
+- [`6aa6cb8`](https://github.com/walnut-admin/walnut-admin/commit/6aa6cb814db24d32e986faa37b9931fd9f0ef6f3) by @Zhaocl1997 **server** openapi schema 门禁锚定仓库根
+
 ## 0.2.0
 
 ### 新功能

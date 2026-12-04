@@ -1,5 +1,11 @@
 # @walnut/scripts
 
+## 0.2.1
+
+### 新功能
+
+- [`ed2a092`](https://github.com/walnut-admin/walnut-admin/commit/ed2a092dd2ab50c9af686340cb3577d13e7b200a) by @Zhaocl1997 **tooling** 新增 worktree:init 并修 worktree 门禁根判定
+
 ## 0.2.0
 
 ### 新功能

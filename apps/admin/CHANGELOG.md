@@ -1,5 +1,11 @@
 # @walnut/admin
 
+## 0.2.1
+
+### 基建（CI / 构建 / 部署）
+
+- [`94e4a5b`](https://github.com/walnut-admin/walnut-admin/commit/94e4a5b41b35759448012eb36ac1f406a3e02fa3) by @Zhaocl1997 **tooling** release notes 转义 @ 提及，避免 Contributors 面板误关联陌生用户
+
 ## 0.2.0
 
 ### 新功能
