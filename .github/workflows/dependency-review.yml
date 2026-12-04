@@ -27,3 +27,16 @@ jobs:
         uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: high
+          # 只豁免这一条 GHSA，fail-on-severity 不放宽：
+          #
+          # ① GHSA-587h-7wmj-h5pm（launch-editor: fs.existsSync() 存在性检查在 Windows 可绕过，
+          #    high）已在根 pnpm-workspace.yaml 的 auditConfig.ignoreGhsas 登记接受 —— 条目属于
+          #    docs 站 vitepress 段，覆盖 vite 5.4.19/5.4.21，且该 id 与 698v-4r3x-3vcv /
+          #    r825-w8mm-5pxw 三条由 launch-editor 与 vite 共用；修复在 vite 6.4.x，vitepress 1.x
+          #    锁死 vite ^5 到不了，等 vitepress 2 stable（验收口径同上游 overrides 注释）。
+          # ② dependency-review 只比 PR 的依赖 diff、不看仓库基线：本 PR 把 docs 的 vite
+          #    5.4.19 → 5.4.21，两个版本同样落在该 GHSA 的 vulnerable range（vite <= 6.4.3）内，
+          #    diff 里的「版本变更」被误判成「新引入高危」。
+          # ③ 复评触发 = vitepress 2 stable 落地、docs 升到带修复的 vite（>= 6.4.4）后，删掉这一行
+          #    并同步删除 auditConfig 的 vitepress 段条目。
+          allow-ghsas: GHSA-587h-7wmj-h5pm
