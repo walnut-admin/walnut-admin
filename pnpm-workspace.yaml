@@ -377,6 +377,13 @@ overrides:
   # 段（替 vite 继续登记）；本 override 只消除 launch-editor 这一路命中。
   # 验收：miniapp build + dev server 冒烟（构建面同链）。
   launch-editor: 2.14.2
+  # 2026-12-05 audit 新增：minimatch GHSA-3924-r96c-gp9w（low，共享缓存 key 权重绕过，
+  # 受影响 >=11.0.6 <=11.0.9，补丁 11.0.10）。范围限定 override 只钉命中 11.x 的链
+  # （@eslint/config-array、rimraf/glob 组合等），3.x 老链（eslint 直连）不在受影响区间、
+  # 原样不动。glob 的 GHSA-c6wh 走 ignoreGhsas 判据②登记（补丁只在 14.0.6+ 跨 major，
+  # 见 auditConfig 段），不走 override。
+  # 验收：pnpm audit 仅剩 hbs（快照内预期存留）+ audit:check 快照闸全绿。
+  minimatch@>=11.0.0 <12: 11.0.10
   # minimist：miniapp(dev) → miniprogram-automator → jimp@0.6.8 → @jimp/core → mkdirp@0.5.1
   # （**exact 钉 0.0.8**）。锁内 0.0.8 命中 GHSA-vh95-rmgr-6w4m（moderate）与
   # GHSA-xvch-5gv4-984h（critical，原型污染）。钉 1.2.8 统一到树上事实标准版本
@@ -1032,6 +1039,12 @@ auditConfig:
     # http-cache-semantics 3.8.1：got@8 → cacheable-request@2.1.4（该子链唯一 2.x 副本）带出的
     # 唯一命中；只出现在 `taro init` 模板下载链（判据③：运行期不执行模板下载），主链 4.2.0 干净。
     - GHSA-rc47-6667-2j5j
+    # ── mobile-app 构建期：glob <14.0.6（GHSA-c6wh-w8c3-cv3g，moderate，判据②）──
+    # 唯一受影响路径 = apps/mobile-app → vite → stylus → glob（stylus 的 CSS 编译链，构建期）。
+    # 全部 11.x 链已由 override 钉到 11.0.10（见 overrides 段），stylus 声明旧 glob 区间、
+    # 跨 major 强升 glob 14 会破坏其导入解析面。glob/brace-expansion 家族的历史条目已随
+    # 批 6 overrides 收敛（见上方批 6 注），本条为 stylus 链残余。复评触发 = stylus/vite 升级批次。
+    - GHSA-c6wh-w8c3-cv3g
     # ── 已闭环（批 2，2026-12-04）──
     # mermaid 11.8.0 → 11.16.1、dompurify → 3.5.1、vitepress → @vueuse/integrations 的 axios
     # 副本 → 1.21.1：原 axios 组 20 条与 mermaid 簇 18 条（mermaid 11 + dompurify 5 + lodash-es 2）
