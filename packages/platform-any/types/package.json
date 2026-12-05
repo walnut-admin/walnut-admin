@@ -1,6 +1,6 @@
 {
   "name": "@walnut/types",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "Frontend-only type declarations — 后端 0 消费（2026-11 决策 D6 实测：apps/server 的依赖与 import 都是 0）",
   "license": "MIT",

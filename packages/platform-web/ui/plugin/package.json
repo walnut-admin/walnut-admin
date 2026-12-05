@@ -1,6 +1,6 @@
 {
   "name": "@walnut/ui-plugin",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "Walnut Admin 的 UI 插件层：以轻三方库为能力核心的封装，源码直消费，三方能力走 optional peer",
   "license": "MIT",

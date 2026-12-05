@@ -1,6 +1,6 @@
 {
   "name": "@walnut/hoc",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "Walnut Admin 的高阶组件包：值语义 codec 与异步组件工厂，不依赖任何组件库，源码直消费",
   "license": "MIT",

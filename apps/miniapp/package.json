@@ -1,6 +1,6 @@
 {
   "name": "@walnut/miniapp",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "微信小程序骨架（Taro 4.3 + Webpack5 + Vue 3）：消费 platform-any 共享层，本批零业务内容",
   "license": "MIT",
