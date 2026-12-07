@@ -1,0 +1,82 @@
+name: Diagnose server
+
+# 发版排障的第一现场采集器（**手动触发**，不随 push / PR 跑）。
+#
+# 用途：部署失败时（典型：backend 健康但业务接口全 500 / migration:run 守卫报错 / seed 未跑），
+# 一次 Run workflow 就把服务器上的原始证据拉进 job 日志，不用再反复 SSH 猜：
+#   ① 容器 → 镜像 → 状态映射（确认跑的是哪个 tag、有没有 restart 循环）
+#   ② backend / worker 日志尾部（含 stderr）
+#   ③ backend 镜像内容核查（typeorm CLI 入口、apps/cli 编译产物是否存在）
+#   ④ PG 表清单（\dt）与角色清单（\du）—— 空库无表就是迁移没跑的直接证据
+#   ⑤ 根分区磁盘（镜像/日志堆积会先在这里露头）
+#
+# 触发方式：Actions → Diagnose server → Run workflow（tail_lines 默认 40）
+#
+# 为什么每段都以 `|| true` 收尾：这是**采集器**，不是门禁 —— 单段失败（容器不存在 / 库连不上 /
+# 表为空）本身就是证据，诊断不能因为第一段红掉而截断后面的段。段与段用 `=== 段名 ===` 分隔。
+#
+# 只读口径：不改服务器状态；不打印任何口令。PG 连接的用户名与库名从服务器 deploy/.env 读
+# （与 deploy.yml 同步角色 / seed 复核的读取形态一致），psql 走容器内本地 socket，不传密码。
+
+on:
+  workflow_dispatch:
+    inputs:
+      tail_lines:
+        description: 日志尾部行数（docker logs --tail）
+        required: false
+        type: number
+        default: 40
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: Collect production diagnostics
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Collect diagnostics on server
+        uses: appleboy/ssh-action@v0.1.10
+        env:
+          TAIL_LINES: ${{ inputs.tail_lines }}
+        with:
+          host: ${{ secrets.PROD_SERVER_HOST }}
+          username: ${{ secrets.PROD_SERVER_USERNAME }}
+          password: ${{ secrets.PROD_SERVER_PASSWORD }}
+          command_timeout: 5m
+          envs: TAIL_LINES
+          script: |
+            set -u
+            cd /home/ubuntu/walnut-admin/deploy || true
+
+            # workflow_dispatch 已声明 number，这里再兜一层：远端只接受正整数，避免空值
+            # 把 `--tail` 的参数位吃掉（输入永远不可信）
+            case "${TAIL_LINES:-}" in
+              ''|*[!0-9]*) TAIL_LINES=40 ;;
+            esac
+
+            echo "=== 容器列表（docker ps -a）==="
+            docker ps -a --format '{{.Names}}|{{.Image}}|{{.Status}}' || true
+
+            echo "=== backend 日志（tail ${TAIL_LINES}）==="
+            docker logs walnut-backend --tail "$TAIL_LINES" 2>&1 || true
+
+            echo "=== worker 日志（tail ${TAIL_LINES}）==="
+            docker logs walnut-worker --tail "$TAIL_LINES" 2>&1 || true
+
+            echo "=== backend 镜像内容核查（migration 依赖）==="
+            # 三个路径都列：typeorm.js 是 deploy.yml 守卫用的历史 CLI 入口，cli.js 是 typeorm
+            # 1.x 的真实 bin 入口，data-source.cli.js 是 apps/cli 的编译产物。缺哪个一眼可见。
+            docker exec walnut-backend sh -c 'ls node_modules/typeorm/typeorm.js 2>&1; ls node_modules/typeorm/cli.js 2>&1; ls dist/apps/cli/src/data-source.cli.js 2>&1' || true
+
+            echo "=== PostgreSQL 表清单（\dt）==="
+            PG_USER="$(grep -m1 '^POSTGRES_USER=' .env 2>/dev/null | cut -d= -f2- | tr -d '"')"
+            PG_DB="$(grep -m1 '^POSTGRES_DB=' .env 2>/dev/null | cut -d= -f2- | tr -d '"')"
+            docker exec prod-postgres psql -U "${PG_USER:-postgres}" -d "${PG_DB:-postgres}" -c '\dt' || true
+
+            echo "=== PostgreSQL 角色清单（\du）==="
+            docker exec prod-postgres psql -U "${PG_USER:-postgres}" -d "${PG_DB:-postgres}" -c '\du' || true
+
+            echo "=== 根分区磁盘（df -h /）==="
+            df -h / | tail -1 || true
