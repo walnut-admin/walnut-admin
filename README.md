@@ -56,7 +56,7 @@ walnut-admin/
 
 ## Quick Start
 
-**Requirements:** Node.js >= 24.15.0, pnpm >= 12.0.0
+**Requirements:** Node.js >= 24.15.0, pnpm >= 12.10.0
 
 ```bash
 pnpm install
