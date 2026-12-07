@@ -391,12 +391,45 @@ jobs:
             # 全新数据卷里没有表 —— seed 的前置检查会因缺 app_setting 表拒绝执行（v0.2.0/v0.2.1/
             # v0.2.2 三连失败的根因）。跑完迁移建好表结构，seed 才能注入参考数据，backend 才能就绪。
             # 幂等：migration:run 记录已执行迁移，重复部署只跑未执行的增量。
+            #
+            # v0.2.4 教训：守卫曾把两个文件的存在性合并成一条 `test -f A && test -f B`，失败时
+            # 只报「缺 typeorm CLI 或 data-source 编译产物」——**看不出到底缺哪个**，部署直接中止，
+            # 连 seed / post-verify 都没跑，远程排障没有第一现场。所以现在：
+            #   1) 两个文件**分别探测、各自回显**（这两行原样进 deploy 日志，就是诊断证据）；
+            #   2) data-source 编译产物在、只有 typeorm CLI 入口缺失时，走编程式迁移兜底
+            #      （DataSource.runMigrations），不再因为一个 CLI 文件缺席把整次发版拦死；
+            #   3) 两者都不在才判镜像构建链有问题并中止。
             echo "--- phase: 数据库结构迁移（migration:run）"
-            docker compose exec -T backend sh -c \
-              'test -f node_modules/typeorm/typeorm.js && test -f dist/apps/cli/src/data-source.cli.js' \
-              || { echo "ERROR: backend 镜像缺 typeorm CLI 或 data-source 编译产物，无法跑迁移"; exit 1; }
-            docker compose run --rm -T backend \
-              node node_modules/typeorm/typeorm.js migration:run -d dist/apps/cli/src/data-source.cli.js
+            cli_state="缺失"
+            ds_state="缺失"
+            docker compose exec -T backend test -f node_modules/typeorm/typeorm.js && cli_state="存在" || true
+            docker compose exec -T backend test -f dist/apps/cli/src/data-source.cli.js && ds_state="存在" || true
+            echo "  typeorm.js: $cli_state"
+            echo "  data-source.cli.js: $ds_state"
+            if [ "$cli_state" = "存在" ] && [ "$ds_state" = "存在" ]; then
+              docker compose run --rm -T backend \
+                node node_modules/typeorm/typeorm.js migration:run -d dist/apps/cli/src/data-source.cli.js
+            elif [ "$ds_state" = "存在" ]; then
+              echo "  typeorm CLI 缺失，走编程式迁移（DataSource.runMigrations）"
+              # data-source.cli.js 自己从挂载的 /app/env-local/.env.production 读 DATABASE_PG_*；
+              # import 走容器内 node_modules 解析，无需额外传参。MIGRATION_ENV 只作运行标记。
+              docker compose exec -T -e MIGRATION_ENV=1 backend node -e "
+                import('./dist/apps/cli/src/data-source.cli.js').then(async (m) => {
+                  const ds = m.default;
+                  await ds.initialize();
+                  const ms = await ds.runMigrations({ transaction: 'each' });
+                  console.log('已执行迁移数:', ms.length);
+                  await ds.destroy();
+                }).catch((e) => { console.error('迁移失败:', e.message || e); process.exit(1); });
+              "
+            else
+              if [ "$cli_state" = "缺失" ]; then
+                echo "ERROR: backend 镜像构建未包含 apps/cli 编译产物与 typeorm，需修 images 构建链"
+              else
+                echo "ERROR: backend 镜像构建未包含 apps/cli 编译产物（typeorm CLI 存在），需修 images 构建链"
+              fi
+              exit 1
+            fi
 
             echo "=== 部署后 ==="
             docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
