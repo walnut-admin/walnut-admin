@@ -23,7 +23,7 @@
 
 其他环境：
 
-- Node >= 24.15.0、pnpm >= 12.0.0；仓库根 `pnpm install`。
+- Node >= 24.15.0、pnpm >= 12.10.0；仓库根 `pnpm install`。
 - 开发者工具默认安装路径（automator 会按顺序探测）：
   `C:/Program Files (x86)/Tencent/微信web开发者工具/cli.bat`、
   `C:/Program Files/Tencent/微信web开发者工具/cli.bat`、
