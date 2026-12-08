@@ -1,5 +1,11 @@
 # @walnut/admin
 
+## 0.2.6
+
+### 修复
+
+- [`7e30cc9`](https://github.com/walnut-admin/walnut-admin/commit/7e30cc91de454c4848f84b4a7485ac950c753fc1) **deploy** migration 守卫改用 typeorm 1.x 的 cli.js
+
 ## 0.2.5
 
 ### 修复

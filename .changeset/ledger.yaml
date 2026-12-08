@@ -720,6 +720,10 @@
   intents:
     - silly-hairs-pump
     - wicked-rocks-wink
+"@walnut/release@0.2.6":
+  dir: tooling/release
+  intents:
+    - chilly-rice-poke
 "@walnut/scripts@0.1.0":
   dir: packages/tooling/scripts
   intents:
@@ -978,6 +982,10 @@
     - large-mice-start
     - wet-rings-cheer
     - wicked-rocks-wink
+"@walnut/scripts@0.2.6":
+  dir: tooling/scripts
+  intents:
+    - friendly-kiwis-join
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
@@ -1202,6 +1210,10 @@
   dir: apps/server
   intents:
     - wicked-rocks-wink
+"@walnut/server@0.2.6":
+  dir: apps/server
+  intents:
+    - mighty-moose-judge
 "@walnut/tsconfig@0.1.0":
   dir: packages/tooling/tsconfig
   intents:

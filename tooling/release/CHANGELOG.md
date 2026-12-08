@@ -1,5 +1,11 @@
 # @walnut/release
 
+## 0.2.6
+
+### 修复
+
+- [`81a00fa`](https://github.com/walnut-admin/walnut-admin/commit/81a00fa3c10757bf37b3d569fa7e1eafaed4b5cb) **tooling** 总览按本次新版本反查已消费意图
+
 ## 0.2.5
 
 ### 修复

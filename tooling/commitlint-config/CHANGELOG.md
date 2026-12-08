@@ -1,5 +1,7 @@
 # @walnut/commitlint-config
 
+## 0.2.6
+
 ## 0.2.5
 
 ### 修复

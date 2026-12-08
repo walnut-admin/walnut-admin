@@ -1,5 +1,11 @@
 # @walnut/server
 
+## 0.2.6
+
+### 修复
+
+- [`5cd75f9`](https://github.com/walnut-admin/walnut-admin/commit/5cd75f9e778e01802331c2cb4bef8c742987d493) **server** 生产构建补 apps/cli 迁移入口
+
 ## 0.2.5
 
 ### 修复
