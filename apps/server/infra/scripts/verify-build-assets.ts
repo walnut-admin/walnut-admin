@@ -42,11 +42,17 @@ export const REQUIRED_ASSETS = [
 ] as const
 
 /**
- * 默认构建必须产出的入口文件。cli 不在其中：`pnpm build`（nest build api）用 tsconfig 的
- * exclude 挡掉 `apps/cli/**`（纯工具、不进镜像），cli 只在 `openapi:export` 里单独
- * `nest build cli` 产出 `dist/apps/cli/src/export-openapi.js`。
+ * 默认构建必须产出的入口文件。cli 的 `data-source.cli.js` **必须在镜像里**：
+ * 生产部署的 `migration:run`（.github/workflows/deploy.yml）以它为 `-d` 入口 ——
+ * 早先 `build` 只跑 `nest build api`，而 `apps/api/tsconfig.app.json` 又把
+ * `apps/cli/**` 排除掉，于是镜像里永远没有这个文件，v0.2.2–v0.2.5 的部署全部卡在
+ * 迁移前的守卫上（线上库连表都没有）。现在 `build` 末尾同时 `nest build cli`。
  */
-export const REQUIRED_ENTRIES = ['apps/api/src/main.js', 'apps/worker/src/main.js'] as const
+export const REQUIRED_ENTRIES = [
+  'apps/api/src/main.js',
+  'apps/worker/src/main.js',
+  'apps/cli/src/data-source.cli.js',
+] as const
 
 /**
  * 编译期别名在产物里的残留形态。`from '…'` 在 CJS 产物里通常已经被改写成 require，但

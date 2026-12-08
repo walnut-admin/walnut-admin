@@ -253,8 +253,13 @@ describe('产物级 ESM 门禁（P1 已接线）', () => {
     for (const entry of REQUIRED_ENTRIES) writeDist(entry, 'exports.x = 1\n')
 
     const problems = checkEntryEsmSyntax(root)
-    expect(problems.filter((problem) => problem.includes('残留 CJS 语法'))).toHaveLength(2)
-    expect(problems.filter((problem) => problem.includes('不是 ESM 语法'))).toHaveLength(2)
+    // 数量跟着 REQUIRED_ENTRIES 走（加迁移入口时不该再挂一条只看数字的断言）
+    expect(problems.filter((problem) => problem.includes('残留 CJS 语法'))).toHaveLength(
+      REQUIRED_ENTRIES.length,
+    )
+    expect(problems.filter((problem) => problem.includes('不是 ESM 语法'))).toHaveLength(
+      REQUIRED_ENTRIES.length,
+    )
 
     for (const entry of REQUIRED_ENTRIES)
       writeDist(entry, "import { x } from './dep.js'\nexport const main = x\n")

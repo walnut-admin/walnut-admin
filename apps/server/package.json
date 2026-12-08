@@ -19,7 +19,7 @@
   },
   "type": "module",
   "scripts": {
-    "build": "cross-env NODE_ENV=production nest build api -c infra/nest/prod.json && node infra/scripts/verify-build-assets.ts dist",
+    "build": "cross-env NODE_ENV=production nest build api -c infra/nest/prod.json && cross-env NODE_ENV=production nest build cli -c infra/nest/prod.json && node infra/scripts/verify-build-assets.ts dist",
     "build:stage": "cross-env NODE_ENV=stage nest build api -c infra/nest/stage.json && node infra/scripts/verify-build-assets.ts dist-stage",
     "build:worker": "cross-env NODE_ENV=production nest build worker -c infra/nest/prod.json",
     "build:worker:stage": "cross-env NODE_ENV=stage nest build worker -c infra/nest/stage.json",
