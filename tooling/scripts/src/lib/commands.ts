@@ -772,8 +772,8 @@ export const COMMANDS: readonly Command[] = [
   {
     id: 'security:reconcile',
     group: '依赖',
-    label: 'GitHub Dependabot open alerts 对账（只读三张清单）',
-    why: 'pnpm 的接受清单与 GitHub 告警看板是两本账：不按季度对账，「已接受」会一直开在 207 条的看板上、真欠账被淹没。本命令只读输出可 dismiss / 应关注 / 新增欠账，不执行 dismiss。',
+    label: 'GitHub Dependabot 告警三向对账（open + auto_dismissed，只读四张清单）',
+    why: 'pnpm 的接受清单、GitHub 告警看板与 auto-triage 规则是三本账：不按季度对账，「已接受」会一直开着、真欠账被淹没，规则还可能压着已删除的登记（规则漂移）。本命令只读输出可 dismiss / 应关注 / 新增欠账 / 规则漂移与集合差不变量，不执行 dismiss；`--emit-triage-rule` 另生成可粘贴进 GitHub 网页的规则内容（hbs 等快照内欠账自动排除）。',
     argv: ['exec', 'walnut-security-reconcile'],
     budgetMs: 5 * MINUTE,
   },
