@@ -9,8 +9,8 @@
  *
  * ## 两层互补
  *
- * - `auditConfig.ignoreGhsas`（`pnpm-workspace.yaml`）：把**已判不可达**的条目挡在 audit 输出之外；
- * - 本快照：兜住**真实可达但暂未修**的存量，每条带 reason 指针（指向 auditConfig 条目、残余注释，
+ * - `audit.ignore`（`pnpm-workspace.yaml`；登记簿历史称呼 `auditConfig`）：把**已判不可达**的条目挡在 audit 输出之外；
+ * - 本快照：兜住**真实可达但暂未修**的存量，每条带 reason 指针（指向 `audit.ignore` 条目、残余注释，
  *   或实施批的处置决定）。
  *
  * 快照缺文件时 `audit:check` **不是 crash**，而是明确告诉人「先跑 `pnpm walnut audit:baseline`
@@ -49,7 +49,7 @@ export interface AuditHit {
   paths: string[]
 }
 
-/** 快照条目：reason 必须是指针（auditConfig 条目 / 残余注释 / 处置决定），不是「已接受」三个字 */
+/** 快照条目：reason 必须是指针（audit.ignore 条目 / 残余注释 / 处置决定），不是「已接受」三个字 */
 export interface AuditBaselineEntry {
   ghsa: string
   pkg: string

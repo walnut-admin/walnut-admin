@@ -394,8 +394,9 @@ const config: KnipConfig = {
     '@types/codemirror',
 
     // --- 运行时按名字 require ---
-    // Express 的 app.setViewEngine('hbs') 由 Express 在运行期 require 该包。
-    'hbs',
+    // @nestjs-modules/mailer 的 HandlebarsAdapter 在运行期 require('handlebars')（可选 peer，
+    // 本仓不直接 import；D7 起显式声明以固定邮件渲染面）。
+    'handlebars',
   ],
 }
 

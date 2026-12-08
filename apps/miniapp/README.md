@@ -23,7 +23,7 @@
 
 其他环境：
 
-- Node >= 24.15.0、pnpm >= 12.10.0；仓库根 `pnpm install`。
+- Node >= 24.22.1、pnpm >= 12.10.0；仓库根 `pnpm install`。
 - 开发者工具默认安装路径（automator 会按顺序探测）：
   `C:/Program Files (x86)/Tencent/微信web开发者工具/cli.bat`、
   `C:/Program Files/Tencent/微信web开发者工具/cli.bat`、
@@ -92,7 +92,7 @@ pnpm --filter @walnut/miniapp test:weapp # 编译 + 微信开发者工具 automa
 pnpm --filter @walnut/miniapp test:weapp
 ```
 
-它先 `build:weapp` 出 `dist`，再用 `miniprogram-automator` 启动开发者工具，打开 `dist`，
+它先 `build:weapp` 出 `dist`，再用 `@weapp-vite/miniprogram-automator` 启动开发者工具，打开 `dist`，
 断言首页渲染出共享层的真实值（`Locale.zh_CN`、`/system/locale/message/zh_CN`）。
 前置与降级：
 

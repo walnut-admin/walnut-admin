@@ -53,6 +53,14 @@ apps/server/.data/
 .lefthook/
 .lefthook-local.yml
 
+# 门禁工具的临时产物（对账运行输出、Renovate 探针日志等随跑随生成的本机文件）。
+# 注意 auto-triage 规则内容**不在这里**：它是「登记簿 → GitHub 规则」的唯一复制源，
+# 已移到 `tooling/scripts/src/ci/dependabot-triage-rule.txt` 进仓，由 triage-rule.test.ts 锁步。
+.tmp/
+
+# SBOM 制品（`pnpm sbom` 的 CycloneDX 产物；作为发版资产 / CI artifact 上传，不进仓）
+sbom/
+
 # 发版
 # 意图 `*.md` 是**发版过程的临时产物**：`pnpm change` 生成 → `pnpm version -r` 消费 → 脚本立刻删掉。
 # 所以不进 git（2026-09-30 改的口径；旧注释写着"必须提交"，那会让失败的半程状态被提交进来 ——

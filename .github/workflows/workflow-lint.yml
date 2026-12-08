@@ -38,7 +38,7 @@ jobs:
         run: ./actionlint -color
 
       # setup-node 必须先于 corepack enable：runner 默认 Node 可能低于根 engines 的
-      # >=24.15.0，engineStrict 会直接拒绝 pnpm install（本文件是仓内唯一 setup-node
+      # >=24.22.1，engineStrict 会直接拒绝 pnpm install（本文件是仓内唯一 setup-node
       # 前置 corepack 的写法，与新 workflow 对齐请照 ci.yml 的顺序）。
       - name: Enable corepack
         run: corepack enable

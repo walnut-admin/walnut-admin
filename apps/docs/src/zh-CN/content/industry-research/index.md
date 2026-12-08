@@ -25,6 +25,7 @@
 | [mobile-app / miniapp 跨端选型调研](./mobile-miniapp-selection-research.md) | uni-app x（含 Vapor）与 Capacitor + Taro 双轨对照、端支持矩阵、性能声明与第三方验证缺口、工程化与长期维护判据                          |
 | [i18n 跨端拆包调研](./i18n-cross-end-research.md)                           | 后端驱动语言包链路、vue-i18n 进微信小程序的四个硬性条件、方案 A/B/C 对比与 @walnut/i18n-core 目标架构草案                              |
 | [桌面端壳选型调研](./desktop-shell-research.md)                             | Electron 与 Tauri 对照、AI 桌面客户端案例、套壳形态（远程站点 vs 本地 dist）、签名 / 更新工程门槛与 platform 轴落位                    |
+| [依赖安全治理调研](./dependency-security-governance-research.md)            | Dependabot auto-triage 表达力与坑位、Renovate 大仓实践、patch / dlx / 多锁隔离 / dedupe / OSV / 可达性六类根因杠杆与本仓适用性         |
 
 ## 主要参考来源
 

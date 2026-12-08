@@ -1,0 +1,222 @@
+# osv-scanner 配置（第二审计源的投影，不是真源）
+# 由 `pnpm walnut security:reconcile --emit-osv-config` 机械生成：
+#   - pnpm-workspace.yaml#audit.ignore（41 条接受登记）
+# 合计 41 条 [[IgnoredVulns]]；生成日 2026-12-08，effectiveUntil 2027-03-08（生成日 + 90 天）。
+# 另 1 条 [[PackageOverrides]]：OSV 数据质量例外，不是接受登记，作用域精确到包版本。
+# 到期后扫描复红，触发季度复核；续期须先复核该条仍成立，再重跑生成器。
+# 不要手改本文件：改真源（audit.ignore / 残余注释 / 快照）后重跑生成器。
+#
+# 扫描：osv-scanner scan source -L pnpm-lock.yaml --config osv-scanner.toml
+
+[[IgnoredVulns]]
+id = "GHSA-238p-pmpm-9mq7"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：已闭环（批 2，2026-12-04））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-2m5v-pch6-74hx"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：服务端「装了但不加载」链：@nestjs-modules/mailer 的 mjml 可选 peer（未启用 MJML adapter））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-3g3m-2fjr-6pw4"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：构建 / 不加载残余副本：glob 10.5.0·11.1.0、minimatch 9.0.9·10.2.6（判据②③））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-3wwx-pv8p-q78v"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：服务端「装了但不加载」链：@nestjs-modules/mailer 的 mjml 可选 peer（未启用 MJML adapter））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-4qv8-2p9j-2685"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：服务端「装了但不加载」链：@nestjs-modules/mailer 的 mjml 可选 peer（未启用 MJML adapter））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-4v9v-hfq4-rm2v"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：miniapp Taro dev 工具链：webpack-dev-server 4.15.2 + webpack-dev-middleware 5.3.4（判…）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-4w7w-66w2-5vf9"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：docs 站：vitepress 1.6.4 → vite 5.4.21（1 high + 6 moderate + 1 low，refresh 后））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-587h-7wmj-h5pm"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：docs 站：vitepress 1.6.4 → vite 5.4.21（1 high + 6 moderate + 1 low，refresh 后））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-67mh-4wv8-2f99"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：构建期工具链：esbuild 0.21.5（docs 的 vite 5.4.21 + miniapp 的 @tarojs/helper 4.3.3））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-698v-4r3x-3vcv"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：docs 站：vitepress 1.6.4 → vite 5.4.21（1 high + 6 moderate + 1 low，refresh 后））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-79cf-xcqc-c78w"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：miniapp Taro dev 工具链：webpack-dev-server 4.15.2 + webpack-dev-middleware 5.3.4（判…）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-8jmw-wjr8-2x66"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：miniapp Taro CLI 模板链：git-clone / decompress / got / http-cache-semantics）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-9fm3-97px-rjf6"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：服务端「装了但不加载」链：@nestjs-modules/mailer 的 mjml 可选 peer（未启用 MJML adapter））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-9jgg-88mc-972h"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：miniapp Taro dev 工具链：webpack-dev-server 4.15.2 + webpack-dev-middleware 5.3.4（判…）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-9jrq-w75r-8gcw"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：docs 站：vitepress 1.6.4 → vite 5.4.21（1 high + 6 moderate + 1 low，refresh 后））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：mobile-app 构建期：glob <14.0.6（GHSA-c6wh-w8c3-cv3g，moderate，判据②））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：minimatch 两条（GHSA-g3hv <11.0.1；GHSA-c859 <=11.0.7）同时命中 9.0.9（@electron/universa…）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-f5vj-f2hx-8m93"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：miniapp Taro dev 工具链：webpack-dev-server 4.15.2 + webpack-dev-middleware 5.3.4（判…）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-f88m-g3jw-g9cj"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：构建期工具链：sharp 0.34.5（tooling 的 vite-plugin-image-optimizer 直接依赖））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-fx2h-pf6j-xcff"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：docs 站：vitepress 1.6.4 → vite 5.4.21（1 high + 6 moderate + 1 low，refresh 后））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：minimatch 两条（GHSA-g3hv <11.0.1；GHSA-c859 <=11.0.7）同时命中 9.0.9（@electron/universa…）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-g84c-rxfj-3j2c"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：miniapp Taro dev 工具链：webpack-dev-server 4.15.2 + webpack-dev-middleware 5.3.4（判…）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-h39j-r5qq-r9mm"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：decompress@4.2.1：download-git-repo → download@7 → decompress，上游 2020 年后无发版）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-hrh2-vp3x-79xf"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：decompress@4.2.1：download-git-repo → download@7 → decompress，上游 2020 年后无发版）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-jwp9-9v96-94mx"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：decompress@4.2.1：download-git-repo → download@7 → decompress，上游 2020 年后无发版）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-m28w-2pqf-7qgj"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：miniapp Taro dev 工具链：webpack-dev-server 4.15.2 + webpack-dev-middleware 5.3.4（判…）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-mp2f-45pm-3cg9"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：decompress@4.2.1：download-git-repo → download@7 → decompress，上游 2020 年后无发版）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-mx8g-39q3-5c79"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：miniapp Taro dev 工具链：webpack-dev-server 4.15.2 + webpack-dev-middleware 5.3.4（判…）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-pfrx-2q88-qq97"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：got@8.3.2 / got@9.6.0：download@7 → got@8（模板下载）与 latest-version → package-json →）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-qrxm-fqhp-jwvm"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：服务端「装了但不加载」链：@nestjs-modules/mailer 的 mjml 可选 peer（未启用 MJML adapter））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-r53p-7pc4-xj5r"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：服务端「装了但不加载」链：@nestjs-modules/mailer 的 mjml 可选 peer（未启用 MJML adapter））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-r5fr-rjxr-66jc"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：lodash@4.17.21：miniapp(dev) → @tarojs/plugin-framework-vue3（Taro 构建期）。它与 lodash…）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-r825-w8mm-5pxw"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：docs 站：vitepress 1.6.4 → vite 5.4.21（1 high + 6 moderate + 1 low，refresh 后））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-rc47-6667-2j5j"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：http-cache-semantics 3.8.1：got@8 → cacheable-request@2.1.4（该子链唯一 2.x 副本）带出的）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-rfgv-xxqx-mfg5"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：服务端「装了但不加载」链：@nestjs-modules/mailer 的 mjml 可选 peer（未启用 MJML adapter））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-rgj7-g3m4-5g8c"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：构建期工具链：sharp 0.34.5（tooling 的 vite-plugin-image-optimizer 直接依赖））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-rq7h-c2jc-7f22"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：docs 站：vitepress 1.6.4 → vite 5.4.21（1 high + 6 moderate + 1 low，refresh 后））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-v6wh-96g9-6wx3"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：docs 站：vitepress 1.6.4 → vite 5.4.21（1 high + 6 moderate + 1 low，refresh 后））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-wq5f-xc86-pv6w"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：构建期工具链：sharp 0.34.5（tooling 的 vite-plugin-image-optimizer 直接依赖））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-xjj6-f33q-929c"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：服务端「装了但不加载」链：@nestjs-modules/mailer 的 mjml 可选 peer（未启用 MJML adapter））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[IgnoredVulns]]
+id = "GHSA-xxjr-mmjv-4gpg"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：lodash@4.17.21：miniapp(dev) → @tarojs/plugin-framework-vue3（Taro 构建期）。它与 lodash…）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+effectiveUntil = 2027-03-08
+
+[[PackageOverrides]]
+name = "vue-i18n"
+version = "11.4.24"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2027-03-08
+reason = "OSV 数据建模 artifact（GHSA-mp7h-j8pr-w35w）：<9.0.0 段只有 introduced、没有 fixed，OSV 会把它读成所有 >=7 版本都受影响；GitHub advisory 的 last_known_affected_version_range 是 < 9.0.0，且 9.x 线已在 11.4.14 修复，本仓解析到 11.4.24。作用域限定精确版本，升级或到期后重新评估；上游修正数据后删除。"

@@ -415,6 +415,10 @@ const sidebar: DefaultTheme.Sidebar = {
         },
         { text: '前后端契约收口计划', link: '/content/plans/contract-completion-plan' },
         { text: '依赖安全整改计划', link: '/content/plans/dependency-security-remediation-plan' },
+        {
+          text: '依赖安全长期治理计划',
+          link: '/content/plans/dependency-security-longterm-plan',
+        },
       ],
     },
     {
@@ -465,6 +469,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '桌面端壳选型调研（2026-12）',
           link: '/content/industry-research/desktop-shell-research',
+        },
+        {
+          text: '依赖安全治理调研（2026-12）',
+          link: '/content/industry-research/dependency-security-governance-research',
         },
       ],
     },

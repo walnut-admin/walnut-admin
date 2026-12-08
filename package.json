@@ -25,6 +25,7 @@
     "test": "turbo test",
     "check": "walnut-check",
     "prepush": "walnut-prepush",
+    "sbom": "pnpm sbom --sbom-format cyclonedx --prod --out sbom/sbom.cdx.json",
     "setup-env": "walnut-setup-env decrypt",
     "release": "walnut-release"
   },
@@ -62,7 +63,7 @@
     ]
   },
   "engines": {
-    "node": ">=24.15.0",
+    "node": ">=24.22.1",
     "pnpm": ">=12.10.0"
   },
   "packageManager": "pnpm@12.26.0"

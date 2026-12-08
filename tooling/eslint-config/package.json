@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@antfu/eslint-config": "catalog:",
+    "@unocss/eslint-plugin": "catalog:",
     "eslint-config-prettier": "catalog:",
     "eslint-plugin-oxlint": "catalog:",
     "eslint-plugin-turbo": "catalog:"
@@ -38,7 +39,7 @@
     "eslint": "catalog:"
   },
   "engines": {
-    "node": ">=24.15.0",
+    "node": ">=24.22.1",
     "pnpm": ">=12.10.0"
   },
   "walnut": {

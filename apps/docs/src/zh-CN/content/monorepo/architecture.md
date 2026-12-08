@@ -30,7 +30,7 @@ Walnut Admin 是一个**全栈 TypeScript monorepo**，采用 **Turborepo + pnpm
 | 移动端     | Vue 3 + Vite 8 + Capacitor 9（Android debug APK 先行；iOS 仅 CI 出包）                                                                                                                                                                      |
 | 小程序     | Taro 4.3 + 自带 Webpack5 + Vue 3（微信小程序；`touristappid` 占位、构建产物手动上传微信后台）                                                                                                                                               |
 | 文档引擎   | VitePress 1.6                                                                                                                                                                                                                               |
-| Node 要求  | >= 24.15.0                                                                                                                                                                                                                                  |
+| Node 要求  | >= 24.22.1                                                                                                                                                                                                                                  |
 
 ## 「我要加 X，该放哪」
 

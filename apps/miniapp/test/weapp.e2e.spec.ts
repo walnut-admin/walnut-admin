@@ -1,4 +1,4 @@
-import type { MiniProgram } from 'miniprogram-automator'
+import type { Element, MiniProgram } from '@weapp-vite/miniprogram-automator'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -47,8 +47,8 @@ let miniProgram: MiniProgram | undefined
 
 suite('weapp 冒烟（微信开发者工具 automator）', () => {
   beforeAll(async () => {
-    const { default: automator } = await import('miniprogram-automator')
-    miniProgram = await automator.launch({
+    const { Automator } = await import('@weapp-vite/miniprogram-automator')
+    miniProgram = await new Automator().launch({
       cliPath: cliPath!,
       projectPath: PROJECT_PATH,
       port: Number(process.env.MINIAPP_DEVTOOLS_PORT ?? 9420),
@@ -66,7 +66,8 @@ suite('weapp 冒烟（微信开发者工具 automator）', () => {
     const title = await (await page.$('.title'))?.text()
     expect(title).toBe('Walnut Mini')
 
-    const values = (await page.$$('.value')).map((element) => element.text())
+    // 本包的 `$$` 在 d.ts 里返回 `any`（运行时是 Element[]），显式标注入参类型。
+    const values = (await page.$$('.value')).map((element: Element) => element.text())
     const text = (await Promise.all(values)).join('\n')
     // 这两条是 P0 实验一的运行期证据：共享包代码真的进了小程序包并执行了。
     expect(text).toContain('Locale.zh_CN')

@@ -33,7 +33,7 @@
     "typescript": "catalog:"
   },
   "engines": {
-    "node": ">=24.15.0",
+    "node": ">=24.22.1",
     "pnpm": ">=12.10.0"
   },
   "walnut": {

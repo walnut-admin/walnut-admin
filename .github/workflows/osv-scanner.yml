@@ -1,0 +1,42 @@
+name: OSV Scanner
+
+# D5：osv-scanner 作为 `pnpm audit` 之外的**第二审计源**（Google 开源 CLI，查 OSV.dev
+# 免费公共库）。它补的是 `audit:check` 看不见的一面：OSV 带 CVE / GHSA 别名与跨生态数据，
+# 与 npm registry 的 bulk advisories 是独立数据源。
+#
+# 触发面只保留 weekly（+ 手动）：
+#   · PR 不跑 —— `dependency-review.yml` 已覆盖 PR 增量依赖闸（critical / high 拉新即红），
+#     OSV 的 PR 模式只是「目标分支 vs 特性分支」差集，与 G2 重复且更慢；跨源新增由 weekly 兜住。
+#   · weekly 跑 —— 跨源复核 + 让 `osv-scanner.toml` 的 `effectiveUntil` 到期后复红
+#     （投影由 `pnpm walnut security:reconcile --emit-osv-config` 生成，生成日 + 90 天）。
+#
+# 版本钉法：复用官方 reusable workflow `@v2.7.1`（其内部 scanner action 与 Docker 镜像同样
+# 钉 v2.7.1）。升级时与 `tooling/scripts/src/ci/osv-scan.ts` 的 OSV_SCANNER_VERSION 同改。
+# 配置通过 `--config=osv-scanner.toml` 显式传入（不依赖 osv 的目录发现规则），只扫根锁；
+# D8 拆出 Taro 独立锁根后再把每个锁根接进来（不要用 `-r ./` 递归）。
+#
+# 本文件不需要 secrets。workflow 里禁止把 secrets 上下文写进 step/job 的 if
+# （GitHub 会把整个文件判为 "Invalid workflow file"、启动即失败 0 个 job；教训见 ci.yml 顶部）。
+
+on:
+  schedule:
+    # 周一 05:23 UTC：避开整点高峰，也留出工作日之前的人工处置窗口
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+jobs:
+  scan:
+    name: OSV scan (weekly)
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@v2.7.1
+    with:
+      scan-args: |-
+        --config=osv-scanner.toml
+        -L
+        pnpm-lock.yaml
+      # 未忽略的漏洞必须判红：weekly 的含义是「跨源复核」，不是「只报告」
+      fail-on-vuln: true

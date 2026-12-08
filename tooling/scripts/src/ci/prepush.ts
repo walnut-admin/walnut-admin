@@ -399,6 +399,15 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: '「升级依赖」在本仓 = 改 catalog 一行，而改了声明忘了 `pnpm install` 时**本地必然全绿**（所有门禁都用既有 node_modules）、**CI 必然红**（`--frozen-lockfile`），连打 tag 的发版面一起炸。这是唯一看得见它的地方。',
   },
   {
+    id: 'dedupe',
+    label: '锁文件去重（pnpm dedupe --check + 重复统计）',
+    // `pnpm dedupe --check` 不写锁文件、有可去重项即非零退出；信息性统计由
+    // `walnut-dedupe-check` 在跑 check 之前只读打印（resolved components / duplicated names /
+    // excess instances / multi-major names）。严格预算阈值待基线稳定后另开（见该模块 TODO）。
+    argv: ['dedupe:check'],
+    why: 'pnpm 12 的 `autoDedupe` 只在**非 frozen** 安装时合并兼容版本；CI 的 `--frozen-lockfile` 不会主动 dedupe。一次手工 install / 升级就可能把重复副本悄悄带回来，而重复副本里可能带着已修的旧版本 —— 这是唯一在推送前看见「锁文件又长出可去重项」的地方。它是卫生门禁，不是安全门禁：不能替代升级 / 替换 / 补丁。',
+  },
+  {
     id: 'audit',
     label: '依赖审计快照（新增 (GHSA, pkg) 即红）',
     // 快照文件与初值由批 7 登记完成后生成（`pnpm walnut audit:baseline`）；在它生成之前

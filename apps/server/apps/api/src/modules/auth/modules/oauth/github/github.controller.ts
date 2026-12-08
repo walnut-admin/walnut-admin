@@ -1,16 +1,5 @@
 import type { IWalnutAdminSseClientData, IWalnutAdminSseOAuthPayload } from '@walnut/contract/sse'
-import {
-  Controller,
-  Get,
-  Logger,
-  Param,
-  Render,
-  Req,
-  Request,
-  Res,
-  Sse,
-  UseGuards,
-} from '@nestjs/common'
+import { Controller, Get, Logger, Param, Req, Request, Res, Sse, UseGuards } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 
 import { ApiOkResponse, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger'
@@ -33,6 +22,7 @@ import {
   WalnutAdminDecoratorAuthLog,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
+  WalnutAdminDecoratorFreeResponse,
   WalnutAdminDecoratorFunctionalGuard,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardSignFree,
@@ -46,6 +36,7 @@ import { AppTechSseService } from '@walnut-server/sse'
 import { AuthRoutes, LocaleType } from '@walnut/contract'
 import { WalnutAdminSseEvents } from '@walnut/contract/sse'
 import { I18n, I18nContext } from 'nestjs-i18n'
+import { OAUTH_DONE_HTML } from '../oauth-done.page'
 import { OAuthGitHubGuard } from './github.guard'
 
 @Controller(AuthRoutes.OAUTH_GITHUB)
@@ -131,11 +122,11 @@ export class OAuthGithubController {
   @Get('callback')
   @WalnutAdminGuardSignFree()
   @WalnutTx()
-  // F-18（DOC-07）+ DOC-15：callback 是浏览器跳转目标，响应是 @Render 出的 HTML 页而不是
+  // F-18（DOC-07）+ DOC-15：callback 是浏览器跳转目标，响应是静态 HTML 结果页而不是
   // JSON 业务壳（登录结果走同 controller 的 SSE 通道投递），文档按 text/html 声明。
   @ApiOkResponse({
     description:
-      'Browser redirect target of the OAuth provider. Renders an HTML result page (view: template/oauth/done) instead of the JSON business shell -- the login result (access token + session key, or a translated error message) is delivered out-of-band on the per-device SSE channel GET /auth/oauth/github/sse/{fp}.',
+      'Browser redirect target of the OAuth provider. Returns a static HTML result page instead of the JSON business shell -- the login result (access token + session key, or a translated error message) is delivered out-of-band on the per-device SSE channel GET /auth/oauth/github/sse/{fp}.',
     content: {
       'text/html': {
         schema: { type: 'string', description: 'rendered HTML result page' },
@@ -146,11 +137,11 @@ export class OAuthGithubController {
   @ApiOperation({
     summary: 'OAuth (GitHub) callback result page',
   })
+  @WalnutAdminDecoratorFreeResponse()
   @WalnutAdminDecoratorAuthLog(WalnutAdminConstDecoratorLogAuthType.OAUTH_GITHUB)
-  @Render('template/oauth/done')
   @UseGuards(OAuthGitHubGuard)
-  // in order to make @Render work, we need to try/catch below
-  // and do not use @UseFilters(OAuthExceptionFilter) like this
+  // try/catch 在 handler 内部完成（业务失败也要返回同一个结果页，由 SSE 投递真实结果），
+  // 不要改成 @UseFilters(OAuthExceptionFilter) —— 那会让浏览器拿到 JSON 错误页。
   async callback(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -233,6 +224,9 @@ export class OAuthGithubController {
       const delivered = this.sseService.sendToClient(sseClientId, errorPayload)
       this.logger.warn(`oauth github callback failed: sse delivered=${delivered}`)
     }
+
+    // 成功 / 失败都返回同一个静态页（真实结果已走 SSE；页面只负责关闭弹窗）
+    return OAUTH_DONE_HTML
   }
 
   /**

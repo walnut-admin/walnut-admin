@@ -95,6 +95,9 @@ const RELEASE_BATTERY: BatteryStep[] = [
   },
   { id: 'test', label: '测试（不排任何包）', argv: ['exec', 'turbo', 'run', 'test'] },
   { id: 'syncpack', label: '依赖一致性（syncpack）', argv: ['syncpack:lint'] },
+  // 锁文件去重卫生（与 prepush / CI 同一条命令）：发版面也必须在打 tag 前看见「锁文件又长出
+  // 可去重项」。`pnpm dedupe --check` 只读、不写锁文件；输出附信息性重复统计（不是预算阈值）。
+  { id: 'dedupe', label: '锁文件去重卫生（pnpm dedupe --check）', argv: ['dedupe:check'] },
   // G1 快照闸（与 prepush / CI 同一条命令）：发版面也必须在打 tag 前看见「新增带洞依赖」。
   // 快照初值由批 7 登记完成后生成；缺失时它是「前置条件未满足」退出 2，不是静默通过。
   { id: 'audit', label: '依赖审计快照（新增 (GHSA, pkg) 即红）', argv: ['audit:check'] },
