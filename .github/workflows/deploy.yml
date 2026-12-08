@@ -400,15 +400,24 @@ jobs:
             #      （DataSource.runMigrations），不再因为一个 CLI 文件缺席把整次发版拦死；
             #   3) 两者都不在才判镜像构建链有问题并中止。
             echo "--- phase: 数据库结构迁移（migration:run）"
-            cli_state="缺失"
+            # typeorm 两个世代的 CLI 入口不同：1.x 是 `cli.js`，0.x 是 `typeorm.js`。
+            # 只探 typeorm.js 会把 typeorm 1.1.2 的镜像误判成「缺 typeorm」而中止部署
+            # （v0.2.2–v0.2.5 全部卡在这里，线上库因此一直没有表、worker 因 relation
+            # "app_setting" does not exist 持续重启）。
+            cli_path=""
+            docker compose exec -T backend test -f node_modules/typeorm/cli.js \
+              && cli_path="node_modules/typeorm/cli.js" || true
+            if [ -z "$cli_path" ]; then
+              docker compose exec -T backend test -f node_modules/typeorm/typeorm.js \
+                && cli_path="node_modules/typeorm/typeorm.js" || true
+            fi
             ds_state="缺失"
-            docker compose exec -T backend test -f node_modules/typeorm/typeorm.js && cli_state="存在" || true
             docker compose exec -T backend test -f dist/apps/cli/src/data-source.cli.js && ds_state="存在" || true
-            echo "  typeorm.js: $cli_state"
+            echo "  typeorm CLI: ${cli_path:-缺失}"
             echo "  data-source.cli.js: $ds_state"
-            if [ "$cli_state" = "存在" ] && [ "$ds_state" = "存在" ]; then
+            if [ -n "$cli_path" ] && [ "$ds_state" = "存在" ]; then
               docker compose run --rm -T backend \
-                node node_modules/typeorm/typeorm.js migration:run -d dist/apps/cli/src/data-source.cli.js
+                node "$cli_path" migration:run -d dist/apps/cli/src/data-source.cli.js
             elif [ "$ds_state" = "存在" ]; then
               echo "  typeorm CLI 缺失，走编程式迁移（DataSource.runMigrations）"
               # data-source.cli.js 自己从挂载的 /app/env-local/.env.production 读 DATABASE_PG_*；
@@ -423,11 +432,7 @@ jobs:
                 }).catch((e) => { console.error('迁移失败:', e.message || e); process.exit(1); });
               "
             else
-              if [ "$cli_state" = "缺失" ]; then
-                echo "ERROR: backend 镜像构建未包含 apps/cli 编译产物与 typeorm，需修 images 构建链"
-              else
-                echo "ERROR: backend 镜像构建未包含 apps/cli 编译产物（typeorm CLI 存在），需修 images 构建链"
-              fi
+              echo "ERROR: backend 镜像缺 dist/apps/cli/src/data-source.cli.js（apps/cli 编译产物）—— images 构建链没跑 build:cli"
               exit 1
             fi
 
