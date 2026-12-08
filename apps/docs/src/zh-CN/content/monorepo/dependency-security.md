@@ -10,11 +10,16 @@
 
 | 账本        | 位置                                                                                                                           | 记什么                                           | 谁在看                                              |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | --------------------------------------------------- |
-| 接受登记    | `pnpm-workspace.yaml` 的 `auditConfig.ignoreGhsas`                                                                             | 已判**不可达**的 (GHSA, 包) 及判据               | `pnpm audit` 直接过滤，不进输出                     |
+| 接受登记    | `pnpm-workspace.yaml` 的 `audit.ignore`（登记簿历史称呼 `auditConfig`）                                                        | 已判**不可达**的 (GHSA, 包) 及判据               | `pnpm audit` 直接过滤，不进输出                     |
 | audit 快照  | `audit-baseline.json`（已生成，内容随清账进度维护，由 `pnpm walnut audit:baseline` 更新，与 `tooling/scripts/src/ci/` 同目录） | **真实可达但暂未修**的存量，每条带 reason 指针   | `pnpm walnut audit:check` 只允许「当前命中 ⊆ 快照」 |
 | GitHub 看板 | Dependabot alerts                                                                                                              | 上游 advisory 的全部 open 告警，不认 pnpm 的登记 | 人 + `pnpm walnut security:reconcile` 对账          |
 
-三层**互补、不互相替代**：`ignoreGhsas` 让不可达项不进 audit；快照兜住真实可达的存量；
+YAML 键映射：接受登记的现键是 pnpm 12 的 `audit.ignore`；`auditConfig` 保留为这本登记簿的
+**历史称呼**（旧键 `auditConfig.ignoreGhsas` 是 pnpm 仍读取的弃用别名，本仓已迁移，工具只认
+`audit.ignore`）。`audit.ignorePrune: true` 只影响 `pnpm audit --fix` 的僵尸条目清理，不替代
+季度人工复核。
+
+三层**互补、不互相替代**：`audit.ignore` 让不可达项不进 audit；快照兜住真实可达的存量；
 Dependabot 看板是上游视角的全集。只改其中一层，另两层就会漂。
 
 ## 1. 三档处置判据
@@ -50,7 +55,8 @@ overrides:
 
 ### 档三 · 接受登记
 
-只有满足下列判据之一才允许进 `auditConfig.ignoreGhsas`，**每条都要带注释说明是哪一档**：
+只有满足下列判据之一才允许进 `audit.ignore` 的接受登记（登记簿历史称呼 `auditConfig`），
+**每条都要带注释说明是哪一档**：
 
 1. ① **仅 docs 站**：只在文档站构建 / 预览时可达，不随 admin / server 产物出包；
 2. ② **仅构建期工具链**：只在构建期执行，不进 dist、不进运行时；
@@ -100,7 +106,7 @@ overrides:
 
 ### 4.2 三张清单怎么用
 
-- **可 dismiss**：GHSA 命中 `auditConfig.ignoreGhsas` —— 已按判据 ①②③ 接受，GitHub 侧可以关；
+- **可 dismiss**：GHSA 命中 `audit.ignore` —— 已按判据 ①②③ 接受，GitHub 侧可以关；
 - **应关注**：命中 audit 快照 —— 真实可达但暂未修，保持 open，按快照里的 reason 推进；
 - **新增欠账**：两边都不在 —— 回到决策树，处置完再更新登记或快照。
 
@@ -113,8 +119,8 @@ overrides:
 - 理由映射：
   - 判据 ③（装了不加载）→ `not_used`；
   - 判据 ①②（仅 docs 站 / 仅构建期）→ `tolerable_risk`；
-- `dismissed_comment` **必须写指针**：指向 `auditConfig` 条目、残余注释或处置记录，
-  不许只写「accepted」/「已接受」。
+- `dismissed_comment` **必须写指针**：指向 `audit.ignore` 条目（登记簿历史称呼 `auditConfig`）、
+  残余注释或处置记录，不许只写「accepted」/「已接受」。
 - 权限：dismiss 需要 `security_events` 级权限。本地 PAT 的 GET 已验证可用；**批量 dismiss 前
   先用一条验证 PATCH 权限**，不行就换 `gh auth login` 后用 `gh api`。
 - dismiss 不等于修复：告警随时可 reopen，理由留痕在告警上；季度对账保证不漂移。
@@ -163,12 +169,13 @@ overrides:
 - `minimumReleaseAge`（24h 冷却）的 `minimumReleaseAgeExclude` **加条目必须带理由**；
   现有 Babel 批次条目是范式，补丁自然成熟后整段删除。
 - `allowBuilds` 默认拒绝，白名单每条带理由；不要为了装某个包放开全局构建脚本。
-- `auditConfig.ignoreGhsas` 的复核：**先删已无命中的条目，再重跑 `pnpm audit`**；
-  新增登记必须落在判据 ①②③ 内，真实可达走残余注释。
-- audit 快照的复核：与 `auditConfig` 同期做；`audit:check` 提示「快照里已无命中」时，
+- `audit.ignore` 的复核：**先删已无命中的条目，再重跑 `pnpm audit`**；
+  新增登记必须落在判据 ①②③ 内，真实可达走残余注释。`audit.ignorePrune: true` 只让
+  `pnpm audit --fix` 顺带清僵尸条目，不替代这一次人工复核。
+- audit 快照的复核：与 `audit.ignore` 同期做；`audit:check` 提示「快照里已无命中」时，
   删除对应条目并提交（那就是清账动作）。
 - 新告警的入口：第 2 节决策树 → 第 3 节门禁 → 第 4 节 GitHub 对账。
 
-相关：`pnpm-workspace.yaml` 的 overrides / auditConfig 注释是判据的原始出处；
+相关：`pnpm-workspace.yaml` 的 overrides / audit 段注释是判据的原始出处；
 pnpm 的 catalog 与供应链防护见 [pnpm Catalog](./pnpm-catalog.md) 与
 [pnpm-workspace.yaml 详解](./pnpm-workspace-config.md)。

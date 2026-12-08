@@ -619,7 +619,7 @@ export const COMMANDS: readonly Command[] = [
     id: 'audit:check',
     group: '门禁',
     label: '依赖审计快照比较（当前 pnpm audit 命中 ⊆ 快照）',
-    why: '存量漏洞不阻塞推送，但新增 (GHSA, pkg) 必须当场红；快照只减不增，清一条删一条。与 auditConfig.ignoreGhsas 互补：那层挡已判不可达的条目，这层兜真实可达但暂未修的存量。',
+    why: '存量漏洞不阻塞推送，但新增 (GHSA, pkg) 必须当场红；快照只减不增，清一条删一条。与 audit.ignore（登记簿历史称呼 auditConfig）互补：那层挡已判不可达的条目，这层兜真实可达但暂未修的存量。',
     argv: ['exec', 'walnut-audit-check'],
     budgetMs: 5 * MINUTE,
   },

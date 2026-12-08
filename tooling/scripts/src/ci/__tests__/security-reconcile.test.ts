@@ -3,8 +3,8 @@
  *
  * 判据：① Link 头游标（该端点不支持 page 参数，翻页错 = 只看到第一页却当成全量）；
  * ② 四桶划分（open 侧 ignore 优先于快照、两边都不在才是新增欠账；auto_dismissed 侧按登记簿
- * 在不在分「正确压住 / 规则漂移」）；③ 登记簿提取同时认 `audit.ignore` 与
- * `auditConfig.ignoreGhsas` 两个键名（pnpm 12 的弃用别名）；④ 集合差不变量（看板 ⊆ 账面）；
+ * 在不在分「正确压住 / 规则漂移」）；③ 登记簿提取只认 pnpm 12 现行键 `audit.ignore`
+ * （D3 迁移后旧键 `auditConfig.ignoreGhsas` 不再被工具读取）；④ 集合差不变量（看板 ⊆ 账面）；
  * ⑤ auto-triage 规则文本（每个登记 GHSA 一行 `ghsa_id:`，快照内真实欠账绝不进清单）。
  */
 
@@ -96,11 +96,11 @@ describe('parseDependabotAlerts —— 只读判定字段', () => {
   })
 })
 
-describe('extractIgnoreGhsas —— 两个键名都认', () => {
-  it('读 auditConfig.ignoreGhsas 并去重', () => {
+describe('extractIgnoreGhsas —— 只认现行键 audit.ignore', () => {
+  it('读 audit.ignore 并去重', () => {
     const yaml = [
-      'auditConfig:',
-      '  ignoreGhsas:',
+      'audit:',
+      '  ignore:',
       '    - GHSA-aaaa-bbbb-cccc',
       '    - GHSA-aaaa-bbbb-cccc',
       '    - GHSA-dddd-eeee-ffff',
@@ -108,13 +108,26 @@ describe('extractIgnoreGhsas —— 两个键名都认', () => {
     expect(extractIgnoreGhsas(yaml)).toEqual(['GHSA-aaaa-bbbb-cccc', 'GHSA-dddd-eeee-ffff'])
   })
 
-  it('同时读 pnpm 12 的 audit.ignore（弃用别名同义）', () => {
-    const yaml = ['audit:', '  ignore:', '    - GHSA-1111-2222-3333'].join('\n')
+  it('旧键 auditConfig.ignoreGhsas 不再被读取（D3 已迁移，避免两本账并存）', () => {
+    const yaml = ['auditConfig:', '  ignoreGhsas:', '    - GHSA-1111-2222-3333'].join('\n')
+    expect(extractIgnoreGhsas(yaml)).toEqual([])
+  })
+
+  it('新旧键同时出现时只取 audit.ignore', () => {
+    const yaml = [
+      'audit:',
+      '  ignore:',
+      '    - GHSA-1111-2222-3333',
+      'auditConfig:',
+      '  ignoreGhsas:',
+      '    - GHSA-9999-8888-7777',
+    ].join('\n')
     expect(extractIgnoreGhsas(yaml)).toEqual(['GHSA-1111-2222-3333'])
   })
 
   it('键不存在 / 值不是数组时返回空集，不误报', () => {
-    expect(extractIgnoreGhsas('auditConfig: {}')).toEqual([])
+    expect(extractIgnoreGhsas('audit: {}')).toEqual([])
+    expect(extractIgnoreGhsas('audit:\n  ignore: nope')).toEqual([])
     expect(extractIgnoreGhsas('auditConfig:\n  ignoreGhsas: nope')).toEqual([])
   })
 })
@@ -163,7 +176,7 @@ describe('reconcileBuckets —— 三桶划分', () => {
 describe('reconcileBuckets —— auto_dismissed 与规则漂移', () => {
   const baseline = [entry('GHSA-7f5c-rpf4-86p8', 'hbs')]
 
-  it('auto_dismissed 中已从 auditConfig 删除的 GHSA 进漂移桶（reopen 建议）', () => {
+  it('auto_dismissed 中已从 audit.ignore 删除的 GHSA 进漂移桶（reopen 建议）', () => {
     const buckets = reconcileBuckets([], ['GHSA-aaaa-bbbb-cccc'], baseline, [
       alert(9, 'old-pkg', 'GHSA-dddd-eeee-ffff'),
     ])
@@ -171,7 +184,7 @@ describe('reconcileBuckets —— auto_dismissed 与规则漂移', () => {
     expect(buckets.suppressed).toEqual([])
   })
 
-  it('auto_dismissed 仍命中 auditConfig 时进 suppressed，不进漂移桶', () => {
+  it('auto_dismissed 仍命中 audit.ignore 时进 suppressed，不进漂移桶', () => {
     const buckets = reconcileBuckets([], ['GHSA-aaaa-bbbb-cccc'], baseline, [
       alert(8, 'accepted', 'GHSA-aaaa-bbbb-cccc'),
     ])
@@ -184,7 +197,7 @@ describe('reconcileBuckets —— auto_dismissed 与规则漂移', () => {
     expect(buckets.drift).toEqual([alert(7, 'hbs', 'GHSA-7f5c-rpf4-86p8')])
   })
 
-  it('auditConfig 新增条目但 GitHub 仍 open → 可 dismiss 桶（不是新增欠账）', () => {
+  it('audit.ignore 新增条目但 GitHub 仍 open → 可 dismiss 桶（不是新增欠账）', () => {
     const buckets = reconcileBuckets(
       [alert(1, 'newly-registered', 'GHSA-aaaa-bbbb-cccc')],
       ['GHSA-aaaa-bbbb-cccc'],
