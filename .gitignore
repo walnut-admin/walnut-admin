@@ -53,8 +53,9 @@ apps/server/.data/
 .lefthook/
 .lefthook-local.yml
 
-# 门禁工具的临时产物（`pnpm walnut security:reconcile --emit-triage-rule` 生成的规则内容
-# `.tmp/dependabot-triage-rule.txt`：auto-triage 规则只能网页建，文件只是复制源，不是真源）
+# 门禁工具的临时产物（对账运行输出、Renovate 探针日志等随跑随生成的本机文件）。
+# 注意 auto-triage 规则内容**不在这里**：它是「登记簿 → GitHub 规则」的唯一复制源，
+# 已移到 `tooling/scripts/src/ci/dependabot-triage-rule.txt` 进仓，由 triage-rule.test.ts 锁步。
 .tmp/
 
 # SBOM 制品（`pnpm sbom` 的 CycloneDX 产物；作为发版资产 / CI artifact 上传，不进仓）

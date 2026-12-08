@@ -20,7 +20,8 @@
  * ## auto-triage 规则内容
  *
  * `--emit-triage-rule` 从 `audit.ignore` 生成可粘贴进 GitHub 网页的规则内容
- * （重复的 `ghsa_id:` 键 = OR 语义），写到 gitignored 的 `.tmp/dependabot-triage-rule.txt`。
+ * （重复的 `ghsa_id:` 键 = OR 语义），写到生成器旁的 tracked 文件
+ * `tooling/scripts/src/ci/dependabot-triage-rule.txt`（与 `audit-baseline.json` 同目录）。
  * 规则**没有 API / IaC**，只能在 repo Settings → Code security → Dependabot alert rules 网页创建；
  * 本工具只负责生成与漂移检测（漂移桶就是信号）。**快照里的真实欠账绝不进规则清单** ——
  * 它们必须保持 `open`（历史案例：hbs / GHSA-7f5c，D7 已代码级清零）。
@@ -64,8 +65,16 @@ import { err, line, lineErr, out } from '../lib/log.ts'
 import { REPO_ROOT } from '../lib/repo-root.ts'
 import { AUDIT_BASELINE_FILE, parseBaseline } from './audit-gate.ts'
 
-/** 规则内容的落盘位置（仓库根相对；`.tmp/` 已 gitignore，只作复制源，不是真源） */
-export const TRIAGE_RULE_FILE = '.tmp/dependabot-triage-rule.txt'
+/**
+ * 规则内容的落盘位置（仓库根相对）。
+ *
+ * 放生成器旁边（与 `audit-baseline.json` 同目录）而不是 gitignored 的 `.tmp/`：规则虽然只能在
+ * GitHub 网页创建、没有 API / IaC，但这份内容是全仓唯一的复制源，而且
+ * `__tests__/triage-rule.test.ts` 会拿它和真源（`audit.ignore` + audit 快照）锁步 ——
+ * 丢了它，漂移就只能等季度对账时人肉发现。它是**机器投影**、不是文档，所以不进 `apps/docs/`；
+ * 真源仍是 `pnpm-workspace.yaml#audit.ignore`，改真源后必须重跑本命令。
+ */
+export const TRIAGE_RULE_FILE = 'tooling/scripts/src/ci/dependabot-triage-rule.txt'
 
 /** osv-scanner 配置文件名（仓库根；扫描时用 `--config` 显式指向，不依赖目录发现） */
 export const OSV_CONFIG_FILE = 'osv-scanner.toml'
@@ -702,7 +711,7 @@ function readRegistries(): {
   }
 }
 
-/** 生成并写入规则内容；路径打印出来供复制（`.tmp/` 是 gitignored 的临时产物） */
+/** 生成并写入规则内容；路径打印出来供复制（tracked 文件，漂移由 triage-rule.test.ts 拦） */
 function emitTriageRuleText(
   ignoreGhsas: readonly string[],
   baseline: readonly AuditBaselineEntry[],

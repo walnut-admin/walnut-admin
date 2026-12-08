@@ -1,0 +1,54 @@
+# GitHub Dependabot auto-triage 规则内容（计划 D2）
+# 由 `pnpm walnut security:reconcile --emit-triage-rule` 从 pnpm-workspace.yaml 的
+# `audit.ignore` 生成（`auditConfig` 是这本接受登记簿的历史称呼）。
+# 规则**没有 API / IaC**，只能在网页创建：
+# repo Settings → Code security → Dependabot alert rules → New rule。
+#
+# 规则名：auditConfig accepted (see pnpm-workspace.yaml#audit.ignore)
+# 动作：Dismiss alerts → indefinitely
+# 理由：auditConfig accepted（判据①②③，口径见文档站 dependency-security 页）
+# 粘贴：下面每行一个 `ghsa_id:`，重复键 = OR 语义；整段填进规则的 GHSA ID 清单。
+# 维护：编辑规则不重评 —— 登记簿增减后要删掉重建，再跑 security:reconcile 核对漂移桶。
+#
+# 清单（41 条，来源 pnpm-workspace.yaml#audit.ignore）：
+ghsa_id: GHSA-238p-pmpm-9mq7
+ghsa_id: GHSA-2m5v-pch6-74hx
+ghsa_id: GHSA-3g3m-2fjr-6pw4
+ghsa_id: GHSA-3wwx-pv8p-q78v
+ghsa_id: GHSA-4qv8-2p9j-2685
+ghsa_id: GHSA-4v9v-hfq4-rm2v
+ghsa_id: GHSA-4w7w-66w2-5vf9
+ghsa_id: GHSA-587h-7wmj-h5pm
+ghsa_id: GHSA-67mh-4wv8-2f99
+ghsa_id: GHSA-698v-4r3x-3vcv
+ghsa_id: GHSA-79cf-xcqc-c78w
+ghsa_id: GHSA-8jmw-wjr8-2x66
+ghsa_id: GHSA-9fm3-97px-rjf6
+ghsa_id: GHSA-9jgg-88mc-972h
+ghsa_id: GHSA-9jrq-w75r-8gcw
+ghsa_id: GHSA-c6wh-w8c3-cv3g
+ghsa_id: GHSA-c859-jr93-m5j4
+ghsa_id: GHSA-f5vj-f2hx-8m93
+ghsa_id: GHSA-f88m-g3jw-g9cj
+ghsa_id: GHSA-fx2h-pf6j-xcff
+ghsa_id: GHSA-g3hv-75wg-m249
+ghsa_id: GHSA-g84c-rxfj-3j2c
+ghsa_id: GHSA-h39j-r5qq-r9mm
+ghsa_id: GHSA-hrh2-vp3x-79xf
+ghsa_id: GHSA-jwp9-9v96-94mx
+ghsa_id: GHSA-m28w-2pqf-7qgj
+ghsa_id: GHSA-mp2f-45pm-3cg9
+ghsa_id: GHSA-mx8g-39q3-5c79
+ghsa_id: GHSA-pfrx-2q88-qq97
+ghsa_id: GHSA-qrxm-fqhp-jwvm
+ghsa_id: GHSA-r53p-7pc4-xj5r
+ghsa_id: GHSA-r5fr-rjxr-66jc
+ghsa_id: GHSA-r825-w8mm-5pxw
+ghsa_id: GHSA-rc47-6667-2j5j
+ghsa_id: GHSA-rfgv-xxqx-mfg5
+ghsa_id: GHSA-rgj7-g3m4-5g8c
+ghsa_id: GHSA-rq7h-c2jc-7f22
+ghsa_id: GHSA-v6wh-96g9-6wx3
+ghsa_id: GHSA-wq5f-xc86-pv6w
+ghsa_id: GHSA-xjj6-f33q-929c
+ghsa_id: GHSA-xxjr-mmjv-4gpg
