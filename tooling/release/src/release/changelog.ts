@@ -4,8 +4,10 @@
  * 两条硬规则（都有真实回退案例背书，改这里之前先读）：
  * ① 段落标题**永远带版本**：`--unreleased --tag vX.Y.Z` ⇒ `## X.Y.Z`，不产生 `## [Unreleased]`
  *    那种可以被叠加的段；
- * ② 写入**幂等**：目标文件里已有该版本段就跳过 —— 断点续跑（中断在「版本已 bump、还没提交」
- *    那一档）会重跑本步骤，不幂等就会写第二段。
+ * ② 写入**幂等**：目标文件里已有**我们写的**该版本段就跳过 —— 断点续跑（中断在「版本已 bump、
+ *    还没提交」那一档）会重跑本步骤，不幂等就会写第二段。
+ *    例外是 pnpm 直写的段（changesets 英文小标题）：那是残渣，必须**替换**而不是跳过，
+ *    判据见 `isPnpmWrittenSection()`。
  *
  * 渲染与落盘的分工：git-cliff 只渲到 stdout（`--config cliff.toml`），**落盘由本模块做**
  * （拼一级标题 + 前缀新段）。这样每包不同的一级标题（`# @walnut/<包名>`）不需要逐包覆盖
@@ -169,6 +171,36 @@ export function hasVersionSection(markdown: string, version: string): boolean {
   return extractChangelogSection(markdown, version) !== null
 }
 
+/**
+ * 这个段是不是 **pnpm（changesets 格式）自己写的**。
+ *
+ * 判据：changesets 的小标题是固定英文 `### Patch Changes` / `### Minor Changes` /
+ * `### Major Changes`；本仓 git-cliff 的分类标题是中文（`### 修复` 等），两者不会撞。
+ *
+ * 为什么需要它：`versioning.changelog.storage: registry` 的契约是「pnpm 不往仓库落 changelog」，
+ * 但 **pnpm 12.26.0 起会直接写各包 `CHANGELOG.md`**（实测：一次 `version -r` 写满 25 份，
+ * 不再落到 `.changeset/changelogs/` 寄存区）。若不识别，本模块的幂等判据会把 pnpm 的段当成
+ * 「我们自己写过了」而全部跳过 ⇒ release commit 里留下 pnpm 的英文裸段，git-cliff 的产物永远写不进去。
+ */
+export function isPnpmWrittenSection(section: string): boolean {
+  return /^### (Patch|Minor|Major) Changes\s*$/m.test(section)
+}
+
+/** 从 markdown 里删掉 `## <version>` 整段（到下一个 `## ` 或文件末尾），用于替换 pnpm 直写的段 */
+export function stripVersionSection(markdown: string, version: string): string {
+  const lines = markdown.split('\n')
+  const start = lines.findIndex((line) => line.trim() === `## ${version}`)
+  if (start < 0) return markdown
+  let end = lines.length
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (/^##\s/.test(lines[i] ?? '')) {
+      end = i
+      break
+    }
+  }
+  return [...lines.slice(0, start), ...lines.slice(end)].join('\n')
+}
+
 /** 一段渲染结果里有没有条目（只有标题 / 空段 ⇒ 这次该包没有内容） */
 export function hasEntries(section: string): boolean {
   return /^- /m.test(section)
@@ -265,8 +297,11 @@ export async function ensureChangelogs(
   for (const pkg of packages) {
     const absolute = path.join(REPO_ROOT, pkg.file)
     const existing = fs.existsSync(absolute) ? fs.readFileSync(absolute, 'utf8') : ''
-    // 幂等判据在演练里同样生效：否则演练报的「将写入 N 份」与真跑不一致
-    if (hasVersionSection(existing, version)) {
+    const versionSection = extractChangelogSection(existing, version)
+    const pnpmWritten = versionSection !== null && isPnpmWrittenSection(versionSection)
+    // 幂等判据在演练里同样生效：否则演练报的「将写入 N 份」与真跑不一致。
+    // 但 pnpm 直写的段**不算**「已有该版本段」—— 那是要被替换掉的残渣，不是我们的产物。
+    if (versionSection !== null && !pnpmWritten) {
       outcomes.push({
         dir: pkg.dir,
         file: pkg.file,
@@ -275,6 +310,8 @@ export async function ensureChangelogs(
       })
       continue
     }
+    // pnpm 直写时先把它那一段剥掉，再由 git-cliff 渲染 + 本模块拼装（保证只有一个 `## X.Y.Z`）
+    const base = pnpmWritten ? stripVersionSection(existing, version) : existing
 
     let section: string
     try {
@@ -296,11 +333,14 @@ export async function ensureChangelogs(
     }
 
     if (!hasEntries(section)) {
+      // 本包这次没有 git-cliff 条目，但 pnpm 已经写了一段 —— 必须清掉：
+      // 否则它随 release commit 进仓库，而下一版 git-cliff 也不会再管它（版本段已存在）。
+      if (pnpmWritten) fs.writeFileSync(absolute, base.endsWith('\n') ? base : `${base}\n`)
       outcomes.push({
         dir: pkg.dir,
         file: pkg.file,
         action: 'skipped',
-        detail: '本次没有该包的条目',
+        detail: pnpmWritten ? '本次没有该包的条目（已清掉 pnpm 直写的段）' : '本次没有该包的条目',
       })
       continue
     }
@@ -312,12 +352,20 @@ export async function ensureChangelogs(
         dir: pkg.dir,
         file: pkg.file,
         action: 'written',
-        detail: `将写入（${count} 条）`,
+        detail: `将写入（${count} 条${pnpmWritten ? '，替换 pnpm 直写的段' : ''}）`,
       })
       continue
     }
-    fs.writeFileSync(absolute, composeChangelog({ existing, header: `# ${pkg.name}`, section }))
-    outcomes.push({ dir: pkg.dir, file: pkg.file, action: 'written', detail: `${count} 条` })
+    fs.writeFileSync(
+      absolute,
+      composeChangelog({ existing: base, header: `# ${pkg.name}`, section }),
+    )
+    outcomes.push({
+      dir: pkg.dir,
+      file: pkg.file,
+      action: 'written',
+      detail: `${count} 条${pnpmWritten ? '（已替换 pnpm 直写的段）' : ''}`,
+    })
   }
 
   const written = outcomes.filter((item) => item.action === 'written')

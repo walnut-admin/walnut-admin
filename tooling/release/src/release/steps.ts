@@ -11,6 +11,8 @@
 import type { ReleaseArgs, SkipGates } from './args.ts'
 import type { Intent } from './intents.ts'
 import type { ReleaseUi } from './ui.ts'
+import fs from 'node:fs'
+import path from 'node:path'
 import { runArgs } from '@walnut/scripts/lib/child-run'
 import { SKIPPED_EXIT_CODE } from '@walnut/scripts/lib/errors'
 import {
@@ -459,6 +461,66 @@ export interface CommitTagPushOptions {
   skipGates: SkipGates
 }
 
+/** `openapi.json` 里 `info.version` 的纯解析（文件缺失 / 坏 JSON 返回 null） */
+export function parseOpenapiVersion(jsonText: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(jsonText)
+    const version = (parsed as { info?: { version?: unknown } } | null)?.info?.version
+    return typeof version === 'string' ? version : null
+  } catch {
+    return null
+  }
+}
+
+/** `--skip-gates` 是否已经免掉了 openapi 这一段（免了就不该再依赖 PG/Redis 去导出） */
+export function openapiSyncSkipped(skip: SkipGates): boolean {
+  return skip === 'all' || (Array.isArray(skip) && skip.includes('openapi'))
+}
+
+/**
+ * 把版本号带进 OpenAPI 生成物，**必须在 `git add -A` + commit 之前**跑。
+ *
+ * 为什么必须：`openapi.json` 的 `info.version` 是从 `apps/server/package.json` 反射出来的 ——
+ * `pnpm version -r` 改完版本号它立刻过期。而电池里的 `openapi` 门禁是「重导 → `git diff --exit-code`」：
+ * 提交之后再重导，diff 永远非零 ⇒ **每一个**发版都会在 openapi 那一条上失败（v0.2.4 就是靠
+ * 事后手工补一个 `chore(server): openapi 版本字段同步 vX.Y.Z` 才过的）。
+ * 提交前重导 ⇒ 生成物随本次 release commit 一起进去，门禁那时应当是零 diff。
+ *
+ * 只修**版本号**这一种必然过期，不顺手把 DTO 改动也卷进来：DTO 改了却没重导是真实违规，
+ * 该由门禁红着脸拦下，而不是被发版脚本静默生成。
+ *
+ * 版本已经一致时直接返回（续跑不重复导，省掉一次分钟级的 AppModule 引导）。
+ */
+async function syncOpenapiArtifacts(
+  ui: ReleaseUi,
+  version: string,
+  skip: SkipGates,
+): Promise<void> {
+  if (openapiSyncSkipped(skip)) return
+  const file = path.join(REPO_ROOT, 'apps/server/openapi.json')
+  let current: string | null = null
+  try {
+    current = parseOpenapiVersion(fs.readFileSync(file, 'utf8'))
+  } catch {
+    current = null
+  }
+  if (current === version) return
+  ui.log(
+    `openapi.json 的 info.version 是 ${current ?? '(读不到)'} ⇒ 提交前重导为 ${version}` +
+      '（否则 openapi 门禁必然是红的）...',
+  )
+  // 用不带 `git diff --exit-code` 的导出 / 生成命令：这里要的是**产物**，
+  // 校验仍由电池里的 `openapi:check` 做。
+  await ui.runPnpmStep(
+    ['-C', 'apps/server', 'openapi:export'],
+    'pnpm -C apps/server openapi:export',
+  )
+  await ui.runPnpmStep(
+    ['-C', 'apps/server', 'openapi:generate'],
+    'pnpm -C apps/server openapi:generate',
+  )
+}
+
 /**
  * 提交 → 门禁 → 打 tag → 推送。
  *
@@ -484,6 +546,10 @@ export async function stepCommitTagPush(
   }
 
   const branch = currentBranch()
+
+  // 生成物先跟上版本号，再提交 —— 否则 `openapi` 门禁（它在提交之后才重导）永远红。
+  // 只在真的要提交时做：`commit === false` 的补推续跑不许改动工作区。
+  if (options.commit) await syncOpenapiArtifacts(ui, newVersion, options.skipGates)
 
   if (!options.commit) {
     ui.log(`版本变更已提交过，跳过提交（HEAD: ${headSubject() ?? '?'}）`)

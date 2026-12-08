@@ -131,10 +131,12 @@ pnpm release
 2   确认 bump 列出意图摘要 + 预期版本 → 交互确认，或 --bump 覆盖
 3   消费意图  pnpm version -r --no-git-checks（版本 + ledger）
 3.4 收走残留  删已记账的 .changeset/*.md；清 .changeset/changelogs/
-3.5 changelog 逐包 git-cliff 渲染 → 写 <包>/CHANGELOG.md（幂等、空段跳过、渲染失败即中止）
+3.5 changelog 逐包 git-cliff 渲染 → 写 <包>/CHANGELOG.md（幂等、空段跳过、渲染失败即中止；
+              pnpm 12.26 起会直写 CHANGELOG.md，那些 changesets 英文段会被识别并替换）
 3.6 notes     整仓本次发版段落 → 写根 changelog-latest.md（CI 的 Release 正文源）
 4   总览确认  包归属 / bump / 版本 / 条目 / 将提交文件数 / 将推 refs / 无关改动 → Y/n
-5   提交发布  git add -A → git commit -m "chore(release): vX.Y.Z"
+5   提交发布  提交前重导 openapi.json（info.version 从 server package.json 反射，否则 openapi 门禁必红）
+              → git add -A → git commit -m "chore(release): vX.Y.Z"
               → 发版前全量电池 → git tag -a → git push --atomic origin main vX.Y.Z
 6   完成       GitHub Release 由 release.yml 在 tag 推送后创建
 ```

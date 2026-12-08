@@ -15,6 +15,8 @@ import path from 'node:path'
 import { REPO_ROOT } from '@walnut/scripts/lib/repo-root'
 import { describe, expect, it } from 'vitest'
 import {
+  openapiSyncSkipped,
+  parseOpenapiVersion,
   releaseBatteryArgvs,
   releaseBatteryCount,
   releaseBatteryIds,
@@ -245,6 +247,23 @@ describe('runReleaseBattery —— 跳过段的记账接线', () => {
   })
 })
 
+describe('openapi 版本同步（提交前重导的判据）', () => {
+  it('parseOpenapiVersion 读 info.version，坏输入返回 null', () => {
+    expect(parseOpenapiVersion(JSON.stringify({ info: { version: '0.2.5' } }))).toBe('0.2.5')
+    expect(parseOpenapiVersion(JSON.stringify({ info: {} }))).toBeNull()
+    expect(parseOpenapiVersion(JSON.stringify({ info: { version: 3 } }))).toBeNull()
+    expect(parseOpenapiVersion('{')).toBeNull()
+  })
+
+  it('openapiSyncSkipped 只认 --skip-gates=all / =openapi', () => {
+    expect(openapiSyncSkipped(null)).toBe(false)
+    expect(openapiSyncSkipped(['lint'])).toBe(false)
+    expect(openapiSyncSkipped(['openapi'])).toBe(true)
+    expect(openapiSyncSkipped(['lint', 'openapi'])).toBe(true)
+    expect(openapiSyncSkipped('all')).toBe(true)
+  })
+})
+
 describe('顺序不变式：门禁必须在打 tag **之前**', () => {
   // 从**本用例自己的位置**推模块路径，而不是写死仓库相对路径：
   // 写死的那版在「release 从 scripts 包里拆成独立包」时当场失效（ENOENT），
@@ -274,6 +293,23 @@ describe('顺序不变式：门禁必须在打 tag **之前**', () => {
   it('推送用的是 --atomic（分支与 tag 要么一起成功、要么都不动）', () => {
     const source = readFileSync(SOURCE_PATH, 'utf8')
     expect(source).toContain("'--atomic'")
+  })
+
+  it('openapi 生成物的重导早于 `git add -A`（否则 release commit 里永远是旧版本字段）', () => {
+    const source = readFileSync(SOURCE_PATH, 'utf8')
+    const syncIndex = source.indexOf('await syncOpenapiArtifacts(')
+    const addIndex = source.indexOf("['-C', REPO_ROOT, 'add', '-A']")
+
+    expect(
+      syncIndex,
+      '`await syncOpenapiArtifacts(` 必须出现在 steps.ts 里（提交前的重导）',
+    ).toBeGreaterThan(-1)
+    expect(addIndex, '`git add -A` 的 argv 字面量必须出现在 steps.ts 里').toBeGreaterThan(-1)
+    expect(
+      syncIndex < addIndex,
+      `openapi 重导必须在 git add -A 之前：重导在第 ${syncIndex} 个字符处，add 在第 ${addIndex} 个字符处。` +
+        '顺序反了 ⇒ openapi 门禁（提交后才重导 + git diff）每一次发版都是红的。',
+    ).toBe(true)
   })
 })
 

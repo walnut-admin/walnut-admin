@@ -18,8 +18,10 @@ import {
   hasEntries,
   hasVersionSection,
   includePathsFor,
+  isPnpmWrittenSection,
   normalizeRendered,
   outsidePackagePatterns,
+  stripVersionSection,
 } from '../changelog.ts'
 
 /** 真实仓库里的包目录形状：`apps/<x>` + 单层的 `tooling/<x>` + 更深一层的 `packages/<group>/<x>` */
@@ -180,6 +182,49 @@ describe('hasVersionSection / hasEntries', () => {
     expect(hasEntries('## 1.1.0\n\n### 分组\n')).toBe(false)
     // 缩进的 `- ` 不算条目（模板里条目都顶格）
     expect(hasEntries('## 1.1.0\n\n  - 缩进的\n')).toBe(false)
+  })
+})
+
+describe('pnpm 直写的 changelog 段必须被识别并替换', () => {
+  /** pnpm 12.26 实测产物：`## 0.2.5` + changesets 的英文小标题 */
+  const PNPM_WRITTEN = [
+    '# @walnut/admin',
+    '',
+    '## 0.2.5',
+    '',
+    '### Patch Changes',
+    '',
+    '- 4b7553a4 ::: fix ::: pnpm: 升级 pnpm 至 12.26.0',
+    '',
+    '## 0.2.4',
+    '',
+    '### 修复',
+    '',
+    '- 旧条目',
+    '',
+  ].join('\n')
+
+  it('changesets 的三个英文小标题都算 pnpm 直写', () => {
+    expect(isPnpmWrittenSection('## 0.2.5\n\n### Patch Changes\n\n- x')).toBe(true)
+    expect(isPnpmWrittenSection('## 0.2.5\n\n### Minor Changes\n\n- x')).toBe(true)
+    expect(isPnpmWrittenSection('## 0.2.5\n\n### Major Changes\n\n- x')).toBe(true)
+  })
+
+  it('本仓 git-cliff 的中文分类标题不算（幂等跳过仍然生效）', () => {
+    expect(isPnpmWrittenSection('## 0.2.5\n\n### 修复\n\n- x')).toBe(false)
+    expect(isPnpmWrittenSection('## 0.2.5\n\n### 基建（CI / 构建 / 部署）\n\n- x')).toBe(false)
+  })
+
+  it('剥段只删目标版本，后面的版本段原样保留', () => {
+    const stripped = stripVersionSection(PNPM_WRITTEN, '0.2.5')
+    expect(hasVersionSection(stripped, '0.2.5')).toBe(false)
+    expect(hasVersionSection(stripped, '0.2.4')).toBe(true)
+    expect(stripped).toContain('# @walnut/admin')
+    expect(stripped).not.toContain('### Patch Changes')
+  })
+
+  it('目标版本不存在时是 no-op', () => {
+    expect(stripVersionSection(PNPM_WRITTEN, '9.9.9')).toBe(PNPM_WRITTEN)
   })
 })
 

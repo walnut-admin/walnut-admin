@@ -18,7 +18,8 @@
 3.5 changelog 逐包 git-cliff 渲染 → 写 <包>/CHANGELOG.md（幂等、空段跳过、渲染失败即中止）
 3.6 notes     整仓本次发版段落 → 写根 changelog-latest.md（CI 的 Release 正文源）
 4   总览确认  包归属 / bump / 版本 / 条目 / 将提交文件数 / 将推 refs / 无关改动 → Y/n
-5   提交发布  git add -A → commit "chore(release): vX.Y.Z" → 发版前全量电池
+5   提交发布  提交前重导 openapi.json（版本字段从 server package.json 反射）→ git add -A
+             → commit "chore(release): vX.Y.Z" → 发版前全量电池
              → git tag -a → git push --atomic origin main vX.Y.Z
 6   完成      GitHub Release 由 release.yml 在 tag 推送后创建（本地不调 API）
 ```
