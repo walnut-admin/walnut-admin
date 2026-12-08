@@ -470,7 +470,7 @@ async function mainRelease(args: ReleaseArgs): Promise<void> {
   }
 
   // ── 2. bump 确认 + 3. 消费意图 ───────────────────────────────────────────
-  let entries: Intent[] = readEntriesForDisplay(facts)
+  let entries: Intent[] = readEntriesForDisplay(facts.currentVersion)
   const oldVersion = currentVersion()
   let newVersion = oldVersion
   let bump: Bump = readState()?.bump ?? 'patch'
@@ -491,7 +491,7 @@ async function mainRelease(args: ReleaseArgs): Promise<void> {
       return
     }
     newVersion = nextVersionOrDie(ui, oldVersion, bump)
-    entries = readEntriesForDisplay(facts)
+    entries = readEntriesForDisplay(newVersion)
     saveState({
       fromVersion: oldVersion,
       toVersion: newVersion,
@@ -554,7 +554,7 @@ async function mainRelease(args: ReleaseArgs): Promise<void> {
       })),
     })
 
-    entries = readEntriesForDisplay(facts)
+    entries = readEntriesForDisplay(newVersion)
     saveState({
       fromVersion: oldVersion,
       toVersion: newVersion,
@@ -669,11 +669,15 @@ async function mainRelease(args: ReleaseArgs): Promise<void> {
  *
  * 意图被消费之后文件就没了（我们收走的），所以要按 **ledger** 反查本次版本消费了哪些意图 ——
  * 否则续跑时总览会打成「变更条目 0 条」，而它明明刚消费了几条，最容易被读成「什么都没做」。
+ *
+ * `version` 传**本次要发的版本**（消费之后必须传 `newVersion`）：传旧版本会把上一版消费的
+ * 意图当成这一版的条目打印出来（v0.2.5 实测：总览写着「1 条 · 意图 cool-ducks-care」，
+ * 而这一版其实消费了 4 条 —— cool-ducks-care 是 0.2.4 的那条）。
  */
-function readEntriesForDisplay(facts: CollectedFacts): Intent[] {
+function readEntriesForDisplay(version: string): Intent[] {
   const onDisk = readIntents()
   if (onDisk.length > 0) return onDisk
-  const consumed = intentsOfVersion(facts.currentVersion)
+  const consumed = intentsOfVersion(version)
   return consumed.map((id) => ({
     file: `${id}.md（已消费）`,
     packages: [],
