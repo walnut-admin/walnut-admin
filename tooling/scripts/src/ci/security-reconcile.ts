@@ -22,17 +22,17 @@
  * `--emit-triage-rule` 从 `audit.ignore` 生成可粘贴进 GitHub 网页的规则内容
  * （重复的 `ghsa_id:` 键 = OR 语义），写到 gitignored 的 `.tmp/dependabot-triage-rule.txt`。
  * 规则**没有 API / IaC**，只能在 repo Settings → Code security → Dependabot alert rules 网页创建；
- * 本工具只负责生成与漂移检测（漂移桶就是信号）。**快照里的真实欠账（hbs）绝不进规则清单** ——
- * 它必须保持 `open`。
+ * 本工具只负责生成与漂移检测（漂移桶就是信号）。**快照里的真实欠账绝不进规则清单** ——
+ * 它们必须保持 `open`（历史案例：hbs / GHSA-7f5c，D7 已代码级清零）。
  *
  * ## osv-scanner 配置投影
  *
  * `--emit-osv-config` 从 `audit.ignore` **和** audit 快照生成根目录的 `osv-scanner.toml`
  * （`[[IgnoredVulns]]`，id + reason + `effectiveUntil` = 生成日 + 90 天）。它是**投影**：
- * 真源仍是登记簿与快照，改真源后重跑本命令再生。为什么快照内的已知残余（hbs）也要有条目：
- * 它没有上游补丁、只能留在残余注释里，若不给 OSV 一个带期限的忽略项，每周扫描会被这条已知
- * 欠账长期打红，闸门很快就会被无视。reason 明确写「不属于接受登记」，到期后扫描复红、触发
- * 季度复核。OSV 没有「只减不增」的快照语义，这层投影不替代 `audit:check` 的棘轮。
+ * 真源仍是登记簿与快照，改真源后重跑本命令再生。为什么快照内的已知残余也要有条目：
+ * 这类条目没有上游补丁、只能留在残余注释里，若不给 OSV 一个带期限的忽略项，每周扫描会被
+ * 已知欠账长期打红，闸门很快就会被无视。reason 明确写「不属于接受登记」，到期后扫描复红、
+ * 触发季度复核。OSV 没有「只减不增」的快照语义，这层投影不替代 `audit:check` 的棘轮。
  *
  * ## 它**不**做什么
  *
@@ -356,9 +356,9 @@ export function tomlString(value: string): string {
  *
  * 条目来源两条，按 GHSA 去重、升序输出：
  * - `audit.ignore`（接受登记）：reason 指向登记簿分组判据；
- * - audit 快照（已知残余，当前是 hbs）：reason 指向 `pnpm-workspace.yaml` 文件尾的残余注释
- *   与快照文件。**它也要有 ignore 条目** —— 否则每周扫描会被这条已知残余长期打红，闸门
- *   很快就会被无视；reason 写清「不属于接受登记」，避免把它读成已接受。
+ * - audit 快照（已知残余）：reason 指向 `pnpm-workspace.yaml` 文件尾的残余注释与快照文件。
+ *   **它也要有 ignore 条目** —— 否则每周扫描会被这条已知残余长期打红，闸门很快就会被
+ *   无视；reason 写清「不属于接受登记」，避免把它读成已接受。
  *
  * 两本账理论上不相交；真出现同一 GHSA 时**快照口径优先**（真实欠账的标签不能被接受登记覆盖）。
  *
@@ -491,7 +491,7 @@ export function reconcileBuckets(
  * ```
  *
  * 「快照」在两侧都出现、恒等抵消 —— 把它写进两侧是为了让定义与计划文档的措辞逐字对应
- * （快照条目 hbs 属于「真实欠账也必须留在看板」的那一类）。反向差 `registry − board`
+ * （快照条目属于「真实欠账也必须留在看板」的那一类）。反向差 `registry − board`
  * 只作清理候选：登记过的 GHSA 看板已无告警（多半是修掉了），不是违规。
  */
 export function reconcileInvariant(
@@ -513,8 +513,8 @@ export function reconcileInvariant(
 }
 
 /**
- * 生成 auto-triage 规则内容。**快照内的真实欠账（hbs）按 GHSA 排除，绝不进清单** —— 规则压住它
- * 就等于把真实可达的欠账藏起来，这正是治理页明令禁止的。
+ * 生成 auto-triage 规则内容。**快照内的真实欠账按 GHSA 排除，绝不进清单** —— 规则压住它
+ * 就等于把真实可达的欠账藏起来，这正是治理页明令禁止的（历史案例：hbs / GHSA-7f5c，D7 已清零）。
  *
  * 去重 + 升序：规则内容是给人复制、给 diff 审的，顺序必须稳定（同一登记簿永远生成同一份文本）。
  */

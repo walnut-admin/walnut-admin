@@ -144,14 +144,14 @@ overrides:
 
 ### 5.2 残余（不登记 ignore）
 
-只出现在 `pnpm-workspace.yaml` 文件尾的残余注释里，不登记 ignore：
+只出现在 `pnpm-workspace.yaml` 文件尾的残余注释里，不登记 ignore。**当前无残余条目**：
 
 - **glob / minimatch**：mailer 的 HandlebarsAdapter 运行期 `require('glob')`，真实可达。
-  处置方案是**批 1 的 selective override**（只钉 mailer 精确声明的 `glob@13.0.6` → 14.0.7，
-  不碰 10.x / 13.x 的其他声明）；合入后从残余注释移除。现状以文件尾注释为准。
-- **hbs**：server 直接用 hbs 渲染邮件模板（`apps/server/apps/api/src/main.ts` 的
-  `setViewEngine('hbs')`），上游 `patched_versions` 为 null，没有修复版本 —— 保持残余，
-  等上游或做「换模板引擎」的独立任务。
+  已随**批 1 的 selective override** 闭环（只钉 mailer 精确声明的 `glob@13.0.6` → 14.0.7，
+  不碰 10.x / 13.x 的其他声明）。
+- **hbs**：旧口径误以为它服务邮件；实查邮件走 HandlebarsAdapter（直用 `handlebars`），hbs 只被
+  OAuth 结果页的 `@Render` 使用且模板为纯静态。D7 已改为静态 HTML 常量并整体移除视图引擎与依赖，
+  快照同步清空。
 
 ### 5.3 本轮判例
 
@@ -193,9 +193,9 @@ overrides:
   生成器（vitest 的 `osv-config.test.ts` 会拦漂移）。
 - **到期复红**：`effectiveUntil` 到期后 OSV 不再忽略该条，weekly 扫描复红 → 触发季度复核。
   续期必须重新按判据 ①②③ 复核，不许只为消红而续。
-- **已知残余也要有条目**：hbs 在 audit 快照里（真实可达、上游无补丁）。投影给它一条带期限的
-  忽略项，reason 指向 `pnpm-workspace.yaml` 文件尾的残余注释并写明「不属于接受登记」；否则
-  weekly 会被这条已知欠账长期打红，闸门很快就会被无视。
+- **已知残余也要有条目**：进入 audit 快照的真实欠账（D7 前的 hbs 即此类，现已清零）也要投影
+  一条带期限的忽略项，reason 指向 `pnpm-workspace.yaml` 文件尾的残余注释并写明「不属于接受登记」；
+  否则 weekly 会被已知欠账长期打红，闸门很快就会被无视。快照为空时投影只来自 `audit.ignore`。
 - **OSV 专属数据质量例外**：OSV 的 SEMVER 机器 range 可能与人读的
   `last_known_affected_version_range` 分叉 —— 典型是只有 `introduced`、没有 `fixed` 的段
   （如 GHSA-mp7h-j8pr-w35w 的 `<9.0.0` 段），扫描器会把已修复版本也报红。这类**不是接受

@@ -110,10 +110,13 @@ async function bootstrap() {
     },
   })
 
-  /* email template */
-  app.setBaseViewsDir(join(import.meta.dirname, '/views/'))
-  /* hbs engine for email */
-  app.setViewEngine('hbs')
+  /*
+   * 模板与视图引擎（D7）：邮件模板由 libs/mailer 的 HandlebarsAdapter 直接消费 handlebars
+   * 渲染（不经 Express），OAuth 结果页是静态 HTML 常量
+   * （modules/auth/modules/oauth/oauth-done.page.ts）。两者都不需要 Express 视图引擎，
+   * 因此这里没有 setViewEngine / setBaseViewsDir —— hbs（GHSA-7f5c-rpf4-86p8，上游无补丁）
+   * 已随本批移除。
+   */
 
   /* uri verioning */
   app.enableVersioning({

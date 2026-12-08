@@ -97,7 +97,7 @@
     "easy-fns-ts": "catalog:",
     "express-csp-header": "catalog:",
     "express-xss-sanitizer": "catalog:",
-    "hbs": "catalog:",
+    "handlebars": "catalog:",
     "helmet": "catalog:",
     "is-localhost-ip": "catalog:",
     "isbot": "catalog:",

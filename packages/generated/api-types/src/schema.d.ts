@@ -10652,7 +10652,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Browser redirect target of the OAuth provider. Renders an HTML result page (view: template/oauth/done) instead of the JSON business shell -- the login result (access token + session key, or a translated error message) is delivered out-of-band on the per-device SSE channel GET /auth/oauth/gitee/sse/{fp}. */
+            /** @description Browser redirect target of the OAuth provider. Returns a static HTML result page instead of the JSON business shell -- the login result (access token + session key, or a translated error message) is delivered out-of-band on the per-device SSE channel GET /auth/oauth/gitee/sse/{fp}. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10728,7 +10728,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Browser redirect target of the OAuth provider. Renders an HTML result page (view: template/oauth/done) instead of the JSON business shell -- the login result (access token + session key, or a translated error message) is delivered out-of-band on the per-device SSE channel GET /auth/oauth/github/sse/{fp}. */
+            /** @description Browser redirect target of the OAuth provider. Returns a static HTML result page instead of the JSON business shell -- the login result (access token + session key, or a translated error message) is delivered out-of-band on the per-device SSE channel GET /auth/oauth/github/sse/{fp}. */
             200: {
                 headers: {
                     [name: string]: unknown;

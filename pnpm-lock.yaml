@@ -639,9 +639,9 @@ catalogs:
     git-cliff:
       specifier: 2.13.1
       version: 2.13.1
-    hbs:
-      specifier: 4.4.0
-      version: 4.4.0
+    handlebars:
+      specifier: 4.7.10
+      version: 4.7.10
     helmet:
       specifier: 8.1.0
       version: 8.1.0
@@ -1808,9 +1808,9 @@ importers:
       express-xss-sanitizer:
         specifier: 'catalog:'
         version: 2.0.2
-      hbs:
+      handlebars:
         specifier: 'catalog:'
-        version: 4.4.0
+        version: 4.7.10
       helmet:
         specifier: 'catalog:'
         version: 8.1.0
@@ -12233,9 +12233,6 @@ packages:
     resolution: {integrity: sha512-dKx12eRCVIzqCxFGplyFKJMPvLEWgmNtUrpTiJIR5u97zEhRG8ySrtboPHZXx7daLxQVrl643cTzbab2tkQjxg==}
     engines: {node: '>= 0.4'}
 
-  foreachasync@3.0.0:
-    resolution: {integrity: sha512-J+ler7Ta54FwwNcx6wQRDhTIbNeyDcARMkOcguEqnEdtm0jKvN3Li3PDAb2Du3ubJYEWfYL83XMROXdsXAXycw==}
-
   foreground-child@3.3.1:
     resolution: {integrity: sha512-gIXjKqtFuWEgzFRJA9WCQeSJLZDjgJUOMCMzxtvFq/37KojM1BFGufqsCy0r4qSQmYLsZYMeyRqzIWOMup03sw==}
     engines: {node: '>=14'}
@@ -12664,10 +12661,6 @@ packages:
 
   hast-util-whitespace@3.0.0:
     resolution: {integrity: sha512-88JUN06ipLwsnv+dVn+OIYOvAuvBMy/Qoi6O7mQHxdPXpjy+Cd6xRkWwux7DKO+4sYILtLBRIKgsdpS2gQc7qw==}
-
-  hbs@4.4.0:
-    resolution: {integrity: sha512-e39jgToUl8kFB3h2ewHYSXzfbazNVxja2PQlfH/7aYR8GRsGugSEzDJtZA78ga/zXfCpxR8bBNvNVQcloIPUwg==}
-    engines: {node: '>= 0.8', npm: 1.2.8000 || >= 1.4.16}
 
   he@1.2.0:
     resolution: {integrity: sha512-F/1DnUGPopORZi0ni+CvrCgHQ5FyEAHRLSApuYWMmrbSwoN2Mn/7k+Gl38gJnR7yyDZk6WLXwiGod1JOWNDKGw==}
@@ -18266,9 +18259,6 @@ packages:
   walk-up-path@4.0.0:
     resolution: {integrity: sha512-3hu+tD8YzSLGuFYtPRb48vdhKMi0KQV5sn+uWr8+7dMEq/2G/dtLrdDinkLjqq5TIbIBjYJ4Ax/n3YiaW7QM8A==}
     engines: {node: 20 || >=22}
-
-  walk@2.3.15:
-    resolution: {integrity: sha512-4eRTBZljBfIISK1Vnt69Gvr2w/wc3U6Vtrw7qiN5iqYJPH7LElcYh/iU4XWhdCy2dZqv1ToMyYlybDylfG/5Vg==}
 
   walkdir@0.4.1:
     resolution: {integrity: sha512-3eBwRyEln6E1MSzcxcVpQIhRG8Q1jLvEqRmCZqS3dsfXEDR/AhOF4d+jHg1qvDCpYaVRZjENPQyrVxAkQqxPgQ==}
@@ -28772,8 +28762,6 @@ snapshots:
     dependencies:
       is-callable: 1.2.7
 
-  foreachasync@3.0.0: {}
-
   foreground-child@3.3.1:
     dependencies:
       cross-spawn: 7.1.2
@@ -29278,11 +29266,6 @@ snapshots:
   hast-util-whitespace@3.0.0:
     dependencies:
       '@types/hast': 3.0.5
-
-  hbs@4.4.0:
-    dependencies:
-      handlebars: 4.7.10
-      walk: 2.3.15
 
   he@1.2.0: {}
 
@@ -35507,10 +35490,6 @@ snapshots:
       xml-name-validator: 5.0.0
 
   walk-up-path@4.0.0: {}
-
-  walk@2.3.15:
-    dependencies:
-      foreachasync: 3.0.0
 
   walkdir@0.4.1: {}
 

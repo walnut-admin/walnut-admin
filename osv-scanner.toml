@@ -1,8 +1,7 @@
 # osv-scanner 配置（第二审计源的投影，不是真源）
 # 由 `pnpm walnut security:reconcile --emit-osv-config` 机械生成：
 #   - pnpm-workspace.yaml#audit.ignore（41 条接受登记）
-#   - tooling/scripts/src/ci/audit-baseline.json（1 条已知残余）
-# 合计 42 条 [[IgnoredVulns]]；生成日 2026-12-08，effectiveUntil 2027-03-08（生成日 + 90 天）。
+# 合计 41 条 [[IgnoredVulns]]；生成日 2026-12-08，effectiveUntil 2027-03-08（生成日 + 90 天）。
 # 另 1 条 [[PackageOverrides]]：OSV 数据质量例外，不是接受登记，作用域精确到包版本。
 # 到期后扫描复红，触发季度复核；续期须先复核该条仍成立，再重跑生成器。
 # 不要手改本文件：改真源（audit.ignore / 残余注释 / 快照）后重跑生成器。
@@ -62,11 +61,6 @@ effectiveUntil = 2027-03-08
 [[IgnoredVulns]]
 id = "GHSA-79cf-xcqc-c78w"
 reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：miniapp Taro dev 工具链：webpack-dev-server 4.15.2 + webpack-dev-middleware 5.3.4（判…）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
-effectiveUntil = 2027-03-08
-
-[[IgnoredVulns]]
-id = "GHSA-7f5c-rpf4-86p8"
-reason = "已知残余，见 pnpm-workspace.yaml 文件尾「残余」注释与 tooling/scripts/src/ci/audit-baseline.json（hbs）。真实可达、上游无补丁，不属于接受登记；到期后扫描复红，触发季度复核。"
 effectiveUntil = 2027-03-08
 
 [[IgnoredVulns]]

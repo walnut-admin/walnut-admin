@@ -242,7 +242,7 @@ workspace bin。现在保留的只有**确实静态看不见**的几类（逐条
 - 命令表 argv：`syncpack` / `taze`（`pnpm walnut <id>` 在运行时拼参数）；
 - pnpm `packageExtensions` 的 peer：`rxjs`；
 - 只在被 ignore 的 components 里被消费：`codemirror` / `@types/codemirror`；
-- 运行时按名字 require：`hbs`（Express 视图引擎）。
+- 运行时按名字 require：`handlebars`（mailer 的 HandlebarsAdapter；D7 起 hbs 视图引擎已移除）。
 
 **别把这张短名单再扩回「历史盲区大全」**：每条都必须能指出静态分析为什么看不见它。
 

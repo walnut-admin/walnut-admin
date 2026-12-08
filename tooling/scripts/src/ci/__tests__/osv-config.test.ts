@@ -96,14 +96,17 @@ describe('osv-scanner.toml ↔ 真源', () => {
     }
   })
 
-  it('audit 快照里的已知残余（hbs）必须有条目，且不会被读成接受登记', () => {
+  it('audit 快照里的已知残余（若有）必须有条目，且不会被读成接受登记', () => {
     const baseline = parseBaseline(baselineText)
-    expect(baseline.length).toBeGreaterThan(0)
     const entries = parseOsvConfig(osvText)
     for (const item of baseline) {
       const parsed = entries.find((entry) => entry.id === item.ghsa)
       expect(parsed, `快照条目 ${item.pkg} / ${item.ghsa} 不在 osv-scanner.toml 里`).toBeDefined()
       expect(parsed?.reason).toContain('不属于接受登记')
+    }
+    // D7 清零后快照为空：投影里不应再出现「已知残余」口径的条目（将来新增残余时上面循环负责）
+    if (baseline.length === 0) {
+      expect(entries.some((entry) => entry.reason.includes('已知残余'))).toBe(false)
     }
   })
 

@@ -47,7 +47,7 @@ Swagger 缺口：@nestjs/swagger 仍无官方 zod→OpenAPI 一等支持——�
   nest-winston 1.10.2 → 2.0.0（peer 覆盖 common ^11 || ^12）。全仓 17 个 package.json 的 engines
   同步上调 `node >=24.15.0`（schematics 12 要求 ^24.15.0）。
 - **适配器轴零改动**：保留 platform-express，不引入 platform-node（Express 5.2.1 → 5.3.0 是小版本）；
-  main.ts 的 trust proxy / hbs `@Render` / `useStaticAssets` / Scalar mount / SSE 全保持。
+  main.ts 的 trust proxy / OAuth 静态结果页 / `useStaticAssets` / Scalar mount / SSE 全保持。
   Nest 12 全家改为 **ESM-only**（`"type": "module"`），CJS 应用靠 Node 24 的 `require(esm)` 承载，
   本仓不迁 ESM、SWC 仍产 CJS（构建与运行均验证通过）。
 - **Terminus**：本仓没有继承 `HealthIndicator` 的自定义指示器；四个内建指示器（http/typeorm/memory/disk）

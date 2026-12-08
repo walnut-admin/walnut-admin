@@ -1,7 +1,1 @@
-[
-  {
-    "ghsa": "GHSA-7f5c-rpf4-86p8",
-    "pkg": "hbs",
-    "reason": "pnpm-workspace.yaml 文件尾「残余」注释：hbs@4.4.0 / GHSA-7f5c-rpf4-86p8（server 直用 hbs 渲染邮件模板，上游 patched 为 null、真实可达不登记，待代码级任务换 handlebars）"
-  }
-]
+[]
