@@ -1,0 +1,39 @@
+{
+  // Renovate 配置（治理计划 D4）。GitHub App 安装是维护者网页操作，见
+  // apps/docs/src/zh-CN/content/plans/dependency-security-longterm-plan.md §4。
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  // 与 vite（pnpm monorepo）同款基底：weekly + 非 major 全组，降低 PR 噪音；
+  // major 升级不进组（各自单独 PR），仍走人工批次验收。
+  "extends": ["config:recommended", "schedule:weekly", "group:allNonMajor"],
+  // 升级后自动 dedupe，与 D3 的 dedupe 门禁（pnpm dedupe --check + 重复预算）配套。
+  "postUpdateOptions": ["pnpmDedupe"],
+  // 与 pnpm-workspace.yaml 的 minimumReleaseAge: 1440 同源，双层防线：
+  // Renovate 侧不发「未满 24h」的升级 PR；pnpm 安装期策略仍会独立再拦一次。
+  "minimumReleaseAge": "1440 minutes",
+  // 漏洞 PR 读 GitHub Dependabot alerts；默认无视 schedule / 每小时限额插队，
+  // 只受 prConcurrentLimit 约束（保持默认）。
+  "vulnerabilityAlerts": {
+    "enabled": true
+  },
+  // 周批锁文件维护：间接依赖整体抬升，顺手清一批告警；单独 PR、可整包回退。
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 4am on monday"]
+  },
+  // 首轮保守：不开 automerge，PR 必须过仓库 CI + prepush 闸；
+  // 跑稳后再议 `automergePatch`（只自动合并 patch 级）。
+  "automerge": false,
+  // 与 vite 一致：范围声明升级时抬下限；本仓 catalog 全是精确版本，等价于替换。
+  "rangeStrategy": "bump",
+  "packageRules": [
+    {
+      // 最高优先：冻结 pnpm-workspace.yaml 的 overrides。
+      // Renovate 把 overrides 当合法 depType（`pnpm-workspace.overrides`）提取并会升级版本；
+      // 这些是人工维护的安全钉版（链路 / GHSA / 钉版理由 / 验收四件套），被顶掉 = 安全下限失守。
+      // 覆盖全部 override 键，包括 `typescript: npm:typescript-native-bridge@…` 这条 TNB 别名。
+      // 解除某条钉版只能人工删改 overrides，别让 Renovate 代劳。
+      "matchDepTypes": ["pnpm-workspace.overrides"],
+      "enabled": false
+    }
+  ]
+}
