@@ -94,6 +94,11 @@ publicHoistPattern:
   - '@tarojs/taro-loader'
   # @unocss/eslint-plugin 的产物 import 它但未声明。
   - '@typescript-eslint/types'
+  # @antfu/eslint-config 的可选 peer @unocss/eslint-plugin：peer context 缺省时 pnpm 不会为它
+  # 建立链接，而 vue 预设在 `unocss: true` 下会**无条件** import 它 ⇒ docs 的 lint 直接
+  # ERR_MODULE_NOT_FOUND（2026-12-08 dedupe 后实测）。已在 @walnut/eslint-config 显式声明该
+  # 依赖；这里再公开提升一份，避免 peer context 再次漂移时 lint 静默炸在解析阶段。
+  - '@unocss/eslint-plugin'
   # langium 源码 import 了 4 个未声明的包（仅经 chevrotain / vscode-languageserver 传递）。
   - '@chevrotain/regexp-to-ast'
   - vscode-jsonrpc
@@ -229,12 +234,11 @@ audit:
     # KaTeX 0.16.47：docs 的 mermaid 子树 + tooling/eslint-config 的 markdown 数学插件，
     # 两处都是构建/文档渲染期，不进发布产物。
     - GHSA-238p-pmpm-9mq7
-    # ── 构建期工具链：esbuild 0.21.5（docs 的 vite 5.4.21 + miniapp 的 @tarojs/helper 4.3.3）/
-    # 0.27.7（tooling 的 unplugin 族 + vite 8）──
+    # ── 构建期工具链：esbuild 0.21.5（docs 的 vite 5.4.21 + miniapp 的 @tarojs/helper 4.3.3）──
     # 只影响 dev server 的文件读取面；本仓构建不跑长驻 dev server，产物里也没有 esbuild。
-    # 0.28.2 已在锁内（不在 range），无需处理。
+    # 0.27.7 副本已由 2026-12-08 的 dedupe 合并到 0.28.2（不在 range）⇒ GHSA-g7r4 不再命中，
+    # 登记条目按「复核先删已无命中」删除；0.28.2 本身无需处理。
     - GHSA-67mh-4wv8-2f99
-    - GHSA-g7r4-m6w7-qqqr
     # ── 构建期工具链：sharp 0.34.5（tooling 的 vite-plugin-image-optimizer 直接依赖）──
     # 只在构建期压缩图片，运行时不加载；升级 sharp 0.35 会连带 libvips 原生包，
     # 属于独立批次（D 类平台产物），本轮按「构建期不可达」接受。
@@ -882,6 +886,7 @@ catalog:
   '@types/serve-favicon': 2.5.7
   '@types/sortablejs': 1.15.9
   '@types/supertest': 7.2.0
+  '@unocss/eslint-plugin': 66.6.8
   '@unocss/reset': 66.13.0
   '@vitejs/plugin-legacy': 8.2.4
   '@vitejs/plugin-vue': 6.0.11

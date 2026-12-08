@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@antfu/eslint-config": "catalog:",
+    "@unocss/eslint-plugin": "catalog:",
     "eslint-config-prettier": "catalog:",
     "eslint-plugin-oxlint": "catalog:",
     "eslint-plugin-turbo": "catalog:"
