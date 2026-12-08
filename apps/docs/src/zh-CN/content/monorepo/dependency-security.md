@@ -95,6 +95,11 @@ overrides:
 豁免；快照让存量可见、新增必红。清掉一条就从快照删一条 —— `audit:check` 会把「快照里已无命中」
 的条目提示出来，删除动作本身就是清账进度。
 
+**术语澄清（Renovate 的安装面）**：Renovate 不是手机 App，是 **GitHub App** —— GitHub 平台上的
+机器人集成。安装 = 网页 repo Settings → GitHub Apps → Renovate → Install / Configure 授权本仓库；
+装完它在 PR 里以 `renovate[bot]` 出现，配置真源仍是 `.github/renovate.json`，没有命令行安装步骤，
+也不需要本地常驻进程。
+
 ## 4. GitHub 侧对账 SOP
 
 ### 4.1 拉取 open alerts
