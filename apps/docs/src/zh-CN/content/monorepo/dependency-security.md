@@ -89,6 +89,7 @@ overrides:
 | **G2** `dependency-review`              | PR（`.github/workflows/dependency-review.yml`）                                                                                             | 本 PR 新增依赖里有 critical / high（`fail-on-severity: high`）                                | 升级 / 钉版 / 换包；它只看增量，不接受「存量也有」作为理由                                                                                    |
 | **G3** `pnpm walnut security:reconcile` | 人工季度对账 + 大升级批次后                                                                                                                 | 不红：只读输出三张清单                                                                        | 按第 4 节 dismiss / 处置；新增欠账回到决策树                                                                                                  |
 | **G4** 依赖自动 PR（Renovate）          | **已引入，保守模式**（`.github/renovate.json`）：周批 `lockFileMaintenance` + 安全 PR 插队；`pnpm-workspace.overrides` 冻结、不开 automerge | —                                                                                             | 版本升级仍以 catalog + 人工批次为主；PR 走仓库 CI + prepush 闸，跑稳后再议 `automergePatch`                                                   |
+| **G5** `pnpm walnut osv:scan`           | CI weekly（`.github/workflows/osv-scanner.yml`，官方 action 钉 `v2.7.1`）+ 本地手动                                                         | 根锁命中 `osv-scanner.toml` 投影之外的漏洞；投影条目过了 `effectiveUntil` 也会复红            | 先按决策树处置；确认不可达才登记 `audit.ignore` 并重跑 `security:reconcile --emit-osv-config`；真实可达走残余 + 快照（见第 7 节）             |
 
 补充：**G1 的「只减不增」是刻意的**。清账完成前 audit 全量是红的，按阈值设闸会立刻被整段
 豁免；快照让存量可见、新增必红。清掉一条就从快照删一条 —— `audit:check` 会把「快照里已无命中」
@@ -174,7 +175,47 @@ overrides:
   `pnpm audit --fix` 顺带清僵尸条目，不替代这一次人工复核。
 - audit 快照的复核：与 `audit.ignore` 同期做；`audit:check` 提示「快照里已无命中」时，
   删除对应条目并提交（那就是清账动作）。
+- osv-scanner 投影的复核：改 `audit.ignore` 或快照后重跑 `pnpm walnut security:reconcile
+  --emit-osv-config`（`osv-config.test.ts` 会拦「真源改了、toml 没重生成」）；`effectiveUntil`
+  到期复红是设计信号，续期前先按判据复核条目仍成立。
 - 新告警的入口：第 2 节决策树 → 第 3 节门禁 → 第 4 节 GitHub 对账。
+
+## 7. 第二审计源：osv-scanner（D5）
+
+`pnpm audit` 查 npm registry 的 bulk advisories（只有 GHSA），`osv-scanner` 查 OSV.dev
+（带 CVE / GHSA 别名与跨生态数据）。两者是**独立数据源**，不是替代关系：
+
+- **不替代 `audit:check` 棘轮**：OSV 没有「只减不增」的快照语义。存量 / 新增的判定仍由
+  audit 快照 + `audit:check` 守；OSV 只负责跨源复核与到期复红。
+- **投影不是真源**：根 `osv-scanner.toml` 由 `pnpm walnut security:reconcile
+  --emit-osv-config` 从 `audit.ignore` + audit 快照机械生成（`[[IgnoredVulns]]`：id +
+  reason + `effectiveUntil` = 生成日 + 90 天）。**不要手改 toml**；登记或快照变化后重跑
+  生成器（vitest 的 `osv-config.test.ts` 会拦漂移）。
+- **到期复红**：`effectiveUntil` 到期后 OSV 不再忽略该条，weekly 扫描复红 → 触发季度复核。
+  续期必须重新按判据 ①②③ 复核，不许只为消红而续。
+- **已知残余也要有条目**：hbs 在 audit 快照里（真实可达、上游无补丁）。投影给它一条带期限的
+  忽略项，reason 指向 `pnpm-workspace.yaml` 文件尾的残余注释并写明「不属于接受登记」；否则
+  weekly 会被这条已知欠账长期打红，闸门很快就会被无视。
+- **OSV 专属数据质量例外**：OSV 的 SEMVER 机器 range 可能与人读的
+  `last_known_affected_version_range` 分叉 —— 典型是只有 `introduced`、没有 `fixed` 的段
+  （如 GHSA-mp7h-j8pr-w35w 的 `<9.0.0` 段），扫描器会把已修复版本也报红。这类**不是接受
+  登记**，不进 `audit.ignore`（判据 ①②③ 不成立，且会被 `audit.ignorePrune` 当僵尸清掉），
+  而是在生成器 `OSV_PACKAGE_OVERRIDES` 里登记、以 `[[PackageOverrides]]` 精确到包版本 +
+  `effectiveUntil` 输出；版本变化或到期后自动重新评估，上游修正数据后删除。
+- **PR 不跑 OSV**：PR 增量依赖已由 G2（`dependency-review`）守；OSV 的 PR 模式是目标分支 vs
+  特性分支差集，与 G2 重复且更慢。weekly 才是跨源复核面。
+- **SBOM 制品面**：`pnpm run sbom`（根脚本，值为 `pnpm sbom --sbom-format cyclonedx --prod
+  --out sbom/sbom.cdx.json`；裸 `pnpm sbom` 是 pnpm 内置命令、必须自带 `--sbom-format`）
+  产出运行时依赖的 CycloneDX 清单；`sbom/` 已 gitignore，可挂发版资产 / CI artifact。
+  它是制品，不是门禁。
+- **本地缺工具**：`pnpm walnut osv:scan` 在 PATH 上没有 osv-scanner 时 SKIP（退出码 3）并
+  打印安装指引，不判红；CI 侧缺失则是红的（接线坏了，不能读成「没有漏洞」）。
+
+安装通道选型（2026-12-08 调研）：本地用**官方 release 二进制**钉 `v2.7.1`
+（`osv-scanner_SHA256SUMS` 校验；Windows `osv-scanner_windows_amd64.exe`、Linux
+`osv-scanner_linux_amd64`）；CI 用官方 reusable workflow `@v2.7.1`（内部 action 与 Docker
+镜像同版本）。`go install` 需要 Go 1.26.2+；winget / scoop / brew 版本可能滞后，只作便捷通道；
+社区 npm 包装默认不用（非 Google 发布，多一层供应链面）。
 
 相关：`pnpm-workspace.yaml` 的 overrides / audit 段注释是判据的原始出处；
 pnpm 的 catalog 与供应链防护见 [pnpm Catalog](./pnpm-catalog.md) 与

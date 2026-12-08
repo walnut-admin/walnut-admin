@@ -106,6 +106,9 @@ export type Command = PnpmCommand | CustomCommand
  *
  * `check` 是**组合入口**而不是新门禁：它把「本地完整检查」拼成一条（ESLint 轨 + 类型 + 测试 +
  * oxlint 轨 + 格式），仍由根脚本承担 —— 命令表不复制那份组合，只登记它的存在（`argv: ['run', 'check']`）。
+ *
+ * `sbom` 同 `check`：它是 pnpm 12 原生 `pnpm sbom` 的根脚本包装（产物落到 gitignored 的
+ * `sbom/`），保留在根是为了让外部 CI / 发版流水线能直接按名字调用；命令表只登记存在。
  */
 export const KEPT_ROOT_SCRIPTS: ReadonlySet<string> = new Set([
   'dev',
@@ -117,9 +120,19 @@ export const KEPT_ROOT_SCRIPTS: ReadonlySet<string> = new Set([
   'test',
   'check',
   'prepush',
+  'sbom',
   'setup-env',
   'release',
 ])
+
+/**
+ * 与 pnpm 原生子命令同名的保留根脚本：**必须经 `pnpm run <name>` 调用**。
+ *
+ * `sbom` 是 pnpm 12 的原生子命令，裸 `pnpm sbom` 会走内置命令（`--sbom-format` 必填），
+ * 不会执行同名脚本 —— 所以三张表里出现这个 id 时解析成 `pnpm run sbom`，否则
+ * `pnpm walnut sbom` 会变成一次缺参的内置调用。
+ */
+const RUN_PREFIXED_ROOT_SCRIPTS: ReadonlySet<string> = new Set(['sbom'])
 
 /**
  * 「首词是 pnpm 自己的子命令」时原样返回的那几个。
@@ -781,8 +794,25 @@ export const COMMANDS: readonly Command[] = [
     id: 'security:reconcile',
     group: '依赖',
     label: 'GitHub Dependabot 告警三向对账（open + auto_dismissed，只读四张清单）',
-    why: 'pnpm 的接受清单、GitHub 告警看板与 auto-triage 规则是三本账：不按季度对账，「已接受」会一直开着、真欠账被淹没，规则还可能压着已删除的登记（规则漂移）。本命令只读输出可 dismiss / 应关注 / 新增欠账 / 规则漂移与集合差不变量，不执行 dismiss；`--emit-triage-rule` 另生成可粘贴进 GitHub 网页的规则内容（hbs 等快照内欠账自动排除）。',
+    why: 'pnpm 的接受清单、GitHub 告警看板与 auto-triage 规则是三本账：不按季度对账，「已接受」会一直开着、真欠账被淹没，规则还可能压着已删除的登记（规则漂移）。本命令只读输出可 dismiss / 应关注 / 新增欠账 / 规则漂移与集合差不变量，不执行 dismiss；`--emit-triage-rule` 另生成可粘贴进 GitHub 网页的规则内容（hbs 等快照内欠账自动排除），`--emit-osv-config` 从登记簿 + 快照生成根目录 `osv-scanner.toml` 投影。',
     argv: ['exec', 'walnut-security-reconcile'],
+    budgetMs: 5 * MINUTE,
+  },
+  {
+    id: 'osv:scan',
+    group: '依赖',
+    label: '第二审计源 osv-scanner（扫根锁，配置 = osv-scanner.toml 投影）',
+    why: '`pnpm audit` 查 npm registry（只有 GHSA），osv-scanner 查 OSV.dev（带 CVE / GHSA 别名与跨生态数据）—— 两个独立数据源互相校验，OSV 多出的 CVE 别名是 `audit:check` 看不见的一面。它不是替代品：OSV 没有快照棘轮，接受项靠 `security:reconcile --emit-osv-config` 生成的投影（到期复红）。本机没装 osv-scanner 时按契约先例 SKIP（退出码 3、打印安装指引），CI 的 weekly workflow 是权威闸门。',
+    argv: ['exec', 'walnut-osv-scan'],
+    budgetMs: 5 * MINUTE,
+  },
+  {
+    id: 'sbom',
+    group: '依赖',
+    label: '生成 CycloneDX SBOM 制品（pnpm 原生，--prod 只含运行时依赖）',
+    why: '供应链制品的「客户端清单」：`pnpm sbom --sbom-format cyclonedx --prod` 由 pnpm 12 原生生成，产物在 gitignored 的 `sbom/`，可挂发版资产或 CI artifact。它是制品面，不是门禁 —— 不参与 prepush / CI 的判红。',
+    // 根脚本保留（见 KEPT_ROOT_SCRIPTS）；命令表只登记它的存在，执行由根脚本承担
+    argv: ['run', 'sbom'],
     budgetMs: 5 * MINUTE,
   },
   {
@@ -1087,7 +1117,9 @@ export const COMMANDS: readonly Command[] = [
 export function resolveCommandArgv(argv: readonly string[]): string[] {
   const head = argv[0]
   if (head === undefined) return []
-  if (PNPM_SUBCOMMANDS.has(head) || KEPT_ROOT_SCRIPTS.has(head)) return [...argv]
+  if (PNPM_SUBCOMMANDS.has(head)) return [...argv]
+  if (KEPT_ROOT_SCRIPTS.has(head))
+    return RUN_PREFIXED_ROOT_SCRIPTS.has(head) ? ['run', ...argv] : [...argv]
   const command = COMMANDS.find((item) => item.id === head)
   if (command === undefined || !('argv' in command)) return [...argv]
   return [...command.argv, ...argv.slice(1)]

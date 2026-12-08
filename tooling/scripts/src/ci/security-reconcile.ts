@@ -25,6 +25,15 @@
  * 本工具只负责生成与漂移检测（漂移桶就是信号）。**快照里的真实欠账（hbs）绝不进规则清单** ——
  * 它必须保持 `open`。
  *
+ * ## osv-scanner 配置投影
+ *
+ * `--emit-osv-config` 从 `audit.ignore` **和** audit 快照生成根目录的 `osv-scanner.toml`
+ * （`[[IgnoredVulns]]`，id + reason + `effectiveUntil` = 生成日 + 90 天）。它是**投影**：
+ * 真源仍是登记簿与快照，改真源后重跑本命令再生。为什么快照内的已知残余（hbs）也要有条目：
+ * 它没有上游补丁、只能留在残余注释里，若不给 OSV 一个带期限的忽略项，每周扫描会被这条已知
+ * 欠账长期打红，闸门很快就会被无视。reason 明确写「不属于接受登记」，到期后扫描复红、触发
+ * 季度复核。OSV 没有「只减不增」的快照语义，这层投影不替代 `audit:check` 的棘轮。
+ *
  * ## 它**不**做什么
  *
  * 不执行 dismiss。PATCH `/dependabot/alerts/{number}` 是不可逆错觉的开始（dismiss ≠ 修复），
@@ -38,8 +47,8 @@
  * - 认证：本地 `git credential fill` 的 PAT（alerts 端点要求 `security_events` / repo admin）；
  *   环境里已有 `GITHUB_TOKEN` / `GH_TOKEN` 时优先用环境变量。
  *
- * 纯函数（Link 解析 / 响应解析 / 四桶划分 / 不变量 / 规则文本）与 IO 分开；IO 只做只读 GET
- * 与 `--emit-triage-rule` 的一次本地文件写入。
+ * 纯函数（Link 解析 / 响应解析 / 四桶划分 / 不变量 / 规则文本 / osv-scanner 配置投影）与 IO
+ * 分开；IO 只做只读 GET 与两个 `--emit-*` 形态的本地文件写入。
  */
 
 import type { AuditBaselineEntry } from './audit-gate.ts'
@@ -57,6 +66,85 @@ import { AUDIT_BASELINE_FILE, parseBaseline } from './audit-gate.ts'
 
 /** 规则内容的落盘位置（仓库根相对；`.tmp/` 已 gitignore，只作复制源，不是真源） */
 export const TRIAGE_RULE_FILE = '.tmp/dependabot-triage-rule.txt'
+
+/** osv-scanner 配置文件名（仓库根；扫描时用 `--config` 显式指向，不依赖目录发现） */
+export const OSV_CONFIG_FILE = 'osv-scanner.toml'
+
+/**
+ * osv-scanner 投影的有效期：生成日 + 90 天。
+ *
+ * 与季度复核节律对齐：到期后 `[[IgnoredVulns]]` 不再生效，OSV 扫描复红 —— 这是刻意的
+ * 「到期复检」，不是漏配。续期必须先把该条按治理页判据重新复核一遍，再重跑生成器。
+ */
+export const OSV_CONFIG_TTL_DAYS = 90
+
+/** 一条 `audit.ignore` 登记：GHSA + 从条目上方注释块提取的短标签（reason 的定位锚点） */
+export interface IgnoreEntry {
+  ghsa: string
+  /** 分组短标签（`# ── … ──` 头，或缺省时的首行注释；超长会截断） */
+  group: string
+}
+
+/** 一条 osv-scanner 忽略项（`[[IgnoredVulns]]`） */
+export interface OsvIgnoredEntry {
+  id: string
+  reason: string
+  effectiveUntil: string
+}
+
+/**
+ * osv-scanner 专属的**数据质量例外**（`[[PackageOverrides]]`，不是接受登记）。
+ *
+ * 为什么不能进 `IgnoredVulns` / `audit.ignore`：
+ * - OSV 的 SEMVER 语义里，只有 `introduced`、没有 `fixed` / `last_affected` 的 range 表示
+ *   「从该版本起全部受影响」。GitHub advisory 的 `last_known_affected_version_range`（人读字段）
+ *   可能与机器 range 不一致 —— 这是 OSV 已知的数据建模 artifact（google/osv.dev#3787）。
+ * - 这类条目不是「不可达」（判据①②③ 都不成立），进 `audit.ignore` 会被
+ *   `audit.ignorePrune` 当僵尸条目清掉；它只对 OSV 扫描器成立。
+ *
+ * 作用域**精确到包版本**：版本一升，override 自然失效、扫描重新评估；到期后同样复评。
+ */
+export interface OsvPackageOverride {
+  name: string
+  version: string
+  ecosystem: 'npm'
+  reason: string
+}
+
+/**
+ * 当前登记的 OSV 专属例外（每条都必须能解释成「数据建模 artifact，不是真实漏洞」）。
+ *
+ * `vue-i18n@11.4.24` / GHSA-mp7h-j8pr-w35w（CVE-2026-144409）：
+ * - advisory 的 `<9.0.0` 段在 OSV 里只有 `introduced: 7.0.0`、**没有 fixed**，
+ *   osv-scanner 会把它读成「所有 >=7 的版本都受影响」；
+ * - GitHub 源的 `last_known_affected_version_range` 是 `< 9.0.0`，9.x 线已在 **11.4.14**
+ *   修复（v12 alpha 在 12.0.0-alpha.5），本仓解析到 11.4.24，实际不在受影响范围；
+ * - 作用域限定精确版本：升级后 override 失效、扫描重新评估；到期后同样复评。
+ */
+export const OSV_PACKAGE_OVERRIDES: readonly OsvPackageOverride[] = [
+  {
+    name: 'vue-i18n',
+    version: '11.4.24',
+    ecosystem: 'npm',
+    reason:
+      'OSV 数据建模 artifact（GHSA-mp7h-j8pr-w35w）：<9.0.0 段只有 introduced、没有 fixed，' +
+      'OSV 会把它读成所有 >=7 版本都受影响；GitHub advisory 的 last_known_affected_version_range ' +
+      '是 < 9.0.0，且 9.x 线已在 11.4.14 修复，本仓解析到 11.4.24。作用域限定精确版本，' +
+      '升级或到期后重新评估；上游修正数据后删除。',
+  },
+]
+
+/** osv-scanner 配置投影（文本 + 生成信息，便于调用方报数与用例断言） */
+export interface OsvConfig {
+  /** 生成日（YYYY-MM-DD） */
+  generatedOn: string
+  /** 到期日（生成日 + {@link OSV_CONFIG_TTL_DAYS} 天） */
+  effectiveUntil: string
+  entries: OsvIgnoredEntry[]
+  overrides: readonly OsvPackageOverride[]
+  /** 落盘内容 */
+  text: string
+}
 
 /**
  * 建议的规则名：带审计指针，人一看就知道规则压的是哪本账。
@@ -165,14 +253,17 @@ function compareAlerts(a: DependabotAlert, b: DependabotAlert): number {
 }
 
 /**
- * 从 `pnpm-workspace.yaml` 提取接受登记。键名是 pnpm 12 现行的 `audit.ignore`
- * （D3 迁移后本仓已不再使用旧键）。
+ * 从 `pnpm-workspace.yaml` 提取接受登记（顺序与去重口径同文件里的列表）。
  *
+ * 键名是 pnpm 12 现行的 `audit.ignore`（D3 迁移后本仓已不再使用旧键）。
  * **只认现行键**，不把 `auditConfig.ignoreGhsas` 当兜底：旧键虽仍被 pnpm 读取，但两本账
  * 同时存在时，一个已被撤回的条目只要留在旧键里就会被继续当成有效登记 —— 对账口径必须
  * 跟着迁移走，不能静默读别名。
+ *
+ * `group` 是给人看的定位锚点：取条目上方注释块里的 `# ── … ──` 头（没有就用首行注释）。
+ * 它只进入 osv-scanner 配置的 reason，不参与对账判定。
  */
-export function extractIgnoreGhsas(text: string): string[] {
+export function extractIgnoreEntries(text: string): IgnoreEntry[] {
   const doc = parseYaml(text) as unknown
   if (typeof doc !== 'object' || doc === null) return []
   const root = doc as Record<string, unknown>
@@ -180,7 +271,173 @@ export function extractIgnoreGhsas(text: string): string[] {
   if (typeof audit !== 'object' || audit === null) return []
   const value = (audit as Record<string, unknown>).ignore
   if (!Array.isArray(value)) return []
-  return [...new Set(value.filter((item): item is string => typeof item === 'string'))]
+  const ids = [
+    ...new Set(value.filter((item): item is string => typeof item === 'string' && item !== '')),
+  ]
+
+  const groups = new Map<string, string>()
+  let inIgnore = false
+  let commentBlock: string[] = []
+  let lastGroup = 'audit.ignore 段头（判据①②③）'
+  let index = 0
+  for (const raw of text.split(/\r?\n/)) {
+    const trimmed = raw.trim()
+    if (!inIgnore) {
+      if (trimmed === 'ignore:' && raw.startsWith('  ')) inIgnore = true
+      continue
+    }
+    if (trimmed === '') continue
+    if (trimmed.startsWith('#')) {
+      commentBlock.push(trimmed.replace(/^#+\s?/, '').trim())
+      continue
+    }
+    const item = /^-\s+(\S+)\s*$/.exec(trimmed)
+    if (item === null) continue
+    const id = item[1]
+    if (id === undefined || id !== ids[index]) continue
+    const group = summarizeCommentBlock(commentBlock) ?? lastGroup
+    groups.set(id, group)
+    lastGroup = group
+    commentBlock = []
+    index++
+  }
+  return ids.map((ghsa) => ({ ghsa, group: groups.get(ghsa) ?? lastGroup }))
+}
+
+/** 注释块 → 一行短标签：优先 `# ── … ──` 头，否则首行；超过 80 字符截断 */
+function summarizeCommentBlock(block: readonly string[]): string | null {
+  const header = block.find((line) => line.includes('──'))
+  const source = header ?? block[0]
+  if (source === undefined) return null
+  const cleaned = source
+    .replace(/^─+\s*/, '')
+    .replace(/\s*─+$/, '')
+    .trim()
+  if (cleaned === '') return null
+  return cleaned.length > 80 ? `${cleaned.slice(0, 79)}…` : cleaned
+}
+
+/** 只要 GHSA 的调用方（既有对账 / 规则生成）用的薄包装 */
+export function extractIgnoreGhsas(text: string): string[] {
+  return extractIgnoreEntries(text).map((entry) => entry.ghsa)
+}
+
+/** 生成日 + N 天（纯日期运算；拒绝不存在的日期，避免 2 月 30 日静默滚成 3 月 2 日） */
+export function isoDateAfterDays(date: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
+  if (match === null) throw new TypeError(`日期必须是 YYYY-MM-DD：${JSON.stringify(date)}`)
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const base = Date.UTC(year, month - 1, day)
+  const check = new Date(base)
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    throw new TypeError(`不是真实存在的日期：${date}`)
+  }
+  return new Date(base + days * 86_400_000).toISOString().slice(0, 10)
+}
+
+/** 今天的 UTC 日期（`YYYY-MM-DD`）；配置生成只认日期，不写时刻 */
+export function todayIsoDate(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10)
+}
+
+/** TOML 基本字符串转义（reason 全是单行；只处理会破坏语法的 `\` / `"` / 换行） */
+export function tomlString(value: string): string {
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, '\\n')}"`
+}
+
+/**
+ * 从真源生成 osv-scanner 配置（纯函数：不读时间、不读文件）。
+ *
+ * 条目来源两条，按 GHSA 去重、升序输出：
+ * - `audit.ignore`（接受登记）：reason 指向登记簿分组判据；
+ * - audit 快照（已知残余，当前是 hbs）：reason 指向 `pnpm-workspace.yaml` 文件尾的残余注释
+ *   与快照文件。**它也要有 ignore 条目** —— 否则每周扫描会被这条已知残余长期打红，闸门
+ *   很快就会被无视；reason 写清「不属于接受登记」，避免把它读成已接受。
+ *
+ * 两本账理论上不相交；真出现同一 GHSA 时**快照口径优先**（真实欠账的标签不能被接受登记覆盖）。
+ *
+ * 第三段是 `[[PackageOverrides]]`（{@link OSV_PACKAGE_OVERRIDES}）：OSV 专属的数据质量例外，
+ * 作用域精确到包版本，**不进入** `IgnoredVulns` / `audit.ignore`（理由见该常量的注释）。
+ */
+export function buildOsvConfig(
+  ignoreEntries: readonly IgnoreEntry[],
+  baseline: readonly AuditBaselineEntry[],
+  generatedOn: string,
+): OsvConfig {
+  const effectiveUntil = isoDateAfterDays(generatedOn, OSV_CONFIG_TTL_DAYS)
+  const byId = new Map<string, OsvIgnoredEntry>()
+  for (const entry of ignoreEntries) {
+    if (byId.has(entry.ghsa)) continue
+    byId.set(entry.ghsa, {
+      id: entry.ghsa,
+      reason:
+        `已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：${entry.group}）。` +
+        `到期后扫描复红，触发季度复核；续期前先复核该条仍成立。`,
+      effectiveUntil,
+    })
+  }
+  const baselinePkgs = new Map<string, string[]>()
+  for (const entry of baseline) {
+    const pkgs = baselinePkgs.get(entry.ghsa) ?? []
+    if (!pkgs.includes(entry.pkg)) pkgs.push(entry.pkg)
+    baselinePkgs.set(entry.ghsa, pkgs)
+  }
+  for (const [id, pkgs] of baselinePkgs) {
+    byId.set(id, {
+      id,
+      reason:
+        `已知残余，见 pnpm-workspace.yaml 文件尾「残余」注释与 ${AUDIT_BASELINE_FILE}` +
+        `（${pkgs.sort().join(' / ')}）。真实可达、上游无补丁，不属于接受登记；` +
+        `到期后扫描复红，触发季度复核。`,
+      effectiveUntil,
+    })
+  }
+  const entries = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id))
+  const ignoreCount = new Set(ignoreEntries.map((entry) => entry.ghsa)).size
+  const baselineCount = baselinePkgs.size
+  const text = [
+    '# osv-scanner 配置（第二审计源的投影，不是真源）',
+    '# 由 `pnpm walnut security:reconcile --emit-osv-config` 机械生成：',
+    `#   - pnpm-workspace.yaml#audit.ignore（${ignoreCount} 条接受登记）`,
+    ...(baselineCount > 0 ? [`#   - ${AUDIT_BASELINE_FILE}（${baselineCount} 条已知残余）`] : []),
+    `# 合计 ${entries.length} 条 [[IgnoredVulns]]；生成日 ${generatedOn}，` +
+      `effectiveUntil ${effectiveUntil}（生成日 + ${OSV_CONFIG_TTL_DAYS} 天）。`,
+    ...(OSV_PACKAGE_OVERRIDES.length > 0
+      ? [
+          `# 另 ${OSV_PACKAGE_OVERRIDES.length} 条 [[PackageOverrides]]：OSV 数据质量例外，` +
+            '不是接受登记，作用域精确到包版本。',
+        ]
+      : []),
+    '# 到期后扫描复红，触发季度复核；续期须先复核该条仍成立，再重跑生成器。',
+    '# 不要手改本文件：改真源（audit.ignore / 残余注释 / 快照）后重跑生成器。',
+    '#',
+    `# 扫描：osv-scanner scan source -L pnpm-lock.yaml --config ${OSV_CONFIG_FILE}`,
+    '',
+    ...entries.flatMap((entry) => [
+      '[[IgnoredVulns]]',
+      `id = ${tomlString(entry.id)}`,
+      `reason = ${tomlString(entry.reason)}`,
+      `effectiveUntil = ${entry.effectiveUntil}`,
+      '',
+    ]),
+    ...OSV_PACKAGE_OVERRIDES.flatMap((override) => [
+      '[[PackageOverrides]]',
+      `name = ${tomlString(override.name)}`,
+      `version = ${tomlString(override.version)}`,
+      `ecosystem = ${tomlString(override.ecosystem)}`,
+      'vulnerability.ignore = true',
+      `effectiveUntil = ${effectiveUntil}`,
+      `reason = ${tomlString(override.reason)}`,
+      '',
+    ]),
+  ].join('\n')
+  return { generatedOn, effectiveUntil, entries, overrides: OSV_PACKAGE_OVERRIDES, text }
 }
 
 /**
@@ -402,33 +659,47 @@ function printBucket(title: string, bucket: readonly DependabotAlert[]): void {
 export interface ReconcileFlags {
   /** `--emit-triage-rule`：只生成规则内容（离线，不拉 GitHub），写到 {@link TRIAGE_RULE_FILE} */
   emitTriageRule: boolean
+  /** `--emit-osv-config`：从登记簿 + 快照生成根目录 `osv-scanner.toml`（离线） */
+  emitOsvConfig: boolean
 }
 
 /** 解析本命令的旗标；未知参数报错（避免拼错后被静默忽略） */
 export function parseReconcileFlags(argv: readonly string[]): ReconcileFlags {
   let emitTriageRule = false
+  let emitOsvConfig = false
   for (const arg of argv) {
     if (arg === '--emit-triage-rule') {
       emitTriageRule = true
       continue
     }
+    if (arg === '--emit-osv-config') {
+      emitOsvConfig = true
+      continue
+    }
     throw new PreconditionError(
       `security:reconcile 不认识的参数「${arg}」；` +
-        '用法：pnpm walnut security:reconcile [--emit-triage-rule]',
+        '用法：pnpm walnut security:reconcile [--emit-triage-rule] [--emit-osv-config]',
     )
   }
-  return { emitTriageRule }
+  return { emitTriageRule, emitOsvConfig }
 }
 
 /** 读本地登记簿与快照（两个命令形态都要用；不涉及网络与凭据） */
 function readRegistries(): {
+  ignoreEntries: IgnoreEntry[]
   ignoreGhsas: string[]
   baseline: AuditBaselineEntry[]
   present: boolean
 } {
   const workspaceText = fs.readFileSync(path.join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8')
   const { entries, present } = readBaseline()
-  return { ignoreGhsas: extractIgnoreGhsas(workspaceText), baseline: entries, present }
+  const ignoreEntries = extractIgnoreEntries(workspaceText)
+  return {
+    ignoreEntries,
+    ignoreGhsas: ignoreEntries.map((entry) => entry.ghsa),
+    baseline: entries,
+    present,
+  }
 }
 
 /** 生成并写入规则内容；路径打印出来供复制（`.tmp/` 是 gitignored 的临时产物） */
@@ -457,20 +728,44 @@ function emitTriageRuleText(
   )
 }
 
-/** `pnpm walnut security:reconcile [--emit-triage-rule]`（只读；不执行 dismiss） */
+/** 生成并写入 osv-scanner 配置；生成日固定为今天（UTC），到期日 = 今天 + 90 天 */
+function emitOsvConfigText(
+  ignoreEntries: readonly IgnoreEntry[],
+  baseline: readonly AuditBaselineEntry[],
+  generatedOn: string = todayIsoDate(),
+): void {
+  const config = buildOsvConfig(ignoreEntries, baseline, generatedOn)
+  const file = path.join(REPO_ROOT, OSV_CONFIG_FILE)
+  fs.writeFileSync(file, config.text, 'utf8')
+  const ignoreCount = new Set(ignoreEntries.map((entry) => entry.ghsa)).size
+  const baselineCount = new Set(baseline.map((entry) => entry.ghsa)).size
+  out(
+    `osv-scanner 配置已写入 ${OSV_CONFIG_FILE}（${config.entries.length} 条 [[IgnoredVulns]]）：${file}`,
+  )
+  out(
+    `   来源：audit.ignore ${ignoreCount} 条 + 已知残余 ${baselineCount} 条；` +
+      `另有 ${config.overrides.length} 条 OSV 数据质量例外（[[PackageOverrides]]，不是接受登记）；` +
+      `生成日 ${config.generatedOn}，effectiveUntil ${config.effectiveUntil}（+${OSV_CONFIG_TTL_DAYS} 天）。`,
+  )
+  out(
+    '到期后 OSV 扫描会重新报红，届时按文档站 dependency-security 页的季度复核流程处理，' +
+      '再重跑本命令续期；它不是 audit:check 的替代品。',
+  )
+}
+
+/** `pnpm walnut security:reconcile [--emit-triage-rule] [--emit-osv-config]`（只读；不执行 dismiss） */
 export async function main(argv: readonly string[] = []): Promise<void> {
   const flags = parseReconcileFlags(argv)
-  const { ignoreGhsas, baseline, present } = readRegistries()
+  const { ignoreEntries, ignoreGhsas, baseline, present } = readRegistries()
   if (!present) {
     out(
       `提示：audit 快照（${AUDIT_BASELINE_FILE}）尚未生成 —— 「应关注」清单为空。` +
         '先跑 `pnpm walnut audit:baseline`，再重新对账。',
     )
   }
-  if (flags.emitTriageRule) {
-    emitTriageRuleText(ignoreGhsas, baseline)
-    return
-  }
+  if (flags.emitTriageRule) emitTriageRuleText(ignoreGhsas, baseline)
+  if (flags.emitOsvConfig) emitOsvConfigText(ignoreEntries, baseline)
+  if (flags.emitTriageRule || flags.emitOsvConfig) return
   const repo = resolveRepo()
   const token = readGithubToken(repo.host)
   const [open, autoDismissed] = await Promise.all([

@@ -204,6 +204,11 @@ describe('resolveCommandArgv —— 按名解析', () => {
     expect(resolveCommandArgv(['lint', '--force'])).toEqual(['lint', '--force'])
   })
 
+  it('与 pnpm 原生命令同名的根脚本必须加 run（裸 sbom 会走内置命令）', () => {
+    expect(resolveCommandArgv(['sbom'])).toEqual(['run', 'sbom'])
+    expect(resolveCommandArgv(['sbom', '--x'])).toEqual(['run', 'sbom', '--x'])
+  })
+
   it('自定义命令没有可展开的 argv ⇒ 原样返回', () => {
     expect(resolveCommandArgv(['clean:all', '--dry-run'])).toEqual(['clean:all', '--dry-run'])
   })
@@ -234,6 +239,12 @@ describe('resolveCommandArgv —— 按名解析', () => {
         expect(resolved.length, `${command.id}: exec 后面没有命令`).toBeGreaterThan(1)
       } else if (head === '-C') {
         expect(second, `${command.id}: -C 后面没有目录`).toBeTruthy()
+      } else if (head === 'run') {
+        // 与 pnpm 原生同名 / 需要经 run 调用的根脚本（sbom）：第二词必须是真的根脚本
+        expect(second, `${command.id}: run 后面没有根脚本`).toBeTruthy()
+        expect(rootScripts.has(second!), `${command.id}: run 后面的 \`${second}\` 不是根脚本`).toBe(
+          true,
+        )
       } else {
         expect(rootScripts.has(head!), `${command.id} 展开后的首词 \`${head}\` 不是根脚本`).toBe(
           true,

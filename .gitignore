@@ -57,6 +57,9 @@ apps/server/.data/
 # `.tmp/dependabot-triage-rule.txt`：auto-triage 规则只能网页建，文件只是复制源，不是真源）
 .tmp/
 
+# SBOM 制品（`pnpm sbom` 的 CycloneDX 产物；作为发版资产 / CI artifact 上传，不进仓）
+sbom/
+
 # 发版
 # 意图 `*.md` 是**发版过程的临时产物**：`pnpm change` 生成 → `pnpm version -r` 消费 → 脚本立刻删掉。
 # 所以不进 git（2026-09-30 改的口径；旧注释写着"必须提交"，那会让失败的半程状态被提交进来 ——

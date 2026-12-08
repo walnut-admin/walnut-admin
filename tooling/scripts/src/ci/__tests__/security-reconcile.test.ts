@@ -9,16 +9,21 @@
  */
 
 import type { AuditBaselineEntry } from '../audit-gate.ts'
-import type { DependabotAlert } from '../security-reconcile.ts'
+import type { DependabotAlert, IgnoreEntry } from '../security-reconcile.ts'
 import { describe, expect, it } from 'vitest'
 import {
+  buildOsvConfig,
   buildTriageRule,
+  extractIgnoreEntries,
   extractIgnoreGhsas,
+  isoDateAfterDays,
+  OSV_CONFIG_TTL_DAYS,
   parseDependabotAlerts,
   parseNextLink,
   parseReconcileFlags,
   reconcileBuckets,
   reconcileInvariant,
+  tomlString,
   TRIAGE_RULE_NAME,
 } from '../security-reconcile.ts'
 
@@ -298,16 +303,205 @@ describe('buildTriageRule —— auto-triage 规则内容', () => {
   })
 })
 
+describe('extractIgnoreEntries —— 登记条目与分组锚点', () => {
+  it('把条目挂到上方 ── 分组头；头部符号被剥掉', () => {
+    const yaml = [
+      'audit:',
+      '  ignore:',
+      '    # ── docs 站：vitepress 段 ──',
+      '    # 只在构建期可达。',
+      '    - GHSA-aaaa-bbbb-cccc',
+      '    - GHSA-dddd-eeee-ffff',
+    ].join('\n')
+    expect(extractIgnoreEntries(yaml)).toEqual([
+      { ghsa: 'GHSA-aaaa-bbbb-cccc', group: 'docs 站：vitepress 段' },
+      { ghsa: 'GHSA-dddd-eeee-ffff', group: 'docs 站：vitepress 段' },
+    ])
+  })
+
+  it('没有 ── 头时用注释块首行；后续条目沿用上一个分组', () => {
+    const yaml = [
+      'audit:',
+      '  ignore:',
+      '    # lodash@4.17.21：Taro 构建期副本。',
+      '    # 升级随 Taro 批次。',
+      '    - GHSA-aaaa-bbbb-cccc',
+      '    # ── 下一组 ──',
+      '    - GHSA-dddd-eeee-ffff',
+    ].join('\n')
+    expect(extractIgnoreEntries(yaml)).toEqual([
+      { ghsa: 'GHSA-aaaa-bbbb-cccc', group: 'lodash@4.17.21：Taro 构建期副本。' },
+      { ghsa: 'GHSA-dddd-eeee-ffff', group: '下一组' },
+    ])
+  })
+
+  it('分组标签超过 80 字符时截断（reason 不跟着注释无限膨胀）', () => {
+    const long = `# ${'很长的说明'.repeat(30)}`
+    const yaml = ['audit:', '  ignore:', `    ${long}`, '    - GHSA-aaaa-bbbb-cccc'].join('\n')
+    const [entry] = extractIgnoreEntries(yaml)
+    expect(entry?.group.length).toBe(80)
+    expect(entry?.group.endsWith('…')).toBe(true)
+  })
+
+  it('旧键 / 非数组 / 空条目都不算登记；重复 GHSA 只留第一次', () => {
+    expect(extractIgnoreEntries('auditConfig:\n  ignoreGhsas:\n    - GHSA-1111-2222-3333')).toEqual(
+      [],
+    )
+    expect(extractIgnoreEntries('audit:\n  ignore: nope')).toEqual([])
+    const yaml = [
+      'audit:',
+      '  ignore:',
+      '    - GHSA-aaaa-bbbb-cccc',
+      '    - GHSA-aaaa-bbbb-cccc',
+      '    - GHSA-dddd-eeee-ffff',
+    ].join('\n')
+    expect(extractIgnoreEntries(yaml).map((entry) => entry.ghsa)).toEqual([
+      'GHSA-aaaa-bbbb-cccc',
+      'GHSA-dddd-eeee-ffff',
+    ])
+  })
+})
+
+describe('isoDateAfterDays —— 到期日算术', () => {
+  it('跨年：2026-12-08 + 90 天 = 2027-03-08（季度复核口径）', () => {
+    expect(OSV_CONFIG_TTL_DAYS).toBe(90)
+    expect(isoDateAfterDays('2026-12-08', 90)).toBe('2027-03-08')
+  })
+
+  it('闰年与年末边界', () => {
+    expect(isoDateAfterDays('2028-02-29', 1)).toBe('2028-03-01')
+    expect(isoDateAfterDays('2026-12-31', 1)).toBe('2027-01-01')
+    expect(isoDateAfterDays('2027-03-08', -90)).toBe('2026-12-08')
+  })
+
+  it('畸形 / 不存在的日期直接抛（不静默滚动）', () => {
+    expect(() => isoDateAfterDays('2026-02-30', 90)).toThrow(/真实存在/)
+    expect(() => isoDateAfterDays('2026-12-8', 90)).toThrow(/YYYY-MM-DD/)
+    expect(() => isoDateAfterDays('not-a-date', 90)).toThrow(/YYYY-MM-DD/)
+  })
+})
+
+describe('tomlString —— 基本字符串转义', () => {
+  it('普通中文 / 括号 / 反引号原样保留', () => {
+    expect(tomlString('分组：docs 站（判据①）')).toBe('"分组：docs 站（判据①）"')
+  })
+
+  it('引号 / 反斜杠 / 换行会被转义', () => {
+    expect(tomlString('a"b\\c\nd')).toBe('"a\\"b\\\\c\\nd"')
+  })
+})
+
+describe('buildOsvConfig —— osv-scanner 投影', () => {
+  function ignore(ghsa: string, group = '测试分组'): IgnoreEntry {
+    return { ghsa, group }
+  }
+
+  it('42 条 audit.ignore + hbs = 43 条 IgnoredVulns，hbs 带残余指针', () => {
+    const ignores = Array.from({ length: 42 }, (_, index) =>
+      ignore(`GHSA-${String(index).padStart(4, '0')}-bbbb-cccc`),
+    )
+    const baseline = [entry('GHSA-7f5c-rpf4-86p8', 'hbs')]
+    const config = buildOsvConfig(ignores, baseline, '2026-12-08')
+
+    expect(config.generatedOn).toBe('2026-12-08')
+    expect(config.effectiveUntil).toBe('2027-03-08')
+    expect(config.entries).toHaveLength(43)
+    const ids = config.entries.map((item) => item.id)
+    expect(ids).toEqual([...ids].sort((a, b) => a.localeCompare(b)))
+    expect(new Set(ids).size).toBe(43)
+    expect(config.text.match(/^\[\[IgnoredVulns\]\]$/gm)).toHaveLength(43)
+
+    const hbs = config.entries.find((item) => item.id === 'GHSA-7f5c-rpf4-86p8')
+    expect(hbs).toBeDefined()
+    expect(hbs?.effectiveUntil).toBe('2027-03-08')
+    expect(hbs?.reason).toContain('文件尾「残余」注释')
+    expect(hbs?.reason).toContain('audit-baseline.json')
+    expect(hbs?.reason).toContain('不属于接受登记')
+
+    const sample = config.entries.find((item) => item.id === 'GHSA-0000-bbbb-cccc')
+    expect(sample?.reason).toContain('pnpm-workspace.yaml#audit.ignore')
+    expect(sample?.reason).toContain('分组：测试分组')
+    expect(sample?.reason).toContain('到期后扫描复红')
+
+    // OSV 数据质量例外：不进 IgnoredVulns（数量仍是 43），单独一段 PackageOverrides
+    expect(config.overrides).toHaveLength(1)
+    expect(config.overrides[0]).toMatchObject({
+      name: 'vue-i18n',
+      version: '11.4.24',
+      ecosystem: 'npm',
+    })
+    expect(config.overrides[0]?.reason).toContain('GHSA-mp7h-j8pr-w35w')
+    expect(config.text).toContain('[[PackageOverrides]]')
+    expect(config.text).toContain('vulnerability.ignore = true')
+    expect(config.text).toContain('name = "vue-i18n"')
+    expect(config.text).toContain('version = "11.4.24"')
+    // PackageOverrides 与 IgnoredVulns 同一天到期
+    expect(config.text.match(/effectiveUntil = 2027-03-08/g)).toHaveLength(44)
+  })
+
+  it('hbs 若被误登进 audit.ignore：快照口径优先，总数回到 42、reason 仍是残余', () => {
+    const ignores = [
+      ...Array.from({ length: 41 }, (_, index) =>
+        ignore(`GHSA-${String(index).padStart(4, '0')}-bbbb-cccc`),
+      ),
+      ignore('GHSA-7f5c-rpf4-86p8'),
+    ]
+    const config = buildOsvConfig(ignores, [entry('GHSA-7f5c-rpf4-86p8', 'hbs')], '2026-12-08')
+    expect(config.entries).toHaveLength(42)
+    expect(config.entries.filter((item) => item.id === 'GHSA-7f5c-rpf4-86p8')).toHaveLength(1)
+    const hbs = config.entries.find((item) => item.id === 'GHSA-7f5c-rpf4-86p8')
+    expect(hbs?.reason).toContain('已知残余')
+    expect(hbs?.reason).not.toContain('已按 pnpm-workspace.yaml#audit.ignore 登记接受')
+  })
+
+  it('同一快照 GHSA 的多个包合并进一条 reason', () => {
+    const config = buildOsvConfig(
+      [],
+      [entry('GHSA-aaaa-bbbb-cccc', 'pkg-b'), entry('GHSA-aaaa-bbbb-cccc', 'pkg-a')],
+      '2026-12-08',
+    )
+    expect(config.entries).toHaveLength(1)
+    expect(config.entries[0]?.reason).toContain('pkg-a / pkg-b')
+  })
+
+  it('快照为空时没有残余段，条目数 = 登记数，文件头写明来源', () => {
+    const config = buildOsvConfig([ignore('GHSA-aaaa-bbbb-cccc')], [], '2026-12-08')
+    expect(config.entries).toHaveLength(1)
+    expect(config.text).not.toContain('已知残余')
+    expect(config.text).toContain('audit.ignore（1 条接受登记）')
+    expect(config.text).toContain('effectiveUntil 2027-03-08')
+    expect(config.text).toContain('不要手改本文件')
+  })
+})
+
 describe('parseReconcileFlags —— 参数形态', () => {
   it('默认只对账，不给旗标', () => {
-    expect(parseReconcileFlags([])).toEqual({ emitTriageRule: false })
+    expect(parseReconcileFlags([])).toEqual({ emitTriageRule: false, emitOsvConfig: false })
   })
 
   it('--emit-triage-rule 打开规则生成', () => {
-    expect(parseReconcileFlags(['--emit-triage-rule'])).toEqual({ emitTriageRule: true })
+    expect(parseReconcileFlags(['--emit-triage-rule'])).toEqual({
+      emitTriageRule: true,
+      emitOsvConfig: false,
+    })
+  })
+
+  it('--emit-osv-config 打开 osv 配置投影生成', () => {
+    expect(parseReconcileFlags(['--emit-osv-config'])).toEqual({
+      emitTriageRule: false,
+      emitOsvConfig: true,
+    })
+  })
+
+  it('两个 --emit-* 可以同时给（分别写各自文件，不互斥）', () => {
+    expect(parseReconcileFlags(['--emit-osv-config', '--emit-triage-rule'])).toEqual({
+      emitTriageRule: true,
+      emitOsvConfig: true,
+    })
   })
 
   it('未知参数报前置条件错误（不静默忽略拼错的旗标）', () => {
     expect(() => parseReconcileFlags(['--emit-triage'])).toThrow(/不认识的参数/)
+    expect(() => parseReconcileFlags(['--emit-osv'])).toThrow(/不认识的参数/)
   })
 })

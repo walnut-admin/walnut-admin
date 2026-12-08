@@ -44,6 +44,7 @@
     "walnut-docs-version": "./bin/docs-version.ts",
     "walnut-lint-emoji": "./bin/check-emoji.ts",
     "walnut-lint-workflows": "./bin/lint-workflows.ts",
+    "walnut-osv-scan": "./bin/osv-scan.ts",
     "walnut-prepush": "./bin/prepush.ts",
     "walnut-scaffold-lib": "./bin/scaffold-lib.ts",
     "walnut-security-reconcile": "./bin/security-reconcile.ts",
