@@ -616,6 +616,14 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-check-catalog-lockstep'],
   },
   {
+    id: 'dedupe:check',
+    group: '门禁',
+    label: '锁文件去重卫生（pnpm dedupe --check + 重复统计）',
+    why: 'frozen 安装不会主动 dedupe（pnpm 12 的 autoDedupe 只在非 frozen 安装时生效），可去重项会随一次手工 install / 升级静默长回来，重复副本里可能带着已修的旧版本。它只是卫生门禁，不是安全门禁；输出附 resolved components / duplicated names 等信息性计数，严格预算阈值待基线稳定后另开。',
+    argv: ['exec', 'walnut-dedupe-check'],
+    budgetMs: 5 * MINUTE,
+  },
+  {
     id: 'audit:check',
     group: '门禁',
     label: '依赖审计快照比较（当前 pnpm audit 命中 ⊆ 快照）',

@@ -40,6 +40,7 @@
     "walnut-db-seed-pg": "./bin/db-seed-pg.ts",
     "walnut-db-seed-reshape": "./bin/db-seed-reshape.ts",
     "walnut-db-verify-seed": "./bin/db-verify-seed.ts",
+    "walnut-dedupe-check": "./bin/dedupe-check.ts",
     "walnut-docs-version": "./bin/docs-version.ts",
     "walnut-lint-emoji": "./bin/check-emoji.ts",
     "walnut-lint-workflows": "./bin/lint-workflows.ts",
