@@ -216,6 +216,10 @@
     - wise-swans-sleep
     - young-icons-tell
     - young-waves-reply
+"@walnut/admin@0.2.5":
+  dir: apps/admin
+  intents:
+    - wicked-rocks-wink
 "@walnut/api-types@0.2.0":
   dir: packages/generated/api-types
   intents:
@@ -245,6 +249,10 @@
     - wise-forks-greet
     - wise-kids-train
     - wise-swans-sleep
+"@walnut/api-types@0.2.5":
+  dir: packages/generated/api-types
+  intents:
+    - wicked-rocks-wink
 "@walnut/client@0.1.0":
   dir: packages/platform-web/client
   intents:
@@ -278,6 +286,10 @@
     - tidy-pandas-draw
     - warm-eggs-mix
     - wise-swans-sleep
+"@walnut/client@0.2.5":
+  dir: packages/platform-web/client
+  intents:
+    - wicked-rocks-wink
 "@walnut/commitlint-config@0.1.0":
   dir: packages/tooling/commitlint-config
   intents:
@@ -298,6 +310,10 @@
     - sour-seas-rest
     - warm-eggs-mix
     - wise-swans-sleep
+"@walnut/commitlint-config@0.2.5":
+  dir: tooling/commitlint-config
+  intents:
+    - wicked-rocks-wink
 "@walnut/contract@0.1.0":
   dir: packages/platform-any/contract
   intents:
@@ -347,6 +363,10 @@
     - wise-swans-join
     - wise-swans-sleep
     - young-icons-tell
+"@walnut/contract@0.2.5":
+  dir: packages/platform-any/contract
+  intents:
+    - wicked-rocks-wink
 "@walnut/desktop@0.2.0":
   dir: apps/desktop
   intents:
@@ -356,6 +376,10 @@
     - little-hairs-pay
     - neat-houses-knock
     - proud-mugs-turn
+"@walnut/desktop@0.2.5":
+  dir: apps/desktop
+  intents:
+    - wicked-rocks-wink
 "@walnut/docs@0.1.0":
   dir: apps/docs
   intents:
@@ -502,6 +526,11 @@
     - wise-swans-sleep
     - young-books-shout
     - young-books-tap
+"@walnut/docs@0.2.5":
+  dir: apps/docs
+  intents:
+    - silly-hairs-pump
+    - wicked-rocks-wink
 "@walnut/e2e@0.2.0":
   dir: apps/e2e
   intents:
@@ -542,6 +571,10 @@
     - wide-pears-peel
     - wise-jars-behave
     - wise-swans-sleep
+"@walnut/e2e@0.2.5":
+  dir: apps/e2e
+  intents:
+    - wicked-rocks-wink
 "@walnut/eslint-config@0.1.0":
   dir: packages/tooling/eslint-config
   intents:
@@ -567,6 +600,10 @@
     - strong-lions-yell
     - warm-eggs-mix
     - wise-swans-sleep
+"@walnut/eslint-config@0.2.5":
+  dir: tooling/eslint-config
+  intents:
+    - wicked-rocks-wink
 "@walnut/hoc@0.2.0":
   dir: packages/platform-web/hoc
   intents:
@@ -578,6 +615,10 @@
     - tiny-moons-marry
     - wide-clocks-punch
     - wild-fishes-sit
+"@walnut/hoc@0.2.5":
+  dir: packages/platform-web/hoc
+  intents:
+    - wicked-rocks-wink
 "@walnut/http@0.1.0":
   dir: packages/platform-web/http
   intents:
@@ -601,15 +642,27 @@
     - tiny-worms-complain
     - warm-eggs-mix
     - wise-swans-sleep
+"@walnut/http@0.2.5":
+  dir: packages/platform-web/http
+  intents:
+    - wicked-rocks-wink
 "@walnut/miniapp@0.2.0":
   dir: apps/miniapp
   intents:
     - kind-kids-tickle
+"@walnut/miniapp@0.2.5":
+  dir: apps/miniapp
+  intents:
+    - wicked-rocks-wink
 "@walnut/mobile-app@0.2.0":
   dir: apps/mobile-app
   intents:
     - famous-kings-worry
     - wise-plums-ring
+"@walnut/mobile-app@0.2.5":
+  dir: apps/mobile-app
+  intents:
+    - wicked-rocks-wink
 "@walnut/release@0.1.0":
   dir: packages/tooling/release
   intents:
@@ -662,6 +715,11 @@
     - tame-geese-matter
     - wet-lions-pump
     - wise-swans-sleep
+"@walnut/release@0.2.5":
+  dir: tooling/release
+  intents:
+    - silly-hairs-pump
+    - wicked-rocks-wink
 "@walnut/scripts@0.1.0":
   dir: packages/tooling/scripts
   intents:
@@ -914,6 +972,12 @@
   dir: tooling/scripts
   intents:
     - cool-ducks-care
+"@walnut/scripts@0.2.5":
+  dir: tooling/scripts
+  intents:
+    - large-mice-start
+    - wet-rings-cheer
+    - wicked-rocks-wink
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
@@ -1134,6 +1198,10 @@
   dir: apps/server
   intents:
     - new-insects-fry
+"@walnut/server@0.2.5":
+  dir: apps/server
+  intents:
+    - wicked-rocks-wink
 "@walnut/tsconfig@0.1.0":
   dir: packages/tooling/tsconfig
   intents:
@@ -1148,6 +1216,10 @@
     - honest-boats-report
     - modern-crabs-remember
     - sour-seas-rest
+"@walnut/tsconfig@0.2.5":
+  dir: tooling/tsconfig
+  intents:
+    - wicked-rocks-wink
 "@walnut/types@0.1.0":
   dir: packages/platform-any/types
   intents:
@@ -1165,6 +1237,10 @@
     - sour-seas-rest
     - warm-eggs-mix
     - wise-swans-sleep
+"@walnut/types@0.2.5":
+  dir: packages/platform-any/types
+  intents:
+    - wicked-rocks-wink
 "@walnut/ui-composite@0.2.0":
   dir: packages/platform-web/ui/composite
   intents:
@@ -1203,6 +1279,10 @@
     - tough-hounds-ask
     - weak-apes-move
     - weak-jars-joke
+"@walnut/ui-composite@0.2.5":
+  dir: packages/platform-web/ui/composite
+  intents:
+    - wicked-rocks-wink
 "@walnut/ui-motion@0.2.0":
   dir: packages/platform-web/ui/motion
   intents:
@@ -1211,6 +1291,10 @@
     - light-flies-complain
     - mighty-doors-flash
     - spicy-rings-thank
+"@walnut/ui-motion@0.2.5":
+  dir: packages/platform-web/ui/motion
+  intents:
+    - wicked-rocks-wink
 "@walnut/ui-plugin@0.2.0":
   dir: packages/platform-web/ui/plugin
   intents:
@@ -1234,6 +1318,10 @@
     - warm-pigs-dig
     - warm-suns-stand
     - young-onions-flash
+"@walnut/ui-plugin@0.2.5":
+  dir: packages/platform-web/ui/plugin
+  intents:
+    - wicked-rocks-wink
 "@walnut/ui@0.1.0":
   dir: packages/platform-web/ui
   intents:
@@ -1259,6 +1347,10 @@
     - spicy-eels-lie
     - tame-beds-sit
     - vast-jars-burn
+"@walnut/ui@0.2.5":
+  dir: packages/platform-web/ui/base
+  intents:
+    - wicked-rocks-wink
 "@walnut/utils@0.1.0":
   dir: packages/platform-any/utils-core
   intents:
@@ -1287,6 +1379,10 @@
     - warm-eggs-mix
     - warm-forks-brush
     - wise-swans-sleep
+"@walnut/utils@0.2.5":
+  dir: packages/platform-any/utils-core
+  intents:
+    - wicked-rocks-wink
 "@walnut/vite-config@0.2.0":
   dir: tooling/vite-config
   intents:
@@ -1308,6 +1404,10 @@
     - sour-seas-rest
     - tidy-cows-greet
     - wise-swans-sleep
+"@walnut/vite-config@0.2.5":
+  dir: tooling/vite-config
+  intents:
+    - wicked-rocks-wink
 "@walnut/vitest-config@0.1.0":
   dir: packages/tooling/vitest-config
   intents:
@@ -1326,3 +1426,7 @@
     - sour-seas-rest
     - warm-eggs-mix
     - wise-swans-sleep
+"@walnut/vitest-config@0.2.5":
+  dir: tooling/vitest-config
+  intents:
+    - wicked-rocks-wink

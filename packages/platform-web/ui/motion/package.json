@@ -1,6 +1,6 @@
 {
   "name": "@walnut/ui-motion",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "description": "Walnut Admin 的 UI 动效层：过渡 / 翻牌 / 滚动文本，源码直消费，peer 只有 vue",
   "license": "MIT",

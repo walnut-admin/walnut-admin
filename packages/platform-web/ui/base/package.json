@@ -1,6 +1,6 @@
 {
   "name": "@walnut/ui",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "description": "Walnut Admin 的纯净 UI 组件包：naive-ui 透传与零依赖展示原语，源码直消费",
   "license": "MIT",
