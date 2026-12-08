@@ -369,7 +369,12 @@ jobs:
             # 服务器端登录 TCR：runner 上的 docker login 不作用于服务器
             echo "${{ secrets.TCR_PASSWORD }}" | docker login ccr.ccs.tencentyun.com -u "${{ secrets.TCR_USERNAME }}" --password-stdin
 
-            docker compose pull
+            # 只拉**应用镜像**（都是 TCR 上的本次 tag）：backend / frontend / nginx / worker。
+            # 基础镜像（postgres / redis）本来就在服务器常驻运行，每次部署重拉它们没有意义，
+            # 而且会被 Docker Hub 的镜像源拖死 —— 2026-12-08 实测 daocloud 的 OCI referrers
+            # 接口持续 502/504（`docker compose pull` 全量拉时 manifest 拉到了、referrers 查询
+            # 必然红），三次部署全部卡在 `up` 之前。Docker Hub 源故障不该拦住一次应用发布。
+            docker compose pull backend frontend nginx worker
 
             # **先起容器、不等健康**：空库环境下后端会在启动期读不到 app_setting 而报错
             # （2026-09-30 实测：AppTechTasksService 在 onModuleInit 里 getSetting → JSON.parse('undefined')
@@ -381,6 +386,14 @@ jobs:
             # 旧 compose 留下的 prod-mongodb-* 在这里被清掉。它**只删除服务集合里不存在的容器**，
             # 不碰任何数据卷 —— mongo 数据卷仍保留在服务器上，由所有者确认后手工处理。
             docker compose up -d --remove-orphans
+            # 应用容器每次部署**强制重建**（不碰 postgres/redis）：
+            #   · post-verify 判的是 `docker inspect` 的 RestartCount（自容器创建以来的累计值）
+            #     必须为 0 —— 不重建，历史崩溃计数会一直挂着（v0.2.5 空库崩溃期留下 2 次）；
+            #   · `Wait for health` 用 `docker compose logs --tail=40 backend | grep ERROR`
+            #     扫**累计日志** —— 不重建，上一轮 post-verify 探测 `/` 打的 `Cannot GET /`
+            #     会留在尾部，把一次正常的重复部署判红。
+            # 这些都是「本次部署的容器/日志」语义，重建才是对的；应用容器重建只有几秒空窗。
+            docker compose up -d --no-deps --force-recreate backend frontend nginx worker
             echo "mongo 容器已按 orphan 移除（若原先存在）；数据卷保留在服务器上，如确认永不再用可手动 docker volume rm"
             echo "仍保留的 mongo 相关卷（若有）："
             docker volume ls --format '{{.Name}}' 2>/dev/null | grep -i mongo || echo "  （无）"
