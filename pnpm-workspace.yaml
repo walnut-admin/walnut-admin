@@ -880,11 +880,8 @@ catalog:
   '@vueuse/integrations': 15.1.0
   # 微信开发者工具自动化（apps/miniapp 的 test:weapp；替代官方 miniprogram-automator 0.13.0，
   # 去掉其 jimp@0.6.8 → mkdirp@0.5.1 → minimist@0.0.8 远古链）。**ESM-only**，只在小程序 e2e
-  # 脚本里用，开发者工具缺失时优雅跳过，不进任何产物。
-  # 钉 1.4.0 而不是 1.5.x：1.5.0 起 engines 抬到 `^22.23.4 || ^24.22.1 || >=26.12.1`
-  # （含传递的 @weapp-vite/qr 1.2.x），高于本仓基线 `>=24.15.0`；1.4.0 的 engines 是
-  # `^20.19.0 || >=22.12.0`，API 面与 1.5.x 相同。升级触发 = 仓库 Node 基线抬到 24.22.1+。
-  '@weapp-vite/miniprogram-automator': 1.4.0
+  # 脚本里用，开发者工具缺失时优雅跳过，不进任何产物。Node 基线 24.22.1 后随上游（1.5.x）。
+  '@weapp-vite/miniprogram-automator': 1.5.8
   '@zxcvbn-ts/core': 4.3.0
   ali-oss: 6.23.0
   animate.css: 4.1.1

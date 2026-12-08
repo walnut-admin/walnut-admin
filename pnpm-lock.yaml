@@ -529,8 +529,8 @@ catalogs:
       specifier: 15.1.0
       version: 15.1.0
     '@weapp-vite/miniprogram-automator':
-      specifier: 1.4.0
-      version: 1.4.0
+      specifier: 1.5.8
+      version: 1.5.8
     '@zxcvbn-ts/core':
       specifier: 4.3.0
       version: 4.3.0
@@ -1575,7 +1575,7 @@ importers:
         version: link:../../tooling/vitest-config
       '@weapp-vite/miniprogram-automator':
         specifier: 'catalog:'
-        version: 1.4.0(@types/node@26.6.11)
+        version: 1.5.8(@types/node@26.6.11)
       babel-preset-taro:
         specifier: 'catalog:'
         version: 4.3.3(@babel/core@7.29.17(supports-color@10.2.2))(@babel/plugin-transform-typescript@7.29.16(@babel/core@7.29.17(supports-color@10.2.2))(supports-color@10.2.2))(@vue/babel-plugin-jsx@1.5.0(@babel/core@7.29.17(supports-color@10.2.2))(supports-color@10.2.2))(supports-color@10.2.2)
@@ -8670,8 +8670,8 @@ packages:
   '@types/web-bluetooth@0.0.22':
     resolution: {integrity: sha512-4O7kU0Ut0irZvFyk3EvgDrzFYBQI80Puhkb65I7eV6WTZX4iOo5zoDrEfjDBRB7x5Stz31csoHO4hAjSiRTALw==}
 
-  '@types/ws@8.18.1':
-    resolution: {integrity: sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==}
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@types/xml2js@0.4.14':
     resolution: {integrity: sha512-4YnrRemBShWRO2QjvUin8ESA41rH+9nQGLUGZV/1IDhi3SL9OhdpNC/MrulTWuptXKwhx/aDxE7toV0f/ypIXQ==}
@@ -9229,13 +9229,13 @@ packages:
   '@vueuse/shared@9.13.0':
     resolution: {integrity: sha512-UrnhU+Cnufu4S6JLCPZnkWh0WwZGUp72ktOF2DFptMlOs3TOdVv8xJN53zhHGARmVOsz5KqOls09+J1NR6sBKw==}
 
-  '@weapp-vite/miniprogram-automator@1.4.0':
-    resolution: {integrity: sha512-4UnTVOZD7Px8R6e+0yMmfLNiUkaEGXH8BR8DPwiVNaxeQm4McBFvp3e2mgK1fSJ4u774Xy4IAd1oss0TqOUINw==}
-    engines: {node: ^20.19.0 || >=22.12.0}
+  '@weapp-vite/miniprogram-automator@1.5.8':
+    resolution: {integrity: sha512-YhdyRdW7zLtHGKQU4sQJq6yilhhJWLuKXU3EPvYb4im7WI+TEA34PnggO29Cu1S5ONcEvg38f8Ow+bbvKoCn3w==}
+    engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-vite/qr@1.1.10':
-    resolution: {integrity: sha512-NLVcSlkq1b8gzUi+uT1a6mQCSrc66nDB5KTpcCiXp6rf3CQeHFLMHmR6olfXzif9DRfta6BHeXXBdNr5oAo8jQ==}
-    engines: {node: ^20.19.0 || >=22.12.0}
+  '@weapp-vite/qr@1.2.8':
+    resolution: {integrity: sha512-qTy8jyV8HpRSCebeUE7zB+WcAHZyQUHS410kLA34B3zAaMFcoyYDXGALGI41CpwFA4gl0FzZb2s8hb/LE+Ty6g==}
+    engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
   '@webassemblyjs/ast@1.14.1':
     resolution: {integrity: sha512-nuBEDgQfm1ccRp/8bCQrx1frohyufl4JlbMMZ4P1wpeOfDhF6FQkxZJ1b/e+PLwr6X1Nhw6OLme5usuBWYBvuQ==}
@@ -18483,6 +18483,18 @@ packages:
       utf-8-validate:
         optional: true
 
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   wsl-utils@0.3.1:
     resolution: {integrity: sha512-g/eziiSUNBSsdDJtCLB8bdYEUMj4jR7AGeUo96p/3dTafgjHhpF4RiCFPiRILwjQoDXx5MqkBr4fwWtR3Ky4Wg==}
     engines: {node: '>=20'}
@@ -20302,7 +20314,7 @@ snapshots:
       moment: 2.31.0
       moment-timezone: 0.5.48
       socks-proxy-agent: 6.2.1(supports-color@10.2.2)
-      ws: 8.23.0
+      ws: 8.23.1
       xml2js: 0.6.2
     transitivePeerDependencies:
       - bufferutil
@@ -24399,7 +24411,7 @@ snapshots:
 
   '@types/web-bluetooth@0.0.22': {}
 
-  '@types/ws@8.18.1':
+  '@types/ws@8.18.2':
     dependencies:
       '@types/node': 26.6.11
 
@@ -25193,17 +25205,18 @@ snapshots:
       - '@vue/composition-api'
       - vue
 
-  '@weapp-vite/miniprogram-automator@1.4.0(@types/node@26.6.11)':
+  '@weapp-vite/miniprogram-automator@1.5.8(@types/node@26.6.11)':
     dependencies:
-      '@weapp-vite/qr': 1.1.10(@types/node@26.6.11)
+      '@types/ws': 8.18.2
+      '@weapp-vite/qr': 1.2.8(@types/node@26.6.11)
       obug: 3.0.0
-      ws: 8.23.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
       - utf-8-validate
 
-  '@weapp-vite/qr@1.1.10(@types/node@26.6.11)':
+  '@weapp-vite/qr@1.2.8(@types/node@26.6.11)':
     dependencies:
       sharp: 0.35.6(@types/node@26.6.11)
     transitivePeerDependencies:
@@ -27713,13 +27726,13 @@ snapshots:
     dependencies:
       '@types/cors': 2.8.19
       '@types/node': 26.6.11
-      '@types/ws': 8.18.1
+      '@types/ws': 8.18.2
       accepts: 1.3.8
       cookie: 0.7.2
       cors: 2.8.6
       debug: 4.4.3(supports-color@10.2.2)
       engine.io-parser: 5.2.3
-      ws: 8.23.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -30033,7 +30046,7 @@ snapshots:
       whatwg-encoding: 3.1.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 14.2.0
-      ws: 8.23.0
+      ws: 8.23.1
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - bufferutil
@@ -35545,7 +35558,7 @@ snapshots:
       '@types/serve-index': 1.9.4
       '@types/serve-static': 1.15.10
       '@types/sockjs': 0.3.36
-      '@types/ws': 8.18.1
+      '@types/ws': 8.18.2
       ansi-html-community: 0.0.8
       bonjour-service: 1.4.4
       chokidar: 3.6.0
@@ -35568,7 +35581,7 @@ snapshots:
       sockjs: 0.3.24
       spdy: 4.0.2(supports-color@10.2.2)
       webpack-dev-middleware: 5.3.4(webpack@5.105.4(@swc/core@1.16.22)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.34))(csso@5.0.5)(esbuild@0.21.5)(html-minifier-terser@6.1.0)(lightningcss@1.33.0)(postcss@8.5.34)(uglify-js@3.19.3))
-      ws: 8.23.0
+      ws: 8.23.1
     optionalDependencies:
       webpack: 5.105.4(@swc/core@1.16.22)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.34))(csso@5.0.5)(esbuild@0.21.5)(html-minifier-terser@6.1.0)(lightningcss@1.33.0)(postcss@8.5.34)(uglify-js@3.19.3)
     transitivePeerDependencies:
@@ -35844,6 +35857,8 @@ snapshots:
   wrappy@1.0.2: {}
 
   ws@8.23.0: {}
+
+  ws@8.23.1: {}
 
   wsl-utils@0.3.1:
     dependencies:

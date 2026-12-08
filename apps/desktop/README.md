@@ -6,7 +6,7 @@ Electron + electron-vite 的薄壳：主进程在 `127.0.0.1` 随机端口起 lo
 
 ## 本机环境准备
 
-- Node >= 24.15.0、pnpm >= 12.10.0；仓库根执行过 `pnpm install`（Electron 二进制随依赖下载）。
+- Node >= 24.22.1、pnpm >= 12.10.0；仓库根执行过 `pnpm install`（Electron 二进制随依赖下载）。
 - Windows x64（第一版只分发 Windows）；无需单独装 Electron / NSIS，打包资源由 electron-builder 首次下载。
 - 静态根 `apps/admin/dist` 必须存在：`pnpm --filter @walnut/admin build`。缺它时壳仍能启动，
   但窗口会显示 loopback 的 503 兜底页（`dev:smoke` 会提前判红）。

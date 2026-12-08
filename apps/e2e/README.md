@@ -170,7 +170,7 @@ docker compose -f apps/e2e/docker-compose.yml down -v
 6. **当前 profile 的三个端口空闲**（default 是 3001 / 3002 / 4173；命名 profile 是 3101–3105 /
    3011–3015 / 4181–4185 —— 后端、socket.io、静态代理）。复用已在监听的进程时见下面
    「复用已在监听的进程」（`E2E_REUSE_SERVER=1`，preflight 会改查「可达 + 身份」）。
-7. Node >= 24.15.0、pnpm >= 12（根 `package.json` 的 engines）。
+7. Node >= 24.22.1、pnpm >= 12（根 `package.json` 的 engines）。
 
 > `apps/server/env-local/.env.e2e`（prepare-db 的迁移通道文件）含数据库口令：写入时是 `0600`，
 > 文件头也写了「勿提交」，且迁移一结束就删。**Windows 上 Node 的 `mode` 基本不生效**（NTFS

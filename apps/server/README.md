@@ -37,7 +37,7 @@ apps/server/
 
 ## 环境要求
 
-- Node.js >= 24.15.0
+- Node.js >= 24.22.1
 - **PostgreSQL**（单节点即完整 ACID；本地 compose 用 `postgres:18-alpine`）
 - **Redis 7+**（本地 compose 用 `redis:8-alpine`）
 

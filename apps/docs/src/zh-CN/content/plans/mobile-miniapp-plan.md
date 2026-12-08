@@ -287,7 +287,7 @@ infra/
 
 动作：
 
-- CI 用 Node 24（Capacitor 9 CLI engines 要求 Node >= 24；仓库本身要求 Node >= 24.15.0）。
+- CI 用 Node 24（Capacitor 9 CLI engines 要求 Node >= 24；仓库本身要求 Node >= 24.22.1）。
 - 冒烟构建：web build + taro build:weapp + capacitor android assembleDebug + iOS 安装包（P0 实验三口径）一条流水线跑通；真机签名与发布仍留 Fastlane Match 文档与占位步骤。**M3 边界**：Android `assembleDebug` 只在 release tag 跑，不进 PR CI；PR 里的 mobile-app 仍只走 turbo 的 lint / types:check / test / build（`vite build`）。
 - turbo 任务与缓存：两个 app 的 build 任务声明 outputs；新增配置文件进 globalDependencies（否则改配置不失效缓存）。
 - 新门禁（如有）走三表 + `gate-wiring.test.ts` / `ci-workflow.test.ts`；prepush 表是唯一真源，不在本篇抄段清单。
