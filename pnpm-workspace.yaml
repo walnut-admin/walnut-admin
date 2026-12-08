@@ -194,9 +194,9 @@ audit:
     - GHSA-f5vj-f2hx-8m93
     - GHSA-m28w-2pqf-7qgj
     - GHSA-g84c-rxfj-3j2c
-    # ── miniapp Taro CLI 模板链：git-clone / decompress / got / phin / http-cache-semantics ──
-    # 判据②（仅构建期 / dev 工具链），decompress 兼③；以下都只在 `taro init` 脚手架或
-    # miniapp e2e（automator）路径触达，不进产物运行时。
+    # ── miniapp Taro CLI 模板链：git-clone / decompress / got / http-cache-semantics ──
+    # 判据②（仅构建期 / dev 工具链），decompress 兼③；以下都只在 `taro init` 脚手架路径
+    # 触达，不进产物运行时。
     # git-clone@0.1.0：download-git-repo 克隆模板（patched 为 null）；摘除条件 = Taro 更换模板
     # 获取方式（改 npm 包 / 内置模板）后复查。
     - GHSA-8jmw-wjr8-2x66
@@ -210,9 +210,6 @@ audit:
     # got@8.3.2 / got@9.6.0：download@7 → got@8（模板下载）与 latest-version → package-json →
     # got@9（CLI 版本查询）两条旧副本；Taro 冻结在旧 download/package-json 上，随 Taro 升级复评。
     - GHSA-pfrx-2q88-qq97
-    # phin@2.9.3：miniprogram-automator → jimp@0.6.8 → @jimp/core → phin，仅 e2e 截图比对的
-    # 图像处理路径（dev 期）；jimp 0.6.8 声明 ^2.9.1，2.x 无补丁，3.7.1 副本干净。
-    - GHSA-x565-32qp-m3vf
     # http-cache-semantics 3.8.1：got@8 → cacheable-request@2.1.4（该子链唯一 2.x 副本）带出的
     # 唯一命中；只出现在 `taro init` 模板下载链（判据③：运行期不执行模板下载），主链 4.2.0 干净。
     - GHSA-rc47-6667-2j5j
@@ -495,12 +492,6 @@ overrides:
   # NAT64、跨族 isInSubnet、zone id 二次复杂度，patched 最高到 >=10.7.4）。
   # 钉 10.7.7（10.x 线最新）；与 mongoose 同源，只影响锁文件解析，本仓无源码 import。
   ip-address: 10.7.7
-  # jpeg-js：miniapp(dev) → miniprogram-automator → jimp@0.6.8 → @jimp/jpeg（自动化截图解析，
-  # 不出包）。锁内 0.3.7 命中 GHSA-xvf7-4v9q-58w6（high，无限循环）与 GHSA-w7q9-p3jq-fmhm
-  # （moderate，资源消耗），patched >=0.4.4 / >=0.4.0。@jimp/jpeg 声明 ^0.3.4，0.3→0.4 的
-  # decode/encode API 兼容；0.4.4 是该线长期维护末版。
-  # 验收：miniapp automator 截图用例冒烟（开发者工具缺失时按脚本既定跳过）。
-  jpeg-js: 0.4.4
   # js-yaml@^3.13.1：docs(dev) → vitepress-plugin-pagefind → @sugarat/theme-shared → gray-matter
   # 的 3.x 副本。锁内 3.15.0 命中 GHSA-5p4m-2wfm-xmqj 与 GHSA-2883-xcg3-v3hh（均 high，
   # !!omap / merge key 二次复杂度，patched >=3.15.2）。selective 钉 3.15.2（in-major 补丁）。
@@ -522,17 +513,6 @@ overrides:
   # 见 auditConfig 段），不走 override。
   # 验收：pnpm audit 仅剩 hbs（快照内预期存留）+ audit:check 快照闸全绿。
   minimatch@>=11.0.0 <12: 11.0.10
-  # minimist：miniapp(dev) → miniprogram-automator → jimp@0.6.8 → @jimp/core → mkdirp@0.5.1
-  # （**exact 钉 0.0.8**）。锁内 0.0.8 命中 GHSA-vh95-rmgr-6w4m（moderate）与
-  # GHSA-xvch-5gv4-984h（critical，原型污染）。钉 1.2.8 统一到树上事实标准版本
-  # （mkdirp bin 仅做 CLI 参数解析，1.x API 兼容）；锁内 minimist 收敛为单副本。
-  # 验收：miniapp automator 冒烟；grep 锁内 minimist 仅 1.2.8。
-  minimist: 1.2.8
-  # miniprogram-automator>debug：apps/miniapp 的 test:weapp 自动化（**exact 钉 4.1.1**）。
-  # 锁内命中 GHSA-gxpj-cx7g-858c（low，ReDoS，patched >=4.3.1）。**必须 scoped**——
-  # debug 的 2.6.9/3.2.7 副本跨线，全局钉会断链；4.4.3 是树内主流副本。
-  # 验收：miniapp automator 冒烟（开发者工具缺失时优雅跳过）。
-  miniprogram-automator>debug: 4.4.3
   # moment：阿里云 SDK（@darabonba/typescript → moment / moment-timezone）与
   # winston-daily-rotate-file → file-stream-rotator 两条运行期链。锁文件 2.30.1，带 1 moderate
   # （crafted 非字符串 locale 名导致路径穿越，patched >=2.31.0）。这是 A 清单之外在残余重评估里
@@ -898,6 +878,13 @@ catalog:
   '@vue/test-utils': 2.6.0
   '@vueuse/core': 15.1.0
   '@vueuse/integrations': 15.1.0
+  # 微信开发者工具自动化（apps/miniapp 的 test:weapp；替代官方 miniprogram-automator 0.13.0，
+  # 去掉其 jimp@0.6.8 → mkdirp@0.5.1 → minimist@0.0.8 远古链）。**ESM-only**，只在小程序 e2e
+  # 脚本里用，开发者工具缺失时优雅跳过，不进任何产物。
+  # 钉 1.4.0 而不是 1.5.x：1.5.0 起 engines 抬到 `^22.23.4 || ^24.22.1 || >=26.12.1`
+  # （含传递的 @weapp-vite/qr 1.2.x），高于本仓基线 `>=24.15.0`；1.4.0 的 engines 是
+  # `^20.19.0 || >=22.12.0`，API 面与 1.5.x 相同。升级触发 = 仓库 Node 基线抬到 24.22.1+。
+  '@weapp-vite/miniprogram-automator': 1.4.0
   '@zxcvbn-ts/core': 4.3.0
   ali-oss: 6.23.0
   animate.css: 4.1.1
@@ -985,9 +972,6 @@ catalog:
   # 验收：docs build + 图型视觉回归（radar/architecture/xy/gantt/sequence/classDef）。
   mermaid: 11.16.1
   mind-elixir: 6.0.3
-  # 微信开发者工具自动化（apps/miniapp 的 test:weapp；0.13.0 是官方 npm 包当前稳定版）。
-  # 只在小程序 e2e 脚本里用，开发者工具缺失时优雅跳过，不进任何产物。
-  miniprogram-automator: 0.13.0
   murlock: 4.4.0
   naive-ui: 2.45.3
   nanoid: 6.0.2

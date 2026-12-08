@@ -92,7 +92,7 @@ pnpm --filter @walnut/miniapp test:weapp # 编译 + 微信开发者工具 automa
 pnpm --filter @walnut/miniapp test:weapp
 ```
 
-它先 `build:weapp` 出 `dist`，再用 `miniprogram-automator` 启动开发者工具，打开 `dist`，
+它先 `build:weapp` 出 `dist`，再用 `@weapp-vite/miniprogram-automator` 启动开发者工具，打开 `dist`，
 断言首页渲染出共享层的真实值（`Locale.zh_CN`、`/system/locale/message/zh_CN`）。
 前置与降级：
 

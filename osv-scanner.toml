@@ -1,8 +1,8 @@
 # osv-scanner 配置（第二审计源的投影，不是真源）
 # 由 `pnpm walnut security:reconcile --emit-osv-config` 机械生成：
-#   - pnpm-workspace.yaml#audit.ignore（42 条接受登记）
+#   - pnpm-workspace.yaml#audit.ignore（41 条接受登记）
 #   - tooling/scripts/src/ci/audit-baseline.json（1 条已知残余）
-# 合计 43 条 [[IgnoredVulns]]；生成日 2026-12-08，effectiveUntil 2027-03-08（生成日 + 90 天）。
+# 合计 42 条 [[IgnoredVulns]]；生成日 2026-12-08，effectiveUntil 2027-03-08（生成日 + 90 天）。
 # 另 1 条 [[PackageOverrides]]：OSV 数据质量例外，不是接受登记，作用域精确到包版本。
 # 到期后扫描复红，触发季度复核；续期须先复核该条仍成立，再重跑生成器。
 # 不要手改本文件：改真源（audit.ignore / 残余注释 / 快照）后重跑生成器。
@@ -71,7 +71,7 @@ effectiveUntil = 2027-03-08
 
 [[IgnoredVulns]]
 id = "GHSA-8jmw-wjr8-2x66"
-reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：miniapp Taro CLI 模板链：git-clone / decompress / got / phin / http-cache-semantics）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
+reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：miniapp Taro CLI 模板链：git-clone / decompress / got / http-cache-semantics）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
 effectiveUntil = 2027-03-08
 
 [[IgnoredVulns]]
@@ -207,11 +207,6 @@ effectiveUntil = 2027-03-08
 [[IgnoredVulns]]
 id = "GHSA-wq5f-xc86-pv6w"
 reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：构建期工具链：sharp 0.34.5（tooling 的 vite-plugin-image-optimizer 直接依赖））。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
-effectiveUntil = 2027-03-08
-
-[[IgnoredVulns]]
-id = "GHSA-x565-32qp-m3vf"
-reason = "已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：phin@2.9.3：miniprogram-automator → jimp@0.6.8 → @jimp/core → phin，仅 e2e 截图比对的）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
 effectiveUntil = 2027-03-08
 
 [[IgnoredVulns]]
