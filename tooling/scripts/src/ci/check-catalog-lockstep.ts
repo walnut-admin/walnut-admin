@@ -39,6 +39,19 @@
  * 的值参与比对 —— 覆盖值同样是「锁文件对这条依赖的解析结果」，catalog 改了而锁文件没跟上时照样红。
  * 判据的其余部分（未锁定、版本不一致、多余锁定）原样保留，**不弱化门禁**。
  *
+ * ## scoped `overrides`（`pkg@range` selector）
+ *
+ * pnpm 12 的 override 键可以是 `pkg@range`（只钉「声明落在 range 内」的父包）。这种形态下
+ * 锁文件同样**不写**同名 catalog 条目，而 `overrides:` 段的键是 `@babel/core@^7` 而不是裸
+ * `@babel/core` —— 按同名匹配的旧判据会把 catalog 里的 `@babel/core` 误报成「锁文件里没有」。
+ *
+ * 判定按 selector 的真实语义，而不是「有 scoped override 就绿灯」：
+ * ① catalog 声明值落在 selector 范围内 ⇒ 直接声明者也会被钉到 override 值，两者不一致即漂移；
+ * ② 锁文件 `packages:` 里该包名的每个解析版本，若落在某个 selector 范围内，就必须等于该
+ *    override 的值（否则是 override 没生效 / 锁文件过期）。落在范围外的版本（如 weapp-vite
+ *    的 `^8` 声明解析出的 8.1.5 不被 `^7` 命中）本来就不该被钉，放行。
+ * 两条都只读锁文件里已有的记录；范围匹配只实现 selector 实际会出现的语法子集，不引入依赖。
+ *
  * ## `overrides:` 本身也要两侧对称
  *
  * 只读锁文件的 `overrides:` 有一个漏报面：**workspace 侧改了 override、锁文件没跟上**时，
@@ -204,6 +217,271 @@ export function isExactVersion(v: string): boolean {
   return !/[\^~><*|]|\bx\b/i.test(v)
 }
 
+/**
+ * 拆 `overrides:` 的 `pkg@range` selector；裸包名与 `parent>child` 返回 `null`。
+ *
+ * 用**最后一个** `@` 切分：scoped 包名本身以 `@` 开头（`@babel/core@^7`），最后一个 `@`
+ * 才是 name / range 的分界。`parent>child` 是「只改某个父包下的依赖」，不是本包 catalog
+ * 条目的覆盖证据，按 `null` 处理（保守地回到旧判据）。
+ */
+export function parseOverrideSelector(key: string): { name: string; range: string } | null {
+  if (key.includes('>')) return null
+  const at = key.lastIndexOf('@')
+  if (at <= 0) return null
+  return { name: key.slice(0, at), range: key.slice(at + 1) }
+}
+
+/** semver 的「部分版本」：selector 允许 `^7` / `<12` 这种缺 minor/patch 的写法 */
+interface PartialVersion {
+  major: number
+  minor: number | null
+  patch: number | null
+  pre: string | null
+}
+
+interface FilledVersion {
+  major: number
+  minor: number
+  patch: number
+  pre: string | null
+}
+
+// 可选段各以不同分隔符（`.` / `-` / `+`）开头，不存在可多项式回溯的歧义
+const PARTIAL_VERSION =
+  /^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9a-z][0-9a-z.-]*))?(?:\+[0-9a-z.-]+)?$/i
+
+function parsePartialVersion(v: string): PartialVersion | null {
+  const m = PARTIAL_VERSION.exec(v.trim())
+  if (m === null) return null
+  return {
+    major: Number(m[1]),
+    minor: m[2] === undefined ? null : Number(m[2]),
+    patch: m[3] === undefined ? null : Number(m[3]),
+    pre: m[4] ?? null,
+  }
+}
+
+/** 部分版本补零成可比较的三段（`^7` 的下界就是 7.0.0） */
+function filled(v: PartialVersion): FilledVersion {
+  return { major: v.major, minor: v.minor ?? 0, patch: v.patch ?? 0, pre: v.pre }
+}
+
+/** semver 的 prerelease 优先级：数字段按数值、字母段按字典序；release 高于同版本 prerelease */
+function comparePrerelease(a: string, b: string): number {
+  const pa = a.split('.')
+  const pb = b.split('.')
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i]
+    const y = pb[i]
+    if (x === undefined) return -1
+    if (y === undefined) return 1
+    const nx = /^\d+$/.test(x)
+    const ny = /^\d+$/.test(y)
+    if (nx && ny) {
+      const d = Number(x) - Number(y)
+      if (d !== 0) return Math.sign(d)
+    } else if (nx) return -1
+    else if (ny) return 1
+    else {
+      const d = x.localeCompare(y)
+      if (d !== 0) return Math.sign(d)
+    }
+  }
+  return 0
+}
+
+function compareVersions(a: FilledVersion, b: FilledVersion): number {
+  for (const key of ['major', 'minor', 'patch'] as const) {
+    const d = a[key] - b[key]
+    if (d !== 0) return Math.sign(d)
+  }
+  if (a.pre === b.pre) return 0
+  if (a.pre === null) return 1
+  if (b.pre === null) return -1
+  return comparePrerelease(a.pre, b.pre)
+}
+
+/** `^` 的上界（含 semver 的 0.x 规则：`^0.2.3` → `<0.3.0`） */
+function caretUpper(v: PartialVersion): FilledVersion {
+  if (v.major > 0) return { major: v.major + 1, minor: 0, patch: 0, pre: null }
+  if (v.minor === null) return { major: 1, minor: 0, patch: 0, pre: null }
+  if (v.minor > 0) return { major: 0, minor: v.minor + 1, patch: 0, pre: null }
+  if (v.patch === null) return { major: 0, minor: 1, patch: 0, pre: null }
+  return { major: 0, minor: 0, patch: v.patch + 1, pre: null }
+}
+
+/** `~` 的上界：`~1.2.3` → `<1.3.0`，`~1` → `<2.0.0` */
+function tildeUpper(v: PartialVersion): FilledVersion {
+  if (v.minor === null) return { major: v.major + 1, minor: 0, patch: 0, pre: null }
+  return { major: v.major, minor: v.minor + 1, patch: 0, pre: null }
+}
+
+/** 拆比较符（`>=` 必须先于 `>` 匹配）；没有操作符时按精确版本处理 */
+const COMPARATOR_OPS = ['>=', '<=', '>', '<', '=', '^', '~'] as const
+
+function splitComparator(token: string): { op: string; body: string } | null {
+  for (const op of COMPARATOR_OPS) {
+    if (token.startsWith(op)) {
+      const body = token.slice(op.length)
+      return body === '' ? null : { op, body }
+    }
+  }
+  return { op: '', body: token }
+}
+
+function matchesComparator(version: FilledVersion, token: string): boolean | null {
+  if (token === '*' || token === 'x' || token === 'X') return true
+  const cmp = splitComparator(token)
+  if (cmp === null) return null
+  const partial = parsePartialVersion(cmp.body)
+  if (partial === null) return null
+  // semver 的范围（^ / ~ / 比较符）默认不匹配 prerelease，除非范围自身也带 prerelease；
+  // 把它当作「不在覆盖范围内」放行，避免把未被钉住的预发布版本误判成 override 失效。
+  if (version.pre !== null && partial.pre === null) return false
+  const lower = filled(partial)
+  switch (cmp.op) {
+    case '^':
+      return (
+        compareVersions(version, lower) >= 0 && compareVersions(version, caretUpper(partial)) < 0
+      )
+    case '~':
+      return (
+        compareVersions(version, lower) >= 0 && compareVersions(version, tildeUpper(partial)) < 0
+      )
+    case '>=':
+      return compareVersions(version, lower) >= 0
+    case '>':
+      return compareVersions(version, lower) > 0
+    case '<=':
+      return compareVersions(version, lower) <= 0
+    case '<':
+      return compareVersions(version, lower) < 0
+    case '=':
+      return compareVersions(version, lower) === 0
+    default:
+      // 无操作符：精确版本（`1.x` 这类前缀写法不支持，返回 null 走保守判定）
+      return compareVersions(version, lower) === 0
+  }
+}
+
+/**
+ * `version` 是否落在 `range` 内：只实现 selector 实际会出现的语法子集
+ * （`^` / `~` / `>=` `>` `<=` `<` `=` / 精确或部分版本 / `*` / `||` / 空白并列）。
+ *
+ * 不认识的写法返回 `null` —— 调用方按「无法证明被覆盖」处理（回到旧判据，宁可误报）。
+ */
+export function satisfiesRange(version: string, range: string): boolean | null {
+  const partial = parsePartialVersion(version)
+  if (partial === null) return null
+  const v = filled(partial)
+  let known = false
+  for (const branch of range.split('||')) {
+    const tokens = branch
+      .trim()
+      .split(/\s+/)
+      .filter((t) => t !== '')
+    if (tokens.length === 0) continue
+    let matched = true
+    for (const token of tokens) {
+      const r = matchesComparator(v, token)
+      if (r === null) return null
+      if (!r) {
+        matched = false
+        break
+      }
+    }
+    known = true
+    if (matched) return true
+  }
+  return known ? false : null
+}
+
+/**
+ * 锁文件第二段 `packages:` 的 `name@version` 键 → 包名到已解析版本集合。
+ *
+ * 只给 scoped override 的语义判定（见文件头 ②）用：裸 catalog 条目本来就由 `catalogs:`
+ * 段的 specifier / version 作证，不需要这份更重的解析。
+ */
+export function parseLockedVersions(lockfile: string): Map<string, Set<string>> {
+  // 与 dedupe 统计同口径：第一段 `packages:` 是 pnpm 自己的平台包，取 `last`
+  const sec = topLevelSection(lockfile, 'packages', 'last')
+  const out = new Map<string, Set<string>>()
+  if (!sec) return out
+  for (const l of sec.lines) {
+    const kv = splitIndentedKV(l, 2)
+    if (kv === null || kv.value !== '') continue
+    // peer context 后缀 `(foo@1.0.0(...))` 共享同一份 tarball，不是版本的一部分
+    const key = unquote(kv.key).split('(')[0]!
+    const at = key.lastIndexOf('@')
+    if (at <= 0) continue
+    const name = key.slice(0, at)
+    const version = key.slice(at + 1)
+    if (parsePartialVersion(version) === null) continue
+    let versions = out.get(name)
+    if (versions === undefined) {
+      versions = new Set()
+      out.set(name, versions)
+    }
+    versions.add(version)
+  }
+  return out
+}
+
+/** 锁文件 `overrides:` 里针对 `name` 的 scoped selector（`name@range`） */
+function scopedOverridesFor(
+  name: string,
+  overrides: Map<string, string>,
+): Array<{ selector: string; range: string; value: string }> {
+  const out: Array<{ selector: string; range: string; value: string }> = []
+  for (const [selector, value] of overrides) {
+    const parsed = parseOverrideSelector(selector)
+    if (parsed !== null && parsed.name === name) out.push({ selector, range: parsed.range, value })
+  }
+  return out
+}
+
+/**
+ * scoped override 作证时的锁步判定（见文件头）：返回第一条发现文案，`null` = 锁步。
+ */
+function checkScopedOverride(
+  name: string,
+  catalogValue: string,
+  scoped: Array<{ selector: string; range: string; value: string }>,
+  resolvedVersions: ReadonlySet<string> | undefined,
+): string | null {
+  // 范围声明与解析值本来就不该相等（与同名 override 分支同口径）：selector 存在即可作证
+  if (!isExactVersion(catalogValue)) return null
+
+  // ① catalog 直接声明者是否也被 selector 命中：命中的话拿到的是 override 值
+  for (const s of scoped) {
+    const covers = satisfiesRange(catalogValue, s.range)
+    if (covers === null)
+      return `\`${name}\`：catalog 声明 ${catalogValue}，但无法解析锁文件 override 的 selector \`${s.selector}\`（无法证明它被覆盖）`
+    if (covers && s.value !== catalogValue)
+      return `\`${name}\`：catalog 声明 ${catalogValue}，但 scoped override \`${s.selector}\` 把直接声明者钉到 ${s.value}`
+  }
+
+  // ② 每个已解析版本：落在 selector 范围内就必须等于 override 值（否则 override 没生效）
+  if (resolvedVersions !== undefined) {
+    for (const version of resolvedVersions) {
+      if (version === catalogValue) continue
+      for (const s of scoped) {
+        // `npm:` 别名 / 范围值无法与本包解析出的版本直接比（宁可漏报）
+        if (parsePartialVersion(s.value) === null) continue
+        const covered = satisfiesRange(version, s.range)
+        if (covered === null)
+          return `\`${name}\`：锁文件解析出 ${version}，但无法解析 scoped override \`${s.selector}\` 的范围`
+        if (covered) {
+          if (version !== s.value)
+            return `\`${name}\`：锁文件解析出 ${version}，落在 scoped override \`${s.selector}\`（→ ${s.value}）范围内，override 未生效`
+          break
+        }
+      }
+    }
+  }
+  return null
+}
+
 /** 纯函数：两份文本 → 发现列表（与 IO、git 无关，便于单测） */
 export function compareCatalogs(workspaceYaml: string, lockfile: string): Finding[] {
   const declared = parseDeclaredCatalog(workspaceYaml)
@@ -230,15 +508,26 @@ export function compareCatalogs(workspaceYaml: string, lockfile: string): Findin
     ]
 
   const findings: Finding[] = []
+  // 只在真遇到「catalog 有、锁文件 catalogs 没有、也不是裸 override」时才啃 packages:
+  // （1.4 MB 的锁文件没必要为每一条 catalog 都扫一遍）
+  let resolvedVersions: Map<string, Set<string>> | null = null
   for (const [name, v] of declared) {
     const lk = locked.get(name)
     if (!lk) {
       const ov = overrides.get(name)
       if (ov === undefined) {
-        findings.push({
-          rule: 'catalog-lockstep',
-          detail: `catalog 声明了 \`${name}\`（${v}）但锁文件里没有`,
-        })
+        // scoped override（`name@range`）同样会让 pnpm 省略同名 catalog 条目
+        const scoped = scopedOverridesFor(name, overrides)
+        if (scoped.length === 0) {
+          findings.push({
+            rule: 'catalog-lockstep',
+            detail: `catalog 声明了 \`${name}\`（${v}）但锁文件里没有`,
+          })
+          continue
+        }
+        resolvedVersions ??= parseLockedVersions(lockfile)
+        const detail = checkScopedOverride(name, v, scoped, resolvedVersions.get(name))
+        if (detail !== null) findings.push({ rule: 'catalog-lockstep', detail })
         continue
       }
       // 同名 override 就是锁文件对这条依赖的解析结果：值一致才算锁步。
