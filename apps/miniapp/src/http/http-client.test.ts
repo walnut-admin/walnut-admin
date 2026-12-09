@@ -15,7 +15,7 @@ describe('createMiniAppHttpClient', () => {
       data: { 'menu.title': '标题' },
     })
     const client = createMiniAppHttpClient({
-      baseURL: 'http://127.0.0.1:3300/w/v1',
+      baseURL: 'https://api.example.test/w/v1',
       request,
     })
 
@@ -23,7 +23,7 @@ describe('createMiniAppHttpClient', () => {
       'menu.title': '标题',
     })
     expect(request).toHaveBeenCalledWith({
-      url: 'http://127.0.0.1:3300/w/v1/system/locale/message/zh_CN',
+      url: 'https://api.example.test/w/v1/system/locale/message/zh_CN',
       method: 'GET',
     })
   })

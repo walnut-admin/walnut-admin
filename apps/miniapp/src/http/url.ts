@@ -2,7 +2,7 @@
  * 共享层与传输层之间的 URL 缝隙（小程序版）。
  *
  * API 模块只产出**不带 base 的路径**（contract 路由常量，如 `/system/locale/message/zh_CN`）；
- * base 由宿主决定：开发期直连本机 NestJS 的 `http://127.0.0.1:3300/w/v1`，
+ * base 由宿主决定：开发期取 `.env` 的 `VITE_MINIAPP_API_BASE_URL`（本机 NestJS），
  * 真机 / 生产换成一个已在微信后台配置的合法域名。
  *
  * 与 `apps/mobile-app/src/http/url.ts` 是同一段纯逻辑的两份实现：D3 明确「共享包不绑死
