@@ -5,6 +5,12 @@
 > 批 4 `55872685`+`1c48b2d4`+`24be408d` ｜ 批 5 `94895939` ｜ 批 6 `58a66d0e` ｜ 批 7
 > `51d61bc8`+`c1b5495f` ｜ 批 8 `5659237a`+`0a55224f`+`aa695a93`+`e5b1e09c` + merge `4412215e`。
 > 实施后以 `pnpm audit` / `pnpm walnut audit:check` 的输出为准，本文读数只作基线对照。
+>
+> **2026-12-10 追记**：文中 Taro 依赖链（miniapp → `@tarojs/*` / webpack5-runner 等）是
+> 2026-12-04 基线的历史记录。miniapp 已于 2026-12-09–10 迁移到 weapp-vite 并完成 Taro 退场
+> （判据见 `apps/miniapp/MIGRATION-PLAN.md` 与
+> [dependency-security-longterm-plan](./dependency-security-longterm-plan.md) §4.3），这些条目
+> 不再代表现状；各行的处置结论仍作为当时的判据保留。
 
 ## 0. 背景与定位
 

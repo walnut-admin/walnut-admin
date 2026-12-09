@@ -125,7 +125,35 @@ export function helloAPI() {
 
 需要签名 / 加密 / 刷新 token 的接口不需要写额外参数：这些策略由拦截器按请求配置统一注入。
 
-## 九、相关
+## 九、小程序端：直接用 axios + `@wevu/web-apis`，不复用本包
+
+微信小程序（`apps/miniapp`）**不依赖 `@walnut/http`**，即使源码本身没有未加保护的 DOM 全局：
+
+- `@walnut/http` 的边界 tag 是 `platform-web`，而 `platform-mini` 的 allow 表只有
+  `platform-mini` / `platform-any`，直接依赖（含 `import type`）会被 `pnpm walnut boundaries` 判红。
+- 只把 tag 改成 `platform-any` 不可行：`platform-tag-matches-dir` 要求 `packages/platform-web/*`
+  必须声明 `platform-web`；改 tag 等价于把整包搬到 `packages/platform-any/http`，牵动 ADR、
+  路径映射与 release 归属，属独立架构批次。
+- 本包的 `Axios` 类只是 `axios.create` + 拦截器挂载点，**不含**小程序端需要的信封解包；
+  而 miniapp 的信封逻辑已经是纯函数，复用的收益很小。
+
+小程序端的落点是三段式接缝：
+
+| 文件                                     | 职责                                                                      |
+| ---------------------------------------- | ------------------------------------------------------------------------- |
+| `apps/miniapp/src/http/http-client.ts`   | 纯逻辑：信封解包、`MiniAppHttpError`、注入式 `HttpRequestFn`              |
+| `apps/miniapp/src/http/axios-adapter.ts` | 纯映射：`HttpRequestOptions` ↔ axios config / response（不 import axios） |
+| `apps/miniapp/src/http/axios-client.ts`  | 传输层：唯一的 axios 实例与 `validateStatus: () => true` 接触点           |
+
+axios 的 fetch / XHR / `AbortController` 由 `weapp.appPrelude`（`mode: 'usage'`、
+`webRuntime: true`）在构建期按使用点注入，不写全局；单测只覆盖前两段纯逻辑。若真机上
+Web Runtime 注入不可用，回退 `wx.request` 薄 adapter 时只换 `axios-client.ts`。
+
+**长期方向**（不阻塞 miniapp）：若未来多个小程序端需要共享拦截器 / adapter 链，或产品侧
+坚持统一请求层，另立 ADR 评估把 `@walnut/http` 搬到 `packages/platform-any/http`（或拆
+http-core）；**不允许**用放宽 `platform-mini` allow 表的方式换取复用。
+
+## 十、相关
 
 - [`@walnut/http` README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/http/README.md) —— 机制包导出面与 adapter 细节
 - [Monorepo 架构总览](../../monorepo/architecture.md) —— 「HTTP 实例 / 适配器机制在包，拦截器策略在 admin」的归属表

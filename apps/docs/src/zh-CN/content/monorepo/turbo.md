@@ -153,33 +153,33 @@ L3/L5 真正把 server lib 升包时启用。轴完整性由 `pnpm walnut lint:t
 
 各包的标签（2026-12-02 · M6；本表的行数随包数走 —— 判据是「每个 workspace 包一行」，不写死数字）：
 
-| 包                          | 标签                                                                                                                                    |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `@walnut/admin`             | `kind-app`, `platform-web`                                                                                                              |
-| `@walnut/docs`              | `kind-app`, `platform-web`                                                                                                              |
-| `@walnut/server`            | `kind-app`, `platform-node`                                                                                                             |
-| `@walnut/e2e`               | `kind-app`, `platform-node`                                                                                                             |
-| `@walnut/desktop`           | `kind-app`, `platform-web`（路线 A：主进程零 workspace node 依赖，Node 能力来自 electron 生态的 npm 依赖）                              |
-| `@walnut/mobile-app`        | `kind-app`, `platform-web`（Capacitor 壳承载浏览器 WebView；`platform-mini` 只给 Taro 小程序）                                          |
-| `@walnut/miniapp`           | `kind-app`, `platform-mini`（Taro 微信小程序；只消费 `platform-mini` / `platform-any`，误引 platform-web / platform-node 包直接判红）   |
-| `@walnut/contract`          | `kind-lib`, `platform-any`, `layer-infra`                                                                                               |
-| `@walnut/types`             | `kind-lib`, `platform-any`, `layer-infra`（`walnut.platform` 标 `web`：只有前端消费；tag 表达「可被谁依赖」，元数据表达「实际消费方」） |
-| `@walnut/utils`             | `kind-lib`, `platform-any`, `layer-infra`                                                                                               |
-| `@walnut/client`            | `kind-lib`, `platform-web`                                                                                                              |
-| `@walnut/http`              | `kind-lib`, `platform-web`                                                                                                              |
-| `@walnut/hoc`               | `kind-lib`, `platform-web`                                                                                                              |
-| `@walnut/ui`                | `kind-lib`, `platform-web`                                                                                                              |
-| `@walnut/ui-composite`      | `kind-lib`, `platform-web`                                                                                                              |
-| `@walnut/ui-motion`         | `kind-lib`, `platform-web`                                                                                                              |
-| `@walnut/ui-plugin`         | `kind-lib`, `platform-web`                                                                                                              |
-| `@walnut/api-types`         | `kind-generated`, `platform-any`, `layer-infra`                                                                                         |
-| `@walnut/tsconfig`          | `kind-tooling`, `platform-any`                                                                                                          |
-| `@walnut/eslint-config`     | `kind-tooling`, `platform-any`                                                                                                          |
-| `@walnut/commitlint-config` | `kind-tooling`, `platform-any`                                                                                                          |
-| `@walnut/vitest-config`     | `kind-tooling`, `platform-any`                                                                                                          |
-| `@walnut/vite-config`       | `kind-tooling`, `platform-any`                                                                                                          |
-| `@walnut/scripts`           | `kind-tooling`, `platform-any`                                                                                                          |
-| `@walnut/release`           | `kind-tooling`, `platform-any`                                                                                                          |
+| 包                          | 标签                                                                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@walnut/admin`             | `kind-app`, `platform-web`                                                                                                                             |
+| `@walnut/docs`              | `kind-app`, `platform-web`                                                                                                                             |
+| `@walnut/server`            | `kind-app`, `platform-node`                                                                                                                            |
+| `@walnut/e2e`               | `kind-app`, `platform-node`                                                                                                                            |
+| `@walnut/desktop`           | `kind-app`, `platform-web`（路线 A：主进程零 workspace node 依赖，Node 能力来自 electron 生态的 npm 依赖）                                             |
+| `@walnut/mobile-app`        | `kind-app`, `platform-web`（Capacitor 壳承载浏览器 WebView；`platform-mini` 只给微信小程序 miniapp）                                                   |
+| `@walnut/miniapp`           | `kind-app`, `platform-mini`（weapp-vite 7 + wevu 的微信小程序；只消费 `platform-mini` / `platform-any`，误引 platform-web / platform-node 包直接判红） |
+| `@walnut/contract`          | `kind-lib`, `platform-any`, `layer-infra`                                                                                                              |
+| `@walnut/types`             | `kind-lib`, `platform-any`, `layer-infra`（`walnut.platform` 标 `web`：只有前端消费；tag 表达「可被谁依赖」，元数据表达「实际消费方」）                |
+| `@walnut/utils`             | `kind-lib`, `platform-any`, `layer-infra`                                                                                                              |
+| `@walnut/client`            | `kind-lib`, `platform-web`                                                                                                                             |
+| `@walnut/http`              | `kind-lib`, `platform-web`                                                                                                                             |
+| `@walnut/hoc`               | `kind-lib`, `platform-web`                                                                                                                             |
+| `@walnut/ui`                | `kind-lib`, `platform-web`                                                                                                                             |
+| `@walnut/ui-composite`      | `kind-lib`, `platform-web`                                                                                                                             |
+| `@walnut/ui-motion`         | `kind-lib`, `platform-web`                                                                                                                             |
+| `@walnut/ui-plugin`         | `kind-lib`, `platform-web`                                                                                                                             |
+| `@walnut/api-types`         | `kind-generated`, `platform-any`, `layer-infra`                                                                                                        |
+| `@walnut/tsconfig`          | `kind-tooling`, `platform-any`                                                                                                                         |
+| `@walnut/eslint-config`     | `kind-tooling`, `platform-any`                                                                                                                         |
+| `@walnut/commitlint-config` | `kind-tooling`, `platform-any`                                                                                                                         |
+| `@walnut/vitest-config`     | `kind-tooling`, `platform-any`                                                                                                                         |
+| `@walnut/vite-config`       | `kind-tooling`, `platform-any`                                                                                                                         |
+| `@walnut/scripts`           | `kind-tooling`, `platform-any`                                                                                                                         |
+| `@walnut/release`           | `kind-tooling`, `platform-any`                                                                                                                         |
 
 > `tooling/` 下各包的 workspace 级 `turbo.json` 内容相同（`{"extends": ["//"], "tags": ["kind-tooling", "platform-any"]}`）——
 > 预设包是纯 JSON、脚本包由 Node 原生执行，**没有一个**依赖 `platform-web` 或某个 app。

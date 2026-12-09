@@ -65,6 +65,11 @@ admin 是 Vue 3 + Vite 的浏览器 SPA。2026-12 要新增三个端：桌面客
 - 主包 ≤ 2MB 由 `apps/miniapp/scripts/check-main-package-size.ts` 在 `build` 后置核对；UI 按端
   独立，不复用 web / mobile-app 的 UI（D5）。
 
+> **2026-12-10 迁移追记**：本决策的 Taro + Webpack5 部分已被 2026-12-09 的 weapp-vite 迁移取代
+> （现行实现 = weapp-vite 7 + wevu，共享包走 `resolve.conditions` 的 `source` 条件）；批次判据
+> 见 `apps/miniapp/MIGRATION-PLAN.md`。`platform-mini` 轴与「小程序只消费 platform-mini /
+> platform-any」的约束不变，原决策留作历史。
+
 ## Decision 4: uni-app / uni-app x 彻底出局
 
 - **不做对照实验**：原计划的 UTS spike 与同页面性能实测全部取消。选型不以官方 benchmark 做
