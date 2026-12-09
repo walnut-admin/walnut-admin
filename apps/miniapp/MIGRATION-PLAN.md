@@ -32,24 +32,24 @@
 
 ### 0.3 已定决策摘要（正文不复述理由）
 
-| 决策 | 结论 |
-| --- | --- |
-| D1 路线 | weapp-vite + wevu，Vue SFC 主路径；原生模式仅作个别逃生舱 |
-| D2 旧代码 | 直接移除重建；新骨架 = tabBar 多 tab + 首页真实请求 + 组件库演示 |
-| D3 Taro 移除 | 新链路验证通过后，独立 Batch 统一移除；期间门禁始终可过 |
-| D4 UI 库 | Wot UI `@wot-ui/ui@2.3.2`，`WotUiResolver` + `weapp.uniApp.include`（实验性）；降级 TDesign |
-| D5 CSS | Tailwind CSS 4（weapp-vite 内置），`weapp.tailwindcss` + rem2rpx；不用 UnoCSS |
-| D6 请求层 | 本期**不引入** `@walnut/http`：`axios` + `@wevu/web-apis` + `weapp.appPrelude.webRuntime`，保纯逻辑接缝；改判理由见 §1.4（`platform-tag-matches-dir` 使改 tag 等价于搬目录） |
-| D7 Node/pnpm | 已满足，无动作 |
-| D8 automator | 保留 `@weapp-vite/miniprogram-automator`，迁移后回归 |
-| D9 Rust 工具链 | 现有 oxlint + oxfmt + ESLint 链不动；`@weapp-vite/eslint` 因 lint 门禁必须 Batch 1 就位（不在 P2）；`@weapp-vite/oxlint` / `@weapp-vite/oxfmt` 补齐包 P2 试点 |
-| D10 验证 | 今晚 L0（无 DevTools）；明天 L1（automator e2e） |
-| D11 发版 | 不用 `--bump`；本期不配 CI 上传 |
-| D12 工作流 | 主对话调度；每批详细计划 → 实施 → review → 细粒度 commit |
-| D13 包名 | 不改名：保持 `apps/miniapp` / `@walnut/miniapp` |
-| D14 共享包接入 | 删 Taro 的 `compile.include` + webpack alias 双层 hack，改用 Vite 原生 `resolve.conditions: ['source']` |
-| D15 CI | CI 继续不构建 miniapp；`wv build` 只作本地 prepush / 批次验收判据 |
-| D16 大纲评审修订 | 含 http 层改判（本期不引入 `@walnut/http`）、Babel override 分域、ESLint 宏预设、本地组件注册、`minimumReleaseAge` 闭包等，详见 `MIGRATION-DECISIONS.md` D16 |
+| 决策             | 结论                                                                                                                                                                         |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1 路线          | weapp-vite + wevu，Vue SFC 主路径；原生模式仅作个别逃生舱                                                                                                                    |
+| D2 旧代码        | 直接移除重建；新骨架 = tabBar 多 tab + 首页真实请求 + 组件库演示                                                                                                             |
+| D3 Taro 移除     | 新链路验证通过后，独立 Batch 统一移除；期间门禁始终可过                                                                                                                      |
+| D4 UI 库         | Wot UI `@wot-ui/ui@2.3.2`，`WotUiResolver` + `weapp.uniApp.include`（实验性）；降级 TDesign                                                                                  |
+| D5 CSS           | Tailwind CSS 4（weapp-vite 内置），`weapp.tailwindcss` + rem2rpx；不用 UnoCSS                                                                                                |
+| D6 请求层        | 本期**不引入** `@walnut/http`：`axios` + `@wevu/web-apis` + `weapp.appPrelude.webRuntime`，保纯逻辑接缝；改判理由见 §1.4（`platform-tag-matches-dir` 使改 tag 等价于搬目录） |
+| D7 Node/pnpm     | 已满足，无动作                                                                                                                                                               |
+| D8 automator     | 保留 `@weapp-vite/miniprogram-automator`，迁移后回归                                                                                                                         |
+| D9 Rust 工具链   | 现有 oxlint + oxfmt + ESLint 链不动；`@weapp-vite/eslint` 因 lint 门禁必须 Batch 1 就位（不在 P2）；`@weapp-vite/oxlint` / `@weapp-vite/oxfmt` 补齐包 P2 试点                |
+| D10 验证         | 今晚 L0（无 DevTools）；明天 L1（automator e2e）                                                                                                                             |
+| D11 发版         | 不用 `--bump`；本期不配 CI 上传                                                                                                                                              |
+| D12 工作流       | 主对话调度；每批详细计划 → 实施 → review → 细粒度 commit                                                                                                                     |
+| D13 包名         | 不改名：保持 `apps/miniapp` / `@walnut/miniapp`                                                                                                                              |
+| D14 共享包接入   | 删 Taro 的 `compile.include` + webpack alias 双层 hack，改用 Vite 原生 `resolve.conditions: ['source']`                                                                      |
+| D15 CI           | CI 继续不构建 miniapp；`wv build` 只作本地 prepush / 批次验收判据                                                                                                            |
+| D16 大纲评审修订 | 含 http 层改判（本期不引入 `@walnut/http`）、Babel override 分域、ESLint 宏预设、本地组件注册、`minimumReleaseAge` 闭包等，详见 `MIGRATION-DECISIONS.md` D16                 |
 
 ### 0.4 迁移期不变量
 
@@ -70,15 +70,15 @@
 
 ### 0.5 批次总览
 
-| Batch | 一句话目标 | 关键产物 |
-| --- | --- | --- |
-| 0 | 依赖接入 + Babel override 分域 + P0 spike 出结论 | catalog / package.json / overrides / spike 记录 |
-| 1 | weapp-vite 骨架可构建、可类型检查 | 新 `src/`、`weapp-vite.config.ts`、tsconfig、project.config |
-| 2 | 共享契约与请求层跑通 | `resolve.conditions`、env、axios 传输、纯逻辑测试 |
-| 3 | UI 与 demo 页面成型 | Wot UI、Tailwind 4、tabBar 三页 |
-| 4 | 测试与门禁收口 | headless/automator、体积门禁、knip、turbo |
-| 5 | Taro 完整退场 | workspace / catalog / overrides / audit 清理 |
-| 6 | 文档与决策记录收官 | README、AGENTS、docs、MIGRATION-DECISIONS |
+| Batch | 一句话目标                                       | 关键产物                                                    |
+| ----- | ------------------------------------------------ | ----------------------------------------------------------- |
+| 0     | 依赖接入 + Babel override 分域 + P0 spike 出结论 | catalog / package.json / overrides / spike 记录             |
+| 1     | weapp-vite 骨架可构建、可类型检查                | 新 `src/`、`weapp-vite.config.ts`、tsconfig、project.config |
+| 2     | 共享契约与请求层跑通                             | `resolve.conditions`、env、axios 传输、纯逻辑测试           |
+| 3     | UI 与 demo 页面成型                              | Wot UI、Tailwind 4、tabBar 三页                             |
+| 4     | 测试与门禁收口                                   | headless/automator、体积门禁、knip、turbo                   |
+| 5     | Taro 完整退场                                    | workspace / catalog / overrides / audit 清理                |
+| 6     | 文档与决策记录收官                               | README、AGENTS、docs、MIGRATION-DECISIONS                   |
 
 ---
 
@@ -115,13 +115,13 @@
 
 ### 1.3 共享包接入结论
 
-| 包 | 消费方式 | 结论 |
-| --- | --- | --- |
-| `@walnut/contract` | `import { Locale, WalnutAdminConstAppResponseCode } from '@walnut/contract'` | 保持；exports 有 `source` 条件，Vite 配 `resolve.conditions` 后应直接吃 `src`，**不再 alias** |
-| `@walnut/types` | `import type { Fn } from '@walnut/types'` | 保持；纯 `.d.ts`，构建期擦除 |
-| `@walnut/utils` | `import { stripApiPrefix } from '@walnut/utils/sign-raw'` | 保持；**子路径 export 必须实测**（`./*` → `./src/*.ts` + `source` 条件） |
-| `@walnut/client` | 不引入 | `platform-web` tag + 包级依赖含 `idb` / `vueuse` / 浏览器 crypto；即使 `api/base.ts` 本身 DOM-free，包边界也不允许。miniapp 已有结构相同的本地 `HttpClient` 接口，无需引入 |
-| `@walnut/http` | 不引入（本期） | 见 §1.4 |
+| 包                 | 消费方式                                                                     | 结论                                                                                                                                                                       |
+| ------------------ | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@walnut/contract` | `import { Locale, WalnutAdminConstAppResponseCode } from '@walnut/contract'` | 保持；exports 有 `source` 条件，Vite 配 `resolve.conditions` 后应直接吃 `src`，**不再 alias**                                                                              |
+| `@walnut/types`    | `import type { Fn } from '@walnut/types'`                                    | 保持；纯 `.d.ts`，构建期擦除                                                                                                                                               |
+| `@walnut/utils`    | `import { stripApiPrefix } from '@walnut/utils/sign-raw'`                    | 保持；**子路径 export 必须实测**（`./*` → `./src/*.ts` + `source` 条件）                                                                                                   |
+| `@walnut/client`   | 不引入                                                                       | `platform-web` tag + 包级依赖含 `idb` / `vueuse` / 浏览器 crypto；即使 `api/base.ts` 本身 DOM-free，包边界也不允许。miniapp 已有结构相同的本地 `HttpClient` 接口，无需引入 |
+| `@walnut/http`     | 不引入（本期）                                                               | 见 §1.4                                                                                                                                                                    |
 
 ### 1.4 HTTP 层最终方案（关键决策）
 
@@ -173,19 +173,19 @@
 > 以 S7 实测 CLI 行为为准）。如果 `wv` 对独立 config 文件的支持不如预期，允许把该 spike
 > 并入 Batch 1 的最小骨架，但**结论必须在 Batch 1 结束前落盘**。
 
-| # | 技术点 | 验证方法（命令级） | 失败降级 |
-| --- | --- | --- | --- |
-| S1 | workspace 包 `source` 条件：主入口 + 子路径 | 最小页 import `@walnut/contract` 与 `@walnut/utils/sign-raw`；`wv build` 后确认产物不含 `require('@walnut/contract')` 之类的外部引用，且 TS 源码被编译 | 在 `weapp-vite.config.ts` 一处把 `@walnut/contract` / `@walnut/utils` alias 到包内 `src`；记录为已知折衷 |
-| S2 | wevu + `vue-tsc` / TNB 类型检查 | `wv prepare` 后跑 `vue-tsc --noEmit -p tsconfig.json`；检查 `.vue` 宏与 `wevu` 类型不退化 | 改用 weapp-vite 生成的 `.weapp-vite/tsconfig.app.json` 作为类型入口；仍失败则升级为阻塞项 |
-| S3 | Wot UI 实验兼容层 | 单页放一个 `wd-button`，配置 `WotUiResolver` + `weapp.uniApp.include`；`wv build` 成功且产物 `usingComponents` 有映射 | 降级 TDesign（`TDesignResolver`，原生组件库）；更新 D4 记录 |
-| S4 | Tailwind 4 + rem2rpx | 页面写 `class="p-4 text-sm"`；`wv build` 后检查 WXSS 有对应规则且 rem 转 rpx | 关 `rem2rpx` 或退回纯 WXSS；Tailwind 仍可用则保留 |
-| S5 | `.weapp-vite` 生成物与仓库 tsconfig 预设 | 对比生成的 `tsconfig.app.json` / `tsconfig.node.json` 与 `@walnut/tsconfig/ts.json`；确认 `types` / `lib` / `erasableSyntaxOnly` 不冲突 | 保留仓库手写 tsconfig，只 `include` `.weapp-vite/**/*.d.ts`；不 adopt 生成 solution |
-| S6 | axios + `@wevu/web-apis` | 构建一个 import axios 的页面；`weapp.appPrelude.webRuntime` 用 `mode: 'usage'`；构建通过；L1 时用 DevTools 实测请求 | 退回 `wx.request` 薄 adapter（保持 `HttpRequestFn` 接缝），axios 不进入产物 |
-| S7 | CLI 与产物路径 | `wv prepare` / `wv build` / `wv analyze --budget-check` 全部 exit 0；确认 `dist/app.json`、`dist/pages/**`；并确认 `wv build` 是否透传 Vite `--mode`（`--help` + 实测，结论写进 spike 记录） | 体积门禁退回现有 `check-main-package-size.ts`；analyze 作为信息性命令 |
-| S8 | `autoImportComponents` 与显式导入纪律 | 只让 Wot UI 走 resolver；项目组件显式 import；确认没有 API 自动导入 | 关闭 `autoImportComponents`，Wot UI 组件改为页面内显式 import（若兼容层支持） |
-| S9 | headless 运行时测试 | 试 `weapp-vite/test` 的 `buildTestArtifact` + `createTestProject` 渲染首页 | 放弃 headless，保留纯逻辑单测 + L1 automator e2e |
-| S10 | automator 打开路径 | 新 e2e 打开 `apps/miniapp`（project.config 的 `miniprogramRoot` 指向 `dist`），不打开 `dist` | 若必须打开产物目录，确认 weapp-vite 是否在 `dist` 复制 project.config；否则保留根目录打开 |
-| S11 | Babel override 与 weapp-vite 共存 | 把根 `pnpm-workspace.yaml` 的 `'@babel/core': 7.29.17` 改成 scoped 写法（候选 `'@babel/core@^7': 7.29.17`，或只钉 compodoc 链的 selector）；`pnpm install` 后 `pnpm -C apps/server why @babel/core` 唯一 7.29.17、`pnpm -C apps/miniapp why @babel/core` 出现 8.x（weapp-vite 链）；`wv build` 成功 | 若 selector 不能按消费者分域，停止并报告（不把 weapp-vite 的 Babel 8 钉回 7.x，也不回退全局 override） |
+| #   | 技术点                                      | 验证方法（命令级）                                                                                                                                                                                                                                                                                  | 失败降级                                                                                                 |
+| --- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| S1  | workspace 包 `source` 条件：主入口 + 子路径 | 最小页 import `@walnut/contract` 与 `@walnut/utils/sign-raw`；`wv build` 后确认产物不含 `require('@walnut/contract')` 之类的外部引用，且 TS 源码被编译                                                                                                                                              | 在 `weapp-vite.config.ts` 一处把 `@walnut/contract` / `@walnut/utils` alias 到包内 `src`；记录为已知折衷 |
+| S2  | wevu + `vue-tsc` / TNB 类型检查             | `wv prepare` 后跑 `vue-tsc --noEmit -p tsconfig.json`；检查 `.vue` 宏与 `wevu` 类型不退化                                                                                                                                                                                                           | 改用 weapp-vite 生成的 `.weapp-vite/tsconfig.app.json` 作为类型入口；仍失败则升级为阻塞项                |
+| S3  | Wot UI 实验兼容层                           | 单页放一个 `wd-button`，配置 `WotUiResolver` + `weapp.uniApp.include`；`wv build` 成功且产物 `usingComponents` 有映射                                                                                                                                                                               | 降级 TDesign（`TDesignResolver`，原生组件库）；更新 D4 记录                                              |
+| S4  | Tailwind 4 + rem2rpx                        | 页面写 `class="p-4 text-sm"`；`wv build` 后检查 WXSS 有对应规则且 rem 转 rpx                                                                                                                                                                                                                        | 关 `rem2rpx` 或退回纯 WXSS；Tailwind 仍可用则保留                                                        |
+| S5  | `.weapp-vite` 生成物与仓库 tsconfig 预设    | 对比生成的 `tsconfig.app.json` / `tsconfig.node.json` 与 `@walnut/tsconfig/ts.json`；确认 `types` / `lib` / `erasableSyntaxOnly` 不冲突                                                                                                                                                             | 保留仓库手写 tsconfig，只 `include` `.weapp-vite/**/*.d.ts`；不 adopt 生成 solution                      |
+| S6  | axios + `@wevu/web-apis`                    | 构建一个 import axios 的页面；`weapp.appPrelude.webRuntime` 用 `mode: 'usage'`；构建通过；L1 时用 DevTools 实测请求                                                                                                                                                                                 | 退回 `wx.request` 薄 adapter（保持 `HttpRequestFn` 接缝），axios 不进入产物                              |
+| S7  | CLI 与产物路径                              | `wv prepare` / `wv build` / `wv analyze --budget-check` 全部 exit 0；确认 `dist/app.json`、`dist/pages/**`；并确认 `wv build` 是否透传 Vite `--mode`（`--help` + 实测，结论写进 spike 记录）                                                                                                        | 体积门禁退回现有 `check-main-package-size.ts`；analyze 作为信息性命令                                    |
+| S8  | `autoImportComponents` 与显式导入纪律       | 只让 Wot UI 走 resolver；项目组件显式 import；确认没有 API 自动导入                                                                                                                                                                                                                                 | 关闭 `autoImportComponents`，Wot UI 组件改为页面内显式 import（若兼容层支持）                            |
+| S9  | headless 运行时测试                         | 试 `weapp-vite/test` 的 `buildTestArtifact` + `createTestProject` 渲染首页                                                                                                                                                                                                                          | 放弃 headless，保留纯逻辑单测 + L1 automator e2e                                                         |
+| S10 | automator 打开路径                          | 新 e2e 打开 `apps/miniapp`（project.config 的 `miniprogramRoot` 指向 `dist`），不打开 `dist`                                                                                                                                                                                                        | 若必须打开产物目录，确认 weapp-vite 是否在 `dist` 复制 project.config；否则保留根目录打开                |
+| S11 | Babel override 与 weapp-vite 共存           | 把根 `pnpm-workspace.yaml` 的 `'@babel/core': 7.29.17` 改成 scoped 写法（候选 `'@babel/core@^7': 7.29.17`，或只钉 compodoc 链的 selector）；`pnpm install` 后 `pnpm -C apps/server why @babel/core` 唯一 7.29.17、`pnpm -C apps/miniapp why @babel/core` 出现 8.x（weapp-vite 链）；`wv build` 成功 | 若 selector 不能按消费者分域，停止并报告（不把 weapp-vite 的 Babel 8 钉回 7.x，也不回退全局 override）   |
 
 ---
 
@@ -736,7 +736,7 @@ pnpm prepush
    - Wot UI 2.3.2 实验钉版与降级路径；
    - `.weapp-vite` 生成物、`wv prepare` 与类型检查的关系；
    - 请求层接缝（纯逻辑 / axios 传输）与“不引 platform-web 包”的边界。
-   并在根 `AGENTS.md` 的包级指引表加一行。
+     并在根 `AGENTS.md` 的包级指引表加一行。
 3. `apps/docs`：
    - `plans/dependency-security-longterm-plan.md` §4.3 标记完成 / 更新后续状态；
    - `plans/mobile-miniapp-plan.md` 更新为 weapp-vite 现状，删除 Taro/Webpack 决策；
@@ -1044,11 +1044,7 @@ interface ImportMeta {
 import { defineAppJson } from 'weapp-vite/json'
 
 defineAppJson({
-  pages: [
-    'pages/home/index',
-    'pages/components/index',
-    'pages/profile/index',
-  ],
+  pages: ['pages/home/index', 'pages/components/index', 'pages/profile/index'],
   window: {
     backgroundTextStyle: 'light',
     navigationBarBackgroundColor: '#ffffff',
@@ -1078,25 +1074,25 @@ defineAppJson({
 
 ## 7. 门禁矩阵
 
-| 命令 | Batch 0 | 1 | 2 | 3 | 4 | 5 | 6 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `pnpm --filter @walnut/miniapp build:weapp` | 旧链路 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `pnpm --filter @walnut/miniapp check:size` |  | ✓ |  | ✓ | ✓ | ✓ |  |
-| `pnpm --filter @walnut/miniapp check:analyze` | spike |  |  | ✓ | ✓ | ✓ |  |
-| `pnpm --filter @walnut/miniapp types:check` | spike | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `pnpm --filter @walnut/miniapp lint` |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `pnpm --filter @walnut/miniapp test` |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `pnpm --filter @walnut/miniapp test:runtime` |  |  |  |  | skip/✓ | ✓ |  |
-| `pnpm --filter @walnut/miniapp test:weapp` |  |  |  |  | skip/✓ | ✓ |  |
-| `pnpm walnut boundaries` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `pnpm walnut lint:turbo-cache` |  | ✓ |  |  | ✓ | ✓ |  |
-| `pnpm walnut knip`（信息性检查） |  | ✓ |  |  | ✓ | ✓ |  |
-| `pnpm walnut format:check` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `pnpm walnut syncpack:lint` / `lint:lockfile` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `pnpm walnut dedupe:check` / `audit:check` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `pnpm walnut osv:scan` |  |  |  |  |  | ✓ |  |
-| `pnpm prepush` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `pnpm walnut build:docs` |  |  |  |  |  |  | ✓ |
+| 命令                                          | Batch 0 | 1   | 2   | 3   | 4      | 5   | 6   |
+| --------------------------------------------- | ------- | --- | --- | --- | ------ | --- | --- |
+| `pnpm --filter @walnut/miniapp build:weapp`   | 旧链路  | ✓   | ✓   | ✓   | ✓      | ✓   | ✓   |
+| `pnpm --filter @walnut/miniapp check:size`    |         | ✓   |     | ✓   | ✓      | ✓   |     |
+| `pnpm --filter @walnut/miniapp check:analyze` | spike   |     |     | ✓   | ✓      | ✓   |     |
+| `pnpm --filter @walnut/miniapp types:check`   | spike   | ✓   | ✓   | ✓   | ✓      | ✓   |     |
+| `pnpm --filter @walnut/miniapp lint`          |         | ✓   | ✓   | ✓   | ✓      | ✓   | ✓   |
+| `pnpm --filter @walnut/miniapp test`          |         | ✓   | ✓   | ✓   | ✓      | ✓   |     |
+| `pnpm --filter @walnut/miniapp test:runtime`  |         |     |     |     | skip/✓ | ✓   |     |
+| `pnpm --filter @walnut/miniapp test:weapp`    |         |     |     |     | skip/✓ | ✓   |     |
+| `pnpm walnut boundaries`                      | ✓       | ✓   | ✓   | ✓   | ✓      | ✓   | ✓   |
+| `pnpm walnut lint:turbo-cache`                |         | ✓   |     |     | ✓      | ✓   |     |
+| `pnpm walnut knip`（信息性检查）              |         | ✓   |     |     | ✓      | ✓   |     |
+| `pnpm walnut format:check`                    | ✓       | ✓   | ✓   | ✓   | ✓      | ✓   | ✓   |
+| `pnpm walnut syncpack:lint` / `lint:lockfile` | ✓       | ✓   | ✓   | ✓   | ✓      | ✓   | ✓   |
+| `pnpm walnut dedupe:check` / `audit:check`    | ✓       | ✓   | ✓   | ✓   | ✓      | ✓   | ✓   |
+| `pnpm walnut osv:scan`                        |         |     |     |     |        | ✓   |     |
+| `pnpm prepush`                                | ✓       | ✓   | ✓   | ✓   | ✓      | ✓   | ✓   |
+| `pnpm walnut build:docs`                      |         |     |     |     |        |     | ✓   |
 
 > `pnpm prepush` 是总门禁，每个 Batch 结束都必须跑；上表只标注该批新增 / 需重点关注的项，
 > 其内含命令（format / syncpack / lint:lockfile / dedupe / audit 等）即使未单独标 ✓ 也在跑。
@@ -1107,18 +1103,18 @@ defineAppJson({
 
 ## 8. 风险登记
 
-| 风险 | 等级 | 影响 | 缓解 / 回退 |
-| --- | --- | --- | --- |
-| Wot UI 实验兼容层在真实构建 / DevTools 下不稳 | **最高** | 组件页无法交付，UI 方案返工 | Batch 0 S3 先做单组件 spike；失败即降级 TDesign，页面标签替换，验收判据不变 |
-| 全局 `@babel/core` override 把 weapp-vite 的 Babel 8 降级 | 高 | weapp-vite 构建期 preset-env / preset-typescript 版本不匹配，构建或产物异常 | Batch 0 S11 实测 scoped override（`@babel/core@^7`），compodoc 7.29.17 / weapp-vite 8.x 双链并存；无法按消费者分域则停止并报告 |
-| wevu + `vue-tsc` / TNB 类型检查不兼容 | 高 | `types:check` 无法作为门禁，类型面失控 | S2 先用故意类型错误探针验证；失败则改 `.weapp-vite` managed tsconfig 或升级阻塞项，不静默放过 |
-| `@walnut/contract` 子路径 `source` 条件解析失败 | 中 | 共享 utils 需 alias，Taro hack 回潮 | S1 实测主入口 + `@walnut/utils/sign-raw`；失败只保留一处 alias 并注释，不恢复 `compile.include` 思路 |
-| Tailwind 4 + Wot UI CSS 变量 / rem2rpx 冲突 | 中 | 样式错乱，组件页视觉不达预期 | S4 先做两类样式共存 spike；必要时 Tailwind 只做布局类，主题变量归 Wot UI |
-| automator 打开路径与产物结构不匹配 | 中 | L1 无法回归 | S10 先确认 `project.config.json` 的 `miniprogramRoot`；e2e 打开应用根目录，必要时仅测试侧打开 `dist` |
-| Taro 退场清理误删共享 override / audit 条目 | 高 | 其他包构建或安全门禁变红 | 按 §4.3 ③ 的判据逐条 `pnpm why`；投影只经 `security:reconcile` 再生；保留项写理由 |
-| headless 测试与 Wot UI / axios 不兼容 | 中 | 测试覆盖不足 | S9 失败即放弃 headless，保留纯逻辑单测 + L1 automator；不为测试引入 jsdom/polyfill |
-| 迁移期新旧链路并存导致 knip / turbo 误报 | 中 | 门禁噪音，拖慢批次 | Batch 1 先做最小可过改写，Batch 4/5 收口；每批结束跑 `pnpm walnut knip` + `lint:turbo-cache` |
-| 生产合法域名未定 | 低 | 无法真机 / 上传 | `.env.production` 占位 + README 发布前置；不阻塞 L0/L1 开发验证 |
+| 风险                                                      | 等级     | 影响                                                                        | 缓解 / 回退                                                                                                                    |
+| --------------------------------------------------------- | -------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Wot UI 实验兼容层在真实构建 / DevTools 下不稳             | **最高** | 组件页无法交付，UI 方案返工                                                 | Batch 0 S3 先做单组件 spike；失败即降级 TDesign，页面标签替换，验收判据不变                                                    |
+| 全局 `@babel/core` override 把 weapp-vite 的 Babel 8 降级 | 高       | weapp-vite 构建期 preset-env / preset-typescript 版本不匹配，构建或产物异常 | Batch 0 S11 实测 scoped override（`@babel/core@^7`），compodoc 7.29.17 / weapp-vite 8.x 双链并存；无法按消费者分域则停止并报告 |
+| wevu + `vue-tsc` / TNB 类型检查不兼容                     | 高       | `types:check` 无法作为门禁，类型面失控                                      | S2 先用故意类型错误探针验证；失败则改 `.weapp-vite` managed tsconfig 或升级阻塞项，不静默放过                                  |
+| `@walnut/contract` 子路径 `source` 条件解析失败           | 中       | 共享 utils 需 alias，Taro hack 回潮                                         | S1 实测主入口 + `@walnut/utils/sign-raw`；失败只保留一处 alias 并注释，不恢复 `compile.include` 思路                           |
+| Tailwind 4 + Wot UI CSS 变量 / rem2rpx 冲突               | 中       | 样式错乱，组件页视觉不达预期                                                | S4 先做两类样式共存 spike；必要时 Tailwind 只做布局类，主题变量归 Wot UI                                                       |
+| automator 打开路径与产物结构不匹配                        | 中       | L1 无法回归                                                                 | S10 先确认 `project.config.json` 的 `miniprogramRoot`；e2e 打开应用根目录，必要时仅测试侧打开 `dist`                           |
+| Taro 退场清理误删共享 override / audit 条目               | 高       | 其他包构建或安全门禁变红                                                    | 按 §4.3 ③ 的判据逐条 `pnpm why`；投影只经 `security:reconcile` 再生；保留项写理由                                              |
+| headless 测试与 Wot UI / axios 不兼容                     | 中       | 测试覆盖不足                                                                | S9 失败即放弃 headless，保留纯逻辑单测 + L1 automator；不为测试引入 jsdom/polyfill                                             |
+| 迁移期新旧链路并存导致 knip / turbo 误报                  | 中       | 门禁噪音，拖慢批次                                                          | Batch 1 先做最小可过改写，Batch 4/5 收口；每批结束跑 `pnpm walnut knip` + `lint:turbo-cache`                                   |
+| 生产合法域名未定                                          | 低       | 无法真机 / 上传                                                             | `.env.production` 占位 + README 发布前置；不阻塞 L0/L1 开发验证                                                                |
 
 **最高风险项：Wot UI 实验兼容层。** 它是唯一可能迫使 UI 方案整体降级的技术点；因此 Batch 0
 必须先用单组件 spike 给出“可 / 不可”的结论，再决定 Batch 3 的组件面。其他风险都有明确的
