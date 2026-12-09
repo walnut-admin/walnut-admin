@@ -1,0 +1,28 @@
+/* PageShell 的样式放在同名 wxss 旁路文件：weapp-vite 会把组件同级的 wxss 作为
+ * 组件入口的 style 依赖一起发射；组件逻辑入口不会输出 SFC 的样式块。 */
+.page-shell {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 48rpx 32rpx;
+}
+
+.page-shell__header {
+  margin-bottom: 40rpx;
+}
+
+.page-shell__title {
+  display: block;
+  font-size: 44rpx;
+  font-weight: 700;
+}
+
+.page-shell__subtitle {
+  display: block;
+  margin-top: 12rpx;
+  color: #94a3b8;
+  font-size: 26rpx;
+}
+
+.page-shell__body {
+  display: block;
+}

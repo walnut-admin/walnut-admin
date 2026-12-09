@@ -3,7 +3,7 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { joinApiUrl } from './url'
 
 /**
- * D3 的传输 adapter 缝隙（小程序端）：用 `Taro.request` 实现与
+ * D3 的传输 adapter 缝隙（小程序端）：用注入的 `request` 实现与
  * `@walnut/client` 的 `BaseAPIHttpClient` **同形**的结构接口。
  *
  * 刻意**不 import `@walnut/client`**（哪怕只 import type）：
@@ -12,10 +12,10 @@ import { joinApiUrl } from './url'
  * 形状（get / post / put / delete + `{ url, data? }` 配置）由本文件独立声明；
  * 结构类型保证 API 模块在两端可以共用同一套调用写法。
  *
- * 本文件是纯逻辑：`request` 由注入的函数提供，单测传假实现即可，不加载 Taro 运行时。
+ * 本文件是纯逻辑：`request` 由注入的函数提供，单测传假实现即可，不加载微信运行时。
  */
 
-/** 与 Taro.request 的 Option 同形的**最小**子集（只声明本 adapter 真正用到的字段）。 */
+/** 与 `wx.request` 的 Option 同形的**最小**子集（只声明本 adapter 真正用到的字段）。 */
 export interface HttpRequestOptions {
   url: string
   method: 'GET' | 'POST' | 'PUT' | 'DELETE'
@@ -23,7 +23,7 @@ export interface HttpRequestOptions {
   header?: Record<string, string>
 }
 
-/** 与 Taro.request.SuccessCallbackResult 同形的最小子集。 */
+/** 与 `wx.request` 成功回调同形的最小子集。 */
 export interface HttpResponseLike<T = unknown> {
   statusCode: number
   data: T
@@ -33,14 +33,14 @@ export interface HttpResponseLike<T = unknown> {
 export type HttpRequestFn = (options: HttpRequestOptions) => Promise<HttpResponseLike>
 
 /** 与 mobile-app 的 FetchHttpError 同族：带后端业务码，页面可据 code 做分支。 */
-export class TaroHttpError extends Error {
+export class MiniAppHttpError extends Error {
   // 不用构造函数参数属性：ts.json 的 `erasableSyntaxOnly` 禁止它（Node 类型剥离只支持
   // 可擦除语法，本 app 的 tsconfig 起步于 ts.json）。
   readonly code: number
 
   constructor(code: number, message: string) {
     super(message)
-    this.name = 'TaroHttpError'
+    this.name = 'MiniAppHttpError'
     this.code = code
   }
 }
@@ -52,14 +52,14 @@ export interface HttpClient {
   delete: <T = unknown>(config: { url: string }) => Promise<T>
 }
 
-export interface TaroHttpClientOptions {
+export interface MiniAppHttpClientOptions {
   /** 空串 = 同源相对路径（仅 H5 构建有意义）；小程序走绝对地址。 */
   baseURL?: string
-  /** 注入点：生产传 `(opt) => Taro.request(opt)`，单测传假函数。 */
+  /** 注入点：生产传传输层适配函数（axios / `wx.request`），单测传假函数。 */
   request: HttpRequestFn
 }
 
-export function createTaroHttpClient(options: TaroHttpClientOptions): HttpClient {
+export function createMiniAppHttpClient(options: MiniAppHttpClientOptions): HttpClient {
   const baseURL = options.baseURL ?? ''
 
   async function request<T>(
@@ -73,7 +73,7 @@ export function createTaroHttpClient(options: TaroHttpClientOptions): HttpClient
       ...(data === undefined ? {} : { data }),
     })
 
-    // Taro.request 在 dataType=json（默认）时已反序列化；字符串兜底处理非 JSON content-type。
+    // 传输层（dataType=json 的默认行为）通常已反序列化；字符串兜底处理非 JSON content-type。
     const payload: ResponseBase<T> | undefined =
       typeof response.data === 'string'
         ? safeJsonParse<ResponseBase<T>>(response.data)
@@ -84,7 +84,7 @@ export function createTaroHttpClient(options: TaroHttpClientOptions): HttpClient
       response.statusCode >= 300 ||
       payload?.code !== WalnutAdminConstAppResponseCode.SUCCESS
     ) {
-      throw new TaroHttpError(
+      throw new MiniAppHttpError(
         payload?.code ?? response.statusCode,
         payload?.msg ?? `HTTP ${response.statusCode}`,
       )

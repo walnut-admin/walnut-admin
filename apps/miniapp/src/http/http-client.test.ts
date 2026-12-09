@@ -1,20 +1,20 @@
-import type { HttpRequestFn, TaroHttpError } from './http-client'
+import type { HttpRequestFn, MiniAppHttpError } from './http-client'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
-import { createTaroHttpClient } from './http-client'
+import { createMiniAppHttpClient } from './http-client'
 
 function okRequest(data: unknown, statusCode = 200): HttpRequestFn {
   return vi.fn(async () => ({ statusCode, data, header: {} }))
 }
 
-describe('createTaroHttpClient', () => {
+describe('createMiniAppHttpClient', () => {
   it('拼出 baseURL + path，并把请求交给注入的 request（GET 不传 data）', async () => {
     const request = okRequest({
       code: WalnutAdminConstAppResponseCode.SUCCESS,
       msg: 'ok',
       data: { 'menu.title': '标题' },
     })
-    const client = createTaroHttpClient({
+    const client = createMiniAppHttpClient({
       baseURL: 'http://127.0.0.1:3300/w/v1',
       request,
     })
@@ -34,15 +34,15 @@ describe('createTaroHttpClient', () => {
       msg: 'ok',
       data: null,
     })
-    const client = createTaroHttpClient({ baseURL: '', request })
+    const client = createMiniAppHttpClient({ baseURL: '', request })
 
     await client.post({ url: '/x', data: { a: 1 } })
 
     expect(request).toHaveBeenCalledWith({ url: '/x', method: 'POST', data: { a: 1 } })
   })
 
-  it('非成功业务码抛 TaroHttpError 并带 code / msg', async () => {
-    const client = createTaroHttpClient({
+  it('非成功业务码抛 MiniAppHttpError 并带 code / msg', async () => {
+    const client = createMiniAppHttpClient({
       baseURL: '',
       request: okRequest({
         code: WalnutAdminConstAppResponseCode.BAD_REQUEST,
@@ -52,27 +52,27 @@ describe('createTaroHttpClient', () => {
     })
 
     await expect(client.get({ url: '/x' })).rejects.toMatchObject({
-      name: 'TaroHttpError',
+      name: 'MiniAppHttpError',
       code: WalnutAdminConstAppResponseCode.BAD_REQUEST,
       message: 'bad',
-    } satisfies Partial<TaroHttpError>)
+    } satisfies Partial<MiniAppHttpError>)
   })
 
   it('非 2xx 且信封缺失时用状态码兜底', async () => {
-    const client = createTaroHttpClient({
+    const client = createMiniAppHttpClient({
       baseURL: '',
       request: okRequest('<html>oops</html>', 502),
     })
 
     await expect(client.get({ url: '/x' })).rejects.toMatchObject({
-      name: 'TaroHttpError',
+      name: 'MiniAppHttpError',
       code: 502,
       message: 'HTTP 502',
     })
   })
 
   it('字符串响应体也会按统一信封解包（非 JSON content-type 的兜底）', async () => {
-    const client = createTaroHttpClient({
+    const client = createMiniAppHttpClient({
       baseURL: '',
       request: okRequest(
         JSON.stringify({ code: WalnutAdminConstAppResponseCode.SUCCESS, msg: 'ok', data: 42 }),

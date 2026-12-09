@@ -6,7 +6,7 @@
  * 真机 / 生产换成一个已在微信后台配置的合法域名。
  *
  * 与 `apps/mobile-app/src/http/url.ts` 是同一段纯逻辑的两份实现：D3 明确「共享包不绑死
- * 传输」，而这两个 app 的传输宿主完全不同（浏览器 fetch vs Taro.request），按 D5 的
+ * 传输」，而这两个 app 的传输宿主完全不同（浏览器 fetch vs 小程序请求层），按 D5 的
  * 「宁可 app 内重复」留在各自端内；将来若出现第三端再按 ADR 0035 评估上收。
  */
 export function joinApiUrl(baseURL: string, path: string): string {
