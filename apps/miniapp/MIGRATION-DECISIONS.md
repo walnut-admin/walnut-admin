@@ -208,6 +208,35 @@ Batch 1（weapp-vite 骨架）实施与评审期间实测出三条**非显然的
 
 ---
 
+## D19 · Batch 2 事实登记与评审修复（2026-12-10，实现后补录）
+
+Batch 2（共享契约、请求层与构建期 env）落地与评审期间确认的**非显然事实**，后续批次按此执行：
+
+1. **`wv build` 默认 production mode**：不带 `--mode` 时读取 `.env.production`（占位域名
+   `https://<your-domain>/w/v1`），`.env` 的开发地址只在 `wv dev` / `--mode development` 下生效；
+   构建命令上的同名环境变量优先级最高。因此本地在 DevTools 里联调有两种方式：`wv dev`，
+   或 `VITE_MINIAPP_API_BASE_URL=http://127.0.0.1:3300/w/v1 pnpm build:weapp`。plain
+   `build:weapp` 的产物带占位域名是**预期行为**，不是缺陷（README 在 Batch 6 写明）。
+2. **axios-adapter 拆分的理由**：`toAxiosRequestConfig` / `parseResponseBody` /
+   `toHttpResponseLike` 是不接触 axios 实例与任何运行期全局的纯映射，单独成模块后单测
+   不加载 axios（也不加载微信全局），符合 D6 §1.4 第 4 条；`axios-client.ts` 是唯一 axios
+   接触点，回退到 `wx.request` 薄 adapter 时只换这一个文件。
+3. **`validateStatus` 语义修复（评审 P1）**：axios 默认只 resolve 2xx，4xx/5xx 会抛
+   `AxiosError`，绕过 `http-client.ts` 的 `MiniAppHttpError` / 状态码兜底。axios 实例改为
+   `validateStatus: () => true`，让非 2xx 也映射成 `HttpResponseLike`，错误码语义统一由
+   纯逻辑层判定（与旧 `wx.request` 接缝一致）；新增 `src/http/axios-client.test.ts`
+   （`vi.mock('axios')`）证明非 2xx 返回 `statusCode` 而非抛 `AxiosError`。
+4. **knip 的 `ignoreDependencies` 与 import 边脱节，留 Batch 4 收口**：Batch 2 后
+   `axios` / `@walnut/types` / `@walnut/utils` / `wevu` 都已有真实 import 边，`pnpm walnut knip`
+   会输出「Remove from ignoreDependencies」配置提示（不是错误；退出码 1 仍来自 admin 的
+   既存问题）。Batch 4 完整改写 miniapp 段时删除这些条目，并更新 `wevu` 的过时注释
+   （它现在由首页静态 import，不再是「运行期注入、无静态边」）。
+5. **本批顺手收口**：首页探针注释去掉 Taro 字样（Taro 零命中判据）；删除
+   `check-doc-refs.ts` 中已随本批落地的 `apps/miniapp/.env` / `apps/miniapp/src/api/locale.ts`
+   两条路径豁免；`url.test.ts` 首个用例标题改为与通用测试夹具一致的表述。
+
+---
+
 ## 附：调研期纠正的事实清单（供 review）
 
 1. 「WEVU 是与 Vue3 并列的模式」→ 不准确；wevu 是运行时，SFC 是编写格式，二者搭配即 WEVU 实践。
