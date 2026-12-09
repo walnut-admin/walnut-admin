@@ -1,6 +1,6 @@
 # Mini App 迁移大纲：Taro 4.3 → weapp-vite 7 + wevu
 
-> 状态：**待复审**（2026-12-09 按评审意见修订）
+> 状态：**待复审**（2026-12-09）
 > 分支：`feat/weapp-vite-migration`
 > 目标包：`apps/miniapp`（`@walnut/miniapp`，**不改名**）
 > 配套记录：[`MIGRATION-DECISIONS.md`](./MIGRATION-DECISIONS.md)（D1–D16 决策与理由）、
@@ -969,6 +969,7 @@ export default defineConfig({
     "test/**/*.ts",
     "vitest.config.ts",
     "vitest.e2e.config.ts",
+    "vitest.runtime.config.ts",
     "eslint.config.ts"
   ],
   "exclude": ["node_modules", "dist"]
@@ -1121,7 +1122,7 @@ defineAppJson({
 
 **最高风险项：Wot UI 实验兼容层。** 它是唯一可能迫使 UI 方案整体降级的技术点；因此 Batch 0
 必须先用单组件 spike 给出“可 / 不可”的结论，再决定 Batch 3 的组件面。其他风险都有明确的
-降级路径，不改变“weapp-vite + wevu”的主路线。
+缓解或降级路径，不改变“weapp-vite + wevu”的主路线。
 
 ---
 
