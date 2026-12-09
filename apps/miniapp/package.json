@@ -30,6 +30,9 @@
     "@walnut/contract": "workspace:*",
     "@walnut/types": "workspace:*",
     "@walnut/utils": "workspace:*",
+    "@wevu/web-apis": "catalog:",
+    "@wot-ui/ui": "catalog:",
+    "axios": "catalog:",
     "vue": "catalog:"
   },
   "devDependencies": {
@@ -42,18 +45,26 @@
     "@walnut/eslint-config": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "@walnut/vitest-config": "workspace:*",
+    "@weapp-vite/eslint": "catalog:",
     "@weapp-vite/miniprogram-automator": "catalog:",
     "babel-preset-taro": "catalog:",
     "css-loader": "catalog:",
     "eslint": "catalog:",
+    "miniprogram-api-typings": "catalog:",
     "postcss": "catalog:",
+    "rimraf": "catalog:",
+    "sass": "catalog:",
     "style-loader": "catalog:",
+    "tailwindcss": "catalog:",
     "tsconfig-paths-webpack-plugin": "catalog:",
     "typescript": "catalog:",
+    "vite": "catalog:",
     "vitest": "catalog:",
     "vue-loader": "catalog:",
     "vue-tsc": "catalog:",
-    "webpack": "catalog:"
+    "weapp-vite": "catalog:",
+    "webpack": "catalog:",
+    "wevu": "catalog:"
   },
   "engines": {
     "node": ">=24.22.1",
