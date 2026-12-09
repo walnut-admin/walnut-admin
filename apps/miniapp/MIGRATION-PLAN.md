@@ -1,9 +1,9 @@
 # Mini App 迁移大纲：Taro 4.3 → weapp-vite 7 + wevu
 
-> 状态：**待复审**（2026-12-09）
+> 状态：**已实施 / 已验收（L0）**（2026-12-10；L1 待微信开发者工具）
 > 分支：`feat/weapp-vite-migration`
 > 目标包：`apps/miniapp`（`@walnut/miniapp`，**不改名**）
-> 配套记录：[`MIGRATION-DECISIONS.md`](./MIGRATION-DECISIONS.md)（D1–D16 决策与理由）、
+> 配套记录：[`MIGRATION-DECISIONS.md`](./MIGRATION-DECISIONS.md)（D1–D21 决策与理由）、
 > [`dependency-security-longterm-plan.md`](../docs/src/zh-CN/content/plans/dependency-security-longterm-plan.md)
 > §4.3（Taro 退场清理清单）
 >

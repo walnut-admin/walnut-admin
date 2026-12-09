@@ -7,6 +7,21 @@
 - 分支：`feat/weapp-vite-migration`（自 main@0fa15e9f 切出）
 - 目标：`apps/miniapp` 从 Taro 4.3 全量迁移到 weapp-vite（wevu / Vue SFC 模式）
 
+## 迁移完成状态（2026-12-10）
+
+- **批次**：Batch 0–5 已提交、工作区干净；Batch 6 为文档收尾。D1–D21 全部闭环（D12 按
+  `MIGRATION-PLAN.md` 的决策摘要补录在下方）。
+- **L0（无 DevTools，已全绿）**：`wv prepare` / `wv build` / `wv analyze --budget-check`、
+  两段 `vue-tsc`、ESLint、纯逻辑 vitest、`test:runtime` headless、主包体积门禁、`pnpm prepush`。
+- **L1（待微信开发者工具，尚未验证）**：首页真实请求后端（成功 / 失败态）、三个 tab 的真实切换、
+  Wot UI 组件在 DevTools 中的渲染、`test:weapp` 的 automator 断言。L1 通过前，任何文档都不得把
+  本端表述为「已在 DevTools / 真机验证」。
+- **开放问题**：生产 API 合法域名未定（`.env.production` 仍是占位）；Wot UI 2.3.2 的对象形式
+  `v-bind` 视觉降级（D20，等上游）；headless 是否纳入 `pnpm test`（当前独立 `test:runtime`）；
+  tabBar 是否加图标（当前纯文字）；`@weapp-vite/oxlint` / `@weapp-vite/oxfmt` 的 P2 试点；
+  `@walnut/http` 是否上收 `platform-any`（D6 长期方向，独立 ADR）。
+- **验收口径**：实现已完成，验收分层如上；批次判据保留在 `MIGRATION-PLAN.md`，不事后改写。
+
 ---
 
 ## D1 · 总体路线：weapp-vite + wevu（Vue SFC）
@@ -108,6 +123,13 @@
 - 调研事实：`wv upload --bump` 走 `npm version --workspaces=false`，不同步 pnpm-lock，与本仓 `versioning.fixed` 组锁步纪律冲突。
 - 决策：上传一律 `wv upload --uv <version> --desc <changelog>` 显式传版本；版本演进仍由 `pnpm release` 统一管。CI 上传（远期）需微信上传密钥 + IP 白名单，本期不配置。
 
+## D12 · 工作流：主对话调度，每批「详细计划 → 实施 → review → 细粒度提交」
+
+- 背景：迁移跨依赖、构建、UI、测试、清理五个面，单批改动量大，容易把「功能迁移」与「Taro 清理」混在同一提交。
+- 决策：主对话只做调度 / 分发 / 总结 / 核验；探索、调研、实施、写批次明细全部派 Agent。能并行的 Agent 尽量并行，避免文件冲突。每个 Batch 结束跑该批验收 + `pnpm prepush`，按提交切分建议拆成细粒度 commit，保持工作区干净。
+- 理由：细粒度提交让回退与 review 按面进行；批次验收保证任何时刻门禁不因 miniapp 变红。
+- 决策原则：怎么现代化、怎么架构成熟、怎么贴合仓库既有设计就怎么选；所有决策记录到本文件，供用户早间 review。
+
 ## D13 · 包名与目录：不改名，保持 `apps/miniapp` / `@walnut/miniapp`
 
 - 背景：迁移可以顺带改名（如 apps/mp），但牵连面调研显示改名会触发 commitlint scope、versioning.fixed 组成员（`pnpm-workspace.yaml:311`，有机械校验）、release 归属等多处联动，且 miniapp 内无业务内容、名称语义不受框架影响（miniapp 描述的是「应用形态」不是「构建器」）。
@@ -164,16 +186,10 @@ S11 补充证据：pnpm 12 的 `pnpm -C apps/server why @babel/core` 是**全 wo
 2. `publicHoistPattern` 增 `sass`：`@vue/compiler-sfc` 在 `<style lang="scss">` 分支从自己的 `.pnpm` 共享 store 位置 `require('sass')`，不会走到 `apps/miniapp/node_modules`；Wot UI 的 scss 组件构建报 `Cannot find module 'sass'`。公开提升只修解析位置，不放宽全局 hoisting。
 3. `apps/miniapp/package.json` 比大纲多两条直接依赖：`vite`（配置导入 `vite` 的 `defaultClientConditions`；官方 manual-integration 也把它列为 -D 安装项）与 `axios`（D6/S6 要求）。其余新增按官方模板分置：`@wot-ui/ui` / `@wevu/web-apis` 进 dependencies，`weapp-vite` / `wevu` / `tailwindcss` / `sass` / `miniprogram-api-typings` / `rimraf` / `@weapp-vite/eslint` 进 devDependencies。
 4. 大纲 §6.2 的 `vueCompilerOptions.lib: "wevu"` 实测会导致原生标签全部 `TS2339`，Batch 1 写 tsconfig 时删掉该项（只留 volar 插件）；§6.5 的 `app.vue` 需要显式 `import './app.css'`（或等价 style 引用），否则 `weapp.tailwindcss.cssEntries` 报“未进构建图”。
-5. `format:check` 在本分支 HEAD 上已因 `MIGRATION-PLAN.md` / `MIGRATION-DECISIONS.md` 未格式化而红（与本批依赖改动无关）；本批只对写入了 D17 的 `MIGRATION-DECISIONS.md` 做 oxfmt，`MIGRATION-PLAN.md` 未动。`pnpm prepush` 会在这条上停住，需由大纲作者或后续批次统一格式化。
+5. `format:check` 在**当时**的分支 HEAD 上曾因 `MIGRATION-PLAN.md` / `MIGRATION-DECISIONS.md` 未格式化而红（与本批依赖改动无关）；Batch 6 已统一格式化，当前 `format:check` / `pnpm prepush` 绿。
 6. `pnpm dedupe` 被执行一次：weapp-vite 引入的 `rolldown@1.3.4` / `rollup@4.70.1` 等新解析让旧副本可去重，`dedupe:check` 由红转绿；这是新依赖的必要锁步，不是主动升级。
 
 **遗留到后续批次**：S6 的真实请求（L1 DevTools）、S10 的 automator 路径改写（Batch 4）、Wot UI 兼容层的运行期验收（L1/Batch 3）。除此之外 S1-S11 均无阻塞项。
-
-- 主对话只做调度/分发/总结/核验；探索、调研、实施、写计划全部派 Agent。
-- 流程：现状调研（并行多路）→ 大纲 → 大纲评审 → 分批实施（每批：详细计划 → 实施 → review，问题闭环）→ 每批细粒度 commit、保持工作区干净 → 全部完成后多路收官审计 → 文档与注释更新。
-- 能并行的 Agent 尽量并行，避免文件冲突。
-- 所有决策记录到本文件，供用户早间 review。
-- 决策原则：怎么现代化、怎么架构成熟、怎么贴合仓库既有设计就怎么选。
 
 ---
 

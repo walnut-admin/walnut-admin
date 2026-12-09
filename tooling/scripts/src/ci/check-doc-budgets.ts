@@ -80,6 +80,11 @@ export const DOC_BUDGETS: readonly DocBudget[] = [
     why: 'admin 的包级常驻指引（别名、禁止隐式全局、组件与 store 约定、三个生成物）。它在 2026-09-29 移除 auto-import 时涨过一轮（多了「不许隐式全局」与「组件自动注册没有类型安全网」两条），上限从 1950 跟着调到 2500。',
   },
   {
+    file: 'apps/miniapp/AGENTS.md',
+    maxChars: 5250,
+    why: '微信小程序的包级常驻指引。weapp-vite / wevu 的配置判据与实测约束（组件样式不产出、barrel 丢 slot、Wot UI 钉版与降级、请求层接缝）不看就会写错，所以留在这里；用法与发布流程在 README，实测证据在 MIGRATION-DECISIONS，不要再吸回本文件。',
+  },
+  {
     file: 'apps/docs/AGENTS.md',
     maxChars: 4600,
     why: '文档站的包级常驻指引 —— 比别的包级指引厚：本站特有的坑（死链边界、VitePress 的插值语法、会腐烂的计数、围栏语言、字数预算）都装在这一份里。',

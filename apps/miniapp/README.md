@@ -1,25 +1,71 @@
 # @walnut/miniapp
 
-微信小程序骨架（Taro 4.3 + Webpack5 + Vue 3）。本批**零业务内容**：只有一个首页，
-用来验证三件事——
+微信小程序骨架（weapp-vite 7 + wevu + Vue 3）。**零业务内容**：tabBar 三页，用来验证四件事——
 
-1. Taro 的 Webpack5 编译链能产出 weapp 包；
-2. pnpm 符号链接的 platform-any 共享包（`@walnut/contract` / `@walnut/utils`）能被
-   `compile.include` 拉进 Babel 编译链，产物里没有 `process` / `Buffer` 残留；
-3. 主包 ≤ 2MB（`scripts/check-main-package-size.ts` 在 `build` 后置跑）。
+1. weapp-vite 的 Vite 8 编译链能产出 weapp 包（`wv build` → `dist/`）；
+2. pnpm 符号链接的 platform-any 共享包（`@walnut/contract` / `@walnut/types` /
+   `@walnut/utils`）能被 `resolve.conditions` 的 `source` 条件直接吃源码，产物里没有
+   `process` / `Buffer` 残留；
+3. axios + `@wevu/web-apis` 能在小程序构建期解析，首页能打真实后端接口；
+4. 主包 ≤ 2MB（`scripts/check-main-package-size.ts` 在 `build` 后置跑）。
+
+技术栈：**weapp-vite 7.13.0 + wevu 7.13.0**（严格同版本）、Vue 3 SFC、Wot UI 2.3.2
+（官方 `WotUiResolver` 实验兼容层）、Tailwind CSS 4（weapp-vite 内置，`rem2rpx`）。
+迁移前的 Taro / Webpack5 链已完整退场（依赖、catalog、overrides、audit 投影、knip 均无残留）。
+
+## 验证边界：L0 已验证 / L1 待微信开发者工具
+
+- **L0（2026-12-10 已全绿，无需 DevTools）**：`wv prepare`、`wv build`、`wv analyze --budget-check`、
+  两段 `vue-tsc` 类型检查、ESLint、纯逻辑 vitest、`test:runtime` headless 渲染、
+  主包体积门禁、`pnpm prepush`。
+- **L1（待本机配好微信开发者工具后回归）**：首页真实请求后端（成功 / 失败态）、
+  三个 tab 的真实切换、Wot UI 组件在 DevTools 里的渲染、`test:weapp` 的 automator 断言。
+  这些项**尚未在真实 DevTools 中验证**；不要把 L0 的编译级结论当运行期结论。
+
+## 目录结构
+
+```text
+apps/miniapp/
+├─ .env                         # 开发期 API base（127.0.0.1:3300/w/v1，进仓库、非敏感）
+├─ .env.production              # 生产合法域名占位，上传前必须替换
+├─ project.config.json          # miniprogramRoot: "dist/"
+├─ weapp-vite.config.ts         # defineConfig from 'weapp-vite/config'
+├─ tsconfig.json                # 应用侧：src + types + .weapp-vite/*.d.ts（手写，不 adopt 生成 solution）
+├─ tsconfig.node.json           # 配置 / 脚本 / 测试 / eslint
+├─ eslint.config.ts             # 仓库 Vue 预设 + @weapp-vite/eslint 的 wevu / 小程序运行时预设
+├─ vitest.config.ts             # 纯逻辑单测
+├─ vitest.runtime.config.ts     # weapp-vite/test headless 渲染
+├─ vitest.e2e.config.ts         # automator（DevTools）用例
+├─ scripts/
+│  └─ check-main-package-size.ts
+├─ test/
+│  ├─ runtime/home.spec.ts      # headless：mock 网络 + 真实编译产物
+│  └─ weapp.e2e.spec.ts         # automator：打开应用根目录
+├─ types/                       # vite-env / 静态资源模块声明
+└─ src/
+   ├─ app.vue                   # defineAppJson(pages / tabBar / window) + 全局样式入口
+   ├─ app.css                   # @import 'tailwindcss' + 全局基线
+   ├─ pages/{home,components,profile}/index.vue
+   ├─ components/PageShell/     # index.ts（导出）+ index.vue（实现）+ index.wxss
+   ├─ http/
+   │  ├─ http-client.ts         # 纯逻辑：信封解包 / 错误类型 / 注入式 request
+   │  ├─ axios-adapter.ts       # 纯映射：HttpRequestOptions ↔ axios config / response
+   │  ├─ axios-client.ts        # 传输层：唯一的 axios 接触点
+   │  └─ url.ts                 # joinApiUrl（纯逻辑）
+   └─ api/locale.ts             # 语言包接口（contract 路由常量）
+```
+
+`.weapp-vite/` 是 `wv prepare` 再生的类型与构建缓存，已 gitignore；`dist/` 是构建产物，同样不进仓。
 
 ## 本机环境准备
 
-### 明天开工前的人工清单
+### 微信开发者工具（L1 与 `test:weapp` 的前置）
 
 1. 安装**微信开发者工具 Windows 64 位稳定版**（图形化安装，命令行安装器不代为登录）。
 2. 打开工具，**扫码登录**微信账号（`project.config.json` 当前是 `touristappid` 游客模式；
    接真实小程序时换成微信公众平台的 AppID）。
 3. 工具里进 **设置 → 安全设置**，打开 **服务端口（CLI / HTTP 调用）**。automator 与
    `test:weapp` 都依赖它；不开时用例会优雅 skip 并提示缺什么。
-4. 本机后端：`pnpm dev` 默认起在 **3000**，而本端骨架常量是 **3300**（与 desktop 的
-   `test:smoke` 同口径）。本地联调要么用 `APP_PORT=3300 pnpm dev` 起后端，要么改
-   `src/http/taro-client.ts` 的 `MINIAPP_API_BASE_URL`。
 
 其他环境：
 
@@ -31,75 +77,91 @@
   装在别处时用环境变量覆盖：`MINIAPP_DEVTOOLS_CLI=<cli.bat 绝对路径>`。
 - automator 的调试端口默认 `9420`，可用 `MINIAPP_DEVTOOLS_PORT` 覆盖。
 
+### 本机后端
+
+本端开发基址是 `http://127.0.0.1:3300/w/v1`（与 desktop 的 `test:smoke` 同口径）。
+根 `pnpm dev` 的后端默认起在 **3000**，所以本地联调二选一：
+
+```bash
+APP_PORT=3300 pnpm dev        # 让后端对齐本端 .env 的 3300
+# 或构建时覆盖基址（见「构建期 env」）
+VITE_MINIAPP_API_BASE_URL=http://127.0.0.1:3000/w/v1 pnpm --filter @walnut/miniapp build:weapp
+```
+
 ## 本地开发流
 
 ```bash
+pnpm --filter @walnut/miniapp dev             # wv dev（watch；读取 .env 的开发基址）
 pnpm --filter @walnut/miniapp build:weapp     # 只编译（dist/）
 pnpm --filter @walnut/miniapp build           # 编译 + 主包体积核对
-pnpm --filter @walnut/miniapp dev             # watch
-pnpm --filter @walnut/miniapp bootstrap:weapp # 编译 + 产物存在性 + 主包体积核对
+pnpm --filter @walnut/miniapp bootstrap:weapp # wv prepare + 编译 + 产物存在性 + 体积
+pnpm --filter @walnut/miniapp check:analyze   # wv analyze --budget-check
+pnpm --filter @walnut/miniapp clean:build     # 清 dist/
 ```
 
-用微信开发者工具打开**仓库内 `apps/miniapp` 目录**（不是 dist）：根 `project.config.json` 的
-`miniprogramRoot` 指向 `./dist`。automator 用例打开的是 `dist`（Taro 会在产物里生成一份
-`miniprogramRoot: './'` 的 project.config.json；taro issue #4439）。
+- `wv prepare` 负责再生 `.weapp-vite/` 的类型声明；`types:check` 已串上它，干净检出不必手动跑。
+- **`wv build` 默认 production mode**：不带 `--mode` 时读取 `.env.production` 的占位域名，
+  `.env` 的开发地址只在 `wv dev` / `--mode development` 下生效。plain `build:weapp` 的产物带
+  占位域名是**预期行为**；本地要在 DevTools 里联调，用 `wv dev`，或在构建命令上覆盖
+  `VITE_MINIAPP_API_BASE_URL`（环境变量优先级最高）。
+- 不设置 `--open`：无 DevTools 的机器上不会拉起 GUI；需要时手动 `pnpm --filter @walnut/miniapp exec wv dev --open`。
 
-共享包源码接入由 `config/index.ts` 的两层组成，**缺一不可**：
+用微信开发者工具打开**仓库内 `apps/miniapp` 目录**（不是 `dist`）：根 `project.config.json`
+的 `miniprogramRoot` 指向 `dist/`。weapp-vite 不往产物里复制 `project.config.json`，
+automator 也按同样方式打开应用根目录。
 
-- `mini.compile.include` 用 `realpathSync` 后的真实源码路径匹配（pnpm 符号链接 + webpack
-  `resolve.symlinks` 会把 resource 还原成真实路径）；
-- `webpackChain` 把 `@walnut/contract` / `@walnut/utils` alias 到包内 `src` 目录，绕开 Taro
-  不认 `exports.source` 条件的 resolver。
-  只 alias 不 include 时产物里会留 TS 语法；只 include 不 alias 时解析到 `dist/index.js`。
+## 构建期 env 与合法域名
 
-### 编译链（Webpack5）
+- `apps/miniapp/.env`：开发基址 `VITE_MINIAPP_API_BASE_URL=http://127.0.0.1:3300/w/v1`，
+  非敏感、进仓库。
+- `apps/miniapp/.env.production`：`https://<your-domain>/w/v1` 占位，**上传前必须替换**为
+  微信公众平台「开发管理 → 服务器域名」登记的 https 合法域名。**不要把 `127.0.0.1` 带进生产包。**
+- `src/**` 不硬编码 base：axios 实例只在 `src/http/axios-client.ts` 读一次
+  `import.meta.env.VITE_MINIAPP_API_BASE_URL`，页面展示的也是这个构建期值。
 
-- **2026 年仍用 Webpack5 的判据**：Taro 的 vite-runner peer 仍锁 Vite ^4（已事实 EOL），
-  小程序编译没有 dev server / 真 HMR、Vite 的核心收益不存在；官方默认模板与下载量也都在
-  webpack 分支一侧。完整证据与两个重开评估的哨兵见
-  [移动端计划的 2026-12-04 D4 复议记录](../../apps/docs/src/zh-CN/content/plans/mobile-miniapp-plan.md)。
-- **持久化缓存已开启**（`cache.enable: true`）：开启首跑 15.6s → 命中缓存 4.9s（webpack
-  自身 7.15s → 0.59s），产物与开启前逐字节一致；dev 的预编译（prebundle）按 Taro 默认判据
-  显式声明为 dev-only，不污染生产包。
+`project.config.json` 的 `setting.urlCheck: false` **仅限开发期**直连本机后端：
 
-### Bootstrap 冒烟（`bootstrap:weapp`）
+- 开发期：保持 `false`，DevTools 不校验域名；
+- 真机 / 体验版 / 线上：改回 `true`，并在微信后台登记 https 合法域名。换域名 + 改 `urlCheck`
+  是同一组发布前置，缺一不可。
 
-运行态需要微信开发者工具（打开 `dist`），所以这里的 bootstrap 是**编译级**的：
+## tabBar：纯文字三 tab
 
-```bash
-pnpm --filter @walnut/miniapp bootstrap:weapp
-```
+Batch 3 决定保持**纯文字 tabBar**（首页 / 组件 / 我的），不引入图标二进制与 `weapp.copy`
+配置。要加图标时：把 PNG 放 `src/static/tabbar/`，在 `src/app.vue` 的 `defineAppJson`
+里补 `iconPath` / `selectedIconPath`，并确认 weapp-vite 把它们发射进 `dist/`；README 同步更新。
 
-它收口三件事——`taro build --type weapp` 编译通过、`dist/app.json` 存在（产物完整，
-避免「主包 0 KB 也算过」）、主包 ≤ 2MB（`scripts/check-main-package-size.ts`）。
-任何一步失败都非零退出。它**不进 turbo 的 `test` / CI**：Taro 的 Webpack5 全量编译是
-秒级到分钟级的长任务，而真实运行期还依赖本机微信开发者工具；automator 用例是另一条
-更重的链路（`test:weapp`）。
+## 主包 2MB 门禁
+
+`scripts/check-main-package-size.ts` 在 `build` / `bootstrap:weapp` 后置执行：
+
+- 读 `dist/app.json` 的 `subPackages` / `subpackages`，把分包目录排除在主包之外；
+- 开发期文件（`project.config.json` / `project.private.config.json` / sourcemap）不计入；
+- 其余文件字节数求和，超过 **2 * 1024 * 1024** 退出 1，并列出最大的 10 个文件。
+
+单独可跑：`pnpm --filter @walnut/miniapp check:size`。缺 `dist/app.json` 时直接失败，
+避免「主包 0 KB 也算过」的假结论。
 
 ## 测试
 
 ```bash
-pnpm --filter @walnut/miniapp test       # 纯逻辑单测（URL / 信封解包）
-pnpm --filter @walnut/miniapp test:weapp # 编译 + 微信开发者工具 automator 冒烟
+pnpm --filter @walnut/miniapp test          # 纯逻辑单测（进 turbo test）
+pnpm --filter @walnut/miniapp test:runtime  # headless 渲染（需一次完整编译）
+pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 automator
 ```
 
-`test`（进 turbo `test`）只测 `src/http/url.ts` 与 `src/http/http-client.ts` 的纯逻辑，
-不加载 Taro / 微信全局。
-
-`test:weapp` 的跑法：
-
-```bash
-pnpm --filter @walnut/miniapp test:weapp
-```
-
-它先 `build:weapp` 出 `dist`，再用 `@weapp-vite/miniprogram-automator` 启动开发者工具，打开 `dist`，
-断言首页渲染出共享层的真实值（`Locale.zh_CN`、`/system/locale/message/zh_CN`）。
-前置与降级：
-
-- `dist/app.json` 存在；
-- 本机装了微信开发者工具，且「设置 → 安全设置」打开了 CLI / HTTP 调用；
-- 默认 `cliPath` 找不到时，用 `MINIAPP_DEVTOOLS_CLI` 指向 `cli.bat`；
-- 缺 dist 或缺 CLI 时整组**优雅 skip**（控制台写明缺什么），不会把「没装工具」判成失败。
+- **`test`**：只测 `src/http/url.ts`、`src/http/http-client.ts`、`src/http/axios-adapter.ts`
+  与 `axios-client` 的映射纯逻辑；不加载 axios 实例、不加载微信全局。
+- **`test:runtime`**：用 `weapp-vite/test` 的 `buildTestArtifact()` + `createTestProject()`
+  编译并挂载首页；网络由 `host.request` mock（返回 JSON 文本，见 `MIGRATION-DECISIONS.md`
+  D21），**不需要 DevTools，也不依赖真实后端**。与 `test` 分开是因为它要跑一次完整编译。
+- **`test:weapp`**：先 `build:weapp`，再用 `@weapp-vite/miniprogram-automator` 启动开发者工具。
+  前置与降级：
+  - `dist/app.json` 存在；
+  - 本机装了微信开发者工具，且「设置 → 安全设置」打开了 CLI / HTTP 调用；
+  - 默认 `cliPath` 找不到时，用 `MINIAPP_DEVTOOLS_CLI` 指向 `cli.bat`；
+  - 缺 dist 或缺 CLI 时整组**优雅 skip**（控制台写明缺什么），不会把「没装工具」判成失败。
+    文本断言归 headless，e2e 只断言路由、组件挂载与页面 data 探针（D21）；不要在 e2e 里加回文本断言。
 
 ## 发版（发布 = 手动上传微信后台）
 
@@ -107,15 +169,11 @@ pnpm --filter @walnut/miniapp test:weapp
 
 1. 装好并登录开发者工具（见「本机环境准备」）。
 2. 把 `project.config.json` 的 `appid` 从 `touristappid` 换成真实小程序 AppID。
-3. 上传前把 `setting.urlCheck` 改回 `true`，并在微信公众平台「开发管理 → 服务器域名」
-   登记接口的 https 合法域名（`http://127.0.0.1:3300` 只允许开发期）。
+3. 上传前把 `setting.urlCheck` 改回 `true`，并在微信公众平台登记接口的 https 合法域名；
+   同时把 `.env.production` 的占位域名换成同一域名。
 4. 在开发者工具里打开 `apps/miniapp`，点 **预览** 扫码真机自测；确认后点 **上传**，
    填写版本号与备注。
 5. 到微信公众平台「版本管理」：把上传的版本设为体验版做内测，或提交审核 → 审核通过后发布。
-
-`project.config.json` 里 `setting.urlCheck: false` **仅限开发期**：首页直连本机 NestJS
-`http://127.0.0.1:3300/w/v1`。真机 / 体验版 / 线上必须改回 `true`，否则请求会被开发者工具 /
-微信客户端按域名校验拦下。
 
 ## 分发
 
@@ -125,33 +183,36 @@ pnpm --filter @walnut/miniapp test:weapp
 
 ## 工具链覆盖
 
-本端已被仓库「三件套」实际扫到（2026-12-04 R3 用临时违规探针逐项实测，探针已删除）：
-
-| 面               | 命令（本仓入口）                                                               | 本端覆盖                                                                                                                                           | 实测                                                                                                             |
-| ---------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| 格式             | `pnpm walnut format:check`（oxfmt，唯一真源）                                  | `src/**`、`config/**`、`scripts/**`、`test/**`、`*.config.ts`、README                                                                              | 故意写坏 `src/__coverage_probe.ts` 的行距 / 引号 → `oxfmt --check` 报红                                          |
-| Lint             | `pnpm lint`（`turbo lint` → 本包 `eslint .`，vue 预设）                        | `src/**`（含 `.vue` 模板）、`config/**`、`scripts/**`、`test/**`、`vitest*.config.ts`                                                              | 未用变量在 `src/` 与 `config/index.ts` 均被 ESLint 抓住；模板里未使用的 `v-for` 别名被 `vue/no-unused-vars` 抓住 |
-| Lint（快速通道） | `pnpm walnut lint:oxlint`（根 `.oxlintrc.json`）                               | 与 ESLint 同一 ignore 面；`.vue` 只跑 script 块，模板归 ESLint                                                                                     | 重复对象键只被 oxlint 抓住（ESLint 侧该规则由双轨去重段关闭）                                                    |
-| 类型             | `pnpm types:check` → `vue-tsc --noEmit` **和** `vue-tsc -p tsconfig.node.json` | 主程序：`src/**/*.ts`、`src/**/*.vue`、`types/**/*.d.ts`；Node 程序：`config/**`、`scripts/**`、`test/**`、`vitest*.config.ts`、`eslint.config.ts` | 类型错误在 `src/` 与 `config/index.ts` 都报红（后者由第二段 tsconfig.node.json 接住）                            |
+| 面   | 命令（本仓入口）                                                                      | 本端覆盖                                                                                                                |
+| ---- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 格式 | `pnpm walnut format:check`（oxfmt，唯一真源）                                         | `src/**`、`scripts/**`、`test/**`、`*.config.ts`、README、MIGRATION 文档                                                |
+| Lint | `pnpm --filter @walnut/miniapp lint`（ESLint；`@weapp-vite/eslint` 两段预设）         | `src/**`（含 `.vue` 模板）、`scripts/**`、`test/**`、`*.config.ts`                                                      |
+| Lint | `pnpm walnut lint:oxlint`（根 `.oxlintrc.json`）                                      | 与 ESLint 同一 ignore 面；`.vue` 只跑 script 块，模板归 ESLint                                                          |
+| 类型 | `pnpm --filter @walnut/miniapp types:check`（`wv prepare` + 两段 `vue-tsc --noEmit`） | 应用侧：`src/**/*.ts`、`src/**/*.vue`、`types/**/*.d.ts`、`.weapp-vite/**/*.d.ts`；Node 侧：配置 / 脚本 / 测试 / eslint |
+| 构建 | `pnpm --filter @walnut/miniapp build`（`wv build` + 主包体积核对）                    | `dist/**`；体积门禁读 `dist/app.json`                                                                                   |
+| 分析 | `pnpm --filter @walnut/miniapp check:analyze`（`wv analyze --budget-check`）          | 信息性判据；不进 CI                                                                                                     |
 
 `tsconfig` 分治是**有意**的：
 
-- `tsconfig.json` 的 `types: []` 清空自动 `@types`，`src/**` 看不到 `process` / `Buffer`
-  —— platform-any 的纯度纪律；
-- `tsconfig.node.json` 才给 `config` / `scripts` / `test` / `eslint.config.ts` 补 Node 全局。
-  两段由 `types:check` 的 `&&` 串起来：第一段失败时第二段不会跑，修完 src 后再重跑。
+- `tsconfig.json` 的 `types` 只列 `miniprogram-api-typings` 与 `weapp-vite/client`，**不引入
+  `@types/node`** —— `src/**` 里出现 `process` / `Buffer` 应当直接编译失败（platform-any 纯度纪律）。
+- `tsconfig.node.json` 才给配置 / 脚本 / 测试 / `eslint.config.ts` 补 Node 全局。
+- 不 adopt `.weapp-vite` 生成的 tsconfig solution：生成的 `tsconfig.app.json` 带 DOM lib、
+  缺 `noUncheckedIndexedAccess`（S5 结论）；手写配置只 `include` 生成的 `.d.ts`。
 
 有意排除 / 不适用：
 
-- `dist/`：Taro 构建产物，全仓 ignore 面。
-- `project.config.json` / `babel.config.json`：构建配置，不进 TS 类型程序（格式由 oxfmt 管）。
+- `dist/` 与 `.weapp-vite/`：构建 / 生成产物，全仓 ignore 面。
 - `types/**/*.d.ts`：oxlint 与 ESLint 都不 lint 手写声明文件（ADR 0031），类型正确性由
   `types:check` 承接。
 - 微信端 Java / Gradle：本端没有原生工程；小程序运行容器由微信开发者工具提供。
 
-## 占位槽与开发期开关
+## 迁移状态
 
-- `project.config.json` 的 `appid` = `touristappid`（游客模式）。接真实小程序时替换成
-  微信公众平台的 AppID。
-- `setting.urlCheck: false` **仅限开发期**（理由与改回时机见「发版」一节）。
-- 本批不接 `miniprogram-ci`，不产出任何发版资产。
+- 分支：`feat/weapp-vite-migration`；Batch 0–5 已提交，Batch 6 为文档收尾。
+- 大纲与批次判据：[`MIGRATION-PLAN.md`](./MIGRATION-PLAN.md)；逐条决策与实测约束：
+  [`MIGRATION-DECISIONS.md`](./MIGRATION-DECISIONS.md)。
+- 当前口径：**L0 全绿、L1 待 DevTools**（见文首）。L1 回归通过前，不把本端描述为
+  “已在真机 / DevTools 验证”。
+- 不要重新引入 Taro 依赖或旧 Webpack5 构建链；共享包接入只走 `resolve.conditions` 的
+  `source` 条件，不要再加 `compile.include` / webpack alias 两层 hack。

@@ -85,7 +85,6 @@ export const ALLOWED_MISSING_PATHS: Record<string, string> = {
   // 小程序迁移规划中（apps/miniapp/MIGRATION-PLAN.md 的批次清单；对应批次落地后应从本清单删掉）
   'packages/platform-any/http':
     '规划中（D6 长期方向：搬迁 @walnut/http 的独立 ADR/PR；当前包在 packages/platform-web/http）',
-  'apps/miniapp/AGENTS.md': '规划中（Batch 6：按 agents.md「最近的赢」补包级指引）',
   // 小程序迁移 Batch 1 已删除的 Taro 壳（MIGRATION-PLAN / dependency-security 计划里
   // 保留的是「迁移前现状」叙述；路径消失正是该批的验收结果）：
   'apps/miniapp/config/': '已删除（Batch 1：配置迁到 weapp-vite.config.ts）',

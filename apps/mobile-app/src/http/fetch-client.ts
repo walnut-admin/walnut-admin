@@ -8,7 +8,7 @@ import { joinApiUrl } from './url'
  * 不引入 axios。
  *
  * - 共享层只认接口（get / post / put / delete + 同形 config），本文件是 mobile-app 的注入点；
- *   将来接 CapacitorHttp 或 Taro.request 时换的是这一层，不是 API 模块。
+ *   将来接 CapacitorHttp 时换的是这一层，不是 API 模块（miniapp 另有 axios + `@wevu/web-apis` 的实现）。
  * - 响应解包沿用后端统一信封 `{ code, msg, data }`（`@walnut/contract` 的 ResponseBase）：
  *   `code === 20000` 才返回 data，其余抛 `FetchHttpError`（带业务码）。
  */
