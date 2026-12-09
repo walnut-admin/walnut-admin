@@ -18,11 +18,17 @@
 - **L1（待微信开发者工具，尚未验证）**：首页真实请求后端（成功 / 失败态）、三个 tab 的真实切换、
   Wot UI 组件在 DevTools 中的渲染、`test:weapp` 的 automator 断言。L1 通过前，任何文档都不得把
   本端表述为「已在 DevTools / 真机验证」。
-- **开放问题**：生产 API 合法域名未定（`.env.production` 仍是占位）；Wot UI 2.3.2 的对象形式
+- **开放问题**：生产 API 合法域名未定（`.env.production` 仍是占位）；`project.config.json` 的
+  appid 仍为 touristappid、`urlCheck` 上线前改回 true；Wot UI 2.3.2 的对象形式
   `v-bind` 视觉降级（D20，等上游）；headless 是否纳入 `pnpm test`（当前独立 `test:runtime`）；
   tabBar 是否加图标（当前纯文字）；`@weapp-vite/oxlint` / `@weapp-vite/oxfmt` 的 P2 试点；
   `@walnut/http` 是否上收 `platform-any`（D6 长期方向，独立 ADR）。
 - **验收口径**：实现已完成，验收分层如上；批次判据保留在 `MIGRATION-PLAN.md`，不事后改写。
+- **L1 回归步骤（用户配好 DevTools 后）**：① 安装微信开发者工具并扫码登录，设置 → 安全设置 →
+  开启服务端口；② 起后端 `APP_PORT=3300 pnpm dev`（或构建时覆盖基址）；③
+  `pnpm --filter @walnut/miniapp test:weapp`（automator 用例应从 skip 转通过）；④ DevTools 打开
+  `apps/miniapp` 目录（不是 dist）手工核验首页请求三态 / 三 tab 切换 / 组件渲染无未注册标签警告；
+  ⑤ 补 `wv dev` watch 链路的观察（当前不在 L0/L1 清单内）。
 
 ---
 
