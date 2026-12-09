@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
 
 /**
- * 首页 headless 渲染（S9 / D17 #5）。
+ * 首页 headless 渲染（D17 / S9）。
  *
  * 走真实编译产物：`buildTestArtifact()` 以 `weapp-vite.config.ts` 为入口编译到
  * `.weapp-vite/test-artifacts/`，再由 `@mpcore/test` 的模拟器加载 `app.json` 与页面。

@@ -265,6 +265,30 @@ Batch 3（Wot UI、Tailwind 4 与 demo 页面）落地与评审期间确认的�
 
 ---
 
+## D21 · Batch 4 偏差登记与评审修复（2026-12-10，实现后补录）
+
+Batch 4（测试与门禁收口）落地与评审期间确认的 4 条偏差，后续批次按此执行：
+
+1. **headless mock 用 JSON 字符串而不是对象**：`test/runtime/home.spec.ts` 的 `host.request`
+   返回 `JSON.stringify(LOCALE_RESPONSE)`，不是对象字面量。原因是模拟器对 mock 响应体做一次
+   JSON 深拷贝，`ArrayBuffer` 会退化成 `{}`；wevu 的 fetch shim 会把该文本包成 `Response`，
+   页面侧再按 `text` 读取，所以字符串是唯一能走通「信封解包」全链路的形态。不要为了「看起来
+   更自然」改回对象。
+2. **e2e 不重复文本断言，文本覆盖归 headless**：automator e2e 只断言路由（`reLaunch` /
+   `switchTab`）、`renderedNodes` 的组件挂载与页面 `data` 探针；`PageShell` 标题、语言包条数等
+   文本断言由 `test/runtime/home.spec.ts` 的 `getByText` / `findByText` 精确覆盖。跨自定义组件
+   的文本查找在 DevTools automator 下不稳定，两套测试按「headless 管文本、e2e 管真实运行时挂载」
+   分工，不要在 e2e 里加回文本断言。
+3. **`test:runtime` 与 `vitest.runtime.config.ts` 同生命周期**：Batch 1 按 D18 #3 从
+   `package.json` 移除脚本；Batch 4 在 headless 主路径确认后与 `vitest.runtime.config.ts` 一起
+   加回。脚本与配置必须同进同出；任一缺失都会让门禁指向空配置或悬空文件。
+4. **knip 收口以静态 import 边为准**：Batch 4 重写 miniapp 段时删除了 `@walnut/{types,utils}` /
+   `axios` / `wevu` / `vue` / `@wot-ui/ui` 等已有真实 import 边的登记；只保留静态图确实看不见的
+   `@wevu/web-apis`（构建期注入）与 `tailwindcss`（CSS 入口 / 构建配置）。Taro 的
+   `ignoreDependencies` 段按计划留到 Batch 5，随依赖与 catalog 一起删除。
+
+---
+
 ## 附：调研期纠正的事实清单（供 review）
 
 1. 「WEVU 是与 Vue3 并列的模式」→ 不准确；wevu 是运行时，SFC 是编写格式，二者搭配即 WEVU 实践。

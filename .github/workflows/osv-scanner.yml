@@ -12,8 +12,8 @@ name: OSV Scanner
 #
 # 版本钉法：复用官方 reusable workflow `@v2.7.1`（其内部 scanner action 与 Docker 镜像同样
 # 钉 v2.7.1）。升级时与 `tooling/scripts/src/ci/osv-scan.ts` 的 OSV_SCANNER_VERSION 同改。
-# 配置通过 `--config=osv-scanner.toml` 显式传入（不依赖 osv 的目录发现规则），只扫根锁；
-# D8 拆出 Taro 独立锁根后再把每个锁根接进来（不要用 `-r ./` 递归）。
+# 配置通过 `--config=osv-scanner.toml` 显式传入（不依赖 osv 的目录发现规则），只扫根锁
+# （单锁根；不要用 `-r ./` 递归）。
 #
 # 本文件不需要 secrets。workflow 里禁止把 secrets 上下文写进 step/job 的 if
 # （GitHub 会把整个文件判为 "Invalid workflow file"、启动即失败 0 个 job；教训见 ci.yml 顶部）。
