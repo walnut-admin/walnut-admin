@@ -851,7 +851,7 @@ apps/miniapp/
 
 ## 5. `package.json` scripts 草案
 
-> 目标形态（Batch 1 起使用；Taro 依赖到 Batch 5 才删）。`wv` 是 `weapp-vite` 的等价简写。
+> 目标形态（Batch 1 起使用；其中 `test:runtime` 按 Batch 4 生命周期添加；Taro 依赖到 Batch 5 才删）。`wv` 是 `weapp-vite` 的等价简写。
 
 ```json
 {
@@ -882,8 +882,8 @@ apps/miniapp/
   先生成再检查；若 `wv prepare` 在 CI 上过慢，再评估拆 `pretypes:check`。
 - `build` 串体积门禁：沿用旧语义（主包 ≤ 2MB，读 `dist/app.json`）。
 - `bootstrap:weapp` 保留旧脚本名，语义改为“prepare + build + 产物存在性 + 体积”。
-- `test:runtime` 仅在 S9 通过时存在（`vitest.runtime.config.ts` 同生命周期）；S9 失败就
-  不建脚本，避免门禁指向空配置。
+- `test:runtime` **Batch 4 添加**（与 `vitest.runtime.config.ts` 同生命周期，脚本与配置必须
+  同进同出）；Batch 1 不建脚本，避免门禁指向空配置。S9 失败则两者都不建。
 - `clean:build` 为必需脚本（Batch 4 验收用它清 `dist` 后重建）；`rimraf` 在 Batch 0 声明。
 - 不设置 `--open`，避免脚本在无 DevTools 的机器上拉起 GUI；需要时手动 `wv dev --open`。
 

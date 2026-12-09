@@ -177,6 +177,37 @@ S11 补充证据：pnpm 12 的 `pnpm -C apps/server why @babel/core` 是**全 wo
 
 ---
 
+## D18 · Batch 1 实测行为约束与批注（2026-12-10，review 后补录）
+
+Batch 1（weapp-vite 骨架）实施与评审期间实测出三条**非显然的框架 / 生命周期约束**，后续批次按此执行，不要再试错：
+
+1. **组件 SFC `<style>` 不产出组件 wxss**：`PageShell` 的样式放同级 `index.wxss` 是必需写法。
+   实测：组件 SFC 内写 `<style>` 时 `wv build` exit 0，但 `dist/components/PageShell/` 下没有任何
+   `.wxss`，全产物也搜不到对应规则（样式被静默丢弃）；同级 `index.wxss` 会被正常发射（实测 5 条
+   规则）。页面级 SFC `<style>` 不受影响（页面 wxss 正常产出）。
+2. **barrel 导入组件会丢 slot 元数据**：页面必须直接 `import .../PageShell/index.vue`，**不要**
+   改成 `import ... from '@/components/PageShell'`（barrel re-export）。实测：经 barrel 导入时
+   页面 WXML 缺少 `vue-slots="{{ {default:true} }}"`；直接 `.vue` 导入时该属性存在。`vueSlots` 是
+   wevu 运行时（`WEVU_SLOT_NAMES_PROP`）生成 slot 代理的依据，缺失后 `<slot />` 收不到页面内容；
+   显式 `usingComponents` 不能补回该元数据。`PageShell/index.ts` 保留为纪律 8 的导出面，仅供类型 /
+   公共面用途，页面不要消费它。
+3. **`test:runtime` 与 `vitest.runtime.config.ts` 同生命周期**：Batch 1 不建脚本（已从
+   `package.json` 移除）；Batch 4 建 headless 配置时一起加回。S9 已通过，Batch 4 按主路径落地；
+   若届时失败，则两者都不建，避免门禁指向空配置。
+
+**批注（不属于行为约束，但需在 review 时看得见）**：
+
+- **docs-refs 豁免**：`tooling/scripts/src/ci/check-doc-refs.ts` 的 `ALLOWED_MISSING_PATHS` 新增的是
+  「Batch 1 已删除的 Taro 路径」的机械登记（`apps/miniapp/config/`、`babel.config.json`、
+  `src/app.ts`、`src/http/taro-client.ts`、`spike/` 等），理由写在条目里；`MIGRATION-PLAN.md` 按
+  Batch 6 约定保留为历史大纲，不改写其「迁移前现状」叙述。
+- **knip 整体红**：`pnpm walnut knip` 当前退出码 1，红项全部来自 `apps/admin` 的既存问题
+  （`nanoid` / `@iconify/vue` / `@types/markdown-it` / `getDictTarget`）与仓库级 unlisted binaries，
+  与本批无关；miniapp 段零发现（只有 `.css` / `.scss` / `.sass` 的 compiled-extension hints）。
+  Batch 1 的 knip 验收按「miniapp 无新发现」判定。
+
+---
+
 ## 附：调研期纠正的事实清单（供 review）
 
 1. 「WEVU 是与 Vue3 并列的模式」→ 不准确；wevu 是运行时，SFC 是编写格式，二者搭配即 WEVU 实践。
