@@ -72,7 +72,10 @@
   2. miniapp 内实现同形 HttpClient 接缝（现状做法，Taro.request → 现换 axios）
   3. 抽共享 http-core 包
 - 实测核查（主对话完成）：`@walnut/http` 源码直消费（exports `"./*": "./src/*.ts"`）、无 DOM 耦合（window/document/localStorage 仅测试文件命中）、crypto 相关只是类型声明字段。唯一阻碍是 turbo boundaries：它是 `platform-web` tag，miniapp 是 `platform-mini`。
-- 决策：**优先复用 `@walnut/http`**——将其 tag 评估改为 `platform-any`（或按 boundaries 规则的其他合规方式），miniapp 侧只做 runtime 装配（axios 实例构造参数、baseURL 来自 env）。若实施中发现实质耦合或 tag 改动牵连过大，降级为方案 2（miniapp 薄 adapter，保住现有 `http-client.ts` 纯逻辑接缝与单测）。无论哪种，`@walnut/contract`（纯常量/类型）的消费方式不变。
+- 决策（D6 改判，2026-12-09 大纲评审后定稿）：**本期 miniapp 直接使用 axios + `@wevu/web-apis`，不引入 `@walnut/http`**。
+  - 论据（大纲评审复核确认）：① `@walnut/http` 是 `platform-web` tag，`platform-mini` allow 表只放 mini/any，直接依赖会被 `pnpm walnut boundaries` 判红；② 只改 tag 不可行——`check-turbo-cache.ts` 的 `platform-tag-matches-dir` 规则要求 `packages/platform-web/*` 必须声明 `platform-web`，改 tag 等价于把整包搬到 `packages/platform-any/http`，牵动 ADR 0017、check-cycles 路径映射、knip、docs，属独立架构批次；③ `@walnut/http` 的 Axios 类只是 `axios.create` + 拦截器挂载点，不含小程序需要的信封解包，旧 `http-client.ts` 已把信封逻辑做成纯函数，复用收益很小。
+  - 落点：`src/http/http-client.ts` 保留纯逻辑接缝（HttpRequestFn 注入 + 信封解包）；新增 `src/http/axios-client.ts` 只做传输适配；`weapp.appPrelude.webRuntime`（mode: 'usage'）让 axios 拿到 fetch/XHR 注入。
+  - 长期方向：若未来多个小程序端需要共享拦截器/adapter 链，或产品侧坚持统一请求层，另立 ADR 评估把 `@walnut/http` 搬到 `packages/platform-any/http`（或拆 http-core），独立批次执行；**不允许**用放宽 `platform-mini` allow 表的方式换取复用。
 - 已知边界（登记给实施 Agent）：`onUploadProgress`/`responseType: 'arraybuffer'`/超时中断属「文档未承诺」项，demo 不依赖它们；`AbortController` 钩子注册必须在 setup 同步阶段。
 
 ## D7 · Node/pnpm 版本：已满足，无需动作
@@ -120,6 +123,17 @@
 
 - 调研事实：ci.yml 的 build job 只构建 server/admin，miniapp 质量门靠 turbo lint/types/test --affected 间接覆盖。迁移不改变这个格局。
 - 决策：保持现状；`wv build` 作为本地 prepush/批次验收判据，不进 CI（避免 CI 需要装微信生态依赖与延长时长）。远期如需 CI 构建（如上传自动化）另立项。
+
+## D16 · 大纲评审修订（2026-12-09 深夜，评审 Agent 结论：需修订后通过）
+
+- 评审发现 1×P0 + 10×P1 + 12×P2，全部采纳修订（P2 择要）。关键项：
+  - **P0 Babel override 冲突**：仓库全局 override `@babel/core: 7.29.17` 会把 weapp-vite 依赖的 Babel 8（^8.1.4）强制降级。决策：Batch 0 新增 S11 spike，把 override 改 scoped 写法（如 `@babel/core@^7`），让 compodoc 链保持 7.29.17、weapp-vite 链解析 8.x。这是仓库 workspace 配置的实质改动，已纳入 Batch 0 验收。
+  - **ESLint 宏全局**：`defineAppJson`/`definePageJson` 等编译宏与 `wx` 全局会让现有 ESLint 报 no-undef。决策：`@weapp-vite/eslint` 的 wevu 预设从 P2 提前到 Batch 1 必装（D9 的 P2 定位只保留给 oxlint/oxfmt 补齐包）。
+  - **本地组件注册**：小程序组件注册走 JSON `usingComponents`（`definePageJson` 宏），import 不生成注册。决策：`PageShell` 等本地组件用 `definePageJson({ usingComponents })` 注册——这与「显式 import」纪律不冲突（注册是构建期 JSON 行为）。
+  - **minimumReleaseAge 闭包**：传递依赖（Babel 8 系、weapp-tailwindcss 等）也可能被 24h 龄期拦截。决策：被拦即停止并报告，不得自行加豁免。
+  - **http 层改判**：见 D6 改判。
+  - 其余：rimraf 显式声明、runtime 测试独立 vitest 配置、dev/prod 验收改环境变量驱动、prepush 门禁每批必跑、wevu 进 knip 临时 ignore、security:reconcile 在线核对标注凭据条件、P2-1/4/6/10/11 修正。
+- 评审还确认了批次的依赖顺序、commit 切分、降级路径设计「基本正确」，Wot UI 兼容层仍是最高风险项（S3 spike 一票决定降级 TDesign 与否）。
 
 
 
