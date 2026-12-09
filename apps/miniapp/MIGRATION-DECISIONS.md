@@ -237,6 +237,34 @@ Batch 2（共享契约、请求层与构建期 env）落地与评审期间确认
 
 ---
 
+## D20 · Batch 3 偏差登记与评审修复（2026-12-10，实现后补录）
+
+Batch 3（Wot UI、Tailwind 4 与 demo 页面）落地与评审期间确认的偏差与处理，后续批次按此执行：
+
+1. **Wot UI 2.3.2 兼容层的对象 v-bind 限制**：`wd-button` / `wd-switch` 源码用
+   `<wd-loading v-bind="customLoadingProps">`（`node_modules/@wot-ui/ui/components/wd-button/wd-button.vue:44`、
+   `wd-switch/wd-switch.vue:14`）。weapp-vite 构建时明确警告「小程序暂不支持对象形式 v-bind，已忽略该对象绑定」，
+   产物退化为无 props 的 `<wd-loading />`：`customSpinnerClass` / `inheritColor` / `type` 丢失，
+   loading spinner 视觉降级（默认 28px、主色蓝、无按钮内边距），但按钮点击拦截与加载态文案不受影响。
+   处理：demo 首页刷新按钮改用 `:disabled` + 「加载中…」文案，不再依赖 Wot UI 的 loading 视觉；
+   `wd-switch` 演示未使用 loading。该 WARN 仍会因 Wot UI 组件源码存在，属于实验兼容层已知限制，
+   不通过改页面消除；彻底修复需等上游或 Batch 5 评估 patch。
+2. **contract 无版本常量**：`@walnut/contract` 没有导出的版本常量，`pages/profile` 改为展示实际导出的
+   `SystemEndpointRoutes.LOCALE_MESSAGE` / `Locale` / `WalnutAdminConstAppResponseCode.SUCCESS`。
+   计划里「版本常量」字面项不再追求，Batch 6 文档按此口径描述。
+3. **主题 import 形态与 @theme 单 token**：Wot UI 主题从计划中的 `<style lang="scss">@use ...` 改为
+   `src/app.vue` 的 script 侧 `import '@wot-ui/ui/styles/theme/index.scss'`。实测主题变量正常进入
+   `app.wxss` 的 `page` / `.wot-theme-*` 选择器，且 scoped slot 组件为 `apply-shared`，不存在非 page
+   选择器失效。`@theme` 只映射 demo 实际用到的 `--color-wot-text-secondary`，不复制整套 `--wot-*`。
+4. **tabBar 纯文字**：Batch 3 决定保持纯文字三 tab，不引入图标二进制与 `weapp.copy` 配置（计划允许的降级路径）；
+   README 的 tabBar 说明与整体重写留 Batch 6。
+5. **README 重写留 Batch 6**：`apps/miniapp/README.md` 仍是迁移前 Taro 叙述（含旧路径），Batch 3 不逐段修补；
+   Batch 6 与 MIGRATION 文档一起重写。另：Batch 1 起的 Taro 零命中判据
+   （`! grep -RIn --exclude-dir=node_modules -E '@tarojs|Taro|taro' apps/miniapp/src apps/miniapp/types`）
+   在 Batch 3 评审时被 profile 文案短暂破坏，已改为「旧框架」表述恢复零命中。
+
+---
+
 ## 附：调研期纠正的事实清单（供 review）
 
 1. 「WEVU 是与 Vue3 并列的模式」→ 不准确；wevu 是运行时，SFC 是编写格式，二者搭配即 WEVU 实践。
