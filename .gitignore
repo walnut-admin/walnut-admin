@@ -13,8 +13,8 @@ dist-*/
 dev-dist/
 # Taro 4 的 SWC 编译缓存（apps/miniapp 首次构建时生成，含平台二进制插件）
 apps/miniapp/.swc/
-# Batch 0 P0 spike 最小工程（临时验证 S1-S11，Batch 1 删除后本行随之移除）
-apps/miniapp/spike/
+# weapp-vite 的类型支持文件与构建缓存（`wv prepare` 再生，不进仓）
+apps/miniapp/.weapp-vite/
 
 # TypeScript
 *.tsbuildinfo

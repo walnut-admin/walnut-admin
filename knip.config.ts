@@ -199,22 +199,50 @@ const config: KnipConfig = {
       project: ['src/**/*.{ts,vue}', 'build/**/*.ts', 'scripts/**/*.ts'],
     },
 
-    // --- 微信小程序（Taro 4.3 + Webpack5，2026-12-04 · M2）---
+    // --- 微信小程序（weapp-vite 7 + wevu + Vue SFC，2026-12-10 · 迁移 Batch 1）---
     //
-    // Taro 是**约定式入口**，入口不是 import 图：
-    //   · `config/index.ts` 由 `taro build` 按工程约定加载（dev / prod 再从它 import）；
-    //   · `src/app.ts` / `src/app.config.ts` 是 App 入口与全局配置；
-    //   · 页面组件与页面配置由 `app.config.ts` 里的路径字符串按目录发现，没有 import 边。
+    // weapp-vite 是**约定式入口**，入口不是 import 图：
+    //   · `weapp-vite.config.ts` 由 `wv` CLI 按包根约定加载（dev / build / prepare 都读它）；
+    //   · `src/app.vue` 是 App 入口（`defineAppJson` 声明 pages / tabBar / window）；
+    //   · 页面组件由 app.vue 的路径字符串按目录发现，没有 import 边。
     // 不点名 ⇒ 这些文件会全部被判成 unused files。
     'apps/miniapp': {
       entry: [
-        'config/index.ts',
-        'src/app.ts',
-        'src/app.config.ts',
+        'weapp-vite.config.ts',
+        'src/app.vue',
         'src/pages/**/*.vue',
-        'src/pages/**/*.config.ts',
+        // 组件 barrel 是纪律 8 的公共面（页面必须直接 import `index.vue`，不走这层
+        // re-export：weapp-vite 需要直接 `.vue` 导入才能推断 slot 元数据，barrel 导入会丢
+        // `vue-slots`，页面塞进组件的 slot 内容将无法渲染）。
+        'src/components/**/index.ts',
       ],
-      project: ['src/**/*.{ts,vue}', 'config/**/*.ts', 'scripts/**/*.ts', 'test/**/*.ts'],
+      project: ['src/**/*.{ts,vue}', 'scripts/**/*.ts', 'test/**/*.ts', 'types/**/*.d.ts'],
+      // 临时登记（Batch 2/3 产生 import 边后逐条删掉，别把例外留成长期）：
+      //   · `@walnut/{contract,types,utils}`：Batch 2 首页接共享契约（contract 已被
+      //     `src/http/http-client.ts` 消费，typing 侧仍待消费）；
+      //   · `@wot-ui/ui` / `tailwindcss` / `@wevu/web-apis` / `axios`：Batch 2/3；
+      //   · `wevu`：运行期由 weapp-vite 注入，没有静态 import 边；
+      //   · Taro 依赖与 `vue`：Taro 待 Batch 5 删除；`vue` 在 Batch 2 页面里产生 import 边。
+      ignoreDependencies: [
+        '@walnut/types',
+        '@walnut/utils',
+        '@wevu/web-apis',
+        '@wot-ui/ui',
+        'axios',
+        'tailwindcss',
+        'wevu',
+        '@babel/core',
+        '@tarojs/cli',
+        '@tarojs/components',
+        '@tarojs/helper',
+        '@tarojs/shared',
+        '@tarojs/taro',
+        'babel-preset-taro',
+        'postcss',
+        'tsconfig-paths-webpack-plugin',
+        'vue',
+        'webpack',
+      ],
     },
 
     // --- 共享包（严格检查 — 这里 knip 价值最大）---
