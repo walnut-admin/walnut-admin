@@ -1,9 +1,10 @@
 import { fileURLToPath, URL } from 'node:url'
 import { defaultClientConditions } from 'vite'
 import { defineConfig } from 'weapp-vite/config'
+import { WotUiResolver } from 'weapp-vite/resolvers'
 
-// Batch 2：在最小骨架之上补 axios 所需的 Web Runtime 预置注入。
-// Wot UI（S3）与 Tailwind 4（S4）的配置段仍留到 Batch 3 —— spike 已验形态，届时按需补。
+// Batch 3：在 Batch 2 的请求层骨架上接入 Wot UI（D4 实验兼容层）与 Tailwind 4（D5），
+// 形态来自 Batch 0 的 S3 / S4 / S8 spike 结论（D17）。
 export default defineConfig({
   resolve: {
     // 共享包（@walnut/contract / @walnut/types / @walnut/utils）的 exports 带 `source`
@@ -26,6 +27,24 @@ export default defineConfig({
     appPrelude: {
       mode: 'usage',
       webRuntime: true,
+    },
+    // Wot UI 是 uni-app 方言的 Vue SFC 组件库（D4 / S3），只给它开兼容转换；
+    // 项目源码自动参与，不需要列进来。
+    uniApp: {
+      include: ['@wot-ui/ui'],
+    },
+    // 只让 Wot UI 的 `wd-*` 走 resolver 登记 `usingComponents`（S8）；这是组件注册，
+    // 不是 API 自动导入 —— 页面脚本里的 ref / definePageJson 全部显式 import。
+    autoImportComponents: {
+      resolvers: [WotUiResolver()],
+      vueComponents: true,
+      vueComponentsModule: 'wevu',
+    },
+    // 官方内置 Tailwind 4 集成（D5 / S4）。`cssEntries` 只声明编译器入口，
+    // 该 CSS 仍必须被 app.vue 实际 import 进模块图（D17 #2）。
+    tailwindcss: {
+      cssEntries: ['src/app.css'],
+      rem2rpx: true,
     },
   },
 })
