@@ -2,8 +2,8 @@ import { fileURLToPath, URL } from 'node:url'
 import { defaultClientConditions } from 'vite'
 import { defineConfig } from 'weapp-vite/config'
 
-// Batch 1 最小骨架：只接 `@` 别名、workspace 包的 `source` 条件与源码根目录。
-// Wot UI（S3）与 Tailwind 4（S4）的配置段留到 Batch 3 —— spike 已验形态，届时按需补。
+// Batch 2：在最小骨架之上补 axios 所需的 Web Runtime 预置注入。
+// Wot UI（S3）与 Tailwind 4（S4）的配置段仍留到 Batch 3 —— spike 已验形态，届时按需补。
 export default defineConfig({
   resolve: {
     // 共享包（@walnut/contract / @walnut/types / @walnut/utils）的 exports 带 `source`
@@ -20,5 +20,12 @@ export default defineConfig({
   },
   weapp: {
     srcRoot: 'src',
+    // axios 依赖 fetch / XMLHttpRequest / AbortController 等 Web API。`usage` 模式由
+    // Rolldown 按使用点注入（可 tree-shake，不写全局），Web Runtime 由 @wevu/web-apis
+    // 提供 —— D17 / S6 已验证构建级可行，真实请求待 L1 DevTools。
+    appPrelude: {
+      mode: 'usage',
+      webRuntime: true,
+    },
   },
 })
