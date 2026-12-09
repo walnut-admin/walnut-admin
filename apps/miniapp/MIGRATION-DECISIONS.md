@@ -68,10 +68,11 @@
 - 背景：用户要求复用主仓类型化请求层与 axios 生态；小程序原生无 XHR/fetch。
 - 调研事实：weapp-vite 官方方案是 `@wevu/web-apis`（提供 fetch/XHR/AbortController/URL 等 polyfill）+ 编译期 `weapp.appPrelude.webRuntime` 注入（`mode: 'usage'`）；文档点名支持 axios / socket.io-client / graphql-request。**不需要**第三方 `axios-miniprogram-adapter`。
 - 候选方向：
-  1. **@walnut/client 直接复用**（若 boundaries 允许且其实现可在小程序运行时跑）
+  1. **复用 `@walnut/http`**（packages/platform-web/http 的 Axios 类 + 拦截器 + cache/cancel/throttle adapters）
   2. miniapp 内实现同形 HttpClient 接缝（现状做法，Taro.request → 现换 axios）
   3. 抽共享 http-core 包
-- 决策：**待大纲阶段定稿**（依赖 workspace 牵连面调研中 `@walnut/client` 的实际形态与 turbo boundaries 约束）。倾向：优先复用 `@walnut/client`（用户明确表达复用诉求，web-apis 让 axios 可跑），必要时调整 boundaries tags；若 client 耦合 DOM 不可复用，则方案 2 且以 axios 为传输。无论哪种，`@walnut/contract`（纯常量/类型）的消费方式不变。
+- 实测核查（主对话完成）：`@walnut/http` 源码直消费（exports `"./*": "./src/*.ts"`）、无 DOM 耦合（window/document/localStorage 仅测试文件命中）、crypto 相关只是类型声明字段。唯一阻碍是 turbo boundaries：它是 `platform-web` tag，miniapp 是 `platform-mini`。
+- 决策：**优先复用 `@walnut/http`**——将其 tag 评估改为 `platform-any`（或按 boundaries 规则的其他合规方式），miniapp 侧只做 runtime 装配（axios 实例构造参数、baseURL 来自 env）。若实施中发现实质耦合或 tag 改动牵连过大，降级为方案 2（miniapp 薄 adapter，保住现有 `http-client.ts` 纯逻辑接缝与单测）。无论哪种，`@walnut/contract`（纯常量/类型）的消费方式不变。
 - 已知边界（登记给实施 Agent）：`onUploadProgress`/`responseType: 'arraybuffer'`/超时中断属「文档未承诺」项，demo 不依赖它们；`AbortController` 钩子注册必须在 setup 同步阶段。
 
 ## D7 · Node/pnpm 版本：已满足，无需动作
@@ -104,7 +105,23 @@
 - 调研事实：`wv upload --bump` 走 `npm version --workspaces=false`，不同步 pnpm-lock，与本仓 `versioning.fixed` 组锁步纪律冲突。
 - 决策：上传一律 `wv upload --uv <version> --desc <changelog>` 显式传版本；版本演进仍由 `pnpm release` 统一管。CI 上传（远期）需微信上传密钥 + IP 白名单，本期不配置。
 
-## D12 · 工作流约定（用户指令固化）
+## D13 · 包名与目录：不改名，保持 `apps/miniapp` / `@walnut/miniapp`
+
+- 背景：迁移可以顺带改名（如 apps/mp），但牵连面调研显示改名会触发 commitlint scope、versioning.fixed 组成员（`pnpm-workspace.yaml:311`，有机械校验）、release 归属等多处联动，且 miniapp 内无业务内容、名称语义不受框架影响（miniapp 描述的是「应用形态」不是「构建器」）。
+- 候选方向：保持 apps/miniapp（推荐）/ 改名 apps/mp 或 apps/weapp。
+- 决策：**不改名**。理由：零联动收益、规避 versioning fixed 组与 scope 校验的机械红；weapp-vite 是构建器选择，不影响「微信小程序应用」这个语义。
+
+## D14 · 共享包接入方式：删除 Taro 双层 hack，改用 Vite 原生 `resolve.conditions`
+
+- 背景：Taro 不认 package.json `exports` 的 `source` 条件，现状用「`compile.include`(realpathSync) + webpackChain alias 到包内 src」两层 hack（`apps/miniapp/config/index.ts:26-141`）。weapp-vite 基于 Vite 8，resolver 支持 `resolve.conditions: ['source']`。
+- 决策：迁移后删除 alias/include hack，配置 `resolve.conditions: ['source']` 直接消费 workspace 包源码（contract/types/utils/http 同一方式）。**P0 spike 验证**：主入口 + 子路径 export（`@walnut/utils/sign-raw`）都能解析到 src、产物无 TS 残留、pnpm symlink 下行为正确。失败降级：保留 alias 方案（在 weapp-vite 的 resolve.alias 里做）。
+
+## D15 · CI 策略：CI 继续不构建 miniapp（保持现状）
+
+- 调研事实：ci.yml 的 build job 只构建 server/admin，miniapp 质量门靠 turbo lint/types/test --affected 间接覆盖。迁移不改变这个格局。
+- 决策：保持现状；`wv build` 作为本地 prepush/批次验收判据，不进 CI（避免 CI 需要装微信生态依赖与延长时长）。远期如需 CI 构建（如上传自动化）另立项。
+
+
 
 - 主对话只做调度/分发/总结/核验；探索、调研、实施、写计划全部派 Agent。
 - 流程：现状调研（并行多路）→ 大纲 → 大纲评审 → 分批实施（每批：详细计划 → 实施 → review，问题闭环）→ 每批细粒度 commit、保持工作区干净 → 全部完成后多路收官审计 → 文档与注释更新。
