@@ -44,6 +44,13 @@ trustPolicyExclude:
   # pnpm 的 no-downgrade 把「发布者从个人账号换成 OIDC」判成 `possible package takeover`，
   # 整包所有版本都被拒。**只豁免要装的那一个精确版本**，策略本身不关（执行计划 §9.1、§11 第 7 行）。
   - tsrs@7.1.0-beta.tsrs5
+  # @vercel/detect-agent 1.2.7（2026-10-13）：weapp-vite@7.13.0 的传递依赖（`^1.2.7` 只能落到
+  # 当前 latest）。1.2.3 及更早由 vercel-release-bot 发布且 registry 元数据带 npm provenance；
+  # 1.2.4 起改由 GitHub Actions OIDC 发布（`_npmUser` = GitHub Actions、两枚 registry 签名），
+  # 但**没有** attestations，pnpm 的 no-downgrade 因此判成 possible package takeover —— 与上面
+  # tsrs 同型的「发布者身份切换」误判。**只豁免这一个精确版本**，策略本身不关；它只在
+  # weapp-vite CLI 构建期做运行环境探测，不进入小程序产物。
+  - '@vercel/detect-agent@1.2.7'
   - undici-types@6.21.0
   # rollup 2.80.0：@stoplight/spectral-cli（contract:lint，C11）→ spectral-ruleset-bundler 的
   # `rollup: ^2.80.0` 只能落到 2.x 线。2.80.0 发布于 2026-02-22、由同一维护者 lukastaegert
@@ -92,6 +99,11 @@ publicHoistPattern:
   # `Cannot find module '@tarojs/taro-loader'`）。把它（连同它依赖的 helper / shared）
   # 公开提升到仓库根 node_modules，是这条上游缺陷的最小修法；不放宽全局 hoisting。
   - '@tarojs/taro-loader'
+  # @vue/compiler-sfc 在 SFC `<style lang="scss">` 分支里 `require('sass')`（可选 peer），
+  # 而它位于 .pnpm 的共享虚拟 store，Node 解析不会走到 apps/miniapp/node_modules ⇒
+  # Wot UI 的 scss 组件构建报 `Cannot find module 'sass'`（2026-12-09 Batch 0 spike 实测）。
+  # 把 sass 公开提升到仓库根只解决解析位置，不放宽全局 hoisting。
+  - sass
   # @unocss/eslint-plugin 的产物 import 它但未声明。
   - '@typescript-eslint/types'
   # @antfu/eslint-config 的可选 peer @unocss/eslint-plugin：peer context 缺省时 pnpm 不会为它
@@ -362,8 +374,15 @@ overrides:
   # miniapp 直连的 7.29.17 与 desktop/tooling 的 7.29.7 本身干净——catalog 直连升一档解决不了
   # 这个单元（直连本来就是干净版）。钉 7.29.17（与 catalog 同值、零冲突，全部父包 ^7 范围容纳），
   # 顺带三副本收敛为一（zod 同款范式）；compodoc 升级后可移除本条。
-  # 验收：pnpm -C apps/server why @babel/core 唯一副本 + compodoc 生成 + server build/单测。
-  '@babel/core': 7.29.17
+  # **必须 scoped 到 `@babel/core@^7`**：weapp-vite@7.13.0 声明 `@babel/core: ^8.1.4`
+  # （及 @babel/preset-env / preset-typescript 的 8.x 线），全局钉 7.x 会把它强制降级、
+  # 与 Babel 8 的 plugin 协议不兼容。selector 语义是「父包声明的范围包含该版本即命中」
+  # （与下方 glob@10.2.6 同一条规则）：^7 的声明命中、^8 的声明不动，两条链各走各的。
+  # 验收：pnpm -C apps/miniapp why @babel/core 出现 8.1.5（weapp-vite 链）+ 7.29.17
+  # （Taro 直连，Batch 5 随 Taro 退场删除）；server 侧闭包已无 @babel/core（compodoc 2.0.0
+  # 不再依赖 Babel，见 MIGRATION-DECISIONS D17），pnpm 12 的 why 是全 workspace 视角，
+  # 不能再用它直接判 server「唯一副本」。
+  '@babel/core@^7': 7.29.17
   # @xhmikosr/decompress：server(dev) → @swc/cli → @xhmikosr/bin-wrapper → downloader → decompress
   # （swc 二进制下载解压，输入源固定 GitHub release）。锁内 11.1.3 命中 GHSA-hrh2-vp3x-79xf
   # （critical，符号链接链路径穿越，patched >=11.1.4）。父包 downloader 声明 ^11.1.3 容纳，
@@ -878,10 +897,19 @@ catalog:
   '@vue/test-utils': 2.6.0
   '@vueuse/core': 15.1.0
   '@vueuse/integrations': 15.1.0
+  # wevu 编译宏（defineAppJson / definePageJson）与 wx 全局的 ESLint 预设（D16 从 P2 提前到
+  # Batch 1 必装；否则显式导入纪律下宏会被 no-undef 判红。D9 的 P2 定位只留 oxlint/oxfmt）。
+  '@weapp-vite/eslint': 0.3.8
   # 微信开发者工具自动化（apps/miniapp 的 test:weapp；替代官方 miniprogram-automator 0.13.0，
   # 去掉其 jimp@0.6.8 → mkdirp@0.5.1 → minimist@0.0.8 远古链）。**ESM-only**，只在小程序 e2e
   # 脚本里用，开发者工具缺失时优雅跳过，不进任何产物。Node 基线 24.22.1 后随上游（1.5.x）。
   '@weapp-vite/miniprogram-automator': 1.5.8
+  # 小程序 Web API 桥（D6）：axios 在构建期经 `weapp.appPrelude.webRuntime`（mode: 'usage'）
+  # 拿到 fetch / XHR 注入；1.6.0 与 weapp-vite 7.13.0 锁定的传递版本同版，不引入第二副本。
+  '@wevu/web-apis': 1.6.0
+  # Wot UI（D4）：官方 `WotUiResolver` + `weapp.uniApp.include` 兼容层只承诺 2.3.2，
+  # 升级需自行验收；S3 spike 一票决定是否降级 TDesign。
+  '@wot-ui/ui': 2.3.2
   '@zxcvbn-ts/core': 4.3.0
   ali-oss: 6.23.0
   animate.css: 4.1.1
@@ -971,6 +999,8 @@ catalog:
   # 验收：docs build + 图型视觉回归（radar/architecture/xy/gantt/sequence/classDef）。
   mermaid: 11.16.1
   mind-elixir: 6.0.3
+  # 微信小程序 API 类型基线；wevu 7.13.0 的依赖范围是 ^5.3.1，取同版免去第二副本。
+  miniprogram-api-typings: 5.3.1
   murlock: 4.4.0
   naive-ui: 2.45.3
   nanoid: 6.0.2
@@ -1010,6 +1040,9 @@ catalog:
   response-time: 2.3.4
   rimraf: 6.1.4
   rxjs: 7.8.2
+  # weapp-vite 的 WXSS 方言转换与 SFC `<style lang="scss">` 需要；锁内已有 1.108.2 副本
+  # （vite 的可选 peer），catalog 取同版，避免双副本。
+  sass: 1.108.2
   serve-favicon: 2.5.1
   sharp: 0.34.5
   signature_pad: 5.1.8
@@ -1022,6 +1055,9 @@ catalog:
   supertest: 7.2.2
   syncpack: 15.3.2
   systeminformation: 5.33.26
+  # 小程序端 CSS 方案（D5）：weapp-vite 内置 weapp-tailwindcss 适配 + `weapp.tailwindcss`
+  # 配置段；与 Web 端的 UnoCSS 按端分工，不追求统一。
+  tailwindcss: 4.3.5
   taze: 19.11.0
   tinyglobby: 0.2.16
   tinymce: 8.11.0
@@ -1082,6 +1118,10 @@ catalog:
   vue-router: 5.5.3
   vue-tsc: 3.3.14
   vue3-google-signin: 3.0.1
+  # 小程序构建器（D1，Taro 4.3 → weapp-vite 7）。精确钉版、不写范围：官方周更节奏下
+  # 锁版是纪律；下面的 wevu 与它**严格同版本**（weapp-vite 的依赖把 wevu 精确写成 7.13.0，
+  # 错一个小版本即运行时错位）。
+  weapp-vite: 7.13.0
   web-vitals: 6.2.3
   # @tarojs/webpack5-runner 4.3.3 的 peer **精确**钉 5.91.0（Taro 官方模板同值），catalog 只为
   # miniapp 的直连声明给版本。批 3 依赖安全整改把 catalog 抬到 5.105.4（GHSA-4vvj-4cpr-p986 /
@@ -1090,6 +1130,8 @@ catalog:
   # 风险：偏离 Taro 模板的对拍版本（5.91.0 → 5.105.4），靠 miniapp 全量 build 实测把关；
   # Taro 升级批次重新对拍后可移除 override 并回 catalog 跟随模板。
   webpack: 5.105.4
+  # 与 weapp-vite 同版本（见上方注释）；catalog 两项一起升级、一起验收。
+  wevu: 7.13.0
   winston: 3.19.0
   winston-daily-rotate-file: 5.0.0
   yaml: 2.9.0
