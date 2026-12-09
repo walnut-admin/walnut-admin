@@ -82,6 +82,18 @@ export const ALLOWED_MISSING_PATHS: Record<string, string> = {
   // 规划中（数据权限批 5 落地，见 apps/docs/src/zh-CN/content/plans/data-scope-remediation-plan.md §3.1；建出来后应从本清单删掉）
   'packages/platform-any/contract/src/data-scope.ts':
     '规划中（数据权限整改批 5：六档常量进 contract）',
+  // 小程序迁移规划中（apps/miniapp/MIGRATION-PLAN.md 的批次清单；对应批次落地后应从本清单删掉）
+  'packages/platform-any/http':
+    '规划中（D6 长期方向：搬迁 @walnut/http 的独立 ADR/PR；当前包在 packages/platform-web/http）',
+  'apps/miniapp/.weapp-vite/':
+    '规划中（Batch 1：wv prepare 生成目录；Batch 1 加 .gitignore 后本项应删掉）',
+  'apps/miniapp/weapp-vite.config.ts': '规划中（Batch 1：weapp-vite 骨架配置）',
+  'apps/miniapp/src/app.vue': '规划中（Batch 1：wevu 应用壳）',
+  'apps/miniapp/types/vite-env.d.ts': '规划中（Batch 1：ImportMetaEnv 声明）',
+  'apps/miniapp/.env': '规划中（Batch 2：本地开发 env）',
+  'apps/miniapp/src/api/locale.ts': '规划中（Batch 2：locale 请求封装）',
+  'apps/miniapp/src/pages/home/index.vue': '规划中（Batch 2：首页真实请求 demo）',
+  'apps/miniapp/AGENTS.md': '规划中（Batch 6：按 agents.md「最近的赢」补包级指引）',
   '.changeset/ledger.yaml': '首次发版时才生成（pnpm 的消费台账）',
   '.changeset/.release-state.json': '发版中间状态，gitignored，只在跑发版时短暂存在',
   '.changeset/config.json':
