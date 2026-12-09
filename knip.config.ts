@@ -217,20 +217,22 @@ const config: KnipConfig = {
         'src/components/**/index.ts',
       ],
       project: ['src/**/*.{ts,vue}', 'scripts/**/*.ts', 'test/**/*.ts', 'types/**/*.d.ts'],
-      // 临时登记（Batch 2/3 产生 import 边后逐条删掉，别把例外留成长期）：
-      //   · `@walnut/{contract,types,utils}`：Batch 2 首页接共享契约（contract 已被
-      //     `src/http/http-client.ts` 消费，typing 侧仍待消费）；
-      //   · `@wot-ui/ui` / `tailwindcss` / `@wevu/web-apis` / `axios`：Batch 2/3；
-      //   · `wevu`：运行期由 weapp-vite 注入，没有静态 import 边；
-      //   · Taro 依赖与 `vue`：Taro 待 Batch 5 删除；`vue` 在 Batch 2 页面里产生 import 边。
+      // Batch 4 收口：`@walnut/{types,utils}` / `@wot-ui/ui` / `axios` / `wevu` / `vue`
+      // 都已产生真实 import 边（`home` 页直引共享层、`axios-client.ts` 直引 axios、页面从
+      // `wevu` 取 API；`@wot-ui/ui` 由 `app.vue` 的主题 scss 副作用 import，`vue` 由 SFC /
+      // wevu 编译链消费），不再登记例外。
+      //
+      // 这里只保留**静态 import 图确实看不见**的依赖：
+      //   · `@wevu/web-apis`：由 `weapp.appPrelude.webRuntime` 在构建期注入 Web API polyfill，
+      //     不进源码 import 图（D17 / S6）；运行期证据在 `test/runtime/home.spec.ts`；
+      //   · `tailwindcss`：只出现在 `src/app.css` 的 `@import 'tailwindcss'` 与
+      //     `weapp.tailwindcss` 构建配置，由 weapp-vite 的 Tailwind 4 集成编译；
+      //   · Taro 残留：`@babel/core` / `@tarojs/cli` 等在本包维度登记；loader / `@babel/runtime` /
+      //     `@tarojs/plugin-*` 等由文件底部的全局 `ignoreDependencies` 段承接。Batch 5 随 Taro
+      //     退场从 package.json 与两处配置一起删除（**不要**提前删，否则会先报 unlisted）。
       ignoreDependencies: [
-        '@walnut/types',
-        '@walnut/utils',
         '@wevu/web-apis',
-        '@wot-ui/ui',
-        'axios',
         'tailwindcss',
-        'wevu',
         '@babel/core',
         '@tarojs/cli',
         '@tarojs/components',
@@ -240,7 +242,6 @@ const config: KnipConfig = {
         'babel-preset-taro',
         'postcss',
         'tsconfig-paths-webpack-plugin',
-        'vue',
         'webpack',
       ],
     },

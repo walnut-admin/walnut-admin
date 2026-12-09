@@ -17,6 +17,7 @@
     "types:check": "wv prepare && vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:runtime": "vitest run --config vitest.runtime.config.ts",
     "test:weapp": "pnpm build:weapp && vitest run --config vitest.e2e.config.ts",
     "clean:build": "rimraf dist",
     "clean": "rimraf dist",
