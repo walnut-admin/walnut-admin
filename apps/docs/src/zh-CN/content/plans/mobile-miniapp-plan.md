@@ -124,9 +124,9 @@ infra/
 
 ## 3. 批次骨架
 
-节点标记（沿用 Rust 工具链迁移计划的词汇）：**已落地** / **可直接实施**（前置满足即可开工）/ **需拍板**（所有者决定后才能开工）/ **触发制**（条件满足才排期）/ **观望**（不排期，持续观察上游与数据）/ **否决**（不做）。本篇未开工，因此没有「已落地」项。
+节点标记（沿用 Rust 工具链迁移计划的词汇）：**已落地** / **可直接实施**（前置满足即可开工）/ **需拍板**（所有者决定后才能开工）/ **触发制**（条件满足才排期）/ **观望**（不排期，持续观察上游与数据）/ **否决**（不做）。本篇已随 2026-12-09 的 miniapp 迁移提前启动并完成 L0 验收（分支 `feat/weapp-vite-migration`）；批次表按实际进展标注，未完成项见各批状态列。
 
-**执行顺序（2026-12-03 拍板）**：桌面端壳（Electron / Tauri 类套壳）作为第一批次先行——更贴近现有 web 生态，只是壳选型；桌面端计划见 [desktop-app-plan.md](desktop-app-plan.md)。桌面端完成后再启动本篇的 mobile / miniapp 批次。
+**执行顺序（2026-12-03 拍板；2026-12-10 按实际进展更新）**：桌面端壳（Electron / Tauri 类套壳）原定第一批次先行——更贴近现有 web 生态，只是壳选型；桌面端计划见 [desktop-app-plan.md](desktop-app-plan.md)。实际 mobile-app / miniapp 批次已提前启动：mobile-app 骨架于 2026-12-04 落地，miniapp 于 2026-12-09–10 完成 weapp-vite 迁移并完成 L0 验收（分支 `feat/weapp-vite-migration`），不再等待桌面端完成。
 
 ### 3.0 批次总览
 
@@ -206,7 +206,7 @@ infra/
 
 > **2026-12-04 M1 的执行顺序说明**：本批把 mobile-app 骨架提前到 P0 实验一之前落地——mobile-app 走浏览器 WebView / Vite 链，不依赖小程序侧的共享层结论；P0 实验三的 Android 壳段已用模拟器覆盖。**P0 实验一（共享层接入）仍需 L1 运行期验收**，miniapp 段继续以它为前置，不因 mobile-app 段通过而放行。
 
-> **迁移后的执行记录（2026-12-10）**：weapp-vite 骨架的构建期依赖已收口——`wv prepare` 再生 `.weapp-vite/` 类型声明并串进 `types:check`；`sass` 因 `@vue/compiler-sfc` 从共享 store 解析而进 `publicHoistPattern`；`@babel/core` override 收窄为 `@babel/core@^7`，让 compodoc 链保持 7.29.17、weapp-vite 链解析 8.x。`@weapp-vite/eslint` 的 wevu / 小程序运行时预设负责编译宏与 `wx` 全局的 lint 面。
+> **迁移后的执行记录（2026-12-10）**：weapp-vite 骨架的构建期依赖已收口——`wv prepare` 再生 `.weapp-vite/` 类型声明并串进 `types:check`；`sass` 因 `@vue/compiler-sfc` 从共享 store 解析而进 `publicHoistPattern`；`@babel/core` override 收窄为 `@babel/core@^7`，weapp-vite 链解析 8.x；7.29.17 链来自 `@walnut/vite-config` 的 Babel 7 链，compodoc 2.0.0 已不依赖 Babel（见 `apps/miniapp/MIGRATION-DECISIONS.md` D17）。`@weapp-vite/eslint` 的 wevu / 小程序运行时预设负责编译宏与 `wx` 全局的 lint 面。
 >
 > **仍未完成的运行期项**：微信开发者工具未安装，`test:weapp` 目前只验证「编译 + 优雅 skip」；`test:runtime` 已覆盖 headless 渲染与 mock 网络，automator 的真实页面断言与本机后端请求记录待工具就绪后执行一次。
 

@@ -3,6 +3,14 @@
 **Date:** 2026-12-03
 **Status:** Accepted
 
+> **状态追记（2026-12-10）**：小程序端已于 2026-12-09–10 从 Taro 4.3 迁移到
+> weapp-vite 7 + wevu（Vue SFC 模式；分支 `feat/weapp-vite-migration`，批次与验收见
+> `apps/miniapp/MIGRATION-PLAN.md` 与 `apps/miniapp/MIGRATION-DECISIONS.md`）。本文件中
+> Decision 3 的 Taro + Webpack5 构建链、Decision 4 的「小程序 = Taro Vue 3」、Decision 5
+> 的 `Taro.request` 传输实现，以及 Consequences 的「Vite 8 + Taro Webpack5 两套构建链」均为
+> **迁移前的历史决策记录**；现行实现以本追记与 `mobile-miniapp-plan` 的现状口径为准。
+> 决策方向本身（小程序作为独立端、共享层纯 TS 且不绑 axios、`platform-mini` 轴）不变。
+
 ## Context
 
 admin 是 Vue 3 + Vite 的浏览器 SPA。2026-12 要新增三个端：桌面客户端、移动 App 与微信小程序。
@@ -65,10 +73,9 @@ admin 是 Vue 3 + Vite 的浏览器 SPA。2026-12 要新增三个端：桌面客
 - 主包 ≤ 2MB 由 `apps/miniapp/scripts/check-main-package-size.ts` 在 `build` 后置核对；UI 按端
   独立，不复用 web / mobile-app 的 UI（D5）。
 
-> **2026-12-10 迁移追记**：本决策的 Taro + Webpack5 部分已被 2026-12-09 的 weapp-vite 迁移取代
-> （现行实现 = weapp-vite 7 + wevu，共享包走 `resolve.conditions` 的 `source` 条件）；批次判据
-> 见 `apps/miniapp/MIGRATION-PLAN.md`。`platform-mini` 轴与「小程序只消费 platform-mini /
-> platform-any」的约束不变，原决策留作历史。
+> （2026-12-10 起小程序端已迁 weapp-vite，见上方追记：现行实现 = weapp-vite 7 + wevu，
+> 共享包走 `resolve.conditions` 的 `source` 条件；`platform-mini` 轴与「小程序只消费
+> platform-mini / platform-any」的约束不变，原决策留作历史。）
 
 ## Decision 4: uni-app / uni-app x 彻底出局
 
@@ -79,6 +86,8 @@ admin 是 Vue 3 + Vite 的浏览器 SPA。2026-12 要新增三个端：桌面客
   工程体验不能抵消长期维护风险。
 - 最终形态是**两栈拆分**：App = Vue + Vite + Capacitor，小程序 = Taro Vue 3；跨端只共享逻辑、
   类型与传输接口，不共享 UI。
+- （2026-12-10 起小程序端已迁 weapp-vite，见上方追记：本条「小程序 = Taro Vue 3」为历史口径，
+  现行小程序栈为 weapp-vite 7 + wevu。）
 
 ## Decision 5: 共享层纪律与 HTTP adapter 缝隙
 
@@ -92,6 +101,8 @@ admin 是 Vue 3 + Vite 的浏览器 SPA。2026-12 要新增三个端：桌面客
   - mobile-app：用 `fetch` 实现并 `import type BaseAPIHttpClient`；
   - miniapp：因 `platform-mini` 不能 import platform-web 包（哪怕只 import type），按同一形状
     本地声明接口并用 `Taro.request` 实现。
+    （2026-12-10 起小程序端已迁 weapp-vite，见上方追记：现行传输实现为 axios +
+    `@wevu/web-apis`，接缝仍是同一结构接口。）
 - 新端的 adapter 均不引入 axios；共享层不认识业务拦截器与 UI。
 - 后端对第一方桌面客户端的 UA 白名单（`@walnut/desktop/<semver>` 的显式放行）是桌面端准入的
   实现细节，口径与失败码归 [后端安全与 guard 链](../backend/modules/security.md) §1.1，不单独
@@ -131,6 +142,8 @@ admin 是 Vue 3 + Vite 的浏览器 SPA。2026-12 要新增三个端：桌面客
 - 负面：两套构建链（Vite 8 + Taro Webpack5）带来双工具链心智；Electron 把一份 Chromium 摆在
   用户机器上，必须有更新通道；第一版桌面不签名、iOS 不出正式包，分发范围受限；miniapp 受
   2MB 主包与微信后台手动上传约束。
+  （2026-12-10 起小程序端已迁 weapp-vite，见上方追记：本条「Vite 8 + Taro Webpack5」的双链
+  描述已过时，小程序端构建链改由 weapp-vite 7 承载。）
 - 中性：桌面壳与 mobile-app 声明 `platform-web`，miniapp 声明 `platform-mini`；三者的 tag 与
   allow 矩阵分别由根 `turbo.json` 和 `pnpm walnut lint:turbo-cache` 守住，不靠人工记忆。
 - 约束：新端不得把 axios / DOM / Node API 塞进共享层；miniapp 不得 import platform-web 包；

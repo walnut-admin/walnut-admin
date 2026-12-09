@@ -3,8 +3,8 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { joinApiUrl } from './url'
 
 /**
- * D3 的传输 adapter 缝隙（小程序端）：用注入的 `request` 实现与
- * `@walnut/client` 的 `BaseAPIHttpClient` **同形**的结构接口。
+ * `apps/docs` 的 `plans/mobile-miniapp-plan` D3（传输 adapter 缝隙）：用注入的 `request`
+ * 实现与 `@walnut/client` 的 `BaseAPIHttpClient` **同形**的结构接口。
  *
  * 刻意**不 import `@walnut/client`**（哪怕只 import type）：
  *   - 它属于 platform-web，platform-mini 的 boundaries allow 表只放 mini / any；

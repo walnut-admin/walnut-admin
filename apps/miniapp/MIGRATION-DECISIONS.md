@@ -1,7 +1,9 @@
 # Mini App 迁移决策记录（Taro → weapp-vite）
 
-> 本文件由主对话（Agent 调度者）维护，记录迁移过程中的每一个决策点：背景、候选方向、最终选择、理由。
-> 供人工 morning review 用。随迁移批次滚动更新，最后一条之后的都是最新状态。
+> 本文件由主对话（Agent 调度者）维护，记录迁移过程中的决策点。体裁不统一：D1–D15 多数含
+> 「背景 / 候选 / 决策 / 理由」四要素，D8–D15 部分为简式登记；D16 起为大纲评审修订与逐批
+> 偏差登记（D17–D21），只记非显然事实与处理，不重复完整四要素。供人工 review 用。
+> 随迁移批次滚动更新，文末的补录条目反映最新状态。
 
 - 日期基线：2026-12-09 深夜（全自主模式）
 - 分支：`feat/weapp-vite-migration`（自 main@0fa15e9f 切出）
@@ -9,7 +11,7 @@
 
 ## 迁移完成状态（2026-12-10）
 
-- **批次**：Batch 0–5 已提交、工作区干净；Batch 6 为文档收尾。D1–D21 全部闭环（D12 按
+- **批次**：Batch 0–6 已全部提交、工作区干净。D1–D21 全部闭环（D12 按
   `MIGRATION-PLAN.md` 的决策摘要补录在下方）。
 - **L0（无 DevTools，已全绿）**：`wv prepare` / `wv build` / `wv analyze --budget-check`、
   两段 `vue-tsc`、ESLint、纯逻辑 vitest、`test:runtime` headless、主包体积门禁、`pnpm prepush`。
@@ -44,8 +46,8 @@
 
 ## D3 · Taro 及 catalog 适配的移除时机：验证通过后统一移除
 
-- 用户在开工问卷中选择「验证通过后统一移除（推荐）」。
-- 决策：新 weapp-vite 骨架构建/类型/测试跑绿后，在收官批次按 `dependency-security-longterm-plan.md` §4.3 清单统一删除 Taro 依赖、catalog/overrides/publicHoistPattern/allowBuilds/audit.ignore 等全部适配痕迹；投影文件（osv-scanner.toml / audit-baseline.json / dependabot-triage-rule.txt）用 `pnpm walnut security:reconcile` 再生，不手改。
+- 候选方向：新骨架验证通过后统一移除（推荐）/ 开工即移除（尽早清依赖，但新旧并存期间门禁风险高）。
+- 决策：**新骨架验证通过后统一移除**（用户在开工问卷中的选项）——新 weapp-vite 骨架构建/类型/测试跑绿后，在收官批次按 `dependency-security-longterm-plan.md` §4.3 清单统一删除 Taro 依赖、catalog/overrides/publicHoistPattern/allowBuilds/audit.ignore 等全部适配痕迹；投影文件（osv-scanner.toml / audit-baseline.json / dependabot-triage-rule.txt）用 `pnpm walnut security:reconcile` 再生，不手改。
 - 注意：期间新旧短暂并存时，仓库门禁（audit:check、dedupe:check、prepush）必须始终可过。
 - 主对话核对过的待删面（pnpm-workspace.yaml 实测行号，供实施批次引用）：
   - `minimumReleaseAgeExclude` Babel 批次 `:15-31`（建 miniapp 时的临时豁免，整段删）
@@ -55,6 +57,7 @@
   - `allowBuilds`：`'@tarojs/binding': false` / `'@tarojs/cli': false`
   - catalog：`@tarojs/*` 10 键 + `babel-preset-taro` + `css-loader` / `style-loader` / `tsconfig-paths-webpack-plugin` / `vue-loader`（保留 `vue` / `@vue/compiler-sfc` / `vue-tsc` / `vitest`）
   - `audit.ignore` 中 Taro 专属条目（以 security:reconcile 再生投影为准）
+- （本条中的行号与包数为 2026-12-09 读数快照，随批次变动后不再维护；`@vue/compiler-sfc` 已在 Batch 5 随退场删除。）
 
 ## D4 · UI 组件库：Wot UI（`@wot-ui/ui`，钉 2.3.2）
 

@@ -41,7 +41,7 @@ export default defineConfig({
       vueComponentsModule: 'wevu',
     },
     // 官方内置 Tailwind 4 集成（D5 / S4）。`cssEntries` 只声明编译器入口，
-    // 该 CSS 仍必须被 app.vue 实际 import 进模块图（D17 #2）。
+    // 该 CSS 仍必须被 app.vue 实际 import 进模块图（D17 CSS 进构建图条目）。
     tailwindcss: {
       cssEntries: ['src/app.css'],
       rem2rpx: true,

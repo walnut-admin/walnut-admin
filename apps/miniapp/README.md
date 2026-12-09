@@ -4,8 +4,8 @@
 
 1. weapp-vite 的 Vite 8 编译链能产出 weapp 包（`wv build` → `dist/`）；
 2. pnpm 符号链接的 platform-any 共享包（`@walnut/contract` / `@walnut/types` /
-   `@walnut/utils`）能被 `resolve.conditions` 的 `source` 条件直接吃源码，产物里没有
-   `process` / `Buffer` 残留；
+   `@walnut/utils`）能被 `resolve.conditions` 的 `source` 条件直接吃源码——共享包源码
+   不引入 Node API，vendor 仅有 guarded 探测；
 3. axios + `@wevu/web-apis` 能在小程序构建期解析，首页能打真实后端接口；
 4. 主包 ≤ 2MB（`scripts/check-main-package-size.ts` 在 `build` 后置跑）。
 
@@ -209,7 +209,7 @@ pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 aut
 
 ## 迁移状态
 
-- 分支：`feat/weapp-vite-migration`；Batch 0–5 已提交，Batch 6 为文档收尾。
+- 分支：`feat/weapp-vite-migration`；Batch 0–6 已全部提交。
 - 大纲与批次判据：[`MIGRATION-PLAN.md`](./MIGRATION-PLAN.md)；逐条决策与实测约束：
   [`MIGRATION-DECISIONS.md`](./MIGRATION-DECISIONS.md)。
 - 当前口径：**L0 全绿、L1 待 DevTools**（见文首）。L1 回归通过前，不把本端描述为

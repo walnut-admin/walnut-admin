@@ -944,7 +944,6 @@ overrides:
   engine.io: 6.6.13
   engine.io-client>ws: 8.23.0
   fast-uri: 3.1.9
-  follow-redirects>debug: 4.4.3
   glob@13.0.6: 14.0.7
   i18next: 26.3.4
   ip-address: 10.7.7

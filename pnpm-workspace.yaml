@@ -368,12 +368,6 @@ overrides:
   # 钉 3.1.9 而不是 `>=3.1.7`：registry 已有 4.x，范围会跨 major 解析到 4.2.4；
   # ajv 的依赖范围是 ^3.0.1，3.1.9 才是「该链能接受的最新补丁」。
   fast-uri: 3.1.9
-  # follow-redirects>debug：admin/server/http 的 axios 请求链 + desktop 主进程 http-proxy
-  # （**随安装包分发**）的调试依赖。锁内命中 debug@4.1.1（GHSA-gxpj-cx7g-858c，low，ReDoS，
-  # patched >=4.3.1）。**必须 scoped**——树内 debug 还有 2.6.9/3.2.7/4.3.7/4.4.3，
-  # 全局钉会跨线抬 2.x/3.x 副本直接断链；4.4.3 已被树内 81 个父级引用。
-  # 验收：server 单测 + desktop 构建（http-proxy 反代路径）。
-  follow-redirects>debug: 4.4.3
   # glob@13.0.6：@nestjs-modules/mailer@3.0.2 对 glob 的**精确声明**（"13.0.6"），运行期
   # HandlebarsAdapter require('glob') 做邮件模板发现——本仓唯一「真实运行时可达」的漏洞面
   # （GHSA-3g3m-2fjr-6pw4 patched ≥13.0.7、GHSA-qxr8-q827-836c patched ≥14.0.6）。
@@ -554,7 +548,7 @@ allowBuilds:
   '@nestjs/core': false
   '@parcel/watcher': false
   '@scarf/scarf': false
-  # 两个放行项（`@sentry/cli` 与 `lefthook`），其余全部拒绝。
+  # 三个放行项（`@sentry/cli`、`lefthook` 与 `electron`），其余全部拒绝。
   #
   # 放行项 ①：Sentry 上传路径本地无法验证（缺真实 DSN/org/project/token），
   # 保留其构建脚本作为低成本保险。

@@ -45,14 +45,14 @@ const successCode = WalnutAdminConstAppResponseCode.SUCCESS
       <view class="note-card">
         <text class="note-card__title">迁移说明</text>
         <text class="note-card__line">
-          当前为旧框架 → weapp-vite 迁移的 Batch 3：Wot UI 2.3.2（实验兼容层）与 Tailwind 4
-          已接入；旧框架依赖与构建链在后续批次移除。
+          已完成 weapp-vite 迁移（Batch 0-6）：Wot UI 2.3.2（实验兼容层）与 Tailwind 4
+          已接入，旧框架依赖与构建链已退场。
         </text>
         <text class="note-card__line">
           「设置」入口为占位，后续在这里放账号 / 主题 / 调试开关。
         </text>
         <view class="mt-4">
-          <wd-tag type="warning" variant="light">迁移进行中</wd-tag>
+          <wd-tag type="success" variant="light">迁移完成</wd-tag>
         </view>
       </view>
     </view>

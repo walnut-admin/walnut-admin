@@ -146,7 +146,8 @@ export function helloAPI() {
 | `apps/miniapp/src/http/axios-client.ts`  | 传输层：唯一的 axios 实例与 `validateStatus: () => true` 接触点           |
 
 axios 的 fetch / XHR / `AbortController` 由 `weapp.appPrelude`（`mode: 'usage'`、
-`webRuntime: true`）在构建期按使用点注入，不写全局；单测只覆盖前两段纯逻辑。若真机上
+`webRuntime: true`）在构建期按使用点注入，不写全局；单测覆盖前两段纯逻辑，以及
+`axios-client.test.ts` 的 `validateStatus` / 非 2xx 映射（经 `vi.mock('axios')` 覆盖）。若真机上
 Web Runtime 注入不可用，回退 `wx.request` 薄 adapter 时只换 `axios-client.ts`。
 
 **长期方向**（不阻塞 miniapp）：若未来多个小程序端需要共享拦截器 / adapter 链，或产品侧

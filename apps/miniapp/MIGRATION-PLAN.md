@@ -238,6 +238,10 @@ pnpm walnut format:check
 pnpm prepush
 ```
 
+> **D17 更正（2026-12-10）**：上面 `pnpm -C apps/server why @babel/core` 的注释是迁移前读数，
+> 已过时——compodoc 2.0.0 已不依赖 Babel，server 闭包 `@babel/core` 可达 0；7.29.17 实际来自
+> `@walnut/vite-config` 的 Babel 7 链。验收命令按历史大纲保留，不改写。
+
 - §2 的 S1–S11 每项都有结论（通过 / 降级 / 阻塞）并附证据命令；S11 未证实 override
   已按消费者分域前，不得进入 Batch 1。
 - `pnpm-lock.yaml` 的 diff 只包含新依赖与必要的 peer 解析，不出现无关升级。
@@ -690,6 +694,10 @@ git diff --exit-code osv-scanner.toml tooling/scripts/src/ci/dependabot-triage-r
 pnpm prepush
 ```
 
+> **D17 更正（2026-12-10）**：上面 `pnpm -C apps/server why @babel/core` 的「compodoc 链仍唯一
+> 7.29.17」是迁移前读数，已过时——compodoc 2.0.0 已不依赖 Babel，server 闭包 `@babel/core`
+> 可达 0；7.29.17 实际来自 `@walnut/vite-config` 的 Babel 7 链。验收命令按历史大纲保留。
+
 - `git diff --stat` 的投影 diff 只包含 Taro 条目删除与 reason 收窄；确认后用
   `chore(tooling)` 提交，不手改文件内容。重跑 emit 的幂等检查（`git diff --exit-code`）
   同样只对这两个投影文件生效，不拿全仓 diff 判红。
@@ -708,6 +716,10 @@ pnpm prepush
   已按消费者分域（`@babel/core@^7` 只覆盖 7.x 链，compodoc 保持 7.29.17；weapp-vite 的
   Babel 8 不经此 override）；本批用 `pnpm -C apps/miniapp why @babel/core` 复核，不把
   weapp-vite 链纳回 7.x。
+
+> **D17 更正（2026-12-10）**：上条中「compodoc 保持 7.29.17」是迁移前读数，已过时——
+> compodoc 2.0.0 已不依赖 Babel，server 闭包 `@babel/core` 可达 0；7.29.17 实际来自
+> `@walnut/vite-config` 的 Babel 7 链。
 
 **提交切分建议**
 
