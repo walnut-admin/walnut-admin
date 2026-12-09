@@ -11,8 +11,6 @@ release-notes.md
 dist/
 dist-*/
 dev-dist/
-# Taro 4 的 SWC 编译缓存（apps/miniapp 首次构建时生成，含平台二进制插件）
-apps/miniapp/.swc/
 # weapp-vite 的类型支持文件与构建缓存（`wv prepare` 再生，不进仓）
 apps/miniapp/.weapp-vite/
 

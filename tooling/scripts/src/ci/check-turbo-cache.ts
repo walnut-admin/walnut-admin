@@ -42,7 +42,7 @@ const TAG_AXIS_VALUES = new Set([
   'platform-any',
   'platform-web',
   'platform-node',
-  // 小程序（微信小程序 / Taro 运行时，2026-12-04 · M2 / D12）：只能消费 platform-mini 与
+  // 小程序（微信小程序 / weapp-vite 运行时，2026-12-04 · M2 / D12）：只能消费 platform-mini 与
   // platform-any。它既不是浏览器 WebView（platform-web），也不是 Node（platform-node）。
   'platform-mini',
   'layer-infra',

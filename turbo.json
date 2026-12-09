@@ -84,9 +84,9 @@
           "allow": ["platform-web", "platform-any"]
         }
       },
-      // 小程序（微信小程序 / Taro 运行时，2026-12-04 · M2 / D12）。
+      // 小程序（微信小程序 / weapp-vite 运行时，2026-12-04 · M2 / D12）。
       // 小程序运行环境**不是浏览器**：没有 DOM / XHR / XHR 侧 axios adapter，也没有 Node 的
-      // process / Buffer；UI 与传输必须走 Taro 自己的实现。因此它的消费面只放 mini + any：
+      // process / Buffer；UI 与传输必须走 weapp-vite / wevu 自己的实现。因此它的消费面只放 mini + any：
       //   · 误引 platform-web 的包（@walnut/client / @walnut/http / @walnut/ui…）直接判红；
       //   · 误引 platform-node 的后端包同理。
       // 这条规则与桌面壳的路线 A（platform-web、不新增 platform-desktop）互认：

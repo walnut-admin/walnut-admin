@@ -25,8 +25,8 @@
  *
  * ## 只扫根锁
  *
- * 当前只扫根 `pnpm-lock.yaml`。D8 把 Taro 工具链拆成独立锁根后，per-root 扫描要把每个锁根
- * 都接进来；在那之前不要用 `-r ./` 递归（会把 node_modules / 生成物里的锁文件也扫进来）。
+ * 当前只扫根 `pnpm-lock.yaml`；若未来再出现独立锁根（例如工具链自带 lockfile），per-root 扫描
+ * 要把每个锁根都接进来。在那之前不要用 `-r ./` 递归（会把 node_modules / 生成物里的锁文件也扫进来）。
  */
 
 import { spawnSync } from 'node:child_process'

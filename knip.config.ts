@@ -226,24 +226,8 @@ const config: KnipConfig = {
       //   · `@wevu/web-apis`：由 `weapp.appPrelude.webRuntime` 在构建期注入 Web API polyfill，
       //     不进源码 import 图（D17 / S6）；运行期证据在 `test/runtime/home.spec.ts`；
       //   · `tailwindcss`：只出现在 `src/app.css` 的 `@import 'tailwindcss'` 与
-      //     `weapp.tailwindcss` 构建配置，由 weapp-vite 的 Tailwind 4 集成编译；
-      //   · Taro 残留：`@babel/core` / `@tarojs/cli` 等在本包维度登记；loader / `@babel/runtime` /
-      //     `@tarojs/plugin-*` 等由文件底部的全局 `ignoreDependencies` 段承接。Batch 5 随 Taro
-      //     退场从 package.json 与两处配置一起删除（**不要**提前删，否则会先报 unlisted）。
-      ignoreDependencies: [
-        '@wevu/web-apis',
-        'tailwindcss',
-        '@babel/core',
-        '@tarojs/cli',
-        '@tarojs/components',
-        '@tarojs/helper',
-        '@tarojs/shared',
-        '@tarojs/taro',
-        'babel-preset-taro',
-        'postcss',
-        'tsconfig-paths-webpack-plugin',
-        'webpack',
-      ],
+      //     `weapp.tailwindcss` 构建配置，由 weapp-vite 的 Tailwind 4 集成编译。
+      ignoreDependencies: ['@wevu/web-apis', 'tailwindcss'],
     },
 
     // --- 共享包（严格检查 — 这里 knip 价值最大）---
@@ -393,25 +377,6 @@ const config: KnipConfig = {
     // 只为满足 catalog 的「有消费者」门禁（pnpm/yaml-no-unused-catalog-item），没有静态 import
     // 可给 knip 看。
     'electron-updater',
-
-    // --- 小程序：Taro 构建链按约定加载，没有静态 import 边 ---
-    // @babel/runtime：babel-preset-taro 注入的运行时 helpers（transform-runtime），源码不 import；
-    // 两个 @tarojs/plugin-*：由 Taro 配置（`framework: 'vue3'` / `--type weapp`）按插件名加载；
-    // @tarojs/runtime：Taro 运行时本体（@tarojs/taro 的底层实现，模板要求直接声明）。
-    '@babel/runtime',
-    '@tarojs/plugin-framework-vue3',
-    '@tarojs/plugin-platform-weapp',
-    '@tarojs/runtime',
-    // 下列 loader 由 @tarojs/webpack5-runner 按 loader 名解析（Taro 模板的既有约定：直接声明
-    // 在 devDependencies 里，而不是依赖 runner 的传递依赖）。css/style 处理 SFC `<style>`，
-    // vue-loader / @vue/compiler-sfc 处理 Vue SFC，taro-loader 由 runner 注入裸包名
-    // （见 pnpm-workspace.yaml 的 publicHoistPattern）。它们都不产生 TS import。
-    '@tarojs/taro-loader',
-    '@tarojs/webpack5-runner',
-    '@vue/compiler-sfc',
-    'css-loader',
-    'style-loader',
-    'vue-loader',
 
     // --- 移动端：Capacitor 的 Android 平台包由 `cap sync android` 消费（写入
     // infra/native/android 的 Gradle 工程），没有 import 边。---
