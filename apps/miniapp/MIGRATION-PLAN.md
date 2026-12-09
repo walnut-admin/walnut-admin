@@ -642,7 +642,7 @@ gitignore、文档中完整消失；投影再生；全仓门禁绿。
      Taro 半边收窄（以 `pnpm why` + `security:reconcile` 输出为准，不按文件名猜）。
 3. `knip.config.ts`：删除 `ignoreDependencies` 的 `@tarojs/*` / `babel-preset-taro` /
    `@babel/runtime` / loader 段；按 weapp-vite 的实际静态面重写。
-4. `.gitignore`：删除 `apps/miniapp/.swc/`，保留 `apps/miniapp/.weapp-vite/`。
+4. `.gitignore`：删除 Taro 的 SWC 缓存规则，保留 `apps/miniapp/.weapp-vite/`。
 5. 删除本地 `.swc/`、`node_modules/.cache` 中的 Taro 残留（工作区清理，不进提交）。
 6. 重新安装并再生投影：
    - `pnpm install` 重算 `pnpm-lock.yaml`
