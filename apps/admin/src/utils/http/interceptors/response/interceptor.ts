@@ -1,7 +1,11 @@
 import type { ResponseBase } from '@walnut/contract'
 import type { AxiosResponse } from 'axios'
 import type { IAppResponseError } from '@/utils/http/types'
-import { getTerminalAuthErrorMessage, isTerminalAuthErrorCode } from '@walnut/client/auth-error'
+import {
+  getTerminalAuthErrorMessage,
+  isTerminalAuthErrorCode,
+  shouldRevokeServerSessionOnTerminalAuthError,
+} from '@walnut/client/auth-error'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { removeCurrentPageRequests } from '@walnut/http/adapters/cancel'
 import { get, isArray, set } from 'lodash-es'
@@ -127,11 +131,12 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
    * P1 多端内核的终态错误（2026-12-11 复审）：40121/40122/40123/40124 都不能靠
    * refresh 自愈 —— 40121/40122 是端不匹配（换端重登），40123/40124 是会话绝对过期 /
    * RT 重用（服务端已撤销会话）。旧实现没有分支 → 只弹 toast、token 与路由都不清，
-   * 形成「提示但永不登出」的循环。统一 Signout(false)（服务端会话此时已不可用，
-   * 不再调 signout API）并跳登录页。
+   * 形成「提示但永不登出」的循环。40121/40122 说明端不对但服务端 RT 仍现役 ——
+   * 必须 `Signout(true)` 调 signout API 撤 RT，否则同设备重登撞 40109；
+   * 40123/40124 服务端会话已撤销，只做本地登出。
    */
   if (isTerminalAuthErrorCode(code)) {
-    await useAppStoreUserAuth().Signout(false)
+    await useAppStoreUserAuth().Signout(shouldRevokeServerSessionOnTerminalAuthError(code))
     return Promise.reject(new Error(getTerminalAuthErrorMessage(code)))
   }
 
