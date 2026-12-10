@@ -18,6 +18,7 @@ function makeService(
     row?: Record<string, unknown> | null
     rows?: Array<Record<string, unknown>>
     throwOnRead?: boolean
+    throwOnRealmRead?: boolean
   } = {},
 ) {
   const config: IConfigValues = {
@@ -39,7 +40,7 @@ function makeService(
     },
     // P1-3 floor：同 realm 已配置行
     findByRealm: async (realm: string) => {
-      if (options.throwOnRead === true) {
+      if (options.throwOnRead === true || options.throwOnRealmRead === true) {
         throw new Error('relation "auth_client_policy" does not exist')
       }
       return allRows.filter((row) => row.realm === realm)
@@ -298,6 +299,43 @@ describe('authClientPolicyService：绝对上限（D5）与开关', () => {
     const web = await service.resolve('admin', 'admin-web')
     expect(web.maxSessions).toBe(2)
     expect(web.absoluteTtlSeconds).toBe(100)
+  })
+
+  it('已配置端保留自身档位：desktop require_cap=false / 自有 maxSessions / absolute=null（P1-A）', async () => {
+    const service = makeService({
+      rows: [
+        policyRow({ clientType: 'admin-web', maxSessions: 2, absoluteTtlSeconds: 100 }),
+        policyRow({
+          clientType: 'admin-desktop',
+          maxSessions: 9,
+          onNewLogin: 'allow',
+          absoluteTtlSeconds: null,
+          requireCap: false,
+        }),
+      ],
+    })
+
+    const desktop = await service.resolve('admin', 'admin-desktop')
+    expect(desktop.requireCap, '已配置端不被其他端的 true OR 覆盖').toBe(false)
+    expect(desktop.maxSessions).toBe(9)
+    expect(desktop.onNewLogin).toBe('allow')
+    expect(desktop.absoluteTtlSeconds, 'null 保留给 env 兜底').toBeNull()
+
+    // 已配置 admin-web 也不被 desktop 的 allow/9 改写
+    const web = await service.resolve('admin', 'admin-web')
+    expect(web.maxSessions).toBe(2)
+    expect(web.onNewLogin).toBe('reject')
+    expect(web.absoluteTtlSeconds).toBe(100)
+  })
+
+  it('findByRealm 抛错：未配置端回落到内置默认（不阻断登录）', async () => {
+    const service = makeService({ throwOnRealmRead: true })
+
+    await expect(service.resolve('admin', 'miniapp')).resolves.toMatchObject({
+      clientType: 'miniapp',
+      onNewLogin: 'reject',
+      maxSessions: 5,
+    })
   })
 
   it('invalidate 清缓存：改配置后下一次读取生效', async () => {

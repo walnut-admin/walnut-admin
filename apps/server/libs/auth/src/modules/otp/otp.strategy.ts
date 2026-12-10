@@ -3,8 +3,9 @@ import { PassportStrategy } from '@nestjs/passport'
 
 import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
+import { ClientType } from '@walnut/contract'
 import { Strategy } from 'passport-local'
-import { resolveClientContext } from '../client/client-context'
+import { assertEndpointClientAllowed, resolveClientContext } from '../client/client-context'
 import { otpType, WALNUT_ADMIN_OTP_STRATEGY } from './const/otp.const'
 import { OtpVerifyDTO } from './dto/otp.dto'
 import { OtpService } from './otp.service'
@@ -28,6 +29,11 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
   async validate(request: IWalnutAdminExpressRequest, identifier: string, verifyCode: string) {
     const type = (request.body as OtpVerifyDTO).type
 
+    // P1-3（第三轮复审）：入口白名单必须在**验码/自动注册之前** —— 否则 miniapp 声明
+    // 会先消费验证码并建出 app 用户/identity，再被 controller 的 40122 拒绝。
+    const clientContext = resolveClientContext(request)
+    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+
     // P0-7：验证码永不进日志（只打通道 + 标识）
     this.logger.log(`validate: ${type} - ${identifier}`)
 
@@ -46,7 +52,6 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
     }
 
     const deviceId = getWalnutAdminDeviceId(request) ?? ''
-    const clientContext = resolveClientContext(request)
 
     return this.otpService.validateIdentity(
       type,

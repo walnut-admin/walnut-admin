@@ -1,6 +1,9 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
+import { AuthRefreshSharedService, AuthSharedService } from '@walnut-server/auth'
+import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
@@ -36,6 +39,8 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
   let fixture: WalnutRootUserFixture | null = null
 
   const seed8 = randomUUID().slice(0, 8)
+  /** N1 重登后的 web jti（N2 用 header 通道刷新，避免手工构造签名 cookie） */
+  let webJtiForN2 = ''
 
   beforeAll(async () => {
     app = await createApiApp()
@@ -125,6 +130,152 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
     expect(remaining).toHaveLength(1)
     expect(remaining[0]?.clientType).toBe('admin-web')
     expect(remaining[0]?.current).toBe(true)
+  })
+
+  it('N1 同设备重登只 revive 本端：不劫持 miniapp 行、B 仍可刷新', async () => {
+    const refreshShared = app.get(AuthRefreshSharedService)
+    const miniappSid = randomUUID().replaceAll('-', '')
+
+    // 在同设备造一条 miniapp RT 行（等价于未来 app 端登录；比 web 行更新）
+    const miniappJti = await refreshShared.generateRefreshToken(
+      fixture!.userId,
+      api.deviceId,
+      miniappSid,
+      undefined,
+      { clientType: 'miniapp', realm: 'admin' },
+    )
+
+    // B 先刷新一次，确保它就是「同设备最新行」；header 通道要求临时移走 web RT cookie
+    // （cookie 优先于 header，否则会刷到 web 会话）
+    const webCookie = api.getCookie(WalnutAdminConstCookieKeys.RT_JTI)!
+    api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+    let bFirst
+    try {
+      bFirst = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
+        'x-client-type': 'miniapp',
+        'x-refresh-token': miniappJti,
+        'x-device-id': api.deviceId,
+      })
+    } finally {
+      api.setCookie(WalnutAdminConstCookieKeys.RT_JTI, webCookie)
+    }
+    expectOk(bFirst, 'miniapp refresh before web re-login')
+    const miniappJti2 = bodyOf<{ refreshToken?: string }>(bFirst).data.refreshToken!
+    expect(miniappJti2).toBeTruthy()
+
+    const selectBNow = async () =>
+      api.pgDataSource.query<Array<Record<string, unknown>>>(
+        `SELECT jti, client_type, session_id, revoked
+           FROM auth_refresh_token
+          WHERE user_id = $1 AND device_id = $2 AND client_type = 'miniapp' AND revoked = false`,
+        [fixture!.userId, api.deviceId],
+      )
+    const bBefore = await selectBNow()
+    expect(bBefore).toHaveLength(1)
+
+    // web 登出 → 同设备 web 重登（此时「任意端最新行」是 miniapp 行 B）
+    expectOk(await api.root('POST', api.apiPath('/auth/signout')), 'web signout')
+
+    // HTTP 重登需要完整签名握手；这里直接走登录服务（同一 device / 同一生成链），
+    // 只验证 N1 的「revive 只取本端」分支。
+    const user = await app.get(SysUserRepositoryService).findUserByUserId(fixture!.userId)
+    const payload = await app
+      .get(SysUserSharedService)
+      .getAccessTokenPayloadWhenUserExisted(user!, api.deviceId)
+    const tokens = await app.get(AuthSharedService).generateAuthTokens(payload, api.deviceId)
+    api.setAuth({
+      userId: fixture!.userId,
+      userName: fixture!.userName,
+      accessToken: tokens.accessToken,
+      sessionKey: tokens.authSessionKey,
+    })
+    webJtiForN2 = tokens.refreshTokenJti
+    // signout 清了设备级 MFA verified 缓存，重登后补回（后续 keepCurrent 需要过 MFA guard）
+    await api.seedMfaVerifiedCache(fixture!.userId)
+
+    const bAfter = await selectBNow()
+    expect(bAfter).toEqual(bBefore)
+    expect(bAfter[0]?.client_type).toBe('miniapp')
+    expect(bAfter[0]?.session_id).toBe(bBefore[0]?.session_id)
+
+    // B 仍可正常刷新（未被改写成 web / 未被撤销）
+    api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+    const bSecond = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
+      'x-client-type': 'miniapp',
+      'x-refresh-token': miniappJti2,
+      'x-device-id': api.deviceId,
+    })
+    expectOk(bSecond, 'miniapp refresh after web re-login')
+    // B 响应会回种 B 的 cookie；清掉，后续用 web jti header
+    api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+
+    // 清掉本用例的 miniapp 行，保持后续 keepCurrent 断言只有 web 会话
+    await api.pgDataSource.query(
+      "DELETE FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND client_type = 'miniapp'",
+      [fixture!.userId, api.deviceId],
+    )
+  })
+
+  it('N2 绝对过期只撤该端：miniapp 到点 → 40123，admin-web 仍可刷新', async () => {
+    const refreshShared = app.get(AuthRefreshSharedService)
+    const miniappSid = randomUUID().replaceAll('-', '')
+
+    const miniappJti = await refreshShared.generateRefreshToken(
+      fixture!.userId,
+      api.deviceId,
+      miniappSid,
+      undefined,
+      {
+        clientType: 'miniapp',
+        realm: 'admin',
+        absoluteExpiresAt: new Date(Date.now() - 1_000),
+      },
+    )
+
+    api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+    const expired = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
+      'x-client-type': 'miniapp',
+      'x-refresh-token': miniappJti,
+      'x-device-id': api.deviceId,
+    })
+    expect(bodyOf(expired).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
+    )
+
+    // 只撤 miniapp 端（同设备 admin-web 现役行仍在）
+    const status: Array<{ client_type: string; revoked: boolean; revoke_reason: string | null }> =
+      await api.pgDataSource.query(
+        `SELECT client_type, revoked, revoke_reason
+           FROM auth_refresh_token
+          WHERE user_id = $1 AND device_id = $2
+          ORDER BY created_at DESC`,
+        [fixture!.userId, api.deviceId],
+      )
+    expect(
+      status.find((row) => row.client_type === 'miniapp')?.revoked,
+      'miniapp row must be revoked',
+    ).toBe(true)
+    expect(
+      status.filter((row) => row.client_type === 'admin-web' && !row.revoked),
+      'admin-web active row must survive',
+    ).toHaveLength(1)
+
+    // admin-web 仍可刷新（header 通道；响应会回种签名 cookie）
+    const webRefresh = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
+      'x-client-type': 'admin-web',
+      'x-refresh-token': webJtiForN2,
+      'x-device-id': api.deviceId,
+    })
+    expectOk(webRefresh, 'admin-web refresh after miniapp absolute expiry')
+    api.setAuth({
+      ...api.getAuth()!,
+      accessToken: bodyOf<{ accessToken: string }>(webRefresh).data.accessToken,
+    })
+
+    await api.pgDataSource.query(
+      "DELETE FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND client_type = 'miniapp'",
+      [fixture!.userId, api.deviceId],
+    )
   })
 
   it('revoke-all keepCurrent=true：保留当前会话，旧 AT 继续可用', async () => {

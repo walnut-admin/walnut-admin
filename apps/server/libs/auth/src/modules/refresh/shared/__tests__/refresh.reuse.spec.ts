@@ -174,8 +174,9 @@ describe('authRefreshSharedService.getTokenByJti：P1-6 重用检测', () => {
       )
     }
 
-    expect(updates).toEqual([[USER_ID, DEVICE_ID, true, undefined, 'versionUpgrade']])
-    expect(revocations).toEqual([[USER_ID, DEVICE_ID]])
+    // P1-5（第三轮复审）：只撤该行所属端，并按 sid 精确删会话（不连带同设备另一端）
+    expect(updates).toEqual([[USER_ID, DEVICE_ID, true, undefined, 'versionUpgrade', 'admin-web']])
+    expect(revocations).toEqual([[USER_ID, DEVICE_ID, SESSION_UUID]])
   })
 })
 

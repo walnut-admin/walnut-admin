@@ -148,14 +148,21 @@ export class AuthRefreshSharedService {
 
     // P1-6：绝对上限（滑动 TTL 仍有效也不能续）
     if (target.absoluteExpiresAt && AppDayjs(target.absoluteExpiresAt).isBefore(AppDayjs())) {
+      // P1-5（第三轮复审）：按端撤 RT、按 sid 删会话 —— 一个端到绝对上限不能连带
+      // 同设备另一端的行/会话键；legacy 行（session_id=NULL）才退化为按设备清。
       await this.authRefreshRepo.updateRevokedAndReason(
         target.userId,
         target.deviceId,
         true,
         undefined,
         WalnutAdminConstRevokeRTType.versionUpgrade,
+        target.clientType,
       )
-      await this.authSessionService.revokeSession(target.userId, target.deviceId)
+      await this.authSessionService.revokeSession(
+        target.userId,
+        target.deviceId,
+        target.sessionId ?? undefined,
+      )
       throw new WalnutAdminExceptionSessionAbsoluteExpired()
     }
 
@@ -535,7 +542,14 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionDuplicateSignIn()
     }
 
-    const oldDocument = await this.authRefreshRepo.findByDeviceIdAndUserId(deviceId, userId, em)
+    // P1-5（第三轮复审）：revive 只复用**本端**的历史行 —— 同设备另一端更新的行
+    // 不能被改写成当前端（否则 miniapp 会话被劫持为 web、两端共享 jti）。
+    const oldDocument = await this.authRefreshRepo.findByDeviceIdAndUserId(
+      deviceId,
+      userId,
+      em,
+      clientType,
+    )
 
     const expiredAt = AppDayjs()
       .add(this.tokenService.getRefreshTokenExpireSeconds(), 'seconds')

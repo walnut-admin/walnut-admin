@@ -51,6 +51,8 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
   let anonClient: WalnutApiClient
   /** 撤销用例的设备（独立用户，避免影响 A 的 AT/RT） */
   let clientB: WalnutApiClient
+  /** P1-3 OTP 入口负路径：无登录态的独立设备 */
+  let otpGateClient: WalnutApiClient
   let fixture: WalnutRootUserFixture
   let revocationFixture: WalnutRootUserFixture
   /** 首次开启 MFA 的用户（mfa_setup=false，无因子） */
@@ -69,6 +71,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     // 设备 initial 有 4/min 限流：全文件只用 3 个客户端（api / anon / B）
     anonClient = await WalnutApiClient.create(app)
     clientB = await WalnutApiClient.create(app)
+    otpGateClient = await WalnutApiClient.create(app)
     mfaCache = app.get(AppTechCacheMfaService)
     authzCache = app.get(AppTechCacheAuthzService)
     verifyCodeService = app.get(AppTechCacheVerifyCodeService)
@@ -123,7 +126,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     // 本 spec 插入的 safe-role 夹具（只删自己命名的行，不碰 seed 的安全角色）
     await api.pgDataSource.query("DELETE FROM sys_role WHERE role_name LIKE 'p0-safe-root-%'")
     await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
-      [api.deviceId, anonClient.deviceId, clientB.deviceId],
+      [api.deviceId, anonClient.deviceId, clientB.deviceId, otpGateClient.deviceId],
     ])
     await api.cleanupWalnutCacheKeys(seed8, fixture.userId, revocationFixture.userId, otpIdentifier)
     await app.close()
@@ -425,6 +428,36 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     // 非 root/developer 访问 vendor key 端点 → 角色守卫 40106（P0-3 / AUTHZ-11）
     const keys = await anonClient.root('GET', anonClient.apiPath('/auth/keys'))
     expect(bodyOf(keys).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION)
+  })
+
+  it('P1-3 otp-client-gate-before-consume：miniapp OTP verify → 40122，且不建 user/identity', async () => {
+    // 第三轮复审：入口白名单必须在 OtpStrategy 的验码 / validateIdentity 之前。
+    const identifier = `p1-otp-gate-${seed8}@example.com`
+
+    const beforeUsers: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+
+    const res = await otpGateClient.anon('POST', otpGateClient.apiPath('/auth/otp/verify'), {
+      type: 'email',
+      identifier,
+      verifyCode: '000000',
+      // body 声明（resolveClientContext 支持 body.clientType；避免自定义 header 影响签名）
+      clientType: 'miniapp',
+    })
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+
+    const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(identifier)
+    const identities: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
+      [identityHash],
+    )
+    expect(identities[0]?.c).toBe(0)
+
+    const afterUsers: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+    expect(afterUsers[0]?.c).toBe(beforeUsers[0]?.c)
   })
 
   it('真实 Redis：take 一次消费 / 验证码 5 次锁定 / ticket 换 sid/device 失败', async () => {

@@ -83,11 +83,11 @@ export class AuthClientPolicyService {
     }
 
     const base = row ? this.fromRow(row) : this.fromDefaults(realm, clientType)
-    // P1-3（安全复审，2026-12-11）：clientType 是客户端自报的 —— 声明一个没有配置行的
-    // 端会落到内置默认（可能更宽松）。这里用「同 realm 已配置行的最严值」做地板：
-    // 绝对 TTL / max_sessions 取最小，on_new_login / replace_scope 取最严，
-    // require_* 取或。share_token 不参与地板（它是显式 opt-in，默认仍 false）。
-    const policy = this.applyRealmFloor(base, realmRows)
+    // P1-3（安全复审，2026-12-11）：clientType 是客户端自报的 —— 声明一个**没有配置行**
+    // 的端会落到内置默认（可能更宽松）。地板只作用于这种未配置端：已配置端必须保留
+    // 自己的 require_cap / max_sessions / on_new_login / absolute_ttl（含 null → env 兜底）。
+    // replace_scope 不作为地板维度；share_token 仍是显式 opt-in。
+    const policy = row === null ? this.applyRealmFloor(base, realmRows) : base
     this.cache.set(key, { policy, expiresAt: now + POLICY_CACHE_TTL_MS })
 
     return policy
@@ -159,7 +159,6 @@ export class AuthClientPolicyService {
       allowConcurrent: boolean
       maxSessions: number
       onNewLogin: IWalnutAdminClientPolicy['onNewLogin']
-      replaceScope: IWalnutAdminClientPolicy['replaceScope']
       absoluteTtlSeconds: number
       requireDevice: boolean
       requireSign: boolean
@@ -187,15 +186,15 @@ export class AuthClientPolicyService {
         allowConcurrent: floor.allowConcurrent && policy.allowConcurrent,
         maxSessions: Math.min(floor.maxSessions, policy.maxSessions),
         onNewLogin: strictestLogin(floor.onNewLogin, policy.onNewLogin),
-        replaceScope:
-          floor.replaceScope === ClientPolicyReplaceScope.ALL_CLIENTS ||
-          policy.replaceScope === ClientPolicyReplaceScope.ALL_CLIENTS
-            ? ClientPolicyReplaceScope.ALL_CLIENTS
-            : ClientPolicyReplaceScope.SAME_CLIENT,
-        absoluteTtlSeconds: Math.min(
-          floor.absoluteTtlSeconds ?? Number.POSITIVE_INFINITY,
-          policy.absoluteTtlSeconds ?? DefaultAbsoluteTtlSeconds[policy.realm],
-        ),
+        // 已配置行 absolute_ttl=null 表示“按 env 兜底”，不参与数值地板（否则
+        // AUTH_DEFAULT_ABSOLUTE_TTL_* 永远被默认值顶掉）。
+        absoluteTtlSeconds:
+          policy.absoluteTtlSeconds === null
+            ? floor.absoluteTtlSeconds
+            : Math.min(
+                floor.absoluteTtlSeconds ?? Number.POSITIVE_INFINITY,
+                policy.absoluteTtlSeconds,
+              ),
         requireDevice: floor.requireDevice || policy.requireDevice,
         requireSign: floor.requireSign || policy.requireSign,
         requireCap: floor.requireCap || policy.requireCap,
@@ -205,7 +204,6 @@ export class AuthClientPolicyService {
         allowConcurrent: true,
         maxSessions: Number.POSITIVE_INFINITY,
         onNewLogin: 'allow',
-        replaceScope: ClientPolicyReplaceScope.SAME_CLIENT,
         absoluteTtlSeconds: Number.POSITIVE_INFINITY,
         requireDevice: false,
         requireSign: false,
@@ -219,15 +217,11 @@ export class AuthClientPolicyService {
       allowConcurrent: base.allowConcurrent && fl.allowConcurrent,
       maxSessions: Math.min(base.maxSessions, fl.maxSessions),
       onNewLogin: strictestLogin(base.onNewLogin, fl.onNewLogin),
-      replaceScope:
-        base.replaceScope === ClientPolicyReplaceScope.ALL_CLIENTS ||
-        fl.replaceScope === ClientPolicyReplaceScope.ALL_CLIENTS
-          ? ClientPolicyReplaceScope.ALL_CLIENTS
-          : ClientPolicyReplaceScope.SAME_CLIENT,
-      absoluteTtlSeconds: Math.min(
-        base.absoluteTtlSeconds ?? DefaultAbsoluteTtlSeconds[base.realm],
-        fl.absoluteTtlSeconds,
-      ),
+      // replace_scope 不作为地板维度（scope 是操作范围，不是强弱档位）
+      replaceScope: base.replaceScope,
+      absoluteTtlSeconds: Number.isFinite(fl.absoluteTtlSeconds)
+        ? fl.absoluteTtlSeconds
+        : base.absoluteTtlSeconds,
       requireDevice: base.requireDevice || fl.requireDevice,
       requireSign: base.requireSign || fl.requireSign,
       requireCap: base.requireCap || fl.requireCap,

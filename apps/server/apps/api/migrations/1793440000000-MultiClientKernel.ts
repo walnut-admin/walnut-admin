@@ -86,6 +86,8 @@ const UP_SQL = [
      CONSTRAINT ck_client_policy_max_sessions CHECK (max_sessions > 0)
    )`,
   // 内置初始行：改一行配置即可切换「拒绝 / 替换 / 共享」，无需发版。
+  // 注意：admin-desktop 的 require_cap=false 是**合法端级档位** —— 「同 realm 地板」
+  // 只作用于未配置端（见 AuthClientPolicyService），不得用它改写已配置端。
   // on_new_login 默认 reject —— 与 P1 之前的 40109 行为一致（零回归）。
   `INSERT INTO auth_client_policy
      (realm, client_type, allow_concurrent, share_token, max_sessions,

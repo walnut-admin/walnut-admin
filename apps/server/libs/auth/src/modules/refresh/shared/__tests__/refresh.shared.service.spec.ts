@@ -89,8 +89,13 @@ class FakeRefreshRepo {
     return this.active
   }
 
-  async findByDeviceIdAndUserId(deviceId: string, userId: string, em?: EntityManager) {
-    this.record('findByDeviceIdAndUserId', [deviceId, userId, em])
+  async findByDeviceIdAndUserId(
+    deviceId: string,
+    userId: string,
+    em?: EntityManager,
+    clientType?: string,
+  ) {
+    this.record('findByDeviceIdAndUserId', [deviceId, userId, em, clientType])
     return this.latest
   }
 
@@ -219,7 +224,7 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
       'jti-new',
     )
 
-    expect(repo.argsOf('findByDeviceIdAndUserId')).toEqual([DEVICE_ID, USER_ID, EM])
+    expect(repo.argsOf('findByDeviceIdAndUserId')).toEqual([DEVICE_ID, USER_ID, EM, 'admin-web'])
     expect(repo.argsOf('create')?.[0]).toMatchObject({
       jti: 'jti-new',
       userId: USER_ID,

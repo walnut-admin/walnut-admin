@@ -65,10 +65,18 @@ export class AuthRefreshRepositoryService {
    * 恰一行未撤销现役行），无 order 的 findOne 取行不确定 —— 恒按 created_at 取最新一行，
    * 让「登录复签 revive」「撤销判据」等调用方稳定落在最近一轮。判「设备是否活会话」
    * 不要用本方法（会命中 revoked 旧行），用 findActiveByDeviceIdAndUserId。
+   *
+   * P1-5（第三轮复审）：`clientType` 可选 —— 同设备多端并存时，登录 revive 必须限定
+   * 本端，否则会把另一端的行改写成当前端（jti 被两端共享）。
    */
-  async findByDeviceIdAndUserId(deviceId: string, userId: string, em?: EntityManager) {
+  async findByDeviceIdAndUserId(
+    deviceId: string,
+    userId: string,
+    em?: EntityManager,
+    clientType?: string,
+  ) {
     return this.getRepository(em).findOne({
-      where: { deviceId, userId },
+      where: { deviceId, userId, ...(clientType !== undefined ? { clientType } : {}) },
       order: { createdAt: 'DESC' },
     })
   }
