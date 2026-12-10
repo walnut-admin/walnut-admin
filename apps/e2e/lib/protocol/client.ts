@@ -492,6 +492,20 @@ export class WalnutProtocolClient {
   }
 
   /**
+   * 用 RT cookie 换新 AT（P0-2：角色/状态变更后旧 AT 会 40120，必须先 refresh 再继续）。
+   * `AuthRoutes.REFRESH` 是 JwtFree + SignFree；Set-Cookie 回写由统一请求层负责。
+   */
+  async refresh(): Promise<WalnutAuthTokens> {
+    if (this.auth === null) {
+      throw new Error('[e2e/protocol] refresh() 需要先 login()')
+    }
+
+    const refreshed = await this.request<{ accessToken: string }>('POST', AuthRoutes.REFRESH)
+    this.auth = { ...this.auth, accessToken: refreshed.data.accessToken }
+    return this.auth
+  }
+
+  /**
    * 绑定 TOTP 并完成一次设备级 MFA 验证（trusted=true ⇒ 服务端写设备级 verified 缓存）。
    *
    * 端点特性：`/system/user/mfa/totp/*` 与 `/auth/mfa/verify` 都是 MFA-free（否则未验证的

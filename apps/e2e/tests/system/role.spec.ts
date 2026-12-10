@@ -220,6 +220,8 @@ test(
         '角色授权变化后用户的 AUTH:PERMISSIONS 缓存没有被清',
       ).toEqual([])
 
+      // P0-2：角色授权变化 INCR 授权版本 —— 旧 AT 下一次请求 40120，先 refresh
+      await userClient.refresh()
       const afterRoleUpdate = await permissionStrings(userClient)
       expect(afterRoleUpdate, '角色改授 B 后权限串没有变化').toContain(PERM_B)
       expect(afterRoleUpdate, '角色改授 B 后旧权限串 A 仍然存在').not.toContain(PERM_A)
@@ -235,6 +237,8 @@ test(
         '用户角色整组替换后 AUTH:PERMISSIONS 缓存没有被清',
       ).toEqual([])
 
+      // P0-2：用户 roles 整组替换同样 INCR 版本，先 refresh 再重拉权限
+      await userClient.refresh()
       const afterUserUpdate = await permissionStrings(userClient)
       expect(afterUserUpdate, '用户换到 role2 后权限串应含 C').toContain(PERM_C)
       expect(afterUserUpdate, '用户换到 role2 后不应再有 role1 的 B').not.toContain(PERM_B)
