@@ -83,16 +83,17 @@ export async function registerRootUserFixture(
   const userId = newUser.id
 
   // —— root 角色（COMBINE 首角色短路）+ MFA setup（mfa.guard P5 看登录时固化的 AT payload）——
-  // role_name 有唯一索引：上一轮异常退出可能残留 'root' 行，幂等复用（调用方 afterAll 按 id 清）
+  // P1-1：role_name 的唯一边界改为 realm 内 —— 冲突目标同步为 (realm, role_name)。
+  // 上一轮异常退出可能残留 'root' 行，幂等复用（调用方 afterAll 按 id 清）
   const roleRows: Array<{ id: string }> = await pgDataSource.query(
     `WITH ins AS (
-       INSERT INTO sys_role (role_name) VALUES ($1)
-       ON CONFLICT (role_name) DO NOTHING
+       INSERT INTO sys_role (role_name, realm) VALUES ($1, 'admin')
+       ON CONFLICT (realm, role_name) DO NOTHING
        RETURNING id
      )
      SELECT id FROM ins
      UNION ALL
-     SELECT id FROM sys_role WHERE role_name = $1
+     SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin'
      LIMIT 1`,
     [Role.ROOT],
   )

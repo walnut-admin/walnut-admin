@@ -18,7 +18,7 @@ import {
 } from '@walnut-server/system'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B5 sys_menu / sys_role 用例（phase2 4.2/4.3 / phase3-plan §1 B5，on real PG）：
@@ -75,7 +75,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
   beforeAll(async () => {
     app = await createIntegrationApp()
     pgDataSource = getWalnutPgAdminDataSource(app)
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     menuService = app.get(SysMenuService)
     menuSharedService = app.get(SysMenuSharedService)
@@ -398,17 +398,18 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
     })
 
     it('根角色保护：更新 root 角色被拒（PG 侧按角色名等价判据）', async () => {
-      // seed 层自带 root 角色（role_name 全库唯一），不能裸插同名行 —— 幂等复用已有行
-      // （与 auth-login.registerRootUserFixture 同款 upsert 语义），断言仍钉 PG 侧根角色判据。
+      // seed 层自带 root 角色（P1-1 起角色名在 realm 内唯一，且 root 是 admin realm），
+      // 不能裸插同名行 —— 幂等复用已有行（与 auth-login.registerRootUserFixture 同款
+      // upsert 语义），断言仍钉 PG 侧根角色判据。
       const rootRows: Array<{ id: string }> = await pgDataSource.query(
         `WITH ins AS (
-           INSERT INTO sys_role (role_name) VALUES ('root')
-           ON CONFLICT (role_name) DO NOTHING
+           INSERT INTO sys_role (role_name, realm) VALUES ('root', 'admin')
+           ON CONFLICT (realm, role_name) DO NOTHING
            RETURNING id
          )
          SELECT id FROM ins
          UNION ALL
-         SELECT id FROM sys_role WHERE role_name = 'root'
+         SELECT id FROM sys_role WHERE role_name = 'root' AND realm = 'admin'
          LIMIT 1`,
       )
       const [rootRow] = rootRows

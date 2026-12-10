@@ -23,7 +23,7 @@ import { SecurityRiskConfigService, WalnutAdminConstRiskLevel } from '@walnut-se
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import supertest from 'supertest'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
+import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
 import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
@@ -230,12 +230,15 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
   }
 
   /**
-   * 扫 Redis 里某 (user, device) 的会话键（`WALNUT_CACHE_AUTH:SESSIONS:<user>:<device>:*`）。
+   * 扫 Redis 里某 (user, device) 的会话键（`<当前前缀>_AUTH:SESSIONS:<user>:<device>:*`）。
    * 「封禁清会话」要断言的是**整组键消失** —— 按已知 sid 逐个断言只能覆盖那一个会话。
+   * 前缀不能写死：集成测试每轮是 `WALNUT_CACHE_IT_<runId>`。
    */
   async function scanSessionKeys(userId: string, deviceId: string): Promise<string[]> {
     const redis = app.get(AppTechRedisService).getClient()
-    const pattern = `WALNUT_CACHE_${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${userId}:${deviceId}:*`
+    const pattern = walnutCacheKey(
+      `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${userId}:${deviceId}:*`,
+    )
     const keys: string[] = []
     for await (const batch of redis.scanIterator({ MATCH: pattern, COUNT: 200 })) {
       // node-redis v5 的 scanIterator 按批产出 string[]（与 cache.service.delByPattern 同口径摊平）

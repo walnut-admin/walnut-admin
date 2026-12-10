@@ -19,7 +19,7 @@ import { SysRoleBasicRepository } from '@walnut-server/system'
 import { UUID_PATTERN } from '@walnut/contract/id'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B7a 账户团第一段用例（phase2 4.1/4.10/4.13 / phase3-plan §1 B7a，on real PG）：
@@ -96,7 +96,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
   beforeAll(async () => {
     app = await createIntegrationApp()
     pgDataSource = getWalnutPgAdminDataSource(app)
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     userCrudService = app.get(SysUserCrudService)
     userMeService = app.get(SysUserMeService)

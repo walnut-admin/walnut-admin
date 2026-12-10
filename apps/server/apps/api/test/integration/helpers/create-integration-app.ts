@@ -12,7 +12,7 @@ import { createCache } from 'cache-manager'
 import { DataSource as TypeOrmDataSource } from 'typeorm'
 import { AppModule } from '@/app/app.module'
 
-import { INTEGRATION_DATABASE_NAME } from './integration.const'
+import { integrationDatabaseName } from './integration.const'
 
 /**
  * 集成测试装配辅助：与 `apps/api/test/e2e/app.e2e-spec.ts` 同款的全量装配 ——
@@ -105,12 +105,12 @@ export async function initWalnutPgAdminDataSource(app: INestApplication): Promis
 
   await admin.initialize()
 
-  // fail-fast：管理连接必须指向集成库（与 ensureIntegrationPgDatabase 同口径）
+  // fail-fast：管理连接必须指向本轮集成库（与 ensureIntegrationPgDatabase 同口径）
   const [dbRow] = await admin.query<Array<{ db: string }>>('SELECT current_database() AS db')
-  if (dbRow?.db !== INTEGRATION_DATABASE_NAME) {
+  if (dbRow?.db !== integrationDatabaseName()) {
     await admin.destroy()
     throw new Error(
-      `[integration] admin connection points to "${dbRow?.db}", expected "${INTEGRATION_DATABASE_NAME}"`,
+      `[integration] admin connection points to "${dbRow?.db}", expected "${integrationDatabaseName()}"`,
     )
   }
 
@@ -151,9 +151,9 @@ export function ensureIntegrationPgDatabase(app: INestApplication): void {
   const dataSource = getWalnutPgDataSource(app)
 
   const dbName = dataSource.options.database as string | undefined
-  if (dbName !== INTEGRATION_DATABASE_NAME) {
+  if (dbName !== integrationDatabaseName()) {
     throw new Error(
-      `[integration] expected pg database "${INTEGRATION_DATABASE_NAME}", got "${dbName}" — refusing to run against anything else`,
+      `[integration] expected pg database "${integrationDatabaseName()}", got "${dbName}" — refusing to run against anything else`,
     )
   }
 }

@@ -135,6 +135,27 @@ export const ROUTE_COVERAGE_EXEMPTIONS: IRouteCoverageExemption[] = [
     expiresAt: '2027-06-30',
   },
   {
+    handler: 'AuthSessionController.list',
+    owner: 'auth/sessions',
+    reason:
+      'self-scoped session list; the service always filters by the authenticated user id (no cross-user read)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    handler: 'AuthSessionController.revoke',
+    owner: 'auth/sessions',
+    reason:
+      'self-scoped session kick by sid; ownership is enforced against the authenticated user id',
+    expiresAt: '2027-06-30',
+  },
+  {
+    handler: 'AuthSessionController.revokeAll',
+    owner: 'auth/sessions',
+    reason:
+      'self-scoped all-session signout; ownership is enforced against the authenticated user id',
+    expiresAt: '2027-06-30',
+  },
+  {
     handler: 'AuthMfaController.getAvailableMethods',
     owner: 'auth/mfa',
     reason: 'self-scoped MFA status for current user+device; MFAFree by design',

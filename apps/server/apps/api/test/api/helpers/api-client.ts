@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { Response as SuperTestResponse, Test } from 'supertest'
 import type { DataSource } from 'typeorm'
 import { randomUUID } from 'node:crypto'
+import * as process from 'node:process'
 import { ConfigService } from '@nestjs/config'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import { AppTechCacheMfaService, AppTechRedisService } from '@walnut-server/cache'
@@ -41,6 +42,21 @@ export interface WalnutAuthTokens {
 }
 
 type WalnutHttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'
+
+/**
+ * 当前进程的缓存键前缀：生产默认 `WALNUT_CACHE`，集成测试由 globalSetup 设为
+ * `WALNUT_CACHE_IT_<runId>`。helper 里的键匹配/断言都必须走这里，不能写死前缀。
+ */
+export function walnutCachePrefix(): string {
+  const prefix = process.env.APP_CACHE_PREFIX?.trim()
+  return prefix === undefined || prefix === '' ? 'WALNUT_CACHE' : prefix
+}
+
+/** 逻辑缓存键 → Redis 全量键（与 AppTechCacheService 的拼法一致） */
+export function walnutCacheKey(key: string): string {
+  const prefix = walnutCachePrefix()
+  return key.startsWith(prefix) ? key : `${prefix}_${key}`
+}
 
 interface ExecuteOptions {
   method: WalnutHttpMethod
@@ -250,13 +266,13 @@ export class WalnutApiClient {
     await this.app.get(AppTechCacheMfaService).setVerifiedCache(userId, this.deviceId)
   }
 
-  /** SCAN 清理本轮落到真实 Redis 的 WALNUT_CACHE_* 键（按 seed 片段匹配，B7c 同款手法） */
+  /** SCAN 清理本轮落到真实 Redis 的缓存键（按 seed 片段匹配，B7c 同款手法） */
   async cleanupWalnutCacheKeys(...fragments: string[]): Promise<void> {
     const redis = this.app.get(AppTechRedisService).getClient()
     for (const fragment of fragments) {
       const keys: string[] = []
       for await (const key of redis.scanIterator({
-        MATCH: `WALNUT_CACHE_*${fragment}*`,
+        MATCH: `${walnutCachePrefix()}_*${fragment}*`,
         COUNT: 200,
       })) {
         keys.push(...key)
@@ -270,30 +286,29 @@ export class WalnutApiClient {
   /**
    * 清掉无 seed 片段的固定缓存键（响应缓存装饰器跨轮共享，lang/locale/area spec 用）。
    * 入参是逻辑键（与 hasWalnutCacheKey 同口径）；AppTechCacheService 落 Redis 时统一加
-   * `WALNUT_CACHE_` 前缀，这里删除前必须补上，否则 DEL 是静默 no-op（B 段 area spec 抓出：
-   * 层级缓存跨轮残留会让相邻 suite 的 feedback 拿到串台数据）。
+   * 当前前缀（生产 `WALNUT_CACHE_`，测试 `WALNUT_CACHE_IT_<runId>_`），这里按同一前缀补，
+   * 否则 DEL 是静默 no-op（B 段 area spec 抓出：层级缓存跨轮残留会让相邻 suite 的
+   * feedback 拿到串台数据）。
    */
   async cleanupFixedCacheKeys(...keys: string[]): Promise<void> {
     if (keys.length === 0) {
       return
     }
     const redis = this.app.get(AppTechRedisService).getClient()
-    await redis.del(
-      keys.map((key) => (key.startsWith('WALNUT_CACHE') ? key : `WALNUT_CACHE_${key}`)),
-    )
+    await redis.del(keys.map((key) => walnutCacheKey(key)))
   }
 
-  /** 断言用：WALNUT_CACHE_<key> 是否存在（响应缓存路径验证） */
+  /** 断言用：当前前缀下的缓存键是否存在（响应缓存路径验证） */
   async hasWalnutCacheKey(key: string): Promise<boolean> {
     const redis = this.app.get(AppTechRedisService).getClient()
-    const value = await redis.get(`WALNUT_CACHE_${key}`)
+    const value = await redis.get(walnutCacheKey(key))
     return value !== null
   }
 
-  /** 断言用：WALNUT_CACHE_<key> 剩余 TTL（秒；-1 永不过期 / -2 键不存在） */
+  /** 断言用：当前前缀下的缓存键剩余 TTL（秒；-1 永不过期 / -2 键不存在） */
   async getWalnutCacheTtl(key: string): Promise<number> {
     const redis = this.app.get(AppTechRedisService).getClient()
-    return redis.ttl(key.startsWith('WALNUT_CACHE') ? key : `WALNUT_CACHE_${key}`)
+    return redis.ttl(walnutCacheKey(key))
   }
 
   /**

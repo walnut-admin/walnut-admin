@@ -20,7 +20,7 @@ import {
 } from '@walnut-server/system'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B6 设备三角用例（phase2 4.8/4.9/4.21 / phase3-plan §1 B6，on real PG）：
@@ -114,7 +114,7 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
   beforeAll(async () => {
     app = await createIntegrationApp()
     pgDataSource = getWalnutPgAdminDataSource(app)
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     deviceBasicRepo = app.get(SysDeviceBasicRepository)
     deviceRepoService = app.get(SysDeviceRepositoryService)

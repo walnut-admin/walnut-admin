@@ -232,6 +232,14 @@
     // `db:seed --admin` 的口令回退来源（同样由 `no-undeclared-env-vars` 抓出）：命令行参数更好，
     // 但它会进 shell 历史 —— CI / 脚本里用环境变量更合适。只需可见、不进哈希（不影响任何产物）。
     "SEED_ADMIN_PASSWORD",
+    // 集成测试的每轮身份（globalSetup 写入 `process.env`，worker 的 setupFiles / app config 读取）：
+    //   · `WALNUT_IT_RUN_ID` / `WALNUT_IT_DATABASE_NAME` —— 本轮 run 身份与 PG 库名；
+    //   · `APP_REDIS_DB` / `APP_CACHE_PREFIX` —— 测试 Redis 逻辑库与键前缀（生产缺省 0 / WALNUT_CACHE）。
+    // 只决定「这一轮连哪个库 / 清哪些键」，不改变任何 task 产物 → 只需可见、不进哈希。
+    "WALNUT_IT_RUN_ID",
+    "WALNUT_IT_DATABASE_NAME",
+    "APP_REDIS_DB",
+    "APP_CACHE_PREFIX",
     // 集成测试的数据源开关（`TEST_DATA=real` → dev 库全量 dump/restore；缺省 seed 层）。
     // 只决定 globalSetup 走哪条腿，不影响任何 task 的产物 → 只需可见、不进哈希。
     "TEST_DATA",

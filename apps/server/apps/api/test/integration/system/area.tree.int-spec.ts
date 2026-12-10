@@ -12,7 +12,7 @@ import { UUID_PATTERN } from '@walnut/contract/id'
 import { In } from 'typeorm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B4 shared_area 树查询（phase2 5.1 递归 CTE + CYCLE 环保护 / phase3-plan §1 B4）。
@@ -80,7 +80,7 @@ describe('B4 shared_area tree (recursive CTE + CYCLE, on real PG)', () => {
   beforeAll(async () => {
     app = await createIntegrationApp()
     pgDataSource = getWalnutPgDataSource(app)
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     areaRepo = app.get(SharedAreaBasicRepository)
     areaService = app.get(SharedAreaService)

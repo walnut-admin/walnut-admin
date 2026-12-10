@@ -12,7 +12,7 @@ import {
 } from '@walnut-server/system'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B2 i18n 聚合 SQL 重写的对账基准（phase2 5.2 / phase3-plan §1 B2）。
@@ -89,7 +89,7 @@ describe('B2 lang/locale i18n aggregation rewrite (on real PG)', () => {
     localeService = app.get(SysLocaleService)
     localeSharedService = app.get(SysLocaleSharedService)
 
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     const langs = await pgDataSource.getRepository(SysLangEntity).find()
     zhId = langs.find((lang) => lang.lang === LANG_ZH)?.id ?? ''

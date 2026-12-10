@@ -65,7 +65,7 @@ export interface RealDataOptions {
   adminPass: string
   /** 源库：开发库（walnut_pg） */
   sourceDatabase: string
-  /** 目标库：集成库 walnut-admin-integration */
+  /** 目标库：本轮独立集成库（`walnut_admin_it_*`） */
   targetDatabase: string
 }
 

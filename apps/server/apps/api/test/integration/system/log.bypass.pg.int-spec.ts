@@ -37,7 +37,7 @@ import {
   WalnutAdminInterceptorRequestOperateLog,
 } from '@/decorators/walnut/log.operate.decorator'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B8 —— 日志旁路（fire-and-forget）PG 化的对账基准：
@@ -144,7 +144,7 @@ describe('log bypass (fire-and-forget) on real PG', () => {
     pgDataSource = getWalnutPgAdminDataSource(app)
 
     // 守卫自检：PG 指向集成库
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     i18nService = app.get(I18nService)
 

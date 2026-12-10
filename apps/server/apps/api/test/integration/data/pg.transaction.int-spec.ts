@@ -12,7 +12,7 @@ import {
   getWalnutPgAdminDataSource,
   getWalnutPgDataSource,
 } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * PG 单引擎事务语义（libs/db/src/tx.interceptor.ts）：直接实例化真实拦截器
@@ -86,7 +86,7 @@ describe('WalnutTxInterceptor single-engine transaction semantics (on real PG)',
     adminPgDataSource = getWalnutPgAdminDataSource(app)
 
     // 守卫自检：指向集成库
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
   })
 
   afterAll(async () => {

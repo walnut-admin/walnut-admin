@@ -15,7 +15,7 @@ import { WalnutAdminExceptionDataScopeContextMissing } from '@walnut-server/exce
 import { SysDeletedEntity, WalnutAdminCommonPgBaseRepository } from '@walnut-server/repository'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * PG 版公共基类仓库（apps/server/libs/repository/src/pg-base.repository.ts）：
@@ -100,7 +100,7 @@ describe('WalnutAdminCommonPgBaseRepository (on real PG)', () => {
     pgDataSource = getWalnutPgAdminDataSource(app)
     als = app.get(ALSRequestService)
 
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
   })
 
   afterAll(async () => {

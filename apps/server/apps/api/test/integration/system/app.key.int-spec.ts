@@ -13,7 +13,7 @@ import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { UUID_PATTERN } from '@walnut/contract/id'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B4 app_key 轻量用例（phase2 4.23 / phase3-plan §1 B4）：
@@ -38,7 +38,7 @@ describe('B4 app_key (on real PG)', () => {
   beforeAll(async () => {
     app = await createIntegrationApp()
     pgDataSource = getWalnutPgDataSource(app)
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     keyService = app.get(AppKeyService)
     keyRepo = app.get(AppKeyBasicRepository)

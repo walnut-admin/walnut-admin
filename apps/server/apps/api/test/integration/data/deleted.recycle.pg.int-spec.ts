@@ -18,7 +18,7 @@ import { SysDeletedEntity } from '@walnut-server/repository'
 import { SysDeletedService } from '@walnut-server/system'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B9 —— 回收站全链对账基准（sys_deleted 收口 PG 单轨）：
@@ -96,7 +96,7 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
     app = await createIntegrationApp()
     pgDataSource = getWalnutPgAdminDataSource(app)
 
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     demoRepo = app.get(AppDemoBasicRepository)
     errorRepo = app.get(AppErrorBasicRepository)

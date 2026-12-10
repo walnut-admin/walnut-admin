@@ -173,13 +173,13 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       grantedPermissions: [],
     })
     const existingVisitorRows: Array<{ id: string }> = await admin.pgDataSource.query(
-      'SELECT id FROM sys_role WHERE role_name = $1',
-      [Role.VISITOR],
+      'SELECT id FROM sys_role WHERE role_name = $1 AND realm = $2',
+      [Role.VISITOR, 'admin'],
     )
     let visitorRoleId: string | null = existingVisitorRows[0]?.id ?? null
     if (visitorRoleId === null) {
       const insertedVisitorRows: Array<{ id: string }> = await admin.pgDataSource.query(
-        'INSERT INTO sys_role (role_name) VALUES ($1) ON CONFLICT (role_name) DO NOTHING RETURNING id',
+        "INSERT INTO sys_role (role_name, realm) VALUES ($1, 'admin') ON CONFLICT (realm, role_name) DO NOTHING RETURNING id",
         [Role.VISITOR],
       )
       if (insertedVisitorRows.length > 0) {

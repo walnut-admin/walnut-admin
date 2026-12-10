@@ -89,11 +89,11 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     return tokens
   }
 
-  /** role_name 全局唯一：已有 visitor 行就复用，没有才现建（afterAll 只删本 spec 建的那行） */
+  /** P1-1：role_name 在 realm 内唯一；admin realm 已有 visitor 行就复用，没有才现建 */
   async function ensureVisitorRoleId(): Promise<string> {
     const existing: Array<{ id: string }> = await apiA.pgDataSource.query(
-      'SELECT id FROM sys_role WHERE role_name = $1',
-      [Role.VISITOR],
+      'SELECT id FROM sys_role WHERE role_name = $1 AND realm = $2',
+      [Role.VISITOR, 'admin'],
     )
     const [existingRow] = existing
     if (existingRow) {
@@ -101,7 +101,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     }
 
     const inserted: Array<{ id: string }> = await apiA.pgDataSource.query(
-      'INSERT INTO sys_role (role_name) VALUES ($1) ON CONFLICT (role_name) DO NOTHING RETURNING id',
+      "INSERT INTO sys_role (role_name, realm) VALUES ($1, 'admin') ON CONFLICT (realm, role_name) DO NOTHING RETURNING id",
       [Role.VISITOR],
     )
     const [insertedRow] = inserted
