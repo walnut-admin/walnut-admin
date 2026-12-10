@@ -69,6 +69,10 @@ const backendContent = [
     text: '数据库与初始化数据',
     link: '/content/backend/postgresql',
   },
+  {
+    text: '测试与夹具（集成库 / Redis / 账号矩阵）',
+    link: '/content/backend/testing',
+  },
   // 「后端规范」一簇：原 apps/server/AGENTS.md 的参考部分（2026-09-23 拆分）。
   // 每篇都在 AGENTS.md 的「先看哪份」表里有对应的 repo 相对路径。
   {
@@ -125,6 +129,11 @@ const backendContent = [
   {
     text: '应用族与共享',
     link: '/content/backend/modules/app-shared',
+  },
+  // 专题指针（2026-12）：权限与安全按安全域重新组织为独立章节；模块页仍是接口细节深潜。
+  {
+    text: '权限与安全（专题章节）',
+    link: '/content/backend/permissions/',
   },
 ]
 
@@ -564,6 +573,25 @@ const sidebar: DefaultTheme.Sidebar = {
     {
       text: '后端',
       items: backendContent,
+    },
+    {
+      // 权限与安全专题（2026-12）：按安全域重新组织认证/令牌/MFA/请求安全/授权/数据权限/审计，
+      // 每页固定「职责 → 表与缓存 → 接口 → 流程图 → 失败模式 → 测试 → ADR/计划」结构。
+      text: '权限与安全',
+      items: [
+        { text: '章节总览', link: '/content/backend/permissions/' },
+        { text: '登录与账号域', link: '/content/backend/permissions/login-account' },
+        { text: 'Token 与会话', link: '/content/backend/permissions/token-session' },
+        { text: 'MFA', link: '/content/backend/permissions/mfa' },
+        { text: '设备与请求安全', link: '/content/backend/permissions/request-security' },
+        { text: '授权', link: '/content/backend/permissions/authorization' },
+        { text: '数据权限', link: '/content/backend/permissions/data-scope' },
+        { text: '审计与指标', link: '/content/backend/permissions/audit-metrics' },
+        {
+          text: '测试与故障排查',
+          link: '/content/backend/permissions/testing-troubleshooting',
+        },
+      ],
     },
     {
       // 后端评审（2026-11 自 `apps/server/review/` 迁入）：与 ADR 同一条口径 —— md 一律住文档站，

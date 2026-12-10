@@ -1,0 +1,165 @@
+# 测试与夹具（集成库 / Redis / 账号矩阵）
+
+后端测试分三层：单测（`pnpm -C apps/server test`）、集成 + API 级（`pnpm -C apps/server test:integration`）、
+e2e 冒烟（`pnpm -C apps/server test:e2e`）。单测不需要外部服务；集成 / e2e 共用一套**每轮隔离**的
+PG 数据库与 Redis 逻辑库，本文说明这套夹具怎么起、怎么用、失败时怎么排。
+
+## 前置：PG 与 Redis
+
+集成测试连的是后端 env（`apps/server/env-local/.env.development`）里的
+`DATABASE_PG_*` 与 `APP_REDIS_*`。本地最省事的方式是用仓库自带的 compose 文件：
+
+```bash
+# 在仓库根执行；已有本地 PG/Redis 时跳过这一步
+docker compose -f apps/server/docker/docker-compose.dev.yml up -d
+pnpm setup-env   # 解密 env-encrypted/ → env-local/（需要根 .env.keys）
+```
+
+测试**不会**自动起 PG / Redis，也不会读 dev 库（`DATABASE_PG_NAME`，默认 `walnut_pg`）的业务数据；
+唯一例外是 `TEST_DATA=real` 的只读 real-data suite（显式从 dev 库 dump 到本轮测试库）。
+
+## 每轮生命周期
+
+每次 `test:integration` / `test:e2e` 都是一轮独立 run，身份由 globalSetup 生成：
+
+- **run id**：`<UTC 14 位时间戳>_<pid>_<6 位随机 hex>`；
+- **PG 库名**：`walnut_admin_it_<run id>`（带引号创建，长度 ≤ 63；`integration.const.ts` 里有断言）；
+- **Redis**：在 1~15 里租一个空闲逻辑库（优先 15；租约是 PG session 级 advisory lock）+
+  键前缀 `WALNUT_CACHE_IT_<run id>`。
+
+globalSetup（`apps/server/apps/api/test/integration/helpers/global-setup.ts`）依次做：
+
+1. 读 env-local，生成 run 身份并写回 `process.env`（worker 的 setupFiles 只读同一套身份）；
+2. **回收孤儿库**：在独立 PG advisory lock 下，只 drop「名字符合本套规则 + 启动超过 6 小时 +
+   当前无活动连接」的测试库 —— 崩溃 run 的残留不会无限堆积，长跑轮次也不会被误收；
+3. 建本轮库 → 跑 migration → **undo 全部 migration 验证可逆** → 重建 → 再跑 migration；
+4. 灌数据：默认 seed 层（7 个参考数据集合，复用 `db:seed:pg` 的 CLI 并做幂等重放）；`TEST_DATA=real`
+   时改走 dev 库全量 dump/restore；
+5. 租 Redis 逻辑库（优先 15）。租约保证**新版 run** 不共用同一 index（murlock / risk / Bull
+   这些不经过缓存前缀的键也随之隔离）；库里上一轮崩溃残留的 `WALNUT_CACHE_IT_*` 键用
+   `SCAN` + `UNLINK` 清掉 —— 只清不属于任何活跃 run 的前缀，升级窗口里仍在跑的旧版 run
+   （没有租约）的键会保留并告警。dev 库（DB 0）只记录键数（只读探针）。
+
+teardown 只做两件事：drop **本轮库名**（防呆断言：必须等于 run 身份反推的库名，且不能等于
+`DATABASE_PG_NAME`）+ 按 `*<run id>*` SCAN 清理本轮 Redis 键。**没有任何路径会 drop 共享库**：
+一次中断 run 的延迟 teardown 即使晚到，也只能删自己那一轮已经废弃的库。
+
+因此 `test:integration` 与 `test:e2e` 可以串行跑，也可以并发跑（各自独立库）；同一轮内仍建议
+串行（两个 vitest 配置都保持 `fileParallelism: false`，避免多个 spec 同时清同一批 reference 数据）。
+
+### 中断与排障
+
+| 现象                                          | 原因 / 处理                                                                                                                                      |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `database "walnut_admin_it_…" does not exist` | 常见于手工 kill 掉 vitest 后又复用了 `WALNUT_IT_RUN_ID`。删掉该 env 重跑即可（每轮默认新生成）。                                                 |
+| PG 里残留 `walnut_admin_it_*`                 | 预期行为：崩溃 run 的库留给下一轮回收（6 小时 + 无连接）。急着清可手工 `DROP DATABASE … WITH (FORCE)`。                                          |
+| `close timed out after 30000ms`               | 某个 fixture 自己开了外部连接（Redis / PG）没关。globalSetup 的 Redis 连接在 teardown 里 `quit()`；spec 内的连接请挂到 `afterAll`。              |
+| 卡在 `Another test:integration is running`    | 旧版本的全程排他锁已移除；如果你在旧分支看到它，说明还在共用 `walnut-admin-integration`。                                                        |
+| 40116 / 40117（CAP）或 40110（限流）          | 本轮租到的 Redis 逻辑库里的风控 / CAP 键还在 TTL 内。等 TTL，或结束本轮让下一轮租到该库时清残留；不要 `FLUSHDB`（同库同 index 可能有其他进程）。 |
+
+## Redis 隔离
+
+生产默认行为不变：`app.redis.db` 缺省 0、`app.cache.prefix` 缺省 `WALNUT_CACHE`。
+集成测试由 globalSetup 显式设置：
+
+```bash
+# 1~15 里租到的空闲逻辑库（优先 15；并发 run 自动落到 14 / 13 …）
+APP_REDIS_DB=15
+APP_CACHE_PREFIX=WALNUT_CACHE_IT_RUN_ID
+```
+
+- `APP_REDIS_DB` 同时作用于 node-redis 客户端、`@keyv/redis`、Bull 队列与 murlock 锁；每个 run 通过
+  PG advisory lock 独占一个 index，所以 murlock / risk / Bull 的键也跨 run 隔离；
+- `APP_CACHE_PREFIX` 作用于 `AppTechCacheService` 的全部键（会话 / 签名 / 设备 / 权限 / 验证码…）。
+  测试 helper（`WalnutApiClient.cleanupWalnutCacheKeys` / `hasWalnutCacheKey` / `cleanupFixedCacheKeys`）
+  都从 `APP_CACHE_PREFIX` 取前缀，不写死 `WALNUT_CACHE_`；
+- 清理一律 `SCAN` + `UNLINK`，**绝不 `FLUSHDB` / `FLUSHALL`**；dev 库（DB 0）只做
+  `DBSIZE` + `*<runId>*` 只读计数，日志打印前后键数，并在开头/结束断言「DB 0 里本 run 键数 = 0」。
+- **独占 index 时**（没有其他活跃 run）：开头清空租到库里的历史残留、结束把 risk / murlock / Bull
+  等非前缀残留也收干净，保证下一轮租到的是空库。**有活跃旧版 run**（升级窗口，没有租约）时：
+  只清不属于任何活跃 run 的 `WALNUT_CACHE_IT_*` 前缀，保留对方的键并告警。
+
+风险缓存（`risk:user:*` / `risk:failed_login:*` 等）不经过缓存前缀；矩阵账号的用户名带 run id 后缀，
+逻辑库租约本身也会把并发 run 分到不同 index。
+
+## 仿生产账号矩阵
+
+夹具在 `apps/server/apps/api/test/api/helpers/account-matrix.ts`：固定 UUID、固定口令、
+真实 OPAQUE 注册链、可重复调用、`afterAll` 可清理。它**不进** globalSetup —— 参考数据由 seed 提供，
+账号由用例显式创建，避免每轮都多一批与用例无关的行。
+
+| key               | 固定 UUID                              | 角色 / 状态                   | 预期                                                                     |
+| ----------------- | -------------------------------------- | ----------------------------- | ------------------------------------------------------------------------ |
+| `root`            | `10000000-0000-4000-8000-000000000001` | seed `root`（COMBINE）        | 全权限短路                                                               |
+| `developer`       | `10000000-0000-4000-8000-000000000002` | seed `developer`              | seed 授予的 app 配置权限                                                 |
+| `delegatedAdmin`  | `10000000-0000-4000-8000-000000000003` | 受限委派管理员                | 有 `system:user:update`，无 `system:role:update`（不能授安全角色）       |
+| `admin`           | `10000000-0000-4000-8000-000000000004` | 普通管理员                    | 用户增删改查 + 角色只读 + setting 读                                     |
+| `visitorOnly`     | `10000000-0000-4000-8000-000000000005` | seed `visitor`（SWITCH）      | 仅 visitor 白名单（`:list` / `:read`）                                   |
+| `visitorBusiness` | `10000000-0000-4000-8000-000000000006` | visitor + 业务角色（COMBINE） | 业务权限按角色合并                                                       |
+| `multiRole`       | `10000000-0000-4000-8000-000000000007` | 两个业务角色（COMBINE）       | `roleNames` 按 `role_id ASC` 稳定排序                                    |
+| `disabled`        | `10000000-0000-4000-8000-000000000008` | `sys_user.status=false`       | 登录被拒（40103 / 40104，取决于拒绝发生在口令还是状态检查）              |
+| `totp`            | `10000000-0000-4000-8000-000000000009` | 已启用 TOTP                   | 登录后受保护端点 40114 / 40115；用 `secret` 现算码可完成 verify          |
+| `webauthn`        | `10000000-0000-4000-8000-000000000010` | 已启用 WebAuthn（注册态）     | 登录后 40114；真实断言验签需浏览器凭证                                   |
+| `locked`          | `10000000-0000-4000-8000-000000000011` | 锁屏密码退避锁定              | `sys_user_lock.lock_pwd_locked_until = now()+1h`；unlock/verify 进入退避 |
+
+口令统一为 `MATRIX_PASSWORD`（`It-Matrix#2026!`）。用户名是 `it-matrix-<key>-<run id>`（run 内唯一、
+跨 run 也可并发）。
+
+### 用法骨架
+
+```ts
+import {
+  cleanupAccountMatrix,
+  loginMatrixAccount,
+  seedAccountMatrix,
+} from '../../api/helpers/account-matrix'
+import { WalnutApiClient } from '../../api/helpers/api-client'
+import { createIntegrationApp } from '../helpers/create-integration-app'
+
+const app = await createIntegrationApp()
+const matrix = await seedAccountMatrix(app)
+
+const api = await WalnutApiClient.create(app)
+await loginMatrixAccount(app, api, matrix.accounts.delegatedAdmin)
+
+// 受保护端点按角色权限断言
+const res = await api.root('GET', api.apiPath('/auth/permissions'))
+
+// afterAll
+await cleanupAccountMatrix(app, matrix, { deviceIds: [api.deviceId] })
+await app.close()
+```
+
+说明：
+
+- `loginMatrixAccount` 默认给非 MFA 账号种设备级 MFA verified 缓存；`totp` / `webauthn` 账号默认不种，
+  留给用例验证 MFA 链路。需要绕过时显式传 `{ seedMfaVerified: true }`；
+- `setMatrixDeviceLocked(app, account, api.deviceId, true)` 可把某账号在某设备上置锁（写
+  `sys_user_device.locked` 并清设备缓存），用于 40118 / 设备守卫用例；
+- `cleanupAccountMatrix` 删账号（CASCADE 身份 / MFA / 锁 / 设备绑定）、矩阵角色 / 菜单，并按
+  **当前 run 前缀**清 Redis；`deviceIds` 里传登录过的设备可顺带清 `sys_device`。
+
+### 造 MFA / OTP / 设备
+
+- **MFA**：优先用矩阵的 `totp` 账号（`matrix.accounts.totp.mfa.secret` 可直接喂给
+  `generate({ strategy: 'totp', secret })`）。需要走真实绑定流程时，参考
+  `apps/server/apps/api/test/api/system/user/user-mfa.api-spec.ts` 的 generate → bind → verify 序列。
+  WebAuthn 的注册 / 验签必须由浏览器完成，测试只做 options 形状与负路径。
+- **OTP**：发码端点在邮件 / 短信通道未启用时会受 functional 开关限制；测试里直接种缓存更稳：
+
+```ts
+const verifyCode = app.get(AppTechCacheVerifyCodeService)
+await verifyCode.setVerifyCodeForVisitorCache(identifier, 654321, 300, 'login')
+```
+
+- **设备**：`WalnutApiClient.create(app)` 已经完成 `POST /system/device/initial` 真实登记，`api.deviceId`
+  就是本轮设备；多次 `create` 会得到多台设备，清理时把 deviceId 一起传给 `cleanupAccountMatrix`。
+
+## 相关文件
+
+- `apps/server/apps/api/test/integration/helpers/global-setup.ts`：run 生命周期 / 孤儿回收 / Redis 清理；
+- `apps/server/apps/api/test/integration/helpers/integration.const.ts`：run id、库名、前缀、Redis 库 index；
+- `apps/server/apps/api/test/integration/helpers/redis-isolation.ts`：逻辑库连接、按前缀 SCAN、dev 只读探针；
+- `apps/server/apps/api/test/integration/helpers/setup-env.ts`：把 run 身份注入 worker 的 `process.env`；
+- `apps/server/apps/api/test/api/helpers/account-matrix.ts`：账号矩阵；
+- `apps/server/apps/api/test/integration/auth/account-matrix.int-spec.ts`：夹具自检。

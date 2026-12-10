@@ -1,0 +1,179 @@
+# 设备与请求安全
+
+> **定位**：一条请求在进入业务 handler 之前要穿过哪些闸，以及设备、风控、CAP、签名、敏感操作各自失败成什么码。
+> **读者**：排查 401/406 系列错误、调整 Guard 顺序、接新端或改请求签名的人。
+> **权威边界**：逐 Guard 的实现细节与已知缺陷以 [安全与 guard 链](../modules/security.md) 为准；本页负责全局顺序图、失败分支与接口清单。
+
+## 1. 职责
+
+请求安全层负责把「不可信的裸请求」变成「可归属到某个设备、某个账号、且本次请求未被篡改」的请求：
+
+| 层               | 解决的问题                             | 主要组件                                                                               |
+| ---------------- | -------------------------------------- | -------------------------------------------------------------------------------------- |
+| 网络/客户端画像  | 这个 IP / UA / 路径是否该被拒？        | IP Guard、Security Guard、黑名单路径中间件                                             |
+| 设备身份         | 请求来自哪台已登记设备？               | Device Guard、`DEVICE_ID` 签名 cookie（非浏览器端 `x-device-id` header）、`sys_device` |
+| 风险与机器人防护 | 这次请求是否可疑、是否需要人机挑战？   | Risk Guard、CAP Guard、cap.js                                                          |
+| 身份与在线性     | AT 是否有效、会话是否还在？            | JWT Guard（见 [Token 与会话](./token-session.md)）                                     |
+| 第二因子         | 账号/设备是否已完成 MFA？              | MFA Guard（见 [MFA](./mfa.md)）                                                        |
+| 请求完整性       | body/path/timestamp/nonce 是否被篡改？ | Sign Guard（HMAC-SHA256）                                                              |
+| 账号-设备锁定    | 这对账号-设备是否被锁定？              | Lock Guard                                                                             |
+| 敏感操作二次验证 | 高风险动作是否已完成二次验证？         | Sensitive Guard（方法级）                                                              |
+
+## 2. 关键表与缓存键
+
+| 类型 | 名称                                                      | 作用                                                                            |
+| ---- | --------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 表   | `sys_device`                                              | 设备行：`device_id`（`d1_` + 32 hex）、设备名、IP/位置历史、`locked` / `banned` |
+| 表   | `sys_user_device`                                         | 账号 × 设备绑定、`trusted`、活动时间                                            |
+| 缓存 | `SYSTEM:DEVICE:<deviceId>`                                | 设备行缓存；miss 时回源 DB，`locked/banned` 以 DB 为真值                        |
+| 缓存 | `SYSTEM:DEVICE:COOKIE_RENEW:<deviceId>`                   | 设备 cookie 滑动续期的时间闸，TTL = 有效期 80%                                  |
+| 缓存 | `SECURITY:RSA:PUB_KEY:<deviceId>`                         | 客户端登记的 RSA 公钥（签名握手第一步）                                         |
+| 缓存 | `SECURITY:SIGN:AES_KEY:<deviceId>`                        | 设备级 AES 会话密钥，TTL = AT 有效期                                            |
+| 缓存 | `SECURITY:SIGN:NONCE:<nonce>`                             | 已消费 nonce，TTL 300 秒；`SET NX EX` 原子写入                                  |
+| 缓存 | `SECURITY:SIGN:TICKET:<deviceId>`                         | `SIGN_TICKET` cookie 的服务端值，首次请求自动签发                               |
+| 缓存 | `SECURITY:CAP_TOKEN:<deviceId>:<sha256(token) 前 16 hex>` | CAP 凭据校验结果，TTL = `min(ttl, 20min)` 秒                                    |
+| 缓存 | `risk:failed_login:<identifier>:<deviceId>`               | 失败登录计数（Hash，15 分钟），达阈值临时封 IP                                  |
+| 缓存 | `risk:ip_blacklist:<normalizedIp>`                        | 临时 IP 黑名单，TTL 1800 秒                                                     |
+| 缓存 | `risk:challenge:<scope>:<值...>:<factor>`                 | 已处理的 critical factor，TTL 24 小时                                           |
+| 缓存 | `sensitive_op:<userId>:<deviceId>:<level>`                | 敏感操作授权键，TTL 15 分钟                                                     |
+
+## 3. 接口清单
+
+| 方法 / 路径                                        | 守卫要点                                         | 说明                                                                                             |
+| -------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| POST `/system/device/initial`                      | Sign/JWT/CAP/Device Free，Risk 仍运行 + Throttle | 服务端签发 `device_id` 与签名 `DEVICE_ID` cookie；幂等键是已有合法 cookie / `x-device-id` header |
+| PATCH `/system/device/:id/{lock,unlock,ban,unban}` | 全链 + `system:device:*`                         | 封禁 = 踢下线：撤该设备上所有用户的 RT；解禁不踢人                                               |
+| POST `/security/sign/initial`                      | Sign/CAP/JWT/Device/Lock/IP Free，Risk 仍运行    | 登记客户端 RSA 公钥；`force` 才覆盖已有缓存                                                      |
+| POST `/security/sign/aes-key`                      | 同上                                             | 生成/复用设备 AES 密钥；响应经客户端公钥加密，并返回 `hkdfInfo`                                  |
+| GET `/security/rsa/public-key`                     | Sign/JWT/CAP Free                                | 返回服务端当前 RSA 公钥（不是登记客户端公钥）                                                    |
+| POST `/security/cap/challenge`                     | CAP/JWT/Device/Lock Free + SignFree + Throttle   | cap.js 挑战；`@FreeResponse`，无统一响应壳                                                       |
+| POST `/security/cap/redeem`                        | 同上                                             | 校验 PoW 解；成功写 `CAPJS_TOKEN` cookie；token 一次性                                           |
+| GET `/security/sensitive/check`                    | 全链（JWT 生效）                                 | 查询某安全等级是否需要二次验证、剩余秒数、可用方式                                               |
+| POST `/security/sensitive/verify`                  | 全链 + `@WalnutTx()`                             | 校验凭据并写 15 分钟授权键；授权是设备级的，客户端重放原请求即可                                 |
+| POST `/app/monitor/user/state`                     | Sign/JWT/CAP/Device Free                         | 匿名心跳可用；只有携带验签通过 AT 时才采信客户端自报 `userId`                                    |
+
+## 4. 流程图：全局 Guard 链
+
+装配顺序以 `apps/server/apps/api/src/app/app.module.ts` 的 `APP_GUARD` 为准；改动顺序前先看 `apps/server/apps/api/test/architecture/guard-order.drift.spec.ts`。
+
+```mermaid
+flowchart TD
+  REQ["HTTP 请求"] --> IP{"IP Guard<br/>永久/临时黑名单？"}
+  IP -->|命中| E40603["40603"]
+  IP -->|通过| SEC{"Security Guard<br/>UA / 恶意路径 / bot / 白名单"}
+  SEC -->|拒绝| E406XX["40601 / 40602 / 40604<br/>40608 / 40609 / 40610"]
+  SEC -->|通过| DEV{"Device Guard<br/>DEVICE_ID cookie 与设备行"}
+  DEV -->|缺失或形态非法| E40605["40605"]
+  DEV -->|banned| E40607["40607"]
+  DEV -->|locked| E40606["40606"]
+  DEV -->|通过| R1["Risk 前：写 request.risk"]
+  R1 --> C1{"CAP 前：需要挑战？"}
+  C1 -->|凭据缺失/损坏/过期| E4011X["40111 / 40116 / 40117"]
+  C1 -->|风控不可用且属凭据面| E40667["40667"]
+  C1 -->|通过或无需| JWT{"JWT Guard<br/>验签 + 查 AUTH:SESSIONS"}
+  JWT -->|无 / 过期 / 会话不存在| E40101["40101"]
+  JWT -->|AT.av 落后当前版本| E40120["40120"]
+  JWT -->|通过| R2["Risk 后：合并 user / userDevice"]
+  R2 --> C2{"CAP 后"}
+  C2 -->|挑战失败| E4011X
+  C2 -->|通过| MFA{"MFA Guard"}
+  MFA -->|mfaSetup = false| E40114["40114"]
+  MFA -->|本设备未证明| E40115["40115"]
+  MFA -->|通过| SIGN{"Sign Guard<br/>未登录单因子 / 已登录双因子"}
+  SIGN -->|签名过期| E40113["40113"]
+  SIGN -->|签名无效或 nonce 重复| E40112["40112"]
+  SIGN -->|通过| LOCK{"Lock Guard"}
+  LOCK -->|账号-设备锁定| E40118["40118"]
+  LOCK -->|通过| MG["方法级 Guard<br/>Permission / Role / Sensitive / Functional / Throttle"]
+  MG -->|权限缓存缺失/无权| E40105["40105"]
+  MG -->|角色不符| E40106["40106"]
+  MG -->|敏感操作未验证| E40119["40119"]
+  MG -->|限流| E42900["42900"]
+  MG -->|通过| H["业务 Handler"]
+```
+
+顺序的硬约束：
+
+- **CAP 依赖 Risk**：CAP 只在 `request.risk` 已写入时工作；把 CAP 提到 Risk 前面等于关掉 CAP。
+- **Sign 依赖 JWT**：已登录请求的双因子密钥需要 `req.user.userId/sid`。
+- **MFA 依赖 JWT**：`mfaSetup/mfaVerified` 来自 AT payload；JWT 之后才有 `req.user`。
+- **Lock 依赖 JWT**：锁定判定按 `userId + deviceId`。
+- **方法级 Guard 晚于全局链**：`@HasPermission` / `@HasRole` / `@RequireSensitive` / functional / throttle 都在 Sign 与 Lock 之后。
+- **Risk 与 CAP 各跑两次**：登录前按设备/IP 判，登录后叠加用户维度；两个实例共享 `request.risk`。
+
+## 5. 关键机制
+
+### 5.1 设备登记与 Device Guard
+
+- `device_id` 由服务端随机签发：`d1_` + 32 位小写 hex；客户端指纹不参与身份派生。
+- 幂等键是**已有的合法 `DEVICE_ID` cookie**：形态合法就复用并整体覆盖，否则新签一个。
+- 设备名由服务端生成且全局唯一，客户端不能传。
+- Device Guard 先校验设备 id 形态（`d1_` + 32 hex），再查 `SYSTEM:DEVICE` 缓存，miss 回源 `sys_device`；`banned` 先于 `locked` 判定。
+- **P1 在途的读取通道**：Device Guard、JWT strategy 与 refresh guard 已按「cookie 优先，非浏览器端回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取；CAP / Sign / MFA / Lock / Permission 等仍直接读 cookie，非浏览器端全链路接入仍是 P1 目标。
+- 校验全通过后按 80% 窗口滑动续期 cookie，因此剩余寿命恒大于 20%。
+
+### 5.2 Risk 与 CAP
+
+- 风险分只用于**推荐是否挑战**，不直接阻塞（40666 当前没有受控抛出路径）；受控异常原样交给全局异常过滤器。
+- 风控不可用时按端点敏感度分级：`/auth/**` 与 `/security/**` 的每个路由都在 `apps/server/libs/guards/src/guards/risk.sensitivity.ts` 显式归类；凭据面 fail-close → 40667，其余 fail-open 并在响应壳 `meta.riskDegraded` 留痕。
+- CAP 只有单实例能力：cap.js token 存在进程内 `.data/tokensList.json`；多副本部署前必须把 token 存储换成 Redis 或共享持久卷。
+- CAP 的三种出口都真实可达：40111（cookie 不是合法 cap.js token）、40116（需交互）、40117（需无感刷新）；`validateToken` 抛设施异常按 40116/40117 处理，不冤枉用户是机器人。
+
+### 5.3 签名
+
+签名原文固定为：
+
+```text
+METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>|nonce=<32hex>|ua=<User-Agent>
+```
+
+| 场景   | 密钥                                                                      | 公式                           |
+| ------ | ------------------------------------------------------------------------- | ------------------------------ |
+| 未登录 | 握手得到的 `aesKey`（base64url 字符串的 UTF-8 字节）                      | `HMAC-SHA256(raw, aesKey)`     |
+| 已登录 | `HKDF-SHA256(ikm=SHA256(sessionKey), salt=aesKey, info=hkdfInfo, len=32)` | `HMAC-SHA256(raw, derivedKey)` |
+
+- 时间窗 5 分钟；nonce 必须 32 位十六进制，`SET NX EX` 写入，重复即 40112。
+- `SIGN_TICKET` 首次请求自动签发，缓存与 cookie 不一致 → 40112；缓存存在但 cookie 缺失 → 接受并重发同值。
+- 设备 AES 密钥缺失/过期 → 40113；其余签名问题 → 40112。
+- 已登录请求的双因子派生失败**不降级单因子**（P0-2），直接 40112。
+
+### 5.4 敏感操作
+
+- 守卫要求已登录；Redis `sensitive_op:<userId>:<deviceId>:<level>` 存在即放行（15 分钟）。
+- 不存在 → 40119，`meta` 里带 `checkVerificationStatus` 的结果，外加 `level` 与 `operationType`——这两个是 `/security/sensitive/verify` 的必填入参，客户端无法从请求自身推导。
+- 验证方式策略在 `apps/server/libs/security/src/sensitive/sensitive.config.ts` 的 `SECURITY_LEVEL_STRATEGIES`；没有一次性 ticket，授权是设备级的，验证通过后重放原请求。
+
+## 6. 失败模式与错误码
+
+| 码                    | 含义                                                       | 归属                           |
+| --------------------- | ---------------------------------------------------------- | ------------------------------ |
+| 40601 / 40602         | OS / 浏览器不支持                                          | Security Guard                 |
+| 40603                 | IP 被拒绝                                                  | IP Guard                       |
+| 40604                 | UA 不支持                                                  | Security Guard                 |
+| 40605                 | 设备不可接受（cookie/header 缺失、形态非法、设备行不存在） | Device Guard                   |
+| 40606 / 40607         | 设备锁定 / 封禁                                            | Device Guard                   |
+| 40608 / 40609 / 40610 | bot / 可疑请求 / 黑名单路径                                | Security Guard / 中间件        |
+| 40666                 | 风险等级过高                                               | 预留；当前 risk.guard 不主动抛 |
+| 40667                 | 风控不可用（敏感端点 fail-close）                          | Risk 降级分级                  |
+| 40111 / 40116 / 40117 | CAP 的三种出口                                             | CAP Guard                      |
+| 40112 / 40113         | 签名无效 / 签名过期                                        | Sign Guard                     |
+| 40118                 | 账号已被锁定                                               | Lock Guard                     |
+| 40119                 | 敏感操作需要二次验证                                       | Sensitive Guard                |
+| 42900                 | 请求过于频繁（HTTP 200 + `body.code`）                     | Throttle                       |
+
+## 7. 测试覆盖
+
+| 层         | 文件                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API        | `apps/server/apps/api/test/api/platform/guard-matrix.api-spec.ts`、`cap-guard.api-spec.ts`、`cap-throttle.api-spec.ts`、`throttle.api-spec.ts`、`api/security/security.api-spec.ts`、`sign-guard.api-spec.ts`、`sensitive-totp.api-spec.ts`、`api/system/device/device-guard.api-spec.ts`、`device.api-spec.ts`                                                            |
+| 集成（PG） | `apps/server/apps/api/test/integration/device/device.purge.cache.int-spec.ts`、`device.purge.pg.int-spec.ts`、`device.user-device.monitor.pg.int-spec.ts`                                                                                                                                                                                                                  |
+| 纯单测     | `apps/server/libs/guards/src/guards/__tests__/ip.guard.spec.ts`、`security.guard.spec.ts`、`device.guard.spec.ts`、`cap.guard.spec.ts`、`risk.guard.spec.ts`、`risk.sensitivity.spec.ts`、`sign.guard.spec.ts`、`lock.guard.spec.ts`、`throttler.guard.spec.ts`、`apps/server/libs/security/src/sensitive/__tests__/sensitive.config.spec.ts`、`sensitive.service.spec.ts` |
+| 架构漂移   | `apps/server/apps/api/test/architecture/guard-order.drift.spec.ts`、`device-id-form.drift.spec.ts`                                                                                                                                                                                                                                                                         |
+
+## 8. 关联 ADR 与计划
+
+- [ADR 0026：请求签名原文跨端统一](../../adr/0026-shared-sign-raw-across-frontend-and-backend.md)。
+- [ADR 0039：多端客户端选型](../../adr/0039-multi-end-client-selection.md) —— 第一方桌面 UA 白名单。
+- [安全与 guard 链](../modules/security.md) —— 逐 Guard 细节、CAP 单实例前提、IP 转发头部署约束。
+- [接口签名安全防护](../../shared/sign.md)、[Cap.js 简易人机验证](../../shared/capjs.md)、[设备追踪](../../shared/device.md)。
+- **待更新（P1 在途）**：`auth_client_policy` 已带 `require_device` / `require_sign` / `require_cap` / `require_mfa` 字段，但这些策略尚未接入全局 Guard；落地后本页 §4 的通用链不变，§5 的机制说明要按 `clientType` 拆分，并补「该端是否要求 Device/Sign/CAP/MFA」的分支。

@@ -196,6 +196,51 @@ Client (admin-web / admin-desktop / miniapp / mobile-app)
 | P1-9  | OPAQUE / OTP 收口       | 明确匿名注册与忘记密码路线；补 OTP 发送前的注册校验；register 端点补 contract 常量；忘记密码走 OTP/邮件重置 + 强制下线                                 | 未登录可注册；忘记口令可自助恢复；旧会话被撤销            |
 | P1-10 | Google FedCM 补全或下线 | 补同邮箱复用 + `user_identity` / `user_oauth` 绑定，移除 `defaultClosed`；若不做则删除端点/配置，避免半成品                                            | 同一 Google 账号重复登录复用同一用户；或功能彻底下线      |
 
+#### 3.2.1 P1 落地进度（2026-12-11 实测）
+
+| ID    | 状态     | 落地要点（以代码为准）                                                                                                                                                                                                                                                                                                                                                                                |
+| ----- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1-1  | 完成     | 迁移 `1793440000000-MultiClientKernel`：`sys_user` / `sys_role` / `sys_menu` 加 `realm`（NOT NULL DEFAULT `admin`，存量行回填）；`uq_role_name` → `uq_sys_role_realm_name (realm, role_name)`。用户角色轴按 `user.realm` 过滤（`populatedRolesList`），权限菜单按 realm 过滤（含 root 全量短路）。登录入口由 `clientType` 推导 realm：admin-web/admin-desktop → admin，miniapp/mobile-app → app。     |
+| P1-2  | 完成     | `clientType` 进登录入参（header `x-client-type` / body.clientType / query，默认 admin-web）、AT claims（`realm`/`ct`）、RT claims、RT 行（`client_type`/`realm`）、Redis 会话记录、登录审计（`sys_log_auth.client_type/realm`）。JWT strategy 比对 AT claims × 会话记录；refresh 链比对请求声明 × RT 行。新增 40121 `AUTH_CLIENT_MISMATCH` / 40122 `AUTH_CLIENT_NOT_ALLOWED`。                        |
+| P1-3  | 完成     | 表 `auth_client_policy`（realm × clientType，含 `allow_concurrent` / `share_token` / `max_sessions` / `on_new_login` / `replace_scope` / `absolute_ttl_seconds` / require_device·sign·cap·mfa）。`AuthClientPolicyService` 读取顺序：进程内缓存（60s）→ DB 行 → 内置默认 + env（`AUTH_CLIENT_MAX_SESSIONS` / `AUTH_CLIENT_ON_NEW_LOGIN` / `AUTH_CLIENT_REPLACE_SCOPE`）；表缺失或查询失败不阻断登录。 |
+| P1-4  | 完成     | RT 通道：cookie `RT_JTI`（Web/桌面壳）→ `x-refresh-token` header → body.refreshToken，三者共用同一套轮换/撤销。非浏览器端登录/刷新响应体额外返回 `refreshToken`（jti）与 `clientType`；deviceId 同样支持 cookie → `x-device-id` header（DeviceGuard / JWT strategy / 设备装饰器同口径）。                                                                                                             |
+| P1-5  | 完成     | `GET /auth/sessions`（按 realm/clientType/deviceId 过滤，`current` 标记本次 AT 会话）、`DELETE /auth/sessions/:sid`（按 uuid/hex 两态归一命中，撤 RT 行 + 删会话键）、`POST /auth/sessions/revoke-all`（`keepCurrent` 保留当前会话）。踢人后旧 AT 下一次请求即 40101。socket 主动断开未接（登记遗留）。                                                                                               |
+| P1-6  | 完成     | RT 行 `absolute_expires_at`：登录按策略/D5 写入（admin 7 天、app 30 天），轮换只续滑动 TTL、不重置绝对上限；到点 → 40123 + 撤销该设备 RT/会话。旧 jti（`revoked` 且 reason=`rotate`）在宽限期（`AUTH_RT_REUSE_GRACE_SECONDS`，默认 10s）外重放 → 撤销该设备全部会话 + `[AuthMetrics] rt_reuse_detected` + 40124；宽限期内仍按并发竞争 40102。                                                         |
+| P1-7  | 部分     | 策略表已落 `require_device` / `require_sign` / `require_cap` / `require_mfa` 四个档位与默认行（admin 端 cap=true，原生端 cap=false、sign 仍为 true）。**全局 guard 链尚未按端读取档位**（Sign/CAP/Device 仍是端点级 Free 开关），登记为后续批次；不得为接原生端新增 `SignFree` 降级。                                                                                                                 |
+| P1-8  | 后端就绪 | OTP 登录接受四端 `clientType`，非浏览器端可拿 body RT + header 刷新/登出（后端最小闭环）；微信一键/手机号、桌面 `admin-desktop` 端侧改造与 app realm 默认角色不在本批（越界 apps/miniapp）。app realm 自助注册当前无默认角色 → 受控 40104，待 P1-8 定义 app 角色轴。                                                                                                                                  |
+| P1-9  | 延后     | OPAQUE 匿名注册/忘记密码、OTP 发送前注册校验、register contract 常量未在本批（P0-7 的验证码安全闭环保持）。                                                                                                                                                                                                                                                                                           |
+| P1-10 | 延后     | Google FedCM 补全/下线未在本批；端点维持 `defaultClosed`。                                                                                                                                                                                                                                                                                                                                            |
+
+**开关默认值（观察模式）**：`AUTH_REALM_ENFORCE=false`、`AUTH_CLIENT_ENFORCE=false` —— realm /
+clientType 不一致只记 warn（`[AuthRealmObserve]` / `[AuthClientObserve]`），不拦截；强制模式
+已有单测覆盖（40121）。端点白名单（如 OPAQUE 口令登录只允许 admin-web/admin-desktop）不受
+观察开关影响，声明外一律 40122。
+
+**与计划的偏差（已核实）**：
+
+1. RT reuse detection 使用**宽限期**区分并发竞争与真实重放：宽限期内（默认 10s）保持 40102，
+   避免多标签页/并发刷新把用户自己踢下线；宽限外才 40124 + 撤销该设备会话。计划原文未规定
+   宽限，这里取可用性与安全的折中，env 可调。
+2. `on_new_login=allow` 的语义是「跨设备并存」：同设备仍只有一条现役 RT 行（DB 部分唯一索引
+   `uq_rt_active_device_user`），新登录会替换本设备旧会话。`replace` 的 `same_client` /
+   `all_clients` 范围按 RT 行 `client_type` 判定。
+3. 绝对过期与 reuse 的撤销原因复用既有 `versionUpgrade` / `userKickOther`（RT 行
+   `revoke_reason` 的 CHECK 是 InitSchema 静态值集，新增枚举值会撞
+   `dto-entity.drift.spec` 的三方守卫）；语义由 `[AuthMetrics]` 日志与错误码区分。
+4. 会话管理的「主动 socket 断开」未接：目前只做 RT 撤销 + 会话键删除，已建立的长连接不会
+   被服务端主动关闭（与 P0 已知限制 9 同源）。
+5. app realm 的默认角色/权限码载体未定义：`createForAuthUser` 只给 admin realm 挂 visitor
+   兜底角色，app realm 新用户无角色 → 登录在 `checkUserAndRoleStatus` 受控拒绝（不是半成品
+   放行）。P1-8 定义 app 角色轴时一并补。
+6. `sys_log_auth` 的 `client_type` / `realm` 为迁移新增列；`recordAuth` 旁路写对非法
+   clientType 归一为 admin-web（审计不反向影响登录语义）。
+
+**迁移与验证**：本地 PG 上独立库验证 `up → 重复 up（幂等）→ down → up` 全部通过；
+`pnpm -C apps/server test` 161 files / 1261 tests 全绿；`pnpm test:integration`
+79 files / 770 passed / 1 skipped 全绿（含新增 `auth-p1.api-spec` 的会话列表 / 全端登出
+HTTP 闭环）；`contract:i18n` / `contract:routes` / `contract:coverage` /
+`contract:permissions` / `contract:lint` 全绿。
+
 ### 3.3 P2 · 授权抽象（2-3 周，依赖 D4）
 
 | ID   | 工作项                | 做法                                                                                                                           | 验收                                                               |

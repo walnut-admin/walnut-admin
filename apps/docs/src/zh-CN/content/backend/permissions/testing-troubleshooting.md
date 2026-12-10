@@ -1,0 +1,123 @@
+# 测试与故障排查
+
+> **定位**：把权限与安全相关的测试分层、跑法和常见错误码的排查路径集中到一页，作为本章的排障入口。
+> **读者**：本地/CI 跑测试、排查 401/403/406、或要给某个安全行为补测试的人。
+> **权威边界**：测试目录约定、集成库单实例约束与 e2e 编排以 [apps/server/AGENTS.md](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/AGENTS.md) 与 [apps/e2e/AGENTS.md](https://github.com/walnut-admin/walnut-admin/blob/main/apps/e2e/AGENTS.md) 为准；接口级清单以 [ENDPOINTS.md](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/apps/api/test/api/ENDPOINTS.md) 为准。本页不重复测试计划正文。
+
+## 1. 职责
+
+本页只做三件事：
+
+1. 说明权限/安全相关测试放在哪一层、怎么跑。
+2. 给一张「看到错误码先查哪层」的决策树。
+3. 指向已有的测试真源，避免在文档里维护第二份用例清单。
+
+## 2. 测试分层与命令
+
+| 层               | 目录                                            | 跑法                                                                                               | 适合验证                                     |
+| ---------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 纯单测           | 各 lib 的同目录 `__tests__/`                    | `cd apps/server && pnpm test`                                                                      | 解析器、Guard 分支、缓存键、策略纯函数       |
+| API 回归         | `apps/server/apps/api/test/api/<模块>/`         | `cd apps/server && pnpm test`                                                                      | 端点守卫、错误码、响应壳、权限链路           |
+| 集成（PG/Redis） | `apps/server/apps/api/test/integration/<领域>/` | `cd apps/server && pnpm test:integration`                                                          | RT 轮换、RLS、MFA、跨表事务                  |
+| 架构漂移         | `apps/server/apps/api/test/architecture/`       | 随 `pnpm test`                                                                                     | Guard 顺序、权限覆盖、设备 ID 形态、模块边界 |
+| 全链路 E2E       | `apps/e2e/`                                     | 见 [apps/e2e/AGENTS.md](https://github.com/walnut-admin/walnut-admin/blob/main/apps/e2e/AGENTS.md) | 登录→刷新→权限→踢人闭环                      |
+
+仓库根也可以用 `pnpm test` 走 Turbo；后端裸命令必须在 `apps/server/` 下跑（ConfigModule 用 `process.cwd()` 定位 env）。
+
+> **每轮隔离（2026-12 起）**：集成 / e2e 的 globalSetup 会生成本轮 run id，建独立的 `walnut_admin_it_<runId>` PG 库，并给 Redis 用逻辑库 + `WALNUT_CACHE_IT_<runId>` 键前缀；teardown 只清理本轮库/前缀，**禁止 `FLUSHDB`/`FLUSHALL`**。因此不同 run 可以并发，但同一 run 内仍应串行；完整夹具说明见 [后端测试与夹具](../testing.md) 与 [apps/server/AGENTS.md](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/AGENTS.md)。
+
+## 3. 覆盖矩阵
+
+| 安全域        | 主要 spec                                                                                                                                                                                                                                                               |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 登录/账号     | `test/api/auth/auth-session.api-spec.ts`、`authz-p0.api-spec.ts`、`test/api/auth/opaque/opaque-admin.api-spec.ts`、`test/api/auth/otp/otp.api-spec.ts`、`test/api/auth/oauth/external-oauth.api-spec.ts`、`test/integration/auth/auth.login-chain.pg.int-spec.ts`       |
+| Token/刷新    | `test/api/auth/jwt-guard.api-spec.ts`、`test/integration/auth/auth.refresh-token.pg.int-spec.ts`、`libs/auth/src/modules/refresh/shared/__tests__/refresh.shared.service.spec.ts`                                                                                       |
+| MFA           | `test/api/system/user/user-mfa.api-spec.ts`、`user-mfa-guard.api-spec.ts`、`test/integration/auth/user.mfa.pg.int-spec.ts`、`libs/identity/src/user_mfa/totp/__tests__/totp.service.spec.ts`                                                                            |
+| 设备/请求安全 | `test/api/platform/guard-matrix.api-spec.ts`、`cap-guard.api-spec.ts`、`cap-throttle.api-spec.ts`、`test/api/security/sign-guard.api-spec.ts`、`sensitive-totp.api-spec.ts`、`test/api/system/device/device-guard.api-spec.ts`、`test/integration/device/*.int-spec.ts` |
+| 授权          | `test/api/platform/permission-chain.api-spec.ts`、`test/api/system/role/role.api-spec.ts`、`test/api/system/menu/menu.api-spec.ts`、`libs/guards/src/guards/__tests__/permission.guard.spec.ts`、`roles.guard.spec.ts`                                                  |
+| 数据权限      | `test/api/system/data-scope/data-scope-matrix.api-spec.ts`、`data-scope.api-spec.ts`、`data-scope.dept.api-spec.ts`、`test/integration/data/data-scope.rls.int-spec.ts`、`libs/system/src/data-scope/__tests__/data-scope.resolver.spec.ts`                             |
+| 审计          | `test/api/system/logs/log-auth.api-spec.ts`、`log-operate.api-spec.ts`、`test/api/app/monitor/monitor-user.api-spec.ts`、`libs/cache/src/service/__tests__/authz.cache.spec.ts`                                                                                         |
+| 结构漂移      | `test/architecture/guard-order.drift.spec.ts`、`permission-coverage.drift.spec.ts`、`device-id-form.drift.spec.ts`、`repo-global.drift.spec.ts`                                                                                                                         |
+
+## 4. 流程图：错误码排查决策树
+
+```mermaid
+flowchart TD
+  E["收到 401/403/406/429"] --> C{"body.code"}
+  C -->|40101| A1["AT 过期或 AUTH:SESSIONS 查无"]
+  A1 --> A2["先 POST /auth/refresh"]
+  A2 -->|刷新成功| A3["重放原请求"]
+  A2 -->|40102| A4["RT 失效：重新登录"]
+
+  C -->|40102| B1["RT 行撤销/过期/设备不匹配"]
+  B1 --> B2["检查 RT_JTI cookie 是否被旧 jti 覆盖<br/>必要时重新登录"]
+
+  C -->|40105| D1["权限缓存缺失或权限串不匹配"]
+  D1 --> D2["重拉 GET /auth/permissions"]
+  D2 -->|仍 40105| D3["核对菜单 meta.permission 与装饰器全串<br/>注意无通配语义"]
+
+  C -->|40106| F1["角色不满足 / SWITCH 数组+and / 非 root-developer"]
+  F1 --> F2["核对 AT 的 currentRoleName 与 @HasRole 参数"]
+
+  C -->|40115| G1["第二因子未证明"]
+  G1 --> G2{"账号已配置 MFA？"}
+  G2 -->|否| G3["走首次绑定：generate/bind 或 webauthn register<br/>成功后 POST /auth/mfa/verify"]
+  G2 -->|是| G4["输入 TOTP/WebAuthn 码<br/>调 system 的 verify 端点"]
+  G4 -->|换绑被拒| G5["先在本设备完成一次真实因子验证"]
+
+  C -->|40120| H1["授权版本落后"]
+  H1 --> H2["强制 POST /auth/refresh"]
+  H2 --> H3["重拉 GET /auth/permissions"]
+  H3 -->|反复 40120| H4["查角色/状态是否被高频 bump<br/>看 [AuthzMetrics] staleRate"]
+
+  C -->|40121| H5["端不匹配（P1 在途）"]
+  H5 --> H6["核对请求 clientType / AT.ct / 会话记录<br/>强制开关开启后需换正确的端重新登录"]
+
+  C -->|40123| H7["会话绝对过期（P1 在途）"]
+  H7 --> H8["滑动 TTL 不能再续，重新登录"]
+
+  C -->|40124| H9["RT 重用（P1 在途）"]
+  H9 --> H10["该设备全部会话已被撤销<br/>查 [AuthMetrics] rt_reuse_detected，重新登录"]
+
+  C -->|40605| I1["DEVICE_ID cookie / x-device-id 缺失或形态非法"]
+  I1 --> I2["前端 40605 自愈：POST /system/device/initial"]
+
+  C -->|40606 / 40607| J1["设备锁定 / 封禁"]
+  J1 --> J2["管理端 PATCH /system/device/:id/unlock|unban"]
+
+  C -->|40667| K1["风控不可用且命中凭据面 fail-close"]
+  K1 --> K2["查 Risk 服务、deviceId、risk.sensitivity 清单"]
+
+  C -->|40112 / 40113| L1["签名无效 / 签名过期"]
+  L1 --> L2["重新握手 /security/sign/initial + aes-key<br/>检查 nonce、timestamp、UA"]
+
+  C -->|42900| M1["限流"]
+  M1 --> M2["看 Retry-After；OTP 的 tracker 是 identifier:ip"]
+```
+
+## 5. 常见排查点
+
+| 现象                                 | 先看哪里                                                                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 登录返回 40103，但用户名密码确认正确 | OPAQUE 是否已有 `user_identity(type=password, purpose=login)`；`AUTH:OPAQUE_STATE` 是否 30 秒过期；OTP 是否走了 `newUserSignup` |
+| 刷新一直 40102                       | `auth_refresh_token` 是否有未撤销现役行；`session_id` 与 RT JWT 的 `sid` 是否一致；是否漏回种新 `RT_JTI`                        |
+| 权限刚改完仍能访问                   | 旧 AT 是否还没刷新（40120 通道）；`AUTH:PERMISSIONS` 是否被删（40105 通道）；两者不是同一层                                     |
+| 角色已移除但 `@HasRole` 仍通过       | 确认是 COMBINE 还是 SWITCH；SWITCH 只看 currentRole；JWT 是否用 live 快照覆盖                                                   |
+| 数据权限看不到本部门数据             | `sys_user.dept_id` 是否为空；角色档位是 DEPT 还是 DEPT_AND_CHILD；部门子树 CTE 是否包含自身                                     |
+| 接口 200 但列表为空                  | 是否 RLS `anonymous`（事务没写设置）；是否应用层谓词空集；查 `sys_log_operate` 的请求                                           |
+| MFA 换绑 40115                       | 本设备是否有 `AUTH:MFA:VERIFIED` 或 trusted；首次开启是否已产生 ticket                                                          |
+| 风控偶发 40667                       | 是否在 `risk.sensitivity.ts` 的 fail-close 清单；deviceId / Risk 评估是否异常                                                   |
+
+## 6. 测试覆盖入口
+
+- 接口矩阵与每段测试策略：[`ENDPOINTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/apps/api/test/api/ENDPOINTS.md)。
+- 已知缺陷与裁决：[`DESIGN-ISSUES.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/apps/api/test/api/DESIGN-ISSUES.md)。
+- 后端测试目录约定：[apps/server/AGENTS.md](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/AGENTS.md) 的「测试」节。
+- E2E 编排、端口与安全闸：[apps/e2e/AGENTS.md](https://github.com/walnut-admin/walnut-admin/blob/main/apps/e2e/AGENTS.md)。
+- 测试体系决策：[ADR 0015](../../adr/0015-testing-strategy.md)、[ADR 0016](../../adr/0016-validation-strategy.md)。
+
+## 7. 关联 ADR 与计划
+
+- [ADR 0015：测试策略](../../adr/0015-testing-strategy.md)、[ADR 0016：验证策略](../../adr/0016-validation-strategy.md)。
+- [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) §3.5 验收与 §4 表变更 —— 新增断言时以计划里的判据为准。
+- **待更新（P1 在途）**：`realm` / `clientType` / 绝对上限 / RT 重用检测的错误码（40121 / 40122 / 40123 / 40124）已进入代码与决策树，但对应 spec 仍可能滞后；会话管理 API（`GET /auth/sessions` 等）落地后，覆盖矩阵与决策树还要补「按会话踢人」路径。
