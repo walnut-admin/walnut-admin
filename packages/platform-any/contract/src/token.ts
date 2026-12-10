@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from './client'
 import type { RoleType } from './role'
 
 /**
@@ -12,6 +13,17 @@ export interface IWalnutAdminAccessTokenPayload {
   currentRole: string
   roleMode: string
   currentRoleName: RoleType
+  /**
+   * 账号域（P1-1）：admin / app。可选是为了滚动发布窗口里的旧 AT（按 admin 处理）。
+   * JWT strategy 会与服务端会话记录（登录时写入）比对，`AUTH_CLIENT_ENFORCE` 开启后
+   * 不一致直接 40121。
+   */
+  realm?: IWalnutAdminRealm
+  /**
+   * 客户端形态（P1-2）：admin-web / admin-desktop / miniapp / mobile-app。
+   * 与会话记录 / RT 行 / 客户端声明三方一致；跨端混用拒绝。
+   */
+  ct?: IWalnutAdminClientType
   /**
    * 授权版本号（P0-2）：角色变更 / 用户禁用或软删 / 改密 / 全端登出时服务端 INCR。
    * JWT strategy 每次都拿它与 `AUTH:USER:VERSION:<userId>` 比对，落后即 40101。
@@ -32,4 +44,7 @@ export type IWalnutAdminTokenUser = Omit<IWalnutAdminAccessTokenPayload, 'key' |
 export interface IWalnutAdminRefreshTokenPayload {
   sid: string
   jti: string
+  /** 账号域 / 客户端形态（P1-2，签发时写入；旧 RT 缺省按 admin / admin-web） */
+  realm?: IWalnutAdminRealm
+  ct?: IWalnutAdminClientType
 }

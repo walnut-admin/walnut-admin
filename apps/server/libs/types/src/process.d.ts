@@ -18,6 +18,8 @@ declare global {
 
       APP_CACHE_TTL: string
       APP_CACHE_MAX: string
+      /** 可选：Redis 键前缀（默认 WALNUT_CACHE；集成测试用 run 前缀） */
+      APP_CACHE_PREFIX: string
 
       APP_I18N_FALLBACK: string
 
@@ -25,6 +27,8 @@ declare global {
       APP_REDIS_HOST: string
       APP_REDIS_PORT: string
       APP_REDIS_PASS: string
+      /** 可选：Redis 逻辑库 index（默认 0；集成测试租 1~15） */
+      APP_REDIS_DB: string
 
       APP_COOKIE_SECRET: string
       APP_SESSION_SECRET: string

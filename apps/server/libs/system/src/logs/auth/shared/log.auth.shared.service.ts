@@ -1,4 +1,5 @@
 import type { IOtpType } from '@walnut-server/identity'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { IWalnutAdminSystemFailedLoginRiskCollector } from '../../../system.ports'
 import { ExecutionContext, Inject, Injectable } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
@@ -8,6 +9,13 @@ import {
   WalnutAdminConstDecoratorLogAuthType,
 } from '@walnut-server/const/decorator/logAuth'
 import { SharedIpService } from '@walnut-server/ip'
+import {
+  ClientTypeBodyField,
+  ClientTypeHeader,
+  DefaultClientType,
+  getRealmByClientType,
+  isWalnutAdminClientType,
+} from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 import { I18nContext } from 'nestjs-i18n'
 import { WALNUT_ADMIN_SYSTEM_FAILED_LOGIN_RISK_COLLECTOR } from '../../../system.ports'
@@ -31,6 +39,31 @@ interface IAuthLogOpaqueErrorPayload {
 const OtpAuthLogTypeMap: Record<IOtpType, IWalnutAdminConstDecoratorLogAuthType> = {
   email: WalnutAdminConstDecoratorLogAuthType.OTP_EMAIL,
   sms: WalnutAdminConstDecoratorLogAuthType.OTP_PHONE,
+}
+
+function readString(value: unknown): string | undefined {
+  if (typeof value === 'string' && value.length > 0) {
+    return value
+  }
+  if (Array.isArray(value) && typeof value[0] === 'string' && value[0].length > 0) {
+    return value[0]
+  }
+  return undefined
+}
+
+/**
+ * 审计用的 clientType（P1-2）：header → body → 默认 admin-web。
+ *
+ * 非法值不在这里抛错（审计是旁路写，不能影响登录响应语义）：归一为默认端。
+ * 登录链自身由 `resolveClientContext` 做 40099 校验。
+ */
+function resolveAuditClientType(request: IWalnutAdminExpressRequest): IWalnutAdminClientType {
+  const headerValue = readString(request.headers?.[ClientTypeHeader])
+  const body = request.body as Record<string, unknown> | undefined
+  const bodyValue = readString(body?.[ClientTypeBodyField])
+  const raw = headerValue ?? bodyValue
+
+  return isWalnutAdminClientType(raw) ? raw : DefaultClientType
 }
 
 /**
@@ -115,6 +148,7 @@ export class SysLogAuthSharedService {
     )
 
     const location = await this.sharedIpService.getLocationFromBaidu(request.realIp)
+    const clientType = resolveAuditClientType(request)
 
     await this.logAuthRepoService.create({
       ip: request.realIp,
@@ -131,6 +165,10 @@ export class SysLogAuthSharedService {
       identifier,
 
       deviceId,
+
+      // P1-2：端维度进审计（调用方未声明时按 admin-web / admin，零回归）
+      clientType,
+      realm: getRealmByClientType(clientType),
 
       success,
       msg,

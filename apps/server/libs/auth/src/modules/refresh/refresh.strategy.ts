@@ -24,9 +24,12 @@ export class JwtRefreshTokenStrategy extends PassportStrategy(
   async validate(
     payload: IWalnutAdminRefreshTokenPayload,
   ): Promise<IWalnutAdminRefreshTokenPayload> {
+    // P1-2：RT claims 带上 realm/ct（旧 RT 没有这两个字段，按 undefined 透传）
     return {
       sid: payload.sid,
       jti: payload.jti,
+      ...(payload.realm !== undefined ? { realm: payload.realm } : {}),
+      ...(payload.ct !== undefined ? { ct: payload.ct } : {}),
     }
   }
 }

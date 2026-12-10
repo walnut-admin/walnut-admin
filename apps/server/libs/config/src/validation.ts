@@ -102,6 +102,15 @@ export class EnvironmentVariables {
   @IsNumber()
   APP_CACHE_MAX: number
 
+  /**
+   * 可选：Redis 键前缀（默认 `WALNUT_CACHE`）。**生产不要改** —— 监控页/清理逻辑与
+   * 既有部署的键空间都按这个前缀识别。集成测试设为 `WALNUT_CACHE_IT_<runId>`，
+   * 让每轮键可辨认、可按前缀清理（APP_REDIS_DB 提供逻辑库隔离，这一层提供同库内隔离）。
+   */
+  @IsOptional()
+  @IsString()
+  APP_CACHE_PREFIX: string
+
   @IsString()
   APP_I18N_FALLBACK: string
 
@@ -123,6 +132,23 @@ export class EnvironmentVariables {
 
   @IsString()
   APP_REDIS_PASS: string
+
+  /**
+   * 可选：Redis 逻辑库 index（默认 0，生产行为不变）。
+   *
+   * 集成测试设为 15，把测试键与 dev 缓存（DB 0）分开 —— 配合 `APP_CACHE_PREFIX`
+   * 的 run 前缀，清理只按前缀 SCAN，绝不 FLUSHDB。取值为 0~15（Redis 默认 databases 数）；
+   * 只有测试会显式设置，部署环境不需要它。
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === undefined || value === null || value === '') return undefined
+
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : value
+  })
+  @IsInt()
+  APP_REDIS_DB: number
 
   /* postgres database relatives */
   @IsString()

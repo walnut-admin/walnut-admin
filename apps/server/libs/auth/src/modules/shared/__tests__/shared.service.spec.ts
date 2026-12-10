@@ -1,6 +1,9 @@
 import type { EntityManager } from 'typeorm'
 import { Buffer } from 'node:buffer'
-import { WalnutAdminExceptionDuplicateSignIn } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionDuplicateSignIn,
+} from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthSharedService } from '../shared.service'
 
@@ -31,8 +34,14 @@ const PAYLOAD = {
   mfaVerified: false,
 }
 
-function makeService(options: { duplicateSignIn?: boolean } = {}) {
-  const createAuthSession = vi.fn(async () => ({
+function makeService(
+  options: {
+    duplicateSignIn?: boolean
+    realmEnforced?: boolean
+    absoluteTtlSeconds?: number
+  } = {},
+) {
+  const createAuthSession = vi.fn(async (..._args: unknown[]) => ({
     sessionId: SESSION_ID,
     authSessionKey: Buffer.from('session-key'),
   }))
@@ -48,14 +57,35 @@ function makeService(options: { duplicateSignIn?: boolean } = {}) {
   const unlockOnLoginSuccess = vi.fn(async () => undefined)
   const getVersion = vi.fn(async () => 7)
   const setLiveSnapshot = vi.fn(async () => undefined)
+  const applyNewLoginPolicy = vi.fn(async () => undefined)
+  const clientPolicyService = {
+    resolve: vi.fn(async () => ({
+      realm: 'admin',
+      clientType: options.absoluteTtlSeconds === undefined ? 'admin-web' : 'miniapp',
+      allowConcurrent: true,
+      shareToken: false,
+      maxSessions: 5,
+      onNewLogin: 'reject',
+      replaceScope: 'same_client',
+      absoluteTtlSeconds: options.absoluteTtlSeconds ?? null,
+      requireDevice: true,
+      requireSign: true,
+      requireCap: true,
+      requireMfa: false,
+      status: true,
+    })),
+    resolveAbsoluteTtlSeconds: vi.fn(async () => options.absoluteTtlSeconds ?? 7 * 24 * 60 * 60),
+    isRealmEnforced: vi.fn(() => options.realmEnforced === true),
+  }
 
   const service = new AuthSharedService(
     { generateJwtAccessToken } as never,
-    { generateRefreshToken } as never,
+    { generateRefreshToken, applyNewLoginPolicy } as never,
     { bindDeviceForUser } as never,
     { createAuthSession, revokeSession } as never,
     { unlockOnLoginSuccess } as never,
     { getVersion, setLiveSnapshot } as never,
+    clientPolicyService as never,
   )
 
   return {
@@ -64,6 +94,8 @@ function makeService(options: { duplicateSignIn?: boolean } = {}) {
     revokeSession,
     generateJwtAccessToken,
     generateRefreshToken,
+    applyNewLoginPolicy,
+    clientPolicyService,
     setLiveSnapshot,
   }
 }
@@ -90,6 +122,8 @@ describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
     expect(result.refreshTokenJti).toBe('jti-1')
     expect(mocks.generateJwtAccessToken).toHaveBeenCalledWith({
       ...PAYLOAD,
+      realm: 'admin',
+      ct: 'admin-web',
       sid: SESSION_ID,
       av: 7,
     })
@@ -97,5 +131,101 @@ describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
       USER_ID,
       expect.objectContaining({ av: 7, roleIds: ['role-a'], roleMode: 'combinable' }),
     )
+  })
+})
+
+/**
+ * P1-1 / P1-2 / P1-3（2026-12-11）：登录入口的 realm 绑定与端级策略。
+ *
+ * - `AUTH_REALM_ENFORCE` 开启：入口 realm 与用户实体 realm 不一致 → 40121，
+ *   且不得创建会话（不能留半条链）；
+ * - 关闭（观察模式）：只告警并继续，AT 的 realm 仍取用户实体（权威值）；
+ * - 策略读取与绝对上限进入会话记录 / RT 行。
+ */
+describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
+  const nativeContext = {
+    clientType: 'miniapp',
+    realm: 'app',
+    isBrowser: false,
+    declared: true,
+  } as const
+
+  it('aUTH_REALM_ENFORCE 开启：入口 realm 与用户 realm 不一致 → 40121 且不建会话', async () => {
+    const mocks = makeService({ realmEnforced: true })
+
+    await expect(
+      mocks.service.generateAuthTokens(
+        { ...PAYLOAD, realm: 'admin' } as never,
+        DEVICE_ID,
+        EM,
+        undefined,
+        nativeContext as never,
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientMismatch)
+
+    expect(mocks.createAuthSession).not.toHaveBeenCalled()
+    expect(mocks.applyNewLoginPolicy).not.toHaveBeenCalled()
+  })
+
+  it('观察模式（默认）：跨 realm 登录放行，AT/RT/会话仍按用户实体 realm 与入口 clientType 落库', async () => {
+    const mocks = makeService()
+
+    const result = await mocks.service.generateAuthTokens(
+      { ...PAYLOAD, realm: 'admin' } as never,
+      DEVICE_ID,
+      EM,
+      undefined,
+      nativeContext,
+    )
+
+    expect(result.refreshTokenJti).toBe('jti-1')
+
+    // 会话记录带 realm/clientType/绝对上限
+    expect(mocks.createAuthSession).toHaveBeenCalledWith(
+      USER_ID,
+      DEVICE_ID,
+      undefined,
+      expect.objectContaining({
+        realm: 'admin',
+        clientType: 'miniapp',
+        absoluteExpiresAt: expect.any(Number),
+      }),
+    )
+
+    // AT claims：realm 取用户实体，ct 取入口
+    expect(mocks.generateJwtAccessToken).toHaveBeenCalledWith(
+      expect.objectContaining({ realm: 'admin', ct: 'miniapp' }),
+    )
+
+    // RT 行：clientType + realm（绝对上限由策略解析，秒级）
+    expect(mocks.generateRefreshToken).toHaveBeenCalledWith(
+      USER_ID,
+      DEVICE_ID,
+      SESSION_ID,
+      EM,
+      expect.objectContaining({
+        clientType: 'miniapp',
+        realm: 'admin',
+        absoluteExpiresAt: expect.any(Date),
+      }),
+    )
+  })
+
+  it('策略行指定的 absoluteTtlSeconds 生效（替换默认 D5）', async () => {
+    const mocks = makeService({ absoluteTtlSeconds: 120 })
+
+    await mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM)
+
+    expect(mocks.clientPolicyService.resolveAbsoluteTtlSeconds).toHaveBeenCalledWith(
+      expect.objectContaining({ absoluteTtlSeconds: 120 }),
+    )
+
+    const sessionMeta = mocks.createAuthSession.mock.calls[0]?.[3] as
+      | { absoluteExpiresAt?: number }
+      | undefined
+    const ttlMs = (sessionMeta?.absoluteExpiresAt ?? 0) - Date.now()
+    // 120s 允许 ±5s 时钟抖动
+    expect(ttlMs).toBeGreaterThan(115_000)
+    expect(ttlMs).toBeLessThanOrEqual(120_000)
   })
 })

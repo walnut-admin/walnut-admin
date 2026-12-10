@@ -26,7 +26,12 @@ export class AuthOpaqueUserService {
    * Validate OPAQUE user credentials (Step 2 of 2)
    * Completes the OPAQUE login flow by verifying client's finish request
    */
-  async validateOpaqueUser(userName: string, finishLoginRequest: string, deviceId: string) {
+  async validateOpaqueUser(
+    userName: string,
+    finishLoginRequest: string,
+    deviceId: string,
+    clientType?: string,
+  ) {
     // Retrieve cached server login state from step 1
     const serverLoginState = await this.opaqueCacheService.getOpaqueServerStateCache(
       userName,
@@ -57,7 +62,12 @@ export class AuthOpaqueUserService {
       await this.opaqueCacheService.setOpaqueSessionKeyCache(userName, deviceId, sessionKey)
 
       // Return user's access token payload
-      return await this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(user, deviceId)
+      return await this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(
+        user,
+        deviceId,
+        undefined,
+        clientType,
+      )
     } catch (error: any) {
       this.logger.error(`OPAQUE login finish failed, userName: ${userName}, error: ${error}`)
       throw new WalnutAdminExceptionInvalidCredential()

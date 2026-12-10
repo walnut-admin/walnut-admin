@@ -7,6 +7,8 @@ import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strate
 import {
   WalnutAdminExceptionAccessTokenExpired,
   WalnutAdminExceptionAuthzVersionStale,
+  WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionSessionAbsoluteExpired,
 } from '@walnut-server/exceptions/business/auth'
 import isNil from 'lodash/isNil.js'
 
@@ -77,9 +79,15 @@ export class JwtAccessGuard extends AuthGuard(WalnutAdminConstAppAuthStrategy.JW
     // Default 模式：无用户或出错时抛异常
     //
     // P0-2：passport 会把 validate 里抛出的错误经 err 传到这里 —— 旧实现无条件改写成
-    // 40101，把「授权版本落后」的独立语义吞掉。这里只放行**已知的** 40120，其余仍
-    // 统一收敛为 40101（不泄漏内部错误形态）。
-    if (!isNil(err) && err instanceof WalnutAdminExceptionAuthzVersionStale) {
+    // 40101，把「授权版本落后」的独立语义吞掉。这里只放行**已知的** 40120，
+    // 以及 P1 的 40121（端不匹配）/ 40123（绝对过期）；其余仍统一收敛为 40101
+    // （不泄漏内部错误形态）。
+    if (
+      !isNil(err) &&
+      (err instanceof WalnutAdminExceptionAuthzVersionStale ||
+        err instanceof WalnutAdminExceptionClientMismatch ||
+        err instanceof WalnutAdminExceptionSessionAbsoluteExpired)
+    ) {
       throw err
     }
 

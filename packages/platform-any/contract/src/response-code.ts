@@ -76,6 +76,17 @@ export const WalnutAdminConstAppResponseCode = {
    * 与 Redis 当前版本不一致。与 40101「AT 过期」区分：客户端应强制刷新令牌。
    */
   UNAUTHORIZED_AUTHZ_VERSION_STALE: 40120,
+  /**
+   * token 的 realm/clientType 与会话记录 / RT 行 / 端点声明不一致（P1-2）。
+   * 与 40101/40120 区分：客户端语义是「换正确的端重新登录」，不是刷新。
+   */
+  UNAUTHORIZED_CLIENT_MISMATCH: 40121,
+  /** 当前登录入口 / 端点不允许该 clientType（P1-2） */
+  UNAUTHORIZED_CLIENT_NOT_ALLOWED: 40122,
+  /** 会话超过绝对期限（P1-6）：即使 RT 的滑动 TTL 仍有效也不能再续 */
+  UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED: 40123,
+  /** 旧 RT jti 在轮换后被重放（P1-6）：撤销该设备全部会话并告警 */
+  UNAUTHORIZED_RT_REUSE_DETECTED: 40124,
   /** 自定义错误码预留：40191-40199 */
 
   // ----- 403 Forbidden -----

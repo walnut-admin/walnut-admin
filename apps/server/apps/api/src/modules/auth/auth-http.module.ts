@@ -29,6 +29,7 @@ import { OtpController } from './modules/otp/otp.controller'
 import { OtpGuard } from './modules/otp/otp.guard'
 import { AuthRefreshController } from './modules/refresh/refresh.controller'
 import { JwtRefreshGuard } from './modules/refresh/refresh.guard'
+import { AuthSessionController } from './modules/session/session.controller'
 
 /**
  * auth 域的 HTTP 组合根（libs 解耦批 8）。
@@ -69,6 +70,7 @@ import { JwtRefreshGuard } from './modules/refresh/refresh.guard'
   controllers: [
     AuthController,
     AuthRefreshController,
+    AuthSessionController,
     OtpController,
     AuthGoogleController,
     AuthOpaqueUserController,

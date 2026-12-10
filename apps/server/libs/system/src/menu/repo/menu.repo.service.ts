@@ -32,6 +32,13 @@ export class SysMenuRepositoryService {
   }
 
   /**
+   * @description 按 realm 取全量菜单（P1-1：root 的全量短路不能跨账号域）
+   */
+  async findAllMenusByRealm(realm: string, em?: EntityManager) {
+    return this.getRepository(em).find({ where: { realm } })
+  }
+
+  /**
    * @description find menu by id
    */
   async findMenuById(id: string, em?: EntityManager) {
@@ -48,6 +55,16 @@ export class SysMenuRepositoryService {
   async findAllRootMenus(em?: EntityManager) {
     return this.getRepository(em).find({
       where: { pid: IsNull() },
+      order: { order: 'ASC', createdAt: 'ASC' },
+    })
+  }
+
+  /**
+   * @description 按 realm 取全部根菜单（P1-1：非 root 权限树的根节点也不能跨域）
+   */
+  async findAllRootMenusByRealm(realm: string, em?: EntityManager) {
+    return this.getRepository(em).find({
+      where: { pid: IsNull(), realm },
       order: { order: 'ASC', createdAt: 'ASC' },
     })
   }

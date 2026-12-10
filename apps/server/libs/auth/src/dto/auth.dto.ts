@@ -1,14 +1,17 @@
 import { IntersectionType } from '@nestjs/swagger'
 import {
+  WalnutAdminDecoratorFieldEnum,
   WalnutAdminDecoratorFieldObject,
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
 
+import type { IWalnutAdminClientType } from '@walnut/contract'
 // 批 4 结构重构：meta 基座类随 menu 的 schema/ 并入改名 SysMenuMetaDTOBase。
 // 这里是 IntersectionType/RealPickType 的**值**用法（mixin 工厂需要带装饰器的类），
 // 纯类型形走 @walnut/contract 的 IWalnutAdminMenuMeta，装饰器类只能从 menu.dto 引
 import { SysMenuDTOSafe, SysMenuDTOTree, SysMenuMetaDTOBase } from '@walnut-server/system'
 import { RealPickType } from '@walnut-server/utils/dto'
+import { ClientType } from '@walnut/contract'
 // Note: Menu types (IMenuTreeItem, IVueRouteItem, ILayoutTabsItem, IIframeListItem) are now global
 
 export class AuthSuccessDTO {
@@ -21,6 +24,28 @@ export class AuthSuccessDTO {
 
   @WalnutAdminDecoratorFieldString({})
   sessionKey: string
+
+  /**
+   * P1-4：非浏览器端（miniapp / mobile-app）的 RT 交付通道。
+   *
+   * Web / 桌面壳继续只拿 HttpOnly `RT_JTI` cookie，本字段为 null 不出现；原生端
+   * 拿 jti 后自行安全存储，刷新时放 `X-Refresh-Token` header（或 body.refreshToken）。
+   */
+  @WalnutAdminDecoratorFieldString({
+    swaggerOptions: {
+      required: false,
+      title: 'refresh token jti (non-browser clients only)',
+      description:
+        'Only returned when clientType is a non-browser client. Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.',
+    },
+  })
+  refreshToken?: string
+
+  /** P1-2：本次签发所属的客户端形态（便于端侧断言自己拿到的是正确的端令牌） */
+  @WalnutAdminDecoratorFieldEnum(() => ClientType, {
+    swaggerOptions: { required: false, title: 'client type' },
+  })
+  clientType?: IWalnutAdminClientType
 }
 
 class VueRouteMetaDTO extends IntersectionType(

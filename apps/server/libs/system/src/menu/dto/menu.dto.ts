@@ -414,6 +414,7 @@ export function assembleSysMenu(entity: SysMenuEntity): ISysMenuAssembled {
     show: entity.show,
     cache: entity.cache,
     status: entity.status,
+    realm: entity.realm,
     affix: entity.affix,
     permission: entity.permission,
     menuActiveName: entity.menuActiveName,

@@ -178,6 +178,51 @@ export class WalnutAdminExceptionAuthzVersionStale extends WalnutAdminExceptionU
 }
 
 /**
+ * P1-2：token 的 realm/clientType 与会话记录 / RT 行 / 端点声明不一致。
+ *
+ * 触发点：JwtAccessStrategy（AT 的 `realm`/`ct` vs 会话记录）、refresh 链
+ * （RT 行 `client_type` vs RT JWT `ct` / 请求声明）。`AUTH_CLIENT_ENFORCE` 关闭时
+ * 只观察不拦截（记 warn），开启后抛本异常。
+ */
+export class WalnutAdminExceptionClientMismatch extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH,
+    })
+  }
+}
+
+/** 当前登录入口 / 端点不允许该 clientType（P1-2，plan §5.2） */
+export class WalnutAdminExceptionClientNotAllowed extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    })
+  }
+}
+
+/** 会话超过绝对期限（P1-6）：滑动 TTL 仍有效也不能续期，必须重新登录 */
+export class WalnutAdminExceptionSessionAbsoluteExpired extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
+    })
+  }
+}
+
+/**
+ * 旧 RT jti 在轮换后被重放（P1-6）：按 RT 轮换的 reuse detection 语义，
+ * 撤销该设备全部会话 + 审计/指标，而不是像普通过期那样只回 40102。
+ */
+export class WalnutAdminExceptionRefreshTokenReuseDetected extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED,
+    })
+  }
+}
+
+/**
  * 数据权限 fail-closed：已注册实体（含 owner 列的业务表）在没有 ALS 数据权限上下文
  * 时拒绝查询 —— 对应 apps/docs/src/zh-CN/content/plans/data-scope-design.md §7 的「fail-closed 上下文」
  * 机制（TenancyJS 同款语义：不默认 ALL，直接抛错）。

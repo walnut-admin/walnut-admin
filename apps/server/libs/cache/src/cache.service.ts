@@ -3,6 +3,7 @@ import type {
   IWalnutAdminCacheListRequest,
   IWalnutAdminCacheListRow,
 } from './cache-list.types'
+import * as process from 'node:process'
 import { Injectable, Logger } from '@nestjs/common'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
@@ -23,9 +24,18 @@ interface WalnutAdminCacheContent<T = any> extends IWalnutAdminCacheOptions {
 
 // Note: IWalnutAdminCacheOptions is declared globally in this lib's types.d.ts
 
+/** 生产默认键前缀；`APP_CACHE_PREFIX` 只在集成测试里覆盖（带 RUN_ID） */
+const DEFAULT_CACHE_PREFIX = 'WALNUT_CACHE'
+
+/** 当前进程的键前缀：每次读 env，避免测试 setupFiles 与模块加载顺序耦合 */
+function activeCachePrefix(): string {
+  const prefix = process.env.APP_CACHE_PREFIX?.trim()
+  return prefix === undefined || prefix === '' ? DEFAULT_CACHE_PREFIX : prefix
+}
+
 // 辅助函数：去掉 key 的前缀，用于展示
 function getDisplayKey(fullKey: string): string {
-  const cachePrefix = 'WALNUT_CACHE_'
+  const cachePrefix = `${activeCachePrefix()}_`
   if (fullKey.startsWith(cachePrefix)) {
     return fullKey.substring(cachePrefix.length)
   }
@@ -33,7 +43,7 @@ function getDisplayKey(fullKey: string): string {
 }
 
 function getWalnutAdminCacheKey(key: string) {
-  const cachePrefix = 'WALNUT_CACHE'
+  const cachePrefix = activeCachePrefix()
   return key.startsWith(cachePrefix) ? key : `${cachePrefix}_${key}`
 }
 

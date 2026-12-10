@@ -13,9 +13,15 @@ export class SysRoleEntity {
   @PrimaryColumn({ type: 'uuid', name: 'id', default: () => 'gen_random_uuid()' })
   id: string
 
-  @Index('uq_role_name', { unique: true })
+  // P1-1：角色名在 realm 内唯一（uq_sys_role_realm_name），不再是全局唯一
+  @Index('uq_sys_role_realm_name', ['realm', 'roleName'], { unique: true })
   @Column({ type: 'text', name: 'role_name' })
   roleName: string
+
+  /** 账号域（P1-1）：admin / app；现有行迁移回填 admin */
+  @Index('idx_sys_role_realm')
+  @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
+  realm: string
 
   @Column({ type: 'text', name: 'description', nullable: true })
   description: string | null

@@ -20,5 +20,7 @@ export interface IWalnutAdminAccessTokenPayloadInput {
   currentRole: string | null
   roleMode: string
   mfaSetup: boolean
+  /** P1-1：账号域（admin / app）；旧实体 / 测试 fixture 可缺省，按 admin 处理 */
+  realm?: string | null
   roles_list?: IWalnutAdminAccessTokenPayloadInputRole[]
 }

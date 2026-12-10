@@ -222,6 +222,24 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
   },
   {
     method: 'GET',
+    path: AuthRoutes.SESSIONS,
+    sensitivity: 'fail-open',
+    reason: '已认证读本人会话列表，不签发也不校验凭据',
+  },
+  {
+    method: 'DELETE',
+    path: `${AuthRoutes.SESSIONS}/:sid`,
+    sensitivity: 'fail-open',
+    reason: '已认证踢掉本人会话（撤销方向）：风控挂掉时必须仍能自救下线',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.SESSIONS_REVOKE_ALL,
+    sensitivity: 'fail-open',
+    reason: '全端登出（撤销方向）：风控挂掉时必须仍能自救下线',
+  },
+  {
+    method: 'GET',
     path: AuthRoutes.MFA_STATUS,
     sensitivity: 'fail-open',
     reason: '读 MFA 方式/状态（登录页展示用）；校验在 mfa/verify（那条已 fail-close）',

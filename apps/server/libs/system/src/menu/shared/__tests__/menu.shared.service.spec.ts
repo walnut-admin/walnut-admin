@@ -16,6 +16,9 @@ function createService(options?: { rootMenus?: unknown[]; menus?: unknown[] }) {
   const menuRepo = {
     findAllMenus: async () => [],
     findAllRootMenus: async () => options?.rootMenus ?? [],
+    // P1-1：权限计算按 realm 过滤（默认 user.realm = admin）
+    findAllMenusByRealm: async () => [],
+    findAllRootMenusByRealm: async () => options?.rootMenus ?? [],
   } as unknown as SysMenuRepositoryService
 
   const roleShared = {
@@ -80,15 +83,28 @@ function createPermissionService(roleNames: string[]) {
   }
   const findAllMenus = vi.fn(async () => [allMenu])
   const findAllRootMenus = vi.fn(async () => [])
+  const findAllMenusByRealm = vi.fn(async () => [allMenu])
+  const findAllRootMenusByRealm = vi.fn(async () => [])
   const getCoreMenus = vi.fn(async () => ({ roleNames, menus: [] }))
 
   const service = new SysMenuSharedService(
-    { findAllMenus, findAllRootMenus } as never,
+    {
+      findAllMenus,
+      findAllRootMenus,
+      findAllMenusByRealm,
+      findAllRootMenusByRealm,
+    } as never,
     { getCoreMenus } as never,
     {} as never,
   )
 
-  return { service, findAllMenus, findAllRootMenus }
+  return {
+    service,
+    findAllMenus,
+    findAllRootMenus,
+    findAllMenusByRealm,
+    findAllRootMenusByRealm,
+  }
 }
 
 describe('menu shared service：AUTHZ-06 visitor 不再全菜单', () => {
@@ -102,7 +118,8 @@ describe('menu shared service：AUTHZ-06 visitor 不再全菜单', () => {
 
     expect(res.permissionStrings).toEqual([])
     expect(mocks.findAllMenus).not.toHaveBeenCalled()
-    expect(mocks.findAllRootMenus).toHaveBeenCalledOnce()
+    expect(mocks.findAllMenusByRealm).not.toHaveBeenCalled()
+    expect(mocks.findAllRootMenusByRealm).toHaveBeenCalledOnce()
   })
 
   it('root 为首角色 → 仍读全量菜单（root 短路语义不变）', async () => {
@@ -114,6 +131,6 @@ describe('menu shared service：AUTHZ-06 visitor 不再全菜单', () => {
     )
 
     expect(res.permissionStrings).toContain('system:user:create')
-    expect(mocks.findAllMenus).toHaveBeenCalledOnce()
+    expect(mocks.findAllMenusByRealm).toHaveBeenCalledOnce()
   })
 })

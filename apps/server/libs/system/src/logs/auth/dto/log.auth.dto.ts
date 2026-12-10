@@ -106,6 +106,19 @@ export class SysLogAuthDTOBase extends WalnutAdminCommonBasicModel {
   })
   deviceId: string
 
+  /** P1-2：登录尝试的客户端形态 / 账号域（审计按端筛选） */
+  @WalnutAdminDecoratorFieldString({
+    default: 'admin-web',
+    swaggerOptions: { title: 'client type when auth' },
+  })
+  clientType: string
+
+  @WalnutAdminDecoratorFieldString({
+    default: 'admin',
+    swaggerOptions: { title: 'realm when auth' },
+  })
+  realm: string
+
   @WalnutAdminDecoratorFieldDate({
     swaggerOptions: {
       title: 'authenticatedAt, also known as createdAt',

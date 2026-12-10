@@ -11,10 +11,12 @@ import {
 } from '@nestjs/common'
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
 import {
+  assertEndpointClientAllowed,
   AuthCookieService,
   AuthOpaqueCoreService,
   AuthSignoutService,
   AuthSuccessDTO,
+  resolveClientContext,
   WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
@@ -42,7 +44,7 @@ import {
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
 import { SysLogAuthSharedService } from '@walnut-server/system'
-import { AuthRoutes, MePermissions } from '@walnut/contract'
+import { AuthRoutes, ClientType, MePermissions } from '@walnut/contract'
 import { OpaqueClientError } from '@walnut/contract/identity'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import {
@@ -162,9 +164,13 @@ export class AuthOpaqueUserController {
     @Request() req: IWalnutAdminExpressRequest,
     @Body() _dto: AuthOpaqueFinishSignInDTO,
   ) {
+    // P1-2：口令登录只允许 admin realm 的浏览器 / 桌面壳；端上下文进策略与会话记录
+    const clientContext = resolveClientContext(req)
+    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+
     // B7b 归一：refresh 写腿迁 PG —— 单 em
     const { accessToken, refreshTokenJti, authSessionKey } =
-      await this.authOpaqueCoreService.finishLogin(user, deviceId, ctx.em)
+      await this.authOpaqueCoreService.finishLogin(user, deviceId, ctx.em, clientContext)
 
     // set refresh token jti to cookie
     this.authCookieService.setRTJtiCookie(req, refreshTokenJti)

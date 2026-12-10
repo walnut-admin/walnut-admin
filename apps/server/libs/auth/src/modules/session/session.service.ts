@@ -26,10 +26,19 @@ interface AuthSession {
   authSessionKeyHash: Buffer
 
   /**
+   * P1-2：会话归属的账号域 / 端类型（登录时写入；JWT strategy 与 AT claims 比对）。
+   * 旧会话没有这两个字段（滚动升级窗口），按 admin / admin-web 兼容。
+   */
+  realm?: string
+  clientType?: string
+
+  /**
    * 可选：会话元数据
    */
   createdAt?: number
   lastAccessAt?: number
+  /** P1-6：绝对过期时间戳（ms）；TTL 滑动不能越过它 */
+  absoluteExpiresAt?: number
 }
 
 /**
@@ -67,7 +76,10 @@ export class AuthSessionService {
    * - sessionId 作为最细粒度的标识
    */
   private getCacheKey(userId: string, deviceId: string, sessionId: string): string {
-    return `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${userId}:${deviceId}:${sessionId}`
+    // P1-5：RT 行的 session_id 是 PG uuid（带连字符），AT/RT JWT 的 sid 是 32 hex。
+    // 会话键统一用**无连字符小写**形态，否则「按 RT 行 sessionId 删会话」会静默 miss。
+    const normalizedSid = sessionId.replaceAll('-', '').toLowerCase()
+    return `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${userId}:${deviceId}:${normalizedSid}`
   }
 
   /**
@@ -85,7 +97,22 @@ export class AuthSessionService {
     const ttl = this.tokenService.getRefreshTokenExpireSeconds()
     const cacheKey = this.getCacheKey(userId, deviceId, sessionId)
 
-    await this.cacheService.expire(cacheKey, ttl)
+    // P1-6：会话 TTL 不能越过绝对上限 —— 有 absoluteExpiresAt 时取「剩余绝对时间」
+    // 与滑动 TTL 的较小值；已越过则直接删除（下一次 JWT 校验即 40101）。
+    const session = await this.cacheService.get<AuthSession>(cacheKey)
+    if (session?.absoluteExpiresAt !== undefined) {
+      const remaining = session.absoluteExpiresAt - Date.now()
+      if (remaining <= 0) {
+        await this.cacheService.del(cacheKey)
+        this.logger.warn(
+          `Auth session absolute expired, removed: user=${userId}, device=${deviceId}, session=${sessionId}`,
+        )
+        return
+      }
+      await this.cacheService.expire(cacheKey, Math.min(ttl, Math.floor(remaining / 1000)))
+    } else {
+      await this.cacheService.expire(cacheKey, ttl)
+    }
 
     this.logger.debug(
       `Auth session TTL touched: user=${userId}, device=${deviceId}, session=${sessionId}`,
@@ -110,6 +137,7 @@ export class AuthSessionService {
     userId: string,
     deviceId: string,
     sessionKeyMaterial: Buffer | string = randomBytes(32).toString('base64'),
+    meta?: { realm?: string; clientType?: string; absoluteExpiresAt?: number },
   ): Promise<{
     sessionId: string
     authSessionKey: Buffer // 仅返回一次，客户端需要妥善保管
@@ -123,9 +151,14 @@ export class AuthSessionService {
     // 3. 计算 Session Key 的哈希值（存储到 Redis）
     const authSessionKeyHash = hash(authSessionKey)
 
-    // 4. 构建会话数据
+    // 4. 构建会话数据（P1-2/P1-6：realm / clientType / 绝对上限随会话落库）
     const session: AuthSession = {
       authSessionKeyHash,
+      ...(meta?.realm !== undefined ? { realm: meta.realm } : {}),
+      ...(meta?.clientType !== undefined ? { clientType: meta.clientType } : {}),
+      ...(meta?.absoluteExpiresAt !== undefined
+        ? { absoluteExpiresAt: meta.absoluteExpiresAt }
+        : {}),
       createdAt: Date.now(),
       lastAccessAt: Date.now(),
     }
@@ -161,6 +194,20 @@ export class AuthSessionService {
     deviceId: string,
     sessionId: string,
   ): Promise<Buffer | null> {
+    return (
+      (await this.getAuthSessionRecord(userId, deviceId, sessionId))?.authSessionKeyHash ?? null
+    )
+  }
+
+  /**
+   * 读取完整会话记录（P1-2：JWT strategy 一次读同时拿 hash / realm / clientType，
+   * 避免为了比对整个会话再多做一次 Redis GET）。
+   */
+  async getAuthSessionRecord(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+  ): Promise<AuthSession | null> {
     try {
       const session = await this.cacheService.get<AuthSession>(
         this.getCacheKey(userId, deviceId, sessionId),
@@ -173,9 +220,9 @@ export class AuthSessionService {
         return null
       }
 
-      return session.authSessionKeyHash
+      return session
     } catch (error: any) {
-      this.logger.error(`Failed to get auth session key hash: ${error}`)
+      this.logger.error(`Failed to get auth session record: ${error}`)
       return null
     }
   }

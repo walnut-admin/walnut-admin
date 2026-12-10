@@ -8,7 +8,7 @@ import {
   AppSettingEntity,
   SharedAreaEntity,
 } from '@walnut-server/app-domain'
-import { AuthRefreshTokenEntity } from '@walnut-server/auth'
+import { AuthClientPolicyEntity, AuthRefreshTokenEntity } from '@walnut-server/auth'
 import {
   SysUserDeviceEntity,
   SysUserEntity,
@@ -165,6 +165,10 @@ export const WALNUT_DATA_SCOPE_EXEMPT_ENTITIES: ReadonlyArray<IWalnutAdminDataSc
     entity: AuthRefreshTokenEntity,
     reason:
       '登录会话表：auth 链路（refresh/revoke/purge）在请求上下文之外读写，纳入 scope 会断登录',
+  },
+  {
+    entity: AuthClientPolicyEntity,
+    reason: '端级登录/会话策略是全局共享配置（realm × clientType），登录链在 ALS 上下文之外读取',
   },
   // ── ② 登录/安全面系统表 ───────────────────────────────────────────────────
   {

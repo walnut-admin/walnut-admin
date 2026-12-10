@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { PassportStrategy } from '@nestjs/passport'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
-import { getWalnutAdminCookie } from '@walnut-server/cookie'
+import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { Strategy } from 'passport-local'
+import { resolveClientContext } from '../../client/client-context'
 import { AuthOpaqueUserService } from './opaque.user.service'
 
 @Injectable()
@@ -26,8 +26,16 @@ export class AuthOpaqueUserStrategy extends PassportStrategy(
 
     request.identifier = userName
 
-    const deviceId = getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID)
+    const deviceId = getWalnutAdminDeviceId(request) ?? ''
 
-    return this.authOpaqueUserService.validateOpaqueUser(userName, finish, deviceId)
+    // P1-2：OPAQUE 口令登录只服务 admin realm 的浏览器/桌面壳
+    const clientContext = resolveClientContext(request)
+
+    return this.authOpaqueUserService.validateOpaqueUser(
+      userName,
+      finish,
+      deviceId,
+      clientContext.clientType,
+    )
   }
 }

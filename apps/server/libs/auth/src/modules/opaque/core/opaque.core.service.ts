@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm'
+import type { IWalnutAdminClientContext } from '../../client/client-context'
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import * as opaque from '@serenity-kit/opaque'
@@ -369,7 +370,12 @@ export class AuthOpaqueCoreService implements OnModuleInit {
    * This is called after successful OPAQUE validation to issue JWT tokens
    * （B7b 归一：refresh 写腿迁 PG —— 事务句柄改 em，controller 传 ctx.em）
    */
-  async finishLogin(payload: IWalnutAdminAccessTokenPayload, deviceId: string, em?: EntityManager) {
+  async finishLogin(
+    payload: IWalnutAdminAccessTokenPayload,
+    deviceId: string,
+    em?: EntityManager,
+    clientContext?: IWalnutAdminClientContext,
+  ) {
     try {
       // Retrieve the session key established during OPAQUE validation
       const sessionKey = await this.opaqueCacheService.getOpaqueSessionKeyCache(
@@ -382,7 +388,13 @@ export class AuthOpaqueCoreService implements OnModuleInit {
       }
 
       // Generate final authentication tokens with the OPAQUE-derived session key
-      return await this.authSharedService.generateAuthTokens(payload, deviceId, em, sessionKey)
+      return await this.authSharedService.generateAuthTokens(
+        payload,
+        deviceId,
+        em,
+        sessionKey,
+        clientContext,
+      )
     } finally {
       // Clean up cached session key after token generation
       await this.opaqueCacheService.delOpaqueSessionKeyCache(payload.userName, deviceId)

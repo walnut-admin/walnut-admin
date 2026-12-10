@@ -1,9 +1,10 @@
 import { Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common'
-import { ApiTags } from '@nestjs/swagger'
+import { ApiHeader, ApiTags } from '@nestjs/swagger'
 import {
   AuthCookieService,
   AuthRefreshSharedService,
   AuthSuccessDTO,
+  resolveClientContext,
   WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
 
@@ -37,15 +38,28 @@ export class AuthRefreshController {
   @WalnutAdminGuardSignFree()
   @WalnutAdminGuardMFAFree()
   @WalnutAdminGuardJwtFree()
-  // 拍板-4：**不再 DeviceFree** —— 已封禁/锁定的设备不得续 AT（DeviceGuard 的 40606/40607
-  // 在这里生效；顺带也让「cookie 滑动续期」在 refresh 上照样生效）。刷新链本来就必须
-  // 带 DEVICE_ID cookie（RT 行按 deviceId 校验），拆掉 DeviceFree 不会影响可用性。
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'Use jti to get new accessToken & refresh token',
     DTO: AuthSuccessDTO,
   })
   @UseGuards(JwtRefreshGuard)
+  @ApiHeader({
+    name: 'x-refresh-token',
+    required: false,
+    description: 'Refresh token jti for non-browser clients (alternative to RT_JTI cookie)',
+  })
+  @ApiHeader({
+    name: 'x-device-id',
+    required: false,
+    description:
+      'Server-issued device id for non-browser clients (alternative to DEVICE_ID cookie)',
+  })
+  @ApiHeader({
+    name: 'x-client-type',
+    required: false,
+    description: 'Client type declaration (admin-web / admin-desktop / miniapp / mobile-app)',
+  })
   async refreshAccessTokenByRefreshToken(
     @WalnutAdminDecoratorJti() jti: string,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -55,11 +69,15 @@ export class AuthRefreshController {
     // B7b 归一：refresh 表写腿迁 PG —— 双句柄收成单 em（轮换事务全 PG）
     // revoke-and-insert（2026-10-27）：旧 jti 行已撤销、INSERT 新行 —— jti 必须用
     // 返回的新 jti 回种 cookie，客户端下次 refresh 才拿得到现役行
+    // P1-2/P1-4：端上下文参与 RT 行一致性校验；非浏览器端从响应体拿新 jti
+    const clientContext = resolveClientContext(req)
+
     const { accessToken, jti: newJti } = await this.authRefreshSharedService.getNewAccessToken(
       jti,
       deviceId,
       req.RT.sid,
       ctx.em,
+      { clientType: clientContext.clientType },
     )
 
     // set refresh token jti to cookie
@@ -67,6 +85,8 @@ export class AuthRefreshController {
 
     return new AuthSuccessDTO({
       accessToken,
+      clientType: clientContext.clientType,
+      ...(clientContext.isBrowser ? {} : { refreshToken: newJti }),
     })
   }
 }

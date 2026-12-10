@@ -37,7 +37,10 @@ function createStrategy(options: { sessionHash?: boolean; authz?: Partial<IAuthz
   const configService = { get: () => ACCESS_SECRET }
   // 默认：会话键 miss → 签名层通过后表现为 validate 抛 40101
   const sessionService = {
-    getAuthSessionKeyHash: async () => (options.sessionHash === true ? Buffer.from('hash') : null),
+    getAuthSessionRecord: async () =>
+      options.sessionHash === true
+        ? { authSessionKeyHash: Buffer.from('hash'), realm: 'admin', clientType: 'admin-web' }
+        : null,
   }
   const versionChecks: Array<{ userId: string; av: number | undefined }> = []
   const authzService = {
@@ -53,6 +56,7 @@ function createStrategy(options: { sessionHash?: boolean; authz?: Partial<IAuthz
       configService as never,
       sessionService as never,
       authzService as never,
+      { isClientEnforced: () => false, isShareTokenAllowed: async () => false } as never,
     ),
     versionChecks,
   }

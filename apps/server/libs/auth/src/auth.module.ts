@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common'
 
 import { SysMenuSharedModule } from '@walnut-server/system'
 import { AuthService } from './auth.service'
+import { AuthClientModule } from './modules/client/client.module'
 import { AuthGoogleModule } from './modules/google/google.module'
 import { JwtAccessTokenStrategy } from './modules/jwt/jwt-access.strategy'
 import { AuthMfaModule } from './modules/mfa/mfa.module'
@@ -10,6 +11,7 @@ import { OAuthGitHubModule } from './modules/oauth/github/github.module'
 import { AuthOpaqueModule } from './modules/opaque/opaque.module'
 import { OtpModule } from './modules/otp/otp.module'
 import { AuthRefreshModule } from './modules/refresh/refresh.module'
+import { AuthSessionManagementModule } from './modules/session/session-management.module'
 import { AuthSessionModule } from './modules/session/session.module'
 import { AuthSharedModule } from './modules/shared/shared.module'
 import { AuthSignoutModule } from './modules/signout/signout.module'
@@ -35,8 +37,10 @@ import { AuthSignoutModule } from './modules/signout/signout.module'
   imports: [
     AuthSignoutModule,
 
+    AuthClientModule,
     SysMenuSharedModule,
     AuthSessionModule,
+    AuthSessionManagementModule,
     AuthSharedModule,
 
     AuthRefreshModule,
@@ -53,9 +57,11 @@ import { AuthSignoutModule } from './modules/signout/signout.module'
   providers: [AuthService, JwtAccessTokenStrategy],
   exports: [
     AuthService,
+    AuthClientModule,
     AuthSignoutModule,
     SysMenuSharedModule,
     AuthSessionModule,
+    AuthSessionManagementModule,
     AuthSharedModule,
     AuthRefreshModule,
     OtpModule,

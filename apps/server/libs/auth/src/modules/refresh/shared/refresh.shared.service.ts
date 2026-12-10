@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientPolicy } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import { Injectable, Logger } from '@nestjs/common'
 import { AppTechCacheAuthzService, AppTechCacheDeviceService } from '@walnut-server/cache'
@@ -14,8 +15,12 @@ import {
 } from '@walnut-server/exceptions/base/406'
 import {
   WalnutAdminExceptionAuthzVersionStale,
+  WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionDuplicateSignIn,
   WalnutAdminExceptionRefreshTokenExpired,
+  WalnutAdminExceptionRefreshTokenReuseDetected,
+  WalnutAdminExceptionSessionAbsoluteExpired,
 } from '@walnut-server/exceptions/business/auth'
 import {
   SysUserDeviceSharedService,
@@ -25,7 +30,9 @@ import {
 import { SysDeviceRepositoryService } from '@walnut-server/system'
 import { AppTokenService } from '@walnut-server/token'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
+import { ClientPolicyOnNewLogin, ClientPolicyReplaceScope } from '@walnut/contract'
 import { QueryFailedError } from 'typeorm'
+import { AuthClientPolicyService } from '../../client/client-policy.service'
 import { AuthSessionService } from '../../session/session.service'
 import { AuthRefreshTokenEntity } from '../entity/refresh-token.entity'
 import { AuthRefreshRepositoryService } from '../repo/refresh.repo.service'
@@ -87,6 +94,8 @@ export class AuthRefreshSharedService {
     private readonly cacheDeviceService: AppTechCacheDeviceService,
     private readonly deviceRepo: SysDeviceRepositoryService,
     private readonly cacheAuthzService: AppTechCacheAuthzService,
+    // P1-3/P1-6：端级策略（替换/共享/绝对上限）与 reuse detection 宽限期
+    private readonly clientPolicyService: AuthClientPolicyService,
   ) {}
 
   private readonly logger = new Logger(AuthRefreshSharedService.name)
@@ -125,11 +134,84 @@ export class AuthRefreshSharedService {
    */
   async getTokenByJti(jti: string): Promise<string> {
     const target = await this.authRefreshRepo.findByJti(jti)
-    if (!target || target.revoked) {
+    if (!target) {
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
+
+    if (target.revoked) {
+      await this.handleRevokedRefreshToken(target)
+    }
+
+    // P1-6：绝对上限（滑动 TTL 仍有效也不能续）
+    if (target.absoluteExpiresAt && AppDayjs(target.absoluteExpiresAt).isBefore(AppDayjs())) {
+      await this.authRefreshRepo.updateRevokedAndReason(
+        target.userId,
+        target.deviceId,
+        true,
+        undefined,
+        WalnutAdminConstRevokeRTType.versionUpgrade,
+      )
+      await this.authSessionService.revokeSession(target.userId, target.deviceId)
+      throw new WalnutAdminExceptionSessionAbsoluteExpired()
+    }
+
     // decrypt 是同步方法（AES-GCM 单轮），无需 await
     return this.cryptoService.decrypt(target.encryptedToken, this.RT_ENCRYPTION_KEY)
+  }
+
+  /**
+   * P1-6：撤销行（旧 jti）的分类处理。
+   *
+   * - `revokeReason === rotate`：可能是并发刷新/多标签竞争（宽限期内，40102），也可能
+   *   是轮换后的令牌被重放（窗口外）。后者按 refresh token reuse detection 语义处理：
+   *   撤销该设备全部会话 + 告警（`[AuthMetrics] rt_reuse_detected`）+ 40124。
+   * - 其余撤销原因（登出/踢人/改密等）：40102。
+   *
+   * 判定依据是「后继现役行的年龄」：轮换写完新行后，宽限期内的旧 jti 请求属于正常
+   * 竞争；超过宽限期仍拿旧 jti 来换，说明持有者没有跟上轮换链。
+   */
+  private async handleRevokedRefreshToken(
+    record: AuthRefreshTokenEntity,
+    em?: EntityManager,
+  ): Promise<never> {
+    if (record.revokeReason === WalnutAdminConstRevokeRTType.rotate) {
+      const successor = await this.authRefreshRepo.findActiveByDeviceIdAndUserId(
+        record.deviceId,
+        record.userId,
+        em,
+      )
+      const graceMs = this.clientPolicyService.getReuseGraceSeconds() * 1000
+
+      if (successor && Date.now() - successor.createdAt.getTime() > graceMs) {
+        // 事务内不再补写：抛错会回滚，撤销必须由事务外的入口（JwtRefreshGuard 的
+        // getTokenByJti）完成；这里只负责给出 40124 语义。
+        if (em === undefined) {
+          this.logger.warn(
+            `[AuthMetrics] rt_reuse_detected: userId=${record.userId}, deviceId=${record.deviceId}, ` +
+              `jti=${record.jti}, successorCreatedAt=${successor.createdAt.toISOString()}`,
+          )
+          await this.authRefreshRepo.updateRevokedAndReason(
+            record.userId,
+            record.deviceId,
+            true,
+            undefined,
+            WalnutAdminConstRevokeRTType.userKickOther,
+          )
+          await runAfterCommit(async () => {
+            await this.authSessionService.revokeSession(record.userId, record.deviceId)
+          })
+        } else {
+          this.logger.warn(
+            `[AuthMetrics] rt_reuse_detected_in_tx: userId=${record.userId}, deviceId=${record.deviceId}, ` +
+              `jti=${record.jti} —— 事务回滚后由入口闸门处理撤销`,
+          )
+        }
+
+        throw new WalnutAdminExceptionRefreshTokenReuseDetected()
+      }
+    }
+
+    throw new WalnutAdminExceptionRefreshTokenExpired()
   }
 
   /**
@@ -340,6 +422,7 @@ export class AuthRefreshSharedService {
     oldDocument: AuthRefreshTokenEntity,
     sessionId: string,
     em?: EntityManager,
+    claims?: { realm?: string; clientType?: string },
   ): Promise<string> {
     // revoke 腿先行：旧 jti 自此一次性（同事务内 findByJti 仍可见，提交后对外即死）
     await this.authRefreshRepo.saveRefreshTokenDoc(
@@ -354,7 +437,10 @@ export class AuthRefreshSharedService {
     )
 
     const newJti = await this.tokenService.generateJTI()
-    const refreshToken = await this.tokenService.generateJwtRefreshToken(newJti, sessionId)
+    const refreshToken = await this.tokenService.generateJwtRefreshToken(newJti, sessionId, {
+      realm: claims?.realm,
+      ct: claims?.clientType,
+    })
     const encryptedToken = this.cryptoService.encrypt(refreshToken, this.RT_ENCRYPTION_KEY)
 
     await this.authRefreshRepo.create(
@@ -367,6 +453,12 @@ export class AuthRefreshSharedService {
           .add(this.tokenService.getRefreshTokenExpireSeconds(), 'seconds')
           .toDate(),
         sessionId,
+        // P1-2/P1-6：轮换不改变端类型，也不重置绝对上限
+        clientType: claims?.clientType ?? oldDocument.clientType,
+        realm: claims?.realm ?? oldDocument.realm,
+        ...(oldDocument.absoluteExpiresAt !== null
+          ? { absoluteExpiresAt: oldDocument.absoluteExpiresAt }
+          : {}),
       },
       em,
     )
@@ -393,7 +485,15 @@ export class AuthRefreshSharedService {
     deviceId: string,
     sessionId: string,
     em?: EntityManager,
+    options?: {
+      clientType?: string
+      realm?: string
+      absoluteExpiresAt?: Date
+    },
   ) {
+    const clientType = options?.clientType ?? 'admin-web'
+    const realm = options?.realm ?? 'admin'
+
     if (await this.isCurrentUserInThisDeviceHasSignIn(userId, deviceId, em)) {
       throw new WalnutAdminExceptionDuplicateSignIn()
     }
@@ -409,6 +509,7 @@ export class AuthRefreshSharedService {
         const refreshToken = await this.tokenService.generateJwtRefreshToken(
           oldDocument.jti,
           sessionId,
+          { realm, ct: clientType },
         )
         const encryptedToken = this.cryptoService.encrypt(refreshToken, this.RT_ENCRYPTION_KEY)
 
@@ -419,6 +520,11 @@ export class AuthRefreshSharedService {
             encryptedToken,
             revoked: false,
             sessionId,
+            clientType,
+            realm,
+            ...(options?.absoluteExpiresAt !== undefined
+              ? { absoluteExpiresAt: options.absoluteExpiresAt }
+              : {}),
           },
           em,
         )
@@ -426,7 +532,10 @@ export class AuthRefreshSharedService {
         return oldDocument.jti
       } else {
         const jti = await this.tokenService.generateJTI()
-        const refreshToken = await this.tokenService.generateJwtRefreshToken(jti, sessionId)
+        const refreshToken = await this.tokenService.generateJwtRefreshToken(jti, sessionId, {
+          realm,
+          ct: clientType,
+        })
         const encryptedToken = this.cryptoService.encrypt(refreshToken, this.RT_ENCRYPTION_KEY)
 
         await this.authRefreshRepo.create(
@@ -437,6 +546,11 @@ export class AuthRefreshSharedService {
             userId,
             expiredAt,
             sessionId,
+            clientType,
+            realm,
+            ...(options?.absoluteExpiresAt !== undefined
+              ? { absoluteExpiresAt: options.absoluteExpiresAt }
+              : {}),
           },
           em,
         )
@@ -449,6 +563,142 @@ export class AuthRefreshSharedService {
       }
       throw error
     }
+  }
+
+  /**
+   * P1-3：登录前按端级策略处理既有会话（拒绝 / 替换 / 共享 + 最大会话数）。
+   *
+   * 默认策略（`onNewLogin='reject'`）完全保留 P1 之前的行为：同设备已有现役 RT →
+   * `generateRefreshToken` 抛 40109。只有 DB / env 把策略改成 replace/allow 时才在
+   * 这里撤销旧会话。
+   *
+   * 撤销的缓存删除走 `runAfterCommit`（登录链在 @WalnutTx 内）；旧行没有 sessionId
+   * （滚动升级窗口）时按设备整组同步删 —— 必须在**新会话创建之前**执行，否则会把
+   * 刚建的会话一起清掉。
+   */
+  async applyNewLoginPolicy(
+    userId: string,
+    deviceId: string,
+    policy: IWalnutAdminClientPolicy,
+    em?: EntityManager,
+  ) {
+    if (!policy.status) {
+      throw new WalnutAdminExceptionClientNotAllowed()
+    }
+
+    const active = await this.authRefreshRepo.findActiveByUserIdAndClientType(
+      userId,
+      policy.clientType,
+      em,
+    )
+    const sameDevice = active.find((row) => row.deviceId === deviceId)
+    const otherDevices = active.filter((row) => row.deviceId !== deviceId)
+
+    if (policy.onNewLogin === ClientPolicyOnNewLogin.REPLACE) {
+      // replace：撤销范围按 replace_scope 决定（same_client = 该用户该端全部设备；
+      // all_clients = 该用户全部端）。同设备总是包含在内。
+      const targets =
+        policy.replaceScope === ClientPolicyReplaceScope.ALL_CLIENTS
+          ? await this.authRefreshRepo.findAllRTForUser(userId, em)
+          : active
+
+      const devices = new Set(targets.filter((row) => !row.revoked).map((row) => row.deviceId))
+      // 当前登录设备也撤（旧会话让位给新会话）
+      devices.add(deviceId)
+
+      for (const targetDevice of devices) {
+        await this.authRefreshRepo.updateRevokedAndReason(
+          userId,
+          targetDevice,
+          true,
+          em,
+          WalnutAdminConstRevokeRTType.userKickOther,
+        )
+      }
+
+      await this.scheduleSessionCleanup(userId, targets, deviceId)
+
+      return
+    }
+
+    if (policy.onNewLogin === ClientPolicyOnNewLogin.ALLOW) {
+      // allow：同设备仍只能有一条现役行（DB 部分唯一索引），所以本设备旧会话让位；
+      // 其他设备按 allowConcurrent / maxSessions 判定。
+      if (sameDevice) {
+        await this.authRefreshRepo.updateRevokedAndReason(
+          userId,
+          deviceId,
+          true,
+          em,
+          WalnutAdminConstRevokeRTType.userKickOther,
+        )
+        await this.scheduleSessionCleanup(userId, [sameDevice], deviceId)
+      }
+
+      if (!policy.allowConcurrent && otherDevices.length > 0) {
+        throw new WalnutAdminExceptionDuplicateSignIn()
+      }
+
+      if (active.length >= policy.maxSessions) {
+        const overflow = active.length - policy.maxSessions + 1
+        const oldest = otherDevices.slice(0, overflow)
+        for (const row of oldest) {
+          await this.authRefreshRepo.updateRevokedAndReason(
+            userId,
+            row.deviceId,
+            true,
+            em,
+            WalnutAdminConstRevokeRTType.userKickOther,
+          )
+        }
+        await this.scheduleSessionCleanup(userId, oldest, deviceId)
+      }
+
+      return
+    }
+
+    // reject（默认）：保留旧语义，由 generateRefreshToken 的现役行判定抛 40109。
+    // 额外补两条端级上限：allowConcurrent=false 时不允许其他设备并存；达到
+    // maxSessions 时拒绝新登录（而不是静默驱逐）。
+    if (!policy.allowConcurrent && otherDevices.length > 0) {
+      throw new WalnutAdminExceptionDuplicateSignIn()
+    }
+
+    if (active.length >= policy.maxSessions) {
+      throw new WalnutAdminExceptionDuplicateSignIn()
+    }
+  }
+
+  /**
+   * 撤销旧会话后的缓存清理：有 sessionId 的行按会话精确删（after-commit）；
+   * 旧行（sessionId 为空）按设备整组删，且**立即**执行（此时新会话尚未创建）。
+   */
+  private async scheduleSessionCleanup(
+    userId: string,
+    rows: AuthRefreshTokenEntity[],
+    currentDeviceId: string,
+  ) {
+    const exactSessions = rows
+      .filter((row) => row.sessionId !== null)
+      .map((row) => ({ deviceId: row.deviceId, sessionId: row.sessionId! }))
+    const legacyDeviceIds = new Set(
+      rows.filter((row) => row.sessionId === null).map((row) => row.deviceId),
+    )
+
+    for (const legacyDeviceId of legacyDeviceIds) {
+      await this.authSessionService.revokeSession(userId, legacyDeviceId)
+    }
+
+    await runAfterCommit(async () => {
+      for (const item of exactSessions) {
+        // 本设备的新会话不是在旧 sid 上建的，按 sid 精确删不会误伤
+        await this.authSessionService.revokeSession(userId, item.deviceId, item.sessionId)
+      }
+      if (legacyDeviceIds.has(currentDeviceId)) {
+        // 兜底：旧行无 sid 的当前设备会话已在上面同步清理
+        this.logger.debug(`Legacy session cleaned for device: ${currentDeviceId}`)
+      }
+    })
   }
 
   /**
@@ -473,6 +723,7 @@ export class AuthRefreshSharedService {
     deviceId: string,
     sessionId: string,
     em?: EntityManager,
+    options?: { clientType?: string },
   ): Promise<{ accessToken: string; jti: string }> {
     // Step 1 - get refresh token record（事务内轮换读腿，持悲观写锁串行化「读校验+
     // 撤销+插入」整组写腿；重放拦截靠行级撤销 —— 等锁者读到的旧行必已 revoked）
@@ -483,9 +734,10 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
 
-    // token revoked（并发/顺序重放：胜者已把旧行置撤销，等锁者读到撤销行在此被拦）
+    // token revoked（并发/顺序重放：胜者已把旧行置撤销，等锁者读到撤销行在此被拦；
+    // P1-6：轮换旧 jti 超过宽限期被重放 → 撤销该设备全部会话 + 40124）
     if (record.revoked) {
-      throw new WalnutAdminExceptionRefreshTokenExpired()
+      await this.handleRevokedRefreshToken(record, em)
     }
 
     // device id not match
@@ -503,6 +755,41 @@ export class AuthRefreshSharedService {
         `Refresh denied: session mismatch (jti=${record.jti}, rowSession=${record.sessionId}, tokenSession=${sessionId})`,
       )
       throw new WalnutAdminExceptionRefreshTokenExpired()
+    }
+
+    // P1-2：跨端混用拒绝 —— 请求声明的端与 RT 行不一致。强制开关关闭时只观察
+    // （滚动升级窗口里客户端可能还没带 header）。
+    const rowClientType = record.clientType ?? 'admin-web'
+    if (options?.clientType !== undefined && options.clientType !== rowClientType) {
+      // P1-3：该端策略显式允许 share_token 时，客户端声明不一致不算违规
+      const shareAllowed = await this.clientPolicyService.isShareTokenAllowed(
+        record.realm ?? 'admin',
+        rowClientType,
+      )
+
+      if (!shareAllowed && this.clientPolicyService.isClientEnforced()) {
+        this.logger.warn(
+          `Refresh denied: client mismatch (jti=${record.jti}, rowClient=${rowClientType}, requested=${options.clientType})`,
+        )
+        throw new WalnutAdminExceptionClientMismatch()
+      }
+
+      if (!shareAllowed) {
+        this.logger.warn(
+          `[AuthClientObserve] refresh client mismatch (jti=${record.jti}, rowClient=${rowClientType}, requested=${options.clientType})`,
+        )
+      }
+    }
+
+    // P1-6：绝对上限 —— 到点即撤销该设备会话（滑动 TTL 不能再续）
+    if (record.absoluteExpiresAt && AppDayjs(record.absoluteExpiresAt).isBefore(AppDayjs())) {
+      await this.revokeRTForUserDevice(
+        record.userId,
+        record.deviceId,
+        em,
+        WalnutAdminConstRevokeRTType.versionUpgrade,
+      )
+      throw new WalnutAdminExceptionSessionAbsoluteExpired()
     }
 
     // refresh token expired
@@ -544,10 +831,14 @@ export class AuthRefreshSharedService {
     // Step 4 - construct access token payload
     const tokenPayload = await this.tokenService.getJwtAccessTokenPayload(populatedUser, {
       isTrusted,
+      clientType: rowClientType,
     })
 
     // Step 5 - rotate refresh token（旧行撤销 + 新行插入，同事务；拿新 jti 回种 cookie）
-    const newJti = await this.updateRefreshToken(record, sessionId, em)
+    const newJti = await this.updateRefreshToken(record, sessionId, em, {
+      realm: tokenPayload.realm,
+      clientType: rowClientType,
+    })
 
     // Step 6 - touch auth session ttl
     await this.authSessionService.touchAuthSessionTTL(record.userId, record.deviceId, sessionId)

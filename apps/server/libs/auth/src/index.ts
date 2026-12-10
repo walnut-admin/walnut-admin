@@ -21,6 +21,12 @@ export * from './auth.service'
 export * from './dto/auth.dto'
 export * from './dto/identity.dto'
 
+export * from './modules/client/client-context'
+export * from './modules/client/client-policy.service'
+export * from './modules/client/client.module'
+export * from './modules/client/entity/client-policy.entity'
+export * from './modules/client/repo/client-policy.repo.service'
+
 export * from './modules/cookie/cookie.module'
 export * from './modules/cookie/cookie.service'
 
@@ -76,6 +82,9 @@ export * from './modules/refresh/repo/refresh.repo.service'
 export * from './modules/refresh/shared/refresh.shared.module'
 export * from './modules/refresh/shared/refresh.shared.service'
 
+export * from './modules/session/session-management.dto'
+export * from './modules/session/session-management.module'
+export * from './modules/session/session-management.service'
 export * from './modules/session/session.module'
 export * from './modules/session/session.service'
 

@@ -67,6 +67,14 @@ export class SysMenuEntity {
   @Column({ type: 'boolean', name: 'status', default: true })
   status: boolean
 
+  /**
+   * 账号域（P1-1）：admin / app。菜单/权限码按 realm 隔离 —— app realm 用户
+   * 的权限计算只取 app 菜单，root 的全量短路同样按 realm 过滤。
+   */
+  @Index('idx_sys_menu_realm')
+  @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
+  realm: string
+
   @Column({ type: 'boolean', name: 'affix', default: false })
   affix: boolean
 

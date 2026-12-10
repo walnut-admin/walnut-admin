@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IIdentityDataScopeInvalidator } from '../../identity.ports'
 import { randomBytes } from 'node:crypto'
@@ -12,6 +13,7 @@ import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.e
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { WalnutAdminExceptionUserBannedToSignin } from '@walnut-server/exceptions/business/auth'
 import { AppTokenService } from '@walnut-server/token'
+import { getRealmByClientType } from '@walnut/contract'
 import omit from 'lodash/omit.js'
 import { WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR } from '../../identity.ports'
 import { SysUserDeviceSharedService } from '../../user_device/shared/user_device.shared.service'
@@ -42,17 +44,25 @@ export class SysUserSharedService {
   }
 
   // sign up for non exist user
-  async createForAuthUser(payload: Partial<SysUserEntity>, em?: EntityManager) {
+  async createForAuthUser(payload: Partial<SysUserEntity>, em?: EntityManager, realm?: string) {
     const functionalRole = await this.cacheAppSettingsService.getFunctionalRole()
+    const effectiveRealm = realm ?? payload.realm ?? 'admin'
 
     // B5 订正脚本落地后 functionalRole.defaultRole 是 role 的 v5 uuid（phase3-plan §5
-    // 残留窗口 2）—— PG 侧按 uuid 语义直用，不再有 ObjectId 包装
+    // 残留窗口 2）—— PG 侧按 uuid 语义直用，不再有 ObjectId 包装。
+    //
+    // P1-1：默认角色只挂在 admin realm。app realm 的默认角色/权限集是 P1-8 的端侧
+    // 登录批次范围（当前 app 自助注册会在 checkUserAndRoleStatus 处受控失败，
+    // 而不是被塞进后台 visitor 角色轴）。
+    const assignDefaultRole = effectiveRealm === 'admin'
+
     return this.sysUserRepoService.createUser(
       {
         ...omit(payload, ['roles_list']),
+        realm: effectiveRealm,
         userName: payload.userName ?? `user_${randomBytes(4).toString('hex').slice(2, 8)}`,
-        roles: [functionalRole.defaultRole],
-        currentRole: functionalRole.defaultRole,
+        roles: assignDefaultRole ? [functionalRole.defaultRole] : [],
+        currentRole: assignDefaultRole ? functionalRole.defaultRole : null,
         roleMode: WalnutAdminConstRoleMode.SWITCH,
       },
       em,
@@ -167,11 +177,15 @@ export class SysUserSharedService {
 
   /**
    * @description get access token payload when user existed
+   *
+   * P1-2：`clientType` 由登录入口传入并写入 AT claims（`ct`）；未传时保持旧行为
+   * （无 ct，刷新/策略按 admin-web 兼容）。
    */
   async getAccessTokenPayloadWhenUserExisted(
     payload: SysUserEntity,
     deviceId: string,
     em?: EntityManager,
+    clientType?: string,
   ) {
     // Step 1 - get user with role infos
     const user = await this.getUserWithPopulatedRoles(payload, em)
@@ -183,7 +197,7 @@ export class SysUserSharedService {
     const isTrusted = await this.sysUserDeviceSharedService.getUserDeviceTrusted(user.id, deviceId)
 
     // Step 3 - construct access token payload
-    return this.tokenService.getJwtAccessTokenPayload(user, { isTrusted })
+    return this.tokenService.getJwtAccessTokenPayload(user, { isTrusted, clientType })
   }
 
   /**
@@ -193,9 +207,15 @@ export class SysUserSharedService {
     payload: Partial<SysUserEntity>,
     deviceId: string,
     em?: EntityManager,
+    clientType?: string,
   ) {
     // Step 1 - sign up for the non exist user
-    const user = await this.createForAuthUser(payload, em)
+    // P1-1：新用户 realm 跟随登录入口（clientType → realm）
+    const realm =
+      clientType !== undefined
+        ? getRealmByClientType(clientType as IWalnutAdminClientType)
+        : undefined
+    const user = await this.createForAuthUser(payload, em, realm)
 
     // Step 2 - populate role infos
     const _user = await this.getUserWithPopulatedRoles(user, em)
@@ -204,7 +224,7 @@ export class SysUserSharedService {
     const isTrusted = await this.sysUserDeviceSharedService.getUserDeviceTrusted(_user.id, deviceId)
 
     // Step 3 - construct access token payload
-    return this.tokenService.getJwtAccessTokenPayload(_user, { isTrusted })
+    return this.tokenService.getJwtAccessTokenPayload(_user, { isTrusted, clientType })
   }
 
   /**

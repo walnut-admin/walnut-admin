@@ -8,6 +8,7 @@ import {
   OtpService,
   OtpSettingService,
   OtpVerifyDTO,
+  resolveClientContext,
   WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
 
@@ -71,11 +72,15 @@ export class OtpController {
     @Request() req: IWalnutAdminExpressRequest,
     @Body() payload: OtpVerifyDTO,
   ) {
+    // P1-2/P1-4：OTP 是四端共用的登录通道；端上下文决定 realm 绑定、策略与 RT 通道
+    const clientContext = resolveClientContext(req)
+
     const { accessToken, refreshTokenJti, authSessionKey } = await this.otpService.authWithOtp(
       payload.identifier,
       user,
       deviceId,
       ctx.em,
+      clientContext,
     )
 
     // Mark identity as verified after successful OTP validation
@@ -86,9 +91,15 @@ export class OtpController {
       ctx.em,
     )
 
-    // Set refresh token jti to cookie
+    // Set refresh token jti to cookie（Web/桌面壳）
     this.authCookieService.setRTJtiCookie(req, refreshTokenJti)
 
-    return new AuthSuccessDTO({ accessToken, sessionKey: authSessionKey })
+    // P1-4：非浏览器端额外把 jti 放响应体（端侧安全存储，刷新走 X-Refresh-Token）
+    return new AuthSuccessDTO({
+      accessToken,
+      sessionKey: authSessionKey,
+      clientType: clientContext.clientType,
+      ...(clientContext.isBrowser ? {} : { refreshToken: refreshTokenJti }),
+    })
   }
 }

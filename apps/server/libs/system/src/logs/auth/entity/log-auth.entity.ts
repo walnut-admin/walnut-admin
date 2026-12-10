@@ -56,6 +56,16 @@ export class SysLogAuthEntity {
   @Column({ type: 'text', name: 'device_id', nullable: true })
   deviceId: string | null
 
+  /**
+   * P1-2：登录尝试的端维度（事故复盘区分网页 / 桌面壳 / 小程序 / App）。
+   * 旧行迁移回填 admin-web / admin。
+   */
+  @Column({ type: 'varchar', length: 24, name: 'client_type', default: 'admin-web' })
+  clientType: string
+
+  @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
+  realm: string
+
   // 原 createdAt 改名；CreateDateColumn 应用端赋值 + DDL DEFAULT now() 兜底 raw SQL（phase2 5.4）
   @CreateDateColumn({ type: 'timestamptz', name: 'authenticated_at' })
   authenticatedAt: Date

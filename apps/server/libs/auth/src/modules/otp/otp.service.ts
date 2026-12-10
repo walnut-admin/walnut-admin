@@ -2,6 +2,7 @@ import type { LocaleType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IOtpType } from './const/otp.const'
 
+import type { IWalnutAdminClientContext } from '../client/client-context'
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import {
@@ -59,6 +60,7 @@ export class OtpService {
     identifier: string,
     language: LocaleType,
     deviceId: string,
+    clientType?: string,
   ): Promise<IWalnutAdminAccessTokenPayload> {
     return withWalnutRlsTransaction(
       this.pgDataSource,
@@ -87,6 +89,7 @@ export class OtpService {
             user,
             deviceId,
             manager,
+            clientType,
           )
         }
 
@@ -103,6 +106,7 @@ export class OtpService {
             {},
             deviceId,
             manager,
+            clientType,
           )
 
         // Create identity in user_identity table
@@ -142,9 +146,16 @@ export class OtpService {
     payload: IWalnutAdminAccessTokenPayload,
     deviceId: string,
     em?: EntityManager,
+    clientContext?: IWalnutAdminClientContext,
   ) {
     try {
-      return await this.authSharedService.generateAuthTokens(payload, deviceId, em)
+      return await this.authSharedService.generateAuthTokens(
+        payload,
+        deviceId,
+        em,
+        undefined,
+        clientContext,
+      )
     } finally {
       // Remove verify code（P0-7：同时清 visitor 与 user 作用域、全部 purpose）
       await this.otpSharedService.removeVerifyCode(identifier, payload.userId)

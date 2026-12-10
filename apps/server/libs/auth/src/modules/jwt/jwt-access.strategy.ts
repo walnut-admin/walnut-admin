@@ -2,15 +2,17 @@ import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { PassportStrategy } from '@nestjs/passport'
 import { AppTechCacheAuthzService } from '@walnut-server/cache'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
-import { getWalnutAdminCookie } from '@walnut-server/cookie'
+import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import {
   WalnutAdminExceptionAccessTokenExpired,
   WalnutAdminExceptionAuthzVersionStale,
+  WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionSessionAbsoluteExpired,
 } from '@walnut-server/exceptions/business/auth'
 import { RoleType } from '@walnut/contract'
 import { ExtractJwt, Strategy } from 'passport-jwt'
+import { AuthClientPolicyService } from '../client/client-policy.service'
 import { AuthSessionService } from '../session/session.service'
 
 /**
@@ -40,6 +42,7 @@ export class JwtAccessTokenStrategy extends PassportStrategy(
     configService: ConfigService,
     private readonly authSessionService: AuthSessionService,
     private readonly cacheAuthzService: AppTechCacheAuthzService,
+    private readonly clientPolicyService: AuthClientPolicyService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -58,15 +61,50 @@ export class JwtAccessTokenStrategy extends PassportStrategy(
     req: IWalnutAdminExpressRequest,
     payload: IWalnutAdminAccessTokenPayload,
   ): Promise<IWalnutAdminAccessTokenPayload> {
-    const deviceId = getWalnutAdminCookie(req, WalnutAdminConstCookieKeys.DEVICE_ID)
+    const deviceId = getWalnutAdminDeviceId(req)
 
-    const sessionKeyHash =
+    const session =
       payload.sid == null || deviceId == null
         ? null
-        : await this.authSessionService.getAuthSessionKeyHash(payload.userId, deviceId, payload.sid)
+        : await this.authSessionService.getAuthSessionRecord(payload.userId, deviceId, payload.sid)
 
-    if (!sessionKeyHash) {
+    if (!session) {
       throw new WalnutAdminExceptionAccessTokenExpired()
+    }
+
+    // P1-6：绝对上限的 JWT 层兜底（refresh 链之外，AT 也不得越过）
+    if (session.absoluteExpiresAt !== undefined && session.absoluteExpiresAt <= Date.now()) {
+      await this.authSessionService.revokeSession(payload.userId, deviceId, payload.sid)
+      throw new WalnutAdminExceptionSessionAbsoluteExpired()
+    }
+
+    // P1-2：AT claims（realm/ct）必须与会话记录一致 —— 会话记录是服务端签发时的
+    // 权威副本。强制开关关闭时只观察（旧会话没有这两个字段，按 admin/admin-web 兼容）。
+    const sessionRealm = session.realm ?? 'admin'
+    const sessionClientType = session.clientType ?? 'admin-web'
+    const tokenRealm = payload.realm ?? 'admin'
+    const tokenClientType = payload.ct ?? 'admin-web'
+
+    if (tokenRealm !== sessionRealm || tokenClientType !== sessionClientType) {
+      const detail =
+        `session client mismatch: userId=${payload.userId}, ` +
+        `tokenRealm=${tokenRealm}, sessionRealm=${sessionRealm}, ` +
+        `tokenClient=${tokenClientType}, sessionClient=${sessionClientType}`
+
+      // P1-3：realm 一致且该端策略显式允许共享时，clientType 不一致不算违规
+      const realmOk = tokenRealm === sessionRealm
+      const shareAllowed =
+        realmOk &&
+        (await this.clientPolicyService.isShareTokenAllowed(sessionRealm, sessionClientType))
+
+      if (!shareAllowed && this.clientPolicyService.isClientEnforced()) {
+        this.logger.warn(`Access denied by AUTH_CLIENT_ENFORCE: ${detail}`)
+        throw new WalnutAdminExceptionClientMismatch()
+      }
+
+      if (!shareAllowed) {
+        this.logger.warn(`[AuthClientObserve] ${detail}`)
+      }
     }
 
     // P0-2：授权版本比对（角色变更 / 禁用 / 软删 / 改密 / 全端登出后旧 AT 立即失效）

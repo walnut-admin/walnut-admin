@@ -45,6 +45,9 @@ function activeToken(patch: Partial<AuthRefreshTokenEntity> = {}): AuthRefreshTo
     revoked: false,
     revokeReason: null,
     sessionId: SESSION_ID,
+    clientType: 'admin-web',
+    realm: 'admin',
+    absoluteExpiresAt: null,
     createdAt: new Date(),
     ...patch,
   }
@@ -146,6 +149,8 @@ function createService() {
     {} as never,
     {} as never,
     {} as never,
+    // P1-3/P1-6：端级策略（本文件不触达 reuse/绝对上限分支）
+    {} as never,
   )
 
   return { service, repo, generateJTI, generateJwtRefreshToken }
@@ -223,7 +228,10 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
       sessionId: SESSION_ID,
     })
     expect(repo.argsOf('create')?.[1]).toBe(EM)
-    expect(generateJwtRefreshToken).toHaveBeenCalledWith('jti-new', SESSION_ID)
+    expect(generateJwtRefreshToken).toHaveBeenCalledWith('jti-new', SESSION_ID, {
+      realm: 'admin',
+      ct: 'admin-web',
+    })
   })
 
   it('复用分支（已有历史行且未撤销现役行缺失）：返回旧 jti 并保持 revoked=false', async () => {

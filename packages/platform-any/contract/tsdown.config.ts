@@ -12,6 +12,7 @@ const entries = {
   index: resolve(import.meta.dirname, 'src/index.ts'),
   audit: resolve(import.meta.dirname, 'src/audit.ts'),
   cache: resolve(import.meta.dirname, 'src/cache.ts'),
+  client: resolve(import.meta.dirname, 'src/client.ts'),
   cookie: resolve(import.meta.dirname, 'src/cookie.ts'),
   'crypto-wire': resolve(import.meta.dirname, 'src/crypto-wire.ts'),
   'data-scope': resolve(import.meta.dirname, 'src/data-scope.ts'),

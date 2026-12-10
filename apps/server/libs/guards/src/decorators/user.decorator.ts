@@ -1,7 +1,6 @@
 import type { ExecutionContext } from '@nestjs/common'
 import { createParamDecorator } from '@nestjs/common'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { getWalnutAdminCookie } from './cookie.decorator'
+import { getWalnutAdminDeviceId, getWalnutAdminRefreshTokenJti } from '@walnut-server/cookie'
 
 export const WalnutAdminDecoratorUser = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): IWalnutAdminAccessTokenPayload => {
@@ -10,16 +9,18 @@ export const WalnutAdminDecoratorUser = createParamDecorator(
   },
 )
 
+// P1-4：cookie 优先，非浏览器端回落 `x-refresh-token` header / body.refreshToken
 export const WalnutAdminDecoratorJti = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): string => {
     const request = ctx.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
-    return getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.RT_JTI)
+    return getWalnutAdminRefreshTokenJti(request) ?? ''
   },
 )
 
+// P1-4：cookie 优先，非浏览器端回落 `x-device-id` header
 export const WalnutAdminDecoratorDeviceId = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): string => {
     const request = ctx.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
-    return getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID)
+    return getWalnutAdminDeviceId(request) ?? ''
   },
 )

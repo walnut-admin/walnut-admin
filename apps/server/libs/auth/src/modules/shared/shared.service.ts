@@ -1,9 +1,16 @@
 import type { EntityManager } from 'typeorm'
+import type { IWalnutAdminClientContext } from '../client/client-context'
 import { Injectable, Logger } from '@nestjs/common'
 import { AppTechCacheAuthzService } from '@walnut-server/cache'
-import { WalnutAdminExceptionAuthzVersionStale } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionAuthzVersionStale,
+  WalnutAdminExceptionClientMismatch,
+} from '@walnut-server/exceptions/business/auth'
 import { SysUserDeviceSharedService, SysUserLockService } from '@walnut-server/identity'
 import { AppTokenService } from '@walnut-server/token'
+import { AppDayjs } from '@walnut-server/utils/dayjs'
+import { DefaultClientType, DefaultRealm } from '@walnut/contract'
+import { AuthClientPolicyService } from '../client/client-policy.service'
 import { AuthRefreshSharedService } from '../refresh/shared/refresh.shared.service'
 import { AuthSessionService } from '../session/session.service'
 
@@ -22,27 +29,75 @@ export class AuthSharedService {
     private readonly authSessionService: AuthSessionService,
     private readonly userLockService: SysUserLockService,
     private readonly cacheAuthzService: AppTechCacheAuthzService,
+    // P1-3/P1-1：端级策略 + 登录入口 realm 绑定
+    private readonly clientPolicyService: AuthClientPolicyService,
   ) {}
 
   /**
    * @description generate auth tokens, return accessToken and refreshToken
+   *
+   * P1-2/P1-3（2026-12-11）：`clientContext` 由登录入口解析（header / body / 默认
+   * admin-web）。本方法负责：
+   * 1. realm 绑定校验（`AUTH_REALM_ENFORCE` 关闭时只观察）；
+   * 2. 读端级策略、应用「拒绝 / 替换 / 共享」与 max_sessions；
+   * 3. 会话记录写入 realm/clientType/绝对上限，AT/RT claims 同步；RT 行写 client_type。
+   *
+   * 不传 `clientContext` 的旧调用方保持 admin / admin-web 行为（零回归）。
    */
   async generateAuthTokens(
     payload: IWalnutAdminAccessTokenPayload,
     deviceId: string,
     em?: EntityManager,
     sessionKey?: string,
+    clientContext?: IWalnutAdminClientContext,
   ) {
-    // 1. create auth session
+    const context: IWalnutAdminClientContext = clientContext ?? {
+      clientType: DefaultClientType,
+      realm: DefaultRealm,
+      isBrowser: true,
+      declared: false,
+    }
+
+    // P1-1：账号域由登录入口决定；用户实体上的 realm 是权威值。不一致 =
+    // 「在错误的入口登录了另一个账号域」——强制模式拒绝，观察模式只告警。
+    const userRealm = payload.realm ?? DefaultRealm
+    if (context.realm !== userRealm) {
+      const detail =
+        `realm mismatch: entry=${context.realm}, user=${userRealm}, userId=${payload.userId}, ` +
+        `clientType=${context.clientType}`
+      if (this.clientPolicyService.isRealmEnforced()) {
+        this.logger.warn(`Login denied by AUTH_REALM_ENFORCE: ${detail}`)
+        throw new WalnutAdminExceptionClientMismatch()
+      }
+      this.logger.warn(`[AuthRealmObserve] ${detail}`)
+    }
+
+    // 策略按「用户实际 realm × 入口 clientType」读取：观察模式下的跨域登录仍按
+    // 用户所属账号域取策略，避免 app 用户套用 admin 的绝对上限。
+    const policy = await this.clientPolicyService.resolve(userRealm, context.clientType)
+    const absoluteTtlSeconds = await this.clientPolicyService.resolveAbsoluteTtlSeconds(policy)
+    const absoluteExpiresAt = AppDayjs().add(absoluteTtlSeconds, 'seconds').toDate()
+
+    // P1-3：先按策略处理既有会话（拒绝由 generateRefreshToken 的现役行判定兜底）
+    await this.authRefreshSharedService.applyNewLoginPolicy(payload.userId, deviceId, policy, em)
+
+    // 1. create auth session（P1-2/P1-6：realm / clientType / 绝对上限随会话写入）
     const { sessionId, authSessionKey } = await this.authSessionService.createAuthSession(
       payload.userId,
       deviceId,
       sessionKey,
+      {
+        realm: userRealm,
+        clientType: context.clientType,
+        absoluteExpiresAt: absoluteExpiresAt.getTime(),
+      },
     )
 
     // F-06：sessionKey 是会话签名派生根密钥（Redis 只存哈希、原文只回传给客户端一次）；
     // 打 sessionId 足以定位会话，打 key 等于把会话根密钥写进轮转日志。
-    this.logger.log(`Auth Session created, sessionId: ${sessionId}`)
+    this.logger.log(
+      `Auth Session created, sessionId: ${sessionId}, clientType: ${context.clientType}`,
+    )
 
     // 2. generate access token with sid + av（P0-2：授权版本号进 AT，JWT 层逐请求比对）
     // 架构复审 P0：签完立即复读版本；若期间发生角色/状态变更，本 AT 的 payload 可能是
@@ -50,6 +105,8 @@ export class AuthSharedService {
     const av = await this.cacheAuthzService.getVersion(payload.userId)
     const accessToken = await this.tokenService.generateJwtAccessToken({
       ...payload,
+      realm: userRealm,
+      ct: context.clientType,
       sid: sessionId,
       av,
     })
@@ -69,6 +126,11 @@ export class AuthSharedService {
         deviceId,
         sessionId,
         em,
+        {
+          clientType: context.clientType,
+          realm: userRealm,
+          absoluteExpiresAt,
+        },
       )
     } catch (error) {
       // 补偿删除失败不得掩盖原始 40109 语义（否则客户端拿到 50000 而不是 DuplicateSignIn）

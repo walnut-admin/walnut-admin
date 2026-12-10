@@ -15,3 +15,21 @@ export const WalnutAdminConstCookieKeys = {
   /** Request signature ticket */
   SIGN_TICKET: 'SIGN_TICKET',
 } as const
+
+/**
+ * 非浏览器端的凭据通道（P1-4，2026-12-11）。
+ *
+ * Web / 桌面壳继续用 HttpOnly cookie；小程序 / 原生 App 没有 cookie jar，改用
+ * header 交付 deviceId 与 refresh token（jti）。刷新/登出共用同一套轮换与撤销语义。
+ */
+export const WalnutAdminConstAuthHeaderKeys = {
+  /** 服务端签发的 deviceId（d1_...） */
+  DEVICE_ID: 'x-device-id',
+  /** refresh token 的 jti（登录/刷新响应体同名字段回传） */
+  REFRESH_TOKEN: 'x-refresh-token',
+  /** 客户端形态声明（admin-web / admin-desktop / miniapp / mobile-app） */
+  CLIENT_TYPE: 'x-client-type',
+} as const
+
+/** 刷新令牌的 body 字段（非浏览器端可用 body 替代 header） */
+export const WalnutAdminConstRefreshTokenBodyField = 'refreshToken'

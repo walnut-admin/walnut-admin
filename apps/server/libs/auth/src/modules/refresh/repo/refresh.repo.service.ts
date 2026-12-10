@@ -39,6 +39,26 @@ export class AuthRefreshRepositoryService {
   }
 
   /**
+   * @description 某用户某端的全部现役 RT 行（P1-3：max_sessions / 并发策略判定）
+   */
+  async findActiveByUserIdAndClientType(userId: string, clientType: string, em?: EntityManager) {
+    return this.getRepository(em).find({
+      where: { userId, clientType, revoked: false },
+      order: { createdAt: 'ASC' },
+    })
+  }
+
+  /**
+   * @description 某用户全部现役 RT 行（P1-5 会话列表 / revoke-all）
+   */
+  async findActiveByUserId(userId: string, em?: EntityManager) {
+    return this.getRepository(em).find({
+      where: { userId, revoked: false },
+      order: { createdAt: 'ASC' },
+    })
+  }
+
+  /**
    * @description find refresh token by device id and user id
    *
    * revoke-and-insert（2026-10-27）后同 (user, device) 维度是多行（历轮 revoked 旧行 +
@@ -190,6 +210,10 @@ export class AuthRefreshRepositoryService {
       revokeReason?: IWalnutAdminConstRevokeRTType
       // P0-4：轮换/回填会话归属
       sessionId?: string
+      // P1-2/P1-6：端类型与绝对上限（登录/轮换写入）
+      clientType?: string
+      realm?: string
+      absoluteExpiresAt?: Date
     },
     em?: EntityManager,
   ) {
@@ -208,6 +232,15 @@ export class AuthRefreshRepositoryService {
     if (data.sessionId !== undefined) {
       document.sessionId = data.sessionId
     }
+    if (data.clientType !== undefined) {
+      document.clientType = data.clientType
+    }
+    if (data.realm !== undefined) {
+      document.realm = data.realm
+    }
+    if (data.absoluteExpiresAt !== undefined) {
+      document.absoluteExpiresAt = data.absoluteExpiresAt
+    }
 
     await this.getRepository(em).save(document)
     return document
@@ -225,6 +258,10 @@ export class AuthRefreshRepositoryService {
       expiredAt: Date
       // P0-4：新行必写 session_id（旧行可空）
       sessionId: string
+      // P1-2/P1-6：登录跳板写入端类型与绝对上限
+      clientType?: string
+      realm?: string
+      absoluteExpiresAt?: Date
     },
     em?: EntityManager,
   ) {

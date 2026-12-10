@@ -68,6 +68,15 @@ export class SysUserEntity {
 
   // 原 roles: ObjectId[] 拆为关联表 sys_user_role（见 user-role.entity.ts）
 
+  /**
+   * 账号域（P1-1）：`admin`（后台）/ `app`（C 端）。现有行由迁移回填 admin；
+   * 新用户按登录入口的 realm 写入。用户角色轴按 realm 过滤（app 用户不会进入
+   * admin 角色轴）。
+   */
+  @Index('idx_sys_user_realm')
+  @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
+  realm: string
+
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date
 

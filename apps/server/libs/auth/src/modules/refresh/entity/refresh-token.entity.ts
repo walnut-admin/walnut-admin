@@ -39,6 +39,28 @@ export class AuthRefreshTokenEntity {
   @Column({ type: 'uuid', name: 'session_id', nullable: true })
   sessionId: string | null
 
+  /**
+   * P1-2：端类型（RT 行是端级会话策略与跨端混用拒绝的权威来源）。
+   * 旧行由迁移回填 `admin-web`；新行按登录入口写入。
+   */
+  @Index('idx_rt_client_session', ['clientType', 'sessionId'])
+  @Column({ type: 'varchar', length: 24, name: 'client_type', default: 'admin-web' })
+  clientType: string
+
+  /**
+   * P1-5：会话所属账号域（会话列表按 realm 过滤 / 审计归因）。
+   * 旧行迁移回填 `admin`；新行按登录用户 realm 写入。
+   */
+  @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
+  realm: string
+
+  /**
+   * P1-6：绝对会话上限。轮换不重置（滑动 `expiredAt` 可以续，绝对上限不能）。
+   * 旧行迁移回填 `expired_at`；新行按 client policy / D5 默认写入。
+   */
+  @Column({ type: 'timestamptz', name: 'absolute_expires_at', nullable: true })
+  absoluteExpiresAt: Date | null
+
   @Column({ type: 'text', name: 'encrypted_token' })
   encryptedToken: string
 

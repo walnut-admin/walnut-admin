@@ -1,0 +1,175 @@
+import type { IWalnutAdminClientType } from '@walnut/contract'
+import type { EntityManager } from 'typeorm'
+import { Injectable, Logger } from '@nestjs/common'
+import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
+import { runAfterCommit } from '@walnut-server/db'
+import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import { AuthRefreshTokenEntity } from '../refresh/entity/refresh-token.entity'
+import { AuthRefreshRepositoryService } from '../refresh/repo/refresh.repo.service'
+import { AuthSessionService } from './session.service'
+
+/**
+ * 会话管理（P1-5，2026-12-11）。
+ *
+ * 数据源是 `auth_refresh_token` 的现役行（`revoked=false`）：会话列表、按 sid 踢、
+ * 全端登出都落在这一张表上，Redis 会话键只负责「AT 存活判定」。
+ *
+ * 「踢人后旧 AT 下一次请求即失败」的机制：撤 RT 行 + 删 `AUTH:SESSIONS` 键 →
+ * `JwtAccessTokenStrategy` 查无会话直接 40101，不等待 AT 过期。
+ */
+@Injectable()
+export class AuthSessionManagementService {
+  private readonly logger = new Logger(AuthSessionManagementService.name)
+
+  constructor(
+    private readonly authRefreshRepo: AuthRefreshRepositoryService,
+    private readonly authSessionService: AuthSessionService,
+  ) {}
+
+  /** 当前用户的现役会话（按创建时间升序）；realm 由调用方从 AT 取 */
+  async listSessions(
+    userId: string,
+    filter: {
+      realm?: string
+      clientType?: IWalnutAdminClientType
+      deviceId?: string
+      currentSid?: string
+    },
+  ) {
+    const rows = await this.authRefreshRepo.findActiveByUserId(userId)
+
+    return rows
+      .filter((row) =>
+        filter.realm !== undefined && filter.realm !== '' ? row.realm === filter.realm : true,
+      )
+      .filter((row) =>
+        filter.clientType !== undefined ? row.clientType === filter.clientType : true,
+      )
+      .filter((row) =>
+        filter.deviceId !== undefined && filter.deviceId !== ''
+          ? row.deviceId === filter.deviceId
+          : true,
+      )
+      .map((row) => this.toSessionView(row, filter.currentSid))
+  }
+
+  /**
+   * 踢掉指定会话（只允许操作当前用户自己的会话）。
+   *
+   * 一个会话对应一条现役 RT 行；撤销按 (user, device) 维度生效 —— 同设备轮换后的
+   * 历史行一并撤销（语义正确：该设备上这个账号的全部现役令牌作废）。
+   */
+  async revokeSessionBySid(
+    userId: string,
+    sid: string,
+    em?: EntityManager,
+  ): Promise<{ deviceId: string; sid: string }> {
+    const target = normalizeSid(sid)
+    const rows = await this.authRefreshRepo.findActiveByUserId(userId, em)
+    const row = rows.find((item) => normalizeSid(item.sessionId ?? '') === target)
+
+    if (!row) {
+      throw new WalnutAdminExceptionDataNotFound()
+    }
+
+    await this.authRefreshRepo.updateRevokedAndReason(
+      userId,
+      row.deviceId,
+      true,
+      em,
+      WalnutAdminConstRevokeRTType.userKickOther,
+    )
+
+    await runAfterCommit(async () => {
+      if (row.sessionId !== null && row.sessionId !== '') {
+        await this.authSessionService.revokeSession(userId, row.deviceId, row.sessionId)
+      } else {
+        await this.authSessionService.revokeSession(userId, row.deviceId)
+      }
+    })
+
+    this.logger.log(
+      `Session revoked: userId=${userId}, sid=${row.sessionId}, device=${row.deviceId}`,
+    )
+
+    return { deviceId: row.deviceId, sid: row.sessionId ?? sid }
+  }
+
+  /**
+   * 全端登出。`keepCurrent=true` 时保留当前 AT 对应的会话（“退出其他设备”语义）。
+   *
+   * @returns 被撤销的会话数
+   */
+  async revokeAllSessions(
+    userId: string,
+    options: { keepCurrent?: boolean; currentSid?: string },
+    em?: EntityManager,
+  ): Promise<{ revoked: number }> {
+    const currentSid =
+      options.currentSid !== undefined && options.currentSid !== ''
+        ? normalizeSid(options.currentSid)
+        : undefined
+    const rows = await this.authRefreshRepo.findActiveByUserId(userId, em)
+
+    const targets = rows.filter((row) => {
+      if (options.keepCurrent !== true || currentSid === undefined) {
+        return true
+      }
+      return normalizeSid(row.sessionId ?? '') !== currentSid
+    })
+
+    const byDevice = new Map<string, AuthRefreshTokenEntity[]>()
+    for (const row of targets) {
+      const list = byDevice.get(row.deviceId) ?? []
+      list.push(row)
+      byDevice.set(row.deviceId, list)
+    }
+
+    for (const deviceId of byDevice.keys()) {
+      await this.authRefreshRepo.updateRevokedAndReason(
+        userId,
+        deviceId,
+        true,
+        em,
+        WalnutAdminConstRevokeRTType.userKickOther,
+      )
+    }
+
+    await runAfterCommit(async () => {
+      for (const [deviceId, deviceRows] of byDevice) {
+        for (const row of deviceRows) {
+          if (row.sessionId !== null && row.sessionId !== '') {
+            await this.authSessionService.revokeSession(userId, deviceId, row.sessionId)
+          } else {
+            await this.authSessionService.revokeSession(userId, deviceId)
+            break
+          }
+        }
+      }
+    })
+
+    this.logger.log(`All sessions revoked: userId=${userId}, keepCurrent=${!!options.keepCurrent}`)
+
+    return { revoked: targets.length }
+  }
+
+  private toSessionView(row: AuthRefreshTokenEntity, currentSid?: string) {
+    const sid = row.sessionId ?? null
+
+    return {
+      sid,
+      deviceId: row.deviceId,
+      clientType: row.clientType,
+      realm: row.realm,
+      createdAt: row.createdAt,
+      expiresAt: row.expiredAt,
+      absoluteExpiresAt: row.absoluteExpiresAt,
+      current: sid !== null && normalizeSid(sid) === normalizeSid(currentSid ?? ''),
+    }
+  }
+}
+
+/** sid 归一：RT JWT 里是 32 位 hex，PG uuid 列带连字符 —— 比较前统一去连字符小写 */
+function normalizeSid(value: string): string {
+  return value.replaceAll('-', '').toLowerCase()
+}

@@ -22,6 +22,8 @@ import { MurLockAdapter } from './murlock.adapter'
         redisOptions: {
           url: `redis://${configService.get('app.redis.host')}:${configService.get('app.redis.port')}`,
           password: configService.get('app.redis.pass'),
+          // 可选逻辑库（默认 0）：集成测试租 1~15，锁键不落 dev 缓存
+          db: configService.get<number>('app.redis.db') ?? 0,
         },
         wait: 100,
         maxAttempts: 50,

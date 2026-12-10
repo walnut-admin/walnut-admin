@@ -55,10 +55,22 @@ export class AppTokenService implements IWalnutAdminTokenTtl {
 
   /**
    * @description generate simple jwt refresh token with jti sign
+   *
+   * P1-2：签发时把 realm / clientType 写入 RT claims（与 RT 行 `client_type` 双源
+   * 校验）；旧调用方不传时保持 `{ jti, sid }` 形态（滚动升级兼容）。
    */
-  async generateJwtRefreshToken(jti: string, sid: string) {
+  async generateJwtRefreshToken(
+    jti: string,
+    sid: string,
+    claims?: { realm?: string; ct?: string },
+  ) {
     return this.jwtService.signAsync(
-      { jti, sid },
+      {
+        jti,
+        sid,
+        ...(claims?.realm !== undefined && claims.realm !== '' ? { realm: claims.realm } : {}),
+        ...(claims?.ct !== undefined && claims.ct !== '' ? { ct: claims.ct } : {}),
+      },
       {
         secret: this.getRefreshTokenSecret(),
         expiresIn: `${this.getRefreshTokenExpireSeconds()}s`,
@@ -87,9 +99,9 @@ export class AppTokenService implements IWalnutAdminTokenTtl {
    */
   async getJwtAccessTokenPayload(
     user: IWalnutAdminAccessTokenPayloadInput,
-    { isTrusted }: { isTrusted: boolean },
+    { isTrusted, clientType }: { isTrusted: boolean; clientType?: string },
   ): Promise<IWalnutAdminAccessTokenPayload> {
-    const { id, roles_list, userName, currentRole, roleMode, mfaSetup } = user
+    const { id, roles_list, userName, currentRole, roleMode, mfaSetup, realm } = user
 
     const userId = id
 
@@ -108,6 +120,11 @@ export class AppTokenService implements IWalnutAdminTokenTtl {
       currentRole: currentRole as string,
       roleMode,
       currentRoleName: activeRoles?.find((i) => i.id === currentRole)?.roleName as RoleType,
+      // P1-1/P1-2：账号域始终取用户实体（权威），端类型由签发点传入
+      realm: (realm as IWalnutAdminAccessTokenPayload['realm']) ?? 'admin',
+      ...(clientType !== undefined && clientType !== ''
+        ? { ct: clientType as IWalnutAdminAccessTokenPayload['ct'] }
+        : {}),
       mfaSetup,
       mfaVerified: isTrusted,
     }

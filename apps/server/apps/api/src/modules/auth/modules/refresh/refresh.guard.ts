@@ -2,9 +2,8 @@ import { ExecutionContext, Injectable } from '@nestjs/common'
 import { AuthGuard } from '@nestjs/passport'
 
 import { AuthRefreshSharedService } from '@walnut-server/auth'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
-import { getWalnutAdminCookie } from '@walnut-server/cookie'
+import { getWalnutAdminRefreshTokenJti } from '@walnut-server/cookie'
 import { WalnutAdminExceptionRefreshTokenExpired } from '@walnut-server/exceptions/business/auth'
 import isNil from 'lodash/isNil.js'
 
@@ -19,10 +18,11 @@ export class JwtRefreshGuard extends AuthGuard(WalnutAdminConstAppAuthStrategy.J
   override async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
 
+    // P1-4：cookie → `x-refresh-token` header → body.refreshToken 三通道同一套轮换语义。
     // 查无或已撤销（revoke-and-insert 轮换后的旧行）→ 40102：重放/错峰迟到请求在
-    // guard 层即死，不进轮换事务
+    // guard 层即死，不进轮换事务。
     const rawToken = await this.authRefreshSharedService.getTokenByJti(
-      getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.RT_JTI),
+      getWalnutAdminRefreshTokenJti(request) ?? '',
     )
 
     // put the real refresh token in request（passport 策略从这取值验签）

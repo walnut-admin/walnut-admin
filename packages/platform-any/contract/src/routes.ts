@@ -10,6 +10,9 @@ export const AuthRoutes = {
   REFRESH: '/auth/refresh',
   PERMISSIONS: '/auth/permissions',
   KEYS: '/auth/keys',
+  // P1-5 会话管理：当前用户自己的会话列表 / 按 sid 踢 / 全端登出
+  SESSIONS: '/auth/sessions',
+  SESSIONS_REVOKE_ALL: '/auth/sessions/revoke-all',
   MFA_STATUS: '/auth/mfa/status',
   MFA_VERIFY: '/auth/mfa/verify',
   OTP_SEND: '/auth/otp/send',

@@ -1,11 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { PassportStrategy } from '@nestjs/passport'
 
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-
-import { getWalnutAdminCookie } from '@walnut-server/cookie'
+import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { Strategy } from 'passport-local'
+import { resolveClientContext } from '../client/client-context'
 import { otpType, WALNUT_ADMIN_OTP_STRATEGY } from './const/otp.const'
 import { OtpVerifyDTO } from './dto/otp.dto'
 import { OtpService } from './otp.service'
@@ -46,8 +45,15 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.verifyCodeError' })
     }
 
-    const deviceId = getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID)
+    const deviceId = getWalnutAdminDeviceId(request) ?? ''
+    const clientContext = resolveClientContext(request)
 
-    return this.otpService.validateIdentity(type, identifier, request.language, deviceId)
+    return this.otpService.validateIdentity(
+      type,
+      identifier,
+      request.language,
+      deviceId,
+      clientContext.clientType,
+    )
   }
 }
