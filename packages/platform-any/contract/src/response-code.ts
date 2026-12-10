@@ -71,6 +71,11 @@ export const WalnutAdminConstAppResponseCode = {
   UNAUTHORIZED_ACCOUNT_LOCKED: 40118,
   /** 敏感操作验证失败 */
   UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED: 40119,
+  /**
+   * 授权版本落后（P0-2）：角色变更 / 禁用 / 软删 / 改密 / 全端登出后，旧 AT 的 `av`
+   * 与 Redis 当前版本不一致。与 40101「AT 过期」区分：客户端应强制刷新令牌。
+   */
+  UNAUTHORIZED_AUTHZ_VERSION_STALE: 40120,
   /** 自定义错误码预留：40191-40199 */
 
   // ----- 403 Forbidden -----
