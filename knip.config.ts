@@ -43,7 +43,8 @@ import type { KnipConfig } from 'knip'
  *
  * 2026-11-02 用同一份配置做过 A/B 探针（往包的 `src/index.ts` 各追加一行
  * `export const __PROBE = 1`，跑 `pnpm knip`，然后 `git checkout --` 还原）：
- *   · `packages/platform-web/http/src/index.ts` —— **报出来了**；
+ *   · `packages/platform-web/http/src/index.ts` —— **报出来了**（该包 2026-12-10 已搬到
+ *     `packages/platform-any/http`，探针结论与路径无关）；
  *   · `packages/platform-any/contract/src/index.ts` —— **没报**（同一个开关、同一次运行）。
  *
  * 所以「barrel 里的死导出能不能看见」目前**因包而异**，原因未查清（contract 是唯一带
@@ -112,6 +113,13 @@ const config: KnipConfig = {
       // （所以不必手写进 `entry`）；而入口背后的 `tsrs` 正是这样进入依赖图的。
       project: ['src/**/*.{ts,tsx,vue}', 'build/**/*.ts'],
       vite: false,
+      // `@iconify/vue` 由 **构建期的虚拟模块**消费：`@walnut/vite-config` 的 iconify 插件把
+      // `import { addCollection } from '@iconify/vue'` 生成到 `virtual:icon/bundle` 里
+      // （`src/main.ts` 只 import 这个虚拟 id），Vite 再以 **app 根** 为基准解析裸包名 ——
+      // 所以它必须声明在本包里，但 import 字符串在 tooling 里、虚拟模块又不在文件系统上，
+      // knip 的 import 图两处都看不见（2026-12-10 实测：删掉它 `pnpm build` 直接
+      // "failed to resolve import @iconify/vue from virtual:icon/bundle"）。
+      ignoreDependencies: ['@iconify/vue'],
       ignore: [
         // `unplugin-vue-components` 自动注册：组件目录的 `index.ts` 默认导出与 .vue 文件
         // 都不在 import 图里（实际消费者是模板里的标签名）。这是本仓唯一必须整块豁免的目录。
@@ -217,10 +225,11 @@ const config: KnipConfig = {
         'src/components/**/index.ts',
       ],
       project: ['src/**/*.{ts,vue}', 'scripts/**/*.ts', 'test/**/*.ts', 'types/**/*.d.ts'],
-      // Batch 4 收口：`@walnut/{types,utils}` / `@wot-ui/ui` / `axios` / `wevu` / `vue`
-      // 都已产生真实 import 边（`home` 页直引共享层、`axios-client.ts` 直引 axios、页面从
-      // `wevu` 取 API；`@wot-ui/ui` 由 `app.vue` 的主题 scss 副作用 import，`vue` 由 SFC /
-      // wevu 编译链消费），不再登记例外。
+      // Batch 4 收口：`@walnut/{types,utils,http}` / `@wot-ui/ui` / `wevu` / `vue`
+      // 都已产生真实 import 边（`home` 页直引共享层、`axios-client.ts` 经 `@walnut/http`
+      // 建实例、页面从 `wevu` 取 API；`@wot-ui/ui` 由 `app.vue` 的主题 scss 副作用 import，
+      // `vue` 由 SFC / wevu 编译链消费），不再登记例外。`axios` 2026-12-10 起不再是 miniapp
+      // 的直接依赖（传输由 `@walnut/http` 封装，ADR 0041）。
       //
       // 这里只保留**静态 import 图确实看不见**的依赖：
       //   · `@wevu/web-apis`：由 `weapp.appPrelude.webRuntime` 在构建期注入 Web API polyfill，
@@ -267,7 +276,7 @@ const config: KnipConfig = {
     'packages/platform-web/client': {
       project: ['src/**/*.ts'],
     },
-    'packages/platform-web/http': {
+    'packages/platform-any/http': {
       project: ['src/**/*.ts'],
     },
     // 纯 `.ts`（WithValue 的 `.tsx` 已于 2026-12-03 Batch 2 删除）：不写 `entry`，
@@ -344,6 +353,15 @@ const config: KnipConfig = {
     // `maestro` 是移动端 E2E 的外部 CLI（apps/mobile-app 的 `test:e2e:android`）：
     // 按 README 装在本机（`%LOCALAPPDATA%\walnut-android\maestro`），刻意不进 npm 依赖。
     'maestro',
+    // `du` 是系统命令（coreutils / Git Bash），出现在 `.github/workflows/release.yml` 的
+    // 体积汇报步骤里（`du -sh` 量 backend / frontend 产物、`du -h` 量 exe / apk）。
+    // 它不是 npm 包，没法也不能声明成依赖；knip 扫 shell 步骤时只能看见这层调用。
+    'du',
+    // `osv-scanner` 是**外部工具**（tooling/scripts/src/ci/osv-scan.ts）：第二审计源，
+    // 官方 release 二进制钉版本、按 README 装进 PATH，刻意不进 npm 依赖 ——
+    // 本机缺失时 `osv:scan` 抛 SkippedError（退出码 3），权威闸门是 CI 的
+    // osv-scanner.yml（官方 action，同版本）。knip 只看得见 spawnSync 的字符串。
+    'osv-scanner',
   ],
 
   // ============================================================

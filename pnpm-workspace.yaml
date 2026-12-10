@@ -402,6 +402,17 @@ overrides:
   # 见 auditConfig 段），不走 override。
   # 验收：pnpm audit 可见面 0 条（D7 后快照为空）+ audit:check 快照闸全绿。
   minimatch@>=11.0.0 <12: 11.0.10
+  # 2026-12-10 audit 新增（miniapp L1 联调批次）：css-what 三条 moderate
+  # （GHSA-2xp8-p559-r942 嵌套选择器栈溢出 / GHSA-4x64-245j-54h4 scope 逃逸 CSS 注入 /
+  # GHSA-9j36-46c5-8qff AST 序列化栈溢出），受影响 >=2.0.0 <8.1.0，补丁 8.1.0。
+  # 树内两条链：css-select@5.2.2（声明 ^6.1.0 → 6.2.2，cheerio 1.2 → csp-guard/compodoc，构建期）
+  # 与 css-select@6.0.0（声明 ^7.0.0 → 7.0.0，svgo 4 → iconify tools，构建期），全部 dev/构建面。
+  # 6.x/7.x 线无回补（8.0 起才修），必须跨 major 强抬到 8.1.0；css-select 5/6 对 css-what
+  # 只用 parse 基础面，8.x API 兼容（8.1.0 已在 weapp-vite/wxml 链上随构建真实运行）。
+  # engines node>=20.19.0，本仓 Node 24.23 满足。
+  # 验收：pnpm -C apps/server build / pnpm --filter @walnut/vite-config lint（cheerio/iconify 面）
+  # + pnpm --filter @walnut/miniapp build:weapp（wxml 链）+ pnpm audit 三条消失 + audit:check 快照闸绿。
+  css-what@>=2.0.0 <8.1.0: 8.1.0
   # moment：阿里云 SDK（@darabonba/typescript → moment / moment-timezone）与
   # winston-daily-rotate-file → file-stream-rotator 两条运行期链。锁文件 2.30.1，带 1 moderate
   # （crafted 非字符串 locale 名导致路径穿越，patched >=2.31.0）。这是 A 清单之外在残余重评估里
@@ -673,7 +684,6 @@ catalog:
   '@types/http-proxy': 1.17.17
   '@types/lodash': 4.17.24
   '@types/lodash-es': 4.17.12
-  '@types/markdown-it': 14.2.0
   '@types/node': 26.6.11
   '@types/passport': 1.0.17
   '@types/passport-jwt': 4.0.1
@@ -705,9 +715,12 @@ catalog:
   # 小程序 Web API 桥（D6）：axios 在构建期经 `weapp.appPrelude.webRuntime`（mode: 'usage'）
   # 拿到 fetch / XHR 注入；1.6.0 与 weapp-vite 7.13.0 锁定的传递版本同版，不引入第二副本。
   '@wevu/web-apis': 1.6.0
-  # Wot UI（D4）：官方 `WotUiResolver` + `weapp.uniApp.include` 兼容层只承诺 2.3.2，
-  # 升级需自行验收；S3 spike 一票决定是否降级 TDesign。
-  '@wot-ui/ui': 2.3.2
+  # Wot UI（D4）：官方 `WotUiResolver` + `weapp.uniApp.include` 兼容层文档仍只承诺
+  # 2.3.2（vite.weapp.dev/integration/wot-ui.html，2026-12-10 复核）。2.5.1 是本仓自行
+  # 验收的升级：resolver 组件表来自 2.3.2 的 global.d.ts，本仓只用 wd-button / wd-cell /
+  # wd-cell-group / wd-input / wd-switch / wd-tag（六个组件 2.3.2→2.5.1 源码除 wd-tag
+  # 一条 plain+dashed 边框修复外字节一致），styles/theme/index.scss 入口不变。
+  '@wot-ui/ui': 2.5.1
   '@zxcvbn-ts/core': 4.3.0
   ali-oss: 6.23.0
   animate.css: 4.1.1
