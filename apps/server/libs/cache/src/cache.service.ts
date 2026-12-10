@@ -24,18 +24,15 @@ interface WalnutAdminCacheContent<T = any> extends IWalnutAdminCacheOptions {
 
 // Note: IWalnutAdminCacheOptions is declared globally in this lib's types.d.ts
 
-/** 生产默认键前缀；`APP_CACHE_PREFIX` 只在集成测试里覆盖（带 RUN_ID） */
-const DEFAULT_CACHE_PREFIX = 'WALNUT_CACHE'
-
-/** 当前进程的键前缀：每次读 env，避免测试 setupFiles 与模块加载顺序耦合 */
-function activeCachePrefix(): string {
+/** 取当前进程的键前缀：每次读 env，避免测试 setupFiles 与模块加载顺序耦合 */
+function activeCachePrefix(fallback: string): string {
   const prefix = process.env.APP_CACHE_PREFIX?.trim()
-  return prefix === undefined || prefix === '' ? DEFAULT_CACHE_PREFIX : prefix
+  return prefix === undefined || prefix === '' ? fallback : prefix
 }
 
-// 辅助函数：去掉 key 的前缀，用于展示
+// 辅助函数：去掉 key 的前缀，用于展示（前缀含末尾 `_`，与拼键同源）
 function getDisplayKey(fullKey: string): string {
-  const cachePrefix = `${activeCachePrefix()}_`
+  const cachePrefix = getWalnutAdminCacheKey('')
   if (fullKey.startsWith(cachePrefix)) {
     return fullKey.substring(cachePrefix.length)
   }
@@ -43,8 +40,11 @@ function getDisplayKey(fullKey: string): string {
 }
 
 function getWalnutAdminCacheKey(key: string) {
-  const cachePrefix = activeCachePrefix()
-  return key.startsWith(cachePrefix) ? key : `${cachePrefix}_${key}`
+  // 默认前缀必须是字面量：apps/e2e/lib/server-consts.test.ts 解析这一行做「与 server
+  // 真源一致」的防漂移断言（镜像常量 ServerCacheKey.PREFIX）；APP_CACHE_PREFIX 只做覆盖。
+  const cachePrefix = 'WALNUT_CACHE'
+  const effectivePrefix = activeCachePrefix(cachePrefix)
+  return key.startsWith(effectivePrefix) ? key : `${effectivePrefix}_${key}`
 }
 
 /**
