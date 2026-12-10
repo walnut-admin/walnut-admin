@@ -17,15 +17,15 @@
 
 ## 2. 关键表与缓存键
 
-| 类型 | 名称                                                     | 作用                                                                                                                                                                                                              |
-| ---- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 表   | `auth_refresh_token`                                     | `jti`、`user_id`、`device_id`、`session_id`、`client_type`、`realm`、`absolute_expires_at`、`encrypted_token`、`expired_at`、`revoked`、`revoke_reason`；同 `(user, device)` 恰一行未撤销现役行（partial unique） |
-| 表   | `sys_user_device`                                        | 设备绑定与 `trusted`；刷新时作为新 AT `mfaVerified` 的来源                                                                                                                                                        |
-| 缓存 | `AUTH:SESSIONS:<userId>:<deviceId>:<sessionId>`          | `{ authSessionKeyHash, realm?, clientType?, absoluteExpiresAt?, createdAt, lastAccessAt }`；TTL 与 RT 同寿命，且不能越过绝对上限                                                                                  |
-| 缓存 | `AUTH:MFA:VERIFIED:<userId>:<deviceId>`                  | 设备级第二因子可信缓存；TTL = AT 有效期，刷新不延长                                                                                                                                                               |
-| 缓存 | `AUTH:PERMISSIONS:<userId>:<deviceId>`                   | 权限缓存；登出/踢人/角色变更时删除                                                                                                                                                                                |
-| 缓存 | `AUTH:USER:VERSION:<userId>` / `AUTH:USER:LIVE:<userId>` | 授权版本与实时快照；改密/全端登出会 INCR/DEL                                                                                                                                                                      |
-| 缓存 | `AUTH:DATA_SCOPE:<epoch>:<userId>`                       | 数据权限描述符；用户角色/部门变化时按 epoch 失效                                                                                                                                                                  |
+| 类型 | 名称                                                     | 作用                                                                                                                                                                                                                                                                                              |
+| ---- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 表   | `auth_refresh_token`                                     | `jti`、`user_id`、`device_id`、`session_id`、`client_type`、`realm`、`absolute_expires_at`、`encrypted_token`、`expired_at`、`revoked`、`revoke_reason`；同 `(user, device, client_type)` 恰一行未撤销现役行（partial unique；`179345` 迁移把旧 `(user, device)` 索引改为三列，同设备可并存多端） |
+| 表   | `sys_user_device`                                        | 设备绑定与 `trusted`；刷新时作为新 AT `mfaVerified` 的来源                                                                                                                                                                                                                                        |
+| 缓存 | `AUTH:SESSIONS:<userId>:<deviceId>:<sessionId>`          | `{ authSessionKeyHash, realm?, clientType?, absoluteExpiresAt?, createdAt, lastAccessAt }`；TTL 与 RT 同寿命，且不能越过绝对上限                                                                                                                                                                  |
+| 缓存 | `AUTH:MFA:VERIFIED:<userId>:<deviceId>`                  | 设备级第二因子可信缓存；TTL = AT 有效期，刷新不延长                                                                                                                                                                                                                                               |
+| 缓存 | `AUTH:PERMISSIONS:<userId>:<deviceId>`                   | 权限缓存；登出/踢人/角色变更时删除                                                                                                                                                                                                                                                                |
+| 缓存 | `AUTH:USER:VERSION:<userId>` / `AUTH:USER:LIVE:<userId>` | 授权版本与实时快照；改密/全端登出会 INCR/DEL                                                                                                                                                                                                                                                      |
+| 缓存 | `AUTH:DATA_SCOPE:<epoch>:<userId>`                       | 数据权限描述符；用户角色/部门变化时按 epoch 失效                                                                                                                                                                                                                                                  |
 
 AT payload 的关键字段（`apps/server/libs/token/src/token.service.ts` 的 `getJwtAccessTokenPayload`）：
 
@@ -43,14 +43,14 @@ AT payload 的关键字段（`apps/server/libs/token/src/token.service.ts` 的 `
 | 方法 / 路径                                          | 守卫要点                                                                       | 说明                                                                                                                                                               |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | POST `/auth/refresh`                                 | Lock/Sign/MFA/JWT Free + `JwtRefreshGuard` + `@WalnutTx()`；**Device 不 Free** | 用 RT jti 换新 AT；RT 支持 cookie → `x-refresh-token` → `body.refreshToken` 三通道；浏览器端回种 cookie，非浏览器端响应体回 `refreshToken`；封禁/锁定设备不得续 AT |
-| POST `/auth/signout`                                 | SignFree + JwtFree + DeviceFree + `JwtRefreshGuard` + `@WalnutTx()`            | 身份由 RT 行给出，AT 过期也能登出；撤本设备 RT 并清三类缓存                                                                                                        |
+| POST `/auth/signout`                                 | SignFree + JwtFree + DeviceFree + `JwtRefreshGuard` + `@WalnutTx()`            | 身份由 RT 行给出，AT 过期也能登出；只撤本 `(user, device, client_type)` 的 RT 与当前 sid 会话，另清本设备权限/MFA 缓存                                             |
 | GET `/auth/sessions`                                 | 全链（登录即可）；`realm` / `clientType` / `deviceId` 可选过滤                 | 列本人现役会话：`sid`、`deviceId`、`clientType`、`realm`、`current`、`expiresAt`、`absoluteExpiresAt`                                                              |
-| DELETE `/auth/sessions/:sid`                         | 全链 + `@WalnutTx()`                                                           | 按会话踢下线：撤该 `(user, device)` 的 RT 行，after-commit 删会话键；下一次请求 40101                                                                              |
+| DELETE `/auth/sessions/:sid`                         | 全链 + `@WalnutTx()`                                                           | 按会话踢下线：只撤该 sid 所属 `(user, device, client_type)` 的 RT 行，同设备其他端保留；after-commit 删该 sid 会话键；下一次请求 40101                             |
 | POST `/auth/sessions/revoke-all`                     | 全链 + `@WalnutTx()`                                                           | 全端登出；`keepCurrent=true` 保留当前会话（“退出其他设备”），返回 `{ revoked }`                                                                                    |
 | POST `/auth/mfa/verify`                              | MFAFree + LockFree + `@WalnutTx()`                                             | 首次绑定 MFA 的收尾；成功后同样轮换 RT（见 [MFA](./mfa.md)）                                                                                                       |
 | POST `/system/user/mfa/totp/verify`                  | MFAFree + LockFree + `@WalnutTx()`                                             | 真 TOTP 码校验成功后轮换 RT                                                                                                                                        |
 | POST `/system/user/mfa/webauthn/authenticate/verify` | MFAFree + LockFree + `@WalnutTx()`                                             | WebAuthn 断言成功后轮换 RT                                                                                                                                         |
-| DELETE `/system/user/device/force-quit/:deviceId` 等 | 全链                                                                           | 自助踢其他设备：撤目标 `(user, device)` RT + 清三键                                                                                                                |
+| DELETE `/system/user/device/force-quit/:deviceId` 等 | 全链                                                                           | 自助踢其他设备：撤目标 `(user, device)` 全部端 RT + 清三键                                                                                                         |
 | PATCH `/system/device/:id/{lock,unlock,ban,unban}`   | 全链 + `system:device:*`                                                       | 封禁 = 踢下线：撤该设备上所有用户的 RT 并断 WS                                                                                                                     |
 
 > 四个会轮换 RT 的入口必须都回种新 `RT_JTI` cookie：`/auth/refresh`、`/auth/mfa/verify`、`/system/user/mfa/totp/verify`、`/system/user/mfa/webauthn/authenticate/verify`。漏回种会让客户端下次刷新拿旧 jti，必然 40102。目前只有登录与 `/auth/refresh` 对非浏览器端在响应体回传 `refreshToken`；MFA 轮换入口仍只回种 cookie，非浏览器端的 MFA 收尾属于未接线。
@@ -85,8 +85,8 @@ sequenceDiagram
     alt 声明 clientType 与 RT 行不一致且 AUTH_CLIENT_ENFORCE
       TX-->>C: 40121 CLIENT_MISMATCH
     else absolute_expires_at 已过
-      RG->>PG: 撤该设备全部 RT（reason=versionUpgrade）
-      RG->>R: 删 AUTH:SESSIONS
+      RG->>PG: 撤该设备该端全部 RT（reason=versionUpgrade）
+      RG->>R: 删该 sid 会话键
       RG-->>C: 40123 SESSION_ABSOLUTE_EXPIRED
     else 验签 + 行锁
       TX->>PG: findByJti(lock=true) 行锁
@@ -101,8 +101,8 @@ sequenceDiagram
 
 为什么能防重放：
 
-- 旧行在轮换事务提交后永久 `revoked=true`。同设备并发/多标签竞争在宽限期内（`AUTH_RT_REUSE_GRACE_SECONDS`，默认 10 秒）仍按 40102 处理；超过宽限期仍拿旧 jti 来换，视为 reuse detection：撤销该设备全部会话、打印 `[AuthMetrics] rt_reuse_detected`、返回 40124。
-- 行锁把「读校验 + 撤销 + 插入」串行化，保证同 `(user, device)` 不会出现两条未撤销行；**恰一路成功由行级撤销保证**，不依赖两个请求同时到达的时序假设。
+- 旧行在轮换事务提交后永久 `revoked=true`。同一 `(user, device, clientType)` 的并发/多标签竞争在宽限期内（`AUTH_RT_REUSE_GRACE_SECONDS`，默认 10 秒）仍按 40102 处理；超过宽限期仍拿旧 jti 来换，视为 reuse detection：当前实现会撤销**该设备全部端**的会话、打印 `[AuthMetrics] rt_reuse_detected`、返回 40124。
+- 行锁把「读校验 + 撤销 + 插入」串行化，保证同 `(user, device, client_type)` 不会出现两条未撤销行；**恰一路成功由行级撤销保证**，不依赖两个请求同时到达的时序假设。`179345` 迁移把现役行唯一索引从 `(user_id, device_id)` 改为三列，同设备可并存 web / 桌面 / 小程序 / App 会话。
 - 绝对上限（`auth_refresh_token.absolute_expires_at`）在轮换中**不重置**：滑动 TTL 可以续，绝对上限到点后 refresh 返回 40123、JWT 层也会撤销会话并拒绝。默认 admin realm 7 天、app realm 30 天，按 `auth_client_policy` 可配。
 - 跨端混用：请求声明的 `clientType` 与 RT 行不一致时，只有 `auth_client_policy.share_token=true` 且 realm 一致才放行；否则 `AUTH_CLIENT_ENFORCE` 开启返回 40121，默认观察模式只打 `[AuthClientObserve]`。
 
@@ -124,13 +124,13 @@ sequenceDiagram
 
   C->>SC: DELETE /auth/sessions/:sid
   SC->>SM: revokeSessionBySid(userId, sid)
-  SM->>PG: 校验 sid 属于本人 → 撤该 (user, device) 全部 RT
+  SM->>PG: 校验 sid 属于本人 → 只撤该端 (user, device, client_type) 的 RT
   SM->>R: after-commit 删 AUTH:SESSIONS（按 sid / 设备）
   SM-->>C: true
 
   C->>SC: POST /auth/sessions/revoke-all { keepCurrent }
   SC->>SM: revokeAllSessions(userId, keepCurrent, currentSid)
-  SM->>PG: 逐设备撤 RT（keepCurrent=true 时跳过当前 sid）
+  SM->>PG: 按 (device, client_type) 逐组撤 RT（keepCurrent=true 时跳过当前 sid）
   SM->>R: after-commit 删对应会话键
   SM-->>C: { revoked: number }
 
@@ -146,23 +146,23 @@ sequenceDiagram
 | 40101         | AT 过期/会话不存在 | JWT 验签失败、AT 过期、`AUTH:SESSIONS` 查无（登出/踢人/按 sid 撤会话后也走这里）；客户端走刷新。注意绝对上限不是 40101，而是 40123 |
 | 40102         | RT 过期/已撤销     | 行不存在、行已过期、设备不匹配、行 `session_id` 与 RT `sid` 不一致；旧 jti 在 reuse 宽限期内也按此处理                             |
 | 40104         | 账号被禁止登录     | 用户禁用、当前角色停用、COMBINE 全角色停用                                                                                         |
-| 40109         | 重复认证           | `on_new_login=reject` 且同 `(userId, deviceId)` 已有现役 RT；先登出或换设备                                                        |
+| 40109         | 重复认证           | `on_new_login=reject` 且同 `(userId, deviceId, clientType)` 已有现役 RT；先登出或换设备                                            |
 | 40120         | 授权版本落后       | 角色/状态/改密/全端登出变更后旧 AT 的 `av` 落后；强制刷新后重拉权限                                                                |
 | 40121         | 端不匹配           | AT/RT 的 `realm` / `ct` 与会话/RT 行不一致；`AUTH_CLIENT_ENFORCE` 开启时拒绝，默认观察模式只告警                                   |
 | 40122         | 端不被允许         | 登录入口白名单不允许该 `clientType`（如 OPAQUE 收到 `miniapp`）                                                                    |
-| 40123         | 会话绝对过期       | `absolute_expires_at` 到点；滑动 TTL 仍有效也不能续，撤销该设备 RT/会话                                                            |
+| 40123         | 会话绝对过期       | `absolute_expires_at` 到点；滑动 TTL 仍有效也不能续，撤销该设备该端 RT + 当前 sid 会话                                             |
 | 40124         | RT 重用            | 旧 jti 超过 `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）被重放；撤销该设备全部会话并打 `[AuthMetrics] rt_reuse_detected`            |
 | 40606 / 40607 | 设备锁定/封禁      | 刷新链不再 DeviceFree；封禁设备不能续 AT                                                                                           |
 
 登出与踢人的撤销范围：
 
-| 触发                                         | RT 范围                                                       | 会话/权限/MFA 缓存                                |
-| -------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------- |
-| `user-logout`（`POST /auth/signout`）        | 本 `(user, device)` 全部 RT                                   | 本设备三键 + 认证后风险结果                       |
-| `DELETE /auth/sessions/:sid`（本人会话）     | 目标 `(user, device)` 全部 RT                                 | 目标设备会话键（after-commit；权限/MFA 不动）     |
-| `POST /auth/sessions/revoke-all`（全端登出） | 该用户全部设备 RT（`keepCurrent=true` 跳过当前 sid 所在设备） | 对应设备会话键（after-commit；权限/MFA 不动）     |
-| `user-kick-other` / `admin-kick`             | 目标 `(user, device)` 全部 RT                                 | 目标设备三键（after-commit）                      |
-| `security-policy`（改密/清密/重置）          | 该用户全部设备 RT                                             | 全设备会话/权限/MFA + 授权版本 INCR + socket 通知 |
+| 触发                                         | RT 范围                                                              | 会话/权限/MFA 缓存                                |
+| -------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------- |
+| `user-logout`（`POST /auth/signout`）        | 本 `(user, device, client_type)` 现役 RT                             | 当前 sid 会话键 + 本设备权限/MFA 缓存 + 风险结果  |
+| `DELETE /auth/sessions/:sid`（本人会话）     | 该 sid 所属 `(user, device, client_type)` 现役 RT                    | 该 sid 会话键（after-commit；权限/MFA 不动）      |
+| `POST /auth/sessions/revoke-all`（全端登出） | 按 `(device, client_type)` 分组撤销；`keepCurrent=true` 跳过当前 sid | 对应会话键（after-commit；权限/MFA 不动）         |
+| `user-kick-other` / `admin-kick`             | 目标 `(user, device)` 全部端 RT                                      | 目标设备三键（after-commit）                      |
+| `security-policy`（改密/清密/重置）          | 该用户全部设备 RT                                                    | 全设备会话/权限/MFA + 授权版本 INCR + socket 通知 |
 
 ## 6. 测试覆盖
 

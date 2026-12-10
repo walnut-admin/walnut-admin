@@ -30,19 +30,19 @@ MFA 解决「第一因子（AT）之外，再来一个只有本人才有的证�
 
 统一响应壳 HTTP 200 + `body.code`。TOTP / WebAuthn 的控制器类级挂 `MFAFree + LockFree`，因此这些自助端点不经过全局 MFA 守卫；真正的访问控制由「已登录 + 因子变更策略」承担。
 
-| 方法 / 路径                                           | 守卫/权限                                         | 说明                                                          |
-| ----------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------- |
-| GET `/auth/mfa/status`                                | MFAFree + LockFree                                | 当前用户/设备可用的 MFA 方法状态                              |
-| POST `/auth/mfa/verify`                               | MFAFree + LockFree + `@WalnutTx()`                | **只认 ticket**；无 ticket → 40115；首次开启的收尾            |
-| POST `/system/user/mfa/totp/generate`                 | MFAFree + LockFree + 因子变更策略                 | 已配置账号必须先有既有因子证明；生成 secret/QR，缓存 30 秒    |
-| POST `/system/user/mfa/totp/bind`                     | MFAFree + LockFree + 因子变更策略 + `@WalnutTx()` | 校验 TOTP 码，落库 secret + 备用码；首次开启成功后签发 ticket |
-| POST `/system/user/mfa/totp/verify`                   | MFAFree + LockFree + `@WalnutTx()`                | 登录/敏感操作共用：TOTP 或备用码；成功后写 verified + 轮换 RT |
-| PUT `/system/user/mfa/totp/status`                    | `system:user:mfa:totp:updateStatus`               | 启用/停用 TOTP 行                                             |
-| DELETE `/system/user/mfa/totp/unbind`                 | MFAFree + LockFree + 因子变更策略 + `@WalnutTx()` | 物理删除 TOTP 行（备用码随行同删），同事务回落 `mfa_setup`    |
-| POST `/system/user/mfa/webauthn/register/options`     | MFAFree + LockFree + 因子变更策略                 | 生成注册 options，challenge 缓存 30 秒                        |
-| POST `/system/user/mfa/webauthn/register/verify`      | MFAFree + LockFree + 因子变更策略                 | 验注册响应并落库；首次开启成功后签发 ticket                   |
-| POST `/system/user/mfa/webauthn/authenticate/options` | MFAFree + LockFree                                | 无启用 WebAuthn 行 → 40401                                    |
-| POST `/system/user/mfa/webauthn/authenticate/verify`  | MFAFree + LockFree + `@WalnutTx()`                | 验断言；成功后写 verified + 轮换 RT                           |
+| 方法 / 路径                                           | 守卫/权限                                          | 说明                                                                    |
+| ----------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------- |
+| GET `/auth/mfa/status`                                | MFAFree + LockFree                                 | 当前用户/设备可用的 MFA 方法状态                                        |
+| POST `/auth/mfa/verify`                               | MFAFree + LockFree + `@WalnutTx()`                 | **只认 ticket**；无 ticket → 40115；首次开启的收尾                      |
+| POST `/system/user/mfa/totp/generate`                 | MFAFree + LockFree + 因子变更策略                  | 已配置账号必须先有既有因子证明；生成 secret/QR，缓存 30 秒              |
+| POST `/system/user/mfa/totp/bind`                     | MFAFree + LockFree + 因子变更策略 + `@WalnutTx()`  | 校验 TOTP 码，落库 secret + 备用码；首次开启成功后签发 ticket           |
+| POST `/system/user/mfa/totp/verify`                   | MFAFree + LockFree + `@WalnutTx()`                 | 登录/敏感操作共用：TOTP 或备用码；成功后写 verified + 轮换 RT           |
+| PUT `/system/user/mfa/totp/status`                    | `system:user:mfa:totp:updateStatus` + 因子变更策略 | 启用/停用 TOTP 行；已配置账号无既有因子证明 → 40115（与 unbind 同判据） |
+| DELETE `/system/user/mfa/totp/unbind`                 | MFAFree + LockFree + 因子变更策略 + `@WalnutTx()`  | 物理删除 TOTP 行（备用码随行同删），同事务回落 `mfa_setup`              |
+| POST `/system/user/mfa/webauthn/register/options`     | MFAFree + LockFree + 因子变更策略                  | 生成注册 options，challenge 缓存 30 秒                                  |
+| POST `/system/user/mfa/webauthn/register/verify`      | MFAFree + LockFree + 因子变更策略                  | 验注册响应并落库；首次开启成功后签发 ticket                             |
+| POST `/system/user/mfa/webauthn/authenticate/options` | MFAFree + LockFree                                 | 无启用 WebAuthn 行 → 40401                                              |
+| POST `/system/user/mfa/webauthn/authenticate/verify`  | MFAFree + LockFree + `@WalnutTx()`                 | 验断言；成功后写 verified + 轮换 RT                                     |
 
 ## 4. 流程图：首次开启 vs 换绑
 
@@ -58,9 +58,9 @@ flowchart TD
   A5 -->|是| A6["置 mfa_setup<br/>按 trusted 写设备信任<br/>写 AUTH:MFA:VERIFIED<br/>轮换 RT"]
   A5 -->|否| X1["40115 MFA_VERIFY_FAILED"]
 
-  P -->|"是：换绑 / 新增"| B1{"本设备 AUTH:MFA:VERIFIED<br/>或 trusted？"}
+  P -->|"是：换绑 / 新增 / 停用"| B1{"本设备 AUTH:MFA:VERIFIED<br/>或 trusted？"}
   B1 -->|否| X2["40115<br/>第一因子不能改因子"]
-  B1 -->|是| B2["允许换绑 / 新增<br/>不签发 ticket"]
+  B1 -->|是| B2["允许换绑 / 新增 / 停用<br/>不签发 ticket"]
   B2 --> B3["下一请求仍由 mfa.guard 判定"]
   B3 -->|"无 ticket 调 /auth/mfa/verify"| X3["40115"]
   B3 -->|"TOTP / WebAuthn verify 成功"| B4["写 AUTH:MFA:VERIFIED<br/>轮换 RT"]
@@ -69,7 +69,7 @@ flowchart TD
 图里的两条「失败路径」是 P0-1 / P0-A 的核心：
 
 - **只有第一因子 AT 的攻击者不能直接调 `/auth/mfa/verify`**：没有 ticket 一律 40115。旧实现把「用户登记过 MFA 类型」当放行条件，等于第一因子即可声明第二因子已完成。
-- **只有第一因子 AT 的攻击者不能换绑**：`generate / bind / unbind / webauthn register` 在账号已有启用因子时，必须先有 `AUTH:MFA:VERIFIED` 或 trusted 设备证明；否则 40115。否则「解绑旧 TOTP → 绑自己的验证器」就是一条完整的绕过链。
+- **只有第一因子 AT 的攻击者不能换绑**：`generate / bind / unbind / totp status / webauthn register` 在账号已有启用因子时，必须先有 `AUTH:MFA:VERIFIED` 或 trusted 设备证明；否则 40115。否则「解绑/停用旧 TOTP → 绑自己的验证器」就是一条完整的绕过链。
 - **首次开启不需要既有证明**：此时没有可被绕过的因子；绑定成功后的 ticket 才是证明。
 - **`/auth/mfa/verify` 不是通用第二因子输入端点**：它只做首次开启的收尾。新设备登录后要输入 TOTP/WebAuthn 码，走的是 `/system/user/mfa/totp/verify` 或 `/system/user/mfa/webauthn/authenticate/verify`。
 
@@ -87,13 +87,13 @@ flowchart LR
 
 ## 5. 失败模式与错误码
 
-| 码    | 含义               | 触发                                                                                            |
-| ----- | ------------------ | ----------------------------------------------------------------------------------------------- |
-| 40114 | 需要 MFA 验证      | 已登录非 visitor 用户 `mfaSetup=false`；账号尚未完成首次 MFA 配置                               |
-| 40115 | MFA 验证失败       | 无 ticket 调 `/auth/mfa/verify`；已配置账号无既有因子证明就换绑；本设备未验证且无 verified 缓存 |
-| 40000 | 业务错误           | TOTP 码错、备用码耗尽、`alreadyBound`、WebAuthn 验签失败、challenge 缺失/过期                   |
-| 40401 | 数据不存在         | 未绑定 TOTP、无启用 WebAuthn 凭证、`unbind` 删除 0 行                                           |
-| 40101 | AT 过期/会话不存在 | 自助 MFA 端点仍要求登录态；AT 过期或会话被撤销需先刷新/重新登录                                 |
+| 码    | 含义               | 触发                                                                                                     |
+| ----- | ------------------ | -------------------------------------------------------------------------------------------------------- |
+| 40114 | 需要 MFA 验证      | 已登录非 visitor 用户 `mfaSetup=false`；账号尚未完成首次 MFA 配置                                        |
+| 40115 | MFA 验证失败       | 无 ticket 调 `/auth/mfa/verify`；已配置账号无既有因子证明就换绑/停用因子；本设备未验证且无 verified 缓存 |
+| 40000 | 业务错误           | TOTP 码错、备用码耗尽、`alreadyBound`、WebAuthn 验签失败、challenge 缺失/过期                            |
+| 40401 | 数据不存在         | 未绑定 TOTP、无启用 WebAuthn 凭证、`unbind` 删除 0 行                                                    |
+| 40101 | AT 过期/会话不存在 | 自助 MFA 端点仍要求登录态；AT 过期或会话被撤销需先刷新/重新登录                                          |
 
 ## 6. 测试覆盖
 

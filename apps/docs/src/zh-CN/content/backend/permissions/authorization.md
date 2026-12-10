@@ -77,6 +77,7 @@ flowchart TD
 
 - **权限缓存通道**：角色/菜单/用户角色变更后，下一次请求可能先撞 40105。客户端重拉 `/auth/permissions` 重建缓存即可，不需要重新登录。
 - **授权版本通道**：同一批变更会在事务提交前 INCR `AUTH:USER:VERSION`，并把 `av` 写进新 AT。旧 AT 的 `av` 落后 → 40120，客户端必须强制刷新；刷新会用数据库实时 membership 重建快照，**不会复活旧角色**。
+  注：`packages/platform-any/contract/src/token.ts` 里 `av` 字段注释仍写「落后即 40101」，实现抛的是 40120；本文档按实现写，源码注释未改。
 
 `AUTH:USER:LIVE` 是「以实时 membership 为准」的落地：JWT strategy 校验版本后，用快照覆盖 AT payload 的 roleIds/roleNames/roleMode/currentRole/mfaSetup。快照自带 `av`，只有与 AT 的 `av` 一致才采用；否则回退 payload，避免并发下旧快照覆盖新 AT。
 
