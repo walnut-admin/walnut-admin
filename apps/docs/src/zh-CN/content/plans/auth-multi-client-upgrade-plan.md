@@ -136,6 +136,51 @@ Client (admin-web / admin-desktop / miniapp / mobile-app)
 
 **P0 不做**：不改表结构（除 P0-4 的 `session_id` 可空列）、不改端侧协议、不引入新组件。
 
+#### 3.1.1 P0 落地进度（2026-12-10 实测）
+
+| ID       | 状态 | 落地要点（以代码为准）                                                                                                                                                                                                                                                                                                                                                           |
+| -------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P0-1     | 完成 | `/auth/mfa/verify` 先原子消费 `AUTH:MFA:TICKET:<userId>:<deviceId>:<sessionId>`（120s，`GETDEL`）；无 ticket → 40115。**ticket 只由首次开启 MFA 的 bind/register 签发**；已配置账号的 generate/bind/unbind/register 必须先有既有因子证明（`AUTH:MFA:VERIFIED` 或 trusted 设备），否则 40115（P0-A 复审修复）。`trusted=false` 不写设备信任；verified 缓存 TTL=AT，刷新不 touch。 |
+| P0-2     | 完成 | AT 增加 `av`；Redis `AUTH:USER:VERSION` + `AUTH:USER:LIVE`；JWT/WS 比对版本并用快照覆盖 `request.user`，**快照 av 必须等于 AT av**（防旧快照覆盖新 AT）；refresh/登录都「读版本→读角色→复读版本」，不一致 40120。失效点：用户 roles/status/roleMode、软删、角色 menus/status/roleName、改密/清密/register、全端登出；INCR 在提交前（失败即回滚，不 fail-open）。                 |
+| P0-3     | 完成 | 覆盖门禁扩到 `apps/api/src` + `libs/*/src` 全部 controller（含 `@Sse`/`@All`）；豁免表 owner/reason/expiresAt，悬空/过期/重复/「已授权或公开却仍登记」都红；新增「@Controller 未被解析」自检；`/auth/keys` 改 root/developer 角色限制。                                                                                                                                          |
+| P0-4     | 完成 | 迁移 `1793430000000-RefreshTokenSessionId.ts`（可空 `session_id` + `idx_rt_session`，本地 up/down/重复 up 已验证）；新行/轮换写 `session_id`，refresh 校验并回填（uuid 归一化）；撤 RT 在 after-commit 同步删会话；40109 补偿删除 session 且不掩盖原错误。                                                                                                                       |
+| P0-5     | 完成 | `findByIds` 按入参顺序；`populatedRolesList` 显式 `ORDER BY user_role.role_id`；COMBINE root 短路改 `includes`；roles guard 单角色 SWITCH 只看 `currentRoleName`；停用角色不进 AT 快照。                                                                                                                                                                                         |
+| P0-6     | 完成 | CI 单测：MFA 绕过/撤销窗口/覆盖门禁/update-safe-role（含大小写归一）；真实 Redis/PG 集成用例：`take` 一次性、5 次锁定、ticket 换 sid/device 失败、`findByIds` 顺序。指标：`getMetricsSnapshot()` + `[AuthzMetrics]` 日志。                                                                                                                                                       |
+| P0-7     | 完成 | 验证码不进日志；邮件原子消费 + 5 次锁定；短信一次性 BizId + 同计数（锁定同时清 visitor/user bizId）；purpose 绑定；`removeVerifyCode` 覆盖 visitor+user；欢迎短信显式下线。                                                                                                                                                                                                      |
+| AUTHZ-07 | 完成 | create/update 的 safe role 判据下沉 service，UUID 去连字符 + 小写归一（P0-B：大写 UUID 不能绕过）；update 同时拒绝 safe role 名称；单测覆盖大小写。                                                                                                                                                                                                                              |
+
+**实测（2026-12-11）**：`pnpm -C apps/server test` 156 files / 1225 tests 全绿；
+`pnpm -C apps/server test:integration` 77 files / 762 passed / 1 skipped 全绿
+（含 `authz-p0.api-spec` 的 P0-A 首次开启闭环、已有 MFA 旁路拒绝、真实 Redis/PG 用例）。
+
+**与审查建议的偏差（已核实，不阻塞验收）**：
+
+1. `AUTH:MFA:VERIFIED` 仍按 `<userId>:<deviceId>` 分键（未把 sid 放进键）：P0-1 的验收口径是
+   「TTL 绑 AT、不再等于 RT」，设备维度 + 短 TTL 已满足；sid 维度留到 P1 会话管理一起做。
+2. `/auth/keys` 采用 root/developer 角色限制而不是新增权限点：权限码必须被真实装饰器锚定，
+   新增 `auth:keys:read` 会让 developer 在无菜单行时反而不可用；角色限制已覆盖 AUTHZ-11。
+3. `GET /system/dict/type/s` 登记为设计豁免而非挂 `DICT.TYPE.READ`：它是登录态前端的公共
+   参考数据通道，原测试明确要求非 root 可用（P2-20）。
+4. 40120 是新增码：admin 拦截器已按 40101 同路径刷新；小程序端目前只识别 40101
+   （其登录/刷新链在 AUTHZ-03 未开通前不会走到该码），P1-4 一并接。
+5. MFA 凭据变更策略以「启用中的因子行数 > 0」判定已配置，**不把裸 `mfa_setup=true`
+   当已配置**：该列是派生标志，脏数据（true 但零因子）若也要求证明会把用户锁死在
+   「无因子可证明」的死胡同；真实攻击面是已存在可被替换的因子。
+6. 覆盖门禁的 `libs` 扫描命中了 `AppSettingController.getPrivateSettings`（登录态前端
+   功能开关）—— 登记为设计豁免，而不是新造一个无法被菜单授予的权限码。
+7. visitor 的「全菜单」特例已删除（`menu.shared.getCorePermissions` 只有 root 读全量
+   菜单）；visitor 走 role_menu 显式授予项。AUTHZ-06 攻击链 A 在应用层关闭。
+8. 角色更新同时保护 root/developer（id 归一比较 + 名称），create 早已拦两者；
+   developer 改名/改菜单/停用路径关闭。
+9. JWT/WS 撤销后的**已建立**连接不会被主动断开（只拦新握手）；列入已知限制，P1-5
+   会话管理/socket 踢人一起做。
+10. `getUserDeviceTrusted` 在 refresh 路径仍未透传 `em`（既有实现）；不影响 P0 判据，
+    P2 顺手收口。
+11. `AUTH:MFA:VERIFIED` 键仍不含 sid（见偏差 1）；`take`/attempts 已有真实 Redis 用例，
+    但门禁仍在 integration 套件而非 CI 单测（CI 无 Redis）。
+12. 覆盖门禁的 glob 自检只校验「@Controller 文件能被解析」，不校验 Nest 运行时注册
+    清单（后者需要启动应用；drift spec 保持零装载）。
+
 ### 3.2 P1 · 多端内核（2-3 周，依赖 D1/D2/D3/D5）
 
 | ID    | 工作项                  | 做法                                                                                                                                                   | 验收                                                      |

@@ -154,21 +154,27 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
   配置缺失时 `functional.guard` 的「缓存无此键」分支放行，显式 `sendEnable/authEnable != 1`
   时才 **50301 EndPointUnavailable**。
 - 发送：`OtpSharedService.sendVerifyCode` 生成 `verifyFigure` 位数字码，邮件/短信走 Bull 队列
-  （不阻塞响应），码写缓存 TTL = `verifyTtl`。
-  - 匿名发送写 `AUTH:VERIFY_CODE:visitor:<identifier>`；
+  （不阻塞响应），码写缓存 TTL = `verifyTtl`。**验证码不进任何日志级别**（P0-7）。
+  - 缓存键带 **purpose**：登录默认 `login`；身份绑定/敏感操作传 `identity:<purpose>`；
+  - 匿名发送写 `AUTH:VERIFY_CODE:visitor:<purpose>:<identifier>`；
   - 已登录的 `system/user/identity/.../send-code` 走带 `userId` 的写法，键为
-    `AUTH:VERIFY_CODE:<userId>:<identifier>`。
-- 校验（`OtpStrategy.validate`）：`email` 比对缓存码；`sms` 固定走阿里云
-  `checkSmsVerifyCode`（发送侧由队列处理器把 Aliyun BizId 写入
-  `AUTH:VERIFY_CODE:aliyun:bizId:visitor:<identifier>`）。错码 → 40000
-  `business.auth.verifyCodeError`；`type` 非法 → 40000 `business.auth.invalidOtpType`。
+    `AUTH:VERIFY_CODE:<userId>:<purpose>:<identifier>`；
+  - 短信通道由阿里云生成码，本地只落 `AUTH:VERIFY_CODE:ALIYUN:BIZID:<scope>:<purpose>:<identifier>`。
+- 校验（`OtpStrategy.validate`）：`email` 走**原子 get-and-delete + 失败计数**
+  （`AppTechCacheCompareAndDelete`：单 Lua 脚本内比对、计数、命中即删；同一码只能成功一次，
+  失败达到 5 次即删码锁定）；`sms` 固定走阿里云 `checkSmsVerifyCode`（BizId 一次性），
+  失败另计入同一套本地计数并在上限时锁定。错码 → 40000 `business.auth.verifyCodeError`；
+  `type` 非法 → 40000 `business.auth.invalidOtpType`。
 - 通过后 `OtpService.validateIdentity` 自管 PG 事务：
   - `user_identity` 已有该标识 → 取对应用户的 AT payload；
   - 无标识且 `newUserSignup` 开启 → 自动建用户 + 建 `user_identity`，发欢迎消息；
     关闭 → **40108 Signup Banned**。
+  - 欢迎**短信**当前**显式下线**（无阿里云欢迎模板）：`SharedWelcomeService` 只写一条
+    warn，不发消息；欢迎邮件维持原实现。重新上线需同时补模板 code / 发送实现 / 文案。
 - 回到 controller 的 `authWithOtp`：`generateAuthTokens`（sessionKey 缺省随机 32 字节，
   因为 OTP 没有 OPAQUE 的共享密钥）、把 identity 标记 `verified`、下发 `RT_JTI`，
-  最后删除验证码缓存。
+  最后 `removeVerifyCode(identifier, userId)` 清 visitor + user 两种作用域、全部 purpose
+  （P0-7；旧实现只删 visitor 键，auth-user 键没有删除调用方）。
 
 ## 3. 登录后链
 
@@ -181,11 +187,18 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
 
 - AT payload（`AppTokenService.getJwtAccessTokenPayload`）：`userId`、`userName`、
   `roleIds`、`roleNames`、`currentRole`、`currentRoleName`、`roleMode`、`mfaSetup`、
-  `mfaVerified`（= 设备 `trusted`）、`sid`。
+  `mfaVerified`（= 设备 `trusted`）、`sid`、`av`（P0-2 授权版本号）。
+- **P0-2 授权版本（authzVersion）**：Redis `AUTH:USER:VERSION:<userId>`（纯整数，
+  `INCR` 失效）。角色整组替换 / 角色授权或停用 / 用户禁用或软删 / 改密（含清密、OPAQUE
+  register）/ 全端登出时 INCR，并删除 `AUTH:USER:LIVE:<userId>` 实时快照。
+  `JwtAccessTokenStrategy.validate` 每次比对 AT 的 `av` 与当前版本：不一致 → **40120
+  `AUTHZ_VERSION_STALE`**（与 40101「AT 过期」区分；客户端按强制刷新处理）。
+  JWT 策略同时用实时快照覆盖 `request.user`（root/visitor 判定与角色集合因此是 live
+  membership，不再依赖登录时快照；快照缺失的滚动发布窗口回退 payload）。
 - 会话记录只存 `SHA-256(sessionKey)`；`sessionKey` 用于双因子签名派生（HKDF），
   客户端丢失后只能重新登录。
 - 服务端不存 AT 黑名单：AT 的失效靠「会话键被删（signout/踢人/改密）→ JWT 层 40101」
-  与「会话键在但撤销事件未覆盖时 sign guard 40112」两道闸。
+  「授权版本落后 → 40120」与「会话键在但撤销事件未覆盖时 sign guard 40112」三道闸。
 
 ### 3.2 refresh 轮换：revoke-and-insert
 
@@ -203,14 +216,18 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
    `getNewAccessToken(jti, deviceId, req.RT.sid, ctx.em)`：
    - **第二道闸**：`findByJti(jti, em, { lock: true })` 在事务内加 `pessimistic_write` 行锁
      （锁只在活跃事务里生效）。读不到 / 已撤销 / `deviceId` 不匹配 → **40102**；
+   - **P0-4 会话一致性**：行上的 `session_id` 非空且与 RT JWT 的 `sid` 不一致 → **40102**；
+     旧行为空时在轮换里回填（`uuid` 列会归一成带连字符形态，比较前统一去连字符）；
    - 行已过期：按 `(userId, deviceId)` 全量撤销后仍抛 **40102**；
    - 查用户与角色、`checkUserAndRoleStatus`（禁用/角色停用 → 40104 族）、
      取设备 `trusted` 作为新 AT 的 `mfaVerified`；
    - **轮换**（`updateRefreshToken`）：旧行置 `revoked=true, revoke_reason='rotate'`，
      生成新 jti（nanoid 24）、新 RT JWT（同 `sid`）、新密文、新过期时间，**INSERT 新行**
-     （同 user / device）；不原地复用旧行；
-   - `touchAuthSessionTTL`（会话键续到 RT 有效期）与 `touchVerifiedCache`（MFA 设备缓存续期）；
-   - 用同一 `sid` 签发新 AT，返回 `{ accessToken, jti: newJti }`。
+     （同 user / device / `session_id`）；不原地复用旧行；
+   - `touchAuthSessionTTL`（会话键续到 RT 有效期）；**不再 touch MFA verified 缓存**
+     （P0-1：该缓存 TTL 固定为 AT 有效期，刷新不延长）；
+   - 用同一 `sid` 签发新 AT（`av` = 当前授权版本），并重建 `AUTH:USER:LIVE:<userId>` 快照；
+     返回 `{ accessToken, jti: newJti }`。
 5. controller 用**新 jti** 重种 `RT_JTI` cookie（`maxAge` = RT 有效期），响应体只回
    `{ accessToken }`。
 
@@ -233,7 +250,9 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
 MFA / Lock 两个 guard 对「无 user」自跳过）：
 
 1. **撤 RT**：`AuthRefreshSharedService.revokeRTForUserDevice` 按 `(userId, deviceId)`
-   一次撤掉该维度全部行（`updateRevokedAndReason`，不传 reason 时保留各行原 reason）。
+   一次撤掉该维度全部行（`updateRevokedAndReason`，不传 reason 时保留各行原 reason），
+   并在事务提交后**同步删除该设备全部会话键**（P0-4：撤销 RT 与删会话收口在同一方法，
+   不再依赖调用方逐个补）。
 2. **清 cookie**：`AppTechCookieService.clearCookie` 把 `RT_JTI` 置为过期。
 3. **事务提交后清缓存**（`AuthSignoutService.clearDeviceCache`）：
    - `AUTH:PERMISSIONS:<userId>:<deviceId>`
@@ -246,32 +265,39 @@ guard 的 40115 首拦）。
 
 ### 3.4 MFA verify 双通道
 
-| 端点                    | 守卫                               | 行为                                                                                                                                                                                                                                                                                                                        |
-| ----------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /auth/mfa/status`  | MFAFree + LockFree                 | 返回 `[{ enabled, type }]`：当前用户/设备可用的 MFA 方法状态                                                                                                                                                                                                                                                                |
-| `POST /auth/mfa/verify` | MFAFree + LockFree + `@WalnutTx()` | body `{ trusted }`；按**用户维度已启用的 MFA 类型数**（`COUNT(DISTINCT type)`，跨设备去重；P2-24）与 `methodsRequiredCount` 比较，不足 → 40000 `business.auth.mfa.verifyFail`；随后把 `sys_user.mfa_setup` 置 true、把 `sys_user_device.trusted` 写成客户端传入值、事务后写 `AUTH:MFA:VERIFIED`，并轮换 RT（新 jti cookie） |
+| 端点                    | 守卫                               | 行为                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /auth/mfa/status`  | MFAFree + LockFree                 | 返回 `[{ enabled, type }]`：当前用户/设备可用的 MFA 方法状态                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `POST /auth/mfa/verify` | MFAFree + LockFree + `@WalnutTx()` | body `{ trusted }`。**P0-1（2026-12-10）起必须先消费一次性 ticket**：只有**首次开启 MFA** 的 TOTP 绑定 / WebAuthn 注册成功后写 `AUTH:MFA:TICKET:<userId>:<deviceId>:<sessionId>`（120s，`GETDEL` 原子消费）；没有 ticket → **40115**（客户端转 MFA Verified 页输入码）。ticket 通过后再比较用户维度已启用类型数与 `methodsRequiredCount`（不足 → 40000）；随后置 `sys_user.mfa_setup=true`；`trusted=true` 才写设备信任（`trusted=false` 不写、也不清既有信任）；事务后写 `AUTH:MFA:VERIFIED`（TTL=AT），并轮换 RT |
 
 真正的第二因子校验发生在系统模块的两个通道，它们同样挂 MFAFree + LockFree，并在成功后
-调用同一轮换：
+调用同一轮换（TOTP/WebAuthn 验证成功后不需要 ticket —— 证明就是本次请求本身）：
 
 - TOTP：`POST /system/user/mfa/totp/verify`
 - WebAuthn：`POST /system/user/mfa/webauthn/authenticate/verify`
 
+**P0-A（安全复审，2026-12-10）**：generate / bind / unbind / webauthn register 都是
+MFAFree 的自助端点 —— 对**已存在启用因子**的账号，必须先有既有因子证明（本设备
+`AUTH:MFA:VERIFIED` 缓存或 trusted 设备），否则 **40115**；这类换绑/新增**不再签发
+ticket**。只有首次开启（启用因子数 = 0）允许无证明注册，并在成功后签发一次 ticket
+用于 `/auth/mfa/verify` 收尾。`sys_user.mfa_setup` 是派生标志，不作为「已配置」的唯一
+判据（避免 true 但零因子的脏数据把用户锁死）。
+
 全局 `mfa.guard` 的判定顺序是：未登录放行 → visitor 角色放行 → `mfaSetup=false` 拒
 **40114** → AT 的 `mfaVerified=true` 放行 → 设备级 `AUTH:MFA:VERIFIED` 缓存命中放行 →
-否则 **40115**。因此 `POST /auth/mfa/verify` 是「登录后的设备可信声明」，不是「输入验证码」
-的端点。
+否则 **40115**。`POST /auth/mfa/verify` 不再是「登录后的设备可信声明」——它是绑定流程
+的收尾动作，且证明来自 ticket（由真实因子校验签发）。
 
 ### 3.5 踢下线与 force-quit
 
 `AuthSignoutService.doSignout` 有四种触发：
 
-| trigger           | 调用方                                                       | 撤销范围                                                                                                                                     | 在线设备                   |
-| ----------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `user-logout`     | `POST /auth/signout`                                         | 本 `(user, device)` 全部 RT + 三类缓存                                                                                                       | 无                         |
-| `user-kick-other` | `DELETE /system/user/device/force-quit/:deviceId` 等自助踢人 | 目标 `(user, device)` 全部 RT（reason=`userKickOther`）                                                                                      | socket 通知                |
-| `admin-kick`      | 管理端 `force-quit`                                          | 同上，reason 由调用方给                                                                                                                      | socket 通知                |
-| `security-policy` | 改密/清密、密码重置链                                        | 该用户**所有设备**的 RT（`revokeRTForUser`）+ 全设备清 `AUTH:SESSIONS` / `AUTH:PERMISSIONS:<user>:*` / `AUTH:MFA:VERIFIED:<user>:*`（P2-32） | 事务提交后批量 socket 通知 |
+| trigger           | 调用方                                                       | 撤销范围                                                                                                                                                                | 在线设备                   |
+| ----------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `user-logout`     | `POST /auth/signout`                                         | 本 `(user, device)` 全部 RT + 三类缓存                                                                                                                                  | 无                         |
+| `user-kick-other` | `DELETE /system/user/device/force-quit/:deviceId` 等自助踢人 | 目标 `(user, device)` 全部 RT（reason=`userKickOther`）                                                                                                                 | socket 通知                |
+| `admin-kick`      | 管理端 `force-quit`                                          | 同上，reason 由调用方给                                                                                                                                                 | socket 通知                |
+| `security-policy` | 改密/清密、密码重置链                                        | 该用户**所有设备**的 RT（`revokeRTForUser`）+ 全设备清 `AUTH:SESSIONS` / `AUTH:PERMISSIONS:<user>:*` / `AUTH:MFA:VERIFIED:<user>:*`（P2-32）+ **授权版本 INCR**（P0-2） | 事务提交后批量 socket 通知 |
 
 P2-12 修复后（2026-10-28）：`user-kick-other` / `admin-kick` 在撤 RT + socket 通知之外，
 事务提交后按设备清 `AUTH:SESSIONS` / `AUTH:PERMISSIONS` / `AUTH:MFA:VERIFIED` 三键。
@@ -335,22 +361,22 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | GET `/auth/permissions`                          | 全链                                                                                                                                           | 无                              | — → `AuthCorePermissionsDTO`（菜单树/路由树/权限串/keepAlive/indexMenuName/affixedTabs/internalIframeList；顶层是首个根节点的 children，P3-4） |
 | POST `/auth/signout`                             | SignFree + DeviceFree + JwtFree + `JwtRefreshGuard`（RT cookie）                                                                               | 无                              | — → `true`（清 RT 行 + `RT_JTI` cookie）                                                                                                       |
-| GET `/auth/keys`                                 | 全链                                                                                                                                           | 无                              | — → `{ B: <EncryptResponse 信封> }`（vendor.baidu）                                                                                            |
+| GET `/auth/keys`                                 | 全链 + `@WalnutAdminDecoratorHasRole([root, developer], OR)`                                                                                   | 角色限制（P0-3）                | — → `{ B: <EncryptResponse 信封> }`（vendor.baidu；visitor / 普通角色 40106）                                                                  |
 | POST `/auth/opaque/user/login/start`             | JwtFree + Functional(`authEnable`)                                                                                                             | 无                              | `{ userName, start }` → base64 `loginResponse`                                                                                                 |
 | POST `/auth/opaque/user/login/finish`            | JwtFree + Functional + `AuthOpaqueUserGuard`                                                                                                   | 无                              | `{ userName, finish }` → `{ accessToken, sessionKey }` + RT cookie                                                                             |
 | POST `/auth/opaque/user/login/client-error`      | JwtFree                                                                                                                                        | 无                              | `{ userName, clientError }` → 恒 40103                                                                                                         |
 | POST `/auth/opaque/user/register/start`          | JWT 生效（无 Free）                                                                                                                            | 无                              | `{ start }` → string；已登录补挂口令（P1-14：不再按 userName 查重）                                                                            |
-| POST `/auth/opaque/user/register/finish`         | JWT 生效 + `@WalnutTx()`                                                                                                                       | 无                              | `{ finish }` → boolean；按 `userId` upsert password identity（存在替换 / 不存在建）                                                            |
+| POST `/auth/opaque/user/register/finish`         | JWT 生效 + `@WalnutTx()`                                                                                                                       | 无                              | `{ finish }` → boolean；按 `userId` upsert password identity（存在替换 / 不存在建）；成功后授权版本 INCR（P0-2）                               |
 | POST `/auth/opaque/user/change-password/start`   | Functional(`change`)                                                                                                                           | `me:auth:opaque:changePassword` | `{ start }` → string                                                                                                                           |
-| POST `/auth/opaque/user/change-password/finish`  | Functional(`change`) + `@WalnutTx()` + 操作日志                                                                                                | `me:auth:opaque:changePassword` | `{ finish }` → boolean；password identity 按 `userId` **upsert**（与 register 同口径）；全设备撤 RT（reason=`updatePass`）                     |
+| POST `/auth/opaque/user/change-password/finish`  | Functional(`change`) + `@WalnutTx()` + 操作日志                                                                                                | `me:auth:opaque:changePassword` | `{ finish }` → boolean；password identity 按 `userId` **upsert**（与 register 同口径）；全设备撤 RT（reason=`updatePass`）+ 授权版本 INCR      |
 | POST `/auth/opaque/admin/password/update/start`  | 全链                                                                                                                                           | `system:user:pass:update`       | `{ id, start }` → string                                                                                                                       |
-| POST `/auth/opaque/admin/password/update/finish` | `@WalnutTx()` + 操作日志                                                                                                                       | `system:user:pass:update`       | `{ id, finish }` → boolean；目标用户 password identity **upsert**（无口令用户建行 ⇒ 管理端设初始口令）；目标用户全设备撤 RT                    |
-| POST `/auth/opaque/admin/password/clear`         | `@WalnutTx()` + 操作日志                                                                                                                       | `system:user:pass:clear`        | `{ id }` → boolean（幂等；删 password identity）                                                                                               |
+| POST `/auth/opaque/admin/password/update/finish` | `@WalnutTx()` + 操作日志                                                                                                                       | `system:user:pass:update`       | `{ id, finish }` → boolean；目标用户 password identity **upsert**（无口令用户建行 ⇒ 管理端设初始口令）；目标用户全设备撤 RT/会话 + 版本 INCR   |
+| POST `/auth/opaque/admin/password/clear`         | `@WalnutTx()` + 操作日志                                                                                                                       | `system:user:pass:clear`        | `{ id }` → boolean（幂等；删 password identity + **security-policy 全端下线**，P0-2）                                                          |
 | POST `/auth/otp/send`                            | JwtFree + Sign + Functional(`authEnable`) + Functional(`sendEnable`) + OTP 限流（P1-16 起动态 `sendLimit`/`sendTtl` 生效且同步 blockDuration） | 无                              | `{ type, identifier }` → boolean；关闭 50301                                                                                                   |
-| POST `/auth/otp/verify`                          | JwtFree + Sign + Functional(`authEnable`) + `OtpGuard` + AuthLog + `@WalnutTx()`                                                               | 无                              | `{ type, identifier, verifyCode }` → `{ accessToken, sessionKey }` + RT cookie                                                                 |
-| POST `/auth/refresh`                             | Lock/Sign/MFA/JWT/Device 全 Free + `JwtRefreshGuard` + `@WalnutTx()`                                                                           | 无                              | RT cookie → `{ accessToken }` + 新 RT cookie                                                                                                   |
+| POST `/auth/otp/verify`                          | JwtFree + Sign + Functional(`authEnable`) + `OtpGuard` + AuthLog + `@WalnutTx()`                                                               | 无                              | `{ type, identifier, verifyCode }` → `{ accessToken, sessionKey }` + RT cookie；码原子消费（一次性 + 5 次失败锁定，P0-7）                      |
+| POST `/auth/refresh`                             | Lock/Sign/MFA/JWT/Device 全 Free + `JwtRefreshGuard` + `@WalnutTx()`                                                                           | 无                              | RT cookie → `{ accessToken }` + 新 RT cookie；行 `session_id` 与 RT JWT `sid` 一致（P0-4）                                                     |
 | GET `/auth/mfa/status`                           | MFAFree + LockFree + `@WalnutTx()`                                                                                                             | 无                              | — → `[{ enabled, type }]`                                                                                                                      |
-| POST `/auth/mfa/verify`                          | MFAFree + LockFree + `@WalnutTx()`                                                                                                             | 无                              | `{ trusted }` → `{ accessToken }` + 新 RT cookie                                                                                               |
+| POST `/auth/mfa/verify`                          | MFAFree + LockFree + `@WalnutTx()`                                                                                                             | 无                              | `{ trusted }`（+ 服务端 ticket）→ `{ accessToken }` + 新 RT cookie；无 ticket → 40115（P0-1）                                                  |
 | POST `/auth/google`                              | JwtFree + SignFree + Functional + `AuthGoogleGuard` + `@WalnutTx()`                                                                            | 无                              | `{ credential }` → `{ accessToken, sessionKey }` + RT cookie                                                                                   |
 | GET `/auth/oauth/gitee/url`                      | JwtFree + Functional                                                                                                                           | 无                              | — → 授权 URL 字符串                                                                                                                            |
 | GET `/auth/oauth/gitee/callback`                 | JwtFree + SignFree + Functional + `OAuthGiteeGuard` + `@WalnutTx()`                                                                            | 无                              | `?code&state` → `@Render` 页面 + SSE 投递                                                                                                      |
