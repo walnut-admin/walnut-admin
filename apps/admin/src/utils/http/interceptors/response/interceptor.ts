@@ -1,6 +1,7 @@
 import type { ResponseBase } from '@walnut/contract'
 import type { AxiosResponse } from 'axios'
 import type { IAppResponseError } from '@/utils/http/types'
+import { getTerminalAuthErrorMessage, isTerminalAuthErrorCode } from '@walnut/client/auth-error'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { removeCurrentPageRequests } from '@walnut/http/adapters/cancel'
 import { get, isArray, set } from 'lodash-es'
@@ -120,6 +121,18 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     // store 只在这一路才需要：顶层取会把它拖进拦截器的模块求值图（store → api → axios → 拦截器）
     await useAppStoreUserAuth().Signout(false)
     return Promise.reject(new Error('Refresh Token Expired'))
+  }
+
+  /**
+   * P1 多端内核的终态错误（2026-12-11 复审）：40121/40122/40123/40124 都不能靠
+   * refresh 自愈 —— 40121/40122 是端不匹配（换端重登），40123/40124 是会话绝对过期 /
+   * RT 重用（服务端已撤销会话）。旧实现没有分支 → 只弹 toast、token 与路由都不清，
+   * 形成「提示但永不登出」的循环。统一 Signout(false)（服务端会话此时已不可用，
+   * 不再调 signout API）并跳登录页。
+   */
+  if (isTerminalAuthErrorCode(code)) {
+    await useAppStoreUserAuth().Signout(false)
+    return Promise.reject(new Error(getTerminalAuthErrorMessage(code)))
   }
 
   // rsa decrypt failed
