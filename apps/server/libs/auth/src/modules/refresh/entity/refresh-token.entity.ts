@@ -33,6 +33,12 @@ export class AuthRefreshTokenEntity {
   @Column({ type: 'text', name: 'device_id' })
   deviceId: string
 
+  // P0-4：RT 行与会话的强关联（RT JWT 的 sid 落库）。旧行可空（滚动升级窗口），
+  // 新行/轮换行必写；刷新时若行值非空且与 RT JWT sid 不一致 → 40102。
+  @Index('idx_rt_session')
+  @Column({ type: 'uuid', name: 'session_id', nullable: true })
+  sessionId: string | null
+
   @Column({ type: 'text', name: 'encrypted_token' })
   encryptedToken: string
 

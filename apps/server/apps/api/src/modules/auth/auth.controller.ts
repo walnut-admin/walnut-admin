@@ -9,18 +9,20 @@ import {
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 
 import type { WalnutTxContext } from '@walnut-server/db'
+import { WalnutAdminConstDecoratorRoleMode } from '@walnut-server/const/decorator/role'
 import { AppTechCookieService } from '@walnut-server/cookie'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger'
 import {
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorEncryptResponse,
+  WalnutAdminDecoratorHasRole,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AuthRoutes } from '@walnut/contract'
+import { AuthRoutes, Role } from '@walnut/contract'
 import { JwtRefreshGuard } from './modules/refresh/refresh.guard'
 
 @Controller(AuthRoutes.BASE)
@@ -78,9 +80,12 @@ export class AuthController {
     return true
   }
 
-  // TODO change controller
+  // P0-3（2026-12-10）：vendor key 是服务端配置，不是「登录即可见」的前端配置。
+  // 旧实现无任何权限/角色元数据（permission.guard 无元数据即放行），visitor / OTP
+  // 自助注册用户都能拿到百度 AK。这里限制到 root / developer（AUTHZ-11）。
   @Get('keys')
   @HttpCode(HttpStatus.OK)
+  @WalnutAdminDecoratorHasRole([Role.ROOT, Role.DEVELOPER], WalnutAdminConstDecoratorRoleMode.OR)
   @ApiWalnutOkResponse({
     description: 'get secret keys (B is an RSA envelope payload string)',
     DTO: AuthSecretKeysResponseDTO,

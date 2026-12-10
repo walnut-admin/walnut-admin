@@ -26,6 +26,7 @@ import {
 } from '@walnut-server/exceptions/base.exception'
 import isNil from 'lodash/isNil.js'
 import { WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION } from '../../identity.ports'
+import { SysUserMfaPolicyService } from '../mfa.policy.service'
 import { SysUserMfaRepositoryService } from '../repo/user_mfa.repo.service'
 import { SysUserMfaWebauthnAuthenticateVerifyDTO } from './webauthn.dto'
 
@@ -62,6 +63,7 @@ export class SysUserMfaWebauthnService {
     private readonly cryptoService: AppTechCryptoService,
     @Inject(WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION)
     private readonly mfaPostVerification: IIdentityMfaPostVerification,
+    private readonly mfaPolicyService: SysUserMfaPolicyService,
   ) {
     this.rpName = this.configService.get('app.name')!
     this.rpID = this.configService.get('auth.mfa.webauthn.rpId')!
@@ -77,6 +79,9 @@ export class SysUserMfaWebauthnService {
     userName: string,
     deviceName: string,
   ) {
+    // P0-A：已配置 MFA 的账号新增/更换 WebAuthn 凭证必须先证明既有因子
+    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId)
+
     // 获取用户已有的 WebAuthn 设备
     const existingDevices = await this.sysUserMfaRepo.findActiveWebauthnByUserId(userId)
 
@@ -120,13 +125,19 @@ export class SysUserMfaWebauthnService {
 
   /**
    * 验证注册响应并保存
+   *
+   * P0-1 / P0-A：只有**首次开启**成功注册才签发 ticket；已配置账号新增凭证必须先有
+   * 既有因子证明（policy），且不产生新 ticket。
    */
   async verifyAndSaveRegistration(
     userId: string,
     deviceId: string,
     deviceName: string,
     response: RegistrationResponseJSON,
+    sessionId?: string,
   ) {
+    const { firstSetup } = await this.mfaPolicyService.assertCanManageFactors(userId, deviceId)
+
     // 从缓存获取 challenge
     const expectedChallenge = await this.cacheMfaService.getWebauthnCache(
       userId,
@@ -193,6 +204,11 @@ export class SysUserMfaWebauthnService {
 
     // 清除 challenge 缓存
     await this.cacheMfaService.delWebauthnCache(userId, deviceId, 'registration')
+
+    // P0-1 / P0-A：ticket 只服务于首次开启的收尾（失败已在上方抛出）
+    if (firstSetup && !isNil(sessionId) && sessionId !== '') {
+      await this.cacheMfaService.setVerificationTicket(userId, deviceId, sessionId)
+    }
 
     return true
   }

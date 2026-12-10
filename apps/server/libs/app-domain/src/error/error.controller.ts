@@ -54,6 +54,7 @@ import { WalnutAdminExceptionEndPointUnavailable } from '@walnut-server/exceptio
 
 import {
   WalnutAdminExceptionAccessTokenExpired,
+  WalnutAdminExceptionAuthzVersionStale,
   WalnutAdminExceptionCapInteractionRequired,
   WalnutAdminExceptionCapRefreshRequired,
   WalnutAdminExceptionDuplicateSignIn,
@@ -157,6 +158,7 @@ export class AppErrorController {
       40117: WalnutAdminExceptionCapRefreshRequired,
       40118: WalnutAdminExceptionUserLocked,
       40119: WalnutAdminExceptionSensitiveVerificationFailed,
+      40120: WalnutAdminExceptionAuthzVersionStale,
       40300: WalnutAdminExceptionForbidden,
       40400: WalnutAdminExceptionNotFound,
       40401: WalnutAdminExceptionDataNotFound,

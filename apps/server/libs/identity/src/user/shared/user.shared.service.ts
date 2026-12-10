@@ -2,7 +2,11 @@ import type { EntityManager } from 'typeorm'
 import type { IIdentityDataScopeInvalidator } from '../../identity.ports'
 import { randomBytes } from 'node:crypto'
 import { Inject, Injectable, Logger } from '@nestjs/common'
-import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import {
+  AppTechCacheAppSettingsService,
+  AppTechCacheAuthzService,
+  AppTechCachePermissionsService,
+} from '@walnut-server/cache'
 import { IWalnutAdminConstRoleMode, WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
@@ -23,6 +27,8 @@ export class SysUserSharedService {
     private readonly tokenService: AppTokenService,
     private readonly sysUserDeviceSharedService: SysUserDeviceSharedService,
     private readonly sysUserRepoService: SysUserRepositoryService,
+    private readonly cachePermissionsService: AppTechCachePermissionsService,
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
     @Inject(WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR)
     private readonly dataScopeInvalidator: IIdentityDataScopeInvalidator,
   ) {}
@@ -129,6 +135,10 @@ export class SysUserSharedService {
 
     // 数据权限一期：SWITCH 模式下 currentRole 直接决定描述符（缓存不带 deviceId），
     // 切换后必须失效，否则最长一个 AT TTL 内仍按旧角色过滤
+    // P0-2：当前角色是授权输入 ⇒ 权限缓存 + live 快照 + 授权版本一并失效
+    // （旧 AT 在下一次请求即 40120，客户端换新 AT 后读到新角色）。
+    await this.cachePermissionsService.delPermissionsForUser(userId)
+    await this.cacheAuthzService.bumpVersion(userId)
     await this.dataScopeInvalidator.invalidateForUser(userId)
 
     return updated
@@ -147,6 +157,9 @@ export class SysUserSharedService {
     const updated = await this.sysUserRepoService.findUserByIdAndUpdate(userId, { roleMode })
 
     // 数据权限一期：COMBINE/SWITCH 的解析口径随 roleMode 变化，缓存必须失效
+    // P0-2：roleMode 同属授权输入 —— 权限缓存/快照/版本一起失效
+    await this.cachePermissionsService.delPermissionsForUser(userId)
+    await this.cacheAuthzService.bumpVersion(userId)
     await this.dataScopeInvalidator.invalidateForUser(userId)
 
     return updated

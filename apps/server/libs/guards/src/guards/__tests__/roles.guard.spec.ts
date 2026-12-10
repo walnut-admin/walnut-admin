@@ -29,7 +29,7 @@ function createContext(user: Record<string, unknown> | null): ExecutionContext {
   } as unknown as ExecutionContext
 }
 
-function createGuard(roleMetadata: unknown, roleMode: unknown): WalnutAdminGuardRole {
+function createGuard(roleMetadata: unknown, roleMode: unknown = undefined): WalnutAdminGuardRole {
   const reflector = {
     getAllAndOverride: (key: string) => {
       if (key === WalnutAdminConstDecoratorRoleMetadataKey.ROLE) {
@@ -104,5 +104,49 @@ describe('role guard：AND + SWITCH 不再静默放行（P3-32）', () => {
         }),
       ),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionNoAccessRolePermission)
+  })
+})
+
+describe('role guard：P0-5 / AUTHZ-30 live 判定', () => {
+  it('cOMBINE + root 不在首位但仍存在 → 放行（不再依赖 roleNames[0]）', async () => {
+    const guard = createGuard(Role.ROOT, WalnutAdminConstDecoratorRoleMode.OR)
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          roleMode: WalnutAdminConstRoleMode.COMBINE,
+          currentRoleName: Role.ADMIN,
+          roleNames: [Role.ADMIN, Role.ROOT],
+        }),
+      ),
+    ).resolves.toBe(true)
+  })
+
+  it('sWITCH + 单角色字符串：只认当前角色（junction 里有 root 但当前是 admin → 40106）', async () => {
+    const guard = createGuard(Role.ROOT)
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          roleMode: WalnutAdminConstRoleMode.SWITCH,
+          currentRoleName: Role.ADMIN,
+          roleNames: [Role.ADMIN, Role.ROOT],
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionNoAccessRolePermission)
+  })
+
+  it('sWITCH + 单角色字符串：当前角色命中 → 放行', async () => {
+    const guard = createGuard(Role.ADMIN)
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          roleMode: WalnutAdminConstRoleMode.SWITCH,
+          currentRoleName: Role.ADMIN,
+          roleNames: [Role.ADMIN, Role.ROOT],
+        }),
+      ),
+    ).resolves.toBe(true)
   })
 })

@@ -61,6 +61,7 @@ export class AppSmsService implements OnModuleInit {
     verifyCode: number,
     expireSeconds: number,
     lang: LocaleType,
+    meta?: { userId?: string; purpose?: string },
   ) {
     if (!phoneNumber) return
 
@@ -72,6 +73,9 @@ export class AppSmsService implements OnModuleInit {
         verifyCode,
         expireSeconds,
         lang,
+        // P0-7：bizId 的缓存作用域必须与发码方一致（登录 visitor / 登录态 user + purpose）
+        userId: meta?.userId,
+        purpose: meta?.purpose,
       },
       // F-29：验证码短信是登录/敏感操作的必经路径 —— 失败保留 job（failed 集合）+
       // failed 事件日志，不再随 removeOnFail 一起被删

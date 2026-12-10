@@ -26,6 +26,7 @@
   "40117": "CAPTCHA Refresh Required",
   "40118": "Account Locked",
   "40119": "Sensitive Operation Required",
+  "40120": "Authorization Changed, Please Refresh",
   "40300": "Forbidden",
   "40400": "Not Found",
   "40401": "Data Not Found",

@@ -168,6 +168,7 @@ function createService(options: IServiceOptions) {
     { findUserByUserName } as never,
     { getValueByUserIdTypeAndPurpose, upsertIdentity } as never,
     identityCrypto as never,
+    { bumpVersion: async () => 1 } as never,
   )
 
   return {

@@ -226,6 +226,7 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
       securityEmail,
       456789,
       300,
+      'identity:security',
     )
 
     const res = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
@@ -246,6 +247,7 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
       securityEmail,
       778899,
       300,
+      'identity:security',
     )
 
     const res = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
@@ -324,6 +326,7 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
       securityEmail,
       667788,
       300,
+      'identity:security',
     )
     const verifyRes = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
       level: 'account_critical',

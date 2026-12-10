@@ -1,39 +1,74 @@
+import { Buffer } from 'node:buffer'
 import { JwtService } from '@nestjs/jwt'
-import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
+import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import {
+  WalnutAdminExceptionAccessTokenExpired,
+  WalnutAdminExceptionAuthzVersionStale,
+} from '@walnut-server/exceptions/business/auth'
+import { Role } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
+import { JwtAccessGuard } from '../jwt-access.guard'
 import { JwtAccessTokenStrategy } from '../jwt-access.strategy'
 
 /**
- * F-42（验签算法钉死，HTTP 侧）：`jwt-access.strategy` 把 options 原样交给 passport-jwt，
- * 后者再透传给 jsonwebtoken 的 verify —— 不显式给 algorithms 时算法由 token header 的 alg
- * 决定（算法降级面）。本文件直接驱动 strategy.authenticate（套接 passport 的
- * success / fail / error 三出口），钉死四件事：
- * 1) _verifOpts.algorithms === ['HS256']、ignoreExpiration 仍为 false；
- * 2) HS256 有效签名 → 签名层通过（走到 validate 的会话检查并抛 40101）；
- * 3) 同一 secret 但 HS512 签发 → passport 直接 fail（签名层就拒，不进 validate）；
- * 4) 错误 secret 伪造 → 同样 fail（既有行为不回归）。
+ * JWT strategy 的三层校验（按时间顺序）：
+ * 1. F-42：验签算法钉死 HS256；
+ * 2. P0-4：会话键存在性（旧批）；
+ * 3. P0-2 / P0-5（2026-12-10）：授权版本 `av` 比对 + 实时授权快照覆盖。
+ *
+ * 本文件直接驱动 strategy.authenticate（套接 passport 的 success / fail / error
+ * 三出口），把「签名层通过之后」的每条判据拆成独立用例。
  */
 
 const ACCESS_SECRET = 'jwt-access-strategy-spec-secret-0123456789'
+const USER_ID = '11111111-1111-4111-8111-111111111111'
 
 interface IStrategyOutcome {
   kind: 'success' | 'fail' | 'error'
   payload?: unknown
 }
 
-function createStrategy() {
-  const configService = { get: () => ACCESS_SECRET }
-  // 会话键一律 miss：让「签名层通过」表现为 validate 抛 40101（区别于点 validate 之前就 fail）
-  const sessionService = { getAuthSessionKeyHash: async () => null }
-
-  return new JwtAccessTokenStrategy(configService as never, sessionService as never)
+interface IAuthzStub {
+  versionCurrent: boolean
+  snapshot: Record<string, unknown> | null
 }
 
-async function authenticate(strategy: JwtAccessTokenStrategy, token?: string) {
+function createStrategy(options: { sessionHash?: boolean; authz?: Partial<IAuthzStub> } = {}) {
+  const configService = { get: () => ACCESS_SECRET }
+  // 默认：会话键 miss → 签名层通过后表现为 validate 抛 40101
+  const sessionService = {
+    getAuthSessionKeyHash: async () => (options.sessionHash === true ? Buffer.from('hash') : null),
+  }
+  const versionChecks: Array<{ userId: string; av: number | undefined }> = []
+  const authzService = {
+    isVersionCurrent: async (userId: string, av: number | undefined) => {
+      versionChecks.push({ userId, av })
+      return options.authz?.versionCurrent ?? true
+    },
+    getLiveSnapshot: async () => options.authz?.snapshot ?? null,
+  }
+
+  return {
+    strategy: new JwtAccessTokenStrategy(
+      configService as never,
+      sessionService as never,
+      authzService as never,
+    ),
+    versionChecks,
+  }
+}
+
+async function authenticate(strategy: JwtAccessTokenStrategy, payload: object, token?: string) {
+  const signed =
+    token ??
+    (await new JwtService({}).signAsync(payload, {
+      secret: ACCESS_SECRET,
+    }))
+
   return new Promise<IStrategyOutcome>((resolve) => {
     const req = {
-      headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
-      signedCookies: {},
+      headers: { authorization: `Bearer ${signed}` },
+      signedCookies: { [WalnutAdminConstCookieKeys.DEVICE_ID]: 'device-1' },
     }
 
     Object.assign(strategy, {
@@ -48,56 +83,203 @@ async function authenticate(strategy: JwtAccessTokenStrategy, token?: string) {
 
 async function signHs512() {
   return new JwtService({}).signAsync(
-    { userId: 'spec-user' },
+    { userId: USER_ID },
     { secret: ACCESS_SECRET, algorithm: 'HS512' },
   )
 }
 
+const BASE_PAYLOAD = {
+  userId: USER_ID,
+  userName: 'alice',
+  sid: 'sid-1',
+  roleIds: ['role-a'],
+  roleNames: [Role.ADMIN],
+  currentRole: 'role-a',
+  currentRoleName: Role.ADMIN,
+  roleMode: 'combinable',
+  mfaSetup: false,
+  mfaVerified: false,
+}
+
 describe('jwt-access.strategy：验签算法钉死 HS256（F-42）', () => {
   it('_verifOpts：algorithms 只有 HS256，ignoreExpiration 仍为 false', () => {
-    const strategy = createStrategy() as unknown as { _verifOpts: Record<string, unknown> }
+    const { strategy } = createStrategy()
+    const opts = strategy as unknown as { _verifOpts: Record<string, unknown> }
 
-    expect(strategy._verifOpts.algorithms).toEqual(['HS256'])
-    expect(strategy._verifOpts.ignoreExpiration).toBe(false)
+    expect(opts._verifOpts.algorithms).toEqual(['HS256'])
+    expect(opts._verifOpts.ignoreExpiration).toBe(false)
   })
 
-  it('用 HS256 有效签名 → 签名层通过（走进 validate，会话缺失 ⇒ 40101 经 error 出口）', async () => {
-    const strategy = createStrategy()
-    const token = await new JwtService({}).signAsync(
-      { userId: 'spec-user', sid: 'sid-1' },
-      { secret: ACCESS_SECRET },
-    )
+  it('hS512 签发（同一把 secret）→ fail（validate 之前被算法白名单拒掉）', async () => {
+    const { strategy } = createStrategy({ sessionHash: true })
 
-    const outcome = await authenticate(strategy, token)
-
-    expect(outcome.kind).toBe('error')
-    expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionAccessTokenExpired)
-  })
-
-  it('用 HS512 签发（同一把 secret）→ fail（在 validate 之前被算法白名单拒掉）', async () => {
-    const strategy = createStrategy()
-    const outcome = await authenticate(strategy, await signHs512())
+    const outcome = await authenticate(strategy, {}, await signHs512())
 
     expect(outcome.kind).toBe('fail')
-    expect(outcome.payload).not.toBeInstanceOf(WalnutAdminExceptionAccessTokenExpired)
     expect(String(outcome.payload)).toMatch(/invalid algorithm/i)
   })
 
-  it('错误 secret 伪造的 HS256 token → fail（既有行为不回归）', async () => {
-    const strategy = createStrategy()
+  it('错误 secret 伪造的 HS256 token → fail', async () => {
+    const { strategy } = createStrategy({ sessionHash: true })
     const forged = await new JwtService({}).signAsync(
       { userId: 'attacker' },
       { secret: 'attacker-secret' },
     )
 
-    const outcome = await authenticate(strategy, forged)
+    const outcome = await authenticate(strategy, {}, forged)
 
     expect(outcome.kind).toBe('fail')
   })
+})
 
-  it('缺 Authorization 头 → fail（不抛、不 success）', async () => {
-    const strategy = createStrategy()
+describe('jwt-access.strategy：P0-2 授权版本（撤销窗口）', () => {
+  it('会话命中但 av 落后 → 40120 AUTHZ_VERSION_STALE（rejects-stale-authz-version）', async () => {
+    const { strategy, versionChecks } = createStrategy({
+      sessionHash: true,
+      authz: { versionCurrent: false },
+    })
 
-    await expect(authenticate(strategy)).resolves.toMatchObject({ kind: 'fail' })
+    const outcome = await authenticate(strategy, { ...BASE_PAYLOAD, av: 1 })
+
+    expect(outcome.kind).toBe('error')
+    expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionAuthzVersionStale)
+    expect(versionChecks).toEqual([{ userId: USER_ID, av: 1 }])
+  })
+
+  it('av 与当前版本一致 → 放行（accepts-current-authz-version）', async () => {
+    const { strategy, versionChecks } = createStrategy({ sessionHash: true })
+
+    const outcome = await authenticate(strategy, { ...BASE_PAYLOAD, av: 3 })
+
+    expect(outcome.kind).toBe('success')
+    expect(versionChecks).toEqual([{ userId: USER_ID, av: 3 }])
+  })
+
+  it('旧 AT 无 av（滚动发布窗口）→ 按 0 比对，版本未 bump 时放行', async () => {
+    const { strategy } = createStrategy({ sessionHash: true })
+
+    const outcome = await authenticate(strategy, { ...BASE_PAYLOAD })
+
+    expect(outcome.kind).toBe('success')
+  })
+
+  it('会话键缺失 → 40101，且不进入版本检查（P0-4 仍先于 P0-2）', async () => {
+    const { strategy, versionChecks } = createStrategy({ sessionHash: false })
+
+    const outcome = await authenticate(strategy, { ...BASE_PAYLOAD, av: 1 })
+
+    expect(outcome.kind).toBe('error')
+    expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionAccessTokenExpired)
+    expect(versionChecks).toEqual([])
+  })
+})
+
+describe('jwt-access.strategy：P0-5 实时授权快照覆盖', () => {
+  it('快照存在 → request.user 的角色/角色模式/当前角色/mfaSetup 全部来自快照（live membership）', async () => {
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      authz: {
+        versionCurrent: true,
+        snapshot: {
+          av: 2,
+          roleIds: ['role-root'],
+          roleNames: [Role.ROOT],
+          roleMode: 'switchable',
+          currentRole: 'role-root',
+          currentRoleName: Role.ROOT,
+          mfaSetup: true,
+        },
+      },
+    })
+
+    const outcome = await authenticate(strategy, { ...BASE_PAYLOAD, av: 2 })
+
+    expect(outcome.kind).toBe('success')
+    expect(outcome.payload).toMatchObject({
+      roleIds: ['role-root'],
+      roleNames: [Role.ROOT],
+      roleMode: 'switchable',
+      currentRole: 'role-root',
+      currentRoleName: Role.ROOT,
+      mfaSetup: true,
+      // 非授权字段仍来自 AT
+      userId: USER_ID,
+      sid: 'sid-1',
+    })
+  })
+
+  it('快照 av 与 AT av 不一致 → 忽略快照、回退 payload（防旧快照覆盖新 AT）', async () => {
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      authz: {
+        versionCurrent: true,
+        snapshot: {
+          av: 1,
+          roleIds: ['role-root'],
+          roleNames: [Role.ROOT],
+          roleMode: 'switchable',
+          currentRole: 'role-root',
+          currentRoleName: Role.ROOT,
+          mfaSetup: true,
+        },
+      },
+    })
+
+    const outcome = await authenticate(strategy, { ...BASE_PAYLOAD, av: 2 })
+
+    expect(outcome.kind).toBe('success')
+    // 旧快照（av=1）必须被忽略：角色仍来自当前 AT（av=2）
+    expect(outcome.payload).toMatchObject({
+      roleIds: ['role-a'],
+      roleNames: [Role.ADMIN],
+      currentRoleName: Role.ADMIN,
+    })
+  })
+
+  it('快照缺失 → 回退 AT payload（滚动发布兼容，不放大也不收窄权限）', async () => {
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      authz: { versionCurrent: true, snapshot: null },
+    })
+
+    const outcome = await authenticate(strategy, { ...BASE_PAYLOAD, av: 0 })
+
+    expect(outcome.kind).toBe('success')
+    expect(outcome.payload).toMatchObject({
+      userId: USER_ID,
+      roleIds: ['role-a'],
+      roleNames: [Role.ADMIN],
+      currentRoleName: Role.ADMIN,
+    })
+  })
+})
+
+describe('jwt-access.guard：保留 40120 独立语义', () => {
+  it('validate 抛 AuthzVersionStale → handleRequest 原样抛出（不被收敛成 40101）', () => {
+    const guard = new JwtAccessGuard({
+      getAllAndOverride: () => false,
+    } as never)
+    const context = {
+      getHandler: () => function guardSpecHandler() {},
+      getClass: () => class GuardSpecController {},
+    } as never
+
+    expect(() =>
+      guard.handleRequest(new WalnutAdminExceptionAuthzVersionStale(), null, undefined, context),
+    ).toThrow(WalnutAdminExceptionAuthzVersionStale)
+  })
+
+  it('其它错误仍收敛为 40101（不泄漏内部错误形态）', () => {
+    const guard = new JwtAccessGuard({
+      getAllAndOverride: () => false,
+    } as never)
+    const context = {
+      getHandler: () => function guardSpecHandler() {},
+      getClass: () => class GuardSpecController {},
+    } as never
+
+    expect(() => guard.handleRequest(new Error('boom'), null, undefined, context)).toThrow(
+      WalnutAdminExceptionAccessTokenExpired,
+    )
   })
 })

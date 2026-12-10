@@ -273,8 +273,14 @@ export class SecuritySensitiveService {
         em,
       )
 
-      // Verify code via OTP service
-      return await this.otpSharedService.verifyCode(otpType.SMS, identifier, code, userId)
+      // Verify code via OTP service（P0-7：与 identity/send-code 的 security 用途同键）
+      return await this.otpSharedService.verifyCode(
+        otpType.SMS,
+        identifier,
+        code,
+        userId,
+        'identity:security',
+      )
     } catch {
       return false
     }
@@ -297,8 +303,14 @@ export class SecuritySensitiveService {
         em,
       )
 
-      // Verify code via OTP service
-      return await this.otpSharedService.verifyCode(otpType.EMAIL, identifier, code, userId)
+      // Verify code via OTP service（P0-7：与 identity/send-code 的 security 用途同键）
+      return await this.otpSharedService.verifyCode(
+        otpType.EMAIL,
+        identifier,
+        code,
+        userId,
+        'identity:security',
+      )
     } catch {
       return false
     }

@@ -68,6 +68,7 @@ export class SysUserMfaWebauthnController {
       deviceId,
       dto.name,
       dto.response,
+      user.sid,
     )
   }
 

@@ -62,8 +62,12 @@ export class WalnutAdminGuardPermission implements CanActivate {
     }
 
     // if current user role mode is combine
-    // and current user's first role is root, just return true
-    if (user.roleMode === WalnutAdminConstRoleMode.COMBINE && user.roleNames[0] === Role.ROOT)
+    // and current user has root role, just return true
+    //
+    // P0-5（2026-12-10）：判据从 `roleNames[0] === root` 改成 `includes(root)` ——
+    // 「首个角色」只是展示顺序，不应当承担安全语义；旧写法让 root 短路依赖未定义顺序
+    // （AUTHZ-05）。当前 payload 已由 JWT strategy 用实时快照覆盖（live membership）。
+    if (user.roleMode === WalnutAdminConstRoleMode.COMBINE && user.roleNames.includes(Role.ROOT))
       return true
 
     // if current user role mode is switch

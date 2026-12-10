@@ -499,7 +499,8 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     expectOk(updateRes, 'role menus replaced')
 
     // P2-16 翻转：此前缓存不清 —— 守卫继续沿旧权限串放行。现在 after-commit 反查
-    // sys_user_role 并清该用户全部设备键，下一次受保护请求立即 40105。
+    // sys_user_role 并清该用户全部设备键；P0-2（2026-12-10）起同时 INCR 授权版本 ——
+    // 旧 AT 的下一次请求是 **40120**（不再等到过期，也不再只是 40105）。
     expect(await user.hasWalnutCacheKey(permissionCacheKey(fixture, user))).toBe(false)
 
     const deniedRes = await user.root('POST', user.apiPath('/app/demo/list'), {
@@ -507,9 +508,17 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       sort: [{ field: 'createdAt', order: 'ascend', priority: 1 }],
       page: { page: 1, pageSize: 10 },
     })
-    expect(bodyOf(deniedRes).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+    expect(bodyOf(deniedRes).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+    )
 
-    // 重拉即反映新授权（空菜单 → 空权限串）
+    // 重新登录拿新 AT（版本 + 实时快照重建）；重拉即反映新授权（空菜单 → 空权限串）
+    await user.root('POST', user.apiPath('/auth/signout'))
+    user.setAuth(null)
+    const relogin = await performHttpOpaqueLogin(user, app, seedFixture!)
+    user.setAuth(relogin)
+    await user.seedMfaVerifiedCache(seedFixture!.userId)
+
     const rePull = await user.root('GET', user.apiPath('/auth/permissions'))
     expectOk(rePull, 'auth permissions after role menu change')
     expect(bodyOf<PermissionsData>(rePull).data.permissionStrings).toEqual([])
@@ -540,14 +549,16 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     )
     expect(userRows[0]?.current_role_id).toBe(fixture.secondRoleId)
 
-    // 权限缓存立即失效（不再沿旧角色集放行 list）
+    // 权限缓存立即失效（不再沿旧角色集放行 list）；P0-2 起旧 AT 同时因版本落后 40120
     expect(await user2.hasWalnutCacheKey(permissionCacheKey(fixture, user2))).toBe(false)
     const deniedRes = await user2.root('POST', user2.apiPath('/app/demo/list'), {
       filters: [{ field: 'demoString', op: 'like', value: demoGroup }],
       sort: [{ field: 'createdAt', order: 'ascend', priority: 1 }],
       page: { page: 1, pageSize: 10 },
     })
-    expect(bodyOf(deniedRes).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+    expect(bodyOf(deniedRes).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+    )
 
     // AT payload 的角色集在登录时固化 —— 重登后按新 junction 组装，权限串只剩 second
     await user2.root('POST', user2.apiPath('/auth/signout'))
@@ -592,11 +603,12 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     })
     expectOk(updateRes, 'user roles cleared (user3)')
 
-    // F1 根修：getCoreMenus 先查 sys_user_role 实时 membership，payload 被过滤为空 ——
-    // 旧 AT 重拉不得复活 main 角色的权限（修复前会继续返回 list/read）
+    // F1 根修 + P0-2：getCoreMenus 按 sys_user_role 实时 membership 计算；同时角色
+    // 整组替换 INCR 授权版本 —— 旧 AT 不再有机会「重拉」，下一次请求直接 40120。
     const rePull = await user3.root('GET', user3.apiPath('/auth/permissions'))
-    expectOk(rePull, 'auth permissions after role removal (user3, old AT)')
-    expect(bodyOf<PermissionsData>(rePull).data.permissionStrings).toEqual([])
+    expect(bodyOf(rePull).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+    )
   })
 
   it('F1：恢复用户（junction 未恢复）—— 旧 AT 权限为空、重新登录 40103 受控拒绝', async () => {
@@ -609,6 +621,14 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       roles: [fixture.mainRoleId],
     })
     expectOk(restoreRoles, 'user roles restored (user3)')
+
+    // P0-2：整组替换会 INCR 授权版本 —— 旧 AT 已失效，必须先重新登录再验证权限
+    await user3.root('POST', user3.apiPath('/auth/signout'))
+    user3.setAuth(null)
+    const relogin = await performHttpOpaqueLogin(user3, app, fixture)
+    user3.setAuth(relogin)
+    await user3.seedMfaVerifiedCache(fixture.userId)
+
     const prePull = await user3.root('GET', user3.apiPath('/auth/permissions'))
     expectOk(prePull, 'auth permissions before delete (user3)')
     expect(bodyOf<PermissionsData>(prePull).data.permissionStrings).toContain('app:demo:list')
@@ -636,14 +656,16 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     )
     expect(junctionRows[0]?.c).toBe(0)
 
-    // F1：旧 AT 重拉 —— 权限计算以空 membership 为准，不得沿用旧角色
+    // P0-2：软删同样 INCR 授权版本 —— 旧 AT 重拉直接 40120（不会再以空权限 20000 放行）。
     const rePull = await user3.root('GET', user3.apiPath('/auth/permissions'))
-    expectOk(rePull, 'auth permissions after recover (user3, old AT)')
-    expect(bodyOf<PermissionsData>(rePull).data.permissionStrings).toEqual([])
+    expect(bodyOf(rePull).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+    )
 
     // 重新登录：roles_list 为空 → checkUserAndRoleStatus 拒绝；opaque 的 finish 链
     // （validateOpaqueUser 的 try/catch）把状态校验失败统一收敛为 40103（受控，不是 20000）。
     // 登录请求必须回单因子签名（登录态 anon() 无 Authorization 头会 40112）
+    await user3.root('POST', user3.apiPath('/auth/signout'))
     user3.setAuth(null)
 
     // 前置自检：P2-18 的 identity 联动恢复在场（否则 40103 会掩盖「roles 为空」的判据）

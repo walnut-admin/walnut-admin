@@ -133,11 +133,15 @@ export class SysMenuSharedService {
     const { menus, roleNames } = await this.roleSharedService.getCoreMenus(user)
 
     // root/visitor has all permissions —— 只看首角色（junction 顺序的第一位）
+    // AUTHZ-06（2026-12-10）：visitor **不再**被特殊化为「全菜单」。旧的
+    // `primaryRole === VISITOR → findAllMenus()` 会让 visitor+业务角色的 COMBINE 账号
+    // 拿到全站权限串（权限守卫只在 SWITCH+当前 visitor 时执行白名单）。visitor 现在
+    // 走普通角色菜单（只能拿到 role_menu 里显式授予的只读项）。
     const primaryRole = roleNames[0]
     // P3-18：非 root 路径也取**全部根**（此前 findRootMenu 只取一根，多根部署下
     // 其他根下的授权菜单在 arrToTree 里成为孤儿子树被丢弃）
     const menuArr: (SysMenuEntity | null | ISysMenuAssembled)[] =
-      primaryRole === Role.ROOT || primaryRole === Role.VISITOR
+      primaryRole === Role.ROOT
         ? await this.sysMenuRepoService.findAllMenus()
         : [...(await this.sysMenuRepoService.findAllRootMenus()), ...menus]
 

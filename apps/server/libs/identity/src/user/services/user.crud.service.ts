@@ -4,6 +4,7 @@ import type { IIdentityDataScopeInvalidator } from '../../identity.ports'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import {
   AppTechCacheAppSettingsService,
+  AppTechCacheAuthzService,
   AppTechCacheLockService,
   AppTechCachePermissionsService,
 } from '@walnut-server/cache'
@@ -16,6 +17,21 @@ import { SysUserEntity } from '../entity/user.entity'
 import { SysUserRepositoryService } from '../repo/user.repo.service'
 import { SysUserBasicRepository } from '../user.basic.repository'
 
+/**
+ * P0-B：UUID 比较必须与 PG 同口径 —— `IsUUID` 大小写不敏感、PG uuid 入库归一成小写，
+ * 而 `includes` 是大小写敏感的。统一去掉连字符再小写比较，堵住 `3055C85C-...` 绕过。
+ */
+function normalizeUuid(value: string): string {
+  return value.replaceAll('-', '').toLowerCase()
+}
+
+const SAFE_ROLE_UUID_SET = new Set(WalnutAdminConstSafeRoleId.map(normalizeUuid))
+const SAFE_USER_UUID_SET = new Set(WalnutAdminConstSafeUserId.map(normalizeUuid))
+
+function hasSafeRole(roles: string[] | undefined): boolean {
+  return roles?.some((roleId) => SAFE_ROLE_UUID_SET.has(normalizeUuid(roleId))) ?? false
+}
+
 @Injectable()
 export class SysUserCrudService {
   private readonly logger = new Logger(SysUserCrudService.name)
@@ -26,6 +42,7 @@ export class SysUserCrudService {
     private readonly cacheAppSettingsSerice: AppTechCacheAppSettingsService,
     private readonly cachePermissionsService: AppTechCachePermissionsService,
     private readonly cacheLockService: AppTechCacheLockService,
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
     @Inject(WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR)
     private readonly dataScopeInvalidator: IIdentityDataScopeInvalidator,
   ) {}
@@ -36,7 +53,8 @@ export class SysUserCrudService {
 
     // cannot create user with safe role
     // （B7a：PG 侧 id 是 v5 uuid —— safe id 常量同时持有 hex 与 v5 形态，跨引擎窗口两边都拦得住）
-    if (dto.roles?.some((i) => WalnutAdminConstSafeRoleId.includes(i))) {
+    // P0-B：比较前做 UUID 归一（去连字符 + 小写），与 PG/IsUUID 同口径
+    if (hasSafeRole(dto.roles)) {
       throw new WalnutAdminExceptionBadRequest()
     }
 
@@ -78,11 +96,29 @@ export class SysUserCrudService {
    * 用户部门（deptId）变更同理只影响本人。
    */
   async update(id: string, dto: Partial<SysUserEntity> & { roles?: string[] }, em?: EntityManager) {
+    // AUTHZ-07（P0，2026-12-10）：safe role（root / developer）的授予判据必须在**所有**
+    // 写路径生效。create 一直有拦截，update 的 roles 整组替换却绕过了它 —— 持有
+    // `system:user:update` 的委派管理员可以在一次 update 里把自己/他人提升为 root。
+    // 判据放在 service（不是 DTO），批量导入 / 未来新入口同样被覆盖。
+    if (hasSafeRole(dto.roles)) {
+      throw new WalnutAdminExceptionBadRequest()
+    }
+
     // 真 PATCH（2026-11 F2）：preserveAbsent 让未提供的键保持 undefined，这里再滤掉
     // —— 未给列不进 UPDATE；`dto.roles !== undefined` 的判据仍按原 dto 走（滤掉不影响）。
     const updated = await this.sysUserBasicRepo.update(id, omitUndefined(dto), em)
 
-    if (dto.roles !== undefined || dto.deptId !== undefined) {
+    // P0-2：授权输入是否变化（角色集合 / 启停 / 角色模式）。只改资料/部门不 bump。
+    const authorizationChanged =
+      dto.roles !== undefined || dto.status !== undefined || dto.roleMode !== undefined
+
+    // 架构复审 P0：版本 INCR 必须在事务提交**之前**（失败即回滚/5xx，不得 fail-open）。
+    // 若 DB 稍后回滚，版本多涨一次是 fail-closed（旧 AT 被多拒一次），可接受。
+    if (authorizationChanged) {
+      await this.cacheAuthzService.bumpVersion(id)
+    }
+
+    if (dto.roles !== undefined || dto.deptId !== undefined || authorizationChanged) {
       await runAfterCommit(async () => {
         if (dto.roles !== undefined) {
           await this.cachePermissionsService.delPermissionsForUser(id)
@@ -101,11 +137,14 @@ export class SysUserCrudService {
     }
 
     // cannot delete safe user
-    if (WalnutAdminConstSafeUserId.includes(id)) {
+    if (SAFE_USER_UUID_SET.has(normalizeUuid(id))) {
       throw new WalnutAdminExceptionBadRequest()
     }
 
     const deleted = await this.sysUserBasicRepo.deleteSoftById(id, userId, em)
+
+    // P0-2：软删 = 账号被停用。版本 INCR 在提交前（失败即回滚，不 fail-open）。
+    await this.cacheAuthzService.bumpVersion(id)
 
     // junction 随主行 CASCADE；删除后清掉本人 + 任何残留缓存（角色成员快照语义已废除，
     // 同角色其他成员不再受影响）

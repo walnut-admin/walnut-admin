@@ -1,4 +1,3 @@
-import type { AppTechCacheMfaService } from '@walnut-server/cache'
 import type { AppTechCryptoService } from '@walnut-server/crypto'
 import type {
   SysUserDeviceSharedService,
@@ -45,6 +44,7 @@ function activeToken(patch: Partial<AuthRefreshTokenEntity> = {}): AuthRefreshTo
     expiredAt: new Date(Date.now() + 60_000),
     revoked: false,
     revokeReason: null,
+    sessionId: SESSION_ID,
     createdAt: new Date(),
     ...patch,
   }
@@ -135,7 +135,6 @@ function createService() {
 
   const service = new AuthRefreshSharedService(
     repo as never,
-    {} as AppTechCacheMfaService,
     {} as SysUserDeviceSharedService,
     tokenService,
     {} as SysUserRepositoryService,
@@ -144,6 +143,7 @@ function createService() {
     {} as AuthSessionService,
     // 拍板-4：refresh 的设备状态闸门（本文件的用例都走 generateRefreshToken 路径，
     // 不触达 getNewAccessToken，故这里用最小空实现即可）
+    {} as never,
     {} as never,
     {} as never,
   )
@@ -219,6 +219,8 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
       jti: 'jti-new',
       userId: USER_ID,
       deviceId: DEVICE_ID,
+      // P0-4：新行必写 session_id（RT JWT 的 sid）
+      sessionId: SESSION_ID,
     })
     expect(repo.argsOf('create')?.[1]).toBe(EM)
     expect(generateJwtRefreshToken).toHaveBeenCalledWith('jti-new', SESSION_ID)
@@ -234,7 +236,11 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
     )
 
     expect(repo.argsOf('saveRefreshTokenDoc')?.[0]).toBe(latest)
-    expect(repo.argsOf('saveRefreshTokenDoc')?.[1]).toMatchObject({ revoked: false })
+    expect(repo.argsOf('saveRefreshTokenDoc')?.[1]).toMatchObject({
+      revoked: false,
+      // P0-4：复活旧行时回填 session_id
+      sessionId: SESSION_ID,
+    })
     expect(repo.argsOf('saveRefreshTokenDoc')?.[2]).toBe(EM)
   })
 

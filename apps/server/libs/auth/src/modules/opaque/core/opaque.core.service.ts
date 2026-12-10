@@ -2,7 +2,11 @@ import type { EntityManager } from 'typeorm'
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import * as opaque from '@serenity-kit/opaque'
-import { AppTechCacheOpaqueService, IOpaqueCacheScope } from '@walnut-server/cache'
+import {
+  AppTechCacheAuthzService,
+  AppTechCacheOpaqueService,
+  IOpaqueCacheScope,
+} from '@walnut-server/cache'
 import { WalnutAdminConstAppEnv } from '@walnut-server/const/app/env'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 import {
@@ -108,6 +112,7 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     private readonly userRepo: SysUserRepositoryService,
     private readonly userIdentityRepo: SysUserIdentityRepositoryService,
     private readonly userIdentitySharedService: SysUserIdentitySharedService,
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
   ) {
     // Initialize server setup with a fixed value
     // this.serverSetup = opaque.server.createSetup()
@@ -492,6 +497,10 @@ export class AuthOpaqueCoreService implements OnModuleInit {
 
       this.logger.log(`Password credential upserted for userId: ${userId}`)
 
+      // P0-2：口令被设置/替换 ⇒ 授权版本 +1（旧 AT 下一次请求即 40120）。
+      // 该端点是登录态补挂口令、不触发全端下线（P1-9 再收口），版本号先把旧 AT 作废。
+      await this.cacheAuthzService.bumpVersion(userId)
+
       return true
     } catch (error) {
       this.logger.error(`OPAQUE registration finish failed, userId: ${userId}`, error)
@@ -567,6 +576,9 @@ export class AuthOpaqueCoreService implements OnModuleInit {
       )
 
       this.logger.log(`Password changed successfully for user: ${userName}`)
+
+      // P0-2：改密 ⇒ 授权版本 +1（调用方的 security-policy 也会 bump；幂等递增，无副作用）
+      await this.cacheAuthzService.bumpVersion(user.id)
 
       return true
     } catch (error: any) {

@@ -779,7 +779,8 @@ describe('B7c auth login chain (on real PG)', () => {
       return refreshShared.generateRefreshToken(
         userId,
         deviceId,
-        `sid-${deviceId}`,
+        // P0-4：session_id 是 uuid 列，fixture 也必须用合法 uuid
+        randomUUID(),
         pgDataSource.manager,
       )
     }
@@ -889,19 +890,22 @@ describe('B7c auth login chain (on real PG)', () => {
         [userId, type, deviceId, `${type}-mfa`, credentialId],
       )
 
+      const sessionId = randomUUID()
       const jti = await refreshShared.generateRefreshToken(
         userId,
         deviceId,
-        `sid-mfa-${type}`,
+        sessionId,
         pgDataSource.manager,
       )
       await mfaCache.setVerifiedCache(userId, deviceId)
+      // P0-1：verifyMfaStatus 必须先消费一次性第二因子 ticket（绑定/注册成功才签发）
+      await mfaCache.setVerificationTicket(userId, deviceId, sessionId)
 
-      return { userId, deviceId, jti }
+      return { userId, deviceId, jti, sessionId }
     }
 
     it('totp 通道：verifyMfaStatus → user.mfaSetup + user_device.trusted 写腿与 refresh 轮换同 em', async () => {
-      const { userId, deviceId, jti } = await seedMfaUserChannel('totp')
+      const { userId, deviceId, jti, sessionId } = await seedMfaUserChannel('totp')
 
       // handlePostVerification 走 registerAfterCommitHook（strict）—— ALS 钩子通道内执行；
       // revoke-and-insert（2026-10-27）：返回 { accessToken, jti } —— jti 是新 RT 行
@@ -910,7 +914,7 @@ describe('B7c auth login chain (on real PG)', () => {
           jti,
           { trusted: true },
           userId,
-          'sid-mfa-totp',
+          sessionId,
           deviceId,
           pgDataSource.manager,
         ),
@@ -934,7 +938,7 @@ describe('B7c auth login chain (on real PG)', () => {
     })
 
     it('webauthn 通道：同链路（sys_user_mfa webauthn 行 + device 维度判据）', async () => {
-      const { userId, deviceId, jti } = await seedMfaUserChannel('webauthn')
+      const { userId, deviceId, jti, sessionId } = await seedMfaUserChannel('webauthn')
 
       const status = await mfaService.getMfaStatus(userId, deviceId, pgDataSource.manager)
       expect(status.find((i) => i.type === 'webauthn')?.enabled).toBe(true)
@@ -944,7 +948,7 @@ describe('B7c auth login chain (on real PG)', () => {
           jti,
           { trusted: true },
           userId,
-          'sid-mfa-webauthn',
+          sessionId,
           deviceId,
           pgDataSource.manager,
         ),
@@ -964,19 +968,22 @@ describe('B7c auth login chain (on real PG)', () => {
       await seedUserRole(userId)
       const deviceId = devId('b7c-mfa-neg-dev')
       await seedDevice(deviceId)
+      const sessionId = randomUUID()
       const jti = await refreshShared.generateRefreshToken(
         userId,
         deviceId,
-        'sid-mfa-neg',
+        sessionId,
         pgDataSource.manager,
       )
+      // 先给 ticket，确保失败点落在「MFA 类型不足」而不是 40115（ticket 缺失）
+      await mfaCache.setVerificationTicket(userId, deviceId, sessionId)
 
       await expect(
         mfaService.verifyMfaStatus(
           jti,
           { trusted: false },
           userId,
-          'sid-mfa-neg',
+          sessionId,
           deviceId,
           pgDataSource.manager,
         ),
@@ -1058,7 +1065,13 @@ describe('B7c auth login chain (on real PG)', () => {
     })
 
     it('email OTP 通道：verify → grant → Redis 授权生命周期（remaining/extend/revoke）', async () => {
-      await verifyCodeCache.setVerifyCodeForAuthUserCache(userId, securityEmail, 778899, 300)
+      await verifyCodeCache.setVerifyCodeForAuthUserCache(
+        userId,
+        securityEmail,
+        778899,
+        300,
+        'identity:security',
+      )
 
       await sensitiveService.verifyAndGrantPermission(
         userId,
@@ -1095,7 +1108,13 @@ describe('B7c auth login chain (on real PG)', () => {
     })
 
     it('email 通道错码 → verificationFailed，不授权', async () => {
-      await verifyCodeCache.setVerifyCodeForAuthUserCache(userId, securityEmail, 111000, 300)
+      await verifyCodeCache.setVerifyCodeForAuthUserCache(
+        userId,
+        securityEmail,
+        111000,
+        300,
+        'identity:security',
+      )
 
       await expect(
         sensitiveService.verifyAndGrantPermission(

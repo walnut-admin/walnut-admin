@@ -4,7 +4,10 @@ import { Reflector } from '@nestjs/core'
 import { AuthGuard } from '@nestjs/passport'
 
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
-import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionAccessTokenExpired,
+  WalnutAdminExceptionAuthzVersionStale,
+} from '@walnut-server/exceptions/business/auth'
 import isNil from 'lodash/isNil.js'
 
 export const WalnutAdminConstDecoratorJwtFreeKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_JWT_FREE')
@@ -72,6 +75,14 @@ export class JwtAccessGuard extends AuthGuard(WalnutAdminConstAppAuthStrategy.JW
     }
 
     // Default 模式：无用户或出错时抛异常
+    //
+    // P0-2：passport 会把 validate 里抛出的错误经 err 传到这里 —— 旧实现无条件改写成
+    // 40101，把「授权版本落后」的独立语义吞掉。这里只放行**已知的** 40120，其余仍
+    // 统一收敛为 40101（不泄漏内部错误形态）。
+    if (!isNil(err) && err instanceof WalnutAdminExceptionAuthzVersionStale) {
+      throw err
+    }
+
     if (!isNil(err) || isNil(user) || user === false) {
       throw new WalnutAdminExceptionAccessTokenExpired()
     }

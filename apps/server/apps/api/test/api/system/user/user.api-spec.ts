@@ -45,6 +45,8 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
   /** user_name partial unique；本轮行统一前缀 */
   const userPrefix = `api-spec-user-${seed8}`
   let fixture: WalnutRootUserFixture | null = null
+  /** clearPassword 的目标用户（不能清自己：security-policy 会撤掉自己的 RT） */
+  let clearTargetFixture: WalnutRootUserFixture | null = null
   /** 本轮自建的业务角色（给 create/update 的 roles 用） */
   let bizRoleId = ''
 
@@ -68,11 +70,23 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     return row
   }
 
+  /**
+   * P0-2：switchRole / switchRoleMode / clearPassword（security-policy）成功后授权版本 INCR，
+   * 旧 AT 下一次请求即 40120。用例要继续用同一设备，就走 refresh（RT 仍有效）换新 AT。
+   */
+  async function refreshAuth(): Promise<void> {
+    const res = await api.root('POST', api.apiPath('/auth/refresh'))
+    expectOk(res, 'refresh auth after authorization change')
+    const accessToken = bodyOf<{ accessToken: string }>(res).data.accessToken
+    api.setAuth({ ...api.getAuth()!, accessToken })
+  }
+
   beforeAll(async () => {
     app = await createApiApp()
     api = await WalnutApiClient.create(app)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `user-${seed8}`)
+    clearTargetFixture = await registerRootUserFixture(app, api.pgDataSource, `user-clear-${seed8}`)
 
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
@@ -103,12 +117,22 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
         `${userPrefix}%`,
       ])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
+      if (clearTargetFixture !== null) {
+        await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [
+          clearTargetFixture.userId,
+        ])
+      }
       await api.pgDataSource.query('DELETE FROM sys_role WHERE role_name LIKE $1', [
         `${userPrefix}%`,
       ])
       await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
-      await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
+      await api.cleanupWalnutCacheKeys(
+        seed8,
+        api.deviceId,
+        fixture.userId,
+        ...(clearTargetFixture === null ? [] : [clearTargetFixture.userId]),
+      )
     }
     await app.close()
   })
@@ -250,6 +274,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       api.apiPath('/system/user/me/roleMode/switch/switchable'),
     )
     expectOk(toSwitchable, 'roleMode switch to switchable')
+    await refreshAuth()
 
     const badRoleSwitch = await api.root(
       'PATCH',
@@ -275,6 +300,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       api.apiPath(`/system/user/me/role/switch/${bizRoleId}`),
     )
     expectOk(switchRes, 'switchRole to second junction role (zero-config)')
+    await refreshAuth()
 
     const switchedRows: Array<{ current_role_id: string }> = await api.pgDataSource.query(
       'SELECT current_role_id FROM sys_user WHERE id = $1',
@@ -288,6 +314,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       api.apiPath(`/system/user/me/role/switch/${fixture!.roleId}`),
     )
     expectOk(backRes, 'switchRole back to root role')
+    await refreshAuth()
 
     await api.pgDataSource.query('DELETE FROM sys_user_role WHERE user_id = $1 AND role_id = $2', [
       fixture!.userId,
@@ -301,6 +328,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       api.apiPath('/system/user/me/roleMode/switch/combinable'),
     )
     expectOk(backToCombine, 'roleMode switch back to combinable')
+    await refreshAuth()
     expect(bodyOf<boolean>(backToCombine).data).toBe(true)
 
     const rows: Array<{ role_mode: string }> = await api.pgDataSource.query(
@@ -355,28 +383,30 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
   })
 
   it('opaque admin clearPassword → true，password identity 行删除；再清恒 true', async () => {
-    // fixture 经真实 opaque 注册落了 password identity（purpose=login）
+    // 目标用独立 fixture：clearPassword 会触发目标用户的 security-policy 全端下线，
+    // 清自己会连带撤掉本用例客户端的 RT（P0-2 后无法用 refresh 恢复）。
+    const targetId = clearTargetFixture!.userId
     const before: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2',
-      [fixture!.userId, 'password'],
+      [targetId, 'password'],
     )
     expect(before[0]?.c).toBe(1)
 
     const clearRes = await api.root('POST', api.apiPath('/auth/opaque/admin/password/clear'), {
-      id: fixture!.userId,
+      id: targetId,
     })
     expectOk(clearRes, 'opaque admin clearPassword')
     expect(bodyOf<boolean>(clearRes).data).toBe(true)
 
     const after: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2',
-      [fixture!.userId, 'password'],
+      [targetId, 'password'],
     )
     expect(after[0]?.c).toBe(0)
 
     // 无行也恒 true（identity 存在性检查后才删，幂等）
     const clearAgain = await api.root('POST', api.apiPath('/auth/opaque/admin/password/clear'), {
-      id: fixture!.userId,
+      id: targetId,
     })
     expectOk(clearAgain, 'opaque admin clearPassword again')
   })

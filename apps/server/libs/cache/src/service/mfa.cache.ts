@@ -24,10 +24,14 @@ export class AppTechCacheMfaService {
 
   /**
    * @description set user MFA verified cache
+   *
+   * P0-1（2026-12-10）：TTL 绑 AT（`getAccessTokenExpireSeconds`），不再等于 RT TTL；
+   * 刷新链也不再 touch（见 refresh.shared —— 去掉 touchVerifiedCache 调用）。语义：
+   * 「本次第二因子证明在 AT 生命周期内有效」；过期后未信任设备必须重新证明。
    */
   async setVerifiedCache(userId: string, deviceId: string) {
     const cacheKey = this.getVerifiedCacheKey(userId, deviceId)
-    const ttl = this.tokenService.getRefreshTokenExpireSeconds()
+    const ttl = this.tokenService.getAccessTokenExpireSeconds()
     await this.cacheService.set(cacheKey, true, { t: WalnutAdminConstAppCacheType.AUTH, ttl })
     this.logger.debug(`Set MFA verified cache: key => ${cacheKey}`)
   }
@@ -61,14 +65,45 @@ export class AppTechCacheMfaService {
     return this.cacheService.get<IWalnutAdminConstSysUserMfaType[]>(cacheKey)
   }
 
+  // ─── P0-1：第二因子证明 ticket（bind / webauthn register 成功后签发，一次性） ──
+
+  private readonly getTicketCacheKey = (userId: string, deviceId: string, sessionId: string) =>
+    `${WalnutAdminConstAppCacheKeys.AUTH_MFA_TICKET}:${userId}:${deviceId}:${sessionId}`
+
   /**
-   * @description touch user MFA verified cache TTL
+   * @description 签发「第二因子已证明」的一次性短时 ticket
+   *
+   * 绑定 TOTP（`bindTotp`）与注册 WebAuthn（`verifyAndSaveRegistration`）都在成功前
+   * 校验了真实因子；成功后发 ticket，`POST /auth/mfa/verify` 只认 ticket。键含
+   * sessionId —— ticket 不能跨会话使用；`take` 保证一次成功只放行一次。
    */
-  async touchVerifiedCache(userId: string, deviceId: string) {
-    const cacheKey = this.getVerifiedCacheKey(userId, deviceId)
-    const ttl = this.tokenService.getRefreshTokenExpireSeconds()
-    await this.cacheService.expire(cacheKey, ttl)
-    this.logger.debug(`Touch MFA verified cache TTL: key => ${cacheKey}, ttl=${ttl}`)
+  async setVerificationTicket(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    ttlSeconds = 120,
+  ) {
+    await this.cacheService.set(this.getTicketCacheKey(userId, deviceId, sessionId), true, {
+      t: WalnutAdminConstAppCacheType.AUTH,
+      ttl: ttlSeconds,
+    })
+    this.logger.debug(
+      `Set MFA proof ticket: userId=${userId}, deviceId=${deviceId}, sessionId=${sessionId}`,
+    )
+  }
+
+  /**
+   * @description 原子消费 ticket（`GETDEL`）—— 一次成功只放行一次
+   */
+  async consumeVerificationTicket(userId: string, deviceId: string, sessionId: string) {
+    const consumed = await this.cacheService.take<boolean>(
+      this.getTicketCacheKey(userId, deviceId, sessionId),
+    )
+    const ok = consumed === true
+    this.logger.debug(
+      `Consume MFA proof ticket: userId=${userId}, deviceId=${deviceId}, sessionId=${sessionId}, ok=${ok}`,
+    )
+    return ok
   }
 
   private readonly getTotpCacheKey = (userId: string, deviceId: string) =>

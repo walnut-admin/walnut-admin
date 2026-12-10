@@ -2,7 +2,7 @@ import type { IIdentitySignoutService } from '@walnut-server/identity'
 import type { EntityManager } from 'typeorm'
 import type { IAuthMonitorService, IAuthRiskService } from '../../auth.ports'
 import { Inject, Injectable, Logger } from '@nestjs/common'
-import { AppTechCacheMfaService } from '@walnut-server/cache'
+import { AppTechCacheAuthzService, AppTechCacheMfaService } from '@walnut-server/cache'
 import {
   IWalnutAdminConstRevokeRTType,
   WalnutAdminConstRevokeRTType,
@@ -33,6 +33,7 @@ export class AuthSignoutService implements IIdentitySignoutService {
     private readonly authRefreshSharedService: AuthRefreshSharedService,
     private readonly authSessionService: AuthSessionService,
     private readonly cacheMfaService: AppTechCacheMfaService,
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
     // 批 8：security 域事后风险清理与 app 在线监控踢人走端口，实现绑定在组合根
     @Inject(WALNUT_ADMIN_AUTH_RISK_SERVICE)
     private readonly riskService: IAuthRiskService,
@@ -273,6 +274,9 @@ export class AuthSignoutService implements IIdentitySignoutService {
 
     // revoke 所有设备的 RT 并记录 revoke 原因
     await this.authRefreshSharedService.revokeRTForUser(userId, em, revokeReason)
+
+    // P0-2 / 架构复审：版本 INCR 在提交前（失败即回滚，不依赖 after-commit 的吞错路径）
+    await this.cacheAuthzService.bumpVersion(userId)
 
     // 事务提交后清全设备缓存 + 通知在线设备
     await runAfterCommit(async () => {

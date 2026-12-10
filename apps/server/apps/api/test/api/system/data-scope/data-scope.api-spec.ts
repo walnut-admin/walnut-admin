@@ -149,6 +149,17 @@ describe('数据权限二期：app_demo 行级 scope（SELF / ALL / 部门系默
     expectOk(res, 'update user roles')
   }
 
+  /**
+   * P0-2：roles 整组替换会 INCR 授权版本 —— 受影响用户的旧 AT 下一次请求即 40120。
+   * 用 RT 刷新换新 AT（角色变更不撤销 RT），再继续权限断言。
+   */
+  async function refreshAuth(client: WalnutApiClient): Promise<void> {
+    const res = await client.root('POST', client.apiPath('/auth/refresh'))
+    expectOk(res, 'refresh auth after authorization change')
+    const accessToken = bodyOf<{ accessToken: string }>(res).data.accessToken
+    client.setAuth({ ...client.getAuth()!, accessToken })
+  }
+
   /** roles 变更会同时清权限缓存（P1-18）：受影响用户需重新拉一次 /auth/permissions */
   async function primePermissions(client: WalnutApiClient): Promise<void> {
     expectOk(await client.root('GET', client.apiPath('/auth/permissions')), 'prime permissions')
@@ -357,6 +368,7 @@ describe('数据权限二期：app_demo 行级 scope（SELF / ALL / 部门系默
   it('二期翻转：角色成员变化不再影响 CUSTOM 成员的可见面（成员快照语义已废除）', async () => {
     // B 加入 C 的角色（root 走 user:update；权限缓存仍会按 P1-18 失效）
     await updateUserRoles(rootApi, userB, [userB.mainRoleId, userC.mainRoleId])
+    await refreshAuth(apiB)
     await primePermissions(apiB)
 
     // C 的 CUSTOM 只认 sys_role_dept 部门清单，成员集变化不改变任何可见面
@@ -364,6 +376,7 @@ describe('数据权限二期：app_demo 行级 scope（SELF / ALL / 部门系默
 
     // B 移出后同理；B 自己仍是 SELF
     await updateUserRoles(rootApi, userB, [userB.mainRoleId])
+    await refreshAuth(apiB)
     await primePermissions(apiB)
 
     expect((await listDemo(apiC, 20)).data).toEqual([])

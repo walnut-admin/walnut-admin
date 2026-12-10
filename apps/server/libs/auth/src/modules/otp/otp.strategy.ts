@@ -29,7 +29,8 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
   async validate(request: IWalnutAdminExpressRequest, identifier: string, verifyCode: string) {
     const type = (request.body as OtpVerifyDTO).type
 
-    this.logger.log(`validate: ${type} - ${identifier}, ${verifyCode}`)
+    // P0-7：验证码永不进日志（只打通道 + 标识）
+    this.logger.log(`validate: ${type} - ${identifier}`)
 
     if (!Object.values(otpType).includes(type)) {
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.invalidOtpType' })

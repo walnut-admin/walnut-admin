@@ -44,6 +44,7 @@ function createProbe() {
     {} as never,
     {} as never,
     {} as never,
+    { bumpVersion: async () => 1 } as never,
   )
 
   return { service, readyCalls: () => calls, release: gate.resolve }
@@ -85,6 +86,7 @@ describe('opaque.core.onModuleInit：等待 wasm 就绪（P2 冷启动竞态）'
       {} as never,
       {} as never,
       {} as never,
+      { bumpVersion: async () => 1 } as never,
     )
 
     await expect(service.onModuleInit()).resolves.toBeUndefined()

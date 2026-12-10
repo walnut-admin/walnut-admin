@@ -11,6 +11,11 @@ export { AppTechCacheService } from './cache.service'
 export { AppTechRedisModule } from './redis/redis.module'
 export { AppTechRedisService } from './redis/redis.service'
 export { AppTechCacheAppSettingsService } from './service/appSettings.cache'
+export type {
+  IWalnutAdminAuthzLiveSnapshot,
+  IWalnutAdminAuthzMetricsSnapshot,
+} from './service/authz.cache'
+export { AppTechCacheAuthzService } from './service/authz.cache'
 export { AppTechCacheCronLockService } from './service/cache.cron-lock'
 export { AppTechCacheLockService } from './service/cache.lock'
 export { AppTechCacheRsaService } from './service/cache.rsa'

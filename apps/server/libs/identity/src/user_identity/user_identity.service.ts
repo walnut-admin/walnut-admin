@@ -76,9 +76,15 @@ export class SysUserIdentityService {
     // Check 2: Value already used by another user
     await this.identitySharedService.assertValueNotExists(type, purpose, identifier)
 
-    // All checks passed - send verification code
+    // All checks passed - send verification code（P0-7：purpose 绑定）
     const otpType = this.identitySharedService.getOtpType(type)
-    await this.otpService.sendVerifyCode(otpType, identifier, language, userId)
+    await this.otpService.sendVerifyCode(
+      otpType,
+      identifier,
+      language,
+      userId,
+      `identity:${purpose}`,
+    )
   }
 
   // Bind identity (step 2: verify code and create)
@@ -91,8 +97,8 @@ export class SysUserIdentityService {
   ) {
     const { identifier, verifyCode, setAsSecurity } = dto
 
-    // Step 1: Verify the verification code
-    await this.identitySharedService.verifyOtpCode(type, identifier, verifyCode, userId)
+    // Step 1: Verify the verification code（P0-7：与发送同 purpose）
+    await this.identitySharedService.verifyOtpCode(type, identifier, verifyCode, userId, purpose)
 
     // Step 2: Check if already exists
     await this.identitySharedService.assertIdentityNotExists(userId, type, purpose, em)
@@ -288,9 +294,15 @@ export class SysUserIdentityService {
       purpose,
     )
 
-    // Send verification code
+    // Send verification code（P0-7：purpose 绑定）
     const otpType = this.identitySharedService.getOtpType(type)
-    await this.otpService.sendVerifyCode(otpType, identifier, language, userId)
+    await this.otpService.sendVerifyCode(
+      otpType,
+      identifier,
+      language,
+      userId,
+      `identity:${purpose}`,
+    )
   }
 
   // Verify identity (verify code and mark as verified)
@@ -312,8 +324,8 @@ export class SysUserIdentityService {
       em,
     )
 
-    // Step 2: Verify the verification code
-    await this.identitySharedService.verifyOtpCode(type, identifier, verifyCode, userId)
+    // Step 2: Verify the verification code（P0-7：与发送同 purpose）
+    await this.identitySharedService.verifyOtpCode(type, identifier, verifyCode, userId, purpose)
 
     // Step 3: Mark as verified
     return this.identityBasicRepo.updateByField(

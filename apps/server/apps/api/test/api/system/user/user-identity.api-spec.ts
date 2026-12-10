@@ -193,7 +193,11 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     expectOk(res, 'identity check')
     expect(bodyOf<boolean>(res).data).toBe(true)
 
-    const code = await verifyCodeService.getVerifyCodeForAuthUserCache(fixture!.userId, email)
+    const code = await verifyCodeService.getVerifyCodeForAuthUserCache(
+      fixture!.userId,
+      email,
+      'identity:login',
+    )
     expect(code).not.toBeNull()
     expect(String(code)).toMatch(/^\d{4,8}$/)
   })
@@ -229,7 +233,11 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
       {
         identifier: email,
         verifyCode: String(
-          await verifyCodeService.getVerifyCodeForAuthUserCache(fixture!.userId, email),
+          await verifyCodeService.getVerifyCodeForAuthUserCache(
+            fixture!.userId,
+            email,
+            'identity:login',
+          ),
         ),
       },
     )
@@ -267,7 +275,11 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
       {
         identifier: email,
         verifyCode: String(
-          await verifyCodeService.getVerifyCodeForAuthUserCache(fixture!.userId, email),
+          await verifyCodeService.getVerifyCodeForAuthUserCache(
+            fixture!.userId,
+            email,
+            'identity:login',
+          ),
         ),
         setAsSecurity: true,
       },
@@ -474,6 +486,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     const code = await verifyCodeService.getVerifyCodeForAuthUserCache(
       fixture!.userId,
       emailOf('bind2'),
+      'identity:login',
     )
     expect(code).not.toBeNull()
 

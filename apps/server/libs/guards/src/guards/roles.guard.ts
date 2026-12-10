@@ -48,7 +48,8 @@ export class WalnutAdminGuardRole implements CanActivate {
 
     // if current user role mode is combine
     // and current user has root role, just return true
-    if (user.roleMode === WalnutAdminConstRoleMode.COMBINE && user.roleNames[0] === Role.ROOT)
+    // P0-5：`includes` 取代「首位角色」—— root 短路不应依赖展示顺序
+    if (user.roleMode === WalnutAdminConstRoleMode.COMBINE && user.roleNames.includes(Role.ROOT))
       return true
 
     // if current user role mode is switch
@@ -102,9 +103,15 @@ export class WalnutAdminGuardRole implements CanActivate {
       }
     }
 
-    // only one string, just use `includes` to judge
+    // only one string, use the same semantic as array + OR（AUTHZ-30，2026-12-10）：
+    // SWITCH 只认当前角色（与「switch 只激活当前角色」的产品语义一致），
+    // COMBINE 才在 junction 集合里判。旧实现单角色分支恒用 allRoleNames，
+    // 一个 SWITCH + visitor 的用户只要 junction 里有 root 就能过 @HasRole(root)。
     if (typeof payloadRole === 'string') {
-      canNext = allRoleNames.includes(payloadRole)
+      canNext =
+        user.roleMode === WalnutAdminConstRoleMode.SWITCH
+          ? user.currentRoleName === payloadRole
+          : allRoleNames.includes(payloadRole)
     }
 
     // can not go ahead, throw custom permission error

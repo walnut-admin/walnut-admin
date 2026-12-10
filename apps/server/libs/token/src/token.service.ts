@@ -93,16 +93,21 @@ export class AppTokenService implements IWalnutAdminTokenTtl {
 
     const userId = id
 
+    // P2（安全复审）：停用角色不进 AT 快照 —— `checkUserAndRoleStatus` 已拒绝「当前角色
+    // 停用 / COMBINE 全停用」的登录；这里再过滤成员集合里其它停用角色，避免
+    // `@HasRole(DEVELOPER)` 命中一个已停用的 developer 成员。
+    const activeRoles = roles_list?.filter((i) => i.status !== false)
+
     return {
       userId,
       // 实体列可空（user_name nullable），token 契约要 string —— Mongo 版运行时同样可能
       // 带 null，这里只做类型收窄不改行为
       userName: userName as string,
-      roleIds: roles_list?.map((i) => i.id) || [],
-      roleNames: roles_list?.map((i) => i.roleName.toString()) as RoleType[],
+      roleIds: activeRoles?.map((i) => i.id) || [],
+      roleNames: activeRoles?.map((i) => i.roleName.toString()) as RoleType[],
       currentRole: currentRole as string,
       roleMode,
-      currentRoleName: roles_list?.find((i) => i.id === currentRole)?.roleName as RoleType,
+      currentRoleName: activeRoles?.find((i) => i.id === currentRole)?.roleName as RoleType,
       mfaSetup,
       mfaVerified: isTrusted,
     }

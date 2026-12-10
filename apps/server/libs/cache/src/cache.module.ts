@@ -3,6 +3,7 @@ import { Global, Module } from '@nestjs/common'
 import { CacheConfigService } from './cache.config.service'
 import { AppTechCacheService } from './cache.service'
 import { AppTechCacheAppSettingsService } from './service/appSettings.cache'
+import { AppTechCacheAuthzService } from './service/authz.cache'
 import { AppTechCacheCronLockService } from './service/cache.cron-lock'
 import { AppTechCacheLockService } from './service/cache.lock'
 import { AppTechCacheRsaService } from './service/cache.rsa'
@@ -26,6 +27,7 @@ import { AppTechCacheVerifyCodeService } from './service/verifyCode.cache'
   providers: [
     AppTechCacheService,
     AppTechCacheAppSettingsService,
+    AppTechCacheAuthzService,
     AppTechCachePermissionsService,
     AppTechCacheSignService,
     AppTechCacheRsaService,
@@ -40,6 +42,7 @@ import { AppTechCacheVerifyCodeService } from './service/verifyCode.cache'
   exports: [
     AppTechCacheService,
     AppTechCacheAppSettingsService,
+    AppTechCacheAuthzService,
     AppTechCachePermissionsService,
     AppTechCacheSignService,
     AppTechCacheRsaService,

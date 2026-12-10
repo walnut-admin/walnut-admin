@@ -29,6 +29,7 @@ function makeService(options?: { clearUserLockCache?: () => Promise<void> }) {
     {} as never,
     {} as never,
     { clearUserLockCache } as never,
+    { bumpVersion: vi.fn(async () => 1) } as never,
     { invalidateForUser },
   )
 

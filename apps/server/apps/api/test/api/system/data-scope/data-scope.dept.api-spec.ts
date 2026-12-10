@@ -225,6 +225,13 @@ describe('数据权限二期：部门维度（DEPT / DEPT_AND_CHILD / CUSTOM / D
     })
     expectOk(res, 'update user dept')
 
+    // P0-2：update 的 roles 整组替换会 INCR 授权版本 —— 旧 AT 下一次请求即 40120。
+    // 先 refresh 换新 AT（RT 未撤销），再重新拉权限（P1-18 的缓存失效断言）。
+    const refresh = await user.client.root('POST', user.client.apiPath('/auth/refresh'))
+    expectOk(refresh, 'refresh auth after dept update')
+    const accessToken = bodyOf<{ accessToken: string }>(refresh).data.accessToken
+    user.client.setAuth({ ...user.client.getAuth()!, accessToken })
+
     // update DTO 的 roles 必填，写路径会同时清掉权限缓存（P1-18）——重新拉一次
     expectOk(
       await user.client.root('GET', user.client.apiPath('/auth/permissions')),

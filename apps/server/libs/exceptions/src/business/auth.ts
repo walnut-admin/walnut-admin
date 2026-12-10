@@ -164,6 +164,20 @@ export class WalnutAdminExceptionSensitiveVerificationFailed extends WalnutAdmin
 }
 
 /**
+ * P0-2：授权版本落后 —— 与 AccessTokenExpired（40101）区分。
+ *
+ * 触发点：JwtAccessGuard/Strategy 与 WS 握手在「会话有效、但 AT 的 av 与 Redis 当前
+ * 授权版本不一致」时抛出。客户端语义是「强制刷新」，不是「token 过期」。
+ */
+export class WalnutAdminExceptionAuthzVersionStale extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+    })
+  }
+}
+
+/**
  * 数据权限 fail-closed：已注册实体（含 owner 列的业务表）在没有 ALS 数据权限上下文
  * 时拒绝查询 —— 对应 apps/docs/src/zh-CN/content/plans/data-scope-design.md §7 的「fail-closed 上下文」
  * 机制（TenancyJS 同款语义：不默认 ALL，直接抛错）。

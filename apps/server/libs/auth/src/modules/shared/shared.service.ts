@@ -1,5 +1,7 @@
 import type { EntityManager } from 'typeorm'
 import { Injectable, Logger } from '@nestjs/common'
+import { AppTechCacheAuthzService } from '@walnut-server/cache'
+import { WalnutAdminExceptionAuthzVersionStale } from '@walnut-server/exceptions/business/auth'
 import { SysUserDeviceSharedService, SysUserLockService } from '@walnut-server/identity'
 import { AppTokenService } from '@walnut-server/token'
 import { AuthRefreshSharedService } from '../refresh/shared/refresh.shared.service'
@@ -19,6 +21,7 @@ export class AuthSharedService {
     private readonly userDeviceSharedService: SysUserDeviceSharedService,
     private readonly authSessionService: AuthSessionService,
     private readonly userLockService: SysUserLockService,
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
   ) {}
 
   /**
@@ -41,20 +44,45 @@ export class AuthSharedService {
     // 打 sessionId 足以定位会话，打 key 等于把会话根密钥写进轮转日志。
     this.logger.log(`Auth Session created, sessionId: ${sessionId}`)
 
-    // 2. generate access token with sid
+    // 2. generate access token with sid + av（P0-2：授权版本号进 AT，JWT 层逐请求比对）
+    // 架构复审 P0：签完立即复读版本；若期间发生角色/状态变更，本 AT 的 payload 可能是
+    // 旧角色 + 新 av（版本校验会误放行）—— 直接 40120 并删除刚建会话，让客户端重登。
+    const av = await this.cacheAuthzService.getVersion(payload.userId)
     const accessToken = await this.tokenService.generateJwtAccessToken({
       ...payload,
       sid: sessionId,
+      av,
     })
+    if ((await this.cacheAuthzService.getVersion(payload.userId)) !== av) {
+      await this.authSessionService.revokeSession(payload.userId, deviceId, sessionId)
+      throw new WalnutAdminExceptionAuthzVersionStale()
+    }
     this.logger.log(`Access Token created`)
 
     // 3. generate refresh token jti with sid
-    const refreshTokenJti = await this.authRefreshSharedService.generateRefreshToken(
-      payload.userId,
-      deviceId,
-      sessionId,
-      em,
-    )
+    // P0-4：同设备已有现役 RT → 40109；旧实现只回滚 PG，刚建的 Redis 会话成为孤儿
+    // （无任何 AT 引用、TTL 与 RT 同长）。这里补偿删除本次新建的会话再抛。
+    let refreshTokenJti: string
+    try {
+      refreshTokenJti = await this.authRefreshSharedService.generateRefreshToken(
+        payload.userId,
+        deviceId,
+        sessionId,
+        em,
+      )
+    } catch (error) {
+      // 补偿删除失败不得掩盖原始 40109 语义（否则客户端拿到 50000 而不是 DuplicateSignIn）
+      try {
+        await this.authSessionService.revokeSession(payload.userId, deviceId, sessionId)
+      } catch (cleanupError) {
+        this.logger.warn(
+          `Failed to clean orphan session after sign-in failure: ${
+            cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+          }`,
+        )
+      }
+      throw error
+    }
     this.logger.log(`Refresh Token JTI created, refreshTokenJti: ${refreshTokenJti}`)
 
     // 4. bind current device to user
@@ -74,6 +102,26 @@ export class AuthSharedService {
     //    本步骤只在「换设备登录」或「先 signout 再登录」时可达 —— 都是真实的新凭据证明。
     //    登录链路全部挂 @WalnutTx，输出腿的 after-commit 缓存写安全。
     await this.userLockService.unlockOnLoginSuccess(payload.userId, deviceId, em)
+
+    // 6. P0-2/P0-5：写实时授权快照（登录 payload 本就是从 DB 实时组装的 membership）。
+    //    best-effort：写失败只降级为「JWT 层回退 AT payload」，不该让一次成功登录失败。
+    try {
+      await this.cacheAuthzService.setLiveSnapshot(payload.userId, {
+        av,
+        roleIds: payload.roleIds,
+        roleNames: payload.roleNames,
+        roleMode: payload.roleMode,
+        currentRole: payload.currentRole ?? null,
+        currentRoleName: payload.currentRoleName,
+        mfaSetup: payload.mfaSetup,
+      })
+    } catch (error) {
+      this.logger.warn(
+        `Failed to write live authz snapshot for user ${payload.userId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    }
 
     return { accessToken, refreshTokenJti, authSessionKey: authSessionKey.toString('base64') }
   }

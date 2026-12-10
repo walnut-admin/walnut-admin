@@ -2,8 +2,9 @@ import type { EntityManager } from 'typeorm'
 import type { IRoleAuthorizationAuditSnapshot } from './role.audit'
 import { Injectable, Logger } from '@nestjs/common'
 import { ALSRequestService } from '@walnut-server/als'
-import { AppTechCachePermissionsService } from '@walnut-server/cache'
+import { AppTechCacheAuthzService, AppTechCachePermissionsService } from '@walnut-server/cache'
 import { WalnutAdminConstDataScope } from '@walnut-server/const/app/dataScope'
+import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 
 import { runAfterCommit } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
@@ -19,12 +20,13 @@ import { SysRoleRepoService } from './repo/role.repo.service'
 import { buildRoleAuthorizationAuditAfter, buildRoleAuthorizationAuditSnapshot } from './role.audit'
 import { SysRoleBasicRepository } from './role.basic.repository'
 
-/**
- * Role Service
- *
- * This service has 1:1 mapping with controller endpoints.
- * NO direct Model usage - all data access through Repository/Repo Service layer.
- */
+/** P0-B/P1-4：UUID 归一同 user.crud（去连字符 + 小写） */
+function normalizeUuid(value: string): string {
+  return value.replaceAll('-', '').toLowerCase()
+}
+
+const SAFE_ROLE_UUID_SET = new Set(WalnutAdminConstSafeRoleId.map(normalizeUuid))
+
 @Injectable()
 export class SysRoleService {
   private readonly logger = new Logger(SysRoleService.name)
@@ -33,6 +35,7 @@ export class SysRoleService {
     private readonly roleBasicRepo: SysRoleBasicRepository,
     private readonly roleRepoService: SysRoleRepoService,
     private readonly cachePermissionsService: AppTechCachePermissionsService,
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
     private readonly dataScopeService: DataScopeService,
     private readonly alsRequestService: ALSRequestService,
   ) {}
@@ -66,17 +69,19 @@ export class SysRoleService {
    * `AUTH:PERMISSIONS:<user>:*`（permission.guard 只读缓存，取消权限必须走服务端通道）。
    */
   async update(id: string, dto: SysRoleDTOUpdateRequest, em?: EntityManager) {
-    // cannot update root role
-    if (dto.roleName === Role.ROOT) {
+    // cannot update safe role（root / developer）：改菜单/状态/名字都能让受保护端点失效，
+    // 或把 developer 名字释放后再自建同名角色（P1-4 架构复审）。
+    if (dto.roleName === Role.ROOT || dto.roleName === Role.DEVELOPER) {
       throw new WalnutAdminExceptionBadRequest()
     }
 
-    // Mongo 版按「id === 根角色 ObjectId hex」拦根角色更新；PG 侧根角色 id 是该 hex 的
-    // v5 派生 uuid（ETL 通道生成，工具链在 @walnut/scripts uuid5.ts，phase2 §3.3），
-    // 服务端不做派生，改用等价判据：root 角色名全库唯一（create 已拦 'root'），命中即根角色。
-    // 查无此 id 时不在这里拦 —— 交给 repo.update 抛 DataNotFound（对齐 Mongo 路径）。
     const role = await this.roleRepoService.findById(id, em)
-    if (role?.roleName === Role.ROOT) {
+    if (
+      role !== null &&
+      (SAFE_ROLE_UUID_SET.has(normalizeUuid(role.id)) ||
+        role.roleName === Role.ROOT ||
+        role.roleName === Role.DEVELOPER)
+    ) {
       throw new WalnutAdminExceptionBadRequest()
     }
 
@@ -97,6 +102,13 @@ export class SysRoleService {
       dto.menus !== undefined ||
       (dto.status !== undefined && role !== null && dto.status !== role.status)
 
+    // P0-2：角色名变化同样是授权输入（root/visitor 判定、AT 的 roleNames 都按名字），
+    // 角色名唯一约束保证不会撞名；改名后旧 AT 必须立即失效。
+    const roleNameAffected =
+      dto.roleName !== undefined && role !== null && dto.roleName !== role.roleName
+
+    const authorizationAffected = permissionsAffected || roleNameAffected
+
     // 数据权限：dataScope 或 status（停用角色不参与 scope 解析）变化都会
     // 改变成员的行级可见面 —— 与权限缓存同一反查腿失效 `AUTH:DATA_SCOPE:<userId>`。
     //
@@ -113,7 +125,7 @@ export class SysRoleService {
         dto.dataScope === WalnutAdminConstDataScope.CUSTOM)
 
     const affectedUserIds =
-      permissionsAffected || dataScopeAffected || deptScopeAffected
+      authorizationAffected || dataScopeAffected || deptScopeAffected
         ? await this.roleRepoService.findUserIdsByRoleId(id, em)
         : []
 
@@ -131,6 +143,14 @@ export class SysRoleService {
       )
     }
 
+    // P0-2 / 架构复审：角色授权/启停/改名 ⇒ 成员版本 +1。INCR 在提交前执行，
+    // 失败即回滚/5xx（after-commit 钩子里的失败会被 interceptor 吞成日志 = fail-open）。
+    if (authorizationAffected) {
+      for (const userId of affectedUserIds) {
+        await this.cacheAuthzService.bumpVersion(userId)
+      }
+    }
+
     if (affectedUserIds.length > 0) {
       await runAfterCommit(async () => {
         if (permissionsAffected) {
@@ -144,7 +164,7 @@ export class SysRoleService {
         }
 
         this.logger.debug(
-          `role ${id} change invalidated permission cache (${permissionsAffected ? 'on' : 'off'}) / data scope (${dataScopeAffected || deptScopeAffected ? 'on' : 'off'}) for ${affectedUserIds.length} user(s)`,
+          `role ${id} change invalidated permission cache (${permissionsAffected ? 'on' : 'off'}) / authz version (${authorizationAffected ? 'on' : 'off'}) / data scope (${dataScopeAffected || deptScopeAffected ? 'on' : 'off'}) for ${affectedUserIds.length} user(s)`,
         )
       })
     }

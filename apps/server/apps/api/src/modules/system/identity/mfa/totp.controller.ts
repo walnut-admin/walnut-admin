@@ -65,7 +65,8 @@ export class SysUserMfaTotpController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: SysUserMfaBindTotpDTO,
   ) {
-    const res = await this.userMfaTotpService.bindTotp(user.userId, deviceId, dto, ctx.em)
+    // P0-1：绑定成功签发「第二因子已证明」ticket（键含 AT 的 sid）
+    const res = await this.userMfaTotpService.bindTotp(user.userId, deviceId, dto, ctx.em, user.sid)
     return new SysUserMfaBindTotpResponseDTO(res)
   }
 
@@ -78,9 +79,10 @@ export class SysUserMfaTotpController {
   })
   async unbindDevice(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
   ) {
-    return this.userMfaTotpService.unbindTotp(user.userId, ctx.em)
+    return this.userMfaTotpService.unbindTotp(user.userId, deviceId, ctx.em)
   }
 
   @Post('verify')

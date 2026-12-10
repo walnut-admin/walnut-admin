@@ -301,14 +301,23 @@ export class SysUserIdentitySharedService {
   }
 
   // Verify OTP code, throws if invalid
+  //
+  // P0-7：验证码按 purpose 隔离 —— 身份绑定/验证的码不能拿去登录或做敏感操作。
   async verifyOtpCode(
     type: IWalnutAdminConstSysUserIdentityType,
     identifier: string,
     verifyCode: string,
     userId: string,
+    purpose: string = 'login',
   ) {
     const otpType = this.getOtpType(type)
-    const codeValid = await this.otpService.verifyCode(otpType, identifier, verifyCode, userId)
+    const codeValid = await this.otpService.verifyCode(
+      otpType,
+      identifier,
+      verifyCode,
+      userId,
+      `identity:${purpose}`,
+    )
 
     if (!codeValid) {
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.verifyCodeError' })

@@ -15,6 +15,7 @@ import * as QRCode from 'qrcode'
 import { WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION } from '../../identity.ports'
 import { SysUserRepositoryService } from '../../user/repo/user.repo.service'
 import { SysUserMfaEntity } from '../entity/user-mfa.entity'
+import { SysUserMfaPolicyService } from '../mfa.policy.service'
 import { SysUserMfaHelperService } from '../mfa.shared.service'
 import { SysUserMfaRepositoryService } from '../repo/user_mfa.repo.service'
 import { SysUserMfaBindTotpDTO, SysUserMfaDeviceVerifyTotpDTO } from './totp.dto'
@@ -47,6 +48,7 @@ export class SysUserMfaTotpService {
     @Inject(WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION)
     private readonly mfaPostVerification: IIdentityMfaPostVerification,
     private readonly userRepo: SysUserRepositoryService,
+    private readonly mfaPolicyService: SysUserMfaPolicyService,
   ) {
     this.issuer = this.configService.get('app.name')!
   }
@@ -55,6 +57,9 @@ export class SysUserMfaTotpService {
    * generate TOTP secret and QR code
    */
   async generateTotp(userId: string, deviceId: string, em?: EntityManager) {
+    // P0-A：已配置 MFA 的账号变更凭据必须先证明既有因子
+    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, em)
+
     const user = await this.userRepo.findUserByUserId(userId, em)
 
     if (!user) {
@@ -101,8 +106,20 @@ export class SysUserMfaTotpService {
 
   /**
    * verify and bind TOTP device
+   *
+   * P0-1 / P0-A：失败路径不签发 ticket；只有**首次开启**（账号此前无 MFA）成功绑定
+   * 才签发一次性 ticket 供 `/auth/mfa/verify` 收尾。已配置账号的换绑/重绑必须先有
+   * 既有因子证明（policy），且不产生新 ticket。
    */
-  async bindTotp(userId: string, deviceId: string, dto: SysUserMfaBindTotpDTO, em?: EntityManager) {
+  async bindTotp(
+    userId: string,
+    deviceId: string,
+    dto: SysUserMfaBindTotpDTO,
+    em?: EntityManager,
+    sessionId?: string,
+  ) {
+    const { firstSetup } = await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, em)
+
     const [cachedUserId, cachedDeviceId] = dto.tempTotpId.split(',')
 
     if (cachedUserId !== userId || cachedDeviceId !== deviceId) {
@@ -165,6 +182,13 @@ export class SysUserMfaTotpService {
       },
       em,
     )
+
+    // P0-1 / P0-A：ticket 只服务于**首次开启**的收尾；已配置账号换绑不签发
+    if (firstSetup && !isNil(sessionId) && sessionId !== '') {
+      registerAfterCommitHook(async () => {
+        await this.cacheMfaService.setVerificationTicket(userId, deviceId, sessionId)
+      })
+    }
 
     // after commit, delete cache
     registerAfterCommitHook(async () => {
@@ -350,7 +374,10 @@ export class SysUserMfaTotpService {
    * 不一致。写腿与 `/auth/mfa/verify` 置 true 的那条同源（`findUserByIdAndUpdate`，
    * 即 `SysUserSharedService.updateMfaStatus` 的实现）。
    */
-  async unbindTotp(userId: string, em?: EntityManager) {
+  async unbindTotp(userId: string, deviceId: string, em?: EntityManager) {
+    // P0-A：已配置 MFA 的账号解绑必须先证明既有因子（否则第一因子 AT 可清掉第二因子）
+    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, em)
+
     const deletedCount = await this.sysUserMfaRepo.deleteByUserIdAndType(userId, 'totp', em)
 
     if (deletedCount === 0) {

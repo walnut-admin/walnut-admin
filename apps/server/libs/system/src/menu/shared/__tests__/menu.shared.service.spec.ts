@@ -2,7 +2,8 @@ import type { AppTechCachePermissionsService } from '@walnut-server/cache'
 import type { SysRoleSharedService } from '../../../role/shared/role.shared.service'
 import type { SysMenuRepositoryService } from '../../repo/menu.repo.service'
 import { WalnutAdminConstAppPermissionType } from '@walnut-server/const/app/permission'
-import { describe, expect, it } from 'vitest'
+import { Role } from '@walnut/contract'
+import { describe, expect, it, vi } from 'vitest'
 
 import { SysMenuSharedService } from '../menu.shared.service'
 
@@ -61,5 +62,58 @@ describe('menu shared service：空菜单表受控空形态（P1-8）', () => {
     expect(res.fullTree).toEqual([])
     expect(res.treeWithoutTypeElement).toEqual([])
     expect(res.menuActiveNamesOptions).toEqual([])
+  })
+})
+
+/**
+ * AUTHZ-06（2026-12-10）：visitor 不再被特殊化为「全菜单」。
+ *
+ * 旧实现 `primaryRole === VISITOR → findAllMenus()` 会让 visitor + 业务角色的 COMBINE
+ * 账号拿到全站权限串；新判据只有 root 读全量菜单。
+ */
+function createPermissionService(roleNames: string[]) {
+  const allMenu = {
+    id: 'all-1',
+    pid: null,
+    type: 'element',
+    permission: 'system:user:create',
+  }
+  const findAllMenus = vi.fn(async () => [allMenu])
+  const findAllRootMenus = vi.fn(async () => [])
+  const getCoreMenus = vi.fn(async () => ({ roleNames, menus: [] }))
+
+  const service = new SysMenuSharedService(
+    { findAllMenus, findAllRootMenus } as never,
+    { getCoreMenus } as never,
+    {} as never,
+  )
+
+  return { service, findAllMenus, findAllRootMenus }
+}
+
+describe('menu shared service：AUTHZ-06 visitor 不再全菜单', () => {
+  it('visitor 为首角色（COMBINE 多角色）→ 不读全量菜单，权限串为空', async () => {
+    const mocks = createPermissionService([Role.VISITOR, Role.ADMIN])
+
+    const res = await mocks.service.getCorePermissions(
+      user,
+      WalnutAdminConstAppPermissionType.STRINGS,
+    )
+
+    expect(res.permissionStrings).toEqual([])
+    expect(mocks.findAllMenus).not.toHaveBeenCalled()
+    expect(mocks.findAllRootMenus).toHaveBeenCalledOnce()
+  })
+
+  it('root 为首角色 → 仍读全量菜单（root 短路语义不变）', async () => {
+    const mocks = createPermissionService([Role.ROOT])
+
+    const res = await mocks.service.getCorePermissions(
+      user,
+      WalnutAdminConstAppPermissionType.STRINGS,
+    )
+
+    expect(res.permissionStrings).toContain('system:user:create')
+    expect(mocks.findAllMenus).toHaveBeenCalledOnce()
   })
 })

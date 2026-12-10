@@ -146,8 +146,8 @@ export class OtpService {
     try {
       return await this.authSharedService.generateAuthTokens(payload, deviceId, em)
     } finally {
-      // Remove verify code
-      await this.otpSharedService.removeVerifyCode(identifier)
+      // Remove verify code（P0-7：同时清 visitor 与 user 作用域、全部 purpose）
+      await this.otpSharedService.removeVerifyCode(identifier, payload.userId)
     }
   }
 }

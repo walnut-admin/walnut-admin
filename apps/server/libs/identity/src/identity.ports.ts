@@ -34,12 +34,15 @@ export interface IIdentityOtpService {
     identifier: string,
     language: LocaleType,
     userId?: string,
+    /** P0-7：验证码用途（默认 login；身份绑定传 identity:<purpose>） */
+    purpose?: string,
   ) => Promise<boolean>
   verifyCode: (
     type: IOtpType,
     identifier: string,
     code: string,
     userId?: string,
+    purpose?: string,
   ) => Promise<boolean>
 }
 

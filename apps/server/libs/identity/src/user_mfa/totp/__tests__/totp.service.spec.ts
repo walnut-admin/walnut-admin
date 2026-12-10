@@ -26,6 +26,7 @@ function createService(deleteCount: number) {
     {} as never,
     {} as never,
     { findUserByIdAndUpdate } as never,
+    { assertCanManageFactors: async () => ({ firstSetup: true }) } as never,
   )
 
   return { service, deleteByUserIdAndType, findUserByIdAndUpdate }
@@ -50,6 +51,7 @@ describe('isTotpEnabled：status=true 且 secret 非空才算启用（P3-3）', 
       {} as never,
       {} as never,
       {} as never,
+      { assertCanManageFactors: async () => ({ firstSetup: true }) } as never,
     )
 
     return { service, findTotpWithSecretByUserId }
@@ -87,7 +89,7 @@ describe('unbindTotp：同步 mfa_setup（②）', () => {
   it('删行成功 ⇒ 同事务把 mfa_setup 置 false', async () => {
     const { service, deleteByUserIdAndType, findUserByIdAndUpdate } = createService(1)
 
-    await expect(service.unbindTotp(USER_ID, EM)).resolves.toBe(true)
+    await expect(service.unbindTotp(USER_ID, 'device-1', EM)).resolves.toBe(true)
 
     expect(deleteByUserIdAndType).toHaveBeenCalledExactlyOnceWith(USER_ID, 'totp', EM)
     expect(findUserByIdAndUpdate).toHaveBeenCalledExactlyOnceWith(USER_ID, { mfaSetup: false }, EM)
@@ -96,7 +98,7 @@ describe('unbindTotp：同步 mfa_setup（②）', () => {
   it('没有 totp 行 ⇒ 40401，且不写账号级标志', async () => {
     const { service, findUserByIdAndUpdate } = createService(0)
 
-    await expect(service.unbindTotp(USER_ID, EM)).rejects.toBeInstanceOf(
+    await expect(service.unbindTotp(USER_ID, 'device-1', EM)).rejects.toBeInstanceOf(
       WalnutAdminExceptionDataNotFound,
     )
     expect(findUserByIdAndUpdate).not.toHaveBeenCalled()

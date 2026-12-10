@@ -34,14 +34,22 @@ export class AuthMfaPostVerificationService implements IIdentityMfaPostVerificat
   ) {
     // update user device trusted status
     // （B7c 归一：trusted 写腿收进同一 PG 事务 —— 与 verify 后的 refresh 轮换同提交/同回滚）
-    await this.sysUserDeviceSharedService.updateTrustedStatusForUserDevice(
-      userId,
-      deviceId,
-      trusted,
-      em,
-    )
+    //
+    // P0-1：`trusted=false` **不写设备信任** —— 旧实现无条件把客户端传入值写进
+    // `sys_user.device.trusted`（false 还会顺手清掉既有信任）。这里的语义拆开：
+    // - trusted=true：本次第二因子证明成功 ⇒ 设备信任 30 天（新 AT 的 mfaVerified=true）；
+    // - trusted=false：只写短 TTL 的 verified 缓存（下面），设备信任保持原状。
+    if (trusted) {
+      await this.sysUserDeviceSharedService.updateTrustedStatusForUserDevice(
+        userId,
+        deviceId,
+        true,
+        em,
+      )
+    }
 
     // set temporary cache for guard use (out of transaction)
+    // P0-1：缓存 TTL = AT（不再等于 RT，也不在 refresh 链 touch）
     registerAfterCommitHook(async () => {
       await this.cacheMfaService.setVerifiedCache(userId, deviceId)
     })

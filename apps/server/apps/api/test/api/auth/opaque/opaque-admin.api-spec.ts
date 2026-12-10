@@ -488,6 +488,13 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
       })
       expectOk(finishRes, 'register finish (logged-in)')
       expect(bodyOf<boolean>(finishRes).data).toBe(true)
+
+      // P0-2：register/finish 成功后授权版本 INCR —— 第二次补挂必须用新 AT，否则 40120。
+      const refreshRes = await api.root('POST', api.apiPath('/auth/refresh'))
+      expectOk(refreshRes, 'refresh after register/finish')
+      const accessToken = bodyOf<{ accessToken: string }>(refreshRes).data.accessToken
+      api.setAuth({ ...api.getAuth()!, accessToken })
+
       return registrationRecord
     }
 

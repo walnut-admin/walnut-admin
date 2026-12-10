@@ -61,6 +61,7 @@ function createService(nodeEnv: string) {
     {
       decryptValue: vi.fn(() => 'registration-record'),
     } as never,
+    { bumpVersion: vi.fn(async () => 1) } as never,
   )
   return { service, setOpaqueServerStateCache }
 }

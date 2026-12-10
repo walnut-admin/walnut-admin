@@ -75,6 +75,15 @@ export class AuthOpaqueAdminService {
     if (identity) {
       await this.userIdentityRepo.deleteByUserIdTypeAndPurpose(userId, 'password', 'login', em)
     }
+
+    // P0-2：清密是「凭据面变更」——与改密同口径撤销全端会话（security-policy 内含
+    // 授权版本 INCR + RT/会话/权限/MFA 缓存清理）。旧实现清密后旧 AT/RT 继续有效。
+    await this.signoutService.doSignout(
+      userId,
+      { trigger: 'security-policy', revokeReason: 'updatePass' },
+      em,
+    )
+
     return true
   }
 }

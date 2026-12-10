@@ -235,14 +235,14 @@ describe('B7b user_mfa (on real PG)', () => {
     expect(await mfaRepo.findActiveTotpByUserId(userId)).toBeNull()
     expect(await mfaRepo.findTotpByUserId(userId)).not.toBeNull()
 
-    expect(await totpService.unbindTotp(userId)).toBe(true)
+    expect(await totpService.unbindTotp(userId, 'd-status')).toBe(true)
     expect(await countMfa(userId)).toBe(0)
     const rows: Array<{ mfa_setup: boolean }> = await pgDataSource.query(
       'SELECT mfa_setup FROM sys_user WHERE id = $1',
       [userId],
     )
     expect(rows[0]?.mfa_setup, '②：unbind 后账号级 mfa_setup 必须立即为 false').toBe(false)
-    await expect(totpService.unbindTotp(userId)).rejects.toThrow()
+    await expect(totpService.unbindTotp(userId, 'd-status')).rejects.toThrow()
   })
 
   it('aggregateMfaTypeStats：GROUP BY 只统计 status=true 的 totp/webauthn 类型（同类型多设备只算一种）', async () => {

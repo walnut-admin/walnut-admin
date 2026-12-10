@@ -1,17 +1,19 @@
 import type { EntityManager } from 'typeorm'
 import { Injectable, Logger } from '@nestjs/common'
-import { AppTechCacheDeviceService, AppTechCacheMfaService } from '@walnut-server/cache'
+import { AppTechCacheAuthzService, AppTechCacheDeviceService } from '@walnut-server/cache'
 import {
   IWalnutAdminConstRevokeRTType,
   WalnutAdminConstRevokeRTType,
 } from '@walnut-server/const/app/setting'
 import { AppTechCryptoService } from '@walnut-server/crypto'
+import { runAfterCommit } from '@walnut-server/db'
 import {
   WalnutAdminExceptionDeviceBanned,
   WalnutAdminExceptionDeviceLocked,
   WalnutAdminExceptionDeviceNotAcceptable,
 } from '@walnut-server/exceptions/base/406'
 import {
+  WalnutAdminExceptionAuthzVersionStale,
   WalnutAdminExceptionDuplicateSignIn,
   WalnutAdminExceptionRefreshTokenExpired,
 } from '@walnut-server/exceptions/business/auth'
@@ -33,6 +35,18 @@ import { AuthRefreshRepositoryService } from '../repo/refresh.repo.service'
  * 应用层与迁移两侧的唯一真源是这里的常量 + 迁移里的同名常量。
  */
 const ACTIVE_RT_UNIQUE_INDEX = 'uq_rt_active_device_user'
+
+/**
+ * P0-4：会话 id 在两种形态间归一 —— RT JWT 里的 `sid` 是 32 位 hex（无连字符），
+ * `auth_refresh_token.session_id` 是 PG `uuid` 列（驱动/库会归一成带连字符的 UUID）。
+ * 比较前统一去连字符；写入时两种形态都可（PG 会再归一）。
+ */
+function normalizeSessionId(value: string | null | undefined): string | null {
+  if (value === null || value === undefined || value === '') {
+    return null
+  }
+  return value.replaceAll('-', '').toLowerCase()
+}
 
 /**
  * 是否撞了 ACTIVE_RT_UNIQUE_INDEX。
@@ -63,8 +77,6 @@ export class AuthRefreshSharedService {
   constructor(
     private readonly authRefreshRepo: AuthRefreshRepositoryService,
 
-    private readonly cacheMfaService: AppTechCacheMfaService,
-
     private readonly sysUserDeviceSharedService: SysUserDeviceSharedService,
     private readonly tokenService: AppTokenService,
     private readonly sysUserRepoService: SysUserRepositoryService,
@@ -74,6 +86,7 @@ export class AuthRefreshSharedService {
     // 拍板-4：refresh 也要看设备状态（封禁 / 锁定不得续 AT）
     private readonly cacheDeviceService: AppTechCacheDeviceService,
     private readonly deviceRepo: SysDeviceRepositoryService,
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
   ) {}
 
   private readonly logger = new Logger(AuthRefreshSharedService.name)
@@ -139,6 +152,10 @@ export class AuthRefreshSharedService {
 
   /**
    * @description revoke refresh token for user device
+   *
+   * P0-4（2026-12-10）：撤销 RT 与删会话**同步**（after-commit）—— 旧实现两者分散在
+   * 调用方，凡漏一处就出现「RT 已撤销但会话键仍在」或反之的漂移。这里成为唯一收口：
+   * 按 (userId, deviceId) 删该设备全部会话（AT 下一次请求即 40101）。
    */
   async revokeRTForUserDevice(
     userId: string,
@@ -146,7 +163,19 @@ export class AuthRefreshSharedService {
     em?: EntityManager,
     revokeReason?: IWalnutAdminConstRevokeRTType,
   ) {
-    return this.authRefreshRepo.updateRevokedAndReason(userId, deviceId, true, em, revokeReason)
+    const revoked = await this.authRefreshRepo.updateRevokedAndReason(
+      userId,
+      deviceId,
+      true,
+      em,
+      revokeReason,
+    )
+
+    await runAfterCommit(async () => {
+      await this.authSessionService.revokeSession(userId, deviceId)
+    })
+
+    return revoked
   }
 
   /**
@@ -155,6 +184,8 @@ export class AuthRefreshSharedService {
    * 与 revokeRTForUserDevice 的差别只有「范围」：封禁面向设备，调用方不知道这台设备上
    * 登录过谁 —— 按 device_id 一次撤干净。
    *
+   * P0-4：撤销后同步删这些用户在**该设备**上的会话（after-commit）。
+   *
    * @returns 受影响的 userId 列表（供调用方清会话 / 权限 / MFA 缓存键）
    */
   async revokeRTForDevice(
@@ -162,11 +193,19 @@ export class AuthRefreshSharedService {
     em?: EntityManager,
     revokeReason?: IWalnutAdminConstRevokeRTType,
   ) {
-    return this.authRefreshRepo.updateRevokedByDeviceId(
+    const userIds = await this.authRefreshRepo.updateRevokedByDeviceId(
       deviceId,
       revokeReason ?? WalnutAdminConstRevokeRTType.deviceBanned,
       em,
     )
+
+    await runAfterCommit(async () => {
+      for (const userId of userIds) {
+        await this.authSessionService.revokeSession(userId, deviceId)
+      }
+    })
+
+    return userIds
   }
 
   /**
@@ -174,6 +213,8 @@ export class AuthRefreshSharedService {
    *
    * revoke-and-insert 后同设备多行 —— 按设备去重后逐设备全量撤销（撤销本身按
    * (user, device) 整维度生效，见 updateRevokedAndReason），避免每行重复 update。
+   *
+   * P0-4：撤销后同步删该用户**全部设备**的会话（after-commit；改密/全端登出语义）。
    */
   async revokeRTForUser(
     userId: string,
@@ -185,6 +226,10 @@ export class AuthRefreshSharedService {
     for (const deviceId of deviceIds) {
       await this.authRefreshRepo.updateRevokedAndReason(userId, deviceId, true, em, revokeReason)
     }
+
+    await runAfterCommit(async () => {
+      await this.authSessionService.revokeSession(userId)
+    })
   }
 
   /**
@@ -286,9 +331,10 @@ export class AuthRefreshSharedService {
    *
    * 旧行置 `revoked=true (reason=rotate)`，再 INSERT 新行（新 jti、同 user/device、
    * 新 encrypted_token、新 expired_at），返回新 jti 供调用方回种 RT_JTI cookie。
-   * 原地换锁时代 cookie 里的 jti 永远作废不了（无 bearer secret、行却一直未撤销），
-   * 重放拦截只能靠入口密文快照比对（P0-1，已废弃）；行级撤销后旧 jti 天然一次性，
-   * 快照机制随之摘除。
+   *
+   * P0-4（2026-12-10）：轮换同时把 RT JWT 里的 `sid` 回填到 `session_id` 列
+   * （旧行可空 → 补写；新行必写）。RT 行因此可直接按会话定位/撤销，不再只靠 JWT 载荷
+   * 弱关联。
    */
   private async updateRefreshToken(
     oldDocument: AuthRefreshTokenEntity,
@@ -301,6 +347,8 @@ export class AuthRefreshSharedService {
       {
         revoked: true,
         revokeReason: WalnutAdminConstRevokeRTType.rotate,
+        // 旧行 session_id 为空时回填（滚动升级窗口里存量行没有该列值）
+        sessionId: oldDocument.sessionId ?? sessionId,
       },
       em,
     )
@@ -318,6 +366,7 @@ export class AuthRefreshSharedService {
         expiredAt: AppDayjs()
           .add(this.tokenService.getRefreshTokenExpireSeconds(), 'seconds')
           .toDate(),
+        sessionId,
       },
       em,
     )
@@ -369,6 +418,7 @@ export class AuthRefreshSharedService {
             expiredAt,
             encryptedToken,
             revoked: false,
+            sessionId,
           },
           em,
         )
@@ -386,6 +436,7 @@ export class AuthRefreshSharedService {
             encryptedToken,
             userId,
             expiredAt,
+            sessionId,
           },
           em,
         )
@@ -442,6 +493,18 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
 
+    // P0-4：RT JWT 的 sid 与行上的 session_id 必须一致；旧行（session_id 为空）在
+    // updateRefreshToken 里回填。不一致说明 cookie RT 被换到别的会话上 —— 拒绝。
+    if (
+      record.sessionId !== null &&
+      normalizeSessionId(record.sessionId) !== normalizeSessionId(sessionId)
+    ) {
+      this.logger.warn(
+        `Refresh denied: session mismatch (jti=${record.jti}, rowSession=${record.sessionId}, tokenSession=${sessionId})`,
+      )
+      throw new WalnutAdminExceptionRefreshTokenExpired()
+    }
+
     // refresh token expired
     // manually revoke it
     if (AppDayjs(record.expiredAt).isBefore(AppDayjs())) {
@@ -454,6 +517,11 @@ export class AuthRefreshSharedService {
     // 该方法是所有续 AT 路径的唯一出口，即使将来有人再给 refresh 端点加回 DeviceFree、
     // 或经 mfa / totp / webauthn 端点间接走到这里，被封禁的设备也拿不到新 AT。
     await this.assertDeviceUsable(record.deviceId)
+
+    // 架构复审 P0：授权版本在**读角色之前**取一次，签 AT 前再复读 —— 否则
+    // 「读角色（旧）→ 并发角色变更 INCR → 读 av（新）」会用新 av 给旧角色签名，
+    // 版本校验通过但权限已回退。两次不一致 ⇒ 40120（事务回滚，客户端重试）。
+    const avBefore = await this.cacheAuthzService.getVersion(record.userId)
 
     // Step 2 - get user with user id
     const user = await this.sysUserRepoService.findUserByUserId(record.userId, em)
@@ -484,13 +552,39 @@ export class AuthRefreshSharedService {
     // Step 6 - touch auth session ttl
     await this.authSessionService.touchAuthSessionTTL(record.userId, record.deviceId, sessionId)
 
-    // Step 7 - touch MFA verified cache TTL
-    await this.cacheMfaService.touchVerifiedCache(record.userId, record.deviceId)
+    // P0-1：不再 touch MFA verified 缓存 —— 旧实现每次刷新把 TTL 拉满到 RT 有效期，
+    // 一次验证被无限续期。现在缓存 TTL 固定为 AT 有效期，刷新不延长。
+
+    // P0-2：签 AT 前复读授权版本，必须与读角色前一致（防角色读→版本读竞态）
+    const av = await this.cacheAuthzService.getVersion(record.userId)
+    if (av !== avBefore) {
+      throw new WalnutAdminExceptionAuthzVersionStale()
+    }
 
     const accessToken = await this.tokenService.generateJwtAccessToken({
       ...tokenPayload,
       sid: sessionId,
+      av,
     })
+
+    // P0-5：刷新时重建实时授权快照（tokenPayload 来自本次实时 DB 读）
+    try {
+      await this.cacheAuthzService.setLiveSnapshot(record.userId, {
+        av,
+        roleIds: tokenPayload.roleIds,
+        roleNames: tokenPayload.roleNames,
+        roleMode: tokenPayload.roleMode,
+        currentRole: tokenPayload.currentRole ?? null,
+        currentRoleName: tokenPayload.currentRoleName,
+        mfaSetup: tokenPayload.mfaSetup,
+      })
+    } catch (error) {
+      this.logger.warn(
+        `Failed to refresh live authz snapshot for user ${record.userId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    }
 
     // return access token + new jti（调用方据此回种 RT_JTI cookie）
     return { accessToken, jti: newJti }

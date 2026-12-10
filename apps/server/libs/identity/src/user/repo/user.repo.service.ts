@@ -210,10 +210,16 @@ export class SysUserRepositoryService {
    */
   async populatedRolesList(userId: string, em?: EntityManager): Promise<SysRoleEntity[]> {
     // sys_role / sys_user_role 都是 RLS 豁免表（junction 与全局配置），池级 manager 安全
+    //
+    // P0-5（2026-12-10）：显式按 junction 的 role_id 排序 —— 旧实现没有 ORDER BY，
+    // `roleNames[0]` 由数据库返回顺序决定（不同查询计划/不同库可能不同）。`role_id ASC`
+    // 是 junction 复合主键的第二列，等价于「junction 内的稳定顺序」；root 短路已改成
+    // `roleNames.includes(root)`（不再依赖首位），这里的顺序只影响展示与回退取首角色。
     return (em ?? this.dataSource.manager)
       .createQueryBuilder(SysRoleEntity, 'role')
       .innerJoin(SysUserRoleEntity, 'user_role', 'user_role.roleId = role.id')
       .where('user_role.userId = :userId', { userId })
+      .orderBy('user_role.roleId', 'ASC')
       .getMany()
   }
 

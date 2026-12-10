@@ -2,7 +2,7 @@ import { promisify } from 'node:util'
 import { Injectable } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { AuthSessionService } from '@walnut-server/auth'
-import { AppTechCacheDeviceService } from '@walnut-server/cache'
+import { AppTechCacheAuthzService, AppTechCacheDeviceService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { getWalnutAdminCookie } from '@walnut-server/cookie'
 import { SysDeviceRepositoryService } from '@walnut-server/system'
@@ -27,6 +27,8 @@ export class SocketAuthMiddleware {
     // 拍板-4：设备封禁/锁定后不允许建立实时连接
     private readonly cacheDeviceService: AppTechCacheDeviceService,
     private readonly deviceRepo: SysDeviceRepositoryService,
+    // P0-2：撤销版本在 WS 握手侧同样生效（否则角色变更/禁用后旧 AT 仍能收实时事件）
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
   ) {}
 
   /**
@@ -88,6 +90,10 @@ export class SocketAuthMiddleware {
             )
 
       if (!sessionKeyHash) return next(new Error('Invalid access token'))
+
+      // 5.1 P0-2：授权版本（角色/禁用/改密/全端登出后旧 AT 不得建立实时连接）
+      const versionOk = await this.cacheAuthzService.isVersionCurrent(payload.userId, payload.av)
+      if (!versionOk) return next(new Error('Invalid access token'))
 
       // 5.5 device state — 拍板-4：封禁 / 锁定的设备不允许握手（原先只验 JWT + 会话键，
       // 已封设备照常建连收实时事件）。与 HTTP 侧同口径：行不存在按「设备不可用」拒绝。

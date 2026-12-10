@@ -168,7 +168,12 @@ describe('B7b auth_refresh_token (on real PG)', () => {
     // 生产路径在 @WalnutTx 内轮换——这里也用真实事务，
     // 让轮换读腿的悲观写锁（串行化「读校验+撤销+插入」）真正被走到
     const { accessToken: newAT, jti: newJti } = await pgDataSource.transaction(async (em) =>
-      refreshShared.getNewAccessToken(jti, devId('b7-rt-device-live'), 'session-1', em),
+      refreshShared.getNewAccessToken(
+        jti,
+        devId('b7-rt-device-live'),
+        '11111111-1111-4111-8111-111111111111',
+        em,
+      ),
     )
 
     // 新 jti 与旧行不同（行级撤销后 cookie 必须换新）
@@ -177,7 +182,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
 
     // AT 可解码且带同一 sid / userId
     const payload = await tokenService.decodeAccessToken(newAT)
-    expect(payload?.sid).toBe('session-1')
+    expect(payload?.sid).toBe('11111111-1111-4111-8111-111111111111')
     expect(payload?.userId).toBe(userId)
 
     // 旧行：已撤销（reason=rotate），密文/过期时间原样（revoke-and-insert 不改旧行其余列）
@@ -216,7 +221,12 @@ describe('B7b auth_refresh_token (on real PG)', () => {
 
     // 第一次轮换：旧行撤销 + 新行插入
     const { jti: newJti } = await pgDataSource.transaction(async (em) =>
-      refreshShared.getNewAccessToken(jti, devId('b7-rt-device-replay'), 'session-replay', em),
+      refreshShared.getNewAccessToken(
+        jti,
+        devId('b7-rt-device-replay'),
+        '22222222-2222-4222-8222-222222222222',
+        em,
+      ),
     )
     expect(newJti).not.toBe(jti)
 
@@ -226,7 +236,12 @@ describe('B7b auth_refresh_token (on real PG)', () => {
     // 旧行 jti 再轮换（顺序重放）→ 锁内读到撤销行 → 受控 40102
     await expect(
       pgDataSource.transaction(async (em) =>
-        refreshShared.getNewAccessToken(jti, devId('b7-rt-device-replay'), 'session-replay', em),
+        refreshShared.getNewAccessToken(
+          jti,
+          devId('b7-rt-device-replay'),
+          '22222222-2222-4222-8222-222222222222',
+          em,
+        ),
       ),
     ).rejects.toThrow(WalnutAdminExceptionRefreshTokenExpired)
 
@@ -239,7 +254,12 @@ describe('B7b auth_refresh_token (on real PG)', () => {
 
     // 现役行（新 jti）合法续期不受影响：再轮换一次成功、产生第三个 jti
     const second = await pgDataSource.transaction(async (em) =>
-      refreshShared.getNewAccessToken(newJti, devId('b7-rt-device-replay'), 'session-replay', em),
+      refreshShared.getNewAccessToken(
+        newJti,
+        devId('b7-rt-device-replay'),
+        '22222222-2222-4222-8222-222222222222',
+        em,
+      ),
     )
     expect(second.jti).not.toBe(newJti)
   })
@@ -258,7 +278,12 @@ describe('B7b auth_refresh_token (on real PG)', () => {
         await refreshShared.revokeRTForUserDevice(userId, devId('b7-rt-device-rb2'), em)
 
         await expect(
-          refreshShared.getNewAccessToken(jti, devId('b7-rt-device-rb'), 'session-2', em),
+          refreshShared.getNewAccessToken(
+            jti,
+            devId('b7-rt-device-rb'),
+            '33333333-3333-4333-8333-333333333333',
+            em,
+          ),
         ).rejects.toThrow(WalnutAdminExceptionRefreshTokenExpired)
 
         // 到这里说明两腿都执行过 —— 主动抛出触发整体回滚
@@ -289,7 +314,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
       refreshShared.getNewAccessToken(
         jti,
         devId('b7-rt-device-commit'),
-        'session-3',
+        '44444444-4444-4444-8444-444444444444',
         pgDataSource.manager,
       ),
     ).rejects.toThrow(WalnutAdminExceptionRefreshTokenExpired)
@@ -300,7 +325,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
 
   it('generateRefreshToken：新设备插入（PK uuidv7 由 DB 生成）；同设备未撤销再签 → DuplicateSignIn', async () => {
     const deviceId = devId('b7-rt-device-key')
-    const sessionId = 'session-gen'
+    const sessionId = '55555555-5555-4555-8555-555555555555'
 
     const jti = await refreshShared.generateRefreshToken(
       userId,

@@ -10,6 +10,8 @@
 export interface IWalnutAdminAccessTokenPayloadInputRole {
   id: string
   roleName: string
+  /** P2：停用角色不进 AT 快照（否则 @HasRole 仍会命中停用的 developer/root） */
+  status?: boolean
 }
 
 export interface IWalnutAdminAccessTokenPayloadInput {

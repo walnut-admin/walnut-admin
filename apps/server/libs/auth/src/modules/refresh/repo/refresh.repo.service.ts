@@ -188,6 +188,8 @@ export class AuthRefreshRepositoryService {
       encryptedToken?: string
       revoked?: boolean
       revokeReason?: IWalnutAdminConstRevokeRTType
+      // P0-4：轮换/回填会话归属
+      sessionId?: string
     },
     em?: EntityManager,
   ) {
@@ -202,6 +204,9 @@ export class AuthRefreshRepositoryService {
     }
     if (data.revokeReason !== undefined) {
       document.revokeReason = data.revokeReason
+    }
+    if (data.sessionId !== undefined) {
+      document.sessionId = data.sessionId
     }
 
     await this.getRepository(em).save(document)
@@ -218,6 +223,8 @@ export class AuthRefreshRepositoryService {
       encryptedToken: string
       userId: string
       expiredAt: Date
+      // P0-4：新行必写 session_id（旧行可空）
+      sessionId: string
     },
     em?: EntityManager,
   ) {

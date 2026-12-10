@@ -74,6 +74,7 @@ function createSocket(options: SocketOptions = {}) {
 function createMiddleware(
   sessionKeyHash: Buffer | null = Buffer.alloc(32, 3),
   deviceState: { banned: boolean; locked: boolean } | null = { banned: false, locked: false },
+  versionCurrent = true,
 ) {
   const getSession = vi.fn(async () => sessionKeyHash)
   const getDeviceCache = vi.fn(async () => deviceState)
@@ -86,6 +87,7 @@ function createMiddleware(
     { getAuthSessionKeyHash: getSession } as never,
     { getSysDeviceCache: getDeviceCache, setSysDeviceCache: vi.fn() } as never,
     deviceRepo as never,
+    { isVersionCurrent: vi.fn(async () => versionCurrent) } as never,
   )
 
   return { middleware, getSession, getDeviceCache }
@@ -217,6 +219,19 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
 
     expect(next).toHaveBeenCalledTimes(1)
     expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+    expect(socket.data).toBeUndefined()
+  })
+
+  it('授权版本落后（P0-2）→ next(Error)，不挂 socket.data、不建连', async () => {
+    const { middleware } = createMiddleware(undefined, undefined, false)
+    const token = await createTokenService().generateJwtAccessToken(makePayload())
+    const socket = createSocket({ token })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect((next.mock.calls[0]?.[0] as Error).message).toBe('Invalid access token')
     expect(socket.data).toBeUndefined()
   })
 })

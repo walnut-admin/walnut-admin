@@ -1,10 +1,15 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { PassportStrategy } from '@nestjs/passport'
+import { AppTechCacheAuthzService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
 import { getWalnutAdminCookie } from '@walnut-server/cookie'
-import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionAccessTokenExpired,
+  WalnutAdminExceptionAuthzVersionStale,
+} from '@walnut-server/exceptions/business/auth'
+import { RoleType } from '@walnut/contract'
 import { ExtractJwt, Strategy } from 'passport-jwt'
 import { AuthSessionService } from '../session/session.service'
 
@@ -14,16 +19,27 @@ import { AuthSessionService } from '../session/session.service'
  * 会话键缺失（登出/吊销/伪造 AT）→ 40101，不再依赖下游 sign guard 兜底；与 P0-2
  * 修复后的 sign guard 双因子校验构成双保险。
  *
- * 性能口径：每请求一次 Redis GET（会话键存在性），与 guard 链既有缓存查询同量级。
+ * P0-2（2026-12-10）：validate 再补两条：
+ * 1. **授权版本比对** —— AT 的 `av` 与 `AUTH:USER:VERSION:<userId>` 不等即 40101。
+ *    角色变更 / 用户禁用或软删 / 改密 / 全端登出都会 INCR，撤销不再滞后一个 AT TTL；
+ * 2. **实时授权快照覆盖** —— 快照由登录/刷新时从 `sys_user_role` 实时读出的角色组装，
+ *    这里覆盖回 `request.user`，permission / role / MFA 守卫因此不再读登录时的 AT 快照
+ *    （root / visitor 判定是 live membership）。
+ *
+ * 性能口径：会话键 GET + 版本 GET + 快照 GET，共 3 次 Redis 读；与 guard 链既有缓存
+ * 查询同量级（版本/快照都是 O(1) 单键）。
  */
 @Injectable()
 export class JwtAccessTokenStrategy extends PassportStrategy(
   Strategy,
   WalnutAdminConstAppAuthStrategy.JWT_ACCESS_TOKEN,
 ) {
+  private readonly logger = new Logger(JwtAccessTokenStrategy.name)
+
   constructor(
     configService: ConfigService,
     private readonly authSessionService: AuthSessionService,
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -53,6 +69,34 @@ export class JwtAccessTokenStrategy extends PassportStrategy(
       throw new WalnutAdminExceptionAccessTokenExpired()
     }
 
-    return payload
+    // P0-2：授权版本比对（角色变更 / 禁用 / 软删 / 改密 / 全端登出后旧 AT 立即失效）
+    // 独立错误码 40120：客户端语义是「强制刷新」，与 40101「AT 过期」区分。
+    const versionOk = await this.cacheAuthzService.isVersionCurrent(payload.userId, payload.av)
+    if (!versionOk) {
+      throw new WalnutAdminExceptionAuthzVersionStale()
+    }
+
+    // P0-5：用实时授权快照覆盖 AT 快照（快照缺失时回退 payload：滚动发布窗口兼容）
+    // 架构复审 P0：快照自带 `av`，必须与 AT 的 `av` 一致才可用 —— 否则并发下旧快照
+    // （旧 av + 旧角色）会覆盖新 AT，造成角色回退或越权。不一致就回退 payload。
+    const live = await this.cacheAuthzService.getLiveSnapshot(payload.userId)
+    if (live === null || live.av !== (payload.av ?? 0)) {
+      if (live !== null) {
+        this.logger.warn(
+          `Ignore stale authz snapshot: userId=${payload.userId}, snapshotAv=${live.av}, tokenAv=${payload.av ?? 0}`,
+        )
+      }
+      return payload
+    }
+
+    return {
+      ...payload,
+      roleIds: live.roleIds,
+      roleNames: live.roleNames as RoleType[],
+      roleMode: live.roleMode,
+      currentRole: live.currentRole as string,
+      currentRoleName: live.currentRoleName as RoleType,
+      mfaSetup: live.mfaSetup,
+    }
   }
 }

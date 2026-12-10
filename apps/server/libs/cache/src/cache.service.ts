@@ -253,6 +253,122 @@ return redis.call('DEL', KEYS[1])`,
   }
 
   /**
+   * 原子「读 + 删」：Redis `GETDEL`（单命令，读与删之间没有窗口）。
+   *
+   * P0-7（OTP）：验证码/一次性 ticket 的消费必须是原子的 —— 「GET 后 DEL」两步在并发
+   * 同码时会双放行。返回解包后的 `v`（与 `set` 的 `{ v, ttl, start, t }` 包装对齐）。
+   */
+  public async take<T = any>(key: string): Promise<T | null> {
+    const cacheKey = getWalnutAdminCacheKey(key)
+
+    try {
+      const raw = await this.redis.getDel(cacheKey)
+      if (raw === null) {
+        this.logger.debug(`[CacheTake] | Key not found: ${cacheKey}`)
+        return null
+      }
+
+      const cache = JSON.parse(raw) as WalnutAdminCacheContent<T>
+      this.logger.debug(`[CacheTake] | Key consumed: ${cacheKey}`)
+      return cache.v
+    } catch (error) {
+      // 消费失败一律按「不可用」处理（fail-closed）：抛出去会把一次猜码变成 50000。
+      this.logger.error(`[CacheTake] | Error consuming key: ${cacheKey}`, error)
+      return null
+    }
+  }
+
+  /**
+   * 原子「比对 + 失败计数 + 命中即删」—— 验证码消费的 P0-7 核心。
+   *
+   * 语义（单个 Lua 脚本内完成，所有分支都在 Redis 侧串行）：
+   * - 主键不存在 → `missing`（码过期/未发送/已消费）；
+   * - 失败次数已达上限 → 删除主键并返回 `locked`；
+   * - 值匹配 → 删除主键 + 计数键，返回 `ok`（同一码只能成功一次）；
+   * - 值不匹配 → 计数 +1（首次写入时设置 TTL），达到上限当次即删码并返回 `locked`，
+   *   否则 `mismatch`。
+   *
+   * 计数键本身不包 JSON（纯整数），与 `incr` / `getNumber` 同口径。
+   */
+  public async takeIfValueWithAttempts(
+    key: string,
+    expectedValue: string,
+    options: { attemptsKey: string; maxAttempts: number; ttl: number },
+  ): Promise<'ok' | 'mismatch' | 'locked' | 'missing'> {
+    const cacheKey = getWalnutAdminCacheKey(key)
+    const attemptsKey = getWalnutAdminCacheKey(options.attemptsKey)
+
+    const status = await this.redis.eval(
+      `local raw = redis.call('GET', KEYS[1])
+if not raw then return 'missing' end
+local ok, decoded = pcall(cjson.decode, raw)
+local stored = raw
+if ok and type(decoded) == 'table' then stored = decoded.v end
+local attempts = tonumber(redis.call('GET', KEYS[2]) or '0')
+local maxAttempts = tonumber(ARGV[2])
+if attempts >= maxAttempts then
+  redis.call('DEL', KEYS[1])
+  return 'locked'
+end
+if tostring(stored) == ARGV[1] then
+  redis.call('DEL', KEYS[1])
+  redis.call('DEL', KEYS[2])
+  return 'ok'
+end
+attempts = redis.call('INCR', KEYS[2])
+if attempts == 1 then redis.call('EXPIRE', KEYS[2], ARGV[3]) end
+if attempts >= maxAttempts then
+  redis.call('DEL', KEYS[1])
+  return 'locked'
+end
+return 'mismatch'`,
+      {
+        keys: [cacheKey, attemptsKey],
+        arguments: [expectedValue, String(options.maxAttempts), String(options.ttl)],
+      },
+    )
+
+    this.logger.debug(
+      `[CacheTakeIfValue] | Key: ${cacheKey}, status: ${String(status)}, maxAttempts: ${options.maxAttempts}`,
+    )
+
+    return status as 'ok' | 'mismatch' | 'locked' | 'missing'
+  }
+
+  /**
+   * 读一个纯整数键（不包 JSON）。缺失返回 0 —— 授权版本号「未写过」即初始版本 0。
+   */
+  public async getNumber(key: string): Promise<number> {
+    const cacheKey = getWalnutAdminCacheKey(key)
+    const raw = await this.redis.get(cacheKey)
+    if (raw === null) {
+      return 0
+    }
+    const value = Number(raw)
+    return Number.isFinite(value) ? value : 0
+  }
+
+  /**
+   * 原子自增一个纯整数键；首次写入（值为 1）时设置 TTL（传 0/不传则永久）。
+   *
+   * P2（安全复审）：INCR + EXPIRE 放同一个 Lua 脚本，避免两步之间进程崩溃/连接断开
+   * 导致计数键无 TTL（永久锁定）。
+   */
+  public async incr(key: string, ttl = 0): Promise<number> {
+    const cacheKey = getWalnutAdminCacheKey(key)
+    if (ttl <= 0) {
+      return this.redis.incr(cacheKey)
+    }
+
+    return this.redis.eval(
+      `local value = redis.call('INCR', KEYS[1])
+if value == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return value`,
+      { keys: [cacheKey], arguments: [String(ttl)] },
+    ) as Promise<number>
+  }
+
+  /**
    * Get cache value
    */
   public async get<T = any>(key: string): Promise<T | null> {

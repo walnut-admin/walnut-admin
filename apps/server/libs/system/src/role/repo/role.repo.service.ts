@@ -58,13 +58,20 @@ export class SysRoleRepoService {
 
   /**
    * @description find roles by ids（$in → In(uuid[])）
+   *
+   * P0-5（2026-12-10）：**按入参 ids 的顺序**返回，而不是数据库返回顺序。
+   * `getCoreMenus` / AT payload 的 `roleNames[0]` 依赖这个顺序；旧实现无 ORDER BY，
+   * 同一组角色在不同查询计划/不同库上可能得到不同首位（AUTHZ-06 的攻击链前提之一）。
    */
   async findByIds(ids: string[], em?: EntityManager) {
     if (ids.length === 0) {
       return []
     }
 
-    return this.getRoleRepository(em).find({ where: { id: In(ids) } })
+    const roles = await this.getRoleRepository(em).find({ where: { id: In(ids) } })
+    const order = new Map(ids.map((id, index) => [id, index]))
+
+    return roles.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
   }
 
   /**

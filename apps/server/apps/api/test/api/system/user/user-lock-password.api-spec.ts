@@ -686,7 +686,10 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
       grantedPermissions: [],
       deniedPermissions: [],
     })
-    permissionClient = await WalnutApiClient.create(app)
+    // 复用 root 客户端的设备（不再新建 device/initial）：本用例是文件最后一个，
+    // 同设备换用户登录合法（RT 按 user+device 唯一），也避开 4/min 的 initial 限流。
+    permissionClient = api
+    permissionClient.setAuth(null)
     const tokens = await performHttpOpaqueLogin(permissionClient, app, permissionFixture)
     permissionClient.setAuth(tokens)
     await permissionClient.seedMfaVerifiedCache(permissionFixture.userId)
