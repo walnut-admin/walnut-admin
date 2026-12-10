@@ -21,17 +21,17 @@
 
 ### 阶段表
 
-| 阶段 | 内容                                                                                      | 执行          | 状态                 | commit                 |
-| ---- | ----------------------------------------------------------------------------------------- | ------------- | -------------------- | ---------------------- |
-| A    | 小程序 wave 复审（6 个提交）+ 文档同步                                                    | Agent（并行） | 已完成               | `807426d8`             |
-| B    | 后端 P0 安全止血：MFA / authzVersion / 覆盖门禁 / RT-session / 角色 live / OTP / 提权     | Agent（串行） | 已完成               | `2c7c649c`..`3f0275ac` |
-| C    | **测试基础设施**：测试库/测试 Redis 启动与每轮初始化、仿生产账号矩阵、测试夹具文档        | Agent（并行） | 已完成               | `96224f8f`             |
-| D    | 后端 P1 多端内核：realm / clientType / client policy / RT 通道 / 会话管理 / 绝对 TTL      | Agent（并行） | 已完成               | `d38cb5e4`             |
-| E    | 后端 P2 授权抽象：Provider / Matcher / 缓存分层 / 数据权限收口 / 审计                     | 下夜登记      | 待开始               | —                      |
-| F    | **权限全接口测试闭环**：登录/刷新/会话/角色/菜单/用户/MFA/OTP/签名/敏感操作等全部权限端点 | 基建已就绪    | 部分完成（矩阵下夜） | `96224f8f`             |
-| G    | **文档站权限大章节**：子模块清单、每模块 Mermaid 流程图、闭环文档补全                     | Agent（并行） | 已完成               | `f9578756` + 对账中    |
-| H    | 多轮并行复审（安全 / 架构 / 回归 / 测试 / 文档）→ 修复 → 再复审                           | Agent × 多轮  | 待开始               | —                      |
-| I    | 全量门禁（prepush）+ 早晨汇总                                                             | 主对话        | 待开始               | —                      |
+| 阶段 | 内容                                                                                      | 执行          | 状态                 | commit                  |
+| ---- | ----------------------------------------------------------------------------------------- | ------------- | -------------------- | ----------------------- |
+| A    | 小程序 wave 复审（6 个提交）+ 文档同步                                                    | Agent（并行） | 已完成               | `807426d8`              |
+| B    | 后端 P0 安全止血：MFA / authzVersion / 覆盖门禁 / RT-session / 角色 live / OTP / 提权     | Agent（串行） | 已完成               | `2c7c649c`..`3f0275ac`  |
+| C    | **测试基础设施**：测试库/测试 Redis 启动与每轮初始化、仿生产账号矩阵、测试夹具文档        | Agent（并行） | 已完成               | `96224f8f`              |
+| D    | 后端 P1 多端内核：realm / clientType / client policy / RT 通道 / 会话管理 / 绝对 TTL      | Agent（并行） | 已完成               | `d38cb5e4`              |
+| E    | 后端 P2 授权抽象：Provider / Matcher / 缓存分层 / 数据权限收口 / 审计                     | 下夜登记      | 待开始               | —                       |
+| F    | **权限全接口测试闭环**：登录/刷新/会话/角色/菜单/用户/MFA/OTP/签名/敏感操作等全部权限端点 | 基建已就绪    | 部分完成（矩阵下夜） | `96224f8f`              |
+| G    | **文档站权限大章节**：子模块清单、每模块 Mermaid 流程图、闭环文档补全                     | Agent（并行） | 已完成               | `f9578756` + `8e8b8a1f` |
+| H    | 多轮并行复审（安全 / 架构 / 回归 / 测试 / 文档）→ 修复 → 再复审                           | Agent × 多轮  | 第三轮核验中         | `a485b226` 等           |
+| I    | 全量门禁（prepush）+ 早晨汇总                                                             | 主对话        | 待开始               | —                       |
 
 ### 时间线
 
@@ -49,6 +49,8 @@
 | 03:1x | P0 提交：`2c7c649c` / `4481fcd3` / `1c35f38e` / `7a035fb3` / `3f0275ac`；C/D/G 三线并行启动                         |
 | 04:5x | P1 完成并提交 `d38cb5e4`；测试基建 `96224f8f`；文档章节 `f9578756`；单测 1261 / 构建 / lint / types 绿              |
 | 05:0x | 独立全量 integration（隔离库 + Redis 租约）启动；契约/密钥/边界门禁复跑全绿；第二轮复审 + 文档对账并行              |
+| 05:5x | 第二轮复审：1 新 P0（TOTP status 旁路）+ 登录 av 竞态 P0 + 多项 P1；修复提交 `c77b8223`..`8e8b8a1f`                 |
+| 06:0x | 独立全量 integration 复跑：**773 passed / 1 skipped**，隔离库/Redis/DB0 清理证据通过；prepush 启动；第三轮核验中    |
 | —     | 各阶段完成后在此追加（含耗时、门禁结果、异常）                                                                      |
 
 ### 测试与文档专项要求（2026-12-10 追加）
@@ -80,30 +82,34 @@
 
 ### 遗留登记
 
-| ID   | 来源        | 级别 | ROI | 处理            | 说明                                                                                                                       |
-| ---- | ----------- | ---- | --- | --------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| W-01 | 小程序复审  | P2   | 中  | 下轮（M4/R2）   | 隐藏 tab 仍可被 `switchTab`/深链打开；`requiresAuth`/`permission` 只是 registry 元数据，需页面级 allowlist 或守卫收口      |
-| W-02 | 小程序复审  | P2   | 中  | 登记（依赖 M4） | R1 仍用 fixture 导航、OPAQUE 登录不可用；真实 `/auth/permissions` 需登录路线落地                                           |
-| W-03 | 小程序复审  | P3   | 中  | 下轮            | `test:weapp` 走 production 占位域名，仅验证首页错误态；需 dev 构建跑一次成功态                                             |
-| W-04 | 小程序复审  | P3   | 低  | 登记            | `useKeepAliveData.invalidate()` 不取消在途 fetch，迟到写入可能重填缓存（当前无调用方）                                     |
-| W-05 | 小程序复审  | P3   | 低  | 登记            | `isAuthFailureForCurrentSession` 在「当前无 AT」时仍触发一次刷新（无功能危害）                                             |
-| W-06 | 小程序复审  | P3   | 低  | 登记            | `TAB_FALLBACK` 极端误配下 `indexRoute` 可能指向默认回落的隐藏 tab                                                          |
-| W-07 | 小程序复审  | P3   | 低  | 下轮            | i18n 远端形状校验缺独立集成测试（共享谓词已有单测）                                                                        |
-| W-10 | P0 架构偏差 | P1   | 中  | 下轮（P1-5）    | `AUTH:MFA:VERIFIED` 仍按 user+device 分键，未加 sid；WS/SSE 已建立连接不随版本撤销主动断开（只拦新握手）                   |
-| W-11 | P0 偏差     | P2   | 低  | 登记            | 小程序未识别 40120（登录/刷新链 P1-4 前不可达）；`trusted` refresh 未透传 `em`；TOTP 时间窗内 code 重放未做 last-used-step |
-| W-12 | P0 偏差     | P2   | 中  | 下轮            | 集成测试延迟 teardown 误删共享库（阶段 C 修复）；豁免表 codeowner/快照约束、glob 转义、批量 bump 逐用户容错                |
-| W-13 | P1 偏差     | P1   | 高  | 下夜            | 全局 Guard 未按 clientType 读取 Device/Sign/CAP/MFA 档位（P1-7 部分）；socket 长连接不随会话撤销断开                       |
-| W-14 | P1 偏差     | P2   | 中  | 下夜            | P1-8 微信/手机号登录、app realm 默认角色/权限集；P1-9 OPAQUE/OTP 收口；P1-10 Google FedCM                                  |
-| W-15 | P1 偏差     | P2   | 中  | 下夜            | 角色/用户 DTO 未回显 realm；`sys_log_operate` 无 clientType/realm；DataScope 未按 realm 分支；MFA 轮换入口未接 header RT   |
-| W-16 | 测试基建    | P2   | 中  | 下夜            | 旧版 run 无 Redis 租约的升级窗口；risk/murlock/Bull 依赖独占逻辑库；murlock releaseTime 200ms 时序风险（既有）             |
-| W-17 | 计划批次    | P2   | 高  | 下夜            | P2 授权抽象整批（Provider/Matcher/缓存分层/数据权限收口/审计）未开始；F 全端点矩阵仅部分覆盖                               |
-| —    | —           | —    | —   | —               | 后端 P1/P2 完成后继续回填                                                                                                  |
+| ID   | 来源        | 级别 | ROI | 处理            | 说明                                                                                                                                                     |
+| ---- | ----------- | ---- | --- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| W-01 | 小程序复审  | P2   | 中  | 下轮（M4/R2）   | 隐藏 tab 仍可被 `switchTab`/深链打开；`requiresAuth`/`permission` 只是 registry 元数据，需页面级 allowlist 或守卫收口                                    |
+| W-02 | 小程序复审  | P2   | 中  | 登记（依赖 M4） | R1 仍用 fixture 导航、OPAQUE 登录不可用；真实 `/auth/permissions` 需登录路线落地                                                                         |
+| W-03 | 小程序复审  | P3   | 中  | 下轮            | `test:weapp` 走 production 占位域名，仅验证首页错误态；需 dev 构建跑一次成功态                                                                           |
+| W-04 | 小程序复审  | P3   | 低  | 登记            | `useKeepAliveData.invalidate()` 不取消在途 fetch，迟到写入可能重填缓存（当前无调用方）                                                                   |
+| W-05 | 小程序复审  | P3   | 低  | 登记            | `isAuthFailureForCurrentSession` 在「当前无 AT」时仍触发一次刷新（无功能危害）                                                                           |
+| W-06 | 小程序复审  | P3   | 低  | 登记            | `TAB_FALLBACK` 极端误配下 `indexRoute` 可能指向默认回落的隐藏 tab                                                                                        |
+| W-07 | 小程序复审  | P3   | 低  | 下轮            | i18n 远端形状校验缺独立集成测试（共享谓词已有单测）                                                                                                      |
+| W-10 | P0 架构偏差 | P1   | 中  | 下轮（P1-5）    | `AUTH:MFA:VERIFIED` 仍按 user+device 分键，未加 sid；WS/SSE 已建立连接不随版本撤销主动断开（只拦新握手）                                                 |
+| W-11 | P0 偏差     | P2   | 低  | 登记            | 小程序未识别 40120（登录/刷新链 P1-4 前不可达）；`trusted` refresh 未透传 `em`；TOTP 时间窗内 code 重放未做 last-used-step                               |
+| W-12 | P0 偏差     | P2   | 中  | 下轮            | 集成测试延迟 teardown 误删共享库（阶段 C 修复）；豁免表 codeowner/快照约束、glob 转义、批量 bump 逐用户容错                                              |
+| W-13 | P1 偏差     | P1   | 高  | 下夜            | 全局 Guard 未按 clientType 读取 Device/Sign/CAP/MFA 档位（P1-7 部分）；socket 长连接不随会话撤销断开                                                     |
+| W-14 | P1 偏差     | P2   | 中  | 下夜            | P1-8 微信/手机号登录、app realm 默认角色/权限集；P1-9 OPAQUE/OTP 收口；P1-10 Google FedCM                                                                |
+| W-15 | P1 偏差     | P2   | 中  | 下夜            | 角色/用户 DTO 未回显 realm；`sys_log_operate` 无 clientType/realm；DataScope 未按 realm 分支；MFA 轮换入口未接 header RT                                 |
+| W-16 | 测试基建    | P2   | 中  | 下夜            | 旧版 run 无 Redis 租约的升级窗口；risk/murlock/Bull 依赖独占逻辑库；murlock releaseTime 200ms 时序风险（既有）                                           |
+| W-17 | 计划批次    | P2   | 高  | 下夜            | P2 授权抽象整批（Provider/Matcher/缓存分层/数据权限收口/审计）未开始；F 全端点矩阵仅部分覆盖                                                             |
+| W-18 | 第二轮复审  | P2   | 中  | 下夜            | DTO 可选性 `?` 与 AGENTS 字数预算（100%）；safe-role 合法编辑策略（当前任何含 safe role 的 update 都 40000）；TOTP/WebAuthn 轮换端点缺独立 HTTP 因子用例 |
+| W-19 | 第二轮复审  | P2   | 中  | 下夜            | legacy 会话行 `session_id=NULL` 无法按 sid 精确踢（只能按设备）；旧版 run 与新版并发的极端窗口；`applyNewLoginPolicy` 主要路径已补测                     |
+| —    | —           | —    | —   | —               | 后端 P1/P2 完成后继续回填                                                                                                                                |
 
 ### 门禁记录
 
 - 基线（2026-12-10 小程序 wave）：miniapp 70 unit / 9 runtime / 9 e2e；utils 68；motion 3；mobile-app 17；size 1481.1 KB；`prepush` 38/39 通过（1 段 oasdiff 本机跳过）。
 - 阶段 A（`807426d8`）：miniapp lint / types / 76 单测 / 9 runtime / 9 automator / build / size 1482.7 KB 全绿；docs-refs 绿；utils 68 / motion 3 / mobile-app 17 绿（复审 Agent 记录）。
 - 阶段 B（`2c7c649c`..`3f0275ac`）：server 单测 156 文件 / 1225 用例、build、lint（0 error）、types、admin lint/types、e2e types、boundaries、format、contract:permissions/i18n、openapi 生成物恢复一致；集成测试在**隔离库** 77 文件 / 762 通过 / 1 跳过；共享库独立复跑被延迟 teardown 干扰（76 文件失败），交阶段 C 修基建后重跑。
+- 阶段 C/D/G（`96224f8f` / `d38cb5e4` / `f9578756`）：unit 161 文件 / 1261 用例、build/lint/types、contract/openapi、docs 门禁绿；隔离库 integration 79 文件 / 770 通过 / 1 跳过（主对话独立复跑 506s，teardown 只 drop 本轮库、Redis 残留 0、dev DB0 键数不变）。
+- 第二轮修复（`c77b8223`..`8e8b8a1f`）：unit 163 文件 / 1283 用例、隔离库 integration 79 文件 / 773 通过 / 1 跳过（主对话独立复跑 488s）；format/docs-refs/doc-ts/doc-budget/emoji/contract-routes 绿；prepush 结果见下。
 - 本夜各阶段门禁完成后在此追加。
 
 ## 模板（后续夜间任务复制）
