@@ -149,6 +149,8 @@ export class AppTechCacheAppSettingsService {
     'Firefox',
     'Samsung Browser',
     'UCBrowser',
+    // 微信内置浏览器 / 小程序（UAParser 的 browser.name = WeChat）
+    'WeChat',
   ]
   async getBrowserWhiteList(): Promise<string[]> {
     return this.getSetting(

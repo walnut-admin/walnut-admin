@@ -21,8 +21,13 @@ export class UserAgentMiddleware implements NestMiddleware {
 
     req.userAgent = parsedUA
 
+    // 微信开发者工具（DevTools）的 UA 末尾带 `wechatdevtools/<version>`，`isbot` 会把它
+    // 判成爬虫（真实微信客户端 / 真机 UA 不含该 token，不受影响）。与 isPostman 同口径：
+    // 仅 dev 环境把 DevTools 当噪声过滤（生产恒 false），**不是安全边界**。
+    const isWechatDevtools = isDev && userAgent?.includes('wechatdevtools/')
+
     // check if request is from bot or crawler
-    req.isBot = !isNil(userAgent) ? isbot(userAgent) : false
+    req.isBot = !isNil(userAgent) && !isWechatDevtools ? isbot(userAgent) : false
 
     // check if request is from Postman Runtime and in dev mode
     // （F-44：这是**噪声过滤**不是安全边界 —— 详见 isPostmanRuntimeRequest 的注释）

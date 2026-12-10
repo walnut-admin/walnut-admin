@@ -1,8 +1,8 @@
 {
   "miniprogramRoot": "dist/",
   "projectname": "walnut-miniapp",
-  "description": "Walnut Mini 骨架（weapp-vite + wevu + Vue SFC）。appid 当前为 touristappid 占位：接真实小程序时替换为微信公众平台的 AppID。setting.urlCheck=false 仅限开发期直连本机后端；真机 / 体验版 / 线上必须改回 true 并在微信后台登记 https 合法域名。",
-  "appid": "touristappid",
+  "description": "Walnut Mini 骨架（weapp-vite + wevu + Vue SFC）。setting.urlCheck=false 仅限开发期直连本机后端；真机 / 体验版 / 线上必须改回 true 并在微信后台登记 https 合法域名。",
+  "appid": "wx9028775f9f42e6aa",
   "setting": {
     "urlCheck": false,
     "es6": true,

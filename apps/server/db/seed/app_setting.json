@@ -146,7 +146,7 @@
     "id": "9d92e014-ced6-5af2-9772-95f2fc01d61f",
     "setting_name": "browser白名单",
     "setting_key": "app.global.browserWhiteList",
-    "setting_value": "[\"IE\",\"Safari\",\"Mobile Safari\",\"Edge\",\"Opera\",\"Chrome\",\"Mobile Chrome\",\"Firefox\",\"Samsung Browser\",\"UCBrowser\"]",
+    "setting_value": "[\"IE\",\"Safari\",\"Mobile Safari\",\"Edge\",\"Opera\",\"Chrome\",\"Mobile Chrome\",\"Firefox\",\"Samsung Browser\",\"UCBrowser\",\"WeChat\"]",
     "setting_type": "functional",
     "remark": "browser白名单，如有特殊需添加项目",
     "created_by": null,
