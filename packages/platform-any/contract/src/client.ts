@@ -1,4 +1,5 @@
 import type { ValueOf } from 'easy-fns-ts'
+import { WalnutAdminConstAuthHeaderKeys } from './cookie'
 
 /**
  * 多端认证内核的「三维身份」契约（P1，2026-12-11）。
@@ -44,7 +45,7 @@ export const DefaultClientType = ClientType.ADMIN_WEB
 export const DefaultRealm = Realm.ADMIN
 
 /** 未显式声明时使用的请求头 / body 字段名（服务端与端侧同一份约定） */
-export const ClientTypeHeader = 'x-client-type'
+export const ClientTypeHeader = WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE
 export const ClientTypeBodyField = 'clientType'
 
 const CLIENT_TYPE_REALM_MAP: Record<IWalnutAdminClientType, IWalnutAdminRealm> = {
