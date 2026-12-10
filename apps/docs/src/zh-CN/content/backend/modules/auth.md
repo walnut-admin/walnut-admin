@@ -363,7 +363,7 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 
 读取顺序：进程内缓存（60s）→ DB 行 → 内置默认 + env 兜底
 （`AUTH_CLIENT_MAX_SESSIONS` / `AUTH_CLIENT_ON_NEW_LOGIN` / `AUTH_CLIENT_REPLACE_SCOPE`）。
-表缺失 / 查询失败回落默认，不阻断登录。**地板（第二轮复审）**：clientType 由客户端自报，未配置端会落到内置默认；因此同 realm 只要有任一策略行，未配置端也会被拉到已配置行的最严值（`max_sessions` / `absolute_ttl_seconds` 取最小，`on_new_login` / `replace_scope` 取最严，`require_*` 取或）。`share_token` 不参与地板（显式 opt-in）。语义：
+表缺失 / 查询失败回落默认，不阻断登录。**地板（第二轮复审）**：clientType 由客户端自报，未配置端会落到内置默认；因此同 realm 只要有任一策略行，未配置端也会被拉到已配置行的最严值（`max_sessions` / `absolute_ttl_seconds` 取最小，`on_new_login` 取最严，`require_*` 取或；`replace_scope` / `share_token` 不参与地板）。**地板只作用于未配置端**：已配置端保留自己的档位，`absolute_ttl_seconds=null` 也保留 null 让 env 兜底生效。语义：
 
 - `reject`：同设备已有现役 RT → 40109；超过 `max_sessions` 或 `allow_concurrent=false`
   且其他设备有会话 → 40109。
