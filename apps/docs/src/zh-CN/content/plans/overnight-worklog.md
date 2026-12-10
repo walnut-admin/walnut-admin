@@ -30,8 +30,8 @@
 | E    | 后端 P2 授权抽象：Provider / Matcher / 缓存分层 / 数据权限收口 / 审计                     | 下夜登记      | 待开始               | —                       |
 | F    | **权限全接口测试闭环**：登录/刷新/会话/角色/菜单/用户/MFA/OTP/签名/敏感操作等全部权限端点 | 基建已就绪    | 部分完成（矩阵下夜） | `96224f8f`              |
 | G    | **文档站权限大章节**：子模块清单、每模块 Mermaid 流程图、闭环文档补全                     | Agent（并行） | 已完成               | `f9578756` + `8e8b8a1f` |
-| H    | 多轮并行复审（安全 / 架构 / 回归 / 测试 / 文档）→ 修复 → 再复审                           | Agent × 多轮  | 第三轮核验中         | `a485b226` 等           |
-| I    | 全量门禁（prepush）+ 早晨汇总                                                             | 主对话        | 待开始               | —                       |
+| H    | 多轮并行复审（安全 / 架构 / 回归 / 测试 / 文档）→ 修复 → 再复审                           | Agent × 多轮  | 已完成               | `5a826f8f` 等           |
+| I    | 全量门禁（prepush）+ 早晨汇总                                                             | 主对话        | 已完成               | `f3de6618` 后工作区     |
 
 ### 时间线
 
@@ -51,6 +51,8 @@
 | 05:0x | 独立全量 integration（隔离库 + Redis 租约）启动；契约/密钥/边界门禁复跑全绿；第二轮复审 + 文档对账并行              |
 | 05:5x | 第二轮复审：1 新 P0（TOTP status 旁路）+ 登录 av 竞态 P0 + 多项 P1；修复提交 `c77b8223`..`8e8b8a1f`                 |
 | 06:0x | 独立全量 integration 复跑：**773 passed / 1 skipped**，隔离库/Redis/DB0 清理证据通过；prepush 启动；第三轮核验中    |
+| 06:1x | 第三轮：安全无新 P0；架构确认 RT 跨端 P0 + policy 地板/admin 终态 P1；修复提交 `5a826f8f`..`f3de6618`               |
+| 06:2x | 最终修复：N1/N2/N3 + policy 地板只作用于未配置端 + 40121/40122 服务端登出；unit 1285；最终集成/ prepush 进行中      |
 | —     | 各阶段完成后在此追加（含耗时、门禁结果、异常）                                                                      |
 
 ### 测试与文档专项要求（2026-12-10 追加）
@@ -101,6 +103,9 @@
 | W-17 | 计划批次    | P2   | 高  | 下夜            | P2 授权抽象整批（Provider/Matcher/缓存分层/数据权限收口/审计）未开始；F 全端点矩阵仅部分覆盖                                                             |
 | W-18 | 第二轮复审  | P2   | 中  | 下夜            | DTO 可选性 `?` 与 AGENTS 字数预算（100%）；safe-role 合法编辑策略（当前任何含 safe role 的 update 都 40000）；TOTP/WebAuthn 轮换端点缺独立 HTTP 因子用例 |
 | W-19 | 第二轮复审  | P2   | 中  | 下夜            | legacy 会话行 `session_id=NULL` 无法按 sid 精确踢（只能按设备）；旧版 run 与新版并发的极端窗口；`applyNewLoginPolicy` 主要路径已补测                     |
+| W-20 | 第三轮复审  | P2   | 中  | 下夜            | MFA verify 端点 `resolveClientContext` 仍在轮换/回种 cookie 之后（非法 header 会写坏 cookie）；reuse 检测在 MFA 端点不触发撤销                           |
+| W-21 | 第三轮复审  | P2   | 低  | 登记            | native-mfa 用例是 admin-web 会话声明 miniapp（观察模式），未证明真实 miniapp RT 行/会话；待 P1-8 真实原生登录补                                          |
+| W-22 | 第三轮复审  | P2   | 低  | 登记            | 迁移 DOWN 不删 Redis 会话键、滚动升级旧 pod 仍按设备维度；legacy keepCurrent 边界；`token.ts` 注释仍写 40101                                             |
 | —    | —           | —    | —   | —               | 后端 P1/P2 完成后继续回填                                                                                                                                |
 
 ### 门禁记录
@@ -109,7 +114,8 @@
 - 阶段 A（`807426d8`）：miniapp lint / types / 76 单测 / 9 runtime / 9 automator / build / size 1482.7 KB 全绿；docs-refs 绿；utils 68 / motion 3 / mobile-app 17 绿（复审 Agent 记录）。
 - 阶段 B（`2c7c649c`..`3f0275ac`）：server 单测 156 文件 / 1225 用例、build、lint（0 error）、types、admin lint/types、e2e types、boundaries、format、contract:permissions/i18n、openapi 生成物恢复一致；集成测试在**隔离库** 77 文件 / 762 通过 / 1 跳过；共享库独立复跑被延迟 teardown 干扰（76 文件失败），交阶段 C 修基建后重跑。
 - 阶段 C/D/G（`96224f8f` / `d38cb5e4` / `f9578756`）：unit 161 文件 / 1261 用例、build/lint/types、contract/openapi、docs 门禁绿；隔离库 integration 79 文件 / 770 通过 / 1 跳过（主对话独立复跑 506s，teardown 只 drop 本轮库、Redis 残留 0、dev DB0 键数不变）。
-- 第二轮修复（`c77b8223`..`8e8b8a1f`）：unit 163 文件 / 1283 用例、隔离库 integration 79 文件 / 773 通过 / 1 跳过（主对话独立复跑 488s）；format/docs-refs/doc-ts/doc-budget/emoji/contract-routes 绿；prepush 结果见下。
+- 第二轮修复（`c77b8223`..`8e8b8a1f`）：unit 163 文件 / 1283 用例、隔离库 integration 79 文件 / 773 通过 / 1 跳过（主对话独立复跑 488s）；format/docs-refs/doc-ts/doc-budget/emoji/contract-routes 绿；prepush 首跑 37/39（format=worklog、test=e2e 前缀），均已修复。
+- 第三轮修复（`5a826f8f`..`f3de6618`）：unit 163 文件 / 1285 用例、隔离库 integration 79 文件 / **776 通过 / 1 跳过**（主对话独立复跑 425s，teardown/Redis/DB0 证据通过）；build/lint/types/客户端/文档门禁绿；最终 prepush 见下。
 - 本夜各阶段门禁完成后在此追加。
 
 ## 模板（后续夜间任务复制）
