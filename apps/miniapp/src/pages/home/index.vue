@@ -1,13 +1,25 @@
 <script setup lang="ts">
 import type { Fn } from '@walnut/types'
+import type { LocaleMessages } from '@/i18n/messages'
+import type { ProjectedEntry } from '@/navigation/menu-projection'
 import { Locale } from '@walnut/contract'
 import { stripApiPrefix } from '@walnut/utils/sign-raw'
 import { definePageJson } from 'weapp-vite/json'
-import { computed, onMounted, ref } from 'wevu'
+import { computed, onShow } from 'wevu'
 import { getLocaleMessages } from '@/api/locale'
+import { TAB_PAGE_SHELL_CLASS } from '@/app-page-registry'
 import PageShell from '@/components/PageShell/index.vue'
+import { keepAliveKey } from '@/composables/keep-alive'
+import { useKeepAliveData } from '@/composables/useKeepAlive'
+import { t } from '@/i18n'
+import { usePageTitle } from '@/i18n/app-chrome'
+import { useTheme } from '@/i18n/theme'
+import { getNavigationProjection, syncCustomTabBar } from '@/navigation/navigation'
+import { guardProtectedPageOnShow } from '@/pages/login/guard'
 
 definePageJson({
+  // 静态标题只是冷启动占位；运行期由 usePageTitle 按当前语言覆盖
+  // （语言包来自后端，见 src/i18n/app-chrome.ts）。
   navigationBarTitleText: '首页',
   // 本地组件用 JSON 宏显式登记组件的输出路径（D18：页面必须直引 index.vue，
   // 且 import 本身不生成 usingComponents）。Wot UI 的 `wd-*` 由 resolver 登记。
@@ -16,12 +28,83 @@ definePageJson({
   },
 })
 
-type LoadStatus = 'loading' | 'success' | 'error'
+const { themeClass } = useTheme()
+const shellClass = computed(() =>
+  [themeClass.value, TAB_PAGE_SHELL_CLASS].filter(Boolean).join(' '),
+)
+// 导航栏 / 页面标题与 tabBar 同 key：语言包暂无 miniapp.tab.* 时走 fallback（D23）。
+const pageTitle = usePageTitle('miniapp.tab.home', '首页')
 
-const status = ref<LoadStatus>('loading')
-const messageCount = ref(0)
-const sampleKeys = ref<string[]>([])
-const errorMessage = ref('')
+// 菜单投影的二级入口（R1 fixture；M4 换成真实 /auth/permissions 后如果要在页面里
+// 响应式刷新，应把 projection 换成 wevu ref / store —— 当前启动期一次投影即固定）。
+const menuEntries = getNavigationProjection().entries
+
+function entryTitle(entry: ProjectedEntry): string {
+  return entry.titleKey ? t(entry.titleKey, entry.fallbackTitle) : entry.fallbackTitle
+}
+
+function groupTitle(entry: ProjectedEntry): string {
+  if (!entry.groupKey) return ''
+  const fallback = entry.groupFallbackTitle || entry.groupKey
+  return entry.groupTitleKey ? t(entry.groupTitleKey, fallback) : fallback
+}
+
+/** 入口已按 group 排序：只在组的第一项前渲染组标题。 */
+function showGroupTitle(index: number): boolean {
+  const entry = menuEntries[index]
+  if (!entry?.groupKey) return false
+  return index === 0 || menuEntries[index - 1]?.groupKey !== entry.groupKey
+}
+
+function openEntry(entry: ProjectedEntry): void {
+  wx.navigateTo({ url: `/${entry.route}` })
+}
+
+// 文案集中在一个 computed 里：它读 `t()` 底层的 wevu ref，语言包到达 / 切换语言时
+// 整体失效重算，模板绑定随之更新（不要用模板内联 t()，wevu 非 vdom，统一走响应式源）。
+const labels = computed(() => ({
+  subtitle: t('miniapp.home.subtitle', 'weapp-vite + wevu + Wot UI'),
+  localePack: t('dict.app_cache_type.locales', '后端语言包'),
+  loadFailed: t('app.base.failure', '加载失败'),
+  probe: t('miniapp.home.probe', '共享层探针'),
+  fnType: t('miniapp.home.fnType', 'Fn 类型示范'),
+  messageCount: t('miniapp.home.messageCount', '共'),
+  messageUnit: t('miniapp.home.messageUnit', '条消息'),
+  sampleKeys: t('miniapp.home.sampleKeys', '示例 key'),
+  dynamicEntries: t('miniapp.home.dynamicEntries', '动态入口（菜单投影）'),
+  dynamicEntriesHint: t(
+    'miniapp.home.dynamicEntriesHint',
+    '来自 sys_menu demo 行；点击用 navigateTo 打开已注册的非 tab 页。',
+  ),
+}))
+
+// 语言包走 keep-alive 数据层：首次进入 status=loading（骨架屏），成功后缓存；
+// 切 tab 回来 / 页面重建时直接读缓存（不闪骨架），onShow 只做后台静默刷新。
+const {
+  data: localeMessages,
+  status,
+  errorMessage,
+  refreshing,
+  load: loadLocaleMessages,
+  refresh: refreshLocaleMessages,
+} = useKeepAliveData<LocaleMessages>({
+  key: keepAliveKey('home', 'locale-messages:zh_CN'),
+  fetcher: () => getLocaleMessages(Locale.zh_CN),
+})
+
+const messageCount = computed(() =>
+  localeMessages.value ? Object.keys(localeMessages.value).length : 0,
+)
+const sampleKeys = computed(() =>
+  localeMessages.value ? Object.keys(localeMessages.value).slice(0, 3) : [],
+)
+
+// 加载态骨架的占位行：两行分别对应成功态的「共 N 条消息」与「示例 key」。
+// 宽高用 rpx 字符串传给 Wot UI（数字会被它按 px 处理），与正文 26rpx 字号接近。
+const skeletonRows = [
+  { width: '58%', height: '28rpx' },
+  { width: '86%', height: '28rpx' },
+]
 
 // --- 共享层探针（Batch 2 的验收面之一）---
 // `@walnut/contract` 路由常量、`@walnut/utils` 子路径、`@walnut/types` 类型三者都走
@@ -32,49 +115,48 @@ const fnProbe = upper('walnut')
 // 构建期 env：页面直接展示，便于在 DevTools 里确认注入了哪个基址（不写死地址）。
 const apiBaseURL = import.meta.env.VITE_MINIAPP_API_BASE_URL
 
-async function loadLocaleMessages() {
-  status.value = 'loading'
-  errorMessage.value = ''
-
-  try {
-    const messages = await getLocaleMessages(Locale.zh_CN)
-    const keys = Object.keys(messages)
-    messageCount.value = keys.length
-    sampleKeys.value = keys.slice(0, 3)
-    status.value = 'success'
-  } catch (error) {
-    // 后端未起 / 域名未配置 / 业务码失败都落到这里：页面保持可读，不白屏（L1 判据）。
-    // 错误态只用页面内文本，不引入全局 toast / 弹窗。
-    status.value = 'error'
-    errorMessage.value = error instanceof Error ? error.message : String(error)
-  }
+// 按钮：错误态（无缓存）走前台加载回到骨架屏；已有缓存只做后台静默刷新。
+function reloadLocaleMessages() {
+  if (status.value === 'error') void loadLocaleMessages()
+  else void refreshLocaleMessages()
 }
 
-onMounted(() => {
-  void loadLocaleMessages()
+// 页面级登录守卫：切 tab 不触发 App.onShow，已打开的首页实例靠每次 onShow 复检；
+// token 在运行期被清（退出 / 40102 / 外部清 storage）后立即弹回登录页（见 guard.ts）。
+onShow(() => {
+  guardProtectedPageOnShow()
+  // custom-tab-bar 每个 tab 页各一个实例：用当前路由同步选中态（方案 C）。
+  syncCustomTabBar()
 })
 
 // 刷新按钮的文案同时承担加载 / 错误态提示：不用 Wot UI 的 `loading` 态，
 // 因为其内部对象形式 v-bind 会被小程序构建忽略、导致 spinner 视觉降级（D20）。
 const refreshLabel = computed(() => {
-  if (status.value === 'loading') return '加载中…'
-  if (status.value === 'error') return '重试'
-  return '刷新'
+  if (status.value === 'loading') return t('miniapp.home.loading', '加载中…')
+  if (status.value === 'error') return t('miniapp.home.retry', '重试')
+  if (refreshing.value) return t('miniapp.home.refreshing', '刷新中…')
+  return t('app.base.refresh', '刷新')
 })
 </script>
 
 <template>
-  <PageShell title="首页" subtitle="weapp-vite + wevu + Wot UI">
+  <PageShell :class="shellClass" :title="pageTitle" :subtitle="labels.subtitle">
     <view class="flex flex-col gap-6">
       <view class="card">
-        <text class="card__title">后端语言包（{{ Locale.zh_CN }}）</text>
-        <text v-if="status === 'loading'" class="card__line">加载中…</text>
+        <text class="card__title">{{ labels.localePack }}（{{ Locale.zh_CN }}）</text>
+        <!-- 请求进行中显示骨架屏（Wot UI 的 wd-skeleton，颜色走 --wot-filled-strong，
+             亮暗主题自动适配）；成功 / 错误态沿用原文本行。 -->
+        <view v-if="status === 'loading'" class="card__skeleton">
+          <wd-skeleton :row-col="skeletonRows" animation="gradient" />
+        </view>
         <text v-else-if="status === 'error'" class="card__line card__line--error">
-          加载失败：{{ errorMessage }}
+          {{ labels.loadFailed }}: {{ errorMessage }}
         </text>
         <template v-else>
-          <text class="card__line">共 {{ messageCount }} 条消息</text>
-          <text class="card__line">示例 key：{{ sampleKeys.join('、') }}</text>
+          <text class="card__line">
+            {{ labels.messageCount }} {{ messageCount }} {{ labels.messageUnit }}
+          </text>
+          <text class="card__line"> {{ labels.sampleKeys }}：{{ sampleKeys.join('、') }} </text>
         </template>
         <view class="mt-4">
           <!-- 加载态用 disabled + 文案表达（避免 Wot UI 内部对象 v-bind 的 spinner 降级，D20）；
@@ -82,19 +164,35 @@ const refreshLabel = computed(() => {
           <wd-button
             size="small"
             type="primary"
-            :disabled="status === 'loading'"
-            @click="loadLocaleMessages"
+            :disabled="status === 'loading' || refreshing"
+            @click="reloadLocaleMessages"
           >
             {{ refreshLabel }}
           </wd-button>
         </view>
       </view>
 
+      <view v-if="menuEntries.length > 0">
+        <text class="section__title">{{ labels.dynamicEntries }}</text>
+        <view class="card menu-card">
+          <view v-for="(entry, index) in menuEntries" :key="entry.pageKey" class="menu-card__item">
+            <text v-if="showGroupTitle(index)" class="menu-card__group">
+              {{ groupTitle(entry) }}
+            </text>
+            <view class="menu-card__row" @click="openEntry(entry)">
+              <text class="menu-card__title">{{ entryTitle(entry) }}</text>
+              <text class="menu-card__arrow">›</text>
+            </view>
+          </view>
+          <text class="menu-card__hint">{{ labels.dynamicEntriesHint }}</text>
+        </view>
+      </view>
+
       <view>
-        <text class="section__title">共享层探针</text>
+        <text class="section__title">{{ labels.probe }}</text>
         <wd-cell-group border>
           <wd-cell title="stripApiPrefix" :value="apiPathProbe" />
-          <wd-cell title="Fn 类型示范" :value="fnProbe" />
+          <wd-cell :title="labels.fnType" :value="fnProbe" />
           <wd-cell title="API base" layout="vertical" value-align="left">
             <!-- 演示 --wot-* → Tailwind 设计 token 的映射（D5），只映射用到的语义色。 -->
             <text class="text-sm text-wot-text-secondary">{{ apiBaseURL }}</text>
@@ -108,35 +206,75 @@ const refreshLabel = computed(() => {
 <style>
 .card {
   padding: 24rpx;
-  border: 1rpx solid #334155;
+  border: 1rpx solid var(--app-border);
   border-radius: 16rpx;
-  background-color: #1e293b;
+  background-color: var(--app-surface);
 }
 
 .card__title {
   display: block;
   margin-bottom: 12rpx;
-  color: #f8fafc;
+  color: var(--app-text);
   font-size: 30rpx;
   font-weight: 600;
+}
+
+.card__skeleton {
+  margin-top: 8rpx;
+  /* 占住与成功态两行文本相近的高度，避免骨架 → 内容时卡片跳动。 */
+  min-height: 96rpx;
 }
 
 .card__line {
   display: block;
   margin-top: 8rpx;
-  color: #cbd5e1;
+  color: var(--app-text-secondary);
   font-size: 26rpx;
   word-break: break-all;
 }
 
 .card__line--error {
-  color: #fca5a5;
+  color: var(--app-danger);
 }
 
 .section__title {
   display: block;
   margin-bottom: 16rpx;
-  color: #94a3b8;
+  color: var(--app-text-muted);
   font-size: 26rpx;
+}
+
+.menu-card__group {
+  display: block;
+  padding: 12rpx 0 8rpx;
+  color: var(--app-text-muted);
+  font-size: 24rpx;
+}
+
+.menu-card__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 88rpx;
+  border-top: 1rpx solid var(--app-border);
+}
+
+.menu-card__title {
+  color: var(--app-text);
+  font-size: 28rpx;
+}
+
+.menu-card__arrow {
+  color: var(--app-text-muted);
+  font-size: 36rpx;
+  line-height: 1;
+}
+
+.menu-card__hint {
+  display: block;
+  margin-top: 12rpx;
+  color: var(--app-text-muted);
+  font-size: 24rpx;
+  line-height: 1.5;
 }
 </style>

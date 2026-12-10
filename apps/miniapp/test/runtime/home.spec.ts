@@ -11,6 +11,11 @@ import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
  * `.weapp-vite/test-artifacts/`，再由 `@mpcore/test` 的模拟器加载 `app.json` 与页面。
  * 网络不依赖真实后端：`host.request` 匹配契约路由，返回成功信封。
  *
+ * 用 `renderComponent` 而不是 `renderPage`：`app.vue` 的 `onShow` 现在会做登录守卫
+ * （无 token ⇒ reLaunch 登录页），`renderPage` 对未登录的首页会直接落到登录页。
+ * 首页自身的渲染 / 请求仍来自真实产物；登录页的可达性由 `login.spec.ts` 用 `renderPage`
+ * 覆盖（登录页是守卫的放行终点，不会被重定向）。
+ *
  * 注意：必须从 `weapp-vite/test` 取 re-export —— `@mpcore/test` 是 weapp-vite 的传递依赖，
  * 仓库 `hoist: false` 下不能直接从 `@mpcore/test` 解析（D17 / S9）。
  */
@@ -59,7 +64,7 @@ afterAll(async () => {
 
 describe('首页 headless 渲染（weapp-vite/test）', () => {
   it('渲染页面壳、共享层探针与 mock 语言包结果', async () => {
-    const result = await project!.renderPage('/pages/home/index')
+    const result = await project!.renderComponent('/pages/home/index')
 
     try {
       // PageShell 的标题 / 副标题来自本地组件 slot 投影（D18：组件样式与 slot 元数据）。
@@ -77,13 +82,17 @@ describe('首页 headless 渲染（weapp-vite/test）', () => {
       const summary = await result.screen.findByText(/^共 2 条消息$/)
       expect(summary.textContent.trim()).toBe('共 2 条消息')
       expect(result.screen.getByText(/^示例 key：menu\.title、menu\.profile$/)).toBeDefined()
+
+      // 菜单投影的二级入口（R1 fixture）：MiniAppAbout 渲染成入口卡片，navigateTo 可达。
+      expect(result.screen.getByText('动态入口（菜单投影）')).toBeDefined()
+      expect(result.screen.getByText('关于')).toBeDefined()
     } finally {
       await result.close()
     }
   })
 
   it('wd-button 等 Wot UI 组件进入编译产物并可渲染', async () => {
-    const result = await project!.renderPage('/pages/home/index')
+    const result = await project!.renderComponent('/pages/home/index')
 
     try {
       // wd-button 由 weapp-vite 的 resolver 登记进页面 JSON；模拟器挂载后应能查到

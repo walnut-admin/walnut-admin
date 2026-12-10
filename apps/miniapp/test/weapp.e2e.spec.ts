@@ -1,6 +1,7 @@
 import type { MiniProgram, Page } from '@weapp-vite/miniprogram-automator'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 /**
@@ -62,6 +63,45 @@ function normalizeRoute(route: string): string {
   return route.replace(/^\/+|\/+$/g, '')
 }
 
+/**
+ * AppService 回调里用到的小程序全局。tsconfig.node.json 只声明 Node 类型
+ * （test 目录不引 miniprogram-api-typings），这里按实际用面做最小声明；
+ * `declare` 只在类型层，函数序列化到 DevTools 后仍读真实全局。
+ */
+declare const getCurrentPages: () => Array<
+  { route?: string; performSignout?: () => void } | undefined
+>
+
+/** 读当前页面栈顶路由（与守卫里的 `getCurrentRoute` 同口径）。 */
+async function readCurrentRoute(): Promise<string> {
+  const route = (await miniProgram!.evaluate(() => {
+    const pages = getCurrentPages()
+    return pages.length > 0 ? (pages[pages.length - 1]?.route ?? '') : ''
+  })) as string
+  return normalizeRoute(route)
+}
+
+/**
+ * 轮询等待路由变成目标页。守卫的 reLaunch 发生在页面 onShow 之后（与渲染 / 请求
+ * 同帧竞争），DevTools 下实测有约 1s 的延迟，不能一次断言。
+ */
+async function waitForRoute(expected: string, timeout = 10_000): Promise<string> {
+  const deadline = Date.now() + timeout
+  let last = ''
+  while (Date.now() < deadline) {
+    last = await readCurrentRoute()
+    if (last === expected) return last
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  return last
+}
+
+/** automator 里读到的 custom-tab-bar 实例 data 探针形状。 */
+interface TabBarProbeData {
+  tabs?: { pageKey: string }[]
+  selected?: number
+}
+
 /** 组件注册是构建期 JSON 行为（AGENTS「组件注册」段）：读产物确认 usingComponents。 */
 function readUsingComponents(route: string): Record<string, string> {
   const jsonPath = path.join(PROJECT_PATH, 'dist', `${route}.json`)
@@ -70,6 +110,66 @@ function readUsingComponents(route: string): Record<string, string> {
   }
   return parsed.usingComponents ?? {}
 }
+
+/**
+ * 轮询读取当前页 custom-tab-bar 实例的 data（glass-easel 下 getTabBar 可能晚于 onShow；
+ * e2e 只做 data 探针，不做跨组件文本断言）。
+ */
+async function readTabBarData(timeout = 5_000): Promise<TabBarProbeData | null> {
+  const deadline = Date.now() + timeout
+  let data: TabBarProbeData | null = null
+  while (Date.now() < deadline) {
+    data = (await miniProgram!.evaluate(() => {
+      const pages = getCurrentPages()
+      const current = pages[pages.length - 1] as unknown as {
+        getTabBar?: () => { data?: { tabs?: { pageKey: string }[]; selected?: number } } | null
+      }
+      const tabBar = current?.getTabBar?.()
+      return tabBar?.data ?? null
+    })) as TabBarProbeData | null
+    if (data?.tabs?.length) return data
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  return data
+}
+
+/**
+ * 构建产物层的 registry / custom-tab-bar 守卫：不依赖 DevTools，只要 `dist` 存在就跑
+ * （`test:weapp` 会先 `build:weapp`；单独跑 e2e 且无 dist 时整组 skip）。
+ */
+describe.skipIf(!distReady)('构建产物：registry 生成的 app.json 与 custom-tab-bar', () => {
+  it('pages / tabBar.list 与 registry 一致，about 在 login 之前', () => {
+    const appJson = JSON.parse(readFileSync(DIST_APP_JSON, 'utf8')) as {
+      pages: string[]
+      tabBar: { custom?: boolean; list: { pagePath: string }[] }
+    }
+
+    expect(appJson.pages).toEqual([
+      'pages/home/index',
+      'pages/components/index',
+      'pages/profile/index',
+      'pages/about/index',
+      'pages/login/index',
+    ])
+    expect(appJson.tabBar.custom).toBe(true)
+    expect(appJson.tabBar.list.map((item) => item.pagePath)).toEqual([
+      'pages/home/index',
+      'pages/components/index',
+      'pages/profile/index',
+    ])
+  })
+
+  it('custom-tab-bar 自动产出 4 件套，json 标记 component', () => {
+    const dir = path.join(PROJECT_PATH, 'dist', 'custom-tab-bar')
+    for (const ext of ['js', 'json', 'wxml', 'wxss']) {
+      expect(existsSync(path.join(dir, `index.${ext}`))).toBe(true)
+    }
+    const json = JSON.parse(readFileSync(path.join(dir, 'index.json'), 'utf8')) as {
+      component?: boolean
+    }
+    expect(json.component).toBe(true)
+  })
+})
 
 /** 首页的请求是异步的：等 status 离开 loading，避免固定 500ms 在慢机器上截到中间态。 */
 async function waitForHomeSettled(page: Page) {
@@ -81,6 +181,23 @@ async function waitForHomeSettled(page: Page) {
     await page.waitFor(200)
   }
   return await page.data()
+}
+
+/**
+ * e2e 只验证路由 / 组件挂载，不重复登录协议。
+ *
+ * 登录守卫上线后，未登录用户进入 tab 页会被 `app.vue` 的 onShow reLaunch 到登录页；
+ * 而真实 OPAQUE 登录在 DevTools 里无法完成（标准 WebAssembly 缺失 + 服务端 CAP/签名门槛，
+ * 见交付报告）。因此这里向 `wx.setStorageSync` 种一枚 **stub token**（形状与
+ * `src/api/auth-token.ts` 的 AuthSession 一致），让首页请求与 tab 切换能继续被验证。
+ * 登录页本身由前一个用例在**未种 token** 的初始状态下验证。
+ */
+async function seedE2EStubToken() {
+  await miniProgram!.callWxMethod(
+    'setStorageSync',
+    WalnutAdminConstAppTokenKey.ACCESS,
+    JSON.stringify({ accessToken: 'e2e-stub-token', sessionKey: '', userName: 'e2e' }),
+  )
 }
 
 suite('weapp 冒烟（微信开发者工具 automator）', () => {
@@ -98,7 +215,23 @@ suite('weapp 冒烟（微信开发者工具 automator）', () => {
     await miniProgram?.close()
   })
 
+  it('未登录时登录页可直接 reLaunch（守卫的放行终点）', async () => {
+    // 放在第一个用例：先显式清掉可能残留的 stub token（DevTools 会复用项目 storage），
+    // 验证「无 token 进登录页不会被再重定向」。
+    await miniProgram!.callWxMethod('removeStorageSync', WalnutAdminConstAppTokenKey.ACCESS)
+    const page = await miniProgram!.reLaunch('/pages/login/index')
+    await page.waitFor(500)
+    expect(normalizeRoute(page.path)).toBe('pages/login/index')
+
+    const loginComponents = readUsingComponents('pages/login/index')
+    expect(loginComponents['page-shell']).toBe('/components/PageShell/index')
+    expect(loginComponents['wd-input']).toBeTruthy()
+    expect(loginComponents['wd-switch']).toBeTruthy()
+    expect(loginComponents['wd-button']).toBeTruthy()
+  })
+
   it('首页渲染 PageShell、共享层探针与 Wot UI 组件', async () => {
+    await seedE2EStubToken()
     const page = await miniProgram!.reLaunch('/pages/home/index')
     await page.waitFor(500)
     expect(normalizeRoute(page.path)).toBe('pages/home/index')
@@ -128,7 +261,44 @@ suite('weapp 冒烟（微信开发者工具 automator）', () => {
     expect(homeComponents['wd-cell']).toBeTruthy()
   })
 
+  it('菜单投影的二级页 about 可通过 navigateTo 到达', async () => {
+    await seedE2EStubToken()
+    const home = await miniProgram!.reLaunch('/pages/home/index')
+    await home.waitFor(500)
+    expect(normalizeRoute(home.path)).toBe('pages/home/index')
+
+    const page = await miniProgram!.navigateTo('/pages/about/index')
+    await page.waitFor(500)
+    expect(normalizeRoute(page.path)).toBe('pages/about/index')
+
+    const components = readUsingComponents('pages/about/index')
+    expect(components['page-shell']).toBe('/components/PageShell/index')
+  })
+
+  it('custom-tab-bar 实例按投影渲染 3 个 tab，切换后选中态跟随', async () => {
+    await seedE2EStubToken()
+    const home = await miniProgram!.reLaunch('/pages/home/index')
+    await home.waitFor(800)
+
+    const homeData = await readTabBarData()
+    expect(homeData?.tabs?.map((tab) => tab.pageKey)).toEqual([
+      'miniapp/home',
+      'miniapp/components',
+      'miniapp/profile',
+    ])
+    expect(homeData?.selected).toBe(0)
+
+    const components = await miniProgram!.switchTab('/pages/components/index')
+    await components.waitFor(500)
+    expect((await readTabBarData())?.selected).toBe(1)
+
+    const profile = await miniProgram!.switchTab('/pages/profile/index')
+    await profile.waitFor(500)
+    expect((await readTabBarData())?.selected).toBe(2)
+  })
+
   it('三个 tab 均可 switchTab / reLaunch 到新页面', async () => {
+    await seedE2EStubToken()
     // tabBar 页之间用 switchTab；首页用 reLaunch 验证冷启动路径。
     const home = await miniProgram!.reLaunch('/pages/home/index')
     await home.waitFor(500)
@@ -149,5 +319,64 @@ suite('weapp 冒烟（微信开发者工具 automator）', () => {
     const profileData = await profile.data()
     expect(profileData.localeMessageRoute).toBe('/system/locale/message')
     expect(profileData.locales).toContain('zh_CN')
+  })
+
+  it('外部清 token 后切 tab 会被页面级守卫弹回登录页', async () => {
+    // 种 token 进首页，并等首页请求落定 —— 请求拦截器会调用 getAccessToken()，
+    // 旧实现会在这里把会话固化进模块级 memo（用户报的 bug 的根因之一）。
+    await seedE2EStubToken()
+    const home = await miniProgram!.reLaunch('/pages/home/index')
+    await home.waitFor(500)
+    expect(normalizeRoute(home.path)).toBe('pages/home/index')
+    await waitForHomeSettled(home)
+
+    // 模拟「退出登录只有 storage 被清掉」：绕过 store.clear()，直接删 storage 键。
+    // 没有模块级 memo 时，下一次 getAccessToken() 必须立即看到空值。
+    await miniProgram!.callWxMethod('removeStorageSync', WalnutAdminConstAppTokenKey.ACCESS)
+    expect(
+      await miniProgram!.callWxMethod('getStorageSync', WalnutAdminConstAppTokenKey.ACCESS),
+    ).toBe('')
+
+    // 页面 onShow 守卫在切 tab 时触发（App.onShow 不会触发），应 reLaunch 到登录页。
+    // switchTab 本身可能因守卫的 reLaunch 而等待目标路由超时，断言以最终路由为准。
+    const components = await miniProgram!
+      .switchTab('/pages/components/index')
+      .catch(() => undefined)
+    if (components) await components.waitFor(300).catch(() => undefined)
+    expect(await waitForRoute('pages/login/index')).toBe('pages/login/index')
+  })
+
+  it('「我的」页退出登录后立即回登录页，再回主包页面仍被拦截', async () => {
+    await seedE2EStubToken()
+    const home = await miniProgram!.reLaunch('/pages/home/index')
+    await home.waitFor(500)
+    expect(normalizeRoute(home.path)).toBe('pages/home/index')
+    await waitForHomeSettled(home)
+
+    const profile = await miniProgram!.switchTab('/pages/profile/index')
+    await profile.waitFor(500)
+    expect(normalizeRoute(await readCurrentRoute())).toBe('pages/profile/index')
+
+    // wevu setup 方法不挂在 Page.prototype 上，callMethod 不可用（D23）；走 AppService evaluate。
+    const invoked = (await miniProgram!.evaluate(() => {
+      const pages = getCurrentPages()
+      const current = pages[pages.length - 1]
+      if (typeof current?.performSignout !== 'function') return false
+      current.performSignout()
+      return true
+    })) as boolean
+    expect(invoked).toBe(true)
+
+    // 退出登录必须同步清 token + reLaunch 登录页，不允许停留在「已退出但首页可进」。
+    expect(await waitForRoute('pages/login/index')).toBe('pages/login/index')
+    expect(
+      await miniProgram!.callWxMethod('getStorageSync', WalnutAdminConstAppTokenKey.ACCESS),
+    ).toBe('')
+
+    // 退出后任何主包入口都不可见：switchTab 触发页面 onShow 守卫，直接弹回登录页。
+    // （首页实例被复用也不会放行 —— 这正是 App.onShow 覆盖不到的场景。）
+    const homeAgain = await miniProgram!.switchTab('/pages/home/index').catch(() => undefined)
+    if (homeAgain) await homeAgain.waitFor(300).catch(() => undefined)
+    expect(await waitForRoute('pages/login/index')).toBe('pages/login/index')
   })
 })

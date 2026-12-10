@@ -219,6 +219,9 @@ const config: KnipConfig = {
         'weapp-vite.config.ts',
         'src/app.vue',
         'src/pages/**/*.vue',
+        // `tabBar.custom: true` 时微信按 `custom-tab-bar/` 目录约定发现组件，不是 import 边
+        // （weapp-vite 会自动产出 4 件套）；同页面组件，靠目录名被框架消费。
+        'src/custom-tab-bar/index.vue',
         // 组件 barrel 是纪律 8 的公共面（页面必须直接 import `index.vue`，不走这层
         // re-export：weapp-vite 需要直接 `.vue` 导入才能推断 slot 元数据，barrel 导入会丢
         // `vue-slots`，页面塞进组件的 slot 内容将无法渲染）。
