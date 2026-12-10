@@ -98,8 +98,13 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     console.warn('[cap] silent refresh failed, original request is not replayed')
   }
 
-  // when access token is expired, call refresh token api to get new token
-  if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED) {
+  // when access token is expired OR the authz version is stale, refresh and replay.
+  // P0-2：40120 是「授权输入已变更（角色/禁用/改密/全端登出）」的独立码 —— 与 40101
+  // 共用同一条刷新路径，但保留独立语义便于观测（服务端日志/指标按码区分）。
+  if (
+    code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED ||
+    code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE
+  ) {
     await SingletonPromiseRefreshToken(config)
     return await replayAppRequest(config)
   }
