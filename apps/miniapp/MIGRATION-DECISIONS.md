@@ -11,7 +11,7 @@
 
 ## 迁移完成状态（2026-12-10）
 
-- **批次**：Batch 0–6 已全部提交、工作区干净。D1–D22 全部闭环（D12 按
+- **批次**：Batch 0–6 已全部提交、工作区干净。D1–D23 全部闭环（D12 按
   `MIGRATION-PLAN.md` 的决策摘要补录在下方）。
 - **L0（无 DevTools，已全绿）**：`wv prepare` / `wv build` / `wv analyze --budget-check`、
   两段 `vue-tsc`、ESLint、纯逻辑 vitest、`test:runtime` headless、主包体积门禁、`pnpm prepush`。
@@ -333,6 +333,296 @@ Batch 4（测试与门禁收口）落地与评审期间确认的 4 条偏差，�
 - **D20 未解决**：2.5.1 的 `wd-button.vue:44` / `wd-switch.vue:14` 仍是
   `<wd-loading v-bind="customLoadingProps">`，构建仍报 2 条「对象形式 v-bind」WARN，产物仍是
   无 props 的 `<wd-loading />`。页面侧「不依赖该视觉」的约定继续有效。
+
+---
+
+## D23 · 前端收口：主题 / i18n 接入与登录 blocker 登记（2026-12-10，三页面收口批次）
+
+本批把并行 Agent 的 tabBar / 亮暗基础（A）与登录 / i18n / profile（B）叠加到同一工作区，并完成
+首页 / 组件页的主题与文案接入、tabBar / 导航栏标题的运行期本地化、亮暗底色修复与全门禁回归。
+以下只记非显然事实与未闭环项。
+
+### 页面接入约定（已落地）
+
+1. **themeClass 必须挂在页面根节点**：首页 / 组件页 / 登录 / 我的均 `<PageShell :class="themeClass">`，
+   `themeClass` 来自 `@/i18n/theme` 的 `useTheme()`。`PageShell/index.wxss` 用 `var(--app-bg)` /
+   `var(--app-text)` 铺满 `min-height: 100vh` 并给标题上色——只在子元素上用 `--app-*` 会出现
+   「暗色卡片 + 亮色页面底 + 暗色标题字」的混色（本批截图复核时实际命中，已修）。
+2. **文案统一走 computed**：`t(key, fallback)` 读 `messages` ref；页面把一组文案放进单个
+   `labels = computed(() => ({...}))`，不要依赖模板内联 `t()`（wevu 非 vdom，新代码统一走响应式源）。
+3. **chrome 运行期本地化**：`src/i18n/app-chrome.ts` 提供 `applyTabBarTexts()`（三格
+   `wx.setTabBarItem`）、`applyNavigationBarTitle()` 与 `usePageTitle(key, fallback)`
+   （`onShow` + `watch` 同步）。`app.vue` 在 `initI18n().then(applyTabBarTexts)` 与 `onShow`
+   刷新；profile 切换语言后立即 `applyTabBarTexts()`。`definePageJson.navigationBarTitleText`
+   只作为冷启动占位。
+4. **fallback key 分组**（后端语言包当前没有，补词条后无需改码）：
+   - `miniapp.tab.{home,components,profile}`（tabBar + 导航栏 + PageShell 标题共用）
+   - `miniapp.home.*`（subtitle / loading / retry / probe / fnType / messageCount / messageUnit / sampleKeys）
+   - `miniapp.components.*`（subtitle / 各控件标签 / current / on / off 等）
+   - `miniapp.login.title`、`miniapp.auth.*`、`miniapp.profile.*`
+     真实命中的 key 示例：`dict.app_cache_type.locales`、`app.base.{refresh,failure,success,warning}`、
+     `sys.menu.account`、`form.app.auth.tab.account`、`app.base.{language,dark}` 等。
+5. 主题 / 语言偏好仍是本机 storage（`WALNUT_MINI_THEME` / `WALNUT_MINI_LOCALE`），登录 token 键用
+   contract 的 `WalnutAdminConstAppTokenKey.ACCESS`（wire 语义与 admin 一致）。
+
+### 登录 blocker 登记（待用户拍板）
+
+1. **OPAQUE 在小程序运行期不可用**：`@serenity-kit/opaque@1.1.0` 加载器直接调用标准
+   `WebAssembly.compile` + `crypto.getRandomValues`；微信 AppService 里 `WebAssembly` 为
+   undefined（只有 `WXWebAssembly`，API 不吃 bytes），crypto 也没有原生实现。
+   `isOpaqueRuntimeSupported()` 恒 false，登录页显式提示；**不降级成明文口令协议**（那会新造
+   协议并破坏 OPAQUE 的安全前提）。完整 4 步实现保留，运行期探测通过即可用。
+2. **服务端安全门槛未对小程序开放**：登录链不在 `@WalnutAdminGuardSignFree` /
+   `@WalnutAdminGuardCapFree` 名单，默认要求 CAP 人机验证 + RSA/HMAC 请求签名；小程序侧尚无
+   这套链路。
+3. **刷新令牌依赖 HttpOnly cookie**：server 把 `RT_JTI` 放 `Set-Cookie`，小程序没有浏览器
+   cookie jar；`refreshTokenAPI` / `signoutAPI` 的服务端语义当前不可用，signout 只保证本地清态。
+4. **登录路线 A–E 待用户拍板**：前序登录实施报告给出候选（非 OPAQUE 专用通道 / 服务端放行
+   小程序安全链 / web-view 宿主登录等方向）；本记录只登记阻塞事实，不替用户选型。
+5. **记住我只存用户名**：小程序 storage 没有 admin 的加密口令方案，存明文口令不可接受；
+   `REMEMBER_USERNAME_KEY` 只落用户名，token 落 `AuthSession`（accessToken / sessionKey / userName）。
+6. **e2e / 截图用 stub token**：automator 里真实 OPAQUE 无法完成，`weapp.e2e.spec.ts` 向
+   `WalnutAdminConstAppTokenKey.ACCESS` 种 JSON 会话；登录页本身由未种 token 的用例覆盖。
+
+### 自动化观察（后续截图 / e2e 复用）
+
+- DevTools 已打开项目时，automator `launch()` 会复用运行中的 app，**不会再跑 onLaunch**；改 storage
+  后要靠页面暴露的方法或 `mp.evaluate` 生效，不能假定冷启动。
+- `Page.callMethod()` 对 wevu setup 方法不可用（报 `this.xxx is not a function`）；改用
+  `mp.evaluate(() => getCurrentPages().at(-1).<method>())`——profile 页的
+  `setTheme` / `performSignout` / `switchLocale` 都可这样调用；`getApp()` 暴露 app.vue 的
+  `initTheme` / `applyTabBarTexts` / `handleSystemThemeChange`。
+- 截图目录：`C:\Users\tron\AppData\Local\Temp\miniapp-shots\final-2026-12-10\`
+  （01 登录亮 / 02 首页亮 / 03 我的亮 / 04 我的暗 / 05 首页暗 / 06 组件暗）。
+
+### 验收（2026-12-10，工作区未提交）
+
+- `pnpm --filter @walnut/miniapp lint`、`test`（31）、`test:runtime`（4 spec / 7）、
+  `test:weapp`（3）、`types:check`、`build:weapp`
+  （`VITE_MINIAPP_API_BASE_URL=http://127.0.0.1:3300/w/v1`）、`check:size`（主包 1377.0 KB /
+  上限 2048 KB）、`check:analyze`、`pnpm walnut format:check`、`pnpm walnut boundaries` 全绿。
+- 主包从 D22 的 880 KB 涨到 1377.0 KB：增量主要来自登录依赖 `@serenity-kit/opaque` 的内联 WASM
+  （`dist/esm.js` ≈ 430 KB）。仍在上限内；若后续要压体积，优先评估该依赖的裁剪 / 异步分包。
+
+---
+
+## D24 · 登录路线调研存档与候选排序（2026-12-10，调研 Agent；决策权在用户）
+
+D23 的「登录路线 A–E 待拍板」已有完整调研支撑，报告落在文档站（与既有跨端选型调研同目录）：
+[`miniapp-login-research.md`](../docs/src/zh-CN/content/industry-research/miniapp-login-research.md)
+（640 行；已在 `industry-research/index.md` 与 VitePress 侧边栏登记，死链 / doc-ts / doc-budget / 渲染门禁全绿）。
+
+### 报告里改变判断的实测结论
+
+1. **登录不是唯一阻塞，SignGuard 是全站门**：小程序要么整体移植 RSA 握手 + HMAC + HKDF，要么
+   后端为小程序开签名通道；只做登录等于没做。D23-2 的登记需要按这条修正预期。
+2. **`@wevu/web-apis` 不是万能兼容层**：有 `atob`/`btoa`/`TextEncoder`/`TextDecoder`/`fetch`/XHR，
+   但**没有标准 `WebAssembly`**，`crypto` fallback 不可用于认证 —— D23-1 的 OPAQUE 运行期不可用
+   结论被独立复核确认。
+3. **WXWebAssembly 承载 OPAQUE「有条件可行」**：opaque glue 只依赖 `compile`/`instantiate`/
+   `Instance` 三个入口，Node 模拟已跑通注册 + 登录；但 `Table.set/grow` 对 externref 的支持必须
+   真机验证，1-2 天 spike 失败即止损（报告 §1.6 有判据）。
+4. **安全随机源够用**：一次登录仅需 288 字节，`wx.getRandomValues`（异步、安全）+ 4KB 池方案
+   实测可行（报告 §2.3）。
+5. **微信一键登录 / 手机号快速验证是投入产出比最高的部分**：`wx.login` 无主体门槛、免费；手机号
+   组件要求非个人主体 + 认证（0.03 元/次，1000 次体验额度）。两者都不依赖 OPAQUE。
+
+### 候选排序（报告 §8，待用户选型）
+
+| 排名 | 方案                                                                                                      | 总工期              | 主要代价                                           |
+| ---: | --------------------------------------------------------------------------------------------------------- | ------------------- | -------------------------------------------------- |
+|    1 | 原生混合：微信一键 + 手机号 + 小程序独立密码（微信安全键盘 SM2 + 服务端 Argon2id）+ cookie 桥 + sign 通道 | 约 3-4 周           | 第二套凭证，需产品接受「首次设置」                 |
+|    2 | 原生微信/手机 + H5 账号密码桥（web-view 复用 admin OPAQUE/CAP/sign + handoff）                            | 约 2-3 周           | 个人主体不可用；登录后原生 API 仍要 D3/D4 通道     |
+|    3 | 纯 H5（不推荐）                                                                                           | 6-10 人日（仅登录） | 个人主体不可用；原生页面仍不能调受 sign 保护的 API |
+|    4 | OPAQUE-on-WXWebAssembly 全原生                                                                            | 约 3-5 周           | Table.set/grow 真机风险；opaque 升级维护           |
+
+**Agent 倾向**：若接受「第二套凭证」的产品代价选 1；若要保留同一套 OPAQUE 口令且主体资质满足，
+选 2。两条路都包含相同的后端前置（微信/手机号 + D3/D4 小程序签名通道），可以先把这块当公共
+前置立项。**本记录不替用户拍板**；用户选定后在此追加 A–E 与报告排名的映射及最终决定。
+
+---
+
+## D25 · token 路由拦截缺口修复（2026-12-10，用户实测「退出登录仍能回首页」）
+
+### 根因（automator 实测复现，四条叠加）
+
+1. **token 读取有模块级会话 memo**：`createAuthTokenStore` 里 `let memory` + `get()` 命中即返回。
+   任何绕过 store 的清态（e2e `removeStorageSync` / DevTools 清缓存 / 多入口登出）后，
+   `getAccessToken()` 仍返回旧会话，三层守卫全部误判为已登录。
+2. **只有 app 级 `onShow` 守卫，没有页面级守卫**：小程序切 tab **不触发** `App.onShow`，
+   已打开的页面实例也不重建 —— 退出登录后 `switchTab` 回首页仍显示主体内容。
+3. **退出登录不是「立即」清态**：`performSignout` 先 `await signout()` 再 `reLaunch`，
+   服务端往返慢/挂起时 token 仍在，登录页 `onLoad` 的 `shouldLeaveLogin` 甚至会把用户折返首页。
+4. **迟到 401 竞态**：退出后立即重新登录，上一轮 signout 的迟到 401 / 刷新失败会无条件
+   `clearAuthSession()`，把新会话清掉（e2e 实测命中）。
+
+### 修复（未动 `apps/server`）
+
+- `src/api/auth-token.ts`：**storage 成为唯一真源**，`get()` 每次读 storage，删除会话 memo；
+  只保留「`wx.setStorageSync` 写失败」时的内存兜底（`AuthStorage.setItem` 改为返回 boolean）。
+- `src/pages/login/guard.ts`：新增 `guardProtectedPageOnShow()`（无 token 即 `reLaunchToLogin`），
+  文件头重写为三层守卫（app onShow / 页面 onShow / 请求层 401）；首页、组件、我的三页在
+  `onShow` 注册。这是补 tab 切换缺口的必要层。
+- `src/pages/profile/index.vue`：`performSignout` 改为同步 `clearAuthSession()` →
+  `reLaunchToLogin()` → `void signout()`（服务端撤 RT 降级为 best-effort，与 D23 cookie 事实一致）。
+- `src/http/axios-client.ts`：`isAuthFailureForCurrentSession()` —— 失败请求携带的 AT 仍是
+  当前 AT 才允许刷新/清态；`refreshAccessToken` 也做 AT 快照比对，防止冲掉新会话。
+
+### 测试与证据
+
+- 单测：`guard.test.ts` 10、`auth-token.test.ts` 9、`axios-client.test.ts` 8（新增守卫 /
+  外部清 storage / 写失败兜底 / 迟到 401 共 9 条）。
+- automator `test:weapp` 5/5：新增「外部清 token 后切 tab 被弹回登录页」「我的页退出登录后
+  立即回登录页，再回主包页面仍被拦截」。
+- 修复前截图 `C:\Users\tron\AppData\Local\Temp\miniapp-guard-repro\01/02-*.png`（显示主体页），
+  修复后 `03/05/06-*.png`（均为登录页）；退出后路由 `pages/login/index`、storage 为空。
+- `types:check` / `lint` / `oxfmt --check` / `test`（32）/ `test:runtime`（7）/ `build:weapp` /
+  `check:size`（主包 1421.1 KB / 2048 KB）全绿。
+
+---
+
+## D26 · 动态菜单 / tab / 路由由接口构建：调研结论（2026-12-10，调研 Agent）
+
+完整报告（1047 行，含官方证据与实测 spike）：
+[`miniapp-dynamic-menu-research.md`](../docs/src/zh-CN/content/industry-research/miniapp-dynamic-menu-research.md)
+（已在 `industry-research/index.md` 与 VitePress 侧边栏登记；文档门禁全绿）。
+
+### 硬约束（官方 + 本机 spike 实测）
+
+1. **页面集合构建期固定**：`app.json.pages` 必须编译期声明，运行期没有注册页面的 API；
+   分包 `subPackages` 同理（`preloadSubpackage` 只能预下载已声明分包，tabBar 页必须在主包）。
+2. **tabBar 页集合固定**：`tabBar.list` 2–5 项，`pagePath` 必须先在 `pages` 里；`wx.setTabBarItem`
+   只有 `index/text/iconPath/selectedIconPath`（**没有 pagePath**），不能增删/重排 tab。
+3. **custom-tab-bar 只能换渲染**：`custom: true` 时 `list` 仍需完整声明并决定哪些页是 tab 页；
+   可重排/改文案/图标/隐藏，但不能把非 tab 页变成 tab，也不能加第 6 个 tab。
+4. 因此「接口构建路由」的可行边界 = 投影 tab 顺序/文案/图标/选中态/可见性/徽标 + 二级入口树 +
+   `permissionStrings` + 默认首页；**成员资格必须构建期固定**。
+
+### 方案选择：C 混合（推荐）
+
+- **registry 定 tab 成员**（构建期兜底，服务端误配不会打空底栏），菜单只做重排/改文案/图标/
+  隐藏与二级入口；`custom-tab-bar` 渲染。方案 A（菜单决定 tab 成员）留作 R2/R3 多租户升级；
+  方案 B（固定 3 tab + 动态二级）作为时间盒不足时的降级。成本：客户端 5–7 人日 + R2 15–21 人日。
+- R1 零后端代码：只向 `sys_menu` 插 demo 行（SQL 见报告 §5，**不写进 seed JSON**；demo 行会进
+  root 的 web 侧栏，属预期副作用）；客户端用抓取响应 fixture 验证投影形状。
+- **真实菜单接口直连被登录链阻塞**：`/auth/permissions` 受全局 `Device → CAP → JWT → Sign` 保护，
+  小程序暂无 token/sign/cookie 通道；直连要等 D24 路线落地（M4）。R1 的验收口径是 fixture 投影，
+  不要把 M3 误报成「已通真实接口」。
+- 实测细节：`defineAppJson` 的 `pages` / `tabBar.list` 可由 registry 生成；`custom-tab-bar/index.vue`
+  自动产出 4 件套产物；但**宏求值阶段 `@/` 别名会 `UNRESOLVED_IMPORT`，registry 必须用相对导入**。
+
+### R2 方向（只设计，未实施）
+
+新增 `libs/miniapp` + API module；表 `sys_miniapp_nav`（只存 pageKey）、`sys_miniapp_release`（版本/
+灰度）+ 角色关联；接口 `GET /miniapp/navigation`；contract 新增 `MiniAppNavKind` /
+`IMiniAppNavigationPayload` / `MiniAppRoutes.NAVIGATION`；迁移按 `component LIKE 'miniapp/%'` 双读。
+先拍板 tab 成员资格归 registry（C）还是归菜单（A）；若选 A，服务端强制 2–5 个可见 tab 校验。
+
+---
+
+## D27 · 页面动画 / 骨架屏 / keep-alive / transition 复用（2026-12-10，实施 Agent）
+
+### 页面切换动画（PageShell 内容级）
+
+- `src/transitions/page-transition.ts` 提供**可注入配置**：`configurePageTransition({ enabled,
+  defaultName, routeNames })`，`routeNames` 以 app.json 页面路径为 key；未命中/非法值回退 `fade`。
+  配置挂 AppService 全局对象（避免菜单接口写配置、PageShell 读配置落在不同 chunk）。
+- `PageShell` 根节点挂 `page-shell--{name}`；WXSS 实现 `fade` / `slide-left` / `slide-right`
+  三套 keyframes（240ms，header 立即、body 延迟 40ms），只动 header/body、不动承载 `--app-bg`
+  的根节点，避免底色闪烁；`prefers-reduced-motion: reduce` 显式 `animation: none`。
+- 原生语义：**tabBar 切换不重新挂载页面实例，二次切回不重播**；首次进入 / reLaunch（含登录页
+  →首页）播放。`page-container` 评估后不采用（浮层/半屏容器，不适合页面进场）。
+
+### 骨架屏
+
+- **Wot UI 2.5.1 自带 `wd-skeleton`**（`WotUiResolver` 已登记），直接采用，不自研。
+- 首页语言包卡片在 `loading` 态渲染两行 skeleton（`gradient`，`--wot-filled-strong` 自动适配
+  亮暗）；组件页新增演示卡片（无真实请求，不伪造加载）。体积代价约 32KB JS + 4.7KB WXSS，
+  主包 1377 → **1434.4 KB / 2048 KB**。
+
+### 懒加载 / subPackages 决策：不拆
+
+- 三个 tabBar 页必须留主包；唯一候选登录页仅 18.1 KB，而真正占体积的是 `dist/esm.js`
+  421.3 KB（`@serenity-kit/opaque` 内联 WASM，由 `common.js` 动态 require），拆登录页不会把它
+  移出主包；登录页是未登录用户首个可达页，分包仍要在 UI 前下载，首启无收益。
+- 页面无 `<image>`（仅 10KB 原生 tabBar 图标），加载/错误/成功分支已用 `wx:if`/`v-else`，
+  无需追加 lazy-load。
+
+### keep-alive：原生给的 vs 我们补的
+
+| 语义                                                                    | 来源             |
+| ----------------------------------------------------------------------- | ---------------- |
+| tabBar 页 switchTab 常驻，只走 onHide/onShow，onLoad 只一次             | 小程序原生       |
+| navigateTo 入栈 / navigateBack 销毁栈顶 / reLaunch 清栈                 | 小程序原生       |
+| 页面实例即缓存；wevu 无 `<keep-alive>` 组件                             | 原生 + wevu 现状 |
+| 首次/再次区分、跨实例数据恢复、后台静默刷新、key 化、失效、迟到写入丢弃 | 我们补的         |
+
+- `src/composables/keep-alive.ts`：进程内缓存，key 形如 `home:locale-messages:zh_CN`；挂在
+  AppService 全局对象（避免小模块在不同 chunk 内联导致模块级 Map 不是单例）；`clearKeepAlive()`
+  推进「会话代数」，旧页面 onUnload / 在途请求的迟到写入被丢弃。
+- `useKeepAliveData` / `useKeepAliveRefs` / `useKeepAliveValue`：有缓存直接 success（不闪骨架）、
+  再次 onShow 后台静默刷新（`refreshing`，不阻塞首屏）；无缓存失败才 error。首页 / 组件 / 我的
+  三页接入；退出登录先 `clearKeepAlive()` 再清 token。页面级 token 守卫原样保留，不重复 reLaunch。
+- 实测（DevTools 延迟代理 5s）：首次 loading→success 948；切走切回 success + refreshing；
+  reLaunch 后新实例仍走缓存；退出重登后缓存已清、回到 loading。
+
+### transition 命名上收
+
+- `transitionNames` + `ValueOfAppConstTransitionName` 移到
+  `packages/platform-any/utils-core/src/transition-names.ts`（`@walnut/utils/transition-names`）；
+  `@walnut/ui-motion` 改为 re-export，admin import 路径/类型名/值全部不变。
+- 小程序只实现 fade / slide-left / slide-right 子集，`PAGE_TRANSITION_SUBSET` 引用共享常量；
+  默认只启用 fade，slide 等菜单 meta 接入后启用。
+
+### 验收
+
+- `test` 48（7 files，新增 keep-alive 6 / ref 快照 3 / transition 7）、`test:runtime` 7、
+  `test:weapp`（automator）5、`types:check`（miniapp/ui-motion/admin）、`lint`、`build:weapp`、
+  `check:size` 1434.4 KB、`check:analyze`、`boundaries`、`@walnut/utils` 68、`ui-motion` 3 全绿。
+- 截图：骨架/最终态、动画运行帧见 `C:\Users\tron\AppData\Local\Temp\miniapp-shots\`。
+
+---
+
+## D28 · R1 动态菜单 Demo 落地（2026-12-10，实施 Agent，方案 C）
+
+### 落地形态
+
+- **registry 是成员权威**：`src/app-page-registry.ts` 登记 `pageKey/route/kind/fallbackTitle/
+  requiresAuth/titleKey/tab{order,iconPath,selectedIconPath}/keepAlive/transition`；`app.vue` 的
+  `defineAppJson.pages` 与 `tabBar.list` 由 registry 生成（**必须相对导入**，宏求值不认 `@/`）。
+- **菜单只做投影**：`src/navigation/menu-projection.ts` 的 `projectMenu()` 处理排序 / 文案 / 图标 /
+  徽标 / 可见性、二级入口分组、权限语义（`permissionStrings=null` 只看 show；`[]` 时按
+  `meta.permission` 隐藏；有串按 includes）、未知 `component` 丢弃并告警、可见 tab `<2` 整组回落
+  registry、`>5` 截断。`element` 只贡献权限串，`hidden` 永不渲染。
+- **注入**：启动 `initNavigation()` → `configurePageTransition({ routeNames })`（about 页
+  `slide-left`，其余默认 fade）+ custom-tab-bar 数据（页面上下文解析 i18n 后经
+  `getTabBar()?.setData` 推送，`wx.nextTick` + 50ms 重试覆盖 glass-easel 时序）。
+- **custom-tab-bar 成功，未降级**：`tabBar.custom: true`，weapp-vite 自动产出 4 件套；automator
+  实测 tab 顺序 home/components/profile、selected 0/1/2 跟随页面 onShow；点击走 `wx.switchTab`。
+- **二级入口**：新增 `pages/about/index`，首页投影入口卡片 `navigateTo` 可达；about 页摘要展示投影结果。
+- 首页入口**非响应式**（setup 读一次）：M4 登录后若原地刷新，需要把 projection 改成 wevu ref/store
+  （代码已标 TODO）。
+
+### demo 数据与 fixture
+
+- 本地 demo 库按调研 §5 幂等插入 8 行（`MiniApp` catalog、`MiniAppHome/Components/Profile/About`、
+  `MiniAppSettings` catalog、`MiniAppSettingsTheme`（故意不登记页面，验证未知项丢弃）、
+  `MiniAppHome` 下 element `system:locale:list`）；**未写 seed JSON、未绑非 root 角色**。
+- fixture `src/navigation/permissions.demo.ts` 从插入后的 `sys_menu` 导出行构造（字段映射按
+  `menu.entity.ts` / `assembleSysMenuMeta`），只截取 MiniApp 子树，文件头注明来源与差异。
+- 已知副作用：root 的 admin 侧栏出现 MiniApp demo 组；清理按 `MiniApp*` 前缀自叶子向上删。
+- **真实接口直连仍待 M4**：`loadNavigation()` 已留接缝，后续换成 `GET AuthRoutes.PERMISSIONS`
+  （带 token/device/sign），失败回落 `[] + null`（registry 默认 tab）；登录/切角色后调
+  `refreshNavigation()` 重新投影。
+
+### 验证
+
+- `test` 70（10 files，新增 22）、`test:runtime` 9（5 files）、`test:weapp` 9（1 file，含 about 可达 /
+  tab 顺序 / 选中态）、`types:check`、`lint`、`build:weapp`、`check:size` 1481.1 KB、`boundaries`、
+  `oxfmt` 全绿。
+- 遗留：隐藏 tab 仍可被 `switchTab`/深链打开（当前守卫仍 token-only，R2/M4 应加投影 allowlist）；
+  custom-tab-bar 只在 DevTools 验证，正式发布前需真机补验；菜单 icon 目前是白名单映射，R2 建议
+  服务端存 icon key。
 
 ---
 

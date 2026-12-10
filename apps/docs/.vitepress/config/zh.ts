@@ -386,6 +386,10 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '数据权限行级设计', link: '/content/plans/data-scope-design' },
         { text: '数据权限 Phase 2-3 计划', link: '/content/plans/data-scope-phase2-3-plan' },
         { text: '数据权限整改计划', link: '/content/plans/data-scope-remediation-plan' },
+        {
+          text: '后端多端认证与权限升级计划',
+          link: '/content/plans/auth-multi-client-upgrade-plan',
+        },
         { text: 'PostgreSQL 迁移 Phase 2', link: '/content/plans/postgres-migration-phase2' },
         {
           text: 'PostgreSQL 迁移 Phase 3 计划',
@@ -396,6 +400,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: 'Package 下沉提案', link: '/content/plans/package-sinking-proposal' },
         { text: 'Package 抽离实施计划', link: '/content/plans/package-extraction-plan' },
         { text: 'mobile-app / miniapp 实施计划', link: '/content/plans/mobile-miniapp-plan' },
+        { text: '小程序（miniapp）路线图', link: '/content/plans/miniapp-roadmap' },
         { text: '桌面端壳实施计划', link: '/content/plans/desktop-app-plan' },
         { text: 'HOC 包实施计划', link: '/content/plans/hoc-package-plan' },
         { text: 'M1 @walnut/ui 建包细致计划', link: '/content/plans/ui-package-m1-plan' },
@@ -473,6 +478,18 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '依赖安全治理调研（2026-12）',
           link: '/content/industry-research/dependency-security-governance-research',
+        },
+        {
+          text: '小程序账号登录方案调研（2026-12）',
+          link: '/content/industry-research/miniapp-login-research',
+        },
+        {
+          text: '小程序动态菜单与路由构建调研（2026-12）',
+          link: '/content/industry-research/miniapp-dynamic-menu-research',
+        },
+        {
+          text: 'Sa-Token 与多端认证权限调研（2026-12）',
+          link: '/content/industry-research/sa-token-auth-system-research',
         },
       ],
     },

@@ -1,0 +1,400 @@
+# 后端多端认证与权限系统升级计划（2026-12）
+
+> **状态：计划 · 2026-12-10 立项**。P0 止血批可立即执行；P1 起依赖 §1 的 D1-D4 拍板。
+>
+> **定位**：把 [Sa-Token 与多端认证权限体系调研](../industry-research/sa-token-auth-system-research.md)
+> 的结论落成批次、判据与迁移路径。本篇只写「做什么、怎么验、怎么退」，不重复调研篇的对比论证。
+>
+> **权威边界**：批次拆分、验收口径与已拍板决策以本篇为真源；现状判断以代码为准，与代码冲突时回改本篇。
+>
+> **前置阅读**：[认证模块文档](../backend/modules/auth.md)、[数据权限设计](./data-scope-design.md)、
+> [小程序登录方案调研](../industry-research/miniapp-login-research.md)、[小程序路线图](./miniapp-roadmap.md)。
+>
+> **一句话目标**：在不推翻 OPAQUE、设备绑定、请求签名、RT 轮换与 PG RLS 的前提下，补齐
+> 「realm × clientType × deviceId」多端模型、权限决策抽象与撤销一致性，让 admin Web、桌面、
+> 小程序、手机 App 四端共用一套可解释、可撤销、可审计的认证权限内核。
+
+## 0. 目标、非目标与总验收
+
+### 0.1 目标
+
+1. **四端可用**：admin Web、Electron 桌面、微信小程序、手机 App 都能完成「登录 → 刷新 → 权限判定 →
+   数据权限 → 登出/踢人」闭环，端侧差异只在传输与登录方式，不在权限语义。
+2. **安全止血**：修掉已复核的 MFA 绕过；角色/封禁撤销在一个请求内生效；所有非公开端点有权限元数据。
+3. **端可识别**：每个 AT/RT/会话都能回答「属于哪个 realm、哪个 clientType、哪个 deviceId」。
+4. **权限可抽象**：Guard 只依赖 `AuthorizationProvider` 端口；未来接 ABAC/OpenFGA/Casbin 不改 Guard。
+5. **可运维**：在线会话列表、按会话/设备/端踢人、绝对会话上限、RT 重用检测、端级审计。
+
+### 0.2 非目标（本计划不做）
+
+- 不引入 Sa-Token 框架本身，不照搬 Spring AOP / 静态 `StpUtil` / ThreadLocal 上下文。
+- 不重写 OPAQUE、设备签发/信任/封禁、RSA+AES+HMAC 签名、CAP/风控、六档数据权限与 PG RLS。
+- 不在 P0/P1 引入 OAuth2 Provider、SSO Server、API Key、策略引擎或外部 IdP；这些走 §3.6 的触发式批次。
+- 不把 JWT 换成无状态/Mixin 模式；现有「短 AT + 会话存在性 + RT 轮换」保留。
+- 不在 P0/P1 拆独立 `sys_permission` 表；先用 `AuthorizationProvider` 端口隔离，表解耦放 P2 可选批。
+
+### 0.3 总验收（Definition of Done）
+
+| 判据         | 验收方式                                                                                                           |
+| ------------ | ------------------------------------------------------------------------------------------------------------------ |
+| MFA 不可绕过 | 只拿第一因子 AT 调 `/auth/mfa/verify` 必须失败；TOTP/WebAuthn 成功后才能写 verified 缓存                           |
+| 撤销即时     | 角色移除/用户禁用/踢人后，旧 AT 下一次请求即 401/403；不等待 AT 过期                                               |
+| 四端矩阵     | admin-web / admin-desktop / miniapp / mobile-app 各跑通登录、刷新、权限、踢人                                      |
+| 覆盖门禁     | 扫描所有非公开 handler，未挂权限元数据且未登记豁免即红                                                             |
+| 端可识别     | AT/RT/会话/审计日志均带 realm + clientType；跨端混用 token 被拒                                                    |
+| 回归         | `pnpm lint` / `types:check` / `test` / `prepush` 全绿；guard-order / data-scope / repo-global 三类 drift spec 不红 |
+| 半成品       | 调研篇 §3.7 的 P0/P1 项清零；P2 项有登记与批次                                                                     |
+| 文档         | 调研篇与实施篇互链；`lint:docs-refs` / `lint:doc-ts` / docs build 通过                                             |
+
+## 1. 待拍板决策
+
+> 以下决策会改变表结构或端侧协议，必须由所有者拍板后才能进入对应批次。每项给推荐默认值，
+> 未拍板前按默认值做 PoC、不合并生产迁移。
+
+| 编号 | 决策                | 推荐默认                                                                                               | 备选                                           | 影响                          |
+| ---- | ------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------- | ----------------------------- |
+| D1   | 账号域模型          | **单 `sys_user` + `realm` 列**（`admin` / `app`），角色/菜单加 `realm`；现有行回填 `admin`             | 独立 `app_user` 表 + 独立角色表                | P1 表结构、登录入口、权限缓存 |
+| D2   | 非浏览器端登录/刷新 | **RT 走 body/header + 端侧安全存储**；小程序用微信一键 + 手机号 + OTP；App 用 OPAQUE（原生模块）或 OTP | 小程序继续 OPAQUE-on-WXWebAssembly；App 仅 OTP | P1/P3 端侧工作量              |
+| D3   | clientType 枚举     | `admin-web` / `admin-desktop` / `miniapp` / `mobile-app`；桌面独立 clientType、共享 admin realm        | 桌面并入 `admin-web`                           | 会话策略、审计、踢人          |
+| D4   | 授权抽象节奏        | P0 先做覆盖门禁 + live membership；P2 再抽 `AuthorizationProvider` + 通配符；独立权限表放 P2 可选      | P0 直接建 `sys_permission`                     | P2 范围与迁移风险             |
+| D5   | 绝对会话上限        | admin 7 天、app 30 天；按 client policy 可配                                                           | 不设上限，仅 idle TTL                          | 被盗 RT 的有效期              |
+| D6   | 策略引擎/IdP        | 暂不引入；按 §3.6 触发条件再评估                                                                       | 现在就上 Casbin/OpenFGA/Keycloak               | 架构复杂度与运维成本          |
+
+## 2. 目标架构
+
+### 2.1 请求链路
+
+```text
+Client (admin-web / admin-desktop / miniapp / mobile-app)
+  → 现有 Guard Chain（顺序不变）
+      IP → Security → Device → Risk(pre) → CAP(pre) → JWT → Risk(post) → CAP(post)
+      → MFA → Sign → Lock → Throttler
+  → JwtAccessGuard
+      ├─ 验签（HS256 + kid 双密钥窗口）
+      ├─ 校验会话存在性（Redis）
+      ├─ 校验 realm / clientType 与会话记录一致
+      └─ 校验 authzVersion（Redis，O(1)）
+  → PermissionGuard → AuthorizationService (PDP)
+      ├─ AuthorizationProvider（默认 RBAC：roles → permissions）
+      ├─ PermissionMatcher（精确 + 授予侧通配符 + and/or + orRole）
+      └─ 覆盖门禁（无元数据 = 默认拒绝；豁免需登记）
+  → DataScope（仅 admin realm）→ PG RLS
+  → Handler
+```
+
+**关键约束**：不新增全局 `APP_GUARD`。realm/clientType/authzVersion 的校验放进现有
+`JwtAccessGuard` / `JwtAccessStrategy`，避免改动黄金守卫序列与
+`apps/server/apps/api/test/architecture/guard-order.drift.spec.ts`。若确需新增全局 guard，
+必须同批更新 drift spec 并说明理由。
+
+### 2.2 模块落点
+
+| 模块                  | 职责                                                | 落点建议                                                |
+| --------------------- | --------------------------------------------------- | ------------------------------------------------------- |
+| RealmRegistry         | realm 枚举、允许的 clientType、登录入口绑定         | `libs/auth/src/modules/`（新 shared service）           |
+| ClientPolicy          | 每 realm × clientType 的并发/共享/绝对 TTL/安全档位 | `libs/auth` + PG 表 `auth_client_policy`                |
+| TokenService          | AT/RT claims、`kid` 轮换                            | 现有 `libs/token/src/token.service.ts`                  |
+| SessionStore          | 会话读写、终端索引、按 sid 踢                       | 现有 `libs/auth/src/modules/session/session.service.ts` |
+| RefreshTokenStore     | RT 行、`session_id`、重用检测                       | 现有 `libs/auth/src/modules/refresh/`                   |
+| KickoutService        | reject / replace / kick / disable                   | 现有 `libs/auth/src/modules/signout/` + 新 service      |
+| StepUpService         | 敏感操作一次性授权                                  | 现有 `libs/guards/src/guards/sensitive.guard.ts` 抽象   |
+| AuthorizationProvider | roles / permissions / dataScope 端口                | `libs/guards` 或新 `libs/authz`（按依赖方向定）         |
+| PermissionMatcher     | 通配符 + AND/OR + orRole                            | 与 Provider 同模块，纯函数 + 单测                       |
+| RouteCoverage         | 非公开 handler 权限元数据扫描                       | `apps/api/test/architecture/` drift spec                |
+
+> 模块落点最终按 `apps/server/AGENTS.md` 的六层依赖方向与 ADR 0022 决定；`libs/authz` 是否新建，
+> 以「消费方 ≥ 2 且不引入反向依赖」为判据，不为「看起来整齐」建库。
+
+### 2.3 三维身份模型
+
+| 维度         | 取值                                                     | 进入哪里                                               | 作用                         |
+| ------------ | -------------------------------------------------------- | ------------------------------------------------------ | ---------------------------- |
+| `realm`      | `admin` / `app`                                          | 登录入参、AT/RT claims、用户/角色/菜单、权限缓存、审计 | 账号域与权限域隔离           |
+| `clientType` | `admin-web` / `admin-desktop` / `miniapp` / `mobile-app` | 登录入参、AT/RT claims、RT 行、client policy、审计     | 端级策略、传输方式、踢人范围 |
+| `deviceId`   | 服务端签发 `d1_...`                                      | Cookie/header、会话、`sys_device`/`sys_user_device`    | 物理设备/安装实例            |
+
+**规则**：
+
+1. 先按「账号表/权限模型」定 `realm`，再按「客户端形态」定 `clientType`；不要用 clientType 代替 realm。
+2. 同一账号跨端共享的是「账号/角色/权限」，不是「会话」；会话按 clientType + deviceId 隔离。
+3. `deviceId` 只用于设备维度，不作为用户 id 或 token。
+4. 跨端混用 token（AT 的 `ct` 与会话记录/端点声明不符）一律拒绝，错误码单独定义。
+
+## 3. 批次
+
+### 3.1 P0 · 安全止血（1-2 周，可立即开始）
+
+| ID   | 工作项               | 做法                                                                                                                                                                                                   | 验收                                                                            |
+| ---- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| P0-1 | 修 MFA 绕过          | `/auth/mfa/verify` 改为必须携带「第二因子证明」或「TOTP/WebAuthn 成功后签发的短时一次性 ticket」；只校验已启用类型不再放行；`trusted=false` 不写设备信任；verified 缓存 TTL 绑会话/AT，不再等于 RT TTL | 只拿第一因子 AT 调用必须失败；TOTP/WebAuthn 成功后可换新 AT/RT；回归用例覆盖    |
+| P0-2 | 撤销版本             | AT 增加 `av`（authzVersion）；Redis `AUTH:USER:VERSION:<userId>`；角色变更、用户禁用/软删、改密、全端登出时 INCR；JWT 校验时比对；root/visitor 判定改为 live membership                                | 角色移除/禁用后旧 AT 下一次请求即失败；root 短路不再读快照                      |
+| P0-3 | 授权覆盖门禁         | 新增 drift spec：扫描所有 controller handler，非 `@Public`/豁免项必须有权限元数据；建立豁免登记表（owner + reason + 到期日）；修 `/auth/keys` 等已发现缺口                                             | 新增漏挂权限的 controller 直接红；现有缺口清零或有登记                          |
+| P0-4 | RT/session 一致性    | `auth_refresh_token` 增加 `session_id`（新行必填，旧行可空）；撤销 RT 时同步删会话；同设备 40109 不留孤儿 session；refresh 时从 RT JWT 的 `sid` 回填 `session_id`                                      | 清 session 与清 RT 不再出现「一边有一边无」；孤儿 session 单测覆盖              |
+| P0-5 | 角色顺序与 live 判定 | `findByIds` 显式按 junction 顺序排序；`roleNames[0]` 不再依赖 DB 返回顺序；root/visitor 用实时角色集合                                                                                                 | 多角色顺序稳定；root 移除后立即失去短路                                         |
+| P0-6 | 回归与监控           | MFA 绕过、撤销窗口、覆盖门禁三类用例进 CI；加 `authzVersion` 命中率/失败率指标                                                                                                                         | CI 红即阻断；指标可观测                                                         |
+| P0-7 | OTP 验证码安全闭环   | 移除验证码日志；验码加尝试次数/锁定；改为原子 get-and-delete；`removeVerifyCode` 覆盖 user 维度；验证码绑定 purpose/scene；欢迎短信实现或显式下线                                                      | 日志中不再出现验证码；暴力尝试被限；同一码只能成功一次；绑定/敏感操作码用后即删 |
+
+**P0 不做**：不改表结构（除 P0-4 的 `session_id` 可空列）、不改端侧协议、不引入新组件。
+
+### 3.2 P1 · 多端内核（2-3 周，依赖 D1/D2/D3/D5）
+
+| ID    | 工作项                  | 做法                                                                                                                                                   | 验收                                                      |
+| ----- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| P1-1  | realm 落地              | `sys_user.realm`、`sys_role.realm`、`sys_menu.realm`（或 app 权限码载体）；现有行回填 `admin`；角色唯一约束改 `(realm, role_name)`；登录入口绑定 realm | admin 现有行为零回归；app realm 用户不会进入 admin 角色轴 |
+| P1-2  | clientType 落地         | `clientType` 进登录入参、AT/RT claims、RT 行、client policy、审计；JWT 校验与会话记录一致；端点可声明允许的 clientType                                 | 四端 token 不可混用；审计可按端筛选                       |
+| P1-3  | client policy           | 新表 `auth_client_policy`：并发/共享/最大会话/新登录策略/替换范围/绝对 TTL/安全档位；按 realm × clientType 读取                                        | 改配置即可切换「拒绝/替换/共享」；无需发版                |
+| P1-4  | RT 交付通道             | Web/桌面保留 HttpOnly `RT_JTI` cookie；App/小程序走 body 或 `X-Refresh-Token`；端侧安全存储；刷新/登出同一套轮换                                       | 非浏览器端可刷新、可登出；cookie 丢失不再锁死             |
+| P1-5  | 会话管理                | `GET /auth/sessions`、`DELETE /auth/sessions/:sid`、`POST /auth/sessions/revoke-all`；按 realm/clientType/device 过滤；socket 通知                     | 用户/管理员可列出并踢掉指定会话                           |
+| P1-6  | 绝对上限与重用检测      | RT 行加 `absolute_expires_at`；旧 jti 重放 → 撤销该设备全部会话并发事件；指标                                                                          | 被盗 RT 不能无限续期；重用有告警                          |
+| P1-7  | 安全档位                | 按 clientType 声明是否需要 Device/Sign/CAP/MFA；首方原生端用设备证明 + 简化签名，不降级为无签名                                                        | 小程序/App 可接入，但不绕过既有安全语义                   |
+| P1-8  | 端侧登录                | 小程序：微信一键 + 手机号 + OTP（按 D2）；App：OPAQUE 原生模块或 OTP；桌面：复用 admin 流程 + `admin-desktop`                                          | 每端登录 → 刷新 → 权限闭环通过                            |
+| P1-9  | OPAQUE / OTP 收口       | 明确匿名注册与忘记密码路线；补 OTP 发送前的注册校验；register 端点补 contract 常量；忘记密码走 OTP/邮件重置 + 强制下线                                 | 未登录可注册；忘记口令可自助恢复；旧会话被撤销            |
+| P1-10 | Google FedCM 补全或下线 | 补同邮箱复用 + `user_identity` / `user_oauth` 绑定，移除 `defaultClosed`；若不做则删除端点/配置，避免半成品                                            | 同一 Google 账号重复登录复用同一用户；或功能彻底下线      |
+
+### 3.3 P2 · 授权抽象（2-3 周，依赖 D4）
+
+| ID   | 工作项                | 做法                                                                                                                           | 验收                                                               |
+| ---- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| P2-1 | AuthorizationProvider | `getRoles(userId, realm, clientType)`、`getPermissions(...)`、`getDataScope(...)`；Guard 只依赖端口；默认实现读现有菜单/角色表 | Guard 不再直接依赖 `SysMenuSharedService` / `SysRoleSharedService` |
+| P2-2 | PermissionMatcher     | 精确 + 授予侧通配符（`art.*` 匹配 `art.add`，反向不匹配）+ AND/OR + `orRole`；`*` 仅 root；纯函数单测                          | 通配符方向错误、`*` 滥用有用例拦截                                 |
+| P2-3 | 权限缓存分层          | `role:<roleId>:permissions` + `user:<userId>:roles` + `authzVersion`；角色变更只清角色维度，用户维度版本号失效                 | 改一个角色不再按用户全量清缓存                                     |
+| P2-4 | 数据权限收口          | 管理端按 id 操作用户的端点加 `requireUserInScope(actor, targetUserId)`；`system` 通道只用于明确豁免的登录前置/系统任务         | 受限管理员不能越出部门天花板                                       |
+| P2-5 | 独立权限表（可选）    | `sys_permission` + `sys_role_permission`；双读/回填；菜单保留 UI 元数据 + 权限码引用                                           | 不建表也能完成 P2-1~P2-4；建表则需迁移与回滚脚本                   |
+| P2-6 | 审计事件              | 登录/注销/踢/顶/封禁/二级认证/API Key 发领域事件；接审计日志、WebSocket、指标                                                  | 事件可查、可回放；不只记录登录                                     |
+| P2-7 | 半成品清理            | `/auth/keys` 权限点；`security-tab2` 移除；device trust TTL 进配置；TOTP unbind 语义拍板；`linkType` 使用或删除；OTP 欢迎短信  | 无 TODO 残留；死端点清零；配置可调                                 |
+
+### 3.7 半成品收口（对应调研篇 §3.7）
+
+调研篇列出的历史缺口按以下批次认领，不单独开「重构批」：
+
+| 批次  | 收口项                                                                                  |
+| ----- | --------------------------------------------------------------------------------------- |
+| P0-7  | OTP 验证码安全闭环（明文日志、验码限次、原子消费、user 维度删除、purpose 绑定）         |
+| P1-9  | OPAQUE 匿名注册/忘记密码；OTP 发送前的注册校验；contract 常量                           |
+| P1-10 | Google FedCM 补全或下线                                                                 |
+| P2-7  | `/auth/keys` 权限、`security-tab2`、device trust TTL、TOTP unbind、`linkType`、欢迎短信 |
+
+### 3.4 P3 · 端接入与迁移（2-4 周，可与 P1/P2 并行）
+
+| ID   | 工作项        | 验收                                                                                   |
+| ---- | ------------- | -------------------------------------------------------------------------------------- |
+| P3-1 | admin Web     | 传 clientType、处理新错误码、会话管理 UI；现有登录/刷新/签名零回归                     |
+| P3-2 | Electron 桌面 | `admin-desktop` clientType；loopback cookie/header 通道；独立会话可见                  |
+| P3-3 | 微信小程序    | 微信一键 + 手机号 + OTP；RT header + 安全存储；设备证明/签名档位；移除 OPAQUE 依赖假设 |
+| P3-4 | 手机 App      | Capacitor 安全存储；OPAQUE 原生模块或 OTP；RT header；设备证明                         |
+| P3-5 | E2E 矩阵      | 四端 × 登录/刷新/权限/踢人/绝对过期；e2e 沙盒跑通                                      |
+
+### 3.5 P4 · 收尾与观测
+
+- 权限矩阵快照测试（contract 权限码为真源，不写死数量）。
+- 决策审计日志（who / what / why）：权限变更、踢人、封禁、step-up。
+- 会话/权限指标：活跃会话、踢人次数、authzVersion 失配、RT reuse 告警。
+- 文档回写：认证文档、数据权限文档、端接入说明。
+
+### 3.6 P5 · 触发式（不在本期承诺）
+
+| 触发条件                                                             | 引入                                                                                    |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 资源分享/组织层级/多产品统一授权，且 `ListObjects` 能显著简化查询    | OpenFGA（ReBAC）                                                                        |
+| 权限规则频繁变更、业务方自助配置、合规要求策略即代码 + 审计          | Casbin 或 Cerbos；行级过滤优先 Cerbos `PlanResources`                                   |
+| 对外 OIDC/SAML/SCIM、企业客户 SSO、AD/LDAP、多租户 SaaS 独立用户体系 | Casdoor（国内/小程序优先）→ Keycloak → Logto → Zitadel（AGPL 评估）                     |
+| 开放平台/第三方接入                                                  | OAuth2 Provider + `sys_api_key` + 应用级签名；按调研篇 §2.8 自建表，Sa-Token 无官方 DDL |
+| 多子系统统一登录                                                     | SSO Server/Client；先评估共享 Redis + Cookie 的边界，小程序/桌面需单独验证              |
+
+## 4. 数据模型与迁移
+
+### 4.1 表变更（P1）
+
+```sql
+-- 账号域：现有行回填 admin；新 app 用户写 app
+ALTER TABLE sys_user ADD COLUMN realm varchar(16) NOT NULL DEFAULT 'admin';
+CREATE INDEX idx_sys_user_realm ON sys_user (realm);
+
+-- 角色域：角色名在 realm 内唯一；现有唯一约束按实际名称调整
+ALTER TABLE sys_role ADD COLUMN realm varchar(16) NOT NULL DEFAULT 'admin';
+ALTER TABLE sys_role DROP CONSTRAINT <现有 role_name 唯一约束>;
+CREATE UNIQUE INDEX uq_sys_role_realm_name ON sys_role (realm, role_name);
+
+-- 菜单/权限码载体：现有行回填 admin；app 权限码可先以 element 行承载
+ALTER TABLE sys_menu ADD COLUMN realm varchar(16) NOT NULL DEFAULT 'admin';
+CREATE INDEX idx_sys_menu_realm ON sys_menu (realm);
+```
+
+```sql
+-- RT 行：新行必填 client_type/session_id；旧行允许 null，按 legacy 处理
+ALTER TABLE auth_refresh_token
+  ADD COLUMN client_type varchar(24) NOT NULL DEFAULT 'admin-web',
+  ADD COLUMN session_id uuid,
+  ADD COLUMN absolute_expires_at timestamptz;
+
+CREATE INDEX idx_rt_client_session ON auth_refresh_token (client_type, session_id);
+```
+
+```sql
+-- 端级登录/会话/安全策略；也可先用 env/config，表是 P1 的推荐落点
+CREATE TABLE auth_client_policy (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  realm varchar(16) NOT NULL,
+  client_type varchar(24) NOT NULL,
+  allow_concurrent boolean NOT NULL DEFAULT true,
+  share_token boolean NOT NULL DEFAULT false,
+  max_sessions integer NOT NULL DEFAULT 5,
+  on_new_login varchar(16) NOT NULL DEFAULT 'reject'
+    CHECK (on_new_login IN ('reject', 'replace', 'allow')),
+  replace_scope varchar(16) NOT NULL DEFAULT 'same_client'
+    CHECK (replace_scope IN ('same_client', 'all_clients')),
+  absolute_ttl_seconds integer,
+  require_device boolean NOT NULL DEFAULT true,
+  require_sign boolean NOT NULL DEFAULT true,
+  require_cap boolean NOT NULL DEFAULT true,
+  status boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (realm, client_type)
+);
+```
+
+> DDL 是设计稿，落地时按现有迁移规范（`apps/server/apps/api/migrations/`）与命名习惯调整；
+> `sys_role` 的唯一约束名以实际库为准，不要照抄占位符。
+
+### 4.2 可选表（P2-5）
+
+```sql
+-- 仅当决定把权限码从菜单解耦时创建；否则继续用 sys_menu.permission
+CREATE TABLE sys_permission (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  realm varchar(16) NOT NULL DEFAULT 'admin',
+  code varchar(128) NOT NULL,
+  name text NOT NULL,
+  type varchar(16) NOT NULL DEFAULT 'api',
+  group_code varchar(64),
+  status boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (realm, code)
+);
+
+CREATE TABLE sys_role_permission (
+  role_id uuid NOT NULL REFERENCES sys_role(id) ON DELETE CASCADE,
+  permission_id uuid NOT NULL REFERENCES sys_permission(id) ON DELETE CASCADE,
+  effect varchar(8) NOT NULL DEFAULT 'allow' CHECK (effect IN ('allow', 'deny')),
+  PRIMARY KEY (role_id, permission_id)
+);
+```
+
+### 4.3 兼容与迁移顺序
+
+1. **P0 无破坏迁移**：只加可空 `session_id`，旧行照常工作；新行写入 `session_id`。
+2. **P1 回填**：`sys_user` / `sys_role` / `sys_menu` 全部 `realm='admin'`；`auth_refresh_token`
+   旧行 `client_type='admin-web'`、`session_id=NULL`、`absolute_expires_at=expired_at`。
+3. **会话 key 不换格式**：继续用 `AUTH:SESSIONS:<userId>:<deviceId>:<sid>`，在会话值里加
+   `realm` / `clientType` 并校验；用户 id 是 UUID，跨 realm 不冲突。确实需要前缀时再做双读。
+4. **新老并行**：`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_COVERAGE_GATE` 三个
+   feature flag 控制强制程度；先记录不拦截，观察一周再切强制。
+5. **回退**：关 flag 即回到旧行为；P0 的 MFA 修复不可回退（安全修复），其余按批回退迁移。
+
+## 5. 契约、错误码与 OpenAPI
+
+### 5.1 Token 契约
+
+`IWalnutAdminAccessTokenPayload`（`packages/platform-any/contract/src/token.ts`）增加：
+
+```ts
+export interface IWalnutAdminAccessTokenPayload {
+  userId: string
+  sid?: string
+  realm: 'admin' | 'app'
+  ct: 'admin-web' | 'admin-desktop' | 'miniapp' | 'mobile-app'
+  av: number
+  // 现有角色快照字段逐步收缩；P2 起权限以服务端实时解析为准
+}
+```
+
+> 具体字段名以 contract 现有命名为准；新增字段先可选、双读一版，再收紧为必填。
+
+### 5.2 错误码
+
+| 场景                                      | 建议错误码语义                                             |
+| ----------------------------------------- | ---------------------------------------------------------- |
+| token 的 realm/clientType 与会话/端点不符 | `AUTH_CLIENT_MISMATCH`                                     |
+| 会话超过绝对期限                          | `AUTH_SESSION_ABSOLUTE_EXPIRED`                            |
+| authzVersion 落后                         | `AUTHZ_VERSION_STALE`（与 40101 区分，便于客户端强制刷新） |
+| RT 重用检测                               | `AUTH_RT_REUSE_DETECTED`                                   |
+| 端点不允许该 clientType                   | `AUTH_CLIENT_NOT_ALLOWED`                                  |
+
+错误码落在现有业务异常体系内，不新造一套 HTTP 语义；具体编号以 `libs/exceptions` 为准。
+
+### 5.3 OpenAPI
+
+- 公开/半公开端点补 `security` 元数据与 clientType 说明，客户端不再靠文档猜。
+- 覆盖门禁扫描时同时校验 OpenAPI 声明与 handler 元数据一致。
+
+## 6. 测试与门禁
+
+| 层级       | 用例                                                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 单测       | `PermissionMatcher`（通配符方向、`*` 仅 root、AND/OR/orRole）、client policy、realm 解析、绝对 TTL、reuse detection                   |
+| 集成       | MFA 绕过回归；角色移除/禁用后旧 AT 立即失败；RT 轮换 + session 一致性；同设备 40109 无孤儿 session                                    |
+| API        | 四端登录/刷新/权限/踢人矩阵；跨端 token 混用拒绝；会话列表/按 sid 踢                                                                  |
+| 架构 drift | `guard-order.drift.spec.ts`（守卫顺序不变）；新增 `permission-coverage.drift.spec.ts`；`repo-global.drift.spec.ts`；data-scope 注册表 |
+| E2E        | admin Web、桌面、小程序、App 各一条最小闭环；e2e 沙盒不破既有不变量                                                                   |
+| 门禁       | `pnpm lint` / `types:check` / `test` / `prepush`；docs 的 `lint:docs-refs` / `lint:doc-ts` / build                                    |
+
+## 7. 风险与回退
+
+| 风险                              | 影响 | 缓解                                                                          |
+| --------------------------------- | ---- | ----------------------------------------------------------------------------- |
+| realm 迁移影响现有 admin 登录     | 高   | 默认 `admin` + flag 观察 + 双读；先灰度再强制                                 |
+| 小程序登录路线产品决策反复        | 中   | D2 拍板前只做 PoC；端侧 feature flag；不合并半成品                            |
+| RT header 通道被 XSS/恶意应用读取 | 高   | 端侧安全存储、短 RT、轮换、reuse detection、设备绑定；不把 RT 放 localStorage |
+| 覆盖门禁误报拖慢开发              | 中   | 豁免登记表（owner/reason/到期日）；先 warn 后 error                           |
+| 数据权限收口引入回归              | 高   | 复用现有 data-scope 单测与 RLS 集成测；按实体注册表逐个放开                   |
+| 新增 Redis 校验增加延迟           | 低   | `authzVersion` 与 session 查询 pipeline 合并；指标观测 P99                    |
+| 策略引擎/IdP 被「顺手」引入       | 中   | 触发条件写进 §3.6；未触发不做 PoC 合并                                        |
+
+## 8. 任务清单
+
+| 批次 | ID     | 任务                           | 交付物                            | 估算      |
+| ---- | ------ | ------------------------------ | --------------------------------- | --------- |
+| P0   | P0-1   | MFA 绕过修复 + 回归            | 端点改造、ticket/证明校验、测试   | 2-3 人日  |
+| P0   | P0-2   | authzVersion + live membership | claim、Redis 版本、失效点、测试   | 2-3 人日  |
+| P0   | P0-3   | 授权覆盖 drift spec + 豁免登记 | spec、豁免表、缺口修复            | 2-3 人日  |
+| P0   | P0-4   | RT/session 一致性              | `session_id` 迁移、撤销联动、测试 | 2 人日    |
+| P0   | P0-5   | 角色顺序与 root 判定           | 排序修复、live 判定、测试         | 1 人日    |
+| P0   | P0-6   | 指标与 CI                      | 指标、CI 用例                     | 1 人日    |
+| P0   | P0-7   | OTP 验证码安全闭环             | 日志/限次/原子消费/purpose 绑定   | 3-4 人日  |
+| P1   | P1-1   | realm 落地                     | 迁移、实体、登录绑定              | 3-4 人日  |
+| P1   | P1-2   | clientType 落地                | claims、RT 行、审计、校验         | 2-3 人日  |
+| P1   | P1-3   | client policy                  | 表、service、配置读取             | 2-3 人日  |
+| P1   | P1-4   | RT 多通道                      | cookie/header 双通道、端侧约定    | 3-4 人日  |
+| P1   | P1-5   | 会话管理 API                   | 列表/踢/全端登出 + socket         | 3 人日    |
+| P1   | P1-6   | 绝对上限 + reuse detection     | 迁移、检测、事件                  | 2-3 人日  |
+| P1   | P1-7   | 安全档位                       | per-client profile、guard 适配    | 2-3 人日  |
+| P1   | P1-8   | 小程序/App 登录                | 端侧 + 后端端点                   | 5-8 人日  |
+| P1   | P1-9   | OPAQUE / OTP 收口              | 注册/忘记密码/契约/发送前校验     | 4-6 人日  |
+| P1   | P1-10  | Google FedCM 补全或下线        | 邮箱复用 + 绑定，或删除           | 3-5 人日  |
+| P2   | P2-1/2 | Provider + Matcher             | 端口、默认实现、通配符            | 3-4 人日  |
+| P2   | P2-3   | 权限缓存分层                   | role/user 两层缓存 + 版本         | 2-3 人日  |
+| P2   | P2-4   | 数据权限收口                   | `requireUserInScope` + 端点修复   | 2-3 人日  |
+| P2   | P2-5   | 独立权限表（可选）             | 迁移、双读、回填                  | 3-5 人日  |
+| P2   | P2-6   | 审计事件                       | 事件总线、日志、指标              | 2-3 人日  |
+| P2   | P2-7   | 半成品清理                     | 权限点/死端点/配置/TTL/欢迎短信   | 3-4 人日  |
+| P3   | P3-1~5 | 四端接入 + E2E                 | 端侧改造、矩阵用例                | 8-12 人日 |
+
+> 估算是量级，不是承诺；P1-8 与 P3 的端侧工作量取决于 D2 的登录路线。
+
+## 9. 未决问题
+
+1. **D1**：单表 + `realm` 还是独立 `app_user`？单表迁移小，但 C 端域继续膨胀时可能二次拆分。
+2. **D2**：小程序是否接受「微信一键 + 手机号 + OTP」而不追求 OPAQUE？App 是否愿意做原生 OPAQUE 模块？
+3. **D3**：桌面端是否独立 clientType？独立后会话/踢人更清晰，但端侧要改登录参数。
+4. **D4**：P2 是否现在就建独立权限表？不建也能完成抽象，但菜单与权限码继续耦合。
+5. **D5**：admin 7 天 / app 30 天的绝对上限是否符合业务预期？
+6. **P0-1 的修复形态**：是给 `/auth/mfa/verify` 加 proof/ticket，还是直接下线该端点、让客户端只走
+   TOTP/WebAuthn verify？前者兼容现有客户端，后者更干净；建议前者 + 逐步迁移。
+7. **OTP 验证码是否需要 purpose/scene**：登录、身份绑定、敏感操作是否共用一套码？是否保留
+   欢迎短信？发送前是否校验「identifier 已注册或允许注册」？
+8. **OPAQUE 匿名注册与忘记密码**：开放注册还是邀请制？忘记密码走 OTP/邮件重置，还是只保留
+   管理员重置？是否需要「重置后强制全端下线」？
+9. **Google FedCM**：补全（同邮箱复用 + 绑定）还是直接下线？若补全，Google 邮箱是否可作为
+   登录身份（`user_identity`）？
+10. **TOTP unbind**：保留解绑，还是只允许「禁用 + 重新绑定」？现有注释认为解绑是伪需求。
