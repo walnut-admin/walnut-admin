@@ -116,6 +116,7 @@
 - 阶段 C/D/G（`96224f8f` / `d38cb5e4` / `f9578756`）：unit 161 文件 / 1261 用例、build/lint/types、contract/openapi、docs 门禁绿；隔离库 integration 79 文件 / 770 通过 / 1 跳过（主对话独立复跑 506s，teardown 只 drop 本轮库、Redis 残留 0、dev DB0 键数不变）。
 - 第二轮修复（`c77b8223`..`8e8b8a1f`）：unit 163 文件 / 1283 用例、隔离库 integration 79 文件 / 773 通过 / 1 跳过（主对话独立复跑 488s）；format/docs-refs/doc-ts/doc-budget/emoji/contract-routes 绿；prepush 首跑 37/39（format=worklog、test=e2e 前缀），均已修复。
 - 第三轮修复（`5a826f8f`..`f3de6618`）：unit 163 文件 / 1285 用例、隔离库 integration 79 文件 / **776 通过 / 1 跳过**（主对话独立复跑 425s，teardown/Redis/DB0 证据通过）；build/lint/types/客户端/文档门禁绿；最终 prepush 见下。
+- 最终 prepush（`7e0e48ba` 后工作区）：**39 段 38 通过 / 1 跳过（contract-diff 本机缺基线，CI 权威）/ exit 0，总 84.2s**。
 - 本夜各阶段门禁完成后在此追加。
 
 ## 模板（后续夜间任务复制）
