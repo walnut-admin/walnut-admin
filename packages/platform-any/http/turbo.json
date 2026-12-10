@@ -1,0 +1,13 @@
+{
+  "extends": ["//"],
+  // platform-any（2026-12-10 由 platform-web 上收，ADR 0041）：admin / mobile-app / miniapp
+  // 共用同一套 axios 实例与拦截器接缝。目录组与 tag 必须一致（check-turbo-cache 的
+  // platform-tag-matches-dir 规则机械强制）。
+  "tags": ["kind-lib", "platform-any"],
+  // 同 @walnut/client：无产物的 build，显式声明空 outputs 以免 turbo 刷警告。
+  "tasks": {
+    "build": {
+      "outputs": []
+    }
+  }
+}

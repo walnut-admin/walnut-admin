@@ -1,6 +1,0 @@
-{
-  "extends": "@walnut/tsconfig/vue.json",
-  "compilerOptions": {},
-  "include": ["src/**/*.ts", "src/**/*.d.ts"],
-  "exclude": ["node_modules", "dist"]
-}

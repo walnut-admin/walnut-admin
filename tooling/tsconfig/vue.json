@@ -1,6 +1,7 @@
 {
   // ── 浏览器 + Vue ──
-  // 用于：apps/admin、apps/docs、packages/platform-web/{client,http,hoc,ui}、packages/generated/api-types。
+  // 用于：apps/admin、apps/docs、packages/platform-web/{client,hoc,ui}、packages/generated/api-types。
+  // （`@walnut/http` 2026-12-10 上收 platform-any 后改走 ts.json + 显式 DOM lib，见 ADR 0041。）
   // 这些包全部由 Vite / vue-tsc 编译，**不经 Node 原生剥离类型**，因此不需要 erasableSyntaxOnly。
   "extends": "./base.json",
   "compilerOptions": {

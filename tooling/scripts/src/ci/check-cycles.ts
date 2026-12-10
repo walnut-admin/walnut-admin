@@ -53,9 +53,11 @@
  *
  * ## 扫描面为什么是这三处
  *
- * `apps/admin/src` 是唯一的前端应用；`platform-web/{client,http}` 是它直接消费的两个
- * workspace 包（源码直消费）。`platform-any/*` 不在面内：分层由 turbo boundaries 管
- * （platform-any 不能反向 import platform-web），且实测残余的互引对全部落在 admin 内。
+ * `apps/admin/src` 是唯一的前端应用；`platform-web/client` 与 `platform-any/http` 是它直接
+ * 消费的两个 workspace 包（源码直消费）。其它 `platform-any/*` 不在面内：分层由 turbo boundaries
+ * 管（platform-any 不能反向 import platform-web），且实测残余的互引对全部落在 admin 内。
+ * `http` 2026-12-10 搬到 platform-any 后（ADR 0041）**仍在扫描面内** —— 判据是「admin 源码
+ * 直消费」，不是目录组。
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -70,7 +72,7 @@ import { REPO_ROOT } from '../lib/repo-root.ts'
 export const SCAN_ROOTS = [
   'apps/admin/src',
   'packages/platform-web/client/src',
-  'packages/platform-web/http/src',
+  'packages/platform-any/http/src',
 ] as const
 
 const ADMIN_DIR = 'apps/admin'
@@ -78,7 +80,7 @@ const ADMIN_DIR = 'apps/admin'
 /** `@walnut/<pkg>` → 包内 `src` 目录。只收扫描面里的两个包，其余 `@walnut/*` 一律当外部依赖。 */
 const WORKSPACE_SOURCES: Readonly<Record<string, string>> = {
   '@walnut/client': 'packages/platform-web/client/src',
-  '@walnut/http': 'packages/platform-web/http/src',
+  '@walnut/http': 'packages/platform-any/http/src',
 }
 
 /** 参与建图的源码扩展名 */

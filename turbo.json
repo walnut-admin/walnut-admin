@@ -85,10 +85,12 @@
         }
       },
       // 小程序（微信小程序 / weapp-vite 运行时，2026-12-04 · M2 / D12）。
-      // 小程序运行环境**不是浏览器**：没有 DOM / XHR / XHR 侧 axios adapter，也没有 Node 的
-      // process / Buffer；UI 与传输必须走 weapp-vite / wevu 自己的实现。因此它的消费面只放 mini + any：
-      //   · 误引 platform-web 的包（@walnut/client / @walnut/http / @walnut/ui…）直接判红；
-      //   · 误引 platform-node 的后端包同理。
+      // 小程序运行环境**不是浏览器**：没有原生 DOM / XHR，也没有 Node 的 process / Buffer；
+      // Web API 需由 `@wevu/web-apis` 的 Web Runtime 按使用点注入，UI 走 wevu 自己的实现。
+      // 因此它的消费面只放 mini + any：
+      //   · 误引 platform-web 的包（@walnut/client / @walnut/ui…）直接判红；
+      //   · 误引 platform-node 的后端包同理。@walnut/http 2026-12-10 起是 platform-any
+      //     （ADR 0041），miniapp 可以依赖其 Axios 实例与拦截器挂载点。
       // 这条规则与桌面壳的路线 A（platform-web、不新增 platform-desktop）互认：
       // 只有小程序新增轴值。反向断言（每个 key 必须有包声明它）由 lint:turbo-cache 守。
       "platform-mini": {

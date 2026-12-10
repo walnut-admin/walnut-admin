@@ -1,12 +1,12 @@
 # `@walnut/http`
 
-> 基于 axios 的 HTTP 客户端机制层：一个薄实例包装 + 一条可组合的 adapter 链。**原名 `@walnut/axios`，2026-07 随 ADR 0017 更名为 `@walnut/http`**（目录也从原来的 packages/axios/ 迁到 `packages/platform-web/http/`）。
+> 基于 axios 的 HTTP 客户端机制层：一个薄实例包装 + 一条可组合的 adapter 链。**原名 `@walnut/axios`，2026-07 随 ADR 0017 更名为 `@walnut/http`**；2026-12-10 随 [ADR 0041](../../../apps/docs/src/zh-CN/content/adr/0041-http-uplift-to-platform-any.md) 从 platform-web 目录组上收到 `packages/platform-any/http/`（admin / miniapp 已消费；mobile-app 仍用 fetch，可按同一结构接口接入）。
 
-|               |                                                                                                                             |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 目录          | `packages/platform-web/http`                                                                                                |
-| 平台 / 运行时 | `platform: web` · `type: http` · `runtime: dom` + `vue`（`package.json` 的 `walnut` 块）                                    |
-| 消费方式      | 纯源码直消费（JIT）：`exports` 指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 任务显式声明空 `outputs`） |
+|               |                                                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录          | `packages/platform-any/http`                                                                                                                      |
+| 平台 / 运行时 | `platform: any` · `type: http` · `runtime: dom`（`package.json` 的 `walnut` 块；`dom` 只记录 `cancel.ts` 那处被 `typeof` 守卫的 `location` 读取） |
+| 消费方式      | 纯源码直消费（JIT）：`exports` 指向 `src/*.ts`，**没有构建步骤**（`build` 只是一句 `echo`，turbo 任务显式声明空 `outputs`）                       |
 
 ## 它是什么
 
@@ -87,10 +87,9 @@ export function createAfterEachGuard(router: Router) {
 ## 依赖与边界
 
 - **运行期依赖**：`axios`、`lru-cache`（cache / throttle 两个 adapter 各自的 LRU，容量 100）、`nanoid`（requestId）。**零 workspace 依赖** —— 业务码与契约类型都在消费方（ADR 0004）。
-- **没有 peerDependencies**：`package.json` 的 `walnut.runtime` 写着 `dom` + `vue`，但 `src/` 里没有任何 `vue` 导入 —— 它连 Vue 类型都不需要。
-- **谁依赖它**：`@walnut/admin`（唯一消费方）。实例构造点集中在 `apps/admin/src/utils/http/`，admin 的 ESLint 禁止其它文件直接 import `/instance` 或 `/adapters/index`。
-  - **拦截器策略在 admin**：`apps/admin/src/utils/http/interceptors/**` 拥有加解密、签名、token 刷新、错误提示与自愈重放。
-- **turbo 标签**：`shared` + `platform-web`；后端另有一道 ESLint 显式拦截 —— `@walnut/eslint-config/nest` 的 `no-restricted-imports` 把 `@walnut/http*` 列为禁止项（理由写在规则里：server 应该用 `@nestjs/axios` 或裸 axios）。
+- **没有 peerDependencies**：`package.json` 的 `walnut.runtime` 只记 `dom`（`cancel.ts` 的 `location.pathname` 读取）；`src/` 里没有任何 `vue` 导入 —— 它连 Vue 类型都不需要。`AbortController` / `URLSearchParams` 是两端都原生提供的 Web 标准 API（小程序侧由 `@wevu/web-apis` 注入）。
+- **谁依赖它**：`@walnut/admin`（实例构造点在 `apps/admin/src/utils/http/`）、`@walnut/miniapp`（`src/http/axios-client.ts` 用 `Axios` 类 + 信封 `responseInterceptors`）。**拦截器策略留在各端**：admin 的加解密 / 签名 / token 刷新 / 自愈重放在 `apps/admin/src/utils/http/interceptors/**`，miniapp 的信封解包在 `apps/miniapp/src/http/http-client.ts`。
+- **turbo 标签**：`kind-lib` + `platform-any`（目录组与 tag 一致，`check-turbo-cache` 的 `platform-tag-matches-dir` 规则强制）；后端另有一道 ESLint 显式拦截 —— `@walnut/eslint-config/nest` 的 `no-restricted-imports` 把 `@walnut/http*` 列为禁止项（理由写在规则里：server 应该用 `@nestjs/axios` 或裸 axios）。
 
 ## 已知限制与延后工作
 
