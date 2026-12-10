@@ -28,6 +28,13 @@ export default defineConfig({
       mode: 'usage',
       webRuntime: true,
     },
+    // stateful HMR（DevTools 热重载开启时 `auto` 会选中）与 appPrelude.webRuntime 不兼容：
+    // dev 首构建报 MISSING_EXPORT（AbortController / queueMicrotask / FormData 未由
+    // `weapp-vite:web-runtime:bindings` 导出），整个 dev 进程退出。upstream 修复前钉
+    // classic（watch + 完整刷新；产物与 build 同链路，L1 已验证）。
+    hmr: {
+      runtime: 'classic',
+    },
     // Wot UI 是 uni-app 方言的 Vue SFC 组件库（D4 / S3），只给它开兼容转换；
     // 项目源码自动参与，不需要列进来。
     uniApp: {

@@ -1,44 +1,53 @@
-import type { HttpRequestFn } from './http-client'
-import axios from 'axios'
-import { toAxiosRequestConfig, toHttpResponseLike } from './axios-adapter'
-import { createMiniAppHttpClient } from './http-client'
+import type { AxiosConfig, AxiosTransformers } from '@walnut/http/types'
+import type { HttpClient } from './http-client'
+import { Axios } from '@walnut/http/instance'
+import { unwrapEnvelope } from './http-client'
 
 /**
- * axios 传输层（小程序）。
+ * axios 传输层（小程序），**实例与拦截器挂载由 `@walnut/http` 提供**（2026-12-10 上收
+ * platform-any 后 `platform-mini` 可合法依赖，ADR 0041）。
  *
- * 只做「HttpRequestOptions → axios → HttpResponseLike」的适配；信封解包 / 错误类型 /
- * 业务码判断全部留在 `http-client.ts` 的纯逻辑里。因此这个文件是传输层唯一的 axios
- * 接触点：将来若 `@wevu/web-apis` 的 Web Runtime 注入在真机上不可用，只换本文件为
- * `wx.request` 薄 adapter，`HttpRequestFn` 接缝与上层 API 模块不动（D6 / 回退路径）。
+ * 本文件只剩三件事：
+ *   · 用构建期 env 的 `VITE_MINIAPP_API_BASE_URL` 作 baseURL；
+ *   · `validateStatus: () => true` —— 非 2xx 也走 `responseInterceptors`，由 `unwrapEnvelope`
+ *     统一判错误码（否则 axios 会把 4xx/5xx 变成 AxiosError、绕过 `MiniAppHttpError`）；
+ *   · 把信封解包挂成 `responseInterceptors`，并导出与 `HttpClient` 同形的单例。
  *
- * baseURL 来自构建期 env（`.env` 开发 / `.env.production` 生产），src 里不硬编码地址。
+ * axios 的 fetch / XMLHttpRequest / AbortController 由 `weapp.appPrelude`（`mode: 'usage'`、
+ * `webRuntime: true`）在构建期按使用点注入，不写全局。若真机上 Web Runtime 注入不可用，
+ * 回退 `wx.request` 时只换本文件，`http-client.ts` 的信封语义与 API 模块不动（D6）。
  */
 
 const apiBaseURL = import.meta.env.VITE_MINIAPP_API_BASE_URL
 
-export const axiosInstance = axios.create({
-  baseURL: apiBaseURL,
-  // axios 默认只 resolve 2xx，4xx/5xx 会抛 AxiosError、绕过下面纯逻辑层的
-  // `MiniAppHttpError` / 状态码兜底。全放行后，非 2xx 也映射成 `HttpResponseLike`，
-  // 由 `createMiniAppHttpClient` 统一决定错误码语义（与旧 `wx.request` 接缝一致）。
-  validateStatus: () => true,
-})
-
 /**
- * `HttpRequestFn` 的 axios 实现：url 是 API 模块产出的 contract 相对路径，
- * axios 用实例 baseURL 补全；响应映射回 `{ statusCode, data, header }`。
+ * 信封拦截器：响应拦截器是唯一解包点，`Axios.request<T>` 的返回值即业务 `data`
+ * （与 admin 的 `responseInterceptors` 同一接缝形态）。
  */
-export const axiosRequest: HttpRequestFn = async (options) => {
-  const response = await axiosInstance.request(toAxiosRequestConfig(options))
-
-  return toHttpResponseLike({
-    status: response.status,
-    data: response.data,
-    headers: response.headers,
-  })
+const transformers: AxiosTransformers = {
+  responseInterceptors: async (response) => unwrapEnvelope<unknown>(response.status, response.data),
 }
 
-/** 页面 / API 模块消费的单例（与 `createMiniAppHttpClient` 同形）。 */
-export const httpClient = createMiniAppHttpClient({
-  request: axiosRequest,
-})
+/**
+ * 构造参数单独导出，让单测能直接断言 baseURL / validateStatus 与信封拦截器，
+ * 不必 mock axios 模块（共享 vitest 预设 `isolate: false`，文件级 mock 会跨文件泄漏）。
+ */
+export const miniappAxiosConfig: AxiosConfig = {
+  originalConfig: {
+    baseURL: apiBaseURL,
+    validateStatus: () => true,
+  },
+  transformers,
+}
+
+export const axiosInstance = new Axios(miniappAxiosConfig)
+
+/** 页面 / API 模块消费的单例（与 `@walnut/client` 的 `BaseAPIHttpClient` 同形）。 */
+export const httpClient: HttpClient = {
+  get: <T = unknown>(config: { url: string }) => axiosInstance.get<T>({ url: config.url }),
+  post: <T = unknown>(config: { url: string; data?: unknown }) =>
+    axiosInstance.post<T>({ url: config.url, data: config.data }),
+  put: <T = unknown>(config: { url: string; data?: unknown }) =>
+    axiosInstance.put<T>({ url: config.url, data: config.data }),
+  delete: <T = unknown>(config: { url: string }) => axiosInstance.delete<T>({ url: config.url }),
+}

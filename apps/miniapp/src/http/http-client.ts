@@ -1,36 +1,19 @@
 import type { ResponseBase } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
-import { joinApiUrl } from './url'
 
 /**
- * `apps/docs` 的 `plans/mobile-miniapp-plan` D3（传输 adapter 缝隙）：用注入的 `request`
- * 实现与 `@walnut/client` 的 `BaseAPIHttpClient` **同形**的结构接口。
+ * 小程序 HTTP 接缝的**纯逻辑**部分（2026-12-10 起传输由 `@walnut/http` 承担，ADR 0041）。
  *
- * 刻意**不 import `@walnut/client`**（哪怕只 import type）：
- *   - 它属于 platform-web，platform-mini 的 boundaries allow 表只放 mini / any；
- *   - 小程序没有 DOM / XHR，消费那个包会把浏览器假设带进来。
- * 形状（get / post / put / delete + `{ url, data? }` 配置）由本文件独立声明；
- * 结构类型保证 API 模块在两端可以共用同一套调用写法。
+ * 与传输无关、因此留在这里的只有三件：
+ *   · `MiniAppHttpError` —— 带后端业务码的错误类型，页面可据 `code` 做分支；
+ *   · `HttpClient` —— API 模块消费的**结构接口**（get / post / put / delete），与
+ *     `@walnut/client` 的 `BaseAPIHttpClient` 同形，但刻意不 import 它（那是 platform-web 包）；
+ *   · `unwrapEnvelope` —— 统一信封解包（成功码判定 + 非 2xx 状态码兜底 + 字符串体解析）。
  *
- * 本文件是纯逻辑：`request` 由注入的函数提供，单测传假实现即可，不加载微信运行时。
+ * 本文件不 import axios、不碰微信全局，单测直接覆盖信封语义；传输实例在
+ * `axios-client.ts` 里用 `@walnut/http` 的 `Axios` 类构造，并把 `unwrapEnvelope` 挂成
+ * `responseInterceptors`。
  */
-
-/** 与 `wx.request` 的 Option 同形的**最小**子集（只声明本 adapter 真正用到的字段）。 */
-export interface HttpRequestOptions {
-  url: string
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE'
-  data?: unknown
-  header?: Record<string, string>
-}
-
-/** 与 `wx.request` 成功回调同形的最小子集。 */
-export interface HttpResponseLike<T = unknown> {
-  statusCode: number
-  data: T
-  header?: Record<string, string>
-}
-
-export type HttpRequestFn = (options: HttpRequestOptions) => Promise<HttpResponseLike>
 
 /** 与 mobile-app 的 FetchHttpError 同族：带后端业务码，页面可据 code 做分支。 */
 export class MiniAppHttpError extends Error {
@@ -52,55 +35,27 @@ export interface HttpClient {
   delete: <T = unknown>(config: { url: string }) => Promise<T>
 }
 
-export interface MiniAppHttpClientOptions {
-  /** 空串 = 同源相对路径（仅 H5 构建有意义）；小程序走绝对地址。 */
-  baseURL?: string
-  /** 注入点：生产传传输层适配函数（axios / `wx.request`），单测传假函数。 */
-  request: HttpRequestFn
-}
+/**
+ * 统一信封解包：非 2xx 或业务码非 `SUCCESS` 时抛 `MiniAppHttpError`。
+ *
+ * `data` 的字符串兜底覆盖非 JSON content-type（小程序 XHR shim 在部分 content-type 下只给
+ * `responseText`）；解析失败时信封为 `undefined`，由状态码兜底成 `HTTP <status>`。
+ */
+export function unwrapEnvelope<T>(statusCode: number, data: unknown): T {
+  const payload: ResponseBase<T> | undefined =
+    typeof data === 'string'
+      ? safeJsonParse<ResponseBase<T>>(data)
+      : (data as ResponseBase<T> | undefined)
 
-export function createMiniAppHttpClient(options: MiniAppHttpClientOptions): HttpClient {
-  const baseURL = options.baseURL ?? ''
-
-  async function request<T>(
-    method: HttpRequestOptions['method'],
-    url: string,
-    data?: unknown,
-  ): Promise<T> {
-    const response = await options.request({
-      url: joinApiUrl(baseURL, url),
-      method,
-      ...(data === undefined ? {} : { data }),
-    })
-
-    // 传输层（dataType=json 的默认行为）通常已反序列化；字符串兜底处理非 JSON content-type。
-    const payload: ResponseBase<T> | undefined =
-      typeof response.data === 'string'
-        ? safeJsonParse<ResponseBase<T>>(response.data)
-        : (response.data as ResponseBase<T> | undefined)
-
-    if (
-      response.statusCode < 200 ||
-      response.statusCode >= 300 ||
-      payload?.code !== WalnutAdminConstAppResponseCode.SUCCESS
-    ) {
-      throw new MiniAppHttpError(
-        payload?.code ?? response.statusCode,
-        payload?.msg ?? `HTTP ${response.statusCode}`,
-      )
-    }
-
-    return payload.data
+  if (
+    statusCode < 200 ||
+    statusCode >= 300 ||
+    payload?.code !== WalnutAdminConstAppResponseCode.SUCCESS
+  ) {
+    throw new MiniAppHttpError(payload?.code ?? statusCode, payload?.msg ?? `HTTP ${statusCode}`)
   }
 
-  return {
-    get: <T = unknown>(config: { url: string }) => request<T>('GET', config.url),
-    post: <T = unknown>(config: { url: string; data?: unknown }) =>
-      request<T>('POST', config.url, config.data),
-    put: <T = unknown>(config: { url: string; data?: unknown }) =>
-      request<T>('PUT', config.url, config.data),
-    delete: <T = unknown>(config: { url: string }) => request<T>('DELETE', config.url),
-  }
+  return payload.data
 }
 
 function safeJsonParse<T>(text: string): T | undefined {

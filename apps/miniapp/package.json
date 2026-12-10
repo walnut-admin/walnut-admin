@@ -25,11 +25,11 @@
   },
   "dependencies": {
     "@walnut/contract": "workspace:*",
+    "@walnut/http": "workspace:*",
     "@walnut/types": "workspace:*",
     "@walnut/utils": "workspace:*",
     "@wevu/web-apis": "catalog:",
     "@wot-ui/ui": "catalog:",
-    "axios": "catalog:",
     "vue": "catalog:"
   },
   "devDependencies": {
