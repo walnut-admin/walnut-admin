@@ -5,6 +5,8 @@
 // 或构建命令上的同名环境变量（优先级最高）。声明在这里避免页面侧出现隐式 any。
 interface ImportMetaEnv {
   readonly VITE_MINIAPP_API_BASE_URL: string
+  /** OPAQUE 服务端静态公钥（非私钥，进仓库 .env；见 .env 注释）。 */
+  readonly VITE_SERVER_STATIC_PUBLIC_KEY: string
 }
 
 interface ImportMeta {

@@ -1,12 +1,12 @@
 import type { LocaleType } from '@walnut/contract'
+import type { LocaleMessages } from '@walnut/utils/i18n-messages'
 import { SystemEndpointRoutes } from '@walnut/contract'
 import { httpClient } from '@/http/axios-client'
 
 /**
  * 语言包消息映射：message key → 译文（server 侧 nullable 的列）。
- * 与 `apps/mobile-app/src/api/locale.ts` 的返回形状一致，便于后续多端对齐。
+ * 形状与查表语义的真源在 `@walnut/utils/i18n-messages`（与 mobile-app 等客户端同源）。
  */
-export type LocaleMessages = Record<string, string | null>
 
 /**
  * `GET /system/locale/message/{locale}`（匿名可达）。

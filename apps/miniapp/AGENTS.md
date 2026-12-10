@@ -89,6 +89,14 @@ conditions: ['source', ...defaultClientConditions]
 - base URL 只从 `import.meta.env.VITE_MINIAPP_API_BASE_URL` 读（`src/http/axios-client.ts`），
   页面不得硬编码地址；生产域名与 `urlCheck` 的发布前置见 README。
 
+## 主题 / i18n / 认证
+
+- 页面根节点统一 `<PageShell :class="themeClass">`（`useTheme()`）；`PageShell/index.wxss` 用
+  `--app-*` 铺底并给标题上色，否则暗色卡片会配亮色页面底。
+- 文案放 `computed`（`t(key, fallback)` 读 wevu ref），缺词条用 `miniapp.*` fallback；tabBar /
+  导航栏标题走 `i18n/app-chrome.ts`。token 键用 `WalnutAdminConstAppTokenKey.ACCESS`，只存用户名；
+  OPAQUE / RT 阻塞见 D23，**不要降级明文口令**。
+
 ## 脚本与测试约定
 
 - `test:runtime` 与 `vitest.runtime.config.ts` **同生命周期**（D18 / D21）：脚本或配置任一缺失

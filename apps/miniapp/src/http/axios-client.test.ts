@@ -1,6 +1,7 @@
 import type { MiniAppHttpError } from './http-client'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { clearAuthSession, getAccessToken, setAuthSession } from '@/api/auth-token'
 import { axiosInstance, httpClient, miniappAxiosConfig } from './axios-client'
 
 /**
@@ -16,11 +17,11 @@ type ResponseInterceptor = NonNullable<
   (typeof miniappAxiosConfig.transformers)['responseInterceptors']
 >
 
-function throughInterceptor(status: number, data: unknown) {
+function throughInterceptor(status: number, data: unknown, config?: Record<string, unknown>) {
   const interceptor = miniappAxiosConfig.transformers.responseInterceptors
   if (!interceptor) throw new Error('response interceptor not configured')
 
-  return interceptor({ status, data } as Parameters<ResponseInterceptor>[0])
+  return interceptor({ status, data, config } as unknown as Parameters<ResponseInterceptor>[0])
 }
 
 describe('axios-client（@walnut/http 实例 + 信封拦截器）', () => {
@@ -76,5 +77,57 @@ describe('axios-client（@walnut/http 实例 + 信封拦截器）', () => {
       { url: '/y', method: 'PUT', data: { b: 2 } },
       { url: '/z', method: 'DELETE' },
     ])
+  })
+})
+
+describe('迟到的 401 不清掉新会话（退出后快速重登 / signout 响应晚到）', () => {
+  // Node 里没有 wx：setAuthSession 的空值写入会失败，store 用内存态兜底，
+  // 正好让这些用例能控制「当前 token」而不需要 mock 微信全局。
+  afterEach(() => clearAuthSession())
+
+  const expiredEnvelope = JSON.stringify({
+    code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,
+    msg: 'expired',
+  })
+
+  it('40102 携带旧 AT ⇒ 保留当前（更新的）会话', async () => {
+    setAuthSession({ accessToken: 'new-token', sessionKey: '', userName: 'fresh' })
+
+    await expect(
+      throughInterceptor(401, expiredEnvelope, {
+        headers: { Authorization: 'Bearer old-token' },
+      }),
+    ).rejects.toMatchObject({ name: 'MiniAppHttpError' })
+
+    expect(getAccessToken()).toBe('new-token')
+  })
+
+  it('40102 携带当前 AT ⇒ 清会话（正常过期路径）', async () => {
+    setAuthSession({ accessToken: 'current-token', sessionKey: '', userName: 'me' })
+
+    await expect(
+      throughInterceptor(401, expiredEnvelope, {
+        headers: { Authorization: 'Bearer current-token' },
+      }),
+    ).rejects.toMatchObject({ name: 'MiniAppHttpError' })
+
+    expect(getAccessToken()).toBe('')
+  })
+
+  it('无 Authorization 的迟到 401（本地登出后的 best-effort signout）⇒ 不清新会话', async () => {
+    setAuthSession({ accessToken: 'new-token', sessionKey: '', userName: 'fresh' })
+
+    await expect(
+      throughInterceptor(
+        401,
+        JSON.stringify({
+          code: WalnutAdminConstAppResponseCode.UNAUTHORIZED,
+          msg: 'unauthorized',
+        }),
+        { headers: {} },
+      ),
+    ).rejects.toMatchObject({ name: 'MiniAppHttpError' })
+
+    expect(getAccessToken()).toBe('new-token')
   })
 })

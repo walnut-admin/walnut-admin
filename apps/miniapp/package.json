@@ -12,6 +12,7 @@
     "bootstrap:weapp": "wv prepare && wv build && node scripts/check-main-package-size.ts",
     "check:size": "node scripts/check-main-package-size.ts",
     "check:analyze": "wv analyze --budget-check",
+    "generate:tabbar-icons": "node scripts/generate-tabbar-icons.ts",
     "lint": "eslint . --concurrency=4",
     "lint:fix": "eslint . --fix --concurrency=4",
     "types:check": "wv prepare && vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p tsconfig.node.json",
@@ -24,6 +25,8 @@
     "clean:all": "rimraf dist node_modules .weapp-vite"
   },
   "dependencies": {
+    "@serenity-kit/opaque": "catalog:",
+    "@walnut/api-types": "workspace:*",
     "@walnut/contract": "workspace:*",
     "@walnut/http": "workspace:*",
     "@walnut/types": "workspace:*",
