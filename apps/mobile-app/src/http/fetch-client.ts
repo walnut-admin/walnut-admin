@@ -1,6 +1,5 @@
 import type { BaseAPIHttpClient } from '@walnut/client/api/base'
-import type { ResponseBase } from '@walnut/contract'
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { parseResponseEnvelope } from '@walnut/utils/http-envelope'
 import { joinApiUrl } from './url'
 
 /**
@@ -9,8 +8,9 @@ import { joinApiUrl } from './url'
  *
  * - 共享层只认接口（get / post / put / delete + 同形 config），本文件是 mobile-app 的注入点；
  *   将来接 CapacitorHttp 时换的是这一层，不是 API 模块（miniapp 另有 axios + `@wevu/web-apis` 的实现）。
- * - 响应解包沿用后端统一信封 `{ code, msg, data }`（`@walnut/contract` 的 ResponseBase）：
- *   `code === 20000` 才返回 data，其余抛 `FetchHttpError`（带业务码）。
+ * - 响应解包沿用后端统一信封 `{ code, msg, data }`：判据（`20000` / 非 2xx / 字符串体兜底）在
+ *   `@walnut/utils/http-envelope`（platform-any，与 miniapp 同源），本文件只把失败结果包成
+ *   `FetchHttpError`（带业务码）。
  */
 export interface FetchHttpClientOptions {
   /** 空串 = 同源相对路径（浏览器开发经 Vite proxy）；绝对地址用于原生壳 / 生产。 */
@@ -46,18 +46,18 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Bas
     }
 
     const response = await fetchImpl(joinApiUrl(baseURL, url), init)
-    // 非 JSON 响应（网关 HTML 错误页 / 204 / 空 body）解析失败时 payload 为 undefined，
+    // 非 JSON 响应（网关 HTML 错误页 / 204 / 空 body）解析失败时 body 为 undefined，
     // 错误按 HTTP status 报；业务信封只在能解析出 `{ code, msg, data }` 时生效。
-    const payload = (await response.json().catch(() => undefined)) as ResponseBase<T> | undefined
+    const result = parseResponseEnvelope<T>(
+      response.status,
+      await response.json().catch(() => undefined),
+    )
 
-    if (!response.ok || payload?.code !== WalnutAdminConstAppResponseCode.SUCCESS) {
-      throw new FetchHttpError(
-        payload?.code ?? response.status,
-        payload?.msg ?? `HTTP ${response.status}`,
-      )
+    if (!result.ok) {
+      throw new FetchHttpError(result.code, result.message)
     }
 
-    return payload.data
+    return result.data
   }
 
   return {
