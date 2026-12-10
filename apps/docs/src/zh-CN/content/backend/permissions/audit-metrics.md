@@ -23,7 +23,7 @@
 
 | 类型 | 名称                                        | 作用                                                                                                                                                                                                                      |
 | ---- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 表   | `sys_log_auth`                              | 登录审计：`ip`、`location`、`os`、`browser`、`user_id`（松引用）、`user_name` 快照、`identifier`、`success`、`msg`、`type`、`device_id`、`authenticated_at`；无 `updated_at`                                              |
+| 表   | `sys_log_auth`                              | 登录审计：`ip`、`location`、`os`、`browser`、`user_id`（松引用）、`user_name` 快照、`identifier`、`success`、`msg`、`type`、`device_id`、`client_type`、`realm`、`authenticated_at`；无 `updated_at`                      |
 | 表   | `sys_log_operate`                           | 操作审计：`title`、`action_type`、`operation`、`method`、`url`、`status_code`、`request_data`/`response_data`（jsonb）、`snapshot_before`/`snapshot_after`、`duration_ms`、`user_id`/`device_id`（松引用）、`operated_at` |
 | 表   | `sys_deleted`                               | 软删快照；`deleted_by`、`log_operate_id` 松引用，恢复时按 `model_name` 路由（见 [数据域](../modules/system-data.md)）                                                                                                     |
 | 表   | `app_monitor_user`                          | 在线监控：`visitor_id`、`user_id`、`device_id`、`auth`、`left`、focus/路由等心跳字段                                                                                                                                      |
@@ -35,18 +35,20 @@
 
 ## 3. 接口清单
 
-| 方法 / 路径                                                 | 守卫/权限点                                                                | 说明                                                      |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------- |
-| POST `/system/log/auth/list`                                | 全链 + `system:log:auth:list`                                              | 认证日志分页/过滤                                         |
-| DELETE `/system/log/auth/:id`                               | 全链 + `system:log:auth:delete` + `@WalnutTx()`                            | 软删一条认证日志                                          |
-| DELETE `/system/log/auth/deleteMany/:ids`                   | 全链 + `system:log:auth:deleteMany` + `@WalnutTx()`                        | 批量软删                                                  |
-| POST `/system/log/operate/list`                             | 全链 + `system:log:operate:list`                                           | 操作日志分页/过滤                                         |
-| GET `/system/log/operate/:id`                               | 全链 + `system:log:operate:read`                                           | 读一条操作日志                                            |
-| GET `/system/log/operate/:id/snapshot`                      | 全链 + `system:log:operate:read` + `system:log:operate:getSnapshot`（and） | 读变更前后快照                                            |
-| GET `/system/log/operate/:id/device`                        | 全链 + `system:log:operate:read` + `system:log:operate:getDevice`（and）   | 读日志关联设备                                            |
-| POST `/app/monitor/user/list` / `GET /app/monitor/user/:id` | 全链 + `app:monitor:user:list` / `app:monitor:user:read`                   | 在线用户列表/详情                                         |
-| DELETE `/app/monitor/user/force-quit/:id`                   | 全链 + `app:monitor:user:forceQuit` + `@WalnutTx()`                        | 管理端踢人：撤设备 RT + socket 通知                       |
-| POST `/app/monitor/user/state`                              | Sign/JWT/CAP/Device Free                                                   | 匿名心跳；只有携带验签通过 AT 时才采信客户端自报 `userId` |
+| 方法 / 路径                                                     | 守卫/权限点                                                                | 说明                                                                        |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| POST `/system/log/auth/list`                                    | 全链 + `system:log:auth:list`                                              | 认证日志分页/过滤                                                           |
+| DELETE `/system/log/auth/:id`                                   | 全链 + `system:log:auth:delete` + `@WalnutTx()`                            | 软删一条认证日志                                                            |
+| DELETE `/system/log/auth/deleteMany/:ids`                       | 全链 + `system:log:auth:deleteMany` + `@WalnutTx()`                        | 批量软删                                                                    |
+| POST `/system/log/operate/list`                                 | 全链 + `system:log:operate:list`                                           | 操作日志分页/过滤                                                           |
+| GET `/system/log/operate/:id`                                   | 全链 + `system:log:operate:read`                                           | 读一条操作日志                                                              |
+| GET `/system/log/operate/:id/snapshot`                          | 全链 + `system:log:operate:read` + `system:log:operate:getSnapshot`（and） | 读变更前后快照                                                              |
+| GET `/system/log/operate/:id/device`                            | 全链 + `system:log:operate:read` + `system:log:operate:getDevice`（and）   | 读日志关联设备                                                              |
+| POST `/app/monitor/user/list` / `GET /app/monitor/user/:id`     | 全链 + `app:monitor:user:list` / `app:monitor:user:read`                   | 在线用户列表/详情                                                           |
+| DELETE `/app/monitor/user/force-quit/:id`                       | 全链 + `app:monitor:user:forceQuit` + `@WalnutTx()`                        | 管理端踢人：撤设备 RT + socket 通知                                         |
+| POST `/app/monitor/user/state`                                  | Sign/JWT/CAP/Device Free                                                   | 匿名心跳；只有携带验签通过 AT 时才采信客户端自报 `userId`                   |
+| GET `/auth/sessions`                                            | 全链（登录即可）                                                           | 服务端权威的本人现役会话列表（按 `realm` / `clientType` / `deviceId` 过滤） |
+| DELETE `/auth/sessions/:sid` / POST `/auth/sessions/revoke-all` | 全链 + `@WalnutTx()`                                                       | 按会话踢人 / 全端登出；撤销后旧 AT 下一次请求 40101                         |
 
 **没有** `GET /metrics` 或 Prometheus 抓取端点；指标目前只在进程日志与响应壳里。
 
@@ -67,6 +69,7 @@ flowchart LR
   AZ -->|每批检查后| LOG["[AuthzMetrics] 结构化日志"]
   R --> RD["响应壳 meta.riskDegraded<br/>风控降级留痕"]
   R --> MON[("app_monitor_user 心跳")]
+  R --> SESS["GET /auth/sessions<br/>服务端现役会话列表"]
 ```
 
 ### 4.1 认证审计
@@ -87,9 +90,9 @@ flowchart LR
 ### 4.3 指标与可观测面
 
 - **授权指标**：`AppTechCacheAuthzService` 在进程内累计 `versionChecks`、`versionCurrent`、`versionStale`、`liveSnapshotHits`、`liveSnapshotMisses`；每 500 次版本检查打一行 `[AuthzMetrics]`，含 `staleRate`。单测/诊断可调 `getMetricsSnapshot()`。
-- **RT 重用指标（P1 在途）**：refresh 链检测到旧 jti 超过宽限期被重放时打 `[AuthMetrics] rt_reuse_detected`（带 userId / deviceId / jti / 后继行创建时间），随后撤销该设备全部会话并返回 40124。
+- **RT 重用指标**：refresh 链检测到旧 jti 超过 `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）被重放时打 `[AuthMetrics] rt_reuse_detected`（带 userId / deviceId / jti / 后继行创建时间），随后撤销该设备全部会话并返回 40124。
 - **风控降级**：非敏感端点风控不可用时放行，但响应壳带 `meta.riskDegraded`（`no-device-id` / `risk-evaluation-failed` / `risk-recommendation-missing`）；敏感端点直接 40667，不进入响应壳。
-- **在线监控**：`app_monitor_user` 由心跳维护；`auth` 字段是客户端自报，只影响列表「已登录」标记，不参与数据关联。真正的用户关联只看验签 AT 的 `userId`。
+- **在线监控**：服务端权威会话列表走 `GET /auth/sessions`（`auth_refresh_token` 现役行）；`app_monitor_user` 仍由心跳维护，`auth` 字段是客户端自报，只影响监控页「已登录」标记，不参与数据关联。真正的用户关联只看验签 AT 的 `userId`。
 - **缺什么**：没有 Prometheus / OpenTelemetry 指标端点，也没有集中式告警规则；跨副本的日志聚合需要部署侧解决。
 
 ## 5. 失败模式与错误码
@@ -105,15 +108,15 @@ flowchart LR
 
 ## 6. 测试覆盖
 
-| 层         | 文件                                                                                                                                                                                                    |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API        | `apps/server/apps/api/test/api/system/logs/log-auth.api-spec.ts`、`log-operate.api-spec.ts`、`api/app/monitor/monitor.api-spec.ts`、`monitor-user.api-spec.ts`                                          |
-| 集成（PG） | `apps/server/apps/api/test/integration/device/device.user-device.monitor.pg.int-spec.ts`、`integration/data/deleted.recycle.pg.int-spec.ts`                                                             |
-| 纯单测     | `apps/server/libs/cache/src/service/__tests__/authz.cache.spec.ts`、`apps/server/libs/security/src/risk/__tests__/risk.service.spec.ts`、`apps/server/libs/guards/src/interceptors/...` 相关拦截器 spec |
-| 接口测绘   | `apps/server/apps/api/test/api/ENDPOINTS.md` §5（logs）与 §1（monitor）                                                                                                                                 |
+| 层         | 文件                                                                                                                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API        | `apps/server/apps/api/test/api/system/logs/log-auth.api-spec.ts`、`log-operate.api-spec.ts`、`api/auth/auth-p1.api-spec.ts`（会话列表/全端登出）、`api/app/monitor/monitor.api-spec.ts`、`monitor-user.api-spec.ts` |
+| 集成（PG） | `apps/server/apps/api/test/integration/device/device.user-device.monitor.pg.int-spec.ts`、`integration/data/deleted.recycle.pg.int-spec.ts`                                                                         |
+| 纯单测     | `apps/server/libs/cache/src/service/__tests__/authz.cache.spec.ts`、`apps/server/libs/security/src/risk/__tests__/risk.service.spec.ts`、`apps/server/libs/guards/src/interceptors/...` 相关拦截器 spec             |
+| 接口测绘   | `apps/server/apps/api/test/api/ENDPOINTS.md` §5（logs）与 §1（monitor）                                                                                                                                             |
 
 ## 7. 关联 ADR 与计划
 
 - [数据域与 techniques](../modules/system-data.md) §2 —— 双日志体系的表结构、软删快照与恢复。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-6（重用检测指标）、P1-2（审计按 clientType 筛选）、可运维目标（在线会话列表/按会话踢人）。
-- **待更新（P1 在途）**：`realm` / `clientType` 已进入 AT/RT claims 与策略表，但尚未写入 `sys_log_auth` / `sys_log_operate`；两者接线后本页字段表需要补两列。在线会话管理 API 落地后，`app_monitor_user` 的「客户端自报 auth」会被服务端会话列表取代；若引入 Prometheus，§4.3 的「没有指标端点」整段需要重写。
+- **未接线**：`sys_log_auth` 已有 `client_type` / `realm`；`sys_log_operate` 还没有这两列（权限变更审计目前只能按操作人/设备归因）。`app_monitor_user` 仍是心跳自报，服务端会话列表（`GET /auth/sessions`）是权威补充，不是替换。若引入 Prometheus，§4.3 的「没有指标端点」整段需要重写。

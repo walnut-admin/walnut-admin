@@ -88,22 +88,25 @@ flowchart TD
 - 没有 `req.user` → 40105。
 - **root 短路**：COMBINE 下 `roleNames.includes('root')`；SWITCH 下 `currentRoleName === 'root'`。当前实现用 `includes`，不再依赖「首位角色」的未定义顺序。
 - **visitor 特例**：仅 `switchable + visitor` 生效，只允许 `app:shared:ali:sts` 与以 `:list` / `:read` 结尾的权限串；数组按 `every`。
-- 其余用户读 `AUTH:PERMISSIONS:<userId>:<deviceId>`：键缺失直接 40105，**没有懒重建**；单串 `includes`，数组默认 `and`，显式 `or` 用 `some`。
+- 其余用户读 `AUTH:PERMISSIONS:<userId>:<deviceId>`：键缺失直接 40105，**没有懒重建**；单串 `includes`，数组默认 `and`（**fail-closed**：需全部命中），显式 `or` 用 `some`。
 - 权限串是**精确全串匹配**：`system:user:*` 只是一个普通字符串，不会放行 `system:user:list`。通配符与 `PermissionMatcher` 属于 P2 目标。
 
 ### 5.2 RoleGuard
 
 - 只读 `req.user`（AT payload 或 live 快照），不走权限缓存。
 - COMBINE：数组 `and` 用 `every`，`or` 用 `some`；单串在全部绑定角色里判。
+- **safe role 编辑策略（P2 登记）**：`root` / `developer` 只能由 seed/DB 维护；
+  `user.crud` 的 create 与 update 只要 `roles` 入参包含 safe role 即 40000（包括
+  「保留用户原有 safe role」的编辑），角色行本身也禁止 update。不是「只拦新增」。
 - SWITCH：只认当前角色；单串也只看 `currentRoleName`（AUTHZ-30），不会因为 junction 里有 root 就放行。
 - `switchable + 数组 + and` 是误配组合，直接 40106，不再静默放行。
 - visitor 在方法级角色守卫下直接 40106。
 
-### 5.3 realm 隔离（P1 在途）
+### 5.3 realm 隔离（已落地）
 
 - `sys_user` / `sys_role` / `sys_menu` 已加 `realm` 列（现有行回填 `admin`）；角色唯一约束改为 `(realm, role_name)`。
 - 权限计算按 `user.realm` 取全量菜单/根菜单，并过滤角色菜单中的跨域行；`populatedRolesList` 也按 `realm` 过滤，app 用户不会进入 admin 角色轴。
-- 菜单 DTO 已回显 `realm`；角色/用户 DTO 尚未暴露 `realm`。登录入口的 realm 绑定与强制开关（`AUTH_REALM_ENFORCE`）仍在推进，不要把「列已存在」当成「多账号域已端到端可用」。
+- 菜单 DTO 已回显 `realm`；角色/用户 DTO 尚未回显（未接线）。登录入口的 realm 绑定已落地，`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 默认关闭（观察模式），强制模式需显式开启。
 
 ### 5.4 授权抽象与覆盖门禁
 
@@ -119,6 +122,8 @@ flowchart TD
 | 40105 | 无访问权限           | 权限缓存缺失、权限串不匹配、visitor 越权、`VisitorDeny`                   |
 | 40106 | 无角色权限           | `@HasRole` 不满足；SWITCH 数组 + and 误配；`/auth/keys` 非 root/developer |
 | 40120 | 授权版本落后         | 角色/状态/改密/全端登出后旧 AT 的 `av` 落后；客户端强制刷新               |
+| 40121 | 端不匹配             | AT 的 `realm` / `ct` 与会话记录不一致且 `AUTH_CLIENT_ENFORCE` 开启        |
+| 40123 | 会话绝对过期         | 会话 `absolute_expires_at` 到点；JWT 层直接拒绝                           |
 | 40104 | 账号被禁止登录       | 用户禁用 / 当前角色停用 / COMBINE 全角色停用；发生在登录或刷新校验        |
 
 ## 7. 测试覆盖
@@ -136,4 +141,4 @@ flowchart TD
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— D4（授权抽象节奏）、P2-1（AuthorizationProvider）、P1-1（realm 进入角色/菜单）。
 - [ADR 0027：数据权限行级设计](../../adr/0027-data-scope-row-level-six-tier-and-rls.md) —— 数据权限与功能权限的分界。
 - [认证与权限专项评审](../../review/backend/auth-permission-audit.md) —— AUTHZ 系列发现的背景快照。
-- **待更新（P1/P2 在途）**：`realm` 列、角色唯一约束与权限计算的 realm 过滤已落地，但角色/用户 DTO 的 realm 暴露、登录入口绑定与 `AUTH_REALM_ENFORCE` 强制仍在推进（见 §5.3）；`AuthorizationProvider` 落地后，§5.1/§5.2 的「Guard 直接读缓存/AT」要改成「Guard 依赖端口」；`PermissionMatcher` 的通配语义会改变 §5.1 的精确匹配结论。
+- **未接线 / P2 目标**：角色/用户 DTO 尚未回显 `realm`；`AuthorizationProvider` 与 `PermissionMatcher` 仍是 P2 目标，落地后 §5.1/§5.2 的「Guard 直接读缓存/AT」要改成「Guard 依赖端口」，通配语义也会改变 §5.1 的精确匹配结论。

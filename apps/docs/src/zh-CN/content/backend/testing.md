@@ -36,9 +36,10 @@ globalSetup（`apps/server/apps/api/test/integration/helpers/global-setup.ts`）
 4. 灌数据：默认 seed 层（7 个参考数据集合，复用 `db:seed:pg` 的 CLI 并做幂等重放）；`TEST_DATA=real`
    时改走 dev 库全量 dump/restore；
 5. 租 Redis 逻辑库（优先 15）。租约保证**新版 run** 不共用同一 index（murlock / risk / Bull
-   这些不经过缓存前缀的键也随之隔离）；库里上一轮崩溃残留的 `WALNUT_CACHE_IT_*` 键用
-   `SCAN` + `UNLINK` 清掉 —— 只清不属于任何活跃 run 的前缀，升级窗口里仍在跑的旧版 run
-   （没有租约）的键会保留并告警。dev 库（DB 0）只记录键数（只读探针）。
+   这些不经过缓存前缀的键也随之隔离）；清理只动 `WALNUT_CACHE_IT_*` 前缀 —— 检测到其他测试
+   run 仍有活动连接（旧版共享库 `walnut-admin-integration`、另一轮新版 run、seed verify 等）时：
+   避开 15 号库，并保留 risk / murlock / Bull 等共享键，绝不做 `*` 全库清除。dev 库（DB 0）只
+   记录键数（只读探针）。
 
 teardown 只做两件事：drop **本轮库名**（防呆断言：必须等于 run 身份反推的库名，且不能等于
 `DATABASE_PG_NAME`）+ 按 `*<run id>*` SCAN 清理本轮 Redis 键。**没有任何路径会 drop 共享库**：
@@ -75,9 +76,10 @@ APP_CACHE_PREFIX=WALNUT_CACHE_IT_RUN_ID
   都从 `APP_CACHE_PREFIX` 取前缀，不写死 `WALNUT_CACHE_`；
 - 清理一律 `SCAN` + `UNLINK`，**绝不 `FLUSHDB` / `FLUSHALL`**；dev 库（DB 0）只做
   `DBSIZE` + `*<runId>*` 只读计数，日志打印前后键数，并在开头/结束断言「DB 0 里本 run 键数 = 0」。
-- **独占 index 时**（没有其他活跃 run）：开头清空租到库里的历史残留、结束把 risk / murlock / Bull
-  等非前缀残留也收干净，保证下一轮租到的是空库。**有活跃旧版 run**（升级窗口，没有租约）时：
-  只清不属于任何活跃 run 的 `WALNUT_CACHE_IT_*` 前缀，保留对方的键并告警。
+- **绝不做 `*` 全库清除**。只清本 run / 死亡 run 的 `WALNUT_CACHE_IT_*` 前缀；没有任何其他测试
+  run 活动时，才额外清 `risk:*` / `APP:MURLOCK:*` / `WALNUT_CACHE_BULL*` / `AUTH:DATA_SCOPE:*`
+  这些已知测试前缀。检测到其他测试 run（本轮前缀 / 旧版共享库 / seed verify 等）时：避开 15 号库，
+  并保留上述共享键（由 TTL 回收）。
 
 风险缓存（`risk:user:*` / `risk:failed_login:*` 等）不经过缓存前缀；矩阵账号的用户名带 run id 后缀，
 逻辑库租约本身也会把并发 run 分到不同 index。
@@ -102,8 +104,8 @@ APP_CACHE_PREFIX=WALNUT_CACHE_IT_RUN_ID
 | `webauthn`        | `10000000-0000-4000-8000-000000000010` | 已启用 WebAuthn（注册态）     | 登录后 40114；真实断言验签需浏览器凭证                                   |
 | `locked`          | `10000000-0000-4000-8000-000000000011` | 锁屏密码退避锁定              | `sys_user_lock.lock_pwd_locked_until = now()+1h`；unlock/verify 进入退避 |
 
-口令统一为 `MATRIX_PASSWORD`（`It-Matrix#2026!`）。用户名是 `it-matrix-<key>-<run id>`（run 内唯一、
-跨 run 也可并发）。
+口令见 `account-matrix.ts` 的 `MATRIX_PASSWORD` 常量（仅测试库使用，不在文档里复述）；
+用户名是 `it-matrix-<key>-<run id>`（run 内唯一、跨 run 也可并发）。
 
 ### 用法骨架
 

@@ -51,6 +51,9 @@
 | GET `/security/sensitive/check`                    | 全链（JWT 生效）                                 | 查询某安全等级是否需要二次验证、剩余秒数、可用方式                                               |
 | POST `/security/sensitive/verify`                  | 全链 + `@WalnutTx()`                             | 校验凭据并写 15 分钟授权键；授权是设备级的，客户端重放原请求即可                                 |
 | POST `/app/monitor/user/state`                     | Sign/JWT/CAP/Device Free                         | 匿名心跳可用；只有携带验签通过 AT 时才采信客户端自报 `userId`                                    |
+| GET `/auth/sessions`                               | 全链（登录即可）                                 | 本人会话列表；风控敏感度归 `fail-open`（读操作不签发凭据）                                       |
+| DELETE `/auth/sessions/:sid`                       | 全链 + `@WalnutTx()`                             | 按会话踢本人会话；风控 `fail-open`（撤销方向必须能自救下线）                                     |
+| POST `/auth/sessions/revoke-all`                   | 全链 + `@WalnutTx()`                             | 全端登出（可保留当前会话）；风控 `fail-open`                                                     |
 
 ## 4. 流程图：全局 Guard 链
 
@@ -62,7 +65,7 @@ flowchart TD
   IP -->|命中| E40603["40603"]
   IP -->|通过| SEC{"Security Guard<br/>UA / 恶意路径 / bot / 白名单"}
   SEC -->|拒绝| E406XX["40601 / 40602 / 40604<br/>40608 / 40609 / 40610"]
-  SEC -->|通过| DEV{"Device Guard<br/>DEVICE_ID cookie 与设备行"}
+  SEC -->|通过| DEV{"Device Guard<br/>DEVICE_ID cookie / x-device-id 与设备行"}
   DEV -->|缺失或形态非法| E40605["40605"]
   DEV -->|banned| E40607["40607"]
   DEV -->|locked| E40606["40606"]
@@ -73,6 +76,8 @@ flowchart TD
   C1 -->|通过或无需| JWT{"JWT Guard<br/>验签 + 查 AUTH:SESSIONS"}
   JWT -->|无 / 过期 / 会话不存在| E40101["40101"]
   JWT -->|AT.av 落后当前版本| E40120["40120"]
+  JWT -->|realm / ct 与会话记录不一致且强制| E40121["40121"]
+  JWT -->|会话绝对上限到点| E40123["40123"]
   JWT -->|通过| R2["Risk 后：合并 user / userDevice"]
   R2 --> C2{"CAP 后"}
   C2 -->|挑战失败| E4011X
@@ -106,10 +111,10 @@ flowchart TD
 ### 5.1 设备登记与 Device Guard
 
 - `device_id` 由服务端随机签发：`d1_` + 32 位小写 hex；客户端指纹不参与身份派生。
-- 幂等键是**已有的合法 `DEVICE_ID` cookie**：形态合法就复用并整体覆盖，否则新签一个。
+- 幂等键是**已有的合法设备 id**：浏览器/桌面壳看 `DEVICE_ID` 签名 cookie，非浏览器端看 `x-device-id` header；形态合法就复用并整体覆盖，否则新签一个。
 - 设备名由服务端生成且全局唯一，客户端不能传。
 - Device Guard 先校验设备 id 形态（`d1_` + 32 hex），再查 `SYSTEM:DEVICE` 缓存，miss 回源 `sys_device`；`banned` 先于 `locked` 判定。
-- **P1 在途的读取通道**：Device Guard、JWT strategy 与 refresh guard 已按「cookie 优先，非浏览器端回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取；CAP / Sign / MFA / Lock / Permission 等仍直接读 cookie，非浏览器端全链路接入仍是 P1 目标。
+- **已落地的读取通道**：Device Guard、JWT strategy 与 refresh guard 已按「cookie 优先，非浏览器端回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取。**未接线**：CAP / Sign / MFA / Lock / Permission 等仍直接读 cookie，非浏览器端的这些闸门还拿不到 header 设备/凭据。
 - 校验全通过后按 80% 窗口滑动续期 cookie，因此剩余寿命恒大于 20%。
 
 ### 5.2 Risk 与 CAP
@@ -155,10 +160,15 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 | 40608 / 40609 / 40610 | bot / 可疑请求 / 黑名单路径                                | Security Guard / 中间件        |
 | 40666                 | 风险等级过高                                               | 预留；当前 risk.guard 不主动抛 |
 | 40667                 | 风控不可用（敏感端点 fail-close）                          | Risk 降级分级                  |
+| 40101                 | AT 过期 / 会话不存在                                       | JWT Guard                      |
 | 40111 / 40116 / 40117 | CAP 的三种出口                                             | CAP Guard                      |
 | 40112 / 40113         | 签名无效 / 签名过期                                        | Sign Guard                     |
 | 40118                 | 账号已被锁定                                               | Lock Guard                     |
 | 40119                 | 敏感操作需要二次验证                                       | Sensitive Guard                |
+| 40120                 | 授权版本落后                                               | JWT Guard / 刷新链             |
+| 40121                 | 端不匹配（`realm` / `ct` 与会话记录不一致）                | JWT Guard / 刷新链             |
+| 40123                 | 会话绝对过期                                               | JWT Guard / 刷新链             |
+| 40124                 | RT 重用（旧 jti 超过宽限期重放）                           | JwtRefreshGuard / 刷新链       |
 | 42900                 | 请求过于频繁（HTTP 200 + `body.code`）                     | Throttle                       |
 
 ## 7. 测试覆盖
@@ -176,4 +186,4 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 - [ADR 0039：多端客户端选型](../../adr/0039-multi-end-client-selection.md) —— 第一方桌面 UA 白名单。
 - [安全与 guard 链](../modules/security.md) —— 逐 Guard 细节、CAP 单实例前提、IP 转发头部署约束。
 - [接口签名安全防护](../../shared/sign.md)、[Cap.js 简易人机验证](../../shared/capjs.md)、[设备追踪](../../shared/device.md)。
-- **待更新（P1 在途）**：`auth_client_policy` 已带 `require_device` / `require_sign` / `require_cap` / `require_mfa` 字段，但这些策略尚未接入全局 Guard；落地后本页 §4 的通用链不变，§5 的机制说明要按 `clientType` 拆分，并补「该端是否要求 Device/Sign/CAP/MFA」的分支。
+- **未接线（P1-7 部分）**：`auth_client_policy` 已带 `require_device` / `require_sign` / `require_cap` / `require_mfa` 字段，但全局 Guard 还没有读取这些档位；本页 §4 的通用链不变，接入后 §5 的机制说明要按 `clientType` 拆分，并补「该端是否要求 Device/Sign/CAP/MFA」的分支。

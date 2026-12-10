@@ -88,7 +88,7 @@ flowchart TD
 
 ### 5.1 注册表与系统通道
 
-- **注册即强制**：`sys_user`、`sys_log_operate`、`sys_log_auth`、`app_monitor_user`、`sys_deleted`、`app_demo`、`sys_employee` 等实体必须走基类谓词；未注册实体逐条登记豁免理由（全局共享表、登录/安全面系统表、组织维度表、junction）。
+- **注册即强制**：`sys_user`、`sys_log_operate`、`sys_log_auth`、`app_monitor_user`、`sys_deleted`、`app_demo`、`sys_employee` 等实体必须走基类谓词；未注册实体逐条登记豁免理由（全局共享表、登录/安全面系统表、组织维度表、junction）。`auth_client_policy` 是全局共享的端级策略，按豁免登记（登录链在 ALS 上下文之外读取）。
 - **fail-closed**：已注册实体在 ALS 里没有描述符时直接 403，绝不当 ALL。
 - **系统通道显式化**：登录链、日志旁写、在线监控心跳、回收站快照、cron 等没有用户上下文的路径，必须显式进入系统通道：请求内用 `@WalnutAdminDecoratorDataScopeSystemChannel()`，无请求事务用 `runInWalnutSystemTransaction` / `withWalnutSystemManager`，ALS 侧用 `ALSRequestService.runAsSystem()`。
 - **RLS 的系统模式**：`system` 只由可信系统事务显式写入；请求内带 `em` 的系统读腿仍受当前用户天花板约束，这是刻意的。
@@ -129,4 +129,4 @@ flowchart TD
 - [ADR 0027：数据权限行级设计（六档 + PG RLS 双保险）](../../adr/0027-data-scope-row-level-six-tier-and-rls.md)。
 - [数据权限设计](../../plans/data-scope-design.md)、[Phase 2-3 计划](../../plans/data-scope-phase2-3-plan.md)、[整改计划](../../plans/data-scope-remediation-plan.md)。
 - [系统核心域](../modules/system-core.md) §2.4 —— 角色/菜单变更与权限缓存失效。
-- **待更新（P1 在途）**：`sys_user` / `sys_role` / `sys_menu` 的 `realm` 列已落地，但当前 DataScope 仍按用户/角色行计算，未按 realm 分支；「app realm 是否走同一套六档」仍是 P1 需要定案的边界，不要假设 app 用户会自动获得与 admin 相同的可见面。
+- **未定案（realm 边界）**：`sys_user` / `sys_role` / `sys_menu` 的 `realm` 列已落地，但当前 DataScope 仍按用户/角色行计算，未按 realm 分支；「app realm 是否走同一套六档」还没有定案，不要假设 app 用户会自动获得与 admin 相同的可见面。

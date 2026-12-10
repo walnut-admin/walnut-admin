@@ -87,13 +87,13 @@ flowchart LR
 
 ## 5. 失败模式与错误码
 
-| 码    | 含义          | 触发                                                                                            |
-| ----- | ------------- | ----------------------------------------------------------------------------------------------- |
-| 40114 | 需要 MFA 验证 | 已登录非 visitor 用户 `mfaSetup=false`；账号尚未完成首次 MFA 配置                               |
-| 40115 | MFA 验证失败  | 无 ticket 调 `/auth/mfa/verify`；已配置账号无既有因子证明就换绑；本设备未验证且无 verified 缓存 |
-| 40000 | 业务错误      | TOTP 码错、备用码耗尽、`alreadyBound`、WebAuthn 验签失败、challenge 缺失/过期                   |
-| 40401 | 数据不存在    | 未绑定 TOTP、无启用 WebAuthn 凭证、`unbind` 删除 0 行                                           |
-| 40101 | AT 过期       | 自助 MFA 端点仍要求登录态；AT 过期需先刷新                                                      |
+| 码    | 含义               | 触发                                                                                            |
+| ----- | ------------------ | ----------------------------------------------------------------------------------------------- |
+| 40114 | 需要 MFA 验证      | 已登录非 visitor 用户 `mfaSetup=false`；账号尚未完成首次 MFA 配置                               |
+| 40115 | MFA 验证失败       | 无 ticket 调 `/auth/mfa/verify`；已配置账号无既有因子证明就换绑；本设备未验证且无 verified 缓存 |
+| 40000 | 业务错误           | TOTP 码错、备用码耗尽、`alreadyBound`、WebAuthn 验签失败、challenge 缺失/过期                   |
+| 40401 | 数据不存在         | 未绑定 TOTP、无启用 WebAuthn 凭证、`unbind` 删除 0 行                                           |
+| 40101 | AT 过期/会话不存在 | 自助 MFA 端点仍要求登录态；AT 过期或会话被撤销需先刷新/重新登录                                 |
 
 ## 6. 测试覆盖
 
@@ -109,4 +109,4 @@ flowchart LR
 - [系统账户外围域](../modules/system-account.md) §5 —— 表形态、TOTP 闭环、WebAuthn 边界与两套端点分工。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-7（按 clientType 声明是否需要 MFA）与 P0-A 的安全复审背景。
 - [认证全链](../modules/auth.md) §3.4 —— `auth/mfa/verify` 与 system 两个验证通道的现行口径。
-- **待更新（P1 在途）**：`auth_client_policy` 已有 `require_mfa` 字段，但尚未接入全局 `mfa.guard`；接入后本页的判定需要补「该端是否强制 MFA」分支。`auth/mfa/verify` 若被会话管理 API 取代，§3 与 §4 的收尾路径也要同步。
+- **未接线（P1-7 部分）**：`auth_client_policy` 已有 `require_mfa` 字段，但 `mfa.guard` 还没有读取它；接入后本页的判定需要补「该端是否强制 MFA」分支。`auth/mfa/verify` 若被会话管理 API 取代，§3 与 §4 的收尾路径也要同步。

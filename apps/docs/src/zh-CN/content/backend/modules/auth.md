@@ -130,7 +130,7 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
      `sessionId`，把 `SHA-256(sessionKey)` 写入 `AUTH:SESSIONS:<userId>:<deviceId>:<sessionId>`
      （TTL = RT 有效期），**明文 sessionKey 只在此刻返回一次**；
    - 签发 AT（payload 带 `sid = sessionId`）；
-   - `generateRefreshToken`：同 `(userId, deviceId)` 已有未撤销 RT 行 → **40109 Duplicate Auth**；
+   - `generateRefreshToken`：同 `(userId, deviceId, clientType)` 已有未撤销 RT 行 → **40109 Duplicate Auth**；
      否则复用最近一行的 jti（`revoked=false` 复签）或插入新 jti 行；
    - `bindDeviceForUser` 写入 `sys_user_device`；
    - 返回 `{ accessToken, refreshTokenJti, authSessionKey }`。
@@ -150,6 +150,8 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
 
 规则：
 
+- **P1-3（第二轮复审）**：OTP 入口按 `assertEndpointClientAllowed` 收窄为
+  `admin-web` / `admin-desktop`（app realm 端侧登录 P1-8 落地前不放开）；声明外 40122。
 - 两个端点挂类级 `@WalnutAdminGuardJwtFree()`，签名仍生效（未登录态按单因子验）。
   类级 `OtpFunctionalGuard` 对两者都生效（读 `app.auth.email` / `app.auth.phone` 的
   `authEnable`）；`send` 另加 `OtpSendFunctionalGuard`（同组的 `sendEnable`）。
@@ -163,7 +165,7 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
     `AUTH:VERIFY_CODE:<userId>:<purpose>:<identifier>`；
   - 短信通道由阿里云生成码，本地只落 `AUTH:VERIFY_CODE:ALIYUN:BIZID:<scope>:<purpose>:<identifier>`。
 - 校验（`OtpStrategy.validate`）：`email` 走**原子 get-and-delete + 失败计数**
-  （`AppTechCacheCompareAndDelete`：单 Lua 脚本内比对、计数、命中即删；同一码只能成功一次，
+  （`AppTechCacheVerifyCodeService.consumeVerifyCode` → `takeIfValueWithAttempts`：单 Lua 脚本内比对、计数、命中即删；同一码只能成功一次，
   失败达到 5 次即删码锁定）；`sms` 固定走阿里云 `checkSmsVerifyCode`（BizId 一次性），
   失败另计入同一套本地计数并在上限时锁定。错码 → 40000 `business.auth.verifyCodeError`；
   `type` 非法 → 40000 `business.auth.invalidOtpType`。
@@ -230,7 +232,7 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
    - **轮换**（`updateRefreshToken`）：旧行置 `revoked=true, revoke_reason='rotate'`，
      生成新 jti（nanoid 24）、新 RT JWT（同 `sid`）、新密文、新过期时间，**INSERT 新行**
      （同 user / device / `session_id`）；不原地复用旧行；
-   - `touchAuthSessionTTL`（会话键续到 RT 有效期）；**不再 touch MFA verified 缓存**
+   - `touchAuthSessionTTL`（会话键续到 RT 有效期；绝对上限到点直接抛 **40123**）；**不再 touch MFA verified 缓存**
      （P0-1：该缓存 TTL 固定为 AT 有效期，刷新不延长）；
    - 用同一 `sid` 签发新 AT（`av` = 当前授权版本），并重建 `AUTH:USER:LIVE:<userId>` 快照；
      返回 `{ accessToken, jti: newJti }`。
@@ -361,13 +363,15 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 
 读取顺序：进程内缓存（60s）→ DB 行 → 内置默认 + env 兜底
 （`AUTH_CLIENT_MAX_SESSIONS` / `AUTH_CLIENT_ON_NEW_LOGIN` / `AUTH_CLIENT_REPLACE_SCOPE`）。
-表缺失 / 查询失败回落默认，不阻断登录。语义：
+表缺失 / 查询失败回落默认，不阻断登录。**地板（第二轮复审）**：clientType 由客户端自报，未配置端会落到内置默认；因此同 realm 只要有任一策略行，未配置端也会被拉到已配置行的最严值（`max_sessions` / `absolute_ttl_seconds` 取最小，`on_new_login` / `replace_scope` 取最严，`require_*` 取或）。`share_token` 不参与地板（显式 opt-in）。语义：
 
 - `reject`：同设备已有现役 RT → 40109；超过 `max_sessions` 或 `allow_concurrent=false`
   且其他设备有会话 → 40109。
 - `replace`：按 `replace_scope` 撤销旧会话（提交后精确删旧 sid 的会话键）再签发新会话。
-- `allow`：跨设备可并存（受 `max_sessions`），**同设备仍替换**（DB 不变量
-  `uq_rt_active_device_user` 只允许一条现役行）。
+- `allow`：跨设备可并存（受 `max_sessions`），**同设备同端仍替换**（DB 不变量
+  `uq_rt_active_device_user (user_id, device_id, client_type)` 只允许一条现役行）。
+- 刷新时再读一次 `(realm, RT 行 client_type)` 策略：`status=false` → **40122**（端停用后旧 RT
+  不能继续换发到绝对上限）。
 
 #### 3.6.4 RT 交付通道
 
@@ -377,6 +381,9 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 | 小程序 / 原生 App | body `refreshToken`（jti）+ `clientType` | `x-refresh-token` header 或 body.refreshToken | `x-device-id` header |
 
 三通道共用同一套轮换/撤销：`JwtRefreshGuard` 统一解析 jti，`refresh` 与 `signout` 语义不变。
+**MFA 轮换端点**（`/auth/mfa/verify`、`/system/user/mfa/totp/verify`、
+`/system/user/mfa/webauthn/authenticate/verify`）同样按端返回：Web 回 cookie，非浏览器端在
+body 额外返回新的 `refreshToken` + `clientType`（否则原生端保存的是已撤销旧 jti）。
 端侧必须把 jti 放安全存储（不要 localStorage 明文），且不得跨端复制 token。
 
 #### 3.6.5 会话管理
@@ -384,11 +391,12 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 | 端点                             | 行为                                                                                                                                                     |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /auth/sessions`             | 当前用户现役会话（`sid`/`deviceId`/`clientType`/`realm`/`createdAt`/`expiresAt`/`absoluteExpiresAt`/`current`）；可按 realm / clientType / deviceId 过滤 |
-| `DELETE /auth/sessions/:sid`     | 撤销该 sid 所属设备的 RT 行 + 精确删会话键；旧 AT 下一次请求 40101；sid 支持 32 hex 与带连字符 uuid                                                      |
+| `DELETE /auth/sessions/:sid`     | 撤销该 sid 所属**设备+端**的 RT 行 + 精确删该 sid 会话键（同设备另一端不受影响）；旧 AT 下一次请求 40101；sid 支持 32 hex 与带连字符 uuid                |
 | `POST /auth/sessions/revoke-all` | 全端登出；`{ keepCurrent: true }` 保留当前 AT 的会话                                                                                                     |
 
 三个端点都是**自助作用域**（只操作 `@WalnutAdminDecoratorUser()` 自己的会话），权限门禁走
-P0-3 豁免登记表。socket 主动断开尚未接（遗留，见计划 §3.2.1）。
+P0-3 豁免登记表。`keepCurrent=true` 对没有 `session_id` 的 legacy 行按设备一致性保守保留。
+socket 主动断开尚未接（遗留，见计划 §3.2.1）。
 
 #### 3.6.6 绝对上限与 RT 重用检测
 
@@ -411,6 +419,9 @@ P0-3 豁免登记表。socket 主动断开尚未接（遗留，见计划 §3.2.1
 | 40123 | `UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED` | 会话达到绝对期限                                |
 | 40124 | `UNAUTHORIZED_RT_REUSE_DETECTED`        | 轮换旧 jti 在宽限外重放                         |
 
+前端（admin）拦截器对 40121/40122/40123/40124 统一 `Signout(false)` 并跳登录页（40124 额外提示
+「RT 重用」）；40123 不再出现「toast 但永不登出」。
+
 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 默认 `false`（观察模式，接受 `1`/`true`）；
 `AUTH_RT_REUSE_GRACE_SECONDS`、`AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN` /
 `AUTH_DEFAULT_ABSOLUTE_TTL_APP`、`AUTH_CLIENT_MAX_SESSIONS` / `AUTH_CLIENT_ON_NEW_LOGIN` /
@@ -422,6 +433,14 @@ P0-3 豁免登记表。socket 主动断开尚未接（遗留，见计划 §3.2.1
 cap=true；原生端 cap=false、sign 仍 true），但**全局 guard 链尚未按端读取档位** ——
 Device/Sign/CAP 仍是端点级 Free 开关。接入原生端时不得新增 `SignFree` 降级，需要把
 档位读取接进对应 guard（后续批次）。
+
+#### 3.6.9 WebSocket 握手
+
+WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modules/jwt/access-payload.validator.ts`）：
+验签/过期（token service）+ 会话记录存在 + 绝对上限 + realm/ct（含 share_token）+ authzVersion +
+实时快照覆盖。设备 id 同样 cookie → `x-device-id` header；随后仍执行设备封禁/锁定闸门。
+旧实现只查「会话键 + 版本」，绝对 TTL / realm / ct 与 HTTP 不一致 —— 已在第二轮复审修复，
+单测覆盖绝对过期拒绝、header device 通过、双缺失拒绝。
 
 ## 4. 外部 OAuth
 
