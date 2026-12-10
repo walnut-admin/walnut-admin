@@ -1,7 +1,13 @@
 import type { AuthStorage } from './auth-token'
 import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
-import { describe, expect, it } from 'vitest'
-import { createAuthTokenStore, decodeAccessTokenPayload } from './auth-token'
+import { afterEach, describe, expect, it } from 'vitest'
+import { clearKeepAlive, readKeepAlive, writeKeepAlive } from '@/composables/keep-alive'
+import {
+  clearAuthSession,
+  createAuthTokenStore,
+  decodeAccessTokenPayload,
+  setAuthSession,
+} from './auth-token'
 
 function createMemoryStorage(initial: Record<string, string> = {}) {
   const map = new Map(Object.entries(initial))
@@ -22,6 +28,11 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
 const payloadBase64 = 'eyJ1c2VyTmFtZSI6ImFkbWluIiwidXNlcklkIjoidTEifQ'
 const unicodePayloadBase64 = 'eyJ1c2VyTmFtZSI6IueuoeeQhuWRmCIsInVzZXJJZCI6InUxIn0'
 const token = `header.${payloadBase64}.signature`
+
+afterEach(() => {
+  clearAuthSession()
+  clearKeepAlive()
+})
 
 describe('authTokenStore（wx storage key 用 contract 常量）', () => {
   it('set / get / updateAccessToken / clear', () => {
@@ -106,6 +117,15 @@ describe('authTokenStore（wx storage key 用 contract 常量）', () => {
       JSON.stringify({ accessToken: 'seeded', sessionKey: '', userName: 'e2e' }),
     )
     expect(store.getAccessToken()).toBe('seeded')
+  })
+
+  it('clearAuthSession 是会话边界：同时清 token 与 keep-alive 缓存', () => {
+    setAuthSession({ accessToken: 'at', sessionKey: '', userName: 'previous-user' })
+    writeKeepAlive('profile:auth-session', { accessToken: 'at', userName: 'previous-user' })
+
+    clearAuthSession()
+
+    expect(readKeepAlive('profile:auth-session')).toBeUndefined()
   })
 })
 

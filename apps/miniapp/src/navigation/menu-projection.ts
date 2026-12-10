@@ -225,6 +225,10 @@ export function projectMenu(input: ProjectionInput): ProjectionResult {
       if (type === 'element') continue
 
       if (type === 'catalog') {
+        // 与 admin 侧栏同口径：隐藏的 catalog 连子项一起隐藏（naive-ui 的 submenu
+        // `show: false` 语义）。catalog 本身不生成页面，隐藏它只影响分组可见性。
+        if (node.meta?.show === false) continue
+
         const groupKey = textOrUndefined(node.name) ?? textOrUndefined(node.path)
         walk(node.children, {
           key: groupKey ?? `catalog:${node.id ?? ''}`,

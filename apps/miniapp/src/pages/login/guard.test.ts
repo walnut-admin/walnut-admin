@@ -1,12 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { clearKeepAlive, readKeepAlive, writeKeepAlive } from '@/composables/keep-alive'
 import {
   HOME_ROUTE,
   isLoginRoute,
   LOGIN_ROUTE,
   normalizeRoute,
+  reLaunchToLogin,
   shouldLeaveLogin,
   shouldRedirectToLogin,
 } from './guard'
+
+afterEach(() => {
+  clearKeepAlive()
+})
 
 describe('登录路由守卫（纯逻辑）', () => {
   it('归一化前导 / 尾随斜杠', () => {
@@ -68,5 +74,14 @@ describe('退出登录后的路由守卫', () => {
     }
     expect(shouldLeaveLogin({ accessToken: 'jwt', route: LOGIN_ROUTE })).toBe(true)
     expect(shouldLeaveLogin({ accessToken: 'jwt', route: HOME_ROUTE })).toBe(false)
+  })
+
+  it('reLaunchToLogin 同时清 keep-alive（外部清 token 后的重新登录不串缓存）', () => {
+    writeKeepAlive('profile:auth-session', { userName: 'previous-user' })
+
+    // Node 里没有 wx；reLaunch 本身被 catch，断言的是缓存边界。
+    reLaunchToLogin()
+
+    expect(readKeepAlive('profile:auth-session')).toBeUndefined()
   })
 })

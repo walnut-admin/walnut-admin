@@ -1,6 +1,6 @@
 import type { MiniAppHttpError } from './http-client'
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AuthRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAuthSession, getAccessToken, setAuthSession } from '@/api/auth-token'
 import { axiosInstance, httpClient, miniappAxiosConfig } from './axios-client'
 
@@ -83,11 +83,25 @@ describe('axios-client（@walnut/http 实例 + 信封拦截器）', () => {
 describe('迟到的 401 不清掉新会话（退出后快速重登 / signout 响应晚到）', () => {
   // Node 里没有 wx：setAuthSession 的空值写入会失败，store 用内存态兜底，
   // 正好让这些用例能控制「当前 token」而不需要 mock 微信全局。
-  afterEach(() => clearAuthSession())
+  // 上一个 describe 的 `request` spy 会残留（isolate: false）：每个用例先恢复，
+  // 否则「未调用 request」的断言会被前一个用例的调用记录污染。
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    clearAuthSession()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    clearAuthSession()
+  })
 
   const expiredEnvelope = JSON.stringify({
     code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,
     msg: 'expired',
+  })
+  const accessTokenExpiredEnvelope = JSON.stringify({
+    code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
+    msg: 'access token expired',
   })
 
   it('40102 携带旧 AT ⇒ 保留当前（更新的）会话', async () => {
@@ -129,5 +143,57 @@ describe('迟到的 401 不清掉新会话（退出后快速重登 / signout 响
     ).rejects.toMatchObject({ name: 'MiniAppHttpError' })
 
     expect(getAccessToken()).toBe('new-token')
+  })
+
+  it('40101 携带旧 AT ⇒ 不刷新（迟到响应不能拿旧 AT 冲掉新会话）', async () => {
+    setAuthSession({ accessToken: 'new-token', sessionKey: '', userName: 'fresh' })
+    const postSpy = vi.spyOn(axiosInstance, 'post')
+    const requestSpy = vi.spyOn(axiosInstance, 'request')
+
+    await expect(
+      throughInterceptor(401, accessTokenExpiredEnvelope, {
+        url: '/x',
+        headers: { Authorization: 'Bearer old-token' },
+      }),
+    ).rejects.toMatchObject({ name: 'MiniAppHttpError' })
+
+    expect(postSpy).not.toHaveBeenCalled()
+    expect(requestSpy).not.toHaveBeenCalled()
+    expect(getAccessToken()).toBe('new-token')
+  })
+
+  it('40101 携带当前 AT ⇒ 刷新一次并用新 AT 重放请求', async () => {
+    setAuthSession({ accessToken: 'expired-token', sessionKey: '', userName: 'me' })
+    const postSpy = vi
+      .spyOn(axiosInstance, 'post')
+      .mockResolvedValue({ accessToken: 'refreshed-token' })
+    const requestSpy = vi.spyOn(axiosInstance, 'request').mockResolvedValue('replayed')
+
+    await expect(
+      throughInterceptor(401, accessTokenExpiredEnvelope, {
+        url: '/x',
+        headers: { Authorization: 'Bearer expired-token' },
+      }),
+    ).resolves.toBe('replayed')
+
+    expect(postSpy).toHaveBeenCalledWith({ url: AuthRoutes.REFRESH })
+    expect(requestSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ url: '/x', __authRetried: true }),
+    )
+    expect(getAccessToken()).toBe('refreshed-token')
+  })
+
+  it('刷新失败且 AT 未变 ⇒ 清会话（下一次进入被守卫拦到登录页）', async () => {
+    setAuthSession({ accessToken: 'expired-token', sessionKey: '', userName: 'me' })
+    vi.spyOn(axiosInstance, 'post').mockRejectedValue(new Error('refresh failed'))
+
+    await expect(
+      throughInterceptor(401, accessTokenExpiredEnvelope, {
+        url: '/x',
+        headers: { Authorization: 'Bearer expired-token' },
+      }),
+    ).rejects.toThrow('refresh failed')
+
+    expect(getAccessToken()).toBe('')
   })
 })

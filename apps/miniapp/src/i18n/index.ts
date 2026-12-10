@@ -78,8 +78,10 @@ function writeCachedMessages(locale: LocaleType, value: LocaleMessages): void {
  */
 async function loadMessages(locale: LocaleType, target: typeof messages): Promise<boolean> {
   try {
-    const remote = await getLocaleMessages(locale)
-    if (Object.keys(remote).length > 0) {
+    const remote: unknown = await getLocaleMessages(locale)
+    // 后端 wire 也按不可信输入处理：形状不对（数组 / 数字值 / null）直接丢弃，
+    // 否则会把坏数据写进缓存，`t()` 的返回类型也会被弄脏。
+    if (isLocaleMessages(remote) && Object.keys(remote).length > 0) {
       target.value = remote
       writeCachedMessages(locale, remote)
       return true

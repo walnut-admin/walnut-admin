@@ -1,26 +1,32 @@
 # @walnut/miniapp
 
-微信小程序骨架（weapp-vite 7 + wevu + Vue 3）。**零业务内容**：tabBar 三页，用来验证四件事——
+微信小程序骨架（weapp-vite 7 + wevu + Vue 3）。**演示骨架、无业务内容**：3 个 tab
+（首页 / 组件 / 我的）+ 关于（R1 动态菜单二级入口）+ 登录页，用来验证六件事——
 
 1. weapp-vite 的 Vite 8 编译链能产出 weapp 包（`wv build` → `dist/`）；
 2. pnpm 符号链接的 platform-any 共享包（`@walnut/contract` / `@walnut/types` /
    `@walnut/utils`）能被 `resolve.conditions` 的 `source` 条件直接吃源码——共享包源码
    不引入 Node API，vendor 仅有 guarded 探测；
 3. axios + `@wevu/web-apis` 能在小程序构建期解析，首页能打真实后端接口；
-4. 主包 ≤ 2MB（`scripts/check-main-package-size.ts` 在 `build` 后置跑）。
+4. 运行期语言包 / 亮暗主题 / 三层登录守卫可用（OPAQUE 登录本身受运行时与服务端门槛限制，
+   见 D24，不要当成已通）；
+5. 方案 C 动态菜单：page registry 定 tab 成员，菜单投影只做顺序 / 文案 / 图标 / 徽标 /
+   可见性与二级入口（R1 用 DB 导出的 fixture）；
+6. 主包 ≤ 2MB（`scripts/check-main-package-size.ts` 在 `build` 后置跑）。
 
 技术栈：**weapp-vite 7.13.0 + wevu 7.13.0**（严格同版本）、Vue 3 SFC、Wot UI 2.5.1
 （官方 `WotUiResolver` 兼容层，版本由本仓自行验收）、Tailwind CSS 4（weapp-vite 内置，`rem2rpx`）。
 迁移前的 Taro / Webpack5 链已完整退场（依赖、catalog、overrides、audit 投影、knip 均无残留）。
 
-## 验证边界：L0 已验证 / L1 待微信开发者工具
+## 验证边界：L0 / L1 均已验证
 
 - **L0（2026-12-10 已全绿，无需 DevTools）**：`wv prepare`、`wv build`、`wv analyze --budget-check`、
   两段 `vue-tsc` 类型检查、ESLint、纯逻辑 vitest、`test:runtime` headless 渲染、
   主包体积门禁、`pnpm prepush`。
-- **L1（待本机配好微信开发者工具后回归）**：首页真实请求后端（成功 / 失败态）、
-  三个 tab 的真实切换、Wot UI 组件在 DevTools 里的渲染、`test:weapp` 的 automator 断言。
-  这些项**尚未在真实 DevTools 中验证**；不要把 L0 的编译级结论当运行期结论。
+- **L1（2026-12-10 已验证）**：首页真实语言包请求（成功 / 失败态）、三个 tab 的真实切换、
+  Wot UI 组件在 DevTools 里的渲染、`test:weapp` automator 9/9。登录页 UI 与三层守卫已验，
+  **OPAQUE 登录本身仍不可用**（小程序无标准 WebAssembly / 安全随机数，服务端还有 CAP / Sign /
+  RT cookie 门槛，见 D23 / D24）；不要把「登录页可打开」当成「登录链路已通」。
 
 ## 目录结构
 
@@ -37,20 +43,28 @@ apps/miniapp/
 ├─ vitest.runtime.config.ts     # weapp-vite/test headless 渲染
 ├─ vitest.e2e.config.ts         # automator（DevTools）用例
 ├─ scripts/
-│  └─ check-main-package-size.ts
+│  ├─ check-main-package-size.ts
+│  └─ generate-tabbar-icons.ts  # 生成 static/tabbar/*.png（产物提交，不手改）
 ├─ test/
-│  ├─ runtime/home.spec.ts      # headless：mock 网络 + 真实编译产物
+│  ├─ runtime/                  # headless：home / login / components / profile / navigation
 │  └─ weapp.e2e.spec.ts         # automator：打开应用根目录
 ├─ types/                       # vite-env / 静态资源模块声明
 └─ src/
    ├─ app.vue                   # defineAppJson(pages / tabBar / window) + 全局样式入口
    ├─ app.css                   # @import 'tailwindcss' + 全局基线
-   ├─ pages/{home,components,profile}/index.vue
+   ├─ app-page-registry.ts      # 构建期页面 / tab 成员真源（app.vue 相对导入）
+   ├─ pages/{home,components,profile,about,login}/index.vue
+   ├─ custom-tab-bar/           # tabBar.custom 的约定入口（index.vue + index.wxss）
+   ├─ navigation/               # menu-projection 纯函数 + 运行期投影 / tabBar 同步
+   ├─ i18n/                     # 运行期语言包、chrome 本地化、主题
+   ├─ transitions/              # 页面进场过渡配置
+   ├─ composables/              # keep-alive 数据 / ref 缓存
    ├─ components/PageShell/     # index.ts（导出）+ index.vue（实现）+ index.wxss
    ├─ http/
    │  ├─ http-client.ts         # 纯逻辑：信封解包（unwrapEnvelope）/ MiniAppHttpError / HttpClient
    │  └─ axios-client.ts        # 传输层：@walnut/http 的 Axios 实例 + 信封 responseInterceptors
-   └─ api/locale.ts             # 语言包接口（contract 路由常量）
+   ├─ api/{auth,auth-token,locale}.ts
+   └─ static/tabbar/            # 生成的原生 tabBar 图标（普通 / 选中）
 ```
 
 `.weapp-vite/` 是 `wv prepare` 再生的类型与构建缓存，已 gitignore；`dist/` 是构建产物，同样不进仓。
@@ -60,8 +74,8 @@ apps/miniapp/
 ### 微信开发者工具（L1 与 `test:weapp` 的前置）
 
 1. 安装**微信开发者工具 Windows 64 位稳定版**（图形化安装，命令行安装器不代为登录）。
-2. 打开工具，**扫码登录**微信账号（`project.config.json` 当前是 `touristappid` 游客模式；
-   接真实小程序时换成微信公众平台的 AppID）。
+2. 打开工具，**扫码登录**有该小程序开发者权限的微信账号（`project.config.json` 已配置
+   真实 AppID `wx9028775f9f42e6aa`；换主体 / 换小程序时同步修改）。
 3. 工具里进 **设置 → 安全设置**，打开 **服务端口（CLI / HTTP 调用）**。automator 与
    `test:weapp` 都依赖它；不开时用例会优雅 skip 并提示缺什么。
 
@@ -114,6 +128,9 @@ automator 也按同样方式打开应用根目录。
   非敏感、进仓库。
 - `apps/miniapp/.env.production`：`https://<your-domain>/w/v1` 占位，**上传前必须替换**为
   微信公众平台「开发管理 → 服务器域名」登记的 https 合法域名。**不要把 `127.0.0.1` 带进生产包。**
+- `.env` 的 `VITE_SERVER_STATIC_PUBLIC_KEY` 是 OPAQUE 服务端静态公钥（非私钥），admin 侧
+  同名变量消费；必须与后端 `AUTH_OPAQUE_SECRET` 同源，否则登录以 `SERVER_KEY_MISMATCH`
+  失败。按环境轮换 secret 时要在对应 `.env.*` 覆盖该值。
 - `src/**` 不硬编码 base：axios 实例只在 `src/http/axios-client.ts` 读一次
   `import.meta.env.VITE_MINIAPP_API_BASE_URL`，页面展示的也是这个构建期值。
 
@@ -123,11 +140,21 @@ automator 也按同样方式打开应用根目录。
 - 真机 / 体验版 / 线上：改回 `true`，并在微信后台登记 https 合法域名。换域名 + 改 `urlCheck`
   是同一组发布前置，缺一不可。
 
-## tabBar：纯文字三 tab
+## tabBar：page registry + custom-tab-bar（方案 C）
 
-Batch 3 决定保持**纯文字 tabBar**（首页 / 组件 / 我的），不引入图标二进制与 `weapp.copy`
-配置。要加图标时：把 PNG 放 `src/static/tabbar/`，在 `src/app.vue` 的 `defineAppJson`
-里补 `iconPath` / `selectedIconPath`，并确认 weapp-vite 把它们发射进 `dist/`；README 同步更新。
+- `src/app-page-registry.ts` 是**构建期**页面 / tab 成员真源：`app.vue` 的 `defineAppJson`
+  由它生成 `pages` 与 `tabBar.list`（必须相对导入 —— 宏求值阶段由 Node 执行 registry，
+  `@/` 别名会 `UNRESOLVED_IMPORT`）。tab 成员必须 2–5 项，新增页面要同时改 registry 与
+  `src/pages/**/index.vue`（registry 测试双向校验）。
+- `tabBar.custom: true` 时底栏由 `src/custom-tab-bar/` 渲染（按目录约定被框架发现，自动产出
+  4 件套）。菜单投影只能在这组固定成员内重排 / 改文案 / 图标 / 徽标 / 隐藏；每个 tab 页的
+  `onShow` 调 `syncCustomTabBar()` 同步选中态。custom 模式下 `wx.setTabBarItem` 失效。
+- 图标由 `pnpm --filter @walnut/miniapp generate:tabbar-icons` 生成到 `src/static/tabbar/`
+  （81×81 PNG，普通 / 选中各一套），产物提交仓库、不要手改；重新生成后确认 `wv build`
+  把它们发射到 `dist/static/tabbar/`。
+- 降级路径：把 `CUSTOM_TAB_BAR` 改成 `false` 走原生 tabBar（`applyTabBarTexts` 用
+  `wx.setTabBarItem` 覆盖文案 / 图标；原生接口不能重排 / 隐藏，成员仍由 registry 决定），
+  同时同步改 `app-page-registry.test.ts` 的开关断言。
 
 ## 主包 2MB 门禁
 
@@ -148,12 +175,15 @@ pnpm --filter @walnut/miniapp test:runtime  # headless 渲染（需一次完整�
 pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 automator
 ```
 
-- **`test`**：只测 `src/http/http-client.ts` 的信封纯逻辑与 `axios-client` 的实例接缝
-  （断言构造参数 + `vi.spyOn(axiosInstance, 'request')`）；不启动真实请求、不加载微信全局。
+- **`test`**：纯逻辑单测 —— 信封解包 / axios 实例接缝与 401 快照、token store 与 storage
+  边界、三层守卫、菜单投影、keep-alive、过渡名、fixture 形状；不启动真实请求、不加载微信全局。
 - **`test:runtime`**：用 `weapp-vite/test` 的 `buildTestArtifact()` + `createTestProject()`
-  编译并挂载首页；网络由 `host.request` mock（返回 JSON 文本，见 `MIGRATION-DECISIONS.md`
-  D21），**不需要 DevTools，也不依赖真实后端**。与 `test` 分开是因为它要跑一次完整编译。
-- **`test:weapp`**：先 `build:weapp`，再用 `@weapp-vite/miniprogram-automator` 启动开发者工具。
+  编译并挂载 home / login / components / profile / navigation 五个 spec；网络由 `host.request`
+  mock（返回 JSON 文本，见 `MIGRATION-DECISIONS.md` D21），**不需要 DevTools，也不依赖真实后端**。
+  与 `test` 分开是因为它要跑一次完整编译。
+- **`test:weapp`**：先 `build:weapp`（production 模式，`.env.production` 是占位域名，首页
+  允许走错误态），再用 `@weapp-vite/miniprogram-automator` 启动开发者工具；登录链路用
+  stub token 绕过 OPAQUE（D25 / D28）。
   前置与降级：
   - `dist/app.json` 存在；
   - 本机装了微信开发者工具，且「设置 → 安全设置」打开了 CLI / HTTP 调用；
@@ -166,7 +196,8 @@ pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 aut
 本端没有 `miniprogram-ci`、不产出任何 CI 发版资产；发布链路是开发者工具 + 微信公众平台：
 
 1. 装好并登录开发者工具（见「本机环境准备」）。
-2. 把 `project.config.json` 的 `appid` 从 `touristappid` 换成真实小程序 AppID。
+2. 确认 `project.config.json` 的 `appid` 是目标小程序 AppID（当前已配置
+   `wx9028775f9f42e6aa`；换主体 / 换小程序时修改）。
 3. 上传前把 `setting.urlCheck` 改回 `true`，并在微信公众平台登记接口的 https 合法域名；
    同时把 `.env.production` 的占位域名换成同一域名。
 4. 在开发者工具里打开 `apps/miniapp`，点 **预览** 扫码真机自测；确认后点 **上传**，
@@ -210,7 +241,8 @@ pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 aut
 - 分支：`feat/weapp-vite-migration`；Batch 0–6 已全部提交。
 - 大纲与批次判据：[`MIGRATION-PLAN.md`](./MIGRATION-PLAN.md)；逐条决策与实测约束：
   [`MIGRATION-DECISIONS.md`](./MIGRATION-DECISIONS.md)。
-- 当前口径：**L0 全绿、L1 待 DevTools**（见文首）。L1 回归通过前，不把本端描述为
-  “已在真机 / DevTools 验证”。
+- 当前口径：**L0 / L1 均已验证**（见文首）；R1 动态菜单 fixture 投影已落地（M3），M4 登录
+  真实可用仍待 D24 路线拍板。其余里程碑见
+  [`miniapp-roadmap.md`](../docs/src/zh-CN/content/plans/miniapp-roadmap.md)。
 - 不要重新引入 Taro 依赖或旧 Webpack5 构建链；共享包接入只走 `resolve.conditions` 的
   `source` 条件，不要再加 `compile.include` / webpack alias 两层 hack。

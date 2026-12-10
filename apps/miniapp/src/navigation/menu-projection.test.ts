@@ -187,6 +187,24 @@ describe('projectMenu（方案 C 纯函数）', () => {
     expect(visibleTabs(result)).toHaveLength(2)
   })
 
+  it('catalog 的 show=false 连子项一起隐藏（与 admin 侧栏子菜单语义一致）', () => {
+    const result = projectMenu({
+      menuTree: [
+        {
+          type: 'catalog',
+          name: 'HiddenGroup',
+          meta: { show: false },
+          children: [menuNode('miniapp/about', { order: 1 })],
+        },
+      ],
+      permissionStrings: null,
+      registry: APP_PAGE_REGISTRY,
+    })
+
+    expect(result.entries).toEqual([])
+    expect(result.warnings).toEqual([])
+  })
+
   it('二级入口按 catalog 分组顺序 / 组内 order 排序；无组入口排最前', () => {
     const registry: MiniAppPageEntry[] = [
       tabEntry('miniapp/home', 1),

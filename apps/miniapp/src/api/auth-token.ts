@@ -1,5 +1,6 @@
 import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
 import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
+import { clearKeepAlive } from '@/composables/keep-alive'
 
 /**
  * 登录会话的本地存储（access token + sessionKey + 用户名）。
@@ -146,7 +147,15 @@ export function updateAccessToken(accessToken: string): void {
   authTokenStore.updateAccessToken(accessToken)
 }
 
+/**
+ * 会话边界：清 token 的同时清 keep-alive 缓存。
+ *
+ * 页面缓存里有身份相关的数据（`profile:auth-session`），只在「退出登录」那一条路径清会漏掉
+ * 40102 / 刷新失败 / 外部清 storage 后的重新登录 —— 下一个账号会读到上一个账号的缓存。
+ * keep-alive 是进程内缓存，清空成本可以忽略；所有清会话的入口都走这里。
+ */
 export function clearAuthSession(): void {
+  clearKeepAlive()
   authTokenStore.clear()
 }
 

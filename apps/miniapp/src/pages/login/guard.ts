@@ -15,6 +15,7 @@
  */
 
 import { getAccessToken } from '@/api/auth-token'
+import { clearKeepAlive } from '@/composables/keep-alive'
 
 export const LOGIN_ROUTE = '/pages/login/index'
 export const HOME_ROUTE = '/pages/home/index'
@@ -54,8 +55,15 @@ export function getCurrentRoute(): string {
   }
 }
 
-/** 统一 reLaunch 到登录页（服务端 401 / 本地无 token 都走这里）。 */
+/**
+ * 统一 reLaunch 到登录页（服务端 401 / 本地无 token 都走这里）。
+ *
+ * 这里同时清 keep-alive：能走到登录页说明会话已不可用（token 缺失 / 401 / 刷新失败），
+ * 不能把上一个会话的页面缓存（profile 的 auth-session、语言包等）带进下一次登录。
+ * `clearAuthSession()` 也会清一次；重复清只是代数自增，没有副作用。
+ */
 export function reLaunchToLogin(): void {
+  clearKeepAlive()
   try {
     wx.reLaunch({ url: LOGIN_ROUTE })
   } catch {

@@ -11,22 +11,22 @@
 
 ## 迁移完成状态（2026-12-10）
 
-- **批次**：Batch 0–6 已全部提交、工作区干净。D1–D23 全部闭环（D12 按
-  `MIGRATION-PLAN.md` 的决策摘要补录在下方）。
+- **批次**：Batch 0–6 已全部提交。D1–D23 全部闭环（D12 按 `MIGRATION-PLAN.md` 的决策摘要
+  补录在下方）；D24–D28 为后续调研 / 修复 / R1 落地记录 —— D24 待用户拍板，D25–D28 已落地。
 - **L0（无 DevTools，已全绿）**：`wv prepare` / `wv build` / `wv analyze --budget-check`、
   两段 `vue-tsc`、ESLint、纯逻辑 vitest、`test:runtime` headless、主包体积门禁、`pnpm prepush`。
-- **L1（待微信开发者工具，尚未验证）**：首页真实请求后端（成功 / 失败态）、三个 tab 的真实切换、
-  Wot UI 组件在 DevTools 中的渲染、`test:weapp` 的 automator 断言。L1 通过前，任何文档都不得把
-  本端表述为「已在 DevTools / 真机验证」。
-- **开放问题**：生产 API 合法域名未定（`.env.production` 仍是占位）；`project.config.json` 的
-  appid 仍为 touristappid、`urlCheck` 上线前改回 true；Wot UI 2.5.1 的对象形式
-  `v-bind` 视觉降级（D20，2.5.1 未修，等上游）；headless 是否纳入 `pnpm test`（当前独立 `test:runtime`）；
-  tabBar 是否加图标（当前纯文字）；`@weapp-vite/oxlint` / `@weapp-vite/oxfmt` 的 P2 试点；
-  `@walnut/http` 是否上收 `platform-any`（D6 长期方向，独立 ADR）。
+- **L1（2026-12-10 已验证）**：首页真实语言包请求（成功 / 失败态）、三个 tab 的真实切换、
+  Wot UI 组件在 DevTools 中的渲染、`test:weapp` automator 9/9。登录页 UI 与三层守卫已验；
+  **OPAQUE 登录本身仍不可用**（运行时 WebAssembly + 服务端 CAP / Sign / RT cookie 门槛，见 D24）。
+- **开放问题**：生产 API 合法域名未定（`.env.production` 仍是占位）；appid 已配置为
+  `wx9028775f9f42e6aa`，`urlCheck` 上线前改回 true；Wot UI 2.5.1 的对象形式
+  `v-bind` 视觉降级（D20，2.5.1 未修，等上游）；headless 是否纳入 `pnpm test`（当前独立
+  `test:runtime`）；`@weapp-vite/oxlint` / `@weapp-vite/oxfmt` 的 P2 试点；`wv dev` watch 链路
+  尚未纳入 L0/L1 清单。`@walnut/http` 已上收 `platform-any`（ADR 0041），不再是开放项。
 - **验收口径**：实现已完成，验收分层如上；批次判据保留在 `MIGRATION-PLAN.md`，不事后改写。
-- **L1 回归步骤（用户配好 DevTools 后）**：① 安装微信开发者工具并扫码登录，设置 → 安全设置 →
+- **L1 回归步骤（本机已配好 DevTools）**：① 微信开发者工具扫码登录，设置 → 安全设置 →
   开启服务端口；② 起后端 `APP_PORT=3300 pnpm dev`（或构建时覆盖基址）；③
-  `pnpm --filter @walnut/miniapp test:weapp`（automator 用例应从 skip 转通过）；④ DevTools 打开
+  `pnpm --filter @walnut/miniapp test:weapp`（无 DevTools 时整组优雅 skip）；④ DevTools 打开
   `apps/miniapp` 目录（不是 dist）手工核验首页请求三态 / 三 tab 切换 / 组件渲染无未注册标签警告；
   ⑤ 补 `wv dev` watch 链路的观察（当前不在 L0/L1 清单内）。
 
@@ -562,7 +562,10 @@ D23 的「登录路线 A–E 待拍板」已有完整调研支撑，报告落在
   推进「会话代数」，旧页面 onUnload / 在途请求的迟到写入被丢弃。
 - `useKeepAliveData` / `useKeepAliveRefs` / `useKeepAliveValue`：有缓存直接 success（不闪骨架）、
   再次 onShow 后台静默刷新（`refreshing`，不阻塞首屏）；无缓存失败才 error。首页 / 组件 / 我的
-  三页接入；退出登录先 `clearKeepAlive()` 再清 token。页面级 token 守卫原样保留，不重复 reLaunch。
+  三页接入；会话边界统一走 `clearAuthSession()` / `reLaunchToLogin()`（两者都会清
+  keep-alive），页面级 token 守卫原样保留、不重复 reLaunch。复审修正：原实现只在 profile
+  退出路径显式 `clearKeepAlive()`，40102 / 刷新失败 / 外部清 storage 后重登会读到上一个
+  账号的 `profile:auth-session` 缓存，现已收口到清会话入口。
 - 实测（DevTools 延迟代理 5s）：首次 loading→success 948；切走切回 success + refreshing；
   reLaunch 后新实例仍走缓存；退出重登后缓存已清、回到 loading。
 
@@ -572,7 +575,7 @@ D23 的「登录路线 A–E 待拍板」已有完整调研支撑，报告落在
   `packages/platform-any/utils-core/src/transition-names.ts`（`@walnut/utils/transition-names`）；
   `@walnut/ui-motion` 改为 re-export，admin import 路径/类型名/值全部不变。
 - 小程序只实现 fade / slide-left / slide-right 子集，`PAGE_TRANSITION_SUBSET` 引用共享常量；
-  默认只启用 fade，slide 等菜单 meta 接入后启用。
+  默认 fade；D28 起 about 页由菜单投影注入 `slide-left`，其余页面仍走默认。
 
 ### 验收
 
@@ -593,7 +596,8 @@ D23 的「登录路线 A–E 待拍板」已有完整调研支撑，报告落在
 - **菜单只做投影**：`src/navigation/menu-projection.ts` 的 `projectMenu()` 处理排序 / 文案 / 图标 /
   徽标 / 可见性、二级入口分组、权限语义（`permissionStrings=null` 只看 show；`[]` 时按
   `meta.permission` 隐藏；有串按 includes）、未知 `component` 丢弃并告警、可见 tab `<2` 整组回落
-  registry、`>5` 截断。`element` 只贡献权限串，`hidden` 永不渲染。
+  registry、`>5` 截断。`element` 只贡献权限串，`hidden` 永不渲染；catalog 的 `meta.show=false`
+  连子项一起隐藏（与 admin 侧栏子菜单同语义，复审补）。
 - **注入**：启动 `initNavigation()` → `configurePageTransition({ routeNames })`（about 页
   `slide-left`，其余默认 fade）+ custom-tab-bar 数据（页面上下文解析 i18n 后经
   `getTabBar()?.setData` 推送，`wx.nextTick` + 50ms 重试覆盖 glass-easel 时序）。
@@ -617,9 +621,10 @@ D23 的「登录路线 A–E 待拍板」已有完整调研支撑，报告落在
 
 ### 验证
 
-- `test` 70（10 files，新增 22）、`test:runtime` 9（5 files）、`test:weapp` 9（1 file，含 about 可达 /
-  tab 顺序 / 选中态）、`types:check`、`lint`、`build:weapp`、`check:size` 1481.1 KB、`boundaries`、
-  `oxfmt` 全绿。
+- `test` 76（10 files；D28 落地时 70，复审补 6 条：catalog 隐藏、会话边界、40101 三分支）、
+  `test:runtime` 9（5 files）、`test:weapp` 9（1 file，含 about 可达 / tab 顺序 / 选中态）、
+  `types:check`、`lint`、`build:weapp`、`check:size` 1481.1 KB（复审复跑 1482.7 KB，±1KB
+  属构建波动）、`boundaries`、`oxfmt` 全绿。
 - 遗留：隐藏 tab 仍可被 `switchTab`/深链打开（当前守卫仍 token-only，R2/M4 应加投影 allowlist）；
   custom-tab-bar 只在 DevTools 验证，正式发布前需真机补验；菜单 icon 目前是白名单映射，R2 建议
   服务端存 icon key。

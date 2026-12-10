@@ -7,7 +7,7 @@ import { initI18n } from '@/i18n'
 import { applyTabBarTexts } from '@/i18n/app-chrome'
 import { handleSystemThemeChange, initTheme } from '@/i18n/theme'
 import { initNavigation, syncCustomTabBar } from '@/navigation/navigation'
-import { getCurrentRoute, LOGIN_ROUTE, shouldRedirectToLogin } from '@/pages/login/guard'
+import { getCurrentRoute, reLaunchToLogin, shouldRedirectToLogin } from '@/pages/login/guard'
 // 构建期页面真源（方案 C）：**必须用相对路径** —— defineAppJson 的宏求值阶段由 Node
 // 直接执行 registry，`@/` 别名会 UNRESOLVED_IMPORT（调研 §2.7 实测）。
 import { APP_PAGE_REGISTRY, APP_TAB_PAGES } from './app-page-registry'
@@ -83,7 +83,8 @@ onShow(() => {
   // **切 tab 不会触发 App.onShow**，已打开页面的兜底在页面级 onShow
   // （guard.ts 的 guardProtectedPageOnShow，见首页 / 组件 / 我的）。
   if (shouldRedirectToLogin({ accessToken: getAccessToken(), route: getCurrentRoute() })) {
-    wx.reLaunch({ url: LOGIN_ROUTE })
+    // 用 guard 的统一入口：它会先清 keep-alive，避免上一个会话的页面缓存带进下一次登录。
+    reLaunchToLogin()
   }
 })
 

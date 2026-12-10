@@ -15,7 +15,7 @@
 > [多端认证升级计划](../../plans/auth-multi-client-upgrade-plan.md)，**只引用、不修改**。
 > 模块级现状以 [backend/modules/auth.md](../../backend/modules/auth.md) 与
 > [ADR 0027](../../adr/0027-data-scope-row-level-six-tier-and-rls.md) 为准。
-> **侧边栏说明**：按本次任务约束只新增正文文件，未改 `apps/docs/.vitepress/config`；侧边栏挂载留作后续单独提交。
+> **侧边栏**：已挂载到「后端评审」分组（2026-12-10）。
 
 ---
 
@@ -158,7 +158,7 @@ mobile-app 之间语义完全相同；权限集、会话策略、MFA 档位、�
 - `apps/server/apps/api/src/modules/auth/auth.controller.ts:48-79`：signout 同样以 RT cookie 为唯一凭据；
 - `apps/server/libs/auth/src/dto/auth.dto.ts:14-24`：登录成功响应只有 `accessToken + sessionKey`，**不返回 RT**；
 - `apps/miniapp/src/api/auth.ts:22-31`：小程序端自述两层服务端门槛（登录链不在 SignFree/CapFree 名单 + RT 是 HttpOnly cookie 无 cookie jar）；
-- `apps/miniapp/AGENTS.md:98`（D23）：OPAQUE / RT 阻塞，明确「不要降级明文口令」。
+- `apps/miniapp/AGENTS.md:85`（D23 / D24）：OPAQUE / RT 阻塞与登录路线，明确「不要降级明文口令」。
 
 **问题描述**
 
@@ -666,8 +666,8 @@ OTP 是登录链里唯一「无密码」的凭据面，但它的消费语义没�
 - `apps/admin/src/store/modules/app/app-security.ts:50-55`、`:106`：RSA 私钥与 `sessionKey` 同样持久化；
 - `packages/platform-web/client/src/persistent/storage/localStorage.ts:1-23`：底层就是 `window.localStorage`；
   `packages/platform-web/client/src/persistent/enhance/sync.ts:1-54` 的「加密」是客户端内置密钥的对称加密，不构成安全边界；
-- `apps/miniapp/src/api/auth-token.ts:44`、`:110`：`wx.setStorageSync` 明文存 AT/session；
-- `apps/miniapp/AGENTS.md:98`：小程序侧已承认安全存储缺失。
+- `apps/miniapp/src/api/auth-token.ts:45`、`:111`：`wx.setStorageSync` 明文存 AT/session；
+- `apps/miniapp/AGENTS.md:85`：小程序侧已承认安全存储缺失。
 
 **问题描述**：`sessionKey` 是双因子签名的根密钥（服务端只存 hash），与 AT 放在同一个可被 XSS 读取的存储里。
 XSS 一次即可同时拿到「令牌 + 签名能力」，服务端的双因子签名对此不设防。
@@ -1046,7 +1046,7 @@ P2-1 的 AuthorizationProvider + P2-5 的独立权限表是把「资源/动作�
 | 项                          | 为什么要运行时                                                                              | 建议验证方式                                                                                                                   |
 | --------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | socket/SSE 真实可达性与鉴权 | 静态只能看到装饰器与路由；反代/端口/UA 会改变结论                                           | 部署后从公网分别访问 `/socket/*`、SSE 端点；核对 nginx `location` 与 `Sec-WebSocket-*`                                         |
-| AUTHZ-06 的越界链           | 需要真实 JWT/RT、签名握手、TOTP 绑定、多角色 junction 与 roleMode 切换                      | 按 0.4 链路 A：先验 visitor-only 必须失败（40105），再验 visitor+业务角色在 COMBINE/switchable 与两种 `findByIds` 顺序下的结果 |
+| AUTHZ-06 的越界链           | 需要真实 JWT/RT、签名握手、TOTP 绑定、多角色 junction 与当前角色切换                        | 按 0.4 链路 A：先验 visitor-only 必须失败（40105），再验 visitor+业务角色在 COMBINE/switchable 与两种 `findByIds` 顺序下的结果 |
 | AUTHZ-07 的 update 提权     | 需要 RLS 运行态（`walnut_app` 角色、`set_config`）与 junction 写入                          | 以受限管理员账号更新自己 roles 为 root，刷新后访问 root-only 端点                                                              |
 | RLS 运行时                  | 迁移存在不等于策略生效；连接角色、`FORCE ROW LEVEL SECURITY`、`set_config` 事务边界都要实测 | 用应用角色连库，分别以 anonymous/scoped/system 模式查询注册表与豁免表                                                          |
 | 微信真机                    | 小程序 WASM/WebCrypto/cookie 能力只能在真机确认                                             | 真机跑 OPAQUE 能力探测；确认 `wx.setStorageSync` 的隔离与清除行为                                                              |

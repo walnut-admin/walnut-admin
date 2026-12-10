@@ -37,13 +37,13 @@ export interface MiniAppPageEntry {
   kind: MiniAppPageKind
   /** 菜单 title 缺失 / 语言包缺词条时的兜底文案。 */
   fallbackTitle: string
-  /** 未登录是否允许进入（登录页唯一 false）。 */
+  /** 未登录是否允许进入（登录页唯一 false；页面 onShow 守卫仍按页面显式注册）。 */
   requiresAuth: boolean
   /** 导航栏 / tab 文案的 i18n key；缺省只用 fallbackTitle。 */
   titleKey?: string
   /** 仅 kind='tab'：tab 候选默认值。 */
   tab?: MiniAppTabConfig
-  /** 页面级权限码；空表示只要求登录（真正的安全仍由服务端接口保证）。 */
+  /** 页面级权限码；v1 只登记不驱动（R2 allowlist），真正的安全仍由服务端接口保证。 */
   permission?: string
   /** 页面级 keep-alive 提示；v1 只登记，不驱动（tab 页实例本来常驻）。 */
   keepAlive?: 'instance' | 'storage' | false

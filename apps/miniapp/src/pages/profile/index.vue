@@ -7,7 +7,7 @@ import { signout } from '@/api/auth'
 import { clearAuthSession, decodeAccessTokenPayload, getAuthSession } from '@/api/auth-token'
 import { TAB_PAGE_SHELL_CLASS } from '@/app-page-registry'
 import PageShell from '@/components/PageShell/index.vue'
-import { clearKeepAlive, keepAliveKey } from '@/composables/keep-alive'
+import { keepAliveKey } from '@/composables/keep-alive'
 import { useKeepAliveValue } from '@/composables/useKeepAlive'
 import { t, useI18n } from '@/i18n'
 import { applyTabBarTexts, usePageTitle } from '@/i18n/app-chrome'
@@ -83,8 +83,8 @@ function performSignout() {
   // 期间 token 仍在，登录页 onLoad 的 shouldLeaveLogin 会把人又折返首页；请求失败
   // 时更会停留在「已退出但首页可进」的状态。服务端撤 RT 是 best-effort（RT 是
   // HttpOnly cookie，小程序无 cookie jar，见 src/api/auth.ts 文件头）。
-  // 会话边界：首页语言包 / 组件页演示态等 keep-alive 缓存一并清空。
-  clearKeepAlive()
+  // 会话边界：clearAuthSession() 清 keep-alive（首页语言包 / 组件页演示态等），
+  // reLaunchToLogin() 再兜底一次；两处都幂等，重复清只是代数自增。
   clearAuthSession()
   reLaunchToLogin()
   void signout()
