@@ -132,24 +132,25 @@ export class SysMenuSharedService {
   ) {
     const { menus, roleNames } = await this.roleSharedService.getCoreMenus(user)
 
-    // root/visitor has all permissions —— 只看首角色（junction 顺序的第一位）
     // AUTHZ-06（2026-12-10）：visitor **不再**被特殊化为「全菜单」。旧的
     // `primaryRole === VISITOR → findAllMenus()` 会让 visitor+业务角色的 COMBINE 账号
     // 拿到全站权限串（权限守卫只在 SWITCH+当前 visitor 时执行白名单）。visitor 现在
     // 走普通角色菜单（只能拿到 role_menu 里显式授予的只读项）。
-    const primaryRole = roleNames[0]
+    //
+    // P2（第二轮复审）：root 短路改用 `includes` —— 与 permission.guard / roles.guard
+    // 的 live membership 判据一致，不再因 junction 顺序把 root 排在后面而漏掉全量。
+    const hasRoot = roleNames.includes(Role.ROOT)
     // P1-1：权限计算按账号域隔离 —— root 的全量短路只覆盖本 realm，非 root 的根
     // 节点与角色菜单也按 realm 过滤（app 用户不会因为残留跨域绑定看到后台菜单）。
     const realm = user.realm ?? 'admin'
     // P3-18：非 root 路径也取**全部根**（此前 findRootMenu 只取一根，多根部署下
     // 其他根下的授权菜单在 arrToTree 里成为孤儿子树被丢弃）
-    const menuArr: (SysMenuEntity | null | ISysMenuAssembled)[] =
-      primaryRole === Role.ROOT
-        ? await this.sysMenuRepoService.findAllMenusByRealm(realm)
-        : [
-            ...(await this.sysMenuRepoService.findAllRootMenusByRealm(realm)),
-            ...menus.filter((menu) => (menu.realm ?? 'admin') === realm),
-          ]
+    const menuArr: (SysMenuEntity | null | ISysMenuAssembled)[] = hasRoot
+      ? await this.sysMenuRepoService.findAllMenusByRealm(realm)
+      : [
+          ...(await this.sysMenuRepoService.findAllRootMenusByRealm(realm)),
+          ...menus.filter((menu) => (menu.realm ?? 'admin') === realm),
+        ]
 
     // B5：实体（拍平列）→ meta 组装回对象的 POJO（assembleSysMenu 幂等，role populate
     // 侧已组装的行重复调用结果不变）；PG 实体即 POJO，无需 toObject

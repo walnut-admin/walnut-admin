@@ -1,6 +1,6 @@
 import { Body, Controller, HttpCode, HttpStatus, Post, Req } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import { AuthCookieService, AuthSuccessDTO } from '@walnut-server/auth'
+import { AuthCookieService, AuthSuccessDTO, resolveClientContext } from '@walnut-server/auth'
 
 import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
@@ -115,6 +115,13 @@ export class SysUserMfaWebauthnController {
       ctx.em,
     )
     this.authCookieService.setRTJtiCookie(req, newJti)
-    return new AuthSuccessDTO({ accessToken })
+
+    // P1-2：非浏览器端把轮换后的新 jti 回 body（与 OTP / refresh 同形）
+    const clientContext = resolveClientContext(req)
+    return new AuthSuccessDTO({
+      accessToken,
+      clientType: clientContext.clientType,
+      ...(clientContext.isBrowser ? {} : { refreshToken: newJti }),
+    })
   }
 }

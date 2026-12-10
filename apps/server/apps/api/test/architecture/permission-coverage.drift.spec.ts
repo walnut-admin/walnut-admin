@@ -13,7 +13,9 @@ import { ROUTE_COVERAGE_EXEMPTIONS } from './permission-coverage.registry'
  * `/auth/keys` 就是这样把 vendor key 暴露给了任意登录用户（AUTHZ-11）。
  *
  * 判据：
- * 1. 扫描 `apps/api/src/**\/*.controller.ts` 里的全部 HTTP handler（`@Get/@Post/...`）；
+ * 1. 扫描 `apps/api/src/**` 与 `libs/**` 下**全部 `.ts` 源文件**（排除 `__tests__` /
+ *    `*.spec.ts` / `*.test.ts` / `*.d.ts`），解析出所有带 `@Controller(...)` 的类 ——
+ *    **不按文件名过滤**：`foo.routes.ts` / `foo.module.ts` 里的 controller 同样必须被扫到；
  * 2. `@WalnutAdminGuardJwtFree()` / `@WalnutAdminGuardJwtOptional()` 视为公开端点，
  *    不要求授权元数据（匿名可达是显式声明，不是漏挂）；
  * 3. 其余 handler 必须在**类级或方法级**挂 `WalnutAdminDecoratorHasPermission` 或
@@ -64,16 +66,28 @@ interface IHandlerInfo {
   hasAuthorization: boolean
 }
 
-function walkControllerFiles(dir: string, out: string[] = []): string[] {
+function isTestFileName(name: string): boolean {
+  return name.endsWith('.spec.ts') || name.endsWith('.test.ts') || name.endsWith('.d.ts')
+}
+
+/**
+ * 全量源文件遍历（**不**按 `.controller.ts` 后缀过滤）。
+ *
+ * 只排除测试 / 构建产物：`__tests__` / `node_modules` / `dist`，以及
+ * `*.spec.ts` / `*.test.ts` / `*.d.ts`。controller 放在 `*.routes.ts` / `*.module.ts`
+ * 里也必须进入扫描集 —— 旧实现按后缀收文件，这类文件会整份逃逸。
+ */
+function walkSourceFiles(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue
     const full = join(dir, entry.name)
     if (entry.isDirectory()) {
-      if (entry.name === 'node_modules' || entry.name === 'dist') continue
-      walkControllerFiles(full, out)
+      if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '__tests__')
+        continue
+      walkSourceFiles(full, out)
       continue
     }
-    if (entry.isFile() && full.endsWith('.controller.ts')) {
+    if (entry.isFile() && entry.name.endsWith('.ts') && !isTestFileName(entry.name)) {
       out.push(full)
     }
   }
@@ -149,10 +163,9 @@ function collectHandlers(file: string): IHandlerInfo[] {
   return handlers
 }
 
-/** 文件里带 `@Controller(...)` 的类名（用于「存在未扫描 controller」自检） */
-function collectControllerClassNames(file: string): string[] {
-  const source = readFileSync(file, 'utf8')
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+/** 源码里带 `@Controller(...)` 的类名（与文件名无关；注释里的文本不会被误认） */
+function controllerClassNamesFromSource(source: string, fileName = 'inline.ts'): string[] {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true)
   const names: string[] = []
 
   const visit = (node: ts.Node) => {
@@ -168,7 +181,12 @@ function collectControllerClassNames(file: string): string[] {
   return names
 }
 
-const controllerFiles = CONTROLLER_ROOTS.flatMap((root) => walkControllerFiles(root))
+function collectControllerClassNames(file: string): string[] {
+  return controllerClassNamesFromSource(readFileSync(file, 'utf8'), file)
+}
+
+const sourceFiles = CONTROLLER_ROOTS.flatMap((root) => walkSourceFiles(root))
+const controllerFiles = sourceFiles.filter((file) => collectControllerClassNames(file).length > 0)
 const allHandlers = controllerFiles.flatMap((file) => collectHandlers(file))
 const uncovered = allHandlers.filter((h) => !h.isPublic && !h.hasAuthorization)
 
@@ -244,13 +262,28 @@ describe('p0-3 · 授权覆盖门禁（非公开 handler 必须有权限/角色�
     ).toEqual([])
   })
 
-  it('不存在「写了 @Controller 却未被解析」的文件（扫描面自检）', () => {
-    const unparsed = controllerFiles.filter((file) => {
-      const source = readFileSync(file, 'utf8')
-      return source.includes('@Controller(') && collectControllerClassNames(file).length === 0
-    })
+  it('扫描面覆盖所有含 @Controller 的 .ts 源文件（不按文件名过滤）', () => {
+    const expected = CONTROLLER_ROOTS.flatMap((root) => walkSourceFiles(root)).filter(
+      (file) => collectControllerClassNames(file).length > 0,
+    )
+    const actual = new Set(controllerFiles)
+    const missing = expected.filter((file) => !actual.has(file))
 
-    expect(unparsed, `以下 controller 文件未被扫描器解析：\n${unparsed.join('\n')}`).toEqual([])
+    expect(missing, `以下含 @Controller 的源文件未被扫描集覆盖：\n${missing.join('\n')}`).toEqual(
+      [],
+    )
+
+    // 对照组：文件名不是 *.controller.ts 时也必须识别（旧实现的后缀过滤会漏掉）
+    expect(
+      controllerClassNamesFromSource(
+        "import { Controller, Get } from '@nestjs/common'\n@Controller('demo')\nexport class FooRoutes {\n  @Get()\n  x() {}\n}",
+        'foo.routes.ts',
+      ),
+    ).toEqual(['FooRoutes'])
+    // 注释里的 @Controller( 文本不能被当成 controller
+    expect(
+      controllerClassNamesFromSource("// @Controller('fake')\nexport class NotAController {}"),
+    ).toEqual([])
   })
 
   it('相对路径可打印（失败时可直接定位文件）', () => {

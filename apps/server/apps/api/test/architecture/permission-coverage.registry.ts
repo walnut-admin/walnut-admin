@@ -1,8 +1,8 @@
 /**
  * 非公开路由的授权覆盖豁免登记表（P0-3，2026-12-10）。
  *
- * 判据（`permission-coverage.drift.spec.ts`）：扫描 `apps/api/src/**\/*.controller.ts`
- * 的每个 HTTP handler ——
+ * 判据（`permission-coverage.drift.spec.ts`）：扫描 `apps/api/src/**` 与 `libs/**` 下全部
+ * `.ts` 源文件（排除测试），解析每个带 `@Controller(...)` 的类的 HTTP handler ——
  * - `@WalnutAdminGuardJwtFree()` / `@WalnutAdminGuardJwtOptional()` 视为公开（匿名可达）；
  * - 其余 handler 必须挂授权元数据（`@WalnutAdminDecoratorHasPermission` 或
  *   `@WalnutAdminDecoratorHasRole`，类级或方法级），否则必须在本表登记。

@@ -1,10 +1,13 @@
 import { promisify } from 'node:util'
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import { AuthSessionService } from '@walnut-server/auth'
+import {
+  AuthClientPolicyService,
+  AuthSessionService,
+  validateAccessPayload,
+} from '@walnut-server/auth'
 import { AppTechCacheAuthzService, AppTechCacheDeviceService } from '@walnut-server/cache'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { getWalnutAdminCookie } from '@walnut-server/cookie'
+import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { SysDeviceRepositoryService } from '@walnut-server/system'
 import { AppTokenService } from '@walnut-server/token'
 import { RequestHeaders } from '@walnut/contract/http'
@@ -20,6 +23,8 @@ import { ISocket } from './socket'
  */
 @Injectable()
 export class SocketAuthMiddleware {
+  private readonly logger = new Logger(SocketAuthMiddleware.name)
+
   constructor(
     private readonly configService: ConfigService,
     private readonly tokenService: AppTokenService,
@@ -29,6 +34,8 @@ export class SocketAuthMiddleware {
     private readonly deviceRepo: SysDeviceRepositoryService,
     // P0-2：撤销版本在 WS 握手侧同样生效（否则角色变更/禁用后旧 AT 仍能收实时事件）
     private readonly cacheAuthzService: AppTechCacheAuthzService,
+    // P1-8：realm/ct/share_token 校验与 HTTP 同源
+    private readonly clientPolicyService: AuthClientPolicyService,
   ) {}
 
   /**
@@ -61,10 +68,10 @@ export class SocketAuthMiddleware {
 
   async middleware(socket: ISocket, next: (err?: Error) => void) {
     try {
-      // 1. get cookies
+      // 1. get cookies（兼容 Web 的签名 DEVICE_ID cookie）并读取设备 id
       const req = socket.request as IWalnutAdminExpressRequest
       await this.parseCookie(req)
-      const deviceId = getWalnutAdminCookie(req, WalnutAdminConstCookieKeys.DEVICE_ID)
+      const deviceId = getWalnutAdminDeviceId(req)
 
       // 2. get access token from handshake headers
       const authHeader = socket.handshake.headers.authorization?.replace('Bearer ', '') as string
@@ -79,21 +86,23 @@ export class SocketAuthMiddleware {
 
       if (!payload) return next(new Error('Invalid access token'))
 
-      // 5. session key existence — 与 jwt-access.strategy.validate 的第三重对齐
-      const sessionKeyHash =
-        payload.sid == null || deviceId == null
-          ? null
-          : await this.authSessionService.getAuthSessionKeyHash(
-              payload.userId,
-              deviceId,
-              payload.sid,
-            )
+      // 5. 与 HTTP 侧共用的 AT 校验内核：会话存在 / 绝对上限 / realm·ct / av / 实时快照
+      //    （P1-8：不再只查会话键 + 版本，WS 与 HTTP 的判据保持同源）
+      let user: IWalnutAdminAccessTokenPayload
+      try {
+        user = await validateAccessPayload(payload, deviceId, {
+          authSessionService: this.authSessionService,
+          cacheAuthzService: this.cacheAuthzService,
+          clientPolicyService: this.clientPolicyService,
+          logger: this.logger,
+        })
+      } catch {
+        return next(new Error('Invalid access token'))
+      }
 
-      if (!sessionKeyHash) return next(new Error('Invalid access token'))
-
-      // 5.1 P0-2：授权版本（角色/禁用/改密/全端登出后旧 AT 不得建立实时连接）
-      const versionOk = await this.cacheAuthzService.isVersionCurrent(payload.userId, payload.av)
-      if (!versionOk) return next(new Error('Invalid access token'))
+      if (deviceId === undefined || deviceId === '') {
+        return next(new Error('Device not acceptable'))
+      }
 
       // 5.5 device state — 拍板-4：封禁 / 锁定的设备不允许握手（原先只验 JWT + 会话键，
       // 已封设备照常建连收实时事件）。与 HTTP 侧同口径：行不存在按「设备不可用」拒绝。
@@ -113,7 +122,7 @@ export class SocketAuthMiddleware {
 
       // 6. hang to socket.data
       socket.data = {
-        userId: payload.userId,
+        userId: user.userId,
         deviceId,
         fingerprint,
       }

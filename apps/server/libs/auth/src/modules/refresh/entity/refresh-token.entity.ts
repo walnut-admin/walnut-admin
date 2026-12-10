@@ -10,10 +10,11 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn } from 'typeorm'
  * - idx_rt_expired (expired_at) 服务过期清理 purge job（Q10-b 定案纳入 Phase 3 交付物）。
  */
 @Index('idx_rt_user', ['userId'])
-// F-26：部分唯一索引（DDL 在 migration 1793370000000）—— 把「未撤销现役行恒恰一行」
-// 这条不变量从应用层约定下沉到 DB。只收 revoked = false：revoke-and-insert 轮换的
-// 历轮旧行都是 revoked = true，不参与索引；synchronize 关闭，索引真源是 migration。
-@Index('uq_rt_active_device_user', ['userId', 'deviceId'], {
+// F-26：部分唯一索引（DDL 在 migration 1793370000000，P1-5 由 1793450000000 扩为
+// `(user_id, device_id, client_type)`）—— 把「同设备同端未撤销现役行恒恰一行」这条
+// 不变量从应用层约定下沉到 DB。只收 revoked = false：revoke-and-insert 轮换的历轮旧行
+// 都是 revoked = true，不参与索引；synchronize 关闭，索引真源是 migration。
+@Index('uq_rt_active_device_user', ['userId', 'deviceId', 'clientType'], {
   unique: true,
   where: '"revoked" = false',
 })
@@ -42,8 +43,10 @@ export class AuthRefreshTokenEntity {
   /**
    * P1-2：端类型（RT 行是端级会话策略与跨端混用拒绝的权威来源）。
    * 旧行由迁移回填 `admin-web`；新行按登录入口写入。
+   *
+   * 注：`idx_rt_client_session` 无查询使用点（会话列表按 user_id、刷新按 jti/设备），
+   * 2026-12-11 复审后由迁移 1793450000000 删除，减少写放大。
    */
-  @Index('idx_rt_client_session', ['clientType', 'sessionId'])
   @Column({ type: 'varchar', length: 24, name: 'client_type', default: 'admin-web' })
   clientType: string
 

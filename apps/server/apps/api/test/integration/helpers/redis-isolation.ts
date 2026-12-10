@@ -163,6 +163,31 @@ export async function cleanupStaleCacheKeys(
   return { deleted, keptActive }
 }
 
+/**
+ * 已知测试共享前缀（不含 `*` 全库）：只在**没有任何其他测试 run 活动**时调用。
+ *
+ * `risk:*` / `APP:MURLOCK:*` / `WALNUT_CACHE_BULL*` / `AUTH:DATA_SCOPE:*` 都是
+ * 旧版 run 或另一轮新版 run 也会写入的键；有活跃 run 时清它们会误删对方的登录失败
+ * 计数 / 锁 / 世代。等所有 run 空闲后由下一次 run 收口。
+ */
+const KNOWN_TEST_KEY_PATTERNS = [
+  'risk:*',
+  'APP:MURLOCK:*',
+  'WALNUT_CACHE_BULL*',
+  // data-scope epoch / 描述符刻意裸键（不走 WALNUT_CACHE_ 前缀，避免被监控台清掉）
+  'AUTH:DATA_SCOPE:*',
+] as const
+
+export async function cleanupKnownTestNamespaces(client: RedisClientType): Promise<number> {
+  let deleted = 0
+
+  for (const pattern of KNOWN_TEST_KEY_PATTERNS) {
+    deleted += (await deleteKeysByPattern(client, pattern)).length
+  }
+
+  return deleted
+}
+
 export interface RunRedisCleanupResult {
   deleted: number
   remaining: number

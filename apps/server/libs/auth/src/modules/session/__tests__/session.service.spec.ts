@@ -1,4 +1,6 @@
+import { Buffer } from 'node:buffer'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
+import { WalnutAdminExceptionSessionAbsoluteExpired } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthSessionService } from '../session.service'
 
@@ -49,5 +51,30 @@ describe('authSessionService：会话键 sid 归一', () => {
     expect(cache.delByPattern).toHaveBeenCalledWith(
       `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:u1:d1:aaaaaaaabbbbccccddddeeeeeeeeeeee`,
     )
+  })
+
+  it('touchAuthSessionTTL 遇到绝对过期 → 删键并抛 40123（不是静默返回）', async () => {
+    const cache = {
+      get: vi.fn(async () => ({
+        authSessionKeyHash: Buffer.alloc(32, 1),
+        realm: 'admin',
+        clientType: 'admin-web',
+        absoluteExpiresAt: Date.now() - 1_000,
+      })),
+      expire: vi.fn(async () => undefined),
+      del: vi.fn(async () => undefined),
+      delByPattern: vi.fn(async () => undefined),
+    }
+    const service = new AuthSessionService(
+      cache as never,
+      { getRefreshTokenExpireSeconds: () => 3600 } as never,
+      {} as never,
+    )
+
+    await expect(service.touchAuthSessionTTL('u1', 'd1', 'sid-1')).rejects.toBeInstanceOf(
+      WalnutAdminExceptionSessionAbsoluteExpired,
+    )
+    expect(cache.del).toHaveBeenCalledOnce()
+    expect(cache.expire).not.toHaveBeenCalled()
   })
 })

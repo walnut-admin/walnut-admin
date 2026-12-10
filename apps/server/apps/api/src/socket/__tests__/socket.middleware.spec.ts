@@ -46,6 +46,8 @@ interface SocketOptions {
   token?: string
   /** false = 请求不带设备 cookie（无法构造会话键） */
   deviceCookie?: boolean
+  /** P1-8：非浏览器端 `x-device-id` header */
+  deviceHeader?: string
 }
 
 function createSocket(options: SocketOptions = {}) {
@@ -56,7 +58,10 @@ function createSocket(options: SocketOptions = {}) {
 
   return {
     request: {
-      headers: { [FINGERPRINT_HEADER]: 'spec-fingerprint' },
+      headers: {
+        [FINGERPRINT_HEADER]: 'spec-fingerprint',
+        ...(options.deviceHeader !== undefined ? { 'x-device-id': options.deviceHeader } : {}),
+      },
       cookies: {},
       signedCookies,
     },
@@ -75,8 +80,19 @@ function createMiddleware(
   sessionKeyHash: Buffer | null = Buffer.alloc(32, 3),
   deviceState: { banned: boolean; locked: boolean } | null = { banned: false, locked: false },
   versionCurrent = true,
+  sessionPatch: Record<string, unknown> = {},
 ) {
-  const getSession = vi.fn(async () => sessionKeyHash)
+  // P1-8：WS 与 HTTP 共用 validateAccessPayload —— 会话读取换成 getAuthSessionRecord
+  const getSession = vi.fn(async () =>
+    sessionKeyHash === null
+      ? null
+      : {
+          authSessionKeyHash: sessionKeyHash,
+          realm: 'admin',
+          clientType: 'admin-web',
+          ...sessionPatch,
+        },
+  )
   const getDeviceCache = vi.fn(async () => deviceState)
   const deviceRepo = { findDeviceByDeviceId: vi.fn(async () => null) }
   const middleware = new SocketAuthMiddleware(
@@ -84,10 +100,17 @@ function createMiddleware(
       get: (key: string) => (key === 'app.cookie.secret' ? 'spec-cookie-secret' : undefined),
     } as never,
     createTokenService(),
-    { getAuthSessionKeyHash: getSession } as never,
+    { getAuthSessionRecord: getSession, revokeSession: vi.fn() } as never,
     { getSysDeviceCache: getDeviceCache, setSysDeviceCache: vi.fn() } as never,
     deviceRepo as never,
-    { isVersionCurrent: vi.fn(async () => versionCurrent) } as never,
+    {
+      isVersionCurrent: vi.fn(async () => versionCurrent),
+      getLiveSnapshot: vi.fn(async () => null),
+    } as never,
+    {
+      isClientEnforced: () => false,
+      isShareTokenAllowed: async () => false,
+    } as never,
   )
 
   return { middleware, getSession, getDeviceCache }
@@ -232,6 +255,49 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
 
     expect(next).toHaveBeenCalledTimes(1)
     expect((next.mock.calls[0]?.[0] as Error).message).toBe('Invalid access token')
+    expect(socket.data).toBeUndefined()
+  })
+
+  it('会话绝对上限（P1-6）→ next(Error)，不挂 socket.data', async () => {
+    const { middleware } = createMiddleware(undefined, undefined, true, {
+      absoluteExpiresAt: Date.now() - 1_000,
+    })
+    const token = await createTokenService().generateJwtAccessToken(makePayload())
+    const socket = createSocket({ token })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect((next.mock.calls[0]?.[0] as Error).message).toBe('Invalid access token')
+    expect(socket.data).toBeUndefined()
+  })
+
+  it('非浏览器端 x-device-id header（无 cookie）→ 握手通过（P1-8）', async () => {
+    const { middleware } = createMiddleware()
+    const token = await createTokenService().generateJwtAccessToken(makePayload())
+    const socket = createSocket({ token, deviceCookie: false, deviceHeader: 'spec-device-id' })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledWith()
+    expect(next.mock.calls[0]?.[0]).toBeUndefined()
+    expect(socket.data).toMatchObject({
+      userId: 'spec-user',
+      deviceId: 'spec-device-id',
+    })
+  })
+
+  it('cookie 与 x-device-id 都缺失 → next(Error)', async () => {
+    const { middleware } = createMiddleware()
+    const token = await createTokenService().generateJwtAccessToken(makePayload())
+    const socket = createSocket({ token, deviceCookie: false })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
     expect(socket.data).toBeUndefined()
   })
 })

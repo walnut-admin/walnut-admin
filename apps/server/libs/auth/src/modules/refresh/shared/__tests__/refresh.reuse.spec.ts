@@ -2,6 +2,7 @@ import type { EntityManager } from 'typeorm'
 import type { AuthRefreshTokenEntity } from '../../entity/refresh-token.entity'
 import {
   WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionRefreshTokenExpired,
   WalnutAdminExceptionRefreshTokenReuseDetected,
   WalnutAdminExceptionSessionAbsoluteExpired,
@@ -55,6 +56,7 @@ function makeService(
     clientEnforced?: boolean
     graceSeconds?: number
     shareToken?: boolean
+    policyStatus?: boolean
   } = {},
 ) {
   const updates: unknown[][] = []
@@ -77,6 +79,8 @@ function makeService(
     getReuseGraceSeconds: () => options.graceSeconds ?? 10,
     isClientEnforced: () => options.clientEnforced === true,
     isShareTokenAllowed: async () => options.shareToken === true,
+    resolve: async () => ({ status: options.policyStatus ?? true }),
+    resolveAbsoluteTtlSeconds: async () => 3600,
   }
 
   const service = new AuthRefreshSharedService(
@@ -219,5 +223,19 @@ describe('authRefreshSharedService.getNewAccessToken：P1-2 跨端混用 / P1-6 
       service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRefreshTokenExpired)
     expect(updates).toEqual([])
+  })
+})
+
+describe('authRefreshSharedService.getNewAccessToken：P1 端策略停用', () => {
+  it('policy.status=false → 40122（旧 RT 不能刷到绝对上限）', async () => {
+    const { service } = makeService({ record: row({ clientType: 'miniapp' }), policyStatus: false })
+
+    try {
+      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
+      throw new Error('expected throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+    }
   })
 })

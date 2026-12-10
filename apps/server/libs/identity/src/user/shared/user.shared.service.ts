@@ -139,16 +139,18 @@ export class SysUserSharedService {
       throw new WalnutAdminExceptionBadRequest()
     }
 
+    // P1-6（第二轮复审）：授权版本必须在**写库之前** INCR。旧顺序先写 currentRole
+    // 再 bump —— bump 失败时 DB 已切换、旧 AT 版本未失效（fail-open）。bump 失败即 5xx，
+    // DB 未动；bump 成功但写入失败只是多拒一次旧 AT（fail-closed）。
+    await this.cacheAuthzService.bumpVersion(userId)
+
     const updated = await this.sysUserRepoService.findUserByIdAndUpdate(userId, {
       currentRole: roleId,
     })
 
     // 数据权限一期：SWITCH 模式下 currentRole 直接决定描述符（缓存不带 deviceId），
     // 切换后必须失效，否则最长一个 AT TTL 内仍按旧角色过滤
-    // P0-2：当前角色是授权输入 ⇒ 权限缓存 + live 快照 + 授权版本一并失效
-    // （旧 AT 在下一次请求即 40120，客户端换新 AT 后读到新角色）。
     await this.cachePermissionsService.delPermissionsForUser(userId)
-    await this.cacheAuthzService.bumpVersion(userId)
     await this.dataScopeInvalidator.invalidateForUser(userId)
 
     return updated
@@ -164,12 +166,13 @@ export class SysUserSharedService {
       throw new WalnutAdminExceptionDataNotFound()
     }
 
+    // P1-6：先 bump 后写（理由同 switchRole：bump 失败不得留下“已写库但旧 AT 未失效”）
+    await this.cacheAuthzService.bumpVersion(userId)
+
     const updated = await this.sysUserRepoService.findUserByIdAndUpdate(userId, { roleMode })
 
     // 数据权限一期：COMBINE/SWITCH 的解析口径随 roleMode 变化，缓存必须失效
-    // P0-2：roleMode 同属授权输入 —— 权限缓存/快照/版本一起失效
     await this.cachePermissionsService.delPermissionsForUser(userId)
-    await this.cacheAuthzService.bumpVersion(userId)
     await this.dataScopeInvalidator.invalidateForUser(userId)
 
     return updated
@@ -187,6 +190,12 @@ export class SysUserSharedService {
     em?: EntityManager,
     clientType?: string,
   ) {
+    // P0（第二轮架构复审）：av 必须在**角色组装之前**读取。旧顺序先读角色、后读 av，
+    // T1（读角色）~T2（读 av）之间发生的角色变更会签出「新 av + 旧 root 角色」。
+    // 先读 av 后读角色：若期间发生 bump，AT 的旧 av 会在 generateAuthTokens 的复读
+    // 比较中判为 40120（客户端重试），不会用旧角色冒充新版本。
+    const av = await this.cacheAuthzService.getVersion(payload.id)
+
     // Step 1 - get user with role infos
     const user = await this.getUserWithPopulatedRoles(payload, em)
 
@@ -196,8 +205,13 @@ export class SysUserSharedService {
     // Step 2.5 - get user device trusted status
     const isTrusted = await this.sysUserDeviceSharedService.getUserDeviceTrusted(user.id, deviceId)
 
-    // Step 3 - construct access token payload
-    return this.tokenService.getJwtAccessTokenPayload(user, { isTrusted, clientType })
+    // Step 3 - construct access token payload（av 由签发点复读比对后覆盖）
+    const tokenPayload = await this.tokenService.getJwtAccessTokenPayload(user, {
+      isTrusted,
+      clientType,
+    })
+
+    return { ...tokenPayload, av }
   }
 
   /**
@@ -217,6 +231,9 @@ export class SysUserSharedService {
         : undefined
     const user = await this.createForAuthUser(payload, em, realm)
 
+    // P0：同 getAccessTokenPayloadWhenUserExisted —— av 先于角色组装读取
+    const av = await this.cacheAuthzService.getVersion(user.id)
+
     // Step 2 - populate role infos
     const _user = await this.getUserWithPopulatedRoles(user, em)
 
@@ -224,7 +241,12 @@ export class SysUserSharedService {
     const isTrusted = await this.sysUserDeviceSharedService.getUserDeviceTrusted(_user.id, deviceId)
 
     // Step 3 - construct access token payload
-    return this.tokenService.getJwtAccessTokenPayload(_user, { isTrusted, clientType })
+    const tokenPayload = await this.tokenService.getJwtAccessTokenPayload(_user, {
+      isTrusted,
+      clientType,
+    })
+
+    return { ...tokenPayload, av }
   }
 
   /**

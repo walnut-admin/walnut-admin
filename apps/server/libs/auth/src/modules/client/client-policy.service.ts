@@ -70,8 +70,10 @@ export class AuthClientPolicyService {
     }
 
     let row: AuthClientPolicyEntity | null = null
+    let realmRows: AuthClientPolicyEntity[] = []
     try {
       row = await this.repo.findByRealmAndClientType(realm, clientType)
+      realmRows = await this.repo.findByRealm(realm)
     } catch (error) {
       this.logger.error(
         `Failed to read auth_client_policy (${key}), falling back to built-in defaults: ${
@@ -80,7 +82,12 @@ export class AuthClientPolicyService {
       )
     }
 
-    const policy = row ? this.fromRow(row) : this.fromDefaults(realm, clientType)
+    const base = row ? this.fromRow(row) : this.fromDefaults(realm, clientType)
+    // P1-3（安全复审，2026-12-11）：clientType 是客户端自报的 —— 声明一个没有配置行的
+    // 端会落到内置默认（可能更宽松）。这里用「同 realm 已配置行的最严值」做地板：
+    // 绝对 TTL / max_sessions 取最小，on_new_login / replace_scope 取最严，
+    // require_* 取或。share_token 不参与地板（它是显式 opt-in，默认仍 false）。
+    const policy = this.applyRealmFloor(base, realmRows)
     this.cache.set(key, { policy, expiresAt: now + POLICY_CACHE_TTL_MS })
 
     return policy
@@ -135,6 +142,97 @@ export class AuthClientPolicyService {
       return
     }
     this.cache.clear()
+  }
+
+  /**
+   * 「不弱于同 realm 最严配置」地板（P1-3 安全复审）。
+   *
+   * 只取**已配置的行**：没有任何行时完全沿用 env/内置默认（保持「改配置即生效」的
+   * 零配置语义）；一旦该 realm 有任一策略行，未配置端（攻击者自报的端）也会被拉到
+   * 最严值，不能靠换 clientType 选到更宽松的绝对 TTL / 会话数 / 新登录策略。
+   */
+  private applyRealmFloor(
+    base: IWalnutAdminClientPolicy,
+    realmRows: AuthClientPolicyEntity[],
+  ): IWalnutAdminClientPolicy {
+    interface IRealmFloor {
+      allowConcurrent: boolean
+      maxSessions: number
+      onNewLogin: IWalnutAdminClientPolicy['onNewLogin']
+      replaceScope: IWalnutAdminClientPolicy['replaceScope']
+      absoluteTtlSeconds: number
+      requireDevice: boolean
+      requireSign: boolean
+      requireCap: boolean
+      requireMfa: boolean
+    }
+
+    const rows = realmRows.filter(
+      (row) => row.status && isWalnutAdminClientType(row.clientType) && row.realm === base.realm,
+    )
+
+    if (rows.length === 0) {
+      return base
+    }
+
+    const configured = rows.map((row) => this.fromRow(row))
+
+    const strictestLogin = (left: IWalnutAdminClientPolicy['onNewLogin'], right: typeof left) => {
+      const rank = { allow: 0, replace: 1, reject: 2 } as const
+      return rank[right] > rank[left] ? right : left
+    }
+
+    const fl = configured.reduce<IRealmFloor>(
+      (floor, policy) => ({
+        allowConcurrent: floor.allowConcurrent && policy.allowConcurrent,
+        maxSessions: Math.min(floor.maxSessions, policy.maxSessions),
+        onNewLogin: strictestLogin(floor.onNewLogin, policy.onNewLogin),
+        replaceScope:
+          floor.replaceScope === ClientPolicyReplaceScope.ALL_CLIENTS ||
+          policy.replaceScope === ClientPolicyReplaceScope.ALL_CLIENTS
+            ? ClientPolicyReplaceScope.ALL_CLIENTS
+            : ClientPolicyReplaceScope.SAME_CLIENT,
+        absoluteTtlSeconds: Math.min(
+          floor.absoluteTtlSeconds ?? Number.POSITIVE_INFINITY,
+          policy.absoluteTtlSeconds ?? DefaultAbsoluteTtlSeconds[policy.realm],
+        ),
+        requireDevice: floor.requireDevice || policy.requireDevice,
+        requireSign: floor.requireSign || policy.requireSign,
+        requireCap: floor.requireCap || policy.requireCap,
+        requireMfa: floor.requireMfa || policy.requireMfa,
+      }),
+      {
+        allowConcurrent: true,
+        maxSessions: Number.POSITIVE_INFINITY,
+        onNewLogin: 'allow',
+        replaceScope: ClientPolicyReplaceScope.SAME_CLIENT,
+        absoluteTtlSeconds: Number.POSITIVE_INFINITY,
+        requireDevice: false,
+        requireSign: false,
+        requireCap: false,
+        requireMfa: false,
+      },
+    )
+
+    return {
+      ...base,
+      allowConcurrent: base.allowConcurrent && fl.allowConcurrent,
+      maxSessions: Math.min(base.maxSessions, fl.maxSessions),
+      onNewLogin: strictestLogin(base.onNewLogin, fl.onNewLogin),
+      replaceScope:
+        base.replaceScope === ClientPolicyReplaceScope.ALL_CLIENTS ||
+        fl.replaceScope === ClientPolicyReplaceScope.ALL_CLIENTS
+          ? ClientPolicyReplaceScope.ALL_CLIENTS
+          : ClientPolicyReplaceScope.SAME_CLIENT,
+      absoluteTtlSeconds: Math.min(
+        base.absoluteTtlSeconds ?? DefaultAbsoluteTtlSeconds[base.realm],
+        fl.absoluteTtlSeconds,
+      ),
+      requireDevice: base.requireDevice || fl.requireDevice,
+      requireSign: base.requireSign || fl.requireSign,
+      requireCap: base.requireCap || fl.requireCap,
+      requireMfa: base.requireMfa || fl.requireMfa,
+    }
   }
 
   private fromRow(row: AuthClientPolicyEntity): IWalnutAdminClientPolicy {

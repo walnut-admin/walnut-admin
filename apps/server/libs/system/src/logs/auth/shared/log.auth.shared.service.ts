@@ -166,9 +166,12 @@ export class SysLogAuthSharedService {
 
       deviceId,
 
-      // P1-2：端维度进审计（调用方未声明时按 admin-web / admin，零回归）
+      // P1-2：端维度进审计（调用方未声明时按 admin-web）。
+      // P1（第二轮复审）：realm **不能**从声明的 clientType 推导 —— observe 模式下
+      // admin 用户从 miniapp 入口登录时，AT/会话仍是 admin realm，审计却会写成 app。
+      // 成功登录优先取已签出的 AT payload（服务端权威值），匿名/失败请求才按声明推导。
       clientType,
-      realm: getRealmByClientType(clientType),
+      realm: request.user?.realm ?? getRealmByClientType(clientType),
 
       success,
       msg,

@@ -42,6 +42,14 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
     api = await WalnutApiClient.create(app)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `auth-p1-${seed8}`)
+
+    // MFA verify 的「已启用类型数 ≥ methodsRequiredCount」判据需要真实因子行
+    // （authz-p0 同款 probe；备用码/secret 不参与本 spec 的轮换路径）
+    await api.pgDataSource.query(
+      'INSERT INTO sys_user_mfa (user_id, type, device_id, name) VALUES ($1, $2, $3, $4)',
+      [fixture.userId, 'totp', api.deviceId, 'auth-p1-probe'],
+    )
+
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
@@ -83,6 +91,40 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
     expectOk(res, 'list sessions filtered by clientType')
 
     expect(bodyOf<{ items: SessionItem[] }>(res).data.items).toEqual([])
+  })
+
+  it('同设备跨端：miniapp + admin-web 并存；按 sid 踢 miniapp 不影响 admin-web（P1-5）', async () => {
+    // 端侧登录（P1-8）尚未提供第二个 HTTP 登录入口 —— 这里直接落一条同设备 miniapp
+    // RT 行（等价于未来 app 端登录的存储形态），验证唯一索引 / 会话列表 / 按 sid 精确踢。
+    const miniSid = randomUUID()
+    await api.pgDataSource.query(
+      `INSERT INTO auth_refresh_token
+         (jti, user_id, device_id, encrypted_token, expired_at, session_id, client_type, realm, absolute_expires_at)
+       VALUES ($1, $2, $3, 'enc-simulated', now() + interval '1 hour', $4, 'miniapp', 'admin', now() + interval '7 days')`,
+      [`p1-mini-${randomUUID()}`, fixture!.userId, api.deviceId, miniSid],
+    )
+
+    const list = await api.root('GET', api.apiPath('/auth/sessions'))
+    const items = bodyOf<{ items: SessionItem[] }>(list).data.items
+    expect(items).toHaveLength(2)
+    expect(new Set(items.map((item) => item.clientType))).toEqual(new Set(['admin-web', 'miniapp']))
+
+    const mini = items.find((item) => item.clientType === 'miniapp')!
+    expect(mini.sid).toBe(miniSid)
+    const removed = await api.root(
+      'DELETE',
+      api.apiPath(`/auth/sessions/${encodeURIComponent(mini.sid!)}`),
+    )
+    expectOk(removed, 'revoke miniapp session by sid')
+
+    // admin-web 的会话不受影响
+    expectOk(await api.root('GET', api.apiPath('/auth/permissions')), 'admin-web still alive')
+
+    const after = await api.root('GET', api.apiPath('/auth/sessions'))
+    const remaining = bodyOf<{ items: SessionItem[] }>(after).data.items
+    expect(remaining).toHaveLength(1)
+    expect(remaining[0]?.clientType).toBe('admin-web')
+    expect(remaining[0]?.current).toBe(true)
   })
 
   it('revoke-all keepCurrent=true：保留当前会话，旧 AT 继续可用', async () => {

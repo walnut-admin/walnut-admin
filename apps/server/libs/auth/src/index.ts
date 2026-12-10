@@ -34,6 +34,7 @@ export * from './modules/google/google.module'
 export * from './modules/google/google.service'
 export * from './modules/google/google.strategy'
 
+export * from './modules/jwt/access-payload.validator'
 export * from './modules/jwt/jwt-access.guard'
 export * from './modules/jwt/jwt-access.strategy'
 

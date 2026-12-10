@@ -16,6 +16,7 @@ function makeService(
   options: {
     config?: IConfigValues
     row?: Record<string, unknown> | null
+    rows?: Array<Record<string, unknown>>
     throwOnRead?: boolean
   } = {},
 ) {
@@ -28,17 +29,44 @@ function makeService(
   const configService = {
     get: (key: string) => config[key],
   }
+  const allRows = options.rows ?? (options.row ? [options.row] : [])
   const repo = {
     findByRealmAndClientType: async (realm: string, clientType: string) => {
       if (options.throwOnRead === true) {
         throw new Error('relation "auth_client_policy" does not exist')
       }
-      const row = options.row
-      return row && row.realm === realm && row.clientType === clientType ? row : null
+      return allRows.find((row) => row.realm === realm && row.clientType === clientType) ?? null
+    },
+    // P1-3 floor：同 realm 已配置行
+    findByRealm: async (realm: string) => {
+      if (options.throwOnRead === true) {
+        throw new Error('relation "auth_client_policy" does not exist')
+      }
+      return allRows.filter((row) => row.realm === realm)
     },
   }
 
   return new AuthClientPolicyService(configService as never, repo as never)
+}
+
+/** 策略行工厂（只填 floor 相关字段） */
+function policyRow(patch: Record<string, unknown>) {
+  return {
+    realm: 'admin',
+    clientType: 'admin-web',
+    allowConcurrent: true,
+    shareToken: false,
+    maxSessions: 5,
+    onNewLogin: 'reject',
+    replaceScope: 'same_client',
+    absoluteTtlSeconds: null,
+    requireDevice: true,
+    requireSign: true,
+    requireCap: true,
+    requireMfa: false,
+    status: true,
+    ...patch,
+  }
 }
 
 describe('authClientPolicyService：读取顺序与兜底', () => {
@@ -236,6 +264,40 @@ describe('authClientPolicyService：绝对上限（D5）与开关', () => {
     await expect(on.isShareTokenAllowed('admin', 'admin-web')).resolves.toBe(true)
     // 未配置的端走默认（false）
     await expect(on.isShareTokenAllowed('app', 'miniapp')).resolves.toBe(false)
+  })
+
+  it('自报未配置端不能绕过同 realm 最严策略（P1-3 地板）', async () => {
+    const service = makeService({
+      rows: [
+        policyRow({
+          clientType: 'admin-web',
+          maxSessions: 2,
+          onNewLogin: 'replace',
+          absoluteTtlSeconds: 100,
+        }),
+        policyRow({
+          clientType: 'admin-desktop',
+          maxSessions: 4,
+          onNewLogin: 'allow',
+          absoluteTtlSeconds: 200,
+          requireCap: false,
+        }),
+      ],
+      config: { 'auth.client.fallbackMaxSessions': 99 },
+    })
+
+    // 攻击者声明 miniapp（该 realm 没有 miniapp 行），不能拿到 env/默认的 99 会话 / 更长 TTL
+    const policy = await service.resolve('admin', 'miniapp')
+    expect(policy.maxSessions).toBe(2)
+    expect(['reject', 'replace']).toContain(policy.onNewLogin)
+    expect(policy.absoluteTtlSeconds).toBe(100)
+    // require_* 取同 realm 已配置行的或（desktop cap=false 不削弱 floor）
+    expect(policy.requireCap).toBe(true)
+
+    // 已配置端自身也不会被 env 抬升
+    const web = await service.resolve('admin', 'admin-web')
+    expect(web.maxSessions).toBe(2)
+    expect(web.absoluteTtlSeconds).toBe(100)
   })
 
   it('invalidate 清缓存：改配置后下一次读取生效', async () => {

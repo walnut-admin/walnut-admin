@@ -133,4 +133,16 @@ describe('menu shared service：AUTHZ-06 visitor 不再全菜单', () => {
     expect(res.permissionStrings).toContain('system:user:create')
     expect(mocks.findAllMenusByRealm).toHaveBeenCalledOnce()
   })
+
+  it('root 不在首位（P2：includes 判据）→ 仍读全量菜单', async () => {
+    const mocks = createPermissionService([Role.ADMIN, Role.ROOT])
+
+    const res = await mocks.service.getCorePermissions(
+      user,
+      WalnutAdminConstAppPermissionType.STRINGS,
+    )
+
+    expect(res.permissionStrings).toContain('system:user:create')
+    expect(mocks.findAllMenusByRealm).toHaveBeenCalledOnce()
+  })
 })

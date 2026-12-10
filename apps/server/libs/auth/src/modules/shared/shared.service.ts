@@ -100,9 +100,14 @@ export class AuthSharedService {
     )
 
     // 2. generate access token with sid + av（P0-2：授权版本号进 AT，JWT 层逐请求比对）
-    // 架构复审 P0：签完立即复读版本；若期间发生角色/状态变更，本 AT 的 payload 可能是
-    // 旧角色 + 新 av（版本校验会误放行）—— 直接 40120 并删除刚建会话，让客户端重登。
+    // 架构复审 P0（第二轮）：payload 的 av 是**角色组装之前**读取的（identity 登录 payload
+    // 组装点负责）。签 AT 前复读版本：若组装期间发生角色变更 INCR，旧角色不能配新 av，
+    // 直接 40120 并删除刚建会话，让客户端重登。签完再复读一次兜住封装/签名窗口。
     const av = await this.cacheAuthzService.getVersion(payload.userId)
+    if (payload.av !== undefined && payload.av !== av) {
+      await this.authSessionService.revokeSession(payload.userId, deviceId, sessionId)
+      throw new WalnutAdminExceptionAuthzVersionStale()
+    }
     const accessToken = await this.tokenService.generateJwtAccessToken({
       ...payload,
       realm: userRealm,

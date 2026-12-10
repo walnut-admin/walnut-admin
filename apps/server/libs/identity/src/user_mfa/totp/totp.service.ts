@@ -390,7 +390,17 @@ export class SysUserMfaTotpService {
     return true
   }
 
-  async updateStatus(userId: string, status: boolean, em?: EntityManager) {
+  /**
+   * 启用 / 停用 TOTP 因子。
+   *
+   * P0（安全复审，2026-12-11）：停用也是「凭据变更」—— 只拿第一因子 AT 的攻击者可以
+   * 把已配置的 TOTP 置 disabled，使 `enabledTypeCount` 归零、重新进入 firstSetup，
+   * 再走 generate/bind 拿 ticket 完成 MFA 绕过。因此与 unbind 同判据：已配置账号
+   * 必须先有第二因子证明（`AUTH:MFA:VERIFIED` 或 trusted 设备），否则 40115。
+   */
+  async updateStatus(userId: string, deviceId: string, status: boolean, em?: EntityManager) {
+    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, em)
+
     const result = await this.sysUserMfaRepo.updateStatusByUserIdAndType(userId, 'totp', status, em)
 
     if (!result) {

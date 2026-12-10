@@ -21,7 +21,7 @@ import type { WalnutTxContext } from '@walnut-server/db'
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger'
-import { WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import { WalnutAdminDecoratorDeviceId, WalnutAdminDecoratorUser } from '@walnut-server/guards'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
 import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
 
@@ -98,12 +98,17 @@ export class AuthSessionController {
   })
   async revokeAll(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() payload: AuthSessionRevokeAllPayloadDTO,
   ) {
     const result = await this.sessionManagementService.revokeAllSessions(
       user.userId,
-      { keepCurrent: payload?.keepCurrent === true, currentSid: user.sid },
+      {
+        keepCurrent: payload?.keepCurrent === true,
+        currentSid: user.sid,
+        currentDeviceId: deviceId,
+      },
       ctx.em,
     )
 

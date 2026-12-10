@@ -17,16 +17,16 @@ import {
   integrationDatabaseNameOf,
   integrationRedisDbLeaseLockKey,
   integrationRunIdentity,
+  LEGACY_INTEGRATION_DATABASE_NAME,
   parseIntegrationRunTimestamp,
 } from './integration.const'
 import { loadRealDataIntoIntegration } from './real-data'
 import {
+  cleanupKnownTestNamespaces,
   cleanupRunRedisKeys,
   cleanupStaleCacheKeys,
   connectTestRedis,
-  countKeys,
   countRunKeysInDevDb,
-  deleteKeysByPattern,
   probeDbSize,
 } from './redis-isolation'
 import { findRepoRoot, seedIntegrationDatabase } from './seed-layer'
@@ -101,6 +101,8 @@ interface RedisConnectionOptions {
 interface RunState {
   runId: string
   databaseName: string
+  /** dev 库名（`DATABASE_PG_NAME`）—— 判断「其他测试库活动」时排除 */
+  devDatabaseName: string
   cachePrefix: string
   redisDbIndex: number
   pg: PgConnectionOptions & RedisConnectionOptions
@@ -173,25 +175,49 @@ async function dropIntegrationDatabase(admin: DataSource, databaseName: string):
   await admin.query(`DROP DATABASE IF EXISTS ${quoteIdent(databaseName)} WITH (FORCE)`)
 }
 
+interface ActiveIntegrationRuns {
+  /** 新版 run（`walnut_admin_it_*`）的 run id */
+  runIds: string[]
+  /**
+   * 是否有「非本轮前缀」的测试库活动连接（旧版共享库 `walnut-admin-integration`、
+   * seed verify 库等）。这类进程没有 Redis 租约，可能在 DB 15 上写共享键。
+   */
+  otherTestActive: boolean
+}
+
 /**
  * 当前仍在跑的集成 run（按 PG 活动连接反查库名）。
  *
- * 只用于「租到的 Redis index 里有旧版 run 的键」时保留对方键（升级窗口的兼容），
- * 不参与任何 drop 决策。
+ * 同时识别旧版共享库 / 其他测试库：它们不匹配 `walnut_admin_it_*`，但可能在同一个
+ * Redis DB 15 上与新版 run 共存 —— 检测到时必须避开 15，且不得清理 risk/murlock
+ * 等共享前缀。dev 库（`DATABASE_PG_NAME`）与维护库 `postgres` 不算测试库。
  */
-async function listActiveIntegrationRunIds(options: PgConnectionOptions): Promise<string[]> {
+async function inspectActiveIntegrationRuns(
+  options: PgConnectionOptions,
+  devDatabaseName: string,
+): Promise<ActiveIntegrationRuns> {
   const admin = createAdminDataSource(options)
   await admin.initialize()
   try {
-    const rows: Array<{ datname: string }> = await admin.query(
-      `SELECT DISTINCT datname
-         FROM pg_stat_activity
-        WHERE left(datname, length($1)) = $1`,
-      [INTEGRATION_DB_PREFIX],
+    const rows: Array<{ datname: string | null }> = await admin.query(
+      'SELECT DISTINCT datname FROM pg_stat_activity WHERE datname IS NOT NULL',
     )
-    return rows
-      .map((row) => row.datname.slice(INTEGRATION_DB_PREFIX.length))
-      .filter((runId) => runId !== '')
+    const names = rows
+      .map((row) => row.datname)
+      .filter((name): name is string => name !== null && name !== '')
+    return {
+      runIds: names
+        .filter((name) => name.startsWith(INTEGRATION_DB_PREFIX))
+        .map((name) => name.slice(INTEGRATION_DB_PREFIX.length))
+        .filter((runId) => runId !== ''),
+      otherTestActive: names.some(
+        (name) =>
+          name === LEGACY_INTEGRATION_DATABASE_NAME ||
+          (name !== devDatabaseName &&
+            name !== 'postgres' &&
+            !name.startsWith(INTEGRATION_DB_PREFIX)),
+      ),
+    }
   } finally {
     await admin.destroy()
   }
@@ -510,27 +536,34 @@ async function setupRedis(state: RunState): Promise<void> {
     database: state.redisDbIndex,
   })
 
-  // 本 run 独占该逻辑库（PG advisory lock 租约）。库里已有的键分两种情况：
-  //   · 没有其他活跃 run —— 全部是崩溃/上一轮残留，SCAN + UNLINK 全清（不是 FLUSHDB）；
-  //   · 有活跃旧版 run（升级窗口没有租约）—— 只清不属于任何活跃 run 的缓存前缀，保留对方的键。
-  // 这样 risk / murlock / Bull 等不带 run 前缀的残留也能在独占时收干净。
-  const activeRunIds = await listActiveIntegrationRunIds(state.pg)
-  if (activeRunIds.length === 0) {
-    const staleAll = await deleteKeysByPattern(client, '*')
-    if (staleAll.length > 0) {
-      process.stdout.write(
-        `[integration][redis] DB ${state.redisDbIndex} 无其他活跃 run，清掉历史残留键 ${staleAll.length} 个\n`,
-      )
-    }
-  } else {
-    const stale = await cleanupStaleCacheKeys(
-      client,
-      activeRunIds.map((runId) => integrationCachePrefixOf(runId)),
+  // 本 run 独占该逻辑库（PG advisory lock 租约），但升级窗口里**旧版 run**（共享库
+  // `walnut-admin-integration`、没有 Redis 租约）仍可能共用 DB 15。因此：
+  //   · 绝不做 `*` 全库清除；
+  //   · 只清不属于任何活跃 run 的 `WALNUT_CACHE_IT_*` 前缀；
+  //   · 没有非本轮前缀的测试库活动连接时，才清 risk / murlock / 旧 Bull 这些已知共享前缀。
+  const active = await inspectActiveIntegrationRuns(state.pg, state.devDatabaseName)
+  const stale = await cleanupStaleCacheKeys(
+    client,
+    active.runIds.map((runId) => integrationCachePrefixOf(runId)),
+  )
+  if (stale.deleted > 0 || stale.keptActive > 0) {
+    process.stdout.write(
+      `[integration][redis] DB ${state.redisDbIndex} 残留缓存键：清理已死亡 run ${stale.deleted} 个` +
+        `${stale.keptActive > 0 ? `，保留活跃 run ${stale.keptActive} 个（旧版共用同库）` : ''}\n`,
     )
-    if (stale.deleted > 0 || stale.keptActive > 0) {
+  }
+
+  const hasOtherActiveTestRun = active.runIds.length > 0 || active.otherTestActive
+  if (hasOtherActiveTestRun) {
+    process.stdout.write(
+      '[integration][redis] 检测到其他测试 run（本轮前缀 / 旧版共享库 / 其他测试库）仍有活动连接：' +
+        '保留 risk / murlock / Bull 共享键；若未显式指定 APP_REDIS_DB，本 run 优先避开 15 号库\n',
+    )
+  } else {
+    const known = await cleanupKnownTestNamespaces(client)
+    if (known > 0) {
       process.stdout.write(
-        `[integration][redis] DB ${state.redisDbIndex} 残留缓存键：清理已死亡 run ${stale.deleted} 个` +
-          `${stale.keptActive > 0 ? `，保留活跃 run ${stale.keptActive} 个（旧版共用同库）` : ''}\n`,
+        `[integration][redis] DB ${state.redisDbIndex} 清掉已知测试前缀残留 ${known} 个\n`,
       )
     }
   }
@@ -577,22 +610,20 @@ async function teardownRedis(state: RunState): Promise<void> {
       )
     }
 
-    // 没有其他活跃 run 时，本 index 由本轮独占：把 risk / murlock / Bull 等不带前缀的
-    // 残留也 SCAN + UNLINK 收干净（不是 FLUSHDB），保证下一轮租到的是空库。
-    const activeOthers = (await listActiveIntegrationRunIds(state.pg)).filter(
-      (runId) => runId !== state.runId,
-    )
-    if (activeOthers.length === 0) {
-      const leftover = await deleteKeysByPattern(state.redisClient, '*')
-      const remaining = await countKeys(state.redisClient, '*')
-      if (remaining > 0) {
-        throw new Error(
-          `[integration][redis] DB ${state.redisDbIndex} 收口后仍有 ${remaining} 个键残留`,
-        )
-      }
-      if (leftover.length > 0) {
+    // 只在没有任何其他测试 run 活动时收 risk / murlock / 旧 Bull 残留；绝不做 `*` 全库清除。
+    // 升级窗口里旧版 run / 未持租约的旧代码 run 可能仍在同一 index 上写这些共享键。
+    const activeAfter = await inspectActiveIntegrationRuns(state.pg, state.devDatabaseName)
+    const otherRunActive =
+      activeAfter.runIds.some((runId) => runId !== state.runId) || activeAfter.otherTestActive
+    if (otherRunActive) {
+      process.stdout.write(
+        '[integration][redis] 其他测试 run 仍有活动连接：保留 risk / murlock / Bull 共享键（由 TTL 回收）\n',
+      )
+    } else {
+      const known = await cleanupKnownTestNamespaces(state.redisClient)
+      if (known > 0) {
         process.stdout.write(
-          `[integration][redis] DB ${state.redisDbIndex} 无其他活跃 run，清掉非前缀残留 ${leftover.length} 个\n`,
+          `[integration][redis] DB ${state.redisDbIndex} 收口已清掉已知测试前缀残留 ${known} 个\n`,
         )
       }
     }
@@ -636,6 +667,7 @@ function resolveRunState(): RunState {
   const runId =
     injectedRunId === undefined || injectedRunId === '' ? createIntegrationRunId() : injectedRunId
   const databaseName = integrationDatabaseNameOf(runId)
+  const devDatabaseName = readEnvLocal('DATABASE_PG_NAME')
   const cachePrefix = integrationCachePrefixOf(runId)
 
   // 写回 process.env：worker（setupFiles / AppConfig）必须看到同一套身份
@@ -646,6 +678,7 @@ function resolveRunState(): RunState {
   return {
     runId,
     databaseName,
+    devDatabaseName,
     cachePrefix,
     redisDbIndex: -1,
     pg,
@@ -679,10 +712,12 @@ export default async function globalIntegrationSetup(): Promise<() => Promise<vo
   const devDatabaseName = readEnvLocal('DATABASE_PG_NAME')
   const preferredRedisDbIndex = resolvePreferredRedisDbIndex()
 
-  // 已有活跃 run（升级窗口里的旧版进程没有 Redis 租约）时，先避开它们惯用的 15 号库；
+  // 已有活跃 run（升级窗口里的旧版共享库/旧版进程没有 Redis 租约）时，先避开 15 号库；
   // 新版 run 之间仍由 advisory lock 分配，不会共用。
-  const activeRunsBeforeLease = await listActiveIntegrationRunIds(state.pg)
-  const preferred = preferredRedisDbIndex ?? (activeRunsBeforeLease.length > 0 ? 14 : undefined)
+  const activeRunsBeforeLease = await inspectActiveIntegrationRuns(state.pg, state.devDatabaseName)
+  const hasActiveBefore =
+    activeRunsBeforeLease.runIds.length > 0 || activeRunsBeforeLease.otherTestActive
+  const preferred = preferredRedisDbIndex ?? (hasActiveBefore ? 14 : undefined)
 
   // 先租 Redis 逻辑库（PG advisory lock，跟随整个 run），再写 env 给 worker
   const lease = await acquireRedisDbLease(state.pg, preferred)

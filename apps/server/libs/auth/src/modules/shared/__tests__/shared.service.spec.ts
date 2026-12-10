@@ -1,6 +1,7 @@
 import type { EntityManager } from 'typeorm'
 import { Buffer } from 'node:buffer'
 import {
+  WalnutAdminExceptionAuthzVersionStale,
   WalnutAdminExceptionClientMismatch,
   WalnutAdminExceptionDuplicateSignIn,
 } from '@walnut-server/exceptions/business/auth'
@@ -39,6 +40,7 @@ function makeService(
     duplicateSignIn?: boolean
     realmEnforced?: boolean
     absoluteTtlSeconds?: number
+    version?: number
   } = {},
 ) {
   const createAuthSession = vi.fn(async (..._args: unknown[]) => ({
@@ -55,7 +57,7 @@ function makeService(
   })
   const bindDeviceForUser = vi.fn(async () => ({ deviceId: DEVICE_ID }))
   const unlockOnLoginSuccess = vi.fn(async () => undefined)
-  const getVersion = vi.fn(async () => 7)
+  const getVersion = vi.fn(async () => options.version ?? 7)
   const setLiveSnapshot = vi.fn(async () => undefined)
   const applyNewLoginPolicy = vi.fn(async () => undefined)
   const clientPolicyService = {
@@ -227,5 +229,44 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
     // 120s 允许 ±5s 时钟抖动
     expect(ttlMs).toBeGreaterThan(115_000)
     expect(ttlMs).toBeLessThanOrEqual(120_000)
+  })
+})
+
+/**
+ * P0（第二轮架构复审）：登录 av 竞态。
+ *
+ * 时序：payload 组装时读 av=1（旧角色），T1~T2 之间角色变更 bump 到 2，签发点读
+ * av=2。若直接用 2 签 AT，就得到「新 av + 旧 root 角色」。正确行为：payload 携带
+ * 组装前的 av，签发点复读发现不一致 → 40120 + 删除刚建的会话。
+ */
+describe('authSharedService.generateAuthTokens：P0 av 竞态', () => {
+  it('payload.av（组装前）≠ 签发点复读值 → 40120，不签 AT 并删会话', async () => {
+    const mocks = makeService({ version: 2 })
+
+    await expect(
+      mocks.service.generateAuthTokens(
+        { ...PAYLOAD, realm: 'admin', av: 1 } as never,
+        DEVICE_ID,
+        EM,
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionAuthzVersionStale)
+
+    expect(mocks.createAuthSession).toHaveBeenCalledOnce()
+    expect(mocks.revokeSession).toHaveBeenCalledWith(USER_ID, DEVICE_ID, SESSION_ID)
+    expect(mocks.generateJwtAccessToken).not.toHaveBeenCalled()
+  })
+
+  it('payload.av 与复读值一致 → 正常签发', async () => {
+    const mocks = makeService({ version: 7 })
+
+    await expect(
+      mocks.service.generateAuthTokens(
+        { ...PAYLOAD, realm: 'admin', av: 7 } as never,
+        DEVICE_ID,
+        EM,
+      ),
+    ).resolves.toMatchObject({ refreshTokenJti: 'jti-1' })
+
+    expect(mocks.generateJwtAccessToken).toHaveBeenCalledWith(expect.objectContaining({ av: 7 }))
   })
 })

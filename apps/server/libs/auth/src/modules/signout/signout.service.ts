@@ -90,6 +90,8 @@ export class AuthSignoutService implements IIdentitySignoutService {
         deviceId: owner.deviceId,
         sid: payload.sid,
         ip: payload.ip,
+        // P1-5：只撤当前端的 RT（同设备另一端会话保留）
+        clientType: owner.clientType,
       },
       em,
     )
@@ -152,10 +154,13 @@ export class AuthSignoutService implements IIdentitySignoutService {
     payload: IWalnutAdminUserLogoutPayload,
     em?: EntityManager,
   ) {
-    const { deviceId, sid, ip } = payload
+    const { deviceId, sid, ip, clientType } = payload
 
-    // 撤销 refresh token
-    await this.authRefreshSharedService.revokeRTForUserDevice(userId, deviceId, em)
+    // 撤销 refresh token（P1-5：限定当前端 + 只删本 sid 的会话键）
+    await this.authRefreshSharedService.revokeRTForUserDevice(userId, deviceId, em, undefined, {
+      clientType,
+      sessionId: sid,
+    })
 
     // 事务提交后清理缓存
     registerAfterCommitHook(async () => {

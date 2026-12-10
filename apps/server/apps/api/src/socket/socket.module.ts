@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common'
+import { AuthClientModule } from '@walnut-server/auth'
 import { AppMonitorUserHttpModule } from '@/modules/app/monitor/user/user-http.module'
 import { SocketGateway } from './socket.gateway'
 import { SocketAuthMiddleware } from './socket.middleware'
@@ -12,7 +13,7 @@ import { SocketService } from './socket.service'
  */
 @Global()
 @Module({
-  imports: [AppMonitorUserHttpModule],
+  imports: [AuthClientModule, AppMonitorUserHttpModule],
   providers: [SocketGateway, SocketService, SocketAuthMiddleware],
   exports: [SocketService, SocketAuthMiddleware],
 })

@@ -23,6 +23,13 @@ export class AuthClientPolicyRepositoryService {
     })
   }
 
+  /** P1-3：realm 下的全部策略行（「不弱于同 realm 最严配置」地板计算） */
+  async findByRealm(realm: string) {
+    return this.dataSource.manager.getRepository(AuthClientPolicyEntity).find({
+      where: { realm },
+    })
+  }
+
   async findAll() {
     return this.dataSource.manager.getRepository(AuthClientPolicyEntity).find()
   }

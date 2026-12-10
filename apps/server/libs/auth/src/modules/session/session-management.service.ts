@@ -78,12 +78,15 @@ export class AuthSessionManagementService {
       true,
       em,
       WalnutAdminConstRevokeRTType.userKickOther,
+      // P1-5：只撤该 sid 所属端（同设备另一端会话保留）
+      row.clientType,
     )
 
     await runAfterCommit(async () => {
       if (row.sessionId !== null && row.sessionId !== '') {
         await this.authSessionService.revokeSession(userId, row.deviceId, row.sessionId)
       } else {
+        // legacy 行没有 session_id：无法精确到 sid，只能按设备清（保守）
         await this.authSessionService.revokeSession(userId, row.deviceId)
       }
     })
@@ -102,7 +105,7 @@ export class AuthSessionManagementService {
    */
   async revokeAllSessions(
     userId: string,
-    options: { keepCurrent?: boolean; currentSid?: string },
+    options: { keepCurrent?: boolean; currentSid?: string; currentDeviceId?: string },
     em?: EntityManager,
   ): Promise<{ revoked: number }> {
     const currentSid =
@@ -112,35 +115,49 @@ export class AuthSessionManagementService {
     const rows = await this.authRefreshRepo.findActiveByUserId(userId, em)
 
     const targets = rows.filter((row) => {
-      if (options.keepCurrent !== true || currentSid === undefined) {
+      if (options.keepCurrent !== true) {
         return true
       }
-      return normalizeSid(row.sessionId ?? '') !== currentSid
+
+      if (row.sessionId !== null && row.sessionId !== '') {
+        return normalizeSid(row.sessionId) !== currentSid
+      }
+
+      // P2：legacy 行没有 session_id，无法按 sid 认当前会话 —— 若设备与本次 AT 一致，
+      // 保守保留（否则 keepCurrent 会把当前会话踢掉）。
+      return row.deviceId !== options.currentDeviceId
     })
 
-    const byDevice = new Map<string, AuthRefreshTokenEntity[]>()
+    // 撤销必须按 (device, clientType) 维度：同设备多端会话时，按设备裸撤会连同
+    // keepCurrent 保留的当前端一起撤掉。
+    const byDeviceClient = new Map<string, AuthRefreshTokenEntity[]>()
     for (const row of targets) {
-      const list = byDevice.get(row.deviceId) ?? []
+      const key = `${row.deviceId}\u0000${row.clientType}`
+      const list = byDeviceClient.get(key) ?? []
       list.push(row)
-      byDevice.set(row.deviceId, list)
+      byDeviceClient.set(key, list)
     }
 
-    for (const deviceId of byDevice.keys()) {
+    for (const key of byDeviceClient.keys()) {
+      const [deviceId, clientType] = key.split('\u0000') as [string, string]
       await this.authRefreshRepo.updateRevokedAndReason(
         userId,
         deviceId,
         true,
         em,
         WalnutAdminConstRevokeRTType.userKickOther,
+        clientType,
       )
     }
 
     await runAfterCommit(async () => {
-      for (const [deviceId, deviceRows] of byDevice) {
-        for (const row of deviceRows) {
+      for (const [key, groupRows] of byDeviceClient) {
+        const [deviceId] = key.split('\u0000') as [string]
+        for (const row of groupRows) {
           if (row.sessionId !== null && row.sessionId !== '') {
             await this.authSessionService.revokeSession(userId, deviceId, row.sessionId)
           } else {
+            // legacy 行只能按设备清（该行已不在 targets 里保留当前设备）
             await this.authSessionService.revokeSession(userId, deviceId)
             break
           }

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, HttpCode, HttpStatus, Post, Put, Req } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import { AuthCookieService, AuthSuccessDTO } from '@walnut-server/auth'
+import { AuthCookieService, AuthSuccessDTO, resolveClientContext } from '@walnut-server/auth'
 
 import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
@@ -111,7 +111,14 @@ export class SysUserMfaTotpController {
       ctx.em,
     )
     this.authCookieService.setRTJtiCookie(req, newJti)
-    return new AuthSuccessDTO({ accessToken })
+
+    // P1-2：非浏览器端把轮换后的新 jti 回 body（与 OTP / refresh 同形）
+    const clientContext = resolveClientContext(req)
+    return new AuthSuccessDTO({
+      accessToken,
+      clientType: clientContext.clientType,
+      ...(clientContext.isBrowser ? {} : { refreshToken: newJti }),
+    })
   }
 
   @Put('status')
@@ -124,9 +131,10 @@ export class SysUserMfaTotpController {
   })
   async updateStatus(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: SysUserMfaUpdateStatusDTO,
   ) {
-    return this.userMfaTotpService.updateStatus(user.userId, dto.status, ctx.em)
+    return this.userMfaTotpService.updateStatus(user.userId, deviceId, dto.status, ctx.em)
   }
 }

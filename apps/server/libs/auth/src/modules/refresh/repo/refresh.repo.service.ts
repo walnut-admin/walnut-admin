@@ -91,6 +91,7 @@ export class AuthRefreshRepositoryService {
     userId: string,
     em?: EntityManager,
     options?: { lock?: boolean },
+    clientType?: string,
   ) {
     const lock =
       options?.lock && em?.queryRunner?.isTransactionActive
@@ -98,7 +99,12 @@ export class AuthRefreshRepositoryService {
         : undefined
 
     return this.getRepository(em).findOne({
-      where: { deviceId, userId, revoked: false },
+      where: {
+        deviceId,
+        userId,
+        revoked: false,
+        ...(clientType !== undefined ? { clientType } : {}),
+      },
       order: { createdAt: 'DESC' },
       ...(lock ? { lock } : {}),
     })
@@ -148,10 +154,11 @@ export class AuthRefreshRepositoryService {
    * @description update revoked status（P1-9 修复：全量撤销）
    *
    * revoke-and-insert（2026-10-27）后同 (user, device) 维度恒多行（历轮 rotate 旧行 +
-   * 现役行），撤销必须一次撤干净 —— 原 findOne 只撤「查到的第一行」，force-quit 会把
-   * 最新现役行留在场外继续换发（P1-9 钉现状用例已同步改为全量撤销形态）。revokeReason
-   * 仅在显式传入时覆盖（不传则保留各行原 reason —— 如 rotate 旧行的撤销原因不被
-   * signout 的无理由撤销抹掉）。
+   * 现役行），撤销必须一次撤干净。**只更新未撤销行**：历史 rotate 行是「旧 jti 一次性」
+   * 的证据，覆盖它们的 revoke_reason 会让 reuse detection 失去判据（P2 收口，2026-12-11）。
+   *
+   * P1-5：`clientType` 可选 —— 同设备可并存多端会话；按端撤销（signout / sid 踢）时
+   * 只动该端的现役行，不再连带另一端。
    */
   async updateRevokedAndReason(
     userId: string,
@@ -159,9 +166,15 @@ export class AuthRefreshRepositoryService {
     revoked: boolean,
     em?: EntityManager,
     revokeReason?: IWalnutAdminConstRevokeRTType,
+    clientType?: string,
   ) {
     const result = await this.getRepository(em).update(
-      { userId, deviceId },
+      {
+        userId,
+        deviceId,
+        revoked: false,
+        ...(clientType !== undefined ? { clientType } : {}),
+      },
       {
         revoked,
         ...(revokeReason !== undefined ? { revokeReason } : {}),

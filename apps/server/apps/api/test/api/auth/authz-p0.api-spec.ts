@@ -183,6 +183,80 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(bodyOf(verify).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED)
   })
 
+  it('P0-A rejects-disable-with-first-factor-only：PUT totp/status=false → 40115 且因子仍启用', async () => {
+    // 2026-12-11 复审：disable 是「把 enabledTypeCount 归零 → 回到 firstSetup」的
+    // MFA 绕过入口，必须与 unbind 同判据。这里仍是「只有第一因子 AT」的设备。
+    await mfaCache.delVerifiedCache(fixture.userId, api.deviceId)
+
+    const res = await api.root('PUT', api.apiPath('/system/user/mfa/totp/status'), {
+      status: false,
+    })
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED)
+
+    const rows: Array<{ status: boolean }> = await api.pgDataSource.query(
+      'SELECT status FROM sys_user_mfa WHERE user_id = $1 AND type = $2',
+      [fixture.userId, 'totp'],
+    )
+    expect(
+      rows.every((row) => row.status),
+      'disable 被拒后因子必须保持启用',
+    ).toBe(true)
+  })
+
+  it('P1-2 native-mfa-rotation：miniapp 声明走 body 回新 jti，header/body 双通道均可刷新', async () => {
+    const tokens = api.getAuth()
+    if (tokens === null) throw new Error('api must be logged in')
+    const sid = String(decodePayload(tokens.accessToken).sid)
+    const nativeHeaders = { 'x-client-type': 'miniapp' }
+
+    await mfaCache.setVerificationTicket(fixture.userId, api.deviceId, sid)
+
+    const verify = await api.root(
+      'POST',
+      api.apiPath('/auth/mfa/verify'),
+      { trusted: false },
+      nativeHeaders,
+    )
+    expectOk(verify, 'native mfa verify')
+
+    const firstBody = bodyOf<{
+      accessToken: string
+      refreshToken?: string
+      clientType?: string
+    }>(verify).data
+    expect(firstBody.clientType).toBe('miniapp')
+    expect(
+      firstBody.refreshToken,
+      'non-browser MFA rotation must return new jti in body',
+    ).toBeTruthy()
+
+    // header 通道：X-Refresh-Token + X-Device-Id
+    const headerRefresh = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
+      ...nativeHeaders,
+      'x-refresh-token': firstBody.refreshToken!,
+      'x-device-id': api.deviceId,
+    })
+    expectOk(headerRefresh, 'native refresh via header')
+    const secondBody = bodyOf<{ refreshToken?: string; clientType?: string }>(headerRefresh).data
+    expect(secondBody.clientType).toBe('miniapp')
+    expect(secondBody.refreshToken).toBeTruthy()
+
+    // body 通道：refreshToken 字段
+    const bodyRefresh = await api.root(
+      'POST',
+      api.apiPath('/auth/refresh'),
+      {
+        refreshToken: secondBody.refreshToken,
+      },
+      {
+        ...nativeHeaders,
+        'x-device-id': api.deviceId,
+      },
+    )
+    expectOk(bodyRefresh, 'native refresh via body')
+    expect(bodyOf<{ clientType?: string }>(bodyRefresh).data.clientType).toBe('miniapp')
+  })
+
   it('P0-4 refresh-session-consistency：RT 行 session_id 与 RT JWT sid 一致，刷新后仍一致', async () => {
     const tokens = api.getAuth()
     if (tokens === null) throw new Error('api must be logged in')

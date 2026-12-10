@@ -1,6 +1,7 @@
 import { Body, Controller, HttpCode, HttpStatus, Post, Request, UseGuards } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import {
+  assertEndpointClientAllowed,
   AuthCookieService,
   AuthSuccessDTO,
   OtpIdentityTypeMap,
@@ -23,7 +24,7 @@ import {
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
-import { AuthRoutes } from '@walnut/contract'
+import { AuthRoutes, ClientType } from '@walnut/contract'
 import {
   OtpDecoratorFunctionalGuard,
   OtpDecoratorSendFunctionalGuard,
@@ -72,8 +73,12 @@ export class OtpController {
     @Request() req: IWalnutAdminExpressRequest,
     @Body() payload: OtpVerifyDTO,
   ) {
-    // P1-2/P1-4：OTP 是四端共用的登录通道；端上下文决定 realm 绑定、策略与 RT 通道
+    // P1-2/P1-4：OTP 是登录通道；端上下文决定 realm 绑定、策略与 RT 通道
     const clientContext = resolveClientContext(req)
+
+    // P1-3（安全复审）：在 app realm 端侧登录（P1-8）落地前，OTP 只服务 admin realm
+    // 的浏览器/桌面壳。否则 admin 用户可自报 miniapp 选到另一端的策略。
+    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
 
     const { accessToken, refreshTokenJti, authSessionKey } = await this.otpService.authWithOtp(
       payload.identifier,

@@ -6,6 +6,8 @@ declare global {
     deviceId: string
     sid: string
     ip: string
+    /** P1-5：同设备可并存多端会话，登出只撤当前端 */
+    clientType?: string
   }
 
   interface IWalnutAdminUserKickOtherPayload {

@@ -107,6 +107,8 @@ describe('authSessionManagementService.revokeSessionBySid', () => {
       true,
       undefined,
       'userKickOther',
+      // P1-5：只撤该 sid 所属端
+      'admin-web',
     ])
     expect(sessionRevs).toEqual([
       { userId: USER_ID, deviceId: 'dev-1', sessionId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' },
@@ -152,8 +154,37 @@ describe('authSessionManagementService.revokeAllSessions', () => {
     ])
 
     const result = await service.revokeAllSessions(USER_ID, { keepCurrent: false })
-
     expect(result.revoked).toBe(2)
     expect(calls.filter((call) => call.method === 'updateRevokedAndReason')).toHaveLength(2)
+  })
+
+  it('keepCurrent + legacy 行（session_id=null）：设备一致时保守保留', async () => {
+    const { service, calls } = makeService([
+      row({ sessionId: null, deviceId: 'dev-cur' }),
+      row({ sessionId: 'bb', deviceId: 'dev-2' }),
+    ])
+
+    const result = await service.revokeAllSessions(USER_ID, {
+      keepCurrent: true,
+      currentSid: 'ffffffffffffffffffffffffffffffff',
+      currentDeviceId: 'dev-cur',
+    })
+
+    expect(result.revoked).toBe(1)
+    const revokes = calls.filter((call) => call.method === 'updateRevokedAndReason')
+    expect(revokes).toHaveLength(1)
+    expect(revokes[0]?.args.slice(0, 2)).toEqual([USER_ID, 'dev-2'])
+  })
+
+  it('keepCurrent + legacy 行（session_id=null）：设备也不一致 → 撤销', async () => {
+    const { service } = makeService([row({ sessionId: null, deviceId: 'dev-old' })])
+
+    const result = await service.revokeAllSessions(USER_ID, {
+      keepCurrent: true,
+      currentSid: 'ff',
+      currentDeviceId: 'dev-cur',
+    })
+
+    expect(result.revoked).toBe(1)
   })
 })

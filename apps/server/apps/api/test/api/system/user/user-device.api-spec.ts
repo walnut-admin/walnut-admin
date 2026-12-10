@@ -287,17 +287,21 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
 
     const rtRows: Array<{ revoked: boolean; revoke_reason: string | null }> =
       await api.pgDataSource.query(
-        'SELECT revoked, revoke_reason FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2',
+        `SELECT revoked, revoke_reason FROM auth_refresh_token
+          WHERE user_id = $1 AND device_id = $2
+          ORDER BY created_at DESC`,
         [fixture!.userId, victim.deviceId],
       )
     expect(rtRows.length).toBe(2)
     // P1-9 已修（revoke-and-insert 配套，2026-10-27）：updateRevokedAndReason 改
-    // update ... where userId+deviceId 全量撤销 —— 同维度多行 RT 踢完必须全部 revoked
+    // 多行全量撤销 —— 同维度多行 RT 踢完必须全部 revoked
     // （旧钉现状：findOne 只撤「查到的第一行」，其余行仍可换发）
     const revokedRows = rtRows.filter((r) => r.revoked)
     expect(revokedRows).toHaveLength(2)
-    // WalnutAdminConstRevokeRTType.userKickOther
-    expect(revokedRows.every((r) => r.revoke_reason === 'userKickOther')).toBe(true)
+    // P2（第二轮复审，2026-12-11）：updateRevokedAndReason 只更新**未撤销现役行** ——
+    // 只有本次现役行被打上 userKickOther；历史行保留自己的原因，不被覆盖。
+    const kickedRows = revokedRows.filter((r) => r.revoke_reason === 'userKickOther')
+    expect(kickedRows).toHaveLength(1)
 
     // P2-12 翻转：此前只断言 RT revoked —— 会话键仍在，AT 到期前继续可用。
     // 现在 JWT validate（P0-4）查会话键，被踢设备的旧 AT 必须立即 40101。

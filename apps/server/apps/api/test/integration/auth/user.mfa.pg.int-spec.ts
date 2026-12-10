@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common'
 import type { DataSource } from 'typeorm'
 import { randomUUID } from 'node:crypto'
 
+import { AppTechCacheMfaService } from '@walnut-server/cache'
 import { AppTechCryptoService } from '@walnut-server/crypto'
 import {
   SysUserMfaHelperService,
@@ -231,7 +232,11 @@ describe('B7b user_mfa (on real PG)', () => {
       status: true,
     })
 
-    await totpService.updateStatus(userId, false)
+    // P0（2026-12-11）：停用 TOTP 属于凭据变更，必须先有第二因子证明 —— 这里模拟
+    // 「本设备已通过 MFA 验证」的缓存，再停用。
+    await app.get(AppTechCacheMfaService).setVerifiedCache(userId, 'd-status')
+
+    await totpService.updateStatus(userId, 'd-status', false)
     expect(await mfaRepo.findActiveTotpByUserId(userId)).toBeNull()
     expect(await mfaRepo.findTotpByUserId(userId)).not.toBeNull()
 

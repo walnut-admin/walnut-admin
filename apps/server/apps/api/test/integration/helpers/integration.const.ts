@@ -26,6 +26,12 @@ import * as process from 'node:process'
 export const INTEGRATION_DB_PREFIX = 'walnut_admin_it_'
 
 /**
+ * 旧版共享集成库名（升级窗口兼容）：它没有 Redis 租约，也不会匹配新前缀。
+ * 检测到它仍有活动连接时，新 run 避开 15 号库且不清理 risk/murlock 等共享前缀。
+ */
+export const LEGACY_INTEGRATION_DATABASE_NAME = 'walnut-admin-integration'
+
+/**
  * 测试专用 Redis 逻辑库（与 dev 的 DB 0 分离；run 内键再带 RUN_ID 前缀）。
  *
  * 首选 15；并发 run（两个 worktree / `test:integration` 与 `test:e2e`）会按

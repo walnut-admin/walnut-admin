@@ -6,6 +6,7 @@ import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
+import { WalnutAdminExceptionSessionAbsoluteExpired } from '@walnut-server/exceptions/business/auth'
 import { AppTokenService } from '@walnut-server/token'
 import isNil from 'lodash/isNil.js'
 
@@ -107,7 +108,9 @@ export class AuthSessionService {
         this.logger.warn(
           `Auth session absolute expired, removed: user=${userId}, device=${deviceId}, session=${sessionId}`,
         )
-        return
+        // P2（第二轮复审）：绝对过期是独立终态，不能只删键静默返回 —— 调用方（refresh）
+        // 需要 40123 让客户端登出，而不是继续拿新 AT。
+        throw new WalnutAdminExceptionSessionAbsoluteExpired()
       }
       await this.cacheService.expire(cacheKey, Math.min(ttl, Math.floor(remaining / 1000)))
     } else {
