@@ -401,6 +401,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: 'Package 抽离实施计划', link: '/content/plans/package-extraction-plan' },
         { text: 'mobile-app / miniapp 实施计划', link: '/content/plans/mobile-miniapp-plan' },
         { text: '小程序（miniapp）路线图', link: '/content/plans/miniapp-roadmap' },
+        { text: '夜间任务留痕（Overnight Worklog）', link: '/content/plans/overnight-worklog' },
         { text: '桌面端壳实施计划', link: '/content/plans/desktop-app-plan' },
         { text: 'HOC 包实施计划', link: '/content/plans/hoc-package-plan' },
         { text: 'M1 @walnut/ui 建包细致计划', link: '/content/plans/ui-package-m1-plan' },
