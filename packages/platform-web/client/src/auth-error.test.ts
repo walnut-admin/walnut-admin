@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   getTerminalAuthErrorMessage,
   isTerminalAuthErrorCode,
+  shouldRevokeServerSessionOnTerminalAuthError,
   TERMINAL_AUTH_ERROR_CODES,
 } from './auth-error'
 
@@ -35,6 +36,30 @@ describe('terminal auth error codes', () => {
     ]) {
       expect(isTerminalAuthErrorCode(code), `code ${code}`).toBe(false)
     }
+  })
+
+  it('40121/40122 必须调服务端 signout；40123/40124 只做本地登出（P1-B）', () => {
+    expect(
+      shouldRevokeServerSessionOnTerminalAuthError(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH,
+      ),
+    ).toBe(true)
+    expect(
+      shouldRevokeServerSessionOnTerminalAuthError(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+      ),
+    ).toBe(true)
+
+    expect(
+      shouldRevokeServerSessionOnTerminalAuthError(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
+      ),
+    ).toBe(false)
+    expect(
+      shouldRevokeServerSessionOnTerminalAuthError(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED,
+      ),
+    ).toBe(false)
   })
 
   it('只有 40124 使用「RT 重用」提示，其余统一会话结束', () => {
