@@ -6,8 +6,8 @@
 
 ## 技术栈
 
-weapp-vite 7.13.0（Vite 8 编译链）· wevu 7.13.0（严格同版本）· Vue 3 SFC · Wot UI 2.3.2
-（实验兼容层）· Tailwind CSS 4（`weapp.tailwindcss` + `rem2rpx`）· axios + `@wevu/web-apis`。
+weapp-vite 7.13.0（Vite 8 编译链）· wevu 7.13.0（严格同版本）· Vue 3 SFC · Wot UI 2.5.1
+（自验兼容层）· Tailwind CSS 4（`weapp.tailwindcss` + `rem2rpx`）· axios + `@wevu/web-apis`。
 
 - 开发脚本是 `wv`（weapp-vite 的 bin）：`wv prepare` / `wv dev` / `wv build` / `wv analyze`。
 - `wv build` **默认 production mode**（吃 `.env.production` 占位域名）；本地联调用 `wv dev`
@@ -35,9 +35,10 @@ conditions: ['source', ...defaultClientConditions]
 - **必须 spread `defaultClientConditions`**：Vite 6+ 显式设置 `conditions` 会整体替换默认值，
   只写 `['source']` 会让 Wot UI / Tailwind 的依赖解析异常。
 
-## Wot UI 2.3.2：实验钉版与降级
+## Wot UI 2.5.1：自验升级与降级
 
-- 只承诺 `@wot-ui/ui@2.3.2`（weapp-vite 官方 `WotUiResolver` 的钉版）；升级要先重跑
+- 官方 `WotUiResolver` 文档仍只承诺 `@wot-ui/ui@2.3.2`（2026-12-10 复核）；仓库在 2.5.1 上
+  自行验收（D22：六个在用组件源码除 wd-tag 一条样式修复外与 2.3.2 字节一致）。再升级仍要先重跑
   `wv build` + DevTools 渲染验收，不能只改 catalog。
 - `wd-*` 由 `WotUiResolver` 在构建期登记 `usingComponents`，页面不要 import 组件；
   项目本地组件反过来 —— 显式 `import`（且直引 `index.vue`）+ `definePageJson({ usingComponents })`
@@ -75,14 +76,16 @@ conditions: ['source', ...defaultClientConditions]
 
 ## 请求层接缝与平台边界
 
-- `src/http/http-client.ts` 是**纯逻辑**（信封解包、`MiniAppHttpError`、注入式 `HttpRequestFn`）；
-  `axios-adapter.ts` 是纯映射；`axios-client.ts` 是唯一 axios 接触点。单测不启动真实 axios
-  实例、不加载微信全局（`axios-client.test.ts` 用 `vi.mock('axios')`）；回退 `wx.request` 时
-  只换 `axios-client.ts`。
-- **不 import 任何 platform-web 包**（含 `@walnut/http` / `@walnut/client`，连 `import type`
-  也不要）：`platform-mini` 的 allow 表只有 mini / any，`pnpm walnut boundaries` 会判红；
-  接口形状在本端本地声明。axios 靠 `weapp.appPrelude`（`mode: 'usage'`, `webRuntime: true`）
-  在构建期注入 Web API，不写全局。
+- `src/http/http-client.ts` 是**纯逻辑**（`unwrapEnvelope` 信封解包、`MiniAppHttpError`、
+  `HttpClient` 结构接口）；`axios-client.ts` 用 `@walnut/http` 的 `Axios` 类建实例，是唯一
+  axios 接触点（2026-12-10 上收 platform-any，ADR 0041）。单测不启动真实请求、不加载
+  微信全局（`axios-client.test.ts` 断言 `miniappAxiosConfig` 的构造参数与信封拦截器，
+  再用 `vi.spyOn(axiosInstance, 'request')` 验证方法映射）；回退 `wx.request` 时只换
+  `axios-client.ts`。
+- **可依赖 platform-any（含 `@walnut/http`），不可 import 任何 platform-web 包**（如
+  `@walnut/client`，连 `import type` 也不要）：`platform-mini` 的 allow 表只有 mini / any，
+  `pnpm walnut boundaries` 会判红；`HttpClient` 结构接口在本端本地声明。axios 靠
+  `weapp.appPrelude`（`mode: 'usage'`, `webRuntime: true`）在构建期注入 Web API，不写全局。
 - base URL 只从 `import.meta.env.VITE_MINIAPP_API_BASE_URL` 读（`src/http/axios-client.ts`），
   页面不得硬编码地址；生产域名与 `urlCheck` 的发布前置见 README。
 

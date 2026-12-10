@@ -85,7 +85,7 @@ knip 的核心原理是**从入口文件出发，沿 import 链追踪**。因此
 | `project` + `includeEntryExports`                         | **139**        | **49**                | +89 / +25，新增**全部**落在 `packages/**`                                                                           |
 
 新增 89 条按文件的分布（`pnpm walnut knip` 全表逐条解析）：`packages/platform-web/client/` 的 barrel 53 条、
-`packages/platform-any/utils-core/` 的 barrel 22 条、`packages/platform-web/http/` 的 barrel
+`packages/platform-any/utils-core/` 的 barrel 22 条、`packages/platform-any/http/` 的 barrel
 7 条（**这三处都是 barrel 本身**，即各包的 `src/index.ts`；其中 client / http 两处已于
 2026-11 批次 4 按决策 D8 删除），其余 7 条散在 `client` 的深层文件（`browser/cookie.ts`、
 `browser/shared.ts`、`browser/crypto/shared.ts`、`file/download.ts`、`hooks/vueuse/useDraggableElement.ts`、
@@ -101,7 +101,7 @@ knip 的核心原理是**从入口文件出发，沿 import 链追踪**。因此
 
 ### 删桶之后的复测：噪音**确实随删桶塌掉**（批次 9 · C3）
 
-批次 4 按 D7 / D8 处理掉三个 barrel（`packages/platform-web/client` 与 `packages/platform-web/http` 的
+批次 4 按 D7 / D8 处理掉三个 barrel（`packages/platform-web/client` 与 http 包当时所在目录的
 入口 `src/index.ts` **删除**；`packages/platform-any/utils-core` 的入口**收缩**成只剩「双端同源」的两个
 模块）之后，重跑一次 `pnpm walnut knip`，结论只有一句话：**噪音塌了，而且塌掉的正是「一桶 N 行」那一类**。
 

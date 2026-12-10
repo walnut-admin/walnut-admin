@@ -9,8 +9,8 @@
 3. axios + `@wevu/web-apis` 能在小程序构建期解析，首页能打真实后端接口；
 4. 主包 ≤ 2MB（`scripts/check-main-package-size.ts` 在 `build` 后置跑）。
 
-技术栈：**weapp-vite 7.13.0 + wevu 7.13.0**（严格同版本）、Vue 3 SFC、Wot UI 2.3.2
-（官方 `WotUiResolver` 实验兼容层）、Tailwind CSS 4（weapp-vite 内置，`rem2rpx`）。
+技术栈：**weapp-vite 7.13.0 + wevu 7.13.0**（严格同版本）、Vue 3 SFC、Wot UI 2.5.1
+（官方 `WotUiResolver` 兼容层，版本由本仓自行验收）、Tailwind CSS 4（weapp-vite 内置，`rem2rpx`）。
 迁移前的 Taro / Webpack5 链已完整退场（依赖、catalog、overrides、audit 投影、knip 均无残留）。
 
 ## 验证边界：L0 已验证 / L1 待微信开发者工具
@@ -48,10 +48,8 @@ apps/miniapp/
    ├─ pages/{home,components,profile}/index.vue
    ├─ components/PageShell/     # index.ts（导出）+ index.vue（实现）+ index.wxss
    ├─ http/
-   │  ├─ http-client.ts         # 纯逻辑：信封解包 / 错误类型 / 注入式 request
-   │  ├─ axios-adapter.ts       # 纯映射：HttpRequestOptions ↔ axios config / response
-   │  ├─ axios-client.ts        # 传输层：唯一的 axios 接触点
-   │  └─ url.ts                 # joinApiUrl（纯逻辑）
+   │  ├─ http-client.ts         # 纯逻辑：信封解包（unwrapEnvelope）/ MiniAppHttpError / HttpClient
+   │  └─ axios-client.ts        # 传输层：@walnut/http 的 Axios 实例 + 信封 responseInterceptors
    └─ api/locale.ts             # 语言包接口（contract 路由常量）
 ```
 
@@ -150,8 +148,8 @@ pnpm --filter @walnut/miniapp test:runtime  # headless 渲染（需一次完整�
 pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 automator
 ```
 
-- **`test`**：只测 `src/http/url.ts`、`src/http/http-client.ts`、`src/http/axios-adapter.ts`
-  与 `axios-client` 的映射纯逻辑；不加载 axios 实例、不加载微信全局。
+- **`test`**：只测 `src/http/http-client.ts` 的信封纯逻辑与 `axios-client` 的实例接缝
+  （断言构造参数 + `vi.spyOn(axiosInstance, 'request')`）；不启动真实请求、不加载微信全局。
 - **`test:runtime`**：用 `weapp-vite/test` 的 `buildTestArtifact()` + `createTestProject()`
   编译并挂载首页；网络由 `host.request` mock（返回 JSON 文本，见 `MIGRATION-DECISIONS.md`
   D21），**不需要 DevTools，也不依赖真实后端**。与 `test` 分开是因为它要跑一次完整编译。

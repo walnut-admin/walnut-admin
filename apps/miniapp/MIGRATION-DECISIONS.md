@@ -11,7 +11,7 @@
 
 ## 迁移完成状态（2026-12-10）
 
-- **批次**：Batch 0–6 已全部提交、工作区干净。D1–D21 全部闭环（D12 按
+- **批次**：Batch 0–6 已全部提交、工作区干净。D1–D22 全部闭环（D12 按
   `MIGRATION-PLAN.md` 的决策摘要补录在下方）。
 - **L0（无 DevTools，已全绿）**：`wv prepare` / `wv build` / `wv analyze --budget-check`、
   两段 `vue-tsc`、ESLint、纯逻辑 vitest、`test:runtime` headless、主包体积门禁、`pnpm prepush`。
@@ -19,8 +19,8 @@
   Wot UI 组件在 DevTools 中的渲染、`test:weapp` 的 automator 断言。L1 通过前，任何文档都不得把
   本端表述为「已在 DevTools / 真机验证」。
 - **开放问题**：生产 API 合法域名未定（`.env.production` 仍是占位）；`project.config.json` 的
-  appid 仍为 touristappid、`urlCheck` 上线前改回 true；Wot UI 2.3.2 的对象形式
-  `v-bind` 视觉降级（D20，等上游）；headless 是否纳入 `pnpm test`（当前独立 `test:runtime`）；
+  appid 仍为 touristappid、`urlCheck` 上线前改回 true；Wot UI 2.5.1 的对象形式
+  `v-bind` 视觉降级（D20，2.5.1 未修，等上游）；headless 是否纳入 `pnpm test`（当前独立 `test:runtime`）；
   tabBar 是否加图标（当前纯文字）；`@weapp-vite/oxlint` / `@weapp-vite/oxfmt` 的 P2 试点；
   `@walnut/http` 是否上收 `platform-any`（D6 长期方向，独立 ADR）。
 - **验收口径**：实现已完成，验收分层如上；批次判据保留在 `MIGRATION-PLAN.md`，不事后改写。
@@ -65,7 +65,7 @@
   - `audit.ignore` 中 Taro 专属条目（以 security:reconcile 再生投影为准）
 - （本条中的行号与包数为 2026-12-09 读数快照，随批次变动后不再维护；`@vue/compiler-sfc` 已在 Batch 5 随退场删除。）
 
-## D4 · UI 组件库：Wot UI（`@wot-ui/ui`，钉 2.3.2）
+## D4 · UI 组件库：Wot UI（`@wot-ui/ui`，钉 2.3.2；2026-12-10 升至 2.5.1，见 D22）
 
 - 背景：用户倾向 Wot UI（更现代化），备选 Vant。
 - 调研事实：
@@ -101,6 +101,11 @@
   - 落点：`src/http/http-client.ts` 保留纯逻辑接缝（HttpRequestFn 注入 + 信封解包）；新增 `src/http/axios-client.ts` 只做传输适配；`weapp.appPrelude.webRuntime`（mode: 'usage'）让 axios 拿到 fetch/XHR 注入。
   - 长期方向：若未来多个小程序端需要共享拦截器/adapter 链，或产品侧坚持统一请求层，另立 ADR 评估把 `@walnut/http` 搬到 `packages/platform-any/http`（或拆 http-core），独立批次执行；**不允许**用放宽 `platform-mini` allow 表的方式换取复用。
 - 已知边界（登记给实施 Agent）：`onUploadProgress`/`responseType: 'arraybuffer'`/超时中断属「文档未承诺」项，demo 不依赖它们；`AbortController` 钩子注册必须在 setup 同步阶段。
+- **2026-12-10 已上收（上面的「长期方向」执行完毕，用户拍板）**：`@walnut/http` 从 platform-web 搬到 `packages/platform-any/http`（tag 改为 `kind-lib` + `platform-any`，目录组与 tag 由 `platform-tag-matches-dir` 机械对齐），决策全文见 [ADR 0041](../../apps/docs/src/zh-CN/content/adr/0041-http-uplift-to-platform-any.md)。miniapp 因此新增 `@walnut/http: workspace:*` 依赖并**删除**本地 `src/http/axios-adapter.ts` 与 `src/http/url.ts`：
+  - `src/http/axios-client.ts` 改为 `new Axios({ originalConfig: { baseURL: VITE_MINIAPP_API_BASE_URL, validateStatus: () => true }, transformers: { responseInterceptors } })`——实例与拦截器挂载点来自 `@walnut/http`，信封解包仍由本端注入；
+  - `src/http/http-client.ts` 只保留 `MiniAppHttpError` / `HttpClient` 结构接口 / `unwrapEnvelope`（纯逻辑，单测不加载 axios 与微信全局）；
+  - URL 拼接交给 axios 的 `baseURL` + 相对路径语义（原先 `joinApiUrl` 的职责），API 模块仍只产出 contract 相对路径。
+  - 上面「直接使用 axios + 不引入 `@walnut/http`」的落点**已被本条取代**；`@wevu/web-apis` 的 Web Runtime 注入方式不变。
 
 ## D7 · Node/pnpm 版本：已满足，无需动作
 
@@ -310,7 +315,24 @@ Batch 4（测试与门禁收口）落地与评审期间确认的 4 条偏差，�
 4. **knip 收口以静态 import 边为准**：Batch 4 重写 miniapp 段时删除了 `@walnut/{types,utils}` /
    `axios` / `wevu` / `vue` / `@wot-ui/ui` 等已有真实 import 边的登记；只保留静态图确实看不见的
    `@wevu/web-apis`（构建期注入）与 `tailwindcss`（CSS 入口 / 构建配置）。Taro 的
-   `ignoreDependencies` 段按计划留到 Batch 5，随依赖与 catalog 一起删除。
+
+## D22 · Wot UI 升级：2.3.2 → 2.5.1（2026-12-10，用户拍板「尽量用最新版本」后实施）
+
+- 版本线：2.3.2（2026-08-10）→ 2.4.0（2026-10-25）→ 2.5.0（2026-11-30）→ 2.5.1（2026-12-02）。
+  三段 changelog 均无 breaking / 改名 / 样式入口变化；weapp-vite 官方兼容层文档仍只承诺 2.3.2
+  （2026-12-10 复核，未跟进）。
+- 升级判据（对本仓实际用面逐条核对）：`wd-button` / `wd-cell` / `wd-cell-group` / `wd-input` /
+  `wd-switch` / `wd-tag` 六个组件 2.3.2→2.5.1 源码除 `wd-tag/index.scss` 一条 plain+dashed 边框
+  修复外字节一致；`wd-loading` / `wd-icon`（前两者的依赖）同样未变；`styles/theme/*` 整目录未变，
+  `styles/theme/index.scss` 入口仍在；包依赖未新增；新增组件只有 `wd-bar-code` / `wd-rich-text`
+  （resolver 组件表来自 2.3.2 的 `global.d.ts`，不需要它们）。
+- 决策：**升 2.5.1 并精确钉版**。D4 的「钉 2.3.2」由本条取代；降级路径（TDesign）不变。
+- 验收（L0）：`types:check` / `lint` / `test`（10 用例）/ `build:weapp` / `check:size`（主包 880 KB）/
+  `check:analyze` 全绿；`dist/pages/components/index.json` 的 6 个 `wd-*` 登记不变；`app.wxss` 的
+  `--wot-*` 变量与 `--wot-text-secondary` 桥接不变；`wd-loading` 的 js/json/wxml/wxss 正常产出。
+- **D20 未解决**：2.5.1 的 `wd-button.vue:44` / `wd-switch.vue:14` 仍是
+  `<wd-loading v-bind="customLoadingProps">`，构建仍报 2 条「对象形式 v-bind」WARN，产物仍是
+  无 props 的 `<wd-loading />`。页面侧「不依赖该视觉」的约定继续有效。
 
 ---
 

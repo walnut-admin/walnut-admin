@@ -4,12 +4,12 @@
 
 请求层不在一个地方，**按「是不是业务策略」切开**：
 
-| 层         | 位置                                                | 职责                                                                                                                                                                            |
-| ---------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 机制层     | `packages/platform-web/http/src/`（`@walnut/http`） | `Axios` 类（`axios.create` + 拦截器挂载点）、adapter 链（id / cancel / cache / throttle）、`AxiosRequestConfig` 的机制字段增强。**不认识业务码**，也不 import 任何 workspace 包 |
-| 应用策略层 | `apps/admin/src/utils/http/`                        | 实例构造与注册、URL 加解密、签名、token / cap token 刷新、错误提示、自愈重放、业务成功判据                                                                                      |
+| 层         | 位置                                                | 职责                                                                                                                                                                                                                                                                                                 |
+| ---------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 机制层     | `packages/platform-any/http/src/`（`@walnut/http`） | `Axios` 类（`axios.create` + 拦截器挂载点）、adapter 链（id / cancel / cache / throttle）、`AxiosRequestConfig` 的机制字段增强。**不认识业务码**，也不 import 任何 workspace 包。2026-12-10 从 platform-web 上收 platform-any（[ADR 0041](../../adr/0041-http-uplift-to-platform-any.md)），三端共用 |
+| 应用策略层 | `apps/admin/src/utils/http/`                        | 实例构造与注册、URL 加解密、签名、token / cap token 刷新、错误提示、自愈重放、业务成功判据                                                                                                                                                                                                           |
 
-`@walnut/http` 的定位与导出面见 [`packages/platform-web/http/README.md`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/http/README.md)（机制包只提供「怎么发请求」，不提供「发之前签什么、失败后怎么自愈」）。
+`@walnut/http` 的定位与导出面见 [`packages/platform-any/http/README.md`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/http/README.md)（机制包只提供「怎么发请求」，不提供「发之前签什么、失败后怎么自愈」）。
 
 ## 二、实例构造与取用
 
@@ -125,36 +125,52 @@ export function helloAPI() {
 
 需要签名 / 加密 / 刷新 token 的接口不需要写额外参数：这些策略由拦截器按请求配置统一注入。
 
-## 九、小程序端：直接用 axios + `@wevu/web-apis`，不复用本包
+## 九、小程序端：经 `@walnut/http` 复用实例与拦截器接缝
 
-微信小程序（`apps/miniapp`）**不依赖 `@walnut/http`**，即使源码本身没有未加保护的 DOM 全局：
+微信小程序（`apps/miniapp`）**复用 `@walnut/http`**。2026-12-10 本包从 `platform-web` 上收到
+`platform-any`（[ADR 0041](../../adr/0041-http-uplift-to-platform-any.md)），`platform-mini` 的
+allow 表（`platform-mini` / `platform-any`）因此放行，`pnpm walnut boundaries` 绿。
 
-- `@walnut/http` 的边界 tag 是 `platform-web`，而 `platform-mini` 的 allow 表只有
-  `platform-mini` / `platform-any`，直接依赖（含 `import type`）会被 `pnpm walnut boundaries` 判红。
-- 只把 tag 改成 `platform-any` 不可行：`platform-tag-matches-dir` 要求 `packages/platform-web/*`
-  必须声明 `platform-web`；改 tag 等价于把整包搬到 `packages/platform-any/http`，牵动 ADR、
-  路径映射与 release 归属，属独立架构批次。
-- 本包的 `Axios` 类只是 `axios.create` + 拦截器挂载点，**不含**小程序端需要的信封解包；
-  而 miniapp 的信封逻辑已经是纯函数，复用的收益很小。
+小程序端的接缝只剩两段：
 
-小程序端的落点是三段式接缝：
+| 文件                                    | 职责                                                                                                                                                |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/miniapp/src/http/http-client.ts`  | 纯逻辑：`unwrapEnvelope`（统一信封解包 + 非 2xx 状态码兜底 + 字符串体解析）、`MiniAppHttpError`、`HttpClient` 结构接口（get / post / put / delete） |
+| `apps/miniapp/src/http/axios-client.ts` | 传输层：`new Axios({ originalConfig, transformers })` —— 实例与拦截器挂载点来自本包，`responseInterceptors` 注入本端信封解包                        |
 
-| 文件                                     | 职责                                                                      |
-| ---------------------------------------- | ------------------------------------------------------------------------- |
-| `apps/miniapp/src/http/http-client.ts`   | 纯逻辑：信封解包、`MiniAppHttpError`、注入式 `HttpRequestFn`              |
-| `apps/miniapp/src/http/axios-adapter.ts` | 纯映射：`HttpRequestOptions` ↔ axios config / response（不 import axios） |
-| `apps/miniapp/src/http/axios-client.ts`  | 传输层：唯一的 axios 实例与 `validateStatus: () => true` 接触点           |
+关键形态（`axios-client.ts`）：
 
-axios 的 fetch / XHR / `AbortController` 由 `weapp.appPrelude`（`mode: 'usage'`、
-`webRuntime: true`）在构建期按使用点注入，不写全局；单测覆盖前两段纯逻辑，以及
-`axios-client.test.ts` 的 `validateStatus` / 非 2xx 映射（经 `vi.mock('axios')` 覆盖）。若真机上
-Web Runtime 注入不可用，回退 `wx.request` 薄 adapter 时只换 `axios-client.ts`。
+```ts
+const axiosInstance = new Axios({
+  originalConfig: {
+    baseURL: import.meta.env.VITE_MINIAPP_API_BASE_URL, // base 只来自构建期 env
+    validateStatus: () => true, // 非 2xx 也走响应拦截器，由信封逻辑统一判错误码
+  },
+  transformers: {
+    // 返回业务 data；非成功码抛 MiniAppHttpError（code / msg 来自信封）
+    responseInterceptors: async (response) => unwrapEnvelope(response.status, response.data),
+  },
+})
 
-**长期方向**（不阻塞 miniapp）：若未来多个小程序端需要共享拦截器 / adapter 链，或产品侧
-坚持统一请求层，另立 ADR 评估把 `@walnut/http` 搬到 `packages/platform-any/http`（或拆
-http-core）；**不允许**用放宽 `platform-mini` allow 表的方式换取复用。
+export const httpClient: HttpClient = {
+  get: (config) => axiosInstance.get(config),
+  // post / put / delete 同理
+}
+```
+
+- `baseURL` + contract 相对路径的拼接由 axios 的 `buildFullPath` 承担（绝对 URL 原样使用），
+  原 `joinApiUrl` 的职责随 `axios-adapter.ts` 一起删除，不再有第二份 URL 规则。
+- axios 的 fetch / XHR / `AbortController` 由 `weapp.appPrelude`（`mode: 'usage'`、
+  `webRuntime: true`）在构建期按使用点注入，不写全局。
+- 单测分两层：`http-client.test.ts` 只测信封纯逻辑（不加载 axios / 微信全局）；
+  `axios-client.test.ts` 断言 `Axios` 的构造参数（env baseURL、`validateStatus` 全放行）
+  与信封拦截器，再用 `vi.spyOn(axiosInstance, 'request')` 验证方法映射。若真机上 Web Runtime
+  注入不可用，回退 `wx.request` 薄 adapter 时只换 `axios-client.ts`，信封语义与 API 模块不动。
+
+**边界不变**：本包仍是机制层，不认识业务码与信封。admin 的策略拦截器留在
+`apps/admin/src/utils/http/interceptors/**`，miniapp 的信封解包留在自己的 `http-client.ts`。
 
 ## 十、相关
 
-- [`@walnut/http` README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/http/README.md) —— 机制包导出面与 adapter 细节
+- [`@walnut/http` README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/http/README.md) —— 机制包导出面与 adapter 细节
 - [Monorepo 架构总览](../../monorepo/architecture.md) —— 「HTTP 实例 / 适配器机制在包，拦截器策略在 admin」的归属表

@@ -82,9 +82,8 @@ export const ALLOWED_MISSING_PATHS: Record<string, string> = {
   // 规划中（数据权限批 5 落地，见 apps/docs/src/zh-CN/content/plans/data-scope-remediation-plan.md §3.1；建出来后应从本清单删掉）
   'packages/platform-any/contract/src/data-scope.ts':
     '规划中（数据权限整改批 5：六档常量进 contract）',
-  // 小程序迁移规划中（apps/miniapp/MIGRATION-PLAN.md 的批次清单；对应批次落地后应从本清单删掉）
-  'packages/platform-any/http':
-    '规划中（D6 长期方向：搬迁 @walnut/http 的独立 ADR/PR；当前包在 packages/platform-web/http）',
+  // （2026-12-10 已从本清单删除：`packages/platform-any/http` 已落地 —— @walnut/http 上收
+  // platform-any，见 ADR 0041；原先的「规划中」豁免随实现到期。）
   // 小程序迁移 Batch 1 已删除的 Taro 壳（MIGRATION-PLAN / dependency-security 计划里
   // 保留的是「迁移前现状」叙述；路径消失正是该批的验收结果）：
   'apps/miniapp/config/': '已删除（Batch 1：配置迁到 weapp-vite.config.ts）',
