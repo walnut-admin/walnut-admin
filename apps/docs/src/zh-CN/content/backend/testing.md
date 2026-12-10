@@ -38,8 +38,8 @@ globalSetup（`apps/server/apps/api/test/integration/helpers/global-setup.ts`）
 5. 租 Redis 逻辑库（优先 15）。租约保证**新版 run** 不共用同一 index（murlock / risk / Bull
    这些不经过缓存前缀的键也随之隔离）；清理只动 `WALNUT_CACHE_IT_*` 前缀 —— 检测到其他测试
    run 仍有活动连接（旧版共享库 `walnut-admin-integration`、另一轮新版 run、seed verify 等）时：
-   避开 15 号库，并保留 risk / murlock / Bull 等共享键，绝不做 `*` 全库清除。dev 库（DB 0）只
-   记录键数（只读探针）。
+   **候选库排除 15，只允许 1~14**，并保留 risk / murlock / Bull 等共享键，绝不做 `*` 全库清除。
+   dev 库（DB 0）只记录键数（只读探针）。
 
 teardown 只做两件事：drop **本轮库名**（防呆断言：必须等于 run 身份反推的库名，且不能等于
 `DATABASE_PG_NAME`）+ 按 `*<run id>*` SCAN 清理本轮 Redis 键。**没有任何路径会 drop 共享库**：

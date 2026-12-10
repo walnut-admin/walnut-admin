@@ -46,6 +46,15 @@ export const INTEGRATION_REDIS_DB_CANDIDATES: readonly number[] = [
   15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1,
 ]
 
+/**
+ * 与旧版共享库 / 其他测试 run 共存时的候选：**完全排除 15**，只允许 1~14。
+ *
+ * 旧版 run 没有 Redis 租约且惯用 15；只把它降为「首选 14」不够 —— 14 被占用时
+ * 仍会回落到 15 与旧版共用。这里从候选里删掉，保证升级窗口内新 run 不落 15。
+ */
+export const INTEGRATION_REDIS_DB_LEGACY_SAFE_CANDIDATES: readonly number[] =
+  INTEGRATION_REDIS_DB_CANDIDATES.filter((index) => index !== INTEGRATION_REDIS_DB_PREFERRED_INDEX)
+
 /** Redis 逻辑库租约的 PG advisory lock 键基址（index 1~15 → base+index） */
 export const INTEGRATION_REDIS_DB_LEASE_LOCK_BASE = 730_942_100
 

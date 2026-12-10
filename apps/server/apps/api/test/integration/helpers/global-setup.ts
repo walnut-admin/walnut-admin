@@ -11,6 +11,7 @@ import {
   INTEGRATION_DB_PREFIX,
   INTEGRATION_ORPHAN_MIN_AGE_MS,
   INTEGRATION_REDIS_DB_CANDIDATES,
+  INTEGRATION_REDIS_DB_LEGACY_SAFE_CANDIDATES,
   INTEGRATION_REDIS_DB_PREFERRED_INDEX,
   INTEGRATION_RUN_ID_ENV,
   integrationCachePrefixOf,
@@ -261,17 +262,24 @@ interface RedisDbLease {
  * IP 变化并发用例报 “Failed to release lock”）。按 index 租约让每个 run 独占一个
  * 逻辑库，缓存前缀仍然负责「同库内本 run 键」的清理。
  *
- * `APP_REDIS_DB` 只作为**首选**索引（默认 15）；被占用时按候选顺序回落到其他空闲库。
+ * `APP_REDIS_DB` 只作为**首选**索引（默认 15）；被占用时按 `allowedIndexes` 顺序回落到
+ * 其他空闲库。`allowedIndexes` 允许调用方在升级窗口排除 15（与旧版共享库共存时）。
  */
 async function acquireRedisDbLease(
   options: PgConnectionOptions,
   preferredIndex?: number,
+  allowedIndexes: readonly number[] = INTEGRATION_REDIS_DB_CANDIDATES,
 ): Promise<RedisDbLease> {
-  const preferred = preferredIndex ?? INTEGRATION_REDIS_DB_PREFERRED_INDEX
-  const candidates = [
-    preferred,
-    ...INTEGRATION_REDIS_DB_CANDIDATES.filter((index) => index !== preferred),
-  ]
+  if (allowedIndexes.length === 0) {
+    throw new Error('[integration] Redis 逻辑库候选为空，无法租约')
+  }
+
+  // 首选不在允许集合里（如升级窗口显式指定了 15）时回落到允许集合的第一个（通常 14）
+  const preferred =
+    preferredIndex !== undefined && allowedIndexes.includes(preferredIndex)
+      ? preferredIndex
+      : allowedIndexes[0]!
+  const candidates = [preferred, ...allowedIndexes.filter((index) => index !== preferred)]
 
   const dataSource = createSingleConnectionDataSource(options)
   await dataSource.initialize()
@@ -557,7 +565,7 @@ async function setupRedis(state: RunState): Promise<void> {
   if (hasOtherActiveTestRun) {
     process.stdout.write(
       '[integration][redis] 检测到其他测试 run（本轮前缀 / 旧版共享库 / 其他测试库）仍有活动连接：' +
-        '保留 risk / murlock / Bull 共享键；若未显式指定 APP_REDIS_DB，本 run 优先避开 15 号库\n',
+        '候选库已排除 15（只允许 1~14），并保留 risk / murlock / Bull 共享键\n',
     )
   } else {
     const known = await cleanupKnownTestNamespaces(client)
@@ -712,15 +720,30 @@ export default async function globalIntegrationSetup(): Promise<() => Promise<vo
   const devDatabaseName = readEnvLocal('DATABASE_PG_NAME')
   const preferredRedisDbIndex = resolvePreferredRedisDbIndex()
 
-  // 已有活跃 run（升级窗口里的旧版共享库/旧版进程没有 Redis 租约）时，先避开 15 号库；
-  // 新版 run 之间仍由 advisory lock 分配，不会共用。
+  // 已有活跃 run（升级窗口里的旧版共享库/旧版进程没有 Redis 租约）时避开 15 号库；
+  // 与旧版共享库/其他测试库共存时**从候选里彻底排除 15**（只允许 1~14），避免
+  // 「14 被占用 → 回落到 15」与旧版 run 共用。
   const activeRunsBeforeLease = await inspectActiveIntegrationRuns(state.pg, state.devDatabaseName)
   const hasActiveBefore =
     activeRunsBeforeLease.runIds.length > 0 || activeRunsBeforeLease.otherTestActive
+  const candidates = activeRunsBeforeLease.otherTestActive
+    ? INTEGRATION_REDIS_DB_LEGACY_SAFE_CANDIDATES
+    : INTEGRATION_REDIS_DB_CANDIDATES
+
+  if (
+    activeRunsBeforeLease.otherTestActive &&
+    preferredRedisDbIndex === INTEGRATION_REDIS_DB_PREFERRED_INDEX
+  ) {
+    process.stdout.write(
+      '[integration][redis] 检测到旧版共享库/其他测试 run：APP_REDIS_DB=15 与升级窗口冲突，' +
+        '已从候选排除 15（改用 1~14 的空闲库）\n',
+    )
+  }
+
   const preferred = preferredRedisDbIndex ?? (hasActiveBefore ? 14 : undefined)
 
   // 先租 Redis 逻辑库（PG advisory lock，跟随整个 run），再写 env 给 worker
-  const lease = await acquireRedisDbLease(state.pg, preferred)
+  const lease = await acquireRedisDbLease(state.pg, preferred, candidates)
   state.redisDbLease = lease
   state.redisDbIndex = lease.index
   process.env.APP_REDIS_DB = String(lease.index)
