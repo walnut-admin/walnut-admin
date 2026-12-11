@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { AppTechCacheVerifyCodeService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
+import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -162,6 +163,94 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
       verifyCode: '000000',
     })
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+  })
+
+  it('默认关闭注册（newUserSignup=0）：未知 identifier verify → 40108，不建号/不签发', async () => {
+    const blockedIdentifier = `otp-blocked-${seed8}@example.com`
+    await restoreSettings!()
+    restoreSettings = await overrideAppSettings(app, {
+      [OTP_EMAIL_SETTING_KEY]: JSON.stringify({
+        authEnable: 1,
+        sendEnable: 1,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 5,
+        sendTtl: 600,
+        // 与 seed 默认值同口径：认证入口开着，但新用户自助注册关闭
+        newUserSignup: 0,
+      }),
+    })
+    await verifyCodeService.setVerifyCodeForVisitorCache(blockedIdentifier, 246810, 300, 'login')
+
+    const usersBefore: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+    const res = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/verify'), {
+      type: 'email',
+      identifier: blockedIdentifier,
+      verifyCode: '246810',
+    })
+
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGNUP_BANNED)
+    const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(blockedIdentifier)
+    const identities: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
+      [identityHash],
+    )
+    expect(identities[0]?.c).toBe(0)
+    const usersAfter: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+    expect(usersAfter).toEqual(usersBefore)
+    await verifyCodeService.delVerifyCodeForVisitorCache(blockedIdentifier)
+  })
+
+  it('脏 defaultRole=root：OTP 自动注册在建号前拒绝（40000），不产出 root junction', async () => {
+    const safeRoleId = WalnutAdminConstSafeRoleId[0]
+    if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
+    const dirtyIdentifier = `otp-dirty-role-${seed8}@example.com`
+    await restoreSettings!()
+    restoreSettings = await overrideAppSettings(app, {
+      [OTP_EMAIL_SETTING_KEY]: JSON.stringify({
+        authEnable: 1,
+        sendEnable: 1,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 5,
+        sendTtl: 600,
+        newUserSignup: 1,
+      }),
+      // 绕过设置写通道直接种缓存：模拟「修复前已落库的脏 defaultRole」
+      'app.functional.role': JSON.stringify({
+        scope: 'global',
+        globalValue: 'combinable',
+        localKey: 'roleMode',
+        defaultRole: safeRoleId,
+      }),
+    })
+    await verifyCodeService.setVerifyCodeForVisitorCache(dirtyIdentifier, 135790, 300, 'login')
+
+    const usersBefore: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+    const res = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/verify'), {
+      type: 'email',
+      identifier: dirtyIdentifier,
+      verifyCode: '135790',
+    })
+
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+    const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(dirtyIdentifier)
+    const identities: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
+      [identityHash],
+    )
+    expect(identities[0]?.c).toBe(0)
+    const usersAfter: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+    expect(usersAfter).toEqual(usersBefore)
+    await verifyCodeService.delVerifyCodeForVisitorCache(dirtyIdentifier)
   })
 
   it('verify 对码 → 20000 换发令牌 + RT_JTI cookie + identity 标记 verified + 码缓存删除', async () => {

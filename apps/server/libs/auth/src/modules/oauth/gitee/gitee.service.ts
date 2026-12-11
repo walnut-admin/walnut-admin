@@ -2,6 +2,7 @@ import type { EntityManager } from 'typeorm'
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import { toSettingBoolean } from '@walnut-server/const/app/setting'
 import {
   WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
   WalnutPGConnectionName,
@@ -87,7 +88,7 @@ export class OAuthGiteeService {
         // Step 2: Not bound - check if new user signup is allowed early
         const giteeConfig = await this.cacheAppSettingsService.getAuthOAuthGiteeConfig()
 
-        if (giteeConfig.newUserSignup === 0) {
+        if (!toSettingBoolean(giteeConfig.newUserSignup)) {
           throw new WalnutAdminExceptionSignupBanned()
         }
 

@@ -3,6 +3,7 @@ import type { WalnutApiClient } from '../helpers/api-client'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { AuthGoogleStrategy } from '@walnut-server/auth'
+import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -304,6 +305,51 @@ describe('F 段：Google 同邮箱复用与注册门槛（真实 HTTP + PG）', 
       expect(usersAfter).toEqual(usersBefore)
     } finally {
       await restoreSignup()
+    }
+  })
+
+  it('脏 defaultRole=root：全新 Google 账号 40000，建号前拒绝（不产出 root junction）', async () => {
+    const safeRoleId = WalnutAdminConstSafeRoleId[0]
+    if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
+    const email = `google-dirty-role-${seed8}@example.com`
+    const sub = `google-sub-dirty-role-${seed8}`
+    const restore = await overrideAppSettings(app, {
+      'app.auth.google': JSON.stringify({ authEnable: 1, newUserSignup: 1 }),
+      // 绕过设置写通道直接种缓存：模拟「修复前已落库的脏 defaultRole」
+      'app.functional.role': JSON.stringify({
+        scope: 'global',
+        globalValue: 'combinable',
+        localKey: 'roleMode',
+        defaultRole: safeRoleId,
+      }),
+    })
+    const usersBefore: Array<{ c: number }> = await client.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+
+    try {
+      const res = await googleLogin(email, sub)
+      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+
+      const usersAfter: Array<{ c: number }> = await client.pgDataSource.query(
+        'SELECT count(*)::int AS c FROM sys_user',
+      )
+      expect(usersAfter).toEqual(usersBefore)
+
+      const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(email)
+      const identities: Array<{ c: number }> = await client.pgDataSource.query(
+        'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
+        [identityHash],
+      )
+      expect(identities[0]?.c).toBe(0)
+
+      const bindings: Array<{ c: number }> = await client.pgDataSource.query(
+        'SELECT count(*)::int AS c FROM sys_user_oauth WHERE provider_id = $1',
+        [sub],
+      )
+      expect(bindings[0]?.c).toBe(0)
+    } finally {
+      await restore()
     }
   })
 })

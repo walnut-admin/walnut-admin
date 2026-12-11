@@ -18,6 +18,15 @@ export {
   WalnutAdminConstAppSettingType,
 } from '@walnut/contract/setting'
 
+/**
+ * 设置项布尔值统一解析：**仅 `1` / `"1"` / `true` 为真**，其余（含 `"0"`、
+ * `0`、`false`、`undefined`）一律为假。设置值可能以三种形态出现，历史实现
+ * `!!value` 与 `value === 0` 对字符串 `"0"` 的解释相反。
+ */
+export function toSettingBoolean(value: unknown): boolean {
+  return value === true || value === 1 || value === '1'
+}
+
 export const WalnutAdminConstRevokeRTType = {
   // RT 轮换（revoke-and-insert）：旧 jti 行轮换即撤销的唯一非安全类原因
   rotate: 'rotate',

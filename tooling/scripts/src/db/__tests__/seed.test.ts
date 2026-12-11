@@ -263,6 +263,34 @@ describe('seed 目录', () => {
     expect(names).not.toContain('README.md')
     expect([...names].sort()).toEqual(names)
   })
+
+  it('匿名 OTP / OAuth 注册默认关闭（newUserSignup=0），authEnable 保持开启', () => {
+    // 默认配置是部署的「第一印象」：seed 里 newUserSignup=1 会让任何能收邮件的人
+    // 直接拿到 admin realm visitor 账号。这里机械钉住默认关闭，避免以后回退。
+    const seedDir = join(REPO_ROOT, 'apps/server/db/seed')
+    const rows = JSON.parse(readFileSync(join(seedDir, 'app_setting.json'), 'utf8')) as Array<{
+      setting_key: string
+      setting_value: string
+    }>
+    const authKeys = [
+      'app.auth.email',
+      'app.auth.phone',
+      'app.auth.github',
+      'app.auth.gitee',
+      'app.auth.google',
+    ]
+
+    for (const key of authKeys) {
+      const row = rows.find((item) => item.setting_key === key)
+      if (row === undefined) throw new Error(`${key} 必须存在于 seed`)
+      const config = JSON.parse(row.setting_value) as {
+        authEnable?: unknown
+        newUserSignup?: unknown
+      }
+      expect(config.newUserSignup, `${key}.newUserSignup 默认必须为 "0"`).toBe('0')
+      expect(config.authEnable, `${key}.authEnable 默认仍为 "1"`).toBe('1')
+    }
+  })
 })
 
 /** 读仓内 sys_role.json（文件缺失本身就该红） */

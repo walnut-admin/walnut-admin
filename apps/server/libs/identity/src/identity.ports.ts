@@ -1,4 +1,4 @@
-import type { LocaleType } from '@walnut/contract'
+import type { IWalnutAdminClientType, LocaleType } from '@walnut/contract'
 import type { IOtpType } from '@walnut/contract/identity'
 import type { EntityManager } from 'typeorm'
 import { WalnutAdminSocketEvents } from '@walnut/contract/socket'
@@ -47,6 +47,8 @@ export interface IIdentityOtpService {
 export interface IIdentityMfaPostVerificationResult {
   accessToken: string
   jti: string
+  /** RT 行的 client_type（服务端权威值）—— controller 据此决定响应体是否回 jti */
+  clientType: IWalnutAdminClientType
 }
 
 export const WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION = Symbol(

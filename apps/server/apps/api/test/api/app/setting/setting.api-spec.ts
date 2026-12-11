@@ -3,11 +3,16 @@ import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { AppSettingRepositoryService } from '@walnut-server/app-domain'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+  WALNUT_DEFAULT_VISITOR_ROLE_UUID,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
@@ -184,6 +189,49 @@ describe('B 段：app/setting public/private + CRUD + cache/refresh（真实 HTT
     // 缓存生效路径：extractAppSettingIntoCache 后 { settingKey → settingValue } 全表进缓存
     const cached = await app.get(AppTechCacheAppSettingsService).getAppSettings()
     expect((cached as Record<string, string>)[payload.settingKey]).toBe(payload.settingValue)
+  })
+
+  it('写 app.functional.role 的 defaultRole=safe root → 40000，且不落库/不改写原值', async () => {
+    const safeRoleId = WalnutAdminConstSafeRoleId[0]
+    if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
+    const validValue = JSON.stringify({
+      scope: 'global',
+      globalValue: 'combinable',
+      localKey: 'roleMode',
+      defaultRole: WALNUT_DEFAULT_VISITOR_ROLE_UUID,
+    })
+
+    // 集成库 app_setting 为空表；若上一轮失败留下同 key 行，先清掉（uq_setting_key）
+    await api.pgDataSource.query(
+      "DELETE FROM app_setting WHERE setting_key = 'app.functional.role'",
+    )
+
+    const createRes = await api.root('POST', api.apiPath('/app/setting'), {
+      settingKey: 'app.functional.role',
+      settingName: 'default role guard',
+      settingValue: validValue,
+      settingType: 'functional',
+    })
+    expectOk(createRes, 'create app.functional.role with a non-safe default role')
+    const created = bodyOf<SettingRow>(createRes).data
+
+    try {
+      const updateRes = await api.root('PUT', api.apiPath(`/app/setting/${created.id}`), {
+        settingValue: JSON.stringify({
+          scope: 'global',
+          globalValue: 'combinable',
+          localKey: 'roleMode',
+          defaultRole: safeRoleId,
+        }),
+      })
+      expect(bodyOf(updateRes).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+
+      const readRes = await api.root('GET', api.apiPath(`/app/setting/${created.id}`))
+      expect(bodyOf<SettingRow>(readRes).data.settingValue).toBe(validValue)
+    } finally {
+      await api.pgDataSource.query('DELETE FROM app_setting WHERE id = $1', [created.id])
+      await extractSettingsCache()
+    }
   })
 
   it('校验失败 → 40099（未知字段 forbidNonWhitelisted / settingType 非法枚举）', async () => {

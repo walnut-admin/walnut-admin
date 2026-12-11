@@ -34,13 +34,13 @@ function makeService() {
   return { service, update, delPermissionsForUser, bumpVersion, invalidateForUser }
 }
 
-function makeCreateService() {
+function makeCreateService(defaultRole = 'role-default') {
   const create = vi.fn(async () => ({ id: TARGET_ID }))
 
   const service = new SysUserCrudService(
     { create } as never,
     {} as never,
-    { getFunctionalRole: async () => ({ defaultRole: 'role-default' }) } as never,
+    { getFunctionalRole: async () => ({ defaultRole }) } as never,
     {} as never,
     {} as never,
     {} as never,
@@ -136,5 +136,24 @@ describe('userCrudService.update：AUTHZ-07 safe role 写路径', () => {
     )
 
     expect(mocks.create).not.toHaveBeenCalled()
+  })
+
+  it('roles 缺省回落到 defaultRole 后必须再校验 safe role（脏 defaultRole=root）', async () => {
+    if (SAFE_ROLE === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
+    const mocks = makeCreateService(SAFE_ROLE)
+
+    await expect(mocks.service.create({ userName: 'fallback-probe' }, EM)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionBadRequest,
+    )
+
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+
+  it('正常 defaultRole 仍可回落（visitor）', async () => {
+    const mocks = makeCreateService('d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6')
+
+    await mocks.service.create({ userName: 'normal-fallback' }, EM)
+
+    expect(mocks.create).toHaveBeenCalledOnce()
   })
 })

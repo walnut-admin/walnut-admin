@@ -11,6 +11,7 @@ import {
   WalnutAdminConstDecoratorLogOperateTitle,
   WalnutAdminConstDecoratorLogOperateType,
 } from '@walnut-server/const/decorator/logOperate'
+import { WalnutAdminConstDecoratorRoleMode } from '@walnut-server/const/decorator/role'
 import { AppTechCookieService } from '@walnut-server/cookie'
 import { WalnutCrudDecorators } from '@walnut-server/crud'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
@@ -19,7 +20,9 @@ import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
   WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorHasRole,
   WalnutAdminDecoratorThrottle,
+  WalnutAdminDecoratorVisitorDeny,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardSignFree,
@@ -35,7 +38,7 @@ import {
   SysDeviceService,
   SysDeviceSettingService,
 } from '@walnut-server/system'
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Role, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import { SysUserDTOReadResponse } from '@/modules/system/user/dto/user.dto'
@@ -109,6 +112,10 @@ export class SysDeviceController {
     [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.GET_CURRENT_USER],
     'and',
   )
+  @WalnutAdminDecoratorHasRole(
+    [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
+    WalnutAdminConstDecoratorRoleMode.OR,
+  )
   @ApiParam({
     name: 'id',
     type: String,
@@ -119,6 +126,7 @@ export class SysDeviceController {
     description: 'get current user of device',
     DTO: SysUserDTOReadResponse,
   })
+  @WalnutAdminDecoratorVisitorDeny()
   async getCurrentUser(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(
       SysUserDTOReadResponse,
@@ -131,6 +139,10 @@ export class SysDeviceController {
   @WalnutAdminDecoratorHasPermission(
     [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.GET_HISTORY_USERS],
     'and',
+  )
+  @WalnutAdminDecoratorHasRole(
+    [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
+    WalnutAdminConstDecoratorRoleMode.OR,
   )
   @ApiParam({
     name: 'id',
@@ -145,6 +157,7 @@ export class SysDeviceController {
     // openapi data 写成单对象；wire 零变化（admin getDeviceHistoryUsersAPI 已按数组消费）
     isArray: true,
   })
+  @WalnutAdminDecoratorVisitorDeny()
   async getHistoryUsers(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(
       SysDeviceDTOHistoryUsersResponse,
@@ -272,7 +285,12 @@ export class SysDeviceController {
   }
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.DEVICE.LIST)
+  @WalnutAdminDecoratorHasRole(
+    [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
+    WalnutAdminConstDecoratorRoleMode.OR,
+  )
   @WalnutAdminDecoratorList()
+  @WalnutAdminDecoratorVisitorDeny()
   async list(@Body() payload: SysDeviceDTOListRequest) {
     const result = await this.deviceService.list(payload)
 

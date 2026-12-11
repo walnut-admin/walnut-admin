@@ -9,6 +9,7 @@ import { DataSource, In } from 'typeorm'
 import { SysRoleEntity } from '../../shared/sys-role.entity'
 import { SysUserRoleEntity } from '../entity/user-role.entity'
 import { SysUserEntity } from '../entity/user.entity'
+import { assertNoSafeRoleAssignment } from '../role-assignment'
 
 /**
  * 批量写 `IN (...)` 的分块大小。
@@ -176,6 +177,10 @@ export class SysUserRepositoryService {
    * 分支形态对照 Mongo 版 `if (dbSession)`）
    */
   async createUser(payload: Partial<SysUserEntity> & { roles?: string[] }, em?: EntityManager) {
+    // junction 赋值点：显式 roles 与 defaultRole 回落最终都到这里，
+    // safe role 在任何入口都不允许写进用户。
+    assertNoSafeRoleAssignment(payload.roles)
+
     const run = async (manager: EntityManager) => {
       const repository = manager.getRepository(SysUserEntity)
       const { roles, ...userData } = payload

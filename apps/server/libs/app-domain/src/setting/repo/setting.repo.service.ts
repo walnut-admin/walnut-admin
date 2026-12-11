@@ -3,12 +3,20 @@ import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { AppTechCacheAppSettingsService, AppTechCacheAuthzService } from '@walnut-server/cache'
-import { WalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
+import {
+  WalnutAdminConstAppCacheType,
+  WalnutAdminConstAppSettingKeys,
+} from '@walnut-server/const/app/cache'
 import { runAfterCommit, WalnutPGConnectionName } from '@walnut-server/db'
 
-import { DataScopeService, isWalnutDataScopeSettingKey } from '@walnut-server/system'
+import {
+  DataScopeService,
+  isWalnutDataScopeSettingKey,
+  SysRoleRepoService,
+} from '@walnut-server/system'
 import { DataSource } from 'typeorm'
 import { AppSettingEntity } from '../entity/setting.entity'
+import { assertDefaultRoleAssignable } from '../setting.role-validation'
 
 /**
  * B4 迁移：数据源从 Mongo model 换成 PG 命名连接的 DataSource（B2 lang.repo.service 同款形态 —— 跨模块消费的仓库服务直持 DataSource）。三个方法的语义逐一对齐 Mongo 版：
@@ -28,6 +36,8 @@ export class AppSettingRepositoryService implements IWalnutAdminBlacklistReposit
     private readonly cacheAuthzService: AppTechCacheAuthzService,
 
     private readonly dataScopeService: DataScopeService,
+
+    private readonly roleRepoService: SysRoleRepoService,
   ) {}
 
   private getManager(em?: EntityManager): EntityManager {
@@ -65,6 +75,12 @@ export class AppSettingRepositoryService implements IWalnutAdminBlacklistReposit
    * @description update app setting by key
    */
   async updateAppSettingByKey(key: string, value: string, em?: EntityManager) {
+    // 与 AppSettingService.create/update 同判据：即使当前调用方只写 IP 黑名单，
+    // 也不允许将来有人经此把 defaultRole 改成 safe role。
+    if (key === WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_ROLE) {
+      await assertDefaultRoleAssignable(value, this.roleRepoService)
+    }
+
     const repository = this.getManager(em).getRepository(AppSettingEntity)
     const doc = await repository.findOne({ where: { settingKey: key } })
 

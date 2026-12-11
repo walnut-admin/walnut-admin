@@ -3,7 +3,11 @@ import { AppTechCacheAppSettingsService, AppTechCacheAuthzService } from '@walnu
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
 
 import { runAfterCommit } from '@walnut-server/db'
-import { DataScopeService, isWalnutDataScopeSettingKey } from '@walnut-server/system'
+import {
+  DataScopeService,
+  isWalnutDataScopeSettingKey,
+  SysRoleRepoService,
+} from '@walnut-server/system'
 import { omitUndefined } from '@walnut-server/utils'
 
 import {
@@ -13,6 +17,7 @@ import {
 } from './dto/setting.dto'
 import { AppSettingRepositoryService } from './repo/setting.repo.service'
 import { AppSettingBasicRepository } from './setting.basic.repository'
+import { assertDefaultRoleAssignable } from './setting.role-validation'
 
 /**
  * B4 迁移（service 层）：除 Mongo model 注入摘除（原本就未使用）外零逻辑改动；
@@ -26,6 +31,7 @@ export class AppSettingService {
     private readonly cacheAuthzService: AppTechCacheAuthzService,
     private readonly settingRepoService: AppSettingRepositoryService,
     private readonly dataScopeService: DataScopeService,
+    private readonly roleRepoService: SysRoleRepoService,
   ) {}
 
   /**
@@ -49,6 +55,12 @@ export class AppSettingService {
 
   // base CRUD
   async create(dto: AppSettingDTOCreateRequest) {
+    // 写通道收口：defaultRole 不能是 safe role / root / developer / 停用 /
+    // 跨 realm 角色；非法值在落库前拒绝（40000/40099）。
+    if (dto.settingKey === WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_ROLE) {
+      await assertDefaultRoleAssignable(dto.settingValue, this.roleRepoService)
+    }
+
     const created = await this.settingBasicRepo.create(dto)
 
     await this.refreshSettingsAndBumpEpochIfNeeded(dto.settingKey)
@@ -64,6 +76,17 @@ export class AppSettingService {
     // 改名离开 app.functional.role 也要 bump —— 更新前读旧 key（app_setting 是低写小表，
     // 多一次点查可接受；repo 的 update 内部读不回传 before）
     const before = await this.settingBasicRepo.readById(id)
+
+    // 真 PATCH 语义下按「更新后的有效值」校验：只改 settingName 时
+    // dto.settingValue 是 undefined，必须回落到库内旧值，不能跳过校验。
+    const effectiveKey = dto.settingKey ?? before.settingKey
+    if (effectiveKey === WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_ROLE) {
+      await assertDefaultRoleAssignable(
+        dto.settingValue ?? before.settingValue,
+        this.roleRepoService,
+      )
+    }
+
     // 真 PATCH（F2）：未提供的键保持 undefined 且不进 UPDATE
     const updated = await this.settingBasicRepo.update(id, omitUndefined(dto))
 

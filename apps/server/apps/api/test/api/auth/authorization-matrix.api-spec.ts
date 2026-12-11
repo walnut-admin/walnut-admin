@@ -244,7 +244,7 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
     expect(bodyOf(denied).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
   })
 
-  it('普通管理员：menu:update / device:list 未授予 → 40105；user:list 放行', async () => {
+  it('普通管理员：menu:update → 40105；device:list 另限 root/developer/admin → 40106；user:list 放行', async () => {
     await loginAs(clientA, matrix.accounts.admin)
 
     const menuDenied = await clientA.root(
@@ -254,9 +254,11 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
     )
     expect(bodyOf(menuDenied).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
 
+    // /system/device/list 除权限点外还要求 root/developer/admin 角色（设备隐私面）。
+    // 自定义「管理员」角色即使拿到 system:device:list 也会被角色守卫拒绝。
     const deviceDenied = await clientA.root('POST', clientA.apiPath('/system/device/list'), {})
     expect(bodyOf(deviceDenied).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION,
     )
 
     expectOk(

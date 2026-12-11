@@ -211,6 +211,31 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
     expect(bodyOf(writeRes).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
   })
 
+  it('visitor-only：设备列表 / 当前用户 / 历史用户 → 40105（设备隐私反查不对游客开放）', async () => {
+    // 本客户端的 deviceId 已在 beforeAll 经 /system/device/initial 登记，取行主键用于 :id
+    const deviceRows: Array<{ id: string }> = await pg().query(
+      'SELECT id FROM sys_device WHERE device_id = $1',
+      [visitorOnly.client.deviceId],
+    )
+    const deviceRowId = deviceRows[0]?.id
+    if (deviceRowId === undefined) throw new Error('visitor device row missing')
+
+    const listRes = await visitorOnly.client.root(
+      'POST',
+      visitorOnly.client.apiPath('/system/device/list'),
+      {},
+    )
+    expect(bodyOf(listRes).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+
+    for (const suffix of ['current-active-user', 'history-users']) {
+      const res = await visitorOnly.client.root(
+        'GET',
+        visitorOnly.client.apiPath(`/system/device/${deviceRowId}/${suffix}`),
+      )
+      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+    }
+  })
+
   it('visitor + developer COMBINE：业务写权限保留（并集），visitor 不额外给写，MFA 不被跳过', async () => {
     const payload = await permissionPayload(visitorPlusBusiness)
     expect(payload.permissionStrings).toEqual(

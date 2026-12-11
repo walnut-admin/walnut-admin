@@ -1,4 +1,6 @@
 import type { EntityManager } from 'typeorm'
+import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
+import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionSignupBanned } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
 import { SysUserSharedService } from '../user.shared.service'
@@ -12,7 +14,7 @@ import { SysUserSharedService } from '../user.shared.service'
 const USER_ID = '11111111-1111-4111-8111-111111111111'
 const EM = { marker: 'em' } as unknown as EntityManager
 
-function makeService(options: { bumpError?: Error } = {}) {
+function makeService(options: { bumpError?: Error; defaultRole?: string } = {}) {
   const order: string[] = []
 
   const cacheAuthzService = {
@@ -28,7 +30,7 @@ function makeService(options: { bumpError?: Error } = {}) {
   }
   const cacheAppSettingsService = {
     getFunctionalRole: vi.fn(async () => ({
-      defaultRole: 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6',
+      defaultRole: options.defaultRole ?? 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6',
     })),
   }
   const sysUserRepoService = {
@@ -150,6 +152,24 @@ describe('sysUserSharedService：匿名注册的 realm 闸（P1-9）', () => {
       EM,
     )
     expect(payload.userId).toBe(USER_ID)
+  })
+
+  it('脏 defaultRole=safe role 时注册在建用户之前拒绝（不产出 root junction）', async () => {
+    const safeRoleId = WalnutAdminConstSafeRoleId[0]
+    if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
+    // 大小写变体也不能绕过
+    const mocks = makeService({ defaultRole: safeRoleId.toUpperCase() })
+
+    await expect(
+      mocks.service.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
+        {},
+        'device-1',
+        EM,
+        'admin-web',
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
+
+    expect(mocks.sysUserRepoService.createUser).not.toHaveBeenCalled()
   })
 })
 

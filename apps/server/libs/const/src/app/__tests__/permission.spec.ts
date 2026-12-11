@@ -16,7 +16,7 @@ describe('visitor 只读权限后缀', () => {
     'system:user:detail',
     'system:user:export',
     'system:user:download',
-    'system:device:getHistoryUsers',
+    'system:log:operate:getDevice',
     'app:monitor:server:cpu',
     'app:monitor:server:memory',
     'app:health:postgres',
@@ -33,6 +33,8 @@ describe('visitor 只读权限后缀', () => {
     'system:deleted:recover',
     'system:deleted:recover:mine',
     'system:user:pass:clear',
+    'system:device:getCurrentUser',
+    'system:device:getHistoryUsers',
     'system:device:ban',
     'system:device:unban',
     'system:device:unlock',
@@ -43,7 +45,7 @@ describe('visitor 只读权限后缀', () => {
     'system:user:lock',
     'system:dict:type:update',
     'system:setting:create',
-  ])('%s 不属于 visitor 只读（写/清/重置/锁定）', (permission) => {
+  ])('%s 不属于 visitor 只读（写/清/重置/锁定/设备隐私反查）', (permission) => {
     expect(isWalnutAdminVisitorReadOnlyPermission(permission)).toBe(false)
   })
 })

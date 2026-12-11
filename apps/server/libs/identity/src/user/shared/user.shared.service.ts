@@ -22,6 +22,7 @@ import { WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR } from '../../identity.por
 import { SysUserDeviceSharedService } from '../../user_device/shared/user_device.shared.service'
 import { SysUserEntity } from '../entity/user.entity'
 import { ISysUserPopulated, SysUserRepositoryService } from '../repo/user.repo.service'
+import { assertNoSafeRoleAssignment } from '../role-assignment'
 
 @Injectable()
 export class SysUserSharedService {
@@ -59,6 +60,12 @@ export class SysUserSharedService {
     // 残留窗口 2）—— PG 侧按 uuid 语义直用，不再有 ObjectId 包装。默认角色只挂在 admin realm。app realm 的默认角色/权限集是 的端侧
     // 登录范围（当前 app 自助注册会在 checkUserAndRoleStatus 处受控失败，而不是被塞进后台 visitor 角色轴）。
     const assignDefaultRole = effectiveRealm === 'admin'
+
+    // defaultRole 来自设置，可能被脏数据写成 safe role。赋值点再拦一次，
+    // repo.createUser 内部还有同判据的第二道防线。
+    if (assignDefaultRole) {
+      assertNoSafeRoleAssignment([functionalRole.defaultRole])
+    }
 
     return this.sysUserRepoService.createUser(
       {

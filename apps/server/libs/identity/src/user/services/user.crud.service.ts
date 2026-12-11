@@ -8,13 +8,14 @@ import {
   AppTechCacheLockService,
   AppTechCachePermissionsService,
 } from '@walnut-server/cache'
-import { WalnutAdminConstSafeRoleId, WalnutAdminConstSafeUserId } from '@walnut-server/const/role'
+import { WalnutAdminConstSafeUserId } from '@walnut-server/const/role'
 import { runAfterCommit } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { omitUndefined } from '@walnut-server/utils'
 import { WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR } from '../../identity.ports'
 import { SysUserEntity } from '../entity/user.entity'
 import { SysUserRepositoryService } from '../repo/user.repo.service'
+import { hasSafeRole } from '../role-assignment'
 import { SysUserBasicRepository } from '../user.basic.repository'
 
 /**
@@ -25,12 +26,7 @@ function normalizeUuid(value: string): string {
   return value.replaceAll('-', '').toLowerCase()
 }
 
-const SAFE_ROLE_UUID_SET = new Set(WalnutAdminConstSafeRoleId.map(normalizeUuid))
 const SAFE_USER_UUID_SET = new Set(WalnutAdminConstSafeUserId.map(normalizeUuid))
-
-function hasSafeRole(roles: string[] | undefined): boolean {
-  return roles?.some((roleId) => SAFE_ROLE_UUID_SET.has(normalizeUuid(roleId))) ?? false
-}
 
 @Injectable()
 export class SysUserCrudService {
@@ -62,6 +58,12 @@ export class SysUserCrudService {
     // currentRole=null（不再落 defaultRole 造成「current 指向 junction 外」的脱钩形态）；
     // 只有 roles **未给**（undefined）才走 defaultRole 兜底。
     const roles = dto.roles === undefined ? [functionalRole.defaultRole] : dto.roles
+
+    // 回落之后再判一次：旧实现只在回落前检查 dto.roles，
+    // 脏 defaultRole 会被直接写进 junction。
+    if (hasSafeRole(roles)) {
+      throw new WalnutAdminExceptionBadRequest()
+    }
 
     // defaultRole 经 订正脚本后是 v5 uuid（phase3-plan §5 残留窗口 2），直用不再包装
     return this.sysUserBasicRepo.create(
