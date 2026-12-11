@@ -21,6 +21,8 @@ import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
  * 失效链：任何授权输入变化（角色整组替换、角色授权/停用、用户禁用/软删、改密、
  * 全端登出、改名）→ `bumpVersion`（INCR；**不** SCAN 删快照）。旧 AT 的 `av` 落后 ⇒
  * 下一次请求 40120；刷新后新 AT 用实时 DB 重建快照。
+ * `app.functional.role` 等**配置**变更走 `invalidateAllAuthzSnapshots`（只清快照、
+ * 不动版本）：旧 AT 仍有效，下一请求按新 roleMode 重算，不强制重登。
  *
  * Redis 形态：
  * - `AUTH:USER:VERSION:<userId>` 纯整数（无 TTL）。**键丢失的真实语义**：读回 0，等价于
@@ -29,8 +31,6 @@ import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
  *   这不是「误放」：该路径的可信状态本来就是版本 0，不存在被降级掉的更高版本。
  *   注意 Redis **连接错误不会被兜底成 0**（`getNumber` 直接抛出），因此不会把故障
  *   静默转成「全员版本 0」。
- * - `AUTH:USER:VERSION:GLOBAL` 全局授权世代（AUTHZ-02）：`app.functional.role` 设置
- *   变更时 INCR；`getVersion` = user + global，全员旧 AT 立即失效。
  * - `AUTH:USER:AUTHZ:<userId>:<av>` JSON 快照，TTL = AT 有效期（与 token 同寿命）。
  *
  * P2 收口（2026-12-11）：**用户级授权快照只有一个键**（旧的 `AUTH:USER:LIVE:<userId>`
@@ -99,30 +99,17 @@ export class AppTechCacheAuthzService {
   }
 
   /**
-   * 全局授权世代键（AUTHZ-02）：`app.functional.role` 等「影响所有用户 effective
-   * 语义」的设置变更只 INCR 这一把键，`getVersion` 返回 user + global 之和 ——
-   * 全部旧 AT 下一次请求即 40120，不需要 SCAN 清逐个用户的快照。
-   */
-  private getGlobalVersionKey() {
-    return `${WalnutAdminConstAppCacheKeys.AUTH_USER_VERSION}:GLOBAL`
-  }
-
-  /**
-   * @description 当前授权版本（用户维度 + 全局世代）。
+   * @description 当前授权版本（**只看用户维度**）。
    *
    * 键不存在 = 0（从未 bump 过）：这是初值，不是「读失败兜底」—— Redis 连接
    * 错误会原样抛出（`getNumber` 不 catch），不会把一次故障伪装成「全员版本 0」。
    *
-   * 加法是单调的：任一维度 INCR 都会让旧 AT 的 `av` 落后。用户维度变更只影响本人；
-   * 全局维度变更（AUTHZ-02 的 effective role 设置）让全员旧 AT 失效。
+   * AUTHZ-02：`app.functional.role`（effective roleMode 来源）是**配置收紧/放宽**，
+   * 不是账号安全事件 —— 它不 INCR 版本、不强制全员重登；写路径改为清掉用户授权快照
+   * （`invalidateAllAuthzSnapshots`），下一请求快照 miss 后按新配置重算。
    */
   async getVersion(userId: string): Promise<number> {
-    const [userVersion, globalVersion] = await Promise.all([
-      this.cacheService.getNumber(this.getVersionKey(userId)),
-      this.cacheService.getNumber(this.getGlobalVersionKey()),
-    ])
-
-    return userVersion + globalVersion
+    return this.cacheService.getNumber(this.getVersionKey(userId))
   }
 
   /**
@@ -189,18 +176,28 @@ export class AppTechCacheAuthzService {
   }
 
   /**
-   * @description 全局授权世代 +1（AUTHZ-02）
+   * @description 失效全部用户授权快照（AUTHZ-02，设置写路径 after-commit 调用）
    *
-   * 用于 `app.functional.role` 这类「不改任何一行的 membership、但改变所有用户
-   * effective roleMode」的设置：INCR 全局键后 `getVersion`（user + global）对全员
-   * 变化，旧 AT 下一次请求即 40120，旧快照键带旧 av 不可达。无 SCAN、无 N 次写。
+   * 适用：`app.functional.role` 这类「不改任何一行的 membership、但改变所有用户
+   * effective roleMode」的**配置**变更。语义是「不重登、下一请求按新配置重算」：
+   * - 不 INCR 用户版本 ⇒ 旧 AT 的 `av` 仍然有效（不强制全端重登）；
+   * - 一次性 `SCAN + UNLINK` 清 `AUTH:USER:AUTHZ:*` ⇒ 下一次守卫请求快照 miss，
+   *   由授权端口按新 roleMode 重新派生角色/权限面；
+   * - 只清**用户级**快照：角色→菜单映射（`getRolePermissions`）与 realm 全量权限
+   *   （`getRealmPermissions`）都不依赖 roleMode，无需失效（避免放大成 O(N) 次清）。
    *
-   * `version` 返回全局维度的新值（调用方一般不看；事件面按 userId 踢人不适用全局）。
+   * 配置变更低频，一次 SCAN 可接受；**不要**把它接到每个用户 / 每次角色变更上。
+   *
+   * @returns 被删除的快照键数（日志/可观测用）
    */
-  async bumpGlobalVersion(): Promise<number> {
-    const version = await this.cacheService.incr(this.getGlobalVersionKey())
-    this.logger.log(`Authz global version bumped: version=${version}`)
-    return version
+  async invalidateAllAuthzSnapshots(): Promise<number> {
+    const deleted = await this.cacheService.delByPattern(
+      `${WalnutAdminConstAppCacheKeys.AUTH_USER_AUTHZ}:*`,
+    )
+    this.logger.log(
+      `Authz snapshots invalidated (functional role setting changed): ${deleted.length} keys`,
+    )
+    return deleted.length
   }
 
   /**

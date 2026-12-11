@@ -32,8 +32,8 @@ function createService(docExists: boolean) {
     },
   } as never
   const cacheAuthz = {
-    bumpGlobalVersion: async () => {
-      calls.push('bump-authz')
+    invalidateAllAuthzSnapshots: async () => {
+      calls.push('invalidate-authz')
     },
   } as never
 
@@ -50,7 +50,7 @@ describe('updateAppSettingByKey → 数据权限 epoch / 全局 authz 世代', (
 
     await ctx.service.updateAppSettingByKey('app.functional.role', '{"scope":"global"}')
 
-    expect(ctx.calls).toEqual(['extract', 'bump', 'bump-authz'])
+    expect(ctx.calls).toEqual(['extract', 'bump', 'invalidate-authz'])
     expect(ctx.saved).toHaveLength(1)
   })
 

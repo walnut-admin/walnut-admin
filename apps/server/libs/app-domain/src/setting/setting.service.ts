@@ -45,9 +45,9 @@ export class AppSettingService {
 
       if (settingKeys.some(isWalnutDataScopeSettingKey)) {
         await this.dataScopeService.bumpEpoch()
-        // AUTHZ-02：effective roleMode 变了 ⇒ 全员旧 AT / 旧 authz 快照立即失效
-        // （全局世代 +1，无 SCAN、无逐用户写）。
-        await this.cacheAuthzService.bumpGlobalVersion()
+        // AUTHZ-02：配置收紧/放宽不强制重登 —— 只清用户授权快照，下一请求按新
+        // roleMode 重算（不 INCR 版本）。
+        await this.cacheAuthzService.invalidateAllAuthzSnapshots()
       }
     })
   }

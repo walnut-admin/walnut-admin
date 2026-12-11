@@ -16,19 +16,13 @@ const AT_TTL = 900
 
 function makeService(initialVersion = 0) {
   let version = initialVersion
-  let globalVersion = 0
   const store = new Map<string, unknown>()
 
   const getNumber = vi.fn(async (key: string) => {
-    if (key.endsWith(':GLOBAL')) return globalVersion
     if (key.includes('AUTH:USER:VERSION') && version !== 0) return version
     return 0
   })
-  const incr = vi.fn(async (key: string) => {
-    if (key.endsWith(':GLOBAL')) {
-      globalVersion += 1
-      return globalVersion
-    }
+  const incr = vi.fn(async () => {
     version += 1
     return version
   })
@@ -88,17 +82,23 @@ describe('authz cache：P0-2 版本比较', () => {
     await expect(mocks.service.isVersionCurrent(USER_ID, undefined)).resolves.toBe(true)
   })
 
-  it('authz-02：全局世代 INCR ⇒ 全员旧 av 立即失效（user + global 组合版本）', async () => {
+  it('authz-02：配置变更只清快照、不动用户版本（旧 AT 仍有效，下一请求重算）', async () => {
     const mocks = makeService(2)
+    mocks.store.set(`AUTH:USER:AUTHZ:${USER_ID}:2`, { value: { av: 2 }, ttl: AT_TTL })
+    mocks.store.set('AUTH:USER:AUTHZ:other-user:2', { value: { av: 2 }, ttl: AT_TTL })
+    mocks.store.set(`AUTH:USER:VERSION:${USER_ID}`, { value: 2 })
 
+    await expect(mocks.service.invalidateAllAuthzSnapshots()).resolves.toBe(2)
+
+    expect(mocks.delByPattern).toHaveBeenCalledWith('AUTH:USER:AUTHZ:*')
+    // 用户版本不动 ⇒ 旧 AT 的 av 仍然 current（不强制全员重登）
     await expect(mocks.service.getVersion(USER_ID)).resolves.toBe(2)
     await expect(mocks.service.isVersionCurrent(USER_ID, 2)).resolves.toBe(true)
-
-    await expect(mocks.service.bumpGlobalVersion()).resolves.toBe(1)
-
-    await expect(mocks.service.getVersion(USER_ID)).resolves.toBe(3)
-    await expect(mocks.service.isVersionCurrent(USER_ID, 2)).resolves.toBe(false)
-    await expect(mocks.service.isVersionCurrent(USER_ID, 3)).resolves.toBe(true)
+    // 快照已清空 ⇒ 下一请求 miss 后按新 roleMode 重算
+    await expect(mocks.service.getLiveSnapshot(USER_ID, 2)).resolves.toBeNull()
+    expect(mocks.store.has(`AUTH:USER:AUTHZ:${USER_ID}:2`)).toBe(false)
+    expect(mocks.store.has('AUTH:USER:AUTHZ:other-user:2')).toBe(false)
+    expect(mocks.store.has(`AUTH:USER:VERSION:${USER_ID}`)).toBe(true)
   })
 })
 

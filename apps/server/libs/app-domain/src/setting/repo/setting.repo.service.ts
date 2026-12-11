@@ -92,8 +92,8 @@ export class AppSettingRepositoryService implements IWalnutAdminBlacklistReposit
 
       if (doc && isWalnutDataScopeSettingKey(key)) {
         await this.dataScopeService.bumpEpoch()
-        // AUTHZ-02：effective roleMode 变更 ⇒ 全员旧 AT / 旧 authz 快照立即失效
-        await this.cacheAuthzService.bumpGlobalVersion()
+        // AUTHZ-02：配置变更不强制重登 —— 只清用户授权快照（下一请求重算）
+        await this.cacheAuthzService.invalidateAllAuthzSnapshots()
       }
     })
   }
