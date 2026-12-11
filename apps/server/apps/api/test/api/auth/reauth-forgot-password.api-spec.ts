@@ -42,6 +42,11 @@ describe('F 段：再认证功能开关 / OTP 通道 / 设备绑定 / 限流', (
   const deviceIds: string[] = []
   const userIds: string[] = []
   const email = `reauth-${seed8}@example.com`
+  /**
+   * 跨 it 共享（登记）：由「OTP 通道：send 真码 → verify 换发 ticket」用例写入，
+   * 紧跟其后的「ticket 绑定设备」用例消费。不移到 beforeAll 是因为前者本身就要
+   * 断言 send→verify 的完整换发链路；vitest 按声明序执行，不要重排这两个 it。
+   */
   let reauthTicket = ''
 
   afterAll(async () => {

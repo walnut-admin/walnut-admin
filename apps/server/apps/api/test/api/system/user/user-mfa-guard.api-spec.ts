@@ -3,13 +3,15 @@ import type { WalnutAuthTokens } from '../../helpers/api-client'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { AppTechCacheMfaService } from '@walnut-server/cache'
+import { AppTechCacheAuthzService, AppTechCacheMfaService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
+import { WalnutAdminConstAppSettingScopeType } from '@walnut-server/const/app/setting'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { Role } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
+import { overrideAppSettings } from '../../helpers/app-settings'
 import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
@@ -36,14 +38,19 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
   let apiA: WalnutApiClient
   /** 设备 B（同用户第二设备 / visitor 登录复用） */
   let apiB: WalnutApiClient
+  /** 设备 C（P1 负向：GLOBAL COMBINE + [visitor,root] + current=visitor） */
+  let apiC: WalnutApiClient
 
   const seed8 = randomUUID().slice(0, 8)
   /** MFA guard 在设备 A 上的基准用户（mfa_setup=true，COMBINE + root） */
   let rootFixture: WalnutRootUserFixture | null = null
   /** visitor 用例的同一用户（先 visitor，再切回 root 做对照） */
   let switchFixture: WalnutRootUserFixture | null = null
+  /** P1 负向用例的独立用户（junction=[visitor,root]，current=visitor，行值 SWITCH） */
+  let attackFixture: WalnutRootUserFixture | null = null
   let tokensA: WalnutAuthTokens | null = null
   let tokensB: WalnutAuthTokens | null = null
+  let tokensC: WalnutAuthTokens | null = null
 
   let visitorRoleId = ''
   let createdVisitorRoleId: string | null = null
@@ -57,6 +64,16 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
 
   function cacheMfa(): AppTechCacheMfaService {
     return app.get(AppTechCacheMfaService)
+  }
+
+  /** GLOBAL scope 的 app.functional.role（effectiveRoleMode 的唯一输入） */
+  function functionalRoleSetting(roleMode: string, defaultRole: string): string {
+    return JSON.stringify({
+      scope: WalnutAdminConstAppSettingScopeType.GLOBAL,
+      globalValue: roleMode,
+      localKey: 'roleMode',
+      defaultRole,
+    })
   }
 
   async function probe(client: WalnutApiClient): Promise<number> {
@@ -144,9 +161,11 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     app = await createApiApp()
     apiA = await WalnutApiClient.create(app)
     apiB = await WalnutApiClient.create(app)
+    apiC = await WalnutApiClient.create(app)
 
     rootFixture = await registerRootUserFixture(app, apiA.pgDataSource, `mfa-guard-a-${seed8}`)
     switchFixture = await registerRootUserFixture(app, apiA.pgDataSource, `mfa-guard-v-${seed8}`)
+    attackFixture = await registerRootUserFixture(app, apiA.pgDataSource, `mfa-guard-x-${seed8}`)
     visitorRoleId = await ensureVisitorRoleId()
 
     tokensA = await loginOn(apiA, rootFixture)
@@ -156,7 +175,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
   afterAll(async () => {
     if (apiA !== undefined && rootFixture !== null) {
       const pg = apiA.pgDataSource
-      for (const fixture of [rootFixture, switchFixture]) {
+      for (const fixture of [rootFixture, switchFixture, attackFixture]) {
         if (fixture === null) {
           continue
         }
@@ -167,7 +186,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
         await pg.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
         await pg.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
       }
-      for (const deviceId of [apiA.deviceId, apiB.deviceId]) {
+      for (const deviceId of [apiA.deviceId, apiB.deviceId, apiC.deviceId]) {
         await pg.query('DELETE FROM sys_device WHERE device_id = $1', [deviceId])
       }
       if (createdVisitorRoleId !== null) {
@@ -177,8 +196,10 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
         seed8,
         apiA.deviceId,
         apiB.deviceId,
+        apiC.deviceId,
         rootFixture.userId,
         switchFixture?.userId ?? '',
+        attackFixture?.userId ?? '',
       )
     }
     await app.close()
@@ -230,30 +251,87 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     expect(await probe(apiA)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
   })
 
-  it('visitor 角色跳过 MFA：无 verified 缓存（且 mfa_setup=false）仍 20000', async () => {
-    await switchUserRole(switchFixture!, visitorRoleId, false)
-    tokensB = await loginOn(apiB, switchFixture!)
+  it('visitor 角色跳过 MFA：effective SWITCH + current=visitor，无 verified 缓存（且 mfa_setup=false）仍 20000', async () => {
+    // visitor 豁免只在 **effective SWITCH + current=visitor** 成立（AUTHZ-01 口径）。
+    // 零配置默认是 GLOBAL COMBINE，必须显式把 app.functional.role 配成 SWITCH 才是
+    // 「合法 visitor」；否则会被当作全角色生效（MFA 不得跳过）。
+    const restore = await overrideAppSettings(app, {
+      'app.functional.role': functionalRoleSetting(
+        WalnutAdminConstRoleMode.SWITCH,
+        switchFixture!.roleId,
+      ),
+    })
 
-    // AT payload 自洽：switchable + currentRoleName=visitor + mfaSetup=false
+    try {
+      await switchUserRole(switchFixture!, visitorRoleId, false)
+      tokensB = await loginOn(apiB, switchFixture!)
+
+      // AT payload 自洽：switchable + currentRoleName=visitor + mfaSetup=false
+      const payload = JSON.parse(
+        Buffer.from(tokensB.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
+      ) as { roleMode: string; currentRoleName: string; mfaSetup: boolean; mfaVerified: boolean }
+      expect(payload.roleMode).toBe(WalnutAdminConstRoleMode.SWITCH)
+      expect(payload.currentRoleName).toBe(Role.VISITOR)
+      expect(payload.mfaSetup).toBe(false)
+      expect(payload.mfaVerified).toBe(false)
+
+      expect(await apiB.hasWalnutCacheKey(mfaCacheKey(switchFixture!.userId, apiB.deviceId))).toBe(
+        false,
+      )
+
+      expect(await probe(apiB)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+
+      // 跳过是 P4 短路 —— 请求过程不会顺手写 verified 缓存
+      expect(await cacheMfa().getVerifiedCache(switchFixture!.userId, apiB.deviceId)).toBeNull()
+      expect(await apiB.hasWalnutCacheKey(mfaCacheKey(switchFixture!.userId, apiB.deviceId))).toBe(
+        false,
+      )
+    } finally {
+      // 还原设置并用**同一入口**清用户快照（overrideAppSettings 只改缓存，不触发
+      // setting 写路径的 snapshot invalidation）；否则下一条对照用例会读到 SWITCH 快照。
+      await restore()
+      await app.get(AppTechCacheAuthzService).invalidateAllAuthzSnapshots()
+    }
+  })
+
+  it('p1：GLOBAL=COMBINE + 行值 SWITCH + [visitor,root] + current=visitor ⇒ MFA 40114，菜单树不按 visitor 拒绝', async () => {
+    // 攻击面：permission/role guard 在 GLOBAL COMBINE 下合并全部角色（含 root），
+    // 旧 MFA/visitor guard 却按行值 SWITCH + current=visitor 跳过 MFA / 拒绝菜单树。
+    const pg = apiC.pgDataSource
+    await pg.query('DELETE FROM sys_user_role WHERE user_id = $1', [attackFixture!.userId])
+    await pg.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2), ($1, $3)', [
+      attackFixture!.userId,
+      visitorRoleId,
+      attackFixture!.roleId,
+    ])
+    await pg.query(
+      'UPDATE sys_user SET role_mode = $2, current_role_id = $3, mfa_setup = false WHERE id = $1',
+      [attackFixture!.userId, WalnutAdminConstRoleMode.SWITCH, visitorRoleId],
+    )
+
+    tokensC = await loginOn(apiC, attackFixture!)
+
     const payload = JSON.parse(
-      Buffer.from(tokensB.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
-    ) as { roleMode: string; currentRoleName: string; mfaSetup: boolean; mfaVerified: boolean }
+      Buffer.from(tokensC.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as { roleMode: string; currentRoleName: string; mfaSetup: boolean; roleNames: string[] }
+    // 旧实现的触发条件仍然成立（行值 SWITCH + current visitor）
     expect(payload.roleMode).toBe(WalnutAdminConstRoleMode.SWITCH)
     expect(payload.currentRoleName).toBe(Role.VISITOR)
     expect(payload.mfaSetup).toBe(false)
-    expect(payload.mfaVerified).toBe(false)
+    expect(payload.roleNames).toEqual(expect.arrayContaining([Role.VISITOR, Role.ROOT]))
 
-    expect(await apiB.hasWalnutCacheKey(mfaCacheKey(switchFixture!.userId, apiB.deviceId))).toBe(
-      false,
-    )
+    // 零配置默认 GLOBAL=COMBINE ⇒ effective 全角色（含 root）：MFA 不得跳过
+    expect(await probe(apiC)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_REQUIRED)
 
-    expect(await probe(apiB)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    // 解除 MFA 门槛（setup=true + 种 verified 缓存），把 visitor guard 单独暴露出来：
+    // effective COMBINE 不是 visitor ⇒ `/system/menu/tree` 必须放行（旧实现 40105）。
+    await pg.query('UPDATE sys_user SET mfa_setup = true WHERE id = $1', [attackFixture!.userId])
+    tokensC = await loginOn(apiC, attackFixture!)
+    await apiC.seedMfaVerifiedCache(attackFixture!.userId)
+    expect(await probe(apiC)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
 
-    // 跳过是 P4 短路 —— 请求过程不会顺手写 verified 缓存
-    expect(await cacheMfa().getVerifiedCache(switchFixture!.userId, apiB.deviceId)).toBeNull()
-    expect(await apiB.hasWalnutCacheKey(mfaCacheKey(switchFixture!.userId, apiB.deviceId))).toBe(
-      false,
-    )
+    const tree = await apiC.root('GET', apiC.apiPath('/system/menu/tree'))
+    expect(bodyOf(tree).code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
   })
 
   it('对照：同一用户切回 switchable+root（mfa_setup 仍 false）⇒ 40114 MfaRequired', async () => {

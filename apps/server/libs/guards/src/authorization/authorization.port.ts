@@ -21,7 +21,7 @@ export interface IWalnutAdminAuthorizationRoleSnapshot {
   roleIds: string[]
   /** 有效角色名（同上） */
   roleNames: RoleType[]
-  /** 用户行值（guard 的 root/visitor 短路口径） */
+  /** 用户行值（仅兼容/诊断；guard 的 root/visitor 等判定一律用 `effectiveRoleMode`） */
   roleMode: string
   /** `app.functional.role` 解析后的有效 roleMode（权限计算口径） */
   effectiveRoleMode: string

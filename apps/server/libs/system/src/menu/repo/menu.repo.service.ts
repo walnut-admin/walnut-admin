@@ -39,6 +39,17 @@ export class SysMenuRepositoryService {
   }
 
   /**
+   * @description 按 realm 取**可见**菜单（visitor 页面可见性，2026-12-11）
+   *
+   * 过滤 `status=true`（停用菜单不下发）与 `show=true`（`is_show` 控制导航可见性）。
+   * 只用于 visitor 的「所有页面可见 + 只读」派生；root 的全量短路仍用
+   * `findAllMenusByRealm`（root 语义不变）。
+   */
+  async findVisibleMenusByRealm(realm: string, em?: EntityManager) {
+    return this.getRepository(em).find({ where: { realm, status: true, show: true } })
+  }
+
+  /**
    * @description find menu by id
    */
   async findMenuById(id: string, em?: EntityManager) {

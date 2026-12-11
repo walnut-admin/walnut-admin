@@ -34,7 +34,7 @@ interface IMfaGuardMocks {
   getVerifiedCache: ReturnType<typeof vi.fn>
 }
 
-function createGuard(options: { mfaFree?: boolean } = {}): {
+function createGuard(options: { mfaFree?: boolean; provider?: unknown } = {}): {
   guard: WalnutAdminGuardMFA
   mocks: IMfaGuardMocks
 } {
@@ -50,6 +50,8 @@ function createGuard(options: { mfaFree?: boolean } = {}): {
   const guard = new WalnutAdminGuardMFA(
     reflector as never,
     { getVerifiedCache: mocks.getVerifiedCache } as never,
+    undefined,
+    options.provider as never,
   )
 
   return { guard, mocks }
@@ -127,6 +129,103 @@ describe('mfa guard：短路腿（MFAFree / 未登录 / visitor）', () => {
       guard.canActivate(createContext({ user: VISITOR_USER, deviceId: 'device-1' })),
     ).resolves.toBe(true)
     expect(mocks.getVerifiedCache).not.toHaveBeenCalled()
+  })
+
+  it('p1：GLOBAL=COMBINE + 行值 SWITCH + [visitor,admin] + current=visitor ⇒ 不跳过（40115）', async () => {
+    // 旧实现看行值（SWITCH + visitor）会跳过 MFA；permission/role guard 已按
+    // effective COMBINE 合并全部角色（含 admin），形成 step-up 绕过。
+    const provider = {
+      getRoles: vi.fn(async () => ({
+        roleIds: ['role-visitor', 'role-admin'],
+        roleNames: [Role.VISITOR, Role.ADMIN],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.COMBINE,
+        currentRole: 'role-visitor',
+        currentRoleName: Role.VISITOR,
+        mfaSetup: true,
+        realm: 'admin',
+      })),
+      getPermissions: vi.fn(async () => []),
+      getDataScope: vi.fn(),
+    }
+    const { guard, mocks } = createGuard({ provider })
+
+    const error = await caught(
+      guard.canActivate(
+        createContext({
+          user: { ...VISITOR_USER, roleNames: [Role.VISITOR, Role.ADMIN] },
+          deviceId: 'device-1',
+        }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
+    expect(mocks.getVerifiedCache).toHaveBeenCalledTimes(1)
+    expect(provider.getRoles).toHaveBeenCalledWith('visitor-1', undefined, undefined)
+  })
+
+  it('p1：effective SWITCH + current=visitor ⇒ 仍跳过（合法 visitor 不受影响）', async () => {
+    const provider = {
+      getRoles: vi.fn(async () => ({
+        roleIds: ['role-visitor'],
+        roleNames: [Role.VISITOR],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        currentRole: 'role-visitor',
+        currentRoleName: Role.VISITOR,
+        mfaSetup: true,
+        realm: 'admin',
+      })),
+      getPermissions: vi.fn(async () => []),
+      getDataScope: vi.fn(),
+    }
+    const { guard, mocks } = createGuard({ provider })
+
+    await expect(
+      guard.canActivate(createContext({ user: VISITOR_USER, deviceId: 'device-1' })),
+    ).resolves.toBe(true)
+    expect(mocks.getVerifiedCache).not.toHaveBeenCalled()
+  })
+
+  it('p1：effective COMBINE 但集合只有 visitor ⇒ 仍跳过（访客只读身份）', async () => {
+    const provider = {
+      getRoles: vi.fn(async () => ({
+        roleIds: ['role-visitor'],
+        roleNames: [Role.VISITOR],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.COMBINE,
+        currentRole: 'role-visitor',
+        currentRoleName: Role.VISITOR,
+        mfaSetup: true,
+        realm: 'admin',
+      })),
+      getPermissions: vi.fn(async () => []),
+      getDataScope: vi.fn(),
+    }
+    const { guard, mocks } = createGuard({ provider })
+
+    await expect(
+      guard.canActivate(createContext({ user: VISITOR_USER, deviceId: 'device-1' })),
+    ).resolves.toBe(true)
+    expect(mocks.getVerifiedCache).not.toHaveBeenCalled()
+  })
+
+  it('p1：授权端口异常 ⇒ fail-closed，不跳过 MFA（40115）', async () => {
+    const provider = {
+      getRoles: vi.fn(async () => {
+        throw new Error('authz unavailable')
+      }),
+      getPermissions: vi.fn(async () => []),
+      getDataScope: vi.fn(),
+    }
+    const { guard, mocks } = createGuard({ provider })
+
+    const error = await caught(
+      guard.canActivate(createContext({ user: VISITOR_USER, deviceId: 'device-1' })),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
+    expect(mocks.getVerifiedCache).toHaveBeenCalledTimes(1)
   })
 
   it('反例：combinable 用户 roleNames 含 visitor、currentRoleName=admin ⇒ 不跳过，缓存 miss 仍 40115', async () => {

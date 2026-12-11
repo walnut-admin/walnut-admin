@@ -10,6 +10,7 @@ import {
   AppTechCacheAuthzService,
   AppTechCachePermissionsService,
 } from '@walnut-server/cache'
+import { isWalnutAdminVisitorReadOnlyPermission } from '@walnut-server/const/app/permission'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { SysUserRepositoryService } from '@walnut-server/identity'
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
@@ -18,7 +19,7 @@ import {
   SysMenuRepositoryService,
   SysRoleRepoService,
 } from '@walnut-server/system'
-import { Role, RoleType } from '@walnut/contract'
+import { AppPermissions, Role, RoleType } from '@walnut/contract'
 
 /**
  * 默认 RBAC 实现（P2-1，2026-12-11）。
@@ -204,6 +205,9 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     if (
       snapshot !== null &&
       (snapshot.realm ?? 'admin') === requestedRealm &&
+      // visitor 的权限面依赖「可见菜单 + 只读后缀」派生（2026-12-11），旧版本
+      // 快照可能缓存了空串/全量写串 —— 含 visitor 时一律重算，不跨版本复用。
+      !roleSnapshot.roleNames.includes(Role.VISITOR) &&
       this.canReuseCachedPermissions(snapshot, roleSnapshot)
     ) {
       return snapshot.permissions!
@@ -357,9 +361,35 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     }
 
     const permissions = new Set<string>()
-    for (const roleId of snapshot.roleIds) {
+
+    // visitor 产品语义（2026-12-11）：visitor 贡献「只读权限」——从本 realm 的
+    // **可见菜单**派生只读后缀 + ALI STS 白名单；写权限永远只能来自其他角色。
+    if (snapshot.roleNames.includes(Role.VISITOR)) {
+      const visibleMenus = await this.menuRepoService.findVisibleMenusByRealm(snapshot.realm)
+      for (const menu of visibleMenus) {
+        if (
+          typeof menu.permission === 'string' &&
+          menu.permission !== '' &&
+          isWalnutAdminVisitorReadOnlyPermission(menu.permission)
+        ) {
+          permissions.add(menu.permission)
+        }
+      }
+      permissions.add(AppPermissions.SHARED.ALI.STS)
+    }
+
+    for (const [index, roleId] of snapshot.roleIds.entries()) {
       const rolePermissions = await this.getRolePermissions(roleId, snapshot.realm)
-      for (const permission of rolePermissions) {
+      const roleName = snapshot.roleNames[index]
+      // visitor 角色行即使被误配了写菜单，也只允许只读后缀（AUTHZ-06 不回归）
+      const allowedPermissions =
+        roleName === Role.VISITOR
+          ? rolePermissions.filter((permission) =>
+              isWalnutAdminVisitorReadOnlyPermission(permission),
+            )
+          : rolePermissions
+
+      for (const permission of allowedPermissions) {
         permissions.add(permission)
       }
     }

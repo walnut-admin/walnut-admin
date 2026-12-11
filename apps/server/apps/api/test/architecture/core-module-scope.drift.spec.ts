@@ -133,28 +133,29 @@ describe('g3 · AppCoreModule 作用域（route A：worker 换入口，api 不�
     expect(guards).toEqual([])
   })
 
-  it('授权端口绑定在 core 图里，且先于 AppKeyModule（P0：AppKeyCurrentGuard 按端口注入）', () => {
+  it('授权端口绑定在 core 的 imports 里，且先于 AppKeyModule（P0：AppKeyCurrentGuard 按端口注入）', () => {
     // 背景：AppKeyCurrentGuard（AppKeyModule 的 provider）注入 WALNUT_ADMIN_AUTHORIZATION_PROVIDER，
-    // 绑定在 WalnutAdminAuthorizationModule。worker 走 AppCoreModule，图里没有 AppModule 的
-    // imports —— 漏引会让 createApplicationContext 在启动期解析失败（静态检查先兜住）。
+    // 绑定在 WalnutAdminAuthorizationModule。worker 走 AppCoreModule —— 漏引会让
+    // createApplicationContext 在启动期解析失败（静态检查先兜住）。
     //
-    // 注意：模块图走查遇到指向 barrel（@walnut-server/guards）的边会断，因此这里用
-    // **文件级闭包**证明绑定模块进图，顺序断言读组合根源码的 imports 书写序。
-    const closure = importClosure(CORE_MODULE_ENTRY)
-    expect(
-      closure.files.has('libs/guards/src/authorization/authorization.module.ts'),
-      'WalnutAdminAuthorizationModule 必须进 AppCoreModule 的文件级闭包',
-    ).toBe(true)
+    // 判据必须读**模块声明的 imports 数组**：文件级闭包会因为 core import 了
+    // `@walnut-server/guards`（AppKeyCurrentGuard 需要 token）而恒为 true —— 那是
+    // barrel 求值闭包，不证明模块被 `imports: [...]` 装配（空转，2026-12-11 复审）。
+    const [coreModule] = moduleDeclarationsOf(CORE_MODULE_ENTRY)
+    if (!coreModule) throw new Error('AppCoreModule 应能解析出 @Module 声明')
+    expect(coreModule.className).toBe('AppCoreModule')
+    expect(coreModule.imports, 'AppCoreModule 的 imports 必须含绑定模块').toContain(
+      'WalnutAdminAuthorizationModule',
+    )
+    expect(coreModule.imports, 'AppCoreModule 的 imports 必须含消费方 AppKeyModule').toContain(
+      'AppKeyModule',
+    )
 
+    // 顺序断言用剥注释后的源码（readModuleDeclarations 的 imports 正则会把注释里的
+    // 大写标识符也算进来，不能直接拿数组下标当书写序）。
     const coreSource = stripComments(readFileSync(resolve(SERVER_ROOT, CORE_MODULE_ENTRY), 'utf8'))
     const bindingIndex = coreSource.lastIndexOf('WalnutAdminAuthorizationModule')
     const consumerIndex = coreSource.lastIndexOf('AppKeyModule')
-
-    expect(
-      bindingIndex,
-      'AppCoreModule 必须装配 WalnutAdminAuthorizationModule',
-    ).toBeGreaterThanOrEqual(0)
-    expect(consumerIndex, 'AppCoreModule 必须装配 AppKeyModule（消费方）').toBeGreaterThanOrEqual(0)
     expect(bindingIndex, '绑定模块必须排在消费方（AppKeyModule）之前').toBeLessThan(consumerIndex)
   })
 

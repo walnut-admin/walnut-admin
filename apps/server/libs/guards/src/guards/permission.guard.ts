@@ -2,6 +2,7 @@ import type { IWalnutAdminConstDecoratorPermissionMode } from '@walnut-server/co
 import type { IWalnutAdminAuthorizationProvider } from '../authorization/authorization.port'
 import { CanActivate, ExecutionContext, Inject, Injectable, Logger } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
+import { isWalnutAdminVisitorReadOnlyPermission } from '@walnut-server/const/app/permission'
 import {
   WalnutAdminConstDecoratorPermissionMetadataKey,
   WalnutAdminConstDecoratorPermissionMode,
@@ -9,7 +10,7 @@ import {
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
-import { AppPermissions, Role } from '@walnut/contract'
+import { Role } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
 import {
@@ -32,11 +33,12 @@ export class WalnutAdminGuardPermission implements CanActivate {
     private readonly authorizationProvider: IWalnutAdminAuthorizationProvider,
   ) {}
 
-  private readonly visitorWhiteListPermissions: string[] = [AppPermissions.SHARED.ALI.STS]
-
+  /**
+   * visitor 只读白名单：与 `/auth/permissions` 的 visitor 派生共用同一份后缀表
+   * （`isWalnutAdminVisitorReadOnlyPermission`，含 ALI STS）—— 读接口放行、写接口 40105。
+   */
   private getVisitorWhiteListPermissions(p: string) {
-    if (this.visitorWhiteListPermissions.includes(p)) return true
-    return p.endsWith(':list') || p.endsWith(':read')
+    return isWalnutAdminVisitorReadOnlyPermission(p)
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {

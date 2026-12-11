@@ -1,7 +1,9 @@
 import type { IWalnutAdminClientType } from '@walnut/contract'
+import type { IWalnutAdminAuthorizationProvider } from '../authorization/authorization.port'
 import {
   CanActivate,
   ExecutionContext,
+  Inject,
   Injectable,
   Logger,
   Optional,
@@ -18,6 +20,7 @@ import {
   WalnutAdminExceptionMfaVerifyFailed,
 } from '@walnut-server/exceptions/business/auth'
 import { Role } from '@walnut/contract'
+import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
 import { resolveGuardRequestClientType } from './client-profile'
 
 const WalnutAdminConstDecoratorMFAKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_MFA_FREE')
@@ -36,7 +39,53 @@ export class WalnutAdminGuardMFA implements CanActivate {
     /** P1-7：端级安全档位（@Optional 仅单测/最小上下文；缺失按 admin-web 基线） */
     @Optional()
     private readonly clientPolicyService?: AuthClientPolicyService,
+    /**
+     * P1（安全复审）：visitor 判定必须用 **effectiveRoleMode**（与 permission/role guard
+     * 同口径）。`@Optional` 只为单测/最小上下文；生产组合根必定有绑定。
+     * 端口缺失时回退 request.user 行值（旧行为）；端口异常时 **不跳过 MFA**（fail-closed）。
+     */
+    @Optional()
+    @Inject(WALNUT_ADMIN_AUTHORIZATION_PROVIDER)
+    private readonly authorizationProvider?: IWalnutAdminAuthorizationProvider,
   ) {}
+
+  /**
+   * 当前请求的**有效角色集合**是否只有 visitor（访客只读身份）。
+   *
+   * 旧实现只看 AT/行值（`request.user.roleMode`）：GLOBAL=COMBINE 下 junction 含
+   * visitor+admin、currentRole=visitor 的用户会被 MFA 跳过，而 permission/role guard
+   * 已按 effective COMBINE 合并全部角色 —— 形成 step-up 绕过。
+   *
+   * 新判据（2026-12-11）：effective 集合必须**恰好只有 visitor**：
+   * - SWITCH + current=visitor ⇒ 集合 [visitor] ⇒ 跳过（访客只读）；
+   * - COMBINE + junction 含 visitor+admin ⇒ 集合含 admin ⇒ 不跳过；
+   * - COMBINE + junction 只有 visitor ⇒ 仍按访客只读处理。
+   * 端口异常时 **不跳过 MFA**（fail-closed）。
+   */
+  private async isEffectiveVisitor(user: IWalnutAdminAccessTokenPayload): Promise<boolean> {
+    if (this.authorizationProvider !== undefined) {
+      try {
+        const snapshot = await this.authorizationProvider.getRoles(user.userId, user.realm, user.ct)
+        return (
+          snapshot.roleNames.length > 0 &&
+          snapshot.roleNames.every((roleName) => roleName === Role.VISITOR)
+        )
+      } catch (error) {
+        // 无法判定 effective 时不得跳过 MFA（跳过多因子验证是放宽，不是收紧）
+        this.logger.warn(
+          `Failed to resolve effective role for MFA visitor exemption, enforcing MFA: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+        return false
+      }
+    }
+
+    // 最小上下文（单测/无端口）：保持旧的口径
+    return (
+      user.roleMode === WalnutAdminConstRoleMode.SWITCH && user.currentRoleName === Role.VISITOR
+    )
+  }
 
   private async isMfaRequiredForClient(request: IWalnutAdminExpressRequest): Promise<boolean> {
     if (this.clientPolicyService === undefined) {
@@ -80,17 +129,13 @@ export class WalnutAdminGuardMFA implements CanActivate {
       return true
     }
 
-    // P4: skip for visitor role
+    // P4: skip for visitor role（effective 视角；见 isEffectiveVisitor）
     //
     // P1-7（2026-12-11）：端级策略 `require_mfa=true` 时取消 visitor 豁免 —— 该端要求
     // 所有账号（含只读游客）都完成 MFA。`require_mfa=false`（默认）保持既有基线：
     // 非 visitor 仍按账号级 MFA（P5）判定，零回归。
     const requireMfa = await this.isMfaRequiredForClient(request)
-    if (
-      !requireMfa &&
-      user.roleMode === WalnutAdminConstRoleMode.SWITCH &&
-      user.currentRoleName === Role.VISITOR
-    ) {
+    if (!requireMfa && (await this.isEffectiveVisitor(user))) {
       this.logger.debug('MFA check skipped: visitor role')
       return true
     }

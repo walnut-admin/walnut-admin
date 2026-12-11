@@ -27,6 +27,8 @@ function createProvider(
     boundRoleIds?: string[]
     /** 角色菜单的 realm（AUTHZ-03 跨域过滤用；缺省 admin） */
     menuRealm?: string
+    /** visitor 可见菜单（findVisibleMenusByRealm；缺省空） */
+    visibleMenus?: Array<{ permission: string | null }>
   } = {},
 ) {
   const version = 3
@@ -102,6 +104,7 @@ function createProvider(
       { status: true, permission: 'system:user:create' },
       { status: false, permission: 'system:user:delete' },
     ]),
+    findVisibleMenusByRealm: vi.fn(async () => options.visibleMenus ?? []),
   }
   const appSettings = {
     getFunctionalRole: vi.fn(async () => ({
@@ -367,5 +370,105 @@ describe('rbacAuthorizationProvider：AUTHZ-03 账号域过滤', () => {
 
     await expect(ctx.provider.getPermissions(USER_ID, 'admin', 'admin-web')).resolves.toEqual([])
     expect(ctx.cachePermissions.setRolePermissions).toHaveBeenCalledWith(ROLE_ADMIN, [])
+  })
+})
+
+describe('rbacAuthorizationProvider：visitor 只读语义（2026-12-11）', () => {
+  const roles = [
+    { id: ROLE_ROOT, roleName: Role.ROOT, status: true, realm: 'admin' },
+    { id: ROLE_ADMIN, roleName: Role.ADMIN, status: true, realm: 'admin' },
+  ]
+  const visibleMenus = [
+    { permission: 'system:user:list' },
+    { permission: 'system:user:read' },
+    { permission: 'system:user:create' },
+    { permission: 'system:user:delete' },
+  ]
+
+  it('visitor-only（effective COMBINE 但集合只有 visitor）⇒ 全部可见菜单派生只读串 + ALI STS，绝不带写权限', async () => {
+    const ctx = createProvider({
+      roles,
+      visibleMenus,
+      snapshot: {
+        av: 3,
+        roleIds: [ROLE_ADMIN], // 用 admin 行模拟 visitor 角色的 role_menu（测试过滤）
+        roleNames: [Role.VISITOR],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.COMBINE,
+        currentRole: ROLE_ADMIN,
+        currentRoleName: Role.VISITOR,
+        mfaSetup: true,
+        realm: 'admin',
+      },
+    })
+
+    const permissions = await ctx.provider.getPermissions(USER_ID, 'admin', 'admin-web')
+
+    expect(permissions).toEqual(
+      expect.arrayContaining([
+        'system:user:list',
+        'system:user:read',
+        'app:shared:ali:sts',
+        'menu:admin:read',
+      ]),
+    )
+    expect(permissions).not.toContain('system:user:create')
+    expect(permissions).not.toContain('system:user:delete')
+    expect(permissions).not.toContain('menu:admin:write')
+    expect(ctx.menuRepo.findVisibleMenusByRealm).toHaveBeenCalledWith('admin')
+  })
+
+  it('visitor + admin COMBINE ⇒ 并集：业务角色写权限保留，visitor 只额外贡献只读', async () => {
+    const ctx = createProvider({
+      roles,
+      visibleMenus,
+      snapshot: {
+        av: 3,
+        roleIds: [ROLE_ROOT, ROLE_ADMIN],
+        roleNames: [Role.VISITOR, Role.ADMIN],
+        roleMode: WalnutAdminConstRoleMode.COMBINE,
+        effectiveRoleMode: WalnutAdminConstRoleMode.COMBINE,
+        currentRole: ROLE_ADMIN,
+        currentRoleName: Role.ADMIN,
+        mfaSetup: true,
+        realm: 'admin',
+      },
+    })
+
+    const permissions = await ctx.provider.getPermissions(USER_ID, 'admin', 'admin-web')
+
+    expect(permissions).toEqual(
+      expect.arrayContaining([
+        'menu:admin:write', // 业务角色写权限保留
+        'system:user:list', // visitor 额外只读
+        'app:shared:ali:sts',
+      ]),
+    )
+    // 全量可见菜单里的写权限不会被 visitor 带进来
+    expect(permissions).not.toContain('system:user:create')
+    expect(permissions).not.toContain('system:user:delete')
+  })
+
+  it('switch current=业务角色（junction 含 visitor）⇒ 不派生 visitor 只读/页面', async () => {
+    const ctx = createProvider({
+      roles,
+      visibleMenus,
+      snapshot: {
+        av: 3,
+        roleIds: [ROLE_ADMIN],
+        roleNames: [Role.ADMIN],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        currentRole: ROLE_ADMIN,
+        currentRoleName: Role.ADMIN,
+        mfaSetup: true,
+        realm: 'admin',
+      },
+    })
+
+    const permissions = await ctx.provider.getPermissions(USER_ID, 'admin', 'admin-web')
+
+    expect(permissions).toEqual(['menu:admin:read', 'menu:admin:write'])
+    expect(ctx.menuRepo.findVisibleMenusByRealm).not.toHaveBeenCalled()
   })
 })

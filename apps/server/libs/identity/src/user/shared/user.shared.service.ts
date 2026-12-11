@@ -119,10 +119,14 @@ export class SysUserSharedService {
    *
    * effective 值只在 `app.functional.role` 显式配 LOCAL scope 时才跟随行值；零配置
    * 部署（GLOBAL/combinable）下它恒为 COMBINE，旧判据因此对所有用户恒 40000 ——
-   * 而 AT payload、permission guard 的 root/visitor 短路都按行值工作，前端角色切换
-   * 入口也随之失效。switchRole 是「用户在自己的 junction 角色间切换」，与权限合并
-   * 的计算口径无关：行值 switchable + 目标角色在 junction 内即允许，与 token/guard
-   * 的判据对齐（`switchRoleMode` 只写行值，本判据下发即生效）。
+   * 前端角色切换入口也随之失效。switchRole 是「用户在自己的 junction 角色间切换」，
+   * 与权限合并的计算口径无关：行值 switchable + 目标角色在 junction 内即允许
+   * （`switchRoleMode` 只写行值，本判据下发即生效）。
+   *
+   * 注意（AUTHZ-01 / 2026-12-11）：AT payload 的 `roleMode`/`currentRoleName` 仍是
+   * 登录时的行值快照；**guard 的 root/visitor 判定已统一经 AuthorizationProvider 取
+   * `effectiveRoleMode`**，不要再新增按 AT 行值短路的守卫（否则 GLOBAL=COMBINE 下
+   * 「junction 有 root、current=visitor」会出现口径分裂）。本方法的准入判据不受影响。
    */
   async switchRole(userId: string, roleId: string) {
     const user = await this.sysUserRepoService.findUserByUserId(userId)

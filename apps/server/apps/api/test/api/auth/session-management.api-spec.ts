@@ -18,6 +18,10 @@ import { createApiApp } from '../helpers/create-api-app'
  *   （无法按 sid 定位 → 40401；`revoke-all keepCurrent=true` 对当前设备的 legacy 行保守保留）；
  * - 按 sid 踢只撤该端：同设备另一端的 RT 行仍现役，被踢端的旧 AT 下一次请求 40101；
  * - `revoke-all keepCurrent=false`：当前设备全部会话（含 legacy）撤销，旧 AT 40101。
+ *
+ * 用例顺序有依赖（vitest 按声明序执行）：共享 fixture 全部在 beforeAll 建好（不在 it
+ * 之间互相写）；但 `revoke-all keepCurrent=false` 会撤销当前设备全部会话，必须排在
+ * 其他读/踢用例之后，不要重排。
  */
 
 interface SessionItem {

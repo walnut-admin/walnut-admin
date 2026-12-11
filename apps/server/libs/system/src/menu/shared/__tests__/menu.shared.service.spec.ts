@@ -69,23 +69,64 @@ describe('menu shared service：空菜单表受控空形态（P1-8）', () => {
 })
 
 /**
- * AUTHZ-06（2026-12-10）：visitor 不再被特殊化为「全菜单」。
+ * visitor 产品语义（2026-12-11）：所有可见页面 + 只读权限。
  *
- * 旧实现 `primaryRole === VISITOR → findAllMenus()` 会让 visitor + 业务角色的 COMBINE
- * 账号拿到全站权限串；新判据只有 root 读全量菜单。
+ * 页面可见性：整域 `status=true && show=true` 菜单（visitor 不靠 role_menu）；
+ * 权限串：业务角色权限（可写）+ visitor 只读后缀（从可见菜单派生）+ ALI STS。
+ * AUTHZ-06 不回退：visitor 全菜单 ≠ 全权限串（写权限只能来自其他角色）。
  */
-function createPermissionService(roleNames: string[]) {
-  const allMenu = {
+function createPermissionService(options: {
+  roleNames: string[]
+  roleMenus?: Array<{ realm: string; permission?: string; meta?: { permission?: string } }>
+}) {
+  const rootMenu = {
     id: 'all-1',
     pid: null,
     type: 'element',
+    realm: 'admin',
+    status: true,
+    show: true,
     permission: 'system:user:create',
   }
-  const findAllMenus = vi.fn(async () => [allMenu])
+  const visibleMenus = [
+    {
+      id: 'v-list',
+      pid: null,
+      type: 'element',
+      realm: 'admin',
+      status: true,
+      show: true,
+      permission: 'system:user:list',
+    },
+    {
+      id: 'v-read',
+      pid: null,
+      type: 'element',
+      realm: 'admin',
+      status: true,
+      show: true,
+      permission: 'system:user:read',
+    },
+    rootMenu,
+    {
+      id: 'v-delete',
+      pid: null,
+      type: 'element',
+      realm: 'admin',
+      status: true,
+      show: true,
+      permission: 'system:user:delete',
+    },
+  ]
+  const findAllMenus = vi.fn(async () => visibleMenus)
   const findAllRootMenus = vi.fn(async () => [])
-  const findAllMenusByRealm = vi.fn(async () => [allMenu])
+  const findAllMenusByRealm = vi.fn(async () => visibleMenus)
   const findAllRootMenusByRealm = vi.fn(async () => [])
-  const getCoreMenus = vi.fn(async () => ({ roleNames, menus: [] }))
+  const findVisibleMenusByRealm = vi.fn(async () => visibleMenus)
+  const getCoreMenus = vi.fn(async () => ({
+    roleNames: options.roleNames,
+    menus: options.roleMenus ?? [],
+  }))
 
   const service = new SysMenuSharedService(
     {
@@ -93,6 +134,7 @@ function createPermissionService(roleNames: string[]) {
       findAllRootMenus,
       findAllMenusByRealm,
       findAllRootMenusByRealm,
+      findVisibleMenusByRealm,
     } as never,
     { getCoreMenus } as never,
     {} as never,
@@ -104,26 +146,75 @@ function createPermissionService(roleNames: string[]) {
     findAllRootMenus,
     findAllMenusByRealm,
     findAllRootMenusByRealm,
+    findVisibleMenusByRealm,
   }
 }
 
-describe('menu shared service：AUTHZ-06 visitor 不再全菜单', () => {
-  it('visitor 为首角色（COMBINE 多角色）→ 不读全量菜单，权限串为空', async () => {
-    const mocks = createPermissionService([Role.VISITOR, Role.ADMIN])
+describe('menu shared service：visitor 可见性 + 只读派生（AUTHZ-06 不回归）', () => {
+  it('visitor + admin COMBINE ⇒ 全可见菜单 + 业务角色写权限保留 + visitor 只读，不并入可见菜单里的写权限', async () => {
+    const mocks = createPermissionService({
+      roleNames: [Role.VISITOR, Role.ADMIN],
+      roleMenus: [
+        {
+          realm: 'admin',
+          permission: 'system:user:create',
+          meta: { permission: 'system:user:create' },
+        },
+      ],
+    })
 
     const res = await mocks.service.getCorePermissions(
       user,
       WalnutAdminConstAppPermissionType.STRINGS,
     )
 
-    expect(res.permissionStrings).toEqual([])
-    expect(mocks.findAllMenus).not.toHaveBeenCalled()
+    expect(res.permissionStrings).toEqual(
+      expect.arrayContaining(['system:user:create', 'system:user:list', 'app:shared:ali:sts']),
+    )
+    expect(res.permissionStrings).not.toContain('system:user:delete')
+    expect(mocks.findVisibleMenusByRealm).toHaveBeenCalledWith('admin')
     expect(mocks.findAllMenusByRealm).not.toHaveBeenCalled()
-    expect(mocks.findAllRootMenusByRealm).toHaveBeenCalledOnce()
+  })
+
+  it('visitor-only ⇒ 页面全可见（读可见菜单）+ 只读串 + ALI STS，写权限不出现', async () => {
+    const mocks = createPermissionService({ roleNames: [Role.VISITOR] })
+
+    const res = await mocks.service.getCorePermissions(
+      user,
+      WalnutAdminConstAppPermissionType.STRINGS,
+    )
+
+    expect(res.permissionStrings).toEqual(
+      expect.arrayContaining(['system:user:list', 'system:user:read', 'app:shared:ali:sts']),
+    )
+    expect(res.permissionStrings).not.toContain('system:user:create')
+    expect(res.permissionStrings).not.toContain('system:user:delete')
+    expect(mocks.findVisibleMenusByRealm).toHaveBeenCalledWith('admin')
+  })
+
+  it('switch current=业务角色（roleNames 不含 visitor）⇒ 不派生可见菜单/只读', async () => {
+    const mocks = createPermissionService({
+      roleNames: [Role.ADMIN],
+      roleMenus: [
+        {
+          realm: 'admin',
+          permission: 'system:user:create',
+          meta: { permission: 'system:user:create' },
+        },
+      ],
+    })
+
+    const res = await mocks.service.getCorePermissions(
+      user,
+      WalnutAdminConstAppPermissionType.STRINGS,
+    )
+
+    expect(res.permissionStrings).toEqual(['system:user:create'])
+    expect(mocks.findVisibleMenusByRealm).not.toHaveBeenCalled()
   })
 
   it('root 为首角色 → 仍读全量菜单（root 短路语义不变）', async () => {
-    const mocks = createPermissionService([Role.ROOT])
+    const mocks = createPermissionService({ roleNames: [Role.ROOT] })
 
     const res = await mocks.service.getCorePermissions(
       user,
@@ -132,10 +223,11 @@ describe('menu shared service：AUTHZ-06 visitor 不再全菜单', () => {
 
     expect(res.permissionStrings).toContain('system:user:create')
     expect(mocks.findAllMenusByRealm).toHaveBeenCalledOnce()
+    expect(mocks.findVisibleMenusByRealm).not.toHaveBeenCalled()
   })
 
   it('root 不在首位（P2：includes 判据）→ 仍读全量菜单', async () => {
-    const mocks = createPermissionService([Role.ADMIN, Role.ROOT])
+    const mocks = createPermissionService({ roleNames: [Role.ADMIN, Role.ROOT] })
 
     const res = await mocks.service.getCorePermissions(
       user,

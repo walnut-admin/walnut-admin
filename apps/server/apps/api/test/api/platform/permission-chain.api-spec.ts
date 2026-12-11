@@ -207,6 +207,13 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       'INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
       [seedVisitorFixture.userId, visitorRoleId],
     )
+    // visitor 产品语义（2026-12-11）：只有 effective 集合**恰好只有 visitor** 才按访客
+    // 只读处理。这里删掉 seed 主角色，避免默认 GLOBAL COMBINE 下 roleNames=[main,visitor]
+    // 让用户变成「visitor + 业务角色」（那样 menu/tree 应放行，P2-20 的拒绝语义不成立）。
+    await admin.pgDataSource.query(
+      'DELETE FROM sys_user_role WHERE user_id = $1 AND role_id <> $2',
+      [seedVisitorFixture.userId, visitorRoleId],
+    )
     await admin.pgDataSource.query('UPDATE sys_user SET current_role_id = $2 WHERE id = $1', [
       seedVisitorFixture.userId,
       visitorRoleId,

@@ -39,7 +39,7 @@ describe('F 段：Google 同邮箱复用与注册门槛（真实 HTTP + PG）', 
   let fixtureVerified: WalnutRootUserFixture
   let fixtureUnverified: WalnutRootUserFixture
   let fixtureDisabledIdentity: WalnutRootUserFixture
-  /** 已建立 Google 绑定的 userId（停用账号 40104 用例复用） */
+  /** 已建立 Google 绑定的 userId（由「新账号」用例写入，停用账号 40104 用例复用；按声明序，勿重排） */
   let boundUserId = ''
   let boundSub = ''
 

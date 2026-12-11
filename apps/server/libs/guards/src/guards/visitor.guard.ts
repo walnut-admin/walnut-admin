@@ -1,7 +1,16 @@
-import { CanActivate, ExecutionContext, Injectable, UseGuards } from '@nestjs/common'
+import type { IWalnutAdminAuthorizationProvider } from '../authorization/authorization.port'
+import {
+  CanActivate,
+  ExecutionContext,
+  Inject,
+  Injectable,
+  Optional,
+  UseGuards,
+} from '@nestjs/common'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { Role } from '@walnut/contract'
+import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
 
 /**
  * visitor 显式拒绝守卫（P2-20，2026-10-29）。
@@ -12,11 +21,23 @@ import { Role } from '@walnut/contract'
  * 菜单树挂 `system:menu:*` —— 后者会破坏普通用户的菜单管理/角色授权视图
  * （permission guard 的 visitor 白名单又恰好放行 `:list`/`:read`，挡不住 visitor）。
  *
- * visitor 判定与 permission.guard / mfa.guard 同口径：`switchable` 且
- * `currentRoleName === visitor`。未登录请求交 JWT 守卫处理（这里放行）。
+ * P1（安全复审）：visitor 判定与 permission/role guard 同口径 —— 用
+ * **effectiveRoleMode** + effective currentRoleName（授权端口），不再看 AT/用户行值。
+ * 否则 GLOBAL=COMBINE 下 junction=[visitor,admin]、currentRole=visitor 的用户会被
+ * 这里按 visitor 拒绝，而 permission/role guard 却按全角色放行（口径不一致）。
+ *
+ * 端口异常时 **拒绝**（fail-closed）：无法判定是否 visitor 时，宁可挡住菜单树。
+ * 未登录请求交 JWT 守卫处理（这里放行）。
  */
 @Injectable()
 export class WalnutAdminGuardVisitorDeny implements CanActivate {
+  constructor(
+    /** `@Optional` 只为单测/最小上下文；生产组合根必定有绑定 */
+    @Optional()
+    @Inject(WALNUT_ADMIN_AUTHORIZATION_PROVIDER)
+    private readonly authorizationProvider?: IWalnutAdminAuthorizationProvider,
+  ) {}
+
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
     const user = request.user
@@ -25,10 +46,26 @@ export class WalnutAdminGuardVisitorDeny implements CanActivate {
       return true
     }
 
-    if (
-      user.roleMode === WalnutAdminConstRoleMode.SWITCH &&
-      user.currentRoleName === Role.VISITOR
-    ) {
+    let visitorOnly: boolean
+
+    if (this.authorizationProvider !== undefined) {
+      try {
+        const snapshot = await this.authorizationProvider.getRoles(user.userId, user.realm, user.ct)
+        // effective 集合恰好只有 visitor（SWITCH 当前 visitor / COMBINE 仅绑定 visitor）
+        visitorOnly =
+          snapshot.roleNames.length > 0 &&
+          snapshot.roleNames.every((roleName) => roleName === Role.VISITOR)
+      } catch {
+        // fail-closed：无法判定时按 visitor 处理，不把菜单树开给未知状态
+        throw new WalnutAdminExceptionNoAccessPermission()
+      }
+    } else {
+      // 最小上下文（单测/无端口）：保持旧口径
+      visitorOnly =
+        user.roleMode === WalnutAdminConstRoleMode.SWITCH && user.currentRoleName === Role.VISITOR
+    }
+
+    if (visitorOnly) {
       throw new WalnutAdminExceptionNoAccessPermission()
     }
 
