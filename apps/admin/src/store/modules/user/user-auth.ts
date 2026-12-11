@@ -1,4 +1,5 @@
 import type { AuthOtpVerifyRequest } from '@walnut/api-types'
+import type { IOtpType } from '@walnut/contract/identity'
 import type { Ref } from 'vue'
 import type { IRequestPayload, LoginFormModel } from '@/api/request'
 import type { IStoreUser } from '@/store/types'
@@ -16,8 +17,11 @@ import {
   opaqueLoginClientErrorAPI,
   opaqueLoginFinishAPI,
   opaqueLoginStartAPI,
+  opaqueReauthFinishAPI,
+  opaqueReauthStartAPI,
 } from '@/api/auth/opaque'
 import { verifyWithOTPAPI } from '@/api/auth/otp'
+import { passwordForgetFinishAPI, passwordForgetStartAPI } from '@/api/auth/password'
 import { updatePasswordFinishAPI, updatePasswordStartAPI } from '@/api/system/user'
 import { AppConstPersistKey } from '@/const/persistent'
 import { AppCoreFn1 } from '@/core'
@@ -419,19 +423,110 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
     },
 
     /**
+     * P1-9：敏感口令操作前的再认证（OPAQUE 旧口令交换 → 一次性 ticket）。
+     *
+     * 服务端 `reauth/finish` 只发放 ticket、**不签发 token、不建会话**；ticket 与
+     * 当前 userId + deviceId 绑定，TTL 300s，finish 腿原子消费。
+     */
+    async reauthWithOpaque(userName: string, currentPassword: string): Promise<string> {
+      const opaque = await loadOpaque()
+
+      const { clientLoginState, startLoginRequest } = opaque.client.startLogin({
+        password: currentPassword,
+      })
+
+      const loginResponse = await opaqueReauthStartAPI({ start: startLoginRequest })
+
+      const loginResult = opaque.client.finishLogin({
+        clientLoginState,
+        loginResponse,
+        password: currentPassword,
+        identifiers: {
+          client: userName,
+          server: opaqueServerIdentifier,
+        },
+      })
+
+      if (!loginResult) {
+        throw new Error(AppI18n().global.t('app.base.failure'))
+      }
+
+      const { finishLoginRequest, serverStaticPublicKey } = loginResult
+
+      if (serverStaticPublicKey !== import.meta.env.VITE_SERVER_STATIC_PUBLIC_KEY) {
+        throw new Error(AppI18n().global.t('app.base.failure'))
+      }
+
+      const { reauthToken } = await opaqueReauthFinishAPI({ finish: finishLoginRequest })
+
+      return reauthToken
+    },
+
+    /**
+     * P1-9：忘记口令（匿名 OTP → OPAQUE 重置）。
+     *
+     * 服务端在 `start` 验码后返回 userName —— OPAQUE 客户端 `finishRegistration` 的
+     * `identifiers.client` 必须与服务端 `createRegistrationResponse(userIdentifier)` 同源。
+     * `finish` 成功即写新口令、全端下线并 INCR authzVersion（旧 AT 下一次请求 40120/40101）。
+     */
+    async ForgetPasswordWithOtp(payload: {
+      type: IOtpType
+      identifier: string
+      verifyCode: string
+      newPassword: string
+    }) {
+      const opaque = await loadOpaque()
+
+      const { clientRegistrationState, registrationRequest } = opaque.client.startRegistration({
+        password: payload.newPassword,
+      })
+
+      const startRes = await passwordForgetStartAPI({
+        type: payload.type,
+        identifier: payload.identifier,
+        verifyCode: payload.verifyCode,
+        start: registrationRequest,
+      })
+
+      const { registrationRecord, serverStaticPublicKey } = opaque.client.finishRegistration({
+        clientRegistrationState,
+        registrationResponse: startRes.start,
+        password: payload.newPassword,
+        identifiers: {
+          client: startRes.userName,
+          server: opaqueServerIdentifier,
+        },
+      })
+
+      if (serverStaticPublicKey !== import.meta.env.VITE_SERVER_STATIC_PUBLIC_KEY) {
+        throw new Error(AppI18n().global.t('app.base.failure'))
+      }
+
+      await passwordForgetFinishAPI({
+        resetToken: startRes.resetToken,
+        finish: registrationRecord,
+      })
+    },
+
+    /**
      * @description opaque way to change password for user
      */
-    async changePasswordWithOpaque(newPassword: string) {
+    async changePasswordWithOpaque(currentPassword: string, newPassword: string) {
       const userStoreProfile = useAppStoreUserProfile()
 
       const userName = userStoreProfile.profile.userName!
+
+      // P1-9：先证明持有当前口令（或由调用方走 OTP 再认证），再进入 OPAQUE 改密流。
+      const reauthToken = await this.reauthWithOpaque(userName, currentPassword)
 
       // password change also means re-register in opaque auth system
       await this.opaqueRegisterCore(
         userName,
         newPassword,
-        ({ registrationRequest }) => opaqueChangePasswordStartAPI({ start: registrationRequest }),
-        ({ registrationRecord }) => opaqueChangePasswordFinishAPI({ finish: registrationRecord }),
+        ({ registrationRequest }) =>
+          opaqueChangePasswordStartAPI({ start: registrationRequest, reauthToken }),
+        ({ registrationRecord }) =>
+          opaqueChangePasswordFinishAPI({ finish: registrationRecord, reauthToken }),
       )
     },
 

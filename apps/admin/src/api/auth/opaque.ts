@@ -59,3 +59,23 @@ export function opaqueChangePasswordFinishAPI(data: AuthOpaqueFinishChangePasswo
     data,
   })
 }
+
+/**
+ * P1-9：敏感口令操作的再认证（旧口令 OPAQUE 交换，不签发 token）。
+ *
+ * 返回的一次性 `reauthToken` 必须随 register / change-password 的 start 与 finish
+ * 一起提交；服务端 start 只验、finish 原子消费。
+ */
+export function opaqueReauthStartAPI(data: { start: string }) {
+  return getAppAxios().post<string>({
+    url: AuthRoutes.OPAQUE_USER_REAUTH_START satisfies ApiPath,
+    data,
+  })
+}
+
+export function opaqueReauthFinishAPI(data: { finish: string }) {
+  return getAppAxios().post<{ reauthToken: string; expiresIn: number }>({
+    url: AuthRoutes.OPAQUE_USER_REAUTH_FINISH satisfies ApiPath,
+    data,
+  })
+}

@@ -25,6 +25,7 @@ const min = LOGIN_MIN_LENGTH
 const max = LOGIN_MAX_LENGTH
 
 const { stateRef: formData, resetState: resetFormData } = useState({
+  currentPassword: undefined,
   newPassword: undefined,
   newPasswordConfirm: undefined,
 })
@@ -43,9 +44,13 @@ const [register, { onOpen, onClose }] = useForm<typeof formData.value>({
     fullscreen: false,
     title: computed(() => t('app.security.opaque.title')),
     onYes: async (_, done) => {
-      // TODO before set/change password need to do verify if has
       try {
-        await userStoreAuth.changePasswordWithOpaque(formData.value.newPasswordConfirm!)
+        // P1-9：改密前必须先证明持有当前口令（服务端再认证票据）。
+        // 没有口令的账号（OTP 自助注册）走登录页「忘记密码」自助设置。
+        await userStoreAuth.changePasswordWithOpaque(
+          formData.value.currentPassword!,
+          formData.value.newPasswordConfirm!,
+        )
         useAppMsgSuccess()
         resetFormData()
       } finally {
@@ -77,6 +82,18 @@ const [register, { onOpen, onClose }] = useForm<typeof formData.value>({
   baseRules: true,
 
   rules: {
+    currentPassword: [
+      {
+        min,
+        message: computed(() => t('form.base.rule.min', { min })),
+        trigger: ['input', 'blur'],
+      },
+      {
+        max,
+        message: computed(() => t('form.base.rule.max', { max })),
+        trigger: ['input', 'blur'],
+      },
+    ],
     newPassword: [
       {
         min,
@@ -110,6 +127,23 @@ const [register, { onOpen, onClose }] = useForm<typeof formData.value>({
 
   disabled: computed(() => loading.value),
   schemas: [
+    {
+      type: 'Extra:Password',
+      formProp: {
+        path: 'currentPassword',
+        label: computed(() => t('app.base.password')),
+        first: true,
+      },
+      componentProp: {
+        clearable: true,
+        capslock: true,
+        minlength: min,
+        maxlength: max,
+        inputProps: {
+          autocomplete: 'current-password',
+        },
+      },
+    },
     {
       type: 'Extra:Password',
       formProp: {
