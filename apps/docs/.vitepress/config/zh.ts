@@ -389,6 +389,13 @@ const sidebar: DefaultTheme.Sidebar = {
       ],
     },
     {
+      text: '路线图',
+      items: [
+        { text: '路线图总览', link: '/content/roadmap/' },
+        { text: '权限与认证（Auth）', link: '/content/roadmap/auth' },
+      ],
+    },
+    {
       // 计划与设计：活跃的设计真源 / 路线图与已完结的实施计划（自仓库根 docs/plans/
       // 迁入）。每篇篇头有状态与后续演进指向；已完全闭环、仅作历史留痕的过程文档归「归档」段；本段的「已完结」篇仍是当前设计真源。
       text: '计划与设计',
