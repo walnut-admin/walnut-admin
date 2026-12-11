@@ -92,7 +92,19 @@ flowchart TD
 - 没有 `req.user` → 40105。
 - **只依赖 `AuthorizationProvider`**：角色快照与权限串都从端口取（默认实现读实时 membership），不读 AT payload 快照，也不读设备维度缓存。
 - **root 短路**：COMBINE 下 `roleNames.includes('root')`；SWITCH 下 `currentRoleName === 'root'`。`isWalnutAdminRootActor` 与 `permission-matcher.ts` 统一口径，不依赖「首位角色」。
-- **visitor 特例**：仅 `switchable + visitor` 生效，只允许 `app:shared:ali:sts` 与以 `:list` / `:read` 结尾的权限串；数组按 `every`。
+- **visitor 特例（产品语义，2026-12-11）**：visitor = **所有页面可见 + 只读**，不能改数据库。
+  - 页面可见性：`/auth/permissions` 在 effective 角色集合含 visitor 时返回本 realm 的
+    `status=true && show=true` 全量菜单（不靠 `sys_role_menu` 给 visitor 塞行）；SWITCH
+    当前业务角色（junction 含 visitor）不触发，不额外获得页面。
+  - 权限串：visitor 只贡献**只读后缀**（`list` / `read` / `tree` / `detail` / `export` /
+    `download` / `get*` 读动作 / 监控只读指标）+ `app:shared:ali:sts`；`create` /
+    `update` / `delete` / `recover:mine` / `clear` / `reset` / `lock` 等写动作永不并入
+    （AUTHZ-06 不回归）。业务角色自己的写权限在 COMBINE 下照常保留。
+  - PermissionGuard 的 visitor 分支只在 **effective 集合恰好只有 visitor** 时按同一份
+    只读后缀白名单放行；`visitor + 业务角色 COMBINE` 走 provider 权限串（业务写 +
+    visitor 只读的并集）。
+  - `/system/menu/tree` 的 `VisitorDeny` 同口径：effective 集合只有 visitor 时 40105，
+    含业务角色时放行（菜单树本身不再代表权限）。
 - 其余用户走 `PermissionMatcher`：精确匹配 + **授予侧**通配符（`art.*` 匹配 `art.add`，反向不匹配）；`*` 仅 root；数组默认 `and`（**fail-closed**），显式 `or` 用 `some`；`orRole` 提供角色替代腿。
 - 缓存缺失不再是拒绝理由：Provider 回源 `sys_user_role` → `sys_role` → `sys_role_menu` → `sys_menu.permission` 重建（缓存只是派生）。
 

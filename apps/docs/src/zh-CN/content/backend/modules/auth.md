@@ -302,10 +302,12 @@ ticket**。只有首次开启（启用因子数 = 0）允许无证明注册，�
 用于 `/auth/mfa/verify` 收尾。`sys_user.mfa_setup` 是派生标志，不作为「已配置」的唯一
 判据（避免 true 但零因子的脏数据把用户锁死）。
 
-全局 `mfa.guard` 的判定顺序是：未登录放行 → visitor 角色放行 → `mfaSetup=false` 拒
-**40114** → AT 的 `mfaVerified=true` 放行 → 设备级 `AUTH:MFA:VERIFIED` 缓存命中放行 →
-否则 **40115**。`POST /auth/mfa/verify` 不再是「登录后的设备可信声明」——它是绑定流程
-的收尾动作，且证明来自 ticket（由真实因子校验签发）。
+全局 `mfa.guard` 的判定顺序是：未登录放行 → **effective 角色集合恰好只有 visitor**
+（访客只读身份）放行 → `mfaSetup=false` 拒 **40114** → AT 的 `mfaVerified=true` 放行 →
+设备级 `AUTH:MFA:VERIFIED` 缓存命中放行 → 否则 **40115**。visitor + 业务角色 COMBINE /
+SWITCH 当前业务角色都**不**豁免 MFA（effective 集合含非 visitor 角色）。`POST /auth/mfa/verify`
+不再是「登录后的设备可信声明」——它是绑定流程的收尾动作，且证明来自 ticket（由真实因子
+校验签发）。
 
 ### 3.5 踢下线与 force-quit
 
@@ -615,13 +617,20 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   服务层改为按 `req.user.userId` **upsert** password identity（存在即替换 value/valueHash，
   不存在则建），不再按 userName 查重抛 40001、不建用户 —— 语义明确为「已登录用户补挂
   口令」；新用户注册走 OTP 链。
-- **P2-1（设计立场）**：所有已登录非 visitor 用户强制 `mfaSetup=true`，无灰度开关；
+- **P2-1（设计立场）**：已登录且 **effective 集合含非 visitor 角色**的用户强制 `mfaSetup=true`，
+  无灰度开关；effective 集合恰好只有 visitor 的只读访客按 visitor 豁免。
   settings 的 `app.auth.mfa` 不控制该 guard。
 - **P2-9（已修复）**：`app.functional.role` 缺省为 GLOBAL/combinable，零配置下 COMBINE
   用户的全部角色参与权限合并；P2-3 后权限串由 `AuthorizationProvider` 从实时 membership
   派生，`GET /auth/permissions` 只回菜单树/路由树/权限串，不再写设备维度缓存。
 - **P3-4（裁决接受）**：`/auth/permissions` 的 `permissionMenuTree` 顶层是「首个根节点的
   children」，单根无子级时为空数组；前端菜单装配按此形状消费。
+- **visitor 语义（2026-12-11）**：effective 集合含 visitor 时，`/auth/permissions` 下发本
+  realm 的 `status=true && show=true` 全量菜单（不靠 `sys_role_menu`），权限串只含只读后缀
+  （`list` / `read` / `tree` / `detail` / `export` / `download` / 读动作 / 监控只读指标）+
+  `app:shared:ali:sts`；`create` / `update` / `delete` / `recover:mine` 等写动作永不并入。
+  `visitor + 业务角色 COMBINE` 为并集（业务角色写权限保留）；SWITCH 当前业务角色不因
+  junction 含 visitor 获得额外只读/页面。AUTHZ-06 不回归。
 - **P3-5（已修复）**：webauthn verify 的 simplewebauthn 异常已包装为受控 40000。
 - **P1-15（历史修复，2026-10-28）**：`AUTH:PERMISSIONS` 缓存 TTL 与 AT 有效期同秒数
   （修复前写成 `AT 秒数 * 1000`，30 分钟 AT 实际驻留 ~20.8 天）；P2-3 后该设备维度键已
