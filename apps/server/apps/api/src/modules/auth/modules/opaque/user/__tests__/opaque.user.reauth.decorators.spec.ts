@@ -7,13 +7,12 @@ import { describe, expect, it } from 'vitest'
 import { AuthOpaqueUserController } from '../opaque.user.controller'
 
 /**
- * P1（安全复审）：再认证端点必须与 register/change 同口径挂功能开关 + 限流。
- *
+ * 再认证端点必须与 register/change 同口径挂功能开关 + 限流。
  * 判据（装饰器元数据，零 Nest 启动）：
  * - `reauth/start` / `reauth/finish` / `reauth/otp/send` / `reauth/otp/verify` 都挂
- *   `APP_AUTH_OPAQUE` 的 `authEnable`（OPAQUE 总开关关闭时四端点一起 50301）；
+ * `APP_AUTH_OPAQUE` 的 `authEnable`（OPAQUE 总开关关闭时四端点一起 50301）；
  * - 口令两腿（start / finish）额外挂 `AuthOpaqueReauthSettingService` 的动态限流
- *   （复用全局 WalnutAdminGuardThrottler，不新增限流框架）；
+ * （复用全局 WalnutAdminGuardThrottler，不新增限流框架）；
  * - OTP 两腿的动态限流由 OtpDecoratorThrottle 负责，不在本断言范围。
  */
 const functionalMainKey = WalnutAdminConstDecoratorFunctionalMetadataKey.MAIN_KEY

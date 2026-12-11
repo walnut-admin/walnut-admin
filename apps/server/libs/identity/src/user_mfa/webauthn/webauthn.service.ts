@@ -31,10 +31,9 @@ import { SysUserMfaRepositoryService } from '../repo/user_mfa.repo.service'
 import { SysUserMfaWebauthnAuthenticateVerifyDTO } from './webauthn.dto'
 
 /**
- * B7b 迁移：Mongo model 直持 → SysUserMfaRepositoryService（PG）。
- *
- * - 4 处 `new Types.ObjectId(userId)` 全部摘除，uuid 直传（phase3-plan §4 B7 项）；
- * - verifyAuthentication 的双句柄（em + dbSession，B7a 签名适配）归一为单 em；
+ * 迁移：Mongo model 直持 → SysUserMfaRepositoryService（PG）。
+ * - 4 处 `new Types.ObjectId(userId)` 全部摘除，uuid 直传（phase3-plan §4 项）；
+ * - verifyAuthentication 的双句柄（em + dbSession，签名适配）归一为单 em；
  * - counter 列挂 number transformer（bigint 列，驱动默认返 string）。
  */
 @Injectable()
@@ -79,7 +78,7 @@ export class SysUserMfaWebauthnService {
     userName: string,
     deviceName: string,
   ) {
-    // P0-A：已配置 MFA 的账号新增/更换 WebAuthn 凭证必须先证明既有因子
+    // -A：已配置 MFA 的账号新增/更换 WebAuthn 凭证必须先证明既有因子
     await this.mfaPolicyService.assertCanManageFactors(userId, deviceId)
 
     // 获取用户已有的 WebAuthn 设备
@@ -125,8 +124,7 @@ export class SysUserMfaWebauthnService {
 
   /**
    * 验证注册响应并保存
-   *
-   * P0-1 / P0-A：只有**首次开启**成功注册才签发 ticket；已配置账号新增凭证必须先有
+   * / -A：只有**首次开启**成功注册才签发 ticket；已配置账号新增凭证必须先有
    * 既有因子证明（policy），且不产生新 ticket。
    */
   async verifyAndSaveRegistration(
@@ -156,7 +154,7 @@ export class SysUserMfaWebauthnService {
       requireUserVerification: false,
     }
 
-    // P3-5：simplewebauthn 对 malformed response 抛未受控异常（兜底 50000）——
+    // simplewebauthn 对 malformed response 抛未受控异常（兜底 50000）——
     // 统一包装成受控 40000（verifyFail），原始错误进 _devMsg 供排查
     let verification: Awaited<ReturnType<typeof verifyRegistrationResponse>>
     try {
@@ -205,7 +203,7 @@ export class SysUserMfaWebauthnService {
     // 清除 challenge 缓存
     await this.cacheMfaService.delWebauthnCache(userId, deviceId, 'registration')
 
-    // P0-1 / P0-A：ticket 只服务于首次开启的收尾（失败已在上方抛出）
+    // / -A：ticket 只服务于首次开启的收尾（失败已在上方抛出）
     if (firstSetup && !isNil(sessionId) && sessionId !== '') {
       await this.cacheMfaService.setVerificationTicket(userId, deviceId, sessionId)
     }
@@ -251,7 +249,7 @@ export class SysUserMfaWebauthnService {
 
   /**
    * 验证认证响应
-   * （B7b 归一：mfa 表写腿迁 PG —— B7a 的双句柄（em + dbSession）收成单 em）
+   * mfa 表写腿迁 PG —— 的双句柄（em + dbSession）收成单 em）
    */
   async verifyAuthentication(
     jti: string,
@@ -302,7 +300,7 @@ export class SysUserMfaWebauthnService {
       requireUserVerification: false,
     }
 
-    // P3-5：同 register/verify —— simplewebauthn 异常包装成受控 40000
+    // 同 register/verify —— simplewebauthn 异常包装成受控 40000
     let verification: Awaited<ReturnType<typeof verifyAuthenticationResponse>>
     try {
       verification = await verifyAuthenticationResponse(opts)
@@ -329,7 +327,7 @@ export class SysUserMfaWebauthnService {
     await this.cacheMfaService.delWebauthnCache(user.userId, deviceId, 'authentication')
 
     // post verification
-    // B7b 归一：post verification 全链 PG —— 单 em 透传
+    // post verification 全链 PG —— 单 em 透传
     return this.mfaPostVerification.handlePostVerification(
       dto.trusted,
       jti,

@@ -13,21 +13,14 @@ import { Role } from '@walnut/contract'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
 
 /**
- * visitor 显式拒绝守卫（P2-20，2026-10-29）。
- *
- * 背景：`GET /system/menu/tree` 返回全量菜单行（含隐藏/停用行与 `permission` 权限串），
+ * visitor 显式拒绝守卫。背景：`GET /system/menu/tree` 返回全量菜单行（含隐藏/停用行与 `permission` 权限串），
  * 此前任何登录用户（含 switchable 的 visitor）都能读。visitor 没有任何管理/导航需求
- * （导航数据来自 `/auth/permissions`，按角色下发），因此对该端点显式拒绝，而不是给
- * 菜单树挂 `system:menu:*` —— 后者会破坏普通用户的菜单管理/角色授权视图
- * （permission guard 的 visitor 白名单又恰好放行 `:list`/`:read`，挡不住 visitor）。
- *
- * P1（安全复审）：visitor 判定与 permission/role guard 同口径 —— 用
+ * （导航数据来自 `/auth/permissions`，按角色下发），因此对该端点显式拒绝，而不是给菜单树挂 `system:menu:*` —— 后者会破坏普通用户的菜单管理/角色授权视图
+ * （permission guard 的 visitor 白名单又恰好放行 `:list`/`:read`，挡不住 visitor）。visitor 判定与 permission/role guard 同口径 —— 用
  * **effectiveRoleMode** + effective currentRoleName（授权端口），不再看 AT/用户行值。
  * 否则 GLOBAL=COMBINE 下 junction=[visitor,admin]、currentRole=visitor 的用户会被
  * 这里按 visitor 拒绝，而 permission/role guard 却按全角色放行（口径不一致）。
- *
- * 端口异常时 **拒绝**（fail-closed）：无法判定是否 visitor 时，宁可挡住菜单树。
- * 未登录请求交 JWT 守卫处理（这里放行）。
+ * 端口异常时 **拒绝**（fail-closed）：无法判定是否 visitor 时，宁可挡住菜单树。未登录请求交 JWT 守卫处理（这里放行）。
  */
 @Injectable()
 export class WalnutAdminGuardVisitorDeny implements CanActivate {

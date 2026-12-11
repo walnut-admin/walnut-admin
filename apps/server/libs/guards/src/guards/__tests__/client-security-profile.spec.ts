@@ -11,15 +11,13 @@ import { WalnutAdminGuardMFA } from '../mfa.guard'
 import { WalnutAdminGuardSign } from '../sign.guard'
 
 /**
- * P1-7（2026-12-11）：端级安全档位接线。
- *
+ * 端级安全档位接线。
  * 判据（不新增全局 APP_GUARD、不改黄金顺序）：
  * - `require_device=false`：DeviceGuard 不因**缺失**设备身份拒绝（已提供的合法 id 仍校验）；
  * - `require_sign=false`：SignGuard 直接跳过（不要求签名头）；
  * - `require_cap=false`：CapGuard 直接跳过（不进入 risk/CAP 判定）；
  * - `require_mfa=true`：MFA guard 取消 visitor 豁免；
  * - 已登录请求的 clientType 以 AT `ct` 为权威（自报 header 不能覆盖）。
- *
  * 单测直接构造 guard 并注入假 `AuthClientPolicyService`；未注入策略时保持 admin-web 基线。
  */
 

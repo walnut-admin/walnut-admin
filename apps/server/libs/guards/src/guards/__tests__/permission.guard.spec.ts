@@ -8,11 +8,10 @@ import { WalnutAdminGuardPermission } from '../permission.guard'
 
 /**
  * permission guard 的 root / visitor / 匹配行为。
- *
- * P0-5：root 短路从「roleNames[0] === root」改成「includes(root)」。
- * P2-1：守卫改为只依赖授权端口；角色快照与权限串都从 provider 取，不再读 AT payload
- *       或 `AUTH:PERMISSIONS` 设备缓存。
- * P2-2：数组未显式 mode 时 fail-closed（and）；授予侧通配符由 matcher 覆盖。
+ * root 短路从「roleNames[0] === root」改成「includes(root)」。
+ * 守卫改为只依赖授权端口；角色快照与权限串都从 provider 取，不再读 AT payload
+ * 或 `AUTH:PERMISSIONS` 设备缓存。
+ * 数组未显式 mode 时 fail-closed（and）；授予侧通配符由 matcher 覆盖。
  */
 
 interface IGuardProviderMock {

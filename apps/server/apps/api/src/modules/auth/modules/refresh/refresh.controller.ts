@@ -66,10 +66,9 @@ export class AuthRefreshController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Req() req: IWalnutAdminExpressRequest,
   ) {
-    // B7b 归一：refresh 表写腿迁 PG —— 双句柄收成单 em（轮换事务全 PG）
-    // revoke-and-insert（2026-10-27）：旧 jti 行已撤销、INSERT 新行 —— jti 必须用
-    // 返回的新 jti 回种 cookie，客户端下次 refresh 才拿得到现役行
-    // P1-2/P1-4：端上下文参与 RT 行一致性校验；非浏览器端从响应体拿新 jti
+    // refresh 表写腿迁 PG —— 双句柄收成单 em（轮换事务全 PG）
+    // revoke-and-insert：旧 jti 行已撤销、INSERT 新行 —— jti 必须用
+    // 返回的新 jti 回种 cookie，客户端下次 refresh 才拿得到现役行端上下文参与 RT 行一致性校验；非浏览器端从响应体拿新 jti
     const clientContext = resolveClientContext(req)
 
     const { accessToken, jti: newJti } = await this.authRefreshSharedService.getNewAccessToken(

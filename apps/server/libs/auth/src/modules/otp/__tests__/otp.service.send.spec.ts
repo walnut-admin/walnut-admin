@@ -2,12 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { OtpService } from '../otp.service'
 
 /**
- * P1-9：OTP 发送前的注册校验。
- *
+ * OTP 发送前的注册校验。
  * 判据：
  * - 登录身份存在 → 照常发码（不做账号状态泄露；状态判断留在 verify）；
  * - 身份不存在且 `newUserSignup=false` → 静默 no-op（返回 true、不发码），
- *   不把「该地址能否注册」变成匿名端点上的可枚举信号；
+ * 不把「该地址能否注册」变成匿名端点上的可枚举信号；
  * - 身份不存在但允许注册 → 照常发码（新用户首次登录）。
  */
 

@@ -12,14 +12,13 @@ export class SharedWelcomeService {
 
   /**
    * @description send welcome message to user by type (email/sms)
-   *
-   * P0-7：欢迎短信**显式下线**（无阿里云欢迎模板；旧实现是只打日志的 stub）。
+   * 欢迎短信**显式下线**（无阿里云欢迎模板；旧实现是只打日志的 stub）。
    * 保留调用点与 job 名，避免登录链出现分支差异；重新上线时在 sms 侧补模板与实现。
    */
   async sendWelcomeByType(type: IOtpType, identifier: string, language: LocaleType) {
     if (type === 'email') {
       const res = await this.mailerService.sendWelcomeEmail(identifier, language)
-      // P3（安全复审）：邮箱只留摘要，不打原文
+      // 邮箱只留摘要，不打原文
       this.logger.log(
         `send welcome email to identifier(${digestLogIdentifier(identifier)}) result: ${res}`,
       )

@@ -5,10 +5,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { SysUserCrudService } from '../user.crud.service'
 
 /**
- * AUTHZ-07（P0，2026-12-10）：update 的 roles 写入必须与 create 同口径 ——
+ * update 的 roles 写入必须与 create 同口径 ——
  * root / developer（safe role）不可由普通管理员授予。
- *
- * 同时钉 P0-2 的失效点：roles / status / roleMode 变化 ⇒ 权限缓存清理 + 授权版本 INCR；
+ * 同时钉 的失效点：roles / status / roleMode 变化 ⇒ 权限缓存清理 + 授权版本 INCR；
  * 只改资料（nickName 等）不 bump（避免无意义的全员掉线）。
  */
 

@@ -6,8 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthSessionService } from '../session.service'
 
 /**
- * P1-5（2026-12-11）：会话键的 sid 归一。
- *
+ * 会话键的 sid 归一。
  * RT 行的 `session_id` 是 PG `uuid`（带连字符），AT/RT JWT 的 `sid` 是 32 hex。
  * 会话键必须统一成无连字符小写 —— 否则「按 RT 行 sessionId 删会话」会静默 miss，
  * 表现为「revoke-all 后旧 AT 仍然可用」（auth-p1.api-spec 实测抓出）。

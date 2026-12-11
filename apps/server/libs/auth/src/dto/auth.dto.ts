@@ -6,7 +6,7 @@ import {
 } from '@walnut-server/decorators/field'
 
 import type { IWalnutAdminClientType } from '@walnut/contract'
-// 批 4 结构重构：meta 基座类随 menu 的 schema/ 并入改名 SysMenuMetaDTOBase。
+// meta 基座类随 menu 的 schema/ 并入改名 SysMenuMetaDTOBase。
 // 这里是 IntersectionType/RealPickType 的**值**用法（mixin 工厂需要带装饰器的类），
 // 纯类型形走 @walnut/contract 的 IWalnutAdminMenuMeta，装饰器类只能从 menu.dto 引
 import { SysMenuDTOSafe, SysMenuDTOTree, SysMenuMetaDTOBase } from '@walnut-server/system'
@@ -17,7 +17,6 @@ import { Transform } from 'class-transformer'
 
 /**
  * 登录 / 轮换的**响应** DTO（只作出参，不经全局 ValidationPipe 校验，也不被客户端回传）。
- *
  * 响应 DTO 例外（与 AGENTS「字段不写 `?`」的关系）：`refreshToken` / `clientType`
  * 是按端类型**条件出现**的字段 —— 浏览器端由构造方整体省略 `refreshToken`，服务端
  * 没有「缺省校验」这一维，也不存在「类型 ? vs 校验 required」的双真源。因此这里保留
@@ -36,8 +35,7 @@ export class AuthSuccessDTO {
   sessionKey: string
 
   /**
-   * P1-4：非浏览器端（miniapp / mobile-app）的 RT 交付通道。
-   *
+   * 非浏览器端（miniapp / mobile-app）的 RT 交付通道。
    * Web / 桌面壳继续只拿 HttpOnly `RT_JTI` cookie，响应体不出现本键；原生端
    * 拿 jti 后自行安全存储，刷新时放 `X-Refresh-Token` header（或 body.refreshToken）。
    */
@@ -51,14 +49,13 @@ export class AuthSuccessDTO {
   })
   // 字符串字段装饰器的 booleanString Transform 会把 nil 物化成 null（落成自有属性），
   // 浏览器端「构造方省略 refreshToken」会因此在 wire 上变成 `refreshToken: null`。
-  // 放在字段装饰器**下方**执行（class-transformer 按源码自上而下应用）：把「本就没有」
-  // 还原成 undefined（JSON 序列化时消失），非浏览器端的字符串 jti 原样保留。
+  // 放在字段装饰器**下方**执行（class-transformer 按源码自上而下应用）：把「本就没有」还原成 undefined（JSON 序列化时消失），非浏览器端的字符串 jti 原样保留。
   @Transform(({ value }: { value: unknown }) => (value === null ? undefined : value), {
     toPlainOnly: true,
   })
   refreshToken?: string
 
-  /** P1-2：本次签发所属的客户端形态（便于端侧断言自己拿到的是正确的端令牌） */
+  /** 本次签发所属的客户端形态（便于端侧断言自己拿到的是正确的端令牌） */
   @WalnutAdminDecoratorFieldEnum(() => ClientType, {
     swaggerOptions: { required: false, title: 'client type' },
   })

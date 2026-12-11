@@ -13,7 +13,7 @@ import {
   WalnutAdminInterceptorRequestAuthLog,
 } from '@walnut-server/guards'
 
-// P1-16（2026-10-28）：元数据键与 guard 共享（otp-throttle.const.ts）—— 旧实现 decorator
+// 元数据键与 guard 共享（otp-throttle.const.ts）—— 旧实现 decorator
 // 写 Symbol、guard 读字符串，动态 sendLimit/sendTtl 从未生效。
 
 /**

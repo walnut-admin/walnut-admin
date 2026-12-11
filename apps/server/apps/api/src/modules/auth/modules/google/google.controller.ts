@@ -28,8 +28,7 @@ import { AuthGoogleGuard } from './google.guard'
 @ApiTags('auth/google')
 @WalnutAdminGuardJwtFree()
 @WalnutAdminGuardSignFree()
-// P1-10（2026-12-11）：补全同邮箱复用 + user_identity / user_oauth 绑定后，端点不再
-// `defaultClosed`。开放由 `app.auth.google.authEnable` 决定；新账号另看
+// 补全同邮箱复用 + user_identity / user_oauth 绑定后，端点不再 `defaultClosed`。开放由 `app.auth.google.authEnable` 决定；新账号另看
 // `newUserSignup`（服务层在建号前判定）。零配置（settings 缺失）仍是 50301，因为
 // functional guard 对「缓存无此键」按关闭处理 —— 与 gitee/github 同口径。
 @WalnutAdminDecoratorFunctionalGuard<IWalnutAdminConstAppSettingAuthOAuthGoogleKeys>(
@@ -59,7 +58,7 @@ export class AuthGoogleController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Request() req: IWalnutAdminExpressRequest,
   ) {
-    // B7b 归一：refresh 写腿迁 PG —— 单 em
+    // refresh 写腿迁 PG —— 单 em
     const { accessToken, refreshTokenJti, authSessionKey } =
       await this.authGoogleService.authWithGoogleFedCM(user, deviceId, ctx.em)
 

@@ -4,8 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { SysUserMfaTotpService } from '../totp.service'
 
 /**
- * ②（2026-11）：TOTP unbind 同步回落 `sys_user.mfa_setup`。
- *
+ * ②：TOTP unbind 同步回落 `sys_user.mfa_setup`。
  * 判据两条：
  * 1) 删行成功 ⇒ 同一个 em 上再写一次 `mfaSetup: false`（账号级标志不留给 cron）；
  * 2) 没有 totp 行 ⇒ 仍 40401，且**不碰**账号级标志（避免「没解绑成功却把 MFA 标记清掉」）。
@@ -33,8 +32,7 @@ function createService(deleteCount: number) {
 }
 
 /**
- * P3-3（C10-1 微修复）：40119 的 mfa 下发判据只认「启用中且 secret 非空」的 totp 行。
- *
+ * （微修复）：40119 的 mfa 下发判据只认「启用中且 secret 非空」的 totp 行。
  * status=true 但 secret 为空的坏行会让 40119 下发 mfa，而校验核心（读 secret 时报
  * 40401 / 解密失败）永远验不过 —— 用户被卡在验证弹窗里。判据与 verify 读取口径同源：
  * 走 `findTotpWithSecretByUserId`（status=true + addSelect secret），secret 为空即视为未启用。

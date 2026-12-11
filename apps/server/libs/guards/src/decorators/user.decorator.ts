@@ -9,7 +9,7 @@ export const WalnutAdminDecoratorUser = createParamDecorator(
   },
 )
 
-// P1-4：cookie 优先，非浏览器端回落 `x-refresh-token` header / body.refreshToken
+// cookie 优先，非浏览器端回落 `x-refresh-token` header / body.refreshToken
 export const WalnutAdminDecoratorJti = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): string => {
     const request = ctx.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
@@ -17,7 +17,7 @@ export const WalnutAdminDecoratorJti = createParamDecorator(
   },
 )
 
-// P1-4：cookie 优先，非浏览器端回落 `x-device-id` header
+// cookie 优先，非浏览器端回落 `x-device-id` header
 export const WalnutAdminDecoratorDeviceId = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): string => {
     const request = ctx.switchToHttp().getRequest<IWalnutAdminExpressRequest>()

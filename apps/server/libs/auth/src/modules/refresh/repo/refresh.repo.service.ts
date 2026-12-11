@@ -9,13 +9,12 @@ import { DataSource, LessThan } from 'typeorm'
 import { AuthRefreshTokenEntity } from '../entity/refresh-token.entity'
 
 /**
- * B7b 迁移：Mongo model → PG 命名连接 DataSource（B2/B6/B7a 同款形态）。
- *
+ * 迁移：Mongo model → PG 命名连接 DataSource（同款形态）。
  * - 事务句柄 `dbSession?: ClientSession` → `em?: EntityManager`（缺省连接级 manager）；
- * - :20 / :34 / :126 三处 `new Types.ObjectId(userId)` 全部摘除，uuid 直传
- *   （phase3-plan §4 B7 项 —— userId 列本就是 uuid，refresh 轮换事务随之全 PG 化）；
+ * 20 / :34 / :126 三处 `new Types.ObjectId(userId)` 全部摘除，uuid 直传
+ * （phase3-plan §4 项 —— userId 列本就是 uuid，refresh 轮换事务随之全 PG 化）；
  * - findExpiredTokens 走 idx_rt_expired (expired_at) 索引，判据列与实体/purge job 一致；
- * - deviceId 是业务键（FK → sys_device.device_id，Q5 定案），引用与查询一律按业务键。
+ * - deviceId 是业务键（FK → sys_device.device_id），引用与查询一律按业务键。
  */
 @Injectable()
 export class AuthRefreshRepositoryService {
@@ -40,7 +39,7 @@ export class AuthRefreshRepositoryService {
   }
 
   /**
-   * @description 某用户某端的全部现役 RT 行（P1-3：max_sessions / 并发策略判定）
+   * @description 某用户某端的全部现役 RT 行（max_sessions / 并发策略判定）
    */
   async findActiveByUserIdAndClientType(
     userId: string,
@@ -54,7 +53,7 @@ export class AuthRefreshRepositoryService {
   }
 
   /**
-   * @description 某用户全部现役 RT 行（P1-5 会话列表 / revoke-all）
+   * @description 某用户全部现役 RT 行（会话列表 / revoke-all）
    */
   async findActiveByUserId(userId: string, em?: EntityManager) {
     return this.getRepository(em).find({
@@ -64,15 +63,10 @@ export class AuthRefreshRepositoryService {
   }
 
   /**
-   * @description find refresh token by device id and user id
-   *
-   * revoke-and-insert（2026-10-27）后同 (user, device) 维度是多行（历轮 revoked 旧行 +
+   * @description find refresh token by device id and user id revoke-and-insert后同 (user, device) 维度是多行（历轮 revoked 旧行 +
    * 恰一行未撤销现役行），无 order 的 findOne 取行不确定 —— 恒按 created_at 取最新一行，
-   * 让「登录复签 revive」「撤销判据」等调用方稳定落在最近一轮。判「设备是否活会话」
-   * 不要用本方法（会命中 revoked 旧行），用 findActiveByDeviceIdAndUserId。
-   *
-   * P1-5（第三轮复审）：`clientType` 可选 —— 同设备多端并存时，登录 revive 必须限定
-   * 本端，否则会把另一端的行改写成当前端（jti 被两端共享）。
+   * 让「登录复签 revive」「撤销判据」等调用方稳定落在最近一轮。判「设备是否活会话」不要用本方法（会命中 revoked 旧行），用 findActiveByDeviceIdAndUserId。
+   * `clientType` 可选 —— 同设备多端并存时，登录 revive 必须限定本端，否则会把另一端的行改写成当前端（jti 被两端共享）。
    */
   async findByDeviceIdAndUserId(
     deviceId: string,
@@ -88,16 +82,9 @@ export class AuthRefreshRepositoryService {
 
   /**
    * @description find the active (non-revoked) refresh token by device id and user id
-   *
-   * revoke-and-insert 后「未撤销行恒恰一行」，但必须显式筛 `revoked=false` 才保证
-   * 取到它（裸 findOne 在多行下取行不确定）—— duplicate sign-in 判据与 monitor 的
-   * 撤销判据都走这里。
-   *
-   * F-26：登录链的 duplicate-signin 判定是 check-then-act，读腿必须能持锁 ——
-   * `{ lock: true }` 在**活跃事务**里下悲观写锁（`SELECT ... FOR UPDATE`），把
-   * 「判现役行 → 插/复活行」这组写串行化；并发首插（该维度还没有任何行）锁不到行，
-   * 由部分唯一索引 uq_rt_active_device_user 兜底（23505 → 受控 40109）。非事务上下文
-   * 无法提供并发保护，退化为普通读（与 findByJti 的 lock 口径一致）。
+   * revoke-and-insert 后「未撤销行恒恰一行」，但必须显式筛 `revoked=false` 才保证取到它（裸 findOne 在多行下取行不确定）—— duplicate sign-in 判据与 monitor 的
+   * 撤销判据都走这里。登录链的 duplicate-signin 判定是 check-then-act，读腿必须能持锁 —— `{ lock: true }` 在**活跃事务**里下悲观写锁（`SELECT ... FOR UPDATE`），把「判现役行 → 插/复活行」这组写串行化；并发首插（该维度还没有任何行）锁不到行，
+   * 由部分唯一索引 uq_rt_active_device_user 兜底（23505 → 受控 40109）。非事务上下文无法提供并发保护，退化为普通读（与 findByJti 的 lock 口径一致）。
    */
   async findActiveByDeviceIdAndUserId(
     deviceId: string,
@@ -124,22 +111,10 @@ export class AuthRefreshRepositoryService {
   }
 
   /**
-   * @description find refresh token by jti
-   *
-   * 轮换读腿（事务内）必须传 `{ lock: true }` 持悲观写锁：revoke-and-insert 轮换
-   * （2026-10-27）是「读校验 + 旧行置撤销 + INSERT 新行」的复合写，锁把这组写串行化
-   * —— 防两个并发轮换事务各插一行（双现役行破坏「未撤销行恒恰一行」不变量）。
-   * 锁本身**不构成重放拦截**，它只保证等锁者醒来读到的是胜者提交后的旧行（已
-   * `revoked=true`）→ 被调用方 getNewAccessToken 的撤销判定拦下；guard 入口的
-   * getTokenByJti（非事务、不锁）同样按撤销行拒绝 —— 重放窗口由行级撤销根治，
-   * 与上一轮的入口密文快照比对方案（P0-1，已被本方案取代）无关。非事务的解密
-   * 校验读不锁。
-   *
-   * 迁移回归修复（API 回归 D 段 auth-session spec 抓出）：jti 为空（refresh 端点无
-   * RT_JTI cookie 时 guard 直取 cookie 值传入）→ Mongo 版 findOne({jti: undefined})
-   * 查无行 → 受控 RefreshTokenExpired（40101）；PG/TypeORM 把 undefined 当绑定参数
-   * 下发 → pg 驱动 "bind parameters must not contain undefined" 未受控 50000。按
-   * 「查无此 jti」语义收 nil → null（两个调用方本就有 null 分支）。
+   * find refresh token by jti。轮换读腿必须传 `{ lock: true }`：revoke-and-insert
+   * 是「读校验 + 撤销旧行 + 插入新行」的复合写，锁串行化这组写，防并发双插破坏
+   * 「未撤销行恒恰一行」。锁不构成重放拦截，等锁者读到的旧行已撤销 → 调用方拒绝。
+   * jti 为空按「查无此 jti」收 nil → null（PG 不接受 undefined 绑定参数，否则 50000）。
    */
   async findByJti(jti: string, em?: EntityManager, options?: { lock?: boolean }) {
     if (jti === undefined || jti === null || jti === '') {
@@ -164,14 +139,10 @@ export class AuthRefreshRepositoryService {
   }
 
   /**
-   * @description update revoked status（P1-9 修复：全量撤销）
-   *
-   * revoke-and-insert（2026-10-27）后同 (user, device) 维度恒多行（历轮 rotate 旧行 +
+   * @description update revoked status（修复：全量撤销） revoke-and-insert后同 (user, device) 维度恒多行（历轮 rotate 旧行 +
    * 现役行），撤销必须一次撤干净。**只更新未撤销行**：历史 rotate 行是「旧 jti 一次性」
-   * 的证据，覆盖它们的 revoke_reason 会让 reuse detection 失去判据（P2 收口，2026-12-11）。
-   *
-   * P1-5：`clientType` 可选 —— 同设备可并存多端会话；按端撤销（signout / sid 踢）时
-   * 只动该端的现役行，不再连带另一端。
+   * 的证据，覆盖它们的 revoke_reason 会让 reuse detection 失去判据（收口）。
+   * `clientType` 可选 —— 同设备可并存多端会话；按端撤销（signout / sid 踢）时只动该端的现役行，不再连带另一端。
    */
   async updateRevokedAndReason(
     userId: string,
@@ -197,12 +168,9 @@ export class AuthRefreshRepositoryService {
   }
 
   /**
-   * @description 按**设备**撤销该设备上所有用户的现役 refresh token（拍板-4 封禁踢下线）
-   *
+   * @description 按**设备**撤销该设备上所有用户的现役 refresh token（封禁踢下线）
    * 与 updateRevokedAndReason（(user, device) 单维度）不同：封禁的语义是「这台设备上的
-   * 所有会话都断」，而调用方并不知道都谁登录过 —— 按 device_id 一次撤干净。只动
-   * `revoked = false` 的现役行（历轮 rotate 旧行的既定语义不被覆盖）。
-   *
+   * 所有会话都断」，而调用方并不知道都谁登录过 —— 按 device_id 一次撤干净。只动 `revoked = false` 的现役行（历轮 rotate 旧行的既定语义不被覆盖）。
    * @returns 受影响的 userId（去重）—— 调用方据此清各用户的会话 / 权限 / MFA 缓存键
    */
   async updateRevokedByDeviceId(
@@ -234,9 +202,9 @@ export class AuthRefreshRepositoryService {
       encryptedToken?: string
       revoked?: boolean
       revokeReason?: IWalnutAdminConstRevokeRTType
-      // P0-4：轮换/回填会话归属
+      // 轮换/回填会话归属
       sessionId?: string
-      // P1-2/P1-6：端类型与绝对上限（登录/轮换写入）
+      // 端类型与绝对上限（登录/轮换写入）
       clientType?: IWalnutAdminClientType
       realm?: IWalnutAdminRealm
       absoluteExpiresAt?: Date
@@ -273,7 +241,7 @@ export class AuthRefreshRepositoryService {
   }
 
   /**
-   * @description create new refresh token（PK 缺省由 DB 端 uuidv7() 生成，save 后回带 id）
+   * @description create new refresh token（PK 缺省由 DB 端 uuidv7 生成，save 后回带 id）
    */
   async create(
     data: {
@@ -282,9 +250,9 @@ export class AuthRefreshRepositoryService {
       encryptedToken: string
       userId: string
       expiredAt: Date
-      // P0-4：新行必写 session_id（旧行可空）
+      // 新行必写 session_id（旧行可空）
       sessionId: string
-      // P1-2/P1-6：登录跳板写入端类型与绝对上限
+      // 登录跳板写入端类型与绝对上限
       clientType?: IWalnutAdminClientType
       realm?: IWalnutAdminRealm
       absoluteExpiresAt?: Date

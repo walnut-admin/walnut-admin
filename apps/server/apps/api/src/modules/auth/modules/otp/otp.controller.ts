@@ -73,10 +73,10 @@ export class OtpController {
     @Request() req: IWalnutAdminExpressRequest,
     @Body() payload: OtpVerifyDTO,
   ) {
-    // P1-2/P1-4：OTP 是登录通道；端上下文决定 realm 绑定、策略与 RT 通道
+    // OTP 是登录通道；端上下文决定 realm 绑定、策略与 RT 通道
     const clientContext = resolveClientContext(req)
 
-    // P1-3（安全复审）：在 app realm 端侧登录（P1-8）落地前，OTP 只服务 admin realm
+    // 在 app realm 端侧登录落地前，OTP 只服务 admin realm
     // 的浏览器/桌面壳。否则 admin 用户可自报 miniapp 选到另一端的策略。
     assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
 
@@ -99,7 +99,7 @@ export class OtpController {
     // Set refresh token jti to cookie（Web/桌面壳）
     this.authCookieService.setRTJtiCookie(req, refreshTokenJti)
 
-    // P1-4：非浏览器端额外把 jti 放响应体（端侧安全存储，刷新走 X-Refresh-Token）
+    // 非浏览器端额外把 jti 放响应体（端侧安全存储，刷新走 X-Refresh-Token）
     return new AuthSuccessDTO({
       accessToken,
       sessionKey: authSessionKey,

@@ -23,7 +23,7 @@ export class WalnutAdminGuardPermission implements CanActivate {
   private readonly logger = new Logger(WalnutAdminGuardPermission.name)
 
   /**
-   * P2-1（2026-12-11）：Guard 只依赖授权端口，不再注入 `AppTechCachePermissionsService`。
+   * Guard 只依赖授权端口，不再注入 `AppTechCachePermissionsService`。
    * 默认实现（`RbacAuthorizationProvider`）读实时 membership + 分层缓存；未来换
    * ABAC / OpenFGA / Casbin 只换绑定。
    */
@@ -72,13 +72,12 @@ export class WalnutAdminGuardPermission implements CanActivate {
       throw new WalnutAdminExceptionNoAccessPermission()
     }
 
-    // P2-1：角色快照来自端口（实时 membership，不再是 AT 里的登录快照）
+    // 角色快照来自端口（实时 membership，不再是 AT 里的登录快照）
     const snapshot = await this.authorizationProvider.getRoles(user.userId, user.realm, user.ct)
 
-    // root 短路：**effectiveRoleMode**（AUTHZ-01）—— 行值 SWITCH 在 GLOBAL=COMBINE
+    // root 短路：**effectiveRoleMode**—— 行值 SWITCH 在 GLOBAL=COMBINE
     // 下应合并全部角色，反过来 GLOBAL=SWITCH 下即使行值 COMBINE 也只认当前角色。
-    // COMBINE 看 roleNames 集合（不依赖首位），SWITCH 只看当前角色
-    // （AUTHZ-05；`includes` 语义由 P0-5 确立）。
+    // COMBINE 看 roleNames 集合（不依赖首位），SWITCH 只看当前角色（`includes` 语义由 确立）。
     const isRoot = isWalnutAdminRootActor(
       snapshot.effectiveRoleMode,
       snapshot.roleNames,
@@ -89,7 +88,7 @@ export class WalnutAdminGuardPermission implements CanActivate {
     }
 
     // visitor specific handle：仅 effective SWITCH + 当前 visitor 生效；白名单外的数组
-    // 按 every（fail-closed）。visitor 的权限串由角色显式授予（AUTHZ-06 已删除「全菜单」特例）。
+    // 按 every（fail-closed）。visitor 的权限串由角色显式授予（已删除「全菜单」特例）。
     if (
       snapshot.effectiveRoleMode === WalnutAdminConstRoleMode.SWITCH &&
       snapshot.currentRoleName === Role.VISITOR
@@ -111,7 +110,7 @@ export class WalnutAdminGuardPermission implements CanActivate {
       user.ct,
     )
 
-    // P2-2：精确 + 授予侧通配符（`art.*`）+ AND/OR + `*` 仅 root。
+    // 精确 + 授予侧通配符（`art.*`）+ AND/OR + `*` 仅 root。
     // 数组未显式 mode 时按 and（fail-closed）—— 旧实现该分支 canNext 保持 true，
     // 漏配 mode 会静默放行。
     const canNext = matchesWalnutAdminPermissionList(

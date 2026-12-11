@@ -11,9 +11,8 @@ import { describe, expect, it } from 'vitest'
 import { WalnutAdminGuardRole } from '../roles.guard'
 
 /**
- * P3-32（2026-10-29）：角色守卫的 `数组 + AND + switchable` 组合此前只打日志、
+ * 角色守卫的 `数组 + AND + switchable` 组合此前只打日志、
  * `canNext` 保持默认 true —— 静默放行任意角色（安全陷阱）。修复后受控 40106。
- *
  * 零破坏依据：全仓数组调用方（device.controller / log.operate.controller）都显式传
  * `'or'`；`and` 只在 COMBINE 下真正参与判定。
  */

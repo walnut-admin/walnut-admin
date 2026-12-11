@@ -17,12 +17,10 @@ export class OAuthGitHubGuard extends WalnutAdminGuardAuth(
   }
 
   /**
-   * P3-3：缺 code 时 passport-oauth2 的 authorize 腿会直接 302 跳回 IdP（无统一响应壳）。
+   * 缺 code 时 passport-oauth2 的 authorize 腿会直接 302 跳回 IdP（无统一响应壳）。
    * 前置校验让缺码走受控 40000；有 code 才交给 passport 换 token。
-   *
-   * P2-13（2026-10-28）：换 code 之前先验 state —— 签名（防篡改）+ 设备绑定 +
-   * Redis DEL 一次性消费（防重放/登录 CSRF）。失败走同一受控 40000 壳，
-   * 不进入外部 token 交换。
+   * 换 code 之前先验 state —— 签名（防篡改）+ 设备绑定 +
+   * Redis DEL 一次性消费（防重放/登录 CSRF）。失败走同一受控 40000 壳，不进入外部 token 交换。
    */
   override async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
@@ -48,7 +46,7 @@ export class OAuthGitHubGuard extends WalnutAdminGuardAuth(
       })
     }
 
-    // 批次6-B：把消费结果挂到请求上 —— 回调 handler 只从 req.oauthState 取 lang / deviceId
+    // 把消费结果挂到请求上 —— 回调 handler 只从 req.oauthState 取 lang / deviceId
     // （不再二次解析 state query、也不回读 device cookie），投递频道的设备与 state 绑定的
     // 设备同一个值。挂点必须在 handler 之前（guard 天然满足）。
     req.oauthState = payload

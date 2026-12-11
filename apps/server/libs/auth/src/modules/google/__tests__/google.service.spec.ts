@@ -4,8 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthGoogleService } from '../google.service'
 
 /**
- * P1（安全复审）：Google 同邮箱复用的前提是 identity `verified === true && status === true`。
- *
+ * Google 同邮箱复用的前提是 identity `verified === true && status === true`。
  * 判定口径（与 google.service Step 2 一一对应）：
  * - 已验证 + 启用 → 复用该用户并补 OAuth 绑定；
  * - 未验证 / 停用 → 拒绝（同邮箱不能建第二行 identity，也不允许 OAuth 复活停用行）；

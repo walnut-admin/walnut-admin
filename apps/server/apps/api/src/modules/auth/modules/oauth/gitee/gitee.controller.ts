@@ -72,14 +72,10 @@ export class OAuthGiteeController {
   }
 
   /**
-   * F-04（2026-11-01）：投递频道键只由**服务端签名的 device cookie** 推导
-   * （`oauth/gitee/device/<deviceId>`）。订阅侧与回调侧共用本方法 —— 两侧键同源。
-   *
+   * 投递频道键只由**服务端签名的 device cookie** 推导（`oauth/gitee/device/<deviceId>`）。订阅侧与回调侧共用本方法 —— 两侧键同源。
    * 修复前键是客户端指纹（`req.fingerprint` ← `X-Fingerprint` 请求头）经 state 回传的值：
-   * 任何人自选 fp 抢注频道即可截胡随后投递的 accessToken + sessionKey（登录会话根密钥）。
-   * deviceId 来自**服务端签发的签名 cookie**：形态 d1_ + 32 位小写 hex（判据唯一真源是
-   * libs/const/src/app/device.ts 的 isValidDeviceId），B5 起由服务端 randomBytes(16) 随机签发，
-   * 与客户端指纹**无关**；cookie 另带 cookie-parser 签名，改一个字符就解签失败。
+   * 任何人自选 fp 抢注频道即可截胡随后投递的 accessToken + sessionKey（登录会话根密钥）。deviceId 来自**服务端签发的签名 cookie**：形态 d1_ + 32 位小写 hex（判据唯一真源是
+   * libs/const/src/app/device.ts 的 isValidDeviceId），由服务端 randomBytes(16) 随机签发，与客户端指纹**无关**；cookie 另带 cookie-parser 签名，改一个字符就解签失败。
    */
   private getSseClientId(deviceId: string): string {
     if (typeof deviceId !== 'string' || deviceId.length === 0) {
@@ -93,10 +89,9 @@ export class OAuthGiteeController {
   }
 
   /**
-   * P2-13（2026-10-28）：state = `base64url(JSON{lang,nonce}).HMAC-SHA256`，nonce
+   * state = `base64url(JSON{lang,nonce}).HMAC-SHA256`，nonce
    * 与服务端会话密钥签名一并落 Redis（10 分钟 TTL），并且绑定发起请求的 deviceId。
-   *
-   * 批次6-B：签发入参不再带客户端指纹（fp 已全仓无消费方，见 OAuthStateService）。
+   * 签发入参不再带客户端指纹（fp 已全仓无消费方，见 OAuthStateService）。
    */
   private async getOAuthURL(lang: LocaleType, deviceId: string) {
     const state = await this.oauthStateService.issueState(lang, deviceId)
@@ -106,7 +101,7 @@ export class OAuthGiteeController {
   }
 
   @Get('url')
-  // F-18（DOC-07）：此前 200 无 schema（handler 返回拼好的授权 URL 串）。
+  // 此前 200 无 schema（handler 返回拼好的授权 URL 串）。
   @ApiWalnutOkResponse({
     description:
       'get the OAuth (gitee) authorize URL of this deployment (state is signed by the server and bound to the requesting device)',
@@ -122,7 +117,7 @@ export class OAuthGiteeController {
   @Get('callback')
   @WalnutAdminGuardSignFree()
   @WalnutTx()
-  // F-18（DOC-07）+ DOC-15：callback 是浏览器跳转目标，响应是静态 HTML 结果页而不是
+  // callback 是浏览器跳转目标，响应是静态 HTML 结果页而不是
   // JSON 业务壳（登录结果走同 controller 的 SSE 通道投递），文档按 text/html 声明。
   @ApiOkResponse({
     description:
@@ -148,19 +143,16 @@ export class OAuthGiteeController {
     @Request() req: IWalnutAdminExpressRequest,
     @I18n() i18n: I18nContext,
   ) {
-    // 批次6-B：lang 与 deviceId 都取自 guard 消费后的 state（req.oauthState）——
-    // 不再二次解析 `state` query 的 base64url、也不回读 device cookie，于是「投递频道
-    // 绑定的设备」与「state 签发时绑定的设备」是同一个值（guard 里已做相等校验，
-    // 跨设备完成的 state 直接被拒）。
-    // oauthState 缺失只可能来自 guard 链被改坏：deviceId 退化为空串后 getSseClientId
-    // 会以 406 拒绝，绝不投递到未与 state 绑定的设备（fail-closed）。
+    // lang 与 deviceId 都取自 guard 消费后的 state（req.oauthState）——不再二次解析 `state` query 的 base64url、也不回读 device cookie，于是「投递频道
+    // 绑定的设备」与「state 签发时绑定的设备」是同一个值（guard 里已做相等校验，跨设备完成的 state 直接被拒）。
+    // oauthState 缺失只可能来自 guard 链被改坏：deviceId 退化为空串后 getSseClientId 会以 406 拒绝，绝不投递到未与 state 绑定的设备（fail-closed）。
     const lang = req.oauthState?.lang ?? (i18n.lang as LocaleType)
     const deviceId = req.oauthState?.deviceId ?? ''
 
     const sseClientId = this.getSseClientId(deviceId)
 
     try {
-      // B7b 归一：refresh 写腿迁 PG —— 单 em（identity 写腿本就 ctx.em）
+      // refresh 写腿迁 PG —— 单 em（identity 写腿本就 ctx.em）
       const { accessToken, refreshTokenJti, authSessionKey } =
         await this.authSharedService.generateAuthTokens(user, deviceId, ctx.em)
 
@@ -188,7 +180,7 @@ export class OAuthGiteeController {
       const delivered = this.sseService.sendToClient(sseClientId, successPayload)
 
       if (!delivered) {
-        // 只记投递结果，不记载荷内容（accessToken + sessionKey 属凭据材料，F-06 口径）
+        // 只记投递结果，不记载荷内容（accessToken + sessionKey 属凭据材料）
         this.logger.warn(
           `oauth gitee callback succeeded but nobody is listening on the device channel`,
         )
@@ -203,7 +195,7 @@ export class OAuthGiteeController {
       }
 
       // Record failed login risk
-      // F-05：fire-and-forget 必须自带 catch —— Node 24 默认 --unhandled-rejections=throw，
+      // fire-and-forget 必须自带 catch —— Node 24 默认 --unhandled-rejections=throw，
       // 风控采集（Redis / 队列）抖动会把整个 API 进程带走。
       void this.failedLoginRiskService
         .collect({
@@ -219,7 +211,7 @@ export class OAuthGiteeController {
           )
         })
 
-      // F-06：不再打印 fingerprint 原文（客户端可控、可含换行 ⇒ 日志伪造面；也便于枚举设备），
+      // 不再打印 fingerprint 原文（客户端可控、可含换行 ⇒ 日志伪造面；也便于枚举设备），
       // 只留投递结果。
       const delivered = this.sseService.sendToClient(sseClientId, errorPayload)
       this.logger.warn(`oauth gitee callback failed: sse delivered=${delivered}`)
@@ -230,15 +222,10 @@ export class OAuthGiteeController {
   }
 
   /**
-   * F-04（2026-11-01）：订阅者的频道键由**服务端签名 device cookie**（DEVICE_ID）推导，
-   * URL 段不再参与任何键。历史 URL `sse/:fp` 保留只为前端兼容（apps/admin 仍拼接设备
-   * 指纹），其值与投递频道、日志都无关。
-   *
-   * F-22：这是 text/event-stream 端点，不是普通 GET —— 每个 `data:` 帧是一个 JSON 编码的
-   * `IWalnutAdminSseClientData<IWalnutAdminSseOAuthPayload>`（契约单一真源
-   * packages/platform-any/contract/src/sse.ts）：成功帧 data 为
-   * `{ event: 'token:gitee', accessToken, sessionKey }`，失败帧 data 为空对象、
-   * message 为已翻译文案。
+   * 订阅者的频道键由**服务端签名 device cookie**（DEVICE_ID）推导，URL 段不再参与任何键。历史 URL `sse/:fp` 保留只为前端兼容（apps/admin 仍拼接设备指纹），其值与投递频道、日志都无关。
+   * 这是 text/event-stream 端点，不是普通 GET —— 每个 `data:` 帧是一个 JSON 编码的
+   * `IWalnutAdminSseClientData<IWalnutAdminSseOAuthPayload>`（契约单一真源 packages/platform-any/contract/src/sse.ts）：成功帧 data 为
+   * `{ event: 'token:gitee', accessToken, sessionKey }`，失败帧 data 为空对象、message 为已翻译文案。
    */
   @WalnutAdminGuardSignFree()
   @ApiParam({
@@ -278,7 +265,7 @@ export class OAuthGiteeController {
     const client = this.sseService.createClient(sseClientId)
 
     res.on('close', () => {
-      // 按连接实例释放（F-04）：同设备的多标签页共享同一频道，先关的标签页不能终结别人的流
+      // 按连接实例释放：同设备的多标签页共享同一频道，先关的标签页不能终结别人的流
       client.close()
     })
 

@@ -24,7 +24,7 @@ export class AuthOpaqueUserStrategy extends PassportStrategy(
   }
 
   async validate(request: IWalnutAdminExpressRequest, userName: string, finish: string) {
-    // P3（安全复审）：userName / finish 都是敏感标识（finish 是 OPAQUE 协议产物），
+    // userName / finish 都是敏感标识（finish 是 OPAQUE 协议产物），
     // 日志只留摘要/长度，不打原文。
     this.logger.log(
       `validate: userName(${digestLogIdentifier(userName)}), finishLen=${finish.length}`,
@@ -34,10 +34,10 @@ export class AuthOpaqueUserStrategy extends PassportStrategy(
 
     const deviceId = getWalnutAdminDeviceId(request) ?? ''
 
-    // P1-2：OPAQUE 口令登录只服务 admin realm 的浏览器/桌面壳
+    // OPAQUE 口令登录只服务 admin realm 的浏览器/桌面壳
     const clientContext = resolveClientContext(request)
 
-    // P1-3（第三轮复审）：与 OTP 同口径，在启动 OPAQUE 校验/读 identity 之前拒绝
+    // 与 OTP 同口径，在启动 OPAQUE 校验/读 identity 之前拒绝
     assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
 
     return this.authOpaqueUserService.validateOpaqueUser(

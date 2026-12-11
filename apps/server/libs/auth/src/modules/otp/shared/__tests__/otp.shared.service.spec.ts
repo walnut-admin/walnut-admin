@@ -4,11 +4,10 @@ import { digestLogIdentifier } from '../../../shared/log-privacy'
 import { OtpSharedService } from '../otp.shared.service'
 
 /**
- * P0-7（2026-12-10）：OTP 验证码安全闭环。
- *
+ * OTP 验证码安全闭环。
  * 判据：
- * 1. 验证码**永不进日志**（任何级别）；P3（安全复审）起 identifier（邮箱/手机号）
- *    也只打摘要，不打原文；
+ * 1. 验证码**永不进日志**（任何级别）；起 identifier（邮箱/手机号）
+ * 也只打摘要，不打原文；
  * 2. 邮件通道走原子消费（`consumeVerifyCode`：比对 + 失败计数 + 命中即删）；
  * 3. 短信通道带 bizId 与失败计数（阿里云码无法本地比对，语义由计数 + 一次性 bizId 兜住）；
  * 4. 缓存键带 purpose（登录 / 身份绑定 / 敏感操作不共用码）；
@@ -98,7 +97,7 @@ describe('otpSharedService.sendVerifyCode：P0-7 日志与 purpose', () => {
       .map((arg) => String(arg))
       .join('\n')
     expect(allLogs).not.toContain(String(code))
-    // P3：identifier 原文不得进日志；只允许摘要
+    // identifier 原文不得进日志；只允许摘要
     expect(allLogs).not.toContain(IDENTIFIER)
     expect(allLogs).toContain(digestLogIdentifier(IDENTIFIER))
   })

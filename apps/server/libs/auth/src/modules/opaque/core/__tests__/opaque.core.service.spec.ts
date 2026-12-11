@@ -8,16 +8,13 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthOpaqueCoreService } from '../opaque.core.service'
 
 /**
- * F-45（用户枚举时序侧信道）：`startLogin` 旧实现在「用户不存在」/「用户存在但没口令凭据」
+ * （用户枚举时序侧信道）：`startLogin` 旧实现在「用户不存在」/「用户存在但没口令凭据」
  * 时提前 throw —— 两条路径差着一次 OPAQUE 计算（~2-3ms）与一次 Redis 写，攻击者打几次
- * 取中位数即可判定账号是否存在。
- *
- * 本文件不测墙钟时间（CI 抖动会让时间断言变成假红/假绿），而是钉**结构性等价**：
+ * 取中位数即可判定账号是否存在。本文件不测墙钟时间（CI 抖动会让时间断言变成假红/假绿），而是钉**结构性等价**：
  * 1) 两条路径的 DB 读次数相同（user 1 次 + identity 1 次，不存在的用户查 nil uuid）；
  * 2) 两条路径的 Redis 写次数相同（各 1 次 SERVER_STATE），且假路径写进去的 state 非空
- *    —— 证明它真的跑完了 OPAQUE 计算（null registrationRecord ⇒ 库内 fake record），
- *    而不是写了个占位符空转；
- * 3) 失败路径统一 40103（同一异常类），不泄露「存在但无口令」这一子状态；
+ * —— 证明它真的跑完了 OPAQUE 计算（null registrationRecord ⇒ 库内 fake record），
+ * 而不是写了个占位符空转；3) 失败路径统一 40103（同一异常类），不泄露「存在但无口令」这一子状态；
  * 4) 成功路径的行为不变（返回 loginResponse 字符串）。
  */
 
@@ -74,13 +71,9 @@ interface IServiceOptions {
 }
 
 /**
- * ① 的 shared service 替身：record → `enc:<base64>` → record。
- *
- * 用可逆标记而不是真 AES：本文件测的是 auth 侧的**调用口径**（落库前加密 / 读回必解密），
+ * ① 的 shared service 替身：record → `enc:<base64>` → record。用可逆标记而不是真 AES：本文件测的是 auth 侧的**调用口径**（落库前加密 / 读回必解密），
  * AES-GCM 本身由 `crypto.service.spec.ts` 与 identity 侧负责。`decryptValue` 对非密文
- * （= ① 之前的旧明文行）直接抛 —— 与真实实现一致，用来钉「旧明文行 ⇒ 40103」。
- *
- * 三个函数同时给「vi 断言用的 spy」与「直接算值用的纯函数」两副面孔：seed 假库时用纯函数，
+ * （= ① 之前的旧明文行）直接抛 —— 与真实实现一致，用来钉「旧明文行 ⇒ 40103」。三个函数同时给「vi 断言用的 spy」与「直接算值用的纯函数」两副面孔：seed 假库时用纯函数，
  * 免得把 spy 的调用次数提前打脏（断言 `toHaveBeenCalledExactlyOnceWith` 会假红）。
  */
 function encryptStub(value: string) {
@@ -121,7 +114,7 @@ const rowKey = (userId: string, type: string, purpose: string) => `${userId}:${t
 function createService(options: IServiceOptions) {
   const identityCrypto = identityCryptoStub()
   const findUserByUserName = vi.fn(async () => options.user)
-  // P1（架构复审）：改密两腿改为按 userId 定位 —— 与 findUserByUserName 分开计次，
+  // 改密两腿改为按 userId 定位 —— 与 findUserByUserName 分开计次，
   // 用例可断言「没有按旧 userName 回查」。
   const findUserByUserId = vi.fn(async () => options.user)
   // 假库：(user_id, type, purpose) 唯一 —— upsert 命中即覆盖、未命中建行，读腿等价
@@ -310,13 +303,12 @@ describe('opaque.core.startLogin：用户枚举等时化（F-45）', () => {
 })
 
 /**
- * ①（2026-11）：password 身份的落库形态与读回路径。
- *
+ * ①：password 身份的落库形态与读回路径。
  * 判据：
  * 1) 写：value 是 `encryptValue(record)`、valueHash 是 `generateValueHash(record)` ——
- *    **不再**是裸 record；
+ * **不再**是裸 record；
  * 2) 读：`startLogin` 先 decrypt 再交给 opaque（stub 能算通 OPAQUE ⇒ 喂进去的是原文，
- *    否则 server.startLogin 会因 registration record 非法而抛 40103）；
+ * 否则 server.startLogin 会因 registration record 非法而抛 40103）；
  * 3) 旧明文行（① 之前本地库的残留）：解密失败收敛为 40103，不把 crypto 错误冒出去。
  */
 describe('opaque.core：password 身份加密落库与读回（①）', () => {
@@ -390,7 +382,7 @@ describe('opaque.core：password 身份加密落库与读回（①）', () => {
       identity: null,
     })
 
-    // 前置：该用户没有 password identity 行（旧实现 update 未命中仍返回 true = 静默 no-op）
+    // 该用户没有 password identity 行（旧实现 update 未命中仍返回 true = 静默 no-op）
     expect(getIdentityRow()).toBeNull()
 
     await expect(service.finishChangePassword(USER_ID, record, EM)).resolves.toBe(true)
@@ -441,15 +433,14 @@ describe('opaque.core：password 身份加密落库与读回（①）', () => {
     await expect(
       service.startLogin(USER_NAME, startLoginRequest(), DEVICE_ID, EM),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
-    // 方案 a：解密失败也走完 fake 等量计算 + 一次 SERVER_STATE 写（F-45 的结构等价）
+    // 方案 a：解密失败也走完 fake 等量计算 + 一次 SERVER_STATE 写（结构等价）
     expect(setOpaqueServerStateCache).toHaveBeenCalledOnce()
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('reason: credential-format-stale'))
   })
 })
 
 /**
- * P1（架构复审）：口令写腿按 **userId** 定位。
- *
+ * 口令写腿按 **userId** 定位。
  * 攻击面：AT 里的 `userName` 是登录时快照。管理员把账号 A 改名后，旧名可以被
  * 新账号 B 复用；A 的旧 AT 仍带旧名 —— 任何「按 userName 回查」的写腿都会落到 B
  * 上（用 A 的 AT 改 B 的口令，或把 A 的新口令写进 B 的 identity）。
@@ -512,8 +503,7 @@ describe('opaque.core.changePassword：按 userId 定位（改名 / 旧名复用
 })
 
 /**
- * 方案 a（2026-11-27）：凭证静默变砖的**可诊断化**。
- *
+ * 方案 a：凭证静默变砖的**可诊断化**。
  * 三条硬约束：
  * 1) 日志分类可执行（reason 分类 + userName + 修复命令）；
  * 2) `meta.hint` 只在 development / stage 出现，production 响应零变化；

@@ -26,16 +26,14 @@ import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
 import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
 
 /**
- * 会话管理（P1-5）：当前用户自己的在线会话。
- *
+ * 会话管理：当前用户自己的在线会话。
  * - `GET /auth/sessions`：列出 `auth_refresh_token` 现役行，可按 realm / clientType /
- *   deviceId 过滤；`current=true` 标记本次 AT 所属会话。
+ * deviceId 过滤；`current=true` 标记本次 AT 所属会话。
  * - `DELETE /auth/sessions/:sid`：按会话踢下线（撤 RT 行 + 删 Redis 会话键，旧 AT
- *   下一次请求即 40101）。
+ * 下一次请求即 40101）。
  * - `POST /auth/sessions/revoke-all`：全端登出；`keepCurrent=true` 时保留当前会话。
- *
- * 自助作用域端点（只能操作 `@WalnutAdminDecoratorUser()` 自己的会话），权限门禁
- * 走 P0-3 的豁免登记（见 `permission-coverage.registry.ts`）。
+ * 自助作用域端点（只能操作 `@WalnutAdminDecoratorUser` 自己的会话），权限门禁
+ * 走 的豁免登记（见 `permission-coverage.registry.ts`）。
  */
 @Controller(AuthRoutes.SESSIONS)
 @ApiTags('auth/sessions')

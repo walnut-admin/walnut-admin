@@ -6,9 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardVisitorDeny } from '../visitor.guard'
 
 /**
- * P1（安全复审）：visitor deny 必须与 permission/role guard 同口径 —— `effectiveRoleMode`
+ * visitor deny 必须与 permission/role guard 同口径 —— `effectiveRoleMode`
  * + effective currentRoleName，不再看 AT/用户行值。
- *
  * 击穿面：默认 GLOBAL=COMBINE 下 junction=[visitor, admin]、currentRole=visitor 的用户，
  * permission/role guard 按全角色放行，visitor guard 却按行值 SWITCH+visitor 拒绝（口径
  * 不一致）；反过来也不能把「effective 非 visitor」的用户挡在 `/system/menu/tree` 外。

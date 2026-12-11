@@ -4,7 +4,7 @@ import { digestLogIdentifier } from '../log-privacy'
 import { SharedWelcomeService } from '../welcome/welcome.service'
 
 /**
- * P3（安全复审，2026-12-11）：欢迎消息日志不落邮箱/手机号原文。
+ * 欢迎消息日志不落邮箱/手机号原文。
  */
 
 afterEach(() => {

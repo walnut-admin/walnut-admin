@@ -4,12 +4,10 @@ import { describe, expect, it } from 'vitest'
 import { AuthClientPolicyService } from '../client-policy.service'
 
 /**
- * P1-3（2026-12-11）：auth_client_policy 读取与 env 兜底。
- *
- * 判据：DB 行优先 → env 兜底 → 内置默认（D5 / contract）；表缺失或查询异常**不阻断
+ * auth_client_policy 读取与 env 兜底。
+ * 判据：DB 行优先 → env 兜底 → 内置默认（contract 兜底）；表缺失或查询异常**不阻断
  * 登录**（回落默认并记 error）。缓存只影响生效延迟，不影响语义。
- *
- * 179346（2026-12-11 去重）：策略行没有 `realm` 列，realm 由 `clientType` 按
+ * 179346（去重）：策略行没有 `realm` 列，realm 由 `clientType` 按
  * contract 映射推导；`resolve(realm, clientType)` 的 realm 入参不参与查表。
  */
 
@@ -44,7 +42,7 @@ function makeService(
       }
       return allRows.find((row) => row.clientType === clientType) ?? null
     },
-    // P1-3 floor：同 realm 已配置行（realm 由 clientType 推导后展开）
+    // floor：同 realm 已配置行（realm 由 clientType 推导后展开）
     findByRealm: async (realm: string) => {
       if (options.throwOnRead === true || options.throwOnRealmRead === true) {
         throw new Error('relation "auth_client_policy" does not exist')

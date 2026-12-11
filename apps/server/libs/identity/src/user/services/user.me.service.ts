@@ -31,7 +31,7 @@ export class SysUserMeService {
     return this.sysUserRepoService.findUserByIdAndUpdate(userId, payload)
   }
 
-  // B7b 签名适配：mfa 侧迁 PG —— 事务句柄改 em，本方法只透传
+  // 签名适配：mfa 侧迁 PG —— 事务句柄改 em，本方法只透传
   async getSecurityTab2Status(userId: string, em?: EntityManager) {
     return this.sysUserMfaSharedService.getUserMfaTotalStatus(userId, em)
   }

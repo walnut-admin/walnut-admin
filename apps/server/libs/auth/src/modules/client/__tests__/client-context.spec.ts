@@ -7,8 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { assertEndpointClientAllowed, resolveClientContext } from '../client-context'
 
 /**
- * P1-2（2026-12-11）：端上下文解析。
- *
+ * 端上下文解析。
  * 来源优先级：header `x-client-type` → body.clientType → query.clientType → 默认
  * admin-web。非法值受控 40099（不静默降级 —— 否则「打错端名」会以 admin-web 身份
  * 拿到 token，跨端混用检查反而失真）。

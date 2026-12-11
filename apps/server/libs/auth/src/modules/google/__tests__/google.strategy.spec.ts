@@ -4,9 +4,8 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { AuthGoogleStrategy } from '../google.strategy'
 
 /**
- * P1（安全复审）：Google id_token 验签必须钉死 RS256，并拒绝
+ * Google id_token 验签必须钉死 RS256，并拒绝
  * email_verified=false / 错 issuer / 错 audience。
- *
  * 这里用**真实 jose** 的 jwtVerify + 本地生成的 RSA 密钥。远程 JWKS 不 mock 模块，
  * 而是构造后把 strategy 的 `jwks` 字段换成公钥 JWK —— 共享测试预设是 `isolate: false`，
  * 模块级 `vi.mock('jose')` 会被其它文件的先加载打穿（全量跑时反而失效）。

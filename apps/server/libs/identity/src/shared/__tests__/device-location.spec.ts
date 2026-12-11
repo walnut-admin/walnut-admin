@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { getDeviceLocationString } from '../device-location'
 
-// libs 解耦批 6 随身份内核下沉的纯函数（原 device.entity 的 getLocationString PG 等价物）。
+// 随身份内核下沉的纯函数（原 device.entity 的 getLocationString PG 等价物）。
 // 钉 locationInfo 缺省、region===city 去重、country 缺省被 filter(Boolean) 丢弃三条语义。
 
 describe('getDeviceLocationString', () => {

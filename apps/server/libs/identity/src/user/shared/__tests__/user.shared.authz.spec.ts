@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { SysUserSharedService } from '../user.shared.service'
 
 /**
- * 第二轮复审（2026-12-11）：
- * - P0：登录 payload 的 `av` 必须在角色组装**之前**读取（防「新 av + 旧 root 角色」）；
- * - P1-6：switchRole / switchRoleMode 先 bump 再写库（bump 失败不得留下 fail-open）。
+ * 复审：
+ * 登录 payload 的 `av` 必须在角色组装**之前**读取（防「新 av + 旧 root 角色」）；
+ * switchRole / switchRoleMode 先 bump 再写库（bump 失败不得留下 fail-open）。
  */
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'

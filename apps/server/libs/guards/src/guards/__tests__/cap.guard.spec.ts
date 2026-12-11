@@ -13,24 +13,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardCap } from '../cap.guard'
 
 /**
- * CAP guard 的三条出口（review CAP-4 / CAP-6）：
- *
+ * CAP guard 的三条出口：
  * | 输入 | 出口 | 为什么 |
  * |------|------|--------|
- * | cookie 缺失 / 签名错的 `false` / 空串 | 40116 / 40117 | 凭据本身不成立，客户端拿新的即可自愈 |
- * | cookie 是字符串但**不是 cap.js token 形态** | **40111** | 本地可证的伪造/损坏凭据（P3-31 死码修复） |
- * | 形态合法但 cap.js 判 `success:false` | 40116 / 40117 | 一次性 token 已消费 / 过期 —— 必须能自愈 |
- * | `validateToken` 抛异常（存储坏 / 只读 FS） | 40116 / 40117 | 设施故障不能冤枉用户是机器人 |
- *
- * 「旧写法会红」对照：
- * - 用例 1（畸形 cookie）在旧代码里 `isNil(false) === false` ⇒ 继续往下走
- *   ⇒ 真实链路是 `createHash().update(false)` 抛 ERR_INVALID_ARG_TYPE ⇒ body.code 50000。
- *   本文件用「`getCapTokenCache` 是否被调用」把它钉住（旧代码会带着 `false` 调进去）。
- * - 用例 3（不是 cap.js token）在旧代码里被 `catch` 吞成 false ⇒ 40116；现在是 40111。
- *
- * 桩法（2026-11）：不再 `vi.mock` 整个 cap.service 模块 —— `isolate: false` 下模块图
- * 跨文件共享，模块级 mock 会泄漏给 cap.service.spec 等真实实现用例。改为每个用例前
- * `vi.spyOn(AppCapJS, 'validateToken')`，共享预设的 `restoreMocks: true` 负责还原。
+ * | cookie 缺失 / 签名错 / 空串 | 40116 / 40117 | 凭据不成立，拿新的即可自愈 |
+ * | 不是 cap.js token 形态 | 40111 | 本地可证的伪造/损坏凭据 |
+ * | 形态合法但 `success:false` | 40116 / 40117 | 一次性 token 已消费/过期 |
+ * | `validateToken` 抛异常 | 40116 / 40117 | 设施故障不能冤枉用户 |
+ * 桩法：`vi.spyOn(AppCapJS, 'validateToken')`，避免模块级 mock 跨文件泄漏。
  */
 
 let validateTokenMock: MockInstance<typeof AppCapJS.validateToken>
@@ -107,7 +97,7 @@ describe('cap guard：畸形 cookie 不再 500（review CAP-4）', () => {
     const error = await caught(guard.canActivate(createContext(true, false)))
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionCapInteractionRequired)
-    // 旧写法：isNil(false) === false ⇒ 继续 ⇒ 带着 boolean 去 createHash().update() ⇒ 50000
+    // 旧写法：isNil(false) === false ⇒ 继续 ⇒ 带着 boolean 去 createHash.update ⇒ 50000
     expect(mocks.getCapTokenCache).not.toHaveBeenCalled()
     expect(validateTokenMock).not.toHaveBeenCalled()
   })

@@ -21,11 +21,9 @@ import { AuthClientPolicyRepositoryService } from './repo/client-policy.repo.ser
 const POLICY_CACHE_TTL_MS = 60_000
 
 /**
- * 端级策略读取（P1-3；179346 去重后 realm 一律由 clientType 推导）。
- *
+ * 端级策略读取（179346 去重后 realm 一律由 clientType 推导）。
  * 读取顺序：进程内缓存 → `auth_client_policy` 行 → 内置默认（contract）+ env 兜底。
  * 表/查询失败**不阻断登录**：回落内置默认并记 error —— 认证可用性优先于策略新鲜度。
- *
  * realm 不是策略表的键：`client_type` 单列唯一，realm 由 contract 的
  * `getRealmByClientType` 推导。`resolve(realm, clientType)` 的 realm 入参保留给调用方
  * 兼容（观察模式入口可能与端推导不一致），但**不参与查表**；不一致只记 debug。
@@ -95,8 +93,7 @@ export class AuthClientPolicyService {
     }
 
     const base = row ? this.fromRow(row) : this.fromDefaults(derivedRealm, clientType)
-    // P1-3（安全复审，2026-12-11）：clientType 是客户端自报的 —— 声明一个**没有配置行**
-    // 的端会落到内置默认（可能更宽松）。地板只作用于这种未配置端：已配置端必须保留
+    // clientType 是客户端自报的 —— 声明一个**没有配置行**的端会落到内置默认（可能更宽松）。地板只作用于这种未配置端：已配置端必须保留
     // 自己的 require_cap / max_sessions / on_new_login / absolute_ttl（含 null → env 兜底）。
     // replace_scope 不作为地板维度；share_token 仍是显式 opt-in。
     const policy = row === null ? this.applyRealmFloor(base, realmRows) : base
@@ -111,8 +108,7 @@ export class AuthClientPolicyService {
   }
 
   /**
-   * P1-3：该端策略是否允许 token 跨端共享（`share_token=true` 且策略启用）。
-   *
+   * 该端策略是否允许 token 跨端共享（`share_token=true` 且策略启用）。
    * 默认 false —— 跨端混用一律拒绝；开启后只放宽「token 的 ct 与会话记录不一致」，
    * 不改 realm 绑定（跨账号域仍然拒绝）。
    */
@@ -121,7 +117,7 @@ export class AuthClientPolicyService {
     return policy.status && policy.shareToken
   }
 
-  /** 绝对上限（秒）：行内显式值优先，否则 D5 / env 默认 */
+  /** 绝对上限（秒）：行内显式值优先，否则 / env 默认 */
   async resolveAbsoluteTtlSeconds(policy: IWalnutAdminClientPolicy): Promise<number> {
     if (policy.absoluteTtlSeconds !== null && policy.absoluteTtlSeconds > 0) {
       return policy.absoluteTtlSeconds
@@ -154,8 +150,7 @@ export class AuthClientPolicyService {
   }
 
   /**
-   * 「不弱于同 realm 最严配置」地板（P1-3 安全复审）。
-   *
+   * 「不弱于同 realm 最严配置」地板。
    * 只取**已配置的行**：没有任何行时完全沿用 env/内置默认（保持「改配置即生效」的
    * 零配置语义）；一旦该 realm 有任一策略行，未配置端（攻击者自报的端）也会被拉到
    * 最严值，不能靠换 clientType 选到更宽松的绝对 TTL / 会话数 / 新登录策略。

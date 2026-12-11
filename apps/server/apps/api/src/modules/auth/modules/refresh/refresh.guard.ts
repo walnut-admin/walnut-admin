@@ -18,7 +18,7 @@ export class JwtRefreshGuard extends AuthGuard(WalnutAdminConstAppAuthStrategy.J
   override async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
 
-    // P1-4：cookie → `x-refresh-token` header → body.refreshToken 三通道同一套轮换语义。
+    // cookie → `x-refresh-token` header → body.refreshToken 三通道同一套轮换语义。
     // 查无或已撤销（revoke-and-insert 轮换后的旧行）→ 40102：重放/错峰迟到请求在
     // guard 层即死，不进轮换事务。
     const rawToken = await this.authRefreshSharedService.getTokenByJti(

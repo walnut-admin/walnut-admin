@@ -17,16 +17,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthRefreshSharedService } from '../refresh.shared.service'
 
 /**
- * F-26（CQ-010）：登录链 duplicate-signin 判定是 check-then-act ——
+ * （CQ-010）：登录链 duplicate-signin 判定是 check-then-act ——
  * 「查现役行（无锁）→ 插/复活行」，并发两路各自读到 null 后各插一行，把
  * 「未撤销行恒恰一行」变成两行（后续 duplicate 判定 / 全量撤销 / 轮换都建立在
- * 恰一行上）。
- *
- * 修复是两道闸，本用例各钉一遍：
+ * 恰一行上）。修复是两道闸，本用例各钉一遍：
  * 1. 读腿在事务内持悲观锁（repo 收到 `{ lock: true }`）；
  * 2. DB 部分唯一索引 uq_rt_active_device_user 兜住「该维度还没有任何行」的并发首插，
- *    23505 翻译成受控 40109（DuplicateSignIn）—— 且**只认这个索引名**：
- *    uq_jti 冲突是真 bug，不能被改写成「重复登录」。
+ * 23505 翻译成受控 40109（DuplicateSignIn）—— 且**只认这个索引名**：
+ * uq_jti 冲突是真 bug，不能被改写成「重复登录」。
  */
 
 const EM = { marker: 'entity-manager' } as unknown as EntityManager
@@ -117,7 +115,7 @@ class FakeRefreshRepo {
     if (this.createError !== undefined) {
       throw this.createError
     }
-    // activeToken() 每次返回新对象，直接把补丁合并进这份新对象（类实例展开会丢原型）
+    // activeToken 每次返回新对象，直接把补丁合并进这份新对象（类实例展开会丢原型）
     return Object.assign(activeToken(), data)
   }
 }
@@ -149,12 +147,12 @@ function createService() {
     {} as SysUserSharedService,
     cryptoService,
     {} as AuthSessionService,
-    // 拍板-4：refresh 的设备状态闸门（本文件的用例都走 generateRefreshToken 路径，
+    // refresh 的设备状态闸门（本文件的用例都走 generateRefreshToken 路径，
     // 不触达 getNewAccessToken，故这里用最小空实现即可）
     {} as never,
     {} as never,
     {} as never,
-    // P1-3/P1-6：端级策略（本文件不触达 reuse/绝对上限分支）
+    // 端级策略（本文件不触达 reuse/绝对上限分支）
     {} as never,
     { emit: () => undefined } as never,
   )
@@ -230,7 +228,7 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
       jti: 'jti-new',
       userId: USER_ID,
       deviceId: DEVICE_ID,
-      // P0-4：新行必写 session_id（RT JWT 的 sid）
+      // 新行必写 session_id（RT JWT 的 sid）
       sessionId: SESSION_ID,
     })
     expect(repo.argsOf('create')?.[1]).toBe(EM)
@@ -250,7 +248,7 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
     expect(repo.argsOf('saveRefreshTokenDoc')?.[0]).toBe(latest)
     expect(repo.argsOf('saveRefreshTokenDoc')?.[1]).toMatchObject({
       revoked: false,
-      // P0-4：复活旧行时回填 session_id
+      // 复活旧行时回填 session_id
       sessionId: SESSION_ID,
     })
     expect(repo.argsOf('saveRefreshTokenDoc')?.[2]).toBe(EM)

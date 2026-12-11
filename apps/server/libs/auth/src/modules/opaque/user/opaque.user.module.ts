@@ -9,7 +9,7 @@ import { AuthOpaqueUserStrategy } from './opaque.user.strategy'
 @Module({
   imports: [AuthSharedModule, AuthOpaqueCoreModule, AuthSignoutModule, AuthPasswordModule],
   providers: [AuthOpaqueUserService, AuthOpaqueUserStrategy],
-  // P1-9：controller（app 侧）直接注入 AuthPasswordService；导出模块即导出其 service
+  // controller（app 侧）直接注入 AuthPasswordService；导出模块即导出其 service
   exports: [AuthOpaqueUserService, AuthPasswordModule],
 })
 export class AuthOpaqueUserModule {}

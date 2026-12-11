@@ -7,12 +7,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthRefreshEntryGuard } from '../refresh-entry.guard'
 
 /**
- * P2 收口（2026-12-11）：MFA verify 端点的事务外 RT 入口闸。
- *
+ * MFA verify 端点的事务外 RT 入口闸。
  * 与 JwtRefreshGuard 同口径 —— guards 先于 @WalnutTx 拦截器执行，撤销 / reuse /
  * 绝对过期在这里处理，事务内轮换失败回滚不会把撤销写入一起回滚。
- *
- * RT-01（2026-12-11 安全复审）：入口闸把**调用者 AT 的 userId + 当前 deviceId**
+ * 入口闸把**调用者 AT 的 userId + 当前 deviceId**
  * 一并传给 `getTokenByJti` —— 撤销副作用只对归属一致的 RT 行触发。
  */
 

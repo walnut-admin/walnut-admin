@@ -4,8 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthMfaPostVerificationService } from '../mfa.post.service'
 
 /**
- * P0-1：`trusted` 的语义拆分。
- *
+ * `trusted` 的语义拆分。
  * - `trusted=false` **不写设备信任**（旧实现无条件写，false 还会把既有信任清掉）；
  * - 两种取值都写短 TTL 的 verified 缓存（TTL 在 cache 服务里固定为 AT 有效期）；
  * - post-verification 仍返回轮换后的新 AT/RT。
@@ -62,7 +61,7 @@ describe('authMfaPostVerification：P0-1 trusted 语义', () => {
       DEVICE_ID,
       SESSION_ID,
       EM,
-      // RT-01：MFA 链只有 AT —— 轮换必须绑定 AT 的 userId
+      // MFA 链只有 AT —— 轮换必须绑定 AT 的 userId
       { userId: USER_ID },
     )
     expect(mocks.emit).toHaveBeenCalledExactlyOnceWith(

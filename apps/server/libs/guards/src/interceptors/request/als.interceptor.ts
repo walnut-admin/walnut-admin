@@ -8,17 +8,13 @@ import { WALNUT_DATA_SCOPE_SYSTEM_CHANNEL_METADATA_KEY } from '../../decorators/
 
 /**
  * 请求级 ALS 上下文（数据权限一期扩展）。
- *
  * 时序：全局 guard 链 → 本拦截器 → handler。JWT guard 已把 `request.user` 挂上，
  * 这里解析数据权限描述符（Redis 缓存优先）并连同 userId 一起种进 ALS；基类仓库
  * （libs/repository/src/pg-base.repository.ts）从 ALS 读 scope 注入行级谓词。
- *
  * 为什么必须在拦截器而不是 guard：guard 先于拦截器执行，且登录链的前置查询
  * （sys_user/sys_device/user_device）不能带数据权限（否则断登录）。注册表因此只放
  * 业务表，系统表显式豁免（见 common/repository/data-scope.ts 豁免清单）。
- *
- * 未登录请求（login/公开端点）也建 store 但不种描述符 —— 这类请求若触碰已注册
- * 业务表，基类会 fail-closed 抛错（不会静默按 ALL 放行）。
+ * 未登录请求（login/公开端点）也建 store 但不种描述符 —— 这类请求若触碰已注册业务表，基类会 fail-closed 抛错（不会静默按 ALL 放行）。
  */
 @Injectable()
 export class ALSRequestInterceptor implements NestInterceptor {
@@ -48,8 +44,7 @@ export class ALSRequestInterceptor implements NestInterceptor {
 
     // 数据权限三期：把描述符翻译成事务级 RLS 设置，挂到 request 上供
     // WalnutTxInterceptor 在 startTransaction 后写入（基类自动事务直接读 ALS）。
-    // 无描述符的处理器分两类：显式标记的登录链/心跳系统通道 → system（放行）；
-    // 其余匿名请求 → anonymous（策略拒绝）。已登录请求永远按描述符，标记不降级。
+    // 无描述符的处理器分两类：显式标记的登录链/心跳系统通道 → system（放行）；其余匿名请求 → anonymous（策略拒绝）。已登录请求永远按描述符，标记不降级。
     const systemChannel =
       this.reflector.getAllAndOverride<boolean>(WALNUT_DATA_SCOPE_SYSTEM_CHANNEL_METADATA_KEY, [
         context.getHandler(),

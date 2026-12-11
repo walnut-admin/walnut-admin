@@ -6,8 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SysUserCrudService } from '../user.crud.service'
 
 /**
- * P6（2026-11）：用户软删要顺手清掉该用户的锁缓存。
- *
+ * 用户软删要顺手清掉该用户的锁缓存。
  * 判据：`WALNUT_CACHE_SECURITY:LOCK:<uid>:*`（global / 各设备键 / UNLOCK_AUTH）**无 TTL**，
  * 被软删用户若曾置锁就留下孤儿键（恢复删除或重建同 uuid 时读到旧锁定态）。
  * 清理走 `AppTechCacheLockService.clearUserLockCache`（既有 API），且是 best-effort：

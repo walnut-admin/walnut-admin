@@ -21,7 +21,7 @@ import { WalnutAdminInterceptorRequestDecrypt } from '../decrypt.interceptor'
  * 钉三件事：
  * 1. 信封识别（`isCipherEnvelope`）只认 admin `encryptRequestValue` 的 wire 形状；
  * 2. **解密后的明文真的换掉 `request.body`**（旧实现只写 `_decryptedBody`，
- *    `@Body()` + ValidationPipe 拿到密文）；
+ * `@Body` + ValidationPipe 拿到密文）；
  * 3. 非信封值原样透传（灰度期兼容），信封解不开时异常向上冒（40011 语义由 rsa.service 保证）。
  */
 

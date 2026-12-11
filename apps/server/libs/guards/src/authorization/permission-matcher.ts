@@ -2,21 +2,14 @@ import type { RoleModeType, RoleType } from '@walnut/contract'
 import { Role, RoleMode } from '@walnut/contract'
 
 /**
- * 权限匹配纯函数（P2-2，2026-12-11）。
- *
- * 语义（与计划 §3.3 P2-2 一一对应）：
- * 1. **精确匹配**优先：`system:user:list` 只匹配同名串；
- * 2. **授予侧通配符**：授予串以 `*` 结尾且前缀以 `:` 或 `.` 结尾时按前缀匹配 ——
- *    `system:user:*` 匹配 `system:user:list`（本仓真实权限串是冒号分隔），
- *    `art.*` 匹配 `art.add` / `art.add.sub`；
- *    **反向不匹配** —— 需求串带 `*`（如 `art.*`）不会被授予串 `art.add` 命中，
- *    否则「给了一个具体动作」会被解释成「给了整个命名空间」；
- * 3. `*` 仅 root：非 root 的授予串里出现 `*` 不产生任何匹配；需求串为 `*` 时只有 root 通过；
- * 4. 数组未显式 mode 时 **fail-closed（and）**：旧实现在数组无 mode 时 `canNext` 保持
- *    `true`（静默放行），本函数把「未声明」收敛为「必须全部命中」；
- * 5. `orRole`：任一角色命中即通过（权限点的角色替代腿，例如 `@HasRole` 与权限点二选一）。
- *
- * 本文件不依赖 Nest / Redis / DB，可完整单测。
+ * 权限匹配纯函数。
+ * 1. 精确匹配优先：`system:user:list` 只匹配同名串；
+ * 2. 授予侧通配符：授予串以 `*` 结尾且前缀以 `:`/`.` 结尾时按前缀匹配，
+ * `system:user:*` 匹配 `system:user:list`，`art.*` 匹配 `art.add` / `art.add.sub`；
+ * 反向不匹配 —— 需求串带 `*` 不会被具体授予串命中；
+ * 3. `*` 仅 root：非 root 的授予串里出现 `*` 不产生匹配；需求串 `*` 只有 root 通过；
+ * 4. 数组未显式 mode 时 fail-closed（and）；`orRole` 任一角色命中即通过。
+ * 不依赖 Nest / Redis / DB，可完整单测。
  */
 
 export type IWalnutAdminPermissionMatchMode = 'and' | 'or'
@@ -50,9 +43,7 @@ function normalizePermissions(
 }
 
 /**
- * 授予串是否为「带分隔符边界的末尾通配」并命中需求串。
- *
- * 只认 `*` 前一位是 `:` 或 `.` 的形态：`system:user:*` / `art.*`。
+ * 授予串是否为「带分隔符边界的末尾通配」并命中需求串。只认 `*` 前一位是 `:` 或 `.` 的形态：`system:user:*` / `art.*`。
  * `system:user*` / `art*` 不猜边界（否则 `art*` 会把 `article:add` 也放进来）。
  * 前缀本身（含末尾分隔符）不算命中：`system:user:*` 不匹配 `system:user:` /
  * `system:user`，`art.*` 不匹配 `art.` / `art`。
@@ -72,7 +63,6 @@ function matchesGrantWildcardPrefix(pattern: string, required: string): boolean 
 
 /**
  * 单条权限是否被授予。
- *
  * @param granted 授予串集合（可含 `system:user:*` / `art.*`；`*` 只在 `isRoot` 时生效）
  * @param required 需求串；带 `*` 的需求串只做精确匹配（不做反向通配）
  */
@@ -113,7 +103,6 @@ export function matchesWalnutAdminPermission(
 
 /**
  * 多条需求串按 mode 判定。
- *
  * - `and`（缺省，fail-closed）：全部命中；
  * - `or`：任一命中；
  * - 空集合：false（不把「没有任何需求」解释为「人人可过」）。

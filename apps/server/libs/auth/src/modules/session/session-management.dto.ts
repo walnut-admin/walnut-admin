@@ -8,8 +8,7 @@ import {
 } from '@walnut-server/decorators/field'
 
 /**
- * 会话管理 wire DTO（P1-5）。
- *
+ * 会话管理 wire DTO。
  * `sid` 是 RT JWT 的 32 位 hex（新会话）；`clientType` / `realm` 来自 RT 行。
  * `current=true` 表示该会话就是本次请求所用 AT 的会话。
  */
@@ -55,7 +54,6 @@ export class AuthSessionListDTO {
 export class AuthSessionRevokeAllPayloadDTO {
   /**
    * 保留当前会话（“退出其他设备”）；默认 false = 全端登出。
-   *
    * 可选性只有一个真源：装饰器的 `validateOptions.optional`（缺省跳过校验）+
    * `default: false`（OpenAPI 的 schema.default）。字段声明不写 `?` —— 两个真源必然漂移。
    */

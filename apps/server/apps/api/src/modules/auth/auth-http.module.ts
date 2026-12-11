@@ -33,21 +33,12 @@ import { JwtRefreshGuard } from './modules/refresh/refresh.guard'
 import { AuthSessionController } from './modules/session/session.controller'
 
 /**
- * auth 域的 HTTP 组合根（libs 解耦批 8）。
- *
- * 为什么 controller 不在 libs/auth：它们依赖 guard / param decorator 层与
- * `SysUserDTOSafe` wire DTO（swagger schema 注册顺序留 app）—— 放进 lib 会立刻形成
- * lib → app 反向依赖；认证日志装饰器（原 app 的 `log.auth.decorator`）已在 V5 下沉
- * `@walnut-server/guards`。与批 5 的 rsa、批 6 的
- * identity http、批 7 的 system http 同款处置：数据面/服务下沉 lib，controller 留 app。
- *
- * 为什么 passport mixin guard 也留 app：它们继承 `@walnut-server/guards` 的
- * `WalnutAdminGuardAuth`；而 guards 的 SignGuard 依赖 auth 的 `AuthSessionService`。
- * 若把它们放进 libs/auth，依赖方向变成 auth → guards 且 guards → auth，形成 lib 环。
- *
- * controller 顺序与解耦前模块装载顺序一致
- * （auth → refresh → otp → google → opaque/user → opaque/admin → mfa → gitee → github），
- * openapi 路径顺序零 diff。
+ * auth 域的 HTTP 组合根：controller 与 passport mixin guard 留在 app。
+ * controller 依赖 guard / param decorator 与 `SysUserDTOSafe` wire DTO（swagger schema
+ * 注册顺序留 app），放进 lib 会形成 lib → app 反向依赖；passport mixin guard 继承
+ * guards 的 `WalnutAdminGuardAuth`，而 guards 的 SignGuard 依赖 auth 的
+ * `AuthSessionService`，下沉会形成 auth ↔ guards 环。
+ * controller 顺序与解耦前模块装载一致，openapi 路径顺序零 diff。
  */
 @Module({
   imports: [
@@ -63,7 +54,7 @@ import { AuthSessionController } from './modules/session/session.controller'
     // gitee / github controller 直接注入（原 OAuth*Module 的 import 面）
     AppTechSseModule,
     SysUserIdentitySharedModule,
-    // 批 12：SysLogAuthSharedModule 撤 @Global（消费方模块 = 1），改为拥有者模块显式 import。
+    // SysLogAuthSharedModule 撤 @Global（消费方模块 = 1），改为拥有者模块显式 import。
     // 必须落在这里 —— controller / decorator 挂的 interceptor / mixin guard 注入的是**本模块**
     // 的注入器；落到父模块 auth.module.ts 会在启动期炸 DI（imports 不向下继承）。
     SysLogAuthSharedModule,

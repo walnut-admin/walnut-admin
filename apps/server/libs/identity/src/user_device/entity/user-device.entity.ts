@@ -3,9 +3,9 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColum
 /**
  * sys_user_device —— MongoDB `sys_user_device` 集合的 PostgreSQL 实体（phase2 4.9）。
  *
- * - (user_id, device_id) 按 Q2 定案补 UNIQUE（Mongo 未声明）。
- * - device_id 按**业务键**建 FK → sys_device(device_id)（该列已 UNIQUE，FK 合法；Q5 定案），
- *   ON DELETE CASCADE；user_id → sys_user 同为 CASCADE。DDL 在 migration。
+ * - (user_id, device_id) 按约定补 UNIQUE（Mongo 未声明）。
+ * - device_id 按**业务键**建 FK → sys_device(device_id)（该列已 UNIQUE，FK 合法），
+ * ON DELETE CASCADE；user_id → sys_user 同为 CASCADE。DDL 在 migration。
  */
 @Index('uq_user_device', ['userId', 'deviceId'], { unique: true })
 @Entity({ name: 'sys_user_device' })

@@ -5,15 +5,13 @@ import { describe, expect, it } from 'vitest'
 import { OAuthStateService } from '../oauth-state.service'
 
 /**
- * P2-13 state 通道 + 批次6-B 的收口单测（libs/auth，无 DB / 无 Redis 依赖）。
- *
- * 钉住四条不变量：
+ * state 通道 + 的收口单测（libs/auth，无 DB / 无 Redis 依赖）。钉住四条不变量：
  * 1. **state 明文段只有 `{ lang, nonce }`** —— 客户端指纹（fp）与 deviceId 都不外发
- *    （deviceId 只落 Redis，避免把它交给第三方 IdP 与沿途日志）；
+ * （deviceId 只落 Redis，避免把它交给第三方 IdP 与沿途日志）；
  * 2. `consumeState` 返回的 deviceId **就是签发时绑定的那台设备**（不是回读请求 cookie），
- *    回调侧据此推导投递频道；
+ * 回调侧据此推导投递频道；
  * 3. 跨设备 / 重放 / 篡改签名一律 null，且**验签与设备绑定失败都不烧掉 nonce**
- *    （正牌设备仍能完成授权）；
+ * （正牌设备仍能完成授权）；
  * 4. 部署窗口兼容：旧格式 state（明文段里还带 fp）在 10 分钟 TTL 内仍可消费。
  */
 

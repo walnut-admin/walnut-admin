@@ -10,24 +10,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardMFA } from '../mfa.guard'
 
 /**
- * MFA guard 的短路顺序（`mfa.guard.ts` P1–P7）。判定顺序本身就是安全语义，
- * 所以每条用例除了断言出口，还断言**前序腿没跑**（缓存查询次数 / 抛出码）：
- *
- * | 输入 | 出口 | 依据 |
- * |------|------|------|
- * | `@WalnutAdminGuardMFAFree()`（类或方法） | 放行，不查设备缓存 | P1 |
- * | 无 `request.user`（JwtOptional 降级为匿名） | 放行 | P3 |
- * | `switchable` + `currentRoleName === visitor` | 放行 | P4 |
- * | `mfa_setup = false` | **40114**，即便 payload 说 mfaVerified | P5 先于 P6 |
- * | payload `mfaVerified = true` | 放行，**不查设备缓存** | P6 与缓存解耦 |
- * | 设备级 verified 缓存命中 | 放行 | P7 |
- * | 缓存 miss（含无 DEVICE_ID / 坏签名 false） | **40115** | P7 fail-closed |
- *
- * 反例（真正把分支钉住的那几条）：
- * - `combinable` 用户 roleNames 里有 visitor、但 currentRoleName=admin ⇒ **不**跳过（P4 的判据是
- *   「模式 + 当前角色」两个条件，不是「角色集合里出现过 visitor」）；
- * - mfa_setup=false + mfaVerified=true ⇒ 仍是 40114（P5 在 P6 之前，payload 信任位绕不过 setup 闸门）；
- * - 无 DEVICE_ID cookie ⇒ 缓存键退化成 `<userId>:undefined` 且必然 miss ⇒ 40115（缺设备不放行）。
+ * MFA guard 的短路顺序即安全语义；每条用例同时断言前序腿没跑。
+ * - `@WalnutAdminGuardMFAFree` / 无 `request.user` / `switchable`+visitor ⇒ 放行；
+ * - `mfa_setup=false` ⇒ 40114（先于 payload 的 mfaVerified，信任位绕不过 setup 闸门）；
+ * - payload `mfaVerified=true` 或设备级 verified 缓存命中 ⇒ 放行；
+ * - 缓存 miss（含无 DEVICE_ID / 坏签名 false）⇒ 40115 fail-closed；
+ * - visitor 只在 roleNames 里、currentRoleName=admin ⇒ 不跳过（判据是模式+当前角色）。
  */
 
 interface IMfaGuardMocks {
@@ -94,7 +82,7 @@ const UNVERIFIED_USER = {
   mfaVerified: false,
 }
 
-/** 已登录的 switchable visitor —— P4 跳过的唯一合法形态 */
+/** 已登录的 switchable visitor —— 跳过的唯一合法形态 */
 const VISITOR_USER = {
   userId: 'visitor-1',
   roleMode: WalnutAdminConstRoleMode.SWITCH,

@@ -2,41 +2,14 @@ import type { IWalnutAdminConstAppHTTPMethods } from '@walnut/contract/http'
 import { AuthRoutes, SecurityRoutes } from '@walnut/contract'
 
 /**
- * 风控降级分级（批次 8 / B2）—— **端点敏感度清单的唯一真源**。
- *
- * ## 为什么需要它
- *
- * 改造前：`risk.guard.ts` 在「未知异常」与「拿不到 deviceId」两种情况下都 `return true`
- * （不写 `request.risk`），`cap.guard.ts` 见 `recommendation === undefined` 也直接放行。
- * 三者叠加 = 「风控服务一挂 / 请求没有 deviceId ⇒ 机器人防护完全不执行」——
- * 那是**不拦**，不是降级拦截。
- *
- * ## 口径（Lead 2026-11 拍板）
- *
- * **按端点敏感度分级，不做全局 fail-close**（本仓没有风控 SLA，全关等于把风控服务变成
- * 全站单点，连首页 / 语言包都要看它脸色）：
- *
- * - `fail-close`：风控不可用 / 无 deviceId ⇒ 受控拒绝（40667）。收口在**凭据面** ——
- *   登录、注册、重置密码、OTP/MFA 校验、签发与刷新凭据、`security/sign/*` 握手。
- * - `fail-open`：维持原行为放行，但把「本次请求风控不可用」写进响应壳的
- *   `meta.riskDegraded`（可观测通道，不只是日志）。
- * - 不在本清单里的路由 = `fail-open`（默认值，不需要登记）。
- *
- * ## 为什么清单覆盖 `/auth/**` 与 `/security/**` 的**每一个**路由
- *
- * 这两个前缀是凭据生态的全部入口。只登记 fail-close 几条的话，「新增一条
- * `/auth/xxx/login` 忘了归类」是静默的（默认 fail-open 会替它兜底）；全量登记
- * + `risk.sensitivity.spec.ts` 的扫描对账 ⇒ 新增端点**必须显式归类**，否则红。
- * 清单外的前缀没有这个约束（默认 fail-open 是既定口径）。
- *
- * ## 维护
- *
- * - 加 / 删 `/auth/**`、`/security/**` 路由 ⇒ 同步本表，否则 `risk.sensitivity.spec.ts` 红
- *   （报错里直接给出缺失的 `METHOD path`）。
- * - 表里的 `path` 是 **openapi.json 形态**（无 `/w/v1` 全局前缀；`:name` 为路径参数段），
- *   运行期由 `resolveWalnutAdminRiskSensitivity` 归一化后匹配。
- * - `walnutCrudDecorators` 之类**复合装饰器**生成的路由（list / read / create ...）扫不到，
- *   它们也不在 `/auth`、`/security` 家族里 —— 本清单不受影响。
+ * 风控降级分级 —— **端点敏感度清单的唯一真源**。旧行为：风控未知异常 / 拿不到 deviceId 都 `return true` 且不写 `request.risk`，
+ * 叠加 cap.guard 的 undefined 放行 = 风控一挂机器人防护完全不执行（不是降级拦截）。
+ * 口径：按端点敏感度分级，不做全局 fail-close（没有风控 SLA，全关等于全站单点）。
+ * - fail-close：风控不可用 / 无 deviceId ⇒ 40667，覆盖凭据面（登录、注册、重置密码、
+ * OTP/MFA 校验、签发与刷新凭据、`security/sign/*` 握手）；
+ * - fail-open：放行，但把 `meta.riskDegraded` 写进响应壳；清单外默认 fail-open。
+ * `/auth/**` 与 `/security/**` 必须全量登记：漏登记会静默回退 fail-open，
+ * `risk.sensitivity.spec.ts` 扫描对账强制新增端点显式归类。path 用 openapi 形态。
  */
 
 /** 端点的风控降级策略 */
@@ -44,7 +17,7 @@ export type WalnutAdminRiskSensitivity = 'fail-close' | 'fail-open'
 
 /**
  * 降级原因（写进 `request.riskDegraded` → 响应壳 `meta.riskDegraded`）。
- * C5：值集上收 `@walnut/contract/security`（跨端可观测协议），本文件只 re-export。
+ * 值集上收 `@walnut/contract/security`（跨端可观测协议），本文件只 re-export。
  */
 export type { IWalnutAdminConstRiskDegradedReason as WalnutAdminRiskDegradedReason } from '@walnut/contract/security'
 
@@ -130,7 +103,7 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
     sensitivity: 'fail-close',
     reason: '重置口令收口：换掉口令并踢下线',
   },
-  // P1-9：敏感口令操作的再认证 —— 证明与票据发放都必须 fail-close
+  // 敏感口令操作的再认证 —— 证明与票据发放都必须 fail-close
   // （start/finish 校验旧口令；OTP 的 send 有独立 throttle，verify 才是证明核）。
   {
     method: 'POST',
@@ -156,7 +129,7 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
     sensitivity: 'fail-close',
     reason: '再认证 OTP 验证：证明核，成功后发放一次性 ticket',
   },
-  // P1-9：忘记口令（匿名）—— send 只发码；start/finish 才产生/写入口令材料。
+  // 忘记口令（匿名）—— send 只发码；start/finish 才产生/写入口令材料。
   {
     method: 'POST',
     path: AuthRoutes.OPAQUE_USER_PASSWORD_FORGET_SEND,
@@ -351,7 +324,6 @@ const VERSIONED_PREFIX = /^(?:\/[^/]+)*?\/v\d+(?=\/|$)/
 /**
  * 去掉 URI versioning 的全局前缀：`/w/v1/auth/refresh` → `/auth/refresh`；
  * `/v1/auth/refresh` → `/auth/refresh`；无前缀原样返回。
- *
  * 前缀来自 env（APP_API_PREFIX / APP_API_VERSION，main.ts 的 enableVersioning），不硬编码 ——
  * 部署把前缀写成 `api/w` 也不影响匹配。
  */
@@ -388,7 +360,6 @@ function matchesRoutePattern(concrete: string, pattern: string): boolean {
 
 /**
  * 解析一条请求的敏感度。
- *
  * @param method `request.method`（大小写不敏感）
  * @param path `request.path`（**可以带**全局前缀，函数内部归一化）
  * @returns 命中清单的条目；未命中返回 undefined（调用方按默认 fail-open 处理）

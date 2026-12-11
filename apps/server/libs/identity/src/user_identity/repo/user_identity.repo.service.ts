@@ -11,15 +11,14 @@ import {
 } from '../identity.const'
 
 /**
- * B7a 迁移：Mongo model → PG 命名连接 DataSource（跨模块消费的仓库服务直持 DataSource，
- * B2/B6 同款形态）。方法面与 Mongo 版一一对齐：
- *
+ * 迁移：Mongo model → PG 命名连接 DataSource（跨模块消费的仓库服务直持 DataSource，
+ * / 同款形态）。方法面与 Mongo 版一一对齐：
  * - 事务句柄 `dbSession?: ClientSession` → `em?: EntityManager`（缺省连接级 manager）；
- * - `new Types.ObjectId(userId)` 包装摘除（phase3-plan §4 B7 项），uuid 直传；
+ * - `new Types.ObjectId(userId)` 包装摘除（phase3-plan §4 项），uuid 直传；
  * - value 列 select:false —— 默认查询不出（对齐 Mongo `select: false`），取值走
- *   getValueByUserIdTypeAndPurpose 的显式 addSelect 通道；
+ * getValueByUserIdTypeAndPurpose 的显式 addSelect 通道；
  * - findOneAndUpdate / findOneAndDelete 的「命中即改、未命中返回 null」语义在方法内
- *   复刻（先 find 后写，null 不抛）。
+ * 复刻（先 find 后写，null 不抛）。
  */
 @Injectable()
 export class SysUserIdentityRepositoryService {
@@ -89,8 +88,7 @@ export class SysUserIdentityRepositoryService {
   }
 
   /**
-   * Upsert identity by (userId, type, purpose)（P1-14，2026-10-28）
-   *
+   * Upsert identity by (userId, type, purpose)
    * 用 `ON CONFLICT (user_id, type, purpose)` 原子收敛「补挂口令」：存在即替换
    * value/valueHash（及 verified 等写面），不存在则建。并发补挂不会撞 23505 ——
    * 唯一约束 uq_identity 见实体/迁移。
@@ -151,7 +149,7 @@ export class SysUserIdentityRepositoryService {
       return null
     }
 
-    // remove() 会就地清空生成列，返回删除前快照（逐字段显式拷贝：类实例展开会丢原型）
+    // remove 会就地清空生成列，返回删除前快照（逐字段显式拷贝：类实例展开会丢原型）
     const snapshot: SysUserIdentityEntity = {
       id: target.id,
       userId: target.userId,

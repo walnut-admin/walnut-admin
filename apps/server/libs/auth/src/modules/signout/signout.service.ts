@@ -18,12 +18,12 @@ import { AuthSessionService } from '../session/session.service'
 // Note: Signout payload types are now defined in types.d.ts using declare global
 
 /**
- * B7b 归一：revoke RT 的 refresh 写腿迁 PG —— `dbSession: ClientSession` 改为
+ * revoke RT 的 refresh 写腿迁 PG —— `dbSession: ClientSession` 改为
  * `em?: EntityManager`（事务句柄由调用方传入 ctx.em）。
  */
 @Injectable()
 /**
- * 批 6：implements 是端口绑定的编译期守护。身份内核的 user_device.forceQuit 只经
+ * implements 是端口绑定的编译期守护。身份内核的 user_device.forceQuit 只经
  * WALNUT_ADMIN_IDENTITY_SIGNOUT_SERVICE 调本服务的 user-kick-other 分支。
  */
 export class AuthSignoutService implements IIdentitySignoutService {
@@ -35,12 +35,12 @@ export class AuthSignoutService implements IIdentitySignoutService {
     private readonly authSessionService: AuthSessionService,
     private readonly cacheMfaService: AppTechCacheMfaService,
     private readonly cacheAuthzService: AppTechCacheAuthzService,
-    // 批 8：security 域事后风险清理与 app 在线监控踢人走端口，实现绑定在组合根
+    // security 域事后风险清理与 app 在线监控踢人走端口，实现绑定在组合根
     @Inject(WALNUT_ADMIN_AUTH_RISK_SERVICE)
     private readonly riskService: IAuthRiskService,
     @Inject(WALNUT_ADMIN_AUTH_MONITOR_SERVICE)
     private readonly appMonitorUserSharedService: IAuthMonitorService,
-    // P2-6：认证/会话领域事件
+    // 认证/会话领域事件
     private readonly authAuditService: AuthAuditService,
   ) {}
 
@@ -65,17 +65,10 @@ export class AuthSignoutService implements IIdentitySignoutService {
   }
 
   /**
-   * B7（批次 7）：**凭 RT 登出** —— AT 过期也撤得掉现役 RT。
-   *
-   * 为什么身份从 RT 认：`POST /auth/signout` 的正文是「删掉 DB 里的 refresh token」，
-   * 本质上是以 RT 为凭据的操作（拍板 Q4-a）。
-   * 此前它挂在 `JwtAccessGuard` 后面：AT 一过期就 40101，用户既登不出去，服务端那枚
-   * RT 还继续现役 —— 正是本方法要消灭的形态。
-   *
-   * 身份来源唯一：`RT_JTI` cookie → `auth_refresh_token` 行（`JwtRefreshGuard` 已在
-   * 入口验过「行未撤销 + RT 签名有效」）。deviceId 取**行上的值**，cookie 里的
-   * `DEVICE_ID` 只做一致性核对，不一致直接 40102 —— 与刷新链「cookie deviceId == 行
-   * deviceId」同口径，防的是「A 设备的 cookie 去撤 B 设备的 RT」。
+   * **凭 RT 登出** —— AT 过期也撤得掉现役 RT。为什么身份从 RT 认：`POST /auth/signout` 的正文是「删掉 DB 里的 refresh token」，
+   * 本质上是以 RT 为凭据的操作。此前它挂在 `JwtAccessGuard` 后面：AT 一过期就 40101，用户既登不出去，服务端那枚
+   * RT 还继续现役 —— 正是本方法要消灭的形态。身份来源唯一：`RT_JTI` cookie → `auth_refresh_token` 行（`JwtRefreshGuard` 已在入口验过「行未撤销 + RT 签名有效」）。deviceId 取**行上的值**，cookie 里的
+   * `DEVICE_ID` 只做一致性核对，不一致直接 40102 —— 与刷新链「cookie deviceId == 行 deviceId」同口径，防的是「A 设备的 cookie 去撤 B 设备的 RT」。
    */
   async signoutByRefreshJti(
     payload: { jti: string; sid: string; deviceId: string; ip: string },
@@ -93,7 +86,7 @@ export class AuthSignoutService implements IIdentitySignoutService {
         deviceId: owner.deviceId,
         sid: payload.sid,
         ip: payload.ip,
-        // P1-5：只撤当前端的 RT（同设备另一端会话保留）
+        // 只撤当前端的 RT（同设备另一端会话保留）
         clientType: owner.clientType,
       },
       em,
@@ -101,20 +94,9 @@ export class AuthSignoutService implements IIdentitySignoutService {
   }
 
   /**
-   * 设备封禁踢下线（review 拍板-4）—— **按设备**而不是按用户。
-   *
-   * 封禁原先只写 sys_device.banned：
-   * - `POST /auth/refresh` 是 DeviceFree 且只校验「cookie deviceId == RT 行 deviceId」，
-   *   已封设备可以无限续 AT；
-   * - WebSocket 握手只验 JWT + 会话键，已建立的连接照收实时事件。
-   *
-   * 这里把该设备上**所有用户**的会话断干净：
-   * 1. 撤该设备的全部现役 RT（reason = deviceBanned，与封禁写**同一事务**）；
-   * 2. 事务提交后按 userId 清会话键 / 权限缓存 / MFA verified 缓存（与 clearKickedDeviceCache
-   *    同一批键）—— 坑在于不能让缓存清扫跟着回滚误清，所以走 runAfterCommit；
-   * 3. socket 侧由调用方（app 的 kicker）在提交后断开。
-   *
-   * @returns 受影响的 userId 列表
+   * 设备封禁踢下线（按设备，不是按用户）：撤该设备全部现役 RT（与封禁同事务），
+   * 提交后清会话 / 权限 / MFA verified 缓存（runAfterCommit，避免随回滚误清），
+   * 再由调用方断开 socket。refresh 与 WebSocket 都只按设备校验，所以必须整设备断。
    */
   async kickDeviceOffline(
     deviceId: string,
@@ -170,7 +152,7 @@ export class AuthSignoutService implements IIdentitySignoutService {
   ) {
     const { deviceId, sid, ip, clientType } = payload
 
-    // 撤销 refresh token（P1-5：限定当前端 + 只删本 sid 的会话键）
+    // 撤销 refresh token（限定当前端 + 只删本 sid 的会话键）
     await this.authRefreshSharedService.revokeRTForUserDevice(userId, deviceId, em, undefined, {
       clientType,
       sessionId: sid,
@@ -194,14 +176,10 @@ export class AuthSignoutService implements IIdentitySignoutService {
   }
 
   /**
-   * 场景2: 用户踢下线自己的其他设备
-   * - 在线：socket 通知（前端会主动调用退出接口）
-   * - 离线：revoke RT + 设备级缓存清扫
-   *
-   * P2-12（2026-10-28）：只撤 RT 不够 —— P0-4 起 JWT validate 按
+   * 场景2: 用户踢下线自己的其他设备- 在线：socket 通知（前端会主动调用退出接口）
+   * - 离线：revoke RT + 设备级缓存清扫只撤 RT 不够 —— JWT validate 按
    * `AUTH:SESSIONS:<user>:<device>:<sid>` 判会话存在，若不清会话键，被踢设备的 AT
-   * 在到期前仍然可用。这里与 signout 的 clearDeviceCache 对齐：按设备清会话 / 权限 /
-   * MFA verified 三键（事务提交后执行，回滚不误清）。
+   * 在到期前仍然可用。这里与 signout 的 clearDeviceCache 对齐：按设备清会话 / 权限 / MFA verified 三键（事务提交后执行，回滚不误清）。
    */
   private async handleUserKickOther(
     userId: string,
@@ -210,7 +188,7 @@ export class AuthSignoutService implements IIdentitySignoutService {
   ) {
     const { deviceId, fingerprint, isOnline } = payload
 
-    // F4（2026-10-28）：空 deviceId 不得升级为全设备吊销（TypeORM 会忽略 undefined
+    // F4：空 deviceId 不得升级为全设备吊销（TypeORM 会忽略 undefined
     // 条件；revokeSession 的 deviceId 缺省语义是「该用户全部设备」）。无法定位设备时
     // 整个踢人动作受控跳过，只留 warn，不做任何宽范围撤销。
     if (!this.isValidDeviceId(deviceId)) {
@@ -256,7 +234,7 @@ export class AuthSignoutService implements IIdentitySignoutService {
   /**
    * 场景3: 管理员踢单点设备
    * - 在线：socket 通知（前端会主动调用退出接口）
-   * - 离线：revoke RT + 设备级缓存清扫（P2-12 同款，AT 立即失效）
+   * - 离线：revoke RT + 设备级缓存清扫（同款，AT 立即失效）
    */
   private async handleAdminKick(
     userId: string,
@@ -285,7 +263,7 @@ export class AuthSignoutService implements IIdentitySignoutService {
       this.logger.log(`Admin kick - notified online device: ${deviceId}`)
     }
 
-    // 事务提交后清该设备的会话 / 权限 / MFA 缓存（P2-12）
+    // 事务提交后清该设备的会话 / 权限 / MFA 缓存
     await runAfterCommit(async () => {
       await this.clearKickedDeviceCache(userId, deviceId)
       this.logger.log(`Admin kick completed - user: ${userId}, device: ${deviceId}`)
@@ -303,15 +281,10 @@ export class AuthSignoutService implements IIdentitySignoutService {
   }
 
   /**
-   * 场景4: 敏感操作（改密等）- 踢所有设备
-   * - revoke 所有 RT（包括离线设备）
-   * - 清全部设备的会话 / 权限 / MFA verified 三键（P2-32，2026-10-29）
-   * - 通知在线设备（前端会主动调用退出接口）
-   *
-   * P2-32 的依据：P0-4 起 JWT validate 只认 `AUTH:SESSIONS` 会话键存在与否 ——
-   * 只撤 RT 的话旧 AT 在会话键 TTL 内继续可用，「改密即全端下线」只兑现了 RT 面。
-   * 改密语义是**全设备**，因此这里不传 deviceId（`revokeSession(userId)` 即全设备）
-   * 并按 `<userId>:*` 前缀清权限 / MFA 缓存。
+   * 场景4: 敏感操作（改密等）- 踢所有设备- revoke 所有 RT（包括离线设备）
+   * - 清全部设备的会话 / 权限 / MFA verified 三键- 通知在线设备（前端会主动调用退出接口）
+   * 的依据：JWT validate 只认 `AUTH:SESSIONS` 会话键存在与否 ——只撤 RT 的话旧 AT 在会话键 TTL 内继续可用，「改密即全端下线」只兑现了 RT 面。
+   * 改密语义是**全设备**，因此这里不传 deviceId（`revokeSession(userId)` 即全设备）并按 `<userId>:*` 前缀清权限 / MFA 缓存。
    */
   private async handleSecurityPolicy(
     userId: string,
@@ -323,7 +296,7 @@ export class AuthSignoutService implements IIdentitySignoutService {
     // revoke 所有设备的 RT 并记录 revoke 原因
     await this.authRefreshSharedService.revokeRTForUser(userId, em, revokeReason)
 
-    // P0-2 / 架构复审：版本 INCR 在提交前（失败即回滚，不依赖 after-commit 的吞错路径）
+    // 版本 INCR 在提交前（失败即回滚，不依赖 after-commit 的吞错路径）
     await this.cacheAuthzService.bumpVersion(userId)
 
     // 事务提交后清全设备缓存 + 通知在线设备
@@ -364,7 +337,6 @@ export class AuthSignoutService implements IIdentitySignoutService {
   /**
    * 踢下线（force-quit / admin-kick）的设备级缓存清扫 —— 与 clearDeviceCache 同款三键，
    * 但不需要 sid / ip：按设备维度吊销该设备的全部会话（`AUTH:SESSIONS:<user>:<device>:*`）。
-   *
    * F4：deviceId 为空时绝不能落到「该用户全部设备」——`revokeSession(userId, undefined)`
    * 的语义正是全设备吊销。这里再兜一层，调用方跳过时也只留 warn。
    */

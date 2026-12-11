@@ -3,19 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OAuthGithubController } from '../github.controller'
 
 /**
- * F-04 / F-05 / F-06（2026-11-01）+ 批次6-B 单测：OAuth GitHub 登录的 SSE 投递通道。
- *
+ * OAuth GitHub 登录的 SSE 投递通道。
  * - 订阅侧频道键 = 签名 device cookie 的 deviceId，**URL 段 fp 不参与**（旧实现里 fp 来自
- *   客户端指纹头，任何人可自选 ⇒ 抢注频道截胡 accessToken + sessionKey）；
+ * 客户端指纹头，任何人可自选 ⇒ 抢注频道截胡 accessToken + sessionKey）；
  * - 回调侧频道键 = guard 消费 state 后挂到 `req.oauthState` 的 deviceId ——
- *   本文件的 request 桩**没有 device cookie**，所以这些用例能过本身就证明频道键
- *   不是从 cookie 回读的（批次6-B 前这里读的是 cookie）；
- * - state 缺失（guard 链被改坏）时 fail-closed：不生成令牌、不投递任何频道；
- * - 关闭事件释放的是**连接实例**（多标签页不会互相误删）；
- * - 失败分支的风控采集是 fire-and-forget，但必须自带 catch（F-05），日志里只留投递结果（F-06）。
- *
- * 为什么走单测：这四条都是「投递到哪个频道 / 异步异常有没有兜住」的决策，HTTP 层只能
- * 观察「有没有收到 token」，钉不住频道键的来源。
+ * 本文件的 request 桩**没有 device cookie**，所以这些用例能过本身就证明频道键
+ * 不是从 cookie 回读的（此前这里读的是 cookie）；- state 缺失（guard 链被改坏）时 fail-closed：不生成令牌、不投递任何频道；
+ * - 关闭事件释放的是**连接实例**（多标签页不会互相误删）；- 失败分支的风控采集是 fire-and-forget，但必须自带 catch，日志里只留投递结果。
+ * 为什么走单测：这四条都是「投递到哪个频道 / 异步异常有没有兜住」的决策，HTTP 层只能观察「有没有收到 token」，钉不住频道键的来源。
  */
 
 const DEVICE_ID = 'device-0123456789abcdef'
@@ -74,7 +69,7 @@ function createHarness(rejectTokens = false): Harness {
 }
 
 /**
- * 回调请求桩：**故意不带 device cookie** —— 批次6-B 起回调侧的设备只来自
+ * 回调请求桩：**故意不带 device cookie** —— 现在回调侧的设备只来自
  * `req.oauthState.deviceId`（guard 消费 state 的产物），cookie 不参与。
  */
 const request = {

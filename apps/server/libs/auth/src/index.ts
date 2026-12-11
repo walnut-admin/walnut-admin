@@ -1,18 +1,12 @@
 /**
- * auth 域 barrel（libs 解耦批 8）。
- *
- * jwt / mfa / otp / refresh / oauth(gitee·github) / opaque / session / signout / cookie
+ * auth 域 barrel。jwt / mfa / otp / refresh / oauth(gitee·github) / opaque / session / signout / cookie
  * 九个 auth 子目录与根 auth.service 的 module / service / strategy / DTO / 常量全量导出。
  * controller 不在 lib（依赖 `SysUserDTOSafe` wire DTO，swagger schema 注册顺序留 app；
- * log.auth decorator 已在 V5 下沉 `@walnut-server/guards`），由 app 的
+ * log.auth decorator 已在 下沉 `@walnut-server/guards`），由 app 的
  * `auth-http.module.ts` 声明；passport mixin guard（Google / OAuth / Opaque /
- * OTP / Refresh）同样留 app —— 它们继承 `@walnut-server/guards` 的 AuthGuard mixin，
- * 放进本 lib 会让依赖方向变成 auth → guards 而 guards → auth（SignGuard 用
- * AuthSessionService），形成 lib 环。
- *
- * 反向依赖底线：本 lib 不 import 任何 `@/`（apps/api/src）路径。两处跨层能力
- * （事后风险缓存清理、在线监控踢人）见 `auth.ports.ts`，绑定跟随实现所在层
- * （libs/security 的 SecurityRiskModule / app 的 AppMonitorUserSharedModule）。
+ * OTP / Refresh）同样留 app —— 它们继承 `@walnut-server/guards` 的 AuthGuard mixin，放进本 lib 会让依赖方向变成 auth → guards 而 guards → auth（SignGuard 用
+ * AuthSessionService），形成 lib 环。反向依赖底线：本 lib 不 import 任何 `@/`（apps/api/src）路径。两处跨层能力
+ * （事后风险缓存清理、在线监控踢人）见 `auth.ports.ts`，绑定跟随实现所在层（libs/security 的 SecurityRiskModule / app 的 AppMonitorUserSharedModule）。
  */
 export * from './auth.module'
 export * from './auth.ports'
@@ -76,7 +70,7 @@ export * from './modules/otp/otp.setting.service'
 export * from './modules/otp/otp.strategy'
 export * from './modules/otp/shared/otp.shared.module'
 export * from './modules/otp/shared/otp.shared.service'
-// P1-9：口令再认证票据 + 忘记口令自助重置（OPAQUE register/change-password 的前置证明）
+// 口令再认证票据 + 忘记口令自助重置（OPAQUE register/change-password 的前置证明）
 export * from './modules/password/auth-password.module'
 export * from './modules/password/auth-password.service'
 export * from './modules/password/reauth.setting.service'

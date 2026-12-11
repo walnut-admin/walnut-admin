@@ -5,9 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthMfaService } from '../mfa.service'
 
 /**
- * P0-1 回归：`POST /auth/mfa/verify` 不得再以「用户登记过 MFA 类型」当作放行判据。
- *
- * 判据（计划 P0-1 验收）：
+ * `POST /auth/mfa/verify` 不得再以「用户登记过 MFA 类型」当作放行判据。
+ * 判据（计划 验收）：
  * 1. 只拿第一因子 AT（没有 ticket / 没有真实第二因子证明）→ **必须失败**；
  * 2. ticket 存在但用户未满足 MFA 类型要求 → 40000（账号配置不完整）；
  * 3. ticket + 类型达标 → 走 post-verification（新 AT/RT）；

@@ -6,16 +6,12 @@ import { SysUserDeviceSharedService } from '../user_device/shared/user_device.sh
 import { SysUserMfaRepositoryService } from './repo/user_mfa.repo.service'
 
 /**
- * MFA 凭据变更策略（P0-A，2026-12-10 安全复审）。
- *
+ * MFA 凭据变更策略（-A）。
  * 背景：generate/bind/unbind/register 都是 MFAFree 的自助端点 —— 只拿第一因子 AT 的
- * 攻击者可以「解绑已有 TOTP → 用自己的验证器重绑 → 拿 ticket」完成 MFA 绕过。
- *
- * 判据：
+ * 攻击者可以「解绑已有 TOTP → 用自己的验证器重绑 → 拿 ticket」完成 MFA 绕过。判据：
  * - 账号**尚未配置** MFA（`mfa_setup=false` 且无启用因子）→ 允许首次开启；
  * - 账号**已配置** MFA → 必须已有第二因子证明：本设备 `AUTH:MFA:VERIFIED` 缓存命中，
- *   或设备已是 trusted（trusted 只可能由真实因子验证写入）。否则 40115。
- *
+ * 或设备已是 trusted（trusted 只可能由真实因子验证写入）。否则 40115。
  * 返回值 `firstSetup` 同时决定「是否签发 /auth/mfa/verify 的 ticket」：只有首次开启
  * 才签发；已配置账号的凭据变更不再产生新 ticket（ticket 只服务于首次绑定收尾）。
  */

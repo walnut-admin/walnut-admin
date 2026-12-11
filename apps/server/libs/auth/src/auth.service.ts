@@ -14,8 +14,7 @@ export class AuthService {
   ) {}
 
   /**
-   * @description sign out —— **凭 RT 认人**（B7 · 批次 7）
-   *
+   * @description sign out —— **凭 RT 认人**
    * 入参是「`RT_JTI` cookie + 会话 id + 设备」而不是 AT payload：`POST /auth/signout`
    * 已加 `JwtFree`（AT 过期也要能登出），身份由 `JwtRefreshGuard` 验过的 RT 行给出。
    * 归因/核对（jti → userId·deviceId）在 `AuthSignoutService` 里走共享服务，本层不做数据访问。

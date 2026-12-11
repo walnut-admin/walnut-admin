@@ -50,12 +50,9 @@ export class AuthController {
   @Post('signout')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardSignFree()
-  // B7（批次 7）：**凭 RT 登出** —— AT 过期也必须能登出，否则服务端那枚 RT 继续现役
-  // （拍板 Q4-a）—— 正文理由：AT 一过期就 40101，用户既登不出去、RT 还继续现役。
-  // RT 行给出（行上带 userId / deviceId），AT 不再参与；MFA / Lock 两个 guard 对「无 user」
-  // 自跳过，CAP / Risk / Throttler 照常生效。
-  // 顺序按 eslint `local/sort-nestjs-decorators` 的顺序表：SignFree → JwtFree → DeviceFree →
-  // WalnutTx → ApiWalnutOkResponse → UseGuards（UseGuards 恒在末位）。
+  // **凭 RT 登出** —— AT 过期也必须能登出，否则服务端那枚 RT 继续现役—— 正文理由：AT 一过期就 40101，用户既登不出去、RT 还继续现役。
+  // RT 行给出（行上带 userId / deviceId），AT 不再参与；MFA / Lock 两个 guard 对「无 user」自跳过，CAP / Risk / Throttler 照常生效。
+  // 顺序按 eslint `local/sort-nestjs-decorators` 的顺序表：SignFree → JwtFree → DeviceFree → WalnutTx → ApiWalnutOkResponse → UseGuards（UseGuards 恒在末位）。
   @WalnutAdminGuardJwtFree()
   @WalnutAdminGuardDeviceFree()
   @WalnutTx()
@@ -70,7 +67,7 @@ export class AuthController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Req() req: IWalnutAdminExpressRequest,
   ) {
-    // B7b 归一：signout 的 refresh 写腿迁 PG —— 单 em；B7（批次 7）身份从 RT 认
+    // signout 的 refresh 写腿迁 PG —— 单 em；身份从 RT 认
     await this.authService.signoutByRefreshToken(
       { jti, sid: req.RT.sid, deviceId, ip: req.realIp },
       ctx.em,
@@ -80,9 +77,9 @@ export class AuthController {
     return true
   }
 
-  // P0-3（2026-12-10）：vendor key 是服务端配置，不是「登录即可见」的前端配置。
+  // vendor key 是服务端配置，不是「登录即可见」的前端配置。
   // 旧实现无任何权限/角色元数据（permission.guard 无元数据即放行），visitor / OTP
-  // 自助注册用户都能拿到百度 AK。这里限制到 root / developer（AUTHZ-11）。
+  // 自助注册用户都能拿到百度 AK。这里限制到 root / developer。
   @Get('keys')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminDecoratorHasRole([Role.ROOT, Role.DEVELOPER], WalnutAdminConstDecoratorRoleMode.OR)

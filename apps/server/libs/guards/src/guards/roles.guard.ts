@@ -19,12 +19,11 @@ export class WalnutAdminGuardRole implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     /**
-     * P1（AUTHZ-01）：effectiveRoleMode / 有效角色集合的唯一来源。
-     *
+     * effectiveRoleMode / 有效角色集合的唯一来源。
      * `@Optional` 只为纯单测 / 最小上下文；生产组合根必定有
      * `WalnutAdminAuthorizationModule` 的绑定。端口缺失时回退 `request.user`
      * （JWT live snapshot）—— 但那份 `roleMode` 是用户行值、`roleNames` 是全量
-     * junction，不能单独承担 SWITCH 判定（这正是 AUTHZ-01 的击穿面）。
+     * junction，不能单独承担 SWITCH 判定（这正是 的击穿面）。
      */
     @Optional()
     @Inject(WALNUT_ADMIN_AUTHORIZATION_PROVIDER)
@@ -61,7 +60,7 @@ export class WalnutAdminGuardRole implements CanActivate {
       throw new WalnutAdminExceptionNoAccessRolePermission()
     }
 
-    // P1（AUTHZ-01）：断言口径统一走授权端口的 effective 快照 ——
+    // 断言口径统一走授权端口的 effective 快照 ——
     // `request.user.roleMode` 是用户行值、`roleNames` 是登录时全量 junction；
     // SWITCH 下「root + 低权角色、currentRole=低权」的旧口径会让 @HasRole(root) 通过。
     let roleMode: IWalnutAdminAccessTokenPayload['roleMode'] = user.roleMode
@@ -81,7 +80,7 @@ export class WalnutAdminGuardRole implements CanActivate {
 
     // if current effective role mode is combine
     // and current user has root role, just return true
-    // P0-5：`includes` 取代「首位角色」—— root 短路不应依赖展示顺序
+    // `includes` 取代「首位角色」—— root 短路不应依赖展示顺序
     if (roleMode === WalnutAdminConstRoleMode.COMBINE && roleNames.includes(Role.ROOT)) return true
 
     // if current effective role mode is switch
@@ -109,11 +108,9 @@ export class WalnutAdminGuardRole implements CanActivate {
           // combine && and
           canNext = payloadRole.every((i) => allRoleNames.includes(i))
         } else {
-          // switch && and
-          // P3-32 修复（2026-10-29）：旧实现只打日志、canNext 保持默认 true —— 误配
+          // switch && and 旧实现只打日志、canNext 保持默认 true —— 误配
           // （数组角色 + 默认 mode='and' + switchable 用户）会静默放行任意角色，是安全
-          // 陷阱。当前全部数组调用方都显式传 'or'（device/log.operate），修复零破坏；
-          // 未来误配由 40106 受控拒绝，不再放行。
+          // 陷阱。当前全部数组调用方都显式传 'or'（device/log.operate），修复零破坏；未来误配由 40106 受控拒绝，不再放行。
           this.logger.error('Role `and` decorator and role mode `switch` cannot be used together')
           throw new WalnutAdminExceptionNoAccessRolePermission()
         }
@@ -131,9 +128,8 @@ export class WalnutAdminGuardRole implements CanActivate {
       }
     }
 
-    // only one string, use the same semantic as array + OR（AUTHZ-30，2026-12-10）：
-    // SWITCH 只认当前角色（与「switch 只激活当前角色」的产品语义一致），
-    // COMBINE 才在 junction 集合里判。旧实现单角色分支恒用 allRoleNames，
+    // only one string, use the same semantic as array + OR：
+    // SWITCH 只认当前角色（与「switch 只激活当前角色」的产品语义一致），COMBINE 才在 junction 集合里判。旧实现单角色分支恒用 allRoleNames，
     // 一个 SWITCH + visitor 的用户只要 junction 里有 root 就能过 @HasRole(root)。
     if (typeof payloadRole === 'string') {
       canNext =

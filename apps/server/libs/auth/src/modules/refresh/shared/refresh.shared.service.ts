@@ -50,7 +50,7 @@ import { AuthRefreshRepositoryService } from '../repo/refresh.repo.service'
 const ACTIVE_RT_UNIQUE_INDEX = 'uq_rt_active_device_user'
 
 /**
- * P0-4：会话 id 在两种形态间归一 —— RT JWT 里的 `sid` 是 32 位 hex（无连字符），
+ * 会话 id 在两种形态间归一 —— RT JWT 里的 `sid` 是 32 位 hex（无连字符），
  * `auth_refresh_token.session_id` 是 PG `uuid` 列（驱动/库会归一成带连字符的 UUID）。
  * 比较前统一去连字符；写入时两种形态都可（PG 会再归一）。
  */
@@ -63,7 +63,6 @@ function normalizeSessionId(value: string | null | undefined): string | null {
 
 /**
  * 是否撞了 ACTIVE_RT_UNIQUE_INDEX。
- *
  * 只认该索引名：同表的 uq_jti（jti 全局唯一）冲突是**真 bug**（同一 jti 被签发两次），
  * 翻译成「重复登录」会把故障藏起来。约束名为空（驱动版本差异）时同样不认 ——
  * 宁可走受控 40000 兜底，也不误判语义。
@@ -79,7 +78,7 @@ function isActiveRefreshTokenUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * B7b 迁移：refresh 表写腿迁 PG —— B7a 的双句柄并传（em + dbSession）归一为单
+ * 迁移：refresh 表写腿迁 PG —— 的双句柄并传（em + dbSession）归一为单
  * `em?: EntityManager`（缺省连接级 manager）。刷新轮换（getNewAccessToken：revoke
  * 旧令牌 + rotate 新令牌 + user/role 读腿）自此在同一个 PG 事务里提交/回滚。
  */
@@ -96,13 +95,13 @@ export class AuthRefreshSharedService {
     private readonly sysUserSharedService: SysUserSharedService,
     private readonly cryptoService: AppTechCryptoService,
     private readonly authSessionService: AuthSessionService,
-    // 拍板-4：refresh 也要看设备状态（封禁 / 锁定不得续 AT）
+    // refresh 也要看设备状态（封禁 / 锁定不得续 AT）
     private readonly cacheDeviceService: AppTechCacheDeviceService,
     private readonly deviceRepo: SysDeviceRepositoryService,
     private readonly cacheAuthzService: AppTechCacheAuthzService,
-    // P1-3/P1-6：端级策略（替换/共享/绝对上限）与 reuse detection 宽限期
+    // 端级策略（替换/共享/绝对上限）与 reuse detection 宽限期
     private readonly clientPolicyService: AuthClientPolicyService,
-    // P2-6：认证领域事件（登录替换 / RT 重用 / 会话生命周期）
+    // 认证领域事件（登录替换 / RT 重用 / 会话生命周期）
     private readonly authAuditService: AuthAuditService,
   ) {}
 
@@ -110,7 +109,6 @@ export class AuthRefreshSharedService {
 
   /**
    * @description check refresh token revoked by deviceId & userId
-   *
    * revoke-and-insert 后同维度多行：判「撤销」= 无未撤销现役行（恰一行语义，显式筛
    * revoked=false）；revokeReason 取最近一轮撤销行的值（无行 = 未登录/已清理，同样
    * 判撤销、reason 为 null —— 与单行时代的「查无行 → revoked」语义一致）。
@@ -133,18 +131,10 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * @description find refresh token through jti
-   *
-   * guard 入口校验腿（非事务、不锁）：查无**或已撤销** → 40102。撤销判定是
-   * revoke-and-insert 轮换（2026-10-27）的重放拦截第一道闸 —— 旧行轮换即置
-   * `revoked=true (reason=rotate)`，旧 jti 的任何后续请求（重放/错峰迟到）在 guard
-   * 层就死，不再进入轮换事务。锁与重放判定的职责下沉到轮换事务（见 getNewAccessToken）。
-   *
-   * RT-01（2026-12-11 安全复审）：撤销分支（reuse detection / 绝对过期）是**有副作用**
-   * 的写腿。只持 AT 的调用方（MFA verify 的三个端点）没有 RT 签名，必须由 `caller`
-   * 先证明 RT 行归属（userId + deviceId 均一致）才允许触发这些副作用；否则 A 的 AT +
-   * B 的旧 jti 就能撤销 B 的设备 RT / 会话（DoS）。refresh 自身（RT JWT 验签）不传
-   * `caller` —— RT 签名即凭据，bearer 语义不变。
+   * @description find refresh token through jti guard 入口校验腿（非事务、不锁）：查无**或已撤销** → 40102。撤销判定是 revoke-and-insert 轮换的重放拦截第一道闸 —— 旧行轮换即置
+   * `revoked=true (reason=rotate)`，旧 jti 的任何后续请求（重放/错峰迟到）在 guard 层就死，不再进入轮换事务。锁与重放判定的职责下沉到轮换事务（见 getNewAccessToken）。撤销分支（reuse detection / 绝对过期）是**有副作用**
+   * 的写腿。只持 AT 的调用方（MFA verify 的三个端点）没有 RT 签名，必须由 `caller` 先证明 RT 行归属（userId + deviceId 均一致）才允许触发这些副作用；否则 A 的 AT +
+   * B 的旧 jti 就能撤销 B 的设备 RT / 会话（DoS）。refresh 自身（RT JWT 验签）不传 `caller` —— RT 签名即凭据，bearer 语义不变。
    */
   async getTokenByJti(jti: string, caller?: { userId: string; deviceId: string }): Promise<string> {
     const target = await this.authRefreshRepo.findByJti(jti)
@@ -152,7 +142,7 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
 
-    // RT-01：归属校验必须先于下面任何撤销写腿（handleRevokedRefreshToken /
+    // 归属校验必须先于下面任何撤销写腿（handleRevokedRefreshToken /
     // 绝对过期撤销）。不一致按「行不存在」口径 40102，且不泄露行是否存在。
     if (
       caller !== undefined &&
@@ -166,9 +156,9 @@ export class AuthRefreshSharedService {
       await this.handleRevokedRefreshToken(target)
     }
 
-    // P1-6：绝对上限（滑动 TTL 仍有效也不能续）
+    // 绝对上限（滑动 TTL 仍有效也不能续）
     if (target.absoluteExpiresAt && AppDayjs(target.absoluteExpiresAt).isBefore(AppDayjs())) {
-      // P1-5（第三轮复审）：按端撤 RT、按 sid 删会话 —— 一个端到绝对上限不能连带
+      // 按端撤 RT、按 sid 删会话 —— 一个端到绝对上限不能连带
       // 同设备另一端的行/会话键；legacy 行（session_id=NULL）才退化为按设备清。
       await this.authRefreshRepo.updateRevokedAndReason(
         target.userId,
@@ -191,15 +181,10 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * P1-6：撤销行（旧 jti）的分类处理。
-   *
-   * - `revokeReason === rotate`：可能是并发刷新/多标签竞争（宽限期内，40102），也可能
-   *   是轮换后的令牌被重放（窗口外）。后者按 refresh token reuse detection 语义处理：
-   *   撤销该设备全部会话 + 告警（`[AuthMetrics] rt_reuse_detected`）+ 40124。
-   * - 其余撤销原因（登出/踢人/改密等）：40102。
-   *
-   * 判定依据是「后继现役行的年龄」：轮换写完新行后，宽限期内的旧 jti 请求属于正常
-   * 竞争；超过宽限期仍拿旧 jti 来换，说明持有者没有跟上轮换链。
+   * 撤销行（旧 jti）的分类处理。- `revokeReason === rotate`：可能是并发刷新/多标签竞争（宽限期内，40102），也可能
+   * 是轮换后的令牌被重放（窗口外）。后者按 refresh token reuse detection 语义处理：
+   * 撤销该设备全部会话 + 告警（`[AuthMetrics] rt_reuse_detected`）+ 40124。
+   * - 其余撤销原因（登出/踢人/改密等）：40102。判定依据是「后继现役行的年龄」：轮换写完新行后，宽限期内的旧 jti 请求属于正常竞争；超过宽限期仍拿旧 jti 来换，说明持有者没有跟上轮换链。
    */
   private async handleRevokedRefreshToken(
     record: AuthRefreshTokenEntity,
@@ -267,13 +252,9 @@ export class AuthRefreshSharedService {
 
   /**
    * @description jti → 会话归属（`userId` / `deviceId`）—— **凭 RT 认人**的唯一入口
-   *
-   * B7（批次 7）：`POST /auth/signout` 加 `JwtFree` 后不再有 AT payload，身份只能从
+   * `POST /auth/signout` 加 `JwtFree` 后不再有 AT payload，身份只能从
    * `RT_JTI` cookie 对应的行上取。行不存在 / 已撤销 → 40102（与入口 `JwtRefreshGuard`
-   * 同语义 —— 撤销行在 guard 层已经死，这里是纵深兜底）。
-   *
-   * 为什么不复用 `getTokenByJti`：那个返回的是解密后的**令牌串**（守卫验签用），
-   * 归属信息在行上；两件事分开，避免为了拿 userId 把令牌也解出来。
+   * 同语义 —— 撤销行在 guard 层已经死，这里是纵深兜底）。为什么不复用 `getTokenByJti`：那个返回的是解密后的**令牌串**（守卫验签用），归属信息在行上；两件事分开，避免为了拿 userId 把令牌也解出来。
    */
   async getRefreshSessionOwner(jti: string): Promise<{
     userId: string
@@ -295,13 +276,9 @@ export class AuthRefreshSharedService {
 
   /**
    * @description revoke refresh token for user device
-   *
-   * P0-4（2026-12-10）：撤销 RT 与删会话**同步**（after-commit）—— 旧实现两者分散在
-   * 调用方，凡漏一处就出现「RT 已撤销但会话键仍在」或反之的漂移。
-   *
-   * P1-5（2026-12-11）：同设备可并存多端会话。`options.clientType` 限定撤销范围到该端；
-   * `options.sessionId` 让会话键只删指定 sid（不再整设备清——否则 signout 一端会踢掉
-   * 同设备另一端）。
+   * 撤销 RT 与删会话**同步**（after-commit）—— 旧实现两者分散在调用方，凡漏一处就出现「RT 已撤销但会话键仍在」或反之的漂移。
+   * 同设备可并存多端会话。`options.clientType` 限定撤销范围到该端；
+   * `options.sessionId` 让会话键只删指定 sid（不再整设备清——否则 signout 一端会踢掉同设备另一端）。
    */
   async revokeRTForUserDevice(
     userId: string,
@@ -331,13 +308,9 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * @description 撤销某**设备**上所有用户的 refresh token（拍板-4：设备封禁踢下线）
-   *
+   * @description 撤销某**设备**上所有用户的 refresh token（设备封禁踢下线）
    * 与 revokeRTForUserDevice 的差别只有「范围」：封禁面向设备，调用方不知道这台设备上
-   * 登录过谁 —— 按 device_id 一次撤干净。
-   *
-   * P0-4：撤销后同步删这些用户在**该设备**上的会话（after-commit）。
-   *
+   * 登录过谁 —— 按 device_id 一次撤干净。撤销后同步删这些用户在**该设备**上的会话（after-commit）。
    * @returns 受影响的 userId 列表（供调用方清会话 / 权限 / MFA 缓存键）
    */
   async revokeRTForDevice(
@@ -362,11 +335,9 @@ export class AuthRefreshSharedService {
 
   /**
    * @description revoke refresh token for user
-   *
    * revoke-and-insert 后同设备多行 —— 按设备去重后逐设备全量撤销（撤销本身按
    * (user, device) 整维度生效，见 updateRevokedAndReason），避免每行重复 update。
-   *
-   * P0-4：撤销后同步删该用户**全部设备**的会话（after-commit；改密/全端登出语义）。
+   * 撤销后同步删该用户**全部设备**的会话（after-commit；改密/全端登出语义）。
    */
   async revokeRTForUser(
     userId: string,
@@ -386,11 +357,9 @@ export class AuthRefreshSharedService {
 
   /**
    * @description revoke expired refresh token by expiredAt, used for cron task
-   *
-   * F-39（顺带修正方法名里的 Cron 拼写错误）：原先 allSettled 之后只取 fulfilled，rejected 被
+   * （顺带修正方法名里的 Cron 拼写错误）：原先 allSettled 之后只取 fulfilled，rejected 被
    * **静默丢弃** —— 过期 RT 每 2 小时重试一次撤销，失败既不进日志也不计入返回数，于是
-   * 「过期令牌一直没被撤销」这件事永远不可见。现在逐条打 error（带原因），再汇总一行。
-   * 返回值口径不变：仍是**已撤销**的行（调用方按它清理 monitor 在线态）。
+   * 「过期令牌一直没被撤销」这件事永远不可见。现在逐条打 error（带原因），再汇总一行。返回值口径不变：仍是**已撤销**的行（调用方按它清理 monitor 在线态）。
    */
   async revokeExpiredRefreshTokenForCronJob() {
     const now = AppDayjs().toDate()
@@ -420,16 +389,9 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * @description used to ban unlimited signin
-   *
-   * duplicate sign-in 判据按「未撤销现役行」存在性：revoke-and-insert 后同维度恒多行
-   * （历轮 revoked 旧行），裸 findOne 取行不确定 —— 必须显式筛 revoked=false，否则
-   * 命中旧行会误放行重复登录。轮换不变量「未撤销行恒恰一行」保证该判据恒自洽。
-   *
-   * F-26：判据是 check-then-act 的读腿，**事务内必须持锁**（与轮换腿的
-   * `findByJti(jti, em, { lock: true })` 同口径）—— 锁把「判现役行 → 插/复活行」
-   * 串行化，否则两路并发登录各自读到 null 后各插一行，把「恰一行」变成两行。
-   * 该维度还没有任何行时锁不到行（PG 无间隙锁），由部分唯一索引
+   * @description used to ban unlimited signin duplicate sign-in 判据按「未撤销现役行」存在性：revoke-and-insert 后同维度恒多行
+   * （历轮 revoked 旧行），裸 findOne 取行不确定 —— 必须显式筛 revoked=false，否则命中旧行会误放行重复登录。轮换不变量「未撤销行恒恰一行」保证该判据恒自洽。判据是 check-then-act 的读腿，**事务内必须持锁**（与轮换腿的
+   * `findByJti(jti, em, { lock: true })` 同口径）—— 锁把「判现役行 → 插/复活行」串行化，否则两路并发登录各自读到 null 后各插一行，把「恰一行」变成两行。该维度还没有任何行时锁不到行（PG 无间隙锁），由部分唯一索引
    * uq_rt_active_device_user 兜底（见 generateRefreshToken 的 23505 翻译）。
    */
   async isCurrentUserInThisDeviceHasSignIn(
@@ -449,8 +411,7 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * @description 设备可用性闸门（拍板-4）：缓存优先、miss 回源 DB（与 DeviceGuard 同口径）
-   *
+   * @description 设备可用性闸门：缓存优先、miss 回源 DB（与 DeviceGuard 同口径）
    * 与 guard 的差别只有「谁来喊」：guard 管 HTTP 入口，这里管「服务层的续 AT 出口」。
    * 缓存被清空 / 过期不再等价于「设备不存在」——回源 sys_device 是真值，查无才拒绝。
    */
@@ -488,14 +449,10 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * @description rotate refresh token —— revoke-and-insert（2026-10-27，取代同 jti 原地换锁）
-   *
+   * @description rotate refresh token —— revoke-and-insert（取代同 jti 原地换锁）
    * 旧行置 `revoked=true (reason=rotate)`，再 INSERT 新行（新 jti、同 user/device、
    * 新 encrypted_token、新 expired_at），返回新 jti 供调用方回种 RT_JTI cookie。
-   *
-   * P0-4（2026-12-10）：轮换同时把 RT JWT 里的 `sid` 回填到 `session_id` 列
-   * （旧行可空 → 补写；新行必写）。RT 行因此可直接按会话定位/撤销，不再只靠 JWT 载荷
-   * 弱关联。
+   * 轮换同时把 RT JWT 里的 `sid` 回填到 `session_id` 列（旧行可空 → 补写；新行必写）。RT 行因此可直接按会话定位/撤销，不再只靠 JWT 载荷弱关联。
    */
   private async updateRefreshToken(
     oldDocument: AuthRefreshTokenEntity,
@@ -534,7 +491,7 @@ export class AuthRefreshSharedService {
           .add(this.tokenService.getRefreshTokenExpireSeconds(), 'seconds')
           .toDate(),
         sessionId,
-        // P1-2/P1-6：轮换不改变端类型，也不重置绝对上限
+        // 轮换不改变端类型，也不重置绝对上限
         clientType: claims?.clientType ?? oldDocument.clientType,
         realm: claims?.realm ?? oldDocument.realm,
         // 轮换不重置绝对上限；legacy 行（null）由调用方按 policy 回填后传入
@@ -551,18 +508,10 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * @description generate refresh token and insert into database
-   *
-   * F-26：并发安全两道闸
-   * 1. **读腿持锁**（isCurrentUserInThisDeviceHasSignIn → findActive...({ lock: true })）：
-   *    事务内把「判现役行 → 插/复活行」这组写串行化，正常并发第二路会读到胜者写下的
-   *    现役行 → 受控 40109；
-   * 2. **DB 部分唯一索引兜底**（uq_rt_active_device_user，migration 1793370000000）：
-   *    该维度此前没有任何行时读腿锁不到行（PG 无间隙锁），两路并发会同时走到 INSERT ——
-   *    索引让后到者撞 23505，这里翻译成**同一个**受控 40109，而不是裸露的驱动错误。
-   *    只认这个索引名：uq_jti 冲突是真正的 bug（jti 重复），不能被改写成「重复登录」。
-   * 读腿（findByDeviceIdAndUserId）也带上 em —— 否则它在事务外读，会看到与锁内
-   * 判定不一致的快照。
+   * @description generate refresh token and insert into database 并发安全两道闸 1. **读腿持锁**（isCurrentUserInThisDeviceHasSignIn → findActive...({ lock: true })）：
+   * 事务内把「判现役行 → 插/复活行」这组写串行化，正常并发第二路会读到胜者写下的现役行 → 受控 40109；2. **DB 部分唯一索引兜底**（uq_rt_active_device_user，migration 1793370000000）：
+   * 该维度此前没有任何行时读腿锁不到行（PG 无间隙锁），两路并发会同时走到 INSERT ——索引让后到者撞 23505，这里翻译成**同一个**受控 40109，而不是裸露的驱动错误。
+   * 只认这个索引名：uq_jti 冲突是真正的 bug（jti 重复），不能被改写成「重复登录」。读腿（findByDeviceIdAndUserId）也带上 em —— 否则它在事务外读，会看到与锁内判定不一致的快照。
    */
   async generateRefreshToken(
     userId: string,
@@ -582,7 +531,7 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionDuplicateSignIn()
     }
 
-    // P1-5（第三轮复审）：revive 只复用**本端**的历史行 —— 同设备另一端更新的行
+    // revive 只复用**本端**的历史行 —— 同设备另一端更新的行
     // 不能被改写成当前端（否则 miniapp 会话被劫持为 web、两端共享 jti）。
     const oldDocument = await this.authRefreshRepo.findByDeviceIdAndUserId(
       deviceId,
@@ -653,15 +602,10 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * P1-3：登录前按端级策略处理既有会话（拒绝 / 替换 / 共享 + 最大会话数）。
-   *
-   * 默认策略（`onNewLogin='reject'`）完全保留 P1 之前的行为：同设备已有现役 RT →
+   * 登录前按端级策略处理既有会话（拒绝 / 替换 / 共享 + 最大会话数）。默认策略（`onNewLogin='reject'`）完全保留 之前的行为：同设备已有现役 RT →
    * `generateRefreshToken` 抛 40109。只有 DB / env 把策略改成 replace/allow 时才在
-   * 这里撤销旧会话。
-   *
-   * 撤销的缓存删除走 `runAfterCommit`（登录链在 @WalnutTx 内）；旧行没有 sessionId
-   * （滚动升级窗口）时按设备整组同步删 —— 必须在**新会话创建之前**执行，否则会把
-   * 刚建的会话一起清掉。
+   * 这里撤销旧会话。撤销的缓存删除走 `runAfterCommit`（登录链在 @WalnutTx 内）；旧行没有 sessionId
+   * （滚动升级窗口）时按设备整组同步删 —— 必须在**新会话创建之前**执行，否则会把刚建的会话一起清掉。
    */
   async applyNewLoginPolicy(
     userId: string,
@@ -812,15 +756,10 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * RT-01：MFA verify 链的调用者绑定校验（`options.userId` 提供时才生效）。
-   *
+   * MFA verify 链的调用者绑定校验（`options.userId` 提供时才生效）。
    * 这些端点只有 AT（全局 JWT guard 已验签）而**没有** RT 签名，RT JWT 里的 jti 只是
-   * 客户端带来的一个随机串 —— 不绑定调用者就能做到「A 的 AT + B 的 jti」：
-   * 1. 轮换出 B 的 AT（身份混淆）；
-   * 2. 借撤销分支触发 B 的 RT / 会话撤销（DoS）。
-   *
-   * 因此归属不一致一律按 40102 拒绝，且必须在任何撤销写腿 / 轮换写腿之前完成。
-   * refresh 链（RT 签名已验）不传 userId，行为不变。
+   * 客户端带来的一个随机串 —— 不绑定调用者就能做到「A 的 AT + B 的 jti」：1. 轮换出 B 的 AT（身份混淆）；2. 借撤销分支触发 B 的 RT / 会话撤销（DoS）。
+   * 因此归属不一致一律按 40102 拒绝，且必须在任何撤销写腿 / 轮换写腿之前完成。refresh 链（RT 签名已验）不传 userId，行为不变。
    */
   private assertMfaCallerOwnsRefreshToken(
     record: AuthRefreshTokenEntity,
@@ -838,26 +777,10 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * @description refresh access token and refresh token together
-   *
-   * B7b 归一：refresh 表（含轮换写腿）与 user/role 读腿同为 PG —— 单 em 单事务，
-   * revoke（过期兜底）与 rotate 同回滚。
-   *
-   * revoke-and-insert（2026-10-27，第三次迭代，取代 P0-1 的入口密文快照比对）：
-   * 锁内 `findByJti(jti, em, { lock: true })` 读旧行并校验后，旧行置撤销（reason=rotate）、
-   * INSERT 新行 —— 轮换后的旧 jti 在行级永久作废，重放/错峰请求无论何时到达都被
-   * 「已撤销」判定拦下（guard 层 getTokenByJti 第一道闸 + 此处锁内读到的撤销行第二道闸）。
-   * G1 并发实测驱动：悲观锁只串行化「读校验+撤销+插入」这组写（防并发双插/丢更新），
-   * 等锁者醒来读到的是已撤销的旧行 → 受控 40102，恰 1 路成功变为确定性成立
-   * （快照比对只挡真正同时到达的请求，错峰到达在入口各读最新快照后都能合法轮换，
-   * 实测出过 2×20000，故废弃）。返回 `{ accessToken, jti }` —— jti 是新行 jti，
-   * 调用方（refresh / mfa / totp / webauthn 四个 HTTP 端点）必须用它回种 RT_JTI cookie，
-   * 否则客户端下次 refresh 拿旧 jti 必 40102。
-   *
-   * RT-01（2026-12-11 安全复审）：MFA 链通过 `options.userId` 传入 **AT 的 userId**，
-   * 本方法据此把 RT 行绑定到调用者（userId + deviceId）。绑定失败 → 40102，不签发、
-   * 不产生任何撤销副作用；legacy 行（`session_id IS NULL`）不接受 MFA 轮换（40101，
-   * 客户端先 refresh 让 updateRefreshToken 回填 sid 后重试）。
+   * 轮换 AT/RT：单 em 单事务（PG），锁内校验旧行 → 置撤销（rotate）→ INSERT 新行；
+   * 旧 jti 行级永久作废，重放被「已撤销」拦下。返回的新 jti 必须回种 RT_JTI cookie，
+   * 否则下次 refresh 必 40102。MFA 链用 `options.userId` 绑定 RT 归属（不一致 40102，
+   * legacy sid NULL 拒绝轮换 40101）。
    */
   async getNewAccessToken(
     jti: string,
@@ -866,15 +789,15 @@ export class AuthRefreshSharedService {
     em?: EntityManager,
     options?: {
       clientType?: IWalnutAdminClientType
-      /** RT-01：仅持 AT 的调用方 userId（MFA verify 链）；refresh 链不传 */
+      /** 仅持 AT 的调用方 userId（MFA verify 链）；refresh 链不传 */
       userId?: string
     },
   ): Promise<{ accessToken: string; jti: string }> {
-    // P2（第二轮复审）：绝对过期的撤销必须在事务**外**完成 —— 事务内写后抛错会整体
+    // 绝对过期的撤销必须在事务**外**完成 —— 事务内写后抛错会整体
     // 回滚，撤销落不了库（旧实现）。这里先用非事务读判一次，命中即撤 RT + 会话并 40123。
     const preCheck = await this.authRefreshRepo.findByJti(jti)
 
-    // RT-01：这个分支会按行撤销 RT + 会话 → 归属校验必须先做。否则 A 的 AT + B 的
+    // 这个分支会按行撤销 RT + 会话 → 归属校验必须先做。否则 A 的 AT + B 的
     // 已绝对过期 jti 就能撤销 B 的设备会话（DoS）。
     if (preCheck !== null) {
       this.assertMfaCallerOwnsRefreshToken(preCheck, deviceId, options?.userId)
@@ -905,12 +828,12 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
 
-    // RT-01：锁内读到行之后、任何撤销分支之前再校验一次归属（入口到事务之间行可能
+    // 锁内读到行之后、任何撤销分支之前再校验一次归属（入口到事务之间行可能
     // 被并发改写；这里以锁内快照为准）。
     this.assertMfaCallerOwnsRefreshToken(record, deviceId, options?.userId)
 
     // token revoked（并发/顺序重放：胜者已把旧行置撤销，等锁者读到撤销行在此被拦；
-    // P1-6：轮换旧 jti 超过宽限期被重放 → 撤销该设备全部会话 + 40124）
+    // 轮换旧 jti 超过宽限期被重放 → 撤销该设备全部会话 + 40124）
     if (record.revoked) {
       await this.handleRevokedRefreshToken(record, em)
     }
@@ -920,7 +843,7 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
 
-    // P0-4：RT JWT 的 sid 与行上的 session_id 必须一致；旧行（session_id 为空）在
+    // RT JWT 的 sid 与行上的 session_id 必须一致；旧行（session_id 为空）在
     // updateRefreshToken 里回填。不一致说明 cookie RT 被换到别的会话上 —— 拒绝。
     if (
       record.sessionId !== null &&
@@ -932,10 +855,9 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
 
-    // RT-01②：legacy 行（session_id IS NULL）没有会话绑定，不接受 MFA 轮换 —— 否则
+    // ②：legacy 行（session_id IS NULL）没有会话绑定，不接受 MFA 轮换 —— 否则
     // 同用户同设备上另一端的会话可借它换发（sid 由调用方 AT 决定、行上无对照）。
-    // 返回 40101 引导客户端先走一次 refresh：updateRefreshToken 会用 RT JWT 的 sid
-    // 回填该列，之后 MFA verify 即可正常轮换。
+    // 返回 40101 引导客户端先走一次 refresh：updateRefreshToken 会用 RT JWT 的 sid 回填该列，之后 MFA verify 即可正常轮换。
     if (options?.userId !== undefined && record.sessionId === null) {
       this.logger.warn(
         `MFA refresh rotation denied: legacy RT row without session_id (jti=${record.jti})`,
@@ -943,11 +865,11 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionAccessTokenExpired()
     }
 
-    // P1-2：跨端混用拒绝 —— 请求声明的端与 RT 行不一致。强制开关关闭时只观察
+    // 跨端混用拒绝 —— 请求声明的端与 RT 行不一致。强制开关关闭时只观察
     // （滚动升级窗口里客户端可能还没带 header）。
     const rowClientType = record.clientType ?? 'admin-web'
     if (options?.clientType !== undefined && options.clientType !== rowClientType) {
-      // P1-3：该端策略显式允许 share_token 时，客户端声明不一致不算违规
+      // 该端策略显式允许 share_token 时，客户端声明不一致不算违规
       const shareAllowed = await this.clientPolicyService.isShareTokenAllowed(
         record.realm ?? 'admin',
         rowClientType,
@@ -967,7 +889,7 @@ export class AuthRefreshSharedService {
       }
     }
 
-    // P1-3（第二轮复审）：端被停用（policy.status=false）后旧 RT 不得继续换发 ——
+    // 端被停用（policy.status=false）后旧 RT 不得继续换发 ——
     // 否则“停用端”只影响新登录，旧会话仍能刷到绝对 TTL。
     const rowRealm = record.realm ?? 'admin'
     const policy = await this.clientPolicyService.resolve(rowRealm, rowClientType)
@@ -975,7 +897,7 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionClientNotAllowed()
     }
 
-    // P1-6：绝对上限 —— 到点即拒绝（撤销由上面的非事务预检完成；事务内抛错会回滚，
+    // 绝对上限 —— 到点即拒绝（撤销由上面的非事务预检完成；事务内抛错会回滚，
     // 不在这里补写）。
     let rotatedAbsoluteExpiresAt = record.absoluteExpiresAt
     if (record.absoluteExpiresAt && AppDayjs(record.absoluteExpiresAt).isBefore(AppDayjs())) {
@@ -992,20 +914,19 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
 
-    // P2（第二轮复审）：legacy 行 absolute_expires_at=NULL —— 轮换时按当前策略回填，
+    // legacy 行 absolute_expires_at=NULL —— 轮换时按当前策略回填，
     // 避免旧会话永远没有绝对上限（迁移已回填 expired_at，这里覆盖迁移后新建的坏行）。
     if (rotatedAbsoluteExpiresAt === null) {
       const ttl = await this.clientPolicyService.resolveAbsoluteTtlSeconds(policy)
       rotatedAbsoluteExpiresAt = AppDayjs().add(ttl, 'seconds').toDate()
     }
 
-    // Step 1.5 - 设备状态闸门（拍板-4，服务层纵深）
-    // controller 已不再是 DeviceFree（DeviceGuard 在前），这里再拦一次是**故意的冗余**：
+    // Step 1.5 - 设备状态闸门（服务层纵深） controller 已不再是 DeviceFree（DeviceGuard 在前），这里再拦一次是**故意的冗余**：
     // 该方法是所有续 AT 路径的唯一出口，即使将来有人再给 refresh 端点加回 DeviceFree、
     // 或经 mfa / totp / webauthn 端点间接走到这里，被封禁的设备也拿不到新 AT。
     await this.assertDeviceUsable(record.deviceId)
 
-    // 架构复审 P0：授权版本在**读角色之前**取一次，签 AT 前再复读 —— 否则
+    // 授权版本在**读角色之前**取一次，签 AT 前再复读 —— 否则
     // 「读角色（旧）→ 并发角色变更 INCR → 读 av（新）」会用新 av 给旧角色签名，
     // 版本校验通过但权限已回退。两次不一致 ⇒ 40120（事务回滚，客户端重试）。
     const avBefore = await this.cacheAuthzService.getVersion(record.userId)
@@ -1045,10 +966,10 @@ export class AuthRefreshSharedService {
     // Step 6 - touch auth session ttl
     await this.authSessionService.touchAuthSessionTTL(record.userId, record.deviceId, sessionId)
 
-    // P0-1：不再 touch MFA verified 缓存 —— 旧实现每次刷新把 TTL 拉满到 RT 有效期，
+    // 不再 touch MFA verified 缓存 —— 旧实现每次刷新把 TTL 拉满到 RT 有效期，
     // 一次验证被无限续期。现在缓存 TTL 固定为 AT 有效期，刷新不延长。
 
-    // P0-2：签 AT 前复读授权版本，必须与读角色前一致（防角色读→版本读竞态）
+    // 签 AT 前复读授权版本，必须与读角色前一致（防角色读→版本读竞态）
     const av = await this.cacheAuthzService.getVersion(record.userId)
     if (av !== avBefore) {
       throw new WalnutAdminExceptionAuthzVersionStale()
@@ -1060,7 +981,7 @@ export class AuthRefreshSharedService {
       av,
     })
 
-    // P0-5：刷新时重建实时授权快照（tokenPayload 来自本次实时 DB 读）
+    // 刷新时重建实时授权快照（tokenPayload 来自本次实时 DB 读）
     try {
       await this.cacheAuthzService.setLiveSnapshot(record.userId, {
         av,

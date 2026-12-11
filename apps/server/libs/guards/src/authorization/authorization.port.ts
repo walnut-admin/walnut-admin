@@ -2,15 +2,13 @@ import type { IWalnutAdminDataScopeDescriptor } from '@walnut-server/db'
 import type { IWalnutAdminClientType, IWalnutAdminRealm, RoleModeType } from '@walnut/contract'
 
 /**
- * 授权决策端口（P2-1，2026-12-11）。
- *
+ * 授权决策端口。
  * Guard 只依赖本端口，不再直接注入 `SysMenuSharedService` / `SysRoleSharedService` /
  * `AppTechCachePermissionsService`。未来接 ABAC / OpenFGA / Casbin 时替换绑定即可，
  * Guard 与端点装饰器零改动。
- *
  * 默认实现 `RbacAuthorizationProvider`（libs/guards 装配层）：
  * - 读现有 `sys_user_role` / `sys_role` / `sys_role_menu` / `sys_menu` 的**实时 membership**；
- * - 不建 `sys_permission` 表（D4 默认）；
+ * - 不建 `sys_permission` 表（默认）；
  * - `realm` / `clientType` 参与过滤与未来扩展，客户端传服务端权威值（AT claims）。
  */
 export const WALNUT_ADMIN_AUTHORIZATION_PROVIDER = Symbol('WALNUT_ADMIN_AUTHORIZATION_PROVIDER')
@@ -21,7 +19,6 @@ export interface IWalnutAdminAuthorizationRoleSnapshot {
   roleIds: string[]
   /**
    * 有效角色名（同上）。
-   *
    * `sys_role.role_name` 没有值域 CHECK（只在 realm 内唯一）—— 允许自定义角色，
    * 因此类型是 `string[]`：内置角色用 `Role` 常量比较，自定义角色是任意 string。
    */

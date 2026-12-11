@@ -14,18 +14,10 @@ import { SysUserOauthEntity } from './user_oauth/entity/user-oauth.entity'
 import { SysUserPreferenceEntity } from './user_preference/entity/user-preference.entity'
 
 /**
- * 身份内核的回收站恢复器登记（libs 解耦批 7，登记制）。
- *
- * 七个身份栈实体在 `SysIdentityModule` 装配期登记进
- * `WalnutAdminRecoverableRegistry` —— 回收站（libs/system 的 deleted）不再 import 任何
- * identity 实体去拼清单。
- *
- * - `sys_user` 用组合恢复器（外围表 FK CASCADE，需按 userId 重放 identity / preference /
- *   device / mfa / lock / oauth 快照，P2-18 / P2-22）；
- * - 其余六张外围表用通用恢复器（快照行原样插回）。
- *
- * `registerIdentityRecoverables` 同时被 dto-entity drift spec 调用（在纯注册表实例上
- * 重放运行期登记），与 Nest 装配走**同一份**登记逻辑。
+ * 身份内核的回收站恢复器登记（登记制）。七个身份栈实体在 `SysIdentityModule` 装配期登记进 `WalnutAdminRecoverableRegistry` —— 回收站（libs/system 的 deleted）不再 import 任何
+ * identity 实体去拼清单。- `sys_user` 用组合恢复器（外围表 FK CASCADE，需按 userId 重放 identity / preference /
+ * device / mfa / lock / oauth 快照）；- 其余六张外围表用通用恢复器（快照行原样插回）。
+ * `registerIdentityRecoverables` 同时被 dto-entity drift spec 调用（在纯注册表实例上重放运行期登记），与 Nest 装配走**同一份**登记逻辑。
  */
 export function registerIdentityRecoverables(registry: WalnutAdminRecoverableRegistry): void {
   registry.register({

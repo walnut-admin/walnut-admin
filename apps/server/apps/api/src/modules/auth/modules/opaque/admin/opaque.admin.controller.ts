@@ -56,7 +56,7 @@ export class AuthOpaqueAdminController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: AuthOpaqueFinishChangePasswordForAdminDTO,
   ) {
-    // B7b 归一：signout 的 refresh 写腿迁 PG —— 单 em
+    // 归一：signout 的 refresh 写腿迁 PG —— 单 em
     return this.authOpaqueAdminService.finishChangePassword(dto, ctx.em, actor.userId)
   }
 
@@ -78,7 +78,7 @@ export class AuthOpaqueAdminController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: AuthOpaqueClearPasswordForAdminDTO,
   ) {
-    // B7a 签名适配：identity 腿迁 PG —— 传 ctx.em
+    // 签名适配：identity 腿迁 PG —— 传 ctx.em
     return this.authOpaqueAdminService.clearPassword(dto.id, ctx.em, actor.userId)
   }
 }

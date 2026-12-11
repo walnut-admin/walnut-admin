@@ -5,8 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthMfaController } from '../mfa.controller'
 
 /**
- * P2 收口（2026-12-11）：`/auth/mfa/verify` 的端上下文解析必须先于任何写腿。
- *
+ * `/auth/mfa/verify` 的端上下文解析必须先于任何写腿。
  * 非法 `x-client-type` 若在轮换之后才解析，响应会是 40099，但 RT 已撤销 + 新 jti 已
  * 回种 cookie —— 原生端拿不到 body 里的新 jti，永久丢失轮换后的令牌。
  * 这里用 controller 单测钉调用顺序（HTTP 全链证据见 authz-p0.api-spec）。

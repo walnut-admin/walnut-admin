@@ -12,9 +12,8 @@ import { WalnutAdminGuardSign } from '../sign.guard'
 /**
  * G3 / G4（guard 分支覆盖补齐批）：sign.guard 的拒绝分支单测 ——
  * - G3：必需头缺失、时间戳非数字、ticket cookie 与缓存不一致 40112、AES key 缓存缺失
- *   40113、timingSafeCompare 长度不等 → false（40112）；
- * - G4：已登录（req.user 在场）时双因子派生失败 → 40112（P0-2：不降级单因子）。
- *
+ * 40113、timingSafeCompare 长度不等 → false（40112）；
+ * - G4：已登录（req.user 在场）时双因子派生失败 → 40112（不降级单因子）。
  * HTTP 级已由 guard-matrix.api-spec 覆盖「签名篡改 / 时间窗 / nonce / ticket 自动签发」，
  * 这里补的是需要精确构造缓存态、在 HTTP 上要么不可达要么依赖外部时序的分支。
  */

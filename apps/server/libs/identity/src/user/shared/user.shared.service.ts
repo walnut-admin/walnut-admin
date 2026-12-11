@@ -55,12 +55,9 @@ export class SysUserSharedService {
     const functionalRole = await this.cacheAppSettingsService.getFunctionalRole()
     const effectiveRealm = realm ?? payload.realm ?? 'admin'
 
-    // B5 订正脚本落地后 functionalRole.defaultRole 是 role 的 v5 uuid（phase3-plan §5
-    // 残留窗口 2）—— PG 侧按 uuid 语义直用，不再有 ObjectId 包装。
-    //
-    // P1-1：默认角色只挂在 admin realm。app realm 的默认角色/权限集是 P1-8 的端侧
-    // 登录批次范围（当前 app 自助注册会在 checkUserAndRoleStatus 处受控失败，
-    // 而不是被塞进后台 visitor 角色轴）。
+    // 订正脚本落地后 functionalRole.defaultRole 是 role 的 v5 uuid（phase3-plan §5
+    // 残留窗口 2）—— PG 侧按 uuid 语义直用，不再有 ObjectId 包装。默认角色只挂在 admin realm。app realm 的默认角色/权限集是 的端侧
+    // 登录范围（当前 app 自助注册会在 checkUserAndRoleStatus 处受控失败，而不是被塞进后台 visitor 角色轴）。
     const assignDefaultRole = effectiveRealm === 'admin'
 
     return this.sysUserRepoService.createUser(
@@ -117,20 +114,10 @@ export class SysUserSharedService {
   }
 
   /**
-   * @description user change role
-   *
-   * P2-19（2026-10-29）：准入判据从 **effective** roleMode 改为用户行值 `role_mode`。
-   *
-   * effective 值只在 `app.functional.role` 显式配 LOCAL scope 时才跟随行值；零配置
-   * 部署（GLOBAL/combinable）下它恒为 COMBINE，旧判据因此对所有用户恒 40000 ——
-   * 前端角色切换入口也随之失效。switchRole 是「用户在自己的 junction 角色间切换」，
-   * 与权限合并的计算口径无关：行值 switchable + 目标角色在 junction 内即允许
-   * （`switchRoleMode` 只写行值，本判据下发即生效）。
-   *
-   * 注意（AUTHZ-01 / 2026-12-11）：AT payload 的 `roleMode`/`currentRoleName` 仍是
-   * 登录时的行值快照；**guard 的 root/visitor 判定已统一经 AuthorizationProvider 取
-   * `effectiveRoleMode`**，不要再新增按 AT 行值短路的守卫（否则 GLOBAL=COMBINE 下
-   * 「junction 有 root、current=visitor」会出现口径分裂）。本方法的准入判据不受影响。
+   * @description user change role 准入判据从 **effective** roleMode 改为用户行值 `role_mode`。effective 值只在 `app.functional.role` 显式配 LOCAL scope 时才跟随行值；零配置部署（GLOBAL/combinable）下它恒为 COMBINE，旧判据因此对所有用户恒 40000 ——
+   * 前端角色切换入口也随之失效。switchRole 是「用户在自己的 junction 角色间切换」，与权限合并的计算口径无关：行值 switchable + 目标角色在 junction 内即允许
+   * （`switchRoleMode` 只写行值，本判据下发即生效）。注意：AT payload 的 `roleMode`/`currentRoleName` 仍是登录时的行值快照；**guard 的 root/visitor 判定已统一经 AuthorizationProvider 取
+   * `effectiveRoleMode`**，不要再新增按 AT 行值短路的守卫（否则 GLOBAL=COMBINE 下「junction 有 root、current=visitor」会出现口径分裂）。本方法的准入判据不受影响。
    */
   async switchRole(userId: string, roleId: string) {
     const user = await this.sysUserRepoService.findUserByUserId(userId)
@@ -150,7 +137,7 @@ export class SysUserSharedService {
       throw new WalnutAdminExceptionBadRequest()
     }
 
-    // P1-6（第二轮复审）：授权版本必须在**写库之前** INCR。旧顺序先写 currentRole
+    // 授权版本必须在**写库之前** INCR。旧顺序先写 currentRole
     // 再 bump —— bump 失败时 DB 已切换、旧 AT 版本未失效（fail-open）。bump 失败即 5xx，
     // DB 未动；bump 成功但写入失败只是多拒一次旧 AT（fail-closed）。
     await this.cacheAuthzService.bumpVersion(userId)
@@ -177,7 +164,7 @@ export class SysUserSharedService {
       throw new WalnutAdminExceptionDataNotFound()
     }
 
-    // P1-6：先 bump 后写（理由同 switchRole：bump 失败不得留下“已写库但旧 AT 未失效”）
+    // 先 bump 后写（理由同 switchRole：bump 失败不得留下“已写库但旧 AT 未失效”）
     await this.cacheAuthzService.bumpVersion(userId)
 
     const updated = await this.sysUserRepoService.findUserByIdAndUpdate(userId, { roleMode })
@@ -191,8 +178,7 @@ export class SysUserSharedService {
 
   /**
    * @description get access token payload when user existed
-   *
-   * P1-2：`clientType` 由登录入口传入并写入 AT claims（`ct`）；未传时保持旧行为
+   * `clientType` 由登录入口传入并写入 AT claims（`ct`）；未传时保持旧行为
    * （无 ct，刷新/策略按 admin-web 兼容）。
    */
   async getAccessTokenPayloadWhenUserExisted(
@@ -201,8 +187,7 @@ export class SysUserSharedService {
     em?: EntityManager,
     clientType?: IWalnutAdminClientType,
   ) {
-    // P0（第二轮架构复审）：av 必须在**角色组装之前**读取。旧顺序先读角色、后读 av，
-    // T1（读角色）~T2（读 av）之间发生的角色变更会签出「新 av + 旧 root 角色」。
+    // av 必须在**角色组装之前**读取。旧顺序先读角色、后读 av，T1（读角色）~T2（读 av）之间发生的角色变更会签出「新 av + 旧 root 角色」。
     // 先读 av 后读角色：若期间发生 bump，AT 的旧 av 会在 generateAuthTokens 的复读
     // 比较中判为 40120（客户端重试），不会用旧角色冒充新版本。
     const av = await this.cacheAuthzService.getVersion(payload.id)
@@ -227,13 +212,9 @@ export class SysUserSharedService {
 
   /**
    * @description get access token payload after automatic sign up for non exist user
-   *
-   * P1-9：**app realm 的匿名注册受控拒绝**。app realm 的默认角色/权限轴是 P1-8 的
-   * 端侧登录批次范围，当前没有可授予的 app 角色（seed 只有 admin realm 的 visitor）。
-   * 旧实现会给 app realm 新用户写零角色行并**照常签发 AT** —— 登录在后续
-   * `checkUserAndRoleStatus` 才失败，留下一段「有会话、零角色」的半可用状态。
-   * 这里在**建用户之前**拦下：realm 不是 admin 即 40108 Signup Banned，绝不签出
-   * 零角色会话。等 P1-8 定义 app 角色轴后，把本闸替换成「授予该角色」即可。
+   * **app realm 的匿名注册受控拒绝**。app realm 的默认角色/权限轴是 的端侧登录范围，当前没有可授予的 app 角色（seed 只有 admin realm 的 visitor）。
+   * 旧实现会给 app realm 新用户写零角色行并**照常签发 AT** —— 登录在后续 `checkUserAndRoleStatus` 才失败，留下一段「有会话、零角色」的半可用状态。
+   * 这里在**建用户之前**拦下：realm 不是 admin 即 40108 Signup Banned，绝不签出零角色会话。等 定义 app 角色轴后，把本闸替换成「授予该角色」即可。
    */
   async getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
     payload: Partial<SysUserEntity>,
@@ -242,7 +223,7 @@ export class SysUserSharedService {
     clientType?: IWalnutAdminClientType,
   ) {
     // Step 0 - realm 闸（purpose-built：不建零角色半可用会话）
-    // P1-1：新用户 realm 跟随登录入口（clientType → realm）
+    // 新用户 realm 跟随登录入口（clientType → realm）
     const realm: IWalnutAdminRealm =
       clientType !== undefined ? getRealmByClientType(clientType) : (payload.realm ?? 'admin')
 
@@ -253,7 +234,7 @@ export class SysUserSharedService {
     // Step 1 - sign up for the non exist user
     const user = await this.createForAuthUser(payload, em, realm)
 
-    // P0：同 getAccessTokenPayloadWhenUserExisted —— av 先于角色组装读取
+    // 同 getAccessTokenPayloadWhenUserExisted —— av 先于角色组装读取
     const av = await this.cacheAuthzService.getVersion(user.id)
 
     // Step 2 - populate role infos
@@ -273,7 +254,7 @@ export class SysUserSharedService {
 
   /**
    * @description get user with populated role through condition
-   * （B7a 起供 refresh.shared 等跨模块消费方复用 —— Mongo 版为实体的 populate 方法）
+   * （供 refresh.shared 等跨模块消费方复用 —— Mongo 版为实体的 populate 方法）
    */
   async getUserWithPopulatedRoles<T extends SysUserEntity>(user: T, em?: EntityManager) {
     return this.sysUserRepoService.attachPopulatedRoles(user, em)

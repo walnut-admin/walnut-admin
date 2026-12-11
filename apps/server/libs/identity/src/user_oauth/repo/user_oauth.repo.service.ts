@@ -7,13 +7,13 @@ import { DataSource } from 'typeorm'
 import { SysUserOauthEntity } from '../entity/user-oauth.entity'
 
 /**
- * B7a 迁移：Mongo model → PG 命名连接 DataSource。方法面与 Mongo 版一一对齐：
+ * 迁移：Mongo model → PG 命名连接 DataSource。方法面与 Mongo 版一一对齐：
  *
  * - 事务句柄 `dbSession: ClientSession` → `em?: EntityManager`（缺省连接级 manager）；
- * - `new Types.ObjectId(userId)` 包装摘除（phase3-plan §4 B7 项），uuid 直传；
+ * - `new Types.ObjectId(userId)` 包装摘除（phase3-plan §4 项），uuid 直传；
  * - bindOAuthForUser 的 upsert 对照：Mongo 查询键 (userId, provider) 命中即更新
- *   providerId、未命中插入（returnDocument: 'after'）—— PG 侧 check-then-write 复刻，
- *   uq_oauth (provider, provider_id) 的唯一性约束由 DB 承接（同一外部账号只能绑一个用户）。
+ * providerId、未命中插入（returnDocument: 'after'）—— PG 侧 check-then-write 复刻，
+ * uq_oauth (provider, provider_id) 的唯一性约束由 DB 承接（同一外部账号只能绑一个用户）。
  */
 @Injectable()
 export class SysUserOAuthRepositoryService {

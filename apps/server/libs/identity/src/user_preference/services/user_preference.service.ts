@@ -23,18 +23,14 @@ import {
 import { SysUserPreferenceBasicRepository } from '../user_preference.basic.repository'
 
 /**
- * B7b 迁移 + **F-31 重构（裁决 Q6=b）：数据访问已下沉 repo** ——
- * 原先服务直持 `DataSource` + `getRepository(SysUserPreferenceEntity)`（B1 定案「原先无
- * repo 的模块随迁移补数据面」把这件事收口在服务里，绕过了「controller 级 service 不许触达
- * 数据层」的硬规矩）。现在数据面在同目录的 `SysUserPreferenceBasicRepository`
+ * 迁移 + ** 重构数据访问已下沉 repo** ——
+ * 原先服务直持 `DataSource` + `getRepository(SysUserPreferenceEntity)`（「原先无
+ * repo 的模块随迁移补数据面」把这件事收口在服务里，绕过了「controller 级 service 不许触达数据层」的硬规矩）。现在数据面在同目录的 `SysUserPreferenceBasicRepository`
  * （三种 Repository 模式之一：同模块 CRUD = Basic Repository），本服务只做编排
- * （默认偏好组装 + 按 userId 分发）。
- *
- * 行为零变化（SQL 语义、em 透传、返回形状全部照旧，细节见仓库头注释）：
- * - `new Types.ObjectId(userId)` 包装全部摘除，uuid 直传（phase3-plan §4 B7 项）；
+ * （默认偏好组装 + 按 userId 分发）。行为零变化（SQL 语义、em 透传、返回形状全部照旧，细节见仓库头注释）：
+ * - `new Types.ObjectId(userId)` 包装全部摘除，uuid 直传（phase3-plan §4 项）；
  * - 四个 `findOneAndUpdate(upsert)` 在仓库侧仍是 `INSERT ... ON CONFLICT (user_id)
- *   DO UPDATE`；bindPreferenceForUser 的 exists + create 语义原样保留；
- * - 事务句柄 em 仍逐层透传给仓库（缺省 = 连接级 manager）。
+ * DO UPDATE`；bindPreferenceForUser 的 exists + create 语义原样保留；- 事务句柄 em 仍逐层透传给仓库（缺省 = 连接级 manager）。
  */
 @Injectable()
 export class SysUserPreferenceService {

@@ -22,7 +22,7 @@ import {
 } from '../identity.const'
 import { IdentitySendDTO, IdentityVerifyDTO } from './identity.dto'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/user_identity.schema.ts 的
+// schema/ 并入 dto/（原 schema/user_identity.schema.ts 的
 // SysUserIdentityModel 改名 SysUserIdentityDTOBase），装饰器与字段本体零改动
 
 export class SysUserIdentityDTOBase extends WalnutAdminCommonBasicModel {
@@ -148,12 +148,9 @@ export class SysUserIdentityUpdateDTO extends RealPartialType(SysUserIdentityCre
   }
 }
 
-// DTO for list request
-// P1-6① 修复（2026-10-28）：空类在全局 forbidUnknownValues 下恒被判定为 "unknown value"
-// （40099），端点经 HTTP 不可用。这里用一个**不约束任何键**的校验元数据占位，列表读腿
-// 本来也不消费任何过滤字段（userId 由 token 注入）。
-// F-38：占位改用项目的 object 校验器（内部即 class-validator 的 Allow），不裸挂
-// class-validator —— 它同时只补 Allow、不产生 swagger 字段，文档面与之前完全一致。
+// DTO for list request ① 修复：空类在全局 forbidUnknownValues 下恒被判定为 "unknown value"
+// （40099），端点经 HTTP 不可用。这里用一个**不约束任何键**的校验元数据占位，列表读腿本来也不消费任何过滤字段（userId 由 token 注入）。
+// 占位改用项目的 object 校验器（内部即 class-validator 的 Allow），不裸挂 class-validator —— 它同时只补 Allow、不产生 swagger 字段，文档面与之前完全一致。
 export class SysUserIdentityListDTO {
   @WalnutAdminDecoratorValidatorObject({ required: false })
   readonly _marker: never
@@ -232,8 +229,8 @@ export class SysUserIdentityBindRequestDTO extends IdentityVerifyDTO {
     Object.assign(this, partial)
   }
 
-  // P1-6② 修复：缺省视为 false（swagger default 不参与校验，不物化时缺字段 40099）。
-  // F-38：不再裸挂 class-validator 的 IsOptional —— 用项目 transformer 把上面装饰器里声明的
+  // ② 修复：缺省视为 false（swagger default 不参与校验，不物化时缺字段 40099）。
+  // 不再裸挂 class-validator 的 IsOptional —— 用项目 transformer 把上面装饰器里声明的
   // default 真正物化（缺省 / 显式 null → false），校验因此天然放行，且默认值只有一个真源。
   @WalnutAdminDecoratorTransformDefault(false, false, { toClassOnly: true })
   @WalnutAdminDecoratorFieldBoolean({

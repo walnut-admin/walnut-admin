@@ -4,8 +4,7 @@ import { digestLogIdentifier } from '../../../shared/log-privacy'
 import { AuthOpaqueUserStrategy } from '../opaque.user.strategy'
 
 /**
- * P3（安全复审，2026-12-11）：OPAQUE 登录入口不把 userName / finish 原文写进日志。
- *
+ * OPAQUE 登录入口不把 userName / finish 原文写进日志。
  * finish 是 OPAQUE 协议产物（口令证明），此前被整串 logger.log —— 既泄露账号
  * 标识也泄露协议材料。现在只允许 userName 摘要 + finish 长度。
  */

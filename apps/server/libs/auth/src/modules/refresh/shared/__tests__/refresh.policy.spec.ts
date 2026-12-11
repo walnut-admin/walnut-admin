@@ -6,8 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { AuthRefreshSharedService } from '../refresh.shared.service'
 
 /**
- * P1-3（第二轮复审）：`applyNewLoginPolicy` 的行为矩阵。
- *
+ * `applyNewLoginPolicy` 的行为矩阵。
  * 四类策略必须真实落到 RT 行与 session 清理上：
  * - reject：同设备 / 并发关闭的异设备 → 不撤销，交由 generateRefreshToken 抛 40109；
  * - replace(same_client)：只撤同 realm 同端；

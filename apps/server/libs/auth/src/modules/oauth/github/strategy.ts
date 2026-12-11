@@ -23,7 +23,7 @@ interface OAuthGitHubUserResponse {
   avatar_url: string
 }
 
-/** `GET https://api.github.com/user/emails` 的数组元素（GitHub REST 文档的 Email 对象）。 */
+/** `GET https://api.github.com/user/emails` 的数组元素（GitHub REST 文档的 Email 对象）。*/
 interface OAuthGitHubEmailItem {
   email: string
   primary: boolean
@@ -31,10 +31,10 @@ interface OAuthGitHubEmailItem {
   visibility: string | null
 }
 
-/** 交给 passport 的 profile：GitHub 原始用户对象 + 归一化的 provider / email。 */
+/** 交给 passport 的 profile：GitHub 原始用户对象 + 归一化的 provider / email。*/
 type OAuthGitHubProfile = OAuthGitHubUserResponse & { provider: 'github' }
 
-/** `userProfile` 的完成回调；err 形状对齐 `passport-oauth2` 基类的 done 签名。 */
+/** `userProfile` 的完成回调；err 形状对齐 `passport-oauth2` 基类的 done 签名。*/
 type OAuthGitHubProfileCallback = (err?: Error | null, profile?: OAuthGitHubProfile) => void
 
 /**

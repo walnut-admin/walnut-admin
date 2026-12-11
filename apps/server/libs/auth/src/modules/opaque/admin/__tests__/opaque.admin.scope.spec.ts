@@ -4,11 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthOpaqueAdminService } from '../opaque.admin.service'
 
 /**
- * P2-4（2026-12-11）：管理端按 id 操作用户的部门天花板收口。
- *
- * 背景（AUTHZ-17）：清密 / 改密操作的是 RLS 豁免表（`sys_user_identity`），行级策略
+ * 管理端按 id 操作用户的部门天花板收口。
+ * 背景：清密 / 改密操作的是 RLS 豁免表（`sys_user_identity`），行级策略
  * 拦不住；服务层必须在写路径之前调用 `DataScopeService.assertUserInScope`。
- *
  * 本用例钉住三条写入口（start / finish / clear）都在**任何数据写之前**做判定，
  * 受限管理员越出部门天花板时直接 40105。
  */

@@ -12,10 +12,9 @@ import { JwtAccessTokenStrategy } from '../jwt-access.strategy'
 
 /**
  * JWT strategy 的三层校验（按时间顺序）：
- * 1. F-42：验签算法钉死 HS256；
- * 2. P0-4：会话键存在性（旧批）；
- * 3. P0-2 / P0-5（2026-12-10）：授权版本 `av` 比对 + 实时授权快照覆盖。
- *
+ * 1.：验签算法钉死 HS256；
+ * 2.：会话键存在性（旧批）；
+ * 3. /：授权版本 `av` 比对 + 实时授权快照覆盖。
  * 本文件直接驱动 strategy.authenticate（套接 passport 的 success / fail / error
  * 三出口），把「签名层通过之后」的每条判据拆成独立用例。
  */

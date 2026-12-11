@@ -6,24 +6,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminDecoratorThrottle, WalnutAdminGuardThrottler } from '../throttler.guard'
 
 /**
- * throttler.guard.ts:44-80 —— 动态 `ttl` / `blockDuration` 覆盖（P1-10，2026-10-28 修复）
- *
- * 观测点只有一个：`ThrottlerStorage.increment(key, ttl, limit, blockDuration, name)` 的入参。
- * 这是 `handleRequest` 唯一的下游副作用（超限判定/封禁窗口都在 storage 里算），所以断言
- * 落在它上面等价于断言「守卫最终交给了 storage 什么」。
- *
- * | 场景 | limit | ttl | blockDuration | 为什么钉这个 |
- * |------|-------|-----|---------------|--------------|
- * | 无装饰器（全局默认桶） | 120 | 10000 | 10000 | 三个值原样下传，全局桶不被动态逻辑改写 |
- * | 装饰器 limit=4 / ttl=60（秒） | 4 | 60000 | **60000** | P1-10：blockDuration 必须跟动态 ttl 同步 |
- * | 动态 ttl = NaN | 4 | 10000 | 10000 | `Number.isFinite` 挡住坏配置，退回全局值（不写 NaN） |
- * | 动态 limit = Infinity | 120 | 60000 | 60000 | 两条覆盖互相独立：坏 limit 不拖累 ttl/blockDuration |
- * | 容器里取不到服务 | 120 | 10000 | 10000 | `isNil(service)` 整段跳过，不抛 |
- *
- * **负对照（第二行）**：修复前的行为是「只改 ttl、blockDuration 留全局 10000」
- * （throttler.guard.ts:41-43 的注释就是这条）。把第 66 行 `blockDuration = ttl` 删掉,
- * 「装饰器覆盖」用例的 `blockDuration` 断言立刻红 —— 那正是连发攻击者「block 过后每
- * 全局 ttl 又能再打 limit 发」的窗口。
+ * throttler 动态 `ttl` / `blockDuration` 覆盖：观测点是
+ * `ThrottlerStorage.increment(key, ttl, limit, blockDuration, name)` 的入参。
+ * - 无装饰器：120 / 10000 / 10000（全局桶原样下传）；
+ * - limit=4 + ttl=60s：4 / 60000 / 60000（blockDuration 跟动态 ttl 同步）；
+ * - ttl=NaN：4 / 10000 / 10000（Number.isFinite 挡坏配置，不写 NaN）；
+ * - limit=Infinity：120 / 60000 / 60000（两条覆盖互相独立）；
+ * 负对照：删掉 `blockDuration = ttl` 后装饰器用例立即红 —— block 过后不能再打。
  */
 
 /** 全局默认桶：与 libs/throttle/src/throttler.service.ts:41-42 同形（ttl 秒 → 毫秒、limit 原值） */

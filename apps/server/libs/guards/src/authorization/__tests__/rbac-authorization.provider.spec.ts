@@ -5,8 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RbacAuthorizationProvider } from '../rbac-authorization.provider'
 
 /**
- * P2-1：默认 RBAC 端口实现。
- *
+ * 默认 RBAC 端口实现。
  * 判据：
  * 1. 用户级快照（`AUTH:USER:AUTHZ:<userId>:<av>`）命中时不再打库；
  * 2. 快照缺失时读实时 membership（junction × role），按 realm / status 过滤；
@@ -25,7 +24,7 @@ function createProvider(
     snapshot?: Record<string, unknown> | null
     roles?: Array<{ id: string; roleName: string; status: boolean; realm: string }>
     boundRoleIds?: string[]
-    /** 角色菜单的 realm（AUTHZ-03 跨域过滤用；缺省 admin） */
+    /** 角色菜单的 realm（跨域过滤用；缺省 admin） */
     menuRealm?: string
     /** visitor 可见菜单（findVisibleMenusByRealm；缺省空） */
     visibleMenus?: Array<{ permission: string | null }>

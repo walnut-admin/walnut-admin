@@ -84,9 +84,9 @@ export class SysUserMfaDeviceVerifyTotpDTO extends RealPickType(SysUserDeviceDTO
   'trusted',
 ] as const) {
   @WalnutAdminDecoratorFieldString({
-    // P3-23（2026-10-29）：同一端点兼收 TOTP（6 位数字）与备用码（12 位字母数字，
+    // 同一端点兼收 TOTP（6 位数字）与备用码（12 位字母数字，
     // 可带分隔符 → 最长 14 字符）—— 通道由 service 先 TOTP 后备用码回落判定。
-    // C6 起上下限取 `@walnut/contract`（admin 验证码输入框引用同一份）。
+    // 起上下限取 `@walnut/contract`（admin 验证码输入框引用同一份）。
     validateOptions: {
       maxLen: BACKUP_CODE_MAX_LENGTH,
       minLen: VERIFY_CODE_LENGTH,

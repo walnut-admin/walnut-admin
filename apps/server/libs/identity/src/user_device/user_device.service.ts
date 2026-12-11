@@ -16,9 +16,9 @@ import { SysUserLockSharedService } from '../user_lock/shared/user_lock.shared.s
 import { SysUserDeviceRepositoryService } from './repo/user_device.repo.service'
 
 /**
- * B6 迁移：populate 链（user_device → device → monitor_user）两表均已迁 PG，改为按
+ * 迁移：populate 链（user_device → device → monitor_user）两表均已迁 PG，改为按
  * 业务键 device_id 应用层装回（对照 Mongo 版 populate 出参字段，形态不变）；事务句柄
- * `dbSession` → `em`。B7b 归一：doSignout 的 refresh 写腿亦迁 PG —— forceQuit /
+ * `dbSession` → `em`。归一：doSignout 的 refresh 写腿亦迁 PG —— forceQuit /
  * lock / unlock 的双句柄收成单 em。
  */
 @Injectable()
@@ -36,9 +36,7 @@ export class SysUserDeviceService {
   ) {}
 
   /**
-   * @description get current user device list
-   *
-   * 性能（2026-11-29 user_device 列表 N+1 治理）：旧实现每台设备 2 条点查
+   * @description get current user device list 性能（user_device 列表 N+1 治理）：旧实现每台设备 2 条点查
    * （`findDeviceByDeviceId` + `findFirstByDeviceId`，后者仅在 device 命中时发），
    * 包在裸全量 `Promise.all` 里 —— N 台设备 = N ~ 2N 条查询，设备多时会打爆连接池。
    * 现在固定「1 条列表读 + 2 条批量读（设备 / monitor）」+ 内存装配。
@@ -47,7 +45,7 @@ export class SysUserDeviceService {
     const list = await this.userDeviceRepo.findAllDevicesForCurrentUser(userId)
 
     // 空集直接返回：旧实现对空数组的两个 Promise.all 本来就不发查询，这里提前返回
-    // 保证「0 设备 = 0 条批量读」（`IN ()` 在 PG 也是语法错误）
+    // 保证「0 设备 = 0 条批量读」（`IN` 在 PG 也是语法错误）
     if (list.length === 0) {
       return []
     }

@@ -2,14 +2,12 @@ import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract
 import { Injectable, Logger } from '@nestjs/common'
 
 /**
- * 认证/会话领域事件（P2-6，2026-12-11）。
- *
+ * 认证/会话领域事件。
  * 设计边界（不新增基础设施）：
  * - 结构化日志 `[AuthAudit] {...}`：可被采集器按 `event` / `outcome` 检索，天然可回放；
- * - 进程内计数器：`getMetricsSnapshot()` 供单测/诊断读取，生产可观测面是日志行；
+ * - 进程内计数器：`getMetricsSnapshot` 供单测/诊断读取，生产可观测面是日志行；
  * - **不写新表**：登录失败/成功明细仍在 `sys_log_auth`，本服务只补「会话生命周期」
- *   与「二级认证」这类此前只有零散 logger.log 的事件。
- *
+ * 与「二级认证」这类此前只有零散 logger.log 的事件。
  * 隐私：只记录 id（userId / targetUserId / actorId / deviceId / sessionId）与枚举原因，
  * 不记录 token、验证码、口令或 PII。
  */

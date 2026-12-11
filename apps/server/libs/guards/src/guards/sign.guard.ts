@@ -41,24 +41,13 @@ export function WalnutAdminGuardSignFree() {
 }
 
 /**
- * 签名验证守卫（支持单因子/双因子 HMAC）
- *
- * 签名模式：
- * 1. 【未登录】单因子模式：HMAC-SHA256(raw, aesKey)
- *    - 用于注册、握手等公开接口
- *    - 仅使用设备握手时协商的 AES Key
- *
- * 2. 【已登录】双因子模式：HMAC-SHA256(raw, sessionDerivedKey)
- *    - 用于需要身份认证的接口
- *    - sessionDerivedKey = HKDF(sessionKeyHash, aesKey, info)
- *    - 结合用户会话和设备密钥，安全性更高
- *
- * 安全特性：
- * 1. RSA 证书握手（防止中间人攻击）
- * 2. 时间戳验证（防止重放攻击，5 分钟窗口）
- * 3. Nonce 去重（防止重放攻击）
- * 4. Sign Ticket 验证（额外的会话绑定）
- * 5. 多因子 HMAC 签名（METHOD + PATH + BODY + timestamp + nonce + ua）
+ * 签名验证守卫（支持单因子/双因子 HMAC）。
+ * 1. 未登录：单因子 HMAC-SHA256(raw, aesKey)，用于注册、握手等公开接口；
+ * 2. 已登录：双因子 HMAC-SHA256(raw, sessionDerivedKey)，
+ * sessionDerivedKey = HKDF(sessionKeyHash, aesKey, info)。
+ * 安全特性：RSA 证书握手防中间人；timestamp 5 分钟窗口 + nonce 去重防重放；
+ * Sign Ticket 做会话绑定；多因子 HMAC 覆盖 METHOD + PATH + BODY + timestamp +
+ * nonce + ua。
  */
 @Injectable()
 export class WalnutAdminGuardSign implements CanActivate {
@@ -79,7 +68,7 @@ export class WalnutAdminGuardSign implements CanActivate {
     private readonly configService: ConfigService,
     @Inject(WALNUT_ADMIN_LOCK) private readonly lockService: WalnutLockService,
     private readonly tokenService: AppTokenService,
-    /** P1-7：端级安全档位（@Optional 仅单测/最小上下文；缺失按 admin-web 最严） */
+    /** 端级安全档位（@Optional 仅单测/最小上下文；缺失按 admin-web 最严） */
     @Optional()
     private readonly clientPolicyService?: AuthClientPolicyService,
   ) {}
@@ -117,14 +106,14 @@ export class WalnutAdminGuardSign implements CanActivate {
     const req = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
 
     // 2. Postman 调试豁免（生产环境应移除）
-    // F-44：这是噪声过滤，**不是安全边界** —— isPostman 已被 isDev 门住（生产恒 false），
+    // 这是噪声过滤，**不是安全边界** —— isPostman 已被 isDev 门住（生产恒 false），
     // 权威说明见 apps/api/src/middleware/src/user-agent.middleware.ts 的 isPostmanRuntimeRequest。
     if (req.isPostman) {
       this.logger.warn('Sign guard: bypassed for Postman request')
       return true
     }
 
-    // 2.5 P1-7（2026-12-11）：端级档位 —— `require_sign=false` 的端跳过签名校验。
+    // 2.5：端级档位 —— `require_sign=false` 的端跳过签名校验。
     // 已登录请求的 clientType 取 AT claim（服务端签发，权威）；未登录取声明，非法声明
     // 回落 admin-web（默认 require_sign=true，fail-closed）。策略读取失败同样不跳过。
     const clientType = resolveGuardRequestClientType(req)
@@ -197,7 +186,7 @@ export class WalnutAdminGuardSign implements CanActivate {
 
     // 12. 安全比对签名（防止时序攻击）
     if (!this.timingSafeCompare(sign, serverSign)) {
-      // F-06：原文（server 签名 + 完整 raw body）不入日志 —— raw 里是请求体（登录密码、
+      // 原文（server 签名 + 完整 raw body）不入日志 —— raw 里是请求体（登录密码、
       // 验证码、PII），签名本身泄漏则 attacker 可直接重放。改打摘要：同一 raw 在两侧算出的
       // 摘要一致即可判定「原文一致但密钥不同」，排障信息不丢。
       this.logger.error(
@@ -223,14 +212,9 @@ export class WalnutAdminGuardSign implements CanActivate {
     const nonce = req.headers[RequestHeaders.NONCE.toLowerCase()] as string
     const timestamp = req.headers[RequestHeaders.TIMESTAMP.toLowerCase()] as string
     const deviceId = getWalnutAdminCookie(req, WalnutAdminConstCookieKeys.DEVICE_ID)
-    // SIGN_TICKET 用 String 版本（与 device.guard.ts 的 DEVICE_ID 同口径）：cookie-parser 对
-    // 「带 s: 前缀但签名不对」—— 即 APP_COOKIE_SECRET 轮换后的旧 cookie —— 返回 `false` 而不是
-    // undefined，`isNil(false)` 是 false ⇒ 裸取值会让它进「与缓存不符」分支：本意抛 40112，
-    // 实测连那一步都到不了 —— 该分支的日志摘要先炸（`secretDigest(false)` 的 `update(false)`
-    // 触发 ERR_INVALID_ARG_TYPE ⇒ 50000，与 CAP guard 当年同形）。两种都**没有自愈路径**：缓存里
-    // 那枚 ticket 还在 ⇒ 重签腿永远走不到 ⇒ 只能人工清 cookie。
-    // 归一成「缺失」之后走重签：服务端用缓存值重发一枚能验签的 cookie。
-    // 签名**合法**但与缓存不符仍是 40112 —— 那条语义不变（同块的正对照守着它）。
+    // SIGN_TICKET 用 String 版本（同 DEVICE_ID）：cookie-parser 对签名错误的旧 cookie
+    // 返回 false 而非 undefined，裸取值会进「与缓存不符」分支且日志摘要先崩（update(false)）。
+    // 归一成缺失后走重签；签名合法但与缓存不符仍是 40112。
     const signTicket = getWalnutAdminCookieString(req, WalnutAdminConstCookieKeys.SIGN_TICKET)
 
     if (!sign || !ua || !nonce || !timestamp || !deviceId) {
@@ -273,7 +257,7 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 验证并记录 Nonce（P2-11，2026-10-29：SET NX EX 原子判重）
+   * 验证并记录 Nonce（：SET NX EX 原子判重）
    */
   private async validateAndRecordNonce(nonce: string) {
     // 验证格式
@@ -304,7 +288,7 @@ export class WalnutAdminGuardSign implements CanActivate {
     // 缓存存在 - 快速路径(无锁)
     if (!isNil(cachedSignTicket)) {
       if (!isNil(signTicket) && signTicket !== cachedSignTicket) {
-        // F-06：signTicket 是会话绑定的凭据（Cookie 值，可被直接回放），error 级日志会落盘
+        // signTicket 是会话绑定的凭据（Cookie 值，可被直接回放），error 级日志会落盘
         // —— 同样只打摘要。
         this.logger.error(
           `Sign guard: sign ticket mismatch\n` +
@@ -375,17 +359,14 @@ export class WalnutAdminGuardSign implements CanActivate {
       throw new WalnutAdminExceptionExpiredSignature()
     }
 
-    // F-06：aesKey 是握手协商的会话密钥（HMAC 的 key），任何长度前缀都不该入日志；
+    // aesKey 是握手协商的会话密钥（HMAC 的 key），任何长度前缀都不该入日志；
     // 打长度即可区分「拿到了空值 / 拿到了完整密钥」。
     this.logger.debug(`Sign guard: aesKey length => ${aesKey.length}`)
     return aesKey
   }
 
   /**
-   * 计算单因子签名（未登录模式）
-   *
-   * 公式：HMAC-SHA256(raw, aesKey)
-   *
+   * 计算单因子签名（未登录模式）公式：HMAC-SHA256(raw, aesKey)
    * @param raw 签名原文
    * @param aesKey 设备握手时协商的 AES 密钥
    * @returns 签名（hex 编码）
@@ -395,22 +376,8 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 计算双因子签名（已登录模式）
-   *
-   * 公式：HMAC-SHA256(raw, sessionDerivedKey)
-   * 其中：sessionDerivedKey = HKDF(sessionKeyHash, aesKey, info)
-   *
-   * 双因子优势：
-   * 1. 结合用户会话（session key）和设备密钥（aes key）
-   * 2. 即使 AES Key 泄露，攻击者也无法伪造其他用户的签名
-   * 3. 支持按用户粒度吊销签名能力
-   *
-   * @param raw 签名原文
-   * @param userId User ID
-   * @param deviceId Device ID
-   * @param sessionId 会话 ID
-   * @param aesKey 设备握手时协商的 AES 密钥
-   * @returns 签名（hex 编码）
+   * 计算双因子签名（已登录）：HMAC-SHA256(raw, HKDF(sessionKeyHash, aesKey, info))。
+   * 结合用户会话与设备密钥：AES key 泄露也无法伪造其他用户签名，且支持按用户吊销。
    */
   private async computeDualFactorSignature(
     raw: string,
@@ -428,7 +395,7 @@ export class WalnutAdminGuardSign implements CanActivate {
     )
 
     if (!derivedSignKey) {
-      // P0-2 修复（2026-10-28）：req.user 存在时双因子派生失败**直接拒绝**，不再降级单因子。
+      // req.user 存在时双因子派生失败**直接拒绝**，不再降级单因子。
       // 降级曾让「正确签名的伪造 AT + 设备 aesKey + 显式单因子签名」绕过会话绑定
       // （会话吊销对自选签名模式的客户端不设防）；未登录请求仍走单因子（登录/握手端点）。
       this.logger.error(
@@ -446,8 +413,7 @@ export class WalnutAdminGuardSign implements CanActivate {
 
   /**
    * 日志用摘要（sha256 前 8 个十六进制字符）
-   *
-   * F-06：签名 / 签名原文（含请求体）不得入日志。摘要足以支撑排障判断
+   * 签名 / 签名原文（含请求体）不得入日志。摘要足以支撑排障判断
    * （「两侧算的是不是同一份原文」「客户端送来的签名有没有变」），但无法反推原文或密钥。
    */
   private secretDigest(value: string) {

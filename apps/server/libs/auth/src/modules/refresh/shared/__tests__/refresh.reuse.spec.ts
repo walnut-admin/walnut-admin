@@ -13,15 +13,12 @@ import { describe, expect, it } from 'vitest'
 import { AuthRefreshSharedService } from '../refresh.shared.service'
 
 /**
- * P1-2 / P1-6（2026-12-11）：RT 重用检测、绝对上限、跨端混用拒绝。
- *
- * 判定口径：
+ * RT 重用检测、绝对上限、跨端混用拒绝。判定口径：
  * - 旧 jti（revoked + reason=rotate）在**宽限期外**重放 = reuse detection：
- *   撤销该设备全部会话 + 40124；宽限期内（并发刷新/多标签竞争）= 40102。
+ * 撤销该设备全部会话 + 40124；宽限期内（并发刷新/多标签竞争）= 40102。
  * - `absolute_expires_at` 到点 → 40123（滑动 TTL 不能再续）。
  * - 请求声明的 clientType 与 RT 行不一致：强制开关开启 → 40121，关闭只观察。
- *
- * RT-01（2026-12-11 安全复审）：MFA verify 链只持 AT —— `getNewAccessToken` /
+ * MFA verify 链只持 AT —— `getNewAccessToken` /
  * `getTokenByJti` 通过可选的调用者 userId/deviceId 绑定 RT 行归属；不一致 40102 且
  * **不触发任何撤销副作用**；legacy `session_id IS NULL` 行不接受 MFA 轮换。
  */
@@ -208,7 +205,7 @@ describe('authRefreshSharedService.getTokenByJti：P1-6 重用检测', () => {
       )
     }
 
-    // P1-5（第三轮复审）：只撤该行所属端，并按 sid 精确删会话（不连带同设备另一端）
+    // 只撤该行所属端，并按 sid 精确删会话（不连带同设备另一端）
     expect(updates).toEqual([[USER_ID, DEVICE_ID, true, undefined, 'versionUpgrade', 'admin-web']])
     expect(revocations).toEqual([[USER_ID, DEVICE_ID, SESSION_UUID]])
   })

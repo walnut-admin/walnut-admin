@@ -13,14 +13,13 @@ import { AuthGoogleService } from './google.service'
 
 /**
  * Google FedCM id_token 的 JWKS 端点。
- *
- * P1-10：旧的编译期 `google-jwk.ts` 快照已删除 —— Google 轮换签名密钥后，未发版的
+ * 旧的编译期 `google-jwk.ts` 快照已删除 —— Google 轮换签名密钥后，未发版的
  * 服务会持续验签失败（kid 未命中也没有刷新重试）。`createRemoteJWKSet` 自带缓存 +
  * cooldown 内的刷新重试，密钥轮换不再需要重启/发版。
  */
 const GOOGLE_JWKS_URL = new URL('https://www.googleapis.com/oauth2/v3/certs')
 
-/** 只打 sub 的短摘要（P1-10：id_token 的 email/name/picture 不再进任何日志） */
+/** 只打 sub 的短摘要（id_token 的 email/name/picture 不再进任何日志） */
 function subDigest(sub: string): string {
   return createHash('sha256').update(sub).digest('hex').slice(0, 12)
 }
@@ -68,7 +67,7 @@ export class AuthGoogleStrategy extends PassportStrategy(
       }
 
       // 远程 JWKS 依据 token header 的 kid 选键；未命中时按 cooldown 重新拉取。
-      // P1（安全复审）：显式钉死 RS256 —— Google id_token 只用 RSA；不传 algorithms
+      // 显式钉死 RS256 —— Google id_token 只用 RSA；不传 algorithms
       // 时 jose 会接受 JWKS 里任意可用的 alg（算法降级面）。
       const { payload } = await jwtVerify(idToken, this.jwks, {
         issuer: ['https://accounts.google.com', 'accounts.google.com'],
@@ -76,7 +75,7 @@ export class AuthGoogleStrategy extends PassportStrategy(
         algorithms: ['RS256'],
       })
 
-      // AUTHZ-10：不校验 email_verified 时，非 Gmail 邮箱的账号可信度不足
+      // 不校验 email_verified 时，非 Gmail 邮箱的账号可信度不足
       if (payload.email_verified !== true) {
         throw new Error('Google email is not verified')
       }
@@ -109,7 +108,7 @@ export class AuthGoogleStrategy extends PassportStrategy(
       throw new WalnutAdminExceptionOAuthFailed()
     }
 
-    // P1-10：PII 清理 —— 原先 logger.log(JSON.stringify(ticket)) 把 email/name/sub/
+    // PII 清理 —— 原先 logger.log(JSON.stringify(ticket)) 把 email/name/sub/
     // picture 全量写进日志；这里只留 sub 的短摘要（可关联排障、不可反查身份）
     this.logger.log(`validate google sub: ${subDigest(ticket.sub)}`)
 

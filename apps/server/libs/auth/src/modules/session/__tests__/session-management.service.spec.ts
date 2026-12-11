@@ -5,8 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { AuthSessionManagementService } from '../session-management.service'
 
 /**
- * P1-5（2026-12-11）：会话列表 / 按 sid 踢 / 全端登出。
- *
+ * 会话列表 / 按 sid 踢 / 全端登出。
  * 数据源口径：`auth_refresh_token` 现役行（revoked=false）；sid 在 RT JWT 里是
  * 32 位 hex，在 PG uuid 列里带连字符 —— 两态都要能命中。
  */
@@ -111,7 +110,7 @@ describe('authSessionManagementService.revokeSessionBySid', () => {
       true,
       undefined,
       'userKickOther',
-      // P1-5：只撤该 sid 所属端
+      // 只撤该 sid 所属端
       'admin-web',
     ])
     expect(sessionRevs).toEqual([

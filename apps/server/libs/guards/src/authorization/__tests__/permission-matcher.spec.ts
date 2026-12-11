@@ -8,8 +8,7 @@ import {
 } from '../permission-matcher'
 
 /**
- * P2-2（2026-12-11）：PermissionMatcher 纯函数。
- *
+ * PermissionMatcher 纯函数。
  * 重点钉住「容易被实现成反向」的三条：
  * - 通配符只在**授予侧**（`system:user:*` / `art.*` 匹配具体需求串，反之不成立）；
  * - `*` 只有 root 能过（非 root 的 `*` 授予串不产生匹配）；

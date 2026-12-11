@@ -1,4 +1,4 @@
-/* eslint-disable no-restricted-syntax -- 登录/鉴权系统通道：本服务是 user 的「系统读腿」（AT payload 组装、junction 实时 membership、角色切换校验、恢复），必须在无 ALS 上下文的 guard 链里直连库；行级数据权限只覆盖 HTTP 处理器内的基类仓库，见 common/repository/data-scope.ts 豁免清单。 */
+/* eslint-disable no-restricted-syntax -- 登录/鉴权系统通道：本服务是 user 的「系统读腿」（AT payload 组装、junction 实时 membership、角色切换校验、恢复），必须在无 ALS 上下文的 guard 链里直连库；行级数据权限只覆盖 HTTP 处理器内的基类仓库，见 common/repository/data-scope.ts 豁免清单。*/
 import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
@@ -12,7 +12,6 @@ import { SysUserEntity } from '../entity/user.entity'
 
 /**
  * 批量写 `IN (...)` 的分块大小。
- *
  * 判据：PG 的绑定参数上限是 65535，500 个 id / 语句远低于上限；同时把单条 UPDATE 的
  * 行锁范围与语句耗时压成「可预测的小块」（cron 没有外层事务，逐块提交即可）。
  */
@@ -29,14 +28,13 @@ export interface ISysUserPopulated extends SysUserEntity {
 }
 
 /**
- * B7a 迁移：Mongo model → PG 命名连接 DataSource。
- *
- * - 跨模块消费的仓库服务直持 DataSource（B2 lang.repo.service / B6 user_device 同款形态）；
+ * 迁移：Mongo model → PG 命名连接 DataSource。
+ * - 跨模块消费的仓库服务直持 DataSource（lang.repo.service / user_device 同款形态）；
  * - 方法面与 Mongo 版一一对齐，事务句柄 `dbSession?: ClientSession` → `em?: EntityManager`
- *   （缺省连接级 manager）；auth 系消费方在 B7c 归一前传 `ctx.em`；
- * - `new Types.ObjectId(userId)` 包装全部摘除（phase3-plan §4 B7 项）：uuid 直传；
+ * （缺省连接级 manager）；auth 系消费方在 归一前传 `ctx.em`；
+ * - `new Types.ObjectId(userId)` 包装全部摘除（phase3-plan §4 项）：uuid 直传；
  * - roles_list：Mongo 版 populate virtual → sys_user_role junction JOIN
- *   （phase2 4.1；Mongo 版读出的是 sys_role 文档数组，PG 侧为 sys_role 行数组，字段同名）。
+ * （phase2 4.1；Mongo 版读出的是 sys_role 文档数组，PG 侧为 sys_role 行数组，字段同名）。
  */
 @Injectable()
 export class SysUserRepositoryService {
@@ -85,7 +83,7 @@ export class SysUserRepositoryService {
   }
 
   /**
-   * @description 某部门集合下的全部 userId（数据权限二期批 1：部门移动/删除时的
+   * @description 某部门集合下的全部 userId（数据权限：部门移动/删除时的
    * 缓存失效反查腿 —— dept.service 经 DataScopeService.invalidateForDept* 调用）
    */
   async findUserIdsByDeptIds(deptIds: string[], em?: EntityManager): Promise<string[]> {
@@ -126,8 +124,7 @@ export class SysUserRepositoryService {
 
   /**
    * @description 用户维度已开启 `mfa_setup` 的 id 集合（MFA 收敛 cron 的候选集）
-   *
-   * 只取主键：旧实现 `findAllUsers()` 把 sys_user 整行（含密码散列、jsonb 配置等）
+   * 只取主键：旧实现 `findAllUsers` 把 sys_user 整行（含密码散列、jsonb 配置等）
    * 全表载入内存后再 filter —— 用户量大时既费 IO 也费 GC，判据只需要 id。
    */
   async findUserIdsWithMfaSetup(em?: EntityManager): Promise<string[]> {
@@ -141,14 +138,10 @@ export class SysUserRepositoryService {
   }
 
   /**
-   * @description 按 id 集合批量写 `mfa_setup`（MFA 收敛 cron）
-   *
-   * 旧实现逐用户 `findOne + save`：每个用户 2 条语句、且各自包一层 system 事务
+   * @description 按 id 集合批量写 `mfa_setup`（MFA 收敛 cron）旧实现逐用户 `findOne + save`：每个用户 2 条语句、且各自包一层 system 事务
    * （BEGIN / set_config / SELECT / UPDATE / COMMIT）。这里一条 UPDATE 覆盖一块 id，
    * 语句数与用户数无关；分块的理由见 `USER_ID_CHUNK_SIZE`。
-   *
-   * @returns 实际更新行数（不存在的 id 不计数 —— 对齐 `findUserByIdAndUpdate` 命中不到
-   *   就返回 null、静默跳过的语义）
+   * @returns 实际更新行数（不存在的 id 不计数 —— 对齐 `findUserByIdAndUpdate` 命中不到就返回 null、静默跳过的语义）
    */
   async updateMfaSetupByIds(ids: string[], mfaSetup: boolean, em?: EntityManager): Promise<number> {
     if (ids.length === 0) {
@@ -207,9 +200,7 @@ export class SysUserRepositoryService {
   /**
    * @description 某 user 的角色行（Mongo 版 populate virtual 的 junction 读腿）。
    * 对照 Mongo 版 populate 无 match —— 不筛 role.status，状态判定在业务层
-   * （user.shared.checkUserAndRoleStatus）。
-   *
-   * P1-1：传入 `realm` 时只返回该账号域的角色 —— app 用户不会进入 admin 角色轴
+   * （user.shared.checkUserAndRoleStatus）。传入 `realm` 时只返回该账号域的角色 —— app 用户不会进入 admin 角色轴
    * （junction 里若残留跨域绑定，也不参与 AT 快照 / root 短路 / 权限计算）。
    */
   async populatedRolesList(
@@ -218,11 +209,8 @@ export class SysUserRepositoryService {
     realm?: IWalnutAdminRealm | null,
   ): Promise<SysRoleEntity[]> {
     // sys_role / sys_user_role 都是 RLS 豁免表（junction 与全局配置），池级 manager 安全
-    //
-    // P0-5（2026-12-10）：显式按 junction 的 role_id 排序 —— 旧实现没有 ORDER BY，
-    // `roleNames[0]` 由数据库返回顺序决定（不同查询计划/不同库可能不同）。`role_id ASC`
-    // 是 junction 复合主键的第二列，等价于「junction 内的稳定顺序」；root 短路已改成
-    // `roleNames.includes(root)`（不再依赖首位），这里的顺序只影响展示与回退取首角色。
+    // 显式按 junction 的 role_id 排序 —— 旧实现没有 ORDER BY，`roleNames[0]` 由数据库返回顺序决定（不同查询计划/不同库可能不同）。`role_id ASC`
+    // 是 junction 复合主键的第二列，等价于「junction 内的稳定顺序」；root 短路已改成 `roleNames.includes(root)`（不再依赖首位），这里的顺序只影响展示与回退取首角色。
     const query = (em ?? this.dataSource.manager)
       .createQueryBuilder(SysRoleEntity, 'role')
       .innerJoin(SysUserRoleEntity, 'user_role', 'user_role.roleId = role.id')

@@ -9,13 +9,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthSharedService } from '../shared.service'
 
 /**
- * P0-4（2026-12-10）：同设备重复登录 40109 不留孤儿 session。
- *
+ * 同设备重复登录 40109 不留孤儿 session。
  * `generateAuthTokens` 的顺序是「先建 Redis 会话 → 再抢 RT 行」；RT 冲突时 PG 事务
  * 回滚，但 Redis 会话键不是事务的一部分。旧实现留下一个无人引用、TTL 与 RT 同长的
- * 会话键（AUTHZ-27）。这里钉：40109 路径必须补偿删除**本次新建的** session。
- *
- * 顺带钉 P0-2：登录签发的 AT 带 `av`，并写实时授权快照。
+ * 会话键。这里钉：40109 路径必须补偿删除**本次新建的** session。
+ * 顺带钉：登录签发的 AT 带 `av`，并写实时授权快照。
  */
 
 const EM = { marker: 'entity-manager' } as unknown as EntityManager
@@ -138,10 +136,9 @@ describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
 })
 
 /**
- * P1-1 / P1-2 / P1-3（2026-12-11）：登录入口的 realm 绑定与端级策略。
- *
+ * 登录入口的 realm 绑定与端级策略。
  * - `AUTH_REALM_ENFORCE` 开启：入口 realm 与用户实体 realm 不一致 → 40121，
- *   且不得创建会话（不能留半条链）；
+ * 且不得创建会话（不能留半条链）；
  * - 关闭（观察模式）：只告警并继续，AT 的 realm 仍取用户实体（权威值）；
  * - 策略读取与绝对上限进入会话记录 / RT 行。
  */
@@ -234,8 +231,7 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
 })
 
 /**
- * P0（第二轮架构复审）：登录 av 竞态。
- *
+ * 登录 av 竞态。
  * 时序：payload 组装时读 av=1（旧角色），T1~T2 之间角色变更 bump 到 2，签发点读
  * av=2。若直接用 2 签 AT，就得到「新 av + 旧 root 角色」。正确行为：payload 携带
  * 组装前的 av，签发点复读发现不一致 → 40120 + 删除刚建的会话。

@@ -22,7 +22,7 @@ export const OTP_DEFAULT_PURPOSE = 'login'
 export const OTP_MAX_VERIFY_ATTEMPTS = 5
 
 @Injectable()
-/** 批 6：implements 是端口绑定的编译期守护（libs/identity 只认端口）。 */
+/** implements 是端口绑定的编译期守护（libs/identity 只认端口）。*/
 export class OtpSharedService implements IIdentityOtpService {
   private readonly logger = new Logger(OtpSharedService.name)
 
@@ -36,8 +36,7 @@ export class OtpSharedService implements IIdentityOtpService {
 
   /**
    * Send OTP verification code via email or SMS
-   *
-   * P0-7：验证码**永不进日志**（只打通道/标识/用途）；缓存键带 purpose；
+   * 验证码**永不进日志**（只打通道/标识/用途）；缓存键带 purpose；
    * 短信通道的码由阿里云生成（本地不落码），邮件通道本地落码并走原子消费。
    */
   async sendVerifyCode(
@@ -47,7 +46,7 @@ export class OtpSharedService implements IIdentityOtpService {
     userId?: string,
     purpose: string = OTP_DEFAULT_PURPOSE,
   ): Promise<boolean> {
-    // P3（安全复审）：identifier 是邮箱/手机号，日志只留摘要（不可还原原文）
+    // identifier 是邮箱/手机号，日志只留摘要（不可还原原文）
     this.logger.log(
       `Sending ${type} verify code to identifier(${digestLogIdentifier(identifier)}), purpose: ${purpose}`,
     )
@@ -103,9 +102,8 @@ export class OtpSharedService implements IIdentityOtpService {
 
   /**
    * Verify OTP code
-   *
    * - 邮件/本地缓存：原子「比对 + 失败计数 + 命中即删」（同一码只能成功一次，
-   *   失败达到 OTP_MAX_VERIFY_ATTEMPTS 即删码锁定）；
+   * 失败达到 OTP_MAX_VERIFY_ATTEMPTS 即删码锁定）；
    * - 短信/阿里云：bizId 按作用域读取（一次性），失败走同一套计数并在上限时删 bizId。
    */
   async verifyCode(
@@ -204,7 +202,7 @@ export class OtpSharedService implements IIdentityOtpService {
   }
 
   /**
-   * Remove cached verify code（P0-7：覆盖 visitor 与 user 两种作用域、全部 purpose）
+   * Remove cached verify code（覆盖 visitor 与 user 两种作用域、全部 purpose）
    */
   async removeVerifyCode(identifier: string, userId?: string): Promise<void> {
     await this.cacheVerifyCodeService.clearVerifyCodesForIdentifier(identifier, userId)

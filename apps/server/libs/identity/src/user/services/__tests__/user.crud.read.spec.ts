@@ -3,8 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { SysUserCrudService } from '../user.crud.service'
 
 /**
- * ③（2026-11）：`GET /system/user/:id` 的 `roles` 直出。
- *
+ * ③：`GET /system/user/:id` 的 `roles` 直出。
  * 判据：read 在 `attachPopulatedRoles` 的 roles_list 之上派生出 uuid 数组 `roles`
  * （与 create/update 回显同型），不再额外查库；roles_list / roles_count 原样保留。
  */

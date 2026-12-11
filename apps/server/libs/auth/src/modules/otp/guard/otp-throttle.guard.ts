@@ -40,8 +40,8 @@ export class OtpThrottleGuard extends ThrottlerGuard {
     const { context } = requestProps
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
 
-    // P1-16：动态 ttl 同步覆盖 blockDuration（与 WalnutAdminGuardThrottler 的 P1-10
-    // 修复同口径）—— 否则封禁窗口仍是全局 ttl，600s 的 sendTtl 只约束计数窗不约束封禁。
+    // 动态 ttl 同步覆盖 blockDuration（与 WalnutAdminGuardThrottler 同口径）——
+    // 否则封禁窗口仍是全局 ttl，600s 的 sendTtl 只约束计数窗不约束封禁。
     let { limit, ttl, blockDuration } = requestProps
 
     // Get the service from metadata (shared symbol exported by otp.decorator)

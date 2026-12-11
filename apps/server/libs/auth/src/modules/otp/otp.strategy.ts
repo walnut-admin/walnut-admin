@@ -29,12 +29,12 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
   async validate(request: IWalnutAdminExpressRequest, identifier: string, verifyCode: string) {
     const type = (request.body as OtpVerifyDTO).type
 
-    // P1-3（第三轮复审）：入口白名单必须在**验码/自动注册之前** —— 否则 miniapp 声明
+    // 入口白名单必须在**验码/自动注册之前** —— 否则 miniapp 声明
     // 会先消费验证码并建出 app 用户/identity，再被 controller 的 40122 拒绝。
     const clientContext = resolveClientContext(request)
     assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
 
-    // P0-7：验证码永不进日志（只打通道 + 标识）
+    // 验证码永不进日志（只打通道 + 标识）
     this.logger.log(`validate: ${type} - ${identifier}`)
 
     if (!Object.values(otpType).includes(type)) {

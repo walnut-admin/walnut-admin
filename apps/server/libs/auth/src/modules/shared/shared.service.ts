@@ -16,7 +16,7 @@ import { AuthRefreshSharedService } from '../refresh/shared/refresh.shared.servi
 import { AuthSessionService } from '../session/session.service'
 
 /**
- * B7b 归一：refresh 写腿（generateRefreshToken）迁 PG —— 事务句柄
+ * refresh 写腿（generateRefreshToken）迁 PG —— 事务句柄
  * `dbSession: ClientSession` → `em?: EntityManager`（controller 传 ctx.em）。
  */
 @Injectable()
@@ -30,22 +30,17 @@ export class AuthSharedService {
     private readonly authSessionService: AuthSessionService,
     private readonly userLockService: SysUserLockService,
     private readonly cacheAuthzService: AppTechCacheAuthzService,
-    // P1-3/P1-1：端级策略 + 登录入口 realm 绑定
+    // 端级策略 + 登录入口 realm 绑定
     private readonly clientPolicyService: AuthClientPolicyService,
-    // P2-6：认证领域事件（结构化日志 + 指标，不新增基础设施）
+    // 认证领域事件（结构化日志 + 指标，不新增基础设施）
     private readonly authAuditService: AuthAuditService,
   ) {}
 
   /**
    * @description generate auth tokens, return accessToken and refreshToken
-   *
-   * P1-2/P1-3（2026-12-11）：`clientContext` 由登录入口解析（header / body / 默认
-   * admin-web）。本方法负责：
-   * 1. realm 绑定校验（`AUTH_REALM_ENFORCE` 关闭时只观察）；
-   * 2. 读端级策略、应用「拒绝 / 替换 / 共享」与 max_sessions；
-   * 3. 会话记录写入 realm/clientType/绝对上限，AT/RT claims 同步；RT 行写 client_type。
-   *
-   * 不传 `clientContext` 的旧调用方保持 admin / admin-web 行为（零回归）。
+   * `clientContext` 由登录入口解析（header / body / 默认 admin-web）。本方法负责：
+   * 1. realm 绑定校验（`AUTH_REALM_ENFORCE` 关闭时只观察）；2. 读端级策略、应用「拒绝 / 替换 / 共享」与 max_sessions；
+   * 3. 会话记录写入 realm/clientType/绝对上限，AT/RT claims 同步；RT 行写 client_type。不传 `clientContext` 的旧调用方保持 admin / admin-web 行为（零回归）。
    */
   async generateAuthTokens(
     payload: IWalnutAdminAccessTokenPayload,
@@ -61,7 +56,7 @@ export class AuthSharedService {
       declared: false,
     }
 
-    // P1-1：账号域由登录入口决定；用户实体上的 realm 是权威值。不一致 =
+    // 账号域由登录入口决定；用户实体上的 realm 是权威值。不一致 =
     // 「在错误的入口登录了另一个账号域」——强制模式拒绝，观察模式只告警。
     const userRealm = payload.realm ?? DefaultRealm
     if (context.realm !== userRealm) {
@@ -81,10 +76,10 @@ export class AuthSharedService {
     const absoluteTtlSeconds = await this.clientPolicyService.resolveAbsoluteTtlSeconds(policy)
     const absoluteExpiresAt = AppDayjs().add(absoluteTtlSeconds, 'seconds').toDate()
 
-    // P1-3：先按策略处理既有会话（拒绝由 generateRefreshToken 的现役行判定兜底）
+    // 先按策略处理既有会话（拒绝由 generateRefreshToken 的现役行判定兜底）
     await this.authRefreshSharedService.applyNewLoginPolicy(payload.userId, deviceId, policy, em)
 
-    // 1. create auth session（P1-2/P1-6：realm / clientType / 绝对上限随会话写入）
+    // 1. create auth session（realm / clientType / 绝对上限随会话写入）
     const { sessionId, authSessionKey } = await this.authSessionService.createAuthSession(
       payload.userId,
       deviceId,
@@ -96,16 +91,15 @@ export class AuthSharedService {
       },
     )
 
-    // F-06：sessionKey 是会话签名派生根密钥（Redis 只存哈希、原文只回传给客户端一次）；
+    // sessionKey 是会话签名派生根密钥（Redis 只存哈希、原文只回传给客户端一次）；
     // 打 sessionId 足以定位会话，打 key 等于把会话根密钥写进轮转日志。
     this.logger.log(
       `Auth Session created, sessionId: ${sessionId}, clientType: ${context.clientType}`,
     )
 
-    // 2. generate access token with sid + av（P0-2：授权版本号进 AT，JWT 层逐请求比对）
-    // 架构复审 P0（第二轮）：payload 的 av 是**角色组装之前**读取的（identity 登录 payload
-    // 组装点负责）。签 AT 前复读版本：若组装期间发生角色变更 INCR，旧角色不能配新 av，
-    // 直接 40120 并删除刚建会话，让客户端重登。签完再复读一次兜住封装/签名窗口。
+    // 2. generate access token with sid + av（授权版本号进 AT，JWT 层逐请求比对）
+    // payload 的 av 是**角色组装之前**读取的（identity 登录 payload
+    // 组装点负责）。签 AT 前复读版本：若组装期间发生角色变更 INCR，旧角色不能配新 av，直接 40120 并删除刚建会话，让客户端重登。签完再复读一次兜住封装/签名窗口。
     const av = await this.cacheAuthzService.getVersion(payload.userId)
     if (payload.av !== undefined && payload.av !== av) {
       await this.authSessionService.revokeSession(payload.userId, deviceId, sessionId)
@@ -125,7 +119,7 @@ export class AuthSharedService {
     this.logger.log(`Access Token created`)
 
     // 3. generate refresh token jti with sid
-    // P0-4：同设备已有现役 RT → 40109；旧实现只回滚 PG，刚建的 Redis 会话成为孤儿
+    // 同设备已有现役 RT → 40109；旧实现只回滚 PG，刚建的 Redis 会话成为孤儿
     // （无任何 AT 引用、TTL 与 RT 同长）。这里补偿删除本次新建的会话再抛。
     let refreshTokenJti: string
     try {
@@ -156,8 +150,8 @@ export class AuthSharedService {
     this.logger.log(`Refresh Token JTI created, refreshTokenJti: ${refreshTokenJti}`)
 
     // 4. bind current device to user
-    // （B7c 归一：user_device 写腿收进同一 PG 事务 —— refresh（步骤 3）与设备绑定
-    // 联动原子提交/回滚，B7 核心验收「登录 refresh + device 同事务」的最后一腿）
+    // user_device 写腿收进同一 PG 事务 —— refresh（步骤 3）与设备绑定
+    // 联动原子提交/回滚，核心验收「登录 refresh + device 同事务」的最后一腿）
     const bindedDevice = await this.userDeviceSharedService.bindDeviceForUser(
       payload.userId,
       deviceId,
@@ -165,16 +159,13 @@ export class AuthSharedService {
     )
     this.logger.log(`User Device bound, deviceId: ${bindedDevice.deviceId}`)
 
-    // 5. I3 方案②（L1，2026-11-27）：完整登录 = 身份重新证明 ⇒ 按 lockCrossDevice 自动解锁。
-    //    放在设备绑定之后（单设备分支要更新本设备行）；所有登录通道（OPAQUE / OTP /
-    //    Google / GitHub / Gitee）都经过本方法，语义同构。
-    //    DuplicateSignIn 组合：同 (userId, deviceId) 有现役 RT 时步骤 3 已抛 40109，
-    //    本步骤只在「换设备登录」或「先 signout 再登录」时可达 —— 都是真实的新凭据证明。
-    //    登录链路全部挂 @WalnutTx，输出腿的 after-commit 缓存写安全。
+    // 5. I3 方案②（L1）：完整登录 = 身份重新证明 ⇒ 按 lockCrossDevice 自动解锁。放在设备绑定之后（单设备分支要更新本设备行）；所有登录通道（OPAQUE / OTP / Google / GitHub / Gitee）都经过本方法，语义同构。
+    // DuplicateSignIn 组合：同 (userId, deviceId) 有现役 RT 时步骤 3 已抛 40109，
+    // 本步骤只在「换设备登录」或「先 signout 再登录」时可达 —— 都是真实的新凭据证明。登录链路全部挂 @WalnutTx，输出腿的 after-commit 缓存写安全。
     await this.userLockService.unlockOnLoginSuccess(payload.userId, deviceId, em)
 
-    // 6. P0-2/P0-5：写实时授权快照（登录 payload 本就是从 DB 实时组装的 membership）。
-    //    best-effort：写失败只降级为「JWT 层回退 AT payload」，不该让一次成功登录失败。
+    // 6. /：写实时授权快照（登录 payload 本就是从 DB 实时组装的 membership）。
+    // best-effort：写失败只降级为「JWT 层回退 AT payload」，不该让一次成功登录失败。
     try {
       await this.cacheAuthzService.setLiveSnapshot(payload.userId, {
         av,
@@ -194,7 +185,7 @@ export class AuthSharedService {
       )
     }
 
-    // P2-6：登录成功领域事件（会话/AT/RT/设备绑定全部完成之后）
+    // 登录成功领域事件（会话/AT/RT/设备绑定全部完成之后）
     this.authAuditService.emit({
       type: WalnutAdminAuthAuditEvent.LOGIN,
       outcome: 'success',

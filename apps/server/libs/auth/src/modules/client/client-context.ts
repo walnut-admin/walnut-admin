@@ -12,14 +12,11 @@ import {
 } from '@walnut/contract'
 
 /**
- * 请求解析出的端上下文（P1-2）。
- *
- * 来源优先级（服务端侧统一收口，避免各 controller 各写一套）：
+ * 请求解析出的端上下文。来源优先级（服务端侧统一收口，避免各 controller 各写一套）：
  * 1. header `x-client-type`
  * 2. body `clientType`（JSON 登录入参）
  * 3. query `clientType`
  * 4. 默认 `admin-web`（既有客户端不带该字段 → admin realm，零回归）
- *
  * 安全边界：clientType 是**客户端自报**的形态，服务端只用它做入口绑定 / 策略选择；
  * 真正的端级约束由「AT/RT claims × 会话记录 × RT 行」三方一致性保证（`ct` 由服务端
  * 签发，客户端改 header 只会撞 40121）。
@@ -89,7 +86,6 @@ export function resolveClientContext(req: IClientContextRequest): IWalnutAdminCl
 
 /**
  * 登录入口的 clientType 白名单（纯函数版，供 controller 直接调用，不需要 DI）。
- *
  * 与两个强制开关无关：入口允许集是能力声明 —— 例如 miniapp 不能走 admin OPAQUE
  * 口令登录。声明之外的端一律 40122。
  */

@@ -8,8 +8,8 @@ import { WalnutAdminCommonPgBaseRepository } from '@walnut-server/repository'
 import { SysUserOauthEntity } from './entity/user-oauth.entity'
 
 /**
- * B7a 迁移模板（repo 层）：类名与文件名保持不变（DI token 不动），基类换成 PG 版
- * （B1 确立）。本模块无特殊查询 —— upsert 语义的绑定写在 SysUserOAuthRepositoryService。
+ * 迁移模板（repo 层）：类名与文件名保持不变（DI token 不动），基类换成 PG 版
+ * （确立）。本模块无特殊查询 —— upsert 语义的绑定写在 SysUserOAuthRepositoryService。
  */
 @Injectable()
 export class SysUserOAuthBasicRepository extends WalnutAdminCommonPgBaseRepository<SysUserOauthEntity> {

@@ -14,7 +14,7 @@ import {
 import { Expose } from 'class-transformer'
 import { WalnutAdminCommonBasicModel } from '../../shared/base.model'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/user_mfa.schema.ts 的 SysUserMfaModel
+// schema/ 并入 dto/（原 schema/user_mfa.schema.ts 的 SysUserMfaModel
 // 改名 SysUserMfaDTOBase；本模块此前无 dto/ 目录，新建之，totp / webauthn 子目录的
 // dto 从这里取基座类），装饰器与字段本体零改动
 export class SysUserMfaDTOBase extends WalnutAdminCommonBasicModel {
@@ -112,7 +112,7 @@ export class SysUserMfaDTOBase extends WalnutAdminCommonBasicModel {
   lastUsedAt: Date
 }
 
-// 批 6：AuthMfaStatusDTO 随 MFA 状态读腿下沉（auth 的 mfa.dto re-export 保持 import 面）。
+// AuthMfaStatusDTO 随 MFA 状态读腿下沉（auth 的 mfa.dto re-export 保持 import 面）。
 // 类名不变 → swagger schema 名不变，openapi 零 diff。
 export class AuthMfaStatusDTO {
   constructor(partial: Partial<AuthMfaStatusDTO>) {

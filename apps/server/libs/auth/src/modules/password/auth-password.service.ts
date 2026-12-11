@@ -24,36 +24,19 @@ import { OtpSharedService } from '../otp/shared/otp.shared.service'
 import { AuthSignoutService } from '../signout/signout.service'
 
 /**
- * P1-9：敏感口令操作（OPAQUE register / change-password）的**再认证票据**与
- * 「忘记口令」自助重置的服务端编排。
- *
- * ## 为什么需要再认证票据
- *
- * OPAQUE 的 `register/*` 语义是「已登录用户补挂/替换登录口令」，但它本身只是**一次新
- * 注册**（`createRegistrationResponse` 不校验旧口令）。旧实现只凭 AT 就能替换口令 ——
- * 一枚短暂窃取的 AT 即可静默换掉口令并把原主锁在门外（AUTHZ-09）。这里把「再认证」
- * 拆成两条可验证的取得通道，并要求 register/change-password 的四个端点都带同一枚
- * 一次性 ticket：
- *
- * - `reauth/start|finish`：走 OPAQUE 旧口令交换（`scope='reauth'`，不签发 token），
- *   证明持有当前口令；
- * - `reauth/otp/send|verify`：向**本人已绑定且已验证**的邮箱/手机号发送验证码
- *   （purpose=`reauth`，userId 作用域），证明持有第二身份。
- *
- * ticket 是 32 字节随机串；Redis 键里只放它的 SHA-256（含 userId + deviceId），
- * TTL 300s，消费即删（`take` = GETDEL）。start 只验不消费，finish 原子消费。
- *
- * ## 忘记口令
- *
- * 匿名三步：`send`（**发送前**校验账号存在、状态可用、登录身份已验证；不存在时静默
- * 不发送，避免枚举）→ `start`（验码后发 OPAQUE registrationResponse + 一次性
- * resetToken）→ `finish`（消费 resetToken、写新口令、强制全端下线 + authzVersion INCR）。
- * 重置票据同样只存 SHA-256，TTL 600s。
+ * 敏感口令操作的再认证票据与「忘记口令」自助重置编排。OPAQUE `register/*` 本身只是一次新注册（不校验旧口令），仅凭 AT 即可换口令 ——
+ * 一枚短暂窃取的 AT 就能把原主锁在门外。register/change-password 四个端点因此都要求
+ * 一次性 ticket：`reauth/start|finish`（OPAQUE 旧口令）或 `reauth/otp/send|verify`
+ * （本人已验证的邮箱/手机号）。
+ * ticket 为 32 字节随机串，Redis 只存 SHA-256（含 userId + deviceId），TTL 300s，
+ * 消费即删（GETDEL）；start 只验不消费，finish 原子消费。
+ * 忘记口令：`send`（不存在时静默不发送，避免枚举）→ `start`（验码后发 resetToken）→
+ * `finish`（消费 resetToken、写新口令、全端下线 + authzVersion INCR）；TTL 600s。
  */
 export const AUTH_REAUTH_TICKET_TTL_SECONDS = 300
 export const AUTH_PASSWORD_RESET_TOKEN_TTL_SECONDS = 600
 
-/** OTP purpose：与发送/校验两端一致，防止跨用途重放（P0-7 的 purpose 绑定） */
+/** OTP purpose：与发送/校验两端一致，防止跨用途重放（purpose 绑定） */
 export const AUTH_OTP_PURPOSE = {
   LOGIN: 'login',
   REAUTH: 'reauth',
@@ -98,7 +81,6 @@ export class AuthPasswordService {
 
   /**
    * 发放一次性 reauth ticket（旧口令或 OTP 证明通过后调用）。
-   *
    * @returns 明文 ticket 只在本次响应出现一次；Redis 里只有 SHA-256。
    */
   async issueReauthTicket(userId: string, deviceId: string) {
@@ -115,7 +97,6 @@ export class AuthPasswordService {
 
   /**
    * 校验 ticket 仍有效（`register/change-password` 的 start 腿；**不消费**）。
-   *
    * start 不消费、finish 消费：一次证明允许走完一条完整的 OPAQUE 注册流；start 失败
    * （例如客户端算错）时票据仍在 TTL 内，用户不必重新证明。
    */
@@ -130,7 +111,6 @@ export class AuthPasswordService {
 
   /**
    * 消费 ticket（`register/change-password` 的 finish 腿）。
-   *
    * `take` 是 Redis GETDEL：并发同票只有一方成功 —— 第二方拿到 null 即 40103。
    */
   async consumeReauthTicket(userId: string, deviceId: string, token: string) {
@@ -185,7 +165,6 @@ export class AuthPasswordService {
 
   /**
    * 解析用户本人**已绑定且已验证**的登录身份（按通道取身份行）。
-   *
    * 不接受调用方传 identifier：只发往账号上已存在的地址，避免把再认证端点变成
    * 任意地址的短信/邮件轰炸入口。
    */
@@ -251,8 +230,7 @@ export class AuthPasswordService {
 
   /**
    * 发送重置验证码。
-   *
-   * 发送前校验（P1-9）：`user_identity` 必须存在且 `verified`，`sys_user` 必须存在且
+   * 发送前校验：`user_identity` 必须存在且 `verified`，`sys_user` 必须存在且
    * `status=true`。任一不满足都**静默返回 true、不发码** —— 与登录 OTP 的发送口径一致，
    * 不把「该地址是否有账号」变成可枚举信号。
    */
@@ -275,7 +253,6 @@ export class AuthPasswordService {
 
   /**
    * 忘记口令第 1 腿：验码 + 生成 OPAQUE registrationResponse + 一次性 resetToken。
-   *
    * 身份不存在 / 被停用 / 未验证时抛 `verifyCodeError`（与错码同码），不额外泄露状态。
    */
   async startReset(
@@ -332,7 +309,6 @@ export class AuthPasswordService {
 
   /**
    * 忘记口令第 2 腿：消费 resetToken → 写新口令 → 全端下线 + authzVersion INCR。
-   *
    * `AuthSignoutService` 的 `security-policy` 分支会 revoke 该用户全部 RT、删除全部
    * 会话键，并在提交前 bump authzVersion —— 这正是「重置后旧会话全部失效」的语义。
    */
@@ -353,9 +329,9 @@ export class AuthPasswordService {
     // RESET-01：成功消费后清掉该用户其余重置票（索引 + 各票键），避免旧票重放。
     await this.clearPreviousResetTokens(ticket.userId)
 
-    // ① identity 写腿（含 authzVersion INCR，P0-2）；② 全端下线（撤 RT + 清会话 +
-    //    再次 INCR，幂等递增无副作用）。两步同 em：口令写失败则整体回滚。
-    // P1（架构复审）：按 ticket.userId 定位（票绑定 userId），不再用 userName 回查。
+    // ① identity 写腿（含 authzVersion INCR）；② 全端下线（撤 RT + 清会话 +
+    // 再次 INCR，幂等递增无副作用）。两步同 em：口令写失败则整体回滚。
+    // 按 ticket.userId 定位（票绑定 userId），不再用 userName 回查。
     await this.opaqueCoreService.finishChangePassword(ticket.userId, registrationRecord, em)
 
     await this.signoutService.doSignout(
@@ -380,7 +356,6 @@ export class AuthPasswordService {
 
   /**
    * 清掉某用户上一枚重置票（索引 GETDEL + 逐键删除）。
-   *
    * best-effort：缓存删除失败不应让「签发新票 / 已完成的重置」变成 500 —— 旧票仍有
    * 600s TTL 自然回收，安全语义由「finish 时 userId 绑定 + 一次性 GETDEL」保证。
    */

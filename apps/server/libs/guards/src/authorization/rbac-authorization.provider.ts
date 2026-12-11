@@ -23,14 +23,12 @@ import {
 import { AppPermissions, Role } from '@walnut/contract'
 
 /**
- * 默认 RBAC 实现（P2-1，2026-12-11）。
- *
- * **不新增真源**（D4 默认）：
+ * 默认 RBAC 实现。
+ * **不新增真源**（默认）：
  * - 角色面只读 `sys_user_role` / `sys_role` 实时 membership；
  * - 权限面只读 `sys_role_menu` → `sys_menu.permission`；
  * - 缓存只是派生：用户级快照 `AUTH:USER:AUTHZ:<userId>:<av>`（与 JWT strategy 共读，
- *   角色面由登录/刷新写、权限面由本 provider 首次派生后回写）+ 角色/realm 维度缓存。
- *
+ * 角色面由登录/刷新写、权限面由本 provider 首次派生后回写）+ 角色/realm 维度缓存。
  * `effectiveRoleMode`：`app.functional.role` 的 GLOBAL/LOCAL 解析结果，与
  * `SysRoleSharedService.getCoreMenus` 同口径（COMBINE = 全部绑定角色，SWITCH = 当前角色）。
  */
@@ -66,8 +64,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
         snapshot.effectiveRoleMode ??
         (await this.resolveEffectiveRoleMode(userId, snapshot.roleMode))
 
-      // AUTHZ-01：快照里的 roleIds / roleNames 是**登录时的全量 junction**。SWITCH
-      // 语义下只有当前角色生效 —— 直接用全量集合会让「root + 低权角色」的用户在
+      // 快照里的 roleIds / roleNames 是**登录时的全量 junction**。SWITCH 语义下只有当前角色生效 —— 直接用全量集合会让「root + 低权角色」的用户在
       // currentRole 切到低权角色后仍凭 root 拿到全量权限 / 通过 @HasRole(root)。
       // 这里按 effectiveRoleMode 收窄成有效集合（与 computeRoles 同逻辑）。
       const effective = this.effectiveRolesFromSnapshot(snapshot, effectiveRoleMode)
@@ -110,11 +107,9 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
   }
 
   /**
-   * 把快照的全量角色集合按 effectiveRoleMode 收窄成「实际生效」集合（AUTHZ-01）。
-   *
-   * - COMBINE：全部绑定角色都生效（原样返回）；
+   * 把快照的全量角色集合按 effectiveRoleMode 收窄成「实际生效」集合。- COMBINE：全部绑定角色都生效（原样返回）；
    * - SWITCH：只保留 currentRole；当前角色不在绑定集（已停用 / 被移除）时回退
-   *   绑定集首角色（与 `computeRoles` / `SysRoleSharedService.getCoreMenus` 同口径）；
+   * 绑定集首角色（与 `computeRoles` / `SysRoleSharedService.getCoreMenus` 同口径）；
    * - 空集合：保持空（fail-closed，不把「没有角色」解释成 visitor/root）。
    */
   private effectiveRolesFromSnapshot(
@@ -165,8 +160,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
   }
 
   /**
-   * 快照里已固化的 `permissions` 是否仍然可信（AUTHZ-01 的缓存面）。
-   *
+   * 快照里已固化的 `permissions` 是否仍然可信（缓存面）。
    * 修复前的快照可能把「全量 junction（含 root）」派生出的权限串写进同一把键。
    * SWITCH 下只要原始快照不止一个角色，就不能复用这份权限串 —— 必须按有效角色
    * 集合重算（角色维度缓存仍在，重算成本只有一次 Redis 读）。
@@ -210,7 +204,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     if (
       snapshot !== null &&
       (snapshot.realm ?? 'admin') === requestedRealm &&
-      // visitor 的权限面依赖「可见菜单 + 只读后缀」派生（2026-12-11），旧版本
+      // visitor 的权限面依赖「可见菜单 + 只读后缀」派生，旧版本
       // 快照可能缓存了空串/全量写串 —— 含 visitor 时一律重算，不跨版本复用。
       !roleSnapshot.roleNames.includes(Role.VISITOR) &&
       this.canReuseCachedPermissions(snapshot, roleSnapshot)
@@ -221,7 +215,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     const permissions = await this.computePermissions(roleSnapshot)
 
     // 回写用户级快照的权限面（同一把键）。角色面**写有效集合**，不再回写全量
-    // junction（AUTHZ-01）；只在版本未变、且已有快照属于同一 realm 时回写。
+    // junction；只在版本未变、且已有快照属于同一 realm 时回写。
     const versionAfter = await this.cacheAuthzService.getVersion(userId)
     if (versionAfter === version) {
       try {
@@ -370,7 +364,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
 
     const permissions = new Set<string>()
 
-    // visitor 产品语义（2026-12-11）：visitor 贡献「只读权限」——从本 realm 的
+    // visitor 产品语义：visitor 贡献「只读权限」——从本 realm 的
     // **可见菜单**派生只读后缀 + ALI STS 白名单；写权限永远只能来自其他角色。
     if (snapshot.roleNames.includes(Role.VISITOR)) {
       const visibleMenus = await this.menuRepoService.findVisibleMenusByRealm(snapshot.realm)
@@ -389,7 +383,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     for (const [index, roleId] of snapshot.roleIds.entries()) {
       const rolePermissions = await this.getRolePermissions(roleId, snapshot.realm)
       const roleName = snapshot.roleNames[index]
-      // visitor 角色行即使被误配了写菜单，也只允许只读后缀（AUTHZ-06 不回归）
+      // visitor 角色行即使被误配了写菜单，也只允许只读后缀（不回归）
       const allowedPermissions =
         roleName === Role.VISITOR
           ? rolePermissions.filter((permission) =>
@@ -412,7 +406,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     }
 
     const [role] = await this.roleRepoService.findRolesWithPopulatedMenus([roleId])
-    // AUTHZ-03：角色菜单可能跨 realm（历史脏数据 / 误配），权限串只取本账号域菜单
+    // 角色菜单可能跨 realm（历史脏数据 / 误配），权限串只取本账号域菜单
     const permissions = (role?.menusList ?? [])
       .filter((menu) => (menu.realm ?? 'admin') === realm)
       .map((menu) => menu.meta?.permission)

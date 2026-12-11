@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { digestLogIdentifier } from '../log-privacy'
 
 /**
- * P3（安全复审）：日志标识摘要 —— 确定性、带长度、不可还原原文。
+ * 日志标识摘要 —— 确定性、带长度、不可还原原文。
  */
 
 describe('digestLogIdentifier', () => {

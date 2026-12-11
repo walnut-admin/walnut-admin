@@ -108,7 +108,7 @@ export class AuthOpaqueUserController {
     @Body() dto: AuthOpaqueStartSignInDTO,
   ) {
     try {
-      // B7a 签名适配：user/identity 读腿迁 PG —— 传 ctx.em
+      // 签名适配：user/identity 读腿迁 PG —— 传 ctx.em
       return await this.authOpaqueCoreService.startLogin(dto.userName, dto.start, deviceId, ctx.em)
     } catch (error) {
       // Record failed auth log and risk
@@ -127,7 +127,7 @@ export class AuthOpaqueUserController {
   @Post('login/client-error')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardJwtFree()
-  // DOC-20（F-18 收尾）：handler 末行恒抛 WalnutAdminExceptionInvalidCredential —— 成功路径
+  // （收尾）：handler 末行恒抛 WalnutAdminExceptionInvalidCredential —— 成功路径
   // 根本不存在，原先声明的 primitive boolean 与真实返回（错误壳）不符。按错误语义声明。
   @ApiOkResponse({
     description:
@@ -182,11 +182,11 @@ export class AuthOpaqueUserController {
     @Request() req: IWalnutAdminExpressRequest,
     @Body() _dto: AuthOpaqueFinishSignInDTO,
   ) {
-    // P1-2：口令登录只允许 admin realm 的浏览器 / 桌面壳；端上下文进策略与会话记录
+    // 口令登录只允许 admin realm 的浏览器 / 桌面壳；端上下文进策略与会话记录
     const clientContext = resolveClientContext(req)
     assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
 
-    // B7b 归一：refresh 写腿迁 PG —— 单 em
+    // refresh 写腿迁 PG —— 单 em
     const { accessToken, refreshTokenJti, authSessionKey } =
       await this.authOpaqueCoreService.finishLogin(user, deviceId, ctx.em, clientContext)
 
@@ -202,10 +202,8 @@ export class AuthOpaqueUserController {
     WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE,
     'register',
   )
-  // P1-3 修复（2026-10-28）：register 端点的语义是「已登录用户补挂口令」（handler 读
-  // req.user.userName）。原先挂 JwtFree 让匿名调用解引用 req.user → 未受控 50000；
-  // 摘掉 JwtFree 后由全局 JWT 生效：未登录 40101 受控拒绝，登录态行为不变。
-  // P1-14（2026-10-28）：服务层改为按 req.user.userId upsert password identity ——
+  // register 端点的语义是「已登录用户补挂口令」（handler 读 req.user.userName）。原先挂 JwtFree 让匿名调用解引用 req.user → 未受控 50000；
+  // 摘掉 JwtFree 后由全局 JWT 生效：未登录 40101 受控拒绝，登录态行为不变。服务层改为按 req.user.userId upsert password identity ——
   // 不再按 userName 查重抛 DataExists（登录态 userName 必然存在 → 旧实现恒 40001）。
   @ApiWalnutOkResponse({
     description: 'Start register with userName and registrationRequest',
@@ -216,7 +214,7 @@ export class AuthOpaqueUserController {
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Body() dto: AuthOpaqueStartSignUpDTO,
   ) {
-    // P1-9：口令材料生成前必须已有再认证证明（旧口令 / 已验证身份的 OTP）。
+    // 口令材料生成前必须已有再认证证明（旧口令 / 已验证身份的 OTP）。
     // start 只验不消费 —— 客户端算错可以重试同一条证明；finish 才原子消费。
     await this.authPasswordService.assertReauthTicket(user.userId, deviceId, dto.reauthToken)
 
@@ -229,8 +227,8 @@ export class AuthOpaqueUserController {
     WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE,
     'register',
   )
-  // P1-3：同 register/start —— 登录态路由（未登录由全局 JWT 层 40101）
-  // P1-14：finish 按 user.userId 补挂/替换 password identity（不建用户、不查重）
+  // 同 register/start —— 登录态路由（未登录由全局 JWT 层 40101）
+  // finish 按 user.userId 补挂/替换 password identity（不建用户、不查重）
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'Finish register with userName and registrationFinish',
@@ -242,14 +240,14 @@ export class AuthOpaqueUserController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: AuthOpaqueFinishSignUpDTO,
   ) {
-    // P1-9：消费再认证证明（GETDEL）。没有它 → 40103，不写 identity。
+    // 消费再认证证明（GETDEL）。没有它 → 40103，不写 identity。
     await this.authPasswordService.consumeReauthTicket(user.userId, deviceId, dto.reauthToken)
 
-    // B7a 签名适配：user/identity 写腿迁 PG —— 传 ctx.em（该端点本就挂了
+    // 签名适配：user/identity 写腿迁 PG —— 传 ctx.em（该端点本就挂了
     // @WalnutTx，接线后注册两腿获得事务原子性）
     const result = await this.authOpaqueCoreService.finishRegister(user.userId, dto.finish, ctx.em)
 
-    // P1-9（AUTHZ-09 收口）：register 与 change-password 同语义 —— 口令被替换即
+    // （收口）：register 与 change-password 同语义 —— 口令被替换即
     // 全端下线（撤 RT + 清会话键）并 INCR authzVersion，杜绝「旧会话继续留着」。
     await this.signoutService.doSignout(
       user.userId,
@@ -276,10 +274,10 @@ export class AuthOpaqueUserController {
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Body() dto: AuthOpaqueStartChangePasswordDTO,
   ) {
-    // P1-9：改密前必须已有再认证证明（旧口令 / 已验证身份的 OTP）；只验不消费。
+    // 改密前必须已有再认证证明（旧口令 / 已验证身份的 OTP）；只验不消费。
     await this.authPasswordService.assertReauthTicket(user.userId, deviceId, dto.reauthToken)
 
-    // P1（架构复审）：按 AT 的 userId 定位，不按 userName —— 改名 / 旧名复用
+    // 按 AT 的 userId 定位，不按 userName —— 改名 / 旧名复用
     // 不能把改密落到另一个账号。
     return this.authOpaqueCoreService.startChangePassword(user.userId, dto.start)
   }
@@ -307,10 +305,10 @@ export class AuthOpaqueUserController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: AuthOpaqueFinishChangePasswordDTO,
   ) {
-    // P1-9：消费再认证证明（GETDEL）；无票 / 票已用 → 40103。
+    // 消费再认证证明（GETDEL）；无票 / 票已用 → 40103。
     await this.authPasswordService.consumeReauthTicket(user.userId, deviceId, dto.reauthToken)
 
-    // B7b 归一：signout 的 refresh 写腿迁 PG —— 单 em
+    // signout 的 refresh 写腿迁 PG —— 单 em
     await this.signoutService.doSignout(
       user.userId,
       { trigger: 'security-policy', revokeReason: 'updatePass' },
@@ -320,7 +318,7 @@ export class AuthOpaqueUserController {
     return this.authOpaqueCoreService.finishChangePassword(user.userId, dto.finish, ctx.em)
   }
 
-  // ─── P1-9 再认证（register / change-password 的前置证明） ───────────────────
+  // ─── 再认证（register / change-password 的前置证明） ───────────────────
 
   @Post('reauth/start')
   @HttpCode(HttpStatus.OK)
@@ -410,7 +408,7 @@ export class AuthOpaqueUserController {
     return this.authPasswordService.verifyReauthOtp(user.userId, dto.type, dto.verifyCode, deviceId)
   }
 
-  // ─── P1-9 忘记口令（匿名 OTP → OPAQUE 重置） ──────────────────────────────
+  // ─── 忘记口令（匿名 OTP → OPAQUE 重置） ──────────────────────────────
 
   @Post('password/forget/send')
   @HttpCode(HttpStatus.OK)

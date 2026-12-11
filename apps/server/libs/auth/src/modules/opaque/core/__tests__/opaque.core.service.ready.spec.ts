@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { AuthOpaqueCoreService } from '../opaque.core.service'
 
 /**
- * P2：冷启动首请求与 OPAQUE wasm 初始化的竞态收口。
- *
+ * 冷启动首请求与 OPAQUE wasm 初始化的竞态收口。
  * 判据不是「onModuleInit 里有一行 opaque.ready」（那只是源码事实），而是**行为**：
  * 1) 就绪接缝被调用**恰好一次**；
  * 2) `onModuleInit` 返回的 Promise 在 ready 兑现**之前**不 resolve —— 证明它真的在 await，
- *    而不是发起一次即发即忘的调用。
+ * 而不是发起一次即发即忘的调用。
  */
 
 function createDeferred() {

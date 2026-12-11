@@ -8,8 +8,7 @@ import { AuthOpaqueCoreService } from '../core/opaque.core.service'
 
 /**
  * 管理端改密 DTO 的服务侧形状。
- *
- * 批 8：wire DTO（`opaque.dto.ts`）依赖 app 的 `SysUserDTOSafe`（swagger schema 注册
+ * wire DTO（`opaque.dto.ts`）依赖 app 的 `SysUserDTOSafe`（swagger schema 注册
  * 顺序留 app），随 controller 留在 app；服务只消费这两个字段，用结构类型解耦。
  */
 interface IAuthOpaqueAdminChangePasswordStart {
@@ -25,8 +24,7 @@ interface IAuthOpaqueAdminChangePasswordFinish {
 /**
  * OPAQUE (Oblivious Pseudorandom Function) authentication service
  * Implements password-authenticated key exchange protocol that never exposes passwords to the server
- *
- * B7b 归一：signout 的 refresh 写腿迁 PG —— 双句柄（em + dbSession）收成单 em。
+ * signout 的 refresh 写腿迁 PG —— 双句柄（em + dbSession）收成单 em。
  */
 @Injectable()
 export class AuthOpaqueAdminService {
@@ -39,7 +37,7 @@ export class AuthOpaqueAdminService {
   ) {}
 
   async startChangePassword(dto: IAuthOpaqueAdminChangePasswordStart, actorUserId: string) {
-    // AUTHZ-17 / P2-4：管理端按 id 操作用户必须先过部门天花板；start 走 system 通道
+    // 管理端按 id 操作用户必须先过部门天花板；start 走 system 通道
     // 读用户，若不做这一层判定，受限管理员可以探测/操作部门外账号。
     await this.dataScopeService.assertUserInScope(actorUserId, dto.id)
 
@@ -49,7 +47,7 @@ export class AuthOpaqueAdminService {
       throw new WalnutAdminExceptionBadRequest()
     }
 
-    // P1（架构复审）：按 userId 定位（user 行已从 dto.id 读出）—— 与用户端改密同口径
+    // 按 userId 定位（user 行已从 dto.id 读出）—— 与用户端改密同口径
     return this.authOpaqueCoreService.startChangePassword(user.id, dto.start)
   }
 
@@ -92,7 +90,7 @@ export class AuthOpaqueAdminService {
       await this.userIdentityRepo.deleteByUserIdTypeAndPurpose(userId, 'password', 'login', em)
     }
 
-    // P0-2：清密是「凭据面变更」——与改密同口径撤销全端会话（security-policy 内含
+    // 清密是「凭据面变更」——与改密同口径撤销全端会话（security-policy 内含
     // 授权版本 INCR + RT/会话/权限/MFA 缓存清理）。旧实现清密后旧 AT/RT 继续有效。
     await this.signoutService.doSignout(
       userId,

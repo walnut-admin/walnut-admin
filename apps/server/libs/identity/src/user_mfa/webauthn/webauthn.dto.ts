@@ -11,29 +11,11 @@ export class SysUserMfaWebauthnRegisterOptionsDTO extends RealPickType(SysUserMf
   'name',
 ] as const) {}
 
-// ------------------------------------------------------------------ WebAuthn 选项
-//
-// `generateRegistrationOptions` / `generateAuthenticationOptions`（@simplewebauthn/server）
-// 的返回对象此前只文档化为 `{ [key: string]: unknown }`，admin 无法把它喂进
-// @simplewebauthn/browser 的 startRegistration/startAuthentication。以下 DTO 按
-// @simplewebauthn/server 的 PublicKeyCredentialCreationOptionsJSON /
-// PublicKeyCredentialRequestOptionsJSON 逐字段镜像（字符串枚举也用 inline enum 收窄），
-// 生成类型因此与 browser 包的入参结构等价。
-//
-// 运行时零影响：`options` 字段刻意**不挂 @Type**，普通对象原样透传（挂 @Type 会被
-// ClassSerializer 的 excludeExtraneousValues 按 DTO 字段裁剪，改变 wire）。
-//
-// F-38 豁免（DTO 硬规矩「字段声明不许 `?`」）：本文件的 `?` 是上面这条**镜像外部协议
-// 形状**的必然结果，不是必填性的第二个真源 ——
-//   ① 这些类只承载 @ApiProperty/@Expose 文档元数据，**不挂任何校验装饰器**（既没有
-//      field 装饰器也没有裸 class-validator），所以「装饰器 default 才是必填性真源」在这里
-//      没有可挂的落点，`?` 是唯一的「可缺省」表达；
-//   ② 要按项目装饰器表达，就得给每个键编一个 default/校验规则，而那会与
-//      @simplewebauthn/server 的真实形态漂移（可选键集由浏览器/认证器决定），正是本文件
-//      存在的目的（生成类型要和 browser 包入参等价）。
-// 保留形态、只做显式登记；等 @simplewebauthn 官方导出等价 DTO 时再收编。
+// WebAuthn 选项 DTO：逐字段镜像 @simplewebauthn/server 的 *OptionsJSON，供 admin 类型使用。
+// 纯文档元数据：不挂 @Type（避免 ClassSerializer 裁剪 wire），也不挂校验装饰器 ——
+// `?` 是镜像外部协议可选键的唯一表达，不是必填性的第二真源。
 
-/** 认证器 transport 联合（@simplewebauthn 的 AuthenticatorTransportFuture）。 */
+/** 认证器 transport 联合（@simplewebauthn 的 AuthenticatorTransportFuture）。*/
 const WebauthnAuthenticatorTransports = [
   'ble',
   'cable',
@@ -44,7 +26,7 @@ const WebauthnAuthenticatorTransports = [
   'usb',
 ]
 
-/** 认证器提示联合（@simplewebauthn 的 PublicKeyCredentialHint）。 */
+/** 认证器提示联合（@simplewebauthn 的 PublicKeyCredentialHint）。*/
 const WebauthnPublicKeyCredentialHints = ['hybrid', 'security-key', 'client-device']
 
 const WebauthnUserVerificationRequirements = ['discouraged', 'preferred', 'required']
@@ -153,7 +135,7 @@ export class SysUserMfaWebauthnExtensionInputsDTO {
   minPinLength?: boolean
 }
 
-/** `POST /system/user/mfa/webauthn/register/options` 的 `options` 形态。 */
+/** `POST /system/user/mfa/webauthn/register/options` 的 `options` 形态。*/
 export class SysUserMfaWebauthnCreationOptionsDTO {
   @ApiProperty({ type: String, description: 'cryptographic challenge (base64url)' })
   @Expose()
@@ -221,7 +203,7 @@ export class SysUserMfaWebauthnCreationOptionsDTO {
   hints?: string[]
 }
 
-/** `POST /system/user/mfa/webauthn/authenticate/options` 的 `options` 形态。 */
+/** `POST /system/user/mfa/webauthn/authenticate/options` 的 `options` 形态。*/
 export class SysUserMfaWebauthnRequestOptionsDTO {
   @ApiProperty({ type: String, description: 'cryptographic challenge (base64url)' })
   @Expose()

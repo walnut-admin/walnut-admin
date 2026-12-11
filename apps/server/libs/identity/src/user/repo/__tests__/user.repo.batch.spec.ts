@@ -5,12 +5,10 @@ import { SysUserRepositoryService } from '../user.repo.service'
 
 /**
  * `updateMfaSetupByIds` 的语句装配（MFA 收敛 cron 的批量写腿）。
- *
  * 判据：
- * 1) 空集不发 SQL（`IN ()` 在 PG 是语法错误，提前返回 0）；
+ * 1) 空集不发 SQL（`IN ` 在 PG 是语法错误，提前返回 0）；
  * 2) id 列表按 500 分块 —— 每块一条 UPDATE，`In(...)` 的参数就是该块；
  * 3) 用调用方给的 `em`（system 事务由 withSystemManager 封装，这里传 em 走直通分支）。
- *
  * 这里不连库：`withWalnutSystemManager` 在 `em !== undefined` 时直接执行回调，
  * 所以用假 EntityManager 就能断言真实的 `update(criteria, patch)` 装配结果。
  */

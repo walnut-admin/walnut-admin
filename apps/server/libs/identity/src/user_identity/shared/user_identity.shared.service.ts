@@ -20,7 +20,7 @@ import {
 import { SysUserIdentityRepositoryService } from '../repo/user_identity.repo.service'
 
 /**
- * B7a 迁移：事务句柄 `dbSession?: ClientSession` → `em?: EntityManager`（纯透传给
+ * 迁移：事务句柄 `dbSession?: ClientSession` → `em?: EntityManager`（纯透传给
  * repo，取自 `WalnutTxContext.em`），加密 / 掩码 / 哈希逻辑零改动。
  */
 @Injectable()
@@ -190,7 +190,7 @@ export class SysUserIdentitySharedService {
   // ============ Helper methods for simplifying service layer ============
 
   // Get identity by userId, type, purpose - returns null when absent（探测类读腿用，
-  // 不抛 DataNotFound：P1-5 起「可用验证方式」探测对缺失身份跳过而非 40401）
+  // 不抛 DataNotFound：「可用验证方式」探测对缺失身份跳过而非 40401）
   async findIdentity(
     userId: string,
     type: IWalnutAdminConstSysUserIdentityType,
@@ -302,7 +302,7 @@ export class SysUserIdentitySharedService {
 
   // Verify OTP code, throws if invalid
   //
-  // P0-7：验证码按 purpose 隔离 —— 身份绑定/验证的码不能拿去登录或做敏感操作。
+  // 验证码按 purpose 隔离 —— 身份绑定/验证的码不能拿去登录或做敏感操作。
   async verifyOtpCode(
     type: IWalnutAdminConstSysUserIdentityType,
     identifier: string,

@@ -10,11 +10,9 @@ import { AuthRefreshRepositoryService } from '../refresh/repo/refresh.repo.servi
 import { AuthSessionService } from './session.service'
 
 /**
- * 会话管理（P1-5，2026-12-11）。
- *
+ * 会话管理。
  * 数据源是 `auth_refresh_token` 的现役行（`revoked=false`）：会话列表、按 sid 踢、
  * 全端登出都落在这一张表上，Redis 会话键只负责「AT 存活判定」。
- *
  * 「踢人后旧 AT 下一次请求即失败」的机制：撤 RT 行 + 删 `AUTH:SESSIONS` 键 →
  * `JwtAccessTokenStrategy` 查无会话直接 40101，不等待 AT 过期。
  */
@@ -55,7 +53,6 @@ export class AuthSessionManagementService {
 
   /**
    * 踢掉指定会话（只允许操作当前用户自己的会话）。
-   *
    * 一个会话对应一条现役 RT 行；撤销按 (user, device) 维度生效 —— 同设备轮换后的
    * 历史行一并撤销（语义正确：该设备上这个账号的全部现役令牌作废）。
    */
@@ -78,7 +75,7 @@ export class AuthSessionManagementService {
       true,
       em,
       WalnutAdminConstRevokeRTType.userKickOther,
-      // P1-5：只撤该 sid 所属端（同设备另一端会话保留）
+      // 只撤该 sid 所属端（同设备另一端会话保留）
       row.clientType,
     )
 
@@ -109,18 +106,9 @@ export class AuthSessionManagementService {
   }
 
   /**
-   * 全端登出。`keepCurrent=true` 时保留当前 AT 对应的会话（“退出其他设备”语义）。
-   *
-   * **legacy 行（`session_id = NULL`）的保守行为**（滚动升级窗口的存量 RT）：没有 sid
-   * 就无法证明它是不是「当前会话」，只能按设备兜底 ——
-   * - 行所在设备 == 本次请求的 `currentDeviceId` → **保留**（否则 keepCurrent 会把当前
-   *   会话自己踢掉，违背调用方意图）；
-   * - 行所在设备 != `currentDeviceId` → 撤销（确定不是当前设备上的会话）。
-   * 代价：当前设备上若还残留一条同设备的 legacy 行，它会被一起保留；该行的 RT 与 AT
-   * 仍随「当前会话」语义存活，直到下一次 refresh 轮换把它写上 `session_id` 后即可被
-   * 精确识别。两条边界都写在这里，**不要**为了「撤得更干净」改成按设备全撤。
-   *
-   * @returns 被撤销的会话数
+   * 全端登出；`keepCurrent` 保留当前 AT 的会话（退出其他设备）。
+   * legacy 行（session_id NULL）没有 sid，只能按设备兜底：同 currentDeviceId 保留，
+   * 其他设备撤销 —— 代价是当前设备残留的 legacy 行也会保留，下次 refresh 回填 sid 后可精确识别。
    */
   async revokeAllSessions(
     userId: string,
@@ -142,7 +130,7 @@ export class AuthSessionManagementService {
         return normalizeSid(row.sessionId) !== currentSid
       }
 
-      // P2：legacy 行没有 session_id，无法按 sid 认当前会话 —— 若设备与本次 AT 一致，
+      // legacy 行没有 session_id，无法按 sid 认当前会话 —— 若设备与本次 AT 一致，
       // 保守保留（否则 keepCurrent 会把当前会话踢掉）。
       return row.deviceId !== options.currentDeviceId
     })
