@@ -4298,7 +4298,7 @@ export interface components {
             sessionKey: string;
             /**
              * refresh token jti (non-browser clients only)
-             * @description Only returned when clientType is a non-browser client. Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.
+             * @description Only returned when the RT row client_type is a non-browser client (admin-web / admin-desktop never get it, even if they declare another type). Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.
              */
             refreshToken?: string;
             /**
