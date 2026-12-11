@@ -285,6 +285,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '术语表', link: '/content/monorepo/glossary' },
         { text: 'TypeScript 配置', link: '/content/monorepo/typescript' },
         { text: 'ESLint 配置', link: '/content/monorepo/eslint' },
+        { text: '注释规范', link: '/content/monorepo/comment-conventions' },
         { text: 'package.json & Scripts', link: '/content/monorepo/package-scripts' },
         { text: 'pnpm Catalog', link: '/content/monorepo/pnpm-catalog' },
         { text: 'Turbo', link: '/content/monorepo/turbo' },

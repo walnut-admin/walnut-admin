@@ -61,6 +61,11 @@ export default nestConfig()
 
 接这两条规则时顺带补了本包的**第一套测试**（`script-rules.test.ts`，RuleTester 正反语料）：本地规则的失效模式是「悄悄不再命中」，而 lint 全绿看起来永远是对的。
 
+注释面的三条规则（`walnut-comment/no-emoji`、`walnut-comment/no-temporary-comment`、
+`walnut-comment/comment-max-lines`）单独成页：[注释规范](./comment-conventions)。规则实现与
+RuleTester 用例在 `comment-rules.ts` 与 `comment-policy.test.ts`；两条新规则先以 `warn` 接入，
+存量清零后改 `error`。
+
 ### 3. NestJS 特殊规则放宽容忍
 
 ESLint 的类型感知规则（`ts/no-unsafe-*`）在 NestJS 中做了降级处理（`error` → `warn`）。原因：pnpm workspace symlink 下，TypeScript 的 ESLint 插件无法解析 `@walnut/contract` 中 `as const` 对象的字面类型。`tsc --noEmit` 本身零报错——这些 ESLint 告警是已知误报，见 [ADR-0012](/content/adr/0012-toolchain-divergence.md)。

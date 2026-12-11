@@ -126,16 +126,328 @@ const noEmojiInComments: Rule.RuleModule = {
   },
 }
 
-const plugin: { rules: Record<string, Rule.RuleModule> } = {
-  rules: { 'no-emoji': noEmojiInComments },
+/** 不算临时信息的区段：稳定链接与版权年份（先遮掉再匹配，索引保持不变） */
+const MASKED_PATTERNS: RegExp[] = [
+  /https?:\/\/[^\s"'`）)，。；]+/g,
+  /apps\/docs\/src\/zh-CN\/content\/[\w./#?=&%-]+/g,
+  // 版权年份：© 2020、Copyright 2020、© 2020-2024、© 2020-present
+  /(?:©|\(c\)|Copyright)\s*20\d{2}(?:\s*[-–—]\s*(?:20\d{2}|present))?/gi,
+]
+
+/** 把稳定链接与版权年份替换成等长空格：后续正则的索引保持不变 */
+function maskNonTemporary(raw: string): string {
+  let masked = raw
+  for (const pattern of MASKED_PATTERNS) {
+    masked = masked.replace(pattern, (match) => ' '.repeat(match.length))
+  }
+  return masked
 }
 
-/** 三个预设共用的一段：把规则挂到 `walnut-comment` 命名空间下并对所有文件生效 */
-export function commentPolicyConfig() {
-  return {
-    plugins: { 'walnut-comment': plugin },
-    rules: { 'walnut-comment/no-emoji': 'error' as const },
+/**
+ * 临时信息判定表。
+ *
+ * 每条都收窄过误报面：`P2P` 因前后都是单词字符不命中；`P` + 两位数留给百分位指标；
+ * 裸年份只认本世纪前三十年（RSA 位数这类技术数值不算年份）。
+ */
+const TEMPORARY_PATTERNS: { pattern: RegExp; label: string }[] = [
+  // 优先级标签（P + 数字）：P2P 不命中，P95/P99 留给延迟百分位
+  { pattern: /\bP(?:\d|[1-4]\d)\b/g, label: '优先级标签' },
+  { pattern: /AUTHZ-\d+/g, label: '安全审查编号' },
+  // 决策编号（D + 数字）：前后是单词字符时不算
+  { pattern: /\bD\d+\b/g, label: '决策编号' },
+  { pattern: /第\s*[\d一二三四五六七八九十百]+\s*[批轮]/g, label: '批次 / 轮次' },
+  { pattern: /批次\s*\d+/g, label: '批次' },
+  { pattern: /\bBatch\s+\d+\b/gi, label: '批次' },
+  // 实施日期：连字符 / 斜杠 / 中文年月日写法
+  {
+    pattern: /\b20\d{2}\s*[-/年]\s*(?:20\d{2}|\d{1,2})(?:\s*[-/月]\s*\d{1,2}\s*日?)?/g,
+    label: '实施日期',
+  },
+  // 裸年份只认本世纪前三十年（RSA 位数这类技术数值不算）
+  { pattern: /\b20[12]\d\b/g, label: '年份' },
+]
+
+interface TemporaryHit {
+  index: number
+  value: string
+  label: string
+}
+
+/** 收集一条注释里的临时信息；重叠的命中只留最长的那个（整段日期优先于其中的裸年份） */
+function findTemporaryInfo(raw: string): TemporaryHit[] {
+  const masked = maskNonTemporary(raw)
+  const hits: TemporaryHit[] = []
+  for (const { pattern, label } of TEMPORARY_PATTERNS) {
+    for (const match of masked.matchAll(pattern)) {
+      hits.push({ index: match.index ?? 0, value: match[0], label })
+    }
+  }
+  hits.sort((a, b) => a.index - b.index || b.value.length - a.value.length)
+  const kept: TemporaryHit[] = []
+  let coveredUntil = -1
+  for (const hit of hits) {
+    if (hit.index < coveredUntil) continue
+    kept.push(hit)
+    coveredUntil = hit.index + hit.value.length
+  }
+  return kept
+}
+
+const noTemporaryComment: Rule.RuleModule = {
+  meta: {
+    type: 'suggestion',
+    docs: {
+      description:
+        'Disallow temporary markers (priority IDs, review IDs, batch numbers, dates) in comments',
+    },
+    schema: [],
+    messages: {
+      temporary:
+        '注释里出现了临时信息（{{labels}}）：{{hits}}。请改成稳定的「为什么 / 约束」表述；稳定的 ADR / 文档链接不受影响。',
+    },
+  },
+
+  create(context) {
+    const sourceCode = context.sourceCode
+
+    return {
+      Program() {
+        for (const comment of sourceCode.getAllComments()) {
+          const raw = sourceCode.getText(comment as never)
+          const hits = findTemporaryInfo(raw)
+          if (hits.length === 0) continue
+          const labels = [...new Set(hits.map((hit) => hit.label))].join(' / ')
+          const values = [...new Set(hits.map((hit) => hit.value.trim()))].join(' ')
+          context.report({
+            loc: comment.loc as never,
+            messageId: 'temporary',
+            data: { labels, hits: values },
+          })
+        }
+      },
+    }
+  },
+}
+
+interface CommentLineLimits {
+  file: number
+  function: number
+  local: number
+}
+
+const DEFAULT_COMMENT_LIMITS: CommentLineLimits = { file: 10, function: 6, local: 3 }
+
+interface AstNode {
+  type: string
+  loc?: { start: { line: number }; end: { line: number } }
+  [key: string]: unknown
+}
+
+/** 会成为「函数 / 方法注释」的声明：注释紧邻这些节点的起始行时按函数阈值 */
+function isFunctionDocTarget(node: AstNode): boolean {
+  const isFunction = (value: unknown): boolean => {
+    const candidate = value as AstNode | null | undefined
+    return (
+      candidate?.type === 'FunctionExpression' ||
+      candidate?.type === 'ArrowFunctionExpression' ||
+      candidate?.type === 'FunctionDeclaration'
+    )
+  }
+  switch (node.type) {
+    case 'FunctionDeclaration':
+    case 'TSDeclareFunction':
+    case 'TSMethodSignature':
+    case 'MethodDefinition':
+    case 'TSAbstractMethodDefinition':
+      return true
+    case 'PropertyDefinition':
+    case 'TSAbstractPropertyDefinition':
+    case 'Property':
+      return isFunction(node.value)
+    case 'VariableDeclaration':
+      return (
+        Array.isArray(node.declarations) &&
+        node.declarations.some((d) => isFunction((d as AstNode)?.init))
+      )
+    case 'ExportDefaultDeclaration':
+      return isFunction(node.declaration)
+    default:
+      return false
   }
 }
 
-export { noEmojiInComments }
+/** 收集函数 / 方法声明的起始行；用 visitorKeys 遍历，避免 parent 循环 */
+function collectFunctionDocLines(
+  sourceCode: Parameters<Rule.RuleModule['create']>[0]['sourceCode'],
+): Set<number> {
+  const lines = new Set<number>()
+  const visitorKeys = sourceCode.visitorKeys as Record<string, readonly string[]>
+  function visit(node: AstNode): void {
+    if (isFunctionDocTarget(node) && node.loc) lines.add(node.loc.start.line)
+    for (const key of visitorKeys[node.type] ?? []) {
+      const value = node[key]
+      if (Array.isArray(value)) {
+        for (const child of value) {
+          if (child && typeof child === 'object') visit(child as AstNode)
+        }
+      } else if (value && typeof value === 'object') {
+        visit(value as AstNode)
+      }
+    }
+  }
+  visit(sourceCode.ast as unknown as AstNode)
+  return lines
+}
+
+/** 注释是否独占一行（行尾注释不参与「连续 // 组」的合并） */
+function isStandaloneComment(
+  sourceCode: Parameters<Rule.RuleModule['create']>[0]['sourceCode'],
+  comment: { range?: [number, number] },
+): boolean {
+  const start = comment.range?.[0] ?? 0
+  const lineStart = sourceCode.text.lastIndexOf('\n', start - 1) + 1
+  return sourceCode.text.slice(lineStart, start).trim() === ''
+}
+
+const commentMaxLines: Rule.RuleModule = {
+  meta: {
+    type: 'suggestion',
+    docs: {
+      description:
+        'Limit comment block sizes: file/module blocks 10 lines, function/method docs 6, local // groups 3',
+    },
+    schema: [
+      {
+        type: 'object',
+        properties: {
+          file: { type: 'integer', minimum: 1 },
+          function: { type: 'integer', minimum: 1 },
+          local: { type: 'integer', minimum: 1 },
+        },
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      tooLong:
+        '{{kind}}有 {{lines}} 行，超过 {{limit}} 行上限。注释只写「为什么 / 约束」；细节放文档，用 `// LINK: apps/docs/src/zh-CN/content/...` 指路。',
+    },
+  },
+
+  create(context) {
+    const sourceCode = context.sourceCode
+    const options = (context.options[0] ?? {}) as Partial<CommentLineLimits>
+    const limits: CommentLineLimits = { ...DEFAULT_COMMENT_LIMITS, ...options }
+
+    return {
+      Program() {
+        const comments = sourceCode.getAllComments()
+        const functionDocLines = collectFunctionDocLines(sourceCode)
+        const firstStatementLine =
+          sourceCode.ast.body.length === 0
+            ? Number.POSITIVE_INFINITY
+            : Math.min(
+                ...sourceCode.ast.body.map(
+                  (node) => node.loc?.start.line ?? Number.POSITIVE_INFINITY,
+                ),
+              )
+
+        /** 块注释：紧邻函数按函数阈值，否则按文件 / 模块阈值 */
+        for (const comment of comments) {
+          if (comment.type !== 'Block') continue
+          const raw = sourceCode.getText(comment as never)
+          if (!raw.startsWith('/*')) continue
+          const startLine = comment.loc?.start.line
+          const endLine = comment.loc?.end.line
+          if (startLine === undefined || endLine === undefined) continue
+          const lineCount = endLine - startLine + 1
+          const isFunctionDoc = functionDocLines.has(endLine + 1)
+          const limit = isFunctionDoc ? limits.function : limits.file
+          if (lineCount <= limit) continue
+          context.report({
+            loc: comment.loc as never,
+            messageId: 'tooLong',
+            data: {
+              kind: isFunctionDoc ? '函数 / 方法注释' : '文件 / 模块级块注释',
+              lines: String(lineCount),
+              limit: String(limit),
+            },
+          })
+        }
+
+        /** 连续 // 组：同一缩进不参与判断，只看「相邻行 + 都独占一行」 */
+        let group: typeof comments = []
+        const flush = (): void => {
+          const first = group[0]
+          if (first === undefined) return
+          const firstLine = first.loc?.start.line ?? Number.POSITIVE_INFINITY
+          const isHeader = firstLine < firstStatementLine
+          const limit = isHeader ? limits.file : limits.local
+          if (group.length > limit) {
+            context.report({
+              loc: first.loc as never,
+              messageId: 'tooLong',
+              data: {
+                kind: isHeader ? '文件头 // 注释组' : '局部 // 注释组',
+                lines: String(group.length),
+                limit: String(limit),
+              },
+            })
+          }
+          group = []
+        }
+
+        for (const comment of comments) {
+          if (comment.type !== 'Line') {
+            flush()
+            continue
+          }
+          const raw = sourceCode.getText(comment as never)
+          if (!raw.startsWith('//') || !isStandaloneComment(sourceCode, comment)) {
+            flush()
+            continue
+          }
+          const previous = group.at(-1)
+          const previousEnd = previous?.loc?.end.line
+          const currentStart = comment.loc?.start.line
+          if (
+            previous !== undefined &&
+            previousEnd !== undefined &&
+            currentStart !== undefined &&
+            previousEnd + 1 !== currentStart
+          ) {
+            flush()
+          }
+          group.push(comment)
+        }
+        flush()
+      },
+    }
+  },
+}
+
+const plugin: { rules: Record<string, Rule.RuleModule> } = {
+  rules: {
+    'no-emoji': noEmojiInComments,
+    'no-temporary-comment': noTemporaryComment,
+    'comment-max-lines': commentMaxLines,
+  },
+}
+
+/**
+ * 三个预设共用的一段：把规则挂到 `walnut-comment` 命名空间下并对所有文件生效。
+ *
+ * 两条新规则先以 `warn` 接入：存量临时信息 / 超长注释太多，直接 `error` 会让全仓 lint
+ * 立刻变红。清完存量（计划见 docs 的 comment-conventions）后改成 `error`。
+ */
+export function commentPolicyConfig() {
+  return {
+    plugins: { 'walnut-comment': plugin },
+    rules: {
+      'walnut-comment/no-emoji': 'error' as const,
+      'walnut-comment/no-temporary-comment': 'warn' as const,
+      'walnut-comment/comment-max-lines': 'warn' as const,
+    },
+  }
+}
+
+export { commentMaxLines, noEmojiInComments, noTemporaryComment }

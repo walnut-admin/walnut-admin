@@ -20,8 +20,8 @@
 | `./nest` → `nest.ts` | NestJS 后端（`apps/server`）                                         | TypeScript project 模式 + 后端禁令与本地规则 |
 
 三个预设各自直接调 `antfu(...)`（`nest` 不经过 `base`），所以共用的**三段**必须显式挂上：
-`turbo-env-vars.ts`（Turbo 未声明环境变量）、`comment-rules.ts`（注释里不许有 emoji）与
-`sort-ownership.ts`（排序所有权 —— 漏掉任何一个预设，那个包就会继续跑
+`turbo-env-vars.ts`（Turbo 未声明环境变量）、`comment-rules.ts`（注释规范：emoji / 临时信息 /
+行数）与 `sort-ownership.ts`（排序所有权 —— 漏掉任何一个预设，那个包就会继续跑
 `perfectionist/sort-imports`，与 oxfmt 互相改回去）。
 
 ## 怎么消费
@@ -62,6 +62,11 @@ export default nestConfig().append(/* … */)
   `turbo-env-vars.ts`，加条目要写理由。
 - `walnut-comment/no-emoji`：只查**注释**、不查字符串，排版符号（`→` `⇒` `≤`）不算 emoji。
   同一份字符区段也用在 `pnpm walnut lint:emoji` 的门禁里（`tooling/scripts` 那份），**改一边要改另一边**。
+- `walnut-comment/no-temporary-comment`：禁优先级 / 审查 / 决策编号、批次号与实施日期；
+  稳定 ADR / 文档链接、版权年份与 `P2P` / `P95` 这类技术词不命中。
+- `walnut-comment/comment-max-lines`：文件 / 模块级块注释 10 行、函数 / 方法注释 6 行、
+  局部 `//` 组 3 行；分类判据见 docs 的「注释规范」页。
+  两条新规则因存量较大先以 `warn` 接入，清零后改 `error`。
 
 **`base` 的额外一段**：`walnut-script/script-header` 与 `walnut-script/script-exit-code`，只作用于
 `**/bin/*.ts` —— 文件头必须有一段注释；退出码只能是四态 `0/1/2/3`。规则语义与取舍见 `script-rules.ts`。
