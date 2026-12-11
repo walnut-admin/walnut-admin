@@ -200,10 +200,12 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
   `mfaVerified`（= 设备 `trusted`）、`sid`、`av`（P0-2 授权版本号）、`realm`（账号域）、
   `ct`（clientType）。`realm` 取用户实体（权威值），`ct` 取登录入口声明。
 - **P0-2 授权版本（authzVersion）**：Redis `AUTH:USER:VERSION:<userId>`（纯整数，
-  `INCR` 失效）+ `AUTH:USER:VERSION:GLOBAL`（`app.functional.role` 变更的全局世代）。
-  角色整组替换 / 角色授权或停用 / 用户禁用或软删 / 改密（含清密、OPAQUE
-  register）/ 全端登出时 INCR；P2-3 后用户级快照是 `AUTH:USER:AUTHZ:<userId>:<av>`，
-  版本变化后旧 av 键不可达，不再按用户删除第二份快照。
+  `INCR` 失效）。角色整组替换 / 角色授权或停用 / 用户禁用或软删 / 改密（含清密、OPAQUE
+  register）/ 全端登出 / 改名时 INCR；P2-3 后用户级快照是 `AUTH:USER:AUTHZ:<userId>:<av>`，
+  版本变化后旧 av 键不可达，不再按用户删除第二份快照。`app.functional.role`（effective
+  roleMode）属于**配置**变更：写路径 after-commit 清 `AUTH:USER:AUTHZ:*` 快照（一次
+  SCAN/UNLINK；低频），**不** INCR 版本、不强制重登 —— 下一请求快照 miss 后按新 roleMode
+  重算。
   `JwtAccessTokenStrategy.validate` 每次比对 AT 的 `av` 与当前版本：不一致 → **40120
   `AUTHZ_VERSION_STALE`**（与 40101「AT 过期」区分；客户端按强制刷新处理）。
   JWT 策略同时用实时快照覆盖 `request.user`（root/visitor 判定与角色集合因此是 live
