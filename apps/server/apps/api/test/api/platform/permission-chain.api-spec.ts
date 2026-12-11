@@ -497,10 +497,9 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     })
     expectOk(updateRes, 'role menus replaced')
 
-    // （性能复审）：bumpVersion **不再**按用户 SCAN 删快照 —— 快照键内嵌 av，
-    // 版本 INCR 后旧键不可达、由 TTL 自然回收。这里断言旧键仍在（不 SCAN）+ 下一次
-    // 请求是 40120（证明不可达，而不是靠删除保证正确性）。
-    expect(await user.hasWalnutCacheKey(permissionCacheKey(fixture, user))).toBe(true)
+    // 角色变更的 after-commit 会显式清成员快照（`AUTH:USER:AUTHZ:<user>:*`），
+    // 同时 av bump 令任何并发回写的旧快照不可达 —— 这里是「清理 + 版本」双保险。
+    expect(await user.hasWalnutCacheKey(permissionCacheKey(fixture, user))).toBe(false)
 
     const deniedRes = await user.root('POST', user.apiPath('/app/demo/list'), {
       filters: [{ field: 'demoString', op: 'like', value: demoGroup }],
