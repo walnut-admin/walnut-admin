@@ -221,6 +221,39 @@ describe('rbacAuthorizationProvider：用户级快照', () => {
     expect(snapshot.roleMode).toBe(WalnutAdminConstRoleMode.SWITCH)
     expect(snapshot.effectiveRoleMode).toBe(WalnutAdminConstRoleMode.COMBINE)
   })
+
+  it('补算 effectiveRoleMode 后回写快照 → 后续 getRoles 不再读 sys_user（每请求 2 次 guard 调用只打库一次）', async () => {
+    ctx.snapshots.set(ctx.version, {
+      av: ctx.version,
+      roleIds: [ROLE_ADMIN],
+      roleNames: [Role.ADMIN],
+      roleMode: WalnutAdminConstRoleMode.SWITCH,
+      currentRole: ROLE_ADMIN,
+      currentRoleName: Role.ADMIN,
+      mfaSetup: false,
+      realm: 'admin',
+    })
+    ctx.appSettings.getFunctionalRole.mockResolvedValue({
+      scope: 'global',
+      globalValue: WalnutAdminConstRoleMode.COMBINE,
+      localKey: 'roleMode',
+      defaultRole: ROLE_ADMIN,
+    } as never)
+
+    const first = await ctx.provider.getRoles(USER_ID, 'admin', 'admin-web')
+    expect(first.effectiveRoleMode).toBe(WalnutAdminConstRoleMode.COMBINE)
+    expect(ctx.userRepo.findUserByUserId).toHaveBeenCalledTimes(1)
+    // 只合并 effectiveRoleMode，角色面（登录写入）原样保留
+    expect(ctx.snapshots.get(ctx.version)).toMatchObject({
+      roleIds: [ROLE_ADMIN],
+      roleNames: [Role.ADMIN],
+      effectiveRoleMode: WalnutAdminConstRoleMode.COMBINE,
+    })
+
+    const second = await ctx.provider.getRoles(USER_ID, 'admin', 'admin-web')
+    expect(second.effectiveRoleMode).toBe(WalnutAdminConstRoleMode.COMBINE)
+    expect(ctx.userRepo.findUserByUserId).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('rbacAuthorizationProvider：权限派生', () => {

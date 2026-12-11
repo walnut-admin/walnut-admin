@@ -57,12 +57,16 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     const snapshot = await this.cacheAuthzService.getLiveSnapshot(userId, version)
 
     if (snapshot !== null && (snapshot.realm ?? 'admin') === requestedRealm) {
-      // 登录/刷新写入的快照只有用户行 roleMode，没有 `app.functional.role` 解析后的
-      // effectiveRoleMode —— 权限计算必须按 effective 值（GLOBAL=COMBINE 时 row=SWITCH
-      // 也要合并全部角色），因此首次用到时补算（一次性，随后由权限回写固化）。
+      // 登录/刷新快照只有用户行 roleMode，没有 `app.functional.role` 解析后的
+      // effectiveRoleMode —— 首次用到时补算并**立即回写快照**：MFA 与 permission
+      // guard 每请求各调一次 getRoles，不回写会各查一次 `sys_user`。
       const effectiveRoleMode =
         snapshot.effectiveRoleMode ??
         (await this.resolveEffectiveRoleMode(userId, snapshot.roleMode))
+
+      if (snapshot.effectiveRoleMode === undefined) {
+        await this.persistEffectiveRoleMode(userId, version, requestedRealm, effectiveRoleMode)
+      }
 
       // 快照里的 roleIds / roleNames 是**登录时的全量 junction**。SWITCH 语义下只有当前角色生效 —— 直接用全量集合会让「root + 低权角色」的用户在
       // currentRole 切到低权角色后仍凭 root 拿到全量权限 / 通过 @HasRole(root)。
@@ -156,6 +160,34 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
       roleNames: [snapshot.roleNames[0] ?? snapshot.currentRoleName],
       currentRole: firstRoleId,
       currentRoleName: snapshot.roleNames[0] ?? snapshot.currentRoleName,
+    }
+  }
+
+  /**
+   * 把补算出的 `effectiveRoleMode` 合并回快照（只改这个字段，保留角色面与
+   * permissions）。版本 bump 或快照已被设置变更清掉时不写（不复活旧世代）；
+   * 失败只 warn —— 回写是性能优化，读路径仍会补算。
+   */
+  private async persistEffectiveRoleMode(
+    userId: string,
+    version: number,
+    realm: IWalnutAdminRealm,
+    effectiveRoleMode: RoleModeType,
+  ): Promise<void> {
+    try {
+      const versionAfter = await this.cacheAuthzService.getVersion(userId)
+      if (versionAfter !== version) {
+        return
+      }
+
+      const latest = await this.cacheAuthzService.getLiveSnapshot(userId, version)
+      if (latest === null || (latest.realm ?? 'admin') !== realm) {
+        return
+      }
+
+      await this.cacheAuthzService.setLiveSnapshot(userId, { ...latest, effectiveRoleMode })
+    } catch (error) {
+      this.logger.warn(`Failed to cache effective role mode for ${userId}`, error)
     }
   }
 

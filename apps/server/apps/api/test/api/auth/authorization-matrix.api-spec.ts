@@ -3,8 +3,10 @@ import type { AccountMatrix, MatrixAccount } from '../helpers/account-matrix'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
+import { isWalnutAdminVisitorReadOnlyPermission } from '@walnut-server/const/app/permission'
 import { WalnutAdminConstAppSettingScopeType } from '@walnut-server/const/app/setting'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
+import { AppPermissions, Role, SystemPermissions } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cleanupAccountMatrix, seedAccountMatrix } from '../helpers/account-matrix'
@@ -17,7 +19,8 @@ import { createApiApp } from '../helpers/create-api-app'
  * F 段：授权矩阵（account-matrix 固定账号 + 真实 HTTP）。
  * 覆盖 `authorization.md` / `permission-matcher.ts` 的执行面：
  * root 短路（COMBINE 的 roleNames 集合）；受限委派管理员 / 普通管理员的权限点边界；
- * visitor 白名单（effective SWITCH + 当前 visitor 时 `:list` / `:read` 放行，其余 40105）；
+ * visitor 产品语义（全页面可见 + 只读：`/auth/permissions` 的权限串 = 本 realm 可见菜单里
+ * 只读后缀的集合，guard 白名单外写端点 40105）；
  * SWITCH × COMBINE 对照（`app.functional.role=LOCAL` 才按用户行值判 effective）；
  * 授予侧通配符 `ns:*` / `ns.*` 命中需求串（正向）与「精确授权不外扩」（反向），`*` 只有 root 生效（非 root 授予 `*` 不产生任何匹配）。
  * 设备 initial 限流 4/min：全文件只用 3 个客户端，账号按用例逐个登录（helper `loginAs` 先登出/收敛既有会话，避免同设备 40109）。`app.functional.role` 必须在登录**之前**改 LOCAL —— 登录写下的授权快照会固化 roleMode，effective 值在首次权限计算时补算。
@@ -25,6 +28,7 @@ import { createApiApp } from '../helpers/create-api-app'
 
 interface PermissionsData {
   permissionStrings: string[]
+  permissionMenuTree: unknown[]
 }
 
 describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）', () => {
@@ -125,10 +129,14 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
     await client.seedMfaVerifiedCache(account.userId)
   }
 
-  async function permissionStrings(client: WalnutApiClient): Promise<string[]> {
+  async function permissionData(client: WalnutApiClient): Promise<PermissionsData> {
     const res = await client.root('GET', client.apiPath('/auth/permissions'))
     expectOk(res, 'auth permissions')
-    return bodyOf<PermissionsData>(res).data.permissionStrings
+    return bodyOf<PermissionsData>(res).data
+  }
+
+  async function permissionStrings(client: WalnutApiClient): Promise<string[]> {
+    return (await permissionData(client)).permissionStrings
   }
 
   afterAll(async () => {
@@ -257,18 +265,32 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
     )
   })
 
-  it('visitor（LOCAL/SWITCH）：:list / :read 白名单放行，写权限 40105，权限串只含当前角色', async () => {
+  it('visitor（LOCAL/SWITCH）：可见菜单只读权限（list/read）放行，写权限 40105，权限串无写后缀', async () => {
+    // 前置：本账号确为 SWITCH + 仅 visitor 角色（visitor-only 口径）——
+    // 不是 COMBINE 下的「visitor + 业务角色」混合身份。
+    expect(matrix.accounts.visitorOnly.roleMode).toBe(WalnutAdminConstRoleMode.SWITCH)
+    expect(matrix.accounts.visitorOnly.roleNames).toEqual([Role.VISITOR])
+
     await loginAs(clientB, matrix.accounts.visitorOnly)
 
+    // 只读端点：跨菜单的 :list / :read 都放行（visitor = 全页面可见 + 只读）
     expectOk(
       await clientB.root('POST', clientB.apiPath('/system/user/list'), {}),
-      'visitor user list whitelist',
+      'visitor user list',
     )
     expectOk(
       await clientB.root('GET', clientB.apiPath(`/system/user/${matrix.accounts.admin.userId}`)),
-      'visitor user read whitelist',
+      'visitor user read',
     )
+    expectOk(
+      await clientB.root('POST', clientB.apiPath('/system/role/list'), {}),
+      'visitor role list（跨菜单只读）',
+    )
+    // setting:read 在权限串里 → guard 放行，业务层以 40401 收口（行不存在）
+    const settingRead = await clientB.root('GET', clientB.apiPath(`/app/setting/${randomUUID()}`))
+    expect(bodyOf(settingRead).code).toBe(WalnutAdminConstAppResponseCode.NOT_FOUND_DATA_NOT_FOUND)
 
+    // 写端点：白名单外 → 40105（update / delete 两条）
     const denied = await clientB.root(
       'PUT',
       clientB.apiPath(`/system/user/${matrix.accounts.admin.userId}`),
@@ -276,9 +298,55 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
     )
     expect(bodyOf(denied).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
 
-    const strings = await permissionStrings(clientB)
-    expect(strings).not.toContain('app:setting:read')
-    expect(strings).not.toContain('app:logger:list')
+    const deleteDenied = await clientB.root(
+      'DELETE',
+      clientB.apiPath(`/system/user/${matrix.accounts.admin.userId}`),
+    )
+    expect(bodyOf(deleteDenied).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
+    )
+
+    const data = await permissionData(clientB)
+    const strings = data.permissionStrings
+
+    // 新 visitor 语义：权限串 = 本 realm **全部可见菜单**里只读后缀的集合 + ALI STS。
+    // 跨菜单的 read/list 都必须出现（不再"只含当前角色"）—— 这里直接拿 DB 的可见菜单
+    // 复算期望集合，页面（可见性）与权限串口径不一致会立刻红。
+    const visibleMenus: Array<{ permission: string | null }> = await clientB.pgDataSource.query(
+      `SELECT permission FROM sys_menu
+        WHERE realm = 'admin' AND status = true AND is_show = true
+          AND permission IS NOT NULL AND permission <> ''`,
+    )
+    const expectedReadOnly = new Set(
+      visibleMenus
+        .map((menu) => menu.permission)
+        .filter(
+          (permission): permission is string =>
+            permission !== null && isWalnutAdminVisitorReadOnlyPermission(permission),
+        ),
+    )
+    expectedReadOnly.add(AppPermissions.SHARED.ALI.STS)
+
+    expect(new Set(strings)).toEqual(expectedReadOnly)
+    expect(strings).toContain(AppPermissions.SETTING.READ)
+    expect(strings).toContain(AppPermissions.LOGGER.LIST)
+    expect(strings).toContain(SystemPermissions.USER.LIST)
+    expect(strings).toContain(SystemPermissions.ROLE.LIST)
+    expect(strings).toContain(AppPermissions.SHARED.ALI.STS)
+
+    // 明确不含 create / update / delete 等写后缀；更完整的判据是整串必须落在
+    // visitor 只读白名单里（recover/reset/refresh/lock 等写动作同样不允许）。
+    const writeSuffixes = new Set(['create', 'update', 'delete'])
+    const writeStrings = strings.filter((permission) =>
+      writeSuffixes.has(permission.slice(permission.lastIndexOf(':') + 1)),
+    )
+    expect(writeStrings).toEqual([])
+    expect(
+      strings.filter((permission) => !isWalnutAdminVisitorReadOnlyPermission(permission)),
+    ).toEqual([])
+
+    // 页面口径：visitor 的菜单/路由树非空（全页面可见），与上面的只读权限串同源
+    expect(data.permissionMenuTree.length).toBeGreaterThan(0)
   })
 
   it('visitor + 业务角色（COMBINE）：业务权限合并生效，未授予的 user:update 仍 40105', async () => {
