@@ -421,6 +421,25 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     em: EntityManager,
     scope: IOpaqueCacheScope = 'unlock',
   ): Promise<{ userId: string }> {
+    return this.verifyLoginProof(userName, finishLoginRequest, deviceId, em, scope)
+  }
+
+  /**
+   * P1-9：敏感口令操作前的「旧口令再认证」核。
+   *
+   * 与 `verifyLoginForUnlock` 完全同一套 `opaque.server.finishLogin`（密码学部分零新代码）：
+   * 读指定 scope 的 `SERVER_STATE` → 验 finish → 返回 userId；**不签发 token、不建会话**。
+   * 调用方拿 userId 与当前 AT 的 userId 比对后，发放短 TTL 的一次性 reauth ticket。
+   *
+   * 失败一律 40103（与登录同码，不区分「用户不存在 / 无口令凭据 / 口令错」）。
+   */
+  async verifyLoginProof(
+    userName: string,
+    finishLoginRequest: string,
+    deviceId: string,
+    em: EntityManager,
+    scope: IOpaqueCacheScope,
+  ): Promise<{ userId: string }> {
     // 1. Retrieve cached server login state（缺失 = start 未执行 / 已过期 / 已被消费）
     const serverLoginState = await this.opaqueCacheService.getOpaqueServerStateCache(
       userName,
@@ -450,7 +469,7 @@ export class AuthOpaqueCoreService implements OnModuleInit {
 
       return { userId: user.id }
     } catch (error: any) {
-      this.logger.error(`OPAQUE unlock verify failed, userName: ${userName}, error: ${error}`)
+      this.logger.error(`OPAQUE login proof failed, userName: ${userName}, error: ${error}`)
       throw new WalnutAdminExceptionInvalidCredential()
     } finally {
       // 4. 单次消费：成功失败都清（与登录 finish 的 finally 同口径）

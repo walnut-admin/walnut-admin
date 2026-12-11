@@ -99,6 +99,7 @@ function makeService(
     {} as never,
     { getVersion: async () => 0 } as never,
     clientPolicyService as never,
+    { emit: () => undefined } as never,
   )
 
   return { service, updates, revocations }

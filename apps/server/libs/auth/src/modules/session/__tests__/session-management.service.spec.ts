@@ -52,7 +52,11 @@ function makeService(rows: AuthRefreshTokenEntity[]) {
   }
 
   return {
-    service: new AuthSessionManagementService(repo as never, sessionService as never),
+    service: new AuthSessionManagementService(
+      repo as never,
+      sessionService as never,
+      { emit: () => undefined } as never,
+    ),
     calls,
     sessionRevs,
   }

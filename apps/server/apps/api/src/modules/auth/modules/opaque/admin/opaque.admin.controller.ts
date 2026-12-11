@@ -10,7 +10,7 @@ import {
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
-import { WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
+import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@walnut-server/guards'
 import { AuthRoutes, SystemPermissions } from '@walnut/contract'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import {
@@ -31,8 +31,11 @@ export class AuthOpaqueAdminController {
     description: 'Start password change with registration request',
     primitive: 'string',
   })
-  async changePasswordStart(@Body() dto: AuthOpaqueStartChangePasswordForAdminDTO) {
-    return this.authOpaqueAdminService.startChangePassword(dto)
+  async changePasswordStart(
+    @WalnutAdminDecoratorUser() actor: IWalnutAdminAccessTokenPayload,
+    @Body() dto: AuthOpaqueStartChangePasswordForAdminDTO,
+  ) {
+    return this.authOpaqueAdminService.startChangePassword(dto, actor.userId)
   }
 
   @Post('password/update/finish')
@@ -49,11 +52,12 @@ export class AuthOpaqueAdminController {
     operateType: WalnutAdminConstDecoratorLogOperateType.USER_UPDATE_PASSWORD,
   })
   async changePasswordFinish(
+    @WalnutAdminDecoratorUser() actor: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: AuthOpaqueFinishChangePasswordForAdminDTO,
   ) {
     // B7b 归一：signout 的 refresh 写腿迁 PG —— 单 em
-    return this.authOpaqueAdminService.finishChangePassword(dto, ctx.em)
+    return this.authOpaqueAdminService.finishChangePassword(dto, ctx.em, actor.userId)
   }
 
   @Post('password/clear')
@@ -70,10 +74,11 @@ export class AuthOpaqueAdminController {
     operateType: WalnutAdminConstDecoratorLogOperateType.USER_CLEAR_PASSWORD,
   })
   async clearPasswordFinish(
+    @WalnutAdminDecoratorUser() actor: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: AuthOpaqueClearPasswordForAdminDTO,
   ) {
     // B7a 签名适配：identity 腿迁 PG —— 传 ctx.em
-    return this.authOpaqueAdminService.clearPassword(dto.id, ctx.em)
+    return this.authOpaqueAdminService.clearPassword(dto.id, ctx.em, actor.userId)
   }
 }

@@ -3,7 +3,7 @@ import type { OpenAPIObject, ResponseObject, SchemaObject } from '@nestjs/swagge
 import { DiscoveryModule } from '@nestjs/core'
 import { DiskHealthIndicator, FetchHealthIndicator, MemoryHealthIndicator } from '@nestjs/terminus'
 import { Test } from '@nestjs/testing'
-import { AppTechCachePermissionsService } from '@walnut-server/cache'
+import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '@walnut-server/guards'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createSwaggerDocument } from '@/common/swagger/swagger.document'
@@ -71,7 +71,7 @@ describe('app/health swagger 声明（F-09：覆盖 terminus 默认、去 503）
         { provide: AppTechHealthProbeService, useValue: {} },
         // 方法级 @WalnutAdminDecoratorHasPermission 挂的是 controller 级 guard，
         // Nest 会解析它的依赖（权限点缓存服务）—— 文档形状用不到，给空实现即可
-        { provide: AppTechCachePermissionsService, useValue: {} },
+        { provide: WALNUT_ADMIN_AUTHORIZATION_PROVIDER, useValue: {} },
         { provide: FetchHealthIndicator, useValue: {} },
         { provide: MemoryHealthIndicator, useValue: {} },
         { provide: DiskHealthIndicator, useValue: {} },

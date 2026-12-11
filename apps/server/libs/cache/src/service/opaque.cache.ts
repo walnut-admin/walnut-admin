@@ -13,8 +13,11 @@ import { AppTechCacheService } from '../cache.service'
  * 都写 30s TTL 的 `SERVER_STATE`，不隔离就会互相覆盖（用户点「忘记锁屏密码」的
  * 同时另一个标签页在登录 ⇒ 各自拿到对方的 state、双双 40103）。
  * `login` 保持**原键形**（既有清理/测试语义零变化）；`unlock` 追加 `:UNLOCK`。
+ *
+ * P1-9：敏感口令操作前的「旧口令再认证」（`/auth/opaque/user/reauth/*`）是第三条
+ * 复用同一内核的流 —— 独立 `reauth` 命名空间，避免与登录/解锁互相覆盖。
  */
-export type IOpaqueCacheScope = 'login' | 'unlock'
+export type IOpaqueCacheScope = 'login' | 'unlock' | 'reauth'
 
 @Injectable()
 export class AppTechCacheOpaqueService {
@@ -23,7 +26,9 @@ export class AppTechCacheOpaqueService {
   constructor(private readonly cacheService: AppTechCacheService) {}
 
   private scopeSuffix(scope: IOpaqueCacheScope) {
-    return scope === 'login' ? '' : ':UNLOCK'
+    if (scope === 'login') return ''
+    if (scope === 'unlock') return ':UNLOCK'
+    return ':REAUTH'
   }
 
   private getOpaqueServerStateCacheKey(

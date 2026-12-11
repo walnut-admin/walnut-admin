@@ -5,7 +5,6 @@ import { IntersectionType } from '@nestjs/swagger'
 import { WalnutAdminDecoratorFieldEnum } from '@walnut-server/decorators/field'
 import { RealPickType } from '@walnut-server/utils/dto'
 import { ClientType } from '@walnut/contract'
-import { IsOptional } from 'class-validator'
 import { IdentityVerifyDTO } from '../../../dto/identity.dto'
 import { otpType } from '../const/otp.const'
 
@@ -26,12 +25,13 @@ export class OtpSendDTO extends RealPickType(IdentityVerifyDTO, ['identifier'] a
  * header）。服务端据此绑定 realm、选择端策略与 RT 交付通道。
  */
 export class OtpVerifyDTO extends IntersectionType(OtpSendDTO, IdentityVerifyDTO) {
-  @IsOptional()
+  /**
+   * 可选性只有一个真源：装饰器的 `validateOptions.optional`（缺省跳过校验；
+   * schema 侧同步为 `required: false`）。字段声明不写 `?`。
+   */
   @WalnutAdminDecoratorFieldEnum(() => ClientType, {
-    swaggerOptions: {
-      required: false,
-      title: 'client type (default admin-web)',
-    },
+    validateOptions: { optional: true },
+    swaggerOptions: { title: 'client type (default admin-web)' },
   })
-  clientType?: IWalnutAdminClientType
+  clientType: IWalnutAdminClientType
 }

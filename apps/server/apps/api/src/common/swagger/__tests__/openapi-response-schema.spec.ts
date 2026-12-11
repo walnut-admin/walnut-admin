@@ -4,6 +4,10 @@ import { ConfigService } from '@nestjs/config'
 import { DiscoveryModule } from '@nestjs/core'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { Test } from '@nestjs/testing'
+import {
+  getOptionsToken as getThrottlerOptionsToken,
+  getStorageToken as getThrottlerStorageToken,
+} from '@nestjs/throttler'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import { ALSRequestService } from '@walnut-server/als'
 import {
@@ -19,17 +23,16 @@ import {
 import {
   AuthCookieService,
   AuthOpaqueCoreService,
+  AuthPasswordService,
   AuthSharedService,
   AuthSignoutService,
   OAuthStateService,
+  OtpSettingService,
 } from '@walnut-server/auth'
-import {
-  AppTechCacheAppSettingsService,
-  AppTechCachePermissionsService,
-  AppTechCacheService,
-} from '@walnut-server/cache'
+import { AppTechCacheAppSettingsService, AppTechCacheService } from '@walnut-server/cache'
 import { WALNUT_ADMIN_OPERATE_LOG_WRITER } from '@walnut-server/crud'
 import { WalnutPGConnectionName } from '@walnut-server/db'
+import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '@walnut-server/guards'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WALNUT_ADMIN_IP_LOCATION_RESOLVER } from '@walnut-server/ip'
 import { SecurityRsaService } from '@walnut-server/rsa'
@@ -112,7 +115,12 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
         // 4B 的 F-47：monitor user controller 注入了 AppTokenService（可选验签 AT）
         { provide: AppTokenService, useValue: { verifyAccessToken: async () => null } },
         // Guard / Interceptor 依赖：HasPermission、FunctionalGuard、operate-log、auth-log 各自要
-        { provide: AppTechCachePermissionsService, useValue: {} },
+        { provide: WALNUT_ADMIN_AUTHORIZATION_PROVIDER, useValue: {} },
+        // OTP 端点的动态限流 guard（文档形状用不到实现，只需要能解析依赖）
+        { provide: getThrottlerOptionsToken(), useValue: [] },
+        { provide: getThrottlerStorageToken(), useValue: {} },
+        { provide: OtpSettingService, useValue: {} },
+        { provide: AuthPasswordService, useValue: {} },
         { provide: AppTechCacheAppSettingsService, useValue: {} },
         { provide: SysLogAuthSharedService, useValue: {} },
         { provide: WALNUT_ADMIN_OPERATE_LOG_WRITER, useValue: {} },

@@ -2,6 +2,7 @@ import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { SysUserIdentityRepositoryService, SysUserRepositoryService } from '@walnut-server/identity'
+import { DataScopeService } from '@walnut-server/system'
 import { AuthSignoutService } from '../../signout/signout.service'
 import { AuthOpaqueCoreService } from '../core/opaque.core.service'
 
@@ -34,9 +35,14 @@ export class AuthOpaqueAdminService {
     private readonly userRepo: SysUserRepositoryService,
     private readonly userIdentityRepo: SysUserIdentityRepositoryService,
     private readonly signoutService: AuthSignoutService,
+    private readonly dataScopeService: DataScopeService,
   ) {}
 
-  async startChangePassword(dto: IAuthOpaqueAdminChangePasswordStart) {
+  async startChangePassword(dto: IAuthOpaqueAdminChangePasswordStart, actorUserId: string) {
+    // AUTHZ-17 / P2-4：管理端按 id 操作用户必须先过部门天花板；start 走 system 通道
+    // 读用户，若不做这一层判定，受限管理员可以探测/操作部门外账号。
+    await this.dataScopeService.assertUserInScope(actorUserId, dto.id)
+
     const user = await this.userRepo.findUserByUserId(dto.id)
 
     if (!user) {
@@ -46,7 +52,13 @@ export class AuthOpaqueAdminService {
     return this.authOpaqueCoreService.startChangePassword(user.userName!, dto.start)
   }
 
-  async finishChangePassword(dto: IAuthOpaqueAdminChangePasswordFinish, em: EntityManager) {
+  async finishChangePassword(
+    dto: IAuthOpaqueAdminChangePasswordFinish,
+    em: EntityManager,
+    actorUserId: string,
+  ) {
+    await this.dataScopeService.assertUserInScope(actorUserId, dto.id, em)
+
     const user = await this.userRepo.findUserByUserId(dto.id)
 
     if (!user) {
@@ -64,7 +76,10 @@ export class AuthOpaqueAdminService {
     return true
   }
 
-  async clearPassword(userId: string, em: EntityManager) {
+  async clearPassword(userId: string, em: EntityManager, actorUserId: string) {
+    // 清密操作的是 RLS 豁免的 sys_user_identity，行级策略拦不住 —— 必须应用层收口。
+    await this.dataScopeService.assertUserInScope(actorUserId, userId, em)
+
     // Delete password identity from user_identity table
     const identity = await this.userIdentityRepo.findByUserIdTypeAndPurpose(
       userId,

@@ -171,7 +171,7 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
     await app.close()
   })
 
-  it('permissions → 20000，菜单树含本轮行 + 权限缓存键写入（可复现写路径）', async () => {
+  it('permissions → 20000，菜单树含本轮行；P2 起不再写设备维度权限缓存', async () => {
     const res = await api.root('GET', api.apiPath('/auth/permissions'))
     expectOk(res, 'auth permissions')
 
@@ -188,17 +188,15 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
     expect(data.indexMenuName.length).toBeGreaterThan(0)
     expect(containsMenuName(data.permissionMenuTree, data.indexMenuName)).toBe(true)
 
-    // 权限缓存键（root 也写 —— setPermissions 对非 visitor 一律写）
-    const permissionKey = `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixture!.userId}:${api.deviceId}`
-    expect(await api.hasWalnutCacheKey(permissionKey)).toBe(true)
-
-    // 复用断言：删键后重查，缓存写路径再次落键（guard 消费的就是这条通道）
-    await api.cleanupFixedCacheKeys(permissionKey)
-    expect(await api.hasWalnutCacheKey(permissionKey)).toBe(false)
+    // P2 收口（2026-12-11）：Guard 改读 AuthorizationProvider（用户级快照
+    // `AUTH:USER:AUTHZ:<userId>:<av>`），/auth/permissions **不再写**设备维度权限缓存。
+    // 这里是「写路径已删除」的反向断言：重复查询也不会出现旧键。
+    const deprecatedPermissionKey = `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixture!.userId}:${api.deviceId}`
+    expect(await api.hasWalnutCacheKey(deprecatedPermissionKey)).toBe(false)
 
     const reRes = await api.root('GET', api.apiPath('/auth/permissions'))
     expectOk(reRes, 'auth permissions re-query')
-    expect(await api.hasWalnutCacheKey(permissionKey)).toBe(true)
+    expect(await api.hasWalnutCacheKey(deprecatedPermissionKey)).toBe(false)
   })
 
   it('keys → 20000，B 字段是设备握手 RSA 信封（客户端私钥解密还原 vendor.baidu）', async () => {
@@ -333,12 +331,12 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
 
   it('signout → 20000：RT revoke + RT_JTI cookie 清除 + 会话系缓存全清', async () => {
     const sessionKey = String(decodeJwtPayload(api.getAuth()!.accessToken).sid)
+    // P2 收口：设备维度权限缓存已删除读写路径；signout 只需清 MFA verified + 会话键。
     const keysToClear = [
-      `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixture!.userId}:${api.deviceId}`,
       `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture!.userId}:${api.deviceId}`,
       `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${fixture!.userId}:${api.deviceId}:${sessionKey}`,
     ] as const
-    // 前置自证：三键在场（permissions 刚查过 / MFA 种过 / 会话键登录时建）
+    // 前置自证：两键在场（MFA 种过 / 会话键登录时建）
     for (const key of keysToClear) {
       expect(await api.hasWalnutCacheKey(key)).toBe(true)
     }
@@ -365,13 +363,12 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
     // signout 的撤销不带 reason —— 只覆盖 revoked 列，rotate 旧行的历史 reason 保留
     expect(rows.filter((r) => r.revoke_reason === 'rotate')).toHaveLength(2)
 
-    // 会话系缓存清理（after-commit 钩子，轮询兜时序）—— P1-2 修复后三键全部消失
+    // 会话系缓存清理（after-commit 钩子，轮询兜时序）—— MFA verified + AUTH:SESSIONS 全部消失
     await expectKeyGone(api, keysToClear[0])
-    await expectKeyGone(api, keysToClear[1])
     // P1-2 修复（2026-10-28）：delByPattern 正确摊平 scanIterator 的批次数组（v5 按批
     // 产出 string[]，旧实现取 key[0] 且把空批变成 undefined → del 抛错被钩子吞掉），
     // AUTH:SESSIONS 键不再残留
-    await expectKeyGone(api, keysToClear[2])
+    await expectKeyGone(api, keysToClear[1])
   })
 
   // ── B7（批次 7）：JwtFree + 凭 RT 认人 ─────────────────────────────────

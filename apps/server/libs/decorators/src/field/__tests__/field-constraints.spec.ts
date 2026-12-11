@@ -1,8 +1,11 @@
 import type { ApiPropertyOptions } from '@nestjs/swagger'
 
+import { ClientType } from '@walnut/contract'
 import { validateSync } from 'class-validator'
 import { describe, expect, it } from 'vitest'
 
+import { WalnutAdminDecoratorFieldBoolean } from '../boolean.decorator'
+import { WalnutAdminDecoratorFieldEnum } from '../enum.decorator'
 import { WalnutAdminDecoratorFieldNumber } from '../number.decorator'
 import { WalnutAdminDecoratorFieldString } from '../string.decorator'
 
@@ -145,6 +148,62 @@ describe('field 装饰器约束派生（C6）：swagger 元数据', () => {
 
     expect(meta.minimum).toBe(0)
     expect(meta.maximum).toBe(10)
+  })
+})
+
+// ---------------------------------------------------------------- optional（P2 收口）
+//
+// 请求 DTO 的可选性只有一个真源：`validateOptions.optional`（缺省跳过校验），
+// 同一开关同步 schema 的 required: false（ApiPropertyOptional）。
+
+class OptionalBooleanDTO {
+  @WalnutAdminDecoratorFieldBoolean({ validateOptions: { optional: true } })
+  value: boolean
+}
+
+class RequiredBooleanDTO {
+  @WalnutAdminDecoratorFieldBoolean({})
+  value: boolean
+}
+
+class OptionalEnumDTO {
+  @WalnutAdminDecoratorFieldEnum(() => ClientType, {
+    validateOptions: { optional: true },
+  })
+  value: string
+}
+
+class RequiredEnumDTO {
+  @WalnutAdminDecoratorFieldEnum(() => ClientType, {})
+  value: string
+}
+
+describe('field 装饰器 optional 语义（boolean / enum）', () => {
+  it('boolean optional：缺省放行、显式值仍按布尔校验', () => {
+    expect(validateSync(new OptionalBooleanDTO())).toHaveLength(0)
+    expect(validateValue(OptionalBooleanDTO, true)).toHaveLength(0)
+    expect(validateValue(OptionalBooleanDTO, 'true')).toHaveLength(1)
+  })
+
+  it('boolean 缺省 optional：缺省即拒绝（不可选字段不能被静默跳过）', () => {
+    expect(validateSync(new RequiredBooleanDTO())).toHaveLength(1)
+  })
+
+  it('enum optional：缺省放行、显式值仍按枚举校验', () => {
+    expect(validateSync(new OptionalEnumDTO())).toHaveLength(0)
+    expect(validateValue(OptionalEnumDTO, ClientType.MINIAPP)).toHaveLength(0)
+    expect(validateValue(OptionalEnumDTO, 'smart-fridge')).toHaveLength(1)
+  })
+
+  it('enum 缺省 optional：缺省即拒绝', () => {
+    expect(validateSync(new RequiredEnumDTO())).toHaveLength(1)
+  })
+
+  it('optional 同步 schema：required=false（与运行时「可以不传」同源）', () => {
+    expect(swaggerMeta(OptionalBooleanDTO.prototype, 'value').required).toBe(false)
+    expect(swaggerMeta(RequiredBooleanDTO.prototype, 'value').required).not.toBe(false)
+    expect(swaggerMeta(OptionalEnumDTO.prototype, 'value').required).toBe(false)
+    expect(swaggerMeta(RequiredEnumDTO.prototype, 'value').required).not.toBe(false)
   })
 })
 

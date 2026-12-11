@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm'
+import { WalnutAdminExceptionSignupBanned } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
 import { SysUserSharedService } from '../user.shared.service'
 
@@ -25,6 +26,11 @@ function makeService(options: { bumpError?: Error } = {}) {
       return 2
     }),
   }
+  const cacheAppSettingsService = {
+    getFunctionalRole: vi.fn(async () => ({
+      defaultRole: 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6',
+    })),
+  }
   const sysUserRepoService = {
     attachPopulatedRoles: vi.fn(async (user: Record<string, unknown>) => {
       order.push('roles')
@@ -39,6 +45,18 @@ function makeService(options: { bumpError?: Error } = {}) {
     findUserByIdAndUpdate: vi.fn(async () => {
       order.push('update')
       return { id: USER_ID }
+    }),
+    createUser: vi.fn(async (payload: Record<string, unknown>) => {
+      order.push('create')
+      return {
+        id: USER_ID,
+        userName: payload.userName ?? 'generated',
+        currentRole: payload.currentRole ?? null,
+        roleMode: payload.roleMode,
+        status: true,
+        mfaSetup: false,
+        realm: payload.realm,
+      }
     }),
   }
   const tokenService = {
@@ -67,7 +85,7 @@ function makeService(options: { bumpError?: Error } = {}) {
   const dataScopeInvalidator = { invalidateForUser: vi.fn(async () => undefined) }
 
   const service = new SysUserSharedService(
-    {} as never,
+    cacheAppSettingsService as never,
     tokenService as never,
     userDevice as never,
     sysUserRepoService as never,
@@ -98,6 +116,40 @@ describe('sysUserSharedService：av 读取顺序（P0）', () => {
 
     expect(mocks.order).toEqual(['version', 'roles', 'trusted', 'token'])
     expect(payload.av).toBe(1)
+  })
+})
+
+describe('sysUserSharedService：匿名注册的 realm 闸（P1-9）', () => {
+  it('app realm 自助注册在建用户之前受控拒绝（40108），不留零角色会话', async () => {
+    const mocks = makeService()
+
+    await expect(
+      mocks.service.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
+        {},
+        'device-1',
+        EM,
+        'miniapp',
+      ),
+    ).rejects.toThrow(WalnutAdminExceptionSignupBanned)
+
+    expect(mocks.sysUserRepoService.createUser).not.toHaveBeenCalled()
+  })
+
+  it('admin realm 自助注册保持原行为：建号并走正常 payload 组装', async () => {
+    const mocks = makeService()
+
+    const payload = await mocks.service.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
+      {},
+      'device-1',
+      EM,
+      'admin-web',
+    )
+
+    expect(mocks.sysUserRepoService.createUser).toHaveBeenCalledWith(
+      expect.objectContaining({ realm: 'admin' }),
+      EM,
+    )
+    expect(payload.userId).toBe(USER_ID)
   })
 })
 

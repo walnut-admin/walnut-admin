@@ -88,6 +88,7 @@ function makeService(
     { unlockOnLoginSuccess } as never,
     { getVersion, setLiveSnapshot } as never,
     clientPolicyService as never,
+    { emit: vi.fn() } as never,
   )
 
   return {

@@ -3952,6 +3952,852 @@
         ]
       }
     },
+    "/auth/opaque/user/reauth/start": {
+      "post": {
+        "operationId": "AuthOpaqueUserController_reauthStart",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthOpaqueReauthStartDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Start re-auth with the current login password (OPAQUE, no token issued)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40011,
+                            40012,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start re-auth with the current login password (OPAQUE, no token issued)",
+        "tags": [
+          "auth/opaque/user"
+        ]
+      }
+    },
+    "/auth/opaque/user/reauth/finish": {
+      "post": {
+        "operationId": "AuthOpaqueUserController_reauthFinish",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthOpaqueReauthFinishDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Finish re-auth with the current login password; returns a one-time ticket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AuthOpaqueReauthTicketDTO"
+                        },
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40011,
+                            40012,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Finish re-auth with the current login password; returns a one-time ticket",
+        "tags": [
+          "auth/opaque/user"
+        ]
+      }
+    },
+    "/auth/opaque/user/reauth/otp/send": {
+      "post": {
+        "operationId": "AuthOpaqueUserController_reauthOtpSend",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthOpaqueReauthOtpSendDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Send re-auth OTP to the verified login email/phone on file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "boolean"
+                        },
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40011,
+                            40012,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send re-auth OTP to the verified login email/phone on file",
+        "tags": [
+          "auth/opaque/user"
+        ]
+      }
+    },
+    "/auth/opaque/user/reauth/otp/verify": {
+      "post": {
+        "operationId": "AuthOpaqueUserController_reauthOtpVerify",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthOpaqueReauthOtpVerifyDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verify re-auth OTP and return a one-time ticket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AuthOpaqueReauthTicketDTO"
+                        },
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40011,
+                            40012,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Verify re-auth OTP and return a one-time ticket",
+        "tags": [
+          "auth/opaque/user"
+        ]
+      }
+    },
+    "/auth/opaque/user/password/forget/send": {
+      "post": {
+        "operationId": "AuthOpaqueUserController_passwordForgetSend",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthPasswordForgetSendDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Send a password reset code (silently skipped for unknown/disabled accounts)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "boolean"
+                        },
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40011,
+                            40012,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send a password reset code (silently skipped for unknown/disabled accounts)",
+        "tags": [
+          "auth/opaque/user"
+        ]
+      }
+    },
+    "/auth/opaque/user/password/forget/start": {
+      "post": {
+        "operationId": "AuthOpaqueUserController_passwordForgetStart",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthPasswordForgetStartDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verify reset code and start the OPAQUE password reset handshake",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AuthPasswordForgetStartResultDTO"
+                        },
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40011,
+                            40012,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "summary": "Verify reset code and start the OPAQUE password reset handshake",
+        "tags": [
+          "auth/opaque/user"
+        ]
+      }
+    },
+    "/auth/opaque/user/password/forget/finish": {
+      "post": {
+        "operationId": "AuthOpaqueUserController_passwordForgetFinish",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthPasswordForgetFinishDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Consume the reset token, write the new password, and revoke every session of the user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "boolean"
+                        },
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40011,
+                            40012,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "summary": "Consume the reset token, write the new password, and revoke every session of the user",
+        "tags": [
+          "auth/opaque/user"
+        ]
+      }
+    },
     "/auth/opaque/admin/password/update/start": {
       "post": {
         "operationId": "AuthOpaqueAdminController_changePasswordStart",
@@ -26155,10 +27001,15 @@
           "start": {
             "type": "string",
             "title": "start"
+          },
+          "reauthToken": {
+            "type": "string",
+            "title": "one-time re-auth ticket (from /auth/opaque/user/reauth/*)"
           }
         },
         "required": [
-          "start"
+          "start",
+          "reauthToken"
         ]
       },
       "AuthOpaqueFinishSignUpDTO": {
@@ -26167,13 +27018,52 @@
           "finish": {
             "type": "string",
             "title": "finish"
+          },
+          "reauthToken": {
+            "type": "string",
+            "title": "one-time re-auth ticket (from /auth/opaque/user/reauth/*)"
           }
         },
         "required": [
-          "finish"
+          "finish",
+          "reauthToken"
         ]
       },
       "AuthOpaqueStartChangePasswordDTO": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "title": "start"
+          },
+          "reauthToken": {
+            "type": "string",
+            "title": "one-time re-auth ticket (from /auth/opaque/user/reauth/*)"
+          }
+        },
+        "required": [
+          "start",
+          "reauthToken"
+        ]
+      },
+      "AuthOpaqueFinishChangePasswordDTO": {
+        "type": "object",
+        "properties": {
+          "finish": {
+            "type": "string",
+            "title": "finish"
+          },
+          "reauthToken": {
+            "type": "string",
+            "title": "one-time re-auth ticket (from /auth/opaque/user/reauth/*)"
+          }
+        },
+        "required": [
+          "finish",
+          "reauthToken"
+        ]
+      },
+      "AuthOpaqueReauthStartDTO": {
         "type": "object",
         "properties": {
           "start": {
@@ -26185,7 +27075,22 @@
           "start"
         ]
       },
-      "AuthOpaqueFinishChangePasswordDTO": {
+      "AuthOpaqueReauthTicketDTO": {
+        "type": "object",
+        "properties": {
+          "reauthToken": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "reauthToken",
+          "expiresIn"
+        ]
+      },
+      "AuthOpaqueReauthFinishDTO": {
         "type": "object",
         "properties": {
           "finish": {
@@ -26195,6 +27100,135 @@
         },
         "required": [
           "finish"
+        ]
+      },
+      "AuthOpaqueReauthOtpSendDTO": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "email",
+              "sms"
+            ],
+            "title": "OTP Type"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "AuthOpaqueReauthOtpVerifyDTO": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "email",
+              "sms"
+            ],
+            "title": "OTP Type"
+          },
+          "verifyCode": {
+            "type": "string",
+            "title": "verify code"
+          }
+        },
+        "required": [
+          "type",
+          "verifyCode"
+        ]
+      },
+      "AuthPasswordForgetSendDTO": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "email",
+              "sms"
+            ],
+            "title": "OTP Type"
+          },
+          "identifier": {
+            "type": "string",
+            "title": "credential"
+          }
+        },
+        "required": [
+          "type",
+          "identifier"
+        ]
+      },
+      "AuthPasswordForgetStartResultDTO": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string"
+          },
+          "resetToken": {
+            "type": "string"
+          },
+          "userName": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "start",
+          "resetToken",
+          "userName",
+          "expiresIn"
+        ]
+      },
+      "AuthPasswordForgetStartDTO": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "email",
+              "sms"
+            ],
+            "title": "OTP Type"
+          },
+          "identifier": {
+            "type": "string",
+            "title": "credential"
+          },
+          "verifyCode": {
+            "type": "string",
+            "title": "verify code"
+          },
+          "start": {
+            "type": "string",
+            "title": "start"
+          }
+        },
+        "required": [
+          "type",
+          "identifier",
+          "verifyCode",
+          "start"
+        ]
+      },
+      "AuthPasswordForgetFinishDTO": {
+        "type": "object",
+        "properties": {
+          "finish": {
+            "type": "string",
+            "title": "finish"
+          },
+          "resetToken": {
+            "type": "string",
+            "title": "one-time password reset token (from password/forget/start)"
+          }
+        },
+        "required": [
+          "finish",
+          "resetToken"
         ]
       },
       "AuthOpaqueStartChangePasswordForAdminDTO": {

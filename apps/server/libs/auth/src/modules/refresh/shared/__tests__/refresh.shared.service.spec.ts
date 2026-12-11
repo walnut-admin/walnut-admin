@@ -156,6 +156,7 @@ function createService() {
     {} as never,
     // P1-3/P1-6：端级策略（本文件不触达 reuse/绝对上限分支）
     {} as never,
+    { emit: () => undefined } as never,
   )
 
   return { service, repo, generateJTI, generateJwtRefreshToken }

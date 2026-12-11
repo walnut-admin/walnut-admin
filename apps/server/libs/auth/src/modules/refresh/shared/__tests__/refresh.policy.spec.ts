@@ -92,6 +92,7 @@ function makeService(active: AuthRefreshTokenEntity[], all: AuthRefreshTokenEnti
     {} as never,
     {} as never,
     clientPolicyService as never,
+    { emit: () => undefined } as never,
   )
 
   return { service, updates, sessionRevs }

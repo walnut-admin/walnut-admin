@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config'
 
 import * as opaque from '@serenity-kit/opaque'
 import {
+  AuthGoogleService,
   AuthMfaService,
   AuthOpaqueCoreService,
   AuthOpaqueUserService,
@@ -121,6 +122,7 @@ describe('B7c auth login chain (on real PG)', () => {
   let verifyCodeCache: AppTechCacheVerifyCodeService
   let giteeService: OAuthGiteeService
   let githubService: OAuthGitHubService
+  let googleService: AuthGoogleService
   let authShared: AuthSharedService
   let refreshShared: AuthRefreshSharedService
   let signoutService: AuthSignoutService
@@ -296,6 +298,7 @@ describe('B7c auth login chain (on real PG)', () => {
     verifyCodeCache = app.get(AppTechCacheVerifyCodeService)
     giteeService = app.get(OAuthGiteeService)
     githubService = app.get(OAuthGitHubService)
+    googleService = app.get(AuthGoogleService)
     authShared = app.get(AuthSharedService)
     refreshShared = app.get(AuthRefreshSharedService)
     signoutService = app.get(AuthSignoutService)
@@ -764,6 +767,103 @@ describe('B7c auth login chain (on real PG)', () => {
 
       const binding = await oauthRepo.findByProviderAndProviderId('github', providerId)
       expect(binding?.userId).toBe(payload.userId)
+    })
+
+    // ─── P1-10：Google FedCM 补全（同邮箱复用 + identity/oauth 绑定） ─────────
+
+    const googleEnabled = JSON.stringify({ authEnable: 1, newUserSignup: 1 })
+    const googleDisabled = JSON.stringify({ authEnable: 1, newUserSignup: 0 })
+
+    it('Google 新账号：user + 已验证邮箱 identity + provider=google-one-tap 绑定', async () => {
+      await applyAuthSettings({ 'app.auth.google': googleEnabled })
+
+      const sub = unique('b7c-google-sub')
+      const email = `b7c-google-${seed.slice(0, 8)}@walnut.local`
+
+      const payload = await googleService.validateGoogle(
+        sub,
+        email,
+        'zh_CN',
+        devId('b7c-google-dev'),
+      )
+      createdUserIds.push(payload.userId)
+
+      const binding = await oauthRepo.findByProviderAndProviderId('google-one-tap', sub)
+      expect(binding?.userId).toBe(payload.userId)
+
+      const identity = await readIdentity(payload.userId, 'emailAddress', 'login')
+      expect(identity?.value_hash).toBe(identityShared.generateValueHash(email))
+      // Google 已校验 email_verified ⇒ 身份直接落 verified（不需要再走一次 OTP）
+      expect(identity?.verified).toBe(true)
+    })
+
+    it('同一 Google 账号重复登录：同一 sub → 复用同一 userId（不再建号）', async () => {
+      await applyAuthSettings({ 'app.auth.google': googleEnabled })
+
+      const sub = unique('b7c-google-repeat')
+      const email = `b7c-google-repeat-${seed.slice(0, 8)}@walnut.local`
+      const first = await googleService.validateGoogle(sub, email, 'zh_CN', devId('b7c-google-dev'))
+      createdUserIds.push(first.userId)
+
+      const second = await googleService.validateGoogle(
+        sub,
+        email,
+        'zh_CN',
+        devId('b7c-google-dev'),
+      )
+      expect(second.userId).toBe(first.userId)
+    })
+
+    it('同邮箱不同 Google 账号：复用既有用户并补绑（providerId 更新到同一行）', async () => {
+      await applyAuthSettings({ 'app.auth.google': googleEnabled })
+
+      const email = `b7c-google-reuse-${seed.slice(0, 8)}@walnut.local`
+      const firstSub = unique('b7c-google-reuse-a')
+      const secondSub = unique('b7c-google-reuse-b')
+
+      const first = await googleService.validateGoogle(
+        firstSub,
+        email,
+        'zh_CN',
+        devId('b7c-google-dev'),
+      )
+      createdUserIds.push(first.userId)
+
+      const reused = await googleService.validateGoogle(
+        secondSub,
+        email,
+        'zh_CN',
+        devId('b7c-google-dev'),
+      )
+
+      expect(reused.userId).toBe(first.userId)
+
+      // (user, provider) 单行 upsert：providerId 被更新到第二个 sub
+      const rows: Array<{ provider_id: string }> = await pgDataSource.query(
+        'SELECT provider_id FROM sys_user_oauth WHERE user_id = $1 AND provider = $2',
+        [first.userId, 'google-one-tap'],
+      )
+      expect(rows).toEqual([{ provider_id: secondSub }])
+
+      // 不产生第二份账号
+      const userRows: Array<{ c: number }> = await pgDataSource.query(
+        'SELECT count(*)::int AS c FROM sys_user WHERE id = $1',
+        [first.userId],
+      )
+      expect(userRows).toEqual([{ c: 1 }])
+    })
+
+    it('注册关闭：同邮箱无既有账号的 Google 登录 → SignupBanned', async () => {
+      await applyAuthSettings({ 'app.auth.google': googleDisabled })
+
+      await expect(
+        googleService.validateGoogle(
+          unique('b7c-google-ban'),
+          `b7c-google-ban-${seed.slice(0, 8)}@walnut.local`,
+          'zh_CN',
+          devId('b7c-google-dev'),
+        ),
+      ).rejects.toThrow(WalnutAdminExceptionSignupBanned)
     })
   })
 

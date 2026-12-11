@@ -1,5 +1,10 @@
 import { Module } from '@nestjs/common'
-import { AuthCookieModule, AuthOpaqueCoreModule } from '@walnut-server/auth'
+import {
+  AuthCookieModule,
+  AuthOpaqueCoreModule,
+  AuthRefreshEntryGuard,
+  AuthRefreshSharedModule,
+} from '@walnut-server/auth'
 import { SysIdentityModule } from '@walnut-server/identity'
 import { SysUserMfaTotpController } from './mfa/totp.controller'
 import { SysUserMfaWebauthnController } from './mfa/webauthn.controller'
@@ -31,7 +36,11 @@ import { SysUserPreferenceController } from './user_preference.controller'
     // totp / webauthn verify 轮换 RT 后回种 RT_JTI cookie（revoke-and-insert，
     // 2026-10-27 —— 旧 jti 行已撤销，不回种新 jti 会话即断）。controller 的注入面。
     AuthCookieModule,
+    // AuthRefreshEntryGuard 的注入面：与 refresh 同口径的「事务外 RT 入口闸」
+    // （撤销 / reuse / 绝对过期必须在轮换事务之外处理）。
+    AuthRefreshSharedModule,
   ],
+  providers: [AuthRefreshEntryGuard],
   controllers: [
     SysUserController,
     SysUserMeController,

@@ -21,9 +21,10 @@ import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/cre
  *   1 路成功」在并发下确定性成立（并发面由 concurrency.api-spec G1 五路并发钉）；
  * - generateRefreshToken：新设备插入（PK 走 DB 端 uuidv7()）、同设备未撤销再签 →
  *   DuplicateSignIn；
- * - **F-26 部分唯一索引** uq_rt_active_device_user：`(user_id, device_id) WHERE revoked = false`
- *   把「未撤销现役行恒恰一行」下沉到 DB —— 第二条现役行 23505，撤销后可再插（历轮
- *   多行历史不受影响）；应用侧把该 23505 翻译成受控 40109（单测在
+ * - **F-26 部分唯一索引** uq_rt_active_device_user：`(user_id, device_id, client_type)
+ *   WHERE revoked = false`（P1-5 多端会话，migration 1793450000000 由两列扩为三列）
+ *   把「未撤销现役行恒恰一行」下沉到 DB —— 第二条同维度现役行 23505，撤销后可再插
+ *   （历轮多行历史不受影响）；应用侧把该 23505 翻译成受控 40109（单测在
  *   libs/auth/.../refresh.shared.service.spec.ts）；
  * - device_id 业务键 FK → sys_device(device_id) CASCADE（Q5 定案：设备删则令牌清）。
  *

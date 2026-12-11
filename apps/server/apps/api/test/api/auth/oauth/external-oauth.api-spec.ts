@@ -18,9 +18,9 @@ import { createApiApp } from '../../helpers/create-api-app'
  * - functional 开关关闭态（APP:SETTING 显式种 authEnable:0）：POST /auth/google、
  *   GET /auth/oauth/{gitee,github}/url → 50300 EndPointUnavailable（class 级 functional
  *   guard 在 passport guard 之前拦死）；
- * - P1-17（2026-10-28）：Google 端点 defaultClosed —— APP:SETTING 零配置（缓存缺失）时
- *   POST /auth/google 直接 50301（gitee/github 保持缺省放行）；开启态（authEnable=1）
- *   才进入本地 JWKS 校验腿；
+ * - P1-10（2026-12-11）：Google 补全后移除 `defaultClosed` —— APP:SETTING 零配置
+ *   （缓存缺失）时与 gitee/github 一样放行到策略层（garbage credential → 40107）；
+ *   `authEnable=0` 仍 50301；
  * - 开启态：gitee/github `/url` 端点 → 构造出的跳转 URL（authorize 地址 + client_id +
  *   redirect_uri + response_type + scope + 签名 state）；
  * - P2-13（2026-10-28）：state 不再是明文 JSON —— `base64url(JSON{lang,nonce})` +
@@ -86,13 +86,14 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     await app.close()
   })
 
-  it('P1-17 零配置默认关闭：APP:SETTING 无 app.auth.google → POST /auth/google 50301（functional guard defaultClosed）', async () => {
-    // 不写任何 settings：通用 functional 口径是缺省放行，Google 控制器用 defaultClosed
-    // 显式要求 authEnable=1 —— 缺失即 EndPointUnavailable，先于 passport/JWKS 校验。
+  it('P1-10 零配置不再默认关闭：APP:SETTING 无 app.auth.google → 放行到策略层 40107（不发外网）', async () => {
+    // P1-10（2026-12-11）：defaultClosed 已移除，Google 与 gitee/github 同口径 ——
+    // settings 缺失时 functional guard 放行；garbage credential 由本地 JWKS/issuer 校验拒绝。
+    // 「显式 authEnable=0 → 50301」由下一条用例覆盖。
     const res = await anonClient.anon('POST', anonClient.apiPath('/auth/google'), {
       credential: 'garbage',
     })
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN)
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_OAUTH_FAILED)
   })
 
   it('functional 关闭态：google/gitee/github 三系入口全被 50301 拦在 passport guard 之前', async () => {

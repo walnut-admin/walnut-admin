@@ -5,7 +5,6 @@ import {
   WalnutAdminDecoratorFieldObject,
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
-import { IsOptional } from 'class-validator'
 
 /**
  * 会话管理 wire DTO（P1-5）。
@@ -53,10 +52,17 @@ export class AuthSessionListDTO {
 }
 
 export class AuthSessionRevokeAllPayloadDTO {
-  /** 保留当前会话（“退出其他设备”）；默认 false = 全端登出 */
-  @IsOptional()
-  @WalnutAdminDecoratorFieldBoolean({ swaggerOptions: { required: false, default: false } })
-  keepCurrent?: boolean
+  /**
+   * 保留当前会话（“退出其他设备”）；默认 false = 全端登出。
+   *
+   * 可选性只有一个真源：装饰器的 `validateOptions.optional`（缺省跳过校验）+
+   * `default: false`（OpenAPI 的 schema.default）。字段声明不写 `?` —— 两个真源必然漂移。
+   */
+  @WalnutAdminDecoratorFieldBoolean({
+    default: false,
+    validateOptions: { optional: true },
+  })
+  keepCurrent: boolean
 }
 
 export class AuthSessionRevokeAllDTO {

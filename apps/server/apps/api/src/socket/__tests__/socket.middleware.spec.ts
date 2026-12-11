@@ -160,7 +160,7 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
     expect(socket.data).toBeUndefined()
   })
 
-  it('有效 token + 会话在场 → next() 无参通过，socket.data 挂上三元组', async () => {
+  it('有效 token + 会话在场 → next() 无参通过，socket.data 挂四元组（含 sid）', async () => {
     const { middleware, getSession } = createMiddleware()
     const token = await createTokenService().generateJwtAccessToken(makePayload())
     const socket = createSocket({ token })
@@ -174,6 +174,8 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
       userId: 'spec-user',
       deviceId: 'spec-device-id',
       fingerprint: 'spec-fingerprint',
+      // P2 收口：sid 供「按会话撤销」精确断开；缺失时为空串（旧 AT）
+      sid: 'spec-sid',
     })
     expect(getSession).toHaveBeenCalledWith('spec-user', 'spec-device-id', 'spec-sid')
   })

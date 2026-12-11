@@ -53,6 +53,34 @@ export const ROUTE_COVERAGE_EXEMPTIONS: IRouteCoverageExemption[] = [
     expiresAt: '2027-06-30',
   },
   {
+    handler: 'AuthOpaqueUserController.reauthStart',
+    owner: 'auth/opaque',
+    reason:
+      'self-scoped re-auth step 1 (OPAQUE current password); proves the caller before any password mutation, no permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    handler: 'AuthOpaqueUserController.reauthFinish',
+    owner: 'auth/opaque',
+    reason:
+      'self-scoped re-auth step 2; issues a one-time ticket bound to the authenticated user + device',
+    expiresAt: '2027-06-30',
+  },
+  {
+    handler: 'AuthOpaqueUserController.reauthOtpSend',
+    owner: 'auth/opaque',
+    reason:
+      'self-scoped re-auth OTP send; target identifier is read from the caller own verified identity row',
+    expiresAt: '2027-06-30',
+  },
+  {
+    handler: 'AuthOpaqueUserController.reauthOtpVerify',
+    owner: 'auth/opaque',
+    reason:
+      'self-scoped re-auth OTP verification; purpose-bound code in the caller own userId scope',
+    expiresAt: '2027-06-30',
+  },
+  {
     handler: 'SecuritySensitiveController.checkVerificationStatus',
     owner: 'security/sensitive',
     reason: 'self-scoped step-up status query for the current user+device',

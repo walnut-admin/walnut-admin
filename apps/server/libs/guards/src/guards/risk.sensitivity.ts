@@ -130,6 +130,51 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
     sensitivity: 'fail-close',
     reason: '重置口令收口：换掉口令并踢下线',
   },
+  // P1-9：敏感口令操作的再认证 —— 证明与票据发放都必须 fail-close
+  // （start/finish 校验旧口令；OTP 的 send 有独立 throttle，verify 才是证明核）。
+  {
+    method: 'POST',
+    path: AuthRoutes.OPAQUE_USER_REAUTH_START,
+    sensitivity: 'fail-close',
+    reason: '再认证第一腿：校验当前登录口令（口令面，风控缺席即拒绝）',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.OPAQUE_USER_REAUTH_FINISH,
+    sensitivity: 'fail-close',
+    reason: '再认证收口：验证旧口令并发放一次性 ticket',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.OPAQUE_USER_REAUTH_OTP_SEND,
+    sensitivity: 'fail-open',
+    reason: '再认证发码：不校验凭据，有独立 OTP throttle 兜底',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.OPAQUE_USER_REAUTH_OTP_VERIFY,
+    sensitivity: 'fail-close',
+    reason: '再认证 OTP 验证：证明核，成功后发放一次性 ticket',
+  },
+  // P1-9：忘记口令（匿名）—— send 只发码；start/finish 才产生/写入口令材料。
+  {
+    method: 'POST',
+    path: AuthRoutes.OPAQUE_USER_PASSWORD_FORGET_SEND,
+    sensitivity: 'fail-open',
+    reason: '忘记口令发码：不校验凭据，有独立 OTP throttle 兜底',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.OPAQUE_USER_PASSWORD_FORGET_START,
+    sensitivity: 'fail-close',
+    reason: '忘记口令第一腿：验码并生成 OPAQUE 注册材料（凭据面）',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.OPAQUE_USER_PASSWORD_FORGET_FINISH,
+    sensitivity: 'fail-close',
+    reason: '忘记口令收口：写入口令身份并全端下线',
+  },
   {
     method: 'POST',
     path: AuthRoutes.OPAQUE_ADMIN_PASSWORD_UPDATE_START,

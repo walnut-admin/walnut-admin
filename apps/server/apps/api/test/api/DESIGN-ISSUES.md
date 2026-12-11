@@ -19,7 +19,7 @@
 > 每条四要素：**位置**（源码）、**现象**、**实测证据**（spec + 用例）、**建议**（一句话）。
 > 「钉现状」用例属于 characterization test：修复对应问题时必须同步改断言，不是测试坏了。
 >
-> **统计：开放 16 条（P0 × 0 / P1 × 0 / P2 × 5 / P3 × 11）**。新条目编号顺延到已用最大号之后
+> **统计：开放 17 条（P0 × 0 / P1 × 0 / P2 × 6 / P3 × 11）**。新条目编号顺延到已用最大号之后
 > （当前最大 P3-38，下一个 P3-39），不复用归档里的编号。P2-28 已修复（批 W2-A），按本批要求
 > 就地标注、待归档批次统一迁入归档。P3-14 已于 2026-11-30 完整收口（C2 补 list 行真实 id），
 > 全文移入归档。
@@ -160,6 +160,21 @@
   或在 rotate 前等待在途请求排空；`getCurrent` 对 `validEnd` 过期给出明确语义（自动轮转 /
   受控 503），不要静默继续用过期 key。
 - 【部署口径 2026-10-28：单实例部署，本条降级为 backlog 观察】
+
+### P2-33 SSE 连接不随会话撤销主动关闭（P2 收口批次，新登记）
+
+- **位置**：`libs/sse/src/sse.service.ts` + `apps/api/src/modules/auth/modules/oauth/{github,gitee}.controller.ts`
+  的 `@Sse('sse/:fp')` 流。
+- **现象**：socket 层已订阅 `AUTH_SESSION_REVOKED` / `AUTH_AUTHZ_VERSION_BUMPED` 并按
+  userId / deviceId / sid 主动 `disconnect`（`SocketService.kickUserSockets`），但 SSE 频道
+  仍只在客户端 `res.on('close')` 时释放。SSE 的频道键是 **deviceId** 且只用于 **OAuth 登录
+  发起前**的「结果回传流」（`oauth/{github,gitee}/device/<deviceId>`）—— 流打开时还没有
+  userId，撤销事件里的 userId 无法映射到频道键；按 deviceId 关闭又会误伤同设备的其它用户。
+- **实测证据**：`socket.service.spec.ts` 钉住 socket 三档范围（user / device / session）；
+  SSE 侧 `sse.service.spec.ts` 只覆盖连接句柄与引用计数，没有撤销联动用例。
+- **建议**：若将来 SSE 出现**登录后**的按用户频道（clientId 含 userId），在 `AppTechSseService`
+  增加 `closeByUser`/`closeByDevice` 并订阅同一对事件；当前 OAuth 回传流的生命周期（登录完成
+  即结束）不构成「已认证长连接继续收事件」的面，暂不做按 deviceId 的近似关闭。
 
 ## P3 契约不一致
 

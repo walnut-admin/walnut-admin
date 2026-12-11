@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
+import { AuthRefreshSharedService, AuthSessionService } from '@walnut-server/auth'
 import {
   AppTechCacheAuthzService,
   AppTechCacheMfaService,
@@ -9,13 +10,20 @@ import {
   AppTechCacheVerifyCodeService,
 } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
+import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
-import { SysUserIdentitySharedService } from '@walnut-server/identity'
+import {
+  SysUserIdentitySharedService,
+  SysUserRepositoryService,
+  SysUserSharedService,
+} from '@walnut-server/identity'
 import { SysRoleRepoService } from '@walnut-server/system'
+import { AppTokenService } from '@walnut-server/token'
 import { SystemRoutes } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { generate } from 'otplib'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { SocketService } from '../../../src/socket/socket.service'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
 import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
@@ -206,58 +214,266 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     ).toBe(true)
   })
 
-  it('P1-2 native-mfa-rotation：miniapp 声明走 body 回新 jti，header/body 双通道均可刷新', async () => {
+  it('P1-2 native-mfa-fidelity：真实 miniapp 会话/RT 行走 MFA 轮换，响应 clientType 与行/会话一致', async () => {
+    const originalTokens = api.getAuth()
+    if (originalTokens === null) throw new Error('api must be logged in')
+
+    const authSessionService = app.get(AuthSessionService)
+    const refreshShared = app.get(AuthRefreshSharedService)
+    const userRepo = app.get(SysUserRepositoryService)
+    const userShared = app.get(SysUserSharedService)
+    const tokenService = app.get(AppTokenService)
+
+    // 1. 造**真实** miniapp 会话 + RT 行（登录链目前只有 admin realm 入口，P1-8 之前
+    //    用 service 层接缝生成；不再用「admin-web 行 + 自报 miniapp」的观察模式）。
+    const { sessionId: miniappSid, authSessionKey } = await authSessionService.createAuthSession(
+      fixture.userId,
+      api.deviceId,
+      undefined,
+      { realm: 'admin', clientType: 'miniapp' },
+    )
+    const parentJti = await refreshShared.generateRefreshToken(
+      fixture.userId,
+      api.deviceId,
+      miniappSid,
+      undefined,
+      { clientType: 'miniapp', realm: 'admin' },
+    )
+
+    const user = await userRepo.findUserByUserId(fixture.userId)
+    if (user === null) throw new Error('fixture user must exist')
+    const payload = await userShared.getAccessTokenPayloadWhenUserExisted(
+      user,
+      api.deviceId,
+      undefined,
+      'miniapp',
+    )
+    const miniappAccessToken = await tokenService.generateJwtAccessToken({
+      ...payload,
+      sid: miniappSid,
+    })
+
+    const savedCookie = api.getCookie(WalnutAdminConstCookieKeys.RT_JTI)
+    api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+    api.setAuth({
+      ...originalTokens,
+      accessToken: miniappAccessToken,
+      sessionKey: authSessionKey.toString('base64'),
+    })
+
+    try {
+      // 前置证据：行已落库、且入口闸能读到它（否则失败会混在 HTTP 断言里难以定位）
+      const createdRows: Array<{ jti: string; session_id: string | null; revoked: boolean }> =
+        await api.pgDataSource.query(
+          'SELECT jti, session_id, revoked FROM auth_refresh_token WHERE jti = $1',
+          [parentJti],
+        )
+      expect(createdRows).toHaveLength(1)
+      expect(createdRows[0]?.revoked).toBe(false)
+      expect(String(createdRows[0]?.session_id).replaceAll('-', '')).toBe(miniappSid)
+      await expect(refreshShared.getTokenByJti(parentJti)).resolves.toBeTruthy()
+
+      await mfaCache.setVerificationTicket(fixture.userId, api.deviceId, miniappSid)
+
+      const verify = await api.root(
+        'POST',
+        api.apiPath('/auth/mfa/verify'),
+        { trusted: false },
+        {
+          'x-client-type': 'miniapp',
+          'x-refresh-token': parentJti,
+          'x-device-id': api.deviceId,
+        },
+      )
+      expectOk(verify, 'native mfa verify with real miniapp session')
+
+      const firstBody = bodyOf<{
+        accessToken: string
+        refreshToken?: string
+        clientType?: string
+      }>(verify).data
+      expect(firstBody.clientType).toBe('miniapp')
+      expect(
+        firstBody.refreshToken,
+        'non-browser MFA rotation must return new jti in body',
+      ).toBeTruthy()
+
+      // RT 行：父 jti 被 rotate 撤销；现役行仍是 miniapp 且 session_id 与 AT sid 一致
+      const rows: Array<{
+        jti: string
+        client_type: string
+        session_id: string | null
+        revoked: boolean
+        revoke_reason: string | null
+      }> = await api.pgDataSource.query(
+        `SELECT jti, client_type, session_id, revoked, revoke_reason
+           FROM auth_refresh_token
+          WHERE user_id = $1 AND device_id = $2 AND client_type = 'miniapp'
+          ORDER BY created_at ASC`,
+        [fixture.userId, api.deviceId],
+      )
+      expect(rows.find((row) => row.jti === parentJti)?.revoked).toBe(true)
+      expect(rows.find((row) => row.jti === parentJti)?.revoke_reason).toBe('rotate')
+      const active = rows.filter((row) => !row.revoked)
+      expect(active).toHaveLength(1)
+      expect(active[0]?.client_type).toBe('miniapp')
+      expect(String(active[0]?.session_id).replaceAll('-', '')).toBe(miniappSid)
+
+      // 会话记录：登录/构造时写入的 clientType 与响应、RT 行三方一致（不是观察模式）
+      const sessionRecord = await authSessionService.getAuthSessionRecord(
+        fixture.userId,
+        api.deviceId,
+        miniappSid,
+      )
+      expect(sessionRecord?.clientType).toBe('miniapp')
+
+      // 2. header / body 双通道刷新（每次都先清 cookie，避免 RT_JTI cookie 优先掩盖通道）
+      api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+      const headerRefresh = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
+        'x-client-type': 'miniapp',
+        'x-refresh-token': firstBody.refreshToken!,
+        'x-device-id': api.deviceId,
+      })
+      expectOk(headerRefresh, 'native refresh via header')
+      const secondBody = bodyOf<{ refreshToken?: string; clientType?: string }>(headerRefresh).data
+      expect(secondBody.clientType).toBe('miniapp')
+      expect(secondBody.refreshToken).toBeTruthy()
+
+      api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+      const bodyRefresh = await api.root(
+        'POST',
+        api.apiPath('/auth/refresh'),
+        { refreshToken: secondBody.refreshToken },
+        { 'x-client-type': 'miniapp', 'x-device-id': api.deviceId },
+      )
+      expectOk(bodyRefresh, 'native refresh via body')
+      expect(bodyOf<{ clientType?: string }>(bodyRefresh).data.clientType).toBe('miniapp')
+    } finally {
+      // 恢复 admin-web 登录态并清掉 miniapp 会话/行 —— 后续用例按 (user, device) 断言
+      // 「恰一行现役」，miniapp 残留会让断言变成 2 行。
+      api.setAuth(originalTokens)
+      if (savedCookie === undefined) {
+        api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+      } else {
+        api.setCookie(WalnutAdminConstCookieKeys.RT_JTI, savedCookie)
+      }
+
+      await authSessionService.revokeSession(fixture.userId, api.deviceId, miniappSid)
+      await api.pgDataSource.query(
+        `UPDATE auth_refresh_token SET revoked = true
+          WHERE user_id = $1 AND device_id = $2 AND client_type = 'miniapp' AND revoked = false`,
+        [fixture.userId, api.deviceId],
+      )
+    }
+  })
+
+  it('P2 session-revoke-disconnects-socket：真实 Nest 事件链 → 对应 sid 的 socket 被主动断开', async () => {
+    const socketService = app.get(SocketService)
+    // 用不存在的假 sid：撤的是空键（不影响 api 的现役会话），但事件链与「按 sid 精确断开」
+    // 的匹配口径与真实撤销完全一致。
+    const fakeSid = 'abcdefabcdefabcdefabcdefabcdef12'
+    const previousNamespace = socketService.socket
+
+    const matching = {
+      data: {
+        userId: fixture.userId,
+        deviceId: api.deviceId,
+        fingerprint: 'p2-fp',
+        sid: fakeSid,
+      },
+      emit: vi.fn(),
+      disconnect: vi.fn(),
+    }
+    const otherSession = {
+      data: {
+        userId: fixture.userId,
+        deviceId: api.deviceId,
+        fingerprint: 'p2-fp-2',
+        sid: 'ffffffffffffffffffffffffffffffff',
+      },
+      emit: vi.fn(),
+      disconnect: vi.fn(),
+    }
+
+    socketService.socket = {
+      sockets: new Map([
+        ['s1', matching],
+        ['s2', otherSession],
+      ]),
+    } as never
+
+    try {
+      // 只删一个不存在的会话键也足够触发事件（事件在撤销出口发出，不依赖键命中）；
+      // 用真实 AuthSessionService 走 Nest 的 EventEmitter2 → SocketService 订阅者链。
+      await app.get(AuthSessionService).revokeSession(fixture.userId, api.deviceId, fakeSid)
+
+      expect(matching.disconnect).toHaveBeenCalledExactlyOnceWith(true)
+      expect(matching.emit).toHaveBeenCalledOnce()
+      expect(otherSession.disconnect).not.toHaveBeenCalled()
+    } finally {
+      socketService.socket = previousNamespace
+    }
+  })
+
+  it('P2 mfa-client-context-before-rotation：非法 x-client-type → 40099，RT 行/cookie/ticket 均不被消费', async () => {
     const tokens = api.getAuth()
     if (tokens === null) throw new Error('api must be logged in')
-    const sid = String(decodePayload(tokens.accessToken).sid)
-    const nativeHeaders = { 'x-client-type': 'miniapp' }
+    const payload = decodePayload(tokens.accessToken)
+    const sid = String(payload.sid)
 
+    const rowsBefore: Array<{ jti: string }> = await api.pgDataSource.query(
+      'SELECT jti FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND revoked = false',
+      [fixture.userId, api.deviceId],
+    )
+    const cookieBefore = api.getCookie(WalnutAdminConstCookieKeys.RT_JTI)
     await mfaCache.setVerificationTicket(fixture.userId, api.deviceId, sid)
 
-    const verify = await api.root(
+    // 非法端声明必须在 write leg 之前失败：否则 RT 已轮换、新 jti 已回种 cookie，
+    // 客户端却拿到 40099（原生端尤其致命 —— body 没有新 jti）。
+    const invalid = await api.root(
       'POST',
       api.apiPath('/auth/mfa/verify'),
       { trusted: false },
-      nativeHeaders,
+      { 'x-client-type': 'smart-fridge' },
     )
-    expectOk(verify, 'native mfa verify')
+    expect(bodyOf(invalid).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+    expect(api.getCookie(WalnutAdminConstCookieKeys.RT_JTI)).toBe(cookieBefore)
 
-    const firstBody = bodyOf<{
-      accessToken: string
-      refreshToken?: string
-      clientType?: string
-    }>(verify).data
-    expect(firstBody.clientType).toBe('miniapp')
-    expect(
-      firstBody.refreshToken,
-      'non-browser MFA rotation must return new jti in body',
-    ).toBeTruthy()
+    const rowsAfter: Array<{ jti: string }> = await api.pgDataSource.query(
+      'SELECT jti FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND revoked = false',
+      [fixture.userId, api.deviceId],
+    )
+    expect(rowsAfter.map((row) => row.jti)).toEqual(rowsBefore.map((row) => row.jti))
 
-    // header 通道：X-Refresh-Token + X-Device-Id
-    const headerRefresh = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
-      ...nativeHeaders,
-      'x-refresh-token': firstBody.refreshToken!,
-      'x-device-id': api.deviceId,
+    // ticket 也未被消费 —— 同一 ticket 稍后仍能完成验证（若先后顺序反了，这里必 40115）
+    const valid = await api.root('POST', api.apiPath('/auth/mfa/verify'), { trusted: false })
+    expectOk(valid, 'mfa verify with untouched ticket')
+    api.setAuth({
+      ...tokens,
+      accessToken: bodyOf<{ accessToken: string }>(valid).data.accessToken,
     })
-    expectOk(headerRefresh, 'native refresh via header')
-    const secondBody = bodyOf<{ refreshToken?: string; clientType?: string }>(headerRefresh).data
-    expect(secondBody.clientType).toBe('miniapp')
-    expect(secondBody.refreshToken).toBeTruthy()
 
-    // body 通道：refreshToken 字段
-    const bodyRefresh = await api.root(
+    // 另两个 verify 端点同判据：非法端 → 40099（而不是走到服务层的 40000 / 40401）
+    const totpInvalid = await api.root(
       'POST',
-      api.apiPath('/auth/refresh'),
-      {
-        refreshToken: secondBody.refreshToken,
-      },
-      {
-        ...nativeHeaders,
-        'x-device-id': api.deviceId,
-      },
+      api.apiPath('/system/user/mfa/totp/verify'),
+      { code: '000000', trusted: false },
+      { 'x-client-type': 'smart-fridge' },
     )
-    expectOk(bodyRefresh, 'native refresh via body')
-    expect(bodyOf<{ clientType?: string }>(bodyRefresh).data.clientType).toBe('miniapp')
+    expect(bodyOf(totpInvalid).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+
+    const webauthnInvalid = await api.root(
+      'POST',
+      api.apiPath('/system/user/mfa/webauthn/authenticate/verify'),
+      {
+        trusted: false,
+        response: { id: 'p2-probe', rawId: 'p2-probe', type: 'public-key', response: {} },
+      },
+      { 'x-client-type': 'smart-fridge' },
+    )
+    expect(bodyOf(webauthnInvalid).code).toBe(
+      WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+    )
   })
 
   it('P0-4 refresh-session-consistency：RT 行 session_id 与 RT JWT sid 一致，刷新后仍一致', async () => {
@@ -357,6 +573,16 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     })
     expectOk(bind, 'totp bind for first setup')
 
+    // P2 收口：独立 TOTP verify 端点用**真实 secret** 走一遍（与 bind 同一份 secret
+    // 现算码；不依赖 /auth/mfa/verify 的 ticket 收尾，证明因子通道本身可用）。
+    const totpVerify = await clientB.root('POST', clientB.apiPath('/system/user/mfa/totp/verify'), {
+      code: await generate({ strategy: 'totp', secret }),
+      trusted: false,
+    })
+    expectOk(totpVerify, 'totp verify with real secret')
+    const totpAt = bodyOf<{ accessToken: string }>(totpVerify).data.accessToken
+    clientB.setAuth({ ...clientB.getAuth()!, accessToken: totpAt })
+
     // bind 成功签发 ticket（首次开启）；verify 消费 ticket 后返回新 AT/RT
     const verified = await clientB.root('POST', clientB.apiPath('/auth/mfa/verify'), {
       trusted: false,
@@ -364,6 +590,73 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expectOk(verified, 'mfa verify after first setup bind')
     const newAt = bodyOf<{ accessToken: string }>(verified).data.accessToken
     clientB.setAuth({ ...clientB.getAuth()!, accessToken: newAt })
+  })
+
+  it('P2 mfa-rt-reuse：旧 jti 打 MFA 端点触发 reuse 撤销（与 refresh 同口径 40124）', async () => {
+    const tokens = api.getAuth()
+    if (tokens === null) throw new Error('api must be logged in')
+    const sid = String(decodePayload(tokens.accessToken).sid)
+
+    // cookie 值是 signed cookie（`s:<jti>.<sig>` 的 URL 编码），不能直接当 jti 查库
+    // —— 现役行的 raw jti 从数据库取。
+    const activeRows = async () => {
+      const rows: Array<{ jti: string }> = await api.pgDataSource.query(
+        'SELECT jti FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND revoked = false',
+        [fixture.userId, api.deviceId],
+      )
+      return rows
+    }
+
+    const before = await activeRows()
+    expect(before).toHaveLength(1)
+    const oldJti = before[0]!.jti
+
+    const refreshed = await api.root('POST', api.apiPath('/auth/refresh'))
+    expectOk(refreshed, 'refresh before mfa reuse probe')
+    api.setAuth({
+      ...tokens,
+      accessToken: bodyOf<{ accessToken: string }>(refreshed).data.accessToken,
+    })
+
+    const after = await activeRows()
+    expect(after).toHaveLength(1)
+    const successorJti = after[0]!.jti
+    expect(successorJti).not.toBe(oldJti)
+
+    // 轮换旧 jti 的 reuse 判据是「后继现役行的年龄 > 宽限期（10s）」；把 created_at
+    // 推远 1 分钟，等价于真实场景里客户端拿着旧 jti 过了很久再来，避免测试 sleep。
+    await api.pgDataSource.query(
+      "UPDATE auth_refresh_token SET created_at = now() - interval '1 minute' WHERE jti = $1",
+      [successorJti],
+    )
+
+    // MFA 端点没有 JwtRefreshGuard —— 旧实现只在事务内打 rt_reuse_detected_in_tx 然后
+    // 抛 40124，撤销写入随事务回滚消失。入口闸（AuthRefreshEntryGuard）必须在事务外
+    // 完成与 refresh 完全相同的撤销。
+    api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+    const reuse = await api.root(
+      'POST',
+      api.apiPath('/auth/mfa/verify'),
+      { trusted: false },
+      {
+        'x-client-type': 'admin-web',
+        'x-refresh-token': oldJti,
+        'x-device-id': api.deviceId,
+      },
+    )
+    expect(bodyOf(reuse).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED)
+
+    const active: Array<{ jti: string }> = await api.pgDataSource.query(
+      'SELECT jti FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND revoked = false',
+      [fixture.userId, api.deviceId],
+    )
+    expect(active).toHaveLength(0)
+
+    // 会话键也被删（不是只撤 RT）：旧 AT 下一次请求即 40101
+    const sessionRecord = await app
+      .get(AuthSessionService)
+      .getAuthSessionRecord(fixture.userId, api.deviceId, sid)
+    expect(sessionRecord).toBeNull()
   })
 
   it('P0-7 otp-single-use-and-keys-role：同一码第二次使用 → 40000；visitor /auth/keys → 40106', async () => {

@@ -11,7 +11,10 @@ import {
 import { IWalnutAdminConstRoleMode, WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
-import { WalnutAdminExceptionUserBannedToSignin } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionSignupBanned,
+  WalnutAdminExceptionUserBannedToSignin,
+} from '@walnut-server/exceptions/business/auth'
 import { AppTokenService } from '@walnut-server/token'
 import { getRealmByClientType } from '@walnut/contract'
 import omit from 'lodash/omit.js'
@@ -216,6 +219,13 @@ export class SysUserSharedService {
 
   /**
    * @description get access token payload after automatic sign up for non exist user
+   *
+   * P1-9：**app realm 的匿名注册受控拒绝**。app realm 的默认角色/权限轴是 P1-8 的
+   * 端侧登录批次范围，当前没有可授予的 app 角色（seed 只有 admin realm 的 visitor）。
+   * 旧实现会给 app realm 新用户写零角色行并**照常签发 AT** —— 登录在后续
+   * `checkUserAndRoleStatus` 才失败，留下一段「有会话、零角色」的半可用状态。
+   * 这里在**建用户之前**拦下：realm 不是 admin 即 40108 Signup Banned，绝不签出
+   * 零角色会话。等 P1-8 定义 app 角色轴后，把本闸替换成「授予该角色」即可。
    */
   async getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
     payload: Partial<SysUserEntity>,
@@ -223,12 +233,18 @@ export class SysUserSharedService {
     em?: EntityManager,
     clientType?: string,
   ) {
-    // Step 1 - sign up for the non exist user
+    // Step 0 - realm 闸（purpose-built：不建零角色半可用会话）
     // P1-1：新用户 realm 跟随登录入口（clientType → realm）
     const realm =
       clientType !== undefined
         ? getRealmByClientType(clientType as IWalnutAdminClientType)
-        : undefined
+        : (payload.realm ?? 'admin')
+
+    if (realm !== 'admin') {
+      throw new WalnutAdminExceptionSignupBanned()
+    }
+
+    // Step 1 - sign up for the non exist user
     const user = await this.createForAuthUser(payload, em, realm)
 
     // P0：同 getAccessTokenPayloadWhenUserExisted —— av 先于角色组装读取

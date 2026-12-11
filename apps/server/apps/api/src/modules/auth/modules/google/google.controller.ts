@@ -28,15 +28,15 @@ import { AuthGoogleGuard } from './google.guard'
 @ApiTags('auth/google')
 @WalnutAdminGuardJwtFree()
 @WalnutAdminGuardSignFree()
-// P1-17（2026-10-28）：Google 登录暂时关闭 —— 未配置（settings 缺失）即 50301，
-// 需在 app.auth.google 显式 authEnable=1 才开放。补全（email 复用 + user_identity /
-// user_oauth 绑定）前不恢复默认放行。
+// P1-10（2026-12-11）：补全同邮箱复用 + user_identity / user_oauth 绑定后，端点不再
+// `defaultClosed`。开放由 `app.auth.google.authEnable` 决定；新账号另看
+// `newUserSignup`（服务层在建号前判定）。零配置（settings 缺失）仍是 50301，因为
+// functional guard 对「缓存无此键」按关闭处理 —— 与 gitee/github 同口径。
 @WalnutAdminDecoratorFunctionalGuard<IWalnutAdminConstAppSettingAuthOAuthGoogleKeys>(
   WalnutAdminConstAppSettingKeys.APP_AUTH_GOOGLE,
   'authEnable',
-  { defaultClosed: true },
 )
-// 数据权限三期：登录链系统通道（匿名进入，按用户名/oauth 绑定读写 sys_user）
+// 数据权限三期：登录链系统通道（匿名进入，按 provider/邮箱绑定读写 sys_user）
 @WalnutAdminDecoratorDataScopeSystemChannel()
 export class AuthGoogleController {
   constructor(

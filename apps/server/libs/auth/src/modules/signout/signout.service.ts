@@ -11,6 +11,7 @@ import { registerAfterCommitHook, runAfterCommit } from '@walnut-server/db'
 import { WalnutAdminExceptionRefreshTokenExpired } from '@walnut-server/exceptions/business/auth'
 import { SysMenuSharedService } from '@walnut-server/system'
 import { WALNUT_ADMIN_AUTH_MONITOR_SERVICE, WALNUT_ADMIN_AUTH_RISK_SERVICE } from '../../auth.ports'
+import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthRefreshSharedService } from '../refresh/shared/refresh.shared.service'
 import { AuthSessionService } from '../session/session.service'
 
@@ -39,6 +40,8 @@ export class AuthSignoutService implements IIdentitySignoutService {
     private readonly riskService: IAuthRiskService,
     @Inject(WALNUT_ADMIN_AUTH_MONITOR_SERVICE)
     private readonly appMonitorUserSharedService: IAuthMonitorService,
+    // P2-6：认证/会话领域事件
+    private readonly authAuditService: AuthAuditService,
   ) {}
 
   /**
@@ -134,6 +137,17 @@ export class AuthSignoutService implements IIdentitySignoutService {
       `Device kick - revoked RT for device: ${deviceId}, affected users: ${userIds.length}`,
     )
 
+    this.authAuditService.emit({
+      type:
+        revokeReason === WalnutAdminConstRevokeRTType.deviceBanned
+          ? WalnutAdminAuthAuditEvent.DEVICE_BAN
+          : WalnutAdminAuthAuditEvent.DEVICE_KICK,
+      outcome: 'success',
+      deviceId,
+      reason: revokeReason,
+      meta: { affectedUsers: userIds.length },
+    })
+
     await runAfterCommit(async () => {
       for (const userId of userIds) {
         await this.clearKickedDeviceCache(userId, deviceId)
@@ -166,6 +180,16 @@ export class AuthSignoutService implements IIdentitySignoutService {
     registerAfterCommitHook(async () => {
       await this.clearDeviceCache(userId, deviceId, sid, ip)
       this.logger.log(`User logout completed - user: ${userId}, device: ${deviceId}`)
+    })
+
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.SIGNOUT,
+      outcome: 'success',
+      userId,
+      deviceId,
+      sessionId: sid,
+      clientType,
+      reason: 'user-logout',
     })
   }
 
@@ -218,6 +242,15 @@ export class AuthSignoutService implements IIdentitySignoutService {
       await this.clearKickedDeviceCache(userId, deviceId)
       this.logger.log(`User kick other completed - user: ${userId}, device: ${deviceId}`)
     })
+
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.USER_KICK,
+      outcome: 'success',
+      userId,
+      deviceId,
+      reason: WalnutAdminConstRevokeRTType.userKickOther,
+      meta: { isOnline },
+    })
   }
 
   /**
@@ -257,6 +290,16 @@ export class AuthSignoutService implements IIdentitySignoutService {
       await this.clearKickedDeviceCache(userId, deviceId)
       this.logger.log(`Admin kick completed - user: ${userId}, device: ${deviceId}`)
     })
+
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.ADMIN_KICK,
+      outcome: 'success',
+      targetUserId: userId,
+      userId,
+      deviceId,
+      reason: revokeReason ?? 'admin-kick',
+      meta: { isOnline },
+    })
   }
 
   /**
@@ -295,6 +338,13 @@ export class AuthSignoutService implements IIdentitySignoutService {
         `Security policy - revoked all RT and cleared all-device caches for user: ${userId}`,
       )
     })
+
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.SECURITY_POLICY,
+      outcome: 'success',
+      userId,
+      reason: revokeReason,
+    })
   }
 
   /**
@@ -303,7 +353,6 @@ export class AuthSignoutService implements IIdentitySignoutService {
    */
   private async clearDeviceCache(userId: string, deviceId: string, sid: string, ip: string) {
     await Promise.all([
-      this.sysMenuSharedService.delPermissionFromCache(userId, deviceId),
       this.authSessionService.revokeSession(userId, deviceId, sid),
       this.cacheMfaService.delVerifiedCache(userId, deviceId),
       this.riskService.clearPostAuthRiskResult({ userId, deviceId, ip }),
@@ -326,7 +375,6 @@ export class AuthSignoutService implements IIdentitySignoutService {
     }
 
     await Promise.all([
-      this.sysMenuSharedService.delPermissionFromCache(userId, deviceId),
       this.authSessionService.revokeSession(userId, deviceId),
       this.cacheMfaService.delVerifiedCache(userId, deviceId),
     ])

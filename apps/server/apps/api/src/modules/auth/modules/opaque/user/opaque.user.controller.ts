@@ -14,8 +14,10 @@ import {
   assertEndpointClientAllowed,
   AuthCookieService,
   AuthOpaqueCoreService,
+  AuthPasswordService,
   AuthSignoutService,
   AuthSuccessDTO,
+  OtpSettingService,
   resolveClientContext,
   WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
@@ -48,13 +50,26 @@ import { AuthRoutes, ClientType, MePermissions } from '@walnut/contract'
 import { OpaqueClientError } from '@walnut/contract/identity'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import {
+  OtpDecoratorSendFunctionalGuard,
+  OtpDecoratorThrottle,
+} from '../../otp/guard/otp.decorator'
+import {
   AuthOpaqueClientErrorDTO,
   AuthOpaqueFinishChangePasswordDTO,
   AuthOpaqueFinishSignInDTO,
   AuthOpaqueFinishSignUpDTO,
+  AuthOpaqueReauthFinishDTO,
+  AuthOpaqueReauthOtpSendDTO,
+  AuthOpaqueReauthOtpVerifyDTO,
+  AuthOpaqueReauthStartDTO,
+  AuthOpaqueReauthTicketDTO,
   AuthOpaqueStartChangePasswordDTO,
   AuthOpaqueStartSignInDTO,
   AuthOpaqueStartSignUpDTO,
+  AuthPasswordForgetFinishDTO,
+  AuthPasswordForgetSendDTO,
+  AuthPasswordForgetStartDTO,
+  AuthPasswordForgetStartResultDTO,
 } from '../dto/opaque.dto'
 import { AuthOpaqueUserGuard } from './opaque.user.guard'
 
@@ -66,6 +81,7 @@ export class AuthOpaqueUserController {
   constructor(
     private readonly authCookieService: AuthCookieService,
     private readonly authOpaqueCoreService: AuthOpaqueCoreService,
+    private readonly authPasswordService: AuthPasswordService,
     private readonly signoutService: AuthSignoutService,
     private readonly logAuthSharedService: SysLogAuthSharedService,
   ) {}
@@ -195,8 +211,13 @@ export class AuthOpaqueUserController {
   })
   async startRegister(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Body() dto: AuthOpaqueStartSignUpDTO,
   ) {
+    // P1-9：口令材料生成前必须已有再认证证明（旧口令 / 已验证身份的 OTP）。
+    // start 只验不消费 —— 客户端算错可以重试同一条证明；finish 才原子消费。
+    await this.authPasswordService.assertReauthTicket(user.userId, deviceId, dto.reauthToken)
+
     return this.authOpaqueCoreService.startRegister(user.userName, dto.start)
   }
 
@@ -215,12 +236,26 @@ export class AuthOpaqueUserController {
   })
   async finishRegister(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: AuthOpaqueFinishSignUpDTO,
   ) {
+    // P1-9：消费再认证证明（GETDEL）。没有它 → 40103，不写 identity。
+    await this.authPasswordService.consumeReauthTicket(user.userId, deviceId, dto.reauthToken)
+
     // B7a 签名适配：user/identity 写腿迁 PG —— 传 ctx.em（该端点本就挂了
     // @WalnutTx，接线后注册两腿获得事务原子性）
-    return this.authOpaqueCoreService.finishRegister(user.userId, dto.finish, ctx.em)
+    const result = await this.authOpaqueCoreService.finishRegister(user.userId, dto.finish, ctx.em)
+
+    // P1-9（AUTHZ-09 收口）：register 与 change-password 同语义 —— 口令被替换即
+    // 全端下线（撤 RT + 清会话键）并 INCR authzVersion，杜绝「旧会话继续留着」。
+    await this.signoutService.doSignout(
+      user.userId,
+      { trigger: 'security-policy', revokeReason: 'updatePass' },
+      ctx.em,
+    )
+
+    return result
   }
 
   @Post('change-password/start')
@@ -236,8 +271,12 @@ export class AuthOpaqueUserController {
   })
   async changePasswordStart(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Body() dto: AuthOpaqueStartChangePasswordDTO,
   ) {
+    // P1-9：改密前必须已有再认证证明（旧口令 / 已验证身份的 OTP）；只验不消费。
+    await this.authPasswordService.assertReauthTicket(user.userId, deviceId, dto.reauthToken)
+
     return this.authOpaqueCoreService.startChangePassword(user.userName, dto.start)
   }
 
@@ -260,9 +299,13 @@ export class AuthOpaqueUserController {
   })
   async changePasswordFinish(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: AuthOpaqueFinishChangePasswordDTO,
   ) {
+    // P1-9：消费再认证证明（GETDEL）；无票 / 票已用 → 40103。
+    await this.authPasswordService.consumeReauthTicket(user.userId, deviceId, dto.reauthToken)
+
     // B7b 归一：signout 的 refresh 写腿迁 PG —— 单 em
     await this.signoutService.doSignout(
       user.userId,
@@ -271,5 +314,138 @@ export class AuthOpaqueUserController {
     )
 
     return this.authOpaqueCoreService.finishChangePassword(user.userName, dto.finish, ctx.em)
+  }
+
+  // ─── P1-9 再认证（register / change-password 的前置证明） ───────────────────
+
+  @Post('reauth/start')
+  @HttpCode(HttpStatus.OK)
+  @WalnutTx()
+  @ApiWalnutOkResponse({
+    description: 'Start re-auth with the current login password (OPAQUE, no token issued)',
+    primitive: 'string',
+  })
+  async reauthStart(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
+    @WalnutTxSession() ctx: WalnutTxContext,
+    @Body() dto: AuthOpaqueReauthStartDTO,
+  ) {
+    // scope='reauth'：与登录 / 锁屏解锁分命名空间，不签发 token、不建会话
+    return this.authPasswordService.startReauth(user.userName, dto.start, deviceId, ctx.em)
+  }
+
+  @Post('reauth/finish')
+  @HttpCode(HttpStatus.OK)
+  @WalnutTx()
+  @ApiWalnutOkResponse({
+    description: 'Finish re-auth with the current login password; returns a one-time ticket',
+    DTO: AuthOpaqueReauthTicketDTO,
+  })
+  async reauthFinish(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
+    @WalnutTxSession() ctx: WalnutTxContext,
+    @Body() dto: AuthOpaqueReauthFinishDTO,
+  ) {
+    return this.authPasswordService.finishReauth(
+      user.userId,
+      user.userName,
+      dto.finish,
+      deviceId,
+      ctx.em,
+    )
+  }
+
+  @Post('reauth/otp/send')
+  @HttpCode(HttpStatus.OK)
+  @ApiWalnutOkResponse({
+    description: 'Send re-auth OTP to the verified login email/phone on file',
+    primitive: 'boolean',
+  })
+  @OtpDecoratorSendFunctionalGuard()
+  @OtpDecoratorThrottle(OtpSettingService)
+  async reauthOtpSend(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @Req() req: IWalnutAdminExpressRequest,
+    @Body() dto: AuthOpaqueReauthOtpSendDTO,
+  ) {
+    return this.authPasswordService.sendReauthOtp(user.userId, dto.type, req.language)
+  }
+
+  @Post('reauth/otp/verify')
+  @HttpCode(HttpStatus.OK)
+  @ApiWalnutOkResponse({
+    description: 'Verify re-auth OTP and return a one-time ticket',
+    DTO: AuthOpaqueReauthTicketDTO,
+  })
+  @OtpDecoratorThrottle(OtpSettingService)
+  async reauthOtpVerify(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
+    @Body() dto: AuthOpaqueReauthOtpVerifyDTO,
+  ) {
+    return this.authPasswordService.verifyReauthOtp(user.userId, dto.type, dto.verifyCode, deviceId)
+  }
+
+  // ─── P1-9 忘记口令（匿名 OTP → OPAQUE 重置） ──────────────────────────────
+
+  @Post('password/forget/send')
+  @HttpCode(HttpStatus.OK)
+  @WalnutAdminDecoratorFunctionalGuard<IWalnutAdminConstAppSettingAuthOpaqueKeys>(
+    WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE,
+    'forget',
+  )
+  @WalnutAdminGuardJwtFree()
+  @ApiWalnutOkResponse({
+    description: 'Send a password reset code (silently skipped for unknown/disabled accounts)',
+    primitive: 'boolean',
+  })
+  @OtpDecoratorSendFunctionalGuard()
+  @OtpDecoratorThrottle(OtpSettingService)
+  @WalnutAdminDecoratorDataScopeSystemChannel()
+  async passwordForgetSend(
+    @Req() req: IWalnutAdminExpressRequest,
+    @Body() dto: AuthPasswordForgetSendDTO,
+  ) {
+    // 匿名登录前置：发送前校验账号存在/状态（服务内静默处理，不暴露账号是否存在）
+    return this.authPasswordService.sendResetCode(dto.type, dto.identifier, req.language)
+  }
+
+  @Post('password/forget/start')
+  @HttpCode(HttpStatus.OK)
+  @WalnutAdminDecoratorFunctionalGuard<IWalnutAdminConstAppSettingAuthOpaqueKeys>(
+    WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE,
+    'forget',
+  )
+  @WalnutAdminGuardJwtFree()
+  @ApiWalnutOkResponse({
+    description: 'Verify reset code and start the OPAQUE password reset handshake',
+    DTO: AuthPasswordForgetStartResultDTO,
+  })
+  @WalnutAdminDecoratorDataScopeSystemChannel()
+  async passwordForgetStart(@Body() dto: AuthPasswordForgetStartDTO) {
+    return this.authPasswordService.startReset(dto.type, dto.identifier, dto.verifyCode, dto.start)
+  }
+
+  @Post('password/forget/finish')
+  @HttpCode(HttpStatus.OK)
+  @WalnutAdminDecoratorFunctionalGuard<IWalnutAdminConstAppSettingAuthOpaqueKeys>(
+    WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE,
+    'forget',
+  )
+  @WalnutAdminGuardJwtFree()
+  @WalnutTx()
+  @ApiWalnutOkResponse({
+    description:
+      'Consume the reset token, write the new password, and revoke every session of the user',
+    primitive: 'boolean',
+  })
+  @WalnutAdminDecoratorDataScopeSystemChannel()
+  async passwordForgetFinish(
+    @WalnutTxSession() ctx: WalnutTxContext,
+    @Body() dto: AuthPasswordForgetFinishDTO,
+  ) {
+    return this.authPasswordService.finishReset(dto.resetToken, dto.finish, ctx.em)
   }
 }

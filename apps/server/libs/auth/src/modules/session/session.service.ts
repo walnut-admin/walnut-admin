@@ -1,11 +1,14 @@
+import type { IWalnutAdminAuthSessionRevokedEvent } from '@walnut-server/const/app/event'
 import { Buffer } from 'node:buffer'
 import { createHash, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, Optional } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { AppTechCacheAppSettingsService, AppTechCacheService } from '@walnut-server/cache'
 import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
+import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
 import { WalnutAdminExceptionSessionAbsoluteExpired } from '@walnut-server/exceptions/business/auth'
 import { AppTokenService } from '@walnut-server/token'
 import isNil from 'lodash/isNil.js'
@@ -65,6 +68,10 @@ export class AuthSessionService {
     private readonly cacheService: AppTechCacheService,
     private readonly tokenService: AppTokenService,
     private readonly appSettingCahceService: AppTechCacheAppSettingsService,
+    // P2 收口（2026-12-11）：会话撤销事件 → socket 层主动断开已建立连接。
+    // 可选注入：EventEmitterModule 在 api / worker 都由 AppTechCoreModule 带上；
+    // 纯单测可只构造前三个参数（不装 emitter 时事件面静默跳过）。
+    @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   /**
@@ -374,6 +381,16 @@ export class AuthSessionService {
       }
 
       await this.cacheService.delByPattern(pattern)
+
+      // P2 收口：Redis 会话键删除后发**范围事件** —— socket 层据此断开该用户 /
+      // 该设备 / 该 sid 的已建立连接（HTTP 面下一次请求 40101 不够：已连接的长连接
+      // 不会再发请求，旧连接会继续收实时事件）。事件是 best-effort：监听器异常由
+      // event-emitter 隔离，不影响撤销本身。
+      this.eventEmitter?.emit(WalnutAdminConstAppEvent.AUTH_SESSION_REVOKED, {
+        userId,
+        ...(isNil(deviceId) ? {} : { deviceId }),
+        ...(isNil(sessionId) ? {} : { sessionId }),
+      } satisfies IWalnutAdminAuthSessionRevokedEvent)
 
       this.logger.log(`Session(s) revoked successfully: pattern=${pattern}`)
     } catch (error: any) {

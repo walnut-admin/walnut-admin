@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common'
 import { AppTechCacheMfaService } from '@walnut-server/cache'
 import { registerAfterCommitHook } from '@walnut-server/db'
 import { SysUserDeviceSharedService } from '@walnut-server/identity'
+import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthRefreshSharedService } from '../refresh/shared/refresh.shared.service'
 
 @Injectable()
@@ -13,6 +14,7 @@ export class AuthMfaPostVerificationService implements IIdentityMfaPostVerificat
     private readonly sysUserDeviceSharedService: SysUserDeviceSharedService,
     private readonly cacheMfaService: AppTechCacheMfaService,
     private readonly authRefreshSharedService: AuthRefreshSharedService,
+    private readonly authAuditService: AuthAuditService,
   ) {}
 
   /**
@@ -57,6 +59,23 @@ export class AuthMfaPostVerificationService implements IIdentityMfaPostVerificat
     // revoke-and-insert（2026-10-27）：轮换返回 { accessToken, jti } —— jti 是新 RT 行
     // 的 jti，必须逐层透传给 verify controller 回种 RT_JTI cookie（旧 jti 行已撤销，
     // 不回种新 jti 客户端下次 refresh 必 40102）
-    return this.authRefreshSharedService.getNewAccessToken(jti, deviceId, sessionId, em)
+    const rotated = await this.authRefreshSharedService.getNewAccessToken(
+      jti,
+      deviceId,
+      sessionId,
+      em,
+    )
+
+    // P2-6：第二因子验证通过（step-up）；放在轮换成功之后，失败不产生成功事件
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.MFA_VERIFY,
+      outcome: 'success',
+      userId,
+      deviceId,
+      sessionId,
+      reason: trusted ? 'trusted-device' : 'session-verified',
+    })
+
+    return rotated
   }
 }

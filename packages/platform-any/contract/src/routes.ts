@@ -41,8 +41,21 @@ export const AuthRoutes = {
   OPAQUE_USER_LOGIN_START: '/auth/opaque/user/login/start',
   OPAQUE_USER_LOGIN_FINISH: '/auth/opaque/user/login/finish',
   OPAQUE_USER_LOGIN_CLIENT_ERROR: '/auth/opaque/user/login/client-error',
+  // P1-9：register 是「已登录用户补挂口令」，再认证后才有资格调用（旧实现的常量缺口）
+  OPAQUE_USER_REGISTER_START: '/auth/opaque/user/register/start',
+  OPAQUE_USER_REGISTER_FINISH: '/auth/opaque/user/register/finish',
   OPAQUE_USER_CHANGE_PASSWORD_START: '/auth/opaque/user/change-password/start',
   OPAQUE_USER_CHANGE_PASSWORD_FINISH: '/auth/opaque/user/change-password/finish',
+  // P1-9：敏感口令操作前的再认证（OPAQUE 旧口令 / 已验证身份的 OTP），成功后发放
+  // 一次性 reauth ticket；register / change-password 四个端点都要求同一枚 ticket。
+  OPAQUE_USER_REAUTH_START: '/auth/opaque/user/reauth/start',
+  OPAQUE_USER_REAUTH_FINISH: '/auth/opaque/user/reauth/finish',
+  OPAQUE_USER_REAUTH_OTP_SEND: '/auth/opaque/user/reauth/otp/send',
+  OPAQUE_USER_REAUTH_OTP_VERIFY: '/auth/opaque/user/reauth/otp/verify',
+  // P1-9：忘记口令（匿名）—— 发送前校验账号存在/状态；验证码通过后进入 OPAQUE 重置流。
+  OPAQUE_USER_PASSWORD_FORGET_SEND: '/auth/opaque/user/password/forget/send',
+  OPAQUE_USER_PASSWORD_FORGET_START: '/auth/opaque/user/password/forget/start',
+  OPAQUE_USER_PASSWORD_FORGET_FINISH: '/auth/opaque/user/password/forget/finish',
 } as const
 
 // ============ System CRUD module prefixes ============

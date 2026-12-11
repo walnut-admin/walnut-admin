@@ -29,6 +29,12 @@ interface ISocketData {
   userId: string
   deviceId: string
   fingerprint: string
+  /**
+   * AT 的会话 id（32 hex）。P2 收口：会话撤销事件带 sessionId 时按它精确断开 ——
+   * 同设备多端 / 同用户多设备时不再误伤其它在线会话。滚动发布窗口的旧 AT 可能没有
+   * sid，此时回落为空串，只参与 device / user 维度的匹配。
+   */
+  sid: string
 }
 
 type ISocket = Socket<

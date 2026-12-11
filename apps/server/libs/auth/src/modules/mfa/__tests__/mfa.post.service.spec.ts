@@ -23,14 +23,16 @@ function makeService() {
     accessToken: 'new-at',
     jti: 'new-jti',
   }))
+  const emit = vi.fn()
 
   const service = new AuthMfaPostVerificationService(
     { updateTrustedStatusForUserDevice } as never,
     { setVerifiedCache } as never,
     { getNewAccessToken } as never,
+    { emit } as never,
   )
 
-  return { service, updateTrustedStatusForUserDevice, setVerifiedCache, getNewAccessToken }
+  return { service, updateTrustedStatusForUserDevice, setVerifiedCache, getNewAccessToken, emit }
 }
 
 async function runWithHooks<T>(fn: () => Promise<T>): Promise<T> {
@@ -60,6 +62,16 @@ describe('authMfaPostVerification：P0-1 trusted 语义', () => {
       DEVICE_ID,
       SESSION_ID,
       EM,
+    )
+    expect(mocks.emit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: 'mfa_verify',
+        outcome: 'success',
+        userId: USER_ID,
+        deviceId: DEVICE_ID,
+        sessionId: SESSION_ID,
+        reason: 'session-verified',
+      }),
     )
   })
 

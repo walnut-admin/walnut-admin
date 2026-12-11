@@ -4,6 +4,7 @@ import { Injectable, Logger } from '@nestjs/common'
 import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
 import { runAfterCommit } from '@walnut-server/db'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthRefreshTokenEntity } from '../refresh/entity/refresh-token.entity'
 import { AuthRefreshRepositoryService } from '../refresh/repo/refresh.repo.service'
 import { AuthSessionService } from './session.service'
@@ -24,6 +25,7 @@ export class AuthSessionManagementService {
   constructor(
     private readonly authRefreshRepo: AuthRefreshRepositoryService,
     private readonly authSessionService: AuthSessionService,
+    private readonly authAuditService: AuthAuditService,
   ) {}
 
   /** 当前用户的现役会话（按创建时间升序）；realm 由调用方从 AT 取 */
@@ -95,11 +97,30 @@ export class AuthSessionManagementService {
       `Session revoked: userId=${userId}, sid=${row.sessionId}, device=${row.deviceId}`,
     )
 
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.SESSION_KICK,
+      outcome: 'success',
+      userId,
+      deviceId: row.deviceId,
+      sessionId: row.sessionId ?? sid,
+      clientType: row.clientType,
+      reason: WalnutAdminConstRevokeRTType.userKickOther,
+    })
+
     return { deviceId: row.deviceId, sid: row.sessionId ?? sid }
   }
 
   /**
    * 全端登出。`keepCurrent=true` 时保留当前 AT 对应的会话（“退出其他设备”语义）。
+   *
+   * **legacy 行（`session_id = NULL`）的保守行为**（滚动升级窗口的存量 RT）：没有 sid
+   * 就无法证明它是不是「当前会话」，只能按设备兜底 ——
+   * - 行所在设备 == 本次请求的 `currentDeviceId` → **保留**（否则 keepCurrent 会把当前
+   *   会话自己踢掉，违背调用方意图）；
+   * - 行所在设备 != `currentDeviceId` → 撤销（确定不是当前设备上的会话）。
+   * 代价：当前设备上若还残留一条同设备的 legacy 行，它会被一起保留；该行的 RT 与 AT
+   * 仍随「当前会话」语义存活，直到下一次 refresh 轮换把它写上 `session_id` 后即可被
+   * 精确识别。两条边界都写在这里，**不要**为了「撤得更干净」改成按设备全撤。
    *
    * @returns 被撤销的会话数
    */
@@ -166,6 +187,16 @@ export class AuthSessionManagementService {
     })
 
     this.logger.log(`All sessions revoked: userId=${userId}, keepCurrent=${!!options.keepCurrent}`)
+
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.SESSION_REVOKE_ALL,
+      outcome: 'success',
+      userId,
+      sessionId: currentSid ?? null,
+      clientType: 'all',
+      reason: options.keepCurrent === true ? 'keep-current' : 'revoke-all',
+      meta: { revoked: targets.length },
+    })
 
     return { revoked: targets.length }
   }

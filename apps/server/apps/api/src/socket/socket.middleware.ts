@@ -120,11 +120,12 @@ export class SocketAuthMiddleware {
         return next(new Error('Device locked'))
       }
 
-      // 6. hang to socket.data
+      // 6. hang to socket.data（sid 供「按会话撤销」精确断开用；旧 AT 可缺省）
       socket.data = {
         userId: user.userId,
         deviceId,
         fingerprint,
+        sid: user.sid ?? '',
       }
 
       next()

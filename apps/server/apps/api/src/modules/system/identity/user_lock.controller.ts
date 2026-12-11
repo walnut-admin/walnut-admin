@@ -40,6 +40,7 @@ import {
   SysUserLockVerifyStartDto,
 } from '@walnut-server/identity'
 import { WalnutAdminPipeUuid } from '@walnut-server/pipes'
+import { DataScopeService } from '@walnut-server/system'
 import { SystemEndpointRoutes, SystemPermissions } from '@walnut/contract'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 
@@ -49,6 +50,7 @@ export class SysUserLockController {
   constructor(
     private readonly lockService: SysUserLockService,
     private readonly authOpaqueCoreService: AuthOpaqueCoreService,
+    private readonly dataScopeService: DataScopeService,
   ) {}
 
   @Get('read')
@@ -259,9 +261,14 @@ export class SysUserLockController {
     operateType: WalnutAdminConstDecoratorLogOperateType.USER_LOCK_RESET,
   })
   async resetUserLock(
+    @WalnutAdminDecoratorUser() actor: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Param('userId', new WalnutAdminPipeUuid()) userId: string,
   ) {
+    // AUTHZ-17 / P2-4：重置锁屏操作的是 RLS 豁免的 sys_user_device；先按部门天花板
+    // 校验目标用户，受限管理员不能对天花板外账号执行「解锁」。
+    await this.dataScopeService.assertUserInScope(actor.userId, userId, ctx.em)
+
     return this.lockService.resetUserLockByAdmin(userId, ctx.em)
   }
 }

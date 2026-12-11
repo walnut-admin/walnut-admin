@@ -14,6 +14,15 @@ import { RealPickType } from '@walnut-server/utils/dto'
 import { ClientType } from '@walnut/contract'
 // Note: Menu types (IMenuTreeItem, IVueRouteItem, ILayoutTabsItem, IIframeListItem) are now global
 
+/**
+ * 登录 / 轮换的**响应** DTO（只作出参，不经全局 ValidationPipe 校验，也不被客户端回传）。
+ *
+ * 响应 DTO 例外（与 AGENTS「字段不写 `?`」的关系）：`refreshToken` / `clientType`
+ * 是按端类型**条件出现**的字段 —— 浏览器端由构造方整体省略 `refreshToken`，服务端
+ * 没有「缺省校验」这一维，也不存在「类型 ? vs 校验 required」的双真源。因此这里保留
+ * `?` 表达「可能不出现在响应体里」；请求 DTO 仍必须用 `validateOptions.optional` /
+ * `default` 表达可选性（见 `AuthSessionRevokeAllPayloadDTO` / `OtpVerifyDTO`）。
+ */
 export class AuthSuccessDTO {
   constructor(partial: Partial<AuthSuccessDTO>) {
     Object.assign(this, partial)

@@ -76,6 +76,46 @@ function finishClientLogin(
   return result === null || result === undefined ? null : result.finishLoginRequest
 }
 
+/**
+ * P1-9：走真实 HTTP 取得一次性再认证 ticket（OPAQUE 旧口令交换，scope=reauth）。
+ *
+ * register / change-password 的 start 与 finish 都要求同一枚 ticket；本 helper 让
+ * 用例按真实客户端路径取票，而不是直接写 Redis 键。
+ */
+async function obtainReauthToken(
+  app: NestExpressApplication,
+  client: WalnutApiClient,
+  userName: string,
+  password: string,
+): Promise<string> {
+  const appName = app.get(ConfigService).get<string>('app.name')!
+  const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password })
+
+  const startRes = await client.root('POST', client.apiPath('/auth/opaque/user/reauth/start'), {
+    start: startLoginRequest,
+  })
+  expectOk(startRes, 'reauth start')
+
+  const loginResponse = bodyOf<string>(startRes).data
+  const result = opaque.client.finishLogin({
+    clientLoginState,
+    loginResponse,
+    password,
+    identifiers: { client: userName, server: appName },
+  })
+
+  if (result === null || result === undefined) {
+    throw new Error('[opaque-admin] reauth finishLogin returned null')
+  }
+
+  const finishRes = await client.root('POST', client.apiPath('/auth/opaque/user/reauth/finish'), {
+    finish: result.finishLoginRequest,
+  })
+  expectOk(finishRes, 'reauth finish')
+
+  return bodyOf<{ reauthToken: string }>(finishRes).data.reauthToken
+}
+
 describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
@@ -150,39 +190,54 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     return rows[0] ?? null
   }
 
+  it('P1-9：change-password/start 无再认证 ticket → 40099；伪票 → 40103（不产生口令材料）', async () => {
+    const noTicket = await apiTarget.root(
+      'POST',
+      apiTarget.apiPath('/auth/opaque/user/change-password/start'),
+      { start: 'garbage' },
+    )
+    expect(bodyOf(noTicket).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+
+    const forgedTicket = await apiTarget.root(
+      'POST',
+      apiTarget.apiPath('/auth/opaque/user/change-password/start'),
+      { start: 'garbage', reauthToken: '0'.repeat(64) },
+    )
+    expect(bodyOf(forgedTicket).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS,
+    )
+  })
+
   it('me 通道 change-password：start → finish（真实 opaque 两步）→ identity 替换 + 全设备 RT/会话/缓存清（updatePass）', async () => {
     const identityBefore = await readPasswordIdentity(fixtureTarget!.userId)
     expect(identityBefore).not.toBeNull()
-
-    // P2-32 前置：两台目标设备各写一份权限缓存（session/MFA 键在登录 + seed 时已存在），
-    // 改密后才能断言「三键全清」而不只是「旧 AT 40101」。
-    expectOk(
-      await apiTarget.root('GET', apiTarget.apiPath('/auth/permissions')),
-      'target device1 permissions prime',
-    )
-    expectOk(
-      await apiTarget2.root('GET', apiTarget2.apiPath('/auth/permissions')),
-      'target device2 permissions prime',
-    )
 
     const device1Sid = app
       .get(JwtService)
       .decode<{ sid: string }>(apiTarget.getAuth()!.accessToken).sid
     const device2Sid = app.get(JwtService).decode<{ sid: string }>(targetTokens2!.accessToken).sid
 
+    // P2 收口：设备维度权限缓存已无读写路径；security-policy 的权限面失效靠
+    // `bumpVersion`（旧 `AUTH:USER:AUTHZ:<userId>:<av>` 不可达）+ pattern 卫生清理。
+    // 本用例只核对会话键 / MFA verified 的即时清除（单测另覆盖快照清理）。
     const cacheKeysOf = (deviceId: string, sid: string) => ({
       session: `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${fixtureTarget!.userId}:${deviceId}:${sid}`,
-      permission: `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixtureTarget!.userId}:${deviceId}`,
       mfa: `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixtureTarget!.userId}:${deviceId}`,
     })
     const device1Keys = cacheKeysOf(apiTarget.deviceId, device1Sid)
     const device2Keys = cacheKeysOf(apiTarget2.deviceId, device2Sid)
     expect(await apiTarget.hasWalnutCacheKey(device1Keys.session)).toBe(true)
-    expect(await apiTarget.hasWalnutCacheKey(device1Keys.permission)).toBe(true)
     expect(await apiTarget.hasWalnutCacheKey(device1Keys.mfa)).toBe(true)
     expect(await apiTarget2.hasWalnutCacheKey(device2Keys.session)).toBe(true)
-    expect(await apiTarget2.hasWalnutCacheKey(device2Keys.permission)).toBe(true)
     expect(await apiTarget2.hasWalnutCacheKey(device2Keys.mfa)).toBe(true)
+
+    // P1-9 前置：先用当前口令取得一次性再认证 ticket（真实 OPAQUE 交换）
+    const reauthToken = await obtainReauthToken(
+      app,
+      apiTarget,
+      fixtureTarget!.userName,
+      targetPassword,
+    )
 
     // step 1 —— 客户端为新密码起注册流，服务端出 registrationResponse
     const newPassword = `New-${randomUUID().slice(0, 12)}#73`
@@ -194,6 +249,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
       apiTarget.apiPath('/auth/opaque/user/change-password/start'),
       {
         start: registrationRequest,
+        reauthToken,
       },
     )
     expectOk(startRes, 'change-password start')
@@ -212,6 +268,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
       apiTarget.apiPath('/auth/opaque/user/change-password/finish'),
       {
         finish: registrationRecord,
+        reauthToken,
       },
     )
     expectOk(finishRes, 'change-password finish')
@@ -245,12 +302,10 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
     )
 
-    // 三键全清（session / permissions / MFA verified，按设备逐个核对）
+    // 两键全清（session / MFA verified，按设备逐个核对）
     expect(await apiTarget.hasWalnutCacheKey(device1Keys.session)).toBe(false)
-    expect(await apiTarget.hasWalnutCacheKey(device1Keys.permission)).toBe(false)
     expect(await apiTarget.hasWalnutCacheKey(device1Keys.mfa)).toBe(false)
     expect(await apiTarget2.hasWalnutCacheKey(device2Keys.session)).toBe(false)
-    expect(await apiTarget2.hasWalnutCacheKey(device2Keys.permission)).toBe(false)
     expect(await apiTarget2.hasWalnutCacheKey(device2Keys.mfa)).toBe(false)
 
     targetPassword = newPassword
@@ -458,7 +513,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     expect(bodyOf(badRes).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
   })
 
-  it('P1-14：register/{start,finish} 为已登录补挂口令（按 userId upsert 替换，不再恒 40001）；匿名仍 40101', async () => {
+  it('P1-14 / P1-9：register/{start,finish} 为已登录补挂口令，且必须带再认证证明（无票/伪票拒绝）；匿名仍 40101', async () => {
     // 前序用例做过 setAuth(null)（匿名负路径）—— 恢复主 fixture 的登录态（会话未撤销）
     api.setAuth(mainTokens)
 
@@ -467,14 +522,32 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
 
     const appName = app.get(ConfigService).get<string>('app.name')!
 
-    async function registerPassword(newPassword: string): Promise<string> {
+    // P1-9 负路径：无 ticket → DTO 校验 40099；伪造 ticket → 40103（不生成口令材料）
+    const noTicket = await api.root('POST', api.apiPath('/auth/opaque/user/register/start'), {
+      start: 'garbage',
+    })
+    expect(bodyOf(noTicket).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+
+    const forgedTicket = await api.root('POST', api.apiPath('/auth/opaque/user/register/start'), {
+      start: 'garbage',
+      reauthToken: '0'.repeat(64),
+    })
+    expect(bodyOf(forgedTicket).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS,
+    )
+
+    async function registerPassword(newPassword: string, currentPassword: string): Promise<string> {
+      // P1-9：先证明持有当前口令 → 一次性 ticket（start 验、finish 消费）
+      const reauthToken = await obtainReauthToken(app, api, fixture!.userName, currentPassword)
+
       const { clientRegistrationState, registrationRequest } = opaque.client.startRegistration({
         password: newPassword,
       })
       const startRes = await api.root('POST', api.apiPath('/auth/opaque/user/register/start'), {
         start: registrationRequest,
+        reauthToken,
       })
-      expectOk(startRes, 'register start (logged-in)')
+      expectOk(startRes, 'register start (logged-in + re-auth)')
       const registrationResponse = bodyOf<string>(startRes).data
 
       const { registrationRecord } = opaque.client.finishRegistration({
@@ -485,21 +558,36 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
       })
       const finishRes = await api.root('POST', api.apiPath('/auth/opaque/user/register/finish'), {
         finish: registrationRecord,
+        reauthToken,
       })
-      expectOk(finishRes, 'register finish (logged-in)')
+      expectOk(finishRes, 'register finish (logged-in + re-auth)')
       expect(bodyOf<boolean>(finishRes).data).toBe(true)
 
-      // P0-2：register/finish 成功后授权版本 INCR —— 第二次补挂必须用新 AT，否则 40120。
-      const refreshRes = await api.root('POST', api.apiPath('/auth/refresh'))
-      expectOk(refreshRes, 'refresh after register/finish')
-      const accessToken = bodyOf<{ accessToken: string }>(refreshRes).data.accessToken
-      api.setAuth({ ...api.getAuth()!, accessToken })
+      // P1-9（AUTHZ-09）：register 与 change-password 同语义 —— 全端下线（旧 AT 立即 40101）
+      const stale = await api.root('GET', api.apiPath('/auth/permissions'))
+      expect(bodyOf(stale).code).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
+      )
+
+      // 用新口令重新登录，后续补挂继续走真实登录链。
+      // 全端下线后旧 AT/sessionKey 已失效 —— 必须先清本地认证态，否则 anon() 会按
+      // 双因子（旧 sessionKey）签名而被 SignGuard 40112 拒绝。
+      api.setAuth(null)
+      const relogin = await performHttpOpaqueLogin(api, app, {
+        userName: fixture!.userName,
+        password: newPassword,
+        userId: fixture!.userId,
+      })
+      api.setAuth(relogin)
+      // security-policy 全端下线会清 MFA verified 缓存 —— 重新种回，后续再有认证依赖它
+      await api.seedMfaVerifiedCache(fixture!.userId)
 
       return registrationRecord
     }
 
     // 首次补挂：identity 换成本次 record（①：value 是密文、valueHash 是盐化哈希）
-    const firstRecord = await registerPassword(`Reg-${randomUUID().slice(0, 12)}#55`)
+    const firstPassword = `Reg-${randomUUID().slice(0, 12)}#55`
+    const firstRecord = await registerPassword(firstPassword, fixture!.password)
     const identityShared = app.get(SysUserIdentitySharedService)
     const identityAfterFirst = await readPasswordIdentity(fixture!.userId)
     expect(identityAfterFirst!.value).not.toBe(firstRecord)
@@ -508,7 +596,10 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     expect(identityAfterFirst!.value_hash).not.toBe(identityBefore!.value_hash)
 
     // 再次补挂：幂等路径 —— 仍 20000 true 且再替换（修复前恒 40001 DataExists）
-    const secondRecord = await registerPassword(`Reg2-${randomUUID().slice(0, 12)}#66`)
+    const secondRecord = await registerPassword(
+      `Reg2-${randomUUID().slice(0, 12)}#66`,
+      firstPassword,
+    )
     const identityAfterSecond = await readPasswordIdentity(fixture!.userId)
     expect(identityAfterSecond!.value).not.toBe(secondRecord)
     expect(identityShared.decryptValue(identityAfterSecond!.value)).toBe(secondRecord)

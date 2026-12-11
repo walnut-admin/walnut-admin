@@ -1,6 +1,6 @@
 import type { ApiPropertyOptions } from '@nestjs/swagger'
 import { applyDecorators } from '@nestjs/common'
-import { ApiProperty } from '@nestjs/swagger'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 
 import { Expose } from 'class-transformer'
 import { WalnutAdminDecoratorTransformerEnum as WADTE } from '../transformer/base/enum.transformer'
@@ -26,8 +26,13 @@ export function WalnutAdminDecoratorFieldEnum<TEnum extends EnumAllowedTypes>(
     WADTE(options?.transformOptions, options?.isArray),
   ]
 
+  // 可选性只有一个真源：`validateOptions.optional` ⇒ schema 用 ApiPropertyOptional
+  // （required: false）。与 field/number.decorator.ts 同款形态。
+  const apiPropertyDecorator =
+    options?.validateOptions?.optional === true ? ApiPropertyOptional : ApiProperty
+
   decorators.unshift(
-    ApiProperty({
+    apiPropertyDecorator({
       enum: enumValue,
       enumName: getEnum.name,
       default: options?.default,

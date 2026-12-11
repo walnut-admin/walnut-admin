@@ -4,6 +4,7 @@ import {
   AuthOpaqueAdminModule,
   AuthOpaqueCoreModule,
   AuthOpaqueUserModule,
+  AuthRefreshEntryGuard,
   AuthRefreshSharedModule,
   OAuthStateModule,
   OtpFunctionalGuard,
@@ -85,6 +86,9 @@ import { AuthSessionController } from './modules/session/session.controller'
     OAuthGiteeGuard,
     OAuthGitHubGuard,
     JwtRefreshGuard,
+    // MFA verify 端点的「事务外 RT 入口闸」：与 JwtRefreshGuard 同口径地处理
+    // 撤销 / reuse / 绝对过期（guards 先于 @WalnutTx 拦截器执行）。
+    AuthRefreshEntryGuard,
     OtpGuard,
     // OTP 装饰器组合的 functional / throttle 守卫（依赖 OtpSettingService 的导出面）
     OtpFunctionalGuard,

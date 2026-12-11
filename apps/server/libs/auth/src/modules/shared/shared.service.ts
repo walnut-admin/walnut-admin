@@ -10,6 +10,7 @@ import { SysUserDeviceSharedService, SysUserLockService } from '@walnut-server/i
 import { AppTokenService } from '@walnut-server/token'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { DefaultClientType, DefaultRealm } from '@walnut/contract'
+import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../client/client-policy.service'
 import { AuthRefreshSharedService } from '../refresh/shared/refresh.shared.service'
 import { AuthSessionService } from '../session/session.service'
@@ -31,6 +32,8 @@ export class AuthSharedService {
     private readonly cacheAuthzService: AppTechCacheAuthzService,
     // P1-3/P1-1：端级策略 + 登录入口 realm 绑定
     private readonly clientPolicyService: AuthClientPolicyService,
+    // P2-6：认证领域事件（结构化日志 + 指标，不新增基础设施）
+    private readonly authAuditService: AuthAuditService,
   ) {}
 
   /**
@@ -181,6 +184,7 @@ export class AuthSharedService {
         currentRole: payload.currentRole ?? null,
         currentRoleName: payload.currentRoleName,
         mfaSetup: payload.mfaSetup,
+        realm: userRealm,
       })
     } catch (error) {
       this.logger.warn(
@@ -189,6 +193,18 @@ export class AuthSharedService {
         }`,
       )
     }
+
+    // P2-6：登录成功领域事件（会话/AT/RT/设备绑定全部完成之后）
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.LOGIN,
+      outcome: 'success',
+      userId: payload.userId,
+      realm: userRealm,
+      clientType: context.clientType,
+      deviceId,
+      sessionId,
+      reason: 'sign-in',
+    })
 
     return { accessToken, refreshTokenJti, authSessionKey: authSessionKey.toString('base64') }
   }

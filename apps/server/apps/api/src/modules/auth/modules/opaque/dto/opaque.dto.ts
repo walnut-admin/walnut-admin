@@ -1,12 +1,14 @@
-import type { IOpaqueClientError } from '@walnut/contract/identity'
+import type { IOpaqueClientError, IOtpType } from '@walnut/contract/identity'
 import { ApiProperty, IntersectionType } from '@nestjs/swagger'
+import { IdentityVerifyDTO } from '@walnut-server/auth'
 import {
   WalnutAdminDecoratorFieldEnum,
+  WalnutAdminDecoratorFieldNumber,
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
 import { WalnutAdminDecoratorValidatorUuid } from '@walnut-server/decorators/validator'
 import { RealPickType } from '@walnut-server/utils/dto'
-import { OpaqueClientError } from '@walnut/contract/identity'
+import { OpaqueClientError, OtpType } from '@walnut/contract/identity'
 import { SysUserDTOSafe } from '@/modules/system/user/dto/user.dto'
 
 /**
@@ -58,13 +60,115 @@ export class AuthOpaqueClientErrorDTO extends RealPickType(SysUserDTOSafe, ['use
   clientError: IOpaqueClientError
 }
 
-export class AuthOpaqueStartSignUpDTO extends AuthOpaqueStartDTO {}
+/**
+ * P1-9：敏感口令操作的再认证票据（`/auth/opaque/user/reauth/*` 领取）。
+ *
+ * register / change-password 的 start 与 finish 都要求同一枚 ticket：start 只验不消费，
+ * finish 原子消费。没有它 = 仅凭 AT 就能替换登录口令（AUTHZ-09）。
+ */
+class AuthOpaqueReauthTicketFieldDTO {
+  @WalnutAdminDecoratorFieldString({
+    swaggerOptions: {
+      title: 'one-time re-auth ticket (from /auth/opaque/user/reauth/*)',
+    },
+  })
+  reauthToken: string
+}
 
-export class AuthOpaqueFinishSignUpDTO extends AuthOpaqueFinishDTO {}
+export class AuthOpaqueStartSignUpDTO extends IntersectionType(
+  AuthOpaqueStartDTO,
+  AuthOpaqueReauthTicketFieldDTO,
+) {}
 
-export class AuthOpaqueStartChangePasswordDTO extends AuthOpaqueStartDTO {}
+export class AuthOpaqueFinishSignUpDTO extends IntersectionType(
+  AuthOpaqueFinishDTO,
+  AuthOpaqueReauthTicketFieldDTO,
+) {}
 
-export class AuthOpaqueFinishChangePasswordDTO extends AuthOpaqueFinishDTO {}
+export class AuthOpaqueStartChangePasswordDTO extends IntersectionType(
+  AuthOpaqueStartDTO,
+  AuthOpaqueReauthTicketFieldDTO,
+) {}
+
+export class AuthOpaqueFinishChangePasswordDTO extends IntersectionType(
+  AuthOpaqueFinishDTO,
+  AuthOpaqueReauthTicketFieldDTO,
+) {}
+
+// ─── P1-9 再认证：OPAQUE 旧口令 / 已验证身份的 OTP ──────────────────────────
+
+export class AuthOpaqueReauthStartDTO extends AuthOpaqueStartDTO {}
+export class AuthOpaqueReauthFinishDTO extends AuthOpaqueFinishDTO {}
+
+class AuthOpaqueOtpChannelDTO {
+  @WalnutAdminDecoratorFieldEnum(() => OtpType, {
+    swaggerOptions: {
+      title: 'OTP Type',
+    },
+  })
+  type: IOtpType
+}
+
+export class AuthOpaqueReauthOtpSendDTO extends AuthOpaqueOtpChannelDTO {}
+
+export class AuthOpaqueReauthOtpVerifyDTO extends IntersectionType(
+  AuthOpaqueOtpChannelDTO,
+  RealPickType(IdentityVerifyDTO, ['verifyCode']),
+) {}
+
+export class AuthOpaqueReauthTicketDTO {
+  constructor(partial: Partial<AuthOpaqueReauthTicketDTO>) {
+    Object.assign(this, partial)
+  }
+
+  @WalnutAdminDecoratorFieldString({})
+  reauthToken: string
+
+  @WalnutAdminDecoratorFieldNumber({})
+  expiresIn: number
+}
+
+// ─── P1-9 忘记口令（匿名 OTP → OPAQUE 重置） ─────────────────────────────────
+
+export class AuthPasswordForgetSendDTO extends IntersectionType(
+  AuthOpaqueOtpChannelDTO,
+  RealPickType(IdentityVerifyDTO, ['identifier']),
+) {}
+
+export class AuthPasswordForgetStartDTO extends IntersectionType(
+  AuthOpaqueOtpChannelDTO,
+  RealPickType(IdentityVerifyDTO, ['identifier', 'verifyCode']),
+  AuthOpaqueStartDTO,
+) {}
+
+export class AuthPasswordForgetFinishDTO extends AuthOpaqueFinishDTO {
+  @WalnutAdminDecoratorFieldString({
+    swaggerOptions: {
+      title: 'one-time password reset token (from password/forget/start)',
+    },
+  })
+  resetToken: string
+}
+
+export class AuthPasswordForgetStartResultDTO {
+  constructor(partial: Partial<AuthPasswordForgetStartResultDTO>) {
+    Object.assign(this, partial)
+  }
+
+  @WalnutAdminDecoratorFieldString({})
+  start: string
+
+  @WalnutAdminDecoratorFieldString({})
+  resetToken: string
+
+  // OPAQUE 客户端 finishRegistration 的 identifiers.client 必须与服务端的
+  // createRegistrationResponse(userIdentifier) 逐字一致 —— 账号名由服务端下发。
+  @WalnutAdminDecoratorFieldString({})
+  userName: string
+
+  @WalnutAdminDecoratorFieldNumber({})
+  expiresIn: number
+}
 
 // B7a：管理端按 user 主键定位 —— PG 侧唯一标识是 id（uuid），_id 随 Safe 层剔除。
 // id 是这三个 DTO 的唯一定位键，不用 SysUserDTO 上「list 查询可选过滤」的可选声明，

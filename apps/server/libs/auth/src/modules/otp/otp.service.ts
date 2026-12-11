@@ -16,6 +16,7 @@ import {
   SysUserIdentitySharedService,
   SysUserRepositoryService,
   SysUserSharedService,
+  WalnutAdminConstSysUserIdentityPurpose,
 } from '@walnut-server/identity'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import { DataSource } from 'typeorm'
@@ -132,9 +133,39 @@ export class OtpService {
   }
 
   /**
-   * Send OTP verification code
+   * Send OTP verification code（P1-9：发送前补「注册校验」）
+   *
+   * 登录链的发送端点在 P1-9 前是无条件发码：即使 `newUserSignup` 关闭，未知
+   * identifier 也会收到一封「登录」验证码，随后在 verify 阶段才 40108 —— 既浪费通道，
+   * 也把「这个地址能否注册」暴露成一个可观测的服务端行为。
+   *
+   * 现在发送前先查登录身份：
+   * - 身份存在（无论账号当前状态）→ 照常发送。状态判断留给 verify 的
+   *   `checkUserAndRoleStatus`，**不**在发送阶段泄露「账号已停用」；
+   * - 身份不存在且 `newUserSignup=false` → **静默返回 true、不发码**。与
+   *   `AuthPasswordService.sendResetCode` 同口径：响应形状不区分「已发」与「按策略
+   *   不发送」，避免匿名端点变成账号枚举器。
+   *
+   * 频率限制仍由 controller 的 OtpThrottleGuard 在 handler 之前执行，静默分支不绕过它。
    */
   async sendVerifyCode(type: IOtpType, identifier: string, language: LocaleType) {
+    const identity = await this.userIdentityRepoService.findByValueHash(
+      OtpIdentityTypeMap[type],
+      WalnutAdminConstSysUserIdentityPurpose.LOGIN,
+      this.userIdentitySharedService.generateValueHash(identifier),
+    )
+
+    if (identity === null) {
+      const allowNewUserSignUp = await this.settingService.getNewUserSignup(type)
+
+      if (!allowNewUserSignUp) {
+        this.logger.warn(
+          `OTP send skipped: identifier is not registered and newUserSignup is off (type: ${type})`,
+        )
+        return true
+      }
+    }
+
     return this.otpSharedService.sendVerifyCode(type, identifier, language)
   }
 

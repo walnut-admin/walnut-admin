@@ -14,5 +14,9 @@ import { AuthHttpModule } from './auth-http.module'
  */
 @Module({
   imports: [SysAuthModule, AuthHttpModule],
+  // P1-7：全局 APP_GUARD（Device / Sign / CAP / MFA，均声明在 AppModule）要读
+  // `AuthClientPolicyService`（端级安全档位）。APP_GUARD 的依赖在 AppModule 上下文解析，
+  // 因此这里必须把 auth 数据面的导出面转出去；不新增全局模块、不改守卫顺序。
+  exports: [SysAuthModule],
 })
 export class AuthModule {}

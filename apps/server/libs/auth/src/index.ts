@@ -21,6 +21,9 @@ export * from './auth.service'
 export * from './dto/auth.dto'
 export * from './dto/identity.dto'
 
+export * from './modules/audit/audit.module'
+export * from './modules/audit/auth-audit.service'
+
 export * from './modules/client/client-context'
 export * from './modules/client/client-policy.service'
 export * from './modules/client/client.module'
@@ -63,6 +66,7 @@ export * from './modules/opaque/user/opaque.user.strategy'
 
 export * from './modules/otp/const/otp.const'
 export * from './modules/otp/dto/otp.dto'
+
 export * from './modules/otp/guard/otp-functional.guard'
 export * from './modules/otp/guard/otp-throttle.const'
 export * from './modules/otp/guard/otp-throttle.guard'
@@ -72,8 +76,12 @@ export * from './modules/otp/otp.setting.service'
 export * from './modules/otp/otp.strategy'
 export * from './modules/otp/shared/otp.shared.module'
 export * from './modules/otp/shared/otp.shared.service'
+// P1-9：口令再认证票据 + 忘记口令自助重置（OPAQUE register/change-password 的前置证明）
+export * from './modules/password/auth-password.module'
+export * from './modules/password/auth-password.service'
 
 export * from './modules/refresh/entity/refresh-token.entity'
+export * from './modules/refresh/refresh-entry.guard'
 export * from './modules/refresh/refresh.module'
 export * from './modules/refresh/refresh.recoverable'
 export * from './modules/refresh/refresh.strategy'

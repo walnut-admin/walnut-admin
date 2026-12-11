@@ -36,6 +36,7 @@ import { AppTokenService } from '@walnut-server/token'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { ClientPolicyOnNewLogin, ClientPolicyReplaceScope } from '@walnut/contract'
 import { QueryFailedError } from 'typeorm'
+import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../../client/client-policy.service'
 import { AuthSessionService } from '../../session/session.service'
 import { AuthRefreshTokenEntity } from '../entity/refresh-token.entity'
@@ -100,6 +101,8 @@ export class AuthRefreshSharedService {
     private readonly cacheAuthzService: AppTechCacheAuthzService,
     // P1-3/P1-6：端级策略（替换/共享/绝对上限）与 reuse detection 宽限期
     private readonly clientPolicyService: AuthClientPolicyService,
+    // P2-6：认证领域事件（登录替换 / RT 重用 / 会话生命周期）
+    private readonly authAuditService: AuthAuditService,
   ) {}
 
   private readonly logger = new Logger(AuthRefreshSharedService.name)
@@ -203,6 +206,15 @@ export class AuthRefreshSharedService {
             `[AuthMetrics] rt_reuse_detected: userId=${record.userId}, deviceId=${record.deviceId}, ` +
               `jti=${record.jti}, successorCreatedAt=${successor.createdAt.toISOString()}`,
           )
+          this.authAuditService.emit({
+            type: WalnutAdminAuthAuditEvent.RT_REUSE_DETECTED,
+            outcome: 'failure',
+            userId: record.userId,
+            deviceId: record.deviceId,
+            clientType: record.clientType,
+            reason: 'reuse-outside-grace',
+            meta: { jti: record.jti },
+          })
           await this.authRefreshRepo.updateRevokedAndReason(
             record.userId,
             record.deviceId,
@@ -218,6 +230,15 @@ export class AuthRefreshSharedService {
             `[AuthMetrics] rt_reuse_detected_in_tx: userId=${record.userId}, deviceId=${record.deviceId}, ` +
               `jti=${record.jti} —— 事务回滚后由入口闸门处理撤销`,
           )
+          this.authAuditService.emit({
+            type: WalnutAdminAuthAuditEvent.RT_REUSE_DETECTED,
+            outcome: 'failure',
+            userId: record.userId,
+            deviceId: record.deviceId,
+            clientType: record.clientType,
+            reason: 'reuse-in-transaction',
+            meta: { jti: record.jti },
+          })
         }
 
         throw new WalnutAdminExceptionRefreshTokenReuseDetected()
@@ -672,6 +693,16 @@ export class AuthRefreshSharedService {
 
       await this.scheduleSessionCleanup(userId, targets, deviceId)
 
+      this.authAuditService.emit({
+        type: WalnutAdminAuthAuditEvent.SESSION_REPLACE,
+        outcome: 'success',
+        userId,
+        deviceId,
+        clientType: policy.clientType,
+        reason: `replace:${policy.replaceScope}`,
+        meta: { devices: devices.size },
+      })
+
       return
     }
 
@@ -688,6 +719,14 @@ export class AuthRefreshSharedService {
           policy.clientType,
         )
         await this.scheduleSessionCleanup(userId, [sameDevice], deviceId)
+        this.authAuditService.emit({
+          type: WalnutAdminAuthAuditEvent.SESSION_REPLACE,
+          outcome: 'success',
+          userId,
+          deviceId,
+          clientType: policy.clientType,
+          reason: 'allow:same-device',
+        })
       }
 
       if (!policy.allowConcurrent && otherDevices.length > 0) {
@@ -962,6 +1001,7 @@ export class AuthRefreshSharedService {
         currentRole: tokenPayload.currentRole ?? null,
         currentRoleName: tokenPayload.currentRoleName,
         mfaSetup: tokenPayload.mfaSetup,
+        realm: tokenPayload.realm ?? record.realm ?? 'admin',
       })
     } catch (error) {
       this.logger.warn(

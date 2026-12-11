@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
+import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
 import { WalnutAdminExceptionSessionAbsoluteExpired } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthSessionService } from '../session.service'
@@ -21,10 +22,17 @@ function makeService() {
   }
   const tokenService = { getRefreshTokenExpireSeconds: () => 3600 }
   const settings = {}
+  const eventEmitter = { emit: vi.fn() }
 
   return {
-    service: new AuthSessionService(cache as never, tokenService as never, settings as never),
+    service: new AuthSessionService(
+      cache as never,
+      tokenService as never,
+      settings as never,
+      eventEmitter as never,
+    ),
     cache,
+    eventEmitter,
   }
 }
 
@@ -51,6 +59,40 @@ describe('authSessionService：会话键 sid 归一', () => {
     expect(cache.delByPattern).toHaveBeenCalledWith(
       `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:u1:d1:aaaaaaaabbbbccccddddeeeeeeeeeeee`,
     )
+  })
+
+  it('revokeSession 发出 AUTH_SESSION_REVOKED，范围随入参三档（user / device / session）', async () => {
+    const { service, eventEmitter } = makeService()
+
+    await service.revokeSession('u1')
+    expect(eventEmitter.emit).toHaveBeenLastCalledWith(
+      WalnutAdminConstAppEvent.AUTH_SESSION_REVOKED,
+      { userId: 'u1' },
+    )
+
+    await service.revokeSession('u1', 'd1')
+    expect(eventEmitter.emit).toHaveBeenLastCalledWith(
+      WalnutAdminConstAppEvent.AUTH_SESSION_REVOKED,
+      { userId: 'u1', deviceId: 'd1' },
+    )
+
+    await service.revokeSession('u1', 'd1', 'sid-1')
+    expect(eventEmitter.emit).toHaveBeenLastCalledWith(
+      WalnutAdminConstAppEvent.AUTH_SESSION_REVOKED,
+      { userId: 'u1', deviceId: 'd1', sessionId: 'sid-1' },
+    )
+  })
+
+  it('未注入 EventEmitter 时撤销照常完成（纯单测 / 无实时面组合零副作用）', async () => {
+    const cache = { delByPattern: vi.fn(async () => undefined) }
+    const service = new AuthSessionService(
+      cache as never,
+      { getRefreshTokenExpireSeconds: () => 3600 } as never,
+      {} as never,
+    )
+
+    await expect(service.revokeSession('u1')).resolves.toBeUndefined()
+    expect(cache.delByPattern).toHaveBeenCalledOnce()
   })
 
   it('touchAuthSessionTTL 遇到绝对过期 → 删键并抛 40123（不是静默返回）', async () => {

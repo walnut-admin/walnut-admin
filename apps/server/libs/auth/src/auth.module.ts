@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common'
 
 import { SysMenuSharedModule } from '@walnut-server/system'
 import { AuthService } from './auth.service'
+import { AuthAuditModule } from './modules/audit/audit.module'
 import { AuthClientModule } from './modules/client/client.module'
 import { AuthGoogleModule } from './modules/google/google.module'
 import { JwtAccessTokenStrategy } from './modules/jwt/jwt-access.strategy'
@@ -35,6 +36,7 @@ import { AuthSignoutModule } from './modules/signout/signout.module'
  */
 @Module({
   imports: [
+    AuthAuditModule,
     AuthSignoutModule,
 
     AuthClientModule,

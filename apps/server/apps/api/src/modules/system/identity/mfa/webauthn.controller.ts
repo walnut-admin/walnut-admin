@@ -1,6 +1,11 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Req } from '@nestjs/common'
+import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import { AuthCookieService, AuthSuccessDTO, resolveClientContext } from '@walnut-server/auth'
+import {
+  AuthCookieService,
+  AuthRefreshEntryGuard,
+  AuthSuccessDTO,
+  resolveClientContext,
+} from '@walnut-server/auth'
 
 import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
@@ -96,6 +101,7 @@ export class SysUserMfaWebauthnController {
     description: 'verify WebAuthn authentication',
     DTO: AuthSuccessDTO,
   })
+  @UseGuards(AuthRefreshEntryGuard)
   async verifyAuthentication(
     @WalnutAdminDecoratorJti() jti: string,
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -104,6 +110,10 @@ export class SysUserMfaWebauthnController {
     @Req() req: IWalnutAdminExpressRequest,
     @Body() dto: SysUserMfaWebauthnAuthenticateVerifyDTO,
   ) {
+    // P2 收口（2026-12-11）：端上下文先于任何写腿解析 —— 非法 clientType 必须在轮换
+    // 之前以 40099 失败，不能出现「RT 已轮换、cookie 已回种、响应却报错」的半成功态。
+    const clientContext = resolveClientContext(req)
+
     // B7b 归一：mfa 表写腿迁 PG —— 双句柄收成单 em
     // revoke-and-insert（2026-10-27）：verify 轮换 RT —— 新 jti 回种 cookie，
     // 否则客户端旧 jti 已撤销、下次 refresh 必 40102
@@ -117,7 +127,6 @@ export class SysUserMfaWebauthnController {
     this.authCookieService.setRTJtiCookie(req, newJti)
 
     // P1-2：非浏览器端把轮换后的新 jti 回 body（与 OTP / refresh 同形）
-    const clientContext = resolveClientContext(req)
     return new AuthSuccessDTO({
       accessToken,
       clientType: clientContext.clientType,
