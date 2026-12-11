@@ -25,7 +25,8 @@ const walnutConfig = defineWalnutVitestConfig({
     setupFiles: ['apps/api/test/integration/helpers/setup-env.ts'],
     globalSetup: ['apps/api/test/integration/helpers/global-setup.ts'],
     testTimeout: 60_000,
-    hookTimeout: 120_000,
+    // 240s：与 integration 同口径（全量并行/CPU 争用下 AppModule 装配可超 120s）
+    hookTimeout: 240_000,
     teardownTimeout: 30_000,
   },
 })

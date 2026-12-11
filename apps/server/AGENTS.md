@@ -119,13 +119,11 @@ dotenvx 密文、`setup-env` / `encrypt-env`、加载哪几个 env 文件、CI �
 
 ## 测试
 
-Vitest，配置在 `apps/server/apps/api/vitest.config.ts`（E2E 用 `vitest.config.e2e.ts`，集成用
-`vitest.config.integration.ts`）。新增纯函数与工具必须补测试。**目录**：单测放同目录 `__tests__/`；架构 drift spec 放 `test/architecture/`（被测对象是**整个 server 的结构**，不是某个模块的行为）；接口测试 `test/api/<模块>/`、集成 `test/integration/<领域>/`、e2e `test/e2e/` —— 判据见 `apps/docs/src/zh-CN/content/monorepo/architecture-todo.md` 的「测试目录约定」。
+Vitest，命令与三份配置以 `apps/server/package.json` 为准；新增纯函数 / 工具必须补测试。目录判据是
+**被测对象**：单测同目录 `__tests__/`、架构 drift spec 在 `test/architecture/`、接口
+`test/api/<模块>/`、集成 `test/integration/<领域>/`、e2e `test/e2e/`（完整约定见
+`apps/docs/src/zh-CN/content/backend/testing.md`）。
 
-**集成 / e2e 每轮隔离，禁止再引入共享测试库**：globalSetup 生成 run id，PG 库
-`walnut_admin_it_<run id>`、Redis 逻辑库 1~15 租一个（优先 15）+ `WALNUT_CACHE_IT_<run id>` 前缀；
-teardown 只 drop 本轮库，崩溃残留按「6h + 无连接」回收。两套命令可串行/并发，别再加全程排他锁。
-Redis 清理只按 run 前缀 / 已知测试前缀 `SCAN`/`UNLINK`，**禁止 `FLUSHDB`**；dev DB 0 只读探针。run 身份只由
-globalSetup 写 `process.env`，`setupFiles` 只读；键前缀不要写死，用 `walnutCacheKey()`。账号夹具见
-`apps/api/test/api/helpers/account-matrix.ts`（固定 UUID + 真实 OPAQUE + afterAll 清理）。夹具说明：
-`apps/docs/src/zh-CN/content/backend/testing.md`。
+集成 / e2e **每轮隔离**：独立 PG 库 + 租用 Redis 逻辑库/前缀，清理只用 `SCAN`/`UNLINK`，
+**禁止 `FLUSHDB`**，不要引入共享测试库或全程排他锁。run 身份、夹具矩阵与排障见同一篇
+`backend/testing.md`。

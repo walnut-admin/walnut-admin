@@ -47,7 +47,13 @@ const walnutConfig = defineWalnutVitestConfig({
     globalSetup: ['apps/api/test/integration/helpers/global-setup.ts'],
     fileParallelism: false,
     testTimeout: 60_000,
-    hookTimeout: 120_000,
+    /**
+     * 240s（原 120s）：全量并行、CPU 被其他包 heavy test 抢满时，`createApiApp` 的
+     * `beforeAll`（全量 AppModule + DB/Redis/socket 装配）实测可超过 120s ——
+     * `data-scope-matrix.api-spec.ts` 曾因此报 hook 超时，单独复跑 14 tests 全绿、
+     * 含 beforeAll 共 83s。这是资源争用，不是断言失败；提高 hook 上限，不放宽断言。
+     */
+    hookTimeout: 240_000,
     teardownTimeout: 30_000,
   },
 })
