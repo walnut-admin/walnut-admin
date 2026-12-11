@@ -21,18 +21,28 @@ function makeService(options?: { clearUserLockCache?: () => Promise<void> }) {
   const deleteSoftById = vi.fn(async () => ({ id: TARGET_ID, deleted: true }))
   const invalidateForUser = vi.fn(async () => undefined)
   const clearUserLockCache = vi.fn(options?.clearUserLockCache ?? (async () => undefined))
+  const delPermissionsForUser = vi.fn(async () => undefined)
+  const bumpVersionAfterCommit = vi.fn(async () => undefined)
 
   const service = new SysUserCrudService(
     { deleteSoftById } as never,
     {} as never,
     {} as never,
-    {} as never,
+    { delPermissionsForUser } as never,
     { clearUserLockCache } as never,
-    { bumpVersion: vi.fn(async () => 1) } as never,
+    { bumpVersionAfterCommit } as never,
     { invalidateForUser },
+    { assertTargetUserProtected: vi.fn(async () => undefined) },
   )
 
-  return { service, deleteSoftById, invalidateForUser, clearUserLockCache }
+  return {
+    service,
+    deleteSoftById,
+    invalidateForUser,
+    clearUserLockCache,
+    delPermissionsForUser,
+    bumpVersionAfterCommit,
+  }
 }
 
 afterEach(() => {

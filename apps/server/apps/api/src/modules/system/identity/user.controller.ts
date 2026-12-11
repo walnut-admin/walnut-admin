@@ -75,13 +75,14 @@ export class SysUserController {
   @WalnutAdminDecoratorUpdate()
   @WalnutTx()
   async update(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() payload: SysUserDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
   ) {
     return plainToInstance(
       SysUserDTOUpdateResponse,
-      await this.userCrudService.update(id, payload, ctx.em),
+      await this.userCrudService.update(id, payload, user.userId, ctx.em),
     )
   }
 

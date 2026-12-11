@@ -9,6 +9,7 @@ import {
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
 import { runAfterCommit } from '@walnut-server/db'
+import { retryAsync } from '@walnut-server/utils'
 import { AppTechCacheService } from '../cache.service'
 import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
 
@@ -25,6 +26,12 @@ import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
 export interface IWalnutAdminAuthzLiveSnapshot {
   /** 快照对应的授权版本号 */
   av: number
+  /**
+   * 快照写入时的全局授权世代（`AUTH:USER:AUTHZ_GEN`）。
+   * 菜单/权限内容变更会 bump 世代 + 全清快照；读写两侧比对世代，堵住
+   * 「全清后并发回写旧派生值」的窗口。缺省按 0（滚动发布窗口 / 旧键兼容）。
+   */
+  generation?: number
   roleIds: string[]
   /**
    * 角色名：`sys_role.role_name` 没有值域 CHECK（realm 内唯一即可），允许自定义角色
@@ -86,6 +93,42 @@ export class AppTechCacheAuthzService {
 
   private getLiveSnapshotKey(userId: string, av: number) {
     return `${WalnutAdminConstAppCacheKeys.AUTH_USER_AUTHZ}:${userId}:${av}`
+  }
+
+  private getGenerationKey() {
+    return WalnutAdminConstAppCacheKeys.AUTH_USER_AUTHZ_GENERATION
+  }
+
+  /**
+   * @description 读授权快照全局世代。缺失按 0（从未发生过菜单/权限内容变更）；
+   * Redis 异常返回 null —— 读路径跳过世代比对（降级为旧行为），写路径不写世代
+   * （读侧会按 0 校验，宁可 miss 重算也不把未知世代固化成有效快照）。
+   */
+  async getGeneration(): Promise<number | null> {
+    try {
+      return await this.cacheService.getNumber(this.getGenerationKey())
+    } catch (error) {
+      this.logger.warn('read authz generation failed; generation check skipped', error)
+      return null
+    }
+  }
+
+  /**
+   * @description 全局世代 +1（菜单/权限内容变更走此通道）。
+   * 失败重试；仍失败则抛出 —— 调用方（after-commit 失效入口）必须记录/降级，
+   * 不得静默吞掉。INCR 幂等方向安全：多 bump 只是让旧快照更快不可达。
+   */
+  async bumpGeneration(): Promise<number> {
+    return retryAsync(async () => this.cacheService.incr(this.getGenerationKey()), {
+      attempts: 3,
+      delayMs: 25,
+      onError: (error, attempt) => {
+        this.logger.warn(
+          `bump authz generation failed (attempt ${attempt})`,
+          error instanceof Error ? error.message : error,
+        )
+      },
+    })
   }
 
   /**
@@ -156,11 +199,47 @@ export class AppTechCacheAuthzService {
   }
 
   /**
-   * @description 失效全部用户授权快照（设置写路径 after-commit 调用）
-   * 配置变更低频，一次 SCAN 可接受；**不要**把它接到每个用户 / 每次角色变更上。
-   * @returns 被删除的快照键数（日志/可观测用）
+   * **DB 提交后**再 INCR 版本：事务内 bump 会出现「新 av + 未提交旧数据」窗口，并发请求
+   * 用旧 membership 计算却写到新 av 键上。失败重试 3 次并记录 error（不静默吞掉）；
+   * 仍失败时旧 AT 可能继续有效，但不把已提交的写请求变成 500。
+   */
+  async bumpVersionAfterCommit(userId: string): Promise<void> {
+    await runAfterCommit(async () => {
+      try {
+        await retryAsync(async () => this.bumpVersion(userId), {
+          attempts: 3,
+          delayMs: 25,
+          onError: (error, attempt) => {
+            this.logger.warn(
+              `Authz version bump failed after commit: userId=${userId}, attempt=${attempt}`,
+              error instanceof Error ? error.message : error,
+            )
+          },
+        })
+      } catch (error) {
+        this.logger.error(
+          `Authz version bump FAILED after retries: userId=${userId}; stale AT may remain valid until the next authorization change`,
+          error instanceof Error ? error.message : error,
+        )
+      }
+    })
+  }
+
+  /**
+   * 先 bump 全局世代再全清用户快照：并发计算在清理前读到旧世代，回写快照带旧世代，
+   * 读侧比对后一律 miss。bump 失败重试并记录 error，但不阻断全清。
+   * 配置/菜单内容变更低频，一次 SCAN 可接受；不要接到每次角色变更上。
    */
   async invalidateAllAuthzSnapshots(): Promise<number> {
+    try {
+      await this.bumpGeneration()
+    } catch (error) {
+      this.logger.error(
+        'Authz generation bump failed; concurrent snapshot write-back may survive one clear',
+        error instanceof Error ? error.message : error,
+      )
+    }
+
     const deleted = await this.cacheService.delByPattern(
       `${WalnutAdminConstAppCacheKeys.AUTH_USER_AUTHZ}:*`,
     )
@@ -171,10 +250,20 @@ export class AppTechCacheAuthzService {
   }
 
   /**
-   * @description 写入实时快照（登录/刷新签发 AT 时调用；TTL 与 AT 同寿命）
+   * 调用方未显式携带 `generation` 时补读当前世代；Provider 在 DB 计算前捕获的世代
+   * 用来挡住「计算期间菜单/权限内容变更」的并发回写。世代不可读时不写字段。
    */
   async setLiveSnapshot(userId: string, snapshot: IWalnutAdminAuthzLiveSnapshot): Promise<void> {
-    await this.cacheService.set(this.getLiveSnapshotKey(userId, snapshot.av), snapshot, {
+    let toWrite = snapshot
+
+    if (snapshot.generation === undefined) {
+      const generation = await this.getGeneration()
+      if (generation !== null) {
+        toWrite = { ...snapshot, generation }
+      }
+    }
+
+    await this.cacheService.set(this.getLiveSnapshotKey(userId, snapshot.av), toWrite, {
       t: WalnutAdminConstAppCacheType.AUTH,
       ttl: this.tokenService.getAccessTokenExpireSeconds(),
     })
@@ -195,6 +284,17 @@ export class AppTechCacheAuthzService {
     )
 
     if (snapshot === null) {
+      this.metrics.liveSnapshotMisses += 1
+      return null
+    }
+
+    // 全局世代比对：菜单/权限内容变更后，清理前并发写回的旧派生快照不得再被读。
+    // 世代不可读（Redis 抖动）时降级为旧行为：版本 + key 内嵌 av 仍保证撤销语义。
+    const generation = await this.getGeneration()
+    if (generation !== null && (snapshot.generation ?? 0) !== generation) {
+      this.logger.warn(
+        `Ignore stale authz snapshot: userId=${userId}, av=${av}, snapshotGeneration=${snapshot.generation ?? 0}, currentGeneration=${generation}`,
+      )
       this.metrics.liveSnapshotMisses += 1
       return null
     }

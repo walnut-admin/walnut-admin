@@ -1,5 +1,8 @@
 import { Global, Module } from '@nestjs/common'
-import { WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR } from '@walnut-server/identity'
+import {
+  WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR,
+  WALNUT_ADMIN_IDENTITY_TARGET_USER_GUARD,
+} from '@walnut-server/identity'
 import { SharedScopeResolverModule } from '@walnut-server/scope-resolver'
 import { SysDeptRepoModule } from '../dept/dept.repo.module'
 import { DataScopeService } from './data-scope.service'
@@ -20,7 +23,15 @@ import { DataScopeService } from './data-scope.service'
       provide: WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR,
       useExisting: DataScopeService,
     },
+    {
+      provide: WALNUT_ADMIN_IDENTITY_TARGET_USER_GUARD,
+      useExisting: DataScopeService,
+    },
   ],
-  exports: [DataScopeService, WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR],
+  exports: [
+    DataScopeService,
+    WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR,
+    WALNUT_ADMIN_IDENTITY_TARGET_USER_GUARD,
+  ],
 })
 export class DataScopeModule {}

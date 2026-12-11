@@ -28,12 +28,19 @@ function createProvider(
     menuRealm?: string
     /** visitor 可见菜单（findVisibleMenusByRealm；缺省空） */
     visibleMenus?: Array<{ permission: string | null }>
+    /** 实时版本（缺省 3）；大于快照 av 时模拟「变更后旧快照不可达」 */
+    version?: number
+    /** 用户行 status（缺省 true）；false 模拟禁用后旧快照不得复活 */
+    userStatus?: boolean
+    /** 全局世代（缺省 0） */
+    generation?: number
   } = {},
 ) {
-  const version = 3
+  const version = options.version ?? 3
+  const generation = options.generation ?? 0
   const snapshots = new Map<number, Record<string, unknown>>()
   if (options.snapshot !== undefined && options.snapshot !== null) {
-    snapshots.set(version, options.snapshot)
+    snapshots.set(Number(options.snapshot.av ?? version), options.snapshot)
   }
 
   const getLiveSnapshot = vi.fn(async (_userId: string, av: number = 0) => {
@@ -45,6 +52,7 @@ function createProvider(
 
   const cacheAuthz = {
     getVersion: vi.fn(async () => version),
+    getGeneration: vi.fn(async () => generation),
     getLiveSnapshot,
     setLiveSnapshot,
   }
@@ -69,7 +77,7 @@ function createProvider(
       roleMode: WalnutAdminConstRoleMode.SWITCH,
       currentRole: ROLE_ADMIN,
       realm: 'admin',
-      status: true,
+      status: options.userStatus ?? true,
     })),
   }
   const roleRepo = {
@@ -179,6 +187,68 @@ describe('rbacAuthorizationProvider：用户级快照', () => {
         realm: 'admin',
       }),
     )
+  })
+
+  it('p1-3：版本 bump 后旧 av 快照不可达 → 回源实时 membership（不复用旧角色面）', async () => {
+    const bumped = createProvider({
+      version: 4,
+      roles: [{ id: ROLE_ADMIN, roleName: Role.ADMIN, status: true, realm: 'admin' }],
+      snapshot: {
+        av: 3,
+        roleIds: [ROLE_ROOT],
+        roleNames: [Role.ROOT],
+        roleMode: WalnutAdminConstRoleMode.COMBINE,
+        effectiveRoleMode: WalnutAdminConstRoleMode.COMBINE,
+        currentRole: ROLE_ROOT,
+        currentRoleName: Role.ROOT,
+        mfaSetup: false,
+        realm: 'admin',
+      },
+    })
+
+    const snapshot = await bumped.provider.getRoles(USER_ID, 'admin', 'admin-web')
+
+    // 旧 av 的 root 快照没有被读；按 DB 实时角色重算为 admin
+    expect(snapshot.roleNames).toEqual([Role.ADMIN])
+    expect(bumped.roleRepo.findByIds).toHaveBeenCalledOnce()
+  })
+
+  it('p1-3：用户禁用后旧快照不命中，实时计算返回空角色（fail-closed）', async () => {
+    const disabled = createProvider({
+      version: 4,
+      userStatus: false,
+      roles: [{ id: ROLE_ADMIN, roleName: Role.ADMIN, status: true, realm: 'admin' }],
+      snapshot: {
+        av: 3,
+        roleIds: [ROLE_ADMIN],
+        roleNames: [Role.ADMIN],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        currentRole: ROLE_ADMIN,
+        currentRoleName: Role.ADMIN,
+        mfaSetup: false,
+        realm: 'admin',
+      },
+    })
+
+    const snapshot = await disabled.provider.getRoles(USER_ID, 'admin', 'admin-web')
+
+    expect(snapshot.roleIds).toEqual([])
+    expect(snapshot.roleNames).toEqual([])
+    // 禁用后的空快照不应被写回（避免把「暂时查不到」固化成空权限）
+    expect(disabled.cacheAuthz.setLiveSnapshot).not.toHaveBeenCalled()
+  })
+
+  it('p1-3：计算期间全局世代变化 → 不把旧派生结果写回快照', async () => {
+    const ctxChanged = createProvider({
+      roles: [{ id: ROLE_ADMIN, roleName: Role.ADMIN, status: true, realm: 'admin' }],
+    })
+    ctxChanged.cacheAuthz.getGeneration.mockResolvedValueOnce(0).mockResolvedValueOnce(1)
+
+    const snapshot = await ctxChanged.provider.getRoles(USER_ID, 'admin', 'admin-web')
+
+    expect(snapshot.roleNames).toEqual([Role.ADMIN])
+    expect(ctxChanged.cacheAuthz.setLiveSnapshot).not.toHaveBeenCalled()
   })
 
   it('跨 realm（快照是 app）→ 空快照 fail-closed', async () => {

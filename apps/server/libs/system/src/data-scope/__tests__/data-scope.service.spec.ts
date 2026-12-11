@@ -5,7 +5,7 @@ import {
   WalnutAdminConstDataScopeMode,
 } from '@walnut-server/const/app/dataScope'
 import { WalnutAdminConstAppSettingScopeType } from '@walnut-server/const/app/setting'
-import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
+import { WalnutAdminConstRoleMode, WalnutAdminConstSafeUserId } from '@walnut-server/const/role'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -646,6 +646,112 @@ describe('data-scope service：assertUserInScope（P2-4）', () => {
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    addTarget(USER_B, DEPT_B)
+
+    await expect(ctx.service.assertUserInScope(USER, USER_B)).resolves.toBeUndefined()
+  })
+
+  it('p1-2：非 root 的 ALL 管理员操作 root 目标 → 40105（数据权限不能替代目标保护）', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-all'])
+    ctx.roleRepo.roles.set('role-all', {
+      id: 'role-all',
+      roleName: 'admin',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    // 目标绑定 root 角色（非 safe user id 也不影响保护）
+    ctx.roleRepo.orderedRoleIds.set(USER_B, ['role-target-root'])
+    ctx.roleRepo.roles.set('role-target-root', {
+      id: 'role-target-root',
+      roleName: 'root',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    addTarget(USER_B, DEPT_B)
+
+    await expect(ctx.service.assertUserInScope(USER, USER_B)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+  })
+
+  it('p1-2：目标绑定 developer → 非 root 40105；root 操作者放行', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-all'])
+    ctx.roleRepo.roles.set('role-all', {
+      id: 'role-all',
+      roleName: 'admin',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    ctx.roleRepo.orderedRoleIds.set(USER_B, ['role-target-dev'])
+    ctx.roleRepo.roles.set('role-target-dev', {
+      id: 'role-target-dev',
+      roleName: 'developer',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    addTarget(USER_B, DEPT_A)
+
+    await expect(ctx.service.assertTargetUserProtected(USER, USER_B)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+
+    ctx.roleRepo.orderedRoleIds.set(USER_C, ['role-root'])
+    ctx.roleRepo.roles.set('role-root', {
+      id: 'role-root',
+      roleName: 'root',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    addTarget(USER_C, DEPT_A)
+
+    await expect(ctx.service.assertTargetUserProtected(USER_C, USER_B)).resolves.toBeUndefined()
+  })
+
+  it('p1-2：目标 id 命中 safe user id（无角色行）→ 非 root 40105', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-all'])
+    ctx.roleRepo.roles.set('role-all', {
+      id: 'role-all',
+      roleName: 'admin',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    const safeUserId = WalnutAdminConstSafeUserId[0]
+    if (safeUserId === undefined) throw new Error('WalnutAdminConstSafeUserId 不应为空')
+    addTarget(safeUserId, DEPT_A)
+
+    await expect(ctx.service.assertTargetUserProtected(USER, safeUserId)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+  })
+
+  it('p1-2：actor === target 的自操作不受目标保护限制（本人可改自己资料/口令）', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-root'])
+    ctx.roleRepo.roles.set('role-root', {
+      id: 'role-root',
+      roleName: 'root',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+
+    await expect(ctx.service.assertTargetUserProtected(USER, USER)).resolves.toBeUndefined()
+    await expect(ctx.service.assertUserInScope(USER, USER)).resolves.toBeUndefined()
+  })
+
+  it('p1-2：普通目标不受影响（非 root ALL 管理员仍可操作）', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-all'])
+    ctx.roleRepo.roles.set('role-all', {
+      id: 'role-all',
+      roleName: 'admin',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    ctx.roleRepo.orderedRoleIds.set(USER_B, ['role-normal'])
+    ctx.roleRepo.roles.set('role-normal', {
+      id: 'role-normal',
+      roleName: 'business',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.SELF,
     })
     addTarget(USER_B, DEPT_B)
 

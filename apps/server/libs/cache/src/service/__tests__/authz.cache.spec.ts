@@ -16,13 +16,19 @@ const AT_TTL = 900
 
 function makeService(initialVersion = 0) {
   let version = initialVersion
+  let generation = 0
   const store = new Map<string, unknown>()
 
   const getNumber = vi.fn(async (key: string) => {
     if (key.includes('AUTH:USER:VERSION') && version !== 0) return version
+    if (key.includes('AUTH:USER:AUTHZ_GEN')) return generation
     return 0
   })
-  const incr = vi.fn(async () => {
+  const incr = vi.fn(async (key: string) => {
+    if (key.includes('AUTH:USER:AUTHZ_GEN')) {
+      generation += 1
+      return generation
+    }
     version += 1
     return version
   })
@@ -161,5 +167,53 @@ describe('authz cache：P0-2 bump 与快照', () => {
     const metrics = mocks.service.getMetricsSnapshot()
     expect(metrics.liveSnapshotMisses).toBe(1)
     expect(metrics.liveSnapshotHits).toBe(1)
+  })
+})
+
+describe('authz cache：全局世代（菜单/权限内容变更的并发回写闸）', () => {
+  it('setLiveSnapshot 自动写入当前世代；bumpGeneration 后旧世代快照不再命中', async () => {
+    const mocks = makeService()
+
+    await mocks.service.setLiveSnapshot(USER_ID, {
+      av: 0,
+      roleIds: ['role-a'],
+      roleNames: ['admin'],
+      roleMode: 'combinable',
+      currentRole: 'role-a',
+      currentRoleName: 'admin',
+      mfaSetup: false,
+    })
+    // 写入时补读出 generation=0
+    expect(mocks.store.get(`AUTH:USER:AUTHZ:${USER_ID}:0`)).toMatchObject({
+      value: { generation: 0 },
+    })
+    await expect(mocks.service.getLiveSnapshot(USER_ID, 0)).resolves.not.toBeNull()
+
+    await expect(mocks.service.bumpGeneration()).resolves.toBe(1)
+
+    // 旧世代快照即使键还在也不得被读（模拟「全清后并发回写旧派生值」）
+    await expect(mocks.service.getLiveSnapshot(USER_ID, 0)).resolves.toBeNull()
+  })
+
+  it('invalidateAllAuthzSnapshots 先 bump 世代再全清（旧世代回写不可读）', async () => {
+    const mocks = makeService(2)
+    mocks.store.set(`AUTH:USER:AUTHZ:${USER_ID}:2`, {
+      value: { av: 2, generation: 0 },
+      ttl: AT_TTL,
+    })
+    mocks.store.set('AUTH:USER:AUTHZ_GEN', { value: 1, ttl: 0 })
+
+    await expect(mocks.service.invalidateAllAuthzSnapshots()).resolves.toBe(1)
+
+    // incr 的 key 是世代键，不是用户版本键
+    expect(mocks.incr).toHaveBeenCalledWith('AUTH:USER:AUTHZ_GEN')
+    // 世代键不在 AUTH:USER:AUTHZ:* 通配内，必须保留（否则回落 0 会重开旧世代窗口）
+    expect(mocks.store.has('AUTH:USER:AUTHZ_GEN')).toBe(true)
+    // 模拟清理后又有一个使用旧世代回写的快照
+    mocks.store.set(`AUTH:USER:AUTHZ:${USER_ID}:2`, {
+      value: { av: 2, generation: 0 },
+      ttl: AT_TTL,
+    })
+    await expect(mocks.service.getLiveSnapshot(USER_ID, 2)).resolves.toBeNull()
   })
 })

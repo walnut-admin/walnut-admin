@@ -16,6 +16,7 @@ import {
   WalnutAdminConstDataScope,
   WalnutAdminConstDataScopeMode,
 } from '@walnut-server/const/app/dataScope'
+import { WalnutAdminConstSafeUserId } from '@walnut-server/const/role'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { SysUserRepositoryService } from '@walnut-server/identity'
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
@@ -33,6 +34,13 @@ import { resolveWalnutDataScopeDescriptor } from './data-scope.resolver'
 export function isWalnutDataScopeSettingKey(settingKey: string | null | undefined): boolean {
   return settingKey === WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_ROLE
 }
+
+/** UUID 归一口径同 user.crud / role.service（去连字符 + 小写） */
+function normalizeUuid(value: string): string {
+  return value.replaceAll('-', '').toLowerCase()
+}
+
+const SAFE_USER_UUID_SET = new Set(WalnutAdminConstSafeUserId.map(normalizeUuid))
 
 /**
  * 数据权限解析服务（apps/docs/src/zh-CN/content/plans/data-scope-design.md §4 设计要点 1 / 6；
@@ -264,10 +272,10 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
   }
 
   /**
-   * @description：管理端「按 id 操作用户」的部门天花板校验。
-   * 背景：清密 / 重置锁屏等端点操作的是 RLS 豁免表（`sys_user_identity` / `sys_user_device`），行级策略拦不住；持有权限点的受限管理员可以越出部门天花板操作任意用户。本方法把判据收口为「操作者数据权限描述符是否覆盖目标用户」：
-   * `ALL`（root / 全量角色）→ 放行；`SELF` → 只允许操作本人；部门系（DEPT / DEPT_AND_CHILD / CUSTOM）→ 目标用户 `dept_id` 必须在描述符部门集内；`DEPT_OR_SELF` → 本人，或目标部门在集内；
-   * 该方法只做**判定**，不写库；调用方在进入写路径前调用即可（读描述符有缓存）。
+   * 管理端「按 id 操作用户」的部门天花板校验：ALL 放行、SELF 仅本人、部门系按目标 deptId
+   * 是否在描述符部门集内（DEPT_OR_SELF 额外放行本人）。先执行高角色目标保护 —— ALL 数据权限
+   * 不是 root 目标的放行条件。actor === target 的自操作在目标保护前放行；safe role 的授予/替换
+   * 仍由 user/role 写路径拦截。只判定不写库。
    */
   async assertUserInScope(
     actorUserId: string,
@@ -277,6 +285,8 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
     if (actorUserId === targetUserId) {
       return
     }
+
+    await this.assertTargetUserProtected(actorUserId, targetUserId, em)
 
     const descriptor = await this.resolveForUser(actorUserId, em)
 
@@ -306,6 +316,68 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
     if (targetDeptId === null || !deptIds.includes(targetDeptId)) {
       throw new WalnutAdminExceptionNoAccessPermission()
     }
+  }
+
+  /**
+   * 非本人操作 root/developer/safe user 目标时，仅当前 realm 内启用 root 角色的操作者可通过；
+   * 停用的 safe 角色仍算受保护授予。actor === target 的自操作返回，不受此限。
+   * 本方法是 assertUserInScope 与 identity 写路径（经端口）的唯一判定点。
+   */
+  async assertTargetUserProtected(
+    actorUserId: string,
+    targetUserId: string,
+    em?: EntityManager,
+  ): Promise<void> {
+    if (actorUserId === targetUserId) {
+      return
+    }
+
+    const protectedTarget = await this.isProtectedTargetUser(targetUserId, em)
+    if (!protectedTarget) {
+      return
+    }
+
+    if (await this.isRootActor(actorUserId, em)) {
+      return
+    }
+
+    throw new WalnutAdminExceptionNoAccessPermission()
+  }
+
+  private async isProtectedTargetUser(targetUserId: string, em?: EntityManager): Promise<boolean> {
+    if (SAFE_USER_UUID_SET.has(normalizeUuid(targetUserId))) {
+      return true
+    }
+
+    const roles = await this.findBoundRoles(targetUserId, em)
+    return roles.some((role) => role.roleName === Role.ROOT || role.roleName === Role.DEVELOPER)
+  }
+
+  /**
+   * 操作者是否 root：只认**当前 realm 内启用的 root 角色**，与
+   * `RbacAuthorizationProvider.computeRoles` / 数据权限解析同口径 —— 跨 realm 残留的
+   * root junction、停用 root 角色都不授予「可操作高角色目标」的能力。
+   */
+  private async isRootActor(actorUserId: string, em?: EntityManager): Promise<boolean> {
+    const actor = await this.userRepoService.findUserByUserId(actorUserId, em)
+    if (actor === null || actor === undefined || actor.status === false) {
+      return false
+    }
+
+    const actorRealm = actor.realm ?? 'admin'
+    const roles = await this.findBoundRoles(actorUserId, em)
+
+    return roles.some(
+      (role) =>
+        role.status === true &&
+        (role.realm ?? 'admin') === actorRealm &&
+        role.roleName === Role.ROOT,
+    )
+  }
+
+  private async findBoundRoles(userId: string, em?: EntityManager) {
+    const roleIds = await this.roleRepoService.findRoleIdsByUserId(userId, em)
+    return roleIds.length === 0 ? [] : this.roleRepoService.findByIds(roleIds, em)
   }
 
   /**

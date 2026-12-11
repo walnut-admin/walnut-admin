@@ -53,6 +53,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     _clientType?: IWalnutAdminClientType,
   ): Promise<IWalnutAdminAuthorizationRoleSnapshot> {
     const requestedRealm = realm ?? 'admin'
+    const generation = await this.cacheAuthzService.getGeneration()
     const version = await this.cacheAuthzService.getVersion(userId)
     const snapshot = await this.cacheAuthzService.getLiveSnapshot(userId, version)
 
@@ -84,16 +85,21 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
 
     const computed = await this.computeRoles(userId, requestedRealm)
 
-    // 并发窗口：compute 期间若发生 bump，旧成员关系不能写到新版本键上；
-    // 用户不存在 / realm 不匹配的快照不写（避免把「暂时查不到」固化成空权限）。
+    // 并发窗口：compute 期间若发生版本 bump 或菜单/权限内容变更（世代 bump），
+    // 旧 membership / 旧派生权限不能写到新版本/新世代的键上。
     const versionAfter = await this.cacheAuthzService.getVersion(userId)
-    if (versionAfter !== version || computed.cacheable === false) {
+    const generationAfter = await this.cacheAuthzService.getGeneration()
+    const generationChanged =
+      generation !== null && generationAfter !== null && generationAfter !== generation
+
+    if (versionAfter !== version || generationChanged || computed.cacheable === false) {
       return computed
     }
 
     try {
       await this.cacheAuthzService.setLiveSnapshot(userId, {
         av: version,
+        generation: generation ?? undefined,
         roleIds: computed.roleIds,
         roleNames: computed.roleNames,
         roleMode: computed.roleMode,
@@ -227,6 +233,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     clientType?: IWalnutAdminClientType,
   ): Promise<string[]> {
     const requestedRealm = realm ?? 'admin'
+    const generation = await this.cacheAuthzService.getGeneration()
     const version = await this.cacheAuthzService.getVersion(userId)
     const snapshot = await this.cacheAuthzService.getLiveSnapshot(userId, version)
 
@@ -247,9 +254,13 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     const permissions = await this.computePermissions(roleSnapshot)
 
     // 回写用户级快照的权限面（同一把键）。角色面**写有效集合**，不再回写全量
-    // junction；只在版本未变、且已有快照属于同一 realm 时回写。
+    // junction；只在版本与全局世代都未变、且已有快照属于同一 realm 时回写。
     const versionAfter = await this.cacheAuthzService.getVersion(userId)
-    if (versionAfter === version) {
+    const generationAfter = await this.cacheAuthzService.getGeneration()
+    const generationChanged =
+      generation !== null && generationAfter !== null && generationAfter !== generation
+
+    if (versionAfter === version && !generationChanged) {
       try {
         const latest = await this.cacheAuthzService.getLiveSnapshot(userId, version)
         const latestRealm = latest === null ? null : (latest.realm ?? 'admin')
@@ -258,6 +269,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
         }
         await this.cacheAuthzService.setLiveSnapshot(userId, {
           av: version,
+          generation: latest?.generation ?? generation ?? undefined,
           roleIds: roleSnapshot.roleIds,
           roleNames: roleSnapshot.roleNames,
           roleMode: latest?.roleMode ?? roleSnapshot.roleMode,

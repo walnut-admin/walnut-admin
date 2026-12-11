@@ -1,3 +1,4 @@
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IRoleAuthorizationAuditSnapshot } from './role.audit'
 import { Injectable, Logger } from '@nestjs/common'
@@ -8,7 +9,7 @@ import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 
 import { runAfterCommit } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
-import { omitUndefined } from '@walnut-server/utils'
+import { omitUndefined, retryAsync } from '@walnut-server/utils'
 import { Role } from '@walnut/contract'
 import { DataScopeService } from '../data-scope/data-scope.service'
 import {
@@ -62,8 +63,10 @@ export class SysRoleService {
   }
 
   /**
-   * @description update role (controller: update)
-   * 授权整组替换（menus）或启停（status）会改变该角色下用户的权限串 —— 写腿成功后按 `sys_user_role` 反查受影响 userId，事务提交后逐个失效 `AUTH:PERMISSIONS:<user>:*`（permission.guard 只读缓存，取消权限必须走服务端通道）。
+   * 角色授权/启停/改名会改变成员权限串；写腿成功后按 `sys_user_role` 反查受影响 userId，
+   * **事务提交后**依次：成员 bump 版本 + 清 `AUTH:USER:AUTHZ:<userId>:*`、清角色/realm
+   * 派生缓存、失效成员数据权限描述符。bump 不能在事务内做（并发请求会用未提交旧数据
+   * 写新 av 快照）；失败重试并记录，不静默吞掉。
    */
   async update(id: string, dto: SysRoleDTOUpdateRequest, em?: EntityManager) {
     // cannot update safe role（root / developer）：改菜单/状态/名字都能让受保护端点失效，
@@ -136,26 +139,24 @@ export class SysRoleService {
       )
     }
 
-    // / 架构复审：角色授权/启停/改名 ⇒ 成员版本 +1。INCR 在提交前执行，
-    // 失败即回滚/5xx（after-commit 钩子里的失败会被 interceptor 吞成日志 = fail-open）。
-    if (authorizationAffected) {
-      for (const userId of affectedUserIds) {
-        await this.cacheAuthzService.bumpVersion(userId)
-      }
-    }
-
-    if (permissionsAffected || affectedUserIds.length > 0) {
+    // 失效全部放到 after-commit：事务内 bump 会出现「新 av + 未提交旧数据」窗口；
+    // 提交后对每个成员 bump + 显式清快照（卫生回收，正确性仍由 av 键不可达兜底）。
+    // 失败重试并记录 —— bump 失败时旧 AT 可能继续有效，必须可观测。
+    if (authorizationAffected || permissionsAffected || affectedUserIds.length > 0) {
       await runAfterCommit(async () => {
-        // 角色授权/停用只清**角色维度**缓存（同角色成员共享一份），
-        // 不再按成员逐个清 `AUTH:PERMISSIONS:<userId>:*`。用户维度靠授权版本号失效：
-        // 上面的 bumpVersion 已让旧 `AUTH:USER:AUTHZ:<userId>:<av>` 不可达。
-        if (permissionsAffected) {
-          await this.cachePermissionsService.delRolePermissions(id)
-          await this.cachePermissionsService.delRealmPermissions(role?.realm ?? 'admin')
+        for (const userId of affectedUserIds) {
+          if (authorizationAffected) {
+            await this.bumpVersionAfterCommit(userId)
+          }
+          await this.clearUserSnapshotAfterCommit(userId)
+        }
+
+        if (permissionsAffected || roleNameAffected) {
+          await this.clearRoleCachesAfterCommit(id, role?.realm ?? 'admin')
         }
 
         if (dataScopeAffected || deptScopeAffected) {
-          await this.dataScopeService.invalidateForUsers(affectedUserIds)
+          await this.invalidateDataScopeAfterCommit(affectedUserIds)
         }
 
         this.logger.debug(
@@ -165,6 +166,68 @@ export class SysRoleService {
     }
 
     return updated
+  }
+
+  /**
+   * 成员版本 INCR 必须发生在 DB 提交之后；事务内直接 bump 会把未提交的旧 membership
+   * 算进新 av 快照。
+   */
+  private async bumpVersionAfterCommit(userId: string): Promise<void> {
+    await this.cacheAuthzService.bumpVersionAfterCommit(userId)
+  }
+
+  /**
+   * 成员用户级快照的显式清理（卫生回收；正确性由 av 键不可达兜底）。
+   * 失败重试 3 次并记录 error —— 不让一次缓存抖动把已提交的角色写变成 500。
+   */
+  private async clearUserSnapshotAfterCommit(userId: string): Promise<void> {
+    try {
+      await retryAsync(async () => this.cachePermissionsService.delPermissionsForUser(userId), {
+        attempts: 3,
+        delayMs: 25,
+      })
+    } catch (error) {
+      this.logger.error(
+        `Failed to clear authz snapshot for role member after retries: userId=${userId}`,
+        error instanceof Error ? error.message : error,
+      )
+    }
+  }
+
+  /** 角色/realm 维度派生缓存清理：重试并记录，失败不阻断后续 data-scope 失效 */
+  private async clearRoleCachesAfterCommit(
+    roleId: string,
+    realm: IWalnutAdminRealm,
+  ): Promise<void> {
+    try {
+      await retryAsync(
+        async () => {
+          await this.cachePermissionsService.delRolePermissions(roleId)
+          await this.cachePermissionsService.delRealmPermissions(realm)
+        },
+        { attempts: 3, delayMs: 25 },
+      )
+    } catch (error) {
+      this.logger.error(
+        `Failed to clear role permission caches after retries: roleId=${roleId}, realm=${realm}`,
+        error instanceof Error ? error.message : error,
+      )
+    }
+  }
+
+  /** 成员数据权限描述符失效：重试并记录，不阻断已提交的角色写 */
+  private async invalidateDataScopeAfterCommit(userIds: string[]): Promise<void> {
+    try {
+      await retryAsync(async () => this.dataScopeService.invalidateForUsers(userIds), {
+        attempts: 3,
+        delayMs: 25,
+      })
+    } catch (error) {
+      this.logger.error(
+        `Failed to invalidate data scope for role members after retries: count=${userIds.length}`,
+        error instanceof Error ? error.message : error,
+      )
+    }
   }
 
   /**

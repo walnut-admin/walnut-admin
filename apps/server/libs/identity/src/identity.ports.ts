@@ -92,6 +92,28 @@ export interface IIdentityDataScopeInvalidator {
   invalidateForUser: (userId: string) => Promise<void>
 }
 
+// ─── 高角色目标保护（system/data-scope/data-scope.service）──────────────────────
+
+/**
+ * 身份写路径的「按 id 操作用户」目标保护端口。
+ *
+ * `SysUserCrudService.update` 需要知道「目标用户是否绑定 root/developer 或就是
+ * safe user id」，但 identity 不能反向 import system。判定实现（含目标角色查询）
+ * 收口在 `DataScopeService.assertTargetUserProtected`，本端口只暴露窄方法。
+ * 绑定缺失 = 启动期 DI 报错（与 DATA_SCOPE_INVALIDATOR 同款，不退化成静默跳过）。
+ */
+export const WALNUT_ADMIN_IDENTITY_TARGET_USER_GUARD = Symbol(
+  'WALNUT_ADMIN_IDENTITY_TARGET_USER_GUARD',
+)
+
+export interface IIdentityTargetUserGuard {
+  assertTargetUserProtected: (
+    actorUserId: string,
+    targetUserId: string,
+    em?: EntityManager,
+  ) => Promise<void>
+}
+
 // ─── 在线监控仓储（app/monitor/user/repo/user.repo.service）─────────────────────
 
 /** user_device 只读这几列（visitorId / auth / left / lastActiveAt），按窄形状收口 */

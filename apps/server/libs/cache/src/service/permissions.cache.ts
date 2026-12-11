@@ -7,6 +7,7 @@ import {
 } from '@walnut-server/const/app/cache'
 import { AppTechCacheService } from '../cache.service'
 import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
+import { AppTechCacheAuthzService } from './authz.cache'
 
 /**
  * 权限派生缓存。
@@ -25,6 +26,8 @@ export class AppTechCachePermissionsService {
   constructor(
     private readonly cacheService: AppTechCacheService,
     @Inject(WALNUT_ADMIN_TOKEN_TTL) private readonly tokenService: IWalnutAdminTokenTtl,
+    // 全量清理同时 bump 快照世代（堵住清理与并发回写的竞态）；同 lib 内注入，无环。
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
   ) {}
 
   private getRolePermissionsKey(roleId: string) {
@@ -49,11 +52,20 @@ export class AppTechCachePermissionsService {
   }
 
   /**
-   * @description 全量失效权限派生缓存（菜单维度变更：permission 列/菜单删除影响所有
-   * 角色与用户）。
-   * 菜单内容变化不会 bump 用户版本（用户角色没变），而用户快照里的 `permissions` 由菜单派生 —— 所以必须连用户快照一起清；角色 / realm 维度同样由菜单派生。
+   * 菜单内容变更不会 bump 用户版本，而用户快照的 `permissions` 由菜单派生 —— 必须连
+   * 用户快照一起清。先 bump 全局世代再全清：并发计算读到旧菜单回写的快照带旧世代，
+   * 读侧比对后 miss；bump 失败重试并记录，但不阻断清理。
    */
   async delAllPermissions() {
+    try {
+      await this.cacheAuthzService.bumpGeneration()
+    } catch (error) {
+      this.logger.error(
+        'Authz generation bump failed; stale snapshot write-back may survive this full clear',
+        error instanceof Error ? error.message : error,
+      )
+    }
+
     const roleDeleted = await this.cacheService.delByPattern(
       `${WalnutAdminConstAppCacheKeys.AUTH_ROLE_PERMISSIONS}:*`,
     )
