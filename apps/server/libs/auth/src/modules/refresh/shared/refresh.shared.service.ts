@@ -278,7 +278,7 @@ export class AuthRefreshSharedService {
   async getRefreshSessionOwner(jti: string): Promise<{
     userId: string
     deviceId: string
-    clientType: string
+    clientType: IWalnutAdminClientType
     sessionId: string | null
   }> {
     const row = await this.authRefreshRepo.findByJti(jti)
@@ -308,7 +308,7 @@ export class AuthRefreshSharedService {
     deviceId: string,
     em?: EntityManager,
     revokeReason?: IWalnutAdminConstRevokeRTType,
-    options?: { clientType?: string; sessionId?: string },
+    options?: { clientType?: IWalnutAdminClientType; sessionId?: string },
   ) {
     const revoked = await this.authRefreshRepo.updateRevokedAndReason(
       userId,
@@ -436,7 +436,7 @@ export class AuthRefreshSharedService {
     userId: string,
     deviceId: string,
     em?: EntityManager,
-    clientType?: string,
+    clientType?: IWalnutAdminClientType,
   ) {
     const active = await this.authRefreshRepo.findActiveByDeviceIdAndUserId(
       deviceId,
@@ -501,7 +501,11 @@ export class AuthRefreshSharedService {
     oldDocument: AuthRefreshTokenEntity,
     sessionId: string,
     em?: EntityManager,
-    claims?: { realm?: string; clientType?: string; absoluteExpiresAt?: Date },
+    claims?: {
+      realm?: IWalnutAdminRealm
+      clientType?: IWalnutAdminClientType
+      absoluteExpiresAt?: Date
+    },
   ): Promise<string> {
     // revoke 腿先行：旧 jti 自此一次性（同事务内 findByJti 仍可见，提交后对外即死）
     await this.authRefreshRepo.saveRefreshTokenDoc(
@@ -566,8 +570,8 @@ export class AuthRefreshSharedService {
     sessionId: string,
     em?: EntityManager,
     options?: {
-      clientType?: string
-      realm?: string
+      clientType?: IWalnutAdminClientType
+      realm?: IWalnutAdminRealm
       absoluteExpiresAt?: Date
     },
   ) {
@@ -861,7 +865,7 @@ export class AuthRefreshSharedService {
     sessionId: string,
     em?: EntityManager,
     options?: {
-      clientType?: string
+      clientType?: IWalnutAdminClientType
       /** RT-01：仅持 AT 的调用方 userId（MFA verify 链）；refresh 链不传 */
       userId?: string
     },
@@ -966,10 +970,7 @@ export class AuthRefreshSharedService {
     // P1-3（第二轮复审）：端被停用（policy.status=false）后旧 RT 不得继续换发 ——
     // 否则“停用端”只影响新登录，旧会话仍能刷到绝对 TTL。
     const rowRealm = record.realm ?? 'admin'
-    const policy = await this.clientPolicyService.resolve(
-      rowRealm as IWalnutAdminRealm,
-      rowClientType as IWalnutAdminClientType,
-    )
+    const policy = await this.clientPolicyService.resolve(rowRealm, rowClientType)
     if (!policy.status) {
       throw new WalnutAdminExceptionClientNotAllowed()
     }

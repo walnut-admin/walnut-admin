@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn } from 'typeorm'
 
 /**
@@ -62,10 +63,10 @@ export class SysLogAuthEntity {
    * CHECK `ck_log_auth_client_type` / `ck_log_auth_realm` 在 migration。
    */
   @Column({ type: 'varchar', length: 24, name: 'client_type', default: 'admin-web' })
-  clientType: string
+  clientType: IWalnutAdminClientType
 
   @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
-  realm: string
+  realm: IWalnutAdminRealm
 
   // 原 createdAt 改名；CreateDateColumn 应用端赋值 + DDL DEFAULT now() 兜底 raw SQL（phase2 5.4）
   @CreateDateColumn({ type: 'timestamptz', name: 'authenticated_at' })

@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn } from 'typeorm'
 
 /**
@@ -49,7 +50,7 @@ export class AuthRefreshTokenEntity {
    * 2026-12-11 复审后由迁移 1793450000000 删除，减少写放大。
    */
   @Column({ type: 'varchar', length: 24, name: 'client_type', default: 'admin-web' })
-  clientType: string
+  clientType: IWalnutAdminClientType
 
   /**
    * P1-5：会话所属账号域（会话列表按 realm 过滤 / 审计归因）。
@@ -57,7 +58,7 @@ export class AuthRefreshTokenEntity {
    * 快照列，保留（RT 行必须在用户改域/删除后仍能解释归属）；CHECK `ck_rt_realm` 在 migration。
    */
   @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
-  realm: string
+  realm: IWalnutAdminRealm
 
   /**
    * P1-6：绝对会话上限。轮换不重置（滑动 `expiredAt` 可以续，绝对上限不能）。

@@ -1,3 +1,4 @@
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm'
 
 /**
@@ -74,7 +75,7 @@ export class SysMenuEntity {
    */
   @Index('idx_sys_menu_realm')
   @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
-  realm: string
+  realm: IWalnutAdminRealm
 
   @Column({ type: 'boolean', name: 'affix', default: false })
   affix: boolean

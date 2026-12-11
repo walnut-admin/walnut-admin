@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType } from '@walnut/contract'
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import { Injectable, Logger } from '@nestjs/common'
 import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
@@ -32,7 +32,7 @@ export class AuthSessionManagementService {
   async listSessions(
     userId: string,
     filter: {
-      realm?: string
+      realm?: IWalnutAdminRealm
       clientType?: IWalnutAdminClientType
       deviceId?: string
       currentSid?: string
@@ -41,9 +41,7 @@ export class AuthSessionManagementService {
     const rows = await this.authRefreshRepo.findActiveByUserId(userId)
 
     return rows
-      .filter((row) =>
-        filter.realm !== undefined && filter.realm !== '' ? row.realm === filter.realm : true,
-      )
+      .filter((row) => (filter.realm !== undefined ? row.realm === filter.realm : true))
       .filter((row) =>
         filter.clientType !== undefined ? row.clientType === filter.clientType : true,
       )
@@ -151,30 +149,33 @@ export class AuthSessionManagementService {
 
     // 撤销必须按 (device, clientType) 维度：同设备多端会话时，按设备裸撤会连同
     // keepCurrent 保留的当前端一起撤掉。
-    const byDeviceClient = new Map<string, AuthRefreshTokenEntity[]>()
+    const byDeviceClient = new Map<
+      string,
+      { clientType: IWalnutAdminClientType; rows: AuthRefreshTokenEntity[] }
+    >()
     for (const row of targets) {
       const key = `${row.deviceId}\u0000${row.clientType}`
-      const list = byDeviceClient.get(key) ?? []
-      list.push(row)
-      byDeviceClient.set(key, list)
+      const group = byDeviceClient.get(key) ?? { clientType: row.clientType, rows: [] }
+      group.rows.push(row)
+      byDeviceClient.set(key, group)
     }
 
-    for (const key of byDeviceClient.keys()) {
-      const [deviceId, clientType] = key.split('\u0000') as [string, string]
+    for (const [key, group] of byDeviceClient) {
+      const [deviceId] = key.split('\u0000') as [string]
       await this.authRefreshRepo.updateRevokedAndReason(
         userId,
         deviceId,
         true,
         em,
         WalnutAdminConstRevokeRTType.userKickOther,
-        clientType,
+        group.clientType,
       )
     }
 
     await runAfterCommit(async () => {
-      for (const [key, groupRows] of byDeviceClient) {
+      for (const [key, group] of byDeviceClient) {
         const [deviceId] = key.split('\u0000') as [string]
-        for (const row of groupRows) {
+        for (const row of group.rows) {
           if (row.sessionId !== null && row.sessionId !== '') {
             await this.authSessionService.revokeSession(userId, deviceId, row.sessionId)
           } else {

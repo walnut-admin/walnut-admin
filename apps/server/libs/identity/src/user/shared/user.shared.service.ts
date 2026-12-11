@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType } from '@walnut/contract'
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IIdentityDataScopeInvalidator } from '../../identity.ports'
 import { randomBytes } from 'node:crypto'
@@ -47,7 +47,11 @@ export class SysUserSharedService {
   }
 
   // sign up for non exist user
-  async createForAuthUser(payload: Partial<SysUserEntity>, em?: EntityManager, realm?: string) {
+  async createForAuthUser(
+    payload: Partial<SysUserEntity>,
+    em?: EntityManager,
+    realm?: IWalnutAdminRealm,
+  ) {
     const functionalRole = await this.cacheAppSettingsService.getFunctionalRole()
     const effectiveRealm = realm ?? payload.realm ?? 'admin'
 
@@ -195,7 +199,7 @@ export class SysUserSharedService {
     payload: SysUserEntity,
     deviceId: string,
     em?: EntityManager,
-    clientType?: string,
+    clientType?: IWalnutAdminClientType,
   ) {
     // P0（第二轮架构复审）：av 必须在**角色组装之前**读取。旧顺序先读角色、后读 av，
     // T1（读角色）~T2（读 av）之间发生的角色变更会签出「新 av + 旧 root 角色」。
@@ -235,14 +239,12 @@ export class SysUserSharedService {
     payload: Partial<SysUserEntity>,
     deviceId: string,
     em?: EntityManager,
-    clientType?: string,
+    clientType?: IWalnutAdminClientType,
   ) {
     // Step 0 - realm 闸（purpose-built：不建零角色半可用会话）
     // P1-1：新用户 realm 跟随登录入口（clientType → realm）
-    const realm =
-      clientType !== undefined
-        ? getRealmByClientType(clientType as IWalnutAdminClientType)
-        : (payload.realm ?? 'admin')
+    const realm: IWalnutAdminRealm =
+      clientType !== undefined ? getRealmByClientType(clientType) : (payload.realm ?? 'admin')
 
     if (realm !== 'admin') {
       throw new WalnutAdminExceptionSignupBanned()

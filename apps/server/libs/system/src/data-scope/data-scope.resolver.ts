@@ -1,4 +1,5 @@
 import type { IWalnutAdminDataScopeDescriptor } from '@walnut-server/db'
+import type { RoleModeType } from '@walnut/contract'
 import { WalnutAdminConstDataScopeMode } from '@walnut-server/const/app/dataScope'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { Role } from '@walnut/contract'
@@ -55,7 +56,7 @@ export interface IWalnutAdminDataScopeResolveInput {
    * effective roleMode（`SharedScopeResolverService.resolve(functionalRole, user)` 的
    * 结果，与 getCoreMenus 同口径 —— GLOBAL 配置下恒 switchable）。
    */
-  roleMode: string
+  roleMode: RoleModeType
   /** 用户行 `current_role_id`（SWITCH 的当前角色） */
   currentRoleId: string | null
   /** junction 绑定顺序（`findRoleIdsByUserId` 已按 roleId 排序，保证回退确定） */

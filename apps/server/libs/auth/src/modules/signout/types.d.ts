@@ -1,4 +1,5 @@
 import type { IWalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 
 declare global {
   interface IWalnutAdminUserLogoutPayload {
@@ -7,7 +8,7 @@ declare global {
     sid: string
     ip: string
     /** P1-5：同设备可并存多端会话，登出只撤当前端 */
-    clientType?: string
+    clientType?: IWalnutAdminClientType
   }
 
   interface IWalnutAdminUserKickOtherPayload {

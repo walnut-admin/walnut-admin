@@ -1,3 +1,4 @@
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm'
 
 /**
@@ -25,7 +26,7 @@ export class SysRoleEntity {
    * 的 realm 前缀已覆盖按 realm 的过滤。CHECK `ck_sys_role_realm` 在 migration。
    */
   @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
-  realm: string
+  realm: IWalnutAdminRealm
 
   @Column({ type: 'text', name: 'description', nullable: true })
   description: string | null

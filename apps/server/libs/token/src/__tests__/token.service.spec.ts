@@ -1,5 +1,5 @@
 import { JwtService } from '@nestjs/jwt'
-import { Role } from '@walnut/contract'
+import { Role, RoleMode } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { AppTokenService } from '../token.service'
 
@@ -36,7 +36,7 @@ function makePayload() {
     roleIds: [],
     roleNames: [Role.ADMIN],
     currentRole: 'role-1',
-    roleMode: 'normal',
+    roleMode: RoleMode.SWITCH,
     currentRoleName: Role.ADMIN,
     mfaSetup: false,
     mfaVerified: false,

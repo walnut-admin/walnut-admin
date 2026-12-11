@@ -1,4 +1,5 @@
 /* eslint-disable no-restricted-syntax -- 登录/鉴权系统通道：本服务是 user 的「系统读腿」（AT payload 组装、junction 实时 membership、角色切换校验、恢复），必须在无 ALS 上下文的 guard 链里直连库；行级数据权限只覆盖 HTTP 处理器内的基类仓库，见 common/repository/data-scope.ts 豁免清单。 */
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
@@ -214,7 +215,7 @@ export class SysUserRepositoryService {
   async populatedRolesList(
     userId: string,
     em?: EntityManager,
-    realm?: string | null,
+    realm?: IWalnutAdminRealm | null,
   ): Promise<SysRoleEntity[]> {
     // sys_role / sys_user_role 都是 RLS 豁免表（junction 与全局配置），池级 manager 安全
     //
@@ -228,7 +229,7 @@ export class SysUserRepositoryService {
       .where('user_role.userId = :userId', { userId })
       .orderBy('user_role.roleId', 'ASC')
 
-    if (realm !== undefined && realm !== null && realm !== '') {
+    if (realm !== undefined && realm !== null) {
       query.andWhere('role.realm = :realm', { realm })
     }
 

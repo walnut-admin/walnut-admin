@@ -1,3 +1,5 @@
+import type { IWalnutAdminRealm, RoleModeType } from '@walnut/contract'
+
 /**
  * JWT access token payload 构造的窄输入（libs 解耦批 4）。
  *
@@ -18,9 +20,10 @@ export interface IWalnutAdminAccessTokenPayloadInput {
   id: string
   userName: string | null
   currentRole: string | null
-  roleMode: string
+  /** `sys_user.role_mode`（DB CHECK `ck_user_role_mode`：switchable / combinable） */
+  roleMode: RoleModeType
   mfaSetup: boolean
   /** P1-1：账号域（admin / app）；旧实体 / 测试 fixture 可缺省，按 admin 处理 */
-  realm?: string | null
+  realm?: IWalnutAdminRealm | null
   roles_list?: IWalnutAdminAccessTokenPayloadInputRole[]
 }

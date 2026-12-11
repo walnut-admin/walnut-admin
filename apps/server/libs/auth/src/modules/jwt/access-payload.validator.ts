@@ -8,7 +8,6 @@ import {
   WalnutAdminExceptionClientMismatch,
   WalnutAdminExceptionSessionAbsoluteExpired,
 } from '@walnut-server/exceptions/business/auth'
-import { RoleType } from '@walnut/contract'
 
 /**
  * HTTP（JwtAccessTokenStrategy）与 WebSocket 握手共用的 AT 校验内核
@@ -97,10 +96,11 @@ export async function validateAccessPayload(
   return {
     ...payload,
     roleIds: live.roleIds,
-    roleNames: live.roleNames as RoleType[],
+    roleNames: live.roleNames,
     roleMode: live.roleMode,
+    // 快照里 currentRole 可空（无有效角色）；AT 契约是 string —— 保持既有覆盖语义
     currentRole: live.currentRole as string,
-    currentRoleName: live.currentRoleName as RoleType,
+    currentRoleName: live.currentRoleName,
     mfaSetup: live.mfaSetup,
   }
 }

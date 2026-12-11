@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import {
   WalnutAdminDecoratorFieldBoolean,
   WalnutAdminDecoratorFieldDate,
@@ -24,10 +25,10 @@ export class AuthSessionItemDTO {
   deviceId: string
 
   @WalnutAdminDecoratorFieldString({})
-  clientType: string
+  clientType: IWalnutAdminClientType
 
   @WalnutAdminDecoratorFieldString({})
-  realm: string
+  realm: IWalnutAdminRealm
 
   @WalnutAdminDecoratorFieldDate({})
   createdAt: Date

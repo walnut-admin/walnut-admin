@@ -1,10 +1,10 @@
 import type { IWalnutAdminTokenTtl } from '@walnut-server/cache'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { IWalnutAdminAccessTokenPayloadInput } from './access-token-payload.types'
 import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
 import { WalnutAdminConstAppTokenKey } from '@walnut-server/const/app/token'
-import { RoleType } from '@walnut/contract'
 import { nanoid } from 'nanoid'
 
 // implements 是端口绑定的编译期守护（对齐批 1 AppErrorService 的先例）：两个 TTL getter
@@ -91,7 +91,7 @@ export class AppTokenService implements IWalnutAdminTokenTtl {
    */
   async getJwtAccessTokenPayload(
     user: IWalnutAdminAccessTokenPayloadInput,
-    { isTrusted, clientType }: { isTrusted: boolean; clientType?: string },
+    { isTrusted, clientType }: { isTrusted: boolean; clientType?: IWalnutAdminClientType },
   ): Promise<IWalnutAdminAccessTokenPayload> {
     const { id, roles_list, userName, currentRole, roleMode, mfaSetup, realm } = user
 
@@ -108,15 +108,14 @@ export class AppTokenService implements IWalnutAdminTokenTtl {
       // 带 null，这里只做类型收窄不改行为
       userName: userName as string,
       roleIds: activeRoles?.map((i) => i.id) || [],
-      roleNames: activeRoles?.map((i) => i.roleName.toString()) as RoleType[],
+      roleNames: activeRoles?.map((i) => i.roleName.toString()) || [],
       currentRole: currentRole as string,
       roleMode,
-      currentRoleName: activeRoles?.find((i) => i.id === currentRole)?.roleName as RoleType,
+      // 无当前角色 / junction 里查不到时按空串（AT 契约是 string；语义同「无当前角色」）
+      currentRoleName: activeRoles?.find((i) => i.id === currentRole)?.roleName ?? '',
       // P1-1/P1-2：账号域始终取用户实体（权威），端类型由签发点传入
-      realm: (realm as IWalnutAdminAccessTokenPayload['realm']) ?? 'admin',
-      ...(clientType !== undefined && clientType !== ''
-        ? { ct: clientType as IWalnutAdminAccessTokenPayload['ct'] }
-        : {}),
+      realm: realm ?? 'admin',
+      ...(clientType !== undefined ? { ct: clientType } : {}),
       mfaSetup,
       mfaVerified: isTrusted,
     }

@@ -116,11 +116,8 @@ export class AuthClientPolicyService {
    * 默认 false —— 跨端混用一律拒绝；开启后只放宽「token 的 ct 与会话记录不一致」，
    * 不改 realm 绑定（跨账号域仍然拒绝）。
    */
-  async isShareTokenAllowed(realm: string, clientType: string) {
-    const policy = await this.resolve(
-      realm as IWalnutAdminRealm,
-      clientType as IWalnutAdminClientType,
-    )
+  async isShareTokenAllowed(realm: IWalnutAdminRealm, clientType: IWalnutAdminClientType) {
+    const policy = await this.resolve(realm, clientType)
     return policy.status && policy.shareToken
   }
 
@@ -148,14 +145,8 @@ export class AuthClientPolicyService {
    */
 
   /** 清缓存（配置写入 / 测试；key 用推导出的 realm，与 resolve 同源） */
-  invalidate(realm?: string, clientType?: string) {
-    if (
-      realm !== undefined &&
-      realm !== '' &&
-      clientType !== undefined &&
-      clientType !== '' &&
-      isWalnutAdminClientType(clientType)
-    ) {
+  invalidate(realm?: IWalnutAdminRealm, clientType?: IWalnutAdminClientType) {
+    if (realm !== undefined && clientType !== undefined && isWalnutAdminClientType(clientType)) {
       this.cache.delete(`${getRealmByClientType(clientType)}:${clientType}`)
       return
     }

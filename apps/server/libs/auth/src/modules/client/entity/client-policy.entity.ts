@@ -18,6 +18,12 @@ export class AuthClientPolicyEntity {
   @PrimaryColumn({ type: 'uuid', name: 'id', default: () => 'gen_random_uuid()' })
   id: string
 
+  /**
+   * 端类型。**有意保持 `string`**：`auth_client_policy.client_type` 没有值域 CHECK
+   * （179346 只给 RT/审计两表补了 CHECK，策略表以「按 client_type 查行 + 读侧
+   * `isWalnutAdminClientType` 校验、非法值回落默认端」为边界），DB 可能残留手工写入的
+   * 任意值 —— 读腿必须能看见它并做运行时校验，不能收窄成联合类型假装合法。
+   */
   @Column({ type: 'varchar', length: 24, name: 'client_type' })
   clientType: string
 

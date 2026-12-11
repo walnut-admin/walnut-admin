@@ -1,4 +1,5 @@
 import type { IWalnutAdminAuthSessionRevokedEvent } from '@walnut-server/const/app/event'
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import { Buffer } from 'node:buffer'
 import { createHash, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto'
 import { Injectable, Logger, Optional } from '@nestjs/common'
@@ -33,8 +34,8 @@ interface AuthSession {
    * P1-2：会话归属的账号域 / 端类型（登录时写入；JWT strategy 与 AT claims 比对）。
    * 旧会话没有这两个字段（滚动升级窗口），按 admin / admin-web 兼容。
    */
-  realm?: string
-  clientType?: string
+  realm?: IWalnutAdminRealm
+  clientType?: IWalnutAdminClientType
 
   /**
    * 可选：会话元数据
@@ -147,7 +148,11 @@ export class AuthSessionService {
     userId: string,
     deviceId: string,
     sessionKeyMaterial: Buffer | string = randomBytes(32).toString('base64'),
-    meta?: { realm?: string; clientType?: string; absoluteExpiresAt?: number },
+    meta?: {
+      realm?: IWalnutAdminRealm
+      clientType?: IWalnutAdminClientType
+      absoluteExpiresAt?: number
+    },
   ): Promise<{
     sessionId: string
     authSessionKey: Buffer // 仅返回一次，客户端需要妥善保管

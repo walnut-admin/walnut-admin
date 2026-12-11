@@ -1,4 +1,4 @@
-import type { LocaleType } from '@walnut/contract'
+import type { IWalnutAdminClientType, LocaleType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IOtpType } from './const/otp.const'
 
@@ -61,7 +61,7 @@ export class OtpService {
     identifier: string,
     language: LocaleType,
     deviceId: string,
-    clientType?: string,
+    clientType?: IWalnutAdminClientType,
   ): Promise<IWalnutAdminAccessTokenPayload> {
     return withWalnutRlsTransaction(
       this.pgDataSource,

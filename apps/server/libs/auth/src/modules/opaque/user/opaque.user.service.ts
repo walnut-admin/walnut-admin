@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import { Injectable, Logger } from '@nestjs/common'
 import * as opaque from '@serenity-kit/opaque'
 import { AppTechCacheOpaqueService } from '@walnut-server/cache'
@@ -30,7 +31,7 @@ export class AuthOpaqueUserService {
     userName: string,
     finishLoginRequest: string,
     deviceId: string,
-    clientType?: string,
+    clientType?: IWalnutAdminClientType,
   ) {
     // Retrieve cached server login state from step 1
     const serverLoginState = await this.opaqueCacheService.getOpaqueServerStateCache(

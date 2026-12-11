@@ -1,3 +1,4 @@
+import type { IWalnutAdminRealm, RoleModeType } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm'
 
 /**
@@ -46,9 +47,10 @@ export class SysUserEntity {
   @Column({ type: 'boolean', name: 'status', default: true })
   status: boolean
 
-  // CHECK (IN ('switchable','combinable')) 在 migration
+  // CHECK (IN ('switchable','combinable')) 在 migration（ck_user_role_mode）—— DB 值域
+  // 只有两值，故类型收窄为 contract 的 RoleModeType
   @Column({ type: 'varchar', length: 16, name: 'role_mode', default: 'switchable' })
-  roleMode: string
+  roleMode: RoleModeType
 
   // 松引用 vs FK：这里按 phase2 定案建 FK（ON DELETE SET NULL），DDL 在 migration；
   // 列可空 = 用户无当前角色
@@ -78,7 +80,7 @@ export class SysUserEntity {
    * CHECK `ck_sys_user_realm` 在 migration。
    */
   @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
-  realm: string
+  realm: IWalnutAdminRealm
 
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date

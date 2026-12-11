@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
@@ -41,7 +42,11 @@ export class AuthRefreshRepositoryService {
   /**
    * @description 某用户某端的全部现役 RT 行（P1-3：max_sessions / 并发策略判定）
    */
-  async findActiveByUserIdAndClientType(userId: string, clientType: string, em?: EntityManager) {
+  async findActiveByUserIdAndClientType(
+    userId: string,
+    clientType: IWalnutAdminClientType,
+    em?: EntityManager,
+  ) {
     return this.getRepository(em).find({
       where: { userId, clientType, revoked: false },
       order: { createdAt: 'ASC' },
@@ -73,7 +78,7 @@ export class AuthRefreshRepositoryService {
     deviceId: string,
     userId: string,
     em?: EntityManager,
-    clientType?: string,
+    clientType?: IWalnutAdminClientType,
   ) {
     return this.getRepository(em).findOne({
       where: { deviceId, userId, ...(clientType !== undefined ? { clientType } : {}) },
@@ -99,7 +104,7 @@ export class AuthRefreshRepositoryService {
     userId: string,
     em?: EntityManager,
     options?: { lock?: boolean },
-    clientType?: string,
+    clientType?: IWalnutAdminClientType,
   ) {
     const lock =
       options?.lock && em?.queryRunner?.isTransactionActive
@@ -174,7 +179,7 @@ export class AuthRefreshRepositoryService {
     revoked: boolean,
     em?: EntityManager,
     revokeReason?: IWalnutAdminConstRevokeRTType,
-    clientType?: string,
+    clientType?: IWalnutAdminClientType,
   ) {
     const result = await this.getRepository(em).update(
       {
@@ -232,8 +237,8 @@ export class AuthRefreshRepositoryService {
       // P0-4：轮换/回填会话归属
       sessionId?: string
       // P1-2/P1-6：端类型与绝对上限（登录/轮换写入）
-      clientType?: string
-      realm?: string
+      clientType?: IWalnutAdminClientType
+      realm?: IWalnutAdminRealm
       absoluteExpiresAt?: Date
     },
     em?: EntityManager,
@@ -280,8 +285,8 @@ export class AuthRefreshRepositoryService {
       // P0-4：新行必写 session_id（旧行可空）
       sessionId: string
       // P1-2/P1-6：登录跳板写入端类型与绝对上限
-      clientType?: string
-      realm?: string
+      clientType?: IWalnutAdminClientType
+      realm?: IWalnutAdminRealm
       absoluteExpiresAt?: Date
     },
     em?: EntityManager,

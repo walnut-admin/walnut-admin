@@ -1,5 +1,6 @@
 import type { IWalnutAdminAuthzLiveSnapshot } from '@walnut-server/cache'
 import type { IWalnutAdminDataScopeDescriptor } from '@walnut-server/db'
+import type { IWalnutAdminClientType, IWalnutAdminRealm, RoleModeType } from '@walnut/contract'
 import type {
   IWalnutAdminAuthorizationProvider,
   IWalnutAdminAuthorizationRoleSnapshot,
@@ -19,7 +20,7 @@ import {
   SysMenuRepositoryService,
   SysRoleRepoService,
 } from '@walnut-server/system'
-import { AppPermissions, Role, RoleType } from '@walnut/contract'
+import { AppPermissions, Role } from '@walnut/contract'
 
 /**
  * 默认 RBAC 实现（P2-1，2026-12-11）。
@@ -50,8 +51,8 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
 
   async getRoles(
     userId: string,
-    realm?: string,
-    _clientType?: string,
+    realm?: IWalnutAdminRealm,
+    _clientType?: IWalnutAdminClientType,
   ): Promise<IWalnutAdminAuthorizationRoleSnapshot> {
     const requestedRealm = realm ?? 'admin'
     const version = await this.cacheAuthzService.getVersion(userId)
@@ -118,7 +119,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
    */
   private effectiveRolesFromSnapshot(
     snapshot: IWalnutAdminAuthzLiveSnapshot,
-    effectiveRoleMode: string,
+    effectiveRoleMode: RoleModeType,
   ): Pick<
     IWalnutAdminAuthorizationRoleSnapshot,
     'roleIds' | 'roleNames' | 'currentRole' | 'currentRoleName'
@@ -126,7 +127,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     if (effectiveRoleMode === WalnutAdminConstRoleMode.COMBINE) {
       return {
         roleIds: snapshot.roleIds,
-        roleNames: snapshot.roleNames as RoleType[],
+        roleNames: snapshot.roleNames,
         currentRole: snapshot.currentRole,
         currentRoleName: snapshot.currentRoleName,
       }
@@ -138,7 +139,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     if (index >= 0) {
       return {
         roleIds: [snapshot.roleIds[index]!],
-        roleNames: [snapshot.roleNames[index] as RoleType],
+        roleNames: [snapshot.roleNames[index] ?? snapshot.currentRoleName],
         currentRole: snapshot.currentRole,
         currentRoleName: snapshot.roleNames[index] ?? snapshot.currentRoleName,
       }
@@ -157,7 +158,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
 
     return {
       roleIds: [firstRoleId],
-      roleNames: [snapshot.roleNames[0] as RoleType],
+      roleNames: [snapshot.roleNames[0] ?? snapshot.currentRoleName],
       currentRole: firstRoleId,
       currentRoleName: snapshot.roleNames[0] ?? snapshot.currentRoleName,
     }
@@ -194,7 +195,11 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     )
   }
 
-  async getPermissions(userId: string, realm?: string, clientType?: string): Promise<string[]> {
+  async getPermissions(
+    userId: string,
+    realm?: IWalnutAdminRealm,
+    clientType?: IWalnutAdminClientType,
+  ): Promise<string[]> {
     const requestedRealm = realm ?? 'admin'
     const version = await this.cacheAuthzService.getVersion(userId)
     const snapshot = await this.cacheAuthzService.getLiveSnapshot(userId, version)
@@ -247,14 +252,17 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
 
   async getDataScope(
     userId: string,
-    _realm?: string,
-    _clientType?: string,
+    _realm?: IWalnutAdminRealm,
+    _clientType?: IWalnutAdminClientType,
   ): Promise<IWalnutAdminDataScopeDescriptor> {
     return this.dataScopeService.resolveForUser(userId)
   }
 
   /** 从用户行 + `app.functional.role` 解析 effective roleMode（快照缺字段时补算） */
-  private async resolveEffectiveRoleMode(userId: string, fallback: string): Promise<string> {
+  private async resolveEffectiveRoleMode(
+    userId: string,
+    fallback: RoleModeType,
+  ): Promise<RoleModeType> {
     try {
       const user = await this.userRepoService.findUserByUserId(userId)
       if (user === null || user === undefined) {
@@ -277,7 +285,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
    */
   private async computeRoles(
     userId: string,
-    requestedRealm: string,
+    requestedRealm: IWalnutAdminRealm,
   ): Promise<IWalnutAdminAuthorizationRoleSnapshot & { cacheable?: boolean }> {
     const empty: IWalnutAdminAuthorizationRoleSnapshot & { cacheable?: boolean } = {
       roleIds: [],
@@ -338,7 +346,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
 
     return {
       roleIds: effectiveRoleIds,
-      roleNames: effectiveRoles.map((role) => role.roleName) as RoleType[],
+      roleNames: effectiveRoles.map((role) => role.roleName),
       roleMode: user.roleMode,
       effectiveRoleMode,
       currentRole: user.currentRole ?? null,
@@ -397,7 +405,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     return [...permissions]
   }
 
-  private async getRolePermissions(roleId: string, realm: string): Promise<string[]> {
+  private async getRolePermissions(roleId: string, realm: IWalnutAdminRealm): Promise<string[]> {
     const cached = await this.cachePermissionsService.getRolePermissions(roleId)
     if (cached !== null && cached !== undefined) {
       return cached
@@ -421,7 +429,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     return permissions
   }
 
-  private async getRealmPermissions(realm: string): Promise<string[]> {
+  private async getRealmPermissions(realm: IWalnutAdminRealm): Promise<string[]> {
     const cached = await this.cachePermissionsService.getRealmPermissions(realm)
     if (cached !== null && cached !== undefined) {
       return cached

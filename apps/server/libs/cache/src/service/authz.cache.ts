@@ -1,4 +1,5 @@
 import type { IWalnutAdminAuthzVersionBumpedEvent } from '@walnut-server/const/app/event'
+import type { IWalnutAdminRealm, RoleModeType } from '@walnut/contract'
 import type { IWalnutAdminTokenTtl } from '../token-ttl.port'
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
@@ -42,15 +43,21 @@ export interface IWalnutAdminAuthzLiveSnapshot {
   /** 快照对应的授权版本号 */
   av: number
   roleIds: string[]
+  /**
+   * 角色名：`sys_role.role_name` 没有值域 CHECK（realm 内唯一即可），允许自定义角色
+   * —— 内置角色用 `Role` 常量比较，自定义角色是任意 string。
+   */
   roleNames: string[]
-  roleMode: string
+  /** 用户行 `sys_user.role_mode`（CHECK `ck_user_role_mode` 封闭为两值） */
+  roleMode: RoleModeType
   /** `app.functional.role` 解析后的有效 roleMode（provider 派生权限时使用；缺省重算） */
-  effectiveRoleMode?: string
+  effectiveRoleMode?: RoleModeType
   currentRole: string | null
+  /** 当前角色名（同 `roleNames`：可能是自定义角色名） */
   currentRoleName: string
   mfaSetup: boolean
-  /** 账号域（权限域隔离；缺省按 admin） */
-  realm?: string
+  /** 账号域（权限域隔离；缺省按 admin；CHECK `ck_rt_realm` 封闭为两值） */
+  realm?: IWalnutAdminRealm
   /**
    * 权限串（provider 派生后回写）。**缺省 = 尚未派生**（登录/刷新只写角色面）；
    * `[]` 是有效值（无权限），不能与缺省混同。

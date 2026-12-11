@@ -1,4 +1,4 @@
-import type { RoleType } from '@walnut/contract'
+import type { RoleModeType, RoleType } from '@walnut/contract'
 import { Role, RoleMode } from '@walnut/contract'
 
 /**
@@ -25,8 +25,8 @@ export type IWalnutAdminPermissionMatchMode = 'and' | 'or'
 export interface IWalnutAdminPermissionGrant {
   /** 权限串；可含授予侧前缀通配符（`system:user:*` / `art.*`）与 root 专用的 `*` */
   permissions: readonly string[]
-  /** 角色名（`orRole` 腿使用） */
-  roleNames?: readonly RoleType[]
+  /** 角色名（`orRole` 腿使用；自定义角色是任意 string，内置角色用 `Role` 常量） */
+  roleNames?: readonly string[]
   /** 是否 root（唯一允许 `*` 的身份；由调用方按 roleMode/currentRole 判定） */
   isRoot?: boolean
 }
@@ -169,8 +169,8 @@ export function matchesWalnutAdminPermissionRequirement(
 
 /** 由角色快照推导 isRoot（与 permission.guard 的 root 短路同口径） */
 export function isWalnutAdminRootActor(
-  roleMode: string,
-  roleNames: readonly RoleType[],
+  roleMode: RoleModeType,
+  roleNames: readonly string[],
   currentRoleName: string,
 ): boolean {
   if (roleMode === RoleMode.COMBINE) {

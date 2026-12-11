@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { JwtService } from '@nestjs/jwt'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { AppTokenService } from '@walnut-server/token'
-import { Role } from '@walnut/contract'
+import { Role, RoleMode } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
 import { describe, expect, it, vi } from 'vitest'
 import { SocketAuthMiddleware } from '../socket.middleware'
@@ -27,7 +27,7 @@ function makePayload() {
     roleIds: [],
     roleNames: [Role.ADMIN],
     currentRole: 'role-1',
-    roleMode: 'normal',
+    roleMode: RoleMode.SWITCH,
     currentRoleName: Role.ADMIN,
     mfaSetup: false,
     mfaVerified: false,

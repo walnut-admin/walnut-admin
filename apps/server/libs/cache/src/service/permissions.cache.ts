@@ -1,3 +1,4 @@
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { IWalnutAdminTokenTtl } from '../token-ttl.port'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import {
@@ -39,7 +40,7 @@ export class AppTechCachePermissionsService {
     return `${WalnutAdminConstAppCacheKeys.AUTH_ROLE_PERMISSIONS}:${roleId}`
   }
 
-  private getRealmPermissionsKey(realm: string) {
+  private getRealmPermissionsKey(realm: IWalnutAdminRealm) {
     return `${WalnutAdminConstAppCacheKeys.AUTH_REALM_PERMISSIONS}:${realm}`
   }
 
@@ -99,18 +100,18 @@ export class AppTechCachePermissionsService {
 
   // ── realm 全量维度（root 的全菜单权限串）────────────────────────────────
 
-  async getRealmPermissions(realm: string) {
+  async getRealmPermissions(realm: IWalnutAdminRealm) {
     return this.cacheService.get<string[]>(this.getRealmPermissionsKey(realm))
   }
 
-  async setRealmPermissions(realm: string, permissions: string[]) {
+  async setRealmPermissions(realm: IWalnutAdminRealm, permissions: string[]) {
     await this.cacheService.set(this.getRealmPermissionsKey(realm), permissions, {
       ttl: this.tokenService.getAccessTokenExpireSeconds(),
       t: WalnutAdminConstAppCacheType.AUTH,
     })
   }
 
-  async delRealmPermissions(realm: string) {
+  async delRealmPermissions(realm: IWalnutAdminRealm) {
     await this.cacheService.del(this.getRealmPermissionsKey(realm))
   }
 }

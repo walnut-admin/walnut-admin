@@ -4,7 +4,6 @@ import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
 
-import { RoleType } from '@walnut/contract'
 import uniqBy from 'lodash/uniqBy.js'
 import { SysRoleRepoService } from '../repo/role.repo.service'
 
@@ -65,7 +64,8 @@ export class SysRoleSharedService {
     const uniMenus = uniqBy(allMenus, 'id')
 
     return {
-      roleNames: roles.map((i) => i.roleName) as RoleType[],
+      // `sys_role.role_name` 允许自定义角色：内置角色用 `Role` 常量比较，其余是任意 string
+      roleNames: roles.map((i) => i.roleName),
       menus: uniMenus,
     }
   }

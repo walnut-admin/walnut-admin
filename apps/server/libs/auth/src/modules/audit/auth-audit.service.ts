@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import { Injectable, Logger } from '@nestjs/common'
 
 /**
@@ -51,8 +52,13 @@ export interface IWalnutAdminAuthAuditEvent {
   actorId?: string | null
   /** 目标用户（与 userId 不同语义时，例如管理员踢人） */
   targetUserId?: string | null
-  realm?: string | null
-  clientType?: string | null
+  /** 账号域（来源：AT payload / RT 行；CHECK 封闭为 admin / app） */
+  realm?: IWalnutAdminRealm | null
+  /**
+   * 端类型（来源：AT payload / RT 行 / 端策略）。`'all'` 是**审计哨兵值**：
+   * 全端登出（revoke-all）不是单一 clientType，需要区分「一个端」与「所有端」。
+   */
+  clientType?: IWalnutAdminClientType | 'all' | null
   deviceId?: string | null
   sessionId?: string | null
   /** 枚举原因（trigger / revokeReason / keepCurrent 等） */

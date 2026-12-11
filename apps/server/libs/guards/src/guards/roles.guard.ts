@@ -64,16 +64,20 @@ export class WalnutAdminGuardRole implements CanActivate {
     // P1（AUTHZ-01）：断言口径统一走授权端口的 effective 快照 ——
     // `request.user.roleMode` 是用户行值、`roleNames` 是登录时全量 junction；
     // SWITCH 下「root + 低权角色、currentRole=低权」的旧口径会让 @HasRole(root) 通过。
-    let roleMode: string = user.roleMode
-    let roleNames: RoleType[] = user.roleNames
-    let currentRoleName: RoleType = user.currentRoleName
+    let roleMode: IWalnutAdminAccessTokenPayload['roleMode'] = user.roleMode
+    let roleNames: string[] = user.roleNames
+    let currentRoleName: string = user.currentRoleName
 
     if (this.authorizationProvider !== undefined) {
       const snapshot = await this.authorizationProvider.getRoles(user.userId, user.realm, user.ct)
       roleMode = snapshot.effectiveRoleMode
       roleNames = snapshot.roleNames
-      currentRoleName = snapshot.currentRoleName as RoleType
+      currentRoleName = snapshot.currentRoleName
     }
+
+    // 装饰器角色是内置 `Role` 常量（RoleType），与运行时角色名（可能含自定义 string）
+    // 比较时按 string 视图处理，不做类型断言。
+    const payloadRoles: readonly string[] = Array.isArray(payloadRole) ? payloadRole : [payloadRole]
 
     // if current effective role mode is combine
     // and current user has root role, just return true
@@ -119,10 +123,10 @@ export class WalnutAdminGuardRole implements CanActivate {
       if (payloadRoleMode === WalnutAdminConstDecoratorRoleMode.OR) {
         if (roleMode === WalnutAdminConstRoleMode.COMBINE) {
           // combine && or
-          canNext = allRoleNames.some((i) => payloadRole.includes(i))
+          canNext = allRoleNames.some((i) => payloadRoles.includes(i))
         } else {
           // switch && or
-          canNext = payloadRole.includes(currentRoleName)
+          canNext = payloadRoles.includes(currentRoleName)
         }
       }
     }

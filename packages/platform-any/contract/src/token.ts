@@ -1,5 +1,5 @@
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from './client'
-import type { RoleType } from './role'
+import type { RoleModeType } from './role'
 
 /**
  * JWT access token payload — shared between frontend (decode) and backend (sign/verify).
@@ -9,10 +9,17 @@ export interface IWalnutAdminAccessTokenPayload {
   userName: string
   userId: string
   roleIds: string[]
-  roleNames: RoleType[]
+  /**
+   * 角色名：`sys_role.role_name` 是 `text NOT NULL`（只有 realm 内唯一约束，没有值域
+   * CHECK），因此**允许自定义角色** —— 内置角色（root/developer/admin/visitor）用
+   * `Role` 常量比较，其余角色是任意 string。不要收窄成 `RoleType[]`。
+   */
+  roleNames: string[]
   currentRole: string
-  roleMode: string
-  currentRoleName: RoleType
+  /** 用户行 `sys_user.role_mode`；CHECK `ck_user_role_mode` 封闭为两值 */
+  roleMode: RoleModeType
+  /** 当前角色名（同 `roleNames`：内置角色用 `Role` 常量比较，自定义角色是 string） */
+  currentRoleName: string
   /**
    * 账号域（P1-1）：admin / app。可选是为了滚动发布窗口里的旧 AT（按 admin 处理）。
    * JWT strategy 会与服务端会话记录（登录时写入）比对，`AUTH_CLIENT_ENFORCE` 开启后

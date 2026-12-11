@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { DataSource } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
@@ -20,7 +21,7 @@ export class AuthClientPolicyRepositoryService {
   ) {}
 
   /** 唯一键是 client_type（realm 不再落库，由 contract 映射推导） */
-  async findByClientType(clientType: string) {
+  async findByClientType(clientType: IWalnutAdminClientType) {
     return this.dataSource.manager.getRepository(AuthClientPolicyEntity).findOne({
       where: { clientType },
     })
@@ -32,7 +33,7 @@ export class AuthClientPolicyRepositoryService {
    * realm 是派生维度：先按 contract 映射把 realm 展开成 clientType 集合再查，
    * 不依赖任何落库的 realm 列。
    */
-  async findByRealm(realm: string) {
+  async findByRealm(realm: IWalnutAdminRealm) {
     const clientTypes = ClientTypeList.filter(
       (clientType) => getRealmByClientType(clientType) === realm,
     )
