@@ -119,6 +119,58 @@
 - 最终 prepush（`7e0e48ba` 后工作区）：**39 段 38 通过 / 1 跳过（contract-diff 本机缺基线，CI 权威）/ exit 0，总 84.2s**。
 - 本夜各阶段门禁完成后在此追加。
 
+## 2026-12-11 · 后端多端架构收口与独立审计闭环
+
+### 范围与前置
+
+- 承接 2026-12-10 的 P0/P1 内核，继续完成 P2 授权抽象、P1-7 安全档位、P1-9/P1-10 认证收口、测试基建、Auth 文档、类型与注释规范；另一对话的独立审计（基线 `c5763841`）归档后逐条修复。
+- 审计快照：[认证与权限复审（2026-12-11）](../review/backend/auth-audit-2026-12-11.md)；正文保持基线结论，后续以本节为准。
+
+### 阶段表
+
+| 阶段 | 内容                                                           | 状态   | 主要提交                             |
+| ---- | -------------------------------------------------------------- | ------ | ------------------------------------ |
+| A    | P2 授权抽象 + P1-7 安全档位 + 缓存收口                         | 已完成 | `cfdad162`                           |
+| B    | P1-9 再认证/忘记密码 + P1-10 Google FedCM + MFA 入口 + WS 撤销 | 已完成 | `69fc6c89`                           |
+| C    | admin 忘记密码/改密 UI + hookTimeout + 文档                    | 已完成 | `ed77f74d` / `8adaccff` / `8324a6bd` |
+| D    | 数据库去重（policy.realm/索引/CHECK/RT claims）                | 已完成 | `cf181c0f`                           |
+| E    | visitor 只读语义 + MFA/visitor effective                       | 已完成 | `a19d37a6` / `b79dbe09`              |
+| F    | 类型加固（roleMode/realm/clientType）                          | 已完成 | `e3d8164f`                           |
+| G    | Auth 手册横向梳理（10 页 + 14 Mermaid）                        | 已完成 | `c3fe5709`                           |
+| H    | 注释 Lint 规则 + 全仓清理（3474 条）                           | 已完成 | `ebace9c3`..`c5763841`               |
+| I    | 独立审计 P0/P1 修复（默认配置/RT/高角色/缓存/真实端）          | 已完成 | `aa9f8c67`..`05026927`               |
+| J    | 全量门禁 + prepush                                             | 已完成 | —                                    |
+
+### 决策记录
+
+1. **visitor 产品语义**：全页面可见 + 只读后缀白名单（list/read/tree/detail/export/download + ALI STS），绝不写；visitor-only / +业务角色 COMBINE / SWITCH current=visitor / SWITCH 业务角色四种组合分别生效；MFA 豁免只在 effective 集合恰好只有 visitor 时。
+2. **roleNames/currentRoleName 保持 string**：`sys_role.role_name` 允许自定义角色，原 `RoleType[]` 与库表不符；内置角色比较用 `Role` 常量。`realm/roleMode/clientType` 已收窄为联合类型。
+3. **缓存真源**：用户级只有 `AUTH:USER:AUTHZ:<userId>:<av>` + `AUTH:USER:AUTHZ_GEN` 世代；角色/realm 维度是派生；`AUTH:USER:LIVE`/`AUTH:PERMISSIONS` 仅历史。
+4. **去重**：`auth_client_policy` 唯一键 `client_type`（realm 由映射派生）；删 3 个无用索引；补 7 个 CHECK；RT JWT 只签 `jti/sid`。
+5. **注释规范**：禁 P/AUTHZ/批次/日期等临时信息；模块≤10、函数≤6、局部≤3；规则已切 error，全仓 0 违规。
+6. **审计修复口径**：默认注册关闭、defaultRole 双层 safe-role、RT jti 按 RT 行 ct 判定、登录不复用旧 jti、心跳校验会话、高角色目标仅 root、缓存 after-commit+世代、浏览器只认签名 device cookie、SameSite=Lax+Origin、OAuth 端白名单。
+
+### 遗留登记
+
+| ID   | 来源 | 级别 | ROI | 处理 | 说明                                                                                                   |
+| ---- | ---- | ---- | --- | ---- | ------------------------------------------------------------------------------------------------------ |
+| W-23 | 审计 | P1   | 高  | 下批 | 真实 miniapp/mobile 登录（P1-8）、小程序安全存储、AT 不再放 localStorage；当前服务端通道就绪、端侧未接 |
+| W-24 | 审计 | P1   | 中  | 下批 | JWT key ring/kid 轮换；refresh 已钉 HS256，kid 未做                                                    |
+| W-25 | 审计 | P1   | 中  | 下批 | CSRF double-submit token/AT 内存化；当前 SameSite=Lax + Origin/Referer 已做                            |
+| W-26 | 审计 | P2   | 中  | 下批 | `auth_client_policy` 无 CRUD API/UI；env 兜底在种子行存在时失效；desktop 默认策略与种子一致性          |
+| W-27 | 审计 | P2   | 中  | 下批 | reuse detection 跨端撤销仍按整设备；会话列表含过期行；legacy `session_id=NULL` 不可按 sid 踢           |
+| W-28 | 审计 | P2   | 中  | 下批 | `user_oauth` 空壳/死路由、security-tab2、linkType、trust 30 天、TOTP unbind TODO                       |
+| W-29 | 审计 | P2   | 低  | 下批 | OpenAPI 不表达权限/角色/Device/Sign/CAP；`sid`/`currentRole` 契约收紧；export/seed 丢 realm            |
+| W-30 | 自查 | P2   | 低  | 下批 | 测试用例名称字符串仍含批次编号（非注释，规则不覆盖）；F 矩阵未穷尽 134 handler                         |
+| W-31 | 自查 | P2   | 低  | 下批 | 多实例 socket 事件仅进程内；SSE 撤销映射、murlock 200ms 时序、policy 60s 缓存跨实例                    |
+
+### 门禁记录
+
+- 类型加固/注释清理后：server unit **187 文件 / 1532 用例**；全仓 lint 25/25、`walnut-comment` 0；format/docs/boundaries/openapi 绿。
+- 审计修复后：server unit **187 文件 / 1532+**；隔离库 integration **91 文件 / 865 通过 / 1 跳过**（686s；只 drop 本轮库、Redis 残留 0、dev DB0 2942→2942）。
+- 最终 prepush（`05026927` 后）：**39 段 38 通过 / 1 跳过（contract-diff 本机缺基线，CI 权威）/ exit 0，161.1s**。
+- 注释清理：三路 691 + 1341 + 1442 → 0；额外 28 文件；AST/字符串/YAML 对比零代码差异。
+
 ## 模板（后续夜间任务复制）
 
 ```text
