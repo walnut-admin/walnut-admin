@@ -1,53 +1,23 @@
 /**
- * 本地规则：**注释里不许有 emoji**（纯文字）。三个预设共用的一段。
+ * 本地规则：注释里不许有 emoji（纯文字），三个预设共用。
  *
- * ## 为什么要有它
+ * emoji 在非 UTF-8 代码页的终端里必然乱码（Windows 中文环境实测中文正常、emoji 坏），
+ * 且会污染 diff / 日志、无法检索；没有任何东西在查它，所以必须机器守。
  *
- * emoji 在**非 UTF-8 代码页**的终端里必然显示成乱码（Windows 中文环境实测：`` 打成
- * `鈿狅笍`、`` 打成 `鉁?`），而它们又不像中文那样有稳定的双字节表示 —— `` 是
- * `U+26A0 U+FE0F`（基础字符 + **变体选择符**），`` 之类更是在基本平面之外（代理对）。
- * 于是同一份文件在「能正确显示中文」的管道里，emoji 照样会坏 —— 本次实测就是这样：
- * 中文没坏、emoji 坏了，看起来像「注释写成了乱码」。
- *
- * 代价还不止显示：emoji 会污染 `git diff`（一行里混入不可见码点）、进日志/截图后无法检索，
- * 而且**没有任何东西在查它** —— 靠人记是记不住的（本次先手工清了一遍自己的，紧接着又写回去一个）。
- *
- * ## 判据：只查注释，不查字符串
- *
- * 这是刻意的收窄：CLI 的输出图标（`tooling/scripts/src/lib/log.ts` 的 `ok: ''`）、
- * 用例里对文档的逐字断言（发版电池表的 ``）、以及文档站正文里的标记，都**不在本规则范围内**
- * （它们不是注释；文档站那份是 markdown，本仓 eslint 也刻意不 lint markdown）。
- *
- * ## 刻意**不**算 emoji 的字符（否则会大面积误报）
- *
- * 本仓注释大量使用排版符号：`→`（U+2192）、`⇒`（U+21D2）、`≤`、`≠`、`·`、`—`；它们都是
- * 基本平面里的普通符号，在终端里显示正常、也从来不是 emoji。所以范围只收**真正的 emoji 区**
- * 与**变体选择符 / 零宽连接符**。
- *
- * `fixable`：能自动修（删掉 emoji，顺带吃掉紧跟的一个空格），所以存量可以一条命令清干净。
+ * 只查注释、不查字符串（CLI 图标与用例里的逐字断言是刻意收窄）；只收真正的 emoji 区
+ * 与变体选择符 / 零宽连接符 —— `→` / `⇒` / `≤` / `·` 等排版符号不算 emoji。
+ * 规则可自动修复（删掉 emoji 并吃掉一个空格）。
  */
 import type { Rule } from 'eslint'
 
 /**
- * emoji 判定面：`\p{Extended_Pictographic}`（图形字符，覆盖基本平面内外的主流 emoji）
- * 加上变体选择符与零宽连接符。
- *
- * 刻意**不含** `U+2190–U+21FF`（箭头 `→` `⇒`）与 `U+2200–U+22FF`（数学算子 `≤` `≠`）等排版符号
- * —— 它们不是 emoji，本仓注释大量在用，误报会把这条规则变成噪声源。
- *
- * 判定面是**手写的 Unicode 区块**（见下面 `EMOJI_RUN`），刻意**不用** `\p{Extended_Pictographic}` ——
- * 后者宽得多：它把 `↔` 这类排版箭头也算 emoji（本仓注释在用），误报会让规则变成噪声源。
- * 同一份区块也用在 `pnpm lint:emoji` 那条跨文件类型的门禁里
- * （`tooling/scripts/src/lib/emoji-ranges.ts`，那份文件顶部写了为什么是两份实现）。
- * **改一边要改另一边**，两边各有一条用例钉住同一份"该报/不该报"的语料。
- *
- * 这里也刻意**不把示例字符写进注释**：写了会被本规则自己命中（第一次跑 `lint:fix` 时正是这样，
- * 文档块里的示例字符被自己的 autofix 删成了空反引号）。要查具体字符请按码点搜。
- *
- * 变体选择符与零宽连接符是**有意放进字符类的** —— 它们常与图形字符粘在一起出现，只匹配图形字符
- * 会漏掉「emoji 形态」那一位（那一位正是终端乱码的元凶）。因此这里豁免 `no-misleading-character-class`：
- * 那条规则防的是「无意中把组合字符写进类」，而这里是明确的意图（同时 `regexp/prefer-character-class`
- * 要求用字符类而不是择一分支 —— 两条规则在此冲突，取了字符类这一侧）。
+ * emoji 判定面：手写 Unicode 区块（见 `EMOJI_RUN`），刻意不用 `\p{Extended_Pictographic}` ——
+ * 后者把 `↔` 这类排版箭头也算 emoji，会大面积误报。
+ * 同一份区块也用在 `pnpm lint:emoji` 的跨文件门禁（`tooling/scripts/src/lib/emoji-ranges.ts`），
+ * 改一边要改另一边，两边用例钉住同一份语料。
+ * 变体选择符 / 零宽连接符有意放进字符类：只匹配图形字符会漏掉「emoji 形态」那一位；
+ * 因此豁免 `no-misleading-character-class`（与 `regexp/prefer-character-class` 冲突，取字符类）。
+ * 示例字符不要写进注释，否则会被本规则自己命中。
  */
 
 // 注：`eslint-disable-next-line` 必须贴着**正则字面量那一行**（不是 `const` 那一行）——
@@ -436,16 +406,16 @@ const plugin: { rules: Record<string, Rule.RuleModule> } = {
 /**
  * 三个预设共用的一段：把规则挂到 `walnut-comment` 命名空间下并对所有文件生效。
  *
- * 两条新规则先以 `warn` 接入：存量临时信息 / 超长注释太多，直接 `error` 会让全仓 lint
- * 立刻变红。清完存量（计划见 docs 的 comment-conventions）后改成 `error`。
+ * 三条规则都是 `error`：注释面是硬门禁，存量清零后不再接受新债务。
+ * 判据与改写口径见 `apps/docs/src/zh-CN/content/monorepo/comment-conventions.md`。
  */
 export function commentPolicyConfig() {
   return {
     plugins: { 'walnut-comment': plugin },
     rules: {
       'walnut-comment/no-emoji': 'error' as const,
-      'walnut-comment/no-temporary-comment': 'warn' as const,
-      'walnut-comment/comment-max-lines': 'warn' as const,
+      'walnut-comment/no-temporary-comment': 'error' as const,
+      'walnut-comment/comment-max-lines': 'error' as const,
     },
   }
 }

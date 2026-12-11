@@ -63,8 +63,7 @@ export default nestConfig()
 
 注释面的三条规则（`walnut-comment/no-emoji`、`walnut-comment/no-temporary-comment`、
 `walnut-comment/comment-max-lines`）单独成页：[注释规范](./comment-conventions)。规则实现与
-RuleTester 用例在 `comment-rules.ts` 与 `comment-policy.test.ts`；两条新规则先以 `warn` 接入，
-存量清零后改 `error`。
+RuleTester 用例在 `comment-rules.ts` 与 `comment-policy.test.ts`；三条注释规则均为 `error`。
 
 ### 3. NestJS 特殊规则放宽容忍
 

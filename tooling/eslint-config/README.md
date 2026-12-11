@@ -66,7 +66,7 @@ export default nestConfig().append(/* … */)
   稳定 ADR / 文档链接、版权年份与 `P2P` / `P95` 这类技术词不命中。
 - `walnut-comment/comment-max-lines`：文件 / 模块级块注释 10 行、函数 / 方法注释 6 行、
   局部 `//` 组 3 行；分类判据见 docs 的「注释规范」页。
-  两条新规则因存量较大先以 `warn` 接入，清零后改 `error`。
+  两条新规则与 `no-emoji` 同级，都是 `error`。
 
 **`base` 的额外一段**：`walnut-script/script-header` 与 `walnut-script/script-exit-code`，只作用于
 `**/bin/*.ts` —— 文件头必须有一段注释；退出码只能是四态 `0/1/2/3`。规则语义与取舍见 `script-rules.ts`。

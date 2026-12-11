@@ -72,15 +72,11 @@
 - 块注释不紧邻函数时按文件 / 模块级算（10 行），不会按局部 3 行误杀类型与类的说明；
 - 函数前面的 `//` 组仍按局部 3 行算 —— 函数文档推荐用 JSDoc / 块注释。
 
-### 2.3 为什么只是 `warn`
+### 2.3 门禁级别
 
-存量里这两类问题很多（历史评审标记、日期、超长背景说明），直接开 `error` 会让全仓 lint
-立刻变红、正常开发无法提交。所以两条新规则先以 `warn` 接入；规则本身、RuleTester 用例与
-所有预设的接线都是完整的，只是不阻塞退出码。
-
-对**本次改动**要求零新增：提交前对改动文件跑一次 ESLint，确认没有新增的
-`walnut-comment/*` warning（命令见下）。存量清零后把 `commentPolicyConfig()` 里的两条
-`warn` 改成 `error`，本段随同删除。
+三条规则都是 `error`：注释面是硬门禁，新增命中会直接让 `pnpm lint` 失败。
+不存在「先 warning 观察」的窗口；要放行只有改注释文本（或 `// LINK` 指路），
+不要用 `eslint-disable` 藏债。
 
 ## 三、怎么跑
 
@@ -88,12 +84,12 @@
 # 规则单测（RuleTester 正反语料；规则失效时 lint 可能仍然全绿）
 pnpm --filter @walnut/eslint-config test
 
-# 全仓 / 单包 lint（warn 不会让命令失败）
+# 全仓 / 单包 lint（三条注释规则都是 error，命中即失败）
 pnpm lint
 pnpm --filter @walnut/server lint
 pnpm lint:root
 
-# 看改动文件的注释规则命中（warn 会出现在输出里）
+# 看改动文件的注释规则命中（error 会出现在输出里）
 pnpm exec eslint path/to/changed-file.ts --format json
 
 # 文件本身没有其它 warning 时，可用它当硬门禁
@@ -103,9 +99,10 @@ pnpm exec eslint path/to/changed-file.ts --max-warnings 0
 oxlint **不实现**这几条规则：它们需要 `sourceCode.getAllComments()` 与 AST 邻接判断，
 留在 ESLint 侧，与 `local/*`、`walnut-script/*` 的归属一致。
 
-## 四、存量清理顺序
+## 四、存量清理顺序（已完成）
 
-按「安全相关优先、测试与工具链随后」推进，每批只改注释文本，不改业务逻辑：
+注释面的存量已按「安全相关优先、测试与工具链随后」清完；当前规则为 `error`，
+新增命中会直接失败。以后再遇到同类清理，沿用以下顺序，每批只改注释文本：
 
 1. **auth / guards**：`apps/server/libs/auth`、`apps/server/libs/guards`、
    `apps/server/libs/identity`，以及 `apps/server/apps/api/src/modules/auth`；
@@ -122,8 +119,7 @@ oxlint **不实现**这几条规则：它们需要 `sourceCode.getAllComments()`
 - 超长背景说明把「为什么」压缩到阈值内，细节移进文档页并留 `// LINK`；
 - 不要用 `eslint-disable` 绕过：这三条规则没有 autofix，disable 只会把债务藏起来。
 
-清零判据：`pnpm lint` 不再出现 `walnut-comment/no-temporary-comment` 与
-`walnut-comment/comment-max-lines` 的 warning，然后把严重度改为 `error`。
+清零判据已达成：`pnpm lint` 不再出现这两条规则的命中；后续新增即失败。
 
 ## 五、规则开发约束
 
