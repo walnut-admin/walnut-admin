@@ -16,13 +16,19 @@ const AT_TTL = 900
 
 function makeService(initialVersion = 0) {
   let version = initialVersion
+  let globalVersion = 0
   const store = new Map<string, unknown>()
 
   const getNumber = vi.fn(async (key: string) => {
+    if (key.endsWith(':GLOBAL')) return globalVersion
     if (key.includes('AUTH:USER:VERSION') && version !== 0) return version
     return 0
   })
-  const incr = vi.fn(async () => {
+  const incr = vi.fn(async (key: string) => {
+    if (key.endsWith(':GLOBAL')) {
+      globalVersion += 1
+      return globalVersion
+    }
     version += 1
     return version
   })
@@ -81,18 +87,43 @@ describe('authz cache：P0-2 版本比较', () => {
 
     await expect(mocks.service.isVersionCurrent(USER_ID, undefined)).resolves.toBe(true)
   })
+
+  it('authz-02：全局世代 INCR ⇒ 全员旧 av 立即失效（user + global 组合版本）', async () => {
+    const mocks = makeService(2)
+
+    await expect(mocks.service.getVersion(USER_ID)).resolves.toBe(2)
+    await expect(mocks.service.isVersionCurrent(USER_ID, 2)).resolves.toBe(true)
+
+    await expect(mocks.service.bumpGlobalVersion()).resolves.toBe(1)
+
+    await expect(mocks.service.getVersion(USER_ID)).resolves.toBe(3)
+    await expect(mocks.service.isVersionCurrent(USER_ID, 2)).resolves.toBe(false)
+    await expect(mocks.service.isVersionCurrent(USER_ID, 3)).resolves.toBe(true)
+  })
 })
 
 describe('authz cache：P0-2 bump 与快照', () => {
-  it('bumpVersion：版本 +1 且删除全部历史快照（成对失效）', async () => {
+  it('bumpVersion：版本 +1，且**不**按用户 SCAN 删快照（键含 av，旧键 TTL 自然回收）', async () => {
     const mocks = makeService(1)
     mocks.store.set(`AUTH:USER:AUTHZ:${USER_ID}:1`, { value: { av: 1 }, ttl: AT_TTL })
 
     await expect(mocks.service.bumpVersion(USER_ID)).resolves.toBe(2)
 
     expect(mocks.incr).toHaveBeenCalledOnce()
-    expect(mocks.delByPattern).toHaveBeenCalledWith(`AUTH:USER:AUTHZ:${USER_ID}:*`)
-    expect(mocks.store.has(`AUTH:USER:AUTHZ:${USER_ID}:1`)).toBe(false)
+    expect(mocks.delByPattern).not.toHaveBeenCalled()
+    // 旧键仍在（不可达但可读），由 TTL 回收 —— 正确性靠键内嵌 av
+    expect(mocks.store.has(`AUTH:USER:AUTHZ:${USER_ID}:1`)).toBe(true)
+  })
+
+  it('大角色批量 bump：N 个用户只做 INCR，零 SCAN（P1 性能断言）', async () => {
+    const mocks = makeService(0)
+
+    await Promise.all(
+      Array.from({ length: 500 }, async (_, index) => mocks.service.bumpVersion(`user-${index}`)),
+    )
+
+    expect(mocks.incr).toHaveBeenCalledTimes(500)
+    expect(mocks.delByPattern).not.toHaveBeenCalled()
   })
 
   it('setLiveSnapshot：TTL 取 AT 有效期（不是 RT）', async () => {

@@ -24,6 +24,13 @@ const SCAN_ROOTS = [join(SERVER_ROOT, 'apps/api/src'), join(SERVER_ROOT, 'libs')
 
 const DECORATOR_DEFINITION_FILE = 'libs/guards/src/decorators/dataScope.decorator.ts'
 
+/**
+ * RLS 帮手自身的定义文件：`withWalnutRlsTransaction(` 在这里是**机制实现**，不是
+ * 某条业务路径在开系统通道（`runInWalnutSystemTransaction` 也在这里）。与装饰器
+ * 定义文件同理排除。
+ */
+const RLS_HELPER_DEFINITION_FILE = 'libs/db/src/data-scope-rls.ts'
+
 function toRepoPath(absolute: string): string {
   return relative(SERVER_ROOT, absolute).replaceAll('\\', '/')
 }
@@ -79,6 +86,23 @@ function detectUsages(): IDetectedUsage[] {
       source.includes('WalnutAdminDecoratorDataScopeSystemChannel()')
     ) {
       usages.push({ file: repoPath, kind: 'decorator' })
+    }
+
+    // SCOPE-01：guard / 登录前置阶段自管的 system RLS 事务（没有请求上下文）。
+    // 只认「withWalnutRlsTransaction + system 设置常量」同时出现 —— 基类仓库用同一
+    // 帮手但传的是 actor 设置（不是系统通道），不能误伤。
+    if (
+      repoPath !== RLS_HELPER_DEFINITION_FILE &&
+      source.includes('withWalnutRlsTransaction(') &&
+      source.includes('WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS')
+    ) {
+      usages.push({ file: repoPath, kind: 'with-walnut-rls-transaction' })
+    }
+
+    // SCOPE-01：ALS 系统通道标记。现有生产代码零调用（仅定义/测试），登记表为空；
+    // 新增调用会立刻要求 owner + reason。
+    if (source.includes('runAsSystem(')) {
+      usages.push({ file: repoPath, kind: 'run-as-system' })
     }
   }
 

@@ -121,6 +121,9 @@ const rowKey = (userId: string, type: string, purpose: string) => `${userId}:${t
 function createService(options: IServiceOptions) {
   const identityCrypto = identityCryptoStub()
   const findUserByUserName = vi.fn(async () => options.user)
+  // P1（架构复审）：改密两腿改为按 userId 定位 —— 与 findUserByUserName 分开计次，
+  // 用例可断言「没有按旧 userName 回查」。
+  const findUserByUserId = vi.fn(async () => options.user)
   // 假库：(user_id, type, purpose) 唯一 —— upsert 命中即覆盖、未命中建行，读腿等价
   const rows = new Map<string, IIdentityRow>()
   if (options.user !== null && options.identity !== null) {
@@ -165,7 +168,7 @@ function createService(options: IServiceOptions) {
     { setOpaqueServerStateCache } as never,
     configService as never,
     {} as never,
-    { findUserByUserName } as never,
+    { findUserByUserName, findUserByUserId } as never,
     { getValueByUserIdTypeAndPurpose, upsertIdentity } as never,
     identityCrypto as never,
     { bumpVersion: async () => 1 } as never,
@@ -174,6 +177,7 @@ function createService(options: IServiceOptions) {
   return {
     service,
     findUserByUserName,
+    findUserByUserId,
     getValueByUserIdTypeAndPurpose,
     upsertIdentity,
     setOpaqueServerStateCache,
@@ -352,7 +356,7 @@ describe('opaque.core：password 身份加密落库与读回（①）', () => {
       identity: oldRecord,
     })
 
-    await expect(service.finishChangePassword(USER_NAME, newRecord, EM)).resolves.toBe(true)
+    await expect(service.finishChangePassword(USER_ID, newRecord, EM)).resolves.toBe(true)
 
     expect(identityCrypto.encryptValue).toHaveBeenCalledExactlyOnceWith(newRecord)
     expect(identityCrypto.generateValueHash).toHaveBeenCalledExactlyOnceWith(newRecord)
@@ -389,7 +393,7 @@ describe('opaque.core：password 身份加密落库与读回（①）', () => {
     // 前置：该用户没有 password identity 行（旧实现 update 未命中仍返回 true = 静默 no-op）
     expect(getIdentityRow()).toBeNull()
 
-    await expect(service.finishChangePassword(USER_NAME, record, EM)).resolves.toBe(true)
+    await expect(service.finishChangePassword(USER_ID, record, EM)).resolves.toBe(true)
 
     expect(upsertIdentity).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
@@ -440,6 +444,70 @@ describe('opaque.core：password 身份加密落库与读回（①）', () => {
     // 方案 a：解密失败也走完 fake 等量计算 + 一次 SERVER_STATE 写（F-45 的结构等价）
     expect(setOpaqueServerStateCache).toHaveBeenCalledOnce()
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('reason: credential-format-stale'))
+  })
+})
+
+/**
+ * P1（架构复审）：口令写腿按 **userId** 定位。
+ *
+ * 攻击面：AT 里的 `userName` 是登录时快照。管理员把账号 A 改名后，旧名可以被
+ * 新账号 B 复用；A 的旧 AT 仍带旧名 —— 任何「按 userName 回查」的写腿都会落到 B
+ * 上（用 A 的 AT 改 B 的口令，或把 A 的新口令写进 B 的 identity）。
+ */
+describe('opaque.core.changePassword：按 userId 定位（改名 / 旧名复用）', () => {
+  const RENAMED = 'alice-renamed'
+  const OTHER_USER_ID = '99999999-9999-4999-8999-999999999999'
+
+  it('startChangePassword：AT 旧名被他人复用也不影响 —— 按 userId 取当前 userName 作为 OPAQUE identifier', async () => {
+    const { service, findUserByUserId, findUserByUserName } = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: null,
+    })
+
+    // 服务端真实状态：USER_ID 已改名；旧名此时属于另一个账号
+    findUserByUserId.mockResolvedValueOnce({ id: USER_ID, userName: RENAMED })
+    findUserByUserName.mockResolvedValueOnce({ id: OTHER_USER_ID, userName: USER_NAME })
+
+    const { clientRegistrationState, registrationRequest } = opaque.client.startRegistration({
+      password: 'spec-renamed-password',
+    })
+
+    const registrationResponse = await service.startChangePassword(USER_ID, registrationRequest)
+
+    expect(typeof registrationResponse).toBe('string')
+    expect(findUserByUserId).toHaveBeenCalledExactlyOnceWith(USER_ID)
+    expect(findUserByUserName).not.toHaveBeenCalled()
+
+    // 强判据：服务端用**当前** userName（RENAMED）作为 userIdentifier —— 用旧名
+    // 完成 registration 会逐字不一致而失败。
+    expect(() =>
+      opaque.client.finishRegistration({
+        clientRegistrationState,
+        registrationResponse,
+        password: 'spec-renamed-password',
+        identifiers: { client: RENAMED, server: APP_NAME },
+      }),
+    ).not.toThrow()
+  })
+
+  it('finishChangePassword：按 userId 写 identity（旧名属于他人也不串号）', async () => {
+    const record = createRegistrationRecord('spec-renamed-finish')
+    const { service, findUserByUserId, findUserByUserName, upsertIdentity } = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: null,
+    })
+
+    findUserByUserId.mockResolvedValueOnce({ id: USER_ID, userName: RENAMED })
+    findUserByUserName.mockResolvedValueOnce({ id: OTHER_USER_ID, userName: USER_NAME })
+
+    await expect(service.finishChangePassword(USER_ID, record, EM)).resolves.toBe(true)
+
+    expect(findUserByUserId).toHaveBeenCalledExactlyOnceWith(USER_ID, EM)
+    expect(findUserByUserName).not.toHaveBeenCalled()
+    expect(upsertIdentity).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ userId: USER_ID, type: 'password', purpose: 'login' }),
+      EM,
+    )
   })
 })
 

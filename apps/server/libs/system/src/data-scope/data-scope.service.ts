@@ -235,9 +235,17 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
       return { mode: WalnutAdminConstDataScopeMode.CUSTOM, deptIds: [] }
     }
 
-    const orderedRoleIds = await this.roleRepoService.findRoleIdsByUserId(userId, em)
-    const roles =
-      orderedRoleIds.length > 0 ? await this.roleRepoService.findByIds(orderedRoleIds, em) : []
+    const boundRoleIds = await this.roleRepoService.findRoleIdsByUserId(userId, em)
+    const boundRoles =
+      boundRoleIds.length > 0 ? await this.roleRepoService.findByIds(boundRoleIds, em) : []
+
+    // AUTHZ-03：数据权限只认用户所在账号域的角色 —— 跨 realm 的历史绑定
+    // （例如 app 角色误挂到 admin 用户）不能把 root / 全量部门语义带进来。
+    // orderedRoleIds 同步收窄：resolver 的 SWITCH 判定按「绑定序首个有效角色」回退，
+    // 把域外角色留在序列里会让 currentRole 指向一个不在 roleSnapshots 里的 id。
+    const userRealm = user.realm ?? 'admin'
+    const roles = boundRoles.filter((role) => (role.realm ?? 'admin') === userRealm)
+    const orderedRoleIds = roles.map((role) => role.id)
 
     const roleSnapshots: IWalnutAdminDataScopeRoleSnapshot[] = roles.map((role) => ({
       id: role.id,

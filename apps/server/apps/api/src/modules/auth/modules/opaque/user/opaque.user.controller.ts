@@ -14,6 +14,7 @@ import {
   assertEndpointClientAllowed,
   AuthCookieService,
   AuthOpaqueCoreService,
+  AuthOpaqueReauthSettingService,
   AuthPasswordService,
   AuthSignoutService,
   AuthSuccessDTO,
@@ -43,6 +44,7 @@ import {
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorFunctionalGuard,
   WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorThrottle,
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
 import { SysLogAuthSharedService } from '@walnut-server/system'
@@ -277,7 +279,9 @@ export class AuthOpaqueUserController {
     // P1-9：改密前必须已有再认证证明（旧口令 / 已验证身份的 OTP）；只验不消费。
     await this.authPasswordService.assertReauthTicket(user.userId, deviceId, dto.reauthToken)
 
-    return this.authOpaqueCoreService.startChangePassword(user.userName, dto.start)
+    // P1（架构复审）：按 AT 的 userId 定位，不按 userName —— 改名 / 旧名复用
+    // 不能把改密落到另一个账号。
+    return this.authOpaqueCoreService.startChangePassword(user.userId, dto.start)
   }
 
   @Post('change-password/finish')
@@ -313,18 +317,23 @@ export class AuthOpaqueUserController {
       ctx.em,
     )
 
-    return this.authOpaqueCoreService.finishChangePassword(user.userName, dto.finish, ctx.em)
+    return this.authOpaqueCoreService.finishChangePassword(user.userId, dto.finish, ctx.em)
   }
 
   // ─── P1-9 再认证（register / change-password 的前置证明） ───────────────────
 
   @Post('reauth/start')
   @HttpCode(HttpStatus.OK)
+  @WalnutAdminDecoratorFunctionalGuard<IWalnutAdminConstAppSettingAuthOpaqueKeys>(
+    WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE,
+    'authEnable',
+  )
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'Start re-auth with the current login password (OPAQUE, no token issued)',
     primitive: 'string',
   })
+  @WalnutAdminDecoratorThrottle(AuthOpaqueReauthSettingService)
   async reauthStart(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -337,11 +346,16 @@ export class AuthOpaqueUserController {
 
   @Post('reauth/finish')
   @HttpCode(HttpStatus.OK)
+  @WalnutAdminDecoratorFunctionalGuard<IWalnutAdminConstAppSettingAuthOpaqueKeys>(
+    WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE,
+    'authEnable',
+  )
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'Finish re-auth with the current login password; returns a one-time ticket',
     DTO: AuthOpaqueReauthTicketDTO,
   })
+  @WalnutAdminDecoratorThrottle(AuthOpaqueReauthSettingService)
   async reauthFinish(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -359,6 +373,10 @@ export class AuthOpaqueUserController {
 
   @Post('reauth/otp/send')
   @HttpCode(HttpStatus.OK)
+  @WalnutAdminDecoratorFunctionalGuard<IWalnutAdminConstAppSettingAuthOpaqueKeys>(
+    WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE,
+    'authEnable',
+  )
   @ApiWalnutOkResponse({
     description: 'Send re-auth OTP to the verified login email/phone on file',
     primitive: 'boolean',
@@ -375,6 +393,10 @@ export class AuthOpaqueUserController {
 
   @Post('reauth/otp/verify')
   @HttpCode(HttpStatus.OK)
+  @WalnutAdminDecoratorFunctionalGuard<IWalnutAdminConstAppSettingAuthOpaqueKeys>(
+    WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE,
+    'authEnable',
+  )
   @ApiWalnutOkResponse({
     description: 'Verify re-auth OTP and return a one-time ticket',
     DTO: AuthOpaqueReauthTicketDTO,

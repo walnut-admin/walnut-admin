@@ -2,7 +2,7 @@ import type { IWalnutAdminBlacklistRepository } from '@walnut-server/ip'
 import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
-import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import { AppTechCacheAppSettingsService, AppTechCacheAuthzService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
 import { runAfterCommit, WalnutPGConnectionName } from '@walnut-server/db'
 
@@ -35,6 +35,8 @@ export class AppSettingRepositoryService implements IWalnutAdminBlacklistReposit
     private readonly dataSource: DataSource,
 
     private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
+
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
 
     private readonly dataScopeService: DataScopeService,
   ) {}
@@ -90,6 +92,8 @@ export class AppSettingRepositoryService implements IWalnutAdminBlacklistReposit
 
       if (doc && isWalnutDataScopeSettingKey(key)) {
         await this.dataScopeService.bumpEpoch()
+        // AUTHZ-02：effective roleMode 变更 ⇒ 全员旧 AT / 旧 authz 快照立即失效
+        await this.cacheAuthzService.bumpGlobalVersion()
       }
     })
   }

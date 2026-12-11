@@ -25,6 +25,8 @@ function createProvider(
     snapshot?: Record<string, unknown> | null
     roles?: Array<{ id: string; roleName: string; status: boolean; realm: string }>
     boundRoleIds?: string[]
+    /** 角色菜单的 realm（AUTHZ-03 跨域过滤用；缺省 admin） */
+    menuRealm?: string
   } = {},
 ) {
   const version = 3
@@ -81,8 +83,14 @@ function createProvider(
         {
           ...role,
           menusList: [
-            { meta: { permission: `menu:${role.roleName}:read` } },
-            { meta: { permission: `menu:${role.roleName}:write` } },
+            {
+              realm: options.menuRealm ?? 'admin',
+              meta: { permission: `menu:${role.roleName}:read` },
+            },
+            {
+              realm: options.menuRealm ?? 'admin',
+              meta: { permission: `menu:${role.roleName}:write` },
+            },
           ],
         },
       ]
@@ -265,5 +273,99 @@ describe('rbacAuthorizationProvider：权限派生', () => {
       'system:user:list',
       'system:user:create',
     ])
+  })
+})
+
+describe('rbacAuthorizationProvider：AUTHZ-01 SWITCH 快照收窄', () => {
+  const roles = [
+    { id: ROLE_ROOT, roleName: Role.ROOT, status: true, realm: 'admin' },
+    { id: ROLE_ADMIN, roleName: Role.ADMIN, status: true, realm: 'admin' },
+  ]
+
+  it('快照全量 junction（root+admin）+ current=admin → roleNames 只保留当前角色', async () => {
+    const ctx = createProvider({
+      roles,
+      snapshot: {
+        av: 3,
+        roleIds: [ROLE_ROOT, ROLE_ADMIN],
+        roleNames: [Role.ROOT, Role.ADMIN],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        currentRole: ROLE_ADMIN,
+        currentRoleName: Role.ADMIN,
+        mfaSetup: false,
+        realm: 'admin',
+      },
+    })
+
+    const snapshot = await ctx.provider.getRoles(USER_ID, 'admin', 'admin-web')
+
+    expect(snapshot.roleIds).toEqual([ROLE_ADMIN])
+    expect(snapshot.roleNames).toEqual([Role.ADMIN])
+    expect(snapshot.currentRole).toBe(ROLE_ADMIN)
+    expect(snapshot.currentRoleName).toBe(Role.ADMIN)
+    expect(ctx.roleRepo.findByIds).not.toHaveBeenCalled()
+  })
+
+  it('快照残留「全量 junction 派生」的 permissions → SWITCH 下不复用，按有效角色重算（不拿 root 全量）', async () => {
+    const ctx = createProvider({
+      roles,
+      snapshot: {
+        av: 3,
+        roleIds: [ROLE_ROOT, ROLE_ADMIN],
+        roleNames: [Role.ROOT, Role.ADMIN],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        currentRole: ROLE_ADMIN,
+        currentRoleName: Role.ADMIN,
+        mfaSetup: false,
+        realm: 'admin',
+        permissions: ['system:user:list', 'system:user:create', 'system:user:delete'],
+      },
+    })
+
+    const permissions = await ctx.provider.getPermissions(USER_ID, 'admin', 'admin-web')
+
+    expect(permissions).toEqual(['menu:admin:read', 'menu:admin:write'])
+    expect(ctx.cachePermissions.getRealmPermissions).not.toHaveBeenCalled()
+    expect(permissions).not.toContain('system:user:list')
+  })
+
+  it('effective COMBINE + current=admin + junction 有 root → 仍按 root 取 realm 全量', async () => {
+    const ctx = createProvider({
+      roles,
+      snapshot: {
+        av: 3,
+        roleIds: [ROLE_ROOT, ROLE_ADMIN],
+        roleNames: [Role.ROOT, Role.ADMIN],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.COMBINE,
+        currentRole: ROLE_ADMIN,
+        currentRoleName: Role.ADMIN,
+        mfaSetup: false,
+        realm: 'admin',
+      },
+    })
+
+    const permissions = await ctx.provider.getPermissions(USER_ID, 'admin', 'admin-web')
+
+    expect(permissions).toEqual(['system:user:list', 'system:user:create'])
+    expect(ctx.cachePermissions.setRealmPermissions).toHaveBeenCalledWith('admin', [
+      'system:user:list',
+      'system:user:create',
+    ])
+  })
+})
+
+describe('rbacAuthorizationProvider：AUTHZ-03 账号域过滤', () => {
+  it('角色菜单带 app realm 时，admin 域权限串不包含它', async () => {
+    const ctx = createProvider({
+      roles: [{ id: ROLE_ADMIN, roleName: Role.ADMIN, status: true, realm: 'admin' }],
+      boundRoleIds: [ROLE_ADMIN],
+      menuRealm: 'app',
+    })
+
+    await expect(ctx.provider.getPermissions(USER_ID, 'admin', 'admin-web')).resolves.toEqual([])
+    expect(ctx.cachePermissions.setRolePermissions).toHaveBeenCalledWith(ROLE_ADMIN, [])
   })
 })

@@ -1,3 +1,4 @@
+import type { IWalnutAdminAuthzLiveSnapshot } from '@walnut-server/cache'
 import type { IWalnutAdminDataScopeDescriptor } from '@walnut-server/db'
 import type {
   IWalnutAdminAuthorizationProvider,
@@ -63,13 +64,16 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
         snapshot.effectiveRoleMode ??
         (await this.resolveEffectiveRoleMode(userId, snapshot.roleMode))
 
+      // AUTHZ-01：快照里的 roleIds / roleNames 是**登录时的全量 junction**。SWITCH
+      // 语义下只有当前角色生效 —— 直接用全量集合会让「root + 低权角色」的用户在
+      // currentRole 切到低权角色后仍凭 root 拿到全量权限 / 通过 @HasRole(root)。
+      // 这里按 effectiveRoleMode 收窄成有效集合（与 computeRoles 同逻辑）。
+      const effective = this.effectiveRolesFromSnapshot(snapshot, effectiveRoleMode)
+
       return {
-        roleIds: snapshot.roleIds,
-        roleNames: snapshot.roleNames as RoleType[],
+        ...effective,
         roleMode: snapshot.roleMode,
         effectiveRoleMode,
-        currentRole: snapshot.currentRole,
-        currentRoleName: snapshot.currentRoleName,
         mfaSetup: snapshot.mfaSetup,
         realm: snapshot.realm ?? requestedRealm,
       }
@@ -103,28 +107,112 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     return computed
   }
 
+  /**
+   * 把快照的全量角色集合按 effectiveRoleMode 收窄成「实际生效」集合（AUTHZ-01）。
+   *
+   * - COMBINE：全部绑定角色都生效（原样返回）；
+   * - SWITCH：只保留 currentRole；当前角色不在绑定集（已停用 / 被移除）时回退
+   *   绑定集首角色（与 `computeRoles` / `SysRoleSharedService.getCoreMenus` 同口径）；
+   * - 空集合：保持空（fail-closed，不把「没有角色」解释成 visitor/root）。
+   */
+  private effectiveRolesFromSnapshot(
+    snapshot: IWalnutAdminAuthzLiveSnapshot,
+    effectiveRoleMode: string,
+  ): Pick<
+    IWalnutAdminAuthorizationRoleSnapshot,
+    'roleIds' | 'roleNames' | 'currentRole' | 'currentRoleName'
+  > {
+    if (effectiveRoleMode === WalnutAdminConstRoleMode.COMBINE) {
+      return {
+        roleIds: snapshot.roleIds,
+        roleNames: snapshot.roleNames as RoleType[],
+        currentRole: snapshot.currentRole,
+        currentRoleName: snapshot.currentRoleName,
+      }
+    }
+
+    // SWITCH：currentRole 仍在绑定集 → 只保留它
+    const index =
+      snapshot.currentRole !== null ? snapshot.roleIds.indexOf(snapshot.currentRole) : -1
+    if (index >= 0) {
+      return {
+        roleIds: [snapshot.roleIds[index]!],
+        roleNames: [snapshot.roleNames[index] as RoleType],
+        currentRole: snapshot.currentRole,
+        currentRoleName: snapshot.roleNames[index] ?? snapshot.currentRoleName,
+      }
+    }
+
+    // 当前角色已失效 → 回退绑定集首角色（快照按 junction 顺序写入，roleIds/roleNames 对齐）
+    const firstRoleId = snapshot.roleIds[0]
+    if (firstRoleId === undefined) {
+      return {
+        roleIds: [],
+        roleNames: [],
+        currentRole: null,
+        currentRoleName: snapshot.currentRoleName,
+      }
+    }
+
+    return {
+      roleIds: [firstRoleId],
+      roleNames: [snapshot.roleNames[0] as RoleType],
+      currentRole: firstRoleId,
+      currentRoleName: snapshot.roleNames[0] ?? snapshot.currentRoleName,
+    }
+  }
+
+  /**
+   * 快照里已固化的 `permissions` 是否仍然可信（AUTHZ-01 的缓存面）。
+   *
+   * 修复前的快照可能把「全量 junction（含 root）」派生出的权限串写进同一把键。
+   * SWITCH 下只要原始快照不止一个角色，就不能复用这份权限串 —— 必须按有效角色
+   * 集合重算（角色维度缓存仍在，重算成本只有一次 Redis 读）。
+   */
+  private canReuseCachedPermissions(
+    snapshot: IWalnutAdminAuthzLiveSnapshot,
+    effectiveRoleSnapshot: IWalnutAdminAuthorizationRoleSnapshot,
+  ): boolean {
+    if (!Array.isArray(snapshot.permissions)) {
+      return false
+    }
+
+    if (effectiveRoleSnapshot.effectiveRoleMode === WalnutAdminConstRoleMode.COMBINE) {
+      return true
+    }
+
+    // SWITCH：原始快照必须已经是「单角色」（新写回形态）且与有效角色一致
+    if (snapshot.roleIds.length === 0) {
+      return effectiveRoleSnapshot.roleIds.length === 0
+    }
+
+    return (
+      snapshot.roleIds.length === 1 &&
+      effectiveRoleSnapshot.roleIds.length === 1 &&
+      snapshot.roleIds[0] === effectiveRoleSnapshot.roleIds[0]
+    )
+  }
+
   async getPermissions(userId: string, realm?: string, clientType?: string): Promise<string[]> {
     const requestedRealm = realm ?? 'admin'
     const version = await this.cacheAuthzService.getVersion(userId)
     const snapshot = await this.cacheAuthzService.getLiveSnapshot(userId, version)
 
+    // 角色面统一经 getRoles：它会补算 effectiveRoleMode 并按 SWITCH 收窄集合
+    const roleSnapshot = await this.getRoles(userId, realm, clientType)
+
     if (
       snapshot !== null &&
       (snapshot.realm ?? 'admin') === requestedRealm &&
-      Array.isArray(snapshot.permissions)
+      this.canReuseCachedPermissions(snapshot, roleSnapshot)
     ) {
-      return snapshot.permissions
+      return snapshot.permissions!
     }
-
-    // 快照存在但没有权限面（登录/刷新只写角色面）→ 统一走 getRoles 拿角色快照
-    // （它会补算 effectiveRoleMode 并处理 realm 不匹配）。
-    const roleSnapshot = await this.getRoles(userId, realm, clientType)
 
     const permissions = await this.computePermissions(roleSnapshot)
 
-    // 回写用户级快照的权限面（同一把键；角色面字段保持原值）。
-    // 只在版本未变、且已有快照属于**同一 realm** 时回写：跨 realm 请求不能把
-    // 另一个账号域的快照覆盖成空权限。
+    // 回写用户级快照的权限面（同一把键）。角色面**写有效集合**，不再回写全量
+    // junction（AUTHZ-01）；只在版本未变、且已有快照属于同一 realm 时回写。
     const versionAfter = await this.cacheAuthzService.getVersion(userId)
     if (versionAfter === version) {
       try {
@@ -135,13 +223,12 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
         }
         await this.cacheAuthzService.setLiveSnapshot(userId, {
           av: version,
-          roleIds: latest?.roleIds ?? roleSnapshot.roleIds,
-          roleNames: latest?.roleNames ?? roleSnapshot.roleNames,
+          roleIds: roleSnapshot.roleIds,
+          roleNames: roleSnapshot.roleNames,
           roleMode: latest?.roleMode ?? roleSnapshot.roleMode,
-          effectiveRoleMode:
-            latest?.effectiveRoleMode ?? roleSnapshot.effectiveRoleMode ?? roleSnapshot.roleMode,
-          currentRole: latest?.currentRole ?? roleSnapshot.currentRole,
-          currentRoleName: latest?.currentRoleName ?? roleSnapshot.currentRoleName,
+          effectiveRoleMode: roleSnapshot.effectiveRoleMode,
+          currentRole: roleSnapshot.currentRole,
+          currentRoleName: roleSnapshot.currentRoleName,
           mfaSetup: latest?.mfaSetup ?? roleSnapshot.mfaSetup,
           realm: latest?.realm ?? roleSnapshot.realm,
           permissions,
@@ -271,7 +358,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
 
     const permissions = new Set<string>()
     for (const roleId of snapshot.roleIds) {
-      const rolePermissions = await this.getRolePermissions(roleId)
+      const rolePermissions = await this.getRolePermissions(roleId, snapshot.realm)
       for (const permission of rolePermissions) {
         permissions.add(permission)
       }
@@ -280,14 +367,16 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     return [...permissions]
   }
 
-  private async getRolePermissions(roleId: string): Promise<string[]> {
+  private async getRolePermissions(roleId: string, realm: string): Promise<string[]> {
     const cached = await this.cachePermissionsService.getRolePermissions(roleId)
     if (cached !== null && cached !== undefined) {
       return cached
     }
 
     const [role] = await this.roleRepoService.findRolesWithPopulatedMenus([roleId])
+    // AUTHZ-03：角色菜单可能跨 realm（历史脏数据 / 误配），权限串只取本账号域菜单
     const permissions = (role?.menusList ?? [])
+      .filter((menu) => (menu.realm ?? 'admin') === realm)
       .map((menu) => menu.meta?.permission)
       .filter(
         (permission): permission is string => typeof permission === 'string' && permission !== '',

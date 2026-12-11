@@ -67,10 +67,13 @@ export class AuthGoogleStrategy extends PassportStrategy(
         throw new Error('Google Client ID is not configured')
       }
 
-      // 远程 JWKS 依据 token header 的 kid 选键；未命中时按 cooldown 重新拉取
+      // 远程 JWKS 依据 token header 的 kid 选键；未命中时按 cooldown 重新拉取。
+      // P1（安全复审）：显式钉死 RS256 —— Google id_token 只用 RSA；不传 algorithms
+      // 时 jose 会接受 JWKS 里任意可用的 alg（算法降级面）。
       const { payload } = await jwtVerify(idToken, this.jwks, {
         issuer: ['https://accounts.google.com', 'accounts.google.com'],
         audience: clientId,
+        algorithms: ['RS256'],
       })
 
       // AUTHZ-10：不校验 email_verified 时，非 Gmail 邮箱的账号可信度不足

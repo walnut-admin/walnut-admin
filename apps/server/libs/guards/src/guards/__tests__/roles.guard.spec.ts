@@ -29,7 +29,11 @@ function createContext(user: Record<string, unknown> | null): ExecutionContext {
   } as unknown as ExecutionContext
 }
 
-function createGuard(roleMetadata: unknown, roleMode: unknown = undefined): WalnutAdminGuardRole {
+function createGuard(
+  roleMetadata: unknown,
+  roleMode: unknown = undefined,
+  provider?: unknown,
+): WalnutAdminGuardRole {
   const reflector = {
     getAllAndOverride: (key: string) => {
       if (key === WalnutAdminConstDecoratorRoleMetadataKey.ROLE) {
@@ -42,7 +46,7 @@ function createGuard(roleMetadata: unknown, roleMode: unknown = undefined): Waln
     },
   } as unknown as Reflector
 
-  return new WalnutAdminGuardRole(reflector)
+  return new WalnutAdminGuardRole(reflector, provider as never)
 }
 
 const SWITCH_USER = {
@@ -142,6 +146,78 @@ describe('role guard：P0-5 / AUTHZ-30 live 判定', () => {
     await expect(
       guard.canActivate(
         createContext({
+          roleMode: WalnutAdminConstRoleMode.SWITCH,
+          currentRoleName: Role.ADMIN,
+          roleNames: [Role.ADMIN, Role.ROOT],
+        }),
+      ),
+    ).resolves.toBe(true)
+  })
+})
+
+describe('role guard：AUTHZ-01 effectiveRoleMode（SWITCH 击穿）', () => {
+  function provider(snapshot: {
+    roleMode: string
+    effectiveRoleMode: string
+    roleNames: string[]
+    currentRoleName: string
+  }) {
+    return {
+      getRoles: async () => ({
+        roleIds: ['effective-role'],
+        roleNames: snapshot.roleNames,
+        roleMode: snapshot.roleMode,
+        effectiveRoleMode: snapshot.effectiveRoleMode,
+        currentRole: 'effective-role',
+        currentRoleName: snapshot.currentRoleName,
+        mfaSetup: false,
+        realm: 'admin',
+      }),
+      getPermissions: async () => [],
+      getDataScope: async () => ({ mode: 'ALL', deptIds: [] }),
+    }
+  }
+
+  it('global=SWITCH + 行值 COMBINE + junction 有 root、current=visitor → 40106（旧口径凭 root 短路放行）', async () => {
+    const guard = createGuard(
+      Role.ROOT,
+      undefined,
+      provider({
+        roleMode: WalnutAdminConstRoleMode.COMBINE,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        roleNames: [Role.VISITOR],
+        currentRoleName: Role.VISITOR,
+      }),
+    )
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          userId: 'u1',
+          roleMode: WalnutAdminConstRoleMode.COMBINE,
+          currentRoleName: Role.VISITOR,
+          roleNames: [Role.ADMIN, Role.ROOT],
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionNoAccessRolePermission)
+  })
+
+  it('global=COMBINE + 行值 SWITCH + current=admin → @HasRole(root) 按 effective 集合放行', async () => {
+    const guard = createGuard(
+      Role.ROOT,
+      undefined,
+      provider({
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.COMBINE,
+        roleNames: [Role.ADMIN, Role.ROOT],
+        currentRoleName: Role.ADMIN,
+      }),
+    )
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          userId: 'u1',
           roleMode: WalnutAdminConstRoleMode.SWITCH,
           currentRoleName: Role.ADMIN,
           roleNames: [Role.ADMIN, Role.ROOT],

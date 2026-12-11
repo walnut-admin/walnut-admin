@@ -73,10 +73,12 @@ export class WalnutAdminGuardPermission implements CanActivate {
     // P2-1：角色快照来自端口（实时 membership，不再是 AT 里的登录快照）
     const snapshot = await this.authorizationProvider.getRoles(user.userId, user.realm, user.ct)
 
-    // root 短路：COMBINE 看 roleNames 集合（不依赖首位），SWITCH 只看当前角色
-    // （AUTHZ-05；`includes` 语义由 P0-5 确立）
+    // root 短路：**effectiveRoleMode**（AUTHZ-01）—— 行值 SWITCH 在 GLOBAL=COMBINE
+    // 下应合并全部角色，反过来 GLOBAL=SWITCH 下即使行值 COMBINE 也只认当前角色。
+    // COMBINE 看 roleNames 集合（不依赖首位），SWITCH 只看当前角色
+    // （AUTHZ-05；`includes` 语义由 P0-5 确立）。
     const isRoot = isWalnutAdminRootActor(
-      snapshot.roleMode,
+      snapshot.effectiveRoleMode,
       snapshot.roleNames,
       snapshot.currentRoleName,
     )
@@ -84,10 +86,10 @@ export class WalnutAdminGuardPermission implements CanActivate {
       return true
     }
 
-    // visitor specific handle：仅 SWITCH + 当前 visitor 生效；白名单外的数组按 every
-    // （fail-closed）。visitor 的权限串由角色显式授予（AUTHZ-06 已删除「全菜单」特例）。
+    // visitor specific handle：仅 effective SWITCH + 当前 visitor 生效；白名单外的数组
+    // 按 every（fail-closed）。visitor 的权限串由角色显式授予（AUTHZ-06 已删除「全菜单」特例）。
     if (
-      snapshot.roleMode === WalnutAdminConstRoleMode.SWITCH &&
+      snapshot.effectiveRoleMode === WalnutAdminConstRoleMode.SWITCH &&
       snapshot.currentRoleName === Role.VISITOR
     ) {
       const permissions = Array.isArray(payloadPermission) ? payloadPermission : [payloadPermission]

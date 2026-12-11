@@ -3,6 +3,7 @@ import { SysUserIdentitySharedModule } from '@walnut-server/identity'
 import { AuthOpaqueCoreModule } from '../opaque/core/opaque.core.module'
 import { AuthSignoutModule } from '../signout/signout.module'
 import { AuthPasswordService } from './auth-password.service'
+import { AuthOpaqueReauthSettingService } from './reauth.setting.service'
 
 /**
  * P1-9 口令安全域（libs 落点）：
@@ -18,7 +19,7 @@ import { AuthPasswordService } from './auth-password.service'
  */
 @Module({
   imports: [AuthOpaqueCoreModule, AuthSignoutModule, SysUserIdentitySharedModule],
-  providers: [AuthPasswordService],
-  exports: [AuthPasswordService],
+  providers: [AuthPasswordService, AuthOpaqueReauthSettingService],
+  exports: [AuthPasswordService, AuthOpaqueReauthSettingService],
 })
 export class AuthPasswordModule {}

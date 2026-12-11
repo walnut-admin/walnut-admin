@@ -8,6 +8,7 @@ import {
   WalnutAdminExceptionYouAreBot,
 } from '@walnut-server/exceptions/business/auth'
 import { AppCapJS } from '@walnut-server/security/cap/cap.service'
+import { ClientType } from '@walnut/contract'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardCap } from '../cap.guard'
 
@@ -259,5 +260,74 @@ describe('cap guard：Risk 没留下 decision 时按端点分级（批次 8 / B2
 
     await expect(guard.canActivate(context)).resolves.toBe(true)
     expect(request).toMatchObject({ riskDegraded: 'risk-recommendation-missing' })
+  })
+})
+
+describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安全复审）', () => {
+  function createGuardWithPolicy() {
+    const resolveByClientType = vi.fn(async (clientType: string) => ({
+      realm: 'admin',
+      clientType,
+      allowConcurrent: true,
+      shareToken: false,
+      maxSessions: 5,
+      onNewLogin: 'reject',
+      replaceScope: 'same_client',
+      absoluteTtlSeconds: null,
+      // 关键：admin-desktop 档位 requireCap=false；admin-web 档位 requireCap=true
+      requireDevice: true,
+      requireSign: true,
+      requireCap: clientType !== ClientType.ADMIN_DESKTOP,
+      requireMfa: false,
+      status: true,
+    }))
+
+    const guard = new WalnutAdminGuardCap(
+      { getAllAndOverride: () => false } as never,
+      {
+        runWithLock: vi.fn(async (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
+      } as never,
+      {
+        getCapTokenCache: vi.fn(async () => null),
+        setCapTokenCache: vi.fn(async () => undefined),
+      } as never,
+      { markChallengeHandled: vi.fn(async () => undefined) } as never,
+      { resolveByClientType } as never,
+    )
+
+    return { guard, resolveByClientType }
+  }
+
+  it('伪造 x-client-type: admin-desktop 的匿名 login/otp 请求仍按 admin-web 档位被 CAP 拦截（40116）', async () => {
+    const { guard, resolveByClientType } = createGuardWithPolicy()
+
+    const request = {
+      isPostman: false,
+      method: 'POST',
+      path: '/w/v1/auth/otp/verify',
+      // 未登录：没有 request.user / AT ct
+      headers: { 'x-client-type': ClientType.ADMIN_DESKTOP },
+      body: { clientType: ClientType.ADMIN_DESKTOP },
+      query: {},
+      signedCookies: {},
+      risk: {
+        comprehensive: {
+          recommendation: { shouldChallenge: true, criticalFactors: [] },
+        },
+      },
+    }
+
+    const context = {
+      switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: () => function capGuardSpecHandler() {},
+      getClass: () => class CapGuardSpecController {},
+    } as unknown as ExecutionContext
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapInteractionRequired,
+    )
+
+    // 档位解析必须用默认端，而不是攻击者自报的 admin-desktop
+    expect(resolveByClientType).toHaveBeenCalledExactlyOnceWith(ClientType.ADMIN_WEB)
   })
 })

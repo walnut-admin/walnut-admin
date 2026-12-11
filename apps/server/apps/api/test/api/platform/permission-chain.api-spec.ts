@@ -472,7 +472,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     expect(bodyOf(aesRes).data).not.toHaveProperty('privateKeyPem')
   })
 
-  it('P2-16：admin 改角色 menus → 该角色用户的 AUTH:PERMISSIONS 立即失效（守卫拒绝直到重拉）', async () => {
+  it('P2-16：admin 改角色 menus → 旧快照不可达（av 失效）并 40120，重登后按新授权计算', async () => {
     const fixture = seedFixture!
     // 前置：缓存已写（GET /auth/permissions 是唯一写入口）
     const pull = await user.root('GET', user.apiPath('/auth/permissions'))
@@ -500,10 +500,10 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     })
     expectOk(updateRes, 'role menus replaced')
 
-    // P2-16 翻转：此前缓存不清 —— 守卫继续沿旧权限串放行。现在 after-commit 反查
-    // sys_user_role 并清该用户全部设备键；P0-2（2026-12-10）起同时 INCR 授权版本 ——
-    // 旧 AT 的下一次请求是 **40120**（不再等到过期，也不再只是 40105）。
-    expect(await user.hasWalnutCacheKey(permissionCacheKey(fixture, user))).toBe(false)
+    // P1（性能复审）：bumpVersion **不再**按用户 SCAN 删快照 —— 快照键内嵌 av，
+    // 版本 INCR 后旧键不可达、由 TTL 自然回收。这里断言旧键仍在（不 SCAN）+ 下一次
+    // 请求是 40120（证明不可达，而不是靠删除保证正确性）。
+    expect(await user.hasWalnutCacheKey(permissionCacheKey(fixture, user))).toBe(true)
 
     const deniedRes = await user.root('POST', user.apiPath('/app/demo/list'), {
       filters: [{ field: 'demoString', op: 'like', value: demoGroup }],

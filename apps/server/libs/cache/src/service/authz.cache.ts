@@ -7,6 +7,7 @@ import {
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
+import { runAfterCommit } from '@walnut-server/db'
 import { AppTechCacheService } from '../cache.service'
 import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
 
@@ -18,8 +19,8 @@ import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
  * `request.user`，权限/角色/MFA 守卫因此都读同一份 live 数据。
  *
  * 失效链：任何授权输入变化（角色整组替换、角色授权/停用、用户禁用/软删、改密、
- * 全端登出）→ `bumpVersion`（INCR + 删快照）。旧 AT 的 `av` 落后 ⇒ 下一次请求 40120；
- * 刷新后新 AT 用实时 DB 重建快照。
+ * 全端登出、改名）→ `bumpVersion`（INCR；**不** SCAN 删快照）。旧 AT 的 `av` 落后 ⇒
+ * 下一次请求 40120；刷新后新 AT 用实时 DB 重建快照。
  *
  * Redis 形态：
  * - `AUTH:USER:VERSION:<userId>` 纯整数（无 TTL）。**键丢失的真实语义**：读回 0，等价于
@@ -28,6 +29,8 @@ import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
  *   这不是「误放」：该路径的可信状态本来就是版本 0，不存在被降级掉的更高版本。
  *   注意 Redis **连接错误不会被兜底成 0**（`getNumber` 直接抛出），因此不会把故障
  *   静默转成「全员版本 0」。
+ * - `AUTH:USER:VERSION:GLOBAL` 全局授权世代（AUTHZ-02）：`app.functional.role` 设置
+ *   变更时 INCR；`getVersion` = user + global，全员旧 AT 立即失效。
  * - `AUTH:USER:AUTHZ:<userId>:<av>` JSON 快照，TTL = AT 有效期（与 token 同寿命）。
  *
  * P2 收口（2026-12-11）：**用户级授权快照只有一个键**（旧的 `AUTH:USER:LIVE:<userId>`
@@ -96,13 +99,30 @@ export class AppTechCacheAuthzService {
   }
 
   /**
-   * @description 当前授权版本。
+   * 全局授权世代键（AUTHZ-02）：`app.functional.role` 等「影响所有用户 effective
+   * 语义」的设置变更只 INCR 这一把键，`getVersion` 返回 user + global 之和 ——
+   * 全部旧 AT 下一次请求即 40120，不需要 SCAN 清逐个用户的快照。
+   */
+  private getGlobalVersionKey() {
+    return `${WalnutAdminConstAppCacheKeys.AUTH_USER_VERSION}:GLOBAL`
+  }
+
+  /**
+   * @description 当前授权版本（用户维度 + 全局世代）。
    *
-   * 键不存在 = 0（该用户从未 bump 过）：这是初值，不是「读失败兜底」—— Redis 连接
+   * 键不存在 = 0（从未 bump 过）：这是初值，不是「读失败兜底」—— Redis 连接
    * 错误会原样抛出（`getNumber` 不 catch），不会把一次故障伪装成「全员版本 0」。
+   *
+   * 加法是单调的：任一维度 INCR 都会让旧 AT 的 `av` 落后。用户维度变更只影响本人；
+   * 全局维度变更（AUTHZ-02 的 effective role 设置）让全员旧 AT 失效。
    */
   async getVersion(userId: string): Promise<number> {
-    return this.cacheService.getNumber(this.getVersionKey(userId))
+    const [userVersion, globalVersion] = await Promise.all([
+      this.cacheService.getNumber(this.getVersionKey(userId)),
+      this.cacheService.getNumber(this.getGlobalVersionKey()),
+    ])
+
+    return userVersion + globalVersion
   }
 
   /**
@@ -141,25 +161,45 @@ export class AppTechCacheAuthzService {
   }
 
   /**
-   * @description 授权输入已变更：版本 +1 并删掉实时快照（在事务提交后调用）
+   * @description 授权输入已变更：版本 +1（快照键带 av，旧键 TTL 自然回收）
+   *
+   * P1（性能/事件复审）：
+   * - **不再**按用户 `delByPattern(AUTH:USER:AUTHZ:<user>:*)` —— 快照键内嵌 av，版本
+   *   INCR 后旧键不可达，TTL（= AT 有效期）自然回收；大角色批量 bump 时每次 SCAN
+   *   会把 Redis 打满。正确性由「键含 av」保证，不依赖删除。
+   * - socket 踢人事件走 `runAfterCommit`：事务内 bump（角色/改密/登出路径）必须等
+   *   DB 提交后再断开实时连接，避免回滚后误踢；无事务上下文时 runAfterCommit
+   *   立即执行（纯单测 / cron 行为不变）。
    */
   async bumpVersion(userId: string): Promise<number> {
     const version = await this.cacheService.incr(this.getVersionKey(userId))
-    // 快照键带 av，版本变化后旧键天然不可达；这里按 pattern 清掉历史快照，
-    // 只做卫生回收（避免大量 av 版本键在 TTL 前堆积），不影响正确性。
-    await this.cacheService.delByPattern(
-      `${WalnutAdminConstAppCacheKeys.AUTH_USER_AUTHZ}:${userId}:*`,
-    )
     this.logger.log(`Authz version bumped: userId=${userId}, version=${version}`)
 
     // P2 收口：旧 AT 在 HTTP 面已 40120，但已建立的 socket 连接不会再发 HTTP 请求 ——
     // 通知实时面按 userId 主动断开，避免「权限已收、实时事件照收」。
     // best-effort：监听器异常由 event-emitter 隔离，不影响版本失效本身。
-    this.eventEmitter?.emit(WalnutAdminConstAppEvent.AUTH_AUTHZ_VERSION_BUMPED, {
-      userId,
-      version,
-    } satisfies IWalnutAdminAuthzVersionBumpedEvent)
+    await runAfterCommit(async () => {
+      this.eventEmitter?.emit(WalnutAdminConstAppEvent.AUTH_AUTHZ_VERSION_BUMPED, {
+        userId,
+        version,
+      } satisfies IWalnutAdminAuthzVersionBumpedEvent)
+    })
 
+    return version
+  }
+
+  /**
+   * @description 全局授权世代 +1（AUTHZ-02）
+   *
+   * 用于 `app.functional.role` 这类「不改任何一行的 membership、但改变所有用户
+   * effective roleMode」的设置：INCR 全局键后 `getVersion`（user + global）对全员
+   * 变化，旧 AT 下一次请求即 40120，旧快照键带旧 av 不可达。无 SCAN、无 N 次写。
+   *
+   * `version` 返回全局维度的新值（调用方一般不看；事件面按 userId 踢人不适用全局）。
+   */
+  async bumpGlobalVersion(): Promise<number> {
+    const version = await this.cacheService.incr(this.getGlobalVersionKey())
+    this.logger.log(`Authz global version bumped: version=${version}`)
     return version
   }
 

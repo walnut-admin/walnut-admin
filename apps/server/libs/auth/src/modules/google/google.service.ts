@@ -108,6 +108,10 @@ export class AuthGoogleService {
         }
 
         // Step 2: 未绑定 —— 同邮箱复用（Google 已证明邮箱所有权）
+        //
+        // P1（安全复审）：复用的前提是这条邮箱身份**已验证且启用**。未验证的本地
+        // 邮箱行只证明「有人填过这个地址」，不能作为「Google 已证明所有权」的等价物；
+        // 停用行更不能被 OAuth 登录复活。两种情况都拒绝（同邮箱不能建第二行 identity）。
         const emailIdentity = await this.userIdentityRepoService.findByValueHash(
           WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
           WalnutAdminConstSysUserIdentityPurpose.LOGIN,
@@ -116,6 +120,14 @@ export class AuthGoogleService {
         )
 
         if (emailIdentity) {
+          if (emailIdentity.verified !== true || emailIdentity.status !== true) {
+            this.logger.warn(
+              `Google email reuse rejected: identity not verified/enabled ` +
+                `(userId=${emailIdentity.userId}, verified=${String(emailIdentity.verified)}, status=${String(emailIdentity.status)})`,
+            )
+            throw new WalnutAdminExceptionSignupBanned()
+          }
+
           const user = await this.sysUserRepoService.findUserByUserId(emailIdentity.userId, manager)
           if (!user) {
             this.logger.error(

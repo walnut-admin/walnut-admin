@@ -10,6 +10,7 @@ import {
 import { SysAuthModule } from '@walnut-server/auth'
 import { WalnutConfigModule } from '@walnut-server/config'
 import { WalnutModule } from '@walnut-server/db'
+import { WalnutAdminAuthorizationModule } from '@walnut-server/guards'
 import { SysIdentityModule } from '@walnut-server/identity'
 // 注意是**子路径**，不是 '@walnut-server/security' barrel —— barrel 里同时导出 cap.service，
 // 那会把 new Cap() 重新拉回 worker 的求值闭包（G1 会立刻红）。
@@ -44,7 +45,9 @@ import { AppScheduleModule } from './schedule.composition'
  * 与 AppModule 的关系是「**子集**，不是替代」：AppModule 继续是 api + cli 的全量图
  * （apps/cli/src/export-openapi.ts 依赖它，削薄它 = openapi 丢路径），worker 换的是**入口**。
  *
- * 三件容易漏掉的东西（漏了就是启动期 DI 报错，不会静默）：
+ * 四件容易漏掉的东西（漏了就是启动期 DI 报错，不会静默）：
+ * - WalnutAdminAuthorizationModule：@Global 端口绑定（WALNUT_ADMIN_AUTHORIZATION_PROVIDER），
+ *   AppKeyCurrentGuard 只认端口（AppModule 有它、core 曾经漏引 → worker 启动期解析失败）；
  * - WalnutAdminDataScopePolicyModule：@Global 端口绑定，基类仓库只认
  *   WALNUT_ADMIN_DATA_SCOPE_POLICY，不 fail-open；
  * - SysDeviceKickModule：@Global 端口绑定，实现注入 SocketService；
@@ -58,6 +61,12 @@ import { AppScheduleModule } from './schedule.composition'
     WalnutConfigModule,
     AppI18nModule,
     WalnutModule,
+
+    // 授权端口绑定（WALNUT_ADMIN_AUTHORIZATION_PROVIDER，@Global）：必须先进图 ——
+    // AppKeyModule 里的 AppKeyCurrentGuard 按端口注入，worker 没有 api 的 AppModule，
+    // 缺这一条会在 createApplicationContext 启动期解析失败（P0 架构复审）。
+    // 放在 AppKeyModule 之前是「绑定先于消费方」的显式顺序。
+    WalnutAdminAuthorizationModule,
 
     // cron 归属：与 api 共用同一判据（WORKER_STANDALONE=true 时 api 让位）
     AppScheduleModule,

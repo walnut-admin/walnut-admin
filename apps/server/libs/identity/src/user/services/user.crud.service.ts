@@ -108,9 +108,16 @@ export class SysUserCrudService {
     // —— 未给列不进 UPDATE；`dto.roles !== undefined` 的判据仍按原 dto 走（滤掉不影响）。
     const updated = await this.sysUserBasicRepo.update(id, omitUndefined(dto), em)
 
-    // P0-2：授权输入是否变化（角色集合 / 启停 / 角色模式）。只改资料/部门不 bump。
+    // P0-2：授权输入是否变化（角色集合 / 启停 / 角色模式 / 登录名）。只改资料/部门不 bump。
+    //
+    // 登录名（userName）也是授权输入：AT 里的 userName 是登录 / 口令写腿曾经使用的
+    // 定位键（P1 已改为 userId，但改名后旧 AT 仍携带旧名），且改名会让旧名可被新账号
+    // 复用 —— 任何按旧名回查的路径都必须先随改名失效。统一 bump av（旧 AT 立即 40120）。
     const authorizationChanged =
-      dto.roles !== undefined || dto.status !== undefined || dto.roleMode !== undefined
+      dto.roles !== undefined ||
+      dto.status !== undefined ||
+      dto.roleMode !== undefined ||
+      dto.userName !== undefined
 
     // 架构复审 P0：版本 INCR 必须在事务提交**之前**（失败即回滚/5xx，不得 fail-open）。
     // 若 DB 稍后回滚，版本多涨一次是 fail-closed（旧 AT 被多拒一次），可接受。

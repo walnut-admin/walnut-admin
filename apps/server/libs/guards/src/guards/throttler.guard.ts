@@ -7,7 +7,8 @@ import isNil from 'lodash/isNil.js'
 // Note: IWalnutAdminThrottleConfigProvider interface has been moved to @walnut-server/types/walnut-admin/guard.d.ts
 // as IWalnutAdminThrottleConfigProvider
 
-const THROTTLE_SERVICE_KEY = Symbol('THROTTLE_SERVICE')
+/** 端级动态限流的目标 service 元数据键（导出供架构/单测断言装饰器接线） */
+export const THROTTLE_SERVICE_KEY = Symbol('THROTTLE_SERVICE')
 
 export function WalnutAdminDecoratorThrottle(service: Type<IWalnutAdminThrottleConfigProvider>) {
   return SetMetadata(THROTTLE_SERVICE_KEY, service)

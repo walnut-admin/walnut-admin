@@ -49,7 +49,8 @@ export class AuthOpaqueAdminService {
       throw new WalnutAdminExceptionBadRequest()
     }
 
-    return this.authOpaqueCoreService.startChangePassword(user.userName!, dto.start)
+    // P1（架构复审）：按 userId 定位（user 行已从 dto.id 读出）—— 与用户端改密同口径
+    return this.authOpaqueCoreService.startChangePassword(user.id, dto.start)
   }
 
   async finishChangePassword(
@@ -65,7 +66,7 @@ export class AuthOpaqueAdminService {
       throw new WalnutAdminExceptionBadRequest()
     }
 
-    await this.authOpaqueCoreService.finishChangePassword(user.userName!, dto.finish, em)
+    await this.authOpaqueCoreService.finishChangePassword(user.id, dto.finish, em)
 
     await this.signoutService.doSignout(
       user.id,

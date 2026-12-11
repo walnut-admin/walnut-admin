@@ -63,8 +63,8 @@ export const AUTH_OTP_PURPOSE = {
 export type IAuthOtpPurpose = (typeof AUTH_OTP_PURPOSE)[keyof typeof AUTH_OTP_PURPOSE]
 
 interface IPasswordResetTicketPayload {
+  /** 重置目标账号（票绑定 userId；finish 只按它定位，不按调用方传入的 userName） */
   userId: string
-  userName: string
   identifier: string
   type: IOtpType
 }
@@ -304,12 +304,21 @@ export class AuthPasswordService {
 
     const start = await this.opaqueCoreService.startRegister(user.userName!, registrationRequest)
     const resetToken = randomBytes(32).toString('hex')
+    const tokenHash = digest(resetToken)
+
+    // RESET-01：每个用户只保留一枚有效重置票 —— 签发新票前清掉上一枚（连同索引），
+    // 避免多枚驻留 / 旧票在改密后仍可重放。
+    await this.clearPreviousResetTokens(user.id)
 
     await this.cacheService.set(
       this.resetTokenKey(resetToken),
-      { userId: user.id, userName: user.userName!, identifier, type },
+      { userId: user.id, identifier, type },
       { t: WalnutAdminConstAppCacheType.AUTH, ttl: AUTH_PASSWORD_RESET_TOKEN_TTL_SECONDS },
     )
+    await this.cacheService.set(this.resetTokenIndexKey(user.id), [tokenHash], {
+      t: WalnutAdminConstAppCacheType.AUTH,
+      ttl: AUTH_PASSWORD_RESET_TOKEN_TTL_SECONDS,
+    })
 
     // userName 必须回给客户端：OPAQUE 客户端 finishRegistration 的 `identifiers.client`
     // 要与服务端 `createRegistrationResponse` 的 userIdentifier 逐字一致。
@@ -341,9 +350,13 @@ export class AuthPasswordService {
       throw new WalnutAdminExceptionInvalidCredential()
     }
 
+    // RESET-01：成功消费后清掉该用户其余重置票（索引 + 各票键），避免旧票重放。
+    await this.clearPreviousResetTokens(ticket.userId)
+
     // ① identity 写腿（含 authzVersion INCR，P0-2）；② 全端下线（撤 RT + 清会话 +
     //    再次 INCR，幂等递增无副作用）。两步同 em：口令写失败则整体回滚。
-    await this.opaqueCoreService.finishChangePassword(ticket.userName, registrationRecord, em)
+    // P1（架构复审）：按 ticket.userId 定位（票绑定 userId），不再用 userName 回查。
+    await this.opaqueCoreService.finishChangePassword(ticket.userId, registrationRecord, em)
 
     await this.signoutService.doSignout(
       ticket.userId,
@@ -358,6 +371,38 @@ export class AuthPasswordService {
 
   private resetTokenKey(token: string) {
     return `${WalnutAdminConstAppCacheKeys.AUTH_PASSWORD_RESET}:${digest(token)}`
+  }
+
+  /** 用户维度的重置票索引（值为 token digest 数组）；用于「一人一票」与成功后的清理 */
+  private resetTokenIndexKey(userId: string) {
+    return `${WalnutAdminConstAppCacheKeys.AUTH_PASSWORD_RESET}:INDEX:${userId}`
+  }
+
+  /**
+   * 清掉某用户上一枚重置票（索引 GETDEL + 逐键删除）。
+   *
+   * best-effort：缓存删除失败不应让「签发新票 / 已完成的重置」变成 500 —— 旧票仍有
+   * 600s TTL 自然回收，安全语义由「finish 时 userId 绑定 + 一次性 GETDEL」保证。
+   */
+  private async clearPreviousResetTokens(userId: string) {
+    try {
+      const previous = await this.cacheService.take<string[]>(this.resetTokenIndexKey(userId))
+      if (Array.isArray(previous)) {
+        await Promise.all(
+          previous.map(async (tokenHash) => {
+            await this.cacheService.del(
+              `${WalnutAdminConstAppCacheKeys.AUTH_PASSWORD_RESET}:${tokenHash}`,
+            )
+          }),
+        )
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Failed to clear previous password reset tokens for userId ${userId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    }
   }
 
   /**

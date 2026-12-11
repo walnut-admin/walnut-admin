@@ -234,10 +234,8 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
       sessionId: SESSION_ID,
     })
     expect(repo.argsOf('create')?.[1]).toBe(EM)
-    expect(generateJwtRefreshToken).toHaveBeenCalledWith('jti-new', SESSION_ID, {
-      realm: 'admin',
-      ct: 'admin-web',
-    })
+    // 179346：RT JWT 只签 jti/sid，端与域以 RT 行为准
+    expect(generateJwtRefreshToken).toHaveBeenCalledWith('jti-new', SESSION_ID)
   })
 
   it('复用分支（已有历史行且未撤销现役行缺失）：返回旧 jti 并保持 revoked=false', async () => {

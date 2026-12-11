@@ -168,7 +168,8 @@ export const WALNUT_DATA_SCOPE_EXEMPT_ENTITIES: ReadonlyArray<IWalnutAdminDataSc
   },
   {
     entity: AuthClientPolicyEntity,
-    reason: '端级登录/会话策略是全局共享配置（realm × clientType），登录链在 ALS 上下文之外读取',
+    reason:
+      '端级登录/会话策略是全局共享配置（每 clientType 一行，realm 由映射推导），登录链在 ALS 上下文之外读取',
   },
   // ── ② 登录/安全面系统表 ───────────────────────────────────────────────────
   {

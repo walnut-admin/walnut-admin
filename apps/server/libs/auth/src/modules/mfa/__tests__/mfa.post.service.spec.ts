@@ -62,6 +62,8 @@ describe('authMfaPostVerification：P0-1 trusted 语义', () => {
       DEVICE_ID,
       SESSION_ID,
       EM,
+      // RT-01：MFA 链只有 AT —— 轮换必须绑定 AT 的 userId
+      { userId: USER_ID },
     )
     expect(mocks.emit).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({

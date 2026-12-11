@@ -37,6 +37,11 @@ function makeCache() {
       store.delete(key)
       return value
     }),
+    del: vi.fn(async (key: string) => {
+      const existed = store.has(key)
+      store.delete(key)
+      return existed ? true : null
+    }),
   }
 }
 
@@ -268,12 +273,11 @@ describe('authPasswordService：忘记口令', () => {
     expect(result.expiresIn).toBe(AUTH_PASSWORD_RESET_TOKEN_TTL_SECONDS)
     expect(mocks.opaqueCore.startRegister).toHaveBeenCalledWith('spec', 'registration-request')
 
-    // reset token 同样只以哈希落缓存；值是重置载荷
+    // reset token 同样只以哈希落缓存；值是重置载荷（不含 userName —— finish 按 userId 定位）
     const [key] = [...mocks.cache.store.keys()] as [string]
     expect(key).not.toContain(result.resetToken)
     expect(mocks.cache.store.get(key)).toMatchObject({
       userId: USER_ID,
-      userName: 'spec',
       identifier: 'a@b.c',
       type: 'email',
     })
@@ -293,7 +297,7 @@ describe('authPasswordService：忘记口令', () => {
     )
 
     expect(mocks.opaqueCore.finishChangePassword).toHaveBeenCalledWith(
-      'spec',
+      USER_ID,
       'registration-record',
       EM,
     )
@@ -304,6 +308,40 @@ describe('authPasswordService：忘记口令', () => {
     )
 
     await expect(mocks.service.finishReset(resetToken, 'registration-record', EM)).rejects.toThrow(
+      WalnutAdminExceptionInvalidCredential,
+    )
+  })
+
+  it('reset-01：重新签发会作废旧票（一人一票），成功消费后旧票不可重放', async () => {
+    const mocks = makeService()
+
+    const first = await mocks.service.startReset('email', 'a@b.c', '123456', 'registration-request')
+    const second = await mocks.service.startReset(
+      'email',
+      'a@b.c',
+      '123456',
+      'registration-request',
+    )
+
+    // 第二枚签发时，第一枚的 token 键已被清理（索引 GETDEL + 逐键删除）
+    await expect(mocks.service.finishReset(first.resetToken, 'record-1', EM)).rejects.toThrow(
+      WalnutAdminExceptionInvalidCredential,
+    )
+
+    // 只有最新一枚可用；成功后被消费且索引清空
+    await expect(mocks.service.finishReset(second.resetToken, 'record-2', EM)).resolves.toBe(true)
+    expect(mocks.opaqueCore.finishChangePassword).toHaveBeenCalledExactlyOnceWith(
+      USER_ID,
+      'record-2',
+      EM,
+    )
+    expect([...mocks.cache.store.keys()]).toEqual([])
+
+    // 旧票（以及刚被消费的票）都不可重放
+    await expect(mocks.service.finishReset(first.resetToken, 'record-3', EM)).rejects.toThrow(
+      WalnutAdminExceptionInvalidCredential,
+    )
+    await expect(mocks.service.finishReset(second.resetToken, 'record-3', EM)).rejects.toThrow(
       WalnutAdminExceptionInvalidCredential,
     )
   })

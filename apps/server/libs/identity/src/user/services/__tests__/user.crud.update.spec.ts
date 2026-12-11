@@ -93,6 +93,17 @@ describe('userCrudService.update：AUTHZ-07 safe role 写路径', () => {
     expect(mocks.bumpVersion).toHaveBeenCalledExactlyOnceWith(TARGET_ID)
   })
 
+  it('userName 变更 → 授权版本 INCR（旧 AT 的旧名立即失效，旧名可安全复用）', async () => {
+    const mocks = makeService()
+
+    await mocks.service.update(TARGET_ID, { userName: 'renamed-user' }, EM)
+
+    expect(mocks.update).toHaveBeenCalledOnce()
+    expect(mocks.bumpVersion).toHaveBeenCalledExactlyOnceWith(TARGET_ID)
+    // 旧 AT 的 userName 是登录 / 口令写腿的展示值；版本 INCR 即令其失效（旧名可复用）
+    expect(mocks.invalidateForUser).toHaveBeenCalledExactlyOnceWith(TARGET_ID)
+  })
+
   it('只改资料（nickName）→ 不 bump（不制造无意义掉线）', async () => {
     const mocks = makeService()
 

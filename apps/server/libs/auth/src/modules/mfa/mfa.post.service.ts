@@ -59,11 +59,16 @@ export class AuthMfaPostVerificationService implements IIdentityMfaPostVerificat
     // revoke-and-insert（2026-10-27）：轮换返回 { accessToken, jti } —— jti 是新 RT 行
     // 的 jti，必须逐层透传给 verify controller 回种 RT_JTI cookie（旧 jti 行已撤销，
     // 不回种新 jti 客户端下次 refresh 必 40102）
+    //
+    // RT-01（2026-12-11 安全复审）：本链只有 AT、没有 RT 签名 —— 把 AT 的 userId 作为
+    // 期望归属传给轮换（行上 userId/deviceId 不一致 → 40102，legacy sid NULL → 40101），
+    // 否则「A 的 AT + B 的 jti」可换出 B 的 AT。
     const rotated = await this.authRefreshSharedService.getNewAccessToken(
       jti,
       deviceId,
       sessionId,
       em,
+      { userId },
     )
 
     // P2-6：第二因子验证通过（step-up）；放在轮换成功之后，失败不产生成功事件

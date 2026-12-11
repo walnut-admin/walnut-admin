@@ -31,21 +31,26 @@ function createService(docExists: boolean) {
       calls.push('bump')
     },
   } as never
+  const cacheAuthz = {
+    bumpGlobalVersion: async () => {
+      calls.push('bump-authz')
+    },
+  } as never
 
   return {
-    service: new AppSettingRepositoryService(dataSource, cacheAppSettings, dataScope),
+    service: new AppSettingRepositoryService(dataSource, cacheAppSettings, cacheAuthz, dataScope),
     calls,
     saved,
   }
 }
 
-describe('updateAppSettingByKey → 数据权限 epoch', () => {
-  it('写 app.functional.role：重提取缓存后 bump', async () => {
+describe('updateAppSettingByKey → 数据权限 epoch / 全局 authz 世代', () => {
+  it('写 app.functional.role：重提取缓存后 bump 数据权限 + 全局 authz 世代（AUTHZ-02）', async () => {
     const ctx = createService(true)
 
     await ctx.service.updateAppSettingByKey('app.functional.role', '{"scope":"global"}')
 
-    expect(ctx.calls).toEqual(['extract', 'bump'])
+    expect(ctx.calls).toEqual(['extract', 'bump', 'bump-authz'])
     expect(ctx.saved).toHaveLength(1)
   })
 

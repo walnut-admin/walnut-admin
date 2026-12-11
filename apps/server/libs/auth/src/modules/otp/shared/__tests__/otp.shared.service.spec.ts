@@ -1,12 +1,14 @@
 import { Logger } from '@nestjs/common'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { digestLogIdentifier } from '../../../shared/log-privacy'
 import { OtpSharedService } from '../otp.shared.service'
 
 /**
  * P0-7（2026-12-10）：OTP 验证码安全闭环。
  *
  * 判据：
- * 1. 验证码**永不进日志**（任何级别）；
+ * 1. 验证码**永不进日志**（任何级别）；P3（安全复审）起 identifier（邮箱/手机号）
+ *    也只打摘要，不打原文；
  * 2. 邮件通道走原子消费（`consumeVerifyCode`：比对 + 失败计数 + 命中即删）；
  * 3. 短信通道带 bizId 与失败计数（阿里云码无法本地比对，语义由计数 + 一次性 bizId 兜住）；
  * 4. 缓存键带 purpose（登录 / 身份绑定 / 敏感操作不共用码）；
@@ -96,7 +98,32 @@ describe('otpSharedService.sendVerifyCode：P0-7 日志与 purpose', () => {
       .map((arg) => String(arg))
       .join('\n')
     expect(allLogs).not.toContain(String(code))
-    expect(allLogs).toContain(IDENTIFIER)
+    // P3：identifier 原文不得进日志；只允许摘要
+    expect(allLogs).not.toContain(IDENTIFIER)
+    expect(allLogs).toContain(digestLogIdentifier(IDENTIFIER))
+  })
+
+  it('p3：send / verify / 锁定日志都不落 identifier 原文（邮箱与手机号）', async () => {
+    const logSpy = vi.spyOn(Logger.prototype, 'log')
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn')
+    const mocks = makeService()
+    const phone = '13800000000'
+
+    await mocks.service.sendVerifyCode('email', IDENTIFIER, 'zh_CN', USER_ID, 'identity:security')
+    await mocks.service.verifyCode('email', IDENTIFIER, '654321', USER_ID, 'identity:security')
+    await mocks.service.sendVerifyCode('sms', phone, 'zh_CN', USER_ID, 'identity:login')
+    mocks.getVerifyCodeFailures.mockResolvedValueOnce(5)
+    await mocks.service.verifyCode('sms', phone, '000000', USER_ID, 'identity:login')
+
+    const allLogs = [...logSpy.mock.calls, ...warnSpy.mock.calls]
+      .flat()
+      .map((arg) => String(arg))
+      .join('\n')
+
+    expect(allLogs).not.toContain(IDENTIFIER)
+    expect(allLogs).not.toContain(phone)
+    expect(allLogs).toContain(digestLogIdentifier(IDENTIFIER))
+    expect(allLogs).toContain(digestLogIdentifier(phone))
   })
 
   it('短信通道：本地不落码，userId/purpose 随 job 传给 processor', async () => {

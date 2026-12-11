@@ -4,7 +4,10 @@
  * 判据（`data-scope-system-channel.drift.spec.ts`）：`apps/api/src/**` 与 `libs/**` 下
  * 任何文件出现下列用法，必须在本表登记 owner + reason：
  * - `withWalnutSystemManager(`（repo 级系统通道：绕过 ALS 描述符 / RLS 天花板）；
- * - `WalnutAdminDecoratorDataScopeSystemChannel()`（handler 级系统通道标记）。
+ * - `WalnutAdminDecoratorDataScopeSystemChannel()`（handler 级系统通道标记）；
+ * - `withWalnutRlsTransaction(` + `WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS`
+ *   （guard / 登录前置阶段自管 RLS system 事务，绕过请求事务的 actor 天花板）；
+ * - `runAsSystem(`（ALS 系统通道标记；仅测试/定义处出现时不需要登记）。
  *
  * 约束（A4 验收口径）：系统通道只允许用于**登录前置**与**系统任务**；管理面「按 id
  * 操作用户」的端点必须走 `DataScopeService.assertUserInScope`（应用层收口），不得
@@ -15,7 +18,7 @@ export interface IDataScopeSystemChannelExemption {
   /** 相对 `apps/server/` 的路径（正斜杠） */
   file: string
   /** 用法形态 */
-  kind: 'with-walnut-system-manager' | 'decorator'
+  kind: 'with-walnut-system-manager' | 'with-walnut-rls-transaction' | 'run-as-system' | 'decorator'
   /** 资源所有者（模块 / 责任方） */
   owner: string
   /** 为什么必须绕过数据权限（登录前置 / 系统任务 / 全局组织数据） */
@@ -75,6 +78,34 @@ export const DATA_SCOPE_SYSTEM_CHANNEL_EXEMPTIONS: IDataScopeSystemChannelExempt
     kind: 'decorator',
     owner: 'app-domain/monitor',
     reason: '在线心跳（JwtOptional）允许匿名上报，请求可能没有登录用户',
+  },
+  {
+    file: 'libs/auth/src/modules/google/google.service.ts',
+    kind: 'with-walnut-rls-transaction',
+    owner: 'auth/google',
+    reason:
+      'Google 登录前置：validateGoogle 在 guard 阶段（早于请求事务拦截器）执行，没有 ALS 描述符；必须用独立 system RLS 事务查/建用户与 OAuth 绑定',
+  },
+  {
+    file: 'libs/auth/src/modules/oauth/gitee/gitee.service.ts',
+    kind: 'with-walnut-rls-transaction',
+    owner: 'auth/oauth/gitee',
+    reason:
+      'Gitee 登录前置：guard 阶段无 ALS 描述符，按 provider 身份查/建用户必须走独立 system RLS 事务',
+  },
+  {
+    file: 'libs/auth/src/modules/oauth/github/github.service.ts',
+    kind: 'with-walnut-rls-transaction',
+    owner: 'auth/oauth/github',
+    reason:
+      'GitHub 登录前置：guard 阶段无 ALS 描述符，按 provider 身份查/建用户必须走独立 system RLS 事务',
+  },
+  {
+    file: 'libs/auth/src/modules/otp/otp.service.ts',
+    kind: 'with-walnut-rls-transaction',
+    owner: 'auth/otp',
+    reason:
+      'OTP 登录前置：passport strategy（guard 阶段）早于请求事务，按 identifier 查/建用户必须走独立 system RLS 事务',
   },
   {
     file: 'apps/api/src/modules/auth/modules/google/google.controller.ts',

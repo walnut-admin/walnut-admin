@@ -18,6 +18,7 @@ import {
   WalnutAdminExceptionDeviceNotAcceptable,
 } from '@walnut-server/exceptions/base/406'
 import {
+  WalnutAdminExceptionAccessTokenExpired,
   WalnutAdminExceptionAuthzVersionStale,
   WalnutAdminExceptionClientMismatch,
   WalnutAdminExceptionClientNotAllowed,
@@ -138,10 +139,26 @@ export class AuthRefreshSharedService {
    * revoke-and-insert 轮换（2026-10-27）的重放拦截第一道闸 —— 旧行轮换即置
    * `revoked=true (reason=rotate)`，旧 jti 的任何后续请求（重放/错峰迟到）在 guard
    * 层就死，不再进入轮换事务。锁与重放判定的职责下沉到轮换事务（见 getNewAccessToken）。
+   *
+   * RT-01（2026-12-11 安全复审）：撤销分支（reuse detection / 绝对过期）是**有副作用**
+   * 的写腿。只持 AT 的调用方（MFA verify 的三个端点）没有 RT 签名，必须由 `caller`
+   * 先证明 RT 行归属（userId + deviceId 均一致）才允许触发这些副作用；否则 A 的 AT +
+   * B 的旧 jti 就能撤销 B 的设备 RT / 会话（DoS）。refresh 自身（RT JWT 验签）不传
+   * `caller` —— RT 签名即凭据，bearer 语义不变。
    */
-  async getTokenByJti(jti: string): Promise<string> {
+  async getTokenByJti(jti: string, caller?: { userId: string; deviceId: string }): Promise<string> {
     const target = await this.authRefreshRepo.findByJti(jti)
     if (!target) {
+      throw new WalnutAdminExceptionRefreshTokenExpired()
+    }
+
+    // RT-01：归属校验必须先于下面任何撤销写腿（handleRevokedRefreshToken /
+    // 绝对过期撤销）。不一致按「行不存在」口径 40102，且不泄露行是否存在。
+    if (
+      caller !== undefined &&
+      (target.userId !== caller.userId || target.deviceId !== caller.deviceId)
+    ) {
+      this.logger.warn(`Refresh entry denied: RT row owner mismatch (jti=${target.jti})`)
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
 
@@ -499,10 +516,8 @@ export class AuthRefreshSharedService {
     )
 
     const newJti = await this.tokenService.generateJTI()
-    const refreshToken = await this.tokenService.generateJwtRefreshToken(newJti, sessionId, {
-      realm: claims?.realm,
-      ct: claims?.clientType,
-    })
+    // 179346：RT JWT 只签 jti/sid（realm/ct 以行上的 client_type / realm 为准）
+    const refreshToken = await this.tokenService.generateJwtRefreshToken(newJti, sessionId)
     const encryptedToken = this.cryptoService.encrypt(refreshToken, this.RT_ENCRYPTION_KEY)
 
     await this.authRefreshRepo.create(
@@ -581,7 +596,6 @@ export class AuthRefreshSharedService {
         const refreshToken = await this.tokenService.generateJwtRefreshToken(
           oldDocument.jti,
           sessionId,
-          { realm, ct: clientType },
         )
         const encryptedToken = this.cryptoService.encrypt(refreshToken, this.RT_ENCRYPTION_KEY)
 
@@ -604,10 +618,7 @@ export class AuthRefreshSharedService {
         return oldDocument.jti
       } else {
         const jti = await this.tokenService.generateJTI()
-        const refreshToken = await this.tokenService.generateJwtRefreshToken(jti, sessionId, {
-          realm,
-          ct: clientType,
-        })
+        const refreshToken = await this.tokenService.generateJwtRefreshToken(jti, sessionId)
         const encryptedToken = this.cryptoService.encrypt(refreshToken, this.RT_ENCRYPTION_KEY)
 
         await this.authRefreshRepo.create(
@@ -797,6 +808,32 @@ export class AuthRefreshSharedService {
   }
 
   /**
+   * RT-01：MFA verify 链的调用者绑定校验（`options.userId` 提供时才生效）。
+   *
+   * 这些端点只有 AT（全局 JWT guard 已验签）而**没有** RT 签名，RT JWT 里的 jti 只是
+   * 客户端带来的一个随机串 —— 不绑定调用者就能做到「A 的 AT + B 的 jti」：
+   * 1. 轮换出 B 的 AT（身份混淆）；
+   * 2. 借撤销分支触发 B 的 RT / 会话撤销（DoS）。
+   *
+   * 因此归属不一致一律按 40102 拒绝，且必须在任何撤销写腿 / 轮换写腿之前完成。
+   * refresh 链（RT 签名已验）不传 userId，行为不变。
+   */
+  private assertMfaCallerOwnsRefreshToken(
+    record: AuthRefreshTokenEntity,
+    deviceId: string,
+    expectedUserId: string | undefined,
+  ) {
+    if (expectedUserId === undefined) {
+      return
+    }
+
+    if (record.userId !== expectedUserId || record.deviceId !== deviceId) {
+      this.logger.warn(`MFA refresh rotation denied: RT row owner mismatch (jti=${record.jti})`)
+      throw new WalnutAdminExceptionRefreshTokenExpired()
+    }
+  }
+
+  /**
    * @description refresh access token and refresh token together
    *
    * B7b 归一：refresh 表（含轮换写腿）与 user/role 读腿同为 PG —— 单 em 单事务，
@@ -812,17 +849,33 @@ export class AuthRefreshSharedService {
    * 实测出过 2×20000，故废弃）。返回 `{ accessToken, jti }` —— jti 是新行 jti，
    * 调用方（refresh / mfa / totp / webauthn 四个 HTTP 端点）必须用它回种 RT_JTI cookie，
    * 否则客户端下次 refresh 拿旧 jti 必 40102。
+   *
+   * RT-01（2026-12-11 安全复审）：MFA 链通过 `options.userId` 传入 **AT 的 userId**，
+   * 本方法据此把 RT 行绑定到调用者（userId + deviceId）。绑定失败 → 40102，不签发、
+   * 不产生任何撤销副作用；legacy 行（`session_id IS NULL`）不接受 MFA 轮换（40101，
+   * 客户端先 refresh 让 updateRefreshToken 回填 sid 后重试）。
    */
   async getNewAccessToken(
     jti: string,
     deviceId: string,
     sessionId: string,
     em?: EntityManager,
-    options?: { clientType?: string },
+    options?: {
+      clientType?: string
+      /** RT-01：仅持 AT 的调用方 userId（MFA verify 链）；refresh 链不传 */
+      userId?: string
+    },
   ): Promise<{ accessToken: string; jti: string }> {
     // P2（第二轮复审）：绝对过期的撤销必须在事务**外**完成 —— 事务内写后抛错会整体
     // 回滚，撤销落不了库（旧实现）。这里先用非事务读判一次，命中即撤 RT + 会话并 40123。
     const preCheck = await this.authRefreshRepo.findByJti(jti)
+
+    // RT-01：这个分支会按行撤销 RT + 会话 → 归属校验必须先做。否则 A 的 AT + B 的
+    // 已绝对过期 jti 就能撤销 B 的设备会话（DoS）。
+    if (preCheck !== null) {
+      this.assertMfaCallerOwnsRefreshToken(preCheck, deviceId, options?.userId)
+    }
+
     if (
       preCheck !== null &&
       !preCheck.revoked &&
@@ -848,6 +901,10 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
 
+    // RT-01：锁内读到行之后、任何撤销分支之前再校验一次归属（入口到事务之间行可能
+    // 被并发改写；这里以锁内快照为准）。
+    this.assertMfaCallerOwnsRefreshToken(record, deviceId, options?.userId)
+
     // token revoked（并发/顺序重放：胜者已把旧行置撤销，等锁者读到撤销行在此被拦；
     // P1-6：轮换旧 jti 超过宽限期被重放 → 撤销该设备全部会话 + 40124）
     if (record.revoked) {
@@ -869,6 +926,17 @@ export class AuthRefreshSharedService {
         `Refresh denied: session mismatch (jti=${record.jti}, rowSession=${record.sessionId}, tokenSession=${sessionId})`,
       )
       throw new WalnutAdminExceptionRefreshTokenExpired()
+    }
+
+    // RT-01②：legacy 行（session_id IS NULL）没有会话绑定，不接受 MFA 轮换 —— 否则
+    // 同用户同设备上另一端的会话可借它换发（sid 由调用方 AT 决定、行上无对照）。
+    // 返回 40101 引导客户端先走一次 refresh：updateRefreshToken 会用 RT JWT 的 sid
+    // 回填该列，之后 MFA verify 即可正常轮换。
+    if (options?.userId !== undefined && record.sessionId === null) {
+      this.logger.warn(
+        `MFA refresh rotation denied: legacy RT row without session_id (jti=${record.jti})`,
+      )
+      throw new WalnutAdminExceptionAccessTokenExpired()
     }
 
     // P1-2：跨端混用拒绝 —— 请求声明的端与 RT 行不一致。强制开关关闭时只观察

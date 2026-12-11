@@ -1,4 +1,5 @@
-import { CanActivate, ExecutionContext, Injectable, Logger } from '@nestjs/common'
+import type { IWalnutAdminAuthorizationProvider } from '../authorization/authorization.port'
+import { CanActivate, ExecutionContext, Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import {
   IWalnutAdminConstDecoratorRoleMode,
@@ -9,12 +10,26 @@ import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { WalnutAdminExceptionNoAccessRolePermission } from '@walnut-server/exceptions/business/auth'
 import { Role, RoleType } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
+import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
 
 @Injectable()
 export class WalnutAdminGuardRole implements CanActivate {
   private readonly logger = new Logger(WalnutAdminGuardRole.name)
 
-  constructor(private readonly reflector: Reflector) {}
+  constructor(
+    private readonly reflector: Reflector,
+    /**
+     * P1（AUTHZ-01）：effectiveRoleMode / 有效角色集合的唯一来源。
+     *
+     * `@Optional` 只为纯单测 / 最小上下文；生产组合根必定有
+     * `WalnutAdminAuthorizationModule` 的绑定。端口缺失时回退 `request.user`
+     * （JWT live snapshot）—— 但那份 `roleMode` 是用户行值、`roleNames` 是全量
+     * junction，不能单独承担 SWITCH 判定（这正是 AUTHZ-01 的击穿面）。
+     */
+    @Optional()
+    @Inject(WALNUT_ADMIN_AUTHORIZATION_PROVIDER)
+    private readonly authorizationProvider?: IWalnutAdminAuthorizationProvider,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const ctx = context.switchToHttp()
@@ -46,25 +61,34 @@ export class WalnutAdminGuardRole implements CanActivate {
       throw new WalnutAdminExceptionNoAccessRolePermission()
     }
 
-    // if current user role mode is combine
+    // P1（AUTHZ-01）：断言口径统一走授权端口的 effective 快照 ——
+    // `request.user.roleMode` 是用户行值、`roleNames` 是登录时全量 junction；
+    // SWITCH 下「root + 低权角色、currentRole=低权」的旧口径会让 @HasRole(root) 通过。
+    let roleMode: string = user.roleMode
+    let roleNames: RoleType[] = user.roleNames
+    let currentRoleName: RoleType = user.currentRoleName
+
+    if (this.authorizationProvider !== undefined) {
+      const snapshot = await this.authorizationProvider.getRoles(user.userId, user.realm, user.ct)
+      roleMode = snapshot.effectiveRoleMode
+      roleNames = snapshot.roleNames
+      currentRoleName = snapshot.currentRoleName as RoleType
+    }
+
+    // if current effective role mode is combine
     // and current user has root role, just return true
     // P0-5：`includes` 取代「首位角色」—— root 短路不应依赖展示顺序
-    if (user.roleMode === WalnutAdminConstRoleMode.COMBINE && user.roleNames.includes(Role.ROOT))
-      return true
+    if (roleMode === WalnutAdminConstRoleMode.COMBINE && roleNames.includes(Role.ROOT)) return true
 
-    // if current user role mode is switch
+    // if current effective role mode is switch
     // and current role is root
-    if (user.roleMode === WalnutAdminConstRoleMode.SWITCH && user.currentRoleName === Role.ROOT)
-      return true
+    if (roleMode === WalnutAdminConstRoleMode.SWITCH && currentRoleName === Role.ROOT) return true
 
-    // get role names
-    const allRoleNames = user.roleNames
+    // get role names（effective 集合：SWITCH 下只有当前角色）
+    const allRoleNames = roleNames
 
     // visitor specfic handle
-    if (
-      user.roleMode === WalnutAdminConstRoleMode.SWITCH &&
-      user.currentRoleName === Role.VISITOR
-    ) {
+    if (roleMode === WalnutAdminConstRoleMode.SWITCH && currentRoleName === Role.VISITOR) {
       // simply throw error
       // controller with role guard visitor cannot access
       throw new WalnutAdminExceptionNoAccessRolePermission()
@@ -77,7 +101,7 @@ export class WalnutAdminGuardRole implements CanActivate {
     if (Array.isArray(payloadRole)) {
       // and mode, use `every` to judge
       if (payloadRoleMode === WalnutAdminConstDecoratorRoleMode.AND) {
-        if (user.roleMode === WalnutAdminConstRoleMode.COMBINE) {
+        if (roleMode === WalnutAdminConstRoleMode.COMBINE) {
           // combine && and
           canNext = payloadRole.every((i) => allRoleNames.includes(i))
         } else {
@@ -93,12 +117,12 @@ export class WalnutAdminGuardRole implements CanActivate {
 
       // or mode, use `some` to judge
       if (payloadRoleMode === WalnutAdminConstDecoratorRoleMode.OR) {
-        if (user.roleMode === WalnutAdminConstRoleMode.COMBINE) {
+        if (roleMode === WalnutAdminConstRoleMode.COMBINE) {
           // combine && or
           canNext = allRoleNames.some((i) => payloadRole.includes(i))
         } else {
           // switch && or
-          canNext = payloadRole.includes(user.currentRoleName)
+          canNext = payloadRole.includes(currentRoleName)
         }
       }
     }
@@ -109,8 +133,8 @@ export class WalnutAdminGuardRole implements CanActivate {
     // 一个 SWITCH + visitor 的用户只要 junction 里有 root 就能过 @HasRole(root)。
     if (typeof payloadRole === 'string') {
       canNext =
-        user.roleMode === WalnutAdminConstRoleMode.SWITCH
-          ? user.currentRoleName === payloadRole
+        roleMode === WalnutAdminConstRoleMode.SWITCH
+          ? currentRoleName === payloadRole
           : allRoleNames.includes(payloadRole)
     }
 

@@ -133,6 +133,31 @@ describe('g3 · AppCoreModule 作用域（route A：worker 换入口，api 不�
     expect(guards).toEqual([])
   })
 
+  it('授权端口绑定在 core 图里，且先于 AppKeyModule（P0：AppKeyCurrentGuard 按端口注入）', () => {
+    // 背景：AppKeyCurrentGuard（AppKeyModule 的 provider）注入 WALNUT_ADMIN_AUTHORIZATION_PROVIDER，
+    // 绑定在 WalnutAdminAuthorizationModule。worker 走 AppCoreModule，图里没有 AppModule 的
+    // imports —— 漏引会让 createApplicationContext 在启动期解析失败（静态检查先兜住）。
+    //
+    // 注意：模块图走查遇到指向 barrel（@walnut-server/guards）的边会断，因此这里用
+    // **文件级闭包**证明绑定模块进图，顺序断言读组合根源码的 imports 书写序。
+    const closure = importClosure(CORE_MODULE_ENTRY)
+    expect(
+      closure.files.has('libs/guards/src/authorization/authorization.module.ts'),
+      'WalnutAdminAuthorizationModule 必须进 AppCoreModule 的文件级闭包',
+    ).toBe(true)
+
+    const coreSource = stripComments(readFileSync(resolve(SERVER_ROOT, CORE_MODULE_ENTRY), 'utf8'))
+    const bindingIndex = coreSource.lastIndexOf('WalnutAdminAuthorizationModule')
+    const consumerIndex = coreSource.lastIndexOf('AppKeyModule')
+
+    expect(
+      bindingIndex,
+      'AppCoreModule 必须装配 WalnutAdminAuthorizationModule',
+    ).toBeGreaterThanOrEqual(0)
+    expect(consumerIndex, 'AppCoreModule 必须装配 AppKeyModule（消费方）').toBeGreaterThanOrEqual(0)
+    expect(bindingIndex, '绑定模块必须排在消费方（AppKeyModule）之前').toBeLessThan(consumerIndex)
+  })
+
   it('tech-core 是 AppTechModule 的**子集**（两份名单防漂移）', () => {
     const [full] = moduleDeclarationsOf(TECH_MODULE_FILE)
     const [core] = moduleDeclarationsOf(TECH_CORE_MODULE_FILE)

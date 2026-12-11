@@ -9,6 +9,7 @@ import { AliyunSmsService, AppSmsService } from '@walnut-server/sms'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import { generateVerifyCode } from '@walnut-server/utils/general'
 import isNil from 'lodash/isNil.js'
+import { digestLogIdentifier } from '../../shared/log-privacy'
 import { OtpSettingService } from '../otp.setting.service'
 
 /**
@@ -46,7 +47,10 @@ export class OtpSharedService implements IIdentityOtpService {
     userId?: string,
     purpose: string = OTP_DEFAULT_PURPOSE,
   ): Promise<boolean> {
-    this.logger.log(`Sending ${type} verify code to: ${identifier}, purpose: ${purpose}`)
+    // P3（安全复审）：identifier 是邮箱/手机号，日志只留摘要（不可还原原文）
+    this.logger.log(
+      `Sending ${type} verify code to identifier(${digestLogIdentifier(identifier)}), purpose: ${purpose}`,
+    )
 
     // Get settings
     const codeFigure = await this.settingService.getVerifyFigure(type)
@@ -111,7 +115,9 @@ export class OtpSharedService implements IIdentityOtpService {
     userId?: string,
     purpose: string = OTP_DEFAULT_PURPOSE,
   ): Promise<boolean> {
-    this.logger.log(`Verifying ${type} code for: ${identifier}, purpose: ${purpose}`)
+    this.logger.log(
+      `Verifying ${type} code for identifier(${digestLogIdentifier(identifier)}), purpose: ${purpose}`,
+    )
 
     const codeTTL = await this.settingService.getVerifyTtl(type)
 
@@ -133,7 +139,7 @@ export class OtpSharedService implements IIdentityOtpService {
           )
         }
         this.logger.warn(
-          `SMS verify locked (attempts=${failures}): identifier=${identifier}, purpose=${purpose}`,
+          `SMS verify locked (attempts=${failures}): identifier(${digestLogIdentifier(identifier)}), purpose=${purpose}`,
         )
         return false
       }
@@ -149,7 +155,7 @@ export class OtpSharedService implements IIdentityOtpService {
 
       if (isNil(bizId)) {
         this.logger.warn(
-          `SMS verify rejected: bizId missing, identifier=${identifier}, purpose=${purpose}`,
+          `SMS verify rejected: bizId missing, identifier(${digestLogIdentifier(identifier)}), purpose=${purpose}`,
         )
         return false
       }

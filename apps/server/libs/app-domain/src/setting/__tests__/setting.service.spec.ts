@@ -74,10 +74,16 @@ function createService(beforeKey: string) {
       calls.push('bump')
     },
   }
+  const cacheAuthz = {
+    bumpGlobalVersion: async () => {
+      calls.push('bump-authz')
+    },
+  }
 
   const service = new AppSettingService(
     repo as never,
     {} as never,
+    cacheAuthz as never,
     repoService as never,
     dataScope as never,
   )
@@ -110,7 +116,7 @@ describe('setting 写通道 → 数据权限 epoch', () => {
   it('create functional.role：先重提取再 bump', async () => {
     await ctx.service.create(updatePayload(FUNCTIONAL_ROLE))
 
-    expect(ctx.calls).toEqual(['extract', 'bump'])
+    expect(ctx.calls).toEqual(['extract', 'bump', 'bump-authz'])
   })
 
   it('update 同 key functional.role → bump', async () => {
@@ -118,7 +124,7 @@ describe('setting 写通道 → 数据权限 epoch', () => {
 
     await functionalCtx.service.update('existing', updatePayload(FUNCTIONAL_ROLE))
 
-    expect(functionalCtx.calls).toEqual(['extract', 'bump'])
+    expect(functionalCtx.calls).toEqual(['extract', 'bump', 'bump-authz'])
   })
 
   it('update 改名离开 functional.role → 仍 bump（before 命中）', async () => {
@@ -126,13 +132,13 @@ describe('setting 写通道 → 数据权限 epoch', () => {
 
     await functionalCtx.service.update('existing', updatePayload('app.other.setting'))
 
-    expect(functionalCtx.calls).toEqual(['extract', 'bump'])
+    expect(functionalCtx.calls).toEqual(['extract', 'bump', 'bump-authz'])
   })
 
   it('update 改名进入 functional.role → bump（after 命中）', async () => {
     await ctx.service.update('existing', updatePayload(FUNCTIONAL_ROLE))
 
-    expect(ctx.calls).toEqual(['extract', 'bump'])
+    expect(ctx.calls).toEqual(['extract', 'bump', 'bump-authz'])
   })
 
   it('update 两个 key 都不命中 → 不 bump', async () => {

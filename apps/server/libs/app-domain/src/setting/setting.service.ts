@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common'
-import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import { AppTechCacheAppSettingsService, AppTechCacheAuthzService } from '@walnut-server/cache'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
 
 import { runAfterCommit } from '@walnut-server/db'
@@ -23,6 +23,7 @@ export class AppSettingService {
   constructor(
     private readonly settingBasicRepo: AppSettingBasicRepository,
     private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
     private readonly settingRepoService: AppSettingRepositoryService,
     private readonly dataScopeService: DataScopeService,
   ) {}
@@ -44,6 +45,9 @@ export class AppSettingService {
 
       if (settingKeys.some(isWalnutDataScopeSettingKey)) {
         await this.dataScopeService.bumpEpoch()
+        // AUTHZ-02：effective roleMode 变了 ⇒ 全员旧 AT / 旧 authz 快照立即失效
+        // （全局世代 +1，无 SCAN、无逐用户写）。
+        await this.cacheAuthzService.bumpGlobalVersion()
       }
     })
   }

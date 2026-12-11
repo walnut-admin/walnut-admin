@@ -2,6 +2,7 @@ import type { LocaleType } from '@walnut/contract'
 import type { IOtpType } from '../../otp/const/otp.const'
 import { Injectable, Logger } from '@nestjs/common'
 import { AppMailerService } from '@walnut-server/mailer'
+import { digestLogIdentifier } from '../log-privacy'
 
 @Injectable()
 export class SharedWelcomeService {
@@ -18,10 +19,13 @@ export class SharedWelcomeService {
   async sendWelcomeByType(type: IOtpType, identifier: string, language: LocaleType) {
     if (type === 'email') {
       const res = await this.mailerService.sendWelcomeEmail(identifier, language)
-      this.logger.log(`send welcome email to ${identifier} result: ${res}`)
+      // P3（安全复审）：邮箱只留摘要，不打原文
+      this.logger.log(
+        `send welcome email to identifier(${digestLogIdentifier(identifier)}) result: ${res}`,
+      )
     } else if (type === 'sms') {
       this.logger.warn(
-        `Welcome SMS is explicitly disabled (no template configured); skip welcome sms for ${identifier}`,
+        `Welcome SMS is explicitly disabled (no template configured); skip welcome sms for identifier(${digestLogIdentifier(identifier)})`,
       )
     }
   }

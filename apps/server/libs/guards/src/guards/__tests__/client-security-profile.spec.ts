@@ -83,13 +83,25 @@ describe('client-profile：AT ct 权威优先', () => {
     ).toBe(ClientType.ADMIN_WEB)
   })
 
-  it('未登录按 header → body → 默认 admin-web；非法声明回落默认', () => {
+  it('已登录但 AT 无 ct → 默认 admin-web（不回落到自报 header）', () => {
     expect(
-      resolveGuardRequestClientType({ headers: { 'x-client-type': ClientType.MINIAPP } }),
-    ).toBe(ClientType.MINIAPP)
+      resolveGuardRequestClientType({
+        headers: { 'x-client-type': ClientType.ADMIN_DESKTOP },
+        user: {},
+      }),
+    ).toBe(ClientType.ADMIN_WEB)
+  })
+
+  it('未登录一律默认 admin-web：header/body/query 的自报值都不能降档', () => {
+    expect(
+      resolveGuardRequestClientType({ headers: { 'x-client-type': ClientType.ADMIN_DESKTOP } }),
+    ).toBe(ClientType.ADMIN_WEB)
     expect(
       resolveGuardRequestClientType({ headers: {}, body: { clientType: ClientType.MINIAPP } }),
-    ).toBe(ClientType.MINIAPP)
+    ).toBe(ClientType.ADMIN_WEB)
+    expect(
+      resolveGuardRequestClientType({ headers: {}, query: { clientType: ClientType.MINIAPP } }),
+    ).toBe(ClientType.ADMIN_WEB)
     expect(resolveGuardRequestClientType({ headers: { 'x-client-type': 'bogus' } })).toBe(
       ClientType.ADMIN_WEB,
     )

@@ -85,8 +85,9 @@ Repository 也算）—— 所有数据访问必须穿过 Repository。
 1. **DTO 包装只用项目的**：`@walnut-server/utils/dto` 的 `RealPickType` / `RealPartialType`，
    **绝不用** NestJS 原生 `PickType` / `PartialType` —— 全局 `ClassSerializerInterceptor` 开了
    `excludeExtraneousValues: true`，原生版本不补 `@Expose()` ⇒ 字段被**静默**过滤掉（200 但字段消失）。
-2. **DTO 字段不写 `?` 与 `!`**：必填性只有一个真源 —— 字段装饰器的 `default`（可选字段写 `default: null`）；
-   类型标记会造出第二个真源，两者必然漂移。
+2. **DTO 字段不写 `?` 与 `!`**：可选性只有一个真源 —— 字段装饰器的
+   `validateOptions.optional`（运行时缺省跳过校验 + schema 可选）；`default` 只表达「缺省时落什么值」，
+   不要拿它声明可选性。类型标记会造出第二个真源，两者必然漂移。
 
 CRUD 装饰器由 `WalnutCrudDecorators({ title, DTO })` 工厂生成（`@walnut-server/crud`）；DTO 字段用
 `@walnut-server/decorators/field` 的装饰器，**不要裸写 class-validator**。全部示例、以及**会被 ESLint

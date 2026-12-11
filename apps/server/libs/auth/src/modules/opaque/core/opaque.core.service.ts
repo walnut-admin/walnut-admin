@@ -543,16 +543,22 @@ export class AuthOpaqueCoreService implements OnModuleInit {
    * Start password change process
    * Generates server's registration response for the new password
    *
-   * @param userName - Username from authenticated user token
+   * P1（架构复审）：按 **userId** 定位账号，不再按 AT 里的 userName 回查。
+   * userName 可被改名、也可被另一个账号复用；用旧名查会命中「别人的账号」。
+   * OPAQUE 的 userIdentifier 仍取用户行上的当前 userName（与客户端登录时一致）。
+   *
+   * @param userId - Authenticated user id（AT 的 userId，权威定位键）
    * @param registrationRequest - Base64-encoded client registration request
    * @returns Base64-encoded server registration response
    */
-  async startChangePassword(userName: string, registrationRequest: string) {
-    // Find user by username
-    const user = await this.userRepo.findUserByUserName(userName)
+  async startChangePassword(userId: string, registrationRequest: string) {
+    // 按 userId 定位（改名 / 旧名复用都不能改变目标账号）
+    const user = await this.userRepo.findUserByUserId(userId)
     if (!user) {
       throw new WalnutAdminExceptionInvalidCredential()
     }
+
+    const userName = user.userName!
 
     try {
       const { registrationResponse } = opaque.server.createRegistrationResponse({
@@ -563,9 +569,7 @@ export class AuthOpaqueCoreService implements OnModuleInit {
 
       return registrationResponse
     } catch (error: any) {
-      this.logger.error(
-        `OPAQUE change password start failed, userName: ${userName}, error: ${error}`,
-      )
+      this.logger.error(`OPAQUE change password start failed, userId: ${userId}, error: ${error}`)
       throw new WalnutAdminExceptionInvalidCredential()
     }
   }
@@ -578,13 +582,16 @@ export class AuthOpaqueCoreService implements OnModuleInit {
    * 未命中返回 null 但服务仍返回 true —— 无口令用户改密是**静默 no-op**。
    * 并发收敛与 `finishRegister` 同一条：`(user_id, type, purpose)` 唯一索引 + ON CONFLICT。
    *
-   * @param userName - Username from authenticated user token
+   * P1（架构复审）：定位键改为 **userId**（不再用 AT 的 userName）—— 改名 / 旧名复用
+   * 不能让改密落到另一个账号上。写入仍按 userId upsert。
+   *
+   * @param userId - Authenticated user id（AT 的 userId，权威定位键）
    * @param newPassword - New base64-encoded registration record from client
    *
    * B7a 签名适配：user/identity 读写腿迁 PG —— 事务句柄改收 `em`（ctx.em）。
    */
-  async finishChangePassword(userName: string, newPassword: string, em: EntityManager) {
-    const user = await this.userRepo.findUserByUserName(userName, em)
+  async finishChangePassword(userId: string, newPassword: string, em: EntityManager) {
+    const user = await this.userRepo.findUserByUserId(userId, em)
     if (!user) {
       throw new WalnutAdminExceptionInvalidCredential()
     }
@@ -606,16 +613,14 @@ export class AuthOpaqueCoreService implements OnModuleInit {
         em,
       )
 
-      this.logger.log(`Password changed successfully for user: ${userName}`)
+      this.logger.log(`Password changed successfully for userId: ${userId}`)
 
       // P0-2：改密 ⇒ 授权版本 +1（调用方的 security-policy 也会 bump；幂等递增，无副作用）
       await this.cacheAuthzService.bumpVersion(user.id)
 
       return true
     } catch (error: any) {
-      this.logger.error(
-        `OPAQUE change password finish failed, userName: ${userName}, error: ${error}`,
-      )
+      this.logger.error(`OPAQUE change password finish failed, userId: ${userId}, error: ${error}`)
       throw new WalnutAdminExceptionInvalidCredential()
     }
   }

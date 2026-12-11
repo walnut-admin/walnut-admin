@@ -79,6 +79,7 @@ export * from './modules/otp/shared/otp.shared.service'
 // P1-9：口令再认证票据 + 忘记口令自助重置（OPAQUE register/change-password 的前置证明）
 export * from './modules/password/auth-password.module'
 export * from './modules/password/auth-password.service'
+export * from './modules/password/reauth.setting.service'
 
 export * from './modules/refresh/entity/refresh-token.entity'
 export * from './modules/refresh/refresh-entry.guard'
