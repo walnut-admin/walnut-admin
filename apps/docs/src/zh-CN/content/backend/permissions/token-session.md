@@ -9,7 +9,7 @@
 令牌层负责「登录之后，如何持续证明这个请求仍属于同一个会话」：
 
 - **AT（Access Token）**：短时 JWT，走 `Authorization: Bearer`，携带 `sid`、授权版本 `av`、账号域 `realm` 与端类型 `ct`。
-- **RT（Refresh Token）**：长时 JWT；浏览器/桌面壳用 HttpOnly `RT_JTI` cookie，小程序/原生 App 用 `x-refresh-token` header 或 `body.refreshToken`。服务端 `auth_refresh_token` 行保存密文、撤销位、`client_type` / `realm` / `absolute_expires_at`。
+- **RT（Refresh Token）**：长时 JWT，payload 只含 `{ jti, sid }`（179346 起不再带 realm/ct；端与域以 RT 行为权威）；浏览器/桌面壳用 HttpOnly `RT_JTI` cookie，小程序/原生 App 用 `x-refresh-token` header 或 `body.refreshToken`。服务端 `auth_refresh_token` 行保存密文、撤销位、`client_type` / `realm` / `absolute_expires_at`。
 - **会话**：Redis `AUTH:SESSIONS:<userId>:<deviceId>:<sessionId>`，只存 `SHA-256(sessionKey)`，是 AT 每次请求的在线性证明。
 - **轮换**：每次刷新撤销旧 RT 行并插入新行（revoke-and-insert），旧 jti 永久失效；宽限期外重放触发 reuse detection。
 - **会话管理**：`GET /auth/sessions`、`DELETE /auth/sessions/:sid`、`POST /auth/sessions/revoke-all` 提供本人会话列表、按 sid 踢与全端登出。
@@ -17,15 +17,20 @@
 
 ## 2. 关键表与缓存键
 
-| 类型 | 名称                                                     | 作用                                                                                                                                                                                                                                                                                              |
-| ---- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 表   | `auth_refresh_token`                                     | `jti`、`user_id`、`device_id`、`session_id`、`client_type`、`realm`、`absolute_expires_at`、`encrypted_token`、`expired_at`、`revoked`、`revoke_reason`；同 `(user, device, client_type)` 恰一行未撤销现役行（partial unique；`179345` 迁移把旧 `(user, device)` 索引改为三列，同设备可并存多端） |
-| 表   | `sys_user_device`                                        | 设备绑定与 `trusted`；刷新时作为新 AT `mfaVerified` 的来源                                                                                                                                                                                                                                        |
-| 缓存 | `AUTH:SESSIONS:<userId>:<deviceId>:<sessionId>`          | `{ authSessionKeyHash, realm?, clientType?, absoluteExpiresAt?, createdAt, lastAccessAt }`；TTL 与 RT 同寿命，且不能越过绝对上限                                                                                                                                                                  |
-| 缓存 | `AUTH:MFA:VERIFIED:<userId>:<deviceId>`                  | 设备级第二因子可信缓存；TTL = AT 有效期，刷新不延长                                                                                                                                                                                                                                               |
-| 缓存 | `AUTH:PERMISSIONS:<userId>:<deviceId>`                   | 权限缓存；登出/踢人/角色变更时删除                                                                                                                                                                                                                                                                |
-| 缓存 | `AUTH:USER:VERSION:<userId>` / `AUTH:USER:LIVE:<userId>` | 授权版本与实时快照；改密/全端登出会 INCR/DEL                                                                                                                                                                                                                                                      |
-| 缓存 | `AUTH:DATA_SCOPE:<epoch>:<userId>`                       | 数据权限描述符；用户角色/部门变化时按 epoch 失效                                                                                                                                                                                                                                                  |
+| 类型 | 名称                                                                | 作用                                                                                                                                                                                                                                                                                              |
+| ---- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 表   | `auth_refresh_token`                                                | `jti`、`user_id`、`device_id`、`session_id`、`client_type`、`realm`、`absolute_expires_at`、`encrypted_token`、`expired_at`、`revoked`、`revoke_reason`；同 `(user, device, client_type)` 恰一行未撤销现役行（partial unique；`179345` 迁移把旧 `(user, device)` 索引改为三列，同设备可并存多端） |
+| 表   | `sys_user_device`                                                   | 设备绑定与 `trusted`；刷新时作为新 AT `mfaVerified` 的来源                                                                                                                                                                                                                                        |
+| 缓存 | `AUTH:SESSIONS:<userId>:<deviceId>:<sessionId>`                     | `{ authSessionKeyHash, realm?, clientType?, absoluteExpiresAt?, createdAt, lastAccessAt }`；TTL 与 RT 同寿命，且不能越过绝对上限                                                                                                                                                                  |
+| 缓存 | `AUTH:MFA:VERIFIED:<userId>:<deviceId>`                             | 设备级第二因子可信缓存；TTL = AT 有效期，刷新不延长                                                                                                                                                                                                                                               |
+| 缓存 | `AUTH:USER:AUTHZ:<userId>:<av>`                                     | 唯一用户级授权快照（角色面 + 派生权限面）；JWT strategy 与 `AuthorizationProvider` 共读；TTL = AT，版本变化后旧 av 键不可达                                                                                                                                                                       |
+| 缓存 | `AUTH:ROLE:PERMISSIONS:<roleId>` / `AUTH:REALM:PERMISSIONS:<realm>` | 角色维度 / realm 维度的派生权限串；角色与菜单变更按维度失效                                                                                                                                                                                                                                       |
+| 缓存 | `AUTH:USER:VERSION:<userId>` / `AUTH:USER:VERSION:GLOBAL`           | 用户授权版本 / 全局授权世代；改密、全端登出、角色变更 INCR，旧 AT 40120                                                                                                                                                                                                                           |
+| 缓存 | `AUTH:DATA_SCOPE:<epoch>:<userId>`                                  | 数据权限描述符；用户角色/部门变化时按 epoch 失效                                                                                                                                                                                                                                                  |
+
+> P2-3 收口后，旧的设备维度 `AUTH:PERMISSIONS:<userId>:<deviceId>` 已无读写方（Guard 改读
+> `AuthorizationProvider`），`AUTH:USER:LIVE` / 设计中的 `AUTH:USER:ROLES` 也已合并进
+> `AUTH:USER:AUTHZ:<userId>:<av>`；不要再把旧键当现役缓存描述。
 
 AT payload 的关键字段（`apps/server/libs/token/src/token.service.ts` 的 `getJwtAccessTokenPayload`）：
 
@@ -100,7 +105,7 @@ sequenceDiagram
       TX->>PG: 旧行 revoked=true, reason=rotate
       TX->>PG: INSERT 新行（新 jti，同 user/device/sid/client_type）
       TX->>R: touchAuthSessionTTL，且不越过绝对上限
-      TX->>TX: 签发新 AT（av + realm + ct）并重建 LIVE 快照
+      TX->>TX: 签发新 AT（av + realm + ct）并重建 AUTH:USER:AUTHZ:<userId>:<av>
       TX-->>C: 新 AT + 新 RT jti
     end
   end
@@ -144,7 +149,7 @@ sequenceDiagram
   Note over C,R: 被撤会话的下一次请求：JWT 查 AUTH:SESSIONS 无记录 → 40101（不等 AT 过期）
 ```
 
-注意：会话管理只影响「下一次 HTTP 请求」；**已建立的 socket 长连接不会被主动断开**（未接线）。列表的 `sid` 是 PG uuid 形态，`current` 由本次 AT 的 `sid` 归一化比较得出。
+注意：会话撤销会同时触发 socket 主动断开 —— `AuthSessionService.revokeSession` 发 `AUTH_SESSION_REVOKED`（userId / deviceId / sid 范围），`AuthzCache.bumpVersion` 发 `AUTH_AUTHZ_VERSION_BUMPED`（按 userId），`socket.service` 监听后调用 `disconnect(true)`。事件是进程内 EventEmitter（当前单实例部署），跨实例广播不在本期。列表的 `sid` 是 PG uuid 形态，`current` 由本次 AT 的 `sid` 归一化比较得出。
 
 ## 5. 失败模式与错误码
 
@@ -183,5 +188,5 @@ sequenceDiagram
 ## 7. 关联 ADR 与计划
 
 - [认证全链](../modules/auth.md) §3 —— revoke-and-insert、会话一致性、signout 三清。
-- [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-4（RT 多通道）、P1-5（会话管理 API）、P1-6（绝对上限与重用检测）已落地；P1-7（端级安全档位）仍未接 Guard。
-- **未接线**：socket 长连接不会随会话撤销主动断开；MFA 的四个轮换入口仍只回种 `RT_JTI` cookie，非浏览器端的 `refreshToken` 响应体回传未接；CAP/Sign/MFA/Lock/Permission 等仍按 cookie 读取设备/凭据（见 [设备与请求安全](./request-security.md)）。P1-8 的端侧登录与 P1-9/P1-10 的收口仍是计划项。
+- [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-4（RT 多通道）、P1-5（会话管理 API）、P1-6（绝对上限与重用检测）已落地；P1-7 的 admin-web/desktop 档位已接 Guard，原生端随 P1-8。
+- **未接线**：P1-7 原生端安全档位 —— Sign / CAP / MFA / Risk / Lock 读取 deviceId 仍只认 `DEVICE_ID` cookie，`x-device-id` 的签名/设备闸随 P1-8；P1-8 的微信/手机号登录与 app realm 默认角色未接。P1-9/P1-10 与 P2 授权抽象已落地；`AUTH:PERMISSIONS` / `AUTH:USER:LIVE` 不再是现役键。

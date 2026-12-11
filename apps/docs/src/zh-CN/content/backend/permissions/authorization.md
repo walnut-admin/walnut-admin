@@ -47,7 +47,7 @@
 | PUT `/system/menu/:id`                            | 全链 + `system:menu:update`                    | 仅 `permission` / `status` 真变化时全清角色/realm/用户快照三类派生缓存                     |
 | DELETE `/system/menu/:id`                         | 全链 + `@WalnutTx()` + `system:menu:delete`    | 全清 `AUTH:ROLE:PERMISSIONS:*` / `AUTH:REALM:PERMISSIONS:*` / `AUTH:USER:AUTHZ:*`          |
 | GET `/system/menu/tree`                           | 全链 + `VisitorDeny`                           | 菜单树含隐藏行与权限串；visitor → 40105                                                    |
-| POST `/system/user` / PUT `/system/user/:id`      | 全链 + `system:user:create/update`             | 用户角色整组替换：删该用户全部设备权限缓存 + INCR 授权版本                                 |
+| POST `/system/user` / PUT `/system/user/:id`      | 全链 + `system:user:create/update`             | 用户角色整组替换：INCR 授权版本（旧 AUTHZ av 键不可达）+ 清理历史快照                      |
 | PATCH `/system/user/me/role/switch/:roleId`       | 全链                                           | 切换当前角色；需重新登录 + 重拉权限                                                        |
 | PATCH `/system/user/me/roleMode/switch/:roleMode` | 全链                                           | 切换 `switchable` / `combinable`；同样需重新登录                                           |
 
@@ -80,7 +80,7 @@ flowchart TD
 
 - **派生缓存通道**：角色变更只清角色 / realm 维度并 `bumpVersion`；菜单内容变更全清三类派生键。Provider 下次请求回源 DB 重建（缓存缺失**不再是 40105**），客户端不需要重新登录。
 - **授权版本通道**：同一批变更会在事务提交前 INCR `AUTH:USER:VERSION`，并把 `av` 写进新 AT。旧 AT 的 `av` 落后 → 40120，客户端必须强制刷新；刷新会用数据库实时 membership 重建快照，**不会复活旧角色**。
-  注：`packages/platform-any/contract/src/token.ts` 里 `av` 字段注释仍写「落后即 40101」，实现抛的是 40120；本文档按实现写，源码注释未改。
+  注：`packages/platform-any/contract/src/token.ts` 的 `av` 注释已统一为 40120（`UNAUTHORIZED_AUTHZ_VERSION_STALE`），与本页一致。
 
 `AUTH:USER:AUTHZ:<userId>:<av>` 是「以实时 membership 为准」的唯一用户级快照：JWT strategy 校验版本后，用快照的角色面覆盖 AT payload 的 roleIds/roleNames/roleMode/currentRole/mfaSetup；Provider 用同一快照的角色面 + 权限面（首次派生后回写）。快照自带 `av` 且键内嵌 `av`，版本变化后旧键不可达，避免并发下旧快照覆盖新 AT。
 
@@ -98,19 +98,19 @@ flowchart TD
 
 ### 5.2 RoleGuard
 
-- 只读 `req.user`（AT payload 或 live 快照），不走权限缓存。
+- **AUTHZ-01（已修复）**：角色断言统一走 `AuthorizationProvider.getRoles` 的 effective 快照；不再直接用 AT payload 的全量 junction 判 SWITCH。
 - COMBINE：数组 `and` 用 `every`，`or` 用 `some`；单串在全部绑定角色里判。
 - **safe role 编辑策略（P2 登记）**：`root` / `developer` 只能由 seed/DB 维护；
   `user.crud` 的 create 与 update 只要 `roles` 入参包含 safe role 即 40000（包括
   「保留用户原有 safe role」的编辑），角色行本身也禁止 update。不是「只拦新增」。
-- SWITCH：只认当前角色；单串也只看 `currentRoleName`（AUTHZ-30），不会因为 junction 里有 root 就放行。
+- SWITCH：只认当前角色（`currentRoleName`）；数组 `or` 也只匹配当前角色，不会因为 junction 里有 root 就放行（AUTHZ-30 + AUTHZ-01）。
 - `switchable + 数组 + and` 是误配组合，直接 40106，不再静默放行。
 - visitor 在方法级角色守卫下直接 40106。
 
 ### 5.3 realm 隔离（已落地）
 
 - `sys_user` / `sys_role` / `sys_menu` 已加 `realm` 列（现有行回填 `admin`）；角色唯一约束改为 `(realm, role_name)`。
-- 权限计算按 `user.realm` 取全量菜单/根菜单，并过滤角色菜单中的跨域行；`populatedRolesList` 也按 `realm` 过滤，app 用户不会进入 admin 角色轴。
+- **AUTHZ-03（已修复）**：菜单/权限串按 `user.realm` 过滤，`RbacAuthorizationProvider.getRolePermissions` 只取同 realm 菜单；数据权限也在 `DataScopeService` 中按用户 realm 过滤绑定角色，跨 realm 残留 junction 不再授予权限或扩大可见行。
 - 菜单 DTO 已回显 `realm`；角色/用户 DTO 尚未回显（未接线）。登录入口的 realm 绑定已落地，`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 默认关闭（观察模式），强制模式需显式开启。
 
 ### 5.4 授权抽象、数据权限与审计（P2）

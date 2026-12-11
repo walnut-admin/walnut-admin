@@ -4,7 +4,7 @@
 > **读者**：需要改认证/授权/数据权限代码、排查 401/403/406 系列错误、或评估多端接入的后端与前端开发者。
 > **权威边界**：行为以当前代码为准；接口与缺陷的逐条测绘仍以 `apps/server/apps/api/test/api/ENDPOINTS.md` 与 `DESIGN-ISSUES.md` 为真源。旧的 [认证全链](../modules/auth.md)、[安全与 guard 链](../modules/security.md) 仍是深潜页，本簇负责跨域串联与流程图，不复制它们的全部细节。
 
-本簇是**现状文档**：随代码改而改。状态用三种标记区分——「已落地」表示代码与接口都在；「未接线」表示字段/表已存在但还没有消费方；「P2 目标」表示计划中的能力，当前代码里没有。
+本簇是**现状文档**：随代码改而改。状态用两种标记区分——「已落地」表示代码与接口都在；「未接线」表示字段/表已存在但还没有消费方（当前只剩 P1-7 原生端与 P1-8）。
 
 ## 1. 为什么单独成章
 
@@ -51,25 +51,25 @@ flowchart LR
 
 P1 多端认证内核已落地（2026-12-11）；下面是本章使用的状态口径。计划真源见 [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md)。
 
-| 能力                                                                       | 当前状态    | 说明                                                                                                                                                                     |
-| -------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 设备绑定、请求签名、CAP、RT 轮换、六档数据权限、PG RLS                     | 已落地      | 本章按现状描述                                                                                                                                                           |
-| `realm` 三表（user/role/menu）与回填、`(realm, role_name)` 唯一约束        | 已落地      | 迁移把现有行回填 `admin`；权限计算按 `user.realm` 过滤角色与菜单                                                                                                         |
-| `clientType` 登录取参、AT/RT 的 `realm` + `ct`                             | 已落地      | OPAQUE / OTP / refresh / 会话管理都解析端上下文；未声明时按 `admin-web` 兼容；OPAQUE/OTP 入口在 P1-8 前只放行 `admin-web` / `admin-desktop`                              |
-| `auth_client_policy` 表、DB 优先读取、env/内置默认兜底                     | 已落地      | 每 realm × clientType 一行；`on_new_login` / `max_sessions` / `absolute_ttl_seconds` / `require_*` 都有表字段                                                            |
-| RT 的 cookie / `x-refresh-token` / `body.refreshToken` 三通道（登录/刷新） | 已落地      | 读取在 `getWalnutAdminRefreshTokenJti`；非浏览器端登录/刷新响应体回传 `refreshToken`；MFA 三个轮换入口同样按端回传 body jti                                              |
-| `GET/DELETE /auth/sessions`、`POST /auth/sessions/revoke-all`              | 已落地      | 列本人现役会话、按 sid 踢、全端登出（`keepCurrent` 可选）                                                                                                                |
-| 三条迁移的库表/索引变更、接口与开关清单                                    | 已落地      | 逐迁移字段、存量回填、DOWN 行为与风险见 [数据库与接口变更](./database-and-api-changes.md)                                                                                |
-| 40121 / 40122 / 40123 / 40124 与绝对 TTL、RT reuse 10 秒宽限               | 已落地      | `AUTH_RT_REUSE_GRACE_SECONDS` 默认 10；宽限内 40102，宽限外撤销该设备全部会话并 40124                                                                                    |
-| 登录审计的 `client_type` / `realm`                                         | 已落地      | `sys_log_auth` 两列由迁移回填；认证日志写入按 header/body 推导                                                                                                           |
-| 全局 Guard 按 clientType 读取 Device/Sign/CAP/MFA 档位                     | **未接线**  | `auth_client_policy.require_*` 字段尚未被 guard 链消费（P1-7 部分）                                                                                                      |
-| socket 主动断开已撤销会话                                                  | **未接线**  | 撤 RT/删会话键只影响下一次 HTTP 请求；已建立的长连接不会被主动断开                                                                                                       |
-| P1-8 微信/手机号登录、app realm 默认角色                                   | **未接线**  | app realm 自助注册已在建号前受控拒绝（40108）；小程序原生登录与 app 角色轴未接                                                                                           |
-| P1-9 OPAQUE/OTP 收口、P1-10 Google 补全                                    | 已落地      | register/change-password 要求一次性再认证 ticket；忘记口令走匿名 OTP → OPAQUE 重置并全端下线；Google 同邮箱复用 + identity/oauth 绑定、远程 JWKS、`defaultClosed` 已移除 |
-| `AuthorizationProvider` 端口与 `PermissionMatcher` 通配符                  | **P2 目标** | 当前 Guard 直接读缓存，权限串是精确全串匹配，无通配语义                                                                                                                  |
-| Prometheus / 指标端点                                                      | 尚未建设    | 授权/重用指标是 `[AuthzMetrics]` / `[AuthMetrics]` 结构化日志，不是抓取端点                                                                                              |
+| 能力                                                                       | 当前状态        | 说明                                                                                                                                                                               |
+| -------------------------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 设备绑定、请求签名、CAP、RT 轮换、六档数据权限、PG RLS                     | 已落地          | 本章按现状描述                                                                                                                                                                     |
+| `realm` 三表（user/role/menu）与回填、`(realm, role_name)` 唯一约束        | 已落地          | 迁移把现有行回填 `admin`；权限计算按 `user.realm` 过滤角色与菜单                                                                                                                   |
+| `clientType` 登录取参、AT 的 `realm` + `ct`                                | 已落地          | OPAQUE / OTP / refresh / 会话管理都解析端上下文；未声明时按 `admin-web` 兼容；OPAQUE/OTP 入口在 P1-8 前只放行 `admin-web` / `admin-desktop`；RT JWT 自 179346 起只含 `sid` / `jti` |
+| `auth_client_policy` 表、DB 优先读取、env/内置默认兜底                     | 已落地          | 每 `client_type` 一行（realm 由映射推导，179346 删 realm 列）；`on_new_login` / `max_sessions` / `absolute_ttl_seconds` / `require_*` 都有表字段                                   |
+| RT 的 cookie / `x-refresh-token` / `body.refreshToken` 三通道（登录/刷新） | 已落地          | 读取在 `getWalnutAdminRefreshTokenJti`；非浏览器端登录/刷新响应体回传 `refreshToken`；MFA 三个轮换入口同样按端回传 body jti                                                        |
+| `GET/DELETE /auth/sessions`、`POST /auth/sessions/revoke-all`              | 已落地          | 列本人现役会话、按 sid 踢、全端登出（`keepCurrent` 可选）                                                                                                                          |
+| 四条迁移的库表/索引变更、接口与开关清单                                    | 已落地          | 逐迁移字段、存量回填、DOWN 行为与风险见 [数据库与接口变更](./database-and-api-changes.md)                                                                                          |
+| 40121 / 40122 / 40123 / 40124 与绝对 TTL、RT reuse 10 秒宽限               | 已落地          | `AUTH_RT_REUSE_GRACE_SECONDS` 默认 10；宽限内 40102，宽限外撤销该设备全部会话并 40124                                                                                              |
+| 登录审计的 `client_type` / `realm`                                         | 已落地          | `sys_log_auth` 两列由迁移回填；认证日志写入按 header/body 推导                                                                                                                     |
+| 全局 Guard 按 clientType 读取 Device/Sign/CAP/MFA 档位                     | 已落地（admin） | `auth_client_policy.require_*` 已由 Device/Sign/CAP/MFA Guard 消费；原生端 Sign/CAP/MFA/Risk/Lock 仍只读 cookie deviceId，随 P1-8                                                  |
+| socket 主动断开已撤销会话                                                  | 已落地          | `AUTH_SESSION_REVOKED` / `AUTH_AUTHZ_VERSION_BUMPED` 事件驱动 socket 主动断开；进程内事件，跨实例广播不在单实例部署口径内                                                          |
+| P1-8 微信/手机号登录、app realm 默认角色                                   | **未接线**      | app realm 自助注册已在建号前受控拒绝（40108）；小程序原生登录与 app 角色轴未接                                                                                                     |
+| P1-9 OPAQUE/OTP 收口、P1-10 Google 补全                                    | 已落地          | register/change-password 要求一次性再认证 ticket；忘记口令走匿名 OTP → OPAQUE 重置并全端下线；Google 同邮箱复用 + identity/oauth 绑定、远程 JWKS、`defaultClosed` 已移除           |
+| `AuthorizationProvider` 端口与 `PermissionMatcher` 通配符                  | 已落地          | `RbacAuthorizationProvider` 只读实时 membership；精确 + 授予侧通配符 + AND/OR + `orRole`，`*` 仅 root；Guard 不再直接读缓存                                                        |
+| Prometheus / 指标端点                                                      | 尚未建设        | 授权/重用指标是 `[AuthzMetrics]` / `[AuthMetrics]` 结构化日志，不是抓取端点                                                                                                        |
 
-> 本章是 **2026-12-11 的状态快照**。P1 内核已落地，但「字段存在」不等于「全链路消费」：上表把未接线的消费方单列，引用前先看代码，冲突时以代码为准。
+> 本章是 **2026-12-11 的状态快照**。P1 内核、P1-9/P1-10、P2 授权抽象与 socket 主动断开均已落地；剩余未接线项集中在上表的 P1-7 原生端与 P1-8。引用前先看代码，冲突时以代码为准。
 
 ## 5. 阅读路径
 
@@ -82,5 +82,5 @@ P1 多端认证内核已落地（2026-12-11）；下面是本章使用的状态�
 ## 6. 约定
 
 - 错误码写成 `HTTP 语义三位 + 两位细分`，如 `40120`；响应仍是 HTTP 200 + `body.code`（CAP 的 `FreeResponse` 与 OAuth SSE 例外）。
-- 「未接线」表示字段/表/路由已经存在，但消费方（guard、socket、端侧）还没接上；「P2 目标」表示计划中的能力，当前代码里没有。两者都不冒充端到端现状。
+- 「未接线」表示字段/表/路由已经存在，但消费方（guard、socket、端侧）还没接上。当前只剩 P1-7 原生端安全档位与 P1-8 端侧登录；P2 授权抽象已落地。
 - 本簇页面引用旧模块页时只链接、不复制；旧模块页仍是接口细节与历史注记的深潜入口。

@@ -114,7 +114,7 @@ flowchart TD
 - 幂等键是**已有的合法设备 id**：浏览器/桌面壳看 `DEVICE_ID` 签名 cookie，非浏览器端看 `x-device-id` header；形态合法就复用并整体覆盖，否则新签一个。
 - 设备名由服务端生成且全局唯一，客户端不能传。
 - Device Guard 先校验设备 id 形态（`d1_` + 32 hex），再查 `SYSTEM:DEVICE` 缓存，miss 回源 `sys_device`；`banned` 先于 `locked` 判定。
-- **已落地的读取通道**：Device Guard、JWT strategy 与 refresh guard 已按「cookie 优先，非浏览器端回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取。**未接线**：CAP / Sign / MFA / Lock / Permission 等仍直接读 cookie，非浏览器端的这些闸门还拿不到 header 设备/凭据。
+- **已落地的读取通道**：Device Guard、JWT strategy 与 refresh guard 已按「cookie 优先，非浏览器端回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取。P1-7 的 `require_device/sign/cap/mfa` 也已由 Device/Sign/CAP/MFA Guard 按 `client_type` 消费（admin-web/desktop 完成）。**未接线**：Sign / CAP / MFA / Risk / Lock 读 deviceId 仍只认 `DEVICE_ID` cookie，原生端的签名/设备闸随 P1-8；Risk / Lock 没有端级档位。
 - 校验全通过后按 80% 窗口滑动续期 cookie，因此剩余寿命恒大于 20%。
 
 ### 5.2 Risk 与 CAP
@@ -186,4 +186,4 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 - [ADR 0039：多端客户端选型](../../adr/0039-multi-end-client-selection.md) —— 第一方桌面 UA 白名单。
 - [安全与 guard 链](../modules/security.md) —— 逐 Guard 细节、CAP 单实例前提、IP 转发头部署约束。
 - [接口签名安全防护](../../shared/sign.md)、[Cap.js 简易人机验证](../../shared/capjs.md)、[设备追踪](../../shared/device.md)。
-- **未接线（P1-7 部分）**：`auth_client_policy` 已带 `require_device` / `require_sign` / `require_cap` / `require_mfa` 字段，但全局 Guard 还没有读取这些档位；本页 §4 的通用链不变，接入后 §5 的机制说明要按 `clientType` 拆分，并补「该端是否要求 Device/Sign/CAP/MFA」的分支。
+- **P1-7 现状**：`require_device` / `require_sign` / `require_cap` / `require_mfa` 已由对应 Guard 消费，admin-web/admin-desktop 完成；原生端 Sign/CAP/MFA/Risk/Lock 仍只读 cookie deviceId，`x-device-id` 的签名/设备闸随 P1-8。本页 §4 的通用链不变，按端分支在当前部署口径下只对 admin 端完整生效。

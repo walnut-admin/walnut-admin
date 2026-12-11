@@ -110,8 +110,8 @@ flowchart TD
 | OPAQUE / OTP 登录返回 40122          | 该端不在入口白名单（P1-8 前仅 `admin-web` / `admin-desktop`）；`miniapp` / `mobile-app` 待 P1-8 端侧登录开放                                            |
 | `GET /auth/sessions` 看不到某会话    | 只列 `revoked=false` 现役行；已登出/被踢/绝对过期的行不在列表；`current` 由本次 AT 的 `sid` 归一化比较                                                  |
 | 按 sid 踢人返回 40401                | sid 不属于当前用户，或已不是现役行；列表接口返回的 `sid` 是 PG uuid 形态，会话键比较时归一化                                                            |
-| 权限刚改完仍能访问                   | 旧 AT 是否还没刷新（40120 通道）；`AUTH:PERMISSIONS` 是否被删（40105 通道）；两者不是同一层                                                             |
-| 角色已移除但 `@HasRole` 仍通过       | 确认是 COMBINE 还是 SWITCH；SWITCH 只看 currentRole；JWT 是否用 live 快照覆盖                                                                           |
+| 权限刚改完仍能访问                   | 旧 AT 的 `av` 是否还没刷新（40120 通道）；`AUTH:USER:AUTHZ:<user>:<av>` 是否仍是旧快照；两者不是同一层                                                  |
+| 角色已移除但 `@HasRole` 仍通过       | 确认 effectiveRoleMode（COMBINE/SWITCH）；RoleGuard 已走 `AuthorizationProvider` 的 effective 快照，SWITCH 只看当前角色（AUTHZ-01）                     |
 | 数据权限看不到本部门数据             | `sys_user.dept_id` 是否为空；角色档位是 DEPT 还是 DEPT_AND_CHILD；部门子树 CTE 是否包含自身                                                             |
 | 接口 200 但列表为空                  | 是否 RLS `anonymous`（事务没写设置）；是否应用层谓词空集；查 `sys_log_operate` 的请求                                                                   |
 | MFA 换绑 40115                       | 本设备是否有 `AUTH:MFA:VERIFIED` 或 trusted；首次开启是否已产生 ticket                                                                                  |
@@ -129,4 +129,4 @@ flowchart TD
 
 - [ADR 0015：测试策略](../../adr/0015-testing-strategy.md)、[ADR 0016：验证策略](../../adr/0016-validation-strategy.md)。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) §3.5 验收与 §4 表变更 —— 新增断言时以计划里的判据为准。
-- **未接线**：socket 长连接不会随会话撤销主动断开；P1-8 微信/手机号与 app realm 默认角色仍是端侧批次范围。P1-9（再认证 / 忘记口令 / OTP 发送前校验）与 P1-10（Google 补全）已在 2026-12-11 收口，负向用例按计划 §3.2.4 已登记的边界写。
+- **未接线**：P1-7 原生端 —— Sign/CAP/MFA/Risk/Lock 读取 deviceId 仍只认 cookie，`x-device-id` 的签名/设备闸随 P1-8；P1-8 微信/手机号与 app realm 默认角色仍是端侧批次范围。socket 主动断开已落地（`AUTH_SESSION_REVOKED` / `AUTH_AUTHZ_VERSION_BUMPED` 事件），P1-9/P1-10 与 P2 授权抽象已收口，负向用例按计划 §3.2.4/§3.3 已登记的边界写。

@@ -29,7 +29,7 @@
 | 表   | `app_monitor_user`                          | 在线监控：`visitor_id`、`user_id`、`device_id`、`auth`、`left`、focus/路由等心跳字段                                                                                                                                      |
 | 缓存 | `risk:failed_login:<identifier>:<deviceId>` | 失败登录计数（Hash，15 分钟）；达到阈值触发临时 IP 黑名单                                                                                                                                                                 |
 | 缓存 | `risk:ip_blacklist:<normalizedIp>`          | 临时 IP 黑名单，TTL 1800 秒                                                                                                                                                                                               |
-| 缓存 | `AUTH:USER:VERSION` / `AUTH:USER:LIVE`      | 授权版本与实时快照；指标读取它们的命中/落后情况                                                                                                                                                                           |
+| 缓存 | `AUTH:USER:VERSION` / `AUTH:USER:AUTHZ`     | 授权版本与按 av 分键的用户快照；指标读取版本检查与快照命中/落后情况                                                                                                                                                       |
 
 > `sys_log_auth` / `sys_log_operate` 都是追加型大表，PK 默认 `uuidv7()`；`user_id` / `device_id` **不建 FK**，审计必须比被引用对象活得久。
 

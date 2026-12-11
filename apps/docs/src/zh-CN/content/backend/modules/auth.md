@@ -190,18 +190,20 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
 
 ### 3.1 AT / RT 双令牌模型
 
-| 令牌 | 载体                                                                    | 服务端状态                                                                                | 关键约束                                                                                                          |
-| ---- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| AT   | `Authorization: Bearer <jwt>`                                           | 无行存储；`validate` 时查会话键                                                           | 含 `sid` + `realm`/`ct` + `av`；过期由 JWT 自身；每请求查 `AUTH:SESSIONS:<userId>:<deviceId>:<sid>`，查无 → 40101 |
-| RT   | cookie `RT_JTI` / `x-refresh-token` / body.refreshToken（只存 **jti**） | `auth_refresh_token` 行（加密后的 RT JWT + 过期时间 + 绝对上限 + 撤销位 + `client_type`） | cookie 或 header 与设备绑定；RT JWT 只含 `{ jti, sid, realm, ct }`，`ignoreExpiration: true` 由行过期时间兜底     |
+| 令牌 | 载体                                                                    | 服务端状态                                                                                | 关键约束                                                                                                                                                |
+| ---- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AT   | `Authorization: Bearer <jwt>`                                           | 无行存储；`validate` 时查会话键                                                           | 含 `sid` + `realm`/`ct` + `av`；过期由 JWT 自身；每请求查 `AUTH:SESSIONS:<userId>:<deviceId>:<sid>`，查无 → 40101                                       |
+| RT   | cookie `RT_JTI` / `x-refresh-token` / body.refreshToken（只存 **jti**） | `auth_refresh_token` 行（加密后的 RT JWT + 过期时间 + 绝对上限 + 撤销位 + `client_type`） | cookie 或 header 与设备绑定；RT JWT 只含 `{ jti, sid }`（179346 起不再带 realm/ct，旧 RT 多 claim 仍可验签），`ignoreExpiration: true` 由行过期时间兜底 |
 
 - AT payload（`AppTokenService.getJwtAccessTokenPayload`）：`userId`、`userName`、
   `roleIds`、`roleNames`、`currentRole`、`currentRoleName`、`roleMode`、`mfaSetup`、
   `mfaVerified`（= 设备 `trusted`）、`sid`、`av`（P0-2 授权版本号）、`realm`（账号域）、
   `ct`（clientType）。`realm` 取用户实体（权威值），`ct` 取登录入口声明。
 - **P0-2 授权版本（authzVersion）**：Redis `AUTH:USER:VERSION:<userId>`（纯整数，
-  `INCR` 失效）。角色整组替换 / 角色授权或停用 / 用户禁用或软删 / 改密（含清密、OPAQUE
-  register）/ 全端登出时 INCR，并删除 `AUTH:USER:LIVE:<userId>` 实时快照。
+  `INCR` 失效）+ `AUTH:USER:VERSION:GLOBAL`（`app.functional.role` 变更的全局世代）。
+  角色整组替换 / 角色授权或停用 / 用户禁用或软删 / 改密（含清密、OPAQUE
+  register）/ 全端登出时 INCR；P2-3 后用户级快照是 `AUTH:USER:AUTHZ:<userId>:<av>`，
+  版本变化后旧 av 键不可达，不再按用户删除第二份快照。
   `JwtAccessTokenStrategy.validate` 每次比对 AT 的 `av` 与当前版本：不一致 → **40120
   `AUTHZ_VERSION_STALE`**（与 40101「AT 过期」区分；客户端按强制刷新处理）。
   JWT 策略同时用实时快照覆盖 `request.user`（root/visitor 判定与角色集合因此是 live
@@ -232,7 +234,7 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
      （锁只在活跃事务里生效）。读不到 / 已撤销 / `deviceId` 不匹配 → **40102**；
    - **P0-4 会话一致性**：行上的 `session_id` 非空且与 RT JWT 的 `sid` 不一致 → **40102**；
      旧行为空时在轮换里回填（`uuid` 列会归一成带连字符形态，比较前统一去连字符）；
-   - 行已过期：按 `(userId, deviceId)` 全量撤销后仍抛 **40102**；
+   - 行已过期：按该行 `(userId, deviceId, clientType)` 撤销后仍抛 **40102**；
    - 查用户与角色、`checkUserAndRoleStatus`（禁用/角色停用 → 40104 族）、
      取设备 `trusted` 作为新 AT 的 `mfaVerified`；
    - **轮换**（`updateRefreshToken`）：旧行置 `revoked=true, revoke_reason='rotate'`，
@@ -240,7 +242,7 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
      （同 user / device / `session_id`）；不原地复用旧行；
    - `touchAuthSessionTTL`（会话键续到 RT 有效期；绝对上限到点直接抛 **40123**）；**不再 touch MFA verified 缓存**
      （P0-1：该缓存 TTL 固定为 AT 有效期，刷新不延长）；
-   - 用同一 `sid` 签发新 AT（`av` = 当前授权版本），并重建 `AUTH:USER:LIVE:<userId>` 快照；
+   - 用同一 `sid` 签发新 AT（`av` = 当前授权版本），并重建 `AUTH:USER:AUTHZ:<userId>:<av>` 快照；
      返回 `{ accessToken, jti: newJti }`。
 5. controller 用**新 jti** 重种 `RT_JTI` cookie（`maxAge` = RT 有效期），响应体只回
    `{ accessToken }`。
@@ -263,19 +265,20 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
 `RT_JTI` cookie 对应行给出，AT 不再参与 —— 登出的本质是撤销 RT，AT 过期也必须能撤；
 MFA / Lock 两个 guard 对「无 user」自跳过）：
 
-1. **撤 RT**：`AuthRefreshSharedService.revokeRTForUserDevice` 按 `(userId, deviceId)`
-   一次撤掉该维度全部行（`updateRevokedAndReason`，不传 reason 时保留各行原 reason），
-   并在事务提交后**同步删除该设备全部会话键**（P0-4：撤销 RT 与删会话收口在同一方法，
-   不再依赖调用方逐个补）。
+1. **撤 RT**：`AuthRefreshSharedService.revokeRTForUserDevice` 只按本行
+   `(userId, deviceId, clientType)` 撤现役行（`updateRevokedAndReason`），并在事务提交后
+   **只删当前 `sid` 的会话键**；同设备另一端会话保留（P1-5）。
 2. **清 cookie**：`AppTechCookieService.clearCookie` 把 `RT_JTI` 置为过期。
 3. **事务提交后清缓存**（`AuthSignoutService.clearDeviceCache`）：
-   - `AUTH:PERMISSIONS:<userId>:<deviceId>`
-   - `AUTH:SESSIONS:<userId>:<deviceId>:<sid>`
+   - `AUTH:SESSIONS:<userId>:<deviceId>:<sid>`（当前会话）
    - `AUTH:MFA:VERIFIED:<userId>:<deviceId>`
    - 认证后的风险结果（`risk:user`、`risk:user_device` 与 challenge 标记）
+   - P2-3 后不再清 `AUTH:PERMISSIONS`（无读写方）；`AUTH:USER:AUTHZ:<userId>:<av>` 由
+     TTL 回收，旧 AT 的 `sid` 会话键已删，下一次请求直接 40101
 
 清除完成后再发请求：JWT 层查不到会话键 → **40101**（P0-4 修复后的口径；修复前由 MFA
-guard 的 40115 首拦）。
+guard 的 40115 首拦）。会话键删除会发 `AUTH_SESSION_REVOKED`，socket 层按 sid 主动断开
+该连接。
 
 ### 3.4 MFA verify 双通道
 
@@ -333,14 +336,17 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
 
 - 表列：`sys_user.realm` / `sys_role.realm` / `sys_menu.realm`（NOT NULL DEFAULT `admin`，
   存量行回填）。角色唯一约束是 `(realm, role_name)`（`uq_sys_role_realm_name`）。
+  179346 起这三列与 `auth_refresh_token.realm` / `sys_log_auth.realm` 均有
+  `CHECK (realm IN ('admin', 'app'))`，新增域必须同时改迁移。
 - 登录入口绑定：`admin-web` / `admin-desktop` → `admin`；`miniapp` / `mobile-app` → `app`。
   用户实体上的 `realm` 是权威值：入口与用户 realm 不一致时，`AUTH_REALM_ENFORCE=true`
   抛 **40121**，关闭（默认）只记 `[AuthRealmObserve]` warn 并继续。
 - 权限计算按 realm 隔离：`populatedRolesList` 只返回用户 realm 的角色；`getCorePermissions`
   的 root 全量短路与非 root 根节点都只读当前 realm 的菜单。app 用户因此不会进入 admin
   角色轴（即使 junction 里有残留跨域绑定）。
-- app realm 自助注册目前**无默认角色**（`createForAuthUser` 只给 admin 挂 visitor 兜底），
-  登录会在 `checkUserAndRoleStatus` 受控 40104 —— 等 P1-8 定义 app 角色轴，不放行半成品。
+- app realm 自助注册目前**无默认角色**（`createForAuthUser` 只给 admin 挂 visitor 兜底）；
+  P1-9 起在建号前直接受控拒绝 **40108**（不再生成零角色半可用会话）—— 等 P1-8 定义
+  app 角色轴，不放行半成品。
 
 #### 3.6.2 clientType 与请求声明
 
@@ -355,14 +361,16 @@ admin-desktop，声明外 **40122**。
   `JwtAccessTokenStrategy.validate` 比对；不一致时 `AUTH_CLIENT_ENFORCE=true` → **40121**，
   关闭只记 `[AuthClientObserve]`（旧会话无字段按 admin/admin-web 兼容）。
 - 刷新请求声明的 clientType × RT 行 `client_type`：同上开关，强一致或观察。
-- RT JWT 的 `realm`/`ct` 与 RT 行双写；轮换继承旧行的端与绝对上限，不因刷新漂移。
+- RT JWT 只签 `{ jti, sid }`（179346）：端与域**不**进 RT payload，以 RT 行的
+  `client_type` / `realm` 为权威；轮换继承旧行的端与绝对上限，不因刷新漂移。
+  历史 RT（带 `realm` / `ct`）仍可验签，strategy 只取 `sid` / `jti`。
 
 登录审计（`sys_log_auth`）新增 `client_type` / `realm`，失败登录同样落盘；非法声明归一为
 admin-web（审计是旁路写，不反向影响登录响应）。
 
 #### 3.6.3 端级策略 `auth_client_policy`
 
-每 `(realm, client_type)` 一行：`allow_concurrent`、`share_token`、`max_sessions`、
+每 `client_type` 一行（realm 由 `getRealmByClientType` 推导，179346 起不落库；表上 `client_type` 单列唯一）：`allow_concurrent`、`share_token`、`max_sessions`、
 `on_new_login`（`reject` / `replace` / `allow`）、`replace_scope`（`same_client` /
 `all_clients`）、`absolute_ttl_seconds`、`require_device/sign/cap/mfa`、`status`。
 迁移内置四行（admin-web / admin-desktop / miniapp / mobile-app），默认 `on_new_login=reject`
@@ -377,13 +385,14 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 - `replace`：按 `replace_scope` 撤销旧会话（提交后精确删旧 sid 的会话键）再签发新会话。
 - `allow`：跨设备可并存（受 `max_sessions`），**同设备同端仍替换**（DB 不变量
   `uq_rt_active_device_user (user_id, device_id, client_type)` 只允许一条现役行）。
-- 刷新时再读一次 `(realm, RT 行 client_type)` 策略：`status=false` → **40122**（端停用后旧 RT
+- 刷新时再读一次 RT 行 `client_type` 的策略（realm 由映射推导）：`status=false` → **40122**（端停用后旧 RT
   不能继续换发到绝对上限）。
 
 ##### 3.6.3.1 安全档位在 Guard 链内的消费（P1-7，2026-12-11）
 
-`require_device` / `require_sign` / `require_cap` / `require_mfa` 由**现有全局守卫**读取
-`AuthClientPolicyService` 的端级行决定，**没有新增全局 APP_GUARD、黄金顺序未改**：
+P1-7 的完成范围是 **admin-web / admin-desktop**：`require_device` / `require_sign` /
+`require_cap` / `require_mfa` 由**现有全局守卫**读取 `AuthClientPolicyService` 的端级行
+决定，**没有新增全局 APP_GUARD、黄金顺序未改**：
 
 | 档位             | 消费点                 | 语义                                                                                                                    |
 | ---------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -392,10 +401,16 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 | `require_cap`    | `CapGuard`（前后两次） | `false` 不执行人机验证（Risk 仍评估，只是不消费 challenge）                                                             |
 | `require_mfa`    | `MFA Guard`            | `true` 取消 visitor 豁免；`false`（默认）保持账号级基线（非 visitor 仍按 `mfa_setup` 判定），避免把默认行解释成安全降级 |
 
-clientType 解析（`libs/guards/src/guards/client-profile.ts`）：已登录请求优先 AT `ct`
-（服务端签发，权威），未登录取 `x-client-type` header → body/query `clientType` → 默认
-`admin-web`；非法声明回落默认端（fail-closed，不抛登录入参错误）。策略读取失败时
+clientType 解析（`libs/guards/src/guards/client-profile.ts`）：已登录请求只取 AT `ct`
+（服务端签发，权威）；**未登录一律按默认 `admin-web`**，忽略 header/body/query 自报值
+（否则匿名请求可自报 `admin-desktop` 选到 `require_cap=false`）。策略读取失败时
 Device / Sign / CAP 按默认最严档位执行，MFA 保持账号级基线。
+
+**原生端边界（随 P1-8）**：`require_*` 字段已能被 admin 端 Guard 消费，但
+`SignGuard` / `CapGuard` / `MFA Guard` / `RiskGuard` / `LockGuard` 读 deviceId 仍只认
+`DEVICE_ID` cookie（只有 DeviceGuard 支持 `x-device-id`）。因此 miniapp/mobile-app 的
+原生签名/设备闸尚未打通；接入时必须把这些 guard 的 deviceId 读取切到统一 helper，
+**不得**用 `SignFree` 或放宽 `require_sign` 来降级。
 
 #### 3.6.4 RT 交付通道
 
@@ -420,14 +435,17 @@ body 额外返回新的 `refreshToken` + `clientType`（否则原生端保存的
 
 三个端点都是**自助作用域**（只操作 `@WalnutAdminDecoratorUser()` 自己的会话），权限门禁走
 P0-3 豁免登记表。`keepCurrent=true` 对没有 `session_id` 的 legacy 行按设备一致性保守保留。
-socket 主动断开尚未接（遗留，见计划 §3.2.1）。
+socket 主动断开已落地：`AuthSessionService.revokeSession` 发 `AUTH_SESSION_REVOKED`
+（userId / deviceId / sid 范围），`AppTechCacheAuthzService.bumpVersion` 发
+`AUTH_AUTHZ_VERSION_BUMPED`（userId），`socket.service` 监听后按范围 `disconnect(true)`。
+事件走进程内 EventEmitter（当前单实例部署）；跨实例广播不在本期口径内。
 
 #### 3.6.6 绝对上限与 RT 重用检测
 
 - `auth_refresh_token.absolute_expires_at`：登录按策略 / D5 写入（admin 7 天、app 30 天），
   轮换只重置滑动 `expired_at`，**不重置**绝对上限；会话 TTL 续期取剩余绝对时间与 RT TTL
-  的较小值。到点 → 撤该设备 RT/会话 + **40123**（`getTokenByJti` 与
-  `getNewAccessToken` 双闸）。
+  的较小值。到点 → **只撤该设备该端 RT + 该 sid 会话键** + **40123**（`getTokenByJti`
+  与 `getNewAccessToken` 双闸；同设备其他端不受影响）。
 - reuse detection：旧 jti（`revoked` 且 `revoke_reason='rotate'`）被再次使用时，比较后继
   现役行年龄与宽限期（`AUTH_RT_REUSE_GRACE_SECONDS`，默认 10s）：
   - 宽限内 = 并发刷新/多标签竞争 → **40102**（既有语义，不撤销其他会话）；
@@ -470,13 +488,6 @@ targetUserId, actorId, realm, clientType, deviceId, sessionId, reason, at}` 日�
 
 隐私边界：只记录 id 与枚举原因，不记录 token / 验证码 / 口令 / PII；审计写失败不得影响
 认证主流程。
-
-#### 3.6.8 安全档位现状（P1-7 部分）
-
-`require_device` / `require_sign` / `require_cap` / `require_mfa` 已随策略落库（admin 端
-cap=true；原生端 cap=false、sign 仍 true），但**全局 guard 链尚未按端读取档位** ——
-Device/Sign/CAP 仍是端点级 Free 开关。接入原生端时不得新增 `SignFree` 降级，需要把
-档位读取接进对应 guard（后续批次）。
 
 #### 3.6.9 WebSocket 握手
 
@@ -605,13 +616,14 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 - **P2-1（设计立场）**：所有已登录非 visitor 用户强制 `mfaSetup=true`，无灰度开关；
   settings 的 `app.auth.mfa` 不控制该 guard。
 - **P2-9（已修复）**：`app.functional.role` 缺省为 GLOBAL/combinable，零配置下 COMBINE
-  用户的全部角色参与权限合并；权限串由 `GET /auth/permissions` 写入，permission.guard 只读缓存。
+  用户的全部角色参与权限合并；P2-3 后权限串由 `AuthorizationProvider` 从实时 membership
+  派生，`GET /auth/permissions` 只回菜单树/路由树/权限串，不再写设备维度缓存。
 - **P3-4（裁决接受）**：`/auth/permissions` 的 `permissionMenuTree` 顶层是「首个根节点的
   children」，单根无子级时为空数组；前端菜单装配按此形状消费。
 - **P3-5（已修复）**：webauthn verify 的 simplewebauthn 异常已包装为受控 40000。
-- **P1-15（已修复，2026-10-28）**：`AUTH:PERMISSIONS` 缓存 TTL 与 AT 有效期同秒数
-  （修复前写成 `AT 秒数 * 1000`，30 分钟 AT 实际驻留 ~20.8 天）；permission-chain spec
-  断言缓存 TTL 落在 AT 秒数量级。
+- **P1-15（历史修复，2026-10-28）**：`AUTH:PERMISSIONS` 缓存 TTL 与 AT 有效期同秒数
+  （修复前写成 `AT 秒数 * 1000`，30 分钟 AT 实际驻留 ~20.8 天）；P2-3 后该设备维度键已
+  无读写方，现役快照是 `AUTH:USER:AUTHZ:<userId>:<av>`，本条只作历史口径。
 - **P1-10（已补全，2026-12-11）**：Google 登录不再 `defaultClosed`；`validateGoogle` 按
   「已绑定 → 同邮箱复用并补绑 → 按 `newUserSignup` 建号」解析，写
   `sys_user_identity(emailAddress/login, verified=true)` + `sys_user_oauth`；id_token 校验
@@ -625,7 +637,9 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 - **P2-32（已修复，2026-10-29）**：`security-policy`（改密/清密）在 all-device 撤 RT 之外，
   after-commit 清全设备会话/权限/MFA verified 三键；双设备用例断言旧 AT 均立即 40101。
 - **P1（2026-12-11，多端内核）**：realm / clientType / `auth_client_policy` / RT 三通道 /
-  会话管理 / 绝对上限与 reuse detection / P1-7 端级 guard 档位 / P1-9 OPAQUE-OTP 收口 /
-  P1-10 Google 补全均已落地，细节见 §3.6 与计划 §3.2。仍遗留：会话管理的 socket 主动断开、
-  app realm 默认角色与端侧登录（P1-8）。`AUTH_REALM_ENFORCE` /
+  会话管理 / 绝对上限与 reuse detection / socket 主动断开 / P1-9 OPAQUE-OTP 收口 /
+  P1-10 Google 补全均已落地，P2 授权抽象（`AuthorizationProvider` + `PermissionMatcher`）
+  也已落地，细节见 §3.6 与计划 §3.2/§3.3。P1-7 只完成 admin-web/admin-desktop 的 Guard
+  档位；原生端 Sign/CAP/MFA/Risk/Lock 的 deviceId 仍只读 cookie，安全档位随 P1-8；
+  app realm 默认角色与端侧登录同属 P1-8。`AUTH_REALM_ENFORCE` /
   `AUTH_CLIENT_ENFORCE` 默认关闭（观察模式）。

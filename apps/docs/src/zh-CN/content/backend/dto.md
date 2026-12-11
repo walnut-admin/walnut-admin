@@ -131,9 +131,10 @@ export class UserRequestDTO {
 `FieldObject`（嵌套对象）；主键 / uuid 引用字段的校验用 validator 层的
 `WalnutAdminDecoratorValidatorUuid`（不锁 uuid 版本 —— 存量 v4 / v7 / v5 三条 ID 通道都放行）。
 
-### 字段声明不要 `?` 与 `!`
+### 字段声明不要 `?` 与 `!`；可选性用 `validateOptions.optional`
 
-**绝不**在 DTO 字段上用 TypeScript 的可选（`?`）或明确赋值断言（`!`）标记：
+**绝不**在 DTO 字段上用 TypeScript 的可选（`?`）或明确赋值断言（`!`）标记。可选性是**一个真源**：
+字段装饰器的 `validateOptions.optional`（运行时「缺省即跳过校验」+ OpenAPI `ApiPropertyOptional`）。
 
 ```typescript
 // ❌ 错
@@ -142,7 +143,7 @@ export class UserDTO {
   isActive?: boolean // 不要用 ?
 }
 
-// ✅ 对 —— 默认值交给装饰器
+// ✅ 对 —— 可选性/默认值交给装饰器
 export class UserDTO {
   @WalnutAdminDecoratorFieldString({
     swaggerOptions: { description: 'value' },
@@ -150,21 +151,24 @@ export class UserDTO {
   value: string // 不带标记
 
   @WalnutAdminDecoratorFieldBoolean({
-    default: false, // 默认值写在装饰器里
+    default: false, // 转换默认值（缺省时落 false），不是可选性声明
     swaggerOptions: { description: 'is active' },
   })
   isActive: boolean // 不带标记，有默认值
 
   @WalnutAdminDecoratorFieldString({
-    default: null, // 可选字段用 null 作默认值
+    validateOptions: { optional: true }, // 可选性真源：缺省跳过校验、schema 为可选
+    default: null, // 仅表达「缺省时落 null」的转换默认值
     swaggerOptions: { description: 'optional code' },
   })
   code: string
 }
 ```
 
-理由是这两类标记会让「字段是否必填」出现**两个真源**：类型上的 `?` 与校验装饰器上的 `required`。
-声明成不可选 + 装饰器给默认值，必填性就只有一个地方说了算。
+理由：`?` / `!` 会让「字段是否必填」出现**第二个真源**（类型位 vs 校验装饰器上的 `optional`）。
+声明成不可选 + 装饰器 `validateOptions.optional: true`，必填性就只有一个地方说了算；
+`default` 只决定「值缺省时变换成什么」，**不要**用它来表达可选性（可选但没有默认值时应留
+`undefined`，而不是伪造一个 `null` / `0` / `''`）。
 （`apps/server/tsconfig.json` 开了 `strictPropertyInitialization: false`，所以不写 `!` 也能编译。）
 
 ## 装饰器顺序

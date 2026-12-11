@@ -109,4 +109,4 @@ flowchart LR
 - [系统账户外围域](../modules/system-account.md) §5 —— 表形态、TOTP 闭环、WebAuthn 边界与两套端点分工。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-7（按 clientType 声明是否需要 MFA）与 P0-A 的安全复审背景。
 - [认证全链](../modules/auth.md) §3.4 —— `auth/mfa/verify` 与 system 两个验证通道的现行口径。
-- **未接线（P1-7 部分）**：`auth_client_policy` 已有 `require_mfa` 字段，但 `mfa.guard` 还没有读取它；接入后本页的判定需要补「该端是否强制 MFA」分支。`auth/mfa/verify` 若被会话管理 API 取代，§3 与 §4 的收尾路径也要同步。
+- **P1-7 现状**：`require_mfa` 已由 `mfa.guard` 按 `client_type` 消费（`true` 取消 visitor 豁免，`false` 保持账号级基线），admin-web/admin-desktop 完成。原生端 MFA Guard 读 deviceId 仍只认 cookie，`x-device-id` 路径随 P1-8；本页的守卫判定在原生端接入时需按端复核。`auth/mfa/verify` 若被会话管理 API 取代，§3 与 §4 的收尾路径也要同步。

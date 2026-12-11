@@ -17,23 +17,23 @@
 
 ## 2. 关键表与缓存键
 
-| 类型 | 名称                                                     | 作用                                                                                                                                           |
-| ---- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| 表   | `sys_user`                                               | 账号主行：`realm`、`user_name`、`status`、`mfa_setup`、`role_mode`、`current_role_id`、`dept_id`                                               |
-| 表   | `sys_user_identity`                                      | 身份标识：`type`（`password` / `emailAddress` / `phoneNumber` 等）× `purpose`（`login` / `security` 等）；OPAQUE 的 registration record 在这里 |
-| 表   | `sys_user_oauth`                                         | 第三方 provider 绑定（Gitee / GitHub 等）                                                                                                      |
-| 表   | `sys_user_device`                                        | 账号 × 设备绑定与 `trusted` 标记（登录成功时写入）                                                                                             |
-| 表   | `auth_refresh_token`                                     | 登录成功后写入的 RT 行，含 `client_type` / `realm` / `absolute_expires_at`（详见 [Token 与会话](./token-session.md)）                          |
-| 表   | `sys_log_auth`                                           | 登录成功/失败审计，含 `client_type` / `realm` 端维度（详见 [审计与指标](./audit-metrics.md)）                                                  |
-| 缓存 | `AUTH:OPAQUE_STATE:<userName>:<deviceId>:SERVER_STATE`   | OPAQUE `login/start` 的服务端状态，TTL 30 秒（`scope=unlock` / `reauth` 追加 `:UNLOCK` / `:REAUTH`）                                           |
-| 缓存 | `AUTH:OPAQUE_STATE:<userName>:<deviceId>:SESSION_KEY`    | OPAQUE `login/finish` 派生的会话密钥，30 秒内交给令牌层                                                                                        |
-| 缓存 | `AUTH:OAUTH_STATE:<nonce>`                               | OAuth `state` 一次性 nonce 与发起设备，TTL 10 分钟                                                                                             |
-| 缓存 | `AUTH:VERIFY_CODE:<scope>:<purpose>:<identifier>`        | OTP 验证码；`scope` 可为 `visitor` / `userId` / `ALIYUN:BIZID`；purpose 含 `login` / `reauth` / `password-reset` / `identity:<purpose>`        |
-| 缓存 | `AUTH:REAUTH_TICKET:<userId>:<deviceId>:<sha256>`        | P1-9 再认证票据（300s，只存 SHA-256；start 验、change-password/register finish 原子消费）                                                      |
-| 缓存 | `AUTH:PASSWORD_RESET:<sha256>`                           | P1-9 忘记口令重置票据（600s，只存 SHA-256；值含 userId/userName/identifier/type，finish GETDEL 消费）                                          |
-| 缓存 | `AUTH:SESSIONS:<userId>:<deviceId>:<sessionId>`          | 登录会话键（只存 `SHA-256(sessionKey)`），由令牌层写入                                                                                         |
-| 缓存 | `AUTH:USER:VERSION:<userId>` / `AUTH:USER:LIVE:<userId>` | 授权版本与实时快照，登录时初始化                                                                                                               |
-| 缓存 | `SYSTEM:DEVICE:<deviceId>`                               | 设备行缓存；登录前必须先完成设备登记                                                                                                           |
+| 类型 | 名称                                                           | 作用                                                                                                                                           |
+| ---- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 表   | `sys_user`                                                     | 账号主行：`realm`、`user_name`、`status`、`mfa_setup`、`role_mode`、`current_role_id`、`dept_id`                                               |
+| 表   | `sys_user_identity`                                            | 身份标识：`type`（`password` / `emailAddress` / `phoneNumber` 等）× `purpose`（`login` / `security` 等）；OPAQUE 的 registration record 在这里 |
+| 表   | `sys_user_oauth`                                               | 第三方 provider 绑定（Gitee / GitHub 等）                                                                                                      |
+| 表   | `sys_user_device`                                              | 账号 × 设备绑定与 `trusted` 标记（登录成功时写入）                                                                                             |
+| 表   | `auth_refresh_token`                                           | 登录成功后写入的 RT 行，含 `client_type` / `realm` / `absolute_expires_at`（详见 [Token 与会话](./token-session.md)）                          |
+| 表   | `sys_log_auth`                                                 | 登录成功/失败审计，含 `client_type` / `realm` 端维度（详见 [审计与指标](./audit-metrics.md)）                                                  |
+| 缓存 | `AUTH:OPAQUE_STATE:<userName>:<deviceId>:SERVER_STATE`         | OPAQUE `login/start` 的服务端状态，TTL 30 秒（`scope=unlock` / `reauth` 追加 `:UNLOCK` / `:REAUTH`）                                           |
+| 缓存 | `AUTH:OPAQUE_STATE:<userName>:<deviceId>:SESSION_KEY`          | OPAQUE `login/finish` 派生的会话密钥，30 秒内交给令牌层                                                                                        |
+| 缓存 | `AUTH:OAUTH_STATE:<nonce>`                                     | OAuth `state` 一次性 nonce 与发起设备，TTL 10 分钟                                                                                             |
+| 缓存 | `AUTH:VERIFY_CODE:<scope>:<purpose>:<identifier>`              | OTP 验证码；`scope` 可为 `visitor` / `userId` / `ALIYUN:BIZID`；purpose 含 `login` / `reauth` / `password-reset` / `identity:<purpose>`        |
+| 缓存 | `AUTH:REAUTH_TICKET:<userId>:<deviceId>:<sha256>`              | P1-9 再认证票据（300s，只存 SHA-256；start 验、change-password/register finish 原子消费）                                                      |
+| 缓存 | `AUTH:PASSWORD_RESET:<sha256>`                                 | P1-9 忘记口令重置票据（600s，只存 SHA-256；值含 userId/userName/identifier/type，finish GETDEL 消费）                                          |
+| 缓存 | `AUTH:SESSIONS:<userId>:<deviceId>:<sessionId>`                | 登录会话键（只存 `SHA-256(sessionKey)`），由令牌层写入                                                                                         |
+| 缓存 | `AUTH:USER:VERSION:<userId>` / `AUTH:USER:AUTHZ:<userId>:<av>` | 授权版本与用户级授权快照，登录时初始化                                                                                                         |
+| 缓存 | `SYSTEM:DEVICE:<deviceId>`                                     | 设备行缓存；登录前必须先完成设备登记                                                                                                           |
 
 ## 3. 接口清单
 
@@ -119,7 +119,7 @@ sequenceDiagram
             A-->>C: 40109 DUPLICATE_AUTH
           else 允许签发
             A->>R: AUTH:SESSIONS 写 realm / clientType / absoluteExpiresAt
-            A->>R: 读 AUTH:USER:VERSION，写 AUTH:USER:LIVE
+            A->>R: 读 AUTH:USER:VERSION，写 AUTH:USER:AUTHZ:<userId>:<av>
             A->>P: INSERT auth_refresh_token（client_type / realm / absolute_expires_at）
             A->>P: bind sys_user_device
             A-->>C: AT（realm + ct + sid + av）
