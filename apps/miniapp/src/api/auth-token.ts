@@ -11,7 +11,6 @@ import { clearKeepAlive } from '@/composables/keep-alive'
  *
  * 刷新令牌不在这里：server 把 `RT_JTI` 放在 **HttpOnly cookie**（`Set-Cookie`），
  * 不是响应体字段。小程序没有浏览器 cookie jar，需要单独做 cookie 捕获 / 回放
- * （本次未实现，见登录报告的阻塞项）。
  */
 
 export const REMEMBER_USERNAME_KEY = 'WALNUT_MINI_REMEMBER_USERNAME'
@@ -75,13 +74,6 @@ function isAuthSession(value: unknown): value is AuthSession {
  * 会话缓存 —— 详见下方「为什么不能缓存」。
  *
  * 为什么不能缓存已读到的会话：退出登录 / 40102 清态 / 开发者工具「清除缓存」都可能
- * 在**不经过本模块**的情况下清掉 storage；若内存里还留着一份旧会话，`getAccessToken()`
- * 会让路由守卫误判为已登录，用户就能在主包页面继续看到主体内容（历史 bug：退出登录后
- * 仍能回到首页）。空值同样不能缓存：e2e 在运行期 `setStorageSync` 种 token 会被旧空值骗过。
- *
- * 唯一保留的内存态是**写入失败兜底**（`wx.setStorageSync` 配额满 / 隐私模式）：此时
- * 持久层本来就没有 token，外部清态也无从谈起，当前会话仍要能用它发请求；下一次
- * `set` / `clear` 即失效。
  */
 export function createAuthTokenStore(storage: AuthStorage) {
   let unsavedSession: AuthSession | null = null
@@ -152,7 +144,6 @@ export function updateAccessToken(accessToken: string): void {
  *
  * 页面缓存里有身份相关的数据（`profile:auth-session`），只在「退出登录」那一条路径清会漏掉
  * 40102 / 刷新失败 / 外部清 storage 后的重新登录 —— 下一个账号会读到上一个账号的缓存。
- * keep-alive 是进程内缓存，清空成本可以忽略；所有清会话的入口都走这里。
  */
 export function clearAuthSession(): void {
   clearKeepAlive()
@@ -183,7 +174,6 @@ export function setRememberedUserName(userName: string): void {
  * 用户名 / 判断过期提示）。解析失败返回 `null`，绝不抛。
  *
  * 不使用 `atob` 直接拼字符串：payload 里的 userName 可能是中文，必须先转字节再按 UTF-8
- * 解码。`atob` 在微信 DevTools 的 Web Runtime 里由 `@wevu/web-apis` 注入（实测可用）。
  */
 export function decodeAccessTokenPayload(token: string): IWalnutAdminAccessTokenPayload | null {
   const segments = token.split('.')
@@ -196,7 +186,7 @@ export function decodeAccessTokenPayload(token: string): IWalnutAdminAccessToken
   const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
 
   try {
-    // `atob` / `TextDecoder` 由 `@wevu/web-apis` 的 Web Runtime 在构建期注入（D6），
+    // `atob` / `TextDecoder` 由 `@wevu/web-apis` 的 Web Runtime 在构建期注入，
     // 但 miniprogram-api-typings 没有这两个全局的声明，按可选全局读取。
     const runtime = globalThis as {
       atob?: (data: string) => string

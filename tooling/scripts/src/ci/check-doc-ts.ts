@@ -7,29 +7,6 @@
  * 全仓 131 个 ts 块里，**零个**存在真正的 TypeScript 语法错误；解析失败的 9 个全部是另外两类
  * 问题 —— ① fence 标错了语言（`knip.md` 的 4 个块装的是**带注释的 JSON**）、② 有意的伪代码
  * （`{...}`、`Nullable<...>` 这类省略占位）。也就是说「必须编译」在这份语料上会 100% 误报，
- * 而**一个开始误报的门禁等于没有门禁**（本仓其它门禁的同一取舍见 `check-doc-refs.ts` 顶部）。
- *
- * 真要做类型检查，前提是绝大多数文档块得先写成完整模块（有 import、有上下文），那是**改文档**
- * 而不是加门禁 —— 不在本轮范围。所以这里只做**零误报**的那一半，把三类真问题抓死：
- *
- *   ① **`ts` 块里装 JSON**：拿 TypeScript 自己的 `parseJsonText`（就是解析 tsconfig 的那个 JSONC
- *      解析器）复验 —— 若 TS 解析失败但 JSONC 解析成功，判定为「标错语言」，并直接给出建议标签。
- *      这类块会让读者看到全错的语法高亮，`knip.md` 就有 4 个。
- *   ② **真的写坏了**：括号不闭合、片段截断、乱码、把两条语句粘成一行等。
- *   ③ **`json` 块里装的不是合法 JSON**（2026-09-29 加）：标了 `json` 就必须能 `JSON.parse` ——
- *      带注释、裸键、尾逗号的片段一律改标 `jsonc`。**`jsonc` 刻意不校验**，理由与两处实测
- *      数字见 `STRICT_JSON_LANGS` 的注释（那是一次文档改写，不是一条门禁）。
- *
- * ## 排除面（与 `check-doc-refs.ts` 严格同口径）
- *
- * `content/archive/` 与 `content/industry-research/` 是**冻结语料** —— 它们有意保留当时的样子，
- * 里面的伪代码（`Nullable<...>`）不该被今天的规矩判死。
- *
- * ## 有意的伪代码怎么标
- *
- * 块的第一行写成 `// @pseudo` 即豁免（见本文件 `PSEUDO_MARKER`）。要求写标记而不是放宽判据，
- * 是因为「哪些块是有意不合法」这件事只有作者知道；标记让它**显式**，而不是让门禁去猜。
- * 当前仓里 0 个块需要它 —— 原有 3 处伪代码要么改了语言标签、要么补成了合法写法。
  */
 
 import fs from 'node:fs'
@@ -52,15 +29,12 @@ const TS_LANGS = new Set(['ts', 'tsx', 'typescript'])
 /**
  * 会被当作**严格 JSON** 校验的围栏语言标注。
  *
- * 刻意只收 `json`，**不收 `jsonc`** —— 这不是漏了，是量过之后的取舍（2026-09-29）：
+ * 刻意只收 `json`，**不收 `jsonc`** —— 这不是漏了，是量过之后的取舍：
  * 全仓 `json` / `jsonc` 块共 26 个，其中严格 `JSON.parse` 只有 3 个能过。`jsonc` 在本仓是
  * 「**带注释 / 裸键的 JSON5 片段**」这一桶（`apps/docs/AGENTS.md` 明确把 knip.md 那 4 个
  * 裸键块指到 `jsonc`），16 个里连 `ts.parseJsonText`（JSONC 解析器）都过不了 8 个。
  * 真按 JSONC 去校验 `jsonc`，等于要求一次**文档改写**（把那 8 个块改成合法 JSONC 或换标签），
  * 而不是加一条门禁 —— 与「宁可漏报，不可误报」的同一取舍。
- *
- * 于是这条门禁只做**定义上零误报**的那一半：既然标了 `json`，就必须真是合法 JSON。
- * 修法永远是「改标签成 `jsonc`」或「把内容补成合法 JSON」，没有第三种情况。
  */
 const STRICT_JSON_LANGS = new Set(['json'])
 
@@ -193,12 +167,6 @@ function parseDiagnosticsOf(sf: ts.SourceFile): readonly ts.Diagnostic[] {
  *
  * 两层，因为本仓实测出现过两种形态：
  *   ① **JSON / JSONC** —— 直接用 TypeScript 自己的 `parseJsonText`（就是解析 tsconfig 的那个
- *      JSONC 解析器）复验，零诊断即判定。
- *   ② **JSON5 风格的片段** —— `knip.md` 里那 4 个块是 `"包名": { entry: [...] }`：**键带引号、
- *      子键裸写**。JSONC 解析器不认裸键（实测报 `'{' expected`），所以退一步看形状：
- *      首行是「带引号的键 + 冒号 + 对象/数组开头」。
- *      这条不会误伤 —— 顶层写 `"key": {...}` 在 TypeScript 里本来就不是合法语句，
- *      走到这里说明它已经解析失败了。
  */
 function looksLikeJson(code: string): boolean {
   if (parseDiagnosticsOf(ts.parseJsonText('block.json', code)).length === 0) return true

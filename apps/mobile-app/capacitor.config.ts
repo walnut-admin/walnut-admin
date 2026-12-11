@@ -5,7 +5,7 @@ import process from 'node:process'
  * `server.url` 只由 **命令环境** 注入（dev:android 脚本会设 `MOBILE_APP_SERVER_URL`），
  * 绝不写死进本文件：打包产物必须加载 `webDir` 里的静态资源，不能被 last-mile 调试地址污染。
  *
- * 安卓原生工程按 D6 落 `infra/native/android`，`android.path` 指过去；若 Capacitor 对
+ * 安卓原生工程按 落 `infra/native/android`，`android.path` 指过去；若 Capacitor 对
  * app 外目录有摩擦，回退到 `apps/mobile-app/android`（只改下面这一行）。
  */
 const devServerUrl = process.env.MOBILE_APP_SERVER_URL

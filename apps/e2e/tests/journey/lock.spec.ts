@@ -48,12 +48,10 @@ import {
  *
  * 协议优先、UI 只出现在「必须点出来」的环节：
  * - J1：设置表单（含**信封请求体**的网络断言）→ `/lock` 密码框 → 退避 → 正确密码；
- * - J2：忘记锁屏密码 → OPAQUE 登录口令 fallback（含 40115 → `/mfa-verified` 的 D3 回归）；
+ * - J2：忘记锁屏密码 → OPAQUE 登录口令 fallback（含 40115 → `/mfa-verified` 的 回归）；
  * - J3：root 在用户管理行内重置被锁用户（轻 UI）+ 审计行；
  * - J4：登录即解锁（`lockCrossDevice` 两态，纯协议）。
  *
- * 每个用例用一次性账号（`createLockTestUser`）：锁屏状态 / 失败计数 / 退避都留在该账号上，
- * 结束后硬删 + 清锁缓存，不污染同一 worker 的后续用例。
  */
 
 const LOCK_PWD = 'Lock-2e2-pass'
@@ -186,7 +184,6 @@ async function readLockRow(userId: string) {
  *
  * 同时收两条腿：WebSocket 帧（升级完成后）与 `/socket/` 的 HTTP 长轮询响应
  * （engine.io 在 upgrade 之前 / 被代理挡住时会走 polling）。只按事件名包含判断，
- * 不解析 socket.io 协议细节 —— 这里要证明的是「服务端把 lock:unlock 发到了本浏览器」。
  */
 function captureSocketFrames(page: Page): string[] {
   const frames: string[] = []
@@ -263,7 +260,7 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
       expect(lockRow?.lockMode).toBe(LockModeConst.SECURITY)
       expect(lockRow?.lockPwdHash, '锁屏密码必须是 bcrypt 哈希，不能落明文').toMatch(/^\$2[aby]\$/)
 
-      // 3. 前 4 次失败只计次（无 retryAfterSec），第 5 次起 30s 退避；全程停在 /lock（D4）
+      // 3. 前 4 次失败只计次（无 retryAfterSec），第 5 次起 30s 退避；全程停在 /lock
       for (let attempt = 1; attempt <= 4; attempt++) {
         const body = await submitLockPwd(page, WRONG_LOCK_PWD)
         expect(body.code, `第 ${attempt} 次错密码应回 40000`).toBe(
@@ -288,7 +285,6 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
       // 4. 退避期内**正确口令也被拒**（R-C O3：用真实语义断言替代 30s 硬等）。
       //    退避是用户级的、且先于密码比对（服务端 assertNotInUnlockBackoff），所以用同账号
       //    另一台已登录的协议设备提交正确锁屏密码 —— 40000 + retryAfterSec>0 才能证明
-      //    「拒绝与密码对错无关」（反侧信道语义）；这条比「等 30s 再成功」更强。
       let backoffError: WalnutProtocolRequestError | null = null
       try {
         await unlockDevice(protocolDevice, LOCK_PWD)
@@ -446,7 +442,7 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
       await expect(page.getByTestId('lock-pwd-input')).toBeVisible()
       await page.getByTestId('lock-forgot-link').click()
 
-      // 2. D3：删掉设备级 MFA 已验证缓存 → verify/start 40115 → 锁屏守卫必须放行 /mfa-verified
+      // 2.：删掉设备级 MFA 已验证缓存 → verify/start 40115 → 锁屏守卫必须放行 /mfa-verified
       await withRedis((client) => deleteMfaVerifiedCache(client, user.userId, session.deviceId))
 
       const mfaStartResponse = page.waitForResponse(

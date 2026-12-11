@@ -7,7 +7,6 @@
  * 本端的错误类型（`MiniAppHttpError` / `FetchHttpError`），共享的是判据而不是错误类。
  *
  * `body` 的字符串兜底覆盖非 JSON content-type（小程序 XHR shim 在部分 content-type 下只给
- * `responseText`）；解析失败时信封为 `undefined`，由状态码兜底成 `HTTP <status>`。
  */
 
 import type { ResponseBase } from '@walnut/contract/response'

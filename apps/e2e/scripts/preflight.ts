@@ -7,26 +7,6 @@
  * 并统一以退出码 **2**（环境没准备好）收场。
  *
  * 检查面与处置：
- * - stage env（`apps/server/env-local/.env.stage`，含 `AUTH_OPAQUE_SECRET` 一项）→ `pnpm setup-env`；
- * - **workspace 包的 CJS 产物**（P1-2）：`@walnut/utils` 的 `dist/sign-raw.cjs` 与
- *   `@walnut/contract` 的 `dist/index.cjs` —— `lib/protocol/*` 经 require 消费它们，缺了会在
- *   webServer 启动时炸成 180s 超时 → `pnpm build`；
- * - 两处 stage 产物（admin `dist-staging/index.html`、server `dist-stage/apps/api/src/main.js`）
- *   → `pnpm walnut build:stage` / `pnpm --filter @walnut/server build:stage`；
- * - PG 5433 / Redis 6380 TCP 可达 → 起数据栈（apps/e2e/README.md 的「数据栈的两种形态」）；
- * - **PG 容器可读**（P1-1）：基线 dump / restore 要 `docker exec` 进容器；`E2E_SKIP_BASELINE=1`
- *   时跳过。失败信息给出两种 compose 的启动命令与 `E2E_PG_CONTAINER` 覆盖方式；
- * - 3001 / 3002 / 4173 空闲 → 停掉残留进程（README「排障」的最后一条）；
- *   **`E2E_REUSE_SERVER=1` 时改为「可达 + 身份」检查**（P1-2）：后端 `/health/ready` 200、
- *   4173 返回 dist-staging 的 index.html、3002 可达，并打印复用警告；
- * - Playwright 的 chromium 已安装 → `pnpm --filter @walnut/e2e exec playwright install chromium`；
- * - **产物新鲜度**（`scripts/freshness.ts`）：两处 stage 产物是否旧于最近一次源码提交 ——
- *   这一类**只警告不退出**（存在「故意验证旧产物」的合法用法），读数另由 stack.json 记录。
- *
- * 刻意**不查**的东西：库里的表 / seed 状态（prepare-db 会重建，不需要「已经准备好」）、
- * 外网连通性（只有 @network 用例依赖它）、数据路径脏状态（那是基线决策的事，见 baseline.ts）。
- *
- * 单独运行（不抢锁、不动库）：`node apps/e2e/scripts/preflight.ts`（或 `--doctor`，多打一行标题）。
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
@@ -182,7 +162,7 @@ function checkArtifact(name: string, file: string, fix: string): CheckResult {
     : { name, ok: false, detail: `缺 ${file}`, fix }
 }
 
-/** 基线 dump / restore 的容器可读性（P1-1）；跳过基线的运行（CI / 逃生口）不查 */
+/** 基线 dump / restore 的容器可读性；跳过基线的运行（CI / 逃生口）不查 */
 function checkPgContainer(): CheckResult {
   const name = 'PG 容器（基线 dump / restore）'
   if (process.env.E2E_SKIP_BASELINE === '1') {
@@ -292,7 +272,6 @@ async function reuseServerChecks(): Promise<CheckResult[]> {
  * 消息里带上**所有**失败的检查 —— 一次改完，不用来回试。
  *
  * `doctor`：给 `pnpm walnut e2e:doctor` 用，只多打印一行标题 + 把每条失败检查的处置在结果列表里
- * 就地打出来（不抢锁、不动库；退出码口径与平时一致）。
  */
 export async function runPreflight(options: { doctor?: boolean } = {}): Promise<void> {
   if (options.doctor === true) {

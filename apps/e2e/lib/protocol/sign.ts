@@ -7,8 +7,6 @@
  *   同一份纯函数（双端逐字节同源），不再手抄拼接规则；
  * - 本文件不依赖 Nest / supertest：cookie jar 与 HTTP 由 lib/protocol/client.ts 负责。
  *
- * 其余算法（RSA 握手信封 / 单双因子 HMAC / HKDF 派生 / CAP PoW）仍与 helper 逐字一致：
- * 它们是协议，不是「我们自己定的规则」—— 照抄服务端才是唯一正确做法。
  */
 import { Buffer } from 'node:buffer'
 import {
@@ -182,11 +180,6 @@ function assertCapChallenge(challenge: { c: number; s: number; d: number }): voi
  * 第 i 问 salt = prng(token+i, s)、target = prng(token+i+'d', d)，
  * 求最小 n 使 sha256(salt + n) 的 hex 以 target 开头。
  *
- * 上界是**异常配置的熔断**，不是正常路径：challenge 的 `c` / `d` / `s` 来自
- * `app.global.capjs.config`（seed 默认 count 10 / difficulty 4 ⇒ 每问期望 16^4 ≈ 6.5 万次哈希；
- * E2E 封板库由 `scripts/prepare-db.ts` 放宽到 difficulty 2 ⇒ 每问期望 256 次，整轮毫秒级）。
- * 若配置被改坏（count / difficulty 被放大），没有上界就会在用例的 120s 超时里挂死、还说不清
- * 卡在哪一问 —— 这里主动熔断并报告 index / c / s / d / attempts，让失败可读。
  */
 export function solveCapChallenge(
   challenge: { c: number; s: number; d: number },

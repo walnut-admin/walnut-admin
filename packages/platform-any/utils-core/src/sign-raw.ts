@@ -7,15 +7,6 @@
  *
  * 各 part 的口径：
  * - `method`：HTTP 方法，内部统一 `toUpperCase()`；
- * - `path`：**已剥离 API 前缀、不含 query** 的路由路径；空串按 `/` 处理；
- * - `query`：**已序列化**的查询串（不含前导 `?`）。生产端由 axios 的 paramsSerializer
- *   （qs, `arrayFormat: 'comma'`）产出，验证端直接用 `req.url` 的 query 原文 —— 序列化器
- *   属于 app 层配置，放在调用边界才能保证与真正发出的字节一致，故本函数不重造序列化；
- * - `body`：请求体对象/数组/原始值；`null` / `undefined` 按空对象处理，内部经
- *   `objectToPaths` 扁平化后按 key 排序、`k=v` 用 `&` 连接；
- * - `timestamp`：毫秒时间戳（数字），渲染为 `timestamp=${timestamp}`；
- * - `nonce`：32 位 hex 随机串；
- * - `ua`：User-Agent 原文（生产端 `navigator.userAgent`，验证端同名请求头）。
  */
 import { objectToPaths } from './object-paths'
 

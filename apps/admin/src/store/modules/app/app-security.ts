@@ -42,8 +42,6 @@ let storageHydration: Promise<void> | null = null
  *
  * **语义与改造前的三处模块顶层 await 完全等价**：同样的 key / 初始值 / 过期策略 / 加密存储。
  * 关键在**时机**：`setupSign()`（bootstrap 的 blocking 步骤）会先读 `getClientPrivKey` /
- * `getClientRsaPubKey` —— 若此时还没 hydrate，它会误判「本机没有密钥对」并**重新生成**，
- * 把已登记的密钥对换掉。所以 bootstrap 必须在 `sign` 之前 await 本函数。
  */
 export function hydrateAppSecurityStorage() {
   storageHydration ??= (async () => {

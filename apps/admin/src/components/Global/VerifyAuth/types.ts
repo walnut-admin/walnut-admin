@@ -64,7 +64,6 @@ export interface VerifyAuthMethod {
  * 组件会先发码、并把码交给 `POST /security/sensitive/verify`，而不是只做身份 verify。
  *
  * C5：两字段改用 `@walnut/contract/security` 的封闭值集类型（不再裸 string）；
- * 运行期由拦截器的类型守卫按同一组值校验，契约漂移不会静默穿透。
  */
 export interface VerifyAuthSensitiveChallenge {
   /** 服务端安全等级（basic / account_critical / financial / admin_critical） */

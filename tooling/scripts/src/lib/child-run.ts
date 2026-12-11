@@ -7,10 +7,6 @@
  * （见 lib/child-tree.ts）。用 `stdio: 'inherit'` 又会把失败正文丢掉（见 lib/child-output.ts）。
  *
  * **ARGV ONLY**：命令行只用于**打印**，执行走 `spawn(cmd, args)` + `shell: false` —— 分支名 / tag 名
- * 会进 argv，而 git 允许 ref 名含 `"`；直传后即便校验被绕过也进不了 shell。
- * 失败口径：非零退出 / 超时 / 被信号结束 / 根本没跑起来都抛 `ChildRunError`（带 `exitCode`），
- * 退出码由 CLI 决定怎么用。
- * 不做什么：不装信号钩子、不 `process.exit`、不决定「失败该怎么办」（那些是 CLI 的策略）。
  */
 
 import type { Buffer } from 'node:buffer'
@@ -80,8 +76,6 @@ export class ChildRunError extends Error {
  *
  * 为什么必须剥：`git push` 会触发本仓自己的 pre-push 钩子（`pnpm --silent prepush`），那里面跑的全是
  * 仓库里的脚本，而钩子内容可以被一次提交改掉 —— 于是「有合并权限的人」被放大成「有发版机凭据的人」。
- * 用 `--no-verify` 绕过是**错的**（那等于把本地门禁整个拆掉），剥掉才是正解。
- * `GIT_TERMINAL_PROMPT=0` 同时强制：凭据缺失时 git 必须失败，而不是挂在交互提示上（在 CI 里表现为卡死）。
  */
 export function sanitizeEnv(strip: readonly string[]): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
@@ -126,8 +120,6 @@ function relay(stream: Readable | null, sink: Sink, tail: TailBuffer): void {
  *
  * 用异步 `spawn` 而不是 `execSync`：`execSync` 阻塞事件循环，心跳计时器永远轮不到
  * （这正是「卡住时终端一个字都没有」的成因）。异步之后 event loop 保持自由，于是：
- * ① 每 `heartbeatMs` 打一个心跳，人一眼能看出「还在跑」；② 到点能真的超时并杀掉子进程树；
- * ③ Ctrl+C 的 SIGINT 回调能立刻生效（不再被同步调用推迟）。
  */
 export async function runArgs(
   cmd: string,
@@ -158,9 +150,6 @@ export async function runArgs(
       // 平台分支：两个选项在 Windows 上都不是「无害的默认值」。
       //   · `detached`：POSIX 必须开 —— child-tree 靠负 pid 杀进程组；**Windows 必须关** —— 它会给
       //     子进程分配独立控制台（Node 文档：The child will have its own console window），而本仓的
-      //     stdio 是管道、又常在无控制台的宿主里起，于是启动期会以 ERROR_NO_DATA 报错并弹窗。
-      //     Windows 的树杀走 `taskkill /T`，按父子关系收，不需要 detached。
-      //   · `windowsHide`：Windows 上再显式请求隐藏初始窗口。
       detached: process.platform !== 'win32',
       windowsHide: process.platform === 'win32',
     })
@@ -186,9 +175,7 @@ export async function runArgs(
       if (heartbeatMs > 0) {
         // 心跳只报告事实（在跑什么 + 已跑多久 + 预算），不猜原因。
         //
-        // 「在跑什么」这半截是 2026-09-30 补的：用户反馈发版时只看到 `… 仍在执行 15s`，
-        // 既不知道这是第几步、也不知道在等哪条命令（hint 只在启动时打一次，分钟级的长任务里
-        // 早就滚出屏幕了）。没有 hint 时退化成命令行本身 —— 信息少一点，但绝不会是空的。
+        // 「在跑什么」这半截是 补的：用户反馈发版时只看到 `… 仍在执行 15s`，
         const label = opts.hint ?? (display.length > 80 ? `${display.slice(0, 77)}…` : display)
         heartbeat = setInterval(() => {
           const ran = Math.round((Date.now() - startedAt) / 1000)
@@ -201,10 +188,6 @@ export async function runArgs(
         // 超时：**只收这一条命令的进程树**（先 TERM，宽限期后由 child-tree 升级 KILL）。
         //
         // 为什么不能是 killActiveChild()（杀全部）：本函数会被**并发**调用（prepush 四路、
-        // 发版电池同理），而「A 段超时」只说明 A 段该收 —— 杀全部会把还在正常跑的兄弟段
-        // 一起收掉，它们随后以「exitCode null ⇒ 被信号结束」被记成失败：一次超时伪造出
-        // 好几条假红（2026-11 prepush 实测 3 条）。整次中止（Ctrl+C / 进程退出）的全杀
-        // 由调用方走 child-tree 的 killActiveChild()，那是安全网，不是超时的实现。
         deadline = setTimeout(() => {
           timedOut = true
           note(
@@ -268,7 +251,7 @@ export function runSync(
     shell: false,
     windowsHide: process.platform === 'win32',
     // spawnSync 的默认 maxBuffer 是 1MB：读 openapi.json（>1MB）那一类大输出会被判成
-    // 失败且 stdout 为空（2026-12-01 contract:diff 实测）。缺省值不变，调用方按需放宽。
+    // 失败且 stdout 为空（contract:diff 实测）。缺省值不变，调用方按需放宽。
     ...(opts.maxBuffer === undefined ? {} : { maxBuffer: opts.maxBuffer }),
   })
   return {

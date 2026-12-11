@@ -10,9 +10,6 @@ import { transitionNames } from '@walnut/utils/transition-names'
  * fade / slide-left / slide-right 三个有实际意义的进场面。
  *
  * 扩展点（为「后续 tab / menu 由接口返回」预留）：
- *   · `configurePageTransition({ defaultName, routeNames })` 由启动期配置 / 菜单接口注入；
- *   · `routeNames` 以 app.json 的页面路径为 key（不带前导 `/`），值必须是本子集之一；
- *   · 未命中 / 非法值一律回退 `defaultName`，页面代码不写死过渡名。
  */
 
 export const PAGE_TRANSITION_SUBSET = {

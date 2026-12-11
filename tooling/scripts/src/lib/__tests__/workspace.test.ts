@@ -39,7 +39,7 @@ describe('isWorkspacePackageDir —— 与 pnpm-workspace.yaml 的 packages 字�
       'apps/admin',
       'tooling/scripts',
       'packages/platform-any/contract',
-      // 2026-12-02 P0：`packages/platform-web/ui/` 是组容器（无 manifest），包在 base/ 下
+      //`packages/platform-web/ui/` 是组容器（无 manifest），包在 base/ 下
       'packages/platform-web/ui/base',
     ])
       expect(isWorkspacePackageDir(dir), dir).toBe(true)

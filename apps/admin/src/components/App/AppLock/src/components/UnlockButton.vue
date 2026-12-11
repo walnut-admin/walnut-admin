@@ -11,7 +11,7 @@ async function onUnlock() {
   try {
     await appStoreLock.unLock()
   } catch (error) {
-    // D4：失败留在锁屏页；default / idle 没有可展示的口径，至少别抛成未处理 rejection
+    //失败留在锁屏页；default / idle 没有可展示的口径，至少别抛成未处理 rejection
     console.error('[app-lock] unlock failed', error)
   }
 }

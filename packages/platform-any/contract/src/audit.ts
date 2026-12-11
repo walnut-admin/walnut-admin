@@ -7,10 +7,6 @@
  * 三组日志值都是**落库 / 展示协议**：
  * - 登录认证类型写进 `sys_log_auth.type`（CHECK `ck_sys_log_auth_type`）；
  * - 操作动作 / 操作类型写进 `sys_log_operate.action_type` / `operation`，并按
- *   `sys_action_type` / `sys_operate_type` 字典展示（字典 seed 对齐归 C7）；
- * - 应用日志类型是 `GET /app/logger` 的路径参数与筛选值（`application` / `error`）。
- *
- * 形态纪律同 permissions.ts：`as const` 嵌套对象 + `ValueOf` 派生联合，无 enum 无函数。
  */
 
 import type { ValueOf } from 'easy-fns-ts'

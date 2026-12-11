@@ -94,8 +94,8 @@ export namespace IRequestPayload {
        * 会凭空要求 deviceId / ip / locationInfo / locationHistory … 这些只有服务端才填的键，
        * 请求面永远差一截 —— 旧的 `as` 正是靠断言把这层差异盖住的。请求面与实体面在这里分开。
        *
-       * `deviceName` 不在这份契约里（B5 起服务端生成，device.service.ts:94-96）：多带一个就是
-       * excess property，调用点写 `satisfies` 会直接红 —— 这就是 P4 要的机械守卫
+       * `deviceName` 不在这份契约里（服务端生成，device.service.ts:94-96）：多带一个就是
+       * excess property，调用点写 `satisfies` 会直接红 —— 这就是该契约要的机械守卫
        * （此前 `as` 会吞掉它：多带 deviceName 时 tsc 零报错，只能靠服务端 40099 兜住）。
        *
        * 请求面就是生成物本身，不再有 shim：这里曾额外摊平 `deviceInfo` 只为把 `type` 掰回可选 ——

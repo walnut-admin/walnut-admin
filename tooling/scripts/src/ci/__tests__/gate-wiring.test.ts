@@ -7,21 +7,6 @@
  *
  *   · 删掉/改名一个可执行的名字 ⇒ workflow 里那句 `pnpm xxx` 会当场失败（还算响亮），
  *     但**发版电池里那句**要等到打 tag 前才炸；
- *   · 新增一段门禁却忘了接进 CI ⇒ **只有本地守**，而没有任何提示。
- *
- * 这类「静默少跑一项」正是本仓反复强调的失败形态（见 `prepush.ts` 顶部与
- * `AGENTS.md` 关键纪律 2）。参考仓把同类断言做成了双向核对；本文件是它的最小等价物。
- *
- * **枢纽是「可执行的名字」，不是「根脚本」**（根脚本瘦身后只剩保留的那几条）：
- * 一个名字合法 = 它是保留的根脚本、命令表 id、或 pnpm 子命令。workflow 里的入口形态
- * `pnpm walnut <id>` 按命令表 id 校验；别的形态按根脚本 / pnpm 子命令校验。
- *
- * **判据刻意宽松**（宁可漏报不可误报）：
- *   · 只断言「引用的名字**存在**」与「门禁至少出现在 CI 或电池之一」，
- *     **不比对顺序、不比对参数** —— CI 用的是 `pnpm exec turbo run lint --affected`
- *     这类带旗标的形态，逐字钉会频繁误红；
- *   · 发版电池与 prepush 表按**文本**读取（而非 import）：两者分属不同包，
- *     而本测试要守的正是「这两个文件里的字面量必须自洽」，读文本反而更贴近被守的对象。
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -35,7 +20,6 @@ import { PREPUSH_GATES } from '../prepush.ts'
  *
  * 锚点判据是「`pnpm-workspace.yaml` + `.git`」而不是目录名：linked worktree 的目录名
  * 是任意的（`wt-gates-fix` / `wt-release-notes`），按 `walnut-admin/walnut-admin` 判会
- * 在 worktree 里直接抛「找不到仓库根」，整个文件一条用例都跑不了。
  */
 function findRoot(start: string): string {
   let dir = path.resolve(start)
@@ -208,8 +192,6 @@ const CI_EXEMPT: Record<string, string> = {
   // OpenAPI 的**段①（导出 openapi.json）**要引导 AppModule 反射装饰器元数据并连 PG/Redis，
   // 而这里判的是「CI 有没有引用 `openapi:check`」—— CI 的 openapi job 只在有 `ENV_KEYS`
   // 时跑全量；无 secret 的分支跑的是**段②**（`openapi:check:schema`，只读 openapi.json、
-  // 不引导 AppModule），那是另一条命令，所以这条豁免仍然成立：
-  // 全量段的触发面由本地 prepush 与发版电池（steps.ts 的 openapi 段）承担，两边都要连库、都能连。
   openapi:
     '全量段要 PG/Redis（CI 只在有 ENV_KEYS 时跑）；无 secret 分支跑段② openapi:check:schema，不引用 openapi:check',
 }
@@ -299,14 +281,12 @@ describe('发版电池的引用也必须是真名字', () => {
 /**
  * `walnut-*` bin 的引用面。
  *
- * **为什么这是一条测试而不是一段 prepush 门禁**（2026-09-23 分析后下调的定位）：
+ * **为什么这是一条测试而不是一段 prepush 门禁**（分析后下调的定位）：
  * 这个二段跳的失效模式**不是静默的** —— 引用的名字指向不存在的 bin 时，`pnpm <name>` 会当场
  * `command not found` 非 0 退出；而「表里的名字能不能落地」由 `prepush.test.ts` 已经在守。
  * 真正剩下的只有「孤儿 bin（声明了没有任何地方用）」这一项，为它新开一段门禁（外加四处接线）
  * 不划算。放在测试里则**零接线成本**就拿到了 CI 与发版电池两个触发面（两者都跑 `pnpm test`）。
  *
- * 引用面是两处：根 `package.json` 的脚本值 + **命令表的 argv**。根脚本瘦身之后，
- * 绝大多数 bin 只剩后者 —— 只扫根脚本会把它们全判成孤儿。
  */
 describe('bin ↔ 引用面的二段跳', () => {
   const BIN_PACKAGES = ['tooling/scripts', 'tooling/release']
@@ -360,20 +340,14 @@ describe('bin ↔ 引用面的二段跳', () => {
 })
 
 /**
- * 可执行名字的**形态**（待办 P1-18，来自交叉对比的 C3）。
+ * 可执行名字的**形态**（待办，来自交叉对比的 C3）。
  *
  * 参考仓用「白名单 + 形态正则 + 理由」三件套管它的脚本面；本仓**只搬前两段**：
  * ① 名字形态；② 值里不许出现 shell 连接子。它那三条 forbidden 与本仓语境无关，不搬。
  *
  * **为什么值里不许有连接子值得单列一条**：`package-scripts.md` 写着「根 scripts 保持
  * 一句话委托」「不写 mega-scripts」，但那是**散文约定、零判据** —— 而本仓恰好有过一次
- * 「11 段门禁写成一条 300+ 字符 `a && b && …`」的历史（第 16 批拆掉的），
- * 那正是这条要防的形态。判据是机械的：出现 `&&` / `||` / `;` / `|` 就红。
- *
- * 覆盖面是**保留的根脚本 + 命令表 id**（根脚本瘦身后，命令表才是仓库级命令的主面）。
- * 这里**不查**「每个值必须指向 bin / turbo / eslint」那种白名单 —— 命令表合法地直接调
- * `eslint` / `tsc` / `syncpack` / `docker` / `cross-env` 等一大票工具，白名单会变成一份
- * **要不停维护的名单**。只对 `lint*` 收了紧：那一段是本仓的门禁面，形态必须收敛。
+ * 「11 段门禁写成一条 300+ 字符 `a && b && …`」的历史（拆掉的），
  */
 describe('可执行名字的形态（P1-18）', () => {
   const scripts = JSON.parse(read('package.json')).scripts as Record<string, string>
@@ -393,9 +367,7 @@ describe('可执行名字的形态（P1-18）', () => {
    * `lint*` 门禁的合法形态：`exec walnut-*`、`exec eslint` / `exec oxlint` / `exec turbo`、
    * 或直接 eslint / oxlint / turbo。
    *
-   * `oxlint` 是 2026-11 批次 5（P3）起的第二个 lint 引擎（双轨期）。这条断言拦的是
-   * 「门禁面自由发挥」（比如拿 `exec tsc` 冒充 `lint:xxx`），不是拦新引擎 —— 判据仍然是
-   * 「有没有 linter 语义」，所以把 oxlint 与 eslint 并列放行，而不是给它开一条豁免。
+   * `oxlint` 是双轨期的第二个 lint 引擎。这条断言拦的是
    */
   function lintShapeOk(argv: readonly string[]): boolean {
     if (argv[0] === 'exec')

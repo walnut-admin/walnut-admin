@@ -304,7 +304,6 @@ const [register, { onOpenCreateForm, onReadAndOpenUpdateForm, onGetActionType, o
           // CUSTOM 档位的部门清单：只在选中 CUSTOM 时显示（visibleProp.vIf 读 formData）。
           // 提交到角色 create/update 的 deptIds，后端整组替换 sys_role_dept junction。
           // 非 CUSTOM 时该 schema 仍参与 strictFormData 的字段收集，但值保持上次勾选
-          // （后端对非 CUSTOM 角色无执行语义，切回 CUSTOM 时可直接复用）。
           type: 'Base:TreeSelect',
           formProp: {
             path: 'deptIds',

@@ -7,15 +7,6 @@
  * 配置还在、`nginx -t` 是绿的、浏览器那边却没有 HSTS。`conf.d/` 下各 `server` 块同样**并列**，
  * 互相也拿不到任何头。
  *
- * 与 `deploy/post-verify.sh` 的分工：那是**部署后**核实（镜像已 pull、容器已 recreate），
- * 这一段把同一判据提前到推送前（纯读盘），让「少写一条 `add_header`」在本地就红。
- * 头的名字只有一处真源（{@link REQUIRED_HEADERS}），两段的一致性由 `nginx-headers.test.ts`
- * 机械核对 —— 漂了就成了「看着有门禁」。
- *
- * 判据刻意宽松（宁可漏报不可误报）：只比头名不比取值（`max-age` 之类会随运维调）；不跟随
- * `include`（遇到就打印提示并跳过该块）；只管 `conf.d/*.conf`（`deploy/nginx/frontend-server.conf`
- * 是镜像内部那个 `server_name _`，浏览器看不到）；`listen 80` 的跳转块不要求（HSTS 在明文 HTTP
- * 上本就被浏览器忽略）。
  */
 
 import { readdirSync, readFileSync } from 'node:fs'
@@ -76,7 +67,6 @@ const BLOCK_OPEN = /^\s*(server|location|if|limit_except)\b([^{]*)\{/
  *
  * 刻意拆出来手写而不是一条正则：`listen 443 ssl;` / `listen 443 ssl http2;` /
  * `listen [::]:443 ssl;` 都要认，而「一条能全认的正则」既难读又必然写出相邻的重叠量词
- * （`^\s*listen\s+`），当场触发本仓开着的 `regexp/no-super-linear-backtracking`。
  */
 function listensOn443(line: string): boolean {
   const tokens = line.trim().split(/[\s;]+/)
@@ -90,7 +80,6 @@ function listensOn443(line: string): boolean {
  *
  * 刻意手写、刻意只看这几条指令（`server` / `location` / `add_header` / `listen` / `include`）：
  * 目标是**判断这 4 个头有没有被漏写**，不是实现一个 nginx 解析器。
- * 认不出的行一律忽略 —— 漏报是安全的，误报不是。
  */
 export function parseBlocks(text: string, fileName: string): NginxBlock {
   const root: NginxBlock = {
@@ -157,8 +146,6 @@ function missingIn(block: NginxBlock, parentHeaders: readonly string[]): string[
  *
  * 规则只有两条（正好覆盖 nginx 那条继承规则的两面）：
  * 1. 每个 `listen 443` 的 `server` 块**自己**必须写全这 4 个头；
- * 2. 任何**自己写了 `add_header`** 的 `location` 块必须自己写全这 4 个 ——
- *    它继承了父块的就没关系（`missingIn` 会把继承算进去）。
  */
 export function checkConfigText(text: string, file: string): Finding[] {
   const findings: Finding[] = []

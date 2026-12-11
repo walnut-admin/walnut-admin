@@ -241,11 +241,9 @@ export function nextVersionOrDie(ui: ReleaseUi, version: string, bump: Bump): st
 }
 
 /**
- * 第 2 步：确认升级级别。
- *
- * 交互只在「是 TTY 且没给 `--bump`」时发生；非交互缺 `--bump` 一律 exit 2 —— **不猜**。
- * `--dry-run` 是例外：它不写盘也不交互，缺 `--bump` 时采用自动检测值并打印预览
- * （演练的价值就是「不给参数先看一眼」）。
+ * 第 2 步：确认升级级别。交互只在「是 TTY 且没给 `--bump`」时发生；非交互缺 `--bump`
+ * 一律 exit 2 —— 不猜。`--dry-run` 例外：不写盘也不交互，缺 `--bump` 时采用自动检测值
+ * 并打印预览。
  */
 export async function resolveBump(
   ui: ReleaseUi,

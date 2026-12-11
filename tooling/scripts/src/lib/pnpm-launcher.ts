@@ -7,10 +7,6 @@
  * `|` 直接变管道；③ 经 ComSpec 拼行 → cmd 重新解析，`%GITEE_TOKEN%` 被展开、参数边界消失。
  * **绝不退回 `shell: true`**：静默变形等于把 commit 标题里的 `%VAR%` 展开成凭据再写进 CHANGELOG / push。
  *
- * `pnpm.cmd` 自己在做 `"%dp0%\node_modules\pnpm\pnpm.exe" %*`，所以这里直接找那个真 exe 来 spawn
- * （走 CreateProcess，`%`/`&`/`|`/`^` 一律是普通字符）。
- * 失败口径：找不到就抛 `PreconditionError`（→ 退出码 2）并给出修法，不猜、不回退 shell。
- * 不做什么：不决定跑哪些子命令（argv 由调用方给）、不打印、不缓存（找不到的机器不该被上一次的结果糊住）。
  */
 
 import { statSync } from 'node:fs'

@@ -14,7 +14,7 @@
   "include": ["src/**/*.ts", "src/**/*.vue", "types/**/*.d.ts", ".weapp-vite/**/*.d.ts"],
   "exclude": ["node_modules", "dist"],
   "vueCompilerOptions": {
-    // 只开 weapp-vite 的 Volar 插件。**不要**设 `lib: "wevu"`：实测（D17 / S2）它会让
+    // 只开 weapp-vite 的 Volar 插件。**不要**设 `lib: "wevu"`：实测（/ S2）它会让
     // `<view>` 等原生标签全部报 TS2339，宏类型仍由插件提供的 `.weapp-vite` 声明保证。
     "plugins": ["weapp-vite/volar"]
   }

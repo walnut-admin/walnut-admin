@@ -67,7 +67,7 @@ describe('extractPathRefs —— 只认 markdown 里以顶层目录开头的路�
   })
 
   it('但 `scripts/build-barrel.ts` 这种**要**抽出来 —— 它与顶层目录同名，正是要抓的死引用', () => {
-    // 2026-09-23 实测：这条在 typescript.md / tsconfig README 里出现过，实际路径在
+    // 实测：这条在 typescript.md / tsconfig README 里出现过，实际路径在
     // packages/platform-any/contract/scripts/ 下 —— 属于「看起来对、其实不存在」的典型
     expect(extractPathRefs('裸 `scripts/build-barrel.ts`')).toEqual(['scripts/build-barrel.ts'])
   })
@@ -185,7 +185,7 @@ describe('链接检查的覆盖边界（与 VitePress 零重叠）', () => {
 describe('真实仓库上跑一遍（防豁免清单腐化）', () => {
   // 这两条钉的是「判据与环境无关」：`env-local/`、`apps/admin/dist` 这类路径**只在解过密 /
   // 构建过的机器上存在**，干净检出里没有。第一版判据用 `existsSync` ⇒ 同一份文档在本机过、在 CI 红
-  // （2026-09-23 实测：push 之后 CI 才第一次跑到这一面）。现在被 gitignore 的路径一律不算死引用。
+  // （实测：push 之后 CI 才第一次跑到这一面）。现在被 gitignore 的路径一律不算死引用。
   it('引用 gitignore 的路径（产物 / 解密的 env）不算死引用', () => {
     const found = collectFindings({
       docs: ['apps/docs/src/zh-CN/content/x.md'],
@@ -209,7 +209,7 @@ describe('真实仓库上跑一遍（防豁免清单腐化）', () => {
 
   it('当前仓库没有任何未豁免的失效引用', () => {
     expect(collectFindings()).toEqual([])
-    // 全仓扫描：文件数随仓库增长（2026-11-03 加了 125 个 vendored tinymce 文件后，
+    // 全仓扫描：文件数随仓库增长（加了 125 个 vendored tinymce 文件后，
     // 默认 5s 在 turbo 下会假红）。集成型用例显式放宽，别让它变成随机红。
   }, 30_000)
 

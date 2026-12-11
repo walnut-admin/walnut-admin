@@ -7,23 +7,13 @@
  * 重跑 / 断点续跑 / 双跑对拍都不产生新 id；跨集合引用重写（如 `app.default.role` 里的
  * role hex）可直接函数求值，无需查映射表。phase2 勘误过：Mongo 的 `$type: string`
  * partial unique 与「数组 multikey unique 误声明」不迁移，唯一性由各自的 PG 索引承接。
- *
- * ## 派生规则（phase2 §3.2 定稿）
- *
- * - **全库统一 namespace**（下方常量；「同一个 hex 在任何集合里都映射到同一个 uuid」，
- *   排查跨集合引用时不需要知道来源集合）；
- * - name = 原 24 位 hex 字符串本体；
- * - sha1(namespace_bytes || name) → 截 16 字节 → 置 version=5、variant=RFC4122。
- *
- * 实现零依赖（node:crypto sha1），与 RFC 4122 §4.3 的算法逐句对齐；namespace 常量
- * 以本文件为唯一来源（apps/docs/src/zh-CN/content/plans/postgres-migration-phase2.md §3.3 回写引用，改这里必须同步文档）。
  */
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 
 /**
  * 全库统一派生 namespace（phase2 §3.2：「一个全库统一 namespace」）。
- * 2026-10-25 B5 定稿：随机生成一次后**硬编码进版本管理**——此后所有环境（本地 / demo /
+ * B5 定稿：随机生成一次后**硬编码进版本管理**——此后所有环境（本地 / demo /
  * CI / 生产 ETL）的存量 id 派生都必须用它，**永不可改**（改了等于全部 id 换世界）。
  */
 export const WALNUT_ADMIN_UUID_NAMESPACE = 'c1882c14-e4d4-4f2b-b728-346db51c312e'

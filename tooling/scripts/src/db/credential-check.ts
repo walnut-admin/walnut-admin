@@ -3,30 +3,10 @@
  *
  * ## 为什么需要它
  *
- * 2026-11 的两次凭证绑定面演进（OPAQUE 登录要求 identifiers；① 起 password 身份落库改
+ * 的两次凭证绑定面演进（OPAQUE 登录要求 identifiers；① 起 password 身份落库改
  * AES-GCM 信封）都是**静默变砖**：旧行还躺在库里，登录却统一 40103，报错不指向任何可执行动作。
  * 这条命令把「库里这份凭证能不能被当前 env 解开」变成一次可机检的探针 —— 部署后、改密钥后、
  * 怀疑登录问题时先跑它，比逐个账号试登录快，也不产生登录失败计数 / 风控记录。
- *
- * ## 判据（与 `db:seed:pg --admin` 的写入口径逐字对齐）
- *
- * - 解 `sys_user_identity.value`：AES-256-GCM，iv || ciphertext || authTag 的 base64，
- *   AAD `sys_user_identity`，key = `USER_ID_ENCRYPTION_KEY`（镜像函数在 `admin-credential.ts`，
- *   真源是服务端 `SysUserIdentitySharedService` / `AppTechCryptoService`）；
- * - 解密出来的 registration record 必须是 base64(URL) 形态（OPAQUE 序列化形状）；
- * - `value_hash` 必须等于 `HMAC-SHA256(USER_ID_HASH_SALT, 明文 record)`（与 `generateHashValue` 同口径）。
- *
- * ## 它**不能**验证什么
- *
- * identifiers 绑定（2026-11-24 起注册必须带 `{ client: userName, server: 'walnut-admin' }`）
- * 只在客户端 `client.finishLogin` 阶段暴露（返回 undefined），没有口令就无法在离线探针里
- * 重放一次完整握手。所以探针报 `ok` 只代表「密文与哈希自洽」，不代替 `--admin` 自验的登录
- * 握手（那条命令写完后会真的跑一遍 OPAQUE 登录）。
- *
- * ## 退出码
- *
- * 沿用 `runCli` 的四态：全部 ok ⇒ 0；任一行格式不可用（`stale-format` / `missing-identity`）
- * 或 valueHash 不一致 ⇒ 抛 `ViolationError` ⇒ 1（可进自动化）。本命令天然只读，不需要 `--dry-run`。
  */
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
@@ -139,8 +119,6 @@ function seedSuggestion(userName: string): string {
  *
  * 三类格式：
  * - `missing-identity`：value 为空（行存在但没内容）；
- * - `stale-format`：AES-GCM 解不开，或解出来不是 base64url 记录（旧明文 / 换过密钥 / 坏行）；
- * - `ok`：解开了；`hashMatch` 单独报告 value_hash 是否自洽。
  */
 export function analyzePasswordIdentity(
   row: PasswordIdentityRow,

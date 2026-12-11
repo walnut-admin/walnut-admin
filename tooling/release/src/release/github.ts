@@ -1,22 +1,11 @@
 /**
- * GitHub REST —— **只读**：查「某个 tag 有没有 Release」。
+ * GitHub REST —— 只读：查「某个 tag 有没有 Release」。
  *
- * 本模块刻意**不**建、不改 Release。建 Release 是 `.github/workflows/release.yml` 的职责
- * （tag 推送触发，走 `softprops/action-gh-release`）。本地要的只是一个只读事实，好让
- * `--status` 能说出「标签已发布、Release 还没建」，而不是让发版机握着一个能改远端内容的凭据。
- *
- * 为什么用 fetch 而不是引依赖：Node 24 自带 fetch，而本仓依赖一律走 catalog（引一个新包要改
- * `pnpm-workspace.yaml` + 锁文件）；这里只需要 1 个 HTTP 调用，不值得换一个依赖进来。
- *
- * 失败口径：5xx 与超时按 `RETRY_DELAYS_MS` 退避重试，4xx 立即交给调用方（确定性失败，重试无意义）。
- * 「没有 Release」与「查不到」必须分开：前者是 404 / 空响应体，后者是抛异常 ——
- * 把查询失败当成「没有」会让续跑阶梯误判。
- *
- * remote 解析 / token 掩码 / API 地址 / 网页 Release 链接这四件事已下沉到
- * `@walnut/scripts/lib/github`（文档站的 `docs:version` 也要用同一份口径）。
- * 这里只重新导出**本包调用点真正会 import 的两个名字**（`facts.ts` / `changelog.ts` 用
- * `parseGithubRemote`，`release.ts` 用 `maskToken`）：`apiBase` 只在本文件内部用，
- * `webReleaseUrl` 在本包没有消费者 —— 都再导出会被 knip 报成死导出。
+ * 本模块刻意不建、不改 Release（那是 `.github/workflows/release.yml` 的职责），本地只要
+ * 一个只读事实，好让 `--status` 说出「标签已发布、Release 还没建」。用 Node 24 自带
+ * fetch，不为一个 HTTP 调用引依赖。失败口径：5xx / 超时退避重试，4xx 立即交给调用方；
+ * 404 / 空响应体 = 没有 Release，查询失败 ≠ 没有。remote 解析 / token 掩码 / API 地址
+ * 已下沉到 `@walnut/scripts/lib/github`，这里只再导出本包真正会 import 的两个名字。
  */
 
 import type { GithubRepo } from '@walnut/scripts/lib/github'
@@ -132,14 +121,9 @@ function toReleaseOrNull(raw: unknown): GithubRelease | null {
 }
 
 /**
- * 查某个 tag 的 Release。
- *
- * 返回 null 的三种情形都算「没有这个 Release」，都**不是**错误：
- *   ① HTTP 404（GitHub 的标准答复）；
- *   ② 200 + 空响应体；
- *   ③ 响应体是对象但没有 `id`。
- * 网络故障 / 5xx 用尽重试则**抛**，调用方据此把 `releaseChecked` 置 false ——
- * 「查询失败」绝不能被当成「远端没有 Release」。
+ * 查某个 tag 的 Release。返回 null 的三种情形都算「没有」而不是错误：404、200 + 空
+ * 响应体、响应体没有 `id`。网络故障 / 5xx 用尽重试则抛，调用方据此把 `releaseChecked`
+ * 置 false —— 查询失败绝不能被当成远端没有 Release。
  */
 export async function findRelease(
   client: GithubClient,

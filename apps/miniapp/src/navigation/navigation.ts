@@ -15,7 +15,6 @@ import { PERMISSIONS_DEMO_FIXTURE } from './permissions.demo'
  *
  * 状态挂在 AppService 全局对象上：weapp-vite 的小模块可能被内联进不同 chunk，模块级
  * `let` 不能保证「app 启动写投影 / 页面读投影」看到同一份（与 keep-alive /
- * page-transition 的理由一致）。
  */
 
 const PROJECTION_HOST_KEY = '__walnutMiniNavigationProjection__'
@@ -74,7 +73,7 @@ function projectFixture(): ProjectionResult {
  * `PERMISSIONS_DEMO_FIXTURE` / registry 默认（投影本身已做兜底）。
  */
 export function loadNavigation(): Promise<NavigationPermissionPayload> {
-  // TODO(M4): replace with the real /auth/permissions call once D24 is decided.
+  // TODO(M4): replace with the real /auth/permissions call once is decided.
   // 现在不做任何网络请求：小程序没有 token / sign / cookie 通道（调研 §5.4）。
   return Promise.resolve(PERMISSIONS_DEMO_FIXTURE)
 }

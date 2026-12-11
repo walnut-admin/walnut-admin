@@ -5,14 +5,8 @@
  * sha），但校验逻辑本身是纯函数 —— 与 git、pg、文件系统解耦后，vitest 可以直接钉住每一条
  * 「不可用」的形态，而不必真起一套数据栈。
  *
- * **版本 3（P1-6 Phase A）**：新增 `profile` 与 `database` —— restore 前断言清单里的库名等于
+ * **版本 3（Phase A）**：新增 `profile` 与 `database` —— restore 前断言清单里的库名等于
  * 当前 profile 的库名，所以即使把 smoke 的 dump 拷进 risk 目录也恢复不了（先 sha 校验、再库名）。
- * **版本 2（P1-1）**：清单同时充当「封板 meta」—— dump 与 credentials 的 sha / 字节数都在这里，
- * 三者是一对。版本 1（只有 dump 的 sha、没有 dataKey / credentials 的 sha）**不做迁移**：
- * 读到旧版本一律判「不可用」，提示重新封板。
- *
- * v2 → v3 与 v1 → v2 同口径：**缺字段就无法安全证明配对**，不迁移。升级后默认 profile 首次
- * 运行会提示重封板（显式 `--rebuild-baseline`，一次性成本）。
  */
 
 /** 当前清单格式版本（形态变化时 +1；旧版本由 baseline.ts 判「不可用」并提示重封板） */

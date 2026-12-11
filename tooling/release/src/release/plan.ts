@@ -65,14 +65,10 @@ export function isBumped(facts: Pick<ReleaseFacts, 'currentVersion' | 'baseVersi
 }
 
 /**
- * 续跑阶梯：**顺序即优先级**，每一步的判断都只看「可观测事实」而不是上一次运行的记忆。
- *
- * 顺序上有一条**不能动**的性质：**「已 bump」排在「有待消费意图」之前**。
- * 反过来的写法（意图数优先）在「消费只删了一半意图」时会让重跑**在一个已经 bump 过的版本上再 bump
- * 一档** —— 而 tag 是下游部署的选择器，多一档就是一个错的版本号被发出去。
- * 状态文件（`.release-state.json`，gitignored）只在**一档**上生效：`consume-intents`
- * （意图仍在、版本未变，只有「上次已经选好 bump」这件事值得记住），其余判定全不依赖它，
- * 所以换机器 / 新 clone 也能正确接上。
+ * 续跑阶梯：顺序即优先级，每步只看可观测事实而不是上次运行的记忆。
+ * 「已 bump」必须排在「有待消费意图」之前：反过来在「消费只删了一半意图」时会让重跑在
+ * 已 bump 的版本上再 bump 一档，而 tag 是下游部署的选择器，多一档就是错版本被发出去。
+ * 状态文件只在一档上生效（consume-intents 记住已选 bump），其余判定不依赖它。
  */
 export function planRelease(facts: ReleaseFacts): ReleasePlan {
   const tag = `v${facts.currentVersion}`
@@ -203,11 +199,9 @@ export function releaseNoteSource(input: ReleaseNoteInput): 'cliff' | 'intents' 
 }
 
 /**
- * 组装写进 `changelog-latest.md`（= CI 的 GitHub Release 正文）的内容。
- *
- * 为什么这一档必须有兜底：`release.yml` 的 release job 在 `verify` + `images` **之后**才跑，
- * 那时 tag 已经推上去了。正文文件如果没随 release commit 提交，CI 会去读上一个版本留下的内容，
- * 或者干脆读不到 —— 两种情况都会让 Release 正文与本次发版对不上。
+ * 组装写进 `changelog-latest.md`（= CI 的 GitHub Release 正文）的内容。release job 在
+ * verify + images 之后才跑，那时 tag 已推；正文没随 release commit 提交就会读到上个版本
+ * 的内容或读不到，Release 正文与本次发版对不上。
  */
 export function buildReleaseNotes(input: ReleaseNoteInput): string {
   if (input.cliffNotes)

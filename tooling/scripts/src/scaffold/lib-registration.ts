@@ -7,45 +7,6 @@
  * `apps/server` 是 Nest CLI 内部 monorepo（ADR 0007）：lib 不是 workspace 包，靠 tsconfig
  * `paths` + ESLint 分层名单登记。漏一处不会让 `tsc` 报错：漏 paths → 构建产物里别名原样残留
  * （启动时 MODULE_NOT_FOUND）；漏分层名单 → lint 的 fail-closed 配置会拦它的出边，但「建了
- * lib 却没进任何层」这种反向遗漏只有 drift 守卫能查。守门人是
- * `apps/server/apps/api/test/architecture/lib-registration.drift.spec.ts`，但它只**报红**、
- * 不替你改 —— 手写一遍的成本是三份文本的缩进与插入位置全靠手抄。
- *
- * ## 它改哪几个面
- *
- * | 面 | 文件 | 增量 |
- * |----|------|------|
- * | ① tsconfig paths | `apps/server/tsconfig.json` | +6 行（`@walnut-server/<x>` 与 `/*` 两个键） |
- * | ② eslint 分层名单 | `apps/server/eslint.config.ts` | +1 行（改一行数组；单成员层连 `layer(...)` 字面量一起改） |
- * | ③ 分层矩阵 | drift spec 里的 `LAYER_MATRIX` | +1 行（改一行数组） |
- * | ④ 新文件 | `libs/<x>/src/index.ts` | 1 个新文件（barrel） |
- *
- * ③ 是守卫的**独立表述**（不是配置）：只改 ② 不改 ③ 会立刻红（`layer libs 并集 ≠ 矩阵`），
- * 所以本工具把 ③ 也一起改 —— 它是注册面的一部分，只是恰好写在一个 `.spec.ts` 里。
- *
- * ## 2026-11-29 收缩（ADR 0032）
- *
- * 原先还有 4 个面：三份 `infra/nest/*.json` 的 filenames / library projects、三份
- * `infra/swc/*.swcrc` 的 paths、三份 `apps/<app>/tsconfig.app.json` 的 include、以及每个 lib 的
- * `tsconfig.lib.json`。Nest CLI 12 已把 tsconfig paths 自动注入 SWC（`swc-defaults.js`），
- * filenames 折叠成 4 条（`libs` 通配），app include 折叠成通配，32 份零消费者的 lib tsconfig
- * 与 library project 块全部删除 —— 这些面**不再存在**，本工具也不再改它们。
- * 产物级契约由 `infra/scripts/verify-build-assets.ts` 断言（别名改写 / lib index / 入口）。
- *
- * ## 幂等
- *
- * 每个变换都是「已经有了就原样返回」。**连跑两次的 git diff 必须为空** —— 这是验收判据，不是
- * 附加项：一个不能重复执行的脚手架，第二次就会把配置写坏。
- *
- * ## 哪几层拒绝自动登记（fail-closed，不猜）
- *
- * `identity` / `system` / `auth` / `security` 四个域层**拒绝**：它们的 `layer(...)` 接线用的是
- * `...DOMAIN_LIBS.filter(lib => lib !== 'identity')` 这种「单成员层」写法，往层里塞第二个 lib 会让
- * rank 推导出的 banned 集合与接线对不上（drift spec 会红，但红的位置离原因很远）。这几层要手工加，
- * 并在评审里说明为什么该域需要第二个 lib。
- *
- * 另外：本文件**刻意不用模板串**（一律 indexOf + 字符串拼接）。它的编辑对象是 JSON / TS 源码，
- * 锚点必须逐字符可控；字符串拼接也让"插入的到底是什么"在 diff 里看得见。
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'

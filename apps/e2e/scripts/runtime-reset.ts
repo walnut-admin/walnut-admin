@@ -7,9 +7,6 @@
  * 1. `walnut_app` 口令：它是**集群级角色**（pg_dump 只导库、不导角色），而迁移建它时带的是
  *    开发引导密码，后端 stage 启动会拒绝那个字面量 —— 每次都要在本库把它换成本栈固定值；
  * 2. Redis 的应用设置缓存：库换了，键还留着上一轮的读数（例如 CAP 节流仍是旧的 4/60）。
- *
- * 反过来：**口令身份、菜单 junction、CAP 设置行都在快照里**，别在这里重复写 ——
- * 判断某个后置步骤该放哪边，就看它「是库内数据」还是「库外的运行时状态」。
  */
 import type { Client } from 'pg'
 import { createClient } from 'redis'
@@ -43,9 +40,6 @@ export async function resetRuntimeRolePassword(client: Client): Promise<void> {
  *
  * 键形对齐 apps/server/libs/const/src/app/cache.ts；服务端改键形时这里要同步。
  *
- * **profile 化后仍然不加前缀、不换逻辑库**（P1-6 设计结论，见 scripts/stack-profiles.ts 头注释）：
- * 这两个全局键的值由同一份基线数据派生，本地多 profile 串行、CI 每个 job 独立 Redis service；
- * 设备作用域键则按 deviceId 精确删，跨 profile 撞不上。
  */
 export async function clearAppSettingCache(): Promise<void> {
   assertE2eRedisPort(E2E_REDIS_PORT)

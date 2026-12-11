@@ -7,68 +7,6 @@
  * （`catalogMode: strict` 下这是唯一的入口）。若只提交了 catalog 那一行、**没带上锁文件的更新**：
  * 本地一切正常，CI 却死在 `pnpm install --frozen-lockfile`，而且 pnpm 的报错**不会告诉你是哪一条**
  * （它只说 lockfile 不是最新的）。
- *
- * ## 为什么必须比 **HEAD 里那一对**，而不是工作区
- *
- * 这是本门禁最容易做错、也最容易做成「恒关」的地方。实测（2026-09-23）：
- * **pnpm 12 默认会在跑任何脚本之前自动 install**（`verifyDepsBeforeRun` 未设置时的默认行为）。
- * 于是：
- *
- * | 调用路径 | 能看到不一致吗 |
- * |---|---|
- * | `pnpm lint:lockfile`（prepush / CI / 发版电池走的都是这条） | **看不到** —— pnpm 先把锁文件改对了才轮到门禁 |
- * | `node bin/check-catalog-lockstep.ts`（绕过 pnpm） | 看得到 |
- *
- * 也就是说：只看工作区的话，这段门禁**永远绿**，属于「恒关的门禁 = 没有门禁」。
- * 而 `git show HEAD:…` 拿到的是**即将被 CI 检出的那一对**，与 pnpm 的自动 install 无关
- * —— 这才是 CI 真正会炸的那个组合。
- *
- * ## 为什么只比 `catalogs:` 段，不去解析 importers
- *
- * pnpm 12 的锁文件是**两段式 YAML**：第一段是根桩（`importers` 里只有 `.`），真正的数据在第二段
- * （本仓 `catalogs:` 在 165 行、第二段 `importers:` 在 897 行）。而第二段的
- * `catalogs.default.<包名>` 里 pnpm 自己记了 `specifier`（= 声明值）与 `version`（= 解析值）
- * —— 拿它跟 `pnpm-workspace.yaml` 一比就是答案，不必啃 1 MB 的 `importers`。实测 16ms。
- *
- * ## 被同名 `overrides` 覆盖的 catalog 条目
- *
- * pnpm 12 对「catalog 里有、顶层 `overrides:` 里也有同名条目」的依赖**不写锁文件的 `catalogs:` 段**
- * （覆盖值只记在 `overrides:` 段）。2026-11-28 的 `typescript`（TNB 转正，fc786d47）就是这个形态：
- * catalog 声明 243 条，锁文件 `catalogs:` 只有 242 条，旧判据因此误报「锁文件里没有」。
- * 修法（方案 a）：声明条目若在锁文件 `overrides:` 段有同名条目，视为**已锁定**，拿 `overrides:`
- * 的值参与比对 —— 覆盖值同样是「锁文件对这条依赖的解析结果」，catalog 改了而锁文件没跟上时照样红。
- * 判据的其余部分（未锁定、版本不一致、多余锁定）原样保留，**不弱化门禁**。
- *
- * ## scoped `overrides`（`pkg@range` selector）
- *
- * pnpm 12 的 override 键可以是 `pkg@range`（只钉「声明落在 range 内」的父包）。这种形态下
- * 锁文件同样**不写**同名 catalog 条目，而 `overrides:` 段的键是 `@babel/core@^7` 而不是裸
- * `@babel/core` —— 按同名匹配的旧判据会把 catalog 里的 `@babel/core` 误报成「锁文件里没有」。
- *
- * 判定按 selector 的真实语义，而不是「有 scoped override 就绿灯」：
- * ① catalog 声明值落在 selector 范围内 ⇒ 直接声明者也会被钉到 override 值，两者不一致即漂移；
- * ② 锁文件 `packages:` 里该包名的每个解析版本，若落在某个 selector 范围内，就必须等于该
- *    override 的值（否则是 override 没生效 / 锁文件过期）。落在范围外的版本（如 weapp-vite
- *    的 `^8` 声明解析出的 8.1.5 不被 `^7` 命中）本来就不该被钉，放行。
- * 两条都只读锁文件里已有的记录；范围匹配只实现 selector 实际会出现的语法子集，不引入依赖。
- *
- * ## `overrides:` 本身也要两侧对称
- *
- * 只读锁文件的 `overrides:` 有一个漏报面：**workspace 侧改了 override、锁文件没跟上**时，
- * catalog 段可能完全没变化（被覆盖的条目本来就不进 `catalogs:`），上面的逐条比对会一条都不报。
- * 所以 workspace yaml 的顶层 `overrides:` 与锁文件的 `overrides:` 也做对称比对：
- * 多值 / 少值 / 值不同都报（`overrides-lockstep`）。这与「catalog 声明改了、锁文件没跟上」是同一类
- * 失败：工作区看着对，CI 的 `--frozen-lockfile` 红。
- *
- * ## 判据刻意宽松的地方（宁可漏报不可误报）
- *
- * `version` 那条只对**看起来是精确版本**的声明生效：声明里带 `^` `~` `>` `<` `*` `|` 或 `x`
- * 时跳过版本比对（那种情况解析值与声明值本来就不该相等，比了必误报）。本仓 `saveExact: true`，
- * 243 条全是精确版本，所以这条宽松目前是纯保险。
- * **同名 override 的覆盖值比对同口径**：catalog 声明是范围时跳过值比对（override 常常是
- * `npm:` 别名或解析后的精确版，范围声明下两者本来就不该相等）。
- * **inline 嵌套对象值（`b: {x: 1}`）两侧都跳过**：它不是「版本值」，做字符串比对必误报；
- * 本仓没有这种形态，遇到时按「不比」处理（不静默当成覆盖成立，也不是红）。
  */
 import { execFileSync } from 'node:child_process'
 
@@ -108,7 +46,6 @@ const unquote = (s: string) => s.replace(/^['"]|['"]$/g, '')
  *
  * 手写而不是一条正则打到底：`\s*(.+?)\s*$` 这类写法会被
  * `regexp/no-super-linear-backtracking` 判为可多项式回溯（本仓已有先例）。
- * 返回 `null` 表示这一行不是「两个空格缩进的键值对」。
  */
 function splitIndentedKV(line: string, indent: number): { key: string; value: string } | null {
   if (line.length <= indent) return null
@@ -178,8 +115,6 @@ function isInlineObjectValue(value: string): boolean {
  *
  * 被同名覆盖的 catalog 条目**不会**出现在 `catalogs:` 段里（见文件头），所以它必须单独读。
  * 只取单行 `  包名: 值` 形态；inline 嵌套对象值（`b: {x: 1}`）跳过比对。多行嵌套对象
- * （`pkg:` 下再缩进）本来就不会命中这个解析器；遇到时按「没覆盖」处理 —— 会回到旧判据
- * 报「锁文件里没有」，宁可误报也不静默放过。
  */
 export function parseLockedOverrides(lockfile: string): Map<string, string> {
   // 两段式锁文件里 `overrides:` 只在根桩那一段出现；取 `last` 与 catalogs 的取法保持一致
@@ -222,7 +157,6 @@ export function isExactVersion(v: string): boolean {
  *
  * 用**最后一个** `@` 切分：scoped 包名本身以 `@` 开头（`@babel/core@^7`），最后一个 `@`
  * 才是 name / range 的分界。`parent>child` 是「只改某个父包下的依赖」，不是本包 catalog
- * 条目的覆盖证据，按 `null` 处理（保守地回到旧判据）。
  */
 export function parseOverrideSelector(key: string): { name: string; range: string } | null {
   if (key.includes('>')) return null
@@ -533,8 +467,6 @@ export function compareCatalogs(workspaceYaml: string, lockfile: string): Findin
       // 同名 override 就是锁文件对这条依赖的解析结果：值一致才算锁步。
       // 这条只比一个值（没有 catalogs: 那侧的 specifier/version 两重校验），
       // 但覆盖值本身就是一个完整 specifier，直接比是唯一可比的判据。
-      // 与 catalogs 分支同口径：声明是范围时跳过值比对（override 常是 npm: 别名 /
-      // 解析后的精确版，范围声明下本来就不该相等；比了必误报）。
       if (isExactVersion(v) && ov !== v)
         findings.push({
           rule: 'catalog-lockstep',

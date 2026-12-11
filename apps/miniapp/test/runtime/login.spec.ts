@@ -13,9 +13,6 @@ import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
  *   · 本用例用 `renderPage` 打开登录页 —— 它是守卫的放行终点，正好验证「未登录进登录页
  *     不会被再次重定向」以及表单在真实产物里可渲染。
  *
- * 网络只 mock app.vue onLaunch 的 zh_CN 语言包；本页的 OPAQUE 能力探测在 headless 下为
- * false（模拟器没有标准 WebAssembly），所以页面会显示「不支持 OPAQUE」提示，空表单提交
- * 走本地校验、不发请求。
  */
 const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
 

@@ -14,9 +14,6 @@ import process from 'node:process'
  * 判定：
  *   · Vite 进程在观察窗口内不退出；
  *   · `http://127.0.0.1:<port>/` 返回 200 且 HTML 含 `#app`（Vite 的 index.html）；
- *   · 日志里没有启动级 error（后端没起导致的 `/api` 请求失败**不算** —— 本脚本不发 API 请求）。
- *
- * 端口：5173 在本机常被占用，所以先用 `net` 要一个空闲端口再交给 `vite --port <port>`。
  */
 const appRoot = resolve(import.meta.dirname, '..')
 const viteBin = resolve(appRoot, 'node_modules/vite/bin/vite.js')

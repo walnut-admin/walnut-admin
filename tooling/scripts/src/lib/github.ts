@@ -7,8 +7,6 @@
  * 不认识「发版」「文档站」这些业务概念。
  *
  * 失败口径：解析不出返回 `null`，由调用方决定是抛前置条件还是跳过 —— 本模块不替它们决定退出码。
- * 凭据：token 只做掩码与来源标注，**从不打印明文**；HTTP 层把 token 放进 Authorization 头，
- * 绝不拼进 URL（查询串会留在各层访问日志里）。
  */
 
 import process from 'node:process'

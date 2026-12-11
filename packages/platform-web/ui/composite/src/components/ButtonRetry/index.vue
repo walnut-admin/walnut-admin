@@ -13,7 +13,7 @@ const emits = defineEmits<{ click: [e: MouseEvent]; retryClick: [startCountDown:
 
 /**
  * 倒计时包装（持久化 Map + i18n 文案）：实现随 `useCountdownStorage` 一起住在 composite，
- * 展示契约交给 `presentational.vue`（只收 `countdownText`）。2026-12 B1 从 admin 的
+ * 展示契约交给 `presentational.vue`（只收 `countdownText`）。 B1 从 admin 的
  * `UI/ButtonRetry` 整目录迁入 —— 包内不再有宿主包装层。
  */
 const { retryText, resume } = useCountdownStorage({

@@ -7,27 +7,6 @@
  * 为什么需要：e2e 是**黑盒测试宿主**，不 import server 运行时（会把整棵 Nest 依赖图拖进
  * 单测），于是设备 id 判据在 e2e 抄了三份：
  * - `scripts/redis-gc.ts` 的 `DEVICE_ID_PATTERN`（扫描 / 删除面只认合法形态）；
- * - `lib/device-fixtures.ts` 的 `waitForRegisteredDevice` 内联正则（等待设备登记完成）；
- * - `lib/redact.ts` 的 `DEVICE_ID_VALUE`（日志脱敏，按 `\b` 边界匹配行内裸值）。
- *
- * 覆盖范围：`lib/` 与 `scripts/` 下这三份副本受本静态门禁约束；`tests/**` 里
- * `mobile/layout.spec.ts`、`risk/device.spec.ts`、`setup/stack.setup.ts`、`setup/auth.setup.ts`
- * 等处的 `d1_` 正则是**运行时使用**（断言服务端签发结果），不是独立真源副本，不在本静态门禁
- * 内 —— 写错不会在这里报，而是在 Playwright 运行时红。
- *
- * 三份都只服务 e2e、没有跨端消费者 ⇒ 不进 `@walnut/contract`（在为 e2e 私有镜像造一份
- * 判据就是第二个真源）。代价是 server 改形态时副本会静默过期：redis-gc 把合法 id 判成
- * 「跳过」、fixture 等到超时、脱敏把新形态漏进 artifact。本文件把副本与真源机械对账。
- *
- * 判据（源码解析，不 import 任何运行时）：
- * - 从真源取前缀常量与 `DEVICE_ID_PATTERN` 的正则体；
- * - 每份副本必须是 `^…$` 或 `\b…\b` 的**完整包裹**（不许裸子串匹配），flag 只允许空 / `g`；
- * - 剥掉包裹后，三份副本的正则体与真源**逐字相等**；
- * - 再用各副本的实际正则跑一组正 / 负样本，证明「同形」不只是文本相同。
- *
- * 落点：e2e 包的 vitest 面（`lib` / `scripts` 下的 `*.test.ts`；Playwright 的 `*.spec.ts`
- * 在 `tests/` 下由另一套发现规则收集），与 `server-consts.test.ts` 同层级。
- * turbo 缓存边界见 `apps/e2e/turbo.json` 的 `test.inputs`（server 真源不在本包目录下）。
  */
 
 import { readFileSync } from 'node:fs'

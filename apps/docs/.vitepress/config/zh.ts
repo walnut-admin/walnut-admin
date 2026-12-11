@@ -73,7 +73,7 @@ const backendContent = [
     text: '测试与夹具（集成库 / Redis / 账号矩阵）',
     link: '/content/backend/testing',
   },
-  // 「后端规范」一簇：原 apps/server/AGENTS.md 的参考部分（2026-09-23 拆分）。
+  // 「后端规范」一簇：原 apps/server/AGENTS.md 的参考部分（拆分）。
   // 每篇都在 AGENTS.md 的「先看哪份」表里有对应的 repo 相对路径。
   {
     text: '架构与模块结构',
@@ -100,7 +100,7 @@ const backendContent = [
     text: '代码文档（compodoc）',
     link: '/content/backend/code-doc',
   },
-  // 「模块设计」一簇：按域拆分的模块设计文档（2026-10-28 文档大轮次产出）。
+  // 「模块设计」一簇：按域拆分的模块设计文档（文档大轮次产出）。
   // 接口表/关键流程/已知行为注记；测试规划追踪仍在 apps/server/apps/api/test/api/。
   {
     text: '数据模型与表设计',
@@ -130,7 +130,7 @@ const backendContent = [
     text: '应用族与共享',
     link: '/content/backend/modules/app-shared',
   },
-  // 专题指针（2026-12）：权限与安全按安全域重新组织为独立章节；模块页仍是接口细节深潜。
+  // 专题指针：权限与安全按安全域重新组织为独立章节；模块页仍是接口细节深潜。
   {
     text: '权限与安全（专题章节）',
     link: '/content/backend/permissions/',
@@ -153,8 +153,8 @@ const nav: DefaultTheme.NavItem[] = [
     ],
   },
   {
-    // 工程记录：本轮（2026-11）架构收尾的**结论索引**，正文只写结论与证据指针，
-    // 过程日志不进文档站；逐批原文与逐条证据已随 2026-11-04 收尾归档至 git 历史。
+    // 工程记录：本轮架构收尾的**结论索引**，正文只写结论与证据指针，
+    // 过程日志不进文档站；逐批原文与逐条证据已随 收尾归档至 git 历史。
     text: '工程记录',
     activeMatch: '^/content/reports/',
     link: '/content/reports/',
@@ -389,7 +389,7 @@ const sidebar: DefaultTheme.Sidebar = {
       ],
     },
     {
-      // 计划与设计：活跃的设计真源 / 路线图与已完结的实施计划（2026-11-02 自仓库根 docs/plans/
+      // 计划与设计：活跃的设计真源 / 路线图与已完结的实施计划（自仓库根 docs/plans/
       // 迁入）。每篇篇头有状态与后续演进指向；已完全闭环、仅作历史留痕的过程文档归「归档」段；本段的「已完结」篇仍是当前设计真源。
       text: '计划与设计',
       items: [
@@ -531,8 +531,8 @@ const sidebar: DefaultTheme.Sidebar = {
       ],
     },
     {
-      // 工程记录：上面那个「后端架构调研」是 2026-11-02 的调研快照，这一组是本轮收尾的
-      // 结论索引与执行摘要。原始证据不进文档站（已随 2026-11-04 收尾归档至 git 历史）。
+      // 工程记录：上面那个「后端架构调研」是 的调研快照，这一组是本轮收尾的
+      // 结论索引与执行摘要。原始证据不进文档站（已随 收尾归档至 git 历史）。
       text: '工程记录',
       items: [
         { text: '总览（答案落在哪一篇）', link: '/content/reports/' },
@@ -576,7 +576,7 @@ const sidebar: DefaultTheme.Sidebar = {
       items: backendContent,
     },
     {
-      // 权限与安全专题（2026-12）：按安全域重新组织认证/令牌/MFA/请求安全/授权/数据权限/审计，
+      // 权限与安全专题：按安全域重新组织认证/令牌/MFA/请求安全/授权/数据权限/审计，
       // 每页固定「职责 → 表与缓存 → 接口 → 流程图 → 失败模式 → 测试 → ADR/计划」结构。
       text: '权限与安全',
       items: [
@@ -599,7 +599,7 @@ const sidebar: DefaultTheme.Sidebar = {
       ],
     },
     {
-      // 后端评审（2026-11 自 `apps/server/review/` 迁入）：与 ADR 同一条口径 —— md 一律住文档站，
+      // 后端评审（自 `apps/server/review/` 迁入）：与 ADR 同一条口径 —— md 一律住文档站，
       // 不为任何目录做门禁特例。正文是评审当时的快照，未追改；现状看 ADR 0022 与各专题文档。
       text: '后端评审',
       items: [

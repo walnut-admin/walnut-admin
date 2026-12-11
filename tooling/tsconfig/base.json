@@ -2,11 +2,6 @@
   // ── 环境无关基线 ──
   // 只放「与运行环境无关」的编译语义：严格性、模块系统、互操作、发射开关。
   // 刻意**不含** lib 之外的运行环境假设：jsx / jsxImportSource / types / erasableSyntaxOnly
-  // 都留给下层预设补齐：
-  //   · ts.json  = Node / 纯逻辑 / 工具链（不开 JSX；额外要求可剥离语法）
-  //   · vue.json = 浏览器 + Vue（DOM lib、Vue JSX 运行时）
-  // 直接 extends 本文件的消费者 = 由 jiti / commitlint 的 TS loader 加载、不经 tsc 发射的根级配置：
-  // 仓库根 tsconfig.json、@walnut/eslint-config、@walnut/commitlint-config。
   "compilerOptions": {
     "target": "ESNext",
     // 默认**不含 DOM**：写 `document` 之类的浏览器全局在纯逻辑包里应当直接编译失败。

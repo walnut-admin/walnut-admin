@@ -9,7 +9,6 @@ import { defineWalnutVitestConfig } from '@walnut/vitest-config'
  * - 这里是**不需要浏览器 / 数据库**的纯函数验证（脱敏规则），秒级、可进 `turbo test`。
  *
  * `include` 刻意只点 `*.test.ts`：Playwright 的 spec 后缀是 `*.spec.ts`，两套发现规则
- * 物理分开 —— 谁也不会把对方的文件当自己的用例收走。
  */
 export default defineWalnutVitestConfig({
   // 纯函数单测没有覆盖率口径（也不产出 coverage 段，与 apps/server 的 e2e 配置同口径）

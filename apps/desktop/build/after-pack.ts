@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { flipFuses, FuseV1Options, FuseVersion, getCurrentFuseWire } from '@electron/fuses'
 
 /**
- * electron-builder 的 `afterPack` 钩子（P3）：对**已打包的 Electron 可执行文件**烧 Fuses。
+ * electron-builder 的 `afterPack` 钩子：对**已打包的 Electron 可执行文件**烧 Fuses。
  *
  * 为什么必须在 afterPack 里做：Fuses 写在 exe 的哨兵区，只能对最终二进制生效；而 NSIS
  * 安装器会把 `win-unpacked/` 原样收进去 ⇒ 必须在 **pack 之后、生成安装器之前**完成。
@@ -12,16 +12,6 @@ import { flipFuses, FuseV1Options, FuseVersion, getCurrentFuseWire } from '@elec
  *
  * 烧制口径（默认拒绝外部注入面；与 `src/main/security.ts` 的「默认拒绝」同向）：
  *   · RunAsNode = false —— 关掉 `ELECTRON_RUN_AS_NODE`，外部脚本不能把壳当 Node 运行时用；
- *   · EnableNodeOptionsEnvironmentVariable = false —— 忽略 `NODE_OPTIONS` / `NODE_EXTRA_CA_CERTS`；
- *   · EnableNodeCliInspectArguments = false —— 忽略 `--inspect*` / SIGUSR1 的调试器入口；
- *   · GrantFileProtocolExtraPrivileges = false —— 本壳不用 `file://` 加载页面（红线），
- *     文件协议的额外特权一并收回；
- *   · OnlyLoadAppFromAsar = true —— 只从 `app.asar` 找应用代码，防止旁路投放同名 app 目录；
- *   · EnableEmbeddedAsarIntegrityValidation = true —— 启动时校验 `app.asar` 完整性
- *     （Electron 45 / Windows 30+ 支持；electron-builder 会把哈希写进 exe 资源）。
- *
- * 钩子同时是**打包输入的自检**：缺 admin dist 或可执行文件时直接让打包失败，而不是产出一个
- * 装完白屏的安装器。
  */
 
 /**

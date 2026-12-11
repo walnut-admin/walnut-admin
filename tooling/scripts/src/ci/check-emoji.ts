@@ -7,17 +7,6 @@
  * 实测漏掉的 20 处全在覆盖面之外：`.github/workflows/*.yml`、`.gitignore`、`cliff.toml`、
  * `deploy/nginx/*.conf`、`lefthook.yml` —— 而根级 `lint:root` 只扫根目录的 `*.ts *.json *.yaml`。
  *
- * ## 判据分两档
- *
- * 1. **注释**（默认档）：按扩展名分派注释语法（`#` / 行注释 / 块注释 / HTML 注释），只查注释 ——
- *    字符串里的 emoji **不管**（CLI 输出图标、用例里对文档的逐字断言都在字符串里，那些是刻意的）。
- * 2. **常驻上下文文档**（严格档）：根 `AGENTS.md` / `CLAUDE.md` 与各 app 的指引 —— 它们**每次会话
- *    都要进上下文**，所以那些文件里**任何位置**的 emoji 都报（清单直接复用文档预算那份，避免两份名单）。
- *
- * 文档站正文与归档**刻意不管**：那是给读者看的参考资料，不是注释；而且发布电池表里有被用例
- * 逐字断言的标记（改了要同步改用例）。
- *
- * `--fix` 可直接剔除（含相邻空格），所以存量一条命令清干净。
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -95,7 +84,6 @@ export function isStrictDoc(file: string): boolean {
  *
  * `git ls-files` 读的是**索引**——批量改造进行中（删了文件还没提交）时，索引里仍有
  * 已从工作区消失的路径，readFileSync 会 ENOENT 崩掉（工具自报「这不是检出违规」）。
- * 这里按磁盘存在性过滤，让门禁在未提交的删除状态下照常可跑。
  */
 export function listCandidateFiles(repoRoot: string): string[] {
   const outText = execFileSync('git', ['ls-files', '-z'], { cwd: repoRoot, encoding: 'utf8' })

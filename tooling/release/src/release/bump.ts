@@ -30,13 +30,9 @@ export function bumpLabel(bump: Bump): string {
 }
 
 /**
- * 把一个意图文件的 frontmatter 里的所有包行改写成指定档位。
- *
- * 必须改**全部**包行：早先的实现用 `/^("[^"]+":\s*)\w+(\s*\n---)/m` —— 带了 `m` 却没带 `g`，
- * 于是一个提及多个包的意图只有第一行被改写，其余行保留原档；多包意图在本仓很常见
- * （auto 生成的一条提交可命中多个包），所以那种写法会让用户选的档位只生效一半。
- *
- * 只改 frontmatter 段（`---` 之间），正文里的同形文字不动。
+ * 把一个意图文件 frontmatter 里的所有包行改写成指定档位。
+ * 必须改全部包行：早先的正则带了 `m` 没带 `g`，多包意图只有第一行被改写，用户选的
+ * 档位只生效一半。只改 frontmatter 段（`---` 之间），正文不动。
  */
 export function overrideIntentBump(
   content: string,

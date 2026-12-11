@@ -22,20 +22,6 @@ import { createJourneyUser, loginUntilMfaPage } from './journey-support.ts'
  *
  * 浏览器侧口径（实测钉住的两点）：
  * - **RP ID 必须是 hostname**：Chrome 对 `127.0.0.1` 直接抛
- *   `SecurityError: 127.0.0.1 is an invalid domain`，所以本用例的 context 跑在
- *   `http://localhost:<webPort>`（`WEBAUTHN_WEB_ORIGIN`），后端以
- *   `AUTH_WEBAUTHN_RPID=localhost` / `AUTH_WEBAUTHN_ORIGIN=<同一 origin>` 启动
- *   （`scripts/env.ts` 的 backendEnvOverrides —— 部署机公网 origin 在这里必然不匹配）。
- * - **CDP 虚拟认证器**：`WebAuthn.enable` + `addVirtualAuthenticator`（ctap2 / internal /
- *   residentKey + userVerification + 自动确认），凭据存在虚拟认证器里；注册与登录 ceremony
- *   用**同一个 page / 同一条 CDP session**（换 context 会换掉认证器实例）。
- *
- * 服务端真源：`SysUserMfaWebauthnService`（challenge 存 Redis `AUTH:MFA:WEBAUTN:<user>:<device>:<type>`，
- * 5 分钟；register/verify 校验 origin/rpId 后加密公钥落 `sys_user_mfa`；authenticate/verify
- * 校验签名与 counter、更新 last_used_at、再走 MFA post-verification 轮换 AT/RT）。
- *
- * 旅程全程走**真实 UI**（新用户登录 → `/mfa-required` 强制绑定 → `/mfa-verified` 用 WebAuthn
- * 验证），协议只用于造号（设初始口令）与 PG 断言。
  */
 
 interface ServerEnvelope<T = Record<string, unknown>> {

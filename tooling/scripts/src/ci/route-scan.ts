@@ -29,54 +29,6 @@ function fail(message: string): never {
  *
  * ## 扫描面
  *
- * - `apps/server/apps/api/src/**` 与 `apps/server/libs/<lib>/src/**` 下的全部 `*.controller.ts`（新增 lib 自动纳入）。
- * - 类级 `@Controller(...)`：支持无参（前缀 = ''）、单字面量（`'x'` / `"x"`）、
- *   `Group.KEY` 常量引用（按 contract/routes.ts 解析成值）、`'x', { ...options }`
- *   （options 与路径无关，本守卫只取路径，options 原文留在 catalog 里供报告）；
- *   **options-only（`@Controller({ path: 'x' })`）与数组路径不支持**。
- * - 方法级 `@Get/@Post/@Put/@Patch/@Delete/@Options/@Head/@All/@Sse`：支持无参（path = ''）、
- *   单字面量、`Group.KEY` 常量引用、`'x', { ...options }`（如 `{ version }`）；
- *   数组路径 / 计算路径 / 模板串 / 拼接路径不支持 —— 这些形态**不静默跳过**，直接
- *   `fail`（`RouteScanError`）并提示扩展扫描器。
- * - **复合 CRUD 装饰器**（C4 补面）：`WalnutCrudDecorators(...)` 返回的
- *   `WalnutAdminDecoratorList / Create / Read / Update / Delete / DeleteMany` 在库里用
- *   `applyDecorators(Post('list'), …)` 挂方法元数据，controller 源文件里没有 `@Post(...)`
- *   字面量。本扫描器按「工厂绑定 + 调用点实参」展开它们：
- *     · 工厂绑定：同一文件里的 `const { … } = WalnutCrudDecorators({ … })` —— 解构名决定
- *       「这些名字来自工厂」，**不维护 controller 清单**；
- *     · 直接导入：`import { WalnutAdminDecoratorList } from '@walnut-server/crud'`（logger
- *       的 list 就是这种形态）—— 实参口径不同，见下；
- *     · 展开规则（verb + path 模板）在 `CRUD_DECORATOR_RULES`，每条都带**工厂源码锚**
- *       （`CRUD_FACTORY_FILES` 里必须还能找到那行 `Post('list')` / `Get(\`:${field}\`)`），
- *       库里的路由形态一改，这里立刻红（提示同步规则），而不是静默按旧规则放行。
- *     · 字段名实参：工厂绑定的 Read/Update/Delete/DeleteMany 第一参是 field
- *       （`@WalnutAdminDecoratorDelete('key')`）；直接导入的原装饰器第一参是 options、第二参
- *       才是 field。缺省 field 从库侧源码解析（`libs/const/src/app/config.ts` 的
- *       `deleteField` / `deleteManyField`，read/update 的 `= 'id'`），不手抄第二份。
- *     · import 别名（`import { X as Y }`）目前直接 fail —— 仓内无此形态，与其静默漏不如红。
- *
- * 常量引用（U2b 起 controller 前缀全部改引用）必须能在 contract/routes.ts 里解析到
- * 同名 `export const Group = { KEY: '值' }`；引用不存在的 `Group.KEY` 直接 fail（防拼错）。
- *
- * ## fullPath 的拼接规则
- *
- * 与 Nest 实际行为一致（`@nestjs/core/router/route-path-factory.js` 的
- * `concatPaths = stripEndSlash(a) + addLeadingSlash(b)`）：
- * `fullPath = addLeadingSlash(stripEndSlash(addLeadingSlash(prefix)) + addLeadingSlash(path))`，
- * 两段都为空时是 `/`。全局前缀（`setGlobalPrefix`）当前为 0 处，不在对账内；若将来引入，
- * 契约值与扫描器要同步。
- *
- * ## 已知边界（扫描器刻意不覆盖的形态，兜底不是本守卫）
- *
- * - 多行装饰器 / 换行拼接：本实现允许括号内换行与空白，但要求路径仍是单字面量或
- *   `Group.KEY` 常量引用；计算路径、其它变量、模板串、跨装饰器拼接一律 fail（不静默漏）。
- * - Nest 的路由数组形态（`@Get(['a', 'b'])`）与 options-only 的 `@Controller` 不支持。
- * - 复合装饰器的 options（title / DTO / responseIsArray）不参与解析：路由只由成员名与
- *   field 实参决定。
- * - 路由真源的最终兜底仍是 `pnpm openapi:export`（CI 有零 diff 门禁）：
- *   `contract-coverage.ts` 负责「扫描出的每条路由都被文档收录」。
- *
- * 解析前先剥注释（字符串里的 `//` / `/*` 原样保留）—— 注释掉的旧路由不能参与对账。
  */
 
 // ─── HTTP 谓词与路径形态 ─────────────────────────────────────────────────────────
@@ -425,7 +377,6 @@ export const APP_CONST_CONFIG_FILE = 'apps/server/libs/const/src/app/config.ts'
  * - `'none'`：List / Create 没有 field（工厂箭头也不接收实参）；
  * - `'first'`：工厂绑定的 Read/Update/Delete/DeleteMany —— 第一参就是 field；
  * - `'second'`：直接导入的原装饰器（`from '@walnut-server/crud'`）—— 第一参是 options，
- *   第二参才是 field。
  */
 interface ICrudDecoratorRule {
   name: string
@@ -598,9 +549,6 @@ export interface ICompositeBindings {
  *
  * - `const { A, B } = WalnutCrudDecorators({ … })`（工厂绑定）；
  * - `import { A, B } from '@walnut-server/crud'`（直接导入）。
- *
- * 出现 `WalnutCrudDecorators(` 调用却解析不出解构 → fail（扫描器不支持该形态，
- * 静默跳过会让整组 CRUD 路由消失）；import 别名（`X as Y`）→ fail。
  */
 export function parseCompositeBindings(text: string, label: string): ICompositeBindings {
   const factoryBound = new Set<string>()
@@ -730,7 +678,6 @@ export function readClassName(text: string, fromIndex: number): string {
  *
  * - List / Create：实参是 options（无所谓），有字符串字面量实参反而说明用错了 —— fail；
  * - 工厂绑定 Read/Update/Delete/DeleteMany：第一参若是字面量就是 field；
- * - 直接导入：第一参是 options，第二参才是 field。
  */
 function expandCompositeDecorator(
   text: string,
@@ -952,7 +899,7 @@ export function pathSegments(path: string): string[] {
 
 /**
  * 占位段识别：Nest 源的 `:id` / `:id(\d+)` 与 OpenAPI（以及 C9 起的 contract 值）的
- * `{id}` 是同一语义的两种语法。controller 侧永远是 `:`，contract 侧自 C9 / D10 起是
+ * `{id}` 是同一语义的两种语法。controller 侧永远是 `:`，contract 侧自 C9 / 起是
  * `{}` —— 比对时归一到同一占位名，而不是要求两侧逐字相同。
  */
 export function isPlaceholderSegment(segment: string): boolean {
@@ -974,10 +921,8 @@ export function placeholderName(segment: string): string {
 /**
  * 带参路由 pattern 与具体路径匹配（`:name` / `:name(regex)` / `{name}` 都按单段通配）。
  *
- * C4（C8 review P2-1）：**两侧都是模板段时必须逐段同名**。`:id` 与 `:idd` 段形相同、
+ * C4（C8 review）：**两侧都是模板段时必须逐段同名**。`:id` 与 `:idd` 段形相同、
  * 名字不同，旧实现会认为匹配 —— 于是契约里的占位名写错（或路由改名）在反孤儿断言里
- * 静默通过。名字是消费面填参（`fillRoute(…, { id })`）的锚，必须一致；C9 起 contract
- * 侧写 `{id}`、controller 侧写 `:id`，比对前按名字归一。
  */
 export function matchesRoutePattern(concrete: string, pattern: string): boolean {
   const concreteSegments = pathSegments(concrete)

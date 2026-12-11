@@ -2,24 +2,11 @@
  * `pnpm walnut contract:routes` —— 路由目录 parity 门禁（controller 路由 ↔ `@walnut/contract`
  * 路由常量），C12 从 server 的 `apps/api/test/architecture/route-catalog.drift.spec.ts` 迁入。
  *
- * 迁入判据（D11）：这条检查只读源码文本（fs + 正则、零装载），不 import server 任何运行时 —
+ * 迁入判据：这条检查只读源码文本（fs + 正则、零装载），不 import server 任何运行时 —
  * 所以它能与 Spectral / oasdiff 同住 `tooling/scripts` 的 `contract:*` 命令族。迁入是**等价搬迁**：
  * 扫描器（`route-scan.ts`）与判定逻辑逐行保留，只把运行形态从 vitest spec 改成
  * 「check 脚本 + vitest 用例」，并把 `process.cwd()` 换成显式 `repoRoot`（bin 从任意目录调用都成立）。
  *
- * 判据（与原 spec 一一对应）：
- * ① 基础面非空：controller / 路由 / contract 常量任一为空 ⇒ 报警（扫描器失效不能静默变绿）；
- *    同一前缀两个 controller（Nest 路由冲突 + 前缀常量二义）也红。
- * ② 前缀：每个 controller 前缀都有精确相等的 contract 常量（U2a 前缀级补缺）。
- * ③ 覆盖：每条 fullPath 都被某个 contract 值覆盖（精确相等或段前缀）。
- * ④ 反孤儿：每个 contract 值都被真实路由锚定（前缀 / 精确 / 段前缀 / 带参 pattern，
- *    两侧模板段要求占位名逐段同名）。
- * ⑤ 分组结构：已知分组的域名对齐 + 值全仓唯一 + 无空分组。
- * ⑥ 复合 CRUD 装饰器：展开面非空、与字面量路由不重复、每个 controller 至少展开出 list；
- *    field 实参的两种代表形态（locale 的 `:key` / cache 的 `:key`）确实进 catalog。
- *
- * 解析失败（contract 形态变了 / controller 用了扫描器不支持的形态）抛 `RouteScanError`，
- * 这里统一转成违规（改代码就能过），不让它冒充「脚本自己崩了」。
  */
 
 import type { ILoadedRouteCatalog } from './route-scan.ts'

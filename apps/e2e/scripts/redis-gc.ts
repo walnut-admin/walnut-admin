@@ -7,27 +7,6 @@
  * 登录会话 / 权限 / MFA / 签名 / CAP、风控缓存与 challenge 标记）都有 TTL，但 TTL 不短
  * （RSA 公钥 30 天、challenge 24 小时），崩溃 / 中断 / 失败收尾的 run 会把它们留在栈里
  * 跨轮存活。restore 只清两个 app setting 键，不会碰这些 —— 于是一个「设备已经不存在的
- * 键」会一直占着内存，也会污染「这个设备到底清干净没有」的判断面。
- *
- * ## 判据（两步，缺一不可）
- *
- * 1. **键形可识别**：只认 {@link DEVICE_KEY_FAMILIES} 列出的键形（逐条对齐服务端的
- *    `WalnutAdminConstAppCacheKeys` 与各 `*.cache.ts` / risk 模块的拼法）。设备 id 必须落在
- *    该键形**已知的槽位**上，且通过形态判据（`d1_` + 32 位小写 hex，与
- *    `apps/server/libs/const/src/app/device.ts` 同形）。
- * 2. **设备不存在**：该 deviceId 在 `sys_device` 里查不到（`SELECT … WHERE device_id = ANY`）。
- *    只要设备行还在，它的键一个都不动 —— 行存在意味着「可能还有效」。
- *
- * 删除动作是 `DEL <scan 到的那些精确键>`，不是按模式删：SCAN 只负责发现，判据通过才 DEL。
- * 非设备键（`WALNUT_CACHE_APP:SETTING`、语言 / 地区缓存、`risk:location:*`、`SECURITY:SIGN:NONCE:*`…）
- * 根本不会进入删除面。compose 里 `FLUSHDB` / `FLUSHALL` 已被重命名为空串禁用，本脚本也不会调用它们。
- *
- * ## 接入点
- *
- * `scripts/run.ts`：锁内、`ensureTestDatabase` 之后（restore 或全量 prepare 都算），
- * 默认执行；`E2E_REDIS_GC=0` 关掉。默认开是因为这一轮的库刚被重建，「不在库里的设备」
- * 就是**确定的**孤儿；失败只报警（cleanup 不该把一轮测试拦下来）。
- * 独立入口：`node scripts/redis-gc.ts [--dry-run]`（排障 / 负对照用）。
  */
 import type { RedisClientType } from 'redis'
 import path from 'node:path'

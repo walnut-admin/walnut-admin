@@ -1,5 +1,5 @@
 /**
- * 仓库里的 `osv-scanner.toml` 与真源锁步（D5 的机械对账）。
+ * 仓库里的 `osv-scanner.toml` 与真源锁步（的机械对账）。
  *
  * 投影的价值在于「可从真源再生」：这里读出真实登记簿与 audit 快照，和提交在根目录的
  * `osv-scanner.toml` 逐 ID 比对。登记簿增减而忘了重跑 `--emit-osv-config` 时，本用例红 ——
@@ -104,7 +104,7 @@ describe('osv-scanner.toml ↔ 真源', () => {
       expect(parsed, `快照条目 ${item.pkg} / ${item.ghsa} 不在 osv-scanner.toml 里`).toBeDefined()
       expect(parsed?.reason).toContain('不属于接受登记')
     }
-    // D7 清零后快照为空：投影里不应再出现「已知残余」口径的条目（将来新增残余时上面循环负责）
+    // 清零后快照为空：投影里不应再出现「已知残余」口径的条目（将来新增残余时上面循环负责）
     if (baseline.length === 0) {
       expect(entries.some((entry) => entry.reason.includes('已知残余'))).toBe(false)
     }

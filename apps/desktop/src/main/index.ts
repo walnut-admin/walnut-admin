@@ -26,7 +26,7 @@ import {
  * 红线：**不用 file:// 加载本地页面**（file:// 下的 XSS 能读全盘）。主进程把 dist/renderer
  * 挂在一个 standard + secure 的协议下，页面拿到的是正常 origin。
  *
- * P2 起主窗口的**主形态**改为 loopback 服务（见 `./loopback.ts`，计划 D7）：本协议只保留
+ * 起主窗口的**主形态**改为 loopback 服务（见 `./loopback.ts`，计划）：本协议只保留
  * 「loopback 服务起不来、且开发态没有 `ELECTRON_RENDERER_URL`」时的兜底壳页。
  * admin dist 缺失不会走到这里 —— loopback 仍会启动并返回 503 兜底页（见 loopback.ts）。
  */
@@ -36,7 +36,7 @@ const RENDERER_DIR = join(__dirname, '../renderer')
 
 /**
  * electron-updater 是 CJS 包，`autoUpdater` 用 `Object.defineProperty` 导出 —— Node 对
- * `import()` 的静态导出分析看不见它（2026-12-03 打包态实测：解构出来的 `autoUpdater` 是
+ * `import` 的静态导出分析看不见它（打包态实测：解构出来的 `autoUpdater` 是
  * undefined，日志表现为 `Cannot set properties of undefined`）。主进程产物是 CJS，
  * 这里直接用 createRequire 拿 module.exports；未打包态不会走到这一行。
  */
@@ -44,7 +44,7 @@ const requireCjs = createRequire(__filename)
 
 /**
  * admin 构建产物目录：
- * - 打包态（P3）：extraResources 把它拷到 `resources/admin/dist`，用 `process.resourcesPath` 解析；
+ * - 打包态：extraResources 把它拷到 `resources/admin/dist`，用 `process.resourcesPath` 解析；
  * - 开发态：相对定位到 `apps/admin/dist`（electron . 的 appPath 是 `apps/desktop`）；
  * - `DESKTOP_ADMIN_DIST` 显式覆盖两种模式（本地联调 / 冒烟用）。
  */
@@ -160,12 +160,6 @@ function registerIpcHandlers(): void {
  *
  * 后端 `WalnutAdminGuardSecurity` 按 ua-parser-js 的 browser.name 做白名单校验，Electron 的
  * 默认 UA 会被识别成 `Electron` 而不是 `Chrome`（实测 40602 User Agent Browser Not Acceptable，
- * 登录前的 `/security/sign/initial` 就被拦下）。Electron 45 的渲染引擎就是 Chromium，这里只抹掉
- * 引擎标识、保留 `@walnut/desktop/<version>` 作为可辨识 token；壳的身份仍由
- * `desktop.getEnvironment()` 暴露，不靠 UA。
- *
- * 注意这是**壳侧临时口径**：更干净的长期做法是后端白名单显式接受 Electron（需改 server，
- * 不在本批范围），已登记为计划风险，等所有者拍板。
  */
 function normalizeUserAgent(): void {
   const original = app.userAgentFallback
@@ -177,12 +171,10 @@ function normalizeUserAgent(): void {
 }
 
 /**
- * 自动更新（P4）：
+ * 自动更新：
  * - **未打包态零网络**：不 import electron-updater，只返回一个「不检查」的控制器；
  * - 打包态：用 createRequire 装载 electron-updater（dependencies 里的运行时依赖，由
  *   electron-builder 随包收录；`build.externalizeDeps` 默认把 dependencies 外置，
- *   不打进主进程 bundle），由 `resources/app-update.yml`（publish = github）决定通道。
- * - 更新下载完成 → 模态确认 → `quitAndInstall()`（NSIS 静默升级，未签名可用，见 D5）。
  */
 async function setupUpdater(): Promise<UpdaterController> {
   const currentVersion = app.getVersion()
@@ -281,7 +273,7 @@ async function bootstrap(): Promise<void> {
   console.log(`[desktop] 壳就绪：version=${app.getVersion()}，origin=${shellOrigin}`)
 }
 
-// 单实例锁：第二次启动不建新窗口，聚焦已有窗口；带 deep link 时记录 URL（P2 只做聚焦）。
+// 单实例锁：第二次启动不建新窗口，聚焦已有窗口；带 deep link 时记录 URL（只做聚焦）。
 const gotTheLock = app.requestSingleInstanceLock()
 if (!gotTheLock) {
   app.quit()
@@ -292,7 +284,7 @@ if (!gotTheLock) {
     else focusMainWindow()
   })
 
-  // macOS 的协议入口（P2 不做 macOS 分发，但事件注册是无害的）。
+  // macOS 的协议入口（不做 macOS 分发，但事件注册是无害的）。
   app.on('open-url', (event, url) => {
     event.preventDefault()
     handleDeepLink(url, focusMainWindow)

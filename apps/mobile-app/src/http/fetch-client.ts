@@ -3,7 +3,7 @@ import { parseResponseEnvelope } from '@walnut/utils/http-envelope'
 import { joinApiUrl } from './url'
 
 /**
- * D3 的传输 adapter 缝隙：用 fetch 实现 `@walnut/client` 的 `BaseAPIHttpClient` **结构接口**，
+ * 的传输 adapter 缝隙：用 fetch 实现 `@walnut/client` 的 `BaseAPIHttpClient` **结构接口**，
  * 不引入 axios。
  *
  * - 共享层只认接口（get / post / put / delete + 同形 config），本文件是 mobile-app 的注入点；

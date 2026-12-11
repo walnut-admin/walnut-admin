@@ -20,9 +20,8 @@ const buttonRetryMapPersistent = useAppStorageSync<Map<string, number>>(
 /**
  * 倒计时（持久化 Map + i18n 文案）。
  *
- * P2 从 admin 的 `hooks/component/useCountdown` 迁入 composite：`VerifyCode` 是本包的成员，
+ * 从 admin 的 `hooks/component/useCountdown` 迁入 composite：`VerifyCode` 是本包的成员，
  * 不能再依赖 admin 的 `ButtonRetry` 包装。`i18n` 走 `useUiT()` 座位 —— 模板不写 `$t`，
- * 宿主在 bootstrap 里 provide `UI_I18N_SEAT` 后由它提供真实翻译。
  */
 export function useCountdownStorage({
   persistKey,

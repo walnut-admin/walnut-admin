@@ -1,14 +1,9 @@
 /**
- * 续跑**写前日志**（`.changeset/.release-state.json`，gitignored）。
- *
- * 为什么是「写前」：每步动作**之前**先把「下次该从哪继续」落盘，这样 Ctrl+C / 崩溃之后
- * 至少能说清停在哪。它的作用**只在改善提示**：真正的断点判定由 plan.ts 从可观测事实算出，
- * 所以这个文件丢了、或换了一台机器，续跑依然正确（只是原因说明会退化成「按事实推断」）。
- *
- * 唯一被它影响行为的地方：`consume-intents` 那一档会读取上次确认的 `bump` 与 `toVersion`，
- * 省掉重答一次 —— 这两个值不写盘也不会让流程算错（版本号由 pnpm 消费意图决定）。
- *
- * `--dry-run` 下全部写操作是 no-op：那是「零写盘演练」的定义。
+ * 续跑写前日志（`.changeset/.release-state.json`，gitignored）。每步动作之前先落盘
+ * 「下次该从哪继续」，Ctrl+C / 崩溃后至少能说清停在哪。它只改善提示：真正的断点判定由
+ * plan.ts 从可观测事实算出，文件丢了或换机器续跑依然正确。
+ * 唯一影响行为的地方：consume-intents 读上次确认的 bump / toVersion 省掉重答，不写也不会
+ * 算错。`--dry-run` 下全部写操作是 no-op。
  */
 
 import type { Bump } from './intents.ts'

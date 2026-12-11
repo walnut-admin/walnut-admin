@@ -54,7 +54,7 @@ async function onBind() {
     show.value = true
   } catch {
     // 拦截器是唯一的 toast 责任方（已提示 + 已做路由级处理）；这里吞掉 rejection，
-    // 否则冒到 `unhandledrejection` 会触发全屏「无法恢复的错误」遮罩（2026-11-27 实测）。
+    // 否则冒到 `unhandledrejection` 会触发全屏「无法恢复的错误」遮罩（实测）。
   } finally {
     loading.value = false
   }

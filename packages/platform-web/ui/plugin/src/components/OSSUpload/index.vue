@@ -86,11 +86,6 @@ function onCustomRequest({
   // if (data) {
   //   Object.keys(data).forEach((key) => {
   //     formData.append(
-  //       key,
-  //       data[key as keyof UploadCustomRequestOptions['data']]
-  //     )
-  //   })
-  // }
 
   formData.append(file.name, file.file!)
 

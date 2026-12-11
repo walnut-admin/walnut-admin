@@ -18,10 +18,6 @@ import {
  *   · 每个 tab 页各有一个组件实例，选中态由页面 `onShow` 调 `syncCustomTabBar()` 推送
  *     （`getTabBar()?.setData`，glass-easel 的时序由 navigation.ts 做短延迟重试）；
  *   · `custom: true` 时 `wx.setTabBarItem` 失效 —— `applyTabBarTexts` 在 custom 模式
- *     走 `syncCustomTabBar`（语言包 / 主题变化都从页面上下文推过来）。
- *
- * 文案 / 图标 / 徽标 / 主题色全部来自推送数据；组件本身不引 fixture / i18n 的网络链，
- * 初始值只是冷启动占位（页面 onShow 会立刻覆盖）。
  */
 
 const { themeClass: initialThemeClass } = useTheme()

@@ -57,15 +57,6 @@ let opaqueModulePromise: Promise<OpaqueModule> | null = null
  *
  * 为什么惰性：`@serenity-kit/opaque` 是单模块（内含内联 WASM），只有登录 / 改密 / 锁屏兜底
  * 这些认证动作会用到；静态 import 会让它随入口闭包进首屏（所有页面替登录付这份钱）。
- *
- * 为什么必须 `await module.ready`：模块求值时会**异步**实例化内联 WASM（模块顶层
- * `ready = __wbg_init(...)`），而 `client.startLogin/finishLogin/...` 是同步函数、直接读
- * wasm 导出。静态 import 时代「应用启动 → 用户点登录」的几秒时间差掩盖了这个竞态；
- * 惰性化后 `await import()` 返回时 WASM 往往还没就绪，不显式等 `ready` 就会以
- * 「wasm 未定义」的 TypeError 失败。
- *
- * 缓存 Promise 而不是模块对象：并发调用（登录与锁屏兜底同时触发）共享同一次加载。
- * 失败时清空缓存，下次认证动作允许重试（chunk 加载失败通常是瞬时的）。
  */
 function loadOpaque(): Promise<OpaqueModule> {
   opaqueModulePromise ??= import('@serenity-kit/opaque')
@@ -102,7 +93,6 @@ let storageHydration: Promise<void> | null = null
  *
  * **语义与改造前的两处模块顶层 await 完全等价**：同样的 key、初始值、加密 localStorage，
  * 读到的值也一样；变的是「谁在等」—— 由 `bootstrap.ts` 的 `store-hydration` 步骤 await，
- * 因此第一次被读取之前依旧保证已就绪。启动顺序的破坏会被 `state()` 的断言立刻暴露。
  */
 export function hydrateUserAuthStorage() {
   storageHydration ??= (async () => {
@@ -132,7 +122,6 @@ export function hydrateUserAuthStorage() {
  *
  * 为什么响亮地失败：`state` 在第一次 `useAppStoreUserAuth()` 时执行，若那时还是占位 ref，
  * token 会**静默**变成空串（表现为「刷新后变未登录」），排查成本极高。抛错直接把接线错误
- * 摆在冒烟/控制台里。
  */
 function requireStorageHydrated() {
   if (!storageHydrated) {
@@ -229,12 +218,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
 
       // get user profile
       //
-      // D3 续（L2 实测）：锁定态下 `getProfile` 会被服务端 Lock guard 拦成 40118，
-      // 响应拦截器把路由切到 `/lock` 后 reject `Error('User Locked')`。此前的调用点
-      // （MFA 验证页 / 登录漏斗）没有接住它 ⇒ `[runtime-fatal] unhandledrejection`
-      // 把整个应用打进「页面遇到无法恢复的错误」遮罩，锁屏 watchdog 反而被自己挡住。
-      // 锁定不是异常终止：读一次 LockFree 的锁状态（`onInitLockState` 会 push `/lock`）
-      // 后返回即可；解锁成功后 `logicAfterUnlock` 会重新走完整的 profile + core init。
+      // 锁定态下 `getProfile` 被 Lock guard 拦成 40118；接住后读锁状态并返回即可。
       try {
         await userStoreProfile.getProfile()
       } catch (error) {
@@ -245,8 +229,6 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
         // MFA 强制流程（40114）：拦截器已把路由切到 `/mfa-required` 并 reject
         // `Error('MFA Required')`。这里不能往上抛 —— 刷新落在 `/mfa-required` 时本函数
         // 会被启动/守卫序列再次调用，再抛就是 `[runtime-fatal] unhandledrejection`
-        // 全屏遮罩挡住绑定表单（2026-11-27 手动回归实测）。绑定/验证成功后流程会重新
-        // 走到此处补全 profile + core init。
         if (error instanceof Error && error.message === 'MFA Required') {
           return
         }
@@ -423,7 +405,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
     },
 
     /**
-     * P1-9：敏感口令操作前的再认证（OPAQUE 旧口令交换 → 一次性 ticket）。
+     *敏感口令操作前的再认证（OPAQUE 旧口令交换 → 一次性 ticket）。
      *
      * 服务端 `reauth/finish` 只发放 ticket、**不签发 token、不建会话**；ticket 与
      * 当前 userId + deviceId 绑定，TTL 300s，finish 腿原子消费。
@@ -463,11 +445,10 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
     },
 
     /**
-     * P1-9：忘记口令（匿名 OTP → OPAQUE 重置）。
+     *忘记口令（匿名 OTP → OPAQUE 重置）。
      *
      * 服务端在 `start` 验码后返回 userName —— OPAQUE 客户端 `finishRegistration` 的
      * `identifiers.client` 必须与服务端 `createRegistrationResponse(userIdentifier)` 同源。
-     * `finish` 成功即写新口令、全端下线并 INCR authzVersion（旧 AT 下一次请求 40120/40101）。
      */
     async ForgetPasswordWithOtp(payload: {
       type: IOtpType
@@ -516,7 +497,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
 
       const userName = userStoreProfile.profile.userName!
 
-      // P1-9：先证明持有当前口令（或由调用方走 OTP 再认证），再进入 OPAQUE 改密流。
+      //先证明持有当前口令（或由调用方走 OTP 再认证），再进入 OPAQUE 改密流。
       const reauthToken = await this.reauthWithOpaque(userName, currentPassword)
 
       // password change also means re-register in opaque auth system

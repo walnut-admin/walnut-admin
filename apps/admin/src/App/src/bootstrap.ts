@@ -29,33 +29,12 @@ import { setupSentry } from './scripts/sentry'
 /**
  * 组合根（composition root）：把「进页面之前要做的那些事」从 `main.ts` 里收进来，并且**逐步隔离**。
  *
- * ## 为什么必须逐步隔离（2026-09-29，留档 V4）
+ * ## 为什么必须逐步隔离（留档 V4）
  *
  * 原先 `main.ts` 是 `await setupApp(app)` 再 `app.mount('#app')`：整条链上**任何一步抛出**（后端没起、
  * 库是空的、某个请求 500…）都会让 `mount` 永不执行 —— 用户只看到 `index.html` 里那屏 loading，
- * 原因只在控制台。这正是 2026-09-24 登记在 `architecture-todo.md` 的「前端启动序列没有容错」，
+ * 原因只在控制台。这正是 登记在 `architecture-todo.md` 的「前端启动序列没有容错」，
  * 也是「移除 auto-import」那次被误判成「插件不生效」的真凶。
- *
- * 现在的判据分**三档**（2026-10-08 起；分档标准 = **失败后用户还能不能用**，不看步骤名）：
- *
- * - **`blocking`（阻断）**：没它就不能进页面。失败 ⇒ **不 mount**，把 splash 换成一屏
- *   **能读懂的错误**（`renderBootstrapFailure`），控制台另有完整堆栈。
- *   除了 store / i18n 壳 / router，**`sign` 也在这一档**：签名是请求拦截器里做的
- *   （`utils/http/interceptors/request/interceptor.ts` 对**每个**请求 `await` 签名），
- *   密钥拿不到 ⇒ 之后每一个请求都是坏的 ⇒ 页面等于打不开。2026-10-08 实测：空库时
- *   `/security/sign/aes-key` 返回 50000、密钥为空、页面白屏——根因就是这一步被当成
- *   「可降级」放行了。
- * - **`degraded`（降级）**：失败照常进页面，但**必须让人看见**（`reportBootstrapProblems`
- *   + 挂载后的全局提示）。判据：不影响「请求能不能发出去」，只影响信息完整度——
- *   语言包拿不到就显 key；设备指纹 / 设备注册拿不到只是少一个风控标识
- *   （它们不在每请求的必需头里：`AppConstRequestHeaders` 只有 AUTHORIZATION / LANGUAGE /
- *   FINGERPRINT / SIGN / TIMESTAMP / NONCE，且指纹头的构造只读 store、不会抛）。
- * - **`optional`（可选）**：纯观测 / 第三方，失败只 `console` 一条，用户无感。
- *
- * **「请求会不会坏」是分档唯一的硬标准**：签名（每请求必需，缺了必坏）⇒ blocking；
- * 设备 / 指纹（头里可空、构造不抛）⇒ degraded；统计类 ⇒ optional。
- * 网络类步骤额外加超时兜底（`STEP_TIMEOUT_MS`）：请求挂死时 `await` 永不 resolve，
- * 那是「无限 splash」的另一种成因，光靠 try/catch 拦不住。
  */
 
 /** 单个网络类步骤的超时兜底；到点按「这一步失败」处理，绝不无限等 */
@@ -155,7 +134,6 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
     // UI 包的无障碍偏好座位（`@walnut/ui/accessibility`）：composite 的 Scrollbar 不再直接读
     // `prefers-reduced-motion` 媒体查询，改由宿主 provide 应用内偏好（与 tabs / ECharts / CSS
     // 同一口径）。`reducedMotion` 传 getter 而不是当前值 —— Pinia getter 在计算属性里读取，
-    // 用户改设置后滚动行为会立即响应，而不是停留在启动时的快照。
     {
       name: 'ui-accessibility-seat',
       level: 'blocking',
@@ -169,7 +147,6 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
     // UI 包的主题座位（`@walnut/ui/theme`）：plugin 的 Vendor 封装（ECharts / Tinymce /
     // CodeMirror / Mindmap …）不再直接 import `@/hooks/app/useAppDark`，改从 `useUiDarkMode()`
     // 取。`isDark` 是模块级共享单例（`createSharedComposable`），传进座位的是 getter ——
-    // 用户切换主题后组件立即重建，而不是停留在启动时的快照。
     {
       name: 'ui-theme-seat',
       level: 'blocking',
@@ -194,8 +171,6 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
     // 持久化登录态（access token / remember me / 客户端 RSA 密钥对 / session key）。
     // 改造前这些是 store 模块顶层的 `await useAppStorageAsync(...)`：整张 import 图被挂住，
     // 才「顺带」保证了第一次读取时已就绪。现在由这一步显式保证 —— 必须早于 `sign`
-    // （setupSign 读不到已持久化的密钥对就会重新生成，把服务端登记的密钥换掉），
-    // 也必须早于 `fingerprint`（那一步会发一次带 AT 的 monitor 心跳）。
     {
       name: 'store-hydration',
       level: 'blocking',
@@ -230,7 +205,6 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
     // UI 包的消息座位（`@walnut/ui/message`）：`@walnut/ui-composite` 的 `ApiSelect` 不再直接
     // import 宿主的 `useAppMessage`，改从 `useUiMessage()` 取。`window.$message` 在 naive 的 provider
     // 挂载前是 undefined，所以座位方法**调用时**才取（未就绪时静默跳过，与 `useAppMessage`
-    // 返回 `{}` 的口径一致）；这样第二个前端 app 也能用自己的消息实现替换。
     {
       name: 'ui-message-seat',
       level: 'blocking',
@@ -339,12 +313,9 @@ export function renderBootstrapFailure(problem: BootstrapProblem): void {
 
   wrap.append(title, where, detail, hint, retry)
 
-  // P0（2026-11）：sign 是 blocking 步骤，但有一类失败**刷新治不好** —— 服务端丢了
+  //sign 是 blocking 步骤，但有一类失败**刷新治不好** —— 服务端丢了
   // 「客户端 RSA 公钥」（Redis flush / 驱逐 / 无持久化重启）而本机还留着 30 天密钥对时，
   // setupSign 只在「本地没有密钥对」时才登记（store/modules/app/app-security.ts:114-122），
-  // 于是永远不补登记：每次启动都红在这一步，点「重新加载」只是把同一幕重演一遍。
-  // 这里给一个只清本机密钥对的入口 —— 清掉后 setupSign 会重新生成并登记。
-  // （不碰 store：本函数刻意保持纯 DOM，见上方注释；这里只复用 @walnut/client 的存储工具。）
   if (problem.step === 'sign') {
     const resetKeys = document.createElement('button')
     resetKeys.textContent = '重置本机密钥并重试'
@@ -375,13 +346,10 @@ export function renderBootstrapFailure(problem: BootstrapProblem): void {
 }
 
 /**
- * 启动问题上报。**按档位呈现**（2026-10-08 起）：
+ * 启动问题上报。**按档位呈现**（起）：
  *
  * - `degraded`：影响用户能感知到的完整度（语言包、设备标识…）⇒ 除控制台外**再弹一条提示**，
  *   让人知道「应用起来了但少了东西」，而不是自己犯嘀咕「怎么有点不对」。
- * - `optional`：纯观测 / 第三方（统计、Sentry…）⇒ **只进控制台**，不打扰用户。
- *
- * 两类都逐条 `console.error`，排障时一眼能看出是哪一步失败的。
  */
 export function reportBootstrapProblems(problems: readonly BootstrapProblem[]): void {
   if (problems.length === 0) return

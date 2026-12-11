@@ -7,12 +7,6 @@
  * - `/socket/**` 反代到后端 socket.io 端口（HTTP 轮询与 WebSocket upgrade 两条腿都接），
  *   路径改写成 `.env.stage` 的 `SOCKET_SERVER_PATH`（`/walnut-path/`）。
  *
- * 为什么自己写而不是用 Vite preview / nginx：dist-staging 里的 `VITE_PROXY` 把 API 根写成
- * 相对 `/api`，需要一个同源代理把它接到**独立栈**的后端；而 E2E 要能指定 XFF、要让 SSE/WS
- * 都能过 —— 这些在测试侧都要可控，且不引入额外依赖。
- *
- * 刻意不做的事：不改写 `X-Forwarded-For`（客户端给什么就传什么；没给就让后端看到
- * 127.0.0.1 = 本地 IP，走 getLocalLocation 零外网）。
  */
 import type { Buffer } from 'node:buffer'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -190,7 +184,6 @@ function isRegularFile(file: string): boolean {
  *
  * 为什么不能 `createReadStream(file).pipe(res)` 了事：没有 `error` handler 时，读失败会变成
  * 未捕获异常、把 static-server 整个进程带走（E2E 的 webServer 一死，后面所有用例都变成连接失败）。
- * 头未发 ⇒ 500；已发 ⇒ 中断连接（别把半截响应当完整响应）。
  */
 function sendFile(res: ServerResponse, file: string, headers: Record<string, string>): void {
   const stream = createReadStream(file)

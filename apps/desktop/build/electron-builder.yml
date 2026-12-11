@@ -1,7 +1,7 @@
-# electron-builder 配置（P3 分发批）。
+# electron-builder 配置（分发批）。
 #
 # 产物落 `release/`（gitignored）：NSIS 安装器 + win-unpacked 目录 + 更新元数据
-# （latest.yml / *.blockmap，P4 的 electron-updater 通道直接消费这几份）。
+# （latest.yml / *.blockmap， 的 electron-updater 通道直接消费这几份）。
 #
 # admin 构建产物**不进 asar**：作为 extraResources 拷到 `resources/admin/dist`，
 # 主进程在打包态用 `process.resourcesPath` 解析（见 src/main/index.ts）。站点是随壳分发的
@@ -36,7 +36,7 @@ asar: true
 # 钩子同时校验 resources/admin/dist 是否真的拷进产物。
 afterPack: ./build/after-pack.ts
 
-# 未签名交付（D5）：不配签名 / 公证选项；产物走内网或可信渠道 + README 的放行指引。
+# 未签名交付：不配签名 / 公证选项；产物走内网或可信渠道 + README 的放行指引。
 win:
   target:
     - target: nsis
@@ -64,7 +64,7 @@ nsis:
 # latest.yml 内的 sha512 / size 会随产物自动更新。
 artifactName: WalnutAdmin-${version}.${ext}
 
-# 更新通道（P4）：GitHub Releases（owner/repo 取自 git origin：
+# 更新通道：GitHub Releases（owner/repo 取自 git origin：
 # https://github.com/walnut-admin/walnut-admin.git，这里写死是为了让本地打包与 CI 都不依赖
 # git 远端配置）。只有声明 publish 才会产出 latest.yml / app-update.yml：
 #   · latest.yml 与安装器、*.blockmap 一起由 release.yml 的 desktop job 用 `gh release upload`

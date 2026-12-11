@@ -7,22 +7,6 @@
  * （而失效的表现是"本地调试时看到真实手机号"，没人会立刻发现）。按键名判定则跟着字段走，
  * 新增集合只要字段名同类就自动被覆盖。
  *
- * ## 掩码而不是删除
- *
- * 调试要的是**形状**（这是手机号吗、IP 是哪个网段、设备 ID 有多长），不是原值。所以：
- *
- * | 类型 | 掩码后 | 保留了什么 |
- * |------|--------|-----------|
- * | 邮箱 | `a***@example.com` | 域名与首字母（判断是哪个租户/是否内部邮箱） |
- * | 手机 | `138****1111` | 前 3 后 4（与业务日志对得上号） |
- * | IP | `203.0.*.*` | 网段（排查网络问题时够用） |
- * | 不透明串（哈希 / 设备 ID / 密钥 / 密文） | `<redacted:32>` | **长度**（形状变了会立刻看出来） |
- *
- * ## 与 `policy.ts` 的关系
- *
- * `policy.ts` 管「**哪些数据进仓**」（裁剪），本文件管「**进本地库之前把个人数据掩掉**」（脱敏）。
- * 两者都在 `db:export` 这条路上生效，但用途不同：前者是长期的仓库形态，后者是一次性的排障快照。
- * 导出时才套脱敏，**替换掉的是原值** —— 所以脱敏结果永远不该覆盖仓内 seed（CLI 里做了拦截）。
  */
 
 /** 脱敏后统一用的占位前缀（长度信息很重要：能看出字段是否被截断过） */
@@ -87,7 +71,6 @@ export function maskIp(value: string): string {
  *
  * 这个函数只该用在**敏感键**上，或者用在确认含 PII 的字符串上 —— 它会把短字符串也掩成
  * `<redacted>`。第一版把它用在所有数组/对象元素上，结果 `sys_role.menus: ['m1']` 被掩成
- * `<redacted>`（实测抓到的误伤，对照组当场红了）。
  */
 export function maskValue(value: unknown): unknown {
   if (value === null || value === undefined) return value
@@ -111,7 +94,6 @@ export function maskValue(value: unknown): unknown {
  * 所以直接逐个掩。
  *
  * 例外是**坐标**：`lat` / `lng` 降到一位小数（城市级）。全精度坐标等于精确住址，
- * 但直接掩掉又会让"这两个设备是不是同一个城市"这类排查没法做 —— 降精度是这里唯一说得通的中间态。
  */
 function maskValueObject(doc: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -161,8 +143,6 @@ export function looksLikeIp(text: string): boolean {
  *
  * 1. **敏感键** → 值一律掩（含其内部的每个标量）；
  * 2. **普通键但值是 PII 形态**（邮箱 / 手机 / IP）→ 掩 —— 这条是兜底，实测抓到过：
- *    `sys_user_identity.value` 这个键名毫无提示性，里面装的却是明文邮箱与手机号；
- * 3. 其余 → 只往里递归找敏感键，**普通值一个字不改**（否则 `menus: ['m1']` 这种会被误伤）。
  */
 export function maskDocument(doc: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}

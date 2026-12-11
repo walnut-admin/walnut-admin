@@ -7,7 +7,6 @@
  *
  * 单独成文件的原因：组件里由 `resolvePhrasesLoader()` 在调用点回落（`props.phrasesLoader ??
  * defaultPhrasesLoader`）；函数型 prop 不能交给 `withDefaults` —— Vue 对 `type === Function`
- * 的 prop 不调用默认工厂，会把工厂函数本身当成 prop 值。
  */
 import type { Recordable } from 'easy-fns-ts'
 import { Locale } from '@walnut/contract/i18n'

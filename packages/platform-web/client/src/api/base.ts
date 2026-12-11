@@ -62,10 +62,6 @@ function omitUnnecessaryFields<T extends object>(data: T) {
  * `pathKeyField` 指定真实标识字段。
  *
  * `baseAPI` 直接接 contract 的路由前缀常量（绝对路径，如 `SystemRoutes.USER`），
- * 不再由 `model` / `section` 两段字符串拼出来 —— 前缀的唯一真源在 `@walnut/contract`。
- *
- * HTTP 客户端由构造参数注入（`client: () => BaseAPIHttpClient`），本类不 import 任何
- * 宿主模块 —— 这是 ADR 0037「BaseAPIType 解绑」的落点。
  */
 export class BaseAPI<T extends object> {
   private readonly client: () => BaseAPIHttpClient

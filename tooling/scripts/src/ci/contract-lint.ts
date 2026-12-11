@@ -1,5 +1,5 @@
 /**
- * `pnpm walnut contract:lint` —— 对 `apps/server/openapi.json` 跑 Spectral（C11 / D11）。
+ * `pnpm walnut contract:lint` —— 对 `apps/server/openapi.json` 跑 Spectral（C11 /）。
  *
  * ## 它补的是哪条缝
  *
@@ -7,26 +7,6 @@
  * 任何东西检查它本身是不是一份稳定的契约**：operationId 改名会让生成的 client 方法改名、
  * 200 响应丢掉 schema 会让前端类型退化成任何值、重复 operationId 会让生成器二选一 ——
  * 这些都不影响 server 编译与单测，也不会被 openapi 的「导出 → 生成 → git diff」发现
- * （那份门禁只保证生成物与当前导出锁步，不评价文档形态）。
- *
- * ## 规则集与 allowlist 的分工
- *
- * 规则集在 `tooling/scripts/contract/spectral.yaml`（为什么是 YAML 而不是 `.ts` 写在文件头）。
- * Spectral 6.17.1 **没有** baseline / allowlist 机制，所以「首跑 findings 走修复或显式 allowlist」
- * 在这一层做：读 spectral 的 JSON findings，逐条按 `<code>|<jsonpath>` 查 `contract/allowlist.json`。
- * 不在 allowlist 的 finding 一律判红；allowlist 里未被命中的键只提示（不判红）—— 删掉多余的键
- * 是清理动作，不该让一次合法的描述补全变成推送阻塞。
- *
- * ## 判据的三态
- *
- * 通过（0）／有未批准的 finding（1，`ViolationError`）／本机没装光谱（3，`SkippedError`）。
- * 第三个只在依赖没装上时出现（它是 `@walnut/scripts` 的 devDependency，正常 `pnpm install`
- * 之后必然在）；prepush 会把它打成一未验证行，CI 里那一步会因为退出码 3 直接红。
- *
- * ## 只读
- *
- * 本命令**从不写** openapi.json 或 schema.d.ts：Spectral 只读文件。C11 的验收口径之一就是
- * 「工具只读不写」，这一条由 `git diff --stat apps/server/openapi.json` 在提交前人工复核。
  */
 
 import { existsSync, readFileSync } from 'node:fs'
@@ -76,7 +56,6 @@ export function findingKey(finding: Pick<SpectralFinding, 'code' | 'path'>): str
  *
  * 校验放在读取时而不是用例里：allowlist 是门禁的判据，它坏掉（键拼错、理由被删）时
  * 最坏的结果是「本该拦的 finding 被当成已批准」—— 必须在跑 Spectral 之前就 loudly 失败。
- * 一条理由至少 20 个字符：`allowlist.json` 的 `$comment` 已说明「不许敷衍」，这里给它牙。
  */
 export function parseAllowlist(raw: unknown): ContractAllowlist {
   const doc = raw as Partial<ContractAllowlist> | null
@@ -153,7 +132,6 @@ export function partitionFindings(
  *
  * `-q` 之后 stdout 应当只有 JSON；仍然容忍包住它的日志行（取第一个 `[` 到最后一个 `]`），
  * 因为 formatter / loader 的告警在不同版本里出现过写 stdout 的行为。解析不出来时
- * **把原文带进错误**：那是 ruleset 坏了的形态，读者需要看到 Spectral 自己的诊断。
  */
 export function parseFindings(text: string): SpectralFinding[] {
   const trimmed = text.trim()

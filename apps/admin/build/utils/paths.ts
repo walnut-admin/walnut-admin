@@ -6,10 +6,9 @@
 // 的头注释）。
 export const componentsDtsPath = 'types/generated/components.d.ts'
 
-// **已废弃**：`unplugin-auto-import`（2026-09-29 移除，见 ADR 0020）的生成物。
+// **已废弃**：`unplugin-auto-import`（移除，见 ADR 0020）的生成物。
 // 它已经没有任何生产者，留在这里只为让 `build/generate/index.ts` 每次运行时把它清掉 —— 理由见那个
 // 文件里的注释：它是 gitignored 的，`git` 不会替**已存在的本地检出**删掉它，而 `tsconfig.json`
-// 用 `types/generated/*.d.ts` 通配包含它 ⇒ 那份旧文件会把那批全局声明**继续生效**（漏 import 也不红）。
 export const legacyAutoImportDtsPath = 'types/generated/auto-import.d.ts'
 
 // app settings json schema file path

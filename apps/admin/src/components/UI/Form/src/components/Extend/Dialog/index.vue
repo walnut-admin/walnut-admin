@@ -72,7 +72,6 @@ async function onYes() {
       // NOTICE do not catch here, we want block and do not excute code below
       // catch (err) {
       //   console.log('useFormDialog', err)
-      // }
       finally {
         loadFinish()
       }

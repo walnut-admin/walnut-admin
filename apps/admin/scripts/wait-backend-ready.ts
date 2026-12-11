@@ -7,8 +7,6 @@
  * 里两个 dev 任务谁先谁后，用户打开页面时后端一定可用。
  *
  * 兜底：最长等 `MAX_WAIT_MS`（默认 90s，覆盖冷启动的 SWC 编译 + nest bootstrap），超时后
- * **照常放行 vite** 并打印提醒 —— 等待失败绝不把 dev 卡死，只是退回原来的「刷新一次」体验。
- * 目标地址可用 `ADMIN_DEV_READY_URL` 覆盖（默认值与 `VITE_PROXY` 的 target 同源：127.0.0.1:3000）。
  */
 import process from 'node:process'
 

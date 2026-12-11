@@ -26,7 +26,6 @@ export function createBeforeEachGuard(router: Router) {
     // since almost all the routes are fetch from backend
     // default _auth would be undefined
     // this flag below should only works for hard-coded routes in frontend codes
-    // no need to excute the logic below, like profile or permisison
     if (!isUndefined(to.meta?._auth) && !to.meta._auth) return true
 
     // No token, next to auth page and return
@@ -42,8 +41,6 @@ export function createBeforeEachGuard(router: Router) {
         // 锁定态**硬刷新 / 新标签页**：`getProfile` 被 Lock guard 拦成 40118，响应拦截器
         // 已注册 `/lock` 路由并 replace 过去。这里必须接住并补读一次 LockFree 的锁状态 ——
         // 否则 app-lock store 停在默认值（`lockMode=default`），`/lock` 渲染成免密按钮，
-        // 用户点不动也看不到密码框（J1 的 reload 腿实测：还会因未接住的 rejection 弹
-        // 「页面遇到无法恢复的错误」全屏遮罩）。与 `ExecuteCoreFnAfterAuth` 的 D3 收口同一写法。
         if (error instanceof Error && error.message === 'User Locked') {
           await useAppStoreLock().onInitLockState()
           return to.fullPath

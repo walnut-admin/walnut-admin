@@ -84,7 +84,7 @@ describe('pREPUSH_GATES —— 表本身', () => {
     ).toBeTruthy()
 
     // 两个生成物都要盯：只查一个等于漏一个
-    // 段② 的产物（schema.d.ts）2026-11 批次 4 · D9 起在 packages/generated/api-types 下
+    // 段② 的产物（schema.d.ts） · 起在 packages/generated/api-types 下
     for (const generated of [
       'apps/server/openapi.json',
       'packages/generated/api-types/src/schema.d.ts',
@@ -150,7 +150,7 @@ describe('pREPUSH_GATES —— 表本身', () => {
       'b.ts': 'export const b = (): unknown => null\n',
     })
     expect(acyclic.status, `无环却判红了（exit ${acyclic.status}）：\n${acyclic.out}`).toBe(0)
-    // 真起两次 madge：默认 5s 在「树很大 / turbo 同时跑别的包」时会假红（2026-11-03 实测 6.5s 超时）。
+    // 真起两次 madge：默认 5s 在「树很大 / turbo 同时跑别的包」时会假红（实测 6.5s 超时）。
     // 这是集成型用例，超时是环境变量而不是断言信号。
   }, 30_000)
 
@@ -345,7 +345,7 @@ describe('runGates —— 原生崩溃自动重试一次（Windows 专属，普�
     ...(lane === null ? {} : { lane }),
   })
 
-  /** turbo 转述崩溃的真实形态（样本取自 2026-11-24 的门禁失败回放） */
+  /** turbo 转述崩溃的真实形态（样本取自 的门禁失败回放） */
   const CRASH_LINE =
     '@walnut/admin#lint:  ERROR  command (apps/admin) pnpm.cmd run lint exited (-1073741819)'
 
@@ -696,11 +696,6 @@ describe('runGates —— 重道互斥', () => {
  * `killActiveChild()` = 杀全部），② 的现场在 `createPnpmGateExecutor` 传不传
  * `budgetDefaultMs`。注入一个假执行器就把这两处全绕开了 —— 测到的只是「runGates 会不会调我」。
  * 所以这里注入 `bin: process.execPath`，把门禁段换成毫秒级的 `node -e` 命令：生产路径
- * （cwd / 预算 / 超时杀树 / 三态归类）一行不改，`turbo run lint` 一次都不跑。
- *
- * 负对照（各做过一次，见批次记录）：把 `killChildTree(child)` 改回 `killActiveChild()` ⇒
- * 「兄弟段被连带杀掉：…」红；把 `budgetDefaultMs: gateBudgetMs(gate)` 改回 `GATE_BUDGET_MS` ⇒
- * 预算那条用例红（那一段会跑满 6s 并通过）。
  */
 describe('runGates + createPnpmGateExecutor —— 兄弟段互不牵连（真接线）', () => {
   /** 把多行脚本拼成一条 `node -e` 的 argv（读起来是脚本，不是一坨转义） */
@@ -720,8 +715,6 @@ describe('runGates + createPnpmGateExecutor —— 兄弟段互不牵连（真�
      *
      * 为什么握手而不是直接卡住：兄弟段「在超时之后还活着」这件事必须由**构造**保证，不能靠
      * 「400ms 预算 vs 3s 工作」的余量去赌 —— win32 上 `taskkill` 走同步 `execFileSync`，
-     * 实测能阻塞事件循环 1s+；一次 1500ms 预算的用例在 `pnpm prepush` 四路并发下外壳墙钟被推到
-     * 4.3s，正是余量型判据抖动的来源。封顶 15s：真回归时别留一条分钟级的孤儿进程。
      */
     hangAfter: (until: string): string[] =>
       script([
@@ -741,7 +734,6 @@ describe('runGates + createPnpmGateExecutor —— 兄弟段互不牵连（真�
      *
      * `started` + `trigger` 两个握手文件把「它活到了兄弟段超时之后」变成**布尔事实**：
      * 测试在卡住那段报出来的那一刻读它们，读到的分别是「还没起来」还是「已经跑完」——
-     * 两者都不是时钟读数，所以四路并发下不会漂。
      */
     markStartedThenWait: (started: string, trigger: string, marker: string): string[] =>
       script([
@@ -790,9 +782,6 @@ describe('runGates + createPnpmGateExecutor —— 兄弟段互不牵连（真�
       // 两段并发（concurrency = 2），但**先后关系由握手确定，不由余量猜**：
       // · 兄弟段一上来写 `started`，然后一直等到 `trigger` 才收工 ⇒ 它必然活过了卡住那段的超时；
       // · 卡住那段先等到 `started`（兄弟段真的起来了）才卡住 ⇒ 「全杀」落地时它跑不掉。
-      // 旧写法靠「400ms 预算 vs 3s 工作」的 7 倍余量去赌 win32 `taskkill` 的同步阻塞有多久
-      // （实测能阻塞事件循环 1s+），余量一旦被负载吃掉，判据就从「兄弟段没被杀」退化成
-      // 「谁先跑完」—— 那正是要在本用例里去掉的东西。
       let startedAtStuckFailure: boolean | undefined
       let finishedAtStuckFailure: boolean | undefined
       const results = await withoutBudgetEnv(() =>
@@ -864,11 +853,6 @@ describe('runGates + createPnpmGateExecutor —— 兄弟段互不牵连（真�
       // 分界用**那条命令自己的 20s**（语义边界），不是外壳墙钟里随手挑的一个数：
       // · 预算生效 ⇒ 约 1.5s 就被收掉，剩下的只有 spawn + win32 `taskkill`（同步 /T）的开销；
       // · 预算没生效 ⇒ 光是它自己的活就要 20s，它不可能在 20s 之前结束。
-      // 读的是 `GateResult.ms`（prepush 自己记、结果行里打给用户的那个数），不是测试外壳的
-      // `Date.now()` 差 —— 外壳的调度与回收延迟不进这个数。
-      // 负载余量：这条线原来是 6s（余量 4.5s，自以为够）。2026-11-23 在 prepush 冷跑（lint 与
-      // 类型检查并行抢 CPU）时实测 spawn + taskkill 花了 4.8s，当场假红 —— 于是把命令自己的耗时
-      // 拉到 20s：余量 18.5s，而预算生效时的测试耗时一点没变（仍是约 1.5s 加回收开销）。
       expect(result!.ms).toBeLessThan(20_000)
     } finally {
       // 自建的临时目录（os.tmpdir 下，不是仓库内容）
@@ -899,7 +883,7 @@ describe('runGates + createPnpmGateExecutor —— 兄弟段互不牵连（真�
       // ③ 与机器快慢无关的那条：6s 的命令没跑完 ⇒ 它确实被提前截断了
       expect(existsSync(marker)).toBe(false)
       // ④ 记录值（`GateResult.ms`）对**它自己的 6s**：没生效时它不可能在 6s 之前结束；
-      //    生效时 ≈ 0.4s + spawn/taskkill 开销（2026-11 实测那笔开销 ≈2.8s，仍远低于 6s）
+      // 生效时 ≈ 0.4s + spawn/taskkill 开销（实测那笔开销 ≈2.8s，仍远低于 6s）
       expect(result!.ms).toBeLessThan(6_000)
     } finally {
       // 自建的临时目录（os.tmpdir 下，不是仓库内容）
@@ -1098,7 +1082,7 @@ describe('单段预算 —— 冷缓存下不许把还在跑的段判死', () =>
  *
  * 判据有两条，缺一条这条提示就是有害的：**认得出**真实工具转述退出码的写法（认不出 = 提示永远不出现，
  * 等于没写）；**不误认**裸数字与普通的非零退出（误认 = 把一条真的门禁失败说成「重跑就好」）。
- * 正反两面的样本都取自真实输出（2026-11-24 的 turbo / pnpm 日志）。
+ * 正反两面的样本都取自真实输出（的 turbo / pnpm 日志）。
  */
 describe('nativeCrashNote —— 认得出原生崩溃，也不把它误判到别的失败上', () => {
   it('turbo 与 pnpm 转述的访问冲突退出码 ⇒ 给出提示，且说明「不是查出了问题」与下一步', () => {

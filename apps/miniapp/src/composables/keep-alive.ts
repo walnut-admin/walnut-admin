@@ -7,8 +7,6 @@
  *   1. **跨实例**缓存：页面真的被销毁（reLaunch）后重建时，还能拿回上次的数据；
  *   2. **首次 / 再次**区分：有缓存就不闪骨架屏，后台静默刷新。
  *
- * 缓存是**进程内**的（Map），不写 wx.storage：keep-alive 语义只应活到本次冷启动；
- * 退出登录等「会话边界」由调用方 `clearKeepAlive()` 显式清空（见 profile 的 signout）。
  */
 
 export interface KeepAliveEntry<T> {

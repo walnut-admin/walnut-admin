@@ -3,27 +3,12 @@ import type { NavigationPermissionPayload } from './menu-projection'
 /**
  * R1 动态菜单 demo 的**权限响应 fixture**（不接网络，M4 登录链落地后替换）。
  *
- * 来源：2026-12-10 本地 demo 环境（`apps/server/env-local/.env.development` 指向的
+ * 来源：本地 demo 环境（`apps/server/env-local/.env.development` 指向的
  * `walnut_pg`）按
  * `apps/docs/src/zh-CN/content/industry-research/miniapp-dynamic-menu-research.md` §5
  * 向 `sys_menu` 插入 `MiniApp*` 行后**从数据库导出**：
  *   - 节点字段 `id/type/path/name/component/title/icon` 与 `meta` 拍平列逐列取自
  *     `sys_menu`（meta 按 server `assembleSysMenuMeta` 的键名还原，NULL 列省略）；
- *   - `permissionStrings` 取 demo 元素行（`system:locale:list`，挂在 MiniAppHome 下）；
- *   - `indexMenuName` 是 `MiniAppHome`：真实 root 响应会先命中 web 的 `Homepage`，
- *     这里取 MiniApp 子树是为了演示「默认 tab 由菜单决定」。
- *
- * 与真实响应的差异（有意）：
- *   - `permissionMenuTree` 只截取 **MiniApp 子树**（真实响应顶层还含 Homepage /
- *     Dashboard / Demo 等 web 菜单）；投影对其它 web 菜单只会产生大量 UNKNOWN_PAGE
- *     告警，demo 不需要；
- *   - `MiniAppSettingsTheme` 的 `component=miniapp/settings/theme` 在 R1 没有页面，
- *     保留它是为了验证「未知 pageKey 丢弃 + 告警」规则（§4.4）；
- *   - 真实 server wire 还会带 `pid/createdAt/...` 等拍平列，本 fixture 只保留
- *     `SysMenuDTOTree` 声明的字段（投影的消费面）。
- *
- * TODO(M4)：登录 / device / sign 通道打通后，把 `loadNavigation()` 换成
- * `GET /auth/permissions`（`AuthRoutes.PERMISSIONS`），本文件降级为快照测试语料。
  */
 export const PERMISSIONS_DEMO_FIXTURE: NavigationPermissionPayload = {
   permissionMenuTree: [

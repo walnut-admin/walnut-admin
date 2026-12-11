@@ -103,7 +103,7 @@ export declare namespace WTable {
       /**
        * @description get list params
        *
-       * 批次 4-A 起返回的是**界面态**（`{ query, sort, page }`）：query 是表单模型，
+       * -A 起返回的是**界面态**（`{ query, sort, page }`）：query 是表单模型，
        * wire 上的 `filters` 由 `useTableAPIListParams` 的 `apiListFilters` 现算。
        */
       onGetApiListParams: () => Ref<IWalnutTableListState<T>>
@@ -124,7 +124,7 @@ export declare namespace WTable {
     /**
      * list 请求的**界面态**（`query` 表单模型 / sort / page）。
      *
-     * 批次 4-A：wire 上的过滤是 `filters: [{ field, op, value }]`，由
+     * -A：wire 上的过滤是 `filters: [{ field, op, value }]`，由
      * `useTableAPIListParams` 的 `apiListFilters` 从本状态现算；`onGetApiListParams()`
      * 暴露的仍是这个界面态（改了 query 之后重发请求即可）。
      */

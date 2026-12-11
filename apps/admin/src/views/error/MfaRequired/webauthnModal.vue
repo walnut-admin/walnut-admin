@@ -109,21 +109,10 @@ async function onUnbind() {
   // const { confirmed } = await useAppConfirm(
   //   '解绑后，您将无法使用此安全密钥进行双因素认证。建议先确保有其他登录方式。确定要继续吗？',
   //   {
-  //     title: '确认解绑',
-  //   },
-  // )
 
   // if (confirmed) {
   //   try {
   //     loading.value = true
-  //     // TODO: 解绑
-  //     // await authMfaWebauthnUnbindAPI()
-  //     emits('success')
-  //   }
-  //   finally {
-  //     loading.value = false
-  //   }
-  // }
 }
 
 // close Modal

@@ -8,7 +8,6 @@
 // 这道门禁**不改任何文件**（不做「改一个文件看 hash 变不变」的变异实验 —— 那是一次性调研用的
 // 手段，见 `turbo-cache-boundary.md`），只做静态断言：拿 `turbo run --dry=json` 的**解析结果**
 // （turbo 自己的真源，不是我们对配置的二次解读）去核对一组不变量。判据偏「宁可漏报不可误报」：
-// 每条断言都必须能机械判定，不确定的一律不查（一个开始误报的门禁等于没有门禁）。
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -27,12 +26,12 @@ import { getPnpmBin } from '../lib/pnpm-launcher.ts'
 import { REPO_ROOT } from '../lib/repo-root.ts'
 
 /**
- * 三轴 tag 的取值白名单（2026-12-02 · M6 形态 A）。
+ * 三轴 tag 的取值白名单（M6 形态 A）。
  *
  * 轴 = 判据维度：kind（包在依赖图里的角色）/ platform（可被谁依赖）/ layer（预留，仅标记）。
  * 形态 A 用连字符而非冒号：`tag-shape` 的小写 kebab 正则不用改，platform 规则继续匹配。
  * `layer-*` 当前只许 `layer-infra`，且**只标记、不设边界规则**（理由见 ADR 0017 的
- * 2026-12-02 追记：server 的六层是包内概念，硬套到 workspace 包会造第二套语义）。
+ * 追记：server 的六层是包内概念，硬套到 workspace 包会造第二套语义）。
  */
 const TAG_AXIS_VALUES = new Set([
   'kind-app',
@@ -42,7 +41,7 @@ const TAG_AXIS_VALUES = new Set([
   'platform-any',
   'platform-web',
   'platform-node',
-  // 小程序（微信小程序 / weapp-vite 运行时，2026-12-04 · M2 / D12）：只能消费 platform-mini 与
+  // 小程序（微信小程序 / weapp-vite 运行时，· M2 /）：只能消费 platform-mini 与
   // platform-any。它既不是浏览器 WebView（platform-web），也不是 Node（platform-node）。
   'platform-mini',
   'layer-infra',
@@ -99,7 +98,6 @@ export function loadTurboDry(cwd = REPO_ROOT): TurboDry {
   // 起 pnpm 只能走 `getPnpmBin()`：Windows 上 `pnpm` 是 `pnpm.cmd`，
   // `execFileSync('pnpm', …)` 会 ENOENT，而 `shell: true` 又会重新解析 argv。
   // 也别用 `cmd /c … 2>nul` 那类写法 —— 它只在 Windows 上成立（CI 的 runner 没有 `cmd`），
-  // 丢弃 stderr 用 stdio 就行。
   const out = execFileSync(getPnpmBin(), ['exec', 'turbo', 'run', ...PROBE_TASKS, '--dry=json'], {
     cwd,
     maxBuffer: 1 << 30,
@@ -110,8 +108,6 @@ export function loadTurboDry(cwd = REPO_ROOT): TurboDry {
   // 两个都必须处理，否则门禁会**静默变绿**：
   // ① turbo 把**自己的 cwd** 当成仓库根（它向上找 `turbo.json`，而在子目录里就能找到那个包自己的
   //    一份）—— 在 `tooling/scripts` 下跑，`--dry=json` 只会报 1 个包 12 个 task，
-  //    所有断言照样「全部成立」。这是本仓反复强调的「扫描面为空 ⇒ 假绿」的又一例。
-  // ② 这种情形下它报的 `directory` 是**相对路径**，得按 cwd 还原成绝对路径再比。
   for (const t of dry.tasks) t.directory = path.resolve(cwd, t.directory)
   if ((dry.packages?.length ?? 0) < 2) {
     throw new Error(
@@ -228,14 +224,7 @@ function outGlob(dir: string): string {
  * Nest CLI 的产物目录 —— **真源是 tsconfig 的 `outDir`，不是 `nest-cli` 里的
  * `compilerOptions.outDir`**。
  *
- * 2026-09-23 实测踩到过：在 `infra/nest/stage.json` 的顶层与项目级都写上
- * `compilerOptions.outDir: "dist-stage"`，Nest 的 SWC builder **完全忽略**它 ——
- * 编译产物照旧落 `dist/`（因为 `apps/server/tsconfig.json` 里写着 `outDir: "./dist"`），
- * 只有 `assets[].outDir` 生效。更糟的是 `deleteOutDir: true` 会先把 **prod 的 dist**
- * 删掉再写 —— 正是这条不变量要防的事。
- *
- * 所以这里顺着 `tsConfigPath` → `extends` 链把 `outDir` 解出来（用 TypeScript 自己的
- * 配置解析器，别手写 extends 链）。
+ * 实测踩到过：在 `infra/nest/stage.json` 的顶层与项目级都写上
  */
 export function nestOutDir(appDir: string, env: 'prod' | 'stage' | 'dev'): string | null {
   const nestJson = path.join(appDir, 'infra/nest', `${env}.json`)
@@ -267,18 +256,8 @@ export function nestOutDir(appDir: string, env: 'prod' | 'stage' | 'dev'): strin
 /**
  * 从 `ci.yml` 里挑出「**跑有产物的构建任务、却落在跨 run 缓存路径上**」的步骤。
  *
- * 背景（2026-09-24 实测）：`actions/cache` 的 `path` 是整个 `.turbo/cache` ⇒ 在「恢复缓存」
+ * 背景（实测）：`actions/cache` 的 `path` 是整个 `.turbo/cache` ⇒ 在「恢复缓存」
  * 那一步**之后**跑的 turbo 任务，产物会随 job 末尾的整份上传一起进缓存。第一版就是这么漏的：
- * `Docs build` 那步是 `turbo build --filter=@walnut/docs`（产物 4.6 MB），于是归档从几十 KB
- * 涨到 4.7 MB、第二次 9.8 MB，而且随每次 docs 改动继续长。
- *
- * 判据全部机械、不猜：① 文件里得有 `uses: actions/cache@…`；② 只看**同一个 job**（遇到下一个
- * 顶格两空格的 job 名就停 —— 缓存是 job 级的）；③ 命令解析后跑的确实是 `build*` 任务
- * （根脚本按 `package.json` 里的**值**判断是不是 turbo build，**不按名字猜**）；
- * ④ 命令里没有**真正生效**的 `--cache-dir=`。
- *
- * `kind` 两种：`missing` = 压根没给缓存目录；`passthrough` = 给了但写在 `--` 之后
- * —— 那种写法参数到不了 turbo（实测 VitePress 收到了它、缓存照旧写默认目录）。
  */
 export function ciStepsWritingBuildProducts(
   ciYaml: string,
@@ -316,7 +295,6 @@ export function ciStepsWritingBuildProducts(
  *
  * 两种形态都认：
  * - `pnpm walnut <id> …`（CI 现在的写法）：id 经命令表解析成真正要跑的 argv；
- * - `pnpm <根脚本>` / `pnpm exec turbo …`：按根脚本的**值**判断（不按名字猜）。
  */
 function runsBuildProductTask(command: string, scripts: Record<string, string>): boolean {
   const tokens = command.split(/\s+/)
@@ -357,15 +335,6 @@ export function collectFindings(dry: TurboDry, cwd = REPO_ROOT): Finding[] {
   // ① 每个 workspace 包都必须有可解析的 `turbo.json`（extends + tags）。
   //    漏一个 = 那个包**完全不受 boundaries 约束**，且是静默的。
   //
-  // ①b tags 本身还有三条更细的（2026-09-23 交叉对比时补的，P1-17）—— 「非空」只挡住了
-  //    「整个忘写」，挡不住「写了个不会匹配任何规则的 tag」（那同样是**静默豁免**）：
-  //      · 形态：小写 kebab、字符串、无重复（`Platform_Web` 这种拼法能通过 JSON 校验，
-  //        却匹配不上 boundaries 里那条 `platform-web` 的规则）；
-  //      · 平台 tag 与目录组一致：`packages/platform-any/*` 的目录名**就是**那条 tag 的语义，
-  //        写成 `platform-web` 会让规则套到错的一侧；
-  //      · 反向断言：`boundaries.tags` 里每条规则的 key 都要有包真的声明它 ——
-  //        没有的话那条规则**永远不会触发**（恒关的规则 = 没有规则，与 `lint:doc-budget`
-  //        的「预算用不到一半也算失败」同一族）。
   const declaredTags = new Map<string, string[]>()
   for (const dir of packageDirs(dry, cwd)) {
     const f = path.join(cwd, dir, 'turbo.json')
@@ -412,13 +381,9 @@ export function collectFindings(dry: TurboDry, cwd = REPO_ROOT): Finding[] {
         detail: `${dir}/turbo.json 的 tags 有重复：${JSON.stringify(cfg.tags)}`,
       })
 
-    // 三轴完整性（2026-12-02 · M6 形态 A）。漏一条轴 = 那条轴上的规则对该包**静默豁免**
+    // 三轴完整性（M6 形态 A）。漏一条轴 = 那条轴上的规则对该包**静默豁免**
     // （与「整个忘写 tags」同族）。layer 允许 0 个：它是预留轴，当前只有 `layer-infra`。
     //
-    // 两条规则刻意分开：
-    //   · coverage 按**前缀**计数 —— 抓住「漏轴」与「同一轴声明两次」；
-    //   · value 按**白名单**判定 —— `platform-webb` 这种拼写仍然匹配 `platform-` 前缀，
-    //     只靠计数会静默逃逸（它匹配不上 boundaries 里任何一条规则）。
     const axisTags = cfg.tags.filter((tag): tag is string => typeof tag === 'string')
     const kindTags = axisTags.filter((tag) => tag.startsWith('kind-'))
     const platformTags = axisTags.filter((tag) => tag.startsWith('platform-'))
@@ -461,7 +426,7 @@ export function collectFindings(dry: TurboDry, cwd = REPO_ROOT): Finding[] {
       tag: 'platform-web',
       // platform-web 的包同时是共享库：少了 `kind-lib`，`kind-lib → 禁止依赖 kind-app`
       // 那条规则不会套到它身上（前端库反向依赖 app 在 boundaries 眼里完全合法）。
-      // 2026-12-02 起 `shared` 由三轴的 `kind-lib` 取代（原语义平移）。
+      // 起 `shared` 由三轴的 `kind-lib` 取代（原语义平移）。
       required: ['kind-lib'] as const,
       forbidden: ['platform-any', 'platform-node'],
     },
@@ -561,14 +526,13 @@ export function collectFindings(dry: TurboDry, cwd = REPO_ROOT): Finding[] {
   // ④b 同一个 app 的两条构建流程不能落进同一个产物目录。
   //     turbo 缓存命中时按 `outputs` 把产物**重放**回盘上 ⇒ 两边声明同一个目录时，
   //     后跑的那次（含缓存重放）决定盘上留的是哪一版，而且**不报错**。
-  //     判据取自 nest 配置里的真实 outDir（server 侧），不是手抄的目录名。
   for (const appDir of packageDirs(dry, cwd).filter((d) => d.startsWith('apps/'))) {
     const appAbs = path.join(cwd, appDir)
     const hasNest = existsSync(path.join(appAbs, 'infra/nest/prod.json'))
     if (!hasNest) continue
     const prod = nestOutDir(appAbs, 'prod')
     const stage = nestOutDir(appAbs, 'stage')
-    // 解析不出来**不能当成「不适用」跳过** —— 2026-09-23 自己踩过：`appDir` 少取了一级
+    // 解析不出来**不能当成「不适用」跳过** —— 自己踩过：`appDir` 少取了一级
     // 目录，两个都解析成 null，于是这条检查静默跳过、门禁照样全绿。
     if (prod === null || stage === null) {
       findings.push({
@@ -626,12 +590,6 @@ export function collectFindings(dry: TurboDry, cwd = REPO_ROOT): Finding[] {
   // ⑧ `//#lint:root` 的 `inputs` 必须与**命令表**里 `lint:root` 的那几个 glob **双向一致**。
   //    这条是「根级文件也要能被缓存」的守卫，两个方向都会出事：
   //      · 写成 `$TURBO_ROOT$/**` 再逐条排除 ⇒ 运行期目录（`.turbo` / 各包 `dist` /
-  //        `node_modules`）漏排一个，缓存就**永不命中**（每次 push 都真跑）；
-  //      · 排过头（例如顺手排掉 `packages/**`）⇒ 根 eslint 配置 import 的东西不进缓存键，
-  //        改完规则却回放旧结论 —— **门禁假绿**（参考仓实测踩过这个方向）。
-  //    最稳的写法就是让 inputs 逐字等于命令表里那几个 glob，这条断言把「最稳」变成强制的。
-  //    `lint:root` 在表里是 **run 形态**（根 `turbo.json` 的根任务要跑根上同名脚本），
-  //    所以解析结果可能仍是那个名字本身 —— 那时再按根 `package.json` 里的值取 glob。
   {
     const command = COMMANDS.find((item) => item.id === 'lint:root')
     const task = (rootPkg.tasks ?? {})['//#lint:root'] as { inputs?: string[] } | undefined
@@ -671,10 +629,9 @@ export function collectFindings(dry: TurboDry, cwd = REPO_ROOT): Finding[] {
     }
   }
 
-  // ⑨ CI 那份跨 run 的缓存里**只许有元数据条目**（2026-09-24 实测踩到，见 §七）。
+  // ⑨ CI 那份跨 run 的缓存里**只许有元数据条目**（实测踩到，见 §七）。
   //    缓存路径是整个 `.turbo/cache` ⇒ 恢复之后跑的 turbo 任务，产物会随 job 末尾的整份上传
   //    一起进缓存：`Docs build`（4.6 MB）把归档从几十 KB 顶到 4.7 MB、第二次 9.8 MB。
-  //    判据见 `ciStepsWritingBuildProducts`（含「`--cache-dir` 写在 `--` 之后到不了 turbo」那条）。
   {
     const ciPath = path.join(cwd, '.github/workflows/ci.yml')
     const scripts =

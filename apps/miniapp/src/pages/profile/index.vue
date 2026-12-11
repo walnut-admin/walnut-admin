@@ -82,9 +82,6 @@ function performSignout() {
   // 本地清态与回登录页必须是同步的：若先 `await signout()` 等网络往返，请求挂起
   // 期间 token 仍在，登录页 onLoad 的 shouldLeaveLogin 会把人又折返首页；请求失败
   // 时更会停留在「已退出但首页可进」的状态。服务端撤 RT 是 best-effort（RT 是
-  // HttpOnly cookie，小程序无 cookie jar，见 src/api/auth.ts 文件头）。
-  // 会话边界：clearAuthSession() 清 keep-alive（首页语言包 / 组件页演示态等），
-  // reLaunchToLogin() 再兜底一次；两处都幂等，重复清只是代数自增。
   clearAuthSession()
   reLaunchToLogin()
   void signout()

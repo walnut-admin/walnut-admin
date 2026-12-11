@@ -7,7 +7,6 @@
  * 3. 幂等（同一份日志被前后两次脱敏不会互相破坏），`redactDeep` 的输出仍是合法 JSON。
  *
  * 这些形状都是从真实日志里抄的：`util.inspect` 的 `'Bearer …'`（单引号）、HTTP header 行、
- * 后端 LoggerMiddleware 打的对象、`Request End` 的 body。
  */
 import { describe, expect, it } from 'vitest'
 import { redactDeep, REDACTED, redactText } from './redact.ts'

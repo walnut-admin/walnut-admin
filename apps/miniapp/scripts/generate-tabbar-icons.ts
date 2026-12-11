@@ -1,15 +1,12 @@
 /**
  * tabBar 图标生成器（81×81 PNG，普通 / 选中各一套）。
  *
- * 任务的来源与口径见 MIGRATION-DECISIONS.md 的 D19/D20：Batch 3 曾选择「纯文字 tab」，
+ * 任务的来源与口径见 MIGRATION-DECISIONS.md 中的决策：曾选择「纯文字 tab」，
  * 现在需要补图标资源。仓库不引入图形依赖，这里用纯 Node（内置 zlib）画简单几何图形并
  * 手写最小 PNG 编码：超采样 4×4 得到抗锯齿的 alpha，颜色取主题灰与 Wot UI 主色。
  *
  * 生成物提交到 `src/static/tabbar/`，由 weapp-vite 的静态资产复制规则（srcRoot 下
  * png 默认复制）发射到 `dist/static/tabbar/`，app.json 的 iconPath 用相对路径引用。
- *
- * 单独可跑：`pnpm --filter @walnut/miniapp generate:tabbar-icons`。
- * 只在图标形状/颜色变化时需要重跑，产物是二进制，不要手改。
  */
 import { Buffer } from 'node:buffer'
 import { mkdirSync, writeFileSync } from 'node:fs'

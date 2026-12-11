@@ -6,9 +6,6 @@ import { useScriptTag } from '@vueuse/core'
  *
  * 入参用整条 metric（而不是 `name` + `attribution` 两个参数）：`name` 是字面量判别式，
  * `switch (metric.name)` 才能把 `attribution` 收窄到对应指标的形状。字段名按 web-vitals
- * 5.x 的 attribution 构建（下面加载的就是 `web-vitals.attribution.iife.js`）：5.x 把
- * `element` 改成 `target`、`resourceLoadTime` 改成 `resourceLoadDuration`，旧写法取到的
- * 一直是 undefined。
  */
 function getDebugInfo(metric: MetricWithAttribution) {
   switch (metric.name) {

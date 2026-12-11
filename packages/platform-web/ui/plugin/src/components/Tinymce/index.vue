@@ -18,7 +18,7 @@ const props = withDefaults(defineProps<ICompVendorTinymceProps>(), {
   disabled: false,
   width: '100%',
   // 自托管 tinymce 的脚本地址：默认取站点根的 `/vendor/tinymce`（admin 的 public 资产，
-  // 2026-11 从后端 public 搬来，4.4 MB / 125 文件）。**宿主必须自备这份 public 资产**，
+  // 从后端 public 搬来，4.4 MB / 125 文件）。**宿主必须自备这份 public 资产**，
   // 第二个消费方放在别的路径时用 `scriptSrc` 覆盖。
   scriptSrc: '/vendor/tinymce/tinymce.min.js',
 })

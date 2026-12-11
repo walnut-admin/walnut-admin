@@ -22,9 +22,9 @@ declare module 'axios' {
   // P 只用于「参数名与 axios 逐字一致」的声明合并，接口体里不需要引用它。
   // eslint-disable-next-line unused-imports/no-unused-vars
   interface AxiosRequestConfig<D = any, P = any> {
-    /** P0-1：40605 自愈（initial + 重放）只做一次的标记，防死循环 */
+    /** 40605 自愈（initial + 重放）只做一次的标记，防死循环 */
     _deviceResetRetried?: boolean
-    /** P1：40117 无感刷新（refresh + 重放）只做一次的标记，防 40117 → 空 token → 重放的死循环 */
+    /** 40117 无感刷新（refresh + 重放）只做一次的标记，防 40117 → 空 token → 重放的死循环 */
     _capRefreshRetried?: boolean
     /** E2：40119 二次验证（弹窗 + 重放）只做一次的标记，防「验证过了但仍 40119」无限弹窗 */
     _sensitiveVerifyRetried?: boolean

@@ -5,10 +5,8 @@
  * 选择器尽量用**结构 / 语义**（autocomplete、form、w-menu、cap-widget）而不是中文文案 ——
  * 文案来自 DB 语言包（sys_locale），换语言就断；结构是组件的契约。
  *
- * P2-4 起登录表单 / 侧边栏 / MFA 卡片三处改用 admin 源码里的 `data-testid`：
+ * 起登录表单 / 侧边栏 / MFA 卡片三处改用 admin 源码里的 `data-testid`：
  * **testid 优先、旧结构选择器兜底**（逗号选择器在同一个元素上会去重，不是二选一）；
- * 兜底是为了兼容「admin 已改、stage 产物还没重建」的过渡态，不是长期契约。
- * 新增依赖页面的选择器时先回 admin 源码加 testid，别把 `:has-text()` 当主选择器。
  */
 import type { BrowserContext, Page, Response } from '@playwright/test'
 import type { WaitBudget } from './wait-budget.ts'
@@ -76,7 +74,6 @@ const APP_INTRO_COOKIE_NAME = 'driver-app-intro'
  *
  * 要在**首次进入 default layout 之前**调用：overlay 一旦出来就没有关闭入口。`loginViaUI`
  * 已经内置；自己写登录链路（例如 WebAuthn 的 `/mfa-required` → `/mfa-verified`）时必须显式调，
- * 否则进系统后整个页面被引导遮罩盖住，页头下拉 / 卡片点击全部被拦截。
  */
 export async function markAppIntroSeen(page: Page): Promise<void> {
   await page
@@ -137,8 +134,6 @@ export function snapshotRecentEnvelopes(limit = 20): CapturedEnvelope[] {
  *
  * 只收同源 `/api/`：Sentry / iconify / 字体这类第三方 JSON 也是 `application/json`，
  * 混进来会把「最近 12 条」挤成它们的请求序列 —— 失败上下文对排查毫无用处。判据与
- * `installRealIpRoute` 的同源口径一致（默认 `WEB_ORIGIN + /api/`；WebAuthn 用例的
- * `localhost` origin 通过 `options.origin` 传入）。
  */
 export function captureEnvelopes(
   page: Page,
@@ -305,21 +300,6 @@ export async function waitForEnvelope(
  *
  * 为什么最终是 40101 而不是 20000：自愈会签发**全新设备**，而登录会话按设备绑定 ——
  * AT 的会话键是 `AUTH:SESSIONS:<userId>:<deviceId>:<sid>`（`jwt-access.strategy.ts`），
- * RT 行也按 `deviceId` 校验（`refresh.shared.service.ts` 的 `getNewAccessToken`）。换设备后
- * 旧 AT 必然 40101、旧 RT 续期必然 40102，应用按设计 `Signout` 回 `/auth`。硬等 40101 把
- * 「重放穿过 CAP」与「旧会话按设计失效」分成两条判据：任何 40605 复发、CAP 残留或 20000
- * 的假成功都会红，而不是被 `code !== 40605` 这类宽判据吃掉。
- *
- * 为什么禁止再用 `waitForLoadState('networkidle')`：它没传超时，而 `@playwright/test` 运行器把
- * 导航超时强制成 0（`navigationTimeout || 0`）⇒ 只能挂到用例 120s 超时；networkidle 本身也被
- * 官方标注 DISCOURAGED —— stage 构建开着 Sentry tracesSampleRate 1.0 + replay、socket.io 长连接、
- * CAP 弹窗懒加载的 widget 脚本，任何在途请求都会让它永不触发。
- *
- * 为什么必须硬等 40116 并解 CAP、不能把它当成功：自愈产生的新设备带 `DEVICE_NEW`（未处理的
- * critical 风险因子）⇒ 重放的业务请求先吃 40116（要求 CAP 交互）。40116 不是自愈失败，而是
- * 「还需要把 CAP 解掉」；服务端按 `deviceId + token 指纹` 缓存 20 分钟，解一次后同批重放全部放行。
- *
- * `E2E_SKIP_CAP_SOLVE=1` 仅供**负对照**（验证失败是否快速、可读），生产用例不得设置。
  */
 export async function waitForDeviceHealSettled(
   page: Page,
@@ -482,12 +462,6 @@ export async function solveCapWidget(page: Page, options: CapSolveOptions = {}):
  * `/auth`」为**正向证据**，不需要 CAP 的情况下立即继续；需要 CAP 时 widget 先出现，
  * 仍走完整的点击 + 等消失（timeoutMs 60s 不变）。
  *
- * 判据不减：竞速后保留 {@link LOGIN_CAP_GRACE_MS} 的短窗口兜住「导航后才落地的请求吃 40116」
- * 的晚到形态（旧实现用 10s 窗口兜它）；窗口内出现 widget 仍求解，不会因为「先导航了」就跳过。
- * 两者都没发生 ⇒ 明确报「登录链路卡住」，而不是继续往下走（负对照的判据就在这里）。
- *
- * 两个 promise 都必须各自 `catch`：输掉竞速的那个稍后 reject 会变成 unhandled rejection，
- * 把整轮 run 弄脏（Node 24 直接报警）。
  */
 const LOGIN_CAP_APPEAR_MS = 15_000
 const LOGIN_CAP_GRACE_MS = 2_000
@@ -543,11 +517,6 @@ export async function settlePostLoginCap(
  *
  * cap.js 的 standalone widget 是一个需要在 shadow DOM 里点一下的复选框；点完它自己做 PoW
  * （WASM 由 admin 同源自托管在 `public/vendor/cap/`）并发出 `solve` 事件，拦截器随后重放原请求、
- * 组件 1s 后关闭 modal。
- *
- * **不直接导出**：解 CAP 的消费方是 {@link waitForDeviceHealSettled}（以及本文件的登录动作），
- * 外部只能经 {@link solveCapWidget} 调用 —— 直接内联点击容易在「40116 属于 CAP 交互要求」
- * 这条判据上分叉。
  */
 async function solveCapIfPresent(page: Page, options: CapSolveOptions = {}): Promise<boolean> {
   const label = options.budgetLabel ?? 'CAP'
@@ -635,7 +604,7 @@ export interface LoginResult {
  * junit 的 failure message —— 裸 runner / CI 上排障不必再登录机器复现。
  */
 /**
- * 登录链路失败时的统一包装：把 P1-3 的失败现场（URL / 标题 / CAP widget / 设备 id /
+ * 登录链路失败时的统一包装：把 的失败现场（URL / 标题 / CAP widget / 设备 id /
  * 最近 12 条 envelope）拼进错误消息，原始错误挂 `cause`（栈不变）。`stage` 只用于标注
  * 是哪一段（当前只有 `loginViaUI`）。
  */
@@ -690,10 +659,6 @@ async function performLogin(
   // 登录后 default layout 会延迟 1.5s 启动 driver.js 引导；它的全屏 overlay 会拦截 cap-widget
   // 的点击（自愈后的 40116 就发生在 layout 里）。登录页还没有 default layout，在导航之后、
   // layout 挂载之前预置最稳 —— 别等 overlay 出现后再关，`allowClose: false` 根本没有关闭入口。
-  //
-  // cookie 的 url 取**当前页面 origin**（而不是固定 WEB_ORIGIN）：WebAuthn 用例跑在
-  // `http://localhost:<port>`（Chrome 不接受 IP 作 RP ID，见 env.ts 的 WEBAUTHN_WEB_ORIGIN），
-  // 固定 127.0.0.1 会让那枚 cookie 落不到该 context 的域上。
   await markAppIntroSeen(page)
 
   // 启动序列里就有请求可能被判「需要人机交互」（新设备的 DEVICE_NEW critical 因子）——
@@ -742,8 +707,6 @@ export async function expectSidebarRendered(page: Page): Promise<void> {
  *
  * 为什么不能 reload：丢掉 DEVICE_ID cookie 后整页重载会先卡在 bootstrap 的 blocking
  * `sign` 步骤 —— `/security/sign/*` 是风控 `fail-close`，缺 deviceId ⇒ 40667，应用直接
- * 进错误屏，40605 自愈永远跑不到。P0-1 的自愈面是「已挂载应用里的请求」：用
- * pushState + popstate 让 vue-router 路由到目标页，页面挂载时自己发业务请求。
  */
 export async function navigateInApp(page: Page, pathname: string): Promise<void> {
   await page.evaluate((path) => {
@@ -760,12 +723,6 @@ const NAVIGATE_ROUTE_TIMEOUT_MS = 15_000
  * E5' 的其他旅程复用 —— 新页面导航一律走它，别手写 `navigateInApp` + `waitForURL`）。
  *
  * 为什么需要等离场：布局的 `WTransition` 是 `mode="out-in"`，导航后旧页面会先播 ~300ms
- * 离场动画（`v-leave-to`），**这段时间旧 DOM 仍挂在内容容器里**。实测 `/demo/table/base`
- * （菜单 component 解析成 undefined）会被上一页 `/home` 的残留卡片骗过 —— 「内容有元素子节点」
- * 看起来成立。这里给旧根打一个临时标记，等它从 DOM 消失后再判新页；空组件路由此时容器为空，
- * 挂载断言才会红。
- *
- * 同路径不触发过渡（首次进入 `/home` 就已在 `/home`），直接复用当前已挂载的页面。
  */
 export async function navigateToRoute(
   page: Page,

@@ -81,12 +81,6 @@ const skeletonRows = [
 // wevu 的 `v-model` 只保证「可赋值表达式」这一层（见 weapp-vite 文档 vue-sfc 的
 // v-model 章节）。实测编译器会给自定义组件事件加 `data-wd-*` 标记，运行时把
 // **event.detail** 当作 handler 参数（不是完整事件对象），所以直接 v-model 会把
-// detail 写进状态：wd-switch 变成 `{ value: false }`、wd-input 变成 `{ value: '…' }`，
-// 页面看起来「点了没反应」。
-// 按 wevu README 的双向绑定章节用 useBindModel 适配 detail 结构：
-//   · wd-input 的 input 事件 detail 来自原生 input（含 value）；
-//   · wd-switch 的 change 事件 detail 是 { value }（组件源码 emit('change', { value })）。
-// 显式 parser 是必要的：useBindModel 的默认 parser 期待完整事件对象的 `detail.value`。
 const bindModel = useBindModel()
 const handleInput = bindModel.on<string>('inputValue', {
   event: 'input',

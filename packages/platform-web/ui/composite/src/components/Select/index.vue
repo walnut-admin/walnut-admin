@@ -15,7 +15,6 @@ defineOptions({
 // 字面量键声明：SFC 编译器解析不了跨文件的 mapped type（`Omit<…>` /
 // `Partial<ExtractPropTypes<…>>`），那会让 valueType / multiple 落到 attrs 透传。
 // `value` 与 defineModel 合并。分隔符序列化归 Form 层 codec，组件不再收 separator。
-// 其余 naive props（options / clearable / defaultValue / onUpdateValue …）继续走 attrs fallthrough。
 const props = withDefaults(
   defineProps<{
     value?: any

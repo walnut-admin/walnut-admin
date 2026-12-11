@@ -160,15 +160,6 @@ const pluginOptions: ViteConfigPluginsOptions = {
  * 因为只要入口链上有任何一条静态边伸进包内，拆出去的 chunk 就会重新被拉回首屏闭包。
  * 登录页额外把 `views/auth/index.vue` 当成第二个根：它静态 import 的包（untyper → parse5 →
  * entities）必须留在登录闭包里，而不是首屏里。
- *
- * 匹配的是**包边界** `node_modules/<pkg>/`；pnpm 的真实路径形如
- * `node_modules/.pnpm/<pkg>@<version>/node_modules/<pkg>/`，尾部同样命中（scoped 包是
- * `@scope/<pkg>/`）。
- *
- * `includeDependenciesRecursively: false` 只给两类组用：组内某个包装层 import 了
- * 共享首屏模块（vue / lodash-es），或组本身的传递闭包里有别的组要用的共享包
- * （entities 同时被 markdown 链与 parse5 需要）。其余组的依赖递归保持默认开启，
- * 用来收走自己的专属传递闭包。
  */
 const LAZY_VENDOR_GROUPS = [
   {
@@ -186,7 +177,6 @@ const LAZY_VENDOR_GROUPS = [
     // codemirror 的专属传递闭包：@codemirror/*、@lezer/* 与几个运行时小包。
     // vue-codemirror / @replit 的 indentation-markers 也只在懒路由里出现，一并收进来；
     // 其中 vue-codemirror 会 import 共享的 vue，所以本组显式枚举闭包、关闭依赖递归，
-    // 避免把 vue 拖进懒 chunk。
     name: 'vendor-codemirror',
     test: /node_modules[\\/](?:codemirror[\\/]|@codemirror[\\/]|@lezer[\\/]|style-mod[\\/]|w3c-keyname[\\/]|crelt[\\/]|@marijn[\\/]find-cluster-break[\\/]|vue-codemirror[\\/]|@replit[\\/]codemirror-indentation-markers[\\/])/,
     includeDependenciesRecursively: false,
@@ -195,12 +185,6 @@ const LAZY_VENDOR_GROUPS = [
     // 这一组不是「第四个业务包」，而是 codemirror 隔离的必要条件：vanilla-jsoneditor 在
     // vendor 里静态 import 了 @codemirror/*，若不把它和包装层 json-editor-vue 一起移出，
     // vendor 会静态 import codemirror 组，让刚拆出去的 codemirror 重新进入首屏闭包。
-    // 关闭依赖递归是因为 vanilla-jsoneditor 依赖的 lodash-es 是首屏共享模块，不能跟着搬走。
-    //
-    // C13 补：它那几个「只被 jsoneditor 静态 import」的专属依赖（jmespath / jsonpath-plus /
-    // immutable-json-patch / jsonrepair / @jsonquerylang/jsonquery / vanilla-picker（动态）/
-    // json-source-map / memoize-one / natural-compare-lite / @fortawesome 图标）之前因为
-    // 关掉了依赖递归而留在 vendor，约 35 KB gz 白搭在首屏 —— 这里显式枚举。
     name: 'vendor-jsoneditor',
     test: /node_modules[\\/](?:vanilla-jsoneditor|json-editor-vue|jmespath|jsonpath-plus|immutable-json-patch|jsonrepair|@jsonquerylang[\\/]jsonquery|vanilla-picker|json-source-map|memoize-one|natural-compare-lite|@fortawesome[\\/][^\\/]+)[\\/]/,
     includeDependenciesRecursively: false,
@@ -209,11 +193,6 @@ const LAZY_VENDOR_GROUPS = [
     // highlight.js 的**语言包**（193 个 lib/languages/* + 完整入口 es/index.js）：首屏只需要
     // naive-ui 代码块高亮用的 core + json + nix（`App/src/naive/src/hljs.ts` 静态 import 的
     // 正是这三个），其余语言只被 AI 面板的 `es/index.js` 动态 import 触达。
-    // 不能用「整包」正则 —— 那会把 core/json/nix 一起搬走，入口静态 import 会让整组回到首屏。
-    // 必须连 `lib/index.js`（「全语言」入口，本身只被 es/index.js 引用）一起搬：它静态
-    // import 全部 lib/languages/*，留在 vendor 就等于把整组拉回首屏。反过来，必须关掉依赖
-    // 递归：193 个 lib/languages/* 都静态 import lib/core.js，递归会把 core 拖进本组，于是
-    // vendor 里的 es/core.js 又静态 import 它 ⇒ 整组回流（两处都实测踩过）。
     name: 'vendor-hljs-languages',
     test: /node_modules[\\/]highlight\.js[\\/](?:lib[\\/](?:index\.js|languages[\\/])|es[\\/]index\.js)/,
     includeDependenciesRecursively: false,
@@ -298,7 +277,6 @@ const LAZY_VENDOR_GROUPS = [
     // OPAQUE 客户端（单模块、含内联 WASM）：登录 / 改密 / 锁屏口令兜底。
     // user-auth 已改为动态 import；UnlockPanel 仍静态引用，但它只在懒加载的 /lock 路由里。
     // 必须单独成组：否则 @serenity-kit/opaque 会被 vendor 组收走，而 vendor 是入口 chunk
-    // 的静态依赖 —— 整个 WASM 模块会继续算进首屏闭包（仅改动态 import 救不回来，C13 同一坑）。
     name: 'vendor-opaque',
     test: /node_modules[\\/]@serenity-kit[\\/]opaque[\\/]/,
   },
@@ -319,8 +297,6 @@ const LAZY_VENDOR_GROUPS = [
     // Session Replay（本地化：`@sentry/replay` 由首屏空闲后的动态 import 拉取，不再走
     // browser.sentry-cdn.com）。必须单独成组：否则会被兜底 vendor 组收走，而 vendor 是入口
     // chunk 的静态依赖 —— 动态 import 救不回来，整个 replay 实现会继续算进首屏闭包
-    // （与 vendor-opaque 同一个坑，C13 审计已留档）。关掉依赖递归：@sentry/core /
-    // @sentry/browser-utils 与入口共享，不能跟着搬进懒 chunk。
     name: 'vendor-replay',
     test: /node_modules[\\/]@sentry[\\/]replay[\\/]/,
     includeDependenciesRecursively: false,
@@ -355,13 +331,9 @@ export default ({ mode }: ConfigEnv): UserConfig => {
     plugins: [...createVitePlugins(mode, processedEnv, pluginOptions)],
 
     resolve: {
-      // `resolve.conditions` 是**替换**而不是追加（V13 的根因，2026-09-29）：
+      // `resolve.conditions` 是**替换**而不是追加（V13 的根因）：
       // 只写 `['source']` 会把 Vite 默认的 `module` / `browser` / `development|production` 一起抹掉，
       // 于是**每个 `exports` 映射里没有 `source` 分支的依赖都会落到 `default`**。tslib 正是如此：
-      // 2.3.0 的 `exports` 里 `import` 指 ESM、`default` 指 UMD（`tslib.js`），conditions 被抹掉后
-      // 解析到 UMD；而那份 UMD 自带 `__esModule` 标记 ⇒ 打包器不再合成 `default`，产物里就出现
-      // 「从 undefined 的 `.default` 上解构 `__extends`」⇒ **生产包打开即崩**（留档 V13）。
-      // 把默认值写回来即可，`source` 仍排在最前（workspace 包里声明了该条件的照旧直吃源码）。
       conditions: ['source', 'module', 'browser', 'development|production'],
       alias: {
         '@': pathResolve('src'),
@@ -404,7 +376,6 @@ export default ({ mode }: ConfigEnv): UserConfig => {
       // 显式声明而不是依赖 Vite 的启发式（outDir 在 root 内才默认清空）：产物目录必须每次
       // 构建都是「本次输出」，不能混入上一版残留的 hash chunk。注意它只罩**真跑构建**这一半；
       // turbo 缓存命中不走 Vite，由 turbo.json 的 clean:build（prod 的 dist）/ clean:stage
-      // （dist-staging）两条 cache:false 任务先清目录。
       emptyOutDir: true,
       reportCompressedSize: false,
       // code split would caused build css not work

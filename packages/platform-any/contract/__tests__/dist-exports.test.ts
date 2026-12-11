@@ -7,14 +7,6 @@
  * ② barrel 漏跑 —— `scripts/build-barrel.ts` 覆盖 `dist/index.cjs`；它没跑时 index 只剩
  *    tsdown 自己 bundle 的那一份，键集会变。
  * ③ barrel **偏离公共 API** —— CJS 面是「对每个子模块通配聚合」生成的，天然是子模块并集的
- *    超集；只比「并集」抓不到「`src/index.ts` 少导出 / 多导出」。M4 起再加一条：产物 index 的
- *    键集必须**等于 `src/index.ts` 的运行时导出集**（选择性 barrel 才是公共 API）。
- *
- * 读的是**真实产物**。构建由 turbo 图保证：本包 `turbo.json` 给 `test` 配了
- * `dependsOn: ["^build", "build"]`，`turbo run test` 会先构建本包再跑用例。
- * 不把 `pnpm run build` 写进 `test` 脚本：tsdown 的 clean 会清空 dist，测试侧重建会与
- * 并行读 dist 的消费者（apps/e2e 经 createRequire 读 dist/index.cjs）竞态；直接跑
- * `vitest run` 时需先 `pnpm --filter @walnut/contract build`。
  */
 import { existsSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -88,7 +80,7 @@ describe('dist 产物形状（CJS）', () => {
 })
 
 /**
- * ESM 产物形状门禁（P0：`exports.import` 从 src/*.ts 改为 dist/*.js 之后新增）。
+ * ESM 产物形状门禁（`exports.import` 从 src/*.ts 改为 dist/*.js 之后新增）。
  *
  * 守的是「CJS 绿、ESM 死」这一类只在 `import()` 消费者/`pnpm deploy` 场景暴露的失败：
  * 产物缺失、`export { default as x }` 变形、barrel 键集漂移。用**真实 `import()`** 逐个加载，

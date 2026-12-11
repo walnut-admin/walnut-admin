@@ -4,10 +4,9 @@
  * 这里钉的不是 redis.ts 自己（它只是拼字符串），而是两张表的一致性：
  * `deviceScopedKeyPatterns` / `riskDeviceStatePatterns` 必须覆盖 `scripts/redis-gc.ts` 的
  * `DEVICE_KEY_FAMILIES` **每一条** —— 少一条就意味着「一轮绿之后还有设备键残留」，
- * 而那正是 P2-B 实测到的现象（旧表漏了 `risk:rate:device` 与 `risk:challenge:user-device`）。
+ * 而那正是 -B 实测到的现象（旧表漏了 `risk:rate:device` 与 `risk:challenge:user-device`）。
  *
  * 用**构造的键名**做交叉验证，不连 Redis / PG：GC 那边解析、fixture 这边模式匹配，
- * 两边对同一个键名给出同一个设备 id 才算对齐。
  */
 import type { DeviceKeyFamily } from '../scripts/redis-gc.ts'
 import { describe, expect, it } from 'vitest'

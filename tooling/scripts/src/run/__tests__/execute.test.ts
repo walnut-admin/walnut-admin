@@ -7,7 +7,6 @@
  * （cwd / 预算环境变量 / 三态归类），而不是一个假执行器。
  *
  * 输出用拦 `fs.writeSync` 的方式捕获（同 `lib/__tests__/cli.test.ts` 的理由：`log.ts` 在非 TTY
- * 下走 `fs.writeSync`，而 ESM 模块内部调用拦不住）。
  */
 
 import type { Command, CustomCommand, PnpmCommand } from '../../lib/commands.ts'

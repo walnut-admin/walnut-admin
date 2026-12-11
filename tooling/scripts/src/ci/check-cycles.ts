@@ -4,60 +4,9 @@
  * ## 为什么不用 madge
  *
  * 后端的 `madge:check` 只看 `apps/server` 的 apps + libs，前端这一面此前**没有任何闸**。
- * 直接把 madge 指过来是不行的（P4 审计实测过）：
+ * 直接把 madge 指过来是不行的（审计实测过）：
  *
  * - 它按 tsconfig 的 `baseUrl` 解析 paths，而本仓的 `apps/admin/tsconfig.json` **没有 baseUrl**
- *   （TS7 判 TS5102 硬错误，见该文件的注释）⇒ `@/*` / `~/*` 全部解析失败，图会静默变空；
- * - 它不认 `.vue` 的 `<script>` 块，而 admin 的绝大多数节点是 SFC；
- * - 它也不展开 `import.meta.glob`，而 admin 的视图注册（`@/views/**\/*.vue`）正是靠它。
- *
- * 所以这里直接用 TypeScript 的解析器建图：认 `@/*` / `~/*`、认 SFC 的 script 块、认
- * `import.meta.glob` 的 eager 形态。
- *
- * ## 判据：只有「运行时环」判红
- *
- * 图的边分三类：
- *
- * - **value**：静态 `import` / `export … from` / eager `import.meta.glob` —— 运行时真的会把两个
- *   模块连起来，**构成环就是隐患**（初始化顺序、HMR、tree-shaking 都可能出问题）；
- * - **type-only**：`import type` / `export type` —— 编译后**整条边消失**，运行时不可能成环；
- * - **lazy**：动态 `import()` / 非 eager 的 `import.meta.glob` —— 执行到调用点才加载，不算首屏
- *   依赖，也不构成模块初始化环。
- *
- * 后两类**不参与判定**，但会打进输出（「哪一面对应什么数字」要让人看得见）。这是本仓
- * 一贯的取舍：宁可漏报，不可误报 —— 一个开始误报的门禁等于没有门禁。
- *
- * ## glob 展开的边：只标来源，不另立判据
- *
- * `import.meta.glob` 展开出来的边带 `viaGlob` 标记。eager glob 在运行时就是模块顶部的静态
- * import（Vite 把目录扫描编译成 `import`），所以它的 value 边**和手写 import 一样参与** SCC
- * 与互引判定；非 eager glob 返回加载器，与动态 `import()` 同归 lazy。glob 数组里的否定模式
- * （`'!./index.vue'`）按 Vite 语义做减法 —— 源码用排除模式收窄的边，这里也不该凭空多出来。
- *
- * 2026-11-29 前的口径是「glob 边进输出、不判红」，理由是目录扫描会让边随目录内容变化。那让
- * 两处真环长期躲在判定之外：`views/system/menu/utils.ts` 用 eager glob 扫全部视图（菜单配置页
- * → 全部视图 → 该模块），以及 `views/demo/*` 里 `glob('./*.vue')` 把包装页自己也算进去的 5 个
- * 自环。两处源码改成懒加载 / 排除自身之后，glob 边才纳入判定 —— **顺序反了会让门禁第一天就红**。
- *
- * ## 基线：已知架构债，禁止新增
- *
- * 当前仓库里有 **1 个运行时 SCC**（强连通分量）与 **1 对互引**。曾经有 2 个 SCC / 6 对互引
- * （含一个 60 节点、146 边的巨环：utils/axios ↔ interceptors ↔ api ↔ store），2026-11-29
- * 的懒解析重构已把它们消解到只剩下面这一对——新增任何环都直接红。
- *
- * 规则：
- *
- * - **新增任何 SCC 或互引对 → 红**；
- * - 数量**减少**（有人把环消掉了）→ 绿，但提示更新本文件的基线常量 —— 不提示的话基线会
- *   永远停在旧数上，以后就再也拦不住同类新增。
- *
- * ## 扫描面为什么是这三处
- *
- * `apps/admin/src` 是唯一的前端应用；`platform-web/client` 与 `platform-any/http` 是它直接
- * 消费的两个 workspace 包（源码直消费）。其它 `platform-any/*` 不在面内：分层由 turbo boundaries
- * 管（platform-any 不能反向 import platform-web），且实测残余的互引对全部落在 admin 内。
- * `http` 2026-12-10 搬到 platform-any 后（ADR 0041）**仍在扫描面内** —— 判据是「admin 源码
- * 直消费」，不是目录组。
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -92,7 +41,7 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__', '__snapshots__']
 /**
  * 已知架构债：运行时 SCC 的**数量**基线。
  *
- * 2026-11-29 把 eager glob 的 value 边纳入判定后按实测重钉：纳入前先修掉了源码侧的两处真环
+ * 把 eager glob 的 value 边纳入判定后按实测重钉：纳入前先修掉了源码侧的两处真环
  * （menu 工具模块的 eager glob、demo 包装页的 5 个自环），所以纳入 glob 边**不新增** SCC，
  * 基线维持 1。以后新增一个运行时 SCC 就红 —— 无论它有几个节点。数量减少时提示更新这里。
  */

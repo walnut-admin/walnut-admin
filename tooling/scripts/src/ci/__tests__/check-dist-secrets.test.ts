@@ -29,19 +29,12 @@ import {
 /**
  * **云厂商 AK 的假样本刻意"拼"出来，不要"简化"成字面量。**
  *
- * 2026-09-23 实测踩过：第一版直接写了腾讯云文档里那个样本 SecretId（`AKID` + 32 位），
+ * 实测踩过：第一版直接写了腾讯云文档里那个样本 SecretId（`AKID` + 32 位），
  * **GitHub 的 push protection 当场把整个 push 拦下**（它认得那是「Tencent Cloud Secret ID」，
  * 分不出样本与真货）：
  *
  * ```text
  * remote:  Push cannot contain secrets
- * remote:    - commit: d5c0d5c  path: …/check-dist-secrets.test.ts:52
- * remote:       —— Tencent Cloud Secret ID ——
- * ```
- *
- * 值本身**不是真凭据**（它是腾讯云公开文档里的样例），所以不需要轮换；但**必须从文件里拿掉**，
- * 否则那一道闸会一直拦。拼装之后文件文本里不再出现任何 `AKID…` 连续串，检测器就无从命中。
- * 这条约束对**所有**测试夹具都成立：**假样本也不能长成真凭据的形状**。
  */
 const fakeAwsAk = `AKIA${'IOSFODNN7EXAMPLE'}`
 const fakeTencentAk = `AKID${'x'.repeat(32)}`
@@ -213,7 +206,7 @@ describe('collectFindings —— 前置条件', () => {
 })
 
 /**
- * ⑥（2026-11 F2）：`dist` 与 `dist-staging` 都要扫。
+ * ⑥（F2）：`dist` 与 `dist-staging` 都要扫。
  *
  * F3 的 bundle 落在 `dist-staging`（E2E static-server 的产物）—— 只扫 `dist` 等于
  * 给另一种构建形态留后门。缺一份要显式记进 missingDirs（漏报面），两份都缺才是前置条件。

@@ -8,7 +8,6 @@
  *
  * **argv 必须转发**：`--report`（明细表）与位置参数（产物目录）都得进 `main`；
  * `runCli(main)` 会让 `main()` 收不到 `process.argv`，那些参数面就是死代码
- * （同 check-dist-secrets 的教训）。
  */
 import process from 'node:process'
 import { main } from '../src/ci/check-bundle-budget.ts'

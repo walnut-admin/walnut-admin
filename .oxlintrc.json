@@ -1,9 +1,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  // 双轨期（Rust 化工具链迁移 · 批次 5）的形态已拍板：**categories 兜底 + 少量显式增量**。
+  // 双轨期（Rust 化工具链迁移）的形态已拍板：**categories 兜底 + 少量显式增量**。
   // 不预先抄规则清单 —— 增量规则必须来自观测到的真问题，一条一条加、每条写明为什么。
   // 归属边界：Vue 模板、UnoCSS、本地规则（walnut-* / local/*）与类型感知分层留在 ESLint；
-  // oxlint 只跑通用正确性 + 已确认的安全增量（见下方 rules 的逐条注释）。
   "categories": {
     "correctness": "error"
   },
@@ -11,23 +10,17 @@
     // 本仓三个 ESLint 预设都显式关掉它（服务端大量结构性日志）；correctness 兜底会把它打开，
     // 不在这里对齐就会出现「oxlint 报、eslint 不报」的假红。
     "no-console": "off",
-    // 与 ESLint 侧的实际形态逐项对齐（证据：eslint --print-config，见批次 5 回报）：
+    // 与 ESLint 侧的实际形态逐项对齐（证据：eslint --print-config，见当时的回报）：
     //   · ESLint 的活跃变体是 `ts/no-unused-expressions`（core 变体已被 antfu 关闭），
     //     选项 allowShortCircuit / allowTernary / allowTaggedTemplates 全开；
-    //   · oxlint 的 core 变体默认全关这些选项 ⇒ 31 条「短路表达式」报告全是双轨差异，不是真问题。
-    // 同一概念只留一个 owner：ESLint 的 `ts/*` 变体看得见 TS 语义、也看得见 `.vue` 的 script，
-    // 所以这条整体交给 ESLint（oxlint 侧关闭），避免同一处代码两边各报一次。
     "no-unused-expressions": "off",
     // 同理：ESLint 侧活跃的是 `unused-imports/no-unused-vars`（args: after-used、`^_` 忽略、
     // ignoreRestSiblings），它**看得见 .vue 模板里的引用**（执行计划 §7.4 的硬边界）。
     // oxlint 只 lint `.vue` 的 script 块 ⇒ 未使用符号/导入归 ESLint 独占，oxlint 侧关闭。
     "no-unused-vars": "off",
-    // ── correctness 兜底里四条规则的**显式选项**（2026-11-28 对齐）──────────────
+    // ── correctness 兜底里四条规则的**显式选项**（对齐）──────────────
     // 这四条由 `correctness: error` 打开；默认选项与 ESLint 侧 `--print-config` 的记录不同
     // （ESLint 侧这四条 severity 是 `0`，但 antfu 仍写定了选项）。这里逐键照抄 ESLint 侧的
-    // 选项：将来把 owner 切过去不会有选项漂移，单独评估某条时也已经是本仓认可的判据。
-    // 注：`no-irregular-whitespace` 的 antfu 形态是 **只** skipStrings，其余四个 skip 全 false
-    // （oxlint 默认相反）—— 漏掉这四个键就等于换了一条更宽的规则。
     "no-irregular-whitespace": [
       "error",
       {
@@ -53,11 +46,6 @@
     // 这三条**不是**「ESLint 没启用」，而是「ESLint 启用了、而且现有代码用
     // `eslint-disable-next-line` 显式豁免过」：apps/e2e/tests/fixtures.ts 的空对象参数、
     // apps/server/.../seed-layer.ts 的 ANSI 正则。若把 owner 换到 oxlint，ESLint 会把那些
-    // 指令判成 unused（`--fix` 会直接删掉），删完 oxlint 立刻报红 —— 这是双轨期唯一会
-    // 「自动修复反而制造失败」的组合。规则换引擎不换 owner：这三条留 ESLint。
-    // 例外：apps/server 的 `no-empty-pattern` 在 nest 预设迁移前就是 off、oxlint 侧亦 off
-    // ⇒ 该规则在 server **无 owner**（迁移前的既有状态，不是本批制造的空档）。要启用就在
-    // 本文件加 `apps/server/**` 的 override，并同步 nest 预设与豁免注释。
     "no-control-regex": "off",
     "no-empty-pattern": "off",
     // tooling/eslint-config/comment-rules.ts:57 的指令豁免的是这条；同理留 ESLint。
@@ -70,7 +58,6 @@
   // 与 ESLint 侧 ignores 对齐：这里豁免的文件 oxlint 不报，ESLint 也不报（共享同一份真源）。
   // 漏一条的后果是「同一批文件出现 oxlint 报、eslint 不报」的假红（见执行计划 §7.2）。
   // 路径条目统一带 `**/` 前缀：意图是「任何位置的这个路径」，带上前缀后模式在任意 base
-  // （根 / 包级配置 / 从子目录调用）下都能匹配到尾段，不会因 cwd 不同而 no-op。
   "ignorePatterns": [
     "**/dist/**",
     "**/dist-staging/**",
@@ -81,7 +68,7 @@
     "**/env-local/**",
     // 生成物（openapi 生成链与三方一致测试都在写它们，手改没有意义）。只忽略**那一个文件**：
     // `packages/generated/api-types` 的 package.json / tsconfig / eslint 配置与手写的
-    // `src/index.ts` 照常受检（2026-11-28 收窄，原先是整棵 `packages/generated/**`）。
+    // `src/index.ts` 照常受检（收窄，原先是整棵 `packages/generated/**`）。
     "**/apps/server/openapi.json",
     "**/packages/generated/api-types/src/schema.d.ts",
     "**/apps/admin/types/generated/**",
@@ -101,20 +88,14 @@
   // 预设间的差异只能用 overrides 表达（oxlint 的 categories/rules 是全局的）：
   // `typescript/no-this-alias` 在三个 ESLint 预设里都是 `0`（antfu 的默认，nest 预设只是
   // 又显式写了一遍）⇒ oxlint 接管后 ESLint 侧为 0，两边都没有 owner。server 的 OAuth
-  // strategy 有 this 别名，不在这里关掉就会在 oxlint 侧变成新红。
   "overrides": [
     {
       "files": ["apps/server/**"],
       "rules": {
         "typescript/no-this-alias": "off",
-        // ── server 专属增量（2026-11-29 启用）─────────────────────────────────
+        // ── server 专属增量（启用）─────────────────────────────────
         // 只在这个目录开：admin 有并行改动，全局开会让别人的中间态打进全仓门禁。
         // 每条都先在 apps/server 实测命中、修完再启用（启用前命中：radix 18 /
-        // no-map-spread 5 / prefer-set-has 2 / custom-error-definition 3 /
-        // prefer-array-flat-map 1 / preserve-caught-error 0 / no-misused-promises 0），
-        // 不做「先开再看」。
-        // radix：`parseInt` 必须显式给进制。server 里全部是十进制端口 / TTL / 版本号，
-        // 旧写法依赖「无前缀自动判十进制」这一个 ES5 顺带语义，显式 10 才是意图。
         "radix": "error",
         // preserve-caught-error：`catch` 里重抛必须带 `{ cause }`（Node 24 原生支持）。
         // 启用时本目录 0 命中 —— 作为常驻门禁防止新的「丢 cause」重抛。
@@ -133,13 +114,6 @@
         // **未启用：`typescript/no-deprecated`。** 本次已把本目录 11 处过时 API 现代化
         // （`toThrowError` → `toThrow`、node-redis 的 `{NX,EX}` → `{condition,expiration}`、
         // `HttpHealthIndicator` → `FetchHealthIndicator`），但 `pg-list.builder.ts` 仍必须
-        // 消费 `IListRequestParams.query` —— 那是**有意保留**的旧 wire 过渡槽，删除判据写在
-        // 它的 TSDoc 里（批次 9 · C7 两条尚未满足）。规则一开就只剩行内 disable 一条路，
-        // 而本仓零新增行内 lint 注释 ⇒ 整条先不开，等旧 wire 真正退场再启用。
-        // typescript/no-misused-promises：异步函数传给「返回 void」的位置（回调 / 守卫）。
-        // 需要类型信息 ⇒ 只有 `oxlint --type-aware` 会真正执行这条（普通轨静默跳过）。
-        // 本目录启用时 0 命中；ESLint 侧 `ts/no-misused-promises` 仍在（普通 lint 轨的
-        // 类型感知门禁），两条轨当前都 0 命中，不存在双报。
         "typescript/no-misused-promises": "error"
       }
     }

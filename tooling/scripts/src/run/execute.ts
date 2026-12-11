@@ -7,31 +7,6 @@
  * |---|---|---|
  * | 每条命令都真跑过且通过 | 正常返回 | 0 |
  * | 有命令跑过且没过 | 抛 `failureToError(第一个失败)` | 1 / 2 |
- * | 无失败但有跳过（子进程退出码 3 或 `SkippedError`） | 抛 `SkippedError` | 3 |
- *
- * 判定**直接复用** `ci/local-ci.ts` 的 `stepStatusOf`（跳过 vs 失败）与 `failureToError`
- * （失败的异常形态），汇总与结果行复用 `ci/prepush.ts` 的 `summarizeRun` / `formatLine` ——
- * 同一件事不写第二套口径。所以「子进程退出 2」在这里仍是**前置条件未满足**（退出码 2），
- * 不是笼统的 1：那是全仓一致的「先修环境」信号。
- *
- * ## 一条失败不中断
- *
- * 与 `ci:local` 相反：那边的步骤有依赖（后一步读前一步的产物），第一个失败就中止；
- * 这里的命令**互不依赖**（用户自己挑的），一条红了不该把其余几条的结论一起坑掉 ——
- * 全部跑完再回放失败明细，一次看全。
- *
- * ## 为什么转播而不是缓冲
- *
- * 子进程的输出**实时**出去，不在成功时吞掉。CI 的每个步骤都是 `pnpm walnut <id>`，日志里要看得见
- * 门禁自己打的证据 —— 扫描面有多大、actionlint 是哪个版本、行为测试通过了多少条 ——
- * 缓冲之后这些只剩一行「通过」，排查与审计都少了依据。入口是**顺序**执行的，不存在多路输出
- * 交织的问题（并行跑的 prepush 才需要先缓冲）。失败时 `runArgs` 的报错消息自带输出尾部，
- * `result.output` 只存这条报错，收尾的回放靠它。
- *
- * ## 可注入执行器
- *
- * {@link runTable} 接受 `execute`，用例因此能在**不真起 pnpm** 的前提下覆盖三种结局
- * （写法同 `ci/__tests__/prepush.test.ts`）。
  */
 
 import type { GateResult, GateStatus, PrepushGate } from '../ci/prepush.ts'
@@ -79,11 +54,6 @@ export interface CommandExecutorOptions {
  *
  * - **cwd 恒为仓库根**：从子目录跑时 `pnpm <脚本>` 会解析到最近那个包的脚本。
  * - **预算**：命令表里的 `budgetMs` 优先；缺省交给 `lib/child-run.ts` 的默认预算。
- * - **输出实时转播**（见文件头「为什么转播而不是缓冲」）。
- * - pnpm 的路径**惰性**取一次：只选中自定义命令（如 `ci:local`）时根本用不到，不该为此摸盘。
- *
- * 第三个参数 `write` 是给**注入的执行器**回放输出用的（见 `runCommands`）；本执行器不往里写 ——
- * 子进程输出已经实时出去了，再往里写一遍只会在失败回放时重复。
  */
 export function createPnpmCommandExecutor(options: CommandExecutorOptions = {}): CommandExecutor {
   let bin: string | undefined = options.bin

@@ -2,7 +2,6 @@
   // 格式的唯一真源（Rust / Oxc）。ESLint 已退出格式职责：三个预设置 `stylistic: false`
   // 并以 `eslint-config-prettier` 兜底。改这里的取值 = 改全仓格式，别按偏好改，按「与现有
   // ESLint 侧实测对齐」改（下面三条的 `--print-config` 证据在
-  // plans/rust-toolchain-migration-execution.md §6.2）。
   "semi": false,
   "singleQuote": true,
   "tabWidth": 2,
@@ -10,23 +9,13 @@
   "printWidth": 100,
   // 对齐 antfu 的 `style/comma-dangle=always-multiline`；不同会与 ESLint 打架。
   "trailingComma": "all",
-  // ── 排序的唯一真源（2026-11-28 决策）──────────────────────────────────────
+  // ── 排序的唯一真源（决策）──────────────────────────────────────
   // **归 oxfmt**：语句级 import 排序（`sortImports`）、`package.json` 的根键序与 `dependencies`
   // 的 asc（`sortPackageJson`）。ESLint 侧对应关掉 `perfectionist/sort-imports`（base / vue / nest
-  // 三预设，`sort-ownership.ts`）与 `jsonc/sort-keys` 的**根键序**那一条。
-  // **仍归 ESLint**（oxfmt 的能力边界）：具名 specifier / export 语句三条规则
-  // （sort-named-imports / sort-named-exports / sort-exports），以及 package.json 的
-  // `exports` 条件序（types → import → require → default）与 `pnpm.overrides` 的 asc
-  // （oxfmt 不排 `exports` 子键，也不认 overrides 的字符串键序）。
-  // 回滚这两个开关必须成对：只改这里会让 ESLint 把顺序改回去（反之亦然）。
   "sortPackageJson": true,
-  // groups 逐组复刻 @antfu/eslint-config 8.2.0 的 perfectionist 配置（2026-11-28
+  // groups 逐组复刻 @antfu/eslint-config 8.2.0 的 perfectionist 配置（
   // `--print-config` 实测）；三处差异都是 oxfmt 的能力边界：
   //   · `ts-equals-import` 没有对应 selector ⇒ 落 `unknown`（与 perfectionist 的末组同位）；
-  //   · perfectionist 的 `newlinesBetween: "ignore"` 在 oxfmt 只有布尔值 ⇒ false（不增删空行）；
-  //   · oxfmt 不读 tsconfig 的 `paths`，`@walnut/*` / `@walnut-server/*` 一律归 external 组
-  //     （perfectionist 时代按 internal）。要一致可加 `internalPattern`，但那会引入一次性重排，
-  //     未做（2026-11-28 探针：全仓 2 文件 +3/−3）。
   "sortImports": {
     // 逐组照抄 antfu 的 perfectionist 配置（组名同义）；唯一替换是 `side-effect` → 预定义组
     // `side_effect`（oxfmt 用下划线）。首组必须是 `type-import` 这个 catch-all —— 写成 `type`
@@ -42,7 +31,7 @@
       "unknown"
     ],
     "newlinesBetween": false,
-    // 空行即分区：没有它，组内跨空行重排会吃掉 398 个文件的空行（2026-11-28 探针，
+    // 空行即分区：没有它，组内跨空行重排会吃掉 398 个文件的空行（探针，
     // 数据在 plans/rust-toolchain-migration-execution.md §5）。开了它 = 2 文件 +3/−3。
     "partitionByNewline": true
   },
@@ -57,7 +46,7 @@
     "pnpm-lock.yaml",
     // 生成物：openapi.json 由 openapi:export 重写、schema.d.ts 由它生成，格式化会与 git diff 门禁打架。
     // 只忽略**那一个文件**：`packages/generated/api-types` 的 package.json / tsconfig / eslint 配置
-    // 与手写的 `src/index.ts` 照常受格式检查（2026-11-28 收窄，原先是整棵 `packages/generated/**`）。
+    // 与手写的 `src/index.ts` 照常受格式检查（收窄，原先是整棵 `packages/generated/**`）。
     "apps/server/openapi.json",
     "packages/generated/api-types/src/schema.d.ts",
     "apps/admin/types/generated/**",
@@ -67,19 +56,14 @@
     // `apps/admin/build/generate` 在每次 types:check / build 时重写它（内容由 zod schema 推导）。
     // 格式化它同样会让 format:check 在构建后变红；生成器的输出就是这份文件的唯一真源。
     ".vscode/settings-dev.schema.json",
-    // ── markdown（2026-11-29 纳入格式化面）────────────────────────────────────
+    // ── markdown（纳入格式化面）────────────────────────────────────
     // 全仓 `.md` 默认进格式化；下面四组是**按判据**的保护，不是「看起来风险高」。
     //
-    // ① 机器写的发版产物：`changelog-latest.md`（git-cliff 渲染，GitHub Release 正文源）与逐包
-    //    `CHANGELOG.md`（`pnpm release` 的唯一写入者）由发版链重写，不进格式化面 ——
-    //    否则每次发版后 `format:check` 都会红（与 `.changeset/ledger.yaml` / `openapi.json` 同一类）。
     "changelog-latest.md",
     "**/CHANGELOG.md",
     // ② 常驻指引 + `lint:doc-budget` 清单里的文件：md 的表格对齐是**纯空白膨胀**（实测格式化后
     //    根 `AGENTS.md` +938 字符、`apps/server/AGENTS.md` +2294、`monorepo/index.md` +1440），
     //    后两份会直接超 `check-doc-budgets.ts` 的字数上限；根 `AGENTS.md` 会从 88% 顶到 98.6%，
-    //    让下一次内容改动当场红。判据以 `DOC_BUDGETS` 那张表为准，这里逐条列出对应路径。
-    //    附带收益：这几份「每次会话进上下文」的文件不再因格式化产生 churn。
     "AGENTS.md",
     "**/AGENTS.md",
     "CLAUDE.md",
@@ -88,7 +72,6 @@
     // ③ oxfmt 0.80.0 的 md 格式化缺陷：prose 里**成对出现的 `*`** 会被当强调定界符改写成 `_`
     //    （实测 `platform-any/*、platform-web/*` → `platform-any/_、platform-web/_`，glob 被改坏）。
     //    这三处原文都是通配符用法，等上游修复前整文件忽略；改回的前提是先跑一遍
-    //    `oxfmt --check` 确认 diff 里没有 `*`→`_`。
     "apps/docs/src/zh-CN/content/monorepo/eslint.md",
     "apps/docs/src/zh-CN/content/industry-research/backend-architecture-review/10-implementation-plan.md",
     // ④ 表格单元格里用 `\|` 转义的命令：oxfmt 按显示宽度补空格时把 `|` 推到列边界、`\` 留在原地，

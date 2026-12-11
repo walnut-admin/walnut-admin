@@ -9,10 +9,6 @@ import { computed, ref } from 'wevu'
  *     `styles/theme/index.scss` 已把两套 `--wot-*` 变量定义在这两个类上，本端只需在
  *     类上再补 `--app-*`（见 `app.vue` 的全局样式），变量会沿组件树继承到所有 `wd-*`；
  *   · **导航栏 / 页面背景 / tabBar** 没有 class 可挂，走 `wx.setNavigationBarColor` /
- *     `wx.setBackgroundColor` / `wx.setTabBarStyle` 三个运行期 API。
- *
- * 偏好存 `wx.setStorageSync`（本端本地偏好，进不了服务端 preference）；启动时恢复。
- * 默认 `system`：没选过时跟随微信深色模式，选过之后以用户选择为准。
  */
 
 export type ThemeMode = 'light' | 'dark' | 'system'

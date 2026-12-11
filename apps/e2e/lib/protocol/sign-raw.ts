@@ -7,10 +7,6 @@
  * 直接 import 会在解析阶段 `ERR_MODULE_NOT_FOUND`（tsc / Vite / vitest 各自有解析器，
  * 所以只有「Node 原生跑」的这条腿会炸）。
  *
- * 服务端进程消费的是该包的 `require` 条件（`dist/*.cjs`），E2E 也用同一份产物：
- * 签名原文的规则因此与后端**逐字节同源**（不是抄一份）。
- * 前置条件：`pnpm build`（或 `pnpm --filter @walnut/utils build`）已产出 dist；
- * 缺产物时这里给可操作的报错，而不是让 Node 抛一句模块找不到。
  */
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'

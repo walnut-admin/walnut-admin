@@ -7,16 +7,6 @@
  *
  * 1. **清空真的发生**：`SYS_LANG_LIST_PUBLIC`（`@WalnutAdminDecoratorCache` 写出的
  *    CONTROLLER 类型缓存）从监控列表消失；
- * 2. **受保护类型不被清**：`APP:SETTING` 是 BUILT_IN（见 `cache.service.clear` 的白名单：
- *    BUILT_IN / AUTH / SYSTEM 不删）—— 设置 / 登录态 / 权限缓存必须还在，否则「清缓存」
- *    会把在线用户一起清掉；
- * 3. **系统仍可用**：权限、个人资料、菜单树三条关键读腿仍 `20000`，且被清掉的控制器缓存
- *    在下次读取时**自动重建**（不白屏、不 500）。
- *
- * 为什么走协议而不是 UI：本用例要证的是端点的全局语义，不是确认弹窗的交互；同 project 的
- * 其它 spec 也是协议优先。副作用边界：clear 只删 CONTROLLER / SHARED 类型，不动 AUTH /
- * SYSTEM / BUILT_IN，因此不会污染后续用例的登录态；`repo.clear` 的写路径仍由 protocol
- * 客户端真实调用，不存在裸 SQL 伪造。
  */
 import type { AppMonitorCacheListPage } from '../../lib/protocol/api-types.ts'
 import { AppRoutes, AuthRoutes, SystemEndpointRoutes } from '../../lib/protocol/contract.ts'

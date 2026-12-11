@@ -13,12 +13,6 @@ import {
  * ------------------------------------------------------------------
  * Returns a Base64 string by default (concatenation of iv|ciphertext|tag).
  * If raw = true is specified, returns the split { iv, ciphertext, tag }
- * for convenient Envelope encryption.
- * ------------------------------------------------------------------
- * @param key        CryptoKey (must use AES-GCM algorithm with 256-bit length)
- * @param plaintext  String to be encrypted
- * @param raw        Whether to return split object, default is false
- * @returns Defaults to string; returns { iv, ciphertext, tag } when raw=true
  */
 export async function aesGcmEncrypt(key: CryptoKey, plaintext: string, raw?: false): Promise<string>
 export async function aesGcmEncrypt(
@@ -58,8 +52,6 @@ export async function aesGcmEncrypt(key: CryptoKey, plaintext: string, raw = fal
  * ------------------------------------------------------------------
  * 1. Pass a Base64 string (concatenation of iv|ciphertext|tag) -> Returns decrypted string
  * 2. Pass a split object { iv, ciphertext, tag } -> Returns decrypted string
- * Returns null uniformly on decryption failure, no exceptions thrown.
- * ------------------------------------------------------------------
  */
 export async function aesGcmDecrypt(key: CryptoKey, encoded: string): Promise<string | null>
 export async function aesGcmDecrypt(key: CryptoKey, parts: AesGcmRawInput): Promise<string | null>

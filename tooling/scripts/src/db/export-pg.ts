@@ -7,24 +7,6 @@
  * |------|------|--------|
  * | 本命令（`--out` 到临时目录） | Extended JSON 快照（`$date` 包装、驼峰键） | `db:seed:reshape` 拍平成仓内真源；人工 review / 跨生态搬运 |
  * | `db:seed:reshape --to apps/server/db/seed` | **PG 行形态**（`{ id, created_at, … }` + junction 独立文件） | `db:seed:pg`；仓内真源 |
- *
- * 所以本命令**不再**默认写进 `apps/server/db/seed/`：那里是真源（行形态），写快照进去会把真源
- * 打回 Extended JSON（`lint:seed` 会判红）。命令里对「`--out` 指向 seed 目录」做了显式拦截。
- *
- * 再生成真源的完整两步（不手写任何一行）：
- *
- * ```bash
- * pnpm db:export:pg --out apps/server/.tmp/pg-export      # 库 → 快照
- * pnpm db:seed:reshape --from apps/server/.tmp/pg-export  # 快照 → 行形态（默认写仓内 seed）
- * ```
- *
- * ## 形态约束（与 seed 真源共用）
- *
- * 1. 导出哪些表 = 仓里 seed 目录有哪些文件（`--only` 可收窄）；`shared_area` 走 `--areas` 另存；
- * 2. 文档按 `_id` 排序（uuid 字典序），diff 可审；
- * 3. 裁剪策略（`policy.ts`）照套 —— 导出形态与仓内 seed 的口径保持一族；
- * 4. `--anonymize` 脱敏导出：在反向映射后的文档上跑 `anonymize.ts`（按键名判定，与库无关），
- *    给「线上 PG → 开发」通道用。
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -104,7 +86,6 @@ export function parseExportPgArgs(argv: readonly string[]): ExportPgOptions {
 // ---------------------------------------------------------------------------
 // 反向映射：PG 行 → Mongo 形态文档（字段名回 schema 形态；uuid 原样写）
 // 只覆盖 seed 目录那 8 个集合 + shared_area（导出面 = 仓内 seed 面）。
-// ---------------------------------------------------------------------------
 
 /** 逆向映射注册表：集合名 → (行 → Mongo 形态文档)；junction 由调用方预取注入 */
 export type PgRow = Record<string, unknown>

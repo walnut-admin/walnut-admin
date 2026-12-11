@@ -7,10 +7,6 @@
  * （server 运营策略，保护集单一真源见 `apps/server/libs/cache/src/cache-protected.ts`）；
  * `controller` / `shared` 是读穿缓存，可回收。
  *
- * 只上收**分类值集**；缓存 key 字面量（`APP:SETTING` / `AUTH:PERMISSIONS` …）是实现
- * 细节，留在 server。字典 `app_cache_type` 的 seed 对齐归 C7。
- *
- * 形态纪律同 permissions.ts：`as const` 嵌套对象 + `ValueOf` 派生联合，无 enum 无函数。
  */
 
 import type { ValueOf } from 'easy-fns-ts'

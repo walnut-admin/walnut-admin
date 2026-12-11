@@ -13,8 +13,6 @@ import { REPO_ROOT } from '../lib/repo-root.ts'
  *   ② lefthook 找不到二进制时生成的 shim 默认只 echo 一行再 exit 0（同样静默）。
  * `lefthook.yml` 的 `assert_lefthook_installed: true` 挡的是 ② 的运行期；本脚本挡的是 ① 的安装期。
  *
- * 判据：三个钩子文件都存在，且都含 lefthook 的托管标记。
- * 退出码：0 = 全绿；1 = 有缺失/不是 lefthook 托管（这是**检出违规**，本地门禁确实在静默失效）。
  */
 export interface HookCheckResult {
   ok: boolean

@@ -7,7 +7,6 @@
  *   · `isLocaleMessages` 供缓存读取时丢弃被手改坏的形状（数组 / 数字值 / null）。
  *
  * 本模块不 import wevu / wx / 任何存储 API：小程序与未来的其他客户端（mobile-app 等）
- * 各自保留自己的加载 / 缓存层，查表语义共用这一份。
  */
 
 /** 语言包消息映射：message key → 译文（server 侧 nullable 的列）。 */
@@ -18,9 +17,6 @@ export type LocaleMessages = Record<string, string | null>
  *   1. 当前语言命中且为非空字符串；
  *   2. zh_CN 语言包（英文缺 key 时的兜底）；
  *   3. 调用方给的 fallback 文案（页面在语言包尚未加载时使用）；
- *   4. key 本身（最终兜底，便于在页面上发现漏翻）。
- *
- * 空字符串按「缺失」处理：后端 nullable 列 / 空译文不应把 UI 变成空白。
  */
 export function resolveMessage(
   messages: LocaleMessages | null | undefined,

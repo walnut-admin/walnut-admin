@@ -7,20 +7,6 @@
  *
  * 而"全新库开箱可用"这个目标并不需要那套密钥 —— 每个安装各自生成一套反而更对（`app_key` 是
  * 请求签名/加密的密钥表，共用一套意味着所有安装同密钥）。所以 seed 只带**生成规则**，密钥由
- * 播种时现生成。
- *
- * 形状对齐的是**当前库里的真实文档**（2026-09-29 实测导出的 ACTIVE 第 6 版）与
- * `apps/server/libs/app-domain/src/key/dto/key.dto.ts`（原 schema/key.schema.ts 已并入 dto）：
- *
- * | 字段 | AES 那条 | RSA 那条 |
- * |------|----------|----------|
- * | `key` | `aes_key_url-<epochMs>` | `rsa_pair-<epochMs>` |
- * | `type` | `AES_KEY_URL` | `RSA_PAIR` |
- * | `meta` | `{ keyB64, bits: 256, cipher: 'AES-256-GCM' }` | `{ publicKeyPem, privateKeyPem, bits: 2048, cipher: 'AES-256-GCM' }` |
- *
- * 有效期与真实数据一致取 **30 天**（导出的 `validStart`/`validEnd` 就是 30 天窗口，轮换 cron
- * 按 `validEnd` 判断）。**这里刻意不重复后端的生成逻辑**（那条路要起 Nest 上下文才能调到，
- * 而工具链包不能依赖后端的路径别名与装饰器）—— 代价是形状可能漂移，所以配了一条用例钉住形状。
  */
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
 

@@ -6,7 +6,7 @@ import { extname, join, resolve, sep } from 'node:path'
 import httpProxy from 'http-proxy'
 
 /**
- * 壳内 loopback 服务（dist 接入方案 A，计划 D7）：
+ * 壳内 loopback 服务（dist 接入方案 A，计划）：
  *
  *   127.0.0.1:<随机端口> ──┬─ 静态：apps/admin/dist（SPA history fallback → index.html）
  *                          ├─ /api/**    → API 上游
@@ -14,37 +14,6 @@ import httpProxy from 'http-proxy'
  *
  * 等效于「随壳分发的一台迷你 nginx」：admin 产物零改动（它本来就按同源 `/api` / `/socket`
  * 相对路径发请求），壳只负责把这两条前缀接到真实后端。
- *
- * ## 上游配置：一个 origin，或「origin + 路径前缀」
- *
- * 两种形态都支持，判据是上游 URL **有没有路径部分**：
- *
- *   · 生产演示站（默认）：`DESKTOP_BACKEND_ORIGIN=https://www.walnut-admin.com`
- *     —— 站点边缘 nginx 已经把 `/api/` 改写到后端 `/w/v1/`、`/socket/` 改写到 `/walnut-path/`，
- *     壳按**原路径**透传（与浏览器访问生产站点完全同构）。
- *   · 本机直连 NestJS：`DESKTOP_BACKEND_ORIGIN=http://127.0.0.1:3000/w/v1`
- *     —— 上游 URL 带路径前缀，壳**剥掉** `/api` 挂载前缀、由 http-proxy 把 base path 拼回去。
- *     后端独立 socket 端口同理：`DESKTOP_SOCKET_ORIGIN=http://127.0.0.1:5173/walnut-path`。
- *
- * 两条前缀各有独立 origin：生产是同一个边缘域名，本机是 3000（API）/ 5173（socket.io）两个端口。
- * socket origin 不填时回退到 backend origin。
- *
- * ## 与生产 nginx 的差异（写清楚比假装一致更有用）
- *
- * 1. Host：这里用 `changeOrigin` 改成上游主机名；nginx 的 `proxy_set_header Host $host` 保留公网
- *    域名。后端不按 Host 路由，差异只在审计日志里可见。
- * 2. X-Forwarded-For / X-Real-IP：nginx 用 `$remote_addr`（真实客户端公网 IP）**覆盖**；本服务
- *    能看到的客户端只有壳自己（127.0.0.1），所以后端 realIp 恒为 127.0.0.1 —— IP 维度判定在
- *    桌面端会退化成「全体用户同一桶」，已登记为计划风险。
- * 3. Set-Cookie 的 Domain：生产后端在 NODE_ENV=production 下写 `Domain=.walnut-admin.com`，
- *    浏览器在 `127.0.0.1` 下会整条丢弃。这里对齐 nginx 的 `proxy_cookie_domain` 思路，**剥掉
- *    Domain** 让 cookie 变成 loopback 主机专属；Secure / HttpOnly / SameSite 原样保留（Chromium
- *    把 127.0.0.1 视为 potentially trustworthy，Secure cookie 可正常保存）。
- * 4. X-Forwarded-Proto：取**上游 origin** 的协议（http 上游 ⇒ http，https ⇒ https），与 nginx 的
- *    `$scheme` 语义对齐；壳到本服务这一跳是明文 loopback。
- *
- * 安全底线：只 bind `127.0.0.1`；用 Host 头白名单挡 DNS rebinding。一次性 token 等进一步硬化
- * 登记在计划风险表，本批不做。
  */
 
 export const LOOPBACK_HOST = '127.0.0.1'

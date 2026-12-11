@@ -13,7 +13,6 @@ import { httpClient } from '@/http/axios-client'
  *
  * 路由真源：`apps/server/apps/api/src/modules/system/locale/locale.controller.ts`
  * （`@Controller(SystemRoutes.LOCALE)` + `@Get('/message/:locale')`）；前缀常量取
- * `@walnut/contract` 的 `SystemEndpointRoutes.LOCALE_MESSAGE`，不在 app 内写字面量。
  */
 export function getLocaleMessages(locale: LocaleType): Promise<LocaleMessages> {
   return httpClient.get<LocaleMessages>({

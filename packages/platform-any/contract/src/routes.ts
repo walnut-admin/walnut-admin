@@ -10,7 +10,7 @@ export const AuthRoutes = {
   REFRESH: '/auth/refresh',
   PERMISSIONS: '/auth/permissions',
   KEYS: '/auth/keys',
-  // P1-5 会话管理：当前用户自己的会话列表 / 按 sid 踢 / 全端登出
+  // 会话管理：当前用户自己的会话列表 / 按 sid 踢 / 全端登出
   SESSIONS: '/auth/sessions',
   SESSIONS_REVOKE_ALL: '/auth/sessions/revoke-all',
   MFA_STATUS: '/auth/mfa/status',
@@ -41,18 +41,18 @@ export const AuthRoutes = {
   OPAQUE_USER_LOGIN_START: '/auth/opaque/user/login/start',
   OPAQUE_USER_LOGIN_FINISH: '/auth/opaque/user/login/finish',
   OPAQUE_USER_LOGIN_CLIENT_ERROR: '/auth/opaque/user/login/client-error',
-  // P1-9：register 是「已登录用户补挂口令」，再认证后才有资格调用（旧实现的常量缺口）
+  //register 是「已登录用户补挂口令」，再认证后才有资格调用（旧实现的常量缺口）
   OPAQUE_USER_REGISTER_START: '/auth/opaque/user/register/start',
   OPAQUE_USER_REGISTER_FINISH: '/auth/opaque/user/register/finish',
   OPAQUE_USER_CHANGE_PASSWORD_START: '/auth/opaque/user/change-password/start',
   OPAQUE_USER_CHANGE_PASSWORD_FINISH: '/auth/opaque/user/change-password/finish',
-  // P1-9：敏感口令操作前的再认证（OPAQUE 旧口令 / 已验证身份的 OTP），成功后发放
+  //敏感口令操作前的再认证（OPAQUE 旧口令 / 已验证身份的 OTP），成功后发放
   // 一次性 reauth ticket；register / change-password 四个端点都要求同一枚 ticket。
   OPAQUE_USER_REAUTH_START: '/auth/opaque/user/reauth/start',
   OPAQUE_USER_REAUTH_FINISH: '/auth/opaque/user/reauth/finish',
   OPAQUE_USER_REAUTH_OTP_SEND: '/auth/opaque/user/reauth/otp/send',
   OPAQUE_USER_REAUTH_OTP_VERIFY: '/auth/opaque/user/reauth/otp/verify',
-  // P1-9：忘记口令（匿名）—— 发送前校验账号存在/状态；验证码通过后进入 OPAQUE 重置流。
+  //忘记口令（匿名）—— 发送前校验账号存在/状态；验证码通过后进入 OPAQUE 重置流。
   OPAQUE_USER_PASSWORD_FORGET_SEND: '/auth/opaque/user/password/forget/send',
   OPAQUE_USER_PASSWORD_FORGET_START: '/auth/opaque/user/password/forget/start',
   OPAQUE_USER_PASSWORD_FORGET_FINISH: '/auth/opaque/user/password/forget/finish',
@@ -128,9 +128,7 @@ export const SystemEndpointRoutes = {
   DEVICE_INITIAL: '/system/device/initial',
   // device 动作端点：`id` 是**中间路径参数**（server `@Get(':id/current-active-user')`），
   // 常量只能保留占位段（静态段不是完整路由的前缀）。占位语法与 OpenAPI paths 同源
-  // （`{id}`，C9 / D10）：常量值因此可以**直接做 `ApiPath` 实参**，消费面用
-  // `fillRoute(常量, { id })` 填值；route parity 的「带参路由 pattern」断言负责锚定
-  // （Nest 源是 `:id`，比对时两种语法归一为同一占位名）。
+  // （`{id}`，C9 /）：常量值因此可以**直接做 `ApiPath` 实参**，消费面用
   DEVICE_CURRENT_ACTIVE_USER: '/system/device/{id}/current-active-user',
   DEVICE_HISTORY_USERS: '/system/device/{id}/history-users',
   DEVICE_LOCK: '/system/device/{id}/lock',

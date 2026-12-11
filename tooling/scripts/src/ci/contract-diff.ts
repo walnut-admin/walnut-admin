@@ -1,51 +1,12 @@
 /**
  * `pnpm walnut contract:diff` —— 拿 `main` 的 openapi.json 当基线，跑 oasdiff 的 breaking diff
- * （C11 / D11）。
+ * （C11 /）。
  *
  * ## 为什么门禁主体在 CI
  *
  * 契约的破坏性变更只有在**合并前**才拦得住：合并之后 main 自己与自己的基线不再有 diff。
  * 所以 CI 的 openapi job 是权威闸门（`.github/workflows/ci.yml` 里装 oasdiff 后跑本命令），
  * 本地这一段是提前量、按 oasdiff 的**可用性**降级：
- *
- * | 环境 | 有 oasdiff | 有 docker | 都没有 |
- * |------|-----------|-----------|--------|
- * | 本地 | 真跑 | `tufin/oasdiff` 容器里跑 | `SkippedError`（退出码 3，不判红） |
- * | CI（GITHUB_ACTIONS=true） | 真跑 | 同左 | `PreconditionError`（退出码 2，**红**） |
- *
- * CI 的红是有意的：workflow 里装了 oasdiff，装不上说明那份接线坏了；把「工具没装上」读成
- * 「没有 breaking」正是本仓反复防的那种静默失效。
- *
- * ## docker 通道的定性
- *
- * docker 回退**只服务本地**，定位是 best-effort：默认镜像 `tufin/oasdiff:latest`，可用
- * `OASDIFF_DOCKER_IMAGE` 覆盖（钉版本 / 换镜像源）。CI 权威闸门始终用钉版二进制，docker
- * 通道装没装、镜像拉不拉得动都不进入 CI 判据 —— 别把它当第二个权威通道。
- *
- * ## 基线从哪来
- *
- * `git show <ref>:apps/server/openapi.json`，ref 优先 `origin/main`（本地存在的最新远端基线），
- * 其次本地 `main`。都没有（新分支 / 浅克隆 / 只在 PR 上）时**本地**输出提示并跳过；
- * CI 侧由 workflow 先 `git fetch --no-tags --depth=1 origin main`，缺基线按前置条件不满足判红。
- *
- * ## 档位（C12：WARN 收敛后收紧）
- *
- * `--fail-on WARN`：UNIGNORED 的 ERR 与 WARN 都非零退出（INFO 只打计数）。C11 起步档是
- * `--fail-on ERR`、WARN 放行 —— 那会让**新增的 WARN 级 breaking 静默通过**；C12 为存量
- * 80 条 WARN 建了同款账本（见下），档位随之收紧。新增的 WARN 若确实可接受，逐条入账并
- * 在 PR 里说明来源；否则修掉。
- *
- * ## 两份放行账本
- *
- * 1. **ERR 账本**：`tooling/scripts/contract/oasdiff-approved-breakings.txt`（`--err-ignore`）。
- *    当前分支相对 main 的 ERR 级 breaking 里有一部分是**已评审、已执行**的批次变更（C6 的
- *    required / min-max 收紧、C10-2 的 lang enum）。匹配是「方法 + 路径 + 说明文本」的精确
- *    组合：同一端点新增一条**不同**的 ERR 级 breaking 不会被这张表放过去。
- * 2. **WARN 账本**：`tooling/scripts/contract/oasdiff-warn-ignore.txt`（`--warn-ignore`）。
- *    80 条存量 WARN 逐条注明来源批次（C0 / C2 / C6），形态与匹配口径同 ERR 账本。
- *
- * 两份账本都是「相对 main 的一次性账本」：合并进 main 之后这些行自然失效，届时整表清空即可
- * —— 文件缺失或为空都合法，行为 = 无已批准项，直接按 `--fail-on WARN` 出结果。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -97,7 +58,7 @@ function probeCommand(command: string, args: readonly string[]): boolean {
     const result = spawnSync(command, [...args], {
       stdio: 'ignore',
       // 30s 而不是 10s：Windows 上 20MB 的 Go 二进制在杀软扫描 / 满载时启动可超过 10s，
-      // 10s 实测把一次真跑判成「工具缺失」（2026-12-01 本机一次 13s 的 contract:diff 即此）。
+      // 10s 实测把一次真跑判成「工具缺失」（本机一次 13s 的 contract:diff 即此）。
       // 探测失败只会退化成「跳过未验证」，不该因为一台忙机器而误判。
       timeout: 30_000,
       windowsHide: true,
@@ -134,7 +95,6 @@ export type OasdiffRunnerKind = 'binary' | 'docker'
  *
  * 两条通道都显式给 `--fail-on WARN`（**不依赖工具的默认值**：1.41.0 实测默认不断红，
  * 只打印统计）、`--err-ignore`（已批准 ERR breaking 的放行表）与 `--warn-ignore`
- * （存量 WARN 账本）。
  */
 export function oasdiffArgs(
   kind: OasdiffRunnerKind,

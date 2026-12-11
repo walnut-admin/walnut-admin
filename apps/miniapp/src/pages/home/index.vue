@@ -21,7 +21,7 @@ definePageJson({
   // 静态标题只是冷启动占位；运行期由 usePageTitle 按当前语言覆盖
   // （语言包来自后端，见 src/i18n/app-chrome.ts）。
   navigationBarTitleText: '首页',
-  // 本地组件用 JSON 宏显式登记组件的输出路径（D18：页面必须直引 index.vue，
+  // 本地组件用 JSON 宏显式登记组件的输出路径（页面必须直引 index.vue，
   // 且 import 本身不生成 usingComponents）。Wot UI 的 `wd-*` 由 resolver 登记。
   usingComponents: {
     'page-shell': '/components/PageShell/index',
@@ -32,7 +32,7 @@ const { themeClass } = useTheme()
 const shellClass = computed(() =>
   [themeClass.value, TAB_PAGE_SHELL_CLASS].filter(Boolean).join(' '),
 )
-// 导航栏 / 页面标题与 tabBar 同 key：语言包暂无 miniapp.tab.* 时走 fallback（D23）。
+// 导航栏 / 页面标题与 tabBar 同 key：语言包暂无 miniapp.tab.* 时走 fallback。
 const pageTitle = usePageTitle('miniapp.tab.home', '首页')
 
 // 菜单投影的二级入口（R1 fixture；M4 换成真实 /auth/permissions 后如果要在页面里
@@ -106,7 +106,7 @@ const skeletonRows = [
   { width: '86%', height: '28rpx' },
 ]
 
-// --- 共享层探针（Batch 2 的验收面之一）---
+// --- 共享层探针（的验收面之一）---
 // `@walnut/contract` 路由常量、`@walnut/utils` 子路径、`@walnut/types` 类型三者都走
 // resolve.conditions 的 `source` 条件直接吃源码，不再需要旧构建链的 alias hack。
 const apiPathProbe = stripApiPrefix('/w/v1/system/locale/message/zh_CN', 'w', 1)
@@ -130,7 +130,7 @@ onShow(() => {
 })
 
 // 刷新按钮的文案同时承担加载 / 错误态提示：不用 Wot UI 的 `loading` 态，
-// 因为其内部对象形式 v-bind 会被小程序构建忽略、导致 spinner 视觉降级（D20）。
+// 因为其内部对象形式 v-bind 会被小程序构建忽略、导致 spinner 视觉降级。
 const refreshLabel = computed(() => {
   if (status.value === 'loading') return t('miniapp.home.loading', '加载中…')
   if (status.value === 'error') return t('miniapp.home.retry', '重试')

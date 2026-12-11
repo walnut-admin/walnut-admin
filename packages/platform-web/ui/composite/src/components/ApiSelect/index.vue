@@ -30,7 +30,6 @@ const props = defineProps({
   // 值语义与 Radio / Checkbox / Select 同源（`@walnut/hoc/valueCodec`）：`value` 的形态由
   // `valueType` / `multiple` 决定。显式声明而不再 spread `WithValueProps`
   // —— `WithValue` HOC 已删除，这里是本组件自己的受控值契约。
-  // 分隔符序列化（`'1,2'` ⇄ 数组）归 Form 层 codec，本组件不再收 separator。
   value: [String, Number, Boolean, Array] as PropType<
     string | number | boolean | string[] | number[] | boolean[]
   >,
@@ -60,11 +59,11 @@ const total = ref(0)
 const options = ref<OptionDataItem[]>([])
 const valueOptions = ref<OptionDataItem[]>([])
 
-// P5：消息走 UI 层的 inject 座位（`@walnut/ui/message`），不再直连 admin 的 `useAppMessage`。
+//消息走 UI 层的 inject 座位（`@walnut/ui/message`），不再直连 admin 的 `useAppMessage`。
 // 座位必须在 setup 顶层取（`inject` 只在 setup 内可用），监听器里只消费取到的座位。
 const uiMessage = useUiMessage()
 
-// 批次 4-A：界面态（query 是搜索关键字 bag）→ wire 由 toWalnutListParams 转换
+// -A：界面态（query 是搜索关键字 bag）→ wire 由 toWalnutListParams 转换
 const { stateRef: params, resetState } = useState<IWalnutTableListState<Recordable>>({
   page: { page: DEFAULT_PAGE, pageSize: DEFAULT_PAGE_SIZE },
   query: {},

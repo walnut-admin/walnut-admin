@@ -1,24 +1,12 @@
 /**
  * `db:seed:pg` —— 把 `apps/server/db/seed/` 的**初始化数据行**播种进 **PostgreSQL**（CI / 部署接线用）。
  *
- * ## 真源形态（2026-11 批次 5-B 起）
+ * ## 真源形态
  *
  * seed 目录里每个文件就是一个 **PG 行数组**：`{ id, <snake_case 列>, … }`，时间列是 ISO 字符串，
  * jsonb 列是 JSON 值；`sys_user_role` / `sys_role_menu` 这两个 junction 表**各自一个文件**。
  * 于是本文件**不做任何字段映射**（旧 `seed-map.ts` 的 938 行已退役）：文件里是什么列，就写什么列。
  *
- * 列/主键/外键/jsonb 的判据全部**从 PG 元数据读**（`information_schema`），不在这里维护第二份注册表：
- * - 装载顺序 = 表间 FK 的拓扑序（父表先播）；
- * - 自引用 FK（`sys_menu.pid`）按深度稳定排序，保证父行先于子行；
- * - jsonb 列的对象/数组在绑参前 stringify（node-pg 会把 JS 数组序列化成 PG 数组字面量，jsonb 不认）；
- * - junction 表（主键里没有 `id`）走 `ON CONFLICT DO NOTHING`（只补缺不回收），业务表走
- *   `ON CONFLICT (id) DO UPDATE`（整行刷新为 seed 值）。
- *
- * ## 幂等
- *
- * 按主键 upsert：仓是 seed 集合的唯一真源，重放必须收敛到 seed 形态（集成测试每次跑两轮并核对计数）。
- * junction 行 `DO NOTHING`（与旧 seed「不删库里多出来的行」同口径：只补缺，不回收）。
- * app_key 与 admin 口令凭证沿用「缺了才造」的守卫。
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -547,7 +535,6 @@ export async function seedPgAppKeys(
  * `uq_identity (user_id, type, purpose)` upsert，并用同一套协议验证登录握手。
  *
  * `keys` 三件必须与后端同源：`AUTH_OPAQUE_SECRET`（OPAQUE serverSetup）、
- * `USER_ID_ENCRYPTION_KEY` / `USER_ID_HASH_SALT`（① 之后的落库加密与哈希）。
  */
 export async function seedPgAdminCredential(
   pg: Client,

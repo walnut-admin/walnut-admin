@@ -46,7 +46,7 @@ export const AppConstLockMode = LockModeConst
 export type ValueOfAppConstLockMode = ValueOf<typeof AppConstLockMode>
 
 // 作用域值集上收 @walnut/contract/setting；`SCOPE` 是 admin 视图面既有键名，
-// 值取 contract 的 `LOCAL`（即 wire 的 `scope`，C0/D2 已统一）
+// 值取 contract 的 `LOCAL`（即 wire 的 `scope`，C0/ 已统一）
 export const AppConstBasicMode = {
   GLOBAL: WalnutAdminConstAppSettingScopeType.GLOBAL,
   SCOPE: WalnutAdminConstAppSettingScopeType.LOCAL,

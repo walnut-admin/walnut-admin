@@ -13,11 +13,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
  *   3. 开发者工具「设置 → 安全设置」打开了 **CLI / HTTP 调用**（服务端口）。
  *
  * 打开的是**应用根目录**（`apps/miniapp`），不是 `dist`：weapp-vite 不往产物复制
- * `project.config.json`（S10 / D17），DevTools 依据根目录那份的 `miniprogramRoot: "dist/"`
- * 找编译产物。若改成打开 `dist`，DevTools 找不到项目配置。
- *
- * cliPath 可被 `MINIAPP_DEVTOOLS_CLI` 覆盖；端口可用 `MINIAPP_DEVTOOLS_PORT` 覆盖。
- * 未指定端口时交给 automator 自选空闲端口（9420 起），避免残留的自动化窗口占住端口。
  */
 const PROJECT_PATH = path.resolve(import.meta.dirname, '..')
 const DIST_APP_JSON = path.join(PROJECT_PATH, 'dist', 'app.json')
@@ -188,9 +183,6 @@ async function waitForHomeSettled(page: Page) {
  *
  * 登录守卫上线后，未登录用户进入 tab 页会被 `app.vue` 的 onShow reLaunch 到登录页；
  * 而真实 OPAQUE 登录在 DevTools 里无法完成（标准 WebAssembly 缺失 + 服务端 CAP/签名门槛，
- * 见交付报告）。因此这里向 `wx.setStorageSync` 种一枚 **stub token**（形状与
- * `src/api/auth-token.ts` 的 AuthSession 一致），让首页请求与 tab 切换能继续被验证。
- * 登录页本身由前一个用例在**未种 token** 的初始状态下验证。
  */
 async function seedE2EStubToken() {
   await miniProgram!.callWxMethod(
@@ -254,7 +246,6 @@ suite('weapp 冒烟（微信开发者工具 automator）', () => {
     // 组件挂载的运行期查询（page.$ / renderedNodes）在 DevTools 2.02.2611301 上恒为空：
     // page-frame 定向协议返回 null，AppService 的 selector query 不回调（同一构建的
     // 截图能正常渲染三 tab / PageShell / Wot UI）。因此组件断言读构建产物的
-    // usingComponents —— 组件注册本来就是构建期 JSON 行为（AGENTS 的 D18 约束）。
     const homeComponents = readUsingComponents('pages/home/index')
     expect(homeComponents['page-shell']).toBe('/components/PageShell/index')
     expect(homeComponents['wd-button']).toBeTruthy()
@@ -357,7 +348,7 @@ suite('weapp 冒烟（微信开发者工具 automator）', () => {
     await profile.waitFor(500)
     expect(normalizeRoute(await readCurrentRoute())).toBe('pages/profile/index')
 
-    // wevu setup 方法不挂在 Page.prototype 上，callMethod 不可用（D23）；走 AppService evaluate。
+    // wevu setup 方法不挂在 Page.prototype 上，callMethod 不可用；走 AppService evaluate。
     const invoked = (await miniProgram!.evaluate(() => {
       const pages = getCurrentPages()
       const current = pages[pages.length - 1]

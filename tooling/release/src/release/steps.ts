@@ -44,35 +44,24 @@ interface BatteryStep {
 }
 
 /**
- * 全量电池的表。**判据**：`pnpm release` 是净覆盖最广的面，所以 CI 里的质量门禁在这里都要跑一遍。
+ * 全量电池的表。**判据**：`pnpm release` 是净覆盖最广的面，CI 里的质量门禁在这里都要跑一遍。
  *
- * 为什么 `lint` 走 `turbo run lint` 而不是根 `pnpm lint`：两者等价，但显式写 turbo argv 让
- * 「跑的是所有包的 lint 任务」在表里一眼可见。**仓库级文件**（根 `.ts` / `.json` / `.yaml`）的 lint
- * 是**独立的一行** `lint:root`（见下），省掉它就会静默漏掉根级文件的 lint。
- *
- * 为什么 `build` 默认暂缓：镜像构建由 `release.yml` 的 images job 真正承担（那才是交付物），
- * 本地全量 build 是分钟级且需要 `pnpm setup-env` 解密后的 env —— 它拦住的多半是环境没配好，
- * 而不是代码问题。要跑就删掉该行的 `skip` 字段（命令与判据都原样留在表里）。
- *
- * 本表必须**整表被遍历**（`for (const step of RELEASE_BATTERY)`）：把这里改成空数组会让
- * 「表还在、命令没人跑」当场发生。`__tests__/steps.test.ts` 同时钉住遍历与每条 argv。
+ * `lint` 走 `turbo run lint`，仓库级文件（根 .ts / .json / .yaml）的 lint 是独立一行
+ * `lint:root`，省掉就会静默漏掉根级文件。`build` 默认暂缓：镜像构建由 release.yml 的
+ * images job 承担，本地全量 build 分钟级且需要解密后的 env，拦住的多半是环境没配好。
+ * 本表必须整表被遍历（改成空数组会让「表还在、命令没人跑」当场发生）。
  */
 const RELEASE_BATTERY: BatteryStep[] = [
-  // 第 0 步：**本机的 git 钩子还活着吗**。
-  // 为什么只有这里检查得到：`prepush` 本身就是钩子调的 —— 钩子没装时 prepush 根本不会跑，
-  // 所以它保护不了自己。`pnpm release` 是**不经钩子**的入口，是唯一能观察到「本机门禁是否
-  // 已经静默失效」的位置。`lefthook.yml` 顶部那句「发版第 0 步也会调它」描述的就是这里
-  // （补上这里之前，那句话是全仓零自动调用点的**空头承诺**）。
-  // 失败语义是「前置条件未满足」（exit 2）而不是「查出违规」，这正是本仓三态退出码的用法。
+  // 第 0 步：本机的 git 钩子还活着吗。prepush 本身由钩子调用，钩子没装时它保护不了
+  // 自己；`pnpm release` 是不经钩子的入口，是唯一能观察到「本机门禁是否静默失效」的
+  // 位置。失败语义是「前置条件未满足」（exit 2），不是「查出违规」。
   { id: 'hooks', label: 'git 钩子托管校验（pnpm walnut hooks:check）', argv: ['hooks:check'] },
   { id: 'boundaries', label: '架构边界（turbo boundaries）', argv: ['boundaries'] },
   { id: 'circular', label: '循环依赖（madge，apps/server 的 apps + libs）', argv: ['madge:check'] },
   { id: 'lint', label: 'lint（所有包，不排任何包）', argv: ['exec', 'turbo', 'run', 'lint'] },
-  // `types-root` 必须是**独立一行**、且经根脚本跑（`pnpm types:check:root`）—— 它只是根
-  // `package.json` 的脚本，**没有**对应的 turbo 任务，写进 turbo 的 argv 会直接
-  // `Could not find task` 退出。
-  // （`lint-root` **不走**这条路：根 `turbo.json` 定义了 `//#lint:root`
-  //  根任务，它要经 `turbo run lint:root` 才可缓存 —— 别按旧结论改回去。）
+  // `types-root` 必须独立一行、经根脚本跑（`pnpm types:check:root`）：它只是根
+  // package.json 的脚本，没有 turbo 任务。`lint-root` 则走 `turbo run lint:root`，
+  // 根 turbo.json 定义了 `//#lint:root` 根任务，才能缓存。
   {
     id: 'lint-root',
     label: 'lint 根级配置（turbo run //#lint:root）',
@@ -104,7 +93,7 @@ const RELEASE_BATTERY: BatteryStep[] = [
   { id: 'versioning', label: 'workspace 版本锁步（pnpm change check）', argv: ['change', 'check'] },
   { id: 'workflows', label: 'workflow 校验（actionlint）', argv: ['lint:workflows'] },
   // 同上：@walnut/scripts 的 bin。actionlint 只看得见 YAML 与表达式，**看不见 `run:` / `with.script:`
-  // 里的 shell 语法**（2026-09-30 两次实测：注入步骤的三层嵌套引号、带引号 heredoc 的缩进，
+  // 里的 shell 语法**（两次实测：注入步骤的三层嵌套引号、带引号 heredoc 的缩进，
   // 都只能靠发版撞出来）⇒ 逐块 `bash -n`。
   {
     id: 'workflows-shell',
@@ -144,11 +133,9 @@ const RELEASE_BATTERY: BatteryStep[] = [
   // @walnut/api-types 生成物三者锁步。要引导 AppModule（PG/Redis 在线）—— 发版机与
   // 本地 prepush 同一套环境，能跑；CI 没有数据库服务，故 gate-wiring 的 CI 侧走豁免表。
   { id: 'openapi', label: 'OpenAPI 一致性（导出 → 生成 → git diff）', argv: ['openapi:check'] },
-  // 同上（prepush 在 openapi 段之后的契约 lint 段）。Spectral 是 @walnut/scripts 的
-  // devDependency，发版机 `pnpm install` 之后必然可用；它只读 openapi.json，秒级。
-  // contract:diff 刻意**不进**本表：它依赖外部 oasdiff 二进制（或 docker daemon），发版机
-  // 不保证可用；CI 的 openapi job 每次装 oasdiff 后跑同一条命令，是权威触发面
-  // （gate-wiring.test.ts 的 BATTERY_EXEMPT 记了这条口径）。
+  // Spectral 是 @walnut/scripts 的 devDependency，`pnpm install` 后必然可用，只读
+  // openapi.json、秒级。contract:diff 刻意不进本表：它依赖外部 oasdiff 二进制或 docker，
+  // 发版机不保证可用；CI 的 openapi job 是权威触发面。
   {
     id: 'contract-lint',
     label: '契约 lint（Spectral，openapi.json）',
@@ -212,7 +199,7 @@ const RELEASE_BATTERY: BatteryStep[] = [
     label: '包 exports 形态（目标存在 / types 在前 / 与 main 一致）',
     argv: ['lint:exports'],
   },
-  // 同上。发版要**构建**，而这条正是「跑 vite 的脚本没接生成步骤」的守卫 —— 2026-09-24 它把 CI 的
+  // 同上。发版要**构建**，而这条正是「跑 vite 的脚本没接生成步骤」的守卫 —— 它曾把 CI 的
   // `Build admin` 打挂过一次；发版面漏了它，代价是打到一半才发现构建起不来。
   {
     id: 'pre-hooks',
@@ -287,14 +274,8 @@ export function releaseBatterySkips(): { id: string; skip: string }[] {
 /**
  * 电池的**记账口径**（纯函数）：谁没跑、真跑了几条。
  *
- * 为什么单独拎出来：跑电池的那段会真起 pnpm（分钟级），用例碰不到；而这条口径一旦错，
- * 错的是**发版结论本身**。实际发生过：`--skip-gates=<id>` 跳过的段只 `continue`、
- * 不记进未验证，于是 `ranCount`（= 电池总数 − 未验证数）把跳过项算成「真跑通过」——
- * 收尾行替人担保了一件根本没发生的事，事后看日志才发现。
- *
- * 判据只有一条：**没跑的段不许出现在「真跑通过」里**。两种没跑同权 ——
- * `--skip-gates` 显式跳过、子进程退 3（本机缺工具）；差别只在日志里那一行的措辞。
- * 表内 `skip` 暂缓项本来就**不在** `releaseBatteryCount()` 里，故不参与扣减（否则重复扣）。
+ * 这条口径一旦错，错的是发版结论本身：`--skip-gates` 跳过的段若只 `continue`、不记进
+ * 未验证，`ranCount` 会把跳过项算成「真跑通过」，收尾行替人担保一件没发生的事。
  */
 export function releaseBatteryTally(
   skippedByFlag: Iterable<string>,
@@ -373,12 +354,9 @@ export async function runReleaseBattery(
 }
 
 /**
- * 打 tag **之前**跑的门禁。
- *
- * 为什么必需：`release` 自己不跑门禁时，它**完全依赖** `git push` 顺带触发的 pre-push 钩子 ——
- * 而 push 发生在打 tag **之后**。于是「本地全绿、发版成功、CI 的 verify 却红」是可达的，
- * 那时远端已经有一个指向坏提交的 tag。
- * 两个调用点（首发与续跑）都在「打完 tag 之前」：失败 ⇒ 不留本地 tag，改完直接重跑即可。
+ * 打 tag **之前**跑的门禁。release 自己不跑门禁时完全依赖 push 触发的 pre-push 钩子，
+ * 而 push 发生在打 tag 之后 —— 「本地全绿、发版成功、CI verify 却红」是可达的，那时远端
+ * 已有指向坏提交的 tag。两个调用点都在打完 tag 之前：失败不留本地 tag，改完重跑即可。
  */
 async function runReleaseGates(ui: ReleaseUi, target: string, skipGates: SkipGates): Promise<void> {
   if (skipGates === 'all') {
@@ -483,16 +461,8 @@ export function openapiSyncSkipped(skip: SkipGates): boolean {
 /**
  * 把版本号带进 OpenAPI 生成物，**必须在 `git add -A` + commit 之前**跑。
  *
- * 为什么必须：`openapi.json` 的 `info.version` 是从 `apps/server/package.json` 反射出来的 ——
- * `pnpm version -r` 改完版本号它立刻过期。而电池里的 `openapi` 门禁是「重导 → `git diff --exit-code`」：
- * 提交之后再重导，diff 永远非零 ⇒ **每一个**发版都会在 openapi 那一条上失败（v0.2.4 就是靠
- * 事后手工补一个 `chore(server): openapi 版本字段同步 vX.Y.Z` 才过的）。
- * 提交前重导 ⇒ 生成物随本次 release commit 一起进去，门禁那时应当是零 diff。
- *
- * 只修**版本号**这一种必然过期，不顺手把 DTO 改动也卷进来：DTO 改了却没重导是真实违规，
- * 该由门禁红着脸拦下，而不是被发版脚本静默生成。
- *
- * 版本已经一致时直接返回（续跑不重复导，省掉一次分钟级的 AppModule 引导）。
+ * `openapi.json` 的 `info.version` 从 apps/server/package.json 反射而来，`pnpm version -r`
+ * 之后立刻过期；而电池的 openapi 门禁是「重导 → git diff --exit-code」，提交后再重导
  */
 async function syncOpenapiArtifacts(
   ui: ReleaseUi,
@@ -525,11 +495,8 @@ async function syncOpenapiArtifacts(
 }
 
 /**
- * 提交 → 门禁 → 打 tag → 推送。
- *
- * `options.commit` 的语义很关键：只有「版本改动还没提交」时才 `git add -A` + commit —— 否则
- * （例如只是补推失败的那一步）工作区里的东西与本次发版无关，`git add -A` 会把它们卷进一个
- * 假的 release commit。
+ * 提交 → 门禁 → 打 tag → 推送。`options.commit` 只在「版本改动还没提交」时为真：
+ * 补推续跑时工作区里的东西与本次发版无关，`git add -A` 会把它们卷进假的 release commit。
  */
 export async function stepCommitTagPush(
   ui: ReleaseUi,
@@ -564,14 +531,9 @@ export async function stepCommitTagPush(
       ui.log('提交版本变更...')
       // `-C REPO_ROOT`：`git add .` 只覆盖 **cwd** 子树，从子目录跑会漏掉版本改动
       await runArgs('git', ['-C', REPO_ROOT, 'add', '-A'], ui.childOptions())
-      // 提交失败**必须当场中断**，绝不能被 catch 吞成「没有需要提交的变更」。
-      // 走到这里的前提是工作区非空 ⇒ 确实有东西要提交，所以失败只有一种解释：提交本身被拒
-      // （pre-commit 的 lint-staged lint 失败 / 缺 user.email / commit-msg 钩子拒绝）。
-      // 吞掉它的后果是：流程照常打 tag、push，**远端得到一个不含版本号的 vX.Y.Z tag**，
-      // 而人被告知发版完成 —— 这正是本仓最想避免的「绿着却做错了」形态。
-      //
-      // 提交信息必须带 scope：本仓 commitlint 的 `scope-empty: never` 会拒绝 `chore: release …`，
-      // 而 `release` 是保留的基础设施 scope（不是包 scope）。
+      // 提交失败必须当场中断，不能被 catch 吞成「没有需要提交的变更」：流程会照常打 tag、
+      // push，远端得到一个不含版本号的 tag，而人被告知发版完成。提交信息必须带 scope
+      //（`release` 是保留的基础设施 scope），否则 commitlint 的 `scope-empty: never` 会拒。
       await runArgs(
         'git',
         ['-C', REPO_ROOT, 'commit', '-m', `chore(release): v${newVersion}`],

@@ -17,7 +17,7 @@ export const WalnutAdminConstCookieKeys = {
 } as const
 
 /**
- * 非浏览器端的凭据通道（P1-4，2026-12-11）。
+ * 非浏览器端的凭据通道。
  *
  * Web / 桌面壳继续用 HttpOnly cookie；小程序 / 原生 App 没有 cookie jar，改用
  * header 交付 deviceId 与 refresh token（jti）。刷新/登出共用同一套轮换与撤销语义。

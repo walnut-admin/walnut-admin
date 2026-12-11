@@ -57,7 +57,6 @@ const mergeData = ref<{
  * `cloneDeep` 出来的文档），而 `WCodeMirrorMerge` 要的是**文本**。这里统一序列化 —— 顺带修掉一处
  * 一直没被发现的运行时错配：以前那句 `mergeData.value = snapshot` 把对象塞给了文本 prop。
  * （类型上之所以一直没报，是因为 `response.d.ts` 里 `Recordable` **忘了 import**、被 `skipLibCheck`
- * 静默变成 `any`；那条路 2026-09-29 由 `pnpm lint:dts` 堵上了。）
  */
 function toSnapshotText(value: Recordable | undefined): string {
   if (value === undefined) return ''

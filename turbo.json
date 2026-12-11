@@ -2,20 +2,6 @@
   // ─────────────────────────────────────────────────────────────────────────────
   // 缓存边界（改哪个文件会让哪个 task 的缓存失效）：完整判据表见
   // apps/docs/src/zh-CN/content/monorepo/turbo-cache-boundary.md
-  //
-  // 判据的唯一真源是**跑出来的**，不是我们对配置的二次解读：
-  //   pnpm exec turbo run <task> --dry=json → 比对各 task 的 hash；它同时给出每个 task 的
-  //   `inputs`（文件 → 内容哈希）与 `globalCacheInputs`（全局哈希的构成）。
-  // 机械门禁：`pnpm walnut lint:turbo-cache`（walnut-check-turbo-cache），push 前 / CI / 发版三处都跑。
-  //
-  // 三条最容易踩的：
-  //   ① 共享包是**源码直消费**（`exports` 指 `./src/**`）⇒「依赖包源码变了」必须让下游的
-  //      `types:check` 失效 —— 这就是下面 `transit` 任务存在的原因。
-  //   ② 产物目录必须逐个进 `outputs`：漏一个的后果不是报错，而是**缓存命中时静默不产出**
-  //      （turbo 照报 `FULL TURBO` + exit 0，而盘上一个文件都没有）。
-  //   ③ 根 `turbo.json` 按**解析后的语义**进哈希、不按文本：加一条匹配不到任何文件的排除 glob
-  //      不会让任何 task 失效，而真改 `inputs` / `outputs` 会。
-  // ─────────────────────────────────────────────────────────────────────────────
   "$schema": "https://turbo.build/schema.json",
   // ── 本地缓存的自动回收（Turbo 2.10+）──────────────────────────────────────────
   // 上限到了随用随回收，不必再手工清 `.turbo/cache`。
@@ -24,48 +10,41 @@
   // 并发上限。**Turbo 的默认值是 10** —— 本仓 12 核，而 `test` 任务下每个 vitest 进程默认
   // 又会按 CPU 数开 worker ⇒ 两级并发乘起来最坏能到 10×12 个进程。
   // 收到 4 **只收敛 Turbo 这一级**：vitest 的 `maxWorkers` 刻意不设（本机 9.5–11s 无差异；
-  // 小核 CI 上 `'50%'` 会只剩 1 个 worker、反而可能欠配）。判据与两次实测见
-  // apps/docs/src/zh-CN/content/monorepo/turbo.md「不设 vitest 的 maxWorkers」。
   "concurrency": "4",
-  // ── tag 三轴（2026-12-02 · M6 形态 A）────────────────────────────────────────
+  // ── tag 三轴（M6 形态 A）────────────────────────────────────────
   // 轴 = 判据维度：kind（包的角色）/ platform（可被谁依赖）/ layer（预留，仅标记）。
   // 形态 A 用连字符（`kind-app`）而非冒号：`tag-shape` 的小写 kebab 正则不用改，
-  // platform 规则也继续匹配。轴完整性由 `pnpm walnut lint:turbo-cache` 的两条规则守：
-  //   · tag-axis-coverage —— 每包恰好 1 个 kind-* + 1 个 platform-* + 0..1 个 layer-*；
-  //   · tag-axis-value    —— 只许 `kind-{app,lib,tooling,generated}` /
-  //                          `platform-{any,web,node,mini}` / `layer-{infra}`（拼错一个字即红）。
-  //                          platform-mini 是 2026-12-04 M2 新增的小程序轴值（D12）。
   "boundaries": {
     "tags": {
-      // 库只能依赖库 / 生成物 / 工具链（2026-12-02 · C5 起 allow）。
+      // 库只能依赖库 / 生成物 / 工具链（C5 起 allow）。
       // 原 `shared` deny `app` 的语义被 allow 覆盖（`kind-app` 不在 allow 里）。
       "kind-lib": {
         "dependencies": {
           "allow": ["kind-lib", "kind-generated", "kind-tooling"]
         }
       },
-      // 应用 / 宿主不能依赖另一个应用（2026-12-02 · C4 起 deny，当前 0 条 app→app 边）。
+      // 应用 / 宿主不能依赖另一个应用（C4 起 deny，当前 0 条 app→app 边）。
       // 这一轴刻意不设 allow：apps 依赖库、生成物与工具链都是合法的。
       "kind-app": {
         "dependencies": {
           "deny": ["kind-app"]
         }
       },
-      // 工具链包只能依赖工具链包（2026-12-02 · C3 起 allow）。
+      // 工具链包只能依赖工具链包（C3 起 allow）。
       // 工具链是「给仓库自己用、不随业务发布」的叶子：依赖业务包会让工具链反过来被业务语义绑住。
       "kind-tooling": {
         "dependencies": {
           "allow": ["kind-tooling"]
         }
       },
-      // 平台无关包只能依赖平台无关包（2026-12-02 · C2 起由 deny 升为 allow）。
+      // 平台无关包只能依赖平台无关包（C2 起由 deny 升为 allow）。
       // allow 是**传递闭包**语义：新增包若漏了 platform tag，会作为传递依赖直接判红。
       "platform-any": {
         "dependencies": {
           "allow": ["platform-any"]
         }
       },
-      // Node 平台包只能依赖 Node 或平台无关包（2026-12-02 · C4 起由 deny 升 allow）。
+      // Node 平台包只能依赖 Node 或平台无关包（C4 起由 deny 升 allow）。
       // 原 `backend` deny `platform-web` 被它覆盖 —— apps/server 同时声明 platform-node；
       // 而 kind-app 还包含 admin / docs / e2e，不能把「禁 web」挂到 kind-app 上。
       "platform-node": {
@@ -76,35 +55,23 @@
       // 前端（含 admin、docs 与 platform-web 的库）**不得消费 Node 平台包**。
       // 这条规则补的是一个此前**完全不存在**的方向：给 apps/admin 加一条 @walnut/server
       // 依赖时 boundaries 一声不响 —— 前端可以合法地依赖后端包，直到运行时或打包时才炸。
-      // 一条规则同时守住「前端 app」和「前端库」两侧。
-      // 反向断言见 `pnpm walnut lint:turbo-cache`：boundaries.tags 的每个 key 都必须有包声明它。
       "platform-web": {
         "dependencies": {
-          // 前端包只能依赖 web 或平台无关包（2026-12-02 · C4 起由 deny 升 allow）。
+          // 前端包只能依赖 web 或平台无关包（C4 起由 deny 升 allow）。
           "allow": ["platform-web", "platform-any"]
         }
       },
-      // 小程序（微信小程序 / weapp-vite 运行时，2026-12-04 · M2 / D12）。
+      // 小程序（微信小程序 / weapp-vite 运行时，· M2 /）。
       // 小程序运行环境**不是浏览器**：没有原生 DOM / XHR，也没有 Node 的 process / Buffer；
       // Web API 需由 `@wevu/web-apis` 的 Web Runtime 按使用点注入，UI 走 wevu 自己的实现。
-      // 因此它的消费面只放 mini + any：
-      //   · 误引 platform-web 的包（@walnut/client / @walnut/ui…）直接判红；
-      //   · 误引 platform-node 的后端包同理。@walnut/http 2026-12-10 起是 platform-any
-      //     （ADR 0041），miniapp 可以依赖其 Axios 实例与拦截器挂载点。
-      // 这条规则与桌面壳的路线 A（platform-web、不新增 platform-desktop）互认：
-      // 只有小程序新增轴值。反向断言（每个 key 必须有包声明它）由 lint:turbo-cache 守。
       "platform-mini": {
         "dependencies": {
           "allow": ["platform-mini", "platform-any"]
         }
       },
-      // 生成物包（`@walnut/api-types`，2026-11 批次 4 · D9 起在 `packages/generated/` 下）。
+      // 生成物包（`@walnut/api-types`， · 起在 `packages/generated/` 下）。
       // 它由 openapi-typescript 从 `apps/server/openapi.json` 机械产出、**零手写**：
       //   · 不许依赖 app —— 生成物反过来 import 应用代码，等于把生成链变成环；
-      //   · 不许依赖 platform-node —— 后端要的类型真源是 DTO 本身，拿生成物当输入会让
-      //     「DTO 改 → 重导 → 生成物变 → 后端类型变」形成自指的循环
-      //     （原 `generated` deny `backend` 的语义平移：后端两个包都是 platform-node）。
-      // 反向断言（每个 key 必须有包声明它）由 `pnpm walnut lint:turbo-cache` 守。
       "kind-generated": {
         "dependencies": {
           // devDeps 里的 tsconfig / eslint-config 是工具链包，不能只许自身。
@@ -133,9 +100,6 @@
   // `NODE_ENV` **刻意不放在 `globalEnv`**：它必须**可见**（Turbo 的严格模式会剥离未声明的
   // 变量，而它不在内置放行名单里），但**不该进哈希** —— 没有任何 task 的**产物**取决于外部传进来
   // 的这个值（server 的 build 由脚本自己 `cross-env` 设定；Vite / Vitest / VitePress 各自强制
-  // 自己的值）。放进 `globalEnv` 的代价是**整轮缓存作废**。
-  // 判据可重跑：`NODE_ENV=a pnpm exec turbo run build --dry=json` 与 `NODE_ENV=b …` 比 hash，
-  // 应当一个都不变。
   "globalPassThroughEnv": [
     "WORKER_STANDALONE",
     "CI",
@@ -143,18 +107,12 @@
     // 这三个是 `eslint-plugin-turbo` 的 `no-undeclared-env-vars` 抓出来的真缺口（都在 `@walnut/scripts`）：
     //   · `npm_execpath` —— `lib/pnpm-launcher.ts` 靠它定位 pnpm 的真 exe。
     //     被严格模式剥掉 ⇒ 退化成「找不到 pnpm」，且报错信息只会说找不到命令。
-    //   · `PATH` —— 同上那条查找路径的后备。
-    //   · `PREPUSH_CONCURRENCY` —— `prepush.ts` 的并发旋钮（`pnpm prepush` 本身不经 turbo，
-    //     但同一份代码也会在 `@walnut/scripts` 的 turbo 任务里被 import 与测试）。
-    // 三者都「只需可见、不进哈希」：它们不改变任何产物，只决定「去哪找可执行文件 / 开几路」。
     "npm_execpath",
     "PATH",
     "PREPUSH_CONCURRENCY",
-    // `SMOKE_FAIL_API` —— `pnpm walnut smoke:dist` 的**负对照开关**（2026-10-08）：置 `1` 时静态服务把所有
+    // `SMOKE_FAIL_API` —— `pnpm walnut smoke:dist` 的**负对照开关**：置 `1` 时静态服务把所有
     // `/api/**` 按后端真实错误信封应答（500 + `code: 50000`），用来确定性地复现
     // 「空库 ⇒ 签名握手失败 ⇒ 应用必须显示错误屏、而不是白屏」这条链路。
-    // 同样「只需可见、不进哈希」：它不改变任何产物，只决定这次冒烟**期望**看到哪种结果。
-    // （它由 `no-undeclared-env-vars` 抓出 —— 那条规则是对的：未声明的变量在严格模式下会被剥掉。）
     "SMOKE_FAIL_API",
     // 全链路 E2E 的 webServer 复用开关（`apps/e2e/playwright.config.ts`）：置 `1` 才复用
     // 3001 / 4173 上已在监听的进程（默认关闭，理由见该文件注释）。同样只需可见、不进哈希 ——
@@ -163,35 +121,30 @@
     // 全链路 E2E 的测试库封板开关（`apps/e2e/scripts/{run,baseline}.ts`）：
     //   · `E2E_SKIP_BASELINE=1` —— 忽略基线快照、退回全量 prepare（排查基线本身的问题用）；
     //   · `E2E_REBUILD_BASELINE=1` —— 强制全量 prepare + 重新封板（与 `--rebuild-baseline` 等价）。
-    // 两者只决定这一轮怎么准备库，不改变任何 task 产物 —— 只需可见、不进哈希。
     "E2E_SKIP_BASELINE",
     "E2E_REBUILD_BASELINE",
-    // 全链路 E2E 的 Redis 设备键对账开关（`apps/e2e/scripts/run.ts` + `scripts/redis-gc.ts`，P2-2）：
+    // 全链路 E2E 的 Redis 设备键对账开关（`apps/e2e/scripts/run.ts` + `scripts/redis-gc.ts`）：
     // 置 `0` 跳过「库准备之后、按 deviceId 清孤儿键」那一步（默认开）。它只决定这一轮清不清残留键，
     // 不改变任何 task 产物 —— 只需可见、不进哈希。
     "E2E_REDIS_GC",
-    // 全链路 E2E 的 flaky 隔离名单开关（`apps/e2e/playwright.config.ts` + `scripts/quarantine.ts`，P2-1）：
+    // 全链路 E2E 的 flaky 隔离名单开关（`apps/e2e/playwright.config.ts` + `scripts/quarantine.ts`）：
     // 置 `1` 时忽略 `quarantine.json`（默认把名单条目从各 project 的 grepInvert 里排除）。
     // 它只决定这一轮跑不跑隔离用例，不改变任何 task 产物 —— 只需可见、不进哈希。
     "E2E_INCLUDE_QUARANTINE",
-    // 基线 dump / restore 的执行层（`apps/e2e/scripts/pg-container.ts`，P1-1）：
+    // 基线 dump / restore 的执行层（`apps/e2e/scripts/pg-container.ts`）：
     //   · `E2E_PG_CONTAINER` —— 数据栈容器名（默认 e2e-wsl-postgres；通用 compose 是 e2e-postgres；
     //     CI 上不设时按镜像 postgres:18-alpine 解析 service 容器）；
-    //   · `E2E_PG_EXEC_MODE` —— 投递形态覆盖（auto / wsl / docker；Windows + Docker Desktop 用 docker）。
-    // 两者只决定「怎么连容器」，不改变任何 task 产物 —— 只需可见、不进哈希。
     "E2E_PG_CONTAINER",
     "E2E_PG_EXEC_MODE",
-    // 全链路 E2E 的 **stack profile** 选择（`apps/e2e/scripts/stack-profiles.ts`，P1-6 Phase A）：
+    // 全链路 E2E 的 **stack profile** 选择（`apps/e2e/scripts/stack-profiles.ts`， Phase A）：
     // `default`（不设）/ `smoke` / `risk` / `network`。它决定库名、后端 / socket / 静态代理端口、
     // 基线目录与 IP 段 —— 只影响「这一轮连哪套栈」，不改变 task 产物，因此只需可见、不进哈希。
-    // **只接受 profile 名**：不开放端口 / 库名的单独覆盖（任意覆盖会让 assertE2eDatabase 失去意义）。
     "E2E_STACK_PROFILE",
     // 全链路 E2E 自愈用例的**负对照开关**（`apps/e2e/lib/ui.ts` 的 `waitForDeviceHealSettled`）：
     // 置 `1` 时跳过 CAP 求解、收到 40116 立刻带上下文抛错 —— 只用来验证「失败是快速可读的，
     // 而不是挂到 120s 超时」。只决定这一轮怎么等待，不改变任何 task 产物 —— 只需可见、不进哈希。
-    // 生产用例不得设置（它会让本应通过的 U8/U9 必定失败）。
     "E2E_SKIP_CAP_SOLVE",
-    // 发版工具链真正依赖的两个（同样由上面那条规则抓出，2026-09-23）：
+    // 发版工具链真正依赖的两个（同样由上面那条规则抓出）：
     //   · `GITHUB_API_URL` —— `release/src/release/github.ts` 的 GitHub Enterprise 覆盖点；
     //   · `GH_TOKEN` —— `release/src/release/credentials.ts` 的 token 回退来源（gh CLI 的惯例名）。
     "GITHUB_API_URL",
@@ -201,12 +154,9 @@
     // build 产物固定走自定义协议 walnut://）。只决定这一轮加载哪个 URL，不改变任何 task 产物
     // —— 只需可见、不进哈希。
     "ELECTRON_RENDERER_URL",
-    // 桌面壳 P2 的运行时旋钮（`apps/desktop/src/main/{index,loopback}.ts`）：
+    // 桌面壳 的运行时旋钮（`apps/desktop/src/main/{index,loopback}.ts`）：
     //   · `DESKTOP_BACKEND_ORIGIN` —— loopback 服务反代 /api 的上游（默认生产演示站边缘）；
     //   · `DESKTOP_SOCKET_ORIGIN` —— /socket 的上游（缺省回退 backend origin；本机直连时
-    //     后端 socket.io 是独立端口，如 `http://127.0.0.1:5173/walnut-path`）；
-    //   · `DESKTOP_ADMIN_DIST` —— admin 构建产物目录覆盖（P3 打包形态用 extraResources 指过去）。
-    // 三者只决定「这次壳连哪、读哪份 dist」，不改变任何 task 的产物 —— 只需可见、不进哈希。
     "DESKTOP_BACKEND_ORIGIN",
     "DESKTOP_SOCKET_ORIGIN",
     "DESKTOP_ADMIN_DIST",
@@ -219,11 +169,6 @@
     // 移动端 App 的本地调试旋钮（`apps/mobile-app`）：
     //   · `MOBILE_APP_SERVER_URL` —— dev:android 传给 Capacitor 的 live reload 地址（只在这一轮
     //     的 `cap run` 里存在，绝不进 capacitor.config.ts 的提交内容）；
-    //   · `MOBILE_APP_ALLOW_MIXED_CONTENT` —— build:android 打开 WebView mixed content，供 http 本机后端；
-    //   · `MOBILE_APP_ANDROID_SCHEME` —— build:android 把页面 scheme 降到 http，绕开 WebView 的
-    //     mixed-content 拦截（实测仅开 allowMixedContent 仍被拦）；
-    //   · `MOBILE_APP_DEV_HOST` / `MOBILE_APP_DEV_PORT` —— dev-android 脚本的宿主地址 / 端口。
-    // 这些只决定「这次调试连哪、装哪个壳」，不改变 turbo 的任何 task 产物 —— 只需可见、不进哈希。
     "MOBILE_APP_SERVER_URL",
     "MOBILE_APP_ALLOW_MIXED_CONTENT",
     "MOBILE_APP_ANDROID_SCHEME",
@@ -235,7 +180,6 @@
     // 集成测试的每轮身份（globalSetup 写入 `process.env`，worker 的 setupFiles / app config 读取）：
     //   · `WALNUT_IT_RUN_ID` / `WALNUT_IT_DATABASE_NAME` —— 本轮 run 身份与 PG 库名；
     //   · `APP_REDIS_DB` / `APP_CACHE_PREFIX` —— 测试 Redis 逻辑库与键前缀（生产缺省 0 / WALNUT_CACHE）。
-    // 只决定「这一轮连哪个库 / 清哪些键」，不改变任何 task 产物 → 只需可见、不进哈希。
     "WALNUT_IT_RUN_ID",
     "WALNUT_IT_DATABASE_NAME",
     "APP_REDIS_DB",
@@ -251,14 +195,6 @@
     // 根级文件的 lint。**没有对应的 workspace 包**（`//#` = 根任务），所以它是一个独立任务，
     // 不会跟着任何包的 `lint` 跑；用 `turbo run lint:root` 调它才会命中缓存。
     //
-    // `inputs` 与命令表里 `lint:root` 那三个 glob **逐字一致**（`eslint *.ts *.json *.yaml`）——
-    // 这是本任务唯一需要记住的规矩，也是两个坑的分界线：
-    //   · 写成 `$TURBO_ROOT$/**` 再逐条排除 ⇒ 那些「随运行变化」的目录（`.turbo`、各包的
-    //     `dist`、`node_modules`）漏排一个，缓存就**永不命中**（每次 push 都真跑）；
-    //   · 排过头（比如顺手排掉 `packages/**`）⇒ 根 eslint 配置 import 的东西不进缓存键，
-    //     改完规则却回放旧结论 —— **门禁假绿**（参考仓实测踩过这个方向）。
-    // 实测（2026-09-23）：这三个 glob 在根目录命中 9 个文件，`eslint` 实际检查的正是这 9 个。
-    // 门禁 `walnut-check-turbo-cache` 的第 8 条不变量会把「命令表的 glob」与「task inputs」对起来。
     "//#lint:root": {
       "outputs": [],
       "inputs": ["$TURBO_ROOT$/*.ts", "$TURBO_ROOT$/*.json", "$TURBO_ROOT$/*.yaml"]
@@ -266,17 +202,6 @@
     // 传递节点（**没有对应脚本**，只是个图节点）。存在的唯一理由：
     // `dependsOn: ["^build"]` 只能把「上游的 build 产物」串进哈希，而下游 `types:check`
     // 读的是共享包的**源码 / 类型真源**（`exports` 的 `types` 与 `source` 条件都指向 `src`）：
-    // contract / utils-core 现在真构建（tsdown 出 dist 双模），但类型解析仍走 src；
-    // types / client / http 的 `build` 迄今只是一句 echo。两种形态下 `^build` 都盖不住
-    // 「依赖包源码变了」。
-    // 2026-09-23 实测（改 `packages/platform-any/types/src/index.d.ts` 一行注释）：
-    //   加 transit 之前 → 只有 14 个 task 失效，`@walnut/admin#types:check` **纹丝不动**
-    //                     （它 `dependsOn: []`，而依赖包源码不在它的 inputs 里）⇒ 回放假绿
-    //   加 transit 之后 → 上游源码进哈希，`types:check` 正确失效
-    // `transit` 自己带 `^transit`，于是「上游的 inputs」沿依赖图逐级并进本节点的哈希。
-    // 只挂给 `types:check`：`test`/`build` 走 `^build` 已经覆盖（上游 build 任务的 inputs
-    // 就是包内文件）；`lint` **刻意不挂** —— ESLint 不跨包跟随 import，
-    // 依赖包源码变化不该让下游重 lint（挂了会让 lint 缓存命中率大跌）。
     "transit": {
       "dependsOn": ["^transit"],
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md"],
@@ -292,9 +217,6 @@
       // `env-local/**` 必须显式写：Vite 的 `envDir` 就是它（apps/admin/build/constant.ts），
       // 但它**被 gitignore**，所以 `$TURBO_DEFAULT$` 看不见它 —— 也就不进哈希。
       // 后果：改一份解密后的 .env（或重跑 `pnpm setup-env` 换了值）→ 构建**不失效** →
-      // 打出来的包内联的是旧 `VITE_*`。2026-09-23 实测：显式 glob **能**盖过 gitignore
-      // （加上后 admin#build 的输入从 748 → 752，多出的正是 env-local 下那 4 个文件）。
-      // 该 glob 是包内相对路径，只对真有 `env-local/` 的包生效。
       "inputs": [
         "$TURBO_DEFAULT$",
         "env-local/**",
@@ -308,17 +230,6 @@
     // 产物目录的「清空」必须发生在缓存边界**之外**：turbo 的缓存恢复是 additive 的 ——
     // 只把缓存里的文件写回去，**不删**目录里多出来的旧文件；而 Vite 的 emptyOutDir 只在真跑
     // 构建时生效。于是「改样式 → 构建 → 还原 → 再构建（缓存命中）」会在产物目录里留下
-    // 两套 hash chunk（P2-C 的「旧分块累积」就是这个）。
-    //
-    // 两条 clean 都设 cache:false（每次都跑）、并作为**同包构建任务的依赖**先执行：缓存命中时它
-    // 清目录、turbo 再恢复 = 精确产物；未命中时它先清、Vite 再空目录构建。
-    //   · clean:stage —— build:stage 的依赖，清 `dist-staging`（2026-11-25，见 turbo-cache-boundary §4.8）；
-    //   · clean:build —— build 的依赖，清 prod 的 `dist`（2026-11-26 收尾，2026-12-04 扩到桌面 / 移动端）。
-    // **判据是「产物里有没有随内容变化的文件名」，不是「这个包也构建」**：hash chunk 是 Vite 产物
-    // 的风险，additive 恢复会留下旧分块；固定名的编译产物（`dist/*.cjs`、`dist-stage/**`）不会。
-    // 因此 clean:build 跟着「Vite 哈希产物」走：admin 的 `dist`、desktop 的 `dist`（含 main / preload /
-    // renderer 三段，renderer/assets 带 hash）、mobile-app 的 `dist`；其余包不定义，免得白付一次 rimraf。
-    // apps/docs 的 `.vitepress/dist` 同样是 Vite 哈希产物，本轮未接入（不在当前 arc 范围内），后续按同一判据补上。
     "clean:stage": {
       "dependsOn": [],
       "cache": false
@@ -332,7 +243,6 @@
       // 两个 staging 产物目录都要在这儿：admin 的由 `VITE_BUILD_OUT_DIR` 决定、实际值是
       // `dist-staging`；server 的由 `infra/nest/stage.json` 的 `compilerOptions.outDir` 决定、
       // 实际值是 `dist-stage`（里面再套一层 `apps/api/src`，那是 Nest monorepo 的 root 决定的）。
-      // 漏掉任何一个的后果都是**静默**的 —— 2026-09-23 实测见文件头 ②。
       "outputs": ["dist/**", "dist-staging/**", "dist-stage/**", ".vitepress/dist/**"],
       "inputs": [
         "$TURBO_DEFAULT$",

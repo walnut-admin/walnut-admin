@@ -7,14 +7,14 @@ import { join, resolve } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 
 /**
- * 桌面壳 P2 冒烟：真 Electron 窗口 + 真 loopback 服务 + **本机真实 NestJS 后端**。
+ * 桌面壳 冒烟：真 Electron 窗口 + 真 loopback 服务 + **本机真实 NestJS 后端**。
  *
  * 后端由 playwright.config.ts 的 webServer 起在 3300 / 5199（不碰 dev 的 3000 / 5173），
  * 这条链路覆盖：静态承载 → /api 反代（OPAQUE 登录、鉴权请求）→ /socket 反代（socket.io
  * 轮询 + WebSocket upgrade）→ 登录态与 MFA。
  *
  * 托盘 / deep link 聚焦这类系统层交互仍以手动验证留档（win32 托盘没有稳定的可观测面）；
- * deep link 的单实例行为由主进程日志验证，见计划 P2 的落地记录。
+ * deep link 的单实例行为由主进程日志验证，见计划 的落地记录。
  */
 const require = createRequire(__filename)
 /** electron 包在 Node 里 require 出来的就是可执行文件路径。 */

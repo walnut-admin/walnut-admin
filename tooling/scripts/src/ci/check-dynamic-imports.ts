@@ -3,43 +3,10 @@
  *
  * ## 为什么需要它
  *
- * 2026-11 修掉了一个活了 4 个月的线上缺陷：`apps/admin/src/components/UI/Form/.../componentMap.ts`
+ * 修掉了一个活了 4 个月的线上缺陷：`apps/admin/src/components/UI/Form/.../componentMap.ts`
  * 用四个工厂按「目录名 == 组件名」拼路径（`import(…${key}/index.ts)`）。三个组件被搬进
  * `@walnut/ui` 之后，路径仍指向 `apps/admin/src/components/UI/` —— 结果：
  *
- * - `tsc / vue-tsc` **看不见**：说明符不是字面量 ⇒ 拿不到可解析模块 ⇒ 不做存在性检查；
- * - `vite build` **绿**：`@rollup/plugin-dynamic-import-vars` 把它展开成一张 glob 表，
- *   表里没有的 key 到**运行期**才抛 `Unknown variable dynamic import`；
- * - 于是 `Base:Switch`（全仓 63 处使用）在页面上静默不渲染 —— 不报错、不占位。
- *
- * 这条门禁补的就是「没有人看得见」那一格：拼出来的说明符**静态扫描就能发现**，成本毫秒级。
- *
- * ## 判据（宁可漏报，不可误报）
- *
- * 只报两类「bundler 无法在构建期确定目标」的形态：
- *
- * 1. **模板字面量里带插值**：`import(`…${expr}…`)` —— 目标随运行值而变；
- * 2. **非字面量说明符**：`import(someVar)` —— 同上。
- *
- * **不报**的形态：
- *
- * - `import('…')` / `import("…")` —— 字符串字面量；
- * - 不含 ${ 的纯模板字面量（等价常量，Vite 视作静态说明符）；
- * - `import.meta.glob('…')` —— 不是 `import()` 形态；
- * - **注释**与**字符串正文**里的 `import()` —— 扫描前把注释抹成等长空白，并额外标记出
- *   「处在字符串/模板正文里的位置」；命中点落在正文里就跳过。
- *   （这一条是实测补的：`apps/server/eslint.config.ts` 的一句 ESLint message 里写了
- *   `import()`，第一版把它当成了违规。）
- *
- * ## 扫描面（为什么排掉这几类）
- *
- * | 排掉的 | 理由 |
- * |--------|------|
- * | `*.spec.ts` / `*.test.ts` | 测试**故意**按路径动态加载夹具（`await import(pathToFileURL(file).href)`），不是运行时代码 |
- * | 每个 app 的 `build/` 目录 | 构建期 Node 工具（如 iconify 图标集按名读取），在 Node 里跑、不进产物 |
- * | 源码树里的 `public/` 目录 | 原样搬运的第三方静态资产（minified vendor bundle），不改写 |
- *
- * 排掉之后 `ALLOWED` 保持**空表** —— 真正需要豁免时逐条写理由，别往路径前缀里塞。
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -144,11 +111,6 @@ function isRegexStart(src: string, index: number): boolean {
  *
  * 为什么要掩码：说明符本身就在引号/模板里，所以字符串**必须保留**（否则要查的东西被自己抹掉了）；
  * 但反过来，字符串正文里出现的 `import()`（例如一句 ESLint message）又不是代码 —— 靠掩码区分。
- *
- * 正则字面量也走「正文」：`const re = /['"]/` 里的引号若按字符串定界符处理，会把状态机带偏，
- * 让后续 `//` 注释被当成代码（假红）。正则体按数据标记，不参与 import 匹配。
- *
- * 已知边界：模板字面量里的 ${ … }` 内部当正文处理（保守漏报，不会误报）。
  */
 export function maskSource(src: string): Masked {
   const chars = src.split('')

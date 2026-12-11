@@ -6,14 +6,7 @@
  * 新账号在拿到口令前无法登录，是个鸡生蛋。解法不是绕过管理端，而是用**管理员的
  * 「设置初始口令」通道**：`POST /auth/opaque/admin/password/update/{start,finish}`
  * （root 调用，按 userId 定位）—— 服务端 `finishChangePassword` 对无口令用户
- * **upsert 建 password identity**（2026-11-26 修复：此前 update 未命中静默 no-op，
- * 本 fixture 只能自己按 `finishRegister` 的口径加密后直写库）。
- *
- * 因此这里只做 OPAQUE **客户端**的两步，服务端那半（registrationResponse / 落库加密）
- * 全部走真实端点 —— fixture 不再复刻 AES-GCM/HMAC 口径，也不再需要建号时直连 PG 写
- * identity。之后所有用例都走**真实协议登录**（设备登记 → CAP → 签名握手 → OPAQUE），
- * 不伪造 AT / 会话。这与 prepare-db 的 `--admin --password` 是同一类 fixture：只补
- * 「管理端没有一次建号带口令的单端点」的缺口，不改变被测行为。
+ * **upsert 建 password identity**（修复：此前 update 未命中静默 no-op，
  */
 import type { SystemUser } from '@walnut/api-types'
 import { randomBytes } from 'node:crypto'
@@ -83,10 +76,6 @@ export async function deleteLoginableUser(user: Pick<LoginableUser, 'userName'>)
  *
  * 与建号时设初始口令是同一条端点（无口令用户是 upsert），区别只在**时序**：这条用在
  * 「用户已有口令且在线」的场景 —— 服务端 finish 之后会按 `security-policy` 触发
- * 全设备 RT 吊销 / 会话与权限缓存清扫 / socket FORCE_QUIT（updatePass 策略）。
- * force-quit 旅程（J5）靠的就是这个副作用；返回 `true` 即服务端已完成整条链。
- *
- * 调用方必须是持有 `system:user:pass:update` 的管理端身份（root 短路）。
  */
 export async function setUserPasswordViaAdmin(
   root: WalnutProtocolClient,
@@ -101,11 +90,6 @@ export async function setUserPasswordViaAdmin(
  *
  * 客户端只跑 OPAQUE 那半（startRegistration / finishRegistration）；服务端半
  * （createRegistrationResponse、AES-GCM + 盐化 HMAC 落库）全在进程内发生 ——
- * 这条通道同时就是「无口令用户设初始密码」的用例（`finishChangePassword` 的
- * upsert 语义），fixture 不再需要从 `.env.stage` 取加密密钥/盐，也不直连 PG。
- *
- * identifiers 必须与服务端 `app.name` 一致（`client: userName` 是 OPAQUE
- * userIdentifier）；漂移的症状是登录 `startLogin` 40103。
  */
 async function installInitialPassword(
   root: WalnutProtocolClient,

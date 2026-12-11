@@ -1,18 +1,9 @@
 /**
  * 提交 → 包归属，以及 workspace / fixed 组的机械审计。
  *
- * 本模块在本仓的性质与参考仓不同，值得先说清：本仓是**单一 fixed 组**（全部 workspace 包永远同版本），
- * 所以「归属到哪个包」不再影响版本号 —— 只要产生**一条**意图，整组就会被 bump 到同一个新版本。
- * 因此本模块真正决定的事情只有一件：**这条提交要不要产生意图**（= 要不要发版）。
- * 包名清单仍要写对，因为它进 `pnpm change` 的 argv、并由 `pnpm change check` 核对。
- *
- * 归属规则（按优先级）：
- *   ① **路径优先**：提交改动的文件落在哪个包目录下（最长前缀）；一个提交可以命中多个包。
- *   ② **scope 兜底**：路径一个包都没命中时，用 commit scope 查表（`type(包名): …`）。
- *   ③ **否则不产生意图**：基础设施 scope（docker / deploy / pnpm / release）、未在册的 scope、
- *      以及只动了仓库级文件（根配置、`.github/`、`deploy/`、文档站配置…）的提交 ——
- *      它们不该带动产品版本号。这一条是刻意设计，不是「变更丢失」：
- *      凡真动了某个包的文件，① 就会命中。
+ * 本仓是单一 fixed 组，归属到哪个包不影响版本号 —— 真正决定的是「这条提交要不要产生
+ * 意图」。归属按优先级：路径最长前缀 → commit scope 查表 → 不产生意图（基础设施 scope、
+ * 未在册 scope、只动仓库级文件）。最后一档是刻意设计：凡真动了某个包的文件，路径就会命中。
  */
 
 import type { ParsedCommit } from './commit-intent.ts'
@@ -26,13 +17,9 @@ import { parse as parseYaml } from 'yaml'
 import { BUMP_MAP } from './commit-intent.ts'
 
 /**
- * commit scope（括号内的名字）→ workspace 包名。与 `@walnut/commitlint-config` 的包名段同口径。
- *
- * **表里每个值都必须是真实存在的 workspace 包** —— 指向一个已删除的包时，scope 兜底会为它写出
- * 一条版本意图（`pnpm change` 的 argv 里出现幽灵包名）。`attribution.test.ts` 用
- * `workspacePackages()` 反过来钉住这条不变量；2026-09-23 就是靠它查出 `'tooling': '@walnut/tooling'`
- * 这条陈尸（`@walnut/tooling` 早已拆成多个包）。
- *
+ * commit scope（括号内的名字）→ workspace 包名。与 commitlint 的包名段同口径。
+ * 每个值都必须是真实存在的 workspace 包：指向已删除的包会让 scope 兜底写出幽灵版本
+ * 意图。`attribution.test.ts` 用 `workspacePackages()` 反过来钉住这条不变量。
  * 导出仅为让那条不变量可测。
  */
 export const SCOPE_TO_PACKAGE: Record<string, string> = {
@@ -81,16 +68,10 @@ export interface WorkspacePackage {
 }
 
 /**
- * 枚举 workspace 包 —— 从**盘上**现算（跟踪面 ∪ 未跟踪但未被忽略），不维护手写清单。
- *
- * 为什么走 git 而不是纯文件系统遍历：这样能自动排除 `node_modules`、`dist` 等被忽略的目录，
- * 不需要在本模块里再维护一份忽略清单。
- *
- * 为什么带 `--others`：pnpm 解析 workspace 时读的是盘上的 `package.json`。新增一个包、还没提交
- * 就发版时，只看跟踪面会把那个包判成「工作区不存在」，于是 fixed 组审计报出假警（实测踩到）。
- *
- * `lsFilesWithUntracked` 在 git 跑不动时是**抛**而不是返回空集：把「扫描面未知」静默收敛成
- * 「没有包」会让发版逻辑以为自己在一个空仓库里工作。
+ * 枚举 workspace 包 —— 从盘上现算（跟踪面 ∪ 未跟踪但未被忽略），不维护手写清单。
+ * 走 git 能自动排除 node_modules / dist；带 `--others` 是因为新增包未提交时也要算进
+ * fixed 组，否则审计会报假警。git 跑不动时抛错而不是返回空集：把「扫描面未知」静默
+ * 收敛成「没有包」会让发版以为自己在一个空仓库里工作。
  */
 export function workspacePackages(): WorkspacePackage[] {
   const packages: WorkspacePackage[] = []
@@ -178,11 +159,9 @@ export interface FixedGroupAudit {
 }
 
 /**
- * 机械审计 fixed 组与实际 workspace 的一致性。
- *
- * 为什么要有它：`versioning.fixed` 是手写清单，新增/改名一个 workspace 包时最容易漏改。
- * `pnpm change check` 只校验「已在组内的包版本是否锁步」，**不校验是否所有包都在组内** ——
- * 漏登记的那个包会安静地脱离锁步，直到某天发版打出一个版本号对不上的 tag。
+ * 机械审计 fixed 组与实际 workspace 的一致性：`versioning.fixed` 是手写清单，新增 /
+ * 改名包最容易漏改。`pnpm change check` 只校验组内版本锁步，不校验是否所有包都在组内 ——
+ * 漏登记的包会安静地脱离锁步，直到发版打出对不上的 tag。
  */
 export function auditFixedGroup(
   packages: WorkspacePackage[] = versionedPackages(),
@@ -212,34 +191,12 @@ export interface AttributionContext {
 }
 
 /**
- * 基建提交的**载体包**：只动仓库级 / 基础设施文件的提交，意图挂在这个**真实包**上。
+ * 基建提交的**载体包**：只动仓库级 / 基础设施文件的提交，意图挂在真实包 `@walnut/scripts` 上。
  *
- * ## 为什么需要一个载体（而不是自造一个 `infra` 桶）
- *
- * 第一版我用了自造的 `INFRA_BUCKET = 'infra'`，想让 changelog 里出现一个"基建"归属 —— **错的**：
- * 意图文件是 changesets 格式、由 `pnpm change` 写，而 pnpm 要求包名必须是**本 workspace 可发布的包**，
- * 自造名字直接被拒：
- *
- * ```
- * ERR_PNPM_VERSIONING_UNKNOWN_PACKAGE  × infra is not a releasable package of this workspace
- * ```
- *
- * （2026-09-30 用户实跑 `pnpm release` 撞到，第 1 步就停。）
- *
- * ## 为什么是 `@walnut/scripts`
- *
- * 它是拥有 CI / 门禁 / 构建脚本的那个包，基建改动与它的职责最近。本仓是**单一 fixed 组**，
- * 所以挂给谁**不影响版本号**（任何一条意图都会让整组一起升），只决定这条意图记在哪个包的账上；
- * 意图正文里仍带着 `scope: 主题`（如 `release: bake 的 dockerfile…`），读起来不会认错。
- *
- * ## 为什么原先的"不产生意图"要改掉
- *
- * 一次 `fix(release)` 只改了 `.github/workflows/release.yml` + `docker-bake.hcl` + `deploy/README.md`
- * （修的正是**发版构建失败**本身），按旧口径它既不进 changelog、也不产生版本升级 ⇒ **修复合不进去**，
- * "下次发版自动带上"成了死循环。基建也是交付物，按同样的 type 规则参与版本升级。
- *
- * 仍然不产生意图的只剩两种：**没有改任何文件**（空提交）、以及 **type 本身是 skip**
- * （`docs` / `chore` / `style` / `test` / `build` / `ci` —— 在 `commit-intent.ts` 的 `BUMP_MAP` 里）。
+ * 自造桶名会被 pnpm 拒（`ERR_PNPM_VERSIONING_UNKNOWN_PACKAGE`）；固定组下挂给谁不影响
+ * 版本号，只决定意图记在哪个包的账上。它拥有 CI / 门禁 / 构建脚本，与基建改动职责最近。
+ * 基建也是交付物：按 type 规则参与升级，否则发版构建的修复会永远合不进去。
+ * 仍不产生意图的只有空提交与 skip 类型（docs / chore / style / test / build / ci）。
  */
 export const INFRA_CARRIER = '@walnut/scripts'
 

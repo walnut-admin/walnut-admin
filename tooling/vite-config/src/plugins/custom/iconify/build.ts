@@ -33,9 +33,6 @@ async function generateBuildSvg(customPrefix: string): Promise<ICustomSvg> {
  * Unlike development environment which can read directly from node_modules,
  * here we need to read files and parse to generate icon string array,
  * then write to 'virtual:icon/list' for icon picker use
- * @param {IconifyPluginOptions} options - Plugin options
- * @param {string[]} customIcons - List of custom icons
- * @returns {Promise<string[]>} Array of icon strings, e.g. ['mdi:home','mdi:account']
  */
 async function generateBuildIconListAll(options: IconifyPluginOptions, customIcons: string[]) {
   console.time('Build Icon List All')
@@ -77,9 +74,6 @@ async function generateBuildIconListAll(options: IconifyPluginOptions, customIco
  * Scan all .vue, .ts, .tsx files in the project using tinyglobby,
  * then parse file content to extract all icon strings,
  * finally deduplicate and assign to listCodeCache
- * @param {IconifyPluginOptions} options - Plugin options
- * @param {string[]} customIcons - List of custom icons
- * @returns {Promise<string[]>} Array of used icon strings
  */
 async function generateBuildIconListUsedInApp(
   options: IconifyPluginOptions,

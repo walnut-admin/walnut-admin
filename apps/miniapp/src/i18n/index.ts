@@ -14,11 +14,6 @@ import { isLocaleMessages, resolveMessage } from './messages'
  *
  * 取舍：
  *   · 启动时把当前语言与 zh_CN 兜底包拉到内存，并写 `wx.setStorageSync` 缓存；
- *   · 网络失败时读缓存，缓存也没有则 `t()` 退到调用方 fallback / key，不白屏；
- *   · `t()` 读取的是 `wevu` 的 ref，模板 / computed 中调用会自动追踪并随语言切换重渲染。
- *
- * 存储键前缀 `WALNUT_MINI_*` 是本端本地偏好，不是跨端 wire 协议，因此不放进 contract；
- * token 键反过来必须用 contract 的 `WalnutAdminConstAppTokenKey`（见 `@/api/auth-token`）。
  */
 
 export const LOCALE_STORAGE_KEY = 'WALNUT_MINI_LOCALE'

@@ -12,18 +12,6 @@ import { t } from './index'
  *   · 页面标题由各页 `usePageTitle()` 在 `onShow` / 语言变化时 `wx.setNavigationBarTitle`。
  *
  * tabBar 有两条渲染路径（方案 C）：
- *   · `CUSTOM_TAB_BAR = true`（当前）：`tabBar.custom` 渲染 src/custom-tab-bar，
- *     `wx.setTabBarItem` 按官方语义失效 —— 这里改为把最新投影 / 语言 / 主题推给
- *     当前页的 custom-tab-bar 实例；
- *   · `CUSTOM_TAB_BAR = false`（降级）：原生 tabBar 用 `wx.setTabBarItem` 覆盖文案与
- *     图标。原生接口**不能改顺序 / 隐藏**，这两项与投影的差距保留（成员集合仍由
- *     registry 的 tabBar.list 决定）。
- *
- * 只用同步的 `wx.*` 调用，不引入第三方路由 / 状态框架；失败静默（tabBar 尚未创建、
- * 页面栈未就绪、低版本基础库），页面内容本身不受影响。
- *
- * tabBar 的 key 目前不在后端语言包里（`miniapp.tab.*`），走 `t()` 的 fallback 分支；
- * 后端补词条后无需改代码即可生效（见 MIGRATION-DECISIONS D23）。
  */
 
 /** 按当前语言 / 菜单投影刷新 tabBar（启动语言包到达后 / 用户切换语言后调用）。 */

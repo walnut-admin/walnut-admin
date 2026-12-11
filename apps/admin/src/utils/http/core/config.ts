@@ -13,7 +13,6 @@ const { httpUrl } = useAppEnvProxy()
  *
  * 适配器拿到的 `response.data` 可能是已解析对象、也可能是未解析 JSON 字符串
  * （fetch adapter 的行为取决于 responseType），两种形态都要认；解析失败按「非成功」处理
- * （与迁移前 `parseResponseCode` 的 `null !== SUCCESS` 等价）。
  */
 function isBusinessSuccess(data: unknown) {
   try {

@@ -84,7 +84,6 @@ describe('迟到的 401 不清掉新会话（退出后快速重登 / signout 响
   // Node 里没有 wx：setAuthSession 的空值写入会失败，store 用内存态兜底，
   // 正好让这些用例能控制「当前 token」而不需要 mock 微信全局。
   // 上一个 describe 的 `request` spy 会残留（isolate: false）：每个用例先恢复，
-  // 否则「未调用 request」的断言会被前一个用例的调用记录污染。
   beforeEach(() => {
     vi.restoreAllMocks()
     clearAuthSession()

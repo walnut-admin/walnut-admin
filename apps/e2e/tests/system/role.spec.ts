@@ -7,13 +7,6 @@
  *   junction 读出的 menus / deptIds + usersCount）。这就是 R2 时发现的「别在 list 行上断言关联」；
  * - create/update 的 menus / deptIds 走 `sys_role_menu` / `sys_role_dept` junction，update 时
  *   `menus` 未给不动、给了整组替换（`role.basic.repository.ts`）；
- * - 角色授权/停用 → `findUserIdsByRoleId` 反查成员，提交后 `delPermissionsForUser`
- *   （`AUTH:PERMISSIONS:<userId>:*`）—— 用户下次 `/auth/permissions` 按新授权重算（P2-16）；
- * - 用户角色整组替换 → 同一把缓存失效（`user.crud.service.update`）；
- * - **没有 delete 端点**（controller 只有 create/read/update/list；角色删除不在当前 API 面）。
- *
- * 用户怎么来的：`POST /system/user` 建号不带口令；E2E 用 `lib/account-fixtures.ts` 的
- * OPAQUE 注册链补一份 password identity，然后**真实协议登录**（见该文件头注释）。
  */
 import type { SystemRole, SystemUser } from '@walnut/api-types'
 import type { SystemRoleListPage } from '../../lib/protocol/api-types.ts'
@@ -145,7 +138,7 @@ test(
       const detailWithUser = await root.root<SystemRole>('GET', `${SystemRoutes.ROLE}/${roleId}`)
       expect(detailWithUser.usersCount, '角色挂上用户后 usersCount 仍为 0').toBe(1)
 
-      // ③（2026-11）：用户详情响应直出 roles（uuid 数组，与 roles_list 同源）——
+      // ③：用户详情响应直出 roles（uuid 数组，与 roles_list 同源）——
       // 关联证据不再需要绕道角色详情的 usersCount（两条断言都留：各有各的语义）。
       const userDetail = await root.root<SystemUser>('GET', `${SystemRoutes.USER}/${user.id}`)
       expect(userDetail.userName).toBe(userName)
@@ -220,7 +213,7 @@ test(
         '角色授权变化后用户的 AUTH:PERMISSIONS 缓存没有被清',
       ).toEqual([])
 
-      // P0-2：角色授权变化 INCR 授权版本 —— 旧 AT 下一次请求 40120，先 refresh
+      //角色授权变化 INCR 授权版本 —— 旧 AT 下一次请求 40120，先 refresh
       await userClient.refresh()
       const afterRoleUpdate = await permissionStrings(userClient)
       expect(afterRoleUpdate, '角色改授 B 后权限串没有变化').toContain(PERM_B)
@@ -237,7 +230,7 @@ test(
         '用户角色整组替换后 AUTH:PERMISSIONS 缓存没有被清',
       ).toEqual([])
 
-      // P0-2：用户 roles 整组替换同样 INCR 版本，先 refresh 再重拉权限
+      //用户 roles 整组替换同样 INCR 版本，先 refresh 再重拉权限
       await userClient.refresh()
       const afterUserUpdate = await permissionStrings(userClient)
       expect(afterUserUpdate, '用户换到 role2 后权限串应含 C').toContain(PERM_C)

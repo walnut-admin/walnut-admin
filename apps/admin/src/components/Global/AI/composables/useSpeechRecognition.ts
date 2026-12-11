@@ -31,7 +31,6 @@ export function useSpeechRecognition() {
   // @vueuse/core 15 把 result / isFinal 的类型收成 `Readonly<ShallowRef<T>>`（运行期仍是
   // shallowRef，只是不再承诺可写）。下面 startMic 需要清空上一次会话的残留结果，否则
   // watchEffect 会把旧 transcript 当成本次输入重复拼接 —— 这里按运行期形态取回可写引用，
-  // 不能改用 delete/清空事件队列的写法（SpeechRecognitionResultList 不可变）。
   const isFinal = vueUseIsFinal as ShallowRef<boolean>
   const result = vueUseResult as ShallowRef<string>
 

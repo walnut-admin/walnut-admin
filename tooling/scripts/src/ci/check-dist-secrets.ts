@@ -7,51 +7,6 @@
  * 在本仓有一条**现成的、静默的**路径：`apps/server/env-local/` 与 `apps/admin/env-local/`
  * 是两套 env（都由 `pnpm setup-env` 解密），只要有一行从前者被搬到后者、或被某个 import
  * 间接读到，值就会被打包进去，而**构建、类型检查、lint、测试全都不会响**。
- * 产物侧此前**零门禁**（`@walnut/admin` 的 build 只有 `vite build`）。
- *
- * ## 为什么这里只有 5 条规则 —— 每条都是在**真产物**上试出来的
- *
- * 2026-09-23 在 12.68 MB / 1471 个文件的真实 `apps/admin/dist` 上逐条试过。**被否掉的规则与
- * 被采纳的同样重要**，因为一个开始误报的门禁等于没有门禁：
- *
- * | 候选规则 | 实测结果 | 结论 |
- * |---|---|---|
- * | 裸 `-----BEGIN … PRIVATE KEY-----` | **1 次命中**，是 WebCrypto 导出 PEM 时的**模板常量** | 否掉，改成"头 + ≥100 字符 base64 正体" |
- * | 「机密词键名 = 值」正则 | **8 次命中全是误报**：演示账号 `password:`2020abcd``、localStorage 键名枚举、`/auth/refresh` 路由、第三方解析器的报错文案 | 否掉（前端产物里 `xxx:` 后面跟字符串太常见） |
- * | 超长 base64（≥200） | **5 次命中全是内联 data-URI 图片**（`iVBORw0KGgo…`） | 否掉 |
- * | `AKIA…` / `AKID…` / `SecretId…` | 0 次 | 采纳 |
- * | 带凭据的 `mongodb://u:p@` / `redis://u:p@` | 0 次 | 采纳 |
- * | JWT 三段 | 0 次 | 采纳 |
- * | 产物里出现**后端** env 的机密值 | 0 次（见下） | 采纳，这是最硬的一条 |
- *
- * ## 机密源为什么只取 `apps/server/env-local/`，不取 `apps/admin/env-local/`
- *
- * `apps/admin/env-local/` 里全是 `VITE_*` —— 它们**本来就该进产物**（Vite 在构建时把这些
- * 键替换成字面量，所以产物里连 `VITE_` 这个词都搜不到，实测 0 个）。拿它当机密源等于
- * 100% 误报。前端 env 与后端 env 的这层区别就是本规则的全部前提。
- *
- * 键名判定同样收得很紧（只认 `SECRET` / `PASSWORD` / `_PASS` / `PRIVATE_KEY` /
- * `ENCRYPTION_KEY` / `HASH_SALT` / `ACCESS_KEY` / `…TOKEN…` / `CLIENTSECRET` 这类词）。
- * 更松的写法（含裸 `KEY` 或 `ACCESS`）实测会命中 `VENDOR_KEYS_ALI_OSS_BUCKET` /
- * `…_REGION` —— 那两个值是**给浏览器用的**（前端直传 OSS），6 条误报全出自它们。
- * **别把这条放宽回去**；要放宽带的是新键名的命名，不是这里的模式。
- *
- * **AK ID 的形状**由 `AKIA…` / `AKID…` 两条形状规则覆盖，不靠键名里的 `_ID`
- * ——`_ID` 会顺带命中 `VENDOR_KEYS_TX_SMS_SDK_APP_ID` 这类**公开**的 AppID。
- *
- * ## 前置条件与降级（刻意不静默）
- *
- * - `dist` 不存在 → **退出码 2**（前置条件未满足），不是"通过"。没产物就没得体检，
- *   这正是最容易被写成"恒绿"的地方。CI 里它紧跟 `Build admin`，所以这条等价于"构建没产出"。
- * - `apps/server/env-local/` 不存在（没解密，比如 fork PR）→ 打印一行"跳过 env 真值比对"，
- *   **形状规则照跑**，退出码不受影响。少一条规则是**漏报**，不是误报。
- * - 预压缩的 `.br` / `.gz` 不单独扫：它们是同名 `.js` 的压缩副本，扫源文件即覆盖；
- *   而且压缩流根本 grep 不动（要真有只在压缩文件里的东西，那本身就该先问为什么）。
- *
- * ## 判据刻意宽松的地方
- *
- * 只找**形态**与**已知真值**，不做熵值分析。「高熵字符串」在前端产物里遍地都是
- * （sourcemap、哈希文件名、压缩后的变量名），那种规则 100% 误报。
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative } from 'node:path'
@@ -96,13 +51,8 @@ const CLOUD_ACCESS_KEY = /AKIA[0-9A-Z]{16}|AKID[0-9A-Za-z]{13,}/
 /**
  * 这段"口令"像不像真口令。
  *
- * 收窄是**量出来的**：2026-09-23 拿同一份规则表扫全仓 2064 个文本文件，5 处命中里有 **4 处**
+ * 收窄是**量出来的**：拿同一份规则表扫全仓 2064 个文本文件，5 处命中里有 **4 处**
  * 是「格式说明 / 本地开发容器的默认口令」——`mongodb://u:p@`（文档里在描述规则）、
- * `mongodb://root:123456@127.0.0.1`（bitnami 镜像的本地默认值）、我自己注释里的 `redis://:pw@host`。
- * 它们的共同点是**口令短或纯数字**，而真实部署的口令不会是那样。
- *
- * 于是判据收成：**长度 ≥ 8 且至少含一个非数字字符**。代价是"6 位数字口令的真凭据"会漏报 ——
- * 那正是 `宁可漏报不可误报` 的取舍方向（一个开始误报的门禁等于没有门禁）。
  */
 export function looksLikeRealPassword(password: string): boolean {
   return password.length >= 8 && /\D/.test(password)
@@ -144,10 +94,6 @@ export function stripPrecompressed(name: string): string {
  *
  * 产物侧与**源码侧**共用这一份规则表 —— 这是刻意的：源码侧另立一套必然漂移，
  * 而真正要防的是同一件事（"凭据形状的东西进了仓库 / 进了产物"）。
- * `index` 只在源码侧用（报行号），产物侧不需要。
- *
- * **每条规则只报第一处**：门禁只需要"红"，而同一文件里同规则的重复命中会把输出刷屏
- * （压缩后的产物尤其如此）。修完第一处再跑一次即可。
  */
 export function scanText(text: string, file: string): Finding[] {
   const findings: Finding[] = []

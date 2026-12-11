@@ -6,39 +6,7 @@
  * `DELETE /system/user/identity/unbind/:type/:purpose`（以及 update / status）挂着
  * `@WalnutAdminGuardRequireSensitive({ level: 'account_critical', type: 'identity_manage' })`：
  * 本设备在 `sensitive_op:<userId>:<deviceId>:<level>` 没有授权时抛 **40119**。
- * 2026-11-26 之前 admin 的响应拦截器在这一分支只有 `TODO + console.log(123)` ——
- * 用户在 `/me` 安全页点「解绑」会直接吃一个错误 toast，弹窗、验证、重放一个都没有。
- *
- * 接线后的完整旅程（本文件钉住的就是它）：
- *
- * ```
- * 点解绑 → DELETE .../unbind/emailAddress/security → 40119(+meta 挑战描述符)
- *        → 全局 VerifyAuth 弹窗（方式由 meta.availableMethods 过滤）
- *        → 选 email（组件主动 send-code）→ 6 位码 → POST /security/sensitive/verify
- *        → 授权写 Redis（15 分钟）→ 弹窗关闭 → 拦截器重放原 DELETE → 20000
- * ```
- *
- * ## 判据（四件套，缺一不可）
- *
- * 1. **恰好两次** unbind 响应：`[40119, 20000]` —— 证明「弹了一次窗、只重放一次」；
- * 2. 授权键 `sensitive_op:<userId>:<deviceId>:account_critical` 存在（Redis）；
- * 3. 40119 的 wire 层 `meta.availableMethods` 含 email + mfa（C10-1 起 `identity_manage`
- *    覆盖补回 mfa，TOTP 已绑定用户不再被排除），且弹窗按该清单列出 email + totp 两张卡；
- * 4. PG：security 用途的身份行被删、login 用途不动（业务腿真的执行了）。
- *
- * ## 验证码从哪来
- *
- * 敏感验证的 email 通道走**本地缓存对码**（`SecuritySensitiveService.verifyEmailCode` →
- * `OtpSharedService.verifyCode('email', …)`），码就写在
- * `WALNUT_CACHE_AUTH:VERIFY_CODE:<userId>:<identifier>`（`AppTechCacheVerifyCodeService` 的
- * auth-user 通道，值形如 `{v:<code>,ttl,start,t}`）。这里从真实 Redis 读回，不走外网、
- * 不伪造服务端行为。**只读这一个精确键，不 FLUSH。**
- *
- * 身份 fixture 走真实协议（`check` 发码 → 读缓存 → `bind`，`setAsSecurity` 顺带建
- * security 用途行）—— 与 `/me` 页「绑定」按钮同一条链路，不直写 identity 表。
- *
- * 用户用**独立 context**（会改自己的身份凭据，不能污染共享登录态），设备由
- * `trackDevice` 登记给清理 fixture（断言失败也照清）。
+ * 之前 admin 的响应拦截器在这一分支只有 `TODO + console.log(123)` ——
  */
 import type { Page } from '@playwright/test'
 import type { WalnutProtocolClient } from '../../lib/protocol/client.ts'
@@ -172,7 +140,6 @@ async function hasSensitiveGrant(userId: string, deviceId: string): Promise<bool
  *
  * 角色用 seed 里的 `admin`：`/me` 页挂在 `me:auth:opaque:changePassword` 上，`admin` 角色的
  * 5 条菜单里正好有 `/me` + 那条 element（`root` 角色**不能**用 —— 它是 safe role，
- * `POST /system/user` 会直接 40000 拒掉，见 `WalnutAdminConstSafeRoleId`）。
  */
 async function createSensitiveUser(userNamePrefix: string): Promise<SensitiveFixtureUser> {
   const root = await rootClient()
@@ -272,10 +239,8 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
         await page.goto('/me/security/4')
 
         // ① 先钉服务端 wire：40119 的 availableMethods 必须含 email + mfa（C10-1）。
-        //    这条比 UI 卡片断言更早失败、也更能定位问题：2026-12-01 的终局跑在下面的
+        // 这条比 UI 卡片断言更早失败、也更能定位问题：的终局跑在下面的
         //    totp 卡断言变红，根因是 dist-stage 仍是 C10-1 之前的产物（40119 只回 email），
-        //    不是账号没绑 TOTP。看到这里红先核对 stage 产物时间
-        //    （`pnpm --filter @walnut/server build:stage`）。
         const challengeResponse = page.waitForResponse(
           (response) => response.url().endsWith(UNBIND_EMAIL_SECURITY) && response.status() === 200,
           { timeout: 20_000 },

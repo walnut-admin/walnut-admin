@@ -7,15 +7,6 @@
  *
  * 口径（**只警告、不退出**）：
  * - `sourceCommitAt` = `git log -1 --format=%ct -- <源码路径>`，即最近一次改动被测源码的提交；
- * - `artifactAgeMinutes` = now − 产物 mtime（产物多旧）；
- * - `artifactLagMinutes` = max(0, 源码提交时刻 − 产物 mtime)（产物落后源码多少）。
- *
- * 为什么落后才警告、不直接判失败：本地存在「刚改完源码但只想验证旧产物」的合法场景
- * （排障时对比），而且 preflight 是环境前置检查 —— 把「可能不新」升级成退 2 会误伤这类用法。
- * 真正的判据交给 `stack.json` 的记录与失败现场附件。
- *
- * 为什么比较的是**提交时刻**而不是工作区 mtime：产物来自提交过的源码；未提交的改动本就不该
- * 被当作「产物已经包含它」。这也让读数稳定（不随 checkout / 编辑器保存抖动）。
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'

@@ -2,7 +2,7 @@ import type { ValueOf } from 'easy-fns-ts'
 import { WalnutAdminConstAuthHeaderKeys } from './cookie'
 
 /**
- * 多端认证内核的「三维身份」契约（P1，2026-12-11）。
+ * 多端认证内核的「三维身份」契约。
  *
  * 本模块只放**可跨端共享**的枚举、映射与纯函数；表结构、策略读取与强制开关在 server。
  * 规则（认证多端升级计划 §2.3）：
@@ -21,7 +21,7 @@ export type IWalnutAdminRealm = ValueOf<typeof Realm>
 
 export const RealmList = [Realm.ADMIN, Realm.APP] as const
 
-/** 客户端形态（D3：桌面端独立 clientType、共享 admin realm） */
+/** 客户端形态（桌面端独立 clientType、共享 admin realm） */
 export const ClientType = {
   ADMIN_WEB: 'admin-web',
   ADMIN_DESKTOP: 'admin-desktop',
@@ -83,7 +83,7 @@ export function isBrowserClientType(clientType: IWalnutAdminClientType): boolean
 
 /** 端级新登录策略 */
 export const ClientPolicyOnNewLogin = {
-  /** 同设备已有现役会话 → 40109（P1 之前的默认行为） */
+  /** 同设备已有现役会话 → 40109（之前的默认行为） */
   REJECT: 'reject',
   /** 撤销旧会话后签发新会话 */
   REPLACE: 'replace',
@@ -104,7 +104,7 @@ export type IWalnutAdminClientPolicyReplaceScope = ValueOf<typeof ClientPolicyRe
 /**
  * 端级策略（`auth_client_policy` 行的跨端形状）。
  *
- * `absoluteTtlSeconds` 为空表示按 realm 默认（admin 7 天 / app 30 天，D5）。
+ * `absoluteTtlSeconds` 为空表示按 realm 默认（admin 7 天 / app 30 天）。
  */
 export interface IWalnutAdminClientPolicy {
   realm: IWalnutAdminRealm
@@ -126,7 +126,7 @@ export interface IWalnutAdminClientPolicy {
   status: boolean
 }
 
-/** D5 默认绝对会话上限（秒）：admin 7 天、app 30 天 */
+/** 默认绝对会话上限（秒）：admin 7 天、app 30 天 */
 export const DefaultAbsoluteTtlSeconds: Record<IWalnutAdminRealm, number> = {
   [Realm.ADMIN]: 7 * 24 * 60 * 60,
   [Realm.APP]: 30 * 24 * 60 * 60,
@@ -149,7 +149,7 @@ export function createDefaultClientPolicy(
     replaceScope: ClientPolicyReplaceScope.SAME_CLIENT,
     absoluteTtlSeconds: null,
     requireDevice: true,
-    // P1-7：首方原生端用设备证明 + 简化签名，不降级为无签名
+    //首方原生端用设备证明 + 简化签名，不降级为无签名
     requireSign: true,
     requireCap: !native,
     requireMfa: false,

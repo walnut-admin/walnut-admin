@@ -7,12 +7,6 @@
  *   （objectToPaths 支持 ignoreKeys）。
  *
  * 兼容口径：
- * - `objectToPaths(obj)` 的默认行为与两处旧实现逐键一致（lodash `isPlainObject` / `isArray` 语义）；
- * - `ignoreKeys` 的判定与客户端旧实现一致：**完整路径**或**路径最后一段**命中即停止下钻，
- *   把整个子树作为该 path 的值（`{ flat: 'meta.watermark' }` 场景）；
- * - 第二参数仍接受 `string[]`（客户端历史调用形如 `objectToPaths(res, ['watermark'])`），
- *   等价于 `{ ignoreKeys: [...] }`，保证消费方零改动；
- * - `pathsToObject` 复刻 lodash `set` 的路径解析与数组补插行为（客户端旧实现即 lodash `set`）。
  */
 
 export type PathRecord = Record<string, any>

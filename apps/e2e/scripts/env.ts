@@ -6,15 +6,7 @@
  * 任何一处手抄都会漂移，而漂移的症状是「连到了 dev 库」或「代理指到了 dev 后端」——
  * 两种都是**不可接受**的事故（本机同时跑着 dev 栈）。
  *
- * **profile 化（P1-6 Phase A）**：库名 / 三个端口 / 基线目录 / 锁 key / IP 段全部从
- * `scripts/stack-profiles.ts` 的 {@link STACK_PROFILE} 派生 —— 本文件不自己拼 profile。
- * `default` profile 的值与改造前逐字相同（零行为变化）；`E2E_STACK_PROFILE=smoke|risk|network`
- * 才切到偏移端口与 `.e2e/<profile>/`。profile 名是唯一选择方式，端口 / 库名不可单独覆盖。
- *
- * 安全闸（{@link assertE2eDatabase} 一族）：任何脚本在 DROP / CREATE / 清 Redis 之前都必须先过
- * 这道闸；库名必须是 `walnut_e2e` 或 `walnut_e2e_<小写>` **且等于当前 profile 的库名**，
- * 端口不是 5433 / 6380 一律拒跑。**实参是常量时它是恒真的机械标记**（防将来把常量换成字面量），
- * 对运行态真正的断言在 `lib/pg.ts` 的 `SELECT current_database()`。
+ * **profile 化（Phase A）**：库名 / 三个端口 / 基线目录 / 锁 key / IP 段全部从
  */
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -53,8 +45,7 @@ export const SERVER_MAIN_FILE = path.join(SERVER_DIST_DIR, 'apps/api/src/main.js
  * 缺了它 webServer 启动时才会报模块找不到（Playwright 表现为 180s 超时）—— preflight 要把
  * 这类失败提前成退出码 2。
  *
- * 同名 ESM 产物（`dist/sign-raw.js`，`exports.import`）也在，P1 起由 server 的 ESM 侧消费；
- * 这里检查 `.cjs` 是因为 lib/protocol 走 require 条件。
+ * 同名 ESM 产物（`dist/sign-raw.js`，`exports.import`）也在， 起由 server 的 ESM 侧消费；
  */
 export const UTILS_SIGN_RAW_DIST_FILE = path.join(
   REPO_ROOT,
@@ -128,12 +119,11 @@ export const WEB_ORIGIN = `http://127.0.0.1:${WEB_PORT}`
  * WebAuthn 用例专用的浏览器 origin —— 主机名必须是 **hostname**，不能是 IP。
  *
  * Chrome 的 RP ID 校验比 WebAuthn 规范的「等于 effective domain」更严：`127.0.0.1` 会被
- * 判成 `SecurityError: 127.0.0.1 is an invalid domain`（实测，2026-11-27），浏览器在
+ * 判成 `SecurityError: 127.0.0.1 is an invalid domain`（实测），浏览器在
  * 调 authenticator 之前就拒了。`localhost` 是唯一既能被 RP ID 接受、又在 http 下算
  * secure context 的名字（WebAuthn 要求安全上下文）。
  *
  * 静态代理监听 127.0.0.1，Windows / Linux 的 `localhost` 会先试 ::1 再回落 IPv4，
- * 实测可达；只影响 WebAuthn 用例自己的 context，其余用例仍用 {@link WEB_ORIGIN}。
  */
 export const WEBAUTHN_WEB_ORIGIN = `http://localhost:${WEB_PORT}`
 
@@ -166,12 +156,6 @@ export const RT_JTI_COOKIE_NAME = WalnutAdminConstCookieKeys.RT_JTI
  * 1. 形态是 `walnut_e2e` 或 `walnut_e2e_<小写字母>`（挡住 dev 库 `walnut_pg` 与注入形态）；
  * 2. 逐字等于**当前 profile** 的库名（挡住 `walnut_e2e_foo` 这类拼错、以及把 risk 的库名塞给
  *    smoke 的误配）。
- *
- * 它什么时候是真判据：参数来自**解析结果**时 —— `writeSeedEnv` 把 .env.stage 副本解析后的
- * `DATABASE_PG_NAME` 传进来，那条路径真的可能读到 dev 的库名。
- * 参数直接是常量（`E2E_PG_DB`）时它是**恒真的机械标记**，保留它的目的只有一个：将来有人把
- * 常量换成字面量 / 从 env 读回来时，闸还在原地。对运行态真正的断言在
- * `lib/pg.ts` 的 `connectPg`（连上之后 `SELECT current_database()`）。
  */
 export function assertE2eDatabase(database: string): void {
   if (!E2E_DATABASE_PATTERN.test(database)) {
@@ -244,13 +228,8 @@ export function readServerStageEnv(): Record<string, string> {
 /**
  * 服务端 **cookie 签名密钥**（`APP_COOKIE_SECRET`）。
  *
- * ⑤（2026-11）：该值已换成**不含 `#`** 的高熵十六进制串，`parseEnvFile` 与 dotenv
+ * ⑤：该值已换成**不含 `#`** 的高熵十六进制串，`parseEnvFile` 与 dotenv
  * （@nestjs/config，未加引号时在第一个 `#` 处截断）读到的是**同一个值** —— 这条
- * 函数因此简化为直读，不再为这一条 key 维护第二套「按 # 截断」的解析。
- *
- * 只有 U13b 需要它：要造「签名合法、值不是 cap.js token」的 cookie，必须与服务端
- * 用**同一个 secret** 算 HMAC。将来若再有含 `#` 的值，应当改写 env 值而不是复活
- * 两套解析（那正是 ⑤ 拔掉的坑）。
  */
 export function readServerCookieSecret(): string {
   const value = readServerStageEnv().APP_COOKIE_SECRET
@@ -265,7 +244,6 @@ export function readServerCookieSecret(): string {
  * 仍取 .env.stage 的那一份（前端构建内嵌的 OPAQUE 公钥与它同源，换一份就登录不上）。
  *
  * 为什么靠进程 env 而不是再写一份 stage env：`@nestjs/config` 的 env 文件加载**不覆盖**
- * 已存在的 process.env —— 这正是「同一份 .env.stage + 不同连接目标」的干净切法。
  */
 export function backendEnvOverrides(): Record<string, string> {
   return {
@@ -284,16 +262,11 @@ export function backendEnvOverrides(): Record<string, string> {
     // 限流放宽：ThrottlerGuard 按 req.realIp 计数（内存态），E2E 所有流量都来自 127.0.0.1
     // 同一个桶；整套用例分钟级几十次登录 + 每页几十个请求，120/60s 的缺省会在一两分钟后
     // 把后续用例全变成 42900（/not-allowed?type=tooManyRequests）。这是**测试栈**的配置，
-    // 不是产品口径 —— 风控的 RATE 因子另有自己的阈值（risk.config 的 rate.ip1m 等），不受这里影响。
     APP_THROTTLE_TTL: '60',
     APP_THROTTLE_LIMIT: '100000',
     // WebAuthn 的 RP 口径必须与**浏览器实际 origin** 逐字一致：
     // - `AUTH_WEBAUTHN_ORIGIN` 是服务端 verify 时比对的 expectedOrigin；
     // - `AUTH_WEBAUTHN_RPID` 还必须等于页面 host（浏览器在 credentials.create/get 前自己先校验）。
-    // `.env.stage` 里是部署机的公网地址（http://47.94.19.5:2025），浏览器在 127.0.0.1 上会直接
-    // 抛 SecurityError（RP ID 不是当前域的后缀）。这里改用 `localhost`（见
-    // {@link WEBAUTHN_WEB_ORIGIN}）：它是 RP ID 能接受的 hostname，且在 http 下仍是
-    // potentially trustworthy 的安全上下文。测试栈配置，不改产品口径。
     AUTH_WEBAUTHN_RPID: 'localhost',
     AUTH_WEBAUTHN_ORIGIN: WEBAUTHN_WEB_ORIGIN,
   }

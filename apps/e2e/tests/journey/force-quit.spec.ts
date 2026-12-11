@@ -34,16 +34,6 @@ import {
  * 服务端真源（写断言前已对照）：
  * - `POST /auth/opaque/admin/password/update/finish` → `AuthOpaqueAdminService.finishChangePassword`
  *   → `AuthSignoutService.doSignout(trigger='security-policy', revokeReason='updatePass')`
- *   → 撤该用户**全部**设备的 RT + 清会话 / 权限 / MFA verified 缓存 +（提交后）
- *   `forceQuitMonitorsBySocket(userId, 'updatePass')`；
- * - 投递面按 `app_monitor_user`（`auth=true && !left`）逐行 `sendToUserRoom(userId, visitorId, FORCE_QUIT)`，
- *   策略取 `app.global.forceQuit.config.updatePass` —— seed 是 `FORCE_IMMEDIATE_SIGNOUT`
- *   （`db/seed/app_setting.json`），前端 `socket/index.ts` 对它的反应是 `Signout()`；
- * - monitor 行由登录后的心跳（`POST /app/monitor/user/state`，带 AT）写入 —— 浏览器设备
- *   必须先有心跳行，socket 才可能收到事件（前置断言，失败原因落在「心跳/在线态」而不是等帧超时）。
- *
- * 两条设备腿：协议客户端（设备 A，造号时登录并绑 TOTP）+ 浏览器（设备 B，真实 UI 登录）。
- * 重置后两台的 RT / 会话键都必须归零 —— 「重置口令 = 全端下线」是服务端语义，不是单设备行为。
  */
 
 interface ServerEnvelope<T = Record<string, unknown>> {

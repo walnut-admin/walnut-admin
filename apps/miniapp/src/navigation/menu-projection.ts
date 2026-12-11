@@ -7,16 +7,6 @@
  *
  * 规则来自 `apps/docs` 的 miniapp-dynamic-menu-research.md §4.3：
  *  - registry 是 tab 成员权威；菜单行只能覆盖，不决定成员；
- *  - 菜单里缺失的 tab 行回落到 registry 默认项（服务端误配不打空底栏）；
- *  - 可见 tab 少于 2 个 → 整组回落到 registry 默认 tab；多于 5 个 → 截断；
- *  - `type=element` 不参与导航（权限串由服务端汇总进 `permissionStrings`）；
- *  - `kind='hidden'` 永不渲染（只用于深链 / 守卫白名单）；
- *  - `permissionStrings === null` = 权限数据未到，只做 `meta.show` 过滤；
- *    `[]` = 已加载但无权限，菜单行带 `meta.permission` 即不满足。
- *
- * 输入类型以生成的 `SysMenuTree`（@walnut/api-types）为锚，但把实体可空列（catalog 的
- * component / path 等实际为 NULL，而 swagger 标成 string）在本地放宽为 `null`；fixture
- * 与真实 wire 都能直接喂进来。
  */
 
 import type { MiniAppPageEntry, MiniAppTabPageEntry } from '@/app-page-registry'

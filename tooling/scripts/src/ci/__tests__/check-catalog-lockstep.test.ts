@@ -176,7 +176,7 @@ describe('compareCatalogs（纯函数）', () => {
   })
 
   it('catalog 条目被同名 override 覆盖（pnpm 不写 catalogs: 段）⇒ 视为已锁定，绿', () => {
-    // 2026-11-28 的 typescript（TNB 转正）就是这个形态：catalog 里有，锁文件
+    // 的 typescript（TNB 转正）就是这个形态：catalog 里有，锁文件
     // catalogs: 段没有、overrides: 段有同名同值条目。旧判据在这里误报「锁文件里没有」。
     const ws2 =
       'overrides:\n  typescript: npm:typescript-native-bridge@6.0.3\ncatalog:\n  a: 1.0.0\n  typescript: npm:typescript-native-bridge@6.0.3\n'
@@ -384,7 +384,7 @@ describe('compareCatalogs：scoped override（`pkg@range` selector）', () => {
   }
 
   it('scoped override + catalog 共存：直接声明者 7.29.17、^8 声明者 8.1.5 ⇒ 绿', () => {
-    // 2026-12 的 weapp-vite 接入就是这个形态：catalog 里 `@babel/core: 7.29.17`，
+    // 的 weapp-vite 接入就是这个形态：catalog 里 `@babel/core: 7.29.17`，
     // override 用 `@babel/core@^7` 只钉 Babel 7 链，weapp-vite 的 ^8 解析出 8.1.5 不受影响。
     // 旧判据按同名匹配 ⇒ 误报「catalog 声明了 @babel/core 但锁文件里没有」。
     expect(compareCatalogs(wsScoped, lockWithBabel(['7.29.17', '8.1.5']))).toEqual([])

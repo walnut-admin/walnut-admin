@@ -7,11 +7,6 @@
  *
  * **产物新鲜度**：`mtime` 读的是文件系统的真实修改时间（`statSync`），不是「写这份 JSON 的时刻」。
  * 它回答的是「这轮跑的是几分钟前刚构建的产物，还是上周的」。目录与两个入口文件各记一条 ——
- * 只记目录 mtime 时，`index.html` 被单独覆盖不留痕迹。
- * 另有 `freshness` 一段：产物相对**最近一次源码提交**的年龄 / 落后分钟数（判据见
- * scripts/freshness.ts）。preflight 用它打警告，这里把它固化成可带走的证据。
- *
- * 它刻意**不启动**任何东西：`scripts/run.ts` 在 prepare-db 之后调它，webServer 由 Playwright 起。
  */
 import { execSync } from 'node:child_process'
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'

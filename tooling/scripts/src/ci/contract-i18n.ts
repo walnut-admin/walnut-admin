@@ -7,24 +7,6 @@
  * 任何守卫**：新增 / 删除 JSON 键后忘了重新生成（或生成后没提交），`t('response.40402')`
  * 之类就会在类型层面消失（若有人用 `as never` 绕过，运行期直接回 key 原文）。历史上这份
  * 生成物长期漂移 50+ 键，没有任何红过。
- *
- * 判据（双向，与原 spec 一一对应）：
- * - 生成物有、JSON 没有 → 生成物过期（或 JSON 被删键没重生成）；
- * - JSON 有、生成物没有 → 生成物缺键（新键不可被类型消费）；
- * - 两个语言目录（zh_CN / en_US）**各自**与生成物全等 —— 同时钉住语言间键集一致；
- * - response namespace 与 contract 响应码同源：两个语言都必须覆盖全部业务码（除 20000）
- *   —— 生成物 parity 管不到「两边同时缺一个码」的情况。
- *
- * 迁入时的唯一口径变化：contract 响应码从**运行期 import** 改为**源码解析**
- * （`response-code.ts` 的 `WalnutAdminConstAppResponseCode = { KEY: 数字 }`）—— 与 D11
- * 「tooling 侧用源码解析获取 contract 运行时值，不 import dist」一致。
- *
- * 解析口径：
- * - JSON 用 `JSON.parse` 展平成叶子路径（**用段数组序列化**比较：`{"a.b": "x"}` 与
- *   `{"a": {"b": "x"}}` 在类型层面是两种形态，生成物里前者是一个带点的键）；
- * - `.d.ts` 用递归下降解析 `export type I18nTranslations = { … }` 的对象字面量
- *   （只认 `"key": string;` / 嵌套对象；变量引用 / 交叉类型直接 fail，不静默漏）；
- * - 值必须是字符串叶子：数组 / 数字 / 布尔 / null 一律判红（i18n 只交付字符串）。
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -58,7 +40,6 @@ function fail(message: string): never {
  *
  * 与 i18n 其余判据同一口径：找不到常量块 / 一个码都没解析到 ⇒ 抛（空码表会让
  * 「错误码翻译覆盖」永远通过）。SUCCESS 的码值从**解析结果**取（不再硬编码 20000）：
- * 码表改值时这里跟着走，不会出现「硬编码的旧成功码被当成错误码要求翻译」。
  */
 export function parseTranslatedErrorCodes(text: string): string[] {
   const stripped = stripComments(text)
@@ -402,7 +383,7 @@ export function collectFindings(
 
   // 错误码翻译覆盖：response namespace 的键集必须覆盖 contract 响应码 enum 的每一个业务码
   // —— 缺一个就是运行期把 i18n key 原文吐给用户。原实现只比 zh vs en，两个语言同时缺同一个
-  // 码时全绿（C4 review P2-1）。
+  // 码时全绿（C4 review）。
   if (errorCodes.length <= 10) add(CONTRACT_RESPONSE_CODE_FILE, 'contract 错误码数偏少（≤ 10）')
   for (const locale of LOCALES) {
     const keys = localeData[locale].get('response') ?? new Set<string>()

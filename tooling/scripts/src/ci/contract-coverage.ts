@@ -7,20 +7,6 @@
  * - 本守卫管「controller 路由 ↔ 文档」：扫描出的**每条**路由（含 `WalnutCrudDecorators`
  *   展开的 list / create / read / update / delete / deleteMany）都必须出现在 openapi.json
  *   的 `paths` 里。
- *
- * 为什么需要它：openapi.json 是前端类型（`@walnut/api-types`）的真源，但「新增 controller
- * 路由忘了写 swagger 装饰器 / 用了 `@ApiExcludeEndpoint` / 路由形态是 swagger 反射不到的
- * 计算式」全都会让端点从文档里静默消失 —— 前端拿不到类型、e2e 桥也拿不到。prepush 的
- * openapi 段只保证「导出物与提交物一致」，不保证「导出物完整」。
- *
- * 判据形态（迁移自原 spec，逐条保留）：
- * - 读 openapi.json 用 fs（**不 import 构建物**：它是导出脚本的产物，import 会把 JSON
- *   解析失败变成模块加载错误，且我们只要 paths 一个集合）；
- * - 路径参数形态归一后比较：openapi 写 `{id}`、Nest 源写 `:id`；
- * - **双向 + 基数**：真实路由 ⊆ openapi paths；openapi 里的每条 path 必须要么是扫描出的
- *   真实路由，要么在显式 `OPENAPI_NON_CONTROLLER_ALLOWLIST` 里；且
- *   `routes.size + allowlist.size === documented.size`（集合之外再钉基数，防止双向差集因
- *   归一化碰撞之类的边界同时漏两侧）。
  */
 
 import type { IControllerCatalogEntry, ILoadedRouteCatalog } from './route-scan.ts'

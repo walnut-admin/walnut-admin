@@ -7,8 +7,6 @@
  *   并刷新缓存后同一 context 恢复（否则「被拒」证明不了是名单造成的）。
  * - U12：同一 deviceId + identifier 连续失败 5 次会写 `risk:ip_blacklist:<归一 IP>`（30 分钟 TTL），
  *   第 6 次请求 40603。注意坑：服务端 `SharedIpService.normalizeIp` 把 127/8 统一成 `127.0.0.1`，
- *   所以临时名单键对所有本地客户端是**同一个** —— 用完必须精确删（U12 的 finally），
- *   否则同轮后续用例的 local IP 全被拒。workers=1 保证「建键 → 断言 → 删键」窗口内没有并发用例。
  */
 import { randomBytes } from 'node:crypto'
 import * as opaque from '@serenity-kit/opaque'
@@ -88,7 +86,6 @@ test.describe('IP 黑名单', { tag: '@risk' }, () => {
       // 负对照（闭环）：移除 IP + 刷新缓存后，同一 **context**（同设备 / 同登录态）重新加载不再被拒。
       // 用新页面而不是复用被拒的页面：`captureEnvelopes` 只监听 response，被拒页面在 restore 之前
       // 发出的请求可能到 restore 之后才返回 —— 那会把「旧请求的 40603」记进新采集数组，造成假红
-      // （全量跑时出现过 2/3 次；单跑 U11 不复现）。关掉旧页面也顺带取消它的在途请求。
       await restore()
       await session.page.close()
       const recovered = await session.context.newPage()

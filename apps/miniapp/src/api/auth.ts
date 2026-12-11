@@ -19,19 +19,7 @@ import { clearAuthSession, setAuthSession, setRememberedUserName } from './auth-
  *   · 服务端端点：`apps/server/apps/api/src/modules/auth/modules/opaque/user/opaque.user.controller.ts`；
  *   · 请求/响应形状：`@walnut/api-types` 的 `AuthOpaque*Request` / `AuthTokenPayload`。
  *
- * 可行性结论（2026-12-10 实测，详见登录页注释与交付报告）：
- * `@serenity-kit/opaque@1.1.0` 是**内联 WASM** 的单模块，加载器直接调用
- * `WebAssembly.compile` + `globalThis.atob` + `crypto.getRandomValues`。微信小程序
- * AppService 里 `typeof WebAssembly === 'undefined'`（只有 `WXWebAssembly`，且 API 是
- * `instantiate(path, imports)`，不吃 bytes）；`crypto` 也没有原生实现。因此本端**不能**
- * 在真机 / DevTools 里跑 OPAQUE。保留完整 4 步实现 + 运行期能力探测：探测失败时给
- * 用户明确错误，绝不静默降级成明文口令协议（那会「新造协议」并破坏 OPAQUE 的安全前提）。
- *
- * 另两层服务端门槛（与 OPAQUE 无关，但同样阻断小程序登录）：
- *   1. 登录链不在 `@WalnutAdminGuardSignFree` / `@WalnutAdminGuardCapFree` 名单里，
- *      默认要过 CAP 人机验证 + 请求签名（RSA 握手 + HMAC）；
- *   2. 刷新令牌是 `RT_JTI` HttpOnly cookie，小程序没有浏览器 cookie jar。
- * 这两项都需要服务端为小程序增加可信通道，或客户端重写整套安全栈 —— 见报告。
+ * 可行性结论（实测，详见登录页注释与交付报告）：
  */
 
 /** 与 server 的 `APP_NAME`（OPAQUE identifiers.server）逐字一致，见 env-local 注释。 */
@@ -88,8 +76,6 @@ let opaqueModulePromise: Promise<OpaqueModule> | null = null
  *   · 标准 `WebAssembly`（DevTools / 真机均为 undefined，只有 `WXWebAssembly`）；
  *   · `atob`（内联 WASM 的 base64 解码；Web Runtime 会注入）；
  *   · **原生 WebCrypto**（`crypto.subtle` + `crypto.getRandomValues`）。`@wevu/web-apis` 的
- *     crypto fallback 用 `Math.random()`，其 README 明确说明不能用于密钥 / 认证令牌；
- *     用 `subtle` 是否存在判定「原生」，避免把不安全 fallback 当成可用随机源。
  */
 export function isOpaqueRuntimeSupported(): boolean {
   const runtime = globalThis as {

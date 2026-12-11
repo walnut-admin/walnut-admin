@@ -1,30 +1,12 @@
 /**
  * ADR 形态校验：`content/adr/NNNN-*.md` 必须满足**统一形状**。
  *
- * 为什么要有它（2026-09-23，待办 F6 落地时实测的现状）：
+ * 为什么要有它（待办 F6 落地时实测的现状）：
  * - 19 篇 ADR 的 `**Status:**` 有**三种互不兼容**的取值：`Accepted` ×12、`Implemented` ×4、
  *   `In Progress — Phase 1 + 2 完成…` ×1。`Implemented` 是**范畴错误** —— ADR 记的是「这个决策
  *   现在算不算数」，不是「代码写完没有」；后者属于正文的 `## Implementation Progress`。
  * - 「备选方案」的记法有四种：独立小节（无）、`## Context` 里的粗体表（0002）、
  *   `## Decision` 里逐个子决策各一段（0011 / 0012 / 0014）、以及散在正文里的「为什么不…」段落
- *   （0019）。等于**没有约定**，读者无法回答「当时还考虑过什么」。
- *
- * 本门禁把这两件事变成机械判据。**只查形态，不查内容质量** —— 「备选写得有没有道理」是评审的活，
- * 机械检查拦不住，硬拦只会逼出凑格式的空话。
- *
- * 判据（每条都对应一次真实踩坑或一次明确约定）：
- *   ① 文件名 `NNNN-<kebab-slug>.md`，且**编号从 0001 起连续**、不重号；
- *   ② 首行 `# ADR-NNNN: <title>` 的编号与文件名一致；
- *   ③ 有 `**Date:** YYYY-MM-DD`；
- *   ④ 有 `**Status:** <枚举值>`，枚举见 `ADR_STATUSES`；`Superseded by ADR-NNNN` 的目标必须存在；
- *   ⑤ 必需小节：`## Context`、至少一个 `## Decision*`、**恰好一个** `## Alternatives considered`、
- *      `## Consequences`；
- *   ⑥ `## Alternatives considered` 必须排在**第一个 `## Decision` 之后**，且至少一条 `- ` 列表项。
- *      刻意**不**约束它与 `## Consequences` 的先后：ADR 0012 的 `## Consequences` 在正文中间
- *      （Decision 4 之后还有 Decision 5/6/7），硬约束顺序会把它判死 —— 那是篇真实的 ADR，
- *      不是笔误。
- *   ⑦ `adr/index.md` 的表格**双向**对得上：每篇 ADR 都有一行，每行的链接都指向存在的文件，
- *      且行里的状态列与该文件的 `**Status:**` 一致。
  */
 
 import fs from 'node:fs'
@@ -76,7 +58,6 @@ interface Heading {
  *
  * 正则刻意写成 `^##(.*)$` 而不是 `^##[ \t]+(.+?)[ \t]*$`：后者的 `[ \t]+` 与 `.+?` 能互相吞掉
  * 空白，是可被构造成多项式回溯的形状（`regexp/no-super-linear-backtracking` 会拦下来）。
- * 代价是 `###` / `####` 也会被匹配到 —— 它们的标题以 `#` 开头，显式跳过即可。
  */
 export function headingsOf(text: string): Heading[] {
   const out: Heading[] = []
@@ -117,7 +98,6 @@ function numberToFile(files: readonly string[]): Map<string, string> {
  *
  * 按 `|` 切列而不是写一条大正则：表格正则里的 `\s*` 与 `[^|]*` 能互相吞空白，属于
  * `regexp/no-super-linear-backtracking` 要拦的形状；切列没有回溯，也更好读。
- * 表头分隔行（`|-----|`）与其它表格会被第一列的链接形态自然筛掉。
  */
 export function indexRowsOf(
   text: string,

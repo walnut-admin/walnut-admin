@@ -7,31 +7,6 @@
  * - **seal（封板）**：全量 prepare 成功后，用数据栈容器里的 `pg_dump -Fc` 把 `walnut_e2e` 导成
  *   `.e2e/baseline.dump`，并写**封板 meta / 清单** `.e2e/baseline.manifest.json`（版本 2：HEAD、
  *   数据树哈希 dataKey、迁移头、dump / credentials 的 sha256 与字节数、菜单行数…）。快照的内容
- *   = **迁移 + seed + admin 提升为 root + CAP 节流放宽完成后的状态**；
- * - **restore（恢复）**：每轮默认动作 —— `DROP/CREATE DATABASE` 后 `pg_restore` 回来，再做
- *   **不在这份快照里**的运行时重置（`walnut_app` 口令、Redis 设置缓存、`.auth/credentials.json`，
- *   见 scripts/runtime-reset.ts 的文件头）。
- *
- * 漂移判据（P1-1）：
- * - **dataKey**（`scripts/data-key.ts`）：HEAD 上「数据路径」的组合树哈希。与封板时不同 ⇒ 退出码 2；
- * - **工作区脏**：数据路径有未提交改动（`git status --porcelain`）⇒ 同样退出码 2 ——
- *   两种都提示 `--rebuild-baseline`。只改文档 / 前端 / 后端源码**不**触发漂移；
- * - 清单 `dataDirty=true`（封板时就不干净）⇒ 永远判不可用（那份数据无法证明与仓库一致）。
- *
- * 原子封板：dump / credentials / 清单三者先各写临时文件，最后**先撤旧清单、再逐个 rename**。
- * 任何时刻都不会出现「新 dump + 旧清单」；中途失败（含 kill）留下的状态是「没有清单」，
- * 下一次运行会按「封板中断的半成品」拒绝使用并提示重封板。
- *
- * 逃生口：`E2E_SKIP_BASELINE=1` 忽略基线、退回全量 prepare（排查基线本身的问题用）。
- * 强制重开：`--rebuild-baseline`（或 `E2E_REBUILD_BASELINE=1`）→ 全量 prepare + seal。
- *
- * 容器与平台（P1-1）：容器名默认 `e2e-wsl-postgres`，用 `E2E_PG_CONTAINER` 覆盖；win32 经
- * `wsl -e bash -c "docker exec …"`（天然无窗口），其它平台直接 `docker exec`（见 scripts/pg-container.ts）。
- *
- * 安全闸：所有 dump/restore 只作用于**当前 profile 的库**（{@link assertE2eDatabase} 一族），
- * 与 prepare-db / lib/pg.ts 同一口径 —— 库名或端口不对就在动库之前抛错。清单里还有
- * `profile` / `database` 两个字段（v3）：restore 前断言它们与当前 profile 一致，所以把 smoke 的
- * dump 拷进 risk 目录也恢复不了（先 sha 校验、再库名字段）。
  */
 import type { BaselineManifest } from './baseline-manifest.ts'
 import { execSync } from 'node:child_process'
@@ -163,9 +138,6 @@ function residualBaselineFiles(): string[] {
  *
  * - 文件不存在且没有残留 ⇒ `missing`（首次运行 / 清过目录，自举：全量 prepare + seal）；
  * - 文件不存在但有 dump / credentials 残留 ⇒ `unusable`（**封板中断的半成品**）——
- *   不能按「首次运行」静默重建，否则「新 dump 配旧口令」这类组合会被下一轮吞掉；
- * - 版本不是 {@link MANIFEST_VERSION} ⇒ `unusable`（旧格式，不迁移，提示重封板）；
- * - 形态不对 / 读不了 ⇒ `unusable`。
  */
 function readManifestState(): ManifestState {
   if (!existsSync(BASELINE_MANIFEST_FILE)) {
@@ -270,8 +242,6 @@ function assertBaselineFilesMatch(manifest: BaselineManifest): void {
  *
  * 判定顺序（先便宜后昂贵）：清单形态 → 封板时是否脏 → dump / credentials 存在 → **dataKey 与
  * 工作区脏状态** → dump / credentials 的字节数与 sha256。
- * 数据判据放在 sha 之前是有意的：漂移是最常见的失败，也是最该给出「重新封板」提示的那一类，
- * 而且它只需要几次 git 调用。
  */
 export function baselineUsable(): BaselineUsage {
   const state = readManifestState()
@@ -391,9 +361,6 @@ function writeRestoredCredentials(credentials: BaselineCredentials): void {
  *
  * sanity 断言（外加 dump 与清单配对）：
  * - `SELECT current_database()` = walnut_e2e（运行态安全闸）；
- * - admin 账号存在；
- * - `sys_menu` 行数 ≥ 清单记录值（root 的菜单树靠 junction 算，菜单缺了会留下空壳侧边栏）；
- * - `migrations` 头 = 清单记录值（证明 dump 和清单确实是一对，没有被别处的 dump 顶替）。
  */
 async function finalizeRestoredDatabase(manifest: BaselineManifest): Promise<{ menuRows: number }> {
   const db = await connectDatabase()
@@ -447,16 +414,7 @@ function removeTempFiles(files: readonly string[]): void {
  * 封板：把**已经准备好**的库导出成基线 + 清单。
  *
  * 调用前提：`prepareDatabase()` 刚跑完（迁移、seed、admin 提升为 root、CAP 放宽都已完成）。
- * 顺序（P1-1 原子化）：
- * 1. 读库内事实 + 读出准备阶段写的口令文件（缺任何一项都在**动基线文件之前**失败）；
- * 2. 写数据快照（dataKey / 脏路径）—— 脏封板会记 `dataDirty=true`，之后 restore 会拒绝；
- * 3. `pg_dump -Fc` 到临时文件 → 校验非空 / 算 sha256；
- * 4. 写 credentials 临时文件（0600）→ 算 sha256；
- * 5. 写清单临时文件；
- * 6. **原子提交**：先撤旧清单（此后旧清单不可能配新 dump），再逐个 rename dump / credentials / 清单。
- *
- * 中途失败时：临时文件删掉；若已进入第 6 步，盘上是「没有清单」——下一次 run 会把它识别成
- * 「封板中断的半成品」并拒绝使用（提示重封板），不会静默接受。
+ * 顺序（原子化）：
  */
 export async function sealBaseline(): Promise<void> {
   assertE2eDatabase(E2E_PG_DB)
@@ -575,9 +533,6 @@ export async function sealBaseline(): Promise<void> {
  *
  * 校验顺序（**全部在 DROP DATABASE 之前**）：清单形态 → dump / credentials 的字节数与 sha
  * （{@link assertBaselineFilesMatch}）→ 读出封板口令。任何一项不通过都不动库。
- *
- * 这里的 `--clean --if-exists` 在「刚 DROP/CREATE 过的空库」上是一段无害的 no-op；保留它是因为
- * 恢复流程不应假设调用方一定清过库 —— 若将来有人在非空库上恢复，它至少不会撞「对象已存在」。
  */
 export async function restoreBaseline(options: { maintenance: Client }): Promise<void> {
   assertE2eDatabase(E2E_PG_DB)
@@ -636,12 +591,6 @@ export async function restoreBaseline(options: { maintenance: Client }): Promise
  *
  * | 条件 | 动作 |
  * |------|------|
- * | `E2E_SKIP_BASELINE=1` | 全量 prepare（不封板；排查基线本身用） |
- * | `--rebuild-baseline` / `E2E_REBUILD_BASELINE=1` | 全量 prepare + seal |
- * | 没有基线（首次 / 清过目录） | 全量 prepare + seal（自举） |
- * | 有基线但 dataKey 变了 / 数据路径脏 | **抛前置错误（退出码 2）**，提示重新封板 |
- * | 基线文件 / 清单对不上（含旧版本 / 半成品） | **抛前置错误（退出码 2）**，提示重新封板 |
- * | 基线有效且 dataKey 一致且数据路径干净 | restore（不跑迁移 / seed） |
  */
 export async function ensureTestDatabase(
   options: EnsureTestDatabaseOptions,

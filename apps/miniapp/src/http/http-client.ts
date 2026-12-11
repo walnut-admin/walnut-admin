@@ -1,7 +1,7 @@
 import { parseResponseEnvelope } from '@walnut/utils/http-envelope'
 
 /**
- * 小程序 HTTP 接缝的**纯逻辑**部分（2026-12-10 起传输由 `@walnut/http` 承担，ADR 0041）。
+ * 小程序 HTTP 接缝的**纯逻辑**部分（起传输由 `@walnut/http` 承担，ADR 0041）。
  *
  * 与传输无关、因此留在这里的只有两件：
  *   · `MiniAppHttpError` —— 带后端业务码的错误类型，页面可据 `code` 做分支；
@@ -9,11 +9,6 @@ import { parseResponseEnvelope } from '@walnut/utils/http-envelope'
  *     `@walnut/client` 的 `BaseAPIHttpClient` 同形，但刻意不 import 它（那是 platform-web 包）。
  *
  * 信封判据（20000 / 非 2xx / 字符串体兜底）住在 `@walnut/utils/http-envelope`（platform-any），
- * 与 mobile-app 的 fetch 实现共用同一份；本文件只把失败结果包成本端的 `MiniAppHttpError`。
- *
- * 本文件不 import axios、不碰微信全局，单测直接覆盖信封语义；传输实例在
- * `axios-client.ts` 里用 `@walnut/http` 的 `Axios` 类构造，并把 `unwrapEnvelope` 挂成
- * `responseInterceptors`。
  */
 
 /** 与 mobile-app 的 FetchHttpError 同族：带后端业务码，页面可据 code 做分支。 */

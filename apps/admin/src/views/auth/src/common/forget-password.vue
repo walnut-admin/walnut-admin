@@ -19,7 +19,7 @@ import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 
 /**
- * P1-9 忘记口令：匿名 OTP → OPAQUE 重置。
+ * 忘记口令：匿名 OTP → OPAQUE 重置。
  *
  * 账号不存在 / 已停用时服务端对 `send` 静默 no-op（不回显枚举信号）—— 因此这里对
  * 「发送成功」一律提示已发送；真正的判据在 `start`（验码统一 40000）。

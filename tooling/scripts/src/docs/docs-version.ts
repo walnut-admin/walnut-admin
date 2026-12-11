@@ -7,20 +7,6 @@
  * 仓库里没有任何地方调用它，`version.json` 因此停在旧仓库时代的号上。现在版本号从**本仓**的
  * `git remote origin` 推出来，仓库搬家不会再悄悄查错地方。
  *
- * ## 取值顺序
- *
- * 1. `GET /repos/<owner>/<repo>/releases/latest`：200 且 `tag_name` 非空 → 用它（**原样写入**，
- *    不加减 `v` 前缀 —— 发布时写的是什么就是什么）。
- * 2. 404（一个 Release 都没建过）→ 回退到**本机最新 tag**（`git tag --sort=-v:refname` 的第一个）。
- *    不用 GitHub 的 tags 接口：那个接口按提交时间排序，不是版本序。
- * 3. 其它情况（非 200 / 网络错误 / 超时 / 响应体不是 JSON / `tag_name` 为空）→ `PreconditionError`
- *    （退出码 2）：这是「环境或输入没准备好」，不是检出违规。
- *
- * 凭据只走 `Authorization` 头，**不进 URL、不进任何输出**；读取口径复用
- * `lib/github.ts` 的 `tokenFromEnv`（`GITHUB_TOKEN` > `GH_TOKEN`），与发版编排同一处。
- *
- * 判定逻辑拆成可测的纯函数（`decideVersion` / `latestTagFromBody` / `localLatestTag`），
- * 网络与文件 IO 留在薄的边缘（`lookupLatestRelease` / `runDocsVersion`）。
  */
 
 import type { GithubRepo } from '../lib/github.ts'

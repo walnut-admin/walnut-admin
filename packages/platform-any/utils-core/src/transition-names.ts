@@ -1,5 +1,5 @@
 /**
- * 前端过渡名 —— **唯一真源**（2026-12-10 从 `@walnut/ui-motion` 上收到 platform-any）。
+ * 前端过渡名 —— **唯一真源**（从 `@walnut/ui-motion` 上收到 platform-any）。
  *
  * 判据：这份清单是纯字符串枚举，零 DOM / 零 Vue 依赖，admin（platform-web）与
  * 小程序（platform-mini）都要按同一套名字做动画，各存一份必然漂移。web 侧
@@ -7,7 +7,6 @@
  * 路径与类型名保持不变；小程序端从 `@walnut/utils/transition-names` 取子集。
  *
  * 命名与 animate.css 对齐（`fade` / `fade-left` / `slide-left` …）；新增名字时
- * 两端要么都实现对应样式、要么消费方按「未知名字回退默认」处理。
  */
 export const transitionNames = {
   FADE: 'fade',

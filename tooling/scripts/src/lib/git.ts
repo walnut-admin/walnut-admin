@@ -7,12 +7,6 @@
  * 失败口径：读不到就返回 null / 空数组（由调用方决定怎么办）；**值不合法抛** `PreconditionError`
  * （→ 退出码 2）；`lsFilesStrict` 连「git 跑不动」也抛 —— 「扫描面未知」绝不能静默变成「空集」。
  * 不做什么：**零业务语义**（不认识「发版」「包」「意图」），不打印、不决定退出码、不写盘。
- *
- * 环境：这里的子进程用 `process.env`（**不做凭据剥离**）。理由是本模块只跑只读查询
- * （rev-parse / describe / log / show / ls-files / status / ls-remote / rev-list / diff-tree），
- * 它们不触发任何仓库钩子、也不执行仓库里的代码；`GIT_TERMINAL_PROMPT=0` 仍然强制 ——
- * 否则凭据缺失时 git 会**挂在交互提示上**，在 CI 里表现为「卡死」而不是「失败」。
- * 会触发钩子的动作（commit / tag / push / pnpm）一律走 lib/child-run.ts。
  */
 
 import { execFileSync } from 'node:child_process'
@@ -38,7 +32,6 @@ function runGit(args: string[]): { ok: true; out: string } | { ok: false; detail
  *
  * 为什么必须单独有一条：`git status --porcelain` 是**定宽**格式（每行前两列状态位、第三列空格）。
  * 整段 `.trim()` 会吃掉**第一行**的前导空格 ⇒ 按「状态位 + 空格」切路径时首行少一个字符，
- * 路径判据（`.changeset/` 之类）静默失效。
  */
 function runGitRaw(args: string[]): { ok: true; out: string } | { ok: false; detail: string } {
   return runGitInternal(args, false)
@@ -204,7 +197,6 @@ export function branchIsPushed(branch: string): boolean {
  *
  * 为什么需要它：`git push origin <分支> <tag>` 里两条 ref 是**独立**处理的 —— 分支因
  * non-fast-forward 被拒时，tag 照样会推上去。于是「发版期间远端前进」会留下一个棘手的中间态：
- * 远端多了一个指向**未推送提交**的 tag，而分支还在旧位置。所以这条判据必须前置到动仓库之前。
  */
 export function branchBehind(branch: string): number {
   const safe = assertSafeRef(branch, '分支名')
@@ -232,7 +224,6 @@ export function upstreamRef(): string | null {
  * 推送前门禁守的是「推上去会变成什么样」，而不是「已经提交了什么」。
  *
  * 返回 null 表示**判不出改动面**（没有上游，或那个上游的提交本地还没有）。调用方应当把 null
- * 当成「适用」：不知道有没有改，就按改了处理，宁可多跑一次也不能漏。
  */
 export function changedFilesSinceUpstream(): string[] | null {
   const upstream = upstreamRef()
@@ -266,7 +257,6 @@ export function lsFiles(pattern: string): string[] {
  * 绝不返回 `[]`。
  *
  * 为什么必须有它：`lsFiles()` 把「git 失败」与「一个文件都没有」都收敛成 `[]`，而 `[]` **正是**
- * 各门禁都在挡的「空扫描面渲染成绿灯」。「空集算不算失败」留给调用方（各自口径不同）。
  */
 export function lsFilesStrict(pattern: string): string[] {
   return git(['-c', 'core.quotePath=false', 'ls-files', '--full-name', pattern])
@@ -280,11 +270,6 @@ export function lsFilesStrict(pattern: string): string[] {
  *
  * 为什么一次问一批：`check-ignore` 每次都要起进程，逐条 spawn 会把全仓扫描拖到超时。
  *
- * 为什么调用方要喂**两种形态**（带 / 不带尾斜杠）：`.gitignore` 里的 `dist/` 是**目录**模式，而 git
- * 对一个**不在盘上**的路径判断不出它是不是目录 ⇒ 少了带尾斜杠那份就问不出结果。补的那份在返回
- * 集合里统一去掉。
- *
- * 读不到（git 失败 / 不在检出内）返回**空集** —— 调用方按"没被忽略"处理，宁可报出来也不静默放过。
  */
 export function ignoredPaths(paths: Iterable<string>): Set<string> {
   const list = [...paths]
@@ -315,9 +300,6 @@ export function ignoredPaths(paths: Iterable<string>): Set<string> {
  *
  * 为什么需要第三档（前两档是 lsFiles / lsFilesStrict）：**包清单要按盘上实际有什么算**，不是按
  * 「已经提交了什么」—— pnpm 解析 workspace 读的是盘上的 `package.json`。新增包还没提交就发版时，
- * 只看跟踪面会把它判成「不存在」，`versioning.fixed` 的审计随即报假警。
- *
- * `--exclude-standard` 仍然生效 ⇒ 被忽略的目录不会被卷进来。
  */
 export function lsFilesWithUntracked(pattern: string): string[] {
   return git([

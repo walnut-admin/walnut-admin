@@ -7,7 +7,6 @@
  *
  * 安全闸：连接参数只从 scripts/env.ts 来（库名按当前 stack profile：`walnut_e2e` 或
  * `walnut_e2e_<profile>`），并在建连前过 assertE2eDatabase / assertE2ePgPort —— 这些 helper
- * 会 DELETE / UPDATE，指错库就是事故。
  */
 import type { ClientConfig } from 'pg'
 import { Client } from 'pg'
@@ -92,7 +91,6 @@ const pgConfig: ClientConfig = {
  *
  * 安全闸分两层：连之前的 `assert*` 在实参来自常量时是**恒真的机械标记**（防将来把常量换成
  * 字面量）；连上之后的 `SELECT current_database()` 才是对**运行态**的断言 —— 端口 / 库名
- * 如果被 env 或代理改到别处，这里当场发现（这些 helper 会 DELETE / UPDATE，指错库就是事故）。
  */
 async function connectPg(): Promise<Client> {
   assertE2eDatabase(pgConfig.database as string)
@@ -162,10 +160,6 @@ export async function backdateDeviceCreatedAt(
  *
  * 为什么必须做：部分唯一索引 `uq_rt_active_device_user` 不允许同设备同用户存在两条 active RT，
  * 登录链会把它翻译成受控 40109「重复认证」。只清浏览器侧 token 的「假登出」会让第二次登录
- * 在 login/finish 撞 40109。
- *
- * 用 DELETE 而不是 UPDATE revoked：`ck_refresh_token_revoke_reason` 的枚举里没有「登出」这一
- * 原因（那是产品侧枚举），fixture 不该为它编造一个业务原因；按设备删除是精确且干净的。
  */
 export async function clearRefreshTokensForDevice(
   client: Client,
@@ -285,14 +279,6 @@ export async function findUserLockRow(
  *
  * 为什么不再按 DB 时钟轮询到期：`lock_pwd_locked_until` 由服务端 **Node 时钟**写入，
  * 服务端判定退避是否结束也用 Node 时钟；E2E 的 PG 跑在 WSL、后端跑在 Windows，两钟不同源
- * （R-D 实测摆动 −0.8s ~ +1.8s）。按 DB `now()` 等到期后立刻提交，若 DB 比 Node 快，请求会
- * 落进服务端仍视为退避的尾窗（`Math.ceil` 还会把 <1s 放大成 1s）→ 40000 假红。
- *
- * 这里直接把截止拨到 30s 前 —— 远超观测到的时钟摆动，让两侧时钟都判「已过期」；退避曲线
- * 本身由第 5 次失败的 `meta.retryAfterSec` 断言与 `lock-pwd-backoff` 单测覆盖，不靠等待证明。
- * 回填后调用方必须 reload：客户端倒计时是组件本地 ref，归零后提交按钮才可用。
- *
- * @returns 受影响行数（调用方断言为 1，防止 userId 写错时静默通过）
  */
 export async function expireLockBackoff(client: Client, userId: string): Promise<number> {
   const result = await client.query(
@@ -423,7 +409,6 @@ export async function findElementMenuIdByPermission(
  *
  * 「菜单给、element 不给」的权限可见性用例要的正是**菜单行本身**（`type='menu'`，它没有
  * permission）与它的父 catalog：挂上这两行，`/auth/permissions` 就会把路由注册出来，而
- * 任何 element 权限串都不出现。
  */
 export async function findMenuIdByName(
   client: Client,
@@ -463,8 +448,6 @@ export async function findMenuIdByPath(
  *
  * 菜单树端点按「**单一合成根**」实现：`fullTree.flatMap(root => root.children ?? [])` ——
  * 新造一个 `pid=NULL` 的根节点时，它自身不在返回的 fullTree 里（只有它的 children 会以顶层
- * 节点出现）。用例把新 catalog 挂到 seed 根下，既符合 admin 的真实数据形态，也让树的
- * 父子断言可观测。
  */
 export async function findRootMenuId(client: Client): Promise<string> {
   const { rows } = await client.query<{ id: string }>(
@@ -539,7 +522,6 @@ export async function countActiveRefreshTokensForDevice(
  *
  * 为什么需要：协议客户端不连 socket，而 monitor 行由 socket 的 auth-state 上报创建 ——
  * force-quit 服务按 `(userId, deviceId)` 查 monitor 行，缺行直接 40401。这里补的是
- * **真实运行态里 UI 设备会有的那条行**，不是伪造会话；踢下线链路的服务端行为全部真跑。
  */
 export async function insertMonitorUserRow(
   client: Client,
@@ -567,8 +549,6 @@ export async function deleteMonitorUserByDeviceId(
  *
  * force-quit 的 socket 投递面按 `(userId, deviceId)` 查这行、再以行上的 `visitorId`
  * 定位房间（`forceQuitMonitorBySocket`）—— 浏览器设备只有在真实心跳上报之后才会收到
- * FORCE_QUIT。用例把它当**前置断言**：行不在 / auth=false / left=true 时，socket 段
- * 本来就不可能成立，失败原因要在前置处说清，而不是在等帧的地方超时。
  */
 export async function findMonitorUserRow(
   client: Client,
@@ -591,7 +571,6 @@ export async function findMonitorUserRow(
  *
  * `webauthn_public_key` 是 select:false 列（AES 密文），这里显式取长度：注册成功后
  * 密文必须非空；`webauthn_credential_id` 与浏览器虚拟认证器里的 credentialId 同源
- * （simplewebauthn 的 base64url），`webauthn_counter` 在每次断言后递增（防重放）。
  */
 export async function findWebauthnMfaRow(
   client: Client,

@@ -16,8 +16,6 @@ export function useAppResize() {
       // when mobile
       // 1.isMobile => true
       // 2.device => 'mobile'
-      // 3.no more collapse
-      // 4.mobile only show `left-menu` layout
 
       appStoreAdapter.setDevice(AppConstBreakpoint.MOBILE)
       appStoreMenu.setCollapse(false)
@@ -28,7 +26,6 @@ export function useAppResize() {
       // when tablet
       // 1.isMobile => false
       // 2.device => 'tablet'
-      // 3.auto collapse
 
       appStoreAdapter.setDevice(AppConstBreakpoint.TABLET)
       appStoreMenu.setCollapse(true)
@@ -38,7 +35,6 @@ export function useAppResize() {
       // when laptop
       // 1.isMobile => false
       // 2.device => 'laptop'
-      // 3.no collapse
 
       appStoreAdapter.setDevice(AppConstBreakpoint.LAPTOP)
       appStoreMenu.setCollapse(false)
@@ -48,7 +44,6 @@ export function useAppResize() {
       // when desktop
       // 1.isMobile => false
       // 2.device => 'desktop'
-      // 3.no collapse
 
       appStoreAdapter.setDevice(AppConstBreakpoint.DESKTOP)
       appStoreMenu.setCollapse(false)

@@ -1,17 +1,10 @@
 /**
- * 写仓库根的 `changelog-latest.md` —— **GitHub Release 正文的唯一来源**。
+ * 写仓库根的 `changelog-latest.md` —— GitHub Release 正文的唯一来源。
  *
- * 为什么是「本地生成 + 随 release commit 提交」这条路线（而不是本地调 API 建 Release）：
- *   ① `.github/workflows/release.yml` 的 release job 已经用 `body_path: changelog-latest.md`
- *      读这个文件，所以**不用改 workflow**；
- *   ② 正文随 release commit 进仓库 ⇒ CI checkout 到该 tag 时读到的就是本次的正文，
- *      而且事后重跑 / 回滚重发旧 tag 能复现同一份正文；
- *   ③ 发版机因此**不需要**任何能改远端内容的凭据。
- *
- * 反过来说：这个文件**必须**在打 tag 之前写盘并进提交。漏了它，CI 会读到上一个版本留下的
- * 内容（或读不到）—— Release 正文与本次发版对不上，而且是静默的。
- *
- * 幂等：内容一致就不重写（断点续跑会重跑本步骤，不幂等会让文件的时间戳每次都变）。
+ * 本地生成 + 随 release commit 提交（而不是本地调 API 建 Release）：workflow 已用
+ * `body_path` 读这个文件，不用改；正文随 tag 进仓库，重跑 / 重发旧 tag 能复现；发版机
+ * 不需要能改远端内容的凭据。它必须在打 tag 之前写盘并进提交，漏了 CI 会读到上一个版本
+ * 的正文且静默。内容一致就不重写（断点续跑会重跑本步骤）。
  */
 
 import type { ReleaseUi } from './ui.ts'

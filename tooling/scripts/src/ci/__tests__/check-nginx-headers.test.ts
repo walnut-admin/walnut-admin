@@ -7,9 +7,6 @@
  *    location 自己写 `add_header` 就吃掉上级的全部）。
  * 2. **真实配置** —— 直接读仓里那两份 conf。它们才是被这道门禁保护的资产；
  *    万一将来有人把 4 条删成 1 条，这里必须先红。
- * 3. **与 `deploy/post-verify.sh` 的判据一致** —— 门禁要求写的头，与部署后脚本实际核实的头，
- *    必须是同一组。**两边漂了就变成「一边在验 A、一边在验 B」**，比没有门禁更糟：
- *    它看起来覆盖了，实际谁也没覆盖全。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

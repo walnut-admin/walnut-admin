@@ -7,22 +7,6 @@
  * - **本文件**补 U14/U15 没覆盖的格：MFA 未绑定、MFA 已绑定但本设备未验证、TOTP 备用码
  *   （恢复码）一次性、TOTP 解绑后重绑、多设备在线 + 踢下线、主动登出。
  *
- * 服务端真源（写断言前已对照）：
- * - MFA guard（`libs/guards/src/guards/mfa.guard.ts`）：`user.mfaSetup === false` ⇒ **40114**
- *   （要求先绑定）；`mfaSetup=true` 且本设备未验证 ⇒ **40115**；visitor 角色跳过；
- * - `sys_user.mfa_setup` 由 `/auth/mfa/verify` 写 true（`AuthMfaService.verifyMfaStatus`），
- *   bind 本身不置位；②（2026-11）起 `/system/user/mfa/totp/unbind` 在删行的同一事务里把
- *   `mfa_setup` 回落 false（此前要等 cron）—— M4 同时断言行删除与账号级标志的即时回落，
- *   重绑并 verify 后再回到 true；
- * - 备用码：bind 响应返回 10 枚明文，服务端只存哈希后的密文数组（`sys_user_mfa.backup_codes_ciphertext`）；
- *   verify 端点先 TOTP 后备用码回落，命中即消费（P3-23），复用同一枚 ⇒ 40000；
- * - 会话：JWT validate 按 `AUTH:SESSIONS:<userId>:<deviceId>:<sid>` 判存在（P0-4）；
- *   踢下线（`user-kick-other`）与登出（`user-logout`）都会撤 RT + 清会话键 ⇒ 旧 AT 下一次请求
- *   **40101**（不是 40112 —— JWT 层先拒）；
- * - force-quit 端点按 `(userId, deviceId)` 查 `app_monitor_user`（协议客户端不连 socket，
- *   该行在真实 UI 设备上由 socket 上报创建，fixture 补一条等价前置；踢人链路本身全真跑）。
- *
- * 全部走协议客户端（秒级）；不 sleep 等 CAP / TOTP 窗口。
  */
 import { createLoginableUser, deleteLoginableUser, loginAs } from '../../lib/account-fixtures.ts'
 import { trackDevice, uniqueLocalIp } from '../../lib/device-fixtures.ts'
@@ -222,7 +206,7 @@ test.describe('auth 面矩阵（MFA / 会话 / 登出）', { tag: '@risk' }, () 
           await findTotpMfaRow(pg, user.userId),
           'unbind 后 sys_user_mfa 行应被删除',
         ).toBeNull()
-        // ②（2026-11）：账号级标志在同一事务里立即回落，不再等 cron
+        // ②：账号级标志在同一事务里立即回落，不再等 cron
         expect(await readUserMfaSetup(pg, user.userId), 'unbind 后 mfa_setup 应立即为 false').toBe(
           false,
         )

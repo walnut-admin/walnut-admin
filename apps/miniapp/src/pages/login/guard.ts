@@ -7,11 +7,6 @@
  *   2. **受保护页面的 `onShow`**（首页 / 组件 / 我的）用 `guardProtectedPageOnShow` 每次
  *      显示都判一次 —— 小程序切 tab **不会**触发 App.onShow，已打开的页面实例只能靠
  *      页面自己的 onShow 重新检查；token 在运行期被清（退出登录 / 40102 / 外部清 storage）
- *      后，用户切 tab 仍能看到主体内容就是这个缺口；
- *   3. 请求层在 401 / 刷新失败时清 token 后调 `reLaunchToLogin`（见 `src/http/axios-client.ts`）。
- *
- * 为什么不能让 `getAccessToken()` 带模块级缓存：退出登录只清 storage 时，内存里的旧
- * 会话会让上面三层全部误判为已登录。token 读取永远以 storage 为真源（见 auth-token.ts）。
  */
 
 import { getAccessToken } from '@/api/auth-token'
@@ -60,7 +55,6 @@ export function getCurrentRoute(): string {
  *
  * 这里同时清 keep-alive：能走到登录页说明会话已不可用（token 缺失 / 401 / 刷新失败），
  * 不能把上一个会话的页面缓存（profile 的 auth-session、语言包等）带进下一次登录。
- * `clearAuthSession()` 也会清一次；重复清只是代数自增，没有副作用。
  */
 export function reLaunchToLogin(): void {
   clearKeepAlive()
@@ -76,7 +70,6 @@ export function reLaunchToLogin(): void {
  *
  * 这是 app 级守卫的必要补充：小程序切 tab 不触发 App.onShow，页面实例也不会重建，
  * 所以「已打开的主包页面」在 token 失效后仍会原样显示。页面 onShow 是唯一会在每次
- * tab 切换 / 返回时触发的时机。返回值仅用于测试与调用方短路（false = 已重定向）。
  */
 export function guardProtectedPageOnShow(): boolean {
   if (!shouldRedirectToLogin({ accessToken: getAccessToken(), route: getCurrentRoute() })) {

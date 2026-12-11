@@ -17,11 +17,6 @@ import { applyCachedRefValues, snapshotRefValues } from './keep-alive-values'
  *   · redirectTo / reLaunch：替换 / 清空页面栈，旧实例销毁。
  * 本层补的部分：
  *   · **首次 vs 再次**：有缓存时 onShow 不回到 loading（不闪骨架屏），改为后台静默刷新；
- *   · **跨实例恢复**：页面被 reLaunch 销毁后重建，仍能拿回上次的数据 / 本地状态；
- *   · **会话边界清理**：退出登录调用 `clearKeepAlive()`（缓存只在进程内）。
- *
- * 与页面级 token 守卫的关系：守卫在页面的 onShow 里做 reLaunch，本层只读缓存 / 发请求，
- * 不重复任何路由判断；两个 onShow 钩子按注册顺序各自执行。
  */
 
 export type KeepAliveLoadStatus = 'loading' | 'success' | 'error'
@@ -116,7 +111,6 @@ export function useKeepAliveData<T>(
   // onMounted 覆盖 headless / 组件挂载；onShow 覆盖 tab 切回与页面重入。
   // 首次显示可能先走 onShow 再走 onMounted（页面生命周期顺序随宿主不同）：
   // `started` 保证只发一次；onShow 的**第一次**不触发后台刷新，避免刚加载完
-  // 又被 onMounted/onShow 的时序补一刀重复请求。
   onMounted(start)
   let showCount = 0
   onShow(() => {

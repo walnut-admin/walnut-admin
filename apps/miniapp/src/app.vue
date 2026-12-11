@@ -11,7 +11,7 @@ import { getCurrentRoute, reLaunchToLogin, shouldRedirectToLogin } from '@/pages
 // 构建期页面真源（方案 C）：**必须用相对路径** —— defineAppJson 的宏求值阶段由 Node
 // 直接执行 registry，`@/` 别名会 UNRESOLVED_IMPORT（调研 §2.7 实测）。
 import { APP_PAGE_REGISTRY, APP_TAB_PAGES } from './app-page-registry'
-// D17 / S4：全局样式必须显式进构建图（Tailwind 的 `cssEntries` 在 Batch 3 接入后
+// S4：全局样式必须显式进构建图（Tailwind 的 `cssEntries` 在 接入后
 // 依赖这条 import；同时承担全局基线样式与亮/暗两套页面变量）。
 import './app.css'
 // Wot UI 2.5.1 的主题入口（包内实际路径为 styles/theme/index.scss，输出 light/dark

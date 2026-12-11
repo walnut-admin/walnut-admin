@@ -6,22 +6,7 @@
  * 第一个正在用的库删掉——用例不会立刻红，而是读到一个刚建好的空库，报出难以归因的失败。
  * 所以**锁的生命周期 = 一整轮 run**（含 playwright test），而不是只罩住 prepare。
  *
- * **两把锁（P1-6 Phase A，作用域 = 同一个 PG 实例）**：
- * - **全局 run 锁**（`2026112401`）：每条 run 先抢，语义是「这台机器的这个数据栈上同时只有一个
- *   E2E run」——不变量 6 原样保留。本地多 profile 仍**串行**：第二个 profile 在第一步等全局锁，
- *   120s 内抢不到就报持锁者退出。profile 锁不是并发通行证。
- * - **profile 锁**（`2026112401 + profile 序号`）：拿到全局锁之后再抢，语义是「这个库此刻只有
- *   一个 owner」。CI 每个 job 是独立 PG 实例，全局锁天然无竞争，profile 锁的价值是日志归属
- *   （报持锁者时能看出是哪个 profile）与同 profile 重入保护。`default` 的 profile 锁与全局锁
- *   同 key，跳过重复抢。
- *
- * 谁持有：
- * - `scripts/run.ts` 先抢锁，再把「锁已在手」告诉 `prepareDatabase()`（它因此跳过自己那一步），
- *   整轮结束后释放；
- * - 单独跑 `node scripts/prepare-db.ts` 时由它自己抢 / 放（只罩住重建那一段）。
- *
- * 抢不到时**不静默等待**：轮询到上限就打印持锁者的 pid / state / query，让人能判断
- * 是另一个 worktree 在跑，还是上一轮崩了留下的半开连接。
+ * **两把锁（Phase A，作用域 = 同一个 PG 实例）**：
  */
 import { Client } from 'pg'
 import { E2E_PG_DB, E2E_PG_HOST, E2E_PG_PASS, E2E_PG_PORT, E2E_PG_USER } from './env.ts'

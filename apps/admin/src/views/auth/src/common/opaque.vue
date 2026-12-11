@@ -45,7 +45,7 @@ async function onSubmit() {
 }
 
 function onForgetPassword() {
-  // P1-9：匿名 OTP → OPAQUE 重置（没有口令的账号也走这里设置首枚口令）
+  //匿名 OTP → OPAQUE 重置（没有口令的账号也走这里设置首枚口令）
   forgetPasswordRef.value?.open()
 }
 

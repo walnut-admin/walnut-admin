@@ -23,10 +23,6 @@ import { REPO_ROOT } from '../lib/repo-root.ts'
  *   ② dotenvx 的调用一律带 `cwd: REPO_ROOT`；
  *   ③ **不再用 `npx dotenvx`**：`@dotenvx/dotenvx` 现在是本包自己的 dependency，直接从它的
  *      `package.json#bin` 解析出 CLI 入口、用 `process.execPath` 以 argv 拉起。
- *      原来的 `npx` 形态依赖「cwd 能找到 dotenvx」，依赖一下沉就会**静默退化成联网下载**；
- *      而且它经 shell、在 Windows 上要额外处理 `.cmd`。现在：shell-free、跨平台、解析确定。
- *
- * 用法：`pnpm setup-env`（decrypt）/ `pnpm encrypt-env`（encrypt）。
  */
 
 interface EnvEntry {
@@ -121,7 +117,6 @@ function dotenvxQuiet(args: string[]): void {
  * （admin + server 都有 .env.development）。读取临时 keys 文件，按环境名分组、
  * 逗号合并去重，重建规范的 .env.keys（每环境一行，admin 在前 server 在后）。
  *
- * 导出以便单测：这是纯字符串变换，也是最容易出错的一处。
  */
 export function rebuildKeysFile(tmpKeysContent: string): string {
   const banner: string[] = []

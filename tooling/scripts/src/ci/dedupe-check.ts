@@ -7,27 +7,6 @@
  * `pnpm install --frozen-lockfile` 不会主动 dedupe。一次手工 install / 升级就可能把旧副本
  * 悄悄带回来 —— 重复副本里可能带着已经修过的漏洞版本。`pnpm dedupe --check` 不写锁文件，
  * 有可去重项即非零退出，适合做推送前 / CI / 发版电池的卫生门禁。
- *
- * 它**不是安全门禁**：只能合并同 major、range 可交集的副本，不能替代升级 / 替换 / 补丁。
- *
- * ## 信息性重复统计
- *
- * 参考 OpenDigitalProductFactory 的预算思路，只读打印四个数：
- *
- * - **resolved components**：锁文件 `packages:` 段的条目数（name@version 对；
- *   peer context 共享同一份 tarball，不另算一个 component）；
- * - **duplicated names**：有多个解析版本的包名数；
- * - **excess instances**：重复版本多出来的副本数（`Σ(distinct versions - 1)`）；
- * - **multi-major names**：跨 major 的包名数。
- *
- * **严格阈值先不做**：刚 dedupe 过的锁没有历史基线，立刻设上限会把正常升级判红。等下一轮
- * lockfile maintenance 记录基线后，再按「增长即红」接预算（见下方 TODO）。
- *
- * ## 统计面
- *
- * `pnpm-lock.yaml` 是**两份 YAML 文档**：第一份是 packageManagerDependencies（pnpm 自己的
- * 平台包），第二份是 workspace 依赖图。取 `packages` 条目最多的那份 —— pnpm 自己的平台包
- * 不进重复预算，否则统计会跟着 pnpm 版本漂。
  */
 
 import { readFileSync } from 'node:fs'
@@ -60,7 +39,6 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Z.-]+)?(?:\+[0-9A-Z.-]+)?$/i
  *
  * 用**最后一个** `@` 切分：scoped 包名本身以 `@` 开头（`@babel/core@7.29.17`），最后一个
  * `@` 才是 name / version 的分界。版本必须像精确 semver，否则该键不参与重复统计（键本身
- * 仍算一个 resolved component）。
  */
 export function parsePackageKey(key: string): { name: string; version: string } | null {
   const at = key.lastIndexOf('@')
@@ -140,7 +118,7 @@ export function formatDedupeStats(stats: DedupeStats): string[] {
     `  resolved components ${stats.resolvedComponents}；unique names ${stats.uniqueNames}；` +
       `duplicated names ${stats.duplicatedNames}；excess instances ${stats.excessInstances}；` +
       `multi-major names ${stats.multiMajorNames}`,
-    // TODO(D3): 严格预算阈值待基线稳定后启用（增长即红）。刚 dedupe 过的锁没有历史基线，
+    // TODO: 严格预算阈值待基线稳定后启用（增长即红）。刚 dedupe 过的锁没有历史基线，
     // 立刻设上限会把正常升级判红；现在只读打印，把数留给下一轮 lockfile maintenance 当基线。
     '  TODO：严格预算阈值待基线稳定后启用（增长即红）；现在只读打印，避免把正常升级判红。',
   ]
@@ -155,8 +133,6 @@ function printDedupeStats(stats: DedupeStats): void {
  *
  * 退出码口径（由 `runCli` 统一映射）：
  * - 0：没有可去重项；
- * - 1：有可去重项（`pnpm dedupe` 即可清理）或 `--check` 解析失败；
- * - 2：锁文件 / pnpm 不可用（前置条件未满足）。
  */
 export async function mainDedupeCheck(): Promise<void> {
   const lockfilePath = path.join(REPO_ROOT, 'pnpm-lock.yaml')

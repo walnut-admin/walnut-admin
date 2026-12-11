@@ -7,27 +7,6 @@
  * - `X-Forwarded-For` 只决定 `req.realIp`（黑名单 / throttle / 失败登录 / 定位），
  *   不参与设备身份；
  * - 40605 自愈：cookie 丢了但 `localStorage.GEO_IP_DEVICE_ID` 还在（或行被删）⇒ 前端重打
- *   initial 并重放原请求；
- * - 滑动续期：Redis 的 `SYSTEM:DEVICE:COOKIE_RENEW:<id>` 键决定「这次要不要重发 cookie」；
- * - 封禁 / 锁定：root 调 `PATCH /system/device/:id/{ban,lock}` ⇒ victim 下一次请求
- *   40607 / 40606 ⇒ 前端跳 `/not-allowed?type=deviceBanned|deviceLocked`；
- * - 新设备 / 最近设备：`sys_device.created_at` 回填后重登，DEVICE_NEW（<1 天）/
- *   DEVICE_RECENT（<7 天）作为 critical 因子触发 CAP 交互。
- *
- * 注意：自愈（cookie 丢失）本身会签发**全新设备**，新设备的 DEVICE_NEW 也是 critical 因子 ——
- * 所以 U8/U9 在自愈后必须先解掉 CAP（重放先吃 40116）。旧会话按设备绑定（`AUTH:SESSIONS`
- * 会话键与 RT 行都带 deviceId），换设备后重放最终 40101、续期 40102，应用 Signout 回 /auth；
- * 把 40116 当成「重放成功」会掩盖真实结果（旧判据 `code !== 40605` 就栽在这里）。
- *
- * 每条用例自造设备；清理**不写在用例末尾**（断言失败就跳过）—— 设备在签发时登记给
- * `tests/fixtures.ts` 的 auto fixture，由它在用例结束时按 deviceId 删 PG 行与 Redis 键
- * （**不 FLUSHDB**）。
- *
- * 标记（Playwright 原生 tag，见 README「标签与选择性执行」）：整组挂 `@risk`；依赖真实外网的
- * 用例挂 `@network`，由独立的 network project 跑（risk 用 `grepInvert` 排除它们）—— 离线环境里
- * risk 仍应全绿。两条「回填 created_at」用例现在是 **协议预置设备 + 一次 UI 登录**（P0-3），
- * 同时挂 `test.slow()` 与 `@slow`；U8/U9 **刻意不标** —— 修好后的 flake 应在 120s 内红，
- * 拖到 360s 只会掩盖问题。
  */
 import {
   loginDevice,
@@ -110,16 +89,6 @@ interface SeededDevice {
  *
  * 目的是把 DEVICE_NEW / DEVICE_RECENT 用例从「两次 UI 登录」降到「一次 UI 登录」：
  * 第一次登录走协议（设备登记 → CAP → 签名握手 → OPAQUE → TOTP），拿到服务端签发的
- * `DEVICE_ID` cookie；回填与风控缓存清理之后，浏览器只需要注入该 cookie 再走一次 UI 登录
- * 就能触发目标状态（DEVICE_NEW / DEVICE_RECENT 的 CAP）。
- *
- * 几个必须做对的点：
- * - **清 RT / 会话**：协议登录会留下 active RT 与 `AUTH:SESSIONS` 键，同设备同用户的 UI 登录
- *   会在 login/finish 撞 40109「重复认证」。清理口径与原 `reloginOnSameDevice` 的「登出」一半
- *   相同（P0-3 后那个 helper 已随「两次 UI 登录」一起删除）；
- * - **回填放在协议登录之后**：登录时设备仍是刚创建的真实顺序，回填只服务于下一次登录的风险判定；
- * - **清风控缓存与挑战标记**：协议登录已经评估过 DEVICE_NEW 并把它标成 handled；不清掉，
- *   UI 登录不会重新弹 CAP（这正是要验的东西）。
  */
 async function seedLoggedInDevice(msAgo: number): Promise<SeededDevice> {
   const credentials = readCredentials()
@@ -164,7 +133,6 @@ async function seedLoggedInDevice(msAgo: number): Promise<SeededDevice> {
  *
  * stage 形态的 cookie 无前缀；`Secure` 在 http://127.0.0.1 上可用是本仓已实测的结论
  * （auth.setup 的 gate 3 每轮守它）。localStorage 故意不预置：应用启动时会用 cookie 里的 id
- * 重打 `device/initial`（服务端按 cookie 幂等复用同一台设备），行为与「全新 context」一致。
  */
 async function contextOnSeededDevice(
   browser: import('@playwright/test').Browser,
@@ -252,14 +220,7 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
   }) => {
     // 用 127/8 的 local IP（与其它用例同一套 uniqueLocalIp，每台设备一个）⇒ 后端
     // `getLocationInfoFromFreeAPI` 先判 `isLocalhostIp`、直接返回 `getLocalLocation`，
-    // **不发任何外网请求** —— 这条用例在离线环境里成立（2026-11-25 起）。
-    //
-    // 能证明「静态代理保留了 XFF」的关键证据是**设备行的原值**：`sys_device.ip` 直接取
-    // `req.realIp`（不经过 `normalizeIp`），逐字等于注入的 127.0.x.y；代理若丢头，后端看到的
-    // 就是代理自己的回环地址 127.0.0.1，断言必红。
-    // 注意风控 rate 键会把 local IP 归一成 127.0.0.1（`sharedIpService.normalizeIp`）⇒
-    // 键名不能区分「保留 / 没保留」，这里只断言按归一后的 IP 记账仍然发生。
-    // 公网 IP + 真实定位由 U1b（@network）覆盖，不在 risk 里重复。
+    // **不发任何外网请求** —— 这条用例在离线环境里成立（起）。
     const xff = uniqueLocalIp()
     const context = await browser.newContext()
     const response = await context.request.post(
@@ -307,7 +268,7 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
     const session = await loginDevice(browser)
     const oldDeviceId = session.deviceId
 
-    // 只删 cookie，保住 localStorage（这正是 P0-1 自愈链路的触发条件）
+    // 只删 cookie，保住 localStorage（这正是 自愈链路的触发条件）
     await session.context.clearCookies({ name: DEVICE_COOKIE_NAME })
 
     const captured = captureEnvelopes(session.page)

@@ -7,8 +7,6 @@
  *
  * 与 contract 的同名测试同源（那边是手写 barrel + 五条件 exports，这边是**逐模块 entry 表**
  * + `./*` 通配 exports —— entry 清单由下方逻辑自动发现，不在这里抄）。两边都留一份而不是抽公共包：
- * 判据是「entry ⇄ src ⇄ barrel ⇄ exports」这四者的**相对关系**，任何抽象都会把规则藏到第三个包里，
- * 改配置的人看不到它。复制是刻意的，改一边的判定口径时也要看一眼另一边。
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'

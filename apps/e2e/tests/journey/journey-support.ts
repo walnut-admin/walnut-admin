@@ -7,11 +7,6 @@
  *
  * 纪律（与 L2 同口径）：
  * - **一次性账号**：每条用例建自己的用户，结束后硬删；不要复用 stack 的 admin。
- * - **每台设备独立 127/8 地址**：一律经 `openDevice` / `loginAs`（内部 `uniqueLocalIp`），
- *   别手写 IP（`device/initial` 是 4 次/60 秒 per realIp）。
- * - **socket 等待带上下文**：`captureSocketFrames` 双通道（WebSocket 帧 + `/socket/` 轮询
- *   响应）采集，`waitForSocketEvent` 超时把页面状态与最近业务响应一起抛出来 —— 不许裸
- *   `waitForTimeout` 之后断言数组长度。
  */
 import type { Browser, Page } from '@playwright/test'
 import type { LoginableUser } from '../../lib/account-fixtures.ts'
@@ -46,11 +41,6 @@ export interface JourneyUser {
  *
  * `bindTotp` 决定账号的 MFA 状态，也决定之后 UI 登录走到哪一页：
  * - `true`（默认）：登录后 `/mfa-verified`，`loginViaUI` + TOTP 直接进系统；
- * - `false`：`mfa_setup=false`，登录后落在 `/mfa-required`（新用户强制绑定）——
- *   WebAuthn 注册旅程要的正是这个起点。
- *
- * 建号用的角色决定 `/auth/permissions`（菜单 / 权限串），而 MFA guard 不看角色
- * （visitor 除外），所以任何非 visitor 角色都能走真实 UI 登录。
  */
 export async function createJourneyUser(
   root: WalnutProtocolClient,
@@ -71,9 +61,6 @@ export async function createJourneyUser(
  * （`settlePostLoginCap`，与 `loginViaUI` 同一口径，不盲等 10s）→ 等 `/mfa-required`
  * 或 `/mfa-verified`。`expected` 由调用方声明 —— 走错页面是「账号 MFA 状态与预期不符」，
  * 要在这一步说清，而不是后面点不到卡片。
- *
- * J6（WebAuthn）与 J10（强制绑定 TOTP）共用；新用例别再手写一份登录序列
- * （复制出来的版本会各自漂移 CAP 等待口径）。
  */
 export async function loginUntilMfaPage(
   page: Page,
@@ -119,9 +106,6 @@ export async function openLoggedInDevice(
  *
  * 同时收两条腿：WebSocket 帧（升级完成后）与 `/socket/` 的 HTTP 长轮询响应
  * （engine.io 在 upgrade 之前 / 被代理挡住时会走 polling）。只按事件名包含判断，
- * 不解析 socket.io 协议细节 —— 要证明的是「服务端把事件发到了本浏览器」。
- *
- * 必须在**登录前**挂：socket 在登录后的 `getProfile` 里建立，晚了看不到已连上的那条。
  */
 export function captureSocketFrames(page: Page): string[] {
   const frames: string[] = []
@@ -164,7 +148,6 @@ export async function waitForSocketConnected(frames: string[], timeoutMs = 30_00
  *
  * 超时错误里带：目标事件名、最近 20 条帧（截断）、页面 URL / CAP / 设备 id、最近 12 条
  * 业务响应 —— 与 `waitForEnvelope` 同一份取证口径（socket 故障的现场往往同时是
- * 「登录态 / 设备 / 权限」的问题，只看帧列表看不出是哪一层）。
  */
 export async function waitForSocketEvent(
   frames: string[],

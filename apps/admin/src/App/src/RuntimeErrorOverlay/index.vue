@@ -13,10 +13,6 @@ import { useAppI18n } from '@/locales/index'
  * 两处**刻意**的取舍（都不是随手写的）：
  * 1. **不用 naive-ui 的组件**（`n-button` 等）：走到这里是运行时致命错误，provider / 主题
  *    可能已经坏了，用它们等于让"错误界面"也依赖可能坏掉的东西。样式一律走 UnoCSS 原子类
- *    （与 `views/error/500` 同一套写法），只有一个原生 `<button>`。
- * 2. **文案走 i18n，但带内置退化文案**：本仓语言包唯一来源是后端（见 `locales/index.ts` 顶部），
- *    而"后端没起来 / 库是空的"恰恰是最常见的触发场景 —— 那时 `t()` 只会吐出 key 本身。
- *    所以这里先 `te()` 判断，没有就退到内置中文（否则错误屏上会显示 `app.error.title`）。
  */
 defineOptions({
   name: 'AppRuntimeErrorOverlay',

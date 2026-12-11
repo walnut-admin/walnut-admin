@@ -110,7 +110,7 @@ async function onApiList() {
   loading.value = true
 
   try {
-    // 批次 4-A：界面态 → wire（query → filters），转换口径见 @walnut/utils/list-filters
+    // -A：界面态 → wire（query → filters），转换口径见 @walnut/utils/list-filters
     const res = await deviceAPI.list(toWalnutListParams(listParams.value))
     data.value = res.data
     total.value = res.total

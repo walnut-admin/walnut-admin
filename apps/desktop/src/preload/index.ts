@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_GET_ENVIRONMENT, IPC_GET_VERSION, IPC_NOTIFY } from '../shared/ipc'
 
 /**
- * 暴露给站点的壳 API（shim 单模块，D3 的 Tauri 期权靠这条边界保留）。
+ * 暴露给站点的壳 API（shim 单模块， 的 Tauri 期权靠这条边界保留）。
  *
  * 注意：`app` 在 sandbox 化的 preload 里不可用（preload 只有 contextBridge / ipcRenderer 等
  * 有限能力），所以版本号 / 环境信息经 IPC 向主进程取 —— 对站点而言仍是同步的纯读 API，

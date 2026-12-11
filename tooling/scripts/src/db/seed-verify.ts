@@ -3,27 +3,10 @@
  *
  * ## 它到底在证什么
  *
- * D5=B 把 `apps/server/db/seed/` 从「Mongo Extended JSON + 938 行运行时映射」换成「PG 行形态」。
+ * =B 把 `apps/server/db/seed/` 从「Mongo Extended JSON + 938 行运行时映射」换成「PG 行形态」。
  * 这件事的**唯一**验收判据是：同一份数据走两条路灌进空库后**逐表全等**。所以本脚本：
  *
  * 1. 从 git 取**基线**（旧 seed 文件 + 旧映射管线代码）到 `apps/server/.tmp/seed-verify/` ——
- *    旧管线已随本批删除，但 git 里有；这是「可复跑」且**不提交第二份数据快照**的唯一办法；
- * 2. 建两个空库（默认 `walnut_seed_a` / `walnut_seed_b`）并跑 migration（走 `pnpm migration:run`，
- *    与人工建库同一条路径；**不碰**现有库）；
- * 3. A 库：旧 seed + 旧管线播种；B 库：仓内 seed + 现管线播种；
- * 4. 逐表比**全部列**（`SELECT t::text`：jsonb 归一、timestamptz 文本一并比到），
- *    再各导出一次 `db:export:pg` 比**文件内容**（「导出可往返」的口径）；
- * 5. 任一表/任一文件不等 → 退出码 1 并打印首个差异。
- *
- * ## 什么时候该跑
- *
- * seed 形态、映射表（`seed-reshape.ts`）或播种器（`seed-pg.ts`）改了就手动跑一次。
- * **不进** prepush / CI：它要一个真实 PG 实例，且会 DROP 两个（本机开发才敢这么干）库名。
- *
- * ```bash
- * pnpm db:seed:verify                            # 对着 07dacfd6（批次 5-B 基线）对拍
- * pnpm db:seed:verify --baseline-ref HEAD~3      # 换基线
- * ```
  */
 import type { PgTarget } from './pg-conn.ts'
 import { spawnSync } from 'node:child_process'
@@ -36,7 +19,7 @@ import { line, out } from '../lib/log.ts'
 import { resolvePgTarget } from './pg-conn.ts'
 import { SEED_DIR } from './seed.ts'
 
-/** 批次 5-B 的基线：旧 seed + 旧 `seed-map` 管线最后所在的提交 */
+/** -B 的基线：旧 seed + 旧 `seed-map` 管线最后所在的提交 */
 export const DEFAULT_BASELINE_REF = '07dacfd6'
 
 /** 临时工作目录（`apps/server/.tmp/` 已被 gitignore） */
@@ -105,7 +88,6 @@ export function runShell(
  *
  * 只取数据不够 —— 旧管线（`seed-map.ts`）已删除，得连同代码一起取出来才复现得了「旧路」。
  * 解包到 `apps/server/.tmp/` 下还有个好副作用：那里的模块解析能走到 `apps/server/node_modules`
- * （`pg` / `@serenity-kit/opaque` 都在），基线 CLI 可以直接 `node` 跑，不必再装一遍依赖。
  */
 export function extractBaseline(
   repoRoot: string,
@@ -116,15 +98,14 @@ export function extractBaseline(
   mkdirSync(dir, { recursive: true })
   const tarPath = join(dir, 'baseline.tar')
   // 下面的路径是**基线提交**（默认 DEFAULT_BASELINE_REF）那棵树里的路径，不是当前工作区的路径。
-  // 路径跟着 ref 走：基线若挪到 2026-11 的 tooling 迁移之后，这两行必须一并改成 `tooling/scripts/…`。
+  // 路径跟着 ref 走：基线若挪到 的 tooling 迁移之后，这两行必须一并改成 `tooling/scripts/…`。
   runShell(
     `git archive --format=tar -o "${tarPath}" ${ref} packages/tooling/scripts/src packages/tooling/scripts/bin ${SEED_DIR}`,
     { cwd: repoRoot },
   )
   // 解包用**相对路径**、cwd 切到目标目录：不把带盘符的绝对路径交给 tar。
   // 从 Git Bash 起的进程里，`tar` 先解析到 Git 自带的 GNU tar，它把 `D:\…` 的盘符当成远程主机名
-  // （`tar: Cannot connect to D: resolve failed`，2026-11-23 实测），对拍在第一步就停；
-  // Windows 自带的 bsdtar 没有这个问题，但同一份脚本不该因终端不同而一个能跑一个不能跑。
+  // （`tar: Cannot connect to D: resolve failed`，实测），对拍在第一步就停；
   runShell('tar -xf baseline.tar', { cwd: dir })
 
   return {
@@ -278,8 +259,6 @@ export async function main(): Promise<void> {
   // 工作目录落在 `apps/server/.tmp/` 下是有意的（见 extractBaseline 的注释：基线 CLI 要解析到
   // `apps/server/node_modules` 里的 pg 等依赖），所以它必须**跑完就收走**：留着的话，
   // `turbo boundaries` 会把基线树里的旧代码当成 `@walnut/server` 的源码扫进去 —— 那些旧文件
-  // import 了本包没声明的依赖，架构边界门禁随即假红（2026-11-23 实测：本命令第一次在 Windows 上
-  // 跑通之后，下一段 `boundaries` 就报了 2 条违规）。目录是从 git 现取的，收走不丢任何信息。
   const workDir = join(repoRoot, WORK_DIR, opts.baselineRef)
   try {
     out(`[1/5] 从 git 取基线到 ${WORK_DIR}/${opts.baselineRef}`)

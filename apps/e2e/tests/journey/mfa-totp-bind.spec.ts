@@ -7,12 +7,6 @@
  * J6 覆盖了同一入口的 **WebAuthn** 腿；但 TOTP 的 `/mfa-required` 绑定弹窗（扫码 →
  * 验证码 → 完成）此前零覆盖 —— 它是新用户进入系统的唯一强制路径，断在这里所有功能都进不去。
  *
- * 断言分四层（缺一层就可能是「UI 看起来成功、库里没绑定」）：
- * 1. 生成：`totp/generate` 20000，`secret` 非空、`qrCode` 是 data URL；
- * 2. 绑定：`totp/bind` 20000，返回恰好 10 枚备用码（服务端一次性凭据的真实证据）；
- * 3. 登录：`/auth/mfa/verify` 20000 后离开 `/mfa-required` 并出现应用外壳；
- * 4. 落库：`sys_user_mfa` 的 totp 行存在且启用、备用码密文数组 10 项、
- *    `sys_user.mfa_setup=true`（M1 的起点翻转为 M2 的起点）。
  */
 import { generateSync } from 'otplib'
 import { deleteLoginableUser } from '../../lib/account-fixtures.ts'

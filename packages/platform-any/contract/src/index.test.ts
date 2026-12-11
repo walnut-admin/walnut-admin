@@ -253,7 +253,7 @@ describe('contract snapshots', () => {
     expect(SortOrderValues).toMatchSnapshot()
   })
 
-  // 批次 4-A：list 过滤算子白名单是**跨端 wire 词汇**（前后端同一份），
+  // -A：list 过滤算子白名单是**跨端 wire 词汇**（前后端同一份），
   // 改一个字母就是破坏性变更 —— 由快照拦。
   it('filter op values never change silently', () => {
     expect(FilterOpValues).toMatchSnapshot()

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
 
 /**
- * 组件页交互回归（D18 #1 / D20：Wot UI 是 uni-app 方言组件，事件值在 `event.detail`）。
+ * 组件页交互回归（Wot UI 是 uni-app 方言组件，事件值在 `event.detail`）。
  *
  * 背景：wevu 的 `v-model` 编译产物是「把 detail 赋给绑定值」，而 Wot UI 的自定义组件
  * 不会把值直接放在事件对象上 —— wd-switch 的 `change` 是 `{ value }`，wd-input 的
@@ -13,7 +13,6 @@ import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
  * 适配 detail 后，这里用真实编译产物 + headless 模拟器点击 / 输入，断言状态回写。
  *
  * 用 `renderComponent` 而不是 `renderPage`：页面挂到内存宿主页上，不触发 app.vue 的
- * 登录守卫（并行批次的 auth 功能），本用例只关心组件页自身的交互。
  */
 const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
 

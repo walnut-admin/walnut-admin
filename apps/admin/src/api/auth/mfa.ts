@@ -40,7 +40,6 @@ export function authMfaVerifyAPI(trusted: boolean) {
  *
  * server `POST /system/user/mfa/totp/generate` 没有 `@Body()`（totp.controller.ts:51-58：
  * 只用 user + deviceId），旧的 `{ name }` 请求体被全局 ValidationPipe 白名单静默忽略 ——
- * C1 起本函数不再带 data 参数，避免再写出「看起来传了、服务端收不到」的调用。
  */
 export function authMfaTotpGenerateAPI() {
   return getAppAxios().post<AuthMfaTotpGenerate>({

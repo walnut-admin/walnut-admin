@@ -61,7 +61,7 @@ export type AppSettingPrivate = IStoreSetting.Scope
  *
  * 为什么推导不了：真源是 `IStoreUser.Preference.State` —— store 把路由/布局默认值、
  * 持久化状态与 wire 偏好合并成一个客户端状态树（fontSize 在 store 侧是普通 number，
- * layout 带本地默认值），不是响应的逐字段镜像。P3-13 修复后 server 生成
+ * layout 带本地默认值），不是响应的逐字段镜像。 修复后 server 生成
  * `SysUserPreferenceResponseDTO` 已可当作消费类型使用（fontSize 枚举不再是 never）。
  */
 export type SystemUserPreference = IStoreUser.Preference.State
@@ -72,17 +72,7 @@ export type SystemUserPreference = IStoreUser.Preference.State
  * 以下四条是 server 行为/端点面的既定取舍，前端按此消费；改契约需同步本段与
  * `apps/server/apps/api/test/api/DESIGN-ISSUES.md` 对应条目的裁决记录：
  *
- * 1. **throttle 超限 = HTTP 200 + `body.code === 42900`**（P3-1，裁决 2026-10-28）——
+ * 1. **throttle 超限 = HTTP 200 + `body.code === 42900`**（裁决）——
  *    全站统一响应壳不为例外放行原生 HTTP 429；前端限流分支只认 `body.code`，
  *    `Retry-After` 头仍给出剩余秒数。
- * 2. **`GET /auth/permissions` 顶层 = 首根节点的 children**（P3-4，裁决 2026-10-28）——
- *    单根部署（seed 形态）下 `permissionMenuTree` / `permissionRouteTree` 的顶层即
- *    根 catalog 下第一层；单根无子级时顶层数组恒空（`indexMenuName` 同为空串）。
- *    P3-18 修复后多根部署 = 全部根的 children 按根序拼接（单根 wire 不变）。
- * 3. **role 没有 delete / deleteMany 端点**（P3-7，裁决 2026-10-28「角色不删」）——
- *    角色是权限链的稳定引用（`sys_user_role` / `sys_role_menu` / `current_role_id`），
- *    停用走 update status、解绑走 junction 调整；前端不得渲染删除入口。
- * 4. **setting 没有 delete / deleteMany 端点**（P3-26，裁决 2026-10-28「配置不删」）——
- *    配置行只能新增/修改（外加 `POST cache/refresh`）；按标准 CRUD 发 DELETE 会得到
- *    40400（路由不存在），前端不提供删除入口。
  */

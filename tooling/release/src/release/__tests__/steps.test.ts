@@ -84,12 +84,8 @@ describe('releaseBatteryArgvs —— 会跑的那几行', () => {
   it('根级 lint 走 turbo 根任务 `//#lint:root`，且整条电池里只出现一次', () => {
     const argvs = releaseBatteryArgvs()
     expect(argvs).toContainEqual(['exec', 'turbo', 'run', 'lint:root'])
-    // 这条断言 2026-09-23 **翻转**过，留个记录免得下次又改回去：
-    // 原先它是 `['lint:root']`（直接跑根脚本），理由是「`lint:root` 只是根 package.json 的脚本、
-    // 不是 turbo 任务，`turbo run lint lint:root` 会 `Could not find task` 当场退 1（实测）」。
-    // 那条理由当时成立 —— 但根 `turbo.json` 现在**定义了** `//#lint:root`（带精确 inputs，
-    // 就是根脚本那三个 glob），`turbo run lint lint:root` 实测 16 个任务、正常跑通。
-    // 走 turbo 才有缓存：冷跑 3.8s → 热跑 0.1s（以前每次发版都真跑）。
+    // 这条断言曾从「直接跑根脚本」改成 `turbo run lint lint:root`：根 turbo.json 定义了
+    // `//#lint:root` 根任务（带精确 inputs）后，走 turbo 才有缓存（冷跑 3.8s → 热跑 0.1s）。
     const hits = argvs.filter((a) => a.join(' ').includes('lint:root'))
     expect(hits, '根级 lint 在电池里只能出现一次').toHaveLength(1)
   })
@@ -119,7 +115,7 @@ describe('电池计数与 id 集合', () => {
   })
 
   // 暂缓的**只能是**「本地跑不了 / 要分钟级」的那几条，且每条都要写清理由（不是静默少跑）。
-  // 2026-09-23 从 1 条变 2 条：新增的 `dist-secrets`（产物去密体检）与 `build` 是一对 ——
+  // 从 1 条变 2 条：新增的 `dist-secrets`（产物去密体检）与 `build` 是一对 ——
   // 它扫的就是 `apps/admin/dist`，本地没构建时它只会报「前置条件未满足」。
   it('被暂缓的只有 build 与 dist-secrets 两行，且暂缓理由都写在表里', () => {
     const skips = releaseBatterySkips()
@@ -155,7 +151,7 @@ describe('releaseBatterySummary —— 未验证必须单列', () => {
 })
 
 /**
- * `--skip-gates=<id>` 的记账口径（2026-11 修的那一笔）。
+ * `--skip-gates=<id>` 的记账口径。
  *
  * 为什么值得单独一段：这条口径错的时候**没有任何一条别的用例会红** —— 表象是收尾行
  * 替人担保了一件根本没发生的事（把「跳过」算进「真跑通过」），而发版者只读那一行。
@@ -315,21 +311,12 @@ describe('顺序不变式：门禁必须在打 tag **之前**', () => {
 })
 
 /**
- * 电池表 文档表 的对账。
+ * 电池表 ↔ 文档表的对账。
  *
- * **为什么要有这一段**：`release.md` 里那张表是给人看的（它比源码好读：每行写清了这条门禁
- * 在防什么），但它是**手抄的** —— 文档自己都写着「本页的表格眼下仍靠人工同步」。而这份表的
- * 真源是 `RELEASE_BATTERY`。加一段门禁不加文档、或删了门禁忘了划掉文档那一行，两边就分了岔，
- * 而**读者只会看到文档**。A1（CI门禁名册对账）覆盖的是 `.github/workflows` 那一面，
- * 这一段补的就是同一族里剩下的那个人工同步点。
- *
- * 实测（2026-09-23，加这段之前）：两边**已经对齐**，所以它是「上了就是绿的」那种门禁。
- *
- * **它读的是包外的文件**（文档站在 `apps/docs`）。两个已知边界，写在这里免得下次误判：
- *   · 改**只**改那份 md（不动电池）时，CI 的 `test --affected` 不会选中 `@walnut/release`
- *     ⇒ 这一段不会跑。真正要防的方向是反过来的（改了电池忘了改表），那个方向一定会跑到。
- *   · `test` 任务的 inputs 里有一条**否定 glob 把所有 markdown 排除了**（根 `turbo.json`），
- *     所以那份 md 也不进本任务的缓存键。这是刻意的取舍：为一份文档去动全局 inputs 不划算。
+ * `release.md` 里那张表是给人看的，但它是手抄的，真源是 `RELEASE_BATTERY` —— 加门禁不加
+ * 文档、或删门禁忘了划掉文档，两边就分岔，而读者只会看到文档。
+ * 已知边界：只改 md 时 `test --affected` 不会选中本包，这一段不跑；真正要防的方向（改了
+ * 电池忘了改表）一定会跑到。md 也不进本任务缓存键（根 turbo.json 排除了 markdown）。
  */
 describe('release.md 的电池表与 RELEASE_BATTERY 对账', () => {
   const DOC_PATH = path.join(REPO_ROOT, 'apps/docs/src/zh-CN/content/monorepo/release.md')

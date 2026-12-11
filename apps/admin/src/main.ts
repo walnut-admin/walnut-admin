@@ -23,7 +23,6 @@ import './assets/styles/main.css'
  *
  * 锁屏 `logicAfterLock` 会 push `/lock`，取消当前页在途请求；axios 的 CanceledError
  * 从 adapter promise 冒到 `unhandledrejection`，旧实现直接弹「页面遇到无法恢复的错误」
- * 全屏遮罩 —— 锁屏/切页越快越容易命中（E2E J1 的 default 免密腿实测复现）。
  */
 function isRequestCanceled(reason: unknown): boolean {
   if (typeof reason !== 'object' || reason === null) {
@@ -40,9 +39,8 @@ function isRequestCanceled(reason: unknown): boolean {
  * 固定文案的 Error」—— 该 rejection 是给**当前调用方**的流程信号（路由已经切走），
  * 但同一时刻页面上往往还有别的后台调用（profile / state / read…）在 await 同类请求，
  * 它们没全被 catch ⇒ 冒到 `unhandledrejection`，把「本来已经优雅切走的流程」糊成
- * 「页面遇到无法恢复的错误」全屏遮罩（2026-11-27：刷新落在 `/mfa-required` 时
+ * 「页面遇到无法恢复的错误」全屏遮罩（刷新落在 `/mfa-required` 时
  * `Error('MFA Required')` 实测复现，挡住整个绑定表单）。
- * 拦截器在 reject 前已完成它该做的事（路由切换 + toast），这里只兜「没人 catch」的尾巴。
  */
 const AUTH_FLOW_SIGNAL_MESSAGES = new Set([
   'MFA Required',
@@ -58,19 +56,9 @@ function isAuthFlowSignal(reason: unknown): boolean {
 ;(async () => {
   const app = createApp(App)
 
-  // ---- 运行时未捕获错误 ⇒ 全局覆盖层（2026-10-08）----
+  // ---- 运行时未捕获错误 ⇒ 全局覆盖层----
   //
   // 为什么需要它：启动序列早有容错（bootstrap 三档 + renderBootstrapFailure），但**挂载之后**的
-  // 未捕获错误没人管 —— 2026-10-08 实测：空库 ⇒ `/security/sign/aes-key` 返回 50000 ⇒ 响应解密
-  // 链路抛 `sa(...).create is not a function` ⇒ 页面「壳在、内容空」，除了浏览器控制台没有任何提示。
-  //
-  // 三条线各管一段（组件内外都要覆盖）：
-  //   app.config.errorHandler  → 组件渲染 / 生命周期里抛出的
-  //   unhandledrejection       → 没人 catch 的 Promise（axios 链路最常走这条）
-  //   window.onerror           → 同步脚本错误
-  //
-  // 那个 `event.error` 判断不是多余的：**资源加载失败**（`<img>`/`<script>` 404，例如开着 DevTools
-  // 时浏览器去请求 `*.js.map`）同样会触发 `error` 事件，但那是噪音，不该弹全屏错误。
   app.config.errorHandler = (err, _instance, info) => reportRuntimeFatal(err, `vue:${info}`)
 
   window.addEventListener('unhandledrejection', (event) => {

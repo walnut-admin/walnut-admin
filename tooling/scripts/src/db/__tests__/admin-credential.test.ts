@@ -7,9 +7,7 @@ import type * as AdminCredential from '../admin-credential.ts'
  * （`{ client: 用户名, server: 'walnut-admin' }`）。真实握手在这件事上只会给出一个
  * `client.finishLogin -> undefined`（口令明明是对的），没有参数层面的定位信息。
  *
- * 这条契约的来由（2026-11-24 复核发现）：`buildPasswordIdentity` 曾只做注册、不带
- * identifiers，而 UI 登录带 —— 注册与登录不一致时 `@serenity-kit/opaque` 的行为未定义，
- * 实测就是 `db:seed:pg --admin` 造出来的口令登不进 UI。
+ * 这条契约的来由（复核发现）：`buildPasswordIdentity` 曾只做注册、不带
  */
 import { Buffer } from 'node:buffer'
 import { createDecipheriv } from 'node:crypto'

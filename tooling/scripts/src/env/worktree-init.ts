@@ -7,26 +7,6 @@
  * - 根 `.env.keys` 不在 ⇒ `pnpm setup-env` 直接失败（解密的前提）；
  * - `apps/server/env-local/` 不在 ⇒ openapi 导出要引导 AppModule，启动即因缺配置失败。
  *
- * 这两个都不是代码问题，复制一份又会在主区换密钥 / 改 env 后悄悄过期。所以默认把主仓库的
- * 同名路径**链接**进当前 worktree：
- * - 目录：Windows 用 junction（`fs.symlinkSync(..., 'junction')`，不需要管理员权限），POSIX 用目录 symlink；
- * - 文件：Windows 先试文件 symlink（Developer Mode / 管理员可用），没有权限时退化为**硬链接**
- *   （同一卷上无需权限，内容与主区是同一份 inode）；POSIX 用文件 symlink。
- *
- * 链接失败（跨盘、文件系统不支持）时用 `--copy` 降级为一次性拷贝；拷贝会提示不再跟随主区。
- * 目标已存在时一律跳过并提示，不覆盖用户已经准备好的文件。
- *
- * ## 为什么不打印、不复制密钥内容
- *
- * `.env.keys` 与 `env-local/` 是明文秘密。本模块只对**路径**做操作、只打印路径；`--copy` 用
- * `fs.cpSync` 直接落盘，绝不把内容写进日志或提交。
- *
- * ## 判定
- *
- * `git rev-parse --path-format=absolute --git-common-dir` 给出主仓库的 `.git` 目录：
- * - 主工作区里它是 `<主仓库根>/.git` ⇒ 父目录就是当前根，无需初始化；
- * - linked worktree 里它仍是**主仓库**的 `.git` ⇒ 父目录是主仓库根，与当前 worktree 根不同。
- * 路径比较走 `realpathSync`（Windows 再折叠大小写），junction / 盘符大小写不影响判定。
  */
 
 import { spawnSync } from 'node:child_process'

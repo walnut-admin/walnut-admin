@@ -4,25 +4,9 @@
  * ## 为什么不用 rimraf
  *
  * 根脚本此前写的是 `rimraf node_modules apps/…/node_modules …`（各 workspace 包的 node_modules）。在本仓的
- * Windows 环境下它从来没工作过，而且坏在两层上（2026-11-23 逐条验证时实测）：
+ * Windows 环境下它从来没工作过，而且坏在两层上（逐条验证时实测）：
  *
  * 1. rimraf 6 默认把参数当**字面路径**，带 `*` 的路径直接报 `Illegal characters in path`（要显式 `--glob`）；
- * 2. 加上 `--glob` 之后它会把**自己所在的**根 `node_modules` 一起删掉，`pnpm exec` 这层包装随后收尾失败
- *    ——目录删干净了，命令却以退出码 1 结束（在仓库外的一个空包里同样复现，不是本仓的问题）。
- *
- * 所以改成在入口进程里直接删：入口进程的代码住在仓库的源码目录里，不在 `node_modules` 里，
- * 结构上不存在「删到自己」这件事。
- *
- * ## 判据
- *
- * - **删哪些**：仓库根的 `node_modules`、`build/node_modules`（镜像 staging），以及 `apps/*`、
- *   `packages/<组>/*`、`tooling/*` 各目录下的 `node_modules` —— 与 `pnpm-workspace.yaml` 的 workspace glob 同形。
- *   刻意不按「有没有 `package.json`」筛：装到一半的目录同样要清。
- * - **不存在的不算失败**（重复跑安全）。
- * - **删不掉的逐个报出来**并以非零收场 ——「清干净了」必须是能核对的事实，不能靠退出码 0 暗示。
- * - **带重试**：Windows 上被编辑器、语言服务这类常驻进程占着的文件会先报 `EBUSY` / `EPERM`，稍等再删通常就过了。
- *
- * 本模块只有 `node:fs` / `node:path` 两个依赖，用例在临时目录里造一棵假树就能覆盖。
  */
 
 import fs from 'node:fs'

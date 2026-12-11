@@ -7,7 +7,6 @@
  *   · **新增的包还没 `git add` 也算**（`--others`），而"刚加了一个包"正是这类门禁最该看见的时刻。
  *
  * 在此之前这段枚举在 `check-doc-refs.ts` 里（只要名字），`exports` 门禁又要一份（要目录 + manifest）。
- * 与其抄第二遍，不如按「**目录 + manifest**」这一档提供，名字那一档由它推出来。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -46,13 +45,7 @@ export interface WorkspacePackage {
  * `workspace.test.ts` 把这条对应关系钉住：它读 workspace glob、把每个 `*` 换成占位段，
  * 要求全部被本谓词认下。
  *
- * `packages/` 下允许**多层**：2026-12-02 P0 起 `packages/platform-web/ui/` 是目录组容器
- * （无 manifest），真正的包在 `ui/base/`。把层数写死成两段会让 `@walnut/ui` 从
- * `workspacePackages()` 里**静默消失** —— 发版审计、exports 门禁、pre-hooks 门禁同时少一截
- * 扫描面（见 workspace.test.ts 头注释那条判据）。
- *
- * 为什么不直接读 `pnpm-workspace.yaml` 用 glob 匹配：本模块与 release 包的归属逻辑都只要
- * 「这个目录是不是包」，而 glob 库在这里是多余依赖；谓词保持纯函数，测试也简单。
+ * `packages/` 下允许**多层**： 起 `packages/platform-web/ui/` 是目录组容器
  */
 const PACKAGE_DIR = /^(?:apps\/[^/]+|tooling\/[^/]+|packages\/(?:[^/]+\/)+[^/]+)$/
 

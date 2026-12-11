@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
 
 /**
- * 首页 headless 渲染（D17 / S9）。
+ * 首页 headless 渲染（/ S9）。
  *
  * 走真实编译产物：`buildTestArtifact()` 以 `weapp-vite.config.ts` 为入口编译到
  * `.weapp-vite/test-artifacts/`，再由 `@mpcore/test` 的模拟器加载 `app.json` 与页面。
@@ -13,11 +13,6 @@ import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
  *
  * 用 `renderComponent` 而不是 `renderPage`：`app.vue` 的 `onShow` 现在会做登录守卫
  * （无 token ⇒ reLaunch 登录页），`renderPage` 对未登录的首页会直接落到登录页。
- * 首页自身的渲染 / 请求仍来自真实产物；登录页的可达性由 `login.spec.ts` 用 `renderPage`
- * 覆盖（登录页是守卫的放行终点，不会被重定向）。
- *
- * 注意：必须从 `weapp-vite/test` 取 re-export —— `@mpcore/test` 是 weapp-vite 的传递依赖，
- * 仓库 `hoist: false` 下不能直接从 `@mpcore/test` 解析（D17 / S9）。
  */
 const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
 
@@ -67,7 +62,7 @@ describe('首页 headless 渲染（weapp-vite/test）', () => {
     const result = await project!.renderComponent('/pages/home/index')
 
     try {
-      // PageShell 的标题 / 副标题来自本地组件 slot 投影（D18：组件样式与 slot 元数据）。
+      // PageShell 的标题 / 副标题来自本地组件 slot 投影（组件样式与 slot 元数据）。
       expect(result.screen.getByText('首页').textContent.trim()).toBe('首页')
       expect(result.screen.getByText('weapp-vite + wevu + Wot UI').textContent.trim()).toBe(
         'weapp-vite + wevu + Wot UI',

@@ -15,7 +15,7 @@ defineOptions({
   name: 'WCompExtraPasswordInput',
 })
 
-// 缺省长度取合同常量（D3 8..80）：调用方不传时与 server 文档 / OPAQUE 表单同一口径
+// 缺省长度取合同常量（8..80）：调用方不传时与 server 文档 / OPAQUE 表单同一口径
 const {
   maxlength = LOGIN_MAX_LENGTH,
   minlength = LOGIN_MIN_LENGTH,

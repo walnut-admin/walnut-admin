@@ -7,13 +7,6 @@
  *   并检查工作区脏状态。只关心「数据源是否与封板时一致」，不看改动类型；
  * - `scripts/affected-plan.ts` —— **改动范围映射**：改了任何一条 ⇒ 必须 `--rebuild-baseline`
  *   并跑全量（旧快照的数据不等于新源码的数据）。
- *
- * 为什么必须合一（P2-C 的教训）：两份清单各自维护时，新增一条数据真源（例如换一个 seed 工具）
- * 只在一边补，症状是**静默的** —— dataKey 不变（基线被当成有效）或 affected 只跑子集（漏测）。
- *
- * 维护：新增 / 重命名数据真源时只改 {@link E2E_DATA_PATHS}；两侧单测
- * （`data-key.test.ts` / `affected-plan.test.ts` / `e2e-data-paths.test.ts`）与
- * `pnpm --filter @walnut/e2e test` 会立刻反映出来。dataKey 变化 ⇒ 旧基线自然失效，这是预期行为。
  */
 
 /** 路径类型：目录按「等于它或在其下」匹配，文件按逐字相等匹配 */
@@ -34,8 +27,6 @@ export interface E2eDataPath {
  * - `tooling/scripts/src/db/{seed-pg,seed,seed-reshape,admin-credential,app-keys}.ts`：
  *   seed 的装载器与口令 / app_key 生成逻辑（改它同样改变库内容）。
  *
- * 刻意**不在**这里：文档 / 前端 / 后端源码（与测试库内容无关）、`runtime-reset.ts`
- * （restore 与 prepare 都重做的运行时状态，不进快照）。
  */
 export const E2E_DATA_PATHS: readonly E2eDataPath[] = [
   { path: 'apps/server/db/seed', kind: 'dir' },

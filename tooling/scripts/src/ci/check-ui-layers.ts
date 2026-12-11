@@ -7,52 +7,6 @@
  * `hoist: false` 隔离。但有三类写法**在包边界内也写得出来**，而它们在解析 / 类型阶段不报错：
  *
  * 1. `@/` 别名：那是 admin 的 alias，包自己的 tsconfig 没有它 —— 但 Vite 的 resolve 会兜底，
- *    本地构建可能照样绿，换一个消费方才炸；
- * 2. `vue-i18n`：一旦 import 进某个子包的 program，`ComponentCustomProperties` 增强会让该子包
- *    所有模板的 `$t` 变成合法代码 —— 「base 层禁止 i18n」的机械守卫当场失效；
- * 3. 模板 `$t(`：包层一律禁止（跨包用 props、包内共享用 `@walnut/ui/i18n` 的座位契约）。
- *    它不经过任何构建门禁，只有本脚本能静态发现。`.vue` 模板之外，`.tsx` 里的 `$t(`、
- *    `this.$t` 与非调用的 JSX 引用（`formatter={$t}`）同样算违规。
- * 4. UI 包的 `/src/...` 深路径（`@walnut/ui` / `ui-composite` / `ui-motion` / `ui-plugin` /
- *    `hoc`）：包不构建、exports 是 `./*` 子路径通配，深路径会绕过 exports 契约（改名 / 拆包
- *    时静默失效）。包内相对 import（`./` / `../`）不受影响。admin 侧反向 import UI 包的
- *    深路径也扫（admin 有自己的 `@/` 别名，所以只对它套这一条规则）。
- * 5. **跨层依赖方向**：包边界只能保证「没声明的依赖解析失败」，但 `composite` 里写
- *    `@walnut/ui-plugin`、`base` 里写 `@walnut/ui-composite` 在 workspace 里可能解析得到 ——
- *    方向错了不一定当场报错，却会让层级图反向。本脚本按组级 README §4 的矩阵逐条核对。
- * 6. **plugin 的声明面**：源码里的裸 import 必须在 `dependencies` / `devDependencies` /
- *    `peerDependencies` 之一出现。`hoist: false` 只能拦住「没装」，「装了但没登记」在本机
- *    可能因为别的包先装过而侥幸解析，干净检出 / 换消费方时才炸。
- * 7. **扫描面本身不许静默缩小**：四个已知层目录必须都在、都有 `package.json`、都有 ≥1 个
- *    扫描文件；未知子包目录必须显式登记（`NODE_OF_LAYER`）或进 allowlist，否则 direction /
- *    plugin 规则根本不会对它生效。plugin 的 `package.json` 缺失 / 解析失败同样 fail-closed。
- * 8. **plugin 的 optional peer 三处登记**：`peerDependencies` +
- *    `peerDependenciesMeta.<name>.optional: true` + `devDependencies` 必须同时成立，且 peer /
- *    dev 两处版本同为 `catalog:`。`undeclared-dependency` 只看「有没有在任何字段声明」，
- *    看不出 optional 声明是否完整；`vue` / `naive-ui` 是本层必选 peer，其余能力库必须按
- *    optional 登记（判定见 `optionalPeerManifestFindings`）。
- * 9. **naive-ui 私有路径**：`naive-ui/(es|lib)/...` 不在 naive 的 exports 契约里，类型与组件
- *    只能从根入口取；私有路径会在小版本升级时静默改名。扫描 `apps/admin/src|types/**` 与
- *    四个 UI 子包的 `src/**`，存量 allowlist 见 `NAIVE_PRIVATE_PATH_ALLOWED`。
- *
- * ## 扫描面
- *
- * `packages/platform-web/ui/<子包>/src/**` 下的 `.ts` / `.tsx` / `.vue`，外加
- * `apps/admin/src/**` 与 `apps/admin/types/**`（只查 UI 包深路径与 naive 私有路径）。
- * 现算 —— 新增子包**自动纳入**，不需要改脚本；但未知子包会报 `unknown-subpackage`，
- * 直到登记进 `NODE_OF_LAYER`，避免 direction / plugin 规则静默不生效。
- * 用 `lsFilesWithUntracked` 而不是裸 `git ls-files`：新建但还没 `git add` 的源文件也要扫，
- * 否则「写完先本地跑一遍」得到的是假绿（与 `check-dynamic-imports` 同一口径）。
- *
- * ## 判据边界（宁可漏报，不可误报）
- *
- * - import 只在**注释与字符串 / 模板 / 正则正文都被标记或抹掉**的文本上匹配
- *   （`maskSource` 复用 `check-dynamic-imports` 的实现）；注释里提到 `@/` / `vue-i18n`
- *   不算违规，字符串里写 `from '@/store'` 也不算（那是数据）；
- * - `.vue` 的 import 只扫 `<script>` 块；模板 `$t` 只扫「去掉 `<script>` / `<style>` / HTML 注释」
- *   之后的文本。块标签只认**行首**（允许前导空白）：`title="<script>"` 这类属性值不算块起点。
- *   两处都用等长空白替换，行号仍对应原文件；
- * - `$t(` 只认 `$t` 后紧跟 `(`（允许空白），`$tabs` / `$title` 之类不误报。
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
@@ -154,7 +108,6 @@ function blankSpans(text: string, spans: Array<[number, number]>): string {
  *
  * 开标签只认**行首**（允许前导空白）：SFC 的块标签本来就顶格写，而模板属性值里的
  * `title="<script>"` 只是字符串 —— 不收紧会让它后面整段模板被当成 script 块抹掉
- * （`$t` 漏报），也会让 `<script>` 之前的内容被当成代码（假红）。
  */
 function blockSpans(text: string, tag: 'script' | 'style'): Array<[number, number]> {
   const spans: Array<[number, number]> = []
@@ -236,7 +189,7 @@ export function ruleOf(specifier: string): UiLayerRule | null {
 /**
  * `naive-private-path` 的存量 allowlist（仓库相对路径）。
  *
- * **已清零**（2026-12-03 B 批把最后两个 `useFormItem` 换成 `@walnut/ui/form-item` 座位）。
+ * **已清零**（B 批把最后两个 `useFormItem` 换成 `@walnut/ui/form-item` 座位）。
  * 规则本身保留在门禁里防回流；新增豁免必须在这里写明理由，别把规则关掉。
  */
 export const NAIVE_PRIVATE_PATH_ALLOWED: ReadonlySet<string> = new Set()
@@ -287,9 +240,6 @@ export const UNKNOWN_SUBPACKAGE_ALLOWED: ReadonlySet<string> = new Set()
  * | composite   | 允许 | 自身         | 允许      | 禁止      | 允许 |
  * | motion      | 禁止 | 禁止         | 自身      | 禁止      | 禁止 |
  * | plugin      | 允许 | 允许         | 允许      | 自身      | 允许 |
- *
- * 对角线（自身包）不是跨层依赖：单测与真实源码都可能出现 `@walnut/ui/...`
- * 从 base 内部引用自身导出，按「不适用」放行。
  */
 const ALLOWED_DEPS: Record<UiLayer, ReadonlySet<UiDependencyNode>> = {
   base: new Set(),
@@ -308,7 +258,6 @@ export function layerOfSubpackage(subpackage: string): UiLayer | null {
  *
  * 返回命中的字段名（`dependencies` / `devDependencies` / `peerDependencies`），`null` = 干净。
  * 连 devDependency 也不许：它会让 motion 的 TS program 重新获得 naive 的类型面，
- * 「peer 只有 vue」就不再是机械可验的契约（`vue-tsc` 也看不出边界）。
  */
 export function manifestNaiveUiField(manifest: {
   dependencies?: Record<string, string>
@@ -389,12 +338,6 @@ export const PLUGIN_REQUIRED_PEERS: ReadonlySet<string> = new Set(['vue', 'naive
  *
  * 1. `peerDependencies` 里声明（`declaredDependencies` 的解析面）；
  * 2. `peerDependenciesMeta.<name>.optional === true`（声明「用到该组件才必须装」）；
- * 3. `devDependencies` 装同一版本（包内 `vue-tsc` / ESLint 的类型面）；
- * 4. peer / dev 两处版本值一致且同为 `catalog:`（strict 模式的唯一合法来源）。
- *
- * 核对面是「声称为 optional 的 peer」+「所有非必选 peer 必须声明为 optional」：
- * `vue` / `naive-ui`（`PLUGIN_REQUIRED_PEERS`）不参与本规则，其余 peer 缺任一处都报。
- * `peerDependenciesMeta` 里标了 optional、却不在 `peerDependencies` 的陈旧条目同样报。
  */
 export function optionalPeerManifestFindings(
   manifest: UiManifest,
@@ -454,8 +397,6 @@ export function optionalPeerManifestFindings(
  * `devDependencies` / `peerDependencies` 之一找到。
  *
  * 它防的是「源码 import 了但 manifest 没登记」——`hoist: false` 下这类代码在本机
- * 可能因为别的包先装过而侥幸解析，CI 干净检出 / 换消费方时必炸。optional peer 也算声明
- * （它本来就该同时在 peer 与 devDependency 里出现）。
  */
 export function readPluginManifest(repoRoot: string): UiManifest | null {
   const abs = path.join(repoRoot, `${GROUP_ROOT}plugin/package.json`)
@@ -472,7 +413,6 @@ export function readPluginManifest(repoRoot: string): UiManifest | null {
  *
  * 不能把这两种情况折成 `null` 就完事 —— 那会让 `undeclared-dependency` 整段静默跳过，
  * 门禁看起来是绿的。口径与 `motionManifestFinding` 一致：解析失败给 finding；
- * 文件缺失（而 plugin 目录存在）同样 fail-closed，由层存在性断言之外再兜一层。
  */
 export function pluginManifestFinding(repoRoot: string): UiLayerFinding | null {
   const file = `${GROUP_ROOT}plugin/package.json`
@@ -534,9 +474,6 @@ export function subpackageOf(file: string): string | null {
  *
  * 1. 四个已知层目录必须都在 —— 删掉 `motion/` 后其余包仍非空，只看「总数为空」会绿；
  * 2. 每个已知层目录必须有 `package.json` —— 否则 `listSubpackages` 不把它当子包，
- *    direction / plugin 规则静默不生效；
- * 3. 每个已知层至少有一个扫描文件 —— 恰好把某个包 src 清空时同样要红；
- * 4. 带 `package.json` 的未知子包必须登记（或进 allowlist）—— 未来新增包不该静默豁免。
  */
 export function layerCoverageFindings(
   repoRoot: string,
@@ -610,7 +547,6 @@ interface SpecifierScanOptions {
  *
  * 匹配只落在**代码区**：`maskSource` 把注释抹成空白，并标出字符串 / 模板 / 正则正文。
  * 命中点（`from` / `import`）落在正文里就跳过 —— 否则 `const msg = "do not import from '@/store'"`
- * 这类数据会被当成违规。
  */
 function scanSpecifiers(
   file: string,

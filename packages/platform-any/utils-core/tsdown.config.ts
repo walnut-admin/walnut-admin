@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'tsdown'
 
 /**
- * 构建**平台无关纯函数**的子路径 + 包入口（D5 之后）：双端同源的 `sign-raw` / `object-paths`，
+ * 构建**平台无关纯函数**的子路径 + 包入口（之后）：双端同源的 `sign-raw` / `object-paths`，
  * 加「纯但当前仅一端消费」的 `error-boundary` / `http-envelope` / `i18n-messages` /
  * `list-filters` / `nonce`。
  * 别的工具不要去 client 那边复制进来 —— 后端的 CJS 消费面仍只有 `dist/object-paths.cjs`
@@ -43,7 +43,6 @@ export default defineConfig({
   // 本包的运行时依赖是 `@walnut/contract`（`list-filters` 的 `isUuid` / 类型）。tsdown 的
   // DepsPlugin 会把 `dependencies` 里的包自动标成 external（`@walnut/contract/id` 的子路径
   // 也在内），不会内联进产物；这行的 `easy-fns-ts` 是从 contract 的配置复制来的防御项 ——
-  // 它不是本包的依赖、也没被 import，只是「将来引入第三方时不内联」的占位。
   deps: { neverBundle: ['easy-fns-ts'] },
   outputOptions: {
     exports: 'named',

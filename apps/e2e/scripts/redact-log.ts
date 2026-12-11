@@ -7,7 +7,6 @@
  * 可收回，所以多跑一遍的成本（毫秒级）值得。
  *
  * 用法：`node scripts/redact-log.ts <log-file>`。文件不存在 ⇔ 这一轮没有后端日志（webServer
- * 没起来 / 用例在更早的阶段失败）—— 打印 notice 并成功退出，不要让兜底步骤自己变成噪音。
  */
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import process from 'node:process'

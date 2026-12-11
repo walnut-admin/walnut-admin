@@ -16,18 +16,6 @@ import { isDev } from '@/utils/constant/vue'
  *
  * payload 侧：未登录访客时 userId 为 null（生成 DTO 把 userId 标成必填 string，见 DESIGN-ISSUES），
  * 按 wire 事实放宽；该字段服务端现在只作兼容接收，身份一律以 AT 的验签结果为准。
- *
- * F-47（安全纵深，服务端在批次 4-B 落地）：该端点是**匿名心跳**（Sign / JWT / CAP / Device
- * 四个守卫全 Free），因此不再采信请求体里自报的 `userId` —— 只有携带**验签通过**的
- * `Authorization: Bearer <AT>` 时才把 userId 关联到这一行，否则一律当匿名处理。
- *
- * 所以心跳必须带上 AT：原先的 `navigator.sendBeacon` **带不了自定义头**，上线后会表现为
- * 「登录态心跳不再关联用户」（在线监控用户列 / sys_user_device 联动缺数据）。这里改
- * `fetch` + `keepalive: true`：keepalive 让请求在**页面卸载后仍然继续发**，语义与
- * sendBeacon 等价（含 `beforeunload` 那次 `left: true` 上报）。
- *
- * 失败一律静默（仅 dev 下一条 `console.debug`）：心跳是旁观性上报，不能打断路由切换 /
- * 页面卸载，也不该给用户弹提示。
  */
 export function sendUserMonitorBeacon(
   data: Omit<Partial<AppMonitorUser>, 'userId'> & { userId?: string | null },

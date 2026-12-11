@@ -21,7 +21,7 @@ export function findDeepLink(argv: readonly string[]): string | null {
  * 注册为协议默认客户端。
  *
  * 开发态（未打包）Windows 需要显式把 electron.exe 与本项目目录一起注册，否则系统会去启动
- * `electron.exe` 而不知道要跑哪个 app；打包态直接注册最终 exe 即可（P3 之后才真正生效）。
+ * `electron.exe` 而不知道要跑哪个 app；打包态直接注册最终 exe 即可（之后才真正生效）。
  */
 export function registerProtocolClient(): void {
   if (app.isPackaged) {

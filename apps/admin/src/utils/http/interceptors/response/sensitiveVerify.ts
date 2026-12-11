@@ -21,23 +21,7 @@ import { useStoreCompVerifyAuth } from '@/store/modules/component/comp-verify-au
  * 1. 守卫挂在受保护端点上（`DELETE /system/user/identity/unbind/:type/:purpose` 等），
  *    本设备在 `sensitive_op:<userId>:<deviceId>:<level>` 没有授权时抛 40119；
  * 2. 40119 的 `meta` 是**挑战描述符**：`needsVerification` / `availableMethods` /
- *    `preferredMethod`，外加 `level` 与 `operationType`（2026-11-26 补：verify 端点两个都必填，
- *    客户端推导不出来）；
- * 3. 完成验证 = `POST /security/sensitive/verify { level, operationType, method, credential }`，
- *    服务端把授权写进 Redis（15 分钟，按 **userId + deviceId + level**）；
- * 4. **放行原操作没有 ticket / 一次性凭证机制** —— 授权是设备级的，重打一次原请求即可。
- *    所以这里的「重放」就是 VerifyAuth 成功后 `AppAxios.request(config)`，与 40101/40117/40605
- *    的自愈重放同一形态。
- *
- * ### 单例语义
- *
- * 并发多个 40119 只弹一次窗：`SingletonPromise` 把窗口期内的调用并到同一个 promise 上，
- * 全部拿到同一个「验证通过没通过」的布尔值再各自重放。窗口外（弹窗已关）再来的 40119
- * 是新一轮（每个请求的 `_sensitiveVerifyRetried` 保证它最多弹一次窗）。
- *
- * 已知边界（记录，不处理）：窗口内两个 40119 若属于**不同 level**，共享的弹窗只给第一个
- * 的 level 授权，另一个重放后仍 40119 → 落到统一错误提示。当前受保护端点全是
- * `account_critical`，不构成实际问题。
+ * `preferredMethod`，外加 `level` 与 `operationType`（补：verify 端点两个都必填，
  */
 const sensitiveVerifyQueue = new SingletonPromise<boolean>()
 
@@ -80,11 +64,6 @@ function isVerifyMethod(value: unknown): value is IWalnutAdminConstVerifyMethod 
  *
  * - `sms` / `email` 同名直通；
  * - `mfa` 在组件里是 `totp`（server 侧 TOTP 走 mfa 分支）；
- * - `password` 不进组件：服务端 P1-5 已把它从可用列表摘除（identity 的 value 是 opaque
- *   record，无法明文比对），组件也没有口令步骤。
- *
- * `default` 分支是**穷尽断言**：server 的 method 词表新增值而这里没归类时，
- * `never` 赋值编译报错（仓内惯用式，同 AI 业务解析器）。
  */
 function toComponentMethod(
   method: IWalnutAdminConstVerifyMethod,

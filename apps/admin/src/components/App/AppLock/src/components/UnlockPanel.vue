@@ -106,7 +106,7 @@ async function onUnlock() {
   try {
     await appStoreLock.unLock(pwd.value)
   } catch (error) {
-    // D4：停在本页显示红字 / 倒计时，不跳首页
+    //停在本页显示红字 / 倒计时，不跳首页
     applyResponseError(error, 'unlock')
   } finally {
     submitting.value = false
@@ -166,7 +166,7 @@ async function onFallbackSubmit() {
     await verifyFinishAPI({ finish: loginResult.finishLoginRequest })
     await appStoreLock.logicAfterUnlock()
   } catch (error) {
-    // 40115（设备未完成 MFA）由响应拦截器跳 `/mfa-verified`；D3 已把该路由加入锁屏
+    // 40115（设备未完成 MFA）由响应拦截器跳 `/mfa-verified`； 已把该路由加入锁屏
     // 守卫白名单。这里不再覆盖用户可见错误（页面马上要走了）。
     if (error instanceof Error && error.message === 'MFA Verified') {
       return

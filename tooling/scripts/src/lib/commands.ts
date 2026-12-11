@@ -7,37 +7,6 @@
  * 人要知道有什么能跑，只能通读那份 JSON；agent 也一样。现在这些命令住进本文件 ——
  * 每项有稳定 id、分组、一句话说明与「凭什么存在」，入口（`pnpm walnut`）按它执行与列清单。
  *
- * ## 为什么在 lib 层
- *
- * 本模块**不认识任何业务**（只认识 `id` / `label` / `why` / `argv`），所以发版编排
- * （`@walnut/release`）将来也能直接 import 它，而不必把 `ci/` 或 `run/` 拖进依赖图。
- * 也正因为它会被别的包消费，这里**不出现任何副作用**：没有 I/O、没有 env 读取、没有 `process`。
- *
- * ## 两种执行形态
- *
- * - `argv`：经 `pnpm <argv…>` 执行（与三张表 —— prepush 门禁表、本地 CI 步骤表、发版电池 ——
- *   走同一条子进程通道）。原来委托给 bin 的写成 `['exec', '<bin>']`；带固定参数的照搬成数组元素。
- *   `argv` 是 `shell: false` 直传的，参数**不经 shell** —— 所以原脚本值里的引号要拆掉变成
- *   一个数组元素，带通配符的值（如 `--workspace` 的参数）整段是一个元素、通配符保持字面量，
- *   由工具自己展开。**前提是工具真的会展开**：eslint 与 knip 会；rimraf 默认把参数当字面路径，
- *   Windows 上带 `*` 的路径直接报「Illegal characters in path」。翻译一条带通配符的命令时先查这一点
- *   （`clean:all` 在逐条验证时就是这样失败的，2026-11-23；它后来干脆不再经 rimraf，见下）。
- * - `run`：自定义执行函数。`clean:all` 在入口进程里直接删（因为让 rimraf 删自己所在的
- *   目录做不到以 0 收场）；`worktree:init` 也要在 `pnpm install` **之前**可用，此时
- *   `node_modules/.bin` 还不存在，经 `exec walnut-*` 会找不到 bin，所以同样走入口进程。
- *   入口对自定义形态的支持保留着 —— 那是一条可用的形态，不是给某一项特设的。
- *
- * ## 保留在根的那些脚本
- *
- * `dev` / `build` / `lint` / `lint:fix` / `types:check` / `test` / `prepush` / `setup-env` / `release`
- * 仍留在根 `package.json`（外部按名字调用它们：lefthook、CI 的 action、netlify 配置），
- * 判据见 ADR 0029。表里给它们的 argv 是 `['run', '<id>']` —— 仍然由根脚本执行，命令行不必在两处各写一遍。
- *
- * ## 按名解析
- *
- * {@link resolveCommandArgv} 把「首词是命令表 id」的 argv 解析成真正要跑的 argv。三张表
- * （prepush 门禁表、本地 CI 步骤表、发版电池）的 argv 字面量保留原样，由各自的执行器在交给
- * `runArgs` 之前过这一遍 —— 表与逐字钉着表的用例因此都不必改。
  */
 
 import { PRE_HOOK_CONSUMERS } from '../ci/pre-hook-consumers.ts'
@@ -101,14 +70,7 @@ export type Command = PnpmCommand | CustomCommand
  *
  * 其中 `lint:root` 是**唯一一条不是命令入口的保留项**：根 `turbo.json` 的 `//#lint:root` 任务
  * 要跑根 `package.json` 里的同名脚本，没有它 turbo 会把任务标成 `<NONEXISTENT>` 并**一个任务都不跑**
- * （2026-11-23 实测：`turbo run lint:root` 报 0 successful / 0 total、退出码 0）—— 那会让 prepush
- * 与发版电池的 `lint-root` 段静默变成空转。保留它是为了让 `turbo run` 有东西可跑。
- *
- * `check` 是**组合入口**而不是新门禁：它把「本地完整检查」拼成一条（ESLint 轨 + 类型 + 测试 +
- * oxlint 轨 + 格式），仍由根脚本承担 —— 命令表不复制那份组合，只登记它的存在（`argv: ['run', 'check']`）。
- *
- * `sbom` 同 `check`：它是 pnpm 12 原生 `pnpm sbom` 的根脚本包装（产物落到 gitignored 的
- * `sbom/`），保留在根是为了让外部 CI / 发版流水线能直接按名字调用；命令表只登记存在。
+ * （实测：`turbo run lint:root` 报 0 successful / 0 total、退出码 0）—— 那会让 prepush
  */
 export const KEPT_ROOT_SCRIPTS: ReadonlySet<string> = new Set([
   'dev',
@@ -1111,8 +1073,6 @@ export const COMMANDS: readonly Command[] = [
  *
  * 规则（三处执行器共用这一条：prepush 门禁、本地 CI 步骤、发版电池）：
  * - 命令表 id ⇒ 该命令的 `argv` + 原 argv 的其余部分；自定义命令没有可展开的 argv，原样返回；
- * - pnpm 子命令（`exec` / `change`）或保留的根脚本名 ⇒ 原样返回；
- * - 其它（未知首词、空 argv）⇒ 原样返回 —— 解析器不是校验器，未知的东西不该被这里吞掉。
  */
 export function resolveCommandArgv(argv: readonly string[]): string[] {
   const head = argv[0]

@@ -206,10 +206,6 @@ export const getThemeOverrides = computed((): GlobalThemeOverrides => ({
     // TODO height below would cause select height to be 0 in virtual scroll
     // heightMini: '1.1429rem', // 16px ÷ 14 ≈ 1.1429rem
     // heightTiny: '1.5714rem', // 22px ÷ 14 ≈ 1.5714rem
-    // heightSmall: '2rem', // 28px ÷ 14 = 2rem
-    // heightMedium: '2.4286rem', // 34px ÷ 14 ≈ 2.4286rem
-    // heightLarge: '2.8571rem', // 40px ÷ 14 ≈ 2.8571rem
-    // heightHuge: '3.2857rem', // 46px ÷ 14 ≈ 3.2857rem
 
     ...getThemeOverridesCommon.value,
   },

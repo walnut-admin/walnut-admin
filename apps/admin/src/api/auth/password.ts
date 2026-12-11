@@ -4,7 +4,7 @@ import { AuthRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 
 /**
- * P1-9 忘记口令（匿名）：
+ * 忘记口令（匿名）：
  *
  * 1. `send` —— 发码；账号不存在/停用时服务端静默 no-op（不暴露枚举信号）；
  * 2. `start` —— 验码 + 返回 OPAQUE registrationResponse、一次性 resetToken 与 userName；

@@ -9,14 +9,9 @@ import { computed } from 'vue'
 const { theme, page, frontmatter } = useData<DefaultTheme.Config>()
 const route = useRoute()
 
-// 导航节点按 VitePress 的 `NavItem` 三态镜像（**每个成员都有必填属性**，否则是「弱类型」，
-// TS 会对没有共同属性的成员报 TS2559）：
-//   · NavItemWithLink     → { text, link }
-//   · NavItemWithChildren → { items }
-//   · NavItemComponent    → { component }（没有 text/link，本组件对它不做任何事）
-// 不能简单写一个 `{ text?; link?; items? }` 的「共同超集」：全可选的形状是弱类型，
-// `NavItemComponent` 会被 TS2559 挡掉；而加 `[key: string]: unknown` 索引签名去
-// 「解除弱类型」又会让 `NavItemWithLink`（`items?: never`）反过来不可赋值 —— 两条路都试过。
+// NavItem 是 { text, link } / { items } / { component } 三态，彼此没有共同必填属性；
+// 全可选「共同超集」与索引签名都会触发 TS2559，所以这里用联合类型而不是单一形状。
+// LINK node_modules/vitepress/dist/client/index.d.ts → NavItem 三态
 type NavNode = { text: string; link: string } | { items: NavNode[] } | { component: string }
 
 function isLinkNode(node: NavNode): node is { text: string; link: string } {

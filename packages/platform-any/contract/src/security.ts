@@ -7,8 +7,6 @@
  * 这组值是 **40119 跨端协议**：server 守卫把挑战描述符写进 `meta`（level /
  * operationType / availableMethods），admin 的拦截器与 VerifyAuth 弹窗按同一组词表
  * 解析并回传 `POST /security/sensitive/verify`。词表漂移 = 二次验证链路静默失效。
- *
- * 形态纪律同 permissions.ts：`as const` 嵌套对象 + `ValueOf` 派生联合，无 enum 无函数。
  */
 
 import type { ValueOf } from 'easy-fns-ts'

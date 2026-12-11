@@ -1,7 +1,7 @@
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 
 /**
- * P1 多端内核的「终态认证错误」判定（2026-12-11 安全复审）。
+ * 多端内核的「终态认证错误」判定（安全复审）。
  *
  * 这些码不能靠 refresh 自愈：
  * - 40121 / 40122：token 的端与入口/会话不符 —— 换端重新登录；
@@ -9,7 +9,6 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
  * - 40124：RT 重用检测（服务端已撤销该设备全部会话）。
  *
  * 前端必须统一 `Signout(false)` + 跳登录页；旧实现只弹 toast，token 与路由都不清，
- * 会形成「提示但永不登出」的循环（40123 是最常见触发点）。
  */
 export const TERMINAL_AUTH_ERROR_CODES = [
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH,
@@ -32,9 +31,8 @@ export function getTerminalAuthErrorMessage(code: number): string {
 /**
  * 是否需要调用服务端 signout（而不是只清本地）。
  *
- * P1-B（2026-12-11 复审）：40121 / 40122 只说明「端不对」，服务端那枚 RT 仍然现役；
+ * -B（复审）：40121 / 40122 只说明「端不对」，服务端那枚 RT 仍然现役；
  * 若前端只做本地登出，同设备重新登录会撞 40109，可能被锁到 RT 绝对上限。
- * 40123 / 40124 时服务端会话已被撤销，无需再调 signout（调用也只会 40102）。
  */
 export function shouldRevokeServerSessionOnTerminalAuthError(code: number): boolean {
   return (

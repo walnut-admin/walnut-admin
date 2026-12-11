@@ -7,16 +7,6 @@
  * - OTP 通道：`libs/auth/src/modules/otp/const/otp.const.ts`
  * - OPAQUE 客户端错误码：`apps/api/src/modules/auth/modules/opaque/dto/opaque.dto.ts`
  * - OAuth 提供方：`libs/identity/src/user_oauth/dto/user_oauth.dto.ts`
- *
- * 三条纪律（与 permissions.ts 同口径）：
- *
- * 1. **值零变更**：本模块只换真源，不改任何既有 value 的拼写 / 大小写；快照 diff 只允许
- *    「新增模块 / 新增键」。
- * 2. **形态统一**：`as const` 嵌套对象 + `ValueOf` 派生联合；无 enum、无函数（contract
- *    只放类型与常量）。
- * 3. **值集全集**：身份 type 收 server 的 4 值全集（`idCard` / `password` 也在内），
- *    admin 的 2 值窄化是 **UI 面**，由 `@walnut/api-types` 用 `Extract` 显式派生，不在
- *    本模块复制。
  */
 
 import type { ValueOf } from 'easy-fns-ts'
