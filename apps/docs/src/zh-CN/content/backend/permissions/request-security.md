@@ -108,6 +108,8 @@ flowchart TD
 
 JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-payload.validator.ts`）是：
 
+0. **浏览器端设备通道**：AT 的 `ct` 为 `admin-web` / `admin-desktop` 时只接受签名 `DEVICE_ID` cookie；
+   `x-device-id` header 仅对 `miniapp` / `mobile-app` 生效（浏览器 AT + 裸 header → 40101）；
 1. 会话键存在（否则 40101）；
 2. 会话绝对上限（否则撤销会话并 40123）；
 3. AT 的 `realm` / `ct` 与会话记录一致（`AUTH_CLIENT_ENFORCE` 开启且不是 `share_token` 放行时 40121）；
@@ -125,7 +127,7 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 - 设备名由服务端生成且全局唯一，客户端不能传。
 - Device Guard 先校验设备 id 形态（`d1_` + 32 hex），再查 `SYSTEM:DEVICE` 缓存，miss 回源 `sys_device`；`banned` 先于 `locked` 判定。
 - **端档位解析是 fail-closed 的**：`resolveGuardRequestClientType` 只看已登录 AT 的 `ct`（缺失按 `admin-web`）；未登录请求**忽略** header / body / query 的自报值，一律按 `admin-web`（最严档位）处理。否则匿名请求自报 `admin-desktop` 就能选到 `require_cap=false` 的档位，等于让攻击者自行关闭人机验证。
-- **已落地的读取通道**：Device Guard、JWT strategy 与 refresh guard 已按「cookie 优先，非浏览器端回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取。P1-7 的 `require_device/sign/cap/mfa` 也已由 Device/Sign/CAP/MFA Guard 按 `client_type` 消费（admin-web/desktop 完成）。**未接线**：Sign / CAP / MFA / Risk / Lock 读 deviceId 仍只认 `DEVICE_ID` cookie，原生端的签名/设备闸随 P1-8；Risk / Lock 没有端级档位。
+- **已落地的读取通道**：Device Guard 按「cookie 优先，回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取；**认证层**（JWT strategy / WS 握手 / 匿名心跳的已验证身份）保留来源并按 AT `ct` 门控：浏览器端（`admin-web` / `admin-desktop`）只接受签名 `DEVICE_ID` cookie，`x-device-id` header 仅对 `miniapp` / `mobile-app` 生效 —— 知道受害者 deviceId 不能替代签名 cookie 重放 AT。`require_device/sign/cap/mfa` 由对应 Guard 按 `client_type` 消费（admin-web/desktop 完成）。**未接线**：Sign / CAP / MFA / Risk / Lock 读 deviceId 仍只认 `DEVICE_ID` cookie，原生端的签名/设备闸随端侧批次；Risk / Lock 没有端级档位。
 - 校验全通过后按 80% 窗口滑动续期 cookie，因此剩余寿命恒大于 20%。
 
 ### 5.2 端级安全档位 {#client-policy}
@@ -174,6 +176,13 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 - 守卫要求已登录；Redis `sensitive_op:<userId>:<deviceId>:<level>` 存在即放行（15 分钟）。
 - 不存在 → 40119，`meta` 里带 `checkVerificationStatus` 的结果，外加 `level` 与 `operationType`——这两个是 `/security/sensitive/verify` 的必填入参，客户端无法从请求自身推导。
 - 验证方式策略在 `apps/server/libs/security/src/sensitive/sensitive.config.ts` 的 `SECURITY_LEVEL_STRATEGIES`；没有一次性 ticket，授权是设备级的，验证通过后重放原请求。
+- **身份绑定 `POST /system/user/identity/check/:type/:purpose` 会触发发码**，与 OTP send 挂同一条动态限流（`OtpThrottleGuard` + `OtpSettingService` 的 `sendLimit` / `sendTtl`，tracker = `identifier:ip`）；path param 的 `emailAddress` / `phoneNumber` 映射到 email / sms 通道。
+
+### 5.6 CSRF：SameSite + Origin 校验 {#csrf}
+
+- 生产 cookie 默认 `SameSite=Lax`（`secure` + `Domain=.<domain>` 保留）：OAuth 回调是顶层 GET 导航，Lax 仍会带上 `DEVICE_ID`；跨站 POST / iframe / XHR 不再携带认证 cookie。
+- `POST /auth/refresh` 与 `POST /auth/signout` 另挂 `AuthRequestOriginGuard`：`Origin` 优先、缺失回落 `Referer`；两者都缺失（CLI / 原生）放行；命中同源或 `middleware.cors.allowOrigin`（`APP_CORS_ALLOW_ORIGINS` / 生产单源）才放行；`Origin: null` / 非法 URL → 40000。校验发生在 RT 轮换 / 撤销之前，跨站请求不产生副作用。
+- AT 的浏览器存储（localStorage → 内存）与小程序安全存储不在本批，仍是已登记欠账。
 
 ## 6. 失败模式与错误码 {#errors}
 
@@ -200,12 +209,12 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 
 ## 7. 测试覆盖 {#tests}
 
-| 层         | 文件                                                                                                                                                                                                                                                                                                                                                                       |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API        | `apps/server/apps/api/test/api/platform/guard-matrix.api-spec.ts`、`cap-guard.api-spec.ts`、`cap-throttle.api-spec.ts`、`throttle.api-spec.ts`、`api/security/security.api-spec.ts`、`sign-guard.api-spec.ts`、`sensitive-totp.api-spec.ts`、`api/system/device/device-guard.api-spec.ts`、`device.api-spec.ts`                                                            |
-| 集成（PG） | `apps/server/apps/api/test/integration/device/device.purge.cache.int-spec.ts`、`device.purge.pg.int-spec.ts`、`device.user-device.monitor.pg.int-spec.ts`                                                                                                                                                                                                                  |
-| 纯单测     | `apps/server/libs/guards/src/guards/__tests__/ip.guard.spec.ts`、`security.guard.spec.ts`、`device.guard.spec.ts`、`cap.guard.spec.ts`、`risk.guard.spec.ts`、`risk.sensitivity.spec.ts`、`sign.guard.spec.ts`、`lock.guard.spec.ts`、`throttler.guard.spec.ts`、`apps/server/libs/security/src/sensitive/__tests__/sensitive.config.spec.ts`、`sensitive.service.spec.ts` |
-| 架构漂移   | `apps/server/apps/api/test/architecture/guard-order.drift.spec.ts`、`device-id-form.drift.spec.ts`                                                                                                                                                                                                                                                                         |
+| 层         | 文件                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API        | `apps/server/apps/api/test/api/platform/guard-matrix.api-spec.ts`、`cap-guard.api-spec.ts`、`cap-throttle.api-spec.ts`、`throttle.api-spec.ts`、`api/security/security.api-spec.ts`、`sign-guard.api-spec.ts`、`sensitive-totp.api-spec.ts`、`api/system/device/device-guard.api-spec.ts`、`device.api-spec.ts`、`api/auth/jwt-guard.api-spec.ts`（浏览器 AT + 裸 header → 40101）、`api/auth/refresh-rotation.api-spec.ts`（跨站 Origin → 40000）                                                                                             |
+| 集成（PG） | `apps/server/apps/api/test/integration/device/device.purge.cache.int-spec.ts`、`device.purge.pg.int-spec.ts`、`device.user-device.monitor.pg.int-spec.ts`                                                                                                                                                                                                                                                                                                                                                                                      |
+| 纯单测     | `apps/server/libs/guards/src/guards/__tests__/ip.guard.spec.ts`、`security.guard.spec.ts`、`device.guard.spec.ts`、`cap.guard.spec.ts`、`risk.guard.spec.ts`、`risk.sensitivity.spec.ts`、`sign.guard.spec.ts`、`lock.guard.spec.ts`、`throttler.guard.spec.ts`、`apps/server/libs/security/src/sensitive/__tests__/sensitive.config.spec.ts`、`sensitive.service.spec.ts`、`apps/server/libs/auth/src/modules/jwt/__tests__/jwt-access.strategy.spec.ts`、`apps/server/apps/api/src/modules/auth/__tests__/auth-request-origin.guard.spec.ts` |
+| 架构漂移   | `apps/server/apps/api/test/architecture/guard-order.drift.spec.ts`、`device-id-form.drift.spec.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 ## 8. 关联 ADR 与计划 {#related}
 
@@ -213,4 +222,4 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 - [ADR 0039：多端客户端选型](../../adr/0039-multi-end-client-selection.md) —— 第一方桌面 UA 白名单。
 - [安全与 guard 链](../modules/security.md) —— 逐 Guard 细节、CAP 单实例前提、IP 转发头部署约束。
 - [接口签名安全防护](../../shared/sign.md)、[Cap.js 简易人机验证](../../shared/capjs.md)、[设备追踪](../../shared/device.md)。
-- **P1-7 现状**：`require_device` / `require_sign` / `require_cap` / `require_mfa` 已由对应 Guard 消费，admin-web/admin-desktop 完成；原生端 Sign/CAP/MFA/Risk/Lock 仍只读 cookie deviceId，`x-device-id` 的签名/设备闸随 P1-8。本页 §4 的通用链不变，按端分支在当前部署口径下只对 admin 端完整生效。
+- **端级档位现状**：`require_device` / `require_sign` / `require_cap` / `require_mfa` 已由对应 Guard 消费（admin-web / admin-desktop 完成）；认证层已按 AT `ct` 限制 `x-device-id` 只服务原生端。原生端 Sign/CAP/MFA/Risk/Lock 仍只读 cookie deviceId，设备证明/密钥绑定随端侧批次。本页 §4 的通用链不变。

@@ -43,19 +43,19 @@
 
 ### 3.1 口令、验证码与第三方登录 {#login-channels}
 
-| 方法 / 路径                                 | 守卫要点                                                                                                                                  | 说明                                                                                                                                            |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| POST `/auth/opaque/user/login/start`        | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名                                                                                 | 生成 OPAQUE `loginResponse`；服务端状态 30 秒                                                                                                   |
-| POST `/auth/opaque/user/login/finish`       | JwtFree + Functional + `AuthOpaqueUserGuard` + 入口白名单（仅 `admin-web` / `admin-desktop`）                                             | 解析 `clientType`；校验 `finish`，签发 AT/RT；其他端 40122                                                                                      |
-| POST `/auth/opaque/user/login/client-error` | JwtFree + 签名                                                                                                                            | 记失败登录并恒抛 40103                                                                                                                          |
-| POST `/auth/otp/send`                       | JwtFree + 签名 + Functional(`authEnable`) + `OtpSendFunctionalGuard(setting.sendEnable)` + 动态限流                                       | 发送邮箱/短信验证码；验证码不进日志                                                                                                             |
-| POST `/auth/otp/verify`                     | JwtFree + 签名 + Functional(`authEnable`) + `OtpGuard` + 认证日志 + `@WalnutTx()` + 入口白名单（P1-8 前仅 `admin-web` / `admin-desktop`） | 解析 `clientType`；入口白名单外 40122；已有身份则登录，否则按 `newUserSignup` 自动注册                                                          |
-| POST `/auth/google`                         | JwtFree + SignFree + Functional(`app.auth.google.authEnable`) + `AuthGoogleGuard` + `@WalnutTx()`                                         | FedCM `credential`；P1-10 起不再 `defaultClosed`（与 gitee/github 同口径，显式 `authEnable != 1` 才 50301）；同邮箱复用并写 identity/oauth 绑定 |
-| GET `/auth/oauth/{gitee,github}/url`        | JwtFree + Functional + 签名                                                                                                               | 返回带签名 `state` 的授权 URL；`state` 绑定发起设备                                                                                             |
-| GET `/auth/oauth/{gitee,github}/callback`   | JwtFree + SignFree + Functional + `OAuth{Gitee,GitHub}Guard` + `@WalnutTx()` + 认证日志                                                   | 先验 `state`（签名/一次性/设备一致）再换 `code`；成功后经 SSE 投递令牌                                                                          |
-| GET `/auth/oauth/{gitee,github}/sse/:fp`    | JwtFree + SignFree；其余全局守卫生效                                                                                                      | SSE 长连接；频道键由服务端签名的 `DEVICE_ID` 推导，`:fp` 不参与                                                                                 |
+| 方法 / 路径                                 | 守卫要点                                                                                                                                          | 说明                                                                                                                                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST `/auth/opaque/user/login/start`        | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名                                                                                         | 生成 OPAQUE `loginResponse`；服务端状态 30 秒                                                                                                                          |
+| POST `/auth/opaque/user/login/finish`       | JwtFree + Functional + `AuthOpaqueUserGuard` + 入口白名单（仅 `admin-web` / `admin-desktop`）                                                     | 解析 `clientType`；校验 `finish`，签发 AT/RT；其他端 40122                                                                                                             |
+| POST `/auth/opaque/user/login/client-error` | JwtFree + 签名                                                                                                                                    | 记失败登录并恒抛 40103                                                                                                                                                 |
+| POST `/auth/otp/send`                       | JwtFree + 签名 + Functional(`authEnable`) + `OtpSendFunctionalGuard(setting.sendEnable)` + 动态限流                                               | 发送邮箱/短信验证码；验证码不进日志                                                                                                                                    |
+| POST `/auth/otp/verify`                     | JwtFree + 签名 + Functional(`authEnable`) + `OtpGuard` + 认证日志 + `@WalnutTx()` + 入口白名单（P1-8 前仅 `admin-web` / `admin-desktop`）         | 解析 `clientType`；入口白名单外 40122；已有身份则登录，否则按 `newUserSignup` 自动注册                                                                                 |
+| POST `/auth/google`                         | JwtFree + SignFree + Functional(`app.auth.google.authEnable`) + `AuthGoogleGuard` + 入口白名单（仅 `admin-web` / `admin-desktop`）+ `@WalnutTx()` | FedCM `credential`；P1-10 起不再 `defaultClosed`（显式 `authEnable != 1` 才 50301）；解析 `clientType` 并传给 `generateAuthTokens`；同邮箱复用并写 identity/oauth 绑定 |
+| GET `/auth/oauth/{gitee,github}/url`        | JwtFree + Functional + 签名 + 入口白名单（仅 `admin-web` / `admin-desktop`）                                                                      | 返回带签名 `state` 的授权 URL；`state` 绑定发起设备；非法声明 40099、其他端 40122                                                                                      |
+| GET `/auth/oauth/{gitee,github}/callback`   | JwtFree + SignFree + Functional + `OAuth{Gitee,GitHub}Guard` + `@WalnutTx()` + 认证日志                                                           | 端白名单先于 state 消费/换码；再验 `state`（签名/一次性/设备一致）换 `code`；成功后按入口 `clientType` 签发并 SSE 投递令牌                                             |
+| GET `/auth/oauth/{gitee,github}/sse/:fp`    | JwtFree + SignFree；其余全局守卫生效                                                                                                              | SSE 长连接；频道键由服务端签名的 `DEVICE_ID` 推导，`:fp` 不参与                                                                                                        |
 
-> `clientType` 目前只在 OPAQUE 与 OTP 登录链解析，且两个入口都只放行 `admin-web` / `admin-desktop`；Google / Gitee / GitHub 的 controller 还没有接 `resolveClientContext`，签出的 AT/RT 按默认 `admin-web` / `admin` 处理。逐入口的声明方式、白名单与 RT 交付形态见 [数据库与接口变更 §3.1](./database-and-api-changes.md#login-entry-matrix)。P1-8 前不要按「四端已全通」理解。
+> 五个登录入口（OPAQUE / OTP / Google / Gitee / GitHub）都解析 `clientType` 且只放行 `admin-web` / `admin-desktop`：非法值 40099、其他端 40122，声明会随 `generateAuthTokens` 写入 AT `ct` / RT 行 / 会话记录。逐入口的声明方式、白名单与 RT 交付形态见 [数据库与接口变更 §3.1](./database-and-api-changes.md#login-entry-matrix)。app realm 的真实端侧登录仍待端侧批次，不要按「四端已全通」理解。
 
 ### 3.2 账号维护与口令管理 {#account-password}
 
@@ -145,25 +145,25 @@ sequenceDiagram
 - **OPAQUE 只允许 admin realm 的浏览器/桌面壳**：`login/finish` 的入口白名单是 `admin-web` / `admin-desktop`，其他端 40122。
 - **OTP 在 P1-8 前也只服务 admin realm 的浏览器/桌面壳**：`/auth/otp/verify` 同样挂 `assertEndpointClientAllowed([admin-web, admin-desktop])`，`miniapp` / `mobile-app` 目前没有可用 OTP 入口，待 P1-8 接微信/手机号后再开放。验证码一次性（邮箱原子 get-and-delete + 失败计数；短信由阿里云一次性校验）。
 - **app realm 匿名自助注册在建号前被拒**：OTP 首次登录、入口 realm 为 `app` 时，`getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser` 直接抛 40108，不会先建出一个零角色账号；app 默认角色/权限集是 P1-8 的范围。
-- **OAuth 的 `state` 是签名 + 一次性 nonce + 设备绑定**：篡改、重放、跨设备都受控 40000，不进入外部 token 交换；但 OAuth/Google 的登录 controller 还没接 `clientType`（见 §3.1 末注）。
+- **OAuth 的 `state` 是签名 + 一次性 nonce + 设备绑定**：篡改、重放、跨设备都受控 40000，不进入外部 token 交换。OAuth/Google 入口同时解析 `clientType`（非法 40099、非 admin 端 40122），并把入口上下文传给 `generateAuthTokens`（AT `ct` / RT 行 / 会话同源）。
 - **Google 不再默认关闭（P1-10，2026-12-11）**：`defaultClosed` 已移除，与 gitee/github 同口径（缺设置放行、显式 `authEnable != 1` 才 50301）。登录按「已绑定 sub → 同邮箱复用并补绑 → 按 `newUserSignup` 建号」解析；id_token 走远程 JWKS 且强制 `email_verified === true`。
 - **忘记口令是「重置」不是「登录」**：匿名 OTP 通过后只换取一次性 resetToken（600s），不签发 AT/RT；finish 写新口令后 `security-policy` 全端下线。账号不存在/停用时 send 静默 no-op，避免匿名端点变成账号枚举器。
 
 ## 5. 失败模式与错误码 {#errors}
 
-| 码    | 含义                          | 常见触发                                                                                       |
-| ----- | ----------------------------- | ---------------------------------------------------------------------------------------------- |
-| 40103 | 用户名或密码错误 / 登录链失败 | OPAQUE 用户不存在、未设置口令、`finish` 校验失败、OTP 错码                                     |
-| 40107 | OAuth 认证失败                | Google id_token 签名/issuer/audience 校验失败；Gitee/GitHub 回调换码失败                       |
-| 40108 | 系统已禁止注册                | OTP 首次登录但 `newUserSignup` 关闭；app realm 匿名注册（P1-9 建号前拒绝）                     |
-| 40109 | 重复认证                      | 默认 `on_new_login=reject` 且同 `(userId, deviceId, clientType)` 已有未撤销 RT；先登出或换设备 |
-| 50301 | 端点不可用                    | functional 开关显式关闭（`authEnable` / `sendEnable` / OPAQUE 子开关）                         |
-| 40000 | 参数/业务错误                 | OAuth `state` 缺失、验签失败、重放、跨设备；OPAQUE 客户端错误                                  |
-| 40605 | 设备不可接受                  | 登录前没有合法 `DEVICE_ID` cookie / `x-device-id` header                                       |
-| 40667 | 风控不可用                    | 凭据面 fail-close 清单中的登录/刷新/握手端点无法完成风险评估                                   |
-| 40120 | 授权版本落后                  | 登录签发 AT 期间角色/状态变更；`generateAuthTokens` 会删刚建会话并拒绝                         |
-| 40121 | 端不匹配                      | 登录入口 realm 与用户 realm 不一致；`AUTH_REALM_ENFORCE` 开启时拒绝，默认观察模式只告警        |
-| 40122 | 端不被允许                    | 登录入口白名单不允许该 `clientType`（OPAQUE / OTP 收到 `miniapp` / `mobile-app`）              |
+| 码    | 含义                          | 常见触发                                                                                                    |
+| ----- | ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 40103 | 用户名或密码错误 / 登录链失败 | OPAQUE 用户不存在、未设置口令、`finish` 校验失败、OTP 错码                                                  |
+| 40107 | OAuth 认证失败                | Google id_token 签名/issuer/audience 校验失败；Gitee/GitHub 回调换码失败                                    |
+| 40108 | 系统已禁止注册                | OTP 首次登录但 `newUserSignup` 关闭；app realm 匿名注册（P1-9 建号前拒绝）                                  |
+| 40109 | 重复认证                      | 默认 `on_new_login=reject` 且同 `(userId, deviceId, clientType)` 已有未撤销 RT；先登出或换设备              |
+| 50301 | 端点不可用                    | functional 开关显式关闭（`authEnable` / `sendEnable` / OPAQUE 子开关）                                      |
+| 40000 | 参数/业务错误                 | OAuth `state` 缺失、验签失败、重放、跨设备；OPAQUE 客户端错误                                               |
+| 40605 | 设备不可接受                  | 登录前没有合法 `DEVICE_ID` cookie / `x-device-id` header                                                    |
+| 40667 | 风控不可用                    | 凭据面 fail-close 清单中的登录/刷新/握手端点无法完成风险评估                                                |
+| 40120 | 授权版本落后                  | 登录签发 AT 期间角色/状态变更；`generateAuthTokens` 会删刚建会话并拒绝                                      |
+| 40121 | 端不匹配                      | 登录入口 realm 与用户 realm 不一致；`AUTH_REALM_ENFORCE` 开启时拒绝，默认观察模式只告警                     |
+| 40122 | 端不被允许                    | 登录入口白名单不允许该 `clientType`（OPAQUE / OTP / Google / Gitee / GitHub 收到 `miniapp` / `mobile-app`） |
 
 ## 6. 测试覆盖 {#tests}
 
@@ -181,4 +181,4 @@ sequenceDiagram
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-1（realm）、P1-2（clientType）、P1-3（client policy）、P1-4（RT 多通道）、P1-7（端级 guard 档位）、P1-9（OPAQUE/OTP 收口）、P1-10（Google 补全）已落地；P1-8 的端侧登录与 app realm 默认角色仍待端侧批次。
 - [认证全链](../modules/auth.md) —— 端点细节、已知缺陷编号与逐条守卫。
 - [OPAQUE 认证](../../shared/opaque.md) —— 协议侧的两段握手。
-- **未接线**：OAuth / Google controller 尚未解析 `clientType`（默认 `admin-web`）；P1-8 的微信/手机号登录与 app realm 默认角色仍是端侧批次范围。P1-9（再认证 / 忘记口令 / OTP 发送前校验）与 P1-10（Google 补全）已在 2026-12-11 收口，见 [认证全链](../modules/auth.md) §4.2 / §5 与计划 §3.2.4。
+- **仍在端侧批次**：微信/手机号登录与 app realm 默认角色尚未接线；浏览器 AT 的 localStorage 存储与小程序明文 storage 也仍是已登记欠账。P1-9（再认证 / 忘记口令 / OTP 发送前校验）、P1-10（Google 补全）与本轮 OAuth clientContext 接线已收口，见 [认证全链](../modules/auth.md) §4.2 / §5 与计划 §3.2.4。
