@@ -251,6 +251,22 @@ export class WalnutApiClient {
     return this.execute({ method, url, body, sign: true })
   }
 
+  /**
+   * 匿名请求 + 自定义头（单因子签名）。
+   *
+   * 多端用例需要给登录链带 `x-client-type` / `x-refresh-token` 等声明头，而 `anon()`
+   * 不接受额外头（`root()` 又要求先有登录态）。签名原文只覆盖 method/path/body，额外
+   * 头不参与 HMAC，因此与 `anon()` 的签名结果同源。
+   */
+  async anonWithHeaders(
+    method: WalnutHttpMethod,
+    url: string,
+    body?: unknown,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<SuperTestResponse> {
+    return this.execute({ method, url, body, sign: true, headers: extraHeaders })
+  }
+
   /** 原始请求：不签名（sign-free 引导端点与缺头负路径） */
   async unsigned(
     method: WalnutHttpMethod,
