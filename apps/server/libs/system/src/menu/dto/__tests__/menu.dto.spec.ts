@@ -6,16 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { SysMenuDTOCreateRequest, SysMenuDTOUpdateRequest } from '../menu.dto'
 
 /**
- * update 真 PATCH 语义（2026-11 F1）：
- *
- * 字段装饰器（`WalnutAdminDecoratorFieldString/Boolean`）在 toClassOnly 阶段把 nil 落成
- * null —— 这是 create 的默认值兜底。但 class-transformer 的 PLAIN_TO_CLASS 会对所有
- * `@Expose` 键跑 Transform，未提供的键也会被写成显式 null；update 把 DTO 整份交给
- * repo.update 时就会 `SET col = NULL` 覆盖未给列（历史 bug：只改 title 会清掉 name/title
- * 之外的标量列）。
- *
- * `RealPartialType(..., { preserveAbsent: true })` 用收尾 Transform 把**源请求体里不存在**
- * 的键还原成 undefined（ValidationPipe 的 `exposeUnsetFields: false` 因此不落键）。
+ * 字段装饰器（`WalnutAdminDecoratorFieldString/Boolean`）在 toClassOnly 阶段把 nil 落成 null —— 这是 create 的默认值兜底。但 class-transformer 的 PLAIN_TO_CLASS 会对所有 `@Expose` 键跑 Transform，未提供的键也会被写成显式 null；update 把 DTO 整份交给 repo.update 时就会 `SET col = NULL` 覆盖未给列（历史 bug：只改 title 会清掉 name/title 之外的标量列）。
+ * `RealPartialType(..., { preserveAbsent: true })` 用收尾 Transform 把**源请求体里不存在**的键还原成 undefined（ValidationPipe 的 `exposeUnsetFields: false` 因此不落键）。
  * 显式 null 是调用方有意的「清空」动作，必须保留。
  */
 

@@ -6,21 +6,10 @@ import { importClosure, SERVER_ROOT, shortestChain, specifiersOf } from './modul
 
 /**
  * G1 —— worker 进程的**静态 import 闭包**不得含 CAP 求值链 / Throttler 注册 / Socket gateway。
- *
- * 背景（批次 6 · H2）：模块图切分**不够**。CAP 的真实入口不是
- * DI 链，而是**模块求值链**
- *
- *   worker/main.ts -> worker.module.ts -> app.module.ts -> @walnut-server/guards(barrel)
- *                  -> guards/cap.guard.ts -> security/cap/cap.service.ts -> new Cap()
- *
- * new Cap() 在**模块求值期**就建 .data/tokensList.json 并注册 SIGTERM 处理器（R1 §2.4 实测：
- * SIGTERM listeners 0 -> 1、目录 + 文件被创建、内容 "{}"）。所以判据必须是**文件级闭包**，
- * 而不是「DI 图里有没有 SecurityCapService」—— 后者在阶段 1 就能满足，但 .data 写回与
- * SIGTERM 竞争都还在（这正是拍板 D2 取「模块求值级」的理由）。
- *
- * 判据口径：从 apps/worker/src/main.ts 出发，按 tsconfig 的 paths 解析每条 import/export/require，
- * 得到「运行期会被 require 到」的 .ts 集合。别名解析与 module-graph.ts 共用同一实现，
- * 保证与 tsc / SWC 的看法一致。
+ * 背景：模块图切分**不够**。CAP 的真实入口不是 DI 链，而是**模块求值链**
+ * worker/main.ts -> worker.module.ts -> app.module.ts -> @walnut-server/guards(barrel)-> guards/cap.guard.ts -> security/cap/cap.service.ts -> new Cap()
+ * new Cap() 在**模块求值期**就建 .data/tokensList.json 并注册 SIGTERM 处理器（R1 §2.4 实测：SIGTERM listeners 0 -> 1、目录 + 文件被创建、内容 "{}"）。所以判据必须是**文件级闭包**，而不是「DI 图里有没有 SecurityCapService」—— 后者在阶段 1 就能满足，但 .data 写回与 SIGTERM 竞争都还在（这正是拍板取「模块求值级」的理由）。
+ * 判据口径：从 apps/worker/src/main.ts 出发，按 tsconfig 的 paths 解析每条 import/export/require，得到「运行期会被 require 到」的 .ts 集合。别名解析与 module-graph.ts 共用同一实现，保证与 tsc / SWC 的看法一致。
  */
 
 const WORKER_ENTRY = 'apps/worker/src/main.ts'
@@ -50,7 +39,7 @@ describe('g1 · worker import 闭包（模块求值级隔离）', () => {
       'apps/api/src/app/core.module.ts',
       'libs/config/src/index.ts',
       'libs/db/src/index.ts',
-      // D4：SocketService 必须留在 worker（device.kick / user.shared 两个 @Global 端口实现注入它）
+      // SocketService 必须留在 worker（device.kick / user.shared 两个 @Global 端口实现注入它）
       'apps/api/src/socket/socket.service.ts',
       // cron 宿主
       'apps/api/src/modules/techniques/task/task.service.ts',
@@ -90,13 +79,9 @@ describe('g1 · worker import 闭包（模块求值级隔离）', () => {
   })
 
   it('@nestjs/throttler 的残余 import 面被钉死（已知残留，不允许再长）', () => {
-    // 为什么这里不是 toBe(false)：@nestjs/throttler 在 worker 闭包里**无法**清干净 ——
-    // libs/auth/src/index.ts:62 导出了 otp-throttle.guard.ts（passport OTP mixin guard，
-    // 继承 ThrottlerGuard）。要切断它得动 auth barrel，超出本批范围（见报告「需要 Lead 拍板」）。
-    // 它的危害与 CAP 不同：@nestjs/throttler 顶层只有类定义，没有文件 / 信号副作用；
-    // 真正有害的是 ThrottlerModule.forRootAsync 的**注册**（上面那条断言已经拦掉）。
-    //
-    // 钉子形态：精确相等。新增任何一条 import 都会让本行变红。
+    // 为什么这里不是 toBe(false)：@nestjs/throttler 在 worker 闭包里**无法**清干净 ——libs/auth/src/index.ts:62 导出了 otp-throttle.guard.ts（passport OTP mixin guard，
+    // 继承 ThrottlerGuard）。要切断它得动 auth barrel，超出本批范围（见报告「需要 Lead 拍板」）。它的危害与 CAP 不同：@nestjs/throttler 顶层只有类定义，没有文件 / 信号副作用；
+    // 真正有害的是 ThrottlerModule.forRootAsync 的**注册**（上面那条断言已经拦掉）。钉子形态：精确相等。新增任何一条 import 都会让本行变红。
     const importers = [...workerClosure.files]
       .filter((file) => specifiersOf(resolve(SERVER_ROOT, file)).includes('@nestjs/throttler'))
       .sort()

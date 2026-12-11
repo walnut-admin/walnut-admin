@@ -12,31 +12,18 @@ import { createApiApp } from '../../../helpers/create-api-app'
 import { makeMonitorState, makeSeed8 } from '../../../helpers/factories'
 
 /**
- * B 段：`app/monitor/user` —— CRUD list/read + `POST state`（Sign/Jwt/Cap/Device 全
- * Free 的匿名上报，deviceId 取签名 cookie；**F-47 起** body 里的 userId 不再被采信，
- * 只有携带验签通过的 AT 才会把 user_id 落库）+ `DELETE force-quit/:id`（@WalnutTx，
- * admin-kick 撤销该用户该设备的 refresh token；socket 未装配时 sendToRoom 走 `socket?.`
- * 空安全，在线踢下线在测试环境为 no-op）。
- *
- * 在线状态自建自清：state 端点 upsert `app_monitor_user`；force-quit 前手插一行
- * auth_refresh_token（user+device 维度），踢完断言 revoked 落库。
- *
- * 批次 8 / B6（行键归属，安全修复）+ 批次 11 / B5 收尾（校验口径改写）—— 本文件的三条钉：
- * 1. **行键 = 服务端从 Cookie 解析的 deviceId**：body 的 visitorId 只作校验。真实客户端
- *    必须把**自己的指纹**（= axios FINGERPRINT 头那个值，测试里是 `client.fingerprint`）
- *    填进 body —— 但那不再是「可计算等式」（B5 之后 deviceId 是服务端随机签发的，指纹与
- *    身份之间没有可计算关系），而是「与本设备已存行比」。
- * 2. **同一设备不能中途换指纹**：本设备首写登记了 A，第二次上报 B ⇒ 40099，且已存行
- *    一个字段都不动（判据见 AppMonitorUserService.updateState 的注释）。
+ * B 段：`app/monitor/user` —— CRUD list/read + `POST state`（Sign/Jwt/Cap/Device 全 Free 的匿名上报，deviceId 取签名 cookie；**F-47 起** body 里的 userId 不再被采信，只有携带验签通过的 AT 才会把 user_id 落库）+ `DELETE force-quit/:id`（@WalnutTx，admin-kick 撤销该用户该设备的 refresh token；socket 未装配时 sendToRoom 走 `socket?.` 空安全，在线踢下线在测试环境为 no-op）。
+ * 在线状态自建自清：state 端点 upsert `app_monitor_user`；force-quit 前手插一行 auth_refresh_token（user+device 维度），踢完断言 revoked 落库。
+ * （行键归属，安全修复）+ 收尾（校验口径改写）—— 本文件的三条钉：
+ * 1. **行键 = 服务端从 Cookie 解析的 deviceId**：body 的 visitorId 只作校验。真实客户端必须把**自己的指纹**（= axios FINGERPRINT 头那个值，测试里是 `client.fingerprint`） 填进 body —— 但那不再是「可计算等式」（B5 之后 deviceId 是服务端随机签发的，指纹与身份之间没有可计算关系），而是「与本设备已存行比」。
+ * 2. **同一设备不能中途换指纹**：本设备首写登记了 A，第二次上报 B ⇒ 40099，且已存行一个字段都不动（判据见 AppMonitorUserService.updateState 的注释）。
  * 3. **body 的 deviceId 不再可写**：DTO 白名单摘除 + forbidNonWhitelisted ⇒ 40099。
- *
- * 负对照：把 service 的 filter 改回 `{ visitorId }`，第 2 条会红（攻击者会把受害者的行
- * 写成自己的设备）；把 DTO 的 `deviceId` 加回 pick 列表，第 3 条会红。
+ * 负对照：把 service 的 filter 改回 `{ visitorId }`，第 2 条会红（攻击者会把受害者的行写成自己的设备）；把 DTO 的 `deviceId` 加回 pick 列表，第 3 条会红。
  */
 
 interface MonitorRow {
   id: string
-  // P0-2：响应面**不再有** visitorId（原始指纹只在入参：list 过滤 / state 心跳）。
+  // 响应面**不再有** visitorId（原始指纹只在入参：list 过滤 / state 心跳）。
   // 这里刻意不声明该字段 —— 若哪天响应又把指纹带回来，本文件的断言会先红。
   userId?: string | null
   deviceId?: string | null
@@ -131,14 +118,8 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
   })
 
   /**
-   * F-47：`userId` 只认「验签通过的 AT」（README 式的口径见 user.controller.ts 的
-   * resolveVerifiedUserId）。所以「已登录上报」用 root（带 AT + 双因子签名；state 端点
-   * Sign Free，签名头被忽略但无害）。无 AT 的匿名上报另有用例 —— 体里带 userId 也
-   * 必须落 NULL。
-   *
-   * B6 / B5 收尾：`visitorId` 必须是**该客户端自己的指纹**（`client.fingerprint`，即 axios
-   * FINGERPRINT 头携带的同一个值）—— 服务端拿它与「本设备已存行的 visitor_id」比，
-   * 首写即登记，之后不一致就 40099。
+   * F-47：`userId` 只认「验签通过的 AT」（README 式的口径见 user.controller.ts 的 resolveVerifiedUserId）。所以「已登录上报」用 root（带 AT + 双因子签名；state 端点 Sign Free，签名头被忽略但无害）。无 AT 的匿名上报另有用例 —— 体里带 userId 也必须落 NULL。
+   * B6 / B5 收尾：`visitorId` 必须是**该客户端自己的指纹**（`client.fingerprint`，即 axios FINGERPRINT 头携带的同一个值）—— 服务端拿它与「本设备已存行的 visitor_id」比，首写即登记，之后不一致就 40099。
    */
   async function createOnlineMonitorA(client: WalnutApiClient = api): Promise<string> {
     const res = await client.root(
@@ -184,8 +165,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
 
     // 这台设备首写已经登记了 api.fingerprint；现在换成别人的指纹再报一次。
     // 判据是「与本设备已存行比」——B5 把 deviceId 改成服务端随机签发后，
-    // `HMAC(指纹) === deviceId` 这类可计算等式对所有真实客户端都恒假（那正是批次 11
-    // 修掉的每次心跳 40099），所以「已存行」是唯一还站得住的判据。
+    // `HMAC(指纹) === deviceId` 这类可计算等式对所有真实客户端都恒假（那正是修掉的每次心跳 40099），所以「已存行」是唯一还站得住的判据。
     const hijack = await api.anon(
       'POST',
       api.apiPath('/app/monitor/user/state'),
@@ -257,10 +237,9 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     expectOk(res, 'monitor user read')
 
     const row = bodyOf<MonitorRow>(res).data
-    // P0-2：原始指纹绝不下发。**现状**的判据不是「deviceId = HMAC(指纹)」（B5 起 device_id 由
+    // 原始指纹绝不下发。**现状**的判据不是「deviceId = HMAC(指纹)」（B5 起 device_id 由
     // 服务端随机签发、与指纹无关，判据见 libs/const/src/app/device.ts）—— 指纹是**另一条独立的
-    // 设备侧标识**，留着它响应面没有任何用途：要定位设备用 device.deviceId / device.deviceName。
-    // 它只活在**请求面**（心跳的校验字段 + list 的查询过滤）。
+    // 设备侧标识**，留着它响应面没有任何用途：要定位设备用 device.deviceId / device.deviceName。它只活在**请求面**（心跳的校验字段 + list 的查询过滤）。
     expect(row).not.toHaveProperty('visitorId')
     expect(row.device?.deviceId).toBe(api.deviceId)
     expect(row.user?.id).toBe(fixture!.userId)
@@ -290,7 +269,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
 
     const list = bodyOf<{ data: MonitorRow[]; total: number }>(listRes).data
     expect(list.total).toBe(1)
-    // 入参可以按指纹过滤（查询命中 1 行），但出参不回显指纹本身（P0-2）
+    // 入参可以按指纹过滤（查询命中 1 行），但出参不回显指纹本身
     expect(list.data[0]).not.toHaveProperty('visitorId')
     expect(list.data[0]?.userId).toBeNull()
 
@@ -310,7 +289,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     )
     expect(bindRows[0]?.user_id).toBe(fixture!.userId)
 
-    // 登出上报：auth=false 且不带 userId —— P2-31 前 null 被 nil 过滤丢弃，user_id 残留
+    // 登出上报：auth=false 且不带 userId —— 前 null 被 nil 过滤丢弃，user_id 残留
     const stateOff = await api.anon(
       'POST',
       api.apiPath('/app/monitor/user/state'),
@@ -355,7 +334,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     )
 
     // 预置 MFA verified 缓存（清扫前必须存在）。
-    // P2 收口：设备维度权限缓存已删除读写路径，踢人只清会话键 / MFA。
+    // 收口：设备维度权限缓存已删除读写路径，踢人只清会话键 / MFA。
     const mfaKey = `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture!.userId}:${victim.deviceId}`
     await victim.seedMfaVerifiedCache(fixture!.userId)
     expect(await api.hasWalnutCacheKey(mfaKey)).toBe(true)
@@ -371,7 +350,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     expect(rtRows).toHaveLength(1)
     expect(rtRows[0]?.revoked).toBe(true)
 
-    // P2-12 翻转：旧 AT 立即失效（JWT validate 查会话键，P0-4）
+    // 翻转：旧 AT 立即失效（JWT validate 查会话键）
     const victimAfterKick = await victim.root('GET', victim.apiPath('/system/user/device/list'))
     expect(bodyOf(victimAfterKick).code).toBe(
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
@@ -411,7 +390,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
   it('边界：state 非法 body → 40099（P1-4 已修：异常壳对 skip 路径照常落盘，不再静默悬挂）', async () => {
     // 修复前：路径尾缀 /state 命中 BLPath shouldSkip 后缀表，全局异常过滤器提前
     // return 不落响应，请求悬挂到客户端超时（旧注释为此把本断言整条避开）。
-    // 修复后（2026-10-27）：过滤器对 skip 名单只跳过「错误记录」，响应恒落盘。
+    // 修复后：过滤器对 skip 名单只跳过「错误记录」，响应恒落盘。
     const res = await api.anon('POST', api.apiPath('/app/monitor/user/state'), { visitorId: 123 })
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
   })

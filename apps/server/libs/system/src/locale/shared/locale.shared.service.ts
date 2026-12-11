@@ -35,7 +35,7 @@ export class SysLocaleSharedService {
   }
 
   /**
-   * P2-17（2026-10-29）：lang 代号变更时清掉旧代号的 `SYS_LOCALE_MESSAGES` 键。
+   * lang 代号变更时清掉旧代号的 `SYS_LOCALE_MESSAGES` 键。
    *
    * `extractLocaleMessagesIntoCacheForCronJob` 只会写「当前存在的 lang 代号」，
    * 被改掉的旧代号不会出现在 `findAll()` 里 —— 不显式删就会留下永不更新的旧消息缓存。
@@ -73,7 +73,7 @@ export class SysLocaleSharedService {
     await Promise.all(
       langs.map(async (i) => {
         // entity.lang 列型是 string；DB 值域由 seed / DTO 校验收敛到 contract Locale，
-        // 另有 DB CHECK `ck_sys_lang_lang` 兜底（C10-2 / D9）
+        // 另有 DB CHECK `ck_sys_lang_lang` 兜底（C10-2）
         const lang = i.lang as LocaleType
 
         const data = await this.langRepoService.findMessagesByLang(lang)

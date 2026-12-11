@@ -62,11 +62,8 @@ export class AppMonitorUserBasicRepository extends WalnutAdminCommonPgBaseReposi
         this.applyDataScope(qb, 'entity')
 
         // Mongo 版 matchConditions：populate 字段上的 $regex('i') → JOIN 别名 ILIKE
-        // （字面量转义走 pg-column-op 的 escapeLikePattern；非实体列被 applyPgListQuery 的白名单跳过，在此接管）
-        //
-        // 批次 4-A：这几个键（ip / country / os / browser / userName）是 JOIN 别名上的
-        // **虚拟字段**，不是本实体的列 —— 按 filters 的 field 逐条取，非实体的部分由
-        // applyPgListQuery 的列白名单跳过，在此接管。
+        // （字面量转义走 pg-column-op 的 escapeLikePattern；非实体列被 applyPgListQuery 的白名单跳过，在此接管） 这几个键（ip / country / os / browser / userName）是 JOIN 别名上的
+        // **虚拟字段**，不是本实体的列 —— 按 filters 的 field 逐条取，非实体的部分由 applyPgListQuery 的列白名单跳过，在此接管。
         const filterValue = (field: string) => getFilterValue(params.filters, field)
         const ilike = (expression: string, key: string, raw: unknown) => {
           // 与 pg-column-op 的 text 列口径一致：ILIKE 模式只收原始值 —— 对象/数组按

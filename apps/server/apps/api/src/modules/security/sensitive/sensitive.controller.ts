@@ -97,10 +97,8 @@ export class SecuritySensitiveController {
     const deviceId = getWalnutAdminCookie(req, WalnutAdminConstCookieKeys.DEVICE_ID)
 
     // F-28：显式校验替代 `dto.operationType!`。DTO 该字段可空（default: null，缺省 =
-    // 按 level 整档策略），枚举校验器在管道层已把「缺省 / null / 枚举外值」拦成受控
-    // 40099（WalnutAdminExceptionRequestDataError）；这里再收敛一次是为了类型收窄
-    // （权限缓存里的 operationType 不接受 null）—— 万一上游改动让 null 漏进来，也停在
-    // 同一个受控 40099，而不是把 null 写进 Redis。
+    // 按 level 整档策略），枚举校验器在管道层已把「缺省 / null / 枚举外值」拦成受控 40099（WalnutAdminExceptionRequestDataError）；这里再收敛一次是为了类型收窄
+    // （权限缓存里的 operationType 不接受 null）—— 万一上游改动让 null 漏进来，也停在同一个受控 40099，而不是把 null 写进 Redis。
     const operationType = dto.operationType ?? null
 
     if (operationType === null) {

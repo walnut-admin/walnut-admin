@@ -107,8 +107,7 @@ export class AppErrorController {
   @Get(':code')
   // F-18（DOC-07 / DOC-09 同族）：文档此前声明 200 空壳，而实现**恒抛**（ErrorMap 覆盖
   // 40000 ~ 50500 全部响应码，没有成功路径）。这里按错误语义声明，而不是 @ApiExcludeEndpoint：
-  // 这个端点的唯一用途就是演练错误壳，隐藏它会让「错误响应长什么样、有哪些响应码」在文档里
-  // 彻底消失 —— 它是全站唯一能按码点播错误的入口，且 dev-only guard 已把它隔离在非生产环境外。
+  // 这个端点的唯一用途就是演练错误壳，隐藏它会让「错误响应长什么样、有哪些响应码」在文档里彻底消失 —— 它是全站唯一能按码点播错误的入口，且 dev-only guard 已把它隔离在非生产环境外。
   @ApiParam({
     name: 'code',
     required: true,
@@ -150,8 +149,7 @@ export class AppErrorController {
       40109: WalnutAdminExceptionDuplicateSignIn,
       40110: WalnutAdminExceptionSignoutFailed,
       40111: WalnutAdminExceptionYouAreBot,
-      // P2-7：40112-40117 曾整体错位（40112 挂 CapInteractionRequired 等）——
-      // 按 contract response-code + 各 guard 真实抛码逐个对齐：
+      // 40112-40117 曾整体错位（40112 挂 CapInteractionRequired 等）——按 contract response-code + 各 guard 真实抛码逐个对齐：
       // 40112 InvalidSignature / 40113 ExpiredSignature / 40114 MfaRequired /
       // 40115 MfaVerifyFailed / 40116 CapInteractionRequired / 40117 CapRefreshRequired
       40112: WalnutAdminExceptionInvalidSignature,

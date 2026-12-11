@@ -12,24 +12,13 @@ import {
 
 /**
  * 数据权限三期专项 —— **绕过应用层的直连 SQL 也必须被 RLS 拦住**。
- *
- * 这是 RLS 相对应用层 scope 的独有价值：应用层 scope 只覆盖基类仓库的查询
- * （list / readById / updateByField / delete*），漏一个 WHERE 或走一条直连 em 的
- * 查询就绕过了。RLS 在数据库层按事务设置（`app.data_scope.*`）再过一遍天花板，
- * 就算应用层写错，部门/本人之外的行也读不到、写不进。
- *
+ * 这是 RLS 相对应用层 scope 的独有价值：应用层 scope 只覆盖基类仓库的查询（list / readById / updateByField / delete*），漏一个 WHERE 或走一条直连 em 的查询就绕过了。RLS 在数据库层按事务设置（`app.data_scope.*`）再过一遍天花板，就算应用层写错，部门/本人之外的行也读不到、写不进。
  * 用例形态：
- * - 运行时连接必须是 `walnut_app`（NOSUPERUSER NOBYPASSRLS、非表 owner），否则
- *   「全过」是假阳性（超级用户/owner 天然绕过 RLS）；
- * - 七张注册表都有 ENABLE + FORCE RLS + 一 PERMISSIVE + 一 RESTRICTIVE 策略；
- * - 事务内 set_config 后直接 `SELECT * FROM app_demo`（不经基类、不带任何 WHERE）
- *   → 只返回天花板内的行；
- * - 天花板外的 INSERT/UPDATE 撞策略报错（WITH CHECK）；
- * - anonymous 模式 0 行（fail-closed）；all/system 放行（root 与可信系统通道）。
- *
- * 行归属用**管理连接**（`DATABASE_PG_USER`，与迁移/导出同通道）直接造，不经 HTTP
- * 管理员登录；应用连接（walnut_app）只用于 RLS 探测 —— 池级无事务设置时缺省
- * `anonymous`，正好用来验证 fail-closed。
+ * 运行时连接必须是 `walnut_app`（NOSUPERUSER NOBYPASSRLS、非表 owner），否则「全过」是假阳性（超级用户/owner 天然绕过 RLS）；
+ * 七张注册表都有 ENABLE + FORCE RLS + 一 PERMISSIVE + 一 RESTRICTIVE 策略；
+ * 事务内 set_config 后直接 `SELECT * FROM app_demo`（不经基类、不带任何 WHERE） → 只返回天花板内的行；
+ * 天花板外的 INSERT/UPDATE 撞策略报错（WITH CHECK）；anonymous 模式 0 行（fail-closed）；all/system 放行（root 与可信系统通道）。
+ * 行归属用**管理连接**（`DATABASE_PG_USER`，与迁移/导出同通道）直接造，不经 HTTP 管理员登录；应用连接（walnut_app）只用于 RLS 探测 —— 池级无事务设置时缺省 `anonymous`，正好用来验证 fail-closed。
  */
 describe('DataScope RLS (PostgreSQL row level security)', () => {
   let app: INestApplication
@@ -363,7 +352,7 @@ describe('DataScope RLS (PostgreSQL row level security)', () => {
   })
 
   it('未设置（应用连接池级 manager）：缺省 anonymous，fail-closed 0 行；管理连接完整', async () => {
-    // P1-1：运行时角色的池级直连不再有任何“忘设置也放行”的兜底
+    // 运行时角色的池级直连不再有任何“忘设置也放行”的兜底
     const appRows: Array<{ count: number }> = await pgDataSource.query(
       'SELECT count(*)::int AS count FROM app_demo WHERE demo_string LIKE $1',
       [`${prefix}%`],

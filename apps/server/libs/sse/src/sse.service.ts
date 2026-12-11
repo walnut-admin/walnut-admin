@@ -6,16 +6,12 @@ import { Subject } from 'rxjs'
 // this lib's types.d.ts
 
 /**
- * 一条 SSE 订阅连接的句柄（F-04 / F-40，2026-11-01）。
- *
- * 旧 API 把「频道键」当连接用：`createClient(key)` 直接覆盖同名 Subject，
- * `disconnectClient(key)` 按 key 删除。后果有两层：
- * - 同 key 的第二条连接顶掉第一条（第一条的流被静默丢弃，第一条的 Subject 泄漏）；
- * - 第一条关闭时按 key 删除，删掉的却是第二条的 Subject（多标签页自伤）；
- * - 键可由调用方自选时（OAuth SSE 曾用客户端指纹头），攻击者还能连续抢注把投递黑洞掉。
- *
- * 现在连接是显式句柄：同 key 的连接**复用**同一个 Subject（同频道的订阅者都能收到），
- * `close()` 只释放**自己那一份**引用，最后一个连接关闭时才 complete 并移除频道。
+ * 一条 SSE 订阅连接的句柄（F-04 / F-40）。
+ * 旧 API 把「频道键」当连接用：`createClient(key)` 直接覆盖同名 Subject，`disconnectClient(key)` 按 key 删除。后果有两层：
+ * 同 key 的第二条连接顶掉第一条（第一条的流被静默丢弃，第一条的 Subject 泄漏）；
+ * 第一条关闭时按 key 删除，删掉的却是第二条的 Subject（多标签页自伤）；
+ * 键可由调用方自选时（OAuth SSE 曾用客户端指纹头），攻击者还能连续抢注把投递黑洞掉。
+ * 现在连接是显式句柄：同 key 的连接**复用**同一个 Subject（同频道的订阅者都能收到），`close()` 只释放**自己那一份**引用，最后一个连接关闭时才 complete 并移除频道。
  */
 export interface IWalnutAdminSseClientConnection {
   /**

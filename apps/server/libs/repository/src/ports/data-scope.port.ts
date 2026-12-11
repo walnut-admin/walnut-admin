@@ -11,21 +11,10 @@ import type {
 } from 'typeorm'
 
 /**
- * 数据权限端口（libs 解耦批 5 的依赖反转）。
- *
- * 基类仓库的每一层（create / readById / update / delete* / list）都要读**实体注册表**
- * 并调用谓词构造器 —— 这些是 app 的领域聚合（`apps/api/src/common/repository/data-scope.ts`
- * 持有全实体清单，`data-scope.rls.ts` 持有描述符 → RLS 设置），libs/repository 不能
- * import（清单里全是 app 实体，且批 7 才随域搬迁）。端口把「基类需要的数据权限能力」
- * 收成一个窄接口：注册表查询 + 五个纯函数（FindOptions 谓词 / 合并 / dept 更新决策 /
- * QueryBuilder 谓词 / RLS 设置）+ create 的行级部门回填取数腿。
- *
- * 实现由 app 在 `WalnutAdminDataScopePolicyModule`（@Global）里用
- * `{ provide: WALNUT_ADMIN_DATA_SCOPE_POLICY, useExisting: WalnutAdminDataScopePolicyService }`
- * 绑定 —— 那层只做纯委托，实体清单与谓词语义**一行未搬**（批 7 随域处理）。
- *
- * 绑定缺失 = 启动期 DI 报错（必需注入，与解耦前「基类直接 import 模块级常量」总能
- * 解析的形态对齐：这里绝不允许退化成「空注册表 = 全部豁免」的 fail-open）。
+ * 数据权限端口（libs 解耦的依赖反转）。
+ * 基类仓库的每一层（create / readById / update / delete* / list）都要读**实体注册表**并调用谓词构造器 —— 这些是 app 的领域聚合（`apps/api/src/common/repository/data-scope.ts` 持有全实体清单，`data-scope.rls.ts` 持有描述符 → RLS 设置），libs/repository 不能 import（清单里全是 app 实体，且才随域搬迁）。端口把「基类需要的数据权限能力」收成一个窄接口：注册表查询 + 五个纯函数（FindOptions 谓词 / 合并 / dept 更新决策 / QueryBuilder 谓词 / RLS 设置）+ create 的行级部门回填取数腿。
+ * 实现由 app 在 `WalnutAdminDataScopePolicyModule`（@Global）里用 `{ provide: WALNUT_ADMIN_DATA_SCOPE_POLICY, useExisting: WalnutAdminDataScopePolicyService }` 绑定 —— 那层只做纯委托，实体清单与谓词语义**一行未搬**（随域处理）。
+ * 绑定缺失 = 启动期 DI 报错（必需注入，与解耦前「基类直接 import 模块级常量」总能解析的形态对齐：这里绝不允许退化成「空注册表 = 全部豁免」的 fail-open）。
  */
 export const WALNUT_ADMIN_DATA_SCOPE_POLICY = Symbol('WALNUT_ADMIN_DATA_SCOPE_POLICY')
 

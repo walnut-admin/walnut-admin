@@ -58,7 +58,7 @@ export const SECURITY_LEVEL_STRATEGIES: Record<
       [WalnutAdminConstSecuritySensitiveType.EMAIL_BIND]: {
         supportedMethods: [WalnutAdminConstVerifyMethod.PASSWORD],
       },
-      // C10-1（D8）：mfa 校验落地后，两个身份管理操作的覆盖补回 MFA —— 原覆盖省略
+      // C10-1：mfa 校验落地后，两个身份管理操作的覆盖补回 MFA —— 原覆盖省略
       // mfa 只因当时 `verifyMfaCode` 未实现（B7c「mfa 未实现，恒不列」钉的是旧现状）。
       // sms/email 保持原逻辑并存；TOTP 绑定用户因此可用强因子完成验证。
       [WalnutAdminConstSecuritySensitiveType.EMAIL_STATUS_TOGGLE]: {
@@ -70,7 +70,7 @@ export const SECURITY_LEVEL_STRATEGIES: Record<
       [WalnutAdminConstSecuritySensitiveType.PASSWORD_CHANGE]: {
         supportedMethods: [WalnutAdminConstVerifyMethod.SMS, WalnutAdminConstVerifyMethod.MFA],
       },
-      // P2-25：identity update/unbind 可作用于邮箱或手机号 —— 任一安全身份已绑定即可验证
+      // identity update/unbind 可作用于邮箱或手机号 —— 任一安全身份已绑定即可验证
       [WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE]: {
         supportedMethods: [
           WalnutAdminConstVerifyMethod.EMAIL,

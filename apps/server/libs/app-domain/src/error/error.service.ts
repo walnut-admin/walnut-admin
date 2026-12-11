@@ -102,8 +102,7 @@ export class AppErrorService implements IWalnutAdminErrorReporter {
   async insertToDB(payload: Partial<AppErrorDTOSafe>) {
     // schema（Mongo 元数据基座）与 PG 实体的字段形态差异在此收口：
     // - response_code 列是 varchar(16)（phase2 4.22），AppResponseCode const 是数值型，落列转 text；
-    // - userId 松引用 uuid 直传（B1：删去原 processor 里的 ObjectId 包装）。
-    // 断言只桥接 DTO 侧的 ObjectId/object 宽类型，不改字段集
+    // - userId 松引用 uuid 直传（B1：删去原 processor 里的 ObjectId 包装）。断言只桥接 DTO 侧的 ObjectId/object 宽类型，不改字段集
     await this.appErrorBasicRepo.create({
       ...payload,
       responseCode: payload.responseCode == null ? null : String(payload.responseCode),

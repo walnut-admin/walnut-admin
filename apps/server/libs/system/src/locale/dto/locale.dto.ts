@@ -13,13 +13,9 @@ import { RealPartialType, RealPickType, ResponseRowPartialType } from '@walnut-s
 import { Expose } from 'class-transformer'
 import { LocaleLangIdValidate } from '../locale.validate'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/locale.schema.ts 的 SysLocaleModel
-// 改名 SysLocaleDTOBase），装饰器与字段本体零改动
-//
-// B2 迁移后基座仅作为 DTO 元数据保留（模型注册已随迁移从 locale.module /
-// locale.repo.module / locale.shared.module 摘除，@Prop 不再有运行时语义）；
-// PG 列型见 entity/locale.entity.ts —— langId 由 ObjectId 放开为 uuid 字符串
-// （phase2 4.5），uuid 校验在 DTO 子类重声明接管。
+// 结构重构：schema/ 并入 dto/（原 schema/locale.schema.ts 的 SysLocaleModel
+// 改名 SysLocaleDTOBase），装饰器与字段本体零改动 B2 迁移后基座仅作为 DTO 元数据保留（模型注册已随迁移从 locale.module / locale.repo.module / locale.shared.module 摘除，@Prop 不再有运行时语义）；
+// PG 列型见 entity/locale.entity.ts —— langId 由 ObjectId 放开为 uuid 字符串（phase2 4.5），uuid 校验在 DTO 子类重声明接管。
 export class SysLocaleDTOBase extends WalnutAdminCommonBasicModel {
   @Expose()
   // B2：TS 类型随 PG 列型放开为 string（uuid），校验在 DTO 子类接管
@@ -50,8 +46,7 @@ export class SysLocaleDTO extends SysLocaleDTOBase {
     Object.assign(this, partial)
   }
 
-  // PG 主键 id（uuid，phase2 4.5）：B1 模板 —— @Expose 供响应序列化
-  // （ClassSerializerInterceptor excludeExtraneousValues 只放行 Expose 字段）与
+  // PG 主键 id（uuid，phase2 4.5）：B1 模板 —— @Expose 供响应序列化（ClassSerializerInterceptor excludeExtraneousValues 只放行 Expose 字段）与
   // RealPickType/RealPartialType 的键枚举；入参不从这里进（主键只走路由参数的
   // uuid pipe），可选性由 required: false + default: null + uuid nullable 表达，字段不写 ?（F-38）
   @Expose()
@@ -69,7 +64,7 @@ export class SysLocaleDTO extends SysLocaleDTOBase {
   @WalnutAdminDecoratorValidatorUuid({ validate: LocaleLangIdValidate })
   declare langId: string
 
-  // 列表分组键（D16②）：locale 的 list 是**按 key 分组**的聚合结果，`groupKey` 就是
+  // 列表分组键：locale 的 list 是**按 key 分组**的聚合结果，`groupKey` 就是
   // Mongo `$group._id` 的直译（= key）。它**不是主键** —— 与其余 list 行的 uuid `id` 语义冲突，
   // 所以单独一个名字；wire 上只出现在 list 行（read/update/delete 走 key，不进这个字段）。
   @WalnutAdminDecoratorFieldString({
@@ -81,10 +76,9 @@ export class SysLocaleDTO extends SysLocaleDTOBase {
   })
   groupKey: string
 
-  // 列表分组行加工列（P3-10）：locale.repo.service.aggregateList 注入
+  // 列表分组行加工列：locale.repo.service.aggregateList 注入
   // MAX(finished) / langsCount（0..1 小数，admin 列表乘 100 展示），wire 上只出现在
-  // list 行。声明在基类而非 Safe 层：CRUD list 装饰器用 SysLocaleDTO 作为 data items
-  // 的文档真源（Safe 层不进 schema）。
+  // list 行。声明在基类而非 Safe 层：CRUD list 装饰器用 SysLocaleDTO 作为 data items 的文档真源（Safe 层不进 schema）。
   @WalnutAdminDecoratorFieldNumber({
     swaggerOptions: {
       required: false,
@@ -108,22 +102,12 @@ export class SysLocaleDTOSafe extends SysLocaleDTO {
 }
 
 /**
- * **单行**响应 DTO（契约收口 C2 / D5；P2-1 订正）：create / update / delete / deleteMany
- * 的响应行是**实体行** —— `{ id, langId, key, value, groupKey: null, process: null,
- * createdAt, updatedAt }`，不是 list 的聚合行。
- *
- * - `id`：实体主键恒有（ClassSerializer 出站），required: true。
- * - `value`：**可空** —— `sys_locale.value` 列 nullable（NULL = 未翻译），wire 上
- *   `value: null` 是常态，不是「字段缺失」。C6 rider 把这一事实同步进 swagger。
- * - `process`：**恒 null** —— 它是 list 聚合行的加工列（P3-10），单行响应没有聚合，
- *   继承来的 `@Expose` 键被字段 transform 物化成 null。同样在 C6 rider 标 nullable。
- * - `groupKey`：**不是单行字段**。它只由 list 的聚合投影注入（D16②）；
- *   单行响应上继承来的 `@Expose` 键被字段 transform 物化成 `null`（nil → null），
- *   所以这里表达为 nullable 且不进 required —— 「分组键必填」的语义只属于 list 行
- *   （`SysLocaleDTOListRow` 的 `requiredKeys: ['groupKey']`）。
- * - read 端点（`GET /system/locale/{key}`）另走映射响应 schema（controller 内联）：
- *   `{ [langId(uuid)]: 译文 | null, key }` —— 根本没有 id / groupKey。
- *
+ * **单行**响应 DTO（契约收口 C2； 订正）：create / update / delete / deleteMany 的响应行是**实体行** —— `{ id, langId, key, value, groupKey: null, process: null, createdAt, updatedAt }`，不是 list 的聚合行。
+ * `id`：实体主键恒有（ClassSerializer 出站），required: true。
+ * `value`：**可空** —— `sys_locale.value` 列 nullable（NULL = 未翻译），wire 上 `value: null` 是常态，不是「字段缺失」。C6 rider 把这一事实同步进 swagger。
+ * `process`：**恒 null** —— 它是 list 聚合行的加工列，单行响应没有聚合，继承来的 `@Expose` 键被字段 transform 物化成 null。同样在 C6 rider 标 nullable。
+ * `groupKey`：**不是单行字段**。它只由 list 的聚合投影注入；单行响应上继承来的 `@Expose` 键被字段 transform 物化成 `null`（nil → null），所以这里表达为 nullable 且不进 required —— 「分组键必填」的语义只属于 list 行（`SysLocaleDTOListRow` 的 `requiredKeys: ['groupKey']`）。
+ * read 端点（`GET /system/locale/{key}`）另走映射响应 schema（controller 内联）：`{ [langId(uuid)]: 译文 | null, key }` —— 根本没有 id / groupKey。
  * 运行时零变化：swagger 元数据覆盖不改 `@Expose` 与字段 transform（均继承自 `SysLocaleDTO`）。
  */
 export class SysLocaleDTOResponse extends SysLocaleDTOSafe {
@@ -175,11 +159,9 @@ export class SysLocaleDTOResponse extends SysLocaleDTOSafe {
   declare groupKey: string
 }
 
-// list
-// L2 sort 白名单：与 locale.repo.service aggregateList 的 SORT_ALIAS_MAP 对齐
+// list L2 sort 白名单：与 locale.repo.service aggregateList 的 SORT_ALIAS_MAP 对齐
 // （key/process/createdAt/updatedAt 可落 SQL ORDER BY）；admin locale 列表排 key +
-// process（defaultSortOrder descend）。key 有 idx_locale_key（btree+gin trgm）；
-// id 在 SORT_MAP 里只是 key 的别名，admin 不用，不收
+// process（defaultSortOrder descend）。key 有 idx_locale_key（btree+gin trgm）；id 在 SORT_MAP 里只是 key 的别名，admin 不用，不收
 export class SysLocaleDTOListRequest extends CreateWalnutAdminRequestListDTO(
   RealPartialType(SysLocaleDTOSafe),
   { sortOnlyIn: ['key', 'process', 'createdAt', 'updatedAt'] },
@@ -187,18 +169,13 @@ export class SysLocaleDTOListRequest extends CreateWalnutAdminRequestListDTO(
 
 /**
  * locale **list 行** DTO（C6 rider / `SystemLocale` 别名稳定化）。
- *
- * 它此前是匿名的 `RealPartialType(RealPickType(...), { requiredKeys: ['groupKey'] })`，
- * 派生类名 `SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial` 直接成了
- * `@walnut/api-types` 的别名目标 —— 别名稳定性被实现细节绑架（改 pick 顺序就换 schema 名）。
+ * 它此前是匿名的 `RealPartialType(RealPickType(...), { requiredKeys: ['groupKey'] })`，派生类名 `SysLocaleDTOSafePickGroupKeyKeyProcessCreatedAtUpdatedAtPartial` 直接成了 `@walnut/api-types` 的别名目标 —— 别名稳定性被实现细节绑架（改 pick 顺序就换 schema 名）。
  * 具名后：schema 名为 `SysLocaleDTOListRow`，字段集与语义（groupKey 必填）不变。
- *
- * 继承 `ResponseRowPartialType` 的 metadata（IsOptional + groupKey 的 required: true）：
- * 本类没有自己的装饰器，属性表走原型链，swagger explorer 能正常展开。
+ * 继承 `ResponseRowPartialType` 的 metadata（IsOptional + groupKey 的 required: true）：本类没有自己的装饰器，属性表走原型链，swagger explorer 能正常展开。
  */
 export class SysLocaleDTOListRow extends ResponseRowPartialType(
   RealPickType(SysLocaleDTOSafe, [
-    // D16②：分组键叫 groupKey（原 id）。列表行的 id 是分组键的误名，已退役
+    // 分组键叫 groupKey（原 id）。列表行的 id 是分组键的误名，已退役
     'groupKey',
     'key',
     'process',

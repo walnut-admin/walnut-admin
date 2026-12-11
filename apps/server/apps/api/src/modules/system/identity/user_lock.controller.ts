@@ -56,7 +56,7 @@ export class SysUserLockController {
   @Get('read')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardLockFree()
-  // OpenAPI codegen 二期（2026-10-28）：原 `primitive: 'boolean'` 与真实返回（对象）
+  // OpenAPI codegen 二期：原 `primitive: 'boolean'` 与真实返回（对象）
   // 不符，admin 的锁屏状态类型无法从生成类型推导 —— 装饰器改为真实 DTO（wire 零变化）
   @ApiWalnutOkResponse({
     description: 'Get current user lock status',
@@ -71,17 +71,9 @@ export class SysUserLockController {
   }
 
   /**
-   * P2-26（2026-10-29）：锁屏偏好写入通道 —— `lockMode` / `lockIdleSec` /
-   * `lockSecuritySec` / `lockCrossDevice` / `lockPwdHash`（明文，仓库侧 bcrypt）。
-   *
-   * 刻意**不挂 LockFree**（与 lock/unlock 的形态差异，报告已说明）：偏好是登录态下的
-   * 设置项，锁定期间不允许通过本端点关掉 security 模式绕过锁屏密码 —— LockFree 会
-   * 把「锁定 → 改偏好」变成免密旁路。
-   *
-   * Q10（2026-11-27）：锁屏密码是本仓第一个消费**请求加密信封**的字段 ——
-   * `_autoEncryptRequestData`（admin）加密后 `lockPwdHash` 是 base64 信封串，服务端
-   * `@WalnutAdminDecoratorDecryptRequest` 用 RSA 私钥 + AES-GCM 还原后再进 DTO 校验与
-   * bcrypt。明文字段（未启用信封的客户端 / 存量用例）原样透传，见拦截器注释。
+   * 锁屏偏好写入通道 —— `lockMode` / `lockIdleSec` /`lockSecuritySec` / `lockCrossDevice` / `lockPwdHash`（明文，仓库侧 bcrypt）。
+   * 刻意**不挂 LockFree**（与 lock/unlock 的形态差异，报告已说明）：偏好是登录态下的设置项，锁定期间不允许通过本端点关掉 security 模式绕过锁屏密码 —— LockFree 会把「锁定 → 改偏好」变成免密旁路。
+   * Q10：锁屏密码是本仓第一个消费**请求加密信封**的字段 ——`_autoEncryptRequestData`（admin）加密后 `lockPwdHash` 是 base64 信封串，服务端 `@WalnutAdminDecoratorDecryptRequest` 用 RSA 私钥 + AES-GCM 还原后再进 DTO 校验与 bcrypt。明文字段（未启用信封的客户端 / 存量用例）原样透传，见拦截器注释。
    */
   @Patch('preference')
   @HttpCode(HttpStatus.OK)
@@ -138,14 +130,9 @@ export class SysUserLockController {
 
   /**
    * 方案①（Q8：`/system/user/lock/verify/*`）：忘记锁屏密码 → 用登录口令（OPAQUE）验证。
-   *
    * 守卫组合（与设计稿 §6.6 的矩阵一致）：
-   * - **LockFree**：锁定期间可达（这是本方案唯一新增的权限面，所以必须配计次/退避）；
-   * - **不 MFAFree**：与登录同等级 —— 用户若开了 MFA，先过 MFA 再走本端点（MFA 端点本身
-   *   LockFree+MFAFree，`mfa.guard` 在 lock.guard 之前）。
-   *
-   * 密码永不离开客户端：`start` 只是 OPAQUE 的第一次握手，服务端只落 30s 的
-   * SERVER_STATE（`unlock` 命名空间，与登录流隔离）。
+   * **LockFree**：锁定期间可达（这是本方案唯一新增的权限面，所以必须配计次/退避）；**不 MFAFree**：与登录同等级 —— 用户若开了 MFA，先过 MFA 再走本端点（MFA 端点本身 LockFree+MFAFree，`mfa.guard` 在 lock.guard 之前）。
+   * 密码永不离开客户端：`start` 只是 OPAQUE 的第一次握手，服务端只落 30s 的 SERVER_STATE（`unlock` 命名空间，与登录流隔离）。
    */
   @Post('verify/start')
   @HttpCode(HttpStatus.OK)
@@ -239,12 +226,10 @@ export class SysUserLockController {
   }
 
   /**
-   * Q6（2026-11-27）：管理员重置某用户的锁屏 —— 兜底也失效时的最后一道运维通道。
-   *
-   * - 权限 `system:user:lock:reset`（root 短路放行，其余角色需显式授予）；
-   * - **只解锁 + 清计次**：清该用户全部 `sys_user_device.locked`、清失败计数、清锁缓存、
-   *   广播 UNLOCK —— **不读不碰 `lock_pwd_hash`**（管理员既拿不到也改不了用户的锁屏密码）；
-   * - 审计落在 `sys_log_operate`（operateType `user.lock.reset`）。
+   * Q6：管理员重置某用户的锁屏 —— 兜底也失效时的最后一道运维通道。
+   * 权限 `system:user:lock:reset`（root 短路放行，其余角色需显式授予）；
+   * **只解锁 + 清计次**：清该用户全部 `sys_user_device.locked`、清失败计数、清锁缓存、广播 UNLOCK —— **不读不碰 `lock_pwd_hash`**（管理员既拿不到也改不了用户的锁屏密码）；
+   * 审计落在 `sys_log_operate`（operateType `user.lock.reset`）。
    */
   @Put('reset/:userId')
   @HttpCode(HttpStatus.OK)
@@ -265,7 +250,7 @@ export class SysUserLockController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Param('userId', new WalnutAdminPipeUuid()) userId: string,
   ) {
-    // AUTHZ-17 / P2-4：重置锁屏操作的是 RLS 豁免的 sys_user_device；先按部门天花板
+    // /：重置锁屏操作的是 RLS 豁免的 sys_user_device；先按部门天花板
     // 校验目标用户，受限管理员不能对天花板外账号执行「解锁」。
     await this.dataScopeService.assertUserInScope(actor.userId, userId, ctx.em)
 

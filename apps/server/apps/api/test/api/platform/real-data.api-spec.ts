@@ -10,16 +10,11 @@ import { createApiApp } from '../helpers/create-api-app'
 
 /**
  * 真实数据只读 suite（默认跑在 seed 层上；`TEST_DATA=real` 时跑在 dev 库全量 dump 上）。
- *
- * 断言口径：**形状 / 包含 / 下界**，不写死精确行数 —— seed 文件与 dev 库会随业务演进
- * （菜单增删、字典扩项），精确计数只会制造脆测试。唯一钉死的清单是 dept/post/employee
- * 的 15 条权限点：它们是本仓 seed 的「组织基础表权限面」，缺失意味着 seed 或映射回归。
- *
+ * 断言口径：**形状 / 包含 / 下界**，不写死精确行数 —— seed 文件与 dev 库会随业务演进（菜单增删、字典扩项），精确计数只会制造脆测试。唯一钉死的清单是 dept/post/employee 的 15 条权限点：它们是本仓 seed 的「组织基础表权限面」，缺失意味着 seed 或映射回归。
  * 只读边界：
- * - HTTP 只发 GET 与 role/list（查询型 POST）；
- * - seed 模式没有 shared_area（seed 集刻意不含 66 万行区划），area 用例直插一层
- *   `98/9801` 两行 fixture 并在 afterAll 按 code 删除 + 清层级缓存；
- * - real 模式直接断言 dev 库真实区划（省份列表 → 首个省份下属市）。
+ * HTTP 只发 GET 与 role/list（查询型 POST）；
+ * seed 模式没有 shared_area（seed 集刻意不含 66 万行区划），area 用例直插一层 `98/9801` 两行 fixture 并在 afterAll 按 code 删除 + 清层级缓存；
+ * real 模式直接断言 dev 库真实区划（省份列表 → 首个省份下属市）。
  */
 
 const REAL_MODE = process.env.TEST_DATA === 'real'

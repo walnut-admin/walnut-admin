@@ -6,9 +6,9 @@ import { SecuritySensitiveController } from './sensitive/sensitive.controller'
 import { SecuritySignController } from './sign/sign.controller'
 
 /**
- * security 域组合根（libs 解耦批 8）。
+ * security 域组合根（libs 解耦）。
  *
- * - 数据面在 libs：`SysSecurityModule`（cap / risk / sensitive / sign + 批 5 的 rsa）。
+ * - 数据面在 libs：`SysSecurityModule`（cap / risk / sensitive / sign + 的 rsa）。
  * - controller 留 app（依赖 guard / param decorator / log decorator 与 wire DTO），
  *   按解耦前子模块装载顺序声明（rsa → sign → cap → sensitive），Swagger 路径顺序不变。
  *

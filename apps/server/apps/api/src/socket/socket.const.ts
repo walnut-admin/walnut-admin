@@ -2,7 +2,7 @@
 export { WalnutAdminSocketEvents, WalnutAdminSocketRooms } from '@walnut/contract/socket'
 // 值类型单取：socket.d.ts 从这里取 IWalnutAdminSocketEventDataMap（skipLibCheck=true 曾掩盖 TS2724）。
 // `IWalnutAdminSocketEvents` **不在这里**再导出：它已由 socket/types.d.ts 声明成全局类型，
-// 全仓按全局名消费；这条再导出零消费，已随兼容层清理删除（2026-11-28）。
+// 全仓按全局名消费；这条再导出零消费，已随兼容层清理删除。
 export type { IWalnutAdminSocketEventDataMap } from '@walnut/contract/socket'
 
 /**

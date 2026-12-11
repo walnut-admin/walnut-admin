@@ -5,16 +5,10 @@ import { INTEGRATION_CACHE_PREFIX_BASE } from './integration.const'
 
 /**
  * 集成测试 Redis 隔离：1~15 里租一个逻辑库（优先 15）+ 每轮唯一键前缀（RUN_ID）。
- *
- * 旧口径与 dev 共用 DB 0，只靠 `WALNUT_CACHE_*` 的键片段清理 —— 一轮中断就会把
- * 签名握手 / 会话 / 验证码键留在 dev 缓存里，下一次 run 可能读到脏数据。现在：
- * - **逻辑库**：`APP_REDIS_DB`（app config，默认 0，生产行为不变）由 globalSetup 写租到的 index；
- *   新版 run 之间由 PG advisory lock 保证不共用，murlock / risk / Bull 键也随之隔离；
- * - **键前缀**：`APP_CACHE_PREFIX`（默认 `WALNUT_CACHE`）在测试里变成
- *   `WALNUT_CACHE_IT_<runId>`，本轮键天然可辨认；
- * - **清理**：按 run 前缀 SCAN/UNLINK；独占 index 时（没有其他活跃 run）可清该库历史残留，
- *   绝不 `FLUSHDB`（会清掉升级窗口里共用同库的旧版 run 的键）。
- *
+ * 旧口径与 dev 共用 DB 0，只靠 `WALNUT_CACHE_*` 的键片段清理 —— 一轮中断就会把签名握手 / 会话 / 验证码键留在 dev 缓存里，下一次 run 可能读到脏数据。现在：
+ * **逻辑库**：`APP_REDIS_DB`（app config，默认 0，生产行为不变）由 globalSetup 写租到的 index；新版 run 之间由 PG advisory lock 保证不共用，murlock / risk / Bull 键也随之隔离；
+ * **键前缀**：`APP_CACHE_PREFIX`（默认 `WALNUT_CACHE`）在测试里变成 `WALNUT_CACHE_IT_<runId>`，本轮键天然可辨认；
+ * **清理**：按 run 前缀 SCAN/UNLINK；独占 index 时（没有其他活跃 run）可清该库历史残留，绝不 `FLUSHDB`（会清掉升级窗口里共用同库的旧版 run 的键）。
  * dev 库（DB 0）只做**只读探针**（DBSIZE + run 键计数），用于日志/断言证明本 run 没碰它。
  */
 
@@ -121,10 +115,7 @@ export interface StaleCacheCleanupResult {
 
 /**
  * 清租到的逻辑库里**已死亡 run** 的缓存键（按 `WALNUT_CACHE_IT_<runId>` 前缀识别）。
- *
- * 为什么不能无脑清空：升级窗口里可能有旧版 run 仍在共用这个 index（它没有租约），
- * 清空会删掉对方的 nonce / 会话键。这里只删前缀不属于任何活跃 run 的键；活跃 run 的
- * 键原样保留（各自前缀不同，逻辑上也不冲突）。risk / murlock / Bull 键有 TTL，不动。
+ * 为什么不能无脑清空：升级窗口里可能有旧版 run 仍在共用这个 index（它没有租约），清空会删掉对方的 nonce / 会话键。这里只删前缀不属于任何活跃 run 的键；活跃 run 的键原样保留（各自前缀不同，逻辑上也不冲突）。risk / murlock / Bull 键有 TTL，不动。
  */
 export async function cleanupStaleCacheKeys(
   client: RedisClientType,

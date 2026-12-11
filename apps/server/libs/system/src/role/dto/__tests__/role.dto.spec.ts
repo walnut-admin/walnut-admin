@@ -5,16 +5,10 @@ import { describe, expect, it } from 'vitest'
 import { SysRoleDTOCreateRequest, SysRoleDTOUpdateRequest } from '../role.dto'
 
 /**
- * 批 7 / L6：CUSTOM 部门清单（deptIds）的数量上限回归。
- *
- * 上限 200 在 `SysRoleDTO` 的 `deptIds` 重声明上（`arrayOptions.maxSize`），create /
- * update 两个派生 DTO 共用同一份校验元数据 —— 这里两处都钉住，防止未来单独改某一路
- * 漏掉另一路。199/200 放行、201 拒绝（`arrayMaxSize` 约束），走全局 ValidationPipe
- * 的既有 40099 通道（class-validator 默认消息，不 i18n）。
- *
+ * / L6：CUSTOM 部门清单（deptIds）的数量上限回归。
+ * 上限 200 在 `SysRoleDTO` 的 `deptIds` 重声明上（`arrayOptions.maxSize`），create / update 两个派生 DTO 共用同一份校验元数据 —— 这里两处都钉住，防止未来单独改某一路漏掉另一路。199/200 放行、201 拒绝（`arrayMaxSize` 约束），走全局 ValidationPipe 的既有 40099 通道（class-validator 默认消息，不 i18n）。
  * 注意 create 的必填核（roleName/description/order/status）必须一并回填；
- * update 自 2026-11 F2 起是全字段可选的 preserveAbsent DTO（见文件末尾的语义用例），
- * 这里仍回填同一组字段 —— 只为让两类 DTO 共用同一份构造器，边界值不受影响。
+ * update 自 F2 起是全字段可选的 preserveAbsent DTO（见文件末尾的语义用例），这里仍回填同一组字段 —— 只为让两类 DTO 共用同一份构造器，边界值不受影响。
  */
 const REQUIRED_FIELDS = {
   roleName: 'role-name',
@@ -75,7 +69,7 @@ describe('批 7 / L6：role deptIds 清单上限（200）', () => {
 })
 
 /**
- * ④（2026-11 F2）：真 PATCH 语义（`RealPartialType(..., { preserveAbsent: true })`）。
+ * ④（F2）：真 PATCH 语义（`RealPartialType(..., { preserveAbsent: true })`）。
  * 口径与 F1 的 menu.dto.spec 一致：未提供的键保持 undefined，显式 null 保留。
  */
 function parseUpdate(body: Record<string, unknown>) {

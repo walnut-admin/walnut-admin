@@ -6,18 +6,14 @@ import {
 import { AppTechCacheService } from '../cache.service'
 
 /**
- * 验证码缓存（P0-7 安全闭环，2026-12-10）。
- *
- * 键一律带 **purpose** 维度：登录、身份绑定（login/security）、敏感操作各用各的码，
- * 为 A 用途发的码不能消费到 B 用途（旧实现只有 `userId/visitor + identifier`，跨用途可重放）。
+ * 验证码缓存（安全闭环）。
+ * 键一律带 **purpose** 维度：登录、身份绑定（login/security）、敏感操作各用各的码，为 A 用途发的码不能消费到 B 用途（旧实现只有 `userId/visitor + identifier`，跨用途可重放）。
  * 作用域：
- * - 匿名登录：`AUTH:VERIFY_CODE:visitor:<purpose>:<identifier>`
- * - 登录态自助（身份绑定/敏感操作）：`AUTH:VERIFY_CODE:<userId>:<purpose>:<identifier>`
- * - 失败计数：`AUTH:VERIFY_CODE:ATTEMPT:<scope>...`（纯整数，带 TTL）
- * - 阿里云短信 BizId：`AUTH:VERIFY_CODE:ALIYUN:BIZID:<scope>...`
- *
- * 验证码**绝不进日志**：本文件所有 debug 日志只打 scope/identifier/purpose 与结果，
- * 不打 code/bizId 明文（旧实现把 code 拼进 debug 串，等于把爆破面搬进日志）。
+ * 匿名登录：`AUTH:VERIFY_CODE:visitor:<purpose>:<identifier>`
+ * 登录态自助（身份绑定/敏感操作）：`AUTH:VERIFY_CODE:<userId>:<purpose>:<identifier>`
+ * 失败计数：`AUTH:VERIFY_CODE:ATTEMPT:<scope>...`（纯整数，带 TTL）
+ * 阿里云短信 BizId：`AUTH:VERIFY_CODE:ALIYUN:BIZID:<scope>...`
+ * 验证码**绝不进日志**：本文件所有 debug 日志只打 scope/identifier/purpose 与结果，不打 code/bizId 明文（旧实现把 code 拼进 debug 串，等于把爆破面搬进日志）。
  */
 @Injectable()
 export class AppTechCacheVerifyCodeService {
@@ -95,7 +91,7 @@ export class AppTechCacheVerifyCodeService {
   }
 
   /**
-   * 原子「比对 + 失败计数 + 命中即删」（P0-7）。
+   * 原子「比对 + 失败计数 + 命中即删」。
    *
    * @returns true = 本次校验成功且码已消费；false = 不存在/不匹配/已锁定
    */
@@ -167,9 +163,7 @@ export class AppTechCacheVerifyCodeService {
 
   /**
    * 清掉某 identifier 在**全部用途**下的验证码与失败计数。
-   *
-   * 覆盖两种作用域：匿名 visitor 与登录态 user（P0-7：旧 `removeVerifyCode` 只删
-   * visitor 键，auth-user 键没有任何删除调用方）。传 userId 时只清该用户 + visitor；
+   * 覆盖两种作用域：匿名 visitor 与登录态 user（旧 `removeVerifyCode` 只删 visitor 键，auth-user 键没有任何删除调用方）。传 userId 时只清该用户 + visitor；
    * 不传则按 identifier 清 visitor。
    */
   async clearVerifyCodesForIdentifier(identifier: string, userId?: string) {

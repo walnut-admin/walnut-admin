@@ -63,12 +63,7 @@ export class SocketService {
 
   /**
    * 断开某**设备**的全部实时连接（review 拍板-4：封禁 = 踢下线）
-   *
-   * 匹配口径是握手时挂在 socket.data 上的 deviceId（socket.middleware 写入），不是房间名
-   * —— 房间是 `user:<userId>:<fingerprint>`，一个设备上可能有多个用户会话，房间名里也
-   * 没有 deviceId。先尽力发一次 FORCE_QUIT（immediate signout 策略），再硬断：事件
-   * 可能来不及冲刷，断开才是真正生效的那一步。
-   *
+   * 匹配口径是握手时挂在 socket.data 上的 deviceId（socket.middleware 写入），不是房间名—— 房间是 `user:<userId>:<fingerprint>`，一个设备上可能有多个用户会话，房间名里也没有 deviceId。先尽力发一次 FORCE_QUIT（immediate signout 策略），再硬断：事件可能来不及冲刷，断开才是真正生效的那一步。
    * @returns 实际断开的连接数（0 = 该设备当前没有在线连接，属正常）
    */
   kickDeviceSockets(deviceId: string): number {
@@ -77,18 +72,10 @@ export class SocketService {
   }
 
   /**
-   * 按范围断开实时连接（P2 收口，2026-12-11）：会话撤销 / 授权版本 INCR 后主动下线。
-   *
-   * 匹配口径全部取握手时挂在 `socket.data` 上的**服务端可信值**（userId / deviceId /
-   * sid），不解析房间名 —— 房间是 `user:<userId>:<fingerprint>`，既没有 deviceId 也没有
-   * sid，同设备多用户时无法定位。范围语义与 `AuthSessionService.revokeSession` 一致：
-   *
-   * - 只给 userId：该用户全部设备；
-   * - 带 deviceId：该设备（可再带 sessionId 精确到会话）；
-   * - sessionId 与 socket.data.sid 比较前统一去连字符/小写（RT 行是 uuid、AT 是 32hex）。
-   *
-   * 先尽力发一次 FORCE_QUIT（immediate signout 策略），再硬断：事件可能来不及冲刷，
-   * 断开才是真正生效的那一步。返回实际断开的连接数（0 = 当前无匹配连接，属正常）。
+   * 按范围断开实时连接（收口）：会话撤销 / 授权版本 INCR 后主动下线。
+   * 匹配口径全部取握手时挂在 `socket.data` 上的**服务端可信值**（userId / deviceId / sid），不解析房间名 —— 房间是 `user:<userId>:<fingerprint>`，既没有 deviceId 也没有 sid，同设备多用户时无法定位。范围语义与 `AuthSessionService.revokeSession` 一致：
+   * 只给 userId：该用户全部设备；带 deviceId：该设备（可再带 sessionId 精确到会话）；sessionId 与 socket.data.sid 比较前统一去连字符/小写（RT 行是 uuid、AT 是 32hex）。
+   * 先尽力发一次 FORCE_QUIT（immediate signout 策略），再硬断：事件可能来不及冲刷，断开才是真正生效的那一步。返回实际断开的连接数（0 = 当前无匹配连接，属正常）。
    */
   kickUserSockets(scope: { userId?: string; deviceId?: string; sessionId?: string }): number {
     const namespace = this.socket
@@ -136,10 +123,7 @@ export class SocketService {
   }
 
   /**
-   * 会话撤销事件（`AuthSessionService.revokeSession` 唯一出口发出）：主动断开已建立
-   * 的 socket 连接。HTTP 面下一次请求会因会话键缺失 40101，但长连接不会自己再发请求
-   * —— 不主动断开就会继续收实时事件。
-   *
+   * 会话撤销事件（`AuthSessionService.revokeSession` 唯一出口发出）：主动断开已建立的 socket 连接。HTTP 面下一次请求会因会话键缺失 40101，但长连接不会自己再发请求—— 不主动断开就会继续收实时事件。
    * 监听器是 best-effort：异常只记日志，不能反向影响撤销本身（事件在撤销写腿之后发）。
    */
   @OnEvent(WalnutAdminConstAppEvent.AUTH_SESSION_REVOKED)

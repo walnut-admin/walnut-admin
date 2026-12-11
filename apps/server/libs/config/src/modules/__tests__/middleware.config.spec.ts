@@ -2,20 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildMiddlewareConfig } from '../middleware.config'
 
 /**
- * F-43（CORS 源白名单）：`middleware.config.ts` 的 `cors.allowOrigin` 此前在非 prod
- * 环境恒为 `*`，而 cors.middleware 恒开 `credentials: true` —— 两者在 CORS 规范里互斥，
- * 浏览器会拒绝带凭据的跨源响应（全站 cookie 认证下等于开发态跨源登录失效）。
- *
- * 守四件事：
- * 1) dev / stage 返回**显式白名单**（数组、含 admin dev 的 https 源、不含 `*`）；
+ * F-43（CORS 源白名单）：`middleware.config.ts` 的 `cors.allowOrigin` 此前在非 prod 环境恒为 `*`，而 cors.middleware 恒开 `credentials: true` —— 两者在 CORS 规范里互斥，浏览器会拒绝带凭据的跨源响应（全站 cookie 认证下等于开发态跨源登录失效）。
+ * 守四件事：1) dev / stage 返回**显式白名单**（数组、含 admin dev 的 https 源、不含 `*`）；
  * 2) `APP_CORS_ALLOW_ORIGINS` 覆盖优先（含去空白 / 空串回落）；
  * 3) prod 仍是 www 单源（改造前后一致，没有把生产放开）；
  * 4) prod 也接受 env 覆盖（多域名部署场景）。
- *
- * 环境判定改为**显式注入**（2026-11）：原先 `vi.mock('@walnut-server/config/utils/env')`
- * 靠模块级 getter 改 isProd，但 `isolate: false` 下模块图跨文件共享，mock 会随 worker 的
- * 求值顺序失效或泄漏。现在用例把 `{ isProd }` 传给 buildMiddlewareConfig，
- * `APP_CORS_ALLOW_ORIGINS` 仍用 `vi.stubEnv`（预设的统一钩子会复位）。
+ * 环境判定改为**显式注入**：原先 `vi.mock('@walnut-server/config/utils/env')` 靠模块级 getter 改 isProd，但 `isolate: false` 下模块图跨文件共享，mock 会随 worker 的求值顺序失效或泄漏。现在用例把 `{ isProd }` 传给 buildMiddlewareConfig，`APP_CORS_ALLOW_ORIGINS` 仍用 `vi.stubEnv`（预设的统一钩子会复位）。
  */
 
 interface ICorsConfig {

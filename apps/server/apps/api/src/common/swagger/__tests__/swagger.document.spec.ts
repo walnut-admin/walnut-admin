@@ -9,7 +9,7 @@ import { applySwaggerBearerAuth, createSwaggerDocument } from '../swagger.docume
 
 /**
  * F-08：受保护端点声明 `security: [{ bearer: [] }]`，匿名（JwtFree）端点保持不声明。
- * 批次6-B：JwtOptional（匿名与登录态都能调）声明成 `[{ bearer: [] }, {}]` —— 数组即「或」，
+ * JwtOptional（匿名与登录态都能调）声明成 `[{ bearer: [] }, {}]` —— 数组即「或」，
  * 空对象即「不带凭据也行」。
  *
  * 断言落在 `SwaggerModule.createDocument` 的**产物**上，而不是装饰器元数据：安全声明的最终形态

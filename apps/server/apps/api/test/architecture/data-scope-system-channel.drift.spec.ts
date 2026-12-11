@@ -5,17 +5,11 @@ import { describe, expect, it } from 'vitest'
 import { DATA_SCOPE_SYSTEM_CHANNEL_EXEMPTIONS } from './data-scope-system-channel.registry'
 
 /**
- * P2-4（2026-12-11）：数据权限系统通道的**豁免登记门禁**。
- *
- * 背景（AUTHZ-17）：管理端「按 id 操作用户」的端点如果走 `withWalnutSystemManager` /
- * `runAsSystem` / `@DataScopeSystemChannel`，就绕过了部门天花板。P2-4 的验收口径是
- * 「`system` 通道只用于明确豁免的登录前置/系统任务」——本 spec 把这句话变成机械判据：
- *
+ * 数据权限系统通道的**豁免登记门禁**。
+ * 背景：管理端「按 id 操作用户」的端点如果走 `withWalnutSystemManager` /`runAsSystem` / `@DataScopeSystemChannel`，就绕过了部门天花板。验收口径是「`system` 通道只用于明确豁免的登录前置/系统任务」——本 spec 把这句话变成机械判据：
  * 1. 扫描 `apps/api/src/**` 与 `libs/**` 的全部 `.ts`（排除测试 / 构建产物）；
- * 2. 文件里出现 `withWalnutSystemManager(` 或
- *    `WalnutAdminDecoratorDataScopeSystemChannel()` ⇒ 必须在 registry 登记；
+ * 2. 文件里出现 `withWalnutSystemManager(` 或 `WalnutAdminDecoratorDataScopeSystemChannel()` ⇒ 必须在 registry 登记；
  * 3. 登记必须写 owner + reason；登记了但代码里已无用法 ⇒ 红（防止豁免变白条）。
- *
  * 纯源码扫描（不启动 Nest / 不连库）。
  */
 

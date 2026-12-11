@@ -68,11 +68,8 @@ describe('env schema：socket admin UI 可选对（F-01）', () => {
   })
 })
 /**
- * F-11（trust proxy 跳数）：APP_TRUST_PROXY_HOPS 是**可选**项，默认 1（docker 单层 nginx，
- * 见 deploy/nginx/conf.d/api.conf:50-57 的 XFF 覆写口径）。这里守三件事：
- * 1) 完全不配置时字段仍存在且等于 1（回落到「恰好一跳」而不是 trust proxy=true）；
- * 2) env 里的字符串会被 class-transformer 隐式转成 number（Express 对字符串会当 IP 网段解析，
- *    所以类型必须是数字）；
+ * F-11（trust proxy 跳数）：APP_TRUST_PROXY_HOPS 是**可选**项，默认 1（docker 单层 nginx，见 deploy/nginx/conf.d/api.conf:50-57 的 XFF 覆写口径）。这里守三件事：1) 完全不配置时字段仍存在且等于 1（回落到「恰好一跳」而不是 trust proxy=true）；
+ * 2) env 里的字符串会被 class-transformer 隐式转成 number（Express 对字符串会当 IP 网段解析，所以类型必须是数字）；
  * 3) 非整数被 IsInt 拒（1.5 / 文字都不许静默通过）。
  */
 function trustProxyHopsErrors(value: Record<string, unknown>) {
@@ -174,8 +171,7 @@ describe('env schema：密钥类 env 最小长度（F-42）', () => {
 
       // class-validator 对 undefined 也会跑 MinLength（同一属性的失败约束合并进一个错误），
       // 所以「没配置」会同时报 isString + minLength。这里把这条事实钉住：真正的判死
-      // 依据始终有 isString —— 报错文案里同时出现「长度不足」不是漏配被当成配错，而是
-      // 同一属性两条约束都失败。
+      // 依据始终有 isString —— 报错文案里同时出现「长度不足」不是漏配被当成配错，而是同一属性两条约束都失败。
       expect(Object.keys(target[0]?.constraints ?? {})).toContain('isString')
     }
   })

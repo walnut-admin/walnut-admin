@@ -26,11 +26,9 @@ import { ValidateNested } from 'class-validator'
 import { getMetadataArgsStorage } from 'typeorm'
 import { SysMenuEntity } from '../entity/menu.entity'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/menu.schema.ts 的 SysMenuModel /
-// SysMenuModelMeta 改名 SysMenuDTOBase / SysMenuMetaDTOBase），装饰器与字段本体零改动。
+// 结构重构：schema/ 并入 dto/（原 schema/menu.schema.ts 的 SysMenuModel / SysMenuModelMeta 改名 SysMenuDTOBase / SysMenuMetaDTOBase），装饰器与字段本体零改动。
 // meta 的**形状**是 admin 侧也在消费的 wire 契约 —— 基座类 implements @walnut/contract
-// 的纯 interface `IWalnutAdminMenuMeta`（contract 禁止拖 class-validator 进前端包），
-// 跨模块类型消费从 contract 取形、装饰器类留在本文件。
+// 的纯 interface `IWalnutAdminMenuMeta`（contract 禁止拖 class-validator 进前端包），跨模块类型消费从 contract 取形、装饰器类留在本文件。
 
 export class SysMenuMetaDTOBase implements IWalnutAdminMenuMeta {
   @WalnutAdminDecoratorFieldNumber({
@@ -297,20 +295,10 @@ export interface ISysMenuAssembled extends SysMenuEntity {
 
 /**
  * B5 迁移（DTO 层）：基座类是元数据基座，本文件额外承担 **meta 拍平的出入参组装** ——
- * - 入参：admin 传 `meta` 对象（19 字段），落库前经 `flattenSysMenuMeta` 拆到 sys_menu 的
- *   19 个拍平列（phase2 4.3 / Q1）。meta 整体缺省时不产生任何列（DB 默认值兜底），与
- *   Mongo 版「meta 缺省 → 子文档默认值」一致；meta **部分**给 出时，缺省字段回填默认值
- *   —— 对齐 Mongo 版「update 整体替换 meta 子文档 + 默认值回填」的语义。
- * - 出参：`assembleSysMenuMeta` / `assembleSysMenu` 把 19 列组装回 `meta` 对象，admin 侧
- *   菜单管理与路由生成消费的 meta 结构不变；controller 在原 `.toObject()` 的位置调用
- *   `assembleSysMenu` 后再 plainToInstance。
- *
- * update 的**顶层字段**是真 PATCH：`SysMenuDTOUpdateRequest` 用
- * `RealPartialType(..., { preserveAbsent: true })` 生成 —— 请求里没给的键保持 undefined，
- * 不会被字段装饰器的 nil→null 转换伪造成显式 null（历史 bug：只改 title 的 update 会把
- * name/title 等未给列整行覆盖成 NULL）。service 再把 undefined 键滤掉，未给列不进 UPDATE。
- * meta 是例外：给了 meta 即按「整体替换 + 缺省键回默认值」处理（Mongo 子文档语义，
- * api-spec 钉住），不给 meta 则 19 列原样不动。
+ * 入参：admin 传 `meta` 对象（19 字段），落库前经 `flattenSysMenuMeta` 拆到 sys_menu 的 19 个拍平列（phase2 4.3 / Q1）。meta 整体缺省时不产生任何列（DB 默认值兜底），与 Mongo 版「meta 缺省 → 子文档默认值」一致；meta **部分**给出时，缺省字段回填默认值—— 对齐 Mongo 版「update 整体替换 meta 子文档 + 默认值回填」的语义。
+ * 出参：`assembleSysMenuMeta` / `assembleSysMenu` 把 19 列组装回 `meta` 对象，admin 侧菜单管理与路由生成消费的 meta 结构不变；controller 在原 `.toObject()` 的位置调用 `assembleSysMenu` 后再 plainToInstance。
+ * update 的**顶层字段**是真 PATCH：`SysMenuDTOUpdateRequest` 用 `RealPartialType(..., { preserveAbsent: true })` 生成 —— 请求里没给的键保持 undefined，不会被字段装饰器的 nil→null 转换伪造成显式 null（历史 bug：只改 title 的 update 会把 name/title 等未给列整行覆盖成 NULL）。service 再把 undefined 键滤掉，未给列不进 UPDATE。
+ * meta 是例外：给了 meta 即按「整体替换 + 缺省键回默认值」处理（Mongo 子文档语义，api-spec 钉住），不给 meta 则 19 列原样不动。
  */
 
 /**
@@ -438,10 +426,7 @@ export function assembleSysMenu(entity: SysMenuEntity): ISysMenuAssembled {
  * @description 入参拆平：把 DTO 上的 `meta` 对象拆成 19 个拍平列属性。
  * meta 整体未给（undefined / null）时原样返回（不产生列 → DB 默认值，同 Mongo 缺省）；
  * 给了则 19 列全量产出（未给的键回填默认值，同 Mongo 子文档整体替换 + 默认值）。
- * 「未给」的判据是 `== null` 而非仅 `=== undefined`：HTTP 入参经 ValidationPipe 的
- * plainToInstance 深度实例化（meta 挂 @Type），部分 meta 的未给键会以**显式 null** 落在
- * 实例上（C 段 menu.api-spec 抓出的迁移回归 —— 只判 undefined 时 is_show 等非空列收到
- * NULL，INSERT 直接撞 NOT NULL 约束；Mongo 版子文档缺键即默认值，语义对齐）。
+ * 「未给」的判据是 `== null` 而非仅 `=== undefined`：HTTP 入参经 ValidationPipe 的 plainToInstance 深度实例化（meta 挂 @Type），部分 meta 的未给键会以**显式 null** 落在实例上（C 段 menu.api-spec 抓出的迁移回归 —— 只判 undefined 时 is_show 等非空列收到 NULL，INSERT 直接撞 NOT NULL 约束；Mongo 版子文档缺键即默认值，语义对齐）。
  */
 export function flattenSysMenuMeta<T extends { meta?: Partial<SysMenuMetaDTOBase> | null }>(
   payload: T,
@@ -471,8 +456,7 @@ export class SysMenuDTO extends SysMenuDTOBase {
     Object.assign(this, partial)
   }
 
-  // PG 主键 id（uuid，phase2 4.3）：B1 模板 —— @Expose 供响应序列化
-  // （ClassSerializerInterceptor excludeExtraneousValues 只放行 Expose 字段）与
+  // PG 主键 id（uuid，phase2 4.3）：B1 模板 —— @Expose 供响应序列化（ClassSerializerInterceptor excludeExtraneousValues 只放行 Expose 字段）与
   // RealPickType/RealPartialType 的键枚举；入参不从这里进（主键只走路由参数的
   // uuid pipe），可选性由 required: false + default: null + uuid nullable 表达，字段不写 ?（F-38）
   @Expose()
@@ -501,15 +485,9 @@ export class SysMenuDTOSafe extends SysMenuDTO {
 }
 
 /**
- * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
- *
- * `SysMenuDTOSafe` 同时是**请求派生基座**（list 过滤 / create / update 的
- * RealPartial/RealPick 源），那里 id 不进 wire、必须保持可选 —— 所以不在它上面
- * 直接标必填，而是派生这个响应子类，只在**响应声明处**（CRUD 工厂的 DTO /
- * `ApiWalnutOkResponse`）使用。
- *
- * 运行时零变化：`id` 的 `@Expose` 从 `SysMenuDTO` 继承（ClassSerializer 的
- * `excludeExtraneousValues` 仍放行它），这里只覆盖 swagger 的 `required`。
+ * 响应面 DTO（契约收口 C2）：Safe 的字段面 + 主键 `id` 恒有。
+ * `SysMenuDTOSafe` 同时是**请求派生基座**（list 过滤 / create / update 的 RealPartial/RealPick 源），那里 id 不进 wire、必须保持可选 —— 所以不在它上面直接标必填，而是派生这个响应子类，只在**响应声明处**（CRUD 工厂的 DTO /`ApiWalnutOkResponse`）使用。
+ * 运行时零变化：`id` 的 `@Expose` 从 `SysMenuDTO` 继承（ClassSerializer 的 `excludeExtraneousValues` 仍放行它），这里只覆盖 swagger 的 `required`。
  */
 export class SysMenuDTOResponse extends SysMenuDTOSafe {
   constructor(partial?: Partial<SysMenuDTOResponse>) {
@@ -552,10 +530,8 @@ export class SysMenuDTOTreeResponse {
   }
 
   // 三个字段此前只有 @Expose/@Type（class-transformer 元数据）—— swagger 的 schema
-  // 反射读不到它们，导致 /system/menu/tree 的响应文档退化成单节点 SysMenuDTOTree。
-  // 补 ApiProperty（纯文档元数据，无运行时语义）让 tree 响应按真实形态进 openapi.json，
-  // 前端生成的 SystemMenuTree 别名才有完整的 { fullTree, treeWithoutTypeElement,
-  // menuActiveNamesOptions } 载荷可推导。
+  // 反射读不到它们，导致 /system/menu/tree 的响应文档退化成单节点 SysMenuDTOTree。补 ApiProperty（纯文档元数据，无运行时语义）让 tree 响应按真实形态进 openapi.json，
+  // 前端生成的 SystemMenuTree 别名才有完整的 { fullTree, treeWithoutTypeElement, menuActiveNamesOptions } 载荷可推导。
   @Expose()
   @Type(() => SysMenuDTOTree)
   @ValidateNested({ each: true })
@@ -575,8 +551,7 @@ export class SysMenuDTOTreeResponse {
   menuActiveNamesOptions: { name: string; title: string }[]
 }
 
-// list
-// L2 sort 白名单：admin menu 是树表格、无 server sorter，业务排序列是 order
+// list L2 sort 白名单：admin menu 是树表格、无 server sorter，业务排序列是 order
 // （树内兄弟序，idx_menu_status_sort_order (status, sort_order) 复合索引支撑，
 // status 为索引首列一并收录）；createdAt 承接 builder 默认排序
 export class SysMenuDTOListRequest extends CreateWalnutAdminRequestListDTO(
@@ -589,16 +564,15 @@ export class SysMenuDTOListResponse extends CreateWalnutAdminResponseListDTO(
   ResponseRowPartialType(SysMenuDTOSafe, ['id']),
 ) {}
 
-// create —— B5-5 口径统一（对齐 role/setting/dict 的 Intersection 形态、user 的
-// RealPickType 必填挑法）：必填集 = ['type']，依据 menu 业务消费实况（非照抄 user）——
-// - seed 157 行 **全部** 带 type（0 缺失）；树/路由/keepAlive/权限串管线逐行按 type 分流
-//   （menu.shared.service 的 ELEMENT 过滤、formatTree、keepAliveNames 全都直接读 type），
-//   无 type 的行在所有消费侧不可归类；
-// - 其余字段 create 均可选：element 行只有 type + pid + meta.permission（seed 实况，
-//   admin 表单对 element 隐藏 title/path/name/icon）；pid 可空（根节点 pid=NULL）；
-//   meta 整体可选（缺省零列、DB 默认值兜底 —— C 段 menu.api-spec 钉死的语义）。
-// RealPickType 是运行时白名单（ValidationPipe whitelist + forbidNonWhitelisted），必填核
-// 与可选余部 Intersection 合并，保证 create 白名单仍是全量可写字段。
+/*
+ * create —— B5-5 口径统一（对齐 role/setting/dict 的 Intersection 形态、user 的 RealPickType 必填挑法）：必填集 = ['type']，依据 menu 业务消费实况（非照抄 user）——
+ * seed 157 行 **全部** 带 type（0 缺失）；树/路由/keepAlive/权限串管线逐行按 type 分流
+ * （menu.shared.service 的 ELEMENT 过滤、formatTree、keepAliveNames 全都直接读 type），无 type 的行在所有消费侧不可归类；
+ * 其余字段 create 均可选：element 行只有 type + pid + meta.permission（seed 实况，
+ * admin 表单对 element 隐藏 title/path/name/icon）；pid 可空（根节点 pid=NULL）；
+ * meta 整体可选（缺省零列、DB 默认值兜底 —— C 段 menu.api-spec 钉死的语义）。
+ * RealPickType 是运行时白名单（ValidationPipe whitelist + forbidNonWhitelisted），必填核与可选余部 Intersection 合并，保证 create 白名单仍是全量可写字段。
+ */
 export class SysMenuDTOCreateRequest extends IntersectionType(
   RealPickType(SysMenuDTOSafe, ['type'] as const),
   RealPartialType(
@@ -618,12 +592,9 @@ export class SysMenuDTOCreateResponse extends SysMenuDTOResponse {}
 // read
 export class SysMenuDTOReadResponse extends SysMenuDTOResponse {}
 
-// update —— Create 的整体可选形态 + 真 PATCH 语义（preserveAbsent）：
-// - 白名单同 Create（id / createdAt / updatedAt 不进写路径，主键只走路由参数），全字段可选；
-// - preserveAbsent：请求里没出现的顶层键保持 undefined（不被 string/boolean 字段装饰器的
-//   nil→null 伪造），service 只把提供的列写进 UPDATE（menu.api-spec 钉住「只给 title 不再
-//   清掉 name/title 等未给列」）；
-// - meta 仍是「给了即整体替换 + 缺省键回默认值」（Mongo 子文档语义，见 flattenSysMenuMeta）。
+// update —— Create 的整体可选形态 + 真 PATCH 语义（preserveAbsent）：- 白名单同 Create（id / createdAt / updatedAt 不进写路径，主键只走路由参数），全字段可选；
+// - preserveAbsent：请求里没出现的顶层键保持 undefined（不被 string/boolean 字段装饰器的 nil→null 伪造），service 只把提供的列写进 UPDATE（menu.api-spec 钉住「只给 title 不再
+// 清掉 name/title 等未给列」）；- meta 仍是「给了即整体替换 + 缺省键回默认值」（Mongo 子文档语义，见 flattenSysMenuMeta）。
 export class SysMenuDTOUpdateRequest extends RealPartialType(SysMenuDTOCreateRequest, {
   preserveAbsent: true,
 }) {}

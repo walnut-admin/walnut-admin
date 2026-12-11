@@ -12,7 +12,7 @@ import {
 import { SysDictDataEntity } from '../entity/dict-data.entity'
 
 /**
- * `sys_dict_data` 组合恢复器（P2-23）；批 7 拆到 dictData 域。
+ * `sys_dict_data` 组合恢复器； 拆到 dictData 域。
  *
  * 插回数据行，并按同 `label` 重放级联删除的 locale 行。
  */

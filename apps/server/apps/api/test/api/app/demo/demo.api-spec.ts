@@ -10,15 +10,9 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/a
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * A 段试点：`POST /app/demo`（标准 CRUD 模板，WalnutCrudDecorators 全形态）走真实
- * HTTP 全链（全局 guard 链 + ValidationPipe + ClassSerializer + 事务拦截器 + 异常过滤器）。
- *
- * 覆盖：CRUD 全闭环（create → read → update → list 过滤/分页 → delete → deleteMany
- * → read 404）、入参校验失败（forbidNonWhitelisted / IsUppercase，body.code=40000）、
- * 未登录 401 路径（JwtAccessGuard，body.code=40101）、软删进回收站（sys_deleted 行）。
- *
- * 登录形态：describe 级 beforeAll 完成握手 + opaque 注册/登录（root 短路权限，
- * MFA 设备 verified 缓存走真实缓存通道）；数据 afterEach 清，库/缓存 afterAll 收口。
+ * A 段试点：`POST /app/demo`（标准 CRUD 模板，WalnutCrudDecorators 全形态）走真实 HTTP 全链（全局 guard 链 + ValidationPipe + ClassSerializer + 事务拦截器 + 异常过滤器）。
+ * 覆盖：CRUD 全闭环（create → read → update → list 过滤/分页 → delete → deleteMany → read 404）、入参校验失败（forbidNonWhitelisted / IsUppercase，body.code=40000）、未登录 401 路径（JwtAccessGuard，body.code=40101）、软删进回收站（sys_deleted 行）。
+ * 登录形态：describe 级 beforeAll 完成握手 + opaque 注册/登录（root 短路权限，MFA 设备 verified 缓存走真实缓存通道）；数据 afterEach 清，库/缓存 afterAll 收口。
  */
 
 /** AppDemoDTOCreateResponse 的被验字段面 */

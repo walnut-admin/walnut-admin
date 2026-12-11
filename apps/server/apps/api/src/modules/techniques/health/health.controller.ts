@@ -17,7 +17,7 @@ import { AppTechHealthProbeService } from './health.probe.service'
 import { AppTechHealthCheckOkResponse } from './health.swagger'
 
 /**
- * 磁盘健康检查的根路径（P3-22）：Windows 检查系统盘 `C:/`，类 Unix（容器 / Linux /
+ * 磁盘健康检查的根路径：Windows 检查系统盘 `C:/`，类 Unix（容器 / Linux /
  * macOS）检查 `/`。此前硬编码 `C:/`，非 Windows 部署上 DiskHealthIndicator 直接抛错，
  * 经全局兜底成 50000 —— 磁盘检查恒失败。导出供单测钉住两个平台分支。
  */
@@ -36,8 +36,7 @@ export class AppTechHealthController {
     private readonly disk: DiskHealthIndicator,
   ) {}
 
-  // 五个端点的 swagger 声明统一由 health.swagger.ts 显式重写（去 503、按项目壳写形状）；
-  // terminus 自己的默认声明（200 {status,info,details} + 503）一并关掉，保留它的 Cache-Control 头。
+  // 五个端点的 swagger 声明统一由 health.swagger.ts 显式重写（去 503、按项目壳写形状）；terminus 自己的默认声明（200 {status,info,details} + 503）一并关掉，保留它的 Cache-Control 头。
   // 4A：这五个端点原先只有 200 的 response description、没有 operation summary（OpenAPI 里
   // summary 与 description 是两个字段）—— 这里逐个补 @ApiOperation({ summary })。
   @Get('network')

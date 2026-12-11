@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { AppTechSseService } from '../sse.service'
 
 /**
- * F-04 / F-40（2026-11-01）单测：
+ * F-04 / F-40单测：
  * - `createClient` 对同一频道键幂等复用：同频道的多条连接共享一个 Subject，一次投递全部送达；
  * - 多连接互不误删：关掉其中一条不终结、也不移除同频道的另一条（多标签页场景）；
  * - 空回退不再是「永不发射的冷 Observable」：未注册频道取流直接抛 NotFoundException；

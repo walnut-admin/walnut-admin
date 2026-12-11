@@ -5,7 +5,7 @@ import { SysDeviceRepositoryService } from './repo/device.repo.service'
 import { SysDeviceSharedService } from './shared/device.shared.service'
 
 /**
- * 身份内核的设备注册表端口实现（libs 解耦批 6）。
+ * 身份内核的设备注册表端口实现（libs 解耦）。
  *
  * user_device（bind 取设备名 / 列表取 deviceInfo+locationInfo / cron 清理失效设备）
  * 原先直接 import app 的 SysDeviceRepositoryService / SysDeviceSharedService —— 内核

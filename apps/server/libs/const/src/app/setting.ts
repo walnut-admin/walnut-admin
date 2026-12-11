@@ -1,17 +1,16 @@
 import type { IWalnutAdminConstAppSettingScopeType } from '@walnut/contract/setting'
 import type { ValueOf } from 'easy-fns-ts'
 
-// force-quit 的 wire 值集已上收 @walnut/contract（前端 socket 同源消费）；
-// 本文件只保留 server-only 的 setting key / revoke 类型字面量。
+// force-quit 的 wire 值集已上收 @walnut/contract（前端 socket 同源消费）；本文件只保留 server-only 的 setting key / revoke 类型字面量。
 // 类型面只转出 `IWalnutAdminConstAppSettingForceQuit`（libs/cache 从这条路径消费）；
-// `IWalnutAdminConstAppSettingForceQuitStrategy` 全仓零消费，已随兼容层清理删除（2026-11-28）。
+// `IWalnutAdminConstAppSettingForceQuitStrategy` 全仓零消费，已随兼容层清理删除。
 export {
   type IWalnutAdminConstAppSettingForceQuit,
   WalnutAdminConstAppSettingForceQuitStrategy,
 } from '@walnut/contract/setting'
 
 // C5：设置类型 / 作用域是 `sys_setting.setting_type` / `mode` 的 wire 值集，
-// 上收 @walnut/contract/setting；作用域值在 C0（D2）已统一为 `scope`，contract 保持该值。
+// 上收 @walnut/contract/setting；作用域值在 C0已统一为 `scope`，contract 保持该值。
 export {
   type IWalnutAdminConstAppSettingScopeType,
   type IWalnutAdminConstAppSettingType,
@@ -20,7 +19,7 @@ export {
 } from '@walnut/contract/setting'
 
 export const WalnutAdminConstRevokeRTType = {
-  // RT 轮换（revoke-and-insert，2026-10-27）：旧 jti 行轮换即撤销的唯一非安全类原因
+  // RT 轮换（revoke-and-insert）：旧 jti 行轮换即撤销的唯一非安全类原因
   rotate: 'rotate',
   updatePass: 'updatePass',
   resetPass: 'resetPass',

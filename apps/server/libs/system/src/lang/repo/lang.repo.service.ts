@@ -26,9 +26,7 @@ export class SysLangRepoService {
 
   /**
    * @description find lang by id with locale counts
-   *
-   * Mongo 版两次 $lookup 拉全量数组只为 $size 计数；SQL 版用相关子查询计数，不物化明细
-   * （phase2 5.2 草图）。count(*) 返回 bigint，pg 驱动回字符串，统一 ::int 收敛；
+   * Mongo 版两次 $lookup 拉全量数组只为 $size 计数；SQL 版用相关子查询计数，不物化明细（phase2 5.2 草图）。count(*) 返回 bigint，pg 驱动回字符串，统一 ::int 收敛；
    * 查无此 lang 时与 Mongo 版一致返回 undefined。
    */
   async findByIdWithLocaleCounts(id: string) {
@@ -93,11 +91,8 @@ export class SysLangRepoService {
 
   /**
    * @description get locale messages by language name
-   *
-   * Mongo 版把某语言全部 locale 折叠成 `{key: value}` 动态 map；SQL 版 jsonb_object_agg
-   * （phase2 5.2 草图）：value IS NULL 的条目产出 `"key": null`，与 $arrayToObject 一致；
-   * 无匹配语言时 Mongo 版 res[0] 为 undefined（上层 .data 会炸），SQL 版 COALESCE 兜底
-   * 成 `{ data: {} }` —— 消费方（admin 启动拉 locale message）拿到的形态不变。
+   * Mongo 版把某语言全部 locale 折叠成 `{key: value}` 动态 map；SQL 版 jsonb_object_agg（phase2 5.2 草图）：value IS NULL 的条目产出 `"key": null`，与 $arrayToObject 一致；
+   * 无匹配语言时 Mongo 版 res[0] 为 undefined（上层 .data 会炸），SQL 版 COALESCE 兜底成 `{ data: {} }` —— 消费方（admin 启动拉 locale message）拿到的形态不变。
    */
   async findMessagesByLang(lang: LocaleType) {
     const row = await this.dataSource

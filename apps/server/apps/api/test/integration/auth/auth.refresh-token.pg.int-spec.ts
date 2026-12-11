@@ -11,32 +11,17 @@ import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/cre
 
 /**
  * B7b auth_refresh_token 用例（phase2 4.24 / phase3-plan §1 B7b，on real PG）：
- * - 索引对齐：uq_jti / idx_rt_user / idx_rt_device / idx_rt_expired（purge 判据列）；
- * - refresh 轮换**事务原子性**（B7b 全 PG 单 em）：getNewAccessToken 的过期兜底腿
- *   （revoke）与轮换腿（rotate）在同一 PG 事务里 —— 过期行路径整体回滚后行原样、
- *   提交路径两腿同落；
- * - **revoke-and-insert 轮换**（2026-10-27，取代 P0-1 的入口密文快照比对）：轮换 =
- *   旧行置 `revoked=true (reason=rotate)` + INSERT 新行（新 jti / 新密文 / 新过期时间）
- *   —— 旧行 jti 一切后续 getNewAccessToken（顺序重放）受控 40102；行级撤销让「恰
- *   1 路成功」在并发下确定性成立（并发面由 concurrency.api-spec G1 五路并发钉）；
- * - generateRefreshToken：新设备插入（PK 走 DB 端 uuidv7()）、同设备未撤销再签 →
- *   DuplicateSignIn；
- * - **F-26 部分唯一索引** uq_rt_active_device_user：`(user_id, device_id, client_type)
- *   WHERE revoked = false`（P1-5 多端会话，migration 1793450000000 由两列扩为三列）
- *   把「未撤销现役行恒恰一行」下沉到 DB —— 第二条同维度现役行 23505，撤销后可再插
- *   （历轮多行历史不受影响）；应用侧把该 23505 翻译成受控 40109（单测在
- *   libs/auth/.../refresh.shared.service.spec.ts）；
- * - device_id 业务键 FK → sys_device(device_id) CASCADE（Q5 定案：设备删则令牌清）。
- *
- * 注意：本 spec 不调用全局 purge（pg.purge.int-spec 对集成库做过期行计数断言），
- * 过期行在本文件 afterAll 随 user CASCADE 清场。
+ * 索引对齐：uq_jti / idx_rt_user / idx_rt_device / idx_rt_expired（purge 判据列）；
+ * refresh 轮换**事务原子性**（B7b 全 PG 单 em）：getNewAccessToken 的过期兜底腿（revoke）与轮换腿（rotate）在同一 PG 事务里 —— 过期行路径整体回滚后行原样、提交路径两腿同落；
+ * **revoke-and-insert 轮换**（取代入口密文快照比对）：轮换 =旧行置 `revoked=true (reason=rotate)` + INSERT 新行（新 jti / 新密文 / 新过期时间）—— 旧行 jti 一切后续 getNewAccessToken（顺序重放）受控 40102；行级撤销让「恰 1 路成功」在并发下确定性成立（并发面由 concurrency.api-spec G1 五路并发钉）；
+ * generateRefreshToken：新设备插入（PK 走 DB 端 uuidv7()）、同设备未撤销再签 → DuplicateSignIn；
+ * **F-26 部分唯一索引** uq_rt_active_device_user：`(user_id, device_id, client_type) WHERE revoked = false`（多端会话，migration 1793450000000 由两列扩为三列） 把「未撤销现役行恒恰一行」下沉到 DB —— 第二条同维度现役行 23505，撤销后可再插（历轮多行历史不受影响）；应用侧把该 23505 翻译成受控 40109（单测在 libs/auth/.../refresh.shared.service.spec.ts）；
+ * device_id 业务键 FK → sys_device(device_id) CASCADE（Q5 定案：设备删则令牌清）。
+ * 注意：本 spec 不调用全局 purge（pg.purge.int-spec 对集成库做过期行计数断言），过期行在本文件 afterAll 随 user CASCADE 清场。
  */
 /**
- * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的
- * ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
- *
- * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍
- * 字面量。
+ * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的 ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
+ * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍字面量。
  */
 function devId(label: string) {
   const digest = createHash('sha256').update(label).digest('hex').slice(0, 32)
@@ -104,8 +89,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
 
     // refresh.device_id 是业务键 FK → sys_device(device_id)；每台设备一行 ——
     // revoke 腿按 (user_id, device_id) findOne，同设备多行会互相污染断言
-    // F-26 起同一 (user, device) 只允许一条未撤销行（uq_rt_active_device_user）——
-    // 每个用例各自占一台设备，避免跨用例的现役行互相撞索引
+    // F-26 起同一 (user, device) 只允许一条未撤销行（uq_rt_active_device_user）——每个用例各自占一台设备，避免跨用例的现役行互相撞索引
     for (const key of [
       'device-key',
       'device-live',

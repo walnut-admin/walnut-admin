@@ -5,15 +5,11 @@ import { describe, expect, it } from 'vitest'
 import { SysDeptService } from '../dept.service'
 
 /**
- * F-25（CQ-009）：dept create / update 与 delete 的事务口径不一致 ——
- * controller 不挂 `@WalnutTx()`、service 不收 em ⇒ 「查重 / 存在性 / 防环」这些
- * check-then-write 前置校验与随后的写腿不在同一事务，防环读腿也没有行锁。
- *
+ * F-25（CQ-009）：dept create / update 与 delete 的事务口径不一致 ——controller 不挂 `@WalnutTx()`、service 不收 em ⇒ 「查重 / 存在性 / 防环」这些 check-then-write 前置校验与随后的写腿不在同一事务，防环读腿也没有行锁。
  * 本用例只钉接线契约（mock 仓储记录调用，风格对照 employee.service.spec）：
  * 1. em 逐层透传（读腿与写腿用同一个事务句柄）；
  * 2. 防环读腿前先对「被移动行 + 目标父行」加锁，且锁在子树读之前；
  * 3. 受控错误语义不变（自身当父 / 父在子树内 → 40000 parentCycle，且不落写腿）。
- *
  * 真实并发（两笔反向移动只有一笔成功）由 integration 库用例覆盖。
  */
 

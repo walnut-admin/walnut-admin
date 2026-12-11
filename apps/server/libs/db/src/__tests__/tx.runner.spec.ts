@@ -5,15 +5,11 @@ import { createQueryRunnerTxGuard, withQueryRunnerTransaction } from '../tx.runn
 
 /**
  * `withQueryRunnerTransaction` / `createQueryRunnerTxGuard` 的生命周期判据。
- *
  * 假 runner 忠实复刻 TypeORM 1.1.2 的语义（与 `tx.interceptor.spec.ts` 同一套）：
- * - `startTransaction` 先置 `isTransactionActive = true` 再发语句（语句失败时标志仍是 true）；
- * - `rollbackTransaction` 在事务未开启时**抛** TransactionNotStartedError（不是 no-op）；
- * - `release` 记录「还池那一刻 isTransactionActive 是什么」—— 这就是池污染判据：
- *   只 release 不 rollback 的实现在这里读到 `true`。
- *
- * 负对照：把 `withQueryRunnerTransaction` 的 catch 分支删掉（只 release 不 rollback），
- * 「fn 抛错」「setup 抛错」「commit 抛错」三条用例的 `activeAtRelease` 立刻变 `[true]`。
+ * `startTransaction` 先置 `isTransactionActive = true` 再发语句（语句失败时标志仍是 true）；
+ * `rollbackTransaction` 在事务未开启时**抛** TransactionNotStartedError（不是 no-op）；
+ * `release` 记录「还池那一刻 isTransactionActive 是什么」—— 这就是池污染判据：只 release 不 rollback 的实现在这里读到 `true`。
+ * 负对照：把 `withQueryRunnerTransaction` 的 catch 分支删掉（只 release 不 rollback），「fn 抛错」「setup 抛错」「commit 抛错」三条用例的 `activeAtRelease` 立刻变 `[true]`。
  */
 
 interface IFakeRunnerScript {
@@ -197,8 +193,7 @@ describe('withQueryRunnerTransaction 生命周期（start / commit / rollback / 
     expect(errorSpy).toHaveBeenCalledTimes(1)
     // 这条用例钉住的是一个**做不到**的期望：ROLLBACK 语句自己失败时 runner 的
     // isTransactionActive 只能保持 true（标志在 TypeORM 手里，本帮手改不了）。
-    // 能保证的是「仍然 release、原始错误仍然透传」—— 真实连接坏掉的场景里这条
-    // 连接会被 pg-pool 直接丢弃（不进池），所以判据落在 release 与错误透传上。
+    // 能保证的是「仍然 release、原始错误仍然透传」—— 真实连接坏掉的场景里这条连接会被 pg-pool 直接丢弃（不进池），所以判据落在 release 与错误透传上。
     expect(activeAtRelease).toEqual([true])
   })
 

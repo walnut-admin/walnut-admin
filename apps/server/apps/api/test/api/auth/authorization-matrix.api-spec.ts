@@ -15,18 +15,12 @@ import { createApiApp } from '../helpers/create-api-app'
 
 /**
  * F 段：授权矩阵（account-matrix 固定账号 + 真实 HTTP）。
- *
  * 覆盖 `authorization.md` / `permission-matcher.ts` 的执行面：
- * - root 短路（COMBINE 的 roleNames 集合）；受限委派管理员 / 普通管理员的权限点边界；
- * - visitor 白名单（effective SWITCH + 当前 visitor 时 `:list` / `:read` 放行，其余 40105）；
- * - SWITCH × COMBINE 对照（`app.functional.role=LOCAL` 才按用户行值判 effective）；
- * - 授予侧通配符 `ns:*` / `ns.*` 命中需求串（正向）与「精确授权不外扩」（反向），
- *   `*` 只有 root 生效（非 root 授予 `*` 不产生任何匹配）。
- *
- * 设备 initial 限流 4/min：全文件只用 3 个客户端，账号按用例逐个登录（helper
- * `loginAs` 先登出/收敛既有会话，避免同设备 40109）。`app.functional.role` 必须在
- * 登录**之前**改 LOCAL —— 登录写下的授权快照会固化 roleMode，effective 值在首次
- * 权限计算时补算。
+ * root 短路（COMBINE 的 roleNames 集合）；受限委派管理员 / 普通管理员的权限点边界；
+ * visitor 白名单（effective SWITCH + 当前 visitor 时 `:list` / `:read` 放行，其余 40105）；
+ * SWITCH × COMBINE 对照（`app.functional.role=LOCAL` 才按用户行值判 effective）；
+ * 授予侧通配符 `ns:*` / `ns.*` 命中需求串（正向）与「精确授权不外扩」（反向），`*` 只有 root 生效（非 root 授予 `*` 不产生任何匹配）。
+ * 设备 initial 限流 4/min：全文件只用 3 个客户端，账号按用例逐个登录（helper `loginAs` 先登出/收敛既有会话，避免同设备 40109）。`app.functional.role` 必须在登录**之前**改 LOCAL —— 登录写下的授权快照会固化 roleMode，effective 值在首次权限计算时补算。
  */
 
 interface PermissionsData {

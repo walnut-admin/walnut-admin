@@ -33,7 +33,7 @@ export class SysUserPreferenceController {
   @WalnutAdminGuardSignFree()
   @WalnutAdminGuardMFAFree()
   @WalnutAdminGuardDeviceFree()
-  // 批次 8 / B3（2026-11）：撤掉 @WalnutAdminGuardIpFree() —— JwtOptional 只影响
+  // 撤掉 @WalnutAdminGuardIpFree() —— JwtOptional 只影响
   // 「谁的身份」，不影响「这个 IP 还能不能来」；被拉黑 IP 拿到的偏好默认值没有价值。
   @ApiWalnutOkResponse({
     description: 'Get current user preference',

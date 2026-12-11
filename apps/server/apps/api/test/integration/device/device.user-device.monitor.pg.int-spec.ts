@@ -24,25 +24,16 @@ import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B6 设备三角用例（phase2 4.8/4.9/4.21 / phase3-plan §1 B6，on real PG）：
- * - device：按业务键 device_id 注册（initial upsert 覆盖写 + uq_device_id）、
- *   ipHistory/locationHistory 追加与 5 条截断语义、列表 location 过滤（jsonb ILIKE）、
- *   按业务键删除；IP 一律用私网段（ip.service 对本机 IP 确定性返回 LOCAL，不发外网请求）；
- * - user_device ↔ device：device_id 是**业务键** FK（Q5 定案）—— 未知业务键拒绝、
- *   (user_id, device_id) UNIQUE、设备删除 CASCADE、锁状态批量翻转、
- *   updateUserDeviceLastActiveAt 的基线（含 isNil 反转分支的原始行为）；
- * - monitor_user：visitorId upsert、left 过滤、populated user（sys_user 同源表）、
- *   forceQuit 链路（PG 读行 + doSignout；B7b 起 refresh revoke 写腿同为 PG，
- *   同库断言 revoked）、JOIN 版列表。
+ * device：按业务键 device_id 注册（initial upsert 覆盖写 + uq_device_id）、ipHistory/locationHistory 追加与 5 条截断语义、列表 location 过滤（jsonb ILIKE）、按业务键删除；IP 一律用私网段（ip.service 对本机 IP 确定性返回 LOCAL，不发外网请求）；
+ * user_device ↔ device：device_id 是**业务键** FK（Q5 定案）—— 未知业务键拒绝、(user_id, device_id) UNIQUE、设备删除 CASCADE、锁状态批量翻转、updateUserDeviceLastActiveAt 的基线（含 isNil 反转分支的原始行为）；
+ * monitor_user：visitorId upsert、left 过滤、populated user（sys_user 同源表）、forceQuit 链路（PG 读行 + doSignout；B7b 起 refresh revoke 写腿同为 PG，同库断言 revoked）、JOIN 版列表。
  */
 
 const LOCAL_LOCATION = { country: 'LOCAL', region: 'LOCAL', city: 'LOCAL' }
 
 /**
- * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的
- * ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
- *
- * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍
- * 字面量。
+ * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的 ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
+ * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍字面量。
  */
 function devId(label: string) {
   const digest = createHash('sha256').update(label).digest('hex').slice(0, 32)
@@ -474,7 +465,7 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
   })
 
   describe('app_monitor_user：upsert、active 过滤、populated user', () => {
-    // 批次 8 / B6：findOneAndUpdate 的**行键**从 visitorId 改成 device_id（服务端解析的
+    // findOneAndUpdate 的**行键**从 visitorId 改成 device_id（服务端解析的
     // 设备身份）。visitorId 仍在写集里（首行登记用），但不再决定命中哪一行。
     itSystem('findOneAndUpdate：deviceId upsert（先插后改），DB 默认值落位', async () => {
       const visitorId = unique('b6-visitor-1')

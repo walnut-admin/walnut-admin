@@ -30,7 +30,7 @@ export class SysMenuSharedService {
   /**
    * @description get current user authorized permissions (for AuthController)
    *
-   * P2 收口：**不再写设备维度权限缓存**。Guard 已改读 `AuthorizationProvider`
+   * 收口：**不再写设备维度权限缓存**。Guard 已改读 `AuthorizationProvider`
    * （用户级快照 `AUTH:USER:AUTHZ:<userId>:<av>`），本端点只负责计算并返回菜单树。
    */
   async getPermissions(user: IWalnutAdminAccessTokenPayload, _deviceId: string) {
@@ -46,7 +46,7 @@ export class SysMenuSharedService {
   }
 
   /**
-   * @description 全量失效权限缓存（P2-16：菜单写路径 —— 菜单行的 permission/status/
+   * @description 全量失效权限缓存（菜单写路径 —— 菜单行的 permission/status/
    * 删除会影响「角色 → 菜单 → 权限串」的所有用户。按 menu 维度反查不可行，权限缓存
    * 又能由客户端重拉 `/auth/permissions` 重建，所以这里明确取舍为全清前缀）。
    */
@@ -112,7 +112,7 @@ export class SysMenuSharedService {
   }>
 
   /**
-   * @description P1-18 根修（2026-10-28）：roleIds 虽写在 AT payload（登录快照），
+   * @description 根修：roleIds 虽写在 AT payload（登录快照），
    * `getCoreMenus` 会先按 `sys_user_role` 实时 membership 过滤 —— 管理端改了角色后，
    * 重新拉 `/auth/permissions` 即按新绑定计算，无需重新登录；恢复用户（junction 未恢复）
    * 的权限为空。
@@ -123,23 +123,20 @@ export class SysMenuSharedService {
   ) {
     const { menus, roleNames } = await this.roleSharedService.getCoreMenus(user)
 
-    // P2（第二轮复审）：root 短路改用 `includes` —— 与 permission.guard / roles.guard
+    // （复审）：root 短路改用 `includes` —— 与 permission.guard / roles.guard
     // 的 live membership 判据一致，不再因 junction 顺序把 root 排在后面而漏掉全量。
     const hasRoot = roleNames.includes(Role.ROOT)
-    // P1-1：权限计算按账号域隔离 —— root 的全量短路只覆盖本 realm，非 root 的根
+    // 权限计算按账号域隔离 —— root 的全量短路只覆盖本 realm，非 root 的根
     // 节点与角色菜单也按 realm 过滤（app 用户不会因为残留跨域绑定看到后台菜单）。
     const realm = user.realm ?? 'admin'
     const realmMenus = menus.filter((menu) => (menu.realm ?? 'admin') === realm)
 
-    // visitor 产品语义（2026-12-11）：**所有可见页面 + 只读权限**。
-    // - `roleNames` 来自 getCoreMenus 的 effective 集合（COMBINE = 全部绑定；
-    //   SWITCH = 当前角色）⇒ SWITCH 当前业务角色不会因为 junction 含 visitor 命中；
-    // - 页面可见性：整域 `status=true && show=true` 的菜单（不塞 role_menu）；
-    // - 权限串：业务角色权限（可写）+ visitor 只读后缀（从可见菜单派生，绝不并入写权限）
-    //   + ALI STS 白名单。AUTHZ-06 不回退：visitor 全菜单 ≠ 全权限串。
+    // visitor 产品语义：**所有可见页面 + 只读权限**。- `roleNames` 来自 getCoreMenus 的 effective 集合（COMBINE = 全部绑定；
+    // SWITCH = 当前角色）⇒ SWITCH 当前业务角色不会因为 junction 含 visitor 命中；- 页面可见性：整域 `status=true && show=true` 的菜单（不塞 role_menu）；
+    // - 权限串：业务角色权限（可写）+ visitor 只读后缀（从可见菜单派生，绝不并入写权限）+ ALI STS 白名单。 不回退：visitor 全菜单 ≠ 全权限串。
     const isVisitor = roleNames.includes(Role.VISITOR)
 
-    // P3-18：非 root 路径也取**全部根**（此前 findRootMenu 只取一根，多根部署下
+    // 非 root 路径也取**全部根**（此前 findRootMenu 只取一根，多根部署下
     // 其他根下的授权菜单在 arrToTree 里成为孤儿子树被丢弃）
     const menuArr: (SysMenuEntity | null | ISysMenuAssembled)[] = hasRoot
       ? await this.sysMenuRepoService.findAllMenusByRealm(realm)
@@ -190,11 +187,11 @@ export class SysMenuSharedService {
         const affixedTabs = this.getLayoutTabs(processedMenuArr)
         const permissionMenuTree = this.getMenuTree(processedMenuArr)
         const permissionRoutes = this.getRouteTree(processedMenuArr)
-        // P3-18：多根部署下顶层 = 全部根的 children 拼接（单根形态与旧 wire 完全一致，
+        // 多根部署下顶层 = 全部根的 children 拼接（单根形态与旧 wire 完全一致，
         // 根节点本身仍不进菜单树/路由树 —— 与 admin 菜单渲染的「根 → children」契约对齐）。
         const permissionMenuTopLevel = permissionMenuTree.flatMap((root) => root.children ?? [])
         const permissionRouteTopLevel = permissionRoutes.flatMap((root) => root.children ?? [])
-        // P1-8 修复（2026-10-28）：sys_menu 空表时 permissionMenuTree 为空数组 ——
+        // 修复：sys_menu 空表时 permissionMenuTree 为空数组 ——
         // 旧写法 `[0].children![0]` 在 undefined 上解引用 → TypeError → 50000。
         // 空树回空 indexMenuName（受控空形态）。
         const indexMenuName = this.getIndexMenuName(permissionMenuTopLevel[0])
@@ -242,7 +239,7 @@ export class SysMenuSharedService {
     return formattedTree
   }
 
-  // get index menu name（P1-8：空树/空节点回 ''，调用方不再依赖非空断言）
+  // get index menu name（空树/空节点回 ''，调用方不再依赖非空断言）
   private getIndexMenuName(node?: IMenuTreeItem): string {
     if (isNil(node)) {
       return ''
@@ -321,12 +318,9 @@ export class SysMenuSharedService {
 
   /**
    * @description get full menu tree (for controller)
-   *
    * 菜单树形态对照 Mongo 版：单次全量查询 + 内存建树（克制实现，不逐层懒加载）；
-   * P1-8 修复（2026-10-28）：查无菜单时 fullTree 为空 —— 旧实现直接解引用
-   * `fullTree[0].children` → TypeError → 50000；改为受控空树。
-   * P3-18：多根部署下 fullTree = 全部根的 children 拼接（单根形态与旧 wire 一致；
-   * 根节点本身仍不进 fullTree —— 台账树/角色授权的数据结构以「根下第一层」为顶层）。
+   * 修复：查无菜单时 fullTree 为空 —— 旧实现直接解引用 `fullTree[0].children` → TypeError → 50000；改为受控空树。
+   * 多根部署下 fullTree = 全部根的 children 拼接（单根形态与旧 wire 一致；根节点本身仍不进 fullTree —— 台账树/角色授权的数据结构以「根下第一层」为顶层）。
    */
   async getMenuTreeAndTreeWithoutTypeElement(em?: EntityManager) {
     const allMenus = await this.sysMenuRepoService.findAllMenus(em)
@@ -344,8 +338,7 @@ export class SysMenuSharedService {
       },
     )
 
-    // used for parent node select
-    // 递归过滤（2026-11 F1）：命中的 catalog/menu **不豁免**其后代 —— element 在任何层级
+    // used for parent node select 递归过滤（F1）：命中的 catalog/menu **不豁免**其后代 —— element 在任何层级
     // 都被剪掉。旧实现用 easy-fns-ts 的 filterTree（命中即整棵返回），element 会作为
     // catalog/menu 的后代保留下来，与端点语义（父节点选择不该出现 element）不符。
     const treeWithoutTypeElement = filterTree(fullTree, (node) => node.type !== MenuType.ELEMENT)

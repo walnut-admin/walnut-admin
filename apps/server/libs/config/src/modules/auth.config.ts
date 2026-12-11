@@ -31,7 +31,7 @@ export default registerAs('auth', () => ({
     },
   },
   /**
-   * P1 多端内核（2026-12-11）。两个强制开关默认**关闭**（观察模式）：
+   * 多端内核。两个强制开关默认**关闭**（观察模式）：
    * 关闭时 realm/clientType 不一致只记 warn 不拦截，便于先观察一周再切强制。
    * `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 接受 '1' / 'true'。
    */

@@ -11,22 +11,11 @@ import { DataSource } from 'typeorm'
 import { AppSettingEntity } from '../entity/setting.entity'
 
 /**
- * B4 迁移：数据源从 Mongo model 换成 PG 命名连接的 DataSource（B2 lang.repo.service
- * 同款形态 —— 跨模块消费的仓库服务直持 DataSource）。三个方法的语义逐一对齐 Mongo 版：
- *
- * - extractAppSettingIntoCache：全表拉取（app_setting 是配置小表，数十行，顺序扫描
- *   即正确路径），组装 { settingKey → settingValue } 后整体写缓存 —— 缓存 key
- *   （APP_SETTING）与刷新触发点不动，只换数据源。
- * - findAppSettingByKey：uq_setting_key 唯一索引点查；value 仍 JSON.parse（Q4 定案
- *   setting_value 保持 text，内嵌 id 订正在 B5/B7 ETL 专项）。
- * - updateAppSettingByKey： findOne + save（撞 uq_setting_key 语义同 Mongo 版
- *   findOneAndUpdate：查无此 key 时静默无操作，不抛 NotFound）；缓存刷新经
- *   runAfterCommit —— 事务内调用则推迟到提交后（PG commit 后触发，链路不断），
- *   事务外调用就地执行。
- *
- * 批 5：`implements IWalnutAdminBlacklistRepository` 是 libs/ip 端口绑定的编译期守护 ——
- * SharedIpService 的永久 IP 黑名单读写只依赖 findAppSettingByKey / updateAppSettingByKey
- * 两个方法。绑定在 AppSettingsRepositoryModule（@Global）。
+ * B4 迁移：数据源从 Mongo model 换成 PG 命名连接的 DataSource（B2 lang.repo.service 同款形态 —— 跨模块消费的仓库服务直持 DataSource）。三个方法的语义逐一对齐 Mongo 版：
+ * extractAppSettingIntoCache：全表拉取（app_setting 是配置小表，数十行，顺序扫描即正确路径），组装 { settingKey → settingValue } 后整体写缓存 —— 缓存 key（APP_SETTING）与刷新触发点不动，只换数据源。
+ * findAppSettingByKey：uq_setting_key 唯一索引点查；value 仍 JSON.parse（Q4 定案 setting_value 保持 text，内嵌 id 订正在 B5/B7 ETL 专项）。
+ * updateAppSettingByKey： findOne + save（撞 uq_setting_key 语义同 Mongo 版 findOneAndUpdate：查无此 key 时静默无操作，不抛 NotFound）；缓存刷新经 runAfterCommit —— 事务内调用则推迟到提交后（PG commit 后触发，链路不断），事务外调用就地执行。
+ * `implements IWalnutAdminBlacklistRepository` 是 libs/ip 端口绑定的编译期守护 ——SharedIpService 的永久 IP 黑名单读写只依赖 findAppSettingByKey / updateAppSettingByKey 两个方法。绑定在 AppSettingsRepositoryModule（@Global）。
  */
 @Injectable()
 export class AppSettingRepositoryService implements IWalnutAdminBlacklistRepository {
@@ -86,13 +75,13 @@ export class AppSettingRepositoryService implements IWalnutAdminBlacklistReposit
 
     // extract app setting into cache after transaction commit；写的是
     // `app.functional.role`（effective roleMode 来源）时同步 bump 数据权限 epoch ——
-    // 与 AppSettingService 的 create/update 共用同一判定（批 4 / L2，P3-36）。
+    // 与 AppSettingService 的 create/update 共用同一判定（/ L2）。
     await runAfterCommit(async () => {
       await this.extractAppSettingIntoCache()
 
       if (doc && isWalnutDataScopeSettingKey(key)) {
         await this.dataScopeService.bumpEpoch()
-        // AUTHZ-02：配置变更不强制重登 —— 只清用户授权快照（下一请求重算）
+        // 配置变更不强制重登 —— 只清用户授权快照（下一请求重算）
         await this.cacheAuthzService.invalidateAllAuthzSnapshots()
       }
     })

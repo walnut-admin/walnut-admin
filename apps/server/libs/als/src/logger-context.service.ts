@@ -3,22 +3,9 @@ import { ILoggerContextStore, loggerContextALS } from './logger-context.als'
 
 /**
  * Logger 上下文服务（DI 壳）
- *
  * 把请求级追踪字段（`requestId`）挂到 ALS 上，供中间件 / formatter 读取。
  * 是 `loggerContextALS` 的 NestJS DI 包装 —— 容器外的场景（winston formatter）直接用裸实例。
- *
  * @example
- * ```typescript
- * // 中间件 / 拦截器（走 DI）
- * constructor(private readonly loggerContextService: LoggerContextService) {}
- *
- * use(req, res, next) {
- *   return this.loggerContextService.run({ requestId: req.id }, () => next())
- * }
- *
- * // 异步链路里任意位置（走 DI）
- * const requestId = this.loggerContextService.getRequestId()
- * ```
  */
 @Injectable()
 export class LoggerContextService {

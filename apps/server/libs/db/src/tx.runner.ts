@@ -3,29 +3,13 @@ import { Logger } from '@nestjs/common'
 
 /**
  * QueryRunner 事务的**唯一**生命周期实现（connect / start / commit / rollback / release）。
- *
- * 为什么要有它：这套守卫此前在拦截器、基类仓库、RLS 系统事务、登录链三处 OAuth/OTP
- * 服务里各手写一份，形状各不相同 —— 其中「startTransaction 在 try 之外」「catch 里
- * rollback 不再守 isTransactionActive」「rollback 抛错顶替原始错误」都是真实存在于其中
- * 某几份副本里的错法。守卫一旦有副本，修好一份不会自动修好另一份，所以只留一份。
- *
+ * 为什么要有它：这套守卫此前在拦截器、基类仓库、RLS 系统事务、登录链三处 OAuth/OTP 服务里各手写一份，形状各不相同 —— 其中「startTransaction 在 try 之外」「catch 里 rollback 不再守 isTransactionActive」「rollback 抛错顶替原始错误」都是真实存在于其中某几份副本里的错法。守卫一旦有副本，修好一份不会自动修好另一份，所以只留一份。
  * 它保证的四件事（判据在 `__tests__/tx.runner.spec.ts`）：
- * 1. `release` 恰好一次 —— 任何一个出口（connect 失败 / startTransaction 失败 / 回调
- *    抛错 / commit 抛错 / 正常提交）都且只归还一次连接，重复调用是 no-op；
- * 2. 失败路径**先 rollback 再 release** —— TypeORM 1.1.2 的
- *    `PostgresQueryRunner.releasePostgresConnection()` 只把 client 还给 pg-pool、
- *    把 runner 摘出 driver 活跃清单，**既不发 ROLLBACK 也不清 isTransactionActive**
- *    （// LINK apps/server/node_modules/typeorm/driver/postgres/PostgresQueryRunner.js:93-105）。
- *    于是「带着未提交事务回池」的连接会被下一个借主拿走，而 PG 把事务块内的
- *    `START TRANSACTION` 只当 WARNING + no-op —— 借主看不出自己正站在别人的未提交事务里，
- *    它的语句全落进那个事务：别人看不见、自己也不提交（静默丢数据 / 丢可见性）；
- * 3. 清理动作（rollback / release）**自身抛错只记日志**，绝不顶替原始错误，也不阻止后续
- *    的 release —— 否则真正的根因会被 `TransactionNotStartedError` /
- *    `QueryRunnerAlreadyReleasedError` 盖掉；
+ * 1. `release` 恰好一次 —— 任何一个出口（connect 失败 / startTransaction 失败 / 回调抛错 / commit 抛错 / 正常提交）都且只归还一次连接，重复调用是 no-op；
+ * 2. 失败路径**先 rollback 再 release** —— TypeORM 1.1.2 的 `PostgresQueryRunner.releasePostgresConnection()` 只把 client 还给 pg-pool、把 runner 摘出 driver 活跃清单，**既不发 ROLLBACK 也不清 isTransactionActive**（// LINK apps/server/node_modules/typeorm/driver/postgres/PostgresQueryRunner.js:93-105）。于是「带着未提交事务回池」的连接会被下一个借主拿走，而 PG 把事务块内的 `START TRANSACTION` 只当 WARNING + no-op —— 借主看不出自己正站在别人的未提交事务里，它的语句全落进那个事务：别人看不见、自己也不提交（静默丢数据 / 丢可见性）；
+ * 3. 清理动作（rollback / release）**自身抛错只记日志**，绝不顶替原始错误，也不阻止后续的 release —— 否则真正的根因会被 `TransactionNotStartedError` /`QueryRunnerAlreadyReleasedError` 盖掉；
  * 4. `commit` 失败照抛 —— 提交没成功是调用方必须知道的事实，不属于「清理噪声」。
- *
- * 真实 PG 的服务端判据（`pg_stat_activity.state` 是 idle 还是 idle in transaction）见
- * `apps/api/test/integration/tx/tx.pool-pollution.int-spec.ts`。
+ * 真实 PG 的服务端判据（`pg_stat_activity.state` 是 idle 还是 idle in transaction）见 `apps/api/test/integration/tx/tx.pool-pollution.int-spec.ts`。
  */
 
 /** 清理动作失败时的日志落点（Nest `Logger` 直接满足） */
@@ -53,10 +37,7 @@ export interface IWalnutQueryRunnerTxGuard {
 
 /**
  * 建守卫（不自己借连接）。
- *
- * 单独暴露是给**必须跨 await 持有 runner** 的调用方用的（`WalnutTxInterceptor`：事务的
- * commit 发生在 RxJS 管道里，与 `intercept()` 的同步返回不在同一个作用域）—— 它们借不到
- * `withQueryRunnerTransaction` 的回调式生命周期，但仍应共用同一份守卫实现。
+ * 单独暴露是给**必须跨 await 持有 runner** 的调用方用的（`WalnutTxInterceptor`：事务的 commit 发生在 RxJS 管道里，与 `intercept()` 的同步返回不在同一个作用域）—— 它们借不到 `withQueryRunnerTransaction` 的回调式生命周期，但仍应共用同一份守卫实现。
  */
 export function createQueryRunnerTxGuard(
   queryRunner: Pick<
@@ -120,12 +101,8 @@ export interface IWalnutQueryRunnerTxOptions {
 }
 
 /**
- * 借一条连接、开一个事务、执行 `fn`，并按「正常 → commit + release」「抛错 → rollback +
- * release」收尾（语义与保证见文件头）。
- *
- * `connect` / `startTransaction` / `setup` 全在 try 内 —— 会话建立阶段的失败**同样**要
- * 回滚并归还连接，不能让连接带着活跃事务留在池里（登录链的自管事务曾把这三步写在 try 外，
- * 一旦 RLS 设置抛错就既不回滚也不释放）。
+ * 借一条连接、开一个事务、执行 `fn`，并按「正常 → commit + release」「抛错 → rollback +release」收尾（语义与保证见文件头）。
+ * `connect` / `startTransaction` / `setup` 全在 try 内 —— 会话建立阶段的失败**同样**要回滚并归还连接，不能让连接带着活跃事务留在池里（登录链的自管事务曾把这三步写在 try 外，一旦 RLS 设置抛错就既不回滚也不释放）。
  */
 export async function withQueryRunnerTransaction<T>(
   dataSource: Pick<DataSource, 'createQueryRunner'>,

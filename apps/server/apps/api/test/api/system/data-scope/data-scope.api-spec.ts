@@ -11,25 +11,13 @@ import { createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
- * 数据权限 API 级用例（apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md §1.1 的语义翻转面 +
- * apps/docs/src/zh-CN/content/plans/data-scope-design.md §4）。
- *
- * 模板示范表 app_demo 走真实 HTTP 全链：非 root 用户的 SELF / ALL 行级可见面、
- * 越权 read/update/delete 一律 404（不泄露行存在性）、create 自动回填 owner、
- * 角色 dataScope 修改后的缓存失效。
- *
- * **二期语义翻转（本 spec 的重点）**：CUSTOM 从「角色成员 userIds」改为「sys_role_dept
- * 部门清单」。批 2 起 `app_demo` 已有 dept 列，但本 spec 的用户都没有职工行（create 回填
- * dept = NULL），CUSTOM 的部门清单为空 → 部门系档位仍 fail-closed（空集 → SQL 恒假），
- * 包括 CUSTOM 用户自己的行。角色成员变化也不再影响同角色其他用户（成员快照语义已废除）。
- * 部门维度的端到端可见面：批 1 在 `data-scope.dept.api-spec.ts` 用 sys_employee 验证，
- * 批 2 的 app_demo 全矩阵在 `data-scope-matrix.api-spec.ts`。
- *
- * fixture 形态：三个非 root 用户（A/B 的 SELF、C 的 CUSTOM）+ 一个只作为 C 角色成员、
- * 不登录的裸用户（member，用于证明「成员身份不再授予可见面」）；root 用于全量对照。
+ * 数据权限 API 级用例（apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md §1.1 的语义翻转面 +apps/docs/src/zh-CN/content/plans/data-scope-design.md §4）。
+ * 模板示范表 app_demo 走真实 HTTP 全链：非 root 用户的 SELF / ALL 行级可见面、越权 read/update/delete 一律 404（不泄露行存在性）、create 自动回填 owner、角色 dataScope 修改后的缓存失效。
+ * **二期语义翻转（本 spec 的重点）**：CUSTOM 从「角色成员 userIds」改为「sys_role_dept 部门清单」。`app_demo` 已有 dept 列，但本 spec 的用户都没有职工行（create 回填 dept = NULL），CUSTOM 的部门清单为空 → 部门系档位仍 fail-closed（空集 → SQL 恒假），包括 CUSTOM 用户自己的行。角色成员变化也不再影响同角色其他用户（成员快照语义已废除）。
+ * 部门维度的端到端可见面：在 `data-scope.dept.api-spec.ts` 用 sys_employee 验证；`app_demo` 全矩阵在 `data-scope-matrix.api-spec.ts`。
+ * fixture 形态：三个非 root 用户（A/B 的 SELF、C 的 CUSTOM）+ 一个只作为 C 角色成员、不登录的裸用户（member，用于证明「成员身份不再授予可见面」）；root 用于全量对照。
  * **每个用户一个独立 device/client**：auth 链禁止同一设备重复登录（40109）。
- * 集成库默认 `app.functional.role` 为空 → effective roleMode = COMBINE；A/B/C 都只有
- * 一个有效角色，COMBINE 与单角色等价。
+ * 集成库默认 `app.functional.role` 为空 → effective roleMode = COMBINE；A/B/C 都只有一个有效角色，COMBINE 与单角色等价。
  */
 
 const DEMO_PERMISSIONS = [
@@ -150,7 +138,7 @@ describe('数据权限二期：app_demo 行级 scope（SELF / ALL / 部门系默
   }
 
   /**
-   * P0-2：roles 整组替换会 INCR 授权版本 —— 受影响用户的旧 AT 下一次请求即 40120。
+   * roles 整组替换会 INCR 授权版本 —— 受影响用户的旧 AT 下一次请求即 40120。
    * 用 RT 刷新换新 AT（角色变更不撤销 RT），再继续权限断言。
    */
   async function refreshAuth(client: WalnutApiClient): Promise<void> {
@@ -160,7 +148,7 @@ describe('数据权限二期：app_demo 行级 scope（SELF / ALL / 部门系默
     client.setAuth({ ...client.getAuth()!, accessToken })
   }
 
-  /** roles 变更会同时清权限缓存（P1-18）：受影响用户需重新拉一次 /auth/permissions */
+  /** roles 变更会同时清权限缓存：受影响用户需重新拉一次 /auth/permissions */
   async function primePermissions(client: WalnutApiClient): Promise<void> {
     expectOk(await client.root('GET', client.apiPath('/auth/permissions')), 'prime permissions')
   }
@@ -366,7 +354,7 @@ describe('数据权限二期：app_demo 行级 scope（SELF / ALL / 部门系默
   })
 
   it('二期翻转：角色成员变化不再影响 CUSTOM 成员的可见面（成员快照语义已废除）', async () => {
-    // B 加入 C 的角色（root 走 user:update；权限缓存仍会按 P1-18 失效）
+    // B 加入 C 的角色（root 走 user:update；权限缓存仍会按失效）
     await updateUserRoles(rootApi, userB, [userB.mainRoleId, userC.mainRoleId])
     await refreshAuth(apiB)
     await primePermissions(apiB)

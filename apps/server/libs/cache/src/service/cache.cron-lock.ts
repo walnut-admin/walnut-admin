@@ -21,32 +21,14 @@ class CronLockAcquireTimeoutError extends Error {
 }
 
 /**
- * cron 单实例执行锁（W2-A，2026-11-01；修复批 2026-11-01 补抢锁超时兜底）。
- *
- * `@Cron` 是进程内定时器：多进程（api + worker 同时起、或多副本）时同一 tick 会在每个
- * 进程各跑一遍。这里用 Redis `SET NX EX` 做**非阻塞**的 try-lock —— 拿不到锁的实例只
- * 记一条 warn 后跳过本次 tick，不排队、不报错（cron 的下一次 tick 会再抢）。
- *
+ * cron 单实例执行锁（W2-A；修复批补抢锁超时兜底）。
+ * `@Cron` 是进程内定时器：多进程（api + worker 同时起、或多副本）时同一 tick 会在每个进程各跑一遍。这里用 Redis `SET NX EX` 做**非阻塞**的 try-lock —— 拿不到锁的实例只记一条 warn 后跳过本次 tick，不排队、不报错（cron 的下一次 tick 会再抢）。
  * 语义要点：
- * - **fail-open（三条路径，前两条执行、第三条跳过）**：
- *   ① **Redis 命令异常**（连接失败等）：warn 后**无锁执行**；
- *   ② **抢锁超时**（offline queue 挂起 `SET NX`）：warn 后**无锁执行**，并标记本次为
- *      **abandoned** —— 锁状态未知，结束时**不释放**：释放命令自身也会挂在同一个
- *      offline queue 上不 settle（runExclusive 不能因释放卡住而阻塞下一个 tick），
- *      且我们可能根本没拿到锁；若命令其实最终成功，锁随 TTL 自然过期；
- *   ③ **正常未拿到锁**（键已被另一实例持有）：warn 后**跳过本次 tick**，任务体不执行。
- *   理由是任务本身按 upsert / 条件判断做到幂等，锁只是「减少重复执行」的优化；若
- *   fail-closed，Redis 故障会让所有清理/预热任务静默停摆，运维代价远大于重复执行一遍。
- * - **TTL 兜底**：持锁进程崩溃时不会被永久占锁；TTL 按任务最长耗时给 300-900s。
- * - **原子释放**：只删自己写入的锁（进程内 UUID token）——释放走 `deleteIfValue`
- *   （Lua EVAL 在 Redis 内一次完成「读 → 比对 `v` → DEL」），不再是 GET→比对→DEL
- *   两步：两步之间 TTL 到期、键被别的实例重新持有时会误删对方的锁（修复批
- *   2026-11-01）。
- * - 锁键经 `AppTechCacheService` 自动带 `WALNUT_CACHE_` 前缀，形如
- *   `WALNUT_CACHE_CRON_LOCK:<taskName>`，随 TTL 自然清理。
- *
- * 只用于 `@Cron` 入口；bootstrap（`AppBootstrapTaskModule`）的归属由组合根保证单份，
- * 不经过本锁。
+ * **fail-open（三条路径，前两条执行、第三条跳过）**：① **Redis 命令异常**（连接失败等）：warn 后**无锁执行**；② **抢锁超时**（offline queue 挂起 `SET NX`）：warn 后**无锁执行**，并标记本次为**abandoned** —— 锁状态未知，结束时**不释放**：释放命令自身也会挂在同一个 offline queue 上不 settle（runExclusive 不能因释放卡住而阻塞下一个 tick），且我们可能根本没拿到锁；若命令其实最终成功，锁随 TTL 自然过期；③ **正常未拿到锁**（键已被另一实例持有）：warn 后**跳过本次 tick**，任务体不执行。理由是任务本身按 upsert / 条件判断做到幂等，锁只是「减少重复执行」的优化；若 fail-closed，Redis 故障会让所有清理/预热任务静默停摆，运维代价远大于重复执行一遍。
+ * **TTL 兜底**：持锁进程崩溃时不会被永久占锁；TTL 按任务最长耗时给 300-900s。
+ * **原子释放**：只删自己写入的锁（进程内 UUID token）——释放走 `deleteIfValue`（Lua EVAL 在 Redis 内一次完成「读 → 比对 `v` → DEL」），不再是 GET→比对→DEL 两步：两步之间 TTL 到期、键被别的实例重新持有时会误删对方的锁。
+ * 锁键经 `AppTechCacheService` 自动带 `WALNUT_CACHE_` 前缀，形如 `WALNUT_CACHE_CRON_LOCK:<taskName>`，随 TTL 自然清理。
+ * 只用于 `@Cron` 入口；bootstrap（`AppBootstrapTaskModule`）的归属由组合根保证单份，不经过本锁。
  */
 @Injectable()
 export class AppTechCacheCronLockService {
@@ -58,10 +40,7 @@ export class AppTechCacheCronLockService {
    * @param taskName 任务名（= @Cron 方法名），锁键 `CRON_LOCK:<taskName>`
    * @param ttlSeconds 锁的 TTL（秒），必须大于任务最长耗时
    * @param fn 任务体
-   * @returns 任务体返回值。`undefined` = **明确的跳过**（锁被另一实例持有，任务体未执行）；
-   *   Redis 异常 / 抢锁超时（fail-open）时任务体照常执行，返回其实际结果 —— 因此只有
-   *   回调返回**非 void** 时，`undefined` 才能与「任务体的结果」区分开（回调返回 void
-   *   的入口不依赖这个返回值判断是否执行）。
+   * @returns 任务体返回值。`undefined` = **明确的跳过**（锁被另一实例持有，任务体未执行）；Redis 异常 / 抢锁超时（fail-open）时任务体照常执行，返回其实际结果 —— 因此只有回调返回**非 void** 时，`undefined` 才能与「任务体的结果」区分开（回调返回 void 的入口不依赖这个返回值判断是否执行）。
    */
   async runExclusive<T>(
     taskName: string,

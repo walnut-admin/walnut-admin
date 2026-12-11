@@ -8,22 +8,13 @@ import { validateConfig } from '@walnut-server/config/validation'
 import { describe, expect, it } from 'vitest'
 
 /**
- * L5：RLS 引导密码生产防呆（apps/docs/src/zh-CN/content/plans/data-scope-remediation-plan.md §4.1 / 批 6）。
- *
+ * L5：RLS 引导密码生产防呆（apps/docs/src/zh-CN/content/plans/data-scope-remediation-plan.md §4.1）。
  * 两层：
- * 1. 纯函数三分支 —— development（引导密码放行）/ stage（引导密码抛）/ production
- *    （强密码放行，引导密码抛）；
- * 2. 单一事实源漂移守卫 —— 迁移 `1793360000000-DataScopePhase3Rls.ts` 内嵌的
- *    `BOOTSTRAP_PASSWORD` 字面量必须等于 `WALNUT_PG_APP_BOOTSTRAP_PASSWORD`。
- *
- * 为什么是文本对账而不是 import：迁移由 typeorm CLI 以 Node 原生类型剥离单独加载
- * （无 tsconfig paths，`@walnut-server/*` 解析不到），无法 import config 侧常量；
- * 两处各留字面量 + 本 spec 对账，与 `dto-entity.drift.spec.ts` /
- * `eslint-data-scope-entities.drift.spec.ts` 的守卫风格一致。
- *
- * 本 spec 放在 apps/api/src 下而非 libs/config 旁边：单测 vitest 只收
- * `apps/api/src/**\/*.spec.ts`（apps/api/vitest.config.ts），验证 libs 纯函数的
- * spec 一律放这里（先例：common/repository/data-scope.rls.spec.ts 测 libs/db）。
+ * 1. 纯函数三分支 —— development（引导密码放行）/ stage（引导密码抛）/ production（强密码放行，引导密码抛）；
+ * 2. 单一事实源漂移守卫 —— 迁移 `1793360000000-DataScopePhase3Rls.ts` 内嵌的 `BOOTSTRAP_PASSWORD` 字面量必须等于 `WALNUT_PG_APP_BOOTSTRAP_PASSWORD`。
+ * 为什么是文本对账而不是 import：迁移由 typeorm CLI 以 Node 原生类型剥离单独加载（无 tsconfig paths，`@walnut-server/*` 解析不到），无法 import config 侧常量；
+ * 两处各留字面量 + 本 spec 对账，与 `dto-entity.drift.spec.ts` /`eslint-data-scope-entities.drift.spec.ts` 的守卫风格一致。
+ * 本 spec 放在 apps/api/src 下而非 libs/config 旁边：单测 vitest 只收 `apps/api/src/**\/*.spec.ts`（apps/api/vitest.config.ts），验证 libs 纯函数的 spec 一律放这里（先例：common/repository/data-scope.rls.spec.ts 测 libs/db）。
  */
 
 describe('assertWalnutPgAppBootstrapPassword（L5 生产防呆）', () => {

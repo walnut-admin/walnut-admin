@@ -11,17 +11,11 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * P1-5（2026-12-11）：会话管理 API（真实 HTTP 全链）。
- *
+ * 会话管理 API（真实 HTTP 全链）。
  * 覆盖：
- * - `GET /auth/sessions`：当前用户现役会话可见、`current=true`、realm/clientType 落地、
- *   clientType 过滤；
- * - `POST /auth/sessions/revoke-all`：`keepCurrent=true` 保留当前会话（旧 AT 仍可用），
- *   `keepCurrent=false` 全端登出后旧 AT 下一次请求即 40101（不等 AT 过期）。
- *
- * 策略 / 绝对上限 / reuse detection 的分支在 `refresh.reuse.spec.ts` 与
- * `client-policy.service.spec.ts` 用本地 fixture 覆盖（需要精确构造 RT 行时间戳，
- * 放在 HTTP 层反而会引入对时序的赌注）。
+ * `GET /auth/sessions`：当前用户现役会话可见、`current=true`、realm/clientType 落地、clientType 过滤；
+ * `POST /auth/sessions/revoke-all`：`keepCurrent=true` 保留当前会话（旧 AT 仍可用），`keepCurrent=false` 全端登出后旧 AT 下一次请求即 40101（不等 AT 过期）。
+ * 策略 / 绝对上限 / reuse detection 的分支在 `refresh.reuse.spec.ts` 与 `client-policy.service.spec.ts` 用本地 fixture 覆盖（需要精确构造 RT 行时间戳，放在 HTTP 层反而会引入对时序的赌注）。
  */
 
 interface SessionItem {
@@ -99,7 +93,7 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
   })
 
   it('同设备跨端：miniapp + admin-web 并存；按 sid 踢 miniapp 不影响 admin-web（P1-5）', async () => {
-    // 端侧登录（P1-8）尚未提供第二个 HTTP 登录入口 —— 这里直接落一条同设备 miniapp
+    // 端侧登录尚未提供第二个 HTTP 登录入口 —— 这里直接落一条同设备 miniapp
     // RT 行（等价于未来 app 端登录的存储形态），验证唯一索引 / 会话列表 / 按 sid 精确踢。
     const miniSid = randomUUID()
     await api.pgDataSource.query(

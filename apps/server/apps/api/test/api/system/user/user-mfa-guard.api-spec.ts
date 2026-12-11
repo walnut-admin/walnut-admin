@@ -16,20 +16,13 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/a
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * MFA guard 在 HTTP 全链上的三条信任边界（与 `libs/guards/.../mfa.guard.spec.ts` 的
- * 分支一一对照，但这里是真实缓存 / 真实 JWT payload / 真实 Redis 键）：
- *
- * | 场景 | 期望 | 观测点 |
- * |------|------|--------|
- * | 本设备 verified 缓存命中 | 20000 | `AUTH:MFA:VERIFIED:<user>:<device>` 键存在 |
- * | 本设备 verified 缓存被删 | **40115** | 键消失 + body.code |
- * | **A 设备的 verified 不覆盖 B 设备** | B=**40115** 且 A 同时 20000 | 两个 deviceId 的键各自独立 |
- * | **visitor 角色跳过**（P4） | 20000 | 缓存键**始终不存在**（不是缓存命中的侥幸） |
- * | 对照：同用户 switchable+root、mfa_setup=false | **40114** | 同一设备、同一端点，只换当前角色 |
- *
- * 用例顺序有依赖（vitest 按声明序执行）：1–3 在设备 A 上跑 root 用户；4–5 在设备 B 上
- * 依次登录 visitor / 切回 root 的同一用户 —— 后者只改 `current_role_id`，把「visitor 是
- * 一个角色特例，不是用户/设备特例」钉住。
+ * 场景：期望：观测点
+ * 本设备 verified 缓存命中：20000：`AUTH:MFA:VERIFIED:<user>:<device>` 键存在
+ * 本设备 verified 缓存被删：**40115**：键消失 + body.code
+ * **A 设备的 verified 不覆盖 B 设备**：B=**40115** 且 A 同时 20000：两个 deviceId 的键各自独立
+ * **visitor 角色跳过**：20000：缓存键**始终不存在**（不是缓存命中的侥幸）
+ * 对照：同用户 switchable+root、mfa_setup=false：**40114**：同一设备、同一端点，只换当前角色
+ * 用例顺序有依赖（vitest 按声明序执行）：1–3 在设备 A 上跑 root 用户；4–5 在设备 B 上依次登录 visitor / 切回 root 的同一用户 —— 后者只改 `current_role_id`，把「visitor 是一个角色特例，不是用户/设备特例」钉住。
  */
 
 describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP 全链）', () => {
@@ -38,7 +31,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
   let apiA: WalnutApiClient
   /** 设备 B（同用户第二设备 / visitor 登录复用） */
   let apiB: WalnutApiClient
-  /** 设备 C（P1 负向：GLOBAL COMBINE + [visitor,root] + current=visitor） */
+  /** 设备 C（负向：GLOBAL COMBINE + [visitor,root] + current=visitor） */
   let apiC: WalnutApiClient
 
   const seed8 = randomUUID().slice(0, 8)
@@ -46,7 +39,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
   let rootFixture: WalnutRootUserFixture | null = null
   /** visitor 用例的同一用户（先 visitor，再切回 root 做对照） */
   let switchFixture: WalnutRootUserFixture | null = null
-  /** P1 负向用例的独立用户（junction=[visitor,root]，current=visitor，行值 SWITCH） */
+  /** 负向用例的独立用户（junction=[visitor,root]，current=visitor，行值 SWITCH） */
   let attackFixture: WalnutRootUserFixture | null = null
   let tokensA: WalnutAuthTokens | null = null
   let tokensB: WalnutAuthTokens | null = null
@@ -83,13 +76,9 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
 
   /**
    * 登录 / 重新登录。
-   *
    * 两个必须先做的动作：
-   * 1. 已经带着登录态时先走**真实 signout** —— login/finish 的 duplicate 判据是
-   *    「(userId, deviceId) 存在未撤销 RT 行」（refresh.shared.service generateRefreshToken），
-   *    同设备同用户重登否则是 40109 DuplicateSignIn（permission-chain 同款手法）；
-   * 2. 清 auth 再用 anon 单因子签名 —— 登录链是 JwtFree，带登录态会按双因子签名算，服务端
-   *    按单因子校验 ⇒ 40112。
+   * 1. 已经带着登录态时先走**真实 signout** —— login/finish 的 duplicate 判据是「(userId, deviceId) 存在未撤销 RT 行」（refresh.shared.service generateRefreshToken），同设备同用户重登否则是 40109 DuplicateSignIn（permission-chain 同款手法）；
+   * 2. 清 auth 再用 anon 单因子签名 —— 登录链是 JwtFree，带登录态会按双因子签名算，服务端按单因子校验 ⇒ 40112。
    */
   async function loginOn(
     client: WalnutApiClient,
@@ -106,7 +95,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     return tokens
   }
 
-  /** P1-1：role_name 在 realm 内唯一；admin realm 已有 visitor 行就复用，没有才现建 */
+  /** role_name 在 realm 内唯一；admin realm 已有 visitor 行就复用，没有才现建 */
   async function ensureVisitorRoleId(): Promise<string> {
     const existing: Array<{ id: string }> = await apiA.pgDataSource.query(
       'SELECT id FROM sys_role WHERE role_name = $1 AND realm = $2',
@@ -208,7 +197,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
   it('设备 A：verified 缓存命中 ⇒ 20000（缓存键在 Redis 里真实存在）', async () => {
     expect(apiA.deviceId).not.toBe('')
 
-    // 登录时固化的 payload：mfa_setup=true（P5 放行）、mfaVerified=false（走 P7 缓存腿）
+    // 登录时固化的 payload：mfa_setup=true（放行）、mfaVerified=false（走缓存腿）
     const payload = JSON.parse(
       Buffer.from(tokensA?.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
     ) as { mfaSetup: boolean; mfaVerified: boolean }
@@ -252,7 +241,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
   })
 
   it('visitor 角色跳过 MFA：effective SWITCH + current=visitor，无 verified 缓存（且 mfa_setup=false）仍 20000', async () => {
-    // visitor 豁免只在 **effective SWITCH + current=visitor** 成立（AUTHZ-01 口径）。
+    // visitor 豁免只在 **effective SWITCH + current=visitor** 成立（口径）。
     // 零配置默认是 GLOBAL COMBINE，必须显式把 app.functional.role 配成 SWITCH 才是
     // 「合法 visitor」；否则会被当作全角色生效（MFA 不得跳过）。
     const restore = await overrideAppSettings(app, {
@@ -281,7 +270,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
 
       expect(await probe(apiB)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
 
-      // 跳过是 P4 短路 —— 请求过程不会顺手写 verified 缓存
+      // 跳过是短路 —— 请求过程不会顺手写 verified 缓存
       expect(await cacheMfa().getVerifiedCache(switchFixture!.userId, apiB.deviceId)).toBeNull()
       expect(await apiB.hasWalnutCacheKey(mfaCacheKey(switchFixture!.userId, apiB.deviceId))).toBe(
         false,

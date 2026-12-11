@@ -18,18 +18,13 @@ import { createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
- * L1（2026-11-27）：锁屏密码全套 server 侧回归 —— Q10 信封 / 计次退避 / fallback verify /
- * 登录即解锁 / 管理员重置 / D1 D2 缺陷。
- *
- * 与既有 `user-lock.api-spec.ts`（read + lock/unlock baseline）互补：本文件只覆盖 L1 新增与
- * 修复面，全部走真实 HTTP 全链（device → CAP → sign → JWT → MFA → Lock → Tx）。
- *
+ * L1：锁屏密码全套 server 侧回归 —— Q10 信封 / 计次退避 / fallback verify /登录即解锁 / 管理员重置缺陷。
+ * 与既有 `user-lock.api-spec.ts`（read + lock/unlock baseline）互补：本文件只覆盖 L1 新增与修复面，全部走真实 HTTP 全链（device → CAP → sign → JWT → MFA → Lock → Tx）。
  * 关键口径：
- * - **计次落在独立事务**：解锁失败会回滚请求事务，但 `lock_pwd_fail_count` 必须留下；
- * - **退避曲线**真源在 `lock-pwd-backoff.ts`（阈值 5、30s→1m→…→30m 封顶），这里读 DB 断言；
- * - **fallback 不签 token**：verify/finish 只解锁，不新建会话（规避 DuplicateSignIn）；
- * - **方案②**：完整登录成功 ⇒ 按 lockCrossDevice 解锁（跨设备=全解，单设备=只解本台）。
- *
+ * **计次落在独立事务**：解锁失败会回滚请求事务，但 `lock_pwd_fail_count` 必须留下；
+ * **退避曲线**真源在 `lock-pwd-backoff.ts`（阈值 5、30s→1m→…→30m 封顶），这里读 DB 断言；
+ * **fallback 不签 token**：verify/finish 只解锁，不新建会话（规避 DuplicateSignIn）；
+ * **方案②**：完整登录成功 ⇒ 按 lockCrossDevice 解锁（跨设备=全解，单设备=只解本台）。
  * 测试不得出现真实密钥字面量：RSA 公钥从运行中的 app key 读，AES key 每次随机。
  */
 
@@ -277,7 +272,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     const data = bodyOf<LockStatus>(readRes).data
     expect(data.lockMode).toBe('security')
     expect(data.lockPwdSet).toBe(true)
-    // R1/D9：hash 永不出响应
+    // R1：hash 永不出响应
     expect(Object.hasOwn(data, 'lockPwdHash')).toBe(false)
   })
 

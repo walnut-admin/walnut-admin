@@ -2,17 +2,11 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColum
 
 /**
  * sys_dept —— 部门（组织架构树）的 PostgreSQL 实体。
- *
- * - 邻接表形态：`parent_id` 自引用（根节点 NULL），子树查询走递归 CTE
- *   （`dept.basic.repository.ts` 的 `findSubtreeById`，`CYCLE` 环保护），
- *   不做 ancestors 逗号路径串（area 批定案：移动部门无级联写放大）。
- * - 自引用 FK `fk_dept_parent` ON DELETE **RESTRICT**（对齐 sys_menu.pid 的 Q6 定案）：
- *   有子部门不许删，应用层先给受控错误，FK 是最后防线。
- * - `dept_code` 是业务唯一键（`uq_dept_code`），`dept_name` 不做库级唯一（同名部门可在
- *   不同父节点下成立）。
- * - `idx_dept_parent` 是 partial index（WHERE parent_id IS NOT NULL，对齐 idx_menu_pid）：
- *   根节点不进索引。
- * - `status` 的 CHECK（enabled/disabled）在 migration；列默认与实体的 `default` 同源。
+ * 邻接表形态：`parent_id` 自引用（根节点 NULL），子树查询走递归 CTE（`dept.basic.repository.ts` 的 `findSubtreeById`，`CYCLE` 环保护），不做 ancestors 逗号路径串（area 批定案：移动部门无级联写放大）。
+ * 自引用 FK `fk_dept_parent` ON DELETE **RESTRICT**（对齐 sys_menu.pid 的 Q6 定案）：有子部门不许删，应用层先给受控错误，FK 是最后防线。
+ * `dept_code` 是业务唯一键（`uq_dept_code`），`dept_name` 不做库级唯一（同名部门可在不同父节点下成立）。
+ * `idx_dept_parent` 是 partial index（WHERE parent_id IS NOT NULL，对齐 idx_menu_pid）：根节点不进索引。
+ * `status` 的 CHECK（enabled/disabled）在 migration；列默认与实体的 `default` 同源。
  */
 @Index('uq_dept_code', ['deptCode'], { unique: true })
 @Index('idx_dept_parent', ['parentId'], { where: '"parent_id" IS NOT NULL' })

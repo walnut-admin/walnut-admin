@@ -6,16 +6,10 @@ import { isWalnutAdminBlacklistedPath } from '@walnut-server/guards'
 import { SharedIpService } from '@walnut-server/ip'
 
 /**
- * P1-11 修复（2026-10-28）：永久黑名单路径的自动拉黑。
- *
+ * 修复：永久黑名单路径的自动拉黑。
  * 为什么是中间件而不是 security.guard：
- * - security.guard 是 Nest 路由守卫，**未命中任何路由的请求不执行 guard 链**
- *   （Nest 的 not-found handler 直接抛 NotFoundException）—— 扫描器打的裸路径
- *   `/admin`、带 API 前缀的 `/w/v1/admin` 都走不到 guard，原 `addToPermanentBlackList`
- *   分支永远不可达。
- * - 中间件对全部请求执行（`forRoutes('*')`），在 strip `/{prefix}/v{version}` 后按
- *   guard 导出的同一份黑名单常量判定；命中 → 拉黑 realIp + 40610。
- *
+ * security.guard 是 Nest 路由守卫，**未命中任何路由的请求不执行 guard 链**（Nest 的 not-found handler 直接抛 NotFoundException）—— 扫描器打的裸路径 `/admin`、带 API 前缀的 `/w/v1/admin` 都走不到 guard，原 `addToPermanentBlackList` 分支永远不可达。
+ * 中间件对全部请求执行（`forRoutes('*')`），在 strip `/{prefix}/v{version}` 后按 guard 导出的同一份黑名单常量判定；命中 → 拉黑 realIp + 40610。
  * guard 内的同款检查保留（已路由的请求双保险，复用同一判定函数）。
  */
 @Injectable()

@@ -10,18 +10,10 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/a
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * B 段：`app/monitor/cache`（read/list/delete/clear，@HasRole([root,developer]) OR）+
- * `app/monitor/server` 八个只读端点冒烟。
- *
- * 缓存用例：经 AppTechCacheService.set 造真实 Redis 键（`WALNUT_CACHE_<key>`，shared
- * 类型）→ read/list 命中 → delete 后键消失。单条 delete 与 clear 共用保护集
- * （built-in/auth/system）：受保护类型的键 → 40099 且键原样保留，shared/controller 照常删。
- * `clear` 只清非保护类型 —— 放在最后一个用例：断言本轮 shared 键被清、AUTH 类型的
- * MFA verified 键幸存；全局副作用兜底为本 spec 结束后即关闭 app（集成轮内串行，无并行
- * spec 受影响）。
- *
- * server 用例：cpu/mem/os/sys/disk/battery/time/network 断言形状非空（battery 在无电池
- * 主机上字段可为 null，只断言对象形状）。
+ * B 段：`app/monitor/cache`（read/list/delete/clear，@HasRole([root,developer]) OR）+`app/monitor/server` 八个只读端点冒烟。
+ * 缓存用例：经 AppTechCacheService.set 造真实 Redis 键（`WALNUT_CACHE_<key>`，shared 类型）→ read/list 命中 → delete 后键消失。单条 delete 与 clear 共用保护集（built-in/auth/system）：受保护类型的键 → 40099 且键原样保留，shared/controller 照常删。
+ * `clear` 只清非保护类型 —— 放在最后一个用例：断言本轮 shared 键被清、AUTH 类型的 MFA verified 键幸存；全局副作用兜底为本 spec 结束后即关闭 app（集成轮内串行，无并行 spec 受影响）。
+ * server 用例：cpu/mem/os/sys/disk/battery/time/network 断言形状非空（battery 在无电池主机上字段可为 null，只断言对象形状）。
  */
 
 const seed8 = randomUUID().slice(0, 8)

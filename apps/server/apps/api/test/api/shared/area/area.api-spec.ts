@@ -12,19 +12,9 @@ import { createApiApp } from '../../helpers/create-api-app'
 
 /**
  * B 段：`shared/area` children/feedback 只读冒烟（root 直通权限点 system:area:*）。
- *
- * 集成库 shared_area 每轮 drop 后为空表（真实 66 万行 ETL 数据不进集成轮）—— 自建一套
- * 三级行（95 省 → 9501 市 → 950102 区，代码位数字形对齐真实数据的 2/4/6 位，与 int-spec
- * 的 91/77 数据集无交集）。service 按层级把结果整层写进 Redis（`SHARED:AREA:*`，跨轮
- * 共享）—— beforeAll 先清层级缓存保证从冷态回源，afterAll 删行 + 再清缓存。
- *
- * feedback 读端点按真实语义测：向上逐级收集兄弟层组装 depth/isLeaf 回显树（admin 区域
- * 选择器回显形态，int-spec service 层已钉，这里走 HTTP 全链）。
- *
- * 迁移回归：children/feedback 的缓存未命中冷路径曾整层丢字段（B4 把 Mongo `.lean()`
- * 普通对象换成无 @Expose 的 PG 实体，全局 ClassSerializer 剥成 `[{}]`）—— 已在
- * repo.findChildrenByPcode 最小修复（投影回普通对象），本 spec 的冷态 children 与
- * feedback 用例即该修复的回归守卫。
+ * 集成库 shared_area 每轮 drop 后为空表（真实 66 万行 ETL 数据不进集成轮）—— 自建一套三级行（95 省 → 9501 市 → 950102 区，代码位数字形对齐真实数据的 2/4/6 位，与 int-spec 的 91/77 数据集无交集）。service 按层级把结果整层写进 Redis（`SHARED:AREA:*`，跨轮共享）—— beforeAll 先清层级缓存保证从冷态回源，afterAll 删行 + 再清缓存。
+ * feedback 读端点按真实语义测：向上逐级收集兄弟层组装 depth/isLeaf 回显树（admin 区域选择器回显形态，int-spec service 层已钉，这里走 HTTP 全链）。
+ * 迁移回归：children/feedback 的缓存未命中冷路径曾整层丢字段（B4 把 Mongo `.lean()` 普通对象换成无 @Expose 的 PG 实体，全局 ClassSerializer 剥成 `[{}]`）—— 已在 repo.findChildrenByPcode 最小修复（投影回普通对象），本 spec 的冷态 children 与 feedback 用例即该修复的回归守卫。
  */
 
 interface AreaRow {

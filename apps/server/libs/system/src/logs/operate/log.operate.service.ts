@@ -39,10 +39,7 @@ export class SysLogOperateService {
 
   /**
    * @description list operate logs (controller: list)
-   *
-   * Mongo 版 list 带 $project 只出 9 列；PG 版走基类默认列表（列白名单 +
-   * COUNT(*) OVER() 单趟），出参全列由响应 DTO 的 Expose 面收口（快照列 /
-   * Mongo _id 已在 Safe 层剔除）。
+   * Mongo 版 list 带 $project 只出 9 列；PG 版走基类默认列表（列白名单 +COUNT(*) OVER() 单趟），出参全列由响应 DTO 的 Expose 面收口（快照列 / Mongo _id 已在 Safe 层剔除）。
    */
   async list(params: SysLogOperateDTOListRequest) {
     return this.logOperateBasicRepo.list(params)
@@ -57,10 +54,7 @@ export class SysLogOperateService {
 
   /**
    * @description get device by log operate id (controller: getDeviceByLogOperateId)
-   *
-   * 松引用反查：deviceId 是业务键（sys_device.device_id 全表唯一，Q5 定案），
-   * 找不到设备行返回 null（Mongo 版 device 为 null 时 controller 侧
-   * `.toObject()` 直接 TypeError 500，这里收敛为受控空值）。
+   * 松引用反查：deviceId 是业务键（sys_device.device_id 全表唯一，Q5 定案），找不到设备行返回 null（Mongo 版 device 为 null 时 controller 侧 `.toObject()` 直接 TypeError 500，这里收敛为受控空值）。
    */
   async getDeviceByLogOperateId(id: string) {
     const target = await this.logOperateBasicRepo.readById(id)

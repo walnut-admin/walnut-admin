@@ -10,7 +10,7 @@ import { createSwaggerDocument } from '@/common/swagger/swagger.document'
 import { AppTechHealthController, getDiskHealthCheckPath } from '../health.controller'
 import { AppTechHealthProbeService } from '../health.probe.service'
 
-// P3-22：disk 健康检查路径此前硬编码 `C:/`，非 Windows 部署恒失败（DiskHealthIndicator
+// disk 健康检查路径此前硬编码 `C:/`，非 Windows 部署恒失败（DiskHealthIndicator
 // 抛错 → 全局兜底 50000）。单测钉住平台分支；HTTP 层的「受控二值」仍由 health.api-spec 覆盖。
 describe('app/health disk 根路径（P3-22 跨平台）', () => {
   it('win32 → 系统盘 C:/', () => {
@@ -25,15 +25,10 @@ describe('app/health disk 根路径（P3-22 跨平台）', () => {
 
 /**
  * F-09 / 裁决 Q5-a：health 五个端点的 swagger 声明覆盖 terminus 默认值。
- *
  * 两个失真点各自有用例：
- * 1. terminus `@HealthCheck()` 自带 `503`，而本仓实现失败时是 HTTP 200 + code 50000
- *    （全局异常过滤器兜底）—— 声明 503 会让编排方判活误判；
- * 2. terminus 声明的 `{status, info, details, error}` 外壳不是本仓的响应形状：真实响应是
- *    统一壳 `{code, msg, data}`，`data` 是 `{ <indicator>: { status, ... } }`。
- *
- * 断言落在 `createSwaggerDocument` 的产物上（关掉 terminus 默认声明的那半边也必须被证伪，
- * 只改装饰器不算修完）。
+ * 1. terminus `@HealthCheck()` 自带 `503`，而本仓实现失败时是 HTTP 200 + code 50000（全局异常过滤器兜底）—— 声明 503 会让编排方判活误判；
+ * 2. terminus 声明的 `{status, info, details, error}` 外壳不是本仓的响应形状：真实响应是统一壳 `{code, msg, data}`，`data` 是 `{ <indicator>: { status, ... } }`。
+ * 断言落在 `createSwaggerDocument` 的产物上（关掉 terminus 默认声明的那半边也必须被证伪，只改装饰器不算修完）。
  */
 const HEALTH_ENDPOINTS = [
   { path: '/app/health/network', indicator: 'baidu' },

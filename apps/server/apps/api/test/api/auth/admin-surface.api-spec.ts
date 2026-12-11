@@ -13,13 +13,10 @@ import { createApiApp } from '../helpers/create-api-app'
 
 /**
  * F 段：管理面（role/menu/user/device 之外的）关键拒绝面与撤销即时性。
- *
- * - `/auth/keys` 是 **@HasRole(root|developer)**，不是权限点 —— admin/visitor 命中 40106；
- * - `/app/key/current/RSA_PAIR` 是权限点 `app:key:read` —— 未授予的管理员 40105；
- * - MFA status / 锁屏重置的身份类管理权限点（`system:user:mfa:totp:updateStatus` /
- *   `system:user:lock:reset`）未授予 → 40105；
- * - 角色整组替换后旧 AT 下一次请求 40120（不等 AT 过期）。
- *
+ * `/auth/keys` 是 **@HasRole(root|developer)**，不是权限点 —— admin/visitor 命中 40106；
+ * `/app/key/current/RSA_PAIR` 是权限点 `app:key:read` —— 未授予的管理员 40105；
+ * MFA status / 锁屏重置的身份类管理权限点（`system:user:mfa:totp:updateStatus` /`system:user:lock:reset`）未授予 → 40105；
+ * 角色整组替换后旧 AT 下一次请求 40120（不等 AT 过期）。
  * role/menu/user/device 的权限点拒绝矩阵由 `authorization-matrix.api-spec.ts` 覆盖；
  * `40306` 在本仓不存在（4xx 段只有 40300 FORBIDDEN，且由 DataScopeContextMissing 使用）。
  */

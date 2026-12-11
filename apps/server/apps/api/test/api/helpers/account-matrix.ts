@@ -16,33 +16,12 @@ import { performHttpOpaqueLogin } from './auth-login'
 
 /**
  * 仿生产账号矩阵（integration / api spec 共用夹具）。
- *
- * 目标：让「权限接口全流程」的用例不必每次自己拼用户 / 角色 / 菜单 / MFA，
- * 而是拿到一组固定 UUID、行为可预期的账号：
- *
- * | key              | 角色 / 状态                                     | 预期                               |
- * |------------------|--------------------------------------------------|------------------------------------|
- * | root             | root（COMBINE 短路）                             | 全权限                              |
- * | developer        | developer（seed 角色）                           | seed 授予的 app:setting:* 等        |
- * | delegatedAdmin   | 受限委派管理员（system:user:update，无授安全角色）| 能改用户，不能授 root/developer      |
- * | admin            | 普通管理员（用户/角色只读 + setting 读）           | 常规管理只读                        |
- * | visitorOnly      | visitor（SWITCH）                                | 仅 visitor 白名单（:list / :read）  |
- * | visitorBusiness  | visitor + 业务角色（COMBINE）                     | 业务权限按角色合并                  |
- * | multiRole        | 两个业务角色（按 role_id ASC 排序）               | 验证多角色顺序                      |
- * | disabled         | status=false                                     | 登录被拒（40103 UserBannedToSignin）|
- * | totp             | 已启用 TOTP（secret 可现算验证码）                | 登录后需 MFA 验证                   |
- * | webauthn         | 已启用 WebAuthn（注册态）                         | 需真实浏览器凭证，脚本只做形状/负路径 |
- * | locked           | 锁屏密码退避锁定（sys_user_lock）                 | unlock/verify 进入退避（40000 + meta）|
- *
+ * key：角色 / 状态：预期
+ * root：root（COMBINE 短路）：全权限
+ * developer：developer（seed 角色）：seed 授予的 app:setting:* 等
+ * delegatedAdmin：受限委派管理员（system:user:update，无授安全角色）：能改用户，不能授 root/developer
  * 设计约束：
- * - **固定 UUID**：同一 run 内可重复调用（upsert + 删后重建 junction/MFA/lock），
- *   跨 run 由独立库隔离；
- * - **用户名带 run 后缀**：`it-matrix-<key>-<runId>` —— 风险缓存（`risk:user:<userName>`）
- *   不经过 `WALNUT_CACHE_` 前缀，带 run 后缀避免并发 run 互相读取登录失败计数；
- * - **不进 globalSetup**：库级 seed 只灌参考数据；账号矩阵由用例 beforeAll 显式创建、
- *   afterAll 调 `cleanupAccountMatrix` 清理（含 Redis 键与可选的设备行）；
- * - **密码走真实 OPAQUE 注册链**：口令身份与生产同一条写腿（`AuthOpaqueCoreService.finishRegister`），
- *   不是往 `sys_user_identity` 里塞假记录。
+ * **固定 UUID**：同一 run 内可重复调用（upsert + 删后重建 junction/MFA/lock），跨 run 由独立库隔离；**用户名带 run 后缀**：`it-matrix-<key>-<runId>` —— 风险缓存（`risk:user:<userName>`） 不经过 `WALNUT_CACHE_` 前缀，带 run 后缀避免并发 run 互相读取登录失败计数；**不进 globalSetup**：库级 seed 只灌参考数据；账号矩阵由用例 beforeAll 显式创建、afterAll 调 `cleanupAccountMatrix` 清理（含 Redis 键与可选的设备行）；**密码走真实 OPAQUE 注册链**：口令身份与生产同一条写腿（`AuthOpaqueCoreService.finishRegister`），不是往 `sys_user_identity` 里塞假记录。
  */
 
 export type MatrixAccountKey =
@@ -253,7 +232,7 @@ async function registerMatrixPassword(
     identifiers: { client: userName, server: appName },
   })
 
-  // P1-14 语义：按 userId upsert password identity（重复调用是「重设同一口令」）
+  // 语义：按 userId upsert password identity（重复调用是「重设同一口令」）
   await opaqueCore.finishRegister(userId, registrationRecord, ds.manager)
 }
 
@@ -372,10 +351,7 @@ export async function seedAccountMatrix(app: NestExpressApplication): Promise<Ac
 
   /**
    * 按角色名取 admin realm 的角色；不存在就重建。
-   *
-   * 为什么不能只 SELECT：`registerRootUserFixture` 的 afterAll 会删它复用的 root 角色
-   * （id 来自 `SELECT ... WHERE role_name = 'root'`），同轮稍后的 spec 就可能看不到
-   * seed root。这里按名幂等兜底（realm 内唯一索引保证并发/重复调用收敛）。
+   * 为什么不能只 SELECT：`registerRootUserFixture` 的 afterAll 会删它复用的 root 角色（id 来自 `SELECT ... WHERE role_name = 'root'`），同轮稍后的 spec 就可能看不到 seed root。这里按名幂等兜底（realm 内唯一索引保证并发/重复调用收敛）。
    */
   async function ensureSeededRole(roleName: string): Promise<string> {
     const existing: Array<{ id: string }> = await ds.query(
@@ -661,10 +637,8 @@ export async function seedAccountMatrix(app: NestExpressApplication): Promise<Ac
 
 /**
  * 登录矩阵账号：真实 OPAQUE 握手 + HTTP 登录；默认按需种 MFA verified 缓存。
- *
- * - `totp` / `webauthn` 账号默认 **不** 种 verified 缓存（留给用例验证 MFA 链路）；
- * - 其他账号默认种缓存（否则受保护端点会被 40115/40114 拦住），可用
- *   `{ seedMfaVerified: false }` 关掉。
+ * `totp` / `webauthn` 账号默认 **不** 种 verified 缓存（留给用例验证 MFA 链路）；
+ * 其他账号默认种缓存（否则受保护端点会被 40115/40114 拦住），可用 `{ seedMfaVerified: false }` 关掉。
  */
 export async function loginMatrixAccount(
   app: NestExpressApplication,

@@ -3,16 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { walkModuleGraph } from './module-graph'
 
 /**
- * G2 —— APP_GUARD 的 **12 元黄金序列**（拍板 D1：一条都不动）。
- *
- * 顺序真源不是 app.module.ts 一个文件，而是「**模块被扫描的顺序** × 模块内 providers 数组序」：
- * Scanner.insertProvider 在扫到某模块时把 enhancer 追加进 applicationProvidersApplyMap
- * （scanner.js:262-291），而模块扫描是**前序 DFS**（根模块先于 imports，scanner.js:44-95）。
- *
- * 所以第 12 位（Throttler）住在 tech.module.ts 里也照样排在 Lock 之后 —— 这正是 R1 的 C1：
- * 把 CAP 的两条单独挪进一个被 import 的模块，CAP 会掉到 JWT 之后，语义直接反转。
+ * G2 —— APP_GUARD 的 **12 元黄金序列**（拍板：一条都不动）。
+ * 顺序真源不是 app.module.ts 一个文件，而是「**模块被扫描的顺序** × 模块内 providers 数组序」：Scanner.insertProvider 在扫到某模块时把 enhancer 追加进 applicationProvidersApplyMap（scanner.js:262-291），而模块扫描是**前序 DFS**（根模块先于 imports，scanner.js:44-95）。
+ * 所以第 12 位（Throttler）住在 tech.module.ts 里也照样排在 Lock 之后 —— 这正是 R1 的 C1：把 CAP 的两条单独挪进一个被 import 的模块，CAP 会掉到 JWT 之后，语义直接反转。
  * 本 spec 用**模块图走查**复算这个顺序，因此它拦得住「搬了但搬错位置」。
- *
  * 为什么静态解析而不是 import AppModule：见 module-graph.ts 头注释（求值期副作用）。
  */
 

@@ -20,18 +20,9 @@ export interface ISysDeletedRecoverRequest {
 export type ISysDeletedListRequest = IWalnutAdminRequestList<Partial<SysDeletedEntity>>
 
 /**
- * 回收站服务（B9 起 PG 单轨）：软删写入在 `SysDeletedPgRepoService.createSoftDelete`
- * （pg-base.repository 的 deleteSoftById 统一走它），本服务承接读腿与恢复编排 ——
- *
- * - 恢复按 `modelName` 路由到 `WalnutAdminRecoverableRegistry`（批 7 登记制：各域在
- *   自己的 Nest module 装配期登记，见 libs/system 各子模块 / libs/identity /
- *   app 各域），替代 Mongo 版 `db.model(modelName)` 的运行时动态模型；未注册 modelName
- *   抛受控错误。快照 content 是 jsonb 对象，恢复 = 原表 insert 快照行 + 删除 sys_deleted
- *   行，两步写同一 `em` 事务（recover 端点由 WalnutTxInterceptor 统一 commit/rollback，
- *   任何一步抛错全量回滚、无残留）。
- * - Mongo 版的 `restoreSnapshotContent`（ObjectId hex 逐字段还原）随双轨退役：
- *   B0 起快照即 PG 形态，uuid 引用直存直取，无需还原（phase2 §5.3，sys_deleted
- *   本地存量为 0 已在 Phase 2 定案）。
+ * 回收站服务（B9 起 PG 单轨）：软删写入在 `SysDeletedPgRepoService.createSoftDelete`（pg-base.repository 的 deleteSoftById 统一走它），本服务承接读腿与恢复编排 ——
+ * 恢复按 `modelName` 路由到 `WalnutAdminRecoverableRegistry`（登记制：各域在自己的 Nest module 装配期登记，见 libs/system 各子模块 / libs/identity / app 各域），替代 Mongo 版 `db.model(modelName)` 的运行时动态模型；未注册 modelName 抛受控错误。快照 content 是 jsonb 对象，恢复 = 原表 insert 快照行 + 删除 sys_deleted 行，两步写同一 `em` 事务（recover 端点由 WalnutTxInterceptor 统一 commit/rollback，任何一步抛错全量回滚、无残留）。
+ * Mongo 版的 `restoreSnapshotContent`（ObjectId hex 逐字段还原）随双轨退役：B0 起快照即 PG 形态，uuid 引用直存直取，无需还原（phase2 §5.3，sys_deleted 本地存量为 0 已在 Phase 2 定案）。
  */
 @Injectable()
 export class SysDeletedService {
@@ -151,7 +142,7 @@ export class SysDeletedService {
       })
     }
 
-    // delete from delete collection（同一 em → 与上一步同事务）；P3-9：断言恰好命中 1 行
+    // delete from delete collection（同一 em → 与上一步同事务）；：断言恰好命中 1 行
     await this.deletedBasicRepo.deleteRealById(deleted.id, em, { assertAffected: true })
   }
 }

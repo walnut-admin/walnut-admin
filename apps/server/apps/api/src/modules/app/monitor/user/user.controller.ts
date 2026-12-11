@@ -37,9 +37,9 @@ import {
 
 const { WalnutAdminDecoratorList, WalnutAdminDecoratorRead } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.APP_MONITOR_USER,
-  // C2 / D5：read 的响应面 id 恒有 —— 用响应版 DTO 声明（AppMonitorUserDTO 继续只做派生基座）
+  // C2：read 的响应面 id 恒有 —— 用响应版 DTO 声明（AppMonitorUserDTO 继续只做派生基座）
   DTO: AppMonitorUserDTOResponse,
-  // list 行是 RealPartialType(AppMonitorUserDTO)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
+  // list 行是 RealPartialType(AppMonitorUserDTO)：字段集一致、全部可选 + 主键 id 必填（收尾）。
   listResponseDTO: AppMonitorUserDTOListResponse,
 })
 
@@ -57,20 +57,9 @@ export class AppMonitorUserController {
   ) {}
 
   /**
-   * F-47（2026-11，安全纵深）：`POST state` 的 `userId` 是**客户端自报的身份声明**，
-   * 而该端点 Sign / JWT / CAP / Device 四个守卫全 Free（匿名心跳必须可用）——
-   * 旧实现直接把它写进 `app_monitor_user.user_id`，等于任何人都能把任意用户 ID 挂到
-   * 自己的监控行上：在线列表会把受害者显示成在线、`sys_user_device` 会被写成
-   * 「受害者 + 攻击者设备」、`auth=false` 心跳还能反向清掉别人的关联。
-   *
-   * 现在的口径：**只有携带通过验签的 AT 时才采信 userId**，否则忽略该字段（心跳照常
-   * 更新 focus / left / currentRouter，只是不关联用户）。这里只做「验签 + 过期」
-   * （tokenService.verifyAccessToken，与 socket 握手同一把尺），会话键存在性由
-   * 其它需要认证的端点把关 —— 本端点要冒的风险只有「把一个 userId 挂到自己那一行」，
-   * 而一枚验签通过的 AT 已经证明调用方持有该用户的令牌。
-   *
-   * 注意：`auth` 字段仍是客户端自报（本轮不动）—— 它只影响列表上的「已登录」标记，
-   * 不参与任何数据关联；真正的用户关联只看 userId。
+   * F-47（安全纵深）：`POST state` 的 `userId` 是**客户端自报的身份声明**，而该端点 Sign / JWT / CAP / Device 四个守卫全 Free（匿名心跳必须可用）——旧实现直接把它写进 `app_monitor_user.user_id`，等于任何人都能把任意用户 ID 挂到自己的监控行上：在线列表会把受害者显示成在线、`sys_user_device` 会被写成「受害者 + 攻击者设备」、`auth=false` 心跳还能反向清掉别人的关联。
+   * 现在的口径：**只有携带通过验签的 AT 时才采信 userId**，否则忽略该字段（心跳照常更新 focus / left / currentRouter，只是不关联用户）。这里只做「验签 + 过期」（tokenService.verifyAccessToken，与 socket 握手同一把尺），会话键存在性由其它需要认证的端点把关 —— 本端点要冒的风险只有「把一个 userId 挂到自己那一行」，而一枚验签通过的 AT 已经证明调用方持有该用户的令牌。
+   * 注意：`auth` 字段仍是客户端自报（本轮不动）—— 它只影响列表上的「已登录」标记，不参与任何数据关联；真正的用户关联只看 userId。
    */
   private async resolveVerifiedUserId(req: IWalnutAdminExpressRequest) {
     const authorization = req.headers?.[RequestHeaders.AUTHORIZATION.toLowerCase()] as
@@ -145,7 +134,7 @@ export class AppMonitorUserController {
   // 数据权限三期：在线监控心跳是匿名系统通道（无 ALS 描述符也要写 app_monitor_user）
   @WalnutAdminDecoratorDataScopeSystemChannel()
   async monitor(
-    // 批次 8 / B6：**行键**就是它 —— 服务端从签名 Cookie 解析出的设备身份。
+    // **行键**就是它 —— 服务端从签名 Cookie 解析出的设备身份。
     // 请求体里的 deviceId 已被 DTO 白名单摘除（带上来即 40099），visitorId 只作校验。
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,

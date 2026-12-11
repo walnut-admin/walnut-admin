@@ -79,7 +79,6 @@ export class SecurityRiskRateService {
 
   /**
    * Evaluate rate limit risk
-   *
    * @param ip - IP address (required)
    * @param deviceId - Device ID (optional)
    * @param userId - User ID (optional, only available in post-auth stage)
@@ -126,11 +125,9 @@ export class SecurityRiskRateService {
 
   /**
    * Calculate weighted rate limit score
-   *
    * Design:
    * 1. Calculate score for each dimension independently (based on excess ratio)
-   * 2. Use dimension weights for weighted average
-   * 3. Only exceeded dimensions participate in scoring
+   * 2. Use dimension weights for weighted average；3. Only exceeded dimensions participate in scoring
    */
   private calculateRateScore(params: {
     ipCheckResult: IWalnutAdminRateRiskCheckResult | null
@@ -206,13 +203,8 @@ export class SecurityRiskRateService {
 
   /**
    * Calculate score for a single dimension (based on excess ratio)
-   *
    * Formula:
-   * - ratio <= 1.0: 0 points (not exceeded)
-   * - ratio = 1.5: 0.5 points (50% exceeded)
-   * - ratio = 2.0: 0.7 points (100% exceeded)
-   * - ratio >= 3.0: 1.0 points (200% exceeded or more)
-   *
+   * ratio <= 1.0: 0 points (not exceeded)；ratio = 1.5: 0.5 points (50% exceeded)；ratio = 2.0: 0.7 points (100% exceeded)；ratio >= 3.0: 1.0 points (200% exceeded or more)
    * Uses logarithmic curve to avoid linear growth being too aggressive
    */
   private calculateDimensionScore(ratio: number): number {

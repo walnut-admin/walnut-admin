@@ -15,7 +15,7 @@ import { AppKeyService } from './key.service'
  * service 原先直持 model，随迁移补 AppKeyBasicRepository（PG）。消费方 security/rsa 与
  * techniques/task 不动（AppKeyModule 的 exports 面不变）。
  *
- * 批 5：@Global 化 —— libs/rsa 的 SecurityRsaService 在 lib 模块里注入
+ * @Global 化 —— libs/rsa 的 SecurityRsaService 在 lib 模块里注入
  * `WALNUT_ADMIN_KEY_STORE` 端口，绑定必须对其它模块全局可见（同 AppTokenModule 绑
  * WALNUT_ADMIN_TOKEN_TTL 的形态）。`AppKeyService implements IWalnutAdminKeyStore`。
  */

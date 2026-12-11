@@ -16,25 +16,12 @@ import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B2 i18n 聚合 SQL 重写的对账基准（phase2 5.2 / phase3-plan §1 B2）。
- *
- * lang.repo.service 的两条 Mongo 聚合管道迁 PG 后，输出形态必须与 Mongo 版逐字段一致
- * （消费方是 admin 启动时的 locale message 拉取，接口形态不能变）：
- *
- * - findByIdWithLocaleCounts：双 $lookup + $size 计数 → 相关子查询计数（含 value IS NOT
- *   NULL 的 finished 口径）；查无此 lang 返回 undefined 与 Mongo 版 res[0] 一致。
- * - findMessagesByLang：$arrayToObject 动态消息 map → jsonb_object_agg —— value 为 null
- *   的条目产出 `"key": null`（双方一致）；无匹配语言时 Mongo 版 res[0] 为 undefined
- *   （上层 `.data` 即炸），PG 版 COALESCE 兜底为 `{ data: {} }` —— 本套用例按 PG 版
- *   兜底口径断言（phase2 5.2 定案）。
- * - 顺带覆盖 lang list（process = finished/total*100）、locale list 分组聚合
- *（value 模糊 / langId 缺翻译过滤 / 公共 key 过滤）与 locale message 全链路。
- *
- * C10-2 / D9（2026-12-01）后的 fixture 口径：`sys_lang.lang` 是 contract Locale 的封闭
- * 值集（zh_CN / en_US）且 seed 层已灌入这两行（各 947 条语言包），因此本 spec 不再
- * 直插 `b2int_<uuid>` 语言行 —— 那样会撞 DTO/DB 两层校验（DB 侧 23514）。
- * 所有用例改为在 seed 的两个语言上写**唯一种子 key** 的 locale 行，计数断言用
- * 「基线 + 增量」而不是绝对值；afterEach 按 key 前缀清掉本轮行，语言行保持不动
- * （删 seed 语言会按 FK CASCADE 带走 947 条语言包）。
+ * lang.repo.service 的两条 Mongo 聚合管道迁 PG 后，输出形态必须与 Mongo 版逐字段一致（消费方是 admin 启动时的 locale message 拉取，接口形态不能变）：
+ * findByIdWithLocaleCounts：双 $lookup + $size 计数 → 相关子查询计数（含 value IS NOT NULL 的 finished 口径）；查无此 lang 返回 undefined 与 Mongo 版 res[0] 一致。
+ * findMessagesByLang：$arrayToObject 动态消息 map → jsonb_object_agg —— value 为 null 的条目产出 `"key": null`（双方一致）；无匹配语言时 Mongo 版 res[0] 为 undefined（上层 `.data` 即炸），PG 版 COALESCE 兜底为 `{ data: {} }` —— 本套用例按 PG 版兜底口径断言（phase2 5.2 定案）。顺带覆盖 lang list（process = finished/total*100）、locale list 分组聚合
+ * （value 模糊 / langId 缺翻译过滤 / 公共 key 过滤）与 locale message 全链路。
+ * C10-2后的 fixture 口径：`sys_lang.lang` 是 contract Locale 的封闭值集（zh_CN / en_US）且 seed 层已灌入这两行（各 947 条语言包），因此本 spec 不再直插 `b2int_<uuid>` 语言行 —— 那样会撞 DTO/DB 两层校验（DB 侧 23514）。
+ * 所有用例改为在 seed 的两个语言上写**唯一种子 key** 的 locale 行，计数断言用「基线 + 增量」而不是绝对值；afterEach 按 key 前缀清掉本轮行，语言行保持不动（删 seed 语言会按 FK CASCADE 带走 947 条语言包）。
  * 「零 locale 的 lang 计数 0/0」在封闭值集 + seed 恒有两语言的前提下不可达，已移除。
  */
 describe('B2 lang/locale i18n aggregation rewrite (on real PG)', () => {
@@ -233,7 +220,7 @@ describe('B2 lang/locale i18n aggregation rewrite (on real PG)', () => {
     expect(result.total).toBe(1)
     const row = result.data[0] as never as Record<string, unknown>
     expect(row.key).toBe(partialKey)
-    // Mongo 版 _id = 分组键；D16② 定名 groupKey（不再是 id —— 列表行的 id 是「uuid 主键」的语义，
+    // Mongo 版 _id = 分组键； 定名 groupKey（不再是 id —— 列表行的 id 是「uuid 主键」的语义，
     // 分组键叫 id 会让前端把它当主键）
     expect(row.groupKey).toBe(partialKey)
     expect(row).not.toHaveProperty('id')

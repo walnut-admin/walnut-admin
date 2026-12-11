@@ -8,14 +8,8 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/a
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * B 段：`GET /app/error/:code` 错误通道冒烟 —— controller 的 ErrorMap 按 code 抛
- * 对应 WalnutAdminException，全局异常过滤器统一回 HTTP 200 + body.code。
- *
- * P2-7 修复后（2026-10-28）：ErrorMap 的 40112-40117 已与 contract 错误码逐个对齐
- * （40112 InvalidSignature / 40113 ExpiredSignature / 40114 MfaRequired /
- * 40115 MfaVerifyFailed / 40116 CapInteractionRequired / 40117 CapRefreshRequired），
- * 本文件对 **ErrorMap 全项** 断言 body.code 即路由 code（不再绕开错位项）。
- *
+ * B 段：`GET /app/error/:code` 错误通道冒烟 —— controller 的 ErrorMap 按 code 抛对应 WalnutAdminException，全局异常过滤器统一回 HTTP 200 + body.code。
+ * 修复后：ErrorMap 的 40112-40117 已与 contract 错误码逐个对齐（40112 InvalidSignature / 40113 ExpiredSignature / 40114 MfaRequired / 40115 MfaVerifyFailed / 40116 CapInteractionRequired / 40117 CapRefreshRequired），本文件对 **ErrorMap 全项** 断言 body.code 即路由 code（不再绕开错位项）。
  * 守卫口径：DevOnly guard 只看 NODE_ENV=development（集成测试 setup-env 固定注入）；
  * 类级 HasRole([root,developer]) + HasPermission(app:error:test) 由 root 短路放行。
  */

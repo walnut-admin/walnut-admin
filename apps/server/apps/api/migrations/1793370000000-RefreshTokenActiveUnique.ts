@@ -3,25 +3,13 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * F-26（CQ-010）：`auth_refresh_token` 的「未撤销现役行恒恰一行」不变量此前**只有
- * 应用层约定**（`refresh.shared.service.generateRefreshToken` 是 check-then-act：
- * 先查现役行、再插新行），并发登录可以各插一行 —— 同一 (user_id, device_id) 出现两条
- * `revoked = false`。而 duplicate-signin 判定、force-quit 全量撤销、revoke-and-insert
- * 轮换（旧行撤销 + 新行插入）全都建立在「恰一行」上，行数一旦失真，这些判定会静默
- * 走偏（例如 findActive 命中旧行、撤销腿漏撤现役行）。
+ * `auth_refresh_token` 的「未撤销现役行恒恰一行」从应用层约定下沉到 DB。
  *
- * 本迁移把不变量下沉到 DB：**部分唯一索引**只收未撤销行
- * `UNIQUE (user_id, device_id) WHERE revoked = false`
- * - 只收 `revoked = false`：revoke-and-insert 轮换的历轮旧行都是 `revoked = true`，
- *   不参与索引，多行历史（每轮一行）不受影响；
- * - 与 `uq_jti`（jti 全局唯一）守的是不同维度，两者并存；
- * - 应用侧把冲突（23505）翻译成受控 40109（DuplicateSignIn），索引是最后防线。
- *
- * **存量数据**：本迁移先把同一维度多出来的现役行撤销（保留 `created_at` 最新的一行，
- * reason = `forceQuitOnline` —— 语义就是「多出来的那路会话被强制下线」，其 jti 随行级
- * 撤销永久作废，客户端下次 refresh 会拿到 40102 重新登录，与 duplicate-signin 的既有
- * 行为一致）。不这样做的话 `CREATE UNIQUE INDEX` 会在有脏数据的库上直接失败、把发布
- * 卡在一次无法自动收敛的数据问题上。
+ * 部分唯一索引 `UNIQUE (user_id, device_id) WHERE revoked = false`：只收现役行，
+ * revoke-and-insert 的历史行不参与；与 `uq_jti` 守不同维度。应用层把 23505 翻译成
+ * 受控 40109（DuplicateSignIn），索引是最后防线。
+ * 存量先收敛：同维度多出来的现役行按 `created_at` 留最新、其余撤销
+ * （reason = `forceQuitOnline`），避免 CREATE UNIQUE INDEX 在有脏数据的库上失败。
  */
 const ACTIVE_UNIQUE_INDEX = 'uq_rt_active_device_user'
 

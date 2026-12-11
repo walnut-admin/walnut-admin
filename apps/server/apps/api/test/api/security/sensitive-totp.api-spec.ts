@@ -13,28 +13,9 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * C10-1（D8）：敏感操作 TOTP 全链（真实 HTTP）。
- *
- * 钉住的旅程（每一步都是真实协议，不 mock）：
- *
- * ```
- * 绑定 TOTP（generate → otplib 现算码 → bind）
- *   → DELETE /system/user/identity/unbind/emailAddress/security
- *       未授权 ⇒ 40119，meta.availableMethods 含 mfa（level/operationType 描述符齐全）
- *   → POST /security/sensitive/verify { method: 'mfa', credential: 错码 }
- *       40000 verificationFailed（不写授权键）→ 可重试
- *   → POST /security/sensitive/verify { method: 'mfa', credential: 对码 }
- *       20000 true → sensitive_op:<userId>:<deviceId>:account_critical 落 Redis
- *   → 重放原 DELETE ⇒ 20000（业务腿真实执行：security 身份行被删）
- * ```
- *
- * 备用码同口径：脏格式（小写 / 空格分段）经服务端归一化后可用，命中即消费（二次
- * 同码 40000、`backup_codes_ciphertext` 列表递减）—— 与登录链
- * `POST /system/user/mfa/totp/verify` 共用同一份校验核心（C10-1 禁止第二份 TOTP 逻辑）。
- *
- * 40119 下发面说明（策略随 D8 调整）：`identity_manage` 覆盖从 [email, sms] 补上
- * [mfa]（原覆盖省略 mfa 只因当时校验未实现），sms/email 保持原逻辑并存；顺序沿用
- * sms → email → mfa，`preferredMethod` 仍取首项（本用例 = email）。
+ * C10-1：敏感操作 TOTP 全链（真实 HTTP）。
+ * 备用码同口径：脏格式（小写 / 空格分段）经服务端归一化后可用，命中即消费（二次同码 40000、`backup_codes_ciphertext` 列表递减）—— 与登录链 `POST /system/user/mfa/totp/verify` 共用同一份校验核心（C10-1 禁止第二份 TOTP 逻辑）。
+ * 40119 下发面说明（策略随调整）：`identity_manage` 覆盖从 [email, sms] 补上[mfa]（原覆盖省略 mfa 只因当时校验未实现），sms/email 保持原逻辑并存；顺序沿用 sms → email → mfa，`preferredMethod` 仍取首项（本用例 = email）。
  */
 
 interface ChallengeMeta {

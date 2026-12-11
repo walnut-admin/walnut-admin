@@ -28,7 +28,7 @@ export class SysDictDataService {
   }
 
   async update(id: string, dto: SysDictDataDTOUpdateRequest) {
-    // 真 PATCH（2026-11 F2）：未提供的键保持 undefined 且不进 UPDATE
+    // 真 PATCH（F2）：未提供的键保持 undefined 且不进 UPDATE
     return this.dictDataBasicRepo.update(id, omitUndefined(dto))
   }
 
@@ -46,7 +46,7 @@ export class SysDictDataService {
   }
 
   /**
-   * @description batch delete（P1-12：controller 的 deleteMany 装饰器接线）
+   * @description batch delete（controller 的 deleteMany 装饰器接线）
    * 与单删同语义：逐行软删（sys_deleted 快照）+ 按 label 级联软删 locale 行。
    */
   async deleteMany(ids: string[], userId: string, em: EntityManager) {

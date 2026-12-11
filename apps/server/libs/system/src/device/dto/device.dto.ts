@@ -23,12 +23,9 @@ import { Expose } from 'class-transformer'
 import { IsOptional } from 'class-validator'
 import { SysDeviceEntity } from '../entity/device.entity'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/device.schema.ts 的 SysDeviceModel
-// 改名 SysDeviceDTOBase），装饰器与字段本体零改动
-//
-// Phase 5a 起本基座去除全部 mongoose 装饰（@Schema/@Prop/@Virtual 与模型注册
-// 早已随迁移摘除），仅作为 DTO 链的校验/swagger 元数据基座保留。
-// PG 实体见 ../entity/device.entity.ts（phase2 4.8）。
+// 结构重构：schema/ 并入 dto/（原 schema/device.schema.ts 的 SysDeviceModel
+// 改名 SysDeviceDTOBase），装饰器与字段本体零改动 Phase 5a 起本基座去除全部 mongoose 装饰（@Schema/@Prop/@Virtual 与模型注册
+// 早已随迁移摘除），仅作为 DTO 链的校验/swagger 元数据基座保留。PG 实体见 ../entity/device.entity.ts（phase2 4.8）。
 
 export class SysDeviceDTOBase extends WalnutAdminCommonBasicModel {
   @WalnutAdminDecoratorFieldString({
@@ -193,7 +190,7 @@ export class SysDeviceDTOSafe extends SysDeviceDTO {
 }
 
 /**
- * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ * 响应面 DTO（契约收口 C2）：Safe 的字段面 + 主键 `id` 恒有。
  *
  * Safe 同时是请求派生基座（list 过滤 / initial / 写路径），那里 id 必须可选
  * （`SysDeviceDTO` 的 id 带 `IsOptional`）—— 响应子类只在**响应声明处**
@@ -250,13 +247,9 @@ export function assembleSysDevice(entity: SysDeviceEntity) {
   }
 }
 
-// initial
-//
-// P4（批次 11 / B5 收尾）：`deviceName` 从入参**摘除** —— B5 起设备名由**服务端生成**
-// （`<设备类型>_<8 位随机 hex>`，见 SysDeviceService.buildServerDeviceName）。留一个
-// 「可传但无效」的字段等于让契约撒谎；摘除后全局 ValidationPipe（whitelist +
-// forbidNonWhitelisted）会把仍带该字段的请求判成 40099，客户端必须真的改。
-// 名字的唯一性由签发方保证（uq_device_name 全局唯一），入参永远不能决定它。
+// initial（收尾）：`deviceName` 从入参**摘除** —— B5 起设备名由**服务端生成**
+// （`<设备类型>_<8 位随机 hex>`，见 SysDeviceService.buildServerDeviceName）。留一个「可传但无效」的字段等于让契约撒谎；摘除后全局 ValidationPipe（whitelist +
+// forbidNonWhitelisted）会把仍带该字段的请求判成 40099，客户端必须真的改。名字的唯一性由签发方保证（uq_device_name 全局唯一），入参永远不能决定它。
 export class SysDeviceDTOInitialRequest extends RealPickType(SysDeviceDTOSafe, [
   'sr',
   'vp',
@@ -314,8 +307,7 @@ export class SysDeviceDTOInitialResponse {
   countryCode?: string
 }
 
-// list
-// L2 sort 白名单：admin device 卡片列表以 active/locked/banned 优先级降序排
+// list L2 sort 白名单：admin device 卡片列表以 active/locked/banned 优先级降序排
 // （views/system/device useState 初始 sort）；createdAt 有 idx_device_created_at
 // DESC。active/locked/banned 无索引但 admin 在用 → 保留，见报告建议补索引
 export class SysDeviceDTOListRequest extends CreateWalnutAdminRequestListDTO(

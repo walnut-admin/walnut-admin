@@ -16,8 +16,7 @@ export function WalnutAdminDecoratorValidatorEnum<TEnum>(
 
   // optional：缺省即放行（IsOptional 短路本字段其余校验）；swagger 侧由
   // field/enum.decorator.ts 同源翻成 required: false。
-  // 契约允许 `false` 时（SortOrder 的"该列不排序"，contract/pagination.ts:8），
-  // `false` 跳过本字段全部校验；其余值仍走枚举 + 非空。
+  // 契约允许 `false` 时（SortOrder 的"该列不排序"，contract/pagination.ts:8），`false` 跳过本字段全部校验；其余值仍走枚举 + 非空。
   const gate: PropertyDecorator[] = []
   if (optional === true) {
     gate.push(IsOptional())

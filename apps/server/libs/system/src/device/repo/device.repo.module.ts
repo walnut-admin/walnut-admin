@@ -15,7 +15,7 @@ import { SysDeviceRepositoryService } from './device.repo.service'
 @Module({
   imports: [TypeOrmModule.forFeature([SysDeviceEntity], WalnutPGConnectionName)],
   controllers: [],
-  // SYS_DEVICE_RETENTION_PURGE（批次 11）：90 天留存清理 cron —— 与本仓库同模块，
+  // SYS_DEVICE_RETENTION_PURGE：90 天留存清理 cron —— 与本仓库同模块，
   // 数据访问仍走 SysDeviceRepositoryService，cron 只编排 + 打日志。
   providers: [SysDeviceRepositoryService, SysDevicePgPurgeService],
   exports: [SysDeviceRepositoryService, SysDevicePgPurgeService],

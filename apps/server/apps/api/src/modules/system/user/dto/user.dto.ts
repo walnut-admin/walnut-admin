@@ -14,7 +14,7 @@ import {
 } from '@/common/model/virtual/role'
 
 /**
- * user 的字段基座随身份内核下沉 libs/identity（批 6）；本文件保留 wire 响应面
+ * user 的字段基座随身份内核下沉 libs/identity；本文件保留 wire 响应面
  * （role 读模型组合），class 名与 schema 名不变。
  */
 // do not use when need to extend
@@ -30,8 +30,7 @@ export class SysUserDTO extends IntersectionType(
   }
 
   // PG 主键 id（uuid，phase2 4.1）：PG 实体是 POJO 无元数据，在 DTO 链头部补声明 ——
-  // @Expose 供响应序列化（ClassSerializerInterceptor excludeExtraneousValues 只放行
-  // Expose 字段，缺了它响应不带 id）与 RealPickType/RealPartialType 的键枚举；
+  // @Expose 供响应序列化（ClassSerializerInterceptor excludeExtraneousValues 只放行 Expose 字段，缺了它响应不带 id）与 RealPickType/RealPartialType 的键枚举；
   // 入参不从这里进（主键只走路由参数的 uuid pipe），可选性由 required: false + default: null + uuid nullable 表达，字段不写 ?（F-38）
   @Expose()
   @ApiProperty({ type: String, required: false, default: null })
@@ -73,7 +72,7 @@ export class SysUserDTOSafe extends SysUserDTO {
 }
 
 /**
- * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ * 响应面 DTO（契约收口 C2）：Safe 的字段面 + 主键 `id` 恒有。
  *
  * Safe 同时是请求派生基座（list 过滤 / create / update / monitor 的查询过滤），
  * 那里 id 必须可选 —— 响应子类只在**响应声明处**（CRUD 工厂的 DTO /
@@ -91,8 +90,7 @@ export class SysUserDTOResponse extends SysUserDTOSafe {
   declare id: string
 }
 
-// list
-// L2 sort 白名单：admin user 列表排 status/createdAt/updatedAt（views/system/user
+// list L2 sort 白名单：admin user 列表排 status/createdAt/updatedAt（views/system/user
 // 三个 preset 列，updatedAt 为 defaultSortOrder descend）。createdAt 有
 // idx_user_created_at DESC；status 无索引但 admin 在用 → 保留，见报告建议补索引
 export class SysUserDTOListRequest extends CreateWalnutAdminRequestListDTO(
@@ -119,7 +117,7 @@ export class SysUserDTOListResponse extends CreateWalnutAdminResponseListDTO(
 }
 
 // create
-// 批 2：deptId 可选（admin 用户表单同一棵树选择器；create 直接写 sys_user.dept_id，
+// deptId 可选（admin 用户表单同一棵树选择器；create 直接写 sys_user.dept_id，
 // 便于建号即归部门 —— 与 update 的 deptId 分支同口径）
 export class SysUserDTOCreateRequest extends IntersectionType(
   RealPickType(SysUserDTOSafe, ['userName', 'status', 'roles'] as const),
@@ -130,7 +128,7 @@ export class SysUserDTOCreateResponse extends SysUserDTOResponse {}
 // read
 export class SysUserDTOReadResponse extends SysUserDTOResponse {}
 
-// update —— 全字段可选 + 真 PATCH 语义（preserveAbsent，2026-11 F2）：
+// update —— 全字段可选 + 真 PATCH 语义（preserveAbsentF2）：
 // 未提供的键保持 undefined（roles 未给 = junction 不动；deptId 未给 = 部门不动），
 // service 滤掉 undefined 后未给列不进 UPDATE；显式 null 仍是有意的清空。
 export class SysUserDTOUpdateRequest extends RealPartialType(

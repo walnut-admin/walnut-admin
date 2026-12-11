@@ -17,24 +17,11 @@ import { decryptAesKeyEnvelope } from '../helpers/sign-handshake'
 
 /**
  * D 段：`auth` 会话链（真实 HTTP 全链）—— 会话生命周期闭环：
- *
- * - `GET /auth/permissions`：登录态拉权限 + 权限缓存写入（AUTH:PERMISSIONS 键出现，
- *   删除后重查复现 —— 写路径可重入）；
- * - `POST /auth/refresh`：RT_JTI cookie → 新 AT（轮换是 **revoke-and-insert**：旧行置
- *   `revoked=true (reason=rotate)` + INSERT 新行、响应 Set-Cookie 回种新 jti —— 2026-10-27
- *   取代「同 jti 原地换锁」；旧行 jti 一切后续请求（重放/错峰）被 guard 层撤销判定拦下
- *   40102，见 concurrency.api-spec G1）；无 RT cookie 的干净设备 → 40102；
- * - `POST /auth/signout`：RT revoke + RT_JTI cookie 清除 + 提交后缓存清理
- *   （permissions / MFA verified / AUTH:SESSIONS 三键全消失 —— P1-2 修复后
- *   delByPattern 正确摊平 scanIterator 批次并用 unlink 展开删除），旧 AT 再请求 →
- *   P0-4 的 JWT validate 查会话键先拦 40101（会话键已被 signout 清掉；修复前残留时
- *   是 MFA guard 40115）；
- * - `GET /auth/keys`：响应体 `EncryptResponse('B')` —— B 字段是走设备握手 RSA 公钥
- *   加密的信封（与 aes-key 握手第二步同格式），客户端私钥解密还原 vendor.baidu 明文。
- *
- * P1-8 修复后 sys_menu 空表不再让 getCorePermissions(ALL) 的 indexMenuName 组装 TypeError
- * （受控空树；单测见 menu.shared.service.spec）。本文件仍造 CATALOG 根 + MENU 子级两行，
- * 因为「响应顶层是首根的 children」的树形状断言需要子节点；afterAll 清行还现场。
+ * `GET /auth/permissions`：登录态拉权限 + 权限缓存写入（AUTH:PERMISSIONS 键出现，删除后重查复现 —— 写路径可重入）；
+ * `POST /auth/refresh`：RT_JTI cookie → 新 AT（轮换是 **revoke-and-insert**：旧行置 `revoked=true (reason=rotate)` + INSERT 新行、响应 Set-Cookie 回种新 jti ——取代「同 jti 原地换锁」；旧行 jti 一切后续请求（重放/错峰）被 guard 层撤销判定拦下 40102，见 concurrency.api-spec G1）；无 RT cookie 的干净设备 → 40102；
+ * `POST /auth/signout`：RT revoke + RT_JTI cookie 清除 + 提交后缓存清理（permissions / MFA verified / AUTH:SESSIONS 三键全消失 —— 修复后 delByPattern 正确摊平 scanIterator 批次并用 unlink 展开删除），旧 AT 再请求 → JWT validate 查会话键先拦 40101（会话键已被 signout 清掉；修复前残留时是 MFA guard 40115）；
+ * `GET /auth/keys`：响应体 `EncryptResponse('B')` —— B 字段是走设备握手 RSA 公钥加密的信封（与 aes-key 握手第二步同格式），客户端私钥解密还原 vendor.baidu 明文。
+ * 修复后 sys_menu 空表不再让 getCorePermissions(ALL) 的 indexMenuName 组装 TypeError（受控空树；单测见 menu.shared.service.spec）。本文件仍造 CATALOG 根 + MENU 子级两行，因为「响应顶层是首根的 children」的树形状断言需要子节点；afterAll 清行还现场。
  */
 
 interface PermissionMenuNode {
@@ -188,7 +175,7 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
     expect(data.indexMenuName.length).toBeGreaterThan(0)
     expect(containsMenuName(data.permissionMenuTree, data.indexMenuName)).toBe(true)
 
-    // P2 收口（2026-12-11）：Guard 改读 AuthorizationProvider（用户级快照
+    // 收口：Guard 改读 AuthorizationProvider（用户级快照
     // `AUTH:USER:AUTHZ:<userId>:<av>`），/auth/permissions **不再写**设备维度权限缓存。
     // 这里是「写路径已删除」的反向断言：重复查询也不会出现旧键。
     const deprecatedPermissionKey = `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixture!.userId}:${api.deviceId}`
@@ -303,7 +290,7 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
     )
     expect(rows[0]?.c).toBe(2)
 
-    // jar 还原为现役新 jti 的 signed cookie，续期正常（第三轮：旧行再撤、再插新行）
+    // jar 还原为现役新 jti 的 signed cookie，续期正常（旧行再撤、再插新行）
     api.setCookie(WalnutAdminConstCookieKeys.RT_JTI, currentCookie)
     const res = await api.anon('POST', api.apiPath('/auth/refresh'))
     expectOk(res, 'auth refresh after replay')
@@ -331,7 +318,7 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
 
   it('signout → 20000：RT revoke + RT_JTI cookie 清除 + 会话系缓存全清', async () => {
     const sessionKey = String(decodeJwtPayload(api.getAuth()!.accessToken).sid)
-    // P2 收口：设备维度权限缓存已删除读写路径；signout 只需清 MFA verified + 会话键。
+    // 收口：设备维度权限缓存已删除读写路径；signout 只需清 MFA verified + 会话键。
     const keysToClear = [
       `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture!.userId}:${api.deviceId}`,
       `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${fixture!.userId}:${api.deviceId}:${sessionKey}`,
@@ -365,13 +352,13 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
 
     // 会话系缓存清理（after-commit 钩子，轮询兜时序）—— MFA verified + AUTH:SESSIONS 全部消失
     await expectKeyGone(api, keysToClear[0])
-    // P1-2 修复（2026-10-28）：delByPattern 正确摊平 scanIterator 的批次数组（v5 按批
+    // 修复：delByPattern 正确摊平 scanIterator 的批次数组（v5 按批
     // 产出 string[]，旧实现取 key[0] 且把空批变成 undefined → del 抛错被钩子吞掉），
     // AUTH:SESSIONS 键不再残留
     await expectKeyGone(api, keysToClear[1])
   })
 
-  // ── B7（批次 7）：JwtFree + 凭 RT 认人 ─────────────────────────────────
+  // ── B7：JwtFree + 凭 RT 认人 ─────────────────────────────────
   // 登出的本质是撤销 RT。此前 signout 走 JwtAccessGuard ⇒ AT 一过期就 40101，
   // 服务端 RT 仍现役、用户既登不出去也撤不掉那枚 RT（review-guard-skip H1 / 拍板 Q4-a）。
   it('B7：已过期 AT + 有效 RT → 仍能登出（JwtFree 凭 RT 认人），且 RT 全部失效', async () => {

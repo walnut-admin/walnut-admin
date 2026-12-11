@@ -14,11 +14,9 @@ import { SysDictDataEntity } from '../../dictData/entity/dict-data.entity'
 import { SysDictTypeEntity } from '../entity/dict-type.entity'
 
 /**
- * `sys_dict_type` 组合恢复器（P2-8 的 dictData 快照 + P2-23 的 locale 快照）；
- * 批 7 拆到 dictType 域。
- *
- * 插回 type 行后，按 `typeId` 重放关联 dictData 快照；每个 data 行再按其 `label`
- * 重放 locale 行。写入顺序保证 `fk_dict_data_type` 与 `fk_locale_lang` 的依赖。
+ * `sys_dict_type` 组合恢复器（dictData 快照 + locale 快照）；
+ * 拆到 dictType 域。
+ * 插回 type 行后，按 `typeId` 重放关联 dictData 快照；每个 data 行再按其 `label` 重放 locale 行。写入顺序保证 `fk_dict_data_type` 与 `fk_locale_lang` 的依赖。
  */
 export function createWalnutDictTypeSnapshotRecoverer(): IWalnutAdminRecoverableRecoverer {
   return {

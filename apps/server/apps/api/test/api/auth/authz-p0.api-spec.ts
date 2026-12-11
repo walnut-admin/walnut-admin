@@ -30,15 +30,12 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * P0 安全止血的**真实 HTTP 全链**回归（2026-12-10）。
- *
- * 本文件只钉「跨模块 + 需要真实 PG/Redis/守卫链」的验收判据（纯函数/服务级用例
- * 在各自 `__tests__` 里）：
- * 1. P0-1：只拿第一因子 AT 调 `/auth/mfa/verify` → 40115；ticket 一次性；
- * 2. P0-2：角色整组清空后旧 AT 下一次请求 → 40120（不等 AT 过期）；
- * 3. AUTHZ-07：update 写 root/developer → 40000（与 create 同口径）；
- * 4. P0-7：OTP 同一码第二次使用 → 40000；visitor 访问 `/auth/keys` → 40106。
- *
+ * 安全止血的**真实 HTTP 全链**回归。
+ * 本文件只钉「跨模块 + 需要真实 PG/Redis/守卫链」的验收判据（纯函数/服务级用例在各自 `__tests__` 里）：
+ * 1. 只拿第一因子 AT 调 `/auth/mfa/verify` → 40115；ticket 一次性；
+ * 2. 角色整组清空后旧 AT 下一次请求 → 40120（不等 AT 过期）；
+ * 3. update 写 root/developer → 40000（与 create 同口径）；
+ * 4. OTP 同一码第二次使用 → 40000；visitor 访问 `/auth/keys` → 40106。
  * OTP 用例会临时打开 email 功能（app_setting 缓存覆盖），afterAll 还原并清理新用户。
  */
 
@@ -59,7 +56,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
   let anonClient: WalnutApiClient
   /** 撤销用例的设备（独立用户，避免影响 A 的 AT/RT） */
   let clientB: WalnutApiClient
-  /** P1-3 OTP 入口负路径：无登录态的独立设备 */
+  /** OTP 入口负路径：无登录态的独立设备 */
   let otpGateClient: WalnutApiClient
   let fixture: WalnutRootUserFixture
   let revocationFixture: WalnutRootUserFixture
@@ -195,7 +192,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
   })
 
   it('P0-A rejects-disable-with-first-factor-only：PUT totp/status=false → 40115 且因子仍启用', async () => {
-    // 2026-12-11 复审：disable 是「把 enabledTypeCount 归零 → 回到 firstSetup」的
+    // 复审：disable 是「把 enabledTypeCount 归零 → 回到 firstSetup」的
     // MFA 绕过入口，必须与 unbind 同判据。这里仍是「只有第一因子 AT」的设备。
     await mfaCache.delVerifiedCache(fixture.userId, api.deviceId)
 
@@ -224,8 +221,8 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     const userShared = app.get(SysUserSharedService)
     const tokenService = app.get(AppTokenService)
 
-    // 1. 造**真实** miniapp 会话 + RT 行（登录链目前只有 admin realm 入口，P1-8 之前
-    //    用 service 层接缝生成；不再用「admin-web 行 + 自报 miniapp」的观察模式）。
+    // 1. 造**真实** miniapp 会话 + RT 行（登录链目前只有 admin realm 入口，此前
+    // 用 service 层接缝生成；不再用「admin-web 行 + 自报 miniapp」的观察模式）。
     const { sessionId: miniappSid, authSessionKey } = await authSessionService.createAuthSession(
       fixture.userId,
       api.deviceId,
@@ -520,7 +517,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
 
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
-    // P0-B：大写 UUID 不能绕过（IsUUID 不敏感、PG 会归一）
+    // 大写 UUID 不能绕过（IsUUID 不敏感、PG 会归一）
     const upperRes = await api.root('PUT', api.apiPath(`${SystemRoutes.USER}/${fixture.userId}`), {
       roles: [safeRootRoleId.toUpperCase()],
     })
@@ -573,7 +570,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     })
     expectOk(bind, 'totp bind for first setup')
 
-    // P2 收口：独立 TOTP verify 端点用**真实 secret** 走一遍（与 bind 同一份 secret
+    // 收口：独立 TOTP verify 端点用**真实 secret** 走一遍（与 bind 同一份 secret
     // 现算码；不依赖 /auth/mfa/verify 的 ticket 收尾，证明因子通道本身可用）。
     const totpVerify = await clientB.root('POST', clientB.apiPath('/system/user/mfa/totp/verify'), {
       code: await generate({ strategy: 'totp', secret }),
@@ -718,13 +715,13 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     })
     await mfaCache.setVerifiedCache(otpUserId, anonClient.deviceId)
 
-    // 非 root/developer 访问 vendor key 端点 → 角色守卫 40106（P0-3 / AUTHZ-11）
+    // 非 root/developer 访问 vendor key 端点 → 角色守卫 40106
     const keys = await anonClient.root('GET', anonClient.apiPath('/auth/keys'))
     expect(bodyOf(keys).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION)
   })
 
   it('P1-3 otp-client-gate-before-consume：miniapp OTP verify → 40122，且不建 user/identity', async () => {
-    // 第三轮复审：入口白名单必须在 OtpStrategy 的验码 / validateIdentity 之前。
+    // 复审：入口白名单必须在 OtpStrategy 的验码 / validateIdentity 之前。
     const identifier = `p1-otp-gate-${seed8}@example.com`
 
     const beforeUsers: Array<{ c: number }> = await api.pgDataSource.query(

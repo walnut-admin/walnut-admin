@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { maskEmail, maskIdentityValue } from '../mask'
 
-// libs 解耦批 6 随身份内核下沉的纯函数（原 SharedMaskService.maskIdentityValue）。
+// libs 解耦随身份内核下沉的纯函数（原 SharedMaskService.maskIdentityValue）。
 // 钉四类掩码格式 + 未知类型透传；手机号的「带/不带国家码」两条腿都要钉。
 
 describe('maskIdentityValue', () => {
@@ -39,10 +39,9 @@ describe('maskIdentityValue', () => {
   })
 })
 
-// maskEmail 的域名泛化回归（2026-11-01）。旧正则只认 `.com/.net/.org`：
+// maskEmail 的域名泛化回归。旧正则只认 `.com/.net/.org`：
 // `user@example.cn` 完全不掩码（PII 泄露），其余域名靠「从中间某处开始匹配」
-// 才碰巧掩盖，且会把 `@domain` 一起打星。新规则：local 段保留前 1-2 位、其余打星，
-// `@domain` 原样。
+// 才碰巧掩盖，且会把 `@domain` 一起打星。新规则：local 段保留前 1-2 位、其余打星，`@domain` 原样。
 describe('maskEmail', () => {
   it('任意 TLD（.cn）也掩码 local 段，@domain 原样', () => {
     expect(maskEmail('user@example.cn')).toBe('us**@example.cn')

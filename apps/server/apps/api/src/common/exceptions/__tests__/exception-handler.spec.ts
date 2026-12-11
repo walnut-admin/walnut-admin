@@ -5,8 +5,8 @@ import { QueryFailedError } from 'typeorm'
 import { describe, expect, it } from 'vitest'
 
 // 配套单测：全局异常处理器把 PG 约束类错误收敛为受控 40000 ——
-// 23514 check_violation（2026-10-27）+ 23505 unique_violation / 23503 foreign_key_violation
-// （P1-7，2026-10-28 修复；修复前兜底 50000），约束名进 _devMsg。
+// 23514 check_violation+ 23505 unique_violation / 23503 foreign_key_violation
+// （修复；修复前兜底 50000），约束名进 _devMsg。
 
 const i18nStub = { t: (message: string) => message } as unknown as I18nContext
 

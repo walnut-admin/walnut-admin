@@ -4,48 +4,14 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 /**
- * A4：孤儿 `@Module` 守卫 —— 每个模块类都必须进得了某条 `imports: [...]`。
- *
- * 背景：Nest 的模块只有被上层模块 import 才会进应用图。模块类写完、service/controller 也有人
- * import，但**没人把它装进 `imports`** 时，`tsc` / lint / 单测全绿 —— 它的 provider 永远不会被
- * 实例化，只在运行期表现成「某个东西不工作」。历史上真出现过一次真孤儿（已修），本文件是它的
- * 机械防线。
- *
+ * A4：孤儿 `@Module` 守卫 —— 每个模块类都必须进得了某条 `imports: [...]`。背景：Nest 的模块只有被上层模块 import 才会进应用图。模块类写完、service/controller 也有人 import，但**没人把它装进 `imports`** 时，`tsc` / lint / 单测全绿 —— 它的 provider 永远不会被实例化，只在运行期表现成「某个东西不工作」。历史上真出现过一次真孤儿（已修），本文件是它的机械防线。
  * ## 判据（一句话）
- *
  * 「被引用」≝ 该类名出现在**某个 `@Module({ imports: [...] })` 的数组字面量**里。
- *
- * 为什么必须 array-aware、不能全文 grep 类名 —— 类名在源码里到处都是，grep 会把下面这些全部
- * 当成「被引用」，于是孤儿永远查不出来（假绿）：
- *   - `import { FooModule } from './foo.module'`（import 语句本身不构成装配）
- *   - `// 见 FooModule`、`'FooModule'`（注释与字符串）
- *   - `providers: [FooModule]` / `exports: [FooModule]`（不是 imports）
- *   - `Type<FooModule>`、构造器参数类型标注（类型位）
- * 所以这里解析语法树，只从 `imports` 属性的初始化式里取标识符，并且只在**数组字面量**里取；
- * `...spread`、`cond ? [] : [X]`（本仓 AppModule 的 bootstrap 任务就是这种写法）、
- * `...本文件里的数组常量`都会展开。"自测"两条用例把这条语义固定住。
- *
+ * 为什么必须 array-aware、不能全文 grep 类名 —— 类名在源码里到处都是，grep 会把下面这些全部当成「被引用」，于是孤儿永远查不出来（假绿）：- `import { FooModule } from './foo.module'`（import 语句本身不构成装配）- `// 见 FooModule`、`'FooModule'`（注释与字符串）- `providers: [FooModule]` / `exports: [FooModule]`（不是 imports）- `Type<FooModule>`、构造器参数类型标注（类型位） 所以这里解析语法树，只从 `imports` 属性的初始化式里取标识符，并且只在**数组字面量**里取；
+ * `...spread`、`cond ? [] : [X]`（本仓 AppModule 的 bootstrap 任务就是这种写法）、`...本文件里的数组常量`都会展开。"自测"两条用例把这条语义固定住。
  * ## 扫描面
- *
- * 声明侧 = `apps/api/src` 与 `libs`（要求「必须被装配」的模块都住在这里）。
- * 引用侧 = 上面两处 + `apps/cli/src` + `apps/worker/src` —— 两个组合入口自己装配模块
- * （`worker.module.ts` 的 imports 里有 `AppCoreModule`），但它们**不参与声明侧**：那两个文件里
- * 的模块类本身就是组合根，要求它被别人 import 是自指。
- * 测试文件（`*.spec.ts`）两侧都排除：测试里的 `Test.createTestingModule({ imports: [...] })`
- * 不是生产装配。
- *
+ * 声明侧 = `apps/api/src` 与 `libs`（要求「必须被装配」的模块都住在这里）。引用侧 = 上面两处 + `apps/cli/src` + `apps/worker/src` —— 两个组合入口自己装配模块（`worker.module.ts` 的 imports 里有 `AppCoreModule`），但它们**不参与声明侧**：那两个文件里的模块类本身就是组合根，要求它被别人 import 是自指。测试文件（`*.spec.ts`）两侧都排除：测试里的 `Test.createTestingModule({ imports: [...] })` 不是生产装配。
  * ## 允许清单（写理由，不许为了变绿扩大）
- *
- * 只有两类能进：**组合根**（Nest 的 root module 按定义不由 imports 装配，而是
- * `NestFactory.create` 的入参）、**只在测试里装配的模块**（生产图里没有它的位置，但它是被测
- * 对象）。目前第二类为空。清单自带反查：登记的类若已不存在、或已经被 imports 引用，本文件报红
- * —— 它不会变成一张只增不减的豁免表。
- *
- * ## 负对照
- *
- * 临时在 `apps/api/src` 下造一个不被任何 imports 引用的 `@Module` 类 ⇒ 本文件红；删掉 ⇒ 绿。
- *
- * 手段：只读源码 + TypeScript 解析器（零装载、零副作用，与同目录其它 drift spec 同款）。
  */
 
 const SERVER_ROOT = process.cwd()
@@ -132,10 +98,7 @@ function moduleOptions(node: ts.ClassDeclaration): ts.ObjectLiteralExpression | 
 
 /**
  * 从 `imports:` 的初始化式里收集模块类标识符（**array-aware**：只认数组字面量的元素）。
- *
- * 会展开的形态：数组字面量 / `...spread` / 条件表达式（`cond ? [] : [X]`）/
- * 括号与 `as` 断言 / 逻辑表达式 / 本文件内的数组常量。**不会**下钻的：对象字面量与函数调用
- * （`SomeModule.forRoot({ ... })` 的参数里出现类名不构成装配），也绝不碰类型位。
+ * 会展开的形态：数组字面量 / `...spread` / 条件表达式（`cond ? [] : [X]`）/括号与 `as` 断言 / 逻辑表达式 / 本文件内的数组常量。**不会**下钻的：对象字面量与函数调用（`SomeModule.forRoot({ ... })` 的参数里出现类名不构成装配），也绝不碰类型位。
  */
 function collectImportedIdentifiers(
   options: ts.ObjectLiteralExpression,

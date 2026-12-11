@@ -14,21 +14,11 @@ import { createApiApp } from '../../helpers/create-api-app'
 
 /**
  * D 段：`auth/otp`（email 通道，真实 HTTP 全链）：
- *
- * - 默认现场（app_setting 空表 → OtpSettingService 走缺省配置 authEnable=0/sendEnable=0）：
- *   send → OtpSendFunctionalGuard 50300 EndPointUnavailable，verify → OtpFunctionalGuard
- *   同码 —— 「sendEnable=0 不真发邮件」的受控返回；
- * - 种 APP:SETTING 缓存开 email 功能（用例自管缓存，afterAll 还原）后：
- *   send → 20000 true，验证码落 `AUTH:VERIFY_CODE:visitor:<identifier>`（邮件任务进
- *   Bull 队列，测试环境无 worker 不真发 —— C 段 user-identity 同口径），从真实缓存
- *   通道读回真码；
- * - verify 走 OtpGuard（passport-local → OtpStrategy）：错码 40000 verifyCodeError；
- *   对码换发令牌（20000 + accessToken/sessionKey + RT_JTI cookie）+ identity 标记
- *   verified + 验证码缓存删除（authWithOtp finally）。
- *
+ * 默认现场（app_setting 空表 → OtpSettingService 走缺省配置 authEnable=0/sendEnable=0）：send → OtpSendFunctionalGuard 50300 EndPointUnavailable，verify → OtpFunctionalGuard 同码 —— 「sendEnable=0 不真发邮件」的受控返回；
+ * 种 APP:SETTING 缓存开 email 功能（用例自管缓存，afterAll 还原）后：send → 20000 true，验证码落 `AUTH:VERIFY_CODE:visitor:<identifier>`（邮件任务进 Bull 队列，测试环境无 worker 不真发 —— C 段 user-identity 同口径），从真实缓存通道读回真码；
+ * verify 走 OtpGuard（passport-local → OtpStrategy）：错码 40000 verifyCodeError；对码换发令牌（20000 + accessToken/sessionKey + RT_JTI cookie）+ identity 标记 verified + 验证码缓存删除（authWithOtp finally）。
  * verify 换发的 RT 走新建行分支（专用客户端全程未登录，无同设备旧行）。
- * controller 是 JwtFree+Sign 生效：登录态客户端 anon() 签双因子会被 40112 拦 ——
- * 闭环请求一律发在本轮未登录的独立客户端上。
+ * controller 是 JwtFree+Sign 生效：登录态客户端 anon() 签双因子会被 40112 拦 ——闭环请求一律发在本轮未登录的独立客户端上。
  */
 
 const OTP_EMAIL_SETTING_KEY = 'app.auth.email'

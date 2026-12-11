@@ -18,16 +18,12 @@ import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/cre
 import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
- * PG 版公共基类仓库（apps/server/libs/repository/src/pg-base.repository.ts）：
- * 用 B0a 实体直接实例化基类（测试内联子类，业务模块尚未切 PG），验证 ——
- * - CRUD 全链路（create 回带 DB 默认 uuid / readById / update）；
- * - deleteSoftById 写 sys_deleted（content jsonb 直存对象 + deletedAt 显式赋值）；
- * - list 走 PG 版列表构建器（分页 / ILIKE 模糊 / total / 排序 / 通配符字面量）；
- * - 数据权限（app_demo 已注册）：SELF / ALL / 默认拒绝的行级过滤，
- *   read/update/delete 越权 = 404，无上下文 fail-closed。
- *
- * 数据权限上下文：直接调仓库的用例必须显式进入系统通道（`als.runAsSystem`）——
- * 这正是生产侧 cron/脚本的准入形态（apps/docs/src/zh-CN/content/plans/data-scope-design.md §7）。
+ * PG 版公共基类仓库（apps/server/libs/repository/src/pg-base.repository.ts）：用 B0a 实体直接实例化基类（测试内联子类，业务模块尚未切 PG），验证 ——
+ * CRUD 全链路（create 回带 DB 默认 uuid / readById / update）；
+ * deleteSoftById 写 sys_deleted（content jsonb 直存对象 + deletedAt 显式赋值）；
+ * list 走 PG 版列表构建器（分页 / ILIKE 模糊 / total / 排序 / 通配符字面量）；
+ * 数据权限（app_demo 已注册）：SELF / ALL / 默认拒绝的行级过滤，read/update/delete 越权 = 404，无上下文 fail-closed。
+ * 数据权限上下文：直接调仓库的用例必须显式进入系统通道（`als.runAsSystem`）——这正是生产侧 cron/脚本的准入形态（apps/docs/src/zh-CN/content/plans/data-scope-design.md §7）。
  */
 @Injectable()
 class AppDemoPgRepository extends WalnutAdminCommonPgBaseRepository<AppDemoEntity> {

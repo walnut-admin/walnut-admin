@@ -14,7 +14,7 @@ import { SysLangRepoModule } from './repo/lang.repo.module'
 @Module({
   imports: [
     TypeOrmModule.forFeature([SysLangEntity], WalnutPGConnectionName),
-    SysLangRepoModule, // P2-17：lang 变更要与 locale 的缓存刷新通道对齐（SYS_LANG_ID_LIST /
+    SysLangRepoModule, // lang 变更要与 locale 的缓存刷新通道对齐（SYS_LANG_ID_LIST /
     // SYS_LOCALE_MESSAGES 的重算入口在 locale shared）
     SysLocaleSharedModule,
   ],

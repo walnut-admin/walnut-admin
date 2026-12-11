@@ -21,28 +21,13 @@ import {
 import { signCookieValue, unsignCookieValue } from '../helpers/signed-cookie'
 
 /**
- * A 路 · Sign 家族（G3）拒绝面 —— 真实 HTTP 全链，每条断言 `body.code` 精确值 + 真实副作用
- * （Redis 键 / Set-Cookie / PG 行）。
- *
+ * A 路 · Sign 家族（G3）拒绝面 —— 真实 HTTP 全链，每条断言 `body.code` 精确值 + 真实副作用（Redis 键 / Set-Cookie / PG 行）。
  * 与既有覆盖的分工（本文件**只补既有覆盖拿不到的**）：
- * - `platform/guard-matrix.api-spec.ts` 的 Sign 段：签名篡改 / X-Timestamp `-6min` 单侧 /
- *   nonce 重放 / 缺 ticket 自动签发；
- * - `libs/guards/src/guards/__tests__/sign.guard.spec.ts`：40113 只有 mock 缓存的单测。
- *
+ * `platform/guard-matrix.api-spec.ts` 的 Sign 段：签名篡改 / X-Timestamp `-6min` 单侧 / nonce 重放 / 缺 ticket 自动签发；`libs/guards/src/guards/__tests__/sign.guard.spec.ts`：40113 只有 mock 缓存的单测。
  * 本文件补的六条，构造它们都需要**真 cookie 签名**或**真 Redis 缓存通道**：
- * 1. 40113：删掉 aesKey 握手态、ticket 仍合法 ⇒ ExpiredSignature（与 40012「握手根本没做过」区分）；
- * 2. SIGN_TICKET cookie ≠ 缓存（helper 签的合法签名 + 服务端没见过的值）⇒ 40112，含「不带 `s:`
- *    前缀被整条丢弃 ⇒ 走续签」的机制对照组；
- * 3. ticket 过期（缓存键消失）⇒ guard 重签新 ticket，缓存与 cookie 同步，第二次请求 20000；
- * 4. 时间窗两侧：`+4m59s` 通过、`-5m01s` 拒绝（既有只有 `-6min` 单侧）；
- * 5. B5 旧形态 64hex DEVICE_ID：合法签名 ⇒ Device guard 40605（形态判据），同一枚值在
- *    DeviceFree 的 `/` 上 ⇒ 40012（说明它**真的被解析成了设备 id 字符串**，而不是被 cookie 层
- *    丢弃后变成「缺失」）—— 无签名的同一枚值 ⇒ 40112，两种拒绝原因因此可分。
- * 6. `APP_COOKIE_SECRET` 轮换后的自愈：`s:` 前缀 + 坏 HMAC 的 SIGN_TICKET 曾被 `isNil` 判不出来
- *    ⇒ 当成「与缓存不符」（本意 40112，实测在日志摘要 `secretDigest(false)` 处先炸成 50000）——
- *    两条都**没有自愈路径**；现在归一成「缺失」⇒ 重签 20000 + Set-Cookie。
- *    同块内的正对照守着另一半语义：签名**合法**但值与缓存不符仍是 40112 且无 Set-Cookie。
- *
+ * 1. 40113：删掉 aesKey 握手态、ticket 仍合法 ⇒ ExpiredSignature（与 40012「握手根本没做过」区分）；2. SIGN_TICKET cookie ≠ 缓存（helper 签的合法签名 + 服务端没见过的值）⇒ 40112，含「不带 `s:` 前缀被整条丢弃 ⇒ 走续签」的机制对照组；
+ * 3. ticket 过期（缓存键消失）⇒ guard 重签新 ticket，缓存与 cookie 同步，第二次请求 20000；4. 时间窗两侧：`+4m59s` 通过、`-5m01s` 拒绝（既有只有 `-6min` 单侧）；
+ * 5. B5 旧形态 64hex DEVICE_ID：合法签名 ⇒ Device guard 40605（形态判据），同一枚值在 DeviceFree 的 `/` 上 ⇒ 40012（说明它**真的被解析成了设备 id 字符串**，而不是被 cookie 层丢弃后变成「缺失」）—— 无签名的同一枚值 ⇒ 40112，两种拒绝原因因此可分。
  * 全部用例走**匿名单因子**（登录态会切双因子，与本文件无关）；破坏性动作自建自还原。
  */
 
@@ -404,11 +389,9 @@ describe('A 路 · Sign 家族：40113 握手态 / ticket 校验 / 时间窗边�
       expect(typeof cachedTicket).toBe('string')
       expect(cachedTicket).toBeTruthy()
 
-      // 值就是缓存里那枚合法 ticket，只是用**换过的 secret** 签的 —— APP_COOKIE_SECRET 轮换后
-      // 旧客户端手里的 cookie 正是这个形态。cookie-parser 验签失败 ⇒ signedCookies 里是 false
+      // 值就是缓存里那枚合法 ticket，只是用**换过的 secret** 签的 —— APP_COOKIE_SECRET 轮换后旧客户端手里的 cookie 正是这个形态。cookie-parser 验签失败 ⇒ signedCookies 里是 false
       // （不是 undefined）。裸 getWalnutAdminCookie 取到 false ⇒ isNil(false) === false ⇒ 进
-      // 「与缓存不符」分支（本意 40112，实际先在该分支的 secretDigest(false) 炸成 50000），而缓存里
-      // ticket 还在 ⇒ 重签腿永远走不到 ⇒ 只能人工清 cookie。这条断言的就是「现在能自愈」。
+      // 「与缓存不符」分支（本意 40112，实际先在该分支的 secretDigest(false) 炸成 50000），而缓存里 ticket 还在 ⇒ 重签腿永远走不到 ⇒ 只能人工清 cookie。这条断言的就是「现在能自愈」。
       const rotated = signCookieValue(`${cookieSecret}-rotated`, cachedTicket!)
       expect(unsignCookieValue(rotated)).toBe(cachedTicket)
 

@@ -618,10 +618,10 @@ describe('data-scope service 解析与缓存', () => {
 })
 
 /**
- * P2-4（2026-12-11）：管理端「按 id 操作用户」的部门天花板校验。
+ * 管理端「按 id 操作用户」的部门天花板校验。
  *
  * 背景：清密 / 重置锁屏操作的是 RLS 豁免表，行级策略拦不住；本用例钉住应用层收口
- * （AUTHZ-17）—— 受限管理员不能越出部门天花板，root / ALL 不受限。
+ * —— 受限管理员不能越出部门天花板，root / ALL 不受限。
  */
 describe('data-scope service：assertUserInScope（P2-4）', () => {
   let ctx: ReturnType<typeof createService>

@@ -7,7 +7,7 @@ export {
 } from '@walnut/contract/audit'
 
 /**
- * 认证日志装饰器的元数据键（libs 解耦批 7 从 app 的 `log.auth.decorator` 移来）。
+ * 认证日志装饰器的元数据键（libs 解耦从 app 的 `log.auth.decorator` 移来）。
  *
  * 写方（`@walnut-server/guards` 的 log.auth decorator / auth 的 otp decorator）与
  * 读方（libs/system 的 `SysLogAuthSharedService.getAuthLogTypeFromMetadata`）必须拿

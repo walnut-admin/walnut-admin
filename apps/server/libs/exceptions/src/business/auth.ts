@@ -23,7 +23,7 @@ export class WalnutAdminExceptionRefreshTokenExpired extends WalnutAdminExceptio
 
 export class WalnutAdminExceptionInvalidCredential extends WalnutAdminExceptionUnauthorized {
   /**
-   * L1（2026-11-27）：可选 `meta` —— 锁屏兜底验证失败时携带
+   * L1：可选 `meta` —— 锁屏兜底验证失败时携带
    * `{ failCount, retryAfterSec? }`（Q7 的倒计时要能显示）。不传时与原实现逐字节一致。
    */
   constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
@@ -164,7 +164,7 @@ export class WalnutAdminExceptionSensitiveVerificationFailed extends WalnutAdmin
 }
 
 /**
- * P0-2：授权版本落后 —— 与 AccessTokenExpired（40101）区分。
+ * 授权版本落后 —— 与 AccessTokenExpired（40101）区分。
  *
  * 触发点：JwtAccessGuard/Strategy 与 WS 握手在「会话有效、但 AT 的 av 与 Redis 当前
  * 授权版本不一致」时抛出。客户端语义是「强制刷新」，不是「token 过期」。
@@ -178,7 +178,7 @@ export class WalnutAdminExceptionAuthzVersionStale extends WalnutAdminExceptionU
 }
 
 /**
- * P1-2：token 的 realm/clientType 与会话记录 / RT 行 / 端点声明不一致。
+ * token 的 realm/clientType 与会话记录 / RT 行 / 端点声明不一致。
  *
  * 触发点：JwtAccessStrategy（AT 的 `realm`/`ct` vs 会话记录）、refresh 链
  * （RT 行 `client_type` vs RT JWT `ct` / 请求声明）。`AUTH_CLIENT_ENFORCE` 关闭时
@@ -192,7 +192,7 @@ export class WalnutAdminExceptionClientMismatch extends WalnutAdminExceptionUnau
   }
 }
 
-/** 当前登录入口 / 端点不允许该 clientType（P1-2，plan §5.2） */
+/** 当前登录入口 / 端点不允许该 clientType（plan §5.2） */
 export class WalnutAdminExceptionClientNotAllowed extends WalnutAdminExceptionUnauthorized {
   constructor() {
     super({
@@ -201,7 +201,7 @@ export class WalnutAdminExceptionClientNotAllowed extends WalnutAdminExceptionUn
   }
 }
 
-/** 会话超过绝对期限（P1-6）：滑动 TTL 仍有效也不能续期，必须重新登录 */
+/** 会话超过绝对期限：滑动 TTL 仍有效也不能续期，必须重新登录 */
 export class WalnutAdminExceptionSessionAbsoluteExpired extends WalnutAdminExceptionUnauthorized {
   constructor() {
     super({
@@ -211,7 +211,7 @@ export class WalnutAdminExceptionSessionAbsoluteExpired extends WalnutAdminExcep
 }
 
 /**
- * 旧 RT jti 在轮换后被重放（P1-6）：按 RT 轮换的 reuse detection 语义，
+ * 旧 RT jti 在轮换后被重放：按 RT 轮换的 reuse detection 语义，
  * 撤销该设备全部会话 + 审计/指标，而不是像普通过期那样只回 40102。
  */
 export class WalnutAdminExceptionRefreshTokenReuseDetected extends WalnutAdminExceptionUnauthorized {

@@ -23,15 +23,10 @@ import {
 } from './sign-handshake'
 
 /**
- * API 级测试的 supertest 客户端封装：`create()` 自动完成「设备登记 → CAP → 签名握手」
- * 真实三步引导，此后每个请求按 sign.guard 规则现算 HMAC（未登录单因子 / 已登录双因子），
- * 并用手工 cookie jar 在请求间回传服务端签发的签名 cookie（DEVICE_ID / SIGN_TICKET /
- * CAPJS_TOKEN / RT_JTI —— 服务端 cookie 全部 signed，值里已带签名，原样回传即可）。
- *
+ * API 级测试的 supertest 客户端封装：`create()` 自动完成「设备登记 → CAP → 签名握手」真实三步引导，此后每个请求按 sign.guard 规则现算 HMAC（未登录单因子 / 已登录双因子），并用手工 cookie jar 在请求间回传服务端签发的签名 cookie（DEVICE_ID / SIGN_TICKET / CAPJS_TOKEN / RT_JTI —— 服务端 cookie 全部 signed，值里已带签名，原样回传即可）。
  * 双形态：
- * - `anon(...)`：无 Authorization，单因子签名（opaque 登录、公开冒烟）；
- * - `root(...)`：带 `setAuth()` 注入的 AT（Authorization: Bearer）+ 双因子签名。
- *
+ * `anon(...)`：无 Authorization，单因子签名（opaque 登录、公开冒烟）；
+ * `root(...)`：带 `setAuth()` 注入的 AT（Authorization: Bearer）+ 双因子签名。
  * `unsigned(...)` 保留一条不发签名头的通路（sign-free 引导端点与缺头负路径）。
  */
 export interface WalnutAuthTokens {
@@ -120,10 +115,8 @@ export class WalnutApiClient {
   /**
    * 创建客户端并完成真实三步引导：
    * 1. `POST /system/device/initial`（sign-free）→ DEVICE_ID cookie + 设备缓存；
-   * 2. CAP challenge → 本地 PoW 求解 → redeem → CAPJS_TOKEN cookie（后续非 free 端点的
-   *    CAP guard 硬校验依赖它 —— risk 有评估结果时缺 token 一律 40116/40117）；
-   * 3. `POST /security/sign/initial` 提交客户端 RSA 公钥 → `POST /security/sign/aes-key`
-   *    拿被该公钥加密的 aesKey → 客户端私钥解密。此后签名可用。
+   * 2. CAP challenge → 本地 PoW 求解 → redeem → CAPJS_TOKEN cookie（后续非 free 端点的 CAP guard 硬校验依赖它 —— risk 有评估结果时缺 token 一律 40116/40117）；
+   * 3. `POST /security/sign/initial` 提交客户端 RSA 公钥 → `POST /security/sign/aes-key` 拿被该公钥加密的 aesKey → 客户端私钥解密。此后签名可用。
    */
   static async create(app: NestExpressApplication): Promise<WalnutApiClient> {
     const configService = app.get(ConfigService)
@@ -137,7 +130,7 @@ export class WalnutApiClient {
       method: 'POST',
       url: client.apiPath('/system/device/initial'),
       body: {
-        // 批次 11 / P4：`deviceName` 已从 wire 契约摘除（服务端生成），再发会被
+        // `deviceName` 已从 wire 契约摘除（服务端生成），再发会被
         // whitelist + forbidNonWhitelisted 判成 40099。
         deviceInfo: {},
         hardwareInfo: {},
@@ -253,10 +246,7 @@ export class WalnutApiClient {
 
   /**
    * 匿名请求 + 自定义头（单因子签名）。
-   *
-   * 多端用例需要给登录链带 `x-client-type` / `x-refresh-token` 等声明头，而 `anon()`
-   * 不接受额外头（`root()` 又要求先有登录态）。签名原文只覆盖 method/path/body，额外
-   * 头不参与 HMAC，因此与 `anon()` 的签名结果同源。
+   * 多端用例需要给登录链带 `x-client-type` / `x-refresh-token` 等声明头，而 `anon()` 不接受额外头（`root()` 又要求先有登录态）。签名原文只覆盖 method/path/body，额外头不参与 HMAC，因此与 `anon()` 的签名结果同源。
    */
   async anonWithHeaders(
     method: WalnutHttpMethod,
@@ -301,10 +291,7 @@ export class WalnutApiClient {
 
   /**
    * 清掉无 seed 片段的固定缓存键（响应缓存装饰器跨轮共享，lang/locale/area spec 用）。
-   * 入参是逻辑键（与 hasWalnutCacheKey 同口径）；AppTechCacheService 落 Redis 时统一加
-   * 当前前缀（生产 `WALNUT_CACHE_`，测试 `WALNUT_CACHE_IT_<runId>_`），这里按同一前缀补，
-   * 否则 DEL 是静默 no-op（B 段 area spec 抓出：层级缓存跨轮残留会让相邻 suite 的
-   * feedback 拿到串台数据）。
+   * 入参是逻辑键（与 hasWalnutCacheKey 同口径）；AppTechCacheService 落 Redis 时统一加当前前缀（生产 `WALNUT_CACHE_`，测试 `WALNUT_CACHE_IT_<runId>_`），这里按同一前缀补，否则 DEL 是静默 no-op（B 段 area spec 抓出：层级缓存跨轮残留会让相邻 suite 的 feedback 拿到串台数据）。
    */
   async cleanupFixedCacheKeys(...keys: string[]): Promise<void> {
     if (keys.length === 0) {
@@ -439,7 +426,7 @@ export interface WalnutAdminResponseBody<T = Record<string, unknown>> {
   msg?: string
   requestId?: string
   /**
-   * 批次 8 / B2：成功响应也开始可能带 `meta`（`{ riskDegraded }` —— 风控不可用但端点不敏感时
+   * 成功响应也开始可能带 `meta`（`{ riskDegraded }` —— 风控不可用但端点不敏感时
    * 的降级留痕）。字段来自 `libs/utils/src/response.ts` 的响应壳，缺省不出现。
    */
   meta?: Record<string, unknown>

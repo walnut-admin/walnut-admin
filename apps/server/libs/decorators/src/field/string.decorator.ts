@@ -8,14 +8,8 @@ import { WalnutAdminDecoratorValidatorString as WADVS } from '../validator/base/
 
 /**
  * 字段装饰器 = 运行时校验 + 序列化转换 + **同一份** OpenAPI 元数据。
- *
- * C6 结构修复：`validateOptions` 的 `minLen` / `maxLen` / `pattern` 自动翻成
- * `minLength` / `maxLength` / `pattern` 写进 swagger —— 修复前两者不通，OpenAPI 里
- * 全是裸 string，admin 只能手抄约束（锁屏密码 6..64 曾同时手抄在三处）。
- *
- * 优先级：**显式传入的 `swaggerOptions` 永远赢**（spread 在派生项之后）。数组字段的
- * 长度约束由 `@nestjs/swagger` 的 `transformToArraySchemaProperty` 自动挪进 `items`，
- * 语义仍是「每个元素的长度」。
+ * C6 结构修复：`validateOptions` 的 `minLen` / `maxLen` / `pattern` 自动翻成 `minLength` / `maxLength` / `pattern` 写进 swagger —— 修复前两者不通，OpenAPI 里全是裸 string，admin 只能手抄约束（锁屏密码 6..64 曾同时手抄在三处）。
+ * 优先级：**显式传入的 `swaggerOptions` 永远赢**（spread 在派生项之后）。数组字段的长度约束由 `@nestjs/swagger` 的 `transformToArraySchemaProperty` 自动挪进 `items`，语义仍是「每个元素的长度」。
  */
 export function WalnutAdminDecoratorFieldString(options: IWADStrOpt): PropertyDecorator {
   const decorators = [
@@ -37,7 +31,7 @@ export function WalnutAdminDecoratorFieldString(options: IWADStrOpt): PropertyDe
       ...(isNumber(minLen) ? { minLength: minLen } : {}),
       ...(isNumber(maxLen) ? { maxLength: maxLen } : {}),
       // OpenAPI 的 pattern 只能是字符串：RegExp 取 source（flags 有意不进文档，
-      // 运行时校验的 flags 由 validator 的 Matches 原样保留，P3-1）。
+      // 运行时校验的 flags 由 validator 的 Matches 原样保留）。
       ...(pattern === undefined
         ? {}
         : { pattern: pattern instanceof RegExp ? pattern.source : pattern }),

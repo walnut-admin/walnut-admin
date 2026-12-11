@@ -47,7 +47,7 @@ function listEntityFiles(dir: string): string[] {
 let loadedEntityFiles = 0
 
 beforeAll(async () => {
-  // 批 7：实体随 system 域下沉 libs（system / identity / repository 的 sys_deleted），
+  // 实体随 system 域下沉 libs（system / identity / repository 的 sys_deleted），
   // 动态加载面跟着扩到 libs —— 注册完整性的 glob 必须看见全部实体表。
   const entityDirs = [
     resolve(process.cwd(), 'apps/api/src/modules'),
@@ -183,10 +183,10 @@ describe('数据权限注册表（注册 = 强制过滤；未注册 = 显式豁�
     )
 
     expect(demoConfig?.scopeColumn).toBe('createdBy')
-    // 二期批 2：行级部门归属列入注册 + create 双回填开启
+    // 二期：行级部门归属列入注册 + create 双回填开启
     expect(demoConfig?.deptColumn).toBe('deptId')
     expect(demoConfig?.fillDeptOnCreate).toBe(true)
-    // 批 4 / L1：行级归属由 create 派生 → update 一律 strip
+    // / L1：行级归属由 create 派生 → update 一律 strip
     expect(demoConfig?.deptUpdatePolicy).toBe('strip')
     // 其余含 deptColumn 的注册实体走缺省 validate（未显式登记）
     const employeeConfig = WALNUT_DATA_SCOPE_ENTITIES.find(
@@ -221,11 +221,11 @@ describe('数据权限注册表（注册 = 强制过滤；未注册 = 显式豁�
 })
 
 describe('数据权限谓词（决策层 → 执行层单点）', () => {
-  // app_demo：owner + dept 列（二期批 2 起两个维度都在）
+  // app_demo：owner + dept 列（二期起两个维度都在）
   const config = WALNUT_DATA_SCOPE_ENTITIES.find(
     (item) => entityTableName(item.entity) === 'app_demo',
   )!
-  // sys_employee：owner + dept 列（批 1 的部门端到端靶表）
+  // sys_employee：owner + dept 列（的部门端到端靶表）
   const deptConfig = WALNUT_DATA_SCOPE_ENTITIES.find(
     (item) => entityTableName(item.entity) === 'sys_employee',
   )!

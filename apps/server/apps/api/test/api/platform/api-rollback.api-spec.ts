@@ -11,25 +11,12 @@ import { createApiApp } from '../helpers/create-api-app'
 import { WALNUT_TEST_USER_AGENT } from '../helpers/sign-handshake'
 
 /**
- * H1：API 级事务回滚直测 —— 找真实可从 HTTP 触发中途失败的事务端点，断言
- * 「响应错误 + 库零残留」。每条用例验证的都是**拦截器（WalnutTxInterceptor）对真实
- * HTTP 请求的回滚传播**：handler 抛错 → catchError → rollbackTransaction → 原始错误
- * 透传给全局异常过滤器 → 统一 200 壳错误码。
- *
- * - role create（@WalnutTx，主行 + junction 两腿）：menus 给不存在 menuId →
- *   FK 23503 在第二腿拒绝 → 主行 + junction 全无残留；
- * - recover（@WalnutTx，原表 insert + 快照行 delete 两腿）：快照与现网行撞
- *   唯一键 → 40000 recoverFail → 快照行仍在、原集合零新增（B9 int-spec 的 service 级
- *   force-rollback 在 HTTP 层的同构验证）；
- * - after-commit 钩子的 API 级验证：device initial 的 SYS_DEVICE 缓存写入挂在
- *   registerAfterCommitHook —— 拦截器在 commit 后、响应 flush 前同步跑钩子，因此
- *   「响应返回的那一刻缓存必须已落」是钩子时序的端到端证明（零轮询）；
- * - demo create 同 payload 重复（23505）**不作回滚面**：create 无 @WalnutTx、
- *   单语句插入无第二腿可回滚（撞 uq_demo_phone_number → P1-7 后同样收敛为 40000，
- *   与 system/user create 同款，不重复布防）。
- *
- * Throttle 预算：device/initial 4 次/60s —— 本文件 bootstrap 1 次 + after-commit 用例
- * 1 次 = 2 次，安全。
+ * H1：API 级事务回滚直测 —— 找真实可从 HTTP 触发中途失败的事务端点，断言「响应错误 + 库零残留」。每条用例验证的都是**拦截器（WalnutTxInterceptor）对真实 HTTP 请求的回滚传播**：handler 抛错 → catchError → rollbackTransaction → 原始错误透传给全局异常过滤器 → 统一 200 壳错误码。
+ * role create（@WalnutTx，主行 + junction 两腿）：menus 给不存在 menuId → FK 23503 在第二腿拒绝 → 主行 + junction 全无残留；
+ * recover（@WalnutTx，原表 insert + 快照行 delete 两腿）：快照与现网行撞唯一键 → 40000 recoverFail → 快照行仍在、原集合零新增（B9 int-spec 的 service 级 force-rollback 在 HTTP 层的同构验证）；
+ * after-commit 钩子的 API 级验证：device initial 的 SYS_DEVICE 缓存写入挂在 registerAfterCommitHook —— 拦截器在 commit 后、响应 flush 前同步跑钩子，因此「响应返回的那一刻缓存必须已落」是钩子时序的端到端证明（零轮询）；
+ * demo create 同 payload 重复（23505）**不作回滚面**：create 无 @WalnutTx、单语句插入无第二腿可回滚（撞 uq_demo_phone_number →此后同样收敛为 40000，与 system/user create 同款，不重复布防）。
+ * Throttle 预算：device/initial 4 次/60s —— 本文件 bootstrap 1 次 + after-commit 用例 1 次 = 2 次，安全。
  */
 
 interface DemoRow {
@@ -109,7 +96,7 @@ describe('H1：API 级事务回滚直测（真实 HTTP 触发中途失败 → �
     const ghostMenuId = randomUUID()
 
     // @WalnutTx：第一腿 sys_role insert 成功 → 第二腿 sys_role_menu insert
-    // 撞 fk_role_menu_menu（23503）→ 整体回滚。P1-7 修复后 23503 映射为受控 40000
+    // 撞 fk_role_menu_menu（23503）→ 整体回滚。 修复后 23503 映射为受控 40000
     const res = await api.root('POST', api.apiPath('/system/role'), {
       roleName,
       description: `rollback probe ${seed8}`,
@@ -273,17 +260,15 @@ describe('H1：API 级事务回滚直测（真实 HTTP 触发中途失败 → �
 
   it('after-commit 钩子的 API 级验证：device initial 响应返回时 SYS_DEVICE 缓存已刷新（零轮询）', async () => {
     // 钩子挂在 registerAfterCommitHook（device.service.initial）——拦截器顺序为
-    // commit → release → 钩子 → 响应 emit，因此「响应在手」即「钩子已跑完」。
-    // 断言不做任何轮询/重试：这正是钩子在 commit 后执行的端到端证明
-    // （若钩子被挂到 commit 前跑，事务内写缓存会在回滚场景留下脏缓存，且本断言的
-    // 时序前提不复存在）。
+    // commit → release → 钩子 → 响应 emit，因此「响应在手」即「钩子已跑完」。断言不做任何轮询/重试：这正是钩子在 commit 后执行的端到端证明
+    // （若钩子被挂到 commit 前跑，事务内写缓存会在回滚场景留下脏缓存，且本断言的时序前提不复存在）。
     const fingerprint = `rb-hook-${seed8}`
     const raw = await supertest(app.getHttpServer())
       .post(api.apiPath('/system/device/initial'))
       .set('user-agent', WALNUT_TEST_USER_AGENT)
       .set('X-Fingerprint', fingerprint)
       .send({
-        // B5 / P4：deviceName 由服务端生成，请求面不再带（带上来即 40099）
+        // B5 /：deviceName 由服务端生成，请求面不再带（带上来即 40099）
         deviceInfo: {},
         hardwareInfo: {},
         sr: { height: 1080, width: 1920 },

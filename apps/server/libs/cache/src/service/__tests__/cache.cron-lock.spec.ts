@@ -11,11 +11,8 @@ import { AppTechCacheCronLockService, CRON_LOCK_ACQUIRE_TIMEOUT_MS } from '../ca
  * 3. Redis 异常 → fail-open：warn 后照常执行（锁只是优化，不能让任务停摆）；
  * 4. 抢锁超时（offline queue 挂起）→ 1s 后 fail-open 无锁执行，且 abandoned 不释放；
  * 5. 任务体抛错 → 异常照常上抛，但锁仍被释放（下一次 tick 可再抢）；
- * 6. 释放时 token 不匹配（TTL 到期、锁已被他人重持）→ 不删对方键；
- * 7. 释放时键已过期（TTL 兜底）→ 无可删，warn 后返回。
- *
- * 用内存 Map + 可推进的假时钟实现 AppTechCacheService 的最小面（setIfAbsent 模拟
- * SET NX EX 的原子语义，deleteIfValue 模拟 EVAL 的比对后删，get 按 TTL 判存活）。
+ * 6. 释放时 token 不匹配（TTL 到期、锁已被他人重持）→ 不删对方键；7. 释放时键已过期（TTL 兜底）→ 无可删，warn 后返回。
+ * 用内存 Map + 可推进的假时钟实现 AppTechCacheService 的最小面（setIfAbsent 模拟 SET NX EX 的原子语义，deleteIfValue 模拟 EVAL 的比对后删，get 按 TTL 判存活）。
  */
 interface FakeEntry {
   value: unknown

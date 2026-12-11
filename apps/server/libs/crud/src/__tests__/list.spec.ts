@@ -11,19 +11,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { WalnutCrudDecorators } from '../index'
 
 /**
- * F-17（DOC-06）：CRUD 工厂的 list 装饰器此前只发 ApiExtraModels + ApiOkResponse，
- * 不发 ApiOperation —— 全站 19 个列表端点（POST <resource>/list）都缺 summary，
- * 文档导航里只剩 operationId。
- *
- * P2-6：200 的 `data` 必须是**单个分页壳对象**（service 返回 `{ data, total }`，响应
- * 拦截器原样塞进 `{ code, msg, data }`）。旧 schema 把它标成「分页壳的数组」（多包一层），
- * 生成类型与真实 wire 不符。另：行可能是 DTO 的字段子集，由 `listResponseDTO` 表达。
- *
- * 断言落在 SwaggerModule.createDocument 的**产物**上：ApiOperation 的 summary 由
- * explorer 收编，只看装饰器源码看不出最终 operation 有没有它。
- *
- * 这里不用 apps/api 的 createSwaggerDocument —— libs 禁止 import '@/*'（分层门禁），
- * 且本用例要证的只是「工厂自己发出的元数据」，与 bearer 注入 / servers 无关。
+ * F-17（DOC-06）：CRUD 工厂的 list 装饰器此前只发 ApiExtraModels + ApiOkResponse，不发 ApiOperation —— 全站 19 个列表端点（POST <resource>/list）都缺 summary，文档导航里只剩 operationId。
+ * 200 的 `data` 必须是**单个分页壳对象**（service 返回 `{ data, total }`，响应拦截器原样塞进 `{ code, msg, data }`）。旧 schema 把它标成「分页壳的数组」（多包一层），生成类型与真实 wire 不符。另：行可能是 DTO 的字段子集，由 `listResponseDTO` 表达。
+ * 断言落在 SwaggerModule.createDocument 的**产物**上：ApiOperation 的 summary 由 explorer 收编，只看装饰器源码看不出最终 operation 有没有它。
+ * 这里不用 apps/api 的 createSwaggerDocument —— libs 禁止 import '@/*'（分层门禁），且本用例要证的只是「工厂自己发出的元数据」，与 bearer 注入 / servers 无关。
  */
 
 class SpecCrudListRowDTO {
@@ -128,7 +119,7 @@ describe('列表装饰器 WalnutAdminDecoratorList（F-17 summary + P2-6 响应�
   it('200 的 data 是**单个**分页壳对象（不是分页壳数组），行 = 工厂的 DTO', () => {
     const data = dataSchemaOf(document, '/spec/crud/list')
 
-    // P2-6 偏差 1：data 不再是 array，而是分页壳的 $ref
+    // 偏差 1：data 不再是 array，而是分页壳的 $ref
     expect(data.type).toBeUndefined()
     expect((data as { $ref?: string }).$ref).toBe(
       `#/components/schemas/${SpecCrudListRowDTO.name}ListResponse`,

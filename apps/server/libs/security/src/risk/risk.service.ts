@@ -21,7 +21,7 @@ import {
  * Core Risk Assessment Service
  * Orchestrates pre-auth, post-auth, and comprehensive risk evaluations.
  *
- * 批 8：`implements IAuthRiskService` 是 auth 登出端口绑定的编译期守护。
+ * `implements IAuthRiskService` 是 auth 登出端口绑定的编译期守护。
  */
 @Injectable()
 export class SecurityRiskService implements IAuthRiskService {
@@ -231,7 +231,7 @@ export class SecurityRiskService implements IAuthRiskService {
   }): Promise<IWalnutAdminComprehensiveRiskResult['recommendation']> {
     const { level, stage, preAuth, postAuth, challengeParams } = params
 
-    // 产品口径（P1-13，2026-10-28）：「风险只触发 CAP 升级，不做阻塞」——
+    // 产品口径：「风险只触发 CAP 升级，不做阻塞」——
     // 旧实现所有分支都写 shouldBlock:false（阻塞腿本就不可达），该字段已从类型与
     // 返回面整体摘除，风险层只输出挑战/记录建议。
 

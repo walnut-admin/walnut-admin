@@ -9,14 +9,8 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/a
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * D 段：`system/log/operate`（真实 HTTP 全链）—— 日志行由带 @WalnutAdminDecoratorOperateLog
- * 的真实写操作自然产生：`system/dict/type` 的 create（CRUD 装饰器自带操作日志）与
- * update（pg-base.repository.update 写 ALS snapshotBefore/After → 拦截器快照列）。
- *
- * 覆盖：list（deviceId 过滤 + 分页 + 行字段面）/ read（Safe DTO 无快照列）/
- * `:id/snapshot`（ALS 快照两腿：before.name ≠ after.name）/ `:id/device`（deviceId
- * 业务键反查 sys_device 组装回嵌套）+ 不存在 id 的 read/snapshot 40401。
- *
+ * D 段：`system/log/operate`（真实 HTTP 全链）—— 日志行由带 @WalnutAdminDecoratorOperateLog 的真实写操作自然产生：`system/dict/type` 的 create（CRUD 装饰器自带操作日志）与 update（pg-base.repository.update 写 ALS snapshotBefore/After → 拦截器快照列）。
+ * 覆盖：list（deviceId 过滤 + 分页 + 行字段面）/ read（Safe DTO 无快照列）/`:id/snapshot`（ALS 快照两腿：before.name ≠ after.name）/ `:id/device`（deviceId 业务键反查 sys_device 组装回嵌套）+ 不存在 id 的 read/snapshot 40401。
  * 拦截器落库是 `void insertToLogOperate(...)` 的 fire-and-forget —— 断言一律带轮询。
  * 装饰器入参无 operateType（CRUD update 只传 title/action）→ operation 列空（钉现状）。
  */

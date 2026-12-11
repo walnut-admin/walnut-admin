@@ -6,16 +6,8 @@ import cors from 'cors'
 
 /**
  * CORS 中间件。
- *
- * F-43（2026-11，安全纵深）：allowOrigin 的取值由 `middleware.config.ts` 决定 ——
- * dev / stage 是显式白名单（127.0.0.1 / localhost 的常用端口），生产是 www 单源，
- * 两者都可被 `APP_CORS_ALLOW_ORIGINS` 覆盖。**不再回 `*`**：
- * CORS 规范里 `Access-Control-Allow-Origin: *` 与 `credentials: true` 互斥，
- * 全站 cookie 认证 + credentials:true 的组合下，`*` 等于让浏览器拒掉所有带凭据的
- * 跨源响应（开发下表现为「登录态跨源请求拿不到响应」，线上则是静默失效）。
- *
- * 因此这里保留 `credentials: true`（本项目 cookie 认证必需），但把「origin 必须是
- * 具体源」当作不变量：一旦有人通过 env 把 allowOrigin 改回 `*`，启动时 warn 一次。
+ * F-43（安全纵深）：allowOrigin 的取值由 `middleware.config.ts` 决定 ——dev / stage 是显式白名单（127.0.0.1 / localhost 的常用端口），生产是 www 单源，两者都可被 `APP_CORS_ALLOW_ORIGINS` 覆盖。**不再回 `*`**：CORS 规范里 `Access-Control-Allow-Origin: *` 与 `credentials: true` 互斥，全站 cookie 认证 + credentials:true 的组合下，`*` 等于让浏览器拒掉所有带凭据的跨源响应（开发下表现为「登录态跨源请求拿不到响应」，线上则是静默失效）。
+ * 因此这里保留 `credentials: true`（本项目 cookie 认证必需），但把「origin 必须是具体源」当作不变量：一旦有人通过 env 把 allowOrigin 改回 `*`，启动时 warn 一次。
  */
 @Injectable()
 export class CorsMiddleware implements NestMiddleware {

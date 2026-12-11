@@ -40,7 +40,7 @@ export class AppLoggerController {
   @WalnutAdminDecoratorList({
     swagger: {
       DTO: AppLoggerDTO,
-      // list 行是 RealPartialType(AppLoggerDTO)：字段集一致、全部可选（P2-6 收尾）。
+      // list 行是 RealPartialType(AppLoggerDTO)：字段集一致、全部可选（收尾）。
       listResponseDTO: AppLoggerDTOListResponse,
     },
     operateLog: { title: WalnutAdminConstDecoratorLogOperateTitle.APP_LOGGER },

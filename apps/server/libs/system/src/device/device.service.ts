@@ -36,14 +36,8 @@ const mobilePattern = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera 
 
 /**
  * B6 迁移：Mongo model → PG。`dbSession` → `em`（纯透传）；
- * initial 的 findOneAndUpdate(upsert) 改「按业务键 device_id 查到即整体覆盖、否则插入」，
- * 冲突路径（并发重复插入）由 uq_device_id 拒绝并进 catch，对齐 Mongo E11000 路径。
- *
- * F-31 重构（裁决 Q6=b）：**数据访问已下沉 repo** —— initial 原先自己
- * `em.getRepository(SysDeviceEntity)` 做 upsert（「服务即数据面」的第 4 形态），现在走
- * `SysDeviceBasicRepository.upsertByDeviceId`（同模块 Basic Repository），本服务只编排
- * （拼 deviceData、after-commit 双写缓存、冲突语义转业务错误）。SQL 语义、em 透传、
- * 返回形状均不变。
+ * initial 的 findOneAndUpdate(upsert) 改「按业务键 device_id 查到即整体覆盖、否则插入」，冲突路径（并发重复插入）由 uq_device_id 拒绝并进 catch，对齐 Mongo E11000 路径。
+ * F-31 重构（裁决 Q6=b）：**数据访问已下沉 repo** —— initial 原先自己 `em.getRepository(SysDeviceEntity)` 做 upsert（「服务即数据面」的第 4 形态），现在走 `SysDeviceBasicRepository.upsertByDeviceId`（同模块 Basic Repository），本服务只编排（拼 deviceData、after-commit 双写缓存、冲突语义转业务错误）。SQL 语义、em 透传、返回形状均不变。
  */
 @Injectable()
 export class SysDeviceService {
@@ -90,10 +84,7 @@ export class SysDeviceService {
 
   /**
    * @description 服务端生成设备名：`<设备类型>_<8 位随机 hex>`
-   *
-   * 为什么不让客户端给：`uq_device_name` 是全局唯一，而客户端的名字来自「设备类型 + 指纹前 6 位」——
-   * deviceId 随机化之后，同一浏览器第二次 initial 会带着**同一个** deviceName 撞唯一约束
-   * （23505 ⇒ 40000），那个设备就再也注册不上。名字的唯一性必须由签发方（服务端）保证。
+   * 为什么不让客户端给：`uq_device_name` 是全局唯一，而客户端的名字来自「设备类型 + 指纹前 6 位」——deviceId 随机化之后，同一浏览器第二次 initial 会带着**同一个** deviceName 撞唯一约束（23505 ⇒ 40000），那个设备就再也注册不上。名字的唯一性必须由签发方（服务端）保证。
    * 4 字节随机后缀的碰撞概率对「设备数量」这个量级可以忽略；真撞了仍走既有的 23505 分支。
    */
   private buildServerDeviceName(deviceType: IDeviceTypeConst) {
@@ -109,8 +100,7 @@ export class SysDeviceService {
     em: EntityManager,
   ) {
     try {
-      // B5：设备身份由**服务端签发**，指纹不再参与身份派生。
-      // 幂等键从「指纹」换成「cookie」：cookie 里已经是一个合法签发的 id ⇒ 复用它（这就是
+      // B5：设备身份由**服务端签发**，指纹不再参与身份派生。幂等键从「指纹」换成「cookie」：cookie 里已经是一个合法签发的 id ⇒ 复用它（这就是
       // initial 的幂等性）；否则签一个新的。旧形态（64 位 hex）与伪造值都会走到「签发新 id」，
       // 配合 DeviceGuard 的形态校验形成硬切 —— 不需要 legacy 列，也不需要双读窗口。
       const cookieDeviceId = getWalnutAdminCookieString(req, WalnutAdminConstCookieKeys.DEVICE_ID)
@@ -173,7 +163,7 @@ export class SysDeviceService {
 
       registerAfterCommitHook(async () => {
         await this.cacheDeviceService.setSysDeviceCache(result)
-        // P0-1：initial 刚签了 cookie，顺手把滑动续期的窗口开启 —— 否则紧接着的第一个
+        // initial 刚签了 cookie，顺手把滑动续期的窗口开启 —— 否则紧接着的第一个
         // 受保护请求会立刻再重发一次（一个无意义的 Set-Cookie）
         await this.cacheDeviceService.markDeviceCookieRenewed(deviceId)
       })
@@ -185,7 +175,7 @@ export class SysDeviceService {
     } catch (err) {
       this.logger.error(err)
 
-      // P3-2：重名 device_name 撞 uq_device_name（23505）在 catch-all 之前单列 ——
+      // 重名 device_name 撞 uq_device_name（23505）在 catch-all 之前单列 ——
       // 客户端配置里设备名可复用时，这是「数据冲突」而非「设备不受支持」，受控 40000
       if (
         err instanceof QueryFailedError &&
@@ -214,7 +204,7 @@ export class SysDeviceService {
    * PG 侧 jsonb 提取 + ILIKE，字面量转义同 pg-list.builder）
    */
   async list(params: SysDeviceDTOListRequest) {
-    // 批次 4-A：location 是 jsonb 三字段（country/region/city）的 OR 模糊，不是实体列；
+    // location 是 jsonb 三字段（country/region/city）的 OR 模糊，不是实体列；
     // 从 filters 里摘出后由下面改造过的 SQL 表达，其余过滤照常走 builder。
     const locationValue = getFilterValue(params.filters, 'location')
     // 与 pg-column-op 的 text 列口径一致：ILIKE 模式只收原始值 —— 对象/数组（嵌套
@@ -270,10 +260,7 @@ export class SysDeviceService {
 
   /**
    * @description 更新设备锁/封标志（DB 为真源，事务提交后再双写 SYS_DEVICE 缓存）
-   *
-   * P2-2 修复（2026-10-28）：Mongo 版只置内存标志 + 写缓存、不落库 —— Redis 清空/
-   * 过期即失效。sys_device 本就有 locked / banned 列（phase2 4.8），改为同事务更新
-   * DB + after-commit 缓存双写；Device guard 缓存 miss 时回源库（见 device.guard）。
+   * 修复：Mongo 版只置内存标志 + 写缓存、不落库 —— Redis 清空/过期即失效。sys_device 本就有 locked / banned 列（phase2 4.8），改为同事务更新 DB + after-commit 缓存双写；Device guard 缓存 miss 时回源库（见 device.guard）。
    */
   private async updateLockOrBanStatus(
     id: string,

@@ -30,12 +30,12 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.ROLE,
-  // C2 / D5：create/read/update 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // C2：create/read/update 的响应面 id 恒有 —— 用响应版 DTO 声明
   // （Safe 继续只做请求派生基座，list 过滤面不受影响）
   DTO: SysRoleDTOResponse,
   // list 行不是完整 SysRoleDTOResponse：controller 返回的 SysRoleDTOListResponse 只含
   // RealPartialType(SysRoleDTOSafeWithoutMenus)（menus / deptIds 不在行里）。
-  // 把真实响应类交给 list 装饰器，swagger 行 schema 才与 wire 一致（P2-6 收尾）。
+  // 把真实响应类交给 list 装饰器，swagger 行 schema 才与 wire 一致（收尾）。
   listResponseDTO: SysRoleDTOListResponse,
 })
 

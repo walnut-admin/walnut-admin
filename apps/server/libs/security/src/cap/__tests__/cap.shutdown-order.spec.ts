@@ -10,19 +10,10 @@ import { AppCapJS, SecurityCapService } from '../cap.service'
 
 /**
  * 「收到 SIGTERM 后，PG 连接池与 Bull 队列都已关闭，进程才退出」的**机械断言**。
- *
- * 这里不 mock Nest —— 跑的是真 `@nestjs/core` 的关闭序列（12.3.2，
- * nest-application-context.js:152-164）：
- *
- * ```text
- * prepareClose → onModuleDestroy → beforeApplicationShutdown → dispose → onApplicationShutdown
- * ```
- *
  * 三个假依赖挂的是**真实实现所在的钩子**：
- * - Redis：AppTechRedisService.onModuleDestroy 里 `client.quit()`（libs/cache/src/redis/redis.service.ts:29）
- * - PG：TypeOrmCoreModule.onApplicationShutdown 里关 DataSource（@nestjs/typeorm/dist/typeorm-core.module.js:120）
- * - Bull：每个 Queue 的 onApplicationShutdown = `queue.close()`（@nestjs/bull/dist/bull.providers.js:33）
- *
+ * Redis：AppTechRedisService.onModuleDestroy 里 `client.quit()`（libs/cache/src/redis/redis.service.ts:29）
+ * PG：TypeOrmCoreModule.onApplicationShutdown 里关 DataSource（@nestjs/typeorm/dist/typeorm-core.module.js:120）
+ * Bull：每个 Queue 的 onApplicationShutdown = `queue.close()`（@nestjs/bull/dist/bull.providers.js:33）
  * 所以「cap.cleanup 在 pg / bull 之前」这条断言，等价于「CAP 落盘先于 PG / Bull 排空」。
  */
 

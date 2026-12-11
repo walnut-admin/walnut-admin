@@ -55,7 +55,7 @@ export class AppTechCacheSignService {
   }
 
   /**
-   * P2-11（2026-10-29）：nonce 一次性记录改为原子 `SET NX EX` —— 返回 false 即该 nonce
+   * nonce 一次性记录改为原子 `SET NX EX` —— 返回 false 即该 nonce
    * 已被使用（并发同 nonce 只有一路能写入）。TTL 仍是 5 分钟（与签名时间窗同量级）。
    */
   async setNonceCache(nonce: string): Promise<boolean> {

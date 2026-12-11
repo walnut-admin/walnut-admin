@@ -49,9 +49,7 @@ function getWalnutAdminCacheKey(key: string) {
 
 /**
  * 内存分页 —— 入参先走共享正规化（`@walnut-server/utils/list-page`）。
- *
- * 本链路是 Redis key 的内存 slice，不经过 `pg-list.builder`：`pageSize = 0` 会
- * `slice(start, start)` 静默返回空页，负数会把起点算成负值 —— 两者都只在这里收得住。
+ * 本链路是 Redis key 的内存 slice，不经过 `pg-list.builder`：`pageSize = 0` 会 `slice(start, start)` 静默返回空页，负数会把起点算成负值 —— 两者都只在这里收得住。
  * 常量与 DB 列表同一个真源，分层理由见该文件头（tech-base 不能反向依赖 tech-assemble）。
  */
 function myPaginate<T>(array: T[], pageNum: number, pageSize: number) {
@@ -95,12 +93,10 @@ function comparableOf(value: unknown): string | number | undefined {
 }
 
 /**
- * 内存过滤 —— 与 SQL 侧同一套**显式 op** 语义（批次 4-A）。
- *
+ * 内存过滤 —— 与 SQL 侧同一套**显式 op** 语义。
  * Redis key 列表没有列类型可裁决（行是 JS 对象），所以 op 的合法性靠调用方给对；
  * 这里只按 op 落语义：eq 等值 / like 子串 / in 命中 / range 闭开区间 / isNull 空值判定。
- * 与旧实现的行为差：旧版按 `typeof value` 猜（数字/布尔等值、其余子串），
- * 现在等值与子串由 op 显式区分，不再有猜测。
+ * 与旧实现的行为差：旧版按 `typeof value` 猜（数字/布尔等值、其余子串），现在等值与子串由 op 显式区分，不再有猜测。
  */
 function myFilter(
   array: IWalnutAdminCacheListRow[],
@@ -194,10 +190,7 @@ export class AppTechCacheService {
 
   /**
    * Set cache only when the key does not exist — single-command `SET NX EX`.
-   *
-   * P2-11（2026-10-29）：一次性语义（sign nonce）不能「GET 后 SET」两步做 ——
-   * 并发同键会双双通过。这里把「判存在 + 写入」压成 Redis 单命令，返回 null 即已存在。
-   *
+   * 一次性语义（sign nonce）不能「GET 后 SET」两步做 ——并发同键会双双通过。这里把「判存在 + 写入」压成 Redis 单命令，返回 null 即已存在。
    * @returns true = 本次写入成功（键原本不存在）；false = 键已被占用
    */
   public async setIfAbsent<T = any>(
@@ -231,17 +224,9 @@ export class AppTechCacheService {
   }
 
   /**
-   * Delete cache key only when its stored value equals `expectedValue` —— Redis 内原子
-   * 「读 → 比对 → 删」。
-   *
-   * W2-A 修复批（2026-11-01）：cron 锁释放原先是 `get` → 比对 token → `del` 两步，
-   * 两步之间若 TTL 到期、键被别的实例重新持有，`del` 会删掉对方的锁。这里用 EVAL 把
-   * 比对与删除压成一次原子操作；比对的是解包后的 `v`（与 `set` / `setIfAbsent` 写入的
-   * `{ v, ttl, start, t }` 包装对齐），不直接比 JSON 串，避免 `start` 时间戳干扰。
-   *
-   * 直接 EVAL 而不经 `del`：也顺带消掉 `del` 对缺失键打的
-   * `[CacheDel] | Cache Delete Target Missing` 噪声日志。
-   *
+   * Delete cache key only when its stored value equals `expectedValue` —— Redis 内原子「读 → 比对 → 删」。
+   * W2-A 修复批：cron 锁释放原先是 `get` → 比对 token → `del` 两步，两步之间若 TTL 到期、键被别的实例重新持有，`del` 会删掉对方的锁。这里用 EVAL 把比对与删除压成一次原子操作；比对的是解包后的 `v`（与 `set` / `setIfAbsent` 写入的 `{ v, ttl, start, t }` 包装对齐），不直接比 JSON 串，避免 `start` 时间戳干扰。
+   * 直接 EVAL 而不经 `del`：也顺带消掉 `del` 对缺失键打的 `[CacheDel] | Cache Delete Target Missing` 噪声日志。
    * @returns true = 键存在且值匹配、已删除；false = 键不存在或值不匹配（未删）
    */
   public async deleteIfValue(key: string, expectedValue: string): Promise<boolean> {
@@ -265,7 +250,7 @@ return redis.call('DEL', KEYS[1])`,
   /**
    * 原子「读 + 删」：Redis `GETDEL`（单命令，读与删之间没有窗口）。
    *
-   * P0-7（OTP）：验证码/一次性 ticket 的消费必须是原子的 —— 「GET 后 DEL」两步在并发
+   * （OTP）：验证码/一次性 ticket 的消费必须是原子的 —— 「GET 后 DEL」两步在并发
    * 同码时会双放行。返回解包后的 `v`（与 `set` 的 `{ v, ttl, start, t }` 包装对齐）。
    */
   public async take<T = any>(key: string): Promise<T | null> {
@@ -289,15 +274,9 @@ return redis.call('DEL', KEYS[1])`,
   }
 
   /**
-   * 原子「比对 + 失败计数 + 命中即删」—— 验证码消费的 P0-7 核心。
-   *
+   * 原子「比对 + 失败计数 + 命中即删」—— 验证码消费的核心。
    * 语义（单个 Lua 脚本内完成，所有分支都在 Redis 侧串行）：
-   * - 主键不存在 → `missing`（码过期/未发送/已消费）；
-   * - 失败次数已达上限 → 删除主键并返回 `locked`；
-   * - 值匹配 → 删除主键 + 计数键，返回 `ok`（同一码只能成功一次）；
-   * - 值不匹配 → 计数 +1（首次写入时设置 TTL），达到上限当次即删码并返回 `locked`，
-   *   否则 `mismatch`。
-   *
+   * 主键不存在 → `missing`（码过期/未发送/已消费）；失败次数已达上限 → 删除主键并返回 `locked`；值匹配 → 删除主键 + 计数键，返回 `ok`（同一码只能成功一次）；值不匹配 → 计数 +1（首次写入时设置 TTL），达到上限当次即删码并返回 `locked`，否则 `mismatch`。
    * 计数键本身不包 JSON（纯整数），与 `incr` / `getNumber` 同口径。
    */
   public async takeIfValueWithAttempts(
@@ -361,7 +340,7 @@ return 'mismatch'`,
   /**
    * 原子自增一个纯整数键；首次写入（值为 1）时设置 TTL（传 0/不传则永久）。
    *
-   * P2（安全复审）：INCR + EXPIRE 放同一个 Lua 脚本，避免两步之间进程崩溃/连接断开
+   * （安全复审）：INCR + EXPIRE 放同一个 Lua 脚本，避免两步之间进程崩溃/连接断开
    * 导致计数键无 TTL（永久锁定）。
    */
   public async incr(key: string, ttl = 0): Promise<number> {
@@ -426,10 +405,7 @@ return value`,
 
   /**
    * Delete cache by key and return how many keys were actually removed.
-   *
-   * 一次性消费语义（P2-13 OAuth state nonce）专用：`del` 返回旧值（不存在时也为
-   * null，无法区分「删了」与「本来就没有」），消费方需要 Redis DEL 的计数做
-   * 「先到先得」判定。键前缀与 `del` 同源。
+   * 一次性消费语义（OAuth state nonce）专用：`del` 返回旧值（不存在时也为 null，无法区分「删了」与「本来就没有」），消费方需要 Redis DEL 的计数做「先到先得」判定。键前缀与 `del` 同源。
    */
   public async delAndCount(key: string): Promise<number> {
     try {
@@ -464,18 +440,9 @@ return value`,
 
   /**
    * 单条删除入口的防呆 —— 监控 API 的 `monitor cache delete` 专用。
-   *
-   * 缓存信封里的 `t` 属 `WALNUT_ADMIN_CACHE_PROTECTED_TYPES`（built-in / auth / system）
-   * 时拒绝：这三类是运行时状态，直调 API 删 `AUTH:SESSIONS` 会踢人、删 `SECURITY:LOCK`
-   * 绕锁定、删 `SYSTEM:*` 丢语言包 / 设备快照。`clear()` 走同一保护集。
-   *
-   * 为什么不塞进 `del()`：`del()` 是内部服务的合法删除通道（mfa / permissions /
-   * verifyCode / lang / locale / lock 都要删 AUTH / SYSTEM 键），保护是「运营入口不许
-   * 清运行时状态」的策略，不是缓存库的全局语义。
-   *
-   * 检查与真正的 DEL 之间不是原子的（两次 Redis 往返）：受保护类型只能由服务端写入，
-   * 外部无法在窗口内把普通键换成受保护类型 —— 这里挡的是直调 API 的误删。
-   * 缺失键 / 无 `t` 的历史数据放行（删除本身是 no-op，与 `clear()` 的跳过口径一致）。
+   * 缓存信封里的 `t` 属 `WALNUT_ADMIN_CACHE_PROTECTED_TYPES`（built-in / auth / system） 时拒绝：这三类是运行时状态，直调 API 删 `AUTH:SESSIONS` 会踢人、删 `SECURITY:LOCK` 绕锁定、删 `SYSTEM:*` 丢语言包 / 设备快照。`clear()` 走同一保护集。
+   * 为什么不塞进 `del()`：`del()` 是内部服务的合法删除通道（mfa / permissions / verifyCode / lang / locale / lock 都要删 AUTH / SYSTEM 键），保护是「运营入口不许清运行时状态」的策略，不是缓存库的全局语义。
+   * 检查与真正的 DEL 之间不是原子的（两次 Redis 往返）：受保护类型只能由服务端写入，外部无法在窗口内把普通键换成受保护类型 —— 这里挡的是直调 API 的误删。缺失键 / 无 `t` 的历史数据放行（删除本身是 no-op，与 `clear()` 的跳过口径一致）。
    */
   public async assertDeletable(key: string): Promise<void> {
     const cached = await this.getWholeCache(key)
@@ -498,8 +465,7 @@ return value`,
 
     this.logger.log(`[CacheDelPattern] | Starting deletion for pattern: ${pattern}`)
 
-    // P1-2 修复（2026-10-28）：node-redis v5 的 scanIterator **按批产出 `string[]`**
-    // （含空批），旧实现 `Array.isArray(key) ? key[0] : key` 既丢批内其余键、又把空批
+    // 修复：node-redis v5 的 scanIterator **按批产出 `string[]`**（含空批），旧实现 `Array.isArray(key) ? key[0] : key` 既丢批内其余键、又把空批
     // 变成 `undefined` 混进删除数组 —— 最终 `del` 抛 "must be of type string" 被
     // after-commit 钩子吞掉，会话键因此残留。这里摊平批次并用 unlink 展开删除。
     const batch: string[] = []
@@ -612,8 +578,7 @@ return value`,
     })) {
       // F-27：node-redis v5 的 scanIterator **按批产出 `string[]`**（含空批，见
       // delByPattern 的同款注释）—— 旧实现在摊平**之前**对 `key` 调 `includes('BULL')`：
-      // 数组的 includes 是「整元素全等」判断，永远不会命中 ⇒ Bull 队列键混进 MGET，
-      // 缓存监控页与日志失真。这里先摊平成单个 key，再逐键过滤。
+      // 数组的 includes 是「整元素全等」判断，永远不会命中 ⇒ Bull 队列键混进 MGET，缓存监控页与日志失真。这里先摊平成单个 key，再逐键过滤。
       const keysOfBatch = Array.isArray(key) ? key : [key]
 
       // 1. 在获取阶段就过滤掉不需要的 Bull 队列键，减少后续 MGET 的压力
@@ -742,7 +707,7 @@ return value`,
       const expireTime = !isNil(value.ttl) ? startTime.add(value.ttl, 'second') : null
 
       cachedArrayData.push({
-        // 稳定派生 id（契约收口 C2 / D6）：全量 Redis key 是行身份（唯一），
+        // 稳定派生 id（契约收口 C2）：全量 Redis key 是行身份（唯一），
         // 展示键（去前缀）留给 key 列（见 AppMonitorCacheDTO.id 的语义说明）
         id: key,
         // 使用去除前缀后的 key，前端展示更友好
@@ -766,7 +731,7 @@ return value`,
       )
     }
 
-    // filter（批次 4-A：显式 filters，不再是 query 对象）
+    // filter（显式 filters，不再是 query 对象）
     cachedArrayData = myFilter(cachedArrayData, filters)
 
     const total = cachedArrayData.length

@@ -12,17 +12,17 @@ export const WalnutAdminConstAppCacheKeys = {
   APP_MURLOCK: 'APP:MURLOCK',
 
   /**
-   * @deprecated P2 收口（2026-12-11）：设备维度权限缓存已无读写方（Guard 改读
+   * @deprecated 收口：设备维度权限缓存已无读写方（Guard 改读
    * `AuthorizationProvider`）。保留常量只为历史 API 用例的迁移期引用，生产代码不得再写入。
    */
   AUTH_PERMISSIONS: 'AUTH:PERMISSIONS',
-  // P2-3（2026-12-11）：权限缓存分层 —— 角色维度（跨用户共享，派生）+ 用户授权快照（按 av）
+  // 权限缓存分层 —— 角色维度（跨用户共享，派生）+ 用户授权快照（按 av）
   AUTH_ROLE_PERMISSIONS: 'AUTH:ROLE:PERMISSIONS',
   AUTH_REALM_PERMISSIONS: 'AUTH:REALM:PERMISSIONS',
   AUTH_DATA_SCOPE: 'AUTH:DATA_SCOPE',
   AUTH_SESSIONS: 'AUTH:SESSIONS',
   AUTH_OPAQUE_STATE: 'AUTH:OPAQUE_STATE',
-  // P1-9：敏感口令操作（register / change-password）的再认证票据与忘记口令重置票据。
+  // 敏感口令操作（register / change-password）的再认证票据与忘记口令重置票据。
   // 两者都是**一次性**：值里只放 SHA-256(token)，消费即删。
   AUTH_REAUTH_TICKET: 'AUTH:REAUTH_TICKET',
   AUTH_PASSWORD_RESET: 'AUTH:PASSWORD_RESET',
@@ -32,9 +32,9 @@ export const WalnutAdminConstAppCacheKeys = {
   AUTH_MFA_TOTP: 'AUTH:MFA:TOTP',
   AUTH_MFA_WEBAUTN: 'AUTH:MFA:WEBAUTN',
   AUTH_VERIFY_CODE: 'AUTH:VERIFY_CODE',
-  // P0-2：授权版本号（每用户一个整数；角色/状态/改密/全端登出 INCR）
+  // 授权版本号（每用户一个整数；角色/状态/改密/全端登出 INCR）
   AUTH_USER_VERSION: 'AUTH:USER:VERSION',
-  // P0-2：授权实时快照（每 av 一个键；JWT strategy 与 AuthorizationProvider 共读）
+  // 授权实时快照（每 av 一个键；JWT strategy 与 AuthorizationProvider 共读）
   AUTH_USER_AUTHZ: 'AUTH:USER:AUTHZ',
 
   SECURITY_LOCK: 'SECURITY:LOCK',
@@ -48,7 +48,7 @@ export const WalnutAdminConstAppCacheKeys = {
   SYS_LANG_LIST_PUBLIC: 'SYSTEM:LANGUAGE:PUBLIC_LIST',
   SYS_LANG_ID_LIST: 'SYSTEM:LANGUAGE:ID_LIST',
   SYS_DEVICE: 'SYSTEM:DEVICE',
-  // P0-1 设备 cookie 滑动续期的时间闸（值 = 上次续期时刻，TTL = 续期间隔）
+  // 设备 cookie 滑动续期的时间闸（值 = 上次续期时刻，TTL = 续期间隔）
   SYS_DEVICE_COOKIE_RENEW: 'SYSTEM:DEVICE:COOKIE_RENEW',
 } as const
 

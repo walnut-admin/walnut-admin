@@ -10,26 +10,14 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/a
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * C 段：`system/user/identity` 的 `/:type/:purpose` 系 —— status / check→bind（OTP 真实
- * 闭环：check 经 Bull 队列投递邮件任务但不真发（测试环境无 worker），验证码落在
- * AUTH:VERIFY_CODE 缓存，用例从真实缓存通道读回）/ unbind / update / verify /
- * send-code / update-status。
- *
- * P1-6 修复面（2026-10-28）：
- * - `POST list` 空 DTO 在 forbidUnknownValues 下曾恒 40099（"an unknown value..."）——
- *   DTO 补 @Allow 校验元数据后 20000（带不带 body 均可）；
- * - bind 的 setAsSecurity 补 IsOptional：缺字段按默认 false 落库（不再 40099）；
- * - update（rebind）的 null 判据改 `!= null`：partial DTO 未给键材料化成显式 null，
- *   旧 `!== undefined` 判据把 null 当「给了值」→ verified 分支恒拦 useVerifyEndpoint；
- * - update-status 的守卫探测腿改容错（缺失身份跳过）：无 phone security 身份不再 40401，
- *   有 email security 身份即可正常抛 40119（SensitiveVerificationFailed）。
- *
- * F-03 修复面（批次1-B，2026-10-30）：
- * - `POST list` 直返实体数组，行实体（SysUserIdentityEntity）无 @Expose，被全局
- *   ClassSerializer（excludeExtraneousValues）剥成 `[{}]`，与 swagger 声明双重不符；
- *   controller 补 plainToInstance(SysUserIdentityListResponseDTO, …)（AppMonitorUserController.list
- *   同款），行 DTO = RealPickType 安全字段子集 —— `value`（AES-256-GCM 密文）与
- *   `valueHash`（HMAC 查找键）自 wire 面剔除，spec 断言行字段面齐全且无两密文键。
+ * C 段：`system/user/identity` 的 `/:type/:purpose` 系 —— status / check→bind（OTP 真实闭环：check 经 Bull 队列投递邮件任务但不真发（测试环境无 worker），验证码落在 AUTH:VERIFY_CODE 缓存，用例从真实缓存通道读回）/ unbind / update / verify / send-code / update-status。
+ * 修复面：
+ * `POST list` 空 DTO 在 forbidUnknownValues 下曾恒 40099（"an unknown value..."）——DTO 补 @Allow 校验元数据后 20000（带不带 body 均可）；
+ * bind 的 setAsSecurity 补 IsOptional：缺字段按默认 false 落库（不再 40099）；
+ * update（rebind）的 null 判据改 `!= null`：partial DTO 未给键材料化成显式 null，旧 `!== undefined` 判据把 null 当「给了值」→ verified 分支恒拦 useVerifyEndpoint；
+ * update-status 的守卫探测腿改容错（缺失身份跳过）：无 phone security 身份不再 40401，有 email security 身份即可正常抛 40119（SensitiveVerificationFailed）。
+ * F-03 修复面：
+ * `POST list` 直返实体数组，行实体（SysUserIdentityEntity）无 @Expose，被全局 ClassSerializer（excludeExtraneousValues）剥成 `[{}]`，与 swagger 声明双重不符；controller 补 plainToInstance(SysUserIdentityListResponseDTO, …)（AppMonitorUserController.list 同款），行 DTO = RealPickType 安全字段子集 —— `value`（AES-256-GCM 密文）与 `valueHash`（HMAC 查找键）自 wire 面剔除，spec 断言行字段面齐全且无两密文键。
  */
 
 interface IdentityStatus {
@@ -67,7 +55,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
   let verifyCodeService: AppTechCacheVerifyCodeService
 
   /**
-   * P2-25：update/unbind 挂 account_critical 敏感守卫后，成功路径需先拿到与 status 端点
+   * update/unbind 挂 account_critical 敏感守卫后，成功路径需先拿到与 status 端点
    * 同级的授权键（`sensitive_op:<userId>:<deviceId>:<level>`，裸 Redis 键）；每个用例
    * 结束统一撤销，避免授权泄漏把后续 40119 用例放行。
    */
@@ -226,7 +214,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     )
     expectOk(recheck, 'identity recheck after failed bind')
 
-    // P1-6② 修复：缺 setAsSecurity 由 IsOptional 放行，默认 false → 正常绑定、不落 security 行
+    // ② 修复：缺 setAsSecurity 由 IsOptional 放行，默认 false → 正常绑定、不落 security 行
     const missingFlag = await api.root(
       'POST',
       api.apiPath('/system/user/identity/bind/emailAddress/login'),
@@ -251,7 +239,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     expect(noSecurityRows[0]?.c).toBe(0)
 
     // 解绑后重走 check→bind，验证 setAsSecurity=true 的 security 身份同落（后续 update-status
-    // 用例依赖该 security 身份进入 40119 验证流程）。P2-25：unbind 需 account_critical
+    // 用例依赖该 security 身份进入 40119 验证流程）。：unbind 需 account_critical
     // 敏感授权（此处直接预置授权键；无授权的 40119 面由独立用例覆盖）。
     await grantSensitivePermission()
     const unbindRes = await api.root(
@@ -428,7 +416,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     const newEmail = emailOf('bind2')
     await grantSensitivePermission()
 
-    // P1-6③ 修复：partial DTO 未给键材料化成显式 null，旧 `!== undefined` 把 null 当「给了值」
+    // ③ 修复：partial DTO 未给键材料化成显式 null，旧 `!== undefined` 把 null 当「给了值」
     // → verified 分支恒拦 useVerifyEndpoint。改 `!= null` 后 `{value}` 可到改值逻辑。
     const valueOnly = await api.root(
       'PUT',

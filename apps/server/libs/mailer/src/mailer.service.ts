@@ -16,16 +16,9 @@ export class AppMailerService implements OnModuleInit {
 
   /**
    * F-29（CQ-014）：验证码投递失败必须可观测。
-   *
-   * 入队是 fire-and-forget（HTTP 早已 200，用户侧只看到「等验证码」），而验证码任务此前
-   * 是 `removeOnFail: true` + 无失败日志 —— 3 次重试失败后 job 被直接删掉，既无死信也
-   * 无痕迹。两处配套修复：
-   * - 入队选项改为 `removeOnFail: false`（见 sendVerifyCodeEmail）：job 本体留在 Bull 的
-   *   failed 集合里，可人工读取/重放；
-   * - 本方法订阅队列的 `failed` 事件补一条错误日志（零新增依赖，bull 自带事件）。
-   *
-   * 日志只打 jobId / name / 已重试次数 / 错误摘要：`job.data` 带验证码原文与收件地址，
-   * 落盘等于把 OTP 爆破面从「猜 6 位数」退化成「读日志」（F-06 同口径）。
+   * 入队是 fire-and-forget（HTTP 早已 200，用户侧只看到「等验证码」），而验证码任务此前是 `removeOnFail: true` + 无失败日志 —— 3 次重试失败后 job 被直接删掉，既无死信也无痕迹。两处配套修复：
+   * 入队选项改为 `removeOnFail: false`（见 sendVerifyCodeEmail）：job 本体留在 Bull 的 failed 集合里，可人工读取/重放；本方法订阅队列的 `failed` 事件补一条错误日志（零新增依赖，bull 自带事件）。
+   * 日志只打 jobId / name / 已重试次数 / 错误摘要：`job.data` 带验证码原文与收件地址，落盘等于把 OTP 爆破面从「猜 6 位数」退化成「读日志」（F-06 同口径）。
    */
   onModuleInit() {
     this.emailQueue.on('failed', (job: Job, error: Error) => {

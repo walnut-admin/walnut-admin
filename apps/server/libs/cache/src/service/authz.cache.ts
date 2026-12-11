@@ -13,30 +13,13 @@ import { AppTechCacheService } from '../cache.service'
 import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
 
 /**
- * 授权实时快照 —— P0-2 / P0-5。
- *
- * 这是「以实时 membership 为准」的落地形态：登录与刷新时从**数据库实时读出的角色**
- * 组装快照（不是 AT 里可能过期的旧角色），JWT strategy 校验版本号后把快照覆盖回
- * `request.user`，权限/角色/MFA 守卫因此都读同一份 live 数据。
- *
- * 失效链：任何授权输入变化（角色整组替换、角色授权/停用、用户禁用/软删、改密、
- * 全端登出、改名）→ `bumpVersion`（INCR；**不** SCAN 删快照）。旧 AT 的 `av` 落后 ⇒
- * 下一次请求 40120；刷新后新 AT 用实时 DB 重建快照。
- * `app.functional.role` 等**配置**变更走 `invalidateAllAuthzSnapshots`（只清快照、
- * 不动版本）：旧 AT 仍有效，下一请求按新 roleMode 重算，不强制重登。
- *
+ * 授权实时快照 —— /。
+ * 这是「以实时 membership 为准」的落地形态：登录与刷新时从**数据库实时读出的角色**组装快照（不是 AT 里可能过期的旧角色），JWT strategy 校验版本号后把快照覆盖回 `request.user`，权限/角色/MFA 守卫因此都读同一份 live 数据。
+ * 失效链：任何授权输入变化（角色整组替换、角色授权/停用、用户禁用/软删、改密、全端登出、改名）→ `bumpVersion`（INCR；**不** SCAN 删快照）。旧 AT 的 `av` 落后 ⇒ 下一次请求 40120；刷新后新 AT 用实时 DB 重建快照。
+ * `app.functional.role` 等**配置**变更走 `invalidateAllAuthzSnapshots`（只清快照、不动版本）：旧 AT 仍有效，下一请求按新 roleMode 重算，不强制重登。
  * Redis 形态：
- * - `AUTH:USER:VERSION:<userId>` 纯整数（无 TTL）。**键丢失的真实语义**：读回 0，等价于
- *   「该用户从未被 bump 过」—— 携带 `av > 0` 的旧 AT 会全部 40120（fail-closed），
- *   携带 `av = 0` / 无 `av` 的 AT（从未 bump 的用户，或滚动发布窗口的旧 AT）仍能通过。
- *   这不是「误放」：该路径的可信状态本来就是版本 0，不存在被降级掉的更高版本。
- *   注意 Redis **连接错误不会被兜底成 0**（`getNumber` 直接抛出），因此不会把故障
- *   静默转成「全员版本 0」。
- * - `AUTH:USER:AUTHZ:<userId>:<av>` JSON 快照，TTL = AT 有效期（与 token 同寿命）。
- *
- * P2 收口（2026-12-11）：**用户级授权快照只有一个键**（旧的 `AUTH:USER:LIVE:<userId>`
- * 与设计中的 `AUTH:USER:ROLES:<userId>:<av>` 形态合并到本键）。JWT strategy 读角色面，
- * `AuthorizationProvider` 读角色 + 权限面（`permissions` 缺省时由 provider 派生并回写）；
+ * `AUTH:USER:VERSION:<userId>` 纯整数（无 TTL）。**键丢失的真实语义**：读回 0，等价于「该用户从未被 bump 过」—— 携带 `av > 0` 的旧 AT 会全部 40120（fail-closed），携带 `av = 0` / 无 `av` 的 AT（从未 bump 的用户，或滚动发布窗口的旧 AT）仍能通过。这不是「误放」：该路径的可信状态本来就是版本 0，不存在被降级掉的更高版本。注意 Redis **连接错误不会被兜底成 0**（`getNumber` 直接抛出），因此不会把故障静默转成「全员版本 0」。`AUTH:USER:AUTHZ:<userId>:<av>` JSON 快照，TTL = AT 有效期（与 token 同寿命）。
+ * 收口：**用户级授权快照只有一个键**（旧的 `AUTH:USER:LIVE:<userId>` 与设计中的 `AUTH:USER:ROLES:<userId>:<av>` 形态合并到本键）。JWT strategy 读角色面，`AuthorizationProvider` 读角色 + 权限面（`permissions` 缺省时由 provider 派生并回写）；
  * 键带 `av`，版本变更后旧键不可达，不需要按用户维护第二份角色快照。
  */
 export interface IWalnutAdminAuthzLiveSnapshot {
@@ -91,7 +74,7 @@ export class AppTechCacheAuthzService {
   constructor(
     private readonly cacheService: AppTechCacheService,
     @Inject(WALNUT_ADMIN_TOKEN_TTL) private readonly tokenService: IWalnutAdminTokenTtl,
-    // P2 收口（2026-12-11）：版本 INCR 后通知实时面（socket 层断开该用户已建立连接）。
+    // 收口：版本 INCR 后通知实时面（socket 层断开该用户已建立连接）。
     // 可选注入：EventEmitterModule 在 api / worker 都由 AppTechCoreModule 带上；
     // 纯单测可只构造前两个参数（不装 emitter 时事件面静默跳过）。
     @Optional() private readonly eventEmitter?: EventEmitter2,
@@ -107,13 +90,8 @@ export class AppTechCacheAuthzService {
 
   /**
    * @description 当前授权版本（**只看用户维度**）。
-   *
-   * 键不存在 = 0（从未 bump 过）：这是初值，不是「读失败兜底」—— Redis 连接
-   * 错误会原样抛出（`getNumber` 不 catch），不会把一次故障伪装成「全员版本 0」。
-   *
-   * AUTHZ-02：`app.functional.role`（effective roleMode 来源）是**配置收紧/放宽**，
-   * 不是账号安全事件 —— 它不 INCR 版本、不强制全员重登；写路径改为清掉用户授权快照
-   * （`invalidateAllAuthzSnapshots`），下一请求快照 miss 后按新配置重算。
+   * 键不存在 = 0（从未 bump 过）：这是初值，不是「读失败兜底」—— Redis 连接错误会原样抛出（`getNumber` 不 catch），不会把一次故障伪装成「全员版本 0」。
+   * `app.functional.role`（effective roleMode 来源）是**配置收紧/放宽**，不是账号安全事件 —— 它不 INCR 版本、不强制全员重登；写路径改为清掉用户授权快照（`invalidateAllAuthzSnapshots`），下一请求快照 miss 后按新配置重算。
    */
   async getVersion(userId: string): Promise<number> {
     return this.cacheService.getNumber(this.getVersionKey(userId))
@@ -156,20 +134,15 @@ export class AppTechCacheAuthzService {
 
   /**
    * @description 授权输入已变更：版本 +1（快照键带 av，旧键 TTL 自然回收）
-   *
-   * P1（性能/事件复审）：
-   * - **不再**按用户 `delByPattern(AUTH:USER:AUTHZ:<user>:*)` —— 快照键内嵌 av，版本
-   *   INCR 后旧键不可达，TTL（= AT 有效期）自然回收；大角色批量 bump 时每次 SCAN
-   *   会把 Redis 打满。正确性由「键含 av」保证，不依赖删除。
-   * - socket 踢人事件走 `runAfterCommit`：事务内 bump（角色/改密/登出路径）必须等
-   *   DB 提交后再断开实时连接，避免回滚后误踢；无事务上下文时 runAfterCommit
-   *   立即执行（纯单测 / cron 行为不变）。
+   * （性能/事件复审）：
+   * **不再**按用户 `delByPattern(AUTH:USER:AUTHZ:<user>:*)` —— 快照键内嵌 av，版本 INCR 后旧键不可达，TTL（= AT 有效期）自然回收；大角色批量 bump 时每次 SCAN 会把 Redis 打满。正确性由「键含 av」保证，不依赖删除。
+   * socket 踢人事件走 `runAfterCommit`：事务内 bump（角色/改密/登出路径）必须等 DB 提交后再断开实时连接，避免回滚后误踢；无事务上下文时 runAfterCommit 立即执行（纯单测 / cron 行为不变）。
    */
   async bumpVersion(userId: string): Promise<number> {
     const version = await this.cacheService.incr(this.getVersionKey(userId))
     this.logger.log(`Authz version bumped: userId=${userId}, version=${version}`)
 
-    // P2 收口：旧 AT 在 HTTP 面已 40120，但已建立的 socket 连接不会再发 HTTP 请求 ——
+    // 收口：旧 AT 在 HTTP 面已 40120，但已建立的 socket 连接不会再发 HTTP 请求 ——
     // 通知实时面按 userId 主动断开，避免「权限已收、实时事件照收」。
     // best-effort：监听器异常由 event-emitter 隔离，不影响版本失效本身。
     await runAfterCommit(async () => {
@@ -183,18 +156,8 @@ export class AppTechCacheAuthzService {
   }
 
   /**
-   * @description 失效全部用户授权快照（AUTHZ-02，设置写路径 after-commit 调用）
-   *
-   * 适用：`app.functional.role` 这类「不改任何一行的 membership、但改变所有用户
-   * effective roleMode」的**配置**变更。语义是「不重登、下一请求按新配置重算」：
-   * - 不 INCR 用户版本 ⇒ 旧 AT 的 `av` 仍然有效（不强制全端重登）；
-   * - 一次性 `SCAN + UNLINK` 清 `AUTH:USER:AUTHZ:*` ⇒ 下一次守卫请求快照 miss，
-   *   由授权端口按新 roleMode 重新派生角色/权限面；
-   * - 只清**用户级**快照：角色→菜单映射（`getRolePermissions`）与 realm 全量权限
-   *   （`getRealmPermissions`）都不依赖 roleMode，无需失效（避免放大成 O(N) 次清）。
-   *
+   * @description 失效全部用户授权快照（设置写路径 after-commit 调用）
    * 配置变更低频，一次 SCAN 可接受；**不要**把它接到每个用户 / 每次角色变更上。
-   *
    * @returns 被删除的快照键数（日志/可观测用）
    */
   async invalidateAllAuthzSnapshots(): Promise<number> {

@@ -69,7 +69,7 @@ export class SysMenuEntity {
   status: boolean
 
   /**
-   * 账号域（P1-1）：admin / app。菜单/权限码按 realm 隔离 —— app realm 用户
+   * 账号域：admin / app。菜单/权限码按 realm 隔离 —— app realm 用户
    * 的权限计算只取 app 菜单，root 的全量短路同样按 realm 过滤。
    * `idx_sys_menu_realm` 保留（菜单树按 realm 过滤是真实查询）；CHECK `ck_sys_menu_realm` 在 migration。
    */
@@ -116,7 +116,7 @@ export class SysMenuEntity {
   transition: string
 
   // CHECK (IN ('name','path','custom')) 在 migration；可空 = 未配置
-  // （P3-25：custom 于 2026-10-27 由枚举三方守卫补齐，注释此前漏列）
+  // （custom 于由枚举三方守卫补齐，注释此前漏列）
   @Column({ type: 'varchar', length: 8, name: 'cache_key_strategy', nullable: true })
   cacheKeyStrategy: string | null
 

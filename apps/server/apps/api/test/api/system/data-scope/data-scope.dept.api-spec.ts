@@ -12,21 +12,14 @@ import { createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
- * 数据权限二期批 1 —— **部门维度端到端**（真实 HTTP 全链，靶表 `sys_employee`）。
- *
- * 批 1 不给 app_demo 加 dept 列（批 2 的事），部门系档位的端到端验证落在已有
- * `sys_employee.dept_id` 上：不同 data_scope 的用户列出不同部门的职工行。
- *
+ * 数据权限二期 —— **部门维度端到端**（真实 HTTP 全链，靶表 `sys_employee`）。
+ * 不给 app_demo 加 dept 列（的事），部门系档位的端到端验证落在已有 `sys_employee.dept_id` 上：不同 data_scope 的用户列出不同部门的职工行。
  * 覆盖：
- * - DEPT（本部门）/ DEPT_AND_CHILD（递归子树）/ CUSTOM（sys_role_dept 清单）/
- *   DEPT_OR_SELF（子树 ∪ 本人绑定行）/ SELF（仅绑定行）/ 无部门 DEPT（空集）；
- * - 越权 read/update 一律 404（不泄露行存在性）；
- * - 用户 dept 变更（user update 的 deptId）后的缓存失效；
- * - 部门移动（parentId 变更）后的缓存失效 —— 旧/新祖先链用户的 DEPT_AND_CHILD 重算。
- *
- * 员工分布（deptA / deptA-child / deptB）：
- *   empA1, empA2 → deptA；empChild1 → deptA-child；
- *   empB1, empOrSelf（绑 orSelf）, empSolo（绑 solo）→ deptB。
+ * DEPT（本部门）/ DEPT_AND_CHILD（递归子树）/ CUSTOM（sys_role_dept 清单）/ DEPT_OR_SELF（子树 ∪ 本人绑定行）/ SELF（仅绑定行）/ 无部门 DEPT（空集）；
+ * 越权 read/update 一律 404（不泄露行存在性）；用户 dept 变更（user update 的 deptId）后的缓存失效；
+ * 部门移动（parentId 变更）后的缓存失效 —— 旧/新祖先链用户的 DEPT_AND_CHILD 重算。
+ * 员工分布（deptA / deptA-child / deptB）：empA1, empA2 → deptA；empChild1 → deptA-child；
+ * empB1, empOrSelf（绑 orSelf）, empSolo（绑 solo）→ deptB。
  */
 
 const EMPLOYEE_PERMISSIONS = [
@@ -121,10 +114,8 @@ describe('数据权限二期：部门维度（DEPT / DEPT_AND_CHILD / CUSTOM / D
 
   async function createClient(): Promise<WalnutApiClient> {
     // device/initial 上限 4 次/60s（按 IP）；本 spec 需要 11 个独立设备（每用户一个，
-    // auth 链禁止同设备重复登录）。ThrottlerStorageService 是 app 实例内的内存 Map
-    // （按 app 隔离，不会波及其他 spec）—— 引导前清空计数（storage + 每键命中时间线
-    // hitExpirations 都要清；只清 storage 时 prune 会把旧 hits 回填）。限流行为由
-    // throttle 专项覆盖。
+    // auth 链禁止同设备重复登录）。ThrottlerStorageService 是 app 实例内的内存 Map（按 app 隔离，不会波及其他 spec）—— 引导前清空计数（storage + 每键命中时间线
+    // hitExpirations 都要清；只清 storage 时 prune 会把旧 hits 回填）。限流行为由 throttle 专项覆盖。
     const storage = app.get<{
       storage: Map<string, unknown>
       hitExpirations: Map<string, unknown>
@@ -225,14 +216,14 @@ describe('数据权限二期：部门维度（DEPT / DEPT_AND_CHILD / CUSTOM / D
     })
     expectOk(res, 'update user dept')
 
-    // P0-2：update 的 roles 整组替换会 INCR 授权版本 —— 旧 AT 下一次请求即 40120。
-    // 先 refresh 换新 AT（RT 未撤销），再重新拉权限（P1-18 的缓存失效断言）。
+    // update 的 roles 整组替换会 INCR 授权版本 —— 旧 AT 下一次请求即 40120。
+    // 先 refresh 换新 AT（RT 未撤销），再重新拉权限（缓存失效断言）。
     const refresh = await user.client.root('POST', user.client.apiPath('/auth/refresh'))
     expectOk(refresh, 'refresh auth after dept update')
     const accessToken = bodyOf<{ accessToken: string }>(refresh).data.accessToken
     user.client.setAuth({ ...user.client.getAuth()!, accessToken })
 
-    // update DTO 的 roles 必填，写路径会同时清掉权限缓存（P1-18）——重新拉一次
+    // update DTO 的 roles 必填，写路径会同时清掉权限缓存——重新拉一次
     expectOk(
       await user.client.root('GET', user.client.apiPath('/auth/permissions')),
       'prime permissions after dept update',

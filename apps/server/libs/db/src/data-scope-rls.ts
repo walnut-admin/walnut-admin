@@ -3,23 +3,13 @@ import type { IWalnutQueryRunnerTxLogger } from './tx.runner'
 import { withQueryRunnerTransaction } from './tx.runner'
 
 /**
- * 数据权限三期（RLS）在**数据库连接上的注入面** —— 只关心「怎么把描述符写进事务」，
- * 不关心描述符怎么算（解析在 apps/api/src/modules/system/data-scope/，聚合在
- * apps/api/src/common/repository/data-scope.rls.ts）。
- *
+ * 数据权限三期（RLS）在**数据库连接上的注入面** —— 只关心「怎么把描述符写进事务」，不关心描述符怎么算（解析在 apps/api/src/modules/system/data-scope/，聚合在 apps/api/src/common/repository/data-scope.rls.ts）。
  * 三条硬约束（apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md §2）：
- * 1. `set_config(..., true)` 是**事务级**设置 —— 必须与查询同连接同事务；会话级
- *    或池级 manager 上写会泄漏到下一个借到该连接的请求（业界 30 并发实测）。
- * 2. 事务提交/回滚后 PG 自动清空 local 设置，连接回池时不残留。
- * 3. 模式（mode）只允许四个值：
- *    - `all`：ALL 档位（root / runAsSystem），策略放行全部行；
- *    - `scoped`：其余档位，策略按 owner + dept 天花板过滤；
- *    - `system`：可信系统通道（登录链 / 在线监控心跳 / 非 HTTP cron），策略放行 ——
- *      必须由事务显式写入（见 `runInWalnutSystemTransaction`）；
- *    - `anonymous`：匿名 HTTP 请求，策略拒绝（fail-closed 0 行）。
- *
- * 策略函数按 mode 分支（见 DataScopePhase3Rls migration）；**未设置时缺省
- * `anonymous`（fail-closed）** —— 池级 manager 直连注册表不再有任何放行兜底。
+ * 1. `set_config(..., true)` 是**事务级**设置 —— 必须与查询同连接同事务；会话级或池级 manager 上写会泄漏到下一个借到该连接的请求（业界 30 并发实测）。
+ * 2. 事务提交/回滚后 PG 自动清空 local 设置，连接回池时不残留。3. 模式（mode）只允许四个值：`all`：ALL 档位（root / runAsSystem），策略放行全部行；`scoped`：其余档位，策略按 owner + dept 天花板过滤；
+ * `system`：可信系统通道（登录链 / 在线监控心跳 / 非 HTTP cron），策略放行 ——必须由事务显式写入（见 `runInWalnutSystemTransaction`）；
+ * `anonymous`：匿名 HTTP 请求，策略拒绝（fail-closed 0 行）。
+ * 策略函数按 mode 分支（见 DataScopePhase3Rls migration）；**未设置时缺省 `anonymous`（fail-closed）** —— 池级 manager 直连注册表不再有任何放行兜底。
  * 系统读腿必须显式走 `system` 事务；迁移/导出/seed 走管理角色（天然绕 RLS）。
  */
 export const WALNUT_DATA_SCOPE_RLS_MODE = {
@@ -94,10 +84,7 @@ export const WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS: IWalnutAdminDataScopeRlsSett
 
 /**
  * 在一条**独立事务**里先写 RLS 设置、再执行回调。
- *
- * 生命周期（connect / start / commit / rollback / release 与守卫）全部委托
- * `withQueryRunnerTransaction`，这里只负责「设置写在哪」这一件事 —— 手写第二份生命周期
- * 就是所有副本型 bug 的来源（见 `tx.runner.ts` 文件头）。
+ * 生命周期（connect / start / commit / rollback / release 与守卫）全部委托 `withQueryRunnerTransaction`，这里只负责「设置写在哪」这一件事 —— 手写第二份生命周期就是所有副本型 bug 的来源（见 `tx.runner.ts` 文件头）。
  */
 export async function withWalnutRlsTransaction<T>(
   dataSource: Pick<DataSource, 'createQueryRunner'>,
@@ -116,16 +103,9 @@ export async function withWalnutRlsTransaction<T>(
 
 /**
  * 在一条**独立事务**里以 `system` 模式执行回调 —— 系统读腿的显式入口。
- *
- * 为什么需要它：`app.data_scope_mode()` 缺省是 `anonymous`（fail-closed），池级
- * manager 直连注册表会被策略拒绝。登录链按用户名查 sys_user、日志旁写、在线监控
- * 心跳、测试/运维清理这类「没有请求用户、但必须读写注册表」的路径，必须把
- * `set_config(..., true)` 写在与查询同连接同事务上 —— 这正是本函数做的事。
- *
- * 与请求内 `system` 通道（`@WalnutAdminDecoratorDataScopeSystemChannel()`）的区别：
- * 那个标记只作用于 `@WalnutTx` 的请求事务；本函数覆盖无 `em` 的 repo service 调用。
- * 调用方若已经持有事务句柄 `em`，应直接用它（`withWalnutSystemManager` 已封装该分支），
- * 不要在外层事务里再开一条连接。
+ * 为什么需要它：`app.data_scope_mode()` 缺省是 `anonymous`（fail-closed），池级 manager 直连注册表会被策略拒绝。登录链按用户名查 sys_user、日志旁写、在线监控心跳、测试/运维清理这类「没有请求用户、但必须读写注册表」的路径，必须把 `set_config(..., true)` 写在与查询同连接同事务上 —— 这正是本函数做的事。
+ * 与请求内 `system` 通道（`@WalnutAdminDecoratorDataScopeSystemChannel()`）的区别：那个标记只作用于 `@WalnutTx` 的请求事务；本函数覆盖无 `em` 的 repo service 调用。
+ * 调用方若已经持有事务句柄 `em`，应直接用它（`withWalnutSystemManager` 已封装该分支），不要在外层事务里再开一条连接。
  */
 export async function runInWalnutSystemTransaction<T>(
   dataSource: DataSource,
@@ -135,12 +115,9 @@ export async function runInWalnutSystemTransaction<T>(
 }
 
 /**
- * 系统读腿的 manager 入口：有 `em` 直接用（调用方已在事务里，设置由
- * `WalnutTxInterceptor` / 基类自动事务负责），没有则开一条 `system` 事务。
- *
+ * 系统读腿的 manager 入口：有 `em` 直接用（调用方已在事务里，设置由 `WalnutTxInterceptor` / 基类自动事务负责），没有则开一条 `system` 事务。
  * 注意：带 `em` 的路径仍受该事务的 RLS 设置约束（请求内是 actor 的天花板）。
- * 这是刻意的：同一请求里的系统读腿不应绕过当前用户的天花板；只有在**没有请求事务**
- * （guard / cron / socket / 事件旁路）时才需要独立的 system 事务。
+ * 这是刻意的：同一请求里的系统读腿不应绕过当前用户的天花板；只有在**没有请求事务**（guard / cron / socket / 事件旁路）时才需要独立的 system 事务。
  */
 export async function withWalnutSystemManager<T>(
   dataSource: DataSource,

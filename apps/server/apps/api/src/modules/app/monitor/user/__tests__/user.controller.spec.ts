@@ -6,14 +6,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { AppMonitorUserController } from '../user.controller'
 
 /**
- * F-47（`POST /app/monitor/user/state` 的 userId 采信口径）：该端点 Sign / JWT / CAP /
- * Device 四守卫全 Free（匿名心跳必须可用），而 `userId` 会写进 `app_monitor_user.user_id`
- * 并被在线列表 / sys_user_device / force-quit 链路消费 —— 客户端自报的值一律不可信。
- *
- * 现在的口径：只有携带**验签通过的 AT** 时才采信 AT 里的 userId；请求体里的 userId
- * 永远被覆盖（无 AT ⇒ null，service 的 nil 过滤会丢弃，匿名心跳照常更新其余字段）。
- * 本文件钉住五条：
- * 1) 无 AT：请求体伪造 userId 无效（落 null）；
+ * F-47（`POST /app/monitor/user/state` 的 userId 采信口径）：该端点 Sign / JWT / CAP / Device 四守卫全 Free（匿名心跳必须可用），而 `userId` 会写进 `app_monitor_user.user_id` 并被在线列表 / sys_user_device / force-quit 链路消费 —— 客户端自报的值一律不可信。
+ * 现在的口径：只有携带**验签通过的 AT** 时才采信 AT 里的 userId；请求体里的 userId 永远被覆盖（无 AT ⇒ null，service 的 nil 过滤会丢弃，匿名心跳照常更新其余字段）。
+ * 本文件钉住五条：1) 无 AT：请求体伪造 userId 无效（落 null）；
  * 2) 伪造 / 过期 AT（verifyAccessToken ⇒ null）：同样无效；
  * 3) 真 AT：落 AT 里的 userId，且**覆盖**请求体里伪造的另一个 id；
  * 4) 非 Bearer 形态的头：直接忽略，不调用验签（不做无意义解析）；

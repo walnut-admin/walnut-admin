@@ -4,12 +4,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { AppTechCacheAuthzService } from '../authz.cache'
 
 /**
- * P2 收口（2026-12-11）：授权版本 INCR 后必须通知实时面（socket 层按 userId 断开）。
+ * 收口：授权版本 INCR 后必须通知实时面（socket 层按 userId 断开）。
  *
  * `bumpVersion` 是角色变更 / 用户禁用或软删 / 切角色 / 改密 / 全端登出的共同出口；
  * 事件是 best-effort（监听器异常由 event-emitter 隔离），但发射本身不能漏。
  *
- * P1（架构复审）：事件必须在**事务提交后**发（回滚不得误踢 socket）。事务内调用只把
+ * （架构复审）：事件必须在**事务提交后**发（回滚不得误踢 socket）。事务内调用只把
  * hook 排队，提交阶段执行；无事务上下文立即执行。
  */
 

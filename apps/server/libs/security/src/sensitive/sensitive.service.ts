@@ -154,19 +154,10 @@ export class SecuritySensitiveService {
   }
 
   /**
-   * Get user's available verification methods based on security identity
-   * Queries security purpose identities, not login purpose
-   *
-   * P1-5 修复（2026-10-28）：
-   * - **摘除 password 通道** —— identity 的 value 是 opaque registration record，无法按
-   *   明文口令比对还原（修复前该方式恒 verify 失败却仍出现在可用列表里）；
-   * - 探测腿改容错：缺失某类 security 身份时**跳过该方式**（不用 getIdentityOrThrow），
-   *   有其余可用方式即可正常进入 40119 验证流程，不会整条探测腿 40401。
-   *
-   * C10-1（2026-12-01，D8）：按用户**已绑定启用中 TOTP** 的状态追加 mfa 方式（未绑定
-   * 不下发）。顺序沿用框架既有语义：sms → email → mfa 依次 push，`preferredMethod` 仍是
-   * 数组首项（既有用户的默认方式不变，mfa 只作为可选项出现）；是否下发仍由调用方传入的
-   * `supportedMethods`（level / operation 策略）裁决。
+   * Get user's available verification methods based on security identity Queries security purpose identities, not login purpose
+   * 修复：
+   * **摘除 password 通道** —— identity 的 value 是 opaque registration record，无法按明文口令比对还原（修复前该方式恒 verify 失败却仍出现在可用列表里）；探测腿改容错：缺失某类 security 身份时**跳过该方式**（不用 getIdentityOrThrow），有其余可用方式即可正常进入 40119 验证流程，不会整条探测腿 40401。
+   * C10-1：按用户**已绑定启用中 TOTP** 的状态追加 mfa 方式（未绑定不下发）。顺序沿用框架既有语义：sms → email → mfa 依次 push，`preferredMethod` 仍是数组首项（既有用户的默认方式不变，mfa 只作为可选项出现）；是否下发仍由调用方传入的 `supportedMethods`（level / operation 策略）裁决。
    */
   async getUserAvailableMethods(
     userId: string,
@@ -220,10 +211,7 @@ export class SecuritySensitiveService {
 
   /**
    * Perform verification based on method
-   *
-   * C10-1：MFA 分支复用登录链的 `verifyTotpOrBackupCode`（TOTP 窗口 / 归一化 / 备用码
-   * 消费语义同源）；事务句柄随 `verifyAndGrantPermission` 的 `em` 透传，备用码消费
-   * 走与登录链相同的行锁通道。
+   * C10-1：MFA 分支复用登录链的 `verifyTotpOrBackupCode`（TOTP 窗口 / 归一化 / 备用码消费语义同源）；事务句柄随 `verifyAndGrantPermission` 的 `em` 透传，备用码消费走与登录链相同的行锁通道。
    */
   async performVerification(
     userId: string,
@@ -251,10 +239,7 @@ export class SecuritySensitiveService {
 
   /**
    * Verify password
-   *
-   * P1-5：password 方式已从可用列表摘除（value 是 opaque record，无法明文比对）——
-   * 分支保留以维持 switch 穷举形态，但恒返回 false（正常路径在
-   * verifyAndGrantPermission 的 availableMethods 闸就已被 40000 拦下）。
+   * password 方式已从可用列表摘除（value 是 opaque record，无法明文比对）——分支保留以维持 switch 穷举形态，但恒返回 false（正常路径在 verifyAndGrantPermission 的 availableMethods 闸就已被 40000 拦下）。
    */
   private async verifyPassword(_userId: string, _password: string): Promise<boolean> {
     return false
@@ -273,7 +258,7 @@ export class SecuritySensitiveService {
         em,
       )
 
-      // Verify code via OTP service（P0-7：与 identity/send-code 的 security 用途同键）
+      // Verify code via OTP service（与 identity/send-code 的 security 用途同键）
       return await this.otpSharedService.verifyCode(
         otpType.SMS,
         identifier,
@@ -303,7 +288,7 @@ export class SecuritySensitiveService {
         em,
       )
 
-      // Verify code via OTP service（P0-7：与 identity/send-code 的 security 用途同键）
+      // Verify code via OTP service（与 identity/send-code 的 security 用途同键）
       return await this.otpSharedService.verifyCode(
         otpType.EMAIL,
         identifier,
@@ -317,24 +302,18 @@ export class SecuritySensitiveService {
   }
 
   /**
-   * Verify MFA code（C10-1，D8：终结「禁用且烂尾」状态）
-   *
-   * 复用登录链的 TOTP 校验核心（`SysUserMfaTotpService.verifyTotpOrBackupCode`）：
-   * 同一个 6 位窗口（epochTolerance=30）、同一套备用码归一化与一次性消费语义。
-   * 失败（未绑定 / 错码 / 备用码不中）统一收成 false —— 不把内部异常形态泄漏成 500，
-   * 由 `verifyAndGrantPermission` 抛既有的 `business.auth.verificationFailed`（40000），
-   * 前端 VerifyAuth 停在验证步可重试（40119 重试语义）。
+   * Verify MFA code（C10-1：终结「禁用且烂尾」状态）
+   * 复用登录链的 TOTP 校验核心（`SysUserMfaTotpService.verifyTotpOrBackupCode`）：同一个 6 位窗口（epochTolerance=30）、同一套备用码归一化与一次性消费语义。
+   * 失败（未绑定 / 错码 / 备用码不中）统一收成 false —— 不把内部异常形态泄漏成 500，由 `verifyAndGrantPermission` 抛既有的 `business.auth.verificationFailed`（40000），前端 VerifyAuth 停在验证步可重试（40119 重试语义）。
    */
   private async verifyMfaCode(userId: string, code: string, em?: EntityManager): Promise<boolean> {
     try {
       await this.userMfaTotpService.verifyTotpOrBackupCode(userId, code, em)
       return true
     } catch (error) {
-      // P3-2（C10-1 微修复）：安全上 fail-closed —— 基础设施错误（DB / 解密 / otplib
+      // （C10-1 微修复）：安全上 fail-closed —— 基础设施错误（DB / 解密 / otplib
       // 异常）与「码不对」同收成 false，由 verifyAndGrantPermission 统一抛既有 40000，
-      // 不把内部异常形态泄漏给调用方。但失败要留痕，否则基础设施故障会被伪装成
-      // 用户输错码、只表现为「怎么都验不过」。
-      // **credential（TOTP / 备用码）绝不进日志**：只记 userId 与异常摘要。
+      // 不把内部异常形态泄漏给调用方。但失败要留痕，否则基础设施故障会被伪装成用户输错码、只表现为「怎么都验不过」。**credential（TOTP / 备用码）绝不进日志**：只记 userId 与异常摘要。
       this.logger.warn(
         `verifyMfaCode failed for user ${userId}: ${
           error instanceof Error ? `${error.name}: ${error.message}` : String(error)
@@ -387,11 +366,8 @@ export class SecuritySensitiveService {
 
   /**
    * Verify user identity and grant permission
-   *
    * B7c 迁移：事务句柄签名 `dbSession?: ClientSession` → `em?: EntityManager`。
-   * C10-1：上游 `em` 开始**真实接线**（MFA 分支）：可用方式探测与 TOTP/备用码校验
-   * 都挂到请求事务上 —— 备用码消费与登录链同口径，事务内 `FOR UPDATE` 保证并发同一
-   * 备用码只被消费一次。
+   * C10-1：上游 `em` 开始**真实接线**（MFA 分支）：可用方式探测与 TOTP/备用码校验都挂到请求事务上 —— 备用码消费与登录链同口径，事务内 `FOR UPDATE` 保证并发同一备用码只被消费一次。
    */
   async verifyAndGrantPermission(
     userId: string,

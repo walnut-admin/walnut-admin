@@ -44,7 +44,7 @@ export function WalnutAdminDecoratorTransformerObject(
   if (reqOptions.defaultTransform || resOptions.defaultTransform) {
     decorators.push(
       // obj 传进去：缺省值若是裸对象，要实例化成 DTO —— 否则 ValidateNested 会按
-      // `unknownValue` 拒掉"什么都没传"的请求（批次 1 · P0，见 common/default.ts 注释）
+      // `unknownValue` 拒掉"什么都没传"的请求（见 common/default.ts 注释）
       WalnutAdminDecoratorTransformDefault(
         defaultValue,
         isArray,

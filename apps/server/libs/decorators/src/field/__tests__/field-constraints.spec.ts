@@ -10,15 +10,9 @@ import { WalnutAdminDecoratorFieldNumber } from '../number.decorator'
 import { WalnutAdminDecoratorFieldString } from '../string.decorator'
 
 /**
- * C6 契约派生门禁：field 装饰器必须把 `validateOptions` 的约束**同源**写进 OpenAPI
- * 元数据，且显式 `swaggerOptions` 永远胜出。
- *
- * 断言直接读 `@nestjs/swagger` 的元数据（`swagger/apiModelProperties`，写在类原型上），
- * 而不是走 schema 工厂（DTO 类 → schema）：工厂会混入类型推断与缺省值，读不出
- * 「派生到底有没有发生」。
- *
- * 另一组用例用真实 `validateSync` 钉 pattern 的运行期行为 —— 尤其 RegExp 的 flags
- * （`i`）必须在 `Matches` 侧保留：曾因只取 `pattern.source` 被静默丢弃（P3-1）。
+ * C6 契约派生门禁：field 装饰器必须把 `validateOptions` 的约束**同源**写进 OpenAPI 元数据，且显式 `swaggerOptions` 永远胜出。
+ * 断言直接读 `@nestjs/swagger` 的元数据（`swagger/apiModelProperties`，写在类原型上），而不是走 schema 工厂（DTO 类 → schema）：工厂会混入类型推断与缺省值，读不出「派生到底有没有发生」。
+ * 另一组用例用真实 `validateSync` 钉 pattern 的运行期行为 —— 尤其 RegExp 的 flags（`i`）必须在 `Matches` 侧保留：曾因只取 `pattern.source` 被静默丢弃。
  */
 
 const SWAGGER_MODEL_PROPERTIES_KEY = 'swagger/apiModelProperties'
@@ -151,8 +145,7 @@ describe('field 装饰器约束派生（C6）：swagger 元数据', () => {
   })
 })
 
-// ---------------------------------------------------------------- optional（P2 收口）
-//
+// ---------------------------------------------------------------- optional（收口）
 // 请求 DTO 的可选性只有一个真源：`validateOptions.optional`（缺省跳过校验），
 // 同一开关同步 schema 的 required: false（ApiPropertyOptional）。
 

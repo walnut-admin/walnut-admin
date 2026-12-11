@@ -3,12 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { AppTechTasksService } from '../task.service'
 
 /**
- * W2-A 修复批「单次执行」守卫（2026-11-01）。
- *
- * 原缺陷：`@Cron` 方法先 `runExclusive(..., () => this.xxx(false))` 跑一遍任务体，
- * 随后锁外继续裸跑任务体 —— 每个 tick 双跑。这里用 fake cronLock（执行回调一次）
- * 实例化服务，断言每个公开 cron 方法只经锁执行任务体**恰好一次**；bootstrap 的
- * `runBootstrapXxx` 无锁入口直接执行任务体且完全不经过 cronLock。
+ * W2-A 修复批「单次执行」守卫。
+ * 原缺陷：`@Cron` 方法先 `runExclusive(..., () => this.xxx(false))` 跑一遍任务体，随后锁外继续裸跑任务体 —— 每个 tick 双跑。这里用 fake cronLock（执行回调一次） 实例化服务，断言每个公开 cron 方法只经锁执行任务体**恰好一次**；bootstrap 的 `runBootstrapXxx` 无锁入口直接执行任务体且完全不经过 cronLock。
  */
 function createHarness() {
   const appSettingRepo = { extractAppSettingIntoCache: vi.fn(async () => 3) }

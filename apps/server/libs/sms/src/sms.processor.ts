@@ -22,10 +22,8 @@ export class AppSmsProcessor extends WalnutAdminCommonBasicProcessor {
   }
 
   /**
-   * P0-7：欢迎短信**显式下线**（没有配置阿里云欢迎模板）。
-   *
-   * 旧实现是一个只打手机号的 stub —— 功能上等于「承诺了但没发」。这里保留 job 消费
-   * 入口（避免队列里历史 job 变成 failed），但只记录一条 warn，不发任何短信。
+   * 欢迎短信**显式下线**（没有配置阿里云欢迎模板）。
+   * 旧实现是一个只打手机号的 stub —— 功能上等于「承诺了但没发」。这里保留 job 消费入口（避免队列里历史 job 变成 failed），但只记录一条 warn，不发任何短信。
    * 重新上线需要同时补：模板 code、发送实现、产品文案（见 auth.md 的 OTP 小节）。
    */
   @Process(WalnutAdminConstAppProcess.PHONE_WELCOME)
@@ -58,7 +56,7 @@ export class AppSmsProcessor extends WalnutAdminCommonBasicProcessor {
       if (result.success) {
         this.logger.log(`SMS sent to ${phoneNumber}, BizId: ${result.BizId}`)
 
-        // Save bizId to cache for later verification（P0-7：与发码方同作用域）
+        // Save bizId to cache for later verification（与发码方同作用域）
         if (!isNil(result.BizId)) {
           const cachePurpose = purpose ?? 'login'
           if (isNil(userId) || userId === '') {

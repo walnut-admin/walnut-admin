@@ -32,7 +32,7 @@ import {
 } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/log.operate.schema.ts 的 SysLogOperateModel
+// 结构重构：schema/ 并入 dto/（原 schema/log.operate.schema.ts 的 SysLogOperateModel
 // 改名 SysLogOperateDTOBase），装饰器与字段本体零改动
 export class SysLogOperateDTOBase extends WalnutAdminCommonBasicModel {
   @WalnutAdminDecoratorFieldString({
@@ -221,8 +221,7 @@ export class SysLogOperateDTO extends SysLogOperateDTOBase {
     Object.assign(this, partial)
   }
 
-  // B1 模板：PG 主键 id（uuid，phase2 4.16）—— @Expose 供响应序列化
-  // （ClassSerializerInterceptor excludeExtraneousValues 只放行 Expose 字段）与
+  // B1 模板：PG 主键 id（uuid，phase2 4.16）—— @Expose 供响应序列化（ClassSerializerInterceptor excludeExtraneousValues 只放行 Expose 字段）与
   // RealPickType/RealPartialType 的键枚举；入参不从这里进（主键只走路由参数的
   // uuid pipe），可选性由 required: false + default: null + uuid nullable 表达，字段不写 ?（F-38）
   @Expose()
@@ -256,7 +255,7 @@ export class SysLogOperateDTOSafe extends RealOmitType(SysLogOperateDTO, [
 }
 
 /**
- * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ * 响应面 DTO（契约收口 C2）：Safe 的字段面 + 主键 `id` 恒有。
  *
  * Safe 同时是请求派生基座（list 过滤），那里 id 必须可选 —— 响应子类只在
  * **响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；`id` 的
@@ -325,11 +324,9 @@ class SysLogOperateDTOSafeRequest extends RealPartialType(
   method: IWalnutAdminConstAppHTTPMethods
 }
 
-// list
-// L2 sort 白名单：admin 操作日志排 title/actionType/operation/method/userName/
+// list L2 sort 白名单：admin 操作日志排 title/actionType/operation/method/userName/
 // success/operatedAt（views/system/log/operate 七列 sorter，operatedAt 为
-// defaultSortOrder descend，有 idx_log_operate_at DESC）；其余列无索引但 admin 在用
-// → 保留，见报告建议补索引。实体只有 operated_at 一个时间列，无 createdAt/updatedAt
+// defaultSortOrder descend，有 idx_log_operate_at DESC）；其余列无索引但 admin 在用 → 保留，见报告建议补索引。实体只有 operated_at 一个时间列，无 createdAt/updatedAt
 export class SysLogOperateDTOListRequest extends CreateWalnutAdminRequestListDTO(
   SysLogOperateDTOSafeRequest,
   {

@@ -9,7 +9,7 @@ import { AppSettingRepositoryService } from './setting.repo.service'
 /**
  * B4 迁移：Mongo forFeature 摘除，换 PG forFeature（B1 确立的接线形态）。
  *
- * 批 5：把 `WALNUT_ADMIN_BLACKLIST_REPOSITORY` 绑到本仓库服务（libs/ip 的 SharedIpService
+ * 把 `WALNUT_ADMIN_BLACKLIST_REPOSITORY` 绑到本仓库服务（libs/ip 的 SharedIpService
  * 在 lib 模块里只认端口；本模块 @Global，绑定全局可见；`AppSettingRepositoryService
  * implements IWalnutAdminBlacklistRepository` 作编译期守护）。
  */

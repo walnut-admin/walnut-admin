@@ -28,26 +28,14 @@ export interface ISharedAreaTreeNode {
 }
 
 /**
- * B4 迁移（repo 层，area 模块原先无 repo、service 直持 model —— 随迁移补齐，模板同
- * error/basic.repository）。基类用 PG 版 `WalnutAdminCommonPgBaseRepository`。
- *
- * 查询模式对照 Mongo 版逐一对齐（phase2 5.1「日常路径保持单层查询」）—— Mongo 版实际
- * 只有两种取数：按 code 点查一层、按 pcode 查一层子节点（children/parent virtual 只是
- * populate 形态，service 从未整树加载，Redis 缓存按 pcode 粒度）：
- * - findByCode：`WHERE code=$1` —— uq_area_code 唯一索引点查；
- * - findChildrenByPcode：`WHERE pcode=$1 ORDER BY code` —— idx_area_pcode 服务，命中
- *   省内/市内数行到数千行（街道/村级），ORDER BY code 对命中集合内存排序；
- * - findSubtreeByCode：整子树/限深拉取（children virtual 的 PG 等价能力），递归 CTE +
- *   `CYCLE code SET is_cycle USING path`（PG 14+ 环保护兜底）—— 每层展开是一次
- *   idx_area_pcode 索引扫描（工作表机制），锚点是 uq_area_code 点查；从省 code 出发
- *   整子树最坏数万行，限深参数可止住向下展开（phase2 5.1 性能判据）。
- *
+ * B4 迁移（repo 层，area 模块原先无 repo、service 直持 model —— 随迁移补齐，模板同 error/basic.repository）。基类用 PG 版 `WalnutAdminCommonPgBaseRepository`。
+ * 查询模式对照 Mongo 版逐一对齐（phase2 5.1「日常路径保持单层查询」）—— Mongo 版实际只有两种取数：按 code 点查一层、按 pcode 查一层子节点（children/parent virtual 只是 populate 形态，service 从未整树加载，Redis 缓存按 pcode 粒度）：
+ * findByCode：`WHERE code=$1` —— uq_area_code 唯一索引点查；
+ * findChildrenByPcode：`WHERE pcode=$1 ORDER BY code` —— idx_area_pcode 服务，命中省内/市内数行到数千行（街道/村级），ORDER BY code 对命中集合内存排序；
+ * findSubtreeByCode：整子树/限深拉取（children virtual 的 PG 等价能力），递归 CTE +`CYCLE code SET is_cycle USING path`（PG 14+ 环保护兜底）—— 每层展开是一次 idx_area_pcode 索引扫描（工作表机制），锚点是 uq_area_code 点查；从省 code 出发整子树最坏数万行，限深参数可止住向下展开（phase2 5.1 性能判据）。
  * 本表无通用 list/搜索入口（Mongo 版即无），基类 list 保留但不承载业务查询；
  * 66 万行量级下不做全表加载，树查询一律按需（code 起点 + 可选深度）。
- *
- * 实现说明：`WITH RECURSIVE ... CYCLE` 是 TypeORM QueryBuilder 没有表达式形态的 PG
- * 方言结构，故用参数化原生 SQL（固定语句文本 + 绑定参数，无任何值拼接）—— 与
- * phase3-plan §6「不写原生 SQL 字符串拼接」的意图一致（防的是动态拼接值注入）。
+ * 实现说明：`WITH RECURSIVE ... CYCLE` 是 TypeORM QueryBuilder 没有表达式形态的 PG 方言结构，故用参数化原生 SQL（固定语句文本 + 绑定参数，无任何值拼接）—— 与 phase3-plan §6「不写原生 SQL 字符串拼接」的意图一致（防的是动态拼接值注入）。
  */
 @Injectable()
 export class SharedAreaBasicRepository extends WalnutAdminCommonPgBaseRepository<SharedAreaEntity> {
@@ -72,13 +60,7 @@ export class SharedAreaBasicRepository extends WalnutAdminCommonPgBaseRepository
   /**
    * @description 按 pcode 查一层子节点（对齐 Mongo 版 find({pcode}).select('-_id name code pcode').lean()；
    * 输出确定性排序 ORDER BY code，对应 phase2 5.1 日常路径 SQL）
-   *
-   * B 段 API 回归修复（HTTP 全链 spec 抓出的迁移回归）：Mongo 版走 `.lean()` 返回普通
-   * 对象，PG 版 `find()` 返回实体实例 —— 全局 ClassSerializerInterceptor
-   * （excludeExtraneousValues: true）会把无 @Expose 的实体剥成 `{}`，缓存未命中的冷路径
-   * 经 controller 出站时整层丢字段（热路径因 Redis JSON 往返侥幸幸存，故 service 层
-   * int-spec 不可见）。这里投影回 `{ name, code, pcode }` 普通对象，与 Mongo lean 版
-   * 逐字段对齐（本就不带 uuid 主键，见 ISharedAreaTreeNode 注释）。
+   * B 段 API 回归修复（HTTP 全链 spec 抓出的迁移回归）：Mongo 版走 `.lean()` 返回普通对象，PG 版 `find()` 返回实体实例 —— 全局 ClassSerializerInterceptor（excludeExtraneousValues: true）会把无 @Expose 的实体剥成 `{}`，缓存未命中的冷路径经 controller 出站时整层丢字段（热路径因 Redis JSON 往返侥幸幸存，故 service 层 int-spec 不可见）。这里投影回 `{ name, code, pcode }` 普通对象，与 Mongo lean 版逐字段对齐（本就不带 uuid 主键，见 ISharedAreaTreeNode 注释）。
    */
   public async findChildrenByPcode(pcode: string, em?: EntityManager): Promise<SharedAreaEntity[]> {
     const rows = await this.getManager(em)

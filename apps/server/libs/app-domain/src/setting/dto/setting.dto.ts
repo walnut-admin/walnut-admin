@@ -27,7 +27,7 @@ import {
 } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/setting.schema.ts 的 AppSettingModel
+// 结构重构：schema/ 并入 dto/（原 schema/setting.schema.ts 的 AppSettingModel
 // 改名 AppSettingDTOBase），装饰器与字段本体零改动
 export class AppSettingDTOBase extends WalnutAdminCommonBasicModel {
   @WalnutAdminDecoratorFieldString({
@@ -90,7 +90,7 @@ export class AppSettingDTOSafe extends AppSettingDTO {
 }
 
 /**
- * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ * 响应面 DTO（契约收口 C2）：Safe 的字段面 + 主键 `id` 恒有。
  *
  * Safe 同时是请求派生基座（list 过滤 / create / update），那里 id 必须可选 ——
  * 响应子类只在**响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；
@@ -121,8 +121,7 @@ class AppSettingDTOSafeRequest extends RealPartialType(
   settingType: IWalnutAdminConstAppSettingType
 }
 
-// list
-// L2 sort 白名单：admin setting 列表只排 createdAt/updatedAt（views/app/setting 的
+// list L2 sort 白名单：admin setting 列表只排 createdAt/updatedAt（views/app/setting 的
 // WTablePresetCreatedAt/UpdatedAtColumn）；settingKey 有 uq_setting_key 但无业务排序
 // 诉求，不收。app_setting 无 created_at 索引 → 见报告建议补索引
 export class AppSettingDTOListRequest extends CreateWalnutAdminRequestListDTO(
@@ -150,7 +149,7 @@ export class AppSettingDTOCreateResponse extends AppSettingDTOResponse {}
 // read
 export class AppSettingDTOReadResponse extends AppSettingDTOResponse {}
 
-// update —— 真 PATCH 语义（preserveAbsent，2026-11 F2）：未提供的键保持 undefined
+// update —— 真 PATCH 语义（preserveAbsentF2）：未提供的键保持 undefined
 export class AppSettingDTOUpdateRequest extends RealPartialType(
   RealPickType(AppSettingDTOSafe, [
     'settingKey',

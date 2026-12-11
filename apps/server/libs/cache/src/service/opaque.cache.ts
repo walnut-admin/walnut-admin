@@ -7,15 +7,9 @@ import { AppTechCacheService } from '../cache.service'
 
 /**
  * OPAQUE 缓存流的命名空间。
- *
- * L1（2026-11-27）：锁屏兜底验证（`/system/user/lock/verify/*`）复用登录的
- * `startLogin` / `finishLogin` 内核 —— 两条流在同一 `(userName, deviceId)` 上
- * 都写 30s TTL 的 `SERVER_STATE`，不隔离就会互相覆盖（用户点「忘记锁屏密码」的
- * 同时另一个标签页在登录 ⇒ 各自拿到对方的 state、双双 40103）。
+ * L1：锁屏兜底验证（`/system/user/lock/verify/*`）复用登录的 `startLogin` / `finishLogin` 内核 —— 两条流在同一 `(userName, deviceId)` 上都写 30s TTL 的 `SERVER_STATE`，不隔离就会互相覆盖（用户点「忘记锁屏密码」的同时另一个标签页在登录 ⇒ 各自拿到对方的 state、双双 40103）。
  * `login` 保持**原键形**（既有清理/测试语义零变化）；`unlock` 追加 `:UNLOCK`。
- *
- * P1-9：敏感口令操作前的「旧口令再认证」（`/auth/opaque/user/reauth/*`）是第三条
- * 复用同一内核的流 —— 独立 `reauth` 命名空间，避免与登录/解锁互相覆盖。
+ * 敏感口令操作前的「旧口令再认证」（`/auth/opaque/user/reauth/*`）是第三条复用同一内核的流 —— 独立 `reauth` 命名空间，避免与登录/解锁互相覆盖。
  */
 export type IOpaqueCacheScope = 'login' | 'unlock' | 'reauth'
 

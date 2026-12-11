@@ -5,7 +5,7 @@ import { WalnutAdminSocketEvents } from '../socket.const'
 import { SocketService } from '../socket.service'
 
 /**
- * P2 收口（2026-12-11）：会话撤销 / 授权版本 INCR 后主动断开已建立的 socket 连接。
+ * 收口：会话撤销 / 授权版本 INCR 后主动断开已建立的 socket 连接。
  *
  * 匹配口径是握手时写入的 `socket.data`（服务端可信值），不是房间名：
  * - 只给 userId → 该用户全部设备；

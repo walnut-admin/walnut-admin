@@ -11,15 +11,11 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * F 段：数据权限天花板（P2-4 `DataScopeService.assertUserInScope`）的真实 HTTP 验证。
- *
- * RLS 只拦「行级读写」，而管理端「按 id 操作用户」的端点（admin password update/clear、
- * 锁屏重置）操作的是 RLS 豁免表 / 先读后写，必须靠应用层收口。这里用 SELF 档位
- * （`sys_role.data_scope = 5`）的最小权限管理员验证：
- * - 对**别人** id 的 password update/start、password/clear → 40105（越界），
- *   且请求体带的是合法 OPAQUE registrationRequest —— 拒绝发生在口令材料生成之前；
- * - 对**自己** id 的 update/start → 20000（SELF 允许本人行）；
- * - 对自己 clear → 20000，并触发 security-policy 全端下线（旧 AT 40101）。
+ * F 段：数据权限天花板（`DataScopeService.assertUserInScope`）的真实 HTTP 验证。
+ * RLS 只拦「行级读写」，而管理端「按 id 操作用户」的端点（admin password update/clear、锁屏重置）操作的是 RLS 豁免表 / 先读后写，必须靠应用层收口。这里用 SELF 档位（`sys_role.data_scope = 5`）的最小权限管理员验证：
+ * 对**别人** id 的 password update/start、password/clear → 40105（越界），且请求体带的是合法 OPAQUE registrationRequest —— 拒绝发生在口令材料生成之前；
+ * 对**自己** id 的 update/start → 20000（SELF 允许本人行）；
+ * 对自己 clear → 20000，并触发 security-policy 全端下线（旧 AT 40101）。
  */
 
 describe('F 段：数据权限天花板 —— 受限管理员按 id 操作用户越界 40105', () => {

@@ -12,29 +12,14 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/a
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * D 段：`auth` 外部 OAuth 三系（google fed_cm / gitee / github）—— **错误路径专项**
- * （真实 OAuth 回调依赖外部 IdP，不进回归）：
- *
- * - functional 开关关闭态（APP:SETTING 显式种 authEnable:0）：POST /auth/google、
- *   GET /auth/oauth/{gitee,github}/url → 50300 EndPointUnavailable（class 级 functional
- *   guard 在 passport guard 之前拦死）；
- * - P1-10（2026-12-11）：Google 补全后移除 `defaultClosed` —— APP:SETTING 零配置
- *   （缓存缺失）时与 gitee/github 一样放行到策略层（garbage credential → 40107）；
- *   `authEnable=0` 仍 50301；
- * - 开启态：gitee/github `/url` 端点 → 构造出的跳转 URL（authorize 地址 + client_id +
- *   redirect_uri + response_type + scope + 签名 state）；
- * - P2-13（2026-10-28）：state 不再是明文 JSON —— `base64url(JSON{lang,nonce})` +
- *   `.` + HMAC-SHA256 签名；callback 在换 code 前验签 + 绑 deviceId + Redis DEL 一次性
- *   消费（篡改 / 重放 / 跨设备一律受控 40000）。合法 state 的签发-消费闭环在 service
- *   层直测（真实 callback 需要外部 IdP，不进回归）；批次6-B 起明文段不再带客户端
- *   指纹（fp 全仓无消费方，已移除），deviceId 只落 Redis、不进 URL；
- * - 开启态：POST /auth/google 带 garbage credential → 本地 JWKS 校验失败 → 40107
- *   （不发外网）；
- * - callback 缺 code：P3-3 修复后（2026-10-28）guard 前置校验 → 受控 40000（HTTP 200
- *   统一壳），不再走 passport-oauth2 的 302 authorize 重定向腿；
- *
- * 全部端点 JwtFree（部分 SignFree）：登录态 jar 会污染单因子签名 —— 断言一律发在
- * 未登录的独立客户端上。
+ * D 段：`auth` 外部 OAuth 三系（google fed_cm / gitee / github）—— **错误路径专项**（真实 OAuth 回调依赖外部 IdP，不进回归）：
+ * functional 开关关闭态（APP:SETTING 显式种 authEnable:0）：POST /auth/google、GET /auth/oauth/{gitee,github}/url → 50300 EndPointUnavailable（class 级 functional guard 在 passport guard 之前拦死）；
+ * -：Google 补全后移除 `defaultClosed` —— APP:SETTING 零配置（缓存缺失）时与 gitee/github 一样放行到策略层（garbage credential → 40107）；
+ * `authEnable=0` 仍 50301；
+ * 开启态：gitee/github `/url` 端点 → 构造出的跳转 URL（authorize 地址 + client_id +redirect_uri + response_type + scope + 签名 state）；
+ * -：state 不再是明文 JSON —— `base64url(JSON{lang,nonce})` +`.` + HMAC-SHA256 签名；callback 在换 code 前验签 + 绑 deviceId + Redis DEL 一次性消费（篡改 / 重放 / 跨设备一律受控 40000）。合法 state 的签发-消费闭环在 service 层直测（真实 callback 需要外部 IdP，不进回归）；此后明文段不再带客户端指纹（fp 全仓无消费方，已移除），deviceId 只落 Redis、不进 URL；
+ * 开启态：POST /auth/google 带 garbage credential → 本地 JWKS 校验失败 → 40107（不发外网）；callback 缺 code： 修复后guard 前置校验 → 受控 40000（HTTP 200 统一壳），不再走 passport-oauth2 的 302 authorize 重定向腿；
+ * 全部端点 JwtFree（部分 SignFree）：登录态 jar 会污染单因子签名 —— 断言一律发在未登录的独立客户端上。
  */
 
 const GITEE_AUTHORIZE_URL = 'https://gitee.com/oauth/authorize'
@@ -87,7 +72,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
   })
 
   it('P1-10 零配置不再默认关闭：APP:SETTING 无 app.auth.google → 放行到策略层 40107（不发外网）', async () => {
-    // P1-10（2026-12-11）：defaultClosed 已移除，Google 与 gitee/github 同口径 ——
+    // defaultClosed 已移除，Google 与 gitee/github 同口径 ——
     // settings 缺失时 functional guard 放行；garbage credential 由本地 JWKS/issuer 校验拒绝。
     // 「显式 authEnable=0 → 50301」由下一条用例覆盖。
     const res = await anonClient.anon('POST', anonClient.apiPath('/auth/google'), {
@@ -139,8 +124,8 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     expect(url).toContain('response_type=code')
     expect(url).toContain('scope=user_info%20emails')
 
-    // P2-13：state = base64url(JSON{lang,nonce}) + '.' + HMAC 签名（不再是明文 JSON）
-    // 批次6-B：明文段只剩 lang / nonce —— 客户端指纹已移除，deviceId 只落 Redis 不外发
+    // state = base64url(JSON{lang,nonce}) + '.' + HMAC 签名（不再是明文 JSON）
+    // 明文段只剩 lang / nonce —— 客户端指纹已移除，deviceId 只落 Redis 不外发
     const stateRaw = url.split('&state=')[1]
     if (stateRaw === undefined) throw new Error('跳转 URL 里应带 state')
     expect(stateRaw.startsWith('{')).toBe(false)
@@ -193,7 +178,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     const state = await service.issueState('zh_CN', anonClient.deviceId)
 
     const first = await service.consumeState(state, anonClient.deviceId)
-    // 批次6-B：消费结果带回 state 绑定的 deviceId（回调侧据此推导投递频道）
+    // 消费结果带回 state 绑定的 deviceId（回调侧据此推导投递频道）
     expect(first?.deviceId).toBe(anonClient.deviceId)
     expect(first?.lang).toBe('zh_CN')
 

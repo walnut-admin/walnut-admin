@@ -41,9 +41,7 @@ export class SysLangBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
   /**
    * @description Base list（附 locale 计数与翻译进度 process）。customize 钩子占位以
    * 保持与基类签名兼容（计数在覆写内以子查询实现，本 repo 无 JOIN 改写需求），传入即忽略。
-   *
-   * process = finished / total * 100，与 Mongo 版 $multiply($divide) 同式：无兜底，
-   * 零 locale 的 lang 会像 Mongo 版一样抛错（$divide by zero / PG division by zero）。
+   * process = finished / total * 100，与 Mongo 版 $multiply($divide) 同式：无兜底，零 locale 的 lang 会像 Mongo 版一样抛错（$divide by zero / PG division by zero）。
    */
   public override async list<T>(
     params: IWalnutAdminRequestList<T>,

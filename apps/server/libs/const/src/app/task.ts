@@ -11,6 +11,6 @@ export const WalnutAdminConstAppCronTaskNames = {
   AUTH_DELETE_REFRESH_PG_PURGE: 'AppAuthDeleteRefreshPgPurgeTask',
   SYS_INIT_LOCALE_MESSAGES: 'SystemInitLocaleMessageTask',
   SYS_UPDATE_DEVICE_ACTIVE_STATUS: 'SystemUpdateDeviceActiveStatusTask',
-  // 90 天设备留存清理（批次 11：物理删除，独立任务 —— 不挂在被 isDev 门住的 active 状态任务上）
+  // 90 天设备留存清理（物理删除，独立任务 —— 不挂在被 isDev 门住的 active 状态任务上）
   SYS_DEVICE_RETENTION_PURGE: 'SystemDeviceRetentionPurgeTask',
 } as const

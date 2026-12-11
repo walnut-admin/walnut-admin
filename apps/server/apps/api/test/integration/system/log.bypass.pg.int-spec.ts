@@ -41,21 +41,12 @@ import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B8 —— 日志旁路（fire-and-forget）PG 化的对账基准：
- *
- * - 操作日志 tap 异步写最终落库（轮询等待，不 sleep 硬等），字段逐项对齐
- *   phase2 4.16（jsonb 直写对象 + operation NULL 勘误 + userId uuid 直传）；
- * - request/response 序列化失败 → jsonb 列置空、原文落 raw_* 旁路列（Q7 定案）；
- * - 认证日志 guard 失败触发链路（真实 WalnutAdminGuardAuth.handleRequest →
- *   SysLogAuthSharedService.recordAuth → PG 落库 + failedLogin risk 收集）与
- *   decorator 成功链路（userId uuid 直传 —— :109 ObjectId 点的 B8 裁定）；
- * - logOperateId 回填链路（B9 收口后解锁改写）：真实 EventEmitter2 事件 →
- *   AppTechEventService 监听 → SysDeletedPgRepoService 按 deletedId uuid 直等
- *   更新 sys_deleted（未命中行不抛错、只记日志 —— 旁路吞错语义）。
- *
- * 驱动方式与 pg.transaction.int-spec 同口径：直接实例化真实拦截器/guard
- * （依赖取自全量 AppModule），假 ExecutionContext 驱动 —— 验证本体而非复刻。
- * 故意只用 CREATE/UPDATE action 的拦截器用例（DELETE 事件的回填链路在文末
- * 独立用例以真实事件驱动）。
+ * 操作日志 tap 异步写最终落库（轮询等待，不 sleep 硬等），字段逐项对齐 phase2 4.16（jsonb 直写对象 + operation NULL 勘误 + userId uuid 直传）；
+ * request/response 序列化失败 → jsonb 列置空、原文落 raw_* 旁路列（Q7 定案）；
+ * 认证日志 guard 失败触发链路（真实 WalnutAdminGuardAuth.handleRequest → SysLogAuthSharedService.recordAuth → PG 落库 + failedLogin risk 收集）与 decorator 成功链路（userId uuid 直传 —— :109 ObjectId 点的 B8 裁定）；
+ * logOperateId 回填链路（B9 收口后解锁改写）：真实 EventEmitter2 事件 → AppTechEventService 监听 → SysDeletedPgRepoService 按 deletedId uuid 直等更新 sys_deleted（未命中行不抛错、只记日志 —— 旁路吞错语义）。
+ * 驱动方式与 pg.transaction.int-spec 同口径：直接实例化真实拦截器/guard（依赖取自全量 AppModule），假 ExecutionContext 驱动 —— 验证本体而非复刻。
+ * 故意只用 CREATE/UPDATE action 的拦截器用例（DELETE 事件的回填链路在文末独立用例以真实事件驱动）。
  */
 describe('log bypass (fire-and-forget) on real PG', () => {
   let app: INestApplication

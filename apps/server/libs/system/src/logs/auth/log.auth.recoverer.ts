@@ -7,7 +7,7 @@ import {
 import { SysLogAuthEntity } from './entity/log-auth.entity'
 
 /**
- * sys_log_auth 的回收站恢复器登记（libs 解耦批 7）—— 通用恢复器：快照行原样插回。
+ * sys_log_auth 的回收站恢复器登记（libs 解耦）—— 通用恢复器：快照行原样插回。
  */
 export function registerSysLogAuthRecoverable(registry: WalnutAdminRecoverableRegistry): void {
   registry.register({

@@ -19,19 +19,10 @@ import { createApiApp } from '../../helpers/create-api-app'
 
 /**
  * D 段：`auth/opaque` 管理端 + me 通道改密（真实 opaque 客户端两步，真实 HTTP 全链）：
- *
- * - me 通道 `change-password/{start,finish}`：自改密闭环 —— start 拿服务端
- *   registrationResponse → 客户端 finishRegistration 出新 record → finish 落库
- *   （identity value/valueHash 整体替换）+ 触发 security-policy 全设备 RT 吊销
- *   （updatePass）；旧密码登录链 finishLogin 失败、新密码登录成功；
- * - 管理端 `admin/password/update/{start,finish}`：root 给目标用户改密（同一 opaque
- *   客户端两步，body 只带目标 userId），target 旧会话全吊销；
- * - 管理端 `admin/password/clear`：删 password identity（幂等：无行再删仍 20000 true，
- *   C 段 user spec 已钉语义）—— 清掉后 login/start 直接 InvalidCredential（40103，
- *   password identity 缺失分支）。
- *
- * 定位键差异钉现状：me 通道从 token 取 userName；管理端按 user 主键 id（uuid）定位
- * （B7a 定稿，PG 侧唯一标识是 id）。
+ * me 通道 `change-password/{start,finish}`：自改密闭环 —— start 拿服务端 registrationResponse → 客户端 finishRegistration 出新 record → finish 落库（identity value/valueHash 整体替换）+ 触发 security-policy 全设备 RT 吊销（updatePass）；旧密码登录链 finishLogin 失败、新密码登录成功；
+ * 管理端 `admin/password/update/{start,finish}`：root 给目标用户改密（同一 opaque 客户端两步，body 只带目标 userId），target 旧会话全吊销；
+ * 管理端 `admin/password/clear`：删 password identity（幂等：无行再删仍 20000 true，C 段 user spec 已钉语义）—— 清掉后 login/start 直接 InvalidCredential（40103，password identity 缺失分支）。
+ * 定位键差异钉现状：me 通道从 token 取 userName；管理端按 user 主键 id（uuid）定位（B7a 定稿，PG 侧唯一标识是 id）。
  */
 
 /** opaque 客户端 login/start 的首步状态（类型从同库 startLogin 返回值推导，避免碰包内导出面） */
@@ -77,7 +68,7 @@ function finishClientLogin(
 }
 
 /**
- * P1-9：走真实 HTTP 取得一次性再认证 ticket（OPAQUE 旧口令交换，scope=reauth）。
+ * 走真实 HTTP 取得一次性再认证 ticket（OPAQUE 旧口令交换，scope=reauth）。
  *
  * register / change-password 的 start 与 finish 都要求同一枚 ticket；本 helper 让
  * 用例按真实客户端路径取票，而不是直接写 Redis 键。
@@ -121,7 +112,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
   let api: WalnutApiClient
   /** 目标用户（管理端操作对象）+ 自有客户端（me 通道改密载体） */
   let apiTarget: WalnutApiClient
-  /** 目标用户的第二设备（P2-32：改密后旧 AT 在**另一台设备**上也必须立即 40101） */
+  /** 目标用户的第二设备（改密后旧 AT 在**另一台设备**上也必须立即 40101） */
   let apiTarget2: WalnutApiClient
   let fixture: WalnutRootUserFixture | null = null
   let fixtureTarget: WalnutRootUserFixture | null = null
@@ -131,7 +122,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
   let targetTokens2: WalnutAuthTokens | null = null
 
   const seed8 = randomUUID().slice(0, 8)
-  /** 目标用户当前密码（me → P1；admin 改 → P2） */
+  /** 目标用户当前密码（me →；admin 改 →） */
   let targetPassword = ''
 
   beforeAll(async () => {
@@ -153,7 +144,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     apiTarget.setAuth(tokensTarget)
     await apiTarget.seedMfaVerifiedCache(fixtureTarget.userId)
 
-    // 第二设备（P2-32 的全设备语义验证）
+    // 第二设备（全设备语义验证）
     apiTarget2 = await WalnutApiClient.create(app)
     targetTokens2 = await performHttpOpaqueLogin(apiTarget2, app, fixtureTarget)
     apiTarget2.setAuth(targetTokens2)
@@ -217,7 +208,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
       .decode<{ sid: string }>(apiTarget.getAuth()!.accessToken).sid
     const device2Sid = app.get(JwtService).decode<{ sid: string }>(targetTokens2!.accessToken).sid
 
-    // P2 收口：设备维度权限缓存已无读写路径；security-policy 的权限面失效靠
+    // 收口：设备维度权限缓存已无读写路径；security-policy 的权限面失效靠
     // `bumpVersion`（旧 `AUTH:USER:AUTHZ:<userId>:<av>` 不可达）+ pattern 卫生清理。
     // 本用例只核对会话键 / MFA verified 的即时清除（单测另覆盖快照清理）。
     const cacheKeysOf = (deviceId: string, sid: string) => ({
@@ -231,7 +222,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     expect(await apiTarget2.hasWalnutCacheKey(device2Keys.session)).toBe(true)
     expect(await apiTarget2.hasWalnutCacheKey(device2Keys.mfa)).toBe(true)
 
-    // P1-9 前置：先用当前口令取得一次性再认证 ticket（真实 OPAQUE 交换）
+    // 前置：先用当前口令取得一次性再认证 ticket（真实 OPAQUE 交换）
     const reauthToken = await obtainReauthToken(
       app,
       apiTarget,
@@ -291,7 +282,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
       expect(row.revoke_reason).toBe('updatePass')
     }
 
-    // P2-32：改密是全设备下线 —— 旧 AT 在**第二台设备**上也立即 40101（会话键已清），
+    // 改密是全设备下线 —— 旧 AT 在**第二台设备**上也立即 40101（会话键已清），
     // 发起改密的设备同样失效。
     const staleSecond = await apiTarget2.root('GET', apiTarget2.apiPath('/auth/permissions'))
     expect(bodyOf(staleSecond).code).toBe(
@@ -522,7 +513,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
 
     const appName = app.get(ConfigService).get<string>('app.name')!
 
-    // P1-9 负路径：无 ticket → DTO 校验 40099；伪造 ticket → 40103（不生成口令材料）
+    // 负路径：无 ticket → DTO 校验 40099；伪造 ticket → 40103（不生成口令材料）
     const noTicket = await api.root('POST', api.apiPath('/auth/opaque/user/register/start'), {
       start: 'garbage',
     })
@@ -537,7 +528,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     )
 
     async function registerPassword(newPassword: string, currentPassword: string): Promise<string> {
-      // P1-9：先证明持有当前口令 → 一次性 ticket（start 验、finish 消费）
+      // 先证明持有当前口令 → 一次性 ticket（start 验、finish 消费）
       const reauthToken = await obtainReauthToken(app, api, fixture!.userName, currentPassword)
 
       const { clientRegistrationState, registrationRequest } = opaque.client.startRegistration({
@@ -563,7 +554,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
       expectOk(finishRes, 'register finish (logged-in + re-auth)')
       expect(bodyOf<boolean>(finishRes).data).toBe(true)
 
-      // P1-9（AUTHZ-09）：register 与 change-password 同语义 —— 全端下线（旧 AT 立即 40101）
+      // register 与 change-password 同语义 —— 全端下线（旧 AT 立即 40101）
       const stale = await api.root('GET', api.apiPath('/auth/permissions'))
       expect(bodyOf(stale).code).toBe(
         WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
@@ -611,7 +602,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
       ),
     ).toEqual([{ c: 1 }])
 
-    // 匿名仍 40101（端点不再是 JwtFree；P1-3 语义保持）
+    // 匿名仍 40101（端点不再是 JwtFree； 语义保持）
     api.setAuth(null)
     const anonStart = await api.anon('POST', api.apiPath('/auth/opaque/user/register/start'), {
       start: 'garbage',

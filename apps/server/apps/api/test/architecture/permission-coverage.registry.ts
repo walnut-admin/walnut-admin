@@ -1,18 +1,10 @@
 /**
- * 非公开路由的授权覆盖豁免登记表（P0-3，2026-12-10）。
- *
- * 判据（`permission-coverage.drift.spec.ts`）：扫描 `apps/api/src/**` 与 `libs/**` 下全部
- * `.ts` 源文件（排除测试），解析每个带 `@Controller(...)` 的类的 HTTP handler ——
- * - `@WalnutAdminGuardJwtFree()` / `@WalnutAdminGuardJwtOptional()` 视为公开（匿名可达）；
- * - 其余 handler 必须挂授权元数据（`@WalnutAdminDecoratorHasPermission` 或
- *   `@WalnutAdminDecoratorHasRole`，类级或方法级），否则必须在本表登记。
- *
- * 登记要求（缺一即红）：`owner`（负责人/模块）、`reason`（为什么不能挂权限点）、
- * `expiresAt`（ISO 日期，过期即红，逼着回看）。`handler` 用 `<类名>.<方法名>` 定位，
- * 表里出现不再存在的 handler 也会红（防止豁免变成永久白条）。
- *
- * 纪律：**新增登记必须是「自助/本人作用域」或「登录链前置」类端点**；管理面端点一律
- * 挂权限点，不许用本表绕开 P0-3 门禁。
+ * 非公开路由的授权覆盖豁免登记表。
+ * 判据（`permission-coverage.drift.spec.ts`）：扫描 `apps/api/src/**` 与 `libs/**` 下全部 `.ts` 源文件（排除测试），解析每个带 `@Controller(...)` 的类的 HTTP handler ——
+ * `@WalnutAdminGuardJwtFree()` / `@WalnutAdminGuardJwtOptional()` 视为公开（匿名可达）；
+ * 其余 handler 必须挂授权元数据（`@WalnutAdminDecoratorHasPermission` 或 `@WalnutAdminDecoratorHasRole`，类级或方法级），否则必须在本表登记。
+ * 登记要求（缺一即红）：`owner`（负责人/模块）、`reason`（为什么不能挂权限点）、`expiresAt`（ISO 日期，过期即红，逼着回看）。`handler` 用 `<类名>.<方法名>` 定位，表里出现不再存在的 handler 也会红（防止豁免变成永久白条）。
+ * 纪律：**新增登记必须是「自助/本人作用域」或「登录链前置」类端点**；管理面端点一律挂权限点，不许用本表绕开门禁。
  */
 export interface IRouteCoverageExemption {
   /** `<ControllerClassName>.<handlerName>` */

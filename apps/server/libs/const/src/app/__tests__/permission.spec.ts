@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { isWalnutAdminVisitorReadOnlyPermission } from '../permission'
 
 /**
- * visitor 只读后缀白名单（产品语义，2026-12-11）。
+ * visitor 只读后缀白名单（产品语义）。
  *
  * visitor = 所有页面可见 + 只读；写权限只能来自其他角色。这里钉住「哪些后缀算只读」，
- * 防止后续把 `:create` / `:recover:mine` 之类误并入 visitor 权限串（AUTHZ-06 回归）。
+ * 防止后续把 `:create` / `:recover:mine` 之类误并入 visitor 权限串（回归）。
  */
 describe('visitor 只读权限后缀', () => {
   it.each([

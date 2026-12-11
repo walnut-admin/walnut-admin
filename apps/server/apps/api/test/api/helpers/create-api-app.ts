@@ -20,24 +20,9 @@ import {
 } from '../../integration/helpers/create-integration-app'
 
 /**
- * API 级测试装配：与 `integration/helpers/create-integration-app` 同源的完整 AppModule 装配
- * （全局 guard 链 / 中间件链齐全），在此基础上**补齐 main.ts 的应用配置**——
- * API 级测试的请求要穿过真实 HTTP 栈，因此 URI 版本化（`/{prefix}/v{version}`）、
- * 全局 ValidationPipe（whitelist + forbidNonWhitelisted + transform）、
- * 全局 ClassSerializerInterceptor（excludeExtraneousValues）必须与生产 bootstrap 同形，
- * 否则 400 / 序列化行为与真实服务不一致。
- *
+ * API 级测试装配：与 `integration/helpers/create-integration-app` 同源的完整 AppModule 装配（全局 guard 链 / 中间件链齐全），在此基础上**补齐 main.ts 的应用配置**——API 级测试的请求要穿过真实 HTTP 栈，因此 URI 版本化（`/{prefix}/v{version}`）、全局 ValidationPipe（whitelist + forbidNonWhitelisted + transform）、全局 ClassSerializerInterceptor（excludeExtraneousValues）必须与生产 bootstrap 同形，否则 400 / 序列化行为与真实服务不一致。
  * CACHE_MANAGER 维持集成装配同款内存替换，决定与理由（评估结论，后续批次沿用）：
- * - **替换不是选择而是必须**：生产 CACHE_MANAGER 的 `@keyv/redis` store 是 ESM-only 包，
- *   与 CJS 的 `@nestjs/cache-manager` 在 vitest 模块图里存在 keyv 双包隐患
- *   （`instanceof Keyv` 恒 false → 工厂把 Redis store 再包一层 Keyv → 崩在
- *   `_checkIterableAdapter`），见 integration 侧同款注释；
- * - **真实的 Redis 缓存本来就在**：会话 / 签名握手（aesKey、nonce、signTicket、RSA 公钥）、
- *   设备与权限缓存全部走 `AppTechCacheService`（直连 ioredis，`WALNUT_CACHE_*` 前缀），
- *   与生产同一条路——CACHE_MANAGER 只承载 `@WalnutAdminDecoratorCache` 装饰器缓存；
- * - 用例间缓存污染：内存实现随每个 spec 文件的 app 实例生灭，天然隔离；真 Redis 侧的
- *   `WALNUT_CACHE_*` 键由各 spec 的 `cleanupWalnutCacheKeys`（见 api-client）按本轮 seed 片段 SCAN 清理。
- *
+ * **替换不是选择而是必须**：生产 CACHE_MANAGER 的 `@keyv/redis` store 是 ESM-only 包，与 CJS 的 `@nestjs/cache-manager` 在 vitest 模块图里存在 keyv 双包隐患（`instanceof Keyv` 恒 false → 工厂把 Redis store 再包一层 Keyv → 崩在 `_checkIterableAdapter`），见 integration 侧同款注释；**真实的 Redis 缓存本来就在**：会话 / 签名握手（aesKey、nonce、signTicket、RSA 公钥）、设备与权限缓存全部走 `AppTechCacheService`（直连 ioredis，`WALNUT_CACHE_*` 前缀），与生产同一条路——CACHE_MANAGER 只承载 `@WalnutAdminDecoratorCache` 装饰器缓存；用例间缓存污染：内存实现随每个 spec 文件的 app 实例生灭，天然隔离；真 Redis 侧的 `WALNUT_CACHE_*` 键由各 spec 的 `cleanupWalnutCacheKeys`（见 api-client）按本轮 seed 片段 SCAN 清理。
  * @param extraProviders 额外 provider（预留，与集成装配同口径）。
  */
 export async function createApiApp(

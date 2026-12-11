@@ -35,48 +35,20 @@ export class AppMonitorUserService {
 
   /**
    * @description main service to update user state（心跳 upsert）
-   *
-   * ## 行键（批次 8 / B6，安全修复）
-   *
-   * 改造前：行键是**请求体**的 `visitorId`，而写进行里的 `deviceId` 来自 Cookie ——
-   * 任何人把别人的 visitorId 塞进 body，就能把别人那一行的 `device_id` 改成自己的设备
-   * （顺带覆盖 focus / left / currentRouter / user_id）：在线列表被投毒、
-   * `sys_user_device` 被写成「受害者 + 攻击者设备」、`auth=false` 心跳还能反向清掉别人的关联。
-   *
-   * 现在：**行键是服务端从签名 Cookie 解析的 deviceId**（调用方传入，来自
-   * `WalnutAdminDecoratorDeviceId`）。请求体的 `visitorId` 只作**校验**。
-   *
-   * ## visitorId 校验：与**本设备已存行**比（批次 11 / B5 收尾改写）
-   *
-   * B5 把 deviceId 改成**服务端随机签发**后，指纹与设备身份之间不再有可计算关系 ——
-   * 旧判据 `HMAC(指纹) === deviceId` 对真实客户端**恒假**，于是每次心跳被自己拒成 40099。
-   * 现在照 wire DTO 注释本来的口径（apps/api/src/modules/app/monitor/user/dto/user.dto.ts）
-   * 改成「与本设备已存行的 `visitor_id` 比」：
-   *
-   * - 行不存在（首写）⇒ 以请求里的 `visitorId` 落库（它还决定 socket 房间键）；
-   * - 行存在且 `row.visitorId !== body.visitorId` ⇒ 受控 40099，**不写库**。
-   *
-   * 为什么批次 8 担心的「抢注」在这里不成立：行键是**不可伪造的 deviceId**（服务端签发、
-   * 随签名 cookie 携带）。攻击者抢得到的只是「自己那台设备」的首行 —— 他没法把受害者那一行
-   * 的 `visitor_id` 改成别的，因为那需要受害者的 deviceId；受害者会看到的症状是「本设备
-   * 被登记成另一个指纹」（他自己下一次心跳 40099），而不是批次 8 那种「别人的行被改写」。
-   * 结构性残余：指纹与身份解耦后，「同一指纹的多台设备」不再有任何关联判据 —— 那是
-   * 产品口径问题（指纹只作风控特征），不是这条校验能补的。
-   *
-   * 请求体的 `deviceId` 在 wire 层已被摘除（DTO 白名单 + forbidNonWhitelisted ⇒ 40099），
-   * service 侧仍然显式把它钉成入参 deviceId，避免「展开顺序决定谁赢」的运气。
+   * ## 行键（安全修复）
+   * 改造前：行键是**请求体**的 `visitorId`，而写进行里的 `deviceId` 来自 Cookie ——任何人把别人的 visitorId 塞进 body，就能把别人那一行的 `device_id` 改成自己的设备（顺带覆盖 focus / left / currentRouter / user_id）：在线列表被投毒、`sys_user_device` 被写成「受害者 + 攻击者设备」、`auth=false` 心跳还能反向清掉别人的关联。现在：**行键是服务端从签名 Cookie 解析的 deviceId**（调用方传入，来自 `WalnutAdminDecoratorDeviceId`）。请求体的 `visitorId` 只作**校验**。
+   * ## visitorId 校验：与**本设备已存行**比（收尾改写）
    */
   async updateState(
     deviceId: string,
-    // P0-2：`visitorId`（原始指纹）已从 AppMonitorUserDTOBase 摘出（响应面不再回显）——
+    // `visitorId`（原始指纹）已从 AppMonitorUserDTOBase 摘出（响应面不再回显）——
     // B6 起它是**校验字段**而不是行键，在交叉类型里显式声明，契约不藏在基座里。
     dto: Partial<AppMonitorUserDTOBase> & { visitorId?: string },
     em: EntityManager,
   ) {
-    // P2-31（2026-10-29）：auth=false 的清零必须绕开下面的 nil 过滤 —— 旧实现先把
+    // auth=false 的清零必须绕开下面的 nil 过滤 —— 旧实现先把
     // dto.userId 置 null 再按 `!isNil` 过滤，null 被丢掉，已存在的行继续挂着上次登录
-    // 的用户（在线监控显示「已登出但仍是某人」，最长持续到 02:00 cron）。这里单独
-    // 记一个显式清零标志，在 payload 里显式写入 null（列可空）。
+    // 的用户（在线监控显示「已登出但仍是某人」，最长持续到 02:00 cron）。这里单独记一个显式清零标志，在 payload 里显式写入 null（列可空）。
     const clearUserId = dto.auth === false
 
     const updatePayload = Object.fromEntries(Object.entries(dto).filter(([_, v]) => !isNil(v)))
@@ -193,7 +165,7 @@ export class AppMonitorUserService {
         : null
 
     // 出参组装：显式取行字段 + populate 结果（类实例展开会丢原型）。visitorId 是
-    // 请求面字段，响应面按 P0-2 刻意不回显，所以这里不拷。
+    // 请求面字段，响应面按刻意不回显，所以这里不拷。
     return {
       id: monitor.id,
       userId: monitor.userId,

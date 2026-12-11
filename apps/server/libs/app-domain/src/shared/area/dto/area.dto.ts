@@ -10,7 +10,7 @@ import { Expose, Type } from 'class-transformer'
 
 import { ValidateNested } from 'class-validator'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/area.schema.ts 的 SharedAreaModel，
+// 结构重构：schema/ 并入 dto/（原 schema/area.schema.ts 的 SharedAreaModel，
 // 改名 SharedAreaDTOBase），装饰器与字段本体零改动
 export class SharedAreaDTOBase extends WalnutAdminCommonBasicModel {
   @WalnutAdminDecoratorFieldString({

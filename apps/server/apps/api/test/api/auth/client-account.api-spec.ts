@@ -21,18 +21,11 @@ import { createApiApp } from '../helpers/create-api-app'
 
 /**
  * F 段：登录/账号域的多端矩阵（真实 HTTP + PG/Redis）。
- *
  * 覆盖 `database-and-api-changes.md` §5.4 明确列出的缺口：
- * - admin-desktop 入口真实登录：AT `ct` / RT 行 / 会话记录 / 刷新响应四方一致；
- * - 入口白名单（miniapp / mobile-app → 40122）与非法 clientType（40099）；
- * - `AUTH_REALM_ENFORCE=true`：admin 入口登录 app realm 用户 → 40121（观察模式由
- *   `shared.service.spec` 单测覆盖，这里只钉强制模式的全链）；
- * - `AUTH_CLIENT_ENFORCE=true`：AT claims × 会话记录不一致 → 40121（API 层原缺口）；
- *   刷新声明 × RT 行不一致 → 40121，且 `share_token=true` 是唯一放行腿；
- * - 端策略 `status=false` → 新登录 40122；
- * - app realm 自助注册在建号前 40108（HTTP 入口被 40122 白名单挡在更前面，这里直测
- *   服务层闸门；理由见 `user.shared.service.ts` 的 realm gate 注释）。
- *
+ * admin-desktop 入口真实登录：AT `ct` / RT 行 / 会话记录 / 刷新响应四方一致；入口白名单（miniapp / mobile-app → 40122）与非法 clientType（40099）；
+ * `AUTH_REALM_ENFORCE=true`：admin 入口登录 app realm 用户 → 40121（观察模式由 `shared.service.spec` 单测覆盖，这里只钉强制模式的全链）；
+ * `AUTH_CLIENT_ENFORCE=true`：AT claims × 会话记录不一致 → 40121（API 层原缺口）；刷新声明 × RT 行不一致 → 40121，且 `share_token=true` 是唯一放行腿；
+ * 端策略 `status=false` → 新登录 40122；app realm 自助注册在建号前 40108（HTTP 入口被 40122 白名单挡在更前面，这里直测服务层闸门；理由见 `user.shared.service.ts` 的 realm gate 注释）。
  * 两个强制开关是进程级 env：本文件在 `createApiApp()` 之前写入、afterAll 还原。
  * 同进程后续 spec 重新装配 app 时会读到还原后的值（vitest `fileParallelism:false`）。
  */

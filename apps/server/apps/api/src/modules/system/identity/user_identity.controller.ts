@@ -61,10 +61,9 @@ export class SysUserIdentityController {
     // 保留 @Body 参数只为走全局 ValidationPipe 的白名单（空 DTO：带任何键即 40099）
     @Body() _dto: SysUserIdentityListDTO,
   ) {
-    // F-03（2026-10-30）：行实体无 @Expose，直返曾被全局 ClassSerializer（excludeExtraneousValues）
+    // F-03：行实体无 @Expose，直返曾被全局 ClassSerializer（excludeExtraneousValues）
     // 在出站剥成 `[{}]`。plainToInstance 挂专用 list DTO 的 Expose 元数据（AppMonitorUserController.list
-    // 同款手法），行 = RealPickType 安全字段子集 —— value（AES 密文）/ valueHash（HMAC 查找键）不进 wire。
-    // 该端点不分页/不过滤，service 只消费 userId（不再把空 DTO 展开进入参）。
+    // 同款手法），行 = RealPickType 安全字段子集 —— value（AES 密文）/ valueHash（HMAC 查找键）不进 wire。该端点不分页/不过滤，service 只消费 userId（不再把空 DTO 展开进入参）。
     return plainToInstance(
       SysUserIdentityListResponseDTO,
       await this.userIdentityService.list(user.userId),
@@ -135,7 +134,7 @@ export class SysUserIdentityController {
     description: 'Unbind identity',
     primitive: 'boolean',
   })
-  // P2-25（2026-10-29）：unbind 没有 bind 的 OTP 码校验，旧实现可无验证地移除登录/安全
+  // unbind 没有 bind 的 OTP 码校验，旧实现可无验证地移除登录/安全
   // 身份（password 还跳过 keep-one 判据）。与 status 同级挂 account_critical 敏感守卫：
   // 已验证的安全邮箱/手机可完成验证，缺可用方式时受控 40000（noVerifyMethodAvailable）。
   @WalnutAdminGuardRequireSensitive({
@@ -162,7 +161,7 @@ export class SysUserIdentityController {
     description: 'Update identity (rebind)',
     primitive: 'boolean',
   })
-  // P2-25（2026-10-29）：update 的 DTO 含 status —— 旧实现可绕过 status 端点的敏感守卫
+  // update 的 DTO 含 status —— 旧实现可绕过 status 端点的敏感守卫
   // 直接关闭登录/安全身份。rebind 与 status 同属身份管理面，统一挂 account_critical。
   @WalnutAdminGuardRequireSensitive({
     level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,

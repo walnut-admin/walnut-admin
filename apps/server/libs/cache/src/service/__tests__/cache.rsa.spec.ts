@@ -9,16 +9,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { AppTechCacheRsaService } from '../cache.rsa'
 
 /**
- * P0（2026-11）回归钉子：`getRsaPubKeyCache` 必须 **await** 底层的 async `get`。
- *
- * 修复前的写法是 `const cached = this.cacheService.get(...)`（无 await）⇒ `cached` 是 Promise，
- * `isNil(Promise)` 恒 false ⇒ 40012 永不触发；async 函数又把那个 Promise 采纳成返回值，
- * 于是缓存缺失时调用方拿到 `null` 而不是异常 —— 两处"握手已完成"守卫
- * （sign guard 与 sign.service 的 await 调用）全部空转，客户端也永远走不到
- * 「重新登记公钥」的恢复分支（表现为启动错误屏）。
- *
- * 第一条用例就是判据：**把 await 去掉，它必红**（thrown 变成 null）——
- * 已在 fix-p0.md 里留了「改回旧写法 → 红 → 还原 → 绿」的实测输出。
+ * 回归钉子：`getRsaPubKeyCache` 必须 **await** 底层的 async `get`。
+ * 修复前的写法是 `const cached = this.cacheService.get(...)`（无 await）⇒ `cached` 是 Promise，`isNil(Promise)` 恒 false ⇒ 40012 永不触发；async 函数又把那个 Promise 采纳成返回值，于是缓存缺失时调用方拿到 `null` 而不是异常 —— 两处"握手已完成"守卫（sign guard 与 sign.service 的 await 调用）全部空转，客户端也永远走不到「重新登记公钥」的恢复分支（表现为启动错误屏）。
+ * 第一条用例就是判据：**把 await 去掉，它必红**（thrown 变成 null）——已在 fix-p0.md 里留了「改回旧写法 → 红 → 还原 → 绿」的实测输出。
  */
 
 interface ISetCall {

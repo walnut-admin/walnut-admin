@@ -14,26 +14,13 @@ import { createApiApp } from '../../helpers/create-api-app'
 import { WALNUT_TEST_USER_AGENT } from '../../helpers/sign-handshake'
 
 /**
- * C 段：`system/device` —— POST initial（Sign/Jwt/Cap/Device 全 Free + Throttle 4/60s）
- * + read/list + `GET :id/current-active-user`、`GET :id/history-users` + PATCH
- * lock/unlock/ban/unban 四件。
- *
- * 关键现状（P2-2 / P2-3 / P3-2 修复后，2026-10-28）：
- * - initial **服务端签发**（B5）：cookie 里有合法 deviceId 就复用（这就是幂等性），否则新签
- *   一枚；指纹只作请求头存在，不再派生业务键。同一浏览器重放回同一 deviceId 是**因为 cookie** ——
- *   换一个没有 cookie 的客户端（哪怕指纹相同）会拿到新设备；重名 device_name 撞
- *   `uq_device_name`（23505）在 catch-all 之前单列受控 40000，其余异常仍走 40605；
- * - lock/unlock/ban/unban **落库 + 缓存双写**（sys_device.locked / banned，同事务更新，
- *   after-commit 写 SYS_DEVICE 缓存）；Device guard 缓存 miss 时回源库 —— 清缓存后
- *   锁/封状态仍生效（40606/40607）。锁/封期间同设备请求被 guard 拦死（连 unlock/unban
- *   都到不了），端点间仍以缓存复位通道衔接；
- * - **ban 还有「踢下线」副作用**（97012f3b / 拍板-4）：同事务按**设备**撤掉全部 RT，提交后
- *   清会话 / 权限 / MFA verified 键 —— 解封**不复活**旧会话，旧 AT 立即 40101，唯一恢复路径是
- *   重新登录（本文件 unban 用例即「复位缓存态 → 重新登录 → unban」；AT/RT 面的正向断言在
- *   guard-matrix.api-spec 的封禁闭环绕里）；
- * - history-users 返回 sys_user_device 的绑定用户（绑定即 upsert、无解绑删除通道，
- *   表内行即绑定历史），按 lastActiveAt 降序；
- * - Throttle 是 4 次/60s（tracker=realIp），本文件 initial 总调用数压在限额内。
+ * C 段：`system/device` —— POST initial（Sign/Jwt/Cap/Device 全 Free + Throttle 4/60s）+ read/list + `GET :id/current-active-user`、`GET :id/history-users` + PATCH lock/unlock/ban/unban 四件。
+ * 关键现状（/ / 修复后）：
+ * initial **服务端签发**（B5）：cookie 里有合法 deviceId 就复用（这就是幂等性），否则新签一枚；指纹只作请求头存在，不再派生业务键。同一浏览器重放回同一 deviceId 是**因为 cookie** ——换一个没有 cookie 的客户端（哪怕指纹相同）会拿到新设备；重名 device_name 撞 `uq_device_name`（23505）在 catch-all 之前单列受控 40000，其余异常仍走 40605；
+ * lock/unlock/ban/unban **落库 + 缓存双写**（sys_device.locked / banned，同事务更新，after-commit 写 SYS_DEVICE 缓存）；Device guard 缓存 miss 时回源库 —— 清缓存后锁/封状态仍生效（40606/40607）。锁/封期间同设备请求被 guard 拦死（连 unlock/unban 都到不了），端点间仍以缓存复位通道衔接；
+ * **ban 还有「踢下线」副作用**（97012f3b / 拍板-4）：同事务按**设备**撤掉全部 RT，提交后清会话 / 权限 / MFA verified 键 —— 解封**不复活**旧会话，旧 AT 立即 40101，唯一恢复路径是重新登录（本文件 unban 用例即「复位缓存态 → 重新登录 → unban」；AT/RT 面的正向断言在 guard-matrix.api-spec 的封禁闭环绕里）；
+ * history-users 返回 sys_user_device 的绑定用户（绑定即 upsert、无解绑删除通道，表内行即绑定历史），按 lastActiveAt 降序；
+ * Throttle 是 4 次/60s（tracker=realIp），本文件 initial 总调用数压在限额内。
  */
 
 interface DeviceRow {
@@ -150,7 +137,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
     extraDeviceRowId = rows[0]?.id ?? ''
     expect(extraDeviceRowId).toMatch(UUID_PATTERN)
 
-    // bootstrap 建的第一台设备：read（:id 是行 uuid，不是业务键）回嵌套 sr/vp
+    // bootstrap 建的第一台设备：read（id 是行 uuid，不是业务键）回嵌套 sr/vp
     const readRes = await api.root('GET', api.apiPath(`/system/device/${bootstrapDeviceRowId}`))
     expectOk(readRes, 'device read')
     const row = bodyOf<DeviceRow>(readRes).data
@@ -239,11 +226,9 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
   })
 
   it('服务端生成 deviceName（B5）：落库名字与载荷无关；P4 起载荷连这个字段都不能带', async () => {
-    // 改造前这里断言「重名 device_name 撞 uq_device_name → 受控 40000」。
-    // B5 之后 deviceName 由服务端生成 ⇒ 这条前提消失：名字的唯一性由签发方保证，
-    // 同一载荷重放不会再撞 23505。P4 起 DTO 里的 deviceName 也被摘除（带了即 40099，
-    // 由 libs/system/src/device/dto/device.dto.spec.ts 用同口径校验钉住 —— 这里不再
-    // 多打一次 initial，本文件的调用数压在 4 次/60s 的限流上限）。
+    // 改造前这里断言「重名 device_name 撞 uq_device_name → 受控 40000」。B5 之后 deviceName 由服务端生成 ⇒ 这条前提消失：名字的唯一性由签发方保证，
+    // 同一载荷重放不会再撞 23505。此后 DTO 里的 deviceName 也被摘除（带了即 40099，
+    // 由 libs/system/src/device/dto/device.dto.spec.ts 用同口径校验钉住 —— 这里不再多打一次 initial，本文件的调用数压在 4 次/60s 的限流上限）。
     const mk = () =>
       supertest(app.getHttpServer())
         .post(api.apiPath('/system/device/initial'))
@@ -297,7 +282,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
     expect(bodyOf<boolean>(lockRes).data).toBe(true)
     expect((await cacheDeviceService.getSysDeviceCache(api.deviceId))?.locked).toBe(true)
 
-    // P2-2：锁状态落库（不再是只写缓存的临时态）
+    // 锁状态落库（不再是只写缓存的临时态）
     const dbRows: Array<{ locked: boolean }> = await api.pgDataSource.query(
       'SELECT locked FROM sys_device WHERE device_id = $1',
       [api.deviceId],

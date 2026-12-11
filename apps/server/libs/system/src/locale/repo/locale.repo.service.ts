@@ -20,7 +20,7 @@ import { SysLocaleEntity } from '../entity/locale.entity'
 /**
  * locale list 分组行（Mongo 版投影出参：_id=key 分组键、key、process、createdAt、updatedAt）。
  *
- * D16②：分组键字段名是 `groupKey` 而不是 `id` —— 它承载的是 Mongo `$group._id` 的语义（= i18n key），
+ * 分组键字段名是 `groupKey` 而不是 `id` —— 它承载的是 Mongo `$group._id` 的语义（= i18n key），
  * 与其余 19 个 list 行里「uuid 主键」的 `id` 不是一回事；叫 `id` 会让前端把它当主键（拿去做
  * read/delete 的路径参数就错了）。改名后 wire 上不再有歧义。
  */
@@ -34,7 +34,7 @@ export interface ISysLocaleListGroupRow {
 }
 
 /**
- * 聚合行 → wire 行。**纯函数**（单测盯字段名：D16② 把 id 改成 groupKey 之后，wire 上不能再冒出 id）。
+ * 聚合行 → wire 行。**纯函数**（单测盯字段名： 把 id 改成 groupKey 之后，wire 上不能再冒出 id）。
  */
 export function toLocaleListGroupRow(row: Record<string, unknown>): ISysLocaleListGroupRow {
   return {
@@ -84,26 +84,16 @@ export class SysLocaleRepoService {
 
   /**
    * @description aggregate for list —— locale.service.list 原 Mongo 聚合的 SQL 重写
-   *
    * Mongo 版分段（语义对账，phase2 5.2 同批）：
-   * 1. 公共 $match 打在原始 locale 文档列上（key 模糊 / createdAt / updatedAt 范围）；
-   * 2. `finished`（每 key 已翻译计数）按 key 开窗计算 —— 必须发生在文档级过滤**之前**
-   *    （Mongo 里 $group 在 value/langId $match 之前），process 分子不受文档过滤影响；
-   * 3. value 模糊 / langId 缺翻译过滤打在「文档」粒度上（对应 $unwind 之后的 $match），
-   *    未命中文档的 key 整组消失；
-   * 4. 分组投影首条文档的 createdAt / updatedAt（Mongo $arrayElemAt [0]，即插入序首条 ——
-   *    PG 用 created_at, id 排序取首）。
-   *
-   * 出参 `{ data, total }`：total = 分组数（对应 $facet total）；process 与 Mongo 版
-   * `$divide: ['$finished', langs.length]` 同式无兜底 —— langsCount 为 0 时同样报错。
-   * value / data 聚合数组响应 DTO 不消费，不再物化。
+   * 1. 公共 $match 打在原始 locale 文档列上（key 模糊 / createdAt / updatedAt 范围）；2. `finished`（每 key 已翻译计数）按 key 开窗计算 —— 必须发生在文档级过滤**之前**（Mongo 里 $group 在 value/langId $match 之前），process 分子不受文档过滤影响；3. value 模糊 / langId 缺翻译过滤打在「文档」粒度上（对应 $unwind 之后的 $match），未命中文档的 key 整组消失；
+   * 出参 `{ data, total }`：total = 分组数（对应 $facet total）；process 与 Mongo 版 `$divide: ['$finished', langs.length]` 同式无兜底 —— langsCount 为 0 时同样报错。value / data 聚合数组响应 DTO 不消费，不再物化。
    */
   async aggregateList<T>(
     params: Partial<IListRequestParams<T>>,
     options: ISysLocaleAggregateListOptions,
     em?: EntityManager,
   ): Promise<{ data: ISysLocaleListGroupRow[]; total: number }> {
-    // 批次 1 · P0：算子/值解释走 pg-column-op 的单一真源（本文件不再自己按 op 猜类型）。
+    // 算子/值解释走 pg-column-op 的单一真源（本文件不再自己按 op 猜类型）。
     // 解析器来自 locale 实体元数据 —— 非实体列 / 类型解释不了的值在这里已被丢弃 + warn。
     const metadata = this.dataSource.getMetadata(SysLocaleEntity)
     const resolveKind = createPgColumnKindResolver(metadata)

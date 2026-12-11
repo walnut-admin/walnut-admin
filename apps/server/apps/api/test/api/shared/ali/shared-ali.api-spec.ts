@@ -11,15 +11,10 @@ import { decryptAesKeyEnvelope } from '../../helpers/sign-handshake'
 
 /**
  * D 段：`GET /shared/ali/sts`（真实 HTTP 全链）。
- *
- * 实现读定（不硬造）：service 用 env 的 `vendor.ali.OSS` 凭证直连阿里云 STS
- * （`sts.cn-beijing.aliyuncs.com`）assumeRole —— **env 配了 vendor key 就会发真实外网请求**，
- * 该调用结果取决于外部服务（凭证有效性 / 网络可达性），不属迁移回归也不可脚本稳定。
+ * 实现读定（不硬造）：service 用 env 的 `vendor.ali.OSS` 凭证直连阿里云 STS（`sts.cn-beijing.aliyuncs.com`）assumeRole —— **env 配了 vendor key 就会发真实外网请求**，该调用结果取决于外部服务（凭证有效性 / 网络可达性），不属迁移回归也不可脚本稳定。
  * 本文件钉的是两端受控形态：
- * - 调用成功 → 20000 + 三个敏感字段（accessKeyId/accessKeySecret/stsToken）被
- *   `EncryptResponse` 换成设备握手 RSA 信封（用客户端私钥可解密回非空明文），region/bucket
- *   明文回显且与 env 一致；
- * - 调用失败（凭证无效/网络不可达，SDK 异常未映射受控异常）→ 统一响应壳 50000 兜底。
+ * 调用成功 → 20000 + 三个敏感字段（accessKeyId/accessKeySecret/stsToken）被 `EncryptResponse` 换成设备握手 RSA 信封（用客户端私钥可解密回非空明文），region/bucket 明文回显且与 env 一致；
+ * 调用失败（凭证无效/网络不可达，SDK 异常未映射受控异常）→ 统一响应壳 50000 兜底。
  * 两种结局都断言 `body.code` 契约（20000 XOR 50000），env 无 key 的环境同样是 50000 受控兜底。
  */
 

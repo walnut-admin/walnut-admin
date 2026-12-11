@@ -9,23 +9,14 @@ import { AppTechCacheService } from '../cache.service'
 import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
 
 /**
- * 权限派生缓存（P2-3，2026-12-11）。
- *
- * **最终只有一份用户级快照**：`AUTH:USER:AUTHZ:<userId>:<av>`（见 `authz.cache.ts`），
- * 由 JWT strategy 与 `AuthorizationProvider` 共读。本服务只负责两份**派生**缓存：
- *
- * - `AUTH:ROLE:PERMISSIONS:<roleId>`：角色 → 菜单权限串，跨用户共享；
- * - `AUTH:REALM:PERMISSIONS:<realm>`：realm 全量菜单权限串（root 短路）。
- *
+ * 权限派生缓存。
+ * **最终只有一份用户级快照**：`AUTH:USER:AUTHZ:<userId>:<av>`（见 `authz.cache.ts`），由 JWT strategy 与 `AuthorizationProvider` 共读。本服务只负责两份**派生**缓存：
+ * `AUTH:ROLE:PERMISSIONS:<roleId>`：角色 → 菜单权限串，跨用户共享；`AUTH:REALM:PERMISSIONS:<realm>`：realm 全量菜单权限串（root 短路）。
  * 失效：
- * - 角色授权/停用/改名 → 删角色维度（+ 该 realm 全量维度）+ 成员 `bumpVersion`
- *   （用户快照键带 av，旧键不可达）；
- * - 菜单内容变更 → 全清（角色 / realm / 用户快照），因为所有派生都从菜单内容出发；
- * - 用户角色整组替换 / 切角色 → `bumpVersion` 让旧快照不可达，本服务的
- *   `delPermissionsForUser` 只做 pattern 卫生清理。
- *
- * 旧的 `AUTH:PERMISSIONS:<userId>:<deviceId>` 设备维度权限缓存已随 Guard 改读端口
- * **删除写路径**（HEAD 时它是 PermissionGuard 的读缓存；P2 后无读方，不再保留第四份拷贝）。
+ * 角色授权/停用/改名 → 删角色维度（+ 该 realm 全量维度）+ 成员 `bumpVersion`（用户快照键带 av，旧键不可达）；
+ * 菜单内容变更 → 全清（角色 / realm / 用户快照），因为所有派生都从菜单内容出发；
+ * 用户角色整组替换 / 切角色 → `bumpVersion` 让旧快照不可达，本服务的 `delPermissionsForUser` 只做 pattern 卫生清理。
+ * 旧的 `AUTH:PERMISSIONS:<userId>:<deviceId>` 设备维度权限缓存已随 Guard 改读端口**删除写路径**（HEAD 时它是 PermissionGuard 的读缓存；此后无读方，不再保留第四份拷贝）。
  */
 @Injectable()
 export class AppTechCachePermissionsService {
@@ -45,7 +36,7 @@ export class AppTechCachePermissionsService {
   }
 
   /**
-   * @description 失效某用户的用户级授权快照（P2-3 / P2-16）。
+   * @description 失效某用户的用户级授权快照。
    *
    * 快照键带 `av`，版本 bump 后旧键天然不可达；这里按 pattern 清掉历史键，属于
    * 卫生回收（不做全量 SCAN，也不影响正确性）。
@@ -60,9 +51,7 @@ export class AppTechCachePermissionsService {
   /**
    * @description 全量失效权限派生缓存（菜单维度变更：permission 列/菜单删除影响所有
    * 角色与用户）。
-   *
-   * 菜单内容变化不会 bump 用户版本（用户角色没变），而用户快照里的 `permissions`
-   * 由菜单派生 —— 所以必须连用户快照一起清；角色 / realm 维度同样由菜单派生。
+   * 菜单内容变化不会 bump 用户版本（用户角色没变），而用户快照里的 `permissions` 由菜单派生 —— 所以必须连用户快照一起清；角色 / realm 维度同样由菜单派生。
    */
   async delAllPermissions() {
     const roleDeleted = await this.cacheService.delByPattern(

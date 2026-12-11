@@ -1,8 +1,8 @@
 import type { WalnutAdminConstDataScopeMode } from '@walnut-server/const/app/dataScope'
 
 /**
- * 数据权限**描述符类型真源**（libs 解耦批 1 从 apps/api/src/common/repository/data-scope.ts
- * 迁入）。只搬类型，不搬计算 —— 描述符的解析已随批 7 下沉
+ * 数据权限**描述符类型真源**（libs 解耦从 apps/api/src/common/repository/data-scope.ts
+ * 迁入）。只搬类型，不搬计算 —— 描述符的解析已随下沉
  * `libs/system/src/data-scope/`（resolver / service）；app 侧只保留跨域实体注册表
  * （`common/repository/data-scope.ts`）。
  *

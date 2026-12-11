@@ -13,7 +13,7 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/a
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * P1-9：忘记口令（OTP → OPAQUE 重置）真实 HTTP 全链。
+ * 忘记口令（OTP → OPAQUE 重置）真实 HTTP 全链。
  *
  * 判据链：
  * - 发送前注册校验：未知 identifier / 停用账号 → 20000 true 但**不发码**（不可枚举）；

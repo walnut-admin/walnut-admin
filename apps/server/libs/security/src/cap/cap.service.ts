@@ -64,14 +64,9 @@ export class SecurityCapService implements OnModuleInit, BeforeApplicationShutdo
 
   /**
    * cap.js 的 token 落盘（`cleanup()`）挂在 **Nest 的关闭序列**里，而不是它自己的信号钩子上。
-   *
-   * 时机是 Nest 关闭序列的第 3 段：
-   * `prepareClose` → `onModuleDestroy`（Redis quit）→ **`beforeApplicationShutdown`**
-   * → `dispose`（停 HTTP / socket.io）→ `onApplicationShutdown`（TypeORM 关池、Bull 关队列）。
+   * 时机是 Nest 关闭序列的第 3 段：`prepareClose` → `onModuleDestroy`（Redis quit）→ **`beforeApplicationShutdown`** → `dispose`（停 HTTP / socket.io）→ `onApplicationShutdown`（TypeORM 关池、Bull 关队列）。
    * 即：cap 落盘**先于** PG / Bull 的排空，且进程要等整段序列跑完才退出。
-   *
-   * 失败只记日志不抛出：cap 的本地 token 文件不属于「排空依赖」，它写不进去也不该拖住
-   * PG / Bull 的关闭（抛出去 Nest 会走 `process.exit(1)`，那正是本轮要消灭的坏行为）。
+   * 失败只记日志不抛出：cap 的本地 token 文件不属于「排空依赖」，它写不进去也不该拖住 PG / Bull 的关闭（抛出去 Nest 会走 `process.exit(1)`，那正是本轮要消灭的坏行为）。
    */
   async beforeApplicationShutdown(signal?: string) {
     const startedAt = Date.now()

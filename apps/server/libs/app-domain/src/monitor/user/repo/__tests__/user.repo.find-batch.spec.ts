@@ -4,15 +4,11 @@ import { AppMonitorUserRepositoryService } from '../user.repo.service'
 
 /**
  * `findFirstByDeviceIds` 的语句装配（用户设备列表的批量读腿）。
- *
- * 判据：
- * 1) 空集不发查询、返回空 Map（`IN ()` 在 PG 是语法错误）；
+ * 判据：1) 空集不发查询、返回空 Map（`IN ()` 在 PG 是语法错误）；
  * 2) 4 个 id 固定 1 条 `IN` 查询，只取列表出参要用的窄列，按 deviceId 建 Map；
  * 3) 同一 deviceId 多行先到先得（对齐 `findOne` 不带 order 的任取语义）；
  * 4) deviceId 为 null 的行跳过（松引用列，IN 过滤后本不该出现，防御）。
- *
- * 不连库：`withWalnutSystemManager` 在 `em !== undefined` 时直接执行回调，
- * 假 EntityManager 即可断言真实的 `find({ where, select })` 装配。
+ * 不连库：`withWalnutSystemManager` 在 `em !== undefined` 时直接执行回调，假 EntityManager 即可断言真实的 `find({ where, select })` 装配。
  */
 describe('findFirstByDeviceIds：一条 IN 读 + Map 索引', () => {
   function createHarness(rows: Array<Record<string, unknown>> = []) {

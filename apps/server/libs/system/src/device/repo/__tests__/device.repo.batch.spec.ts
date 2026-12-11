@@ -4,13 +4,9 @@ import { SysDeviceRepositoryService } from '../device.repo.service'
 
 /**
  * `updateActiveByIds` / `markDeviceStaleByIds` 的语句装配（设备活性 cron 的批量写腿）。
- *
- * 判据：
- * 1) 空集不发语句；
- * 2) id 列表按 500 分块 —— 每块 `UPDATE ... WHERE device_id IN (...)` 一条 + 回读一条，
- *    语句数与设备数无关（旧实现是每台设备 2 条）；
+ * 判据：1) 空集不发语句；
+ * 2) id 列表按 500 分块 —— 每块 `UPDATE ... WHERE device_id IN (...)` 一条 + 回读一条，语句数与设备数无关（旧实现是每台设备 2 条）；
  * 3) 写集只动目标列（停用只写 active；stale 写 stale + active）。
- *
  * 不连库：DataSource 只被当作 `manager.getRepository` 的入口，假 repository 记录装配。
  */
 describe('设备批量状态写：语句装配（分块与写集）', () => {

@@ -17,7 +17,7 @@ import { AppTokenService } from './token.service'
   controllers: [],
   providers: [
     AppTokenService,
-    // cache lib 的 token TTL 端口绑定（libs 解耦批 2 的依赖反转：cache 的
+    // cache lib 的 token TTL 端口绑定（libs 解耦的依赖反转：cache 的
     // mfa/permissions/sign 服务只依赖端口，实现由本 lib 的 AppTokenService 提供）。
     // 本模块是 @Global，端口对 @Global 的 AppTechCacheModule 全局可见。
     {

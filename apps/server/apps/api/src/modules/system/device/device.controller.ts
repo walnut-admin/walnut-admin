@@ -43,11 +43,11 @@ import { SysDeviceDTOHistoryUsersResponse } from './dto/device.history-users.dto
 
 const { WalnutAdminDecoratorRead, WalnutAdminDecoratorList } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.DEVICE,
-  // C2 / D5：read 的响应面 id 恒有 —— 用响应版 DTO 声明（Safe 继续只做请求派生基座）
+  // C2：read 的响应面 id 恒有 —— 用响应版 DTO 声明（Safe 继续只做请求派生基座）
   DTO: SysDeviceDTOResponse,
   // list 行不是完整 SysDeviceDTOResponse：controller 返回的 SysDeviceDTOListResponse 只 pick
   // id/active/banned/locked/deviceId/riskScore/deviceName/sr/hardwareInfo/deviceInfo/locationInfo
-  // （P2-6 收尾）。把真实响应类交给 list 装饰器，swagger 行 schema 才与 wire 一致。
+  // （收尾）。把真实响应类交给 list 装饰器，swagger 行 schema 才与 wire 一致。
   listResponseDTO: SysDeviceDTOListResponse,
 })
 
@@ -83,7 +83,7 @@ export class SysDeviceController {
   ) {
     const { deviceId, locationInfo } = await this.deviceService.initial(req, payload, ctx.em)
 
-    // P0-1：有效期与「滑动续期」的间隔同源在 @walnut-server/const/app/cookie ——
+    // 有效期与「滑动续期」的间隔同源在 @walnut-server/const/app/cookie ——
     // DeviceGuard 按同一个 maxAge 重发，两处口径不再各写一份
     this.cookieService.setResponseCookie(req, [
       {
@@ -141,7 +141,7 @@ export class SysDeviceController {
   @ApiWalnutOkResponse({
     description: 'get history users of current device',
     DTO: SysDeviceDTOHistoryUsersResponse,
-    // P3-11：处理器 plainToInstance 的是数组（历史活跃用户列表），装饰漏 isArray 会把
+    // 处理器 plainToInstance 的是数组（历史活跃用户列表），装饰漏 isArray 会把
     // openapi data 写成单对象；wire 零变化（admin getDeviceHistoryUsersAPI 已按数组消费）
     isArray: true,
   })

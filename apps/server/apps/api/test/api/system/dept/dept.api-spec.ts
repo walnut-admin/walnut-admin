@@ -12,15 +12,13 @@ import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpe
 
 /**
  * `system/dept` —— 组织基础表的部门模块（真实 HTTP 全链）。
- *
  * 覆盖：
- * - CRUD 闭环（create/read/update/list/delete 软删）+ 业务键唯一（uq_dept_code → 40001）；
- * - 树能力三层：`GET tree`（全量嵌套）/ `GET children?parentId=`（按父查一层）/
- *   `GET :id/subtree`（递归 CTE + CYCLE，出参含 children）；
- * - 防环：把父部门挂到自己的后代下 → 40000；
- * - RESTRICT：有子部门 / 有职工时删除 → 40000（FK 兜底，业务前置给受控错误）；
- * - 软删进回收站：sys_deleted 落 SYS_DEPT 快照；
- * - 权限：非 root 无权限点 → 40105，root 短路放行（真实缓存链路，I 段种子助手）。
+ * CRUD 闭环（create/read/update/list/delete 软删）+ 业务键唯一（uq_dept_code → 40001）；
+ * 树能力三层：`GET tree`（全量嵌套）/ `GET children?parentId=`（按父查一层）/`GET :id/subtree`（递归 CTE + CYCLE，出参含 children）；
+ * 防环：把父部门挂到自己的后代下 → 40000；
+ * RESTRICT：有子部门 / 有职工时删除 → 40000（FK 兜底，业务前置给受控错误）；
+ * 软删进回收站：sys_deleted 落 SYS_DEPT 快照；
+ * 权限：非 root 无权限点 → 40105，root 短路放行（真实缓存链路，I 段种子助手）。
  */
 
 interface DeptRow {

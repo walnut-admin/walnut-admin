@@ -15,7 +15,7 @@ import cookieParser from 'cookie-parser'
 import { ISocket } from './socket'
 
 /**
- * F-02（P0，2026-11-02）：握手校验从「只 decode 不验签」升级为与 HTTP 侧
+ * F-02：握手校验从「只 decode 不验签」升级为与 HTTP 侧
  * jwt-access.strategy 同款三重校验 —— 验签名 + 过期（tokenService.verifyAccessToken，
  * verifyAsync）+ Redis 会话键存在性（AuthSessionService，登出 / 吊销 / 伪造 AT 一律拒）。
  * 缺 device cookie 或 payload.sid 无法构造会话键时同样拒绝，不做降级。
@@ -32,9 +32,9 @@ export class SocketAuthMiddleware {
     // 拍板-4：设备封禁/锁定后不允许建立实时连接
     private readonly cacheDeviceService: AppTechCacheDeviceService,
     private readonly deviceRepo: SysDeviceRepositoryService,
-    // P0-2：撤销版本在 WS 握手侧同样生效（否则角色变更/禁用后旧 AT 仍能收实时事件）
+    // 撤销版本在 WS 握手侧同样生效（否则角色变更/禁用后旧 AT 仍能收实时事件）
     private readonly cacheAuthzService: AppTechCacheAuthzService,
-    // P1-8：realm/ct/share_token 校验与 HTTP 同源
+    // realm/ct/share_token 校验与 HTTP 同源
     private readonly clientPolicyService: AuthClientPolicyService,
   ) {}
 
@@ -87,7 +87,7 @@ export class SocketAuthMiddleware {
       if (!payload) return next(new Error('Invalid access token'))
 
       // 5. 与 HTTP 侧共用的 AT 校验内核：会话存在 / 绝对上限 / realm·ct / av / 实时快照
-      //    （P1-8：不再只查会话键 + 版本，WS 与 HTTP 的判据保持同源）
+      // （不再只查会话键 + 版本，WS 与 HTTP 的判据保持同源）
       let user: IWalnutAdminAccessTokenPayload
       try {
         user = await validateAccessPayload(payload, deviceId, {

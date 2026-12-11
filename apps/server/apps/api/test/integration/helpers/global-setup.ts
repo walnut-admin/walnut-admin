@@ -33,32 +33,13 @@ import {
 import { findRepoRoot, seedIntegrationDatabase } from './seed-layer'
 
 /**
- * vitest globalSetup（跑在主进程，不加载 Nest DI 容器）：
- *
  * ## 每轮一套隔离资源
- *
- * - **PG**：每轮 `walnut_admin_it_<timestamp>_<pid>_<rand>`（见 `integration.const`）。
- *   本轮只 drop/create 自己的库；teardown 的 drop 目标由 run 身份反推并做前缀防呆，
- *   任何情况下都不会碰到 dev 库（`DATABASE_PG_NAME`）或别的 run。
- * - **Redis**：在 1~15 里租一个逻辑库（优先 15；租约是 PG session 级 advisory lock）+
- *   run 键前缀 `WALNUT_CACHE_IT_<runId>`。独占 index 时用 SCAN + UNLINK 清历史残留与本轮键，
- *   有活跃旧版 run 共用时只清不属于任何活跃 run 的缓存前缀；**绝不 FLUSHDB**。dev 库（DB 0）
- *   只做 DBSIZE / `*<runId>*` 只读探针（日志 + 断言）。
- *
- * 旧口径是共享库 `walnut-admin-integration` + 一把全程排他锁 —— 一次中断 run 的延迟
- * teardown 会把下一轮的库直接删掉（2026-11 实测整轮 76 文件失败）。唯一库名让延迟
- * teardown 天然无害，也让 `test:integration` / `test:e2e` 可以并发或串行地跑。
- *
- * 崩溃遗留的库由下一轮启动时回收：在独立 advisory lock 下，只 drop
- * 「名字符合本套规则 + 启动超过 `INTEGRATION_ORPHAN_MIN_AGE_MS` + 当前无活动连接」的库。
- *
+ * **PG**：每轮 `walnut_admin_it_<timestamp>_<pid>_<rand>`（见 `integration.const`）。本轮只 drop/create 自己的库；teardown 的 drop 目标由 run 身份反推并做前缀防呆，任何情况下都不会碰到 dev 库（`DATABASE_PG_NAME`）或别的 run。**Redis**：在 1~15 里租一个逻辑库（优先 15；租约是 PG session 级 advisory lock）+run 键前缀 `WALNUT_CACHE_IT_<runId>`。独占 index 时用 SCAN + UNLINK 清历史残留与本轮键，有活跃旧版 run 共用时只清不属于任何活跃 run 的缓存前缀；**绝不 FLUSHDB**。dev 库（DB 0） 只做 DBSIZE / `*<runId>*` 只读探针（日志 + 断言）。
+ * 旧口径是共享库 `walnut-admin-integration` + 一把全程排他锁 —— 一次中断 run 的延迟 teardown 会把下一轮的库直接删掉（实测整轮 76 文件失败）。唯一库名让延迟 teardown 天然无害，也让 `test:integration` / `test:e2e` 可以并发或串行地跑。
+ * 崩溃遗留的库由下一轮启动时回收：在独立 advisory lock 下，只 drop「名字符合本套规则 + 启动超过 `INTEGRATION_ORPHAN_MIN_AGE_MS` + 当前无活动连接」的库。
  * 结构建好后灌业务数据（两条互斥腿）：
- * - 默认：seed 层（7 个参考数据集合，复用 `db:seed:pg` CLI 的映射；含幂等重放）；
- * - `TEST_DATA=real`：dev 库全量 dump/restore（含 shared_area 66 万行），供只读
- *   `real-data` suite 用。
- *
- * 读写 env 直接解析 `env-local/.env.development`：主进程没有 ConfigModule，不能依赖
- * dotenvx 之外的东西（也不引入新依赖）。
+ * 默认：seed 层（7 个参考数据集合，复用 `db:seed:pg` CLI 的映射；含幂等重放）；`TEST_DATA=real`：dev 库全量 dump/restore（含 shared_area 66 万行），供只读 `real-data` suite 用。
+ * 读写 env 直接解析 `env-local/.env.development`：主进程没有 ConfigModule，不能依赖 dotenvx 之外的东西（也不引入新依赖）。
  */
 
 function envLocalPath(): string {
@@ -188,10 +169,7 @@ interface ActiveIntegrationRuns {
 
 /**
  * 当前仍在跑的集成 run（按 PG 活动连接反查库名）。
- *
- * 同时识别旧版共享库 / 其他测试库：它们不匹配 `walnut_admin_it_*`，但可能在同一个
- * Redis DB 15 上与新版 run 共存 —— 检测到时必须避开 15，且不得清理 risk/murlock
- * 等共享前缀。dev 库（`DATABASE_PG_NAME`）与维护库 `postgres` 不算测试库。
+ * 同时识别旧版共享库 / 其他测试库：它们不匹配 `walnut_admin_it_*`，但可能在同一个 Redis DB 15 上与新版 run 共存 —— 检测到时必须避开 15，且不得清理 risk/murlock 等共享前缀。dev 库（`DATABASE_PG_NAME`）与维护库 `postgres` 不算测试库。
  */
 async function inspectActiveIntegrationRuns(
   options: PgConnectionOptions,
@@ -256,14 +234,8 @@ interface RedisDbLease {
 
 /**
  * 租一个测试 Redis 逻辑库（PG session 级 advisory lock，进程退出自动释放）。
- *
- * 为什么不能固定用 15：murlock / risk / Bull 的键**不经过** `APP_CACHE_PREFIX`，
- * 两个并发 run 共用同一个逻辑库时会在固定 deviceId 上撞锁（实测 device-guard 的
- * IP 变化并发用例报 “Failed to release lock”）。按 index 租约让每个 run 独占一个
- * 逻辑库，缓存前缀仍然负责「同库内本 run 键」的清理。
- *
- * `APP_REDIS_DB` 只作为**首选**索引（默认 15）；被占用时按 `allowedIndexes` 顺序回落到
- * 其他空闲库。`allowedIndexes` 允许调用方在升级窗口排除 15（与旧版共享库共存时）。
+ * 为什么不能固定用 15：murlock / risk / Bull 的键**不经过** `APP_CACHE_PREFIX`，两个并发 run 共用同一个逻辑库时会在固定 deviceId 上撞锁（实测 device-guard 的 IP 变化并发用例报 “Failed to release lock”）。按 index 租约让每个 run 独占一个逻辑库，缓存前缀仍然负责「同库内本 run 键」的清理。
+ * `APP_REDIS_DB` 只作为**首选**索引（默认 15）；被占用时按 `allowedIndexes` 顺序回落到其他空闲库。`allowedIndexes` 允许调用方在升级窗口排除 15（与旧版共享库共存时）。
  */
 async function acquireRedisDbLease(
   options: PgConnectionOptions,
@@ -347,9 +319,7 @@ async function withOrphanGcLock<T>(
 /**
  * 回收崩溃 run 留下的测试库：满足**全部**条件才 drop ——
  * 1. 名字匹配 `walnut_admin_it_<14位时间戳>_…`（能解析出年龄）；
- * 2. 启动时间早于阈值（默认 6 小时，长跑轮次不会被误收）；
- * 3. 当前没有任何活动连接（活着的 run 必有一条应用/管理连接）。
- *
+ * 2. 启动时间早于阈值（默认 6 小时，长跑轮次不会被误收）；3. 当前没有任何活动连接（活着的 run 必有一条应用/管理连接）。
  * 整个过程在 advisory lock 下，避免两个新 run 同时扫描时重复 drop 同一个孤儿。
  */
 async function cleanupOrphanDatabases(
@@ -544,11 +514,9 @@ async function setupRedis(state: RunState): Promise<void> {
     database: state.redisDbIndex,
   })
 
-  // 本 run 独占该逻辑库（PG advisory lock 租约），但升级窗口里**旧版 run**（共享库
-  // `walnut-admin-integration`、没有 Redis 租约）仍可能共用 DB 15。因此：
-  //   · 绝不做 `*` 全库清除；
-  //   · 只清不属于任何活跃 run 的 `WALNUT_CACHE_IT_*` 前缀；
-  //   · 没有非本轮前缀的测试库活动连接时，才清 risk / murlock / 旧 Bull 这些已知共享前缀。
+  // 本 run 独占该逻辑库（PG advisory lock 租约），但升级窗口里**旧版 run**（共享库 `walnut-admin-integration`、没有 Redis 租约）仍可能共用 DB 15。因此：
+  // · 绝不做 `*` 全库清除；· 只清不属于任何活跃 run 的 `WALNUT_CACHE_IT_*` 前缀；
+  // · 没有非本轮前缀的测试库活动连接时，才清 risk / murlock / 旧 Bull 这些已知共享前缀。
   const active = await inspectActiveIntegrationRuns(state.pg, state.devDatabaseName)
   const stale = await cleanupStaleCacheKeys(
     client,

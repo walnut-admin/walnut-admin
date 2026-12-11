@@ -14,18 +14,13 @@ import { createApiApp } from '../helpers/create-api-app'
 
 /**
  * F 段：刷新/轮换的通道与拒绝矩阵（真实 HTTP + PG/Redis）。
- *
  * 覆盖 `database-and-api-changes.md` §5.4 的 HTTP 层缺口与 §3.2 的三通道语义：
- * - cookie → `x-refresh-token` header → `body.refreshToken` 三条通道同一套轮换
- *   （revoke-and-insert；浏览器端新 jti 只走 Set-Cookie）；
- * - 端策略 `status=false` → 40122，且刷新失败**不产生**撤销副作用；
- * - RT 行与请求设备不一致 / 无 RT cookie → 40102；
- * - 绝对上限 → 40123（只撤该端 RT + 删该 sid 会话键，旧 AT 下一次请求 40101）；
- * - 轮换旧 jti 在宽限期外重放 → 40124（撤该设备全部 RT + 会话，后续刷新 40102）。
- *
- * 40120（授权版本竞态）不在这里造：需要「读角色 → 并发 bump → 复读」的确定性窗口，
- * 只能靠单测/注入，HTTP 层硬造等于赌时序（`refresh.shared.service` 的两次 av 读已有
- * 单测覆盖）。40121 的强制开关用例见 `client-account.api-spec.ts`。
+ * cookie → `x-refresh-token` header → `body.refreshToken` 三条通道同一套轮换（revoke-and-insert；浏览器端新 jti 只走 Set-Cookie）；
+ * 端策略 `status=false` → 40122，且刷新失败**不产生**撤销副作用；
+ * RT 行与请求设备不一致 / 无 RT cookie → 40102；
+ * 绝对上限 → 40123（只撤该端 RT + 删该 sid 会话键，旧 AT 下一次请求 40101）；
+ * 轮换旧 jti 在宽限期外重放 → 40124（撤该设备全部 RT + 会话，后续刷新 40102）。
+ * 40120（授权版本竞态）不在这里造：需要「读角色 → 并发 bump → 复读」的确定性窗口，只能靠单测/注入，HTTP 层硬造等于赌时序（`refresh.shared.service` 的两次 av 读已有单测覆盖）。40121 的强制开关用例见 `client-account.api-spec.ts`。
  */
 
 describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全链）', () => {

@@ -25,7 +25,7 @@ export class AppDemoService {
   }
 
   async update(id: string, payload: AppDemoDTOUpdateRequest) {
-    // 真 PATCH（2026-11 F2）：未提供的键保持 undefined 且不进 UPDATE
+    // 真 PATCH（F2）：未提供的键保持 undefined 且不进 UPDATE
     return this.demoBasicRepo.update(id, omitUndefined(payload))
   }
 

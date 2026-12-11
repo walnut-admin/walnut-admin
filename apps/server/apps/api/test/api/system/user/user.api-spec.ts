@@ -15,15 +15,10 @@ import { createApiApp } from '../../helpers/create-api-app'
 
 /**
  * C 段：`system/user` CRUD + 状态管理 + `me/role*` 切换语义 + opaque admin clearPassword。
- *
- * - create 的 roles 必填（DTO IsUUID+IsNotEmpty 无 IsOptional）；P1-18 起显式 `roles: []`
- *   得 junction 空 + currentRole=null（与 update 口径对齐；roles 未给才走 defaultRole 兜底）。
- * - safe role id 守卫：create roles 里出现 root/developer 的 v5 uuid → 40000。
- * - 状态管理按 controller 实际端点：CRUD update 的 status 翻转（启停）；
- *   `PATCH /system/user/me/role/switch/:roleId`（COMBINE 模式拒 → 40000）与
- *   `PATCH /system/user/me/roleMode/switch/:roleMode`（switchable ↔ combinable 落库）。
- * - clearPassword 走 opaque admin 通道（`POST /auth/opaque/admin/password/clear`，
- *   权限 system:user:pass:clear）：删 password identity 行，恒 true。
+ * create 的 roles 必填（DTO IsUUID+IsNotEmpty 无 IsOptional）；此后显式 `roles: []` 得 junction 空 + currentRole=null（与 update 口径对齐；roles 未给才走 defaultRole 兜底）。
+ * safe role id 守卫：create roles 里出现 root/developer 的 v5 uuid → 40000。
+ * 状态管理按 controller 实际端点：CRUD update 的 status 翻转（启停）；`PATCH /system/user/me/role/switch/:roleId`（COMBINE 模式拒 → 40000）与 `PATCH /system/user/me/roleMode/switch/:roleMode`（switchable ↔ combinable 落库）。
+ * clearPassword 走 opaque admin 通道（`POST /auth/opaque/admin/password/clear`，权限 system:user:pass:clear）：删 password identity 行，恒 true。
  */
 
 interface UserRow {
@@ -71,7 +66,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
   }
 
   /**
-   * P0-2：switchRole / switchRoleMode / clearPassword（security-policy）成功后授权版本 INCR，
+   * switchRole / switchRoleMode / clearPassword（security-policy）成功后授权版本 INCR，
    * 旧 AT 下一次请求即 40120。用例要继续用同一设备，就走 refresh（RT 仍有效）换新 AT。
    */
   async function refreshAuth(): Promise<void> {
@@ -147,7 +142,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     expectOk(readRes, 'user read')
     const row = bodyOf<UserRow>(readRes).data
     expect(row.userName).toBe(`${userPrefix}-R1`)
-    // ③（2026-11）：read 出参补 roles（uuid 数组，admin 编辑表单 path 直绑）—— 与 roles_list 同源
+    // ③：read 出参补 roles（uuid 数组，admin 编辑表单 path 直绑）—— 与 roles_list 同源
     expect(row.roles).toEqual([bizRoleId])
     expect(row.roles_count).toBe(1)
     expect(row.roles_list?.[0]?.id).toBe(bizRoleId)
@@ -184,7 +179,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     expectOk(updateRes, 'user update disable')
     const updated = bodyOf<UserRow>(updateRes).data
     expect(updated.status).toBe(false)
-    // P1-18（2026-10-28）：roles 整组替换后 current_role_id 不在新集合 → 归空
+    // roles 整组替换后 current_role_id 不在新集合 → 归空
     // （旧现状：junction 已空但 currentRole 仍指向已移出的角色）
     expect(updated.currentRole).toBeNull()
 
@@ -288,7 +283,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     )
     expect(roleModeRows[0]?.role_mode).toBe('switchable')
 
-    // P2-19（2026-10-29）：零配置部署（effective=GLOBAL/combinable）下行值 switchable +
+    // 零配置部署（effective=GLOBAL/combinable）下行值 switchable +
     // 目标角色在 junction 内必须可切 —— 旧实现按 effective 判，恒 40000。
     await api.pgDataSource.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
       fixture!.userId,
@@ -384,7 +379,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
 
   it('opaque admin clearPassword → true，password identity 行删除；再清恒 true', async () => {
     // 目标用独立 fixture：clearPassword 会触发目标用户的 security-policy 全端下线，
-    // 清自己会连带撤掉本用例客户端的 RT（P0-2 后无法用 refresh 恢复）。
+    // 清自己会连带撤掉本用例客户端的 RT（此后无法用 refresh 恢复）。
     const targetId = clearTargetFixture!.userId
     const before: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2',

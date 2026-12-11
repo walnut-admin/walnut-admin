@@ -18,11 +18,8 @@ import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/cre
  * FK 依赖的 sys_user / sys_device 用 raw SQL 播种最小行。
  */
 /**
- * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的
- * ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
- *
- * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍
- * 字面量。
+ * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的 ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
+ * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍字面量。
  */
 function devId(label: string) {
   const digest = createHash('sha256').update(label).digest('hex').slice(0, 32)
@@ -47,8 +44,7 @@ describe('AuthRefreshTokenPgPurgeService (on real PG)', () => {
 
   // F-26 起「未撤销现役行恒恰一行」由部分唯一索引 uq_rt_active_device_user 兜住：同
   // (user, device) 只能有一条 revoked=false。本 spec 要在同一台设备上播两行过期行，
-  // 按真实形态把过期行标成已撤销（轮换/清理后的历史行）—— purge 只按 expired_at 删，
-  // 与撤销状态无关，用例判据不变。
+  // 按真实形态把过期行标成已撤销（轮换/清理后的历史行）—— purge 只按 expired_at 删，与撤销状态无关，用例判据不变。
   async function insertRefreshToken(jti: string, expiredAt: string, revoked = false) {
     await pgDataSource.query(
       'INSERT INTO auth_refresh_token (jti, user_id, device_id, encrypted_token, expired_at, revoked) VALUES ($1, $2, $3, $4, $5, $6)',

@@ -5,7 +5,7 @@ import { validateSync } from 'class-validator'
 import { describe, expect, it } from 'vitest'
 import { SysLangDTOCreateRequest, SysLangDTOUpdateRequest } from '../lang.dto'
 
-/** ④（2026-11 F2）：真 PATCH 语义（口径同 F1 的 menu.dto.spec，说明见 dictType 的同名 spec） */
+/** ④（F2）：真 PATCH 语义（口径同 F1 的 menu.dto.spec，说明见 dictType 的同名 spec） */
 function parse(dto: ClassConstructor<object>, body: Record<string, unknown>) {
   return plainToInstance(dto, body, { exposeUnsetFields: false }) as Record<string, unknown>
 }
@@ -32,7 +32,7 @@ describe('update DTO / lang：真 partial（preserveAbsent）', () => {
 })
 
 /**
- * C10-2 / D9：lang 是封闭值集（contract Locale 唯一真源）。
+ * C10-2：lang 是封闭值集（contract Locale 唯一真源）。
  * 这里钉 DTO 层：非法值在进入 repository 之前就被 IsIn 拒绝（HTTP 面 = 40099）。
  */
 describe('lang 值集 / lang：contract Locale 封闭（onlyIn）', () => {

@@ -47,8 +47,7 @@ const SIGN_INITIAL_DATA_SCHEMA: SchemaObject = {
 @WalnutAdminGuardJwtFree()
 @WalnutAdminGuardLockFree()
 @WalnutAdminGuardDeviceFree()
-// 批次 8 / B3（2026-11）：**撤掉类级 @WalnutAdminGuardIpFree()** —— IP 黑名单没有
-// 中间件兜底，IpFree 就是端点上显式放弃 IP 维度风控的缺口。同族端点
+// **撤掉类级 @WalnutAdminGuardIpFree()** —— IP 黑名单没有中间件兜底，IpFree 就是端点上显式放弃 IP 维度风控的缺口。同族端点
 // `device/initial`（同为 DeviceFree 的引导端点）一直没跳 IP 且工作正常 ⇒ 握手端点
 // 不需要这个豁免。回归钉子见 api-spec 的 G14。
 export class SecuritySignController {

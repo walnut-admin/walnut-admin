@@ -1,55 +1,12 @@
 /**
- * `pnpm deploy --legacy --filter=@walnut/server --prod <stageDir>` 产物的**部署面断言**（ESM P3）。
- *
- * ## 它防的是哪一种失败
- *
- * P1 把后端翻成 ESM 之后，`dist` / `dist-stage` 的产物级门禁（`verify-build-assets.ts`）
- * 只覆盖**工作区里**的那份 dist。真正进镜像的是 `pnpm deploy` 复制 / 重装出来的 stage 目录：
- * 它是另一套文件拷贝规则（workspace 包的 `package.json` + `dist` 随镜像走，第三方依赖在目标
- * 目录重装），任何一处漏带 `package.json#type`、漏带 workspace 包的 ESM `dist`，或让包解析
- * 回 TS 源码，都只在**容器启动**时爆炸，而构建、lint、类型、单测全绿。
- *
- * 最典型的一条是 P0 修掉的「生产雷」的**部署面回归**：`@walnut/contract` 的 `exports.import`
- * 若指回 `src/index.ts`，`import.meta.resolve` 在 stage 目录里就会解析到 TS 源码 —— Node 在
- * `node_modules` 里不做类型剥离，容器启动即 `ERR_UNKNOWN_FILE_EXTENSION`。所以第 3 条断言直接
- * 在 stage 目录里跑 `import.meta.resolve('@walnut/contract')`，结果必须以 `dist/index.js` 结尾。
- *
- * ## 五条断言（对应 ESM P3 的验收面）
- *
- * | # | 断言 | 不守会怎样 |
- * |---|---|---|
- * | 1 | `<stageDir>/package.json` 的 `type === "module"` | pnpm deploy 没把 type 带进镜像 ⇒ 全部 `.js` 按 CJS 解析，启动即 `Cannot use import statement` |
- * | 2 | `node_modules/@walnut/contract/dist/index.js` 与 `node_modules/@walnut/utils/dist/sign-raw.js` 存在 | workspace 包只带了源码 / 只带了 CJS，运行期解析失败 |
- * | 3 | stage 目录里 `import.meta.resolve('@walnut/contract')` 以 `/dist/index.js` 结尾 | 解析到 `src/index.ts`（P0 雷的部署面回归）或解析不到 |
- * | 4 | `node --check <stageDir>/dist/apps/api/src/main.js` | 入口有语法错（含「按 CJS 解析 ESM 入口」），镜像启动即挂 |
- * | 5 | 入口里没有未改写的编译期别名（`require("@walnut-server/…")` / `from "@/…"`） | SWC 漏注入 paths 时产物在启动时才 MODULE_NOT_FOUND |
- *
- * 第 5 条的形态与 `verify-build-assets.ts` 的别名规则同口径（require 与 import 两种写法都拦，
- * minify 后的 `from"…"` 也拦）。**为什么这里不 import 它**：本脚本由 Node 原生执行 `.ts`，
- * ESM 解析必须写全扩展名；而 `apps/server/tsconfig.json` 没有 `allowImportingTsExtensions`
- * （ADR 0012：该文件自包含、不继承 `@walnut/tsconfig`），写 `./verify-build-assets.ts` 过不了
- * `types:check`。所以规则在这里留一份字面量 —— **改那边时同步这里**。
- *
- * ## 用法与退出码
- *
- * ```bash
- * # 在 apps/server 下（或经 `pnpm walnut deploy:verify-stage`，cwd = 仓库根）
- * node infra/scripts/verify-deploy-stage.ts ../../build/image/server
- * node infra/scripts/verify-deploy-stage.ts /tmp/walnut-esm-stage
- * ```
- *
- * 省略参数时断言 `build/image/server`（`deploy/README.md`「本地构建镜像」的默认落点）。
- *
- * 退出码遵循仓**四态**约定（唯一真源：`tooling/scripts/src/lib/errors.ts`）：
- * - `0` 通过（五条断言全绿）；
- * - `1` 查出违规（产物形状不对 —— 改构建 / 部署配置）；
- * - `2` 前置条件未满足（stage 目录或它的 `package.json` 不存在 —— 先把 deploy 跑出来）；
- * - `3` 未验证（探针跑不起来，如注入的 node 可执行文件不存在 —— 换台机器 / 装好工具重跑）。
- *
- * 注意不要把它读成「3 = 前置未满足」：那是 `2`；`3` 是「这一步压根没跑」。
- *
- * Node 24 原生类型剥离执行（仓库禁 .mjs / .cjs）。检查逻辑抽成纯函数便于单测
- * （apps/api/test/architecture/verify-deploy-stage.spec.ts）。
+ * `pnpm deploy` 产物的部署面断言：真正进镜像的 stage 目录，而不是工作区 dist。
+ * pnpm deploy 是另一套拷贝规则（workspace 包 package.json + dist 随镜像走，第三方依赖在
+ * 目标目录重装）；漏带 package.json#type / ESM dist / 解析回 TS 源码都只在容器启动时爆炸。
+ * 五条断言：package.json type=module；contract 与 utils 的 dist 存在；stage 内
+ * import.meta.resolve('@walnut/contract') 以 /dist/index.js 结尾；入口 node --check 通过；
+ * 入口无未改写别名（与 verify-build-assets 同口径，故意复制字面量）。用法：
+ * `node infra/scripts/verify-deploy-stage.ts [stageDir]`（省略时 build/image/server）。
+ * 退出码四态：0 通过 / 1 违规 / 2 前置未满足 / 3 未验证。
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -65,7 +22,7 @@ export const REQUIRED_STAGE_ARTIFACTS = [
 /** 镜像 CMD 的入口（与 `apps/server/Dockerfile` 的 `CMD` 同一路径）。 */
 export const STAGE_ENTRY = 'dist/apps/api/src/main.js'
 
-/** 第 3 条断言解析的包：P0 拆雷的对象，也是部署面上最容易指回源码的包。 */
+/** 第 3 条断言解析的包：部署面上最容易指回源码的包。 */
 export const RESOLVE_SPECIFIER = '@walnut/contract'
 
 /**
@@ -158,10 +115,8 @@ export function checkStageArtifacts(stageDir: string): {
 
 /**
  * 第 3 条：在 stage 目录里跑一次真实的 `import.meta.resolve`。
- *
- * 用子进程而不是在当前进程里 `import.meta.resolve`：解析必须**从 stage 目录出发**，
- * 当前进程的模块位置是仓库里的脚本，会解析到工作区链接而不是镜像里的那份 `node_modules`。
- * `--input-type=module --eval` 的模块 URL 是 `<cwd>/[eval1]`，裸包解析正是从 cwd 往上找
+ * 用子进程而不是在当前进程里解析：必须从 stage 目录出发，当前进程会解析到工作区链接。
+ * `--input-type=module --eval` 的模块 URL 是 `<cwd>/[eval1]`，裸包解析从 cwd 往上找
  * `node_modules` —— 这就是镜像里入口解析 workspace 包的同一条路径。
  */
 export function checkContractResolve(

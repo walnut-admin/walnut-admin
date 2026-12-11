@@ -23,15 +23,10 @@ import { SysLocaleController } from '../locale.controller'
 
 /**
  * F-19（DOC-11）+ F-20（DOC-05 / DOC-14）：locale 三个端点的 wire 契约。
- *
  * 这三处都不是「漏写装饰器」那么简单：
- * - create / update 的 body 是**翻译映射**（自定义参数装饰器 TransformedLocaleBody 反射不出
- *   类型），此前 requestBody 整个缺席；
- * - message 的 locale 是 union 字面量（emitDecoratorMetadata 反射成 Object），cache 带
- *   DefaultValuePipe(1) 却被标成 required —— 两者都只能显式声明。
- *
- * 断言落在 createSwaggerDocument 的产物上：parameter 的最终形态（含 explorer 对自动推断
- * 参数与手写参数的合并）只有产物能证明。
+ * create / update 的 body 是**翻译映射**（自定义参数装饰器 TransformedLocaleBody 反射不出类型），此前 requestBody 整个缺席；
+ * message 的 locale 是 union 字面量（emitDecoratorMetadata 反射成 Object），cache 带 DefaultValuePipe(1) 却被标成 required —— 两者都只能显式声明。
+ * 断言落在 createSwaggerDocument 的产物上：parameter 的最终形态（含 explorer 对自动推断参数与手写参数的合并）只有产物能证明。
  */
 describe('system/locale swagger 声明（F-19 / F-20）', () => {
   let app: INestApplication | undefined

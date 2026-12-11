@@ -13,19 +13,11 @@ import { SysDeviceRepositoryService } from './device.repo.service'
 const DEVICE_RETENTION_DAYS = 90
 
 /**
- * 90 天设备留存清理（批次 11 · B5 收尾）。
- *
- * 为什么是**独立** cron，而不是挂进 `updateDeviceActiveStatus`：
- * 那个任务体整体被 `isDev` 门住（user_device.shared.service.ts 一进来就 return 0），
- * 把物理删除挂进去等于「dev 永远测不到、生产每 30 分钟删一次」—— 语义和频率都不对。
- * 形状照 `refresh.pg.purge.service.ts`（独立服务 + @Cron + cronLock + 「没拿到锁返 null，
- * 不伪装成删了 0 行」）。
- *
- * 为什么**不放在** api 启动预热（bootstrap-task）：那是每次启动都跑一遍的薄缓存任务，
- * 物理删除不该由「进程起来了几次」决定。
- *
- * 归属与其余 cron 一致：`WORKER_STANDALONE=true` 时由 worker 进程跑（schedule.composition），
- * 无需额外开关。
+ * 90 天设备留存清理（收尾）。
+ * 为什么是**独立** cron，而不是挂进 `updateDeviceActiveStatus`：那个任务体整体被 `isDev` 门住（user_device.shared.service.ts 一进来就 return 0），把物理删除挂进去等于「dev 永远测不到、生产每 30 分钟删一次」—— 语义和频率都不对。
+ * 形状照 `refresh.pg.purge.service.ts`（独立服务 + @Cron + cronLock + 「没拿到锁返 null，不伪装成删了 0 行」）。
+ * 为什么**不放在** api 启动预热（bootstrap-task）：那是每次启动都跑一遍的薄缓存任务，物理删除不该由「进程起来了几次」决定。
+ * 归属与其余 cron 一致：`WORKER_STANDALONE=true` 时由 worker 进程跑（schedule.composition），无需额外开关。
  */
 @Injectable()
 export class SysDevicePgPurgeService {
@@ -54,12 +46,9 @@ export class SysDevicePgPurgeService {
 
   /**
    * @description 删掉「不在用且 90 天无写活动」的设备行，连带清掉它们的 monitor 行与设备缓存
-   *
    * 频率取每天 03:00（避开 00:00 校钥 / 01:00 MFA / 02:00 settings+locale 的整点任务）。
    * 任务体**整体**在 `runExclusive` 回调里 —— 拿不到锁时不会执行任何删除。
-   *
-   * @returns 删除的设备行数；`null` = 本次 tick 未拿到锁（另一实例在执行），与
-   *   「没有过期行（返回 0）」区分。
+   * @returns 删除的设备行数；`null` = 本次 tick 未拿到锁（另一实例在执行），与「没有过期行（返回 0）」区分。
    */
   @Cron(CronExpression.EVERY_DAY_AT_3AM, {
     name: WalnutAdminConstAppCronTaskNames.SYS_DEVICE_RETENTION_PURGE,
@@ -104,14 +93,12 @@ export class SysDevicePgPurgeService {
       return 0
     }
 
-    // ③ **提交后**失效 SYSTEM:DEVICE:<deviceId>，一处删除对应一处失效。
-    //
-    // 为什么不在 ② 里（事务内）删：DB 删除在提交前对其他连接不可见，此时缓存已空 ⇒
-    // 并发的 guard 请求会 miss 回源、读到**尚未删除**的行，把缓存重新灌成「放行」。
-    // 提交后再删，后续回源只会读到「没有行」⇒ 40605（device.guard.ts:115-121）。
-    // 也不能用 runAfterCommit 代替：本任务的事务来自 runInWalnutSystemTransaction
-    // （withQueryRunnerTransaction），它不建 DBTransactionHooksStore，钩子会退化成
-    // 「立即执行」—— 又回到提交前删缓存那条错路。
+    /*
+     * ③ **提交后**失效 SYSTEM:DEVICE:<deviceId>，一处删除对应一处失效。
+     * 为什么不在 ② 里（事务内）删：DB 删除在提交前对其他连接不可见，此时缓存已空 ⇒ 并发的 guard 请求会 miss 回源、读到**尚未删除**的行，把缓存重新灌成「放行」。
+     * 提交后再删，后续回源只会读到「没有行」⇒ 40605（device.guard.ts:115-121）。
+     * 也不能用 runAfterCommit 代替：本任务的事务来自 runInWalnutSystemTransaction（withQueryRunnerTransaction），它不建 DBTransactionHooksStore，钩子会退化成「立即执行」—— 又回到提交前删缓存那条错路。
+     */
     const failed = await this.invalidateDeviceCaches(deviceIds)
 
     this.logger.log(
@@ -125,14 +112,8 @@ export class SysDevicePgPurgeService {
 
   /**
    * @description 批量失效 `SYSTEM:DEVICE:<deviceId>`（只在事务**提交之后**调用）
-   *
-   * 失败处理：DB 删除已经提交，Redis 抖动不能让删除回滚、也不该把本次 tick 变成失败
-   * （返回值是「删了几行」这个事实）。但失败**不能静默** —— 每个失败的键一条 error，
-   * 外加一条带计数的聚合 error：留着的那把缓存键 = 该设备仍会被 device guard 放行。
-   *
-   * 逐键删除而不是全量并发：一次留存清理的量级是每天一次、可控，单键删除的失败定位
-   * 比 Promise.allSettled 的批量更容易落到具体 deviceId。
-   *
+   * 失败处理：DB 删除已经提交，Redis 抖动不能让删除回滚、也不该把本次 tick 变成失败（返回值是「删了几行」这个事实）。但失败**不能静默** —— 每个失败的键一条 error，外加一条带计数的聚合 error：留着的那把缓存键 = 该设备仍会被 device guard 放行。
+   * 逐键删除而不是全量并发：一次留存清理的量级是每天一次、可控，单键删除的失败定位比 Promise.allSettled 的批量更容易落到具体 deviceId。
    * @returns 失效失败的 deviceId（调用方只记日志/计数：不回滚、不重试）
    */
   private async invalidateDeviceCaches(deviceIds: string[]): Promise<string[]> {

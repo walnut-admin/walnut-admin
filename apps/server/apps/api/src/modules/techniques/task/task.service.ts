@@ -15,19 +15,12 @@ import { SysLocaleSharedService } from '@walnut-server/system'
 import { AppMonitorUserSharedService } from '@/modules/app/monitor/user/shared/user.shared.service'
 
 /**
- * 六个 cron 任务的实现（W2-A：@Cron 入口一律经 `AppTechCacheCronLockService` 做
- * Redis 单实例 try-lock + `waitForCompletion` 防同实例自重叠）。
- *
- * 结构（W2-A 修复批，2026-11-01）：每个任务拆成三层 ——
- * - `private doXxx()`：纯任务体（无锁），只由下面两个入口调用；
- * - `async xxx()`：`@Cron` 入口，任务体**整体**在 `runExclusive` 回调里执行 ——
- *   拿不到锁时任务体根本不会跑；回调返回值即本次执行结果（`undefined` = 跳过本 tick）；
- * - `async runBootstrapXxx()`：bootstrap 显式无锁入口（归属由 `AppBootstrapTaskModule`
- *   的组合根保证单份，不占 Redis 锁）。用独立方法而不是布尔参数，避免「忘记传/传错」
- *   让 @Cron 入口误走无锁路径。
- *
- * 原实现 `await runExclusive(..., () => this.xxx(false))` 之后继续在锁外裸跑任务体，
- * 每个 tick 双跑；拆层后任务体有且仅有一个调用点。
+ * 六个 cron 任务的实现（W2-A：@Cron 入口一律经 `AppTechCacheCronLockService` 做 Redis 单实例 try-lock + `waitForCompletion` 防同实例自重叠）。
+ * 结构（W2-A）：每个任务拆成三层 ——
+ * `private doXxx()`：纯任务体（无锁），只由下面两个入口调用；
+ * `async xxx()`：`@Cron` 入口，任务体**整体**在 `runExclusive` 回调里执行 ——拿不到锁时任务体根本不会跑；回调返回值即本次执行结果（`undefined` = 跳过本 tick）；
+ * `async runBootstrapXxx()`：bootstrap 显式无锁入口（归属由 `AppBootstrapTaskModule` 的组合根保证单份，不占 Redis 锁）。用独立方法而不是布尔参数，避免「忘记传/传错」让 @Cron 入口误走无锁路径。
+ * 原实现 `await runExclusive(..., () => this.xxx(false))` 之后继续在锁外裸跑任务体，每个 tick 双跑；拆层后任务体有且仅有一个调用点。
  */
 @Injectable()
 export class AppTechTasksService {

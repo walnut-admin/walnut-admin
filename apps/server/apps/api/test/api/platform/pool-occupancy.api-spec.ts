@@ -18,28 +18,13 @@ import {
 
 /**
  * L4：连接占用 spike 实测（apps/docs/src/zh-CN/content/plans/data-scope-remediation-plan.md §4.1/§4.2 前置项）。
- *
- * 背景：三期 RLS 让「无 em 的注册实体 CRUD」各自开隐式事务（基类 `withScopedManager`：
- * 取连接 → `SET TRANSACTION READ ONLY` → `set_config` 写 RLS GUC → 查询 → 提交 → 释放）。
+ * 背景：三期 RLS 让「无 em 的注册实体 CRUD」各自开隐式事务（基类 `withScopedManager`：取连接 → `SET TRANSACTION READ ONLY` → `set_config` 写 RLS GUC → 查询 → 提交 → 释放）。
  * 计划自列的「连接占用实测」一直没做，本 spec 补测量、**不改变行为**：
- *
- * - 靶端点：`POST /app/demo/list`（app_demo 是注册表实体，row 级部门归属，root 走 ALL）；
- * - 先测串行基线（warmup + 逐请求），再预热连接池（把池扩到上限、结果丢弃），
- *   然后以 `2 × 池上限` 并发轰一波；
- * - 对照波：同并发度打 `GET /`（不触达 PG）—— 端到端 p95 里扣掉测试客户端与
- *   事件循环的固定开销，剩下的才归因到连接排队；
- * - 轰击期间 1ms 采样 pg Pool 的 `totalCount / idleCount / waitingCount`，并给
- *   `pool.connect` 包一层计取连接等待（本波生效、波后还原）；
- * - 记录 p95 延迟、基线延迟、waiting 峰值、疑似排队请求占比（延迟 > 2 × 基线中位数）。
- *
- * **判定口径**：主 `verdict` 只按「取连接等待」（acquire p95/max vs 50ms）—— e2e
- * 指标含测试客户端固定开销且 2× 池并发下排队占比结构性 ≥50%，只作 `verdictE2E`
- * 诊断字段，不参与阈值判定。**断言从宽**：只断全部请求最终 200 + 业务码 20000
- * （无 5xx）与 acquireCount 的宽上限；决策阈值只打印给人看，**不让测试因阈值红**
- * —— 本 spec 是测量，不是门禁。
- *
- * 池上限从运行期 pg Pool 的 `options.max` 读取（TypeORM 未显式配置 poolSize 时
- * pg 的缺省值生效），测试不硬编码池大小。
+ * 靶端点：`POST /app/demo/list`（app_demo 是注册表实体，row 级部门归属，root 走 ALL）；先测串行基线（warmup + 逐请求），再预热连接池（把池扩到上限、结果丢弃），然后以 `2 × 池上限` 并发轰一波；
+ * 对照波：同并发度打 `GET /`（不触达 PG）—— 端到端 p95 里扣掉测试客户端与事件循环的固定开销，剩下的才归因到连接排队；
+ * 轰击期间 1ms 采样 pg Pool 的 `totalCount / idleCount / waitingCount`，并给 `pool.connect` 包一层计取连接等待（本波生效、波后还原）；记录 p95 延迟、基线延迟、waiting 峰值、疑似排队请求占比（延迟 > 2 × 基线中位数）。
+ * **判定口径**：主 `verdict` 只按「取连接等待」（acquire p95/max vs 50ms）—— e2e 指标含测试客户端固定开销且 2× 池并发下排队占比结构性 ≥50%，只作 `verdictE2E` 诊断字段，不参与阈值判定。**断言从宽**：只断全部请求最终 200 + 业务码 20000（无 5xx）与 acquireCount 的宽上限；决策阈值只打印给人看，**不让测试因阈值红**—— 本 spec 是测量，不是门禁。
+ * 池上限从运行期 pg Pool 的 `options.max` 读取（TypeORM 未显式配置 poolSize 时 pg 的缺省值生效），测试不硬编码池大小。
  */
 
 interface IDemoRow {
@@ -186,11 +171,7 @@ describe('L4：连接占用 spike（注册实体 CRUD 的隐式事务 × 池排�
   }
 
   /**
-   * 对照端点：`GET /`（AppController.getHello）—— 穿过同一套中间件栈（签名头 / cookie /
-   * 全局异常壳 / 序列化），但**不触达 PG**。该端点 JwtFree，因此只能走匿名单因子签名
-   * （api 客户端已 setAuth，root() 会按双因子签 → 40112）；认证后的 guard（MFA/lock）不参与，
-   * 所以它给出的是测试客户端（supertest 每请求起一次临时 HTTP server）与单线程事件循环
-   * 固定开销的**下界** —— 端到端 p95 里扣掉它，剩下的才更像连接排队的贡献。
+   * 对照端点：`GET /`（AppController.getHello）—— 穿过同一套中间件栈（签名头 / cookie /全局异常壳 / 序列化），但**不触达 PG**。该端点 JwtFree，因此只能走匿名单因子签名（api 客户端已 setAuth，root() 会按双因子签 → 40112）；认证后的 guard（MFA/lock）不参与，所以它给出的是测试客户端（supertest 每请求起一次临时 HTTP server）与单线程事件循环固定开销的**下界** —— 端到端 p95 里扣掉它，剩下的才更像连接排队的贡献。
    */
   async function helloOnce(): Promise<number> {
     const url = api.apiPath('/')
@@ -254,10 +235,8 @@ describe('L4：连接占用 spike（注册实体 CRUD 的隐式事务 × 池排�
       const baselineP95Ms = round2(percentile(baselineLatencies, 95))
 
       // ---- 1.5 连接池预热（不采样）：把池扩到上限后留在 idle ----
-      // 测的是「连接占用 / 排队」，不是「建连成本」：串行基线只用到 1 条连接，若不预热，
-      // 第一波并发里大半延迟来自 pg 新建后端连接（冷启动 TCP + auth），会把排队占比
-      // 放大成 100%，掩盖真正稳态的占用形态。预热波的结果丢弃（同时顺带验证并发下
-      // 全部 20000，失败会在 listOnce 里直接抛）。
+      // 测的是「连接占用 / 排队」，不是「建连成本」：串行基线只用到 1 条连接，若不预热，第一波并发里大半延迟来自 pg 新建后端连接（冷启动 TCP + auth），会把排队占比
+      // 放大成 100%，掩盖真正稳态的占用形态。预热波的结果丢弃（同时顺带验证并发下全部 20000，失败会在 listOnce 里直接抛）。
       await Promise.all(Array.from({ length: concurrency }, async () => listOnce()))
       const poolTotalAfterWarmup = pool.totalCount
 
@@ -268,10 +247,8 @@ describe('L4：连接占用 spike（注册实体 CRUD 的隐式事务 × 池排�
       const controlP95Ms = round2(percentile(controlLatencies, 95))
 
       // ---- 2. 并发轰击 + 池采样 ----
-      // 采样 waitingCount 只能看「有没有人等」；再包一层 pool.connect 量出「等了多久」
-      // 与「多少比例的取连接真的等待过」。前提：TypeORM 1.1.2 的 QueryRunner.connect 经
-      // PostgresDriver.obtainMasterConnection 走 pg Pool 的**回调形态** `connect(cb)`
-      // （无 Promise 重载）；若上游改形态，本补丁需同步改造。补丁只在本波生效。
+      // 采样 waitingCount 只能看「有没有人等」；再包一层 pool.connect 量出「等了多久」与「多少比例的取连接真的等待过」。前提：TypeORM 1.1.2 的 QueryRunner.connect 经
+      // PostgresDriver.obtainMasterConnection 走 pg Pool 的**回调形态** `connect(cb)`（无 Promise 重载）；若上游改形态，本补丁需同步改造。补丁只在本波生效。
       const originalConnect = pool.connect.bind(pool)
       const acquireWaits: number[] = []
       pool.connect = (cb) => {

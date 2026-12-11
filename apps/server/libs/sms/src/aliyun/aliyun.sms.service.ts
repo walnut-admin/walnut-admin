@@ -199,7 +199,7 @@ export class AliyunSmsService {
     const { phoneNumber, code, bizId } = dto
 
     this.logger.log(`Preparing to verify SMS code for phone: ${phoneNumber}`)
-    // P0-7：验证码（哪怕首字符）不进任何日志级别；只记 OutId 便于与供应商对账
+    // 验证码（哪怕首字符）不进任何日志级别；只记 OutId 便于与供应商对账
     this.logger.debug(`Verify params - phoneNumber: ${phoneNumber}, OutId: ${bizId ?? 'N/A'}`)
 
     const verifyReq = new $Dypnsapi20170525.CheckSmsVerifyCodeRequest({

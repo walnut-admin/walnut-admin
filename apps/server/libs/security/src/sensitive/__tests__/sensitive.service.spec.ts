@@ -7,19 +7,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { SecuritySensitiveService } from '../sensitive.service'
 
 /**
- * C10-1（D8）：敏感操作的 TOTP 通道。
- *
- * 这里钉 `SecuritySensitiveService` 的**接线语义**（真正的 TOTP 窗口 / 备用码归一化 /
- * 一次性消费在 `SysUserMfaTotpService.verifyTotpOrBackupCode`，由 identity 侧单测与
- * user-mfa 全链覆盖）：
- *
+ * C10-1：敏感操作的 TOTP 通道。
+ * 这里钉 `SecuritySensitiveService` 的**接线语义**（真正的 TOTP 窗口 / 备用码归一化 /一次性消费在 `SysUserMfaTotpService.verifyTotpOrBackupCode`，由 identity 侧单测与 user-mfa 全链覆盖）：
  * 1. `getUserAvailableMethods` 只在「策略支持 mfa + 用户已绑定启用中 TOTP」时下发；
- * 2. `verifyMfaCode` 把登录链校验核心的失败（未绑定 / 错码）收成 false（不抛 500），
- *    成功才 true；
- * 3. 备用码与 TOTP 走同一入口 —— 服务层原样透传 credential（归一化在共用核心内部），
- *    不在这里造第二份归一逻辑；
- * 4. `verifyAndGrantPermission` 的既有失败语义不变：校验 false → 40000
- *    `business.auth.verificationFailed`，且不写 Redis 授权键。
+ * 2. `verifyMfaCode` 把登录链校验核心的失败（未绑定 / 错码）收成 false（不抛 500），成功才 true；
+ * 3. 备用码与 TOTP 走同一入口 —— 服务层原样透传 credential（归一化在共用核心内部），不在这里造第二份归一逻辑；
+ * 4. `verifyAndGrantPermission` 的既有失败语义不变：校验 false → 40000 `business.auth.verificationFailed`，且不写 Redis 授权键。
  */
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'

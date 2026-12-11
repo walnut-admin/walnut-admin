@@ -6,28 +6,13 @@ import { describe, expect, it } from 'vitest'
 import { ROUTE_COVERAGE_EXEMPTIONS } from './permission-coverage.registry'
 
 /**
- * P0-3（2026-12-10）：**授权覆盖门禁** —— 机械版。
- *
- * 背景：`permission.guard` 在 handler 没有权限元数据时直接放行（只打 warn），所以
- * 「新增 controller 忘了挂 `@HasPermission`」不会红、默认对所有登录用户开放。
- * `/auth/keys` 就是这样把 vendor key 暴露给了任意登录用户（AUTHZ-11）。
- *
+ * **授权覆盖门禁** —— 机械版。
+ * 背景：`permission.guard` 在 handler 没有权限元数据时直接放行（只打 warn），所以「新增 controller 忘了挂 `@HasPermission`」不会红、默认对所有登录用户开放。
+ * `/auth/keys` 就是这样把 vendor key 暴露给了任意登录用户。
  * 判据：
- * 1. 扫描 `apps/api/src/**` 与 `libs/**` 下**全部 `.ts` 源文件**（排除 `__tests__` /
- *    `*.spec.ts` / `*.test.ts` / `*.d.ts`），解析出所有带 `@Controller(...)` 的类 ——
- *    **不按文件名过滤**：`foo.routes.ts` / `foo.module.ts` 里的 controller 同样必须被扫到；
- * 2. `@WalnutAdminGuardJwtFree()` / `@WalnutAdminGuardJwtOptional()` 视为公开端点，
- *    不要求授权元数据（匿名可达是显式声明，不是漏挂）；
- * 3. 其余 handler 必须在**类级或方法级**挂 `WalnutAdminDecoratorHasPermission` 或
- *    `WalnutAdminDecoratorHasRole`（权限点 / 角色限制都算授权元数据）；
- * 4. 没有授权元数据的，必须命中 `permission-coverage.registry.ts` 的豁免登记
- *    （owner + reason + expiresAt）。
- *
+ * 1. 扫描 `apps/api/src/**` 与 `libs/**` 下**全部 `.ts` 源文件**（排除 `__tests__` /`*.spec.ts` / `*.test.ts` / `*.d.ts`），解析出所有带 `@Controller(...)` 的类 ——**不按文件名过滤**：`foo.routes.ts` / `foo.module.ts` 里的 controller 同样必须被扫到；2. `@WalnutAdminGuardJwtFree()` / `@WalnutAdminGuardJwtOptional()` 视为公开端点，不要求授权元数据（匿名可达是显式声明，不是漏挂）；3. 其余 handler 必须在**类级或方法级**挂 `WalnutAdminDecoratorHasPermission` 或 `WalnutAdminDecoratorHasRole`（权限点 / 角色限制都算授权元数据）；4. 没有授权元数据的，必须命中 `permission-coverage.registry.ts` 的豁免登记（owner + reason + expiresAt）。
  * 反假绿（同样三条）：
- * - 豁免表里的 handler 必须真实存在（删端点不删登记 → 红）；
- * - 豁免不能过期（expiresAt < 今天 → 红）；
- * - 豁免不得重复登记（同一 handler 两条 → 红）。
- *
+ * 豁免表里的 handler 必须真实存在（删端点不删登记 → 红）；
  * 手段：纯源码 + TypeScript 解析器（不 import 应用代码、不需要 DB / Redis）。
  */
 
@@ -43,7 +28,7 @@ const AUTHORIZATION_DECORATORS = new Set([
   'WalnutAdminDecoratorHasRole',
 ])
 
-/** Nest HTTP 方法装饰器（P1-2 复审：@Sse / @All 也必须纳入扫描） */
+/** Nest HTTP 方法装饰器（复审：@Sse / @All 也必须纳入扫描） */
 const HTTP_DECORATORS = new Set([
   'Get',
   'Post',
@@ -72,10 +57,7 @@ function isTestFileName(name: string): boolean {
 
 /**
  * 全量源文件遍历（**不**按 `.controller.ts` 后缀过滤）。
- *
- * 只排除测试 / 构建产物：`__tests__` / `node_modules` / `dist`，以及
- * `*.spec.ts` / `*.test.ts` / `*.d.ts`。controller 放在 `*.routes.ts` / `*.module.ts`
- * 里也必须进入扫描集 —— 旧实现按后缀收文件，这类文件会整份逃逸。
+ * 只排除测试 / 构建产物：`__tests__` / `node_modules` / `dist`，以及 `*.spec.ts` / `*.test.ts` / `*.d.ts`。controller 放在 `*.routes.ts` / `*.module.ts` 里也必须进入扫描集 —— 旧实现按后缀收文件，这类文件会整份逃逸。
  */
 function walkSourceFiles(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

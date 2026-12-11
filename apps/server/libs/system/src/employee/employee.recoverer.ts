@@ -7,7 +7,7 @@ import {
 import { SysEmployeeEntity } from './entity/employee.entity'
 
 /**
- * sys_employee 的回收站恢复器登记（libs 解耦批 7）—— 通用恢复器：快照行原样插回。
+ * sys_employee 的回收站恢复器登记（libs 解耦）—— 通用恢复器：快照行原样插回。
  */
 export function registerSysEmployeeRecoverable(registry: WalnutAdminRecoverableRegistry): void {
   registry.register({

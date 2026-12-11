@@ -46,7 +46,7 @@ interface SocketOptions {
   token?: string
   /** false = 请求不带设备 cookie（无法构造会话键） */
   deviceCookie?: boolean
-  /** P1-8：非浏览器端 `x-device-id` header */
+  /** 非浏览器端 `x-device-id` header */
   deviceHeader?: string
 }
 
@@ -82,7 +82,7 @@ function createMiddleware(
   versionCurrent = true,
   sessionPatch: Record<string, unknown> = {},
 ) {
-  // P1-8：WS 与 HTTP 共用 validateAccessPayload —— 会话读取换成 getAuthSessionRecord
+  // WS 与 HTTP 共用 validateAccessPayload —— 会话读取换成 getAuthSessionRecord
   const getSession = vi.fn(async () =>
     sessionKeyHash === null
       ? null
@@ -174,7 +174,7 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
       userId: 'spec-user',
       deviceId: 'spec-device-id',
       fingerprint: 'spec-fingerprint',
-      // P2 收口：sid 供「按会话撤销」精确断开；缺失时为空串（旧 AT）
+      // 收口：sid 供「按会话撤销」精确断开；缺失时为空串（旧 AT）
       sid: 'spec-sid',
     })
     expect(getSession).toHaveBeenCalledWith('spec-user', 'spec-device-id', 'spec-sid')

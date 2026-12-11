@@ -174,7 +174,7 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
       [fixture!.userId],
     )
     expect(prefRows[0]?.lock_mode).toBe('security')
-    // P1-10/P1-19 的同款 bcrypt 写入路径：入参明文，落库是 bcrypt hash
+    // /同款 bcrypt 写入路径：入参明文，落库是 bcrypt hash
     expect(prefRows[0]?.lock_pwd_hash).not.toBe('pin-123456')
     expect(prefRows[0]?.lock_pwd_hash).toMatch(/^\$2[aby]\$/)
     expect(prefRows[0]?.lock_idle_sec).toBe(120)

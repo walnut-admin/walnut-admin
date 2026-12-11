@@ -3,16 +3,13 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * P1-5 / P2 收口（2026-12-11 安全复审）。
+ * 多端 RT 唯一索引收口。
  *
- * 1. RT 现役行唯一索引 `(user_id, device_id)` → `(user_id, device_id, client_type)`：
+ * 1. 现役行唯一索引 `(user_id, device_id)` → `(user_id, device_id, client_type)`：
  *    同设备可并存 web / 桌面壳 / 小程序 / App 多端会话，不再互相 40109。
- * 2. `sys_role.realm` 补齐索引（实体早已声明 `idx_sys_role_realm`，迁移漏建）。
- * 3. 删除 `idx_rt_client_session`：无查询使用点（会话列表按 user_id，刷新按 jti/设备），
- *    纯写放大。
- *
- * 部分唯一索引仍只收 `revoked = false`；索引名保持 `uq_rt_active_device_user` 不变，
- * 应用层的 23505 → 40109 翻译只认这个约束名。
+ * 2. 补 `sys_role.realm` 索引；删除无使用点的 `idx_rt_client_session`。
+ * 部分唯一索引仍只收 `revoked = false`；索引名保持 `uq_rt_active_device_user`，
+ * 应用层 23505 → 40109 翻译只认这个约束名。
  */
 const UP_SQL = [
   `DROP INDEX IF EXISTS uq_rt_active_device_user`,
@@ -25,7 +22,7 @@ const UP_SQL = [
 
 const DOWN_SQL = [
   // 回滚前先收敛：同设备多端现役行在旧 2 列唯一索引下会冲突 —— 只保留每设备最近一行，
-  // 其余按「端替换」语义撤销（对齐 P1-5 之前的单端模型）。
+  // 其余按「端替换」语义撤销。
   `WITH ranked AS (
      SELECT id,
             row_number() OVER (

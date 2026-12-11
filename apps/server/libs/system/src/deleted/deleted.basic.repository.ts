@@ -91,7 +91,7 @@ export class SysDeletedBasicRepository extends WalnutAdminCommonPgBaseRepository
           .leftJoin('sys_user', 'deleted_by_user', 'deleted_by_user.id = entity.deleted_by')
 
         // content 的模糊搜索从白名单通道摘出，走 jsonb ::text cast（见类注释）
-        // 批次 4-A：content 是 jsonb 列，显式 `{ op: 'like' }` 打在上面会被列类型裁决拒成 40099；
+        // content 是 jsonb 列，显式 `{ op: 'like' }` 打在上面会被列类型裁决拒成 40099；
         // 它的模糊语义由下面对 `::text` 表达式的旁路 SQL 承担，所以先从 filters 里摘出去。
         const contentKeyword = this.toContentKeyword(getFilterValue(params.filters, 'content'))
 

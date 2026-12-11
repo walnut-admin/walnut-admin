@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { filterTree } from '../tree'
 
 /**
- * 递归树过滤语义（2026-11 F1，替换 easy-fns-ts `filterTree` 的「命中即整棵返回」）：
+ * 递归树过滤语义（F1，替换 easy-fns-ts `filterTree` 的「命中即整棵返回」）：
  * - 命中 ⇒ 保留并继续递归过滤 children；
  * - 未命中但有命中后代 ⇒ 保留祖先路径 + 过滤后的 children；
  * - 全不命中 ⇒ 剪除；

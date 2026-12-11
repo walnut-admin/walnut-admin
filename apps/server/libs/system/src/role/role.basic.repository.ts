@@ -25,16 +25,11 @@ export interface ISysRoleListRow extends SysRoleEntity {
 
 /**
  * B5 迁移模板（repo 层）：类名与文件名保持不变（DI token 不动），基类换成 PG 版。
- *
  * Mongo 版的差异只在 menus 数组字段：PG 侧拆为 sys_role_menu 关联表（phase2 4.2）——
- * - create：角色行落库后按 dto.menus 写 junction 行（缺省 = 空数组，对齐 Mongo 数组默认值）；
- * - update：dto.menus 未给 时 junction 原样不动（对齐 Mongo 版逐字段赋值语义）；给了则
- *   整组替换（delete + insert，同 em 即同一事务，对齐 Mongo $set 整组覆盖）。
+ * create：角色行落库后按 dto.menus 写 junction 行（缺省 = 空数组，对齐 Mongo 数组默认值）；
+ * update：dto.menus 未给时 junction 原样不动（对齐 Mongo 版逐字段赋值语义）；给了则整组替换（delete + insert，同 em 即同一事务，对齐 Mongo $set 整组覆盖）。
  * 响应行的 menus 以 uuid 数组并回（字段名与 Mongo 版一致，元素从 ObjectId hex 变 uuid）。
- *
- * 二期批 2：`deptIds`（CUSTOM 档位的 sys_role_dept 部门清单）与 menus 同一手法 ——
- * create 缺省写空、update 未给不动 / 给了整组替换。清单对非 CUSTOM 角色无执行语义，
- * 但**不主动清空**：档位切回 CUSTOM 时保留上次的勾选（RuoYi 同口径）。
+ * 二期：`deptIds`（CUSTOM 档位的 sys_role_dept 部门清单）与 menus 同一手法 ——create 缺省写空、update 未给不动 / 给了整组替换。清单对非 CUSTOM 角色无执行语义，但**不主动清空**：档位切回 CUSTOM 时保留上次的勾选（RuoYi 同口径）。
  */
 @Injectable()
 export class SysRoleBasicRepository extends WalnutAdminCommonPgBaseRepository<SysRoleEntity> {
@@ -93,7 +88,7 @@ export class SysRoleBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
 
     applyPgListQuery(qb, 'entity', buildPgListQueryOptionsFromQb<T>(qb, params))
 
-    // 对齐 Mongo 版 $lookup(sys_user) + $size：junction 计数子查询（B7a：P3-3 ——
+    // 对齐 Mongo 版 $lookup(sys_user) + $size：junction 计数子查询（B7a： ——
     // SysUserRoleEntity 已注册，裸表名换实体引用，表名同源不变）
     qb.addSelect((sub) => {
       return sub

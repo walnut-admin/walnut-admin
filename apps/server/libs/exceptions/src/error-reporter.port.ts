@@ -1,5 +1,5 @@
 /**
- * 错误上报端口（libs 解耦批 1 的依赖反转）。
+ * 错误上报端口（libs 解耦的依赖反转）。
  *
  * 全局异常过滤器在 lib 里，而「错误入库」实现在 `libs/app-domain` 的 AppErrorService
  * （Bull 队列 + 掩码 + 白名单）。此前 filter 直接 import app 服务（lib → app 反向依赖，

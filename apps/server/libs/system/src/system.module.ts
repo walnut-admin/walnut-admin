@@ -15,16 +15,9 @@ import { SysPostModule } from './post/post.module'
 import { SysRoleModule } from './role/role.module'
 
 /**
- * system 域的聚合模块（libs 解耦批 7）。
- *
- * app 的 `modules/system/system.module.ts` 只 import 本聚合 + identity 聚合 + 两个
- * HTTP 组合根（identity / system 的 controller 都依赖 app 的 guard / decorator）。
- *
- * 子模块接入顺序与解耦前 `SystemModule` 完全一致（data-scope → deleted → device →
- * lang → locale → dictType → dictData → dept → post → employee → logAuth →
- * logOperate → menu → role）；controller 不在 lib 里，HTTP 路由由 app 的
- * `SysSystemHttpModule` 声明，Swagger 路径装配顺序不变。
- *
+ * system 域的聚合模块（libs 解耦）。
+ * app 的 `modules/system/system.module.ts` 只 import 本聚合 + identity 聚合 + 两个 HTTP 组合根（identity / system 的 controller 都依赖 app 的 guard / decorator）。
+ * 子模块接入顺序与解耦前 `SystemModule` 完全一致（data-scope → deleted → device → lang → locale → dictType → dictData → dept → post → employee → logAuth → logOperate → menu → role）；controller 不在 lib 里，HTTP 路由由 app 的 `SysSystemHttpModule` 声明，Swagger 路径装配顺序不变。
  * @Global 的 DataScopeModule / SysDeletedRepoModule / SysRoleRepoModule 等仍按原样
  * 导出（全局可见），app 的 role/dept/user 服务与基类仓库的端口绑定不受影响。
  */

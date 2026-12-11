@@ -8,20 +8,14 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * 批次 4-A（D2 段②）：list 入参从 `query: Partial<Entity>` 换成显式 `filters`。
- *
- * 本 spec 是**跨端点的契约面总闸**：20 个 list 端点在同一个文件里逐条验证四件事，
- * 避免每个 api-spec 各写一遍而漏掉某条。
- *
- * | 用例 | 断的是什么 |
- * |------|-----------|
- * | A. 显式 filters 合法 | 新 wire 可用（旧 `query` 的语义现在写成 `{ field, op, value }`） |
- * | B. 未知算子 `gt` | DTO 的 `op` 枚举拒绝 ⇒ **40099**（不再静默丢弃） |
- * | C. 算子与列类型不匹配（`like` 打 uuid 列） | 列类型裁决拒绝 ⇒ **40099**（R1 矩阵 42883 格） |
- * | D. 旧 `query` 槽位 | 顶层白名单拒绝 ⇒ **40099**（破坏性变更必须响亮） |
- *
- * 观测口径：全局异常过滤器恒回 HTTP 200，真实结果只看 `body.code`
- * （崩溃 50000 / 校验拒绝 40099 / 成功 20000）—— 断 HTTP status 会永远“通过”。
+ * （段②）：list 入参从 `query: Partial<Entity>` 换成显式 `filters`。
+ * 本 spec 是**跨端点的契约面总闸**：20 个 list 端点在同一个文件里逐条验证四件事，避免每个 api-spec 各写一遍而漏掉某条。
+ * 用例：断的是什么
+ * A. 显式 filters 合法：新 wire 可用（旧 `query` 的语义现在写成 `{ field, op, value }`）
+ * B. 未知算子 `gt`：DTO 的 `op` 枚举拒绝 ⇒ **40099**（不再静默丢弃）
+ * C. 算子与列类型不匹配（`like` 打 uuid 列）：列类型裁决拒绝 ⇒ **40099**（R1 矩阵 42883 格）
+ * D. 旧 `query` 槽位：顶层白名单拒绝 ⇒ **40099**（破坏性变更必须响亮）
+ * 观测口径：全局异常过滤器恒回 HTTP 200，真实结果只看 `body.code`（崩溃 50000 / 校验拒绝 40099 / 成功 20000）—— 断 HTTP status 会永远“通过”。
  */
 
 interface IListEndpoint {
@@ -281,11 +275,9 @@ describe('批次 4-A：list 显式 filters wire（20 个端点 × 新旧映射�
   })
 
   describe('G · 字典布尔值（`sys_shared_status` 的 "true"/"false"）筛选布尔列', () => {
-    // 表头的真实 wire：`status` 列的筛选项来自字典，字典值是**字符串** "true"/"false"，
-    // 而前端只有「值形态」没有「列类型」（`@walnut/utils` 的 `list-filters` 模块），
-    // 于是它必然发 `{ op: 'like', value: 'true' }`。批次 4-A 之前这是 50000（boolean ~~* unknown），
-    // 批次 4-A 之后是 40099（like 打布尔列）—— 两种都不是可用状态。
-    // 现在由列类型裁决点把字典布尔值翻成真布尔（唯一转换点：`pg-column-op` 的 resolvePgFilterCondition）。
+    // 表头的真实 wire：`status` 列的筛选项来自字典，字典值是**字符串** "true"/"false"，而前端只有「值形态」没有「列类型」（`@walnut/utils` 的 `list-filters` 模块），
+    // 于是它必然发 `{ op: 'like', value: 'true' }`。之前这是 50000（boolean ~~* unknown），
+    // 之后是 40099（like 打布尔列）—— 两种都不是可用状态。现在由列类型裁决点把字典布尔值翻成真布尔（唯一转换点：`pg-column-op` 的 resolvePgFilterCondition）。
     const statusFilters = (value: string) => [{ field: 'status', op: 'like', value }]
 
     it('status like "true" ⇒ 20000，且返回行**全部**是启用状态', async () => {

@@ -14,19 +14,9 @@ import { createApiApp } from '../helpers/create-api-app'
 
 /**
  * JWT 守卫的「Optional / Free / 轮换」三块边界（真实 HTTP 全链）。
- *
- * 1. **JwtOptional + 坏 AT ⇒ 降级为匿名**（`jwt-access.guard.ts:62-67`）：
- *    此前 `user-preference.api-spec.ts:55` 只测了「不带 AT」。这里补「带了但坏」的两形态
- *    （非 JWT 串 / 签名错）与「过期」，判据取**看得到差异**的那种：先把该用户偏好改成
- *    `en_US`，匿名默认是 `zh_CN` —— 坏 AT 若被当成登录态，读到的是 en_US（会红）；
- *    真降级则读到 zh_CN，且与「完全不带 AT」的响应逐字段相等。
- * 2. **JwtFree + 坏 AT ⇒ 完全忽略**：`/system/lang/list/public` 是 JwtFree（Sign/Device/
- *    Cap/Lock 全 Free），带坏 AT 必须与匿名同一份数据；同一枚坏 AT 打受保护端点是 40101
- *    （正对照 —— 证明「坏」是真的坏，不是被解析成了别的身份）。
- * 3. **RT 轮换后的凭据面**：新 AT 可用；**旧 AT 仍可用**（轮换只换令牌不换会话，sid 不变 ——
- *    与 `auth-session.api-spec.ts:263` 的实现口径一致，这里从 AT 侧对称印证）；真正作废的
- *    是**旧 RT**（旧 jti 行被撤销 ⇒ 40102）。任务书里「轮换后旧 AT 失效」的前提与实现不符，
- *    本文件按实现钉现状：最后两条用例把「失效的是 RT、不是 AT」双向钉住。
+ * 1. **JwtOptional + 坏 AT ⇒ 降级为匿名**（`jwt-access.guard.ts:62-67`）：此前 `user-preference.api-spec.ts:55` 只测了「不带 AT」。这里补「带了但坏」的两形态（非 JWT 串 / 签名错）与「过期」，判据取**看得到差异**的那种：先把该用户偏好改成 `en_US`，匿名默认是 `zh_CN` —— 坏 AT 若被当成登录态，读到的是 en_US（会红）；真降级则读到 zh_CN，且与「完全不带 AT」的响应逐字段相等。
+ * 2. **JwtFree + 坏 AT ⇒ 完全忽略**：`/system/lang/list/public` 是 JwtFree（Sign/Device/ Cap/Lock 全 Free），带坏 AT 必须与匿名同一份数据；同一枚坏 AT 打受保护端点是 40101（正对照 —— 证明「坏」是真的坏，不是被解析成了别的身份）。
+ * 3. **RT 轮换后的凭据面**：新 AT 可用；**旧 AT 仍可用**（轮换只换令牌不换会话，sid 不变 ——与 `auth-session.api-spec.ts:263` 的实现口径一致，这里从 AT 侧对称印证）；真正作废的是**旧 RT**（旧 jti 行被撤销 ⇒ 40102）。任务书里「轮换后旧 AT 失效」的前提与实现不符，本文件按实现钉现状：最后两条用例把「失效的是 RT、不是 AT」双向钉住。
  */
 
 interface IPreferenceShape {

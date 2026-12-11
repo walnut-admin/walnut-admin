@@ -35,10 +35,10 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.DEPT,
-  // C2 / D5：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // C2：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
   // （Safe 继续只做请求派生基座，list 过滤面不受影响）
   DTO: SysDeptDTOResponse,
-  // list 行是 RealPartialType(SysDeptDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
+  // list 行是 RealPartialType(SysDeptDTOSafe)：字段集一致、全部可选 + 主键 id 必填（收尾）。
   listResponseDTO: SysDeptDTOListResponse,
 })
 

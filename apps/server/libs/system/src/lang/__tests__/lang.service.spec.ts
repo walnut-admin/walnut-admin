@@ -5,16 +5,12 @@ import { SysLocaleSharedService } from '../../locale/shared/locale.shared.servic
 import { SysLangService } from '../lang.service'
 
 /**
- * `SysLangService.triggerCacheRefresh(oldLang)`（P2-17 通道）的单测。
- *
- * C10-2 / D9 把 `lang` 收口到 contract Locale 后，「创建全新语言」与「update 改代号」
- * 两条业务入口实际不可达（seed 恒有 zh_CN / en_US，uq_lang + CHECK 双拦），但方法仍被
- * create / update 调用（任何 update 都会走到），是 locale 白名单与消息缓存的唯一重算通道。
+ * `SysLangService.triggerCacheRefresh(oldLang)`（通道）的单测。
+ * C10-2 把 `lang` 收口到 contract Locale 后，「创建全新语言」与「update 改代号」两条业务入口实际不可达（seed 恒有 zh_CN / en_US，uq_lang + CHECK 双拦），但方法仍被 create / update 调用（任何 update 都会走到），是 locale 白名单与消息缓存的唯一重算通道。
  * 这里用假 repo / 假 cache + **真实** `SysLocaleSharedService` 钉住它做的事：
- * - 清 `SYS_LANG_LIST_PUBLIC`（public 响应缓存）；
- * - 带 oldLang 时清旧代号的 `SYS_LOCALE_MESSAGES` 键（旧键不会被 findAll 覆盖到）；
- * - 重算 `SYS_LANG_ID_LIST` 与当前全部语言的 `SYS_LOCALE_MESSAGES` 键。
- *
+ * 清 `SYS_LANG_LIST_PUBLIC`（public 响应缓存）；
+ * 带 oldLang 时清旧代号的 `SYS_LOCALE_MESSAGES` 键（旧键不会被 findAll 覆盖到）；
+ * 重算 `SYS_LANG_ID_LIST` 与当前全部语言的 `SYS_LOCALE_MESSAGES` 键。
  * 真实 Redis / DB 行为由 `lang.api-spec.ts` 的 HTTP 用例覆盖；本文件只锁方法契约。
  */
 class FakeCacheService {

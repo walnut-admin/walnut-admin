@@ -33,7 +33,7 @@ export function WalnutAdminDecoratorValidatorObject(
     if (required === false) {
       decorators.push(Allow())
 
-      // 批次 1 · P0（list 的 query / sort / page 三槽位）：可缺省，但**给了就下钻**。
+      // （list 的 query / sort / page 三槽位）：可缺省，但**给了就下钻**。
       // 缺省不开（历史语义只有 Allow()，内层约束全部只进 swagger）；
       // 注意不要顺手加 IsNotEmptyObject —— query:{} / sort:[] 是现存合法调用。
       if (nestedWhenPresent === true) {

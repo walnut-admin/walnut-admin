@@ -6,18 +6,12 @@ import { AppTechCryptoService } from '../crypto.service'
 
 /**
  * `AppTechCryptoService`（AES-256-GCM 文本加解密 + HMAC 查找键）的针对性用例。
- *
  * 这里钉的是**契约**而不是实现细节：
- * - 密文是 `iv || ciphertext || authTag` 的自描述串，加解密必须自洽往返；
- * - AAD 是认证数据的一部分 —— 加密时给了 AAD，解密不给就必须失败（否则「附加」认证
- *   就等于没认证，跨租户重放会穿过去）；
- * - 任何一位被篡改都要抛，而不是返回半截明文；
- * - `hash` 是**不可逆查找键**（盐由调用方给），同盐同值必须同哈希，否则按
- *   `value_hash` 等值查找永远 miss（见 `user_identity.shared.service.ts` 的
- *   `generateValueHash`）。
- *
- * 注：本类曾有一个 `verifyHash`（time-safe 重算比较），全仓零调用方、`value_hash`
- * 只当 SQL 等值查找键用，已删除 —— 需要重算比较时另立新方法，别复活它。
+ * 密文是 `iv || ciphertext || authTag` 的自描述串，加解密必须自洽往返；
+ * AAD 是认证数据的一部分 —— 加密时给了 AAD，解密不给就必须失败（否则「附加」认证就等于没认证，跨租户重放会穿过去）；
+ * 任何一位被篡改都要抛，而不是返回半截明文；
+ * `hash` 是**不可逆查找键**（盐由调用方给），同盐同值必须同哈希，否则按 `value_hash` 等值查找永远 miss（见 `user_identity.shared.service.ts` 的 `generateValueHash`）。
+ * 注：本类曾有一个 `verifyHash`（time-safe 重算比较），全仓零调用方、`value_hash` 只当 SQL 等值查找键用，已删除 —— 需要重算比较时另立新方法，别复活它。
  */
 
 const ENCRYPT_KEY_NAME = 'TEST_AES_KEY'

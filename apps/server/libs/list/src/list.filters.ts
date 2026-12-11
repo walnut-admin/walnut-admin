@@ -1,28 +1,12 @@
 import type { FilterOp } from '@walnut/contract'
 
 /**
- * list 请求的**显式过滤条件**（批次 4-A · D2 段②）。
- *
+ * list 请求的**显式过滤条件**（段②）。
  * ## 为什么从 `query: Partial<Entity>` 挪到这里
- *
- * 旧形态把「后端实体的形状」抬进了前后端共享契约，算子则按 `typeof value` 猜 ——
- * PG 有列类型，猜错的组合会在数据库侧炸（R1 实测：6 列类型 × 5 入参形态共 30 格，
- * 其中 **22 格**产生 PG 错误）。
- *
- * 现在 `op` 由调用方显式给出，`field` 只是普通字符串：
- *
- * ```text
- * filters: [{ field: 'userName', op: 'like', value: 'adm' },
- *           { field: 'active',   op: 'eq',   value: true },
- *           { field: 'createdAt', op: 'range', value: ['2024-01-01', '2024-12-31'] }]
- * ```
- *
+ * 旧形态把「后端实体的形状」抬进了前后端共享契约，算子则按 `typeof value` 猜 ——PG 有列类型，猜错的组合会在数据库侧炸（R1 实测：6 列类型 × 5 入参形态共 30 格，其中 **22 格**产生 PG 错误）。
  * ## 本文件的定位
- *
  * 只放**与列类型无关**的纯形状工具（取某字段的过滤项 / 摘出 / 合并）。
- * 「这个 op 对这根列可用吗」「这个值能按列类型解释吗」是**服务端裁决**，
- * 唯一真源在 `@walnut-server/repository` 的 `pg-column-op.ts`
- * （SQL 路径）与各内存链路自己的等值/模糊实现（logger / cache）。
+ * 「这个 op 对这根列可用吗」「这个值能按列类型解释吗」是**服务端裁决**，唯一真源在 `@walnut-server/repository` 的 `pg-column-op.ts`（SQL 路径）与各内存链路自己的等值/模糊实现（logger / cache）。
  */
 export interface IWalnutAdminListFilter {
   field: string

@@ -3,26 +3,13 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * 数据权限二期批 2 —— `app_demo.dept_id`（示范表的行级部门归属）。
+ * 数据权限二期批 2：`app_demo.dept_id`（示范表的行级部门归属）。
  *
- * 结构真源：`apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md` §1.2 方案 A（冗余列，推荐）：
- * demo 是示范表，索引友好优先 —— 谓词 `dept_id = ANY(deptIds)` 单跳、可直接吃
- * `idx_demo_dept`；方案 B（EXISTS 链 `sys_employee.user_id = demo.created_by`）两跳且
- * 依赖创建者仍有职工行，只保留为「无冗余列表」的通用回退（注册表 `matchBy` 预留位）。
- *
- * 列口径：
- * - **可空**：历史行 / 创建者没有职工行（因此没有部门）时 dept_id 为 NULL ——
- *   「无部门归属行」只有 ALL 档位可见；SELF 仍可按 owner 看到自己创建的行
- *   （DEPT_OR_SELF 的部门腿不会包含它们）。语义写进 security.md 与注册表 note。
- * - **FK RESTRICT**：有 demo 行的部门不许删（与 sys_employee.dept_id 同口径；部门删除
- *   前的应用层校验 + FK 是最后防线）。
- * - 回填在**基类 create**（common/repository/pg-base.repository.ts）：创建者
- *   `sys_employee.dept_id`（无职工行 → NULL）。与一期 owner 回填同一位置，
- *   注册表项用 `fillDeptOnCreate: true` 显式开启。
- *
- * 索引：`idx_demo_dept` 用 partial（`WHERE dept_id IS NOT NULL`）—— 与
- * `idx_demo_created_by` 同款；无部门行（多数历史行）不进索引。实体装饰器同形，
- * 防未来 generate 漂移。
+ * 结构真源：`data-scope-phase2-3-plan.md` §1.2 方案 A（冗余列，索引友好）。
+ * `dept_id` 可空：历史行或创建者没有职工行时为 NULL，只有 ALL 档位可见；SELF 仍按
+ * owner 看到自己创建的行。FK RESTRICT（有 demo 行的部门不许删）。回填在基类 create：
+ * 创建者 `sys_employee.dept_id`，注册表项用 `fillDeptOnCreate: true` 开启。
+ * `idx_demo_dept` 用 partial（`WHERE dept_id IS NOT NULL`），无部门行不进索引。
  */
 export const DATA_SCOPE_PHASE2_DEMO_DEPT_UP: string[] = [
   `ALTER TABLE app_demo

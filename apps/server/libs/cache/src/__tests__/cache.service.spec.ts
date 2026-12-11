@@ -8,7 +8,7 @@ import { AppTechCacheService } from '../cache.service'
  * F-27（CQ-011）：`getAllCacheData` 的 Bull 键过滤此前写在**摊平之前**
  * （`key.includes('BULL')`）—— node-redis v5 的 `scanIterator` 按批产出 `string[]`，
  * 数组上的 `includes` 是「整元素全等」判断，永远不命中 ⇒ Bull 队列键混进 MGET，
- * 缓存监控列表/日志失真（:269-279 的 delByPattern 早已按批量形态摊平，此处漏改）。
+ * 缓存监控列表/日志失真（269-279 的 delByPattern 早已按批量形态摊平，此处漏改）。
  *
  * 本用例从公开入口 `list()` 打进去，钉住两件事：
  * 1. 批量数组里的 BULL 键被逐键过滤（不是整批放过、也不是整批丢弃）；

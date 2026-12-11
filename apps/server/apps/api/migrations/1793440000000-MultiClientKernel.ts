@@ -3,23 +3,13 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * P1-1/P1-2/P1-3/P1-6（2026-12-11）：多端内核表结构。
+ * 多端内核表结构：realm / clientType / 绝对上限 / 端级策略。
  *
- * 1. **realm**（P1-1）：`sys_user` / `sys_role` / `sys_menu` 加 `realm`（NOT NULL
- *    DEFAULT 'admin'），现有行自动回填 admin。角色唯一约束从 `uq_role_name` 换成
- *    `(realm, role_name)` —— 同一角色名可在不同账号域并存。
- * 2. **clientType**（P1-2）：`auth_refresh_token.client_type`（NOT NULL DEFAULT
- *    'admin-web'，旧行回填；用于端级会话策略与跨端混用拒绝）+ 复合索引。
- * 3. **绝对上限**（P1-6）：`auth_refresh_token.absolute_expires_at`；旧行回填
- *    `expired_at`（等价于「存量会话不因新列被迫提前过期」）。新行由应用层按
- *    client policy / D5 默认（admin 7 天、app 30 天）写入。
- * 4. **端级策略**（P1-3）：`auth_client_policy` 表 + 四条内置初始行。
- *
- * 兼容口径：全部列均带 DEFAULT 或可空，滚动升级窗口内旧代码插入不受影响；
- * `auth_client_policy` 缺失行时服务端按内置默认 + env 兜底，因此迁移不强制种子数据
- * 必须存在（初始行只为「改配置即可生效」提供落点）。
- *
- * UP 幂等（IF NOT EXISTS / IF EXISTS），本地库可重复执行；DOWN 只回滚本迁移新增对象。
+ * 1. `sys_user` / `sys_role` / `sys_menu` 加 `realm`（默认 admin）；角色唯一键改为
+ *    `(realm, role_name)`，同角色名可跨账号域并存。
+ * 2. `auth_refresh_token.client_type` + `absolute_expires_at`（旧行回填 `expired_at`，
+ *    不提前杀会话）；`auth_client_policy` 表 + 四条内置行提供端级策略落点。
+ * 兼容：列均带 DEFAULT 或可空，滚动升级窗口内旧代码插入不受影响；UP 幂等。
  */
 const UP_SQL = [
   // ── 1. realm ────────────────────────────────────────────────────────────────
@@ -86,9 +76,8 @@ const UP_SQL = [
      CONSTRAINT ck_client_policy_max_sessions CHECK (max_sessions > 0)
    )`,
   // 内置初始行：改一行配置即可切换「拒绝 / 替换 / 共享」，无需发版。
-  // 注意：admin-desktop 的 require_cap=false 是**合法端级档位** —— 「同 realm 地板」
-  // 只作用于未配置端（见 AuthClientPolicyService），不得用它改写已配置端。
-  // on_new_login 默认 reject —— 与 P1 之前的 40109 行为一致（零回归）。
+  // admin-desktop 的 require_cap=false 是合法端级档位；「同 realm 地板」只作用于未配置端。
+  // on_new_login 默认 reject：保留 40109 行为（零回归）。
   `INSERT INTO auth_client_policy
      (realm, client_type, allow_concurrent, share_token, max_sessions,
       on_new_login, replace_scope, absolute_ttl_seconds,

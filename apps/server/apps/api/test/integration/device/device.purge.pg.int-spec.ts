@@ -14,19 +14,13 @@ import {
 } from '../helpers/create-integration-app'
 
 /**
- * 90 天设备留存清理（批次 11 · B5 收尾，on real PG）。
- *
- * 判据（device.repo.service.purgeInactiveDevicesBefore）：
- *   active = false AND updated_at < now()-90d AND NOT banned AND NOT locked
- *   AND 没有 90 天内的在线访客行 AND 没有未撤销且未过期的 RT
- *
+ * 90 天设备留存清理（收尾，on real PG）。
+ * 判据（device.repo.service.purgeInactiveDevicesBefore）：active = false AND updated_at < now()-90d AND NOT banned AND NOT locked AND 没有 90 天内的在线访客行 AND 没有未撤销且未过期的 RT
  * 本文件钉住的四件事：
  * 1. 该删的删、**不该删的一个都不动**（banned / locked / active / 新鲜 / 有活心跳 / 有活 RT）；
- * 2. **连带删 monitor 行**（同一事务）—— app_monitor_user 没有 FK、visitor_id 全局唯一，
- *    留成孤儿会让同指纹的下一次首行登记撞 uq_monitor_visitor（23505 → 40000）；
+ * 2. **连带删 monitor 行**（同一事务）—— app_monitor_user 没有 FK、visitor_id 全局唯一，留成孤儿会让同指纹的下一次首行登记撞 uq_monitor_visitor（23505 → 40000）；
  * 3. FK CASCADE 语义：设备行一删，sys_user_device 绑定与 auth_refresh_token 会话一起走；
- * 4. **RLS 负对照**：app_monitor_user 在 RLS 表清单里，非 system 通道的 DELETE 静默 0 行，
- *    而 cron 的 system 事务真的删得掉 —— 「返回 0 行」与「没删」必须可区分。
+ * 4. **RLS 负对照**：app_monitor_user 在 RLS 表清单里，非 system 通道的 DELETE 静默 0 行，而 cron 的 system 事务真的删得掉 —— 「返回 0 行」与「没删」必须可区分。
  */
 const CRON_LOCK_KEY = 'CRON_LOCK:purgeInactiveDevices'
 
@@ -77,11 +71,7 @@ describe('SysDevicePgPurgeService：90 天留存清理（on real PG）', () => {
 
   /**
    * 播一行在线访客。
-   *
-   * `userId` 只在 RLS 负对照里给：`app_monitor_user` 的 RESTRICTIVE 策略是
-   * 「allow_all() OR user_id = 当前用户 OR user_id IS NULL」，匿名访客行（user_id 为 NULL）
-   * 在 anonymous 模式下**也可见** —— 那正是应用层 allowAnonymous 的语义，会让「非 system 通道
-   * 删不掉」这条断言变成空转。绑一个用户之后，anonymous 模式才真的看不见这一行。
+   * `userId` 只在 RLS 负对照里给：`app_monitor_user` 的 RESTRICTIVE 策略是「allow_all() OR user_id = 当前用户 OR user_id IS NULL」，匿名访客行（user_id 为 NULL） 在 anonymous 模式下**也可见** —— 那正是应用层 allowAnonymous 的语义，会让「非 system 通道删不掉」这条断言变成空转。绑一个用户之后，anonymous 模式才真的看不见这一行。
    */
   async function seedMonitorRow(
     deviceId: string,
@@ -251,8 +241,7 @@ describe('SysDevicePgPurgeService：90 天留存清理（on real PG）', () => {
     await seedMonitorRow(target, { lastActiveDaysAgo: 100, userId })
 
     // 运行时连接（walnut_app）没有 set_config system ⇒ 策略把 DELETE 过滤成 0 行。
-    // RETURNING 让「一行都没动」可观测 —— 否则 affected=0 与「语句没跑」不可区分。
-    // 注意返回形状：Postgres 驱动对非 SELECT 语句返回 `[rows, rowCount]` 二元组（实测
+    // RETURNING 让「一行都没动」可观测 —— 否则 affected=0 与「语句没跑」不可区分。注意返回形状：Postgres 驱动对非 SELECT 语句返回 `[rows, rowCount]` 二元组（实测
     // 0 行时是 `[[], 0]`），行数组在第一项 —— 这条在 purgeInactiveDevicesBefore 里踩过。
     const appChannelRaw = await appDataSource.query<Array<{ id: string }>>(
       'DELETE FROM app_monitor_user WHERE device_id = $1 RETURNING id',

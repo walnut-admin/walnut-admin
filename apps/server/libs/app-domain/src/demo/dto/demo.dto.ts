@@ -17,7 +17,7 @@ import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 import { ValueOf } from 'easy-fns-ts'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/demo.schema.ts，改名的 DemoConst /
+// 结构重构：schema/ 并入 dto/（原 schema/demo.schema.ts，改名的 DemoConst /
 // DemoObject 等私有辅助随基座类一并搬入），装饰器与字段本体零改动
 
 const DemoConst = {
@@ -132,8 +132,7 @@ export class AppDemoDTOBase extends WalnutAdminCommonBasicModel {
     },
     // 迁移回归修复（API 回归 A 段试点抓出）：precision: 4 是 Mongo 时代遗留
     // （IsPrecisionRight 要求小数部分恰好 4 位），而 phase2 已把 demo_number 列定稿为
-    // integer —— 整数过不了校验、带小数过不了 PG 落库，create/update 无任何可用负载。
-    // 按列型定稿改为 int 校验（base-repo int-spec 同一口径）。
+    // integer —— 整数过不了校验、带小数过不了 PG 落库，create/update 无任何可用负载。按列型定稿改为 int 校验（base-repo int-spec 同一口径）。
     validateOptions: {
       int: true,
     },
@@ -271,12 +270,12 @@ export class AppDemoDTOBase extends WalnutAdminCommonBasicModel {
     o3: boolean
   }
 
-  // 行级部门归属（数据权限二期批 2 的冗余列；批 4 起 update 明确 strip）。
+  // 行级部门归属（数据权限二期的冗余列；update 明确 strip）。
   // create 白名单不含它 —— 归属只由基类 create 回填，不接受入参。
   @WalnutAdminDecoratorFieldString({
     default: null,
     validateOptions: { nullable: true },
-    // 数据权限批 4 / B1：同 user.dto 的 deptId —— 未提交不能被物化成显式 null
+    // 数据权限 / B1：同 user.dto 的 deptId —— 未提交不能被物化成显式 null
     transformOptions: { req: { booleanString: false } },
     swaggerOptions: {
       title: 'dept id',
@@ -297,8 +296,7 @@ export class AppDemoDTO extends AppDemoDTOBase {
   }
 
   // PG 主键 id（uuid，phase2 4.20）：PG 实体是 POJO 无元数据，在 DTO 链头部补声明 ——
-  // @Expose 供响应序列化（ClassSerializerInterceptor excludeExtraneousValues 只放行
-  // Expose 字段，缺了它响应不带 id）与 RealPickType/RealPartialType 的键枚举；
+  // @Expose 供响应序列化（ClassSerializerInterceptor excludeExtraneousValues 只放行 Expose 字段，缺了它响应不带 id）与 RealPickType/RealPartialType 的键枚举；
   // 入参不从这里进（主键只走路由参数的 uuid pipe），可选性由 required: false + default: null + uuid nullable 表达，字段不写 ?（F-38）
   @Expose()
   @ApiProperty({ type: String, required: false, default: null })
@@ -307,8 +305,7 @@ export class AppDemoDTO extends AppDemoDTOBase {
 
   // IsMongoId → IsUUID 模板（B1 确立）：在 DTO 子类重声明同名字段，class-validator
   // 按 propertyName+type 去重、子类约束整体替换继承的 IsMongoId（实测 0.15 行为），
-  // swagger 示例同步换 uuid。declare 只免代码生成（不产生运行时字段），类型与
-  // 基座注解（随 PG 列型放开为 string）保持一致
+  // swagger 示例同步换 uuid。declare 只免代码生成（不产生运行时字段），类型与基座注解（随 PG 列型放开为 string）保持一致
   @Expose()
   @ApiProperty({
     type: String,
@@ -339,8 +336,7 @@ export class AppDemoDTOSafe extends AppDemoDTO {
   }
 }
 
-// list
-// L2 sort 白名单：createdAt/updatedAt 恒可排（基座时间列）；admin demo 列表页无任何
+// list L2 sort 白名单：createdAt/updatedAt 恒可排（基座时间列）；admin demo 列表页无任何
 // sorter（views/app/demo），只吃 builder 默认 createdAt DESC。demoNumber 等其余列无
 // 索引支撑也无业务排序诉求，剔除（demoString 虽有 uq_demo_string，但纯拍脑袋可排，同剔）
 export class AppDemoDTOListRequest extends CreateWalnutAdminRequestListDTO(
@@ -352,8 +348,7 @@ export class AppDemoDTOListResponse extends CreateWalnutAdminResponseListDTO(
   RealPartialType(AppDemoDTOSafe),
 ) {}
 
-// create
-// （A 段试点补齐：phase2 4.20 把数组列定稿 NOT NULL 且「应用侧必须显式给值」，但
+// create（A 段试点补齐：phase2 4.20 把数组列定稿 NOT NULL 且「应用侧必须显式给值」，但
 // create/update 的 pick 漏了全部数组字段 —— HTTP create 必撞 demo_string_array NOT NULL，
 // 迁移回归由 API 回归抓出后按列型定稿补上；数组校验自带 minSize: 1，显式给值即非空）
 export class AppDemoDTOCreateRequest extends RealPickType(AppDemoDTOSafe, [
@@ -377,8 +372,7 @@ export class AppDemoDTOCreateResponse extends AppDemoDTOSafe {}
 // read
 export class AppDemoDTOReadResponse extends AppDemoDTOSafe {}
 
-// update —— 全字段可选 + 真 PATCH 语义（preserveAbsent，2026-11 F2）：
-// 未提供的键保持 undefined，service 滤掉后未给列不进 UPDATE。
+// update —— 全字段可选 + 真 PATCH 语义（preserveAbsentF2）：未提供的键保持 undefined，service 滤掉后未给列不进 UPDATE。
 // deptId 在写白名单里刻意保留：基类的 `deptUpdatePolicy: 'strip'`（app_demo）负责
 // 把它从更新面剔除 —— 这条通道是「归属创建后不可改」的机械靶点，不是可写字段。
 export class AppDemoDTOUpdateRequest extends RealPartialType(

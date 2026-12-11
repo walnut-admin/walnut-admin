@@ -32,11 +32,11 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.USER,
-  // C2 / D5：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // C2：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
   // （Safe 继续只做请求派生基座，list 过滤面不受影响）
   DTO: SysUserDTOResponse,
   // list 行不是完整 SysUserDTOResponse：controller 返回的 SysUserDTOListResponse 只 pick
-  // id/userName/nickName/status/createdAt/updatedAt/roles_count（P2-6 偏差 2）。
+  // id/userName/nickName/status/createdAt/updatedAt/roles_count（偏差 2）。
   // 把真实响应类交给 list 装饰器，swagger 行 schema 才与 wire 一致。
   listResponseDTO: SysUserDTOListResponse,
 })
@@ -46,7 +46,7 @@ const {
  * `ctx.dbSession` → `ctx.em`（WalnutTxContext 双引擎上下文，已迁侧取 em）；
  * 响应组装 `.toObject()` 移除（PG 实体即 POJO），统一 plainToInstance(DTO, entity)。
  *
- * P1-19（2026-10-28）：create / update 补 @WalnutTx —— 主行 + sys_user_role junction
+ * create / update 补 @WalnutTx —— 主行 + sys_user_role junction
  * 两腿必须原子（此前 junction 失败会留下「主行已提交、无角色绑定」的脏用户，
  * update 同理可半成功）。对照 role.controller 的写路径形态。
  */

@@ -7,8 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { SysMenuSharedService } from '../menu.shared.service'
 
-// P1-8 配套单测：sys_menu 空表边界（修复前两处 `[0].children` 解引用 → TypeError → 50000）。
-// 用最小 stub 构造服务，覆盖两条组装出口：
+// 配套单测：sys_menu 空表边界（修复前两处 `[0].children` 解引用 → TypeError → 50000）。用最小 stub 构造服务，覆盖两条组装出口：
 // - getCorePermissions(ALL)：permissionMenuTree[0] 为 undefined 时 indexMenuName 回 ''；
 // - getMenuTreeAndTreeWithoutTypeElement：fullTree[0] 为 undefined 时 fullTree 回 []。
 
@@ -16,7 +15,7 @@ function createService(options?: { rootMenus?: unknown[]; menus?: unknown[] }) {
   const menuRepo = {
     findAllMenus: async () => [],
     findAllRootMenus: async () => options?.rootMenus ?? [],
-    // P1-1：权限计算按 realm 过滤（默认 user.realm = admin）
+    // 权限计算按 realm 过滤（默认 user.realm = admin）
     findAllMenusByRealm: async () => [],
     findAllRootMenusByRealm: async () => options?.rootMenus ?? [],
   } as unknown as SysMenuRepositoryService
@@ -69,11 +68,10 @@ describe('menu shared service：空菜单表受控空形态（P1-8）', () => {
 })
 
 /**
- * visitor 产品语义（2026-12-11）：所有可见页面 + 只读权限。
- *
+ * visitor 产品语义：所有可见页面 + 只读权限。
  * 页面可见性：整域 `status=true && show=true` 菜单（visitor 不靠 role_menu）；
  * 权限串：业务角色权限（可写）+ visitor 只读后缀（从可见菜单派生）+ ALI STS。
- * AUTHZ-06 不回退：visitor 全菜单 ≠ 全权限串（写权限只能来自其他角色）。
+ * 不回退：visitor 全菜单 ≠ 全权限串（写权限只能来自其他角色）。
  */
 function createPermissionService(options: {
   roleNames: string[]

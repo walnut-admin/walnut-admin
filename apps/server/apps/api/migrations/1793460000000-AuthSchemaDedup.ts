@@ -3,25 +3,14 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * 低风险去重（2026-12-11 数据库审计的落地批次）。
+ * 低风险去重：`auth_client_policy.realm` 派生化 + 删无使用点索引 + 补 CHECK。
  *
- * 1. **`auth_client_policy.realm` 派生化**：realm 由 `client_type` 唯一推导
- *    （contract `getRealmByClientType`，映射是唯一规则），列本身是冗余真源 ——
- *    drop `(realm, client_type)` 唯一约束与 `realm` 列，改为 `client_type` 单列唯一。
- *    四行初始配置原样保留（只删冗余列，不重播种）。
- * 2. **删除无使用点的索引**：`idx_sys_user_realm`（用户查询按 id / userName）、
- *    `idx_sys_role_realm`（被 `uq_sys_role_realm_name` 的 realm 前缀覆盖）、
- *    `idx_rt_session`（会话列表按 user_id 取行后在应用层过滤，刷新按 jti / 设备）。
- * 3. **补 CHECK 约束**：`sys_user` / `sys_role` / `sys_menu` / `auth_refresh_token` /
- *    `sys_log_auth` 的 `realm` 封闭为 `('admin', 'app')`；`auth_refresh_token` /
- *    `sys_log_auth` 的 `client_type` 封闭为四端。UP 先清脏值（当前设计应无），
- *    再以 DO 块幂等建约束（`ADD CONSTRAINT` 不支持 IF NOT EXISTS）。
- *
- * 兼容口径：`realm` 仍保留在 `auth_refresh_token`（会话快照）与 `sys_log_auth`
- * （审计快照）；三处 realm 真源（`sys_user` / `sys_role` / `sys_menu`）不动。
- * 应用层同步：策略读取按 `client_type` 查行、realm 用映射推导（AuthClientPolicyService）。
- *
- * UP 幂等（IF EXISTS / IF NOT EXISTS / DO 块），本地库可重复执行；DOWN 对称恢复。
+ * - realm 由 `client_type` 唯一推导（contract `getRealmByClientType`），drop
+ *   `(realm, client_type)` 唯一约束与 `realm` 列，改 `client_type` 单列唯一；
+ *   四行初始配置原样保留。
+ * - 删除 `idx_sys_user_realm` / `idx_sys_role_realm` / `idx_rt_session`（均无使用点）。
+ * - `realm` 与 `client_type` 在快照/审计表保留，三处 realm 真源不动；UP 先清脏值，
+ *   再用 DO 块幂等建 CHECK，DOWN 对称恢复。
  */
 const REALM_CHECK = `realm IN ('admin', 'app')`
 const CLIENT_TYPE_CHECK = `client_type IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app')`

@@ -3,7 +3,7 @@ import type { FilterOp, SortOrder } from '@walnut/contract'
 import type { Dayjs } from 'dayjs'
 
 /**
- * 缓存监控列表的**结构类型**（libs 解耦批 2）。
+ * 缓存监控列表的**结构类型**（libs 解耦）。
  *
  * `cache.service.list` 原先直接 import app 的 `AppMonitorCacheDTO` /
  * `AppMonitorCacheDTOListRequest` —— lib → app 反向依赖。DTO 是 app 的 swagger 契约
@@ -14,7 +14,7 @@ import type { Dayjs } from 'dayjs'
 
 /** 列表行：与 `AppMonitorCacheDTO` 的实例形状一致（逐字段同型） */
 export interface IWalnutAdminCacheListRow {
-  /** 稳定派生 id（契约收口 C2 / D6）：Redis 全量 key（带前缀），行身份而非展示键 */
+  /** 稳定派生 id（契约收口 C2）：Redis 全量 key（带前缀），行身份而非展示键 */
   id: string
   key: string
   valueBytes: number
@@ -38,7 +38,7 @@ export interface IWalnutAdminCacheListPage {
 
 /**
  * 过滤项：与 `CreateWalnutAdminRequestListDTO` 生成的 FilterDTO 兼容
- * （批次 4-A 起 list 入参是显式 filters，不再是 `query: Partial<Row>`）。
+ * （此后 list 入参是显式 filters，不再是 `query: Partial<Row>`）。
  */
 export interface IWalnutAdminCacheListFilter {
   field: string

@@ -7,22 +7,12 @@ import { stripComments } from './text-utils'
 
 /**
  * 错误演练 ErrorMap 全覆盖守卫（C4 / C0 review 挂账转正）。
- *
- * `libs/app-domain/src/error/error.controller.ts` 的 `GET /app/error/:code` 是**全站唯一**
- * 能按码点播错误的入口：它用一张 `ErrorMap` 把响应码映射到异常类，未命中的 key 会
- * `new undefined()` → 50000，把「这个码长什么样」的演练结果变成另一个错。
- *
- * 现实缺口：`NOT_FOUND_ROUTE_NOT_FOUND (40402)` 的异常类（`WalnutAdminExceptionRouteNotFound`）
- * 一直存在，但 ErrorMap 没登记 —— 演练 40402 得到 50000。ErrorMap 是 `Partial<Record<…>>`，
- * TS 不会报缺项；`error.api-spec.ts` 的码表是手抄清单，也会漏（C0 新增的 9 码当时就漏了）。
- *
+ * `libs/app-domain/src/error/error.controller.ts` 的 `GET /app/error/:code` 是**全站唯一**能按码点播错误的入口：它用一张 `ErrorMap` 把响应码映射到异常类，未命中的 key 会 `new undefined()` → 50000，把「这个码长什么样」的演练结果变成另一个错。
+ * 现实缺口：`NOT_FOUND_ROUTE_NOT_FOUND (40402)` 的异常类（`WalnutAdminExceptionRouteNotFound`） 一直存在，但 ErrorMap 没登记 —— 演练 40402 得到 50000。ErrorMap 是 `Partial<Record<…>>`，TS 不会报缺项；`error.api-spec.ts` 的码表是手抄清单，也会漏（C0 新增的 9 码当时就漏了）。
  * 本守卫的判据：**响应码 enum（除 20000 SUCCESS）的键集 == ErrorMap 的键集**。
  * 双向都要：少一个 = 演练 50000；多一个 = 映射到 enum 之外的码（类型上也不该存在）。
- * 且每个映射都要**机械实例化**核验 `new 类().getResponse().errCode === 映射键`（C4 review
- * P3-4）—— 只比键集的话，「40100 挂到 Forbidden（40300）」这种错位全绿。
- *
- * 实现口径与其余 drift spec 一致：纯 fs + 正则解析**源码文本**（不 import controller ——
- * 它会拉起 guards / pipes / contract 的整张图），enum 从 contract 运行期导入（值集真源）。
+ * 且每个映射都要**机械实例化**核验 `new 类().getResponse().errCode === 映射键`（C4 review）—— 只比键集的话，「40100 挂到 Forbidden（40300）」这种错位全绿。
+ * 实现口径与其余 drift spec 一致：纯 fs + 正则解析**源码文本**（不 import controller ——它会拉起 guards / pipes / contract 的整张图），enum 从 contract 运行期导入（值集真源）。
  */
 
 export const ERROR_CONTROLLER_FILE = resolve(
@@ -92,12 +82,8 @@ const ENUM_ERROR_CODES: readonly number[] = Object.values(WalnutAdminConstAppRes
 )
 
 /**
- * 映射类与码键的**机械对齐**（C4 review P3-4）：`new 类().getResponse().errCode` 必须
- * 等于 ErrorMap 的键。只查键覆盖的话，`40100: WalnutAdminExceptionForbidden` 这种「键对、
- * 类错位」会全绿 —— 演练 40100 实际吐出 40300，前端按 40100 的分支永远走不到。
- *
- * 类从 `@walnut-server/exceptions` 运行期注册表取（index 已 re-export 全部子模块）；找不到
- * 类 / 构造失败一律报错，不静默跳过。类实例化在测试里约 1.5s，可接受。
+ * 映射类与码键的**机械对齐**（C4 review）：`new 类().getResponse().errCode` 必须等于 ErrorMap 的键。只查键覆盖的话，`40100: WalnutAdminExceptionForbidden` 这种「键对、类错位」会全绿 —— 演练 40100 实际吐出 40300，前端按 40100 的分支永远走不到。
+ * 类从 `@walnut-server/exceptions` 运行期注册表取（index 已 re-export 全部子模块）；找不到类 / 构造失败一律报错，不静默跳过。类实例化在测试里约 1.5s，可接受。
  */
 export function collectErrorMapClassProblems(
   entries: readonly IErrorMapEntry[],

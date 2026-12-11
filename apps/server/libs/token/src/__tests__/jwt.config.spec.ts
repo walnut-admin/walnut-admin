@@ -3,15 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { JwtConfigClass } from '../jwt.config'
 
 /**
- * F-42（验签算法钉死，libs/token 侧）：JwtConfigClass 是 `@walnut-server/token` 的
- * JwtModule.registerAsync 选项工厂，`AppTokenService.verifyAccessToken`、socket 握手、
- * 以及所有 `jwtService.verifyAsync(...)` 都吃这份 options。
- *
- * 守三件事：
- * 1) verifyOptions 里 algorithms 只有 HS256（对称 secret 场景不许按 token header 的 alg 走）；
+ * F-42（验签算法钉死，libs/token 侧）：JwtConfigClass 是 `@walnut-server/token` 的 JwtModule.registerAsync 选项工厂，`AppTokenService.verifyAccessToken`、socket 握手、以及所有 `jwtService.verifyAsync(...)` 都吃这份 options。
+ * 守三件事：1) verifyOptions 里 algorithms 只有 HS256（对称 secret 场景不许按 token header 的 alg 走）；
  * 2) signOptions 里**没有** algorithm —— 签发逻辑一个字没改（默认就是 HS256）；
- * 3) 对照组：同一把 secret 但用 HS512 签发的 token 被拒；不带 verifyOptions 的裸
- *    JwtService 会接受它 —— 证明拒绝来自本文件的 algorithms，而不是 jsonwebtoken 的默认行为。
+ * 3) 对照组：同一把 secret 但用 HS512 签发的 token 被拒；不带 verifyOptions 的裸 JwtService 会接受它 —— 证明拒绝来自本文件的 algorithms，而不是 jsonwebtoken 的默认行为。
  */
 
 const ACCESS_SECRET = 'jwt-config-spec-access-secret-0123456789'

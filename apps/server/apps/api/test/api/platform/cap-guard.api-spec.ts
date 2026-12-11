@@ -16,42 +16,12 @@ import { signCookieValue } from '../helpers/signed-cookie'
 
 /**
  * CAP guard 的**凭据形态出口（40111）**与两条腿（JWT 前后各挂一次同一个 guard 类）。
- *
  * ── 为什么这份文件必须存在 ───────────────────────────────────────────────────
- * 40111（BotVerifyFailed）在 2026-10-29 之前是**死码**：`throw new YouAreBot()` 写在
- * `performCapVerification` 的 try 里，被同一函数的 catch 吞成 `return false`，客户端
- * 永远只能看到 40116/40117（cap.guard.ts:227-247 的注释记着这笔）。救回来之后，
- * 它一直是**零接口覆盖**：单测（libs/guards 的 cap.guard.spec.ts）盖住了分支，但没有一条
- * 真实 HTTP 链路证明「签名合法 + 内容不是 cap.js token」能走到 40111。
- *
- * 这一条一旦退化（40111 → 40116），前端 `/not-allowed` 流程**永不触发**，且没有任何现有
- * 用例会红 —— 本文件就是防这个静默退化。
- *
+ * 40111（BotVerifyFailed）此前是**死码**：`throw new YouAreBot()` 写在 `performCapVerification` 的 try 里，被同一函数的 catch 吞成 `return false`，客户端永远只能看到 40116/40117（cap.guard.ts:227-247 的注释记着这笔）。救回来之后，它一直是**零接口覆盖**：单测（libs/guards 的 cap.guard.spec.ts）盖住了分支，但没有一条真实 HTTP 链路证明「签名合法 + 内容不是 cap.js token」能走到 40111。这一条一旦退化（40111 → 40116），前端 `/not-allowed` 流程**永不触发**，且没有任何现有用例会红 —— 本文件就是防这个静默退化。
  * ── 关键前提：签名必须算对（helpers/signed-cookie.ts）────────────────────────
- * cookie-parser 对「带 s: 前缀但签名错」的值返回 `false`，对「没有 s: 前缀」的值整条丢弃
- * （signedCookies 里连键都没有）。两种都退化到 guard 的「token 缺失」分支 ⇒ 40116/40117。
- * 所以到达**形态校验**的唯一通路是「HMAC 正确的 signed cookie + 不是 cap.js token 的内容」。
- * 见 helpers/signed-cookie.ts 的逐字节复刻说明；负对照 A 就是把这条前提拆掉。
- *
+ * cookie-parser 对「带 s: 前缀但签名错」的值返回 `false`，对「没有 s: 前缀」的值整条丢弃（signedCookies 里连键都没有）。两种都退化到 guard 的「token 缺失」分支 ⇒ 40116/40117。所以到达**形态校验**的唯一通路是「HMAC 正确的 signed cookie + 不是 cap.js token 的内容」。见 helpers/signed-cookie.ts 的逐字节复刻说明；负对照 A 就是把这条前提拆掉。
  * ── 两条腿怎么分开断言（重要，别把这条用例读成「只在 JWT 前测了一次」）────────
- * 同一个 `WalnutAdminGuardCap` 类在 app.module.ts 的 APP_GUARD 里挂了两次（#5 pre-auth、
- * #8 post-auth）。它读的东西里有三样与「腿」相关：cookie（两腿相同）、
- * `request.risk.comprehensive.recommendation`（pre-auth 腿读 pre-auth 的评估、post-auth 腿读
- * 合并后的评估）、`request.user`（只有 post-auth 腿有值）。
- *
- * **现状（钉住，不是缺陷）**：凭据形态非法时，pre-auth 腿必然先拒 —— 两腿读同一枚 cookie，
- * 后挂的那一挂不可能比先挂的先看到它。所以 40111 在两条腿上的**响应码完全相同**，
- * 靠 body.code 无法区分是谁拒的。能区分腿的是**成功路径上的 handled 标记维度**：
- * - pre-auth 腿的 critical factor 是 `DEVICE_NEW`（stage=pre-auth）⇒ 标记落在
- *   `risk:challenge:device:<deviceId>:DEVICE_NEW`（只有 deviceId，没有 userId）；
- * - post-auth 腿的 critical factor 是 `USER_DEVICE_UNTRUSTED`（stage=post-auth）⇒ 标记落在
- *   `risk:challenge:user-device:<userId>:<deviceId>:USER_DEVICE_UNTRUSTED` ——
- *   `generateRecommendation` 在 post-auth 阶段且 `userId` 缺失时直接返回空
- *   （risk.service.ts:263-266），所以**这个键只有 post-auth 腿能写出来**。
- * 两个键就是「两条腿都真的执行了」的可观测证据，比在同一个 40111 上写两遍更有信息量。
- *
- * ── 消息面不能当判据 ────────────────────────────────────────────────────────
- * 40111/40116/40117 的 msg 走 i18n，断言只用 `body.code` 精确值 + Redis 副作用。
+ * 同一个 `WalnutAdminGuardCap` 类在 app.module.ts 的 APP_GUARD 里挂了两次（#5 pre-auth、#8 post-auth）；两腿读同一枚 cookie，非法凭据必然由 pre-auth 腿先拒。
  */
 
 describe('CAP guard：40111 形态校验 / 两条腿 / DEVICE_NEW handled 标记', () => {
@@ -66,7 +36,7 @@ describe('CAP guard：40111 形态校验 / 两条腿 / DEVICE_NEW handled 标记
 
   const CAP = WalnutAdminConstCookieKeys.CAPJS_TOKEN
 
-  /** 「让 CAP 走真验」的端点：CAP-active、DeviceFree、匿名可达（root 的 GET /） */
+  /** 「让 CAP 走真验」的端点：CAP-active、DeviceFree、匿名可达（root 的 GET） */
   const capActiveAnonymous = () => api.apiPath('/')
   /** 已登录态的 CAP-active 端点（非 CapFree / 非 SignFree，与 guard-matrix 同款） */
   const capActiveAuthed = () => api.apiPath('/system/user/lock/read')

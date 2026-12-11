@@ -3,23 +3,13 @@ import * as process from 'node:process'
 
 /**
  * 集成测试 run 身份 —— 每轮 `test:integration` / `test:e2e` 一个独立命名空间。
- *
  * ## 为什么不再用一个共享库名
- *
- * 旧口径是所有 run 共用 `walnut-admin-integration`，globalSetup 一进来就
- * `DROP DATABASE ... WITH (FORCE)`。一次中断 run 的**延迟 teardown** 会把下一轮
- * （甚至用户手动在跑的另一轮）的库从脚下删掉 —— 2026-11 实测整轮 76 个文件失败。
+ * 旧口径是所有 run 共用 `walnut-admin-integration`，globalSetup 一进来就 `DROP DATABASE ... WITH (FORCE)`。一次中断 run 的**延迟 teardown** 会把下一轮（甚至用户手动在跑的另一轮）的库从脚下删掉 —— 实测整轮 76 个文件失败。
  * 现在每轮生成 `walnut_admin_it_<timestamp>_<pid>_<rand>`：
- * - 数据库名唯一 ⇒ teardown 只会 drop 自己那一轮；延迟 teardown 删不到新 run 的库；
- * - 同一台 PG 上可并发跑 `test:integration` 与 `test:e2e`（各自一套库）；
- * - 崩溃留下的库由下一轮 globalSetup 在 advisory lock 下按「超过时限 + 无活动连接」回收。
- *
+ * 数据库名唯一 ⇒ teardown 只会 drop 自己那一轮；延迟 teardown 删不到新 run 的库；同一台 PG 上可并发跑 `test:integration` 与 `test:e2e`（各自一套库）；崩溃留下的库由下一轮 globalSetup 在 advisory lock 下按「超过时限 + 无活动连接」回收。
  * ## 一致性传递
- *
- * run 身份由 **globalSetup（vitest 主进程）** 生成并写入 `process.env`：
- * `WALNUT_IT_RUN_ID` / `WALNUT_IT_DATABASE_NAME` / `APP_REDIS_DB` / `APP_CACHE_PREFIX`。
- * `setupFiles`（worker 进程）只读取，不再自行生成 —— 两个进程各自生成会指向不同的库。
- * 缺失时 fail-fast（见 `integrationRunIdentity`），绝不回退到 dev 库名。
+ * run 身份由 **globalSetup（vitest 主进程）** 生成并写入 `process.env`：`WALNUT_IT_RUN_ID` / `WALNUT_IT_DATABASE_NAME` / `APP_REDIS_DB` / `APP_CACHE_PREFIX`。
+ * `setupFiles`（worker 进程）只读取，不再自行生成 —— 两个进程各自生成会指向不同的库。缺失时 fail-fast（见 `integrationRunIdentity`），绝不回退到 dev 库名。
  */
 
 /** PG 库名前缀（孤儿扫描与 teardown 防呆的唯一判据） */

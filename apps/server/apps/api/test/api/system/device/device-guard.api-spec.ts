@@ -18,25 +18,11 @@ import { signCookieValue, unsignCookieValue } from '../../helpers/signed-cookie'
 
 /**
  * B 路 · Device 家族：Device guard 的**接口级**现状与两条零覆盖的修复腿（真实 HTTP 全链）。
- *
  * 与既有覆盖的分工：
- * - `system/device/device.api-spec.ts`：initial / read / list / lock-ban 四件的业务面；
- * - `platform/guard-matrix.api-spec.ts`：封禁/锁定拒绝面 40606/40607、单测级形态判据、
- *   以及 G8「IP 变化顺序 3 次请求」；
- * - `libs/guards/.../device.guard.spec.ts`（本批新增）：guard 单测（短路 / 形态 / 回源 / 续期窗口）；
- * - 本文件补的是**只有真实 HTTP + 真 cookie 签名才拿得到**的四条：
- *
- * 1. **P0-1 滑动续期（此前零覆盖）**：删掉续期时间闸 ⇒ 请求必须带 `Set-Cookie: DEVICE_ID`；
- *    紧接着第二次**不**再带（证明窗口标记真的生效）。这是「第 31 天全站 40605、连登录都进不去」
- *    那条死锁的后端修复 —— 破了它没有任何用例会红。
- * 2. **签名有效 + 库里没有行 ⇒ 40605**（`device.guard.ts:115-121`）：用 `signCookieValue`
- *    签一枚签名合法、形态合法、服务端却查不到行的值。「90 天 purge 删了行 + 浏览器 cookie 还在」
- *    就是这个真实用户态。带 A/B 对照：同一条 cookie 在行还在时**不是** 40605。
- * 3. **`sys_device.active = false` 分支现状（按现状钉住，不是期望）**：guard 只判 banned/locked，
- *    `active` 进缓存但无人消费 ⇒ 仍放行 20000。注释里写明这是现状。
- * 4. **IP 变化的 murlock 去重**：同一 (deviceId, 新 IP) 并发 3 路 ⇒ locationHistory 只写一条。
- *    （G8 覆盖的是顺序 3 次；并发才是锁 + 锁内复核真正要挡住的读改写丢失。）
- *
+ * `system/device/device.api-spec.ts`：initial / read / list / lock-ban 四件的业务面；`platform/guard-matrix.api-spec.ts`：封禁/锁定拒绝面 40606/40607、单测级形态判据、以及 G8「IP 变化顺序 3 次请求」；
+ * `libs/guards/.../device.guard.spec.ts`（本批新增）：guard 单测（短路 / 形态 / 回源 / 续期窗口）；本文件补的是**只有真实 HTTP + 真 cookie 签名才拿得到**的四条：1. ** 滑动续期（此前零覆盖）**：删掉续期时间闸 ⇒ 请求必须带 `Set-Cookie: DEVICE_ID`；紧接着第二次**不**再带（证明窗口标记真的生效）。这是「第 31 天全站 40605、连登录都进不去」那条死锁的后端修复 —— 破了它没有任何用例会红。
+ * 2. **签名有效 + 库里没有行 ⇒ 40605**（`device.guard.ts:115-121`）：用 `signCookieValue` 签一枚签名合法、形态合法、服务端却查不到行的值。「90 天 purge 删了行 + 浏览器 cookie 还在」就是这个真实用户态。带 A/B 对照：同一条 cookie 在行还在时**不是** 40605。
+ * 3. **`sys_device.active = false` 分支现状（按现状钉住，不是期望）**：guard 只判 banned/locked，`active` 进缓存但无人消费 ⇒ 仍放行 20000。注释里写明这是现状。
  * 全部断言只读**可观测行为**：`body.code` 精确值 / `Set-Cookie` / PG 行 / Redis 键。
  * 时间语义只用「续期窗口开/关」这种配置量（maxAge 的 80%），没有 `Date.now()` 差值判据。
  */
@@ -172,7 +158,7 @@ describe('B 路 · Device 家族：滑动续期 / 签名有效但无行 / active
   }
 
   // ==========================================================================
-  // 1. P0-1 滑动续期（此前零覆盖）
+  // 1. 滑动续期（此前零覆盖）
   // ==========================================================================
   describe('P0-1：DEVICE_ID cookie 滑动续期（窗口闸）', () => {
     it('删掉续期标记 ⇒ 请求带 Set-Cookie DEVICE_ID（maxAge 拉满）；紧接着第二次不再带', async () => {

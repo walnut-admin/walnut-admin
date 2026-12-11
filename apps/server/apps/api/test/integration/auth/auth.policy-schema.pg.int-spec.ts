@@ -6,15 +6,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
 
 /**
- * 179346（2026-12-11 数据库审计去重）的库级判据：
- *
- * - `auth_client_policy.realm` 列已删除，realm 由 `client_type` 推导；
- * - 唯一键是 `client_type` 单列（`uq_client_policy_client_type`），同 clientType 不能两行；
- * - 四端初始策略仍可读（经真实 Repository / Service 读，不是直接查列）；
- * - 新增的 CHECK 约束真实存在于五张表上。
- *
- * 迁移的 up / down / 重复 up 可逆性由 globalSetup 的 `runMigrations → undo 全部 →
- * 重跑` 覆盖（每个 integration run 都会走一遍）。
+ * 179346（数据库审计去重）的库级判据：
+ * `auth_client_policy.realm` 列已删除，realm 由 `client_type` 推导；
+ * 唯一键是 `client_type` 单列（`uq_client_policy_client_type`），同 clientType 不能两行；
+ * 四端初始策略仍可读（经真实 Repository / Service 读，不是直接查列）；
+ * 新增的 CHECK 约束真实存在于五张表上。
+ * 迁移的 up / down / 重复 up 可逆性由 globalSetup 的 `runMigrations → undo 全部 → 重跑` 覆盖（每个 integration run 都会走一遍）。
  */
 describe('179346 auth schema dedup (on real PG)', () => {
   let app: INestApplication

@@ -3,27 +3,12 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * 数据权限一期 —— `sys_role.data_scope` + `app_demo.created_by`。
+ * 数据权限一期：`sys_role.data_scope` + `app_demo.created_by`。
  *
- * 结构真源：`apps/docs/src/zh-CN/content/plans/data-scope-design.md` §4（一期推荐方案）与 §5（改动面）。
- * 三档枚举与 `libs/const/src/app/dataScope.ts` 的 `WalnutAdminConstDataScope` 同源：
- * 1 = ALL / 2 = SELF / 3 = CUSTOM。DDL 用 `smallint + CHECK`（不做 PG 原生 ENUM：
- * 值集变更要走 ALTER TYPE，phase2 2.2 已定）。CHECK 的文本形态与
- * `common/dto/dto-entity.drift.spec.ts` 的枚举三方守卫解析格式对齐
- * （`CONSTRAINT ck_<table>_<col> CHECK (<col> IN (...))`），后续把守卫扫描面扩到
- * 全部 migration 时不会被判成形状漂移。
- *
- * 回填口径（两类角色与默认值不同）：
- * - root：1（ALL，root 恒全量；显式回填而不是只依赖 DEFAULT，便于审计时一眼看出）；
- * - visitor：2（SELF）—— permission.guard 对 visitor 放行**所有** `:list` / `:read`
- *   权限串，若 visitor 落到默认 ALL，注册表里的业务表（sys_user / sys_log_* 等）
- *   会对游客变成全量可读；游客账号本身没有业务行，SELF 等价于「看不到任何他人数据」。
- *   这条回填同时写进 `db/seed/sys_role.json`（新装环境由 seed 带出同值）。
- * - 其余角色走列默认 1（保持既有行为：数据权限上线不缩小任何现有角色的可见面）。
- *
- * app_demo.created_by 是数据权限的**示范 owner 列**（demo 是模板示范表）：
- * 可空（历史行没有创建者）、松引用（不建 FK，对齐 phase2 的审计列口径），
- * 部分索引服务 SELF/CUSTOM 的 `created_by = / IN` 过滤。
+ * 结构真源：`apps/docs/src/zh-CN/content/plans/data-scope-design.md` §4 / §5。
+ * 三档 1=ALL / 2=SELF / 3=CUSTOM，用 `smallint + CHECK`（值集变更不走 ALTER TYPE）。
+ * 回填：root=ALL、visitor=SELF（visitor 放行所有 list/read，落到 ALL 会全量可读），
+ * 其余角色保持默认 1。`app_demo.created_by` 是可空松引用，partial index 服务 SELF/CUSTOM。
  */
 export const DATA_SCOPE_PHASE1_UP: string[] = [
   // ============================================================

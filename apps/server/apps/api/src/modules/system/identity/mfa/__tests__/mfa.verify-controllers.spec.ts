@@ -6,7 +6,7 @@ import { SysUserMfaTotpController } from '../totp.controller'
 import { SysUserMfaWebauthnController } from '../webauthn.controller'
 
 /**
- * P2 收口（2026-12-11）：totp / webauthn verify 的端上下文解析同样先于轮换。
+ * 收口：totp / webauthn verify 的端上下文解析同样先于轮换。
  *
  * 两个 controller 单测钉「非法 clientType 在 service 调用之前失败」；HTTP 全链的
  * 40099 + RT 行不变证据见 authz-p0.api-spec（mfa-client-context-before-rotation）。

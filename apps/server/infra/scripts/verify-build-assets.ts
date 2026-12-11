@@ -1,30 +1,12 @@
 /**
  * 构建后产物断言（挂在 `pnpm build` / `pnpm build:stage` 的尾巴上）。
  *
- * 背景一（静态资产）：Nest CLI 的 assets manager 用 tsconfig 的 effective rootDir 当 strip
- * root，而 SWC 产物布局由 `outDir + sourceRoot` 决定 —— 两者一旦不一致，i18n / public / views
- * 会被静默拷到 `dist/apps/api/src/apps/server/apps/api/src/...` 这类错误目录。
- * 2026-10 的实际后果：API 启动与业务路由都「看起来正常」（异常过滤器把 ENOENT 兜成
- * HTTP 200 + body code=50000，compose healthcheck 也不校验响应体），缺陷只会以 ERROR
- * 日志与缺失的邮件模板 / i18n 文案暴露 —— 因此必须在构建期红，不能拖到运行期才发现。
- *
- * 背景二（别名与入口）：`@walnut-server/*` / `@/*` 是编译期别名（tsconfig paths，Nest CLI 会
- * 自动注入 SWC）。它们**一旦漏注入**，SWC 不会报错，只是把 specifier 原样留在产物里（ESM 的
- * `import ... from` 或 CJS 的 `require(...)`），产物在启动时才 MODULE_NOT_FOUND。同理，某个
- * lib 的入口没落盘（filenames 漏了目录）也不会让构建失败。本脚本因此同时断言：
- *   - 产物里没有任何未改写的 `@walnut-server/…` / `@/…` 导入（import / require 两种形态）；
- *   - 根 tsconfig paths 推出的每个 lib 都有 `dist/libs/<name>/src/index.js`；
- *   - 每个构建入口（api / worker 的 `main.js`）都在，且是 ESM 语法；
- *   - package.json 的 `type` 是 `module`，且 dist 下相对 specifier 全部带 Node ESM 可解析扩展名。
- * 这组断言是「paths 单真源 + filenames 折叠 + ESM 产物格式」的**产物级**验收判据：
- * 配置改错了，这里红，而不是等到线上 502。
- *
- * 用法（在 apps/server 下）：node infra/scripts/verify-build-assets.ts <dist 根目录>
- *   pnpm build       -> ... && node infra/scripts/verify-build-assets.ts dist
- *   pnpm build:stage -> ... && node infra/scripts/verify-build-assets.ts dist-stage
- *
- * Node 24 原生类型剥离执行（仓库禁 .mjs / .cjs）。检查逻辑抽成纯函数便于单测
- * （apps/api/test/architecture/verify-build-assets.spec.ts）。
+ * 静态资产：Nest assets manager 的 strip root 与 SWC 的 outDir/sourceRoot 不一致时，i18n /
+ * public / views 会被静默拷到错误目录，缺陷只以 ERROR 日志与缺失文案暴露，所以构建期必须红。
+ * 别名与入口：`@walnut-server/*` / `@/*` 漏注入时 SWC 不报错、产物启动才 MODULE_NOT_FOUND；
+ * 因此同时断言无未改写别名、每个 lib 有 `dist/libs/<name>/src/index.js`、入口存在且是 ESM、
+ * package.json type=module 且相对 specifier 带扩展名。用法：
+ * `node infra/scripts/verify-build-assets.ts <dist>`。
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -58,8 +40,7 @@ export const REQUIRED_ENTRIES = [
  * 编译期别名在产物里的残留形态。`from '…'` 在 CJS 产物里通常已经被改写成 require，但
  * dynamic import / 手写 `require` 的形态也要拦，所以两组都留。
  * 注释里出现裸别名（如文档示例）不算泄漏 —— 这里匹配的是**导入语句**。
- * `from\s*` 而不是 `from\s+`：minify 后的产物是 `from"…"`（无空格），P1 翻转后产物门禁
- * 要在压缩形态上也成立。
+ * `from\s*` 而不是 `from\s+`：minify 后的产物是 `from"…"`（无空格），压缩形态也要成立。
  */
 const ALIAS_LEAK_PATTERNS = [
   /require\(\s*["']@walnut-server\//,
@@ -189,7 +170,7 @@ export function checkEsmSpecifiers(distRoot: string): string[] {
   return problems
 }
 
-/** 断言 package.json 的 `type` 是 `module`（P1 翻转后 dist 下的 `.js` 才会被当成 ESM）。 */
+/** 断言 package.json 的 `type` 是 `module`（dist 下的 `.js` 才会被当成 ESM）。 */
 export function checkPackageType(packageJsonPath: string): string[] {
   if (!existsSync(packageJsonPath)) return [`缺少 package.json：${packageJsonPath}`]
 
@@ -237,7 +218,6 @@ export function checkEntryEsmSyntax(
 /**
  * 全量产物断言（package type + 资产 + 入口 + lib index + 别名改写 + ESM specifier + 入口 ESM
  * 语法），返回问题行清单。空数组 = 产物形状与配置契约一致。
- *
  * `packageJsonPath` 显式传入（`main()` 给 `process.cwd()/package.json`），让本函数保持可单测：
  * spec 用 tmp 目录里的 fixture manifest，不依赖运行 spec 时的 cwd。
  */
@@ -258,7 +238,7 @@ export function checkBuildOutput(
   for (const file of collectAliasLeaks(distRoot))
     problems.push(`产物仍含未改写的编译期别名导入：${file}`)
 
-  // ESM 产物格式三判据（P1 起产物是 ESM；`public/**` 的静态资源不参与 specifier 扫描）
+  // ESM 产物格式三判据（产物是 ESM；`public/**` 的静态资源不参与 specifier 扫描）
   for (const problem of checkEsmSpecifiers(distRoot)) problems.push(problem)
   for (const problem of checkEntryEsmSyntax(distRoot)) problems.push(problem)
 

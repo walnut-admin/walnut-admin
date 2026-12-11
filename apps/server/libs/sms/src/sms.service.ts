@@ -19,15 +19,9 @@ export class AppSmsService implements OnModuleInit {
 
   /**
    * F-29（CQ-014）：验证码短信投递失败必须可观测。
-   *
-   * 入队是 fire-and-forget（HTTP 早已 200），而验证码任务此前是 `removeOnFail: true`
-   * + 无失败日志 —— 3 次重试失败后 job 被删掉，用户收不到短信且服务端无痕迹。两处配套：
-   * - 入队选项改 `removeOnFail: false`（见 sendVerifyCodeTextMessage）：job 留在 Bull 的
-   *   failed 集合里可排查/重放；
-   * - 本方法订阅队列 `failed` 事件补错误日志（零新增依赖）。
-   *
-   * 日志只打 jobId / name / 已重试次数 / 错误摘要：`job.data` 带验证码与手机号，
-   * 落盘等于把 OTP 爆破面从「猜 6 位数」退化成「读日志」（F-06 同口径）。
+   * 入队是 fire-and-forget（HTTP 早已 200），而验证码任务此前是 `removeOnFail: true`+ 无失败日志 —— 3 次重试失败后 job 被删掉，用户收不到短信且服务端无痕迹。两处配套：
+   * 入队选项改 `removeOnFail: false`（见 sendVerifyCodeTextMessage）：job 留在 Bull 的 failed 集合里可排查/重放；本方法订阅队列 `failed` 事件补错误日志（零新增依赖）。
+   * 日志只打 jobId / name / 已重试次数 / 错误摘要：`job.data` 带验证码与手机号，落盘等于把 OTP 爆破面从「猜 6 位数」退化成「读日志」（F-06 同口径）。
    */
   onModuleInit() {
     this.smsQueue.on('failed', (job: Job, error: Error) => {
@@ -73,7 +67,7 @@ export class AppSmsService implements OnModuleInit {
         verifyCode,
         expireSeconds,
         lang,
-        // P0-7：bizId 的缓存作用域必须与发码方一致（登录 visitor / 登录态 user + purpose）
+        // bizId 的缓存作用域必须与发码方一致（登录 visitor / 登录态 user + purpose）
         userId: meta?.userId,
         purpose: meta?.purpose,
       },

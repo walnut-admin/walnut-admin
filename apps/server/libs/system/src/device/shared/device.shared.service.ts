@@ -51,10 +51,7 @@ export class SysDeviceSharedService {
 
   /**
    * @description 批量启用/停用设备（设备活性 cron 的批量腿）
-   *
-   * DB 写入与缓存双写都是「与设备数无关的固定次数」：DB 按块 UPDATE，缓存按 20 路
-   * 有界并发写（不允许 `Promise.all(全量)` 把连接池打爆）。
-   *
+   * DB 写入与缓存双写都是「与设备数无关的固定次数」：DB 按块 UPDATE，缓存按 20 路有界并发写（不允许 `Promise.all(全量)` 把连接池打爆）。
    * @returns 实际更新行数
    */
   async updateDeviceActiveByIds(deviceIds: string[], active: boolean) {
@@ -104,7 +101,6 @@ export class SysDeviceSharedService {
 
   /**
    * 检查设备是否有位置跳变（异地登录检测）
-   *
    * @param deviceId - Device ID
    * @param threshold - 位置变化阈值（默认：国家不同即为跳变）
    * @returns 是否发生位置跳变

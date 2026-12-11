@@ -17,17 +17,11 @@ import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B4 app_key 轻量用例（phase2 4.23 / phase3-plan §1 B4）：
- * - initFirst：首个 key 落库（uuid 主键 / meta jsonb）+ 唯一性语义（同类型二钻抛
- *   DataExists；uq_key 唯一索引由 DB 兜底）；
- * - rotate：ctx.em 透传路径 —— 当期 ACTIVE 置 DEPRECATED、新 key version+1，事务内
- *   同回滚（rotation 内没有可回滚的中间态暴露）；
- * - rotateForCronJob：手动 Mongo session 事务改 repo.transactional 后语义不变 ——
- *   未到期不转、到期才转、转完当期换人；
- * - getCurrentActiveKey：version 最大的 ACTIVE 行（idx_app_key_status 过滤 + version 排序）。
- *
- * 消费方兼容锚点：security/rsa 的请求解密走 getCurrentActiveKey 的实体 meta（P0-6 后
- * getCurrent 只出公钥）、techniques/task 只调 rotateForCronJob —— 两者出参/行为面本套
- * 用例即守卫。
+ * initFirst：首个 key 落库（uuid 主键 / meta jsonb）+ 唯一性语义（同类型二钻抛 DataExists；uq_key 唯一索引由 DB 兜底）；
+ * rotate：ctx.em 透传路径 —— 当期 ACTIVE 置 DEPRECATED、新 key version+1，事务内同回滚（rotation 内没有可回滚的中间态暴露）；
+ * rotateForCronJob：手动 Mongo session 事务改 repo.transactional 后语义不变 ——未到期不转、到期才转、转完当期换人；
+ * getCurrentActiveKey：version 最大的 ACTIVE 行（idx_app_key_status 过滤 + version 排序）。
+ * 消费方兼容锚点：security/rsa 的请求解密走 getCurrentActiveKey 的实体 meta（此后 getCurrent 只出公钥）、techniques/task 只调 rotateForCronJob —— 两者出参/行为面本套用例即守卫。
  */
 describe('B4 app_key (on real PG)', () => {
   let app: INestApplication
@@ -56,7 +50,7 @@ describe('B4 app_key (on real PG)', () => {
     expect(created!.version).toBe(1)
     expect(created!.status).toBe('ACTIVE')
     expect(created!.meta!.publicKeyPem).toContain('BEGIN PUBLIC KEY')
-    // P0-6 纵深防御：返回副本源码级剔除私钥（不依赖序列化器单防线）
+    // 纵深防御：返回副本源码级剔除私钥（不依赖序列化器单防线）
     expect(created!.meta).not.toHaveProperty('privateKeyPem')
     expect(created!.validEnd!.getTime()).toBeGreaterThan(Date.now())
 
@@ -67,11 +61,11 @@ describe('B4 app_key (on real PG)', () => {
     )
     expect(row[0]?.meta.privateKeyPem).toContain('BEGIN PRIVATE KEY')
 
-    // 消费方只读面：getCurrent 出参形态（P0-6：HTTP 视图只含公钥，私钥留实体通道）
+    // 消费方只读面：getCurrent 出参形态（HTTP 视图只含公钥，私钥留实体通道）
     const current = await keyService.getCurrent(AppKeyTypeConst.RSA_PAIR)
     expect(current.publicKeyPem).toBe(created!.meta!.publicKeyPem)
     expect(current).not.toHaveProperty('privateKeyPem')
-    // 实体通道：initFirst 返回的是公开副本（P0-6 纵深防御），DB 实体仍持有自己的私钥
+    // 实体通道：initFirst 返回的是公开副本（纵深防御），DB 实体仍持有自己的私钥
     expect(
       (await keyService.getCurrentActiveKey(AppKeyTypeConst.RSA_PAIR))!.meta!.privateKeyPem,
     ).toContain('BEGIN PRIVATE KEY')
@@ -171,8 +165,7 @@ describe('B4 app_key (on real PG)', () => {
 
     // 只产生一个 v+1：后进者等锁后重读到先者新插入的 ACTIVE 行（未到期）→ 跳过，
     // 不会把新 key 再 DEPRECATE 并插 v+2（旧实现的双重轮换缺陷）。
-    // 注：两路的时序交错不唯一（后进者也可能重读不到旧 ACTIVE 行而直接跳过），
-    // 但无论哪种交错都不会产生 v+2 —— 断言看结果集合，不依赖某一种交错。
+    // 注：两路的时序交错不唯一（后进者也可能重读不到旧 ACTIVE 行而直接跳过），但无论哪种交错都不会产生 v+2 —— 断言看结果集合，不依赖某一种交错。
     expect(rows.filter((row) => row.version > before!.version)).toHaveLength(1)
     expect(rows.filter((row) => row.version === before!.version + 1)).toHaveLength(1)
 

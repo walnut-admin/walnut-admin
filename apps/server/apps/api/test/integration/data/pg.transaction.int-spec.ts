@@ -15,19 +15,13 @@ import {
 import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
- * PG 单引擎事务语义（libs/db/src/tx.interceptor.ts）：直接实例化真实拦截器
- * （真实 PG DataSource + Reflector），用假 ExecutionContext 驱动 —— 验证的是
- * interceptor 本体，不是它的等价复刻：
- *
- * - 同一 `WalnutTxContext.em`（事务内 manager）上的写随拦截器统一 commit 落库；
- * - handler 抛错 → PG rollback，零残留；
- * - after-commit 钩子在 commit 后执行，且能看到已提交数据；
- * - next observable 同步 error 同样触发回滚；
- * - commit 自身抛错：原始错误透传、已释放的 runner 不再 rollback（守卫）。
- *
- * （历史注记：B0~B9 本 spec 是双引擎语义基准 —— 同一 ctx 下 PG 写 + Mongo scratch
- * 模型写双 commit、engine 元数据收窄、PG 失败连带 Mongo abort；Phase 5a 摘除 MongoDB
- * 后收窄为单引擎，scratch 模型与 engine 元数据随双引擎拦截器一并退役。）
+ * PG 单引擎事务语义（libs/db/src/tx.interceptor.ts）：直接实例化真实拦截器（真实 PG DataSource + Reflector），用假 ExecutionContext 驱动 —— 验证的是 interceptor 本体，不是它的等价复刻：
+ * 同一 `WalnutTxContext.em`（事务内 manager）上的写随拦截器统一 commit 落库；
+ * handler 抛错 → PG rollback，零残留；
+ * after-commit 钩子在 commit 后执行，且能看到已提交数据；
+ * next observable 同步 error 同样触发回滚；
+ * commit 自身抛错：原始错误透传、已释放的 runner 不再 rollback（守卫）。
+ * （历史注记：B0~B9 本 spec 是双引擎语义基准 —— 同一 ctx 下 PG 写 + Mongo scratch 模型写双 commit、engine 元数据收窄、PG 失败连带 Mongo abort；Phase 5a 摘除 MongoDB 后收窄为单引擎，scratch 模型与 engine 元数据随双引擎拦截器一并退役。）
  */
 describe('WalnutTxInterceptor single-engine transaction semantics (on real PG)', () => {
   let app: INestApplication

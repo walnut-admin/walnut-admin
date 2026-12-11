@@ -10,20 +10,12 @@ const pkg = getPackageJsonData()
 
 /**
  * F-43：dev / stage 的 CORS 白名单（显式枚举，不再回 `*`）。
- *
- * 为什么必须换掉 `*`：CORS 规范里 `Access-Control-Allow-Origin: *` 与
- * `Access-Control-Allow-Credentials: true` **互斥** —— 浏览器看到这两条同时出现会直接
- * 拒绝带凭据的跨源响应。而本项目全站走 cookie（DEVICE_ID / SIGN_TICKET / CAPJS_TOKEN）
- * + `credentials: true`，所以 `*` 在开发下**本来就是坏的**（登录态跨源请求拿不到响应）。
+ * 为什么必须换掉 `*`：CORS 规范里 `Access-Control-Allow-Origin: *` 与 `Access-Control-Allow-Credentials: true` **互斥** —— 浏览器看到这两条同时出现会直接拒绝带凭据的跨源响应。而本项目全站走 cookie（DEVICE_ID / SIGN_TICKET / CAPJS_TOKEN）+ `credentials: true`，所以 `*` 在开发下**本来就是坏的**（登录态跨源请求拿不到响应）。
  * 改成显式白名单后，Origin 会被原样回写、凭据才真正可用。
- *
- * 端口取本仓库实际会起的那几个（host 双写 127.0.0.1 与 localhost，协议双写 http/https ——
- * admin 的 dev server 由 vite-plugin-mkcert 起 **https**，见 tooling/vite-config/src/plugins/https.ts）：
- * - 3100  admin dev server（Vite）
- * - 3000  后端自身（APP_PORT；Scalar API Reference 与直连调试）
- * - 8886  docs dev server（VitePress）
- * - 4173  `vite preview` 默认端口
- *
+ * 端口取本仓库实际会起的那几个（host 双写 127.0.0.1 与 localhost，协议双写 http/https ——admin 的 dev server 由 vite-plugin-mkcert 起 **https**，见 tooling/vite-config/src/plugins/https.ts）：
+ * 3100 admin dev server（Vite）
+ * 3000 后端自身（APP_PORT；Scalar API Reference 与直连调试）
+ * 8886 docs dev server（VitePress）；4173 `vite preview` 默认端口
  * 端口变了 / 要额外放行某个源时**不用改代码**：`APP_CORS_ALLOW_ORIGINS`（逗号分隔）优先。
  */
 const DEV_ALLOW_ORIGIN_HOSTS = ['127.0.0.1', 'localhost'] as const

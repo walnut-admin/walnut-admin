@@ -12,16 +12,13 @@ import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * visitor 产品语义（2026-12-11）：所有页面可见 + 只读权限，不能改数据库。
- *
+ * visitor 产品语义：所有页面可见 + 只读权限，不能改数据库。
  * 出口判据：
- * - `/auth/permissions`：`permissionMenuTree` 全可见菜单（status/show 过滤），
- *   `permissionStrings` 只含只读后缀（list/read/... + ALI STS）+ 业务角色自己的写权限；
- * - 权限守卫：visitor-only / SWITCH current visitor 的写端点 40105，读端点 20000；
- * - COMBINE visitor+业务角色：业务角色写权限保留（并集），visitor 不额外给写；
- * - MFA：effective 集合只有 visitor 时豁免；含业务角色时 MFA 必须执行（不跳过）。
- *
- * AUTHZ-06 不回归：visitor 全菜单 ≠ 全权限串。
+ * `/auth/permissions`：`permissionMenuTree` 全可见菜单（status/show 过滤），`permissionStrings` 只含只读后缀（list/read/... + ALI STS）+ 业务角色自己的写权限；
+ * 权限守卫：visitor-only / SWITCH current visitor 的写端点 40105，读端点 20000；
+ * COMBINE visitor+业务角色：业务角色写权限保留（并集），visitor 不额外给写；
+ * MFA：effective 集合只有 visitor 时豁免；含业务角色时 MFA 必须执行（不跳过）。
+ * 不回归：visitor 全菜单 ≠ 全权限串。
  */
 
 interface ISession {

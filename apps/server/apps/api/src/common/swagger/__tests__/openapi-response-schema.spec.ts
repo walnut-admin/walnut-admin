@@ -56,16 +56,10 @@ import { SysDeletedController } from '@/modules/system/deleted/deleted.controlle
 
 /**
  * f-18（DOC-07）：200 响应无 schema 的端点逐个补齐后的**回归钉**。
- *
  * 这些端点分两类，断言形态也不同：
- * - 走 ApiWalnutOkResponse 的（key / setting / cache / monitor / deleted / oauth url / 根路径）：
- *   data 必须是项目壳里的具体形状（$ref 或 primitive）；
- * - 手搓裸 schema 的（cap 两个 FreeResponse 端点、sign initial 的二态返回、oauth callback 的
- *   text/html 渲染页、app/error 的「恒抛」语义）：断言落在那份裸 schema 上。
- *
- * 为什么逐个列端点而不是回扫 openapi.json：check-in 的 openapi.json 由离线导出维护（lead 在
- * 批次结束后统一重导出），单测若依赖它会把「产物过期」变成红色的测试。这里用与导出同一条
- * createSwaggerDocument 装配路径，断言的是**当前源码**的声明。
+ * 走 ApiWalnutOkResponse 的（key / setting / cache / monitor / deleted / oauth url / 根路径）：data 必须是项目壳里的具体形状（$ref 或 primitive）；
+ * 手搓裸 schema 的（cap 两个 FreeResponse 端点、sign initial 的二态返回、oauth callback 的 text/html 渲染页、app/error 的「恒抛」语义）：断言落在那份裸 schema 上。
+ * 为什么逐个列端点而不是回扫 openapi.json：check-in 的 openapi.json 由离线导出维护（lead 在批次结束后统一重导出），单测若依赖它会把「产物过期」变成红色的测试。这里用与导出同一条 createSwaggerDocument 装配路径，断言的是**当前源码**的声明。
  */
 type CrudMethod = 'get' | 'post' | 'put' | 'delete'
 

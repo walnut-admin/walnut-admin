@@ -25,7 +25,7 @@ export interface IMonitorPopulatedUserBrief {
  * - 事务句柄 `dbSession?: ClientSession` → `em?: EntityManager`（缺省连接级 manager）。
  */
 @Injectable()
-/** 批 6：implements 是端口绑定的编译期守护（user_device 只认端口）。 */
+/** implements 是端口绑定的编译期守护（user_device 只认端口）。 */
 export class AppMonitorUserRepositoryService
   implements IIdentityMonitorRepository, IWalnutAdminSystemMonitorActiveUserReader
 {
@@ -48,17 +48,9 @@ export class AppMonitorUserRepositoryService
 
   /**
    * @description find monitor by filter and update
-   * （Mongo 版 findOneAndUpdate(filter, update, options) 的窄化等价：命中即整体赋值
-   * 保存，未命中且 upsert 时插入后回读（让 DB 默认值列进实体），未命中且非 upsert 返回 null）
-   *
-   * ## 行键（批次 8 / B6）
-   *
-   * `filter` 现在是**业务键 device_id**（服务端从签名 Cookie 解析），不再是请求体里的
-   * visitorId —— 后者由客户端自报，拿它当行键等于把别人的行交出去。
-   *
-   * `visitorId` 的归属校验在 **service** 层做（批次 11 / B5 收尾：判据从「HMAC(指纹) ==
-   * deviceId」改成「与本设备已存行的 visitor_id 比」，见 AppMonitorUserService.updateState）：
-   * 那是策略判定，不是数据访问；repo 只认 filter。
+   * （Mongo 版 findOneAndUpdate(filter, update, options) 的窄化等价：命中即整体赋值保存，未命中且 upsert 时插入后回读（让 DB 默认值列进实体），未命中且非 upsert 返回 null）
+   * ## 行键
+   * `filter` 现在是**业务键 device_id**（服务端从签名 Cookie 解析），不再是请求体里的 visitorId —— 后者由客户端自报，拿它当行键等于把别人的行交出去。`visitorId` 的归属校验在 **service** 层做（收尾：判据从「HMAC(指纹) ==deviceId」改成「与本设备已存行的 visitor_id 比」，见 AppMonitorUserService.updateState）：那是策略判定，不是数据访问；repo 只认 filter。
    */
   async findOneAndUpdate(
     filter: { deviceId: string },
@@ -78,8 +70,7 @@ export class AppMonitorUserRepositoryService
 
         // 首行登记：visitorId 由 service 校过（与**本设备已存行**的 visitor_id 比，判据见
         // AppMonitorUserService.updateState）后随 update 一起落库。B5 起不需要 HMAC：行键是
-        // 不可伪造的 deviceId（服务端签发、随签名 cookie 携带），指纹只活在请求面、是风控
-        // 特征而非身份根 —— 判的是「同一设备不许换指纹」，不是「指纹能推出设备」。
+        // 不可伪造的 deviceId（服务端签发、随签名 cookie 携带），指纹只活在请求面、是风控特征而非身份根 —— 判的是「同一设备不许换指纹」，不是「指纹能推出设备」。
         await repository.insert({ ...filter, ...update })
         return repository.findOne({ where: filter })
       }
@@ -110,11 +101,8 @@ export class AppMonitorUserRepositoryService
   }
 
   /**
-   * @description 批量取「未离开」监控行的最后活跃时间（设备活性 cron，2026-11-29 批量批）
-   *
-   * 旧实现逐设备 `findActiveByDeviceId`：app_monitor_user 在 RLS 表清单里，
-   * 每条都要单独开一层 system 事务（BEGIN / set_config / SELECT / COMMIT），N 台设备
-   * = N 层事务。批量后固定 1 条语句。空集直接返回空数组（`IN ()` 在 PG 是语法错误）。
+   * @description 批量取「未离开」监控行的最后活跃时间（设备活性 cron批量批）
+   * 旧实现逐设备 `findActiveByDeviceId`：app_monitor_user 在 RLS 表清单里，每条都要单独开一层 system 事务（BEGIN / set_config / SELECT / COMMIT），N 台设备= N 层事务。批量后固定 1 条语句。空集直接返回空数组（`IN ()` 在 PG 是语法错误）。
    */
   async findActiveByDeviceIds(deviceIds: string[]): Promise<IIdentityMonitorDeviceActivityRow[]> {
     if (deviceIds.length === 0) {
@@ -145,16 +133,9 @@ export class AppMonitorUserRepositoryService
   }
 
   /**
-   * @description 按 deviceId 批量取 monitor 行的窄字段（用户设备列表的批量读腿，
-   * 2026-11-29）
-   *
-   * 旧实现逐设备 `findFirstByDeviceId`：app_monitor_user 在 RLS 表清单里，无 em 时
-   * 每条都要单独开一层 system 事务（BEGIN / set_config / SELECT / COMMIT）。这里固定
-   * 1 条 IN 读 + Map 索引。
-   *
-   * 语义与逐条版一致：不筛 left（对齐 `findOne` 任取一行）；同一 deviceId 多行时
-   * 先到先得（state 按 deviceId upsert，正常不会发生多行）；缺行不进 Map。空集直接
-   * 返回空 Map（`IN ()` 在 PG 是语法错误）。
+   * @description 按 deviceId 批量取 monitor 行的窄字段（用户设备列表的批量读腿）
+   * 旧实现逐设备 `findFirstByDeviceId`：app_monitor_user 在 RLS 表清单里，无 em 时每条都要单独开一层 system 事务（BEGIN / set_config / SELECT / COMMIT）。这里固定 1 条 IN 读 + Map 索引。
+   * 语义与逐条版一致：不筛 left（对齐 `findOne` 任取一行）；同一 deviceId 多行时先到先得（state 按 deviceId upsert，正常不会发生多行）；缺行不进 Map。空集直接返回空 Map（`IN ()` 在 PG 是语法错误）。
    */
   async findFirstByDeviceIds(
     deviceIds: string[],
@@ -183,10 +164,8 @@ export class AppMonitorUserRepositoryService
   }
 
   /**
-   * @description 按设备批量删 monitor 行（批次 11 · 90 天留存清理专用）
-   *
-   * 由留存清理在**同一个 system 事务**里调用（传入 `em`）—— 设备行与监控行要么一起没了、
-   * 要么都在，否则留下的孤儿 `visitor_id` 会把同指纹的下一次首行登记钉成 23505 → 40000。
+   * @description 按设备批量删 monitor 行（天留存清理专用）
+   * 由留存清理在**同一个 system 事务**里调用（传入 `em`）—— 设备行与监控行要么一起没了、要么都在，否则留下的孤儿 `visitor_id` 会把同指纹的下一次首行登记钉成 23505 → 40000。
    * 空数组直接返回 0（`IN ()` 在 PG 是语法错误，别把它交给数据库判）。
    */
   async deleteByDeviceIds(deviceIds: string[], em?: EntityManager) {

@@ -28,14 +28,10 @@ export class SysMenuService {
   }
 
   /**
-   * P2-16（2026-10-28）：菜单写路径的全量失效 `AUTH:PERMISSIONS:*` 只作用于
-   * **权限相关列变化**的 update 与 delete（F3 收窄）：
-   * - create：新菜单尚未挂到任何角色，既有权权限串不变 —— 不失效；
-   * - update：只有 permission（权限串本体）或 status（角色 menusList 的过滤判据）
-   *   真的变了才失效；改 title/path/order 等不影响权限计算；
-   * - delete：角色授权链断裂，全量清保留。
-   * 取舍写明：菜单维度反查不现实，权限缓存是可由客户端重拉 `/auth/permissions`
-   * 重建的派生数据，权限相关变更全清代价可接受。事务内调用推迟到提交后（回滚不误清）。
+   * 菜单写路径的全量失效 `AUTH:PERMISSIONS:*` 只作用于**权限相关列变化**的 update 与 delete（F3 收窄）：
+   * create：新菜单尚未挂到任何角色，既有权权限串不变 —— 不失效；
+   * update：只有 permission（权限串本体）或 status（角色 menusList 的过滤判据） 真的变了才失效；改 title/path/order 等不影响权限计算；delete：角色授权链断裂，全量清保留。
+   * 取舍写明：菜单维度反查不现实，权限缓存是可由客户端重拉 `/auth/permissions` 重建的派生数据，权限相关变更全清代价可接受。事务内调用推迟到提交后（回滚不误清）。
    */
   private async invalidatePermissionsCache() {
     await runAfterCommit(async () => {
@@ -66,11 +62,9 @@ export class SysMenuService {
   }
 
   async update(id: string, dto: SysMenuDTOUpdateRequest) {
-    // 真 PATCH（2026-11 F1）：DTO 的 preserveAbsent 已让未提供的顶层键保持 undefined，
-    // 这里再显式滤掉 undefined —— 未提供的列**不进 UPDATE 语句**，不再被整行覆盖成
-    // NULL（历史 bug：只给 title 的 update 会清掉 name/title 等未给列）。
-    // meta 给了则 19 列全量产出（未给键回填 schema 默认值），对齐 Mongo 版整体替换
-    // meta 子文档的语义；meta 未给 时 meta 列原样不动。
+    // 真 PATCH（F1）：DTO 的 preserveAbsent 已让未提供的顶层键保持 undefined，
+    // 这里再显式滤掉 undefined —— 未提供的列**不进 UPDATE 语句**，不再被整行覆盖成 NULL（历史 bug：只给 title 的 update 会清掉 name/title 等未给列）。
+    // meta 给了则 19 列全量产出（未给键回填 schema 默认值），对齐 Mongo 版整体替换 meta 子文档的语义；meta 未给时 meta 列原样不动。
     const current = await this.menuBasicRepo.readById(id)
     const flattened = Object.fromEntries(
       Object.entries(flattenSysMenuMeta(dto)).filter(([, value]) => value !== undefined),

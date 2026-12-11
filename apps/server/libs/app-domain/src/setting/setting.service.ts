@@ -29,13 +29,8 @@ export class AppSettingService {
   ) {}
 
   /**
-   * 写通道收口（批 4 / L2，关闭 DESIGN-ISSUES P3-36）：重提取 APP:SETTING + 按需
-   * bump 数据权限 epoch，两者同包在 `runAfterCommit` 里 —— 事务内推迟到提交后
-   * （无事务时就地执行），且 bump 一定发生在新设置进缓存之后（新世代的首个描述符
-   * 计算必须读到新设置；同进程 APP:SETTING memo 已在 setAppSettings 里清掉）。
-   *
-   * `app.functional.role` 判定吃 before/after 两个 key：改名**离开**该键同样要 bump
-   * （effective roleMode 会回落到默认值）。方向只会失效，多 bump 无害。
+   * 写通道收口（/ L2，关闭 DESIGN-ISSUES）：重提取 APP:SETTING + 按需 bump 数据权限 epoch，两者同包在 `runAfterCommit` 里 —— 事务内推迟到提交后（无事务时就地执行），且 bump 一定发生在新设置进缓存之后（新世代的首个描述符计算必须读到新设置；同进程 APP:SETTING memo 已在 setAppSettings 里清掉）。
+   * `app.functional.role` 判定吃 before/after 两个 key：改名**离开**该键同样要 bump（effective roleMode 会回落到默认值）。方向只会失效，多 bump 无害。
    */
   private async refreshSettingsAndBumpEpochIfNeeded(
     ...settingKeys: Array<string | null | undefined>
@@ -45,7 +40,7 @@ export class AppSettingService {
 
       if (settingKeys.some(isWalnutDataScopeSettingKey)) {
         await this.dataScopeService.bumpEpoch()
-        // AUTHZ-02：配置收紧/放宽不强制重登 —— 只清用户授权快照，下一请求按新
+        // 配置收紧/放宽不强制重登 —— 只清用户授权快照，下一请求按新
         // roleMode 重算（不 INCR 版本）。
         await this.cacheAuthzService.invalidateAllAuthzSnapshots()
       }
@@ -69,7 +64,7 @@ export class AppSettingService {
     // 改名离开 app.functional.role 也要 bump —— 更新前读旧 key（app_setting 是低写小表，
     // 多一次点查可接受；repo 的 update 内部读不回传 before）
     const before = await this.settingBasicRepo.readById(id)
-    // 真 PATCH（2026-11 F2）：未提供的键保持 undefined 且不进 UPDATE
+    // 真 PATCH（F2）：未提供的键保持 undefined 且不进 UPDATE
     const updated = await this.settingBasicRepo.update(id, omitUndefined(dto))
 
     await this.refreshSettingsAndBumpEpochIfNeeded(before.settingKey, dto.settingKey)

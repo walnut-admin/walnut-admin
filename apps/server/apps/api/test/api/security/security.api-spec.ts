@@ -11,23 +11,10 @@ import { createApiApp } from '../helpers/create-api-app'
 import { solveCapChallenge } from '../helpers/sign-handshake'
 
 /**
- * D 段：`security` 系（真实 HTTP 全链）。sign 两步握手由 helpers（api-client 引导）
- * 常态覆盖 —— 本文件补：
- *
- * - `GET /security/rsa/public-key`：Sign/Jwt/Cap 全 Free（Device guard 仍在）——
- *   返回 app_key 表 current RSA_PAIR（version 最大 ACTIVE 行）的 meta.publicKeyPem；
- *   用例自插高 version 目标行做数据自洽（与 app_key.int-spec / key.api-spec 双向隔离），
- *   afterAll 清行还原；
- * - `POST /security/cap/challenge` + `/redeem`：FreeResponse 无响应壳 —— challenge 回
- *   cap.js `{challenge:{c,s,d},token,expires}`，redeem 本地 PoW 求解后 `{success:true,...}`
- *   （helpers 的求解器再走一遍，钉 challenge/redeem 语义）；错解 → success:false；
- * - `GET /security/sensitive/check` + `POST /security/sensitive/verify`（P1-5 修复面）：
- *   ① 缺 security 身份的用户 → 探测腿容错跳过（不再 40401），无任何可用方式 → 受控
- *   40000（business.auth.noVerifyMethodAvailable）；
- *   ② 造 security email/phone 身份后 check 列出 sms/email（password 通道已摘除）、首选 sms；
- *   ③ verify email 通道对码 → 授权（sensitive_op:* 键）→ check 翻转 needsVerification=false；
- *   ④ password 通道不可用（已从 availableMethods 摘除）→ 40000 verifyMethodNotAllowed；
- *   ⑤ 错码 → 40000 且不授权。
+ * D 段：`security` 系（真实 HTTP 全链）。sign 两步握手由 helpers（api-client 引导） 常态覆盖 —— 本文件补：
+ * `GET /security/rsa/public-key`：Sign/Jwt/Cap 全 Free（Device guard 仍在）——返回 app_key 表 current RSA_PAIR（version 最大 ACTIVE 行）的 meta.publicKeyPem；用例自插高 version 目标行做数据自洽（与 app_key.int-spec / key.api-spec 双向隔离），afterAll 清行还原；
+ * `POST /security/cap/challenge` + `/redeem`：FreeResponse 无响应壳 —— challenge 回 cap.js `{challenge:{c,s,d},token,expires}`，redeem 本地 PoW 求解后 `{success:true,...}`（helpers 的求解器再走一遍，钉 challenge/redeem 语义）；错解 → success:false；
+ * `GET /security/sensitive/check` + `POST /security/sensitive/verify`（修复面）：① 缺 security 身份的用户 → 探测腿容错跳过（不再 40401），无任何可用方式 → 受控 40000（business.auth.noVerifyMethodAvailable）；② 造 security email/phone 身份后 check 列出 sms/email（password 通道已摘除）、首选 sms；③ verify email 通道对码 → 授权（sensitive_op:* 键）→ check 翻转 needsVerification=false；④ password 通道不可用（已从 availableMethods 摘除）→ 40000 verifyMethodNotAllowed；⑤ 错码 → 40000 且不授权。
  */
 
 interface CapChallengeBody {
@@ -195,7 +182,7 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
       preferredMethod?: string
     }>(res).data
     expect(data.needsVerification).toBe(true)
-    // P1-5：password 通道摘除（identity value 是 opaque record，无法明文比对）
+    // password 通道摘除（identity value 是 opaque record，无法明文比对）
     expect(data.availableMethods).not.toContain('password')
     expect(data.availableMethods).toContain('sms')
     expect(data.availableMethods).toContain('email')
@@ -290,7 +277,7 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
     expect(await redis.exists(criticalKey)).toBe(0)
 
     // ① level 隔离：basic 的授权键不能让 account_critical 守卫放行 —— 40119 且 meta 带可验证面
-    //    （identity status 的 operationType=email_status_toggle 策略覆盖为 EMAIL 通道）
+    // （identity status 的 operationType=email_status_toggle 策略覆盖为 EMAIL 通道）
     const denied = await api.root(
       'PUT',
       api.apiPath('/system/user/identity/status/emailAddress/security'),
@@ -303,9 +290,8 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
     )
 
     // ①' 挑战描述符完整性（前端 40119 接线的 wire 契约）：verify 端点的两个必填入参
-    //     level / operationType 必须随 meta 下发 —— 客户端推导不出它们（level/type 只在服务端
-    //     装饰器元数据里），猜错就是「验证通过了但授权键落在别的 level，原请求仍 40119」。
-    //     availableMethods / preferredMethod 同属描述符，一并钉住。
+    // level / operationType 必须随 meta 下发 —— 客户端推导不出它们（level/type 只在服务端
+    // 装饰器元数据里），猜错就是「验证通过了但授权键落在别的 level，原请求仍 40119」。availableMethods / preferredMethod 同属描述符，一并钉住。
     const challenge = bodyOf<null>(denied).meta as {
       needsVerification?: boolean
       availableMethods?: string[]

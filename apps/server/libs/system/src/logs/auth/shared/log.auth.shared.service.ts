@@ -22,7 +22,7 @@ import { WALNUT_ADMIN_SYSTEM_FAILED_LOGIN_RISK_COLLECTOR } from '../../../system
 import { SysLogAuthRepoService } from '../repo/log.auth.repo.service'
 
 /**
- * 认证请求体里本服务用到的两个窄形状（批 7：不再 import auth 的 OTP / opaque DTO）。
+ * 认证请求体里本服务用到的两个窄形状（不再 import auth 的 OTP / opaque DTO）。
  * 只做类型断言，运行期零依赖。
  */
 interface IAuthLogOtpVerifyPayload {
@@ -52,7 +52,7 @@ function readString(value: unknown): string | undefined {
 }
 
 /**
- * 审计用的 clientType（P1-2）：header → body → 默认 admin-web。
+ * 审计用的 clientType：header → body → 默认 admin-web。
  *
  * 非法值不在这里抛错（审计是旁路写，不能影响登录响应语义）：归一为默认端。
  * 登录链自身由 `resolveClientContext` 做 40099 校验。
@@ -166,8 +166,7 @@ export class SysLogAuthSharedService {
 
       deviceId,
 
-      // P1-2：端维度进审计（调用方未声明时按 admin-web）。
-      // P1（第二轮复审）：realm **不能**从声明的 clientType 推导 —— observe 模式下
+      // 端维度进审计（调用方未声明时按 admin-web）。（复审）：realm **不能**从声明的 clientType 推导 —— observe 模式下
       // admin 用户从 miniapp 入口登录时，AT/会话仍是 admin realm，审计却会写成 app。
       // 成功登录优先取已签出的 AT payload（服务端权威值），匿名/失败请求才按声明推导。
       clientType,

@@ -120,15 +120,12 @@ export class SysLocaleService {
 
   /**
    * @description: base list (controller: list)
-   *
-   * Mongo 版 extraPipeline（$group/$unwind/$match/$project 分组聚合）随 B2 SQL 重写收口进
-   * locale.repo.service 的 aggregateList；这里只保留入参拆分（value/langId 是文档级过滤，
-   * 不进公共 query）与语言总数的取数。
+   * Mongo 版 extraPipeline（$group/$unwind/$match/$project 分组聚合）随 B2 SQL 重写收口进 locale.repo.service 的 aggregateList；这里只保留入参拆分（value/langId 是文档级过滤，不进公共 query）与语言总数的取数。
    */
   async list(params: SysLocaleDTOListRequest, em?: EntityManager) {
     const langs = await this.langRepoService.findAll()
 
-    // 批次 4-A：value / langId 是**文档级**（sys_locale 行级）过滤，语义与实体列过滤不同，
+    // value / langId 是**文档级**（sys_locale 行级）过滤，语义与实体列过滤不同，
     // 从 filters 里摘出来单独下传；其余过滤照常进 aggregateList 的列白名单通道。
     const value = getFilterValue(params.filters, 'value')
     const langId = getFilterValue(params.filters, 'langId')

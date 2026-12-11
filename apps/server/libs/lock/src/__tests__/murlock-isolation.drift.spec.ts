@@ -3,21 +3,14 @@ import { join, relative, resolve, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * D11 的结构性回归守卫：**murlock 只能出现在 `libs/lock` 内部**。
- *
- * 背景：端口化之前有 10 处 `import { MurLockService } from 'murlock'` 散在
- * guards / security / app-domain —— 「换一把锁要改 10 个文件」。端口化之后这句话
- * 只能靠**门禁**维持，不能靠 review：新增一处直连在类型、lint、单测里都是绿的。
- *
+ * 的结构性回归守卫：**murlock 只能出现在 `libs/lock` 内部**。
+ * 背景：端口化之前有 10 处 `import { MurLockService } from 'murlock'` 散在 guards / security / app-domain —— 「换一把锁要改 10 个文件」。端口化之后这句话只能靠**门禁**维持，不能靠 review：新增一处直连在类型、lint、单测里都是绿的。
  * 四条断言：
  * 1. 全仓真正的 murlock import 只落在 `libs/lock/`；
  * 2. `libs/lock` 内部也只有两个触碰点（适配器 + 模块），防止第三个文件悄悄进来；
- * 3. 注入 Symbol token 的地方必须带 `@Inject(WALNUT_ADMIN_LOCK)` —— Symbol 不是类，
- *    漏了装饰器 Nest 解析不出 provider，运行时才炸（类型系统看不见）；
- * 4. 消费方清单就是 D11 的迁移面（10 处），漏改一处会以「还在用 vendor」的形式留着。
- *
- * 扫描范围与 cwd 的口径同 `lib-registration.drift.spec.ts`：`pnpm --filter @walnut/server test`
- * 的 cwd 是 `apps/server`。
+ * 3. 注入 Symbol token 的地方必须带 `@Inject(WALNUT_ADMIN_LOCK)` —— Symbol 不是类，漏了装饰器 Nest 解析不出 provider，运行时才炸（类型系统看不见）；
+ * 4. 消费方清单就是的迁移面（10 处），漏改一处会以「还在用 vendor」的形式留着。
+ * 扫描范围与 cwd 的口径同 `lib-registration.drift.spec.ts`：`pnpm --filter @walnut/server test` 的 cwd 是 `apps/server`。
  */
 
 const SERVER_ROOT = process.cwd()

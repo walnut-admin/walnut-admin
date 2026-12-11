@@ -11,11 +11,7 @@ export class AppTechEventService {
 
   /**
    * @description: Subscribe delete and bind the log operate id to deleted document
-   *
-   * F-41：这里是 `@OnEvent(..., { async: true })` —— 事件发射方（软删调用点）已经返回，
-   * 监听器抛出的异常**不会**回到任何人手里，只会在 event-emitter 内部变成一个未处理的
-   * rejection。所以必须自己 catch 并打 error 日志：否则「软删成功、logOperateId 没回写」
-   * 这条链彻底不可观测（回收站里的行没有操作人，且没有任何痕迹）。
+   * F-41：这里是 `@OnEvent(..., { async: true })` —— 事件发射方（软删调用点）已经返回，监听器抛出的异常**不会**回到任何人手里，只会在 event-emitter 内部变成一个未处理的 rejection。所以必须自己 catch 并打 error 日志：否则「软删成功、logOperateId 没回写」这条链彻底不可观测（回收站里的行没有操作人，且没有任何痕迹）。
    */
   @OnEvent(WalnutAdminConstAppEvent.LOG_OPERATE_DELETE, { async: true })
   async _eventLogOperateDelete(payload: { logOperateId: string; deletedId: string }) {

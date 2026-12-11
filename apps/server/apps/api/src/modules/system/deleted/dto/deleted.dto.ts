@@ -20,9 +20,9 @@ import { WalnutAdminCommonBasicModel } from '@/common/model/base.model'
 import { WalnutAdminVirtualUserDTO } from '@/common/model/virtual/user'
 
 /**
- * 回收站快照的出参脱敏键（F2，2026-10-28）。
+ * 回收站快照的出参脱敏键（F2）。
  *
- * P2-18 修复后，用户删除会把 `sys_user_identity` / `sys_user_mfa` 整行快照进
+ * 修复后，用户删除会把 `sys_user_identity` / `sys_user_mfa` 整行快照进
  * `sys_deleted.content` —— 其中 `value`（口令/身份密文）、`totpSecretCiphertext`、
  * `webauthnPublicKey`、`phoneNumberCiphertext`、`backupCodesCiphertext` 是凭据材料。
  * 回收站 read / deleteMany 的响应会带 `content`（list 已 omit），必须在 DTO 层遮蔽；
@@ -66,7 +66,7 @@ export function maskDeletedSnapshotContent(
   return masked ?? content
 }
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/deleted.schema.ts 的 SysDeletedModel
+// 结构重构：schema/ 并入 dto/（原 schema/deleted.schema.ts 的 SysDeletedModel
 // 改名 SysDeletedDTOBase），装饰器与字段本体零改动
 export class SysDeletedDTOBase extends WalnutAdminCommonBasicModel {
   @WalnutAdminDecoratorFieldString({
@@ -169,7 +169,7 @@ export class SysDeletedDTOSafe extends SysDeletedDTO {
 }
 
 /**
- * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ * 响应面 DTO（契约收口 C2）：Safe 的字段面 + 主键 `id` 恒有。
  *
  * Safe 同时是请求派生基座（list 过滤 / recover 定位键），那里 id 必须可选 ——
  * 响应子类只在**响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；
@@ -201,12 +201,9 @@ class SysDeletedDTOSafeRequest extends RealPartialType(
   deletedAt: Date
 }
 
-// list
-// L2 sort 白名单：admin 回收站排 modelName/collectionName/deletedAt（defaultSortOrder
-// descend）。modelName 有 idx_deleted_model_at (model_name, deleted_at DESC) 首列
-// 支撑、deletedAt 为同索引第二列；collectionName 无索引但 admin 在用 → 保留，见报告
-// 建议补索引。实体无 created_at/updated_at（deletedAt 才是「入桶时间」）；admin 的
-// user.userName 列服务端本就不支持排序（JOIN 别名未接 sort 通道），不收
+// list L2 sort 白名单：admin 回收站排 modelName/collectionName/deletedAt（defaultSortOrder
+// descend）。modelName 有 idx_deleted_model_at (model_name, deleted_at DESC) 首列支撑、deletedAt 为同索引第二列；collectionName 无索引但 admin 在用 → 保留，见报告
+// 建议补索引。实体无 created_at/updated_at（deletedAt 才是「入桶时间」）；admin 的 user.userName 列服务端本就不支持排序（JOIN 别名未接 sort 通道），不收
 export class SystemDeletedDTOListRequest extends CreateWalnutAdminRequestListDTO(
   RealPartialType(SysDeletedDTOSafeRequest),
   { sortOnlyIn: ['modelName', 'collectionName', 'deletedAt'] },

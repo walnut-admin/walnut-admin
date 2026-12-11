@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { SERVER_ROOT } from './module-graph'
 
 /**
- * `sys_lang.lang` 的封闭值集（C10-2 / D9）在 migration 里有一份**必然**存在的副本：
+ * `sys_lang.lang` 的封闭值集（C10-2）在 migration 里有一份**必然**存在的副本：
  * migration 经 Node 原生类型剥离按 ESM 加载，拿不到 `@walnut/contract` 的 workspace
  * 别名，只能把 contract `Locale` 的值逐字抄进 `LOCALE_VALUES`。
  *

@@ -52,12 +52,12 @@ export class AppLoggerService {
   constructor() {}
 
   async list(params: AppLoggerDTOListRequest) {
-    // 批次 1 · P0：分页入参走共享正规化（`@walnut-server/utils/list-page`）——
+    // 分页入参走共享正规化（`@walnut-server/utils/list-page`）——
     // 本链路不走 SQL，page/pageSize 直接进内存 slice，所以必须在这里也收一遍：
     // pageSize=0 会静默返回空页、负数会让 slice 起点算反。
     const { page, pageSize } = normalizeListPage(params.page)
 
-    // 批次 4-A：过滤条件从 `query` 对象改成显式 filters。本链路的两个过滤字段
+    // 过滤条件从 `query` 对象改成显式 filters。本链路的两个过滤字段
     // （fileName / logType）是**文件系统元数据**，不是任何实体的列，没有列类型权威 ——
     // 所以在这里自己裁决：形态不对直接 40099（不静默丢弃，保持与新 wire 同语义）。
     const fileName = this.toFileNameFilter(getFilterValue(params.filters, 'fileName'))
@@ -78,7 +78,7 @@ export class AppLoggerService {
         try {
           const stat = await fs.stat(`${logDir}/${filePath}`)
 
-          // id = 稳定派生标识（契约收口 C2 / D6）：日志文件相对路径，全列表唯一。
+          // id = 稳定派生标识（契约收口 C2）：日志文件相对路径，全列表唯一。
           // 与 filePath 同值但语义不同 —— filePath 是「文件在哪」，id 是「行是谁」；
           // 行由 fs.stat 组装、没有数据库主键，id 就是这个稳定标识（见 DTO 注释）。
           const normalizedFilePath = logType ? `${logType}/${filePath}` : filePath

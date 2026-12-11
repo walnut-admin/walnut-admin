@@ -14,15 +14,11 @@ import { createApiApp } from '../helpers/create-api-app'
 
 /**
  * F 段：Google FedCM 账号解析矩阵（真实 HTTP + PG/Redis，只把外部签名校验换成桩）。
- *
- * P1-10 的 `AuthGoogleService.validateGoogle` 有三条分支 + 两个安全门槛：
+ * `AuthGoogleService.validateGoogle` 有三条分支 + 两个安全门槛：
  * 1. `(provider, provider_id=sub)` 已绑定 → 复用该用户（同一 Google 账号重复登录不建新号）；
- * 2. 未绑定但同邮箱 login 身份存在 → **必须 verified && status** 才复用并补绑定
- *    （未验证/停用的行在「Google 已证明邮箱所有权」的等价性上不成立，一律 40108）；
+ * 2. 未绑定但同邮箱 login 身份存在 → **必须 verified && status** 才复用并补绑定（未验证/停用的行在「Google 已证明邮箱所有权」的等价性上不成立，一律 40108）；
  * 3. 都没有 → 按 `app.auth.google.newUserSignup` 决定建号；关闭时 40108。
- *
- * 外部 IdP 不进回归：`AuthGoogleStrategy.prototype.verify`（JWKS + RS256 + email_verified）
- * 由 spy 换成固定 payload；guard 链 / 控制器 / 服务 / RLS 事务 / PG 写入全部真实。
+ * 外部 IdP 不进回归：`AuthGoogleStrategy.prototype.verify`（JWKS + RS256 + email_verified） 由 spy 换成固定 payload；guard 链 / 控制器 / 服务 / RLS 事务 / PG 写入全部真实。
  * 绑定后的账号被停用 → 40104（`checkUserAndRoleStatus`），不是 40108。
  */
 

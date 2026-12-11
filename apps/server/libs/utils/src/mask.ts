@@ -111,7 +111,7 @@ export function maskSensitiveFields<T extends Record<string, any>>(
 }
 
 /**
- * @description 身份标识展示掩码（user_identity 专用；libs 解耦批 6 随身份内核下沉）。
+ * @description 身份标识展示掩码（user_identity 专用；libs 解耦随身份内核下沉）。
  *
  * 从 app 的 SharedMaskService.maskIdentityValue 逐句搬入：phoneNumber / emailAddress /
  * idCard / password 四类，其余类型原样返回。SharedMaskService 侧改为单行委托，行为零变化。

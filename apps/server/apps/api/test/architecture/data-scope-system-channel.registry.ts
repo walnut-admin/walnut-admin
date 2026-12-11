@@ -1,18 +1,11 @@
 /**
- * 数据权限「系统通道」豁免登记（P2-4，2026-12-11）。
- *
- * 判据（`data-scope-system-channel.drift.spec.ts`）：`apps/api/src/**` 与 `libs/**` 下
- * 任何文件出现下列用法，必须在本表登记 owner + reason：
- * - `withWalnutSystemManager(`（repo 级系统通道：绕过 ALS 描述符 / RLS 天花板）；
- * - `WalnutAdminDecoratorDataScopeSystemChannel()`（handler 级系统通道标记）；
- * - `withWalnutRlsTransaction(` + `WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS`
- *   （guard / 登录前置阶段自管 RLS system 事务，绕过请求事务的 actor 天花板）；
- * - `runAsSystem(`（ALS 系统通道标记；仅测试/定义处出现时不需要登记）。
- *
- * 约束（A4 验收口径）：系统通道只允许用于**登录前置**与**系统任务**；管理面「按 id
- * 操作用户」的端点必须走 `DataScopeService.assertUserInScope`（应用层收口），不得
- * 以系统通道绕过部门天花板。新增登记必须写清「为什么这里没有登录上下文 / 为什么必须
- * 读全量」，管理面业务写路径一律不接受。
+ * 数据权限「系统通道」豁免登记。
+ * 判据（`data-scope-system-channel.drift.spec.ts`）：`apps/api/src/**` 与 `libs/**` 下任何文件出现下列用法，必须在本表登记 owner + reason：
+ * `withWalnutSystemManager(`（repo 级系统通道：绕过 ALS 描述符 / RLS 天花板）；
+ * `WalnutAdminDecoratorDataScopeSystemChannel()`（handler 级系统通道标记）；
+ * `withWalnutRlsTransaction(` + `WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS`（guard / 登录前置阶段自管 RLS system 事务，绕过请求事务的 actor 天花板）；
+ * `runAsSystem(`（ALS 系统通道标记；仅测试/定义处出现时不需要登记）。
+ * 约束（A4 验收口径）：系统通道只允许用于**登录前置**与**系统任务**；管理面「按 id 操作用户」的端点必须走 `DataScopeService.assertUserInScope`（应用层收口），不得以系统通道绕过部门天花板。新增登记必须写清「为什么这里没有登录上下文 / 为什么必须读全量」，管理面业务写路径一律不接受。
  */
 export interface IDataScopeSystemChannelExemption {
   /** 相对 `apps/server/` 的路径（正斜杠） */

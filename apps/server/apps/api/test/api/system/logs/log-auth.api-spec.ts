@@ -11,16 +11,9 @@ import { createApiApp } from '../../helpers/create-api-app'
 
 /**
  * D 段：`system/log/auth`（真实 HTTP 全链）—— 日志行由真实登录链自然产生：
- *
- * - 成功行：beforeAll 的 opaque HTTP 登录（login/finish 挂 @WalnutAdminDecoratorAuthLog，
- *   identifier 由 opaque strategy 写 request）；
- * - 失败行：login/start 用未知 userName（startLogin InvalidCredential → catch 落
- *   success=false 的 OPAQUE 日志 → 40103）；
- *
- * 覆盖：list（deviceId 过滤轮询 + type 数组过滤 + 分页）/ 行字段面（成功行 userId
- * 非空、失败行 userId 为 null）/ delete + deleteMany（软删 → sys_deleted 快照，
- * 清场一并收）/ 不存在 id → 40401。
- *
+ * 成功行：beforeAll 的 opaque HTTP 登录（login/finish 挂 @WalnutAdminDecoratorAuthLog，identifier 由 opaque strategy 写 request）；
+ * 失败行：login/start 用未知 userName（startLogin InvalidCredential → catch 落 success=false 的 OPAQUE 日志 → 40103）；
+ * 覆盖：list（deviceId 过滤轮询 + type 数组过滤 + 分页）/ 行字段面（成功行 userId 非空、失败行 userId 为 null）/ delete + deleteMany（软删 → sys_deleted 快照，清场一并收）/ 不存在 id → 40401。
  * 拦截器/异常路径落库均为 `void recordAuth(...)` fire-and-forget —— 断言带轮询。
  */
 

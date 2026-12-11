@@ -8,29 +8,13 @@ import { createInterface } from 'node:readline/promises'
 import { DataSource as TypeOrmDataSource } from 'typeorm'
 
 /**
- * `TEST_DATA=real`：把开发库（`DATABASE_PG_NAME`，默认 walnut_pg）的**全量业务数据**
- * 搬进集成库，替代 seed 层。默认关闭 —— seed 层快、稳、与部署参考数据同源；real
- * 模式用于「真实体量断言」（shared_area 66 万行等），单跑 `-- real-data` suite。
- *
+ * `TEST_DATA=real`：把开发库（`DATABASE_PG_NAME`，默认 walnut_pg）的**全量业务数据**搬进集成库，替代 seed 层。默认关闭 —— seed 层快、稳、与部署参考数据同源；real 模式用于「真实体量断言」（shared_area 66 万行等），单跑 `-- real-data` suite。
  * ## 为什么不是 pg_dump/pg_restore
- *
- * 本机（Windows + WSL 容器）没有 pg_dump 可执行文件：WSL 里 docker 需要 sudo 密码
- * （非交互不可用）、宿主 Windows 也没有 PostgreSQL client。搬数因此走 PG 协议本身：
- * 管理角色连接源库，按主键 keyset 分页 `SELECT`，逐行写 JSONL（dump 文件落在
- * gitignored 的 `.tmp/integration-real-dump/`）；恢复端在同一角色的连接上
- * `SET session_replication_role = 'replica'` 关掉 FK 触发器后批量 `INSERT`。
- *
+ * 本机（Windows + WSL 容器）没有 pg_dump 可执行文件：WSL 里 docker 需要 sudo 密码（非交互不可用）、宿主 Windows 也没有 PostgreSQL client。搬数因此走 PG 协议本身：管理角色连接源库，按主键 keyset 分页 `SELECT`，逐行写 JSONL（dump 文件落在 gitignored 的 `.tmp/integration-real-dump/`）；恢复端在同一角色的连接上 `SET session_replication_role = 'replica'` 关掉 FK 触发器后批量 `INSERT`。
  * ## 角色与 RLS
- *
- * 两端都用**管理角色**（`DATABASE_PG_USER`，superuser / BYPASSRLS）：读到的是全量行，
- * 写入也绕开 RLS。应用运行时仍以 `DATABASE_PG_APP_USER`（walnut_app）连接，迁移建好的
- * RLS 策略在 HTTP 路径上照常生效 —— 「灌数用管理角色、运行用应用角色」与 globalSetup
- * 建库/迁移的既有口径一致。
- *
+ * 两端都用**管理角色**（`DATABASE_PG_USER`，superuser / BYPASSRLS）：读到的是全量行，写入也绕开 RLS。应用运行时仍以 `DATABASE_PG_APP_USER`（walnut_app）连接，迁移建好的 RLS 策略在 HTTP 路径上照常生效 —— 「灌数用管理角色、运行用应用角色」与 globalSetup 建库/迁移的既有口径一致。
  * ## 幂等与失败
- *
- * 恢复前 `TRUNCATE ... RESTART IDENTITY CASCADE`（排除 `migrations`，迁移状态保留），
- * 重复执行收敛到同一份 dump；任一表行数不一致直接抛（附 dump 目录与表名）。
+ * 恢复前 `TRUNCATE ... RESTART IDENTITY CASCADE`（排除 `migrations`，迁移状态保留），重复执行收敛到同一份 dump；任一表行数不一致直接抛（附 dump 目录与表名）。
  */
 const DUMP_DIR_RELATIVE = path.join('apps', 'server', '.tmp', 'integration-real-dump')
 const METADATA_FILE = 'metadata.json'

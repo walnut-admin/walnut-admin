@@ -2,15 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { AppTechCachePermissionsService } from '../permissions.cache'
 
 /**
- * P2-3（2026-12-11）：权限派生缓存。
- *
+ * 权限派生缓存。
  * 最终形态（与 `authz.cache.ts` 的用户级快照配合）：
- * 1. 角色维度 `AUTH:ROLE:PERMISSIONS:<roleId>`：跨用户共享；角色变更只清这一层，
- *    成员侧靠 `bumpVersion` 让 `AUTH:USER:AUTHZ:<userId>:<av>` 旧键不可达；
+ * 1. 角色维度 `AUTH:ROLE:PERMISSIONS:<roleId>`：跨用户共享；角色变更只清这一层，成员侧靠 `bumpVersion` 让 `AUTH:USER:AUTHZ:<userId>:<av>` 旧键不可达；
  * 2. realm 维度 `AUTH:REALM:PERMISSIONS:<realm>`：root 的全菜单权限串；
- * 3. 用户维度**不再有第二份角色/权限拷贝**：`delPermissionsForUser` 只按 pattern
- *    清理该用户的用户级快照（卫生回收），`delAllPermissions` 在菜单内容变更时
- *    全清角色 / realm / 用户快照（菜单内容不 bump 用户版本）。
+ * 3. 用户维度**不再有第二份角色/权限拷贝**：`delPermissionsForUser` 只按 pattern 清理该用户的用户级快照（卫生回收），`delAllPermissions` 在菜单内容变更时全清角色 / realm / 用户快照（菜单内容不 bump 用户版本）。
  */
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'

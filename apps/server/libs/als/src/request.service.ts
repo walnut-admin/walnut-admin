@@ -43,11 +43,8 @@ export class ALSRequestService {
   }
 
   /**
-   * 系统通道：显式以 ALL 范围进入 ALS，供 cron / 脚本 / 测试等非 HTTP 入口使用
-   * （apps/docs/src/zh-CN/content/plans/data-scope-design.md §7「显式 bypass + 审计」）。
-   *
-   * 只用于**确实没有请求用户**的内部任务；请求处理路径不允许调用（那会绕过
-   * fail-closed 语义）。使用点应能说清「为什么这个任务需要跨用户读」。
+   * 系统通道：显式以 ALL 范围进入 ALS，供 cron / 脚本 / 测试等非 HTTP 入口使用（apps/docs/src/zh-CN/content/plans/data-scope-design.md §7「显式 bypass + 审计」）。
+   * 只用于**确实没有请求用户**的内部任务；请求处理路径不允许调用（那会绕过 fail-closed 语义）。使用点应能说清「为什么这个任务需要跨用户读」。
    */
   runAsSystem<T>(callback: () => T): T {
     return this.als.run(
@@ -65,11 +62,8 @@ export class ALSRequestService {
   }
 
   /**
-   * F-35：set / get 在**每个请求的每个字段**上都会被调用（守卫、拦截器、仓库层都读），
-   * 原先各打两行 debug（set 还有一行 `JSON.stringify(store[key])`）—— 热路径上的字符串
-   * 构造与序列化开销恒定付出，而 DEBUG 级别在生产默认关闭，等于白付。
-   * 这里直接删掉成功路径的日志，只留「ALS store 不存在」这一条 warn（那是配置错误，
-   * 必须可见）；排查个别字段的流转请临时加断点或用 logger.debug 打点后删掉。
+   * F-35：set / get 在**每个请求的每个字段**上都会被调用（守卫、拦截器、仓库层都读），原先各打两行 debug（set 还有一行 `JSON.stringify(store[key])`）—— 热路径上的字符串构造与序列化开销恒定付出，而 DEBUG 级别在生产默认关闭，等于白付。
+   * 这里直接删掉成功路径的日志，只留「ALS store 不存在」这一条 warn（那是配置错误，必须可见）；排查个别字段的流转请临时加断点或用 logger.debug 打点后删掉。
    */
   set<K extends keyof RequestContext>(key: K, value: RequestContext[K]) {
     const store = this.als.getStore()

@@ -13,16 +13,12 @@ import { createApiApp } from '../helpers/create-api-app'
 
 /**
  * F 段：再认证（reauth）与忘记口令的剩余矩阵。
- *
- * 忘记口令主体（枚举静默 / resetToken 一次性 / 改密全端下线）已在
- * `password-forget.api-spec.ts` 覆盖；这里补：
- * - `app.auth.opaque.authEnable=0` → reauth 三端点 50301（功能开关）；
- * - 再认证 OTP 通道：无「已绑定且已验证」的登录邮箱 → 40000（不把端点变成任意地址
- *   的邮件轰炸入口）；
- * - OTP send → 真码落 `AUTH:VERIFY_CODE:<userId>:<identifier>:reauth` → verify 换发
- *   一次性 ticket → 该 ticket 可驱动 `register/start`；
- * - ticket 绑定 userId + deviceId：A 设备的 ticket 在 B 设备使用 → 40103；
- * - reauth 动态限流 4/60s：第 5 次 42900（与 OTP send 的 P1-16 同口径）。
+ * 忘记口令主体（枚举静默 / resetToken 一次性 / 改密全端下线）已在 `password-forget.api-spec.ts` 覆盖；这里补：
+ * `app.auth.opaque.authEnable=0` → reauth 三端点 50301（功能开关）；
+ * 再认证 OTP 通道：无「已绑定且已验证」的登录邮箱 → 40000（不把端点变成任意地址的邮件轰炸入口）；
+ * OTP send → 真码落 `AUTH:VERIFY_CODE:<userId>:<identifier>:reauth` → verify 换发一次性 ticket → 该 ticket 可驱动 `register/start`；
+ * ticket 绑定 userId + deviceId：A 设备的 ticket 在 B 设备使用 → 40103；
+ * reauth 动态限流 4/60s：第 5 次 42900（与 OTP send 的同口径）。
  */
 
 const RESET_PURPOSE = 'reauth'

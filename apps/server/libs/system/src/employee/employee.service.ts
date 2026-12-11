@@ -15,16 +15,11 @@ import { SysEmployeeEntity } from './entity/employee.entity'
 
 /**
  * 职工服务 —— CRUD + 账号绑定 / 解绑。
- *
  * 关键语义（表注释同口径）：
- * - **一号一职工**：`sys_employee.user_id` 的 partial unique（WHERE user_id IS NOT NULL）
- *   是数据库级保证；服务层的 `ensureUserNotBound` 前置查重把它翻译成受控 40001
- *   （并发窗口由唯一索引兜底）。
- * - **松引用无 FK**：`user_id` 指向 sys_user 但不建外键 —— 账号彻底删除不级联销毁人事
- *   记录。代价是绑定前必须由应用层校验账号存在（`countUserById`）。
- * - **离职不删账号**：status 只是人事事实，改成 resigned 不会删除/解绑 sys_user；
- *   账号生命周期（禁用 / 删除）走账号侧自己的通道。
- * - 部门 / 岗位引用都是 RESTRICT：校验存在性后落库，FK 是最后防线。
+ * **一号一职工**：`sys_employee.user_id` 的 partial unique（WHERE user_id IS NOT NULL） 是数据库级保证；服务层的 `ensureUserNotBound` 前置查重把它翻译成受控 40001（并发窗口由唯一索引兜底）。
+ * **松引用无 FK**：`user_id` 指向 sys_user 但不建外键 —— 账号彻底删除不级联销毁人事记录。代价是绑定前必须由应用层校验账号存在（`countUserById`）。
+ * **离职不删账号**：status 只是人事事实，改成 resigned 不会删除/解绑 sys_user；账号生命周期（禁用 / 删除）走账号侧自己的通道。
+ * 部门 / 岗位引用都是 RESTRICT：校验存在性后落库，FK 是最后防线。
  */
 @Injectable()
 export class SysEmployeeService {

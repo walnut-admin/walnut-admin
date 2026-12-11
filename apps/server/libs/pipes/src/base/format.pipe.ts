@@ -86,7 +86,7 @@ export class WalnutAdminPipeCacheKey extends WalnutAdminPipePattern {
   }
 }
 
-/** 日志文件名：list 端点真实形态 `2026-10-25-15.log(.gz)`，测试通道自建 `api-spec-<seed>.log` → 首字符字母数字，禁路径分隔符，.log/.log.gz 结尾 */
+/** 日志文件名：list 端点真实形态 `-15.log(.gz)`，测试通道自建 `api-spec-<seed>.log` → 首字符字母数字，禁路径分隔符，.log/.log.gz 结尾 */
 const LOG_FILE_NAME_PATTERN = /^[A-Za-z0-9][\w.-]*\.log(\.gz)?$/
 
 @Injectable()

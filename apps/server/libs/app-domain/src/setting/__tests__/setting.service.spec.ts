@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { AppSettingService } from '../setting.service'
 
 /**
- * 批 4 / L2（P3-36）+ S1：`app.functional.role` 写通道的 epoch bump 判定。
+ * / L2+ S1：`app.functional.role` 写通道的 epoch bump 判定。
  *
  * 覆盖：非 functional.role 不 bump；写入该键 bump；**改名离开**（before 命中、
  * after 不命中）也必须 bump —— 只看新 key 会漏掉 effective roleMode 回落到默认值的

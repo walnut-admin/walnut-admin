@@ -14,34 +14,14 @@ import { Role } from '@walnut/contract'
 import { In, IsNull } from 'typeorm'
 
 /**
- * 数据权限**谓词构造**（纯函数，零 Nest/DB 依赖；批 7 随 data-scope 模块下沉 libs/system）。
- *
- * 实体注册表（`WALNUT_DATA_SCOPE_ENTITIES` / 豁免清单 / `getWalnutDataScopeEntityConfig`）
- * 仍留在 app 的 `common/repository/data-scope.ts` —— 它横跨 app（demo/monitor/setting/…）、
- * auth（refresh token）、shared（area）、identity 与 system 四层实体，下沉 lib 会立刻形成
- * lib → app；策略端口实现（`WALNUT_ADMIN_DATA_SCOPE_POLICY`）与注册表同层留 app，
- * 谓词/RLS 这类纯函数走本文件。
- *
+ * 数据权限**谓词构造**（纯函数，零 Nest/DB 依赖； 随 data-scope 模块下沉 libs/system）。
+ * 实体注册表（`WALNUT_DATA_SCOPE_ENTITIES` / 豁免清单 / `getWalnutDataScopeEntityConfig`） 仍留在 app 的 `common/repository/data-scope.ts` —— 它横跨 app（demo/monitor/setting/…）、auth（refresh token）、shared（area）、identity 与 system 四层实体，下沉 lib 会立刻形成 lib → app；策略端口实现（`WALNUT_ADMIN_DATA_SCOPE_POLICY`）与注册表同层留 app，谓词/RLS 这类纯函数走本文件。
  * 语义见 apps/docs/src/zh-CN/content/plans/data-scope-design.md §4，§7「残余过滤条件接口」；
- * 部门维度见 apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md §1.1。
- *
- * 语义边界（重要）：
- * - **注册 = 强制过滤**：一经注册，`WalnutAdminCommonPgBaseRepository` 的
- *   list / readById / updateByField / delete* / create 全部按 owner 列注入 scope；
- * - **未注册 = 显式豁免**：全局共享表 / 安全面系统表不注册（逐条理由见
- *   `WALNUT_DATA_SCOPE_EXEMPT_ENTITIES`），查询不受数据权限影响；
- * - 机械守卫：`data-scope.spec.ts` 断言「所有含 owner 列的实体都已注册或登记豁免」
- *   「注册的 scopeColumn / deptColumn 都是实体真实列」。
- *
+ * 部门维度见 apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md §1.1。语义边界（重要）：
+ * **注册 = 强制过滤**：一经注册，`WalnutAdminCommonPgBaseRepository` 的 list / readById / updateByField / delete* / create 全部按 owner 列注入 scope；**未注册 = 显式豁免**：全局共享表 / 安全面系统表不注册（逐条理由见 `WALNUT_DATA_SCOPE_EXEMPT_ENTITIES`），查询不受数据权限影响；机械守卫：`data-scope.spec.ts` 断言「所有含 owner 列的实体都已注册或登记豁免」「注册的 scopeColumn / deptColumn 都是实体真实列」。
  * 执行语义（二期六档；解析在 ./data-scope.resolver.ts）：
- * - ALL：不注入谓词；
- * - SELF：`scopeColumn = 当前 userId`；
- * - DEPT / DEPT_AND_CHILD / CUSTOM：`deptColumn IN (:...deptIds)`（解析器已把
- *   DEPT_AND_CHILD 展开为子树、CUSTOM 读 sys_role_dept）；空集/实体无 deptColumn → 恒假；
- *   行级归属列由 create 回填（`fillDeptOnCreate`，取创建者的 sys_employee.dept_id）；
- * - DEPT_OR_SELF：`scopeColumn = 当前 userId OR deptColumn IN (:...deptIds)`（并集）。
- * `allowAnonymous` 的实体（在线监控）在 SELF / DEPT_OR_SELF 的 owner 腿上并上
- * `scopeColumn IS NULL`：未登录访客没有 owner，归为共享匿名行。
+ * ALL：不注入谓词；
+ * `allowAnonymous` 的实体（在线监控）在 SELF / DEPT_OR_SELF 的 owner 腿上并上 `scopeColumn IS NULL`：未登录访客没有 owner，归为共享匿名行。
  */
 
 /** 小数（smallint）→ 模式串；非法值返回 null（调用方按默认拒绝处理） */
@@ -65,15 +45,10 @@ export function toWalnutDataScopeMode(value: unknown): IWalnutAdminDataScopeMode
 }
 
 /**
- * 构造 list/QueryBuilder 用的参数化谓词 —— 决策层（描述符）与执行层（SQL）的唯一
- * 衔接点。ALL 返回 null（不注入）；部门系档位在空集/实体无 deptColumn 时返回恒假
- * （默认拒绝；DEPT_OR_SELF 的 SELF 腿除外）。
- *
+ * 构造 list/QueryBuilder 用的参数化谓词 —— 决策层（描述符）与执行层（SQL）的唯一衔接点。ALL 返回 null（不注入）；部门系档位在空集/实体无 deptColumn 时返回恒假（默认拒绝；DEPT_OR_SELF 的 SELF 腿除外）。
  * @param config 实体注册项（owner 列 + dept 列 + allowAnonymous）
  * @param descriptor 数据权限描述符（模式 + userIds / deptIds）
  * @param userId 当前用户（SELF 的取值）
- * @param alias QueryBuilder 的主别名（基类固定 `entity`）
- * @param paramPrefix 参数名前缀（同一查询只会注入一次 scope，固定前缀即可）
  */
 export function buildWalnutDataScopeSqlPredicate(
   config: IWalnutAdminDataScopeEntityConfig,
@@ -197,21 +172,10 @@ export function buildWalnutDataScopeFindWhere<Entity extends ObjectLiteral>(
 }
 
 /**
- * update / updateByField 的 deptColumn 决策（纯函数，与谓词构造同层）—— 批 4 / L1。
- *
- * 语义：
- * - 实体无 deptColumn → 不涉及（allow）；
- * - policy `strip` → strip（与操作者档位无关：归属由 create 派生，创建后不可改）；
- * - policy `validate`（缺省）：ALL 豁免；DTO 未显式给出或值未变化 → allow；
- *   否则新值必须 ∈ 描述符 `deptIds`（DEPT_OR_SELF 只认部门腿，SELF 的空集即拒绝）。
- *   越界由调用方按 404 处理，与越权 readById 同口径（不泄露行存在性）。
- *
- * UUID 比较按小写归一化（PG 的 uuid 列不保留大小写，客户端可能传大写）。
- *
+ * update / updateByField 的 deptColumn 决策（纯函数，与谓词构造同层）—— / L1。语义：UUID 比较按小写归一化（PG 的 uuid 列不保留大小写，客户端可能传大写）。
  * @param config 实体注册项（deptColumn + deptUpdatePolicy）
  * @param descriptor 操作者描述符
  * @param dto 提交的更新面（实体属性名口径，与基类 `Object.entries(dto)` 同一输入）
- * @param currentDeptId 目标行当前的 deptColumn 值（调用方已在 scoped 读里拿到原行）
  */
 export function resolveWalnutDataScopeDeptUpdate(
   config: IWalnutAdminDataScopeEntityConfig,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { AppSettingRepositoryService } from '../setting.repo.service'
 
 /**
- * 批 4 / L2（P3-36）+ S1：`updateAppSettingByKey` 也是设置写通道（ip.service 等消费）。
+ * / L2+ S1：`updateAppSettingByKey` 也是设置写通道（ip.service 等消费）。
  * 写的是 `app.functional.role` 时必须 bump 数据权限 epoch；其他 key 不 bump；
  * 目标行不存在（静默无操作）时没有真实写入，不 bump。
  */

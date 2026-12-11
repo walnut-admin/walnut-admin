@@ -34,12 +34,12 @@ const services = [
   imports: [SysUserIdentityRepositoryModule],
   providers: [
     ...services,
-    // 批 7：libs/system 的认证日志只认这个端口（失败登录风控在 security 域）
+    // libs/system 的认证日志只认这个端口（失败登录风控在 security 域）
     {
       provide: WALNUT_ADMIN_SYSTEM_FAILED_LOGIN_RISK_COLLECTOR,
       useExisting: SecurityRiskFailedLoginService,
     },
-    // 批 8：libs/auth 的登出链只认这个端口（事后风险缓存清理）；auth 不反向 import security
+    // libs/auth 的登出链只认这个端口（事后风险缓存清理）；auth 不反向 import security
     {
       provide: WALNUT_ADMIN_AUTH_RISK_SERVICE,
       useExisting: SecurityRiskService,

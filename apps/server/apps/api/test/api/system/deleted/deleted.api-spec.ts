@@ -12,21 +12,13 @@ import { makeDemo, makeSeed8, makeUppercaseGroup } from '../../helpers/factories
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
- * D 段：`system/deleted` 回收站（真实 HTTP 全链，B9 int-spec 已覆盖 service 层，
- * 本文件 HTTP 层复刻核心三态）：
- *
- * - 造数据（app/demo 标准.create）→ HTTP delete（软删进 sys_deleted）→
- *   read（快照 content + user）/ list（content ::text 模糊过滤 + 分页）；
- * - `POST me/recover`：属主语义闭环（root 恢复自己删的行 → 原行回来 + sys_deleted 行消失）；
- *   错误路径：deletedId 不匹配 → 40401（id+deletedId 双键定位不命中）；
- * - `POST recover`（管理端 @HasRole 三角色，root 短路放行）：再造 → 管理端恢复；
- *   错误路径：deletedId 不匹配 → 40000 recoverFail；
- * - P3-21：`me/recover` 挂 `system:deleted:recover:mine`（与管理端 `system:deleted:recover`
- *   解耦）—— 非 root 双用户用例：只有 recover:mine 者可恢复自己删的行、只有管理端权限者 40105；
- * - `DELETE deleteMany/:ids`（deleteReal）：快照行硬删，原表不回来。
- *
- * 列表过滤用 content 关键字（jsonb ::text ILIKE，唯一 demoString 片段）—— deletedBy
- * 是 uuid 列不走模糊白名单，HTTP 层不赌 uuid 过滤行为。
+ * D 段：`system/deleted` 回收站（真实 HTTP 全链，B9 int-spec 已覆盖 service 层，本文件 HTTP 层复刻核心三态）：
+ * 造数据（app/demo 标准.create）→ HTTP delete（软删进 sys_deleted）→ read（快照 content + user）/ list（content ::text 模糊过滤 + 分页）；
+ * `POST me/recover`：属主语义闭环（root 恢复自己删的行 → 原行回来 + sys_deleted 行消失）；错误路径：deletedId 不匹配 → 40401（id+deletedId 双键定位不命中）；
+ * `POST recover`（管理端 @HasRole 三角色，root 短路放行）：再造 → 管理端恢复；错误路径：deletedId 不匹配 → 40000 recoverFail；
+ * -：`me/recover` 挂 `system:deleted:recover:mine`（与管理端 `system:deleted:recover` 解耦）—— 非 root 双用户用例：只有 recover:mine 者可恢复自己删的行、只有管理端权限者 40105；
+ * `DELETE deleteMany/:ids`（deleteReal）：快照行硬删，原表不回来。
+ * 列表过滤用 content 关键字（jsonb ::text ILIKE，唯一 demoString 片段）—— deletedBy 是 uuid 列不走模糊白名单，HTTP 层不赌 uuid 过滤行为。
  */
 
 interface DemoRow {
@@ -60,12 +52,12 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
   const demoIds: string[] = []
   /** 清场兜底：按 deletedId 清 sys_deleted */
   const deletedDemoIds: string[] = []
-  /** P2-18 用例自建的 user 行（恢复后仍在，afterAll 直删） */
+  /** 用例自建的 user 行（恢复后仍在，afterAll 直删） */
   const recoveredUserIds: string[] = []
-  /** P3-21：只持有 recover:mine 的非 root 用户（可恢复自己删的行） */
+  /** 只持有 recover:mine 的非 root 用户（可恢复自己删的行） */
   let mineUser: WalnutApiClient | null = null
   let mineFixture: SeedPermissionChainFixture | null = null
-  /** P3-21：只持有管理端 recover 的非 root 用户（me/recover 应被拒） */
+  /** 只持有管理端 recover 的非 root 用户（me/recover 应被拒） */
   let manageOnlyUser: WalnutApiClient | null = null
   let manageOnlyFixture: SeedPermissionChainFixture | null = null
 
@@ -79,7 +71,7 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
 
-    // P3-21 权限面：两个非 root 用户，权限点互斥（junction 走 seed helper 的真实角色链）
+    // 权限面：两个非 root 用户，权限点互斥（junction 走 seed helper 的真实角色链）
     mineFixture = await seedPermissionChainUser(app, api.pgDataSource, {
       userNamePrefix: `deleted-mine-${seed8}`,
       grantedPermissions: ['app:demo:create', 'app:demo:delete', 'system:deleted:recover:mine'],
@@ -131,7 +123,7 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
 
-      // P3-21 种子用户（user / role / element 菜单 / 权限缓存 + 设备行）
+      // 种子用户（user / role / element 菜单 / 权限缓存 + 设备行）
       const seedFixtures = [mineFixture, manageOnlyFixture].filter(
         (i): i is SeedPermissionChainFixture => i !== null,
       )
@@ -368,7 +360,7 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
     await api.pgDataSource.query('INSERT INTO sys_user_preference (user_id) VALUES ($1)', [
       created.id,
     ])
-    // P2-22：OAuth 绑定（(provider, provider_id) 复合唯一，外部账号只绑一个用户）
+    // OAuth 绑定（(provider, provider_id) 复合唯一，外部账号只绑一个用户）
     const providerId = `github-${seed8}`
     await api.pgDataSource.query(
       "INSERT INTO sys_user_oauth (user_id, provider, provider_id, status) VALUES ($1, 'github', $2, true)",
@@ -439,7 +431,7 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
     )
     expect(preferenceRows[0]?.c).toBe(1)
 
-    // P2-22：oauth 绑定联动恢复（provider / providerId 原样）
+    // oauth 绑定联动恢复（provider / providerId 原样）
     const oauthRows: Array<{ provider: string; provider_id: string; status: boolean }> =
       await api.pgDataSource.query(
         'SELECT provider, provider_id, status FROM sys_user_oauth WHERE user_id = $1',

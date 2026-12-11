@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AppTechCacheAuthzService } from '../authz.cache'
 
 /**
- * P0-2 / P0-6：授权版本与实时快照的缓存层契约。
+ * /：授权版本与实时快照的缓存层契约。
  *
  * 判据：
  * - 版本比较把缺失 `av` 当 0（滚动发布窗口兼容），落后即 false；

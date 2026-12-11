@@ -5,7 +5,7 @@ import { WALNUT_ADMIN_LOCK } from './lock.port'
 import { MurLockAdapter } from './murlock.adapter'
 
 /**
- * 分布式锁装配（D11 端口化的**唯一** vendor 落点）。
+ * 分布式锁装配（端口化的**唯一** vendor 落点）。
  *
  * - `MurLockModule.forRootAsync`：连接参数走同一份 Redis 配置；
  * - `WALNUT_ADMIN_LOCK` → `MurLockAdapter`：消费方只注入 token（10 处），换实现只改这里；

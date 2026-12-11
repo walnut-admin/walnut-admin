@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { SysUserDTOUpdateRequest } from '@/modules/system/user/dto/user.dto'
 
 /**
- * 数据权限批 4 / B1 回归：三处 deptId 字段关闭了入参 booleanString Transform。
+ * 数据权限 / B1 回归：三处 deptId 字段关闭了入参 booleanString Transform。
  *
  * 背景：`WalnutAdminDecoratorFieldString` 的 booleanString Transform 对 nil 返回 null，
  * class-transformer 会把它落成**自有属性** —— update 路径就无法区分「未提交 deptId」

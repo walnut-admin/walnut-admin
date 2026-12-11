@@ -22,14 +22,11 @@ import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B5 sys_menu / sys_role 用例（phase2 4.2/4.3 / phase3-plan §1 B5，on real PG）：
- * - meta 拍平出入参：入参 meta 对象拆 19 列（缺省键回填 schema 默认值，对齐 Mongo
- *   子文档替换语义），出参 assembleSysMenuMeta 组装回 meta 对象且逐字段保真；
- * - uq_menu_name（partial unique）同名校验；pid 自引用 FK 的 RESTRICT 语义；
- * - 菜单树：单次全量查询 + 内存建树（对照 Mongo 版口径），children/meta/order 形态不变；
- * - sys_role：menus 数组 → sys_role_menu junction（create/update 整组替换）、
- *   uq_role_name、根角色更新拦截、menusList JOIN（match meta.status=true）、
- *   findByIds 的 In(uuid[])、usersCount 计数子查询；
- * - 权限链路（getCorePermissions）：junction populate → meta 组装 → 路由/权限出参形态。
+ * meta 拍平出入参：入参 meta 对象拆 19 列（缺省键回填 schema 默认值，对齐 Mongo 子文档替换语义），出参 assembleSysMenuMeta 组装回 meta 对象且逐字段保真；
+ * uq_menu_name（partial unique）同名校验；pid 自引用 FK 的 RESTRICT 语义；
+ * 菜单树：单次全量查询 + 内存建树（对照 Mongo 版口径），children/meta/order 形态不变；
+ * sys_role：menus 数组 → sys_role_menu junction（create/update 整组替换）、uq_role_name、根角色更新拦截、menusList JOIN（match meta.status=true）、findByIds 的 In(uuid[])、usersCount 计数子查询；
+ * 权限链路（getCorePermissions）：junction populate → meta 组装 → 路由/权限出参形态。
  */
 
 /** 树节点的测试侧最小形态（断言用，不追求与全局树类型同构） */
@@ -87,7 +84,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
 
   afterAll(async () => {
     // 本 spec 与 API 级 spec 共享集成库：造的 b5-* 菜单/角色若不清理，残留根节点会让
-    // 后续 spec 的取根结果多一根（P3-18 的顺序敏感面）。子行先删（pid FK RESTRICT）。
+    // 后续 spec 的取根结果多一根（顺序敏感面）。子行先删（pid FK RESTRICT）。
     await pgDataSource.query(
       'DELETE FROM sys_menu WHERE pid IS NOT NULL AND (name LIKE $1 OR path LIKE $2 OR title LIKE $3)',
       ['b5-%', '/b5-%', 'b5.%'],
@@ -119,7 +116,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
       expect(created.id).toMatch(UUID_PATTERN)
       // pid 可空（根节点），显式 null 原样落库
       expect(created.pid).toBeNull()
-      // 给 出的字段落拍平列
+      // 给出的字段落拍平列
       expect(created.order).toBe(3)
       expect(created.show).toBe(false)
       expect(created.permission).toBe('b5:perm:create')
@@ -247,7 +244,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
 
   describe('sys_menu：菜单树（单次全量查询 + 内存建树）', () => {
     it('children 按 meta.order 组装、meta 结构保真、ELEMENT 不进 treeWithoutTypeElement', async () => {
-      // 树出口是「全部根的 children 拼接」（P3-18；单根生产形态即根下第一层），
+      // 树出口是「全部根的 children 拼接」（单根生产形态即根下第一层），
       // 测试子树挂在任一根下都确定可达 —— 取 order 最小的根（findAllRootMenus 已排序）
       const treeRoot = (await menuRepoService.findAllRootMenus())[0]
       expect(treeRoot).toBeDefined()
@@ -300,7 +297,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
       expect(menuNode!.title).toBe('b5.tree.menu')
       expect(menuNode!.meta.transition).toBe('fade')
 
-      // treeWithoutTypeElement 是**递归**过滤（2026-11 F1，替换 easy-fns filterTree 的
+      // treeWithoutTypeElement 是**递归**过滤（F1，替换 easy-fns filterTree 的
       // 「命中节点整棵保留」）：命中的 catalog/menu 不豁免其后代，element 在任何层级都被剪；
       // 未命中的 catalog 因有命中后代而保留为祖先路径
       const withoutElement = JSON.stringify(res.treeWithoutTypeElement)
@@ -398,7 +395,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
     })
 
     it('根角色保护：更新 root 角色被拒（PG 侧按角色名等价判据）', async () => {
-      // seed 层自带 root 角色（P1-1 起角色名在 realm 内唯一，且 root 是 admin realm），
+      // seed 层自带 root 角色（此后角色名在 realm 内唯一，且 root 是 admin realm），
       // 不能裸插同名行 —— 幂等复用已有行（与 auth-login.registerRootUserFixture 同款
       // upsert 语义），断言仍钉 PG 侧根角色判据。
       const rootRows: Array<{ id: string }> = await pgDataSource.query(
@@ -481,7 +478,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
 
   describe('权限链路：getCorePermissions（junction populate → meta 组装 → 出参形态）', () => {
     it('permissionStrings / keepAliveNames / affixedTabs / internalIframeList / 路由 meta 形态', async () => {
-      // 权限树出口是「全部根的 children 拼接」（P3-18）—— permMenu 挂在任一根下都确定可达
+      // 权限树出口是「全部根的 children 拼接」—— permMenu 挂在任一根下都确定可达
       const treeRoot = (await menuRepoService.findAllRootMenus())[0]
       expect(treeRoot).toBeDefined()
 
@@ -512,7 +509,7 @@ describe('B5 sys_menu / sys_role (on real PG)', () => {
         currentRole: role.id,
       } as IWalnutAdminAccessTokenPayload
 
-      // P1-18 根修（F1）：权限计算按 sys_user_role 实时 membership 过滤 payload ——
+      // 根修（F1）：权限计算按 sys_user_role 实时 membership 过滤 payload ——
       // 这里必须落真实 junction 行，否则角色的菜单会被当成「已移出」滤掉。
       await pgDataSource.query(
         `INSERT INTO sys_user (id, user_name, role_mode, current_role_id) VALUES ($1, $2, 'combinable', $3)`,

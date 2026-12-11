@@ -41,10 +41,10 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.MENU,
-  // C2 / D5：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // C2：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
   // （Safe 继续只做请求派生基座，list 过滤面不受影响）
   DTO: SysMenuDTOResponse,
-  // list 行是 RealPartialType(SysMenuDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
+  // list 行是 RealPartialType(SysMenuDTOSafe)：字段集一致、全部可选 + 主键 id 必填（收尾）。
   listResponseDTO: SysMenuDTOListResponse,
 })
 
@@ -69,8 +69,7 @@ export class SysMenuController {
     // codegen 一期修正（响应 DTO 三字段补齐 ApiProperty 后可完整反射）
     DTO: SysMenuDTOTreeResponse,
   })
-  // P2-20（2026-10-29）：菜单树含全量菜单行与 permission 权限串 —— visitor 显式拒绝。
-  // 不挂 system:menu:* 的原因：tree 是菜单管理/角色授权视图的数据源（useMenuTree），
+  // 菜单树含全量菜单行与 permission 权限串 —— visitor 显式拒绝。不挂 system:menu:* 的原因：tree 是菜单管理/角色授权视图的数据源（useMenuTree），
   // 普通非 root 用户可能被授予菜单管理权；permission guard 的 visitor 白名单又恰好
   // 放行 :list/:read，挡不住 visitor。导航数据走 /auth/permissions，不受本守卫影响。
   @WalnutAdminDecoratorVisitorDeny()

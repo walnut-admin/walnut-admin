@@ -12,18 +12,9 @@ export interface TreeNodeLike<T> {
 
 /**
  * @description 递归树过滤（标准语义）。
- *
- * 规则（与 easy-fns-ts `filterTree` 的「命中节点整棵返回」不同）：
- * - 节点命中 predicate ⇒ 保留该节点，**并继续递归过滤其 children**（命中的父不豁免子孙）；
- * - 节点未命中但有命中后代 ⇒ 保留节点 + 过滤后的 children（作为祖先路径保留）；
- * - 节点与全部后代都不命中 ⇒ 剪除。
- *
- * 输出是新对象（浅拷贝 + 新 children 数组），不修改入参；空 children 不落键 ——
- * 与 `formatTree` 叶子形态（omit 掉空 children）保持一致。
- *
+ * 规则（与 easy-fns-ts `filterTree` 的「命中节点整棵返回」不同）：输出是新对象（浅拷贝 + 新 children 数组），不修改入参；空 children 不落键 ——与 `formatTree` 叶子形态（omit 掉空 children）保持一致。
  * @example
- * // 剪掉所有 type === 'element' 的节点（含 catalog/menu 的后代）
- * const withoutElement = filterTree(fullTree, node => node.type !== 'element')
+ * // 剪掉所有 type === 'element' 的节点（含 catalog/menu 的后代） const withoutElement = filterTree(fullTree, node => node.type !== 'element')
  */
 export function filterTree<T extends TreeNodeLike<T>>(
   nodes: readonly T[],
