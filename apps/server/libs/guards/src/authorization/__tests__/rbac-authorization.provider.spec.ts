@@ -1,0 +1,269 @@
+import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
+import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
+import { Role } from '@walnut/contract'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { RbacAuthorizationProvider } from '../rbac-authorization.provider'
+
+/**
+ * P2-1：默认 RBAC 端口实现。
+ *
+ * 判据：
+ * 1. 用户级快照（`AUTH:USER:AUTHZ:<userId>:<av>`）命中时不再打库；
+ * 2. 快照缺失时读实时 membership（junction × role），按 realm / status 过滤；
+ * 3. 快照里的 `permissions` 缺省时由角色/realm 维度派生并回写同一把用户键；
+ * 4. 跨 realm 请求按空快照 fail-closed；
+ * 5. root 的权限串取 realm 全量菜单（与 menu.shared 的 root 短路同口径）。
+ */
+
+const USER_ID = '11111111-1111-4111-8111-111111111111'
+const ROLE_ADMIN = '22222222-2222-4222-8222-222222222222'
+const ROLE_ROOT = '33333333-3333-4333-8333-333333333333'
+const ROLE_APP = '44444444-4444-4444-8444-444444444444'
+
+function createProvider(
+  options: {
+    snapshot?: Record<string, unknown> | null
+    roles?: Array<{ id: string; roleName: string; status: boolean; realm: string }>
+    boundRoleIds?: string[]
+  } = {},
+) {
+  const version = 3
+  const snapshots = new Map<number, Record<string, unknown>>()
+  if (options.snapshot !== undefined && options.snapshot !== null) {
+    snapshots.set(version, options.snapshot)
+  }
+
+  const getLiveSnapshot = vi.fn(async (_userId: string, av: number = 0) => {
+    return snapshots.get(av) ?? null
+  })
+  const setLiveSnapshot = vi.fn(async (_userId: string, snapshot: { av: number }) => {
+    snapshots.set(snapshot.av, snapshot)
+  })
+
+  const cacheAuthz = {
+    getVersion: vi.fn(async () => version),
+    getLiveSnapshot,
+    setLiveSnapshot,
+  }
+
+  const rolePermissions = new Map<string, string[]>()
+  const realmPermissions = new Map<string, string[]>()
+  const cachePermissions = {
+    getRolePermissions: vi.fn(async (roleId: string) => rolePermissions.get(roleId) ?? null),
+    setRolePermissions: vi.fn(async (roleId: string, permissions: string[]) => {
+      rolePermissions.set(roleId, permissions)
+    }),
+    getRealmPermissions: vi.fn(async (realm: string) => realmPermissions.get(realm) ?? null),
+    setRealmPermissions: vi.fn(async (realm: string, permissions: string[]) => {
+      realmPermissions.set(realm, permissions)
+    }),
+  }
+
+  const roles = options.roles ?? []
+  const userRepo = {
+    findUserByUserId: vi.fn(async () => ({
+      id: USER_ID,
+      roleMode: WalnutAdminConstRoleMode.SWITCH,
+      currentRole: ROLE_ADMIN,
+      realm: 'admin',
+      status: true,
+    })),
+  }
+  const roleRepo = {
+    findRoleIdsByUserId: vi.fn(async () => options.boundRoleIds ?? roles.map((role) => role.id)),
+    findByIds: vi.fn(async (ids: string[]) =>
+      ids.map((id) => roles.find((role) => role.id === id)).filter(Boolean),
+    ),
+    findRolesWithPopulatedMenus: vi.fn(async (ids: string[]) => {
+      const role = roles.find((item) => item.id === ids[0])
+      if (role === undefined) return []
+      return [
+        {
+          ...role,
+          menusList: [
+            { meta: { permission: `menu:${role.roleName}:read` } },
+            { meta: { permission: `menu:${role.roleName}:write` } },
+          ],
+        },
+      ]
+    }),
+  }
+  const menuRepo = {
+    findAllMenusByRealm: vi.fn(async () => [
+      { status: true, permission: 'system:user:list' },
+      { status: true, permission: 'system:user:create' },
+      { status: false, permission: 'system:user:delete' },
+    ]),
+  }
+  const appSettings = {
+    getFunctionalRole: vi.fn(async () => ({
+      scope: 'global',
+      globalValue: WalnutAdminConstRoleMode.SWITCH,
+      localKey: 'roleMode',
+      defaultRole: ROLE_ADMIN,
+    })),
+  }
+
+  const provider = new RbacAuthorizationProvider(
+    cacheAuthz as never,
+    cachePermissions as never,
+    appSettings as never,
+    new SharedScopeResolverService(),
+    userRepo as never,
+    roleRepo as never,
+    menuRepo as never,
+    { resolveForUser: vi.fn(async () => ({ mode: 'ALL' })) } as never,
+  )
+
+  return {
+    provider,
+    cacheAuthz,
+    cachePermissions,
+    userRepo,
+    roleRepo,
+    menuRepo,
+    snapshots,
+    version,
+    rolePermissions,
+    appSettings,
+  }
+}
+
+describe('rbacAuthorizationProvider：用户级快照', () => {
+  let ctx: ReturnType<typeof createProvider>
+
+  beforeEach(() => {
+    ctx = createProvider({
+      roles: [{ id: ROLE_ADMIN, roleName: Role.ADMIN, status: true, realm: 'admin' }],
+    })
+  })
+
+  it('快照命中 → 直接返回 roles，不打库', async () => {
+    ctx.snapshots.set(ctx.version, {
+      av: ctx.version,
+      roleIds: [ROLE_ADMIN],
+      roleNames: [Role.ADMIN],
+      roleMode: WalnutAdminConstRoleMode.SWITCH,
+      effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+      currentRole: ROLE_ADMIN,
+      currentRoleName: Role.ADMIN,
+      mfaSetup: false,
+      realm: 'admin',
+    })
+
+    const snapshot = await ctx.provider.getRoles(USER_ID, 'admin', 'admin-web')
+
+    expect(snapshot.roleIds).toEqual([ROLE_ADMIN])
+    expect(ctx.roleRepo.findByIds).not.toHaveBeenCalled()
+  })
+
+  it('快照缺失 → 读实时 membership 并按 realm/status 过滤后写回', async () => {
+    const snapshot = await ctx.provider.getRoles(USER_ID, 'admin', 'admin-web')
+
+    expect(snapshot.roleNames).toEqual([Role.ADMIN])
+    expect(ctx.cacheAuthz.setLiveSnapshot).toHaveBeenCalledWith(
+      USER_ID,
+      expect.objectContaining({
+        av: ctx.version,
+        roleIds: [ROLE_ADMIN],
+        realm: 'admin',
+      }),
+    )
+  })
+
+  it('跨 realm（快照是 app）→ 空快照 fail-closed', async () => {
+    ctx.snapshots.set(ctx.version, {
+      av: ctx.version,
+      roleIds: [ROLE_APP],
+      roleNames: ['app-user'],
+      roleMode: WalnutAdminConstRoleMode.SWITCH,
+      currentRole: ROLE_APP,
+      currentRoleName: 'app-user',
+      mfaSetup: false,
+      realm: 'app',
+    })
+
+    // 用户行 realm=admin，请求 admin 域时快照 realm=app 不匹配 → 重算为 admin 角色
+    const snapshot = await ctx.provider.getRoles(USER_ID, 'admin', 'admin-web')
+    expect(snapshot.realm).toBe('admin')
+  })
+
+  it('快照缺 effectiveRoleMode → 用 app.functional.role 补算（GLOBAL=COMBINE）', async () => {
+    ctx.snapshots.set(ctx.version, {
+      av: ctx.version,
+      roleIds: [ROLE_ADMIN],
+      roleNames: [Role.ADMIN],
+      roleMode: WalnutAdminConstRoleMode.SWITCH,
+      currentRole: ROLE_ADMIN,
+      currentRoleName: Role.ADMIN,
+      mfaSetup: false,
+      realm: 'admin',
+    })
+    ctx.appSettings.getFunctionalRole.mockResolvedValueOnce({
+      scope: 'global',
+      globalValue: WalnutAdminConstRoleMode.COMBINE,
+      localKey: 'roleMode',
+      defaultRole: ROLE_ADMIN,
+    } as never)
+
+    const snapshot = await ctx.provider.getRoles(USER_ID, 'admin', 'admin-web')
+
+    expect(snapshot.roleMode).toBe(WalnutAdminConstRoleMode.SWITCH)
+    expect(snapshot.effectiveRoleMode).toBe(WalnutAdminConstRoleMode.COMBINE)
+  })
+})
+
+describe('rbacAuthorizationProvider：权限派生', () => {
+  it('快照已有 permissions → 直接返回，不读角色缓存', async () => {
+    const ctx = createProvider({
+      snapshot: {
+        av: 3,
+        roleIds: [ROLE_ADMIN],
+        roleNames: [Role.ADMIN],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        currentRole: ROLE_ADMIN,
+        currentRoleName: Role.ADMIN,
+        mfaSetup: false,
+        realm: 'admin',
+        permissions: ['art.add'],
+      },
+    })
+
+    await expect(ctx.provider.getPermissions(USER_ID, 'admin', 'admin-web')).resolves.toEqual([
+      'art.add',
+    ])
+    expect(ctx.cachePermissions.getRolePermissions).not.toHaveBeenCalled()
+  })
+
+  it('快照无 permissions → 从角色菜单派生并回写同一把用户键', async () => {
+    const ctx = createProvider({
+      roles: [{ id: ROLE_ADMIN, roleName: Role.ADMIN, status: true, realm: 'admin' }],
+    })
+
+    const permissions = await ctx.provider.getPermissions(USER_ID, 'admin', 'admin-web')
+
+    expect(permissions).toEqual(['menu:admin:read', 'menu:admin:write'])
+    expect(ctx.cachePermissions.setRolePermissions).toHaveBeenCalledWith(ROLE_ADMIN, permissions)
+    expect(ctx.cacheAuthz.setLiveSnapshot).toHaveBeenCalledWith(
+      USER_ID,
+      expect.objectContaining({ av: ctx.version, permissions }),
+    )
+  })
+
+  it('root → realm 全量菜单权限串（status=false 的菜单过滤）', async () => {
+    const ctx = createProvider({
+      roles: [{ id: ROLE_ROOT, roleName: Role.ROOT, status: true, realm: 'admin' }],
+      boundRoleIds: [ROLE_ROOT],
+    })
+
+    await expect(ctx.provider.getPermissions(USER_ID, 'admin', 'admin-web')).resolves.toEqual([
+      'system:user:list',
+      'system:user:create',
+    ])
+    expect(ctx.cachePermissions.setRealmPermissions).toHaveBeenCalledWith('admin', [
+      'system:user:list',
+      'system:user:create',
+    ])
+  })
+})

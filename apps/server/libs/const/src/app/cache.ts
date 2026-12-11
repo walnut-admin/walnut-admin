@@ -11,10 +11,21 @@ export const WalnutAdminConstAppCacheKeys = {
   APP_SETTING: 'APP:SETTING',
   APP_MURLOCK: 'APP:MURLOCK',
 
+  /**
+   * @deprecated P2 收口（2026-12-11）：设备维度权限缓存已无读写方（Guard 改读
+   * `AuthorizationProvider`）。保留常量只为历史 API 用例的迁移期引用，生产代码不得再写入。
+   */
   AUTH_PERMISSIONS: 'AUTH:PERMISSIONS',
+  // P2-3（2026-12-11）：权限缓存分层 —— 角色维度（跨用户共享，派生）+ 用户授权快照（按 av）
+  AUTH_ROLE_PERMISSIONS: 'AUTH:ROLE:PERMISSIONS',
+  AUTH_REALM_PERMISSIONS: 'AUTH:REALM:PERMISSIONS',
   AUTH_DATA_SCOPE: 'AUTH:DATA_SCOPE',
   AUTH_SESSIONS: 'AUTH:SESSIONS',
   AUTH_OPAQUE_STATE: 'AUTH:OPAQUE_STATE',
+  // P1-9：敏感口令操作（register / change-password）的再认证票据与忘记口令重置票据。
+  // 两者都是**一次性**：值里只放 SHA-256(token)，消费即删。
+  AUTH_REAUTH_TICKET: 'AUTH:REAUTH_TICKET',
+  AUTH_PASSWORD_RESET: 'AUTH:PASSWORD_RESET',
   AUTH_OAUTH_STATE: 'AUTH:OAUTH_STATE',
   AUTH_MFA_VERIFIED: 'AUTH:MFA:VERIFIED',
   AUTH_MFA_TICKET: 'AUTH:MFA:TICKET',
@@ -23,8 +34,8 @@ export const WalnutAdminConstAppCacheKeys = {
   AUTH_VERIFY_CODE: 'AUTH:VERIFY_CODE',
   // P0-2：授权版本号（每用户一个整数；角色/状态/改密/全端登出 INCR）
   AUTH_USER_VERSION: 'AUTH:USER:VERSION',
-  // P0-2：授权实时快照（JWT strategy 下发给 guard 的 live membership，随版本失效）
-  AUTH_USER_LIVE: 'AUTH:USER:LIVE',
+  // P0-2：授权实时快照（每 av 一个键；JWT strategy 与 AuthorizationProvider 共读）
+  AUTH_USER_AUTHZ: 'AUTH:USER:AUTHZ',
 
   SECURITY_LOCK: 'SECURITY:LOCK',
   SECURITY_RSA_PUB_KEY: 'SECURITY:RSA:PUB_KEY',

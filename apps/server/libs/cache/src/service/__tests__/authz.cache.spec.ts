@@ -38,13 +38,21 @@ function makeService(initialVersion = 0) {
     const entry = store.get(key) as { value: unknown } | undefined
     return entry === undefined ? null : entry.value
   })
+  const delByPattern = vi.fn(async (pattern: string) => {
+    const prefix = pattern.endsWith('*') ? pattern.slice(0, -1) : pattern
+    const matched = [...store.keys()].filter((key) => key.startsWith(prefix))
+    for (const key of matched) {
+      store.delete(key)
+    }
+    return matched
+  })
 
   const service = new AppTechCacheAuthzService(
-    { getNumber, incr, del, set, get } as never,
+    { getNumber, incr, del, set, get, delByPattern } as never,
     { getAccessTokenExpireSeconds: () => AT_TTL } as never,
   )
 
-  return { service, store, getNumber, incr, del, set, get }
+  return { service, store, getNumber, incr, del, set, get, delByPattern }
 }
 
 describe('authz cache：P0-2 版本比较', () => {
@@ -76,15 +84,15 @@ describe('authz cache：P0-2 版本比较', () => {
 })
 
 describe('authz cache：P0-2 bump 与快照', () => {
-  it('bumpVersion：版本 +1 且删除 live 快照（成对失效）', async () => {
+  it('bumpVersion：版本 +1 且删除全部历史快照（成对失效）', async () => {
     const mocks = makeService(1)
-    mocks.store.set(`AUTH:USER:LIVE:${USER_ID}`, { value: { av: 1 }, ttl: AT_TTL })
+    mocks.store.set(`AUTH:USER:AUTHZ:${USER_ID}:1`, { value: { av: 1 }, ttl: AT_TTL })
 
     await expect(mocks.service.bumpVersion(USER_ID)).resolves.toBe(2)
 
     expect(mocks.incr).toHaveBeenCalledOnce()
-    expect(mocks.del).toHaveBeenCalledOnce()
-    expect(mocks.store.has(`AUTH:USER:LIVE:${USER_ID}`)).toBe(false)
+    expect(mocks.delByPattern).toHaveBeenCalledWith(`AUTH:USER:AUTHZ:${USER_ID}:*`)
+    expect(mocks.store.has(`AUTH:USER:AUTHZ:${USER_ID}:1`)).toBe(false)
   })
 
   it('setLiveSnapshot：TTL 取 AT 有效期（不是 RT）', async () => {
@@ -107,7 +115,7 @@ describe('authz cache：P0-2 bump 与快照', () => {
   it('getLiveSnapshot 命中/缺失分别计数', async () => {
     const mocks = makeService()
 
-    await expect(mocks.service.getLiveSnapshot(USER_ID)).resolves.toBeNull()
+    await expect(mocks.service.getLiveSnapshot(USER_ID, 1)).resolves.toBeNull()
     await mocks.service.setLiveSnapshot(USER_ID, {
       av: 1,
       roleIds: [],
@@ -117,7 +125,7 @@ describe('authz cache：P0-2 bump 与快照', () => {
       currentRoleName: 'visitor',
       mfaSetup: false,
     })
-    await expect(mocks.service.getLiveSnapshot(USER_ID)).resolves.not.toBeNull()
+    await expect(mocks.service.getLiveSnapshot(USER_ID, 1)).resolves.not.toBeNull()
 
     const metrics = mocks.service.getMetricsSnapshot()
     expect(metrics.liveSnapshotMisses).toBe(1)

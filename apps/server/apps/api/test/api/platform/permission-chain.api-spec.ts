@@ -5,6 +5,7 @@ import type { SeedPermissionChainFixture } from '../helpers/seed-permissions'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
+import { AppTechCacheService } from '@walnut-server/cache'
 import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppSettingKeys,
@@ -111,11 +112,19 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     }
   }
 
+  /**
+   * P2 收口（2026-12-11）：用户级授权快照键 `AUTH:USER:AUTHZ:<userId>:<av>`。
+   * 旧 `AUTH:PERMISSIONS:<userId>:<deviceId>` 已删除读写路径，仅作为历史常量保留。
+   */
   function permissionCacheKey(
     fixture: SeedPermissionChainFixture,
     client: WalnutApiClient,
   ): string {
-    return `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixture.userId}:${client.deviceId}`
+    const payload = JSON.parse(
+      Buffer.from(client.getAuth()!.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as { av?: number }
+
+    return `${WalnutAdminConstAppCacheKeys.AUTH_USER_AUTHZ}:${fixture.userId}:${payload.av ?? 0}`
   }
 
   beforeAll(async () => {
@@ -295,7 +304,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     expect(data.permissionMenuTree).toEqual([])
     expect(data.indexMenuName).toBe('')
 
-    // 权限缓存键写入（guard 消费的就是这条通道）
+    // P2 收口：登录时写入的用户级授权快照（JWT strategy / AuthorizationProvider 共读）
     expect(await user.hasWalnutCacheKey(permissionCacheKey(fixture, user))).toBe(true)
 
     // P1-15（2026-10-28）：缓存 TTL 与 AT 有效期同量级（修复前 atTtl*1000，30 分钟 AT
@@ -375,30 +384,23 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     expectOk(readRes, 'demo read (admin, row survives)')
   })
 
-  it('缓存读序：清 AUTH:PERMISSIONS 键后放行端点转 40105（guard 只读缓存、无懒重建），重拉恢复', async () => {
+  it('P2-3 缓存只是派生：删用户快照 / 角色 / realm 维度后，Provider 回源 DB 重建并放行', async () => {
     const fixture = seedFixture!
+    const cacheService = app.get(AppTechCacheService)
     const cacheKey = permissionCacheKey(fixture, user)
+
     await user.cleanupFixedCacheKeys(cacheKey)
+    await cacheService.delByPattern(`${WalnutAdminConstAppCacheKeys.AUTH_ROLE_PERMISSIONS}:*`)
+    await cacheService.delByPattern(`${WalnutAdminConstAppCacheKeys.AUTH_REALM_PERMISSIONS}:*`)
     expect(await user.hasWalnutCacheKey(cacheKey)).toBe(false)
 
-    const deniedRes = await user.root('POST', user.apiPath('/app/demo/list'), {
-      filters: [{ field: 'demoString', op: 'like', value: demoGroup }],
-      sort: [{ field: 'createdAt', order: 'ascend', priority: 1 }],
-      page: { page: 1, pageSize: 10 },
-    })
-    expect(bodyOf(deniedRes).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
-
-    // 重拉权限 → 缓存写回 → 放行恢复（写路径可重入，链路闭环）
-    const rePullRes = await user.root('GET', user.apiPath('/auth/permissions'))
-    expectOk(rePullRes, 'auth permissions re-pull')
-    expect(await user.hasWalnutCacheKey(cacheKey)).toBe(true)
-
+    // Provider 读实时 membership + 角色菜单重建；缓存缺失不再是 40105（旧实现只读缓存）
     const allowedRes = await user.root('POST', user.apiPath('/app/demo/list'), {
       filters: [{ field: 'demoString', op: 'like', value: demoGroup }],
       sort: [{ field: 'createdAt', order: 'ascend', priority: 1 }],
       page: { page: 1, pageSize: 10 },
     })
-    expectOk(allowedRes, 'demo list after cache restore')
+    expectOk(allowedRes, 'demo list after cache eviction (provider recomputes)')
   })
 
   it('默认 GLOBAL/combinable：零配置下 COMBINE 用户合并双角色（P2-9）', async () => {

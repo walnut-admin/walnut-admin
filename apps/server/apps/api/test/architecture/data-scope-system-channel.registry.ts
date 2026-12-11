@@ -1,0 +1,115 @@
+/**
+ * 数据权限「系统通道」豁免登记（P2-4，2026-12-11）。
+ *
+ * 判据（`data-scope-system-channel.drift.spec.ts`）：`apps/api/src/**` 与 `libs/**` 下
+ * 任何文件出现下列用法，必须在本表登记 owner + reason：
+ * - `withWalnutSystemManager(`（repo 级系统通道：绕过 ALS 描述符 / RLS 天花板）；
+ * - `WalnutAdminDecoratorDataScopeSystemChannel()`（handler 级系统通道标记）。
+ *
+ * 约束（A4 验收口径）：系统通道只允许用于**登录前置**与**系统任务**；管理面「按 id
+ * 操作用户」的端点必须走 `DataScopeService.assertUserInScope`（应用层收口），不得
+ * 以系统通道绕过部门天花板。新增登记必须写清「为什么这里没有登录上下文 / 为什么必须
+ * 读全量」，管理面业务写路径一律不接受。
+ */
+export interface IDataScopeSystemChannelExemption {
+  /** 相对 `apps/server/` 的路径（正斜杠） */
+  file: string
+  /** 用法形态 */
+  kind: 'with-walnut-system-manager' | 'decorator'
+  /** 资源所有者（模块 / 责任方） */
+  owner: string
+  /** 为什么必须绕过数据权限（登录前置 / 系统任务 / 全局组织数据） */
+  reason: string
+}
+
+export const DATA_SCOPE_SYSTEM_CHANNEL_EXEMPTIONS: IDataScopeSystemChannelExemption[] = [
+  {
+    file: 'libs/identity/src/user/repo/user.repo.service.ts',
+    kind: 'with-walnut-system-manager',
+    owner: 'identity/user',
+    reason:
+      '登录前置：按 userName / userId 查用户发生在登录与会话上下文之外（尚无 ALS 描述符），且 JWT 校验需要读账号状态',
+  },
+  {
+    file: 'libs/identity/src/user_device/repo/user_device.repo.service.ts',
+    kind: 'with-walnut-system-manager',
+    owner: 'identity/user_device',
+    reason:
+      '设备→用户反查是安全面系统任务（设备踢人 / 封禁要按 deviceId 找全部受影响用户），设备侧没有行级 owner 语义',
+  },
+  {
+    file: 'libs/app-domain/src/monitor/user/repo/user.repo.service.ts',
+    kind: 'with-walnut-system-manager',
+    owner: 'app-domain/monitor',
+    reason:
+      '在线心跳写在线表发生在匿名/未登录请求（JwtOptional），此时不存在 ALS 描述符；监控行不是业务数据',
+  },
+  {
+    file: 'libs/system/src/deleted/repo/deleted.repo.pg.service.ts',
+    kind: 'with-walnut-system-manager',
+    owner: 'system/deleted',
+    reason:
+      '回收站恢复是跨用户系统任务（管理员恢复被删快照），恢复对象可能属于已删用户，无法以操作者描述符过滤',
+  },
+  {
+    file: 'libs/system/src/dept/dept.basic.repository.ts',
+    kind: 'with-walnut-system-manager',
+    owner: 'system/dept',
+    reason: '部门树是全局组织数据（数据权限的解析输入），递归子树查询不能按操作者行级过滤',
+  },
+  {
+    file: 'libs/system/src/employee/employee.basic.repository.ts',
+    kind: 'with-walnut-system-manager',
+    owner: 'system/employee',
+    reason:
+      '职工组织数据是数据权限的行级归属输入（创建者部门回填 / 绑定用户），读取发生在判定前，不能反过来受判定影响',
+  },
+  {
+    file: 'libs/system/src/post/post.basic.repository.ts',
+    kind: 'with-walnut-system-manager',
+    owner: 'system/post',
+    reason: '岗位是全局组织数据（平表），不参与行级过滤',
+  },
+  {
+    file: 'apps/api/src/modules/app/monitor/user/user.controller.ts',
+    kind: 'decorator',
+    owner: 'app-domain/monitor',
+    reason: '在线心跳（JwtOptional）允许匿名上报，请求可能没有登录用户',
+  },
+  {
+    file: 'apps/api/src/modules/auth/modules/google/google.controller.ts',
+    kind: 'decorator',
+    owner: 'auth/google',
+    reason: 'Google 登录回调是未登录前置（JwtFree），写入账号/审计发生在登录入参之后',
+  },
+  {
+    file: 'apps/api/src/modules/auth/modules/oauth/gitee/gitee.controller.ts',
+    kind: 'decorator',
+    owner: 'auth/oauth/gitee',
+    reason: 'OAuth 回调是未登录前置（JwtFree），按 provider 身份查/建用户',
+  },
+  {
+    file: 'apps/api/src/modules/auth/modules/oauth/github/github.controller.ts',
+    kind: 'decorator',
+    owner: 'auth/oauth/github',
+    reason: 'OAuth 回调是未登录前置（JwtFree），按 provider 身份查/建用户',
+  },
+  {
+    file: 'apps/api/src/modules/auth/modules/opaque/user/opaque.user.controller.ts',
+    kind: 'decorator',
+    owner: 'auth/opaque/user',
+    reason: 'OPAQUE 登录 / 注册 start 在认证前执行（JwtFree），需要读账号与身份记录',
+  },
+  {
+    file: 'apps/api/src/modules/auth/modules/otp/otp.controller.ts',
+    kind: 'decorator',
+    owner: 'auth/otp',
+    reason: 'OTP 发送 / 验证是未登录前置（JwtFree），按 identifier 查/建用户',
+  },
+  {
+    file: 'apps/api/src/modules/auth/modules/refresh/refresh.controller.ts',
+    kind: 'decorator',
+    owner: 'auth/refresh',
+    reason: 'RT 刷新凭 RT 认人（JwtFree），在 AT 失效 / 无 ALS 描述符时读写会话行',
+  },
+]

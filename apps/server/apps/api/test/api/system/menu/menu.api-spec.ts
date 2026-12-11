@@ -321,10 +321,11 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
   it('update 真 PATCH（未给顶层列不写 NULL）；meta 给了整体替换、不给原样不动；F3：仅权限相关列变化才清权限缓存', async () => {
     const created = await createMenu('U1', { meta: { order: 5, show: false, cache: true } })
 
-    // F3（2026-10-28）：菜单写路径不再无条件全清 AUTH:PERMISSIONS:* —— create 不清，
-    // update 仅在 permission / status 真变化时清。预置哨兵键验证三种 update 形态。
+    // F3（2026-10-28）：菜单写路径不再无条件全清 —— create 不清，update 仅在
+    // permission / status 真变化时清。P2 收口（2026-12-11）：设备维度权限缓存已删除，
+    // 全清范围是角色 / realm / 用户授权快照三个派生前缀；用 realm 维度哨兵验证三态。
     const cacheService = app.get(AppTechCacheService)
-    const sentinelKey = `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:sentinel-${seed8}:device-sentinel`
+    const sentinelKey = `${WalnutAdminConstAppCacheKeys.AUTH_REALM_PERMISSIONS}:sentinel-${seed8}`
     await cacheService.set(sentinelKey, ['system:menu:list'], {
       t: WalnutAdminConstAppCacheType.AUTH,
       ttl: 600,

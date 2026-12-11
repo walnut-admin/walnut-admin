@@ -1,9 +1,12 @@
 import type { CanActivate, ExecutionContext } from '@nestjs/common'
-import { Injectable } from '@nestjs/common'
+import type { IWalnutAdminAuthorizationProvider } from '@walnut-server/guards'
+import { Inject, Injectable } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 
-import { AppTechCachePermissionsService } from '@walnut-server/cache'
-import { WalnutAdminGuardPermission } from '@walnut-server/guards'
+import {
+  WALNUT_ADMIN_AUTHORIZATION_PROVIDER,
+  WalnutAdminGuardPermission,
+} from '@walnut-server/guards'
 import { AppKeyTypeConst } from './key.const'
 
 /**
@@ -20,8 +23,12 @@ import { AppKeyTypeConst } from './key.const'
  */
 @Injectable()
 export class AppKeyCurrentGuard extends WalnutAdminGuardPermission implements CanActivate {
-  constructor(reflector: Reflector, cachePermissionsService: AppTechCachePermissionsService) {
-    super(reflector, cachePermissionsService)
+  constructor(
+    reflector: Reflector,
+    @Inject(WALNUT_ADMIN_AUTHORIZATION_PROVIDER)
+    authorizationProvider: IWalnutAdminAuthorizationProvider,
+  ) {
+    super(reflector, authorizationProvider)
   }
 
   override async canActivate(context: ExecutionContext): Promise<boolean> {

@@ -1172,20 +1172,34 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       }
     })
 
-    it('G7 defaultClosed + detailKey 缺失：google settings={} → 50301（区别于零配置缓存缺失）', async () => {
-      // P1-17 的 defaultClosed 有两层缺失语义：① 整表/主键缺失（D 段已测）；② 主键存在但
-      // detailKey（authEnable）缺失 —— 本用例补 ②：JSON 空对象经 getAppSettings 命中后
-      // parsedMainData.authEnable === undefined → defaultClosed 分支 50301。
-      const restore = await overrideAppSettings(app, {
+    it('G7 P1-10：google settings={} 不再 defaultClosed（放行到策略层 40107）；authEnable=0 仍 50301', async () => {
+      // P1-10（2026-12-11）：Google 补全后移除 defaultClosed —— 主键存在但 authEnable
+      // 缺失时按「未显式关闭」放行；garbage credential 由本地校验拒绝（40107，不发外网）。
+      const restoreEmpty = await overrideAppSettings(app, {
         [WalnutAdminConstAppSettingKeys.APP_AUTH_GOOGLE]: JSON.stringify({}),
       })
       try {
-        const res = await api.unsigned('POST', api.apiPath('/auth/google'))
+        const res = await api.unsigned('POST', api.apiPath('/auth/google'), {
+          credential: 'garbage',
+        })
+        expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_OAUTH_FAILED)
+      } finally {
+        await restoreEmpty()
+      }
+
+      // 显式 authEnable=0 仍按子开关关闭（50301，guard 先于策略层）
+      const restoreOff = await overrideAppSettings(app, {
+        [WalnutAdminConstAppSettingKeys.APP_AUTH_GOOGLE]: JSON.stringify({ authEnable: 0 }),
+      })
+      try {
+        const res = await api.unsigned('POST', api.apiPath('/auth/google'), {
+          credential: 'garbage',
+        })
         expect(bodyOf(res).code).toBe(
           WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN,
         )
       } finally {
-        await restore()
+        await restoreOff()
       }
     })
 

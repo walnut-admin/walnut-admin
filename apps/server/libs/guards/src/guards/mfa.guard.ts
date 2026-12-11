@@ -1,5 +1,14 @@
-import { CanActivate, ExecutionContext, Injectable, Logger, SetMetadata } from '@nestjs/common'
+import type { IWalnutAdminClientType } from '@walnut/contract'
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  Logger,
+  Optional,
+  SetMetadata,
+} from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
+import { AuthClientPolicyService } from '@walnut-server/auth/modules/client/client-policy.service'
 import { AppTechCacheMfaService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
@@ -9,6 +18,7 @@ import {
   WalnutAdminExceptionMfaVerifyFailed,
 } from '@walnut-server/exceptions/business/auth'
 import { Role } from '@walnut/contract'
+import { resolveGuardRequestClientType } from './client-profile'
 
 const WalnutAdminConstDecoratorMFAKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_MFA_FREE')
 
@@ -23,7 +33,31 @@ export class WalnutAdminGuardMFA implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly cacheMfaService: AppTechCacheMfaService,
+    /** P1-7：端级安全档位（@Optional 仅单测/最小上下文；缺失按 admin-web 基线） */
+    @Optional()
+    private readonly clientPolicyService?: AuthClientPolicyService,
   ) {}
+
+  private async isMfaRequiredForClient(request: IWalnutAdminExpressRequest): Promise<boolean> {
+    if (this.clientPolicyService === undefined) {
+      return false
+    }
+
+    const clientType: IWalnutAdminClientType = resolveGuardRequestClientType(request)
+
+    try {
+      const policy = await this.clientPolicyService.resolveByClientType(clientType)
+      return policy.status && policy.requireMfa
+    } catch (error) {
+      // 策略读取失败 → 保持基线（不额外放宽，也不因策略服务抖动拒绝全部请求）
+      this.logger.warn(
+        `Failed to resolve client policy for ${clientType}, using MFA baseline: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+      return false
+    }
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const ctx = context.switchToHttp()
@@ -47,7 +81,13 @@ export class WalnutAdminGuardMFA implements CanActivate {
     }
 
     // P4: skip for visitor role
+    //
+    // P1-7（2026-12-11）：端级策略 `require_mfa=true` 时取消 visitor 豁免 —— 该端要求
+    // 所有账号（含只读游客）都完成 MFA。`require_mfa=false`（默认）保持既有基线：
+    // 非 visitor 仍按账号级 MFA（P5）判定，零回归。
+    const requireMfa = await this.isMfaRequiredForClient(request)
     if (
+      !requireMfa &&
       user.roleMode === WalnutAdminConstRoleMode.SWITCH &&
       user.currentRoleName === Role.VISITOR
     ) {

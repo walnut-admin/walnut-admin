@@ -1,6 +1,8 @@
 import type { WalnutLockService } from '@walnut-server/lock'
-import { CanActivate, ExecutionContext, Inject, Injectable, Logger } from '@nestjs/common'
+import type { IWalnutAdminClientType } from '@walnut/contract'
+import { CanActivate, ExecutionContext, Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
+import { AuthClientPolicyService } from '@walnut-server/auth/modules/client/client-policy.service'
 import { AppTechCacheCapService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
@@ -17,6 +19,7 @@ import { SecurityRiskChallengeStateService } from '@walnut-server/security/risk/
 import isNil from 'lodash/isNil.js'
 
 import { isWellFormedCapJsToken, WalnutAdminConstDecoratorCapFreeKey } from './cap.decorator'
+import { resolveGuardRequestClientType } from './client-profile'
 import { isWalnutAdminRiskFailClose, walnutAdminRiskRouteKey } from './risk.sensitivity'
 
 /**
@@ -48,7 +51,27 @@ export class WalnutAdminGuardCap implements CanActivate {
     @Inject(WALNUT_ADMIN_LOCK) private readonly lockService: WalnutLockService,
     private readonly cacheCapService: AppTechCacheCapService,
     private readonly challengeStateService: SecurityRiskChallengeStateService,
+    /** P1-7：端级安全档位（@Optional 仅单测/最小上下文；缺失按 admin-web 最严） */
+    @Optional()
+    private readonly clientPolicyService?: AuthClientPolicyService,
   ) {}
+
+  private async resolveClientPolicy(clientType: IWalnutAdminClientType) {
+    if (this.clientPolicyService === undefined) {
+      return null
+    }
+
+    try {
+      return await this.clientPolicyService.resolveByClientType(clientType)
+    } catch (error) {
+      this.logger.warn(
+        `Failed to resolve client policy for ${clientType}, enforcing CAP: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+      return null
+    }
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const ctx = context.switchToHttp()
@@ -71,6 +94,16 @@ export class WalnutAdminGuardCap implements CanActivate {
 
     if (capFree) {
       this.logger.debug('Skipping CAP for endpoint')
+      return true
+    }
+
+    // P1-7（2026-12-11）：端级档位 —— `require_cap=false` 的端（原生端 / 桌面壳）
+    // 不执行人机验证。已登录请求的 clientType 取 AT claim（权威）；未登录取声明，
+    // 非法声明回落 admin-web（默认 require_cap=true，fail-closed）。
+    const clientType = resolveGuardRequestClientType(request)
+    const clientPolicy = await this.resolveClientPolicy(clientType)
+    if (clientPolicy !== null && clientPolicy.status && !clientPolicy.requireCap) {
+      this.logger.debug(`CAP skipped: client ${clientType} does not require CAP`)
       return true
     }
 

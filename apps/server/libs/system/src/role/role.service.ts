@@ -151,12 +151,14 @@ export class SysRoleService {
       }
     }
 
-    if (affectedUserIds.length > 0) {
+    if (permissionsAffected || affectedUserIds.length > 0) {
       await runAfterCommit(async () => {
+        // P2-3（2026-12-11）：角色授权/停用只清**角色维度**缓存（同角色成员共享一份），
+        // 不再按成员逐个清 `AUTH:PERMISSIONS:<userId>:*`。用户维度靠授权版本号失效：
+        // 上面的 bumpVersion 已让旧 `AUTH:USER:AUTHZ:<userId>:<av>` 不可达。
         if (permissionsAffected) {
-          for (const userId of affectedUserIds) {
-            await this.cachePermissionsService.delPermissionsForUser(userId)
-          }
+          await this.cachePermissionsService.delRolePermissions(id)
+          await this.cachePermissionsService.delRealmPermissions(role?.realm ?? 'admin')
         }
 
         if (dataScopeAffected || deptScopeAffected) {
@@ -164,7 +166,7 @@ export class SysRoleService {
         }
 
         this.logger.debug(
-          `role ${id} change invalidated permission cache (${permissionsAffected ? 'on' : 'off'}) / authz version (${authorizationAffected ? 'on' : 'off'}) / data scope (${dataScopeAffected || deptScopeAffected ? 'on' : 'off'}) for ${affectedUserIds.length} user(s)`,
+          `role ${id} change invalidated role permission cache (${permissionsAffected ? 'on' : 'off'}) / authz version (${authorizationAffected ? 'on' : 'off'}) / data scope (${dataScopeAffected || deptScopeAffected ? 'on' : 'off'}) for ${affectedUserIds.length} user(s)`,
         )
       })
     }

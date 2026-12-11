@@ -82,8 +82,9 @@ export async function validateAccessPayload(
     throw new WalnutAdminExceptionAuthzVersionStale()
   }
 
-  // P0-5：实时授权快照覆盖（快照 av 必须与 AT av 一致，否则回退 payload）
-  const live = await deps.cacheAuthzService.getLiveSnapshot(payload.userId)
+  // P0-5：实时授权快照覆盖（快照 av 必须与 AT av 一致，否则回退 payload）。
+  // P2 收口：用户级快照键内嵌 av（`AUTH:USER:AUTHZ:<userId>:<av>`），与 Provider 共读。
+  const live = await deps.cacheAuthzService.getLiveSnapshot(payload.userId, payload.av ?? 0)
   if (live === null || live.av !== (payload.av ?? 0)) {
     if (live !== null) {
       deps.logger?.warn(

@@ -6,6 +6,7 @@ import { WalnutConfigModule } from '@walnut-server/config'
 import { WalnutModule } from '@walnut-server/db'
 import {
   ALSRequestInterceptor,
+  WalnutAdminAuthorizationModule,
   WalnutAdminGuardDevice,
   WalnutAdminGuardIP,
   WalnutAdminGuardLock,
@@ -55,6 +56,10 @@ import { AppScheduleModule, isWorkerStandalone } from './schedule.composition'
 
     // Database
     WalnutModule,
+
+    // 授权端口绑定（P2-1）：permission / role guard 与 app-domain key guard 只认端口。
+    // 无 controller，不改变路由装配顺序。
+    WalnutAdminAuthorizationModule,
 
     // Cron 归属：默认在此注册 ScheduleModule；WORKER_STANDALONE=true 时让位给独立 worker
     AppScheduleModule,

@@ -1,4 +1,5 @@
 import type { WalnutLockService } from '@walnut-server/lock'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import {
@@ -7,11 +8,13 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   SetMetadata,
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { Reflector } from '@nestjs/core'
 import { AuthSessionService } from '@walnut-server/auth'
+import { AuthClientPolicyService } from '@walnut-server/auth/modules/client/client-policy.service'
 import { AppTechCacheRsaService, AppTechCacheSignService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
@@ -29,6 +32,7 @@ import { AppTokenService } from '@walnut-server/token'
 import { RequestHeaders } from '@walnut/contract/http'
 import { buildSignRaw, splitPathAndQuery, stripApiPrefix } from '@walnut/utils/sign-raw'
 import isNil from 'lodash/isNil.js'
+import { resolveGuardRequestClientType } from './client-profile'
 
 const WalnutAdminConstDecoratorSignFreeKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_SIGN_FREE')
 
@@ -75,7 +79,27 @@ export class WalnutAdminGuardSign implements CanActivate {
     private readonly configService: ConfigService,
     @Inject(WALNUT_ADMIN_LOCK) private readonly lockService: WalnutLockService,
     private readonly tokenService: AppTokenService,
+    /** P1-7：端级安全档位（@Optional 仅单测/最小上下文；缺失按 admin-web 最严） */
+    @Optional()
+    private readonly clientPolicyService?: AuthClientPolicyService,
   ) {}
+
+  private async resolveClientPolicy(clientType: IWalnutAdminClientType) {
+    if (this.clientPolicyService === undefined) {
+      return null
+    }
+
+    try {
+      return await this.clientPolicyService.resolveByClientType(clientType)
+    } catch (error) {
+      this.logger.warn(
+        `Sign guard: failed to resolve client policy for ${clientType}, enforcing signature: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+      return null
+    }
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     // return true
@@ -97,6 +121,16 @@ export class WalnutAdminGuardSign implements CanActivate {
     // 权威说明见 apps/api/src/middleware/src/user-agent.middleware.ts 的 isPostmanRuntimeRequest。
     if (req.isPostman) {
       this.logger.warn('Sign guard: bypassed for Postman request')
+      return true
+    }
+
+    // 2.5 P1-7（2026-12-11）：端级档位 —— `require_sign=false` 的端跳过签名校验。
+    // 已登录请求的 clientType 取 AT claim（服务端签发，权威）；未登录取声明，非法声明
+    // 回落 admin-web（默认 require_sign=true，fail-closed）。策略读取失败同样不跳过。
+    const clientType = resolveGuardRequestClientType(req)
+    const clientPolicy = await this.resolveClientPolicy(clientType)
+    if (clientPolicy !== null && clientPolicy.status && !clientPolicy.requireSign) {
+      this.logger.debug(`Sign guard: skipped (client ${clientType} does not require signature)`)
       return true
     }
 

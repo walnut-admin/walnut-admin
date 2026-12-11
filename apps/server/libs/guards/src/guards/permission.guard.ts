@@ -1,26 +1,35 @@
-import { CanActivate, ExecutionContext, Injectable, Logger } from '@nestjs/common'
+import type { IWalnutAdminConstDecoratorPermissionMode } from '@walnut-server/const/decorator/permissions'
+import type { IWalnutAdminAuthorizationProvider } from '../authorization/authorization.port'
+import { CanActivate, ExecutionContext, Inject, Injectable, Logger } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
-import { AppTechCachePermissionsService } from '@walnut-server/cache'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import {
-  IWalnutAdminConstDecoratorPermissionMode,
   WalnutAdminConstDecoratorPermissionMetadataKey,
   WalnutAdminConstDecoratorPermissionMode,
 } from '@walnut-server/const/decorator/permissions'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
-import { getWalnutAdminCookie } from '@walnut-server/cookie'
 
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { AppPermissions, Role } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
+import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
+import {
+  isWalnutAdminRootActor,
+  matchesWalnutAdminPermissionList,
+} from '../authorization/permission-matcher'
 
 @Injectable()
 export class WalnutAdminGuardPermission implements CanActivate {
   private readonly logger = new Logger(WalnutAdminGuardPermission.name)
 
+  /**
+   * P2-1（2026-12-11）：Guard 只依赖授权端口，不再注入 `AppTechCachePermissionsService`。
+   * 默认实现（`RbacAuthorizationProvider`）读实时 membership + 分层缓存；未来换
+   * ABAC / OpenFGA / Casbin 只换绑定。
+   */
   constructor(
     private readonly reflector: Reflector,
-    private readonly cachePermissionsService: AppTechCachePermissionsService,
+    @Inject(WALNUT_ADMIN_AUTHORIZATION_PROVIDER)
+    private readonly authorizationProvider: IWalnutAdminAuthorizationProvider,
   ) {}
 
   private readonly visitorWhiteListPermissions: string[] = [AppPermissions.SHARED.ALI.STS]
@@ -61,35 +70,29 @@ export class WalnutAdminGuardPermission implements CanActivate {
       throw new WalnutAdminExceptionNoAccessPermission()
     }
 
-    // if current user role mode is combine
-    // and current user has root role, just return true
-    //
-    // P0-5（2026-12-10）：判据从 `roleNames[0] === root` 改成 `includes(root)` ——
-    // 「首个角色」只是展示顺序，不应当承担安全语义；旧写法让 root 短路依赖未定义顺序
-    // （AUTHZ-05）。当前 payload 已由 JWT strategy 用实时快照覆盖（live membership）。
-    if (user.roleMode === WalnutAdminConstRoleMode.COMBINE && user.roleNames.includes(Role.ROOT))
+    // P2-1：角色快照来自端口（实时 membership，不再是 AT 里的登录快照）
+    const snapshot = await this.authorizationProvider.getRoles(user.userId, user.realm, user.ct)
+
+    // root 短路：COMBINE 看 roleNames 集合（不依赖首位），SWITCH 只看当前角色
+    // （AUTHZ-05；`includes` 语义由 P0-5 确立）
+    const isRoot = isWalnutAdminRootActor(
+      snapshot.roleMode,
+      snapshot.roleNames,
+      snapshot.currentRoleName,
+    )
+    if (isRoot) {
       return true
+    }
 
-    // if current user role mode is switch
-    // and current role is root
-    if (user.roleMode === WalnutAdminConstRoleMode.SWITCH && user.currentRoleName === Role.ROOT)
-      return true
-
-    // define the flag, default true
-    let canNext = true
-
-    // visitor specfic handle
+    // visitor specific handle：仅 SWITCH + 当前 visitor 生效；白名单外的数组按 every
+    // （fail-closed）。visitor 的权限串由角色显式授予（AUTHZ-06 已删除「全菜单」特例）。
     if (
-      user.roleMode === WalnutAdminConstRoleMode.SWITCH &&
-      user.currentRoleName === Role.VISITOR
+      snapshot.roleMode === WalnutAdminConstRoleMode.SWITCH &&
+      snapshot.currentRoleName === Role.VISITOR
     ) {
-      if (Array.isArray(payloadPermission)) {
-        canNext = payloadPermission.every((perm) => this.getVisitorWhiteListPermissions(perm))
-      } else if (typeof payloadPermission === 'string') {
-        canNext = this.getVisitorWhiteListPermissions(payloadPermission)
-      }
+      const permissions = Array.isArray(payloadPermission) ? payloadPermission : [payloadPermission]
+      const canNext = permissions.every((perm) => this.getVisitorWhiteListPermissions(perm))
 
-      // can not go ahead, throw custom permission error
       if (!canNext) {
         throw new WalnutAdminExceptionNoAccessPermission()
       }
@@ -97,36 +100,22 @@ export class WalnutAdminGuardPermission implements CanActivate {
       return canNext
     }
 
-    // get permissions from cache
-    const deviceId = getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID)
-    const allPermissions = await this.cachePermissionsService.getPermissionsFromCache(
+    // get permission strings from the provider (role → menu → permission)
+    const allPermissions = await this.authorizationProvider.getPermissions(
       user.userId,
-      deviceId,
+      user.realm,
+      user.ct,
     )
 
-    // if we do not find permission strings in cache
-    // just throw
-    if (!allPermissions) {
-      throw new WalnutAdminExceptionNoAccessPermission()
-    }
-
-    // handle permission strings
-    if (Array.isArray(payloadPermission)) {
-      // and mode, use `every` to judge
-      if (payloadPermissionMode === WalnutAdminConstDecoratorPermissionMode.AND) {
-        canNext = payloadPermission.every((i) => allPermissions?.includes(i))
-      }
-
-      // or mode, use `some` to judge
-      if (payloadPermissionMode === WalnutAdminConstDecoratorPermissionMode.OR) {
-        canNext = allPermissions?.some((i) => payloadPermission.includes(i))
-      }
-    }
-
-    // only one string, just use `includes` to judge
-    if (typeof payloadPermission === 'string') {
-      canNext = allPermissions?.includes(payloadPermission)
-    }
+    // P2-2：精确 + 授予侧通配符（`art.*`）+ AND/OR + `*` 仅 root。
+    // 数组未显式 mode 时按 and（fail-closed）—— 旧实现该分支 canNext 保持 true，
+    // 漏配 mode 会静默放行。
+    const canNext = matchesWalnutAdminPermissionList(
+      allPermissions,
+      payloadPermission,
+      payloadPermissionMode === WalnutAdminConstDecoratorPermissionMode.OR ? 'or' : 'and',
+      { isRoot },
+    )
 
     // can not go ahead, throw custom permission error
     if (!canNext) {

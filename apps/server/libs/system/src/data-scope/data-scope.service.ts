@@ -16,6 +16,7 @@ import {
   WalnutAdminConstDataScope,
   WalnutAdminConstDataScopeMode,
 } from '@walnut-server/const/app/dataScope'
+import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { SysUserRepositoryService } from '@walnut-server/identity'
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
 import { AppTokenService } from '@walnut-server/token'
@@ -294,6 +295,61 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
     }
 
     return resolveWalnutDataScopeDescriptor(input)
+  }
+
+  /**
+   * @description P2-4（2026-12-11）：管理端「按 id 操作用户」的部门天花板校验。
+   *
+   * 背景（AUTHZ-17）：清密 / 重置锁屏等端点操作的是 RLS 豁免表
+   * （`sys_user_identity` / `sys_user_device`），行级策略拦不住；持有权限点的受限管理员
+   * 可以越出部门天花板操作任意用户。本方法把判据收口为「操作者数据权限描述符是否覆盖
+   * 目标用户」：
+   *
+   * - `ALL`（root / 全量角色）→ 放行；
+   * - `SELF` → 只允许操作本人；
+   * - 部门系（DEPT / DEPT_AND_CHILD / CUSTOM）→ 目标用户 `dept_id` 必须在描述符部门集内；
+   * - `DEPT_OR_SELF` → 本人，或目标部门在集内；
+   * - 目标用户不存在 / 无部门 / 空部门集 → 受控拒绝（40105，不泄露目标存在性）。
+   *
+   * 该方法只做**判定**，不写库；调用方在进入写路径前调用即可（读描述符有缓存）。
+   */
+  async assertUserInScope(
+    actorUserId: string,
+    targetUserId: string,
+    em?: EntityManager,
+  ): Promise<void> {
+    if (actorUserId === targetUserId) {
+      return
+    }
+
+    const descriptor = await this.resolveForUser(actorUserId, em)
+
+    if (descriptor.mode === WalnutAdminConstDataScopeMode.ALL) {
+      return
+    }
+
+    if (descriptor.mode === WalnutAdminConstDataScopeMode.SELF) {
+      throw new WalnutAdminExceptionNoAccessPermission()
+    }
+
+    const target = await this.userRepoService.findUserByUserId(targetUserId, em)
+    if (target === null || target === undefined) {
+      throw new WalnutAdminExceptionNoAccessPermission()
+    }
+
+    if (
+      descriptor.mode === WalnutAdminConstDataScopeMode.DEPT_OR_SELF &&
+      target.id === actorUserId
+    ) {
+      return
+    }
+
+    const targetDeptId = target.deptId ?? null
+    const deptIds = descriptor.deptIds ?? []
+
+    if (targetDeptId === null || !deptIds.includes(targetDeptId)) {
+      throw new WalnutAdminExceptionNoAccessPermission()
+    }
   }
 
   /**

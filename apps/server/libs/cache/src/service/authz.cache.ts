@@ -1,9 +1,12 @@
+import type { IWalnutAdminAuthzVersionBumpedEvent } from '@walnut-server/const/app/event'
 import type { IWalnutAdminTokenTtl } from '../token-ttl.port'
-import { Inject, Injectable, Logger } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
+import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
 import { AppTechCacheService } from '../cache.service'
 import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
 
@@ -19,9 +22,18 @@ import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
  * 刷新后新 AT 用实时 DB 重建快照。
  *
  * Redis 形态：
- * - `AUTH:USER:VERSION:<userId>` 纯整数（无 TTL；键丢失时按 0 处理，旧 AT 只会被更严格
- *   地拒绝，不会误放行）；
- * - `AUTH:USER:LIVE:<userId>` JSON 快照，TTL = AT 有效期（与 token 同寿命）。
+ * - `AUTH:USER:VERSION:<userId>` 纯整数（无 TTL）。**键丢失的真实语义**：读回 0，等价于
+ *   「该用户从未被 bump 过」—— 携带 `av > 0` 的旧 AT 会全部 40120（fail-closed），
+ *   携带 `av = 0` / 无 `av` 的 AT（从未 bump 的用户，或滚动发布窗口的旧 AT）仍能通过。
+ *   这不是「误放」：该路径的可信状态本来就是版本 0，不存在被降级掉的更高版本。
+ *   注意 Redis **连接错误不会被兜底成 0**（`getNumber` 直接抛出），因此不会把故障
+ *   静默转成「全员版本 0」。
+ * - `AUTH:USER:AUTHZ:<userId>:<av>` JSON 快照，TTL = AT 有效期（与 token 同寿命）。
+ *
+ * P2 收口（2026-12-11）：**用户级授权快照只有一个键**（旧的 `AUTH:USER:LIVE:<userId>`
+ * 与设计中的 `AUTH:USER:ROLES:<userId>:<av>` 形态合并到本键）。JWT strategy 读角色面，
+ * `AuthorizationProvider` 读角色 + 权限面（`permissions` 缺省时由 provider 派生并回写）；
+ * 键带 `av`，版本变更后旧键不可达，不需要按用户维护第二份角色快照。
  */
 export interface IWalnutAdminAuthzLiveSnapshot {
   /** 快照对应的授权版本号 */
@@ -29,9 +41,18 @@ export interface IWalnutAdminAuthzLiveSnapshot {
   roleIds: string[]
   roleNames: string[]
   roleMode: string
+  /** `app.functional.role` 解析后的有效 roleMode（provider 派生权限时使用；缺省重算） */
+  effectiveRoleMode?: string
   currentRole: string | null
   currentRoleName: string
   mfaSetup: boolean
+  /** 账号域（权限域隔离；缺省按 admin） */
+  realm?: string
+  /**
+   * 权限串（provider 派生后回写）。**缺省 = 尚未派生**（登录/刷新只写角色面）；
+   * `[]` 是有效值（无权限），不能与缺省混同。
+   */
+  permissions?: string[]
 }
 
 export interface IWalnutAdminAuthzMetricsSnapshot {
@@ -60,18 +81,25 @@ export class AppTechCacheAuthzService {
   constructor(
     private readonly cacheService: AppTechCacheService,
     @Inject(WALNUT_ADMIN_TOKEN_TTL) private readonly tokenService: IWalnutAdminTokenTtl,
+    // P2 收口（2026-12-11）：版本 INCR 后通知实时面（socket 层断开该用户已建立连接）。
+    // 可选注入：EventEmitterModule 在 api / worker 都由 AppTechCoreModule 带上；
+    // 纯单测可只构造前两个参数（不装 emitter 时事件面静默跳过）。
+    @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   private getVersionKey(userId: string) {
     return `${WalnutAdminConstAppCacheKeys.AUTH_USER_VERSION}:${userId}`
   }
 
-  private getLiveSnapshotKey(userId: string) {
-    return `${WalnutAdminConstAppCacheKeys.AUTH_USER_LIVE}:${userId}`
+  private getLiveSnapshotKey(userId: string, av: number) {
+    return `${WalnutAdminConstAppCacheKeys.AUTH_USER_AUTHZ}:${userId}:${av}`
   }
 
   /**
-   * @description 当前授权版本（未写过 = 0；Redis 抖动时同样按 0，只会误拒不会误放）
+   * @description 当前授权版本。
+   *
+   * 键不存在 = 0（该用户从未 bump 过）：这是初值，不是「读失败兜底」—— Redis 连接
+   * 错误会原样抛出（`getNumber` 不 catch），不会把一次故障伪装成「全员版本 0」。
    */
   async getVersion(userId: string): Promise<number> {
     return this.cacheService.getNumber(this.getVersionKey(userId))
@@ -117,8 +145,21 @@ export class AppTechCacheAuthzService {
    */
   async bumpVersion(userId: string): Promise<number> {
     const version = await this.cacheService.incr(this.getVersionKey(userId))
-    await this.cacheService.del(this.getLiveSnapshotKey(userId))
+    // 快照键带 av，版本变化后旧键天然不可达；这里按 pattern 清掉历史快照，
+    // 只做卫生回收（避免大量 av 版本键在 TTL 前堆积），不影响正确性。
+    await this.cacheService.delByPattern(
+      `${WalnutAdminConstAppCacheKeys.AUTH_USER_AUTHZ}:${userId}:*`,
+    )
     this.logger.log(`Authz version bumped: userId=${userId}, version=${version}`)
+
+    // P2 收口：旧 AT 在 HTTP 面已 40120，但已建立的 socket 连接不会再发 HTTP 请求 ——
+    // 通知实时面按 userId 主动断开，避免「权限已收、实时事件照收」。
+    // best-effort：监听器异常由 event-emitter 隔离，不影响版本失效本身。
+    this.eventEmitter?.emit(WalnutAdminConstAppEvent.AUTH_AUTHZ_VERSION_BUMPED, {
+      userId,
+      version,
+    } satisfies IWalnutAdminAuthzVersionBumpedEvent)
+
     return version
   }
 
@@ -126,7 +167,7 @@ export class AppTechCacheAuthzService {
    * @description 写入实时快照（登录/刷新签发 AT 时调用；TTL 与 AT 同寿命）
    */
   async setLiveSnapshot(userId: string, snapshot: IWalnutAdminAuthzLiveSnapshot): Promise<void> {
-    await this.cacheService.set(this.getLiveSnapshotKey(userId), snapshot, {
+    await this.cacheService.set(this.getLiveSnapshotKey(userId, snapshot.av), snapshot, {
       t: WalnutAdminConstAppCacheType.AUTH,
       ttl: this.tokenService.getAccessTokenExpireSeconds(),
     })
@@ -134,11 +175,16 @@ export class AppTechCacheAuthzService {
 
   /**
    * @description 读实时快照；缺失返回 null（由调用方回退 AT payload：滚动发布窗口
-   * 里的旧 AT 还没有快照，但版本校验仍然生效）
+   * 里的旧 AT 还没有快照，但版本校验仍然生效）。
+   *
+   * `av` 缺省按 0（旧调用方 / 从未 bump 的用户）：键内嵌版本，读不到新版本的旧键。
    */
-  async getLiveSnapshot(userId: string): Promise<IWalnutAdminAuthzLiveSnapshot | null> {
+  async getLiveSnapshot(
+    userId: string,
+    av: number = 0,
+  ): Promise<IWalnutAdminAuthzLiveSnapshot | null> {
     const snapshot = await this.cacheService.get<IWalnutAdminAuthzLiveSnapshot>(
-      this.getLiveSnapshotKey(userId),
+      this.getLiveSnapshotKey(userId, av),
     )
 
     if (snapshot === null) {

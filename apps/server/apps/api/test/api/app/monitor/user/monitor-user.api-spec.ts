@@ -2,10 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { AppTechCacheService } from '@walnut-server/cache'
-import {
-  WalnutAdminConstAppCacheKeys,
-  WalnutAdminConstAppCacheType,
-} from '@walnut-server/const/app/cache'
+import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -357,16 +354,10 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
       [randomUUID(), fixture!.userId, victim.deviceId],
     )
 
-    // 预置权限 / MFA verified 缓存（清扫前必须存在）
-    const cacheService = app.get(AppTechCacheService)
-    const permissionKey = `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixture!.userId}:${victim.deviceId}`
+    // 预置 MFA verified 缓存（清扫前必须存在）。
+    // P2 收口：设备维度权限缓存已删除读写路径，踢人只清会话键 / MFA。
     const mfaKey = `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture!.userId}:${victim.deviceId}`
-    await cacheService.set(permissionKey, ['app:monitor:user:list'], {
-      t: WalnutAdminConstAppCacheType.AUTH,
-      ttl: 600,
-    })
     await victim.seedMfaVerifiedCache(fixture!.userId)
-    expect(await api.hasWalnutCacheKey(permissionKey)).toBe(true)
     expect(await api.hasWalnutCacheKey(mfaKey)).toBe(true)
 
     const res = await api.root('DELETE', api.apiPath(`/app/monitor/user/force-quit/${monitorIdA}`))
@@ -386,7 +377,6 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
     )
 
-    expect(await api.hasWalnutCacheKey(permissionKey)).toBe(false)
     expect(await api.hasWalnutCacheKey(mfaKey)).toBe(false)
   })
 

@@ -16,6 +16,11 @@
  * 依赖方向：本 lib → auth / security / identity / system / cache / ip 等 `@walnut-server/*`。
  * 反向不成立：lib 内零 `@/`。
  */
+export * from './authorization/authorization.module'
+export * from './authorization/authorization.port'
+export * from './authorization/permission-matcher'
+export * from './authorization/rbac-authorization.provider'
+
 export * from './decorators/cache.decorator'
 export * from './decorators/cookie.decorator'
 export * from './decorators/crypto.decorator'

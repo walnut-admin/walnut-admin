@@ -28,27 +28,17 @@ export class SysMenuSharedService {
 
   /**
    * @description get current user authorized permissions (for AuthController)
+   *
+   * P2 收口：**不再写设备维度权限缓存**。Guard 已改读 `AuthorizationProvider`
+   * （用户级快照 `AUTH:USER:AUTHZ:<userId>:<av>`），本端点只负责计算并返回菜单树。
    */
-  async getPermissions(user: IWalnutAdminAccessTokenPayload, deviceId: string) {
-    const res = await this.getCorePermissions(user, WalnutAdminConstAppPermissionType.ALL)
-
-    // set permission to cache
-    await this.cachePermissionsService.setPermissions(user, deviceId, res.permissionStrings)
-
-    return res
+  async getPermissions(user: IWalnutAdminAccessTokenPayload, _deviceId: string) {
+    return this.getCorePermissions(user, WalnutAdminConstAppPermissionType.ALL)
   }
 
   /**
-   * @description delete permission from cache
-   */
-  async delPermissionFromCache(userId: string, deviceId: string) {
-    await this.cachePermissionsService.delPermissions(userId, deviceId)
-  }
-
-  /**
-   * @description 失效某用户**全部设备**的权限缓存
-   * （P2-32：改密/敏感操作全设备下线 —— 缓存键按 `<userId>:<deviceId>` 分布，
-   * 服务端没有反查设备的通道，按前缀一次清干净）
+   * @description 失效某用户的用户级授权快照（改密/全端下线等安全策略路径）。
+   * 版本 bump 已让旧 `av` 键不可达，这里只做 pattern 卫生清理。
    */
   async clearUserPermissionsCache(userId: string) {
     await this.cachePermissionsService.delPermissionsForUser(userId)

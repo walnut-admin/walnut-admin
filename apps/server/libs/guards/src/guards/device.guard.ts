@@ -1,14 +1,17 @@
 import type { WalnutLockService } from '@walnut-server/lock'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import {
   CanActivate,
   ExecutionContext,
   Inject,
   Injectable,
   Logger,
+  Optional,
   SetMetadata,
 } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 
+import { AuthClientPolicyService } from '@walnut-server/auth/modules/client/client-policy.service'
 import { AppTechCacheDeviceService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import {
@@ -23,6 +26,7 @@ import {
 } from '@walnut-server/exceptions/base/406'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { isValidDeviceId, SysDeviceRepositoryService } from '@walnut-server/system'
+import { resolveGuardRequestClientType } from './client-profile'
 
 const WalnutAdminConstDecoratorDeviceFreeKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_DEVICE_FREE')
 
@@ -40,6 +44,12 @@ export class WalnutAdminGuardDevice implements CanActivate {
     private readonly deviceRepo: SysDeviceRepositoryService,
     @Inject(WALNUT_ADMIN_LOCK) private readonly lockService: WalnutLockService,
     private readonly cookieService: AppTechCookieService,
+    /**
+     * P1-7：端级安全档位。`@Optional` 只为单测/最小上下文（缺失时按 admin-web
+     * 最严档位 fail-closed）；生产组合根必定提供。
+     */
+    @Optional()
+    private readonly clientPolicyService?: AuthClientPolicyService,
   ) {}
 
   /**
@@ -77,6 +87,24 @@ export class WalnutAdminGuardDevice implements CanActivate {
     this.logger.debug(`Device cookie renewed (sliding): ${deviceId}`)
   }
 
+  private async resolveClientPolicy(clientType: IWalnutAdminClientType) {
+    if (this.clientPolicyService === undefined) {
+      return null
+    }
+
+    try {
+      return await this.clientPolicyService.resolveByClientType(clientType)
+    } catch (error) {
+      // 策略读取失败 → 按默认最严档位（不跳过校验）
+      this.logger.warn(
+        `Failed to resolve client policy for ${clientType}, enforcing device guard: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+      return null
+    }
+  }
+
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const ctx = context.switchToHttp()
     const request = ctx.getRequest<IWalnutAdminExpressRequest>()
@@ -89,6 +117,21 @@ export class WalnutAdminGuardDevice implements CanActivate {
     if (deviceFree) {
       this.logger.debug('Device check bypassed for device-free endpoint')
       return true
+    }
+
+    // P1-7（2026-12-11）：端级档位 —— `auth_client_policy.require_device=false` 的端
+    // 不强制设备身份；但**已提供**的合法 deviceId 仍走完整校验（封禁/锁定/IP 漂移），
+    // 不把「不要求」解释成「不检查」。策略读取失败按要求处理（fail-closed）。
+    const clientType = resolveGuardRequestClientType(request)
+    const clientPolicy = await this.resolveClientPolicy(clientType)
+    if (clientPolicy !== null && clientPolicy.status && !clientPolicy.requireDevice) {
+      const providedDeviceId = getWalnutAdminDeviceId(request)
+      if (!isValidDeviceId(providedDeviceId)) {
+        this.logger.debug(
+          `Device check skipped: client ${clientType} does not require device identity`,
+        )
+        return true
+      }
     }
 
     // B5：设备身份只认**服务端签发的形态**（d1_ + 32 hex）。

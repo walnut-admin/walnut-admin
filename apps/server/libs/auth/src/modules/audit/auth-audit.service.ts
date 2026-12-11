@@ -1,0 +1,115 @@
+import { Injectable, Logger } from '@nestjs/common'
+
+/**
+ * 认证/会话领域事件（P2-6，2026-12-11）。
+ *
+ * 设计边界（不新增基础设施）：
+ * - 结构化日志 `[AuthAudit] {...}`：可被采集器按 `event` / `outcome` 检索，天然可回放；
+ * - 进程内计数器：`getMetricsSnapshot()` 供单测/诊断读取，生产可观测面是日志行；
+ * - **不写新表**：登录失败/成功明细仍在 `sys_log_auth`，本服务只补「会话生命周期」
+ *   与「二级认证」这类此前只有零散 logger.log 的事件。
+ *
+ * 隐私：只记录 id（userId / targetUserId / actorId / deviceId / sessionId）与枚举原因，
+ * 不记录 token、验证码、口令或 PII。
+ */
+export const WalnutAdminAuthAuditEvent = {
+  /** 登录成功（AT/RT/会话已签发） */
+  LOGIN: 'login',
+  /** 用户主动登出 */
+  SIGNOUT: 'signout',
+  /** 用户踢掉自己的其他设备 */
+  USER_KICK: 'user_kick',
+  /** 管理员踢人 */
+  ADMIN_KICK: 'admin_kick',
+  /** 全端登出 / 安全策略下线（改密、清密、封禁） */
+  SECURITY_POLICY: 'security_policy',
+  /** 设备维度踢下线 */
+  DEVICE_KICK: 'device_kick',
+  /** 设备封禁（device_kick 的封禁语义） */
+  DEVICE_BAN: 'device_ban',
+  /** 新登录替换旧会话（top / 顶号） */
+  SESSION_REPLACE: 'session_replace',
+  /** 用户自助按 sid 踢会话 */
+  SESSION_KICK: 'session_kick',
+  /** 用户自助全端登出 */
+  SESSION_REVOKE_ALL: 'session_revoke_all',
+  /** 第二因子验证通过（step-up） */
+  MFA_VERIFY: 'mfa_verify',
+  /** RT 重用检测 */
+  RT_REUSE_DETECTED: 'rt_reuse_detected',
+} as const
+
+export type IWalnutAdminAuthAuditEventType =
+  (typeof WalnutAdminAuthAuditEvent)[keyof typeof WalnutAdminAuthAuditEvent]
+
+export interface IWalnutAdminAuthAuditEvent {
+  type: IWalnutAdminAuthAuditEventType
+  outcome: 'success' | 'failure'
+  /** 事件主体（被登出 / 被踢 / 完成二级认证的用户） */
+  userId?: string | null
+  /** 管理员操作者（有 actor 上下文时） */
+  actorId?: string | null
+  /** 目标用户（与 userId 不同语义时，例如管理员踢人） */
+  targetUserId?: string | null
+  realm?: string | null
+  clientType?: string | null
+  deviceId?: string | null
+  sessionId?: string | null
+  /** 枚举原因（trigger / revokeReason / keepCurrent 等） */
+  reason?: string | null
+  /** 额外结构化字段（不能含 token / 验证码 / PII） */
+  meta?: Record<string, unknown>
+}
+
+export interface IWalnutAdminAuthAuditMetricsSnapshot {
+  total: number
+  byType: Record<string, number>
+  byOutcome: Record<string, number>
+}
+
+@Injectable()
+export class AuthAuditService {
+  private readonly logger = new Logger('AuthAudit')
+  private total = 0
+  private readonly byType = new Map<string, number>()
+  private readonly byOutcome = new Map<string, number>()
+
+  /**
+   * 发一条领域事件。审计是旁路：任何异常都吞掉并 warn，不能影响认证/会话主流程。
+   */
+  emit(event: IWalnutAdminAuthAuditEvent): void {
+    this.total += 1
+    this.byType.set(event.type, (this.byType.get(event.type) ?? 0) + 1)
+    this.byOutcome.set(event.outcome, (this.byOutcome.get(event.outcome) ?? 0) + 1)
+
+    try {
+      this.logger.log(
+        `[AuthAudit] ${JSON.stringify({
+          ...event,
+          at: new Date().toISOString(),
+        })}`,
+      )
+    } catch (error) {
+      this.logger.warn(
+        `[AuthAudit] failed to serialize event ${event.type}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    }
+  }
+
+  /** 指标快照（单测 / 诊断；生产读结构化日志） */
+  getMetricsSnapshot(): IWalnutAdminAuthAuditMetricsSnapshot {
+    return {
+      total: this.total,
+      byType: Object.fromEntries(this.byType),
+      byOutcome: Object.fromEntries(this.byOutcome),
+    }
+  }
+
+  resetMetrics(): void {
+    this.total = 0
+    this.byType.clear()
+    this.byOutcome.clear()
+  }
+}
