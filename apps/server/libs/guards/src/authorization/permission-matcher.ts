@@ -6,7 +6,9 @@ import { Role, RoleMode } from '@walnut/contract'
  *
  * 语义（与计划 §3.3 P2-2 一一对应）：
  * 1. **精确匹配**优先：`system:user:list` 只匹配同名串；
- * 2. **授予侧通配符**：授予串 `art.*` 匹配需求串 `art.add` / `art.add.sub`；
+ * 2. **授予侧通配符**：授予串以 `*` 结尾且前缀以 `:` 或 `.` 结尾时按前缀匹配 ——
+ *    `system:user:*` 匹配 `system:user:list`（本仓真实权限串是冒号分隔），
+ *    `art.*` 匹配 `art.add` / `art.add.sub`；
  *    **反向不匹配** —— 需求串带 `*`（如 `art.*`）不会被授予串 `art.add` 命中，
  *    否则「给了一个具体动作」会被解释成「给了整个命名空间」；
  * 3. `*` 仅 root：非 root 的授予串里出现 `*` 不产生任何匹配；需求串为 `*` 时只有 root 通过；
@@ -21,7 +23,7 @@ export type IWalnutAdminPermissionMatchMode = 'and' | 'or'
 
 /** 授予侧（当前用户）的权限与角色面 */
 export interface IWalnutAdminPermissionGrant {
-  /** 权限串；可含授予侧通配符（`art.*`）与 root 专用的 `*` */
+  /** 权限串；可含授予侧前缀通配符（`system:user:*` / `art.*`）与 root 专用的 `*` */
   permissions: readonly string[]
   /** 角色名（`orRole` 腿使用） */
   roleNames?: readonly RoleType[]
@@ -48,9 +50,30 @@ function normalizePermissions(
 }
 
 /**
+ * 授予串是否为「带分隔符边界的末尾通配」并命中需求串。
+ *
+ * 只认 `*` 前一位是 `:` 或 `.` 的形态：`system:user:*` / `art.*`。
+ * `system:user*` / `art*` 不猜边界（否则 `art*` 会把 `article:add` 也放进来）。
+ * 前缀本身（含末尾分隔符）不算命中：`system:user:*` 不匹配 `system:user:` /
+ * `system:user`，`art.*` 不匹配 `art.` / `art`。
+ */
+function matchesGrantWildcardPrefix(pattern: string, required: string): boolean {
+  if (!pattern.endsWith('*')) {
+    return false
+  }
+
+  const prefix = pattern.slice(0, -1)
+  if (!prefix.endsWith(':') && !prefix.endsWith('.')) {
+    return false
+  }
+
+  return required.startsWith(prefix) && required.length > prefix.length
+}
+
+/**
  * 单条权限是否被授予。
  *
- * @param granted 授予串集合（可含 `art.*`；`*` 只在 `isRoot` 时生效）
+ * @param granted 授予串集合（可含 `system:user:*` / `art.*`；`*` 只在 `isRoot` 时生效）
  * @param required 需求串；带 `*` 的需求串只做精确匹配（不做反向通配）
  */
 export function matchesWalnutAdminPermission(
@@ -79,12 +102,9 @@ export function matchesWalnutAdminPermission(
       continue
     }
 
-    // 授予侧通配符只支持末尾的 `.*`；需求串本身带 `*` 时不参与通配（反向不匹配）
-    if (pattern.endsWith('.*') && !required.includes('*')) {
-      const prefix = pattern.slice(0, -1)
-      if (required.startsWith(prefix) && required.length > prefix.length) {
-        return true
-      }
+    // 授予侧前缀通配只支持 `:` / `.` 边界；需求串本身带 `*` 时不参与通配（反向不匹配）
+    if (!required.includes('*') && matchesGrantWildcardPrefix(pattern, required)) {
+      return true
     }
   }
 

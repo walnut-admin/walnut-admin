@@ -12,6 +12,7 @@ import type { IWalnutAdminClientType } from '@walnut/contract'
 import { SysMenuDTOSafe, SysMenuDTOTree, SysMenuMetaDTOBase } from '@walnut-server/system'
 import { RealPickType } from '@walnut-server/utils/dto'
 import { ClientType } from '@walnut/contract'
+import { Transform } from 'class-transformer'
 // Note: Menu types (IMenuTreeItem, IVueRouteItem, ILayoutTabsItem, IIframeListItem) are now global
 
 /**
@@ -37,7 +38,7 @@ export class AuthSuccessDTO {
   /**
    * P1-4：非浏览器端（miniapp / mobile-app）的 RT 交付通道。
    *
-   * Web / 桌面壳继续只拿 HttpOnly `RT_JTI` cookie，本字段为 null 不出现；原生端
+   * Web / 桌面壳继续只拿 HttpOnly `RT_JTI` cookie，响应体不出现本键；原生端
    * 拿 jti 后自行安全存储，刷新时放 `X-Refresh-Token` header（或 body.refreshToken）。
    */
   @WalnutAdminDecoratorFieldString({
@@ -47,6 +48,13 @@ export class AuthSuccessDTO {
       description:
         'Only returned when clientType is a non-browser client. Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.',
     },
+  })
+  // 字符串字段装饰器的 booleanString Transform 会把 nil 物化成 null（落成自有属性），
+  // 浏览器端「构造方省略 refreshToken」会因此在 wire 上变成 `refreshToken: null`。
+  // 放在字段装饰器**下方**执行（class-transformer 按源码自上而下应用）：把「本就没有」
+  // 还原成 undefined（JSON 序列化时消失），非浏览器端的字符串 jti 原样保留。
+  @Transform(({ value }: { value: unknown }) => (value === null ? undefined : value), {
+    toPlainOnly: true,
   })
   refreshToken?: string
 

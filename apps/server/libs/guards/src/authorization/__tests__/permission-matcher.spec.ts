@@ -11,7 +11,7 @@ import {
  * P2-2（2026-12-11）：PermissionMatcher 纯函数。
  *
  * 重点钉住「容易被实现成反向」的三条：
- * - 通配符只在**授予侧**（`art.*` 匹配 `art.add`，反之不成立）；
+ * - 通配符只在**授予侧**（`system:user:*` / `art.*` 匹配具体需求串，反之不成立）；
  * - `*` 只有 root 能过（非 root 的 `*` 授予串不产生匹配）；
  * - 数组未声明 mode 时 fail-closed（and），不是静默放行。
  */
@@ -34,6 +34,38 @@ describe('permissionMatcher：单条匹配', () => {
     expect(matchesWalnutAdminPermission(['art.*'], 'art.')).toBe(false)
     expect(matchesWalnutAdminPermission(['art.*'], 'art')).toBe(false)
     expect(matchesWalnutAdminPermission(['art.*'], 'article.add')).toBe(false)
+  })
+
+  it('授予侧冒号通配符 system:user:* 匹配 system:user:list（含多段与同命名空间动作）', () => {
+    expect(matchesWalnutAdminPermission(['system:user:*'], 'system:user:list')).toBe(true)
+    expect(matchesWalnutAdminPermission(['system:user:*'], 'system:user:read')).toBe(true)
+    expect(matchesWalnutAdminPermission(['system:user:*'], 'system:user:device:list')).toBe(true)
+    expect(matchesWalnutAdminPermission(['app:demo:*'], 'app:demo:list')).toBe(true)
+  })
+
+  it('冒号通配符不越过命名空间边界 / 前缀本身 / 其他分隔符', () => {
+    // 前缀本身（不是它下面的动作）不算命中
+    expect(matchesWalnutAdminPermission(['system:user:*'], 'system:user')).toBe(false)
+    expect(matchesWalnutAdminPermission(['system:user:*'], 'system:user:')).toBe(false)
+    // 兄弟命名空间：前缀 system:user: 不能吃掉 system:role:*
+    expect(matchesWalnutAdminPermission(['system:user:*'], 'system:role:list')).toBe(false)
+    // 前缀被更长 token 共享（system:users: 不等于 system:user:）
+    expect(matchesWalnutAdminPermission(['system:user:*'], 'system:users:list')).toBe(false)
+    // 分隔符不能混用：冒号通配不吃点号串，点号通配也不吃冒号串
+    expect(matchesWalnutAdminPermission(['system:user:*'], 'system:user.list')).toBe(false)
+    expect(matchesWalnutAdminPermission(['system:user.*'], 'system:user:list')).toBe(false)
+  })
+
+  it('`*` 前缀必须有分隔符边界：system:user* / art* 不是通配符', () => {
+    expect(matchesWalnutAdminPermission(['system:user*'], 'system:user:list')).toBe(false)
+    expect(matchesWalnutAdminPermission(['art*'], 'art.add')).toBe(false)
+  })
+
+  it('反向不匹配：需求串带 * 时只认同名精确授予', () => {
+    expect(matchesWalnutAdminPermission(['system:user:list'], 'system:user:*')).toBe(false)
+    expect(matchesWalnutAdminPermission(['system:user:read'], 'system:user:*')).toBe(false)
+    // 同名授予串仍是精确命中（不依赖通配展开）
+    expect(matchesWalnutAdminPermission(['system:user:*'], 'system:user:*')).toBe(true)
   })
 
   it('* 仅 root：非 root 的 * 授予串不产生匹配', () => {
