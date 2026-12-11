@@ -4,7 +4,7 @@
 > **读者**：排查 40114/40115、改 MFA 绑定流程、或评估 MFA 绕过风险的后端/前端开发者。
 > **权威边界**：表形态、密文列与 WebAuthn 形状边界以 [系统账户外围域](../modules/system-account.md) §5 为准；本页以当前代码（P0-1 / P0-A）为准，重点画清证明链。
 
-## 1. 职责
+## 1. 职责 {#responsibility}
 
 MFA 解决「第一因子（AT）之外，再来一个只有本人才有的证明」：
 
@@ -12,21 +12,22 @@ MFA 解决「第一因子（AT）之外，再来一个只有本人才有的证�
 - **WebAuthn**：注册后保存凭证公钥；验证时校验断言（origin / rpID / counter）。
 - **设备可信**：第二因子验证成功后可把当前设备标记为 `trusted`（30 天），影响后续 AT 的 `mfaVerified`。
 - **全局 MFA 守卫**：已登录非 visitor 用户必须 `mfaSetup=true`；否则 40114。未在本设备证明过第二因子则 40115。
+- **visitor 豁免按 effective 口径**：只有 effective 角色集合**恰好只有 visitor** 才跳过 MFA（SWITCH 当前 visitor / COMBINE 只绑定 visitor）。`visitor + 业务角色 COMBINE` 不豁免；`auth_client_policy.require_mfa=true` 时该端取消 visitor 豁免，所有账号都要完成 MFA。授权端口异常时 fail-closed（不跳过 MFA）。
 - **ticket**：只有**首次开启** MFA 成功后签发的一次性短时凭证，用于 `/auth/mfa/verify` 收尾；换绑不签发。
 
-## 2. 关键表与缓存键
+## 2. 关键表与缓存键 {#tables-and-cache}
 
-| 类型 | 名称                                                                  | 作用                                                                                                                                      |
-| ---- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| 表   | `sys_user_mfa`                                                        | 一行一个因子（`totp` / `webauthn`）；`totp_secret_ciphertext`、`webauthn_public_key`、`backup_codes_ciphertext` 等 `select: false` 密文列 |
-| 表   | `sys_user`                                                            | `mfa_setup` 是派生标志；判「是否已配置」不看它，看启用中的因子行                                                                          |
-| 表   | `sys_user_device`                                                     | `trusted` 标记；只能由真实第二因子验证写入                                                                                                |
-| 缓存 | `AUTH:MFA:TICKET:<userId>:<deviceId>:<sessionId>`                     | 首次开启成功后的第二因子证明 ticket，TTL 120 秒，`GETDEL` 原子消费                                                                        |
-| 缓存 | `AUTH:MFA:VERIFIED:<userId>:<deviceId>`                               | 本设备第二因子可信缓存，TTL = AT 有效期；刷新不延长                                                                                       |
-| 缓存 | `AUTH:MFA:TOTP:<userId>:<deviceId>`                                   | `generate` 后的待绑定 TOTP secret，TTL 30 秒                                                                                              |
-| 缓存 | `AUTH:MFA:WEBAUTN:<userId>:<deviceId>:<registration\|authentication>` | WebAuthn challenge，TTL 30 秒                                                                                                             |
+| 类型 | 名称                                                                    | 作用                                                                                                                                      |
+| ---- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 表   | `sys_user_mfa`                                                          | 一行一个因子（`totp` / `webauthn`）；`totp_secret_ciphertext`、`webauthn_public_key`、`backup_codes_ciphertext` 等 `select: false` 密文列 |
+| 表   | `sys_user`                                                              | `mfa_setup` 是派生标志；判「是否已配置」不看它，看启用中的因子行                                                                          |
+| 表   | `sys_user_device`                                                       | `trusted` 标记；只能由真实第二因子验证写入                                                                                                |
+| 缓存 | `AUTH:MFA:TICKET:<userId>:<deviceId>:<sessionId>`                       | 首次开启成功后的第二因子证明 ticket，TTL 120 秒，`GETDEL` 原子消费                                                                        |
+| 缓存 | `AUTH:MFA:VERIFIED:<userId>:<deviceId>`                                 | 本设备第二因子可信缓存，TTL = AT 有效期；刷新不延长                                                                                       |
+| 缓存 | `AUTH:MFA:TOTP:<userId>:<deviceId>`                                     | `generate` 后的待绑定 TOTP secret，TTL 30 秒                                                                                              |
+| 缓存 | `AUTH:MFA:WEBAUTN:<userId>:<deviceId>:<registration 或 authentication>` | WebAuthn challenge，TTL 30 秒                                                                                                             |
 
-## 3. 接口清单
+## 3. 接口清单 {#endpoints}
 
 统一响应壳 HTTP 200 + `body.code`。TOTP / WebAuthn 的控制器类级挂 `MFAFree + LockFree`，因此这些自助端点不经过全局 MFA 守卫；真正的访问控制由「已登录 + 因子变更策略」承担。
 
@@ -44,7 +45,9 @@ MFA 解决「第一因子（AT）之外，再来一个只有本人才有的证�
 | POST `/system/user/mfa/webauthn/authenticate/options` | MFAFree + LockFree                                 | 无启用 WebAuthn 行 → 40401                                              |
 | POST `/system/user/mfa/webauthn/authenticate/verify`  | MFAFree + LockFree + `@WalnutTx()`                 | 验断言；成功后写 verified + 轮换 RT                                     |
 
-## 4. 流程图：首次开启 vs 换绑
+> 三个 `verify` 端点（`/auth/mfa/verify`、TOTP verify、WebAuthn authenticate verify）都挂 `AuthRefreshEntryGuard`。它按 RT-01 校验 RT 行归属当前 AT 的 `(userId, deviceId)`：不一致 40102 且**不触发撤销副作用**；legacy 行（`session_id = NULL`）不接受 MFA 轮换（40101，先走一次 refresh 回填）。详见 [Token 与会话](./token-session.md#rt-01)。
+
+## 4. 流程图：首次开启 vs 换绑 {#first-setup-vs-rebind}
 
 ```mermaid
 flowchart TD
@@ -78,24 +81,26 @@ flowchart TD
 ```mermaid
 flowchart LR
   N["未登录"] -->|放行| OK["继续后续 Guard"]
-  V["visitor 角色"] -->|放行| OK
+  V["effective 集合恰好只有 visitor<br/>且 require_mfa=false"] -->|放行| OK
   U["mfaSetup = false"] -->|40114| X["拒绝"]
   T["AT.mfaVerified = true"] -->|放行| OK
   C["AUTH:MFA:VERIFIED 命中"] -->|放行| OK
   O["以上都不满足"] -->|40115| X
 ```
 
-## 5. 失败模式与错误码
+守卫读 `AUTH:MFA:VERIFIED` 时仍只用 `DEVICE_ID` cookie 取 deviceId（原生端随 P1-8）；`require_mfa` 由 `AuthClientPolicyService` 按请求的 clientType 解析，**未登录请求按 admin-web 最严档位**。
 
-| 码    | 含义               | 触发                                                                                                     |
-| ----- | ------------------ | -------------------------------------------------------------------------------------------------------- |
-| 40114 | 需要 MFA 验证      | 已登录非 visitor 用户 `mfaSetup=false`；账号尚未完成首次 MFA 配置                                        |
-| 40115 | MFA 验证失败       | 无 ticket 调 `/auth/mfa/verify`；已配置账号无既有因子证明就换绑/停用因子；本设备未验证且无 verified 缓存 |
-| 40000 | 业务错误           | TOTP 码错、备用码耗尽、`alreadyBound`、WebAuthn 验签失败、challenge 缺失/过期                            |
-| 40401 | 数据不存在         | 未绑定 TOTP、无启用 WebAuthn 凭证、`unbind` 删除 0 行                                                    |
-| 40101 | AT 过期/会话不存在 | 自助 MFA 端点仍要求登录态；AT 过期或会话被撤销需先刷新/重新登录                                          |
+## 5. 失败模式与错误码 {#errors}
 
-## 6. 测试覆盖
+| 码    | 含义               | 触发                                                                                                                         |
+| ----- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| 40114 | 需要 MFA 验证      | 已登录且未命中 visitor 豁免，`mfaSetup=false`；`require_mfa=true` 的端 visitor 也会被要求先配置 MFA                          |
+| 40115 | MFA 验证失败       | 无 ticket 调 `/auth/mfa/verify`；已配置账号无既有因子证明就换绑/停用因子；visitor 豁免未生效时本设备未验证且无 verified 缓存 |
+| 40000 | 业务错误           | TOTP 码错、备用码耗尽、`alreadyBound`、WebAuthn 验签失败、challenge 缺失/过期                                                |
+| 40401 | 数据不存在         | 未绑定 TOTP、无启用 WebAuthn 凭证、`unbind` 删除 0 行                                                                        |
+| 40101 | AT 过期/会话不存在 | 自助 MFA 端点仍要求登录态；AT 过期或会话被撤销需先刷新/重新登录                                                              |
+
+## 6. 测试覆盖 {#tests}
 
 | 层         | 文件                                                                                                                                                                                                                                                                                                                                         |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -104,7 +109,7 @@ flowchart LR
 | 纯单测     | `apps/server/libs/identity/src/user_mfa/totp/__tests__/totp.service.spec.ts`、`apps/server/libs/identity/src/user_mfa/shared/__tests__/user_mfa.shared.service.spec.ts`、`apps/server/libs/auth/src/modules/mfa/__tests__/mfa.service.spec.ts`、`mfa.post.service.spec.ts`、`apps/server/libs/guards/src/guards/__tests__/mfa.guard.spec.ts` |
 | 策略       | `apps/server/libs/identity/src/user_mfa/mfa.policy.service.ts`（因子变更策略的实现与注释）                                                                                                                                                                                                                                                   |
 
-## 7. 关联 ADR 与计划
+## 7. 关联 ADR 与计划 {#related}
 
 - [系统账户外围域](../modules/system-account.md) §5 —— 表形态、TOTP 闭环、WebAuthn 边界与两套端点分工。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-7（按 clientType 声明是否需要 MFA）与 P0-A 的安全复审背景。

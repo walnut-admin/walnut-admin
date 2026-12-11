@@ -4,11 +4,11 @@
 > **读者**：评审这次改造、准备上线/回滚、或准备接小程序/App 的仓库所有者与开发者。
 > **权威边界**：以迁移文件与代码为准；守卫顺序、刷新链与 MFA 的逐行行为仍归 [认证全链](../modules/auth.md) §3.6 与 [Token 与会话](./token-session.md)。本页只做变更清单与证据索引。
 > **状态口径**：与[章节总览](./index.md)一致——「已落地」表示表/字段/接口都在；「未接线」表示字段或路由已存在但消费方还没接上。P1 内核、P1-9/P1-10、P2 授权抽象与 P1-7 的 admin-web/desktop 安全档位均已落地；仅 P1-7 原生端（Sign/CAP/MFA/Risk/Lock 仍只读 cookie deviceId）与 P1-8 端侧登录保留为后续批次。
-> **基线**：HEAD `8324a6bd`（2026-12-11，P2 授权抽象 / P1-7 / P1-9 / P1-10 收口后）与四条迁移文件（179343–179346，含 `1793460000000-AuthSchemaDedup`）。行号按该基线记录；代码与迁移冲突时以迁移/代码为准。
+> **基线**：变更面的逐项证据以 2026-12-11 的 HEAD `8324a6bd`（P2 授权抽象 / P1-7 / P1-9 / P1-10 收口后）与四条迁移文件（179343–179346，含 `1793460000000-AuthSchemaDedup`）为记录基线；行号按该基线，**符号名优先于行号**。此后 visitor 只读语义、AUTHZ-01/02 与 MFA effective 口径的改动已在 2026-12-11 的 `b79dbe09` 复核；代码与迁移冲突时以迁移/代码为准。
 
-## 1. 与 Sa-Token 的对应关系
+## 1. 与 Sa-Token 的对应关系 {#sa-token-mapping}
 
-### 1.1 三维身份：loginType / deviceType / deviceId 到 realm / clientType / deviceId
+### 1.1 三维身份：loginType / deviceType / deviceId 到 realm / clientType / deviceId {#three-dimension-mapping}
 
 Sa-Token 的多端模型是三个正交维度：`loginType`（账号体系）、`deviceType`（终端类型，自由字符串）、`deviceId`（设备标识）；本仓沿用这个拆分，但把前两者收窄成封闭枚举。
 
@@ -20,7 +20,7 @@ Sa-Token 的多端模型是三个正交维度：`loginType`（账号体系）、
 
 规则与 Sa-Token 调研篇一致：`realm` 是账号域/权限域，不是端类型；一个 realm 可以挂多个 clientType；`deviceId` 只用于设备维度，不承担账号或令牌语义（计划 §2.3；`packages/platform-any/contract/src/client.ts:8-12`）。
 
-### 1.2 借了哪些概念
+### 1.2 借了哪些概念 {#borrowed-concepts}
 
 | 概念        | Sa-Token 的做法                                                     | 本仓的落点                                                                                                                                                        | 差异与取舍                                                                                                                                                                                                                                            |
 | ----------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39,14 +39,14 @@ Sa-Token 的多端模型是三个正交维度：`loginType`（账号体系）、
 > 权限串；写权限只能来自其他角色）。`visitor + 业务角色 COMBINE` 是并集；`SWITCH`
 > 当前业务角色不因 junction 含 visitor 获得额外只读/页面。AUTHZ-06 不回退。
 
-### 1.3 明确没有引入什么
+### 1.3 明确没有引入什么 {#not-introduced}
 
 - **没有引入 Sa-Token 依赖、框架、AOP、静态门面或表。** 没有 `StpLogic` / `StpUtil` / `SaTokenDao` / `SaSession`，也没有 `sa-token` 前缀的数据库表；状态仍落在既有的 Redis 会话键与 PG `auth_refresh_token`。计划的非目标原文见 `apps/docs/src/zh-CN/content/plans/auth-multi-client-upgrade-plan.md:28-34`，工作留痕的表述见 `apps/docs/src/zh-CN/content/plans/overnight-worklog.md:77`。
 - **没有把 JWT 换成无状态/Mixin 模式。** 保留「短 AT + 会话存在性 + RT 轮换」；新增的是端维度与绝对上限，不是新的令牌形态。
 - **没有新增全局 `APP_GUARD`。** realm / clientType / authzVersion 的校验放进现有 `JwtAccessTokenStrategy` 与共用的 `validateAccessPayload`，避免改动黄金守卫序列（计划 §2.1；`apps/server/libs/auth/src/modules/jwt/access-payload.validator.ts:13-31`）。
 - **没有建独立 `sys_permission` 表、没有接 Casbin/OpenFGA/Keycloak。** 授权抽象已按 P2-1/P2-2 落在 `AuthorizationProvider` 端口 + `PermissionMatcher` 纯函数上，默认实现仍读现有角色/菜单表；D4 明确不建独立权限表（见 §5.4）。
 
-## 2. 数据库变更总表
+## 2. 数据库变更总表 {#migrations}
 
 本批是四条迁移，按执行顺序：
 
@@ -57,7 +57,7 @@ Sa-Token 的多端模型是三个正交维度：`loginType`（账号体系）、
 
 四条迁移的 UP 都使用 `IF NOT EXISTS` / `IF EXISTS` / 幂等 DO 块，可重复执行；DOWN 只回滚本迁移新增对象。幂等与回滚口径写在各自文件头（`179343` / `179344` / `179345` / `179346`）。
 
-### 2.1 `1793430000000-RefreshTokenSessionId`
+### 2.1 `1793430000000-RefreshTokenSessionId` {#migration-179343}
 
 **表：`auth_refresh_token`**
 
@@ -72,7 +72,7 @@ Sa-Token 的多端模型是三个正交维度：`loginType`（账号体系）、
 - **回填不在迁移里**：任务口径里的「回填/兼容」实际分两段——旧行可空兼容是迁移列定义的直接结果，值回填发生在应用层轮换时。若不做任何 refresh，旧行会一直是 `NULL`。
 - DOWN 会丢掉已经写入的 `session_id`，但不影响 RT 行继续使用；回滚后会话列表里的 `sid` 仍来自 RT JWT 载荷，只是不能按行上的会话列定位。
 
-### 2.2 `1793440000000-MultiClientKernel`
+### 2.2 `1793440000000-MultiClientKernel` {#migration-179344}
 
 本迁移触及 `sys_user`、`sys_role`、`sys_menu`、`sys_log_auth`、`auth_refresh_token`，并新建 `auth_client_policy`。
 
@@ -181,7 +181,7 @@ Sa-Token 的多端模型是三个正交维度：`loginType`（账号体系）、
 
 证据：`1793440000000-MultiClientKernel.ts:104-127`。
 
-### 2.3 `1793450000000-MultiClientRtUnique`
+### 2.3 `1793450000000-MultiClientRtUnique` {#migration-179345}
 
 | 变更             | 内容                                                                                                                    | 原因                                                              | DOWN                                                                                                                                          |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -193,7 +193,7 @@ Sa-Token 的多端模型是三个正交维度：`loginType`（账号体系）、
 - UP 是普通 `CREATE UNIQUE INDEX`，不是 `CONCURRENTLY`；生产大表上会阻塞写入，应在维护窗口执行。项目当前规模下可接受，但不要把「迁移文件里没写 CONCURRENTLY」当成线上无需窗口的判据。
 - **DOWN 是有损的**：为了让两列唯一索引能重建，迁移会把同设备多端的现役行按「每设备最近一行」保留，其余撤销为 `versionUpgrade`。即使之后再 UP，这些行也不会自动恢复；多端并存会话需要用户重新登录。
 
-### 2.4 `1793460000000-AuthSchemaDedup`
+### 2.4 `1793460000000-AuthSchemaDedup` {#migration-179346}
 
 2026-12-11 数据库审计（§2.5.4）的**低风险去重**落地批次：不动登录/Guard 语义，不新增表，
 只删冗余列/索引、补值域约束，并同步收掉没有消费点的 RT JWT claims。
@@ -218,11 +218,11 @@ Sa-Token 的多端模型是三个正交维度：`loginType`（账号体系）、
 - UP 幂等（`IF EXISTS` / `IF NOT EXISTS` / `DO` 块），可在本地库重复执行；`up → 重复 up →
   down → up` 已在独立库验证。
 
-### 2.5 表关系与真源审计
+### 2.5 表关系与真源审计 {#truth-source-audit}
 
 这一节回答两个容易混在一起的问题：**表之间哪些关系是数据库强制的，哪些只是同值约定**；以及**同一件事的真源到底在哪一层**。结论以 HEAD `8324a6bd`（2026-12-11，含 179346 去重）的代码与迁移为准。
 
-#### 2.5.1 ER 图：FK 实线，松引用虚线
+#### 2.5.1 ER 图：FK 实线，松引用虚线 {#er-diagram}
 
 ```mermaid
 erDiagram
@@ -243,7 +243,7 @@ erDiagram
 
 特别注意：`auth_refresh_token` 只 FK `sys_user` 与 `sys_device`，**没有 FK 到 `sys_user_device`**。`sys_user_device` 是「用户 × 设备」的绑定/信任关系，`auth_refresh_token` 是「用户 × 设备 × 端」的会话行；两者都用 `device_id`，但数据库不保证绑定行存在。删除一条 `sys_user_device`（解绑/清信任）不会连带撤销 RT；只有删除 `sys_user` 或 `sys_device` 才会按 FK CASCADE 清 RT。
 
-#### 2.5.2 真源矩阵
+#### 2.5.2 真源矩阵 {#truth-source-matrix}
 
 | 事实                    | 唯一真源                                                                   | 形态 / 位置                                                                                                | 派生或缓存                                                                                                                                                               | 证据                                                                                                                                                                                                        |
 | ----------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -257,7 +257,7 @@ erDiagram
 
 一句话：**会话有两层，权限只有一层**。会话的「持久真源」是 RT 行、「在线真源」是 Redis 会话键；权限的唯一真源是 DB 的角色/菜单关系，Redis 里的权限与角色快照都只是派生缓存，不能反过来当授权依据。
 
-#### 2.5.3 `realm` 专节：不是外键、不是租户、不参与 RLS
+#### 2.5.3 `realm` 专节：不是外键、不是租户、不参与 RLS {#realm-section}
 
 - `realm` 不是外键。`sys_user` / `sys_role` / `sys_menu` 三张表各有一列，但彼此之间没有 `realm` 外键；跨表一致性靠登录入口、权限计算与读路径过滤，不靠 DB 约束。
 - `realm` 不是租户（tenant）。它没有进入 DataScope 谓词，也不是 PG RLS 的策略维度；数据权限仍按部门/owner 等既有维度解析（worklog W-15 明确记「DataScope 未按 realm 分支」，`apps/docs/src/zh-CN/content/plans/overnight-worklog.md:101`）。`auth_client_policy` 在 DataScope 里只是「全局共享配置」的系统通道例外（`apps/server/apps/api/src/common/repository/data-scope.ts:170-172`）。
@@ -265,7 +265,7 @@ erDiagram
 - `auth_refresh_token.realm`、`sys_log_auth.realm` 是**快照**：前者让 RT 行在用户被删/改域后仍能解释会话归属，后者让审计比被引用对象活得久；它们不是第二套账号域定义。`auth_client_policy.realm` **已删除**（179346，见 §2.4）：realm 由 `client_type` 推导，策略表不再落 realm。
 - `sys_user_role` / `sys_role_menu` **没有 `realm` 列**（DDL 见 `1792922206018-InitSchema.ts:322-340`）。这意味着写入侧可以在 junction 里制造「admin 用户绑 app 角色」或「app 角色绑 admin 菜单」的跨域行；读路径会按 `user.realm` / 菜单 realm 过滤，所以这些行不会真正授予跨域权限，但 DB 里会留下脏绑定。这是**已知完整性缺口**：当前靠读路径过滤 + 测试/运维清理，不是 DB 约束。
 
-#### 2.5.4 重复与可派生清单
+#### 2.5.4 重复与可派生清单 {#dedup-list}
 
 | 对象                                | 审计结论                                                         | 依据 / 说明                                                                                                                                                                                       | 处置（2026-12-11 已落地）                                                                     |
 | ----------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -279,20 +279,20 @@ erDiagram
 
 > 前五行已由 179346 落地（迁移 / 实体 / 契约同步）。`idx_rt_client_session` 已在 179345 删除，不在此表。缓存两行已由 P2-3 收口：`AUTH:USER:AUTHZ` 是唯一用户级快照，`AUTH:PERMISSIONS` 仅剩废弃常量；不要再把 `permission-chain` 里旧的 `AUTH:PERMISSIONS` 断言当作文档依据。
 
-#### 2.5.5 结论
+#### 2.5.5 结论 {#truth-source-conclusion}
 
 - **没有第二套会话表**，也没有 1:1 复刻 Sa-Token。P0/P1 的做法是扩展 `auth_refresh_token` 并复用既有 Redis `AUTH:SESSIONS`：RT 行负责持久会话与撤销，Redis 键负责 AT 在线性。
 - **唯一新增表是 `auth_client_policy`**，它是端级策略配置，不是会话表、不是权限表，也不参与登录身份判定。
 - `realm` 的权威定义只在 `sys_user` / `sys_role` / `sys_menu` 三处；RT / 审计上的 `realm` 是快照，策略的 `realm` 是纯派生值（179346 起不再落库）。
 
-#### 2.5.6 两条结构风险
+#### 2.5.6 两条结构风险 {#structural-risks}
 
 1. **`realm` / `client_type` 的值域扩展要同步迁移**：179346 已给 `sys_user` / `sys_role` / `sys_menu` / `auth_refresh_token` / `sys_log_auth` 补上 CHECK（`ck_*_realm` / `ck_rt_client_type` / `ck_log_auth_client_type`），`auth_client_policy` 也早有四端 CHECK。新增端或新域时，**必须同时改这些迁移里的 CHECK**（以及 contract 映射），否则合法业务值会被 DB 拒绝。策略表在 179346 后没有 realm 列，只保留 `ck_client_policy_client_type`。
 2. **`auth_refresh_token` 只 FK `sys_user` / `sys_device`，不 FK `sys_user_device`**：会话行与「用户设备绑定/信任」是两套生命周期。解绑设备或清信任不会撤 RT；反过来，`sys_user_device` 的 `trusted` 只影响新 AT 的 `mfaVerified` 快照，不是会话存在性。排查「解绑后还能刷新」时先看这一点，不要误以为是索引或缓存问题。
 
-## 3. 接口变更
+## 3. 接口变更 {#api-changes}
 
-### 3.1 端上下文：只有 clientType 入参，没有 realm 入参
+### 3.1 端上下文：只有 clientType 入参，没有 realm 入参 {#login-entry-matrix}
 
 服务端统一用 `resolveClientContext` 解析端上下文，来源优先级：
 
@@ -315,7 +315,7 @@ erDiagram
 
 证据：`apps/server/apps/api/src/modules/auth/modules/opaque/user/opaque.user.controller.ts:159-179`；`apps/server/apps/api/src/modules/auth/modules/opaque/dto/opaque.dto.ts:47-51`；`apps/server/apps/api/src/main.ts:133-141`；`apps/server/libs/auth/src/modules/otp/dto/otp.dto.ts:22-36`；`apps/server/apps/api/src/modules/auth/modules/otp/otp.controller.ts:64-108`；`apps/server/libs/auth/src/modules/opaque/user/opaque.user.strategy.ts:30-43`；`apps/server/apps/api/src/modules/auth/modules/oauth/github/github.controller.ts:165`；`apps/server/libs/auth/src/modules/google/google.service.ts:79`。
 
-### 3.2 刷新与登出的凭据通道
+### 3.2 刷新与登出的凭据通道 {#rt-channels}
 
 | 凭据       | 通道优先级                                                             | 读取点                                                                   | 说明                                                                               |
 | ---------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
@@ -327,7 +327,7 @@ erDiagram
 
 **登出端点** `POST /auth/signout`：SignFree + JwtFree + DeviceFree + `JwtRefreshGuard` + `@WalnutTx()`；身份从 RT 行认，AT 过期也能登出。只撤当前 `(user, device, client_type)` 的 RT 行与当前 `sid` 的会话键，同设备另一端保留；随后清 `RT_JTI` cookie（`apps/server/apps/api/src/modules/auth/auth.controller.ts:50-81`；`apps/server/libs/auth/src/modules/signout/signout.service.ts:77-98`、`:152-163`）。
 
-### 3.3 登录/刷新响应体
+### 3.3 登录/刷新响应体 {#auth-response}
 
 `AuthSuccessDTO` 的字段（`apps/server/libs/auth/src/dto/auth.dto.ts:17-49`）：
 
@@ -340,7 +340,7 @@ erDiagram
 
 注意两处不对称：OPAQUE 登录只返回 `accessToken` / `sessionKey`，不返回 `clientType`（因为它当前只服务浏览器端）；OTP 登录虽然代码里对非浏览器端返回 `refreshToken`，但入口白名单只允许 `admin-web` / `admin-desktop`，所以该分支目前不可达（`opaque.user.controller.ts:176-179`；`otp.controller.ts:100-108`；`otp.controller.ts:76-81`）。
 
-### 3.4 会话管理三端点
+### 3.4 会话管理三端点 {#session-endpoints}
 
 | 方法 / 路径                      | 入参                                              | 守卫要求                                                       | 行为 / 返回                                                                                                                                 |
 | -------------------------------- | ------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -352,7 +352,7 @@ erDiagram
 
 三个端点都是**自助作用域**：service 始终按 `@WalnutAdminDecoratorUser()` 的 `userId` 过滤，只能操作自己的会话；豁免理由登记在 `apps/server/apps/api/test/architecture/permission-coverage.registry.ts:138-156`。`sid` 归一规则是去掉连字符再小写（PG `uuid` 与 32 hex 两态），`keepCurrent=true` 对没有 `session_id` 的 legacy 行按设备一致性保守保留（`session-management.service.ts:126-128`、`:189-192`）。
 
-### 3.5 MFA 轮换返回 body jti
+### 3.5 MFA 轮换返回 body jti {#mfa-rotation}
 
 三个会轮换 RT 的 MFA 端点都按端返回：Web / 桌面壳回种 cookie，非浏览器端在响应体额外返回新的 `refreshToken` + `clientType`。
 
@@ -364,7 +364,9 @@ erDiagram
 
 这是端侧安全存储的前提：非浏览器端没有 cookie jar，如果 MFA 轮换只回种 cookie，端侧保存的会是已经撤销的旧 jti。当前代码已按端返回，`token-session.md` 与章节总览已同步为「MFA 轮换入口同样回 body jti」。
 
-### 3.6 新增错误码
+> **RT-01（2026-12-11 安全复审）**：三个 MFA verify 端点共享 `AuthRefreshEntryGuard`。该守卫不做 RT 验签（RT 不是 MFA verify 的认证因子），因此必须把调用者 AT 的 `(userId, deviceId)` 交给入口闸，RT 行归属不一致直接 40102 且不触发 reuse/绝对过期的撤销副作用；否则 A 的 AT + B 的旧 jti 可以撤销 B 的会话（DoS）。legacy 行（`session_id = NULL`）不接受 MFA 轮换（40101，先 refresh 回填）。`/auth/refresh` 仍走 RT JWT bearer 语义。
+
+### 3.6 新增错误码 {#new-error-codes}
 
 | 码    | 常量                                         | 语义                                                                                                                   | 客户端处置                       |
 | ----- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
@@ -379,17 +381,19 @@ erDiagram
 
 证据：`packages/platform-any/contract/src/response-code.ts:73-89`；异常映射见 `apps/server/libs/exceptions/src/business/auth.ts:187-223`。admin 侧对 40121 / 40122 / 40123 / 40124 统一走终态登出（`packages/platform-web/client/src/auth-error.ts:21`；`apps/admin/src/utils/http/interceptors/response/interceptor.ts:131-139`）。
 
-### 3.7 AT / RT claims 字段
+### 3.7 AT / RT claims 字段 {#token-claims}
 
-| 令牌 | 字段             | 类型 / 取值                                                    | 兼容口径                                                                           | 证据                                                                                     |
-| ---- | ---------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| AT   | `realm`          | `admin` / `app`，可选                                          | 旧 AT 没有该字段，按 `admin` 处理；与会话记录不一致时受 `AUTH_CLIENT_ENFORCE` 约束 | `packages/platform-any/contract/src/token.ts:16-26`；`access-payload.validator.ts:53-77` |
-| AT   | `ct`             | `admin-web` / `admin-desktop` / `miniapp` / `mobile-app`，可选 | 旧 AT 按 `admin-web`；不一致同上                                                   | 同上                                                                                     |
-| RT   | 仅 `sid` / `jti` | —                                                              | 179346 起不再签发 `realm` / `ct`；旧 RT 的多 claim 仍可验签，strategy 忽略多余字段 | `packages/platform-any/contract/src/token.ts:44-56`；`refresh.strategy.ts:24-33`         |
+| 令牌 | 字段                            | 类型 / 取值                                   | 兼容口径                                                                                          | 证据                                                                                     |
+| ---- | ------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| AT   | `realm`                         | `IWalnutAdminRealm`（`admin` / `app`），可选  | 旧 AT 没有该字段，按 `admin` 处理；与会话记录不一致时受 `AUTH_CLIENT_ENFORCE` 约束                | `packages/platform-any/contract/src/token.ts:16-26`；`access-payload.validator.ts:53-77` |
+| AT   | `ct`                            | `IWalnutAdminClientType`（四端联合），可选    | 旧 AT 按 `admin-web`；不一致同上                                                                  | 同上                                                                                     |
+| AT   | `roleMode`                      | `RoleModeType`（`switchable` / `combinable`） | 用户行值快照；守卫判定改用 effectiveRoleMode（见 [授权](./authorization.md#effective-role-mode)） | `packages/platform-any/contract/src/role.ts`                                             |
+| AT   | `roleNames` / `currentRoleName` | `string[]` / `string`                         | 允许自定义角色；内置角色用 `Role` 常量比较，不要收窄成 `RoleType`                                 | `packages/platform-any/contract/src/token.ts:7-50`                                       |
+| RT   | 仅 `sid` / `jti`                | —                                             | 179346 起不再签发 `realm` / `ct`；旧 RT 的多 claim 仍可验签，strategy 忽略多余字段                | `packages/platform-any/contract/src/token.ts:44-56`；`refresh.strategy.ts:24-33`         |
 
 AT 里原本就有的 `sid`（会话 id）、`av`（授权版本）仍是撤销链的关键字段；RT 里的 `sid` / `jti` 与行上的 `session_id` / `jti` 双写校验。RT JWT 的 `exp` 被 `ignoreExpiration: true` 忽略，真正的过期判定用 RT 行的 `expired_at` 与 `absolute_expires_at`（`refresh.strategy.ts:14-20`；`refresh.shared.service.ts:139-171`）。RT 的端与域以行为权威（`client_type` / `realm` 列）。
 
-## 4. 开关与默认值
+## 4. 开关与默认值 {#switches}
 
 配置读取在 `apps/server/libs/config/src/modules/auth.config.ts:33-49`，策略消费在 `client-policy.service.ts`。
 
@@ -413,7 +417,7 @@ AT 里原本就有的 `sid`（会话 id）、`av`（授权版本）仍是撤销�
 - 绝对 TTL（40123）与 RT 重用检测（40124）**始终生效**，不受两个观察开关影响。
 - 登录/刷新仍把真实 `realm` / `clientType` 写进 AT claims、RT 行、Redis 会话与审计（RT JWT 自 179346 起只含 `sid` / `jti`）；切强制时不需要数据回填，只需要打开开关并观察 `[AuthRealmObserve]` / `[AuthClientObserve]` 是否清零。
 
-## 5. 测试覆盖矩阵
+## 5. 测试覆盖矩阵 {#tests}
 
 ### 5.1 单元测试
 
@@ -438,7 +442,7 @@ AT 里原本就有的 `sid`（会话 id）、`av`（授权版本）仍是撤销�
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | `apps/server/apps/api/test/api/auth/auth-p1.api-spec.ts`                       | 会话列表 `current=true` / clientType 过滤、同设备 miniapp + admin-web 并存、按 sid 踢 miniapp 不影响 web、N1 重登只 revive 本端、N2 绝对过期只撤该端、`revoke-all` 的 `keepCurrent` 两种取值 | 真实 miniapp 登录（测试直接落 RT 行，见该文件 `:101-104` 注释） |
 | `apps/server/apps/api/test/api/auth/authz-p0.api-spec.ts`                      | native MFA 轮换 body 回 jti、header/body 双通道刷新、RT 行 `session_id` 一致性、OTP miniapp 40122、`av` 撤销窗口、真实 Redis/PG 用例                                                         | 40121 的 AT claims 与会话记录不一致（API 层未单独造）           |
-| `apps/server/apps/api/test/api/auth/auth-session.api-spec.ts`                  | 基线刷新轮换、顺序重放 40102、signout 清三键、AT 过期仍可登出                                                                                                                                | 端维度、40123/40124（本文件仍是单端基线）                       |
+| `apps/server/apps/api/test/api/auth/auth-session.api-spec.ts`                  | 基线刷新轮换、顺序重放 40102、signout 清会话/MFA/风控缓存、AT 过期仍可登出                                                                                                                   | 端维度、40123/40124（本文件仍是单端基线）                       |
 | `apps/server/apps/api/test/api/auth/jwt-guard.api-spec.ts`                     | JWT 守卫基线与 40102                                                                                                                                                                         | 40121 / 40122                                                   |
 | `apps/server/apps/api/test/api/platform/concurrency.api-spec.ts`               | 并发刷新轮换只允许一路成功                                                                                                                                                                   | 多端并发                                                        |
 | `apps/server/apps/api/test/api/app/error/error.api-spec.ts`（错误码清单）      | 40120–40124 在错误码枚举/映射中存在                                                                                                                                                          | 运行时语义（由上面的用例覆盖）                                  |
@@ -459,9 +463,9 @@ Playwright 套件（`apps/e2e/tests/**`）目前**没有**多端认证用例：�
 - **AT claims 40121**：`jwt-access.strategy.spec.ts` 只造 admin/admin-web 会话，没有「AT `ct` 与会话记录不一致」的 40121 用例；刷新侧的 40121 有单测。
 - **迁移 up/down**：integration run 的 globalSetup 会对**全部迁移**做一轮 `run → undo 全部 → 重跑`（每次跑集成测试都在独立库上验证可逆性）；179346 的列/索引/约束另有 `auth.policy-schema.pg.int-spec.ts` 的库级断言。`179345` 的 DOWN 会改写数据（撤销多端行），仍靠人工评审与本地库演练。
 
-## 6. 已知缺口与后续批次
+## 6. 已知缺口与后续批次 {#gaps}
 
-> 基线 HEAD `8324a6bd`（P2 / P1-7 / P1-9 / P1-10 收口后）。P2-1/2/3/4/6、P1-9、P1-10 与
+> 基线 HEAD `8324a6bd`（P2 / P1-7 / P1-9 / P1-10 收口后），并在 `b79dbe09`（2026-12-11）复核 visitor / AUTHZ-01/02 / MFA effective 口径。P2-1/2/3/4/6、P1-9、P1-10 与
 > **socket 主动断开**均已落地；下表只列仍未接线/未定案的项。
 
 已收口：`AuthorizationProvider` + `PermissionMatcher`（P2-1/2）、授权缓存三层（P2-3）、
@@ -478,12 +482,13 @@ Google FedCM 补全（P1-10）。socket 侧由 `AuthSessionService.revokeSession
 | OAuth / Google 未接 clientType       | Google / GitHub / Gitee 的 `generateAuthTokens` 不传 `clientContext`，落到 `admin` / `admin-web` 默认；这些入口暂时无法签发非浏览器端会话                                                                                                                                                                                              | `apps/server/apps/api/src/modules/auth/modules/oauth/github/github.controller.ts:165`；`apps/server/libs/auth/src/modules/google/google.service.ts:79`；`shared.service.ts:54-59` |
 | legacy RT 行无法按 sid 精确踢        | `session_id = NULL` 的旧行只能按设备整组撤；`revoke-all keepCurrent` 对 legacy 行只能按设备一致性保守保留                                                                                                                                                                                                                              | `session-management.service.ts:86-90`、`:126-128`；worklog W-19                                                                                                                   |
 | 角色/用户 DTO 与操作审计未回显端维度 | 菜单 DTO 已回显 realm；角色/用户 DTO 尚未回显；`sys_log_operate` 没有 `clientType` / `realm`。DataScope 已在 AUTHZ-03 按用户 realm 过滤角色，不再是缺口                                                                                                                                                                                | worklog W-15；`data-scope.service.ts:242-247`                                                                                                                                     |
+| 前端 hasPermission 不认通配符        | 服务端 `PermissionMatcher` 支持授予侧前缀通配（`system:user:*` / `art.*`），admin 的 `hasPermission` 仍是 `permissions.includes()` 精确匹配；手工配置通配权限时会出现「后端放行、前端按钮不显示」。修复时不得把服务端语义改成双向通配                                                                                                  | `apps/admin/src/store/modules/user/user-permission.ts`；`libs/guards/src/authorization/permission-matcher.ts`                                                                     |
 | 策略表没有管理端点 / UI              | `auth_client_policy` 只有读取服务与 repo；改策略目前靠 SQL/迁移，没有 CRUD API、没有前端配置页。改一行最多 60 秒生效，但操作门槛是数据库                                                                                                                                                                                               | `apps/server/libs/auth/src/modules/client/repo/client-policy.repo.service.ts:13-49`；无对应 controller                                                                            |
 | 迁移回滚不是无损的                   | 179343 丢 `session_id`；179344 丢策略/端维度列，角色唯一索引回滚可能因跨域同名失败；179345 的 DOWN 会撤销同设备多端现役行（reason=`versionUpgrade`）；179346 的 DOWN 恢复 policy.realm 与三个索引                                                                                                                                      | 本文 §2；`1793440000000-MultiClientKernel.ts:118-123`；`1793450000000-MultiClientRtUnique.ts:26-41`；`1793460000000-AuthSchemaDedup.ts`                                           |
 
 计划与过程留痕：`apps/docs/src/zh-CN/content/plans/auth-multi-client-upgrade-plan.md` 的 §3.2.1（P1 落地进度）、§3.2.2（第二轮复审）、§3.3（P2 批次）、§3.4（P3 端接入）；逐轮修复与遗留表在 `apps/docs/src/zh-CN/content/plans/overnight-worklog.md` 的 2026-12-10/11 段。
 
-## 7. 一页速查表
+## 7. 一页速查表 {#cheatsheet}
 
 | 表 / 对象               | 新增 / 变更字段                                                                                                                                                                                                                        | 用途                                                                                                                                                                | 风险 / 注意事项                                                                                                                                                                               |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -503,11 +508,13 @@ Google FedCM 补全（P1-10）。socket 侧由 `AuthSessionService.revokeSession
 2. 应用上线后先保持 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 关闭，观察 `[AuthRealmObserve]` / `[AuthClientObserve]` 是否清零；再逐个打开开关。
 3. 回滚按 179346 → 179345 → 179344 → 179343 逆序；179346 的 DOWN 会恢复 `auth_client_policy.realm`（按 client_type 回填）与三个索引，并删除 7 个 CHECK；RT JWT claims 的收掉是纯代码变更，旧/新 RT 双向可验签，无需数据回滚。再往前确认没有跨 realm 同名角色（否则 179344 的 DOWN 会失败），并接受 179345 撤销多端现役行、179343 丢 `session_id` 的数据损失。
 
-## 8. 本次巡检发现的文档与代码不一致
+## 8. 本次巡检发现的文档与代码不一致 {#audit-findings}
 
-本轮已修正 `permissions/index.md`、`token-session.md`、`authorization.md` 与 `backend/modules/auth.md` 的旧口径（P2/缓存键/P1-7/socket 等）。仍保留的代码侧滞后项：
+本轮横向巡检按 `b79dbe09` 的代码复核了 `permissions/**`：统一了 visitor 只读语义（全页面可见 + 只读后缀白名单）、`AUTH:USER:AUTHZ:<userId>:<av>` 单一用户快照与角色/realm 派生缓存、AUTHZ-01 effectiveRoleMode、AUTHZ-02 配置变更清快照不重登、granted-side 通配符口径、RT 的 jti/sid 与 RT-01 调用者绑定，以及 179346 的 policy 单列 `client_type` / 7 个 CHECK / 删除无用索引。`backend/modules/auth.md` 的旧口径不在本次改动面内。
+
+仍保留的已知滞后项：
 
 1. `apps/docs/src/zh-CN/content/plans/overnight-worklog.md:101` 的 W-15 仍写「MFA 轮换入口未接 header RT」，属于第二轮复审之前的旧口径；后续计划 §3.2.2 已记「非浏览器 MFA 轮换已修」。该页是过程留痕，不在本轮追改范围。
-2. `apps/server/apps/api/test/integration/auth/auth.refresh-token.pg.int-spec.ts:20-24` 的头注释仍描述 `uq_rt_active_device_user (user_id, device_id) WHERE revoked = false`，而实体与 179345 迁移已改为三列 `(user_id, device_id, client_type)`；这是测试注释滞后，不是实现分叉。
-3. 任务口径里的「登录入参 clientType/realm」与代码不完全一致：代码只有 `clientType` 入参，`realm` 由 `clientType` 推导，没有客户端直接声明 realm 的登录字段；`realm` 只作为 `GET /auth/sessions` 的过滤参数出现（`client-context.ts:66-88`；`session.controller.ts:45-64`）。
-4. 任务口径里的「179343 回填」与迁移实现不完全一致：迁移本身只加可空列与索引，不执行 `UPDATE`；旧行回填发生在下一次 refresh 轮换（`refresh.shared.service.ts:462-510`）。旧行在回填前仍是 `NULL`，按 sid 精确踢人会退化为按设备踢。
+2. 任务口径里的「登录入参 clientType/realm」与代码不完全一致：代码只有 `clientType` 入参，`realm` 由 `clientType` 推导，没有客户端直接声明 realm 的登录字段；`realm` 只作为 `GET /auth/sessions` 的过滤参数出现（`client-context.ts:66-88`；`session.controller.ts:45-64`）。
+3. 任务口径里的「179343 回填」与迁移实现不完全一致：迁移本身只加可空列与索引，不执行 `UPDATE`；旧行回填发生在下一次 refresh 轮换（`refresh.shared.service.ts:462-510`）。旧行在回填前仍是 `NULL`，按 sid 精确踢人会退化为按设备踢。
+4. admin 前端 `hasPermission` 仍是精确匹配，服务端已支持授予侧前缀通配；这是前端缺口，见 §6。

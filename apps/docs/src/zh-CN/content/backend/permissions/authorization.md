@@ -1,40 +1,182 @@
 # 授权
 
-> **定位**：说明「角色 → 菜单 → 权限串 → 缓存 → Guard」这条功能权限链，以及角色/权限变更如何通过授权版本号让旧 AT 在下一个请求就失效。
+> **定位**：说明「角色 → 菜单 → 权限串 → 缓存 → Guard」这条功能权限链，以及角色/权限变更如何通过授权版本号让旧 AT 在下一个请求失效。
 > **读者**：改角色/菜单/权限分配、排查 40105/40106/40120、或评估授权抽象的人。
-> **权威边界**：权限推导的逐步行为与缓存失效覆盖面以 [系统核心域](../modules/system-core.md) §2 为准；本页按「授权决策」重新组织并补版本撤销流程图。
+> **权威边界**：权限推导的逐步行为、effectiveRoleMode 与缓存失效覆盖面以 [系统核心域](../modules/system-core.md) §2 为准；本页按「授权决策」重新组织并补版本撤销与 visitor 组合流程图。
 
-## 1. 职责
+## 1. 职责 {#responsibility}
 
 功能授权回答「这个请求能不能调这个接口」，由四段组成：
 
-1. **角色成员关系**：`sys_user_role` 决定用户绑定哪些角色；`sys_role.status` 过滤停用角色。
+1. **角色成员关系**：`sys_user_role` 决定用户绑定哪些角色；`sys_role.status` 过滤停用角色；`sys_user.realm` / `sys_role.realm` 做账号域过滤。
 2. **角色 → 菜单授权**：`sys_role_menu` 决定角色能拿到哪些菜单；菜单行的 `meta.permission` 是权限串来源。
 3. **权限计算与缓存**：`AuthorizationProvider`（默认 `RbacAuthorizationProvider`）按实时 membership 合并角色菜单，产出权限串；用户级快照 `AUTH:USER:AUTHZ:<userId>:<av>` 由 JWT strategy 与 Provider 共读，角色 / realm 维度是派生缓存。`GET /auth/permissions` 只负责返回菜单树 / 路由树 / 权限串，**不再写设备维度缓存**。
 4. **放行判定**：方法级 `PermissionGuard` / `RoleGuard` 只依赖授权端口；`authzVersion` 与实时快照负责「授权变更后旧 AT 立即失效」。
 
 `AuthorizationProvider` 端口（P2-1）已落地：Guard 不再直接依赖菜单 / 角色服务或权限缓存服务；未来接 ABAC / OpenFGA / Casbin 只换绑定。D4 默认**不建 `sys_permission` 表**，权限码仍由 `sys_menu.permission` 承载。
 
-## 2. 关键表与缓存键
+## 2. 关键表与缓存键 {#cache-keys}
 
-| 类型 | 名称                                                         | 作用                                                                                   |
-| ---- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| 表   | `sys_user`                                                   | `realm`、`role_mode`、`current_role_id`、`status`、`deleted_at`；授权变更的触发器      |
-| 表   | `sys_role`                                                   | `realm`、`role_name`、`status`、`data_scope`；root / visitor 契约角色                  |
-| 表   | `sys_menu`                                                   | `realm`、`meta.permission` 权限串、`meta.cache/affix/ternal` 等前端装配信息            |
-| 表   | `sys_user_role`                                              | 用户 × 角色 junction；角色整组替换的写入口                                             |
-| 表   | `sys_role_menu`                                              | 角色 × 菜单 junction；`menus` 三态（不改 / 整组替换 / 清空）                           |
-| 表   | `sys_role_dept`                                              | CUSTOM 数据权限的部门清单（详见 [数据权限](./data-scope.md)）                          |
-| 缓存 | `AUTH:USER:AUTHZ:<userId>:<av>`                              | 用户级授权快照：`av`、roleIds/roleNames、roleMode/currentRole、realm、权限串；TTL = AT |
-| 缓存 | `AUTH:ROLE:PERMISSIONS:<roleId>`                             | 角色 → 权限串（跨用户共享的派生缓存；角色变更只清这一层）                              |
-| 缓存 | `AUTH:REALM:PERMISSIONS:<realm>`                             | realm 全量菜单权限串（root 短路）                                                      |
-| 缓存 | `AUTH:USER:VERSION:<userId>`                                 | 授权版本号（纯整数，无 TTL；缺失按 0）                                                 |
-| 缓存 | `AUTH:DATA_SCOPE:EPOCH` / `AUTH:DATA_SCOPE:<epoch>:<userId>` | 数据权限描述符缓存（详见 [数据权限](./data-scope.md)）                                 |
+| 类型 | 名称                                                         | 作用                                                                                                            |
+| ---- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| 表   | `sys_user`                                                   | `realm`、`role_mode`、`current_role_id`、`status`、`deleted_at`；授权变更的触发器                               |
+| 表   | `sys_role`                                                   | `realm`、`role_name`、`status`、`data_scope`；root / visitor 契约角色                                           |
+| 表   | `sys_menu`                                                   | `realm`、`meta.permission` 权限串、`meta.cache/affix/ternal` 等前端装配信息                                     |
+| 表   | `sys_user_role`                                              | 用户 × 角色 junction；角色整组替换的写入口                                                                      |
+| 表   | `sys_role_menu`                                              | 角色 × 菜单 junction；`menus` 三态（不改 / 整组替换 / 清空）                                                    |
+| 表   | `sys_role_dept`                                              | CUSTOM 数据权限的部门清单（详见 [数据权限](./data-scope.md)）                                                   |
+| 缓存 | `AUTH:USER:AUTHZ:<userId>:<av>`                              | 用户级授权快照：`av`、roleIds/roleNames、roleMode/effectiveRoleMode、currentRole(Name)、realm、权限串；TTL = AT |
+| 缓存 | `AUTH:ROLE:PERMISSIONS:<roleId>`                             | 角色 → 权限串（跨用户共享的派生缓存；角色变更只清这一层）                                                       |
+| 缓存 | `AUTH:REALM:PERMISSIONS:<realm>`                             | realm 全量菜单权限串（root 短路）                                                                               |
+| 缓存 | `AUTH:USER:VERSION:<userId>`                                 | 授权版本号（纯整数，无 TTL；缺失按 0）                                                                          |
+| 缓存 | `AUTH:DATA_SCOPE:EPOCH` / `AUTH:DATA_SCOPE:<epoch>:<userId>` | 数据权限描述符缓存（详见 [数据权限](./data-scope.md)）                                                          |
 
-> P2 收口：旧的 `AUTH:PERMISSIONS:<userId>:<deviceId>` 已无读写方（Guard 改读 Provider），
-> 常量仅保留给历史 API 用例迁移，生产代码不得再写入。
+> **缓存口径（P2-3）**：用户级快照只有 `AUTH:USER:AUTHZ:<userId>:<av>` 一把键；旧的 `AUTH:PERMISSIONS:<userId>:<deviceId>` 已无读写方（Guard 改读 Provider），`AUTH:USER:LIVE` / 设计中的 `AUTH:USER:ROLES` 也已合并进按 `av` 分键的快照。`AUTH_PERMISSIONS` 常量仅保留给历史 API 用例迁移，生产代码不得再写入。
 
-## 3. 接口清单
+## 3. 角色模式：roleMode 与 effectiveRoleMode {#effective-role-mode}
+
+两个值必须分开看：
+
+| 值                  | 来源                                                                       | 类型 / 取值                                 | 用途                                                         |
+| ------------------- | -------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------ |
+| `roleMode`          | 用户行 `sys_user.role_mode`（CHECK `ck_user_role_mode` 封闭为两值）        | `RoleModeType`：`switchable` / `combinable` | AT payload 快照；**不是**守卫的判定依据                      |
+| `effectiveRoleMode` | `SharedScopeResolverService.resolve(app.functional.role, user)` 的解析结果 | `RoleModeType`                              | 权限计算、角色守卫、MFA/visitor 豁免、数据权限合并的实际口径 |
+
+规则：
+
+- **GLOBAL 配置**下 effective 值可以覆盖用户行值：行值 `switchable` 在 `GLOBAL=COMBINE` 时仍按全部绑定角色合并。
+- **AUTHZ-01**：`AuthorizationProvider.getRoles` 返回的 `roleIds` / `roleNames` 是**有效集合**——
+  - COMBINE：全部绑定且启用、同 realm 的角色；
+  - SWITCH：只保留 `currentRole`；当前角色已停用 / 被移除时回退绑定集首角色（按 junction 顺序）；
+  - 空集合保持空（fail-closed，不把「没有角色」解释成 visitor / root）。
+- **快照收窄**：登录/刷新写入的快照只有用户行 `roleMode` 与全量 junction；Provider 首次读取时补算 `effectiveRoleMode`，并按它收窄角色集合后才给守卫。快照里固化的 `permissions` 在 SWITCH 下若来自多角色旧版本，会被判定不可复用并重算。
+- `roleNames` / `currentRoleName` 是 `string` 而不是 `RoleType`：`sys_role.role_name` 没有值域 CHECK（仅 realm 内唯一），允许自定义角色；内置角色（root / developer / admin / visitor）用 `Role` 常量比较。
+
+同一个 effective 口径也用于：
+
+- `PermissionGuard` / `RoleGuard` 的 root 短路与角色断言；
+- `mfa.guard` 的 visitor 豁免（effective 集合**恰好只有** visitor 才跳过）；
+- `VisitorDeny`（`/system/menu/tree`）的拒绝判据；
+- `DataScopeService` 的多角色合并。
+
+不要再新增按 AT 行值 / 全量 junction 短路的守卫，否则会出现「权限按 COMBINE 合并、MFA 按行值豁免」的口径分裂。
+
+## 4. 授权计算链 {#authorization-chain}
+
+```mermaid
+flowchart TD
+  REQ["请求：AT 已验签"] --> JWT["JWT strategy<br/>会话存在性 / 绝对上限 / realm·ct / av"]
+  JWT --> SNAP{"AUTH:USER:AUTHZ:<userId>:<av> 命中？"}
+  SNAP -->|命中且 av 一致| LIVE["用快照角色面覆盖 request.user"]
+  SNAP -->|缺失 / av 不一致| PAY["回退 AT payload（旧滚动窗口）"]
+  LIVE --> GUARD["Permission / Role / MFA / VisitorDeny"]
+  PAY --> GUARD
+  GUARD --> PORT["AuthorizationProvider.getRoles / getPermissions"]
+  PORT --> FAST{"快照可直接复用？"}
+  FAST -->|角色面可用| NARROW["按 effectiveRoleMode 收窄角色集合"]
+  FAST -->|缺失 / realm 不符 / 含 visitor| DB["实时读 sys_user_role → sys_role<br/>(status + realm 过滤) → sys_role_menu → sys_menu.permission"]
+  NARROW --> DECIDE["精确 / 授予侧通配符 / root 短路 / visitor 白名单"]
+  DB --> CACHE["回写 AUTH:USER:AUTHZ（权限面）<br/>角色 / realm 维度派生缓存"]
+  CACHE --> DECIDE
+  DECIDE --> OK["放行 / 40105 / 40106"]
+```
+
+要点：
+
+- **实时 membership 是唯一真源**；缓存缺失不是拒绝理由，Provider 回源 DB 重建。端口定义在 `apps/server/libs/guards/src/authorization/authorization.port.ts`，默认实现在同目录的 `rbac-authorization.provider.ts`。
+- 用户级快照的**角色面**由登录 / 刷新写入，**权限面**由 Provider 首次派生后回写；`permissions` 缺省表示「尚未派生」，`[]` 是有效值（无权限）。
+- root 的权限串 = 本 realm 全部菜单权限（`AUTH:REALM:PERMISSIONS` 缓存）；visitor 的权限串 = 可见菜单的只读后缀 + ALI STS + visitor 角色行里被过滤后的只读权限。
+- 跨 realm 的菜单 / 角色 junction 不会授予权限：角色按 `user.realm` 过滤，菜单按 `menu.realm` 过滤（AUTHZ-03）。
+
+## 5. 放行细节 {#enforcement}
+
+### 5.1 PermissionGuard {#permission-guard}
+
+- 没有权限元数据：告警并放行（装饰器使用错误）。
+- 没有 `req.user` → 40105。
+- **只依赖 `AuthorizationProvider`**：角色快照与权限串都从端口取（默认实现读实时 membership），不读 AT payload 快照，也不读设备维度缓存。
+- **root 短路**：COMBINE 下 `roleNames.includes('root')`；SWITCH 下 `currentRoleName === 'root'`。`isWalnutAdminRootActor` 与 `permission-matcher.ts` 统一口径，不依赖「首位角色」。
+- **visitor 特例（产品语义，2026-12-11）**：visitor = **所有页面可见 + 只读**，不能改数据库。
+  - 页面可见性：`/auth/permissions` 在 effective 角色集合含 visitor 时返回本 realm 的 `status=true && show=true` 全量菜单（不靠 `sys_role_menu` 给 visitor 塞行）；SWITCH 当前业务角色（junction 含 visitor）不触发，不额外获得页面。
+  - 权限串：visitor 只贡献**只读后缀**（`list` / `read` / `tree` / `detail` / `export` / `download` / `get*` 读动作 / 监控只读指标 `cpu`、`memory`、`os`、`disk`、`network` 等）+ `app:shared:ali:sts`；白名单实现在 `apps/server/libs/const/src/app/permission.ts`（`isWalnutAdminVisitorReadOnlyPermission`）。`create` / `update` / `delete` / `recover:mine` / `clear` / `reset` / `lock` 等写动作永不并入（AUTHZ-06 不回归）。业务角色自己的写权限在 COMBINE 下照常保留。
+  - PermissionGuard 的 visitor 快捷分支条件是 **effectiveRoleMode = SWITCH 且 currentRoleName = visitor**：此时 required 的每一条都必须命中只读后缀白名单，否则 40105。COMBINE 下 effective 集合只有 visitor 时不走快捷分支，但 Provider 派生的权限串同样只有只读集合，结果等价；`visitor + 业务角色 COMBINE` 走 provider 权限串（业务写 + visitor 只读的并集）。
+  - `/system/menu/tree` 的 `VisitorDeny`（`apps/server/libs/guards/src/guards/visitor.guard.ts`）同口径：effective 集合只有 visitor 时 40105，含业务角色时放行（菜单树本身不再代表权限）。
+- 其余用户走 `PermissionMatcher`：精确匹配 + **授予侧**通配符（`art.*` 匹配 `art.add`，反向不匹配）；`*` 仅 root；数组默认 `and`（**fail-closed**），显式 `or` 用 `some`；`orRole` 提供角色替代腿。
+
+### 5.2 通配符与前端匹配缺口 {#wildcard}
+
+服务端判定（`apps/server/libs/guards/src/authorization/permission-matcher.ts` 的纯函数）：
+
+- **精确匹配优先**：`system:user:list` 只匹配同名串。
+- **授予侧前缀通配**只认末尾 `*` 且前缀以 `:` 或 `.` 结尾：`system:user:*` 匹配 `system:user:create`，`art.*` 匹配 `art.add` / `art.add.sub`；`system:user*` / `art*` 不猜边界。
+- **反向不匹配**：需求串带 `*`（如 `art.*`）不会被授予串 `art.add` 命中。
+- **`*` 仅 root**：非 root 的授予串里出现 `*` 不产生任何匹配；需求串为 `*` 时只有 root 通过。
+- 数组未显式 `mode` 时按 `and`（fail-closed）；`or` 用 `some`；`orRole` 与 `permissions` 是 OR 关系（任一角色命中即通过）。
+
+**已知缺口**：admin 前端 `apps/admin/src/store/modules/user/user-permission.ts` 的 `hasPermission` 仍是 `permissions.includes(payload)` 精确匹配，不认识服务端授予侧的 `system:user:*` / `art.*`。因此「后端放行、前端按钮不显示」只会在权限串本身是通配形式时出现；当前菜单 seed 的权限串是具体动作，缺口只在手工配置通配权限时暴露。修前端时不要改服务端语义（反向通配必须继续拒绝）。
+
+### 5.3 RoleGuard {#role-guard}
+
+- **AUTHZ-01（已修复）**：角色断言统一走 `AuthorizationProvider.getRoles` 的 effective 快照；不再直接用 AT payload 的全量 junction 判 SWITCH。
+- COMBINE：数组 `and` 用 `every`，`or` 用 `some`；单串在全部绑定角色里判。
+- **safe role 编辑策略（P2 登记）**：`root` / `developer` 只能由 seed/DB 维护；`user.crud` 的 create 与 update 只要 `roles` 入参包含 safe role 即 40000（包括「保留用户原有 safe role」的编辑），角色行本身也禁止 update。不是「只拦新增」。
+- SWITCH：只认当前角色（`currentRoleName`）；数组 `or` 也只匹配当前角色，不会因为 junction 里有 root 就放行（AUTHZ-30 + AUTHZ-01）。
+- `switchable + 数组 + and` 是误配组合，直接 40106，不再静默放行。
+- SWITCH 当前角色是 visitor 时直接 40106；COMBINE 只有 visitor 时按角色集合正常判定（`@HasRole(visitor)` 可过，`@HasRole(root)` 不过）。
+
+### 5.4 visitor 的四种组合 {#visitor-combinations}
+
+| 组合                                               | 生效角色集合 | 页面（`/auth/permissions`）                   | 权限串                                           | MFA 豁免                     | `/system/menu/tree` |
+| -------------------------------------------------- | ------------ | --------------------------------------------- | ------------------------------------------------ | ---------------------------- | ------------------- |
+| SWITCH，当前角色 = visitor                         | `[visitor]`  | 本 realm 全部 `status=true && show=true` 菜单 | visitor 只读后缀 + ALI STS                       | 是（`require_mfa=false` 时） | 40105               |
+| COMBINE，只绑定 visitor                            | `[visitor]`  | 同上                                          | Provider 派生：只读后缀 + ALI STS                | 是（同上）                   | 40105               |
+| COMBINE，visitor + 业务角色                        | 全部绑定角色 | 同上（visitor 的全量可见菜单）                | 业务角色权限（含写）∪ visitor 只读后缀 ∪ ALI STS | 否                           | 放行                |
+| SWITCH，当前角色 = 业务角色（junction 含 visitor） | `[业务角色]` | 业务角色自己的菜单，不做 visitor 放大         | 业务角色权限                                     | 否                           | 放行                |
+
+```mermaid
+flowchart TD
+  R["effective 角色集合"] --> Q{"集合里含 visitor？"}
+  Q -->|否| B["普通业务角色：业务菜单 + 业务权限"]
+  Q -->|是| Q2{"集合恰好只有 visitor？"}
+  Q2 -->|是| V["全量可见菜单 + 只读后缀 + ALI STS<br/>MFA 豁免；VisitorDeny 拒绝"]
+  Q2 -->|否| C["COMBINE 合并：页面按 visitor 全量可见<br/>权限 = 业务写 ∪ visitor 只读<br/>MFA 不豁免；VisitorDeny 放行"]
+  V --> P["PermissionGuard：写动作 40105"]
+  B --> P2["PermissionGuard：按权限串匹配"]
+  C --> P2
+```
+
+> `visitor + 业务角色` 的「页面全量可见」来自 visitor 语义，不是业务角色额外获得。业务角色的隐藏菜单（`show=false`）不会因为 visitor 出现而变成可见。
+
+## 6. 失效通道 {#cache-invalidation}
+
+授权失效有**三条互不等价**的通道：
+
+1. **授权版本通道**：角色成员 / 角色授权 / 角色启停 / 角色改名 / 用户启停 / 用户软删 / 改名 / 切角色 / 切 roleMode / 改密 / 全端登出 → 事务提交前 INCR `AUTH:USER:VERSION:<userId>`；旧 AT 的 `av` 落后 → 40120，客户端强制刷新。刷新用数据库实时 membership 重建 AT 与快照，**不会复活旧角色**。
+2. **派生缓存通道**：角色授权 / 启停 / 改名 → 删除 `AUTH:ROLE:PERMISSIONS:<roleId>` 与 `AUTH:REALM:PERMISSIONS:<realm>`；菜单内容（`permission` / `status` 真变化 / 删除）→ `delAllPermissions()` 全清角色 / realm / 用户快照三类键。Provider 下一请求回源 DB 重建（缓存缺失**不再是 40105**），客户端不需要重新登录。
+3. **AUTHZ-02 配置通道**：`app.functional.role` 这类只改 effectiveRoleMode、不改 membership 的配置变更 → `invalidateAllAuthzSnapshots()`（SCAN + UNLINK `AUTH:USER:AUTHZ:*`）+ 数据权限 `bumpEpoch()`；**不 INCR 用户版本**，旧 AT 继续有效，下一请求快照 miss 后按新 roleMode 重算，**不强制重登**。
+
+```mermaid
+flowchart TD
+  A["授权输入变化"] --> B{"变化类型"}
+  B -->|"角色/成员/状态/改名/改密/全端登出"| C["bumpVersion：INCR AUTH:USER:VERSION:<userId>"]
+  C --> D["旧 AT 下一请求 40120"]
+  D --> E["POST /auth/refresh<br/>实时 membership 重建 AT 与快照"]
+  C -.->|"不 SCAN 删快照"| F["旧 av 键不可达，TTL 自然回收"]
+
+  B -->|"角色授权/停用/改名（派生缓存）"| G["删 ROLE:PERMISSIONS:<roleId><br/>+ REALM:PERMISSIONS:<realm>"]
+  G --> H["下一请求 Provider 回源 DB 重建"]
+
+  B -->|"菜单 permission/status 变更或删除"| I["delAllPermissions<br/>清 role / realm / 用户快照三类键"]
+  I --> H
+
+  B -->|"app.functional.role 配置变更（AUTHZ-02）"| J["invalidateAllAuthzSnapshots<br/>+ DataScope bumpEpoch"]
+  J --> K["不 INCR 版本：旧 AT 仍有效<br/>下一请求快照 miss → 按新 roleMode 重算"]
+  K --> H
+```
+
+> `bumpVersion` **不再**按 pattern 删除 `AUTH:USER:AUTHZ:<userId>:*`：键内嵌 `av`，版本 INCR 后旧键天然不可达；大角色批量 bump 时逐用户 SCAN 会把 Redis 打满。`invalidateAllAuthzSnapshots` 是 AUTHZ-02 专用的低频配置通道，不要接到角色变更上。
+
+## 7. 接口清单 {#endpoints}
 
 | 方法 / 路径                                       | 守卫/权限点                                    | 说明                                                                                       |
 | ------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -46,118 +188,47 @@
 | POST `/system/menu`                               | 全链 + `system:menu:create`                    | 新菜单未挂角色，不清权限缓存                                                               |
 | PUT `/system/menu/:id`                            | 全链 + `system:menu:update`                    | 仅 `permission` / `status` 真变化时全清角色/realm/用户快照三类派生缓存                     |
 | DELETE `/system/menu/:id`                         | 全链 + `@WalnutTx()` + `system:menu:delete`    | 全清 `AUTH:ROLE:PERMISSIONS:*` / `AUTH:REALM:PERMISSIONS:*` / `AUTH:USER:AUTHZ:*`          |
-| GET `/system/menu/tree`                           | 全链 + `VisitorDeny`                           | 菜单树含隐藏行与权限串；visitor → 40105                                                    |
+| GET `/system/menu/tree`                           | 全链 + `VisitorDeny`                           | 菜单树含隐藏行与权限串；effective 集合只有 visitor → 40105                                 |
 | POST `/system/user` / PUT `/system/user/:id`      | 全链 + `system:user:create/update`             | 用户角色整组替换：INCR 授权版本（旧 AUTHZ av 键不可达）+ 清理历史快照                      |
 | PATCH `/system/user/me/role/switch/:roleId`       | 全链                                           | 切换当前角色；需重新登录 + 重拉权限                                                        |
 | PATCH `/system/user/me/roleMode/switch/:roleMode` | 全链                                           | 切换 `switchable` / `combinable`；同样需重新登录                                           |
 
-## 4. 流程图：角色/权限变更 → 授权版本 INCR → 下一次请求失效
-
-```mermaid
-flowchart TD
-  A["角色整组替换 / 角色授权或停用<br/>用户禁用或软删 / 改密 / 全端登出"] --> B["事务提交前 bumpVersion"]
-  B --> C["INCR AUTH:USER:VERSION:<userId>"]
-  C --> D["按 pattern 清理 AUTH:USER:AUTHZ:<userId>:*"]
-
-  A --> E["角色变更：清 AUTH:ROLE:PERMISSIONS:<roleId> + AUTH:REALM:PERMISSIONS:<realm>"]
-  A --> F["菜单内容变更：全清三类派生键（role / realm / user AUTHZ）"]
-  E --> G["下一次请求：Provider 读实时 membership 重建"]
-  F --> G
-
-  D --> J["下一次请求：JWT Guard validate"]
-  J --> K{"AT.av 等于当前版本？"}
-  K -->|否| L["40120 AUTHZ_VERSION_STALE"]
-  L --> M["客户端强制 POST /auth/refresh"]
-  M --> N["从 DB 实时 membership 重建快照 + 新 AT"]
-  N --> G
-  K -->|是| O["读 AUTH:USER:AUTHZ:<userId>:<av> 覆盖 request.user"]
-  O --> P{"快照 av 与 AT.av 一致？"}
-  P -->|否| Q["忽略旧快照，回退 AT payload"]
-  P -->|是| R["permission / role / MFA 守卫读端口（live membership）"]
-```
-
-两条失效通道要分开看：
-
-- **派生缓存通道**：角色变更只清角色 / realm 维度并 `bumpVersion`；菜单内容变更全清三类派生键。Provider 下次请求回源 DB 重建（缓存缺失**不再是 40105**），客户端不需要重新登录。
-- **授权版本通道**：同一批变更会在事务提交前 INCR `AUTH:USER:VERSION`，并把 `av` 写进新 AT。旧 AT 的 `av` 落后 → 40120，客户端必须强制刷新；刷新会用数据库实时 membership 重建快照，**不会复活旧角色**。
-  注：`packages/platform-any/contract/src/token.ts` 的 `av` 注释已统一为 40120（`UNAUTHORIZED_AUTHZ_VERSION_STALE`），与本页一致。
-
-`AUTH:USER:AUTHZ:<userId>:<av>` 是「以实时 membership 为准」的唯一用户级快照：JWT strategy 校验版本后，用快照的角色面覆盖 AT payload 的 roleIds/roleNames/roleMode/currentRole/mfaSetup；Provider 用同一快照的角色面 + 权限面（首次派生后回写）。快照自带 `av` 且键内嵌 `av`，版本变化后旧键不可达，避免并发下旧快照覆盖新 AT。
-
-## 5. 放行细节与现状
-
-### 5.1 PermissionGuard（P2-1/P2-2）
-
-- 没有权限元数据：告警并放行（装饰器使用错误）。
-- 没有 `req.user` → 40105。
-- **只依赖 `AuthorizationProvider`**：角色快照与权限串都从端口取（默认实现读实时 membership），不读 AT payload 快照，也不读设备维度缓存。
-- **root 短路**：COMBINE 下 `roleNames.includes('root')`；SWITCH 下 `currentRoleName === 'root'`。`isWalnutAdminRootActor` 与 `permission-matcher.ts` 统一口径，不依赖「首位角色」。
-- **visitor 特例（产品语义，2026-12-11）**：visitor = **所有页面可见 + 只读**，不能改数据库。
-  - 页面可见性：`/auth/permissions` 在 effective 角色集合含 visitor 时返回本 realm 的
-    `status=true && show=true` 全量菜单（不靠 `sys_role_menu` 给 visitor 塞行）；SWITCH
-    当前业务角色（junction 含 visitor）不触发，不额外获得页面。
-  - 权限串：visitor 只贡献**只读后缀**（`list` / `read` / `tree` / `detail` / `export` /
-    `download` / `get*` 读动作 / 监控只读指标）+ `app:shared:ali:sts`；`create` /
-    `update` / `delete` / `recover:mine` / `clear` / `reset` / `lock` 等写动作永不并入
-    （AUTHZ-06 不回归）。业务角色自己的写权限在 COMBINE 下照常保留。
-  - PermissionGuard 的 visitor 分支只在 **effective 集合恰好只有 visitor** 时按同一份
-    只读后缀白名单放行；`visitor + 业务角色 COMBINE` 走 provider 权限串（业务写 +
-    visitor 只读的并集）。
-  - `/system/menu/tree` 的 `VisitorDeny` 同口径：effective 集合只有 visitor 时 40105，
-    含业务角色时放行（菜单树本身不再代表权限）。
-- 其余用户走 `PermissionMatcher`：精确匹配 + **授予侧**通配符（`art.*` 匹配 `art.add`，反向不匹配）；`*` 仅 root；数组默认 `and`（**fail-closed**），显式 `or` 用 `some`；`orRole` 提供角色替代腿。
-- 缓存缺失不再是拒绝理由：Provider 回源 `sys_user_role` → `sys_role` → `sys_role_menu` → `sys_menu.permission` 重建（缓存只是派生）。
-
-### 5.2 RoleGuard
-
-- **AUTHZ-01（已修复）**：角色断言统一走 `AuthorizationProvider.getRoles` 的 effective 快照；不再直接用 AT payload 的全量 junction 判 SWITCH。
-- COMBINE：数组 `and` 用 `every`，`or` 用 `some`；单串在全部绑定角色里判。
-- **safe role 编辑策略（P2 登记）**：`root` / `developer` 只能由 seed/DB 维护；
-  `user.crud` 的 create 与 update 只要 `roles` 入参包含 safe role 即 40000（包括
-  「保留用户原有 safe role」的编辑），角色行本身也禁止 update。不是「只拦新增」。
-- SWITCH：只认当前角色（`currentRoleName`）；数组 `or` 也只匹配当前角色，不会因为 junction 里有 root 就放行（AUTHZ-30 + AUTHZ-01）。
-- `switchable + 数组 + and` 是误配组合，直接 40106，不再静默放行。
-- visitor 在方法级角色守卫下直接 40106。
-
-### 5.3 realm 隔离（已落地）
+## 8. realm 隔离与授权抽象 {#realm-and-abstraction}
 
 - `sys_user` / `sys_role` / `sys_menu` 已加 `realm` 列（现有行回填 `admin`）；角色唯一约束改为 `(realm, role_name)`。
 - **AUTHZ-03（已修复）**：菜单/权限串按 `user.realm` 过滤，`RbacAuthorizationProvider.getRolePermissions` 只取同 realm 菜单；数据权限也在 `DataScopeService` 中按用户 realm 过滤绑定角色，跨 realm 残留 junction 不再授予权限或扩大可见行。
 - 菜单 DTO 已回显 `realm`；角色/用户 DTO 尚未回显（未接线）。登录入口的 realm 绑定已落地，`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 默认关闭（观察模式），强制模式需显式开启。
-
-### 5.4 授权抽象、数据权限与审计（P2）
-
-- **AuthorizationProvider（P2-1 已落地）**：`getRoles` / `getPermissions` / `getDataScope` 三个端口的默认实现 `RbacAuthorizationProvider` 只读实时 membership；`@Global` 绑定在 `libs/guards` 的 `WalnutAdminAuthorizationModule`，app 组合根 import 一次。换 ABAC / OpenFGA / Casbin 只换绑定，Guard 零改动。
+- **AuthorizationProvider（P2-1）**：`getRoles` / `getPermissions` / `getDataScope` 三个端口的默认实现 `RbacAuthorizationProvider` 只读实时 membership；`@Global` 绑定在 `libs/guards` 的 `WalnutAdminAuthorizationModule`，app 组合根 import 一次。换 ABAC / OpenFGA / Casbin 只换绑定，Guard 零改动。
 - **PermissionMatcher（P2-2）**：纯函数（精确 / 授予侧通配符 / AND / OR / orRole / `*` 仅 root），完整单测。
 - **数据权限收口（P2-4）**：管理端按 id 操作用户的端点（改密 start/finish、清密、锁屏重置）在写 RLS 豁免表**之前**调用 `DataScopeService.assertUserInScope(actor, target)`；系统通道（`withWalnutSystemManager` / `@DataScopeSystemChannel`）逐条登记在 `apps/server/apps/api/test/architecture/data-scope-system-channel.registry.ts`，drift spec 校验未登记 / 悬空 / 重复。
 - **审计事件（P2-6）**：`AuthAuditService` 发结构化 `[AuthAudit]` 事件（登录、登出、踢人、顶号、封禁、step-up、RT 重用）+ 进程内计数；不新增表/基础设施。
 - **覆盖门禁**：`apps/server/apps/api/test/architecture/permission-coverage.drift.spec.ts` 扫描非公开 handler，未挂权限元数据且未登记豁免即红；豁免清单在 `permission-coverage.registry.ts`，每条写理由。
 
-## 6. 失败模式与错误码
+## 9. 失败模式与错误码 {#errors}
 
 | 码    | 含义                 | 触发                                                                      |
 | ----- | -------------------- | ------------------------------------------------------------------------- |
 | 40101 | AT 过期 / 会话不存在 | JWT 层先拒；不会进入权限判定                                              |
-| 40105 | 无访问权限           | 权限串不匹配、visitor 越权、`VisitorDeny`、数据权限天花板外的按 id 操作   |
+| 40105 | 无访问权限           | 权限串不匹配、visitor 写动作、`VisitorDeny`、数据权限天花板外的按 id 操作 |
 | 40106 | 无角色权限           | `@HasRole` 不满足；SWITCH 数组 + and 误配；`/auth/keys` 非 root/developer |
 | 40120 | 授权版本落后         | 角色/状态/改密/全端登出后旧 AT 的 `av` 落后；客户端强制刷新               |
 | 40121 | 端不匹配             | AT 的 `realm` / `ct` 与会话记录不一致且 `AUTH_CLIENT_ENFORCE` 开启        |
 | 40123 | 会话绝对过期         | 会话 `absolute_expires_at` 到点；JWT 层直接拒绝                           |
 | 40104 | 账号被禁止登录       | 用户禁用 / 当前角色停用 / COMBINE 全角色停用；发生在登录或刷新校验        |
 
-## 7. 测试覆盖
+## 10. 测试覆盖 {#tests}
 
-| 层         | 文件                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API        | `apps/server/apps/api/test/api/platform/permission-chain.api-spec.ts`、`api/auth/authz-p0.api-spec.ts`、`api/system/role/role.api-spec.ts`、`api/system/menu/menu.api-spec.ts`、`api/system/user/user.api-spec.ts`                                                                                                                                                                                                               |
-| 纯单测     | `apps/server/libs/guards/src/authorization/__tests__/{permission-matcher,rbac-authorization.provider}.spec.ts`、`libs/guards/src/guards/__tests__/{permission.guard,client-security-profile}.spec.ts`、`libs/cache/src/service/__tests__/{authz.cache,permissions.layers}.spec.ts`、`libs/system/src/data-scope/__tests__/data-scope.service.spec.ts`、`libs/auth/src/modules/opaque/admin/__tests__/opaque.admin.scope.spec.ts` |
-| 架构漂移   | `apps/server/apps/api/test/architecture/permission-coverage.drift.spec.ts`、`data-scope-system-channel.drift.spec.ts`、`guard-order.drift.spec.ts`                                                                                                                                                                                                                                                                               |
-| 集成（PG） | `apps/server/apps/api/test/integration/data/data-scope.rls.int-spec.ts`（角色/数据权限联动）                                                                                                                                                                                                                                                                                                                                     |
+| 层         | 文件                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API        | `apps/server/apps/api/test/api/platform/permission-chain.api-spec.ts`、`api/auth/authz-p0.api-spec.ts`、`api/system/role/role.api-spec.ts`、`api/system/menu/menu.api-spec.ts`、`api/system/user/user.api-spec.ts`                                                                                                                                                                                                                                                                                                              |
+| 纯单测     | `apps/server/libs/guards/src/authorization/__tests__/{permission-matcher,rbac-authorization.provider}.spec.ts`、`libs/guards/src/guards/__tests__/{permission.guard,roles.guard,visitor.guard,client-security-profile}.spec.ts`、`libs/cache/src/service/__tests__/{authz.cache,permissions.layers}.spec.ts`、`libs/system/src/menu/shared/__tests__/menu.shared.service.spec.ts`、`libs/system/src/data-scope/__tests__/data-scope.service.spec.ts`、`libs/auth/src/modules/opaque/admin/__tests__/opaque.admin.scope.spec.ts` |
+| 架构漂移   | `apps/server/apps/api/test/architecture/permission-coverage.drift.spec.ts`、`data-scope-system-channel.drift.spec.ts`、`guard-order.drift.spec.ts`                                                                                                                                                                                                                                                                                                                                                                              |
+| 集成（PG） | `apps/server/apps/api/test/integration/data/data-scope.rls.int-spec.ts`（角色/数据权限联动）                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
-## 8. 关联 ADR 与计划
+## 11. 关联 ADR 与计划 {#related}
 
 - [系统核心域](../modules/system-core.md) §2 —— 权限推导链路、effective roleMode、缓存失效覆盖面。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— D4（授权抽象节奏）、P2-1（AuthorizationProvider）、P1-1（realm 进入角色/菜单）。
 - [ADR 0027：数据权限行级设计](../../adr/0027-data-scope-row-level-six-tier-and-rls.md) —— 数据权限与功能权限的分界。
 - [认证与权限专项评审](../../review/backend/auth-permission-audit.md) —— AUTHZ 系列发现的背景快照。
-- **未接线 / 遗留**：角色/用户 DTO 尚未回显 `realm`；`P2-7` 的半成品清理（`security-tab2`、device trust TTL、TOTP unbind、`linkType`、欢迎短信）未在本轮；`AuthorizationProvider` 与 `PermissionMatcher` 已落地，§5.1/§5.2 的放行细节按端口实现描述。
+- **未接线 / 遗留**：角色/用户 DTO 尚未回显 `realm`；admin 前端 `hasPermission` 仍是精确匹配（服务端已支持授予侧前缀通配）；`P2-7` 的半成品清理（`security-tab2`、device trust TTL、TOTP unbind、`linkType`、欢迎短信）未在本轮。

@@ -4,7 +4,7 @@
 > **读者**：本地/CI 跑测试、排查 401/403/406、或要给某个安全行为补测试的人。
 > **权威边界**：测试目录约定、集成测试隔离与 e2e 编排以 [apps/server/AGENTS.md](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/AGENTS.md) 与 [apps/e2e/AGENTS.md](https://github.com/walnut-admin/walnut-admin/blob/main/apps/e2e/AGENTS.md) 为准；接口级清单以 [ENDPOINTS.md](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/apps/api/test/api/ENDPOINTS.md) 为准。本页不重复测试计划正文。
 
-## 1. 职责
+## 1. 职责 {#responsibility}
 
 本页只做三件事：
 
@@ -12,7 +12,7 @@
 2. 给一张「看到错误码先查哪层」的决策树。
 3. 指向已有的测试真源，避免在文档里维护第二份用例清单。
 
-## 2. 测试分层与命令
+## 2. 测试分层与命令 {#test-layers}
 
 | 层               | 目录                                            | 跑法                                                                                               | 适合验证                                     |
 | ---------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------- |
@@ -26,7 +26,7 @@
 
 > **每轮隔离（2026-12 起）**：集成 / e2e 的 globalSetup 会生成本轮 run id，建独立的 `walnut_admin_it_<runId>` PG 库，并给 Redis 用逻辑库 + `WALNUT_CACHE_IT_<runId>` 键前缀；teardown 只清理本轮库/前缀，**禁止 `FLUSHDB`/`FLUSHALL`**。因此不同 run 可以并发，但同一 run 内仍应串行；完整夹具说明见 [后端测试与夹具](../testing.md) 与 [apps/server/AGENTS.md](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/AGENTS.md)。
 
-## 3. 覆盖矩阵
+## 3. 覆盖矩阵 {#coverage-matrix}
 
 | 安全域        | 主要 spec                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -40,7 +40,7 @@
 | 审计          | `test/api/system/logs/log-auth.api-spec.ts`、`log-operate.api-spec.ts`、`test/api/app/monitor/monitor-user.api-spec.ts`、`libs/cache/src/service/__tests__/authz.cache.spec.ts`                                                                                                                                                                                                            |
 | 结构漂移      | `test/architecture/guard-order.drift.spec.ts`、`permission-coverage.drift.spec.ts`、`device-id-form.drift.spec.ts`、`repo-global.drift.spec.ts`                                                                                                                                                                                                                                            |
 
-## 4. 流程图：错误码排查决策树
+## 4. 流程图：错误码排查决策树 {#troubleshooting-tree}
 
 ```mermaid
 flowchart TD
@@ -53,9 +53,9 @@ flowchart TD
   C -->|40102| B1["RT 行不存在/过期/设备或 sid 不匹配<br/>或旧 jti 在 reuse 宽限期内"]
   B1 --> B2["检查 RT_JTI cookie / x-refresh-token / body.refreshToken<br/>必要时重新登录"]
 
-  C -->|40105| D1["权限缓存缺失或权限串不匹配"]
+  C -->|40105| D1["无权限：权限串不匹配 / visitor 写动作<br/>/ VisitorDeny / 数据权限天花板"]
   D1 --> D2["重拉 GET /auth/permissions"]
-  D2 -->|仍 40105| D3["核对菜单 meta.permission 与装饰器全串<br/>注意无通配语义"]
+  D2 -->|仍 40105| D3["核对菜单 meta.permission 与装饰器需求串<br/>服务端支持授予侧前缀通配（system:user:* / art.*）<br/>前端 hasPermission 仍是精确匹配"]
 
   C -->|40106| F1["角色不满足 / SWITCH 数组+and / 非 root-developer"]
   F1 --> F2["核对 AT 的 currentRoleName 与 @HasRole 参数"]
@@ -99,7 +99,7 @@ flowchart TD
   M1 --> M2["看 Retry-After；OTP 的 tracker 是 identifier:ip"]
 ```
 
-## 5. 常见排查点
+## 5. 常见排查点 {#common-checks}
 
 | 现象                                 | 先看哪里                                                                                                                                                |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -111,13 +111,16 @@ flowchart TD
 | `GET /auth/sessions` 看不到某会话    | 只列 `revoked=false` 现役行；已登出/被踢/绝对过期的行不在列表；`current` 由本次 AT 的 `sid` 归一化比较                                                  |
 | 按 sid 踢人返回 40401                | sid 不属于当前用户，或已不是现役行；列表接口返回的 `sid` 是 PG uuid 形态，会话键比较时归一化                                                            |
 | 权限刚改完仍能访问                   | 旧 AT 的 `av` 是否还没刷新（40120 通道）；`AUTH:USER:AUTHZ:<user>:<av>` 是否仍是旧快照；两者不是同一层                                                  |
+| 改 `app.functional.role` 后要求重登  | 不应发生：AUTHZ-02 只清 `AUTH:USER:AUTHZ:*`、不 INCR 版本；如果客户端被踢，查是否误走了角色变更/改密路径                                                |
 | 角色已移除但 `@HasRole` 仍通过       | 确认 effectiveRoleMode（COMBINE/SWITCH）；RoleGuard 已走 `AuthorizationProvider` 的 effective 快照，SWITCH 只看当前角色（AUTHZ-01）                     |
+| visitor 能调用写接口                 | 检查 effective 集合是否只有 visitor；COMBINE 含业务角色时写权限来自业务角色（预期）；只有 visitor 时 `PermissionGuard` 白名单外一律 40105               |
+| visitor 看不到某些页面               | 页面来自 `status=true && show=true` 的本 realm 菜单；隐藏菜单（`show=false`）不下发，SWITCH 当前业务角色不触发 visitor 放大                             |
 | 数据权限看不到本部门数据             | `sys_user.dept_id` 是否为空；角色档位是 DEPT 还是 DEPT_AND_CHILD；部门子树 CTE 是否包含自身                                                             |
 | 接口 200 但列表为空                  | 是否 RLS `anonymous`（事务没写设置）；是否应用层谓词空集；查 `sys_log_operate` 的请求                                                                   |
 | MFA 换绑 40115                       | 本设备是否有 `AUTH:MFA:VERIFIED` 或 trusted；首次开启是否已产生 ticket                                                                                  |
 | 风控偶发 40667                       | 是否在 `risk.sensitivity.ts` 的 fail-close 清单；deviceId / Risk 评估是否异常                                                                           |
 
-## 6. 测试覆盖入口
+## 6. 测试覆盖入口 {#test-entry}
 
 - 接口矩阵与每段测试策略：[`ENDPOINTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/apps/api/test/api/ENDPOINTS.md)。
 - 已知缺陷与裁决：[`DESIGN-ISSUES.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/apps/api/test/api/DESIGN-ISSUES.md)。
@@ -125,7 +128,7 @@ flowchart TD
 - E2E 编排、端口与安全闸：[apps/e2e/AGENTS.md](https://github.com/walnut-admin/walnut-admin/blob/main/apps/e2e/AGENTS.md)。
 - 测试体系决策：[ADR 0015](../../adr/0015-testing-strategy.md)、[ADR 0016](../../adr/0016-validation-strategy.md)。
 
-## 7. 关联 ADR 与计划
+## 7. 关联 ADR 与计划 {#related}
 
 - [ADR 0015：测试策略](../../adr/0015-testing-strategy.md)、[ADR 0016：验证策略](../../adr/0016-validation-strategy.md)。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) §3.5 验收与 §4 表变更 —— 新增断言时以计划里的判据为准。

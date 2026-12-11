@@ -4,7 +4,7 @@
 > **读者**：排查登录失败、追角色变更、做安全审计、或准备接 Prometheus/日志平台的人。
 > **权威边界**：双日志体系的表形态与写入细节以 [数据域与 techniques](../modules/system-data.md) §2 为准；本页只组织安全视角的审计面与指标面。
 
-## 1. 职责
+## 1. 职责 {#responsibility}
 
 审计与指标回答两个问题：
 
@@ -17,9 +17,10 @@
 | -------- | ------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | 认证审计 | `sys_log_auth`                                                      | `@WalnutAdminDecoratorAuthLog` 拦截器 + 登录策略失败路径显式补记 |
 | 操作审计 | `sys_log_operate`                                                   | `@WalnutAdminDecoratorOperateLog` 拦截器 / CRUD 工厂默认挂载     |
+| 领域事件 | 结构化日志 `[AuthAudit] {...}` + 进程内计数（`AuthAuditService`）   | 登录/登出/踢人/顶号/封禁/step-up/RT 重用；不新增表               |
 | 运行指标 | 结构化日志 `[AuthzMetrics]`、响应壳 `meta.riskDegraded`、在线监控表 | 进程内计数 + 日志；**没有 Prometheus 端点**                      |
 
-## 2. 关键表与缓存键
+## 2. 关键表与缓存键 {#tables-and-cache}
 
 | 类型 | 名称                                        | 作用                                                                                                                                                                                                                      |
 | ---- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -33,7 +34,7 @@
 
 > `sys_log_auth` / `sys_log_operate` 都是追加型大表，PK 默认 `uuidv7()`；`user_id` / `device_id` **不建 FK**，审计必须比被引用对象活得久。
 
-## 3. 接口清单
+## 3. 接口清单 {#endpoints}
 
 | 方法 / 路径                                                     | 守卫/权限点                                                                | 说明                                                                        |
 | --------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -52,7 +53,7 @@
 
 **没有** `GET /metrics` 或 Prometheus 抓取端点；指标目前只在进程日志与响应壳里。
 
-## 4. 流程图：审计与观测面
+## 4. 流程图：审计与观测面 {#observability-flow}
 
 ```mermaid
 flowchart LR
@@ -67,12 +68,14 @@ flowchart LR
 
   R --> AZ["AppTechCacheAuthzService<br/>版本/快照命中计数"]
   AZ -->|每批检查后| LOG["[AuthzMetrics] 结构化日志"]
+  R --> AD["AuthAuditService<br/>会话/二级认证领域事件"]
+  AD -->|每次事件| AULOG["[AuthAudit] 结构化日志 + 进程内计数"]
   R --> RD["响应壳 meta.riskDegraded<br/>风控降级留痕"]
   R --> MON[("app_monitor_user 心跳")]
   R --> SESS["GET /auth/sessions<br/>服务端现役会话列表"]
 ```
 
-### 4.1 认证审计
+### 4.1 认证审计 {#auth-log}
 
 - 由 `@WalnutAdminDecoratorAuthLog(type)` 挂拦截器；`tap({ next, error })` 在请求成功/失败时各记一条，写入是 `fireAndForget`，不阻塞响应。
 - OTP 的日志类型按 `request.body.type` 动态映射为 `otp_email` / `otp_phone`。
@@ -80,22 +83,23 @@ flowchart LR
 - 失败登录同时进 `risk:failed_login` 计数；达 5 次调 `SharedIpService.addToTemporaryBlacklist`，临时封 IP 30 分钟。
 - 登录策略内部失败（如 passport 抛错）会在抛出前显式 `recordAuth({ success: false })` 并 `.catch`，避免「失败没有审计」。
 
-### 4.2 操作审计
+### 4.2 操作审计 {#operate-log}
 
 - CRUD 工厂默认挂 `@WalnutAdminDecoratorOperateLog`；也可手工挂到敏感 handler。
 - 拦截器在响应/异常时异步写一条 `sys_log_operate`：请求方法、URL、状态码、耗时、用户/设备、请求/响应体、变更前后快照。
 - 请求/响应体经过 `maskSensitiveFields` 脱敏；快照由仓库基类在软删/更新时写入，避免把密文列带进日志。
 - 操作日志**没有删除端点**，是只追加数据；认证日志有软删端点，删除也走回收站快照语义。
 
-### 4.3 指标与可观测面
+### 4.3 指标与可观测面 {#metrics}
 
 - **授权指标**：`AppTechCacheAuthzService` 在进程内累计 `versionChecks`、`versionCurrent`、`versionStale`、`liveSnapshotHits`、`liveSnapshotMisses`；每 500 次版本检查打一行 `[AuthzMetrics]`，含 `staleRate`。单测/诊断可调 `getMetricsSnapshot()`。
-- **RT 重用指标**：refresh 链检测到旧 jti 超过 `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）被重放时打 `[AuthMetrics] rt_reuse_detected`（带 userId / deviceId / jti / 后继行创建时间），随后撤销该设备全部会话并返回 40124。
+- **认证领域事件**：`AuthAuditService` 发 `[AuthAudit] { type, outcome, userId, actorId, targetUserId, realm, clientType, deviceId, sessionId, reason, meta }` 结构化日志，并在进程内按 `type` / `outcome` 计数（`getMetricsSnapshot()` / `resetMetrics()`）。事件覆盖登录、登出、用户自助踢人、管理员踢人、全端登出/安全策略、设备踢/封禁、顶号替换、按 sid 踢、step-up、RT 重用；不写 token、验证码、口令或 PII，也不新增表。
+- **RT 重用指标**：refresh 链检测到旧 jti 超过 `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）被重放时打 `[AuthMetrics] rt_reuse_detected`（带 userId / deviceId / jti / 后继行创建时间）+ `[AuthAudit] rt_reuse_detected`，随后撤销该设备全部端会话并返回 40124。
 - **风控降级**：非敏感端点风控不可用时放行，但响应壳带 `meta.riskDegraded`（`no-device-id` / `risk-evaluation-failed` / `risk-recommendation-missing`）；敏感端点直接 40667，不进入响应壳。
 - **在线监控**：服务端权威会话列表走 `GET /auth/sessions`（`auth_refresh_token` 现役行）；`app_monitor_user` 仍由心跳维护，`auth` 字段是客户端自报，只影响监控页「已登录」标记，不参与数据关联。真正的用户关联只看验签 AT 的 `userId`。
-- **缺什么**：没有 Prometheus / OpenTelemetry 指标端点，也没有集中式告警规则；跨副本的日志聚合需要部署侧解决。
+- **缺什么**：没有 Prometheus / OpenTelemetry 指标端点，也没有集中式告警规则；`[AuthzMetrics]` / `[AuthMetrics]` / `[AuthAudit]` 都是日志型指标，跨副本的聚合与告警需要部署侧解决。
 
-## 5. 失败模式与错误码
+## 5. 失败模式与错误码 {#errors}
 
 | 现象                              | 含义                                                 | 处置                                                                               |
 | --------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -106,7 +110,7 @@ flowchart LR
 | `[AuthMetrics] rt_reuse_detected` | 旧 RT jti 超过宽限期被重放，该设备会话已全部撤销     | 视为凭据泄露信号：查同一 userId/deviceId 的登录记录与异常 IP                       |
 | 在线列表显示已登录但实际已踢      | `app_monitor_user.auth` 是客户端自报，TTL 内可能滞后 | 以 `AUTH:SESSIONS` / RT 行真值为准；cron 会按 RT 过期更新 auth 状态                |
 
-## 6. 测试覆盖
+## 6. 测试覆盖 {#tests}
 
 | 层         | 文件                                                                                                                                                                                                                |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -115,7 +119,7 @@ flowchart LR
 | 纯单测     | `apps/server/libs/cache/src/service/__tests__/authz.cache.spec.ts`、`apps/server/libs/security/src/risk/__tests__/risk.service.spec.ts`、`apps/server/libs/guards/src/interceptors/...` 相关拦截器 spec             |
 | 接口测绘   | `apps/server/apps/api/test/api/ENDPOINTS.md` §5（logs）与 §1（monitor）                                                                                                                                             |
 
-## 7. 关联 ADR 与计划
+## 7. 关联 ADR 与计划 {#related}
 
 - [数据域与 techniques](../modules/system-data.md) §2 —— 双日志体系的表结构、软删快照与恢复。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-6（重用检测指标）、P1-2（审计按 clientType 筛选）、可运维目标（在线会话列表/按会话踢人）。

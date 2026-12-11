@@ -4,7 +4,7 @@
 > **读者**：排查登录失败、接入新登录方式、或需要理解 OPAQUE/OTP/OAuth 差异的开发者。
 > **权威边界**：端点的完整请求/响应形态与逐条守卫以 [认证全链](../modules/auth.md) §2/§5 为准；本页按安全域组织并补登录到签发令牌的流程图。
 
-## 1. 职责
+## 1. 职责 {#responsibility}
 
 登录与账号域负责四件事：
 
@@ -15,31 +15,33 @@
 
 账号域不负责：全局守卫（见 [设备与请求安全](./request-security.md)）、MFA 绑定（见 [MFA](./mfa.md)）、授权计算（见 [授权](./authorization.md)）。
 
-## 2. 关键表与缓存键
+## 2. 关键表与缓存键 {#tables-and-cache}
 
-| 类型 | 名称                                                           | 作用                                                                                                                                           |
-| ---- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| 表   | `sys_user`                                                     | 账号主行：`realm`、`user_name`、`status`、`mfa_setup`、`role_mode`、`current_role_id`、`dept_id`                                               |
-| 表   | `sys_user_identity`                                            | 身份标识：`type`（`password` / `emailAddress` / `phoneNumber` 等）× `purpose`（`login` / `security` 等）；OPAQUE 的 registration record 在这里 |
-| 表   | `sys_user_oauth`                                               | 第三方 provider 绑定（Gitee / GitHub 等）                                                                                                      |
-| 表   | `sys_user_device`                                              | 账号 × 设备绑定与 `trusted` 标记（登录成功时写入）                                                                                             |
-| 表   | `auth_refresh_token`                                           | 登录成功后写入的 RT 行，含 `client_type` / `realm` / `absolute_expires_at`（详见 [Token 与会话](./token-session.md)）                          |
-| 表   | `sys_log_auth`                                                 | 登录成功/失败审计，含 `client_type` / `realm` 端维度（详见 [审计与指标](./audit-metrics.md)）                                                  |
-| 缓存 | `AUTH:OPAQUE_STATE:<userName>:<deviceId>:SERVER_STATE`         | OPAQUE `login/start` 的服务端状态，TTL 30 秒（`scope=unlock` / `reauth` 追加 `:UNLOCK` / `:REAUTH`）                                           |
-| 缓存 | `AUTH:OPAQUE_STATE:<userName>:<deviceId>:SESSION_KEY`          | OPAQUE `login/finish` 派生的会话密钥，30 秒内交给令牌层                                                                                        |
-| 缓存 | `AUTH:OAUTH_STATE:<nonce>`                                     | OAuth `state` 一次性 nonce 与发起设备，TTL 10 分钟                                                                                             |
-| 缓存 | `AUTH:VERIFY_CODE:<scope>:<purpose>:<identifier>`              | OTP 验证码；`scope` 可为 `visitor` / `userId` / `ALIYUN:BIZID`；purpose 含 `login` / `reauth` / `password-reset` / `identity:<purpose>`        |
-| 缓存 | `AUTH:REAUTH_TICKET:<userId>:<deviceId>:<sha256>`              | P1-9 再认证票据（300s，只存 SHA-256；start 验、change-password/register finish 原子消费）                                                      |
-| 缓存 | `AUTH:PASSWORD_RESET:<sha256>`                                 | P1-9 忘记口令重置票据（600s，只存 SHA-256；值含 userId/userName/identifier/type，finish GETDEL 消费）                                          |
-| 缓存 | `AUTH:SESSIONS:<userId>:<deviceId>:<sessionId>`                | 登录会话键（只存 `SHA-256(sessionKey)`），由令牌层写入                                                                                         |
-| 缓存 | `AUTH:USER:VERSION:<userId>` / `AUTH:USER:AUTHZ:<userId>:<av>` | 授权版本与用户级授权快照，登录时初始化                                                                                                         |
-| 缓存 | `SYSTEM:DEVICE:<deviceId>`                                     | 设备行缓存；登录前必须先完成设备登记                                                                                                           |
+| 类型 | 名称                                                                                                   | 作用                                                                                                                                                                                                                             |
+| ---- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 表   | `sys_user`                                                                                             | 账号主行：`realm`、`user_name`、`status`、`mfa_setup`、`role_mode`、`current_role_id`、`dept_id`                                                                                                                                 |
+| 表   | `sys_user_identity`                                                                                    | 身份标识：`type`（`password` / `emailAddress` / `phoneNumber` 等）× `purpose`（`login` / `security` 等）；OPAQUE 的 registration record 在这里                                                                                   |
+| 表   | `sys_user_oauth`                                                                                       | 第三方 provider 绑定（Gitee / GitHub 等）                                                                                                                                                                                        |
+| 表   | `sys_user_device`                                                                                      | 账号 × 设备绑定与 `trusted` 标记（登录成功时写入）                                                                                                                                                                               |
+| 表   | `auth_refresh_token`                                                                                   | 登录成功后写入的 RT 行，含 `client_type` / `realm` / `absolute_expires_at`（详见 [Token 与会话](./token-session.md)）                                                                                                            |
+| 表   | `sys_log_auth`                                                                                         | 登录成功/失败审计，含 `client_type` / `realm` 端维度（详见 [审计与指标](./audit-metrics.md)）                                                                                                                                    |
+| 缓存 | `AUTH:OPAQUE_STATE:<userName>:<deviceId>:SERVER_STATE`                                                 | OPAQUE `login/start` 的服务端状态，TTL 30 秒（`scope=unlock` / `reauth` 追加 `:UNLOCK` / `:REAUTH`）                                                                                                                             |
+| 缓存 | `AUTH:OPAQUE_STATE:<userName>:<deviceId>:SESSION_KEY`                                                  | OPAQUE `login/finish` 派生的会话密钥，30 秒内交给令牌层                                                                                                                                                                          |
+| 缓存 | `AUTH:OAUTH_STATE:<nonce>`                                                                             | OAuth `state` 一次性 nonce 与发起设备，TTL 10 分钟                                                                                                                                                                               |
+| 缓存 | `AUTH:VERIFY_CODE:visitor:<purpose>:<identifier>` / `AUTH:VERIFY_CODE:<userId>:<purpose>:<identifier>` | OTP 验证码；匿名登录用 `visitor`，登录态自助用 `userId`；purpose 含 `login` / `reauth` / `password-reset` / `identity:<purpose>`；失败计数在 `AUTH:VERIFY_CODE:ATTEMPT:...`，阿里云 BizId 在 `AUTH:VERIFY_CODE:ALIYUN:BIZID:...` |
+| 缓存 | `AUTH:REAUTH_TICKET:<userId>:<deviceId>:<sha256>`                                                      | P1-9 再认证票据（300s，只存 SHA-256；start 验、change-password/register finish 原子消费）                                                                                                                                        |
+| 缓存 | `AUTH:PASSWORD_RESET:<sha256>`                                                                         | P1-9 忘记口令重置票据（600s，只存 SHA-256；值含 userId/userName/identifier/type，finish GETDEL 消费）；另用 `AUTH:PASSWORD_RESET:INDEX:<userId>` 保证每用户只留一枚有效票                                                        |
+| 缓存 | `AUTH:SESSIONS:<userId>:<deviceId>:<sessionId>`                                                        | 登录会话键（只存 `SHA-256(sessionKey)`），由令牌层写入                                                                                                                                                                           |
+| 缓存 | `AUTH:USER:VERSION:<userId>` / `AUTH:USER:AUTHZ:<userId>:<av>`                                         | 授权版本与用户级授权快照，登录时初始化                                                                                                                                                                                           |
+| 缓存 | `SYSTEM:DEVICE:<deviceId>`                                                                             | 设备行缓存；登录前必须先完成设备登记                                                                                                                                                                                             |
 
-## 3. 接口清单
+> **登录没有 `realm` 入参**。服务端只接受 `clientType`（header `x-client-type` → body `clientType` → query → 默认 `admin-web`），realm 由 `clientType` 映射推导（`admin-web` / `admin-desktop` → `admin`，`miniapp` / `mobile-app` → `app`）。用户实体上的 realm 是签发时的权威值；入口 realm 与用户 realm 不一致时由 `AUTH_REALM_ENFORCE` 决定 40121 还是只告警。app realm 的匿名自助注册（OTP 建号）在建号前直接 40108，等 P1-8 端侧登录批次。
+
+## 3. 接口清单 {#endpoints}
 
 统一响应壳 HTTP 200 + `body.code`。「守卫要点」只写与默认全链不同的部分，未列出的全局守卫照常执行；完整请求/响应见 [认证全链](../modules/auth.md) §5。
 
-### 3.1 口令、验证码与第三方登录
+### 3.1 口令、验证码与第三方登录 {#login-channels}
 
 | 方法 / 路径                                 | 守卫要点                                                                                                                                  | 说明                                                                                                                                            |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -53,9 +55,9 @@
 | GET `/auth/oauth/{gitee,github}/callback`   | JwtFree + SignFree + Functional + `OAuth{Gitee,GitHub}Guard` + `@WalnutTx()` + 认证日志                                                   | 先验 `state`（签名/一次性/设备一致）再换 `code`；成功后经 SSE 投递令牌                                                                          |
 | GET `/auth/oauth/{gitee,github}/sse/:fp`    | JwtFree + SignFree；其余全局守卫生效                                                                                                      | SSE 长连接；频道键由服务端签名的 `DEVICE_ID` 推导，`:fp` 不参与                                                                                 |
 
-> `clientType` 目前只在 OPAQUE 与 OTP 登录链解析，且两个入口都只放行 `admin-web` / `admin-desktop`；Google / Gitee / GitHub 的 controller 还没有接 `resolveClientContext`，签出的 AT/RT 按默认 `admin-web` / `admin` 处理。P1-8 前不要按「四端已全通」理解。
+> `clientType` 目前只在 OPAQUE 与 OTP 登录链解析，且两个入口都只放行 `admin-web` / `admin-desktop`；Google / Gitee / GitHub 的 controller 还没有接 `resolveClientContext`，签出的 AT/RT 按默认 `admin-web` / `admin` 处理。逐入口的声明方式、白名单与 RT 交付形态见 [数据库与接口变更 §3.1](./database-and-api-changes.md#login-entry-matrix)。P1-8 前不要按「四端已全通」理解。
 
-### 3.2 账号维护与口令管理
+### 3.2 账号维护与口令管理 {#account-password}
 
 | 方法 / 路径                                      | 守卫要点                                                | 权限点/说明                                                                      |
 | ------------------------------------------------ | ------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -76,7 +78,7 @@
 
 > 新用户注册的唯一匿名 HTTP 通道是 OTP；OPAQUE register 的语义是「已登录用户补挂口令」。这条边界在 [认证全链](../modules/auth.md) §6 的 P1-14 有完整说明。P1-9 起 register/change-password 的四个端点都要求一次性再认证 ticket；忘记口令走匿名 `password/forget/{send,start,finish}`（OTP → OPAQUE 重置）。
 
-## 4. 流程图：登录到 AT/RT 签发
+## 4. 流程图：登录到 AT/RT 签发 {#login-flow}
 
 下图把几条登录通道收敛到同一个令牌装配点，`realm` / `clientType` 走实线：端上下文从请求解析，进入策略与会话记录，再写进 AT/RT claims。
 
@@ -104,6 +106,7 @@ sequenceDiagram
       CH-->>C: 40122 CLIENT_NOT_ALLOWED
     else 入口允许
       CH->>P: 校验 sys_user / sys_user_identity / sys_user_oauth
+      Note over CH: OTP 新用户且入口 realm=app → 40108（建号前拒绝）
       alt 身份不匹配或未绑定
         CH-->>C: 40103（OPAQUE/OTP）或 40107（OAuth）
       else 身份有效
@@ -141,11 +144,12 @@ sequenceDiagram
 - **OPAQUE 的服务器状态只活 30 秒**：`login/start` 与 `login/finish` 之间必须完成浏览器端计算；失败即 40103，状态不可复用。
 - **OPAQUE 只允许 admin realm 的浏览器/桌面壳**：`login/finish` 的入口白名单是 `admin-web` / `admin-desktop`，其他端 40122。
 - **OTP 在 P1-8 前也只服务 admin realm 的浏览器/桌面壳**：`/auth/otp/verify` 同样挂 `assertEndpointClientAllowed([admin-web, admin-desktop])`，`miniapp` / `mobile-app` 目前没有可用 OTP 入口，待 P1-8 接微信/手机号后再开放。验证码一次性（邮箱原子 get-and-delete + 失败计数；短信由阿里云一次性校验）。
+- **app realm 匿名自助注册在建号前被拒**：OTP 首次登录、入口 realm 为 `app` 时，`getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser` 直接抛 40108，不会先建出一个零角色账号；app 默认角色/权限集是 P1-8 的范围。
 - **OAuth 的 `state` 是签名 + 一次性 nonce + 设备绑定**：篡改、重放、跨设备都受控 40000，不进入外部 token 交换；但 OAuth/Google 的登录 controller 还没接 `clientType`（见 §3.1 末注）。
 - **Google 不再默认关闭（P1-10，2026-12-11）**：`defaultClosed` 已移除，与 gitee/github 同口径（缺设置放行、显式 `authEnable != 1` 才 50301）。登录按「已绑定 sub → 同邮箱复用并补绑 → 按 `newUserSignup` 建号」解析；id_token 走远程 JWKS 且强制 `email_verified === true`。
 - **忘记口令是「重置」不是「登录」**：匿名 OTP 通过后只换取一次性 resetToken（600s），不签发 AT/RT；finish 写新口令后 `security-policy` 全端下线。账号不存在/停用时 send 静默 no-op，避免匿名端点变成账号枚举器。
 
-## 5. 失败模式与错误码
+## 5. 失败模式与错误码 {#errors}
 
 | 码    | 含义                          | 常见触发                                                                                       |
 | ----- | ----------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -161,7 +165,7 @@ sequenceDiagram
 | 40121 | 端不匹配                      | 登录入口 realm 与用户 realm 不一致；`AUTH_REALM_ENFORCE` 开启时拒绝，默认观察模式只告警        |
 | 40122 | 端不被允许                    | 登录入口白名单不允许该 `clientType`（OPAQUE / OTP 收到 `miniapp` / `mobile-app`）              |
 
-## 6. 测试覆盖
+## 6. 测试覆盖 {#tests}
 
 | 层         | 文件                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -171,7 +175,7 @@ sequenceDiagram
 | 守卫       | `apps/server/libs/guards/src/guards/__tests__/functional.guard.spec.ts`、`cap.guard.spec.ts`                                                                                                                                                                                                                                                                                                          |
 | 接口测绘   | `apps/server/apps/api/test/api/ENDPOINTS.md` §2（auth）与 §4（external OAuth）                                                                                                                                                                                                                                                                                                                        |
 
-## 7. 关联 ADR 与计划
+## 7. 关联 ADR 与计划 {#related}
 
 - [ADR 0039：多端客户端选型](../../adr/0039-multi-end-client-selection.md) —— 桌面端 UA 白名单与端形态。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-1（realm）、P1-2（clientType）、P1-3（client policy）、P1-4（RT 多通道）、P1-7（端级 guard 档位）、P1-9（OPAQUE/OTP 收口）、P1-10（Google 补全）已落地；P1-8 的端侧登录与 app realm 默认角色仍待端侧批次。

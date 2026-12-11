@@ -4,7 +4,7 @@
 > **读者**：改业务表查询/写入、调整角色数据权限、或排查「接口能调但数据看不到」的人。
 > **权威边界**：设计与分期决策以 [ADR 0027](../../adr/0027-data-scope-row-level-six-tier-and-rls.md) 与 [数据权限设计](../../plans/data-scope-design.md) 为准；本页按当前实现组织并补判定流程图。
 
-## 1. 职责
+## 1. 职责 {#responsibility}
 
 功能权限（[授权](./authorization.md)）决定「能不能调这个接口」；数据权限决定「这个接口能看到/改到哪些行」。当前实现是两层：
 
@@ -13,7 +13,7 @@
 
 应用层负责「可见明细 + 越权 404」，RLS 负责「数据库侧硬上限」。两层都 fail-closed。
 
-## 2. 关键表与缓存键
+## 2. 关键表与缓存键 {#tables-and-cache}
 
 | 类型    | 名称                                                            | 作用                                                      |
 | ------- | --------------------------------------------------------------- | --------------------------------------------------------- |
@@ -28,7 +28,7 @@
 | 缓存    | `AUTH:DATA_SCOPE:dept:<userId>`                                 | 账号部门缓存，服务 RLS `WITH CHECK`；不参与世代           |
 | RLS GUC | `app.data_scope.mode` / `user_id` / `dept_ids` / `user_dept_id` | 只写当前事务（`set_config(..., true)`）；事务结束自动清空 |
 
-## 3. 六档语义
+## 3. 六档语义 {#six-tiers}
 
 | 值  | 模式           | 行级谓词                                                          |
 | --- | -------------- | ----------------------------------------------------------------- |
@@ -39,14 +39,15 @@
 | 5   | SELF           | `owner 列 = 当前用户`                                             |
 | 6   | DEPT_OR_SELF   | `owner 列 = 当前用户 OR dept 列 IN (子树)`                        |
 
-多角色按 effective roleMode 合并：
+多角色按 effective roleMode 合并（与权限计算同一来源：`app.functional.role` 解析后的值，不是用户行 `role_mode` 原值）：
 
 - **COMBINE**：部门集合取并集；任一 ALL → ALL；任一 SELF / DEPT_OR_SELF → 结果保留本人腿（DEPT_OR_SELF）；纯部门档位并集按 DEPT 描述。
 - **SWITCH**：只看 currentRole；失效时回退 junction 首角色，与权限计算同口径。
-- **root** 恒 ALL；**visitor** 固定 SELF（否则游客会按角色行的默认 ALL 读全量业务表）。
+- **root** 恒 ALL；**visitor** 固定 SELF（否则游客会按角色行的默认 ALL 读全量业务表）。COMBINE 下 `visitor + 业务角色` 时 visitor 只贡献 SELF 腿，业务角色的部门/全量档位照常合并；SWITCH 当前业务角色时 visitor 不参与。
 - 无启用角色 / 非法档位 → 恒假谓词，默认拒绝。
+- **AUTHZ-03**：绑定角色按 `user.realm` 过滤，跨 realm 的残留 junction 不参与数据权限（连 root 语义也不会被带进来）。
 
-## 4. 接口清单
+## 4. 接口清单 {#endpoints}
 
 数据权限没有独立端点，入口分散在角色、部门与业务 CRUD：
 
@@ -59,7 +60,7 @@
 | 业务 CRUD（list / read / update / delete）        | 各模块权限点                                | 仓库基类自动注入谓词；越权读/改/删 → 40401                               |
 | 创建业务行                                        | 各模块 create 权限点                        | 注册实体自动回填 owner；显式 `fillDeptOnCreate` 时回填 `dept_id`         |
 
-## 5. 流程图：应用谓词 + RLS 双保险
+## 5. 流程图：应用谓词 + RLS 双保险 {#scope-flow}
 
 ```mermaid
 flowchart TD
@@ -86,26 +87,26 @@ flowchart TD
 - **RLS**：迁移 `1793360000000-DataScopePhase3Rls` 对注册表 `ENABLE + FORCE ROW LEVEL SECURITY`，每表一条 PERMISSIVE 基线 + 一条 RESTRICTIVE 天花板；运行角色 `walnut_app` 为 NOSUPERUSER / NOBYPASSRLS。
 - **缺省 anonymous**：策略函数读不到设置时按 `anonymous` 处理，即 fail-closed 0 行 / 写入拒绝；池级 manager 直连注册表没有放行兜底。
 
-### 5.1 注册表与系统通道
+### 5.1 注册表与系统通道 {#registry}
 
 - **注册即强制**：`sys_user`、`sys_log_operate`、`sys_log_auth`、`app_monitor_user`、`sys_deleted`、`app_demo`、`sys_employee` 等实体必须走基类谓词；未注册实体逐条登记豁免理由（全局共享表、登录/安全面系统表、组织维度表、junction）。`auth_client_policy` 是全局共享的端级策略，按豁免登记（登录链在 ALS 上下文之外读取）。
 - **fail-closed**：已注册实体在 ALS 里没有描述符时直接 403，绝不当 ALL。
 - **系统通道显式化**：登录链、日志旁写、在线监控心跳、回收站快照、cron 等没有用户上下文的路径，必须显式进入系统通道：请求内用 `@WalnutAdminDecoratorDataScopeSystemChannel()`，无请求事务用 `runInWalnutSystemTransaction` / `withWalnutSystemManager`，ALS 侧用 `ALSRequestService.runAsSystem()`。
 - **RLS 的系统模式**：`system` 只由可信系统事务显式写入；请求内带 `em` 的系统读腿仍受当前用户天花板约束，这是刻意的。
 
-### 5.2 缓存失效
+### 5.2 缓存失效 {#cache-invalidation}
 
-| 事件                                                            | 失效动作                                              |
-| --------------------------------------------------------------- | ----------------------------------------------------- |
-| 角色 `dataScope` / `status` 修改                                | 按角色成员 `invalidateForUsers`                       |
-| `sys_role_dept` 部门清单变更                                    | 该角色成员（角色 update 的 `deptIds` 整组替换已并入） |
-| 部门移动 / 删除                                                 | 旧/新祖先链 + 被移动子树 / 删除前子树                 |
-| 用户角色整组替换 / 部门变更 / 删除 / 恢复 / 切换角色 / 角色模式 | `invalidateForUser(userId)`                           |
-| `app.functional.role` 设置变更                                  | `bumpEpoch()`（全局世代 +1）                          |
+| 事件                                                            | 失效动作                                                 |
+| --------------------------------------------------------------- | -------------------------------------------------------- |
+| 角色 `dataScope` / `status` 修改                                | 按角色成员 `invalidateForUsers`                          |
+| `sys_role_dept` 部门清单变更                                    | 该角色成员（角色 update 的 `deptIds` 整组替换已并入）    |
+| 部门移动 / 删除                                                 | 旧/新祖先链 + 被移动子树 / 删除前子树                    |
+| 用户角色整组替换 / 部门变更 / 删除 / 恢复 / 切换角色 / 角色模式 | `invalidateForUser(userId)`                              |
+| `app.functional.role` 设置变更                                  | `bumpEpoch()`（全局世代 +1）+ 清用户授权快照（AUTHZ-02） |
 
 `bumpEpoch()` 只 INCR 全局世代，不 SCAN 删除旧键；旧世代的描述符键不再被读取，交给 TTL 自然回收。单实例边界：依赖进程内 `APP:SETTING` memo 在写时同步清理，多实例部署前需另行评估。
 
-## 6. 失败模式与错误码
+## 6. 失败模式与错误码 {#errors}
 
 | 码/现象       | 含义       | 触发                                                |
 | ------------- | ---------- | --------------------------------------------------- |
@@ -114,7 +115,7 @@ flowchart TD
 | 空列表 / 0 行 | RLS 拒绝   | 事务未写 RLS 设置（anonymous）、或描述符为空集      |
 | 40000         | 参数错误   | 非法 `dataScope` / `deptIds` 形态；角色更新校验失败 |
 
-## 7. 测试覆盖
+## 7. 测试覆盖 {#tests}
 
 | 层               | 文件                                                                                                                                                        |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -124,9 +125,9 @@ flowchart TD
 | 架构/ESLint 漂移 | `apps/server/apps/api/src/common/repository/__tests__/eslint-data-scope-entities.drift.spec.ts`                                                             |
 | 关联             | `apps/server/apps/api/test/api/system/role/role.api-spec.ts`（改档位/清单后下一请求生效）                                                                   |
 
-## 8. 关联 ADR 与计划
+## 8. 关联 ADR 与计划 {#related}
 
 - [ADR 0027：数据权限行级设计（六档 + PG RLS 双保险）](../../adr/0027-data-scope-row-level-six-tier-and-rls.md)。
 - [数据权限设计](../../plans/data-scope-design.md)、[Phase 2-3 计划](../../plans/data-scope-phase2-3-plan.md)、[整改计划](../../plans/data-scope-remediation-plan.md)。
 - [系统核心域](../modules/system-core.md) §2.4 —— 角色/菜单变更与权限缓存失效。
-- **未定案（realm 边界）**：`sys_user` / `sys_role` / `sys_menu` 的 `realm` 列已落地，但当前 DataScope 仍按用户/角色行计算，未按 realm 分支；「app realm 是否走同一套六档」还没有定案，不要假设 app 用户会自动获得与 admin 相同的可见面。
+- **realm 边界（已落地一半）**：`sys_user` / `sys_role` / `sys_menu` 的 `realm` 列已落地，`DataScopeService` 已按用户 realm 过滤绑定角色（AUTHZ-03），跨域残留 junction 不再扩大可见行。但六档语义本身**不按 realm 分支**，realm 也不是 DataScope 谓词或 PG RLS 的策略维度；「app realm 是否走同一套六档 / 默认角色」仍未定案（P1-8 端侧登录批次）。不要假设 app 用户会自动获得与 admin 相同的可见面。
