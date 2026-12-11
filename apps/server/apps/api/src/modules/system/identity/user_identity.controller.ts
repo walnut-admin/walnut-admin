@@ -14,8 +14,10 @@ import {
 import { ApiTags } from '@nestjs/swagger'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 
+import { OtpSettingService } from '@walnut-server/auth'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminDecoratorUser, WalnutAdminGuardRequireSensitive } from '@walnut-server/guards'
+import { OtpDecoratorThrottle } from '@/modules/auth/modules/otp/guard/otp.decorator'
 
 import type {
   IWalnutAdminConstSysUserIdentityPurpose,
@@ -94,6 +96,10 @@ export class SysUserIdentityController {
     description: 'Pre-bind check: validate uniqueness and send verification code',
     primitive: 'boolean',
   })
+  // 该端点会触发发码（任意未绑定邮箱/手机号）：与 OTP send 同一条动态限流
+  // （tracker = identifier:ip，limit/ttl 取 email/sms 的 sendLimit/sendTtl）。
+  // 修复前登录态用户可跨 IP 放大为短信/邮件轰炸。
+  @OtpDecoratorThrottle(OtpSettingService)
   async check(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Request() req: IWalnutAdminExpressRequest,

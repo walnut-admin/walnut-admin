@@ -18,6 +18,9 @@ export class JwtRefreshTokenStrategy extends PassportStrategy(
       // Q: is this safe? A: payload is jti / sid only, which are random ids, so safe
       ignoreExpiration: true,
       secretOrKey: configService.get('jwt.refresh.secret') as string,
+      // 对称 secret 必须显式钉死验签算法（与 AT strategy 同口径）：
+      // 不传时 jsonwebtoken 会按 token header 的 alg 选择算法（算法降级面）。
+      algorithms: ['HS256'],
     })
   }
 

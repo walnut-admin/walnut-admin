@@ -43,13 +43,15 @@ describe('defaultCookieOptions：三环境默认值（F-43 stage secure）', () 
     expect(options.domain).toBeUndefined()
   })
 
-  it('production → secure + sameSite=none + 生产 domain（oauth 回跳需要）', () => {
+  it('production → secure + sameSite=lax + 生产 domain（OAuth 顶层 GET 回跳仍带 cookie）', () => {
     const options = loadCookieOptions('production')
 
     expect(options).toEqual({
       httpOnly: true,
       secure: true,
-      sameSite: 'none',
+      // none → lax。跨站 XHR/iframe 不再携带认证 cookie；
+      // GitHub/Gitee 的 302 顶层 GET 回跳属于 Lax 放行范围。
+      sameSite: 'lax',
       path: '/',
       signed: true,
       domain: '.walnut-admin.com',

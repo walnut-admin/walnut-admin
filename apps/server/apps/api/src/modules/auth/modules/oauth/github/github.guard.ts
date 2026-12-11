@@ -1,11 +1,16 @@
 import type { ExecutionContext } from '@nestjs/common'
 import { Injectable } from '@nestjs/common'
-import { OAuthStateService } from '@walnut-server/auth'
+import {
+  assertEndpointClientAllowed,
+  OAuthStateService,
+  resolveClientContext,
+} from '@walnut-server/auth'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
 import { getWalnutAdminCookie } from '@walnut-server/cookie'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminGuardAuth } from '@walnut-server/guards'
+import { ClientType } from '@walnut/contract'
 import { isObservable, lastValueFrom } from 'rxjs'
 
 @Injectable()
@@ -24,6 +29,12 @@ export class OAuthGitHubGuard extends WalnutAdminGuardAuth(
    */
   override async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
+
+    // 端白名单先于 state 消费与外部换码：非法声明 40099、非 admin 端 40122，
+    // 都不该消耗一次性 state，更不该触发对 IdP 的网络请求。
+    const clientContext = resolveClientContext(req)
+    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+
     const code = (req.query as { code?: unknown } | undefined)?.code
 
     if (typeof code !== 'string' || code.length === 0) {

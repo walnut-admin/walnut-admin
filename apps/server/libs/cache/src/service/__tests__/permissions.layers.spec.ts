@@ -35,12 +35,15 @@ function makeService() {
     return matched
   })
 
+  const bumpGeneration = vi.fn(async () => 1)
+
   const service = new AppTechCachePermissionsService(
     { get, set, del, delByPattern } as never,
     { getAccessTokenExpireSeconds: () => AT_TTL } as never,
+    { bumpGeneration } as never,
   )
 
-  return { service, store, set, get, del, delByPattern }
+  return { service, store, set, get, del, delByPattern, bumpGeneration }
 }
 
 describe('permissions cache：P2-3 角色 / realm 维度', () => {
@@ -100,5 +103,20 @@ describe('permissions cache：P2-3 用户级快照的卫生清理', () => {
     await mocks.service.delAllPermissions()
 
     expect(mocks.store.size).toBe(0)
+    // 先 bump 全局世代，并发回写的旧派生快照在读侧即失效
+    expect(mocks.bumpGeneration).toHaveBeenCalledOnce()
+  })
+
+  it('delAllPermissions 的 AUTH:USER:AUTHZ:* 前缀不清世代键（世代键用下划线，避免被通配命中）', async () => {
+    const mocks = makeService()
+
+    mocks.store.set(`AUTH:USER:AUTHZ:${USER_ID}:1`, { value: {}, ttl: AT_TTL })
+    mocks.store.set('AUTH:USER:AUTHZ_GEN', { value: 1, ttl: 0 })
+
+    await mocks.service.delAllPermissions()
+
+    expect(mocks.store.has(`AUTH:USER:AUTHZ:${USER_ID}:1`)).toBe(false)
+    // 世代键若被一起删掉会回落 0，旧世代回写窗口重新打开
+    expect(mocks.store.has('AUTH:USER:AUTHZ_GEN')).toBe(true)
   })
 })

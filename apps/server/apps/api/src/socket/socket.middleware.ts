@@ -7,7 +7,7 @@ import {
   validateAccessPayload,
 } from '@walnut-server/auth'
 import { AppTechCacheAuthzService, AppTechCacheDeviceService } from '@walnut-server/cache'
-import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
+import { getWalnutAdminDeviceIdWithSource } from '@walnut-server/cookie'
 import { SysDeviceRepositoryService } from '@walnut-server/system'
 import { AppTokenService } from '@walnut-server/token'
 import { RequestHeaders } from '@walnut/contract/http'
@@ -68,10 +68,12 @@ export class SocketAuthMiddleware {
 
   async middleware(socket: ISocket, next: (err?: Error) => void) {
     try {
-      // 1. get cookies（兼容 Web 的签名 DEVICE_ID cookie）并读取设备 id
+      // 1. get cookies（兼容 Web 的签名 DEVICE_ID cookie）并读取设备 id + 来源。
+      // 来源要传给校验内核：浏览器端只认签名 cookie，header 仅对非浏览器端生效。
       const req = socket.request as IWalnutAdminExpressRequest
       await this.parseCookie(req)
-      const deviceId = getWalnutAdminDeviceId(req)
+      const device = getWalnutAdminDeviceIdWithSource(req)
+      const deviceId = device?.deviceId
 
       // 2. get access token from handshake headers
       const authHeader = socket.handshake.headers.authorization?.replace('Bearer ', '') as string
@@ -90,7 +92,7 @@ export class SocketAuthMiddleware {
       // （不再只查会话键 + 版本，WS 与 HTTP 的判据保持同源）
       let user: IWalnutAdminAccessTokenPayload
       try {
-        user = await validateAccessPayload(payload, deviceId, {
+        user = await validateAccessPayload(payload, device, {
           authSessionService: this.authSessionService,
           cacheAuthzService: this.cacheAuthzService,
           clientPolicyService: this.clientPolicyService,

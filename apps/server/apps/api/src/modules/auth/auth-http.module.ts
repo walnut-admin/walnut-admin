@@ -15,6 +15,7 @@ import {
 import { SysUserIdentitySharedModule } from '@walnut-server/identity'
 import { AppTechSseModule } from '@walnut-server/sse'
 import { SysLogAuthSharedModule } from '@walnut-server/system'
+import { AuthRequestOriginGuard } from './auth-request-origin.guard'
 import { AuthController } from './auth.controller'
 import { AuthGoogleController } from './modules/google/google.controller'
 import { AuthGoogleGuard } from './modules/google/google.guard'
@@ -77,6 +78,8 @@ import { AuthSessionController } from './modules/session/session.controller'
     OAuthGiteeGuard,
     OAuthGitHubGuard,
     JwtRefreshGuard,
+    // refresh / signout 的 Origin/Referer 同源校验（无 Origin 的 CLI/原生放行）
+    AuthRequestOriginGuard,
     // MFA verify 端点的「事务外 RT 入口闸」：与 JwtRefreshGuard 同口径地处理
     // 撤销 / reuse / 绝对过期（guards 先于 @WalnutTx 拦截器执行）。
     AuthRefreshEntryGuard,

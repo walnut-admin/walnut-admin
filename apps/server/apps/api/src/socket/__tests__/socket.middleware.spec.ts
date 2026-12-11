@@ -275,9 +275,16 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
     expect(socket.data).toBeUndefined()
   })
 
-  it('非浏览器端 x-device-id header（无 cookie）→ 握手通过（P1-8）', async () => {
-    const { middleware } = createMiddleware()
-    const token = await createTokenService().generateJwtAccessToken(makePayload())
+  it('非浏览器端（miniapp）x-device-id header（无 cookie）→ 握手通过（P1-8）', async () => {
+    const { middleware } = createMiddleware(undefined, undefined, true, {
+      realm: 'app',
+      clientType: 'miniapp',
+    })
+    const token = await createTokenService().generateJwtAccessToken({
+      ...makePayload(),
+      realm: 'app',
+      ct: 'miniapp',
+    })
     const socket = createSocket({ token, deviceCookie: false, deviceHeader: 'spec-device-id' })
     const next = vi.fn()
 
@@ -289,6 +296,18 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
       userId: 'spec-user',
       deviceId: 'spec-device-id',
     })
+  })
+
+  it('浏览器端（admin-web）x-device-id header（无 cookie）→ 拒绝（P1-7）', async () => {
+    const { middleware } = createMiddleware()
+    const token = await createTokenService().generateJwtAccessToken(makePayload())
+    const socket = createSocket({ token, deviceCookie: false, deviceHeader: 'spec-device-id' })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+    expect(socket.data).toBeUndefined()
   })
 
   it('cookie 与 x-device-id 都缺失 → next(Error)', async () => {

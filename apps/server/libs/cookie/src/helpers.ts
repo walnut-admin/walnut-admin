@@ -16,7 +16,9 @@ export function getWalnutAdminCookie(
   key: IWalnutAdminConstCookieKeys,
 ) {
   try {
-    return req.signedCookies[key as keyof typeof req.signedCookies] as string
+    // 单测 / 最小请求桩可能没有 signedCookies（真实请求由 cookie-parser 恒挂空对象）
+    const signedCookies = req.signedCookies as Record<string, string> | undefined
+    return signedCookies?.[key] as string
   } catch {
     throw new WalnutAdminExceptionBadRequest()
   }
@@ -55,17 +57,43 @@ function readHeader(req: IWalnutAdminExpressRequest, name: string): string | und
   return undefined
 }
 
+/** 设备 id 的读取来源：签名 cookie（浏览器 / 桌面壳）或 `x-device-id` header（原生端）。 */
+export type IWalnutAdminDeviceIdSource = 'cookie' | 'header'
+
+export interface IWalnutAdminDeviceIdResolution {
+  deviceId: string
+  source: IWalnutAdminDeviceIdSource
+}
+
 /**
- * 读设备 id：cookie 优先，非浏览器端回落 `x-device-id` header。
- *
- * deviceId 由服务端签发，header 通道不降低其可信度 —— DeviceGuard 仍会校验形态
- * （`d1_` + 32 hex）与库内状态。
+ * 读设备 id 并保留来源（cookie 优先，回落 header）。
+ * 认证层按 AT `ct` 门控：浏览器端只认签名 cookie，header 仅非浏览器端；
+ * 只要值的老消费方用 {@link getWalnutAdminDeviceId}。
+ */
+export function getWalnutAdminDeviceIdWithSource(
+  req: IWalnutAdminExpressRequest,
+): IWalnutAdminDeviceIdResolution | undefined {
+  const cookieValue = getWalnutAdminCookieString(req, WalnutAdminConstCookieKeys.DEVICE_ID)
+
+  if (cookieValue !== undefined) {
+    return { deviceId: cookieValue, source: 'cookie' }
+  }
+
+  const headerValue = readHeader(req, WalnutAdminConstAuthHeaderKeys.DEVICE_ID)
+
+  if (headerValue !== undefined) {
+    return { deviceId: headerValue, source: 'header' }
+  }
+
+  return undefined
+}
+
+/**
+ * 读设备 id（cookie 优先，回落 header）。仅给 DeviceGuard 等「只要值」的消费方；
+ * 认证层必须用 {@link getWalnutAdminDeviceIdWithSource} 保留来源并按端门控。
  */
 export function getWalnutAdminDeviceId(req: IWalnutAdminExpressRequest): string | undefined {
-  return (
-    getWalnutAdminCookieString(req, WalnutAdminConstCookieKeys.DEVICE_ID) ??
-    readHeader(req, WalnutAdminConstAuthHeaderKeys.DEVICE_ID)
-  )
+  return getWalnutAdminDeviceIdWithSource(req)?.deviceId
 }
 
 /**

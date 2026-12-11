@@ -42,11 +42,13 @@ export function defaultCookieOptions(
     return {
       httpOnly: true,
       secure: true,
-      sameSite: 'none',
+      // CSRF 收紧：none → lax。OAuth 回调是顶层 GET 导航，Lax 仍带 DEVICE_ID；
+      // 跨站 POST/iframe/XHR 不再携带认证 cookie，与 refresh/signout 的 Origin 校验双保险。
+      sameSite: 'lax',
       path: '/',
       signed,
-      // need domain here for production purpose
-      // otherwise cookie would not exist as expected when oauth callback
+      // need domain here for production purpose：Web 与 API 不同子域
+      // （www / api.walnut-admin.com），不带 Domain 时浏览器不会把 cookie 发到 API 子域。
       domain: `.${(pkg.config as Recordable).domain as string}`,
     }
   } else {

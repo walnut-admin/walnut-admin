@@ -129,6 +129,30 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
     expect(oldRow).toEqual([{ revoked: true, revoke_reason: 'rotate' }])
   })
 
+  it('P1-8 CSRF：跨站 Origin 的 refresh / signout → 40000，RT 行保持现役', async () => {
+    const [before] = await activeRows()
+    if (before === undefined) throw new Error('active RT row missing')
+
+    const crossRefresh = await api.anonWithHeaders(
+      'POST',
+      api.apiPath('/auth/refresh'),
+      undefined,
+      { Origin: 'https://evil.example.com' },
+    )
+    expect(bodyOf(crossRefresh).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+
+    const crossSignout = await api.anonWithHeaders(
+      'POST',
+      api.apiPath('/auth/signout'),
+      undefined,
+      { Origin: 'https://evil.example.com' },
+    )
+    expect(bodyOf(crossSignout).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+
+    // 两道闸都在 guard 层：既不轮换，也不撤销
+    expect(await activeRows()).toEqual([before])
+  })
+
   it('header 通道：x-refresh-token + x-device-id 轮换成功，旧行 revoked=rotate', async () => {
     const [before] = await activeRows()
     if (before === undefined) throw new Error('active RT row missing')

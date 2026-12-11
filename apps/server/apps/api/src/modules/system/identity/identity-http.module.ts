@@ -4,6 +4,8 @@ import {
   AuthOpaqueCoreModule,
   AuthRefreshEntryGuard,
   AuthRefreshSharedModule,
+  OtpModule,
+  OtpThrottleGuard,
 } from '@walnut-server/auth'
 import { SysIdentityModule } from '@walnut-server/identity'
 import { SysUserMfaTotpController } from './mfa/totp.controller'
@@ -32,8 +34,10 @@ import { SysUserPreferenceController } from './user_preference.controller'
     // AuthRefreshEntryGuard 的注入面：与 refresh 同口径的「事务外 RT 入口闸」
     // （撤销 / reuse / 绝对过期必须在轮换事务之外处理）。
     AuthRefreshSharedModule,
+    // 身份绑定 check 的发码限流：与 OTP send 共用 OtpSettingService 的动态 sendLimit/sendTtl
+    OtpModule,
   ],
-  providers: [AuthRefreshEntryGuard],
+  providers: [AuthRefreshEntryGuard, OtpThrottleGuard],
   controllers: [
     SysUserController,
     SysUserMeController,

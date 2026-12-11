@@ -151,6 +151,21 @@ export function applyForwardedHeaders(req: IncomingMessage, upstreamTarget: stri
     new URL(upstreamTarget).protocol === 'https:' ? 'https' : 'http'
 }
 
+/** 桌面端 clientType 声明头（与 @walnut/contract 的 `ClientType.ADMIN_DESKTOP` 同值）。 */
+export const DESKTOP_CLIENT_TYPE = 'admin-desktop'
+
+/**
+ * 给反代请求补 `x-client-type: admin-desktop`。
+ *
+ * 只在**缺失**时注入：客户端显式声明（如 admin 产物自己的 `admin-web`、或未来壳内
+ * 页面按能力声明其它端）优先，壳不覆盖已存在的声明。Node 把 header 名归一成小写。
+ */
+export function applyDesktopClientTypeHeader(req: IncomingMessage): void {
+  if (req.headers['x-client-type'] === undefined) {
+    req.headers['x-client-type'] = DESKTOP_CLIENT_TYPE
+  }
+}
+
 /** `::ffff:127.0.0.1` → `127.0.0.1`；取不到时回退 loopback 地址。 */
 function normalizeIp(remoteAddress: string | undefined): string {
   if (!remoteAddress) return LOOPBACK_HOST
@@ -347,6 +362,7 @@ export async function startLoopbackServer(options: LoopbackServerOptions): Promi
     const target = resolveProxyTarget(req.url ?? '/', { backendOrigin, socketOrigin })
     if (target) {
       applyForwardedHeaders(req, target.target)
+      applyDesktopClientTypeHeader(req)
       req.url = target.path
       proxy.web(req, res, { target: target.target })
       return
@@ -371,6 +387,7 @@ export async function startLoopbackServer(options: LoopbackServerOptions): Promi
     upgradedSockets.add(socket)
     socket.once('close', () => upgradedSockets.delete(socket))
     applyForwardedHeaders(req, target.target)
+    applyDesktopClientTypeHeader(req)
     req.url = target.path
     proxy.ws(req, socket, head, { target: target.target })
   })

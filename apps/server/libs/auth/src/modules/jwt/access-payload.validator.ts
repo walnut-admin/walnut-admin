@@ -8,17 +8,17 @@ import {
   WalnutAdminExceptionClientMismatch,
   WalnutAdminExceptionSessionAbsoluteExpired,
 } from '@walnut-server/exceptions/business/auth'
-import { getRealmByClientType } from '@walnut/contract'
+import { getRealmByClientType, isBrowserClientType } from '@walnut/contract'
 
 /**
- * HTTP（JwtAccessTokenStrategy）与 WebSocket 握手共用的 AT 校验内核，判据顺序：
- * 1. 会话记录存在（`AUTH:SESSIONS:<userId>:<deviceId>:<sid>`，sid 归一）；
- * 2. 绝对上限（session.absoluteExpiresAt）；
- * 3. AT claims（realm/ct）× 会话记录（含 share_token 放宽）；client_type 推导的
- *    realm 必须等于会话 realm（`AUTH_REALM_ENFORCE`，默认观察）；
+ * HTTP/WS 共用的 AT 校验内核：
+ * 0. 浏览器端设备通道：AT `ct` 为 admin-web/admin-desktop 只接受签名 cookie，
+ *    `x-device-id` header 仅对 miniapp/mobile-app 生效；
+ * 1. 会话记录存在（sid 归一）；
+ * 2. 绝对上限；
+ * 3. AT claims（realm/ct）× 会话记录（含 share_token 放宽）；
  * 4. authzVersion（`av`）；
- * 5. 实时授权快照覆盖（快照缺失 / av 不一致时回退 payload）。
- * 依赖以结构类型传入，避免 WS 侧为了复用把整个 Nest auth 模块图拖进来。
+ * 5. 实时授权快照覆盖；依赖以结构类型传入。
  */
 export interface IAccessPayloadValidatorDeps {
   authSessionService: Pick<AuthSessionService, 'getAuthSessionRecord' | 'revokeSession'>
@@ -30,11 +30,34 @@ export interface IAccessPayloadValidatorDeps {
   logger?: Pick<Logger, 'warn'>
 }
 
+/**
+ * 认证层使用的设备身份（带来源）。与 `@walnut-server/cookie` 的
+ * `IWalnutAdminDeviceIdResolution` 结构同形，但这里只依赖结构类型，避免 auth lib
+ * 为了一个类型反向 import cookie lib 的实现细节。
+ */
+export interface IAccessPayloadDeviceContext {
+  deviceId: string
+  source: 'cookie' | 'header'
+}
+
 export async function validateAccessPayload(
   payload: IWalnutAdminAccessTokenPayload,
-  deviceId: string | undefined,
+  device: IAccessPayloadDeviceContext | undefined,
   deps: IAccessPayloadValidatorDeps,
 ): Promise<IWalnutAdminAccessTokenPayload> {
+  // header `x-device-id` 没有签名持有证明：浏览器 AT 必须配签名 DEVICE_ID cookie，
+  // 否则知道受害者 deviceId 即可从任意机器重放。非浏览器端没有 cookie jar，仍走 header。
+  // 判据用 AT 的 `ct`（服务端签发）；缺省按最严格的 admin-web 处理。
+  const tokenClientTypeForDevice = payload.ct ?? 'admin-web'
+  if (isBrowserClientType(tokenClientTypeForDevice) && device?.source === 'header') {
+    deps.logger?.warn(
+      `Access denied: browser client ${tokenClientTypeForDevice} presented x-device-id instead of signed DEVICE_ID cookie`,
+    )
+    throw new WalnutAdminExceptionAccessTokenExpired()
+  }
+
+  const deviceId = device?.deviceId
+
   const session =
     payload.sid == null || deviceId == null || deviceId === ''
       ? null

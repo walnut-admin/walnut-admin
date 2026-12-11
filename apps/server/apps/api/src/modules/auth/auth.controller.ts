@@ -23,6 +23,7 @@ import {
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { AuthRoutes, Role } from '@walnut/contract'
+import { AuthRequestOriginGuard } from './auth-request-origin.guard'
 import { JwtRefreshGuard } from './modules/refresh/refresh.guard'
 
 @Controller(AuthRoutes.BASE)
@@ -60,7 +61,8 @@ export class AuthController {
     description: 'Signout, remove refresh token in db',
     primitive: 'boolean',
   })
-  @UseGuards(JwtRefreshGuard)
+  // 跨站登出（CSRF）在 Origin 校验处拒绝；无 Origin 的 CLI/原生请求照常放行。
+  @UseGuards(AuthRequestOriginGuard, JwtRefreshGuard)
   async signout(
     @WalnutAdminDecoratorJti() jti: string,
     @WalnutAdminDecoratorDeviceId() deviceId: string,

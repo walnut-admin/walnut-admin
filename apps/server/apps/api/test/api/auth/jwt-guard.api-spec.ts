@@ -197,6 +197,32 @@ describe('JWT 守卫：Optional / Free / RT 轮换（真实 HTTP 全链）', () 
     })
   })
 
+  describe('P1-7 浏览器端设备通道：x-device-id 不能替代签名 DEVICE_ID cookie', () => {
+    it('admin-web AT + 仅 x-device-id header（无 cookie）→ 40101', async () => {
+      const deviceCookie = api.getCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+      expect(deviceCookie).toBeTruthy()
+
+      api.dropCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+      try {
+        const res = await api.root('GET', api.apiPath(PROTECTED_PATH), undefined, {
+          'x-device-id': api.deviceId,
+        })
+
+        expect(bodyOf(res).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
+        )
+      } finally {
+        api.setCookie(WalnutAdminConstCookieKeys.DEVICE_ID, deviceCookie!)
+      }
+    })
+
+    it('恢复签名 DEVICE_ID cookie 后同一 AT → 20000（正常浏览器通道零回归）', async () => {
+      const res = await api.root('GET', api.apiPath(PROTECTED_PATH))
+
+      expectOk(res, 'protected with signed device cookie')
+    })
+  })
+
   describe('RT 轮换后的凭据面（新 AT 可用 / 旧 AT 同会话仍可用 / 旧 RT 作废）', () => {
     it('refresh ⇒ 新 AT 可用，且新旧 AT 同会话（sid 不变）', async () => {
       rotatedOutCookie = api.getCookie(WalnutAdminConstCookieKeys.RT_JTI)!

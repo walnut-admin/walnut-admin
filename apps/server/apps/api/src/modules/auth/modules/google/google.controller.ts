@@ -1,9 +1,11 @@
 import { Controller, HttpCode, HttpStatus, Post, Request, UseGuards } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import {
+  assertEndpointClientAllowed,
   AuthCookieService,
   AuthGoogleService,
   AuthSuccessDTO,
+  resolveClientContext,
   WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
@@ -21,7 +23,7 @@ import {
   WalnutAdminDecoratorUser,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AuthRoutes } from '@walnut/contract'
+import { AuthRoutes, ClientType } from '@walnut/contract'
 import { AuthGoogleGuard } from './google.guard'
 
 @Controller(AuthRoutes.GOOGLE)
@@ -58,9 +60,14 @@ export class AuthGoogleController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Request() req: IWalnutAdminExpressRequest,
   ) {
+    // OAuth（Google）只服务 admin realm 的浏览器/桌面壳；策略与 realm 绑定
+    // 依赖入口声明的 clientType（与 OPAQUE/OTP 入口同一份白名单）。
+    const clientContext = resolveClientContext(req)
+    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+
     // refresh 写腿迁 PG —— 单 em
     const { accessToken, refreshTokenJti, authSessionKey } =
-      await this.authGoogleService.authWithGoogleFedCM(user, deviceId, ctx.em)
+      await this.authGoogleService.authWithGoogleFedCM(user, deviceId, ctx.em, clientContext)
 
     // set refresh token jti to cookie
     this.authCookieService.setRTJtiCookie(req, refreshTokenJti)

@@ -4,5 +4,8 @@ export {
   getWalnutAdminCookie,
   getWalnutAdminCookieString,
   getWalnutAdminDeviceId,
+  getWalnutAdminDeviceIdWithSource,
   getWalnutAdminRefreshTokenJti,
+  type IWalnutAdminDeviceIdResolution,
+  type IWalnutAdminDeviceIdSource,
 } from './helpers'

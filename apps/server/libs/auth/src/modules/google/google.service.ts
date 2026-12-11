@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm'
+import type { IWalnutAdminClientContext } from '../client/client-context'
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
@@ -213,8 +214,15 @@ export class AuthGoogleService {
     payload: IWalnutAdminAccessTokenPayload,
     deviceId: string,
     em?: EntityManager,
+    clientContext?: IWalnutAdminClientContext,
   ) {
     // generate tokens
-    return this.authSharedService.generateAuthTokens(payload, deviceId, em)
+    return this.authSharedService.generateAuthTokens(
+      payload,
+      deviceId,
+      em,
+      undefined,
+      clientContext,
+    )
   }
 }

@@ -36,6 +36,8 @@ export const WalnutAdminConstAppCacheKeys = {
   AUTH_USER_VERSION: 'AUTH:USER:VERSION',
   // 授权实时快照（每 av 一个键；JWT strategy 与 AuthorizationProvider 共读）
   AUTH_USER_AUTHZ: 'AUTH:USER:AUTHZ',
+  // 授权快照的全局世代（菜单/权限内容变更时 INCR；快照读写比对，堵住全清后并发回写旧值）
+  AUTH_USER_AUTHZ_GENERATION: 'AUTH:USER:AUTHZ_GEN',
 
   SECURITY_LOCK: 'SECURITY:LOCK',
   SECURITY_RSA_PUB_KEY: 'SECURITY:RSA:PUB_KEY',

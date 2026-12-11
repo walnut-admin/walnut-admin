@@ -1,4 +1,5 @@
 import type { InternalAxiosRequestConfig } from 'axios'
+import { ClientType } from '@walnut/contract'
 import { cloneDeep, get, isArray, set } from 'lodash-es'
 import { AppConstRequestHeaders } from '@/const/app'
 import { useAppStoreFingerprint } from '@/store/modules/app/app-fingerprint'
@@ -18,6 +19,9 @@ export async function requestInterceptors(config: InternalAxiosRequestConfig) {
   const appStoreFingerprint = useAppStoreFingerprint()
 
   // custom headers
+  // 多端身份：admin Web 固定声明 admin-web（服务端据此选端级策略 / 绑定 realm；
+  // 桌面壳反代会在缺失时补 admin-desktop，声明头不参与请求签名原文）。
+  config.headers[AppConstRequestHeaders.CLIENT_TYPE] = ClientType.ADMIN_WEB
   config.headers[AppConstRequestHeaders.LANGUAGE] = appStoreLocale.getLocale
 
   // fingerprint

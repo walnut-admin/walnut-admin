@@ -14,6 +14,7 @@ import {
   WalnutAdminConstDecoratorLogOperateTitle,
   WalnutAdminConstDecoratorLogOperateType,
 } from '@walnut-server/const/decorator/logOperate'
+import { getWalnutAdminDeviceIdWithSource } from '@walnut-server/cookie'
 import { WalnutAdminDecoratorOperateLog, WalnutCrudDecorators } from '@walnut-server/crud'
 
 import type { WalnutTxContext } from '@walnut-server/db'
@@ -75,7 +76,7 @@ export class AppMonitorUserController {
    * 「完整 AT 校验」= `validateAccessPayload`（HTTP / WS 同一份内核）：验签 + 过期之后还要会话键存在、绝对上限、av / 实时快照。只做「验签 + 过期」会让撤销后的旧 AT 继续把 userId 挂到心跳行上（撤销不是绝对语义）。
    * 注意：`auth` 字段仍是客户端自报（本轮不动）—— 它只影响列表上的「已登录」标记，不参与任何数据关联；真正的用户关联只看 userId。
    */
-  private async resolveVerifiedUserId(req: IWalnutAdminExpressRequest, deviceId: string) {
+  private async resolveVerifiedUserId(req: IWalnutAdminExpressRequest) {
     const authorization = req.headers?.[RequestHeaders.AUTHORIZATION.toLowerCase()] as
       | string
       | undefined
@@ -98,7 +99,8 @@ export class AppMonitorUserController {
 
     // 验签通过只说明签名与过期成立；会话撤销 / 绝对上限 / av 落后必须继续按
     // 全局守卫同口径拒绝（40101 / 40120 / 40123 直接冒泡，不再降级成匿名心跳）。
-    const validated = await validateAccessPayload(payload, deviceId, {
+    // 设备来源一并交给内核：浏览器 AT + 裸 header 不得通过。
+    const validated = await validateAccessPayload(payload, getWalnutAdminDeviceIdWithSource(req), {
       authSessionService: this.authSessionService,
       cacheAuthzService: this.cacheAuthzService,
       clientPolicyService: this.clientPolicyService,
@@ -171,7 +173,7 @@ export class AppMonitorUserController {
     // F-47：userId 只认「验签通过的 AT」，请求体里的 userId 一律被这里覆盖 ——
     // 无 AT（匿名心跳）时落 null，service 的 nil 过滤会把它丢掉（auth=false 的显式
     // 清零分支仍照旧生效：登出后 user_id 清空）。
-    const userId = await this.resolveVerifiedUserId(req, deviceId)
+    const userId = await this.resolveVerifiedUserId(req)
 
     // 显式映射请求面字段（类实例展开会丢原型）：userId 只认验签 AT 的解析结果，
     // 请求体里的同名值在这里被彻底丢弃。

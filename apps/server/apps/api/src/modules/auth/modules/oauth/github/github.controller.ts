@@ -6,10 +6,12 @@ import { ApiOkResponse, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@ne
 
 import type { WalnutTxContext } from '@walnut-server/db'
 import {
+  assertEndpointClientAllowed,
   AuthCookieService,
   AuthSharedService,
   OAuthGitHubScope,
   OAuthStateService,
+  resolveClientContext,
   WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
@@ -33,7 +35,7 @@ import {
 } from '@walnut-server/identity'
 import { SecurityRiskFailedLoginService } from '@walnut-server/security/risk/modules/failedLogin.service'
 import { AppTechSseService } from '@walnut-server/sse'
-import { AuthRoutes, LocaleType } from '@walnut/contract'
+import { AuthRoutes, ClientType, LocaleType } from '@walnut/contract'
 import { WalnutAdminSseEvents } from '@walnut/contract/sse'
 import { I18n, I18nContext } from 'nestjs-i18n'
 import { OAUTH_DONE_HTML } from '../oauth-done.page'
@@ -111,6 +113,10 @@ export class OAuthGithubController {
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Req() req: IWalnutAdminExpressRequest,
   ) {
+    // OAuth 只服务 admin realm 的浏览器/桌面壳；非法声明 40099、其它端 40122。
+    const clientContext = resolveClientContext(req)
+    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+
     return this.getOAuthURL(req.language, deviceId)
   }
 
@@ -143,6 +149,11 @@ export class OAuthGithubController {
     @Request() req: IWalnutAdminExpressRequest,
     @I18n() i18n: I18nContext,
   ) {
+    // 入口端上下文：callback 是浏览器顶层跳转（默认 admin-web）；显式声明同样受
+    // admin 端白名单约束，并把 clientContext 传给 generateAuthTokens（AT `ct` / RT 行同源）。
+    const clientContext = resolveClientContext(req)
+    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+
     // lang 与 deviceId 都取自 guard 消费后的 state（req.oauthState）——不再二次解析 `state` query 的 base64url、也不回读 device cookie，于是「投递频道
     // 绑定的设备」与「state 签发时绑定的设备」是同一个值（guard 里已做相等校验，跨设备完成的 state 直接被拒）。
     // oauthState 缺失只可能来自 guard 链被改坏：deviceId 退化为空串后 getSseClientId 会以 406 拒绝，绝不投递到未与 state 绑定的设备（fail-closed）。
@@ -154,7 +165,13 @@ export class OAuthGithubController {
     try {
       // refresh 写腿迁 PG —— 单 em（identity 写腿本就 ctx.em）
       const { accessToken, refreshTokenJti, authSessionKey } =
-        await this.authSharedService.generateAuthTokens(user, deviceId, ctx.em)
+        await this.authSharedService.generateAuthTokens(
+          user,
+          deviceId,
+          ctx.em,
+          undefined,
+          clientContext,
+        )
 
       // Mark email identity as verified after successful OAuth validation
       await this.userIdentitySharedService.verifyIdentity(

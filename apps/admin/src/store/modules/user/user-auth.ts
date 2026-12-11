@@ -548,52 +548,57 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       const userStorePreference = useAppStoreUserPreference()
       const appStoreSecurity = useAppStoreSecurity()
 
-      // call signout to remove refresh_token
-      if (callApi) {
-        await signoutAPI()
+      try {
+        // call signout to remove refresh_token
+        if (callApi) {
+          await signoutAPI()
+        }
+      } catch {
+        // 网络失败（离线 / 后端不可达 / 5xx）不能阻断本地登出：服务端 RT 可能仍现役，
+        // 下次登录按 40109 处理即可；本地态必须清干净，否则界面停留在“已登录”假象。
+      } finally {
+        // clear tokens
+        this.clearTokens()
+
+        // clear session key
+        appStoreSecurity.clearSessionKey()
+
+        // clear capjs token
+        compStoreCapJS.$reset()
+
+        // clear user profile
+        userStoreProfile.$reset()
+
+        // clear menus
+        appStoreMenu.$reset()
+
+        // clear permissions
+        userStorePermission.$reset()
+
+        // clear tab
+        appStoreTab.$reset()
+
+        // clear cached views
+        appStoreCachedViews.$reset()
+
+        // clear preference
+        userStorePreference.$reset()
+
+        // clear lock
+        appStoreLock.$reset()
+
+        // disconnect socket
+        destroySocket()
+
+        // send beacon
+        sendUserMonitorBeacon({ userId: null, auth: false })
+
+        const id = setTimeout(async () => {
+          // push to signin page
+          await useAppRouterPush({ name: mainoutConst.auth.name, replace: true, force: true })
+          clearTimeout(id)
+        }, 200)
       }
-
-      // clear tokens
-      this.clearTokens()
-
-      // clear session key
-      appStoreSecurity.clearSessionKey()
-
-      // clear capjs token
-      compStoreCapJS.$reset()
-
-      // clear user profile
-      userStoreProfile.$reset()
-
-      // clear menus
-      appStoreMenu.$reset()
-
-      // clear permissions
-      userStorePermission.$reset()
-
-      // clear tab
-      appStoreTab.$reset()
-
-      // clear cached views
-      appStoreCachedViews.$reset()
-
-      // clear preference
-      userStorePreference.$reset()
-
-      // clear lock
-      appStoreLock.$reset()
-
-      // disconnect socket
-      destroySocket()
-
-      // send beacon
-      sendUserMonitorBeacon({ userId: null, auth: false })
-
-      const id = setTimeout(async () => {
-        // push to signin page
-        await useAppRouterPush({ name: mainoutConst.auth.name, replace: true, force: true })
-        clearTimeout(id)
-      }, 200)
     },
   },
 })

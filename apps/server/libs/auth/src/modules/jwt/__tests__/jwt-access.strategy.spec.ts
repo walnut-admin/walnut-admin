@@ -78,7 +78,19 @@ function createStrategy(
   }
 }
 
-async function authenticate(strategy: JwtAccessTokenStrategy, payload: object, token?: string) {
+interface IAuthenticateRequestOptions {
+  /** 默认带签名 DEVICE_ID cookie；传 {} 表示浏览器端没有 cookie */
+  signedCookies?: Record<string, string>
+  /** 额外请求头（如非浏览器端 `x-device-id`） */
+  headers?: Record<string, string>
+}
+
+async function authenticate(
+  strategy: JwtAccessTokenStrategy,
+  payload: object,
+  token?: string,
+  options: IAuthenticateRequestOptions = {},
+) {
   const signed =
     token ??
     (await new JwtService({}).signAsync(payload, {
@@ -87,8 +99,10 @@ async function authenticate(strategy: JwtAccessTokenStrategy, payload: object, t
 
   return new Promise<IStrategyOutcome>((resolve) => {
     const req = {
-      headers: { authorization: `Bearer ${signed}` },
-      signedCookies: { [WalnutAdminConstCookieKeys.DEVICE_ID]: 'device-1' },
+      headers: { authorization: `Bearer ${signed}`, ...options.headers },
+      signedCookies: options.signedCookies ?? {
+        [WalnutAdminConstCookieKeys.DEVICE_ID]: 'device-1',
+      },
     }
 
     Object.assign(strategy, {
@@ -240,6 +254,84 @@ describe('jwt-access.strategy：AUTH_REALM_ENFORCE（P1-4）', () => {
       ...BASE_PAYLOAD,
       realm: 'app',
       ct: 'miniapp',
+    })
+
+    expect(outcome.kind).toBe('success')
+  })
+})
+
+describe('jwt-access.strategy：P1-7 浏览器端只认签名 DEVICE_ID cookie', () => {
+  const HEADER_DEVICE = `d1_${'a'.repeat(32)}`
+
+  it('admin-web AT + 仅 x-device-id header（无 cookie）→ 40101', async () => {
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    try {
+      const { strategy } = createStrategy({
+        sessionHash: true,
+        session: { realm: 'admin', clientType: 'admin-web' },
+      })
+
+      const outcome = await authenticate(
+        strategy,
+        { ...BASE_PAYLOAD, realm: 'admin', ct: 'admin-web' },
+        undefined,
+        { signedCookies: {}, headers: { 'x-device-id': HEADER_DEVICE } },
+      )
+
+      expect(outcome.kind).toBe('error')
+      expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionAccessTokenExpired)
+      expect(warnSpy.mock.calls.flatMap((call) => call.map(String)).join('\n')).toContain(
+        'x-device-id',
+      )
+    } finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('admin-desktop AT + 仅 header（无 cookie）→ 40101（桌面壳同样必须带签名 cookie）', async () => {
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      session: { realm: 'admin', clientType: 'admin-desktop' },
+    })
+
+    const outcome = await authenticate(
+      strategy,
+      { ...BASE_PAYLOAD, realm: 'admin', ct: 'admin-desktop' },
+      undefined,
+      { signedCookies: {}, headers: { 'x-device-id': HEADER_DEVICE } },
+    )
+
+    expect(outcome.kind).toBe('error')
+    expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionAccessTokenExpired)
+  })
+
+  it('miniapp AT + x-device-id header → 通过（非浏览器端没有 cookie jar）', async () => {
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      session: { realm: 'app', clientType: 'miniapp' },
+    })
+
+    const outcome = await authenticate(
+      strategy,
+      { ...BASE_PAYLOAD, realm: 'app', ct: 'miniapp' },
+      undefined,
+      { signedCookies: {}, headers: { 'x-device-id': HEADER_DEVICE } },
+    )
+
+    expect(outcome.kind).toBe('success')
+  })
+
+  it('admin-web AT + 签名 DEVICE_ID cookie → 通过（默认浏览器通道）', async () => {
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      session: { realm: 'admin', clientType: 'admin-web' },
+    })
+
+    const outcome = await authenticate(strategy, {
+      ...BASE_PAYLOAD,
+      realm: 'admin',
+      ct: 'admin-web',
     })
 
     expect(outcome.kind).toBe('success')

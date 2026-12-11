@@ -1,4 +1,5 @@
 import type { ValueOf } from 'easy-fns-ts'
+import { WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { RequestHeaders as RequestHeadersContract } from '@walnut/contract/http'
 import { Locale as LocaleContract } from '@walnut/contract/i18n'
 import { colorModeConst, CVDConst, layoutModeConst } from '@walnut/contract/preference'
@@ -73,6 +74,8 @@ export const AppConstRequestHeaders = {
   SIGN: RequestHeadersContract.SIGN,
   TIMESTAMP: RequestHeadersContract.TIMESTAMP,
   NONCE: RequestHeadersContract.NONCE,
+  // 多端身份声明：header 名与 server/client 同一份 contract 常量
+  CLIENT_TYPE: WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE,
 } as const
 
 export type ValueOfAppConstRequestHeaders = ValueOf<typeof AppConstRequestHeaders>

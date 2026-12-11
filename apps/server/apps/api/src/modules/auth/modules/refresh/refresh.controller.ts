@@ -21,6 +21,7 @@ import {
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { AuthRoutes } from '@walnut/contract'
+import { AuthRequestOriginGuard } from '../../auth-request-origin.guard'
 import { JwtRefreshGuard } from './refresh.guard'
 
 @Controller(AuthRoutes.REFRESH)
@@ -44,7 +45,8 @@ export class AuthRefreshController {
     description: 'Use jti to get new accessToken & refresh token',
     DTO: AuthSuccessDTO,
   })
-  @UseGuards(JwtRefreshGuard)
+  // Origin 校验先于 RT 轮换：跨站页面即使能让浏览器带上 cookie，也在轮换前 40000。
+  @UseGuards(AuthRequestOriginGuard, JwtRefreshGuard)
   @ApiHeader({
     name: 'x-refresh-token',
     required: false,

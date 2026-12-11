@@ -1,8 +1,10 @@
 import type { IncomingMessage } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import {
+  applyDesktopClientTypeHeader,
   applyForwardedHeaders,
   DEFAULT_BACKEND_ORIGIN,
+  DESKTOP_CLIENT_TYPE,
   isAllowedHost,
   resolveProxyTarget,
   startLoopbackServer,
@@ -102,6 +104,24 @@ describe('applyForwardedHeaders', () => {
     const local = fakeRequest('127.0.0.1')
     applyForwardedHeaders(local, 'http://127.0.0.1:3000/w/v1')
     expect(local.headers['x-forwarded-proto']).toBe('http')
+  })
+})
+
+describe('applyDesktopClientTypeHeader', () => {
+  function fakeRequest(headers: Record<string, string> = {}): IncomingMessage {
+    return { headers } as unknown as IncomingMessage
+  }
+
+  it('缺失时注入 admin-desktop（反代请求的默认端声明）', () => {
+    const req = fakeRequest()
+    applyDesktopClientTypeHeader(req)
+    expect(req.headers['x-client-type']).toBe(DESKTOP_CLIENT_TYPE)
+  })
+
+  it('已有声明不覆盖（客户端显式声明优先）', () => {
+    const req = fakeRequest({ 'x-client-type': 'admin-web' })
+    applyDesktopClientTypeHeader(req)
+    expect(req.headers['x-client-type']).toBe('admin-web')
   })
 })
 

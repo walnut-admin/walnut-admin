@@ -5,6 +5,7 @@ import type { AppTokenService } from '@walnut-server/token'
 import type { EntityManager } from 'typeorm'
 import type { AppMonitorUserDTOUpdateState } from '../dto/user.dto'
 import { Buffer } from 'node:buffer'
+import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
 import { AppMonitorUserController } from '../user.controller'
@@ -63,6 +64,8 @@ function createController(
 function requestWith(authorization?: string) {
   return {
     headers: authorization === undefined ? {} : { authorization },
+    // 认证层按来源门控：admin-web AT 必须配签名 DEVICE_ID cookie
+    signedCookies: { [WalnutAdminConstCookieKeys.DEVICE_ID]: DEVICE_ID },
   } as unknown as IWalnutAdminExpressRequest
 }
 

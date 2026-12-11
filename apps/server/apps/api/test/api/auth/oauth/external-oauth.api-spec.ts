@@ -106,6 +106,57 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     )
   })
 
+  it('OAuth 入口端白名单：非法 clientType → 40099；miniapp → 40122；admin-web 正常', async () => {
+    await restoreSettings!()
+    restoreSettings = await overrideAppSettings(app, {
+      'app.auth.google': JSON.stringify({ authEnable: 1, newUserSignup: 0 }),
+      'app.auth.gitee': JSON.stringify({ authEnable: 1, newUserSignup: 0 }),
+      'app.auth.github': JSON.stringify({ authEnable: 1, newUserSignup: 0 }),
+    })
+
+    // /url（gitee / github）与 Google POST 都要在入口解析 clientContext
+    for (const provider of ['gitee', 'github']) {
+      const invalid = await anonClient.anon(
+        'GET',
+        anonClient.apiPath(`/auth/oauth/${provider}/url?clientType=smart-fridge`),
+      )
+      expect(bodyOf(invalid).code, `${provider} invalid clientType`).toBe(
+        WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+      )
+
+      const notAllowed = await anonClient.anon(
+        'GET',
+        anonClient.apiPath(`/auth/oauth/${provider}/url?clientType=miniapp`),
+      )
+      expect(bodyOf(notAllowed).code, `${provider} miniapp`).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+      )
+
+      const browser = await anonClient.anon(
+        'GET',
+        anonClient.apiPath(`/auth/oauth/${provider}/url?clientType=admin-web`),
+      )
+      expectOk(browser, `${provider} oauth url with admin-web declaration`)
+    }
+
+    // Google：端校验在外部 id_token 校验之前（garbage credential 不触发外网 JWKS）。
+    // 用第二设备发这两枚失败请求：失败登录风控按 (identifier, deviceId) 计数，
+    // 阈值为 5；占满 anonClient 的计数会让本文件后续的拒绝路径变成 40603。
+    const googleInvalid = await otherClient.anon('POST', otherClient.apiPath('/auth/google'), {
+      credential: 'garbage',
+      clientType: 'smart-fridge',
+    })
+    expect(bodyOf(googleInvalid).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+
+    const googleNotAllowed = await otherClient.anon('POST', otherClient.apiPath('/auth/google'), {
+      credential: 'garbage',
+      clientType: 'miniapp',
+    })
+    expect(bodyOf(googleNotAllowed).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    )
+  })
+
   it('开启态 gitee /url → 构造跳转 URL（authorize + client_id + redirect_uri + scope + state JSON）', async () => {
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {

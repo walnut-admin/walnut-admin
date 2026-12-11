@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common'
+import { WalnutAdminExceptionClientNotAllowed } from '@walnut-server/exceptions/business/auth'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OAuthGithubController } from '../github.controller'
 
@@ -26,6 +27,7 @@ interface SseStub {
 interface Harness {
   controller: OAuthGithubController
   sse: SseStub
+  tokens: { generateAuthTokens: ReturnType<typeof vi.fn> }
   close: ReturnType<typeof vi.fn>
   observable: { subscribe: ReturnType<typeof vi.fn> }
   risk: { collect: ReturnType<typeof vi.fn> }
@@ -65,7 +67,7 @@ function createHarness(rejectTokens = false): Harness {
     {} as never,
   )
 
-  return { controller, sse, close, observable, risk }
+  return { controller, sse, tokens, close, observable, risk }
 }
 
 /**
@@ -93,6 +95,23 @@ afterEach(() => {
 })
 
 describe('oAuth github sse channel (F-04)', () => {
+  it('callback 端白名单：声明 miniapp → 40122，不生成令牌 / 不投递', async () => {
+    const { controller, tokens, sse } = createHarness()
+    const requestWithClientType = {
+      identifier: 'someone@example.com',
+      realIp: '203.0.113.7',
+      headers: { 'x-client-type': 'miniapp' },
+      oauthState: { lang: 'en-US', deviceId: DEVICE_ID },
+    } as never
+
+    await expect(
+      controller.callback(user, txContext, requestWithClientType, i18n),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+
+    expect(tokens.generateAuthTokens).not.toHaveBeenCalled()
+    expect(sse.sendToClient).not.toHaveBeenCalled()
+  })
+
   it('订阅频道键只来自 device cookie：URL 段 fp 被忽略', async () => {
     const { controller, sse, close, observable } = createHarness()
     const on = vi.fn<(event: string, listener: () => void) => void>()

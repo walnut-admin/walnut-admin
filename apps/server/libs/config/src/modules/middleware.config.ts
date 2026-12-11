@@ -4,6 +4,7 @@ import { registerAs } from '@nestjs/config'
 import { isProd } from '@walnut-server/config/utils/env'
 import { WalnutAdminConstAppHTTPMethods } from '@walnut-server/const/app/methods'
 import { getPackageJsonData } from '@walnut-server/utils/pkg'
+import { WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
 
 const pkg = getPackageJsonData()
@@ -96,6 +97,10 @@ export function buildMiddlewareConfig(
         'X-Requested-With',
         'X-Content-Type-Options',
         ...Object.values(RequestHeaders),
+        // 多端声明 / 凭据头：admin（x-client-type）与原生端（x-device-id /
+        // x-refresh-token）都会带自定义头，跨源预检必须放行，否则浏览器在
+        // preflight 阶段就拒掉请求（同源部署不受影响）。
+        ...Object.values(WalnutAdminConstAuthHeaderKeys),
       ],
     },
   }

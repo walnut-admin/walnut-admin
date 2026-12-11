@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config'
 import { PassportStrategy } from '@nestjs/passport'
 import { AppTechCacheAuthzService } from '@walnut-server/cache'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
-import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
+import { getWalnutAdminDeviceIdWithSource } from '@walnut-server/cookie'
 import { ExtractJwt, Strategy } from 'passport-jwt'
 import { AuthClientPolicyService } from '../client/client-policy.service'
 import { AuthSessionService } from '../session/session.service'
@@ -48,8 +48,9 @@ export class JwtAccessTokenStrategy extends PassportStrategy(
     req: IWalnutAdminExpressRequest,
     payload: IWalnutAdminAccessTokenPayload,
   ): Promise<IWalnutAdminAccessTokenPayload> {
-    // 与 WS 握手共用同一份校验内核（会话/绝对上限/realm·ct/av/实时快照）
-    return validateAccessPayload(payload, getWalnutAdminDeviceId(req), {
+    // 与 WS 握手共用同一份校验内核（设备来源/会话/绝对上限/realm·ct/av/实时快照）。
+    // 设备来源必须保留：浏览器端只认签名 cookie，header 仅对非浏览器端生效。
+    return validateAccessPayload(payload, getWalnutAdminDeviceIdWithSource(req), {
       authSessionService: this.authSessionService,
       cacheAuthzService: this.cacheAuthzService,
       clientPolicyService: this.clientPolicyService,
