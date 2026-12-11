@@ -33,7 +33,7 @@ PG 与 Redis 没有跨存储事务，**迁移 DOWN 只动 PG**。典型面：`17
 - 补刀方式（任选，**不要 `FLUSHDB` / `FLUSHALL`**）：对受影响用户在管理端执行「全端登出」/
   按会话踢下线（走 `revokeSession`，同时删键并发 `AUTH_SESSION_REVOKED` 断开 socket）；
   或按 `AUTH:SESSIONS:<userId>:*` 前缀 `SCAN` + `UNLINK`（与集成测试清理同口径）。
-- 回滚窗口内避免并发登录：DOWN 的收敛 UPDATE 会与「登录 revive」在行上竞争；即使撞上，
+- 回滚窗口内避免并发登录：DOWN 的收敛 UPDATE 会与「登录 INSERT 新现役行」在行上竞争；即使撞上，
   落库层仍有 `(user_id, device_id) WHERE revoked=false` 唯一索引兜底（23505 → 受控 40109），
   不会出现两列维度的双现役行。
 

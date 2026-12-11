@@ -8,6 +8,7 @@ import {
   AuthRefreshEntryGuard,
   AuthSuccessDTO,
   resolveClientContext,
+  shouldExposeRefreshTokenInBody,
 } from '@walnut-server/auth'
 
 import type { WalnutTxContext } from '@walnut-server/db'
@@ -66,10 +67,10 @@ export class AuthMfaController {
     @Req() req: IWalnutAdminExpressRequest,
     @Body() dto: AuthMfaVerifyDTO,
   ) {
-    // 端上下文必须在**任何写腿之前**解析 —— 非法 `x-client-type`
-    // 走 40099，若放到轮换之后，RT 已撤销 + 新 jti 已回种 cookie，客户端却收到失败响应
-    // （cookie 指向新行、body 没有新 jti），原生端将永久丢失轮换后的令牌。
-    const clientContext = resolveClientContext(req)
+    // 端上下文必须在任何写腿之前解析：非法 x-client-type 若在轮换后才 40099，
+    // RT 已撤销 + cookie 已回种而 body 没有新 jti，原生端会永久丢失轮换后的令牌。
+    // 响应体是否回 jti 不看自报端，只看 RT 行的 client_type（轮换返回值）。
+    resolveClientContext(req)
 
     // `sid` 是共享契约里的可选字段（IWalnutAdminAccessTokenPayload.sid?），但本端点
     // 必须换发 RT —— revoke-and-insert 轮换要把新行绑到同一个会话（sessionId 进 RT 载荷）。
@@ -83,7 +84,11 @@ export class AuthMfaController {
     // mfa 状态读腿 / user.mfaSetup 写腿 / post verification 全为 PG —— 单 em
     // revoke-and-insert：verify 链轮换 RT —— 新 jti 必须回种 cookie
     // （原地换锁时代旧 jti 恒有效所以本端点从不需要设 cookie，该侥幸随行级撤销终止）
-    const { accessToken, jti: newJti } = await this.authMfaService.verifyMfaStatus(
+    const {
+      accessToken,
+      jti: newJti,
+      clientType: rowClientType,
+    } = await this.authMfaService.verifyMfaStatus(
       jti,
       dto,
       user.userId,
@@ -93,12 +98,11 @@ export class AuthMfaController {
     )
     this.authCookieService.setRTJtiCookie(req, newJti)
 
-    // 非浏览器端轮换后的新 jti 必须回 body（端侧没有 cookie jar，否则存的
-    // 是已撤销旧 jti）。与 OTP / refresh 同形。
+    // 是否回 body 只看 RT 行的 client_type（浏览器一律不回，即使自报原生端）。
     return new AuthSuccessDTO({
       accessToken,
-      clientType: clientContext.clientType,
-      ...(clientContext.isBrowser ? {} : { refreshToken: newJti }),
+      clientType: rowClientType,
+      ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: newJti } : {}),
     })
   }
 }

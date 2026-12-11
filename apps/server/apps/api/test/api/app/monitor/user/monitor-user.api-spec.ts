@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
+import { AuthSessionService } from '@walnut-server/auth'
 import { AppTechCacheService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { UUID_PATTERN } from '@walnut/contract/id'
@@ -8,6 +9,7 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../../helpers/api-client'
 import { performHttpOpaqueLogin, registerRootUserFixture } from '../../../helpers/auth-login'
+import { decodeJwtPayload } from '../../../helpers/client-login'
 import { createApiApp } from '../../../helpers/create-api-app'
 import { makeMonitorState, makeSeed8 } from '../../../helpers/factories'
 
@@ -393,5 +395,29 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     // 修复后：过滤器对 skip 名单只跳过「错误记录」，响应恒落盘。
     const res = await api.anon('POST', api.apiPath('/app/monitor/user/state'), { visitorId: 123 })
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+  })
+
+  it('P1：撤销后的 AT 心跳 → 40101（不再只验签、降级为匿名心跳）', async () => {
+    // 基线：主会话的 AT 心跳正常关联用户
+    const ok = await api.root(
+      'POST',
+      api.apiPath('/app/monitor/user/state'),
+      makeMonitorState({ visitorId: api.fingerprint, auth: true, focus: true }),
+    )
+    expectOk(ok, 'heartbeat with valid AT')
+
+    // 等价 signout / kick / 改密：删会话键（AT 签名与过期仍成立）
+    const sid = decodeJwtPayload(api.getAuth()!.accessToken).sid
+    expect(typeof sid).toBe('string')
+    await app.get(AuthSessionService).revokeSession(fixture!.userId, api.deviceId, sid as string)
+
+    const revoked = await api.root(
+      'POST',
+      api.apiPath('/app/monitor/user/state'),
+      makeMonitorState({ visitorId: api.fingerprint, auth: true, focus: true }),
+    )
+    expect(bodyOf(revoked).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
+    )
   })
 })

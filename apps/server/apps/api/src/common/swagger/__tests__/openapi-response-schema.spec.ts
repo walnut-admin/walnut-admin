@@ -21,15 +21,21 @@ import {
   AppSettingService,
 } from '@walnut-server/app-domain'
 import {
+  AuthClientPolicyService,
   AuthCookieService,
   AuthOpaqueCoreService,
   AuthPasswordService,
+  AuthSessionService,
   AuthSharedService,
   AuthSignoutService,
   OAuthStateService,
   OtpSettingService,
 } from '@walnut-server/auth'
-import { AppTechCacheAppSettingsService, AppTechCacheService } from '@walnut-server/cache'
+import {
+  AppTechCacheAppSettingsService,
+  AppTechCacheAuthzService,
+  AppTechCacheService,
+} from '@walnut-server/cache'
 import { WALNUT_ADMIN_OPERATE_LOG_WRITER } from '@walnut-server/crud'
 import { WalnutPGConnectionName } from '@walnut-server/db'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '@walnut-server/guards'
@@ -108,6 +114,10 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
         { provide: OAuthStateService, useValue: {} },
         // 4B 的 F-47：monitor user controller 注入了 AppTokenService（可选验签 AT）
         { provide: AppTokenService, useValue: { verifyAccessToken: async () => null } },
+        // 心跳的完整 AT 校验依赖（文档形状用不到实现，只需能解析依赖）
+        { provide: AuthSessionService, useValue: {} },
+        { provide: AppTechCacheAuthzService, useValue: {} },
+        { provide: AuthClientPolicyService, useValue: {} },
         // Guard / Interceptor 依赖：HasPermission、FunctionalGuard、operate-log、auth-log 各自要
         { provide: WALNUT_ADMIN_AUTHORIZATION_PROVIDER, useValue: {} },
         // OTP 端点的动态限流 guard（文档形状用不到实现，只需要能解析依赖）

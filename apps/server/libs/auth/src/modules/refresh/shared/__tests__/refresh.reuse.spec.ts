@@ -57,6 +57,7 @@ function makeService(
     record?: AuthRefreshTokenEntity | null
     successor?: AuthRefreshTokenEntity | null
     clientEnforced?: boolean
+    realmEnforced?: boolean
     graceSeconds?: number
     shareToken?: boolean
     policyStatus?: boolean
@@ -93,6 +94,7 @@ function makeService(
   const clientPolicyService = {
     getReuseGraceSeconds: () => options.graceSeconds ?? 10,
     isClientEnforced: () => options.clientEnforced === true,
+    isRealmEnforced: () => options.realmEnforced === true,
     isShareTokenAllowed: async () => options.shareToken === true,
     resolve: async () => ({ status: options.policyStatus ?? true }),
     resolveAbsoluteTtlSeconds: async () => 3600,
@@ -316,6 +318,45 @@ describe('authRefreshSharedService.getNewAccessToken：P1-2 跨端混用 / P1-6 
   })
 })
 
+/**
+ * `AUTH_REALM_ENFORCE` 不能只在登录入口生效：观察期可能落下 `realm=admin` +
+ * `client_type=miniapp` 的跨域会话；开关打开后这类旧 RT 行必须不能再续 AT。
+ */
+describe('authRefreshSharedService.getNewAccessToken：AUTH_REALM_ENFORCE', () => {
+  const crossRealmRow = row({ realm: 'admin', clientType: 'miniapp' })
+
+  it('强制模式：行 realm 与 client_type 推导 realm 不一致 → 40121，不轮换', async () => {
+    const { service, saves, creates } = makeService({
+      record: crossRealmRow,
+      realmEnforced: true,
+    })
+
+    try {
+      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
+      throw new Error('expected throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
+      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
+    }
+
+    expect(saves).toEqual([])
+    expect(creates).toEqual([])
+  })
+
+  it('观察模式（默认）：跨域旧行只告警，轮换照常并透出行 client_type', async () => {
+    const { service, creates } = makeService({
+      record: crossRealmRow,
+      realmEnforced: false,
+    })
+
+    await expect(
+      service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager),
+    ).resolves.toEqual({ accessToken: 'new-at', jti: 'jti-new', clientType: 'miniapp' })
+
+    expect(creates[0]?.[0]).toMatchObject({ clientType: 'miniapp', realm: 'admin' })
+  })
+})
+
 describe('authRefreshSharedService.getNewAccessToken：RT-01 MFA 调用者绑定', () => {
   it('a 的 AT + B 的 jti → 40102，不签发且 B 行/会话不被撤销', async () => {
     const { service, updates, revocations, saves, creates, emits } = makeService({
@@ -388,7 +429,7 @@ describe('authRefreshSharedService.getNewAccessToken：RT-01 MFA 调用者绑定
       service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager, {
         userId: USER_ID,
       }),
-    ).resolves.toEqual({ accessToken: 'new-at', jti: 'jti-new' })
+    ).resolves.toEqual({ accessToken: 'new-at', jti: 'jti-new', clientType: 'admin-web' })
 
     expect(saves[0]?.[1]).toMatchObject({
       revoked: true,
@@ -408,7 +449,7 @@ describe('authRefreshSharedService.getNewAccessToken：RT-01 MFA 调用者绑定
 
     await expect(
       service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager),
-    ).resolves.toEqual({ accessToken: 'new-at', jti: 'jti-new' })
+    ).resolves.toEqual({ accessToken: 'new-at', jti: 'jti-new', clientType: 'admin-web' })
 
     expect(saves[0]?.[1]).toMatchObject({ revoked: true, sessionId: SESSION_HEX })
   })

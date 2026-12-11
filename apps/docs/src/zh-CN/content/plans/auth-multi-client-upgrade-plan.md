@@ -267,13 +267,13 @@ clientType 不一致只记 warn（`[AuthRealmObserve]` / `[AuthClientObserve]`�
 
 #### 3.2.3 第三轮安全核验回归修复（2026-12-11）
 
-| 级别  | 项                           | 状态 | 落地要点                                                                                                                                                                                                             |
-| ----- | ---------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1-N1 | 同设备 revive 跨端劫持       | 已修 | `findByDeviceIdAndUserId` 支持 clientType；`generateRefreshToken` 只 revive 本端历史行。用例：`N1 同设备重登只 revive 本端`（web 登出→重登后 miniapp 行 jti/client_type/session_id 不变且仍可刷新）。                |
-| P1-N2 | 绝对过期撤销范围过大         | 已修 | `getTokenByJti` 按 `target.clientType` 撤 RT、按 `target.sessionId` 删会话（null 才退化为按设备）。用例：`N2 绝对过期只撤该端`（miniapp 40123、admin-web 仍可刷新）＋ `绝对上限到点 → ...` 单测断言。                |
-| P1-N3 | OTP 白名单在验码之后         | 已修 | 白名单前移到 `OtpStrategy.validate` / `AuthOpaqueUserStrategy.validate`（verifyCode / OPAQUE 启动校验之前）。用例：`P1-3 otp-client-gate-before-consume`（miniapp OTP → 40122，无新 sys_user / sys_user_identity）。 |
-| P1-A  | 地板覆盖已配置端             | 已修 | 地板只作用于 `row === null`；`replace_scope` 不参与地板；已配置端 `absolute_ttl_seconds=null` 保留 null（env 兜底生效）。用例：`已配置端保留自身档位`、`findByRealm 抛错回落到默认`。                                |
-| P1-B  | admin 40121/40122 只本地登出 | 已修 | 40121/40122 → `Signout(true)`（服务端撤 RT，避免同设备重登 40109）；40123/40124 保持本地登出。用例：`40121/40122 必须调服务端 signout；40123/40124 只做本地登出`（@walnut/client）。                                 |
+| 级别  | 项                           | 状态                        | 落地要点                                                                                                                                                                                                                                                                                 |
+| ----- | ---------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1-N1 | 同设备 revive 跨端劫持       | 已修（第五轮改为不 revive） | `findByDeviceIdAndUserId` 支持 clientType；第三轮先修成「只 revive 本端历史行」，第五轮（§3.2.5）因「撤销不可逆」删除 revive 分支：登录一律 INSERT 新行，不再复用任何历史 jti。用例：`N1 同设备重登只影响本端`（web 登出→重登后 miniapp 行 jti/client_type/session_id 不变且仍可刷新）。 |
+| P1-N2 | 绝对过期撤销范围过大         | 已修                        | `getTokenByJti` 按 `target.clientType` 撤 RT、按 `target.sessionId` 删会话（null 才退化为按设备）。用例：`N2 绝对过期只撤该端`（miniapp 40123、admin-web 仍可刷新）＋ `绝对上限到点 → ...` 单测断言。                                                                                    |
+| P1-N3 | OTP 白名单在验码之后         | 已修                        | 白名单前移到 `OtpStrategy.validate` / `AuthOpaqueUserStrategy.validate`（verifyCode / OPAQUE 启动校验之前）。用例：`P1-3 otp-client-gate-before-consume`（miniapp OTP → 40122，无新 sys_user / sys_user_identity）。                                                                     |
+| P1-A  | 地板覆盖已配置端             | 已修                        | 地板只作用于 `row === null`；`replace_scope` 不参与地板；已配置端 `absolute_ttl_seconds=null` 保留 null（env 兜底生效）。用例：`已配置端保留自身档位`、`findByRealm 抛错回落到默认`。                                                                                                    |
+| P1-B  | admin 40121/40122 只本地登出 | 已修                        | 40121/40122 → `Signout(true)`（服务端撤 RT，避免同设备重登 40109）；40123/40124 保持本地登出。用例：`40121/40122 必须调服务端 signout；40123/40124 只做本地登出`（@walnut/client）。                                                                                                     |
 
 **第二轮验证**：迁移 1793450000000 在独立库 `up → 重复 up → down → up` 通过；
 `pnpm -C apps/server test` 163 files / 1285 tests 全绿；`pnpm test:integration` 79 files /
@@ -322,6 +322,39 @@ API：`password-forget.api-spec.ts`（4，真实 HTTP + OPAQUE）、`opaque-admi
 `auth.login-chain.pg.int-spec.ts` 39 tests 全绿（含 Google 新账号 / 重复登录 / 同邮箱
 复用 / 注册关闭四条）。`contract:routes` 208 路由 / 150 常量全量对齐；`openapi:export`
 240 schemas 重导出，`@walnut/api-types` 同步生成；admin `vue-tsc` 通过。
+
+#### 3.2.5 第五轮：RT / 令牌复审修复（2026-12-11）
+
+> 触发：多路只读审计确认的 RT 交付、日志、撤销与 realm 强制问题。**不动 179346 迁移 /
+> `auth_client_policy` schema，不新增表**；真实端客户端接入仍属 P1-8。
+
+| 级别 | 项                                | 状态 | 落地要点                                                                                                                                                                                                                                                                         |
+| ---- | --------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P0   | 浏览器自报端类型取 RT jti         | 已修 | `getNewAccessToken` 返回 RT 行 `client_type`；refresh / mfa / totp / webauthn / OTP 登录统一走 `shouldExposeRefreshTokenInBody(rtRowClientType)`，浏览器 / 桌面壳一律不回 body（声明 miniapp 也不回）。用例：`P0-C：浏览器自报 miniapp`、`shouldExposeRefreshTokenInBody` 单测。 |
+| P1   | jti / deviceId 进 info 日志       | 已修 | 登录 `Refresh Token JTI created`、设备绑定与 refresh 异常 / reuse 日志全部改 `digestLogIdentifier` 摘要；补「logger 输出不含 jti 原文」单测（shared / refresh 两处）。                                                                                                           |
+| P1   | 登录 revive 已撤销旧 jti          | 已修 | `generateRefreshToken` 删除 revive 分支：无现役行时一律生成新 jti / INSERT 新行；signout / kick / 改密后同设备重登旧 jti 不复活。用例：`已撤销历史行不复活` 单测 + `signout 后同设备重登` API。                                                                                  |
+| P1   | heartbeat 接受已撤销 AT           | 已修 | `POST /app/monitor/user/state` 的已登录声明复用 `validateAccessPayload`（会话存在 / 绝对上限 / av / realm·ct），撤销后的 AT 返回 401 而非降级匿名。用例：controller 单测 + API `撤销后的 AT 心跳 → 40101`。                                                                      |
+| P1   | `AUTH_REALM_ENFORCE` 只在登录入口 | 已修 | `validateAccessPayload`（HTTP / WS）与 `getNewAccessToken` 增加 `getRealmByClientType(ct) === 会话/RT 行 realm` 判据（受开关控制）；强制模式下观察期跨域旧会话不能继续用旧 AT / 续 RT。用例：strategy 与 refresh 各覆盖观察 / 强制两态。                                         |
+
+**边界与未做**：
+
+- 未改 179346 迁移与 `auth_client_policy` 表结构；未新增表 / 列。
+- 未改真实端客户端（admin / desktop / miniapp 的 `x-client-type` 接线）—— 仍属 P1-8。
+- `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 默认值未改（仍为观察模式）；需要追溯清理时
+  打开 `AUTH_REALM_ENFORCE` 即可让跨域旧会话 40121（无需额外 bump / 删会话脚本）。
+
+#### 3.2.6 默认配置收口：P0-A / P0-B（2026-12-11 审计后）
+
+> 触发：独立审计确认的两条默认配置 P0 —— `defaultRole` 可提权到 root；匿名 OTP 注册 +
+> visitor 只读暴露设备隐私。**不改数据表结构、不改 visitor「全页面可见 + 只读」语义本身**。
+
+| 项                 | 落地                                                                                                                                                                                               | 计划偏差 / 边界                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| defaultRole 写通道 | `AppSettingService.create/update` 与 `updateAppSettingByKey` 写 `app.functional.role` 前解析 `setting_value`：safe role id（UUID 归一）、root/developer 名、停用、跨 realm 一律拒绝（40000/40099） | 这是一条**新增的设置值域校验**，计划只写了「safe role 写路径校验」；不改 `app_setting` 表 |
+| 用户赋值点         | `SysUserCrudService.create` 在 roles 缺省回落 defaultRole **之后**再校验；`createForAuthUser` / `SysUserRepositoryService.createUser` 再拦一次                                                     | 回归：脏 defaultRole=root 的 OTP / Google 注册拒绝，且不产出 user/identity/junction       |
+| 默认注册           | seed 五个通道（email/phone/github/gitee/google）`newUserSignup` 统一 `"0"`；`authEnable` 不变；Google 补字段                                                                                       | 与「P1-9 只补发送前校验」的偏差：默认从「开」改为「关」，建号需显式开启或管理端创建       |
+| 布尔解析           | OTP 三开关与 OAuth/Google 的 `newUserSignup` 走 `toSettingBoolean`（仅 `1`/`"1"`/`true` 真）                                                                                                       | 修正字符串 `"0"` 在 `!!value` / `=== 0` 两条链路上的相反语义                              |
+| visitor 设备读     | 只读后缀移除 `getCurrentUser` / `getHistoryUsers`；设备 list / current-active-user / history-users 挂 root/developer/admin 角色策略 + `VisitorDeny`                                                | 只收窄敏感读端点，页面可见性不变；visitor-only 40105                                      |
 
 ### 3.3 P2 · 授权抽象（2-3 周，依赖 D4）
 

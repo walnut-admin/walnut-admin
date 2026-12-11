@@ -38,13 +38,14 @@ export class AuthSuccessDTO {
    * 非浏览器端（miniapp / mobile-app）的 RT 交付通道。
    * Web / 桌面壳继续只拿 HttpOnly `RT_JTI` cookie，响应体不出现本键；原生端
    * 拿 jti 后自行安全存储，刷新时放 `X-Refresh-Token` header（或 body.refreshToken）。
+   * 判据是 **RT 行的 `client_type`**（服务端签发值），不是请求自报的 `x-client-type`。
    */
   @WalnutAdminDecoratorFieldString({
     swaggerOptions: {
       required: false,
       title: 'refresh token jti (non-browser clients only)',
       description:
-        'Only returned when clientType is a non-browser client. Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.',
+        'Only returned when the RT row client_type is a non-browser client (admin-web / admin-desktop never get it, even if they declare another type). Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.',
     },
   })
   // 字符串字段装饰器的 booleanString Transform 会把 nil 物化成 null（落成自有属性），

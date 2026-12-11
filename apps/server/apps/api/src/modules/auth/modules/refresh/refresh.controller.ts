@@ -5,6 +5,7 @@ import {
   AuthRefreshSharedService,
   AuthSuccessDTO,
   resolveClientContext,
+  shouldExposeRefreshTokenInBody,
   WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
 
@@ -71,21 +72,23 @@ export class AuthRefreshController {
     // 返回的新 jti 回种 cookie，客户端下次 refresh 才拿得到现役行端上下文参与 RT 行一致性校验；非浏览器端从响应体拿新 jti
     const clientContext = resolveClientContext(req)
 
-    const { accessToken, jti: newJti } = await this.authRefreshSharedService.getNewAccessToken(
-      jti,
-      deviceId,
-      req.RT.sid,
-      ctx.em,
-      { clientType: clientContext.clientType },
-    )
+    // 响应体是否回 jti 只看 **RT 行的 client_type**（服务端权威值）—— 浏览器即使
+    // 自报 `x-client-type: miniapp` 也只拿 HttpOnly cookie，body 里不出现 jti。
+    const {
+      accessToken,
+      jti: newJti,
+      clientType: rowClientType,
+    } = await this.authRefreshSharedService.getNewAccessToken(jti, deviceId, req.RT.sid, ctx.em, {
+      clientType: clientContext.clientType,
+    })
 
     // set refresh token jti to cookie
     this.authCookieService.setRTJtiCookie(req, newJti)
 
     return new AuthSuccessDTO({
       accessToken,
-      clientType: clientContext.clientType,
-      ...(clientContext.isBrowser ? {} : { refreshToken: newJti }),
+      clientType: rowClientType,
+      ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: newJti } : {}),
     })
   }
 }

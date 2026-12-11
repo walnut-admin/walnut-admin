@@ -8,12 +8,14 @@ import type { AppTokenService } from '@walnut-server/token'
 import type { EntityManager } from 'typeorm'
 import type { AuthSessionService } from '../../../session/session.service'
 import type { AuthRefreshTokenEntity } from '../../entity/refresh-token.entity'
+import { Logger } from '@nestjs/common'
 import {
   WalnutAdminExceptionDuplicateSignIn,
   WalnutAdminExceptionRefreshTokenExpired,
 } from '@walnut-server/exceptions/business/auth'
 import { QueryFailedError } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
+import { digestLogIdentifier } from '../../../shared/log-privacy'
 import { AuthRefreshSharedService } from '../refresh.shared.service'
 
 /**
@@ -66,6 +68,7 @@ class FakeRefreshRepo {
 
   active: AuthRefreshTokenEntity | null = null
   latest: AuthRefreshTokenEntity | null = null
+  target: AuthRefreshTokenEntity | null = null
   createError: unknown = undefined
   saveError: unknown = undefined
 
@@ -99,7 +102,7 @@ class FakeRefreshRepo {
 
   async findByJti(jti: string) {
     this.record('findByJti', [jti])
-    return null
+    return this.target
   }
 
   async saveRefreshTokenDoc(document: AuthRefreshTokenEntity, data: object, em?: EntityManager) {
@@ -186,10 +189,9 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
     ).rejects.toBeInstanceOf(WalnutAdminExceptionDuplicateSignIn)
   })
 
-  it('复活旧行（revoke-and-insert 的补充分支）撞同一索引 → 同样 40109', async () => {
+  it('首插撞部分唯一索引 → 受控 40109（不是裸露的驱动错误 / 笼统 40000）', async () => {
     const { service, repo } = createService()
-    repo.latest = activeToken({ revoked: true })
-    repo.saveError = pgUniqueViolation('uq_rt_active_device_user')
+    repo.createError = pgUniqueViolation('uq_rt_active_device_user')
 
     await expect(
       service.generateRefreshToken(USER_ID, DEVICE_ID, SESSION_ID, EM),
@@ -216,14 +218,15 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
     )
   })
 
-  it('正常新建分支：写腿带事务 em，返回新 jti；读腿（含「取最新行」）同样带 em', async () => {
+  it('正常新建分支：写腿带事务 em，返回新 jti；不再读历史行（登录不 revive）', async () => {
     const { service, repo, generateJwtRefreshToken } = createService()
 
     await expect(service.generateRefreshToken(USER_ID, DEVICE_ID, SESSION_ID, EM)).resolves.toBe(
       'jti-new',
     )
 
-    expect(repo.argsOf('findByDeviceIdAndUserId')).toEqual([DEVICE_ID, USER_ID, EM, 'admin-web'])
+    // 登录链只判现役行 + INSERT；历史行（含已撤销）不参与签发
+    expect(repo.argsOf('findByDeviceIdAndUserId')).toBeUndefined()
     expect(repo.argsOf('create')?.[0]).toMatchObject({
       jti: 'jti-new',
       userId: USER_ID,
@@ -236,22 +239,22 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
     expect(generateJwtRefreshToken).toHaveBeenCalledWith('jti-new', SESSION_ID)
   })
 
-  it('复用分支（已有历史行且未撤销现役行缺失）：返回旧 jti 并保持 revoked=false', async () => {
+  it('已撤销历史行不复活：signout / kick / 改密后同设备重登必须签发新 jti', async () => {
     const { service, repo } = createService()
-    const latest = activeToken({ revoked: true, jti: 'jti-revive' })
-    repo.latest = latest
+    // 上一轮会话留下的行（revoked=true，jti 仍可能被旧 cookie 持有）
+    repo.target = activeToken({ revoked: true, jti: 'jti-revoked-old' })
+    repo.latest = activeToken({ revoked: true, jti: 'jti-revoked-old' })
 
     await expect(service.generateRefreshToken(USER_ID, DEVICE_ID, SESSION_ID, EM)).resolves.toBe(
-      'jti-revive',
+      'jti-new',
     )
 
-    expect(repo.argsOf('saveRefreshTokenDoc')?.[0]).toBe(latest)
-    expect(repo.argsOf('saveRefreshTokenDoc')?.[1]).toMatchObject({
-      revoked: false,
-      // 复活旧行时回填 session_id
-      sessionId: SESSION_ID,
-    })
-    expect(repo.argsOf('saveRefreshTokenDoc')?.[2]).toBe(EM)
+    // 不复用旧 jti、不改写旧行：只 INSERT 新行
+    expect(repo.argsOf('saveRefreshTokenDoc')).toBeUndefined()
+    expect(repo.argsOf('create')?.[0]).toMatchObject({ jti: 'jti-new' })
+    // 旧 jti 的行原样保留（revoked=true），不会被翻回现役
+    expect(repo.latest.jti).toBe('jti-revoked-old')
+    expect(repo.latest.revoked).toBe(true)
   })
 
   it('回归：40102（RefreshTokenExpired）不受影响（本文件未改轮换腿）', async () => {
@@ -260,5 +263,33 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
     await expect(service.getTokenByJti('missing')).rejects.toBeInstanceOf(
       WalnutAdminExceptionRefreshTokenExpired,
     )
+  })
+})
+
+/**
+ * jti 是刷新凭据、deviceId 是设备会话键 —— warn / info 日志只允许摘要。
+ */
+describe('refresh 日志隐私：jti / deviceId 不落原文', () => {
+  it('日志里的 RT 行归属不匹配只出现 jti 摘要', async () => {
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    const RAW_JTI = 'raw-jti-must-not-leak'
+
+    try {
+      const { service, repo } = createService()
+      repo.target = activeToken({ jti: RAW_JTI })
+
+      await expect(
+        service.getTokenByJti(RAW_JTI, {
+          userId: '22222222-2222-4222-8222-222222222222',
+          deviceId: DEVICE_ID,
+        }),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionRefreshTokenExpired)
+
+      const messages = warnSpy.mock.calls.flatMap((call) => call.map(String)).join('\n')
+      expect(messages).toContain(digestLogIdentifier(RAW_JTI))
+      expect(messages).not.toContain(RAW_JTI)
+    } finally {
+      warnSpy.mockRestore()
+    }
   })
 })

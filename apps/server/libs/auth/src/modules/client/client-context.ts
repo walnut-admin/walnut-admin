@@ -85,6 +85,16 @@ export function resolveClientContext(req: IClientContextRequest): IWalnutAdminCl
 }
 
 /**
+ * 响应体是否回传 RT jti —— 只看 **RT 行的 `client_type`**（服务端签发值），
+ * 不看请求自报。浏览器 / 桌面壳只走 HttpOnly cookie：即使声明 miniapp 也不能从
+ * body 拿到 jti；原生端没有 cookie jar，轮换后的新 jti 必须回 body。
+ * 四个轮换端点（refresh / mfa / totp / webauthn）与 OTP 登录共用，避免 5 处漂移。
+ */
+export function shouldExposeRefreshTokenInBody(rtRowClientType: IWalnutAdminClientType): boolean {
+  return !isBrowserClientType(rtRowClientType)
+}
+
+/**
  * 登录入口的 clientType 白名单（纯函数版，供 controller 直接调用，不需要 DI）。
  * 与两个强制开关无关：入口允许集是能力声明 —— 例如 miniapp 不能走 admin OPAQUE
  * 口令登录。声明之外的端一律 40122。

@@ -63,10 +63,9 @@ export class AuthRefreshRepositoryService {
   }
 
   /**
-   * @description find refresh token by device id and user id revoke-and-insert后同 (user, device) 维度是多行（历轮 revoked 旧行 +
-   * 恰一行未撤销现役行），无 order 的 findOne 取行不确定 —— 恒按 created_at 取最新一行，
-   * 让「登录复签 revive」「撤销判据」等调用方稳定落在最近一轮。判「设备是否活会话」不要用本方法（会命中 revoked 旧行），用 findActiveByDeviceIdAndUserId。
-   * `clientType` 可选 —— 同设备多端并存时，登录 revive 必须限定本端，否则会把另一端的行改写成当前端（jti 被两端共享）。
+   * find refresh token by device/user：revoke-and-insert 后同维度多行，恒按 created_at
+   * 取最新一行；判「设备是否活会话」不要用本方法，用 findActiveByDeviceIdAndUserId。
+   * 登录签发已不再复用历史行（登录一律新 jti）；`clientType` 用于同设备多端时限定该端。
    */
   async findByDeviceIdAndUserId(
     deviceId: string,

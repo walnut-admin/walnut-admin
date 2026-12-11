@@ -31,9 +31,9 @@ function codeOf(error: unknown): number | undefined {
   return (error as { getResponse?: () => { errCode?: number } })?.getResponse?.()?.errCode
 }
 
-function makeTotp() {
+function makeTotp(clientType = 'admin-web') {
   const userMfaTotpService = {
-    verifyTotp: vi.fn(async () => ({ accessToken: 'at-totp', jti: 'jti-totp' })),
+    verifyTotp: vi.fn(async () => ({ accessToken: 'at-totp', jti: 'jti-totp', clientType })),
   }
   const authCookieService = { setRTJtiCookie: vi.fn() }
   return {
@@ -46,9 +46,13 @@ function makeTotp() {
   }
 }
 
-function makeWebauthn() {
+function makeWebauthn(clientType = 'admin-web') {
   const userMfaWebauthnService = {
-    verifyAuthentication: vi.fn(async () => ({ accessToken: 'at-wa', jti: 'jti-wa' })),
+    verifyAuthentication: vi.fn(async () => ({
+      accessToken: 'at-wa',
+      jti: 'jti-wa',
+      clientType,
+    })),
   }
   const authCookieService = { setRTJtiCookie: vi.fn() }
   return {
@@ -88,8 +92,8 @@ describe('totp / webauthn verify：P2 端上下文先于轮换', () => {
     expect(authCookieService.setRTJtiCookie).not.toHaveBeenCalled()
   })
 
-  it('totp：合法 miniapp → service 收到原参数，响应回 body 新 jti', async () => {
-    const { controller, userMfaTotpService, authCookieService } = makeTotp()
+  it('totp：行值为 miniapp → service 收到原参数，响应回 body 新 jti', async () => {
+    const { controller, userMfaTotpService, authCookieService } = makeTotp('miniapp')
     const req = requestWith('miniapp')
     const dto = { code: '123456', trusted: false } as never
 

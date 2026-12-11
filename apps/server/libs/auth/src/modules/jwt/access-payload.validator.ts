@@ -8,13 +8,14 @@ import {
   WalnutAdminExceptionClientMismatch,
   WalnutAdminExceptionSessionAbsoluteExpired,
 } from '@walnut-server/exceptions/business/auth'
+import { getRealmByClientType } from '@walnut/contract'
 
 /**
- * HTTP（JwtAccessTokenStrategy）与 WebSocket 握手共用的 AT 校验内核
- * 判据顺序（与 HTTP 一致）：
+ * HTTP（JwtAccessTokenStrategy）与 WebSocket 握手共用的 AT 校验内核，判据顺序：
  * 1. 会话记录存在（`AUTH:SESSIONS:<userId>:<deviceId>:<sid>`，sid 归一）；
  * 2. 绝对上限（session.absoluteExpiresAt）；
- * 3. AT claims（realm/ct）× 会话记录（含 share_token 放宽）；
+ * 3. AT claims（realm/ct）× 会话记录（含 share_token 放宽）；client_type 推导的
+ *    realm 必须等于会话 realm（`AUTH_REALM_ENFORCE`，默认观察）；
  * 4. authzVersion（`av`）；
  * 5. 实时授权快照覆盖（快照缺失 / av 不一致时回退 payload）。
  * 依赖以结构类型传入，避免 WS 侧为了复用把整个 Nest auth 模块图拖进来。
@@ -22,7 +23,10 @@ import {
 export interface IAccessPayloadValidatorDeps {
   authSessionService: Pick<AuthSessionService, 'getAuthSessionRecord' | 'revokeSession'>
   cacheAuthzService: Pick<AppTechCacheAuthzService, 'isVersionCurrent' | 'getLiveSnapshot'>
-  clientPolicyService: Pick<AuthClientPolicyService, 'isClientEnforced' | 'isShareTokenAllowed'>
+  clientPolicyService: Pick<
+    AuthClientPolicyService,
+    'isClientEnforced' | 'isShareTokenAllowed' | 'isRealmEnforced'
+  >
   logger?: Pick<Logger, 'warn'>
 }
 
@@ -70,6 +74,23 @@ export async function validateAccessPayload(
     if (!shareAllowed) {
       deps.logger?.warn(`[AuthClientObserve] ${detail}`)
     }
+  }
+
+  // 账号域一致性（AUTH_REALM_ENFORCE）：会话的 client_type 推导出的 realm 必须
+  // 等于会话记录 realm。观察模式允许两列不一致（跨域入口登录只告警），强制模式
+  // 必须拒绝 —— 否则观察期留下的跨域旧会话在开关打开后仍能继续用旧 AT。
+  const derivedRealm = getRealmByClientType(sessionClientType)
+  if (derivedRealm !== sessionRealm) {
+    const realmDetail =
+      `realm mismatch: userId=${payload.userId}, sessionRealm=${sessionRealm}, ` +
+      `derivedRealm=${derivedRealm}, sessionClient=${sessionClientType}`
+
+    if (deps.clientPolicyService.isRealmEnforced()) {
+      deps.logger?.warn(`Access denied by AUTH_REALM_ENFORCE: ${realmDetail}`)
+      throw new WalnutAdminExceptionClientMismatch()
+    }
+
+    deps.logger?.warn(`[AuthRealmObserve] ${realmDetail}`)
   }
 
   // 授权版本比对（角色变更 / 禁用 / 软删 / 改密 / 全端登出后旧 AT 立即失效）

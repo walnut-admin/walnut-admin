@@ -5,6 +5,7 @@ import {
   AuthRefreshEntryGuard,
   AuthSuccessDTO,
   resolveClientContext,
+  shouldExposeRefreshTokenInBody,
 } from '@walnut-server/auth'
 
 import type { WalnutTxContext } from '@walnut-server/db'
@@ -112,25 +113,23 @@ export class SysUserMfaWebauthnController {
   ) {
     // 收口：端上下文先于任何写腿解析 —— 非法 clientType 必须在轮换
     // 之前以 40099 失败，不能出现「RT 已轮换、cookie 已回种、响应却报错」的半成功态。
-    const clientContext = resolveClientContext(req)
+    // 是否回 jti 只看 RT 行的 client_type（服务端权威值），不看这里解析出的自报端。
+    resolveClientContext(req)
 
     // B7b 归一：mfa 表写腿迁 PG —— 双句柄收成单 em
     // revoke-and-insert：verify 轮换 RT —— 新 jti 回种 cookie，
     // 否则客户端旧 jti 已撤销、下次 refresh 必 40102
-    const { accessToken, jti: newJti } = await this.userMfaWebauthnService.verifyAuthentication(
-      jti,
-      deviceId,
-      user,
-      dto,
-      ctx.em,
-    )
+    const {
+      accessToken,
+      jti: newJti,
+      clientType: rowClientType,
+    } = await this.userMfaWebauthnService.verifyAuthentication(jti, deviceId, user, dto, ctx.em)
     this.authCookieService.setRTJtiCookie(req, newJti)
 
-    // 非浏览器端把轮换后的新 jti 回 body（与 OTP / refresh 同形）
     return new AuthSuccessDTO({
       accessToken,
-      clientType: clientContext.clientType,
-      ...(clientContext.isBrowser ? {} : { refreshToken: newJti }),
+      clientType: rowClientType,
+      ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: newJti } : {}),
     })
   }
 }

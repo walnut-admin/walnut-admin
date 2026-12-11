@@ -18,7 +18,13 @@ const USER = {
 
 const EM = { __em: true }
 
-function makeController(result = { accessToken: 'at-new', jti: 'jti-new' }) {
+function makeController(
+  result: { accessToken: string; jti: string; clientType: string } = {
+    accessToken: 'at-new',
+    jti: 'jti-new',
+    clientType: 'admin-web',
+  },
+) {
   const authMfaService = { verifyMfaStatus: vi.fn(async () => result) }
   const authCookieService = { setRTJtiCookie: vi.fn() }
   const controller = new AuthMfaController(authMfaService as never, authCookieService as never)
@@ -63,8 +69,12 @@ describe('authMfaController.verify：P2 端上下文先于轮换', () => {
     expect(authCookieService.setRTJtiCookie).not.toHaveBeenCalled()
   })
 
-  it('合法 miniapp：先解析上下文，再轮换；响应回 body 新 jti + clientType', async () => {
-    const { controller, authMfaService, authCookieService } = makeController()
+  it('行值为 miniapp：先解析上下文，再轮换；响应回 body 新 jti + clientType', async () => {
+    const { controller, authMfaService, authCookieService } = makeController({
+      accessToken: 'at-new',
+      jti: 'jti-new',
+      clientType: 'miniapp',
+    })
     const req = requestWith('miniapp')
 
     const res = await controller.verify(

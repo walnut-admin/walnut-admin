@@ -2,6 +2,7 @@ import type { IOtpType } from './const/otp.const'
 // Note: IWalnutAdminOtpThrottleConfigProvider has been moved to global IWalnutAdminOtpThrottleConfigProvider
 import { Injectable, Logger } from '@nestjs/common'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import { toSettingBoolean } from '@walnut-server/const/app/setting'
 
 @Injectable()
 export class OtpSettingService {
@@ -54,7 +55,7 @@ export class OtpSettingService {
    */
   async getNewUserSignup(type: IOtpType): Promise<boolean> {
     const config = await this.getConfig(type)
-    const value = !!config.newUserSignup
+    const value = toSettingBoolean(config.newUserSignup)
     this.logger.log(`${type} new user signup: ${value}`)
     return value
   }
@@ -64,7 +65,7 @@ export class OtpSettingService {
    */
   async getAuthEnabled(type: IOtpType): Promise<boolean> {
     const config = await this.getConfig(type)
-    const value = !!config.authEnable
+    const value = toSettingBoolean(config.authEnable)
     this.logger.log(`${type} auth enabled: ${value}`)
     return value
   }
@@ -74,7 +75,7 @@ export class OtpSettingService {
    */
   async getSendEnabled(type: IOtpType): Promise<boolean> {
     const config = await this.getConfig(type)
-    const value = !!config.sendEnable
+    const value = toSettingBoolean(config.sendEnable)
     this.logger.log(`${type} send enabled: ${value}`)
     return value
   }

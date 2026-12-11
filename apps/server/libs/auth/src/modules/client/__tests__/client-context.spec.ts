@@ -4,7 +4,11 @@ import {
 } from '@walnut-server/exceptions'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
-import { assertEndpointClientAllowed, resolveClientContext } from '../client-context'
+import {
+  assertEndpointClientAllowed,
+  resolveClientContext,
+  shouldExposeRefreshTokenInBody,
+} from '../client-context'
 
 /**
  * 端上下文解析。
@@ -85,5 +89,31 @@ describe('resolveClientContext', () => {
     }
 
     expect(() => assertEndpointClientAllowed(context, ['miniapp'])).not.toThrow()
+  })
+})
+
+/**
+ * 响应体是否回 jti 只看 RT 行的 client_type（服务端签发值）。
+ * 浏览器 / 桌面壳一律只走 HttpOnly cookie —— 即使请求自报 miniapp。
+ */
+describe('shouldExposeRefreshTokenInBody', () => {
+  it('浏览器 / 桌面壳 → false（即使声明成 miniapp 也不回 body）', () => {
+    // 请求自报 miniapp 只影响这里 resolveClientContext 的返回值；
+    // 响应判定用的是 RT 行值，下面四条是行值的取值域。
+    expect(shouldExposeRefreshTokenInBody('admin-web')).toBe(false)
+    expect(shouldExposeRefreshTokenInBody('admin-desktop')).toBe(false)
+  })
+
+  it('原生端（miniapp / mobile-app）→ true（没有 cookie jar，必须从 body 拿轮换后的新 jti）', () => {
+    expect(shouldExposeRefreshTokenInBody('miniapp')).toBe(true)
+    expect(shouldExposeRefreshTokenInBody('mobile-app')).toBe(true)
+  })
+
+  it('回归：浏览器 + 声明 miniapp —— 行值是 admin-web，判定不受声明影响', () => {
+    const declared = resolveClientContext({ headers: { 'x-client-type': 'miniapp' } })
+    expect(declared.clientType).toBe('miniapp')
+
+    // 行值来自登录时写入的 admin-web（自报不能改写 RT 行）
+    expect(shouldExposeRefreshTokenInBody('admin-web')).toBe(false)
   })
 })

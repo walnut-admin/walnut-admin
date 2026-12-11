@@ -131,7 +131,8 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
      （TTL = RT 有效期），**明文 sessionKey 只在此刻返回一次**；
    - 签发 AT（payload 带 `sid = sessionId`）；
    - `generateRefreshToken`：同 `(userId, deviceId, clientType)` 已有未撤销 RT 行 → **40109 Duplicate Auth**；
-     否则复用最近一行的 jti（`revoked=false` 复签）或插入新 jti 行；
+     否则**一律插入新 jti 行**（不 revive 历史行 —— signout / kick / 改密撤销的旧 jti 永久失效，
+     同设备重登不会让它复活）；
    - `bindDeviceForUser` 写入 `sys_user_device`；
    - 返回 `{ accessToken, refreshTokenJti, authSessionKey }`。
 5. controller 用 `refreshTokenJti` 写 `RT_JTI` 签名 cookie，响应体回
@@ -164,6 +165,14 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
     （响应形状不区分「已发」与「按策略不发送」，避免匿名 OTP send 变成账号枚举器；频率
     限制仍由 handler 之前的 throttle 执行）。身份存在时不判账号状态 —— 状态留给 verify 的
     `checkUserAndRoleStatus`，不在发送阶段泄露「账号已停用」。
+  - **P0-B 默认关闭自助注册（2026-12-11）**：seed 的 email / phone / github / gitee / google
+    五个通道 `newUserSignup` 统一为 `"0"`（`authEnable` 保持 `"1"`）。默认部署下匿名
+    OTP / OAuth 只能登录已有账号；建号走管理端或显式开启该开关。
+  - **布尔解析统一（P0-B）**：设置值可能是 `1` / `"1"` / `true`，历史实现 `!!value`
+    （字符串 `"0"` 为真）与 `value === 0`（字符串 `"0"` 为假）语义相反。现在 OTP 的
+    `newUserSignup` / `authEnable` / `sendEnable` 与 GitHub/Gitee/Google 的
+    `newUserSignup` 全部走 `toSettingBoolean`（`apps/server/libs/const/src/app/setting.ts`）：
+    **仅 `1` / `"1"` / `true` 为真**。
   - 缓存键带 **purpose**：登录默认 `login`；身份绑定/敏感操作传 `identity:<purpose>`；
     再认证 `reauth`；忘记口令 `password-reset`；
   - 匿名发送写 `AUTH:VERIFY_CODE:visitor:<purpose>:<identifier>`；
@@ -179,6 +188,10 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
   - `user_identity` 已有该标识 → 取对应用户的 AT payload；
   - 无标识且 `newUserSignup` 开启 → 自动建用户 + 建 `user_identity`，发欢迎消息；
     关闭 → **40108 Signup Banned**。
+  - **P0-A 脏 defaultRole 闸（2026-12-11）**：自动建号在 `createForAuthUser` /
+    `SysUserRepositoryService.createUser` 的赋值点再次拒绝 safe role（root / developer，
+    UUID 归一比较）。设置写通道已先拦（`app.functional.role.defaultRole` 必须是 active、
+    admin realm、非 safe 角色），但历史脏数据即使仍在缓存里，也无法产出 root junction。
   - 欢迎**短信**当前**显式下线**（无阿里云欢迎模板）：`SharedWelcomeService` 只写一条
     warn，不发消息；欢迎邮件维持原实现。重新上线需同时补模板 code / 发送实现 / 文案。
 - 回到 controller 的 `authWithOtp`：`generateAuthTokens`（sessionKey 缺省随机 32 字节，
@@ -245,9 +258,10 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
    - `touchAuthSessionTTL`（会话键续到 RT 有效期；绝对上限到点直接抛 **40123**）；**不再 touch MFA verified 缓存**
      （P0-1：该缓存 TTL 固定为 AT 有效期，刷新不延长）；
    - 用同一 `sid` 签发新 AT（`av` = 当前授权版本），并重建 `AUTH:USER:AUTHZ:<userId>:<av>` 快照；
-     返回 `{ accessToken, jti: newJti }`。
-5. controller 用**新 jti** 重种 `RT_JTI` cookie（`maxAge` = RT 有效期），响应体只回
-   `{ accessToken }`。
+     返回 `{ accessToken, jti: newJti, clientType: rowClientType }`（端类型取 **RT 行**）。
+5. controller 用**新 jti** 重种 `RT_JTI` cookie（`maxAge` = RT 有效期）；响应体是否回
+   `refreshToken` 只看 **RT 行的 `client_type`**（浏览器 / 桌面壳一律不回，即使请求自报
+   `miniapp`；原生端回）。
 
 为什么这样能防重放：旧 jti 的行在轮换事务提交后永久 `revoked`。并发或错峰到达的重放请求，
 要么在 guard 的第一道闸读到撤销行，要么在轮换锁内读到撤销行，两者都映射 **40102**。
@@ -260,6 +274,10 @@ OTP 既是登录通道，也是**新用户注册的唯一 HTTP 通道**（OPAQUE
 - `POST /auth/mfa/verify`
 - `POST /system/user/mfa/totp/verify`
 - `POST /system/user/mfa/webauthn/authenticate/verify`
+
+四个端点 + OTP 登录共用 `shouldExposeRefreshTokenInBody(rtRowClientType)`：是否在响应体
+回 jti 由 **RT 行的 `client_type`** 决定（浏览器 / 桌面壳一律不回）。客户端按请求自报的
+`x-client-type` 不再影响交付通道 —— 自报只能更严格，不能把 HttpOnly RT 变成 body 明文。
 
 ### 3.3 signout：三清
 
@@ -345,6 +363,9 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
 - 登录入口绑定：`admin-web` / `admin-desktop` → `admin`；`miniapp` / `mobile-app` → `app`。
   用户实体上的 `realm` 是权威值：入口与用户 realm 不一致时，`AUTH_REALM_ENFORCE=true`
   抛 **40121**，关闭（默认）只记 `[AuthRealmObserve]` warn 并继续。
+- **强制开关覆盖存量会话**（2026-12-11）：`validateAccessPayload`（HTTP / WS 共用）与
+  `getNewAccessToken` 也会校验 `getRealmByClientType(client_type) === 会话/RT 行 realm`；
+  强制模式下观察期留下的跨域旧会话无法继续用旧 AT / 继续 refresh，只能重新登录。
 - 权限计算按 realm 隔离：`populatedRolesList` 只返回用户 realm 的角色；`getCorePermissions`
   的 root 全量短路与非 root 根节点都只读当前 realm 的菜单。app 用户因此不会进入 admin
   角色轴（即使 junction 里有残留跨域绑定）。
@@ -364,7 +385,10 @@ admin-desktop，声明外 **40122**。
 - AT claims（`realm`/`ct`）× Redis 会话记录（`realm`/`clientType`）在
   `JwtAccessTokenStrategy.validate` 比对；不一致时 `AUTH_CLIENT_ENFORCE=true` → **40121**，
   关闭只记 `[AuthClientObserve]`（旧会话无字段按 admin/admin-web 兼容）。
-- 刷新请求声明的 clientType × RT 行 `client_type`：同上开关，强一致或观察。
+- 账号域一致性：`getRealmByClientType(会话 client_type)` 必须等于会话 realm；不一致时
+  `AUTH_REALM_ENFORCE=true` → **40121**，关闭只记 `[AuthRealmObserve]`。
+- 刷新请求声明的 clientType × RT 行 `client_type`：同上开关，强一致或观察；
+  RT 行的 `client_type` 推导 realm 与行 `realm` 不一致时，`AUTH_REALM_ENFORCE` 单独把关。
 - RT JWT 只签 `{ jti, sid }`（179346）：端与域**不**进 RT payload，以 RT 行的
   `client_type` / `realm` 为权威；轮换继承旧行的端与绝对上限，不因刷新漂移。
   历史 RT（带 `realm` / `ct`）仍可验签，strategy 只取 `sid` / `jti`。
@@ -425,9 +449,12 @@ Device / Sign / CAP 按默认最严档位执行，MFA 保持账号级基线。
 
 三通道共用同一套轮换/撤销：`JwtRefreshGuard` 统一解析 jti，`refresh` 与 `signout` 语义不变。
 **MFA 轮换端点**（`/auth/mfa/verify`、`/system/user/mfa/totp/verify`、
-`/system/user/mfa/webauthn/authenticate/verify`）同样按端返回：Web 回 cookie，非浏览器端在
-body 额外返回新的 `refreshToken` + `clientType`（否则原生端保存的是已撤销旧 jti）。
+`/system/user/mfa/webauthn/authenticate/verify`）与 refresh / OTP 登录共用
+`shouldExposeRefreshTokenInBody`：判据是 **RT 行的 `client_type`**，不是请求自报的
+`x-client-type`。Web / 桌面壳一律只回 cookie（即使声明成 miniapp 也不能从 body 拿到 jti）；
+原生端在 body 额外拿到新的 `refreshToken` + `clientType`（否则保存的是已撤销旧 jti）。
 端侧必须把 jti 放安全存储（不要 localStorage 明文），且不得跨端复制 token。
+响应体与 info 日志都不落 jti 原文：日志里只出现 `digestLogIdentifier(jti)` / 设备键摘要。
 
 #### 3.6.5 会话管理
 
@@ -468,10 +495,13 @@ socket 主动断开已落地：`AuthSessionService.revokeSession` 发 `AUTH_SESS
 前端（admin）拦截器对 40121/40122/40123/40124 统一 `Signout(false)` 并跳登录页（40124 额外提示
 「RT 重用」）；40123 不再出现「toast 但永不登出」。
 
-`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 默认 `false`（观察模式，接受 `1`/`true`）；
-`AUTH_RT_REUSE_GRACE_SECONDS`、`AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN` /
-`AUTH_DEFAULT_ABSOLUTE_TTL_APP`、`AUTH_CLIENT_MAX_SESSIONS` / `AUTH_CLIENT_ON_NEW_LOGIN` /
-`AUTH_CLIENT_REPLACE_SCOPE` 是策略兜底与调参面。
+`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 默认 `false`（观察模式，接受 `1`/`true`）。
+`AUTH_REALM_ENFORCE` 同时作用于登录入口、AT 校验（`validateAccessPayload`，HTTP / WS）与
+refresh 轮换 —— 打开后观察期产生的跨域旧会话不能再续；`AUTH_CLIENT_ENFORCE` 只放宽/收紧
+「请求声明 × 会话/RT 行」的端一致性。`AUTH_RT_REUSE_GRACE_SECONDS`、
+`AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN` / `AUTH_DEFAULT_ABSOLUTE_TTL_APP`、
+`AUTH_CLIENT_MAX_SESSIONS` / `AUTH_CLIENT_ON_NEW_LOGIN` / `AUTH_CLIENT_REPLACE_SCOPE`
+是策略兜底与调参面。
 
 #### 3.6.8 认证领域事件（P2-6）
 
@@ -627,10 +657,15 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   children」，单根无子级时为空数组；前端菜单装配按此形状消费。
 - **visitor 语义（2026-12-11）**：effective 集合含 visitor 时，`/auth/permissions` 下发本
   realm 的 `status=true && show=true` 全量菜单（不靠 `sys_role_menu`），权限串只含只读后缀
-  （`list` / `read` / `tree` / `detail` / `export` / `download` / 读动作 / 监控只读指标）+
-  `app:shared:ali:sts`；`create` / `update` / `delete` / `recover:mine` 等写动作永不并入。
-  `visitor + 业务角色 COMBINE` 为并集（业务角色写权限保留）；SWITCH 当前业务角色不因
-  junction 含 visitor 获得额外只读/页面。AUTHZ-06 不回归。
+  （`list` / `read` / `tree` / `detail` / `export` / `download` / `getDevice` / `getSnapshot` /
+  监控只读指标）+ `app:shared:ali:sts`；`create` / `update` / `delete` / `recover:mine` 等写
+  动作永不并入。`visitor + 业务角色 COMBINE` 为并集（业务角色写权限保留）；SWITCH 当前业务
+  角色不因 junction 含 visitor 获得额外只读/页面。AUTHZ-06 不回归。
+- **P0-B 设备隐私（2026-12-11）**：`getCurrentUser` / `getHistoryUsers` 已从 visitor 只读
+  后缀白名单移除；`/system/device/list`、`/system/device/:id/current-active-user`、
+  `/system/device/:id/history-users` 另挂 root/developer/admin 角色策略 + `VisitorDeny`
+  （visitor-only 40105）。匿名 OTP 注册即使被显式开启，游客也不能读取设备 IP/定位/硬件
+  或「设备 → 用户」映射。
 - **P3-5（已修复）**：webauthn verify 的 simplewebauthn 异常已包装为受控 40000。
 - **P1-15（历史修复，2026-10-28）**：`AUTH:PERMISSIONS` 缓存 TTL 与 AT 有效期同秒数
   （修复前写成 `AT 秒数 * 1000`，30 分钟 AT 实际驻留 ~20.8 天）；P2-3 后该设备维度键已
@@ -654,3 +689,13 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   档位；原生端 Sign/CAP/MFA/Risk/Lock 的 deviceId 仍只读 cookie，安全档位随 P1-8；
   app realm 默认角色与端侧登录同属 P1-8。`AUTH_REALM_ENFORCE` /
   `AUTH_CLIENT_ENFORCE` 默认关闭（观察模式）。
+- **2026-12-11 安全复审修复**：
+  - **P0-C（已修复）**：响应体是否回 RT jti 改按 **RT 行 `client_type`**（`shouldExposeRefreshTokenInBody`）；
+    浏览器自报 `x-client-type: miniapp` 只触发观察日志，body 里不会出现 jti。
+  - **P1（已修复）**：`Refresh Token JTI created` 与 refresh 异常路径的 jti / deviceId
+    全部改 `digestLogIdentifier` 摘要，日志不再出现原文。
+  - **P1（已修复）**：登录 `generateRefreshToken` 删除 revive 分支 —— signout / kick / 改密
+    后同设备重登一律新 jti / 新行，旧 jti 不会复活。
+  - **P1（已修复）**：`POST /app/monitor/user/state` 的已登录声明复用
+    `validateAccessPayload`（会话存在 / 绝对上限 / av），撤销后的 AT 心跳返回 401 而非降级匿名。
+  - **P1-4（已修复）**：`AUTH_REALM_ENFORCE` 同时进入 AT 校验与 refresh 轮换（见 §3.6.1）。

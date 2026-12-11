@@ -1,11 +1,13 @@
 import type { EntityManager } from 'typeorm'
 import { Buffer } from 'node:buffer'
+import { Logger } from '@nestjs/common'
 import {
   WalnutAdminExceptionAuthzVersionStale,
   WalnutAdminExceptionClientMismatch,
   WalnutAdminExceptionDuplicateSignIn,
 } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
+import { digestLogIdentifier } from '../log-privacy'
 import { AuthSharedService } from '../shared.service'
 
 /**
@@ -39,6 +41,8 @@ function makeService(
     realmEnforced?: boolean
     absoluteTtlSeconds?: number
     version?: number
+    jti?: string
+    boundDeviceId?: string
   } = {},
 ) {
   const createAuthSession = vi.fn(async (..._args: unknown[]) => ({
@@ -51,9 +55,9 @@ function makeService(
     if (options.duplicateSignIn === true) {
       throw new WalnutAdminExceptionDuplicateSignIn()
     }
-    return 'jti-1'
+    return options.jti ?? 'jti-1'
   })
-  const bindDeviceForUser = vi.fn(async () => ({ deviceId: DEVICE_ID }))
+  const bindDeviceForUser = vi.fn(async () => ({ deviceId: options.boundDeviceId ?? DEVICE_ID }))
   const unlockOnLoginSuccess = vi.fn(async () => undefined)
   const getVersion = vi.fn(async () => options.version ?? 7)
   const setLiveSnapshot = vi.fn(async () => undefined)
@@ -265,5 +269,32 @@ describe('authSharedService.generateAuthTokens：P0 av 竞态', () => {
     ).resolves.toMatchObject({ refreshTokenJti: 'jti-1' })
 
     expect(mocks.generateJwtAccessToken).toHaveBeenCalledWith(expect.objectContaining({ av: 7 }))
+  })
+})
+
+/**
+ * jti 就是刷新凭据、deviceId 是会话设备键 —— info 日志只允许摘要。
+ * 日志落盘保留 14 天，任何能读日志的人拿到原文即可接管会话。
+ */
+describe('authSharedService.generateAuthTokens：日志隐私', () => {
+  it('info 日志只出现 jti / deviceId 的摘要，不出现原文', async () => {
+    const logSpy = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+    const RAW_JTI = 'raw-refresh-jti-secret'
+    const RAW_DEVICE = 'raw-device-id-secret'
+
+    try {
+      const mocks = makeService({ jti: RAW_JTI, boundDeviceId: RAW_DEVICE })
+
+      await mocks.service.generateAuthTokens(PAYLOAD as never, RAW_DEVICE, EM)
+
+      const messages = logSpy.mock.calls.flatMap((call) => call.map(String)).join('\n')
+
+      expect(messages).toContain(digestLogIdentifier(RAW_JTI))
+      expect(messages).toContain(digestLogIdentifier(RAW_DEVICE))
+      expect(messages).not.toContain(RAW_JTI)
+      expect(messages).not.toContain(RAW_DEVICE)
+    } finally {
+      logSpy.mockRestore()
+    }
   })
 })

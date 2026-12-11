@@ -35,11 +35,16 @@ import {
 import { SysDeviceRepositoryService } from '@walnut-server/system'
 import { AppTokenService } from '@walnut-server/token'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import { ClientPolicyOnNewLogin, ClientPolicyReplaceScope } from '@walnut/contract'
+import {
+  ClientPolicyOnNewLogin,
+  ClientPolicyReplaceScope,
+  getRealmByClientType,
+} from '@walnut/contract'
 import { QueryFailedError } from 'typeorm'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../../client/client-policy.service'
 import { AuthSessionService } from '../../session/session.service'
+import { digestLogIdentifier } from '../../shared/log-privacy'
 import { AuthRefreshTokenEntity } from '../entity/refresh-token.entity'
 import { AuthRefreshRepositoryService } from '../repo/refresh.repo.service'
 
@@ -148,7 +153,10 @@ export class AuthRefreshSharedService {
       caller !== undefined &&
       (target.userId !== caller.userId || target.deviceId !== caller.deviceId)
     ) {
-      this.logger.warn(`Refresh entry denied: RT row owner mismatch (jti=${target.jti})`)
+      // jti 就是刷新凭据：日志只留确定性摘要（可跨日志关联排障，无法还原原文）
+      this.logger.warn(
+        `Refresh entry denied: RT row owner mismatch (jti=${digestLogIdentifier(target.jti)})`,
+      )
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
 
@@ -205,8 +213,9 @@ export class AuthRefreshSharedService {
         // getTokenByJti）完成；这里只负责给出 40124 语义。
         if (em === undefined) {
           this.logger.warn(
-            `[AuthMetrics] rt_reuse_detected: userId=${record.userId}, deviceId=${record.deviceId}, ` +
-              `jti=${record.jti}, successorCreatedAt=${successor.createdAt.toISOString()}`,
+            `[AuthMetrics] rt_reuse_detected: userId=${record.userId}, ` +
+              `deviceId=${digestLogIdentifier(record.deviceId)}, ` +
+              `jti=${digestLogIdentifier(record.jti)}, successorCreatedAt=${successor.createdAt.toISOString()}`,
           )
           this.authAuditService.emit({
             type: WalnutAdminAuthAuditEvent.RT_REUSE_DETECTED,
@@ -229,8 +238,9 @@ export class AuthRefreshSharedService {
           })
         } else {
           this.logger.warn(
-            `[AuthMetrics] rt_reuse_detected_in_tx: userId=${record.userId}, deviceId=${record.deviceId}, ` +
-              `jti=${record.jti} —— 事务回滚后由入口闸门处理撤销`,
+            `[AuthMetrics] rt_reuse_detected_in_tx: userId=${record.userId}, ` +
+              `deviceId=${digestLogIdentifier(record.deviceId)}, ` +
+              `jti=${digestLogIdentifier(record.jti)} —— 事务回滚后由入口闸门处理撤销`,
           )
           this.authAuditService.emit({
             type: WalnutAdminAuthAuditEvent.RT_REUSE_DETECTED,
@@ -391,7 +401,7 @@ export class AuthRefreshSharedService {
   /**
    * @description used to ban unlimited signin duplicate sign-in 判据按「未撤销现役行」存在性：revoke-and-insert 后同维度恒多行
    * （历轮 revoked 旧行），裸 findOne 取行不确定 —— 必须显式筛 revoked=false，否则命中旧行会误放行重复登录。轮换不变量「未撤销行恒恰一行」保证该判据恒自洽。判据是 check-then-act 的读腿，**事务内必须持锁**（与轮换腿的
-   * `findByJti(jti, em, { lock: true })` 同口径）—— 锁把「判现役行 → 插/复活行」串行化，否则两路并发登录各自读到 null 后各插一行，把「恰一行」变成两行。该维度还没有任何行时锁不到行（PG 无间隙锁），由部分唯一索引
+   * `findByJti(jti, em, { lock: true })` 同口径）—— 锁把「判现役行 → INSERT 新行」串行化，否则两路并发登录各自读到 null 后各插一行，把「恰一行」变成两行。该维度还没有任何行时锁不到行（PG 无间隙锁），由部分唯一索引
    * uq_rt_active_device_user 兜底（见 generateRefreshToken 的 23505 翻译）。
    */
   async isCurrentUserInThisDeviceHasSignIn(
@@ -433,7 +443,7 @@ export class AuthRefreshSharedService {
     const dbDevice = await this.deviceRepo.findDeviceByDeviceId(deviceId)
 
     if (!dbDevice) {
-      this.logger.warn(`Refresh denied: device not found (${deviceId})`)
+      this.logger.warn(`Refresh denied: device not found (${digestLogIdentifier(deviceId)})`)
       throw new WalnutAdminExceptionDeviceNotAcceptable()
     }
 
@@ -508,10 +518,9 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * @description generate refresh token and insert into database 并发安全两道闸 1. **读腿持锁**（isCurrentUserInThisDeviceHasSignIn → findActive...({ lock: true })）：
-   * 事务内把「判现役行 → 插/复活行」这组写串行化，正常并发第二路会读到胜者写下的现役行 → 受控 40109；2. **DB 部分唯一索引兜底**（uq_rt_active_device_user，migration 1793370000000）：
-   * 该维度此前没有任何行时读腿锁不到行（PG 无间隙锁），两路并发会同时走到 INSERT ——索引让后到者撞 23505，这里翻译成**同一个**受控 40109，而不是裸露的驱动错误。
-   * 只认这个索引名：uq_jti 冲突是真正的 bug（jti 重复），不能被改写成「重复登录」。读腿（findByDeviceIdAndUserId）也带上 em —— 否则它在事务外读，会看到与锁内判定不一致的快照。
+   * generate refresh token：并发两道闸 —— 读腿持锁把「判现役行 → INSERT」串行化；
+   * 首次插入撞 uq_rt_active_device_user → 40109（只认该索引名，uq_jti 冲突原样暴露）。
+   * **登录一律新 jti / 新行**：不 revive 已撤销历史行，撤销不可逆。
    */
   async generateRefreshToken(
     userId: string,
@@ -531,68 +540,33 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionDuplicateSignIn()
     }
 
-    // revive 只复用**本端**的历史行 —— 同设备另一端更新的行
-    // 不能被改写成当前端（否则 miniapp 会话被劫持为 web、两端共享 jti）。
-    const oldDocument = await this.authRefreshRepo.findByDeviceIdAndUserId(
-      deviceId,
-      userId,
-      em,
-      clientType,
-    )
-
     const expiredAt = AppDayjs()
       .add(this.tokenService.getRefreshTokenExpireSeconds(), 'seconds')
       .toDate()
 
     try {
-      if (oldDocument) {
-        const refreshToken = await this.tokenService.generateJwtRefreshToken(
-          oldDocument.jti,
+      const jti = await this.tokenService.generateJTI()
+      const refreshToken = await this.tokenService.generateJwtRefreshToken(jti, sessionId)
+      const encryptedToken = this.cryptoService.encrypt(refreshToken, this.RT_ENCRYPTION_KEY)
+
+      await this.authRefreshRepo.create(
+        {
+          jti,
+          deviceId,
+          encryptedToken,
+          userId,
+          expiredAt,
           sessionId,
-        )
-        const encryptedToken = this.cryptoService.encrypt(refreshToken, this.RT_ENCRYPTION_KEY)
+          clientType,
+          realm,
+          ...(options?.absoluteExpiresAt !== undefined
+            ? { absoluteExpiresAt: options.absoluteExpiresAt }
+            : {}),
+        },
+        em,
+      )
 
-        await this.authRefreshRepo.saveRefreshTokenDoc(
-          oldDocument,
-          {
-            expiredAt,
-            encryptedToken,
-            revoked: false,
-            sessionId,
-            clientType,
-            realm,
-            ...(options?.absoluteExpiresAt !== undefined
-              ? { absoluteExpiresAt: options.absoluteExpiresAt }
-              : {}),
-          },
-          em,
-        )
-
-        return oldDocument.jti
-      } else {
-        const jti = await this.tokenService.generateJTI()
-        const refreshToken = await this.tokenService.generateJwtRefreshToken(jti, sessionId)
-        const encryptedToken = this.cryptoService.encrypt(refreshToken, this.RT_ENCRYPTION_KEY)
-
-        await this.authRefreshRepo.create(
-          {
-            jti,
-            deviceId,
-            encryptedToken,
-            userId,
-            expiredAt,
-            sessionId,
-            clientType,
-            realm,
-            ...(options?.absoluteExpiresAt !== undefined
-              ? { absoluteExpiresAt: options.absoluteExpiresAt }
-              : {}),
-          },
-          em,
-        )
-
-        return jti
-      }
+      return jti
     } catch (error) {
       if (isActiveRefreshTokenUniqueViolation(error)) {
         throw new WalnutAdminExceptionDuplicateSignIn()
@@ -771,16 +745,17 @@ export class AuthRefreshSharedService {
     }
 
     if (record.userId !== expectedUserId || record.deviceId !== deviceId) {
-      this.logger.warn(`MFA refresh rotation denied: RT row owner mismatch (jti=${record.jti})`)
+      this.logger.warn(
+        `MFA refresh rotation denied: RT row owner mismatch (jti=${digestLogIdentifier(record.jti)})`,
+      )
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
   }
 
   /**
-   * 轮换 AT/RT：单 em 单事务（PG），锁内校验旧行 → 置撤销（rotate）→ INSERT 新行；
-   * 旧 jti 行级永久作废，重放被「已撤销」拦下。返回的新 jti 必须回种 RT_JTI cookie，
-   * 否则下次 refresh 必 40102。MFA 链用 `options.userId` 绑定 RT 归属（不一致 40102，
-   * legacy sid NULL 拒绝轮换 40101）。
+   * 轮换 AT/RT（单 em 单事务）：锁内校验旧行 → 置撤销（rotate）→ INSERT 新行；
+   * 返回新 jti（回种 cookie）与 RT 行 client_type（决定响应体是否回 jti）。
+   * MFA 链用 `options.userId` 绑定 RT 归属（不一致 40102，legacy sid NULL 40101）。
    */
   async getNewAccessToken(
     jti: string,
@@ -792,7 +767,7 @@ export class AuthRefreshSharedService {
       /** 仅持 AT 的调用方 userId（MFA verify 链）；refresh 链不传 */
       userId?: string
     },
-  ): Promise<{ accessToken: string; jti: string }> {
+  ): Promise<{ accessToken: string; jti: string; clientType: IWalnutAdminClientType }> {
     // 绝对过期的撤销必须在事务**外**完成 —— 事务内写后抛错会整体
     // 回滚，撤销落不了库（旧实现）。这里先用非事务读判一次，命中即撤 RT + 会话并 40123。
     const preCheck = await this.authRefreshRepo.findByJti(jti)
@@ -850,7 +825,7 @@ export class AuthRefreshSharedService {
       normalizeSessionId(record.sessionId) !== normalizeSessionId(sessionId)
     ) {
       this.logger.warn(
-        `Refresh denied: session mismatch (jti=${record.jti}, rowSession=${record.sessionId}, tokenSession=${sessionId})`,
+        `Refresh denied: session mismatch (jti=${digestLogIdentifier(record.jti)}, rowSession=${record.sessionId}, tokenSession=${sessionId})`,
       )
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
@@ -860,7 +835,7 @@ export class AuthRefreshSharedService {
     // 返回 40101 引导客户端先走一次 refresh：updateRefreshToken 会用 RT JWT 的 sid 回填该列，之后 MFA verify 即可正常轮换。
     if (options?.userId !== undefined && record.sessionId === null) {
       this.logger.warn(
-        `MFA refresh rotation denied: legacy RT row without session_id (jti=${record.jti})`,
+        `MFA refresh rotation denied: legacy RT row without session_id (jti=${digestLogIdentifier(record.jti)})`,
       )
       throw new WalnutAdminExceptionAccessTokenExpired()
     }
@@ -877,14 +852,14 @@ export class AuthRefreshSharedService {
 
       if (!shareAllowed && this.clientPolicyService.isClientEnforced()) {
         this.logger.warn(
-          `Refresh denied: client mismatch (jti=${record.jti}, rowClient=${rowClientType}, requested=${options.clientType})`,
+          `Refresh denied: client mismatch (jti=${digestLogIdentifier(record.jti)}, rowClient=${rowClientType}, requested=${options.clientType})`,
         )
         throw new WalnutAdminExceptionClientMismatch()
       }
 
       if (!shareAllowed) {
         this.logger.warn(
-          `[AuthClientObserve] refresh client mismatch (jti=${record.jti}, rowClient=${rowClientType}, requested=${options.clientType})`,
+          `[AuthClientObserve] refresh client mismatch (jti=${digestLogIdentifier(record.jti)}, rowClient=${rowClientType}, requested=${options.clientType})`,
         )
       }
     }
@@ -892,6 +867,22 @@ export class AuthRefreshSharedService {
     // 端被停用（policy.status=false）后旧 RT 不得继续换发 ——
     // 否则“停用端”只影响新登录，旧会话仍能刷到绝对 TTL。
     const rowRealm = record.realm ?? 'admin'
+
+    // 账号域一致性：`(realm, client_type)` 是登录快照；观察模式允许两列不一致，
+    // 强制模式必须拒绝，否则跨域旧会话在开关打开后仍能续到绝对上限。
+    // share_token 只放宽请求声明与行不一致，不改 realm 绑定。
+    const derivedRealm = getRealmByClientType(rowClientType)
+    if (derivedRealm !== rowRealm) {
+      const detail =
+        `refresh realm mismatch: jti=${digestLogIdentifier(record.jti)}, rowRealm=${rowRealm}, ` +
+        `derivedRealm=${derivedRealm}, rowClient=${rowClientType}`
+      if (this.clientPolicyService.isRealmEnforced()) {
+        this.logger.warn(`Refresh denied by AUTH_REALM_ENFORCE: ${detail}`)
+        throw new WalnutAdminExceptionClientMismatch()
+      }
+      this.logger.warn(`[AuthRealmObserve] ${detail}`)
+    }
+
     const policy = await this.clientPolicyService.resolve(rowRealm, rowClientType)
     if (!policy.status) {
       throw new WalnutAdminExceptionClientNotAllowed()
@@ -1001,7 +992,8 @@ export class AuthRefreshSharedService {
       )
     }
 
-    // return access token + new jti（调用方据此回种 RT_JTI cookie）
-    return { accessToken, jti: newJti }
+    // return access token + new jti（调用方据此回种 RT_JTI cookie）+ RT 行的
+    // client_type（响应体是否回 jti 的判据 —— 服务端权威值，不是客户端自报）
+    return { accessToken, jti: newJti, clientType: rowClientType }
   }
 }

@@ -10,6 +10,7 @@ import {
   OtpSettingService,
   OtpVerifyDTO,
   resolveClientContext,
+  shouldExposeRefreshTokenInBody,
   WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
 
@@ -80,13 +81,12 @@ export class OtpController {
     // 的浏览器/桌面壳。否则 admin 用户可自报 miniapp 选到另一端的策略。
     assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
 
-    const { accessToken, refreshTokenJti, authSessionKey } = await this.otpService.authWithOtp(
-      payload.identifier,
-      user,
-      deviceId,
-      ctx.em,
-      clientContext,
-    )
+    const {
+      accessToken,
+      refreshTokenJti,
+      clientType: rowClientType,
+      authSessionKey,
+    } = await this.otpService.authWithOtp(payload.identifier, user, deviceId, ctx.em, clientContext)
 
     // Mark identity as verified after successful OTP validation
     await this.userIdentitySharedService.verifyIdentity(
@@ -99,12 +99,12 @@ export class OtpController {
     // Set refresh token jti to cookie（Web/桌面壳）
     this.authCookieService.setRTJtiCookie(req, refreshTokenJti)
 
-    // 非浏览器端额外把 jti 放响应体（端侧安全存储，刷新走 X-Refresh-Token）
+    // 是否回 body 只看 RT 行的 client_type（与轮换端点同一条 helper；浏览器一律不回）
     return new AuthSuccessDTO({
       accessToken,
       sessionKey: authSessionKey,
-      clientType: clientContext.clientType,
-      ...(clientContext.isBrowser ? {} : { refreshToken: refreshTokenJti }),
+      clientType: rowClientType,
+      ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: refreshTokenJti } : {}),
     })
   }
 }

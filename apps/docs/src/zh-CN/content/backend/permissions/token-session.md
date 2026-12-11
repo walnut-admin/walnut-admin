@@ -60,23 +60,25 @@ interface IWalnutAdminRefreshTokenPayload {
 
 ## 3. 接口清单 {#endpoints}
 
-| 方法 / 路径                                          | 守卫要点                                                                       | 说明                                                                                                                                                               |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| POST `/auth/refresh`                                 | Lock/Sign/MFA/JWT Free + `JwtRefreshGuard` + `@WalnutTx()`；**Device 不 Free** | 用 RT jti 换新 AT；RT 支持 cookie → `x-refresh-token` → `body.refreshToken` 三通道；浏览器端回种 cookie，非浏览器端响应体回 `refreshToken`；封禁/锁定设备不得续 AT |
-| POST `/auth/signout`                                 | SignFree + JwtFree + DeviceFree + `JwtRefreshGuard` + `@WalnutTx()`            | 身份由 RT 行给出，AT 过期也能登出；只撤本 `(user, device, client_type)` 的 RT 与当前 sid 会话，另清本设备 MFA verified 与风险结果                                  |
-| GET `/auth/sessions`                                 | 全链（登录即可）；`realm` / `clientType` / `deviceId` 可选过滤                 | 列本人现役会话：`sid`、`deviceId`、`clientType`、`realm`、`current`、`expiresAt`、`absoluteExpiresAt`                                                              |
-| DELETE `/auth/sessions/:sid`                         | 全链 + `@WalnutTx()`                                                           | 按会话踢下线：只撤该 sid 所属 `(user, device, client_type)` 的 RT 行，同设备其他端保留；after-commit 删该 sid 会话键；下一次请求 40101                             |
-| POST `/auth/sessions/revoke-all`                     | 全链 + `@WalnutTx()`                                                           | 全端登出；`keepCurrent=true` 保留当前会话（“退出其他设备”），返回 `{ revoked }`                                                                                    |
-| POST `/auth/mfa/verify`                              | MFAFree + LockFree + `@WalnutTx()`                                             | 首次绑定 MFA 的收尾；成功后同样轮换 RT（见 [MFA](./mfa.md)）                                                                                                       |
-| POST `/system/user/mfa/totp/verify`                  | MFAFree + LockFree + `@WalnutTx()`                                             | 真 TOTP 码校验成功后轮换 RT                                                                                                                                        |
-| POST `/system/user/mfa/webauthn/authenticate/verify` | MFAFree + LockFree + `@WalnutTx()`                                             | WebAuthn 断言成功后轮换 RT                                                                                                                                         |
-| DELETE `/system/user/device/force-quit/:deviceId` 等 | 全链                                                                           | 自助踢其他设备：撤目标 `(user, device)` 全部端 RT + 清设备会话/MFA 缓存                                                                                            |
-| PATCH `/system/device/:id/{lock,unlock,ban,unban}`   | 全链 + `system:device:*`                                                       | 封禁 = 踢下线：撤该设备上所有用户的 RT 并断 WS                                                                                                                     |
+| 方法 / 路径                                          | 守卫要点                                                                       | 说明                                                                                                                                                                                        |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST `/auth/refresh`                                 | Lock/Sign/MFA/JWT Free + `JwtRefreshGuard` + `@WalnutTx()`；**Device 不 Free** | 用 RT jti 换新 AT；RT 支持 cookie → `x-refresh-token` → `body.refreshToken` 三通道；浏览器端回种 cookie，body 是否回 `refreshToken` 按 **RT 行 `client_type`** 判定；封禁/锁定设备不得续 AT |
+| POST `/auth/signout`                                 | SignFree + JwtFree + DeviceFree + `JwtRefreshGuard` + `@WalnutTx()`            | 身份由 RT 行给出，AT 过期也能登出；只撤本 `(user, device, client_type)` 的 RT 与当前 sid 会话，另清本设备 MFA verified 与风险结果                                                           |
+| GET `/auth/sessions`                                 | 全链（登录即可）；`realm` / `clientType` / `deviceId` 可选过滤                 | 列本人现役会话：`sid`、`deviceId`、`clientType`、`realm`、`current`、`expiresAt`、`absoluteExpiresAt`                                                                                       |
+| DELETE `/auth/sessions/:sid`                         | 全链 + `@WalnutTx()`                                                           | 按会话踢下线：只撤该 sid 所属 `(user, device, client_type)` 的 RT 行，同设备其他端保留；after-commit 删该 sid 会话键；下一次请求 40101                                                      |
+| POST `/auth/sessions/revoke-all`                     | 全链 + `@WalnutTx()`                                                           | 全端登出；`keepCurrent=true` 保留当前会话（“退出其他设备”），返回 `{ revoked }`                                                                                                             |
+| POST `/auth/mfa/verify`                              | MFAFree + LockFree + `@WalnutTx()`                                             | 首次绑定 MFA 的收尾；成功后同样轮换 RT（见 [MFA](./mfa.md)）                                                                                                                                |
+| POST `/system/user/mfa/totp/verify`                  | MFAFree + LockFree + `@WalnutTx()`                                             | 真 TOTP 码校验成功后轮换 RT                                                                                                                                                                 |
+| POST `/system/user/mfa/webauthn/authenticate/verify` | MFAFree + LockFree + `@WalnutTx()`                                             | WebAuthn 断言成功后轮换 RT                                                                                                                                                                  |
+| DELETE `/system/user/device/force-quit/:deviceId` 等 | 全链                                                                           | 自助踢其他设备：撤目标 `(user, device)` 全部端 RT + 清设备会话/MFA 缓存                                                                                                                     |
+| PATCH `/system/device/:id/{lock,unlock,ban,unban}`   | 全链 + `system:device:*`                                                       | 封禁 = 踢下线：撤该设备上所有用户的 RT 并断 WS                                                                                                                                              |
 
 > 四个会轮换 RT 的入口：`/auth/refresh`、`/auth/mfa/verify`、`/system/user/mfa/totp/verify`、
 > `/system/user/mfa/webauthn/authenticate/verify`。它们**统一**回种新 `RT_JTI` cookie，并
-> 对非浏览器端在响应体回传 `refreshToken`（新 jti）+ `clientType`（与 OTP / 登录同形）；
-> 漏回种 / 漏回 body 会让客户端下次刷新拿旧 jti，必然 40102。
+> 对**原生端**在响应体回传 `refreshToken`（新 jti）+ `clientType`。响应体是否回 jti 只看
+> **RT 行的 `client_type`**（`shouldExposeRefreshTokenInBody`，OTP 登录同一条 helper）：
+> 浏览器 / 桌面壳一律只走 cookie，即使请求自报 `x-client-type: miniapp`；自报不能再把
+> HttpOnly RT 变成 body 明文（P0-C）。漏回种 / 漏回 body 会让客户端下次刷新拿旧 jti，必然 40102。
 
 ### 3.1 `AuthRefreshEntryGuard` 与 RT-01 调用者绑定 {#rt-01}
 
@@ -136,7 +138,19 @@ sequenceDiagram
 - 行锁把「读校验 + 撤销 + 插入」串行化，保证同 `(user, device, client_type)` 不会出现两条未撤销行；**恰一路成功由行级撤销保证**，不依赖两个请求同时到达的时序假设。`179345` 迁移把现役行唯一索引从 `(user_id, device_id)` 改为三列，同设备可并存 web / 桌面 / 小程序 / App 会话。
 - 绝对上限（`auth_refresh_token.absolute_expires_at`）在轮换中**不重置**：滑动 TTL 可以续，绝对上限到点后 refresh 返回 40123、JWT 层也会撤销会话并拒绝。默认 admin realm 7 天、app realm 30 天，按 `auth_client_policy` 可配。
 - 跨端混用：请求声明的 `clientType` 与 RT 行不一致时，只有 `auth_client_policy.share_token=true` 且 realm 一致才放行；否则 `AUTH_CLIENT_ENFORCE` 开启返回 40121，默认观察模式只打 `[AuthClientObserve]`。
+- **账号域强一致（`AUTH_REALM_ENFORCE`）**：refresh 轮换还会校验
+  `getRealmByClientType(RT 行 client_type) === 行 realm`；强制模式返回 40121，观察模式只打
+  `[AuthRealmObserve]`。同一判据也在 `validateAccessPayload`（HTTP / WS 每次带 AT 的请求）
+  执行 —— 观察期留下的跨域旧会话在开关打开后不能继续用旧 AT / 续 RT。
+- **登录不 revive**：`generateRefreshToken` 在「无现役行」时**一律新 jti / 新行**，不再把
+  历史 `revoked` 行翻回 `revoked=false`。signout / kick / 改密撤销的旧 jti 因此不可逆；
+  同设备重登后，旧 `RT_JTI` cookie 再提交只会 40102。
+- **日志隐私**：登录 / 轮换 / 异常路径的 info / warn 日志只出现 `digestLogIdentifier(jti)` 与
+  设备键摘要；jti 是完整刷新凭据，原文不落日志（日志留存 14 天）。
 - **legacy 行（`session_id = NULL`）**：refresh 轮换时回填；在回填前按 sid 精确踢人只能退化为按设备撤。legacy 行也不接受 MFA 轮换（40101，先走一次 refresh 回填）。
+- **匿名心跳的已登录声明**：`POST /app/monitor/user/state` 对携带的 AT 复用
+  `validateAccessPayload`（会话存在 / 绝对上限 / av），撤销后的 AT 返回 401，不再降级为匿名
+  心跳继续把 `user_id` 写进监控行。
 
 ### 4.1 会话管理：列表、按 sid 踢、全端登出 {#session-management}
 
@@ -178,18 +192,18 @@ sequenceDiagram
 
 ## 5. 失败模式与撤销范围 {#errors}
 
-| 码            | 含义               | 触发与处置                                                                                                                         |
-| ------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 40101         | AT 过期/会话不存在 | JWT 验签失败、AT 过期、`AUTH:SESSIONS` 查无（登出/踢人/按 sid 撤会话后也走这里）；客户端走刷新。注意绝对上限不是 40101，而是 40123 |
-| 40102         | RT 过期/已撤销     | 行不存在、行已过期、设备不匹配、行 `session_id` 与 RT `sid` 不一致；旧 jti 在 reuse 宽限期内也按此处理                             |
-| 40104         | 账号被禁止登录     | 用户禁用、当前角色停用、COMBINE 全角色停用                                                                                         |
-| 40109         | 重复认证           | `on_new_login=reject` 且同 `(userId, deviceId, clientType)` 已有现役 RT；先登出或换设备                                            |
-| 40120         | 授权版本落后       | 角色/状态/改密/全端登出变更后旧 AT 的 `av` 落后；强制刷新后重拉权限                                                                |
-| 40121         | 端不匹配           | AT/RT 的 `realm` / `ct` 与会话/RT 行不一致；`AUTH_CLIENT_ENFORCE` 开启时拒绝，默认观察模式只告警                                   |
-| 40122         | 端不被允许         | 登录入口白名单不允许该 `clientType`（如 OPAQUE 收到 `miniapp`）；或策略 `status=false`（端被停用）                                 |
-| 40123         | 会话绝对过期       | `absolute_expires_at` 到点；滑动 TTL 仍有效也不能续，撤销该设备该端 RT + 当前 sid 会话                                             |
-| 40124         | RT 重用            | 旧 jti 超过 `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）被重放；撤销该设备全部端会话并打 `[AuthMetrics] rt_reuse_detected`          |
-| 40606 / 40607 | 设备锁定/封禁      | 刷新链不再 DeviceFree；封禁设备不能续 AT                                                                                           |
+| 码            | 含义               | 触发与处置                                                                                                                                                                                             |
+| ------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 40101         | AT 过期/会话不存在 | JWT 验签失败、AT 过期、`AUTH:SESSIONS` 查无（登出/踢人/按 sid 撤会话后也走这里）；客户端走刷新。注意绝对上限不是 40101，而是 40123                                                                     |
+| 40102         | RT 过期/已撤销     | 行不存在、行已过期、设备不匹配、行 `session_id` 与 RT `sid` 不一致；旧 jti 在 reuse 宽限期内也按此处理                                                                                                 |
+| 40104         | 账号被禁止登录     | 用户禁用、当前角色停用、COMBINE 全角色停用                                                                                                                                                             |
+| 40109         | 重复认证           | `on_new_login=reject` 且同 `(userId, deviceId, clientType)` 已有现役 RT；先登出或换设备                                                                                                                |
+| 40120         | 授权版本落后       | 角色/状态/改密/全端登出变更后旧 AT 的 `av` 落后；强制刷新后重拉权限                                                                                                                                    |
+| 40121         | 端/域不匹配        | AT/RT 的 `realm` / `ct` 与会话/RT 行不一致（`AUTH_CLIENT_ENFORCE`）；或 `getRealmByClientType(ct)` 与会话/行 realm 不一致（`AUTH_REALM_ENFORCE`，登录 / AT 校验 / refresh 三处都拦）；关闭时只观察告警 |
+| 40122         | 端不被允许         | 登录入口白名单不允许该 `clientType`（如 OPAQUE 收到 `miniapp`）；或策略 `status=false`（端被停用）                                                                                                     |
+| 40123         | 会话绝对过期       | `absolute_expires_at` 到点；滑动 TTL 仍有效也不能续，撤销该设备该端 RT + 当前 sid 会话                                                                                                                 |
+| 40124         | RT 重用            | 旧 jti 超过 `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）被重放；撤销该设备全部端会话并打 `[AuthMetrics] rt_reuse_detected`                                                                              |
+| 40606 / 40607 | 设备锁定/封禁      | 刷新链不再 DeviceFree；封禁设备不能续 AT                                                                                                                                                               |
 
 ### 5.1 登出与踢人的撤销范围 {#revocation-matrix}
 
@@ -203,12 +217,12 @@ sequenceDiagram
 
 ## 6. 测试覆盖 {#tests}
 
-| 层         | 文件                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API        | `apps/server/apps/api/test/api/auth/auth-p1.api-spec.ts`（会话 list / revoke-all）、`auth-session.api-spec.ts`、`authz-p0.api-spec.ts`、`jwt-guard.api-spec.ts`、`api/platform/guard-matrix.api-spec.ts`                                                                                                                                                                                              |
-| 集成（PG） | `apps/server/apps/api/test/integration/auth/auth.refresh-token.pg.int-spec.ts`、`auth.login-chain.pg.int-spec.ts`                                                                                                                                                                                                                                                                                     |
-| 纯单测     | `apps/server/libs/auth/src/modules/refresh/shared/__tests__/refresh.reuse.spec.ts`、`refresh.shared.service.spec.ts`、`apps/server/libs/auth/src/modules/session/__tests__/session-management.service.spec.ts`、`session.service.spec.ts`、`apps/server/libs/auth/src/modules/jwt/__tests__/jwt-access.strategy.spec.ts`、`apps/server/libs/auth/src/modules/shared/__tests__/shared.service.spec.ts` |
-| 架构漂移   | `apps/server/apps/api/test/architecture/guard-order.drift.spec.ts`（全局 Guard 顺序）                                                                                                                                                                                                                                                                                                                 |
+| 层         | 文件                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API        | `apps/server/apps/api/test/api/auth/auth-p1.api-spec.ts`（会话 list / revoke-all）、`auth-session.api-spec.ts`、`authz-p0.api-spec.ts`、`jwt-guard.api-spec.ts`、`refresh-rotation.api-spec.ts`（浏览器自报 miniapp 不回 body jti / signout 后重登新 jti）、`api/app/monitor/user/monitor-user.api-spec.ts`（撤销后心跳 401）、`api/platform/guard-matrix.api-spec.ts`                                                                                                                                                                                                                    |
+| 集成（PG） | `apps/server/apps/api/test/integration/auth/auth.refresh-token.pg.int-spec.ts`、`auth.login-chain.pg.int-spec.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 纯单测     | `apps/server/libs/auth/src/modules/refresh/shared/__tests__/refresh.reuse.spec.ts`（含 `AUTH_REALM_ENFORCE` 两态）、`refresh.shared.service.spec.ts`（登录不 revive + 日志摘要）、`apps/server/libs/auth/src/modules/session/__tests__/session-management.service.spec.ts`、`session.service.spec.ts`、`apps/server/libs/auth/src/modules/jwt/__tests__/jwt-access.strategy.spec.ts`（realm enforce 两态）、`apps/server/libs/auth/src/modules/shared/__tests__/shared.service.spec.ts`（日志不含 jti 原文）、`apps/server/libs/auth/src/modules/client/__tests__/client-context.spec.ts` |
+| 架构漂移   | `apps/server/apps/api/test/architecture/guard-order.drift.spec.ts`（全局 Guard 顺序）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ## 7. 关联 ADR 与计划 {#related}
 

@@ -273,9 +273,8 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
         'x-client-type': ClientType.ADMIN_DESKTOP,
       })
       expectOk(allowed, 'refresh with share_token')
-      expect(bodyOf<{ clientType?: string }>(allowed).data.clientType).toBe(
-        ClientType.ADMIN_DESKTOP,
-      )
+      // share 只放宽校验，不迁移会话归属：响应 clientType 与 AT claims 一样取 **RT 行**
+      expect(bodyOf<{ clientType?: string }>(allowed).data.clientType).toBe(ClientType.ADMIN_WEB)
       // 行上的端不被声明改写：share 只放宽校验，不迁移会话归属
       const after = await api.pgDataSource.query<Array<{ client_type: string }>>(
         `SELECT client_type FROM auth_refresh_token

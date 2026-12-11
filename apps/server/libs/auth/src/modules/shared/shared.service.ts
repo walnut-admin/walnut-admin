@@ -14,6 +14,7 @@ import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit
 import { AuthClientPolicyService } from '../client/client-policy.service'
 import { AuthRefreshSharedService } from '../refresh/shared/refresh.shared.service'
 import { AuthSessionService } from '../session/session.service'
+import { digestLogIdentifier } from './log-privacy'
 
 /**
  * refresh 写腿（generateRefreshToken）迁 PG —— 事务句柄
@@ -147,7 +148,11 @@ export class AuthSharedService {
       }
       throw error
     }
-    this.logger.log(`Refresh Token JTI created, refreshTokenJti: ${refreshTokenJti}`)
+    // jti 就是刷新凭据、deviceId 是会话设备键：info 日志只留摘要（确定性可关联，
+    // 无法从日志还原原文）。日志留存 14 天，原文等于把会话交给任何能读日志的人。
+    this.logger.log(
+      `Refresh Token JTI created, refreshTokenJti: ${digestLogIdentifier(refreshTokenJti)}`,
+    )
 
     // 4. bind current device to user
     // user_device 写腿收进同一 PG 事务 —— refresh（步骤 3）与设备绑定
@@ -157,7 +162,7 @@ export class AuthSharedService {
       deviceId,
       em,
     )
-    this.logger.log(`User Device bound, deviceId: ${bindedDevice.deviceId}`)
+    this.logger.log(`User Device bound, deviceId: ${digestLogIdentifier(bindedDevice.deviceId)}`)
 
     // 5. I3 方案②（L1）：完整登录 = 身份重新证明 ⇒ 按 lockCrossDevice 自动解锁。放在设备绑定之后（单设备分支要更新本设备行）；所有登录通道（OPAQUE / OTP / Google / GitHub / Gitee）都经过本方法，语义同构。
     // DuplicateSignIn 组合：同 (userId, deviceId) 有现役 RT 时步骤 3 已抛 40109，
@@ -197,6 +202,13 @@ export class AuthSharedService {
       reason: 'sign-in',
     })
 
-    return { accessToken, refreshTokenJti, authSessionKey: authSessionKey.toString('base64') }
+    // clientType 是本次写入 RT 行的端类型 —— 登录端点据此判定响应体是否回 jti
+    // （与轮换端点同一条 helper 口径）。
+    return {
+      accessToken,
+      refreshTokenJti,
+      clientType: context.clientType,
+      authSessionKey: authSessionKey.toString('base64'),
+    }
   }
 }

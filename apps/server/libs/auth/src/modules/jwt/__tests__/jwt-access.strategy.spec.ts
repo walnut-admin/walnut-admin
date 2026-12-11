@@ -1,12 +1,14 @@
 import { Buffer } from 'node:buffer'
+import { Logger } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import {
   WalnutAdminExceptionAccessTokenExpired,
   WalnutAdminExceptionAuthzVersionStale,
+  WalnutAdminExceptionClientMismatch,
 } from '@walnut-server/exceptions/business/auth'
 import { Role } from '@walnut/contract'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { JwtAccessGuard } from '../jwt-access.guard'
 import { JwtAccessTokenStrategy } from '../jwt-access.strategy'
 
@@ -32,13 +34,24 @@ interface IAuthzStub {
   snapshot: Record<string, unknown> | null
 }
 
-function createStrategy(options: { sessionHash?: boolean; authz?: Partial<IAuthzStub> } = {}) {
+function createStrategy(
+  options: {
+    sessionHash?: boolean
+    session?: { realm?: string; clientType?: string }
+    realmEnforced?: boolean
+    authz?: Partial<IAuthzStub>
+  } = {},
+) {
   const configService = { get: () => ACCESS_SECRET }
   // 默认：会话键 miss → 签名层通过后表现为 validate 抛 40101
   const sessionService = {
     getAuthSessionRecord: async () =>
       options.sessionHash === true
-        ? { authSessionKeyHash: Buffer.from('hash'), realm: 'admin', clientType: 'admin-web' }
+        ? {
+            authSessionKeyHash: Buffer.from('hash'),
+            realm: options.session?.realm ?? 'admin',
+            clientType: options.session?.clientType ?? 'admin-web',
+          }
         : null,
   }
   const versionChecks: Array<{ userId: string; av: number | undefined }> = []
@@ -55,7 +68,11 @@ function createStrategy(options: { sessionHash?: boolean; authz?: Partial<IAuthz
       configService as never,
       sessionService as never,
       authzService as never,
-      { isClientEnforced: () => false, isShareTokenAllowed: async () => false } as never,
+      {
+        isClientEnforced: () => false,
+        isShareTokenAllowed: async () => false,
+        isRealmEnforced: () => options.realmEnforced === true,
+      } as never,
     ),
     versionChecks,
   }
@@ -174,6 +191,58 @@ describe('jwt-access.strategy：P0-2 授权版本（撤销窗口）', () => {
     expect(outcome.kind).toBe('error')
     expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionAccessTokenExpired)
     expect(versionChecks).toEqual([])
+  })
+})
+
+describe('jwt-access.strategy：AUTH_REALM_ENFORCE（P1-4）', () => {
+  // 观察期可能落下的跨域会话：入口 admin、声明 miniapp（two 列不一致）
+  const crossRealmSession = { realm: 'admin', clientType: 'miniapp' }
+  const crossRealmPayload = { ...BASE_PAYLOAD, realm: 'admin', ct: 'miniapp' }
+
+  it('观察模式（默认）：client_type 推导 realm ≠ 会话 realm → 只告警并放行', async () => {
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    try {
+      const { strategy } = createStrategy({ sessionHash: true, session: crossRealmSession })
+
+      const outcome = await authenticate(strategy, crossRealmPayload)
+
+      expect(outcome.kind).toBe('success')
+      expect(warnSpy.mock.calls.flatMap((call) => call.map(String)).join('\n')).toContain(
+        '[AuthRealmObserve]',
+      )
+    } finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('强制模式：跨域旧会话的 AT → 40121 CLIENT_MISMATCH', async () => {
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      session: crossRealmSession,
+      realmEnforced: true,
+    })
+
+    const outcome = await authenticate(strategy, crossRealmPayload)
+
+    expect(outcome.kind).toBe('error')
+    expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
+  })
+
+  it('强制模式下 realm 与 client_type 一致 → 放行', async () => {
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      session: { realm: 'app', clientType: 'miniapp' },
+      realmEnforced: true,
+    })
+
+    const outcome = await authenticate(strategy, {
+      ...BASE_PAYLOAD,
+      realm: 'app',
+      ct: 'miniapp',
+    })
+
+    expect(outcome.kind).toBe('success')
   })
 })
 

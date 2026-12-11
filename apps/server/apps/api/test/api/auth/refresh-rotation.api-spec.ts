@@ -153,6 +153,33 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
     expect(revoked).toEqual([{ revoke_reason: 'rotate' }])
   })
 
+  it('P0-C：浏览器自报 miniapp —— 响应体仍不回 refreshToken（按 RT 行 client_type）', async () => {
+    const [before] = await activeRows()
+    if (before === undefined) throw new Error('active RT row missing')
+
+    // 自报端不改变登录时写下的 RT 行 client_type（admin-web）；响应体判据只看行值
+    api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+    const res = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
+      'x-refresh-token': before.jti,
+      'x-device-id': api.deviceId,
+      'x-client-type': 'miniapp',
+    })
+    expectOk(res, 'refresh with declared miniapp')
+
+    const data = bodyOf<{ clientType?: string; refreshToken?: string }>(res).data
+    expect(data.clientType).toBe('admin-web')
+    expect(Object.hasOwn(data, 'refreshToken')).toBe(false)
+
+    const rows: Array<{ client_type: string; jti: string }> = await api.pgDataSource.query(
+      `SELECT client_type, jti FROM auth_refresh_token
+        WHERE user_id = $1 AND device_id = $2 AND revoked = false`,
+      [fixture.userId, api.deviceId],
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.client_type).toBe('admin-web')
+    expect(rows[0]?.jti).not.toBe(before.jti)
+  })
+
   it('body 通道：body.refreshToken 轮换成功（cookie 不在场时生效）', async () => {
     const [before] = await activeRows()
     if (before === undefined) throw new Error('active RT row missing')
@@ -166,6 +193,55 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
     const active = await activeRows()
     expect(active).toHaveLength(1)
     expect(active[0]?.jti).not.toBe(before.jti)
+  })
+
+  it('P1-5：signout 后同设备重登 —— 必须新 jti，旧 jti 不复活', async () => {
+    const [before] = await activeRows()
+    if (before === undefined) throw new Error('active RT row missing')
+
+    expectOk(await api.root('POST', api.apiPath('/auth/signout')), 'signout before re-login')
+    api.setAuth(null)
+
+    const revokedBefore: Array<{ revoked: boolean; revoke_reason: string | null }> =
+      await api.pgDataSource.query(
+        'SELECT revoked, revoke_reason FROM auth_refresh_token WHERE jti = $1',
+        [before.jti],
+      )
+    expect(revokedBefore[0]?.revoked).toBe(true)
+
+    // 同设备（同 DEVICE_ID cookie）重新登录：登录链只 INSERT 新行，不再 revive 旧 jti
+    const tokens = await performHttpOpaqueLogin(api, app, fixture)
+    api.setAuth(tokens)
+    await api.seedMfaVerifiedCache(fixture.userId)
+
+    const [after] = await activeRows()
+    expect(after?.jti).toBeTruthy()
+    expect(after?.jti).not.toBe(before.jti)
+
+    // 旧 jti 仍是撤销行（撤销不可逆），拿它刷新只能 40102
+    const revokedAfter: Array<{ revoked: boolean }> = await api.pgDataSource.query(
+      'SELECT revoked FROM auth_refresh_token WHERE jti = $1',
+      [before.jti],
+    )
+    expect(revokedAfter[0]?.revoked).toBe(true)
+
+    // 去掉新会话的 RT cookie，强制走 x-refresh-token 通道提交旧 jti；
+    // 用 finally 还原新会话的 cookie，避免后续用例在「无 RT」状态上误判。
+    const liveRtCookie = api.getCookie(WalnutAdminConstCookieKeys.RT_JTI)
+    api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+    try {
+      const replay = await api.anonWithHeaders('POST', api.apiPath('/auth/refresh'), undefined, {
+        'x-refresh-token': before.jti,
+        'x-device-id': api.deviceId,
+      })
+      expect(bodyOf(replay).code).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,
+      )
+    } finally {
+      if (liveRtCookie !== undefined) {
+        api.setCookie(WalnutAdminConstCookieKeys.RT_JTI, liveRtCookie)
+      }
+    }
   })
 
   it('端策略 status=false：刷新 → 40122，RT 行不被撤销（失败无副作用）', async () => {

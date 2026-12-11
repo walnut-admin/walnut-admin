@@ -35,9 +35,14 @@ Sa-Token 的多端模型是三个正交维度：`loginType`（账号体系）、
 
 > **visitor 产品语义（2026-12-11）**：visitor = 所有页面可见（`/auth/permissions` 按 realm +
 > `status=true && show=true` 派生全量菜单）+ 只读权限（仅 `list` / `read` / `tree` /
-> `detail` / `export` / `download` / 读动作 / 监控只读指标 + `app:shared:ali:sts` 的
-> 权限串；写权限只能来自其他角色）。`visitor + 业务角色 COMBINE` 是并集；`SWITCH`
-> 当前业务角色不因 junction 含 visitor 获得额外只读/页面。AUTHZ-06 不回退。
+> `detail` / `export` / `download` / `getDevice` / `getSnapshot` / 监控只读指标 +
+> `app:shared:ali:sts` 的权限串；写权限只能来自其他角色）。`visitor + 业务角色 COMBINE`
+> 是并集；`SWITCH` 当前业务角色不因 junction 含 visitor 获得额外只读/页面。AUTHZ-06 不回退。
+>
+> **设备隐私反查（P0-B）**：`getCurrentUser` / `getHistoryUsers` 不在 visitor 只读后缀里；
+> `/system/device/list`、`/system/device/:id/current-active-user`、
+> `/system/device/:id/history-users` 另挂 root/developer/admin 角色策略 + `VisitorDeny`
+> （visitor-only 40105）。设备表的数据权限豁免不能替代该端点级判据。
 
 ### 1.3 明确没有引入什么 {#not-introduced}
 
@@ -417,6 +422,18 @@ AT 里原本就有的 `sid`（会话 id）、`av`（授权版本）仍是撤销�
 - 绝对 TTL（40123）与 RT 重用检测（40124）**始终生效**，不受两个观察开关影响。
 - 登录/刷新仍把真实 `realm` / `clientType` 写进 AT claims、RT 行、Redis 会话与审计（RT JWT 自 179346 起只含 `sid` / `jti`）；切强制时不需要数据回填，只需要打开开关并观察 `[AuthRealmObserve]` / `[AuthClientObserve]` 是否清零。
 
+### 4.1 默认注册与 defaultRole 收口（P0-A / P0-B，2026-12-11） {#p0-defaults}
+
+以下不是新增开关，而是**默认值/写通道判据**的变化（无表结构变更）：
+
+| 面                         | 变更                                                                                                                                           | 判据与边界                                                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `app_setting` seed         | email / phone / github / gitee / google 五个通道的 `newUserSignup` 统一为 `"0"`；`authEnable` 保持 `"1"`                                       | 默认部署不开放匿名自助注册；建号走管理端或显式开启。Google 条目此前缺该字段，`undefined === 0` 永假，现补齐              |
+| 设置布尔解析               | OTP 的 `newUserSignup/authEnable/sendEnable` 与 GitHub/Gitee/Google 的 `newUserSignup` 统一走 `toSettingBoolean`                               | **仅 `1` / `"1"` / `true` 为真**；字符串 `"0"` 不再被 `!!value` 解释成开启                                               |
+| `app.functional.role` 写入 | `create/update` 与 `updateAppSettingByKey` 在落库前解析 `setting_value`，校验 `defaultRole`                                                    | 拒绝 safe role id（UUID 归一）、root/developer 角色名、停用角色、跨 realm 角色；非法 JSON / 缺字段 40099，语义非法 40000 |
+| 用户赋值点                 | `SysUserCrudService.create` 在 roles 缺省**回落 defaultRole 之后**再校验；`createForAuthUser` / `SysUserRepositoryService.createUser` 再拦一次 | 历史脏 `defaultRole=root` 也无法通过 OTP / Google 自动注册或管理端 create 产出 root junction                             |
+| visitor 设备读             | `getCurrentUser` / `getHistoryUsers` 移出只读后缀白名单；三个设备敏感读端点挂 root/developer/admin 角色策略 + `VisitorDeny`                    | visitor-only 40105，其他非三角色 40106；页面可见性语义不变                                                               |
+
 ## 5. 测试覆盖矩阵 {#tests}
 
 ### 5.1 单元测试
@@ -438,17 +455,17 @@ AT 里原本就有的 `sid`（会话 id）、`av`（授权版本）仍是撤销�
 
 ### 5.2 API / 集成测试
 
-| 文件                                                                           | 覆盖                                                                                                                                                                                         | 仍未覆盖                                                        |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `apps/server/apps/api/test/api/auth/auth-p1.api-spec.ts`                       | 会话列表 `current=true` / clientType 过滤、同设备 miniapp + admin-web 并存、按 sid 踢 miniapp 不影响 web、N1 重登只 revive 本端、N2 绝对过期只撤该端、`revoke-all` 的 `keepCurrent` 两种取值 | 真实 miniapp 登录（测试直接落 RT 行，见该文件 `:101-104` 注释） |
-| `apps/server/apps/api/test/api/auth/authz-p0.api-spec.ts`                      | native MFA 轮换 body 回 jti、header/body 双通道刷新、RT 行 `session_id` 一致性、OTP miniapp 40122、`av` 撤销窗口、真实 Redis/PG 用例                                                         | 40121 的 AT claims 与会话记录不一致（API 层未单独造）           |
-| `apps/server/apps/api/test/api/auth/auth-session.api-spec.ts`                  | 基线刷新轮换、顺序重放 40102、signout 清会话/MFA/风控缓存、AT 过期仍可登出                                                                                                                   | 端维度、40123/40124（本文件仍是单端基线）                       |
-| `apps/server/apps/api/test/api/auth/jwt-guard.api-spec.ts`                     | JWT 守卫基线与 40102                                                                                                                                                                         | 40121 / 40122                                                   |
-| `apps/server/apps/api/test/api/platform/concurrency.api-spec.ts`               | 并发刷新轮换只允许一路成功                                                                                                                                                                   | 多端并发                                                        |
-| `apps/server/apps/api/test/api/app/error/error.api-spec.ts`（错误码清单）      | 40120–40124 在错误码枚举/映射中存在                                                                                                                                                          | 运行时语义（由上面的用例覆盖）                                  |
-| `apps/server/apps/api/test/integration/auth/auth.login-chain.pg.int-spec.ts`   | 登录链 PG 落库                                                                                                                                                                               | 多端矩阵                                                        |
-| `apps/server/apps/api/test/integration/auth/auth.refresh-token.pg.int-spec.ts` | RT 轮换事务、23505、FK CASCADE                                                                                                                                                               | 三列唯一索引下的同设备多端并存                                  |
-| `apps/server/apps/api/test/integration/auth/auth.policy-schema.pg.int-spec.ts` | 179346：policy 无 `realm` 列、`client_type` 单列唯一（重复插入 23505）、四端策略经 Service 可读、7 个 CHECK 实际拦截脏值                                                                     | —                                                               |
+| 文件                                                                           | 覆盖                                                                                                                                                                                                        | 仍未覆盖                                                        |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `apps/server/apps/api/test/api/auth/auth-p1.api-spec.ts`                       | 会话列表 `current=true` / clientType 过滤、同设备 miniapp + admin-web 并存、按 sid 踢 miniapp 不影响 web、N1 重登不碰另一端行（登录不 revive）、N2 绝对过期只撤该端、`revoke-all` 的 `keepCurrent` 两种取值 | 真实 miniapp 登录（测试直接落 RT 行，见该文件 `:101-104` 注释） |
+| `apps/server/apps/api/test/api/auth/authz-p0.api-spec.ts`                      | native MFA 轮换 body 回 jti、header/body 双通道刷新、RT 行 `session_id` 一致性、OTP miniapp 40122、`av` 撤销窗口、真实 Redis/PG 用例                                                                        | 40121 的 AT claims 与会话记录不一致（API 层未单独造）           |
+| `apps/server/apps/api/test/api/auth/auth-session.api-spec.ts`                  | 基线刷新轮换、顺序重放 40102、signout 清会话/MFA/风控缓存、AT 过期仍可登出                                                                                                                                  | 端维度、40123/40124（本文件仍是单端基线）                       |
+| `apps/server/apps/api/test/api/auth/jwt-guard.api-spec.ts`                     | JWT 守卫基线与 40102                                                                                                                                                                                        | 40121 / 40122                                                   |
+| `apps/server/apps/api/test/api/platform/concurrency.api-spec.ts`               | 并发刷新轮换只允许一路成功                                                                                                                                                                                  | 多端并发                                                        |
+| `apps/server/apps/api/test/api/app/error/error.api-spec.ts`（错误码清单）      | 40120–40124 在错误码枚举/映射中存在                                                                                                                                                                         | 运行时语义（由上面的用例覆盖）                                  |
+| `apps/server/apps/api/test/integration/auth/auth.login-chain.pg.int-spec.ts`   | 登录链 PG 落库                                                                                                                                                                                              | 多端矩阵                                                        |
+| `apps/server/apps/api/test/integration/auth/auth.refresh-token.pg.int-spec.ts` | RT 轮换事务、23505、FK CASCADE                                                                                                                                                                              | 三列唯一索引下的同设备多端并存                                  |
+| `apps/server/apps/api/test/integration/auth/auth.policy-schema.pg.int-spec.ts` | 179346：policy 无 `realm` 列、`client_type` 单列唯一（重复插入 23505）、四端策略经 Service 可读、7 个 CHECK 实际拦截脏值                                                                                    | —                                                               |
 
 ### 5.3 E2E
 

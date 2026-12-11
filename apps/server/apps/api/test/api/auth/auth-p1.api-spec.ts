@@ -126,7 +126,7 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
     expect(remaining[0]?.current).toBe(true)
   })
 
-  it('N1 同设备重登只 revive 本端：不劫持 miniapp 行、B 仍可刷新', async () => {
+  it('N1 同设备重登只影响本端：不劫持 miniapp 行、B 仍可刷新（登录不 revive）', async () => {
     const refreshShared = app.get(AuthRefreshSharedService)
     const miniappSid = randomUUID().replaceAll('-', '')
 
@@ -171,7 +171,7 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
     expectOk(await api.root('POST', api.apiPath('/auth/signout')), 'web signout')
 
     // HTTP 重登需要完整签名握手；这里直接走登录服务（同一 device / 同一生成链），
-    // 只验证 N1 的「revive 只取本端」分支。
+    // 验证「同设备重登不碰另一端行」：登录一律 INSERT 新 web 行，不 revive 任何历史行。
     const user = await app.get(SysUserRepositoryService).findUserByUserId(fixture!.userId)
     const payload = await app
       .get(SysUserSharedService)
