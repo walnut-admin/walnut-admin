@@ -610,6 +610,10 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '代码质量（CQ）', link: '/content/review/backend/code-quality' },
         { text: '安全审查（SEC）', link: '/content/review/backend/security' },
         { text: '认证与权限专项（AUTHZ）', link: '/content/review/backend/auth-permission-audit' },
+        {
+          text: '认证与权限复审（2026-12-11 快照）',
+          link: '/content/review/backend/auth-audit-2026-12-11',
+        },
       ],
     },
     {
