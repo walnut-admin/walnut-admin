@@ -18,8 +18,12 @@ export class SysRoleEntity {
   @Column({ type: 'text', name: 'role_name' })
   roleName: string
 
-  /** 账号域（P1-1）：admin / app；现有行迁移回填 admin */
-  @Index('idx_sys_role_realm')
+  /**
+   * 账号域（P1-1）：admin / app；现有行迁移回填 admin。
+   *
+   * 无单列索引（179346 删除 `idx_sys_role_realm`）：`uq_sys_role_realm_name`
+   * 的 realm 前缀已覆盖按 realm 的过滤。CHECK `ck_sys_role_realm` 在 migration。
+   */
   @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
   realm: string
 

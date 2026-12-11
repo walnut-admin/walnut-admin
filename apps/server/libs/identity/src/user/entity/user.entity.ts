@@ -72,8 +72,11 @@ export class SysUserEntity {
    * 账号域（P1-1）：`admin`（后台）/ `app`（C 端）。现有行由迁移回填 admin；
    * 新用户按登录入口的 realm 写入。用户角色轴按 realm 过滤（app 用户不会进入
    * admin 角色轴）。
+   *
+   * 无单列索引（179346 删除 `idx_sys_user_realm`）：用户查询按 id / user_name，
+   * 角色轴过滤走 `sys_user_role` join，不按 `sys_user.realm` 过滤。
+   * CHECK `ck_sys_user_realm` 在 migration。
    */
-  @Index('idx_sys_user_realm')
   @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
   realm: string
 

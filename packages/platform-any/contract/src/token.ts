@@ -41,11 +41,14 @@ export interface IWalnutAdminAccessTokenPayload {
 /** Derived type: access token payload without crypto/time fields */
 export type IWalnutAdminTokenUser = Omit<IWalnutAdminAccessTokenPayload, 'key' | 'iat' | 'exp'>
 
-/** JWT refresh token payload */
+/**
+ * JWT refresh token payload —— 只放行级标识。
+ *
+ * 2026-12-11（179346 去重）：RT JWT **不再携带** `realm` / `ct` —— 服务端没有任何
+ * 消费点（刷新/登出只读 `sid` / `jti`，端与域以 RT 行 `client_type` / `realm` 为准）。
+ * 旧 RT 里的多 claim 仍可验签：strategy 只取 `sid` / `jti`，多余字段忽略。
+ */
 export interface IWalnutAdminRefreshTokenPayload {
   sid: string
   jti: string
-  /** 账号域 / 客户端形态（P1-2，签发时写入；旧 RT 缺省按 admin / admin-web） */
-  realm?: IWalnutAdminRealm
-  ct?: IWalnutAdminClientType
 }

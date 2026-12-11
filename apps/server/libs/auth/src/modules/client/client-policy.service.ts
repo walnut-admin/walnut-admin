@@ -13,7 +13,6 @@ import {
   DefaultAbsoluteTtlSeconds,
   getRealmByClientType,
   isWalnutAdminClientType,
-  isWalnutAdminRealm,
 } from '@walnut/contract'
 import { AuthClientPolicyEntity } from './entity/client-policy.entity'
 import { AuthClientPolicyRepositoryService } from './repo/client-policy.repo.service'
@@ -22,10 +21,14 @@ import { AuthClientPolicyRepositoryService } from './repo/client-policy.repo.ser
 const POLICY_CACHE_TTL_MS = 60_000
 
 /**
- * 端级策略读取（P1-3）。
+ * 端级策略读取（P1-3；179346 去重后 realm 一律由 clientType 推导）。
  *
  * 读取顺序：进程内缓存 → `auth_client_policy` 行 → 内置默认（contract）+ env 兜底。
  * 表/查询失败**不阻断登录**：回落内置默认并记 error —— 认证可用性优先于策略新鲜度。
+ *
+ * realm 不是策略表的键：`client_type` 单列唯一，realm 由 contract 的
+ * `getRealmByClientType` 推导。`resolve(realm, clientType)` 的 realm 入参保留给调用方
+ * 兼容（观察模式入口可能与端推导不一致），但**不参与查表**；不一致只记 debug。
  */
 @Injectable()
 export class AuthClientPolicyService {
@@ -56,12 +59,21 @@ export class AuthClientPolicyService {
     return typeof value === 'number' && value >= 0 ? value : 10
   }
 
-  /** 按 realm × clientType 读策略（缓存命中不查库） */
+  /** 按 clientType 读策略（缓存命中不查库；realm 由 clientType 推导） */
   async resolve(
     realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
   ): Promise<IWalnutAdminClientPolicy> {
-    const key = `${realm}:${clientType}`
+    // 179346：realm 是派生维度，唯一配置键是 clientType。调用方仍可按入口 realm 调用
+    // （观察模式下入口与用户域可能不一致），这里以 clientType 推导值为准。
+    const derivedRealm = getRealmByClientType(clientType)
+    if (realm !== derivedRealm) {
+      this.logger.debug(
+        `[AuthPolicyRealmDerived] realm '${realm}' ignored: clientType '${clientType}' implies '${derivedRealm}'`,
+      )
+    }
+
+    const key = `${derivedRealm}:${clientType}`
     const now = Date.now()
     const cached = this.cache.get(key)
 
@@ -72,8 +84,8 @@ export class AuthClientPolicyService {
     let row: AuthClientPolicyEntity | null = null
     let realmRows: AuthClientPolicyEntity[] = []
     try {
-      row = await this.repo.findByRealmAndClientType(realm, clientType)
-      realmRows = await this.repo.findByRealm(realm)
+      row = await this.repo.findByClientType(clientType)
+      realmRows = await this.repo.findByRealm(derivedRealm)
     } catch (error) {
       this.logger.error(
         `Failed to read auth_client_policy (${key}), falling back to built-in defaults: ${
@@ -82,7 +94,7 @@ export class AuthClientPolicyService {
       )
     }
 
-    const base = row ? this.fromRow(row) : this.fromDefaults(realm, clientType)
+    const base = row ? this.fromRow(row) : this.fromDefaults(derivedRealm, clientType)
     // P1-3（安全复审，2026-12-11）：clientType 是客户端自报的 —— 声明一个**没有配置行**
     // 的端会落到内置默认（可能更宽松）。地板只作用于这种未配置端：已配置端必须保留
     // 自己的 require_cap / max_sessions / on_new_login / absolute_ttl（含 null → env 兜底）。
@@ -135,10 +147,16 @@ export class AuthClientPolicyService {
    * 纯函数）；本服务只负责 DB/env 策略解析。
    */
 
-  /** 清缓存（配置写入 / 测试） */
+  /** 清缓存（配置写入 / 测试；key 用推导出的 realm，与 resolve 同源） */
   invalidate(realm?: string, clientType?: string) {
-    if (realm !== undefined && realm !== '' && clientType !== undefined && clientType !== '') {
-      this.cache.delete(`${realm}:${clientType}`)
+    if (
+      realm !== undefined &&
+      realm !== '' &&
+      clientType !== undefined &&
+      clientType !== '' &&
+      isWalnutAdminClientType(clientType)
+    ) {
+      this.cache.delete(`${getRealmByClientType(clientType)}:${clientType}`)
       return
     }
     this.cache.clear()
@@ -167,7 +185,10 @@ export class AuthClientPolicyService {
     }
 
     const rows = realmRows.filter(
-      (row) => row.status && isWalnutAdminClientType(row.clientType) && row.realm === base.realm,
+      (row) =>
+        row.status &&
+        isWalnutAdminClientType(row.clientType) &&
+        getRealmByClientType(row.clientType) === base.realm,
     )
 
     if (rows.length === 0) {
@@ -230,10 +251,11 @@ export class AuthClientPolicyService {
   }
 
   private fromRow(row: AuthClientPolicyEntity): IWalnutAdminClientPolicy {
-    const fallback = this.fromDefaults(
-      isWalnutAdminRealm(row.realm) ? row.realm : 'admin',
-      isWalnutAdminClientType(row.clientType) ? row.clientType : ClientType.ADMIN_WEB,
-    )
+    // 行上没有 realm：非法 clientType 按默认端处理，realm 由映射推导
+    const clientType = isWalnutAdminClientType(row.clientType)
+      ? row.clientType
+      : ClientType.ADMIN_WEB
+    const fallback = this.fromDefaults(getRealmByClientType(clientType), clientType)
 
     return {
       ...fallback,

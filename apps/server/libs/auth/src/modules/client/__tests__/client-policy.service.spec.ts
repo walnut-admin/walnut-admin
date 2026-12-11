@@ -1,3 +1,5 @@
+import type { IWalnutAdminClientType } from '@walnut/contract'
+import { getRealmByClientType } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { AuthClientPolicyService } from '../client-policy.service'
 
@@ -6,6 +8,9 @@ import { AuthClientPolicyService } from '../client-policy.service'
  *
  * 判据：DB 行优先 → env 兜底 → 内置默认（D5 / contract）；表缺失或查询异常**不阻断
  * 登录**（回落默认并记 error）。缓存只影响生效延迟，不影响语义。
+ *
+ * 179346（2026-12-11 去重）：策略行没有 `realm` 列，realm 由 `clientType` 按
+ * contract 映射推导；`resolve(realm, clientType)` 的 realm 入参不参与查表。
  */
 
 interface IConfigValues {
@@ -32,28 +37,30 @@ function makeService(
   }
   const allRows = options.rows ?? (options.row ? [options.row] : [])
   const repo = {
-    findByRealmAndClientType: async (realm: string, clientType: string) => {
+    // 179346：唯一键是 client_type，不再有 realm 维度
+    findByClientType: async (clientType: string) => {
       if (options.throwOnRead === true) {
         throw new Error('relation "auth_client_policy" does not exist')
       }
-      return allRows.find((row) => row.realm === realm && row.clientType === clientType) ?? null
+      return allRows.find((row) => row.clientType === clientType) ?? null
     },
-    // P1-3 floor：同 realm 已配置行
+    // P1-3 floor：同 realm 已配置行（realm 由 clientType 推导后展开）
     findByRealm: async (realm: string) => {
       if (options.throwOnRead === true || options.throwOnRealmRead === true) {
         throw new Error('relation "auth_client_policy" does not exist')
       }
-      return allRows.filter((row) => row.realm === realm)
+      return allRows.filter(
+        (row) => getRealmByClientType(row.clientType as IWalnutAdminClientType) === realm,
+      )
     },
   }
 
   return new AuthClientPolicyService(configService as never, repo as never)
 }
 
-/** 策略行工厂（只填 floor 相关字段） */
+/** 策略行工厂（只填 floor 相关字段；无 realm 列） */
 function policyRow(patch: Record<string, unknown>) {
   return {
-    realm: 'admin',
     clientType: 'admin-web',
     allowConcurrent: true,
     shareToken: false,
@@ -96,7 +103,6 @@ describe('authClientPolicyService：读取顺序与兜底', () => {
     const service = makeService({
       config: { 'auth.client.fallbackMaxSessions': 9, 'auth.client.fallbackOnNewLogin': 'allow' },
       row: {
-        realm: 'admin',
         clientType: 'admin-web',
         allowConcurrent: false,
         shareToken: true,
@@ -150,7 +156,6 @@ describe('authClientPolicyService：读取顺序与兜底', () => {
   it('dB 行里的非法枚举值回落到内置默认（不把脏数据当成策略）', async () => {
     const service = makeService({
       row: {
-        realm: 'admin',
         clientType: 'admin-web',
         allowConcurrent: true,
         shareToken: false,
@@ -180,6 +185,46 @@ describe('authClientPolicyService：读取顺序与兜底', () => {
   })
 })
 
+describe('authClientPolicyService：realm 由 clientType 推导（179346）', () => {
+  it('四端策略行仍可读：realm 由映射推导，行上不再有 realm 列', async () => {
+    const service = makeService({
+      rows: [
+        policyRow({ clientType: 'admin-web', maxSessions: 3 }),
+        policyRow({ clientType: 'admin-desktop', maxSessions: 4, requireCap: false }),
+        policyRow({ clientType: 'miniapp', maxSessions: 5 }),
+        policyRow({ clientType: 'mobile-app', maxSessions: 6 }),
+      ],
+    })
+
+    const web = await service.resolve('admin', 'admin-web')
+    expect(web).toMatchObject({ realm: 'admin', clientType: 'admin-web', maxSessions: 3 })
+
+    const desktop = await service.resolve('admin', 'admin-desktop')
+    expect(desktop).toMatchObject({
+      realm: 'admin',
+      clientType: 'admin-desktop',
+      maxSessions: 4,
+      requireCap: false,
+    })
+
+    const mini = await service.resolve('app', 'miniapp')
+    expect(mini).toMatchObject({ realm: 'app', clientType: 'miniapp', maxSessions: 5 })
+
+    const app = await service.resolve('app', 'mobile-app')
+    expect(app).toMatchObject({ realm: 'app', clientType: 'mobile-app', maxSessions: 6 })
+  })
+
+  it('入参 realm 与推导不一致时不参与查表：以 clientType 推导为准', async () => {
+    const service = makeService({
+      row: policyRow({ clientType: 'miniapp', maxSessions: 8 }),
+    })
+
+    // 观察模式下 admin 入口声明了 app realm 的端：策略按端（app）读，不按入参 admin 找
+    const policy = await service.resolve('admin', 'miniapp')
+    expect(policy).toMatchObject({ realm: 'app', clientType: 'miniapp', maxSessions: 8 })
+  })
+})
+
 describe('authClientPolicyService：绝对上限（D5）与开关', () => {
   it('行内显式 absoluteTtlSeconds 优先', async () => {
     const service = makeService()
@@ -187,7 +232,7 @@ describe('authClientPolicyService：绝对上限（D5）与开关', () => {
     await expect(service.resolveAbsoluteTtlSeconds(policy)).resolves.toBe(99)
   })
 
-  it('行内为空 → env 默认（按 realm 分别配置）', async () => {
+  it('行内为空 → env 默认（按推导 realm 分别配置）', async () => {
     const service = makeService({
       config: {
         'auth.client.absoluteTtlAdmin': 111,
@@ -246,7 +291,6 @@ describe('authClientPolicyService：绝对上限（D5）与开关', () => {
 
     const on = makeService({
       row: {
-        realm: 'admin',
         clientType: 'admin-web',
         allowConcurrent: true,
         shareToken: true,
@@ -267,7 +311,7 @@ describe('authClientPolicyService：绝对上限（D5）与开关', () => {
     await expect(on.isShareTokenAllowed('app', 'miniapp')).resolves.toBe(false)
   })
 
-  it('自报未配置端不能绕过同 realm 最严策略（P1-3 地板）', async () => {
+  it('同 realm 未配置端不能绕过最严策略（P1-3 地板）', async () => {
     const service = makeService({
       rows: [
         policyRow({
@@ -276,23 +320,16 @@ describe('authClientPolicyService：绝对上限（D5）与开关', () => {
           onNewLogin: 'replace',
           absoluteTtlSeconds: 100,
         }),
-        policyRow({
-          clientType: 'admin-desktop',
-          maxSessions: 4,
-          onNewLogin: 'allow',
-          absoluteTtlSeconds: 200,
-          requireCap: false,
-        }),
       ],
       config: { 'auth.client.fallbackMaxSessions': 99 },
     })
 
-    // 攻击者声明 miniapp（该 realm 没有 miniapp 行），不能拿到 env/默认的 99 会话 / 更长 TTL
-    const policy = await service.resolve('admin', 'miniapp')
+    // admin-desktop 没有配置行：不能拿到 env/默认的 99 会话 / 更长 TTL，
+    // 必须被拉到同 realm（admin）已配置行 admin-web 的最严值
+    const policy = await service.resolve('admin', 'admin-desktop')
     expect(policy.maxSessions).toBe(2)
     expect(['reject', 'replace']).toContain(policy.onNewLogin)
     expect(policy.absoluteTtlSeconds).toBe(100)
-    // require_* 取同 realm 已配置行的或（desktop cap=false 不削弱 floor）
     expect(policy.requireCap).toBe(true)
 
     // 已配置端自身也不会被 env 抬升
@@ -338,15 +375,18 @@ describe('authClientPolicyService：绝对上限（D5）与开关', () => {
     })
   })
 
-  it('invalidate 清缓存：改配置后下一次读取生效', async () => {
+  it('invalidate 清缓存：改配置后下一次读取生效（key 用推导 realm）', async () => {
     const rowState: { current: Record<string, unknown> | null } = { current: null }
     const configService = { get: () => undefined }
-    const repo = { findByRealmAndClientType: async () => rowState.current }
+    const repo = {
+      findByClientType: async () => rowState.current,
+      findByRealm: async () => [],
+    }
     const service = new AuthClientPolicyService(configService as never, repo as never)
 
     expect((await service.resolve('admin', 'admin-web')).maxSessions).toBe(5)
 
-    rowState.current = { realm: 'admin', clientType: 'admin-web', maxSessions: 1 }
+    rowState.current = { clientType: 'admin-web', maxSessions: 1 }
     // 缓存尚未过期 → 仍是 5
     expect((await service.resolve('admin', 'admin-web')).maxSessions).toBe(5)
 

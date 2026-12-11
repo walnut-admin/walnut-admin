@@ -56,21 +56,13 @@ export class AppTokenService implements IWalnutAdminTokenTtl {
   /**
    * @description generate simple jwt refresh token with jti sign
    *
-   * P1-2：签发时把 realm / clientType 写入 RT claims（与 RT 行 `client_type` 双源
-   * 校验）；旧调用方不传时保持 `{ jti, sid }` 形态（滚动升级兼容）。
+   * 179346（2026-12-11 去重）：RT JWT 只签 `{ jti, sid }`。端类型 / 账号域以 RT 行的
+   * `client_type` / `realm` 为权威，payload 里再写一份没有消费点、还会与行漂移。
+   * 旧 RT（带 realm/ct 的多 claim）仍可验签 —— 校验方只取 sid/jti。
    */
-  async generateJwtRefreshToken(
-    jti: string,
-    sid: string,
-    claims?: { realm?: string; ct?: string },
-  ) {
+  async generateJwtRefreshToken(jti: string, sid: string) {
     return this.jwtService.signAsync(
-      {
-        jti,
-        sid,
-        ...(claims?.realm !== undefined && claims.realm !== '' ? { realm: claims.realm } : {}),
-        ...(claims?.ct !== undefined && claims.ct !== '' ? { ct: claims.ct } : {}),
-      },
+      { jti, sid },
       {
         secret: this.getRefreshTokenSecret(),
         expiresIn: `${this.getRefreshTokenExpireSeconds()}s`,

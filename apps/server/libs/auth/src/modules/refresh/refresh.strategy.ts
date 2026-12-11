@@ -15,7 +15,7 @@ export class JwtRefreshTokenStrategy extends PassportStrategy(
         (request: IWalnutAdminExpressRequest) => request?.realRefreshToken,
       ]),
       // set true to get payload after token is expired
-      // Q: is this safe? A: payload is jti only, which is random string, so safe
+      // Q: is this safe? A: payload is jti / sid only, which are random ids, so safe
       ignoreExpiration: true,
       secretOrKey: configService.get('jwt.refresh.secret') as string,
     })
@@ -24,12 +24,11 @@ export class JwtRefreshTokenStrategy extends PassportStrategy(
   async validate(
     payload: IWalnutAdminRefreshTokenPayload,
   ): Promise<IWalnutAdminRefreshTokenPayload> {
-    // P1-2：RT claims 带上 realm/ct（旧 RT 没有这两个字段，按 undefined 透传）
+    // 179346：RT JWT 只认行级标识。旧 RT 里可能还带 realm / ct（历史签发），
+    // 验签不受影响，这里显式丢弃 —— 端与域以 RT 行为权威，payload 不参与判定。
     return {
       sid: payload.sid,
       jti: payload.jti,
-      ...(payload.realm !== undefined ? { realm: payload.realm } : {}),
-      ...(payload.ct !== undefined ? { ct: payload.ct } : {}),
     }
   }
 }

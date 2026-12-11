@@ -36,7 +36,8 @@ export class AuthRefreshTokenEntity {
 
   // P0-4：RT 行与会话的强关联（RT JWT 的 sid 落库）。旧行可空（滚动升级窗口），
   // 新行/轮换行必写；刷新时若行值非空且与 RT JWT sid 不一致 → 40102。
-  @Index('idx_rt_session')
+  // 无 `session_id` 索引（179346 删除 `idx_rt_session`）：会话列表按 user_id 取行后
+  // 在应用层匹配 sid，刷新按 jti / 设备，没有「按 session_id 反查 RT」的 SQL 查询。
   @Column({ type: 'uuid', name: 'session_id', nullable: true })
   sessionId: string | null
 
@@ -53,6 +54,7 @@ export class AuthRefreshTokenEntity {
   /**
    * P1-5：会话所属账号域（会话列表按 realm 过滤 / 审计归因）。
    * 旧行迁移回填 `admin`；新行按登录用户 realm 写入。
+   * 快照列，保留（RT 行必须在用户改域/删除后仍能解释归属）；CHECK `ck_rt_realm` 在 migration。
    */
   @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
   realm: string

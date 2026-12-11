@@ -10,11 +10,20 @@ import { AppTokenService } from '../token.service'
  */
 
 const ACCESS_SECRET = 'token-service-spec-access-secret'
+const REFRESH_SECRET = 'token-service-spec-refresh-secret'
 
 function createService() {
   const configService = {
     get: (key: string) =>
-      key === 'jwt.access.secret' ? ACCESS_SECRET : key === 'jwt.access.expire' ? 3600 : undefined,
+      key === 'jwt.access.secret'
+        ? ACCESS_SECRET
+        : key === 'jwt.access.expire'
+          ? 3600
+          : key === 'jwt.refresh.secret'
+            ? REFRESH_SECRET
+            : key === 'jwt.refresh.expire'
+              ? 3600
+              : undefined,
   }
 
   return new AppTokenService(new JwtService({ secret: ACCESS_SECRET }), configService as never)
@@ -77,5 +86,20 @@ describe('appTokenService.verifyAccessToken（F-02 验签）', () => {
     const service = createService()
 
     await expect(service.verifyAccessToken('garbage-not-a-jwt')).resolves.toBeNull()
+  })
+})
+
+describe('appTokenService.generateJwtRefreshToken（179346 去重）', () => {
+  it('签发的 RT JWT 只含 jti / sid，不再携带 realm / ct', async () => {
+    const service = createService()
+    const token = await service.generateJwtRefreshToken('spec-jti', 'spec-sid')
+
+    const payload = await new JwtService({}).verifyAsync<Record<string, unknown>>(token, {
+      secret: REFRESH_SECRET,
+    })
+
+    expect(payload).toMatchObject({ jti: 'spec-jti', sid: 'spec-sid' })
+    expect(payload).not.toHaveProperty('realm')
+    expect(payload).not.toHaveProperty('ct')
   })
 })

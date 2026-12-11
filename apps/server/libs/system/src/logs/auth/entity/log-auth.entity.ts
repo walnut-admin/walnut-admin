@@ -58,7 +58,8 @@ export class SysLogAuthEntity {
 
   /**
    * P1-2：登录尝试的端维度（事故复盘区分网页 / 桌面壳 / 小程序 / App）。
-   * 旧行迁移回填 admin-web / admin。
+   * 旧行迁移回填 admin-web / admin。审计快照列，保留；
+   * CHECK `ck_log_auth_client_type` / `ck_log_auth_realm` 在 migration。
    */
   @Column({ type: 'varchar', length: 24, name: 'client_type', default: 'admin-web' })
   clientType: string
