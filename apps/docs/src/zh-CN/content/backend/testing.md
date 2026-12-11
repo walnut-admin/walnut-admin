@@ -4,6 +4,19 @@
 e2e 冒烟（`pnpm -C apps/server test:e2e`）。单测不需要外部服务；集成 / e2e 共用一套**每轮隔离**的
 PG 数据库与 Redis 逻辑库，本文说明这套夹具怎么起、怎么用、失败时怎么排。
 
+## 测试目录约定（判据 = 被测对象）
+
+| 目录 / 后缀                                      | 放什么                                                        | 为什么                                                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `src/**/__tests__/*.spec.ts`（与源码同目录）     | 纯函数 / 单个 service、guard、DTO 的单测                      | 离被测文件最近，改实现时测试跟着走；`vitest.config.ts` 只收 `apps/api/src/**` 与 `libs/*/src/**`                     |
+| `apps/api/test/architecture/*.drift.spec.ts`     | 架构 drift / 结构不变量（guard 顺序、模块闭包、@Global 判据） | 被测对象是**整个 server 的结构**，不是某个模块的行为；放源码目录会让「这个测试属于谁」失真                           |
+| `apps/api/test/api/<模块>/*.api-spec.ts`         | 真实 HTTP 全链（守卫链 + 签名 + PG/Redis）                    | 需要真实 Nest 应用与 supertest 客户端，走 `test:integration` 配置                                                    |
+| `apps/api/test/integration/<领域>/*.int-spec.ts` | service / repository 层基线（characterization）               | 只用真实 PG/Redis，不装 HTTP 管线                                                                                    |
+| `apps/api/test/e2e/*`                            | 冒烟 / 跨端全链路                                             | 独立配置与端口，见 [`apps/e2e/AGENTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/e2e/AGENTS.md) |
+
+更早的「测试目录约定」条目在
+`apps/docs/src/zh-CN/content/monorepo/architecture-todo.md`；新增测试先按上表选目录，不要按「哪个文件在用」选。
+
 ## 前置：PG 与 Redis
 
 集成测试连的是后端 env（`apps/server/env-local/.env.development`）里的

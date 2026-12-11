@@ -25,10 +25,12 @@
 | 表   | `sys_user_device`                                        | 账号 × 设备绑定与 `trusted` 标记（登录成功时写入）                                                                                             |
 | 表   | `auth_refresh_token`                                     | 登录成功后写入的 RT 行，含 `client_type` / `realm` / `absolute_expires_at`（详见 [Token 与会话](./token-session.md)）                          |
 | 表   | `sys_log_auth`                                           | 登录成功/失败审计，含 `client_type` / `realm` 端维度（详见 [审计与指标](./audit-metrics.md)）                                                  |
-| 缓存 | `AUTH:OPAQUE_STATE:<userName>:<deviceId>:SERVER_STATE`   | OPAQUE `login/start` 的服务端状态，TTL 30 秒                                                                                                   |
+| 缓存 | `AUTH:OPAQUE_STATE:<userName>:<deviceId>:SERVER_STATE`   | OPAQUE `login/start` 的服务端状态，TTL 30 秒（`scope=unlock` / `reauth` 追加 `:UNLOCK` / `:REAUTH`）                                           |
 | 缓存 | `AUTH:OPAQUE_STATE:<userName>:<deviceId>:SESSION_KEY`    | OPAQUE `login/finish` 派生的会话密钥，30 秒内交给令牌层                                                                                        |
 | 缓存 | `AUTH:OAUTH_STATE:<nonce>`                               | OAuth `state` 一次性 nonce 与发起设备，TTL 10 分钟                                                                                             |
-| 缓存 | `AUTH:VERIFY_CODE:<scope>:<purpose>:<identifier>`        | OTP 验证码；`scope` 可为 `visitor` / `userId` / `ALIYUN:BIZID`                                                                                 |
+| 缓存 | `AUTH:VERIFY_CODE:<scope>:<purpose>:<identifier>`        | OTP 验证码；`scope` 可为 `visitor` / `userId` / `ALIYUN:BIZID`；purpose 含 `login` / `reauth` / `password-reset` / `identity:<purpose>`        |
+| 缓存 | `AUTH:REAUTH_TICKET:<userId>:<deviceId>:<sha256>`        | P1-9 再认证票据（300s，只存 SHA-256；start 验、change-password/register finish 原子消费）                                                      |
+| 缓存 | `AUTH:PASSWORD_RESET:<sha256>`                           | P1-9 忘记口令重置票据（600s，只存 SHA-256；值含 userId/userName/identifier/type，finish GETDEL 消费）                                          |
 | 缓存 | `AUTH:SESSIONS:<userId>:<deviceId>:<sessionId>`          | 登录会话键（只存 `SHA-256(sessionKey)`），由令牌层写入                                                                                         |
 | 缓存 | `AUTH:USER:VERSION:<userId>` / `AUTH:USER:LIVE:<userId>` | 授权版本与实时快照，登录时初始化                                                                                                               |
 | 缓存 | `SYSTEM:DEVICE:<deviceId>`                               | 设备行缓存；登录前必须先完成设备登记                                                                                                           |
@@ -39,33 +41,40 @@
 
 ### 3.1 口令、验证码与第三方登录
 
-| 方法 / 路径                                 | 守卫要点                                                                                                                                  | 说明                                                                                   |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| POST `/auth/opaque/user/login/start`        | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名                                                                                 | 生成 OPAQUE `loginResponse`；服务端状态 30 秒                                          |
-| POST `/auth/opaque/user/login/finish`       | JwtFree + Functional + `AuthOpaqueUserGuard` + 入口白名单（仅 `admin-web` / `admin-desktop`）                                             | 解析 `clientType`；校验 `finish`，签发 AT/RT；其他端 40122                             |
-| POST `/auth/opaque/user/login/client-error` | JwtFree + 签名                                                                                                                            | 记失败登录并恒抛 40103                                                                 |
-| POST `/auth/otp/send`                       | JwtFree + 签名 + Functional(`authEnable`) + `OtpSendFunctionalGuard(setting.sendEnable)` + 动态限流                                       | 发送邮箱/短信验证码；验证码不进日志                                                    |
-| POST `/auth/otp/verify`                     | JwtFree + 签名 + Functional(`authEnable`) + `OtpGuard` + 认证日志 + `@WalnutTx()` + 入口白名单（P1-8 前仅 `admin-web` / `admin-desktop`） | 解析 `clientType`；入口白名单外 40122；已有身份则登录，否则按 `newUserSignup` 自动注册 |
-| POST `/auth/google`                         | JwtFree + SignFree + Functional(`app.auth.google.authEnable`, `defaultClosed: true`) + `AuthGoogleGuard` + `@WalnutTx()`                  | FedCM `credential`；当前端点因补全未完成而默认关闭，零配置 → 50301                     |
-| GET `/auth/oauth/{gitee,github}/url`        | JwtFree + Functional + 签名                                                                                                               | 返回带签名 `state` 的授权 URL；`state` 绑定发起设备                                    |
-| GET `/auth/oauth/{gitee,github}/callback`   | JwtFree + SignFree + Functional + `OAuth{Gitee,GitHub}Guard` + `@WalnutTx()` + 认证日志                                                   | 先验 `state`（签名/一次性/设备一致）再换 `code`；成功后经 SSE 投递令牌                 |
-| GET `/auth/oauth/{gitee,github}/sse/:fp`    | JwtFree + SignFree；其余全局守卫生效                                                                                                      | SSE 长连接；频道键由服务端签名的 `DEVICE_ID` 推导，`:fp` 不参与                        |
+| 方法 / 路径                                 | 守卫要点                                                                                                                                  | 说明                                                                                                                                            |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST `/auth/opaque/user/login/start`        | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名                                                                                 | 生成 OPAQUE `loginResponse`；服务端状态 30 秒                                                                                                   |
+| POST `/auth/opaque/user/login/finish`       | JwtFree + Functional + `AuthOpaqueUserGuard` + 入口白名单（仅 `admin-web` / `admin-desktop`）                                             | 解析 `clientType`；校验 `finish`，签发 AT/RT；其他端 40122                                                                                      |
+| POST `/auth/opaque/user/login/client-error` | JwtFree + 签名                                                                                                                            | 记失败登录并恒抛 40103                                                                                                                          |
+| POST `/auth/otp/send`                       | JwtFree + 签名 + Functional(`authEnable`) + `OtpSendFunctionalGuard(setting.sendEnable)` + 动态限流                                       | 发送邮箱/短信验证码；验证码不进日志                                                                                                             |
+| POST `/auth/otp/verify`                     | JwtFree + 签名 + Functional(`authEnable`) + `OtpGuard` + 认证日志 + `@WalnutTx()` + 入口白名单（P1-8 前仅 `admin-web` / `admin-desktop`） | 解析 `clientType`；入口白名单外 40122；已有身份则登录，否则按 `newUserSignup` 自动注册                                                          |
+| POST `/auth/google`                         | JwtFree + SignFree + Functional(`app.auth.google.authEnable`) + `AuthGoogleGuard` + `@WalnutTx()`                                         | FedCM `credential`；P1-10 起不再 `defaultClosed`（与 gitee/github 同口径，显式 `authEnable != 1` 才 50301）；同邮箱复用并写 identity/oauth 绑定 |
+| GET `/auth/oauth/{gitee,github}/url`        | JwtFree + Functional + 签名                                                                                                               | 返回带签名 `state` 的授权 URL；`state` 绑定发起设备                                                                                             |
+| GET `/auth/oauth/{gitee,github}/callback`   | JwtFree + SignFree + Functional + `OAuth{Gitee,GitHub}Guard` + `@WalnutTx()` + 认证日志                                                   | 先验 `state`（签名/一次性/设备一致）再换 `code`；成功后经 SSE 投递令牌                                                                          |
+| GET `/auth/oauth/{gitee,github}/sse/:fp`    | JwtFree + SignFree；其余全局守卫生效                                                                                                      | SSE 长连接；频道键由服务端签名的 `DEVICE_ID` 推导，`:fp` 不参与                                                                                 |
 
 > `clientType` 目前只在 OPAQUE 与 OTP 登录链解析，且两个入口都只放行 `admin-web` / `admin-desktop`；Google / Gitee / GitHub 的 controller 还没有接 `resolveClientContext`，签出的 AT/RT 按默认 `admin-web` / `admin` 处理。P1-8 前不要按「四端已全通」理解。
 
 ### 3.2 账号维护与口令管理
 
-| 方法 / 路径                                      | 守卫要点                                | 权限点/说明                                                                      |
-| ------------------------------------------------ | --------------------------------------- | -------------------------------------------------------------------------------- |
-| POST `/auth/opaque/user/register/start`          | JWT 生效（无 Free）                     | 已登录用户补挂口令；不再按 `userName` 查重                                       |
-| POST `/auth/opaque/user/register/finish`         | JWT 生效 + `@WalnutTx()`                | 按 `userId` upsert password identity；成功后授权版本 INCR                        |
-| POST `/auth/opaque/user/change-password/start`   | Functional(`app.auth.opaque`, `change`) | `me:auth:opaque:changePassword`                                                  |
-| POST `/auth/opaque/user/change-password/finish`  | Functional + `@WalnutTx()` + 操作日志   | 同上；改密后全设备撤 RT + 授权版本 INCR                                          |
-| POST `/auth/opaque/admin/password/update/start`  | 全链                                    | `system:user:pass:update`                                                        |
-| POST `/auth/opaque/admin/password/update/finish` | `@WalnutTx()` + 操作日志                | 同上；目标用户全设备下线 + 授权版本 INCR                                         |
-| POST `/auth/opaque/admin/password/clear`         | `@WalnutTx()` + 操作日志                | `system:user:pass:clear`；删 password identity 并触发 `security-policy` 全端下线 |
+| 方法 / 路径                                      | 守卫要点                                                | 权限点/说明                                                                      |
+| ------------------------------------------------ | ------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| POST `/auth/opaque/user/register/start`          | JWT 生效（无 Free）+ reauth ticket                      | 已登录用户补挂口令；P1-9 起必须带 `reauthToken`（旧口令或 OTP 证明）             |
+| POST `/auth/opaque/user/register/finish`         | JWT 生效 + `@WalnutTx()` + 票消费                       | 按 `userId` upsert password identity；成功后**全端下线** + 授权版本 INCR         |
+| POST `/auth/opaque/user/change-password/start`   | Functional(`app.auth.opaque`, `change`) + reauth ticket | `me:auth:opaque:changePassword`                                                  |
+| POST `/auth/opaque/user/change-password/finish`  | Functional + `@WalnutTx()` + 操作日志 + 票消费          | 同上；改密后全设备撤 RT + 授权版本 INCR                                          |
+| POST `/auth/opaque/user/reauth/start`            | JWT + `@WalnutTx()`                                     | 旧口令 OPAQUE 交换第一腿（`scope=reauth`，不签发 token）                         |
+| POST `/auth/opaque/user/reauth/finish`           | JWT + `@WalnutTx()`                                     | 验证旧口令 → 一次性 `{ reauthToken, expiresIn }`（300s）                         |
+| POST `/auth/opaque/user/reauth/otp/send`         | JWT + OTP `sendEnable` + 动态限流                       | 向本人已验证登录身份发码（purpose=`reauth`）                                     |
+| POST `/auth/opaque/user/reauth/otp/verify`       | JWT + OTP 动态限流                                      | 验码 → `{ reauthToken, expiresIn }`                                              |
+| POST `/auth/opaque/user/password/forget/send`    | JwtFree + Functional(`forget`) + OTP send 开关 + 限流   | 忘记口令发码；账号不存在/停用**静默 no-op**（不可枚举）                          |
+| POST `/auth/opaque/user/password/forget/start`   | JwtFree + Functional(`forget`)                          | 验码 → `{ start, resetToken, userName, expiresIn }`（resetToken 600s）           |
+| POST `/auth/opaque/user/password/forget/finish`  | JwtFree + Functional(`forget`) + `@WalnutTx()`          | 写新口令 + 全端下线 + authzVersion INCR（resetToken 一次性）                     |
+| POST `/auth/opaque/admin/password/update/start`  | 全链                                                    | `system:user:pass:update`                                                        |
+| POST `/auth/opaque/admin/password/update/finish` | `@WalnutTx()` + 操作日志                                | 同上；目标用户全设备下线 + 授权版本 INCR                                         |
+| POST `/auth/opaque/admin/password/clear`         | `@WalnutTx()` + 操作日志                                | `system:user:pass:clear`；删 password identity 并触发 `security-policy` 全端下线 |
 
-> 新用户注册的唯一匿名 HTTP 通道是 OTP；OPAQUE register 的语义是「已登录用户补挂口令」。这条边界在 [认证全链](../modules/auth.md) §6 的 P1-14 有完整说明。
+> 新用户注册的唯一匿名 HTTP 通道是 OTP；OPAQUE register 的语义是「已登录用户补挂口令」。这条边界在 [认证全链](../modules/auth.md) §6 的 P1-14 有完整说明。P1-9 起 register/change-password 的四个端点都要求一次性再认证 ticket；忘记口令走匿名 `password/forget/{send,start,finish}`（OTP → OPAQUE 重置）。
 
 ## 4. 流程图：登录到 AT/RT 签发
 
@@ -133,7 +142,8 @@ sequenceDiagram
 - **OPAQUE 只允许 admin realm 的浏览器/桌面壳**：`login/finish` 的入口白名单是 `admin-web` / `admin-desktop`，其他端 40122。
 - **OTP 在 P1-8 前也只服务 admin realm 的浏览器/桌面壳**：`/auth/otp/verify` 同样挂 `assertEndpointClientAllowed([admin-web, admin-desktop])`，`miniapp` / `mobile-app` 目前没有可用 OTP 入口，待 P1-8 接微信/手机号后再开放。验证码一次性（邮箱原子 get-and-delete + 失败计数；短信由阿里云一次性校验）。
 - **OAuth 的 `state` 是签名 + 一次性 nonce + 设备绑定**：篡改、重放、跨设备都受控 40000，不进入外部 token 交换；但 OAuth/Google 的登录 controller 还没接 `clientType`（见 §3.1 末注）。
-- **Google 当前是「默认关闭」**：不是配置缺失即放行，而是 `defaultClosed: true`，settings 缺失即 50301。
+- **Google 不再默认关闭（P1-10，2026-12-11）**：`defaultClosed` 已移除，与 gitee/github 同口径（缺设置放行、显式 `authEnable != 1` 才 50301）。登录按「已绑定 sub → 同邮箱复用并补绑 → 按 `newUserSignup` 建号」解析；id_token 走远程 JWKS 且强制 `email_verified === true`。
+- **忘记口令是「重置」不是「登录」**：匿名 OTP 通过后只换取一次性 resetToken（600s），不签发 AT/RT；finish 写新口令后 `security-policy` 全端下线。账号不存在/停用时 send 静默 no-op，避免匿名端点变成账号枚举器。
 
 ## 5. 失败模式与错误码
 
@@ -141,9 +151,9 @@ sequenceDiagram
 | ----- | ----------------------------- | ---------------------------------------------------------------------------------------------- |
 | 40103 | 用户名或密码错误 / 登录链失败 | OPAQUE 用户不存在、未设置口令、`finish` 校验失败、OTP 错码                                     |
 | 40107 | OAuth 认证失败                | Google id_token 签名/issuer/audience 校验失败；Gitee/GitHub 回调换码失败                       |
-| 40108 | 系统已禁止注册                | OTP 首次登录但 `newUserSignup` 关闭                                                            |
+| 40108 | 系统已禁止注册                | OTP 首次登录但 `newUserSignup` 关闭；app realm 匿名注册（P1-9 建号前拒绝）                     |
 | 40109 | 重复认证                      | 默认 `on_new_login=reject` 且同 `(userId, deviceId, clientType)` 已有未撤销 RT；先登出或换设备 |
-| 50301 | 端点不可用                    | functional 开关显式关闭；Google 的 `defaultClosed` 零配置                                      |
+| 50301 | 端点不可用                    | functional 开关显式关闭（`authEnable` / `sendEnable` / OPAQUE 子开关）                         |
 | 40000 | 参数/业务错误                 | OAuth `state` 缺失、验签失败、重放、跨设备；OPAQUE 客户端错误                                  |
 | 40605 | 设备不可接受                  | 登录前没有合法 `DEVICE_ID` cookie / `x-device-id` header                                       |
 | 40667 | 风控不可用                    | 凭据面 fail-close 清单中的登录/刷新/握手端点无法完成风险评估                                   |
@@ -153,18 +163,18 @@ sequenceDiagram
 
 ## 6. 测试覆盖
 
-| 层         | 文件                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API        | `apps/server/apps/api/test/api/auth/auth-p1.api-spec.ts`、`auth-session.api-spec.ts`、`authz-p0.api-spec.ts`、`jwt-guard.api-spec.ts`、`api/auth/opaque/opaque-admin.api-spec.ts`、`api/auth/otp/otp.api-spec.ts`、`api/auth/oauth/external-oauth.api-spec.ts`                                                                                                                                                                                 |
-| 集成（PG） | `apps/server/apps/api/test/integration/auth/auth.login-chain.pg.int-spec.ts`、`user.identity.oauth.pg.int-spec.ts`                                                                                                                                                                                                                                                                                                                             |
-| 纯单测     | `apps/server/libs/auth/src/modules/client/__tests__/client-context.spec.ts`、`client-policy.service.spec.ts`、`apps/server/libs/auth/src/modules/opaque/core/__tests__/opaque.core.service.spec.ts`、`apps/server/libs/auth/src/modules/otp/shared/__tests__/otp.shared.service.spec.ts`、`apps/server/libs/auth/src/modules/shared/__tests__/shared.service.spec.ts`、`apps/server/libs/auth/src/modules/google/__tests__/google-jwk.spec.ts` |
-| 守卫       | `apps/server/libs/guards/src/guards/__tests__/functional.guard.spec.ts`、`cap.guard.spec.ts`                                                                                                                                                                                                                                                                                                                                                   |
-| 接口测绘   | `apps/server/apps/api/test/api/ENDPOINTS.md` §2（auth）与 §4（external OAuth）                                                                                                                                                                                                                                                                                                                                                                 |
+| 层         | 文件                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API        | `apps/server/apps/api/test/api/auth/auth-p1.api-spec.ts`、`auth-session.api-spec.ts`、`authz-p0.api-spec.ts`、`jwt-guard.api-spec.ts`、`api/auth/opaque/opaque-admin.api-spec.ts`、`api/auth/opaque/password-forget.api-spec.ts`、`api/auth/otp/otp.api-spec.ts`、`api/auth/oauth/external-oauth.api-spec.ts`                                                                                         |
+| 集成（PG） | `apps/server/apps/api/test/integration/auth/auth.login-chain.pg.int-spec.ts`（含 Google 同邮箱复用 / 重复登录 / 注册关闭）、`user.identity.oauth.pg.int-spec.ts`                                                                                                                                                                                                                                      |
+| 纯单测     | `apps/server/libs/auth/src/modules/client/__tests__/client-context.spec.ts`、`client-policy.service.spec.ts`、`modules/password/__tests__/auth-password.service.spec.ts`、`modules/otp/__tests__/otp.service.send.spec.ts`、`modules/opaque/core/__tests__/opaque.core.service.spec.ts`、`modules/otp/shared/__tests__/otp.shared.service.spec.ts`、`modules/shared/__tests__/shared.service.spec.ts` |
+| 守卫       | `apps/server/libs/guards/src/guards/__tests__/functional.guard.spec.ts`、`cap.guard.spec.ts`                                                                                                                                                                                                                                                                                                          |
+| 接口测绘   | `apps/server/apps/api/test/api/ENDPOINTS.md` §2（auth）与 §4（external OAuth）                                                                                                                                                                                                                                                                                                                        |
 
 ## 7. 关联 ADR 与计划
 
 - [ADR 0039：多端客户端选型](../../adr/0039-multi-end-client-selection.md) —— 桌面端 UA 白名单与端形态。
-- [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-1（realm）、P1-2（clientType）、P1-3（client policy）、P1-4（RT 多通道）已落地；P1-8（端侧登录）、P1-9（OPAQUE/OTP 收口）、P1-10（Google 补全或下线）仍未完成。
+- [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-1（realm）、P1-2（clientType）、P1-3（client policy）、P1-4（RT 多通道）、P1-7（端级 guard 档位）、P1-9（OPAQUE/OTP 收口）、P1-10（Google 补全）已落地；P1-8 的端侧登录与 app realm 默认角色仍待端侧批次。
 - [认证全链](../modules/auth.md) —— 端点细节、已知缺陷编号与逐条守卫。
 - [OPAQUE 认证](../../shared/opaque.md) —— 协议侧的两段握手。
-- **未接线**：OAuth / Google controller 尚未解析 `clientType`（默认 `admin-web`）；P1-8 的微信/手机号登录与 app realm 默认角色、P1-9 的忘记密码/匿名注册路线、P1-10 的 Google 补全或下线仍是计划项。Google 端点若最终删除，§3.1 与 §5 的 50301 说明也要同步收紧。
+- **未接线**：OAuth / Google controller 尚未解析 `clientType`（默认 `admin-web`）；P1-8 的微信/手机号登录与 app realm 默认角色仍是端侧批次范围。P1-9（再认证 / 忘记口令 / OTP 发送前校验）与 P1-10（Google 补全）已在 2026-12-11 收口，见 [认证全链](../modules/auth.md) §4.2 / §5 与计划 §3.2.4。

@@ -225,7 +225,7 @@
 3. **SEC-005 产品决策**：生产是否需要在线 API 文档（决定「环境门禁」还是「鉴权/白名单」方案）。
 4. **SEC-008 云侧核实**：`VENDOR_KEYS_ALI_OSS_ROLE_ARN` 的实际权限边界；若该角色本身只读则本条降为 P3。
 5. **限流基线确认**：`APP_THROTTLE_TTL/LIMIT` 与 SYS:SETTING 动态限流值在 env-encrypted 密文中，白盒不可见；建议在报告中补一次真实值核对（影响 SEC-009 评估）。
-6. **Google JWKS 静态 pin**（`google-jwk.ts` 为仓库内常量）：Google 轮换密钥后登录会不可用（可用性而非安全）。建议改为运行时拉取 JWKS + 缓存。
+6. **Google JWKS 静态 pin**（原 `google-jwk.ts` 仓库常量）：Google 轮换密钥后登录会不可用（可用性而非安全）。**已按建议实施（P1-10，2026-12-11）**：改为运行时拉取 JWKS（`jose.createRemoteJWKSet`，带缓存与 kid 未命中刷新），静态快照文件已删除。
 7. **多副本规划**：若未来 api 多副本，SEC-009 的 throttler in-memory 与 SEC-001/002 的影响面都需重估。
 
 ---

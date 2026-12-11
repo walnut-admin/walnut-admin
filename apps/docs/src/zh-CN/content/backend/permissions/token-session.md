@@ -53,7 +53,14 @@ AT payload 的关键字段（`apps/server/libs/token/src/token.service.ts` 的 `
 | DELETE `/system/user/device/force-quit/:deviceId` 等 | 全链                                                                           | 自助踢其他设备：撤目标 `(user, device)` 全部端 RT + 清三键                                                                                                         |
 | PATCH `/system/device/:id/{lock,unlock,ban,unban}`   | 全链 + `system:device:*`                                                       | 封禁 = 踢下线：撤该设备上所有用户的 RT 并断 WS                                                                                                                     |
 
-> 四个会轮换 RT 的入口必须都回种新 `RT_JTI` cookie：`/auth/refresh`、`/auth/mfa/verify`、`/system/user/mfa/totp/verify`、`/system/user/mfa/webauthn/authenticate/verify`。漏回种会让客户端下次刷新拿旧 jti，必然 40102。目前只有登录与 `/auth/refresh` 对非浏览器端在响应体回传 `refreshToken`；MFA 轮换入口仍只回种 cookie，非浏览器端的 MFA 收尾属于未接线。
+> 四个会轮换 RT 的入口：`/auth/refresh`、`/auth/mfa/verify`、`/system/user/mfa/totp/verify`、
+> `/system/user/mfa/webauthn/authenticate/verify`。它们**统一**回种新 `RT_JTI` cookie，并
+> 对非浏览器端在响应体回传 `refreshToken`（新 jti）+ `clientType`（与 OTP / 登录同形）；
+> 漏回种 / 漏回 body 会让客户端下次刷新拿旧 jti，必然 40102。
+>
+> 三个 MFA verify 端点另挂 `AuthRefreshEntryGuard`（guards 先于 `@WalnutTx` 拦截器执行）：
+> 旧 jti 在该入口就按 refresh 同口径处理 —— 宽限期外重放触发 reuse 撤销（40124）、绝对过期
+> 40123、非 rotate 撤销 40102；这些写腿必须在事务外完成，事务内抛错回滚会把撤销一起吞掉。
 
 ## 4. 流程图：刷新轮换与旧 RT 重放
 

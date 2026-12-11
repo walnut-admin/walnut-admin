@@ -129,4 +129,4 @@ flowchart TD
 
 - [ADR 0015：测试策略](../../adr/0015-testing-strategy.md)、[ADR 0016：验证策略](../../adr/0016-validation-strategy.md)。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) §3.5 验收与 §4 表变更 —— 新增断言时以计划里的判据为准。
-- **未接线**：`auth_client_policy.require_*` 还没有被全局 Guard 消费（P1-7 部分）；socket 长连接不会随会话撤销主动断开；P1-8 微信/手机号与 app realm 默认角色、P1-9/P1-10 仍是计划项。补测试时按这些边界写「字段存在但未生效」的负向用例，不要默认它们已生效。
+- **未接线**：socket 长连接不会随会话撤销主动断开；P1-8 微信/手机号与 app realm 默认角色仍是端侧批次范围。P1-9（再认证 / 忘记口令 / OTP 发送前校验）与 P1-10（Google 补全）已在 2026-12-11 收口，负向用例按计划 §3.2.4 已登记的边界写。

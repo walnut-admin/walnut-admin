@@ -18,6 +18,25 @@ PostgreSQL 与 Redis 7+。**单节点 PG 即完整 ACID**，事务不再对部�
 pnpm migration:run     # 结构演进只经显式命令；回滚对应 migration:revert
 ```
 
+### 回滚（`migration:revert`）不会清 Redis 会话键 —— 必须手工收口
+
+PG 与 Redis 没有跨存储事务，**迁移 DOWN 只动 PG**。典型面：`1793450000000-MultiClientRtUnique`
+的 DOWN 会把同设备多端现役 RT 行收敛成一行（其余置 `revoked=true`、reason=`versionUpgrade`）
+并重建 `(user_id, device_id)` 两列唯一索引；但 `AUTH:SESSIONS:<userId>:<deviceId>:<sid>` 会话键
+仍在 Redis 里，直到各自的 RT TTL 到期。
+
+后果与处置：
+
+- 被 DOWN 撤销的 RT 行：下次 refresh 立即 40102（行级撤销），**刷新链不会复活**；
+- 同一批用户的旧 AT：`JwtAccessTokenStrategy` 只查会话键是否存在 —— **键还在就继续有效**，
+  最长到会话 TTL。这就是回滚后必须补的那一刀。
+- 补刀方式（任选，**不要 `FLUSHDB` / `FLUSHALL`**）：对受影响用户在管理端执行「全端登出」/
+  按会话踢下线（走 `revokeSession`，同时删键并发 `AUTH_SESSION_REVOKED` 断开 socket）；
+  或按 `AUTH:SESSIONS:<userId>:*` 前缀 `SCAN` + `UNLINK`（与集成测试清理同口径）。
+- 回滚窗口内避免并发登录：DOWN 的收敛 UPDATE 会与「登录 revive」在行上竞争；即使撞上，
+  落库层仍有 `(user_id, device_id) WHERE revoked=false` 唯一索引兜底（23505 → 受控 40109），
+  不会出现两列维度的双现役行。
+
 ## 初始化数据（seed）
 
 装好库、跑完 migration、再播一条命令，应用就能起来：界面有字、权限树完整、请求签名可用的密钥也就位了。

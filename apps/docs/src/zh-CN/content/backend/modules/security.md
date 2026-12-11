@@ -99,8 +99,9 @@ type })`）：要求已登录；Redis 键 `sensitive_op:<userId>:<deviceId>:<lev
 **functional 守卫**（`WalnutAdminGuardFunctional`，经
 `@WalnutAdminDecoratorFunctionalGuard(KEY, detailKey?, options?)`）：读 `APP:SETTING`，
 键缺失或 detail 缺失时**放行**，值 `!= 1` 时 50301。这是「零配置默认开启、显式关闭才拦」
-的语义。P1-17 起支持 `{ defaultClosed: true }`：键/detail 缺失即 50301（Google 登录
-暂时关闭用的就是这条 opt-in 语义）。
+的语义。P1-17 起支持 `{ defaultClosed: true }` 的 opt-in 语义（键/detail 缺失即
+50301）；P1-10（2026-12-11）起 Google 登录已补全、不再使用该选项，当前仓库内没有
+`defaultClosed` 端点 —— 保留能力供将来「上线前默认关闭」的新 provider 使用。
 
 **throttle** 不是全局 Guard，只在挂了 `@WalnutAdminDecoratorThrottle(...)` 的端点生效
 （CAP challenge/redeem、`system/device/initial`、OTP send）。tracker 默认取 `realIp`；

@@ -582,6 +582,10 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '章节总览', link: '/content/backend/permissions/' },
         { text: '登录与账号域', link: '/content/backend/permissions/login-account' },
         { text: 'Token 与会话', link: '/content/backend/permissions/token-session' },
+        {
+          text: '数据库与接口变更',
+          link: '/content/backend/permissions/database-and-api-changes',
+        },
         { text: 'MFA', link: '/content/backend/permissions/mfa' },
         { text: '设备与请求安全', link: '/content/backend/permissions/request-security' },
         { text: '授权', link: '/content/backend/permissions/authorization' },
