@@ -13,3 +13,18 @@ export const IPC_DEEP_LINK_READY = 'desktop:deep-link-ready'
 
 /** 主进程 → renderer：一条已解析、已脱敏的深链事件（payload 见 `DesktopDeepLink`）。 */
 export const IPC_DEEP_LINK_EVENT = 'desktop:deep-link'
+
+/** preload → 主进程：renderer 已订阅设备登录事件（设备确认链路的 ready 握手）。 */
+export const IPC_DEVICE_INTENT_READY = 'desktop:device-intent-ready'
+
+/** 主进程 → renderer：一条待确认的设备登录 intent（只有公开值，见 `DesktopDeviceIntentEvent`）。 */
+export const IPC_DEVICE_INTENT_EVENT = 'desktop:device-intent'
+
+/** renderer → 主进程：请求弹原生确认框并签名；只读 `intentId + decision`。 */
+export const IPC_DEVICE_CONFIRM = 'desktop:device-confirm'
+
+/** renderer → 主进程：壳内会话已完成 attach（触发重取带掩码账号的摘要）。 */
+export const IPC_DEVICE_ATTACHED = 'desktop:device-attached'
+
+/** renderer → 主进程：读取设备公钥 / 注册状态（壳内注册用；无私钥）。 */
+export const IPC_DEVICE_KEY_INFO = 'desktop:device-key-info'

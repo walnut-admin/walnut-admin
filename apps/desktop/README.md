@@ -52,6 +52,17 @@ pnpm --filter @walnut/desktop dev
 - `DESKTOP_ADMIN_ORIGINS` —— 发现面 Origin 白名单（逗号分隔，默认生产站点 +
   `http://localhost:3100` / `http://127.0.0.1:3100`）。
 
+设备一键登录（主进程确认链路）的验签与注册开关：
+
+- `DESKTOP_SUMMARY_PUBLIC_KEY` —— 服务端摘要签名私钥对应的 **Ed25519 公钥**（base64url
+  原始 32 字节；逗号分隔支持轮换）。缺省 / 非法时摘要按不可用处理，确认框只显示
+  `intentId` 与「拒绝」，不展示任何未验签字段。
+- `DESKTOP_SUMMARY_ENDPOINT` —— 摘要端点完整 URL 覆盖（默认按 `DESKTOP_BACKEND_ORIGIN`
+  拼接：上游无路径时补 `/api`，本机直连 `.../w/v1` 时直接拼接）。
+- `DESKTOP_DEVICE_KEY_SYNC_TOKEN` —— **仅技术 harness / e2e**：显式注入 admin-desktop AT，
+  启动时做一次注册对账（40066 → list → rotate / revoke → register）。生产不把 Web 会话
+  token 交给主进程；壳内 renderer 用 `getDeviceKeyInfo()` 拿公钥后自己调注册端点。
+
 ### Bootstrap 冒烟（`dev:smoke`）
 
 只验「开发态能启动、不报错」：脚本先要一个空闲端口（经 `DESKTOP_DEV_RENDERER_PORT` 交给

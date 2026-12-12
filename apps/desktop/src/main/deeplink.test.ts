@@ -340,6 +340,29 @@ describe('深链接收器：冷启动排队与 ready 握手', () => {
     receiver.markRendererReady()
     expect(delivered).toHaveLength(1)
   })
+
+  it('auth/device 解析成功后进入确认链路钩子；QR 深链不触发', () => {
+    const onDeviceIntent = vi.fn()
+
+    handleDeepLink(DEVICE_URL, () => {}, createReceiver().receiver, { onDeviceIntent })
+    expect(onDeviceIntent).toHaveBeenCalledTimes(1)
+    expect(onDeviceIntent).toHaveBeenCalledWith({
+      intent: INTENT,
+      challenge: CHALLENGE,
+      ref: expect.stringMatching(/^[0-9a-f]{16}$/),
+    })
+
+    handleDeepLink(QR_URL, () => {}, createReceiver().receiver, { onDeviceIntent })
+    expect(onDeviceIntent).toHaveBeenCalledTimes(1)
+
+    handleDeepLink(
+      `${DEEP_LINK_PROTOCOL}://auth/device?intent=bad%20intent&challenge=${CHALLENGE}`,
+      () => {},
+      createReceiver().receiver,
+      { onDeviceIntent },
+    )
+    expect(onDeviceIntent).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('日志与 IPC 载荷脱敏', () => {

@@ -1,9 +1,20 @@
 import type { IpcRendererEvent } from 'electron'
-import type { DesktopDeepLink, DesktopEnvironment } from '../shared/desktop-api'
+import type {
+  DesktopDeepLink,
+  DesktopDeviceDecisionResult,
+  DesktopDeviceIntentEvent,
+  DesktopDeviceKeyInfo,
+  DesktopEnvironment,
+} from '../shared/desktop-api'
 import { contextBridge, ipcRenderer } from 'electron'
 import {
   IPC_DEEP_LINK_EVENT,
   IPC_DEEP_LINK_READY,
+  IPC_DEVICE_ATTACHED,
+  IPC_DEVICE_CONFIRM,
+  IPC_DEVICE_INTENT_EVENT,
+  IPC_DEVICE_INTENT_READY,
+  IPC_DEVICE_KEY_INFO,
   IPC_GET_ENVIRONMENT,
   IPC_GET_VERSION,
   IPC_NOTIFY,
@@ -14,6 +25,9 @@ import {
  * 消费事件；主进程收到后才把冷启动排队的项发过来。reload 后 preload 重新求值，标志复位。
  */
 let deepLinkReadySignaled = false
+
+/** 设备登录 ready 与深链独立：两条订阅通道可以分别出现 / reload。 */
+let deviceIntentReadySignaled = false
 
 /**
  * 暴露给站点的壳 API（shim 单模块， 的 Tauri 期权靠这条边界保留）。
@@ -58,6 +72,53 @@ const desktop = {
       ipcRenderer.removeListener(IPC_DEEP_LINK_EVENT, handler)
     }
   },
+  /**
+   * 订阅「待确认的设备登录 intent」。事件只含 `intentId + challenge + ref`（公开值），
+   * renderer 收后用自己的 AT 调 detail / attach；对话框展示字段由主进程从服务端签名
+   * 摘要获取，**不接受** renderer 提交的 origin / account / matchCode。
+   */
+  onDeviceIntent: (listener: (event: DesktopDeviceIntentEvent) => void): (() => void) => {
+    if (typeof listener !== 'function')
+      throw new TypeError('[desktop] onDeviceIntent 的 listener 必须是函数')
+
+    const handler = (_event: IpcRendererEvent, intent: DesktopDeviceIntentEvent): void =>
+      listener(intent)
+    ipcRenderer.on(IPC_DEVICE_INTENT_EVENT, handler)
+
+    if (!deviceIntentReadySignaled) {
+      deviceIntentReadySignaled = true
+      void ipcRenderer.invoke(IPC_DEVICE_INTENT_READY).catch((error: unknown) => {
+        deviceIntentReadySignaled = false
+        console.error('[desktop] device intent ready 握手失败', error)
+      })
+    }
+
+    return () => {
+      ipcRenderer.removeListener(IPC_DEVICE_INTENT_EVENT, handler)
+    }
+  },
+  /**
+   * 请求主进程弹原生确认框并签名。主进程只读 `intentId + decision`，任何额外展示字段
+   * 都被忽略；返回值是 `{ keyId, signature, issuedAt, decision, ... }`（不含 token），
+   * renderer 自己原样提交给服务端 approve / deny 端点。
+   */
+  confirmDeviceIntent: (
+    intentId: string,
+    decision: 'approve' | 'deny',
+  ): Promise<DesktopDeviceDecisionResult> =>
+    ipcRenderer.invoke(IPC_DEVICE_CONFIRM, {
+      intentId,
+      decision,
+    }) as Promise<DesktopDeviceDecisionResult>,
+  /** 通知主进程：壳内会话已完成 attach（主进程会重取带掩码账号的摘要）。 */
+  notifyDeviceIntentAttached: (intentId: string): Promise<boolean> =>
+    ipcRenderer.invoke(IPC_DEVICE_ATTACHED, { intentId }) as Promise<boolean>,
+  /**
+   * 读取本机设备公钥 / 注册状态（壳内 renderer 用它的 publicKey 调注册端点）。
+   * 只返回公开材料，绝不含私钥或文件路径。
+   */
+  getDeviceKeyInfo: (): Promise<DesktopDeviceKeyInfo> =>
+    ipcRenderer.invoke(IPC_DEVICE_KEY_INFO) as Promise<DesktopDeviceKeyInfo>,
 }
 
 contextBridge.exposeInMainWorld('desktop', desktop)

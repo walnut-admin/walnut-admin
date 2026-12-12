@@ -1,21 +1,50 @@
-import type { DesktopEnvironment } from '../shared/desktop-api'
+import type { DesktopDeviceKeyRegistration, DesktopEnvironment } from '../shared/desktop-api'
+import type { DeviceWakeupInput } from './device-intent'
+import type { DeviceKeyHandle } from './device-key'
 import type { LoopbackServer } from './loopback'
 import type { AutoUpdaterPort, UpdaterController } from './updater'
 import { createRequire } from 'node:module'
 import { join, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, net, Notification, protocol, session } from 'electron'
+import { AuthRoutes } from '@walnut/contract'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  net,
+  Notification,
+  protocol,
+  safeStorage,
+  session,
+} from 'electron'
 import {
   IPC_DEEP_LINK_EVENT,
   IPC_DEEP_LINK_READY,
+  IPC_DEVICE_ATTACHED,
+  IPC_DEVICE_CONFIRM,
+  IPC_DEVICE_INTENT_EVENT,
+  IPC_DEVICE_INTENT_READY,
+  IPC_DEVICE_KEY_INFO,
   IPC_GET_ENVIRONMENT,
   IPC_GET_VERSION,
   IPC_NOTIFY,
 } from '../shared/ipc'
 import { deepLinkReceiver, findDeepLink, handleDeepLink, registerProtocolClient } from './deeplink'
-import { resolveLocalApiAllowedOrigins } from './local-api'
-import { parseLocalPorts, startLoopbackServer } from './loopback'
+import { parseDeviceConfirmRequest } from './device-confirm'
+import {
+  createDeviceKeyApi,
+  DeviceIntentController,
+  DeviceKeyApiError,
+  deviceKeyMaterialOf,
+  parseDeviceIntentAttached,
+  syncDeviceKey,
+} from './device-intent'
+import { DeviceKeyError, loadOrCreateDeviceKey } from './device-key'
+import { resolveDeviceApiEndpoint, resolveSummaryPublicKeys } from './device-summary'
+import { localIntentQueue, resolveLocalApiAllowedOrigins } from './local-api'
+import { DEFAULT_BACKEND_ORIGIN, parseLocalPorts, startLoopbackServer } from './loopback'
 import { applyNavigationSecurity, applySessionSecurity, isTrustedSender } from './security'
 import { createAppTray } from './tray'
 import { setupAutoUpdater } from './updater'
@@ -91,6 +120,100 @@ let windowEntryUrl = `${APP_SCHEME}://${APP_HOST}/index.html`
 /** 允许导航 / IPC 的壳 origin（loopback 服务不可用时退化为内置协议 origin）。 */
 let shellOrigin = `${APP_SCHEME}://${APP_HOST}`
 
+/** 本机设备密钥（私钥只在主进程内存；文件经 safeStorage 加密）。 */
+let deviceKeyHandle: DeviceKeyHandle | null = null
+
+/** 设备密钥注册对账状态（壳内 renderer 注册 / 测试注入凭据的 sync 会更新）。 */
+let deviceKeyRegistration: DesktopDeviceKeyRegistration = 'unavailable'
+
+/** 设备登录 intent 控制器：深链 / loopback 的统一确认入口。 */
+let deviceIntentController: DeviceIntentController | null = null
+
+/** 控制器创建前到达的唤醒（second-instance 可能早于 whenReady 完成），创建后按序补投。 */
+const pendingDeviceWakeups: DeviceWakeupInput[] = []
+
+/**
+ * 加载 / 生成设备密钥。必须在 `app.ready` 之后调用（safeStorage 在部分平台此时才可用）；
+ * 失败只禁用设备登录，不影响壳启动，也不静默改成明文存储。
+ */
+async function loadDeviceIdentity(): Promise<void> {
+  try {
+    const { handle, created } = await loadOrCreateDeviceKey({
+      userDataDir: app.getPath('userData'),
+      safeStorage,
+    })
+
+    deviceKeyHandle = handle
+    deviceKeyRegistration = 'pending'
+    console.log(`[desktop/device] 设备密钥${created ? '已生成' : '已加载'} keyId=${handle.keyId}`)
+  } catch (error) {
+    deviceKeyHandle = null
+    deviceKeyRegistration = 'unavailable'
+    // 只打机器可读分类，不打文件路径 / 底层错误原文（可能含 userData 路径）。
+    const code = error instanceof DeviceKeyError ? error.code : 'unknown'
+    console.error(`[desktop/device] 设备密钥不可用 code=${code}；设备一键登录已禁用`)
+  }
+}
+
+/**
+ * 设备密钥注册对账（40066 → list → rotate / revoke → register）；只在显式提供
+ * `DESKTOP_DEVICE_KEY_SYNC_TOKEN` 时运行（harness / e2e 注入 AT）。生产由壳内
+ * renderer 持 AT 注册；凭据只进本次请求头，不落盘、不写日志。
+ */
+async function syncDeviceRegistration(): Promise<void> {
+  const handle = deviceKeyHandle
+  const accessToken = process.env.DESKTOP_DEVICE_KEY_SYNC_TOKEN
+  if (handle === null || accessToken === undefined || accessToken.trim() === '') return
+
+  const endpointBase = process.env.DESKTOP_BACKEND_ORIGIN ?? DEFAULT_BACKEND_ORIGIN
+
+  try {
+    const api = createDeviceKeyApi({ endpointBase, accessToken })
+    const outcome = await syncDeviceKey(api, deviceKeyMaterialOf(handle))
+    deviceKeyRegistration = outcome
+    console.log(`[desktop/device] 密钥注册对账完成 outcome=${outcome}`)
+  } catch (error) {
+    deviceKeyRegistration = 'failed'
+    const code =
+      error instanceof DeviceKeyApiError
+        ? String(error.code ?? `http-${error.status}`)
+        : 'network-error'
+    console.error(`[desktop/device] 密钥注册对账失败 code=${code}`)
+  }
+}
+
+/** 深链 / loopback 统一的唤醒入口（控制器未就绪时先排队）。 */
+function routeDeviceWakeup(input: DeviceWakeupInput): void {
+  if (deviceIntentController === null) {
+    pendingDeviceWakeups.push(input)
+    return
+  }
+
+  void deviceIntentController.receiveWakeup(input)
+}
+
+/** 所有深链入口（argv / second-instance / open-url）都走这里：聚焦 + 投递 + 设备确认。 */
+function handleIncomingDeepLink(url: string): void {
+  handleDeepLink(url, focusMainWindow, deepLinkReceiver, {
+    onDeviceIntent: (link) => {
+      routeDeviceWakeup({
+        intentId: link.intent,
+        challenge: link.challenge,
+        source: 'deeplink',
+        ref: link.ref,
+      })
+    },
+  })
+}
+
+/** 校验 IPC 发送方（与既有 handler 同口径）。 */
+function assertTrustedIpcSender(event: Electron.IpcMainInvokeEvent, action: string): void {
+  const senderUrl = event.senderFrame?.url ?? ''
+  if (!isTrustedSender(senderUrl, shellOrigin)) {
+    throw new Error(`[desktop] ${action} 来自不可信发送方：${senderUrl}`)
+  }
+}
+
 function focusMainWindow(): void {
   if (!mainWindow) {
     createMainWindow()
@@ -117,12 +240,15 @@ function createMainWindow(): BrowserWindow {
   // 等新页面的 preload 发出 ready 握手后再投递。
   window.webContents.on('did-start-loading', () => {
     deepLinkReceiver.markRendererNotReady()
+    deviceIntentController?.markRendererNotReady()
   })
   window.webContents.on('render-process-gone', () => {
     deepLinkReceiver.markRendererNotReady()
+    deviceIntentController?.markRendererNotReady()
   })
   window.on('closed', () => {
     deepLinkReceiver.markRendererNotReady()
+    deviceIntentController?.markRendererNotReady()
     if (mainWindow === window) mainWindow = null
   })
 
@@ -178,6 +304,45 @@ function registerIpcHandlers(): void {
       title: title.slice(0, 120),
       body: body.slice(0, 500),
     }).show()
+  })
+
+  // 设备登录确认链路：只有壳 origin 可以订阅 / 请求签名 / 读公钥。
+  ipcMain.handle(IPC_DEVICE_INTENT_READY, (event) => {
+    assertTrustedIpcSender(event, 'device intent ready')
+    return deviceIntentController?.markRendererReady() ?? 0
+  })
+
+  ipcMain.handle(IPC_DEVICE_CONFIRM, async (event, payload: unknown) => {
+    assertTrustedIpcSender(event, 'device confirm')
+    const controller = deviceIntentController
+    if (controller === null) return { ok: false, reason: 'unavailable' }
+
+    // 只读 intentId + decision；renderer 附带的 origin / account / matchCode 在这里丢弃。
+    const parsed = parseDeviceConfirmRequest(payload)
+    if (parsed === null) return { ok: false, reason: 'invalid-request' }
+
+    return controller.confirm(parsed.intentId, parsed.decision)
+  })
+
+  ipcMain.handle(IPC_DEVICE_ATTACHED, async (event, payload: unknown) => {
+    assertTrustedIpcSender(event, 'device attached')
+    const intentId = parseDeviceIntentAttached(payload)
+    if (intentId === null) return false
+
+    return deviceIntentController?.notifyAttached(intentId) ?? false
+  })
+
+  ipcMain.handle(IPC_DEVICE_KEY_INFO, (event) => {
+    assertTrustedIpcSender(event, 'device key info')
+    return (
+      deviceIntentController?.getDeviceKeyInfo() ?? {
+        available: false,
+        keyId: null,
+        publicKey: null,
+        alg: null,
+        registration: deviceKeyRegistration,
+      }
+    )
   })
 }
 
@@ -243,6 +408,10 @@ async function bootstrap(): Promise<void> {
   registerAppProtocol()
   registerProtocolClient(app)
 
+  // 设备密钥必须在 app.ready 之后加载（safeStorage 的 Linux 后端此时才稳定）。
+  // 失败只禁用设备一键登录，不阻塞壳启动。
+  await loadDeviceIdentity()
+
   try {
     loopback = await startLoopbackServer({
       distDir: resolveAdminDistDir(),
@@ -276,6 +445,41 @@ async function bootstrap(): Promise<void> {
   })
   registerIpcHandlers()
 
+  // 摘要公钥 / 端点都 fail-closed：缺公钥或端点非法时，确认框只显示 intentId + 拒绝。
+  const summaryEndpoint = resolveDeviceApiEndpoint(
+    process.env.DESKTOP_BACKEND_ORIGIN ?? DEFAULT_BACKEND_ORIGIN,
+    AuthRoutes.DEVICE_INTENT_SUMMARY,
+    process.env.DESKTOP_SUMMARY_ENDPOINT,
+  )
+  const summaryPublicKeys = resolveSummaryPublicKeys(process.env.DESKTOP_SUMMARY_PUBLIC_KEY)
+  if (summaryEndpoint === null || summaryPublicKeys.length === 0) {
+    console.warn(
+      '[desktop/device] 摘要端点或公钥未配置（DESKTOP_SUMMARY_ENDPOINT / DESKTOP_SUMMARY_PUBLIC_KEY）；' +
+        '设备登录摘要按不可用处理',
+    )
+  }
+
+  deviceIntentController = new DeviceIntentController({
+    summaryEndpoint,
+    summaryPublicKeys,
+    getDeviceKey: () => deviceKeyHandle,
+    registrationState: () => deviceKeyRegistration,
+    showDialog: (options) => dialog.showMessageBox(options),
+    sendToRenderer: (event) => {
+      if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed())
+        return false
+      mainWindow.webContents.send(IPC_DEVICE_INTENT_EVENT, event)
+      return true
+    },
+    log: (message) => console.info(message),
+  })
+
+  // 控制器创建前到达的深链唤醒（second-instance 早于 ready）按序补投。
+  while (pendingDeviceWakeups.length > 0) {
+    const wakeup = pendingDeviceWakeups.shift()
+    if (wakeup !== undefined) void deviceIntentController.receiveWakeup(wakeup)
+  }
+
   // 深链只投递给主窗。窗口不存在 / 已销毁时返回 false，接收器会把事件留在队列里，
   // 等窗口重建 + renderer 重新握手后再投递（不静默丢）。
   deepLinkReceiver.setSink((link) => {
@@ -285,7 +489,22 @@ async function bootstrap(): Promise<void> {
     return true
   })
 
+  // loopback 唤醒（H2）与深链统一进控制器；队列投递成功即出队，确认终态由控制器负责。
+  localIntentQueue.setSink((intent) => {
+    if (deviceIntentController === null) return false
+    routeDeviceWakeup({
+      intentId: intent.intentId,
+      challenge: intent.challenge,
+      source: 'loopback',
+      ref: intent.ref,
+    })
+    return true
+  })
+
   createMainWindow()
+
+  // 测试 / e2e 显式注入凭据时才做注册对账；生产由壳内 renderer 持 AT 注册。
+  void syncDeviceRegistration()
 
   // 更新是锦上添花：模块缺失 / 初始化异常时降级为「不检查」，绝不让壳启动失败。
   let updater: UpdaterController = {
@@ -313,7 +532,7 @@ async function bootstrap(): Promise<void> {
 
   // Windows 直接带协议 URL 启动时（未运行实例），URL 在 process.argv 里。
   const initialLink = findDeepLink(process.argv)
-  if (initialLink) handleDeepLink(initialLink, focusMainWindow)
+  if (initialLink) handleIncomingDeepLink(initialLink)
 
   console.log(`[desktop] 壳就绪：version=${app.getVersion()}，origin=${shellOrigin}`)
 }
@@ -325,14 +544,14 @@ if (!gotTheLock) {
 } else {
   app.on('second-instance', (_event, argv) => {
     const link = findDeepLink(argv)
-    if (link) handleDeepLink(link, focusMainWindow)
+    if (link) handleIncomingDeepLink(link)
     else focusMainWindow()
   })
 
   // macOS 的协议入口（不做 macOS 分发，但事件注册是无害的）。
   app.on('open-url', (event, url) => {
     event.preventDefault()
-    handleDeepLink(url, focusMainWindow)
+    handleIncomingDeepLink(url)
   })
 
   // 证书错误一律不放行：默认就是拒绝，这里显式拦下是为了防止将来有人加「放行」分支。
@@ -356,6 +575,9 @@ if (!gotTheLock) {
   })
 
   app.on('will-quit', () => {
+    deviceIntentController?.dispose()
+    deviceIntentController = null
+    localIntentQueue.setSink(null)
     void loopback?.close()
   })
 }

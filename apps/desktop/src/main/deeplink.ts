@@ -337,15 +337,29 @@ export class DeepLinkReceiver {
 /** 主进程单例：index.ts 负责装 sink / 标记 ready；三种入口都走 `handleDeepLink`。 */
 export const deepLinkReceiver = new DeepLinkReceiver()
 
+/** `auth/device` 深链解析成功后的确认链路钩子（接入原生确认；不改变深链投递语义）。 */
+export interface DeepLinkHandlers {
+  onDeviceIntent?: (link: { intent: string; challenge: string; ref: string }) => void
+}
+
 /**
  * 记录并处理 deep link：聚焦主窗（保留既有行为），再把解析结果入队 / 投递。
- * `receiver` 只在单测里替换，生产调用不传。
+ * `receiver` / `handlers` 只在单测 / 接线批注入，生产默认值不变。
  */
 export function handleDeepLink(
   url: string,
   focusMainWindow: () => void,
   receiver: DeepLinkReceiver = deepLinkReceiver,
+  handlers: DeepLinkHandlers = {},
 ): void {
   focusMainWindow()
-  receiver.receive(url)
+  const parsed = receiver.receive(url)
+
+  if (parsed.ok && parsed.link.route === 'auth/device') {
+    handlers.onDeviceIntent?.({
+      intent: parsed.link.intent,
+      challenge: parsed.link.challenge,
+      ref: parsed.ref,
+    })
+  }
 }

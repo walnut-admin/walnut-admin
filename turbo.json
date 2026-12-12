@@ -175,6 +175,11 @@
     "DESKTOP_SMOKE_USER",
     "DESKTOP_SMOKE_PASSWORD",
     "DESKTOP_SMOKE_TOTP_SECRET",
+    // 设备一键登录：摘要验签公钥 / 端点覆盖 / harness 注册凭据。只决定主进程能否验签与
+    // 是否做注册对账，不改变 task 产物 —— 只需可见、不进哈希。
+    "DESKTOP_SUMMARY_PUBLIC_KEY",
+    "DESKTOP_SUMMARY_ENDPOINT",
+    "DESKTOP_DEVICE_KEY_SYNC_TOKEN",
     // 移动端 App 的本地调试旋钮（`apps/mobile-app`）：
     //   · `MOBILE_APP_SERVER_URL` —— dev:android 传给 Capacitor 的 live reload 地址（只在这一轮
     //     的 `cap run` 里存在，绝不进 capacitor.config.ts 的提交内容）；
