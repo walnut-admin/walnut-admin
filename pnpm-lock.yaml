@@ -1475,9 +1475,6 @@ importers:
 
   apps/miniapp:
     dependencies:
-      '@serenity-kit/opaque':
-        specifier: 'catalog:'
-        version: 1.1.0
       '@walnut/api-types':
         specifier: workspace:*
         version: link:../../packages/generated/api-types

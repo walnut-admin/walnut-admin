@@ -2,6 +2,7 @@ import type { MiniAppHttpError } from './http-client'
 import {
   AuthRoutes,
   ClientType,
+  Locale,
   SecurityRoutes,
   WalnutAdminConstAppResponseCode,
   WalnutAdminConstAuthHeaderKeys,
@@ -277,6 +278,24 @@ describe('多端认证请求头（x-client-type / x-device-id / x-refresh-token�
       ClientType.MINIAPP,
     )
     expect(captured[0]?.headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID]).toBeUndefined()
+    // 服务端 LanguageMiddleware 依赖该头选择欢迎消息 / OTP 邮件语言。
+    expect(captured[0]?.headers['Accept-Language']).toBe(Locale.zh_CN)
+  })
+
+  it('语言偏好为 en_US 时 Accept-Language 跟随（单测注入 storage）', async () => {
+    vi.stubGlobal('wx', {
+      getStorageSync: (key: string) => (key === 'WALNUT_MINI_LOCALE' ? Locale.en_US : ''),
+    })
+    try {
+      const captured: Array<{ url?: string; headers: Record<string, unknown> }> = []
+      const client = createCapturingClient(captured)
+
+      await client.get({ url: '/system/locale' })
+
+      expect(captured[0]?.headers['Accept-Language']).toBe(Locale.en_US)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('设备登记后所有请求带 x-device-id', async () => {
@@ -628,14 +647,19 @@ describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 �
     }))
 
     await client.post({ url: AuthRoutes.WECHAT_LOGIN, data: { code: 'c' } })
+    await client.post({ url: AuthRoutes.OTP_SEND, data: { type: 'sms', identifier: '138' } })
+    await client.post({ url: AuthRoutes.OTP_VERIFY, data: { type: 'sms' } })
+    await client.get({ url: AuthRoutes.APP_CAPABILITIES })
     await client.post({ url: AuthRoutes.REFRESH })
     await client.post({ url: SecurityRoutes.SIGN_MINIAPP_KEY })
     await client.post({ url: AuthRoutes.SIGNOUT })
 
-    expect(captured).toHaveLength(4)
+    expect(captured).toHaveLength(7)
     for (const request of captured) {
       expect(request.headers['X-Sign']).toBeUndefined()
       expect(request.headers[MINIAPP_SIGN_MODE_HEADER]).toBeUndefined()
+      // OTP send/verify / capabilities 也逐笔声明端（服务端据此推导 realm / 白名单）。
+      expect(request.headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]).toBe(ClientType.MINIAPP)
     }
   })
 

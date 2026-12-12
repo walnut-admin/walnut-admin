@@ -1,23 +1,28 @@
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MiniAppHttpError } from '@/http/http-client'
-import { applyAuthTokenPayload, toMiniAppAuthError } from './auth'
+import {
+  applyAuthTokenPayload,
+  MiniAppAuthError,
+  resolveUserNameFromAccessToken,
+} from './app-session'
 import {
   clearAuthSession,
   clearDeviceId,
   getAccessToken,
   getRefreshToken,
   getSignCredentials,
+  setAuthSession,
   setRefreshToken,
 } from './auth-token'
 
 /**
- * 登录响应 → 端侧凭证存储的管道。
+ * 登录响应 → 端侧凭证存储的管道（OTP / 基础 openid 共用）。
  *
- * 注意：`loginWithOpaque` 的完整 4 步依赖标准 WebAssembly（小程序运行期不存在）与
- * 服务端 OPAQUE 入口白名单（当前仅 admin-web/admin-desktop），因此本文件只把
- * 「响应落 RT」这一层做成可测纯函数；完整登录见文末 `describe.skip`。
+ * OPAQUE 登录已移除：小程序运行期没有标准 WebAssembly，服务端入口也不允许 miniapp；
+ * 完整登录链分别由 `otp.test.ts` / `wechat.test.ts` 覆盖。
  */
+
+const JWT = 'header.eyJ1c2VyTmFtZSI6ImFsaWNlIiwidXNlcklkIjoidTEifQ.signature'
+
 describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
   afterEach(() => {
     clearAuthSession()
@@ -35,14 +40,14 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
     expect(getRefreshToken()).toBe('rt-1')
   })
 
-  it('响应没有 sessionKey 时用 OPAQUE finish 的会话密钥兜底', () => {
+  it('响应没有 sessionKey 时用调用方兜底值', () => {
     const session = applyAuthTokenPayload(
       { accessToken: 'at-2', sessionKey: '', refreshToken: 'rt-2' },
       'bob',
-      'opaque-session-key',
+      'otp-session-key',
     )
 
-    expect(session.sessionKey).toBe('opaque-session-key')
+    expect(session.sessionKey).toBe('otp-session-key')
   })
 
   it('响应没有 refreshToken 时保留已有 RT（不误清新值）', () => {
@@ -55,25 +60,7 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
   })
 })
 
-describe('toMiniAppAuthError（终态码不落到 UNKNOWN）', () => {
-  it.each([
-    [WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH, 'CLIENT_MISMATCH'],
-    [WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'CLIENT_NOT_ALLOWED'],
-    [
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
-      'SESSION_ABSOLUTE_EXPIRED',
-    ],
-    [WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED, 'RT_REUSE_DETECTED'],
-    [WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH, 'DUPLICATE_SIGN_IN'],
-  ])('%i → %s', (code, expected) => {
-    const mapped = toMiniAppAuthError(new MiniAppHttpError(code, `code ${code}`))
-
-    expect(mapped.code).toBe(expected)
-    expect(mapped.httpCode).toBe(code)
-  })
-})
-
-describe('applyAuthTokenPayload（微信登录：clientType / signKey）', () => {
+describe('applyAuthTokenPayload（clientType / signKey）', () => {
   afterEach(() => {
     clearAuthSession()
   })
@@ -117,20 +104,38 @@ describe('applyAuthTokenPayload（微信登录：clientType / signKey）', () =>
     expect(getAccessToken()).toBe('')
   })
 
-  it('缺 accessToken ⇒ 抛错（不伪造登录态）', () => {
+  it('缺 accessToken ⇒ INVALID_TOKEN_PAYLOAD（不伪造登录态）', () => {
     expect(() =>
       applyAuthTokenPayload({ sessionKey: 'sk', clientType: 'miniapp' }, 'u'),
-    ).toThrowError(expect.objectContaining({ code: 'UNKNOWN' }))
+    ).toThrowError(expect.objectContaining({ code: 'INVALID_TOKEN_PAYLOAD' }))
   })
 })
 
-describe.skip('loginWithOpaque（登录路线未对小程序开放，管道单测已就绪）', () => {
-  /**
-   * 跳过原因（不是假通过）：小程序运行期没有标准 WebAssembly，`isOpaqueRuntimeSupported()`
-   * 恒 false；服务端 OPAQUE 入口只允许 admin-web/admin-desktop（40122），本端声明
-   * `x-client-type: miniapp` 会被白名单拒绝。登录路线拍板后接上真实后端再启用。
-   */
-  it('start → finish 成功后 AT/RT 落存储', () => {
-    expect(true).toBe(true)
+describe('resolveUserNameFromAccessToken', () => {
+  afterEach(() => {
+    clearAuthSession()
+  })
+
+  it('从 JWT payload 解出 userName', () => {
+    expect(resolveUserNameFromAccessToken(JWT)).toBe('alice')
+  })
+
+  it('解不出时回落到当前会话（登录前为空串）', () => {
+    expect(resolveUserNameFromAccessToken('not-a-jwt')).toBe('')
+
+    setAuthSession({ accessToken: 'at', sessionKey: '', userName: 'fallback' })
+    expect(resolveUserNameFromAccessToken('not-a-jwt')).toBe('fallback')
+  })
+})
+
+describe('miniAppAuthError', () => {
+  it('保留 code / httpCode 与 name', () => {
+    const error = new MiniAppAuthError('CLIENT_MISMATCH', 'mismatch', 40121)
+    expect(error).toMatchObject({
+      name: 'MiniAppAuthError',
+      code: 'CLIENT_MISMATCH',
+      httpCode: 40121,
+      message: 'mismatch',
+    })
   })
 })

@@ -50,9 +50,12 @@ export function describeWechatError(
       }
     case 'WECHAT_PHONE_REQUIRED':
       return {
-        message: t('miniapp.auth.wechatPhoneRequired', '请先完成手机号快速验证。'),
+        message: t(
+          'miniapp.auth.wechatPhoneRequired',
+          '该微信尚未绑定账号，请使用手机号或邮箱验证码登录。',
+        ),
         clearBindTicket: false,
-        suggestPhoneStep: true,
+        suggestPhoneStep: false,
       }
     case 'WECHAT_BIND_TICKET_INVALID':
       return {

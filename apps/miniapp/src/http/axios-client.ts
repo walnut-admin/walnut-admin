@@ -5,6 +5,7 @@ import type { MiniAppSignKeyResponse } from '@/api/wechat-sign'
 import {
   AuthRoutes,
   ClientType,
+  Locale,
   RequestHeaders,
   SecurityRoutes,
   SystemEndpointRoutes,
@@ -22,6 +23,7 @@ import {
   updateAccessToken,
 } from '@/api/auth-token'
 import { buildMiniAppSignHeaders, ensureSignKey } from '@/api/wechat-sign'
+import { LOCALE_STORAGE_KEY } from '@/i18n/locale-key'
 import { getCurrentRoute, isLoginRoute, reLaunchToLogin } from '@/pages/login/guard'
 import { MiniAppHttpError, unwrapEnvelope } from './http-client'
 
@@ -84,7 +86,8 @@ function shouldRevokeServerSessionOnTerminalAuthError(code: number): boolean {
 
 /**
  * 不参与 miniapp 签名的端点：
- *   · 登录 / 绑定票据端点（服务端 SignFree，登录前没有 signKey）；
+ *   · 登录 / 绑定票据端点（服务端 SignFree，登录前没有 signKey），OTP send/verify 也在内；
+ *   · 公开只读的能力探测（登录页 onLoad 拉取，无 AT / signKey）；
  *   · 刷新 / 登出（凭据是 AT + RT，不携带业务体）；
  *   · 设备登记（匿名端点）；
  *   · signKey 重发端点本身（否则「签它需要 signKey」死结）。
@@ -93,14 +96,23 @@ function shouldRevokeServerSessionOnTerminalAuthError(code: number): boolean {
 const SIGN_FREE_URLS: ReadonlySet<string> = new Set([
   AuthRoutes.WECHAT_LOGIN,
   AuthRoutes.WECHAT_PHONE,
+  AuthRoutes.OTP_SEND,
+  AuthRoutes.OTP_VERIFY,
+  AuthRoutes.APP_CAPABILITIES,
   AuthRoutes.REFRESH,
   AuthRoutes.SIGNOUT,
   SecurityRoutes.SIGN_MINIAPP_KEY,
   SystemEndpointRoutes.DEVICE_INITIAL,
-  AuthRoutes.OPAQUE_USER_LOGIN_START,
-  AuthRoutes.OPAQUE_USER_LOGIN_FINISH,
-  AuthRoutes.OPAQUE_USER_LOGIN_CLIENT_ERROR,
 ])
+
+/** 当前语言偏好（storage 唯一真源；单测 / 非小程序环境回落 zh_CN）。 */
+function getStoredLocale(): unknown {
+  try {
+    return wx.getStorageSync(LOCALE_STORAGE_KEY)
+  } catch {
+    return ''
+  }
+}
 
 /** `POST /security/sign/miniapp/key`（JWT + Device + SignFree）。 */
 function requestMiniAppSignKey(): Promise<MiniAppSignKeyResponse> {
@@ -187,6 +199,12 @@ const requestInterceptors: NonNullable<AxiosTransformers['requestInterceptors']>
 
   // 端声明是每笔业务请求的常量（服务端据此推导 realm / 端策略 / 审计）。
   config.headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE] = ClientType.MINIAPP
+
+  // 服务端 LanguageMiddleware 读 `accept-language` 决定欢迎消息 / OTP 邮件的语言。
+  // 不读 i18n 模块（会形成 axios-client → i18n → api/locale → axios-client 循环），
+  // 只从同一 storage 键取用户偏好；非法值回落 zh_CN。
+  config.headers['Accept-Language'] =
+    getStoredLocale() === Locale.en_US ? Locale.en_US : Locale.zh_CN
 
   // 设备登记后所有请求带 server 签发的 deviceId；未登记（首次 initial 前）不发空头。
   const deviceId = getDeviceId()

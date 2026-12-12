@@ -1,25 +1,19 @@
 import type { components } from '@walnut/api-types'
-import type { OpaqueLoginResult } from './auth'
+import type { AppLoginResult } from './app-session'
 import type { AuthSession } from './auth-token'
 import { AuthRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { httpClient } from '@/http/axios-client'
 import { MiniAppHttpError } from '@/http/http-client'
-import { applyAuthTokenPayload } from './auth'
-import {
-  clearAuthSession,
-  clearSignCredentials,
-  decodeAccessTokenPayload,
-  getAuthSession,
-} from './auth-token'
+import { applyAuthTokenPayload, resolveUserNameFromAccessToken } from './app-session'
+import { clearAuthSession, clearSignCredentials } from './auth-token'
 import { ensureDeviceRegistered } from './device'
 
 /**
- * 小程序微信登录 / 绑定（app realm）客户端。协议真源是服务端 `WechatController`
- * 与 `@walnut/api-types` 的 `AuthWechat*` 生成类型。
- *
- * 四个微信凭证变量只在服务端；小程序只拿 `wx.login` / `getPhoneNumber` 的一次性 code。
- * 登录链端点 SignFree（登录前没有 signKey），axios 拦截器按 URL 跳过签名；
- * 绑定 / 解绑 / 换绑 / 状态走 JWT + Device + Sign(miniapp)，本模块不提供绕过签名的兜底。
+ * 小程序微信登录 / 绑定（app realm）。协议真源：服务端 `WechatController` 与
+ * `@walnut/api-types`。**基础 openid 登录保留**（默认由服务端开关关闭；登录页仅在
+ * capabilities `wechat.enabled=true` + 本端开关允许时渲染）。手机号快速验证 / bind /
+ * unbind / phone 换绑属高级生态，legacy、不在 UI 暴露。登录链 SignFree；绑定类走
+ * JWT + Device + Sign(miniapp)，不提供绕过签名的兜底。
  */
 
 type AuthWechatLoginResponse = components['schemas']['AuthWechatLoginResponseDTO']
@@ -146,7 +140,7 @@ export async function requestLoginCode(port?: WxLoginPort): Promise<string> {
   return code
 }
 
-// ============ 手机号快速验证事件 ============
+// ============ 手机号快速验证事件（legacy：登录页不再提供入口） ============
 
 export type PhoneNumberEventResult =
   | { kind: 'code'; code: string }
@@ -206,18 +200,13 @@ export function wechatStatusAPI() {
 
 // ============ 登录 / 绑定流程 ============
 
-function resolveUserName(accessToken: string): string {
-  const decoded = decodeAccessTokenPayload(accessToken)
-  if (decoded && typeof decoded.userName === 'string' && decoded.userName !== '') {
-    return decoded.userName
-  }
-
-  return getAuthSession()?.userName ?? ''
-}
-
-function applyWechatLoginResponse(response: AuthWechatLoginResponse): OpaqueLoginResult {
+function applyWechatLoginResponse(response: AuthWechatLoginResponse): AppLoginResult {
   // `status=bound` 的响应才有 token；缺 accessToken 说明服务端/网关异常，不伪造登录。
-  return applyAuthTokenPayload(response, resolveUserName(response.accessToken ?? ''), '')
+  return applyAuthTokenPayload(
+    response,
+    resolveUserNameFromAccessToken(response.accessToken ?? ''),
+    '',
+  )
 }
 
 export type WechatLoginOutcome =
@@ -277,7 +266,8 @@ export interface WechatPhoneLoginInput {
 }
 
 /**
- * 手机号快速验证登录 / 首绑：`POST /auth/wechat/phone`。
+ * 手机号快速验证登录 / 首绑：`POST /auth/wechat/phone`。**legacy**：依赖微信手机号组件，
+ * 个人主体不可用，登录页不再提供入口（B3）；保留实现供历史行为回归。
  * 成功后 AT / RT / signKey 一起落盘；bindTicket 由调用方在成功后丢弃（一次性）。
  */
 export async function loginWithWechatPhone(input: WechatPhoneLoginInput): Promise<AuthSession> {

@@ -3,7 +3,10 @@ import type { LocaleMessages } from './messages'
 import { Locale } from '@walnut/contract'
 import { ref } from 'wevu'
 import { getLocaleMessages } from '@/api/locale'
+import { LOCALE_STORAGE_KEY } from './locale-key'
 import { isLocaleMessages, resolveMessage } from './messages'
+
+export { LOCALE_STORAGE_KEY } from './locale-key'
 
 /**
  * 小程序端**运行期** i18n（不引第三方 i18n 包，也不把语言包编进产物）。
@@ -16,7 +19,6 @@ import { isLocaleMessages, resolveMessage } from './messages'
  *   · 启动时把当前语言与 zh_CN 兜底包拉到内存，并写 `wx.setStorageSync` 缓存；
  */
 
-export const LOCALE_STORAGE_KEY = 'WALNUT_MINI_LOCALE'
 const LOCALE_MESSAGES_CACHE_PREFIX = 'WALNUT_MINI_LOCALE_MESSAGES:'
 
 const currentLocale = ref<LocaleType>(Locale.zh_CN)

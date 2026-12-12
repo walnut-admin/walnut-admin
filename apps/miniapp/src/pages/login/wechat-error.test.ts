@@ -46,7 +46,7 @@ describe('describeWechatError（40131-40136 的文案与动作）', () => {
       code: 'WECHAT_PHONE_REQUIRED',
       key: 'miniapp.auth.wechatPhoneRequired',
       clearBindTicket: false,
-      suggestPhoneStep: true,
+      suggestPhoneStep: false,
     },
     {
       httpCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID,

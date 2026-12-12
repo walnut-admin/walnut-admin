@@ -1,21 +1,34 @@
 <script setup lang="ts">
-import type { MiniAppAuthError } from '@/api/auth'
+import type { IOtpType } from '@walnut/contract'
+import type { AppAuthCapabilities } from '@/api/app-capabilities'
+import { OtpType } from '@walnut/contract'
 import { definePageJson } from 'weapp-vite/json'
-import { computed, onLoad, ref } from 'wevu'
-import { isOpaqueRuntimeSupported, loginWithOpaque, toMiniAppAuthError } from '@/api/auth'
-import { getAccessToken, getRememberedUserName } from '@/api/auth-token'
+import { computed, onLoad, onUnload, ref } from 'wevu'
+import { loadAppAuthCapabilities, shouldShowWechatLogin } from '@/api/app-capabilities'
+import { getAccessToken } from '@/api/auth-token'
 import {
-  loginWithWechat,
-  loginWithWechatPhone,
-  MiniAppWechatError,
-  parsePhoneNumberEvent,
-  toMiniAppWechatError,
-} from '@/api/wechat'
+  isLoginIdentifierValid,
+  loginWithOtp,
+  OTP_RESEND_SECONDS,
+  sendOtpCode,
+  toMiniAppOtpError,
+} from '@/api/otp'
+import { loginWithWechat, toMiniAppWechatError } from '@/api/wechat'
 import PageShell from '@/components/PageShell/index.vue'
 import { t } from '@/i18n'
 import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
 import { HOME_ROUTE, shouldLeaveLogin } from './guard'
+import { describeOtpError } from './otp-error'
+import {
+  canSendOtpCode,
+  canSubmitOtpCode,
+  LOGIN_AGREEMENT_URLS,
+  nextOtpChannel,
+  resolveInitialOtpChannel,
+  resolveOtpChannels,
+  tickCountdown,
+} from './otp-login'
 import { describeWechatError } from './wechat-error'
 
 definePageJson({
@@ -30,70 +43,112 @@ interface WdInputEvent {
   detail?: { value?: string }
 }
 
-interface WdSwitchEvent {
-  detail?: { value?: boolean }
-}
-
-interface GetPhoneNumberEvent {
-  detail?: { code?: string; errMsg?: string; errno?: number }
-}
-
 const { themeClass } = useTheme()
 
-// 导航栏标题：登录页不是 tab 页，标题与 PageShell 的「账号登录」分开（更短的页面名）。
+// 导航栏标题：登录页不是 tab 页，标题与 PageShell 的「验证码登录」分开（更短的页面名）。
 usePageTitle('miniapp.login.title', '登录')
 
-// 运行期能力探测（DevTools / 真机恒为 false，见 src/api/auth.ts 文件头）：
-// 不在 setup 里 await 任何 WASM 加载，页面本身始终可渲染。
-const opaqueSupported = isOpaqueRuntimeSupported()
-
-const userName = ref('')
-const password = ref('')
-// 记住我只存用户名（不存明文口令）。默认开启，与 admin 的表单默认一致。
-const rememberMe = ref(true)
+const capabilities = ref<AppAuthCapabilities | null>(null)
+/** `loading`：探测中（fail-open）；`unknown`：探测失败（fail-open）；`ready`：按开关渲染。 */
+const capabilitiesState = ref<'loading' | 'unknown' | 'ready'>('loading')
+const channel = ref<IOtpType>(OtpType.SMS)
+const identifier = ref('')
+const verifyCode = ref('')
+const agreed = ref(false)
+const sending = ref(false)
 const loading = ref(false)
-const errorMessage = ref('')
+const countdown = ref(0)
+const otpMessage = ref('')
+const otpError = ref('')
 
-// 微信登录：`wx.login` 已绑定 → 直接进首页；未绑定 → 页面状态里的 bindTicket
-// 换手机号（**不落 storage**，一次性、5 分钟）。
+// 基础 openid 登录：仅在 capabilities 开启 + 本地开关允许时渲染（默认不显示）。
 const wechatLoading = ref(false)
 const wechatMessage = ref('')
-const bindTicket = ref('')
-const phoneStepVisible = computed(() => bindTicket.value !== '')
 
-const withWechatNotice = computed(() =>
-  phoneStepVisible.value
-    ? t(
-        'miniapp.auth.wechatPhoneStep',
-        '该微信尚未绑定账号：请点击「手机号快速验证」完成绑定并登录。',
-      )
-    : '',
+let countdownTimer: ReturnType<typeof setInterval> | null = null
+
+const channels = computed(() => resolveOtpChannels(capabilities.value))
+const activeChannel = computed(() => channels.value.find((item) => item.type === channel.value))
+const hasSelectableChannel = computed(() => channels.value.some((item) => item.selectable))
+const channelUnavailable = computed(
+  () => capabilitiesState.value === 'ready' && !hasSelectableChannel.value,
 )
+const showWechat = computed(() => shouldShowWechatLogin(capabilities.value))
+
+const identifierValid = computed(() => isLoginIdentifierValid(channel.value, identifier.value))
+const codeValid = computed(() => verifyCode.value.trim().length > 0)
+
+const canSend = computed(() =>
+  canSendOtpCode({
+    agreed: agreed.value,
+    identifierValid: identifierValid.value,
+    channelSelectable: activeChannel.value?.selectable === true,
+    sending: sending.value,
+    countdown: countdown.value,
+  }),
+)
+const canSubmit = computed(() =>
+  canSubmitOtpCode({
+    agreed: agreed.value,
+    identifierValid: identifierValid.value,
+    codeValid: codeValid.value,
+    channelSelectable: activeChannel.value?.selectable === true,
+    loading: loading.value,
+  }),
+)
+
+const pageTitle = computed(() => t('miniapp.login.title', '验证码登录'))
+const pageSubtitle = computed(() => t('miniapp.auth.otp.subtitle', '使用手机号或邮箱验证码登录'))
+const otpTitle = computed(() => t('miniapp.auth.otp.title', '验证码登录'))
+const smsTabLabel = computed(() => t('miniapp.auth.otp.tabSms', '手机验证码'))
+const emailTabLabel = computed(() => t('miniapp.auth.otp.tabEmail', '邮箱验证码'))
+const identifierPlaceholder = computed(() =>
+  channel.value === OtpType.EMAIL
+    ? t('miniapp.auth.otp.emailPlaceholder', '请输入邮箱')
+    : t('miniapp.auth.otp.phonePlaceholder', '请输入手机号'),
+)
+const identifierLabel = computed(() =>
+  channel.value === OtpType.EMAIL
+    ? t('miniapp.auth.otp.emailLabel', '邮箱')
+    : t('miniapp.auth.otp.phoneLabel', '手机号'),
+)
+const codePlaceholder = computed(() => t('miniapp.auth.otp.codePlaceholder', '请输入验证码'))
+const codeLabel = computed(() => t('miniapp.auth.otp.codeLabel', '验证码'))
+const sendLabel = computed(() => {
+  if (sending.value) return t('comp.base.loading', '发送中…')
+  if (countdown.value > 0) {
+    return `${t('miniapp.auth.otp.resend', '重新获取')} ${countdown.value}s`
+  }
+  return t('miniapp.auth.otp.send', '获取验证码')
+})
+const submitLabel = computed(() =>
+  loading.value ? t('comp.base.loading', '登录中…') : t('miniapp.auth.otp.login', '登 录'),
+)
+const channelDisabledNotice = computed(() =>
+  t('miniapp.auth.otp.channelDisabled', '登录通道未开通，请联系管理员。'),
+)
+const channelNotConfiguredNotice = computed(() =>
+  t('miniapp.auth.otp.channelNotConfigured', '该登录通道暂未配置发送服务，可能无法收到验证码。'),
+)
+const capabilitiesUnknownNotice = computed(() =>
+  t('miniapp.auth.otp.capabilitiesUnknown', '服务状态未知，提交时以服务端校验为准。'),
+)
+const agreementText = computed(() =>
+  t('miniapp.auth.otp.agreement', '我已阅读并同意《用户协议》与《隐私政策》'),
+)
+const adminHint = computed(() => t('miniapp.auth.otp.adminHint', '管理端账号请使用 admin 端登录。'))
+const wechatSectionTitle = computed(() => t('miniapp.auth.wechatTitle', '微信登录'))
 const wechatLoginLabel = computed(() =>
   wechatLoading.value
     ? t('app.base.loading', '处理中…')
     : t('miniapp.auth.wechatLogin', '微信一键登录'),
 )
-const phoneLoginLabel = computed(() => t('miniapp.auth.wechatPhone', '手机号快速验证'))
-const wechatSectionTitle = computed(() => t('miniapp.auth.wechatTitle', '微信登录'))
 
-const pageTitle = computed(() => t('form.app.auth.tab.account', '账号登录'))
-const pageSubtitle = computed(() =>
-  t('miniapp.auth.subtitle', '微信登录 / 手机号快速验证 / 账号密码登录'),
+const hasAgreementLink = computed(
+  () => Boolean(LOGIN_AGREEMENT_URLS.userAgreement) || Boolean(LOGIN_AGREEMENT_URLS.privacyPolicy),
 )
-const userNamePlaceholder = computed(() => t('app.base.userName', '用户名'))
-const passwordPlaceholder = computed(() => t('app.base.password', '密码'))
-const rememberLabel = computed(() => t('form.app.auth.remember', '记住我'))
-const submitLabel = computed(() =>
-  loading.value ? t('comp.base.loading', '登录中…') : t('app.base.signin', '登 录'),
-)
-// 语言包里没有小程序专属的错误文案：先用调用方 fallback，报告里统一登记（miniapp.auth.*）。
-const unsupportedNotice = computed(() =>
-  t(
-    'miniapp.auth.opaqueUnsupportedShort',
-    '当前小程序运行时不支持 OPAQUE（缺少 WebAssembly / 安全随机数），提交将无法完成登录。',
-  ),
-)
+const userAgreementLabel = computed(() => t('miniapp.auth.otp.userAgreement', '《用户协议》'))
+const privacyPolicyLabel = computed(() => t('miniapp.auth.otp.privacyPolicy', '《隐私政策》'))
 
 onLoad(() => {
   // 已登录用户不应停在登录页（例如从 profile 退出失败后回退）。
@@ -102,64 +157,151 @@ onLoad(() => {
     return
   }
 
-  const remembered = getRememberedUserName()
-  if (remembered) userName.value = remembered
+  void refreshCapabilities()
 })
 
-function handleUserNameInput(event: WdInputEvent) {
-  userName.value = event?.detail?.value ?? ''
+onUnload(() => {
+  stopCountdown()
+})
+
+async function refreshCapabilities() {
+  const value = await loadAppAuthCapabilities()
+  capabilities.value = value
+  capabilitiesState.value = value ? 'ready' : 'unknown'
+
+  const initial = resolveInitialOtpChannel(value)
+  if (initial) channel.value = initial
 }
 
-function handlePasswordInput(event: WdInputEvent) {
-  password.value = event?.detail?.value ?? ''
-}
-
-function handleRememberChange(event: WdSwitchEvent) {
-  const next = event?.detail?.value
-  rememberMe.value = typeof next === 'boolean' ? next : !rememberMe.value
-}
-
-function describeAuthError(error: MiniAppAuthError): string {
-  switch (error.code) {
-    case 'OPAQUE_RUNTIME_UNSUPPORTED':
-      return t(
-        'miniapp.auth.opaqueUnsupported',
-        '当前小程序运行时不支持 OPAQUE 登录（缺少 WebAssembly / 安全随机数）。请在管理端网页登录，或等后端为小程序开放专用登录通道。',
-      )
-    case 'SERVER_SECURITY_BLOCKED':
-      return t(
-        'miniapp.auth.serverBlocked',
-        '服务端安全策略（设备校验 / 人机验证 / 请求签名）尚未为小程序开放，登录请求被拒绝。',
-      )
-    case 'SERVER_KEY_MISMATCH':
-      return t(
-        'miniapp.auth.serverKeyMismatch',
-        '服务端静态公钥不匹配，请检查 VITE_SERVER_STATIC_PUBLIC_KEY 是否与当前后端 AUTH_OPAQUE_SECRET 同源。',
-      )
-    case 'MISSING_CONFIG':
-      return t('miniapp.auth.missingConfig', '构建缺少 VITE_SERVER_STATIC_PUBLIC_KEY。')
-    case 'INVALID_CREDENTIALS':
-      return t('app.ajax.401', '用户名或密码错误。')
-    case 'CLIENT_MISMATCH':
-    case 'CLIENT_NOT_ALLOWED':
-      return t(
-        'miniapp.auth.clientNotAllowed',
-        '当前小程序端尚未开放该登录入口（服务端端白名单仅允许 admin-web / admin-desktop），请等待后续版本。',
-      )
-    case 'SESSION_ABSOLUTE_EXPIRED':
-    case 'RT_REUSE_DETECTED':
-      return t('miniapp.auth.sessionEnded', '会话已结束，请重新登录。')
-    case 'DUPLICATE_SIGN_IN':
-      return t('miniapp.auth.duplicateSignIn', '已结束本设备旧会话，请重新登录。')
-    default:
-      return error.message
+function stopCountdown() {
+  if (countdownTimer !== null) {
+    clearInterval(countdownTimer)
+    countdownTimer = null
   }
 }
 
-function showWechatError(error: MiniAppWechatError) {
-  const copy = describeWechatError(error, t)
-  if (copy.clearBindTicket) bindTicket.value = ''
-  wechatMessage.value = copy.message
+function startCountdown() {
+  stopCountdown()
+  countdown.value = OTP_RESEND_SECONDS
+  countdownTimer = setInterval(() => {
+    countdown.value = tickCountdown(countdown.value)
+    if (countdown.value === 0) stopCountdown()
+  }, 1000)
+}
+
+function selectChannel(type: IOtpType) {
+  const next = nextOtpChannel(channel.value, type, capabilities.value)
+  if (next === channel.value) return
+
+  channel.value = next
+  identifier.value = ''
+  verifyCode.value = ''
+  otpMessage.value = ''
+  otpError.value = ''
+}
+
+function handleIdentifierInput(event: WdInputEvent) {
+  identifier.value = event?.detail?.value ?? ''
+}
+
+function handleCodeInput(event: WdInputEvent) {
+  verifyCode.value = event?.detail?.value ?? ''
+}
+
+function toggleAgreement() {
+  agreed.value = !agreed.value
+}
+
+function openAgreement(kind: 'userAgreement' | 'privacyPolicy') {
+  const url = LOGIN_AGREEMENT_URLS[kind]
+  if (!url) return
+
+  // 小程序不能直接打开任意外链（需业务域名 + web-view 页面）；先复制链接让用户自行打开。
+  // TODO(B3): 业务域名与协议页就绪后改为 `wx.navigateTo` 到 web-view 页。
+  wx.setClipboardData({
+    data: url,
+    success: () => {
+      wx.showToast({ title: t('miniapp.auth.otp.linkCopied', '链接已复制'), icon: 'none' })
+    },
+  })
+}
+
+function requireAgreement(): boolean {
+  if (agreed.value) return true
+
+  otpError.value = t(
+    'miniapp.auth.otp.agreementRequired',
+    '请先勾选同意《用户协议》与《隐私政策》。',
+  )
+  return false
+}
+
+async function handleSendCode() {
+  if (sending.value || countdown.value > 0) return
+
+  otpMessage.value = ''
+  otpError.value = ''
+
+  if (!requireAgreement()) return
+
+  if (!identifierValid.value) {
+    otpError.value = t('miniapp.auth.otp.identifierRequired', '请输入正确的手机号或邮箱。')
+    return
+  }
+
+  if (activeChannel.value?.selectable !== true) {
+    otpError.value = channelDisabledNotice.value
+    return
+  }
+
+  sending.value = true
+  try {
+    await sendOtpCode({ type: channel.value, identifier: identifier.value })
+    otpMessage.value = t('miniapp.auth.otp.sent', '验证码已发送，请查收。')
+    startCountdown()
+  } catch (error) {
+    otpError.value = describeOtpError(toMiniAppOtpError(error), t).message
+  } finally {
+    sending.value = false
+  }
+}
+
+async function handleOtpLogin() {
+  if (loading.value) return
+
+  otpMessage.value = ''
+  otpError.value = ''
+
+  if (!requireAgreement()) return
+
+  if (!identifierValid.value) {
+    otpError.value = t('miniapp.auth.otp.identifierRequired', '请输入正确的手机号或邮箱。')
+    return
+  }
+
+  if (!codeValid.value) {
+    otpError.value = t('miniapp.auth.otp.codeRequired', '请输入验证码。')
+    return
+  }
+
+  if (activeChannel.value?.selectable !== true) {
+    otpError.value = channelDisabledNotice.value
+    return
+  }
+
+  loading.value = true
+  try {
+    await loginWithOtp({
+      type: channel.value,
+      identifier: identifier.value,
+      verifyCode: verifyCode.value,
+    })
+    wx.reLaunch({ url: HOME_ROUTE })
+  } catch (error) {
+    otpError.value = describeOtpError(toMiniAppOtpError(error), t).message
+  } finally {
+    loading.value = false
+  }
 }
 
 async function handleWechatLogin() {
@@ -170,83 +312,19 @@ async function handleWechatLogin() {
   try {
     const outcome = await loginWithWechat()
     if (outcome.status === 'bound') {
-      bindTicket.value = ''
       wx.reLaunch({ url: HOME_ROUTE })
       return
     }
 
-    // 未绑定 openid：bindTicket 只放页面状态（不落 storage），下一步手机号验证一次性消费。
-    bindTicket.value = outcome.bindTicket
+    // 未绑定 openid 的微信不能再用手机号组件完成绑定（高级生态已下线）。
+    wechatMessage.value = t(
+      'miniapp.auth.otp.wechatUnbound',
+      '该微信尚未绑定账号，请使用手机号或邮箱验证码登录。',
+    )
   } catch (error) {
-    showWechatError(toMiniAppWechatError(error))
+    wechatMessage.value = describeWechatError(toMiniAppWechatError(error), t).message
   } finally {
     wechatLoading.value = false
-  }
-}
-
-async function completePhoneLogin(phoneCode: string) {
-  wechatLoading.value = true
-  try {
-    await loginWithWechatPhone({
-      phoneCode,
-      ...(bindTicket.value ? { bindTicket: bindTicket.value } : {}),
-    })
-    bindTicket.value = ''
-    wechatMessage.value = ''
-    wx.reLaunch({ url: HOME_ROUTE })
-  } catch (error) {
-    showWechatError(toMiniAppWechatError(error))
-  } finally {
-    wechatLoading.value = false
-  }
-}
-
-/**
- * `<button open-type="getPhoneNumber">` 回调：`detail.code` 一次性；拒绝 / 额度不足 /
- * 其他失败都只更新提示，不清 bindTicket（用户可再点一次）。
- */
-async function handleGetPhoneNumber(event: GetPhoneNumberEvent) {
-  if (wechatLoading.value) return
-
-  const parsed = parsePhoneNumberEvent(event?.detail)
-  if (parsed.kind === 'denied') {
-    showWechatError(new MiniAppWechatError('WX_PHONE_DENIED', 'getPhoneNumber:fail user deny'))
-    return
-  }
-  if (parsed.kind === 'quota_exhausted') {
-    showWechatError(new MiniAppWechatError('WX_PHONE_QUOTA_EXHAUSTED', 'phone quota exhausted'))
-    return
-  }
-  if (parsed.kind === 'failed') {
-    showWechatError(new MiniAppWechatError('WX_PHONE_FAILED', parsed.reason))
-    return
-  }
-
-  await completePhoneLogin(parsed.code)
-}
-
-async function handleLogin() {
-  if (loading.value) return
-
-  errorMessage.value = ''
-
-  if (!userName.value.trim() || !password.value) {
-    errorMessage.value = t('miniapp.auth.missingCredentials', '请输入用户名和密码。')
-    return
-  }
-
-  loading.value = true
-  try {
-    await loginWithOpaque({
-      userName: userName.value,
-      password: password.value,
-      rememberMe: rememberMe.value,
-    })
-    wx.reLaunch({ url: HOME_ROUTE })
-  } catch (error) {
-    errorMessage.value = describeAuthError(toMiniAppAuthError(error))
-  } finally {
-    loading.value = false
   }
 }
 </script>
@@ -254,67 +332,116 @@ async function handleLogin() {
 <template>
   <PageShell :class="themeClass" :title="pageTitle" :subtitle="pageSubtitle">
     <view class="login">
-      <view class="login__card login__card--wechat">
-        <text class="login__label">{{ wechatSectionTitle }}</text>
+      <view class="login__card">
+        <text class="login__label">{{ otpTitle }}</text>
 
+        <view class="login__tabs">
+          <view
+            v-for="item in channels"
+            :key="item.type"
+            class="login__tab"
+            :class="{
+              'login__tab--active': item.type === channel,
+              'login__tab--disabled': !item.selectable,
+            }"
+            @tap="selectChannel(item.type)"
+          >
+            {{ item.type === 'email' ? emailTabLabel : smsTabLabel }}
+          </view>
+        </view>
+
+        <template v-if="!channelUnavailable">
+          <view class="login__field">
+            <text class="login__label">{{ identifierLabel }}</text>
+            <wd-input
+              :model-value="identifier"
+              :placeholder="identifierPlaceholder"
+              clearable
+              @input="handleIdentifierInput"
+            />
+          </view>
+
+          <view class="login__field">
+            <text class="login__label">{{ codeLabel }}</text>
+            <view class="login__code-row">
+              <view class="login__code-input">
+                <wd-input
+                  :model-value="verifyCode"
+                  :placeholder="codePlaceholder"
+                  clearable
+                  @input="handleCodeInput"
+                />
+              </view>
+              <view
+                class="login__send"
+                :class="{ 'login__send--disabled': !canSend }"
+                @tap="handleSendCode"
+              >
+                {{ sendLabel }}
+              </view>
+            </view>
+          </view>
+
+          <view class="login__actions">
+            <wd-button
+              type="primary"
+              block
+              :disabled="loading || !canSubmit"
+              @click="handleOtpLogin"
+            >
+              {{ submitLabel }}
+            </wd-button>
+          </view>
+
+          <text v-if="activeChannel && !activeChannel.configured" class="login__notice">
+            {{ channelNotConfiguredNotice }}
+          </text>
+          <text v-if="otpMessage" class="login__notice">{{ otpMessage }}</text>
+          <text v-if="otpError" class="login__error">{{ otpError }}</text>
+        </template>
+
+        <text v-else class="login__notice">{{ channelDisabledNotice }}</text>
+      </view>
+
+      <view v-if="showWechat" class="login__card login__card--wechat">
+        <text class="login__label">{{ wechatSectionTitle }}</text>
         <view class="login__actions login__actions--first">
           <wd-button type="primary" block :disabled="wechatLoading" @click="handleWechatLogin">
             {{ wechatLoginLabel }}
           </wd-button>
         </view>
-
-        <view class="login__actions">
-          <button
-            class="login__phone-button"
-            open-type="getPhoneNumber"
-            :disabled="wechatLoading"
-            @getphonenumber="handleGetPhoneNumber"
-          >
-            {{ phoneLoginLabel }}
-          </button>
-        </view>
-
-        <text v-if="phoneStepVisible" class="login__notice">{{ withWechatNotice }}</text>
         <text v-if="wechatMessage" class="login__error">{{ wechatMessage }}</text>
       </view>
 
-      <view class="login__card">
-        <view class="login__field">
-          <text class="login__label">{{ userNamePlaceholder }}</text>
-          <wd-input
-            :model-value="userName"
-            :placeholder="userNamePlaceholder"
-            clearable
-            @input="handleUserNameInput"
-          />
+      <view class="login__agreement">
+        <view class="login__agreement-row" @tap="toggleAgreement">
+          <view class="login__checkbox" :class="{ 'login__checkbox--checked': agreed }">
+            <text v-if="agreed" class="login__check">✓</text>
+          </view>
+          <text class="login__agreement-text">{{ agreementText }}</text>
         </view>
-
-        <view class="login__field">
-          <text class="login__label">{{ passwordPlaceholder }}</text>
-          <wd-input
-            :model-value="password"
-            :placeholder="passwordPlaceholder"
-            password
-            clearable
-            @input="handlePasswordInput"
-          />
+        <view v-if="hasAgreementLink" class="login__agreement-links">
+          <text
+            v-if="LOGIN_AGREEMENT_URLS.userAgreement"
+            class="login__link"
+            @tap="openAgreement('userAgreement')"
+          >
+            {{ userAgreementLabel }}
+          </text>
+          <text
+            v-if="LOGIN_AGREEMENT_URLS.privacyPolicy"
+            class="login__link"
+            @tap="openAgreement('privacyPolicy')"
+          >
+            {{ privacyPolicyLabel }}
+          </text>
         </view>
-
-        <view class="login__row">
-          <text class="login__remember">{{ rememberLabel }}</text>
-          <wd-switch :model-value="rememberMe" @change="handleRememberChange" />
-        </view>
-
-        <view class="login__actions">
-          <wd-button type="primary" block :disabled="loading" @click="handleLogin">
-            {{ submitLabel }}
-          </wd-button>
-        </view>
-
-        <text v-if="errorMessage" class="login__error">{{ errorMessage }}</text>
       </view>
 
-      <text v-if="!opaqueSupported" class="login__notice">{{ unsupportedNotice }}</text>
+      <text v-if="capabilitiesState === 'unknown'" class="login__notice">
+        {{ capabilitiesUnknownNotice }}
+      </text>
+      <text class="login__notice">{{ adminHint }}</text>
     </view>
   </PageShell>
 </template>
@@ -344,16 +471,56 @@ async function handleLogin() {
   font-size: 26rpx;
 }
 
-.login__row {
+.login__tabs {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 8rpx;
+  gap: 12rpx;
+  margin-top: 20rpx;
+  margin-bottom: 28rpx;
 }
 
-.login__remember {
+.login__tab {
+  flex: 1;
+  padding: 16rpx 0;
+  border: 1rpx solid var(--app-border);
+  border-radius: 16rpx;
   color: var(--app-text-secondary);
   font-size: 28rpx;
+  text-align: center;
+}
+
+.login__tab--active {
+  border-color: var(--app-primary, #4f6ef7);
+  color: var(--app-primary, #4f6ef7);
+  font-weight: 600;
+}
+
+.login__tab--disabled {
+  opacity: 0.45;
+}
+
+.login__code-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.login__code-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.login__send {
+  flex: none;
+  padding: 18rpx 24rpx;
+  border: 1rpx solid var(--app-border);
+  border-radius: 12rpx;
+  color: var(--app-text);
+  font-size: 26rpx;
+  white-space: nowrap;
+}
+
+.login__send--disabled {
+  opacity: 0.45;
 }
 
 .login__actions {
@@ -364,20 +531,54 @@ async function handleLogin() {
   margin-top: 24rpx;
 }
 
-.login__phone-button {
-  width: 100%;
-  margin: 0;
-  padding: 20rpx 0;
-  border: 1rpx solid var(--app-border);
-  border-radius: 16rpx;
-  background-color: var(--app-surface);
-  color: var(--app-text);
-  font-size: 30rpx;
-  line-height: 1.4;
+.login__agreement {
+  padding: 0 8rpx;
 }
 
-.login__phone-button::after {
-  border: none;
+.login__agreement-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+}
+
+.login__checkbox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32rpx;
+  height: 32rpx;
+  margin-top: 4rpx;
+  border: 1rpx solid var(--app-border);
+  border-radius: 6rpx;
+}
+
+.login__checkbox--checked {
+  border-color: var(--app-primary, #4f6ef7);
+}
+
+.login__check {
+  color: var(--app-primary, #4f6ef7);
+  font-size: 24rpx;
+  line-height: 1;
+}
+
+.login__agreement-text {
+  color: var(--app-text-secondary);
+  font-size: 24rpx;
+  line-height: 1.6;
+}
+
+.login__agreement-links {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 8rpx;
+  padding-left: 44rpx;
+}
+
+.login__link {
+  color: var(--app-primary, #4f6ef7);
+  font-size: 24rpx;
 }
 
 .login__error {
@@ -391,6 +592,7 @@ async function handleLogin() {
 
 .login__notice {
   display: block;
+  margin-top: 20rpx;
   padding: 20rpx 24rpx;
   border: 1rpx dashed var(--app-border);
   border-radius: 16rpx;
