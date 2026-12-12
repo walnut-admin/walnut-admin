@@ -93,7 +93,9 @@
       "@walnut-server/guards": ["./libs/guards/src"],
       "@walnut-server/guards/*": ["./libs/guards/src/*"],
       "@walnut-server/app-domain": ["./libs/app-domain/src"],
-      "@walnut-server/app-domain/*": ["./libs/app-domain/src/*"]
+      "@walnut-server/app-domain/*": ["./libs/app-domain/src/*"],
+      "@walnut-server/observability": ["./libs/observability/src"],
+      "@walnut-server/observability/*": ["./libs/observability/src/*"]
     }
   }
 }
