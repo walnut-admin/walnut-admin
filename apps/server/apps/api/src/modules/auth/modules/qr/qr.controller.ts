@@ -41,7 +41,7 @@ import {
  *
  * 路由 = contract `AuthRoutes.QR` 前缀 + 相对段（与 `AuthRoutes.QR_*` 逐字对应）；
  * 身份语义只由内核 metadata 表达（ticket/status/cancel/exchange 匿名 + Web 允许集；
- * scan/confirm 已登录 admin + desktop/mobile 允许集）。
+ * scan/confirm 已登录 admin + web/desktop/mobile 允许集）。
  * controller 不手写 realm/clientType 比较，只把传输事实交给 LoginIntentQrService。
  * step-up 装饰器仓内暂无（现有 SensitiveGuard 语义不同），confirm 的 40119 接线留 Q3。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
@@ -111,7 +111,10 @@ export class QrController {
     DTO: QrScanResponseDTO,
   })
   @RequireRealm(Realm.ADMIN)
-  @RequireClientType(ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
+  // Q2 admin-web 确认页：同 admin realm 已登录 + 显式决策，与 desktop/mobile 同级静态允许。
+  // 计划 §3.1 的动态 AUTH_QR_ALLOW_WEB_CONFIRMER provider 尚未落地；落地后 admin-web 应迁到
+  // provider 运行时允许集（并保留 production 误开启动失败门禁）。
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
   async scan(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Req() req: IWalnutAdminExpressRequest,
@@ -133,7 +136,8 @@ export class QrController {
   })
   // Q3：按策略追加 step-up（40119）；仓内暂无 @RequireStepUp，本轮不手写第二套判定。
   @RequireRealm(Realm.ADMIN)
-  @RequireClientType(ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
+  // Q2 确认页（admin-web）与 scan 同一静态允许集；动态 provider 的关系见 scan 处注释。
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
   async confirm(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Req() req: IWalnutAdminExpressRequest,

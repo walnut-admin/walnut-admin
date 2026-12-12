@@ -171,12 +171,16 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
     return bodyOf<IQrTicketData>(res).data
   }
 
-  async function scan(client: WalnutApiClient, ticket: string) {
+  async function scan(
+    client: WalnutApiClient,
+    ticket: string,
+    clientType: string = ClientType.ADMIN_DESKTOP,
+  ) {
     return client.root(
       'POST',
       client.apiPath(AuthRoutes.QR_SCAN),
       { ticket },
-      { 'x-client-type': ClientType.ADMIN_DESKTOP },
+      { 'x-client-type': clientType },
     )
   }
 
@@ -184,12 +188,13 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
     client: WalnutApiClient,
     ticket: string,
     decision: 'approve' | 'deny' = 'approve',
+    clientType: string = ClientType.ADMIN_DESKTOP,
   ) {
     return client.root(
       'POST',
       client.apiPath(AuthRoutes.QR_CONFIRM),
       { ticket, decision },
-      { 'x-client-type': ClientType.ADMIN_DESKTOP },
+      { 'x-client-type': clientType },
     )
   }
 
@@ -297,8 +302,44 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
       web.setCookie(WalnutAdminConstCookieKeys.CAPJS_TOKEN, capCookie)
     }
 
+    // 撤掉本设备 RT：后续「admin-web 确认端」用例还要用同一 Web 设备兑换新的票
+    // （同设备二次登录默认 40109）。
+    await web.root('POST', web.apiPath(AuthRoutes.SIGNOUT), undefined)
+
     // 后续用例仍以匿名单因子签名调用 ticket/status（api-client 的签名档位看 auth 是否为空）
     web.setAuth(null)
+  })
+
+  it('admin-web 确认端（Q2 确认页）可以 scan + confirm，响应无会话材料', async () => {
+    // Q2 确认页在 admin-web：复用 appClient 设备登录为 admin-web（不额外造设备，避免
+    // device/initial 限流）；用例结束即 signout，后续用例仍是匿名客户端。
+    const tokens = await performHttpOpaqueLoginWithClient(appClient, app, fixture)
+    appClient.setAuth(tokens)
+    await appClient.seedMfaVerifiedCache(fixture.userId)
+
+    const created = await createTicket(web)
+
+    const scanRes = await scan(appClient, created.ticket!, ClientType.ADMIN_WEB)
+    expectOk(scanRes, 'admin-web qr scan')
+    const scanData = bodyOf<IQrScanData>(scanRes).data
+    expect(scanData.state).toBe('ATTACHED')
+    expect(scanData.matchCode).toBe(created.matchCode)
+    expect(scanData.account.userNameMasked).toContain('*')
+    expectNoSessionMaterial(scanData, 'admin-web scan')
+
+    const confirmRes = await confirm(appClient, created.ticket!, 'approve', ClientType.ADMIN_WEB)
+    expectOk(confirmRes, 'admin-web qr confirm')
+    expect(bodyOf<{ state: string }>(confirmRes).data.state).toBe('APPROVED')
+    expectNoSessionMaterial(bodyOf(confirmRes), 'admin-web confirm')
+
+    await appClient.root('POST', appClient.apiPath(AuthRoutes.SIGNOUT), undefined)
+    appClient.setAuth(null)
+
+    const approved = bodyOf<IQrStatusData>(await status(web, created.ticket!)).data
+    expect(approved.state).toBe('APPROVED')
+
+    // 收尾：兑换消费票，避免活跃票跨用例残留（上一用例已撤本设备 RT）。
+    expectOk(await exchange(web, created.ticket!), 'exchange after admin-web confirm')
   })
 
   it('不带 CAP token 的 exchange 仍通过（@CapFree 等价表达）', async () => {
