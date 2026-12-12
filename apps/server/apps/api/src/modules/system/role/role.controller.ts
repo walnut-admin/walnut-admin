@@ -6,7 +6,11 @@ import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutCrudDecorators } from '@walnut-server/crud'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
-import { WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
+import {
+  RequireRealm,
+  WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorUser,
+} from '@walnut-server/guards'
 
 import {
   SysRoleDTOCreateRequest,
@@ -20,7 +24,8 @@ import {
   SysRoleService,
 } from '@walnut-server/system'
 
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const {
@@ -47,14 +52,22 @@ const {
  */
 @Controller(SystemRoutes.ROLE)
 @ApiTags('system/role')
+@RequireRealm(Realm.ADMIN)
 export class SysRoleController {
   constructor(private readonly roleService: SysRoleService) {}
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.CREATE)
   @WalnutAdminDecoratorCreate()
   @WalnutTx()
-  async create(@WalnutTxSession() ctx: WalnutTxContext, @Body() payload: SysRoleDTOCreateRequest) {
-    return plainToInstance(SysRoleDTOCreateResponse, await this.roleService.create(payload, ctx.em))
+  async create(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutTxSession() ctx: WalnutTxContext,
+    @Body() payload: SysRoleDTOCreateRequest,
+  ) {
+    return plainToInstance(
+      SysRoleDTOCreateResponse,
+      await this.roleService.create(payload, ctx.em, user),
+    )
   }
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.READ)

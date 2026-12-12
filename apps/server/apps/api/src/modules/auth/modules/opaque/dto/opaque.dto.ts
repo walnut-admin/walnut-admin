@@ -178,14 +178,32 @@ class AuthOpaqueAdminUserIdDTO {
   id: string
 }
 
+/**
+ * 2B：管理端敏感操作的可选原因（≤ 200 字符）。
+ * 只进审计（`[AuthAudit] admin_sensitive` / sys_log_operate 的请求体），不落新列；
+ * 未提供时服务层用机器枚举（`admin-password-change` 等）。
+ */
+class AuthOpaqueAdminReasonDTO {
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { optional: true, maxLen: 200 },
+    swaggerOptions: { title: 'reason' },
+  })
+  reason?: string
+}
+
 export class AuthOpaqueStartChangePasswordForAdminDTO extends IntersectionType(
   AuthOpaqueAdminUserIdDTO,
   AuthOpaqueStartDTO,
+  AuthOpaqueAdminReasonDTO,
 ) {}
 
 export class AuthOpaqueFinishChangePasswordForAdminDTO extends IntersectionType(
   AuthOpaqueAdminUserIdDTO,
   AuthOpaqueFinishDTO,
+  AuthOpaqueAdminReasonDTO,
 ) {}
 
-export class AuthOpaqueClearPasswordForAdminDTO extends AuthOpaqueAdminUserIdDTO {}
+export class AuthOpaqueClearPasswordForAdminDTO extends IntersectionType(
+  AuthOpaqueAdminUserIdDTO,
+  AuthOpaqueAdminReasonDTO,
+) {}

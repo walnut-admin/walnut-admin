@@ -4,6 +4,7 @@ import { AppTechCacheModule, AppTechRedisModule } from '@walnut-server/cache'
 import { AppTechCookieModule } from '@walnut-server/cookie'
 import { AppTechCryptoModule } from '@walnut-server/crypto'
 import { AppTechLockModule } from '@walnut-server/lock'
+import { ObservabilityModule } from '@walnut-server/observability'
 import { AppTechQueueModule } from '@walnut-server/queue'
 import { AppTechSseModule } from '@walnut-server/sse'
 
@@ -25,6 +26,9 @@ import { AppTechTaskModule } from './task/task.module'
     AppTechCryptoModule,
     AppTechEventModule,
     AppTechLockModule,
+    // 观测地基：任务进程也进图 —— 清理任务 / 事件总线后续批次需要同一套指标服务；
+    // 端点本身只在接口进程挂载。
+    ObservabilityModule,
     AppTechQueueModule,
     AppTechSseModule,
     AppTechTaskModule,

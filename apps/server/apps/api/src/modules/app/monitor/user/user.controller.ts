@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, HttpCode, HttpStatus, Logger, Post, Req } from '@nestjs/common'
+import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
+import {
+  Body,
+  Controller,
+  Delete,
+  HttpCode,
+  HttpStatus,
+  Logger,
+  Optional,
+  Post,
+  Req,
+} from '@nestjs/common'
 import { ApiParam, ApiTags } from '@nestjs/swagger'
 import { AppMonitorUserService } from '@walnut-server/app-domain'
 
@@ -6,7 +17,6 @@ import {
   AuthClientPolicyService,
   AuthSessionService,
   validateAccessPayload,
-  WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
 import { AppTechCacheAuthzService } from '@walnut-server/cache'
 import {
@@ -23,15 +33,21 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  Public,
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorUser,
+  WalnutAdminDecoratorVisitorDeny,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
+import { AuthMetricsService } from '@walnut-server/observability'
 import { AppTokenService } from '@walnut-server/token'
-import { AppPermissions, AppRoutes } from '@walnut/contract'
+import { AppPermissions, AppRoutes, ClientType, Realm } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
 import { plainToInstance } from 'class-transformer'
 import {
@@ -66,6 +82,8 @@ export class AppMonitorUserController {
     private readonly authSessionService: AuthSessionService,
     private readonly cacheAuthzService: AppTechCacheAuthzService,
     private readonly clientPolicyService: AuthClientPolicyService,
+    // R3-B0：匿名心跳里携带的 AT 若被 4012x 拒绝，按 HTTP scope 计数
+    @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {}
 
   private readonly logger = new Logger(AppMonitorUserController.name)
@@ -105,13 +123,18 @@ export class AppMonitorUserController {
       cacheAuthzService: this.cacheAuthzService,
       clientPolicyService: this.clientPolicyService,
       logger: this.logger,
+      metrics: this.authMetrics,
+      scope: 'http',
     })
 
     return validated.userId
   }
 
+  // 全站在线用户含 IP / 国家 / OS / 浏览器 / 当前路由，属隐私面：visitor 显式拒绝。
   @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.USER.LIST)
   @WalnutAdminDecoratorList()
+  @WalnutAdminDecoratorVisitorDeny()
+  @RequireRealm(Realm.ADMIN)
   async list(@Body() payload: AppMonitorUserDTOListRequest) {
     return plainToInstance(
       AppMonitorUserDTOListResponse,
@@ -119,8 +142,11 @@ export class AppMonitorUserController {
     )
   }
 
+  // 在线会话详情同属隐私面（visitor 的 `:read` 白名单不覆盖）。
   @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.USER.READ)
   @WalnutAdminDecoratorRead()
+  @WalnutAdminDecoratorVisitorDeny()
+  @RequireRealm(Realm.ADMIN)
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(AppMonitorUserDTOReadResponse, await this.monitorUserService.read(id))
   }
@@ -129,8 +155,6 @@ export class AppMonitorUserController {
   @HttpCode(HttpStatus.OK)
   @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.USER.FORCE_QUIT)
   @WalnutTx()
-  // F-18（DOC-07）：force-quit 此前既没有 200 schema，也没有 {id} 路径参数文档
-  // （@WalnutAdminDecoratorParamUuid 是自定义参数装饰器，swagger 反射不到）。
   @ApiParam({ name: 'id', type: String, required: true, description: 'monitor row id (uuid)' })
   @ApiWalnutOkResponse({
     description: 'force quit the monitored session (admin kick; revokes the device refresh token)',
@@ -141,18 +165,20 @@ export class AppMonitorUserController {
     action: WalnutAdminConstDecoratorLogOperateAction.DELETE,
     operateType: WalnutAdminConstDecoratorLogOperateType.APP_MONITOR_USER_FORCE_QUIT,
   })
+  @RequireRealm(Realm.ADMIN)
   async forceQuit(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
     @WalnutAdminDecoratorParamUuid() id: string,
   ) {
     // B7b 归一：signout 的 refresh 写腿迁 PG —— 单 em
-    return this.monitorUserService.forceQuitByMonitorId(id, ctx.em)
+    // 操作者 userId 进入 ADMIN_KICK 审计（actorId），审计可见「谁踢的」
+    return this.monitorUserService.forceQuitByMonitorId(id, ctx.em, user.userId)
   }
 
   @Post('state')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardSignFree()
-  @WalnutAdminGuardJwtFree()
   @WalnutAdminGuardCapFree()
   @WalnutAdminGuardDeviceFree()
   @WalnutTx()
@@ -160,7 +186,16 @@ export class AppMonitorUserController {
     description: 'report / update the online state of the current device (anonymous heartbeat)',
     primitive: 'boolean',
   })
-  // 数据权限三期：在线监控心跳是匿名系统通道（无 ALS 描述符也要写 app_monitor_user）
+  @Public({
+    reason: 'anonymous online-state heartbeat; userId only honored when a full AT validates',
+  })
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.ADMIN_MOBILE,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   @WalnutAdminDecoratorDataScopeSystemChannel()
   async monitor(
     // **行键**就是它 —— 服务端从签名 Cookie 解析出的设备身份。

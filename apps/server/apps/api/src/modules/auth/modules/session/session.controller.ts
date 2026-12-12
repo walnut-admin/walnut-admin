@@ -21,22 +21,22 @@ import type { WalnutTxContext } from '@walnut-server/db'
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger'
-import { WalnutAdminDecoratorDeviceId, WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import {
+  AuthenticatedOnly,
+  WalnutAdminDecoratorDeviceId,
+  WalnutAdminDecoratorUser,
+} from '@walnut-server/guards'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
 import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
 
 /**
- * 会话管理：当前用户自己的在线会话。
- * - `GET /auth/sessions`：列出 `auth_refresh_token` 现役行，可按 realm / clientType /
- * deviceId 过滤；`current=true` 标记本次 AT 所属会话。
- * - `DELETE /auth/sessions/:sid`：按会话踢下线（撤 RT 行 + 删 Redis 会话键，旧 AT
- * 下一次请求即 40101）。
- * - `POST /auth/sessions/revoke-all`：全端登出；`keepCurrent=true` 时保留当前会话。
- * 自助作用域端点（只能操作 `@WalnutAdminDecoratorUser` 自己的会话），权限门禁
- * 走 的豁免登记（见 `permission-coverage.registry.ts`）。
+ * 会话管理：当前用户自己的在线会话（list / revoke / revoke-all，按 RT 行自助操作）。
+ * K3.5：明确两端共用的自助面（不区分 admin / app），所以类级 @AuthenticatedOnly；
+ * 每条 handler 在同一份 registry 登记 owner / reason / expiresAt。
  */
 @Controller(AuthRoutes.SESSIONS)
 @ApiTags('auth/sessions')
+@AuthenticatedOnly()
 export class AuthSessionController {
   constructor(private readonly sessionManagementService: AuthSessionManagementService) {}
 

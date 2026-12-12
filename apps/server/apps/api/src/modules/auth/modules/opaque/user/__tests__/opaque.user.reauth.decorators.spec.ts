@@ -1,4 +1,9 @@
-import { AuthOpaqueReauthSettingService } from '@walnut-server/auth'
+import { GUARDS_METADATA } from '@nestjs/common/constants'
+import {
+  AuthOpaqueReauthSettingService,
+  OtpFunctionalGuard,
+  OtpSendFunctionalGuard,
+} from '@walnut-server/auth'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstDecoratorFunctionalMetadataKey } from '@walnut-server/const/decorator/functional'
 import { THROTTLE_SERVICE_KEY } from '@walnut-server/guards'
@@ -7,13 +12,10 @@ import { describe, expect, it } from 'vitest'
 import { AuthOpaqueUserController } from '../opaque.user.controller'
 
 /**
- * 再认证端点必须与 register/change 同口径挂功能开关 + 限流。
- * 判据（装饰器元数据，零 Nest 启动）：
- * - `reauth/start` / `reauth/finish` / `reauth/otp/send` / `reauth/otp/verify` 都挂
- * `APP_AUTH_OPAQUE` 的 `authEnable`（OPAQUE 总开关关闭时四端点一起 50301）；
- * - 口令两腿（start / finish）额外挂 `AuthOpaqueReauthSettingService` 的动态限流
- * （复用全局 WalnutAdminGuardThrottler，不新增限流框架）；
- * - OTP 两腿的动态限流由 OtpDecoratorThrottle 负责，不在本断言范围。
+ * 再认证端点功能开关 + 限流。
+ * - 口令两腿（start / finish）挂 `APP_AUTH_OPAQUE.authEnable` + 4/60s 动态限流；
+ * - OTP 两腿改挂 OTP 通道自己的开关（`OtpSendFunctionalGuard` / `OtpFunctionalGuard`），
+ *   **不再**受 OPAQUE 总开关影响 —— 否则 OPAQUE 关闭 + OTP-only 登录时 MFA 首绑死锁。
  */
 const functionalMainKey = WalnutAdminConstDecoratorFunctionalMetadataKey.MAIN_KEY
 const functionalDetailKey = WalnutAdminConstDecoratorFunctionalMetadataKey.DETAIL_KEY
@@ -28,9 +30,13 @@ function handlerOf(name: keyof typeof proto) {
   return descriptor.value as () => unknown
 }
 
-describe('opaque reauth：功能开关 + 限流装饰器接线（P1）', () => {
-  it.each(['reauthStart', 'reauthFinish', 'reauthOtpSend', 'reauthOtpVerify'] as const)(
-    '%s 挂 APP_AUTH_OPAQUE.authEnable（与 register/change 同口径）',
+function guardMetadataOf(name: keyof typeof proto): unknown[] {
+  return (Reflect.getMetadata(GUARDS_METADATA, handlerOf(name)) as unknown[] | undefined) ?? []
+}
+
+describe('opaque reauth：功能开关 + 限流装饰器接线', () => {
+  it.each(['reauthStart', 'reauthFinish'] as const)(
+    '%s 挂 APP_AUTH_OPAQUE.authEnable（口令腿）',
     (name) => {
       const handler = handlerOf(name)
       expect(Reflect.getMetadata(functionalMainKey, handler)).toBe(
@@ -40,11 +46,25 @@ describe('opaque reauth：功能开关 + 限流装饰器接线（P1）', () => {
     },
   )
 
+  it.each(['reauthOtpSend', 'reauthOtpVerify'] as const)(
+    '%s 不再挂 APP_AUTH_OPAQUE.authEnable（OPAQUE 关闭也要能取票）',
+    (name) => {
+      expect(Reflect.getMetadata(functionalMainKey, handlerOf(name))).toBeUndefined()
+    },
+  )
+
+  it('reauthOtpSend 挂 OTP send 开关（OtpSendFunctionalGuard）', () => {
+    expect(guardMetadataOf('reauthOtpSend')).toContain(OtpSendFunctionalGuard)
+  })
+
+  it('reauthOtpVerify 挂 OTP auth 开关（OtpFunctionalGuard）', () => {
+    expect(guardMetadataOf('reauthOtpVerify')).toContain(OtpFunctionalGuard)
+  })
+
   it.each(['reauthStart', 'reauthFinish'] as const)(
     '%s 挂动态限流（AuthOpaqueReauthSettingService）',
     (name) => {
-      const handler = handlerOf(name)
-      expect(Reflect.getMetadata(THROTTLE_SERVICE_KEY, handler)).toBe(
+      expect(Reflect.getMetadata(THROTTLE_SERVICE_KEY, handlerOf(name))).toBe(
         AuthOpaqueReauthSettingService,
       )
     },

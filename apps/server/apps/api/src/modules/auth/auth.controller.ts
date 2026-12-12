@@ -1,11 +1,6 @@
 import { Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import {
-  AuthCorePermissionsDTO,
-  AuthSecretKeysResponseDTO,
-  AuthService,
-  WalnutAdminGuardJwtFree,
-} from '@walnut-server/auth'
+import { AuthCorePermissionsDTO, AuthSecretKeysResponseDTO, AuthService } from '@walnut-server/auth'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 
 import type { WalnutTxContext } from '@walnut-server/db'
@@ -14,6 +9,10 @@ import { AppTechCookieService } from '@walnut-server/cookie'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger'
 import {
+  AuthenticatedOnly,
+  Public,
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorEncryptResponse,
   WalnutAdminDecoratorHasRole,
@@ -22,7 +21,7 @@ import {
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AuthRoutes, Role } from '@walnut/contract'
+import { AuthRoutes, ClientType, Realm, Role } from '@walnut/contract'
 import { AuthRequestOriginGuard } from './auth-request-origin.guard'
 import { JwtRefreshGuard } from './modules/refresh/refresh.guard'
 
@@ -40,6 +39,8 @@ export class AuthController {
     description: 'Get current user permission menus',
     DTO: AuthCorePermissionsDTO,
   })
+  // B2：miniapp / mobile-app 登录后也要拿权限菜单；服务只读当前 user.userId，跨 realm 自助。
+  @AuthenticatedOnly()
   async getPermission(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -51,18 +52,23 @@ export class AuthController {
   @Post('signout')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardSignFree()
-  // **凭 RT 登出** —— AT 过期也必须能登出，否则服务端那枚 RT 继续现役—— 正文理由：AT 一过期就 40101，用户既登不出去、RT 还继续现役。
-  // RT 行给出（行上带 userId / deviceId），AT 不再参与；MFA / Lock 两个 guard 对「无 user」自跳过，CAP / Risk / Throttler 照常生效。
-  // 顺序按 eslint `local/sort-nestjs-decorators` 的顺序表：SignFree → JwtFree → DeviceFree → WalnutTx → ApiWalnutOkResponse → UseGuards（UseGuards 恒在末位）。
-  @WalnutAdminGuardJwtFree()
   @WalnutAdminGuardDeviceFree()
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'Signout, remove refresh token in db',
     primitive: 'boolean',
   })
-  // 跨站登出（CSRF）在 Origin 校验处拒绝；无 Origin 的 CLI/原生请求照常放行。
   @UseGuards(AuthRequestOriginGuard, JwtRefreshGuard)
+  @Public({
+    reason: 'refresh-token signout: identity comes from the RT row, works for every realm',
+  })
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.ADMIN_MOBILE,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async signout(
     @WalnutAdminDecoratorJti() jti: string,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -89,6 +95,7 @@ export class AuthController {
     description: 'get secret keys (B is an RSA envelope payload string)',
     DTO: AuthSecretKeysResponseDTO,
   })
+  @RequireRealm(Realm.ADMIN)
   @WalnutAdminDecoratorEncryptResponse('B')
   async getSecretKeys() {
     return this.authService.getSecretKeys()

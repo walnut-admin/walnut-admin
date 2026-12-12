@@ -15,13 +15,14 @@ import {
 } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  RequireRealm,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorHasRole,
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
 
 import { SysDeletedService } from '@walnut-server/system'
-import { Role, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Realm, Role, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import {
@@ -48,6 +49,7 @@ const { WalnutAdminDecoratorRead, WalnutAdminDecoratorDeleteMany, WalnutAdminDec
 
 @Controller(SystemRoutes.DELETED)
 @ApiTags('system/deleted')
+@RequireRealm(Realm.ADMIN)
 export class SysDeletedController {
   constructor(private readonly deletedService: SysDeletedService) {}
 
@@ -63,8 +65,11 @@ export class SysDeletedController {
     WalnutAdminConstDecoratorRoleMode.OR,
   )
   @WalnutAdminDecoratorDeleteMany()
-  async deleteMany(@WalnutAdminDecoratorParamUuids() ids: string[]) {
-    const deleted = await this.deletedService.deleteRealMany(ids)
+  async deleteMany(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorParamUuids() ids: string[],
+  ) {
+    const deleted = await this.deletedService.deleteMany(ids, user.userId)
     return deleted.map((i) => plainToInstance(SystemDeletedDTODeleteResponse, i))
   }
 
@@ -112,9 +117,10 @@ export class SysDeletedController {
     operateType: WalnutAdminConstDecoratorLogOperateType.DELETED_RECOVER,
   })
   async recover(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() payload: SysDeletedDTORecoverRequest,
   ) {
-    return this.deletedService.recover(payload, ctx.em)
+    return this.deletedService.recover(payload, user.userId, ctx.em)
   }
 }

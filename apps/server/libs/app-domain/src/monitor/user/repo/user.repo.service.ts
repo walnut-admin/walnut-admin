@@ -4,7 +4,10 @@ import type {
   IIdentityMonitorRepository,
   IIdentityMonitorUserRow,
 } from '@walnut-server/identity'
-import type { IWalnutAdminSystemMonitorActiveUserReader } from '@walnut-server/system'
+import type {
+  ISystemMonitorActiveUser,
+  IWalnutAdminSystemMonitorActiveUserReader,
+} from '@walnut-server/system'
 import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
@@ -91,13 +94,42 @@ export class AppMonitorUserRepositoryService
 
   /**
    * @description find active monitor by device id (not left)
-   *
-   * 单键读腿（集成用例与点查用）；设备活性 cron 走批量腿 `findActiveByDeviceIds`。
+   * 单键读腿（点查/集成用例）。同一设备可能因脏数据有多行 active，显式排序保证可复现；
+   * scope 判定必须走 `findActiveUsersByDeviceId` 全量，不能赌任意一行。
+   * TODO: 清理存量多行后补部分唯一索引 `(device_id) WHERE is_left = false`。
    */
   async findActiveByDeviceId(deviceId: string) {
     return this.withSystemManager(undefined, async (manager) =>
-      manager.getRepository(AppMonitorUserEntity).findOne({ where: { left: false, deviceId } }),
+      manager
+        .getRepository(AppMonitorUserEntity)
+        .findOne({ where: { left: false, deviceId }, order: { lastActiveAt: 'DESC', id: 'ASC' } }),
     )
+  }
+
+  /**
+   * @description 设备全部 active 行对应用户（by-id 写的数据权限判定）
+   * 多行时逐一判定、任一越界即拒绝；user_id 松引用，缺失的用户行跳过。
+   */
+  async findActiveUsersByDeviceId(deviceId: string): Promise<ISystemMonitorActiveUser[]> {
+    return this.withSystemManager(undefined, async (manager) => {
+      const rows = await manager.getRepository(AppMonitorUserEntity).find({
+        where: { left: false, deviceId },
+        select: { userId: true },
+        order: { lastActiveAt: 'DESC', id: 'ASC' },
+      })
+
+      const userIds = [...new Set(rows.flatMap((row) => (row.userId === null ? [] : [row.userId])))]
+
+      if (userIds.length === 0) {
+        return []
+      }
+
+      const users = await Promise.all(
+        userIds.map(async (userId) => this.findUserBriefById(userId, manager)),
+      )
+
+      return users.filter((user): user is ISystemMonitorActiveUser => user !== null)
+    })
   }
 
   /**
@@ -208,7 +240,7 @@ export class AppMonitorUserRepositoryService
     return this.withSystemManager(undefined, async (manager) => {
       const monitorData = await manager
         .getRepository(AppMonitorUserEntity)
-        .findOne({ where: { left: false, deviceId } })
+        .findOne({ where: { left: false, deviceId }, order: { lastActiveAt: 'DESC', id: 'ASC' } })
 
       if (monitorData === null || monitorData.userId === null) {
         return null

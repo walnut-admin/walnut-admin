@@ -46,6 +46,12 @@ export const SERVER_E2E_AUTH_ADMISSION_MODE_INPUT_ENV = 'SERVER_E2E_AUTH_ADMISSI
 export const SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_INPUT_ENV =
   'SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS'
 
+/**
+ * 本轮子进程的 metrics Bearer token（K3.5 抽样 observe 用）。
+ * 只存在于测试进程与子进程 env：>= 32 字符满足挂载下限，不是生产凭据，也不写日志。
+ */
+export const SERVER_E2E_METRICS_TOKEN = 'server-e2e-metrics-token-0123456789abcdef'
+
 export type ServerE2eAuthAdmissionMode = 'observe' | 'entry'
 export type ServerE2eAuthAdmissionObligations = 'legacy' | 'policy'
 

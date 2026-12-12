@@ -3,7 +3,10 @@ import { AuthGuard } from '@nestjs/passport'
 
 import { AuthRefreshSharedService } from '@walnut-server/auth'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
-import { getWalnutAdminRefreshTokenJti } from '@walnut-server/cookie'
+import {
+  getWalnutAdminDeviceIdWithSource,
+  getWalnutAdminRefreshTokenJtiWithSource,
+} from '@walnut-server/cookie'
 import { WalnutAdminExceptionRefreshTokenExpired } from '@walnut-server/exceptions/business/auth'
 import isNil from 'lodash/isNil.js'
 
@@ -18,12 +21,14 @@ export class JwtRefreshGuard extends AuthGuard(WalnutAdminConstAppAuthStrategy.J
   override async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
 
-    // cookie → `x-refresh-token` header → body.refreshToken 三通道同一套轮换语义。
-    // 查无或已撤销（revoke-and-insert 轮换后的旧行）→ 40102：重放/错峰迟到请求在
-    // guard 层即死，不进轮换事务。
-    const rawToken = await this.authRefreshSharedService.getTokenByJti(
-      getWalnutAdminRefreshTokenJti(request) ?? '',
-    )
+    // 三通道同语义；通道来源一并交下去 —— 浏览器 RT 行只允许签名 cookie 通道
+    // （`x-refresh-token` / body / 未签名 `x-device-id` 对浏览器行一律 40102）。
+    const jti = getWalnutAdminRefreshTokenJtiWithSource(request)
+    const device = getWalnutAdminDeviceIdWithSource(request)
+    const rawToken = await this.authRefreshSharedService.getTokenByJti(jti?.jti ?? '', undefined, {
+      jtiSource: jti?.source,
+      deviceSource: device?.source,
+    })
 
     // put the real refresh token in request（passport 策略从这取值验签）
     request.realRefreshToken = rawToken

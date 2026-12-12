@@ -534,7 +534,7 @@ const LAYER_MATRIX = [
   // F-14 / Q8a：技术层拆「设施 / 装配内核」两条 —— rank 上 base 低于 assemble，允许边只有 assemble → base 单向（ip 不得引 crud/list 等内核 lib）。
   // oxfmt-ignore：**必须保持单行** —— scaffold 的 insertMatrixRow 按 `{ name: 'x', libs: [` … `] }` 的文本形态插行，换行会让 `pnpm walnut scaffold:lib` 失效。
   // oxfmt-ignore
-  { name: 'tech-base', libs: ['als', 'blpath', 'cookie', 'crypto', 'lock', 'queue', 'sse', 'cache', 'throttle', 'mailer', 'sms', 'rsa', 'ip'] },
+  { name: 'tech-base', libs: ['als', 'blpath', 'cookie', 'crypto', 'lock', 'queue', 'sse', 'cache', 'throttle', 'mailer', 'sms', 'rsa', 'ip', 'observability'] },
   { name: 'tech-assemble', libs: ['repository', 'list', 'crud', 'scope-resolver', 'token'] },
   { name: 'identity', libs: ['identity'] },
   { name: 'system', libs: ['system'] },

@@ -6,7 +6,11 @@ import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
-import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import {
+  AuthenticatedOnly,
+  WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorUser,
+} from '@walnut-server/guards'
 import { SysUserMeService } from '@walnut-server/identity'
 
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
@@ -15,11 +19,14 @@ import { plainToInstance } from 'class-transformer'
 import { SysUserDTOResponse } from '@/modules/system/user/dto/user.dto'
 import {
   SysUserMeDTOUpdateProfileRequest,
-  SysUserMeSecurityTab2ResponseDTO,
+  SysUserMeMfaStatusResponseDTO,
 } from '@/modules/system/user/dto/user.me.dto'
 
 @Controller(SystemRoutes.USER_ME)
 @ApiTags('system/user/me')
+// B2：profile / mfa-status / role switch / roleMode switch 都是当前 userId 自助；
+// app realm（miniapp / mobile-app）登录后必须可用，服务层一律按 user.userId 限定。
+@AuthenticatedOnly()
 export class SysUserMeController {
   constructor(private readonly userMeService: SysUserMeService) {}
 
@@ -38,20 +45,19 @@ export class SysUserMeController {
     return plainToInstance(SysUserDTOResponse, profile)
   }
 
-  // TODO should remove
-  @Get('security-tab2')
+  @Get('mfa-status')
   @HttpCode(HttpStatus.OK)
   @WalnutTx()
   @ApiWalnutOkResponse({
-    description: 'get security tab2 status',
-    DTO: SysUserMeSecurityTab2ResponseDTO,
+    description: 'get current user MFA factor status',
+    DTO: SysUserMeMfaStatusResponseDTO,
   })
-  async getSecurityTab2Status(
+  async getMfaStatus(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
   ) {
     // B7b 归一：mfa 状态读腿迁 PG —— 单 em
-    return this.userMeService.getSecurityTab2Status(user.userId, ctx.em)
+    return this.userMeService.getMfaStatus(user.userId, ctx.em)
   }
 
   @Get('profile')

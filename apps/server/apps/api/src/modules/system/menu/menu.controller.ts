@@ -11,11 +11,13 @@ import { WalnutAdminDecoratorQueryDeleteCascade } from '@walnut-server/decorator
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 
 import {
+  RequireRealm,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminDecoratorVisitorDeny,
 } from '@walnut-server/guards'
 
+import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
 import {
   assembleSysMenu,
   SysMenuDTOCreateRequest,
@@ -30,7 +32,7 @@ import {
   SysMenuDTOUpdateResponse,
   SysMenuService,
 } from '@walnut-server/system'
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const {
@@ -56,6 +58,7 @@ const {
  */
 @Controller(SystemRoutes.MENU)
 @ApiTags('system/menu')
+@RequireRealm(Realm.ADMIN)
 export class SysMenuController {
   constructor(private readonly menuService: SysMenuService) {}
 
@@ -81,10 +84,13 @@ export class SysMenuController {
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.CREATE)
   @WalnutAdminDecoratorCreate()
-  async create(@Body() payload: SysMenuDTOCreateRequest) {
+  async create(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @Body() payload: SysMenuDTOCreateRequest,
+  ) {
     return plainToInstance(
       SysMenuDTOCreateResponse,
-      assembleSysMenu(await this.menuService.create(payload)),
+      assembleSysMenu(await this.menuService.create(payload, user)),
     )
   }
 

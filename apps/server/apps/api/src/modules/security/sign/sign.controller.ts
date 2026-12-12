@@ -1,12 +1,13 @@
 import type { SchemaObject } from '@nestjs/swagger'
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common'
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
-import { WalnutAdminGuardJwtFree } from '@walnut-server/auth'
 import {
   ApiWalnutOkResponse,
   WalnutAdminSwaggerResponseSuccessSchemeData,
 } from '@walnut-server/decorators/swagger'
 import {
+  Public,
+  RequireClientType,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorEncryptResponse,
   WalnutAdminGuardCapFree,
@@ -19,7 +20,7 @@ import {
   SecuritySignService,
   SecuritySignSessionKeyResponseDTO,
 } from '@walnut-server/security'
-import { SecurityRoutes } from '@walnut/contract'
+import { ClientType, SecurityRoutes } from '@walnut/contract'
 
 /**
  * F-18（DOC-07）：initial 的 200 只有一个 schema 能表达 —— 返回值是二态：
@@ -44,7 +45,15 @@ const SIGN_INITIAL_DATA_SCHEMA: SchemaObject = {
 @ApiTags('security/sign')
 @WalnutAdminGuardSignFree()
 @WalnutAdminGuardCapFree()
-@WalnutAdminGuardJwtFree()
+// K3.5：请求签名握手是登录前置，所有端（含 miniapp / mobile-app）都要能登记公钥。
+@Public({ reason: 'request-signing handshake: anonymous RSA key registration per device' })
+@RequireClientType(
+  ClientType.ADMIN_WEB,
+  ClientType.ADMIN_DESKTOP,
+  ClientType.ADMIN_MOBILE,
+  ClientType.MINIAPP,
+  ClientType.MOBILE_APP,
+)
 @WalnutAdminGuardLockFree()
 @WalnutAdminGuardDeviceFree()
 // **撤掉类级 @WalnutAdminGuardIpFree()** —— IP 黑名单没有中间件兜底，IpFree 就是端点上显式放弃 IP 维度风控的缺口。同族端点

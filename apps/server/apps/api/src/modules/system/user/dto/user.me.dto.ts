@@ -10,10 +10,10 @@ export class SysUserMeDTOUpdateProfileRequest extends IntersectionType(
 ) {}
 
 /**
- * security-tab2 单种 MFA 的总状态行（`getUserMfaTotalStatus` 的固定形状：
- * 未绑定时 `{ status: false, verified: false }`）—— 补文档化，wire 零变化。
+ * 单种 MFA 因子的总状态行（`getUserMfaTotalStatus` 的固定形状：
+ * 未绑定时 `{ status: false, verified: false }`）。
  */
-export class SysUserMeSecurityTab2MethodDTO {
+export class SysUserMeMfaStatusMethodDTO {
   @WalnutAdminDecoratorFieldBoolean({
     swaggerOptions: {
       title: 'whether the mfa method is enabled',
@@ -30,22 +30,21 @@ export class SysUserMeSecurityTab2MethodDTO {
 }
 
 /**
- * `GET /system/user/me/security-tab2` 响应 —— totp / webauthn 两种 MFA 的总状态
- * （admin `views/me/tabs/security/tab2` 消费）。：此前装饰为 `DTO: null`，
- * openapi data 是 null；本 DTO 只补文档层，处理器返回值不变。
+ * `GET /system/user/me/mfa-status` 响应 —— 当前用户 totp / webauthn 两种 MFA 因子的
+ * 总状态（admin `views/me/tabs/security/tab2` 消费）。
  */
-export class SysUserMeSecurityTab2ResponseDTO {
-  @WalnutAdminDecoratorFieldObject(SysUserMeSecurityTab2MethodDTO, {
+export class SysUserMeMfaStatusResponseDTO {
+  @WalnutAdminDecoratorFieldObject(SysUserMeMfaStatusMethodDTO, {
     swaggerOptions: {
       title: 'totp status',
     },
   })
-  totp: SysUserMeSecurityTab2MethodDTO
+  totp: SysUserMeMfaStatusMethodDTO
 
-  @WalnutAdminDecoratorFieldObject(SysUserMeSecurityTab2MethodDTO, {
+  @WalnutAdminDecoratorFieldObject(SysUserMeMfaStatusMethodDTO, {
     swaggerOptions: {
       title: 'webauthn status',
     },
   })
-  webauthn: SysUserMeSecurityTab2MethodDTO
+  webauthn: SysUserMeMfaStatusMethodDTO
 }

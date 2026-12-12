@@ -1,5 +1,10 @@
 import { Logger } from '@nestjs/common'
+import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
+import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionClientNotAllowed } from '@walnut-server/exceptions/business/auth'
+import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
+import { SysLogAuthSharedService } from '@walnut-server/system'
+import { I18nContext } from 'nestjs-i18n'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OAuthGithubController } from '../github.controller'
 
@@ -31,9 +36,34 @@ interface Harness {
   close: ReturnType<typeof vi.fn>
   observable: { subscribe: ReturnType<typeof vi.fn> }
   risk: { collect: ReturnType<typeof vi.fn> }
+  authLogStub: { markAuthLogFailure: ReturnType<typeof vi.fn> }
 }
 
-function createHarness(rejectTokens = false): Harness {
+/** 真实 AuthLog 服务 + 独立 Registry：用来观察 interceptor 落下的登录指标 */
+function createAuthLogHarness() {
+  const metricsService = new MetricsService()
+  const service = new SysLogAuthSharedService(
+    {} as never,
+    { create: vi.fn(async (dto: Record<string, unknown>) => dto) } as never,
+    { getLocationFromBaidu: async () => 'loc' } as never,
+    { collect: vi.fn(async () => undefined) },
+    new AuthMetricsService(metricsService),
+  )
+  return { service, metricsService }
+}
+
+async function readLoginMetrics(metricsService: MetricsService) {
+  const metric = metricsService.getRegistry().getSingleMetric(AUTH_METRIC_NAMES.loginAttempts)
+  const data = (await metric?.get()) as {
+    values: Array<{ labels: Record<string, string>; value: number }>
+  }
+  return data.values
+}
+
+function createHarness(
+  rejectTokens = false,
+  logAuthSharedService?: SysLogAuthSharedService,
+): Harness {
   const close = vi.fn()
   const observable = { subscribe: vi.fn() }
 
@@ -56,6 +86,7 @@ function createHarness(rejectTokens = false): Harness {
   }
 
   const risk = { collect: vi.fn(async () => 1) }
+  const authLogStub = { markAuthLogFailure: vi.fn() }
 
   const controller = new OAuthGithubController(
     {} as never,
@@ -65,9 +96,10 @@ function createHarness(rejectTokens = false): Harness {
     risk as never,
     { verifyIdentity: vi.fn(async () => undefined) } as never,
     {} as never,
+    (logAuthSharedService ?? authLogStub) as never,
   )
 
-  return { controller, sse, tokens, close, observable, risk }
+  return { controller, sse, tokens, close, observable, risk, authLogStub }
 }
 
 /**
@@ -112,6 +144,23 @@ describe('oAuth github sse channel (F-04)', () => {
     expect(sse.sendToClient).not.toHaveBeenCalled()
   })
 
+  it('回调声明与 state 绑定端不一致（header admin-web / state admin-desktop）→ 40099，不签令牌', async () => {
+    const { controller, tokens, sse } = createHarness()
+    const mismatched = {
+      identifier: 'someone@example.com',
+      realIp: '203.0.113.7',
+      headers: { 'x-client-type': 'admin-web' },
+      oauthState: { lang: 'en-US', deviceId: DEVICE_ID, clientType: 'admin-desktop' },
+    } as never
+
+    await expect(controller.callback(user, txContext, mismatched, i18n)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRequestDataError,
+    )
+
+    expect(tokens.generateAuthTokens).not.toHaveBeenCalled()
+    expect(sse.sendToClient).not.toHaveBeenCalled()
+  })
+
   it('订阅频道键只来自 device cookie：URL 段 fp 被忽略', async () => {
     const { controller, sse, close, observable } = createHarness()
     const on = vi.fn<(event: string, listener: () => void) => void>()
@@ -137,6 +186,31 @@ describe('oAuth github sse channel (F-04)', () => {
     await expect(controller.sse('', { on: vi.fn() } as never, CLIENT_FP)).rejects.toThrow()
 
     expect(sse.createClient).not.toHaveBeenCalled()
+  })
+
+  it('callback 用 state 绑定的 clientType 签发令牌（请求不带 header 仍保持 admin-desktop）', async () => {
+    const { controller, tokens } = createHarness()
+    const requestWithBoundDesktop = {
+      identifier: 'someone@example.com',
+      realIp: '203.0.113.7',
+      oauthState: { lang: 'en-US', deviceId: DEVICE_ID, clientType: 'admin-desktop' },
+    } as never
+
+    await controller.callback(user, txContext, requestWithBoundDesktop, i18n)
+
+    // 端以 state 的绑定值为准，而不是回调请求的默认端（admin-web）——
+    // 否则 admin-desktop 发起的授权会签出 admin-web 的 AT/RT ct。
+    expect(tokens.generateAuthTokens).toHaveBeenCalledWith(
+      user,
+      DEVICE_ID,
+      (txContext as { em: unknown }).em,
+      undefined,
+      expect.objectContaining({
+        clientType: 'admin-desktop',
+        realm: 'admin',
+        isBrowser: true,
+      }),
+    )
   })
 
   it('回调投递到 state 绑定的设备频道（request 桩没有 device cookie）', async () => {
@@ -193,5 +267,41 @@ describe('oAuth github sse channel (F-04)', () => {
     await vi.waitFor(() => {
       expect(JSON.stringify(warn.mock.calls)).toContain('redis down')
     })
+  })
+
+  it('业务失败（handler 内 catch）→ 登录指标 result=failure，不是 success（R3-B0）', async () => {
+    vi.spyOn(I18nContext, 'current').mockReturnValue({ t: (key: string) => key } as never)
+    const authLog = createAuthLogHarness()
+    const { controller } = createHarness(true, authLog.service)
+    // 每次用新请求对象：登录指标去重/失败标记都是 request 级 WeakSet / WeakMap
+    const failedRequest = {
+      identifier: 'someone@example.com',
+      realIp: '203.0.113.7',
+      oauthState: { lang: 'en-US', deviceId: DEVICE_ID },
+    } as never
+
+    await controller.callback(user, txContext, failedRequest, i18n)
+
+    // @WalnutAdminDecoratorAuthLog 的 tap.next：handler 正常返回（200 静态页）就会
+    // 按 success=true 记一次；handler catch 里的失败标记必须把这条压成 failure。
+    await authLog.service.recordAuth({
+      request: failedRequest,
+      authType: WalnutAdminConstDecoratorLogAuthType.OAUTH_GITHUB,
+      identifier: 'someone@example.com',
+      deviceId: DEVICE_ID,
+      success: true,
+    })
+
+    expect(await readLoginMetrics(authLog.metricsService)).toEqual([
+      {
+        labels: {
+          method: 'github',
+          realm: 'admin',
+          client_type: 'admin-web',
+          result: 'failure',
+        },
+        value: 1,
+      },
+    ])
   })
 })

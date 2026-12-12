@@ -9,8 +9,12 @@ import {
   WalnutAdminDecoratorParamUuids,
 } from '@walnut-server/decorators/params'
 
-import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@walnut-server/guards'
-import { AppRoutes } from '@walnut/contract'
+import {
+  RequireRealm,
+  WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorUser,
+} from '@walnut-server/guards'
+import { AppRoutes, Realm } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { AppDemoService } from './demo.service'
 import {
@@ -56,6 +60,7 @@ const {
  */
 @Controller(AppRoutes.DEMO)
 @ApiTags('app/demo')
+@RequireRealm(Realm.ADMIN)
 export class AppDemoController {
   constructor(private readonly demoService: AppDemoService) {}
 

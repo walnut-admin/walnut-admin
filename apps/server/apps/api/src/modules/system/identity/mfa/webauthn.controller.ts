@@ -3,7 +3,7 @@ import { ApiTags } from '@nestjs/swagger'
 import {
   AuthCookieService,
   AuthRefreshEntryGuard,
-  AuthSuccessDTO,
+  AuthTokenRotationDTO,
   resolveClientContext,
   shouldExposeRefreshTokenInBody,
 } from '@walnut-server/auth'
@@ -12,6 +12,7 @@ import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorUser,
@@ -26,10 +27,11 @@ import {
   SysUserMfaWebauthnRegisterVerifyDTO,
   SysUserMfaWebauthnService,
 } from '@walnut-server/identity'
-import { SystemRoutes } from '@walnut/contract'
+import { Realm, SystemRoutes } from '@walnut/contract'
 
 @Controller(SystemRoutes.USER_MFA_WEBAUTHN)
 @ApiTags('system/user/mfa/webauthn')
+@RequireRealm(Realm.ADMIN)
 @WalnutAdminGuardMFAFree()
 @WalnutAdminGuardLockFree()
 export class SysUserMfaWebauthnController {
@@ -54,6 +56,8 @@ export class SysUserMfaWebauthnController {
       deviceId,
       user.userName,
       dto.name,
+      // 首绑/换绑必须携带 MFA_ENROLL 再认证 ticket（缺失/无效 ⇒ 40103）
+      { reauthToken: dto?.reauthToken ?? '', sessionId: user.sid ?? '' },
     )
     return new SysUserMfaWebauthnRegisterResponseDTO(res)
   }
@@ -74,7 +78,8 @@ export class SysUserMfaWebauthnController {
       deviceId,
       dto.name,
       dto.response,
-      user.sid,
+      // finish 腿原子消费 MFA_ENROLL 票
+      { reauthToken: dto?.reauthToken ?? '', sessionId: user.sid ?? '' },
     )
   }
 
@@ -100,7 +105,7 @@ export class SysUserMfaWebauthnController {
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'verify WebAuthn authentication',
-    DTO: AuthSuccessDTO,
+    DTO: AuthTokenRotationDTO,
   })
   @UseGuards(AuthRefreshEntryGuard)
   async verifyAuthentication(
@@ -126,7 +131,7 @@ export class SysUserMfaWebauthnController {
     } = await this.userMfaWebauthnService.verifyAuthentication(jti, deviceId, user, dto, ctx.em)
     this.authCookieService.setRTJtiCookie(req, newJti)
 
-    return new AuthSuccessDTO({
+    return new AuthTokenRotationDTO({
       accessToken,
       clientType: rowClientType,
       ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: newJti } : {}),

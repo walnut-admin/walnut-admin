@@ -1,8 +1,9 @@
 import { Controller, HttpCode, HttpStatus, Post, Request, UseGuards } from '@nestjs/common'
-import { ApiTags } from '@nestjs/swagger'
+import { ApiBody, ApiTags } from '@nestjs/swagger'
 import {
   assertEndpointClientAllowed,
   AuthCookieService,
+  AuthGoogleLoginDTO,
   AuthGoogleService,
   AuthSuccessDTO,
   resolveClientContext,
@@ -16,6 +17,10 @@ import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decor
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  AuthFlow,
+  Public,
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorAuthLog,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
@@ -48,12 +53,18 @@ export class AuthGoogleController {
   @Post()
   @HttpCode(HttpStatus.OK)
   @WalnutTx()
+  @ApiBody({ type: AuthGoogleLoginDTO })
   @ApiWalnutOkResponse({
     description: 'Auth with google fed_cm',
     DTO: AuthSuccessDTO,
   })
   @WalnutAdminDecoratorAuthLog(WalnutAdminConstDecoratorLogAuthType.OAUTH_GOOGLE_FED_CM)
   @UseGuards(AuthGoogleGuard)
+  // K2 登录入口元数据：Google FedCM 与 OPAQUE/OTP 同一份 admin 白名单。
+  @Public({ reason: 'Google FedCM login: anonymous admin-realm entry' })
+  @AuthFlow('login')
+  @RequireRealm('admin')
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async login(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,

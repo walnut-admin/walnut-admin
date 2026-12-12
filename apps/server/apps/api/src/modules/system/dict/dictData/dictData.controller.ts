@@ -10,7 +10,11 @@ import {
   WalnutAdminDecoratorParamUuids,
 } from '@walnut-server/decorators/params'
 
-import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import {
+  RequireRealm,
+  WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorUser,
+} from '@walnut-server/guards'
 import {
   SysDictDataDTOCreateRequest,
   SysDictDataDTOCreateResponse,
@@ -23,7 +27,7 @@ import {
   SysDictDataDTOUpdateResponse,
   SysDictDataService,
 } from '@walnut-server/system'
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const {
@@ -49,6 +53,7 @@ const {
  */
 @Controller(SystemRoutes.DICT_DATA)
 @ApiTags('system/dict/data')
+@RequireRealm(Realm.ADMIN)
 export class SysDictDataController {
   constructor(private readonly dictDataService: SysDictDataService) {}
 

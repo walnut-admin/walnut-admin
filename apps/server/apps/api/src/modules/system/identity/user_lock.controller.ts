@@ -8,12 +8,17 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Request,
 } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 
 import type { WalnutTxContext } from '@walnut-server/db'
-import { AuthOpaqueCoreService } from '@walnut-server/auth'
+import {
+  AuthAuditService,
+  AuthOpaqueCoreService,
+  WalnutAdminAuthAuditEvent,
+} from '@walnut-server/auth'
 import {
   WalnutAdminConstDecoratorLogOperateAction,
   WalnutAdminConstDecoratorLogOperateTitle,
@@ -24,11 +29,13 @@ import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 
 import {
+  RequireRealm,
   WalnutAdminDecoratorDecryptRequest,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardLockFree,
+  WalnutAdminGuardRequireSensitiveForTarget,
 } from '@walnut-server/guards'
 import {
   SysUserLockDoLockDto,
@@ -41,16 +48,30 @@ import {
 } from '@walnut-server/identity'
 import { WalnutAdminPipeUuid } from '@walnut-server/pipes'
 import { DataScopeService } from '@walnut-server/system'
-import { SystemEndpointRoutes, SystemPermissions } from '@walnut/contract'
+import {
+  Realm,
+  SystemEndpointRoutes,
+  SystemPermissions,
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut/contract'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
+
+/** 2B：锁屏重置属于「管理端高角色目标敏感操作」 */
+const ADMIN_SENSITIVE_TARGET_OPTIONS = {
+  level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+  type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+} as const
 
 @Controller(SystemEndpointRoutes.USER_LOCK)
 @ApiTags('system/user/lock')
+@RequireRealm(Realm.ADMIN)
 export class SysUserLockController {
   constructor(
     private readonly lockService: SysUserLockService,
     private readonly authOpaqueCoreService: AuthOpaqueCoreService,
     private readonly dataScopeService: DataScopeService,
+    private readonly authAuditService: AuthAuditService,
   ) {}
 
   @Get('read')
@@ -245,15 +266,35 @@ export class SysUserLockController {
     action: WalnutAdminConstDecoratorLogOperateAction.UPDATE,
     operateType: WalnutAdminConstDecoratorLogOperateType.USER_LOCK_RESET,
   })
+  @WalnutAdminGuardRequireSensitiveForTarget(ADMIN_SENSITIVE_TARGET_OPTIONS)
   async resetUserLock(
     @WalnutAdminDecoratorUser() actor: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Param('userId', new WalnutAdminPipeUuid()) userId: string,
+    @Query('reason') reason?: string,
   ) {
     // /：重置锁屏操作的是 RLS 豁免的 sys_user_device；先按部门天花板
     // 校验目标用户，受限管理员不能对天花板外账号执行「解锁」。
     await this.dataScopeService.assertUserInScope(actor.userId, userId, ctx.em)
 
-    return this.lockService.resetUserLockByAdmin(userId, ctx.em)
+    const result = await this.lockService.resetUserLockByAdmin(userId, ctx.em)
+
+    // 2B：成功路径审计（step-up 通过与拒绝由条件守卫另行记录）
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.ADMIN_SENSITIVE,
+      outcome: 'success',
+      actorId: actor.userId,
+      targetUserId: userId,
+      reason: normalizeAdminSensitiveReason(reason, 'admin-lock-reset'),
+      meta: { operation: 'lock-reset' },
+    })
+
+    return result
   }
+}
+
+/** 审计原因归一：空白回落机器枚举，最长 200 字符（与 opaque admin DTO 同口径） */
+function normalizeAdminSensitiveReason(reason: string | undefined, fallback: string): string {
+  const trimmed = reason?.trim()
+  return trimmed === undefined || trimmed === '' ? fallback : trimmed.slice(0, 200)
 }

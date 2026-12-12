@@ -6,21 +6,28 @@ import { describe, expect, it } from 'vitest'
 import { ROUTE_COVERAGE_EXEMPTIONS } from './permission-coverage.registry'
 
 /**
- * **授权覆盖门禁** —— 机械版。
- * 背景：`permission.guard` 在 handler 没有权限元数据时直接放行（只打 warn），所以「新增 controller 忘了挂 `@HasPermission`」不会红、默认对所有登录用户开放。
- * `/auth/keys` 就是这样把 vendor key 暴露给了任意登录用户。
- * 判据：
- * 1. 扫描 `apps/api/src/**` 与 `libs/**` 下**全部 `.ts` 源文件**（排除 `__tests__` /`*.spec.ts` / `*.test.ts` / `*.d.ts`），解析出所有带 `@Controller(...)` 的类 ——**不按文件名过滤**：`foo.routes.ts` / `foo.module.ts` 里的 controller 同样必须被扫到；2. `@WalnutAdminGuardJwtFree()` / `@WalnutAdminGuardJwtOptional()` 视为公开端点，不要求授权元数据（匿名可达是显式声明，不是漏挂）；3. 其余 handler 必须在**类级或方法级**挂 `WalnutAdminDecoratorHasPermission` 或 `WalnutAdminDecoratorHasRole`（权限点 / 角色限制都算授权元数据）；4. 没有授权元数据的，必须命中 `permission-coverage.registry.ts` 的豁免登记（owner + reason + expiresAt）。
- * 反假绿（同样三条）：
- * 豁免表里的 handler 必须真实存在（删端点不删登记 → 红）；
+ * **授权覆盖门禁**：`/auth/keys` 曾把 vendor key 暴露给任意登录用户。guard 已 fail-closed，
+ * 但 CRUD 复合装饰器（`@WalnutAdminDecoratorList()` 等）不挂权限守卫，漏挂 `@HasPermission`
+ * 时端点对登录用户裸奔 —— 本 spec 在源码级兜底。
+ * 判据：`@Controller` 下每个非 private/protected 方法必须在类级/方法级挂 `@HasPermission`
+ * 或 `@HasRole`，或命中 registry 豁免（owner/reason/expiresAt 非空）；CRUD / 未识别 route
+ * 装饰器不得靠扫描器不认识逃逸。豁免表里的 handler 必须真实存在（删端点不删登记 → 红）。
  * 手段：纯源码 + TypeScript 解析器（不 import 应用代码、不需要 DB / Redis）。
  */
 
 const SERVER_ROOT = process.cwd()
 const CONTROLLER_ROOTS = [join(SERVER_ROOT, 'apps/api/src'), join(SERVER_ROOT, 'libs')]
 
-/** 公开端点的显式声明（匿名可达） */
-const PUBLIC_DECORATORS = new Set(['WalnutAdminGuardJwtFree', 'WalnutAdminGuardJwtOptional'])
+/**
+ * 公开端点的显式声明（匿名可达）。
+ * K2：`@Public` 内部组合 JwtFree/JwtOptional，源码里不再要求同时写旧装饰器；
+ * 扫描器必须把它当同义公开声明，否则登录入口会被误报成「非公开且无授权元数据」。
+ */
+const PUBLIC_DECORATORS = new Set([
+  'WalnutAdminGuardJwtFree',
+  'WalnutAdminGuardJwtOptional',
+  'Public',
+])
 
 /** 授权元数据（权限点或角色限制；类级/方法级均可） */
 const AUTHORIZATION_DECORATORS = new Set([
@@ -28,7 +35,12 @@ const AUTHORIZATION_DECORATORS = new Set([
   'WalnutAdminDecoratorHasRole',
 ])
 
-/** Nest HTTP 方法装饰器（复审：@Sse / @All 也必须纳入扫描） */
+/**
+ * Nest HTTP 方法装饰器（复审：@Sse / @All 也必须纳入扫描）。
+ * CRUD 复合装饰器（`WalnutCrudDecorators({...})` 解构出的同名单例）必须在内：
+ * 它们由 `applyDecorators(Post('list'), ...)` 组成，源码里看不到 `@Post`，
+ * 旧实现直接 `continue` —— 只挂 CRUD 装饰器的 handler 会整片逃出覆盖门禁。
+ */
 const HTTP_DECORATORS = new Set([
   'Get',
   'Post',
@@ -39,10 +51,29 @@ const HTTP_DECORATORS = new Set([
   'Options',
   'All',
   'Sse',
+  'WalnutAdminDecoratorList',
+  'WalnutAdminDecoratorCreate',
+  'WalnutAdminDecoratorRead',
+  'WalnutAdminDecoratorUpdate',
+  'WalnutAdminDecoratorDelete',
+  'WalnutAdminDecoratorDeleteMany',
 ])
 
-/** 权限元数据的 SetMetadata 直写形态（`app:key:read` 同源；当前无 controller 使用） */
+/** 私有/保护方法不能被 Nest 路由，不要求授权元数据 */
+const NON_HANDLER_MODIFIERS = new Set(['private', 'protected'])
+
+/** 权限元数据的 SetMetadata 直写形态（`app:key:read` 同源；当前仅 AppKeyController 使用） */
 const PERMISSION_METADATA_MARKER = 'WalnutAdminConstDecoratorPermissionMetadataKey.PERMISSION'
+
+/** 能消费权限元数据的 guard 基类（`@WalnutAdminDecoratorHasPermission` 内部也挂它） */
+const PERMISSION_GUARD_BASE = 'WalnutAdminGuardPermission'
+
+/**
+ * 显式自定义 guard 白名单：**没有**继承 `WalnutAdminGuardPermission`、但语义等价地
+ * 消费权限元数据的 guard。继承基类的 guard（如 `AppKeyCurrentGuard`）由源码自动识别，
+ * 不需要登记。新增条目必须能说清「读了什么元数据、在哪个 guard 里判定」。
+ */
+const PERMISSION_GUARD_WHITELIST = new Set<string>()
 
 interface IHandlerInfo {
   key: string
@@ -97,44 +128,147 @@ function firstStringArg(decorator: ts.Decorator): string {
   return arg.getText().replaceAll("'", '').replaceAll('"', '')
 }
 
-function collectHandlers(file: string): IHandlerInfo[] {
-  const source = readFileSync(file, 'utf8')
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+/** 装饰器实参里出现的标识符名（`UseGuards(A)` / `UseGuards(ns.A, B)` → A / A,B） */
+function decoratorArgumentNames(decorator: ts.Decorator): string[] {
+  const expr = decorator.expression
+  if (!ts.isCallExpression(expr)) return []
+  return expr.arguments.map((arg) => {
+    const text = arg.getText()
+    return text.split('.').pop() ?? text
+  })
+}
+
+/** 权限元数据直写照（SetMetadata 或任何把 PERMISSION key 当实参的装饰器） */
+function hasPermissionMetadata(decorator: ts.Decorator, sf: ts.SourceFile): boolean {
+  return decorator.getText(sf).includes(PERMISSION_METADATA_MARKER)
+}
+
+/** 是否挂了「会消费权限元数据」的 guard（类级/方法级 UseGuards 均可） */
+function hasPermissionGuard(
+  decorators: readonly ts.Decorator[],
+  guardNames: ReadonlySet<string>,
+): boolean {
+  return decorators.some(
+    (decorator) =>
+      decoratorName(decorator) === 'UseGuards' &&
+      decoratorArgumentNames(decorator).some((name) => guardNames.has(name)),
+  )
+}
+
+/** 类的 `extends` 类型名（去命名空间前缀） */
+function extendedTypeNames(node: ts.ClassDeclaration): string[] {
+  const extendsClause = node.heritageClauses?.find(
+    (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
+  )
+  if (extendsClause === undefined) return []
+  return extendsClause.types.map((type) => {
+    const text = type.expression.getText()
+    return text.split('.').pop() ?? text
+  })
+}
+
+/**
+ * 收集「能消费权限元数据」的 guard 类名：基类 + 显式白名单 + 源码里**传递继承**
+ * 基类的类（`AppKeyCurrentGuard extends WalnutAdminGuardPermission` 属于这一类）。
+ * 逐文件解析，闭包展开，避免手写 guard 名单随代码演进而腐烂。
+ */
+function collectPermissionGuardNames(
+  sources: ReadonlyArray<{ source: string; fileName: string }>,
+): Set<string> {
+  const parents = new Map<string, string[]>()
+
+  for (const { source, fileName } of sources) {
+    const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true)
+    const visit = (node: ts.Node) => {
+      if (ts.isClassDeclaration(node) && node.name !== undefined) {
+        const bases = extendedTypeNames(node)
+        if (bases.length > 0) parents.set(node.name.text, bases)
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(sf)
+  }
+
+  const guards = new Set<string>([PERMISSION_GUARD_BASE, ...PERMISSION_GUARD_WHITELIST])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const [name, bases] of parents) {
+      if (!guards.has(name) && bases.some((base) => guards.has(base))) {
+        guards.add(name)
+        grew = true
+      }
+    }
+  }
+  return guards
+}
+
+/**
+ * 解析源码里的 handler。**所有非 private/protected 方法**都进入结果集（不要求带已识别的
+ * route 装饰器）—— 新路由装饰器拼装方式再多，也不能靠「门禁不认识」逃逸；没有 route
+ * 装饰器的方法在失败信息里标 `[none]`，逼着补齐元数据或登记豁免。
+ */
+function collectHandlersFromSource(
+  source: string,
+  fileName = 'inline.ts',
+  extraGuardNames: ReadonlySet<string> = new Set(),
+): IHandlerInfo[] {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true)
   const handlers: IHandlerInfo[] = []
+  // 本文件内声明的 guard 也要能被识别（单测 fixture 常把 guard 与 controller 放一起）
+  const permissionGuardNames = new Set<string>([
+    ...collectPermissionGuardNames([{ source, fileName }]),
+    ...extraGuardNames,
+  ])
 
   const visit = (node: ts.Node) => {
     if (ts.isClassDeclaration(node) && node.name) {
       const classDecorators = ts.canHaveDecorators(node) ? (ts.getDecorators(node) ?? []) : []
       const classPublic = classDecorators.some((d) => PUBLIC_DECORATORS.has(decoratorName(d)))
-      const classAuthorized = classDecorators.some(
-        (d) =>
-          AUTHORIZATION_DECORATORS.has(decoratorName(d)) ||
-          d.getText(sf).includes(PERMISSION_METADATA_MARKER),
+      const classHasAuthorizationDecorator = classDecorators.some((d) =>
+        AUTHORIZATION_DECORATORS.has(decoratorName(d)),
       )
+      const classHasPermissionMetadata = classDecorators.some((d) => hasPermissionMetadata(d, sf))
+      const classHasPermissionGuard = hasPermissionGuard(classDecorators, permissionGuardNames)
       const controllerDecorator = classDecorators.find((d) => decoratorName(d) === 'Controller')
       const controllerPath =
         controllerDecorator === undefined ? '' : firstStringArg(controllerDecorator)
 
       for (const member of node.members) {
         if (!ts.isMethodDeclaration(member)) continue
+
+        const modifiers = member.modifiers?.map((modifier) => modifier.getText()) ?? []
+        if (modifiers.some((modifier) => NON_HANDLER_MODIFIERS.has(modifier))) continue
+
         const decorators = ts.canHaveDecorators(member) ? (ts.getDecorators(member) ?? []) : []
         const httpDecorator = decorators.find((d) => HTTP_DECORATORS.has(decoratorName(d)))
-        if (httpDecorator === undefined) continue
-
         const methodName = member.name.getText(sf)
-        const methodPath = firstStringArg(httpDecorator)
+        const route =
+          httpDecorator === undefined
+            ? `[none] ${controllerPath}/${methodName}`
+            : `[${decoratorName(httpDecorator)}] ${controllerPath}${firstStringArg(httpDecorator) === '' ? '' : `/${firstStringArg(httpDecorator)}`}`
         const methodPublic = decorators.some((d) => PUBLIC_DECORATORS.has(decoratorName(d)))
-        const methodAuthorized = decorators.some(
-          (d) =>
-            AUTHORIZATION_DECORATORS.has(decoratorName(d)) ||
-            d.getText(sf).includes(PERMISSION_METADATA_MARKER),
+        const methodHasAuthorizationDecorator = decorators.some((d) =>
+          AUTHORIZATION_DECORATORS.has(decoratorName(d)),
         )
+        const methodHasPermissionMetadata = decorators.some((d) => hasPermissionMetadata(d, sf))
+
+        // SetMetadata(PERMISSION) 只是「声明要什么权限」，本身不构成授权：
+        // 必须同时有能消费该元数据的 guard（类级或方法级）才算覆盖。
+        // 旧实现把裸 SetMetadata 判真 —— guard 漏挂时端点对任意登录用户放行而门禁全绿。
+        const hasPermissionMetadataAnywhere =
+          classHasPermissionMetadata || methodHasPermissionMetadata
+        const hasPermissionGuardAnywhere =
+          classHasPermissionGuard || hasPermissionGuard(decorators, permissionGuardNames)
 
         handlers.push({
           key: `${node.name.text}.${methodName}`,
-          route: `[${decoratorName(httpDecorator)}] ${controllerPath}${methodPath === '' ? '' : `/${methodPath}`}`,
+          route,
           isPublic: classPublic || methodPublic,
-          hasAuthorization: classAuthorized || methodAuthorized,
+          hasAuthorization:
+            classHasAuthorizationDecorator ||
+            methodHasAuthorizationDecorator ||
+            (hasPermissionMetadataAnywhere && hasPermissionGuardAnywhere),
         })
       }
     }
@@ -143,6 +277,13 @@ function collectHandlers(file: string): IHandlerInfo[] {
 
   visit(sf)
   return handlers
+}
+
+function collectHandlers(
+  file: string,
+  extraGuardNames: ReadonlySet<string> = new Set(),
+): IHandlerInfo[] {
+  return collectHandlersFromSource(readFileSync(file, 'utf8'), file, extraGuardNames)
 }
 
 /** 源码里带 `@Controller(...)` 的类名（与文件名无关；注释里的文本不会被误认） */
@@ -169,16 +310,23 @@ function collectControllerClassNames(file: string): string[] {
 
 const sourceFiles = CONTROLLER_ROOTS.flatMap((root) => walkSourceFiles(root))
 const controllerFiles = sourceFiles.filter((file) => collectControllerClassNames(file).length > 0)
-const allHandlers = controllerFiles.flatMap((file) => collectHandlers(file))
+/** 全仓源码里的权限 guard 类名（基类 + 显式白名单 + 传递继承基类的自定义 guard） */
+const permissionGuardNames = collectPermissionGuardNames(
+  sourceFiles.map((file) => ({ source: readFileSync(file, 'utf8'), fileName: file })),
+)
+const allHandlers = controllerFiles.flatMap((file) => collectHandlers(file, permissionGuardNames))
 const uncovered = allHandlers.filter((h) => !h.isPublic && !h.hasAuthorization)
 
 const exemptionByHandler = new Map<string, IRouteCoverageExemption>()
 const duplicateExemptions: string[] = []
 const duplicateHandler = new Map<string, number>()
 for (const entry of ROUTE_COVERAGE_EXEMPTIONS) {
-  duplicateHandler.set(entry.handler, (duplicateHandler.get(entry.handler) ?? 0) + 1)
-  if (duplicateHandler.get(entry.handler) === 2) {
-    duplicateExemptions.push(entry.handler)
+  // 同一 handler 可以同时有 permission-exemption / authenticated-only 两条账本；
+  // 重复只按 (kind, handler) 判，避免把合法的双账本误报成重复登记。
+  const key = `${entry.kind}:${entry.handler}`
+  duplicateHandler.set(key, (duplicateHandler.get(key) ?? 0) + 1)
+  if (duplicateHandler.get(key) === 2) {
+    duplicateExemptions.push(key)
   }
   exemptionByHandler.set(entry.handler, entry)
 }
@@ -191,6 +339,142 @@ describe('p0-3 · 授权覆盖门禁（非公开 handler 必须有权限/角色�
     expect(allHandlers.length).toBeGreaterThan(80)
     // 公开端点必须被识别出来（否则 JwtFree 判据失效）
     expect(allHandlers.some((h) => h.isPublic)).toBe(true)
+  })
+
+  it('crud 复合装饰器不能绕过覆盖门禁（只挂 @WalnutAdminDecoratorList 的方法必须被扫到）', () => {
+    const handlers = collectHandlersFromSource(`
+import { Controller } from '@nestjs/common'
+import { WalnutAdminDecoratorList } from '@walnut-server/crud'
+
+@Controller('crud-bypass')
+export class CrudBypassController {
+  @WalnutAdminDecoratorList()
+  list() {}
+}
+`)
+
+    expect(handlers).toEqual([
+      {
+        key: 'CrudBypassController.list',
+        route: '[WalnutAdminDecoratorList] crud-bypass',
+        isPublic: false,
+        hasAuthorization: false,
+      },
+    ])
+  })
+
+  it('裸 SetMetadata 只声明权限、不构成授权：无权限 guard → 判定未覆盖（负向 fixture）', () => {
+    const handlers = collectHandlersFromSource(`
+import { Controller, Get, SetMetadata } from '@nestjs/common'
+import { WalnutAdminConstDecoratorPermissionMetadataKey } from '@walnut-server/const/decorator/permissions'
+
+@Controller('bare-metadata')
+export class BareMetadataController {
+  @Get()
+  @SetMetadata(WalnutAdminConstDecoratorPermissionMetadataKey.PERMISSION, 'app:key:read')
+  read() {}
+}
+`)
+
+    expect(handlers).toEqual([
+      {
+        key: 'BareMetadataController.read',
+        route: '[Get] bare-metadata',
+        isPublic: false,
+        hasAuthorization: false,
+      },
+    ])
+  })
+
+  it('方法级 SetMetadata + UseGuards(WalnutAdminGuardPermission) → 覆盖', () => {
+    const handlers = collectHandlersFromSource(`
+import { Controller, Get, SetMetadata, UseGuards } from '@nestjs/common'
+import { WalnutAdminConstDecoratorPermissionMetadataKey } from '@walnut-server/const/decorator/permissions'
+import { WalnutAdminGuardPermission } from '@walnut-server/guards'
+
+@Controller('guarded-metadata')
+export class GuardedMetadataController {
+  @Get()
+  @UseGuards(WalnutAdminGuardPermission)
+  @SetMetadata(WalnutAdminConstDecoratorPermissionMetadataKey.PERMISSION, 'app:key:read')
+  read() {}
+}
+`)
+
+    expect(handlers[0]?.hasAuthorization).toBe(true)
+  })
+
+  it('继承权限基类的自定义 guard + SetMetadata（AppKeyCurrentGuard 形态）→ 覆盖', () => {
+    const handlers = collectHandlersFromSource(`
+import { Controller, Get, SetMetadata, UseGuards } from '@nestjs/common'
+import { WalnutAdminConstDecoratorPermissionMetadataKey } from '@walnut-server/const/decorator/permissions'
+import { WalnutAdminGuardPermission } from '@walnut-server/guards'
+
+class AppKeyCurrentGuard extends WalnutAdminGuardPermission {}
+
+@Controller('custom-guard')
+export class CustomGuardController {
+  @Get()
+  @UseGuards(AppKeyCurrentGuard)
+  @SetMetadata(WalnutAdminConstDecoratorPermissionMetadataKey.PERMISSION, 'app:key:read')
+  read() {}
+}
+`)
+
+    expect(handlers[0]?.hasAuthorization).toBe(true)
+  })
+
+  it('无关 guard + SetMetadata → 仍未覆盖（guard 必须能消费权限元数据）', () => {
+    const handlers = collectHandlersFromSource(`
+import { Controller, Get, SetMetadata, UseGuards } from '@nestjs/common'
+import { WalnutAdminConstDecoratorPermissionMetadataKey } from '@walnut-server/const/decorator/permissions'
+
+class UnrelatedGuard {}
+
+@Controller('wrong-guard')
+export class WrongGuardController {
+  @Get()
+  @UseGuards(UnrelatedGuard)
+  @SetMetadata(WalnutAdminConstDecoratorPermissionMetadataKey.PERMISSION, 'app:key:read')
+  read() {}
+}
+`)
+
+    expect(handlers[0]?.hasAuthorization).toBe(false)
+  })
+
+  it('类级 UseGuards(WalnutAdminGuardPermission) 也能覆盖方法级 SetMetadata', () => {
+    const handlers = collectHandlersFromSource(`
+import { Controller, Get, SetMetadata, UseGuards } from '@nestjs/common'
+import { WalnutAdminConstDecoratorPermissionMetadataKey } from '@walnut-server/const/decorator/permissions'
+import { WalnutAdminGuardPermission } from '@walnut-server/guards'
+
+@Controller('class-guard')
+@UseGuards(WalnutAdminGuardPermission)
+export class ClassGuardController {
+  @Get()
+  @SetMetadata(WalnutAdminConstDecoratorPermissionMetadataKey.PERMISSION, 'app:key:read')
+  read() {}
+}
+`)
+
+    expect(handlers[0]?.hasAuthorization).toBe(true)
+  })
+
+  it('@Controller 下没有路由装饰器的方法同样要授权元数据或豁免（未知装饰器逃逸面）', () => {
+    const handlers = collectHandlersFromSource(`
+import { Controller } from '@nestjs/common'
+
+@Controller('mystery')
+export class MysteryController {
+  doSomething() {}
+
+  private helper() {}
+}
+`)
+
+    expect(handlers.map((handler) => handler.key)).toEqual(['MysteryController.doSomething'])
+    expect(handlers[0]?.hasAuthorization).toBe(false)
   })
 
   it('每个非公开 handler 都有授权元数据，或在豁免表登记', () => {
@@ -220,6 +504,14 @@ describe('p0-3 · 授权覆盖门禁（非公开 handler 必须有权限/角色�
 
   it('豁免登记不重复', () => {
     expect(duplicateExemptions).toEqual([])
+  })
+
+  it('豁免登记带非空 owner/reason（不能只留一个 handler 名）', () => {
+    const incomplete = ROUTE_COVERAGE_EXEMPTIONS.filter(
+      (e) => e.owner.trim() === '' || e.reason.trim() === '',
+    ).map((e) => e.handler)
+
+    expect(incomplete, `以下豁免登记缺 owner/reason：\n${incomplete.join('\n')}`).toEqual([])
   })
 
   it('豁免登记未过期（expiresAt 是硬期限，过期必须回看）', () => {

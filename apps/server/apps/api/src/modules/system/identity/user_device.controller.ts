@@ -4,6 +4,7 @@ import { ApiTags } from '@nestjs/swagger'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  RequireRealm,
   WalnutAdminDecoratorDecryptRequest,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorHasPermission,
@@ -17,7 +18,7 @@ import {
   SysUserLockUnLockDto,
 } from '@walnut-server/identity'
 import { WalnutAdminPipeDeviceId } from '@walnut-server/pipes'
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 /**
@@ -26,6 +27,7 @@ import { plainToInstance } from 'class-transformer'
  */
 @Controller(SystemRoutes.USER_DEVICE)
 @ApiTags('system/user/device')
+@RequireRealm(Realm.ADMIN)
 export class SysUserDeviceController {
   constructor(private readonly userDeviceService: SysUserDeviceService) {}
 

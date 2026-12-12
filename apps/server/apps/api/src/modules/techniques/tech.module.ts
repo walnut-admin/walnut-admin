@@ -6,6 +6,7 @@ import { AppTechCookieModule } from '@walnut-server/cookie'
 import { AppTechCryptoModule } from '@walnut-server/crypto'
 import { WalnutAdminGuardThrottler } from '@walnut-server/guards'
 import { AppTechLockModule } from '@walnut-server/lock'
+import { ObservabilityModule } from '@walnut-server/observability'
 import { AppTechQueueModule } from '@walnut-server/queue'
 import { AppTechSseModule } from '@walnut-server/sse'
 import { AppTechThrottlerModule } from '@walnut-server/throttle'
@@ -22,6 +23,9 @@ import { AppTechTaskModule } from './task/task.module'
     AppTechEventModule,
     AppTechHealthModule,
     AppTechLockModule,
+    // 观测地基：独立指标注册表与认证业务指标（全局可见；接口进程与任务进程共用）。
+    // 端点只在接口进程的 metrics.composition 挂载，任务进程没有监听。
+    ObservabilityModule,
     AppTechQueueModule,
     AppTechSseModule,
     AppTechTaskModule,

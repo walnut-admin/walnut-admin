@@ -6,7 +6,7 @@ import {
   AuthMfaStatusDTO,
   AuthMfaVerifyDTO,
   AuthRefreshEntryGuard,
-  AuthSuccessDTO,
+  AuthTokenRotationDTO,
   resolveClientContext,
   shouldExposeRefreshTokenInBody,
 } from '@walnut-server/auth'
@@ -16,16 +16,18 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
 import {
+  RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardLockFree,
   WalnutAdminGuardMFAFree,
 } from '@walnut-server/guards'
-import { AuthRoutes } from '@walnut/contract'
+import { AuthRoutes, Realm } from '@walnut/contract'
 
 @Controller(AuthRoutes.MFA)
 @ApiTags('auth/mfa')
+@RequireRealm(Realm.ADMIN)
 @WalnutAdminGuardMFAFree()
 @WalnutAdminGuardLockFree()
 export class AuthMfaController {
@@ -56,7 +58,7 @@ export class AuthMfaController {
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'verify mfa status and return new accessToken when setup mfa',
-    DTO: AuthSuccessDTO,
+    DTO: AuthTokenRotationDTO,
   })
   @UseGuards(AuthRefreshEntryGuard)
   async verify(
@@ -72,9 +74,9 @@ export class AuthMfaController {
     // 响应体是否回 jti 不看自报端，只看 RT 行的 client_type（轮换返回值）。
     resolveClientContext(req)
 
-    // `sid` 是共享契约里的可选字段（IWalnutAdminAccessTokenPayload.sid?），但本端点
-    // 必须换发 RT —— revoke-and-insert 轮换要把新行绑到同一个会话（sessionId 进 RT 载荷）。
-    // 缺失 sid 说明手里的 AT 不是登录链签出的（或契约被改坏），不能把 undefined 传下去：受控 40101 让客户端走 refresh 拿一个带 sid 的新 AT，再回来验证 MFA。
+    // 新签发 AT 必带 sid（`IWalnutAdminIssuedAccessTokenPayload`）；基础 payload 的 `sid?`
+    // 只为滚动升级旧 AT 保留。换发 RT 要把新行绑到同一会话；缺失 sid → 40101 让客户端
+    // 走 refresh 拿新 AT，不能把 undefined 传下去。
     const sessionId = user.sid
 
     if (sessionId === undefined || sessionId === '') {
@@ -99,7 +101,7 @@ export class AuthMfaController {
     this.authCookieService.setRTJtiCookie(req, newJti)
 
     // 是否回 body 只看 RT 行的 client_type（浏览器一律不回，即使自报原生端）。
-    return new AuthSuccessDTO({
+    return new AuthTokenRotationDTO({
       accessToken,
       clientType: rowClientType,
       ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: newJti } : {}),

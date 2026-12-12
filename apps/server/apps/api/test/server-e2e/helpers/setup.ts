@@ -24,6 +24,7 @@ import {
   SERVER_E2E_CACHE_PREFIX_ENV,
   SERVER_E2E_DATABASE_NAME_ENV,
   SERVER_E2E_DEV_DATABASE_NAME_ENV,
+  SERVER_E2E_METRICS_TOKEN,
   SERVER_E2E_OPAQUE_SERVER_ENV,
   SERVER_E2E_REDIS_DB_ENV,
   SERVER_E2E_RUN_ID_ENV,
@@ -286,6 +287,9 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
       extra: {
         AUTH_ADMISSION_MODE: authAdmissionMode,
         AUTH_ADMISSION_OBLIGATIONS: authAdmissionObligations,
+        // K3.5 抽样：只开本轮子进程的只读指标面（Bearer 保护；token 不落日志）
+        METRICS_ENABLED: 'true',
+        METRICS_TOKEN: SERVER_E2E_METRICS_TOKEN,
       },
       base: process.env,
     })

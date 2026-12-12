@@ -19,6 +19,10 @@ import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decor
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  AuthFlow,
+  Public,
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorAuthLog,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
@@ -54,7 +58,18 @@ export class OtpController {
   })
   @OtpDecoratorSendFunctionalGuard()
   @OtpDecoratorThrottle(OtpSettingService)
+  // K2 登录入口元数据：entry 模式下由 RealmGuard enforce；admin realm 浏览器/桌面壳。
+  @Public({ reason: 'OTP send: anonymous login entry (code delivery before authentication)' })
+  @AuthFlow('login')
+  @RequireRealm('admin')
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async sendOtp(@Request() req: IWalnutAdminExpressRequest, @Body() payload: OtpSendDTO) {
+    // 与 verify（OtpStrategy）/ OPAQUE 入口同一条白名单：OTP 只服务 admin realm 的
+    // 浏览器 / 桌面壳。发送端也必须在发码前拒绝 —— 否则声明 miniapp 的调用方虽然
+    // 永远过不了 verify，却仍能让服务端发邮件 / 短信（无效投递 + 通道滥用）。
+    const clientContext = resolveClientContext(req)
+    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+
     return this.otpService.sendVerifyCode(payload.type, payload.identifier, req.language)
   }
 
@@ -67,6 +82,11 @@ export class OtpController {
   })
   @WalnutAdminDecoratorAuthLog(WalnutAdminConstDecoratorLogAuthType.OTP)
   @UseGuards(OtpGuard)
+  // K2 登录入口元数据（与 send 同一条白名单）：entry 模式下 RealmGuard 先拒绝错误端。
+  @Public({ reason: 'OTP verify: anonymous login entry (issues AT/RT after code verification)' })
+  @AuthFlow('login')
+  @RequireRealm('admin')
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async authWithOtp(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,

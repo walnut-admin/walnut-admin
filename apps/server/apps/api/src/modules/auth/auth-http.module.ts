@@ -27,11 +27,13 @@ import { OAuthGitHubGuard } from './modules/oauth/github/github.guard'
 import { AuthOpaqueAdminController } from './modules/opaque/admin/opaque.admin.controller'
 import { AuthOpaqueUserController } from './modules/opaque/user/opaque.user.controller'
 import { AuthOpaqueUserGuard } from './modules/opaque/user/opaque.user.guard'
+import { AuthOpaqueLoginThrottleGuard } from './modules/opaque/user/opaque.user.login-throttle.guard'
 import { OtpController } from './modules/otp/otp.controller'
 import { OtpGuard } from './modules/otp/otp.guard'
 import { AuthRefreshController } from './modules/refresh/refresh.controller'
 import { JwtRefreshGuard } from './modules/refresh/refresh.guard'
 import { AuthSessionController } from './modules/session/session.controller'
+import { WechatController } from './modules/wechat/wechat.controller'
 
 /**
  * auth 域的 HTTP 组合根：controller 与 passport mixin guard 留在 app。
@@ -71,6 +73,7 @@ import { AuthSessionController } from './modules/session/session.controller'
     AuthMfaController,
     OAuthGiteeController,
     OAuthGithubController,
+    WechatController,
   ],
   providers: [
     AuthGoogleGuard,
@@ -88,6 +91,8 @@ import { AuthSessionController } from './modules/session/session.controller'
     OtpFunctionalGuard,
     OtpSendFunctionalGuard,
     OtpThrottleGuard,
+    // OPAQUE login 的账号维度动态限流（42901）
+    AuthOpaqueLoginThrottleGuard,
   ],
 })
 export class AuthHttpModule {}

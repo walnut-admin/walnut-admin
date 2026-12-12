@@ -1,5 +1,5 @@
 import { promisify } from 'node:util'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import {
   AuthClientPolicyService,
@@ -8,6 +8,7 @@ import {
 } from '@walnut-server/auth'
 import { AppTechCacheAuthzService, AppTechCacheDeviceService } from '@walnut-server/cache'
 import { getWalnutAdminDeviceIdWithSource } from '@walnut-server/cookie'
+import { AuthMetricsService } from '@walnut-server/observability'
 import { SysDeviceRepositoryService } from '@walnut-server/system'
 import { AppTokenService } from '@walnut-server/token'
 import { RequestHeaders } from '@walnut/contract/http'
@@ -36,6 +37,8 @@ export class SocketAuthMiddleware {
     private readonly cacheAuthzService: AppTechCacheAuthzService,
     // realm/ct/share_token 校验与 HTTP 同源
     private readonly clientPolicyService: AuthClientPolicyService,
+    // R3-B0：WS 侧的 40120-40123 计数（scope='ws'）
+    @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {}
 
   /**
@@ -97,6 +100,8 @@ export class SocketAuthMiddleware {
           cacheAuthzService: this.cacheAuthzService,
           clientPolicyService: this.clientPolicyService,
           logger: this.logger,
+          metrics: this.authMetrics,
+          scope: 'ws',
         })
       } catch {
         return next(new Error('Invalid access token'))

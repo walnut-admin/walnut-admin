@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config'
 import { ApiOkResponse, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger'
 
 import type { WalnutTxContext } from '@walnut-server/db'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import {
   assertEndpointClientAllowed,
   AuthCookieService,
@@ -19,8 +20,13 @@ import { IWalnutAdminConstAppSettingAuthOAuthGiteeKeys } from '@walnut-server/co
 import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
+import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptions/base/406'
 import {
+  AuthFlow,
+  Public,
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorAuthLog,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
@@ -35,7 +41,15 @@ import {
 } from '@walnut-server/identity'
 import { SecurityRiskFailedLoginService } from '@walnut-server/security/risk/modules/failedLogin.service'
 import { AppTechSseService } from '@walnut-server/sse'
-import { AuthRoutes, ClientType, LocaleType } from '@walnut/contract'
+import { SysLogAuthSharedService } from '@walnut-server/system'
+import {
+  AuthRoutes,
+  ClientType,
+  DefaultClientType,
+  getRealmByClientType,
+  isBrowserClientType,
+  LocaleType,
+} from '@walnut/contract'
 import { WalnutAdminSseEvents } from '@walnut/contract/sse'
 import { I18n, I18nContext } from 'nestjs-i18n'
 import { OAUTH_DONE_HTML } from '../oauth-done.page'
@@ -61,6 +75,7 @@ export class OAuthGiteeController {
     private readonly failedLoginRiskService: SecurityRiskFailedLoginService,
     private readonly userIdentitySharedService: SysUserIdentitySharedService,
     private readonly oauthStateService: OAuthStateService,
+    private readonly logAuthSharedService: SysLogAuthSharedService,
   ) {}
 
   private readonly oauthUrl = 'https://gitee.com/oauth/authorize'
@@ -95,8 +110,13 @@ export class OAuthGiteeController {
    * 与服务端会话密钥签名一并落 Redis（10 分钟 TTL），并且绑定发起请求的 deviceId。
    * 签发入参不再带客户端指纹（fp 已全仓无消费方，见 OAuthStateService）。
    */
-  private async getOAuthURL(lang: LocaleType, deviceId: string) {
-    const state = await this.oauthStateService.issueState(lang, deviceId)
+  private async getOAuthURL(
+    lang: LocaleType,
+    deviceId: string,
+    clientType: IWalnutAdminClientType,
+  ) {
+    // 端与 deviceId 一起进 state 的服务端绑定：callback 不接受「换一个端」完成授权
+    const state = await this.oauthStateService.issueState(lang, deviceId, clientType)
     return `${this.oauthUrl}?client_id=${this.clientId}&redirect_uri=${
       this.callbackURL
     }&response_type=code&scope=${OAuthGiteeScope.join('%20')}&state=${state}`
@@ -109,6 +129,12 @@ export class OAuthGiteeController {
       'get the OAuth (gitee) authorize URL of this deployment (state is signed by the server and bound to the requesting device)',
     primitive: 'string',
   })
+  // K2 登录入口元数据：start/url 是登录入口；callback **不标**（顶层跳转无 header，
+  // 端由已验签的 state.clientType 绑定，标 @AuthFlow/@RequireClientType 会误拒）。
+  @Public({ reason: 'OAuth Gitee start: anonymous admin-realm authorize-URL entry' })
+  @AuthFlow('login')
+  @RequireRealm('admin')
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async OAuth(
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Req() req: IWalnutAdminExpressRequest,
@@ -117,7 +143,7 @@ export class OAuthGiteeController {
     const clientContext = resolveClientContext(req)
     assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
 
-    return this.getOAuthURL(req.language, deviceId)
+    return this.getOAuthURL(req.language, deviceId, clientContext.clientType)
   }
 
   @Get('callback')
@@ -141,6 +167,11 @@ export class OAuthGiteeController {
   @WalnutAdminDecoratorFreeResponse()
   @WalnutAdminDecoratorAuthLog(WalnutAdminConstDecoratorLogAuthType.OAUTH_GITEE)
   @UseGuards(OAuthGiteeGuard)
+  // K3.5 显式例外：顶层跳转无 header，端由已验签 state.clientType 绑定；
+  // 声明 @Public 但**不补** @RequireClientType（registry kind=metadata-exception）。
+  @Public({
+    reason: 'OAuth Gitee callback: browser top-level redirect, realm/client bound in signed state',
+  })
   // try/catch 在 handler 内部完成（业务失败也要返回同一个结果页，由 SSE 投递真实结果），
   // 不要改成 @UseFilters(OAuthExceptionFilter) —— 那会让浏览器拿到 JSON 错误页。
   async callback(
@@ -149,10 +180,26 @@ export class OAuthGiteeController {
     @Request() req: IWalnutAdminExpressRequest,
     @I18n() i18n: I18nContext,
   ) {
-    // 入口端上下文：callback 是浏览器顶层跳转（默认 admin-web）；显式声明同样受
-    // admin 端白名单约束，并把 clientContext 传给 generateAuthTokens（AT `ct` / RT 行同源）。
+    // 回调是浏览器顶层跳转（默认 admin-web）；签进的端以 state 绑定值为准。
+    // 本节只做防御性一致性校验，避免 admin-desktop 发起的授权被默认端降级。
     const clientContext = resolveClientContext(req)
     assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+
+    const boundClientType = req.oauthState?.clientType ?? DefaultClientType
+    // 只有回调**显式声明**时才要求一致；未声明（顶层跳转无自定义 header）以 state
+    // 绑定值为准 —— 这正是 admin-desktop 发起、回调不带 header 仍签出 desktop 的路径。
+    if (clientContext.declared && boundClientType !== clientContext.clientType) {
+      throw new WalnutAdminExceptionRequestDataError(
+        'oauth callback clientType does not match the state binding',
+      )
+    }
+
+    const tokenClientContext = {
+      clientType: boundClientType,
+      realm: getRealmByClientType(boundClientType),
+      isBrowser: isBrowserClientType(boundClientType),
+      declared: clientContext.declared,
+    }
 
     // lang 与 deviceId 都取自 guard 消费后的 state（req.oauthState）——不再二次解析 `state` query 的 base64url、也不回读 device cookie，于是「投递频道
     // 绑定的设备」与「state 签发时绑定的设备」是同一个值（guard 里已做相等校验，跨设备完成的 state 直接被拒）。
@@ -170,7 +217,7 @@ export class OAuthGiteeController {
           deviceId,
           ctx.em,
           undefined,
-          clientContext,
+          tokenClientContext,
         )
 
       // Mark email identity as verified after successful OAuth validation
@@ -210,6 +257,10 @@ export class OAuthGiteeController {
         message: translatedMsg,
         data: {},
       }
+
+      // 业务失败被 handler 吞掉、响应仍是 200 结果页：给 AuthLog interceptor 留请求级
+      // 失败标记 —— 否则 `tap.next` 会把这次失败记成 result="success"（业务失败不得计成功）。
+      this.logAuthSharedService.markAuthLogFailure(req, errMsg)
 
       // Record failed login risk
       // fire-and-forget 必须自带 catch —— Node 24 默认 --unhandled-rejections=throw，
@@ -273,6 +324,9 @@ export class OAuthGiteeController {
   // 4A：@Sse 不在顺序表里（未知档，排在最后）—— 顺序表收录 ApiOperation/ApiResponse 之后，
   // 它不能再夹在 @ApiParam 与 @ApiOperation 之间，否则 lint 会要求重排。
   @Sse('sse/:fp')
+  // K3.5：SSE 是浏览器（admin-web / 桌面壳）订阅的事件流；device cookie 绑定频道。
+  @Public({ reason: 'OAuth result SSE stream, bound to the signed device cookie of the browser' })
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async sse(
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Res() res: IWalnutAdminExpressResponse,

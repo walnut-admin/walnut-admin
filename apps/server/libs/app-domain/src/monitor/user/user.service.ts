@@ -5,7 +5,11 @@ import { Injectable, Logger } from '@nestjs/common'
 import { AuthRefreshSharedService, AuthSignoutService } from '@walnut-server/auth'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { SysUserDeviceRepositoryService } from '@walnut-server/identity'
-import { SysDeviceRepositoryService, SysDeviceSharedService } from '@walnut-server/system'
+import {
+  DataScopeService,
+  SysDeviceRepositoryService,
+  SysDeviceSharedService,
+} from '@walnut-server/system'
 import isNil from 'lodash/isNil.js'
 import { AppMonitorUserDTOBase } from './dto/user.dto'
 import { AppMonitorUserRepositoryService } from './repo/user.repo.service'
@@ -31,6 +35,7 @@ export class AppMonitorUserService {
 
     private readonly appMonitorUserRepoService: AppMonitorUserRepositoryService,
     private readonly signoutService: AuthSignoutService,
+    private readonly dataScopeService: DataScopeService,
   ) {}
 
   /**
@@ -99,10 +104,16 @@ export class AppMonitorUserService {
   }
 
   /**
-   * @description force quit through monitorId
-   * （B7b 归一：doSignout 的 refresh 写腿迁 PG —— 双句柄收成单 em）
+   * @description force quit through monitorId（B7b：单 em）
+   * 数据权限：按行的 user_id 走 `assertUserInScope(actor, target)` —— 受限管理员踢
+   * 部门外 / root/developer/safe user 目标 → 40105；actorId 必填（不得省略成全局放行）。
+   * 匿名设备行（user_id 为空）没有用户会话可撤，直接返回 false。
    */
-  async forceQuitByMonitorId(id: string, em?: EntityManager) {
+  async forceQuitByMonitorId(
+    id: string,
+    em: EntityManager | undefined,
+    actorId: string,
+  ): Promise<boolean> {
     const appMonitor = await this.appMonitorUserRepoService.findByMonitorId(id, em)
 
     if (appMonitor === null) {
@@ -110,16 +121,29 @@ export class AppMonitorUserService {
       return false
     }
 
-    return this.signoutService.doSignout(
-      appMonitor.userId as string,
+    const targetUserId = appMonitor.userId
+    if (targetUserId === null || targetUserId === '') {
+      this.logger.warn(`monitor row has no bound user, nothing to force quit: ${id}`)
+      return false
+    }
+
+    // 在写路径之前校验：抛 40105 时 doSignout 一行都不会执行
+    await this.dataScopeService.assertUserInScope(actorId, targetUserId, em)
+
+    await this.signoutService.doSignout(
+      targetUserId,
       {
         trigger: 'admin-kick',
         deviceId: appMonitor.deviceId as string,
         fingerprint: appMonitor.visitorId,
         isOnline: !appMonitor.left,
+        // 操作者（发起 force-quit 的管理员）进入 ADMIN_KICK 审计的 actorId
+        actorId,
       },
       em,
     )
+
+    return true
   }
 
   /**

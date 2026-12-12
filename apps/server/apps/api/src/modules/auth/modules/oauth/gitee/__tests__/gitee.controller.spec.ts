@@ -1,4 +1,8 @@
 import { Logger } from '@nestjs/common'
+import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
+import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
+import { SysLogAuthSharedService } from '@walnut-server/system'
+import { I18nContext } from 'nestjs-i18n'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OAuthGiteeController } from '../gitee.controller'
 
@@ -29,9 +33,34 @@ interface Harness {
   close: ReturnType<typeof vi.fn>
   observable: { subscribe: ReturnType<typeof vi.fn> }
   risk: { collect: ReturnType<typeof vi.fn> }
+  authLogStub: { markAuthLogFailure: ReturnType<typeof vi.fn> }
 }
 
-function createHarness(rejectTokens = false): Harness {
+/** 真实 AuthLog 服务 + 独立 Registry：用来观察 interceptor 落下的登录指标 */
+function createAuthLogHarness() {
+  const metricsService = new MetricsService()
+  const service = new SysLogAuthSharedService(
+    {} as never,
+    { create: vi.fn(async (dto: Record<string, unknown>) => dto) } as never,
+    { getLocationFromBaidu: async () => 'loc' } as never,
+    { collect: vi.fn(async () => undefined) },
+    new AuthMetricsService(metricsService),
+  )
+  return { service, metricsService }
+}
+
+async function readLoginMetrics(metricsService: MetricsService) {
+  const metric = metricsService.getRegistry().getSingleMetric(AUTH_METRIC_NAMES.loginAttempts)
+  const data = (await metric?.get()) as {
+    values: Array<{ labels: Record<string, string>; value: number }>
+  }
+  return data.values
+}
+
+function createHarness(
+  rejectTokens = false,
+  logAuthSharedService?: SysLogAuthSharedService,
+): Harness {
   const close = vi.fn()
   const observable = { subscribe: vi.fn() }
 
@@ -54,6 +83,7 @@ function createHarness(rejectTokens = false): Harness {
   }
 
   const risk = { collect: vi.fn(async () => 1) }
+  const authLogStub = { markAuthLogFailure: vi.fn() }
 
   const controller = new OAuthGiteeController(
     {} as never,
@@ -63,9 +93,10 @@ function createHarness(rejectTokens = false): Harness {
     risk as never,
     { verifyIdentity: vi.fn(async () => undefined) } as never,
     {} as never,
+    (logAuthSharedService ?? authLogStub) as never,
   )
 
-  return { controller, sse, close, observable, risk }
+  return { controller, sse, close, observable, risk, authLogStub }
 }
 
 /**
@@ -174,5 +205,41 @@ describe('oAuth gitee sse channel (F-04)', () => {
     await vi.waitFor(() => {
       expect(JSON.stringify(warn.mock.calls)).toContain('redis down')
     })
+  })
+
+  it('业务失败（handler 内 catch）→ 登录指标 result=failure，不是 success（R3-B0）', async () => {
+    vi.spyOn(I18nContext, 'current').mockReturnValue({ t: (key: string) => key } as never)
+    const authLog = createAuthLogHarness()
+    const { controller } = createHarness(true, authLog.service)
+    // 每次用新请求对象：登录指标去重/失败标记都是 request 级 WeakSet / WeakMap
+    const failedRequest = {
+      identifier: 'someone@example.com',
+      realIp: '203.0.113.7',
+      oauthState: { lang: 'en-US', deviceId: DEVICE_ID },
+    } as never
+
+    await controller.callback(user, txContext, failedRequest, i18n)
+
+    // @WalnutAdminDecoratorAuthLog 的 tap.next：handler 正常返回（200 静态页）就会
+    // 按 success=true 记一次；handler catch 里的失败标记必须把这条压成 failure。
+    await authLog.service.recordAuth({
+      request: failedRequest,
+      authType: WalnutAdminConstDecoratorLogAuthType.OAUTH_GITEE,
+      identifier: 'someone@example.com',
+      deviceId: DEVICE_ID,
+      success: true,
+    })
+
+    expect(await readLoginMetrics(authLog.metricsService)).toEqual([
+      {
+        labels: {
+          method: 'gitee',
+          realm: 'admin',
+          client_type: 'admin-web',
+          result: 'failure',
+        },
+        value: 1,
+      },
+    ])
   })
 })

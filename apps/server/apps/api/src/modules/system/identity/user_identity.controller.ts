@@ -16,7 +16,11 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 
 import { OtpSettingService } from '@walnut-server/auth'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
-import { WalnutAdminDecoratorUser, WalnutAdminGuardRequireSensitive } from '@walnut-server/guards'
+import {
+  RequireRealm,
+  WalnutAdminDecoratorUser,
+  WalnutAdminGuardRequireSensitive,
+} from '@walnut-server/guards'
 import { OtpDecoratorThrottle } from '@/modules/auth/modules/otp/guard/otp.decorator'
 
 import type {
@@ -40,13 +44,14 @@ import {
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
 } from '@walnut-server/security'
-import { SystemRoutes } from '@walnut/contract'
+import { Realm, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 import { SysUserIdentityListResponseDTO } from './dto/user_identity.dto'
 
 @Controller(SystemRoutes.USER_IDENTITY)
 @ApiTags('system/user/identity')
+@RequireRealm(Realm.ADMIN)
 export class SysUserIdentityController {
   constructor(private readonly userIdentityService: SysUserIdentityService) {}
 

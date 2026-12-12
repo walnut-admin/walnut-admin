@@ -9,7 +9,11 @@ import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminExceptionInvalidID } from '@walnut-server/exceptions/base/400'
 
-import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import {
+  RequireRealm,
+  WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorUser,
+} from '@walnut-server/guards'
 import {
   SysDeptDTOCreateRequest,
   SysDeptDTOCreateResponse,
@@ -23,7 +27,7 @@ import {
   SysDeptDTOUpdateResponse,
   SysDeptService,
 } from '@walnut-server/system'
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { isUuid } from '@walnut/contract/id'
 import { plainToInstance } from 'class-transformer'
 
@@ -55,6 +59,7 @@ const {
  */
 @Controller(SystemRoutes.DEPT)
 @ApiTags('system/dept')
+@RequireRealm(Realm.ADMIN)
 export class SysDeptController {
   constructor(private readonly deptService: SysDeptService) {}
 

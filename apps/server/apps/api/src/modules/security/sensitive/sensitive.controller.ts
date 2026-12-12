@@ -11,7 +11,7 @@ import type {
   IWalnutAdminConstSecuritySensitiveType,
 } from '@walnut-server/security'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
-import { WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import { RequireRealm, WalnutAdminDecoratorUser } from '@walnut-server/guards'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
 import {
   getOperationStrategy,
@@ -21,10 +21,11 @@ import {
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
 } from '@walnut-server/security'
-import { SecurityRoutes } from '@walnut/contract'
+import { Realm, SecurityRoutes } from '@walnut/contract'
 
 @Controller(SecurityRoutes.SENSITIVE)
 @ApiTags('security/sensitive')
+@RequireRealm(Realm.ADMIN)
 export class SecuritySensitiveController {
   constructor(private readonly sensitiveService: SecuritySensitiveService) {}
 

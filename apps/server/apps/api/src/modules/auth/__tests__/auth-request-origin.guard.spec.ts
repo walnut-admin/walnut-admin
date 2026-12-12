@@ -86,6 +86,55 @@ describe('isAllowedAuthRequestOrigin', () => {
       }),
     ).toBe(true)
   })
+
+  it('desktop loopback 信任信号：Origin 是 loopback 且信号值相等 → 放行', () => {
+    // 反代把 Host/XFP 改写成上游后，服务端看到的正是这组头
+    expect(
+      isAllowedAuthRequestOrigin({
+        origin: 'http://127.0.0.1:54321',
+        protocol: 'https',
+        host: 'www.walnut-admin.com',
+        loopbackOrigin: 'http://127.0.0.1:54321',
+      }),
+    ).toBe(true)
+    expect(
+      isAllowedAuthRequestOrigin({
+        referer: 'http://localhost:54321/auth/signin',
+        protocol: 'https',
+        host: 'www.walnut-admin.com',
+        loopbackOrigin: 'http://localhost:54321',
+      }),
+    ).toBe(true)
+  })
+
+  it('desktop loopback 信任信号：无信号 / 信号不匹配 / 非 loopback Origin → 拒绝', () => {
+    const base = {
+      protocol: 'https',
+      host: 'www.walnut-admin.com',
+      allowOrigins: ALLOW_ORIGINS,
+    }
+
+    // 没有信号：保持原判据（跨站拒绝）
+    expect(isAllowedAuthRequestOrigin({ ...base, origin: 'http://127.0.0.1:54321' })).toBe(false)
+
+    // 信号值与 Origin 不同（含「另一台 loopback 篡改信号」）
+    expect(
+      isAllowedAuthRequestOrigin({
+        ...base,
+        origin: 'http://127.0.0.1:54321',
+        loopbackOrigin: 'http://127.0.0.1:9999',
+      }),
+    ).toBe(false)
+
+    // 远端 Origin 不能借 loopback 信号洗白
+    expect(
+      isAllowedAuthRequestOrigin({
+        ...base,
+        origin: 'https://evil.example.com',
+        loopbackOrigin: 'https://evil.example.com',
+      }),
+    ).toBe(false)
+  })
 })
 
 describe('authRequestOriginGuard', () => {
@@ -100,6 +149,7 @@ describe('authRequestOriginGuard', () => {
     referer?: string
     host?: string
     protocol?: string
+    loopbackOrigin?: string
   }) {
     return {
       switchToHttp: () => ({
@@ -108,6 +158,9 @@ describe('authRequestOriginGuard', () => {
             ...(request.origin === undefined ? {} : { origin: request.origin }),
             ...(request.referer === undefined ? {} : { referer: request.referer }),
             ...(request.host === undefined ? {} : { host: request.host }),
+            ...(request.loopbackOrigin === undefined
+              ? {}
+              : { 'x-walnut-loopback-origin': request.loopbackOrigin }),
           },
           protocol: request.protocol,
         }),
@@ -143,6 +196,21 @@ describe('authRequestOriginGuard', () => {
     const guard = createGuard(ALLOW_ORIGINS)
 
     expect(guard.canActivate(contextOf({}))).toBe(true)
+  })
+
+  it('带 loopback 信任信号的桌面请求 → 放行（守卫读取该头）', () => {
+    const guard = createGuard(ALLOW_ORIGINS)
+
+    expect(
+      guard.canActivate(
+        contextOf({
+          origin: 'http://127.0.0.1:54321',
+          host: 'www.walnut-admin.com',
+          protocol: 'https',
+          loopbackOrigin: 'http://127.0.0.1:54321',
+        }),
+      ),
+    ).toBe(true)
   })
 
   it('配置缺失（undefined）但同源 → 仍放行', () => {

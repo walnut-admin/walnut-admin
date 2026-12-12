@@ -136,4 +136,11 @@ export const DATA_SCOPE_SYSTEM_CHANNEL_EXEMPTIONS: IDataScopeSystemChannelExempt
     owner: 'auth/refresh',
     reason: 'RT 刷新凭 RT 认人（JwtFree），在 AT 失效 / 无 ALS 描述符时读写会话行',
   },
+  {
+    file: 'apps/api/src/modules/auth/modules/wechat/wechat.controller.ts',
+    kind: 'decorator',
+    owner: 'auth/wechat',
+    reason:
+      '微信登录 / 手机号首登是未登录前置（JwtFree）且按手机号查/建 app 用户 —— 与 OTP 登录同一条系统通道；绑定类端点保持已登录上下文，仅沿用同一 controller 的声明',
+  },
 ]

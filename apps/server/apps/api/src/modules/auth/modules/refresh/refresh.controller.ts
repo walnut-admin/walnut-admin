@@ -1,18 +1,22 @@
 import { Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common'
-import { ApiHeader, ApiTags } from '@nestjs/swagger'
+import { ApiBody, ApiHeader, ApiTags } from '@nestjs/swagger'
 import {
   AuthCookieService,
+  AuthRefreshDTO,
   AuthRefreshSharedService,
-  AuthSuccessDTO,
+  AuthTokenRotationDTO,
   resolveClientContext,
   shouldExposeRefreshTokenInBody,
-  WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
 
 import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  AuthFlow,
+  Public,
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
@@ -20,7 +24,7 @@ import {
   WalnutAdminGuardMFAFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AuthRoutes } from '@walnut/contract'
+import { AuthRoutes, ClientType } from '@walnut/contract'
 import { AuthRequestOriginGuard } from '../../auth-request-origin.guard'
 import { JwtRefreshGuard } from './refresh.guard'
 
@@ -39,11 +43,11 @@ export class AuthRefreshController {
   @WalnutAdminGuardLockFree()
   @WalnutAdminGuardSignFree()
   @WalnutAdminGuardMFAFree()
-  @WalnutAdminGuardJwtFree()
   @WalnutTx()
+  @ApiBody({ type: AuthRefreshDTO, required: false })
   @ApiWalnutOkResponse({
     description: 'Use jti to get new accessToken & refresh token',
-    DTO: AuthSuccessDTO,
+    DTO: AuthTokenRotationDTO,
   })
   // Origin 校验先于 RT 轮换：跨站页面即使能让浏览器带上 cookie，也在轮换前 40000。
   @UseGuards(AuthRequestOriginGuard, JwtRefreshGuard)
@@ -63,6 +67,18 @@ export class AuthRefreshController {
     required: false,
     description: 'Client type declaration (admin-web / admin-desktop / miniapp / mobile-app)',
   })
+  // K2：刷新入口只声明 `@AuthFlow('refresh')` 元数据；消费者是
+  // AuthRefreshEntryGuard / AuthPolicyService.evaluateRefresh（K3+），RealmGuard entry
+  // **不**据此 enforce。允许集是全端（RT 行是权威绑定，不按请求声明收窄）。
+  @Public({ reason: 'Token refresh: anonymous RT rotation entry (RT row is authoritative)' })
+  @AuthFlow('refresh')
+  @RequireRealm('admin', 'app')
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async refreshAccessTokenByRefreshToken(
     @WalnutAdminDecoratorJti() jti: string,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -87,7 +103,7 @@ export class AuthRefreshController {
     // set refresh token jti to cookie
     this.authCookieService.setRTJtiCookie(req, newJti)
 
-    return new AuthSuccessDTO({
+    return new AuthTokenRotationDTO({
       accessToken,
       clientType: rowClientType,
       ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: newJti } : {}),

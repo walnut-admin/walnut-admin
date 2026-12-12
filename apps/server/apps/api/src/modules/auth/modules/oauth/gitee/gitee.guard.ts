@@ -46,9 +46,13 @@ export class OAuthGiteeGuard extends WalnutAdminGuardAuth(
     const deviceId = getWalnutAdminCookie(req, WalnutAdminConstCookieKeys.DEVICE_ID)
     const state = (req.query as { state?: unknown } | undefined)?.state
 
+    // 显式声明的端才参与校验（state 在 /url 时绑定 clientType）：回调声明不一致 → 40099
+    // （挡住「声明 admin-web / state 是 admin-desktop」这类跨端复用）。顶层跳转没有
+    // 自定义 header，未声明时以 state 绑定值为准，避免把 admin-desktop 降级成 admin-web。
     const payload = await this.oauthStateService.consumeState(
       typeof state === 'string' ? state : undefined,
       deviceId,
+      clientContext.declared ? clientContext.clientType : undefined,
     )
 
     if (payload === null) {

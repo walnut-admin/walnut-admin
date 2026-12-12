@@ -9,6 +9,9 @@ import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.e
  * （CLI / 原生）；同源或 `middleware.cors.allowOrigin` 白名单才放行；
  * `Origin: null`、非法 URL、非 http(s) 拒绝。cookie 侧 SameSite=Lax 是第一道，
  * 本守卫防浏览器差异，也为未来放宽 SameSite 留闸。
+ *
+ * loopback 例外：反代核实「Origin 就是 loopback 页面自身」后注入信号头，本守卫只认
+ * Origin 为 loopback 且与信号值相等；细节与安全边界见 // LINK apps/desktop/src/main/loopback.ts
  */
 export interface IWalnutAdminRequestOriginInput {
   origin?: string
@@ -16,7 +19,18 @@ export interface IWalnutAdminRequestOriginInput {
   host?: string
   protocol?: string
   allowOrigins?: readonly string[]
+  /**
+   * 桌面壳 loopback 反代注入的页面 origin（必须与 Origin/Referer 归一值完全相等）。
+   * 反代只在浏览器声明的 origin 恰好是本 loopback 页面（`http://<Host>`）时注入；
+   * 本机其他端口的页面与远端站点都拿不到信号。非浏览器客户端可以伪造该头，但 CSRF
+   * 的前提是浏览器自动带 cookie，这类客户端不在威胁模型内；该头也不在 CORS
+   * allowHeader 里，跨站脚本的预检会被拒。
+   */
+  loopbackOrigin?: string
 }
+
+/** 桌面壳 loopback 反代注入的信任信号头（与 apps/desktop/src/main/loopback.ts 同名常量对齐）。 */
+const LOOPBACK_ORIGIN_HEADER = 'x-walnut-loopback-origin'
 
 /** 归一化 origin；非 http(s) / 非法值返回 undefined（调用方负责区分「缺失」与「非法」）。 */
 function normalizeOrigin(value: string | undefined): string | undefined {
@@ -43,6 +57,16 @@ function normalizeOrigin(value: string | undefined): string | undefined {
   }
 }
 
+/** loopback origin：`127.0.0.1` / `localhost` / `[::1]`（桌面壳 loopback 服务的页面 origin）。 */
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const { hostname } = new URL(origin)
+    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]'
+  } catch {
+    return false
+  }
+}
+
 /** 纯函数：请求是否来自同源 / 白名单源（无 Origin/Referer 视为非浏览器请求，放行）。 */
 export function isAllowedAuthRequestOrigin(input: IWalnutAdminRequestOriginInput): boolean {
   const originHeader = input.origin?.trim()
@@ -66,6 +90,13 @@ export function isAllowedAuthRequestOrigin(input: IWalnutAdminRequestOriginInput
   // 头在但不可解析（含 `Origin: null`、file:、垃圾串）⇒ 拒绝
   if (claimedOrigin === undefined) {
     return false
+  }
+
+  // 桌面壳 loopback：反代已核对「浏览器 Origin 就是 loopback 页面自身」才注入信号。
+  // 信号必须与归一后的 Origin 完全相等，且 Origin 本身是 loopback —— 远端跨站 Origin
+  // 即使头被伪造也不命中（`https://evil.example.com` 不是 loopback）。
+  if (isLoopbackOrigin(claimedOrigin) && normalizeOrigin(input.loopbackOrigin) === claimedOrigin) {
+    return true
   }
 
   const sameOrigin =
@@ -119,6 +150,7 @@ export class AuthRequestOriginGuard implements CanActivate {
       host: readHeaderValue(req, 'host'),
       protocol: req.protocol,
       allowOrigins,
+      loopbackOrigin: readHeaderValue(req, LOOPBACK_ORIGIN_HEADER),
     })
 
     if (!allowed) {

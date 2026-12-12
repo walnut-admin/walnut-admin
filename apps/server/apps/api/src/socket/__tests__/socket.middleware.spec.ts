@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { JwtService } from '@nestjs/jwt'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { AppTokenService } from '@walnut-server/token'
+import { AppTokenService, JwtKeyRingService } from '@walnut-server/token'
 import { Role, RoleMode } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
 import { describe, expect, it, vi } from 'vitest'
@@ -36,10 +36,22 @@ function makePayload() {
 }
 
 function createTokenService() {
-  return new AppTokenService(new JwtService({ secret: ACCESS_SECRET }), {
-    get: (key: string) =>
-      key === 'jwt.access.secret' ? ACCESS_SECRET : key === 'jwt.access.expire' ? 3600 : undefined,
-  } as never)
+  const values: Record<string, unknown> = {
+    'jwt.access.secret': ACCESS_SECRET,
+    'jwt.access.expire': 3600,
+    'jwt.access.kid': 'socket-spec-a1',
+    'jwt.refresh.secret': ACCESS_SECRET,
+    'jwt.refresh.expire': 3600,
+    'jwt.refresh.kid': 'socket-spec-r1',
+  }
+  const configService = { get: (key: string) => values[key] }
+  const jwtService = new JwtService({ secret: ACCESS_SECRET })
+
+  return new AppTokenService(
+    jwtService,
+    configService as never,
+    new JwtKeyRingService(jwtService, configService as never),
+  )
 }
 
 interface SocketOptions {
@@ -110,6 +122,8 @@ function createMiddleware(
     {
       isClientEnforced: () => false,
       isShareTokenAllowed: async () => false,
+      isRealmEnforced: () => false,
+      resolve: async () => ({ status: true }),
     } as never,
   )
 

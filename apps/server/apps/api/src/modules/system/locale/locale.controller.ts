@@ -15,7 +15,6 @@ import {
   ValidationPipe,
 } from '@nestjs/common'
 import { ApiBody, ApiOkResponse, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger'
-import { WalnutAdminGuardJwtFree } from '@walnut-server/auth'
 import { WalnutAdminConstDecoratorLogOperateTitle } from '@walnut-server/const/decorator/logOperate'
 import { WalnutCrudDecorators } from '@walnut-server/crud'
 
@@ -26,6 +25,9 @@ import { WalnutAdminSwaggerResponseSuccessSchemeData } from '@walnut-server/deco
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 
 import {
+  Public,
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardCapFree,
@@ -48,7 +50,7 @@ import {
   SysLocaleService,
 } from '@walnut-server/system'
 import { getAllConstraints } from '@walnut-server/utils/response'
-import { Locale, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { ClientType, Locale, Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { ValidationError } from 'class-validator'
 
@@ -165,13 +167,8 @@ export class SysLocaleController {
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardLockFree()
   @WalnutAdminGuardSignFree()
-  @WalnutAdminGuardJwtFree()
   @WalnutAdminGuardCapFree()
   @WalnutAdminGuardDeviceFree()
-  /*
-   * 撤掉 @WalnutAdminGuardIpFree() —— 判据见报告：匿名语言包**不需要**在 IP 黑名单之外。① 内容全是公开静态文案（仓库里就有），拒绝不损失任何机密性；② 同族的匿名引导端点 `lang/list/public` / `setting/public` 都是 IP 强制、上线至今正常；③ IP 黑名单**没有中间件兜底**，每个 IpFree 都是真实缺口。唯一代价：被拉黑 IP 的错误页失去译文（仍能拿到 40603 业务码），属既有「拉黑即全站拒绝」语义。
-   * F-20（DOC-05 / DOC-14）：locale 是 union 字面量（emitDecoratorMetadata 反射成 Object），swagger 只自动文档化反射型为 String/Number/Boolean 的参数 —— 路径参数因此在 openapi 里整个缺失；cache 带 DefaultValuePipe(1)，Nest 仍一律标 required: true。两处都按实现显式声明。
-   */
   @ApiParam({
     name: 'locale',
     required: true,
@@ -189,10 +186,17 @@ export class SysLocaleController {
     description: 'locale message map of the language: message key -> translated value',
     schema: WalnutAdminSwaggerResponseSuccessSchemeData(LOCALE_MESSAGE_DATA_SCHEMA),
   })
-  // 4A：13 个缺 summary 的 op 之一。
   @ApiOperation({
     summary: 'Get the message map of a language',
   })
+  @Public({ reason: 'public locale message map: static translations needed before login' })
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.ADMIN_MOBILE,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async getLocaleMessage(
     // NOTICE do not use WalnutAdminPipeParamEnum
     @Param('locale') locale: LocaleType,
@@ -209,6 +213,7 @@ export class SysLocaleController {
       'locale translation mapping: fixed key (+ optional oldKey) plus one property per language id (uuid) holding the translated value. The server converts it to SysLocaleDTOCreateRequest[] and validates every entry with that DTO.',
     schema: LOCALE_MAPPING_BODY_SCHEMA,
   })
+  @RequireRealm(Realm.ADMIN)
   async create(
     @WalnutTxSession() ctx: WalnutTxContext,
     @TransformedLocaleBody() payload: SysLocaleDTOCreateRequest[],
@@ -236,6 +241,7 @@ export class SysLocaleController {
   @ApiOperation({
     summary: '根据 key 查询 国际化',
   })
+  @RequireRealm(Realm.ADMIN)
   async read(@Param('key') key: string) {
     return this.localeService.read(key)
   }
@@ -248,6 +254,7 @@ export class SysLocaleController {
       'locale translation mapping (same wire shape as create; key = the current key, oldKey = the key before renaming). The server converts it to SysLocaleDTOCreateRequest[] and validates every entry with that DTO.',
     schema: LOCALE_MAPPING_BODY_SCHEMA,
   })
+  @RequireRealm(Realm.ADMIN)
   async update(
     @WalnutTxSession() ctx: WalnutTxContext,
     @TransformedLocaleBody() payload: SysLocaleDTOUpdateRequest[],
@@ -259,6 +266,7 @@ export class SysLocaleController {
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.DELETE)
   @WalnutAdminDecoratorDelete('key')
   @WalnutTx()
+  @RequireRealm(Realm.ADMIN)
   async delete(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -271,6 +279,7 @@ export class SysLocaleController {
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.DELETE_MANY)
   @WalnutAdminDecoratorDeleteMany('keys')
   @WalnutTx()
+  @RequireRealm(Realm.ADMIN)
   async deleteMany(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -282,6 +291,7 @@ export class SysLocaleController {
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.LIST)
   @WalnutAdminDecoratorList()
+  @RequireRealm(Realm.ADMIN)
   async list(@Body() params: SysLocaleDTOListRequest) {
     return plainToInstance(SysLocaleDTOListResponse, await this.localeService.list(params))
   }

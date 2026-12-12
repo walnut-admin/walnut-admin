@@ -15,7 +15,6 @@ import { SysUserMeController } from './user.me.controller'
 import { SysUserDeviceController } from './user_device.controller'
 import { SysUserIdentityController } from './user_identity.controller'
 import { SysUserLockController } from './user_lock.controller'
-import { SysUserOauthController } from './user_oauth.controller'
 import { SysUserPreferenceController } from './user_preference.controller'
 
 /**
@@ -46,7 +45,6 @@ import { SysUserPreferenceController } from './user_preference.controller'
     SysUserLockController,
     SysUserMfaTotpController,
     SysUserMfaWebauthnController,
-    SysUserOauthController,
     SysUserPreferenceController,
   ],
 })

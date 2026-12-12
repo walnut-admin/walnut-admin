@@ -55,6 +55,7 @@ function createController(
       isClientEnforced: () => false,
       isShareTokenAllowed: async () => false,
       isRealmEnforced,
+      resolve: async () => ({ status: true }),
     } as unknown as AuthClientPolicyService,
   )
 

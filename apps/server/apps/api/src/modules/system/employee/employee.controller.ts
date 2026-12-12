@@ -8,7 +8,11 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 
-import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import {
+  RequireRealm,
+  WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorUser,
+} from '@walnut-server/guards'
 import {
   SysEmployeeDTOBindUserRequest,
   SysEmployeeDTOCreateRequest,
@@ -22,7 +26,7 @@ import {
   SysEmployeeDTOUpdateResponse,
   SysEmployeeService,
 } from '@walnut-server/system'
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const {
@@ -47,6 +51,7 @@ const {
  */
 @Controller(SystemRoutes.EMPLOYEE)
 @ApiTags('system/employee')
+@RequireRealm(Realm.ADMIN)
 export class SysEmployeeController {
   constructor(private readonly employeeService: SysEmployeeService) {}
 

@@ -9,11 +9,11 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common'
-import { ApiTags } from '@nestjs/swagger'
+import { ApiBody, ApiTags } from '@nestjs/swagger'
 import {
   AuthCookieService,
   AuthRefreshEntryGuard,
-  AuthSuccessDTO,
+  AuthTokenRotationDTO,
   resolveClientContext,
   shouldExposeRefreshTokenInBody,
 } from '@walnut-server/auth'
@@ -22,6 +22,7 @@ import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorJti,
@@ -33,17 +34,19 @@ import {
   SysUserMfaBindTotpDTO,
   SysUserMfaBindTotpResponseDTO,
   SysUserMfaDeviceVerifyTotpDTO,
+  SysUserMfaGenerateTotpDTO,
   SysUserMfaGenerateTotpResponseDTO,
   SysUserMfaTotpService,
   SysUserMfaUpdateStatusDTO,
 } from '@walnut-server/identity'
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 
 // 该 controller 目前只有 updateStatus 一个受权限门禁的端点；generate / bind / unbind /
 // verify 是登录态自助流程（MFAFree / LockFree 放行），不挂权限点。历史遗留的
 // showQrcode / rebind / showBackupCodes 三个权限常量从未有端点，随 C3 上收一并删除。
 @Controller(SystemRoutes.USER_MFA_TOTP)
 @ApiTags('system/user/mfa/totp')
+@RequireRealm(Realm.ADMIN)
 @WalnutAdminGuardMFAFree()
 @WalnutAdminGuardLockFree()
 export class SysUserMfaTotpController {
@@ -55,6 +58,7 @@ export class SysUserMfaTotpController {
   @Post('generate')
   @HttpCode(HttpStatus.OK)
   @WalnutTx()
+  @ApiBody({ type: SysUserMfaGenerateTotpDTO })
   @ApiWalnutOkResponse({
     description: 'generate TOTP secret and QR code',
     DTO: SysUserMfaGenerateTotpResponseDTO,
@@ -63,8 +67,17 @@ export class SysUserMfaTotpController {
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
+    @Body() body: Record<string, unknown>,
   ) {
-    const res = await this.userMfaTotpService.generateTotp(user.userId, deviceId, ctx.em)
+    const reauthToken = typeof body?.reauthToken === 'string' ? body.reauthToken : ''
+
+    // 首绑/换绑必须携带 MFA_ENROLL 再认证 ticket（缺失/无效 ⇒ 40103）
+    const res = await this.userMfaTotpService.generateTotp(
+      user.userId,
+      deviceId,
+      { reauthToken, sessionId: user.sid ?? '' },
+      ctx.em,
+    )
     return new SysUserMfaGenerateTotpResponseDTO(res)
   }
 
@@ -81,8 +94,14 @@ export class SysUserMfaTotpController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: SysUserMfaBindTotpDTO,
   ) {
-    // 绑定成功签发「第二因子已证明」ticket（键含 AT 的 sid）
-    const res = await this.userMfaTotpService.bindTotp(user.userId, deviceId, dto, ctx.em, user.sid)
+    // 绑定成功签发「第二因子已证明」ticket（键含 AT 的 sid）；消费 MFA_ENROLL 票
+    const res = await this.userMfaTotpService.bindTotp(
+      user.userId,
+      deviceId,
+      dto,
+      { reauthToken: dto?.reauthToken ?? '', sessionId: user.sid ?? '' },
+      ctx.em,
+    )
     return new SysUserMfaBindTotpResponseDTO(res)
   }
 
@@ -106,7 +125,7 @@ export class SysUserMfaTotpController {
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'verify TOTP',
-    DTO: AuthSuccessDTO,
+    DTO: AuthTokenRotationDTO,
   })
   @UseGuards(AuthRefreshEntryGuard)
   async verifyTotp(
@@ -132,7 +151,7 @@ export class SysUserMfaTotpController {
     } = await this.userMfaTotpService.verifyTotp(jti, deviceId, user, dto, ctx.em)
     this.authCookieService.setRTJtiCookie(req, newJti)
 
-    return new AuthSuccessDTO({
+    return new AuthTokenRotationDTO({
       accessToken,
       clientType: rowClientType,
       ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: newJti } : {}),
