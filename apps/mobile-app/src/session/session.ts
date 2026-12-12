@@ -1,0 +1,324 @@
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { KeyValueStorage } from './storage'
+import { decodeAccessTokenPayload } from './jwt'
+
+/** 会话整体（AT/RT/sessionKey/userName 一起落盘，避免半截态）。 */
+export interface StoredAuthSession {
+  accessToken: string
+  /** body RT（jti）；非浏览器端没有 cookie jar */
+  refreshToken: string
+  /** 会话签名根密钥：登录时一次性下发，刷新不会重发 */
+  sessionKey: string
+  userName: string
+}
+
+/** per-session native 签名凭据（服务端 signKey 端点签发）。 */
+export interface SignCredentials {
+  /** hex(authSessionKeyHash)，HMAC-SHA256 的 key（utf8 串） */
+  signKey: string
+  signKeyId: string
+  /** epoch 毫秒 */
+  expiresAt: number
+}
+
+export interface AuthTokenResponseLike {
+  accessToken?: string
+  refreshToken?: string
+  sessionKey?: string
+  clientType?: string
+}
+
+export interface ExpectedSessionIdentity {
+  clientType: IWalnutAdminClientType
+  realm: IWalnutAdminRealm
+}
+
+export type MobileSessionErrorCode =
+  | 'CLIENT_MISMATCH'
+  | 'INVALID_TOKEN_PAYLOAD'
+  | 'MISSING_REFRESH_TOKEN'
+
+export class MobileSessionError extends Error {
+  readonly code: MobileSessionErrorCode
+
+  constructor(code: MobileSessionErrorCode, message: string) {
+    super(message)
+    this.name = 'MobileSessionError'
+    this.code = code
+  }
+}
+
+export const SESSION_STORAGE_KEYS = {
+  SESSION: 'WALNUT_MOBILE_APP_SESSION',
+  DEVICE_ID: 'WALNUT_MOBILE_APP_DEVICE_ID',
+  SIGN_CREDENTIALS: 'WALNUT_MOBILE_APP_SIGN_KEY',
+  FINGERPRINT: 'WALNUT_MOBILE_APP_FINGERPRINT',
+} as const
+
+/** 距过期不足 1 分钟就提前重签：避免请求在途跨过 expiresAt 被 40112。 */
+export const SIGN_KEY_EXPIRY_SKEW_MS = 60_000
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isStoredAuthSession(value: unknown): value is StoredAuthSession {
+  if (!isRecord(value)) return false
+
+  return (
+    typeof value.accessToken === 'string' &&
+    value.accessToken.length > 0 &&
+    typeof value.refreshToken === 'string' &&
+    typeof value.sessionKey === 'string' &&
+    typeof value.userName === 'string'
+  )
+}
+
+function isSignCredentials(value: unknown): value is SignCredentials {
+  if (!isRecord(value)) return false
+
+  return (
+    typeof value.signKey === 'string' &&
+    value.signKey.length > 0 &&
+    typeof value.signKeyId === 'string' &&
+    value.signKeyId.length > 0 &&
+    typeof value.expiresAt === 'number' &&
+    Number.isFinite(value.expiresAt)
+  )
+}
+
+function randomHex(byteLength: number): string {
+  const cryptoApi = globalThis.crypto
+  const bytes = new Uint8Array(byteLength)
+
+  if (cryptoApi !== undefined && typeof cryptoApi.getRandomValues === 'function') {
+    cryptoApi.getRandomValues(bytes)
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256)
+    }
+  }
+
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export function isSignCredentialsUsable(
+  credentials: SignCredentials | null,
+  now = Date.now(),
+): boolean {
+  return credentials !== null && credentials.expiresAt > now + SIGN_KEY_EXPIRY_SKEW_MS
+}
+
+/**
+ * 会话 / 设备 / 签名凭据的统一存储。正常情况下 storage 是唯一真源（每次读取都走存储，
+ * 不做模块级缓存）；写失败时当前进程优先用内存态，避免「刚登录就不能用」。
+ */
+export function createSessionStore(storage: KeyValueStorage) {
+  let unsavedSession: StoredAuthSession | null = null
+  let unsavedSignCredentials: SignCredentials | null = null
+  let unsavedDeviceId: string | null = null
+  let unsavedFingerprint: string | null = null
+
+  function readJson(key: string): unknown {
+    const raw = storage.getItem(key)
+    if (!raw) return null
+
+    try {
+      return JSON.parse(raw) as unknown
+    } catch {
+      return null
+    }
+  }
+
+  function getSession(): StoredAuthSession | null {
+    if (unsavedSession !== null) {
+      return unsavedSession
+    }
+
+    const parsed = readJson(SESSION_STORAGE_KEYS.SESSION)
+    return isStoredAuthSession(parsed) ? parsed : null
+  }
+
+  function setSession(session: StoredAuthSession): void {
+    const persisted = storage.setItem(SESSION_STORAGE_KEYS.SESSION, JSON.stringify(session))
+    unsavedSession = persisted ? null : session
+  }
+
+  function clearSession(): void {
+    unsavedSession = null
+    storage.removeItem(SESSION_STORAGE_KEYS.SESSION)
+  }
+
+  function getDeviceId(): string {
+    if (unsavedDeviceId !== null) {
+      return unsavedDeviceId
+    }
+
+    const raw = storage.getItem(SESSION_STORAGE_KEYS.DEVICE_ID)
+    return raw && raw.length > 0 ? raw : ''
+  }
+
+  function setDeviceId(deviceId: string): void {
+    if (!deviceId) {
+      unsavedDeviceId = null
+      storage.removeItem(SESSION_STORAGE_KEYS.DEVICE_ID)
+      return
+    }
+
+    const persisted = storage.setItem(SESSION_STORAGE_KEYS.DEVICE_ID, deviceId)
+    unsavedDeviceId = persisted ? null : deviceId
+  }
+
+  function getSignCredentials(): SignCredentials | null {
+    if (unsavedSignCredentials !== null) {
+      return unsavedSignCredentials
+    }
+
+    const parsed = readJson(SESSION_STORAGE_KEYS.SIGN_CREDENTIALS)
+    return isSignCredentials(parsed) ? parsed : null
+  }
+
+  function setSignCredentials(credentials: SignCredentials): void {
+    const persisted = storage.setItem(
+      SESSION_STORAGE_KEYS.SIGN_CREDENTIALS,
+      JSON.stringify(credentials),
+    )
+    unsavedSignCredentials = persisted ? null : credentials
+  }
+
+  function clearSignCredentials(): void {
+    unsavedSignCredentials = null
+    storage.removeItem(SESSION_STORAGE_KEYS.SIGN_CREDENTIALS)
+  }
+
+  function getFingerprint(): string {
+    if (unsavedFingerprint !== null) {
+      return unsavedFingerprint
+    }
+
+    const existing = storage.getItem(SESSION_STORAGE_KEYS.FINGERPRINT)
+    if (existing && existing.length > 0) {
+      return existing
+    }
+
+    const generated = randomHex(16)
+    const persisted = storage.setItem(SESSION_STORAGE_KEYS.FINGERPRINT, generated)
+    unsavedFingerprint = persisted ? null : generated
+    return generated
+  }
+
+  return {
+    getSession,
+    setSession,
+    clearSession,
+    getDeviceId,
+    setDeviceId,
+    getSignCredentials,
+    setSignCredentials,
+    clearSignCredentials,
+    getFingerprint,
+    /** 会话边界：清 AT/RT/sessionKey + signKey；deviceId / fingerprint 是设备级身份，保留。 */
+    clearAuthSession(): void {
+      clearSession()
+      clearSignCredentials()
+    },
+    hasSession(): boolean {
+      return getSession() !== null
+    },
+  }
+}
+
+export type SessionStore = ReturnType<typeof createSessionStore>
+
+/**
+ * 校验登录 / 刷新响应的端一致性并落盘：响应 clientType、AT ct、AT realm 三层任一
+ * 不匹配即拒绝；RT/sessionKey 只在响应出现时更新（刷新不带 sessionKey，不能清空）。
+ */
+export function applyAuthResponse(
+  store: SessionStore,
+  payload: AuthTokenResponseLike,
+  expected: ExpectedSessionIdentity,
+  options: { requireRefreshToken?: boolean; requireSessionKey?: boolean } = {},
+): StoredAuthSession {
+  const accessToken = typeof payload.accessToken === 'string' ? payload.accessToken : ''
+  if (!accessToken) {
+    throw new MobileSessionError(
+      'INVALID_TOKEN_PAYLOAD',
+      'login/refresh response is missing accessToken',
+    )
+  }
+
+  if (payload.clientType !== undefined && payload.clientType !== expected.clientType) {
+    throw new MobileSessionError(
+      'CLIENT_MISMATCH',
+      `${expected.clientType} build received a ${payload.clientType} token payload`,
+    )
+  }
+
+  const decoded = decodeAccessTokenPayload(accessToken)
+  if (decoded !== null) {
+    if (decoded.ct !== undefined && decoded.ct !== expected.clientType) {
+      throw new MobileSessionError(
+        'CLIENT_MISMATCH',
+        `${expected.clientType} build received an AT for ${decoded.ct}`,
+      )
+    }
+
+    if (decoded.realm !== undefined && decoded.realm !== expected.realm) {
+      throw new MobileSessionError(
+        'CLIENT_MISMATCH',
+        `${expected.clientType} build received an AT in realm ${decoded.realm}`,
+      )
+    }
+  }
+
+  const current = store.getSession()
+  const refreshToken =
+    payload.refreshToken && payload.refreshToken.length > 0
+      ? payload.refreshToken
+      : (current?.refreshToken ?? '')
+
+  if ((options.requireRefreshToken ?? false) && refreshToken === '') {
+    throw new MobileSessionError(
+      'MISSING_REFRESH_TOKEN',
+      'login response is missing refreshToken (non-browser clients must persist it)',
+    )
+  }
+
+  const sessionKey =
+    payload.sessionKey && payload.sessionKey.length > 0
+      ? payload.sessionKey
+      : (current?.sessionKey ?? '')
+
+  if ((options.requireSessionKey ?? false) && sessionKey === '') {
+    throw new MobileSessionError('INVALID_TOKEN_PAYLOAD', 'login response is missing sessionKey')
+  }
+
+  const session: StoredAuthSession = {
+    accessToken,
+    refreshToken,
+    sessionKey,
+    userName: decoded?.userName ?? current?.userName ?? '',
+  }
+
+  store.setSession(session)
+  return session
+}
+
+/** 本地已存 AT 的端一致性（启动恢复时先判，避免拿着串端 AT 继续请求）。 */
+export function isStoredSessionForIdentity(
+  session: StoredAuthSession,
+  expected: ExpectedSessionIdentity,
+): boolean {
+  const decoded = decodeAccessTokenPayload(session.accessToken)
+  if (decoded === null) {
+    // 解不出 payload 时交给服务端：40101/40121 会触发刷新或清态。
+    return true
+  }
+
+  if (decoded.ct !== undefined && decoded.ct !== expected.clientType) {
+    return false
+  }
+
+  return decoded.realm === undefined || decoded.realm === expected.realm
+}

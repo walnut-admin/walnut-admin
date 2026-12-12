@@ -26,7 +26,16 @@ const bindHost = devHost === '10.0.2.2' ? '127.0.0.1' : '0.0.0.0'
 const vite = spawn(
   process.execPath,
   [viteBin, '--host', bindHost, '--port', String(port), '--strictPort'],
-  { cwd: appRoot, stdio: 'inherit' },
+  {
+    cwd: appRoot,
+    stdio: 'inherit',
+    // APK 是 admin-mobile 壳；live reload 也必须是同一构建形态，否则 WebView 里
+    // x-client-type 会变成 app，调试登录会被服务端按错误 realm 拒绝。显式 env 可覆盖。
+    env: {
+      ...process.env,
+      VITE_MOBILE_APP_TARGET: process.env.VITE_MOBILE_APP_TARGET ?? 'admin-mobile',
+    },
+  },
 )
 
 function shutdown(code: number) {

@@ -2,15 +2,18 @@
   "name": "@walnut/mobile-app",
   "version": "0.2.6",
   "private": true,
-  "description": "移动端 App 骨架（Vue 3 + Vite + Capacitor）：web 内核消费共享层，Android 原生壳走 Capacitor；本批零业务内容",
+  "description": "移动端 App（Vue 3 + Vite + Capacitor）：M1 登录地基（OTP / MFA(TOTP) / native 签名 / 会话持久化）；admin-mobile 与 app 两种构建形态",
   "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:admin-mobile": "cross-env VITE_MOBILE_APP_TARGET=admin-mobile vite",
     "dev:android": "node scripts/dev-android.ts",
     "dev:smoke": "node scripts/dev-smoke.ts",
     "build": "vite build",
-    "build:android": "cross-env MOBILE_APP_ALLOW_MIXED_CONTENT=true MOBILE_APP_ANDROID_SCHEME=http vite build --mode android && cross-env MOBILE_APP_ALLOW_MIXED_CONTENT=true MOBILE_APP_ANDROID_SCHEME=http cap sync android",
+    "build:admin-mobile": "cross-env VITE_MOBILE_APP_TARGET=admin-mobile vite build",
+    "build:app": "cross-env VITE_MOBILE_APP_TARGET=app vite build",
+    "build:android": "cross-env MOBILE_APP_ALLOW_MIXED_CONTENT=true MOBILE_APP_ANDROID_SCHEME=http VITE_MOBILE_APP_TARGET=admin-mobile vite build --mode android && cross-env MOBILE_APP_ALLOW_MIXED_CONTENT=true MOBILE_APP_ANDROID_SCHEME=http cap sync android",
     "clean:build": "rimraf dist",
     "android:assemble": "node scripts/assemble-android.ts",
     "android:version": "node scripts/sync-android-version.ts",
@@ -24,10 +27,12 @@
   "dependencies": {
     "@capacitor/android": "catalog:",
     "@capacitor/core": "catalog:",
+    "@walnut/api-types": "workspace:*",
     "@walnut/client": "workspace:*",
     "@walnut/contract": "workspace:*",
     "@walnut/utils": "workspace:*",
-    "vue": "catalog:"
+    "vue": "catalog:",
+    "vue-router": "catalog:"
   },
   "devDependencies": {
     "@capacitor/cli": "catalog:",
