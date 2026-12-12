@@ -69,6 +69,12 @@ export const ALLOWED_MISSING_PATHS: Record<string, string> = {
   // 规划中（数据权限批 5 落地，见 apps/docs/src/zh-CN/content/plans/data-scope-remediation-plan.md §3.1；建出来后应从本清单删掉）
   'packages/platform-any/contract/src/data-scope.ts':
     '规划中（数据权限整改批 5：六档常量进 contract）',
+  // 规划中（App realm 登录计划 B2/B3/B4，见 apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §11；建出来后应从本清单删掉）
+  'apps/server/apps/api/src/modules/auth/modules/app/app-capabilities.controller.ts':
+    '规划中（App realm 登录 B2：能力探测端点）',
+  'apps/miniapp/src/api/otp.ts': '规划中（App realm 登录 B3：小程序 OTP API）',
+  'apps/miniapp/src/api/app-capabilities.ts': '规划中（App realm 登录 B3：能力探测消费）',
+  'apps/miniapp/src/api/app-password.ts': '规划中（App realm 登录 B4：小程序密码 API）',
   // （已从本清单删除：`packages/platform-any/http` 已落地 —— @walnut/http 上收
   // platform-any，见 ADR 0041；原先的「规划中」豁免随实现到期。）
   // 小程序迁移 已删除的 Taro 壳（MIGRATION-PLAN / dependency-security 计划里

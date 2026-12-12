@@ -91,3 +91,72 @@ rules:
     then:
       field: schema
       function: truthy
+
+  # ── ⑤ 授权 / 守卫扩展（x-walnut-guards 产物形态门禁）──────────────────────
+  # `x-walnut-*` 由 apps/api/src/common/swagger/swagger.document.ts 在 createDocument 前
+  # 按 Reflector 元数据批量注入。这里钉的是**产物形态**：任何 operation 漏了 guards 扩展
+  # 都说明注入循环跳过了它（新增 controller / 装饰器形态变化时的静默漂移）。
+  contract-operation-guards-extension:
+    description: every operation must declare the x-walnut-guards extension
+    message: operation 缺少 x-walnut-guards（bearer/授权扩展注入循环没覆盖到它）
+    severity: error
+    given: $.paths[*][get,put,post,delete,options,head,patch]
+    then:
+      field: x-walnut-guards
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          required: [jwt, device, sign, cap, mfa, lock]
+          additionalProperties: false
+          properties:
+            jwt:
+              enum: [free, optional, required]
+            device:
+              enum: [free, required]
+            sign:
+              enum: [free, required]
+            cap:
+              enum: [free, required]
+            mfa:
+              enum: [free, required]
+            lock:
+              enum: [free, required]
+
+  # 权限/角色扩展是「有则必须合法」：不能出现空串 / 空数组 / 非字符串项。
+  # （「哪些 operation 必须有」由源码扫描的 drift spec 守，Spectral 看不到装饰器。）
+  contract-permission-extension-shape:
+    description: x-walnut-permission must be a non-empty string or non-empty string array
+    message: x-walnut-permission 形态不合法（空值或非字符串项）
+    severity: error
+    given: $..x-walnut-permission
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          oneOf:
+            - type: string
+              minLength: 1
+            - type: array
+              minItems: 1
+              items:
+                type: string
+                minLength: 1
+
+  contract-role-extension-shape:
+    description: x-walnut-role must be a non-empty string or non-empty string array
+    message: x-walnut-role 形态不合法（空值或非字符串项）
+    severity: error
+    given: $..x-walnut-role
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          oneOf:
+            - type: string
+              minLength: 1
+            - type: array
+              minItems: 1
+              items:
+                type: string
+                minLength: 1

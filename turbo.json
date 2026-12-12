@@ -102,6 +102,8 @@
   // 的这个值（server 的 build 由脚本自己 `cross-env` 设定；Vite / Vitest / VitePress 各自强制
   "globalPassThroughEnv": [
     "WORKER_STANDALONE",
+    // CLI / openapi 导出等一次性进程的 bootstrap 跳过开关：只决定副作用，不改变产物，不进哈希。
+    "WALNUT_ADMIN_BOOTSTRAP_TASKS",
     "CI",
     "NODE_ENV",
     // 这三个是 `eslint-plugin-turbo` 的 `no-undeclared-env-vars` 抓出来的真缺口（都在 `@walnut/scripts`）：
@@ -187,9 +189,24 @@
     // 集成测试的数据源开关（`TEST_DATA=real` → dev 库全量 dump/restore；缺省 seed 层）。
     // 只决定 globalSetup 走哪条腿，不影响任何 task 的产物 → 只需可见、不进哈希。
     "TEST_DATA",
+    // R3-B0：集成测试按 spec 临时开启 `/internal/metrics` 并注入抓取 token
+    // （setup 前写在 process.env；测试结束恢复）。只决定这一轮 app 的挂载行为，
+    // 不改变任何 task 产物 → 只需可见、不进哈希。
+    "METRICS_ENABLED",
+    "METRICS_TOKEN",
     "VERCEL_TOKEN",
     "TURBO_TOKEN",
-    "TURBO_TEAM"
+    "TURBO_TEAM",
+    // 小程序微信通道：配置与测试进程读取（真实凭证只在本机 env-local / CI Secret；smoke 还要求
+    // `WECHAT_MINIAPP_SMOKE=1`）。只决定这一轮连哪个微信 API，不改变任何 task 产物。
+    "WECHAT_MINIAPP_APPID",
+    "WECHAT_MINIAPP_SECRET",
+    "WECHAT_MINIAPP_API_BASE_URL",
+    "WECHAT_MINIAPP_TIMEOUT_MS",
+    "WECHAT_MINIAPP_SMOKE",
+    // K3：义务决策模式（legacy / policy）。测试进程按 spec 注入，只决定这一轮 guard
+    // 读 policy decision 还是走旧分支，不改变任何 task 产物 → 只需可见、不进哈希。
+    "AUTH_ADMISSION_OBLIGATIONS"
   ],
   "tasks": {
     // 根级文件的 lint。**没有对应的 workspace 包**（`//#` = 根任务），所以它是一个独立任务，

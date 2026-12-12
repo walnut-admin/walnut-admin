@@ -183,3 +183,22 @@ describe('与 deploy/post-verify.sh 的判据一致', () => {
     expect([...names].sort()).toEqual([...REQUIRED_HEADERS].sort())
   })
 })
+
+describe('r3-b0：/internal/ 公网挡板', () => {
+  const apiConf = readFileSync(join(REPO_ROOT, NGINX_CONF_DIR, 'api.conf'), 'utf8')
+
+  it('api.conf 有 `^~ /internal/` 前缀块并直接 404', () => {
+    expect(apiConf).toMatch(/location\s+\^~\s+\/internal\/\s*\{[^}]*return\s+404;/)
+  })
+
+  it('api.conf 有大小写兜底的 `~* ^/internal(/|$)`（Express 路由大小写不敏感）', () => {
+    expect(apiConf).toMatch(/location\s+~\*\s+\^\/internal\(\/\|\$\)\s*\{[^}]*return\s+404;/)
+  })
+
+  it('post-verify.sh 把公网 /internal/metrics 必须 404 当硬条件', () => {
+    const postVerify = readFileSync(join(REPO_ROOT, 'deploy/post-verify.sh'), 'utf8')
+    expect(postVerify).toContain('METRICS_PROBE_PATH')
+    expect(postVerify).toContain('METRICS_CODE')
+    expect(postVerify).toMatch(/\[ "\$METRICS_CODE" = "404" \]/)
+  })
+})

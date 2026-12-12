@@ -797,6 +797,9 @@ catalog:
   passport-oauth2: 1.8.0
   pg: 8.23.1
   pinia: 4.1.0
+  # 指标注册表唯一依赖（R3-B0）：独立 Registry + 默认进程指标 + 文本暴露。
+  # 不引入 OTel SDK；后续需要链路追踪时用 exporter 桥接，不是替换本依赖。
+  prom-client: 15.1.3
   qrcode: 1.5.4
   qs: 6.17.1
   redis: 5.11.0

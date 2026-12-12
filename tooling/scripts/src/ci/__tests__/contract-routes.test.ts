@@ -8,12 +8,23 @@
  *   失效 / 扫描面为空）。夹具是一棵最小仓库树（contract + controller + CRUD 工厂源码），
  *   与 check-seed 的夹具手法一致。
  */
+import type {
+  IPlannedContractRoute,
+  IRouteParityFinding,
+  IRouteParityOptions,
+} from '../contract-routes.ts'
+import type { IControllerCatalogEntry, ILoadedRouteCatalog } from '../route-scan.ts'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+
 import { REPO_ROOT } from '../../lib/repo-root.ts'
-import { collectFindings } from '../contract-routes.ts'
+import {
+  collectFindings,
+  evaluatePlannedContractRoutes,
+  PLANNED_CONTRACT_ROUTES,
+} from '../contract-routes.ts'
 import {
   CONTRACT_ROUTES_FILE,
   isContractValueAnchored,
@@ -167,9 +178,66 @@ function makeRepo(options: FixtureOptions = {}): string {
   return root
 }
 
+/**
+ * 在最小合法树上追加 contract 常量（可再追加**假的** controller 条目），得到「假 loaded catalog」。
+ *
+ * 追加 controller 而不落盘，是为了单独证明「执行点已存在 ⇒ stale」判据，不受真实文件扫描干扰。
+ */
+function loadedWith(
+  extraContract: string,
+  extraCatalog: IControllerCatalogEntry[] = [],
+): { root: string; loaded: ILoadedRouteCatalog } {
+  const root = makeRepo({ contractRoutes: DEFAULT_CONTRACT_ROUTES + extraContract })
+  const loaded = loadRouteCatalog(root)
+  return { root, loaded: { ...loaded, catalog: [...loaded.catalog, ...extraCatalog] } }
+}
+
+const QR_TICKET_CONTRACT = `
+export const AuthRoutes = {
+  QR_TICKET: '/auth/qr/ticket',
+} as const
+`
+
+/** 计划内豁免的样板条目（H0 冻结、Q1 落地），用例按需覆盖字段 */
+const PLANNED_QR_TICKET: IPlannedContractRoute = {
+  key: 'AuthRoutes.QR_TICKET',
+  owner: 'auth-kernel/Q1',
+  reason: '端点批次未落地，路由/错误码先冻结',
+  expiresAt: '2027-06-30',
+}
+
+const NOW = new Date('2026-12-12T00:00:00.000Z')
+
+function plannedRoute(overrides: Partial<IPlannedContractRoute> = {}): IPlannedContractRoute {
+  return { ...PLANNED_QR_TICKET, ...overrides }
+}
+
+/**
+ * 夹具判定：默认关掉真实仓库的计划豁免表 —— 夹具树里没有那些 AuthRoutes 常量，
+ * 用生产登记表只会得到一片「不存在的常量」噪音，反而盖住夹具要证明的判据。
+ */
+function fixtureFindings(root: string, options: IRouteParityOptions = {}): IRouteParityFinding[] {
+  return collectFindings(root, undefined, { plannedRoutes: [], ...options })
+}
+
 describe('contract-routes —— 真实仓库', () => {
   it('本仓当前零问题（这条会在路由 / contract 漂移时先红）', () => {
     expect(collectFindings(REPO_ROOT)).toEqual([])
+  })
+
+  it('计划内豁免登记表全部生效：真实常量、字段齐全、未过期、尚未实现', () => {
+    const loaded = loadRouteCatalog(REPO_ROOT)
+    const evaluation = evaluatePlannedContractRoutes(
+      PLANNED_CONTRACT_ROUTES,
+      loaded.entries,
+      loaded.catalog,
+      new Date(),
+    )
+
+    // 不存在的常量 / 缺 owner、reason、expiresAt / 过期 / stale 都会在这里出 finding
+    expect(evaluation.findings).toEqual([])
+    // 每条登记当前都必须真的对应一个 orphan（实现一条就该删一条，否则 stale 会红）
+    expect(evaluation.exemptKeys.size).toBe(PLANNED_CONTRACT_ROUTES.length)
   })
 
   it('扫描面规模有下限（扫描器退回空集时本守卫必须报警，而不是「全都对」）', () => {
@@ -189,7 +257,7 @@ describe('contract-routes —— 真实仓库', () => {
 
 describe('contract-routes —— 夹具正对照', () => {
   it('最小合法树（字面量 + CRUD 展开 + 常量引用）零问题', () => {
-    expect(collectFindings(makeRepo())).toEqual([])
+    expect(fixtureFindings(makeRepo())).toEqual([])
   })
 })
 
@@ -201,7 +269,7 @@ describe('contract-routes —— 夹具反例（每条判据都要能红）', ()
         "DEMO: '/system/demo-typo'",
       ),
     })
-    const details = collectFindings(root).map((finding) => finding.detail)
+    const details = fixtureFindings(root).map((finding) => finding.detail)
 
     expect(details.some((detail) => detail.includes('controller 前缀 /system/demo'))).toBe(true)
     expect(details.some((detail) => detail.includes('SystemRoutes.DEMO=/system/demo-typo'))).toBe(
@@ -217,7 +285,7 @@ describe('contract-routes —— 夹具反例（每条判据都要能红）', ()
         'demo.controller.ts': CONTROLLERS['demo.controller.ts']!.replace(':id/lock', ':idd/lock'),
       },
     })
-    const details = collectFindings(root).map((finding) => finding.detail)
+    const details = fixtureFindings(root).map((finding) => finding.detail)
 
     // 前缀值兜底让覆盖断言仍然绿，能红的只有占位名一致性
     expect(details.some((detail) => detail.includes('未覆盖'))).toBe(false)
@@ -237,7 +305,7 @@ describe('contract-routes —— 夹具反例（每条判据都要能红）', ()
         "DEMO_LOCK: '/system/demo/{idd}/lock'",
       ),
     })
-    const details = collectFindings(root).map((finding) => finding.detail)
+    const details = fixtureFindings(root).map((finding) => finding.detail)
 
     expect(details.some((detail) => detail.includes('未覆盖'))).toBe(false)
     expect(
@@ -259,7 +327,7 @@ describe('contract-routes —— 夹具反例（每条判据都要能红）', ()
         ),
       },
     })
-    const details = collectFindings(root).map((finding) => finding.detail)
+    const details = fixtureFindings(root).map((finding) => finding.detail)
 
     expect(details.some((detail) => detail.includes('Delete /system/locale/:key'))).toBe(true)
   })
@@ -274,7 +342,7 @@ describe('contract-routes —— 夹具反例（每条判据都要能红）', ()
   })
 
   it('扫描面为空（没有 controller）⇒ 基础面报警', () => {
-    const details = collectFindings(makeRepo({ controllers: {} })).map((finding) => finding.detail)
+    const details = fixtureFindings(makeRepo({ controllers: {} })).map((finding) => finding.detail)
     expect(details.some((detail) => detail.includes('controller 文件数为 0'))).toBe(true)
   })
 
@@ -288,6 +356,136 @@ describe('contract-routes —— 夹具反例（每条判据都要能红）', ()
 `,
     })
     expect(() => collectFindings(root)).toThrow(RouteScanError)
+  })
+})
+
+describe('contract-routes —— 计划内未落地路由的时间盒豁免', () => {
+  it('命中豁免的 orphan 被过滤（精确 Group.KEY + 未过期）', () => {
+    const { root, loaded } = loadedWith(QR_TICKET_CONTRACT)
+
+    const findings = collectFindings(root, loaded, {
+      now: NOW,
+      plannedRoutes: [plannedRoute()],
+    })
+
+    expect(findings).toEqual([])
+  })
+
+  it('未登记的 orphan 仍然报（豁免不做前缀 / 模糊匹配）', () => {
+    const { root, loaded } = loadedWith(`
+export const AuthRoutes = {
+  QR_TICKET: '/auth/qr/ticket',
+  QR_CANCEL: '/auth/qr/cancel',
+} as const
+`)
+
+    const details = collectFindings(root, loaded, {
+      now: NOW,
+      plannedRoutes: [plannedRoute()],
+    }).map((finding) => finding.detail)
+
+    expect(details.some((detail) => detail.includes('AuthRoutes.QR_TICKET'))).toBe(false)
+    expect(details.some((detail) => detail.includes('AuthRoutes.QR_CANCEL=/auth/qr/cancel'))).toBe(
+      true,
+    )
+  })
+
+  it('过期即红，且对应 orphan 不再被豁免（fail closed）', () => {
+    const { root, loaded } = loadedWith(QR_TICKET_CONTRACT)
+
+    const details = collectFindings(root, loaded, {
+      now: NOW,
+      plannedRoutes: [plannedRoute({ expiresAt: '2026-01-01' })],
+    }).map((finding) => finding.detail)
+
+    expect(
+      details.some((detail) => detail.includes('AuthRoutes.QR_TICKET') && detail.includes('过期')),
+    ).toBe(true)
+    expect(
+      details.some(
+        (detail) =>
+          detail.includes('AuthRoutes.QR_TICKET=/auth/qr/ticket') &&
+          detail.includes('不对应任何 controller'),
+      ),
+    ).toBe(true)
+  })
+
+  it('owner / reason / expiresAt 缺一即红，且对应 orphan 不再被豁免', () => {
+    const overrides = [
+      ['owner', { owner: '' }],
+      ['reason', { reason: '' }],
+      ['expiresAt', { expiresAt: '' }],
+    ] as const
+
+    for (const [field, override] of overrides) {
+      const { root, loaded } = loadedWith(QR_TICKET_CONTRACT)
+      const details = collectFindings(root, loaded, {
+        now: NOW,
+        plannedRoutes: [plannedRoute(override)],
+      }).map((finding) => finding.detail)
+
+      expect(
+        details.some(
+          (detail) => detail.includes('AuthRoutes.QR_TICKET') && detail.includes(`缺少 ${field}`),
+        ),
+        `${field} 为空时没有报红`,
+      ).toBe(true)
+      expect(
+        details.some((detail) => detail.includes('AuthRoutes.QR_TICKET=/auth/qr/ticket')),
+        `${field} 为空时 orphan 被错误豁免`,
+      ).toBe(true)
+    }
+  })
+
+  it('expiresAt 不是 ISO 日期 ⇒ 红', () => {
+    const { root, loaded } = loadedWith(QR_TICKET_CONTRACT)
+
+    const details = collectFindings(root, loaded, {
+      now: NOW,
+      plannedRoutes: [plannedRoute({ expiresAt: 'next-year' })],
+    }).map((finding) => finding.detail)
+
+    expect(
+      details.some(
+        (detail) =>
+          detail.includes('AuthRoutes.QR_TICKET') && detail.includes('不是可解析的 ISO 日期'),
+      ),
+    ).toBe(true)
+  })
+
+  it('计划路由已有 controller 执行点 ⇒ 报 stale planned route（防止永久白条）', () => {
+    const { root, loaded } = loadedWith(QR_TICKET_CONTRACT, [
+      {
+        file: 'apps/api/src/modules/qr.controller.ts',
+        className: 'QrController',
+        prefix: 'auth/qr',
+        compositeDecorators: [],
+        routes: [{ verb: 'Post', handler: 'ticket', path: 'ticket', fullPath: '/auth/qr/ticket' }],
+      },
+    ])
+
+    const details = collectFindings(root, loaded, {
+      now: NOW,
+      plannedRoutes: [plannedRoute()],
+    }).map((finding) => finding.detail)
+
+    expect(
+      details.some(
+        (detail) =>
+          detail.includes('stale planned route') && detail.includes('AuthRoutes.QR_TICKET'),
+      ),
+    ).toBe(true)
+  })
+
+  it('登记了 contract 中不存在的常量 ⇒ 红（豁免不能挂在幽灵常量上）', () => {
+    const { root, loaded } = loadedWith(QR_TICKET_CONTRACT)
+
+    const details = collectFindings(root, loaded, {
+      now: NOW,
+      plannedRoutes: [plannedRoute({ key: 'AuthRoutes.QR_GHOST' })],
+    }).map((finding) => finding.detail)
+
+    expect(details.some((detail) => detail.includes('不存在的常量 AuthRoutes.QR_GHOST'))).toBe(true)
   })
 })
 

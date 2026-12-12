@@ -82,21 +82,71 @@ const PNPM_SUBCOMMANDS = new Set([
 const WORKFLOW_DIR = '.github/workflows'
 const workflows = readdirSync(path.join(ROOT, WORKFLOW_DIR)).filter((f) => f.endsWith('.yml'))
 
-/** workflow 里所有 `run:` 的正文，带 `文件:行号` 便于报错定位 */
-function runCommands(): { file: string; line: number; cmd: string }[] {
-  const out: { file: string; line: number; cmd: string }[] = []
+/** workflow 里所有 `run:` 的正文，带 `文件:行号` 与所在 step 的 working-directory */
+interface RunCommand {
+  file: string
+  line: number
+  cmd: string
+  /** step 的 `working-directory`（缺省 = 仓库根，用空串表示） */
+  workingDirectory: string
+}
+
+function indentWidth(line: string): number {
+  return line.length - line.trimStart().length
+}
+
+function unquote(value: string): string {
+  return value.replace(/^['"`]+|['"`]+$/g, '')
+}
+
+/**
+ * 找 `run:` 所在 step 的 `working-directory`。
+ *
+ * 只在**同缩进或更深**的相邻行里找（YAML 里它通常与 `run:` 同级），遇到缩进更浅的
+ * 下一个 step / 父键就停 —— 不引入 YAML 解析器，保持这份门禁零依赖。
+ */
+function workingDirectoryAt(lines: readonly string[], runIndex: number): string {
+  const runIndent = indentWidth(lines[runIndex] ?? '')
+  const findAt = (line: string | undefined): string | undefined => {
+    if (line === undefined) return undefined
+    if (indentWidth(line) < runIndent) return undefined
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('working-directory:')) return undefined
+    return unquote(trimmed.slice('working-directory:'.length).trim())
+  }
+
+  for (let i = runIndex - 1; i >= 0; i--) {
+    const line = lines[i]
+    if (line === undefined || line.trim() === '') continue
+    if (indentWidth(line) < runIndent) break
+    const found = findAt(line)
+    if (found !== undefined) return found
+  }
+  for (let i = runIndex + 1; i < lines.length; i++) {
+    const line = lines[i]
+    if (line === undefined || line.trim() === '') continue
+    if (indentWidth(line) < runIndent) break
+    const found = findAt(line)
+    if (found !== undefined) return found
+  }
+  return ''
+}
+
+function runCommands(): RunCommand[] {
+  const out: RunCommand[] = []
   for (const f of workflows) {
-    read(path.join(WORKFLOW_DIR, f))
-      .split('\n')
-      .forEach((l, i) => {
-        // 手写而不是正则：`^\s*(?:-\s*)?run:\s*(.*)$` 会被
-        // `regexp/no-super-linear-backtracking` 判为可多项式回溯（本仓已有先例）
-        const trimmed = l.trimStart()
-        const body = trimmed.startsWith('- ') ? trimmed.slice(2).trimStart() : trimmed
-        if (!body.startsWith('run:')) return
-        const cmd = body.slice('run:'.length).trim()
-        if (cmd !== '') out.push({ file: f, line: i + 1, cmd })
-      })
+    const lines = read(path.join(WORKFLOW_DIR, f)).split('\n')
+    lines.forEach((l, i) => {
+      // 手写而不是正则：`^\s*(?:-\s*)?run:\s*(.*)$` 会被
+      // `regexp/no-super-linear-backtracking` 判为可多项式回溯（本仓已有先例）
+      const trimmed = l.trimStart()
+      const body = trimmed.startsWith('- ') ? trimmed.slice(2).trimStart() : trimmed
+      if (!body.startsWith('run:')) return
+      const cmd = body.slice('run:'.length).trim()
+      if (cmd !== '') {
+        out.push({ file: f, line: i + 1, cmd, workingDirectory: workingDirectoryAt(lines, i) })
+      }
+    })
   }
   return out
 }
@@ -106,7 +156,10 @@ function runCommands(): { file: string; line: number; cmd: string }[] {
  *
  * 两种形态分开记：
  * - `entry`：`pnpm walnut <id>` —— 捕获到的首词是入口脚本名，要接着校验它后面的那个 token 是命令表 id；
- * - `script`：`pnpm <name>` —— 校验 name 是合法名字或 pnpm 子命令。
+ * - `script`：`pnpm <name>` —— 校验 name 在**该命令的 working-directory** 对应包的 scripts 里。
+ *
+ * `pnpm -C <dir>` / `--dir` / `--prefix` 会把目录覆盖到命令级；其余 `-x` 旗标按下一位
+ * 是值/不是值交给 pnpm 自己判，这里只跳过旗标本身（fail-closed：名字解析不出来就判红）。
  */
 interface PnpmRef {
   kind: 'entry' | 'script'
@@ -114,23 +167,94 @@ interface PnpmRef {
   name: string
   /** 入口形态但后面没跟 id（`pnpm walnut` 光杆）—— 单独判红 */
   missingId?: boolean
+  /** 该引用解析时所在的目录（空串 = 仓库根） */
+  workingDirectory: string
 }
 
-function pnpmRefs(cmd: string): PnpmRef[] {
+/** 归一化目录：`./apps/server/` → `apps/server`；`.` / 空串 → 仓库根（空串） */
+function normalizeDir(dir: string): string {
+  const normalized = unquote(dir).replace(/^\.\//, '').replace(/\/+$/, '')
+  return normalized === '.' ? '' : normalized
+}
+
+const packageScriptsCache = new Map<string, Set<string>>()
+
+/** 某个目录对应包的 scripts；目录 / package.json 不存在时返回空集（引用即判红） */
+function packageScriptsAt(dir: string): Set<string> {
+  const normalized = normalizeDir(dir)
+  if (normalized === '') return rootScripts
+
+  const cached = packageScriptsCache.get(normalized)
+  if (cached !== undefined) return cached
+
+  let scripts = new Set<string>()
+  try {
+    const pkg = JSON.parse(read(path.join(normalized, 'package.json'))) as {
+      scripts?: Record<string, string>
+    }
+    scripts = new Set(Object.keys(pkg.scripts ?? {}))
+  } catch {
+    // fail-closed：目录不存在 / package.json 不可读 ⇒ 空集，引用它的脚本名字会判红
+  }
+  packageScriptsCache.set(normalized, scripts)
+  return scripts
+}
+
+function isLegalRef(ref: PnpmRef, fallbackWorkingDirectory = ''): boolean {
+  if (ref.kind === 'entry') return commandIds.has(ref.name)
+  return packageScriptsAt(ref.workingDirectory || fallbackWorkingDirectory).has(ref.name)
+}
+
+function pnpmRefs(cmd: string, defaultWorkingDirectory = ''): PnpmRef[] {
   const found: PnpmRef[] = []
-  for (const m of cmd.matchAll(/\bpnpm(?:\.cmd)?\s+(?:-[\w-]+\s+)*([\w:.-]+)/g)) {
-    const name = m[1]
-    if (name === undefined || name.startsWith('-')) continue
+  for (const m of cmd.matchAll(/\bpnpm(?:\.cmd)?\b/g)) {
+    const tokens = cmd
+      .slice((m.index ?? 0) + m[0].length)
+      .trimStart()
+      .split(/\s+/)
+      .filter((token) => token !== '')
+
+    let index = 0
+    let workingDirectory = normalizeDir(defaultWorkingDirectory)
+    /** `--filter <pkg>` 选的是 workspace 包，不是当前 working-directory；旧实现从未校验这一形态 */
+    let filtered = false
+
+    // 命令级 `-C <dir>` / `--dir <dir>` / `--prefix <dir>` 覆盖 step 级 working-directory
+    while (index < tokens.length) {
+      const token = tokens[index]!
+      if (!token.startsWith('-')) break
+      if (['--filter', '-F'].includes(token)) {
+        filtered = true
+        index += 2
+        continue
+      }
+      if (['-C', '--dir', '--prefix'].includes(token)) {
+        const value = tokens[index + 1]
+        if (value === undefined) break
+        workingDirectory = normalizeDir(value)
+        index += 2
+        continue
+      }
+      index += 1
+    }
+
+    if (filtered) continue
+
+    const name = tokens[index]?.replace(/^[`"']+|[`"',;)]+$/g, '')
+    if (name === undefined || name === '') continue
+
     if (name === 'walnut') {
-      const rest = cmd.slice((m.index ?? 0) + m[0].length)
-      const id = /^\s+([\w:.-]+)/.exec(rest)?.[1]
+      const id = tokens[index + 1]?.replace(/^[`"']+|[`"',;)]+$/g, '')
       found.push(
-        id === undefined ? { kind: 'entry', name, missingId: true } : { kind: 'entry', name: id },
+        id === undefined
+          ? { kind: 'entry', name, missingId: true, workingDirectory }
+          : { kind: 'entry', name: id, workingDirectory },
       )
       continue
     }
+
     if (PNPM_SUBCOMMANDS.has(name)) continue
-    found.push({ kind: 'script', name })
+    found.push({ kind: 'script', name, workingDirectory })
   }
   return found
 }
@@ -147,26 +271,28 @@ const ciText = workflows.map((f) => read(path.join(WORKFLOW_DIR, f))).join('\n')
 const batteryText = read(path.join('tooling/release/src/release/steps.ts'))
 
 describe('workflow 的 run: 不得引用不存在的可执行名字', () => {
-  it('`pnpm <name>` 落到根脚本 / 命令表 id，`pnpm walnut <id>` 的 id 落在命令表里', () => {
+  it('`pnpm <name>` 落到 working-directory 对应包的 scripts，`pnpm walnut <id>` 的 id 落在命令表里', () => {
     const bad: string[] = []
-    for (const { file, line, cmd } of runCommands()) {
-      for (const ref of pnpmRefs(cmd)) {
+    for (const { file, line, cmd, workingDirectory } of runCommands()) {
+      for (const ref of pnpmRefs(cmd, workingDirectory)) {
         if (ref.missingId) {
           bad.push(`${file}:${line} 的 \`pnpm walnut\` 后面没跟命令表 id`)
           continue
         }
-        const ok = ref.kind === 'entry' ? commandIds.has(ref.name) : legalNames.has(ref.name)
-        if (!ok)
+        if (!isLegalRef(ref, workingDirectory)) {
+          const where =
+            ref.workingDirectory === '' ? '' : `（working-directory: ${ref.workingDirectory}）`
           bad.push(
-            `${file}:${line} 引用了不存在的${ref.kind === 'entry' ? '命令表 id' : '根脚本 / 命令表 id'} \`${ref.name}\``,
+            `${file}:${line} 引用了不存在的${ref.kind === 'entry' ? '命令表 id' : '根脚本 / 包 scripts'} \`${ref.name}\`${where}`,
           )
+        }
       }
     }
     expect(bad).toEqual([])
   })
 
   it('确实扫到了东西（空扫描面 = 断言失效，不是「全都对」）', () => {
-    const refs = runCommands().flatMap((c) => pnpmRefs(c.cmd))
+    const refs = runCommands().flatMap((c) => pnpmRefs(c.cmd, c.workingDirectory))
     // 这条防的是「正则写错 ⇒ 一个都没匹配到 ⇒ 上一条永远绿」
     expect(refs.length).toBeGreaterThan(8)
     expect(refs.filter((ref) => ref.kind === 'entry').length).toBeGreaterThan(5)
@@ -178,6 +304,24 @@ describe('workflow 的 run: 不得引用不存在的可执行名字', () => {
     expect(refs.map((ref) => ref.kind)).toEqual(['script', 'entry'])
     expect(refs.every((ref) => !legalNames.has(ref.name))).toBe(true)
     expect(pnpmRefs('run: pnpm walnut')[0]?.missingId).toBe(true)
+  })
+
+  it('负对照：working-directory / `pnpm -C` 下拼错的脚本仍然判红', () => {
+    // 正例：apps/server 真实存在的脚本（CI auth-api job 用的就是它）
+    const valid = pnpmRefs('run: pnpm test:integration', 'apps/server')
+    expect(valid.map((ref) => ref.kind)).toEqual(['script'])
+    expect(isLegalRef(valid[0]!, 'apps/server')).toBe(true)
+
+    // 反例：同一 working-directory 下拼错的脚本必须不合法
+    const typo = pnpmRefs('run: pnpm definitely-nope', 'apps/server')
+    expect(typo.map((ref) => ref.kind)).toEqual(['script'])
+    expect(isLegalRef(typo[0]!, 'apps/server')).toBe(false)
+
+    // `pnpm -C <dir> <script>` 与 step 级 working-directory 同口径
+    const viaC = pnpmRefs('run: pnpm -C apps/server test:integration')
+    expect(isLegalRef(viaC[0]!, '')).toBe(true)
+    const viaCTypo = pnpmRefs('run: pnpm -C apps/server definitely-nope')
+    expect(isLegalRef(viaCTypo[0]!, '')).toBe(false)
   })
 })
 

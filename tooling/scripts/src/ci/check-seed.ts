@@ -1027,6 +1027,52 @@ function referentialFindings(
   const langIds = ids('sys_lang')
   const dictTypeIds = ids('sys_dict_type')
 
+  // ── realm 值域与跨域授权（账号域隔离的 seed 侧判据） ───────────────────────
+  // 缺省按 admin 处理（与 PG 列 DEFAULT / 实体默认一致）；显式值只允许 admin / app。
+  const SEED_REALMS = new Set(['admin', 'app'])
+  const realmOf = (row: Row): string =>
+    row.realm === undefined || row.realm === null ? 'admin' : String(row.realm)
+  const realmById = (name: string): Map<string, string> =>
+    new Map((loaded.get(name) ?? []).map((row) => [String(row.id), realmOf(row)]))
+
+  for (const collection of ['sys_user', 'sys_role', 'sys_menu'] as const) {
+    for (const row of loaded.get(collection) ?? []) {
+      if (row.realm !== undefined && !SEED_REALMS.has(String(row.realm)))
+        findings.push({
+          file: `${seedDir}/${collection}.json`,
+          detail: `realm 只能是 admin / app（${String(row.id)} 收到 ${String(row.realm)}）`,
+        })
+    }
+  }
+
+  const userRealmById = realmById('sys_user')
+  const roleRealmById = realmById('sys_role')
+  const menuRealmById = realmById('sys_menu')
+
+  for (const row of loaded.get('sys_user_role') ?? []) {
+    const userRealm = userRealmById.get(String(row.user_id))
+    const roleRealm = roleRealmById.get(String(row.role_id))
+    if (userRealm !== undefined && roleRealm !== undefined && userRealm !== roleRealm)
+      findings.push({
+        file: `${seedDir}/sys_user_role.json`,
+        detail: `跨 realm 授权：用户 ${String(row.user_id)}（${userRealm}）挂角色 ${String(
+          row.role_id,
+        )}（${roleRealm}）`,
+      })
+  }
+
+  for (const row of loaded.get('sys_role_menu') ?? []) {
+    const roleRealm = roleRealmById.get(String(row.role_id))
+    const menuRealm = menuRealmById.get(String(row.menu_id))
+    if (roleRealm !== undefined && menuRealm !== undefined && roleRealm !== menuRealm)
+      findings.push({
+        file: `${seedDir}/sys_role_menu.json`,
+        detail: `跨 realm 授权：角色 ${String(row.role_id)}（${roleRealm}）挂菜单 ${String(
+          row.menu_id,
+        )}（${menuRealm}）`,
+      })
+  }
+
   for (const row of loaded.get('sys_user_role') ?? []) {
     if (!userIds.has(String(row.user_id)))
       findings.push({

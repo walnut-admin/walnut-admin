@@ -66,11 +66,11 @@ services:
       retries: 3
       # NestJS 冷启动实测约 40s（含启动期装配 / 迁移）：start_period 必须覆盖它，否则首批探针
       # 失败会被计入 retries，`docker compose up -d --wait` 会在后端还没起来时提前判 unhealthy
-      # （2026-12 事故：窗口 30s 时部署 37s 就放弃 → 依赖 backend 健康的 nginx 停在 Created）。
+      # （事故形态：窗口 30s 时部署 37s 就放弃 → 依赖 backend 健康的 nginx 停在 Created）。
       # 90s = 冷启动 40s + 余量；interval / timeout / retries 保持原值不动。
       start_period: 90s
 
-  # cron / 队列消费从 web 进程分流的第二进程（D3=A：真接线）。
+  # cron / 队列消费从 web 进程分流的独立进程（真接线，不是占位配置）。
   # **同一镜像、只换 command**：入口 dist/apps/worker/src/main.js 由 api 的同一次 `nest build api`
   # 一并产出（apps/server/infra/nest/prod.json:52 的 filenames 含 apps/worker/src），镜像不必有第二个 target。
   # 单实例约束（ADR 0025）：1 个 api + 0 或 1 个 worker。**不要扩容本服务** ——
@@ -143,13 +143,13 @@ services:
       - --rename-command
       - FLUSHALL
       - ''
-      # 内存上限：**按实例规格调整**（P6 实测当前用量远低于该值；512mb 是演示机规格下的保守值）。
+      # 内存上限：**按实例规格调整**（实测当前用量远低于该值；512mb 是演示机规格下的保守值）。
       # 超限判据：客户端/日志出现 write error（`OOM command not allowed when used memory >
       # 'maxmemory'`）即已到达上限 —— 处置是清理无用键或扩容，**不是**换淘汰策略。
       - --maxmemory
       - 512mb
       # 显式钉住 noeviction（Redis 默认值），**绝不改成 allkeys-lru**：实例里有锁与会话键，
-      # P6 实证这些是常驻键、没有 TTL 兜底；淘汰它们会让进行中的请求/登录直接失效，
+      # 已实证这些是常驻键、没有 TTL 兜底；淘汰它们会让进行中的请求/登录直接失效，
       # 而 noeviction 只是拒绝新的写命令，失败面小且可观测。
       - --maxmemory-policy
       - noeviction

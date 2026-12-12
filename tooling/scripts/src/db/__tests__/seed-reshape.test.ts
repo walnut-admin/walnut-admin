@@ -51,6 +51,8 @@ function userDoc(extra: Record<string, unknown> = {}): Record<string, unknown> {
     roleMode: 'switchable',
     currentRole: ROLE_ID,
     mfaSetup: false,
+    realm: 'admin',
+    deptId: null,
     createdAt: new Date(TS),
     updatedAt: new Date(TS),
     ...extra,
@@ -93,6 +95,8 @@ describe('reshapeCollection —— sys_user', () => {
       'role_mode',
       'current_role_id',
       'mfa_setup',
+      'realm',
+      'dept_id',
       'created_at',
       'updated_at',
     ])
@@ -147,6 +151,7 @@ describe('reshapeCollection —— sys_menu（meta 拍平）', () => {
     component: null,
     icon: null,
     title: 'app.base.root',
+    realm: 'admin',
     meta: {
       order: 1,
       ternal: 'none',
@@ -177,8 +182,8 @@ describe('reshapeCollection —— sys_menu（meta 拍平）', () => {
     const { rows } = reshapeCollection('sys_menu', [menuDoc({})])
     const row = first(rows)
     expect(row).not.toHaveProperty('meta')
-    // 29 列 = 菜单自身 8 + meta 拍平 17 + id/created_at/updated_at
-    expect(Object.keys(row)).toHaveLength(29)
+    // 30 列 = 菜单自身 8 + realm + meta 拍平 17 + id/created_at/updated_at
+    expect(Object.keys(row)).toHaveLength(30)
     expect(row.sort_order).toBe(1)
     expect(row.is_show).toBe(true)
     expect(row.cache).toBe(false)
@@ -205,6 +210,7 @@ describe('reshapeCollection —— sys_role', () => {
       {
         _id: ROLE_ID,
         roleName: 'visitor',
+        realm: 'admin',
         description: null,
         order: 2,
         menus: [MENU_ID],

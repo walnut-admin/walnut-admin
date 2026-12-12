@@ -152,14 +152,17 @@ describe('规则集 —— 起步集合不许被悄悄删空', () => {
     expect(ruleset.extends).toEqual([['spectral:oas', 'off']])
   })
 
-  it('起步的 7 条规则都在（删一条就少一道判据，必须有意为之并改这条用例）', () => {
+  it('起步的 10 条规则都在（删一条就少一道判据，必须有意为之并改这条用例）', () => {
     expect(Object.keys(ruleset.rules ?? {}).sort()).toEqual(
       [
         'contract-operation-description',
+        'contract-operation-guards-extension',
         'contract-operation-id-pattern',
         'contract-operation-response-200',
         'contract-operation-response-200-content',
         'contract-operation-response-200-schema',
+        'contract-permission-extension-shape',
+        'contract-role-extension-shape',
         'oas3-schema',
         'operation-operationId-unique',
       ].sort(),

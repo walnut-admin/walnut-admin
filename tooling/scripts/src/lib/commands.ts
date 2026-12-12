@@ -848,6 +848,20 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-db-credential-check'],
   },
   {
+    id: 'db:audit:junctions',
+    group: '数据库',
+    label: '只读审计：非内置账号的 root/developer junction',
+    why: 'safe role 只能由 seed/DB 维护；历史遗留的普通账号 root/developer 绑定先要看得见。命令只查询出表，不写库、不删数据。',
+    argv: ['exec', 'walnut-db-audit-junctions'],
+  },
+  {
+    id: 'auth:cleanup:legacy',
+    group: '数据库',
+    label: '存量跨端/跨域会话清理（本地先构建；默认 dry-run，--apply --yes 才撤销）',
+    why: '强制开关打开后，存量 RT 行不会自己消失：dry-run 先分类（行 realm × 用户 realm / 端映射），核对后再 --apply --yes 撤销 RT 行 + 删 Redis 会话键；撤销不可逆，所以默认只读且 apply 必须显式确认。生产镜像用 docker compose exec backend node dist/apps/cli/src/auth-session-maintenance.js（不跑 pnpm/nest）。账本见 plans/auth-r1-production-hardening-plan.md 的上线 / 回滚 runbook。',
+    argv: ['-C', 'apps/server', 'auth:sessions:maintenance:dev'],
+  },
+  {
     id: 'db:export:pg',
     group: '数据库',
     label: 'PG → 历史导出形态 Extended JSON',

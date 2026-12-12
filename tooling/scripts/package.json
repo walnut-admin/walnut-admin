@@ -35,6 +35,7 @@
     "walnut-contract-lint": "./bin/contract-lint.ts",
     "walnut-contract-permissions": "./bin/contract-permissions.ts",
     "walnut-contract-routes": "./bin/contract-routes.ts",
+    "walnut-db-audit-junctions": "./bin/db-audit-junctions.ts",
     "walnut-db-credential-check": "./bin/db-credential-check.ts",
     "walnut-db-export-pg": "./bin/db-export-pg.ts",
     "walnut-db-seed-pg": "./bin/db-seed-pg.ts",
