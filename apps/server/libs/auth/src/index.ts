@@ -15,14 +15,22 @@ export * from './auth.service'
 export * from './dto/auth.dto'
 export * from './dto/identity.dto'
 
+export * from './modules/admission/index'
+
 export * from './modules/audit/audit.module'
 export * from './modules/audit/auth-audit.service'
 
 export * from './modules/client/client-context'
+export * from './modules/client/client-policy-admin.service'
+export * from './modules/client/client-policy.diagnostics'
+export * from './modules/client/client-policy.env'
 export * from './modules/client/client-policy.service'
+export * from './modules/client/client-policy.validation'
 export * from './modules/client/client.module'
 export * from './modules/client/entity/client-policy.entity'
 export * from './modules/client/repo/client-policy.repo.service'
+
+export * from './modules/context/index'
 
 export * from './modules/cookie/cookie.module'
 export * from './modules/cookie/cookie.service'
@@ -34,6 +42,14 @@ export * from './modules/google/google.strategy'
 export * from './modules/jwt/access-payload.validator'
 export * from './modules/jwt/jwt-access.guard'
 export * from './modules/jwt/jwt-access.strategy'
+
+// 扫码登录 / 本机桌面端一键登录共享的 login intent 纯状态机（Q0；无 HTTP / 限流 / 审计）
+export * from './modules/login-intent/index'
+
+export * from './modules/maintenance/session-maintenance.basic.repository'
+export * from './modules/maintenance/session-maintenance.dto'
+export * from './modules/maintenance/session-maintenance.module'
+export * from './modules/maintenance/session-maintenance.service'
 
 export * from './modules/mfa/mfa.dto'
 export * from './modules/mfa/mfa.module'
@@ -54,6 +70,7 @@ export * from './modules/opaque/admin/opaque.admin.service'
 export * from './modules/opaque/core/opaque.core.module'
 export * from './modules/opaque/core/opaque.core.service'
 export * from './modules/opaque/opaque.module'
+export * from './modules/opaque/user/opaque.user.login.setting.service'
 export * from './modules/opaque/user/opaque.user.module'
 export * from './modules/opaque/user/opaque.user.service'
 export * from './modules/opaque/user/opaque.user.strategy'
@@ -97,5 +114,11 @@ export * from './modules/shared/shared.service'
 export * from './modules/shared/welcome/welcome.module'
 export * from './modules/shared/welcome/welcome.service'
 
+// 小程序 per-session 签名密钥（SignGuard native 分支 / 登录签发 / 换绑撤销）
+export * from './modules/sign/index'
+
 export * from './modules/signout/signout.module'
 export * from './modules/signout/signout.service'
+
+// 小程序微信（app realm）：登录 / 手机号 quick-verify / 绑定
+export * from './modules/wechat/index'

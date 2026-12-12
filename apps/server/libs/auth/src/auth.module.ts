@@ -2,10 +2,14 @@ import { Module } from '@nestjs/common'
 
 import { SysMenuSharedModule } from '@walnut-server/system'
 import { AuthService } from './auth.service'
+import { AuthAdmissionModule } from './modules/admission/auth-policy.module'
 import { AuthAuditModule } from './modules/audit/audit.module'
 import { AuthClientModule } from './modules/client/client.module'
+import { AuthContextModule } from './modules/context/auth-context.module'
 import { AuthGoogleModule } from './modules/google/google.module'
 import { JwtAccessTokenStrategy } from './modules/jwt/jwt-access.strategy'
+import { AuthLoginIntentModule } from './modules/login-intent/login-intent.module'
+import { SessionMaintenanceModule } from './modules/maintenance/session-maintenance.module'
 import { AuthMfaModule } from './modules/mfa/mfa.module'
 import { OAuthGiteeModule } from './modules/oauth/gitee/gitee.module'
 import { OAuthGitHubModule } from './modules/oauth/github/github.module'
@@ -16,6 +20,7 @@ import { AuthSessionManagementModule } from './modules/session/session-managemen
 import { AuthSessionModule } from './modules/session/session.module'
 import { AuthSharedModule } from './modules/shared/shared.module'
 import { AuthSignoutModule } from './modules/signout/signout.module'
+import { AuthWechatModule } from './modules/wechat/wechat.module'
 
 /**
  * auth 域的聚合模块：app 的 `modules/auth/auth.module.ts` 只 import 本聚合 +
@@ -29,10 +34,17 @@ import { AuthSignoutModule } from './modules/signout/signout.module'
     AuthAuditModule,
     AuthSignoutModule,
 
+    // 请求级 AuthContext（K0：writer 纯函数 + 空聚合模块，零 provider）
+    AuthContextModule,
+
+    // 准入 PDP（K1 骨架）：RealmGuard 与刷新入口共享同一决策函数
+    AuthAdmissionModule,
+
     AuthClientModule,
     SysMenuSharedModule,
     AuthSessionModule,
     AuthSessionManagementModule,
+    SessionMaintenanceModule,
     AuthSharedModule,
 
     AuthRefreshModule,
@@ -40,6 +52,12 @@ import { AuthSignoutModule } from './modules/signout/signout.module'
     AuthGoogleModule,
     AuthOpaqueModule,
     AuthMfaModule,
+
+    // 小程序微信（app realm）：登录 / 手机号 quick-verify / 绑定 / signKey
+    AuthWechatModule,
+
+    // 扫码登录 / 本机桌面端一键登录共享的 login intent 纯状态机（Q0）
+    AuthLoginIntentModule,
 
     // https://gitee.com/oauth/applications
     OAuthGiteeModule,
@@ -49,17 +67,22 @@ import { AuthSignoutModule } from './modules/signout/signout.module'
   providers: [AuthService, JwtAccessTokenStrategy],
   exports: [
     AuthService,
+    AuthAdmissionModule,
+    AuthContextModule,
     AuthClientModule,
     AuthSignoutModule,
     SysMenuSharedModule,
     AuthSessionModule,
     AuthSessionManagementModule,
+    SessionMaintenanceModule,
     AuthSharedModule,
     AuthRefreshModule,
     OtpModule,
     AuthGoogleModule,
     AuthOpaqueModule,
     AuthMfaModule,
+    AuthWechatModule,
+    AuthLoginIntentModule,
     OAuthGiteeModule,
     OAuthGitHubModule,
   ],
