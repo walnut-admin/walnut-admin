@@ -855,6 +855,20 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-db-audit-junctions'],
   },
   {
+    id: 'db:audit:login-identifiers',
+    group: '数据库',
+    label: '只读审计：登录手机号/邮箱 canonical 化（重复组 / 待改行）',
+    why: 'admin 存量 value/valueHash 是原文（大小写 / +86 / 分隔符），app 规范化后会各建一个账号并绕过 40137。先 audit 看重复组，owner 人工处理后再 migrate；本命令只读、只打印 user id / hash 前 12 位，不打印明文。计划 auth-app-realm-otp-plan §3.9 / §8.1 step 0。',
+    argv: ['exec', 'walnut-db-audit-login-identifiers'],
+  },
+  {
+    id: 'db:migrate:login-identifiers',
+    group: '数据库',
+    label: '一次性迁移：登录手机号/邮箱 canonical 化（默认 dry-run；--apply --yes 才写）',
+    why: '重写 value（重新 AES-GCM）/ valueHash / maskedValue，password 行不动。重复组 / 无法解密或规范化的行 / 写失败都 abort（回滚），不静默挑一行；apply 必须显式 --pg-db 与 --yes，事务内加表锁重读重算，审计后数据变化也 abort。',
+    argv: ['exec', 'walnut-db-migrate-login-identifiers'],
+  },
+  {
     id: 'auth:cleanup:legacy',
     group: '数据库',
     label: '存量跨端/跨域会话清理（本地先构建；默认 dry-run，--apply --yes 才撤销）',

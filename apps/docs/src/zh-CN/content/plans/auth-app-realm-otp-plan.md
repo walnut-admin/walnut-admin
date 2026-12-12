@@ -500,14 +500,39 @@ export declare function normalizeLoginIdentifier(
 - **所有登录身份的写/查都必须经过它**：app OTP send/verify、app 密码登录、admin
   `SysUserIdentityService.check/bind`、admin OTP、微信手机号路径、迁移脚本。只改 app 侧
   是最危险的半成品。
-- **存量审计（B2 前置，只读）**：用 Nest standalone context 复用
-  `SysUserIdentitySharedService.decryptValue` + `generateValueHash`，遍历
+- **存量审计（B2 前置，只读）**：用与 `SysUserIdentitySharedService.decryptValue` +
+  `generateValueHash` 同口径的解密 / 规范化 / 哈希（tooling 侧镜像，parity 测试对拍），遍历
   `phoneNumber`/`emailAddress` + `purpose='login'` 行：解密 → normalize → 重新 hash → 按
   canonical hash 分组。输出重复组（同一 canonical hash 挂多个 user / 跨 realm）与待改行数；
   **只打印摘要，不打印明文**。重复组不自动合并，交 owner 按 §13 Q11 决定。
 - **存量迁移（审计通过后）**：一次性命令/迁移把上述行的 `value`（重新 AES-GCM 加密）、
   `valueHash`、`maskedValue` 改成 canonical；`password` 行不动。遇到重复组或写失败立即
   abort，不静默挑一行；迁移前备份受影响行（或整表快照）。
+- **审计 / 迁移命令（tooling，B2 上线前置）**：实现在
+  `tooling/scripts/src/db/login-identifier-migration.ts`，命令表 id 为
+  `db:audit:login-identifiers` / `db:migrate:login-identifiers`。两者都**必须**用
+  `--pg-db <target>` 显式指定目标库（不默认连 env 里的 dev 库）；`--env-file` 只用来取
+  `USER_ID_ENCRYPTION_KEY` / `USER_ID_HASH_SALT`（与 `db:credential-check` 同口径）：
+
+  ```bash
+  pnpm walnut db:audit:login-identifiers --pg-db <target>
+  pnpm walnut db:migrate:login-identifiers --pg-db <target>                 # dry-run
+  pnpm walnut db:migrate:login-identifiers --pg-db <target> --apply --yes   # 真写
+  ```
+
+  - audit 按 `type + canonicalHash` 分组：输出总行数 / 待改 / 无变化 / 无法处理、待改行的
+    `userId + currentHash → canonicalHash`、重复组（user id / realm / hash 前 12 位）与冲突
+    摘要；**不打印明文、密文或 maskedValue**。
+  - **先 audit，重复组人工处理后再 apply**：同一 canonical hash 挂多行（跨 user / 跨 realm）
+    时 audit 非 0 退出；migrate 在进事务前就 abort，不静默挑一行。无法解密 / 无法规范化的
+    行同样 abort，交 owner 按 §13 Q11 处理。
+  - apply 在单事务内 `LOCK TABLE sys_user_identity IN SHARE ROW EXCLUSIVE` 重读重算；与审计
+    快照不一致、重复组、脏行、写失败（含 23505）都回滚。只改 `value`（重新 AES-GCM）/
+    `value_hash` / `masked_value` / `updated_at`，`password` 行不在 SELECT / UPDATE 范围。
+  - 命令**不自动备份**：apply 前按上一条做受影响行 / 整表快照（事务只保证本次不半写）。
+  - 迁移后重跑 audit，待改应为 0；`login-identifier.ts` 的 legacy 兼容索引 / alias 只保留
+    回滚窗口，验收以 canonical 唯一为准。
+
 - **过渡期 alias（迁移完成前 / 回滚窗口）**：
   - repo 增加 `findByValueHashes(type, purpose, hashes)`（`IN` 查询，走
     `idx_identity_type_hash`）；alias 集合 = canonical + 旧格式变体（email：原串、trim、
@@ -1129,8 +1154,9 @@ OTP 登录 → POST /auth/app/password/reauth/otp/send {type}
 
 ### 8.1 上线顺序
 
-0. **标识规范化**：先跑 §3.9 的只读审计；重复组交 owner 处理，再跑 canonical 迁移
-   （`value` 重加密 + `valueHash`/`maskedValue` 重写）。这一步在 app OTP 开放前完成。
+0. **标识规范化**：先跑 `pnpm walnut db:audit:login-identifiers --pg-db <target>`；重复组交 owner
+   人工处理后再跑 `pnpm walnut db:migrate:login-identifiers --pg-db <target> --apply --yes`
+   （默认 dry-run；口径见 §3.9）。这一步在 app OTP 开放前完成；命令不默认连 dev 库。
 1. 迁移/seed：`app.auth.password`（B4）、`app.auth.phone` / `app.auth.email` 的
    `dailyLimit: 0`；`sys_log_auth` CHECK 加 `password`（B4）；`sys_auth_type` 加 `password`
    （`sys_dict_data` + `sys_locale` 的 `dict.sys_auth_type.password` 两种语言）。
@@ -1449,8 +1475,9 @@ pnpm prepush
 - `apps/server/libs/identity/src/user_identity/repo/user_identity.repo.service.ts`：
   `findByValueHashes`（alias）、必要时 `insertIdentityOnConflictDoNothing`。
 - `packages/platform-any/utils-core/src/**`：`normalizeLoginIdentifier` 纯函数 + 测试。
-- 存量规范化：`apps/server/apps/api/migrations/**` 或 server 一次性命令（审计/迁移，
-  见 §3.9；不是表结构变更，但要在 B2 发布前跑完）。
+- 存量规范化：`tooling/scripts/src/db/login-identifier-migration.ts` 的
+  `db:audit:login-identifiers` / `db:migrate:login-identifiers`（审计/迁移见 §3.9；
+  不是表结构变更，但要在 B2 发布前跑完）。
 - `apps/server/libs/exceptions/src/business/auth.ts`：40137 异常 + 50001 复用。
 - `apps/server/libs/app-domain/src/error/error.controller.ts`：ErrorMap 40137。
 - `apps/server/apps/api/test/api/app/error/error.api-spec.ts`：手抄码表 40137。
