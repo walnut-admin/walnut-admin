@@ -21,6 +21,10 @@ declare global {
       /** 可选：Redis 键前缀（默认 WALNUT_CACHE；集成测试用 run 前缀） */
       APP_CACHE_PREFIX: string
 
+      /* 可选：/internal/metrics（默认关闭；启用时 token >= 32 字符，只放部署密钥） */
+      METRICS_ENABLED?: string
+      METRICS_TOKEN?: string
+
       APP_I18N_FALLBACK: string
 
       APP_NAME: string
@@ -55,10 +59,41 @@ declare global {
       AUTH_WEBAUTHN_RPID: string
       AUTH_WEBAUTHN_ORIGIN: string
 
+      /* 可选：已信任设备保留天数（默认 30；正整数） */
+      AUTH_DEVICE_TRUST_DAYS: string
+
+      /* 可选：多端强制开关（0/1/true/false；未设置 = 观察模式） */
+      AUTH_CLIENT_ENFORCE?: string
+      AUTH_REALM_ENFORCE?: string
+      /* 可选：生产显式豁免「两开关都未设置」的启动闸（1/true 才生效） */
+      AUTH_ALLOW_OBSERVE_IN_PROD?: string
+      /* 可选：路由准入模式（observe 默认 / entry / all / default-deny；不从旧开关推导） */
+      AUTH_ADMISSION_MODE?: string
+      /* 可选：RT reuse 宽限（秒，0 = 无宽限） */
+      AUTH_RT_REUSE_GRACE_SECONDS: string
+      /* 可选：DB 无策略行时的端级兜底（最大会话数 / 新登录策略 / 替换范围） */
+      AUTH_CLIENT_MAX_SESSIONS: string
+      AUTH_CLIENT_ON_NEW_LOGIN: string
+      AUTH_CLIENT_REPLACE_SCOPE: string
+      /* 可选：绝对上限兜底（秒） */
+      AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN: string
+      AUTH_DEFAULT_ABSOLUTE_TTL_APP: string
+
+      /* 可选：小程序微信通道（缺失时该通道不可用，不影响服务启动） */
+      WECHAT_MINIAPP_APPID: string
+      WECHAT_MINIAPP_SECRET: string
+      WECHAT_MINIAPP_API_BASE_URL: string
+      WECHAT_MINIAPP_TIMEOUT_MS: string
+
       JWT_ACCESS_TOKEN_SECRET: string
       JWT_ACCESS_TOKEN_EXPIRE: string
+      /* 2A key ring：当前 kid（未设置 = default）与历史 key 列表（kid:secret;kid:secret） */
+      JWT_ACCESS_TOKEN_KID: string
+      JWT_ACCESS_TOKEN_PREVIOUS_KEYS: string
       JWT_REFRESH_TOKEN_SECRET: string
       JWT_REFRESH_TOKEN_EXPIRE: string
+      JWT_REFRESH_TOKEN_KID: string
+      JWT_REFRESH_TOKEN_PREVIOUS_KEYS: string
 
       AUTH_OPAQUE_SECRET: string
 

@@ -38,6 +38,13 @@ export class AuthSessionItemDTO {
   @WalnutAdminDecoratorFieldDate({ swaggerOptions: { required: false, nullable: true } })
   absoluteExpiresAt: Date | null
 
+  /**
+   * 墓碑语义：RT 行的撤销原因（`revoke_reason`）。现役行恒为 null；客户端可据此
+   * 区分「自然过期 / 被顶 / 被踢 / 改密 / 设备封禁」，与刷新错误 `meta.revokeReason` 同源。
+   */
+  @WalnutAdminDecoratorFieldString({ swaggerOptions: { required: false, nullable: true } })
+  revokeReason: string | null
+
   @WalnutAdminDecoratorFieldBoolean({})
   current: boolean
 }

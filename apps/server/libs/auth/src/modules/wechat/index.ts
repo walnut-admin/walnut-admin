@@ -1,0 +1,6 @@
+export * from './wechat-api.service'
+export * from './wechat-auth.service'
+export * from './wechat-phone.util'
+export * from './wechat-ticket.service'
+export * from './wechat.module'
+export * from './wechat.setting.service'

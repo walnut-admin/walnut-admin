@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildSignRaw, splitPathAndQuery, stripApiPrefix } from '../sign-raw'
+import { buildSignRaw, MINIAPP_SIGN_UA, splitPathAndQuery, stripApiPrefix } from '../sign-raw'
 
 /**
  * fixture 一致性测试：期望串取自上收前**两端现行实现**在同一组输入上的逐字节产出
@@ -136,5 +136,27 @@ describe('路径预处理', () => {
     expect(stripApiPrefix('/w/v1/system/user/me', 'w', 1)).toBe('/system/user/me')
     expect(stripApiPrefix('/w/v1', 'w', 1)).toBe('/')
     expect(stripApiPrefix('/other/path', 'w', 1)).toBe('/other/path')
+  })
+})
+
+/**
+ * 小程序签名通道的固定 UA 段：wx.request 的 UA 与 wx.getRendererUserAgent() 不保证一致，
+ * 双端必须用同一常量进 raw —— 这个字符串一旦漂移，服务端算出的签名与小程序的会分叉。
+ */
+describe('miniapp 签名 UA 固定段（MINIAPP_SIGN_UA）', () => {
+  it('是固定值，且能进 buildSignRaw 的 ua 段', () => {
+    expect(MINIAPP_SIGN_UA).toBe('walnut-miniapp')
+    expect(
+      buildSignRaw({
+        method: 'POST',
+        path: '/auth/wechat/status',
+        body: { a: 1 },
+        timestamp: 1767225600123,
+        nonce: '0123456789abcdef0123456789abcdef',
+        ua: MINIAPP_SIGN_UA,
+      }),
+    ).toBe(
+      'POST|/auth/wechat/status|a=1|timestamp=1767225600123|nonce=0123456789abcdef0123456789abcdef|ua=walnut-miniapp',
+    )
   })
 })

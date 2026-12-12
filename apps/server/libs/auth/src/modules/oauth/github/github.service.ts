@@ -23,6 +23,7 @@ import {
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import { LocaleType } from '@walnut/contract'
 import { DataSource } from 'typeorm'
+import { digestLogIdentifier } from '../../shared/log-privacy'
 import { SharedWelcomeService } from '../../shared/welcome/welcome.service'
 
 @Injectable()
@@ -67,7 +68,9 @@ export class OAuthGitHubService {
         )
 
         if (existingBinding) {
-          this.logger.log(`GitHub user ${githubUserId} login with existing binding`)
+          this.logger.log(
+            `GitHub user ${digestLogIdentifier(githubUserId)} login with existing binding`,
+          )
 
           // GitHub account already bound, return the associated user
           const user = await this.sysUserRepoService.findUserByUserId(
@@ -137,7 +140,7 @@ export class OAuthGitHubService {
     deviceId: string,
     em: EntityManager,
   ): Promise<IWalnutAdminAccessTokenPayload> {
-    this.logger.log(`Creating new user from GitHub: ${email}`)
+    this.logger.log(`Creating new user from GitHub: ${digestLogIdentifier(email)}`)
 
     // Create new user
     const result =

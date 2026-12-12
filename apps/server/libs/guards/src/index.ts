@@ -1,11 +1,11 @@
 /**
  * guard / decorator / interceptor 装配层 barrel。三个目录按「请求管线默认件」的同一内聚标准收在这里，不再拆小 lib：
- * - `guards/`：16 个 guard（env / functional / throttler / visitor / roles / permission /
- * auth / device / lock / mfa / capability / risk / sensitive / security / ip / sign）；
+ * - `guards/`：17 个 guard（env / functional / throttler / visitor / roles / permission /
+ * auth / device / lock / mfa / capability / risk / realm / sensitive / security / ip / sign）；
  * - `decorators/`：cookie / user / crypto / response / cache / dataScope / functional /
- * hasPermission / hasRole / log.auth；
+ * hasPermission / hasRole / log.auth / auth（K2 准入元数据）；
  * - `interceptors/`：ALS / success / loose / encrypt / decrypt。
- * passport mixin guard 与 11 个 APP_GUARD / 2 个 APP_INTERCEPTOR 的顺序留在 app 组合根
+ * passport mixin guard 与 12 个 APP_GUARD / 2 个 APP_INTERCEPTOR 的顺序留在 app 组合根
  * （顺序是安全语义）。依赖方向单向：本 lib → auth/security/identity/system/cache/ip。
  */
 export * from './authorization/authorization.module'
@@ -13,6 +13,8 @@ export * from './authorization/authorization.port'
 export * from './authorization/permission-matcher'
 export * from './authorization/rbac-authorization.provider'
 
+export * from './context/auth-context.memo'
+export * from './decorators/auth.decorator'
 export * from './decorators/cache.decorator'
 export * from './decorators/cookie.decorator'
 export * from './decorators/crypto.decorator'
@@ -21,7 +23,9 @@ export * from './decorators/functional.decorator'
 export * from './decorators/hasPermission.decorator'
 export * from './decorators/hasRole.decorator'
 export * from './decorators/log.auth.decorator'
+export * from './decorators/nativePreAuth.decorator'
 export * from './decorators/response.decorator'
+
 export * from './decorators/user.decorator'
 
 export * from './guards/auth.guard'
@@ -36,16 +40,19 @@ export * from './guards/ip.guard'
 export * from './guards/lock.guard'
 export * from './guards/mfa.guard'
 export * from './guards/permission.guard'
+export * from './guards/realm.guard'
 export * from './guards/risk.guard'
 export * from './guards/risk.sensitivity'
 export * from './guards/roles.guard'
 export * from './guards/security.guard'
+export * from './guards/sensitive-target.guard'
 export * from './guards/sensitive.guard'
 export * from './guards/sign.guard'
 export * from './guards/throttler.guard'
 export * from './guards/visitor.guard'
 
 export * from './interceptors/request/als.interceptor'
+export * from './interceptors/request/auth-context-finalize.interceptor'
 export * from './interceptors/request/decrypt.interceptor'
 export * from './interceptors/response/encrypt.interceptor'
 export * from './interceptors/response/loose.interceptor'

@@ -85,9 +85,20 @@ class FakeRefreshRepo {
     userId: string,
     em?: EntityManager,
     options?: unknown,
+    clientType?: string,
   ) {
-    this.record('findActiveByDeviceIdAndUserId', [deviceId, userId, em, options])
+    this.record('findActiveByDeviceIdAndUserId', [deviceId, userId, em, options, clientType])
     return this.active
+  }
+
+  async revokeExpiredByDeviceIdAndUserId(
+    userId: string,
+    deviceId: string,
+    em?: EntityManager,
+    clientType?: string,
+  ) {
+    this.record('revokeExpiredByDeviceIdAndUserId', [userId, deviceId, em, clientType])
+    return 0
   }
 
   async findByDeviceIdAndUserId(
@@ -123,9 +134,7 @@ class FakeRefreshRepo {
   }
 }
 
-function createService() {
-  const repo = new FakeRefreshRepo()
-
+function createService(repo: FakeRefreshRepo = new FakeRefreshRepo()) {
   const generateJTI = vi.fn(async () => 'jti-new')
   const generateJwtRefreshToken = vi.fn(async (jti: string) => `rt:${jti}`)
   const getRefreshTokenExpireSeconds = vi.fn(() => 3600)
@@ -177,6 +186,7 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
       USER_ID,
       EM,
       { lock: true },
+      'admin-web',
     ])
   })
 
@@ -263,6 +273,109 @@ describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () 
     await expect(service.getTokenByJti('missing')).rejects.toBeInstanceOf(
       WalnutAdminExceptionRefreshTokenExpired,
     )
+  })
+})
+
+/**
+ * 过期但未 purge 的行仍是 revoked=false，会同时命中应用层现役判定与 DB 部分唯一索引。
+ * 读腿排除过期行后，写腿必须先撤销这些行，否则 INSERT 仍撞 23505 → 40109。
+ * fake 同时模拟两件事：读腿只看未过期行；唯一索引只认 revoked=false。
+ */
+class ExpiredUnpurgedRowRepo extends FakeRefreshRepo {
+  readonly rows: AuthRefreshTokenEntity[] = [
+    activeToken({ expiredAt: new Date(Date.now() - 60_000) }),
+  ]
+
+  readonly revokedExpired: unknown[][] = []
+
+  override async findActiveByDeviceIdAndUserId(
+    deviceId: string,
+    userId: string,
+    _em?: EntityManager,
+    _options?: unknown,
+    clientType?: string,
+  ) {
+    return (
+      this.rows.find(
+        (row) =>
+          row.deviceId === deviceId &&
+          row.userId === userId &&
+          row.clientType === clientType &&
+          !row.revoked &&
+          row.expiredAt > new Date(),
+      ) ?? null
+    )
+  }
+
+  override async revokeExpiredByDeviceIdAndUserId(
+    userId: string,
+    deviceId: string,
+    em?: EntityManager,
+    clientType?: string,
+  ) {
+    this.revokedExpired.push([userId, deviceId, em, clientType])
+    let affected = 0
+    for (const row of this.rows) {
+      if (
+        row.userId === userId &&
+        row.deviceId === deviceId &&
+        row.clientType === clientType &&
+        !row.revoked &&
+        row.expiredAt <= new Date()
+      ) {
+        row.revoked = true
+        affected += 1
+      }
+    }
+    return affected
+  }
+
+  override async create(data: object, _em?: EntityManager) {
+    const patch = data as Partial<AuthRefreshTokenEntity>
+    // 部分唯一索引 (user_id, device_id, client_type) WHERE revoked = false：
+    // 过期未撤销行同样占位。
+    const conflict = this.rows.some(
+      (row) =>
+        row.userId === patch.userId &&
+        row.deviceId === patch.deviceId &&
+        row.clientType === patch.clientType &&
+        !row.revoked,
+    )
+    if (conflict) {
+      throw pgUniqueViolation('uq_rt_active_device_user')
+    }
+
+    const row = activeToken({ ...patch, revoked: false, revokeReason: null })
+    this.rows.push(row)
+    return row
+  }
+}
+
+describe('refresh generateRefreshToken：过期未 purge 行不阻断重登（P1-4）', () => {
+  it('已过期但未撤销的同设备行：先撤销过期行，再签发新行（不抛 40109）', async () => {
+    const repo = new ExpiredUnpurgedRowRepo()
+    const { service } = createService(repo)
+
+    await expect(service.generateRefreshToken(USER_ID, DEVICE_ID, SESSION_ID, EM)).resolves.toBe(
+      'jti-new',
+    )
+
+    expect(repo.revokedExpired).toEqual([[USER_ID, DEVICE_ID, EM, 'admin-web']])
+    // 过期行被撤销（让出唯一索引），新会话仍未撤销
+    expect(repo.rows.filter((row) => row.revoked)).toHaveLength(1)
+    expect(repo.rows.find((row) => row.jti === 'jti-new')?.revoked).toBe(false)
+  })
+
+  it('未过期现役行仍触发 40109，且不会为了插入而撤销它', async () => {
+    const repo = new ExpiredUnpurgedRowRepo()
+    repo.rows.push(activeToken({ jti: 'jti-live', expiredAt: new Date(Date.now() + 60_000) }))
+    const { service } = createService(repo)
+
+    await expect(
+      service.generateRefreshToken(USER_ID, DEVICE_ID, SESSION_ID, EM),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionDuplicateSignIn)
+    // 现役行必须原样保留：登录链只清理「已过期」行。
+    expect(repo.revokedExpired).toEqual([])
   })
 })
 

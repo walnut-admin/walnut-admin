@@ -1,5 +1,6 @@
 import type { ExecutionContext } from '@nestjs/common'
 import type { MockInstance } from 'vitest'
+import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminExceptionRiskUnavailable } from '@walnut-server/exceptions/base/406'
 import {
@@ -272,6 +273,26 @@ describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安
       status: true,
     }))
 
+    const policy = new AuthPolicyService(
+      {
+        get: (key: string) =>
+          key === 'auth.admission.obligations'
+            ? 'legacy'
+            : key === 'auth.admission.mode'
+              ? 'observe'
+              : undefined,
+      } as never,
+      {
+        resolveByClientType,
+        resolveWithMeta: vi.fn(async (clientType: string) => ({
+          policy: await resolveByClientType(clientType),
+          readFailed: false,
+          source: 'default',
+          version: 0,
+        })),
+      } as never,
+    )
+
     const guard = new WalnutAdminGuardCap(
       { getAllAndOverride: () => false } as never,
       {
@@ -282,7 +303,7 @@ describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安
         setCapTokenCache: vi.fn(async () => undefined),
       } as never,
       { markChallengeHandled: vi.fn(async () => undefined) } as never,
-      { resolveByClientType } as never,
+      policy,
     )
 
     return { guard, resolveByClientType }

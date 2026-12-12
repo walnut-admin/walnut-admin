@@ -1,27 +1,32 @@
 import type { CallHandler, ExecutionContext, NestInterceptor } from '@nestjs/common'
-import { Injectable } from '@nestjs/common'
+import type { IWalnutAdminDataScopeDescriptor } from '@walnut-server/db'
+import type { IWalnutAdminAuthorizationProvider } from '../../authorization/authorization.port'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { ALSRequestService } from '@walnut-server/als'
 import { buildWalnutDataScopeRlsSettings, DataScopeService } from '@walnut-server/system'
 import { Observable } from 'rxjs'
+import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../../authorization/authorization.port'
 import { WALNUT_DATA_SCOPE_SYSTEM_CHANNEL_METADATA_KEY } from '../../decorators/dataScope.decorator'
 
 /**
- * 请求级 ALS 上下文（数据权限一期扩展）。
- * 时序：全局 guard 链 → 本拦截器 → handler。JWT guard 已把 `request.user` 挂上，
- * 这里解析数据权限描述符（Redis 缓存优先）并连同 userId 一起种进 ALS；基类仓库
- * （libs/repository/src/pg-base.repository.ts）从 ALS 读 scope 注入行级谓词。
- * 为什么必须在拦截器而不是 guard：guard 先于拦截器执行，且登录链的前置查询
- * （sys_user/sys_device/user_device）不能带数据权限（否则断登录）。注册表因此只放
- * 业务表，系统表显式豁免（见 common/repository/data-scope.ts 豁免清单）。
- * 未登录请求（login/公开端点）也建 store 但不种描述符 —— 这类请求若触碰已注册业务表，基类会 fail-closed 抛错（不会静默按 ALL 放行）。
+ * 请求级 ALS 上下文（数据权限一期扩展）。时序：全局 guard → 本拦截器 → handler；
+ * JWT guard 已挂 request.user，这里解析描述符（Redis 缓存优先）连同 userId 种进 ALS，
+ * 基类仓库从 ALS 读 scope 注入行级谓词；注册表只放业务表（登录链不能带 scope）。
+ * R2-B5：描述符走 WALNUT_ADMIN_AUTHORIZATION_PROVIDER.getDataScope（AT 权威 realm/ct）；
+ * 端口抛错 → undefined → RLS anonymous（fail-closed），不静默 ALL。
+ * resolveUserDeptId 仍走 DataScopeService（RLS 的账号部门输入，不是授权决策）。
  */
 @Injectable()
 export class ALSRequestInterceptor implements NestInterceptor {
+  private readonly logger = new Logger(ALSRequestInterceptor.name)
+
   constructor(
     private readonly asyncContext: ALSRequestService,
     private readonly dataScopeService: DataScopeService,
     private readonly reflector: Reflector,
+    @Inject(WALNUT_ADMIN_AUTHORIZATION_PROVIDER)
+    private readonly authorizationProvider: IWalnutAdminAuthorizationProvider,
   ) {}
 
   async intercept(context: ExecutionContext, next: CallHandler<any>) {
@@ -35,9 +40,21 @@ export class ALSRequestInterceptor implements NestInterceptor {
     const userId = request?.user?.userId
     const hasUser = typeof userId === 'string' && userId !== ''
 
-    const [dataScope, userDeptId] = hasUser
+    const [dataScope, userDeptId]: [
+      IWalnutAdminDataScopeDescriptor | undefined,
+      string | null | undefined,
+    ] = hasUser
       ? await Promise.all([
-          this.dataScopeService.resolveForUser(userId),
+          // 端口失败 → anonymous（build 设置拿 undefined 时按 anonymous），不静默 ALL
+          this.authorizationProvider
+            .getDataScope(userId, request?.user?.realm, request?.user?.ct)
+            .catch((error: unknown) => {
+              this.logger.warn(
+                `authorization provider getDataScope failed for ${userId}; falling back to anonymous`,
+                error,
+              )
+              return undefined
+            }),
           this.dataScopeService.resolveUserDeptId(userId),
         ])
       : [undefined, undefined]
@@ -51,8 +68,11 @@ export class ALSRequestInterceptor implements NestInterceptor {
         context.getClass(),
       ]) === true
 
+    // fail-closed：system 通道只对**匿名**请求生效。已登录但描述符缺失（端口抛错 /
+    // 返回 undefined）必须落 anonymous —— 否则「登录用户 + 系统通道路由 + provider
+    // 故障」会把 RLS 天花板抬到 system（全放行），比匿名更危险。
     const rlsSettings = buildWalnutDataScopeRlsSettings(dataScope, userId, {
-      systemChannel,
+      systemChannel: systemChannel && !hasUser,
       userDeptId,
     })
 

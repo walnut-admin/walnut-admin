@@ -1,0 +1,280 @@
+import type { ExecutionContext } from '@nestjs/common'
+import type { IWalnutAdminClientPolicy } from '@walnut/contract'
+import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
+import {
+  createAuthContext,
+  setAuthContextDeclaration,
+  setAuthContextDevice,
+} from '@walnut-server/auth/modules/context/auth-context.writer'
+import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import {
+  WalnutAdminExceptionCapInteractionRequired,
+  WalnutAdminExceptionCapRefreshRequired,
+} from '@walnut-server/exceptions/business/auth'
+import { ClientType, getRealmByClientType } from '@walnut/contract'
+import { describe, expect, it, vi } from 'vitest'
+import { WalnutAdminGuardCap } from '../cap.guard'
+
+/**
+ * K3 · CapGuard 只读 `AuthPolicyService.evaluateCap` 的 decision：`@CapFree` 仍跳过；
+ * admin-web 缺 token → 40116/40117；native 四条件跳过；读失败不跳过；
+ * `@DeviceFree` 不写 verified；signout override 只收 native 声明端。
+ */
+
+const CAP_TOKEN = 'deadbeefcafe1234:cafebabedead5678'
+const DEVICE_ID = `d1_${'0123456789abcdef'.repeat(2)}`
+
+function clientPolicy(clientType: string): IWalnutAdminClientPolicy {
+  return {
+    realm: getRealmByClientType(clientType as never),
+    clientType: clientType as IWalnutAdminClientPolicy['clientType'],
+    allowConcurrent: true,
+    shareToken: false,
+    maxSessions: 5,
+    onNewLogin: 'reject',
+    replaceScope: 'same_client',
+    absoluteTtlSeconds: null,
+    requireDevice: true,
+    requireSign: true,
+    // 与 contract 默认一致：只有 admin-web 要求 CAP
+    requireCap: clientType === ClientType.ADMIN_WEB,
+    requireMfa: false,
+    status: true,
+  }
+}
+
+function createGuard(options: { capFree?: boolean; readFailed?: boolean }): WalnutAdminGuardCap {
+  const resolveWithMeta = vi.fn(async (clientType: string) => ({
+    policy: clientPolicy(clientType),
+    readFailed: options.readFailed ?? false,
+    source: 'default' as const,
+    version: 0,
+  }))
+
+  const policy = new AuthPolicyService(
+    {
+      get: (key: string) =>
+        key === 'auth.admission.obligations'
+          ? 'policy'
+          : key === 'auth.admission.mode'
+            ? 'observe'
+            : undefined,
+    } as never,
+    { resolveWithMeta, resolveByClientType: vi.fn() } as never,
+  )
+
+  return new WalnutAdminGuardCap(
+    { getAllAndOverride: () => options.capFree ?? false } as never,
+    {
+      runWithLock: vi.fn(async (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
+    } as never,
+    {
+      getCapTokenCache: vi.fn(async () => null),
+      setCapTokenCache: vi.fn(async () => undefined),
+    } as never,
+    { markChallengeHandled: vi.fn(async () => undefined) } as never,
+    policy,
+    // 构造参数只到 policy；下面用真实 request 提供声明 / 设备事实
+  )
+}
+
+function createContext(options: {
+  declaration?: string | null
+  deviceVerified?: boolean
+  method?: string
+  path?: string
+  capToken?: string
+  hasUser?: boolean
+  withAuth?: boolean
+  shouldChallenge?: boolean
+}): { context: ExecutionContext; request: Record<string, unknown> } {
+  const auth = createAuthContext({
+    requestId: 'cap-k3-spec',
+    method: options.method ?? 'GET',
+    path: options.path ?? '/v1/auth/permissions',
+  })
+
+  if (options.declaration !== undefined) {
+    const clientType = options.declaration
+    setAuthContextDeclaration(auth, {
+      clientType: clientType as never,
+      raw: clientType,
+      source: clientType === null ? 'none' : 'header',
+      valid: true,
+      derivedRealm: clientType === null ? 'admin' : getRealmByClientType(clientType as never),
+    })
+  }
+
+  if (options.deviceVerified === true) {
+    setAuthContextDevice(auth, {
+      deviceId: DEVICE_ID,
+      source: 'header',
+      verified: true,
+      state: 'active',
+    })
+  }
+
+  const request: Record<string, unknown> = {
+    isPostman: false,
+    method: options.method ?? 'GET',
+    path: options.path ?? '/v1/auth/permissions',
+    signedCookies:
+      options.capToken === undefined
+        ? {}
+        : { [WalnutAdminConstCookieKeys.CAPJS_TOKEN]: options.capToken },
+    risk: {
+      comprehensive: {
+        recommendation: {
+          shouldChallenge: options.shouldChallenge ?? false,
+          criticalFactors: [],
+        },
+      },
+    },
+    user:
+      options.hasUser === true
+        ? { userId: 'u1', sid: 'sid-1', ct: ClientType.ADMIN_WEB }
+        : undefined,
+    ...(options.withAuth === false ? {} : { auth }),
+  }
+
+  return {
+    request,
+    context: {
+      switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: () => function capK3SpecHandler() {},
+      getClass: () => class CapK3SpecController {},
+    } as unknown as ExecutionContext,
+  }
+}
+
+describe('cap guard · K3 policy decision', () => {
+  it('@CapFree ⇒ 跳过（不读 token / 不查 risk）', async () => {
+    const guard = createGuard({ capFree: true })
+    const { context } = createContext({ declaration: ClientType.ADMIN_WEB })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+  })
+
+  it('admin-web 无 CAP token ⇒ 40117（shouldChallenge=false 的无感刷新语义）', async () => {
+    const guard = createGuard({})
+    const { context } = createContext({ declaration: ClientType.ADMIN_WEB })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
+  })
+
+  it('admin-web 无 CAP token + shouldChallenge=true ⇒ 40116', async () => {
+    const guard = createGuard({})
+    const { context } = createContext({
+      declaration: ClientType.ADMIN_WEB,
+      shouldChallenge: true,
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapInteractionRequired,
+    )
+  })
+
+  it('native（miniapp）+ 设备已验证 + require_cap=false ⇒ 跳过 CAP', async () => {
+    const guard = createGuard({})
+    const { context, request } = createContext({
+      declaration: ClientType.MINIAPP,
+      deviceVerified: true,
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(request.auth).toMatchObject({ device: { verified: true } })
+  })
+
+  it('native（miniapp）+ 设备未验证 ⇒ 仍要求 CAP（40117）', async () => {
+    const guard = createGuard({})
+    const { context } = createContext({ declaration: ClientType.MINIAPP, deviceVerified: false })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
+  })
+
+  it('策略读取失败 ⇒ 不跳过（40117）', async () => {
+    const guard = createGuard({ readFailed: true })
+    const { context } = createContext({
+      declaration: ClientType.MINIAPP,
+      deviceVerified: true,
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
+  })
+
+  it('pOST /auth/signout + miniapp 声明 + 无设备事实（DeviceFree）⇒ 静态 override 跳过', async () => {
+    const guard = createGuard({})
+    const { context } = createContext({
+      declaration: ClientType.MINIAPP,
+      method: 'POST',
+      path: '/w/v1/auth/signout',
+      deviceVerified: false,
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+  })
+
+  it('pOST /auth/signout + admin-mobile 声明 ⇒ 仍要求 admin 档位（override 不覆盖）', async () => {
+    const guard = createGuard({})
+    const { context } = createContext({
+      declaration: ClientType.ADMIN_MOBILE,
+      method: 'POST',
+      path: '/w/v1/auth/signout',
+      deviceVerified: true,
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
+  })
+
+  it('signout 的 override 不外溢：miniapp 在普通端点仍要求 CAP', async () => {
+    const guard = createGuard({})
+    const { context } = createContext({
+      declaration: ClientType.MINIAPP,
+      method: 'GET',
+      path: '/w/v1/auth/permissions',
+      deviceVerified: false,
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
+  })
+
+  it('@DeviceFree 不写 verified：signout 跳过只来自静态 override，不是「设备已验证」', async () => {
+    // guard 侧：DeviceFree 由 DeviceGuard 处理（见 device.guard.spec「不写 device facts」）。
+    // 这里用「无 device facts」的请求直证 CapGuard 不会把缺失当已验证。
+    const guard = createGuard({})
+    const { context } = createContext({
+      declaration: ClientType.MINIAPP,
+      method: 'POST',
+      path: '/w/v1/auth/signout',
+      deviceVerified: false,
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(context.switchToHttp().getRequest()).toMatchObject({ auth: { device: null } })
+  })
+
+  it('合法 CAP token 路径仍工作：native 跳过不消费 token、admin-web 验证后放行', async () => {
+    const guard = createGuard({})
+    const { context } = createContext({
+      declaration: ClientType.ADMIN_WEB,
+      capToken: CAP_TOKEN,
+      hasUser: false,
+    })
+
+    // 真实 cap.js 验证会访问外部设施；这里仅证明「进入 token 校验」而不是策略跳过：
+    // 缓存命中（假 service 默认 null → 真验会失败），因此断言受控 40117 而非 500。
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
+  })
+})

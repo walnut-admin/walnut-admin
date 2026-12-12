@@ -1,4 +1,5 @@
 import type { ExecutionContext } from '@nestjs/common'
+import { createAuthContext } from '@walnut-server/auth/modules/context/auth-context.writer'
 import { AppTechCacheDeviceService, AppTechCacheService } from '@walnut-server/cache'
 import {
   WalnutAdminConstAppCacheKeys,
@@ -15,6 +16,7 @@ import {
   WalnutAdminExceptionDeviceLocked,
   WalnutAdminExceptionDeviceNotAcceptable,
 } from '@walnut-server/exceptions/base/406'
+import { WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardDevice } from '../device.guard'
@@ -166,6 +168,8 @@ interface IGuardEnvOptions {
   deviceFree?: boolean
   /** 请求 cookie 里的 DEVICE_ID（`undefined` = 没种这个 cookie） */
   cookieDeviceId?: string
+  /** 请求 header 里的 x-device-id（`undefined` = 不带；cookie 缺失时回落） */
+  headerDeviceId?: string
   /** 库里那一行（`null` = 库里没有这行，模拟 90 天 purge 之后） */
   deviceRow?: { locked: boolean; banned: boolean; active: boolean; ip: string | null } | null
   /** 缓存里已有状态（`undefined` = 缓存 miss） */
@@ -210,6 +214,10 @@ async function createEnv(options: IGuardEnvOptions = {}): Promise<IGuardEnv> {
 
   const cookie = vi.fn()
   const request: Record<string, unknown> = {
+    headers:
+      options.headerDeviceId === undefined
+        ? {}
+        : { [WalnutAdminConstAuthHeaderKeys.DEVICE_ID]: options.headerDeviceId },
     signedCookies:
       options.cookieDeviceId === undefined
         ? {}
@@ -217,6 +225,12 @@ async function createEnv(options: IGuardEnvOptions = {}): Promise<IGuardEnv> {
     realIp: options.realIp ?? CURRENT_IP,
     isPostman: options.isPostman ?? false,
     res: { cookie },
+    // K0：请求级 AuthContext 空壳（middleware 平时负责创建；单测直接挂上）
+    auth: createAuthContext({
+      requestId: 'device-guard-spec',
+      method: 'POST',
+      path: '/device-guard-spec',
+    }),
   }
 
   const context = {
@@ -524,5 +538,86 @@ describe('device guard：DEVICE_ID cookie 滑动续期窗口（P0-1）', () => {
     expect(env.cookie).toHaveBeenCalledTimes(1)
     const [, value] = env.cookie.mock.calls[0] as [string, string]
     expect(value).toBe(OTHER_DEVICE_ID)
+  })
+})
+
+describe('device guard：AuthContext device facts（K0 只写不读）', () => {
+  function deviceFactsOf(env: IGuardEnv): IWalnutAdminAuthDeviceFacts | null {
+    return (env.request.auth as IWalnutAdminAuthContext).device
+  }
+
+  it('cookie 校验全通过 ⇒ deviceId / source=cookie / verified=true / state=active', async () => {
+    const env = await createEnv({ cookieDeviceId: VALID_DEVICE_ID })
+
+    await expect(env.guard.canActivate(env.context)).resolves.toBe(true)
+
+    expect(deviceFactsOf(env)).toEqual({
+      deviceId: VALID_DEVICE_ID,
+      source: 'cookie',
+      verified: true,
+      state: 'active',
+    })
+  })
+
+  it('header 通道通过 ⇒ source=header（cookie 优先，缺失才回落）', async () => {
+    const env = await createEnv({ headerDeviceId: VALID_DEVICE_ID })
+
+    await expect(env.guard.canActivate(env.context)).resolves.toBe(true)
+
+    expect(deviceFactsOf(env)).toEqual({
+      deviceId: VALID_DEVICE_ID,
+      source: 'header',
+      verified: true,
+      state: 'active',
+    })
+  })
+
+  it('缺 deviceId ⇒ 40605，且不留下半写入（device 仍为 null）', async () => {
+    const env = await createEnv({ cookieDeviceId: undefined })
+
+    const error = await caught(env.guard.canActivate(env.context))
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionDeviceNotAcceptable)
+    expect(deviceFactsOf(env)).toBeNull()
+  })
+
+  it('封禁 / 锁定 ⇒ 40606 / 40607，且不留下半写入', async () => {
+    for (const [cached, exception] of [
+      [
+        { locked: false, banned: true, active: true, currentIp: CURRENT_IP },
+        WalnutAdminExceptionDeviceBanned,
+      ],
+      [
+        { locked: true, banned: false, active: true, currentIp: CURRENT_IP },
+        WalnutAdminExceptionDeviceLocked,
+      ],
+    ] as const) {
+      const env = await createEnv({ cookieDeviceId: VALID_DEVICE_ID, cached })
+
+      const error = await caught(env.guard.canActivate(env.context))
+
+      expect(error).toBeInstanceOf(exception)
+      expect(deviceFactsOf(env)).toBeNull()
+    }
+  })
+
+  it('@WalnutAdminGuardDeviceFree ⇒ 不做设备校验，也不写 device facts', async () => {
+    const env = await createEnv({ deviceFree: true, cookieDeviceId: VALID_DEVICE_ID })
+
+    await expect(env.guard.canActivate(env.context)).resolves.toBe(true)
+
+    expect(deviceFactsOf(env)).toBeNull()
+  })
+
+  it('postman 旁路 ⇒ 写 deviceId 但 verified=false（未做存在性/封禁/锁定校验）', async () => {
+    const env = await createEnv({ cookieDeviceId: VALID_DEVICE_ID, isPostman: true })
+
+    await expect(env.guard.canActivate(env.context)).resolves.toBe(true)
+
+    expect(deviceFactsOf(env)).toEqual({
+      deviceId: VALID_DEVICE_ID,
+      source: 'cookie',
+      verified: false,
+    })
   })
 })

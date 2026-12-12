@@ -1,5 +1,5 @@
 import type { IWalnutAdminDataScopeRlsSettings, WalnutTxContext } from '@walnut-server/db'
-import type { LocaleType } from '@walnut/contract'
+import type { IWalnutAdminClientType, LocaleType } from '@walnut/contract'
 import type { Recordable } from 'easy-fns-ts'
 import type { Request, Response } from 'express'
 import type { IResult } from 'ua-parser-js'
@@ -65,6 +65,15 @@ declare global {
     risk: IWalnutAdminRequestRiskContext
 
     /**
+     * @description 请求级认证上下文（K0 骨架，见 `auth-context.d.ts`）。
+     *
+     * `AuthContextMiddleware` 创建空壳（transport / declaration）；guard 只写自己的事实
+     * （当前仅 DeviceGuard 写 `device`）；`AuthContextFinalizeInterceptor` 在 handler 前
+     * 冻结。唯一写入口是 `libs/auth` 的 `auth-context.writer.ts`。
+     */
+    auth?: IWalnutAdminAuthContext
+
+    /**
      * @description 已验签 + 已一次性消费的 OAuth state（P2-13 的 state 通道）。
      *
      * 由 OAuth callback guard（`OAuthGiteeGuard` / `OAuthGitHubGuard`）在换 code 之前挂上；
@@ -78,6 +87,11 @@ declare global {
     oauthState?: {
       lang?: LocaleType
       deviceId: string
+      /**
+       * `/url` 签发 state 时声明的端（服务端绑定）；callback 用它作为 AT/RT 的 `ct`，
+       * 不再按回调请求的默认端签发。
+       */
+      clientType?: IWalnutAdminClientType
     }
 
     /**

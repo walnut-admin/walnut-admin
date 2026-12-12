@@ -241,7 +241,7 @@ export class AuthSignoutService implements IIdentitySignoutService {
     payload: IWalnutAdminAdminKickPayload,
     em?: EntityManager,
   ) {
-    const { deviceId, fingerprint, revokeReason, isOnline } = payload
+    const { deviceId, fingerprint, revokeReason, isOnline, actorId } = payload
 
     // F4：同 handleUserKickOther —— 空 deviceId 不做任何宽范围撤销
     if (!this.isValidDeviceId(deviceId)) {
@@ -274,6 +274,8 @@ export class AuthSignoutService implements IIdentitySignoutService {
       outcome: 'success',
       targetUserId: userId,
       userId,
+      // 操作者 = 发起 force-quit 的管理员（有 AT 上下文时由 controller 透传）
+      actorId: actorId ?? null,
       deviceId,
       reason: revokeReason ?? 'admin-kick',
       meta: { isOnline },

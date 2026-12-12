@@ -24,6 +24,8 @@ declare global {
     fingerprint: string
     revokeReason?: IWalnutAdminConstRevokeRTType
     isOnline: boolean
+    /** 操作者（发起踢人的管理员）userId，写入 ADMIN_KICK 审计的 actorId */
+    actorId?: string
   }
 
   interface IWalnutAdminSecurityPolicyPayload {

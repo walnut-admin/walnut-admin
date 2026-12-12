@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientType, LocaleType } from '@walnut/contract'
 import { Buffer } from 'node:buffer'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
@@ -8,7 +9,8 @@ import {
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
-import { LocaleType } from '@walnut/contract'
+import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
+import { DefaultClientType, isWalnutAdminClientType } from '@walnut/contract'
 
 /**
  * OAuth `state` 的签发与一次性校验。修复前的 state 是 `JSON.stringify({ fp, lang })` 原文：无签名（可伪造任意 fp 频道）、
@@ -46,6 +48,12 @@ interface IWalnutOAuthStatePayload {
 export interface IWalnutOAuthStateConsumed {
   lang?: LocaleType
   deviceId: string
+  /**
+   * 签发 `/url` 时声明的端（服务端绑定，不在 URL 明文段外发）。
+   * 回调必须与本次请求声明的端一致；令牌的 AT/RT `ct` 以本值为准，
+   * 不能再用回调请求的默认端（否则 admin-desktop 发起的授权会降级成 admin-web）。
+   */
+  clientType: IWalnutAdminClientType
 }
 
 const OAUTH_STATE_TTL_SECONDS = 10 * 60
@@ -87,7 +95,11 @@ export class OAuthStateService {
    * F5：deviceId 必须是非空字符串 —— 空值不签发（否则会出现
    * `undefined === undefined` 的伪绑定，跨设备校验失效）。受控 40000 由全局过滤器输出。
    */
-  async issueState(lang: LocaleType, deviceId: string): Promise<string> {
+  async issueState(
+    lang: LocaleType,
+    deviceId: string,
+    clientType: IWalnutAdminClientType = DefaultClientType,
+  ): Promise<string> {
     if (typeof deviceId !== 'string' || deviceId.length === 0) {
       throw new WalnutAdminExceptionBadRequest({
         _devMsg: 'oauth state requires non-empty deviceId',
@@ -96,9 +108,11 @@ export class OAuthStateService {
 
     const nonce = randomBytes(16).toString('hex')
 
+    // clientType 与 deviceId 一样只落 Redis：URL 会交给第三方 IdP 与沿途日志，
+    // 端信息不外发；回调侧用「本请求声明端 × 绑定端」做一致性校验。
     await this.cacheService.set(
       this.getNonceCacheKey(nonce),
-      { deviceId },
+      { deviceId, clientType },
       { t: WalnutAdminConstAppCacheType.AUTH, ttl: OAUTH_STATE_TTL_SECONDS },
     )
 
@@ -116,6 +130,11 @@ export class OAuthStateService {
   async consumeState(
     state: string | undefined,
     deviceId: string,
+    /**
+     * 本次回调**显式声明**的端；`undefined` = 顶层跳转没带任何声明（OAuth callback
+     * 是浏览器导航，自定义 header 本来就发不出去）—— 此时以 state 绑定值为准。
+     */
+    declaredClientType?: IWalnutAdminClientType,
   ): Promise<IWalnutOAuthStateConsumed | null> {
     if (typeof state !== 'string' || state.length === 0) {
       return null
@@ -157,7 +176,10 @@ export class OAuthStateService {
     }
 
     const nonceCacheKey = this.getNonceCacheKey(payload.nonce)
-    const stored = await this.cacheService.get<{ deviceId: string }>(nonceCacheKey)
+    const stored = await this.cacheService.get<{
+      deviceId: string
+      clientType?: IWalnutAdminClientType
+    }>(nonceCacheKey)
 
     if (
       stored === null ||
@@ -171,6 +193,22 @@ export class OAuthStateService {
       return null
     }
 
+    // 部署窗口兼容：升级前签发的绑定只有 deviceId —— 按 admin-web（回调的默认端）解释。
+    const boundClientType = isWalnutAdminClientType(stored.clientType)
+      ? stored.clientType
+      : DefaultClientType
+
+    // 显式声明与绑定端不一致 → 40099（未声明时以绑定值为准，避免默认端降级）；
+    // 拒绝发生在 DEL 之前，正牌声明的同一次授权仍可继续。
+    if (declaredClientType !== undefined && boundClientType !== declaredClientType) {
+      this.logger.warn(
+        `oauth state rejected: clientType mismatch (bound=${boundClientType}, declared=${declaredClientType})`,
+      )
+      throw new WalnutAdminExceptionRequestDataError(
+        'oauth state clientType does not match the requesting client',
+      )
+    }
+
     // 一次性消费：DEL 计数 = 1 才是本次请求拿到的 nonce（并发重放只有一个赢家）
     const deleted = await this.cacheService.delAndCount(nonceCacheKey)
     if (deleted !== 1) {
@@ -178,6 +216,6 @@ export class OAuthStateService {
       return null
     }
 
-    return { lang: payload.lang, deviceId: stored.deviceId }
+    return { lang: payload.lang, deviceId: stored.deviceId, clientType: boundClientType }
   }
 }

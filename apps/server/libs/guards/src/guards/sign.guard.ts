@@ -14,14 +14,17 @@ import {
 import { ConfigService } from '@nestjs/config'
 import { Reflector } from '@nestjs/core'
 import { AuthSessionService } from '@walnut-server/auth'
-import { AuthClientPolicyService } from '@walnut-server/auth/modules/client/client-policy.service'
+import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
+import { MiniAppSignService } from '@walnut-server/auth/modules/sign/miniapp-sign.service'
 import { AppTechCacheRsaService, AppTechCacheSignService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
 import {
   AppTechCookieService,
   getWalnutAdminCookie,
   getWalnutAdminCookieString,
+  getWalnutAdminDeviceId,
 } from '@walnut-server/cookie'
 import {
   WalnutAdminExceptionExpiredSignature,
@@ -29,12 +32,18 @@ import {
 } from '@walnut-server/exceptions/business/auth'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppTokenService } from '@walnut-server/token'
+import { isBrowserClientType } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
-import { buildSignRaw, splitPathAndQuery, stripApiPrefix } from '@walnut/utils/sign-raw'
+import {
+  buildSignRaw,
+  MINIAPP_SIGN_UA,
+  splitPathAndQuery,
+  stripApiPrefix,
+} from '@walnut/utils/sign-raw'
 import isNil from 'lodash/isNil.js'
 import { resolveGuardRequestClientType } from './client-profile'
 
-const WalnutAdminConstDecoratorSignFreeKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_SIGN_FREE')
+export const WalnutAdminConstDecoratorSignFreeKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_SIGN_FREE')
 
 export function WalnutAdminGuardSignFree() {
   return SetMetadata(WalnutAdminConstDecoratorSignFreeKey, true)
@@ -68,59 +77,60 @@ export class WalnutAdminGuardSign implements CanActivate {
     private readonly configService: ConfigService,
     @Inject(WALNUT_ADMIN_LOCK) private readonly lockService: WalnutLockService,
     private readonly tokenService: AppTokenService,
-    /** 端级安全档位（@Optional 仅单测/最小上下文；缺失按 admin-web 最严） */
+    /** 准入 PDP（K3）：Sign 的「要不要做」与 native 登录入口免签都由 policy 决策 */
     @Optional()
-    private readonly clientPolicyService?: AuthClientPolicyService,
+    private readonly authPolicyService?: AuthPolicyService,
+    /** native per-session signKey（缺失时 native 请求 fail-closed 40112） */
+    @Optional()
+    private readonly miniAppSignService?: MiniAppSignService,
   ) {}
-
-  private async resolveClientPolicy(clientType: IWalnutAdminClientType) {
-    if (this.clientPolicyService === undefined) {
-      return null
-    }
-
-    try {
-      return await this.clientPolicyService.resolveByClientType(clientType)
-    } catch (error) {
-      this.logger.warn(
-        `Sign guard: failed to resolve client policy for ${clientType}, enforcing signature: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      )
-      return null
-    }
-  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     // return true
-    // 1. 检查是否标记为签名豁免
     const signFree = this.reflector.getAllAndOverride<boolean>(
       WalnutAdminConstDecoratorSignFreeKey,
       [context.getHandler(), context.getClass()],
     )
 
-    if (signFree) {
-      this.logger.debug('Sign guard: endpoint is sign-free')
-      return true
-    }
-
     const req = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
 
-    // 2. Postman 调试豁免（生产环境应移除）
-    // 这是噪声过滤，**不是安全边界** —— isPostman 已被 isDev 门住（生产恒 false），
-    // 权威说明见 apps/api/src/middleware/src/user-agent.middleware.ts 的 isPostmanRuntimeRequest。
-    if (req.isPostman) {
-      this.logger.warn('Sign guard: bypassed for Postman request')
+    const nativePreAuth = this.reflector.getAllAndOverride<boolean>(
+      WalnutAdminConstDecoratorAuthMetadataKey.NATIVE_PREAUTH,
+      [context.getHandler(), context.getClass()],
+    )
+
+    // Sign 义务由 AuthPolicyService 决策（legacy 模式复刻原 require_sign 档位 +
+    // 原 @SignFree / Postman 跳过；policy 模式追加 `@NativePreAuth` 登录入口免签；
+    // 读失败不跳过）。guard 不再自己解析端策略。
+    const clientType = resolveGuardRequestClientType(req)
+    const hasUser = req.user !== undefined && req.user !== null
+
+    const decision =
+      this.authPolicyService === undefined
+        ? {
+            requireSign: signFree !== true && req.isPostman !== true,
+            mode: isBrowserClientType(clientType) ? ('anonymous' as const) : ('session' as const),
+            source: 'policy-failure' as const,
+            reason: 'policy_read_failed' as const,
+          }
+        : await this.authPolicyService.evaluateSign({
+            stage: hasUser ? 'post-auth' : 'pre-auth',
+            subject: hasUser ? { clientType } : null,
+            declaration: req.auth?.declaration ?? null,
+            endpoint: { signFree: signFree === true, nativePreAuth: nativePreAuth === true },
+            isPostman: req.isPostman === true,
+          })
+
+    if (!decision.requireSign) {
+      this.logger.debug(`Sign guard: skipped (${decision.source}: ${decision.reason})`)
       return true
     }
 
-    // 2.5：端级档位 —— `require_sign=false` 的端跳过签名校验。
-    // 已登录请求的 clientType 取 AT claim（服务端签发，权威）；未登录取声明，非法声明
-    // 回落 admin-web（默认 require_sign=true，fail-closed）。策略读取失败同样不跳过。
-    const clientType = resolveGuardRequestClientType(req)
-    const clientPolicy = await this.resolveClientPolicy(clientType)
-    if (clientPolicy !== null && clientPolicy.status && !clientPolicy.requireSign) {
-      this.logger.debug(`Sign guard: skipped (client ${clientType} does not require signature)`)
-      return true
+    // 2.6：native 通道（per-session signKey + HMAC-SHA256）由 decision.mode 决定。
+    // **不回落浏览器分支**（cookie + RSA/AES）：原生端没有 cookie jar，回落必然假红，
+    // 更危险的是把「没有 signKey」误判成「可以走别的通道」。策略缺失时同样 fail-closed。
+    if (decision.mode === 'session') {
+      return this.canActivateNative(req, clientType)
     }
 
     // 3. 提取并验证必需的 Request 头（Cookie）
@@ -201,6 +211,125 @@ export class WalnutAdminGuardSign implements CanActivate {
     this.logger.debug(`Sign guard: signature verified (${signMode})`)
 
     return true
+  }
+
+  /**
+   * 3'. 非浏览器端签名校验（小程序 / 移动端）。
+   * `X-Sign-Mode: miniapp` + keyId/sign/nonce/timestamp + device；raw 用
+   * `buildSignRaw` + `MINIAPP_SIGN_UA`。失败一律 40112，时间戳越窗 40113；
+   * **不回落浏览器分支**（不允许无签名继续）。
+   */
+  private async canActivateNative(
+    req: IWalnutAdminExpressRequest,
+    clientType: IWalnutAdminClientType,
+  ): Promise<boolean> {
+    const signMode = this.readHeader(req, 'x-sign-mode')
+    const signKeyId = this.readHeader(req, 'x-sign-key-id')
+    const sign = this.readHeader(req, 'x-sign')
+    const nonce = this.readHeader(req, 'x-nonce')
+    const timestamp = this.readHeader(req, 'x-timestamp')
+    const deviceId = getWalnutAdminDeviceId(req)
+    const user = req.user
+
+    if (
+      signMode !== 'miniapp' ||
+      signKeyId === undefined ||
+      sign === undefined ||
+      nonce === undefined ||
+      timestamp === undefined ||
+      deviceId === undefined ||
+      user === null ||
+      user === undefined ||
+      typeof user.userId !== 'string' ||
+      typeof user.sid !== 'string' ||
+      user.sid === ''
+    ) {
+      this.logger.error(
+        `Sign guard (native): missing metadata (client=${clientType}, ` +
+          `signMode=${String(signMode)}, hasKeyId=${signKeyId !== undefined}, ` +
+          `hasSign=${sign !== undefined}, hasNonce=${nonce !== undefined}, ` +
+          `hasTimestamp=${timestamp !== undefined}, hasDevice=${deviceId !== undefined}, ` +
+          `hasUser=${user !== null && user !== undefined})`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 时间戳：格式错 = 40112；越窗 = 40113（与浏览器分支的窄口径区分）
+    const ts = Number(timestamp)
+    if (!Number.isFinite(ts)) {
+      this.logger.error('Sign guard (native): invalid timestamp format')
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+    const diff = Math.abs(Date.now() - ts)
+    if (diff > this.TIMESTAMP_TOLERANCE_MS) {
+      this.logger.error(`Sign guard (native): timestamp expired, diff=${diff}ms`)
+      throw new WalnutAdminExceptionExpiredSignature()
+    }
+
+    if (!this.NONCE_REGEX.test(nonce)) {
+      this.logger.error('Sign guard (native): invalid nonce format')
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    if (this.miniAppSignService === undefined) {
+      this.logger.error('Sign guard (native): MiniAppSignService unavailable, rejecting')
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 签名原文：与服务端浏览器分支同一纯函数，唯一差异是固定 UA 段
+    const APIPrefix = this.configService.get<string>('app.api.prefix')!
+    const APIVersion = this.configService.get<string>('app.api.version')!
+    const { path, query } = splitPathAndQuery(stripApiPrefix(req.url, APIPrefix, APIVersion))
+    const raw = buildSignRaw({
+      method: req.method,
+      path,
+      query,
+      body: req.body,
+      timestamp: ts,
+      nonce,
+      ua: MINIAPP_SIGN_UA,
+    })
+
+    // signKey 归属 + HMAC 一起在服务内校验（Redis 不存明文 key；signKey 由会话 hash 派生）
+    const keyValid = await this.miniAppSignService.verify({
+      signKeyId,
+      signature: sign,
+      raw,
+      userId: user.userId,
+      deviceId,
+      sessionId: user.sid,
+    })
+
+    if (!keyValid) {
+      this.logger.error(
+        `Sign guard (native): signature invalid or signKey not bound to this session ` +
+          `(user=${user.userId}, device=${deviceId})`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // nonce 一次性：签名有效后才写入，避免无效请求消耗 nonce 空间
+    const recorded = await this.cacheSignService.setNonceCache(nonce)
+    if (!recorded) {
+      this.logger.error('Sign guard (native): duplicate nonce detected')
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    this.logger.debug(`Sign guard (native): verified (client=${clientType}, user=${user.userId})`)
+    return true
+  }
+
+  /** 只读取字符串 header（数组取首项；空串视同缺失） */
+  private readHeader(req: IWalnutAdminExpressRequest, name: string): string | undefined {
+    const value = req.headers?.[name]
+    if (typeof value === 'string' && value !== '') {
+      return value
+    }
+    if (Array.isArray(value)) {
+      const first = value[0]
+      return typeof first === 'string' && first !== '' ? first : undefined
+    }
+    return undefined
   }
 
   /**

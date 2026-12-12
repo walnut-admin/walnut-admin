@@ -19,6 +19,7 @@ import {
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
 const DEVICE_ID = 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+const SESSION_ID = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 const EM = { marker: 'em' } as unknown as EntityManager
 
 function makeCache() {
@@ -97,6 +98,11 @@ function makeService(options: { userStatus?: boolean; passwordOk?: boolean } = {
     verifyCode: vi.fn(async () => options.passwordOk ?? true),
   }
 
+  const loginAttemptGuard = {
+    assertIdentifierNotLocked: vi.fn(async () => undefined),
+    clearIdentifierFailures: vi.fn(async () => undefined),
+  }
+
   const service = new AuthPasswordService(
     cache as never,
     opaqueCore as never,
@@ -105,63 +111,321 @@ function makeService(options: { userStatus?: boolean; passwordOk?: boolean } = {
     identityRepo as never,
     identityShared as never,
     otpShared as never,
+    loginAttemptGuard,
   )
 
-  return { service, cache, opaqueCore, signout, userRepo, identityRepo, identityShared, otpShared }
+  return {
+    service,
+    cache,
+    opaqueCore,
+    signout,
+    userRepo,
+    identityRepo,
+    identityShared,
+    otpShared,
+    loginAttemptGuard,
+  }
 }
+
+describe('authPasswordService：MFA_ENROLL 操作绑定（P1-1）', () => {
+  it('未绑定票首次 assert 迁移到 mfa-enroll，consume 后可验一次、二次 40103', async () => {
+    const { service } = makeService()
+    const { reauthToken } = await service.issueReauthTicket(USER_ID, DEVICE_ID, SESSION_ID)
+
+    await expect(
+      service.assertEnrollTicket(USER_ID, DEVICE_ID, SESSION_ID, reauthToken),
+    ).resolves.toBeUndefined()
+
+    await expect(
+      service.consumeEnrollTicket(USER_ID, DEVICE_ID, SESSION_ID, reauthToken),
+    ).resolves.toBeUndefined()
+
+    await expect(
+      service.consumeEnrollTicket(USER_ID, DEVICE_ID, SESSION_ID, reauthToken),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+  })
+
+  it('register 票不能在 MFA 绑定腿上消费（操作值隔离）', async () => {
+    const { service } = makeService()
+    const { reauthToken } = await service.issueReauthTicket(
+      USER_ID,
+      DEVICE_ID,
+      SESSION_ID,
+      'register',
+    )
+
+    await expect(
+      service.assertEnrollTicket(USER_ID, DEVICE_ID, SESSION_ID, reauthToken),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+  })
+})
+
+describe('authPasswordService：再认证成功清零 identifier 失败计数（S3-3）', () => {
+  it('旧口令 finishReauth 成功 → clearIdentifierFailures(userName)', async () => {
+    const mocks = makeService()
+
+    await mocks.service.finishReauth(
+      USER_ID,
+      'spec',
+      'finish-request',
+      DEVICE_ID,
+      SESSION_ID,
+      undefined,
+      EM,
+    )
+
+    expect(mocks.loginAttemptGuard.clearIdentifierFailures).toHaveBeenCalledWith('spec')
+  })
+
+  it('otp verifyReauthOtp 成功 → 按 userId 解析 userName 后清零', async () => {
+    const mocks = makeService()
+
+    await mocks.service.verifyReauthOtp(
+      USER_ID,
+      'email',
+      '123456',
+      DEVICE_ID,
+      SESSION_ID,
+      undefined,
+    )
+
+    expect(mocks.loginAttemptGuard.clearIdentifierFailures).toHaveBeenCalledWith('spec')
+  })
+})
 
 describe('authPasswordService：再认证票据', () => {
   it('issue 只把 SHA-256 落缓存（明文不出现），start 校验不消费、finish 消费后二次必失败', async () => {
     const mocks = makeService()
 
-    const { reauthToken, expiresIn } = await mocks.service.issueReauthTicket(USER_ID, DEVICE_ID)
+    const { reauthToken, expiresIn } = await mocks.service.issueReauthTicket(
+      USER_ID,
+      DEVICE_ID,
+      SESSION_ID,
+      'change-password',
+    )
     expect(expiresIn).toBe(AUTH_REAUTH_TICKET_TTL_SECONDS)
 
-    // 缓存键里是哈希，不是明文 token
+    // 缓存键里是哈希，不是明文 token；并且绑定 user + device + sid + operation
     const keys = [...mocks.cache.store.keys()]
     expect(keys).toHaveLength(1)
     expect(keys[0]).not.toContain(reauthToken)
     expect(keys[0]).toContain(USER_ID)
     expect(keys[0]).toContain(DEVICE_ID)
+    expect(keys[0]).toContain(SESSION_ID)
+    expect(keys[0]).toContain('change-password')
 
     // start 只验不消费（可重复）
     await expect(
-      mocks.service.assertReauthTicket(USER_ID, DEVICE_ID, reauthToken),
+      mocks.service.assertReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+        reauthToken,
+      ),
     ).resolves.toBeUndefined()
     await expect(
-      mocks.service.assertReauthTicket(USER_ID, DEVICE_ID, reauthToken),
+      mocks.service.assertReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+        reauthToken,
+      ),
     ).resolves.toBeUndefined()
 
     // finish 原子消费；第二次拿不到
     await expect(
-      mocks.service.consumeReauthTicket(USER_ID, DEVICE_ID, reauthToken),
+      mocks.service.consumeReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+        reauthToken,
+      ),
     ).resolves.toBeUndefined()
     await expect(
-      mocks.service.consumeReauthTicket(USER_ID, DEVICE_ID, reauthToken),
+      mocks.service.consumeReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+        reauthToken,
+      ),
     ).rejects.toThrow(WalnutAdminExceptionInvalidCredential)
   })
 
   it('错误 token / 其他设备 / 其他用户都拒绝', async () => {
     const mocks = makeService()
-    const { reauthToken } = await mocks.service.issueReauthTicket(USER_ID, DEVICE_ID)
+    const { reauthToken } = await mocks.service.issueReauthTicket(
+      USER_ID,
+      DEVICE_ID,
+      SESSION_ID,
+      'change-password',
+    )
 
     await expect(
-      mocks.service.assertReauthTicket(USER_ID, DEVICE_ID, 'not-the-token'),
+      mocks.service.assertReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+        'not-the-token',
+      ),
     ).rejects.toThrow(WalnutAdminExceptionInvalidCredential)
     await expect(
-      mocks.service.assertReauthTicket(USER_ID, 'd1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', reauthToken),
+      mocks.service.assertReauthTicket(
+        USER_ID,
+        'd1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        SESSION_ID,
+        'change-password',
+        reauthToken,
+      ),
     ).rejects.toThrow(WalnutAdminExceptionInvalidCredential)
     await expect(
       mocks.service.consumeReauthTicket(
         '22222222-2222-4222-8222-222222222222',
         DEVICE_ID,
+        SESSION_ID,
+        'change-password',
         reauthToken,
       ),
     ).rejects.toThrow(WalnutAdminExceptionInvalidCredential)
 
     // 失败的消费没有删掉原票
     await expect(
-      mocks.service.consumeReauthTicket(USER_ID, DEVICE_ID, reauthToken),
+      mocks.service.consumeReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+        reauthToken,
+      ),
+    ).resolves.toBeUndefined()
+  })
+
+  it('ticket 绑定 sid：同设备另一会话不能使用（会话 A 签票、会话 B 消费 → 40103）', async () => {
+    const mocks = makeService()
+    const { reauthToken } = await mocks.service.issueReauthTicket(
+      USER_ID,
+      DEVICE_ID,
+      SESSION_ID,
+      'change-password',
+    )
+
+    await expect(
+      mocks.service.assertReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        'other-session',
+        'change-password',
+        reauthToken,
+      ),
+    ).rejects.toThrow(WalnutAdminExceptionInvalidCredential)
+    await expect(
+      mocks.service.consumeReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        'other-session',
+        'change-password',
+        reauthToken,
+      ),
+    ).rejects.toThrow(WalnutAdminExceptionInvalidCredential)
+
+    // A 的票仍在（B 的失败不消费）
+    await expect(
+      mocks.service.consumeReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+        reauthToken,
+      ),
+    ).resolves.toBeUndefined()
+  })
+
+  it('ticket 绑定操作：register 票不能用于 change-password（start/finish 都拒绝，且不烧票）', async () => {
+    const mocks = makeService()
+    const { reauthToken } = await mocks.service.issueReauthTicket(
+      USER_ID,
+      DEVICE_ID,
+      SESSION_ID,
+      'register',
+    )
+
+    await expect(
+      mocks.service.assertReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+        reauthToken,
+      ),
+    ).rejects.toThrow(WalnutAdminExceptionInvalidCredential)
+    await expect(
+      mocks.service.consumeReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+        reauthToken,
+      ),
+    ).rejects.toThrow(WalnutAdminExceptionInvalidCredential)
+
+    // 反向：change-password 票不能用于 register
+    const other = makeService()
+    const issued = await other.service.issueReauthTicket(
+      USER_ID,
+      DEVICE_ID,
+      SESSION_ID,
+      'change-password',
+    )
+    await expect(
+      other.service.consumeReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        SESSION_ID,
+        'register',
+        issued.reauthToken,
+      ),
+    ).rejects.toThrow(WalnutAdminExceptionInvalidCredential)
+
+    // 正确操作仍然可用（不因错误尝试被烧毁）
+    await expect(
+      mocks.service.consumeReauthTicket(USER_ID, DEVICE_ID, SESSION_ID, 'register', reauthToken),
+    ).resolves.toBeUndefined()
+  })
+
+  it('issue 未声明操作：首次 start 校验时绑定，之后换操作 → 拒绝', async () => {
+    const mocks = makeService()
+    const { reauthToken } = await mocks.service.issueReauthTicket(USER_ID, DEVICE_ID, SESSION_ID)
+
+    await expect(
+      mocks.service.assertReauthTicket(USER_ID, DEVICE_ID, SESSION_ID, 'register', reauthToken),
+    ).resolves.toBeUndefined()
+
+    await expect(
+      mocks.service.assertReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+        reauthToken,
+      ),
+    ).rejects.toThrow(WalnutAdminExceptionInvalidCredential)
+    await expect(
+      mocks.service.consumeReauthTicket(
+        USER_ID,
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+        reauthToken,
+      ),
+    ).rejects.toThrow(WalnutAdminExceptionInvalidCredential)
+
+    // 首次绑定的操作照常消费
+    await expect(
+      mocks.service.consumeReauthTicket(USER_ID, DEVICE_ID, SESSION_ID, 'register', reauthToken),
     ).resolves.toBeUndefined()
   })
 
@@ -172,7 +436,15 @@ describe('authPasswordService：再认证票据', () => {
     })
 
     await expect(
-      mocks.service.finishReauth(USER_ID, 'spec', 'finish', DEVICE_ID, EM),
+      mocks.service.finishReauth(
+        USER_ID,
+        'spec',
+        'finish',
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+        EM,
+      ),
     ).rejects.toThrow(WalnutAdminExceptionInvalidCredential)
 
     expect(mocks.cache.store.size).toBe(0)
@@ -190,11 +462,25 @@ describe('authPasswordService：再认证票据', () => {
     const noIdentity = makeService()
     noIdentity.identityRepo.findByUserIdTypeAndPurpose.mockResolvedValueOnce(null as never)
     await expect(
-      noIdentity.service.verifyReauthOtp(USER_ID, 'email', '123456', DEVICE_ID),
+      noIdentity.service.verifyReauthOtp(
+        USER_ID,
+        'email',
+        '123456',
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+      ),
     ).rejects.toThrow(WalnutAdminExceptionBadRequest)
 
     const ok = makeService()
-    const ticket = await ok.service.verifyReauthOtp(USER_ID, 'email', '123456', DEVICE_ID)
+    const ticket = await ok.service.verifyReauthOtp(
+      USER_ID,
+      'email',
+      '123456',
+      DEVICE_ID,
+      SESSION_ID,
+      'change-password',
+    )
     expect(ticket.reauthToken).toMatch(/^[0-9a-f]{64}$/)
     expect(ok.otpShared.verifyCode).toHaveBeenCalledWith(
       'email',
@@ -209,7 +495,14 @@ describe('authPasswordService：再认证票据', () => {
     const mocks = makeService({ passwordOk: false })
 
     await expect(
-      mocks.service.verifyReauthOtp(USER_ID, 'email', '000000', DEVICE_ID),
+      mocks.service.verifyReauthOtp(
+        USER_ID,
+        'email',
+        '000000',
+        DEVICE_ID,
+        SESSION_ID,
+        'change-password',
+      ),
     ).rejects.toThrow(WalnutAdminExceptionBadRequest)
 
     expect(mocks.cache.store.size).toBe(0)

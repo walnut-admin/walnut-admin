@@ -1,0 +1,500 @@
+import type { IWalnutAdminClientPolicy } from '@walnut/contract'
+import { ClientType, Realm, Role } from '@walnut/contract'
+import { describe, expect, it, vi } from 'vitest'
+import { AuthPolicyService } from '../auth-policy.service'
+
+/**
+ * K3 · 义务决策矩阵（CAP / Sign / MFA / Device / Risk / stepUp）。
+ * 判据：admin-web 永要 CAP；app native 四条件才跳过；admin-mobile 只能走显式
+ * override（K3 表只列 signout）；策略读失败仍要 CAP；`@NativePreAuth` 只免
+ * pre-auth 的 native 签名；MFA visitor 豁免只看 effective 集合恰为 visitor。
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md §1.5.3
+ */
+
+interface IPolicyOptions {
+  /** obligations 模式（默认 policy） */
+  obligations?: string
+  /** 按 clientType 覆盖 require_cap / status / require_*/
+  overrides?: Partial<
+    Record<
+      string,
+      Partial<
+        Pick<
+          IWalnutAdminClientPolicy,
+          'requireCap' | 'requireSign' | 'requireMfa' | 'requireDevice' | 'status'
+        >
+      >
+    >
+  >
+  /** 读取失败（返回内置默认 + readFailed=true） */
+  readFailed?: boolean
+}
+
+function basePolicy(clientType: string): IWalnutAdminClientPolicy {
+  return {
+    realm:
+      clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP ? 'app' : 'admin',
+    clientType: clientType as IWalnutAdminClientPolicy['clientType'],
+    allowConcurrent: true,
+    shareToken: false,
+    maxSessions: 5,
+    onNewLogin: 'reject',
+    replaceScope: 'same_client',
+    absoluteTtlSeconds: null,
+    requireDevice: true,
+    requireSign: true,
+    requireMfa: false,
+    // 与 contract 默认一致：只有 admin-web 要求 CAP；admin-mobile / native 默认 false
+    requireCap: clientType === ClientType.ADMIN_WEB,
+    status: true,
+  }
+}
+
+function createPolicy(options: IPolicyOptions = {}): {
+  policy: AuthPolicyService
+  resolveWithMeta: ReturnType<typeof vi.fn>
+} {
+  const resolveWithMeta = vi.fn(async (clientType: string) => {
+    const base = basePolicy(clientType)
+    const override = options.overrides?.[clientType] ?? {}
+    return {
+      policy: { ...base, ...override },
+      readFailed: options.readFailed ?? false,
+      source: 'default' as const,
+      version: 0,
+    }
+  })
+
+  const configService = {
+    get: (key: string) =>
+      key === 'auth.admission.obligations'
+        ? (options.obligations ?? 'policy')
+        : key === 'auth.admission.mode'
+          ? 'observe'
+          : undefined,
+  }
+
+  const policy = new AuthPolicyService(
+    configService as never,
+    {
+      resolveWithMeta,
+      resolveByClientType: vi.fn(
+        async (clientType: string) => (await resolveWithMeta(clientType)).policy,
+      ),
+    } as never,
+  )
+
+  return { policy, resolveWithMeta }
+}
+
+const NO_ENDPOINT = {
+  method: 'GET',
+  path: '/system/user/me',
+  capFree: false,
+  signFree: false,
+  deviceFree: false,
+  mfaFree: false,
+  nativePreAuth: false,
+} as const
+
+function declaration(clientType: string | null) {
+  return {
+    clientType: clientType as IWalnutAdminAuthDeclarationFacts['clientType'],
+    raw: clientType,
+    source: clientType === null ? ('none' as const) : ('header' as const),
+    valid: true,
+    derivedRealm:
+      clientType === null ? Realm.ADMIN : clientType.startsWith('admin') ? Realm.ADMIN : Realm.APP,
+  }
+}
+
+describe('auth policy obligations · AUTH_ADMISSION_OBLIGATIONS', () => {
+  it('未装配 / 未设置 / 脏值 → legacy（K3 默认，禁止从 mode 推导）', () => {
+    expect(new AuthPolicyService().getObligationsMode()).toBe('legacy')
+    expect(createPolicy({ obligations: 'legacy' }).policy.getObligationsMode()).toBe('legacy')
+    expect(createPolicy({ obligations: 'everything' }).policy.getObligationsMode()).toBe('legacy')
+  })
+
+  it('显式 policy 原样返回', () => {
+    expect(createPolicy({ obligations: 'policy' }).policy.getObligationsMode()).toBe('policy')
+  })
+})
+
+describe('auth policy obligations · CAP（pre-auth native 四条件）', () => {
+  it('admin-web 声明 → 要求 CAP（即使设备已验证）', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.ADMIN_WEB),
+      deviceVerified: true,
+      endpoint: NO_ENDPOINT,
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(true)
+    expect(decision.source).toBe('admin-tier')
+  })
+
+  it('app native（miniapp）+ 设备已验证 + require_cap=false + 读取成功 → 跳过 CAP', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.MINIAPP),
+      deviceVerified: true,
+      endpoint: NO_ENDPOINT,
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(false)
+    expect(decision.source).toBe('native-pre-auth')
+    expect(decision.reason).toBe('native_pre_auth')
+    expect(decision.obligations).toEqual([])
+  })
+
+  it('native 设备未验证 → 仍要求 CAP', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.MINIAPP),
+      deviceVerified: false,
+      endpoint: NO_ENDPOINT,
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(true)
+    expect(decision.reason).toBe('device_unverified')
+  })
+
+  it('native 策略 require_cap=true → 仍要求 CAP（策略开关优先于端形态）', async () => {
+    const { policy } = createPolicy({
+      overrides: { [ClientType.MINIAPP]: { requireCap: true } },
+    })
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.MINIAPP),
+      deviceVerified: true,
+      endpoint: NO_ENDPOINT,
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(true)
+  })
+
+  it('策略读取失败 → 仍要求 CAP（不被当成 require_cap=false）', async () => {
+    const { policy } = createPolicy({ readFailed: true })
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.MINIAPP),
+      deviceVerified: true,
+      endpoint: NO_ENDPOINT,
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(true)
+    expect(decision.source).toBe('policy-failure')
+    expect(decision.reason).toBe('policy_read_failed')
+  })
+
+  it('admin-mobile（admin realm）不因 require_cap=false 自动跳过 → 仍要求 admin 档位', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.ADMIN_MOBILE),
+      deviceVerified: true,
+      endpoint: NO_ENDPOINT,
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(true)
+    expect(decision.source).toBe('admin-tier')
+  })
+
+  it('@CapFree 端点跳过（admin-web 也不例外）', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.ADMIN_WEB),
+      deviceVerified: false,
+      endpoint: { ...NO_ENDPOINT, capFree: true },
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(false)
+    expect(decision.reason).toBe('endpoint_free')
+  })
+
+  it('静态 override（POST /auth/signout）：native 声明 + 无设备事实（DeviceFree）→ 跳过 CAP', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.MINIAPP),
+      deviceVerified: false,
+      endpoint: {
+        ...NO_ENDPOINT,
+        method: 'POST',
+        path: '/w/v1/auth/signout',
+      },
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(false)
+    expect(decision.source).toBe('native-override')
+  })
+
+  it('静态 override 不覆盖 admin-mobile（只列 native 声明端）', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.ADMIN_MOBILE),
+      deviceVerified: false,
+      endpoint: {
+        ...NO_ENDPOINT,
+        method: 'POST',
+        path: '/w/v1/auth/signout',
+      },
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(true)
+  })
+
+  it('post-auth 以 AT ct 为权威：miniapp 的 require_cap=false 生效', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateCap({
+      stage: 'post-auth',
+      subject: { clientType: ClientType.MINIAPP },
+      declaration: null,
+      deviceVerified: true,
+      endpoint: NO_ENDPOINT,
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(false)
+    expect(decision.source).toBe('client-policy')
+  })
+})
+
+describe('auth policy obligations · legacy 零行为', () => {
+  it('legacy：策略读表失败回落内置默认（miniapp require_cap=false）→ 按旧行为跳过 CAP', async () => {
+    const { policy } = createPolicy({ obligations: 'legacy', readFailed: true })
+    const decision = await policy.evaluateCap({
+      stage: 'post-auth',
+      subject: { clientType: ClientType.MINIAPP },
+      declaration: null,
+      deviceVerified: true,
+      endpoint: NO_ENDPOINT,
+      isPostman: false,
+    })
+
+    // policy 模式同一输入会 fail-closed（读取失败仍要 CAP）；legacy 复刻旧 guard。
+    expect(decision.requireCap).toBe(false)
+    expect(decision.source).toBe('legacy-client-policy')
+  })
+})
+
+describe('auth policy obligations · Sign', () => {
+  it('@NativePreAuth 的 native 登录入口 pre-auth 免签', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateSign({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.MINIAPP),
+      endpoint: { signFree: false, nativePreAuth: true },
+      isPostman: false,
+    })
+
+    expect(decision.requireSign).toBe(false)
+    expect(decision.source).toBe('native-pre-auth')
+  })
+
+  it('native 登录入口没有 @NativePreAuth → 仍按 admin-web 档位要求签名', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateSign({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.MINIAPP),
+      endpoint: { signFree: false, nativePreAuth: false },
+      isPostman: false,
+    })
+
+    expect(decision.requireSign).toBe(true)
+    expect(decision.mode).toBe('anonymous')
+  })
+
+  it('登录后 native 仍要 signKey（mode=session）', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateSign({
+      stage: 'post-auth',
+      subject: { clientType: ClientType.MINIAPP },
+      declaration: declaration(ClientType.MINIAPP),
+      endpoint: { signFree: false, nativePreAuth: false },
+      isPostman: false,
+    })
+
+    expect(decision.requireSign).toBe(true)
+    expect(decision.mode).toBe('session')
+    expect(decision.obligations).toEqual([{ type: 'sign', mode: 'session' }])
+  })
+
+  it('require_sign=false 的端跳过；@SignFree 跳过', async () => {
+    const { policy } = createPolicy({
+      overrides: { [ClientType.ADMIN_WEB]: { requireSign: false } },
+    })
+
+    await expect(
+      policy.evaluateSign({
+        stage: 'post-auth',
+        subject: { clientType: ClientType.ADMIN_WEB },
+        declaration: null,
+        endpoint: { signFree: false, nativePreAuth: false },
+        isPostman: false,
+      }),
+    ).resolves.toMatchObject({ requireSign: false })
+
+    await expect(
+      policy.evaluateSign({
+        stage: 'post-auth',
+        subject: { clientType: ClientType.ADMIN_WEB },
+        declaration: null,
+        endpoint: { signFree: true, nativePreAuth: false },
+        isPostman: false,
+      }),
+    ).resolves.toMatchObject({ requireSign: false, reason: 'endpoint_free' })
+  })
+})
+
+describe('auth policy obligations · MFA（effective 集合）', () => {
+  function mfaInput(effectiveRoleNames: readonly string[] | null) {
+    return {
+      subject: { clientType: ClientType.ADMIN_WEB },
+      effectiveRoleNames,
+      endpoint: { mfaFree: false },
+    }
+  }
+
+  it('effective 集合恰为 visitor 且 require_mfa=false → 豁免', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateMfa(mfaInput([Role.VISITOR]))
+
+    expect(decision.visitorExempt).toBe(true)
+    expect(decision.requireMfa).toBe(false)
+  })
+
+  it('effective 集合含 admin（COMBINE visitor+admin）→ 不豁免', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateMfa(mfaInput([Role.VISITOR, Role.ADMIN]))
+
+    expect(decision.visitorExempt).toBe(false)
+  })
+
+  it('memo 失败（null）→ 不豁免（不回落 AT 快照）', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateMfa(mfaInput(null))
+
+    expect(decision.visitorExempt).toBe(false)
+  })
+
+  it('require_mfa=true → visitor 也不豁免', async () => {
+    const { policy } = createPolicy({
+      overrides: { [ClientType.ADMIN_WEB]: { requireMfa: true } },
+    })
+    const decision = await policy.evaluateMfa(mfaInput([Role.VISITOR]))
+
+    expect(decision.requireMfa).toBe(true)
+    expect(decision.visitorExempt).toBe(false)
+  })
+})
+
+describe('auth policy obligations · Device / Risk / stepUp', () => {
+  it('device：@DeviceFree 跳过；require_device=false 跳过；读取失败仍要求', async () => {
+    const { policy } = createPolicy({
+      overrides: { [ClientType.ADMIN_WEB]: { requireDevice: false } },
+    })
+
+    await expect(
+      policy.evaluateDevice({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: null,
+        endpoint: { deviceFree: true },
+      }),
+    ).resolves.toMatchObject({ requireDevice: false })
+
+    await expect(
+      policy.evaluateDevice({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: null,
+        endpoint: { deviceFree: false },
+      }),
+    ).resolves.toMatchObject({ requireDevice: false })
+
+    const failing = createPolicy({ readFailed: true })
+    await expect(
+      failing.policy.evaluateDevice({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: null,
+        endpoint: { deviceFree: false },
+      }),
+    ).resolves.toMatchObject({ requireDevice: true })
+  })
+
+  it('risk：无设备 + fail-close → allow=false / evaluate=false；fail-open → allow=true', () => {
+    const { policy } = createPolicy()
+
+    const failClose = policy.evaluateRisk({
+      method: 'POST',
+      path: '/auth/otp/verify',
+      device: null,
+      sensitivity: 'fail-close',
+    })
+    expect(failClose.allow).toBe(false)
+    expect(failClose.evaluate).toBe(false)
+    expect(failClose.failClose).toBe(true)
+
+    const failOpen = policy.evaluateRisk({
+      method: 'POST',
+      path: '/auth/signout',
+      device: null,
+      sensitivity: 'fail-open',
+    })
+    expect(failOpen.allow).toBe(true)
+    expect(failOpen.failClose).toBe(false)
+
+    const evaluated = policy.evaluateRisk({
+      method: 'GET',
+      path: '/auth/permissions',
+      device: { deviceId: 'd1_x', verified: true },
+      sensitivity: 'fail-open',
+    })
+    expect(evaluated.evaluate).toBe(true)
+  })
+
+  it('stepUp：端点声明 + 已登录 → 需要 step-up（K3 只出决策）', () => {
+    const { policy } = createPolicy()
+
+    const required = policy.evaluateStepUp({
+      subject: { userId: 'u1' },
+      endpoint: { level: 2, operationType: 'change-password' },
+    })
+    expect(required.requireStepUp).toBe(true)
+    expect(required.obligations).toEqual([
+      { type: 'stepUp', level: 2, operationType: 'change-password' },
+    ])
+
+    expect(
+      policy.evaluateStepUp({ subject: null, endpoint: { level: 2, operationType: 'x' } })
+        .requireStepUp,
+    ).toBe(false)
+  })
+})

@@ -82,6 +82,18 @@ function createGuard(
   return { guard, provider }
 }
 
+describe('permission guard：无元数据 fail-closed（复审 2026-12-11）', () => {
+  it('guard 被直接 UseGuards 且没有 @HasPermission 元数据 → 40105，不 warn 放行', async () => {
+    const { guard } = createGuard(undefined as never, undefined, {
+      permissions: ['system:user:list'],
+    })
+
+    await expect(guard.canActivate(createContext({ userId: 'u1' }))).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+  })
+})
+
 describe('permission guard：P0-5 root live 判定', () => {
   it('cOMBINE + root 不在首位 → 仍短路放行（includes，而不是 roleNames[0]）', async () => {
     const { guard } = createGuard('system:user:create', 'and', {
@@ -190,15 +202,29 @@ describe('permission guard：P2-1 端口与 P2-2 匹配', () => {
     await expect(guard.canActivate(createContext({ userId: 'u1' }))).resolves.toBe(true)
   })
 
-  it('sWITCH + visitor 仍走白名单（:list 放行、写权限拒绝），不读权限串', async () => {
+  it('sWITCH + visitor：后缀白名单是上限，必须同时由 effective 权限集实际授予', async () => {
+    // 白名单 + 已授予 → 放行
     const read = createGuard('system:user:list', 'and', {
       roleMode: WalnutAdminConstRoleMode.SWITCH,
       roleNames: [Role.VISITOR],
       currentRoleName: Role.VISITOR,
+      permissions: ['system:user:list'],
     })
     await expect(read.guard.canActivate(createContext({ userId: 'u1' }))).resolves.toBe(true)
-    expect(read.provider.getPermissions).not.toHaveBeenCalled()
+    expect(read.provider.getPermissions).toHaveBeenCalledTimes(1)
 
+    // 白名单内但权限串未授予 → 拒绝（不能只看后缀）
+    const notGranted = createGuard('system:user:list', 'and', {
+      roleMode: WalnutAdminConstRoleMode.SWITCH,
+      roleNames: [Role.VISITOR],
+      currentRoleName: Role.VISITOR,
+      permissions: [],
+    })
+    await expect(
+      notGranted.guard.canActivate(createContext({ userId: 'u1' })),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionNoAccessPermission)
+
+    // 白名单外（写权限）→ 直接拒绝，不读权限串
     const write = createGuard('system:user:create', 'and', {
       roleMode: WalnutAdminConstRoleMode.SWITCH,
       roleNames: [Role.VISITOR],
@@ -207,5 +233,6 @@ describe('permission guard：P2-1 端口与 P2-2 匹配', () => {
     await expect(write.guard.canActivate(createContext({ userId: 'u1' }))).rejects.toBeInstanceOf(
       WalnutAdminExceptionNoAccessPermission,
     )
+    expect(write.provider.getPermissions).not.toHaveBeenCalled()
   })
 })

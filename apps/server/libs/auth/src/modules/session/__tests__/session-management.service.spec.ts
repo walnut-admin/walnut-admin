@@ -44,9 +44,13 @@ function makeService(rows: AuthRefreshTokenEntity[]) {
     },
   }
   const sessionRevs: Array<{ userId: string; deviceId?: string; sessionId?: string }> = []
+  const sessionClientTypeRevs: Array<{ userId: string; deviceId: string; clientType: string }> = []
   const sessionService = {
     revokeSession: async (userId: string, deviceId?: string, sessionId?: string) => {
       sessionRevs.push({ userId, deviceId, sessionId })
+    },
+    revokeSessionByClientType: async (userId: string, deviceId: string, clientType: string) => {
+      sessionClientTypeRevs.push({ userId, deviceId, clientType })
     },
   }
 
@@ -58,6 +62,7 @@ function makeService(rows: AuthRefreshTokenEntity[]) {
     ),
     calls,
     sessionRevs,
+    sessionClientTypeRevs,
   }
 }
 
@@ -89,6 +94,17 @@ describe('authSessionManagementService.listSessions', () => {
     const byDevice = await service.listSessions(USER_ID, { deviceId: 'dev-2' })
     expect(byDevice).toHaveLength(1)
     expect(byDevice[0]?.sid).toBe('bb')
+  })
+
+  it('墓碑回显：项的 revokeReason 直接透传 RT 行值（现役行恒为 null）', async () => {
+    const { service } = makeService([
+      row({ sessionId: 'aa', revokeReason: null }),
+      row({ id: 'rt-2', sessionId: 'bb', revokeReason: 'userKickOther' }),
+    ])
+
+    const items = await service.listSessions(USER_ID, {})
+    expect(items[0]).toMatchObject({ revokeReason: null })
+    expect(items[1]).toMatchObject({ revokeReason: 'userKickOther' })
   })
 })
 
@@ -189,5 +205,32 @@ describe('authSessionManagementService.revokeAllSessions', () => {
     })
 
     expect(result.revoked).toBe(1)
+  })
+
+  it('legacy 行清理按 clientType 精确：不落回整设备 revokeSession（同设备另一端保留）', async () => {
+    const { service, sessionRevs, sessionClientTypeRevs } = makeService([
+      row({ sessionId: null, deviceId: 'dev-old', clientType: 'admin-web' }),
+      row({ sessionId: null, deviceId: 'dev-old', clientType: 'miniapp', realm: 'app' }),
+    ])
+
+    const result = await service.revokeAllSessions(USER_ID, { keepCurrent: false })
+
+    expect(result.revoked).toBe(2)
+    expect(sessionRevs).toEqual([])
+    expect(sessionClientTypeRevs).toEqual([
+      { userId: USER_ID, deviceId: 'dev-old', clientType: 'admin-web' },
+      { userId: USER_ID, deviceId: 'dev-old', clientType: 'miniapp' },
+    ])
+  })
+
+  /**
+   * 问题 8 的未决部分：legacy 行（`session_id = NULL`）没有 sid，`DELETE /auth/sessions/:sid`
+   * 无法定位它；当前可用的降级只有「revoke-all 全端下线」或管理员按设备踢（monitor/device
+   * 通道），没有「用户自助按 device 撤销」的显式端点。做它需要新的路由 + 契约 + 端侧入口
+   * （产品决策），本批不硬造 —— 先以 skip 用例固定缺口。
+   */
+  it.skip('legacy 行（session_id=NULL）应可按 device 显式撤销（待产品/契约拍板）', async () => {
+    // 期望形态（未实现）：`DELETE /auth/sessions/device/:deviceId` 只撤该设备现役行 +
+    // 按 clientType 清该设备会话键；SELF 作用域（只能操作自己的设备）。
   })
 })

@@ -1,0 +1,245 @@
+import type { ConfigService } from '@nestjs/config'
+import type { IWalnutAdminAuthEntryPolicyInput } from '../auth-policy.service'
+import { ClientType, Realm } from '@walnut/contract'
+import { describe, expect, it } from 'vitest'
+import { AuthClientPolicyService } from '../../client/client-policy.service'
+import { AuthPolicyService } from '../auth-policy.service'
+
+/**
+ * K2 · 准入 PDP 的 entry 矩阵。
+ *
+ * 判据（auth-kernel-refactor-plan §1.4 / K2）：
+ * - 声明非法只在**消费声明的入口**（有 clientType 允许集）产生 40099；
+ * - 未声明按 admin-web 兼容；
+ * - realm 只由服务端签发的 clientType 推导；
+ * - 端策略 status=false → 40122（读取失败 / 未装配不据此拒绝）。
+ * mode 解析默认 observe，禁止从旧开关推导。
+ */
+
+interface IPolicyOptions {
+  mode?: string
+  policyStatus?: boolean
+  policyStatusThrows?: boolean
+}
+
+function createPolicy(options: IPolicyOptions = {}): AuthPolicyService {
+  const configService = {
+    get: (key: string) => (key === 'auth.admission.mode' ? options.mode : undefined),
+  }
+
+  const clientPolicyService =
+    options.policyStatus === undefined && options.policyStatusThrows !== true
+      ? undefined
+      : {
+          resolveByClientType: async () => {
+            if (options.policyStatusThrows === true) {
+              throw new Error('policy read failed')
+            }
+            return { status: options.policyStatus ?? true }
+          },
+        }
+
+  return new AuthPolicyService(
+    configService as unknown as ConfigService,
+    clientPolicyService as unknown as AuthClientPolicyService,
+  )
+}
+
+const ADMIN_DECLARATION: IWalnutAdminAuthEntryPolicyInput['declaration'] = {
+  clientType: ClientType.ADMIN_WEB,
+  raw: ClientType.ADMIN_WEB,
+  valid: true,
+}
+
+const MINIAPP_DECLARATION: IWalnutAdminAuthEntryPolicyInput['declaration'] = {
+  clientType: ClientType.MINIAPP,
+  raw: ClientType.MINIAPP,
+  valid: true,
+}
+
+const UNDECLARED: IWalnutAdminAuthEntryPolicyInput['declaration'] = {
+  clientType: null,
+  raw: null,
+  valid: true,
+}
+
+const INVALID: IWalnutAdminAuthEntryPolicyInput['declaration'] = {
+  clientType: null,
+  raw: 'bogus',
+  valid: false,
+}
+
+const ADMIN_LOGIN_METADATA = {
+  realms: [Realm.ADMIN],
+  clientTypes: [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP],
+  authenticatedOnly: false,
+  authFlow: 'login',
+} as const
+
+describe('auth policy · AUTH_ADMISSION_MODE 解析', () => {
+  it('未装配 / 未配置 → observe（K2 硬默认）', () => {
+    expect(new AuthPolicyService().getAdmissionMode()).toBe('observe')
+    expect(createPolicy().getAdmissionMode()).toBe('observe')
+  })
+
+  it('显式 entry / all / default-deny 原样返回（all/default-deny 由 K4/K5 消费）', () => {
+    expect(createPolicy({ mode: 'entry' }).getAdmissionMode()).toBe('entry')
+    expect(createPolicy({ mode: 'all' }).getAdmissionMode()).toBe('all')
+    expect(createPolicy({ mode: 'default-deny' }).getAdmissionMode()).toBe('default-deny')
+  })
+
+  it('未知值回落 observe（不静默升级成 enforce）', () => {
+    expect(createPolicy({ mode: 'enforce-everything' }).getAdmissionMode()).toBe('observe')
+  })
+})
+
+describe('auth policy · evaluateEntry 矩阵', () => {
+  it('无元数据 → allow(metadata_missing)，不查策略', async () => {
+    const policy = createPolicy({ policyStatus: false })
+
+    await expect(policy.evaluateEntry({ declaration: INVALID, metadata: null })).resolves.toEqual({
+      allow: true,
+      reason: 'metadata_missing',
+    })
+  })
+
+  it('非 @AuthFlow 端点 → allow(not_auth_flow)，即使声明非法也不判 40099', async () => {
+    const policy = createPolicy()
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: INVALID,
+        metadata: { ...ADMIN_LOGIN_METADATA, authFlow: null },
+      }),
+    ).resolves.toEqual({ allow: true, reason: 'not_auth_flow' })
+  })
+
+  it('消费声明的入口 + 非法声明 → 40099', async () => {
+    const policy = createPolicy()
+
+    await expect(
+      policy.evaluateEntry({ declaration: INVALID, metadata: ADMIN_LOGIN_METADATA }),
+    ).resolves.toEqual({ allow: false, code: 40099, reason: 'declaration_invalid' })
+  })
+
+  it('只有 @RequireRealm 的入口不消费声明：非法声明也只按 admin-web 回落', async () => {
+    const policy = createPolicy()
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: INVALID,
+        metadata: {
+          realms: [Realm.ADMIN],
+          clientTypes: [],
+          authenticatedOnly: false,
+          authFlow: 'login',
+        },
+      }),
+    ).resolves.toEqual({ allow: true, reason: 'allowed' })
+  })
+
+  it('声明端不在允许集 → 40122(client_not_allowed)', async () => {
+    const policy = createPolicy()
+
+    await expect(
+      policy.evaluateEntry({ declaration: MINIAPP_DECLARATION, metadata: ADMIN_LOGIN_METADATA }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'client_not_allowed' })
+  })
+
+  it('推导 realm 不在允许集 → 40122(realm_not_allowed)', async () => {
+    const policy = createPolicy()
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: ADMIN_DECLARATION,
+        metadata: {
+          realms: [Realm.APP],
+          clientTypes: [ClientType.ADMIN_WEB],
+          authenticatedOnly: false,
+          authFlow: 'login',
+        },
+      }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'realm_not_allowed' })
+  })
+
+  it('未声明 → admin-web 兼容（admin 入口放行）', async () => {
+    const policy = createPolicy()
+
+    await expect(
+      policy.evaluateEntry({ declaration: UNDECLARED, metadata: ADMIN_LOGIN_METADATA }),
+    ).resolves.toEqual({ allow: true, reason: 'allowed' })
+  })
+
+  it('未声明打 app-only 入口 → 40122（默认 admin-web 不在允许集）', async () => {
+    const policy = createPolicy()
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: UNDECLARED,
+        metadata: {
+          realms: [Realm.APP],
+          clientTypes: [ClientType.MINIAPP],
+          authenticatedOnly: false,
+          authFlow: 'login',
+        },
+      }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'client_not_allowed' })
+  })
+
+  it('policyStatus=false → 40122(policy_disabled)；显式 true 放行', async () => {
+    const policy = createPolicy()
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: ADMIN_DECLARATION,
+        metadata: ADMIN_LOGIN_METADATA,
+        policyStatus: false,
+      }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_disabled' })
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: ADMIN_DECLARATION,
+        metadata: ADMIN_LOGIN_METADATA,
+        policyStatus: true,
+      }),
+    ).resolves.toEqual({ allow: true, reason: 'allowed' })
+  })
+
+  it('policyStatus 未提供时由 AuthClientPolicyService 解析：status=false → 40122', async () => {
+    const policy = createPolicy({ policyStatus: false })
+
+    await expect(
+      policy.evaluateEntry({ declaration: ADMIN_DECLARATION, metadata: ADMIN_LOGIN_METADATA }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_disabled' })
+  })
+
+  it('策略读取失败 → 不据此拒绝（既有登录链可用性语义）', async () => {
+    const policy = createPolicy({ policyStatusThrows: true })
+
+    await expect(
+      policy.evaluateEntry({ declaration: ADMIN_DECLARATION, metadata: ADMIN_LOGIN_METADATA }),
+    ).resolves.toEqual({ allow: true, reason: 'allowed' })
+  })
+
+  it('refresh 元数据：全端允许集下 miniapp 放行（消费者不是 RealmGuard entry）', async () => {
+    const policy = createPolicy()
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: MINIAPP_DECLARATION,
+        metadata: {
+          realms: [Realm.ADMIN, Realm.APP],
+          clientTypes: [
+            ClientType.ADMIN_WEB,
+            ClientType.ADMIN_DESKTOP,
+            ClientType.MINIAPP,
+            ClientType.MOBILE_APP,
+          ],
+          authenticatedOnly: false,
+          authFlow: 'refresh',
+        },
+      }),
+    ).resolves.toEqual({ allow: true, reason: 'allowed' })
+  })
+})

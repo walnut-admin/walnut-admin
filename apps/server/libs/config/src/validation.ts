@@ -1,14 +1,22 @@
 import { plainToClass, Transform } from 'class-transformer'
 import {
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
   Matches,
+  Min,
   MinLength,
   validateSync,
 } from 'class-validator'
+import { assertAuthEnforceEnv, assertAuthObserveAllowedInProd } from './utils/auth-enforce'
+import { assertJwtKeyRingEnv, WALNUT_JWT_KID_PATTERN } from './utils/jwt-key-ring'
+import { assertMetricsEnv } from './utils/metrics'
 import { assertWalnutPgAppBootstrapPassword } from './utils/pg-app-password'
+
+/** 供测试与调用方复用同一解析口径（真源在 utils/auth-enforce.ts） */
+export { assertAuthEnforceEnv, assertAuthObserveAllowedInProd } from './utils/auth-enforce'
 
 /**
  * F-42：密钥类 env 的**最小长度**下限（字符数）。
@@ -25,6 +33,25 @@ const SECRET_MIN_LENGTH = 32
 /** 每条消息都点名变量名 —— 类校验器的通用文案只列属性名，排障时看不出该去改哪个 env */
 function SECRET_MIN_LENGTH_MESSAGE(name: string) {
   return `${name} 长度不足：最小 ${SECRET_MIN_LENGTH} 字符（32 字节密钥的 base64/hex 保守下限，见 validation.ts 顶部注释）`
+}
+
+/**
+ * 可选数值 env 的统一转换：空串视同未配置，数字字符串转 number，非数字原样留给 IsInt 报错。
+ * 显式 Transform 的理由同 APP_TRUST_PROXY_HOPS：不依赖 design:type 元数据（SWC / vitest 两条链路行为一致）。
+ */
+function toOptionalNumber(value: unknown): number | unknown {
+  if (value === undefined || value === null || value === '') return undefined
+
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : value
+}
+
+/** 可选枚举 / 布尔类字符串：去首尾空白 + 小写；空串视同未配置 */
+function toOptionalNormalizedString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return value as string | undefined
+
+  const normalized = value.trim().toLowerCase()
+  return normalized === '' ? undefined : normalized
 }
 
 export class EnvironmentVariables {
@@ -87,6 +114,22 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   APP_CACHE_PREFIX: string
+
+  /**
+   * `/internal/metrics` 开关（R3-B0）：`0/1/true/false`，默认关闭。
+   * 脏值启动失败（与 AUTH_CLIENT_ENFORCE 同口径），不静默回落。
+   * 启用时 `METRICS_TOKEN` 的 >= 32 字符约束由 `assertMetricsEnv` 在启动期守住
+   * （类校验器无法表达「仅当另一个字段为真时才必填」）。
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
+  @IsIn(['0', '1', 'true', 'false'])
+  METRICS_ENABLED: string
+
+  /** Bearer 抓取凭据（启用时必填；只允许来自部署密钥 / CI Secret，不进仓库明文） */
+  @IsOptional()
+  @IsString()
+  METRICS_TOKEN: string
 
   @IsString()
   APP_I18N_FALLBACK: string
@@ -185,6 +228,112 @@ export class EnvironmentVariables {
   @IsString()
   AUTH_WEBAUTHN_ORIGIN: string
 
+  /**
+   * 小程序微信通道（全部可选）。缺失时微信登录 / 绑定端点不可用（受控 50301），
+   * 但服务照常启动 —— 没有小程序部署的环境不应因为少两个变量而启动失败。
+   * `WECHAT_MINIAPP_SECRET` 只允许出现在 env-local / CI Secret / 运行环境变量。
+   */
+  @IsOptional()
+  @IsString()
+  WECHAT_MINIAPP_APPID: string
+
+  @IsOptional()
+  @IsString()
+  WECHAT_MINIAPP_SECRET: string
+
+  @IsOptional()
+  @IsString()
+  WECHAT_MINIAPP_API_BASE_URL: string
+
+  @IsOptional()
+  @IsString()
+  WECHAT_MINIAPP_TIMEOUT_MS: string
+
+  /**
+   * 已信任设备保留天数（可选，默认 30）。旧实现硬编码在 user_device repo；
+   * 这里显式接进启动校验，避免 `AUTH_DEVICE_TRUST_DAYS=abc` 静默变成 30 而无人知道。
+   * 显式 Transform 的理由同 APP_TRUST_PROXY_HOPS：不依赖 design:type 元数据。
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === undefined || value === null || value === '') return undefined
+
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : value
+  })
+  @IsInt()
+  @Min(1)
+  AUTH_DEVICE_TRUST_DAYS: number
+
+  /**
+   * 多端强制开关：`0`/`1`/`true`/`false`，大小写不敏感。
+   * 未设置 = 观察模式（默认 false）。脏值必须**启动失败**：旧实现 `readFlag` 会把
+   * `yes` 静默当 false，部署以为开了强制实际没有拦截。
+   * 解析口径的唯一真源是 `utils/auth-enforce.ts`；这里的 @IsIn 负责 schema 层的第二道兜底。
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
+  @IsIn(['0', '1', 'true', 'false'])
+  AUTH_CLIENT_ENFORCE: string
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
+  @IsIn(['0', '1', 'true', 'false'])
+  AUTH_REALM_ENFORCE: string
+
+  /**
+   * 路由准入模式（K2）：`observe`（默认）/ `entry` / `all` / `default-deny`。
+   * 只接受显式设置；不从 AUTH_REALM_ENFORCE / AUTH_CLIENT_ENFORCE 推导。
+   * 解析口径的唯一真源是 `utils/auth-enforce.ts` 的 `readAuthAdmissionMode`。
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
+  @IsIn(['observe', 'entry', 'all', 'default-deny'])
+  AUTH_ADMISSION_MODE: string
+
+  /** 生产显式豁免「两个开关都未设置」的启动闸（1/true 才生效；临时观察窗口用） */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
+  @IsIn(['0', '1', 'true', 'false'])
+  AUTH_ALLOW_OBSERVE_IN_PROD: string
+
+  /** 旧 jti 重放的宽限期（秒）：0 = 无宽限；负数 / 非数字启动失败 */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNumber(value))
+  @IsInt()
+  @Min(0)
+  AUTH_RT_REUSE_GRACE_SECONDS: number
+
+  /** DB 无策略行时的每端最大会话数兜底：0 合法（消费方按 >0 判断是否生效） */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNumber(value))
+  @IsInt()
+  @Min(0)
+  AUTH_CLIENT_MAX_SESSIONS: number
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
+  @IsIn(['reject', 'replace', 'allow'])
+  AUTH_CLIENT_ON_NEW_LOGIN: string
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
+  @IsIn(['same_client', 'all_clients'])
+  AUTH_CLIENT_REPLACE_SCOPE: string
+
+  /** 绝对上限（秒）：admin 默认 7 天 / app 默认 30 天；0 合法（消费方按 >0 判断） */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNumber(value))
+  @IsInt()
+  @Min(0)
+  AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN: number
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNumber(value))
+  @IsInt()
+  @Min(0)
+  AUTH_DEFAULT_ABSOLUTE_TTL_APP: number
+
   /* jwt secrets */
   @IsString()
   @MinLength(SECRET_MIN_LENGTH, { message: SECRET_MIN_LENGTH_MESSAGE('JWT_ACCESS_TOKEN_SECRET') })
@@ -193,12 +342,40 @@ export class EnvironmentVariables {
   @IsNumber()
   JWT_ACCESS_TOKEN_EXPIRE: number
 
+  /**
+   * 2A key ring：当前 AT / RT 的 kid（可选，未设置 = `default`）。
+   * 形态 / 重复 / current-vs-previous 互斥由 `assertJwtKeyRingEnv` 在类校验前判定
+   * （类校验器无法表达「字符串列表里逐个解析」这类跨字段规则）。
+   */
+  @IsOptional()
+  @IsString()
+  @Matches(WALNUT_JWT_KID_PATTERN, {
+    message: 'JWT_ACCESS_TOKEN_KID 只允许 [A-Za-z0-9_-]，长度 1–16',
+  })
+  JWT_ACCESS_TOKEN_KID: string
+
+  /** 历史 AT key（`kid:secret;kid:secret`）；保留期口径见 R1 计划 §5.1 */
+  @IsOptional()
+  @IsString()
+  JWT_ACCESS_TOKEN_PREVIOUS_KEYS: string
+
   @IsString()
   @MinLength(SECRET_MIN_LENGTH, { message: SECRET_MIN_LENGTH_MESSAGE('JWT_REFRESH_TOKEN_SECRET') })
   JWT_REFRESH_TOKEN_SECRET: string
 
   @IsNumber()
   JWT_REFRESH_TOKEN_EXPIRE: number
+
+  @IsOptional()
+  @IsString()
+  @Matches(WALNUT_JWT_KID_PATTERN, {
+    message: 'JWT_REFRESH_TOKEN_KID 只允许 [A-Za-z0-9_-]，长度 1–16',
+  })
+  JWT_REFRESH_TOKEN_KID: string
+
+  @IsOptional()
+  @IsString()
+  JWT_REFRESH_TOKEN_PREVIOUS_KEYS: string
 
   /* auth opaque */
   @IsString()
@@ -325,6 +502,21 @@ export function validateConfig(config: Record<string, unknown>) {
     typeof config.NODE_ENV === 'string' ? config.NODE_ENV : undefined,
     appPass,
   )
+
+  // 两个强制开关的脏值必须启动失败（`yes` / `on` / `2` 不再静默回落观察）。
+  // 先于类校验执行，错误信息点名 env 与合法值域（类校验器只列字段名）。
+  assertAuthEnforceEnv(config)
+
+  // 生产 fail-closed：两个开关都未显式设置时启动失败（AUTH_ALLOW_OBSERVE_IN_PROD=1 可显式豁免）。
+  assertAuthObserveAllowedInProd(config)
+
+  // 2A：JWT key ring 的跨字段规则（kid 形态 / 重复 / current 与 previous 互斥 /
+  // previous secret 长度）也必须在启动时炸 —— 等到第一枚旧 token 验签失败太晚。
+  assertJwtKeyRingEnv(config)
+
+  // R3-B0：指标端点启用时 token 必须 >= 32 字符（缺失 / 过短 fail-closed）。
+  // 错误信息只点名变量，不回显 token 值。
+  assertMetricsEnv(config)
 
   const validatedConfig = plainToClass(EnvironmentVariables, config, {
     enableImplicitConversion: true,

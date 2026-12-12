@@ -1,8 +1,7 @@
 import type { WalnutLockService } from '@walnut-server/lock'
-import type { IWalnutAdminClientType } from '@walnut/contract'
 import { CanActivate, ExecutionContext, Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
-import { AuthClientPolicyService } from '@walnut-server/auth/modules/client/client-policy.service'
+import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
 import { AppTechCacheCapService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
@@ -41,59 +40,58 @@ export class WalnutAdminGuardCap implements CanActivate {
     @Inject(WALNUT_ADMIN_LOCK) private readonly lockService: WalnutLockService,
     private readonly cacheCapService: AppTechCacheCapService,
     private readonly challengeStateService: SecurityRiskChallengeStateService,
-    /** 端级安全档位（@Optional 仅单测/最小上下文；缺失按 admin-web 最严） */
+    /**
+     * 准入 PDP（K3）：CAP 的「要不要做」由 `evaluateCap` 决策（legacy 模式复刻旧
+     * 端级档位判定；policy 模式追加 native 预认证 / 静态 override）。
+     * `@Optional` 仅单测/最小上下文；缺失按最严处理（要求 CAP，fail-closed）。
+     */
     @Optional()
-    private readonly clientPolicyService?: AuthClientPolicyService,
+    private readonly authPolicyService?: AuthPolicyService,
   ) {}
-
-  private async resolveClientPolicy(clientType: IWalnutAdminClientType) {
-    if (this.clientPolicyService === undefined) {
-      return null
-    }
-
-    try {
-      return await this.clientPolicyService.resolveByClientType(clientType)
-    } catch (error) {
-      this.logger.warn(
-        `Failed to resolve client policy for ${clientType}, enforcing CAP: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      )
-      return null
-    }
-  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const ctx = context.switchToHttp()
     const request = ctx.getRequest<IWalnutAdminExpressRequest>()
 
     // ============================================================
-    // Step 1: 检查是否跳过 CAP 验证
+    // Step 1: CAP 义务判定（AuthPolicyService）
     // ============================================================
-
-    // 噪声过滤，**不是安全边界** —— isPostman 已被 isDev 门住（生产恒 false），权威说明见 apps/api/src/middleware/src/user-agent.middleware.ts 的 isPostmanRuntimeRequest。
-    if (request.isPostman) {
-      this.logger.debug('Skipping CAP for Postman Runtime request')
-      return true
-    }
 
     const capFree = this.reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorCapFreeKey, [
       context.getHandler(),
       context.getClass(),
     ])
 
-    if (capFree) {
-      this.logger.debug('Skipping CAP for endpoint')
-      return true
-    }
+    // CAP 义务的唯一判定点在 AuthPolicyService（legacy 模式复刻原端级档位行为；
+    // policy 模式追加 native 预认证 / 静态 override）。guard 不再自己解析端策略：
+    // CAP / 设备 / 声明三组事实都由 policy 组合；Postman / @CapFree 也由 decision 表达。
+    const decision =
+      this.authPolicyService === undefined
+        ? {
+            // 最小上下文（policy 未装配）：保留 @CapFree / Postman 的既有跳过，
+            // 其余一律要求 CAP（fail-closed）。
+            requireCap: capFree !== true && request.isPostman !== true,
+            reason: 'policy_read_failed' as const,
+            source: 'policy-failure' as const,
+          }
+        : await this.authPolicyService.evaluateCap({
+            stage: request.user === undefined || request.user === null ? 'pre-auth' : 'post-auth',
+            subject:
+              request.user === undefined || request.user === null
+                ? null
+                : { clientType: resolveGuardRequestClientType(request) },
+            declaration: request.auth?.declaration ?? null,
+            deviceVerified: request.auth?.device?.verified === true,
+            endpoint: {
+              method: request.method ?? '',
+              path: request.path ?? '',
+              capFree: capFree === true,
+            },
+            isPostman: request.isPostman === true,
+          })
 
-    // 端级档位 —— `require_cap=false` 的端（原生端 / 桌面壳）
-    // 不执行人机验证。已登录请求的 clientType 取 AT claim（权威）；未登录取声明，
-    // 非法声明回落 admin-web（默认 require_cap=true，fail-closed）。
-    const clientType = resolveGuardRequestClientType(request)
-    const clientPolicy = await this.resolveClientPolicy(clientType)
-    if (clientPolicy !== null && clientPolicy.status && !clientPolicy.requireCap) {
-      this.logger.debug(`CAP skipped: client ${clientType} does not require CAP`)
+    if (!decision.requireCap) {
+      this.logger.debug(`CAP skipped (${decision.source}: ${decision.reason})`)
       return true
     }
 

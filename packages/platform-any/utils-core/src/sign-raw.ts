@@ -28,6 +28,16 @@ export interface SignRawParts {
 }
 
 /**
+ * 小程序签名通道的固定 UA 段。
+ *
+ * 为什么不用网络 UA：`wx.request` 实际发送的 User-Agent 与
+ * `wx.getRendererUserAgent()` 不保证一致（调研篇 §4.4）。把网络 UA 放进 raw 会造成
+ * 「客户端签的和服务端算的不一致」。签名密钥本身已绑定用户/设备/会话，UA 不构成额外
+ * 安全边界 —— 双端固定传本常量即可。
+ */
+export const MINIAPP_SIGN_UA = 'walnut-miniapp'
+
+/**
  * @description 拆分 `url` 为 path + query 原文（不做解码/重新编码）。
  * 无 `?` 时 `query` 为 `undefined`；以 `?` 结尾时 `query` 为 `''`（保留尾随问号语义）。
  */

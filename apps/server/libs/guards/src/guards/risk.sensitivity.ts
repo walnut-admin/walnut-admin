@@ -269,6 +269,44 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
     reason:
       '发码不是「校验」，且有独立 throttle 兜底 —— 建议改 fail-close，见报告「需要 Lead 拍板」',
   },
+  // ─── 小程序微信（Batch A）──────────────────────────────────────────────────
+  {
+    method: 'POST',
+    path: AuthRoutes.WECHAT_LOGIN,
+    sensitivity: 'fail-close',
+    reason: '微信登录：code2Session 后对已绑定 openid 签发 AT/RT/signKey',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.WECHAT_PHONE,
+    sensitivity: 'fail-close',
+    reason: '手机号 quick-verify 登录/首绑：验手机号后签发 AT/RT/signKey（可建号）',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.WECHAT_BIND,
+    sensitivity: 'fail-close',
+    reason: '绑定微信 openid（step-up 手机号）：改变登录身份面',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.WECHAT_UNBIND,
+    sensitivity: 'fail-close',
+    reason: '解绑微信并撤销全部会话：移除登录方式；自救下线仍走 fail-open 的 /auth/signout',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.WECHAT_PHONE_CHANGE,
+    sensitivity: 'fail-close',
+    reason: '换绑主凭证手机号：更新 login identity 并全端下线',
+  },
+  {
+    method: 'GET',
+    path: AuthRoutes.WECHAT_STATUS,
+    sensitivity: 'fail-open',
+    reason:
+      '已认证读本人微信绑定状态（掩码）；不签发也不校验凭据 —— 与 GET /auth/mfa/status 同口径',
+  },
 
   // ─── /security ────────────────────────────────────────────────────────────
   {
@@ -282,6 +320,12 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
     path: SecurityRoutes.SIGN_AES_KEY,
     sensitivity: 'fail-close',
     reason: '请求签名握手：下发被客户端公钥加密的 aesKey（签名体系的地基）',
+  },
+  {
+    method: 'POST',
+    path: SecurityRoutes.SIGN_MINIAPP_KEY,
+    sensitivity: 'fail-close',
+    reason: '小程序 per-session 签名密钥签发（security/sign/* 一律 fail-close）',
   },
   {
     method: 'POST',

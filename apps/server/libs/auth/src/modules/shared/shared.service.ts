@@ -203,12 +203,14 @@ export class AuthSharedService {
     })
 
     // clientType 是本次写入 RT 行的端类型 —— 登录端点据此判定响应体是否回 jti
-    // （与轮换端点同一条 helper 口径）。
+    // （与轮换端点同一条 helper 口径）。sessionId 供登录端点绑定 per-session 凭据
+    // （小程序 signKey）：不额外暴露任何 token 材料，只是刚创建会话的标识。
     return {
       accessToken,
       refreshTokenJti,
       clientType: context.clientType,
       authSessionKey: authSessionKey.toString('base64'),
+      sessionId,
     }
   }
 }

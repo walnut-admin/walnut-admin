@@ -163,13 +163,18 @@ export class AuthSessionManagementService {
     await runAfterCommit(async () => {
       for (const [key, group] of byDeviceClient) {
         const [deviceId] = key.split('\u0000') as [string]
+        let legacyHandled = false
         for (const row of group.rows) {
           if (row.sessionId !== null && row.sessionId !== '') {
             await this.authSessionService.revokeSession(userId, deviceId, row.sessionId)
-          } else {
-            // legacy 行只能按设备清（该行已不在 targets 里保留当前设备）
-            await this.authSessionService.revokeSession(userId, deviceId)
-            break
+          } else if (!legacyHandled) {
+            // legacy 行只能按 clientType 清（同设备另一端会话必须保留）
+            await this.authSessionService.revokeSessionByClientType(
+              userId,
+              deviceId,
+              row.clientType ?? 'admin-web',
+            )
+            legacyHandled = true
           }
         }
       }
@@ -201,6 +206,9 @@ export class AuthSessionManagementService {
       createdAt: row.createdAt,
       expiresAt: row.expiredAt,
       absoluteExpiresAt: row.absoluteExpiresAt,
+      // 墓碑：现役行的撤销原因恒为 null；字段就位后客户端可在同一 DTO 上看到
+      // 「这个会话为什么不在现役列表里」的服务端权威口径（列表按现役行过滤）。
+      revokeReason: row.revokeReason ?? null,
       current: sid !== null && normalizeSid(sid) === normalizeSid(currentSid ?? ''),
     }
   }

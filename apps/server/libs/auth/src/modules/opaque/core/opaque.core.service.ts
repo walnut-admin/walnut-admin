@@ -1,6 +1,7 @@
 import type { EntityManager } from 'typeorm'
+import type { IAuthLoginAttemptGuard } from '../../../auth.ports'
 import type { IWalnutAdminClientContext } from '../../client/client-context'
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
+import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import * as opaque from '@serenity-kit/opaque'
 import {
@@ -16,6 +17,8 @@ import {
   SysUserRepositoryService,
 } from '@walnut-server/identity'
 import isNil from 'lodash/isNil.js'
+import { WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD } from '../../../auth.ports'
+import { digestLogIdentifier } from '../../shared/log-privacy'
 import { AuthSharedService } from '../../shared/shared.service'
 
 /**
@@ -103,6 +106,8 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     private readonly userIdentityRepo: SysUserIdentityRepositoryService,
     private readonly userIdentitySharedService: SysUserIdentitySharedService,
     private readonly cacheAuthzService: AppTechCacheAuthzService,
+    @Inject(WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD)
+    private readonly loginAttemptGuard: IAuthLoginAttemptGuard,
   ) {
     // Initialize server setup with a fixed value
     // this.serverSetup = opaque.server.createSetup
@@ -143,6 +148,8 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     em: EntityManager,
     scope: IOpaqueCacheScope = 'login',
   ) {
+    // S3-3：identifier 锁定只在 finish 腿做硬拒绝；start 只做 handshake、不验凭据，
+    // 仍靠专用 throttle（10/60s）压速率 —— 否则攻击者可用 start 把账号锁死。
     // Find user by username
     const user = await this.userRepo.findUserByUserName(userName, em)
 
@@ -228,7 +235,7 @@ export class AuthOpaqueCoreService implements OnModuleInit {
         this.warnCredentialProblem(userName, reason, detail)
       } else {
         this.logger.error(
-          `OPAQUE login start failed, userName: ${userName}, reason: ${reason}, error: ${detail}`,
+          `OPAQUE login start failed, userName: ${digestLogIdentifier(userName)}, reason: ${reason}, error: ${detail}`,
         )
       }
 
@@ -267,18 +274,19 @@ export class AuthOpaqueCoreService implements OnModuleInit {
   }
 
   /**
-   * 凭证类失败的 warn 日志（方案 a：**可行动**但只落在服务端日志里）。
-   * 不含口令 / 密文 / 明文记录 —— 只有 userName、原因分类与修复命令。
+   * 凭证类失败的 warn（方案 a：可行动，只落服务端日志）：不含口令/密文；
+   * userName 只留摘要、修复命令用 `<userName>` 占位 —— 可执行文案只在非生产
+   * `meta.hint` 响应里，不落盘。
    */
   private warnCredentialProblem(
     userName: string,
     reason: OpaqueLoginFailureReason,
     detail?: string,
   ): void {
-    const fix = `pnpm walnut db:seed:pg --admin ${userName} --password <新口令>`
+    const fix = 'pnpm walnut db:seed:pg --admin <userName> --password <新口令>'
     const detailPart = detail === undefined || detail === '' ? '' : `, detail: ${detail}`
     this.logger.warn(
-      `OPAQUE login start rejected, userName: ${userName}, reason: ${reason}${detailPart}` +
+      `OPAQUE login start rejected, userName: ${digestLogIdentifier(userName)}, reason: ${reason}${detailPart}` +
         ` —— 该账号的口令凭据在本环境不可用，修复命令：${fix}`,
     )
   }
@@ -414,7 +422,9 @@ export class AuthOpaqueCoreService implements OnModuleInit {
 
       return { userId: user.id }
     } catch (error: any) {
-      this.logger.error(`OPAQUE login proof failed, userName: ${userName}, error: ${error}`)
+      this.logger.error(
+        `OPAQUE login proof failed, userName: ${digestLogIdentifier(userName)}, error: ${error}`,
+      )
       throw new WalnutAdminExceptionInvalidCredential()
     } finally {
       // 4. 单次消费：成功失败都清（与登录 finish 的 finally 同口径）
@@ -437,7 +447,10 @@ export class AuthOpaqueCoreService implements OnModuleInit {
 
       return registrationResponse
     } catch (error) {
-      this.logger.error(`OPAQUE registration start failed, userName: ${userName}`, error)
+      this.logger.error(
+        `OPAQUE registration start failed, userName: ${digestLogIdentifier(userName)}`,
+        error,
+      )
       throw new WalnutAdminExceptionInvalidCredential()
     }
   }
@@ -540,6 +553,9 @@ export class AuthOpaqueCoreService implements OnModuleInit {
 
       // 改密 ⇒ 授权版本 +1（调用方的 security-policy 也会 bump；幂等递增，无副作用）
       await this.cacheAuthzService.bumpVersion(user.id)
+
+      // 口令已更换：清掉该登录标识的 identifier 失败计数（旧口令的失败不再影响新口令）
+      await this.loginAttemptGuard.clearIdentifierFailures(user.userName ?? '')
 
       return true
     } catch (error: any) {

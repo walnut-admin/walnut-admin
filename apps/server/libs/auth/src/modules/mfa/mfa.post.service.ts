@@ -42,9 +42,10 @@ export class AuthMfaPostVerificationService implements IIdentityMfaPostVerificat
     }
 
     // set temporary cache for guard use (out of transaction)
-    // 缓存 TTL = AT（不再等于 RT，也不在 refresh 链 touch）
+    // 缓存 TTL = AT（不再等于 RT，也不在 refresh 链 touch）；键含 sid ——
+    // 一次 MFA 证明只对完成证明的会话生效，同设备另一端不会直接通过。
     registerAfterCommitHook(async () => {
-      await this.cacheMfaService.setVerifiedCache(userId, deviceId)
+      await this.cacheMfaService.setVerifiedCache(userId, deviceId, sessionId)
     })
 
     // 轮换返回 { accessToken, jti }；jti 是新 RT 行，必须透传给 controller 回种 RT_JTI

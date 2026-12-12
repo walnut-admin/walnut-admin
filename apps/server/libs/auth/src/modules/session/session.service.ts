@@ -293,6 +293,47 @@ export class AuthSessionService {
   }
 
   /**
+   * 按 clientType 精确吊销会话键（legacy `session_id=NULL` 无 sid 时的降级通道）：
+   * 会话值里有登录时的 clientType（旧会话缺省 admin-web），逐个删同设备该端的键，
+   * 不再退化成整设备清、误踢同设备另一端。
+   */
+  async revokeSessionByClientType(
+    userId: string,
+    deviceId: string,
+    clientType: IWalnutAdminClientType,
+  ): Promise<number> {
+    const pattern = this.getCacheKey(userId, deviceId, '*')
+    const keys = await this.cacheService.keysByPattern(pattern)
+    let revoked = 0
+
+    for (const cacheKey of keys) {
+      const session = await this.cacheService.get<AuthSession>(cacheKey)
+      // 旧会话没有 clientType 字段：与 `access-payload.validator` 的兼容口径一致按 admin-web
+      const sessionClientType = session?.clientType ?? 'admin-web'
+      if (sessionClientType !== clientType) {
+        continue
+      }
+
+      await this.cacheService.del(cacheKey)
+      revoked += 1
+
+      // 精确到 sid 的撤销事件（socket 只断开该连接，不误伤同设备另一端）
+      const sessionId = cacheKey.split(':').pop()
+      this.eventEmitter?.emit(WalnutAdminConstAppEvent.AUTH_SESSION_REVOKED, {
+        userId,
+        deviceId,
+        ...(sessionId !== undefined && sessionId !== '' ? { sessionId } : {}),
+      } satisfies IWalnutAdminAuthSessionRevokedEvent)
+    }
+
+    this.logger.log(
+      `Sessions revoked by clientType: user=${userId}, device=${deviceId}, clientType=${clientType}, count=${revoked}`,
+    )
+
+    return revoked
+  }
+
+  /**
    * 主动吊销会话（踢下线 / 风控）：按 userId + 可选 deviceId / sessionId 组合清理。
    * 不传 deviceId 吊销该用户所有设备；不传 sessionId 吊销该设备所有会话。
    */

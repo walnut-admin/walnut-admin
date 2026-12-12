@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { WalnutPGConnectionName } from '@walnut-server/db'
+import { AuthClientPolicyAdminService } from './client-policy-admin.service'
 import { AuthClientPolicyService } from './client-policy.service'
 import { AuthClientPolicyEntity } from './entity/client-policy.entity'
 import { AuthClientPolicyRepositoryService } from './repo/client-policy.repo.service'
@@ -11,7 +12,15 @@ import { AuthClientPolicyRepositoryService } from './repo/client-policy.repo.ser
  */
 @Module({
   imports: [TypeOrmModule.forFeature([AuthClientPolicyEntity], WalnutPGConnectionName)],
-  providers: [AuthClientPolicyRepositoryService, AuthClientPolicyService],
-  exports: [AuthClientPolicyService, AuthClientPolicyRepositoryService],
+  providers: [
+    AuthClientPolicyRepositoryService,
+    AuthClientPolicyService,
+    AuthClientPolicyAdminService,
+  ],
+  exports: [
+    AuthClientPolicyService,
+    AuthClientPolicyAdminService,
+    AuthClientPolicyRepositoryService,
+  ],
 })
 export class AuthClientModule {}

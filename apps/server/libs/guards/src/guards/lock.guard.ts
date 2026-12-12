@@ -17,7 +17,7 @@ import { SysUserLockService } from '@walnut-server/identity'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import isNil from 'lodash/isNil.js'
 
-const WalnutAdminConstDecoratorLockKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_LOCK_FREE')
+export const WalnutAdminConstDecoratorLockKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_LOCK_FREE')
 
 export function WalnutAdminGuardLockFree() {
   return SetMetadata(WalnutAdminConstDecoratorLockKey, true)

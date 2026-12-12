@@ -6,6 +6,7 @@ import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.e
 import { ClientType } from '@walnut/contract'
 import { Strategy } from 'passport-local'
 import { assertEndpointClientAllowed, resolveClientContext } from '../client/client-context'
+import { digestLogIdentifier } from '../shared/log-privacy'
 import { otpType, WALNUT_ADMIN_OTP_STRATEGY } from './const/otp.const'
 import { OtpVerifyDTO } from './dto/otp.dto'
 import { OtpService } from './otp.service'
@@ -34,8 +35,8 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
     const clientContext = resolveClientContext(request)
     assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
 
-    // 验证码永不进日志（只打通道 + 标识）
-    this.logger.log(`validate: ${type} - ${identifier}`)
+    // 验证码永不进日志（只打通道 + 标识摘要 —— 邮箱/手机号原文不得落盘）
+    this.logger.log(`validate: ${type} - ${digestLogIdentifier(identifier)}`)
 
     if (!Object.values(otpType).includes(type)) {
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.invalidOtpType' })

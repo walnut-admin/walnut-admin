@@ -71,6 +71,8 @@ function makeService(options: { aliyunPass?: boolean } = {}) {
     recordVerifyCodeFailure,
     clearVerifyCodeFailures,
     clearVerifyCodesForIdentifier,
+    delAliyunSmsBizIdForAuthUserCache,
+    delAliyunSmsBizIdForVisitorCache,
   }
 }
 
@@ -142,7 +144,7 @@ describe('otpSharedService.sendVerifyCode：P0-7 日志与 purpose', () => {
         getVerifyFigure: async () => 6,
         getVerifyTtl: async () => TTL,
       } as never,
-      { setVerifyCodeForAuthUserCache: vi.fn() } as never,
+      { setVerifyCodeForAuthUserCache: vi.fn(), clearVerifyCodeFailures: vi.fn() } as never,
       { verifyCode: vi.fn() } as never,
     )
 
@@ -213,6 +215,65 @@ describe('otpSharedService.verifyCode：P0-7 原子消费与锁定', () => {
     ).resolves.toBe(false)
 
     expect(mocks.recordVerifyCodeFailure).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * Auth 内核审计（OTP 锁定）：OTP 锁定与短信 bizId 的两处语义错误。
+ * 1) 重新发码 = 新的一次挑战，旧失败计数必须清零（否则上一枚码的 5 次失败会
+ *    直接把新码也锁在 `attempts>=max` 分支）；
+ * 2) 短信 bizId 不是「每请求一次性」：错一次码后正确码仍应可验。只有成功或
+ *    达到重试上限才消费 bizId。
+ */
+describe('otpSharedService：发新码清失败计数 + SMS bizId 保留到上限', () => {
+  it('邮件发码成功后清旧失败计数（新挑战不受上一枚码的锁定影响）', async () => {
+    const mocks = makeService()
+
+    await mocks.service.sendVerifyCode('email', IDENTIFIER, 'zh_CN', USER_ID, 'identity:security')
+
+    expect(mocks.clearVerifyCodeFailures).toHaveBeenCalledExactlyOnceWith(
+      USER_ID,
+      IDENTIFIER,
+      'identity:security',
+    )
+  })
+
+  it('短信发码成功后同样清旧失败计数', async () => {
+    const mocks = makeService()
+
+    await mocks.service.sendVerifyCode('sms', IDENTIFIER, 'zh_CN', USER_ID, 'login')
+
+    expect(mocks.clearVerifyCodeFailures).toHaveBeenCalledExactlyOnceWith(
+      USER_ID,
+      IDENTIFIER,
+      'login',
+    )
+  })
+
+  it('短信错码一次：保留 bizId（正确码仍可在上限内重试）', async () => {
+    const mocks = makeService({ aliyunPass: false })
+
+    await expect(
+      mocks.service.verifyCode('sms', IDENTIFIER, '000000', USER_ID, 'login'),
+    ).resolves.toBe(false)
+
+    expect(mocks.recordVerifyCodeFailure).toHaveBeenCalledOnce()
+    expect(mocks.delAliyunSmsBizIdForAuthUserCache).not.toHaveBeenCalled()
+  })
+
+  it('短信错码达到上限（locked）：才消费 bizId', async () => {
+    const mocks = makeService({ aliyunPass: false })
+    mocks.recordVerifyCodeFailure.mockResolvedValueOnce('locked')
+
+    await expect(
+      mocks.service.verifyCode('sms', IDENTIFIER, '000000', USER_ID, 'login'),
+    ).resolves.toBe(false)
+
+    expect(mocks.delAliyunSmsBizIdForAuthUserCache).toHaveBeenCalledExactlyOnceWith(
+      USER_ID,
+      IDENTIFIER,
+      'login',
+    )
   })
 })
 

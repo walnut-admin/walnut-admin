@@ -24,6 +24,23 @@ export interface IAuthRiskService {
 
 export const WALNUT_ADMIN_AUTH_RISK_SERVICE = Symbol('WALNUT_ADMIN_AUTH_RISK_SERVICE')
 
+// ─── OPAQUE 登录的 identifier 维度锁定（libs/security 的 SecurityRiskFailedLoginService）──
+
+/**
+ * Auth 内核审计（OPAQUE 账号维度锁定）：OPAQUE 口令登录的账号维度失败锁定。
+ * 实现必须在 security 域（失败登录风控的唯一真源）；auth 只认本端口，不反向 import。
+ * - `assertIdentifierNotLocked`：`login/finish` 的前置闸，按 **identifier + 来源 IP**
+ *   达到阈值抛 42901（接口限流）；全局 count 只观察不硬拒；
+ * - `clearIdentifierFailures`：登录成功（口令证明通过）后清计数；带 ip 只清该 IP，
+ *   不带 ip 清该 identifier 的全部 IP 计数（管理员改密/重置）。
+ */
+export interface IAuthLoginAttemptGuard {
+  assertIdentifierNotLocked: (identifier: string, ip?: string) => Promise<void>
+  clearIdentifierFailures: (identifier: string, ip?: string) => Promise<void>
+}
+
+export const WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD = Symbol('WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD')
+
 // ─── 在线监控 socket 踢人（app/monitor/user/shared/user.shared.service）─────────
 
 export interface IAuthMonitorService {

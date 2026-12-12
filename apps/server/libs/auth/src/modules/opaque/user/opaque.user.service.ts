@@ -1,11 +1,28 @@
 import type { IWalnutAdminClientType } from '@walnut/contract'
-import { Injectable, Logger } from '@nestjs/common'
+import type { IAuthLoginAttemptGuard } from '../../../auth.ports'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 import * as opaque from '@serenity-kit/opaque'
 import { AppTechCacheOpaqueService } from '@walnut-server/cache'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
 import isNil from 'lodash/isNil.js'
+import { WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD } from '../../../auth.ports'
+import { digestLogIdentifier } from '../../shared/log-privacy'
 import { AuthOpaqueCoreService } from '../core/opaque.core.service'
+
+/** 给 40103 打「计入 identifier 锁定」标记：只有真正的凭据校验失败才允许调用。 */
+function markIdentifierLockFailure<T extends Error>(error: T): T {
+  ;(error as T & { countTowardsIdentifierLock?: boolean }).countTowardsIdentifierLock = true
+  return error
+}
+
+/**
+ * OPAQUE server 只有在**凭据校验**失败时抛这条（格式/解码错误是另一类 message）。
+ * 用于把「口令错误」与「handshake 状态缺失 / base64 垃圾 / 参数类型错」分开。
+ */
+function isCredentialValidationFailure(error: unknown): boolean {
+  return error instanceof Error && error.message.includes('Error in validating credentials')
+}
 
 /**
  * OPAQUE (Oblivious Pseudorandom Function) authentication service
@@ -21,6 +38,8 @@ export class AuthOpaqueUserService {
     private readonly sysUserSharedService: SysUserSharedService,
     private readonly opaqueCoreService: AuthOpaqueCoreService,
     private readonly userRepo: SysUserRepositoryService,
+    @Inject(WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD)
+    private readonly loginAttemptGuard: IAuthLoginAttemptGuard,
   ) {}
 
   /**
@@ -32,20 +51,27 @@ export class AuthOpaqueUserService {
     finishLoginRequest: string,
     deviceId: string,
     clientType?: IWalnutAdminClientType,
+    ip = '',
   ) {
+    // identifier + 来源 IP 的失败锁定 —— 在读取 handshake 状态之前收敛。
+    // 全局 identifier count 只用于告警/CAP；一个 IP 的攻击不会锁死其他 IP 的受害者。
+    await this.loginAttemptGuard.assertIdentifierNotLocked(userName, ip)
+
     // Retrieve cached server login state from step 1
     const serverLoginState = await this.opaqueCacheService.getOpaqueServerStateCache(
       userName,
       deviceId,
     )
     if (isNil(serverLoginState)) {
+      // 没走过 /start 的 finish 不是凭据猜测（匿名可打），不计入账号锁定
       throw new WalnutAdminExceptionInvalidCredential()
     }
 
     // Find user again to ensure they still exist
     const user = await this.userRepo.findUserByUserName(userName)
     if (!user) {
-      throw new WalnutAdminExceptionInvalidCredential()
+      // 未知用户属于凭据失败（任务口径）；账号本身不存在，不存在被锁的受害者
+      throw markIdentifierLockFailure(new WalnutAdminExceptionInvalidCredential())
     }
 
     try {
@@ -63,15 +89,39 @@ export class AuthOpaqueUserService {
       await this.opaqueCacheService.setOpaqueSessionKeyCache(userName, deviceId, sessionKey)
 
       // Return user's access token payload
-      return await this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(
+      const payload = await this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(
         user,
         deviceId,
         undefined,
         clientType,
       )
+
+      // 口令证明通过：清 identifier 维度的失败计数（否则旧失败会在窗口内继续命中）。
+      // best-effort：清零失败不应把一次已通过的口令证明变成 40103（计数有 TTL 自然回收）。
+      try {
+        // 只清本 IP 的硬拒绝计数 + 全局观察计数；其他 IP 的攻击锁保持
+        await this.loginAttemptGuard.clearIdentifierFailures(userName, ip)
+      } catch (error) {
+        this.logger.warn(
+          `OPAQUE login clear identifier failures failed, userName: ${digestLogIdentifier(userName)}, error: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+      }
+
+      return payload
     } catch (error: any) {
-      this.logger.error(`OPAQUE login finish failed, userName: ${userName}, error: ${error}`)
-      throw new WalnutAdminExceptionInvalidCredential()
+      // userName 只留摘要：失败路径是猜测最热路径，不能把登录标识写进生产日志
+      this.logger.error(
+        `OPAQUE login finish failed, userName: ${digestLogIdentifier(userName)}, error: ${error}`,
+      )
+
+      const invalid = new WalnutAdminExceptionInvalidCredential()
+      // 只有 server 的凭据校验失败才计入 identifier 锁定；解码/类型/缓存/发 token 失败不计
+      if (isCredentialValidationFailure(error)) {
+        markIdentifierLockFailure(invalid)
+      }
+      throw invalid
     } finally {
       // Clean up server login state regardless of success or failure
       await this.opaqueCacheService.delOpaqueServerStateCache(userName, deviceId)

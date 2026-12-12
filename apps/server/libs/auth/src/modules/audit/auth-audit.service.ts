@@ -36,6 +36,20 @@ export const WalnutAdminAuthAuditEvent = {
   MFA_VERIFY: 'mfa_verify',
   /** RT 重用检测 */
   RT_REUSE_DETECTED: 'rt_reuse_detected',
+  /** 小程序微信绑定（step-up 通过后写入 sys_user_wechat） */
+  WECHAT_BIND: 'wechat_bind',
+  /** 小程序微信解绑（会话已撤销） */
+  WECHAT_UNBIND: 'wechat_unbind',
+  /** 小程序换绑手机号（全端下线后重签） */
+  WECHAT_PHONE_CHANGE: 'wechat_phone_change',
+  /** 端级策略变更（who / which clientType / why / before-after version） */
+  POLICY_UPDATE: 'policy_update',
+  /**
+   * 2B：管理端对高角色目标的敏感操作（step-up 通过 / 拒绝、改密 / 清密 /
+   * 锁屏重置 / 禁用 / 删除）。字段：actorId / targetUserId / reason / meta.operation。
+   * 不记录 secret / 口令 / 验证码。
+   */
+  ADMIN_SENSITIVE: 'admin_sensitive',
 } as const
 
 export type IWalnutAdminAuthAuditEventType =

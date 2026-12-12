@@ -45,6 +45,7 @@ export class AuthOpaqueUserStrategy extends PassportStrategy(
       finish,
       deviceId,
       clientContext.clientType,
+      request.realIp,
     )
   }
 }

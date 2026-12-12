@@ -68,9 +68,33 @@ function makeService(active: AuthRefreshTokenEntity[], all: AuthRefreshTokenEnti
     },
   }
   const sessionRevs: unknown[][] = []
+  const clientTypeSessionRevs: unknown[][] = []
+  // 会话键状态（用于验证「不误删同设备另一端」的行为，而不是只看调用形状）
+  const sessions = new Map<string, string>()
+  for (const item of all) {
+    if (item.sessionId !== null) {
+      sessions.set(`${item.deviceId}|${item.sessionId}`, item.clientType)
+    }
+  }
   const authSessionService = {
     revokeSession: async (...args: unknown[]) => {
       sessionRevs.push(args)
+      const [, deviceId, sessionId] = args as [string, string?, string?]
+      for (const key of [...sessions.keys()]) {
+        const [device, sid] = key.split('|')
+        if (deviceId !== undefined && device !== deviceId) continue
+        if (sessionId !== undefined && sid !== sessionId) continue
+        sessions.delete(key)
+      }
+    },
+    revokeSessionByClientType: async (...args: unknown[]) => {
+      clientTypeSessionRevs.push(args)
+      const [, deviceId, clientType] = args as [string, string, string]
+      for (const [key, type] of [...sessions]) {
+        if (key.startsWith(`${deviceId}|`) && type === clientType) {
+          sessions.delete(key)
+        }
+      }
     },
   }
   const clientPolicyService = {
@@ -94,7 +118,7 @@ function makeService(active: AuthRefreshTokenEntity[], all: AuthRefreshTokenEnti
     { emit: () => undefined } as never,
   )
 
-  return { service, updates, sessionRevs }
+  return { service, updates, sessionRevs, clientTypeSessionRevs, sessions }
 }
 
 describe('applyNewLoginPolicy：reject', () => {
@@ -171,6 +195,30 @@ describe('applyNewLoginPolicy：replace', () => {
       [USER_ID, 'dev-1', true, EM, 'userKickOther', undefined],
       [USER_ID, 'dev-2', true, EM, 'userKickOther', undefined],
     ])
+  })
+})
+
+describe('applyNewLoginPolicy：legacy 会话清理按 clientType 精确（问题 2）', () => {
+  it('legacy admin-web 行清理时同设备现役 miniapp 会话仍存活（不再整设备清）', async () => {
+    const legacyWeb = row({ deviceId: 'dev-1', sessionId: null, clientType: 'admin-web' })
+    const liveMini = row({ deviceId: 'dev-1', sessionId: 'cc', clientType: 'miniapp' })
+    const { service, sessionRevs, clientTypeSessionRevs, sessions } = makeService(
+      [legacyWeb],
+      [legacyWeb, liveMini],
+    )
+
+    await service.applyNewLoginPolicy(
+      USER_ID,
+      'dev-new',
+      policy({ onNewLogin: 'replace', replaceScope: 'same_client' }),
+      EM,
+    )
+
+    // 不得落回整设备 `revokeSession(userId, deviceId)`
+    expect(sessionRevs).toEqual([])
+    expect(clientTypeSessionRevs).toEqual([[USER_ID, 'dev-1', 'admin-web']])
+    // 行为断言：同设备另一端的会话键仍在
+    expect(sessions.has('dev-1|cc')).toBe(true)
   })
 })
 

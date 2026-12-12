@@ -61,6 +61,10 @@ function createService(nodeEnv: string) {
       decryptValue: vi.fn(() => 'registration-record'),
     } as never,
     { bumpVersion: vi.fn(async () => 1) } as never,
+    {
+      assertIdentifierNotLocked: vi.fn(async () => undefined),
+      clearIdentifierFailures: vi.fn(async () => undefined),
+    },
   )
   return { service, setOpaqueServerStateCache }
 }
@@ -85,9 +89,13 @@ describe('opaque.core.startLogin：OPAQUE 握手没有产出（方案 a）', () 
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining('reason: credential-handshake-undefined'),
     )
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining(`pnpm walnut db:seed:pg --admin ${USER_NAME}`),
-    )
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('db:seed:pg --admin <userName>'))
+
+    const logs = warnSpy.mock.calls
+      .flat()
+      .map((arg) => String(arg))
+      .join('\n')
+    expect(logs).not.toContain(USER_NAME)
 
     const meta = (caught as { getResponse: () => { meta?: Record<string, string> } }).getResponse()
       .meta!

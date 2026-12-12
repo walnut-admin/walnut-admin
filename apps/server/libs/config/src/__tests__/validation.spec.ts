@@ -176,3 +176,49 @@ describe('env schema：密钥类 env 最小长度（F-42）', () => {
     }
   })
 })
+
+/**
+ * 2A：key ring 的 kid env schema 面（跨字段规则在 `assertJwtKeyRingEnv`，
+ * 这里只钉「可选 + 形态」这两条类校验器能表达的约束）。
+ */
+function kidErrors(field: string, value: string) {
+  return validateSync(
+    plainToClass(EnvironmentVariables, { [field]: value }, { enableImplicitConversion: true }),
+    { skipMissingProperties: false },
+  ).filter((error) => error.property === field)
+}
+
+describe('env schema：JWT key ring kid（2A）', () => {
+  it.each(['JWT_ACCESS_TOKEN_KID', 'JWT_REFRESH_TOKEN_KID'])(
+    '%s：合法 kid（字母数字_- / 1–16 字符）→ 零错误',
+    (field) => {
+      expect(kidErrors(field, 'k2')).toEqual([])
+      expect(kidErrors(field, 'a'.repeat(16))).toEqual([])
+      expect(kidErrors(field, 'k_2-3')).toEqual([])
+    },
+  )
+
+  it.each(['JWT_ACCESS_TOKEN_KID', 'JWT_REFRESH_TOKEN_KID'])(
+    '%s：非法字符 / 超长 → matches 报错',
+    (field) => {
+      const badChar = kidErrors(field, 'bad kid')
+      expect(badChar).toHaveLength(1)
+      expect(badChar[0]?.constraints?.matches).toContain('1–16')
+
+      expect(kidErrors(field, 'a'.repeat(17))).toHaveLength(1)
+    },
+  )
+
+  it('previous keys 是可选字符串（解析与互斥规则在 assertJwtKeyRingEnv）', () => {
+    expect(
+      validateSync(
+        plainToClass(
+          EnvironmentVariables,
+          { JWT_ACCESS_TOKEN_PREVIOUS_KEYS: 'k1:secret' },
+          { enableImplicitConversion: true },
+        ),
+        { skipMissingProperties: false },
+      ).filter((error) => error.property === 'JWT_ACCESS_TOKEN_PREVIOUS_KEYS'),
+    ).toEqual([])
+  })
+})

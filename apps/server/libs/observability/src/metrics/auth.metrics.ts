@@ -1,0 +1,249 @@
+import type { IAuthMetricSource, IAuthPolicyCacheResult } from './metrics.const'
+import { Injectable } from '@nestjs/common'
+import {
+  isWalnutAdminClientType,
+  isWalnutAdminRealm,
+  WalnutAdminConstDecoratorLogAuthType,
+} from '@walnut/contract'
+import { Counter, Gauge } from 'prom-client'
+import {
+  AUTH_ADMISSION_CODES,
+  AUTH_ADMISSION_DECISIONS,
+  AUTH_ADMISSION_REASONS,
+  AUTH_ADMISSION_STAGES,
+  AUTH_METRIC_LABELS,
+  AUTH_METRIC_NAMES,
+  AUTH_SECURITY_ERROR_CODES,
+} from './metrics.const'
+import { MetricsService } from './metrics.service'
+
+/** 未知 / 非法值的统一兜底桶（固定值，不会制造 cardinality 长尾） */
+const UNKNOWN = 'unknown'
+
+type IAuthAdmissionStage = (typeof AUTH_ADMISSION_STAGES)[number] | 'unknown'
+type IAuthAdmissionDecision = (typeof AUTH_ADMISSION_DECISIONS)[number] | 'unknown'
+type IAuthAdmissionReason = (typeof AUTH_ADMISSION_REASONS)[number] | 'unknown'
+type IAuthAdmissionCode = (typeof AUTH_ADMISSION_CODES)[number] | 'unknown'
+
+const LOGIN_METHODS = new Set<string>(Object.values(WalnutAdminConstDecoratorLogAuthType))
+const SECURITY_ERROR_CODES = new Set<string>(AUTH_SECURITY_ERROR_CODES)
+const ADMISSION_STAGES = new Set<string>(AUTH_ADMISSION_STAGES)
+const ADMISSION_DECISIONS = new Set<string>(AUTH_ADMISSION_DECISIONS)
+const ADMISSION_REASONS = new Set<string>(AUTH_ADMISSION_REASONS)
+const ADMISSION_CODES = new Set<string>(AUTH_ADMISSION_CODES)
+
+/** realm：只接受 contract 的两个账号域 */
+export function normalizeRealm(value: string): string {
+  return isWalnutAdminRealm(value) ? value : UNKNOWN
+}
+
+/** client_type：只接受 contract 的四个端（外加 unknown 兜底） */
+export function normalizeClientType(value: string): string {
+  return isWalnutAdminClientType(value) ? value : UNKNOWN
+}
+
+/** method：只接受 contract 的登录类型枚举 */
+export function normalizeLoginMethod(value: string): string {
+  return LOGIN_METHODS.has(value) ? value : UNKNOWN
+}
+
+/** code：数字 / 字符串都归一为 40120-40124 的字符串标签 */
+export function normalizeSecurityErrorCode(value: string | number): string {
+  const code = String(value)
+  return SECURITY_ERROR_CODES.has(code) ? code : UNKNOWN
+}
+
+/** scope / source：http 与 ws 两种入口 */
+export function normalizeMetricSource(value: string): string {
+  return value === 'http' || value === 'ws' ? value : UNKNOWN
+}
+
+/** policy 缓存结果：hit / miss / error */
+export function normalizePolicyCacheResult(value: string): string {
+  return value === 'hit' || value === 'miss' || value === 'error' ? value : UNKNOWN
+}
+
+/** 准入阶段：entry / access */
+export function normalizeAdmissionStage(value: string): IAuthAdmissionStage {
+  return ADMISSION_STAGES.has(value) ? (value as IAuthAdmissionStage) : UNKNOWN
+}
+
+/** 准入结论：allow / would_deny（observe）/ deny（K2 entry enforce） */
+export function normalizeAdmissionDecision(value: string): IAuthAdmissionDecision {
+  return ADMISSION_DECISIONS.has(value) ? (value as IAuthAdmissionDecision) : UNKNOWN
+}
+
+/** 准入原因：固定枚举（AuthPolicyService 与 RealmGuard 共用同一份词表） */
+export function normalizeAdmissionReason(value: string): IAuthAdmissionReason {
+  return ADMISSION_REASONS.has(value) ? (value as IAuthAdmissionReason) : UNKNOWN
+}
+
+/** 准入拒绝码：40099 / 40101 / 40121 / 40122 */
+export function normalizeAdmissionCode(value: string | number): IAuthAdmissionCode {
+  const code = String(value)
+  return ADMISSION_CODES.has(code) ? (code as IAuthAdmissionCode) : UNKNOWN
+}
+
+type LoginLabel = 'method' | 'realm' | 'client_type' | 'result'
+type SecurityErrorLabel = 'code' | 'scope'
+type RtReuseLabel = 'client_type'
+type MismatchLabel = 'source'
+type PolicyCacheLabel = 'result'
+type ActiveSessionsLabel = 'realm' | 'client_type'
+type AdmissionObserveLabel = 'stage' | 'reason' | 'decision'
+type AdmissionWouldDenyLabel = 'code'
+type ContextMissingLabel = 'stage'
+
+/**
+ * Auth 业务指标（R3-B0）。
+ *
+ * 所有计数方法先做标签值归一：非法 / 未知值落到 `unknown` 固定桶，绝不把 userId、
+ * jti、deviceId、IP、原始路由或用户输入带进 Prometheus。命名 / 标签集合的真源是
+ * `metrics.const.ts`。与 R1-B1 的 `[AuthMetrics]` 日志计数不双计：4012x 的
+ * Prometheus 计数在 `validateAccessPayload` / refresh 链的抛出点，异常过滤器只保留日志行。
+ */
+@Injectable()
+export class AuthMetricsService {
+  private readonly loginAttempts: Counter<LoginLabel>
+  private readonly securityErrors: Counter<SecurityErrorLabel>
+  private readonly rtReuse: Counter<RtReuseLabel>
+  private readonly authzVersionMismatch: Counter<MismatchLabel>
+  private readonly policyCache: Counter<PolicyCacheLabel>
+  private readonly admissionObserve: Counter<AdmissionObserveLabel>
+  private readonly admissionWouldDeny: Counter<AdmissionWouldDenyLabel>
+  private readonly contextMissing: Counter<ContextMissingLabel>
+  private readonly sessionsActive: Gauge<ActiveSessionsLabel>
+
+  constructor(private readonly metrics: MetricsService) {
+    this.loginAttempts = new Counter({
+      name: AUTH_METRIC_NAMES.loginAttempts,
+      help: 'Authentication attempts (success / failure) by login method, realm and client type',
+      labelNames: [...AUTH_METRIC_LABELS.loginAttempts] as LoginLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.securityErrors = new Counter({
+      name: AUTH_METRIC_NAMES.securityErrors,
+      help: 'Controlled auth rejections (40120-40124) by response code and entry scope',
+      labelNames: [...AUTH_METRIC_LABELS.securityErrors] as SecurityErrorLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.rtReuse = new Counter({
+      name: AUTH_METRIC_NAMES.rtReuse,
+      help: 'Refresh-token reuse detections outside the configured grace window',
+      labelNames: [...AUTH_METRIC_LABELS.rtReuse] as RtReuseLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.authzVersionMismatch = new Counter({
+      name: AUTH_METRIC_NAMES.authzVersionMismatch,
+      help: 'Access-token authz version mismatches (av stale) by entry source',
+      labelNames: [...AUTH_METRIC_LABELS.authzVersionMismatch] as MismatchLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.policyCache = new Counter({
+      name: AUTH_METRIC_NAMES.policyCache,
+      help: 'Client policy cache lookups by result (hit / miss / error)',
+      labelNames: [...AUTH_METRIC_LABELS.policyCache] as PolicyCacheLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.admissionObserve = new Counter({
+      name: AUTH_METRIC_NAMES.admissionObserve,
+      help: 'Admission decisions (allow / would_deny / deny) by stage and controlled reason',
+      labelNames: [...AUTH_METRIC_LABELS.admissionObserve] as AdmissionObserveLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.admissionWouldDeny = new Counter({
+      name: AUTH_METRIC_NAMES.admissionWouldDeny,
+      help: 'K1 admission would-deny outcomes by controlled code (observe mode never rejects)',
+      labelNames: [...AUTH_METRIC_LABELS.admissionWouldDeny] as AdmissionWouldDenyLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.contextMissing = new Counter({
+      name: AUTH_METRIC_NAMES.contextMissing,
+      help: 'Requests observed without an AuthContext or required realm facts',
+      labelNames: [...AUTH_METRIC_LABELS.contextMissing] as ContextMissingLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.sessionsActive = new Gauge({
+      name: AUTH_METRIC_NAMES.sessionsActive,
+      help: 'Active refresh sessions (revoked=false AND expired_at > now())',
+      labelNames: [...AUTH_METRIC_LABELS.sessionsActive] as ActiveSessionsLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+  }
+
+  /** 登录尝试：成功 / 失败都必计（`recordAuth` 是统一入口） */
+  recordLoginAttempt(input: {
+    method: string
+    realm: string
+    clientType: string
+    success: boolean
+  }): void {
+    this.loginAttempts.inc({
+      method: normalizeLoginMethod(input.method),
+      realm: normalizeRealm(input.realm),
+      client_type: normalizeClientType(input.clientType),
+      result: input.success ? 'success' : 'failure',
+    })
+  }
+
+  /** 40120-40124：code 只接受受控枚举 */
+  recordSecurityError(input: { code: string | number; scope: IAuthMetricSource }): void {
+    this.securityErrors.inc({
+      code: normalizeSecurityErrorCode(input.code),
+      scope: normalizeMetricSource(input.scope),
+    })
+  }
+
+  /** RT 重用（宽限期外） */
+  recordRtReuse(input: { clientType: string }): void {
+    this.rtReuse.inc({ client_type: normalizeClientType(input.clientType) })
+  }
+
+  /** authzVersion 失配（HTTP / WS 同一份内核，source 由调用方传） */
+  recordAuthzVersionMismatch(input: { source: IAuthMetricSource }): void {
+    this.authzVersionMismatch.inc({ source: normalizeMetricSource(input.source) })
+  }
+
+  /** 端级策略缓存读取结果 */
+  recordPolicyCache(result: IAuthPolicyCacheResult): void {
+    this.policyCache.inc({ result: normalizePolicyCacheResult(result) })
+  }
+
+  /** K1 准入 observe：每次 RealmGuard 观察一条（allow / would_deny） */
+  recordAdmissionObserve(input: { stage: string; reason: string; decision: string }): void {
+    this.admissionObserve.inc({
+      stage: normalizeAdmissionStage(input.stage),
+      reason: normalizeAdmissionReason(input.reason),
+      decision: normalizeAdmissionDecision(input.decision),
+    })
+  }
+
+  /** K1 准入 would_deny（observe 专用；code 只接受受控枚举） */
+  recordAdmissionWouldDeny(input: { code: string | number }): void {
+    this.admissionWouldDeny.inc({ code: normalizeAdmissionCode(input.code) })
+  }
+
+  /** 上下文缺失（middleware 未注册 / subject 无 realmFacts）；stage 为 entry / access */
+  recordContextMissing(input: { stage: string }): void {
+    this.contextMissing.inc({ stage: normalizeAdmissionStage(input.stage) })
+  }
+
+  /** 活跃会话（周期采集；多副本各报各的） */
+  setActiveSessions(input: { realm: string; clientType: string }, value: number): void {
+    this.sessionsActive.set(
+      {
+        realm: normalizeRealm(input.realm),
+        client_type: normalizeClientType(input.clientType),
+      },
+      value,
+    )
+  }
+}

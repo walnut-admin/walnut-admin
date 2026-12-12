@@ -2,6 +2,7 @@
 // No runtime exports are needed.
 
 // Export type modules to ensure they are included in TypeScript compilation
+/// <reference types="./walnut-admin/auth-context" />
 /// <reference types="./walnut-admin/express" />
 /// <reference types="./walnut-admin/token" />
 

@@ -1,17 +1,6 @@
-import { createHash } from 'node:crypto'
-
 /**
- * 日志里的身份标识（userName / email / phone）只留长度 +
- * sha256 前缀。判据：同一标识仍可跨日志关联排障（确定性摘要），但**无法从日志还原原文** ——
- * 掩码（maskEmail 等）会保留局部字符，对高价值账号（管理员邮箱 / 绑定手机号）
- * 仍构成 PII 泄露面。日志只允许出现本函数输出。
+ * 日志标识摘要的唯一真源已下沉 `@walnut-server/utils`（mask 模块）—— `cache` / `sms`
+ * 等低层 lib 也需要它，反向 import `@walnut-server/auth` 会破坏 lib 分层。
+ * 本文件保留 re-export，维持 auth 内部既有的 `../log-privacy` import 面与测试路径。
  */
-export function digestLogIdentifier(value: string): string {
-  if (value === '') {
-    return 'len=0'
-  }
-
-  const digest = createHash('sha256').update(value).digest('hex').slice(0, 12)
-
-  return `len=${value.length},sha256:${digest}`
-}
+export { digestLogIdentifier } from '@walnut-server/utils'

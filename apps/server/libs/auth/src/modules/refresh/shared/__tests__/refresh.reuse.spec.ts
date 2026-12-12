@@ -1,5 +1,6 @@
 import type { EntityManager } from 'typeorm'
 import type { AuthRefreshTokenEntity } from '../../entity/refresh-token.entity'
+import { Logger } from '@nestjs/common'
 import {
   WalnutAdminExceptionAccessTokenExpired,
   WalnutAdminExceptionClientMismatch,
@@ -8,8 +9,10 @@ import {
   WalnutAdminExceptionRefreshTokenReuseDetected,
   WalnutAdminExceptionSessionAbsoluteExpired,
 } from '@walnut-server/exceptions/business/auth'
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
-import { describe, expect, it } from 'vitest'
+import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
+import { createDefaultClientPolicy, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { digestLogIdentifier } from '../../../shared/log-privacy'
 import { AuthRefreshSharedService } from '../refresh.shared.service'
 
 /**
@@ -61,10 +64,13 @@ function makeService(
     graceSeconds?: number
     shareToken?: boolean
     policyStatus?: boolean
+    activeRows?: AuthRefreshTokenEntity[]
+    metrics?: AuthMetricsService
   } = {},
 ) {
   const updates: unknown[][] = []
   const revocations: unknown[][] = []
+  const byClientTypeRevocations: unknown[][] = []
   const saves: unknown[][] = []
   const creates: unknown[][] = []
   const emits: unknown[][] = []
@@ -72,6 +78,7 @@ function makeService(
   const repo = {
     findByJti: async () => options.record ?? null,
     findActiveByDeviceIdAndUserId: async () => options.successor ?? null,
+    findActiveByUserIdAndClientType: async () => options.activeRows ?? [],
     updateRevokedAndReason: async (...args: unknown[]) => {
       updates.push(args)
       return true
@@ -88,6 +95,9 @@ function makeService(
   const authSessionService = {
     revokeSession: async (...args: unknown[]) => {
       revocations.push(args)
+    },
+    revokeSessionByClientType: async (...args: unknown[]) => {
+      byClientTypeRevocations.push(args)
     },
     touchAuthSessionTTL: async () => undefined,
   }
@@ -132,9 +142,10 @@ function makeService(
     { getVersion: async () => 0, setLiveSnapshot: async () => undefined } as never,
     clientPolicyService as never,
     { emit: (...args: unknown[]) => emits.push(args) } as never,
+    options.metrics,
   )
 
-  return { service, updates, revocations, saves, creates, emits }
+  return { service, updates, revocations, byClientTypeRevocations, saves, creates, emits }
 }
 
 describe('authRefreshSharedService.getTokenByJti：P1-6 重用检测', () => {
@@ -156,8 +167,10 @@ describe('authRefreshSharedService.getTokenByJti：P1-6 重用检测', () => {
       expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED)
     }
 
-    expect(updates).toEqual([[USER_ID, DEVICE_ID, true, undefined, 'userKickOther']])
-    expect(revocations).toEqual([[USER_ID, DEVICE_ID]])
+    expect(updates).toEqual([
+      [USER_ID, DEVICE_ID, true, undefined, 'userKickOther', 'admin-web', SESSION_UUID],
+    ])
+    expect(revocations).toEqual([[USER_ID, DEVICE_ID, SESSION_UUID]])
   })
 
   it('轮换旧 jti 在宽限期内（并发刷新/多标签竞争）→ 40102，不撤销其他会话', async () => {
@@ -466,5 +479,447 @@ describe('authRefreshSharedService.getNewAccessToken：P1 端策略停用', () =
       expect(error).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
       expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
     }
+  })
+})
+
+/**
+ * 墓碑语义（6）：撤销原因必须能从 40102 的 `meta.revokeReason` 区分
+ * （replace / kick / 设备封禁 / 改密），否则客户端无法区分「过期」与「被顶/被踢」。
+ */
+describe('authRefreshSharedService：墓碑语义（40102 + meta.revokeReason）', () => {
+  function metaOf(error: unknown): unknown {
+    return (error as { getResponse?: () => { meta?: unknown } })?.getResponse?.()?.meta
+  }
+
+  it('replace / kick 撤销后刷新旧 jti → 40102 且 meta.revokeReason 回显撤销原因', async () => {
+    const { service } = makeService({
+      record: row({ revoked: true, revokeReason: 'userKickOther' }),
+    })
+
+    try {
+      await service.getTokenByJti('jti-old')
+      throw new Error('expected throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminExceptionRefreshTokenExpired)
+      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED)
+      expect(metaOf(error)).toEqual({ revokeReason: 'userKickOther' })
+    }
+  })
+
+  it('设备封禁 / 改密等其它原因同样回显（不被统一成 null）', async () => {
+    const { service } = makeService({
+      record: row({ revoked: true, revokeReason: 'updatePass' }),
+    })
+
+    await expect(service.getTokenByJti('jti-old')).rejects.toSatisfy((error: unknown) => {
+      expect(metaOf(error)).toEqual({ revokeReason: 'updatePass' })
+      return true
+    })
+  })
+
+  it('宽限期内并发竞争（rotate）→ 40102 且 meta.revokeReason=rotate', async () => {
+    const { service } = makeService({
+      record: row({ revoked: true, revokeReason: 'rotate' }),
+      successor: row({ jti: 'jti-new', createdAt: new Date() }),
+    })
+
+    await expect(service.getTokenByJti('jti-old')).rejects.toSatisfy((error: unknown) => {
+      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED)
+      expect(metaOf(error)).toEqual({ revokeReason: 'rotate' })
+      return true
+    })
+  })
+})
+
+/**
+ * 1：reuse detection 的撤销范围必须是「重放的那一端 + 那个会话」，不能把
+ * 同设备另一 clientType 的现役行/会话一起踢掉。用状态化的 fake 仓储验证真实语义
+ * （行被置撤销 + 对应会话键被删），同时用精确 args 钉住调用形状。
+ */
+describe('authRefreshSharedService：reuse detection 撤销范围跨端（问题 1）', () => {
+  const OTHER_SESSION_UUID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+
+  interface IRigRow {
+    jti: string
+    userId: string
+    deviceId: string
+    clientType: 'admin-web' | 'miniapp'
+    sessionId: string | null
+    revoked: boolean
+    revokeReason: string | null
+    createdAt: Date
+  }
+
+  function statefulRig(rows: IRigRow[], sessions: Map<string, string>) {
+    const updateCalls: unknown[][] = []
+    const revokeCalls: unknown[][] = []
+    const clientTypeRevokeCalls: unknown[][] = []
+
+    const matches = (target: IRigRow, deviceId: string, clientType?: string, sessionId?: string) =>
+      target.deviceId === deviceId &&
+      (clientType === undefined || target.clientType === clientType) &&
+      (sessionId === undefined || target.sessionId === sessionId)
+
+    const repo = {
+      findByJti: async (jti: string) => rows.find((item) => item.jti === jti) ?? null,
+      findActiveByDeviceIdAndUserId: async (
+        deviceId: string,
+        _userId: string,
+        _em?: unknown,
+        _options?: unknown,
+        clientType?: string,
+      ) => rows.find((item) => !item.revoked && matches(item, deviceId, clientType)) ?? null,
+      updateRevokedAndReason: async (
+        _userId: string,
+        deviceId: string,
+        revoked: boolean,
+        _em?: unknown,
+        reason?: string,
+        clientType?: string,
+        sessionId?: string,
+      ) => {
+        updateCalls.push([_userId, deviceId, revoked, _em, reason, clientType, sessionId])
+        for (const item of rows) {
+          if (!item.revoked && matches(item, deviceId, clientType, sessionId)) {
+            item.revoked = revoked
+            item.revokeReason = reason ?? item.revokeReason
+          }
+        }
+        return true
+      },
+    }
+    const authSessionService = {
+      revokeSession: async (_userId: string, deviceId?: string, sessionId?: string) => {
+        revokeCalls.push([_userId, deviceId, sessionId])
+        for (const [key, clientType] of sessions) {
+          const [device] = key.split('|')
+          if (deviceId !== undefined && device !== deviceId) continue
+          if (sessionId !== undefined && !key.endsWith(`|${sessionId}`)) continue
+          sessions.delete(key)
+          void clientType
+        }
+      },
+      revokeSessionByClientType: async (_userId: string, deviceId: string, clientType: string) => {
+        clientTypeRevokeCalls.push([_userId, deviceId, clientType])
+        for (const [key, type] of sessions) {
+          const [device, sid] = key.split('|')
+          if (device !== deviceId || type !== clientType) continue
+          sessions.delete(key)
+          void sid
+        }
+      },
+      touchAuthSessionTTL: async () => undefined,
+    }
+
+    const service = new AuthRefreshSharedService(
+      repo as never,
+      { getUserDeviceTrusted: async () => true } as never,
+      {
+        generateJTI: async () => 'jti-new',
+        generateJwtRefreshToken: async () => 'rt',
+        getRefreshTokenExpireSeconds: () => 3600,
+      } as never,
+      { findUserByUserId: async () => ({ userId: USER_ID }) } as never,
+      {
+        getUserWithPopulatedRoles: async (user: unknown) => user,
+        checkUserAndRoleStatus: async () => undefined,
+      } as never,
+      { encrypt: () => 'enc', decrypt: (value: string) => value } as never,
+      authSessionService as never,
+      { getSysDeviceCache: async () => ({ banned: false, locked: false }) } as never,
+      {} as never,
+      { getVersion: async () => 0, setLiveSnapshot: async () => undefined } as never,
+      {
+        getReuseGraceSeconds: () => 10,
+        isClientEnforced: () => false,
+        isRealmEnforced: () => false,
+        isShareTokenAllowed: async () => false,
+        resolve: async () => ({ status: true }),
+        resolveAbsoluteTtlSeconds: async () => 3600,
+      } as never,
+      { emit: () => undefined } as never,
+    )
+
+    return { service, rows, sessions, updateCalls, revokeCalls, clientTypeRevokeCalls }
+  }
+
+  function makeStatefulRig(replaySessionId: string | null = SESSION_UUID) {
+    const rows: IRigRow[] = [
+      // 同设备并存的 admin-web 现役会话
+      {
+        jti: 'jti-web-active',
+        userId: USER_ID,
+        deviceId: DEVICE_ID,
+        clientType: 'admin-web',
+        sessionId: SESSION_UUID,
+        revoked: false,
+        revokeReason: null,
+        createdAt: new Date(),
+      },
+      // 被重放的 miniapp 旧轮换行 + 其后继现役行（同一会话）
+      {
+        jti: 'jti-mini-old',
+        userId: USER_ID,
+        deviceId: DEVICE_ID,
+        clientType: 'miniapp',
+        sessionId: replaySessionId,
+        revoked: true,
+        revokeReason: 'rotate',
+        createdAt: new Date(Date.now() - 60_000),
+      },
+      {
+        jti: 'jti-mini-active',
+        userId: USER_ID,
+        deviceId: DEVICE_ID,
+        clientType: 'miniapp',
+        sessionId: replaySessionId,
+        revoked: false,
+        revokeReason: null,
+        createdAt: new Date(Date.now() - 30_000),
+      },
+    ]
+    const sessions = new Map<string, string>([
+      [`${DEVICE_ID}|${SESSION_UUID}`, 'admin-web'],
+      [`${DEVICE_ID}|${OTHER_SESSION_UUID}`, 'miniapp'],
+    ])
+
+    return statefulRig(rows, sessions)
+  }
+
+  it('重放 miniapp 旧 jti：只撤 miniapp 行/会话，同设备 admin-web 仍现役', async () => {
+    const rig = makeStatefulRig(OTHER_SESSION_UUID)
+
+    await expect(rig.service.getTokenByJti('jti-mini-old')).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRefreshTokenReuseDetected,
+    )
+
+    // 精确 args：行维度带 clientType + sid，会话只删重放会话
+    expect(rig.updateCalls).toEqual([
+      [USER_ID, DEVICE_ID, true, undefined, 'userKickOther', 'miniapp', OTHER_SESSION_UUID],
+    ])
+    expect(rig.revokeCalls).toEqual([[USER_ID, DEVICE_ID, OTHER_SESSION_UUID]])
+
+    // 行为断言：admin-web 行与会话仍存活；miniapp 后继行被撤、其会话被删
+    expect(rig.rows.find((item) => item.jti === 'jti-web-active')?.revoked).toBe(false)
+    expect(rig.sessions.has(`${DEVICE_ID}|${SESSION_UUID}`)).toBe(true)
+    expect(rig.rows.find((item) => item.jti === 'jti-mini-active')?.revoked).toBe(true)
+    expect(rig.sessions.has(`${DEVICE_ID}|${OTHER_SESSION_UUID}`)).toBe(false)
+  })
+
+  it('legacy 重放行（session_id=NULL）：按 clientType 撤会话，不整设备误删另一端', async () => {
+    const rig = makeStatefulRig(null)
+
+    await expect(rig.service.getTokenByJti('jti-mini-old')).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRefreshTokenReuseDetected,
+    )
+
+    expect(rig.updateCalls).toEqual([
+      [USER_ID, DEVICE_ID, true, undefined, 'userKickOther', 'miniapp', undefined],
+    ])
+    // 没有 sid 可用 —— 只能按 clientType 精确清理，不得 `revokeSession(userId, deviceId)` 整设备清
+    expect(rig.revokeCalls).toEqual([])
+    expect(rig.clientTypeRevokeCalls).toEqual([[USER_ID, DEVICE_ID, 'miniapp']])
+    expect(rig.sessions.has(`${DEVICE_ID}|${SESSION_UUID}`)).toBe(true)
+  })
+})
+
+/**
+ * 7：浏览器 RT 行（admin-web/admin-desktop）只能走签名 cookie 通道。
+ * `x-refresh-token` / body 通道是给没有 cookie jar 的原生端（miniapp/mobile-app）的；
+ * 浏览器行被 header/body 提交时一律 40102（且不触发撤销副作用）。
+ */
+describe('authRefreshSharedService.getTokenByJti：浏览器 RT 行禁止 header/body 通道', () => {
+  it('admin-web 行 + jti 来自 header（无 cookie）→ 40102，不进入撤销分支', async () => {
+    const { service, updates, revocations } = makeService({
+      record: row({ clientType: 'admin-web', revoked: true, revokeReason: 'rotate' }),
+      successor: row({ createdAt: new Date(Date.now() - 60_000) }),
+    })
+
+    await expect(
+      service.getTokenByJti('jti-old', undefined, {
+        jtiSource: 'header',
+        deviceSource: 'cookie',
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionRefreshTokenExpired)
+    expect(updates).toEqual([])
+    expect(revocations).toEqual([])
+  })
+
+  it('admin-desktop 行 + jti 来自 body → 40102', async () => {
+    const { service } = makeService({
+      record: row({ clientType: 'admin-desktop' }),
+    })
+
+    await expect(
+      service.getTokenByJti('jti-old', undefined, {
+        jtiSource: 'body',
+        deviceSource: 'cookie',
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionRefreshTokenExpired)
+  })
+
+  it('浏览器行 + 设备来自 x-device-id header（无签名 cookie）→ 40102（x-device-id 无持有证明）', async () => {
+    const { service } = makeService({ record: row({ clientType: 'admin-web' }) })
+
+    await expect(
+      service.getTokenByJti('jti-old', undefined, {
+        jtiSource: 'cookie',
+        deviceSource: 'header',
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionRefreshTokenExpired)
+  })
+
+  it('浏览器行 + cookie/cookie → 正常返回解密令牌', async () => {
+    const { service } = makeService({ record: row({ clientType: 'admin-web' }) })
+
+    await expect(
+      service.getTokenByJti('jti-old', undefined, {
+        jtiSource: 'cookie',
+        deviceSource: 'cookie',
+      }),
+    ).resolves.toBe('enc')
+  })
+
+  it('原生端（miniapp）header 通道照常（无 cookie jar）', async () => {
+    const { service } = makeService({ record: row({ clientType: 'miniapp' }) })
+
+    await expect(
+      service.getTokenByJti('jti-old', undefined, {
+        jtiSource: 'header',
+        deviceSource: 'header',
+      }),
+    ).resolves.toBe('enc')
+  })
+
+  it('不传 transport（内部/服务级调用）保持旧行为 —— 通道限制只在 HTTP 入口生效', async () => {
+    const { service } = makeService({ record: row({ clientType: 'admin-web' }) })
+
+    await expect(service.getTokenByJti('jti-old')).resolves.toBe('enc')
+  })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+/**
+ * 日志/审计脱敏：jti 就是刷新凭据，审计事件（`[AuthAudit]` 结构化日志）与
+ * 清理日志都不得出现原文。
+ */
+describe('authRefreshSharedService：RT reuse 审计只留 jti 摘要', () => {
+  it('宽限期外重放：RT_REUSE_DETECTED.meta.jti 是摘要而非原文', async () => {
+    const { service, emits } = makeService({
+      record: row({
+        revoked: true,
+        revokeReason: 'rotate',
+        createdAt: new Date(Date.now() - 60_000),
+      }),
+      successor: row({ jti: 'jti-new', createdAt: new Date(Date.now() - 30_000) }),
+    })
+
+    await expect(service.getTokenByJti('jti-old')).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRefreshTokenReuseDetected,
+    )
+
+    const event = emits[0]?.[0] as { meta?: { jti?: string } }
+    expect(event.meta?.jti).toBe(digestLogIdentifier('jti-old'))
+    expect(JSON.stringify(emits)).not.toContain('jti-old')
+  })
+
+  it('事务内重放：RT_REUSE_DETECTED.meta.jti 同样只留摘要', async () => {
+    const { service, emits } = makeService({
+      record: row({
+        revoked: true,
+        revokeReason: 'rotate',
+        createdAt: new Date(Date.now() - 60_000),
+      }),
+      successor: row({ jti: 'jti-new', createdAt: new Date(Date.now() - 30_000) }),
+    })
+
+    await expect(
+      service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionRefreshTokenReuseDetected)
+
+    const event = emits[0]?.[0] as { meta?: { jti?: string } }
+    expect(event.meta?.jti).toBe(digestLogIdentifier('jti-old'))
+    expect(JSON.stringify(emits)).not.toContain('jti-old')
+  })
+})
+
+describe('authRefreshSharedService：legacy 会话清理日志不含 deviceId 原文', () => {
+  it('scheduleSessionCleanup 的 debug 日志只打 deviceId 摘要', async () => {
+    const debugSpy = vi.spyOn(Logger.prototype, 'debug')
+    const { service } = makeService({ activeRows: [row({ sessionId: null })] })
+    const policy = {
+      ...createDefaultClientPolicy('admin-web'),
+      onNewLogin: 'allow' as const,
+    }
+
+    await service.applyNewLoginPolicy(USER_ID, DEVICE_ID, policy)
+
+    const logs = debugSpy.mock.calls
+      .flat()
+      .map((arg) => String(arg))
+      .join('\n')
+    expect(logs).toContain(digestLogIdentifier(DEVICE_ID))
+    expect(logs).not.toContain(DEVICE_ID)
+  })
+})
+
+describe('r3-b0：refresh 链指标（40123 / 40124 / rt reuse）', () => {
+  async function readCounter(
+    metricsService: MetricsService,
+    name: string,
+  ): Promise<Array<{ labels: Record<string, string>; value: number }>> {
+    const data = (await metricsService.getRegistry().getSingleMetric(name)?.get()) as
+      | { values: Array<{ labels: Record<string, string>; value: number }> }
+      | undefined
+    return data?.values ?? []
+  }
+
+  it('宽限期外重放 → rt_reuse_total{client_type} +1，security_errors_total{code=40124} +1', async () => {
+    const metricsService = new MetricsService()
+    const authMetrics = new AuthMetricsService(metricsService)
+    const { service } = makeService({
+      record: row({
+        revoked: true,
+        revokeReason: 'rotate',
+        createdAt: new Date(Date.now() - 60_000),
+      }),
+      successor: row({ jti: 'jti-new', createdAt: new Date(Date.now() - 30_000) }),
+      metrics: authMetrics,
+    })
+
+    await expect(service.getTokenByJti('jti-old')).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRefreshTokenReuseDetected,
+    )
+
+    expect(await readCounter(metricsService, AUTH_METRIC_NAMES.rtReuse)).toEqual([
+      { labels: { client_type: 'admin-web' }, value: 1 },
+    ])
+    expect(await readCounter(metricsService, AUTH_METRIC_NAMES.securityErrors)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ labels: { code: '40124', scope: 'http' }, value: 1 }),
+      ]),
+    )
+  })
+
+  it('绝对上限到点 → security_errors_total{code=40123} +1', async () => {
+    const metricsService = new MetricsService()
+    const authMetrics = new AuthMetricsService(metricsService)
+    const { service } = makeService({
+      record: row({ absoluteExpiresAt: new Date(Date.now() - 1_000) }),
+      metrics: authMetrics,
+    })
+
+    await expect(service.getTokenByJti('jti-old')).rejects.toBeInstanceOf(
+      WalnutAdminExceptionSessionAbsoluteExpired,
+    )
+
+    expect(await readCounter(metricsService, AUTH_METRIC_NAMES.securityErrors)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ labels: { code: '40123', scope: 'http' }, value: 1 }),
+      ]),
+    )
   })
 })

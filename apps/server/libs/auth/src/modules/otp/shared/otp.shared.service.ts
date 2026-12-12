@@ -83,6 +83,10 @@ export class OtpSharedService implements IIdentityOtpService {
           purpose,
         )
       }
+
+      // 发新码 = 新一次挑战：上一枚码的失败计数必须清零，否则 `attempts>=max`
+      // 会让新码一出生就被锁（旧实现只在成功校验时清）。
+      await this.cacheVerifyCodeService.clearVerifyCodeFailures(userId, identifier, purpose)
     } else {
       // 短信：码由阿里云模板生成；把 userId/purpose 随 job 传给 processor，bizId 按同一
       // 作用域落缓存，验证时才能命中。
@@ -95,6 +99,9 @@ export class OtpSharedService implements IIdentityOtpService {
         this.logger,
         'send verify code sms',
       )
+
+      // 同邮件通道：新码下发即重置上一枚码的失败计数（bizId 由 processor 异步写入）
+      await this.cacheVerifyCodeService.clearVerifyCodeFailures(userId, identifier, purpose)
     }
 
     return true
@@ -164,29 +171,39 @@ export class OtpSharedService implements IIdentityOtpService {
         bizId,
       })
 
-      // bizId 一次性：无论成败都消费（与旧实现一致；失败次数额外记入本地计数）
-      if (isNil(userId)) {
-        await this.cacheVerifyCodeService.delAliyunSmsBizIdForVisitorCache(identifier, purpose)
-      } else {
-        await this.cacheVerifyCodeService.delAliyunSmsBizIdForAuthUserCache(
-          userId,
-          identifier,
-          purpose,
-        )
+      // bizId 只在**成功**或**达到重试上限**时消费。错一次码就删掉 bizId 会让
+      // 「一枚错码」作废整次登录（攻击者可用任意错误码制造 DoS）；保留到上限
+      // 才能让同一枚短信码在 `OTP_MAX_VERIFY_ATTEMPTS` 内继续可验。
+      const consumeBizId = async () => {
+        if (isNil(userId)) {
+          await this.cacheVerifyCodeService.delAliyunSmsBizIdForVisitorCache(identifier, purpose)
+        } else {
+          await this.cacheVerifyCodeService.delAliyunSmsBizIdForAuthUserCache(
+            userId,
+            identifier,
+            purpose,
+          )
+        }
       }
 
       if (result.success && result.VerifyResult === 'PASS') {
+        await consumeBizId()
         await this.cacheVerifyCodeService.clearVerifyCodeFailures(userId, identifier, purpose)
         return true
       }
 
-      await this.cacheVerifyCodeService.recordVerifyCodeFailure(
+      const failureStatus = await this.cacheVerifyCodeService.recordVerifyCodeFailure(
         userId,
         identifier,
         codeTTL,
         purpose,
         OTP_MAX_VERIFY_ATTEMPTS,
       )
+
+      if (failureStatus === 'locked') {
+        await consumeBizId()
+      }
+
       return false
     }
 

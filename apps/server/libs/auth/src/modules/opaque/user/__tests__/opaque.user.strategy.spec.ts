@@ -23,13 +23,23 @@ describe('authOpaqueUserStrategy：P3 日志脱敏', () => {
 
     await expect(
       strategy.validate(
-        { signedCookies: {}, headers: {} } as unknown as IWalnutAdminExpressRequest,
+        {
+          signedCookies: {},
+          headers: {},
+          realIp: '203.0.113.7',
+        } as unknown as IWalnutAdminExpressRequest,
         userName,
         finish,
       ),
     ).resolves.toEqual({ userId: 'user-1' })
 
-    expect(validateOpaqueUser).toHaveBeenCalledExactlyOnceWith(userName, finish, '', 'admin-web')
+    expect(validateOpaqueUser).toHaveBeenCalledExactlyOnceWith(
+      userName,
+      finish,
+      '',
+      'admin-web',
+      '203.0.113.7',
+    )
 
     const logs = logSpy.mock.calls
       .flat()

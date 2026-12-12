@@ -5,6 +5,7 @@ import { Logger } from '@nestjs/common'
 import * as opaque from '@serenity-kit/opaque'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { digestLogIdentifier } from '../../../shared/log-privacy'
 import { AuthOpaqueCoreService } from '../opaque.core.service'
 
 /**
@@ -165,6 +166,10 @@ function createService(options: IServiceOptions) {
     { getValueByUserIdTypeAndPurpose, upsertIdentity } as never,
     identityCrypto as never,
     { bumpVersion: async () => 1 } as never,
+    {
+      assertIdentifierNotLocked: async () => undefined,
+      clearIdentifierFailures: async () => undefined,
+    },
   )
 
   return {
@@ -505,7 +510,7 @@ describe('opaque.core.changePassword：按 userId 定位（改名 / 旧名复用
 /**
  * 方案 a：凭证静默变砖的**可诊断化**。
  * 三条硬约束：
- * 1) 日志分类可执行（reason 分类 + userName + 修复命令）；
+ * 1) 日志分类可执行（reason 分类 + userName 摘要 + 修复命令占位符）；
  * 2) `meta.hint` 只在 development / stage 出现，production 响应零变化；
  * 3) 等时性不退化 —— 解密失败路径同样跑完 OPAQUE 计算并写一次 SERVER_STATE。
  */
@@ -539,7 +544,16 @@ describe('opaque.core.startLogin：凭证陈旧的可诊断化（方案 a）', (
     expect(meta.reason).toBe('credential-format-stale')
     expect(meta.hint).toContain(`pnpm walnut db:seed:pg --admin ${USER_NAME}`)
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('reason: credential-format-stale'))
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(`userName: ${USER_NAME}`))
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining(`userName: ${digestLogIdentifier(USER_NAME)}`),
+    )
+
+    const logs = warnSpy.mock.calls
+      .flat()
+      .map((arg) => String(arg))
+      .join('\n')
+    expect(logs).not.toContain(`userName: ${USER_NAME}`)
+    expect(logs).not.toContain(`--admin ${USER_NAME}`)
   })
 
   it('解密失败：production 响应没有 meta（生产零变化），日志仍然给出修复命令', async () => {
@@ -552,7 +566,13 @@ describe('opaque.core.startLogin：凭证陈旧的可诊断化（方案 a）', (
     expect(caught).toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
     expect(metaOf(caught)).toBeUndefined()
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('credential-format-stale'))
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('db:seed:pg --admin alice'))
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('db:seed:pg --admin <userName>'))
+
+    const logs = warnSpy.mock.calls
+      .flat()
+      .map((arg) => String(arg))
+      .join('\n')
+    expect(logs).not.toContain(USER_NAME)
   })
 
   it('记录不存在（用户存在但没有 password 身份行）：fake 计算 + 一次写，reason=credential-missing', async () => {
@@ -639,5 +659,27 @@ describe('opaque.core.startLogin：凭证陈旧的可诊断化（方案 a）', (
 
       expect(ctx.setOpaqueServerStateCache).toHaveBeenCalledTimes(1)
     }
+  })
+})
+
+/**
+ * `startRegister` 的失败日志同样只允许 userName 摘要 —— 注册请求畸形时
+ * 旧实现把登录标识原文写进 error 日志。
+ */
+describe('opaque.core.startRegister：日志脱敏', () => {
+  it('注册请求畸形（40103）：error 日志只含 userName 摘要', async () => {
+    const errorSpy = vi.spyOn(Logger.prototype, 'error')
+    const { service } = createService({ user: null, identity: null })
+
+    await expect(service.startRegister(USER_NAME, 'not-a-valid-request')).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidCredential,
+    )
+
+    const logs = errorSpy.mock.calls
+      .flat()
+      .map((arg) => String(arg))
+      .join('\n')
+    expect(logs).toContain(digestLogIdentifier(USER_NAME))
+    expect(logs).not.toContain(USER_NAME)
   })
 })

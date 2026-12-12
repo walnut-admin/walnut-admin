@@ -6,11 +6,13 @@ import { WalnutConfigModule } from '@walnut-server/config'
 import { WalnutModule } from '@walnut-server/db'
 import {
   ALSRequestInterceptor,
+  AuthContextFinalizeInterceptor,
   WalnutAdminAuthorizationModule,
   WalnutAdminGuardDevice,
   WalnutAdminGuardIP,
   WalnutAdminGuardLock,
   WalnutAdminGuardMFA,
+  WalnutAdminGuardRealm,
   WalnutAdminGuardRisk,
   WalnutAdminGuardSecurity,
   WalnutAdminGuardSign,
@@ -126,6 +128,12 @@ import { AppScheduleModule, isWorkerStandalone } from './schedule.composition'
       provide: APP_GUARD,
       useClass: JwtAccessGuard,
     },
+    // realm guard（K1 observe）：必须紧跟 JWT 之后、post-auth Risk/CAP 之前。
+    // K1 任何分支都放行，只写 would_deny/observe 指标；删除本注册即完全回滚。
+    {
+      provide: APP_GUARD,
+      useClass: WalnutAdminGuardRealm,
+    },
     // risk guard (post-auth)
     {
       provide: APP_GUARD,
@@ -159,6 +167,12 @@ import { AppScheduleModule, isWorkerStandalone } from './schedule.composition'
     {
       provide: APP_INTERCEPTOR,
       useClass: WalnutAdminInterceptorResponseSuccess,
+    },
+    // AuthContext finalize interceptor（K0）：handler 前冻结 + 断言；
+    // 必须在 ALS 之前，K0 无 stage 写入者故断言 no-op。
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: AuthContextFinalizeInterceptor,
     },
     // ALS request interceptor
     {

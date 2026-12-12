@@ -11,6 +11,7 @@ import { WalnutAdminExceptionNoAccessRolePermission } from '@walnut-server/excep
 import { Role, RoleType } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
+import { getWalnutAdminAuthContextMemo } from '../context/auth-context.memo'
 
 @Injectable()
 export class WalnutAdminGuardRole implements CanActivate {
@@ -21,9 +22,9 @@ export class WalnutAdminGuardRole implements CanActivate {
     /**
      * effectiveRoleMode / 有效角色集合的唯一来源。
      * `@Optional` 只为纯单测 / 最小上下文；生产组合根必定有
-     * `WalnutAdminAuthorizationModule` 的绑定。端口缺失时回退 `request.user`
-     * （JWT live snapshot）—— 但那份 `roleMode` 是用户行值、`roleNames` 是全量
-     * junction，不能单独承担 SWITCH 判定（这正是 的击穿面）。
+     * `WalnutAdminAuthorizationModule` 的绑定。**端口缺失 / memo 失败一律 fail-closed**
+     * （40106）—— 不再回退 `request.user` 的 AT 快照：那份 `roleMode` 是用户行值、
+     * `roleNames` 是全量 junction，SWITCH 下会重新打开 `@HasRole(root)` 的提权面。
      */
     @Optional()
     @Inject(WALNUT_ADMIN_AUTHORIZATION_PROVIDER)
@@ -45,11 +46,20 @@ export class WalnutAdminGuardRole implements CanActivate {
     )
 
     if (isNil(payloadRole)) {
-      this.logger.warn(
-        'Your are not providing any role(s) for access controll when using role decorator!',
-        'Please provide at least 1 role string for this decorator.',
+      // guard 被直接 UseGuards 却没有 @HasRole 元数据 = 装配错误。旧实现 warn 后
+      // `return true`（fail-open）：任何漏挂装饰器的端点会对所有登录用户开放。
+      // 生产路径只有 @HasRole 会注入本 guard（元数据恒存在），这里收紧为零破坏。
+      this.logger.error(
+        'Role guard activated without role metadata; refusing the request (fail-closed)',
       )
-      return true
+      throw new WalnutAdminExceptionNoAccessRolePermission()
+    }
+
+    // 空数组 = 没有可满足的角色需求。旧实现 COMBINE 下 every([]) 恒 true ⇒
+    // 「任意已登录用户」都能过；按 fail-closed 拒绝。
+    if (Array.isArray(payloadRole) && payloadRole.length === 0) {
+      this.logger.error('Role guard received an empty role array; refusing the request')
+      throw new WalnutAdminExceptionNoAccessRolePermission()
     }
 
     const user = request.user
@@ -60,19 +70,31 @@ export class WalnutAdminGuardRole implements CanActivate {
       throw new WalnutAdminExceptionNoAccessRolePermission()
     }
 
-    // 断言口径统一走授权端口的 effective 快照 ——
-    // `request.user.roleMode` 是用户行值、`roleNames` 是登录时全量 junction；
-    // SWITCH 下「root + 低权角色、currentRole=低权」的旧口径会让 @HasRole(root) 通过。
-    let roleMode: IWalnutAdminAccessTokenPayload['roleMode'] = user.roleMode
-    let roleNames: string[] = user.roleNames
-    let currentRoleName: string = user.currentRoleName
+    // 断言口径统一走 `AuthContextMemo` 的 effective 快照（单次计算，与 Permission /
+    // MFA 同源）。memo 不可用 / 读取失败 → 40106（fail-closed，不回退 AT 快照）。
+    const memo = getWalnutAdminAuthContextMemo(request, this.authorizationProvider)
 
-    if (this.authorizationProvider !== undefined) {
-      const snapshot = await this.authorizationProvider.getRoles(user.userId, user.realm, user.ct)
-      roleMode = snapshot.effectiveRoleMode
-      roleNames = snapshot.roleNames
-      currentRoleName = snapshot.currentRoleName
+    if (memo === null) {
+      this.logger.error('Authorization memo unavailable; refusing the request (fail-closed)')
+      throw new WalnutAdminExceptionNoAccessRolePermission()
     }
+
+    let snapshot: Awaited<ReturnType<typeof memo.getRoles>>
+
+    try {
+      snapshot = await memo.getRoles()
+    } catch (error) {
+      this.logger.error(
+        `Authorization memo failed; refusing the request (fail-closed): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+      throw new WalnutAdminExceptionNoAccessRolePermission()
+    }
+
+    const roleMode: IWalnutAdminAccessTokenPayload['roleMode'] = snapshot.effectiveRoleMode
+    const roleNames: string[] = snapshot.roleNames
+    const currentRoleName: string = snapshot.currentRoleName
 
     // 装饰器角色是内置 `Role` 常量（RoleType），与运行时角色名（可能含自定义 string）
     // 比较时按 string 视图处理，不做类型断言。
@@ -100,10 +122,14 @@ export class WalnutAdminGuardRole implements CanActivate {
     // define the flag, default true
     let canNext = true
 
+    // 数组未显式 mode 时按 AND（fail-closed）—— 旧实现两个分支都不命中，canNext
+    // 保持默认 true，漏配 mode 等于「任意已登录用户可过」。
+    const effectiveRoleMode = payloadRoleMode ?? WalnutAdminConstDecoratorRoleMode.AND
+
     // handle role strings
     if (Array.isArray(payloadRole)) {
       // and mode, use `every` to judge
-      if (payloadRoleMode === WalnutAdminConstDecoratorRoleMode.AND) {
+      if (effectiveRoleMode === WalnutAdminConstDecoratorRoleMode.AND) {
         if (roleMode === WalnutAdminConstRoleMode.COMBINE) {
           // combine && and
           canNext = payloadRole.every((i) => allRoleNames.includes(i))
@@ -117,7 +143,7 @@ export class WalnutAdminGuardRole implements CanActivate {
       }
 
       // or mode, use `some` to judge
-      if (payloadRoleMode === WalnutAdminConstDecoratorRoleMode.OR) {
+      if (effectiveRoleMode === WalnutAdminConstDecoratorRoleMode.OR) {
         if (roleMode === WalnutAdminConstRoleMode.COMBINE) {
           // combine && or
           canNext = allRoleNames.some((i) => payloadRoles.includes(i))

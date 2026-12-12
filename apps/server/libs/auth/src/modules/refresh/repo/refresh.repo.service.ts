@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { IWalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
 import { WalnutPGConnectionName } from '@walnut-server/db'
-import { DataSource, LessThan } from 'typeorm'
+import { DataSource, LessThan, MoreThan } from 'typeorm'
 
 import { AuthRefreshTokenEntity } from '../entity/refresh-token.entity'
 
@@ -40,6 +40,8 @@ export class AuthRefreshRepositoryService {
 
   /**
    * @description 某用户某端的全部现役 RT 行（max_sessions / 并发策略判定）
+   * 「现役」与 findActiveByUserId 同口径：未撤销 **且未过期**。过期未 purge 的行
+   * 仍是 revoked=false，但既不能刷新、也不该占 max_sessions / 触发 40109。
    */
   async findActiveByUserIdAndClientType(
     userId: string,
@@ -47,17 +49,25 @@ export class AuthRefreshRepositoryService {
     em?: EntityManager,
   ) {
     return this.getRepository(em).find({
-      where: { userId, clientType, revoked: false },
+      where: {
+        userId,
+        clientType,
+        revoked: false,
+        expiredAt: MoreThan(new Date()),
+      },
       order: { createdAt: 'ASC' },
     })
   }
 
   /**
    * @description 某用户全部现役 RT 行（会话列表 / revoke-all）
+   * 「现役」= 未撤销 **且未过期**：过期行在 purge job 跑到之前仍是 revoked=false，
+   * 但它们已不能刷新（refresh 校验 expiredAt），不应出现在会话列表里、也不该被
+   * revoke-all 当成可踢会话计数。purge job 仍按 expired_at 通道清理这些行。
    */
   async findActiveByUserId(userId: string, em?: EntityManager) {
     return this.getRepository(em).find({
-      where: { userId, revoked: false },
+      where: { userId, revoked: false, expiredAt: MoreThan(new Date()) },
       order: { createdAt: 'ASC' },
     })
   }
@@ -80,10 +90,10 @@ export class AuthRefreshRepositoryService {
   }
 
   /**
-   * @description find the active (non-revoked) refresh token by device id and user id
-   * revoke-and-insert 后「未撤销行恒恰一行」，但必须显式筛 `revoked=false` 才保证取到它（裸 findOne 在多行下取行不确定）—— duplicate sign-in 判据与 monitor 的
-   * 撤销判据都走这里。登录链的 duplicate-signin 判定是 check-then-act，读腿必须能持锁 —— `{ lock: true }` 在**活跃事务**里下悲观写锁（`SELECT ... FOR UPDATE`），把「判现役行 → 插/复活行」这组写串行化；并发首插（该维度还没有任何行）锁不到行，
-   * 由部分唯一索引 uq_rt_active_device_user 兜底（23505 → 受控 40109）。非事务上下文无法提供并发保护，退化为普通读（与 findByJti 的 lock 口径一致）。
+   * duplicate-signin 的读腿：「现役」= 未撤销 **且未过期**（与 findActiveByUserId 同口径）；
+   * 过期未 purge 行仍是 revoked=false，若算现役会把重登误判 40109。
+   * 事务内 `{ lock: true }` 下悲观写锁串行化「判现役 → INSERT」；无行可锁时由部分唯一
+   * 索引 uq_rt_active_device_user 兜底（23505 → 40109）。非事务上下文退化为普通读。
    */
   async findActiveByDeviceIdAndUserId(
     deviceId: string,
@@ -102,11 +112,36 @@ export class AuthRefreshRepositoryService {
         deviceId,
         userId,
         revoked: false,
+        expiredAt: MoreThan(new Date()),
         ...(clientType !== undefined ? { clientType } : {}),
       },
       order: { createdAt: 'DESC' },
       ...(lock ? { lock } : {}),
     })
+  }
+
+  /**
+   * 登录写腿的「过期行让位」：部分唯一索引只收 revoked=false，过期未 purge 行仍占
+   * 同维度现役名额 —— 读腿排除后必须在这里撤销，否则 INSERT 仍撞 23505 → 40109。
+   * 只动 expired_at < now：并发新插入的现役行不在清理范围（让它撞唯一索引受控拒绝）。
+   */
+  async revokeExpiredByDeviceIdAndUserId(
+    userId: string,
+    deviceId: string,
+    em?: EntityManager,
+    clientType?: IWalnutAdminClientType,
+  ) {
+    const result = await this.getRepository(em).update(
+      {
+        userId,
+        deviceId,
+        revoked: false,
+        expiredAt: LessThan(new Date()),
+        ...(clientType !== undefined ? { clientType } : {}),
+      },
+      { revoked: true },
+    )
+    return result.affected ?? 0
   }
 
   /**
@@ -138,10 +173,8 @@ export class AuthRefreshRepositoryService {
   }
 
   /**
-   * @description update revoked status（修复：全量撤销） revoke-and-insert后同 (user, device) 维度恒多行（历轮 rotate 旧行 +
-   * 现役行），撤销必须一次撤干净。**只更新未撤销行**：历史 rotate 行是「旧 jti 一次性」
-   * 的证据，覆盖它们的 revoke_reason 会让 reuse detection 失去判据（收口）。
-   * `clientType` 可选 —— 同设备可并存多端会话；按端撤销（signout / sid 踢）时只动该端的现役行，不再连带另一端。
+   * 全量撤销该维度（只动 revoked=false）：历轮 rotate 旧行的 revoke_reason 是 reuse 判据，不得覆盖。
+   * `clientType` 限定该端（signout / sid 踢不连带同设备另一端）；`sessionId` 再收窄到重放会话。
    */
   async updateRevokedAndReason(
     userId: string,
@@ -150,6 +183,7 @@ export class AuthRefreshRepositoryService {
     em?: EntityManager,
     revokeReason?: IWalnutAdminConstRevokeRTType,
     clientType?: IWalnutAdminClientType,
+    sessionId?: string,
   ) {
     const result = await this.getRepository(em).update(
       {
@@ -157,6 +191,7 @@ export class AuthRefreshRepositoryService {
         deviceId,
         revoked: false,
         ...(clientType !== undefined ? { clientType } : {}),
+        ...(sessionId !== undefined ? { sessionId } : {}),
       },
       {
         revoked,

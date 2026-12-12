@@ -3,8 +3,9 @@ import type { EntityManager } from 'typeorm'
 import type { IOtpType } from '../otp/const/otp.const'
 
 import type { IWalnutAdminConstSysUserIdentityType } from '@walnut-server/identity'
+import type { IAuthLoginAttemptGuard } from '../../auth.ports'
 import { createHash, randomBytes } from 'node:crypto'
-import { Injectable, Logger } from '@nestjs/common'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 import { AppTechCacheService } from '@walnut-server/cache'
 import {
   WalnutAdminConstAppCacheKeys,
@@ -19,6 +20,7 @@ import {
   WalnutAdminConstSysUserIdentityPurpose,
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
+import { WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD } from '../../auth.ports'
 import { AuthOpaqueCoreService } from '../opaque/core/opaque.core.service'
 import { OtpSharedService } from '../otp/shared/otp.shared.service'
 import { AuthSignoutService } from '../signout/signout.service'
@@ -36,6 +38,27 @@ import { AuthSignoutService } from '../signout/signout.service'
 export const AUTH_REAUTH_TICKET_TTL_SECONDS = 300
 export const AUTH_PASSWORD_RESET_TOKEN_TTL_SECONDS = 600
 
+/**
+ * 再认证票据的**操作绑定**（问题 4）：一枚票只能用于签发它的那条口令写入流。
+ * 未在签发时声明的票（兼容旧客户端）在首次 start 校验时绑定到该操作 ——
+ * 之后的 start / finish 必须同操作，否则 40103。
+ */
+export const AUTH_REAUTH_OPERATION = {
+  REGISTER: 'register',
+  CHANGE_PASSWORD: 'change-password',
+  /**
+   * MFA 因子首次绑定 / 换绑（Auth 内核审计）。
+   * 独立操作值：一枚改密票不能在 MFA 绑定腿上消费，反之亦然。
+   */
+  MFA_ENROLL: 'mfa-enroll',
+} as const
+
+export type IAuthReauthOperation =
+  (typeof AUTH_REAUTH_OPERATION)[keyof typeof AUTH_REAUTH_OPERATION]
+
+/** 未绑定操作的票在缓存键里的占位段（首次 start 时迁移到具体操作键） */
+const AUTH_REAUTH_OPERATION_ANY = 'any'
+
 /** OTP purpose：与发送/校验两端一致，防止跨用途重放（purpose 绑定） */
 export const AUTH_OTP_PURPOSE = {
   LOGIN: 'login',
@@ -44,6 +67,19 @@ export const AUTH_OTP_PURPOSE = {
 } as const
 
 export type IAuthOtpPurpose = (typeof AUTH_OTP_PURPOSE)[keyof typeof AUTH_OTP_PURPOSE]
+
+interface IReauthTicketPayload {
+  userId: string
+  deviceId: string
+  sessionId: string
+  /** null = 签发时未声明，首次 start 绑定时写入具体操作 */
+  operation: IAuthReauthOperation | null
+  /**
+   * 绝对过期（ms）。首次绑定时按**剩余 TTL** 回写新键 —— 不能重置成 300s，
+   * 否则「先 start 一次」能把票据寿命无限续期。
+   */
+  expiresAt: number
+}
 
 interface IPasswordResetTicketPayload {
   /** 重置目标账号（票绑定 userId；finish 只按它定位，不按调用方传入的 userName） */
@@ -71,24 +107,109 @@ export class AuthPasswordService {
     private readonly userIdentityRepo: SysUserIdentityRepositoryService,
     private readonly userIdentitySharedService: SysUserIdentitySharedService,
     private readonly otpSharedService: OtpSharedService,
+    @Inject(WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD)
+    private readonly loginAttemptGuard: IAuthLoginAttemptGuard,
   ) {}
+
+  /** 再认证/重置成功即清掉该登录标识的失败计数；清零失败不影响主流程 */
+  private async clearLoginFailuresBestEffort(identifier: string | null | undefined) {
+    if (identifier === undefined || identifier === null || identifier === '') return
+
+    try {
+      await this.loginAttemptGuard.clearIdentifierFailures(identifier)
+    } catch (error) {
+      this.logger.warn(
+        `clear identifier failures skipped: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+  }
 
   // ─── 再认证票据（register / change-password） ───────────────────────────────
 
-  private reauthTicketKey(userId: string, deviceId: string, tokenHash: string) {
-    return `${WalnutAdminConstAppCacheKeys.AUTH_REAUTH_TICKET}:${userId}:${deviceId}:${tokenHash}`
+  /**
+   * 票据键：`<userId>:<deviceId>:<sid>:<operation>:<tokenHash>`。
+   * sid 与操作都进键 —— 同设备两个会话不共享票，register 票也无法在
+   * change-password 腿上被找到（按操作段精确命中）。
+   */
+  private reauthTicketKey(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    operation: string | undefined,
+    tokenHash: string,
+  ) {
+    return `${WalnutAdminConstAppCacheKeys.AUTH_REAUTH_TICKET}:${userId}:${deviceId}:${sessionId}:${
+      operation ?? AUTH_REAUTH_OPERATION_ANY
+    }:${tokenHash}`
+  }
+
+  private reauthAnyTicketKey(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    tokenHash: string,
+  ) {
+    return this.reauthTicketKey(userId, deviceId, sessionId, AUTH_REAUTH_OPERATION_ANY, tokenHash)
   }
 
   /**
-   * 发放一次性 reauth ticket（旧口令或 OTP 证明通过后调用）。
-   * @returns 明文 ticket 只在本次响应出现一次；Redis 里只有 SHA-256。
+   * 归属 + 期限 + 操作绑定校验。sid 是问题 4 的关键：同设备另一端签的票不能被
+   * 本会话消费；操作不一致（register × change-password）同样按 40103 拒绝，
+   * 且**不消费**票据（错误尝试不把正确的票烧掉）。
    */
-  async issueReauthTicket(userId: string, deviceId: string) {
+  private assertTicketMatches(
+    stored: IReauthTicketPayload,
+    expected: {
+      userId: string
+      deviceId: string
+      sessionId: string
+      operation: IAuthReauthOperation
+    },
+  ) {
+    if (
+      stored.userId !== expected.userId ||
+      stored.deviceId !== expected.deviceId ||
+      stored.sessionId !== expected.sessionId
+    ) {
+      throw this.invalidReauthTicket()
+    }
+
+    if (stored.expiresAt <= Date.now()) {
+      throw this.invalidReauthTicket()
+    }
+
+    if (stored.operation !== null && stored.operation !== expected.operation) {
+      throw this.invalidReauthTicket()
+    }
+  }
+
+  /**
+   * 发放一次性 reauth ticket（旧口令或 OTP 证明通过后调用）：明文只回一次，Redis 只存 SHA-256。
+   * 绑定 userId + deviceId + sessionId；operation 省略时由首次 start 绑定（兼容旧客户端）。
+   */
+  async issueReauthTicket(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    operation?: IAuthReauthOperation,
+  ) {
+    if (sessionId === undefined || sessionId === '') {
+      // 无 sid 的 AT 在 JWT 层已被拒；走到这里说明调用方漏传 —— fail-closed。
+      throw this.invalidReauthTicket()
+    }
+
     const token = randomBytes(32).toString('hex')
+    const expiresAt = Date.now() + AUTH_REAUTH_TICKET_TTL_SECONDS * 1000
 
     await this.cacheService.set(
-      this.reauthTicketKey(userId, deviceId, digest(token)),
-      { userId, deviceId },
+      this.reauthTicketKey(userId, deviceId, sessionId, operation, digest(token)),
+      {
+        userId,
+        deviceId,
+        sessionId,
+        operation: operation ?? null,
+        expiresAt,
+      } satisfies IReauthTicketPayload,
       { t: WalnutAdminConstAppCacheType.AUTH, ttl: AUTH_REAUTH_TICKET_TTL_SECONDS },
     )
 
@@ -99,32 +220,114 @@ export class AuthPasswordService {
    * 校验 ticket 仍有效（`register/change-password` 的 start 腿；**不消费**）。
    * start 不消费、finish 消费：一次证明允许走完一条完整的 OPAQUE 注册流；start 失败
    * （例如客户端算错）时票据仍在 TTL 内，用户不必重新证明。
+   * 未绑定操作的票在首次 start 时**原子迁移**到该操作键（按剩余 TTL 回写）。
    */
-  async assertReauthTicket(userId: string, deviceId: string, token: string) {
-    const stored = await this.cacheService.get<unknown>(
-      this.reauthTicketKey(userId, deviceId, digest(token)),
-    )
-    if (stored === null) {
+  async assertReauthTicket(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    operation: IAuthReauthOperation,
+    token: string,
+  ) {
+    const expected = { userId, deviceId, sessionId, operation }
+    const tokenHash = digest(token)
+    const exactKey = this.reauthTicketKey(userId, deviceId, sessionId, operation, tokenHash)
+
+    const stored = await this.cacheService.get<IReauthTicketPayload>(exactKey)
+    if (stored !== null) {
+      this.assertTicketMatches(stored, expected)
+      return
+    }
+
+    const unboundKey = this.reauthAnyTicketKey(userId, deviceId, sessionId, tokenHash)
+    const unbound = await this.cacheService.take<IReauthTicketPayload>(unboundKey)
+    if (unbound === null) {
       throw this.invalidReauthTicket()
     }
+
+    this.assertTicketMatches(unbound, expected)
+
+    const remaining = Math.ceil((unbound.expiresAt - Date.now()) / 1000)
+    if (remaining <= 0) {
+      throw this.invalidReauthTicket()
+    }
+
+    await this.cacheService.set(
+      exactKey,
+      { ...unbound, operation } satisfies IReauthTicketPayload,
+      { t: WalnutAdminConstAppCacheType.AUTH, ttl: remaining },
+    )
   }
 
   /**
    * 消费 ticket（`register/change-password` 的 finish 腿）。
    * `take` 是 Redis GETDEL：并发同票只有一方成功 —— 第二方拿到 null 即 40103。
+   * 先按操作键取；未绑定票按「任何操作」键消费（旧客户端直接 finish 的兼容路径）。
    */
-  async consumeReauthTicket(userId: string, deviceId: string, token: string) {
-    const stored = await this.cacheService.take<unknown>(
-      this.reauthTicketKey(userId, deviceId, digest(token)),
+  async consumeReauthTicket(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    operation: IAuthReauthOperation,
+    token: string,
+  ) {
+    const expected = { userId, deviceId, sessionId, operation }
+    const tokenHash = digest(token)
+    const exactKey = this.reauthTicketKey(userId, deviceId, sessionId, operation, tokenHash)
+
+    const taken = await this.cacheService.take<IReauthTicketPayload>(exactKey)
+    if (taken !== null) {
+      this.assertTicketMatches(taken, expected)
+      return
+    }
+
+    const unbound = await this.cacheService.take<IReauthTicketPayload>(
+      this.reauthAnyTicketKey(userId, deviceId, sessionId, tokenHash),
     )
-    if (stored === null) {
+    if (unbound === null) {
       throw this.invalidReauthTicket()
     }
+
+    this.assertTicketMatches(unbound, expected)
   }
 
   private invalidReauthTicket() {
     // 与 OPAQUE 凭据失败同码：不向调用方区分「票据不存在 / 已消费 / 过期」。
     return new WalnutAdminExceptionInvalidCredential()
+  }
+
+  // ─── MFA_ENROLL 端口的窄转发（libs/identity 只认 identity.ports 的接口） ───────
+
+  /** MFA 绑定 start 腿：只验不消费（首次调用会把未绑定票迁移到 mfa-enroll）。 */
+  async assertEnrollTicket(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    token: string,
+  ): Promise<void> {
+    await this.assertReauthTicket(
+      userId,
+      deviceId,
+      sessionId,
+      AUTH_REAUTH_OPERATION.MFA_ENROLL,
+      token,
+    )
+  }
+
+  /** MFA 绑定 finish 腿：GETDEL 原子消费（同一枚票只能完成一次绑定）。 */
+  async consumeEnrollTicket(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    token: string,
+  ): Promise<void> {
+    await this.consumeReauthTicket(
+      userId,
+      deviceId,
+      sessionId,
+      AUTH_REAUTH_OPERATION.MFA_ENROLL,
+      token,
+    )
   }
 
   /** 再认证第 1 腿：OPAQUE 旧口令交换的 start（scope=reauth，不签发 token） */
@@ -137,12 +340,14 @@ export class AuthPasswordService {
     return this.opaqueCoreService.startLogin(userName, startLoginRequest, deviceId, em, 'reauth')
   }
 
-  /** 再认证第 2 腿：验证旧口令 finish，成功即发放一次性 ticket */
+  /** 再认证第 2 腿：验证旧口令 finish，成功即发放一次性 ticket（绑 sid + 目标操作） */
   async finishReauth(
     userId: string,
     userName: string,
     finishLoginRequest: string,
     deviceId: string,
+    sessionId: string,
+    operation: IAuthReauthOperation | undefined,
     em: EntityManager,
   ) {
     const verified = await this.opaqueCoreService.verifyLoginProof(
@@ -158,7 +363,10 @@ export class AuthPasswordService {
       throw this.invalidReauthTicket()
     }
 
-    return this.issueReauthTicket(userId, deviceId)
+    // 旧口令证明成功 = 账号可用性恢复：清 identifier 失败计数
+    await this.clearLoginFailuresBestEffort(userName)
+
+    return this.issueReauthTicket(userId, deviceId, sessionId, operation)
   }
 
   // ─── 再认证：OTP 通道（无口令 / 口令不可用的用户） ─────────────────────────
@@ -208,7 +416,14 @@ export class AuthPasswordService {
     )
   }
 
-  async verifyReauthOtp(userId: string, type: IOtpType, verifyCode: string, deviceId: string) {
+  async verifyReauthOtp(
+    userId: string,
+    type: IOtpType,
+    verifyCode: string,
+    deviceId: string,
+    sessionId: string,
+    operation: IAuthReauthOperation | undefined,
+  ) {
     const identifier = await this.resolveVerifiedLoginIdentity(userId, type)
 
     const ok = await this.otpSharedService.verifyCode(
@@ -223,7 +438,11 @@ export class AuthPasswordService {
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.verifyCodeError' })
     }
 
-    return this.issueReauthTicket(userId, deviceId)
+    // OTP 再认证成功同样清计数（按 userId 取登录 userName，避免调用方自报）
+    const user = await this.userRepo.findUserByUserId(userId)
+    await this.clearLoginFailuresBestEffort(user?.userName)
+
+    return this.issueReauthTicket(userId, deviceId, sessionId, operation)
   }
 
   // ─── 忘记口令（匿名 OTP → OPAQUE 重置） ────────────────────────────────────

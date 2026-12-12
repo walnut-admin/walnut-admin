@@ -84,7 +84,8 @@ export class WalnutAdminInterceptorResponseEncrypt implements NestInterceptor {
     )
 
     this.logger.debug(
-      `Response encryption interceptor triggered for ${request.method} ${request.url}`,
+      // 只打 path（不含 query）：URL 的 query 可能带一次性凭据 / 验证码原文。
+      `Response encryption interceptor triggered for ${request.method} ${request.path}`,
     )
 
     return next.handle().pipe(

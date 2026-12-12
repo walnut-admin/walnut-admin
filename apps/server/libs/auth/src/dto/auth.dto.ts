@@ -16,23 +16,22 @@ import { Transform } from 'class-transformer'
 // Note: Menu types (IMenuTreeItem, IVueRouteItem, ILayoutTabsItem, IIframeListItem) are now global
 
 /**
- * 登录 / 轮换的**响应** DTO（只作出参，不经全局 ValidationPipe 校验，也不被客户端回传）。
- * 响应 DTO 例外（与 AGENTS「字段不写 `?`」的关系）：`refreshToken` / `clientType`
- * 是按端类型**条件出现**的字段 —— 浏览器端由构造方整体省略 `refreshToken`，服务端
- * 没有「缺省校验」这一维，也不存在「类型 ? vs 校验 required」的双真源。因此这里保留
- * `?` 表达「可能不出现在响应体里」；请求 DTO 仍必须用 `validateOptions.optional` /
- * `default` 表达可选性（见 `AuthSessionRevokeAllPayloadDTO` / `OtpVerifyDTO`）。
+ * 令牌轮换的**响应** DTO（refresh / MFA / TOTP / WebAuthn 共用）。
+ *
+ * 与登录 `AuthSuccessDTO` 的差异：**没有 `sessionKey`**（会话签名根密钥只在登录时回来
+ * 一次；轮换不会重新下发）。旧实现复用登录 DTO，schema 把 `sessionKey` 标成 required。
+ *
+ * `refreshToken` / `clientType` 保留 `?`：它们是按端条件出现的响应字段（响应 DTO 不经
+ * ValidationPipe，不存在「类型 ? vs 校验 required」的双真源）；请求 DTO 的可选性仍走
+ * `validateOptions.optional` / `default`。
  */
-export class AuthSuccessDTO {
-  constructor(partial: Partial<AuthSuccessDTO>) {
+export class AuthTokenRotationDTO {
+  constructor(partial: Partial<AuthTokenRotationDTO>) {
     Object.assign(this, partial)
   }
 
   @WalnutAdminDecoratorFieldString({})
   accessToken: string
-
-  @WalnutAdminDecoratorFieldString({})
-  sessionKey: string
 
   /**
    * 非浏览器端（miniapp / mobile-app）的 RT 交付通道。
@@ -61,6 +60,22 @@ export class AuthSuccessDTO {
     swaggerOptions: { required: false, title: 'client type' },
   })
   clientType?: IWalnutAdminClientType
+}
+
+/**
+ * 登录成功的**响应** DTO（OPAQUE / OTP / Google）。
+ *
+ * `sessionKey` 是会话签名派生根密钥，Redis 只存哈希、原文只在登录成功时回传一次，
+ * 因此登录响应必带；轮换响应（`AuthTokenRotationDTO`）必不带。
+ */
+export class AuthSuccessDTO extends AuthTokenRotationDTO {
+  constructor(partial: Partial<AuthSuccessDTO>) {
+    super(partial)
+    Object.assign(this, partial)
+  }
+
+  @WalnutAdminDecoratorFieldString({})
+  sessionKey: string
 }
 
 class VueRouteMetaDTO extends IntersectionType(
@@ -164,6 +179,54 @@ export class AuthCorePermissionsDTO {
     },
   })
   internalIframeList: IIframeListItem[]
+}
+
+/**
+ * `POST /auth/refresh` 的请求体（只文档化，不绑 `@Body()` 校验）。
+ *
+ * 三通道优先级：cookie → `x-refresh-token` header → `body.refreshToken`。
+ * 非浏览器端没有 cookie jar，刷新时必须把 jti 放 header 或 body；`clientType` 是
+ * 端声明（与 `x-client-type` 同源，header 优先）。
+ */
+export class AuthRefreshDTO {
+  @WalnutAdminDecoratorFieldString({
+    swaggerOptions: {
+      required: false,
+      title: 'refresh token jti (non-browser clients only)',
+      description:
+        'Alternative to the RT_JTI cookie / X-Refresh-Token header. Only needed by clients without a cookie jar.',
+    },
+  })
+  refreshToken?: string
+
+  @WalnutAdminDecoratorFieldEnum(() => ClientType, {
+    validateOptions: { optional: true },
+    swaggerOptions: { required: false, title: 'client type declaration' },
+  })
+  clientType?: IWalnutAdminClientType
+}
+
+/**
+ * `POST /auth/google` 的请求体（Google FedCM）。
+ *
+ * `credential` 是 Google Identity Services 回调里的 `credential`（id_token）；passport-local
+ * 策略用同名 usernameField 读取。`clientType` 与 header `x-client-type` 同源，
+ * 入口白名单只允许 admin-web / admin-desktop。
+ */
+export class AuthGoogleLoginDTO {
+  @WalnutAdminDecoratorFieldString({
+    swaggerOptions: {
+      title: 'Google FedCM id_token (credential)',
+      description: 'The `credential` value returned by Google Identity Services (GIS) callback.',
+    },
+  })
+  credential: string
+
+  @WalnutAdminDecoratorFieldEnum(() => ClientType, {
+    validateOptions: { optional: true },
+    swaggerOptions: { required: false, title: 'client type declaration' },
+  })
+  clientType?: IWalnutAdminClientType
 }
 
 /**

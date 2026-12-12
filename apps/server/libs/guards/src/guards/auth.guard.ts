@@ -45,6 +45,12 @@ export function WalnutAdminGuardAuth(strategy: string) {
 
       const payloadAuthType = this.logAuthSharedService.getAuthLogTypeFromMetadata(context)
 
+      // 只有服务层显式标记的**凭据校验失败**（口令错误 / 未知用户）才计入
+      // identifier 维度锁定；handshake 未开始、协议/参数错误等一律不计。
+      const countTowardsIdentifierLock =
+        (err as { countTowardsIdentifierLock?: boolean } | null)?.countTowardsIdentifierLock ===
+        true
+
       fireAndForget(
         this.logAuthSharedService.recordAuth({
           request: req,
@@ -53,6 +59,7 @@ export function WalnutAdminGuardAuth(strategy: string) {
           deviceId,
           success: false,
           errI18nMsg: originMsg,
+          countTowardsIdentifierLock,
         }),
         this.logger,
         'record auth log (failed login)',

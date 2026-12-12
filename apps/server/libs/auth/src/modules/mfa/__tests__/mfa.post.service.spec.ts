@@ -55,7 +55,7 @@ describe('authMfaPostVerification：P0-1 trusted 语义', () => {
 
     expect(result).toEqual({ accessToken: 'new-at', jti: 'new-jti' })
     expect(mocks.updateTrustedStatusForUserDevice).not.toHaveBeenCalled()
-    expect(mocks.setVerifiedCache).toHaveBeenCalledExactlyOnceWith(USER_ID, DEVICE_ID)
+    expect(mocks.setVerifiedCache).toHaveBeenCalledExactlyOnceWith(USER_ID, DEVICE_ID, SESSION_ID)
     expect(mocks.getNewAccessToken).toHaveBeenCalledExactlyOnceWith(
       'jti-old',
       DEVICE_ID,

@@ -325,10 +325,16 @@ describe('敏感度解析', () => {
       ['POST', '/auth/otp/verify'],
       ['POST', '/auth/mfa/verify'],
       ['POST', '/auth/google'],
+      ['POST', '/auth/wechat/login'],
+      ['POST', '/auth/wechat/phone'],
+      ['POST', '/auth/wechat/bind'],
+      ['POST', '/auth/wechat/unbind'],
+      ['POST', '/auth/wechat/phone/change'],
       ['GET', '/auth/oauth/github/callback'],
       ['GET', '/auth/oauth/gitee/callback'],
       ['POST', '/security/sign/initial'],
       ['POST', '/security/sign/aes-key'],
+      ['POST', '/security/sign/miniapp/key'],
     ] as const
 
     for (const [method, path] of failClose) {
@@ -345,6 +351,7 @@ describe('敏感度解析', () => {
       ['POST', '/auth/signout'],
       ['GET', '/auth/permissions'],
       ['POST', '/auth/otp/send'],
+      ['GET', '/auth/wechat/status'],
       ['POST', '/security/cap/challenge'],
       ['GET', '/security/rsa/public-key'],
       ['GET', '/system/locale/message/zh_CN'],
@@ -444,8 +451,14 @@ describe('敏感端点清单 ↔ 真实路由对账（新增端点必须显式�
       'POST /auth/opaque/user/register/start',
       'POST /auth/otp/verify',
       'POST /auth/refresh',
+      'POST /auth/wechat/bind',
+      'POST /auth/wechat/login',
+      'POST /auth/wechat/phone',
+      'POST /auth/wechat/phone/change',
+      'POST /auth/wechat/unbind',
       'POST /security/sign/aes-key',
       'POST /security/sign/initial',
+      'POST /security/sign/miniapp/key',
     ])
   })
 

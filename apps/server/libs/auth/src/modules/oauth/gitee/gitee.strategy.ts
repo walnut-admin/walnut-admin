@@ -7,7 +7,7 @@ import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
 
 import { getWalnutAdminCookie } from '@walnut-server/cookie'
-import { maskEmail } from '@walnut-server/utils/mask'
+import { digestLogIdentifier } from '@walnut-server/utils/mask'
 import { OAuthGiteeService } from './gitee.service'
 import { Strategy } from './strategy'
 // profile 的归一化全局类型：libs/auth/src/modules/oauth/types.d.ts（IWalnutAdminOAuthGiteeUserInfo）
@@ -45,8 +45,8 @@ export class OAuthGiteeStrategy extends PassportStrategy(
     profile: IWalnutAdminOAuthGiteeUserInfo,
   ) {
     // （与 github.strategy 同款漏点，清单外补齐）：profile 是 PII，整串 JSON 不入日志；
-    // 只打 provider 侧 id 与掩码邮箱。
-    this.logger.log(`oauth gitee: id=${profile.id}, email=${maskEmail(profile.email)}`)
+    // 只打 provider 侧 id 与摘要邮箱。
+    this.logger.log(`oauth gitee: id=${profile.id}, email=${digestLogIdentifier(profile.email)}`)
 
     const { id, name, email, avatar_url } = profile
 

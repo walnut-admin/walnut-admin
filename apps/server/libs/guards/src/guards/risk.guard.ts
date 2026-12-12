@@ -1,7 +1,15 @@
 import type { WalnutAdminRiskDegradedReason } from './risk.sensitivity'
-import { CanActivate, ExecutionContext, HttpException, Injectable, Logger } from '@nestjs/common'
+import {
+  CanActivate,
+  ExecutionContext,
+  HttpException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common'
+import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { getWalnutAdminCookie } from '@walnut-server/cookie'
+import { getWalnutAdminCookie, getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { WalnutAdminExceptionRiskUnavailable } from '@walnut-server/exceptions/base/406'
 import { SecurityRiskRateService } from '@walnut-server/security/risk/modules/rate.service'
 import { SecurityRiskService } from '@walnut-server/security/risk/risk.service'
@@ -9,11 +17,7 @@ import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import { Recordable } from 'easy-fns-ts'
 import isNil from 'lodash/isNil.js'
-import {
-  isWalnutAdminRiskFailClose,
-  resolveWalnutAdminRiskSensitivity,
-  walnutAdminRiskRouteKey,
-} from './risk.sensitivity'
+import { resolveWalnutAdminRiskSensitivity, walnutAdminRiskRouteKey } from './risk.sensitivity'
 
 /**
  * Risk Guard —— 风险评估（只评估，不拦截）。认证前评估 IP / Device / Location /
@@ -31,6 +35,12 @@ export class WalnutAdminGuardRisk implements CanActivate {
   constructor(
     private readonly riskService: SecurityRiskService,
     private readonly rateService: SecurityRiskRateService,
+    /**
+     * 准入 PDP（K3）：端点敏感度 / 设备事实 → 是否评估 + fail-close 分级的决策。
+     * `@Optional` 只为单测/最小上下文；缺失时按 `risk.sensitivity.ts` 直判（与旧行为一致）。
+     */
+    @Optional()
+    private readonly authPolicyService?: AuthPolicyService,
   ) {}
 
   /**
@@ -41,8 +51,9 @@ export class WalnutAdminGuardRisk implements CanActivate {
   private degradeOrReject(
     request: IWalnutAdminExpressRequest,
     reason: WalnutAdminRiskDegradedReason,
+    failClose: boolean,
   ): true {
-    if (isWalnutAdminRiskFailClose(request.method, request.path)) {
+    if (failClose) {
       const routeKey = walnutAdminRiskRouteKey(request.method, request.path)
       const matched = resolveWalnutAdminRiskSensitivity(request.method, request.path)
       this.logger.error(
@@ -62,10 +73,38 @@ export class WalnutAdminGuardRisk implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
+    // 端点敏感度是降级分级的真源（risk.sensitivity.ts）；policy 只消费这个事实。
+    const sensitivity = resolveWalnutAdminRiskSensitivity(request.method, request.path)
+    const failClose = sensitivity?.sensitivity === 'fail-close'
 
     try {
       const userId = request.user?.userId
-      const deviceId = getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID)
+      // policy 模式优先 context.device（已验证），否则回落 header（仅评分）；
+      // legacy 模式保持旧分支：只读 DEVICE_ID cookie。
+      const obligationsMode = this.authPolicyService?.getObligationsMode() ?? 'legacy'
+      const contextDevice = request.auth?.device ?? null
+      const verifiedDeviceId =
+        contextDevice !== null && contextDevice.verified === true
+          ? contextDevice.deviceId
+          : undefined
+      const deviceId =
+        obligationsMode === 'policy'
+          ? (verifiedDeviceId ?? getWalnutAdminDeviceId(request))
+          : getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID) || undefined
+
+      const riskDecision =
+        this.authPolicyService === undefined
+          ? { evaluate: deviceId !== undefined, failClose, allow: !failClose }
+          : this.authPolicyService.evaluateRisk({
+              method: request.method,
+              path: request.path,
+              device:
+                deviceId === undefined
+                  ? null
+                  : { deviceId, verified: verifiedDeviceId !== undefined },
+              sensitivity: failClose ? 'fail-close' : 'fail-open',
+            })
+
       const ip = request.realIp
       // TODO identifier
       const reqBody = request.body as Recordable
@@ -87,7 +126,7 @@ export class WalnutAdminGuardRisk implements CanActivate {
         if (!request._riskPreAuthCollected) {
           this.logger.debug('[Rate Collect] Pre-Auth - First time')
           fireAndForget(
-            this.rateService.collectPreAuth(request.path, ip, deviceId),
+            this.rateService.collectPreAuth(request.path, ip, deviceId ?? ''),
             this.logger,
             'risk rate collect (pre-auth)',
           )
@@ -96,11 +135,11 @@ export class WalnutAdminGuardRisk implements CanActivate {
           this.logger.debug('[Rate Skip] Pre-Auth - Already collected')
         }
 
-        if (!deviceId) {
+        if (deviceId === undefined || deviceId === '' || !riskDecision.evaluate) {
           // 不能评估（没有 deviceId）≠ 放行。敏感端点 fail-close（40667），
           // 其余端点 fail-open + meta.riskDegraded 留痕。
           this.logger.warn('No deviceId available, skipping Pre Auth risk evaluation')
-          return this.degradeOrReject(request, 'no-device-id')
+          return this.degradeOrReject(request, 'no-device-id', riskDecision.failClose)
         }
 
         // 生成综合风险决策（仅 Pre Auth）
@@ -154,10 +193,10 @@ export class WalnutAdminGuardRisk implements CanActivate {
         // This shouldn't normally happen, but is a defensive measure
       }
 
-      if (!deviceId) {
+      if (deviceId === undefined || deviceId === '' || !riskDecision.evaluate) {
         // 同 pre-auth —— 敏感端点 fail-close，其余 fail-open + 留痕
         this.logger.warn('No deviceId available, skipping Post Auth risk evaluation')
-        return this.degradeOrReject(request, 'no-device-id')
+        return this.degradeOrReject(request, 'no-device-id', riskDecision.failClose)
       }
 
       // 合并 Pre Auth + Post Auth，生成综合风险决策
@@ -194,7 +233,7 @@ export class WalnutAdminGuardRisk implements CanActivate {
       // 机器人防护在**所有**端点静默缺席（含登录 / 刷新凭据）。现在按端点分级：
       // 敏感端点 40667 fail-close，其余 fail-open + meta.riskDegraded 留痕。
       this.logger.error(error)
-      return this.degradeOrReject(request, 'risk-evaluation-failed')
+      return this.degradeOrReject(request, 'risk-evaluation-failed', failClose)
     }
   }
 }

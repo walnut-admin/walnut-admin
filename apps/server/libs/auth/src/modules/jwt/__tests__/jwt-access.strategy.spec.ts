@@ -6,9 +6,13 @@ import {
   WalnutAdminExceptionAccessTokenExpired,
   WalnutAdminExceptionAuthzVersionStale,
   WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionClientNotAllowed,
 } from '@walnut-server/exceptions/business/auth'
+import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
+import { JwtKeyRingService } from '@walnut-server/token'
 import { Role } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
+import { createAuthContext } from '../../context/auth-context.writer'
 import { JwtAccessGuard } from '../jwt-access.guard'
 import { JwtAccessTokenStrategy } from '../jwt-access.strategy'
 
@@ -27,6 +31,7 @@ const USER_ID = '11111111-1111-4111-8111-111111111111'
 interface IStrategyOutcome {
   kind: 'success' | 'fail' | 'error'
   payload?: unknown
+  auth?: IWalnutAdminAuthContext
 }
 
 interface IAuthzStub {
@@ -34,15 +39,33 @@ interface IAuthzStub {
   snapshot: Record<string, unknown> | null
 }
 
+function createKeyRing(): JwtKeyRingService {
+  const values: Record<string, unknown> = {
+    'jwt.access.secret': ACCESS_SECRET,
+    'jwt.access.expire': 3600,
+    'jwt.access.kid': 'spec-a1',
+    'jwt.access.previousKeys': undefined,
+    // JwtKeyRingService 构造期同时构建 RT ring
+    'jwt.refresh.secret': ACCESS_SECRET,
+    'jwt.refresh.expire': 3600,
+    'jwt.refresh.kid': 'spec-r1',
+  }
+
+  return new JwtKeyRingService(new JwtService({}), {
+    get: (key: string) => values[key],
+  } as never)
+}
+
 function createStrategy(
   options: {
     sessionHash?: boolean
     session?: { realm?: string; clientType?: string }
     realmEnforced?: boolean
+    policyStatus?: boolean
     authz?: Partial<IAuthzStub>
+    metrics?: AuthMetricsService
   } = {},
 ) {
-  const configService = { get: () => ACCESS_SECRET }
   // 默认：会话键 miss → 签名层通过后表现为 validate 抛 40101
   const sessionService = {
     getAuthSessionRecord: async () =>
@@ -62,19 +85,26 @@ function createStrategy(
     },
     getLiveSnapshot: async () => options.authz?.snapshot ?? null,
   }
+  const policyChecks: string[] = []
 
   return {
     strategy: new JwtAccessTokenStrategy(
-      configService as never,
       sessionService as never,
       authzService as never,
       {
         isClientEnforced: () => false,
         isShareTokenAllowed: async () => false,
         isRealmEnforced: () => options.realmEnforced === true,
+        resolve: async (realm: string, clientType: string) => {
+          policyChecks.push(`${realm}:${clientType}`)
+          return { status: options.policyStatus ?? true }
+        },
       } as never,
+      createKeyRing(),
+      options.metrics,
     ),
     versionChecks,
+    policyChecks,
   }
 }
 
@@ -83,6 +113,8 @@ interface IAuthenticateRequestOptions {
   signedCookies?: Record<string, string>
   /** 额外请求头（如非浏览器端 `x-device-id`） */
   headers?: Record<string, string>
+  /** K1：请求级 AuthContext（middleware 正常会创建；不传等价于 WS / 纯单测） */
+  auth?: IWalnutAdminAuthContext
 }
 
 async function authenticate(
@@ -103,12 +135,13 @@ async function authenticate(
       signedCookies: options.signedCookies ?? {
         [WalnutAdminConstCookieKeys.DEVICE_ID]: 'device-1',
       },
+      auth: options.auth,
     }
 
     Object.assign(strategy, {
-      success: (user: unknown) => resolve({ kind: 'success', payload: user }),
-      fail: (challenge: unknown) => resolve({ kind: 'fail', payload: challenge }),
-      error: (error: unknown) => resolve({ kind: 'error', payload: error }),
+      success: (user: unknown) => resolve({ kind: 'success', payload: user, auth: req.auth }),
+      fail: (challenge: unknown) => resolve({ kind: 'fail', payload: challenge, auth: req.auth }),
+      error: (error: unknown) => resolve({ kind: 'error', payload: error, auth: req.auth }),
     })
 
     strategy.authenticate(req as never, {})
@@ -254,6 +287,43 @@ describe('jwt-access.strategy：AUTH_REALM_ENFORCE（P1-4）', () => {
       ...BASE_PAYLOAD,
       realm: 'app',
       ct: 'miniapp',
+    })
+
+    expect(outcome.kind).toBe('success')
+  })
+})
+
+describe('jwt-access.strategy：端策略停用作用于已签发 AT（问题 5）', () => {
+  it('policy.status=false → 旧 AT 下一次请求即 40122 CLIENT_NOT_ALLOWED（不等待 AT 过期）', async () => {
+    const { strategy, policyChecks } = createStrategy({
+      sessionHash: true,
+      session: { realm: 'admin', clientType: 'admin-desktop' },
+      policyStatus: false,
+    })
+
+    const outcome = await authenticate(strategy, {
+      ...BASE_PAYLOAD,
+      realm: 'admin',
+      ct: 'admin-desktop',
+    })
+
+    expect(outcome.kind).toBe('error')
+    expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+    // 判据按会话记录（服务端权威值）读策略，不按 AT 自报端
+    expect(policyChecks).toEqual(['admin:admin-desktop'])
+  })
+
+  it('policy.status=true → 放行（回归：正常端不被误拦）', async () => {
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      session: { realm: 'admin', clientType: 'admin-web' },
+      policyStatus: true,
+    })
+
+    const outcome = await authenticate(strategy, {
+      ...BASE_PAYLOAD,
+      realm: 'admin',
+      ct: 'admin-web',
     })
 
     expect(outcome.kind).toBe('success')
@@ -418,6 +488,42 @@ describe('jwt-access.strategy：P0-5 实时授权快照覆盖', () => {
   })
 })
 
+describe('jwt-access.strategy：2A 按 kid 选 AT key', () => {
+  function providerOf(strategy: JwtAccessTokenStrategy) {
+    return (
+      strategy as unknown as {
+        _secretOrKeyProvider: (
+          request: unknown,
+          rawJwtToken: string,
+          done: (error: unknown, secret?: string) => void,
+        ) => void
+      }
+    )._secretOrKeyProvider
+  }
+
+  it('缺 kid 的旧 AT → current secret（阶段一兼容）', async () => {
+    const token = await new JwtService({}).signAsync(BASE_PAYLOAD, { secret: ACCESS_SECRET })
+    const done = vi.fn()
+
+    providerOf(createStrategy().strategy)({}, token, done)
+
+    expect(done).toHaveBeenCalledWith(null, ACCESS_SECRET)
+  })
+
+  it('未知 kid → done(Error)，由 JwtAccessGuard 收敛为 40101', async () => {
+    const token = await new JwtService({}).signAsync(BASE_PAYLOAD, {
+      secret: ACCESS_SECRET,
+      keyid: 'k404',
+    })
+    const done = vi.fn()
+
+    providerOf(createStrategy().strategy)({}, token, done)
+
+    expect(done.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+    expect(done.mock.calls[0]?.[0]?.message).toMatch(/unknown kid/i)
+  })
+})
+
 describe('jwt-access.guard：保留 40120 独立语义', () => {
   it('validate 抛 AuthzVersionStale → handleRequest 原样抛出（不被收敛成 40101）', () => {
     const guard = new JwtAccessGuard({
@@ -445,5 +551,179 @@ describe('jwt-access.guard：保留 40120 独立语义', () => {
     expect(() => guard.handleRequest(new Error('boom'), null, undefined, context)).toThrow(
       WalnutAdminExceptionAccessTokenExpired,
     )
+  })
+})
+
+describe('r3-b0：HTTP 侧 4012x 指标（scope=http）', () => {
+  async function readSecurityErrors(metricsService: MetricsService) {
+    const data = (await metricsService
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.securityErrors)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    return data.values
+  }
+
+  it('av 落后 → security_errors_total{code=40120,scope=http} +1', async () => {
+    const metricsService = new MetricsService()
+    const authMetrics = new AuthMetricsService(metricsService)
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      authz: { versionCurrent: false },
+      metrics: authMetrics,
+    })
+
+    const outcome = await authenticate(strategy, { ...BASE_PAYLOAD, av: 1 })
+
+    expect(outcome.kind).toBe('error')
+    expect(await readSecurityErrors(metricsService)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ labels: { code: '40120', scope: 'http' }, value: 1 }),
+      ]),
+    )
+  })
+
+  it('端策略停用 → 40122 计数（客户端不匹配 40121 走同一出口）', async () => {
+    const metricsService = new MetricsService()
+    const authMetrics = new AuthMetricsService(metricsService)
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      policyStatus: false,
+      metrics: authMetrics,
+    })
+
+    const outcome = await authenticate(strategy, BASE_PAYLOAD)
+
+    expect(outcome.kind).toBe('error')
+    expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+    expect(await readSecurityErrors(metricsService)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ labels: { code: '40122', scope: 'http' }, value: 1 }),
+      ]),
+    )
+  })
+})
+
+describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
+  it('成功 → subject / session / realmFacts 写入，stage=post-auth', async () => {
+    const auth = createAuthContext({ requestId: 'req-1', method: 'GET', path: '/spec' })
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      authz: {
+        versionCurrent: true,
+        snapshot: {
+          av: 2,
+          roleIds: ['role-root'],
+          roleNames: [Role.ROOT],
+          roleMode: 'switchable',
+          currentRole: 'role-root',
+          currentRoleName: Role.ROOT,
+          mfaSetup: true,
+        },
+      },
+    })
+
+    const outcome = await authenticate(
+      strategy,
+      { ...BASE_PAYLOAD, av: 2, realm: 'admin', ct: 'admin-web' },
+      undefined,
+      { auth },
+    )
+
+    expect(outcome.kind).toBe('success')
+    expect(auth.stage).toBe('post-auth')
+    expect(auth.subject).toEqual({
+      userId: USER_ID,
+      sessionId: 'sid-1',
+      deviceId: 'device-1',
+      realm: 'admin',
+      clientType: 'admin-web',
+      authzVersion: 2,
+      roleIds: ['role-root'],
+      roleNames: [Role.ROOT],
+      roleMode: 'switchable',
+      currentRoleName: Role.ROOT,
+      mfaSetup: true,
+      mfaVerified: false,
+    })
+    expect(auth.session).toEqual({ realm: 'admin', clientType: 'admin-web' })
+    expect(auth.realmFacts).toEqual({
+      tokenRealm: 'admin',
+      tokenClientType: 'admin-web',
+      sessionRealm: 'admin',
+      sessionClientType: 'admin-web',
+      derivedRealm: 'admin',
+      consistent: true,
+    })
+  })
+
+  it('subject 只含原始事实：不含 isRoot / isVisitorOnly / effective 角色集', async () => {
+    const auth = createAuthContext({ requestId: 'req-2', method: 'GET', path: '/spec' })
+    const { strategy } = createStrategy({ sessionHash: true })
+
+    const outcome = await authenticate(
+      strategy,
+      { ...BASE_PAYLOAD, realm: 'admin', ct: 'admin-web' },
+      undefined,
+      { auth },
+    )
+
+    expect(outcome.kind).toBe('success')
+    expect(Object.keys(auth.subject ?? {}).sort()).toEqual(
+      [
+        'authzVersion',
+        'clientType',
+        'currentRoleName',
+        'deviceId',
+        'mfaSetup',
+        'mfaVerified',
+        'realm',
+        'roleIds',
+        'roleMode',
+        'roleNames',
+        'sessionId',
+        'userId',
+      ].sort(),
+    )
+    expect(auth.subject).not.toHaveProperty('isRoot')
+    expect(auth.subject).not.toHaveProperty('isVisitorOnly')
+    expect(auth.subject).not.toHaveProperty('effectiveRoleMode')
+    expect(auth.subject).not.toHaveProperty('effectiveRoleNames')
+  })
+
+  it('会话端不一致（观察模式）→ 认证仍成功，realmFacts.consistent=false', async () => {
+    const auth = createAuthContext({ requestId: 'req-3', method: 'GET', path: '/spec' })
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      session: { realm: 'admin', clientType: 'admin-web' },
+    })
+
+    const outcome = await authenticate(
+      strategy,
+      { ...BASE_PAYLOAD, realm: 'admin', ct: 'admin-desktop' },
+      undefined,
+      { auth },
+    )
+
+    expect(outcome.kind).toBe('success')
+    expect(auth.stage).toBe('post-auth')
+    expect(auth.subject?.clientType).toBe('admin-desktop')
+    expect(auth.realmFacts).toMatchObject({
+      tokenClientType: 'admin-desktop',
+      sessionClientType: 'admin-web',
+      consistent: false,
+    })
+  })
+
+  it('没有 req.auth（WS / 纯单测）→ 认证结果不变', async () => {
+    const { strategy } = createStrategy({ sessionHash: true })
+
+    const outcome = await authenticate(strategy, {
+      ...BASE_PAYLOAD,
+      realm: 'admin',
+      ct: 'admin-web',
+    })
+
+    expect(outcome.kind).toBe('success')
+    expect(outcome.auth).toBeUndefined()
   })
 })

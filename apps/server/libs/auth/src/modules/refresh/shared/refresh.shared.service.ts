@@ -4,7 +4,7 @@ import type {
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, Optional } from '@nestjs/common'
 import { AppTechCacheAuthzService, AppTechCacheDeviceService } from '@walnut-server/cache'
 import {
   IWalnutAdminConstRevokeRTType,
@@ -32,6 +32,7 @@ import {
   SysUserRepositoryService,
   SysUserSharedService,
 } from '@walnut-server/identity'
+import { AuthMetricsService } from '@walnut-server/observability'
 import { SysDeviceRepositoryService } from '@walnut-server/system'
 import { AppTokenService } from '@walnut-server/token'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
@@ -39,6 +40,7 @@ import {
   ClientPolicyOnNewLogin,
   ClientPolicyReplaceScope,
   getRealmByClientType,
+  isBrowserClientType,
 } from '@walnut/contract'
 import { QueryFailedError } from 'typeorm'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../../audit/auth-audit.service'
@@ -108,6 +110,8 @@ export class AuthRefreshSharedService {
     private readonly clientPolicyService: AuthClientPolicyService,
     // 认证领域事件（登录替换 / RT 重用 / 会话生命周期）
     private readonly authAuditService: AuthAuditService,
+    // R3-B0：40123 / 40124 与 RT reuse 计数（阈值与日志口径共用同一判定分支）
+    @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {}
 
   private readonly logger = new Logger(AuthRefreshSharedService.name)
@@ -136,12 +140,19 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * @description find refresh token through jti guard 入口校验腿（非事务、不锁）：查无**或已撤销** → 40102。撤销判定是 revoke-and-insert 轮换的重放拦截第一道闸 —— 旧行轮换即置
-   * `revoked=true (reason=rotate)`，旧 jti 的任何后续请求（重放/错峰迟到）在 guard 层就死，不再进入轮换事务。锁与重放判定的职责下沉到轮换事务（见 getNewAccessToken）。撤销分支（reuse detection / 绝对过期）是**有副作用**
-   * 的写腿。只持 AT 的调用方（MFA verify 的三个端点）没有 RT 签名，必须由 `caller` 先证明 RT 行归属（userId + deviceId 均一致）才允许触发这些副作用；否则 A 的 AT +
-   * B 的旧 jti 就能撤销 B 的设备 RT / 会话（DoS）。refresh 自身（RT JWT 验签）不传 `caller` —— RT 签名即凭据，bearer 语义不变。
+   * jti 入口校验腿：查无/已撤销 → 40102。reuse detection / 绝对过期是有副作用的写腿，
+   * 只持 AT 的调用方必须先以 `caller`（userId + deviceId）证明 RT 行归属（防 DoS）；
+   * refresh 自身（RT 签名即凭据）不传 caller。
+   * `transport`：HTTP 入口交来 jti / 设备来源 —— 浏览器 RT 行只认签名 cookie，原生端才允许 header/body。
    */
-  async getTokenByJti(jti: string, caller?: { userId: string; deviceId: string }): Promise<string> {
+  async getTokenByJti(
+    jti: string,
+    caller?: { userId: string; deviceId: string },
+    transport?: {
+      jtiSource?: 'cookie' | 'header' | 'body'
+      deviceSource?: 'cookie' | 'header'
+    },
+  ): Promise<string> {
     const target = await this.authRefreshRepo.findByJti(jti)
     if (!target) {
       throw new WalnutAdminExceptionRefreshTokenExpired()
@@ -160,6 +171,10 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionRefreshTokenExpired()
     }
 
+    // 通道限制同样必须先于撤销副作用：浏览器行被 header/body 提交时不能触发
+    // reuse detection 把合法会话踢下线（DoS）。
+    this.assertRefreshTransportAllowed(target, transport)
+
     if (target.revoked) {
       await this.handleRevokedRefreshToken(target)
     }
@@ -167,7 +182,7 @@ export class AuthRefreshSharedService {
     // 绝对上限（滑动 TTL 仍有效也不能续）
     if (target.absoluteExpiresAt && AppDayjs(target.absoluteExpiresAt).isBefore(AppDayjs())) {
       // 按端撤 RT、按 sid 删会话 —— 一个端到绝对上限不能连带
-      // 同设备另一端的行/会话键；legacy 行（session_id=NULL）才退化为按设备清。
+      // 同设备另一端的行/会话键；legacy 行（session_id=NULL）按 clientType 精确清。
       await this.authRefreshRepo.updateRevokedAndReason(
         target.userId,
         target.deviceId,
@@ -176,11 +191,8 @@ export class AuthRefreshSharedService {
         WalnutAdminConstRevokeRTType.versionUpgrade,
         target.clientType,
       )
-      await this.authSessionService.revokeSession(
-        target.userId,
-        target.deviceId,
-        target.sessionId ?? undefined,
-      )
+      await this.revokeSessionsForRotatedRow(target)
+      this.authMetrics?.recordSecurityError({ code: 40123, scope: 'http' })
       throw new WalnutAdminExceptionSessionAbsoluteExpired()
     }
 
@@ -189,10 +201,61 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * 撤销行（旧 jti）的分类处理。- `revokeReason === rotate`：可能是并发刷新/多标签竞争（宽限期内，40102），也可能
-   * 是轮换后的令牌被重放（窗口外）。后者按 refresh token reuse detection 语义处理：
-   * 撤销该设备全部会话 + 告警（`[AuthMetrics] rt_reuse_detected`）+ 40124。
-   * - 其余撤销原因（登出/踢人/改密等）：40102。判定依据是「后继现役行的年龄」：轮换写完新行后，宽限期内的旧 jti 请求属于正常竞争；超过宽限期仍拿旧 jti 来换，说明持有者没有跟上轮换链。
+   * 撤销「某一枚 RT 行所属会话」对应的 Redis 会话键。
+   * - 行有 sid → 只删该 sid（同设备另一端的会话键不受影响）；
+   * - legacy 行（session_id=NULL）→ 按 clientType 精确清（会话值里带端类型），
+   *   不再退化成整设备 `revokeSession(userId, deviceId)`。
+   */
+  private async revokeSessionsForRotatedRow(record: AuthRefreshTokenEntity) {
+    if (record.sessionId !== null && record.sessionId !== '') {
+      await this.authSessionService.revokeSession(record.userId, record.deviceId, record.sessionId)
+      return
+    }
+
+    await this.authSessionService.revokeSessionByClientType(
+      record.userId,
+      record.deviceId,
+      record.clientType ?? 'admin-web',
+    )
+  }
+
+  /**
+   * 浏览器 RT 行的通道限制（问题 7）：admin-web / admin-desktop 的 RT 只由 HttpOnly
+   * 签名 cookie 交付，刷新入口也只认 cookie 通道；jti 走 `x-refresh-token` header /
+   * body.refreshToken，或设备 id 走未签名的 `x-device-id` header，都按「凭据无效」40102
+   * 拒绝。原生端（miniapp / mobile-app）没有 cookie jar，header/body 照常。
+   */
+  private assertRefreshTransportAllowed(
+    record: AuthRefreshTokenEntity,
+    transport?: {
+      jtiSource?: 'cookie' | 'header' | 'body'
+      deviceSource?: 'cookie' | 'header'
+    },
+  ) {
+    if (!isBrowserClientType(record.clientType ?? 'admin-web')) {
+      return
+    }
+
+    const deny = (detail: string) => {
+      this.logger.warn(
+        `Refresh denied: browser RT row requires signed cookies (jti=${digestLogIdentifier(record.jti)}, ${detail})`,
+      )
+      throw new WalnutAdminExceptionRefreshTokenExpired()
+    }
+
+    if (transport?.jtiSource !== undefined && transport.jtiSource !== 'cookie') {
+      deny(`jtiSource=${transport.jtiSource}`)
+    }
+
+    if (transport?.deviceSource !== undefined && transport.deviceSource !== 'cookie') {
+      deny(`deviceSource=${transport.deviceSource}`)
+    }
+  }
+
+  /**
+   * 撤销行分类：rotate 且后继行年龄 > 宽限期 = reuse detection（40124）—— 只撤
+   * `(clientType, deviceId, sessionId)` 范围（同设备另一端不被误踢）；宽限期内是并发竞争。
+   * 其余撤销原因（登出/踢人/改密…）→ 40102，并在 `meta.revokeReason` 回显墓碑。
    */
   private async handleRevokedRefreshToken(
     record: AuthRefreshTokenEntity,
@@ -212,6 +275,8 @@ export class AuthRefreshSharedService {
         // 事务内不再补写：抛错会回滚，撤销必须由事务外的入口（JwtRefreshGuard 的
         // getTokenByJti）完成；这里只负责给出 40124 语义。
         if (em === undefined) {
+          this.authMetrics?.recordRtReuse({ clientType: record.clientType ?? 'admin-web' })
+          this.authMetrics?.recordSecurityError({ code: 40124, scope: 'http' })
           this.logger.warn(
             `[AuthMetrics] rt_reuse_detected: userId=${record.userId}, ` +
               `deviceId=${digestLogIdentifier(record.deviceId)}, ` +
@@ -224,19 +289,25 @@ export class AuthRefreshSharedService {
             deviceId: record.deviceId,
             clientType: record.clientType,
             reason: 'reuse-outside-grace',
-            meta: { jti: record.jti },
+            meta: { jti: digestLogIdentifier(record.jti) },
           })
+          const sessionId =
+            record.sessionId !== null && record.sessionId !== '' ? record.sessionId : undefined
           await this.authRefreshRepo.updateRevokedAndReason(
             record.userId,
             record.deviceId,
             true,
             undefined,
             WalnutAdminConstRevokeRTType.userKickOther,
+            record.clientType,
+            sessionId,
           )
           await runAfterCommit(async () => {
-            await this.authSessionService.revokeSession(record.userId, record.deviceId)
+            await this.revokeSessionsForRotatedRow(record)
           })
         } else {
+          this.authMetrics?.recordRtReuse({ clientType: record.clientType ?? 'admin-web' })
+          this.authMetrics?.recordSecurityError({ code: 40124, scope: 'http' })
           this.logger.warn(
             `[AuthMetrics] rt_reuse_detected_in_tx: userId=${record.userId}, ` +
               `deviceId=${digestLogIdentifier(record.deviceId)}, ` +
@@ -249,7 +320,7 @@ export class AuthRefreshSharedService {
             deviceId: record.deviceId,
             clientType: record.clientType,
             reason: 'reuse-in-transaction',
-            meta: { jti: record.jti },
+            meta: { jti: digestLogIdentifier(record.jti) },
           })
         }
 
@@ -257,7 +328,13 @@ export class AuthRefreshSharedService {
       }
     }
 
-    throw new WalnutAdminExceptionRefreshTokenExpired()
+    // 墓碑：撤销原因随 40102 回显（rotate 也在宽限期内走这里 —— 客户端可据此把
+    // 「并发刷新」与「账号过期」区分开）。
+    throw new WalnutAdminExceptionRefreshTokenExpired(
+      record.revokeReason !== null && record.revokeReason !== ''
+        ? { meta: { revokeReason: record.revokeReason } }
+        : undefined,
+    )
   }
 
   /**
@@ -540,6 +617,14 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionDuplicateSignIn()
     }
 
+    /**
+     * 过期未 purge 的行仍占部分唯一索引 `(user_id, device_id, client_type)
+     * WHERE revoked = false` 的现役名额。读腿已把它们排除（不算 duplicate），
+     * 写腿必须同步让位，否则 INSERT 仍撞 23505 → 误报 40109。
+     * 只撤销 `expired_at < now`：并发新插入的现役行不在清理范围。
+     */
+    await this.authRefreshRepo.revokeExpiredByDeviceIdAndUserId(userId, deviceId, em, clientType)
+
     const expiredAt = AppDayjs()
       .add(this.tokenService.getRefreshTokenExpireSeconds(), 'seconds')
       .toDate()
@@ -699,7 +784,9 @@ export class AuthRefreshSharedService {
 
   /**
    * 撤销旧会话后的缓存清理：有 sessionId 的行按会话精确删（after-commit）；
-   * 旧行（sessionId 为空）按设备整组删，且**立即**执行（此时新会话尚未创建）。
+   * 旧行（sessionId 为空）按 **clientType** 精确删，且**立即**执行（此时新会话尚未创建）。
+   * legacy 行没有 sid 可寻址，但同设备另一端（不同 clientType）的会话必须保留 ——
+   * 旧实现按设备整组 `revokeSession(userId, deviceId)` 会把它们一起踢掉。
    */
   private async scheduleSessionCleanup(
     userId: string,
@@ -709,22 +796,35 @@ export class AuthRefreshSharedService {
     const exactSessions = rows
       .filter((row) => row.sessionId !== null)
       .map((row) => ({ deviceId: row.deviceId, sessionId: row.sessionId! }))
-    const legacyDeviceIds = new Set(
-      rows.filter((row) => row.sessionId === null).map((row) => row.deviceId),
-    )
+    const legacyTargets = new Map<string, { deviceId: string; clientType: string }>()
+    for (const row of rows) {
+      if (row.sessionId !== null) {
+        continue
+      }
+      const clientType = row.clientType ?? 'admin-web'
+      legacyTargets.set(`${row.deviceId}\u0000${clientType}`, {
+        deviceId: row.deviceId,
+        clientType,
+      })
+    }
 
-    for (const legacyDeviceId of legacyDeviceIds) {
-      await this.authSessionService.revokeSession(userId, legacyDeviceId)
+    for (const target of legacyTargets.values()) {
+      await this.authSessionService.revokeSessionByClientType(
+        userId,
+        target.deviceId,
+        target.clientType as IWalnutAdminClientType,
+      )
+      if (target.deviceId === currentDeviceId) {
+        this.logger.debug(
+          `Legacy session cleaned for device: ${digestLogIdentifier(target.deviceId)} (clientType=${target.clientType})`,
+        )
+      }
     }
 
     await runAfterCommit(async () => {
       for (const item of exactSessions) {
         // 本设备的新会话不是在旧 sid 上建的，按 sid 精确删不会误伤
         await this.authSessionService.revokeSession(userId, item.deviceId, item.sessionId)
-      }
-      if (legacyDeviceIds.has(currentDeviceId)) {
-        // 兜底：旧行无 sid 的当前设备会话已在上面同步清理
-        this.logger.debug(`Legacy session cleaned for device: ${currentDeviceId}`)
       }
     })
   }
@@ -791,6 +891,7 @@ export class AuthRefreshSharedService {
         WalnutAdminConstRevokeRTType.versionUpgrade,
         { clientType: preCheck.clientType, sessionId },
       )
+      this.authMetrics?.recordSecurityError({ code: 40123, scope: 'http' })
       throw new WalnutAdminExceptionSessionAbsoluteExpired()
     }
 
@@ -892,6 +993,7 @@ export class AuthRefreshSharedService {
     // 不在这里补写）。
     let rotatedAbsoluteExpiresAt = record.absoluteExpiresAt
     if (record.absoluteExpiresAt && AppDayjs(record.absoluteExpiresAt).isBefore(AppDayjs())) {
+      this.authMetrics?.recordSecurityError({ code: 40123, scope: 'http' })
       throw new WalnutAdminExceptionSessionAbsoluteExpired()
     }
 

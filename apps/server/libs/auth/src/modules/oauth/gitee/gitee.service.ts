@@ -23,6 +23,7 @@ import {
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import { LocaleType } from '@walnut/contract'
 import { DataSource } from 'typeorm'
+import { digestLogIdentifier } from '../../shared/log-privacy'
 import { SharedWelcomeService } from '../../shared/welcome/welcome.service'
 
 @Injectable()
@@ -67,7 +68,9 @@ export class OAuthGiteeService {
         )
 
         if (existingBinding) {
-          this.logger.log(`Gitee user ${giteeUserId} login with existing binding`)
+          this.logger.log(
+            `Gitee user ${digestLogIdentifier(giteeUserId)} login with existing binding`,
+          )
 
           // Gitee account already bound, return the associated user
           const user = await this.sysUserRepoService.findUserByUserId(
@@ -137,7 +140,7 @@ export class OAuthGiteeService {
     deviceId: string,
     em: EntityManager,
   ): Promise<IWalnutAdminAccessTokenPayload> {
-    this.logger.log(`Creating new user from Gitee: ${email}`)
+    this.logger.log(`Creating new user from Gitee: ${digestLogIdentifier(email)}`)
 
     // Create new user
     const result =

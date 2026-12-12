@@ -72,7 +72,8 @@ function createProvider(
 
   const roles = options.roles ?? []
   const userRepo = {
-    findUserByUserId: vi.fn(async () => ({
+    // 返回类型显式允许 null：getDataScope 的「用户不存在」分支要 mock 到 null
+    findUserByUserId: vi.fn(async (): Promise<Record<string, unknown> | null> => ({
       id: USER_ID,
       roleMode: WalnutAdminConstRoleMode.SWITCH,
       currentRole: ROLE_ADMIN,
@@ -122,6 +123,10 @@ function createProvider(
     })),
   }
 
+  const dataScopeService = {
+    resolveForUser: vi.fn(async () => ({ mode: 'ALL' as const })),
+  }
+
   const provider = new RbacAuthorizationProvider(
     cacheAuthz as never,
     cachePermissions as never,
@@ -130,7 +135,7 @@ function createProvider(
     userRepo as never,
     roleRepo as never,
     menuRepo as never,
-    { resolveForUser: vi.fn(async () => ({ mode: 'ALL' })) } as never,
+    dataScopeService as never,
   )
 
   return {
@@ -144,6 +149,7 @@ function createProvider(
     version,
     rolePermissions,
     appSettings,
+    dataScopeService,
   }
 }
 
@@ -572,5 +578,71 @@ describe('rbacAuthorizationProvider：visitor 只读语义（2026-12-11）', () 
 
     expect(permissions).toEqual(['menu:admin:read', 'menu:admin:write'])
     expect(ctx.menuRepo.findVisibleMenusByRealm).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * R2 批次 B3：`getDataScope` 的 realm / clientType 一致性门。
+ * 描述符本身由 DataScopeService 解析；这里只钉「跨 realm 调用必须拒绝」，
+ * 防止 app 域请求拿到 admin 用户的部门面（或反过来）。
+ */
+describe('rbacAuthorizationProvider：getDataScope realm 一致性', () => {
+  let ctx: ReturnType<typeof createProvider>
+
+  beforeEach(() => {
+    ctx = createProvider({
+      roles: [{ id: ROLE_ADMIN, roleName: Role.ADMIN, status: true, realm: 'admin' }],
+    })
+  })
+
+  it('未传 realm / clientType → 走 resolveForUser', async () => {
+    await expect(ctx.provider.getDataScope(USER_ID)).resolves.toEqual({ mode: 'ALL' })
+    expect(ctx.dataScopeService.resolveForUser).toHaveBeenCalledWith(USER_ID)
+  })
+
+  it('realm / clientType 与用户行一致 → 走 resolveForUser', async () => {
+    await expect(ctx.provider.getDataScope(USER_ID, 'admin', 'admin-web')).resolves.toEqual({
+      mode: 'ALL',
+    })
+    await expect(ctx.provider.getDataScope(USER_ID, 'admin', 'admin-desktop')).resolves.toEqual({
+      mode: 'ALL',
+    })
+  })
+
+  it('realm 不一致 → CUSTOM 空集（不泄露 admin 部门面给 app 域）', async () => {
+    await expect(ctx.provider.getDataScope(USER_ID, 'app')).resolves.toEqual({
+      mode: 'CUSTOM',
+      deptIds: [],
+    })
+    expect(ctx.dataScopeService.resolveForUser).not.toHaveBeenCalled()
+  })
+
+  it('clientType 推导的 realm 不一致 → CUSTOM 空集', async () => {
+    await expect(ctx.provider.getDataScope(USER_ID, undefined, 'mobile-app')).resolves.toEqual({
+      mode: 'CUSTOM',
+      deptIds: [],
+    })
+    expect(ctx.dataScopeService.resolveForUser).not.toHaveBeenCalled()
+  })
+
+  it('用户不存在 / 停用 → CUSTOM 空集（不调用数据权限解析）', async () => {
+    ctx.userRepo.findUserByUserId.mockResolvedValueOnce(null)
+    await expect(ctx.provider.getDataScope(USER_ID)).resolves.toEqual({
+      mode: 'CUSTOM',
+      deptIds: [],
+    })
+
+    ctx.userRepo.findUserByUserId.mockResolvedValueOnce({
+      id: USER_ID,
+      roleMode: WalnutAdminConstRoleMode.SWITCH,
+      currentRole: ROLE_ADMIN,
+      realm: 'admin',
+      status: false,
+    })
+    await expect(ctx.provider.getDataScope(USER_ID)).resolves.toEqual({
+      mode: 'CUSTOM',
+      deptIds: [],
+    })
+    expect(ctx.dataScopeService.resolveForUser).not.toHaveBeenCalled()
   })
 })

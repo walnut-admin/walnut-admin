@@ -45,7 +45,9 @@ function createGuard(options: { mfaFree?: boolean; provider?: unknown } = {}): {
   return { guard, mocks }
 }
 
-function createContext(options: { user?: unknown; deviceId?: unknown } = {}): ExecutionContext {
+function createContext(
+  options: { user?: unknown; deviceId?: unknown; headers?: Record<string, string> } = {},
+): ExecutionContext {
   const signedCookies: Record<string, unknown> = {}
 
   if ('deviceId' in options) {
@@ -54,6 +56,7 @@ function createContext(options: { user?: unknown; deviceId?: unknown } = {}): Ex
 
   const request = {
     signedCookies,
+    headers: options.headers ?? {},
     user: 'user' in options ? options.user : undefined,
   }
 
@@ -76,6 +79,7 @@ async function caught(promise: Promise<unknown>): Promise<unknown> {
 /** 已登录、开了 MFA、payload 未标记验证过（登录时 isTrusted=false 的真实形态） */
 const UNVERIFIED_USER = {
   userId: 'user-1',
+  sid: 'sid-1',
   roleMode: WalnutAdminConstRoleMode.COMBINE,
   currentRoleName: Role.ADMIN,
   mfaSetup: true,
@@ -92,6 +96,32 @@ const VISITOR_USER = {
 }
 
 describe('mfa guard：短路腿（MFAFree / 未登录 / visitor）', () => {
+  it('原生端（miniapp）且未配置 MFA：端策略 require_mfa=false 时放行（无因子通道）', async () => {
+    const { guard } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          user: { ...UNVERIFIED_USER, ct: 'miniapp', mfaSetup: false },
+          deviceId: 'device-1',
+        }),
+      ),
+    ).resolves.toBe(true)
+  })
+
+  it('浏览器端未配置 MFA 仍 40114（不放宽 admin-web 基线）', async () => {
+    const { guard } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          user: { ...UNVERIFIED_USER, ct: 'admin-web', mfaSetup: false },
+          deviceId: 'device-1',
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
+  })
+
   it('装饰器 MFAFree ⇒ 放行，且一次缓存都不查（P1 先于一切）', async () => {
     const { guard, mocks } = createGuard({ mfaFree: true })
 
@@ -111,7 +141,22 @@ describe('mfa guard：短路腿（MFAFree / 未登录 / visitor）', () => {
   })
 
   it('switchable + currentRoleName=visitor ⇒ 放行，且不查设备缓存（P4）', async () => {
-    const { guard, mocks } = createGuard()
+    const { guard, mocks } = createGuard({
+      provider: {
+        getRoles: async () => ({
+          roleIds: ['r-visitor'],
+          roleNames: [Role.VISITOR],
+          roleMode: WalnutAdminConstRoleMode.SWITCH,
+          effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+          currentRole: 'r-visitor',
+          currentRoleName: Role.VISITOR,
+          mfaSetup: true,
+          realm: 'admin',
+        }),
+        getPermissions: async () => [],
+        getDataScope: async () => ({ mode: 'ALL', deptIds: [] }),
+      },
+    })
 
     await expect(
       guard.canActivate(createContext({ user: VISITOR_USER, deviceId: 'device-1' })),
@@ -313,7 +358,7 @@ describe('mfa guard：已 setup 后的两腿（payload 信任位 / 设备级 ver
       guard.canActivate(createContext({ user: UNVERIFIED_USER, deviceId: 'device-A' })),
     ).resolves.toBe(true)
 
-    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', 'device-A')
+    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', 'device-A', 'sid-1')
     expect(mocks.getVerifiedCache).toHaveBeenCalledTimes(1)
   })
 
@@ -326,7 +371,7 @@ describe('mfa guard：已 setup 后的两腿（payload 信任位 / 设备级 ver
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
     expect(error).not.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
-    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', 'device-A')
+    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', 'device-A', 'sid-1')
   })
 
   it('反例：另一台设备的可信值不算命中（键空间按 deviceId 隔离）', async () => {
@@ -345,8 +390,44 @@ describe('mfa guard：已 setup 后的两腿（payload 信任位 / 设备级 ver
     expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
 
     // 守卫逐请求按当前设备查键，不会复用上一次的结果
-    expect(mocks.getVerifiedCache).toHaveBeenNthCalledWith(1, 'user-1', 'device-A')
-    expect(mocks.getVerifiedCache).toHaveBeenNthCalledWith(2, 'user-1', 'device-B')
+    expect(mocks.getVerifiedCache).toHaveBeenNthCalledWith(1, 'user-1', 'device-A', 'sid-1')
+    expect(mocks.getVerifiedCache).toHaveBeenNthCalledWith(2, 'user-1', 'device-B', 'sid-1')
+  })
+
+  it('反例：同设备另一会话（不同 sid）的验证不算命中（键空间按 sid 隔离）', async () => {
+    const { guard, mocks } = createGuard()
+    // 同设备两个 clientType 会话：会话 A 完成 MFA 写了 sid-A 的键；会话 B（sid-B）必须 miss
+    mocks.getVerifiedCache.mockResolvedValueOnce(true)
+    mocks.getVerifiedCache.mockResolvedValueOnce(null)
+
+    await expect(
+      guard.canActivate(
+        createContext({ user: { ...UNVERIFIED_USER, sid: 'sid-a' }, deviceId: 'device-A' }),
+      ),
+    ).resolves.toBe(true)
+
+    const error = await caught(
+      guard.canActivate(
+        createContext({ user: { ...UNVERIFIED_USER, sid: 'sid-b' }, deviceId: 'device-A' }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
+    expect(mocks.getVerifiedCache).toHaveBeenNthCalledWith(1, 'user-1', 'device-A', 'sid-a')
+    expect(mocks.getVerifiedCache).toHaveBeenNthCalledWith(2, 'user-1', 'device-A', 'sid-b')
+  })
+
+  it('非浏览器端：无 DEVICE_ID cookie 时用 x-device-id header 取设备（统一 helper）', async () => {
+    const { guard, mocks } = createGuard()
+    mocks.getVerifiedCache.mockResolvedValue(true)
+
+    await expect(
+      guard.canActivate(
+        createContext({ user: UNVERIFIED_USER, headers: { 'x-device-id': 'device-header' } }),
+      ),
+    ).resolves.toBe(true)
+
+    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', 'device-header', 'sid-1')
   })
 })
 
@@ -357,7 +438,7 @@ describe('mfa guard：设备凭据异常的边界（fail-closed）', () => {
     const error = await caught(guard.canActivate(createContext({ user: UNVERIFIED_USER })))
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
-    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', undefined)
+    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', '', 'sid-1')
   })
 
   it('坏签名 cookie（cookie-parser 返回 false）⇒ 同样 miss ⇒ 40115，不会把 false 当成命中', async () => {
@@ -368,6 +449,6 @@ describe('mfa guard：设备凭据异常的边界（fail-closed）', () => {
     )
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
-    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', false)
+    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', '', 'sid-1')
   })
 })

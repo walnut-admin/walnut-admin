@@ -1,14 +1,15 @@
+import type {
+  IWalnutAdminClientPolicyOnNewLogin,
+  IWalnutAdminClientPolicyReplaceScope,
+  IWalnutAdminClientType,
+} from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm'
 
 /**
- * auth_client_policy —— 每 clientType 的登录 / 会话 / 安全档位。
- * - 一行 = 一个端的策略；`client_type` 单列唯一。
- * - **没有 `realm` 列**（179346 去重）：realm 由 clientType 按 contract 的
- * `getRealmByClientType` 推导（映射是唯一规则），落库只会多一套可漂移的真源。
- * - `on_new_login` 决定同设备重复登录的语义：reject（40109，之前的默认）/
- * replace（撤销旧会话后签发）/ allow（并存，受 max_sessions 约束）。
- * - `absolute_ttl_seconds` 为空表示按推导出的 realm 默认（admin 7 天 / app 30 天）。
- * - 服务端读取失败 / 无行时按内置默认 + env 兜底（见 AuthClientPolicyService），因此本表不是硬依赖，删行不会导致登录不可用。
+ * auth_client_policy —— 每 clientType 的登录/会话/安全档位（client_type 唯一，无 realm 列）。
+ * 配置字段可空：NULL = 未显式配置 → env → contract 默认；status 不参与继承（无行=启用）。
+ * @Column default 只是 DDL 默认，不是运行时缺省值；version 是乐观锁（每次写 +1）。
+ * 无行/读取失败按内置默认 + env 兜底，本表不是登录硬依赖。
  */
 @Index('uq_client_policy_client_type', ['clientType'], { unique: true })
 @Entity({ name: 'auth_client_policy' })
@@ -17,48 +18,61 @@ export class AuthClientPolicyEntity {
   id: string
 
   /**
-   * 端类型。**有意保持 `string`**：`auth_client_policy.client_type` 没有值域 CHECK
-   * （179346 只给 RT/审计两表补了 CHECK，策略表以「按 client_type 查行 + 读侧
-   * `isWalnutAdminClientType` 校验、非法值回落默认端」为边界），DB 可能残留手工写入的
-   * 任意值 —— 读腿必须能看见它并做运行时校验，不能收窄成联合类型假装合法。
+   * 端类型。DB 侧有值域 `CHECK ck_client_policy_client_type`
+   *（179344 建表时创建，179346 只补 RT/审计两表的 CHECK、**没有删这条**），
+   * 因此列类型收窄为 contract 的联合类型；读侧仍保留 `isWalnutAdminClientType`
+   * 运行时校验作为纵深（约束被运维临时摘掉时不至于把任意字符串当策略）。
    */
   @Column({ type: 'varchar', length: 24, name: 'client_type' })
-  clientType: string
+  clientType: IWalnutAdminClientType
 
-  @Column({ type: 'boolean', name: 'allow_concurrent', default: true })
-  allowConcurrent: boolean
+  // NULL = 未显式配置（继承 env / 默认）
+  @Column({ type: 'boolean', name: 'allow_concurrent', nullable: true, default: true })
+  allowConcurrent: boolean | null
 
-  @Column({ type: 'boolean', name: 'share_token', default: false })
-  shareToken: boolean
+  @Column({ type: 'boolean', name: 'share_token', nullable: true, default: false })
+  shareToken: boolean | null
 
-  @Column({ type: 'integer', name: 'max_sessions', default: 5 })
-  maxSessions: number
+  @Column({ type: 'integer', name: 'max_sessions', nullable: true, default: 5 })
+  maxSessions: number | null
 
   // CHECK 在 migration（reject / replace / allow）
-  @Column({ type: 'varchar', length: 16, name: 'on_new_login', default: 'reject' })
-  onNewLogin: string
+  @Column({ type: 'varchar', length: 16, name: 'on_new_login', nullable: true, default: 'reject' })
+  onNewLogin: IWalnutAdminClientPolicyOnNewLogin | null
 
   // CHECK 在 migration（same_client / all_clients）
-  @Column({ type: 'varchar', length: 16, name: 'replace_scope', default: 'same_client' })
-  replaceScope: string
+  @Column({
+    type: 'varchar',
+    length: 16,
+    name: 'replace_scope',
+    nullable: true,
+    default: 'same_client',
+  })
+  replaceScope: IWalnutAdminClientPolicyReplaceScope | null
 
+  // 本来就是「NULL = 继承」的唯一字段；179350 把同一语义推广到其余配置列
   @Column({ type: 'integer', name: 'absolute_ttl_seconds', nullable: true })
   absoluteTtlSeconds: number | null
 
-  @Column({ type: 'boolean', name: 'require_device', default: true })
-  requireDevice: boolean
+  @Column({ type: 'boolean', name: 'require_device', nullable: true, default: true })
+  requireDevice: boolean | null
 
-  @Column({ type: 'boolean', name: 'require_sign', default: true })
-  requireSign: boolean
+  @Column({ type: 'boolean', name: 'require_sign', nullable: true, default: true })
+  requireSign: boolean | null
 
-  @Column({ type: 'boolean', name: 'require_cap', default: true })
-  requireCap: boolean
+  @Column({ type: 'boolean', name: 'require_cap', nullable: true, default: true })
+  requireCap: boolean | null
 
-  @Column({ type: 'boolean', name: 'require_mfa', default: false })
-  requireMfa: boolean
+  @Column({ type: 'boolean', name: 'require_mfa', nullable: true, default: false })
+  requireMfa: boolean | null
 
+  // status 不参与继承：无行 = 启用；行内值恒为显式布尔
   @Column({ type: 'boolean', name: 'status', default: true })
   status: boolean
+
+  /** 乐观锁版本（每次写入 +1；缺行 upsert 用 0 作为期望版本） */
+  @Column({ type: 'integer', name: 'version', default: 1 })
+  version: number
 
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date

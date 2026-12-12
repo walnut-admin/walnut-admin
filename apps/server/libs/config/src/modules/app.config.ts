@@ -1,5 +1,6 @@
 import * as process from 'node:process'
 import { registerAs } from '@nestjs/config'
+import { buildMetricsConfig } from '../utils/metrics'
 
 export default registerAs('app', () => ({
   name: process.env.APP_NAME,
@@ -10,6 +11,13 @@ export default registerAs('app', () => ({
     prefix: process.env.APP_API_PREFIX,
     version: Number.parseInt(process.env.APP_API_VERSION, 10),
   },
+
+  /**
+   * `/internal/metrics`（R3-B0）：默认关闭；启用时 token >= 32 字符。
+   * 解析口径的唯一真源是 utils/metrics.ts（validateConfig 调用同一份）。
+   * **不要**把 token 打进启动日志 —— main.ts 只打印 enabled 状态。
+   */
+  metrics: buildMetricsConfig(process.env),
 
   throttle: {
     ttl: Number.parseInt(process.env.APP_THROTTLE_TTL, 10),

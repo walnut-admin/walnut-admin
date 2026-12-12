@@ -30,6 +30,7 @@ function makeService(options: { allowed: boolean }) {
   const deleteByUserIdTypeAndPurpose = vi.fn(async () => undefined)
   const findByUserIdTypeAndPurpose = vi.fn(async () => ({ id: 'identity-1' }))
   const doSignout = vi.fn(async () => undefined)
+  const emit = vi.fn()
 
   const service = new AuthOpaqueAdminService(
     { startChangePassword, finishChangePassword } as never,
@@ -37,6 +38,11 @@ function makeService(options: { allowed: boolean }) {
     { findByUserIdTypeAndPurpose, deleteByUserIdTypeAndPurpose } as never,
     { doSignout } as never,
     { assertUserInScope } as never,
+    { emit } as never,
+    {
+      assertIdentifierNotLocked: async () => undefined,
+      clearIdentifierFailures: async () => undefined,
+    },
   )
 
   return {
@@ -46,6 +52,7 @@ function makeService(options: { allowed: boolean }) {
     startChangePassword,
     finishChangePassword,
     doSignout,
+    emit,
   }
 }
 
@@ -86,5 +93,24 @@ describe('authOpaqueAdminService：P2-4 部门天花板', () => {
     expect(mocks.assertUserInScope).toHaveBeenCalledWith(ACTOR, TARGET, EM)
     expect(mocks.deleteByUserIdTypeAndPurpose).toHaveBeenCalledOnce()
     expect(mocks.doSignout).toHaveBeenCalledOnce()
+    // 2B：成功路径审计（actor / target / reason / operation），不含 secret
+    expect(mocks.emit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'admin_sensitive',
+        outcome: 'success',
+        actorId: ACTOR,
+        targetUserId: TARGET,
+        reason: 'admin-password-clear',
+        meta: { operation: 'password-clear' },
+      }),
+    )
+  })
+
+  it('范围内 + 显式 reason → 审计使用调用方原因', async () => {
+    const mocks = makeService({ allowed: true })
+
+    await mocks.service.clearPassword(TARGET, EM, ACTOR, ' 工单 OPS-42 ')
+
+    expect(mocks.emit).toHaveBeenCalledWith(expect.objectContaining({ reason: '工单 OPS-42' }))
   })
 })

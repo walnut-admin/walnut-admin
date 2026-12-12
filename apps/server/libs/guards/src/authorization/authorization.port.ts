@@ -55,10 +55,26 @@ export interface IWalnutAdminAuthorizationProvider {
     clientType?: IWalnutAdminClientType,
   ) => Promise<string[]>
 
-  /** 数据权限描述符（仅 admin realm 有意义；由 DataScopeService 实时解析） */
+  /**
+   * 数据权限描述符（数据权限面）。
+   * **入参口径**：`realm` / `clientType` 是 AT claims 的服务端权威值（不是客户端自报）；
+   * 实现必须做一致性校验 —— `realm` 与用户行不一致、或 `clientType` 推导的 realm 与用户
+   * 行不一致时返回 CUSTOM 空集（拒绝），不能把 admin 部门面泄露给 app 域调用。
+   * 当前唯一生产消费方是 `ALSRequestInterceptor`（R2 批次 B5）；未来接 ABAC / OpenFGA
+   * 只替换本端口的绑定，guard / interceptor 零改动。
+   */
   getDataScope: (
     userId: string,
     realm?: IWalnutAdminRealm,
     clientType?: IWalnutAdminClientType,
   ) => Promise<IWalnutAdminDataScopeDescriptor>
 }
+
+/**
+ * ABAC / 外部授权引擎的**触发条件**（只登记，不实现；R2 批次 B5）：
+ * - 资源分享 / 组织层级 / 多产品统一授权，且 `ListObjects` 能显著简化查询 → OpenFGA（ReBAC）；
+ * - 权限规则频繁变更、业务自助配置、策略即代码 + 审计 → Casbin / Cerbos；
+ * - 对外 OIDC/SAML/SCIM、企业 SSO、多租户 → Casdoor / Keycloak / Logto。
+ * 未触发不做 PoC；不新增 `sys_permission` / `sys_role_permission`（`sys_menu.permission`
+ * 仍是权限码唯一真源）。触发后只替换 `WALNUT_ADMIN_AUTHORIZATION_PROVIDER` 的实现绑定。
+ */

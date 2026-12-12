@@ -1,11 +1,13 @@
 import type { ExecutionContext } from '@nestjs/common'
 import { Buffer } from 'node:buffer'
+import { createHmac } from 'node:crypto'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import {
   WalnutAdminExceptionExpiredSignature,
   WalnutAdminExceptionInvalidSignature,
 } from '@walnut-server/exceptions/business/auth'
 import { RequestHeaders } from '@walnut/contract/http'
+import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardSign } from '../sign.guard'
 
@@ -37,13 +39,15 @@ interface CreateGuardOptions {
   aesKey?: string | null
   deriveKey?: Buffer | null
   nonceRecorded?: boolean
+  /** native 分支的 signKey 校验结果（undefined = 不注入 MiniAppSignService） */
+  nativeKeyValid?: boolean
 }
 
 function createGuard(options: CreateGuardOptions = {}): {
   guard: WalnutAdminGuardSign
-  mocks: SignGuardMocks
+  mocks: SignGuardMocks & { verifySignKey: ReturnType<typeof vi.fn> }
 } {
-  const mocks: SignGuardMocks = {
+  const mocks = {
     getSignTicketCache: vi.fn(async () => options.signTicketCache ?? null),
     setSignTicketCache: vi.fn(async () => undefined),
     getAesKeyCache: vi.fn(async () => (options.aesKey === undefined ? AES_KEY : options.aesKey)),
@@ -52,13 +56,15 @@ function createGuard(options: CreateGuardOptions = {}): {
       options.deriveKey === undefined ? Buffer.alloc(32, 7) : options.deriveKey,
     ),
     runWithLock: vi.fn(async (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
+    verifySignKey: vi.fn(async () => options.nativeKeyValid ?? true),
   }
 
   const reflector = { getAllAndOverride: () => false }
   const cookieService = { setResponseCookie: vi.fn() }
   const cacheRsaService = { getRsaPubKeyCache: vi.fn(async () => 'rsa-pub-key') }
   const configService = {
-    get: (key: string) => (key === 'app.api.prefix' ? 'w' : 'v1'),
+    // 与 app.config.ts 同口径：version 是数字（stripApiPrefix 自己拼 `v${version}`）
+    get: (key: string) => (key === 'app.api.prefix' ? 'w' : 1),
   }
   const tokenService = { getAccessTokenExpireSeconds: () => 3600 }
 
@@ -76,6 +82,8 @@ function createGuard(options: CreateGuardOptions = {}): {
     configService as never,
     { runWithLock: mocks.runWithLock } as never,
     tokenService as never,
+    undefined,
+    options.nativeKeyValid === undefined ? undefined : ({ verify: mocks.verifySignKey } as never),
   )
 
   return { guard, mocks }
@@ -210,5 +218,140 @@ describe('sign guard G4：已登录双因子派生失败不降级（P0-2）', ()
     )
 
     expect(mocks.deriveApiSignKey).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * 小程序 native 分支（D-MP-4）：per-session signKey + HMAC-SHA256，
+ * raw 的 UA 段固定 `MINIAPP_SIGN_UA`。**不回落该浏览器分支**。
+ */
+describe('sign guard native：miniapp signKey / nonce / 时间戳', () => {
+  const NATIVE_SIGN_KEY = 'native-sign-key-32-bytes-base64url'
+  const NATIVE_DEVICE_ID = 'd1_0123456789abcdef0123456789abcdef'
+  const NATIVE_NONCE = 'fedcba9876543210fedcba9876543210'
+
+  function createNativeContext(
+    options: {
+      timestamp?: number
+      nonce?: string
+      sign?: string
+      withKeyId?: boolean
+      withUser?: boolean
+    } = {},
+  ): ExecutionContext {
+    const timestamp = options.timestamp ?? Date.now()
+    const nonce = options.nonce ?? NATIVE_NONCE
+    const raw = buildSignRaw({
+      method: 'GET',
+      path: '/auth/wechat/status',
+      timestamp,
+      nonce,
+      ua: MINIAPP_SIGN_UA,
+    })
+    const sign =
+      options.sign ?? createHmac('sha256', NATIVE_SIGN_KEY).update(raw, 'utf8').digest('hex')
+
+    const headers: Record<string, string> = {
+      'x-sign-mode': 'miniapp',
+      'x-sign': sign,
+      'x-nonce': nonce,
+      'x-timestamp': String(timestamp),
+      'x-device-id': NATIVE_DEVICE_ID,
+    }
+    if (options.withKeyId !== false) {
+      headers['x-sign-key-id'] = 'native-key-id'
+    }
+
+    const request = {
+      method: 'GET',
+      url: '/w/v1/auth/wechat/status',
+      body: {},
+      headers,
+      signedCookies: {},
+      user:
+        options.withUser === false
+          ? null
+          : { userId: 'native-user', sid: 'native-sid', ct: 'miniapp' },
+    }
+
+    return {
+      switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: () => function signGuardNativeSpecHandler() {},
+      getClass: () => class SignGuardNativeSpecController {},
+    } as unknown as ExecutionContext
+  }
+
+  it('有效 signKey + HMAC → 通过，并消费 nonce（校验绑定 user/device/session）', async () => {
+    const { guard, mocks } = createGuard({ nativeKeyValid: true })
+
+    await expect(guard.canActivate(createNativeContext())).resolves.toBe(true)
+
+    expect(mocks.verifySignKey).toHaveBeenCalledWith({
+      signKeyId: 'native-key-id',
+      signature: expect.any(String),
+      raw: expect.stringContaining('ua=walnut-miniapp'),
+      userId: 'native-user',
+      deviceId: NATIVE_DEVICE_ID,
+      sessionId: 'native-sid',
+    })
+    expect(mocks.setNonceCache).toHaveBeenCalledWith(NATIVE_NONCE)
+  })
+
+  it('缺 X-Sign-Key-Id → 40112（不落浏览器分支）', async () => {
+    const { guard, mocks } = createGuard({ nativeKeyValid: true })
+
+    await expect(
+      guard.canActivate(createNativeContext({ withKeyId: false })),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+    expect(mocks.verifySignKey).not.toHaveBeenCalled()
+  })
+
+  it('signKey 不属于该用户/设备/会话 → 40112', async () => {
+    const { guard } = createGuard({ nativeKeyValid: false })
+
+    await expect(guard.canActivate(createNativeContext())).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
+  })
+
+  it('签名 / signKey 校验失败 → 40112', async () => {
+    const { guard } = createGuard({ nativeKeyValid: false })
+
+    await expect(guard.canActivate(createNativeContext())).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
+  })
+
+  it('timestamp 超出 5 分钟窗口 → 40113', async () => {
+    const { guard } = createGuard({ nativeKeyValid: true })
+
+    await expect(
+      guard.canActivate(createNativeContext({ timestamp: Date.now() - 6 * 60 * 1000 })),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionExpiredSignature)
+  })
+
+  it('nonce 重放（缓存已占用）→ 40112', async () => {
+    const { guard, mocks } = createGuard({ nativeKeyValid: true, nonceRecorded: false })
+
+    await expect(guard.canActivate(createNativeContext())).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
+    expect(mocks.setNonceCache).toHaveBeenCalled()
+  })
+
+  it('req.user 缺失（未认证的 native 请求）→ 40112', async () => {
+    const { guard } = createGuard({ nativeKeyValid: true })
+
+    await expect(
+      guard.canActivate(createNativeContext({ withUser: false })),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+  })
+
+  it('miniAppSignService 未装配 → fail-closed 40112（不允许无签名继续）', async () => {
+    const { guard } = createGuard()
+
+    await expect(guard.canActivate(createNativeContext())).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
   })
 })
