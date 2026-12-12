@@ -367,15 +367,15 @@ const UP_SECTIONS: string[][] = [
     'CREATE INDEX idx_dict_data_type_order ON sys_dict_data (type_id, sort_order)',
   ],
   [
-    // phase2 4.9 sys_user_device（12 列 / 4 索引 / 2 FK；(user_id, device_id) UNIQUE —— Q2 定案；
-    // device_id 按业务键 FK —— Q5 定案）
+    // phase2 4.9 sys_user_device（11 列 / 4 索引 / 2 FK；(user_id, device_id) UNIQUE —— Q2 定案；
+    // device_id 按业务键 FK —— Q5 定案）。link_type 无写入/消费方，已由
+    // 1793480000000-UserDeviceDropLinkType 从存量库删除，基线不再建该列。
     `CREATE TABLE sys_user_device (
       id uuid NOT NULL DEFAULT gen_random_uuid(),
       device_name text NULL,
       user_id uuid NOT NULL,
       device_id text NOT NULL,
       link boolean NOT NULL DEFAULT false,
-      link_type varchar(8) NOT NULL DEFAULT 'system',
       locked boolean NOT NULL DEFAULT false,
       last_active_at timestamptz NULL,
       trusted boolean NOT NULL DEFAULT false,
@@ -384,8 +384,7 @@ const UP_SECTIONS: string[][] = [
       updated_at timestamptz NOT NULL DEFAULT now(),
       CONSTRAINT pk_sys_user_device PRIMARY KEY (id),
       CONSTRAINT fk_user_device_user FOREIGN KEY (user_id) REFERENCES sys_user (id) ON DELETE CASCADE,
-      CONSTRAINT fk_user_device_device FOREIGN KEY (device_id) REFERENCES sys_device (device_id) ON DELETE CASCADE,
-      CONSTRAINT ck_user_device_link_type CHECK (link_type IN ('user', 'admin', 'system'))
+      CONSTRAINT fk_user_device_device FOREIGN KEY (device_id) REFERENCES sys_device (device_id) ON DELETE CASCADE
     )`,
     'CREATE UNIQUE INDEX uq_user_device ON sys_user_device (user_id, device_id)',
     'CREATE INDEX idx_user_device_device ON sys_user_device (device_id)',
@@ -527,7 +526,7 @@ const UP_SECTIONS: string[][] = [
       device_id text NULL,
       authenticated_at timestamptz NOT NULL DEFAULT now(),
       CONSTRAINT pk_sys_log_auth PRIMARY KEY (id),
-      CONSTRAINT ck_log_auth_type CHECK (type IN ('opaque', 'qrcode', 'otp', 'emailAddress', 'phoneNumber', 'github', 'gitee', 'googleFedCM'))
+      CONSTRAINT ck_log_auth_type CHECK (type IN ('opaque', 'qrcode', 'otp', 'emailAddress', 'phoneNumber', 'github', 'gitee', 'googleFedCM', 'wechat', 'device'))
     )`,
     'CREATE INDEX idx_log_auth_at ON sys_log_auth (authenticated_at DESC)',
     'CREATE INDEX idx_log_auth_user ON sys_log_auth (user_id)',

@@ -13,7 +13,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  *   再用 DO 块幂等建 CHECK，DOWN 对称恢复。
  */
 const REALM_CHECK = `realm IN ('admin', 'app')`
-const CLIENT_TYPE_CHECK = `client_type IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app')`
+const CLIENT_TYPE_CHECK = `client_type IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app')`
 
 /**
  * 幂等建 CHECK：`ALTER TABLE ... ADD CONSTRAINT` 没有 IF NOT EXISTS。
@@ -37,6 +37,31 @@ const UP_SQL = [
   // 会随列自动删除，这里显式 DROP 让意图可读、也让重跑更稳。
   `ALTER TABLE auth_client_policy DROP CONSTRAINT IF EXISTS uq_client_policy_realm_client`,
   `ALTER TABLE auth_client_policy DROP CONSTRAINT IF EXISTS ck_client_policy_realm`,
+  // 建 client_type 唯一索引前去重：旧库可能 admin/app 同端并存，直接建会 23505。
+  // 保留与 contract getRealmByClientType 一致的 canonical 行，其余按 id 稳定丢弃。
+  // 每端恰好留一行；值取 canonical 行。
+  `DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND table_name = 'auth_client_policy'
+       AND column_name = 'realm'
+  ) THEN
+    DELETE FROM auth_client_policy p
+    USING (
+      SELECT id, row_number() OVER (
+        PARTITION BY client_type
+        ORDER BY COALESCE(
+          realm = CASE WHEN client_type IN ('miniapp', 'mobile-app') THEN 'app' ELSE 'admin' END,
+          false
+        ) DESC, id
+      ) AS rn
+        FROM auth_client_policy
+    ) ranked
+    WHERE p.id = ranked.id AND ranked.rn > 1;
+  END IF;
+END $$`,
   `ALTER TABLE auth_client_policy DROP COLUMN IF EXISTS realm`,
   // realm 由 client_type 推导 ⇒ 真正的最小唯一键就是 client_type 单列
   `CREATE UNIQUE INDEX IF NOT EXISTS uq_client_policy_client_type
@@ -56,10 +81,10 @@ const UP_SQL = [
   `UPDATE sys_log_auth SET realm = 'admin' WHERE realm NOT IN ('admin', 'app')`,
   `UPDATE auth_refresh_token
       SET client_type = 'admin-web'
-    WHERE client_type NOT IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app')`,
+    WHERE client_type NOT IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app')`,
   `UPDATE sys_log_auth
       SET client_type = 'admin-web'
-    WHERE client_type NOT IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app')`,
+    WHERE client_type NOT IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app')`,
 
   // ── 4. CHECK 约束（UP 幂等） ──────────────────────────────────────────────
   addCheckSql('sys_user', 'ck_sys_user_realm', REALM_CHECK),

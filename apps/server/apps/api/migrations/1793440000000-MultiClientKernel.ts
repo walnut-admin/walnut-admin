@@ -71,23 +71,33 @@ const UP_SQL = [
      CONSTRAINT uq_client_policy_realm_client UNIQUE (realm, client_type),
      CONSTRAINT ck_client_policy_realm CHECK (realm IN ('admin', 'app')),
      CONSTRAINT ck_client_policy_client_type CHECK (
-       client_type IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app')
+       client_type IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app')
      ),
      CONSTRAINT ck_client_policy_max_sessions CHECK (max_sessions > 0)
    )`,
-  // 内置初始行：改一行配置即可切换「拒绝 / 替换 / 共享」，无需发版。
-  // admin-desktop 的 require_cap=false 是合法端级档位；「同 realm 地板」只作用于未配置端。
-  // on_new_login 默认 reject：保留 40109 行为（零回归）。
-  `INSERT INTO auth_client_policy
-     (realm, client_type, allow_concurrent, share_token, max_sessions,
-      on_new_login, replace_scope, absolute_ttl_seconds,
-      require_device, require_sign, require_cap, require_mfa, status)
-   VALUES
-     ('admin', 'admin-web', true, false, 5, 'reject', 'same_client', 604800, true, true, true, false, true),
-     ('admin', 'admin-desktop', true, false, 5, 'reject', 'same_client', 604800, true, true, false, false, true),
-     ('app', 'miniapp', true, false, 5, 'reject', 'same_client', 2592000, true, true, false, false, true),
-     ('app', 'mobile-app', true, false, 5, 'reject', 'same_client', 2592000, true, true, false, false, true)
-   ON CONFLICT (realm, client_type) DO NOTHING`,
+  // 内置行：on_new_login=reject 零回归；TTL 留 NULL 让 env 兜底生效。
+  // realm 列在 179346 后已删 —— 用列存在性包裹，重放不报错（缺行由 179347 补齐）。
+  // admin-desktop 的 require_cap=false 是合法端级档位（与 contract 默认同源）。
+  `DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND table_name = 'auth_client_policy'
+       AND column_name = 'realm'
+  ) THEN
+    INSERT INTO auth_client_policy
+       (realm, client_type, allow_concurrent, share_token, max_sessions,
+        on_new_login, replace_scope, absolute_ttl_seconds,
+        require_device, require_sign, require_cap, require_mfa, status)
+     VALUES
+       ('admin', 'admin-web', true, false, 5, 'reject', 'same_client', NULL, true, true, true, false, true),
+       ('admin', 'admin-desktop', true, false, 5, 'reject', 'same_client', NULL, true, true, false, false, true),
+       ('app', 'miniapp', true, false, 5, 'reject', 'same_client', NULL, true, true, false, false, true),
+       ('app', 'mobile-app', true, false, 5, 'reject', 'same_client', NULL, true, true, false, false, true)
+     ON CONFLICT (realm, client_type) DO NOTHING;
+  END IF;
+END $$`,
 ]
 
 const DOWN_SQL = [

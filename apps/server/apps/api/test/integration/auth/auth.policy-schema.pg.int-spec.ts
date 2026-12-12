@@ -3,13 +3,18 @@ import type { DataSource } from 'typeorm'
 import { AuthClientPolicyRepositoryService, AuthClientPolicyService } from '@walnut-server/auth'
 import { ClientType, getRealmByClientType, Realm } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
+import { AuthClientPolicyManagement1793500000000 } from '../../../migrations/1793500000000-AuthClientPolicyManagement'
+import {
+  createIntegrationApp,
+  getWalnutPgAdminDataSource,
+  getWalnutPgDataSource,
+} from '../helpers/create-integration-app'
 
 /**
  * 179346（数据库审计去重）的库级判据：
  * `auth_client_policy.realm` 列已删除，realm 由 `client_type` 推导；
  * 唯一键是 `client_type` 单列（`uq_client_policy_client_type`），同 clientType 不能两行；
- * 四端初始策略仍可读（经真实 Repository / Service 读，不是直接查列）；
+ * 五端初始策略仍可读（经真实 Repository / Service 读，不是直接查列）；
  * 新增的 CHECK 约束真实存在于五张表上。
  * 迁移的 up / down / 重复 up 可逆性由 globalSetup 的 `runMigrations → undo 全部 → 重跑` 覆盖（每个 integration run 都会走一遍）。
  */
@@ -51,22 +56,20 @@ describe('179346 auth schema dedup (on real PG)', () => {
     expect(uniqueClientType?.indexdef).toMatch(/UNIQUE INDEX .*\(client_type\)/)
   })
 
-  it('四端策略仍可读：repository 按端/按 realm 都能取到，realm 由映射推导', async () => {
+  it('五端策略仍可读：repository 按端/按 realm 都能取到，realm 由映射推导', async () => {
     const all = await policyRepo.findAll()
     expect(new Set(all.map((row) => row.clientType))).toEqual(new Set(Object.values(ClientType)))
 
     for (const clientType of Object.values(ClientType)) {
       const policy = await policyService.resolveByClientType(clientType)
       expect(policy.realm).toBe(getRealmByClientType(clientType))
-      // 迁移内置的四行都写了 absolute_ttl_seconds（admin 7 天 / app 30 天）
-      expect(policy.absoluteTtlSeconds).toBe(
-        policy.realm === Realm.ADMIN ? 7 * 24 * 60 * 60 : 30 * 24 * 60 * 60,
-      )
+      // 行内 TTL 是 NULL：按 env / 内置默认兜底（179347 起种子不再写死 7/30 天）
+      expect(policy.absoluteTtlSeconds).toBeNull()
     }
 
     const adminRows = await policyRepo.findByRealm(Realm.ADMIN)
     expect(new Set(adminRows.map((row) => row.clientType))).toEqual(
-      new Set([ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP]),
+      new Set([ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE]),
     )
 
     const appRows = await policyRepo.findByRealm(Realm.APP)
@@ -85,16 +88,45 @@ describe('179346 auth schema dedup (on real PG)', () => {
     ).rejects.toMatchObject({ code: '23505', constraint: 'uq_client_policy_client_type' })
   })
 
-  it('CHECK 约束已落到五张表', async () => {
-    const constraints: Array<{ conname: string; conrelid: string }> = await pgDataSource.query(
-      `SELECT conname, conrelid::regclass::text AS conrelid
-         FROM pg_constraint
-        WHERE conname IN (
-          'ck_sys_user_realm', 'ck_sys_role_realm', 'ck_sys_menu_realm',
-          'ck_rt_realm', 'ck_rt_client_type',
-          'ck_log_auth_realm', 'ck_log_auth_client_type'
-        )`,
+  it('179352 种子行：admin-mobile 配置列全 NULL、status=true（默认值留给 contract）', async () => {
+    const rows: Array<Record<string, unknown>> = await pgDataSource.query(
+      `SELECT client_type, status, allow_concurrent, share_token, max_sessions,
+              on_new_login, replace_scope, absolute_ttl_seconds,
+              require_device, require_sign, require_cap, require_mfa
+         FROM auth_client_policy WHERE client_type = 'admin-mobile'`,
     )
+
+    expect(rows).toEqual([
+      {
+        client_type: 'admin-mobile',
+        status: true,
+        allow_concurrent: null,
+        share_token: null,
+        max_sessions: null,
+        on_new_login: null,
+        replace_scope: null,
+        absolute_ttl_seconds: null,
+        require_device: null,
+        require_sign: null,
+        require_cap: null,
+        require_mfa: null,
+      },
+    ])
+  })
+
+  it('CHECK 约束已落到五张表，且 client_type 值集包含 admin-mobile', async () => {
+    const constraints: Array<{ conname: string; conrelid: string; def: string }> =
+      await pgDataSource.query(
+        `SELECT conname, conrelid::regclass::text AS conrelid,
+                pg_get_constraintdef(oid) AS def
+           FROM pg_constraint
+          WHERE conname IN (
+            'ck_sys_user_realm', 'ck_sys_role_realm', 'ck_sys_menu_realm',
+            'ck_rt_realm', 'ck_rt_client_type',
+            'ck_log_auth_realm', 'ck_log_auth_client_type',
+            'ck_client_policy_client_type'
+          )`,
+      )
     const byTable = new Map(constraints.map((row) => [row.conname, row.conrelid]))
 
     expect(byTable.get('ck_sys_user_realm')).toBe('sys_user')
@@ -104,6 +136,17 @@ describe('179346 auth schema dedup (on real PG)', () => {
     expect(byTable.get('ck_rt_client_type')).toBe('auth_refresh_token')
     expect(byTable.get('ck_log_auth_realm')).toBe('sys_log_auth')
     expect(byTable.get('ck_log_auth_client_type')).toBe('sys_log_auth')
+    expect(byTable.get('ck_client_policy_client_type')).toBe('auth_client_policy')
+
+    // 179352（M0a）把 admin-mobile 同步进三处 client_type CHECK
+    for (const name of [
+      'ck_rt_client_type',
+      'ck_log_auth_client_type',
+      'ck_client_policy_client_type',
+    ]) {
+      const constraint = constraints.find((row) => row.conname === name)
+      expect(constraint?.def, `${name} 缺少 admin-mobile`).toContain("'admin-mobile'")
+    }
 
     // 实际拦脏值（审计表无 FK，插入失败即回滚，不落数据）
     await expect(
@@ -113,5 +156,218 @@ describe('179346 auth schema dedup (on real PG)', () => {
     await expect(
       pgDataSource.query(`INSERT INTO sys_log_auth (type, client_type) VALUES ('opaque', 'web')`),
     ).rejects.toMatchObject({ code: '23514', constraint: 'ck_log_auth_client_type' })
+  })
+
+  describe('179350 策略管理面 schema', () => {
+    /**
+     * 集成库是本轮所有 spec 共享的：其他 spec 会把「恢复基线」写成显式默认值
+     * （例如 share_token=false），或重放 179344/179347 改变行形态。本 spec 的
+     * 「归一为 NULL」断言不能依赖库的初始状态 —— 先把五行还原成 179350 之前的
+     * 形态（逐字段默认值），再重放 179350 的 up，让断言验证迁移本身且与执行顺序无关
+     * （重放本身就是「up 幂等」验收项）。
+     */
+    beforeAll(async () => {
+      for (const clientType of Object.values(ClientType)) {
+        await pgDataSource.query(
+          `INSERT INTO auth_client_policy
+             (client_type, allow_concurrent, share_token, max_sessions, on_new_login,
+              replace_scope, absolute_ttl_seconds, require_device, require_sign,
+              require_cap, require_mfa, status, version)
+           VALUES ($1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)
+           ON CONFLICT (client_type) DO NOTHING`,
+          [clientType],
+        )
+      }
+
+      await pgDataSource.query(`
+        UPDATE auth_client_policy
+           SET allow_concurrent = true,
+               share_token = false,
+               max_sessions = 5,
+               on_new_login = 'reject',
+               replace_scope = 'same_client',
+               absolute_ttl_seconds = NULL,
+               require_device = true,
+               require_sign = true,
+               require_cap = (client_type = 'admin-web'),
+               require_mfa = false,
+               status = true`)
+
+      const migrationRunner = pgDataSource.createQueryRunner()
+      await migrationRunner.connect()
+      try {
+        await new AuthClientPolicyManagement1793500000000().up(migrationRunner)
+      } finally {
+        await migrationRunner.release()
+      }
+
+      // 179349（并行小程序微信批次）在 179350 之前显式写入的档位：归一不覆盖非默认值，
+      // 恢复该基线后，下方「有效值仍按默认解析」按 miniapp=replace 断言。
+      await pgDataSource.query(
+        `UPDATE auth_client_policy SET on_new_login = 'replace' WHERE client_type = 'miniapp'`,
+      )
+    })
+
+    it('version 列存在、NOT NULL、默认 1', async () => {
+      const rows: Array<{
+        column_name: string
+        is_nullable: string
+        column_default: string | null
+      }> = await pgDataSource.query(
+        `SELECT column_name, is_nullable, column_default
+           FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'auth_client_policy'
+            AND column_name = 'version'`,
+      )
+
+      expect(rows).toEqual([{ column_name: 'version', is_nullable: 'NO', column_default: '1' }])
+    })
+
+    it('配置列全部可空；status / client_type 仍 NOT NULL', async () => {
+      const rows: Array<{ column_name: string; is_nullable: string }> = await pgDataSource.query(
+        `SELECT column_name, is_nullable
+           FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'auth_client_policy'`,
+      )
+      const nullable = new Map(rows.map((row) => [row.column_name, row.is_nullable]))
+
+      for (const column of [
+        'allow_concurrent',
+        'share_token',
+        'max_sessions',
+        'on_new_login',
+        'replace_scope',
+        'absolute_ttl_seconds',
+        'require_device',
+        'require_sign',
+        'require_cap',
+        'require_mfa',
+      ]) {
+        expect(nullable.get(column), column).toBe('YES')
+      }
+
+      expect(nullable.get('status')).toBe('NO')
+      expect(nullable.get('client_type')).toBe('NO')
+      expect(nullable.get('version')).toBe('NO')
+    })
+
+    it('新增 CHECK 已落库且能拦非正值', async () => {
+      const rows: Array<{ conname: string }> = await pgDataSource.query(
+        `SELECT conname FROM pg_constraint
+          WHERE conrelid = 'auth_client_policy'::regclass
+            AND conname IN (
+              'ck_client_policy_max_sessions_positive',
+              'ck_client_policy_absolute_ttl_positive',
+              'ck_client_policy_version_positive'
+            )`,
+      )
+      expect(rows.map((row) => row.conname).sort()).toEqual([
+        'ck_client_policy_absolute_ttl_positive',
+        'ck_client_policy_max_sessions_positive',
+        'ck_client_policy_version_positive',
+      ])
+
+      // 179344 已有等价约束 ck_client_policy_max_sessions；PG 报哪个名字取决于检查顺序。
+      let maxSessionsFailure: { code?: string; constraint?: string } | undefined
+
+      try {
+        await pgDataSource.query(
+          `UPDATE auth_client_policy SET max_sessions = 0 WHERE client_type = 'admin-web'`,
+        )
+      } catch (error) {
+        maxSessionsFailure = error as { code?: string; constraint?: string }
+      }
+
+      expect(maxSessionsFailure?.code).toBe('23514')
+      expect(String(maxSessionsFailure?.constraint)).toMatch(/^ck_client_policy_max_sessions/)
+
+      await expect(
+        pgDataSource.query(
+          `UPDATE auth_client_policy SET absolute_ttl_seconds = -1 WHERE client_type = 'admin-web'`,
+        ),
+      ).rejects.toMatchObject({
+        code: '23514',
+        constraint: 'ck_client_policy_absolute_ttl_positive',
+      })
+    })
+
+    it('五端种子行保留，配置列全部 NULL（继承）', async () => {
+      const rows: Array<Record<string, unknown>> = await pgDataSource.query(
+        `SELECT client_type, status, version,
+                allow_concurrent, share_token, max_sessions, on_new_login, replace_scope,
+                absolute_ttl_seconds, require_device, require_sign, require_cap, require_mfa
+           FROM auth_client_policy ORDER BY client_type`,
+      )
+
+      expect(rows.map((row) => row.client_type)).toEqual([
+        'admin-desktop',
+        'admin-mobile',
+        'admin-web',
+        'miniapp',
+        'mobile-app',
+      ])
+
+      for (const row of rows) {
+        expect(row.status).toBe(true)
+        expect(Number(row.version)).toBeGreaterThanOrEqual(1)
+
+        // 179349（小程序微信）显式把 miniapp 配成 replace / same_client（D-MP-6）；
+        // 其余端在 179350 归一后全部 NULL（继承）。
+        const allowedExplicit: Record<string, unknown> =
+          row.client_type === 'miniapp' ? { on_new_login: 'replace' } : {}
+
+        for (const column of [
+          'allow_concurrent',
+          'share_token',
+          'max_sessions',
+          'on_new_login',
+          'replace_scope',
+          'absolute_ttl_seconds',
+          'require_device',
+          'require_sign',
+          'require_cap',
+          'require_mfa',
+        ]) {
+          const expected = allowedExplicit[column] ?? null
+          expect(row[column], `${String(row.client_type)}.${column}`).toEqual(expected)
+        }
+      }
+    })
+
+    it('有效值仍按默认解析：sources 大部分 default，status 为 row', async () => {
+      for (const clientType of Object.values(ClientType)) {
+        const resolved = await policyService.resolveWithSources(
+          getRealmByClientType(clientType),
+          clientType,
+        )
+
+        const isMiniapp = clientType === ClientType.MINIAPP
+        const isAdminMobile = clientType === ClientType.ADMIN_MOBILE
+
+        expect(resolved.policy).toMatchObject({
+          clientType,
+          realm: getRealmByClientType(clientType),
+          // admin-mobile 的 contract 默认比 web/desktop 更紧（3 个会话）
+          maxSessions: isAdminMobile ? 3 : 5,
+          // 179349 显式配置 miniapp on_new_login=replace；admin-mobile 走 contract 默认 replace
+          onNewLogin: isMiniapp || isAdminMobile ? 'replace' : 'reject',
+          requireCap: clientType === ClientType.ADMIN_WEB,
+          status: true,
+        })
+        expect(resolved.sources.maxSessions).toBe('default')
+        expect(resolved.sources.onNewLogin).toBe(isMiniapp ? 'row' : 'default')
+        expect(resolved.sources.status).toBe('row')
+        expect(resolved.version).toBeGreaterThanOrEqual(1)
+        expect(resolved.updatedAt).toBeInstanceOf(Date)
+      }
+    })
+
+    it('walnut_app 匿名读策略表成功（登录链在 ALS 之外读策略；策略表必须 RLS 豁免）', async () => {
+      const appDataSource = getWalnutPgDataSource(app)
+      const [row] = await appDataSource.query<Array<{ count: string }>>(
+        'SELECT count(*)::text AS count FROM auth_client_policy',
+      )
+      expect(Number(row?.count ?? 0)).toBeGreaterThan(0)
+    })
   })
 })
