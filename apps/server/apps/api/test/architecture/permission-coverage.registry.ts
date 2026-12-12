@@ -93,6 +93,38 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
   },
   {
     kind: 'permission-exemption',
+    handler: 'AppPasswordController.setPassword',
+    owner: 'auth/app-password',
+    reason:
+      'self-scoped app-realm first-time password set: a one-time reauth ticket bound to the authenticated user + device proves the caller, and only the caller own user.userId credential row is written; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AppPasswordController.changePassword',
+    owner: 'auth/app-password',
+    reason:
+      'self-scoped app-realm password change: proves the current password and binds user.userId + device + sid, mutating only the caller own credential; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AppPasswordController.reauthOtpSend',
+    owner: 'auth/app-password',
+    reason:
+      'self-scoped app-realm reauth OTP send: the target identifier is read from the caller own verified identity row, and purpose-bound throttling applies; no cross-user read or admin permission point',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AppPasswordController.reauthOtpVerify',
+    owner: 'auth/app-password',
+    reason:
+      'self-scoped app-realm reauth OTP verify: purpose-bound code in the caller own userId scope, issues a one-time ticket for the caller own password set; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
     handler: 'QrController.scan',
     owner: 'auth/qr',
     reason:
@@ -105,6 +137,38 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
     owner: 'auth/qr',
     reason:
       'QR confirm-side approve/deny step: requires the same userId/deviceId/sid as scan and issues no token; the QR ticket itself is the authorization object',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceController.detail',
+    owner: 'auth/device',
+    reason:
+      'confirmer-side read of a pending login intent by the logged-in admin-desktop: the ticket + caller own userId/device/sid are the authorization objects, the response carries display facts and the caller own masked account only (no token); no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceController.attach',
+    owner: 'auth/device',
+    reason:
+      'confirmer-side attach step: binds the caller own admin-desktop session (userId/device/sid) to the intent only after the per-intent challenge is proven, and issues no token; the intent ticket is the authorization object, no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceController.approve',
+    owner: 'auth/device',
+    reason:
+      'confirmer-side approve decision for the caller own attached intent: requires the same userId/device/sid as attach plus an active device-key signature (keyId/signature/issuedAt) and challenge, and issues no token; the device key is the authorization proof, no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceController.deny',
+    owner: 'auth/device',
+    reason:
+      'confirmer-side deny decision for the caller own attached intent: requires the same userId/device/sid as attach plus a device-key signature and challenge, and issues no token; the device key is the authorization proof, no admin permission point applies',
     expiresAt: '2027-06-30',
   },
   {
