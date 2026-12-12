@@ -203,6 +203,12 @@ export class QrController {
       // 请求显式声明只做一致性校验；未声明时票内 web.clientType 权威。
       declaredClientType: facts.declared ? facts.clientType : null,
       em: ctx.em,
+      // 只给 sys_log_auth 的审计列；ticket / token / 账号不进这条事实。
+      audit: {
+        ip: req.realIp ?? null,
+        os: req.os ?? null,
+        browser: req.browser ?? null,
+      },
     })
 
     // 浏览器 / 桌面壳走 HttpOnly RT cookie；响应体不回 jti（与其它登录端点同一条 helper 口径）。

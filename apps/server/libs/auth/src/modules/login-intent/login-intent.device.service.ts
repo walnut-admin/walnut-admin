@@ -35,6 +35,7 @@ import {
 } from '@walnut/contract'
 import { AuthSharedService } from '../shared/shared.service'
 import { AuthDeviceKeyRepositoryService } from './device-key.repo'
+import { LoginIntentPreflightService } from './login-intent.preflight'
 import { maskAccountName } from './login-intent.qr.service'
 import { LoginIntentSettingService } from './login-intent.setting.service'
 import { LoginIntentSummaryService } from './login-intent.summary.service'
@@ -238,6 +239,7 @@ export class LoginIntentDeviceService {
     private readonly authSharedService: AuthSharedService,
     private readonly sysUserRepoService: SysUserRepositoryService,
     private readonly sysUserSharedService: SysUserSharedService,
+    private readonly preflightService: LoginIntentPreflightService,
   ) {}
 
   // ── 发起端（Web）──────────────────────────────────────────────────────────────
@@ -445,6 +447,11 @@ export class LoginIntentDeviceService {
       verifier: input.verifier,
     }
 
+    // Q3 40109 预检：已批准且 verifier / Web 设备匹配时，先按端策略快速失败；
+    // reject + 同设备现役 RT → 40109，票保持 APPROVED、不消费（generateAuthTokens 的
+    // 40109 + abortConsume 回滚仍是并发竞态兜底）。
+    await this.assertClaimPreflight(handle, input)
+
     let consumed = await this.ticketService.consume({ handle, webDeviceId: input.webDeviceId })
 
     if (!consumed.ok && isDeviceIntentPreApprovalState(consumed.error.state)) {
@@ -565,6 +572,65 @@ export class LoginIntentDeviceService {
   }
 
   // ── 内部 ─────────────────────────────────────────────────────────────────────
+
+  /**
+   * claim 的 40109 预检（Q3）：只在票已 APPROVED、Web 设备匹配、realm 均为 admin 且
+   * 未过 claim / 硬窗口时读端策略；先用 `getStatus` 校验 verifier（Q0 的等长 hex 比较），
+   * 避免对持有公开 intentId 但没有 verifier 的请求返回 40109（统一留给 consume 的 40060）。
+   */
+  private async assertClaimPreflight(
+    handle: ILoginIntentHandle,
+    input: {
+      intentId: string
+      webDeviceId: string
+      em?: EntityManager
+    },
+  ): Promise<void> {
+    const current = await this.ticketService.readRecord({
+      kind: LoginIntentKind.DEVICE,
+      intentId: input.intentId,
+    })
+
+    if (
+      current === null ||
+      current.state !== LoginIntentState.APPROVED ||
+      current.approve === null
+    ) {
+      return
+    }
+
+    if (current.web.deviceId !== input.webDeviceId) {
+      return
+    }
+
+    if (current.attach?.realm !== Realm.ADMIN || current.approve.realm !== Realm.ADMIN) {
+      return
+    }
+
+    const now = Date.now()
+    const claimDeadline = current.claimDeadline ?? Number.POSITIVE_INFINITY
+
+    if (now >= claimDeadline || now >= current.expiresAt) {
+      return
+    }
+
+    const verified = await this.ticketService.getStatus({
+      handle,
+      webDeviceId: input.webDeviceId,
+    })
+
+    if (!verified.ok || verified.value.view.state !== LoginIntentState.APPROVED) {
+      return
+    }
+
+    await this.preflightService.assertExchangeAllowed({
+      userId: current.approve.userId,
+      realm: current.approve.realm,
+      deviceId: input.webDeviceId,
+      clientType: current.web.clientType,
+      em: input.em,
+    })
+  }
 
   /** 功能级开关：`app.auth.deviceLogin=1` **且** 摘要私钥可用；任一不满足 50301 */
   private async assertEnabled(): Promise<void> {

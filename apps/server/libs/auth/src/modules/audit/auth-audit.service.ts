@@ -50,6 +50,20 @@ export const WalnutAdminAuthAuditEvent = {
    * 不记录 secret / 口令 / 验证码。
    */
   ADMIN_SENSITIVE: 'admin_sensitive',
+  /**
+   * 扫码 / 本机桌面端一键登录（login intent）生命周期（计划 §2.11）。
+   * 字段：kind / intentRef / clientType / outcome / reason；`intentRef` 是
+   * `sha256(handle)` 前 12 个十六进制字符，用于把 create → attach → consume 串起来，
+   * **不是票据本身**。不记录 ticket / verifier / token / 手机号 / 邮箱。
+   */
+  LOGIN_INTENT_CREATE: 'login_intent_create',
+  LOGIN_INTENT_ATTACH: 'login_intent_attach',
+  LOGIN_INTENT_APPROVE: 'login_intent_approve',
+  LOGIN_INTENT_DENY: 'login_intent_deny',
+  LOGIN_INTENT_CONSUME: 'login_intent_consume',
+  LOGIN_INTENT_CANCEL: 'login_intent_cancel',
+  LOGIN_INTENT_EXPIRE: 'login_intent_expire',
+  LOGIN_INTENT_REUSE: 'login_intent_reuse',
 } as const
 
 export type IWalnutAdminAuthAuditEventType =
@@ -73,6 +87,16 @@ export interface IWalnutAdminAuthAuditEvent {
   clientType?: IWalnutAdminClientType | 'all' | null
   deviceId?: string | null
   sessionId?: string | null
+  /**
+   * login intent 载体（`qr` / `device`）；只有 `login_intent_*` 事件会写。
+   * 审计标签，不是登录会话的 clientType。
+   */
+  kind?: 'qr' | 'device' | null
+  /**
+   * 票据引用：`sha256(handle)` 前 12 个十六进制字符（计划 §2.11）。
+   * 用于一轮流程串联 create → attach → consume，**不是** ticket / verifier 原文。
+   */
+  intentRef?: string | null
   /** 枚举原因（trigger / revokeReason / keepCurrent 等） */
   reason?: string | null
   /** 额外结构化字段（不能含 token / 验证码 / PII） */

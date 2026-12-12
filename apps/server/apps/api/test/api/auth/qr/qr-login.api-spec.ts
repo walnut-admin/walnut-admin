@@ -166,6 +166,9 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
   })
 
   async function createTicket(client: WalnutApiClient, replace = true): Promise<IQrTicketData> {
+    // Q3 起 create 有 5 次/分钟的设备维度限流；本套用例是功能回归，不重复测限流
+    // （42901 / Retry-After 由 qr-q3.api-spec 覆盖），每次建票前清掉本设备的计数窗口。
+    await client.cleanupWalnutCacheKeys('AUTH:INTENT:RATE')
     const res = await client.anon('POST', client.apiPath(AuthRoutes.QR_TICKET), { replace })
     expectOk(res, 'qr ticket')
     return bodyOf<IQrTicketData>(res).data

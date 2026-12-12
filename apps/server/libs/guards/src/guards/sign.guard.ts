@@ -173,7 +173,9 @@ export class WalnutAdminGuardSign implements CanActivate {
       ua,
     })
 
-    this.logger.debug(`Sign guard: raw => ${raw}`)
+    // 原文（含 body 中的 ticket / 口令 / PII）不入日志：只打长度 + 摘要，
+    // 与下面 signature mismatch 的摘要口径一致，排障可对账且不可重放。
+    this.logger.debug(`Sign guard: raw length=${raw.length}, raw digest=${this.secretDigest(raw)}`)
 
     // 11. 根据是否登录选择签名模式
     let serverSign: string
