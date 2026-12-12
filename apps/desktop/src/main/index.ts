@@ -6,8 +6,14 @@ import { join, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, net, Notification, protocol, session } from 'electron'
-import { IPC_GET_ENVIRONMENT, IPC_GET_VERSION, IPC_NOTIFY } from '../shared/ipc'
-import { findDeepLink, handleDeepLink, registerProtocolClient } from './deeplink'
+import {
+  IPC_DEEP_LINK_EVENT,
+  IPC_DEEP_LINK_READY,
+  IPC_GET_ENVIRONMENT,
+  IPC_GET_VERSION,
+  IPC_NOTIFY,
+} from '../shared/ipc'
+import { deepLinkReceiver, findDeepLink, handleDeepLink, registerProtocolClient } from './deeplink'
 import { startLoopbackServer } from './loopback'
 import { applyNavigationSecurity, applySessionSecurity, isTrustedSender } from './security'
 import { createAppTray } from './tray'
@@ -106,7 +112,16 @@ function createMainWindow(): BrowserWindow {
   window.webContents.on('did-fail-load', (_event, code, description, url) => {
     console.error(`[desktop] renderer 加载失败（${code} ${description}）：${url}`)
   })
+  // reload / 导航会重建 renderer 上下文：旧订阅随页面消失，后续深链必须重新排队，
+  // 等新页面的 preload 发出 ready 握手后再投递。
+  window.webContents.on('did-start-loading', () => {
+    deepLinkReceiver.markRendererNotReady()
+  })
+  window.webContents.on('render-process-gone', () => {
+    deepLinkReceiver.markRendererNotReady()
+  })
   window.on('closed', () => {
+    deepLinkReceiver.markRendererNotReady()
     if (mainWindow === window) mainWindow = null
   })
 
@@ -134,6 +149,16 @@ function registerIpcHandlers(): void {
   // 只读信息面：不校验发送方（被读到也不构成副作用），站点 / 冒烟用例都可直接调用。
   ipcMain.handle(IPC_GET_VERSION, () => app.getVersion())
   ipcMain.handle(IPC_GET_ENVIRONMENT, () => buildEnvironment())
+
+  // renderer ready 握手：preload 在首个深链订阅者出现后调用。它会触发队列投递（有副作用），
+  // 因此和 notify 一样校验发送方 origin。
+  ipcMain.handle(IPC_DEEP_LINK_READY, (event) => {
+    const senderUrl = event.senderFrame?.url ?? ''
+    if (!isTrustedSender(senderUrl, shellOrigin))
+      throw new Error(`[desktop] deep link ready 来自不可信发送方：${senderUrl}`)
+
+    deepLinkReceiver.markRendererReady()
+  })
 
   ipcMain.handle(IPC_NOTIFY, (event, payload: unknown) => {
     const senderUrl = event.senderFrame?.url ?? ''
@@ -215,7 +240,7 @@ async function bootstrap(): Promise<void> {
   normalizeUserAgent()
 
   registerAppProtocol()
-  registerProtocolClient()
+  registerProtocolClient(app)
 
   try {
     loopback = await startLoopbackServer({
@@ -239,6 +264,15 @@ async function bootstrap(): Promise<void> {
     loopbackOrigin: shellOrigin,
   })
   registerIpcHandlers()
+
+  // 深链只投递给主窗。窗口不存在 / 已销毁时返回 false，接收器会把事件留在队列里，
+  // 等窗口重建 + renderer 重新握手后再投递（不静默丢）。
+  deepLinkReceiver.setSink((link) => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed())
+      return false
+    mainWindow.webContents.send(IPC_DEEP_LINK_EVENT, link)
+    return true
+  })
 
   createMainWindow()
 

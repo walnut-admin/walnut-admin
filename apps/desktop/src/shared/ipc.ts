@@ -7,3 +7,9 @@
 export const IPC_GET_VERSION = 'desktop:get-version'
 export const IPC_GET_ENVIRONMENT = 'desktop:get-environment'
 export const IPC_NOTIFY = 'desktop:notify'
+
+/** preload → 主进程：renderer 已订阅深链事件，可以投递排队项（renderer ready 握手）。 */
+export const IPC_DEEP_LINK_READY = 'desktop:deep-link-ready'
+
+/** 主进程 → renderer：一条已解析、已脱敏的深链事件（payload 见 `DesktopDeepLink`）。 */
+export const IPC_DEEP_LINK_EVENT = 'desktop:deep-link'
