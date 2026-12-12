@@ -13,4 +13,9 @@ export const WalnutAdminConstAppCronTaskNames = {
   SYS_UPDATE_DEVICE_ACTIVE_STATUS: 'SystemUpdateDeviceActiveStatusTask',
   // 90 天设备留存清理（物理删除，独立任务 —— 不挂在被 isDev 门住的 active 状态任务上）
   SYS_DEVICE_RETENTION_PURGE: 'SystemDeviceRetentionPurgeTask',
+  // R3-B2 清理任务（dry-run / 锁 / 指标见 libs/cache 的 cleanup-task.runner）
+  AUTH_PURGE_ORPHAN_SESSIONS: 'AppAuthPurgeOrphanSessionsTask',
+  AUTH_REPORT_LEGACY_RT: 'AppAuthReportLegacyRefreshTokenTask',
+  AUTH_PURGE_LOGS: 'AppAuthPurgeAuthLogsTask',
+  AUTH_AUDIT_CLIENT_POLICY: 'AppAuthAuditClientPolicyTask',
 } as const

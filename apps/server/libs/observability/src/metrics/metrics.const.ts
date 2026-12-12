@@ -1,8 +1,11 @@
+import type { IWalnutAdminConstAppCleanupJob } from '@walnut-server/const/app/cleanup'
+import { AUTH_CLEANUP_JOB_LIST } from '@walnut-server/const/app/cleanup'
+
 /**
  * Auth 指标名与标签白名单 —— R3-B0 的基数约束真源。
  *
  * 只有枚举 / 受控值可以进标签：realm、client_type、method、result、code、scope、source、
- * stage、decision、reason；
+ * stage、decision、reason、job；
  * 禁止 userId / jti / sessionId / deviceId / IP / 邮箱 / 手机号 / 原始 URL / 异常消息。
  * 每个指标显式声明标签集合，新增标签必须同时改本文件（单测会红）。
  * 指标名统一 `walnut_auth_`；默认进程指标由 `MetricsService` 用 `walnut_` 前缀注册。
@@ -30,6 +33,16 @@ export const AUTH_METRIC_NAMES = {
   admissionWouldDeny: 'walnut_auth_admission_would_deny_total',
   /** K1 上下文缺失（middleware 未注册 / realmFacts 未写入） */
   contextMissing: 'walnut_auth_context_missing_total',
+  /** 清理任务最近成功时刻（秒；Redis 记录，api scrape 时读回） */
+  cleanupLastSuccessTimestamp: 'walnut_auth_cleanup_last_success_timestamp_seconds',
+  /** 清理任务最近一次删除 / 处理行数（只读任务为「发现数」） */
+  cleanupLastDeleted: 'walnut_auth_cleanup_last_deleted',
+  /** 清理任务最近一次耗时（秒） */
+  cleanupLastDuration: 'walnut_auth_cleanup_last_duration_seconds',
+  /** 清理任务连续失败次数（成功清零） */
+  cleanupConsecutiveFailures: 'walnut_auth_cleanup_consecutive_failures',
+  /** 1 = 只报告不删除 */
+  cleanupDryRun: 'walnut_auth_cleanup_dry_run',
 } as const
 
 export type IAuthMetricName = (typeof AUTH_METRIC_NAMES)[keyof typeof AUTH_METRIC_NAMES]
@@ -47,6 +60,11 @@ export const AUTH_METRIC_LABELS: Readonly<
   admissionObserve: ['stage', 'reason', 'decision'],
   admissionWouldDeny: ['code'],
   contextMissing: ['stage'],
+  cleanupLastSuccessTimestamp: ['job'],
+  cleanupLastDeleted: ['job'],
+  cleanupLastDuration: ['job'],
+  cleanupConsecutiveFailures: ['job'],
+  cleanupDryRun: ['job'],
 }
 
 /** 允许出现在 Auth 指标里的标签名（新增必须先扩这里 + 评审） */
@@ -61,6 +79,7 @@ export const ALLOWED_AUTH_LABEL_NAMES = [
   'stage',
   'decision',
   'reason',
+  'job',
 ] as const
 
 /**
@@ -119,3 +138,10 @@ export type IAuthAdmissionReason = (typeof AUTH_ADMISSION_REASONS)[number] | 'un
 /** 准入决策码：40101/40121/40122 与 entry 的 40099；其余归一 unknown */
 export const AUTH_ADMISSION_CODES = ['40099', '40101', '40121', '40122'] as const
 export type IAuthAdmissionCode = (typeof AUTH_ADMISSION_CODES)[number] | 'unknown'
+
+/**
+ * 清理任务的 `job` 标签白名单（固定值集，来自 const 的任务名）。
+ * 非法值归一 `unknown`，绝不把调用方拼接的字符串带进标签。
+ */
+export const AUTH_CLEANUP_JOBS = AUTH_CLEANUP_JOB_LIST
+export type IAuthCleanupJob = IWalnutAdminConstAppCleanupJob | 'unknown'

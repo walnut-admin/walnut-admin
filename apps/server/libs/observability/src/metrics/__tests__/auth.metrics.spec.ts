@@ -1,3 +1,4 @@
+import { WalnutAdminConstAppCleanupJob } from '@walnut-server/const/app/cleanup'
 import { describe, expect, it } from 'vitest'
 import { AuthMetricsService } from '../auth.metrics'
 import {
@@ -281,5 +282,93 @@ describe('准入 observe 指标（K1）：只允许枚举标签', () => {
     expect(rendered).not.toContain('alice@example.com')
     expect(rendered).not.toContain('/auth/login')
     expect(rendered).not.toContain('device-1')
+  })
+
+  it('清理任务 Gauge：固定 job 维度、毫秒转秒、非法 job 归一 unknown', async () => {
+    const metrics = new MetricsService()
+    const auth = new AuthMetricsService(metrics)
+
+    auth.setCleanupState(WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS, {
+      lastRunAt: 1_000_000,
+      lastSuccessAt: 900_000,
+      lastDeleted: 12,
+      lastDurationMs: 5_000,
+      consecutiveFailures: 2,
+      dryRun: true,
+    })
+
+    // 用户输入 / 非法值不得进 job 标签
+    auth.setCleanupState('purge; DROP TABLE', {
+      lastRunAt: 1,
+      lastSuccessAt: 1,
+      lastDeleted: 1,
+      lastDurationMs: 1,
+      consecutiveFailures: 0,
+      dryRun: false,
+    })
+
+    const registry = metrics.getRegistry()
+    const success = (await registry
+      .getSingleMetric(AUTH_METRIC_NAMES.cleanupLastSuccessTimestamp)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    const deleted = (await registry
+      .getSingleMetric(AUTH_METRIC_NAMES.cleanupLastDeleted)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    const duration = (await registry
+      .getSingleMetric(AUTH_METRIC_NAMES.cleanupLastDuration)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    const failures = (await registry
+      .getSingleMetric(AUTH_METRIC_NAMES.cleanupConsecutiveFailures)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    const dryRun = (await registry.getSingleMetric(AUTH_METRIC_NAMES.cleanupDryRun)?.get()) as {
+      values: Array<{ labels: Record<string, string>; value: number }>
+    }
+
+    expect(success.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          value: 900,
+        }),
+        expect.objectContaining({ labels: { job: 'unknown' }, value: 0.001 }),
+      ]),
+    )
+    expect(deleted.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          value: 12,
+        }),
+        expect.objectContaining({ labels: { job: 'unknown' }, value: 1 }),
+      ]),
+    )
+    expect(duration.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          value: 5,
+        }),
+      ]),
+    )
+    expect(failures.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          value: 2,
+        }),
+      ]),
+    )
+    expect(dryRun.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          value: 1,
+        }),
+        expect.objectContaining({ labels: { job: 'unknown' }, value: 0 }),
+      ]),
+    )
+
+    const rendered = await metrics.render()
+    expect(rendered).not.toContain('DROP TABLE')
   })
 })

@@ -1,5 +1,10 @@
+import type { IAuthCleanupMetricRecord } from '@walnut-server/const/app/cleanup'
 import type { IAuthMetricSource, IAuthPolicyCacheResult } from './metrics.const'
 import { Injectable } from '@nestjs/common'
+import {
+  AUTH_CLEANUP_JOB_LIST,
+  createEmptyAuthCleanupMetricRecord,
+} from '@walnut-server/const/app/cleanup'
 import {
   isWalnutAdminClientType,
   isWalnutAdminRealm,
@@ -11,6 +16,7 @@ import {
   AUTH_ADMISSION_DECISIONS,
   AUTH_ADMISSION_REASONS,
   AUTH_ADMISSION_STAGES,
+  AUTH_CLEANUP_JOBS,
   AUTH_METRIC_LABELS,
   AUTH_METRIC_NAMES,
   AUTH_SECURITY_ERROR_CODES,
@@ -84,6 +90,13 @@ export function normalizeAdmissionCode(value: string | number): IAuthAdmissionCo
   return ADMISSION_CODES.has(code) ? (code as IAuthAdmissionCode) : UNKNOWN
 }
 
+const CLEANUP_JOBS = new Set<string>(AUTH_CLEANUP_JOBS)
+
+/** 清理任务名：只接受固定任务集，非法值归一 `unknown` */
+export function normalizeCleanupJob(value: string): string {
+  return CLEANUP_JOBS.has(value) ? value : UNKNOWN
+}
+
 type LoginLabel = 'method' | 'realm' | 'client_type' | 'result'
 type SecurityErrorLabel = 'code' | 'scope'
 type RtReuseLabel = 'client_type'
@@ -113,6 +126,11 @@ export class AuthMetricsService {
   private readonly admissionWouldDeny: Counter<AdmissionWouldDenyLabel>
   private readonly contextMissing: Counter<ContextMissingLabel>
   private readonly sessionsActive: Gauge<ActiveSessionsLabel>
+  private readonly cleanupLastSuccess: Gauge<'job'>
+  private readonly cleanupLastDeleted: Gauge<'job'>
+  private readonly cleanupLastDuration: Gauge<'job'>
+  private readonly cleanupConsecutiveFailures: Gauge<'job'>
+  private readonly cleanupDryRun: Gauge<'job'>
 
   constructor(private readonly metrics: MetricsService) {
     this.loginAttempts = new Counter({
@@ -177,6 +195,47 @@ export class AuthMetricsService {
       labelNames: [...AUTH_METRIC_LABELS.sessionsActive] as ActiveSessionsLabel[],
       registers: [this.metrics.getRegistry()],
     })
+
+    this.cleanupLastSuccess = new Gauge({
+      name: AUTH_METRIC_NAMES.cleanupLastSuccessTimestamp,
+      help: 'Last successful cleanup run timestamp (seconds since epoch; 0 = never)',
+      labelNames: [...AUTH_METRIC_LABELS.cleanupLastSuccessTimestamp] as ['job'],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.cleanupLastDeleted = new Gauge({
+      name: AUTH_METRIC_NAMES.cleanupLastDeleted,
+      help: 'Rows deleted or discovered by the last cleanup run',
+      labelNames: [...AUTH_METRIC_LABELS.cleanupLastDeleted] as ['job'],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.cleanupLastDuration = new Gauge({
+      name: AUTH_METRIC_NAMES.cleanupLastDuration,
+      help: 'Duration of the last cleanup run (seconds)',
+      labelNames: [...AUTH_METRIC_LABELS.cleanupLastDuration] as ['job'],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.cleanupConsecutiveFailures = new Gauge({
+      name: AUTH_METRIC_NAMES.cleanupConsecutiveFailures,
+      help: 'Consecutive cleanup failures (reset to 0 on success)',
+      labelNames: [...AUTH_METRIC_LABELS.cleanupConsecutiveFailures] as ['job'],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.cleanupDryRun = new Gauge({
+      name: AUTH_METRIC_NAMES.cleanupDryRun,
+      help: '1 when the last cleanup run only reported and deleted nothing',
+      labelNames: [...AUTH_METRIC_LABELS.cleanupDryRun] as ['job'],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    // 给固定任务集预置 0 值：Prometheus 抓取前就能看到完整 job 维度，
+    // 「从未成功」也会以 last_success=0 暴露，而不是整个 series 缺失导致告警静默。
+    for (const job of AUTH_CLEANUP_JOB_LIST) {
+      this.setCleanupState(job, createEmptyAuthCleanupMetricRecord())
+    }
   }
 
   /** 登录尝试：成功 / 失败都必计（`recordAuth` 是统一入口） */
@@ -245,5 +304,23 @@ export class AuthMetricsService {
       },
       value,
     )
+  }
+
+  /**
+   * 清理任务状态（R3-B2）：worker 写 Redis，api scrape 时读回后调用本方法。
+   * 时间统一从毫秒转秒；`lastSuccessAt = null` 导出 0（从不成功 / 记录缺失），
+   * 让告警 `time() - last_success > 2 * 周期` 能覆盖「从未跑过」。
+   */
+  setCleanupState(job: string, record: IAuthCleanupMetricRecord): void {
+    const labels = { job: normalizeCleanupJob(job) }
+
+    this.cleanupLastSuccess.set(
+      labels,
+      record.lastSuccessAt === null ? 0 : record.lastSuccessAt / 1000,
+    )
+    this.cleanupLastDeleted.set(labels, record.lastDeleted)
+    this.cleanupLastDuration.set(labels, record.lastDurationMs / 1000)
+    this.cleanupConsecutiveFailures.set(labels, record.consecutiveFailures)
+    this.cleanupDryRun.set(labels, record.dryRun ? 1 : 0)
   }
 }

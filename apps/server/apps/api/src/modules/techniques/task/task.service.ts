@@ -6,7 +6,11 @@ import {
   AppSettingRepositoryService,
 } from '@walnut-server/app-domain'
 import { AuthRefreshSharedService } from '@walnut-server/auth'
-import { AppTechCacheCronLockService } from '@walnut-server/cache'
+import {
+  AppTechCacheCleanupTaskRunnerService,
+  AppTechCacheCronLockService,
+} from '@walnut-server/cache'
+import { WalnutAdminConstAppCleanupJob } from '@walnut-server/const/app/cleanup'
 
 import { WalnutAdminConstAppCronTaskNames } from '@walnut-server/const/app/task'
 
@@ -35,6 +39,7 @@ export class AppTechTasksService {
     private readonly appMonitorUserSharedService: AppMonitorUserSharedService,
     private readonly sysUserMfaSharedService: SysUserMfaSharedService,
     private readonly cronLock: AppTechCacheCronLockService,
+    private readonly cleanupRunner: AppTechCacheCleanupTaskRunnerService,
   ) {}
 
   /**
@@ -95,17 +100,25 @@ export class AppTechTasksService {
     waitForCompletion: true,
   })
   async deleteExpiredRefreshToken() {
-    return this.cronLock.runExclusive('deleteExpiredRefreshToken', 900, async () =>
-      this.doDeleteExpiredRefreshToken(),
-    )
+    return this.cronLock.runExclusive('deleteExpiredRefreshToken', 900, async () => {
+      // R3-B2：保留既有外层锁（锁键名不变），内层 runner 只负责计时 / 失败计数 / 指标记录
+      const result = await this.cleanupRunner.run({
+        job: WalnutAdminConstAppCleanupJob.DELETE_EXPIRED_RT,
+        dryRun: false,
+        useLock: false,
+        task: async () => this.doDeleteExpiredRefreshToken(),
+      })
+
+      return result === null || result.failed ? null : result.lastDeleted
+    })
   }
 
-  /** bootstrap 无锁入口（见类注释） */
+  /** bootstrap 无锁入口（见类注释；不写清理指标 —— 启动不是一次调度周期） */
   async runBootstrapDeleteExpiredRefreshToken() {
     return this.doDeleteExpiredRefreshToken()
   }
 
-  private async doDeleteExpiredRefreshToken() {
+  private async doDeleteExpiredRefreshToken(): Promise<number> {
     this.logger.log('[CronTaskLog] Revoke Expired Refresh Token.')
     const revoked = await this.authRefreshSharedService.revokeExpiredRefreshTokenForCronJob()
     const expired = await this.appMonitorUserSharedService.updateAuthStateForCronJob(revoked)
@@ -115,6 +128,7 @@ export class AppTechTasksService {
     this.logger.log(
       `[CronTaskLog] Monitor User Expired, expired monitor user count: ${expired.length}`,
     )
+    return revoked.length
   }
 
   /**

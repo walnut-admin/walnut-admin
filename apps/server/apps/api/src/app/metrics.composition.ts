@@ -28,6 +28,11 @@ export interface MetricsRouteOptions {
   token: string | undefined
   /** 惰性取注册表：挂载时不解析 Nest 容器，请求到达时才执行 */
   metrics: () => MetricsService
+  /**
+   * scrape 前刷新外部指标（R3-B2 清理任务）：从 Redis 读 `AUTH:CLEANUP:*` 并 set Gauge。
+   * 失败只记 warn，不阻断本次抓取（读 Redis 抖动不应让整个端点 500）。
+   */
+  beforeRender?: () => Promise<void>
   logger?: Pick<Logger, 'warn' | 'error'>
 }
 
@@ -121,6 +126,19 @@ async function handleMetricsGet(
 
   try {
     const metrics = options.metrics()
+
+    if (options.beforeRender !== undefined) {
+      try {
+        await options.beforeRender()
+      } catch (error) {
+        // 外部指标（清理任务 Redis 记录）读取失败不影响本进程指标；
+        // collector 内部已按任务隔离，这里只兜整体异常。
+        options.logger?.warn(
+          `[Metrics] beforeRender failed: ${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+    }
+
     const body = await metrics.render()
 
     res

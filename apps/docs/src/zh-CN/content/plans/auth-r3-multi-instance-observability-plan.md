@@ -661,17 +661,33 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://api.example.com/internal/metri
 
 #### 5.5.5 清理任务卡住 / 连续失败
 
-1. 看指标：`walnut_auth_cleanup_last_success_timestamp_seconds` 是否超过 2 个周期；
-   `consecutive_failures` 是否 >0；`dry_run` 是否符合预期。
-2. 看锁：`TTL WALNUT_CACHE_CRON_LOCK:<job>` 与 `GET` 值；日志是否有
+**任务与窗口（R3-B2 已实现）**
+
+| 任务（`job` 标签）          | 频率       | 窗口 / 判据                                                                | dry-run |
+| --------------------------- | ---------- | -------------------------------------------------------------------------- | ------- |
+| `purgeExpiredRefreshTokens` | 每小时     | `expired_at < now() - AUTH_RT_RETENTION_DAYS`（默认 7 天）                 | 否      |
+| `deleteExpiredRefreshToken` | 每 2 小时  | `revoked=false AND expired_at < now()`，批 1000 + SKIP LOCKED              | 否      |
+| `purgeOrphanAuthSessions`   | 每日 04:10 | 无 RT 行且 `createdAt` 早于 1 小时的 `AUTH:SESSIONS:*`                     | 是      |
+| `reportLegacyRtRows`        | 每日 04:20 | `session_id IS NULL` 计数（只读，不自动回填）                              | 只读    |
+| `purgeAuthLogs`             | 每日 04:30 | `authenticated_at < now() - AUTH_LOG_RETENTION_DAYS`（默认 180 天）        | 是      |
+| `auditClientPolicyRows`     | 每日 04:40 | 非法 `client_type` / `max_sessions<=0` / `absolute_ttl_seconds<=0`（只读） | 只读    |
+
+1. 看指标：`walnut_auth_cleanup_last_success_timestamp_seconds{job}` 是否超过 2 个周期；
+   `consecutive_failures` 是否 >0；`dry_run` 是否符合预期。`last_deleted` 对只读任务是「发现数」。
+2. 看 Redis 记录：`GET AUTH:CLEANUP:<job>`（**裸键，不带 `WALNUT_CACHE_` 前缀**，TTL 30 天），
+   值是 `{ lastRunAt, lastSuccessAt, lastDeleted, lastDurationMs, consecutiveFailures, dryRun }`。
+3. 看锁：`TTL WALNUT_CACHE_CRON_LOCK:<job>` 与 `GET` 值；日志是否有
    `[CronLock] ... already running on another instance`。
-3. 锁被占用：等 TTL 自然过期（300-900s）或确认无任务在跑后重启 worker；**不要**直接 `DEL` 锁
+4. 锁被占用：等 TTL 自然过期（300-900s）或确认无任务在跑后重启 worker；**不要**直接 `DEL` 锁
    除非能证明没有实例在执行（删锁会造成并发清理）。
-4. 连续失败：查 `[CleanupTaskLog]` 的 error；RT/日志表锁、RLS、连接池、磁盘满都可能是原因。
-   先设 `AUTH_CLEANUP_DRY_RUN=true` 停止删除，修复后切回 false。
-5. worker 没起：`docker compose ps` 确认 worker running；worker 日志应有 `cron jobs: N`。
+5. 连续失败：查 `[CleanupTaskLog]` 的 error；RT/日志表锁、RLS、连接池、磁盘满都可能是原因。
+   `purgeAuthLogs` 必须走 `runInWalnutSystemTransaction`（RLS 表，池级 DELETE 会被过滤成 0 行）；
+   RT 保留窗口内（<7 天）的过期行**不是**故障，是留给监控更新的窗口。
+6. 停止删除：`AUTH_CLEANUP_DRY_RUN=true`（对孤儿会话 / 日志生效；RT purge 与过期撤销不受影响），
+   修复后切回 `false`。`AUTH_RT_RETENTION_DAYS` / `AUTH_LOG_RETENTION_DAYS` 调大只会延后回收。
+7. worker 没起：`docker compose ps` 确认 worker running；worker 日志应有 `cron jobs: N`。
    没有 worker 时 api 若 `WORKER_STANDALONE=true` 则完全没有 cron（不是延迟，是彻底不跑）。
-6. 恢复验证：看下一次 tick 的 `last_deleted` / `last_success`，再连续观察两个周期。
+8. 恢复验证：看下一次 tick 的 `last_deleted` / `last_success`，再连续观察两个周期。
 
 #### 5.5.6 CAP / socket / OAuth SSE 故障
 
@@ -1145,3 +1161,69 @@ R3-B4 收口
 | R3-B0-W-01 | B0   | P2   | 中  | 下轮（B2） | `walnut_auth_sessions_active` 的 60s 采集未接；Gauge 与接口已就绪                |
 | R3-B0-W-02 | B0   | P2   | 中  | 下轮（B1） | 事件总线 / reconcile / 清理指标名未定义（B1/B2 的指标契约按 §3.2 续写）          |
 | R3-B0-W-03 | B0   | P3   | 低  | 登记       | `METRICS_*` 尚未写入 `apps/server/env-encrypted/` 模板（密文由密钥所有者重加密） |
+
+## R3-B2 实施记录
+
+> 日期：2026-12-13。范围：§4 清理任务 + §3.2 的清理指标 + §5.5.5 runbook。
+> 前置：R3-B0（指标命名 / Registry / `/internal/metrics`）。不实现 R3-B1 事件总线。
+
+### 交付
+
+- **RT 保留窗口**：`AuthRefreshTokenPgPurgeService` 判据改为
+  `expired_at < now() - AUTH_RT_RETENTION_DAYS`（默认 7 天），批 5000、单 tick 最多 20 批，
+  `SKIP LOCKED`；不再立即回收过期行，消除「物理删除抢在过期撤销 + 监控更新之前」的竞态。
+- **过期撤销批处理**：`AuthRefreshRepositoryService.revokeExpiredTokensBatch`（单语句
+  `UPDATE ... WHERE id IN (SELECT ... LIMIT 1000 FOR UPDATE SKIP LOCKED)`）；shared service
+  循环到不足一批 / 20 批上限，只动 `revoked=false`，返回 `id/userId/deviceId/sessionId`。
+- **新增任务**：`purgeOrphanAuthSessions`（04:10，无 RT 行且 `createdAt` >1 小时的
+  `AUTH:SESSIONS:*`；先读后删）、`reportLegacyRtRows`（04:20，只读计数）、
+  `purgeAuthLogs`（04:30，system 事务 + 批 5000）、`auditClientPolicyRows`（04:40，只读）。
+- **运行器**：`AppTechCacheCleanupTaskRunnerService`（`libs/cache`）统一锁 / 计时 /
+  连续失败计数 / `AUTH:CLEANUP:<job>` 记录（裸键，TTL 30 天）；`useLock=false` 供已有外层锁
+  的任务复用。失败不抛出，`failed` + `consecutiveFailures` 暴露，下一 tick 重试。
+- **指标**：新增 5 个 `walnut_auth_cleanup_*` Gauge（`job` 标签，固定任务集）；
+  worker 写 Redis、api `/internal/metrics` 的 `beforeRender` 读回并 set Gauge。
+- **PG RETURNING 形状归一**：`extractPgReturningRows`（`libs/utils`）修正
+  `DataSource.query` 返回 `[rows, rowCount]` 时 `.length` 恒为 2 的误报。
+- **配置**：`AUTH_RT_RETENTION_DAYS` / `AUTH_LOG_RETENTION_DAYS` / `AUTH_CLEANUP_DRY_RUN`
+  的纯函数解析在 `libs/const/src/app/cleanup.ts`（K6 在途期间不改 `libs/config`；后续可
+  以本文件为默认值来源接入 `app.config.ts`）。`turbo.json` 已声明这三个 env。
+- **runbook**：§5.5.5 已回写任务表、窗口、`AUTH:CLEANUP:*` 记录形状、dry-run 范围与
+  RLS / 锁 / 恢复步骤。
+
+### 决策
+
+1. RT purge 与过期撤销沿用既有 `cronLock`（锁键名不变，滚动升级期间新旧实例互斥）；
+   新增任务由 runner 直接抢锁。锁被占返回 `null`，不写指标、不伪装成 0 行。
+2. dry-run 只对新增清理任务生效（孤儿 / 日志）；RT purge 与过期撤销沿用既有行为
+   （§4.2 口径）。只读任务始终只报告。
+3. 孤儿会话清扫先读完「年龄 + RT 存在性」再统一 UNLINK；`createdAt` 缺失 / 键形不符
+   保守跳过。RT 存在性按 uuid 比较（sid 32-hex ↔ uuid 连字符）。
+4. legacy 行不自动回填（刷新链已回填 + 绝对 TTL 自然淘汰）；策略脏行不自动修复
+   （哪一行为权威需要业务决策）。
+5. `sys_log_auth` 删除必须走 `runInWalnutSystemTransaction`；测试用真实 PG 证明池级
+   DELETE 会被 RLS 过滤成 0 行。
+6. 清理动作不写 `sys_log_auth`（登录审计），只写 `[CleanupTaskLog]` 与指标。
+
+### 验证（2026-12-13）
+
+- `pnpm -C apps/server test`：全量单测 290 文件 / 2571 通过（含本批新增/扩展 10 文件 54 用例）。
+- `pnpm exec vitest run --config apps/api/vitest.config.integration.ts`（真实 PG + Redis）：
+  `auth-cleanup.pg.int-spec.ts` 10/10、`pg.purge.int-spec.ts` 2/2、
+  `auth.refresh-token.pg.int-spec.ts` 9/9。
+  覆盖：保留窗口边界、两次执行幂等、锁互斥（并发一次执行一次 null）、失败计数 +1/成功归零、
+  dry-run 0 写、RLS system 事务、策略脏行只读、指标读回；未执行 FLUSHDB/FLUSHALL。
+- `pnpm -C apps/server types:check` 通过；本批改动文件 ESLint / oxfmt 通过
+  （全仓 lint 的告警来自并行在途的 K6 文件，不归因本批）。
+- 文档门禁：`lint:docs-refs` / `lint:doc-ts` / `lint:doc-budget` 通过；`pnpm walnut build:docs`
+  的 VitePress 构建（含死链校验）成功，末尾 `vite-plugin-pagefind` 调 `npx pagefind` 时因本机
+  runner 解析不到安装路径失败 —— 与 B0 记录的既有环境问题相同，不是文档死链。
+
+### 遗留
+
+| ID         | 级别 | 处理 | 说明                                                                                              |
+| ---------- | ---- | ---- | ------------------------------------------------------------------------------------------------- |
+| R3-B2-W-01 | P3   | 登记 | 三个 env 未写入 `env-encrypted` 模板（密文由密钥所有者重加密）                                    |
+| R3-B2-W-02 | P3   | 登记 | `walnut_auth_sessions_active` 的 60s 采集仍未接（B0-W-01，非本批范围）                            |
+| R3-B2-W-03 | P3   | 登记 | `auth_refresh_token (expired_at) WHERE revoked=false` 部分索引未加；当前量级可用 `idx_rt_expired` |
+| R3-B2-W-04 | P3   | B4   | `audit-metrics.md` / `token-session.md` 的操作页拆分与指标文档回写在 B4                           |

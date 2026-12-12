@@ -182,6 +182,48 @@ describe('/internal/metrics 挂载契约', () => {
     expect(String(ok.body)).not.toContain(VALID_TOKEN)
   })
 
+  it('beforeRender 在 render 之前调用（清理指标 Redis 读回）', async () => {
+    const metrics = new MetricsService()
+    const order: string[] = []
+    vi.spyOn(metrics, 'render').mockImplementation(async () => {
+      order.push('render')
+      return ''
+    })
+
+    const { app, invoke } = createFakeApp()
+    mountMetricsRoute(app, {
+      enabled: true,
+      token: VALID_TOKEN,
+      metrics: () => metrics,
+      beforeRender: async () => {
+        order.push('beforeRender')
+      },
+    })
+
+    await invoke('GET', { authorization: `Bearer ${VALID_TOKEN}` })
+
+    expect(order).toEqual(['beforeRender', 'render'])
+  })
+
+  it('beforeRender 失败 → 仍渲染本进程指标（200，不 500）', async () => {
+    const metrics = new MetricsService()
+
+    const { app, invoke } = createFakeApp()
+    mountMetricsRoute(app, {
+      enabled: true,
+      token: VALID_TOKEN,
+      metrics: () => metrics,
+      beforeRender: async () => {
+        throw new Error('redis blip')
+      },
+    })
+
+    const ok = await invoke('GET', { authorization: `Bearer ${VALID_TOKEN}` })
+
+    expect(ok.status).toBe(200)
+    expect(String(ok.body)).toContain('# TYPE walnut_process_cpu_user_seconds_total counter')
+  })
+
   it('非 GET → 405 + Allow: GET（不进入渲染）', async () => {
     const metrics = new MetricsService()
     const render = vi.spyOn(metrics, 'render')

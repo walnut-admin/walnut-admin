@@ -11,6 +11,7 @@ import { NestFactory, Reflector } from '@nestjs/core'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import { apiReference } from '@scalar/nestjs-api-reference'
 import { AppTechRedisService } from '@walnut-server/cache'
+import { legacyAuthEnvWarnings } from '@walnut-server/config/utils/auth-enforce'
 import {
   authRuntimeWarnings,
   formatAuthRuntimeSummary,
@@ -19,7 +20,11 @@ import { formatJwtKeyRingSummary } from '@walnut-server/config/utils/jwt-key-rin
 import { WalnutAdminConstAppEnv, WalnutAdminEnv } from '@walnut-server/const/app/env'
 import { WalnutPGConnectionName } from '@walnut-server/db'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
-import { MetricsService } from '@walnut-server/observability'
+import {
+  AuthMetricsService,
+  collectAuthCleanupMetrics,
+  MetricsService,
+} from '@walnut-server/observability'
 import { JwtKeyRingService } from '@walnut-server/token'
 
 import { getAllConstraints } from '@walnut-server/utils/response'
@@ -48,13 +53,16 @@ async function bootstrap() {
   const env = configService.get<string>('NODE_ENV')!
 
   // 强制开关的生效值与来源必须启动可见（grep `[AuthConfig]`），且不含任何 secret。
-  // prod 未显式设置只 warn（D-1 退化方案）—— 发布检查清单据此人工核对。
+  // K6：旧 env 已删除，出现即忽略 + warn（部署方需从 env 文件删除）。
   const authConfig = configService.get<IWalnutAuthConfig>('auth')
   if (authConfig !== undefined) {
     console.log(formatAuthRuntimeSummary(authConfig, { nodeEnv: env }))
     for (const warning of authRuntimeWarnings(authConfig, { nodeEnv: env })) {
       console.warn(warning)
     }
+  }
+  for (const warning of legacyAuthEnvWarnings(process.env)) {
+    console.warn(warning)
   }
 
   // 2A：JWT key ring 的启动可见面（grep `[AuthKeys]`）。只打印 kid 列表与保留期提示，
@@ -108,6 +116,14 @@ async function bootstrap() {
     enabled: metricsConfig?.enabled === true,
     token: metricsConfig?.token,
     metrics: () => app.get(MetricsService),
+    // R3-B2：清理任务跑在 worker（无 HTTP 端点），结果写 `AUTH:CLEANUP:*`；
+    // api 每次 scrape 前读回并 set Gauge。Redis 抖动只跳过本次刷新。
+    beforeRender: async () => {
+      await collectAuthCleanupMetrics(
+        app.get(AppTechRedisService).getClient(),
+        app.get(AuthMetricsService),
+      )
+    },
   })
 
   if (metricsMounted) {

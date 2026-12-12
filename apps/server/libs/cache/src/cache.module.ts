@@ -8,6 +8,7 @@ import { AppTechCacheCronLockService } from './service/cache.cron-lock'
 import { AppTechCacheLockService } from './service/cache.lock'
 import { AppTechCacheRsaService } from './service/cache.rsa'
 import { AppTechCacheCapService } from './service/cap.cache'
+import { AppTechCacheCleanupTaskRunnerService } from './service/cleanup-task.runner'
 import { AppTechCacheDeviceService } from './service/device.cache'
 import { AppTechCacheMfaService } from './service/mfa.cache'
 import { AppTechCacheOpaqueService } from './service/opaque.cache'
@@ -38,6 +39,7 @@ import { AppTechCacheVerifyCodeService } from './service/verifyCode.cache'
     AppTechCacheCapService,
     AppTechCacheDeviceService,
     AppTechCacheCronLockService,
+    AppTechCacheCleanupTaskRunnerService,
   ],
   exports: [
     AppTechCacheService,
@@ -53,6 +55,7 @@ import { AppTechCacheVerifyCodeService } from './service/verifyCode.cache'
     AppTechCacheCapService,
     AppTechCacheDeviceService,
     AppTechCacheCronLockService,
+    AppTechCacheCleanupTaskRunnerService,
   ],
 })
 export class AppTechCacheModule {}

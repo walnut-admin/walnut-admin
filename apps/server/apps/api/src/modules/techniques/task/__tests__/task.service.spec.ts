@@ -33,6 +33,21 @@ function createHarness() {
     async (_taskName: string, _ttlSeconds: number, fn: () => Promise<unknown>) => fn(),
   )
 
+  // R3-B2：runner 在既有外层锁内以 useLock=false 运行，只计时 / 记指标
+  const run = vi.fn(async (options: { task: () => Promise<number> }) => {
+    const lastDeleted = await options.task()
+    return {
+      job: 'deleteExpiredRefreshToken',
+      lastRunAt: Date.now(),
+      lastSuccessAt: Date.now(),
+      lastDeleted,
+      lastDurationMs: 1,
+      consecutiveFailures: 0,
+      dryRun: false,
+      failed: false,
+    }
+  })
+
   const service = new AppTechTasksService(
     appSettingRepo as never,
     localeSharedService as never,
@@ -42,11 +57,13 @@ function createHarness() {
     appMonitorUserSharedService as never,
     sysUserMfaSharedService as never,
     { runExclusive } as never,
+    { run } as never,
   )
 
   return {
     service,
     runExclusive,
+    run,
     appSettingRepo,
     localeSharedService,
     authRefreshSharedService,

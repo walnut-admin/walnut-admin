@@ -101,21 +101,33 @@ describe('AuthRefreshTokenPgPurgeService (on real PG)', () => {
     ).toBe(true)
   })
 
-  it('purgeExpiredRefreshTokens：只删过期行，未过期（活跃）行保留', async () => {
-    const expiredAgo2h = `purge-expired-2h-${seed}`
-    const expiredAgo1min = `purge-expired-1m-${seed}`
+  it('purgeExpiredRefreshTokens：只删保留窗口外的行；窗口内过期行与现役行保留', async () => {
+    // R3-B2：保留窗口默认 7 天 —— 1 小时前过期的行仍在窗口内，留给
+    // deleteExpiredRefreshToken 标撤销 / 更新监控；8 天 / 9 天前才物理回收。
+    const expiredAgo8d = `purge-expired-8d-${seed}`
+    const expiredAgo9d = `purge-expired-9d-${seed}`
+    const expiredAgo1h = `purge-expired-1h-${seed}`
     const liveIn7d = `purge-live-${seed}`
 
-    await insertRefreshToken(expiredAgo2h, new Date(Date.now() - 2 * 3600_000).toISOString(), true)
-    await insertRefreshToken(expiredAgo1min, new Date(Date.now() - 60_000).toISOString(), true)
+    await insertRefreshToken(
+      expiredAgo8d,
+      new Date(Date.now() - 8 * 24 * 3600_000).toISOString(),
+      true,
+    )
+    await insertRefreshToken(
+      expiredAgo9d,
+      new Date(Date.now() - 9 * 24 * 3600_000).toISOString(),
+      true,
+    )
+    await insertRefreshToken(expiredAgo1h, new Date(Date.now() - 3600_000).toISOString(), true)
     await insertRefreshToken(liveIn7d, new Date(Date.now() + 7 * 24 * 3600_000).toISOString())
 
     const purged = await purgeService.purgeExpiredRefreshTokens()
 
-    // 集成库只有本轮播种的数据（globalSetup drop 后重建），过期行恰好 2 条
-    expect(purged).toBe(2)
-    expect(await countTokens(expiredAgo2h)).toBe(0)
-    expect(await countTokens(expiredAgo1min)).toBe(0)
+    expect(purged).toBeGreaterThanOrEqual(2)
+    expect(await countTokens(expiredAgo8d)).toBe(0)
+    expect(await countTokens(expiredAgo9d)).toBe(0)
+    expect(await countTokens(expiredAgo1h)).toBe(1)
     expect(await countTokens(liveIn7d)).toBe(1)
   })
 })

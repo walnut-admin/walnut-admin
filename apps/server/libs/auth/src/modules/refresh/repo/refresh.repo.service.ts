@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { IWalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
 import { WalnutPGConnectionName } from '@walnut-server/db'
+import { extractPgReturningRows } from '@walnut-server/utils/pg-query-result'
 import { DataSource, LessThan, MoreThan } from 'typeorm'
 
 import { AuthRefreshTokenEntity } from '../entity/refresh-token.entity'
@@ -165,11 +166,69 @@ export class AuthRefreshRepositoryService {
 
   /**
    * @description find expired refresh tokens（expired_at < now，idx_rt_expired 通道）
+   * R3-B2：只取 `revoked = false`（已撤销行不再重复保存）+ 批量上限；批处理消费方
+   * 应使用 `revokeExpiredTokensBatch`（单语句 UPDATE + SKIP LOCKED）。
    */
-  async findExpiredTokens(now: Date) {
+  async findExpiredTokens(now: Date, limit = 1000) {
     return this.getRepository().find({
-      where: { expiredAt: LessThan(now) },
+      where: { revoked: false, expiredAt: LessThan(now) },
+      order: { expiredAt: 'ASC' },
+      take: limit,
     })
+  }
+
+  /**
+   * 过期行批量标撤销（R3-B2）：UPDATE ... SKIP LOCKED；判据只用 DB now()；
+   * 返回被撤销行的最小字段集（monitor 在线态更新用）。
+   */
+  async revokeExpiredTokensBatch(
+    limit: number,
+  ): Promise<Array<{ id: string; userId: string; deviceId: string; sessionId: string | null }>> {
+    const rawResult: unknown = await this.dataSource.query(
+      `UPDATE auth_refresh_token
+          SET revoked = true
+        WHERE id IN (
+          SELECT id
+            FROM auth_refresh_token
+           WHERE revoked = false
+             AND expired_at < now()
+           ORDER BY expired_at
+           LIMIT $1::int
+           FOR UPDATE SKIP LOCKED
+        )
+        RETURNING id, user_id, device_id, session_id`,
+      [limit],
+    )
+
+    const rows = extractPgReturningRows<{
+      id: string
+      user_id: string
+      device_id: string
+      session_id: string | null
+    }>(rawResult)
+
+    return rows.map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      deviceId: row.device_id,
+      sessionId: row.session_id,
+    }))
+  }
+
+  /**
+   * legacy `session_id IS NULL` 行计数（R3-B2 只读报告）：
+   * 分成现役（未过期）/ 已过期两桶，供日志与指标判断「还剩多少、是否该告警」。
+   * 不做任何回填（刷新链已在回填，绝对 TTL 会让 legacy 行自然淘汰）。
+   */
+  async countLegacyRows(): Promise<{ active: number; expired: number }> {
+    const rows: Array<{ active: number; expired: number }> = await this.dataSource.query(
+      `SELECT count(*) FILTER (WHERE expired_at > now())::int AS active,
+              count(*) FILTER (WHERE expired_at <= now())::int AS expired
+         FROM auth_refresh_token
+        WHERE session_id IS NULL`,
+    )
+
+    return rows[0] ?? { active: 0, expired: 0 }
   }
 
   /**

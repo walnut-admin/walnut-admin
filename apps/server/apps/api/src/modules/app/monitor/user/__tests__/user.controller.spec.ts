@@ -33,9 +33,7 @@ interface IVerifiedTokenPayload {
   sid: string
 }
 
-function createController(
-  options: { session?: Record<string, unknown> | null; realmEnforced?: boolean } = {},
-) {
+function createController(options: { session?: Record<string, unknown> | null } = {}) {
   const updateState = vi.fn<
     (deviceId: string, dto: Record<string, unknown>, em: EntityManager) => Promise<boolean>
   >(async () => true)
@@ -45,7 +43,6 @@ function createController(
   const getAuthSessionRecord = vi.fn(async () => options.session ?? null)
   const isVersionCurrent = vi.fn(async () => true)
   const getLiveSnapshot = vi.fn(async () => null)
-  const isRealmEnforced = vi.fn(() => options.realmEnforced === true)
 
   const controller = new AppMonitorUserController(
     { updateState } as unknown as AppMonitorUserService,
@@ -53,22 +50,13 @@ function createController(
     { getAuthSessionRecord } as unknown as AuthSessionService,
     { isVersionCurrent, getLiveSnapshot } as unknown as AppTechCacheAuthzService,
     {
-      isClientEnforced: () => false,
       isShareTokenAllowed: async () => false,
-      isRealmEnforced,
       resolve: async () => ({ status: true }),
     } as unknown as AuthClientPolicyService,
-    new AuthPolicyService({
-      get: (key: string) =>
-        key === 'auth.client.realmEnforce'
-          ? options.realmEnforced === true
-          : key === 'auth.client.clientEnforce'
-            ? false
-            : undefined,
-    } as never),
+    new AuthPolicyService(),
   )
 
-  return { controller, updateState, verifyAccessToken, getAuthSessionRecord, isRealmEnforced }
+  return { controller, updateState, verifyAccessToken, getAuthSessionRecord }
 }
 
 function requestWith(authorization?: string) {
