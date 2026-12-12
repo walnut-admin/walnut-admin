@@ -132,6 +132,11 @@ jobs:
       - name: Tests (affected)
         run: pnpm exec turbo run test --affected
 
+      # 清单必须与源码同提交：auth:manifest 幂等（同 digest 沿用 generatedAt），
+      # 生成后 git diff 非空即说明源码改了但清单没重新生成。turbo 缓存不能替代这条。
+      - name: Auth admission manifest freshness
+        run: pnpm walnut auth:manifest && git diff --exit-code -- apps/server/auth-admission-coverage.json
+
       # 文档站构建顺带做死链校验（VitePress 内置；`ignoreDeadLinks` 已从 true 收窄成
       # 「冻结语料 + 尚未编写的组件页」白名单）。跑在 CI 而不是 local pre-push：约 40s，
       # 且只对文档改动有意义。
