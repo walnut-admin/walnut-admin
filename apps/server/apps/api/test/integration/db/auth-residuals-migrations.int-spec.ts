@@ -271,6 +271,10 @@ describe('179352 回退护栏：down 不静默删数据', () => {
 
   it('策略种子行被改成显式配置 → 明确失败', async () => {
     await expectDownRejected(async (runner) => {
+      // 共享库可能已有其它 spec 留下的 admin-mobile 审计/RT 行；down 先查它们再查
+      // policy，不清理就到不了本用例的目标分支。同事务清理且回滚会恢复，不污染共享库。
+      await runner.query(`DELETE FROM sys_log_auth WHERE client_type = 'admin-mobile'`)
+      await runner.query(`DELETE FROM auth_refresh_token WHERE client_type = 'admin-mobile'`)
       await runner.query(
         `UPDATE auth_client_policy SET max_sessions = 7 WHERE client_type = 'admin-mobile'`,
       )
