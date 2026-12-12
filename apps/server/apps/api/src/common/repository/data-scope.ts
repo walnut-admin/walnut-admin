@@ -8,7 +8,11 @@ import {
   AppSettingEntity,
   SharedAreaEntity,
 } from '@walnut-server/app-domain'
-import { AuthClientPolicyEntity, AuthRefreshTokenEntity } from '@walnut-server/auth'
+import {
+  AuthClientPolicyEntity,
+  AuthDeviceKeyEntity,
+  AuthRefreshTokenEntity,
+} from '@walnut-server/auth'
 import {
   SysUserDeviceEntity,
   SysUserEntity,
@@ -144,6 +148,11 @@ export const WALNUT_DATA_SCOPE_EXEMPT_ENTITIES: ReadonlyArray<IWalnutAdminDataSc
     entity: AuthRefreshTokenEntity,
     reason:
       '登录会话表：auth 链路（refresh/revoke/purge）在请求上下文之外读写，纳入 scope 会断登录',
+  },
+  {
+    entity: AuthDeviceKeyEntity,
+    reason:
+      '桌面设备密钥是安全面系统表：批准验签在票据状态机内按 keyId + deviceId 点查（此时没有行级业务归属语义），注册 / 轮换 / 吊销只由 auth 模块系统通道读写；纳入 scope 会把设备身份绑到用户行级视界上',
   },
   {
     entity: AuthClientPolicyEntity,

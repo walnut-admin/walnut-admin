@@ -1,14 +1,36 @@
 import { Module } from '@nestjs/common'
+import { TypeOrmModule } from '@nestjs/typeorm'
+import { WalnutPGConnectionName } from '@walnut-server/db'
+import { AuthSharedModule } from '../shared/shared.module'
+import { AuthDeviceKeyRepositoryService } from './device-key.repo'
+import { AuthDeviceKeyEntity } from './entity/device-key.entity'
+import { LoginIntentQrService } from './login-intent.qr.service'
+import { LoginIntentSettingService } from './login-intent.setting.service'
 import { LoginIntentTicketService } from './login-intent.ticket.service'
 
 /**
- * Login intent 纯状态机的最小装配。
- * Redis 依赖来自 `@global` 的 `AppTechCacheModule`（与其它 auth 子模块同款），所以只声明 provider；
- * 不挂 controller / DTO / Guard / 限流 / 审计 —— HTTP 端点批另建模块并从本模块导出的 service 取能力。
+ * Login intent：纯 Redis 状态机 + QR 端点编排 + 设备密钥数据面。
+ * TicketService 无 HTTP；SettingService 管 `app.auth.qrcode`（未配置 / 0 → 50301）；
+ * QrService 做 realm 显式校验 / 错误码映射 / exchange 签发；设备密钥仓库只做数据访问。
+ * 签发依赖来自 AuthSharedModule；controller / DTO 留 app（swagger 注册序与 guard 组合根）。
  */
 @Module({
+  imports: [
+    TypeOrmModule.forFeature([AuthDeviceKeyEntity], WalnutPGConnectionName),
+    AuthSharedModule,
+  ],
   controllers: [],
-  providers: [LoginIntentTicketService],
-  exports: [LoginIntentTicketService],
+  providers: [
+    LoginIntentTicketService,
+    LoginIntentSettingService,
+    LoginIntentQrService,
+    AuthDeviceKeyRepositoryService,
+  ],
+  exports: [
+    LoginIntentTicketService,
+    LoginIntentSettingService,
+    LoginIntentQrService,
+    AuthDeviceKeyRepositoryService,
+  ],
 })
 export class AuthLoginIntentModule {}
