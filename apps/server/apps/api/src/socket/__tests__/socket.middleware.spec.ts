@@ -190,6 +190,10 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
       fingerprint: 'spec-fingerprint',
       // 收口：sid 供「按会话撤销」精确断开；缺失时为空串（旧 AT）
       sid: 'spec-sid',
+      // R3-B1：reconcile 用的授权版本 / realm / clientType（旧 AT 缺省值在此落盘）
+      av: 0,
+      realm: 'admin',
+      ct: 'admin-web',
     })
     expect(getSession).toHaveBeenCalledWith('spec-user', 'spec-device-id', 'spec-sid')
   })

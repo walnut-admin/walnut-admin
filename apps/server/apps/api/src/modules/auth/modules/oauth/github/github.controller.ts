@@ -1,5 +1,16 @@
 import type { IWalnutAdminSseClientData, IWalnutAdminSseOAuthPayload } from '@walnut/contract/sse'
-import { Controller, Get, Logger, Param, Req, Request, Res, Sse, UseGuards } from '@nestjs/common'
+import {
+  Controller,
+  Get,
+  Logger,
+  Optional,
+  Param,
+  Req,
+  Request,
+  Res,
+  Sse,
+  UseGuards,
+} from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 
 import { ApiOkResponse, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger'
@@ -50,6 +61,7 @@ import {
 import { WalnutAdminSseEvents } from '@walnut/contract/sse'
 import { I18n, I18nContext } from 'nestjs-i18n'
 import { OAUTH_DONE_HTML } from '../oauth-done.page'
+import { OAuthSseBridgeService } from '../shared/oauth-sse-bridge.service'
 import { OAuthGitHubGuard } from './github.guard'
 
 @Controller(AuthRoutes.OAUTH_GITHUB)
@@ -73,6 +85,8 @@ export class OAuthGithubController {
     private readonly userIdentitySharedService: SysUserIdentitySharedService,
     private readonly oauthStateService: OAuthStateService,
     private readonly logAuthSharedService: SysLogAuthSharedService,
+    // R3-B1：跨实例 SSE 投递。@Optional 让旧单测只构造前 8 个参数（无跨实例面）。
+    @Optional() private readonly oauthSseBridge?: OAuthSseBridgeService,
   ) {}
 
   private readonly oauthUrl = 'https://github.com/login/oauth/authorize'
@@ -237,6 +251,10 @@ export class OAuthGithubController {
           `oauth github callback succeeded but nobody is listening on the device channel`,
         )
       }
+
+      // R3-B1：写 Redis 30s 结果键 + 广播 hash（SSE 连接可能在另一个实例）。
+      // fire-and-forget：Redis 抖动不能拖慢/污染回调结果页；方法内部已兜住异常。
+      void this.oauthSseBridge?.publishResult(sseClientId, successPayload)
     } catch (exception) {
       const errMsg = exception instanceof Error ? exception.message : 'business.auth.authFailed'
       const translatedMsg: string = i18n.t(errMsg, { lang })
@@ -271,6 +289,9 @@ export class OAuthGithubController {
       // 只留投递结果。
       const delivered = this.sseService.sendToClient(sseClientId, errorPayload)
       this.logger.warn(`oauth github callback failed: sse delivered=${delivered}`)
+
+      // 失败结果同样跨实例投递（SSE 可能在另一个实例；载荷不含凭据）
+      void this.oauthSseBridge?.publishResult(sseClientId, errorPayload)
     }
 
     // 成功 / 失败都返回同一个静态页（真实结果已走 SSE；页面只负责关闭弹窗）

@@ -28,6 +28,7 @@ import { OAuthGiteeController } from './modules/oauth/gitee/gitee.controller'
 import { OAuthGiteeGuard } from './modules/oauth/gitee/gitee.guard'
 import { OAuthGithubController } from './modules/oauth/github/github.controller'
 import { OAuthGitHubGuard } from './modules/oauth/github/github.guard'
+import { OAuthSseBridgeService } from './modules/oauth/shared/oauth-sse-bridge.service'
 import { AuthOpaqueAdminController } from './modules/opaque/admin/opaque.admin.controller'
 import { AuthOpaqueUserController } from './modules/opaque/user/opaque.user.controller'
 import { AuthOpaqueUserGuard } from './modules/opaque/user/opaque.user.guard'
@@ -109,6 +110,8 @@ import { WechatController } from './modules/wechat/wechat.controller'
     AuthOpaqueLoginThrottleGuard,
     // B4：app realm 账号密码登录的 passport mixin guard
     AppPasswordGuard,
+    // R3-B1：OAuth 登录结果的跨实例 SSE 投递（写 Redis 30s 结果键 + 总线 hash 通知）
+    OAuthSseBridgeService,
   ],
 })
 export class AuthHttpModule {}

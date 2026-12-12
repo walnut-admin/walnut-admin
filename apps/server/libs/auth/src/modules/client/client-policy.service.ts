@@ -1,3 +1,4 @@
+import type { IWalnutAdminAuthClientPolicyChangedEvent } from '@walnut-server/const/app/event'
 import type {
   IWalnutAdminClientPolicy,
   IWalnutAdminClientPolicyFieldSources,
@@ -11,7 +12,9 @@ import type { EntityManager } from 'typeorm'
 import type { IClientPolicyEnvResolution, IClientPolicyEnvValue } from './client-policy.env'
 import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import { AuthMetricsService } from '@walnut-server/observability'
+import { OnEvent } from '@nestjs/event-emitter'
+import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
+import { AuthEventBusService, AuthMetricsService } from '@walnut-server/observability'
 import {
   CLIENT_POLICY_MAX_SESSIONS_MAX,
   CLIENT_POLICY_MAX_SESSIONS_MIN,
@@ -86,6 +89,8 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     // R3-B0：policy 缓存命中 / 未命中 / 读失败（表缺失等）计数。
     // @Optional：纯单测只构造前两个参数，不装观测模块时静默跳过。
     @Optional() private readonly authMetrics?: AuthMetricsService,
+    // R3-B1：跨实例失效（after-commit 写路径 emit；订阅端清本进程 Map）。
+    @Optional() private readonly eventBus?: AuthEventBusService,
   ) {}
 
   /** 启动时打印每端生效值 + 来源（表/查询失败不阻断启动） */
@@ -306,6 +311,36 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       return
     }
     this.cache.clear()
+  }
+
+  /**
+   * 清本进程缓存并广播到其他实例（R2 写路径 after-commit 的唯一出口）。
+   * 本进程立即生效；远端订阅 `event.auth.client_policy.changed` 后同样清 Map，
+   * 下一次 resolve 回源 DB —— 没有总线时远端最多等 60s TTL。
+   */
+  invalidateAndPublish(realm?: IWalnutAdminRealm, clientType?: IWalnutAdminClientType): void {
+    this.invalidate(realm, clientType)
+
+    this.eventBus?.emit(
+      'auth.client_policy.changed',
+      clientType === undefined ? {} : { clientType },
+    )
+  }
+
+  /**
+   * 跨实例策略失效：缺省 / 非法 clientType 都按「整表失效」保守处理（宁可多清一次，
+   * 不可漏清导致远端继续用旧策略 60s）。
+   */
+  @OnEvent(WalnutAdminConstAppEvent.AUTH_CLIENT_POLICY_CHANGED)
+  handleClientPolicyChanged(payload: IWalnutAdminAuthClientPolicyChangedEvent): void {
+    const clientType = payload.clientType
+
+    if (clientType !== undefined && isWalnutAdminClientType(clientType)) {
+      this.invalidate(getRealmByClientType(clientType), clientType)
+      return
+    }
+
+    this.invalidate()
   }
 
   /** 读库：行 + 同 realm 行；失败按「无行」处理（不阻断登录） */

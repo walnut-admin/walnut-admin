@@ -372,3 +372,113 @@ describe('准入 observe 指标（K1）：只允许枚举标签', () => {
     expect(rendered).not.toContain('DROP TABLE')
   })
 })
+
+describe('事件总线 / reconcile 指标（R3-B1）：固定枚举，禁止敏感值', () => {
+  it('发布 / 接收 / lag / reconnect 计数；未知 type 归一 unknown', async () => {
+    const metrics = new MetricsService()
+    const auth = new AuthMetricsService(metrics)
+
+    auth.setEventBusUp(true)
+    auth.recordEventBusPublish({ type: 'auth.session.revoked', result: 'ok' })
+    auth.recordEventBusPublish({ type: 'user@example.com', result: 'failure' })
+    auth.recordEventBusReceive({ type: 'auth.session.revoked', result: 'ok' })
+    auth.recordEventBusReceive({ type: 'auth.session.revoked', result: 'duplicate' })
+    auth.recordEventBusReceive({ type: 'auth.not-real', result: 'unknown' })
+    auth.observeEventBusLag({ type: 'auth.session.revoked', seconds: -1 })
+    auth.recordEventBusReconnect()
+
+    const up = (await metrics
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.eventBusUp)
+      ?.get()) as { values: Array<{ value: number }> }
+    expect(up.values[0]?.value).toBe(1)
+
+    const publish = (await metrics
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.eventBusPublish)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    expect(publish.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          labels: { type: 'auth.session.revoked', result: 'ok' },
+          value: 1,
+        }),
+        expect.objectContaining({ labels: { type: 'unknown', result: 'failure' }, value: 1 }),
+      ]),
+    )
+
+    const receive = (await metrics
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.eventBusReceive)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    expect(receive.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          labels: { type: 'auth.session.revoked', result: 'ok' },
+          value: 1,
+        }),
+        expect.objectContaining({
+          labels: { type: 'auth.session.revoked', result: 'duplicate' },
+          value: 1,
+        }),
+        expect.objectContaining({ labels: { type: 'unknown', result: 'unknown' }, value: 1 }),
+      ]),
+    )
+
+    const lag = (await metrics
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.eventBusLag)
+      ?.get()) as {
+      values: Array<{ labels: Record<string, string>; metricName?: string; value: number }>
+    }
+    expect(lag.values).toEqual(
+      expect.arrayContaining([
+        // 负值截 0（sum = 0），count = 1；bucket 只关心存在
+        expect.objectContaining({
+          metricName: 'walnut_auth_event_bus_lag_seconds_sum',
+          labels: { type: 'auth.session.revoked' },
+          value: 0,
+        }),
+        expect.objectContaining({
+          metricName: 'walnut_auth_event_bus_lag_seconds_count',
+          labels: { type: 'auth.session.revoked' },
+          value: 1,
+        }),
+      ]),
+    )
+
+    const rendered = await metrics.render()
+    expect(rendered).not.toContain('user@example.com')
+    expect(rendered).not.toContain('auth.not-real')
+  })
+
+  it('socket reconcile 按固定 reason 计数；last_success 秒值可设置', async () => {
+    const metrics = new MetricsService()
+    const auth = new AuthMetricsService(metrics)
+
+    auth.recordSocketReconcile('session_missing')
+    auth.recordSocketReconcile('av_stale')
+    auth.recordSocketReconcile('error')
+    auth.recordSocketReconcile('user-controlled')
+    auth.setSocketReconcileLastSuccess(1_700_000_000)
+
+    const reconcile = (await metrics
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.socketReconcile)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    expect(reconcile.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ labels: { reason: 'session_missing' }, value: 1 }),
+        expect.objectContaining({ labels: { reason: 'av_stale' }, value: 1 }),
+        expect.objectContaining({ labels: { reason: 'error' }, value: 1 }),
+        expect.objectContaining({ labels: { reason: 'unknown' }, value: 1 }),
+      ]),
+    )
+
+    const lastSuccess = (await metrics
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.socketReconcileLastSuccess)
+      ?.get()) as { values: Array<{ value: number }> }
+    expect(lastSuccess.values[0]?.value).toBe(1_700_000_000)
+  })
+})

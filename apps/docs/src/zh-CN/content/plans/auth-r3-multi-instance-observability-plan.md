@@ -21,7 +21,7 @@
 
 | 项         | 值                                                                              |
 | ---------- | ------------------------------------------------------------------------------- |
-| 状态       | 计划；R3-B0 已实施（见文末「B0 实施记录」），B1-B4 未开始                       |
+| 状态       | 计划；R3-B0 / B1 / B2 已实施（见文末实施记录），B3-B4 未开始                    |
 | 基线       | `fcbf6e3b`（工作区有并行改动；本文不依赖未提交改动）                            |
 | 覆盖范围   | 服务端 Auth 域的跨实例一致性、指标、清理任务、多副本前置与运维 runbook          |
 | 交付物     | 本文件（唯一新增文档）；实施批次见 §6                                           |
@@ -1227,3 +1227,89 @@ R3-B4 收口
 | R3-B2-W-02 | P3   | 登记 | `walnut_auth_sessions_active` 的 60s 采集仍未接（B0-W-01，非本批范围）                            |
 | R3-B2-W-03 | P3   | 登记 | `auth_refresh_token (expired_at) WHERE revoked=false` 部分索引未加；当前量级可用 `idx_rt_expired` |
 | R3-B2-W-04 | P3   | B4   | `audit-metrics.md` / `token-session.md` 的操作页拆分与指标文档回写在 B4                           |
+
+## R3-B1 实施记录
+
+> 日期：2026-12-13。范围：§2 跨实例事件总线 + §2.5 socket reconcile + §2.6 OAuth SSE 跨实例投递 +
+> §3.2 的总线 / reconcile 指标。前置：R3-B0（Registry / 指标命名）。不实现 B3 的 CAP / appSettings / socket transports。
+
+### 交付
+
+- **事件总线**：`libs/observability/src/event-bus/`（types / config / service / module）+
+  `AuthEventBusService` 进 `ObservabilityModule`（@Global）。单通道
+  `${APP_CACHE_PREFIX}_AUTH_EVENTS_V1`（可被 `AUTH_EVENT_BUS_CHANNEL` 覆盖），信封
+  `{ v: 1, id, type, at, instanceId, payload }`；publisher / subscriber 两条独立 Redis 连接
+  （订阅连接不复用普通 client；也避免 cache ↔ observability 的模块环）。
+- **发布 / 订阅接线**：`AuthSessionService`（revokeSession / revokeSessionByClientType）、
+  `AppTechCacheAuthzService.bumpVersion`、`AuthClientPolicyService.invalidateAndPublish`
+  （R2 管理面 update / updateStatus after-commit 调用）统一走 `bus.emit`：先本地
+  `EventEmitter2`，再 fire-and-forget publish。未注入 bus 时回落原 `eventEmitter`（旧单测 /
+  无观测组合语义不变）；`AUTH_EVENT_BUS_ENABLED=false` 退化为纯进程内事件。
+- **订阅端**：解析失败（非法 JSON / 未知 v / 未知 type）只计数 + 按类型限频 warn；跳过自身
+  `instanceId`；`Map<id, expiry>` 去重（60s / 10k 上限）；收到后转成既有本地事件名
+  （`event.auth.session.revoked` 等），socket / policy 监听器零改动。
+- **socket reconcile**：`apps/api/src/socket/socket-reconcile.service.ts`（api-only，`SocketModule` 装配）。
+  默认 60s 扫描本进程 namespace，50 个一批并发；用握手写入的 `socket.data.av / realm / ct`
+  与 `AUTH:SESSIONS:*` / `AUTH:USER:VERSION` 比较，缺失 / 落后先 `FORCE_QUIT` 再 `disconnect(true)`；
+  读失败只记 `error` 不断开。总线重连成功后额外触发一次。
+  `AuthSessionService.getAuthSessionState()` 区分 `present / missing / error`（不把 Redis 故障伪装成 missing）。
+- **OAuth SSE 跨实例**：`OAuthSseBridgeService` + `AppTechSseService.sendToClientByHash` +
+  `hashSseClientId`。回调（github / gitee，成功与失败分支）先本地投递，再写
+  `AUTH:OAUTH:SSE:<sha256(clientId) 前 32 hex>`（TTL 30s）并广播 `{ channelHash }`；
+  各实例 `GETDEL` 后按 hash 匹配本地频道。总线不携带 AT / sessionKey。
+- **指标**：新增 `walnut_auth_event_bus_up` / `_publish_total{type,result}` /
+  `_receive_total{type,result}` / `_lag_seconds{type}` / `_reconnects_total`、
+  `walnut_auth_socket_reconcile_total{reason}` / `_last_success_timestamp_seconds`；
+  `type` 与 `reason` 均走固定枚举（非法值归一 `unknown`），标签白名单同步扩展。
+
+### 事件与载荷
+
+| type                         | 载荷                                | 发布点                                                           | 订阅点                                                |
+| ---------------------------- | ----------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------- |
+| `auth.session.revoked`       | `{ userId, deviceId?, sessionId? }` | `AuthSessionService.revokeSession` / `revokeSessionByClientType` | `SocketService.kickUserSockets`                       |
+| `auth.authz.version.bumped`  | `{ userId, version }`               | `AppTechCacheAuthzService.bumpVersion`（after-commit）           | `SocketService` 按 userId 断开                        |
+| `auth.client_policy.changed` | `{ clientType? }`（缺省 = 全部端）  | `AuthClientPolicyService.invalidateAndPublish`                   | `AuthClientPolicyService` 清 60s Map                  |
+| `auth.oauth.sse.ready`       | `{ channelHash }`                   | `OAuthSseBridgeService.publishResult`                            | `OAuthSseBridgeService` GETDEL + 本地投递             |
+| `app.setting.changed`        | `{ keys }`                          | **未发布**（B3 接线）                                            | 预留（B3 调 `invalidateMemoForExternalCacheRemoval`） |
+
+### 决策
+
+1. **总线服务自建 Redis 连接**，不复用 `AppTechRedisService`：SUBSCRIBE 模式占用连接；且
+   `cache` 已依赖 `observability`，反向 import cache 会形成模块环。
+2. **不新增 `POST /auth/client-policy/reload`**：R2 批次 A 已有完整策略 CRUD（update /
+   updateStatus）；跨实例失效直接接在 after-commit 的 `invalidateAndPublish`，过渡 reload
+   端点的需求已被 CRUD 覆盖。
+3. **`app.setting.changed` 只定义不发布**：属 B3 批次（依赖本批总线），避免把 appSettings
+   写路径改动混进 B1。
+4. **reconcile 只 api 装配**（`SocketModule`）；worker 走 `SocketCoreModule`，没有 namespace，
+   不注册常驻定时器。读失败不踢人：Redis 故障时 HTTP 已 fail-closed，socket 全断会让故障
+   面扩大。
+5. **OAuth SSE 结果键 30s / GETDEL**：与计划 §2.6 一致；控制器先本地投递，总线用
+   **`publishToPeers`（不本地 emit）** —— 否则本实例的 `@OnEvent` 监听器会先 GETDEL 掉结果键，
+   远端实例拿到空值。github / gitee 是当前仅有的 SSE 提供方（Google 不走 SSE）。
+6. **总线默认开启**：`AUTH_EVENT_BUS_ENABLED=false` 是回滚开关；关闭时本地事件仍生效，
+   HTTP / socket 的单实例语义不变。
+
+### 验证（2026-12-13）
+
+- 单测：`pnpm -C apps/server test` 全量 **293 文件 / 2604 通过（1 skipped）**；本批新增
+  `event-bus.spec.ts`（18）、`socket-reconcile.service.spec.ts`（7）、
+  `oauth-sse-bridge.service.spec.ts`（5），扩展 `auth.metrics.spec.ts`（2 个 describe）。
+- 双实例集成（真实 PG + 真实 Redis）：`multi-instance.auth.int-spec.ts` **8/8**
+  （跨实例踢人 / av 变更 / 策略失效 / OAuth SSE 投递 / 重复与乱序与未知版本 /
+  `CLIENT KILL TYPE pubsub` 重连 / reconcile 收敛 / 单实例本地撤销）。不执行 FLUSHDB / FLUSHALL；
+  运行后本 run 键残留 0。
+- `pnpm -C apps/server test:security`：9 文件 / 65 用例全绿（真实 HTTP + PG + Redis）。
+- `pnpm -C apps/server types:check` 通过；改动文件 ESLint / oxfmt 通过。
+- `pnpm walnut boundaries`：13086 文件 / 25 包，无问题。
+- 文档门禁：`lint:docs-refs` / `lint:doc-ts` / `lint:doc-budget` / `build:docs` 结果见本轮交付回复。
+
+### 遗留
+
+| ID         | 级别 | 处理 | 说明                                                                                                                                                          |
+| ---------- | ---- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R3-B1-W-01 | P2   | B3   | `app.setting.changed` 未发布；`AppTechCacheAppSettingsService` 尚未接总线失效                                                                                 |
+| R3-B1-W-02 | P2   | B3   | socket transports 固定 websocket / nginx 长连接超时未改；当前总线只解决撤销，不解决房间广播                                                                   |
+| R3-B1-W-03 | P3   | 登记 | 新 env（`AUTH_EVENT_BUS_*` / `INSTANCE_ID` / `APP_INSTANCE_ROLE` / `AUTH_SOCKET_RECONCILE_INTERVAL_MS`）未写入 `env-encrypted` 模板（密文由密钥所有者重加密） |
+| R3-B1-W-04 | P3   | 登记 | `CLIENT KILL TYPE pubsub` 只在集成演练使用；生产排障按 §5.5.2 的 `PUBSUB NUMSUB` 流程                                                                         |
+| R3-B1-W-05 | P3   | B4   | `audit-metrics.md` / `token-session.md` 的总线 / reconcile 叙述回写在 B4                                                                                      |

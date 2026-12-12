@@ -143,7 +143,8 @@ export class AuthClientPolicyAdminService {
     const afterVersion = await this.persist(resolved, dbPatch, expectedVersion, em)
 
     await runAfterCommit(async () => {
-      this.policyService.invalidate(undefined, clientType)
+      // R3-B1：本进程清缓存 + 广播其他实例（无总线时退化为各实例 60s TTL）
+      this.policyService.invalidateAndPublish(undefined, clientType)
       this.emitPolicyAudit({
         actor,
         clientType,
@@ -190,7 +191,8 @@ export class AuthClientPolicyAdminService {
     const afterVersion = await this.persist(resolved, { status }, expectedVersion, em, status)
 
     await runAfterCommit(async () => {
-      this.policyService.invalidate(undefined, clientType)
+      // R3-B1：本进程清缓存 + 广播其他实例（无总线时退化为各实例 60s TTL）
+      this.policyService.invalidateAndPublish(undefined, clientType)
       this.emitPolicyAudit({
         actor,
         clientType,

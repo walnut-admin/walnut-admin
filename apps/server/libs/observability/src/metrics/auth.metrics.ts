@@ -1,5 +1,12 @@
 import type { IAuthCleanupMetricRecord } from '@walnut-server/const/app/cleanup'
-import type { IAuthMetricSource, IAuthPolicyCacheResult } from './metrics.const'
+import type {
+  IAuthEventBusPublishResult,
+  IAuthEventBusReceiveResult,
+  IAuthEventBusType,
+  IAuthMetricSource,
+  IAuthPolicyCacheResult,
+  IAuthSocketReconcileReason,
+} from './metrics.const'
 import { Injectable } from '@nestjs/common'
 import {
   AUTH_CLEANUP_JOB_LIST,
@@ -10,16 +17,20 @@ import {
   isWalnutAdminRealm,
   WalnutAdminConstDecoratorLogAuthType,
 } from '@walnut/contract'
-import { Counter, Gauge } from 'prom-client'
+import { Counter, Gauge, Histogram } from 'prom-client'
 import {
   AUTH_ADMISSION_CODES,
   AUTH_ADMISSION_DECISIONS,
   AUTH_ADMISSION_REASONS,
   AUTH_ADMISSION_STAGES,
   AUTH_CLEANUP_JOBS,
+  AUTH_EVENT_BUS_PUBLISH_RESULTS,
+  AUTH_EVENT_BUS_RECEIVE_RESULTS,
+  AUTH_EVENT_BUS_TYPES,
   AUTH_METRIC_LABELS,
   AUTH_METRIC_NAMES,
   AUTH_SECURITY_ERROR_CODES,
+  AUTH_SOCKET_RECONCILE_REASONS,
 } from './metrics.const'
 import { MetricsService } from './metrics.service'
 
@@ -97,6 +108,33 @@ export function normalizeCleanupJob(value: string): string {
   return CLEANUP_JOBS.has(value) ? value : UNKNOWN
 }
 
+const EVENT_BUS_TYPES = new Set<string>(AUTH_EVENT_BUS_TYPES)
+const EVENT_BUS_PUBLISH_RESULTS = new Set<string>(AUTH_EVENT_BUS_PUBLISH_RESULTS)
+const EVENT_BUS_RECEIVE_RESULTS = new Set<string>(AUTH_EVENT_BUS_RECEIVE_RESULTS)
+const SOCKET_RECONCILE_REASONS = new Set<string>(AUTH_SOCKET_RECONCILE_REASONS)
+
+/** 总线事件类型：只接受信封枚举，非法值归一 `unknown` */
+export function normalizeEventBusType(value: string): IAuthEventBusType {
+  return EVENT_BUS_TYPES.has(value) ? (value as IAuthEventBusType) : UNKNOWN
+}
+
+/** 发布结果：ok / failure / timeout */
+export function normalizeEventBusPublishResult(value: string): IAuthEventBusPublishResult {
+  return EVENT_BUS_PUBLISH_RESULTS.has(value) ? (value as IAuthEventBusPublishResult) : 'failure'
+}
+
+/** 接收结果：ok / self / duplicate / unknown / invalid */
+export function normalizeEventBusReceiveResult(value: string): IAuthEventBusReceiveResult {
+  return EVENT_BUS_RECEIVE_RESULTS.has(value) ? (value as IAuthEventBusReceiveResult) : 'invalid'
+}
+
+/** reconcile 原因：session_missing / av_stale / error */
+export function normalizeSocketReconcileReason(
+  value: string,
+): IAuthSocketReconcileReason | 'unknown' {
+  return SOCKET_RECONCILE_REASONS.has(value) ? (value as IAuthSocketReconcileReason) : UNKNOWN
+}
+
 type LoginLabel = 'method' | 'realm' | 'client_type' | 'result'
 type SecurityErrorLabel = 'code' | 'scope'
 type RtReuseLabel = 'client_type'
@@ -106,6 +144,10 @@ type ActiveSessionsLabel = 'realm' | 'client_type'
 type AdmissionObserveLabel = 'stage' | 'reason' | 'decision'
 type AdmissionWouldDenyLabel = 'code'
 type ContextMissingLabel = 'stage'
+type EventBusPublishLabel = 'type' | 'result'
+type EventBusReceiveLabel = 'type' | 'result'
+type EventBusLagLabel = 'type'
+type SocketReconcileLabel = 'reason'
 
 /**
  * Auth 业务指标（R3-B0）。
@@ -131,6 +173,13 @@ export class AuthMetricsService {
   private readonly cleanupLastDuration: Gauge<'job'>
   private readonly cleanupConsecutiveFailures: Gauge<'job'>
   private readonly cleanupDryRun: Gauge<'job'>
+  private readonly eventBusUp: Gauge<string>
+  private readonly eventBusPublish: Counter<EventBusPublishLabel>
+  private readonly eventBusReceive: Counter<EventBusReceiveLabel>
+  private readonly eventBusLag: Histogram<EventBusLagLabel>
+  private readonly eventBusReconnects: Counter<string>
+  private readonly socketReconcile: Counter<SocketReconcileLabel>
+  private readonly socketReconcileLastSuccess: Gauge<string>
 
   constructor(private readonly metrics: MetricsService) {
     this.loginAttempts = new Counter({
@@ -231,6 +280,61 @@ export class AuthMetricsService {
       registers: [this.metrics.getRegistry()],
     })
 
+    this.eventBusUp = new Gauge({
+      name: AUTH_METRIC_NAMES.eventBusUp,
+      help: 'Cross-instance auth event bus subscriber state (1 = up, 0 = down)',
+      labelNames: [...AUTH_METRIC_LABELS.eventBusUp],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.eventBusPublish = new Counter({
+      name: AUTH_METRIC_NAMES.eventBusPublish,
+      help: 'Auth event bus publishes by type and result (ok / failure / timeout)',
+      labelNames: [...AUTH_METRIC_LABELS.eventBusPublish] as EventBusPublishLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.eventBusReceive = new Counter({
+      name: AUTH_METRIC_NAMES.eventBusReceive,
+      help: 'Auth event bus receives by type and result (ok / self / duplicate / unknown / invalid)',
+      labelNames: [...AUTH_METRIC_LABELS.eventBusReceive] as EventBusReceiveLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.eventBusLag = new Histogram({
+      name: AUTH_METRIC_NAMES.eventBusLag,
+      help: 'Auth event bus delivery lag in seconds (receive time minus envelope timestamp)',
+      labelNames: [...AUTH_METRIC_LABELS.eventBusLag] as EventBusLagLabel[],
+      buckets: [0.01, 0.05, 0.1, 0.5, 1, 5, 30],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.eventBusReconnects = new Counter({
+      name: AUTH_METRIC_NAMES.eventBusReconnects,
+      help: 'Auth event bus subscriber reconnects (ready after the first connection)',
+      labelNames: [...AUTH_METRIC_LABELS.eventBusReconnects],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.socketReconcile = new Counter({
+      name: AUTH_METRIC_NAMES.socketReconcile,
+      help: 'Socket reconciliations by reason (session_missing / av_stale / error)',
+      labelNames: [...AUTH_METRIC_LABELS.socketReconcile] as SocketReconcileLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.socketReconcileLastSuccess = new Gauge({
+      name: AUTH_METRIC_NAMES.socketReconcileLastSuccess,
+      help: 'Last successful socket reconcile timestamp (seconds since epoch; 0 = never)',
+      labelNames: [...AUTH_METRIC_LABELS.socketReconcileLastSuccess],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    // 初始状态：总线尚未连接 → 0；reconcile 尚未跑 → 0。
+    // 预置 0 值让 Prometheus 在第一次 scrape 就能看到 series（告警不会因缺失而静默）。
+    this.eventBusUp.set(0)
+    this.socketReconcileLastSuccess.set(0)
+
     // 给固定任务集预置 0 值：Prometheus 抓取前就能看到完整 job 维度，
     // 「从未成功」也会以 last_success=0 暴露，而不是整个 series 缺失导致告警静默。
     for (const job of AUTH_CLEANUP_JOB_LIST) {
@@ -322,5 +426,49 @@ export class AuthMetricsService {
     this.cleanupLastDuration.set(labels, record.lastDurationMs / 1000)
     this.cleanupConsecutiveFailures.set(labels, record.consecutiveFailures)
     this.cleanupDryRun.set(labels, record.dryRun ? 1 : 0)
+  }
+
+  /** 事件总线订阅连接状态（1/0；Redis 断线 / 关闭时由 service 置 0） */
+  setEventBusUp(up: boolean): void {
+    this.eventBusUp.set(up ? 1 : 0)
+  }
+
+  /** 发布结果：成功 / 失败 / 超时；type 只接受信封枚举 */
+  recordEventBusPublish(input: { type: string; result: IAuthEventBusPublishResult }): void {
+    this.eventBusPublish.inc({
+      type: normalizeEventBusType(input.type),
+      result: normalizeEventBusPublishResult(input.result),
+    })
+  }
+
+  /** 接收结果：ok / self / duplicate / unknown / invalid */
+  recordEventBusReceive(input: { type: string; result: IAuthEventBusReceiveResult }): void {
+    this.eventBusReceive.inc({
+      type: normalizeEventBusType(input.type),
+      result: normalizeEventBusReceiveResult(input.result),
+    })
+  }
+
+  /** 收到消息的 lag（秒；负值截 0，时钟偏差只影响这一条观测值） */
+  observeEventBusLag(input: { type: string; seconds: number }): void {
+    this.eventBusLag.observe(
+      { type: normalizeEventBusType(input.type) },
+      Math.max(0, input.seconds),
+    )
+  }
+
+  /** 订阅连接重连成功（首次 ready 不算重连） */
+  recordEventBusReconnect(): void {
+    this.eventBusReconnects.inc()
+  }
+
+  /** socket reconcile 的分类计数（断开或读失败各记一条） */
+  recordSocketReconcile(reason: string): void {
+    this.socketReconcile.inc({ reason: normalizeSocketReconcileReason(reason) })
+  }
+
+  /** 最近一次 reconcile 成功时刻（秒） */
+  setSocketReconcileLastSuccess(timestampSeconds: number): void {
+    this.socketReconcileLastSuccess.set(timestampSeconds)
   }
 }

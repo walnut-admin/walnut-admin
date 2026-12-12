@@ -1,9 +1,19 @@
 import type { Observable } from 'rxjs'
+import { createHash } from 'node:crypto'
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { Subject } from 'rxjs'
 
 // Note: IWalnutAdminSseClientData interface is declared ambient (declare global) in
 // this lib's types.d.ts
+
+/**
+ * 投递频道键 → 总线可携带的不可逆短 hash（R3-B1 OAuth SSE 跨实例投递）。
+ * 取 sha256 前 32 hex：与 `AUTH:OAUTH:SSE:<hash>` Redis 键、总线 `channelHash` 同一口径；
+ * 反向不可恢复，避免 deviceId 出现在 pub/sub 消息里。
+ */
+export function hashSseClientId(clientId: string): string {
+  return createHash('sha256').update(clientId).digest('hex').slice(0, 32)
+}
 
 /**
  * 一条 SSE 订阅连接的句柄（F-04 / F-40）。
@@ -75,6 +85,24 @@ export class AppTechSseService {
     entry.subject.next(data)
 
     return true
+  }
+
+  /**
+   * @description send message to a local channel identified by its hash
+   * (cross-instance delivery: the bus only carries `hashSseClientId(clientId)`)
+   * @returns whether anyone is listening on that channel in this process
+   */
+  sendToClientByHash(channelHash: string, data: IWalnutAdminSseClientData): boolean {
+    for (const [clientId, entry] of this.clients) {
+      if (hashSseClientId(clientId) !== channelHash) {
+        continue
+      }
+
+      entry.subject.next(data)
+      return true
+    }
+
+    return false
   }
 
   /**

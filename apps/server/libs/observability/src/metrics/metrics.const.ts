@@ -1,5 +1,6 @@
 import type { IWalnutAdminConstAppCleanupJob } from '@walnut-server/const/app/cleanup'
 import { AUTH_CLEANUP_JOB_LIST } from '@walnut-server/const/app/cleanup'
+import { AUTH_BUS_EVENT_TYPES } from '../event-bus/event-bus.types'
 
 /**
  * Auth 指标名与标签白名单 —— R3-B0 的基数约束真源。
@@ -43,6 +44,20 @@ export const AUTH_METRIC_NAMES = {
   cleanupConsecutiveFailures: 'walnut_auth_cleanup_consecutive_failures',
   /** 1 = 只报告不删除 */
   cleanupDryRun: 'walnut_auth_cleanup_dry_run',
+  /** 跨实例事件总线订阅连接状态：1 = up / 0 = down（reconcile 兜底生效中） */
+  eventBusUp: 'walnut_auth_event_bus_up',
+  /** 事件发布结果（ok / failure / timeout） */
+  eventBusPublish: 'walnut_auth_event_bus_publish_total',
+  /** 事件接收结果（ok / self / duplicate / unknown / invalid） */
+  eventBusReceive: 'walnut_auth_event_bus_receive_total',
+  /** 收到消息时 `now - at`（负值截 0；只用于时钟/延迟告警） */
+  eventBusLag: 'walnut_auth_event_bus_lag_seconds',
+  /** 订阅连接重连成功次数 */
+  eventBusReconnects: 'walnut_auth_event_bus_reconnects_total',
+  /** socket reconcile 断开 / 读失败原因（session_missing / av_stale / error） */
+  socketReconcile: 'walnut_auth_socket_reconcile_total',
+  /** 最近一次 reconcile 成功时刻（秒；0 = 从未成功） */
+  socketReconcileLastSuccess: 'walnut_auth_socket_reconcile_last_success_timestamp_seconds',
 } as const
 
 export type IAuthMetricName = (typeof AUTH_METRIC_NAMES)[keyof typeof AUTH_METRIC_NAMES]
@@ -65,6 +80,13 @@ export const AUTH_METRIC_LABELS: Readonly<
   cleanupLastDuration: ['job'],
   cleanupConsecutiveFailures: ['job'],
   cleanupDryRun: ['job'],
+  eventBusUp: [],
+  eventBusPublish: ['type', 'result'],
+  eventBusReceive: ['type', 'result'],
+  eventBusLag: ['type'],
+  eventBusReconnects: [],
+  socketReconcile: ['reason'],
+  socketReconcileLastSuccess: [],
 }
 
 /** 允许出现在 Auth 指标里的标签名（新增必须先扩这里 + 评审） */
@@ -80,6 +102,7 @@ export const ALLOWED_AUTH_LABEL_NAMES = [
   'decision',
   'reason',
   'job',
+  'type',
 ] as const
 
 /**
@@ -145,3 +168,28 @@ export type IAuthAdmissionCode = (typeof AUTH_ADMISSION_CODES)[number] | 'unknow
  */
 export const AUTH_CLEANUP_JOBS = AUTH_CLEANUP_JOB_LIST
 export type IAuthCleanupJob = IWalnutAdminConstAppCleanupJob | 'unknown'
+
+/**
+ * 事件总线的 `type` 标签白名单：与信封的 `AuthBusEventType` 同一份真源。
+ * 非法值归一 `unknown`，绝不把 Redis 上收到的任意字符串带进标签。
+ */
+export const AUTH_EVENT_BUS_TYPES = AUTH_BUS_EVENT_TYPES
+export type IAuthEventBusType = (typeof AUTH_EVENT_BUS_TYPES)[number] | 'unknown'
+
+/** 发布结果：ok / failure（命令异常）/ timeout（超过 publish timeout） */
+export const AUTH_EVENT_BUS_PUBLISH_RESULTS = ['ok', 'failure', 'timeout'] as const
+export type IAuthEventBusPublishResult = (typeof AUTH_EVENT_BUS_PUBLISH_RESULTS)[number]
+
+/** 接收结果：ok / self（本实例发布）/ duplicate / unknown（type）/ invalid（JSON / 信封） */
+export const AUTH_EVENT_BUS_RECEIVE_RESULTS = [
+  'ok',
+  'self',
+  'duplicate',
+  'unknown',
+  'invalid',
+] as const
+export type IAuthEventBusReceiveResult = (typeof AUTH_EVENT_BUS_RECEIVE_RESULTS)[number]
+
+/** socket reconcile 断开 / 读失败原因（固定枚举） */
+export const AUTH_SOCKET_RECONCILE_REASONS = ['session_missing', 'av_stale', 'error'] as const
+export type IAuthSocketReconcileReason = (typeof AUTH_SOCKET_RECONCILE_REASONS)[number]

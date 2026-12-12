@@ -211,6 +211,14 @@
     "AUTH_RT_RETENTION_DAYS",
     "AUTH_LOG_RETENTION_DAYS",
     "AUTH_CLEANUP_DRY_RUN",
+    // R3-B1：跨实例事件总线开关 / 通道 / 发布超时 / 实例标识 / reconcile 周期。
+    // 集成 spec 用独立 APP_CACHE_PREFIX 隔离通道；只影响运行期行为，不改变 task 产物。
+    "AUTH_EVENT_BUS_ENABLED",
+    "AUTH_EVENT_BUS_CHANNEL",
+    "AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MS",
+    "AUTH_SOCKET_RECONCILE_INTERVAL_MS",
+    "INSTANCE_ID",
+    "APP_INSTANCE_ROLE",
     "VERCEL_TOKEN",
     "TURBO_TOKEN",
     "TURBO_TEAM",

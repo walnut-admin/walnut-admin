@@ -166,11 +166,16 @@ export class SocketAuthMiddleware {
       }
 
       // 6. hang to socket.data（sid 供「按会话撤销」精确断开用；旧 AT 可缺省）
+      // R3-B1：av / realm / ct 一并落盘 —— socket reconcile 直接与 Redis 权威状态比较，
+      // 不需要为每个连接重新解析 AT。
       socket.data = {
         userId: user.userId,
         deviceId,
         fingerprint,
         sid: user.sid ?? '',
+        av: user.av ?? 0,
+        realm: user.realm ?? DefaultRealm,
+        ct: user.ct ?? DefaultClientType,
       }
 
       next()

@@ -11,6 +11,7 @@ import {
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
 import { WalnutAdminExceptionSessionAbsoluteExpired } from '@walnut-server/exceptions/business/auth'
+import { AuthEventBusService } from '@walnut-server/observability'
 import { AppTokenService } from '@walnut-server/token'
 import isNil from 'lodash/isNil.js'
 
@@ -66,6 +67,9 @@ export class AuthSessionService {
     // 可选注入：EventEmitterModule 在 api / worker 都由 AppTechCoreModule 带上；
     // 纯单测可只构造前三个参数（不装 emitter 时事件面静默跳过）。
     @Optional() private readonly eventEmitter?: EventEmitter2,
+    // R3-B1：跨实例事件总线。注入后由它统一「本地 emit + Redis publish」；
+    // 未注入（旧单测 / 无观测组合）时回落 eventEmitter，语义不变。
+    @Optional() private readonly eventBus?: AuthEventBusService,
   ) {}
 
   /**
@@ -216,6 +220,32 @@ export class AuthSessionService {
   }
 
   /**
+   * 只探测会话是否存在（R3-B1 socket reconcile 用）：`present` / `missing` / `error`。
+   * 与 `getAuthSessionRecord` 的差别是**不把读失败伪装成 missing** —— reconcile 在
+   * Redis 故障时不能误杀全部连接（HTTP 已 fail-closed），必须区分「键不在」与「读不到」。
+   * 也不打 missing 的 warn（60s 扫描会把日志刷满）。
+   */
+  async getAuthSessionState(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+  ): Promise<'present' | 'missing' | 'error'> {
+    try {
+      const session = await this.cacheService.get<AuthSession>(
+        this.getCacheKey(userId, deviceId, sessionId),
+      )
+      return isNil(session) ? 'missing' : 'present'
+    } catch (error) {
+      this.logger.warn(
+        `Auth session state probe failed: user=${userId}, device=${deviceId}, session=${sessionId} — ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+      return 'error'
+    }
+  }
+
+  /**
    * 派生 API 签名密钥（HKDF-SHA256）：ikm = authSessionKeyHash，salt = aesKey，
    * info = 'walnut-admin-api-sign-v1'，输出 32 字节。
    * 用 HKDF 从高熵会话根密钥派生独立子密钥：salt/info 不同则密钥不同，单密钥泄露不影响其他用途。
@@ -319,11 +349,11 @@ export class AuthSessionService {
 
       // 精确到 sid 的撤销事件（socket 只断开该连接，不误伤同设备另一端）
       const sessionId = cacheKey.split(':').pop()
-      this.eventEmitter?.emit(WalnutAdminConstAppEvent.AUTH_SESSION_REVOKED, {
+      this.emitSessionRevoked({
         userId,
         deviceId,
         ...(sessionId !== undefined && sessionId !== '' ? { sessionId } : {}),
-      } satisfies IWalnutAdminAuthSessionRevokedEvent)
+      })
     }
 
     this.logger.log(
@@ -362,17 +392,30 @@ export class AuthSessionService {
       // Redis 会话键删除后发**范围事件** —— socket 层据此断开该用户 /
       // 该设备 / 该 sid 的已建立连接（HTTP 面下一次请求 40101 不够：已连接的长连接
       // 不会再发请求，旧连接会继续收实时事件）。事件是 best-effort：监听器异常由 event-emitter 隔离，不影响撤销本身。
-      this.eventEmitter?.emit(WalnutAdminConstAppEvent.AUTH_SESSION_REVOKED, {
+      this.emitSessionRevoked({
         userId,
         ...(isNil(deviceId) ? {} : { deviceId }),
         ...(isNil(sessionId) ? {} : { sessionId }),
-      } satisfies IWalnutAdminAuthSessionRevokedEvent)
+      })
 
       this.logger.log(`Session(s) revoked successfully: pattern=${pattern}`)
     } catch (error: any) {
       this.logger.error(`Failed to revoke session: ${error}`)
       throw error
     }
+  }
+
+  /**
+   * 会话撤销事件的唯一出口：优先走跨实例总线（本地 emit + Redis publish），
+   * 未装配总线时回落进程内 emitter（旧单测 / 无观测组合）。
+   */
+  private emitSessionRevoked(payload: IWalnutAdminAuthSessionRevokedEvent): void {
+    if (this.eventBus !== undefined) {
+      this.eventBus.emit('auth.session.revoked', payload)
+      return
+    }
+
+    this.eventEmitter?.emit(WalnutAdminConstAppEvent.AUTH_SESSION_REVOKED, payload)
   }
 }
 

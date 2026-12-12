@@ -10,7 +10,7 @@ import {
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
 import { runAfterCommit } from '@walnut-server/db'
-import { AuthMetricsService } from '@walnut-server/observability'
+import { AuthEventBusService, AuthMetricsService } from '@walnut-server/observability'
 import { retryAsync } from '@walnut-server/utils'
 import { AppTechCacheService } from '../cache.service'
 import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
@@ -90,6 +90,8 @@ export class AppTechCacheAuthzService {
     // R3-B0：版本失配计数（HTTP / WS 同一内核，source 由调用方传）。
     // @Optional：纯单测只构造前两个参数。
     @Optional() private readonly authMetrics?: AuthMetricsService,
+    // R3-B1：跨实例事件总线（本地 emit + Redis publish）；未装配时回落 eventEmitter。
+    @Optional() private readonly eventBus?: AuthEventBusService,
   ) {}
 
   private getVersionKey(userId: string) {
@@ -199,10 +201,14 @@ export class AppTechCacheAuthzService {
     // 通知实时面按 userId 主动断开，避免「权限已收、实时事件照收」。
     // best-effort：监听器异常由 event-emitter 隔离，不影响版本失效本身。
     await runAfterCommit(async () => {
-      this.eventEmitter?.emit(WalnutAdminConstAppEvent.AUTH_AUTHZ_VERSION_BUMPED, {
-        userId,
-        version,
-      } satisfies IWalnutAdminAuthzVersionBumpedEvent)
+      const payload = { userId, version } satisfies IWalnutAdminAuthzVersionBumpedEvent
+
+      if (this.eventBus !== undefined) {
+        this.eventBus.emit('auth.authz.version.bumped', payload)
+        return
+      }
+
+      this.eventEmitter?.emit(WalnutAdminConstAppEvent.AUTH_AUTHZ_VERSION_BUMPED, payload)
     })
 
     return version

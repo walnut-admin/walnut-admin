@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common'
 import { AuthClientModule } from '@walnut-server/auth'
 import { AppMonitorUserHttpModule } from '@/modules/app/monitor/user/user-http.module'
+import { SocketReconcileService } from './socket-reconcile.service'
 import { SocketGateway } from './socket.gateway'
 import { SocketAuthMiddleware } from './socket.middleware'
 import { SocketService } from './socket.service'
@@ -14,7 +15,9 @@ import { SocketService } from './socket.service'
 @Global()
 @Module({
   imports: [AuthClientModule, AppMonitorUserHttpModule],
-  providers: [SocketGateway, SocketService, SocketAuthMiddleware],
+  // R3-B1：SocketReconcileService 只在 api（有 gateway/namespace）注册；
+  // worker 走 SocketCoreModule，不扫描连接。
+  providers: [SocketGateway, SocketService, SocketAuthMiddleware, SocketReconcileService],
   exports: [SocketService, SocketAuthMiddleware],
 })
 export class SocketModule {}
