@@ -294,6 +294,22 @@ export class WalnutAdminExceptionWechatRealmConflict extends WalnutAdminExceptio
 }
 
 /**
+ * 登录标识（手机号 / 邮箱）属于另一个账号域（realm）。
+ *
+ * 触发点：OTP / 账号密码登录在**身份解析点**（自动注册之前）比较「用户行 realm ×
+ * 入口声明 realm」，不一致即拒绝；发送端不泄露（恒 200 true），只有持有验证码 /
+ * 口令的人才会看到本码。`meta` 不携带标识原文（响应会进客户端日志与截图）。
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §3.2
+ */
+export class WalnutAdminExceptionIdentityRealmConflict extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
+    })
+  }
+}
+
+/**
  * 数据权限 fail-closed：已注册实体（含 owner 列的业务表）在没有 ALS 数据权限上下文
  * 时拒绝查询 —— 对应 apps/docs/src/zh-CN/content/plans/data-scope-design.md §7 的「fail-closed 上下文」
  * 机制（TenancyJS 同款语义：不默认 ALL，直接抛错）。

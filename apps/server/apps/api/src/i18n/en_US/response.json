@@ -53,6 +53,7 @@
   "40134": "Phone verification is required",
   "40135": "Login ticket expired, please start WeChat login again",
   "40136": "This phone number belongs to an admin account; use the admin console or contact an administrator",
+  "40137": "This phone number or email belongs to another account realm. Sign in from the matching client or contact an administrator.",
   "40300": "Forbidden",
   "40400": "Not Found",
   "40401": "Data Not Found",

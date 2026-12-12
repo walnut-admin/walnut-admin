@@ -39,6 +39,8 @@ exports[`contract snapshots > api routes never change silently 1`] = `
     "SETTING_PUBLIC": "/app/setting/public",
   },
   "AuthRoutes": {
+    "APP": "/auth/app",
+    "APP_CAPABILITIES": "/auth/app/capabilities",
     "BASE": "/auth",
     "DEVICE_INTENT": "/auth/device/intent",
     "DEVICE_INTENT_APPROVE": "/auth/device/intent/approve",
@@ -924,6 +926,7 @@ exports[`contract snapshots > response codes never change silently 1`] = `
   "UNAUTHORIZED_CLIENT_NOT_ALLOWED": 40122,
   "UNAUTHORIZED_DUPLICATE_AUTH": 40109,
   "UNAUTHORIZED_EXPIRED_SIGNATURE": 40113,
+  "UNAUTHORIZED_IDENTITY_REALM_CONFLICT": 40137,
   "UNAUTHORIZED_INVALID_CREDENTIALS": 40103,
   "UNAUTHORIZED_INVALID_SIGNATURE": 40112,
   "UNAUTHORIZED_MFA_REQUIRED": 40114,

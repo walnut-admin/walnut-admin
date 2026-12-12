@@ -143,6 +143,17 @@ export const WalnutAdminConstAppResponseCode = {
   UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID: 40135,
   /** 手机号属于 admin realm 用户：不做跨 realm 自动桥接 */
   UNAUTHORIZED_WECHAT_REALM_CONFLICT: 40136,
+
+  // ----- app realm 登录（手机 / 邮箱 OTP、账号密码）-----
+  /**
+   * 登录标识（手机号 / 邮箱）属于另一个账号域（realm）。
+   *
+   * 触发点：OTP / 账号密码登录在**身份解析点**（自动注册之前）比较
+   * 「用户行 realm × 入口声明 realm」，不一致即拒绝；发送端不泄露（恒 200 true），
+   * 只有持有验证码 / 口令的人才会看到本码。与 40121（token/会话/端点不一致）区分：
+   * 客户端动作是「去对应客户端登录或联系管理员」，不是刷新、也不是换端重登。
+   */
+  UNAUTHORIZED_IDENTITY_REALM_CONFLICT: 40137,
   /** 自定义错误码预留：40191-40199 */
 
   // ----- 403 Forbidden -----

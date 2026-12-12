@@ -3,6 +3,11 @@
 
 // ADR-0017 additions — shared constants previously duplicated across frontend/backend
 
+export type {
+  IWalnutAdminAppAuthCapabilities,
+  IWalnutAdminAppAuthChannelCapability,
+} from './app-auth'
+
 export {
   AppLoggerLogType,
   type AppLoggerLogTypeType,

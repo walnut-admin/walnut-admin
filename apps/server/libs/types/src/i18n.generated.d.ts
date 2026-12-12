@@ -140,6 +140,7 @@ export type I18nTranslations = {
         "40134": string;
         "40135": string;
         "40136": string;
+        "40137": string;
         "40300": string;
         "40400": string;
         "40401": string;

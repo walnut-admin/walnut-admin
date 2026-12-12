@@ -10,6 +10,7 @@ import { defineConfig } from 'tsdown'
  */
 const entries = {
   index: resolve(import.meta.dirname, 'src/index.ts'),
+  'app-auth': resolve(import.meta.dirname, 'src/app-auth.ts'),
   audit: resolve(import.meta.dirname, 'src/audit.ts'),
   cache: resolve(import.meta.dirname, 'src/cache.ts'),
   client: resolve(import.meta.dirname, 'src/client.ts'),

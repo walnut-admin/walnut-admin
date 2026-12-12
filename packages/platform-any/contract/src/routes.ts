@@ -86,6 +86,10 @@ export const AuthRoutes = {
   DEVICE_KEY_ROTATE: '/auth/device/key/rotate',
   DEVICE_KEY_REVOKE: '/auth/device/key/revoke',
   DEVICE_KEY_LIST: '/auth/device/key/list',
+  // app realm（miniapp / mobile-app）自助入口。B2 只落能力探测（B3 登录页消费）；
+  // 账号密码端点（B4）复用同一前缀，未落地前不登记，避免 contract 出现无执行点的路由。
+  APP: '/auth/app',
+  APP_CAPABILITIES: '/auth/app/capabilities',
 } as const
 
 // ============ System CRUD module prefixes ============
