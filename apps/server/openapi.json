@@ -276,7 +276,7 @@
         ],
         "x-walnut-guards": {
           "jwt": "required",
-          "device": "free",
+          "device": "required",
           "sign": "required",
           "cap": "required",
           "mfa": "required",
@@ -420,7 +420,7 @@
         ],
         "x-walnut-guards": {
           "jwt": "required",
-          "device": "free",
+          "device": "required",
           "sign": "required",
           "cap": "required",
           "mfa": "required",
@@ -10414,7 +10414,7 @@
         ],
         "x-walnut-guards": {
           "jwt": "free",
-          "device": "required",
+          "device": "free",
           "sign": "free",
           "cap": "free",
           "mfa": "required",
