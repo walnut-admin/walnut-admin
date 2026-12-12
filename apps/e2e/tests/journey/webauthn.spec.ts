@@ -8,7 +8,7 @@ import {
   WalnutAdminConstAppResponseCode,
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
-import { captureEnvelopes, describeFailureContext } from '../../lib/ui.ts'
+import { captureEnvelopes, completeMfaReauth, describeFailureContext } from '../../lib/ui.ts'
 import { WEBAUTHN_WEB_ORIGIN } from '../../scripts/env.ts'
 import { expect, test } from '../fixtures.ts'
 import { createJourneyUser, loginUntilMfaPage } from './journey-support.ts'
@@ -99,8 +99,12 @@ test.describe('WebAuthn journey', { tag: '@journey' }, () => {
       await test.step('注册：/mfa-required → 虚拟认证器 create → register/verify 20000', async () => {
         await loginUntilMfaPage(page, user, '/mfa-required')
 
-        // 点卡片只打开弹窗；options / verify 两次请求都在「确认设备名」之后才发
+        // 点卡片先弹再认证；options / verify 两次请求都在「确认设备名」之后才发
         await page.getByTestId('mfa-required-method-webauthn').click()
+
+        // 首绑前必须先用当前口令（或 OTP）换 MFA_ENROLL ticket
+        await completeMfaReauth(page, user.password)
+
         const modal = page.getByRole('dialog')
         await expect(modal, 'WebAuthn 绑定弹窗没有打开').toBeVisible({ timeout: 15_000 })
 

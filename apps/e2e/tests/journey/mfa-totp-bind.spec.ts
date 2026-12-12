@@ -18,7 +18,7 @@ import {
   WalnutAdminConstAppResponseCode,
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
-import { SIDEBAR_MENU_SELECTOR } from '../../lib/ui.ts'
+import { completeMfaReauth, SIDEBAR_MENU_SELECTOR } from '../../lib/ui.ts'
 import { expect, test } from '../fixtures.ts'
 import { createJourneyUser, loginUntilMfaPage } from './journey-support.ts'
 
@@ -61,6 +61,9 @@ test.describe('MFA 强制绑定 journey', { tag: '@journey' }, () => {
           response.request().method() === 'POST' && response.url().endsWith(TOTP_GENERATE_API_PATH),
       )
       await page.getByTestId('mfa-required-method-totp').click()
+
+      // 首绑前必须先用当前口令（或 OTP）换 MFA_ENROLL ticket，generate 才会发请求
+      await completeMfaReauth(page, user.password)
 
       const generateBody = (await (await generateResponse).json()) as ServerEnvelope<{
         totpId: string

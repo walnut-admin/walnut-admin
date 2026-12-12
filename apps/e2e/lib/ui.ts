@@ -754,3 +754,22 @@ export async function navigateToRoute(
     `${path} 没有内容容器 #${routeName}-content（路由 name 与菜单 name 不一致？）`,
   ).toBeVisible({ timeout: timeoutMs })
 }
+
+/**
+ * `/mfa-required` 首绑前的再认证弹窗：填当前口令 → 验证 → 等弹窗关闭。
+ * 服务端要求 `MFA_ENROLL` 一次性 ticket；OTP 腿的 testid 也已就位
+ * （`mfa-reauth-code-input` / `mfa-reauth-send-btn`），供需要时扩展。
+ */
+export async function completeMfaReauth(page: Page, password: string): Promise<void> {
+  const input = page.getByTestId('mfa-reauth-password-input')
+  await expect(input, 'MFA 再认证弹窗没有出现（首绑前的口令/OTP 验证）').toBeVisible({
+    timeout: 15_000,
+  })
+
+  await input.fill(password)
+  await page.getByTestId('mfa-reauth-submit-btn').click()
+
+  await expect(input, 'MFA 再认证未通过（口令错误 / 票据签发失败）').toBeHidden({
+    timeout: 15_000,
+  })
+}

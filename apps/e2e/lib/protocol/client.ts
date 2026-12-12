@@ -117,6 +117,8 @@ export class WalnutProtocolClient {
   private hkdfInfo = ''
   private auth: WalnutAuthTokens | null = null
   private _deviceId = ''
+  /** 登录口令：MFA 首绑等敏感操作需要再用旧口令换一次性再认证 ticket */
+  private credential: { userName: string; password: string } | null = null
 
   private readonly apiBase: string
   /**
@@ -474,7 +476,46 @@ export class WalnutProtocolClient {
     )
 
     this.auth = { accessToken: finish.data.accessToken, sessionKey: finish.data.sessionKey }
+    this.credential = { userName, password }
     return this.auth
+  }
+
+  /**
+   * 走真实 HTTP 取一枚一次性再认证 ticket（OPAQUE 旧口令，scope=reauth）。
+   * MFA 首绑/换绑要求 `MFA_ENROLL` 票；start 只验、finish 原子消费，票据绑定
+   * 当前 AT 的 userId + deviceId + sid。
+   */
+  private async obtainReauthTicket(): Promise<string> {
+    if (this.credential === null) {
+      throw new Error('[e2e/protocol] obtainReauthTicket 需要先 login()')
+    }
+
+    await ensureOpaqueReady()
+
+    const { userName, password } = this.credential
+    const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password })
+    const start = await this.request<string>('POST', AuthRoutes.OPAQUE_USER_REAUTH_START, {
+      body: { start: startLoginRequest },
+    })
+
+    const loginResult = opaque.client.finishLogin({
+      clientLoginState,
+      loginResponse: start.data,
+      password,
+      identifiers: { client: userName, server: opaqueServerIdentifier() },
+    })
+
+    if (!loginResult) {
+      throw new Error('[e2e/protocol] reauth client finishLogin 返回 undefined')
+    }
+
+    const finish = await this.request<{ reauthToken: string; expiresIn: number }>(
+      'POST',
+      AuthRoutes.OPAQUE_USER_REAUTH_FINISH,
+      { body: { finish: loginResult.finishLoginRequest } },
+    )
+
+    return finish.data.reauthToken
   }
 
   /**
@@ -509,9 +550,13 @@ export class WalnutProtocolClient {
    * 需要一次性验证的用例必须在这里接住，不能事后再取。
    */
   async bindTotpWithBackupCodes(): Promise<{ secret: string; backupCodes: string[] }> {
+    // 首绑要求 MFA_ENROLL 再认证 ticket；generate 只验、bind 写因子前才消费同一枚票
+    const reauthToken = await this.obtainReauthTicket()
+
     const generated = await this.root<{ totpId: string; secret: string }>(
       'POST',
       SystemEndpointRoutes.USER_MFA_TOTP_GENERATE,
+      { reauthToken },
     )
     const code = generateSync({ secret: generated.secret })
 
@@ -522,6 +567,7 @@ export class WalnutProtocolClient {
         name: 'e2e-totp',
         code,
         tempTotpId: generated.totpId,
+        reauthToken,
       },
     )
 
