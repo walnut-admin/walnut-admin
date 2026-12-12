@@ -47,6 +47,11 @@ export const AUTH_REAUTH_OPERATION = {
   REGISTER: 'register',
   CHANGE_PASSWORD: 'change-password',
   /**
+   * app realm 账号密码首次设置（B4）。独立操作值：OTP reauth 签发的票只能在
+   * app password set 腿上消费，不能拿去 register / change-password（反之亦然）。
+   */
+  APP_PASSWORD_SET: 'app-password-set',
+  /**
    * MFA 因子首次绑定 / 换绑（Auth 内核审计）。
    * 独立操作值：一枚改密票不能在 MFA 绑定腿上消费，反之亦然。
    */
