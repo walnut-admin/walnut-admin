@@ -5,21 +5,28 @@ import type {
   AuthTokenPayload,
 } from '@walnut/api-types'
 import type { AuthSession } from './auth-token'
-import { AuthRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { AuthRoutes, ClientType, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { OpaqueClientError } from '@walnut/contract/identity'
 import { httpClient } from '@/http/axios-client'
 import { MiniAppHttpError } from '@/http/http-client'
-import { clearAuthSession, setAuthSession, setRememberedUserName } from './auth-token'
+import {
+  clearAuthSession,
+  setAuthSession,
+  setRefreshToken,
+  setRememberedUserName,
+  setSignCredentials,
+} from './auth-token'
+import { ensureDeviceRegistered } from './device'
 
 /**
- * 认证 API 与 OPAQUE 登录流程（**逐字对齐 admin 的 `AuthWithOpaque`**）。
+ * 认证 API 与 OPAQUE 登录流程（对齐 admin 的 `AuthWithOpaque`）。
+ * 协议真源：admin 的 `user-auth.ts`、服务端 `opaque.user.controller`、`@walnut/api-types`。
  *
- * 协议真源：
- *   · 客户端 4 步：`apps/admin/src/store/modules/user/user-auth.ts` 的 `AuthWithOpaque`；
- *   · 服务端端点：`apps/server/apps/api/src/modules/auth/modules/opaque/user/opaque.user.controller.ts`；
- *   · 请求/响应形状：`@walnut/api-types` 的 `AuthOpaque*Request` / `AuthTokenPayload`。
+ * 多端通道：固定声明 `x-client-type: miniapp`；登录前先登记设备拿 deviceId；
+ * 非浏览器端响应体的 `refreshToken`（jti）落独立凭证存储。
  *
- * 可行性结论（实测，详见登录页注释与交付报告）：
+ * 登录入口当前未对小程序开放（运行期 / 端白名单），4 步协议与凭证落盘保持可测，
+ * 不伪造登录成功。
  */
 
 /** 与 server 的 `APP_NAME`（OPAQUE identifiers.server）逐字一致，见 env-local 注释。 */
@@ -30,6 +37,11 @@ export type AuthErrorCode =
   | 'INVALID_CREDENTIALS'
   | 'SERVER_KEY_MISMATCH'
   | 'SERVER_SECURITY_BLOCKED'
+  | 'CLIENT_MISMATCH'
+  | 'CLIENT_NOT_ALLOWED'
+  | 'SESSION_ABSOLUTE_EXPIRED'
+  | 'RT_REUSE_DETECTED'
+  | 'DUPLICATE_SIGN_IN'
   | 'MISSING_CONFIG'
   | 'UNKNOWN'
 
@@ -131,6 +143,22 @@ export function toMiniAppAuthError(error: unknown): MiniAppAuthError {
     if (error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS) {
       return new MiniAppAuthError('INVALID_CREDENTIALS', error.message, error.code)
     }
+    if (error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH) {
+      return new MiniAppAuthError('CLIENT_MISMATCH', error.message, error.code)
+    }
+    if (error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED) {
+      return new MiniAppAuthError('CLIENT_NOT_ALLOWED', error.message, error.code)
+    }
+    if (error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED) {
+      return new MiniAppAuthError('SESSION_ABSOLUTE_EXPIRED', error.message, error.code)
+    }
+    if (error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED) {
+      return new MiniAppAuthError('RT_REUSE_DETECTED', error.message, error.code)
+    }
+    // 40109：传输层已 best-effort 撤掉旧 RT；页面提示「已结束本设备旧会话，请重新登录」。
+    if (error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH) {
+      return new MiniAppAuthError('DUPLICATE_SIGN_IN', error.message, error.code)
+    }
     if (SECURITY_BLOCKED_CODES.has(error.code)) {
       return new MiniAppAuthError('SERVER_SECURITY_BLOCKED', error.message, error.code)
     }
@@ -165,8 +193,73 @@ export interface OpaqueLoginResult extends AuthSession {
 }
 
 /**
- * OPAQUE 登录 4 步（startLogin → POST start → finishLogin → 校验 serverStaticPublicKey →
- * POST finish），成功后把 accessToken / sessionKey 落本地存储。
+ * 登录 / 刷新 / 微信登录响应里本端会消费的字段子集。
+ *
+ * 用结构类型而不是直接收 `AuthTokenPayload`：微信登录（`AuthWechatLoginResponseDTO`）
+ * 的字段在 wire 上都是可选的（`status=phone_required` 时没有 token），而普通登录
+ * （`AuthSuccessDTO`）的 `accessToken` / `sessionKey` 是必填。两边都落进同一管道。
+ */
+export interface AuthTokenPayloadLike {
+  accessToken?: string
+  sessionKey?: string
+  refreshToken?: string
+  clientType?: string
+  signKey?: string
+  signKeyId?: string
+  signKeyExpiresAt?: number
+}
+
+/**
+ * 把登录 / 刷新的 token 响应写进端侧凭证存储（纯函数，单测直接消费）。
+ * 没有 refreshToken 时保留已有 RT；sessionKey 为空时用 OPAQUE finish 的会话密钥兜底。
+ * 微信登录的 signKey 三件套齐全才写入；`clientType` 存在时必须是 miniapp（防通道串端）。
+ */
+export function applyAuthTokenPayload(
+  payload: AuthTokenPayloadLike,
+  userName: string,
+  fallbackSessionKey = '',
+): OpaqueLoginResult {
+  if (!payload.accessToken) {
+    throw new MiniAppAuthError('UNKNOWN', 'login response is missing accessToken')
+  }
+
+  if (payload.clientType !== undefined && payload.clientType !== ClientType.MINIAPP) {
+    throw new MiniAppAuthError(
+      'CLIENT_MISMATCH',
+      `miniapp received a ${payload.clientType} token payload`,
+    )
+  }
+
+  const session: OpaqueLoginResult = {
+    accessToken: payload.accessToken,
+    // 服务端 refresh 响应可能省略 sessionKey；空串按缺失处理，回落到登录握手值。
+    sessionKey: payload.sessionKey || fallbackSessionKey,
+    userName,
+  }
+
+  setAuthSession(session)
+  if (payload.refreshToken) setRefreshToken(payload.refreshToken)
+
+  if (
+    payload.signKey &&
+    payload.signKeyId &&
+    typeof payload.signKeyExpiresAt === 'number' &&
+    Number.isFinite(payload.signKeyExpiresAt)
+  ) {
+    setSignCredentials({
+      signKey: payload.signKey,
+      signKeyId: payload.signKeyId,
+      expiresAt: payload.signKeyExpiresAt,
+    })
+  }
+
+  return session
+}
+
+/**
+ * OPAQUE 登录 4 步（start → finish），成功后把 AT / sessionKey / refreshToken 落本地。
+ * 登录前确保设备已登记（x-device-id）：非浏览器端的 RT 行 / 会话策略按设备维度绑定，
+ * 没有 deviceId 的登录在服务端过不了 DeviceGuard。
  */
 export async function loginWithOpaque(input: OpaqueLoginInput): Promise<OpaqueLoginResult> {
   const userName = input.userName.trim()
@@ -182,6 +275,7 @@ export async function loginWithOpaque(input: OpaqueLoginInput): Promise<OpaqueLo
   }
 
   try {
+    await ensureDeviceRegistered()
     const opaque = await loadOpaque()
 
     // 步骤 1：客户端开始登录（口令只在本机参与协议，永不离开设备）。
@@ -224,18 +318,13 @@ export async function loginWithOpaque(input: OpaqueLoginInput): Promise<OpaqueLo
       )
     }
 
-    // 步骤 4：提交 finishLoginRequest，服务端签发 AT（RT 走 Set-Cookie）。
+    // 步骤 4：提交 finishLoginRequest，服务端签发 AT；非浏览器端响应体另带 RT jti。
     const res = await opaqueLoginFinishAPI({
       userName,
       finish: loginResult.finishLoginRequest,
     })
 
-    const session: OpaqueLoginResult = {
-      accessToken: res.accessToken,
-      sessionKey: res.sessionKey ?? loginResult.sessionKey,
-      userName,
-    }
-    setAuthSession(session)
+    const session = applyAuthTokenPayload(res, userName, loginResult.sessionKey)
 
     // 记住我：只存用户名（不存密码）。admin 存加密口令；小程序 storage 没有等价加密，
     // 存明文口令不可接受，所以本端刻意收窄到用户名。
@@ -249,9 +338,9 @@ export async function loginWithOpaque(input: OpaqueLoginInput): Promise<OpaqueLo
 }
 
 /**
- * 登出：先尽力调服务端撤 RT（依赖 cookie），无论成功与否都清本地会话。
- * 服务端失败常见于 sign/cap 门槛（见文件头）—— 本地清态必须照做，避免「点了退出还带着
- * 过期 AT 继续请求」。
+ * 登出：先尽力调服务端撤 RT（本端通过 `x-refresh-token` 回传已存的 jti），无论成功与否
+ * 都清本地会话。服务端失败（网络 / 端策略）不阻断本地清态，避免「点了退出还带着过期
+ * AT 继续请求」。
  */
 export async function signout(): Promise<void> {
   try {

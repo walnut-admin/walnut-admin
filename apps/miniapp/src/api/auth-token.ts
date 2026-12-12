@@ -5,15 +5,25 @@ import { clearKeepAlive } from '@/composables/keep-alive'
 /**
  * 登录会话的本地存储（access token + sessionKey + 用户名）。
  *
- * 键用 contract 的 `WalnutAdminConstAppTokenKey.ACCESS`（与 admin 的
- * `WALNUT_ACCESS_TOKEN` 同一 wire 语义）；值是本端自己的 JSON 包（多存了 sessionKey
- * 与 userName，方便 profile 展示与后续签名链）。**不存密码**：记住我只存用户名。
+ * 键用 contract 的 `ACCESS`（与 admin 的 `WALNUT_ACCESS_TOKEN` 同一 wire 语义）；值是本端
+ * 自己的 JSON 包（多存 sessionKey / userName）。**不存密码**：记住我只存用户名。
  *
- * 刷新令牌不在这里：server 把 `RT_JTI` 放在 **HttpOnly cookie**（`Set-Cookie`），
- * 不是响应体字段。小程序没有浏览器 cookie jar，需要单独做 cookie 捕获 / 回放
+ * RT 与设备 id 走 `createAuthCredentialStore`（独立键）：非浏览器端的 jti 在登录 / 刷新
+ * 响应体，必须自己存并在 `x-refresh-token` / `x-device-id` 里回传。
  */
 
 export const REMEMBER_USERNAME_KEY = 'WALNUT_MINI_REMEMBER_USERNAME'
+
+/** 服务端 `/system/device/initial` 签发的设备 id（`d1_...`）的本地存储键。 */
+export const DEVICE_ID_STORAGE_KEY = 'WALNUT_MINI_DEVICE_ID'
+
+/**
+ * 小程序 per-session 签名密钥（signKey + keyId + 过期时间）的本地存储键。
+ *
+ * 与 AT / RT **分键**：signKey 绑定「用户 + 设备 + 会话」，登出 / 踢人 / 换绑后必须
+ * 一起失效；单独一个键才能在不碰 AT/RT 的情况下按 40112 精确重签。
+ */
+export const SIGN_KEY_STORAGE_KEY = 'WALNUT_MINI_SIGN_KEY'
 
 export interface AuthSession {
   accessToken: string
@@ -123,6 +133,153 @@ export function createAuthTokenStore(storage: AuthStorage) {
 
 export const authTokenStore = createAuthTokenStore(createWxStorage())
 
+/**
+ * 单个字符串凭证槽：storage 为唯一真源，写失败时退化为内存态（与 AT 的 store 同口径）。
+ */
+function createStringCredentialSlot(storage: AuthStorage, key: string) {
+  let unsavedValue: string | null = null
+
+  function get(): string {
+    return storage.getItem(key) ?? unsavedValue ?? ''
+  }
+
+  function clear(): void {
+    unsavedValue = null
+    storage.removeItem(key)
+  }
+
+  function set(value: string): void {
+    if (!value) {
+      clear()
+      return
+    }
+
+    if (storage.setItem(key, value)) unsavedValue = null
+    else unsavedValue = value
+  }
+
+  return { get, set, clear }
+}
+
+/** 小程序 per-session 签名凭据（服务端登录/重发端点签发，客户端只做存储与过期判断）。 */
+export interface SignCredentials {
+  /** hex(authSessionKeyHash)，HMAC-SHA256 的 key */
+  signKey: string
+  /** `X-Sign-Key-Id` */
+  signKeyId: string
+  /** epoch 毫秒 */
+  expiresAt: number
+}
+
+function isSignCredentials(value: unknown): value is SignCredentials {
+  if (value === null || typeof value !== 'object') return false
+  const candidate = value as Partial<SignCredentials>
+  return (
+    typeof candidate.signKey === 'string' &&
+    candidate.signKey.length > 0 &&
+    typeof candidate.signKeyId === 'string' &&
+    candidate.signKeyId.length > 0 &&
+    typeof candidate.expiresAt === 'number' &&
+    Number.isFinite(candidate.expiresAt)
+  )
+}
+
+/**
+ * 结构化凭证槽（JSON 包）：storage 为唯一真源，写失败退化为内存态。
+ * 坏 JSON / 缺字段一律视为「没有签名凭据」（下一次业务请求会重新签发）。
+ */
+function createSignCredentialSlot(storage: AuthStorage, key: string) {
+  let unsavedValue: SignCredentials | null = null
+
+  function get(): SignCredentials | null {
+    const raw = storage.getItem(key)
+    if (!raw) return unsavedValue
+
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      return isSignCredentials(parsed) ? parsed : null
+    } catch {
+      return null
+    }
+  }
+
+  function clear(): void {
+    unsavedValue = null
+    storage.removeItem(key)
+  }
+
+  function set(credentials: SignCredentials): void {
+    if (storage.setItem(key, JSON.stringify(credentials))) unsavedValue = null
+    else unsavedValue = credentials
+  }
+
+  return { get, set, clear }
+}
+
+/**
+ * RT jti 与设备 id 的本地存储，**与 AT 分键**（非浏览器端没有 cookie jar）。
+ * 微信没有 OS 级 keychain，安全下限是：不落口令、与 AT 分键、会话终态一并清 RT；
+ * deviceId 是设备级身份，跨会话复用，只在显式重置设备时清。
+ */
+export function createAuthCredentialStore(storage: AuthStorage) {
+  const refreshToken = createStringCredentialSlot(storage, WalnutAdminConstAppTokenKey.REFRESH)
+  const deviceId = createStringCredentialSlot(storage, DEVICE_ID_STORAGE_KEY)
+  const signKey = createSignCredentialSlot(storage, SIGN_KEY_STORAGE_KEY)
+
+  return {
+    getRefreshToken: refreshToken.get,
+    setRefreshToken: refreshToken.set,
+    clearRefreshToken: refreshToken.clear,
+    getDeviceId: deviceId.get,
+    setDeviceId: deviceId.set,
+    clearDeviceId: deviceId.clear,
+    getSignCredentials: signKey.get,
+    setSignCredentials: signKey.set,
+    clearSignCredentials: signKey.clear,
+  }
+}
+
+export type AuthCredentialStore = ReturnType<typeof createAuthCredentialStore>
+
+export const authCredentialStore = createAuthCredentialStore(createWxStorage())
+
+export function getRefreshToken(): string {
+  return authCredentialStore.getRefreshToken()
+}
+
+export function setRefreshToken(refreshToken: string): void {
+  authCredentialStore.setRefreshToken(refreshToken)
+}
+
+export function clearRefreshToken(): void {
+  authCredentialStore.clearRefreshToken()
+}
+
+export function getDeviceId(): string {
+  return authCredentialStore.getDeviceId()
+}
+
+export function setDeviceId(deviceId: string): void {
+  authCredentialStore.setDeviceId(deviceId)
+}
+
+export function clearDeviceId(): void {
+  authCredentialStore.clearDeviceId()
+}
+
+/** 登录 / 重发端点签发的签名凭据（未登录或尚未签发时返回 null）。 */
+export function getSignCredentials(): SignCredentials | null {
+  return authCredentialStore.getSignCredentials()
+}
+
+export function setSignCredentials(credentials: SignCredentials): void {
+  authCredentialStore.setSignCredentials(credentials)
+}
+
+export function clearSignCredentials(): void {
+  authCredentialStore.clearSignCredentials()
+}
+
 export function getAuthSession(): AuthSession | null {
   return authTokenStore.get()
 }
@@ -140,14 +297,15 @@ export function updateAccessToken(accessToken: string): void {
 }
 
 /**
- * 会话边界：清 token 的同时清 keep-alive 缓存。
- *
- * 页面缓存里有身份相关的数据（`profile:auth-session`），只在「退出登录」那一条路径清会漏掉
- * 40102 / 刷新失败 / 外部清 storage 后的重新登录 —— 下一个账号会读到上一个账号的缓存。
+ * 会话边界：清 AT + RT + signKey 与 keep-alive 缓存（页面缓存里有身份数据）。
+ * RT / signKey 都属于会话，必须一起清，否则 40102 后还会拿已撤销的 jti 反复刷新，
+ * 或拿已撤销的 signKey 继续签名；deviceId 是设备身份，跨会话复用，不在这里清。
  */
 export function clearAuthSession(): void {
   clearKeepAlive()
   authTokenStore.clear()
+  authCredentialStore.clearRefreshToken()
+  authCredentialStore.clearSignCredentials()
 }
 
 /** 「记住我」只存用户名（不存密码）；登出时保留，方便下次登录。 */

@@ -631,6 +631,33 @@ D23 的「登录路线 A–E 待拍板」已有完整调研支撑，报告落在
 
 ---
 
+## D29 · 微信登录接入：手机号为主凭证 + per-session signKey（2026-12-12，Batch B，未提交）
+
+- **登录入口**：登录页并列入「微信一键登录」（`wx.login` → `/auth/wechat/login`）与
+  「手机号快速验证」原生按钮（`open-type="getPhoneNumber"`）。未绑定 openid 时服务端只回
+  `phone_required + bindTicket`；ticket 只存页面 ref（**不落 storage、不进日志**），成功后清空，
+  40131/40133/40135 按文案清空并重走 `/login`。OPAQUE 表单与运行期不支持提示保留（D23/D24）。
+- **凭证存储**：AT（contract `ACCESS`）/ RT jti（contract `REFRESH`）/ signKey（新键
+  `WALNUT_MINI_SIGN_KEY`，JSON `{signKey,signKeyId,expiresAt}`）三者分键；`clearAuthSession`
+  一起清 AT/RT/signKey，deviceId 跨会话保留。登录响应经 `applyAuthTokenPayload` 落盘；
+  `clientType` 非 `miniapp` 或缺 `accessToken` 时拒绝，不伪造登录态。
+- **签名**：`src/api/wechat-sign.ts` 生成 `X-Sign-Mode/X-Sign-Key-Id/X-Sign/X-Nonce/X-Timestamp`，
+  raw 用 `buildSignRaw` + `MINIAPP_SIGN_UA`（**不用网络 UA**）；HMAC-SHA256 是本地纯函数
+  （`src/utils/hmac-sha256.ts`，无新依赖，RFC 4231 + Node 向量交叉验证）。nonce 不要求保密，
+  用时间戳+自增+随机尾（`wx.getRandomValues` 是异步 API，塞进同步签名路径无收益）。
+- **拦截器**：已登录业务请求自动签名；登录/手机号/刷新/登出/设备登记/signKey 签发/OPAQUE
+  登录端点跳过。signKey 缺失/临近过期先单飞 `POST /security/sign/miniapp/key`；40112 清
+  signKey 重签后重放一次、40113 重放一次，第二次仍失败清会话回登录；签发端点自身 40112
+  不重试（防单飞 Promise 自锁）。
+- **错误映射**：40131-40136 各有页面文案/动作（40131/40135 重取码、40134 拉起手机号、
+  40133/40136 引导换绑/管理端）；40120 刷新、40121-40124 终态清态沿用既有拦截器。
+  `miniapp.auth.wechat*` 词条仍走 `t(key, fallback)`（后端语言包暂无，同 D23 口径）。
+- **未做**：真实凭证 smoke / 真机 / 手机号组件扣费与主体资质（Batch C）；profile 绑定状态 UI；
+  按单个 openid 精确解绑。测试全部 mock（`wx.login` / 手机号 detail / storage / adapter），
+  不依赖真实微信。
+
+---
+
 ## 附：调研期纠正的事实清单（供 review）
 
 1. 「WEVU 是与 Vue3 并列的模式」→ 不准确；wevu 是运行时，SFC 是编写格式，二者搭配即 WEVU 实践。

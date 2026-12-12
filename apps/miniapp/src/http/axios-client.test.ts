@@ -1,7 +1,30 @@
 import type { MiniAppHttpError } from './http-client'
-import { AuthRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import {
+  AuthRoutes,
+  ClientType,
+  SecurityRoutes,
+  WalnutAdminConstAppResponseCode,
+  WalnutAdminConstAuthHeaderKeys,
+} from '@walnut/contract'
+import { Axios } from '@walnut/http/instance'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearAuthSession, getAccessToken, setAuthSession } from '@/api/auth-token'
+import {
+  clearAuthSession,
+  clearDeviceId,
+  getAccessToken,
+  getRefreshToken,
+  getSignCredentials,
+  setAuthSession,
+  setDeviceId,
+  setRefreshToken,
+  setSignCredentials,
+} from '@/api/auth-token'
+import {
+  buildMiniAppSignRaw,
+  MINIAPP_SIGN_KEY_ID_HEADER,
+  MINIAPP_SIGN_MODE_HEADER,
+} from '@/api/wechat-sign'
+import { hmacSha256Hex } from '@/utils/hmac-sha256'
 import { axiosInstance, httpClient, miniappAxiosConfig } from './axios-client'
 
 /**
@@ -194,5 +217,562 @@ describe('迟到的 401 不清掉新会话（退出后快速重登 / signout 响
     ).rejects.toThrow('refresh failed')
 
     expect(getAccessToken()).toBe('')
+  })
+})
+
+describe('多端认证请求头（x-client-type / x-device-id / x-refresh-token）', () => {
+  beforeEach(() => {
+    clearAuthSession()
+    clearDeviceId()
+  })
+
+  afterEach(() => {
+    clearAuthSession()
+    clearDeviceId()
+  })
+
+  /**
+   * 小程序运行期由 `@wevu/web-apis` 把 fetch 落到 wx.request；单测不启动真实传输，
+   * 用 axios 的 **adapter 替身**截获最终请求配置 —— 等价于断言 `wx.request` 收到的 header，
+   * 且 CI 里不需要微信全局。
+   */
+  function createCapturingClient(
+    captured: Array<{ url?: string; headers: Record<string, unknown> }>,
+  ) {
+    return new Axios({
+      originalConfig: {
+        baseURL: 'http://miniapp.test',
+        validateStatus: () => true,
+        adapter: async (config) => {
+          captured.push({
+            url: config.url,
+            headers: config.headers as unknown as Record<string, unknown>,
+          })
+
+          return {
+            data: JSON.stringify({
+              code: WalnutAdminConstAppResponseCode.SUCCESS,
+              msg: 'ok',
+              data: 'ok',
+            }),
+            status: 200,
+            statusText: 'OK',
+            headers: {},
+            config,
+          }
+        },
+      },
+      transformers: miniappAxiosConfig.transformers,
+    })
+  }
+
+  it('每笔业务请求都带 x-client-type: miniapp；未登记设备时不发 x-device-id', async () => {
+    const captured: Array<{ url?: string; headers: Record<string, unknown> }> = []
+    const client = createCapturingClient(captured)
+
+    await client.get({ url: '/system/locale' })
+
+    expect(captured).toHaveLength(1)
+    expect(captured[0]?.headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]).toBe(
+      ClientType.MINIAPP,
+    )
+    expect(captured[0]?.headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID]).toBeUndefined()
+  })
+
+  it('设备登记后所有请求带 x-device-id', async () => {
+    setDeviceId('d1_test_device')
+    const captured: Array<{ url?: string; headers: Record<string, unknown> }> = []
+    const client = createCapturingClient(captured)
+
+    await client.get({ url: '/system/locale' })
+
+    expect(captured[0]?.headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID]).toBe('d1_test_device')
+  })
+
+  it('刷新令牌只随刷新 / 登出请求发送，普通业务请求不携带', async () => {
+    setDeviceId('d1_test_device')
+    setRefreshToken('jti_test')
+    const captured: Array<{ url?: string; headers: Record<string, unknown> }> = []
+    const client = createCapturingClient(captured)
+
+    await client.get({ url: '/system/locale' })
+    await client.post({ url: AuthRoutes.REFRESH })
+    await client.post({ url: AuthRoutes.SIGNOUT })
+
+    expect(captured[0]?.headers[WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN]).toBeUndefined()
+    expect(captured[1]?.headers[WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN]).toBe('jti_test')
+    expect(captured[2]?.headers[WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN]).toBe('jti_test')
+    // 三笔请求都必须声明端与设备。
+    for (const request of captured) {
+      expect(request.headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]).toBe(ClientType.MINIAPP)
+      expect(request.headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID]).toBe('d1_test_device')
+    }
+    // 请求体原样保留（刷新不需要 body，RT 走 header）。
+    expect(captured[1]?.url).toBe(AuthRoutes.REFRESH)
+  })
+})
+
+describe('40120 刷新与 40121-40124 终态登出', () => {
+  beforeEach(() => {
+    clearAuthSession()
+    clearDeviceId()
+  })
+
+  afterEach(() => {
+    clearAuthSession()
+    clearDeviceId()
+  })
+
+  const authzVersionStaleEnvelope = JSON.stringify({
+    code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+    msg: 'authz version stale',
+  })
+
+  function envelope(code: number) {
+    return JSON.stringify({ code, msg: `code ${code}` })
+  }
+
+  it('40120 携带当前 AT ⇒ 刷新一次、替换 RT 并重放', async () => {
+    setAuthSession({ accessToken: 'stale-token', sessionKey: '', userName: 'me' })
+    setRefreshToken('old-jti')
+    const postSpy = vi
+      .spyOn(axiosInstance, 'post')
+      .mockResolvedValue({ accessToken: 'fresh-token', refreshToken: 'new-jti' })
+    const requestSpy = vi.spyOn(axiosInstance, 'request').mockResolvedValue('replayed')
+
+    await expect(
+      throughInterceptor(401, authzVersionStaleEnvelope, {
+        url: '/x',
+        headers: { Authorization: 'Bearer stale-token' },
+      }),
+    ).resolves.toBe('replayed')
+
+    expect(postSpy).toHaveBeenCalledWith({ url: AuthRoutes.REFRESH })
+    expect(requestSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ url: '/x', __authRetried: true }),
+    )
+    expect(getAccessToken()).toBe('fresh-token')
+    expect(getRefreshToken()).toBe('new-jti')
+  })
+
+  it.each([40101, 40102, 40120])('刷新请求自身返回 %i ⇒ 清 AT/RT 且不再重试', async (code) => {
+    setAuthSession({ accessToken: 'current-token', sessionKey: '', userName: 'me' })
+    setRefreshToken('current-jti')
+    vi.stubGlobal('wx', { reLaunch: vi.fn() })
+    const postSpy = vi.spyOn(axiosInstance, 'post')
+
+    await expect(
+      throughInterceptor(401, envelope(code), {
+        url: AuthRoutes.REFRESH,
+        headers: { Authorization: 'Bearer current-token' },
+      }),
+    ).rejects.toMatchObject({ code })
+
+    expect(postSpy).not.toHaveBeenCalled()
+    expect(getAccessToken()).toBe('')
+    expect(getRefreshToken()).toBe('')
+  })
+
+  it.each([
+    [WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH, true],
+    [WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED, true],
+    [WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED, false],
+    [WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED, false],
+  ])('终态错误 %i ⇒ 清 AT/RT 并 reLaunch 登录页（撤会话=%s）', async (code, shouldRevoke) => {
+    setAuthSession({ accessToken: 'current-token', sessionKey: '', userName: 'me' })
+    setRefreshToken('current-jti')
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+    const postSpy = vi.spyOn(axiosInstance, 'post').mockResolvedValue(true)
+
+    await expect(
+      throughInterceptor(401, envelope(code), {
+        url: '/x',
+        headers: { Authorization: 'Bearer current-token' },
+      }),
+    ).rejects.toMatchObject({ code })
+
+    expect(getAccessToken()).toBe('')
+    expect(getRefreshToken()).toBe('')
+    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
+
+    if (shouldRevoke) {
+      expect(postSpy).toHaveBeenCalledWith({ url: AuthRoutes.SIGNOUT })
+    } else {
+      expect(postSpy).not.toHaveBeenCalled()
+    }
+    // 任何终态错误都不得再走刷新。
+    expect(postSpy.mock.calls.map(([config]) => config.url)).not.toContain(AuthRoutes.REFRESH)
+  })
+})
+
+describe('40109 重复认证：撤旧 RT 后清态回登录', () => {
+  beforeEach(() => {
+    clearAuthSession()
+    clearDeviceId()
+  })
+
+  afterEach(() => {
+    clearAuthSession()
+    clearDeviceId()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  function envelope(code: number) {
+    return JSON.stringify({ code, msg: `code ${code}` })
+  }
+
+  it('40109 携带当前 AT ⇒ 先 signout 撤服务端 RT，再清 AT/RT 回登录', async () => {
+    setAuthSession({ accessToken: 'current-token', sessionKey: '', userName: 'me' })
+    setRefreshToken('stale-jti')
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+    const postSpy = vi.spyOn(axiosInstance, 'post').mockResolvedValue(true)
+
+    await expect(
+      throughInterceptor(
+        401,
+        envelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH),
+        {
+          url: '/x',
+          headers: { Authorization: 'Bearer current-token' },
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH,
+    })
+
+    // 只发一次 signout，绝不重试登录 / 刷新（否则 40109 会变成循环）
+    expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(postSpy).toHaveBeenCalledWith({ url: AuthRoutes.SIGNOUT })
+    expect(getAccessToken()).toBe('')
+    expect(getRefreshToken()).toBe('')
+    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
+  })
+
+  it('无 RT 可撤 ⇒ 不发 signout，直接清本地回登录', async () => {
+    setAuthSession({ accessToken: 'current-token', sessionKey: '', userName: 'me' })
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+    const postSpy = vi.spyOn(axiosInstance, 'post')
+
+    await expect(
+      throughInterceptor(
+        401,
+        envelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH),
+        {
+          url: '/x',
+          headers: { Authorization: 'Bearer current-token' },
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH,
+    })
+
+    expect(postSpy).not.toHaveBeenCalled()
+    expect(getAccessToken()).toBe('')
+    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
+  })
+
+  it('signout 自身返回 40109 ⇒ 不再递归撤会话，只清本地', async () => {
+    setAuthSession({ accessToken: 'current-token', sessionKey: '', userName: 'me' })
+    setRefreshToken('stale-jti')
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+    const postSpy = vi.spyOn(axiosInstance, 'post')
+
+    await expect(
+      throughInterceptor(
+        401,
+        envelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH),
+        {
+          url: AuthRoutes.SIGNOUT,
+          headers: { Authorization: 'Bearer current-token' },
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH,
+    })
+
+    expect(postSpy).not.toHaveBeenCalled()
+    expect(getAccessToken()).toBe('')
+    expect(getRefreshToken()).toBe('')
+    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
+  })
+})
+
+describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 重放）', () => {
+  interface CapturedRequest {
+    url?: string
+    method?: string
+    headers: Record<string, unknown>
+    data?: unknown
+  }
+
+  function envelope(data: unknown): string {
+    return JSON.stringify({ code: WalnutAdminConstAppResponseCode.SUCCESS, msg: 'ok', data })
+  }
+
+  function errorEnvelope(code: number): string {
+    return JSON.stringify({ code, msg: `code ${code}` })
+  }
+
+  const issued = {
+    signKey: 'server-sign-key',
+    signKeyId: 'server-sign-key-id',
+    expiresAt: Date.now() + 3_600_000,
+  }
+
+  /**
+   * 真实拦截器 + adapter 替身：等价于「wx.request 收到的最终 header」。
+   * 拦截器重放走全局单例，这里把全局 `request` 委派回测试 client ——
+   * 签发 key 的内层请求直接返回固定凭据，业务重放继续走完整签名链。
+   */
+  function createSigningClient(
+    handler: (
+      config: CapturedRequest,
+      previous: CapturedRequest[],
+    ) => {
+      status: number
+      data: string
+    },
+  ) {
+    const captured: CapturedRequest[] = []
+    const keyRequests: string[] = []
+
+    const client = new Axios({
+      originalConfig: {
+        baseURL: 'http://miniapp.test',
+        validateStatus: () => true,
+        adapter: async (config) => {
+          const request: CapturedRequest = {
+            url: config.url,
+            method: config.method,
+            headers: { ...(config.headers as unknown as Record<string, unknown>) },
+            data: config.data,
+          }
+          const result = handler(request, captured)
+          captured.push(request)
+
+          return {
+            data: result.data,
+            status: result.status,
+            statusText: '',
+            headers: {},
+            config,
+          }
+        },
+      },
+      transformers: miniappAxiosConfig.transformers,
+    })
+
+    vi.spyOn(axiosInstance, 'request').mockImplementation(((config: { url?: string }) => {
+      if (config.url === SecurityRoutes.SIGN_MINIAPP_KEY) {
+        if (config.url) keyRequests.push(config.url)
+        return Promise.resolve(issued)
+      }
+      return client.request(config)
+    }) as never)
+
+    return { client, captured, keyRequests }
+  }
+
+  beforeEach(() => {
+    clearAuthSession()
+    clearDeviceId()
+    setDeviceId('d1_sign_device')
+    setAuthSession({ accessToken: 'at-sign', sessionKey: '', userName: 'me' })
+  })
+
+  afterEach(() => {
+    clearAuthSession()
+    clearDeviceId()
+    vi.restoreAllMocks()
+  })
+
+  it('已登录业务请求自动带签名头，X-Sign 与服务端 HMAC 规则一致', async () => {
+    setSignCredentials({
+      signKey: 'cached-sign-key',
+      signKeyId: 'cached-key-id',
+      expiresAt: Date.now() + 3_600_000,
+    })
+
+    const { client, captured } = createSigningClient(() => ({
+      status: 200,
+      data: envelope('ok'),
+    }))
+
+    await client.get({ url: AuthRoutes.WECHAT_STATUS })
+
+    expect(captured).toHaveLength(1)
+    const request = captured[0]
+    if (!request) throw new Error('request not captured')
+
+    expect(request.headers[MINIAPP_SIGN_MODE_HEADER]).toBe('miniapp')
+    expect(request.headers[MINIAPP_SIGN_KEY_ID_HEADER]).toBe('cached-key-id')
+    expect(request.headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
+
+    const timestamp = Number(request.headers['X-Timestamp'])
+    const nonce = String(request.headers['X-Nonce'])
+    const raw = buildMiniAppSignRaw({ method: request.method, url: request.url }, timestamp, nonce)
+    expect(request.headers['X-Sign']).toBe(hmacSha256Hex(raw, 'cached-sign-key'))
+  })
+
+  it('signFree 端点（登录 / 刷新 / 设备登记 / 签发 key）不加签名头', async () => {
+    setSignCredentials(issued)
+
+    const { client, captured } = createSigningClient((config) => ({
+      status: 200,
+      data: envelope(config.url === SecurityRoutes.SIGN_MINIAPP_KEY ? issued : 'ok'),
+    }))
+
+    await client.post({ url: AuthRoutes.WECHAT_LOGIN, data: { code: 'c' } })
+    await client.post({ url: AuthRoutes.REFRESH })
+    await client.post({ url: SecurityRoutes.SIGN_MINIAPP_KEY })
+    await client.post({ url: AuthRoutes.SIGNOUT })
+
+    expect(captured).toHaveLength(4)
+    for (const request of captured) {
+      expect(request.headers['X-Sign']).toBeUndefined()
+      expect(request.headers[MINIAPP_SIGN_MODE_HEADER]).toBeUndefined()
+    }
+  })
+
+  it('signKey 缺失时先单飞签发，再签业务请求（并发只签发一次）', async () => {
+    const { client, captured, keyRequests } = createSigningClient(() => ({
+      status: 200,
+      data: envelope('ok'),
+    }))
+
+    await Promise.all([
+      client.get({ url: AuthRoutes.WECHAT_STATUS }),
+      client.get({ url: '/system/locale/message/zh_CN' }),
+    ])
+
+    expect(keyRequests).toHaveLength(1)
+    expect(getSignCredentials()?.signKey).toBe(issued.signKey)
+
+    expect(captured).toHaveLength(2)
+    for (const request of captured) {
+      expect(request.headers[MINIAPP_SIGN_KEY_ID_HEADER]).toBe(issued.signKeyId)
+    }
+  })
+
+  it('40112 ⇒ 丢掉旧 signKey、重签后重放一次', async () => {
+    setSignCredentials({
+      signKey: 'stale-key',
+      signKeyId: 'stale-id',
+      expiresAt: Date.now() + 3_600_000,
+    })
+
+    let statusAttempts = 0
+    const { client, keyRequests } = createSigningClient(() => {
+      statusAttempts += 1
+      return statusAttempts === 1
+        ? {
+            status: 401,
+            data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE),
+          }
+        : { status: 200, data: envelope('replayed') }
+    })
+
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('replayed')
+
+    expect(statusAttempts).toBe(2)
+    expect(keyRequests).toHaveLength(1)
+    expect(getSignCredentials()?.signKey).toBe(issued.signKey)
+    expect(getAccessToken()).toBe('at-sign')
+  })
+
+  it('40112 连续两次 ⇒ 清会话回登录（不无限重放）', async () => {
+    setSignCredentials({
+      signKey: 'stale-key',
+      signKeyId: 'stale-id',
+      expiresAt: Date.now() + 3_600_000,
+    })
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+
+    let statusAttempts = 0
+    const { client } = createSigningClient(() => {
+      statusAttempts += 1
+      return {
+        status: 401,
+        data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE),
+      }
+    })
+
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+    })
+
+    expect(statusAttempts).toBe(2)
+    expect(getAccessToken()).toBe('')
+    expect(getSignCredentials()).toBeNull()
+    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
+    vi.unstubAllGlobals()
+  })
+
+  it('40113（时间戳越窗）⇒ 用新时间戳重放一次，不重签', async () => {
+    setSignCredentials({
+      signKey: 'cached-sign-key',
+      signKeyId: 'cached-key-id',
+      expiresAt: Date.now() + 3_600_000,
+    })
+    let statusAttempts = 0
+    const { client, keyRequests } = createSigningClient(() => {
+      statusAttempts += 1
+      return statusAttempts === 1
+        ? {
+            status: 401,
+            data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE),
+          }
+        : { status: 200, data: envelope('ok') }
+    })
+
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('ok')
+
+    expect(statusAttempts).toBe(2)
+    expect(keyRequests).toHaveLength(0)
+    expect(getSignCredentials()?.signKey).toBe('cached-sign-key')
+  })
+
+  it('签发 signKey 自身 40112 ⇒ 不重签（防单飞死锁），直接清会话', async () => {
+    setSignCredentials({
+      signKey: 'stale-key',
+      signKeyId: 'stale-id',
+      expiresAt: Date.now() + 3_600_000,
+    })
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+
+    const { client } = createSigningClient(() => ({
+      status: 401,
+      data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE),
+    }))
+
+    await expect(client.post({ url: SecurityRoutes.SIGN_MINIAPP_KEY })).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+    })
+
+    expect(getAccessToken()).toBe('')
+    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
+    vi.unstubAllGlobals()
+  })
+
+  it('未登录（无 AT）的匿名请求不尝试签发 / 签名', async () => {
+    clearAuthSession()
+
+    const { client, captured } = createSigningClient(() => ({
+      status: 200,
+      data: envelope('ok'),
+    }))
+
+    await client.get({ url: '/system/locale/message/zh_CN' })
+
+    expect(captured).toHaveLength(1)
+    expect(captured[0]?.headers['X-Sign']).toBeUndefined()
+    expect(getSignCredentials()).toBeNull()
   })
 })

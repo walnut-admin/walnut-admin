@@ -57,8 +57,11 @@ describe('登录页 headless 渲染（weapp-vite/test）', () => {
       expect(result.screen.getByText('账号登录')).toBeDefined()
       expect(result.screen.getByText('用户名')).toBeDefined()
       expect(result.screen.getByText('密码')).toBeDefined()
+      // Batch B：微信一键 / 手机号快速验证入口与账号密码表单同页渲染。
+      expect(result.screen.getByText('微信一键登录')).toBeDefined()
+      expect(result.screen.getByText('手机号快速验证')).toBeDefined()
 
-      const button = await result.screen.findByRole('button', { name: /登\s*录/ })
+      const button = await result.screen.findByRole('button', { name: /^登\s*录$/ })
       expect(button.textContent).toContain('登')
 
       // 能力探测：headless 没有标准 WebAssembly / crypto.getRandomValues。
@@ -72,7 +75,7 @@ describe('登录页 headless 渲染（weapp-vite/test）', () => {
     const result = await project!.renderPage('/pages/login/index')
 
     try {
-      const button = await result.screen.findByRole('button', { name: /登\s*录/ })
+      const button = await result.screen.findByRole('button', { name: /^登\s*录$/ })
       await result.user.tap(button)
       await result.screen.refresh()
 

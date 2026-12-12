@@ -4,9 +4,20 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { clearKeepAlive, readKeepAlive, writeKeepAlive } from '@/composables/keep-alive'
 import {
   clearAuthSession,
+  clearDeviceId,
+  createAuthCredentialStore,
   createAuthTokenStore,
   decodeAccessTokenPayload,
+  DEVICE_ID_STORAGE_KEY,
+  getAccessToken,
+  getDeviceId,
+  getRefreshToken,
+  getSignCredentials,
   setAuthSession,
+  setDeviceId,
+  setRefreshToken,
+  setSignCredentials,
+  SIGN_KEY_STORAGE_KEY,
 } from './auth-token'
 
 function createMemoryStorage(initial: Record<string, string> = {}) {
@@ -126,6 +137,91 @@ describe('authTokenStore（wx storage key 用 contract 常量）', () => {
     clearAuthSession()
 
     expect(readKeepAlive('profile:auth-session')).toBeUndefined()
+  })
+})
+
+describe('authCredentialStore（RT / deviceId 独立于 AT）', () => {
+  afterEach(() => {
+    clearAuthSession()
+    clearDeviceId()
+  })
+
+  it('刷新令牌用 contract 的 REFRESH 键、deviceId 用独立键，互不覆盖 AT', () => {
+    const storage = createMemoryStorage()
+    const tokenStore = createAuthTokenStore(storage)
+    const credentialStore = createAuthCredentialStore(storage)
+
+    tokenStore.set({ accessToken: 'at-1', sessionKey: 'sk-1', userName: 'admin' })
+    credentialStore.setRefreshToken('rt-1')
+    credentialStore.setDeviceId('d1_device')
+
+    expect(storage.map.get(WalnutAdminConstAppTokenKey.REFRESH)).toBe('rt-1')
+    expect(storage.map.get(DEVICE_ID_STORAGE_KEY)).toBe('d1_device')
+    expect(tokenStore.getAccessToken()).toBe('at-1')
+
+    credentialStore.clearRefreshToken()
+    expect(credentialStore.getRefreshToken()).toBe('')
+    expect(tokenStore.getAccessToken()).toBe('at-1')
+  })
+
+  it('存储写失败时退化为内存态（当前请求仍可刷新）', () => {
+    const store = createAuthCredentialStore({
+      getItem: () => null,
+      setItem: () => false,
+      removeItem: () => {},
+    })
+
+    store.setRefreshToken('rt-memory')
+    store.setDeviceId('d1_memory')
+    expect(store.getRefreshToken()).toBe('rt-memory')
+    expect(store.getDeviceId()).toBe('d1_memory')
+
+    store.clearRefreshToken()
+    expect(store.getRefreshToken()).toBe('')
+  })
+
+  it('clearAuthSession 同时清 AT 与 RT，但保留设备身份（跨会话复用）', () => {
+    setAuthSession({ accessToken: 'at', sessionKey: '', userName: 'me' })
+    setRefreshToken('rt')
+    setDeviceId('d1_keep')
+
+    clearAuthSession()
+
+    expect(getAccessToken()).toBe('')
+    expect(getRefreshToken()).toBe('')
+    expect(getDeviceId()).toBe('d1_keep')
+  })
+
+  it('signKey 独立成键：写 JSON，且与 RT 互不覆盖', () => {
+    const storage = createMemoryStorage()
+    const credentialStore = createAuthCredentialStore(storage)
+
+    credentialStore.setRefreshToken('rt-1')
+    credentialStore.setSignCredentials({ signKey: 'sk-1', signKeyId: 'kid-1', expiresAt: 42 })
+
+    expect(storage.map.get(SIGN_KEY_STORAGE_KEY)).toBe(
+      JSON.stringify({ signKey: 'sk-1', signKeyId: 'kid-1', expiresAt: 42 }),
+    )
+    expect(storage.map.get(WalnutAdminConstAppTokenKey.REFRESH)).toBe('rt-1')
+    expect(credentialStore.getSignCredentials()).toEqual({
+      signKey: 'sk-1',
+      signKeyId: 'kid-1',
+      expiresAt: 42,
+    })
+
+    credentialStore.clearSignCredentials()
+    expect(credentialStore.getSignCredentials()).toBeNull()
+    expect(storage.map.get(SIGN_KEY_STORAGE_KEY)).toBeUndefined()
+  })
+
+  it('clearAuthSession 一并清 signKey，deviceId 保留', () => {
+    setSignCredentials({ signKey: 'sk', signKeyId: 'kid', expiresAt: 1 })
+    setDeviceId('d1_keep')
+
+    clearAuthSession()
+
+    expect(getSignCredentials()).toBeNull()
+    expect(getDeviceId()).toBe('d1_keep')
   })
 })
 
