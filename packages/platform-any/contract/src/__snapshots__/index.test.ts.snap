@@ -314,6 +314,41 @@ exports[`contract snapshots > data scope tiers never change silently 1`] = `
 }
 `;
 
+exports[`contract snapshots > desktop discovery ports / paths / protocol never change silently 1`] = `
+{
+  "client": {
+    "HEADER": "x-walnut-client",
+    "VALUE": "admin-web",
+  },
+  "paths": {
+    "HEALTH": "/v1/desktop/health",
+    "HELLO": "/v1/desktop/hello",
+    "INTENT": "/v1/desktop/intent",
+  },
+  "ports": [
+    47821,
+    47822,
+    47823,
+  ],
+  "protocol": "walnut-desktop-local-v1",
+}
+`;
+
+exports[`contract snapshots > desktop signing vocabulary never changes silently 1`] = `
+{
+  "approveSignContext": "walnut-device-approve-v1",
+  "deviceKeyAlg": "ed25519",
+  "deviceKeyStorage": "safeStorage",
+  "intentDecision": {
+    "APPROVE": "approve",
+    "DENY": "deny",
+  },
+  "summarySignAlg": "ed25519",
+  "summarySignContext": "walnut-desktop-summary-v1",
+  "summaryVersion": 1,
+}
+`;
+
 exports[`contract snapshots > dict type names and boolean value protocol never change silently 1`] = `
 {
   "DictBooleanValueConst": {
@@ -753,6 +788,14 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "ClientTypeList",
   "DEFAULT_PAGE",
   "DEFAULT_PAGE_SIZE",
+  "DESKTOP_APPROVE_SIGN_CONTEXT",
+  "DESKTOP_DEVICE_KEY_ALG",
+  "DESKTOP_DEVICE_KEY_STORAGE",
+  "DESKTOP_LOCAL_PORTS",
+  "DESKTOP_LOCAL_PROTOCOL",
+  "DESKTOP_SUMMARY_SIGN_ALG",
+  "DESKTOP_SUMMARY_SIGN_CONTEXT",
+  "DESKTOP_SUMMARY_VERSION",
   "DEVICE_IP_HISTORY_MAX_SIZE",
   "DataScope",
   "DefaultAbsoluteTtlSeconds",
@@ -820,6 +863,9 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "WalnutAdminConstSysUserMfaWebauthnTransport",
   "WalnutAdminConstSysUserOAuthProvider",
   "WalnutAdminConstVerifyMethod",
+  "WalnutAdminDesktopIntentDecision",
+  "WalnutAdminDesktopLocalClient",
+  "WalnutAdminDesktopLocalPaths",
   "WalnutAdminSocketEvents",
   "WalnutAdminSocketRooms",
   "WalnutAdminSseEvents",

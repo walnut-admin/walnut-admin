@@ -17,6 +17,7 @@ const entries = {
   cookie: resolve(import.meta.dirname, 'src/cookie.ts'),
   'crypto-wire': resolve(import.meta.dirname, 'src/crypto-wire.ts'),
   'data-scope': resolve(import.meta.dirname, 'src/data-scope.ts'),
+  desktop: resolve(import.meta.dirname, 'src/desktop.ts'),
   dict: resolve(import.meta.dirname, 'src/dict.ts'),
   domain: resolve(import.meta.dirname, 'src/domain.ts'),
   http: resolve(import.meta.dirname, 'src/http.ts'),

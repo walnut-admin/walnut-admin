@@ -385,6 +385,44 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '0031 工具链 Rust 化',
           link: '/content/adr/0031-rust-toolchain-migration',
         },
+        {
+          text: '0032 后端 tsconfig 单真源',
+          link: '/content/adr/0032-backend-tsconfig-single-source-and-build-assertions',
+        },
+        { text: '0033 server ESM 迁移', link: '/content/adr/0033-server-esm-migration' },
+        { text: '0034 UI 包分批重建', link: '/content/adr/0034-ui-package-phased-rebuild' },
+        {
+          text: '0035 platform-any 纯度准入',
+          link: '/content/adr/0035-platform-any-purity-admission',
+        },
+        {
+          text: '0036 契约上收 C1/C2/C4',
+          link: '/content/adr/0036-contract-uplift-cipher-uuid-separator',
+        },
+        {
+          text: '0037 组件下沉判据',
+          link: '/content/adr/0037-component-sinking-criteria',
+        },
+        {
+          text: '0038 值转换下沉组件边界',
+          link: '/content/adr/0038-value-conversion-in-component-boundary',
+        },
+        {
+          text: '0039 多端客户端选型',
+          link: '/content/adr/0039-multi-end-client-selection',
+        },
+        {
+          text: '0040 桌面壳 loopback 集成',
+          link: '/content/adr/0040-desktop-shell-loopback-integration',
+        },
+        {
+          text: '0041 @walnut/http 上收',
+          link: '/content/adr/0041-http-uplift-to-platform-any',
+        },
+        {
+          text: '0042 桌面固定端口与设备密钥',
+          link: '/content/adr/0042-desktop-quick-login-fixed-port-device-key',
+        },
         { text: 'Zod vs class-validator 评估', link: '/content/adr/zod-evaluation' },
       ],
     },

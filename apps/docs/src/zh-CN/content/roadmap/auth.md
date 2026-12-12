@@ -56,7 +56,7 @@
 | app realm 登录     | B2（手机 / 邮箱 OTP）、B3（小程序 OTP UI）、B4（账号密码）均未实施；小程序登录页仍是微信卡片 + OPAQUE 两块，其中手机号快速验证与 OPAQUE 必败 | 依赖 K2 / K3；B3 保留可选 openid 登录（开关控制），删手机号快速验证与 OPAQUE 表单 |
 | 移动端             | `admin-mobile` 尚未进入 contract；`apps/mobile-app` 只有骨架，未接登录 / 扫码                                                                | M0a/M0b/M1/M2/M3；admin-mobile 的 CAP 契约需 K 扩展                               |
 | 自建扫码           | QR 端点、Web 扫码 UI、审计 / 限流 / 40109 均未实施；admin 登录页的 QR 仍是占位                                                               | Q0–Q3；依赖 K4；小程序 app realm 扫码另列 Q-App                                   |
-| 桌面快捷登录       | loopback 仍是随机端口静态服务 + 反代；deep link 只有最小解析与聚焦；无本地 API、无设备密钥                                                   | H0/H1/H2/H4 与 D0–D4b；固定端口 / 设备密钥需先落 ADR                              |
+| 桌面快捷登录       | loopback 仍是随机端口静态服务 + 反代；deep link 只有最小解析与聚焦；无本地 API、无设备密钥；固定端口 / 协议常量已进 contract                 | H0/H1/H2/H4 与 D0–D4b；ADR 0042 已批准（决策 unblocked），实现按批次顺序          |
 | 端侧凭据存储       | admin AT 已内存化 + 刷新恢复；小程序 AT / RT 仍是本地 storage 明文                                                                           | 小程序端侧安全存储另立批次或在 B3/B4 评估；不阻塞登录主链                         |
 | 策略管理 UI        | R2 只做后端 CRUD + 契约 + 集成；admin 端设置页未做                                                                                           | 运营改策略目前仍靠 API / SQL；UI 可后置                                           |
 | 多实例             | R3-B0 指标已落地；事件总线与清理任务未做                                                                                                     | 多副本撤销 / 策略失效不绝对；R3-B1/B2 在 K6 前后收口                              |
@@ -135,14 +135,15 @@
 
 ### 2.6 H / D · 桌面快捷登录
 
-- **H0**：契约 / 错误码生成物 / 桌面端口常量 / e2e 常量镜像。
+- **H0**：契约 / 错误码生成物 / 桌面端口常量 / e2e 常量镜像（桌面固定端口 / 协议 / 签名常量已在
+  `contract/src/desktop.ts` 落地，见 [ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)）。
 - **H1**：深链解析 / 白名单 / 脱敏 / 冷启动排队 / IPC。
-- **H2**：loopback 固定端口 + 只读握手 + CORS / PNA / Host / Origin / 限流。
-- **H4**：设备密钥原语 + `auth_device_key` 表与 repo。
+- **H2**：loopback 固定端口 + 只读握手 + CORS / PNA / Host / Origin / 限流；**ADR 0042 已批准，unblocked**。
+- **H4**：设备密钥原语 + `auth_device_key` 表与 repo；**ADR 0042 已批准，unblocked**。
 - **D0**：device intent 端点（含 summary 签名）。
-- **D1**：设备密钥注册 / 轮换 / 吊销 / 列表。
+- **D1**：设备密钥注册 / 轮换 / 吊销 / 列表；**ADR 0042 已批准，决策 unblocked**（按 H4 → D0 顺序实现）。
 - **D2**：桌面原生确认 + 深链闭环。
-- **D3**：loopback 探测与唤醒（增强）。
+- **D3**：loopback 探测与唤醒（增强）；**ADR 0042 已批准**（决策 unblocked；仍等 D2 / H2）。
 - **D4a**：深链-only Web UI + e2e（首期可用）。
 - **D4b**：loopback 探测 UI（条件批准）。
 
@@ -154,23 +155,23 @@
 
 ## 3. 优先级矩阵
 
-| 优先级 | 项                                             | ROI   | 成本  | 依赖             |
-| ------ | ---------------------------------------------- | ----- | ----- | ---------------- |
-| P0     | T 真实集成测试底座                             | 高    | 中    | 无               |
-| P0     | K2 → K3 → K3.5 → K4                            | 高    | 高    | K1               |
-| P0     | B2 app realm OTP                               | 高    | 高    | K2 / K3          |
-| P1     | B3 / B4 小程序 OTP UI 与账号密码               | 高    | 中-高 | B2               |
-| P1     | Q0 / Q1 / Q2 自建扫码                          | 高    | 高    | K4、H0           |
-| P1     | H0 / H1 / H4 / D0 / D1 / D2 / D4a 桌面快捷登录 | 高    | 高    | K4、ADR          |
-| P1     | M0a / M0b / M1 移动端登录                      | 中-高 | 高    | K3 / K4、B2 / B4 |
-| P1     | Q-App 小程序 app realm 扫码                    | 中-高 | 中    | B3 / B4、Q1      |
-| P1.5   | M2 / M3 真实手机扫码与发布                     | 中-高 | 高    | Q1、M1           |
-| P1.5   | Q3 审计 / 限流 / 40109；D3 / D4b loopback 增强 | 中    | 中    | Q2 / D4a         |
-| P2     | K5 / K6 授权全局化与清理                       | 中-高 | 高    | K4               |
-| P2     | R3-B1 / R3-B2 多实例与清理                     | 中-高 | 中    | R3-B0            |
-| P2     | Q4 SSE（可选）                                 | 中    | 中    | Q3、R3-B1        |
-| P2     | admin 策略管理 UI                              | 中    | 中    | R2 后端          |
-| P2     | 小程序端侧安全存储                             | 中    | 中    | B3 / B4          |
+| 优先级 | 项                                             | ROI   | 成本  | 依赖                   |
+| ------ | ---------------------------------------------- | ----- | ----- | ---------------------- |
+| P0     | T 真实集成测试底座                             | 高    | 中    | 无                     |
+| P0     | K2 → K3 → K3.5 → K4                            | 高    | 高    | K1                     |
+| P0     | B2 app realm OTP                               | 高    | 高    | K2 / K3                |
+| P1     | B3 / B4 小程序 OTP UI 与账号密码               | 高    | 中-高 | B2                     |
+| P1     | Q0 / Q1 / Q2 自建扫码                          | 高    | 高    | K4、H0                 |
+| P1     | H0 / H1 / H4 / D0 / D1 / D2 / D4a 桌面快捷登录 | 高    | 高    | K4、ADR 0042（已批准） |
+| P1     | M0a / M0b / M1 移动端登录                      | 中-高 | 高    | K3 / K4、B2 / B4       |
+| P1     | Q-App 小程序 app realm 扫码                    | 中-高 | 中    | B3 / B4、Q1            |
+| P1.5   | M2 / M3 真实手机扫码与发布                     | 中-高 | 高    | Q1、M1                 |
+| P1.5   | Q3 审计 / 限流 / 40109；D3 / D4b loopback 增强 | 中    | 中    | Q2 / D4a               |
+| P2     | K5 / K6 授权全局化与清理                       | 中-高 | 高    | K4                     |
+| P2     | R3-B1 / R3-B2 多实例与清理                     | 中-高 | 中    | R3-B0                  |
+| P2     | Q4 SSE（可选）                                 | 中    | 中    | Q3、R3-B1              |
+| P2     | admin 策略管理 UI                              | 中    | 中    | R2 后端                |
+| P2     | 小程序端侧安全存储                             | 中    | 中    | B3 / B4                |
 
 ## 4. 取消、暂缓与触发条件
 
@@ -193,8 +194,11 @@
 1. **K2 / K3 / K4 的灰度节奏**：entry → all → default-deny 的观察窗口与回滚阈值。
 2. **admin-mobile 的 CAP 契约扩展**：在 K 中增加显式 override / policy intent 的 owner、reason、
    过期时间；M0b 在契约落地前保持 blocked。
-3. **桌面固定端口与设备密钥**：ADR 0040 当前是随机端口 loopback 反代；固定端口、设备密钥、
-   summary 签名与降级需要修订 ADR 0040 或补续篇 ADR。
+3. **桌面固定端口与设备密钥（已裁决，2026-12-12）**：[ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)
+   已批准——loopback 固定端口 `47821 / 47822 / 47823`（顺序探测，Windows excluded range 记录并跳过）、
+   只读 `hello` 与唤醒 `intent`、Ed25519 设备密钥（`safeStorage`）+ `auth_device_key`、服务端签名
+   summary、深链主路径 + loopback 增强与逐级降级。ADR 0040 的随机端口部分被取代，其余反代结论保留；
+   H2 / H4 / D1 / D3 的决策阻塞解除（unblocked，实现仍按批次顺序）。
 4. **小程序扫码的 realm 边界**：只做 app realm Web 扫码，还是未来要打开跨 realm 确认；
    当前默认只做 app realm。
 5. **mobile-app 与 admin-mobile 的壳形态**：同一个 `apps/mobile-app` 按构建形态固定 clientType，

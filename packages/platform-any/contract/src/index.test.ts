@@ -12,6 +12,19 @@ import { ClientPolicySource } from './client'
 import { WalnutAdminConstCookieKeys } from './cookie'
 import { AES_GCM_WIRE, AppKeyTypeConst } from './crypto-wire'
 import { DataScope } from './data-scope'
+import {
+  DESKTOP_APPROVE_SIGN_CONTEXT,
+  DESKTOP_DEVICE_KEY_ALG,
+  DESKTOP_DEVICE_KEY_STORAGE,
+  DESKTOP_LOCAL_PORTS,
+  DESKTOP_LOCAL_PROTOCOL,
+  DESKTOP_SUMMARY_SIGN_ALG,
+  DESKTOP_SUMMARY_SIGN_CONTEXT,
+  DESKTOP_SUMMARY_VERSION,
+  WalnutAdminDesktopIntentDecision,
+  WalnutAdminDesktopLocalClient,
+  WalnutAdminDesktopLocalPaths,
+} from './desktop'
 import { DictBooleanValueConst, DictTypeNameConst } from './dict'
 import {
   AppKeyStatusConst,
@@ -141,6 +154,31 @@ describe('contract snapshots', () => {
 
   it('request header names never change silently', () => {
     expect(RequestHeaders).toMatchSnapshot()
+  })
+
+  // ADR 0042：固定端口列表是 Web 探测 / 桌面绑定 / e2e 三处的同一份真源；
+  // 路径与协议名是 wire 值，改一个字母就是「探测不到」或「不认识对方」。
+  it('desktop discovery ports / paths / protocol never change silently', () => {
+    expect({
+      ports: DESKTOP_LOCAL_PORTS,
+      paths: WalnutAdminDesktopLocalPaths,
+      protocol: DESKTOP_LOCAL_PROTOCOL,
+      client: WalnutAdminDesktopLocalClient,
+    }).toMatchSnapshot()
+  })
+
+  // ADR 0042：summary 与设备批准签名是跨端字节级协议（服务端签、桌面端验），
+  // 版本 / 算法 / 域分隔任一变化都必须显式决策。
+  it('desktop signing vocabulary never changes silently', () => {
+    expect({
+      summaryVersion: DESKTOP_SUMMARY_VERSION,
+      summarySignAlg: DESKTOP_SUMMARY_SIGN_ALG,
+      summarySignContext: DESKTOP_SUMMARY_SIGN_CONTEXT,
+      approveSignContext: DESKTOP_APPROVE_SIGN_CONTEXT,
+      deviceKeyAlg: DESKTOP_DEVICE_KEY_ALG,
+      deviceKeyStorage: DESKTOP_DEVICE_KEY_STORAGE,
+      intentDecision: WalnutAdminDesktopIntentDecision,
+    }).toMatchSnapshot()
   })
 
   it('http methods never change silently', () => {

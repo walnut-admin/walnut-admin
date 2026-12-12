@@ -108,14 +108,17 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 | [0039](./0039-multi-end-client-selection.md)                          | 多端客户端选型——Electron / Capacitor / Taro（小程序端 2026-12-10 起迁 weapp-vite），uni-app 出局 | Accepted |
 | [0040](./0040-desktop-shell-loopback-integration.md)                  | 桌面壳 loopback 集成——本地 dist 服务 + `/api` / `/socket` 反代                                   | Accepted |
 | [0041](./0041-http-uplift-to-platform-any.md)                         | `@walnut/http` 上收 platform-any——三端共用 HTTP 机制层，miniapp 复用实例与拦截器接缝             | Accepted |
+| [0042](./0042-desktop-quick-login-fixed-port-device-key.md)           | 桌面快捷登录——固定 loopback 端口 `47821/47822/47823`、Ed25519 设备密钥与服务端签名 summary       | Accepted |
 
 > 已登记的 ADR 目前全部是 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被
 > [0031](./0031-rust-toolchain-migration.md) **部分取代**；[0032](./0032-backend-tsconfig-single-source-and-build-assertions.md)
 > 的 Decision 5（`module: nodenext` 本轮不采用）已被 [0033](./0033-server-esm-migration.md)
-> **推进**（决策方向不变，落地形态换成 `esnext` / `bundler` + SWC `resolveFully`）—— 按 ADR
-> 不回溯的惯例，原文与状态都不改，取代 / 推进关系只在新篇声明。枚举的价值在于：真出现
-> `Rejected` / `Superseded by ADR-NNNN` 时，有地方放、也有门禁保证它被填对。
+> **推进**（决策方向不变，落地形态换成 `esnext` / `bundler` + SWC `resolveFully`）；[0040](./0040-desktop-shell-loopback-integration.md)
+> 的 Decision 1 随机端口部分与 Alternatives 里对固定端口的否决，已被
+> [0042](./0042-desktop-quick-login-fixed-port-device-key.md) **部分取代**（本地 dist、反代与安全基线
+> 继续有效）。按 ADR 不回溯的惯例，原文与状态都不改，取代 / 推进关系只在新篇声明。枚举的价值在于：
+> 真出现 `Rejected` / `Superseded by ADR-NNNN` 时，有地方放、也有门禁保证它被填对。
 
 ## 补充文档
 

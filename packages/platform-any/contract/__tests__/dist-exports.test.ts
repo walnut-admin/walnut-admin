@@ -22,7 +22,7 @@ const distDir = join(import.meta.dirname, '..', 'dist')
  * 这张名单同时被下面的「空产物名单必须恰好等于它」钉住 —— 新增一个空模块会立刻变红，
  * 不让它静默混进「允许为空」的豁免里。
  */
-const TYPE_ONLY_MODULES = ['response', 'token'] as const
+const TYPE_ONLY_MODULES = ['app-auth', 'response', 'token'] as const
 
 describe('dist 产物形状（CJS）', () => {
   it('dist 存在（前置条件：build 已跑）', () => {

@@ -66,6 +66,30 @@ export {
 export { DataScope, type DataScopeKey, type DataScopeType } from './data-scope'
 
 export {
+  DESKTOP_APPROVE_SIGN_CONTEXT,
+  DESKTOP_DEVICE_KEY_ALG,
+  DESKTOP_DEVICE_KEY_STORAGE,
+  DESKTOP_LOCAL_PORTS,
+  DESKTOP_LOCAL_PROTOCOL,
+  DESKTOP_SUMMARY_SIGN_ALG,
+  DESKTOP_SUMMARY_SIGN_CONTEXT,
+  DESKTOP_SUMMARY_VERSION,
+  type IWalnutAdminDesktopApprovePayload,
+  type IWalnutAdminDesktopHello,
+  type IWalnutAdminDesktopIntentAccepted,
+  type IWalnutAdminDesktopIntentDecision,
+  type IWalnutAdminDesktopIntentRequest,
+  type IWalnutAdminDesktopLocalPath,
+  type IWalnutAdminDesktopLocalPort,
+  type IWalnutAdminDesktopSummary,
+  type IWalnutAdminDesktopSummaryConfirmer,
+  type IWalnutAdminDesktopSummaryPayload,
+  WalnutAdminDesktopIntentDecision,
+  WalnutAdminDesktopLocalClient,
+  WalnutAdminDesktopLocalPaths,
+} from './desktop'
+
+export {
   DictBooleanValueConst,
   type DictBooleanValueConstType,
   DictTypeNameConst,
