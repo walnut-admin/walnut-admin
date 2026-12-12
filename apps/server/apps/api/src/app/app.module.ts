@@ -8,6 +8,7 @@ import {
   ALSRequestInterceptor,
   AuthContextFinalizeInterceptor,
   WalnutAdminAuthorizationModule,
+  WalnutAdminGuardAuthorization,
   WalnutAdminGuardDevice,
   WalnutAdminGuardIP,
   WalnutAdminGuardLock,
@@ -16,6 +17,7 @@ import {
   WalnutAdminGuardRisk,
   WalnutAdminGuardSecurity,
   WalnutAdminGuardSign,
+  WalnutAdminGuardThrottler,
   WalnutAdminInterceptorResponseSuccess,
 } from '@walnut-server/guards'
 // CAP guard 的**类**只能从子路径取：barrel 只导出装饰器面，目的是把 cap.service（new Cap()
@@ -161,6 +163,19 @@ import { AppScheduleModule, isWorkerStandalone } from './schedule.composition'
     {
       provide: APP_GUARD,
       useClass: WalnutAdminGuardLock,
+    },
+
+    // throttler：K5 从 tech.module.ts 迁回组合根，作为「准入链最后一个」；
+    // 资源授权必须排在它之后（未授权请求同样消耗配额，40105/40106 不抢 429）。
+    {
+      provide: APP_GUARD,
+      useClass: WalnutAdminGuardThrottler,
+    },
+    // authorization：@HasPermission / @HasRole 的唯一全局执行点（K5）。
+    // 严格在 Throttler 之后；方法级 AppKeyCurrentGuard 等显式动态授权仍在最内层。
+    {
+      provide: APP_GUARD,
+      useClass: WalnutAdminGuardAuthorization,
     },
 
     // success interceptor

@@ -40,3 +40,14 @@ export interface IWalnutAdminConstDecoratorPublicOptions {
   reason: string
   auth?: 'none' | 'optional'
 }
+
+/**
+ * `@DynamicAuthorization` 的声明形状（K5）：按参数 / 运行时事实决定权限的路由。
+ * 全局 Authorization 看到本元数据时**不套用静态 `PERMISSION`**（由显式动态 guard
+ * 例如 `AppKeyCurrentGuard` 判定）；owner/reason/expiresAt 与覆盖豁免表同口径。
+ */
+export interface IWalnutAdminConstDecoratorDynamicAuthorizationOptions {
+  owner: string
+  reason: string
+  expiresAt: string
+}

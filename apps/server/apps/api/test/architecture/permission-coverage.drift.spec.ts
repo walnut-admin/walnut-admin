@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
-import { ROUTE_COVERAGE_EXEMPTIONS } from './permission-coverage.registry'
+import { AUTH_COVERAGE_REGISTRY, ROUTE_COVERAGE_EXEMPTIONS } from './permission-coverage.registry'
 
 /**
  * **授权覆盖门禁**：`/auth/keys` 曾把 vendor key 暴露给任意登录用户。guard 已 fail-closed，
@@ -34,6 +34,9 @@ const AUTHORIZATION_DECORATORS = new Set([
   'WalnutAdminDecoratorHasPermission',
   'WalnutAdminDecoratorHasRole',
 ])
+
+/** 仅权限点装饰器（动态授权校验要区分「有权限元数据」与「只有角色」） */
+const PERMISSION_DECORATORS = new Set(['WalnutAdminDecoratorHasPermission'])
 
 /**
  * Nest HTTP 方法装饰器（复审：@Sse / @All 也必须纳入扫描）。
@@ -80,6 +83,12 @@ interface IHandlerInfo {
   route: string
   isPublic: boolean
   hasAuthorization: boolean
+  /** 权限元数据（@HasPermission 或裸 SetMetadata(PERMISSION)） */
+  hasPermissionMetadata: boolean
+  /** 能消费权限元数据的显式 guard（动态授权入口 / 旧式 UseGuards） */
+  hasPermissionGuard: boolean
+  /** `@DynamicAuthorization`（K5：全局 Authorization 跳过静态权限） */
+  hasDynamicAuthorization: boolean
 }
 
 function isTestFileName(name: string): boolean {
@@ -228,8 +237,14 @@ function collectHandlersFromSource(
       const classHasAuthorizationDecorator = classDecorators.some((d) =>
         AUTHORIZATION_DECORATORS.has(decoratorName(d)),
       )
+      const classHasPermissionDecorator = classDecorators.some((d) =>
+        PERMISSION_DECORATORS.has(decoratorName(d)),
+      )
       const classHasPermissionMetadata = classDecorators.some((d) => hasPermissionMetadata(d, sf))
       const classHasPermissionGuard = hasPermissionGuard(classDecorators, permissionGuardNames)
+      const classHasDynamicAuthorization = classDecorators.some(
+        (d) => decoratorName(d) === 'DynamicAuthorization',
+      )
       const controllerDecorator = classDecorators.find((d) => decoratorName(d) === 'Controller')
       const controllerPath =
         controllerDecorator === undefined ? '' : firstStringArg(controllerDecorator)
@@ -251,15 +266,27 @@ function collectHandlersFromSource(
         const methodHasAuthorizationDecorator = decorators.some((d) =>
           AUTHORIZATION_DECORATORS.has(decoratorName(d)),
         )
+        const methodHasPermissionDecorator = decorators.some((d) =>
+          PERMISSION_DECORATORS.has(decoratorName(d)),
+        )
         const methodHasPermissionMetadata = decorators.some((d) => hasPermissionMetadata(d, sf))
+        const methodHasDynamicAuthorization = decorators.some(
+          (d) => decoratorName(d) === 'DynamicAuthorization',
+        )
 
-        // SetMetadata(PERMISSION) 只是「声明要什么权限」，本身不构成授权：
-        // 必须同时有能消费该元数据的 guard（类级或方法级）才算覆盖。
-        // 旧实现把裸 SetMetadata 判真 —— guard 漏挂时端点对任意登录用户放行而门禁全绿。
+        // K5：@HasPermission / @HasRole / 裸 SetMetadata(PERMISSION) 都由全局
+        // WalnutAdminGuardAuthorization 消费，因此「有元数据」本身即构成覆盖；
+        // 动态授权入口另外要求显式 guard（见 dynamic-authorization 校验）。
         const hasPermissionMetadataAnywhere =
           classHasPermissionMetadata || methodHasPermissionMetadata
+        const hasPermissionDecoratorAnywhere =
+          classHasPermissionDecorator || methodHasPermissionDecorator
+        const hasPermissionAnywhere =
+          hasPermissionMetadataAnywhere || hasPermissionDecoratorAnywhere
         const hasPermissionGuardAnywhere =
           classHasPermissionGuard || hasPermissionGuard(decorators, permissionGuardNames)
+        const hasDynamicAuthorization =
+          classHasDynamicAuthorization || methodHasDynamicAuthorization
 
         handlers.push({
           key: `${node.name.text}.${methodName}`,
@@ -268,7 +295,10 @@ function collectHandlersFromSource(
           hasAuthorization:
             classHasAuthorizationDecorator ||
             methodHasAuthorizationDecorator ||
-            (hasPermissionMetadataAnywhere && hasPermissionGuardAnywhere),
+            hasPermissionAnywhere,
+          hasPermissionMetadata: hasPermissionAnywhere,
+          hasPermissionGuard: hasPermissionGuardAnywhere,
+          hasDynamicAuthorization,
         })
       }
     }
@@ -333,12 +363,97 @@ for (const entry of ROUTE_COVERAGE_EXEMPTIONS) {
 
 const handlerKeys = new Set(allHandlers.map((h) => h.key))
 
+/**
+ * K5：全局 Authorization 是 `@HasPermission` / `@HasRole` 的唯一执行点。
+ * 门禁必须同时确认它真的注册在组合根 —— 否则「有元数据」只是死数据。
+ */
+const APP_MODULE_FILE = join(SERVER_ROOT, 'apps/api/src/app/app.module.ts')
+const appModuleSource = readFileSync(APP_MODULE_FILE, 'utf8')
+const GLOBAL_AUTHORIZATION_REGISTERED = appModuleSource.includes(
+  'useClass: WalnutAdminGuardAuthorization',
+)
+
+const handlerByKey = new Map(allHandlers.map((h) => [h.key, h]))
+const dynamicEntries = AUTH_COVERAGE_REGISTRY.filter(
+  (entry) => entry.kind === 'dynamic-authorization',
+)
+const dynamicEntryByHandler = new Map(dynamicEntries.map((entry) => [entry.handler, entry]))
+/** 源码里的 `@DynamicAuthorization` 必须与 registry 的 dynamic-authorization 账本一一对应 */
+const unregisteredDynamicAuthorization = allHandlers
+  .filter((h) => h.hasDynamicAuthorization && !dynamicEntryByHandler.has(h.key))
+  .map((h) => `${h.key}  ${h.route}`)
+
 describe('p0-3 · 授权覆盖门禁（非公开 handler 必须有权限/角色元数据或登记豁免）', () => {
   it('扫描面本身是有牙的（不是空文件集合）', () => {
     expect(controllerFiles.length).toBeGreaterThan(30)
     expect(allHandlers.length).toBeGreaterThan(80)
     // 公开端点必须被识别出来（否则 JwtFree 判据失效）
     expect(allHandlers.some((h) => h.isPublic)).toBe(true)
+    expect(allHandlers.some((h) => h.hasAuthorization)).toBe(true)
+    expect(dynamicEntries.length).toBeGreaterThan(0)
+  })
+
+  it('k5：全局 WalnutAdminGuardAuthorization 注册在组合根（metadata 才有执行点）', () => {
+    expect(
+      GLOBAL_AUTHORIZATION_REGISTERED,
+      'apps/api/src/app/app.module.ts 缺少 APP_GUARD useClass: WalnutAdminGuardAuthorization —— @HasPermission / @HasRole 只写 metadata 后不会被执行',
+    ).toBe(true)
+  })
+
+  it('dynamic-authorization：源码 @DynamicAuthorization 与账本一一对应，且显式动态 guard + 权限元数据齐备', () => {
+    expect(
+      unregisteredDynamicAuthorization,
+      `以下 handler 挂了 @DynamicAuthorization 但未在 permission-coverage.registry.ts 登记：\n${unregisteredDynamicAuthorization.join('\n')}`,
+    ).toEqual([])
+
+    const offenders = dynamicEntries
+      .filter((entry) => {
+        const handler = handlerByKey.get(entry.handler)
+        return (
+          handler === undefined ||
+          handler.isPublic ||
+          !handler.hasDynamicAuthorization ||
+          !handler.hasPermissionMetadata ||
+          !handler.hasPermissionGuard
+        )
+      })
+      .map((entry) => `${entry.handler} (${entry.kind})`)
+
+    expect(
+      offenders,
+      [
+        '以下 dynamic-authorization 登记不成立（需要：真实 handler + 非 Public +',
+        '@DynamicAuthorization + 权限元数据 + 显式消费权限的 guard）：',
+        ...offenders,
+      ].join('\n'),
+    ).toEqual([])
+  })
+
+  it('动态授权装饰器形态可被扫描识别（动态 guard + 静态权限元数据）', () => {
+    const handlers = collectHandlersFromSource(`
+import { Controller, Get, SetMetadata, UseGuards } from '@nestjs/common'
+import { WalnutAdminConstDecoratorPermissionMetadataKey } from '@walnut-server/const/decorator/permissions'
+import { WalnutAdminGuardPermission } from '@walnut-server/guards'
+
+class DynamicGuard extends WalnutAdminGuardPermission {}
+
+@Controller('dynamic')
+export class DynamicController {
+  @Get()
+  @UseGuards(DynamicGuard)
+  @DynamicAuthorization({ owner: 'x', reason: 'y', expiresAt: '2027-06-30' })
+  @SetMetadata(WalnutAdminConstDecoratorPermissionMetadataKey.PERMISSION, 'app:key:read')
+  read() {}
+}
+`)
+
+    expect(handlers[0]).toMatchObject({
+      key: 'DynamicController.read',
+      hasDynamicAuthorization: true,
+      hasPermissionMetadata: true,
+      hasPermissionGuard: true,
+      hasAuthorization: true,
+    })
   })
 
   it('crud 复合装饰器不能绕过覆盖门禁（只挂 @WalnutAdminDecoratorList 的方法必须被扫到）', () => {
@@ -359,11 +474,15 @@ export class CrudBypassController {
         route: '[WalnutAdminDecoratorList] crud-bypass',
         isPublic: false,
         hasAuthorization: false,
+        hasPermissionMetadata: false,
+        hasPermissionGuard: false,
+        hasDynamicAuthorization: false,
       },
     ])
   })
 
-  it('裸 SetMetadata 只声明权限、不构成授权：无权限 guard → 判定未覆盖（负向 fixture）', () => {
+  it('k5：裸 SetMetadata(PERMISSION) 由全局 Authorization 消费 → 构成覆盖', () => {
+    // 与 AppKeyController 同形态：metadata 是唯一执行输入，不再要求方法级 UseGuards。
     const handlers = collectHandlersFromSource(`
 import { Controller, Get, SetMetadata } from '@nestjs/common'
 import { WalnutAdminConstDecoratorPermissionMetadataKey } from '@walnut-server/const/decorator/permissions'
@@ -381,12 +500,38 @@ export class BareMetadataController {
         key: 'BareMetadataController.read',
         route: '[Get] bare-metadata',
         isPublic: false,
-        hasAuthorization: false,
+        hasAuthorization: true,
+        hasPermissionMetadata: true,
+        hasPermissionGuard: false,
+        hasDynamicAuthorization: false,
       },
     ])
   })
 
-  it('方法级 SetMetadata + UseGuards(WalnutAdminGuardPermission) → 覆盖', () => {
+  it('k5：@HasPermission / @HasRole 不再是「元数据 + UseGuards」双条件', () => {
+    const handlers = collectHandlersFromSource(`
+import { Controller, Get } from '@nestjs/common'
+import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorHasRole } from '@walnut-server/guards'
+
+@Controller('pure-metadata')
+export class PureMetadataController {
+  @Get()
+  @WalnutAdminDecoratorHasPermission('app:key:read')
+  @WalnutAdminDecoratorHasRole('admin')
+  read() {}
+}
+`)
+
+    expect(handlers[0]).toMatchObject({
+      key: 'PureMetadataController.read',
+      isPublic: false,
+      hasAuthorization: true,
+      hasPermissionMetadata: true,
+      hasPermissionGuard: false,
+    })
+  })
+
+  it('方法级 SetMetadata + UseGuards(WalnutAdminGuardPermission) → 覆盖（显式 guard 仍被识别）', () => {
     const handlers = collectHandlersFromSource(`
 import { Controller, Get, SetMetadata, UseGuards } from '@nestjs/common'
 import { WalnutAdminConstDecoratorPermissionMetadataKey } from '@walnut-server/const/decorator/permissions'
@@ -402,9 +547,10 @@ export class GuardedMetadataController {
 `)
 
     expect(handlers[0]?.hasAuthorization).toBe(true)
+    expect(handlers[0]?.hasPermissionGuard).toBe(true)
   })
 
-  it('继承权限基类的自定义 guard + SetMetadata（AppKeyCurrentGuard 形态）→ 覆盖', () => {
+  it('继承权限基类的自定义 guard + SetMetadata（AppKeyCurrentGuard 形态）→ 识别为动态执行点', () => {
     const handlers = collectHandlersFromSource(`
 import { Controller, Get, SetMetadata, UseGuards } from '@nestjs/common'
 import { WalnutAdminConstDecoratorPermissionMetadataKey } from '@walnut-server/const/decorator/permissions'
@@ -422,9 +568,10 @@ export class CustomGuardController {
 `)
 
     expect(handlers[0]?.hasAuthorization).toBe(true)
+    expect(handlers[0]?.hasPermissionGuard).toBe(true)
   })
 
-  it('无关 guard + SetMetadata → 仍未覆盖（guard 必须能消费权限元数据）', () => {
+  it('无关 guard + SetMetadata → 仍覆盖：全局 Authorization 才是执行点，不被 guard 名单掩盖', () => {
     const handlers = collectHandlersFromSource(`
 import { Controller, Get, SetMetadata, UseGuards } from '@nestjs/common'
 import { WalnutAdminConstDecoratorPermissionMetadataKey } from '@walnut-server/const/decorator/permissions'
@@ -440,7 +587,9 @@ export class WrongGuardController {
 }
 `)
 
-    expect(handlers[0]?.hasAuthorization).toBe(false)
+    expect(handlers[0]?.hasAuthorization).toBe(true)
+    // 无关 guard 不被误认成权限 guard —— 动态授权校验仍会要求显式执行点
+    expect(handlers[0]?.hasPermissionGuard).toBe(false)
   })
 
   it('类级 UseGuards(WalnutAdminGuardPermission) 也能覆盖方法级 SetMetadata', () => {
@@ -459,6 +608,7 @@ export class ClassGuardController {
 `)
 
     expect(handlers[0]?.hasAuthorization).toBe(true)
+    expect(handlers[0]?.hasPermissionGuard).toBe(true)
   })
 
   it('@Controller 下没有路由装饰器的方法同样要授权元数据或豁免（未知装饰器逃逸面）', () => {

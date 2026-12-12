@@ -1,10 +1,12 @@
 import type { IWalnutAdminAuthorizationProvider } from '../authorization/authorization.port'
 import {
+  applyDecorators,
   CanActivate,
   ExecutionContext,
   Inject,
   Injectable,
   Optional,
+  SetMetadata,
   UseGuards,
 } from '@nestjs/common'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
@@ -67,8 +69,20 @@ export class WalnutAdminGuardVisitorDeny implements CanActivate {
 }
 
 /**
+ * `@VisitorDeny` 的 metadata 标记（K5）：全局 `WalnutAdminGuardAuthorization` 据此
+ * 在方法级 guard 之前复算「visitor-only → 40105」的既有优先级（旧方法级序列里
+ * VisitorDeny 排在 Role/Permission 之前）。
+ */
+export const WALNUT_ADMIN_CONST_DECORATOR_VISITOR_DENY_KEY = Symbol(
+  'WALNUT_ADMIN_CONST_DECORATOR_METADATAKEY_VISITOR_DENY',
+)
+
+/**
  * @description 标记端点对 visitor 角色关闭（方法级守卫；全局 JWT 守卫先跑，user 已挂载）
  */
 export function WalnutAdminDecoratorVisitorDeny() {
-  return UseGuards(WalnutAdminGuardVisitorDeny)
+  return applyDecorators(
+    SetMetadata(WALNUT_ADMIN_CONST_DECORATOR_VISITOR_DENY_KEY, true),
+    UseGuards(WalnutAdminGuardVisitorDeny),
+  )
 }

@@ -2,7 +2,8 @@
  * 授权 / 准入覆盖登记表（单一表，不另建第二份）。
  * permission-exemption：无权限点但属自助/登录链前置（permission-coverage 判据）；
  * authenticated-only：明确两端共用的自助端点；metadata-exception：OAuth callback 等 state 绑定例外；
- * dynamic-authorization：K5 预留。每条 owner/reason/expiresAt 必填；悬空/重复/过期/冗余即红。
+ * dynamic-authorization：K5 动态权限豁免（源码必须有 @DynamicAuthorization + 显式动态 guard）。
+ * 每条 owner/reason/expiresAt 必填；悬空/重复/过期/冗余即红。
  * 纪律：管理面端点一律挂权限点 + realm，不许用本表绕开门禁。
  * 判据见 permission-coverage.drift.spec.ts / auth-metadata-coverage.drift.spec.ts。
  */

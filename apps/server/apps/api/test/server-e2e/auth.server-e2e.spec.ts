@@ -175,7 +175,7 @@ describe('server-e2e smoke（真实子进程 + 真实 HTTP）', () => {
     expect(api.hasCookie('RT_JTI')).toBe(true)
   })
 
-  it.skipIf(serverE2eIdentity().authAdmissionMode === 'all')(
+  it.skipIf(['all', 'default-deny'].includes(serverE2eIdentity().authAdmissionMode))(
     'k3.5 抽样 observe：新声明的 app realm 端点对 admin AT would_deny 40122，响应不被准入层改写',
     async () => {
       // 抽样端点（K3.5 新声明，无 realm 手写比较）：

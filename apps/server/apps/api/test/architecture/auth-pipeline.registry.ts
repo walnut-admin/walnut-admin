@@ -65,6 +65,13 @@ export const AUTH_PIPELINE_GUARD_SEQUENCE: readonly IWalnutAdminAuthPipelineGuar
     allowedAuthContextReads: ['declaration'],
   },
   { className: 'WalnutAdminGuardLock', phase: 'post-auth', allowedAuthContextReads: [] },
-  // Throttler 住在 tech.module.ts，但扫描序仍排最后
+  // K5：Throttler 从 tech.module.ts 迁回 app.module.ts，仍是准入链最后一个（throttling）
   { className: 'WalnutAdminGuardThrottler', phase: 'throttling', allowedAuthContextReads: [] },
+  // K5：全局资源授权（Permission / Role / 动态豁免）严格在 Throttler 之后；
+  // 经 AuthContextMemo 读 subject（身份回退也只读 AT payload 的身份字段）
+  {
+    className: 'WalnutAdminGuardAuthorization',
+    phase: 'authorization',
+    allowedAuthContextReads: ['subject'],
+  },
 ]
