@@ -98,16 +98,18 @@ CRUD 装饰器由 `WalnutCrudDecorators({ title, DTO })` 工厂生成（`@walnut
 在 `app.module.ts` 的 `APP_GUARD` 数组里**从上到下**装配，即执行顺序（动 controller 前必读）：
 
 **IP**（IP 黑名单）→ **Security**（UserAgent、黑名单路径、bot）→ **Device**（Cookie 取设备）→
-**Risk 认证前** → **CAP 认证前** → **JWT**（认证）→ **Risk 认证后** → **CAP 认证后** → **MFA** →
+**Risk 认证前** → **CAP 认证前** → **JWT**（认证）→ **Realm**（准入，K1 只 observe）→
+**Risk 认证后** → **CAP 认证后** → **MFA** →
 **Sign**（请求签名，必须在 JWT 之后：登录前后规则不同）→ **Lock**（用户锁定，必须在 JWT 之后）→
 **Throttler**（限流，注册在 `techniques/tech.module.ts` 的 `APP_GUARD`，排 Lock 之后）。
 
-定义在 `apps/server/apps/api/src/app/app.module.ts`（第 12 位在 `tech.module.ts`）。注意该文件自己的
+定义在 `apps/server/apps/api/src/app/app.module.ts`（第 13 位在 `tech.module.ts`）。注意该文件自己的
 注释：**controller 装饰器上的顺序是反的**（自下而上）。
 
 **改这个顺序必须同步 `apps/server/apps/api/test/architecture/guard-order.drift.spec.ts`**：
-它按「模块扫描序 × providers 数组序」把 APP_GUARD 摊平后与那份 12 元黄金序列逐位比对，
-只改装配不改它必红，只改它不改装配则是自欺（顺序的真源是装配，不是 spec）。
+它按「模块扫描序 × providers 数组序」把 APP_GUARD 摊平后与那份 13 元黄金序列逐位比对，
+只改装配不改它必红，只改它不改装配则是自欺（顺序的真源是装配，不是 spec）。阶段与允许读取的
+AuthContext 字段登记在 `apps/api/test/architecture/auth-pipeline.registry.ts`。
 
 ## 环境变量：部署后不许改的 4 个
 
@@ -128,3 +130,7 @@ Vitest，命令与三份配置以 `apps/server/package.json` 为准；新增纯�
 集成 / e2e **每轮隔离**：独立 PG 库 + 租用 Redis 逻辑库/前缀，清理只用 `SCAN`/`UNLINK`，
 **禁止 `FLUSHDB`**，不要引入共享测试库或全程排他锁。run 身份、夹具矩阵与排障见同一篇
 `backend/testing.md`。
+
+**真实 server e2e**（dist 子进程 + 真实 HTTP）：`pnpm exec turbo run build --filter=@walnut/server...`
+后跑 `pnpm --filter @walnut/server test:server:e2e`；spec 在 `test/server-e2e/**`，**不许 import
+AppModule / supertest**。隔离与禁止事项见 `backend/testing.md` 的「真实 server e2e」。

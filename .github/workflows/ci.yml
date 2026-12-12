@@ -3,8 +3,8 @@ name: CI
 # 本文件（以及所有 workflow）禁止把 secrets 上下文写进 step/job 的 if。
 # GitHub 只在 jobs.<id>.if / steps.*.if 暴露 github/needs/strategy/matrix/job/runner/env/vars/steps/inputs，
 # 写 secrets.X 会让**整个文件**被判为 "Invalid workflow file"：启动即失败、0 个 job，
-# 在 Actions 列表里只留一个看起来"跑失败了"的红叉 —— 2026-08-13 到 09-21 本仓 CI 就是这样
-# 静默失效了五周（Line 77/85: Unrecognized named-value: 'secrets'）。
+# 在 Actions 列表里只留一个看起来"跑失败了"的红叉，并且会长时间静默失效
+# （报错形如 Unrecognized named-value: 'secrets'）。
 # 需要按 secret 是否存在决定是否执行时：先绑到 job 级 env，再用 env.X 判断（见下方 build job）。
 
 on:
@@ -73,7 +73,7 @@ jobs:
 
       # 环是**没有任何其它闸看得见**的失效面：boundaries 只看包与 tag 的方向、
       # ESLint 分层只看单条边的方向（A→B 与 B→A 各自合法，两条同时在就是环）、tsc 不报环。
-      # 成本实测 10.3s / 1050 个文件（2026-11-02），与同 job 的其它段并行不成瓶颈。
+      # 成本实测不是瓶颈：与同 job 的其它段并行，耗时远低于 job 超时。
       - name: Circular dependency check (madge)
         run: pnpm walnut madge:check
 
@@ -110,7 +110,7 @@ jobs:
         run: pnpm walnut lint:root
 
       # 双轨期的快速正确性检查（oxlint）。不经 turbo（执行计划 §7.6 方案 R）。
-      # 已进 prepush 的 lint:oxlint 段（批次 9B，2026-11-28）；CI 这里仍独立跑一遍并附 PR 注解。
+      # 已进 prepush 的 lint:oxlint 段；CI 这里仍独立跑一遍并附 PR 注解。
       # `--format=github` 只影响输出形态（PR 注解），判据仍是退出码。
       - name: Oxlint (correctness)
         run: pnpm walnut lint:oxlint --format=github
@@ -141,14 +141,14 @@ jobs:
       # 不回放** —— 对一条「死链校验就是构建本身」的门禁来说，这正是想要的态度。
       #
       # 参数写法**实测过**：旗标必须紧跟在 id 后面、且不许写 `--`。
-      # 2026-09 实测了 pnpm 的两种转发形态（`pnpm run build:docs -- --cache-dir=x` 让参数
+      # 实测过 pnpm 的两种转发形态（`pnpm run build:docs -- --cache-dir=x` 让参数
       # 到不了 turbo）；入口形态沿用同一条规矩：`--cache-dir=…` 写在 `--` 之前到 turbo，
       # 写成 `--` 之后的透传参数则被缓存污染守卫（walnut-check-turbo-cache）判红。
       - name: Docs build (dead-link check)
         run: pnpm walnut build:docs --cache-dir=.turbo/cache-docs
 
       # 拼出来的动态 import 说明符（模板插值 / 非字面量）在 tsc 与 vite build 里都不报错，
-      # 只在运行期抛 Unknown variable dynamic import —— 2026-11 的 @walnut/ui 抽包就是这么
+      # 只在运行期抛 Unknown variable dynamic import —— @walnut/ui 抽包时就是这么
       # 让 Base:Switch（63 处使用）静默不渲染的。静态扫一遍即可发现。
       - name: Dynamic import specifier check
         run: pnpm walnut lint:dynamic-imports
@@ -187,7 +187,7 @@ jobs:
 
       # 手写的 `.d.ts` 关掉 `skipLibCheck` 查一遍（只报仓库内文件）。
       # `skipLibCheck: true` 跳过的是**全部** `.d.ts`，含我们自己写的那十几份 ⇒ 里面的错会静默
-      # 退化成 any、症状跑到消费方去（2026-09-29 实测：16 处诊断 / 6 个文件，含两处 PWA 残留）。
+      # 退化成 any、症状跑到消费方去（实测能报出诊断，含两处 PWA 残留）。
       - name: Hand-written .d.ts check
         run: pnpm walnut lint:dts
 
@@ -221,7 +221,7 @@ jobs:
 
       # 源码里的凭据形状（PEM 私钥 / 带真口令的连接串 / JWT / 云厂商 AK）。
       # **它真正的位置是 prepush**：GitHub 的 push protection 在服务端、且先于 CI，
-      # 被它拒掉时本地这段门禁是绿的（2026-09-23 实测）。CI 这一份是补第二道，
+      # 被它拒掉时本地这段门禁是绿的（实测）。CI 这一份是补第二道，
       # 覆盖"绕过钩子直接推"的情形。
       - name: Source secret-shape check
         run: pnpm walnut lint:secrets
@@ -231,7 +231,7 @@ jobs:
         run: pnpm walnut lint:exports
 
       # 有生成物的包（admin 的两个 unplugin dts），它跑 vite / vue-tsc 的脚本必须都接了生成步骤。
-      # 这条是 2026-09-24 那次事故的守卫：生成物移出跟踪面后漏了 `prebuild`，
+      # 这条守卫的是这类事故：生成物移出跟踪面后漏了 `prebuild`，
       # 于是 `Build admin` 里 vite 的检查器在生成之前就读它 ⇒ 一串 `Cannot find name …`。
       - name: Script pre-hook check
         run: pnpm walnut lint:pre-hooks
@@ -310,7 +310,7 @@ jobs:
 
       # `--force` 是**刻意**的：忽略 turbo 缓存、真的跑一次构建。
       #
-      # 为什么必须在 CI 里强制一次（2026-09-30 实测）：v0.1.4 的发版死在 `Build admin` 上
+      # 为什么必须在 CI 里强制一次（实测教训）：v0.1.4 的发版死在 `Build admin` 上
       # （`types/generated/components.d.ts` 被读到半写内容 ⇒ `TS1434 / TS1128`），而**同一个提交的
       # CI 是绿的** —— 因为 CI 命中了 turbo 缓存、压根没真构建。也就是说：CI 的绿有可能是缓存给的，
       # 而发版是 cache miss ⇒ 真构建 ⇒ 才暴露。"构建产物对不对"这件事必须由**无缓存**的那次来担保，
@@ -346,7 +346,7 @@ jobs:
   # 之前只有 pre-push 的 openapi 段守着「路由/装饰器改动没重新 export」；CI 里没有，
   # 绕过钩子直接推就会把漂移带进 main。这里把它变成独立 job，与 quality / build 并列。
   #
-  # 2026-11 批次 4 · D9 起这里跑两段，而不是一整条：
+  # 这里跑两段，而不是一整条：
   #   段①  导出 openapi.json —— 必须引导 AppModule（PG/Redis 在线 + env 解密）
   #   段②  openapi.json → schema.d.ts —— 不引导 AppModule、不碰数据库，pure 文件变换
   # 拆段的唯一理由是触发面：fork PR 拿不到 secret ENV_KEYS ⇒ 段① 跑不了，
@@ -385,7 +385,7 @@ jobs:
         image: redis:8-alpine
         # 官方 redis 镜像没有密码 env：用 service container 的 `command`（覆盖镜像 CMD）
         # 传 --requirepass；密码对齐解密后的 APP_REDIS_PASS（CI 一次性实例，不是生产凭据）。
-        # GitHub 自 2026-04 起支持 service 的 `command` / `entrypoint`；若本地或 CI 的
+        # GitHub 已支持 service 的 `command` / `entrypoint`；若本地或 CI 的
         # actionlint 版本滞后、报 `unexpected key "command"`，升级 actionlint，别改回无密码。
         command: redis-server --requirepass 123456
         ports:
@@ -430,7 +430,7 @@ jobs:
       # 段②（openapi.json → schema.d.ts）**不需要引导 AppModule、不需要数据库**，
       # 所以它必须在**没有** ENV_KEYS 的分支里也硬跑：fork PR 拿不到仓库 secret，
       # 而贡献者恰恰是最容易改到 server DTO（进而需要重生成 schema）的那批人。
-      # 2026-11 批次 4 · D9 之前这里是「没有 key 就整段跳过」⇒ 那道闸在贡献者路径上缺位。
+      # 之前这里是「没有 key 就整段跳过」⇒ 那道闸在贡献者路径上缺位。
       - name: OpenAPI schema drift check (segment ② — no secrets needed)
         if: env.DOTENVX_KEYS == ''
         working-directory: apps/server
@@ -445,7 +445,7 @@ jobs:
       # worker 生产面冒烟（batch-3 r2）。为什么必须在这里：worker 的失败是**静默的** ——
       # cron 没挂上时 api 照常 200、/health/ready 照过，部署脚本与 post-verify 都看不见。
       #
-      # 2026-11-24 起这里不再内联 bash。冒烟的**唯一实现**在 tooling/scripts/src/ci/local-ci.ts 的
+      # 这里不再内联 bash。冒烟的**唯一实现**在 tooling/scripts/src/ci/local-ci.ts 的
       # worker-smoke 步骤里，经入口调用；此前 workflow 里是一段几十行的内联脚本，与那份 TS 实现
       # 是两套逻辑（轮询上限一处 40s、一处 180s，只有 TS 版带本机 .data 的备份恢复）。
       # 两条判据都在 TS 版里：日志里出现 `cron jobs: N` 且 N >= 1（`cron jobs: 0` 也判红 ——
@@ -477,7 +477,7 @@ jobs:
       - name: Contract lint (Spectral)
         run: pnpm walnut contract:lint
 
-      # ── C12 parity 迁移（D11 后半）──────────────────────────────────────────
+      # ── C12 parity 迁移 ─────────────────────────────────────────────────────
       # 四条都只读源码 / 生成物（不 import server 运行时、不需要 secret / 数据库），
       # fork PR 上也真跑。C12 起它们从 server 的 architecture drift spec 迁到这里，
       # server vitest 不再跑同一份检查（去重）；prepush 段与命令表同源。
@@ -524,3 +524,149 @@ jobs:
       # 本地阶段按可用性跳过、不判红。权威闸门就是这一步（PR 合并前）。
       - name: Contract breaking diff vs main
         run: pnpm walnut contract:diff
+
+  # ---------- 授权矩阵（DB-backed）----------
+  # `authorization-matrix` 此前只覆盖少量手写场景，且整套
+  # `test/api/**` 不在 prepush / CI —— 关键 RT/授权回归只在本地手动跑。
+  # 这一步跑两个文件：
+  # - authorization-matrix（含**生成式**矩阵：从源码扫描 auth/system 每个 @HasPermission
+  #   handler，用零权限 actor 打真实 HTTP，必须 40105 / 角色门 40106）；
+  # - visitor-semantics（visitor 只读语义：权限串 = 只读白名单、写端点 40105）。
+  # 用独立 job 而不是塞进 openapi：openapi 只做生成物 drift，不该被 DB 用例拖慢。
+  # 集成测试自带隔离库（apps/api/test/integration/helpers/global-setup.ts 每轮 create +
+  # migration + seed），所以这里只需要 PG/Redis service + 解密 env，不需要先跑 migration。
+  auth-api:
+    name: Auth authorization matrix (DB-backed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # secrets 上下文不能出现在 if 里 → 先绑到 env，再用 env 判断（见文件顶部注释）
+      DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: walnut
+          POSTGRES_PASSWORD: '123456'
+          POSTGRES_DB: walnut_pg
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U walnut -d walnut_pg"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:8-alpine
+        command: redis-server --requirepass 123456
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli -a 123456 ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Decrypt environment files
+        if: env.DOTENVX_KEYS != ''
+        uses: ./.github/actions/decrypt-env
+        with:
+          keys: ${{ env.DOTENVX_KEYS }}
+
+      # fork PR 拿不到 ENV_KEYS：没有 env-local 时集成 globalSetup 会明确报错。
+      # 这里按 secret 存在与否显式跳过 + 留 notice，不伪造绿灯。
+      # 固定清单住在 apps/server/package.json 的 test:security（3C）：授权矩阵 / visitor 语义 /
+      # 强制开关 / key ring / refresh-session 子集。新增关键 spec 改那一个脚本，CI 不用跟改。
+      - name: Auth security suite (DB-backed)
+        if: env.DOTENVX_KEYS != ''
+        working-directory: apps/server
+        run: pnpm test:security
+
+      - name: Note skipped auth security suite
+        if: env.DOTENVX_KEYS == ''
+        run: echo "::notice::未配置 ENV_KEYS secret，跳过 DB-backed auth security suite（fork PR）；合并前请在受信环境跑 pnpm -C apps/server test:security"
+
+  # ---------- 真实 server e2e（外部进程 + 真实 HTTP）----------
+  # 与 auth-api 的区别：本 job 用 dist 产物起**独立 Node 子进程**（不装 AppModule），验证启动
+  # 配置 / 端口 / 健康探针 / 端到端链路。每轮自建 walnut_admin_e2e_* 库并租 Redis 逻辑库
+  # （1~15），不碰 dev 库 walnut_pg / Redis DB 0；清理只用 SCAN + UNLINK。
+  server-e2e:
+    name: Real server process e2e (dist + HTTP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: walnut
+          POSTGRES_PASSWORD: '123456'
+          POSTGRES_DB: walnut_pg
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U walnut -d walnut_pg"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:8-alpine
+        command: redis-server --requirepass 123456
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli -a 123456 ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Decrypt environment files
+        if: env.DOTENVX_KEYS != ''
+        uses: ./.github/actions/decrypt-env
+        with:
+          keys: ${{ env.DOTENVX_KEYS }}
+
+      # 子进程跑 dist，必须先把 @walnut/contract / @walnut/utils 与 server 产物构建出来
+      - name: Build server runtime (workspace deps + api dist)
+        if: env.DOTENVX_KEYS != ''
+        run: pnpm exec turbo run build --filter=@walnut/server...
+
+      - name: Real server e2e (DB-backed)
+        if: env.DOTENVX_KEYS != ''
+        working-directory: apps/server
+        run: pnpm test:server:e2e
+
+      # 复用上一步构建好的 dist：只切换 AUTH_ADMISSION_MODE=entry 跑同一份真实进程 harness
+      - name: Real server e2e · entry admission
+        if: env.DOTENVX_KEYS != ''
+        working-directory: apps/server
+        run: pnpm test:server:e2e:entry
+
+      - name: Note skipped server e2e
+        if: env.DOTENVX_KEYS == ''
+        run: echo "::notice::未配置 ENV_KEYS secret，跳过真实 server e2e（observe + entry admission，fork PR）；合并前请在受信环境跑 pnpm -C apps/server test:server:e2e 与 pnpm -C apps/server test:server:e2e:entry"

@@ -71,6 +71,71 @@ teardown 只做两件事：drop **本轮库名**（防呆断言：必须等于 r
 | 卡在 `Another test:integration is running`    | 旧版本的全程排他锁已移除；如果你在旧分支看到它，说明还在共用 `walnut-admin-integration`。                                                        |
 | 40116 / 40117（CAP）或 40110（限流）          | 本轮租到的 Redis 逻辑库里的风控 / CAP 键还在 TTL 内。等 TTL，或结束本轮让下一轮租到该库时清残留；不要 `FLUSHDB`（同库同 index 可能有其他进程）。 |
 
+## 真实 server e2e（外部进程 + 真实 HTTP）
+
+`test:integration` 把 AppModule 装在 vitest 进程里（supertest），快、适合矩阵；但它验证不了
+「真实进程启动配置 / 端口 / 健康探针 / 进程生命周期」。这一层由 `test:server:e2e` 补齐：
+
+```bash
+# 前置：workspace 产物（@walnut/contract / @walnut/utils 的 dist）与 server 产物
+pnpm build
+# 或只构建 server + 其 workspace 依赖（本地迭代更快）
+pnpm exec turbo run build --filter=@walnut/server...
+
+# 真实进程 smoke（每轮自建隔离库 / 租 Redis 逻辑库 / 随机高位端口）
+pnpm --filter @walnut/server test:server:e2e
+SERVER_E2E_VERBOSE=1 pnpm --filter @walnut/server test:server:e2e   # 子进程日志实时打印（已脱敏）
+```
+
+判据是**被测对象**：`apps/server/apps/api/test/server-e2e/**/*.server-e2e.spec.ts` 里的用例
+**不 import AppModule**，只通过 `helpers/client.ts` 的 fetch 客户端访问
+`http://127.0.0.1:<随机端口>`。客户端复用 `test/api/helpers/sign-handshake.ts` 的纯函数完成
+设备登记 / CAP / 签名握手，不做进程内装配。
+
+### 每轮做了什么
+
+`apps/server/apps/api/test/server-e2e/helpers/setup.ts` 的 `setupServerE2E`：
+
+1. 读 `env-local/.env.development`（**只在内存里**，不写 env 副本）；
+2. 租一个 1~15 的 Redis 逻辑库（与集成套共用 PG advisory-lock 租约键，两套同时跑不会撞库），
+   记录 DB 0 只读键数；
+3. 回收超过 6 小时且无活动连接的孤儿测试库（前缀 `walnut_admin_e2e_`）；
+4. 创建 `walnut_admin_e2e_<runId>` → 跑 migration → 走与部署同一条 `db:seed:pg --admin`
+   CLI 播 7 个参考集合并生成 admin 的 OPAQUE 口令身份（CLI 会做登录握手自验）；
+5. 用 `DATABASE_PG_APP_USER/PASS` 真连一次新库（运行时角色不可用就不要启动子进程）；
+6. 分配两个随机高位端口（HTTP / socket.io），以 `NODE_ENV=test` + 覆盖后的
+   `DATABASE_PG_NAME` / `APP_REDIS_DB` / `APP_CACHE_PREFIX`（`WALNUT_CACHE_SE2E_<runId>`）
+   启动 `dist/apps/api/src/main.js`；
+7. 轮询 `/health/ready` 直到 200（响应里的 `checks.pg/redis` 都是 `up`）。
+
+teardown 停子进程后按 `*<runId>*` **SCAN + UNLINK** 清理本 run 键、drop 本轮库（防呆断言：
+库名必须等于 run 身份反推值且不能等于 `DATABASE_PG_NAME`）、释放租约，并断言 DB 0 里没有
+本 run 键。任何一步失败都会让整轮判红 —— 这就是「清理后无残留」的机械守卫。
+
+### 必须守住的不变量
+
+- 只能用 `test:server:e2e` 入口跑：run 身份由 globalSetup 写入 `process.env`，直接跑 spec 会
+  fail-fast（不会猜库名连 dev 库）；
+- **禁止**对在用的 `env-local/` 重跑 `setup-env`；本套只读它；
+- **禁止**碰 dev 数据库（`DATABASE_PG_NAME`）与 Redis DB 0：库名有前缀 + teardown 双重防呆，
+  Redis 只租 1~15 且只按本 run 键清理；
+- **绝不 `FLUSHDB` / `FLUSHALL`**：租到的逻辑库里可能有其他 run 的键；清理只用 SCAN + UNLINK；
+- 一台机器同一时间只跑一个全量 run（与 `apps/e2e/AGENTS.md` 的不变量 6 同口径；本地并发会
+  抢 Redis 逻辑库租约，但端口 / 库名仍各自独立）；
+- 失败日志只打印脱敏后的子进程输出摘要：env-local 的密钥值、本轮随机口令、Bearer / Cookie /
+  PG URL / JWT 统一替换为 `<redacted>`，不要贴原始 token。
+
+### 扩面方式
+
+新增 `apps/server/apps/api/test/server-e2e/<场景>.server-e2e.spec.ts`，用
+`serverE2eIdentity()` 取 `baseUrl` / 账号口令，用 `ServerE2eApiClient` 走真实登录链；
+需要核对库内状态时用 `createHarnessPgClient()`（管理通道）或 `createHarnessRedisClient()`
+（租到的逻辑库），并在 `afterAll` 关闭连接。**不要**把 AppModule 或 supertest 引进来：
+那会让这一层退化成第二个 `test:integration`。
+
+> K0/K1 目前是硬 observe（非法 `x-client-type` 只记录不拒绝），smoke 里的两条负路径断言
+> 记录的是当前行为；K2 开始 enforce 后，改断言前先对齐 K2 的错误码口径。
+
 ## Redis 隔离
 
 生产默认行为不变：`app.redis.db` 缺省 0、`app.cache.prefix` 缺省 `WALNUT_CACHE`。

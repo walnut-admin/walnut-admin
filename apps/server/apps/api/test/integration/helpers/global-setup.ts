@@ -67,7 +67,7 @@ function readEnvLocal(key: string): string {
   return line.slice(key.length + 1).trim()
 }
 
-interface PgConnectionOptions {
+export interface PgConnectionOptions {
   host: string
   port: number
   user: string
@@ -227,7 +227,7 @@ function createSingleConnectionDataSource(options: PgConnectionOptions): DataSou
   })
 }
 
-interface RedisDbLease {
+export interface RedisDbLease {
   index: number
   dataSource: DataSource
 }
@@ -237,7 +237,7 @@ interface RedisDbLease {
  * 为什么不能固定用 15：murlock / risk / Bull 的键**不经过** `APP_CACHE_PREFIX`，两个并发 run 共用同一个逻辑库时会在固定 deviceId 上撞锁（实测 device-guard 的 IP 变化并发用例报 “Failed to release lock”）。按 index 租约让每个 run 独占一个逻辑库，缓存前缀仍然负责「同库内本 run 键」的清理。
  * `APP_REDIS_DB` 只作为**首选**索引（默认 15）；被占用时按 `allowedIndexes` 顺序回落到其他空闲库。`allowedIndexes` 允许调用方在升级窗口排除 15（与旧版共享库共存时）。
  */
-async function acquireRedisDbLease(
+export async function acquireRedisDbLease(
   options: PgConnectionOptions,
   preferredIndex?: number,
   allowedIndexes: readonly number[] = INTEGRATION_REDIS_DB_CANDIDATES,
@@ -278,7 +278,7 @@ async function acquireRedisDbLease(
   )
 }
 
-async function releaseRedisDbLease(lease: RedisDbLease): Promise<void> {
+export async function releaseRedisDbLease(lease: RedisDbLease): Promise<void> {
   try {
     await lease.dataSource.query('SELECT pg_advisory_unlock($1::bigint)', [
       integrationRedisDbLeaseLockKey(lease.index),
