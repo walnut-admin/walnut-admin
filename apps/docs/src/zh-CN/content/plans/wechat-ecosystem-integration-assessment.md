@@ -453,8 +453,8 @@
 - `libs/identity`：user shared/authz、user repo、user_device、user_identity、user_mfa、
   user_lock、user_oauth。
 - `libs/guards`：sign guard、client security profile。
-- 小程序：`apps/miniapp/src/api/auth.test.ts`（纯函数/错误映射；完整 OPAQUE 登录
-  `describe.skip`，第 74 行）、`device.test.ts`、`http/axios-client.test.ts`、
+- 小程序：`apps/miniapp/src/api/app-session.test.ts`（B3 后取代历史 `auth.test.ts`；
+  OPAQUE 入口已移除）、`device.test.ts`、`http/axios-client.test.ts`、
   `pages/login/guard.test.ts`；runtime `apps/miniapp/test/runtime/login.spec.ts:51` 只验证
   表单渲染与本地校验。
 - 桌面：`apps/desktop/src/main/loopback.test.ts`（路径映射/转发头/Host/cookie 改写）；
@@ -726,7 +726,7 @@ apps/miniapp/src/http/axios-client.ts                     # 自动签名 / 40131
 - `apps/server/apps/api/test/integration/auth/`
 - `apps/server/apps/api/test/integration/device/device.miniapp-contract.int-spec.ts`
 - `apps/server/libs/auth/src/modules/wechat/__tests__/wechat-api.service.spec.ts`（工作区）
-- `apps/miniapp/src/api/auth.test.ts`
+- `apps/miniapp/src/api/app-session.test.ts`（B3 后取代历史 `auth.test.ts`）
 - `apps/miniapp/src/api/device.test.ts`
 - `apps/miniapp/src/http/axios-client.test.ts`
 - `apps/miniapp/test/runtime/login.spec.ts`
