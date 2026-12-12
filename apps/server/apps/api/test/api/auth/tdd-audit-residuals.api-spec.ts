@@ -180,11 +180,12 @@ describe('TDD 红斑：授权/多端残留（正确模式）', () => {
     const expiredSid = randomUUID()
     const expiredJti = `expired-${randomUUID()}`
 
-    // 复用已登记的 device（满足 fk_rt_device），用未被该用户占用的 miniapp 端插入过期行。
+    // 复用已登记的 device（满足 fk_rt_device），用未被该用户占用的 admin-mobile 端
+    // （admin realm 合法原生端）插入过期行。
     await pg().query(
       `INSERT INTO auth_refresh_token
          (jti, user_id, device_id, encrypted_token, expired_at, session_id, client_type, realm, absolute_expires_at)
-       VALUES ($1, $2, $3, 'expired-encrypted', now() - interval '1 hour', $4, 'miniapp', 'admin', now() + interval '1 day')`,
+       VALUES ($1, $2, $3, 'expired-encrypted', now() - interval '1 hour', $4, 'admin-mobile', 'admin', now() + interval '1 day')`,
       [expiredJti, desktopFixture.userId, desktop.deviceId, expiredSid],
     )
 

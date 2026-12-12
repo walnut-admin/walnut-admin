@@ -16,7 +16,7 @@ import {
   WalnutAdminExceptionMfaRequired,
   WalnutAdminExceptionMfaVerifyFailed,
 } from '@walnut-server/exceptions/business/auth'
-import { isBrowserClientType, Role } from '@walnut/contract'
+import { getRealmByClientType, isBrowserClientType, Realm, Role } from '@walnut/contract'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
 import { getWalnutAdminAuthContextMemo } from '../context/auth-context.memo'
 import { resolveGuardRequestClientType } from './client-profile'
@@ -97,13 +97,16 @@ export class WalnutAdminGuardMFA implements CanActivate {
     // effective 角色集合只在这里取一次（memo）；失败 → null → 不豁免。
     const effectiveRoleNames = await this.resolveEffectiveRoleNames(request)
 
-    // MFA 义务由 AuthPolicyService 决策：require_mfa（端策略）+ visitor 豁免
-    // （effective 集合恰为 visitor 且 require_mfa=false）。
+    // MFA 义务由 policy 决策；未装配时按 AT ct 推导 realm：admin 固定 requireMfa=true、
+    // visitorExempt=false，app 保持基线（native 无因子通道，requireMfa=false 不误伤）。
+    const clientType = resolveGuardRequestClientType(request)
+    const adminRealm = getRealmByClientType(clientType) === Realm.ADMIN
     const decision =
       this.authPolicyService === undefined
         ? {
-            requireMfa: false,
+            requireMfa: adminRealm,
             visitorExempt:
+              !adminRealm &&
               effectiveRoleNames !== null &&
               effectiveRoleNames.length > 0 &&
               effectiveRoleNames.every((roleName) => roleName === Role.VISITOR),
@@ -111,7 +114,7 @@ export class WalnutAdminGuardMFA implements CanActivate {
             reason: 'policy_read_failed' as const,
           }
         : await this.authPolicyService.evaluateMfa({
-            subject: { clientType: resolveGuardRequestClientType(request) },
+            subject: { clientType },
             effectiveRoleNames,
             endpoint: { mfaFree: false },
           })

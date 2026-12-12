@@ -45,7 +45,9 @@ function makeCache() {
   }
 }
 
-function makeService(options: { userStatus?: boolean; passwordOk?: boolean } = {}) {
+function makeService(
+  options: { userStatus?: boolean; passwordOk?: boolean; userRealm?: 'admin' | 'app' } = {},
+) {
   const cache = makeCache()
 
   const opaqueCore = {
@@ -62,6 +64,7 @@ function makeService(options: { userStatus?: boolean; passwordOk?: boolean } = {
       id: USER_ID,
       userName: 'spec',
       status: options.userStatus ?? true,
+      realm: options.userRealm ?? 'admin',
     })),
   }
 
@@ -521,6 +524,45 @@ describe('authPasswordService：忘记口令', () => {
     expect(disabled.otpShared.sendVerifyCode).not.toHaveBeenCalled()
   })
 
+  it('app realm 账号：send 静默不发码、start 与未知账号同码且不建票', async () => {
+    const appRealm = makeService({ userRealm: 'app' })
+
+    await expect(appRealm.service.sendResetCode('email', 'a@b.c', 'zh_CN')).resolves.toBe(true)
+    expect(appRealm.otpShared.sendVerifyCode).not.toHaveBeenCalled()
+
+    await expect(
+      appRealm.service.startReset('email', 'a@b.c', '123456', 'registration-request'),
+    ).rejects.toThrow(WalnutAdminExceptionBadRequest)
+    expect(appRealm.otpShared.verifyCode).not.toHaveBeenCalled()
+    expect(appRealm.opaqueCore.startRegister).not.toHaveBeenCalled()
+    expect([...appRealm.cache.store.keys()]).toEqual([])
+  })
+
+  it('finish：票对应账号是 app realm → 40103，不写 identity、不下线', async () => {
+    const mocks = makeService()
+    const { resetToken } = await mocks.service.startReset(
+      'email',
+      'a@b.c',
+      '123456',
+      'registration-request',
+    )
+
+    // 签发后账号域为 app（例如升级前遗留的旧票）：admin 找回不得改写 app 账号的 identity
+    mocks.userRepo.findUserByUserId.mockResolvedValueOnce({
+      id: USER_ID,
+      userName: 'spec',
+      status: true,
+      realm: 'app',
+    })
+
+    await expect(mocks.service.finishReset(resetToken, 'registration-record', EM)).rejects.toThrow(
+      WalnutAdminExceptionInvalidCredential,
+    )
+
+    expect(mocks.opaqueCore.finishChangePassword).not.toHaveBeenCalled()
+    expect(mocks.signout.doSignout).not.toHaveBeenCalled()
+  })
+
   it('send：可用账号 → 以 password-reset purpose + userId 作用域发码', async () => {
     const mocks = makeService()
 
@@ -652,6 +694,7 @@ describe('authPasswordService：忘记口令', () => {
       id: USER_ID,
       userName: 'spec',
       status: false,
+      realm: 'admin',
     })
 
     await expect(mocks.service.finishReset(resetToken, 'registration-record', EM)).rejects.toThrow(

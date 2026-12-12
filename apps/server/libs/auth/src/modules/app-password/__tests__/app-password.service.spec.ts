@@ -238,6 +238,26 @@ describe('app password service', () => {
     expect(h.userIdentityRepo.upsertIdentity).not.toHaveBeenCalled()
   })
 
+  it('set：user 行缺失 → fakeVerify + 40103，且不消费 ticket（与 change 同口径）', async () => {
+    const h = createHarness()
+    h.userRepo.findUserByUserId.mockResolvedValueOnce(null as never)
+
+    await expect(
+      h.service.setPassword({
+        userId: USER_ID,
+        deviceId: DEVICE_ID,
+        sessionId: 'sid-1',
+        password: 'correct-horse-battery',
+        reauthToken: 'ticket',
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+
+    expect(h.authPasswordService.consumeReauthTicket).not.toHaveBeenCalled()
+    expect(h.userIdentityRepo.findByUserIdTypeAndPurpose).not.toHaveBeenCalled()
+    expect(h.userIdentityRepo.upsertIdentity).not.toHaveBeenCalled()
+    expect(h.authRefreshRepo.updateRevokedAndReason).not.toHaveBeenCalled()
+  })
+
   it('set：消费 ticket → upsert app 格式 → security-policy 全端下线', async () => {
     const h = createHarness()
 

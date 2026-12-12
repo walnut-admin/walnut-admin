@@ -139,12 +139,13 @@ const socketsWithoutAdmission = gateways.filter(
 const wsHandlers = handlers.filter((handler) => handler.entryKind === 'ws')
 
 /**
- * Public + @RequireClientType 但没有 @AuthFlow 的端点：运行期 RealmGuard entry 不会消费
- * 白名单（AuthFlow 是唯一判据），clientType 限制等于纸面声明。必须逐条登记为非入口
+ * Public + @RequireClientType 但**不是 login entry** 的端点：RealmGuard entry 只认
+ * `@AuthFlow('login')`，没有它（或只有 `@AuthFlow('refresh')`）时 clientType 白名单
+ * 不参与运行期准入，等于纸面声明。必须逐条登记为非入口
  * （`AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS`）或补 `@AuthFlow('login')`。
  */
 const publicClientTypeWithoutFlow = handlers.filter(
-  (handler) => handler.isPublic && handler.clientTypes.length > 0 && handler.authFlow === null,
+  (handler) => handler.isPublic && handler.clientTypes.length > 0 && handler.authFlow !== 'login',
 )
 const publicClientTypeExemptionSet = new Set(
   AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS.map((entry) => entry.handler),

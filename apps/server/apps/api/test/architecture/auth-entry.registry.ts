@@ -57,7 +57,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/login/client-error',
     flow: 'login',
     realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop'],
+    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile'],
     owner: 'auth/opaque',
   },
   {
@@ -67,7 +67,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/password/forget/send',
     flow: 'login',
     realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop'],
+    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile'],
     owner: 'auth/opaque',
   },
   {
@@ -76,7 +76,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/password/forget/start',
     flow: 'login',
     realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop'],
+    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile'],
     owner: 'auth/opaque',
   },
   {
@@ -85,7 +85,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/password/forget/finish',
     flow: 'login',
     realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop'],
+    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile'],
     owner: 'auth/opaque',
   },
   {
@@ -285,6 +285,11 @@ export const AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS: readonly IAuthPublicClientTypeE
   { handler: 'SysLangController.listPublic', reason: '登录前静态语言清单' },
   { handler: 'SysLocaleController.getLocaleMessage', reason: '登录前静态语言包' },
   { handler: 'AppSettingController.getPublicSettings', reason: '登录前公开配置' },
+  {
+    handler: 'AuthRefreshController.refreshAccessTokenByRefreshToken',
+    reason:
+      "刷新入口：@AuthFlow('refresh') 的消费者是刷新 policy / RT 行（全端权威绑定），RealmGuard entry 只认 login",
+  },
 ]
 
 /** 明确**不**进入 entry 集合的 Public 端点（防 K3.5 回填时误标 `@AuthFlow`） */

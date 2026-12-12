@@ -597,6 +597,45 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
     expect(decision.policyVersion).toBe('n/a')
   })
 
+  it('admin 端策略 status=false：admin-mobile 同样 fail-closed（requireMfa=true / visitor 不豁免）', async () => {
+    const { policy } = createPolicy({
+      overrides: { [ClientType.ADMIN_MOBILE]: { status: false } },
+    })
+    const decision = await policy.evaluateMfa({
+      subject: { clientType: ClientType.ADMIN_MOBILE },
+      effectiveRoleNames: [Role.VISITOR],
+      endpoint: { mfaFree: false },
+    })
+
+    expect(decision.requireMfa).toBe(true)
+    expect(decision.visitorExempt).toBe(false)
+    expect(decision.obligations).toEqual([{ type: 'mfa' }])
+  })
+
+  it('admin 浏览器端策略 status=false：与 CAP / Device / Sign 同口径，仍要求 MFA', async () => {
+    const { policy } = createPolicy({
+      overrides: { [ClientType.ADMIN_WEB]: { status: false } },
+    })
+    const decision = await policy.evaluateMfa(mfaInput([Role.VISITOR]))
+
+    expect(decision.requireMfa).toBe(true)
+    expect(decision.visitorExempt).toBe(false)
+  })
+
+  it('app 端策略 status=false：语义不变（不新增 MFA 义务）', async () => {
+    const { policy } = createPolicy({
+      overrides: { [ClientType.MINIAPP]: { status: false } },
+    })
+    const decision = await policy.evaluateMfa({
+      subject: { clientType: ClientType.MINIAPP },
+      effectiveRoleNames: [Role.VISITOR],
+      endpoint: { mfaFree: false },
+    })
+
+    expect(decision.requireMfa).toBe(false)
+    expect(decision.visitorExempt).toBe(true)
+  })
+
   it('策略读失败 → app realm（miniapp）保持既有基线（不因策略抖动新增 MFA）', async () => {
     const { policy } = createPolicy({ readFailed: true })
     const decision = await policy.evaluateMfa({

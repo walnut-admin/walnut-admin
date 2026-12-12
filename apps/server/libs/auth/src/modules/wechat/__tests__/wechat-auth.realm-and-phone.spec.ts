@@ -1,5 +1,8 @@
 import type { IWalnutAdminClientContext } from '../../client/client-context'
-import { WalnutAdminExceptionClientNotAllowed } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionClientNotAllowed,
+  WalnutAdminExceptionWechatRealmConflict,
+} from '@walnut-server/exceptions/business/auth'
 import {
   WalnutAdminConstSysUserIdentityPurpose,
   WalnutAdminConstSysUserIdentityType,
@@ -28,9 +31,19 @@ const MINIAPP_CONTEXT: IWalnutAdminClientContext = {
 
 const EM = { query: vi.fn(async () => []) } as never
 
-function makeService(options: { realm: string; phones?: Record<string, string> }) {
+function makeService(options: {
+  realm: string
+  phones?: Record<string, string>
+  openid?: string
+  unionid?: string
+  bindingUserId?: string
+  unionUserIds?: string[]
+}) {
   const wechatApi = {
     code2Session: vi.fn(async () => {
+      if (options.openid !== undefined) {
+        return { openid: options.openid, unionid: options.unionid ?? null }
+      }
       throw new Error('sentinel: code2Session reached')
     }),
     getAppId: vi.fn(() => 'wx-unit-appid'),
@@ -62,7 +75,17 @@ function makeService(options: { realm: string; phones?: Record<string, string> }
       maskedValue: '138****8000',
     })),
   }
-  const wechatRepo = {}
+  const wechatRepo = {
+    findByAppIdAndOpenId: vi.fn(async () =>
+      options.bindingUserId === undefined
+        ? null
+        : { id: 'binding-1', userId: options.bindingUserId },
+    ),
+    findByUnionId: vi.fn(async () => (options.unionUserIds ?? []).map((userId) => ({ userId }))),
+    bind: vi.fn(async () => undefined),
+    touchLastLogin: vi.fn(async () => undefined),
+  }
+  const authShared = { generateAuthTokens: vi.fn(async () => ({})) }
   const authSessionService = { revokeSession: vi.fn(async () => undefined) }
 
   const service = new WechatAuthService(
@@ -74,7 +97,7 @@ function makeService(options: { realm: string; phones?: Record<string, string> }
     identityRepo as never,
     identityShared as never,
     wechatRepo as never,
-    {} as never,
+    authShared as never,
     {} as never,
     {} as never,
     {} as never,
@@ -83,7 +106,17 @@ function makeService(options: { realm: string; phones?: Record<string, string> }
     new AuthPolicyService(),
   )
 
-  return { service, wechatApi, userRepo, identityRepo, identityShared, authSessionService, setting }
+  return {
+    service,
+    wechatApi,
+    userRepo,
+    identityRepo,
+    identityShared,
+    wechatRepo,
+    authShared,
+    authSessionService,
+    setting,
+  }
 }
 
 describe('wechatAuthService：绑定类端点的账号域边界', () => {
@@ -127,6 +160,77 @@ describe('wechatAuthService：绑定类端点的账号域边界', () => {
     await expect(
       service.bind('app-user', { loginCode: 'code', phoneCode: 'phone-code' }, 'device-1', EM),
     ).rejects.toThrow('sentinel: code2Session reached')
+  })
+})
+
+describe('wechatAuthService.login：已绑定微信指向非 app realm 用户', () => {
+  it('已有 binding 指向 admin 用户 → 40136（不建号、不绑定、不签发 token）', async () => {
+    const { service, identityRepo, wechatRepo, authShared } = makeService({
+      realm: Realm.ADMIN,
+      openid: 'openid-binding-unit',
+      bindingUserId: 'user-1',
+    })
+
+    await expect(service.login('login-code', 'device-1', MINIAPP_CONTEXT)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionWechatRealmConflict,
+    )
+
+    // 40136 语义：入口直接拒绝，不建号、不绑定、不刷新绑定时间、不签发 token
+    expect(identityRepo.createIdentity).not.toHaveBeenCalled()
+    expect(identityRepo.upsertIdentity).not.toHaveBeenCalled()
+    expect(wechatRepo.bind).not.toHaveBeenCalled()
+    expect(wechatRepo.touchLastLogin).not.toHaveBeenCalled()
+    expect(authShared.generateAuthTokens).not.toHaveBeenCalled()
+  })
+})
+
+describe('wechatAuthService.phoneLogin：手机号归属非 app realm 用户', () => {
+  it('手机号属于 admin 用户 → 40136（不建号、不绑定、不签发 token）', async () => {
+    const { service, identityRepo, wechatRepo, authShared } = makeService({
+      realm: Realm.ADMIN,
+      phones: { 'phone-code': '13900139000' },
+      openid: 'openid-phone-login-unit',
+    })
+
+    await expect(
+      service.phoneLogin(
+        { phoneCode: 'phone-code', loginCode: 'login-code' },
+        'device-1',
+        MINIAPP_CONTEXT,
+        EM,
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionWechatRealmConflict)
+
+    // 40136 语义：入口直接拒绝，不建号、不绑定、不签发 token
+    expect(identityRepo.createIdentity).not.toHaveBeenCalled()
+    expect(identityRepo.upsertIdentity).not.toHaveBeenCalled()
+    expect(wechatRepo.bind).not.toHaveBeenCalled()
+    expect(authShared.generateAuthTokens).not.toHaveBeenCalled()
+  })
+
+  it('unionid 指向 admin 用户 → 40136（不建号、不绑定、不签发 token）', async () => {
+    const { service, identityRepo, wechatRepo, authShared } = makeService({
+      realm: Realm.ADMIN,
+      phones: { 'phone-code': '13700137000' },
+      openid: 'openid-unionid-unit',
+      unionid: 'unionid-admin-unit',
+      unionUserIds: ['user-1'],
+    })
+
+    await expect(
+      service.phoneLogin(
+        { phoneCode: 'phone-code', loginCode: 'login-code' },
+        'device-1',
+        MINIAPP_CONTEXT,
+        EM,
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionWechatRealmConflict)
+
+    // unionid 归并命中 admin 用户同样按 40136 拒绝：不建号、不绑定、不签发 token
+    expect(identityRepo.createIdentity).not.toHaveBeenCalled()
+    expect(identityRepo.upsertIdentity).not.toHaveBeenCalled()
+    expect(wechatRepo.bind).not.toHaveBeenCalled()
+    expect(authShared.generateAuthTokens).not.toHaveBeenCalled()
   })
 })
 

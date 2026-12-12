@@ -1,6 +1,7 @@
 import type { LocaleType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IOtpType } from '../otp/const/otp.const'
+import { Realm } from '@walnut/contract'
 
 import type { IWalnutAdminConstSysUserIdentityType } from '@walnut-server/identity'
 import type { IAuthLoginAttemptGuard } from '../../auth.ports'
@@ -545,8 +546,10 @@ export class AuthPasswordService {
       throw this.invalidReauthTicket()
     }
 
+    // admin 找回链路只改写 admin realm 账号的 password identity：app realm 账号
+    // （app-password-v1）一旦被 OPAQUE 格式覆盖，app 登录与会话全部失效。
     const user = await this.userRepo.findUserByUserId(ticket.userId, em)
-    if (!user || !user.status) {
+    if (!user || !user.status || user.realm !== Realm.ADMIN) {
       throw new WalnutAdminExceptionInvalidCredential()
     }
 
@@ -606,7 +609,8 @@ export class AuthPasswordService {
 
   /**
    * 按 (channel, identifier) 找可重置的账号：登录身份存在 + verified + status，
-   * 且账号存在 + status=true。未命中返回 null（调用方决定静默或统一错误码）。
+   * 账号存在 + status=true，且属于 **admin realm**。未命中返回 null（调用方决定
+   * 静默或统一错误码）—— app realm 账号按「账号不存在」处理，避免枚举。
    */
   private async findResetTarget(type: IOtpType, identifier: string) {
     const valueHash = this.userIdentitySharedService.generateValueHash(identifier)
@@ -620,7 +624,7 @@ export class AuthPasswordService {
     if (!identity || !identity.verified || !identity.status) return null
 
     const user = await this.userRepo.findUserByUserId(identity.userId)
-    if (!user || !user.status) return null
+    if (!user || !user.status || user.realm !== Realm.ADMIN) return null
 
     return user
   }

@@ -162,7 +162,7 @@ export class AuthOpaqueUserController {
   // entry 模式真正执行（Public 但无 AuthFlow 的端点运行期不消费 clientType 白名单）。
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
   async reportClientError(
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Req() req: IWalnutAdminExpressRequest,
@@ -516,7 +516,7 @@ export class AuthOpaqueUserController {
   // 找回口令是 admin 登录链的匿名恢复入口：@AuthFlow('login') 让端白名单在入口执行。
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
   @OtpDecoratorSendFunctionalGuard()
   @OtpDecoratorThrottle(OtpSettingService)
   @WalnutAdminDecoratorDataScopeSystemChannel()
@@ -541,7 +541,7 @@ export class AuthOpaqueUserController {
   @Public({ reason: 'password reset handshake start: anonymous recovery entry (admin accounts)' })
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
   @WalnutAdminDecoratorDataScopeSystemChannel()
   async passwordForgetStart(@Body() dto: AuthPasswordForgetStartDTO) {
     return this.authPasswordService.startReset(dto.type, dto.identifier, dto.verifyCode, dto.start)
@@ -564,7 +564,7 @@ export class AuthOpaqueUserController {
   })
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
   @WalnutAdminDecoratorDataScopeSystemChannel()
   async passwordForgetFinish(
     @WalnutTxSession() ctx: WalnutTxContext,

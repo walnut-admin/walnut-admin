@@ -144,8 +144,12 @@ export class WechatAuthService {
       }
 
       if (user.realm !== APP_REALM) {
-        this.logger.warn(`wechat binding points to non-app user: userId=${user.id}`)
-        this.assertEntryIdentity(user.id, user.realm ?? APP_REALM, clientContext)
+        // 绑定指向非 app realm（如 admin）用户：按账号域冲突拒绝（40136）。
+        // 这里**不能**先走 `assertEntryIdentity` —— 它会按入口 realm 不一致抛
+        // 40121，遮蔽 40136。日志只打 userId / realm，不落 openid 原文。
+        this.logger.warn(
+          `wechat binding points to non-app realm user: userId=${user.id}, realm=${user.realm}`,
+        )
         throw new WalnutAdminExceptionWechatRealmConflict()
       }
 
@@ -227,7 +231,12 @@ export class WechatAuthService {
       }
 
       if (user.realm !== APP_REALM) {
-        this.assertEntryIdentity(user.id, user.realm ?? APP_REALM, clientContext)
+        // 手机号属于非 app realm（如 admin）用户：按账号域冲突拒绝（40136），
+        // 不建号、不绑定。这里**不能**先走 `assertEntryIdentity` —— 它按
+        // 「用户 realm × 入口 realm」不一致抛 40121，会让 40136 永远不可达。
+        this.logger.warn(
+          `wechat phone belongs to non-app realm user: userId=${user.id}, realm=${user.realm}`,
+        )
         throw new WalnutAdminExceptionWechatRealmConflict()
       }
 
@@ -287,7 +296,12 @@ export class WechatAuthService {
           })
         }
         if (user.realm !== APP_REALM) {
-          this.assertEntryIdentity(user.id, user.realm ?? APP_REALM, clientContext)
+          // unionid 归并命中非 app realm（如 admin）用户：同样按 40136 拒绝。
+          // 不能先走 `assertEntryIdentity`（40121 会遮蔽 40136）；日志只打
+          // userId / realm，不落 openid / unionid 原文。
+          this.logger.warn(
+            `wechat unionid points to non-app realm user: userId=${user.id}, realm=${user.realm}`,
+          )
           throw new WalnutAdminExceptionWechatRealmConflict()
         }
 

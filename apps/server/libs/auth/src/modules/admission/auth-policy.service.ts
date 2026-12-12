@@ -789,10 +789,10 @@ export class AuthPolicyService {
   }
 
   /**
-   * MFA 义务：visitor 豁免只看 effective 集合恰为 visitor（`null` = memo 失败 → 不豁免）。
-   * 策略读失败 / 未装配（`readFailed=true` / `meta=null`）时 **admin realm fail-closed**：
-   * 浏览器端与 admin-mobile 一律要求 MFA 且不允许 visitor 豁免；app realm 无 MFA 通道，
-   * 保持既有基线（requireMfa=false）。LINK: auth-kernel-refactor-plan §1.5.3
+   * MFA 义务：visitor 豁免只看 effective 集合恰为 visitor（null = memo 失败，不豁免）。
+   * admin realm 在策略不可用（readFailed / meta=null / status=false）时 fail-closed：
+   * 一律要求 MFA 且不允许 visitor 豁免；app realm 无 MFA 通道，保持既有基线。
+   * LINK: auth-kernel-refactor-plan §1.5.3
    */
   async evaluateMfa(input: IWalnutAdminAuthMfaPolicyInput): Promise<IWalnutAdminAuthMfaDecision> {
     if (input.endpoint.mfaFree) {
@@ -806,10 +806,14 @@ export class AuthPolicyService {
     const clientType = input.subject.clientType
     const meta = await this.readPolicyMeta(clientType)
     const policyUnavailable = meta === null || meta.meta.readFailed === true
+    const adminRealm = getRealmByClientType(clientType) === Realm.ADMIN
 
-    const requireMfa = policyUnavailable
-      ? getRealmByClientType(clientType) === Realm.ADMIN
-      : meta.meta.policy.status && meta.meta.policy.requireMfa
+    // admin realm：策略不可用（readFailed / meta=null）或行 status=false 都按最严
+    // 档位处理 —— 与 CAP / Device / Sign 的 status=false 口径一致，不能因停用行
+    // 把 MFA 降成「不要求」。app realm 语义不变（无 MFA 因子通道，保持既有基线）。
+    const requireMfa = adminRealm
+      ? policyUnavailable || !meta.meta.policy.status || meta.meta.policy.requireMfa
+      : !policyUnavailable && meta.meta.policy.status && meta.meta.policy.requireMfa
 
     const visitorExempt = !requireMfa && isVisitorOnlyRoleSet(input.effectiveRoleNames)
 

@@ -268,7 +268,16 @@ export class AppPasswordService {
     // 口令策略与 change 同口径：登录标识取**当前 user.userName**（不是 userId），
     // 拒绝「新口令 = 账号名」。
     const user = await this.userRepo.findUserByUserId(input.userId, input.em)
-    const normalized = assertAppPasswordPolicy(input.password, user?.userName ?? input.userId)
+
+    // user 行在 start/finish 之间被删除：与 changePassword 同口径 —— 先跑一次
+    // 同参数 KDF（常数时间），再 40103。必须在消费 ticket **之前**：否则票被烧掉，
+    // 且后续 upsert 会因 FK 失败变成 500 / 留下孤儿 identity。
+    if (user === null) {
+      await fakeVerifyAppPassword(input.password)
+      throw new WalnutAdminExceptionInvalidCredential()
+    }
+
+    const normalized = assertAppPasswordPolicy(input.password, user.userName ?? input.userId)
 
     await this.authPasswordService.consumeReauthTicket(
       input.userId,
