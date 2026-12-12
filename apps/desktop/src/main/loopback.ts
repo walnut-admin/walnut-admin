@@ -1,9 +1,21 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
+import type { LocalApiHandler, LocalIntent } from './local-api'
+import { Buffer } from 'node:buffer'
+import { execFileSync } from 'node:child_process'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, resolve, sep } from 'node:path'
+import process from 'node:process'
+import { DESKTOP_LOCAL_PORTS } from '@walnut/contract/desktop'
 import httpProxy from 'http-proxy'
+import {
+  createLocalApiHandler,
+  isAllowedLoopbackHost,
+  isLocalApiPathname,
+  localIntentQueue,
+  requestPathname,
+} from './local-api'
 
 /**
  * 壳内 loopback 服务（dist 接入方案 A，计划）：
@@ -57,10 +69,21 @@ export interface LoopbackServerOptions {
   backendOrigin?: string
   /** socket 上游 origin（可带路径前缀）；默认与 `backendOrigin` 相同。 */
   socketOrigin?: string
-  /** 监听端口；0（默认）= 由内核分配随机端口。测试可传固定值。 */
-  port?: number
-  /** 日志出口，默认 `console.info`。 */
+  /**
+   * 固定发现端口候选（顺序尝试，占用则下一个）；默认 `DESKTOP_LOCAL_PORTS`。
+   * 长度上限 3，非法值丢弃；空数组表示「整组不可用」，直接走降级。
+   */
+  ports?: readonly number[]
+  /** 是否开启本地发现面（`DESKTOP_LOCAL_API=0` 时为 false；默认开启）。 */
+  localApi?: boolean
+  /** 发现面 Origin 白名单；默认见 `local-api.ts` 的 `DEFAULT_LOCAL_API_ALLOWED_ORIGINS`。 */
+  adminOrigins?: readonly string[]
+  /** intent 唤醒回调；默认推入 `localIntentQueue`，确认批次再挂 sink。 */
+  onIntent?: (intent: LocalIntent) => void
+  /** 日志出口（info），默认 `console.info`。 */
   log?: (message: string) => void
+  /** 错误日志出口，默认 `console.error`（固定端口整组不可用等需要显式 error）。 */
+  errorLog?: (message: string) => void
 }
 
 export interface LoopbackServer {
@@ -69,6 +92,10 @@ export interface LoopbackServer {
   readonly port: number
   /** `http://127.0.0.1:<port>`，主窗口 loadURL 用。 */
   readonly url: string
+  /** 本地发现面是否可用（固定端口绑定成功且未被开关关闭）。 */
+  readonly localApiEnabled: boolean
+  /** 绑定到的固定发现端口；发现面关闭 / 整组不可用时为 null。 */
+  readonly discoveryPort: number | null
   close: () => Promise<void>
 }
 
@@ -135,12 +162,11 @@ export function stripCookieDomain(setCookie: string): string {
 /**
  * Host 头白名单：只接受 `127.0.0.1:<port>` / `localhost:<port>`。
  * 端口参与比较，避免「另一个 loopback 服务」的 Host 借道。
+ *
+ * 实现与本地发现面共用（`local-api.ts`），这里保留名字是因为它服务整个 loopback
+ * （静态 / 反代 / discover 全部先过这一关）。
  */
-export function isAllowedHost(hostHeader: string | undefined, port: number): boolean {
-  if (!hostHeader) return false
-  const host = hostHeader.toLowerCase()
-  return host === `${LOOPBACK_HOST}:${port}` || host === `localhost:${port}`
-}
+export const isAllowedHost = isAllowedLoopbackHost
 
 /** 按生产 nginx 口径覆盖转发头（XFF / X-Real-IP 覆盖而非追加）。 */
 export function applyForwardedHeaders(req: IncomingMessage, upstreamTarget: string): void {
@@ -370,11 +396,190 @@ function serveStatic(
   sendText(res, 404, 'not found')
 }
 
+/* ────────────────────────── 固定发现端口 ────────────────────────── */
+
+export interface ExcludedPortRange {
+  start: number
+  end: number
+}
+
+/** 候选端口上限（ADR 0042：最多三个，单端口冲突即失去发现能力）。 */
+const MAX_DISCOVERY_PORTS = 3
+
+/**
+ * 校验并去重固定端口列表：只保留 1..65535 的整数，最多三个。
+ * 不排序 —— 顺序就是探测顺序（contract 的 `[47821, 47822, 47823]` 是决策的一部分）。
+ */
+export function resolveLocalPorts(input?: readonly number[]): number[] {
+  const source = input ?? DESKTOP_LOCAL_PORTS
+  const ports: number[] = []
+  for (const value of source) {
+    if (!Number.isInteger(value) || value <= 0 || value > 65535) continue
+    if (ports.includes(value)) continue
+    ports.push(value)
+    if (ports.length >= MAX_DISCOVERY_PORTS) break
+  }
+  return ports
+}
+
+/**
+ * 解析 `DESKTOP_LOCAL_PORTS`（逗号分隔，最多三个；仅开发 / 企业内网覆盖）。
+ * 非法项 / 全部非法时回退 contract 的默认列表 —— 不允许运行时随机挑选。
+ */
+export function parseLocalPorts(raw: string | undefined): number[] {
+  if (!raw?.trim()) return resolveLocalPorts()
+  const parsed = raw
+    .split(',')
+    .map((part) => Number(part.trim()))
+    .filter((value) => Number.isInteger(value))
+  const ports = resolveLocalPorts(parsed)
+  return ports.length > 0 ? ports : resolveLocalPorts()
+}
+
+/**
+ * 解析 `netsh int ipv4 show excludedportrange protocol=tcp` 的端口段。
+ * 只认「两个整数」的数据行（标题 / 表头 / 本地化文本全部跳过）。
+ */
+export function parseNetshExcludedPortRanges(output: string): ExcludedPortRange[] {
+  const ranges: ExcludedPortRange[] = []
+  for (const line of output.split(/\r?\n/)) {
+    // 管理员的排除段在真实 netsh 输出里带一个行尾 `*`（本地化表头照旧跳过）。
+    const match = /^\s*(\d{1,5})\s+(\d{1,5})(?:\s+\*)?\s*$/.exec(line)
+    if (!match) continue
+    const start = Number(match[1])
+    const end = Number(match[2])
+    if (start < 1 || end > 65535 || start > end) continue
+    ranges.push({ start, end })
+  }
+  return ranges
+}
+
+/** 端口是否落在 Windows 排除段内（Hyper-V / WSL / Docker 保留的 TCP 段）。 */
+export function isPortInExcludedRanges(
+  port: number,
+  ranges: readonly ExcludedPortRange[],
+): boolean {
+  return ranges.some((range) => port >= range.start && port <= range.end)
+}
+
+/**
+ * 读取 Windows 的 excluded port range。
+ *
+ * 读不到（非 Windows / netsh 不可用 / 权限不足）不是失败：绑定本身还会用
+ * `EACCES` / `EADDRINUSE` 再判一次，这里只负责把「可预见的跳过」提前记日志。
+ */
+export function readWindowsExcludedPortRanges(
+  log: (message: string) => void = (message) => console.error(message),
+): ExcludedPortRange[] {
+  if (process.platform !== 'win32') return []
+  try {
+    const output = execFileSync(
+      'netsh',
+      ['int', 'ipv4', 'show', 'excludedportrange', 'protocol=tcp'],
+      { encoding: 'utf8', timeout: 3_000, windowsHide: true },
+    )
+    return parseNetshExcludedPortRanges(output)
+  } catch (error) {
+    log(`[desktop/loopback] 读取 Windows 排除端口段失败（继续按绑定错误判断）：${String(error)}`)
+    return []
+  }
+}
+
+/** 绑定失败的日志原因（不打印完整 Error，保持一行可读）。 */
+function describeListenError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : 'unknown'
+  if (code === 'EADDRINUSE') return 'in-use'
+  if (code === 'EACCES')
+    return process.platform === 'win32' ? 'windows-excluded-range' : 'permission-denied'
+  return code.toLowerCase()
+}
+
+/** 在指定端口上 listen；失败时把 server 恢复到可再次 listen 的状态。 */
+function listenOnPort(server: Server, port: number): Promise<void> {
+  return new Promise<void>((resolveListen, rejectListen) => {
+    const onError = (error: Error): void => {
+      server.off('listening', onListening)
+      rejectListen(error)
+    }
+    function onListening(): void {
+      server.off('error', onError)
+      resolveListen()
+    }
+    server.once('error', onError)
+    server.once('listening', onListening)
+    server.listen(port, LOOPBACK_HOST)
+  })
+}
+
+interface DiscoveryBinding {
+  localApiEnabled: boolean
+  discoveryPort: number | null
+}
+
+/**
+ * 按 contract 顺序绑定固定端口；命中 Windows 排除段 / 占用都记录并跳过。
+ * 整组不可用只回退 `port = 0` 承载壳内页面并关闭发现面（与 `DESKTOP_LOCAL_API=0`
+ * 同行为），随机端口**不冒充**发现端口。
+ */
+async function bindDiscoveryPort(
+  server: Server,
+  candidates: readonly number[],
+  enabled: boolean,
+  log: (message: string) => void,
+  errorLog: (message: string) => void,
+): Promise<DiscoveryBinding> {
+  if (!enabled) {
+    log(
+      '[desktop/loopback] 本地发现面已关闭（DESKTOP_LOCAL_API=0）；页面使用随机端口，深链不受影响',
+    )
+    await listenOnPort(server, 0)
+    return { localApiEnabled: false, discoveryPort: null }
+  }
+
+  const excluded = readWindowsExcludedPortRanges(log)
+  for (const port of candidates) {
+    if (isPortInExcludedRanges(port, excluded)) {
+      log(`[desktop/loopback] port=${port} skipped reason=windows-excluded-range`)
+      continue
+    }
+
+    try {
+      await listenOnPort(server, port)
+      return { localApiEnabled: true, discoveryPort: port }
+    } catch (error) {
+      log(`[desktop/loopback] port=${port} skipped reason=${describeListenError(error)}`)
+    }
+  }
+
+  errorLog(
+    `[desktop/loopback] 固定发现端口全部不可用（${candidates.join(', ') || '空列表'}），` +
+      '本地发现面降级为关闭；壳内页面改用随机端口，Web 探测不可用（深链仍可用）',
+  )
+  await listenOnPort(server, 0)
+  return { localApiEnabled: false, discoveryPort: null }
+}
+
+/** `DESKTOP_LOCAL_API=0` 时 `/v1/desktop/**` 返回 404（不能落进 SPA fallback）。 */
+function sendLocalApiDisabled(res: ServerResponse): void {
+  const payload = JSON.stringify({ error: 'not_found' })
+  res.writeHead(404, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': String(Buffer.byteLength(payload)),
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  })
+  res.end(payload)
+}
+
 export async function startLoopbackServer(options: LoopbackServerOptions): Promise<LoopbackServer> {
-  const { distDir, port = 0 } = options
+  const { distDir, localApi = true, ports, adminOrigins, onIntent } = options
   const backendOrigin = options.backendOrigin ?? DEFAULT_BACKEND_ORIGIN
   const socketOrigin = options.socketOrigin ?? backendOrigin
   const log = options.log ?? ((message: string) => console.info(message))
+  const errorLog = options.errorLog ?? ((message: string) => console.error(message))
 
   for (const origin of [backendOrigin, socketOrigin]) {
     const parsed = new URL(origin)
@@ -415,10 +620,24 @@ export async function startLoopbackServer(options: LoopbackServerOptions): Promi
 
   const upgradedSockets = new Set<Duplex>()
 
+  // listen 完成后才赋值；请求到达时一定已是最终状态（见下方 bindDiscoveryPort 调用）。
+  const binding: DiscoveryBinding = { localApiEnabled: false, discoveryPort: null }
+  let localApiHandler: LocalApiHandler | null = null
+
   const server = createServer((req, res) => {
     if (!isAllowedHost(req.headers.host, getBoundPort(server))) {
       // DNS rebinding 防线：恶意网页把自己的域名解析到 127.0.0.1 时，Host 仍是它自己的域名
       sendText(res, 403, 'forbidden host')
+      return
+    }
+
+    // 本地发现面与 /api /socket 反代彻底分离：命中 /v1/desktop/** 就永不转发上游。
+    if (isLocalApiPathname(requestPathname(req.url))) {
+      if (!binding.localApiEnabled || !localApiHandler) {
+        sendLocalApiDisabled(res)
+        return
+      }
+      localApiHandler.handle(req, res)
       return
     }
 
@@ -440,6 +659,13 @@ export async function startLoopbackServer(options: LoopbackServerOptions): Promi
     }
 
     serveStatic(req, res, distDir, hasIndex)
+  })
+
+  localApiHandler = createLocalApiHandler({
+    getPort: () => getBoundPort(server),
+    allowedOrigins: adminOrigins,
+    onIntent: onIntent ?? ((intent) => localIntentQueue.push(intent)),
+    log,
   })
 
   server.on('upgrade', (req, socket, head) => {
@@ -464,33 +690,35 @@ export async function startLoopbackServer(options: LoopbackServerOptions): Promi
     proxy.ws(req, socket, head, { target: target.target })
   })
 
-  await new Promise<void>((resolveListen, rejectListen) => {
-    const onError = (error: Error): void => {
-      server.off('listening', onListening)
-      rejectListen(error)
-    }
-    function onListening(): void {
-      server.off('error', onError)
-      resolveListen()
-    }
-    server.once('error', onError)
-    server.once('listening', onListening)
-    server.listen(port, LOOPBACK_HOST)
-  })
+  const bindingResult = await bindDiscoveryPort(
+    server,
+    resolveLocalPorts(ports),
+    localApi,
+    log,
+    errorLog,
+  )
+  binding.localApiEnabled = bindingResult.localApiEnabled
+  binding.discoveryPort = bindingResult.discoveryPort
 
   const actualPort = getBoundPort(server)
   const url = `http://${LOOPBACK_HOST}:${actualPort}`
 
   log(
-    `[desktop/loopback] ${url} ← 静态 ${distDir}` +
-      `${hasIndex ? '' : '（缺 index.html，将返回 503 兜底页）'}；` +
-      `/api → ${backendOrigin}，/socket → ${socketOrigin}（含 ws upgrade）`,
+    [
+      `[desktop/loopback] ${url} ← 静态 ${distDir}${hasIndex ? '' : '（缺 index.html，将返回 503 兜底页）'}；`,
+      `/api → ${backendOrigin}，/socket → ${socketOrigin}（含 ws upgrade）；`,
+      bindingResult.localApiEnabled
+        ? `本地发现面 /v1/desktop/** 固定端口 ${bindingResult.discoveryPort}`
+        : '本地发现面已关闭（/v1/desktop/** → 404）',
+    ].join(''),
   )
 
   return {
     host: LOOPBACK_HOST,
     port: actualPort,
     url,
+    localApiEnabled: bindingResult.localApiEnabled,
+    discoveryPort: bindingResult.discoveryPort,
     async close() {
       for (const socket of upgradedSockets) socket.destroy()
       upgradedSockets.clear()

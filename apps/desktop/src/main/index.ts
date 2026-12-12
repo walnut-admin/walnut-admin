@@ -14,7 +14,8 @@ import {
   IPC_NOTIFY,
 } from '../shared/ipc'
 import { deepLinkReceiver, findDeepLink, handleDeepLink, registerProtocolClient } from './deeplink'
-import { startLoopbackServer } from './loopback'
+import { resolveLocalApiAllowedOrigins } from './local-api'
+import { parseLocalPorts, startLoopbackServer } from './loopback'
 import { applyNavigationSecurity, applySessionSecurity, isTrustedSender } from './security'
 import { createAppTray } from './tray'
 import { setupAutoUpdater } from './updater'
@@ -247,9 +248,19 @@ async function bootstrap(): Promise<void> {
       distDir: resolveAdminDistDir(),
       backendOrigin: process.env.DESKTOP_BACKEND_ORIGIN,
       socketOrigin: process.env.DESKTOP_SOCKET_ORIGIN,
+      // ADR 0042：固定发现端口按 contract 顺序绑定；`DESKTOP_LOCAL_PORTS` 只给开发 / 内网覆盖。
+      ports: parseLocalPorts(process.env.DESKTOP_LOCAL_PORTS),
+      // `DESKTOP_LOCAL_API=0` 完全关闭本地发现面（深链保留），不随机换发现端口。
+      localApi: process.env.DESKTOP_LOCAL_API !== '0',
+      adminOrigins: resolveLocalApiAllowedOrigins(process.env.DESKTOP_ADMIN_ORIGINS),
     })
     windowEntryUrl = loopback.url
     shellOrigin = loopback.url
+    console.log(
+      loopback.localApiEnabled
+        ? `[desktop] 本地发现面就绪：http://127.0.0.1:${loopback.discoveryPort}/v1/desktop/hello`
+        : '[desktop] 本地发现面不可用（DESKTOP_LOCAL_API=0 或固定端口整组不可用）；深链仍可用',
+    )
   } catch (error) {
     // loopback 起不来不阻塞窗口：退回内置壳页，并留下可诊断的日志。
     console.error(`[desktop] loopback 服务启动失败，回退内置壳页：${String(error)}`)

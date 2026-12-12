@@ -207,6 +207,10 @@ const config: KnipConfig = {
     // `maestro` 是移动端 E2E 的外部 CLI（apps/mobile-app 的 `test:e2e:android`）：
     // 按 README 装在本机（`%LOCALAPPDATA%\walnut-android\maestro`），刻意不进 npm 依赖。
     'maestro',
+    // `netsh` 是 Windows 自带的网络配置工具（apps/desktop 的 loopback 启动前用它读
+    // `int ipv4 show excludedportrange protocol=tcp`，跳过 Hyper-V / WSL 保留的端口段）；
+    // 不是 npm 依赖，非 Windows 上根本不会调用。
+    'netsh',
     // `du` 是系统命令（coreutils / Git Bash），出现在 `.github/workflows/release.yml` 的
     // 体积汇报步骤里（`du -sh` 量 backend / frontend 产物、`du -h` 量 exe / apk）。
     // 它不是 npm 包，没法也不能声明成依赖；knip 扫 shell 步骤时只能看见这层调用。

@@ -27,6 +27,7 @@
     "@playwright/test": "catalog:",
     "@types/http-proxy": "catalog:",
     "@types/node": "catalog:",
+    "@walnut/contract": "workspace:*",
     "@walnut/eslint-config": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "@walnut/vitest-config": "workspace:*",
