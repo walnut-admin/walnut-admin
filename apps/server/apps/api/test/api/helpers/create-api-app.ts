@@ -1,17 +1,20 @@
 import type { DynamicModule, Provider, Type, ValidationError } from '@nestjs/common'
 import type { NestExpressApplication } from '@nestjs/platform-express'
+import type { IWalnutMetricsConfig } from '@walnut-server/config/utils/metrics'
 import { CACHE_MANAGER } from '@nestjs/cache-manager'
 import { ClassSerializerInterceptor, ValidationPipe, VersioningType } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { Reflector } from '@nestjs/core'
 import { Test } from '@nestjs/testing'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
+import { MetricsService } from '@walnut-server/observability'
 import { getAllConstraints } from '@walnut-server/utils/response'
 
 import { createCache } from 'cache-manager'
 import { useContainer } from 'class-validator'
 
 import { AppModule } from '@/app/app.module'
+import { mountMetricsRoute } from '@/app/metrics.composition'
 import {
   ensureIntegrationPgDatabase,
   getWalnutPgAdminDataSource,
@@ -44,6 +47,15 @@ export async function createApiApp(
 
   // 与 main.ts bootstrap 逐项对齐（静态资源 / 模板引擎 / socket 与 API 测试无关，不装配）
   app.set('trust proxy', true)
+
+  // R3-B0：真实 HTTP 栈必须与生产同形 —— `/internal/metrics` 也是 raw Express 路由，
+  // 必须在 app.init() 前挂载（init 之后 Nest 的 404 handler 会先接住请求）。
+  const metricsConfig = configService.get<IWalnutMetricsConfig>('app.metrics')
+  mountMetricsRoute(app, {
+    enabled: metricsConfig?.enabled === true,
+    token: metricsConfig?.token,
+    metrics: () => app.get(MetricsService),
+  })
 
   app.enableVersioning({
     type: VersioningType.URI,

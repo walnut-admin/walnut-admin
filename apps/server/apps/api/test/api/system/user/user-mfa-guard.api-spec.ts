@@ -12,7 +12,11 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
@@ -51,8 +55,16 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
   /** 非 MFAFree 的全链端点（无 permission 元数据 ⇒ visitor 也能走到处理器） */
   const PROBE_PATH = '/system/user/me/profile'
 
-  function mfaCacheKey(userId: string, deviceId: string): string {
-    return `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${userId}:${deviceId}`
+  /** verified 缓存键含 sid：从当前 AT payload 解出（与 guard 的 `(user, device, sid)` 同源） */
+  function mfaCacheKey(userId: string, deviceId: string, accessToken: string): string {
+    const sid = String(
+      (
+        JSON.parse(Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
+          sid?: string
+        }
+      ).sid ?? '',
+    )
+    return `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${userId}:${deviceId}:${sid}`
   }
 
   function cacheMfa(): AppTechCacheMfaService {
@@ -173,7 +185,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
           fixture.userId,
         ])
         await pg.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-        await pg.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+        await cleanupRootUserFixture(pg, fixture)
       }
       for (const deviceId of [apiA.deviceId, apiB.deviceId, apiC.deviceId]) {
         await pg.query('DELETE FROM sys_device WHERE device_id = $1', [deviceId])
@@ -204,13 +216,17 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     expect(payload.mfaSetup).toBe(true)
     expect(payload.mfaVerified).toBe(false)
 
-    expect(await apiA.hasWalnutCacheKey(mfaCacheKey(rootFixture!.userId, apiA.deviceId))).toBe(true)
+    expect(
+      await apiA.hasWalnutCacheKey(
+        mfaCacheKey(rootFixture!.userId, apiA.deviceId, tokensA!.accessToken),
+      ),
+    ).toBe(true)
 
     expect(await probe(apiA)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
   })
 
   it('设备 A：verified 缓存被删 ⇒ 40115 MfaVerifyFailed；种回 ⇒ 恢复 20000', async () => {
-    const key = mfaCacheKey(rootFixture!.userId, apiA.deviceId)
+    const key = mfaCacheKey(rootFixture!.userId, apiA.deviceId, tokensA!.accessToken)
 
     await cacheMfa().delVerifiedCache(rootFixture!.userId, apiA.deviceId)
     expect(await cacheMfa().getVerifiedCache(rootFixture!.userId, apiA.deviceId)).toBeNull()
@@ -229,12 +245,18 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     tokensB = await loginOn(apiB, rootFixture!)
     // B 从没种过 verified 缓存（登录不写这条键）
     expect(await cacheMfa().getVerifiedCache(rootFixture!.userId, apiB.deviceId)).toBeNull()
-    expect(await apiB.hasWalnutCacheKey(mfaCacheKey(rootFixture!.userId, apiB.deviceId))).toBe(
-      false,
-    )
+    expect(
+      await apiB.hasWalnutCacheKey(
+        mfaCacheKey(rootFixture!.userId, apiB.deviceId, tokensB.accessToken),
+      ),
+    ).toBe(false)
 
     // A 的缓存不受 B 登录影响，也不被 B 借用
-    expect(await apiA.hasWalnutCacheKey(mfaCacheKey(rootFixture!.userId, apiA.deviceId))).toBe(true)
+    expect(
+      await apiA.hasWalnutCacheKey(
+        mfaCacheKey(rootFixture!.userId, apiA.deviceId, tokensA!.accessToken),
+      ),
+    ).toBe(true)
 
     expect(await probe(apiB)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED)
     expect(await probe(apiA)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
@@ -264,17 +286,21 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
       expect(payload.mfaSetup).toBe(false)
       expect(payload.mfaVerified).toBe(false)
 
-      expect(await apiB.hasWalnutCacheKey(mfaCacheKey(switchFixture!.userId, apiB.deviceId))).toBe(
-        false,
-      )
+      expect(
+        await apiB.hasWalnutCacheKey(
+          mfaCacheKey(switchFixture!.userId, apiB.deviceId, tokensB.accessToken),
+        ),
+      ).toBe(false)
 
       expect(await probe(apiB)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
 
       // 跳过是短路 —— 请求过程不会顺手写 verified 缓存
       expect(await cacheMfa().getVerifiedCache(switchFixture!.userId, apiB.deviceId)).toBeNull()
-      expect(await apiB.hasWalnutCacheKey(mfaCacheKey(switchFixture!.userId, apiB.deviceId))).toBe(
-        false,
-      )
+      expect(
+        await apiB.hasWalnutCacheKey(
+          mfaCacheKey(switchFixture!.userId, apiB.deviceId, tokensB.accessToken),
+        ),
+      ).toBe(false)
     } finally {
       // 还原设置并用**同一入口**清用户快照（overrideAppSettings 只改缓存，不触发
       // setting 写路径的 snapshot invalidation）；否则下一条对照用例会读到 SWITCH 快照。

@@ -3,13 +3,22 @@ import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import type { SeedPermissionChainFixture } from '../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
 import * as opaque from '@serenity-kit/opaque'
-import { SysUserSharedService } from '@walnut-server/identity'
-import { SystemPermissions } from '@walnut/contract'
+import { AuthAuditService } from '@walnut-server/auth'
+import { SysUserIdentitySharedService, SysUserSharedService } from '@walnut-server/identity'
+import { SecuritySensitiveService } from '@walnut-server/security'
+import {
+  SystemPermissions,
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut/contract'
 import { DataScope } from '@walnut/contract/data-scope'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { generate } from 'otplib'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import {
+  cleanupRootUserFixture,
+  obtainOpaqueReauthTicket,
   performHttpOpaqueLogin,
   registerRootUserFixture,
   WALNUT_DEFAULT_VISITOR_ROLE_UUID,
@@ -39,6 +48,53 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
   let rootActorFixture: WalnutRootUserFixture
   let rootTargetFixture: WalnutRootUserFixture
   let normalTargetId = ''
+  /** root 操作者的 TOTP secret（真实走 /security/sensitive/verify 完成 step-up） */
+  let rootTotpSecret = ''
+
+  /**
+   * 2B：审计断言。`restoreMocks: true` 会在每个用例前恢复 spy，所以**每个用例内**
+   * 现装现用；`emit` 保留原实现（日志照常），只用来断言字段。
+   */
+  function captureAudit() {
+    return vi.spyOn(AuthAuditService.prototype, 'emit')
+  }
+
+  function adminSensitiveEvents(
+    spy: ReturnType<typeof captureAudit>,
+  ): Array<Record<string, unknown>> {
+    const calls = spy.mock.calls as unknown as Array<[Record<string, unknown>]>
+    return calls.map((call) => call[0]).filter((event) => event.type === 'admin_sensitive')
+  }
+
+  function expectStepUpRequiredAudit(spy: ReturnType<typeof captureAudit>, targetUserId: string) {
+    const denials = adminSensitiveEvents(spy).filter((event) => event.outcome === 'failure')
+
+    expect(denials.length).toBeGreaterThanOrEqual(1)
+    expect(denials[0]).toMatchObject({
+      actorId: rootActorFixture.userId,
+      targetUserId,
+      reason: 'step-up-required',
+      meta: {
+        operation: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+        level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+      },
+    })
+    expect(JSON.stringify(denials[0])).not.toMatch(/password|secret|jti|token/i)
+  }
+
+  /**
+   * root 完成一次真实的 step-up：`POST /security/sensitive/verify`（TOTP）。
+   * 不直接写 Redis 授权键 —— 验证链本身（含 operationType 落库）也要被覆盖。
+   */
+  async function grantStepUp(client: WalnutApiClient): Promise<void> {
+    const res = await client.root('POST', client.apiPath('/security/sensitive/verify'), {
+      level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+      operationType: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+      method: 'mfa',
+      credential: await generate({ strategy: 'totp', secret: rootTotpSecret }),
+    })
+    expectOk(res, 'root completes step-up via TOTP')
+  }
 
   function registrationRequest(): string {
     return opaque.client.startRegistration({ password: `Target-${randomUUID()}#71` })
@@ -93,6 +149,42 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
     rootClient.setAuth(await performHttpOpaqueLogin(rootClient, app, rootActorFixture))
     await rootClient.seedMfaVerifiedCache(rootActorFixture.userId)
 
+    // 2B：root 操作者必须有一个可用的 step-up 通道，否则 40119 会被
+    // 「noVerifyMethodAvailable」的 40000 前置拦掉（无法进入挑战）。安全邮箱即可。
+    const identityShared = app.get(SysUserIdentitySharedService)
+    await identityShared.createIdentity(
+      rootActorFixture.userId,
+      'emailAddress',
+      'security',
+      `p1-2-root-actor-${seed8}@walnut.local`,
+    )
+    await identityShared.verifyIdentity(rootActorFixture.userId, 'emailAddress', 'security')
+
+    // 2B：给 root 操作者绑定 TOTP，后续 step-up 走真实 verify 端点（不是直接写授权键）。
+    // 首绑要求 MFA_ENROLL 再认证 ticket（旧口令 OPAQUE 交换）。
+    const enrollTicket = await obtainOpaqueReauthTicket(rootClient, app, rootActorFixture)
+
+    const totpGenerate = await rootClient.root(
+      'POST',
+      rootClient.apiPath('/system/user/mfa/totp/generate'),
+      { reauthToken: enrollTicket },
+    )
+    expectOk(totpGenerate, 'root totp generate')
+    const generatedTotp = bodyOf<{ secret: string; totpId: string }>(totpGenerate).data
+    rootTotpSecret = generatedTotp.secret
+
+    const totpBind = await rootClient.root(
+      'POST',
+      rootClient.apiPath('/system/user/mfa/totp/bind'),
+      {
+        name: 'p1-2-root-step-up',
+        code: await generate({ strategy: 'totp', secret: rootTotpSecret }),
+        tempTotpId: generatedTotp.totpId,
+        reauthToken: enrollTicket,
+      },
+    )
+    expectOk(totpBind, 'root totp bind')
+
     // 普通目标：visitor 兜底角色，不在受保护集合内
     const userShared = app.get(SysUserSharedService)
     await actorClient.pgDataSource.query(
@@ -113,12 +205,13 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
       }
 
       if (rootActorFixture !== undefined && rootTargetFixture !== undefined) {
+        await actorClient.pgDataSource.query('DELETE FROM sys_user_mfa WHERE user_id = $1', [
+          rootActorFixture.userId,
+        ])
         await actorClient.pgDataSource.query('DELETE FROM sys_user WHERE id = ANY($1::uuid[])', [
           [rootActorFixture.userId, rootTargetFixture.userId],
         ])
-        await actorClient.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [
-          rootActorFixture.roleId,
-        ])
+        await cleanupRootUserFixture(actorClient.pgDataSource, rootActorFixture)
 
         await cleanupPermissionChainSeed(actorClient, [actorFixture], deviceIds)
         await actorClient.cleanupWalnutCacheKeys(
@@ -185,14 +278,181 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
     expect(rows).toHaveLength(1)
   })
 
-  it('root 操作 root：改 root 口令 update/start → 20000', async () => {
+  it('root 操作 root：未 step-up 改密 → 40119，meta 与客户端协议同形，审计留痕', async () => {
+    const spy = captureAudit()
     const res = await rootClient.root(
       'POST',
       rootClient.apiPath('/auth/opaque/admin/password/update/start'),
       { id: rootTargetFixture.userId, start: registrationRequest() },
     )
-    expectOk(res, 'root updates another root password start')
+    const body = bodyOf<null>(res)
+
+    expect(body.code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+    )
+    expect(body.meta).toMatchObject({
+      needsVerification: true,
+      level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+      operationType: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    })
+    expect((body.meta as { availableMethods?: string[] }).availableMethods).toBeInstanceOf(Array)
+    expectStepUpRequiredAudit(spy, rootTargetFixture.userId)
+  })
+
+  it('root 操作 root：未 step-up 清密 → 40119，审计留痕', async () => {
+    const spy = captureAudit()
+    const res = await rootClient.root(
+      'POST',
+      rootClient.apiPath('/auth/opaque/admin/password/clear'),
+      { id: rootTargetFixture.userId },
+    )
+
+    expect(bodyOf(res).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+    )
+    expectStepUpRequiredAudit(spy, rootTargetFixture.userId)
+  })
+
+  it('root 操作 root：未 step-up 重置锁屏 → 40119，审计留痕', async () => {
+    const spy = captureAudit()
+    const res = await rootClient.root(
+      'PUT',
+      rootClient.apiPath(`/system/user/lock/reset/${rootTargetFixture.userId}`),
+    )
+
+    expect(bodyOf(res).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+    )
+    expectStepUpRequiredAudit(spy, rootTargetFixture.userId)
+  })
+
+  it('root 操作 root：未 step-up 禁用 → 40119，审计留痕', async () => {
+    const spy = captureAudit()
+    const res = await rootClient.root(
+      'PUT',
+      rootClient.apiPath(`/system/user/${rootTargetFixture.userId}`),
+      { status: false },
+    )
+
+    expect(bodyOf(res).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+    )
+    expectStepUpRequiredAudit(spy, rootTargetFixture.userId)
+  })
+
+  it('root 操作 root：普通字段更新（status: true）不触发 step-up → 20000，且不产生 admin_sensitive', async () => {
+    const spy = captureAudit()
+    const res = await rootClient.root(
+      'PUT',
+      rootClient.apiPath(`/system/user/${rootTargetFixture.userId}`),
+      { status: true },
+    )
+    expectOk(res, 'root updates protected target without disabling')
+    expect(adminSensitiveEvents(spy)).toEqual([])
+  })
+
+  it('root 操作 root：step-up 后改密 → 20000，且审计记录通过事件', async () => {
+    const spy = captureAudit()
+    await grantStepUp(rootClient)
+
+    const res = await rootClient.root(
+      'POST',
+      rootClient.apiPath('/auth/opaque/admin/password/update/start'),
+      { id: rootTargetFixture.userId, start: registrationRequest() },
+    )
+    expectOk(res, 'root updates another root password start after step-up')
     expect(typeof bodyOf<string>(res).data).toBe('string')
+
+    expect(adminSensitiveEvents(spy)).toContainEqual(
+      expect.objectContaining({
+        outcome: 'success',
+        actorId: rootActorFixture.userId,
+        targetUserId: rootTargetFixture.userId,
+        reason: 'step-up-passed',
+      }),
+    )
+  })
+
+  it('root 操作 root：step-up 后清密 → 20000，业务审计带机器原因', async () => {
+    const spy = captureAudit()
+    const res = await rootClient.root(
+      'POST',
+      rootClient.apiPath('/auth/opaque/admin/password/clear'),
+      { id: rootTargetFixture.userId, reason: '工单 SEC-7' },
+    )
+    expectOk(res, 'root clears protected target password after step-up')
+
+    expect(adminSensitiveEvents(spy)).toContainEqual(
+      expect.objectContaining({
+        outcome: 'success',
+        actorId: rootActorFixture.userId,
+        targetUserId: rootTargetFixture.userId,
+        reason: '工单 SEC-7',
+        meta: { operation: 'password-clear' },
+      }),
+    )
+  })
+
+  it('root 操作 root：step-up 后重置锁屏 → 20000，业务审计带 query reason', async () => {
+    const spy = captureAudit()
+    const res = await rootClient.root(
+      'PUT',
+      rootClient.apiPath(`/system/user/lock/reset/${rootTargetFixture.userId}?reason=ops-reset`),
+    )
+    expectOk(res, 'root resets protected target lock after step-up')
+
+    expect(adminSensitiveEvents(spy)).toContainEqual(
+      expect.objectContaining({
+        outcome: 'success',
+        targetUserId: rootTargetFixture.userId,
+        reason: 'ops-reset',
+        meta: { operation: 'lock-reset' },
+      }),
+    )
+  })
+
+  it('root 操作 root：step-up 后禁用 → 20000，随后恢复启用', async () => {
+    const spy = captureAudit()
+    const disable = await rootClient.root(
+      'PUT',
+      rootClient.apiPath(`/system/user/${rootTargetFixture.userId}`),
+      { status: false },
+    )
+    expectOk(disable, 'root disables protected target after step-up')
+
+    expect(adminSensitiveEvents(spy)).toContainEqual(
+      expect.objectContaining({
+        outcome: 'success',
+        targetUserId: rootTargetFixture.userId,
+        reason: 'admin-user-disable',
+        meta: { operation: 'user-disable' },
+      }),
+    )
+
+    const enable = await rootClient.root(
+      'PUT',
+      rootClient.apiPath(`/system/user/${rootTargetFixture.userId}`),
+      { status: true },
+    )
+    expectOk(enable, 'root re-enables protected target')
+  })
+
+  it('普通目标不受影响：root 改普通用户口令 update/start → 20000（不要求 step-up）', async () => {
+    // 先清掉 root 的 step-up 授权，证明普通目标不依赖它
+    await app
+      .get(SecuritySensitiveService)
+      .revokePermission(
+        rootActorFixture.userId,
+        rootClient.deviceId,
+        WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+      )
+
+    const res = await rootClient.root(
+      'POST',
+      rootClient.apiPath('/auth/opaque/admin/password/update/start'),
+      { id: normalTargetId, start: registrationRequest() },
+    )
+    expectOk(res, 'root updates normal target password start without step-up')
   })
 
   it('普通目标不受影响：非 root + ALL 改普通用户口令 update/start → 20000', async () => {

@@ -83,6 +83,129 @@ describe('isTotpEnabled：status=true 且 secret 非空才算启用（P3-3）', 
   })
 })
 
+/**
+ * Auth 内核审计：备用码耗尽 / 最后一个因子被停用 ⇒ `sys_user.mfa_setup`
+ * 在**同一事务**立即回落 false，不等日 cron。
+ *
+ * 背景：备用码用完会把 totp 行 `status=false`，而 `mfa_setup` 仍是 true —— 形成
+ * 「mfa_setup=true + 零启用因子」的脏状态；审计要求账号级标志与因子状态同事务收敛。
+ */
+describe('备用码耗尽 / 停用最后一个因子：同步 mfa_setup ', () => {
+  function createVerifyService(options: { enabledTypeCount: number }) {
+    const totpRow = {
+      id: 'mfa-1',
+      userId: USER_ID,
+      type: 'totp' as const,
+      status: true,
+      totpSecretCiphertext: 'encrypted-secret',
+      backupCodesCiphertext: ['encrypted-backup-code'],
+      lastUsedAt: null as Date | null,
+    }
+    const findTotpWithSecretAndBackupCodesByUserId = vi.fn(async () => totpRow)
+    const saveMfa = vi.fn(async () => totpRow)
+    const countEnabledMfaTypesByUserId = vi.fn(async () => options.enabledTypeCount)
+    const findUserByIdAndUpdate = vi.fn(async () => ({ id: USER_ID }))
+
+    const service = new SysUserMfaTotpService(
+      {
+        findTotpWithSecretAndBackupCodesByUserId,
+        saveMfa,
+        countEnabledMfaTypesByUserId,
+      } as never,
+      { get: () => 'spec-app' } as never,
+      {} as never,
+      {
+        formatBackupCode: (code: string) => code.toUpperCase(),
+        validateBackupCodeFormat: () => true,
+        verifyBackupCodeHash: () => true,
+      } as never,
+      {
+        decrypt: (value: string) => (value === 'encrypted-backup-code' ? 'stored-hash' : 'secret'),
+      } as never,
+      {} as never,
+      { findUserByIdAndUpdate } as never,
+      { assertCanManageFactors: async () => ({ firstSetup: false }) } as never,
+    )
+
+    return {
+      service,
+      totpRow,
+      findTotpWithSecretAndBackupCodesByUserId,
+      saveMfa,
+      countEnabledMfaTypesByUserId,
+      findUserByIdAndUpdate,
+    }
+  }
+
+  it('最后一枚备用码被消费 ⇒ totp 行停用 + mfa_setup=false（同 em）', async () => {
+    const { service, totpRow, countEnabledMfaTypesByUserId, findUserByIdAndUpdate } =
+      createVerifyService({ enabledTypeCount: 0 })
+
+    await expect(service.verifyTotpOrBackupCode(USER_ID, 'ABCD-EFGH-IJKL', EM)).resolves.toBe(
+      undefined,
+    )
+
+    expect(totpRow.status).toBe(false)
+    expect(countEnabledMfaTypesByUserId).toHaveBeenCalledExactlyOnceWith(USER_ID, EM)
+    expect(findUserByIdAndUpdate).toHaveBeenCalledExactlyOnceWith(USER_ID, { mfaSetup: false }, EM)
+  })
+
+  it('备用码耗尽但仍有 webauthn 因子 ⇒ 不清 mfa_setup（账号仍有第二因子）', async () => {
+    const { service, countEnabledMfaTypesByUserId, findUserByIdAndUpdate } = createVerifyService({
+      enabledTypeCount: 1,
+    })
+
+    await service.verifyTotpOrBackupCode(USER_ID, 'ABCD-EFGH-IJKL', EM)
+
+    expect(countEnabledMfaTypesByUserId).toHaveBeenCalledExactlyOnceWith(USER_ID, EM)
+    expect(findUserByIdAndUpdate).not.toHaveBeenCalled()
+  })
+
+  it('updateStatus(false) 停用最后一个因子 ⇒ mfa_setup=false（不等 cron）', async () => {
+    const updateStatusByUserIdAndType = vi.fn(async () => ({ status: false }))
+    const countEnabledMfaTypesByUserId = vi.fn(async () => 0)
+    const findUserByIdAndUpdate = vi.fn(async () => ({ id: USER_ID }))
+
+    const service = new SysUserMfaTotpService(
+      { updateStatusByUserIdAndType, countEnabledMfaTypesByUserId } as never,
+      { get: () => 'spec-app' } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { findUserByIdAndUpdate } as never,
+      { assertCanManageFactors: async () => ({ firstSetup: false }) } as never,
+    )
+
+    await expect(service.updateStatus(USER_ID, 'device-1', false, EM)).resolves.toBe(true)
+
+    expect(updateStatusByUserIdAndType).toHaveBeenCalledExactlyOnceWith(USER_ID, 'totp', false, EM)
+    expect(countEnabledMfaTypesByUserId).toHaveBeenCalledExactlyOnceWith(USER_ID, EM)
+    expect(findUserByIdAndUpdate).toHaveBeenCalledExactlyOnceWith(USER_ID, { mfaSetup: false }, EM)
+  })
+
+  it('updateStatus(true) 不回落 mfa_setup（启用方向由 cron/verify 收口）', async () => {
+    const updateStatusByUserIdAndType = vi.fn(async () => ({ status: true }))
+    const countEnabledMfaTypesByUserId = vi.fn(async () => 1)
+    const findUserByIdAndUpdate = vi.fn(async () => ({ id: USER_ID }))
+
+    const service = new SysUserMfaTotpService(
+      { updateStatusByUserIdAndType, countEnabledMfaTypesByUserId } as never,
+      { get: () => 'spec-app' } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { findUserByIdAndUpdate } as never,
+      { assertCanManageFactors: async () => ({ firstSetup: false }) } as never,
+    )
+
+    await service.updateStatus(USER_ID, 'device-1', true, EM)
+
+    expect(findUserByIdAndUpdate).not.toHaveBeenCalled()
+  })
+})
+
 describe('unbindTotp：同步 mfa_setup（②）', () => {
   it('删行成功 ⇒ 同事务把 mfa_setup 置 false', async () => {
     const { service, deleteByUserIdAndType, findUserByIdAndUpdate } = createService(1)

@@ -6,7 +6,11 @@ import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
@@ -133,7 +137,7 @@ describe('A 段试点：system/lang CRUD + public 响应缓存（真实 HTTP 全
   afterAll(async () => {
     if (api !== undefined && fixture !== null) {
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupFixedCacheKeys(publicCacheKey, WalnutAdminConstAppCacheKeys.SYS_LANG_ID_LIST)
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, userId)

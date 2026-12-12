@@ -18,6 +18,7 @@ import {
   SysUserOauthEntity,
   SysUserPreferenceEntity,
   SysUserRoleEntity,
+  SysUserWechatEntity,
 } from '@walnut-server/identity'
 import { SysDeletedEntity } from '@walnut-server/repository'
 import {
@@ -165,6 +166,11 @@ export const WALNUT_DATA_SCOPE_EXEMPT_ENTITIES: ReadonlyArray<IWalnutAdminDataSc
   {
     entity: SysUserOauthEntity,
     reason: 'OAuth 绑定属于安全面：按 provider+providerId / userId 点查',
+  },
+  {
+    entity: SysUserWechatEntity,
+    reason:
+      '微信绑定属于安全面：登录链（早于请求 ALS 上下文）按 (app_id, openid) / userId 点查，纳入行级 scope 会断登录',
   },
   { entity: SysUserPreferenceEntity, reason: '用户偏好属于自服务面：按 userId 点查' },
   {

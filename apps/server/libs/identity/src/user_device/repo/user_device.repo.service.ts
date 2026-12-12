@@ -1,6 +1,7 @@
 import type { EntityManager } from 'typeorm'
 import { randomUUID } from 'node:crypto'
 import { Injectable } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { WalnutPGConnectionName, withWalnutSystemManager } from '@walnut-server/db'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
@@ -12,6 +13,15 @@ export interface IUserDevicePopulatedUser {
   id: string
   userName: string | null
   nickName: string | null
+}
+
+/** 设备信任期默认值：旧实现的硬编码 30 天，配置缺失/脏值时保持同一语义 */
+export const DEFAULT_TRUSTED_EXPIRED_DAYS = 30
+
+/** 信任期天数归一：只接受正数，其余（含 0 / 负数 / NaN）一律回落默认 30 天 */
+export function resolveTrustedExpiredDays(value: unknown): number {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_TRUSTED_EXPIRED_DAYS
 }
 
 /**
@@ -28,6 +38,7 @@ export class SysUserDeviceRepositoryService {
   constructor(
     @InjectDataSource(WalnutPGConnectionName)
     private readonly dataSource: DataSource,
+    private readonly configService: ConfigService,
   ) {}
 
   private getManager(em?: EntityManager) {
@@ -38,11 +49,12 @@ export class SysUserDeviceRepositoryService {
     return this.getManager(em).getRepository(SysUserDeviceEntity)
   }
 
-  // TODO 30 extract to config
-  private readonly trustedExpiredDays = 30
+  private get trustedExpiredDays() {
+    return resolveTrustedExpiredDays(this.configService.get('auth.device.trustDays'))
+  }
 
   /**
-   * @description calculate trusted expired date (30 days from now)
+   * @description calculate trusted expired date (configured days, default 30, from now)
    */
   getTrustedExpiredAt(expiredAt?: Date): Date {
     const start = expiredAt || AppDayjs().toDate()

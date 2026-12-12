@@ -8,6 +8,7 @@ import {
   IsNotEmpty,
   isNumber,
   IsNumberString,
+  IsOptional,
   IsPhoneNumber,
   IsString,
   IsUppercase,
@@ -42,6 +43,7 @@ export function WalnutAdminDecoratorValidatorString(
   let decorators = [IsString({ each: isArray }), IsNotEmpty({ each: isArray })]
 
   const {
+    optional,
     booleanString,
     numberString,
     upper,
@@ -56,6 +58,11 @@ export function WalnutAdminDecoratorValidatorString(
     onlyIn,
     nullable,
   } = Object.assign(defaultOptions(), options)
+
+  // optional：缺省即放行（IsOptional 短路本字段其余校验），与 enum/boolean/number 同口径
+  if (optional) {
+    decorators = [IsOptional(), ...decorators]
+  }
 
   if (isArray) {
     decorators = WalnutAdminDecoratorValidatorArray(decorators, arrayOptions)

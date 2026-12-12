@@ -1,7 +1,9 @@
 import type { EntityManager } from 'typeorm'
-import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
+import {
+  WalnutAdminConstAppRealmDefaultRole,
+  WalnutAdminConstSafeRoleId,
+} from '@walnut-server/const/role'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
-import { WalnutAdminExceptionSignupBanned } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
 import { SysUserSharedService } from '../user.shared.service'
 
@@ -121,20 +123,44 @@ describe('sysUserSharedService：av 读取顺序（P0）', () => {
   })
 })
 
-describe('sysUserSharedService：匿名注册的 realm 闸（P1-9）', () => {
-  it('app realm 自助注册在建用户之前受控拒绝（40108），不留零角色会话', async () => {
+describe('sysUserSharedService：匿名注册的 realm 闸（P1-9 / 小程序首登）', () => {
+  it('app realm 自助注册：建号并授予 app-user（SELF、零菜单），不再 40108', async () => {
     const mocks = makeService()
 
-    await expect(
-      mocks.service.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
-        {},
-        'device-1',
-        EM,
-        'miniapp',
-      ),
-    ).rejects.toThrow(WalnutAdminExceptionSignupBanned)
+    const payload = await mocks.service.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
+      {},
+      'device-1',
+      EM,
+      'miniapp',
+    )
 
-    expect(mocks.sysUserRepoService.createUser).not.toHaveBeenCalled()
+    expect(mocks.sysUserRepoService.createUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        realm: 'app',
+        roles: [WalnutAdminConstAppRealmDefaultRole.ID],
+        currentRole: WalnutAdminConstAppRealmDefaultRole.ID,
+      }),
+      EM,
+    )
+    expect(payload.userId).toBe(USER_ID)
+  })
+
+  it('app realm 建号不套用 admin 的 defaultRole 设置（app 用户不进入后台角色轴）', async () => {
+    const mocks = makeService({ defaultRole: 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6' })
+
+    await mocks.service.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
+      {},
+      'device-1',
+      EM,
+      'miniapp',
+    )
+
+    const payload = mocks.sysUserRepoService.createUser.mock.calls[0]?.[0] as Record<
+      string,
+      unknown
+    >
+    expect(payload.roles).toEqual([WalnutAdminConstAppRealmDefaultRole.ID])
+    expect(payload.roles).not.toContain('d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6')
   })
 
   it('admin realm 自助注册保持原行为：建号并走正常 payload 组装', async () => {

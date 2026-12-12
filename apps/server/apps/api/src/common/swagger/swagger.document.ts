@@ -2,32 +2,53 @@ import type { INestApplication, Type } from '@nestjs/common'
 import type { OpenAPIObject } from '@nestjs/swagger'
 
 import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core'
-import { ApiBearerAuth, ApiSecurity, SwaggerModule } from '@nestjs/swagger'
+import { ApiBearerAuth, ApiExtension, ApiSecurity, SwaggerModule } from '@nestjs/swagger'
 import {
   WalnutAdminConstDecoratorJwtFreeKey,
   WalnutAdminConstDecoratorJwtOptionalKey,
 } from '@walnut-server/auth'
+import { WalnutAdminConstDecoratorPermissionMetadataKey } from '@walnut-server/const/decorator/permissions'
+import { WalnutAdminConstDecoratorRoleMetadataKey } from '@walnut-server/const/decorator/role'
+import {
+  WalnutAdminConstDecoratorCapFreeKey,
+  WalnutAdminConstDecoratorDeviceFreeKey,
+  WalnutAdminConstDecoratorLockKey,
+  WalnutAdminConstDecoratorMFAKey,
+  WalnutAdminConstDecoratorSignFreeKey,
+} from '@walnut-server/guards'
 
 import { buildSwaggerDocumentOptions } from './swagger.options'
 
 /**
- * OpenAPI 文档的**唯一组装点**：bearer 批量注入 + createDocument。main.ts（运行时挂 /api 的 Scalar 文档）与 apps/cli/src/export-openapi.ts（离线导出 openapi.json）都只调这里的 `createSwaggerDocument`，保证在线文档与 check-in 的导出物同源。
- * ## 为什么 bearer 注入落在这里，而不是 ApiWalnutOkResponse / CRUD 工厂（裁决 Q4 的 a 项）
- * 工厂里做不出这个判断 —— **类级元数据在方法装饰器执行时还不存在**。装饰器求值顺序是「成员装饰器先跑、类装饰器后跑」，而 `@WalnutAdminGuardJwtFree()` 绝大多数挂在**类级**（refresh / otp / rsa / sign / cap / setting 的 public / lang 的 public ...）。探针实测（方法装饰器里读 `WalnutAdminConstDecoratorJwtFreeKey`）：原型与 `target.constructor` 上读到的都是 undefined。也就是说按 Q4-a 字面在工厂里判断 Free，会把**所有类级 JwtFree 的匿名端点误判成受保护**。于是判断推迟到**容器装配完成之后**（此时类级 + 方法级元数据都已就位，与 JwtAccessGuard 运行时用的是同一个 `Reflector.getAllAndOverride`），一次性给所有「非匿名」handler 打上 `security: [{ bearer: [] }]`。落点只有这一处、端点侧零改动，全站 operation 一致生效（含不走 ApiWalnutOkResponse / CRUD 工厂的端点，如 health、cap、monitor）。
- * ## 匿名端点为什么是「没有 security 字段」
- * 文档根**不声明** `security`，所以「未声明」在 OpenAPI 语义里就是「不要求认证」（JwtFree / 全 Free）。这样匿名端点保持裸的 operation，受保护端点逐个声明 bearer，不需要给匿名端点塞 `security: []` 这类占位。
- * ## 三档判据（与 JwtAccessGuard 的运行时行为一一对应）
- * Optional 那一档（补）：OpenAPI 的 `security` 数组是**或**关系，追加一个空对象 `{}` 即「不带任何凭据也可以」—— 恰好表达「可带 bearer，也可匿名」。此前 `WalnutAdminConstDecoratorJwtOptionalKey` 是 `@walnut-server/auth` 的模块私有 Symbol，读不到，于是 user_preference 这类端点在文档里被写成了纯受保护（读者以为必须登录）。
- * ## 已知边界
+ * OpenAPI 文档的**唯一组装点**：bearer 注入 + `x-walnut-*` 授权/守卫扩展 + createDocument。
+ *
+ * 注入必须在 `app.init()` 之后：类级 `JwtFree` / `HasRole` 元数据此时才齐（方法装饰器里
+ * 读不到类级元数据）。判据与运行期 guard 用同一个 `Reflector.getAllAndOverride`，文档
+ * 不会与运行时漂移；幂等标记让 Scalar 的反复 createDocument 保持空转。
+ *
+ * 扩展与三档 security 的完整裁决（Q4-a / Optional / 匿名为什么不写 security）见：
+ * // LINK: apps/docs/src/zh-CN/content/backend/permissions/authorization.md
  */
 
 /** 幂等标记：同一 handler 只注入一次（createDocument 可能被反复调用，如 Scalar 每次请求重建文档） */
 const WALNUT_ADMIN_SWAGGER_BEARER_INJECTED = Symbol('WALNUT_ADMIN_SWAGGER_BEARER_INJECTED')
 
+interface IWalnutAdminGuardExtension {
+  jwt: 'free' | 'optional' | 'required'
+  device: 'free' | 'required'
+  sign: 'free' | 'required'
+  cap: 'free' | 'required'
+  mfa: 'free' | 'required'
+  lock: 'free' | 'required'
+}
+
+function freeOrRequired(isFree: boolean | undefined): 'free' | 'required' {
+  return isFree === true ? 'free' : 'required'
+}
+
 /**
- * 给所有「非匿名」handler 注入 `security: [{ bearer: [] }]`（`JwtOptional` 的 handler 追加空要求变成 `[{ bearer: [] }, {}]`），返回本次注入的 operation 数。
- * 判据与 JwtAccessGuard 完全一致：`Reflector.getAllAndOverride(JwtFree / JwtOptional,[handler, class])` —— 同一个 key、同一种「方法级覆盖类级」语义，文档与运行时不会漂移。
- * 必须在 `app.init()` 之后调用（控制器实例与元数据此时才齐）。
+ * 给所有 handler 注入 bearer 声明 + 授权/守卫扩展，返回本次注入的 operation 数。
+ * 判据与全局 guard 链一致（同一个 Reflector key、方法级覆盖类级）；须在 app.init() 之后调用。
  */
 export function applySwaggerBearerAuth(app: INestApplication): number {
   const reflector = app.get(Reflector)
@@ -46,20 +67,6 @@ export function applySwaggerBearerAuth(app: INestApplication): number {
       const handler = prototype[methodKey]
       if (typeof handler !== 'function') continue
 
-      const isAnonymous =
-        reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorJwtFreeKey, [
-          handler as (...args: unknown[]) => unknown,
-          metatype,
-        ]) === true
-
-      if (isAnonymous) continue
-
-      const isOptional =
-        reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorJwtOptionalKey, [
-          handler as (...args: unknown[]) => unknown,
-          metatype,
-        ]) === true
-
       if (Reflect.getMetadata(WALNUT_ADMIN_SWAGGER_BEARER_INJECTED, handler) === true) continue
 
       const descriptor = Object.getOwnPropertyDescriptor(prototype, methodKey)
@@ -67,11 +74,79 @@ export function applySwaggerBearerAuth(app: INestApplication): number {
       // 直接调 ApiBearerAuth() —— 它会退化成写到 **原型** 上（openapi 读的是 handler 函数本体）。
       if (!descriptor || typeof descriptor.value !== 'function') continue
 
-      ApiBearerAuth()(prototype, methodKey, descriptor)
+      const metadataTargets = [handler as (...args: unknown[]) => unknown, metatype] as const
 
-      // JwtOptional：追加空要求 {} = 「不带凭据也可以」。ApiSecurity 的 metadata 是
-      // concat 语义（extendMetadata），所以这一步得到 [{ bearer: [] }, {}] 而不是覆盖。
-      if (isOptional) ApiSecurity({})(prototype, methodKey, descriptor)
+      const isAnonymous =
+        reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorJwtFreeKey, [
+          ...metadataTargets,
+        ]) === true
+
+      const isOptional =
+        reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorJwtOptionalKey, [
+          ...metadataTargets,
+        ]) === true
+
+      if (!isAnonymous) {
+        ApiBearerAuth()(prototype, methodKey, descriptor)
+
+        // JwtOptional：追加空要求 {} = 「不带凭据也可以」。ApiSecurity 的 metadata 是
+        // concat 语义（extendMetadata），所以这一步得到 [{ bearer: [] }, {}] 而不是覆盖。
+        if (isOptional) ApiSecurity({})(prototype, methodKey, descriptor)
+      }
+
+      const permission = reflector.getAllAndOverride<string | string[]>(
+        WalnutAdminConstDecoratorPermissionMetadataKey.PERMISSION,
+        [...metadataTargets],
+      )
+      if (permission !== undefined) {
+        ApiExtension('x-walnut-permission', permission)(prototype, methodKey, descriptor)
+      }
+
+      const role = reflector.getAllAndOverride<string | string[]>(
+        WalnutAdminConstDecoratorRoleMetadataKey.ROLE,
+        [...metadataTargets],
+      )
+      if (role !== undefined) {
+        ApiExtension('x-walnut-role', role)(prototype, methodKey, descriptor)
+      }
+
+      const roleMode = reflector.getAllAndOverride<string>(
+        WalnutAdminConstDecoratorRoleMetadataKey.ROLE_MODE,
+        [...metadataTargets],
+      )
+      if (role !== undefined && roleMode !== undefined) {
+        ApiExtension('x-walnut-role-mode', roleMode)(prototype, methodKey, descriptor)
+      }
+
+      const guards: IWalnutAdminGuardExtension = {
+        jwt: isAnonymous ? 'free' : isOptional ? 'optional' : 'required',
+        device: freeOrRequired(
+          reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorDeviceFreeKey, [
+            ...metadataTargets,
+          ]),
+        ),
+        sign: freeOrRequired(
+          reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorSignFreeKey, [
+            ...metadataTargets,
+          ]),
+        ),
+        cap: freeOrRequired(
+          reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorCapFreeKey, [
+            ...metadataTargets,
+          ]),
+        ),
+        mfa: freeOrRequired(
+          reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorMFAKey, [
+            ...metadataTargets,
+          ]),
+        ),
+        lock: freeOrRequired(
+          reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorLockKey, [
+            ...metadataTargets,
+          ]),
+        ),
+      }
+      ApiExtension('x-walnut-guards', guards)(prototype, methodKey, descriptor)
 
       Reflect.defineMetadata(WALNUT_ADMIN_SWAGGER_BEARER_INJECTED, true, handler)
 
@@ -82,7 +157,7 @@ export function applySwaggerBearerAuth(app: INestApplication): number {
   return injected
 }
 
-/** 组装 OpenAPI 文档：先注入 bearer 声明，再 createDocument（main.ts 与离线导出共用） */
+/** 组装 OpenAPI 文档：先注入 bearer 声明与授权扩展，再 createDocument（main.ts 与离线导出共用） */
 export function createSwaggerDocument(app: INestApplication): OpenAPIObject {
   applySwaggerBearerAuth(app)
 

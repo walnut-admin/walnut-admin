@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../../helpers/auth-login'
+import type { SeedPermissionChainFixture } from '../../../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
 import { AuthSessionService } from '@walnut-server/auth'
 import { AppTechCacheService } from '@walnut-server/cache'
@@ -8,10 +9,18 @@ import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../../helpers/auth-login'
 import { decodeJwtPayload } from '../../../helpers/client-login'
 import { createApiApp } from '../../../helpers/create-api-app'
 import { makeMonitorState, makeSeed8 } from '../../../helpers/factories'
+import {
+  cleanupPermissionChainSeed,
+  seedPermissionChainUser,
+} from '../../../helpers/seed-permissions'
 
 /**
  * B 段：`app/monitor/user` —— CRUD list/read + `POST state`（Sign/Jwt/Cap/Device 全 Free 的匿名上报，deviceId 取签名 cookie；**F-47 起** body 里的 userId 不再被采信，只有携带验签通过的 AT 才会把 user_id 落库）+ `DELETE force-quit/:id`（@WalnutTx，admin-kick 撤销该用户该设备的 refresh token；socket 未装配时 sendToRoom 走 `socket?.` 空安全，在线踢下线在测试环境为 no-op）。
@@ -49,11 +58,17 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
   let monitorIdA = ''
   /** force-quit 用例的「第二设备」（同用户）—— 被 admin-kick 后断言 AT 立即失效 */
   let victim: WalnutApiClient | null = null
+  /** 受限管理员（非 root，持 force-quit 权限）：踢 root 目标应 40105 */
+  let restrictedAdminClient: WalnutApiClient | null = null
+  let restrictedAdmin: SeedPermissionChainFixture | null = null
 
   function knownDevices(): string[] {
-    return [api?.deviceId, guest?.deviceId, victim?.deviceId].filter(
-      (id): id is string => typeof id === 'string' && id !== '',
-    )
+    return [
+      api?.deviceId,
+      guest?.deviceId,
+      victim?.deviceId,
+      restrictedAdminClient?.deviceId,
+    ].filter((id): id is string => typeof id === 'string' && id !== '')
   }
 
   async function deleteMonitorRows() {
@@ -99,6 +114,22 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+
+    // 受限管理员：非 root、持 force-quit 权限。用来证明 admin kick 也走数据权限
+    // （root 目标保护：非 root 操作者一律 40105）。
+    restrictedAdminClient = await WalnutApiClient.create(app)
+    restrictedAdmin = await seedPermissionChainUser(app, api.pgDataSource, {
+      userNamePrefix: `mu-restricted-${seed8}`,
+      grantedPermissions: ['app:monitor:user:forceQuit'],
+      dataScope: 1,
+    })
+    const restrictedTokens = await performHttpOpaqueLogin(
+      restrictedAdminClient,
+      app,
+      restrictedAdmin,
+    )
+    restrictedAdminClient.setAuth(restrictedTokens)
+    await restrictedAdminClient.seedMfaVerifiedCache(restrictedAdmin.userId)
   })
 
   afterEach(async () => {
@@ -110,11 +141,19 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     if (api !== undefined && fixture !== null) {
       await deleteMonitorRows()
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1)', [
         knownDevices(),
       ])
-      await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
+      await api.cleanupWalnutCacheKeys(
+        seed8,
+        api.deviceId,
+        fixture.userId,
+        restrictedAdmin?.userId ?? '',
+      )
+      if (restrictedAdminClient !== null && restrictedAdmin !== null) {
+        await cleanupPermissionChainSeed(api, [restrictedAdmin], [restrictedAdminClient.deviceId])
+      }
     }
     await app.close()
   })
@@ -315,6 +354,35 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     expect(bodyOf<MonitorRow>(readRes).data.user).toBeNull()
   })
 
+  it('受限管理员（非 root）踢 root 目标 → 40105，refresh token 不被撤销', async () => {
+    monitorIdA = await createOnlineMonitorA()
+
+    // 目标 root 用户在该设备上有一枚未撤销 RT —— 校验拒绝必须发生在写腿之前
+    await api.pgDataSource.query(
+      'DELETE FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2',
+      [fixture!.userId, api.deviceId],
+    )
+    await api.pgDataSource.query(
+      `INSERT INTO auth_refresh_token (jti, user_id, device_id, encrypted_token, expired_at)
+       VALUES ($1, $2, $3, 'restricted-kick-probe', NOW() + INTERVAL '1 day')`,
+      [randomUUID(), fixture!.userId, api.deviceId],
+    )
+
+    const res = await restrictedAdminClient!.root(
+      'DELETE',
+      restrictedAdminClient!.apiPath(`/app/monitor/user/force-quit/${monitorIdA}`),
+    )
+    // 40105：目标绑定 root（root 目标保护），与调用者的数据权限档位无关
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+
+    const rtRows: Array<{ revoked: boolean }> = await api.pgDataSource.query(
+      'SELECT revoked FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2',
+      [fixture!.userId, api.deviceId],
+    )
+    expect(rtRows).toHaveLength(1)
+    expect(rtRows[0]?.revoked).toBe(false)
+  })
+
   it('force-quit → 20000，admin-kick 撤销 RT；P2-12：旧 AT 立即 40101 + 设备缓存全清', async () => {
     // 第二设备真实登录（同一 fixture 用户）—— 被 admin-kick 的靶子
     victim = await WalnutApiClient.create(app)
@@ -337,7 +405,9 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
 
     // 预置 MFA verified 缓存（清扫前必须存在）。
     // 收口：设备维度权限缓存已删除读写路径，踢人只清会话键 / MFA。
-    const mfaKey = `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture!.userId}:${victim.deviceId}`
+    // MFA verified 键按 (userId, deviceId, sid) 分会话 —— sid 从本会话 AT 解出。
+    const victimSid = String(decodeJwtPayload(victim.getAuth()!.accessToken).sid ?? '')
+    const mfaKey = `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture!.userId}:${victim.deviceId}:${victimSid}`
     await victim.seedMfaVerifiedCache(fixture!.userId)
     expect(await api.hasWalnutCacheKey(mfaKey)).toBe(true)
 

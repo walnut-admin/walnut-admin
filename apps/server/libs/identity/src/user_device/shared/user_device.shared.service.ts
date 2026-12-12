@@ -1,5 +1,6 @@
 import type { EntityManager } from 'typeorm'
 import type { IIdentityDeviceService, IIdentityMonitorRepository } from '../../identity.ports'
+import type { IUserDevicePopulatedUser } from '../repo/user_device.repo.service'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { isDev } from '@walnut-server/config/utils/env'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
@@ -42,11 +43,13 @@ export class SysUserDeviceSharedService {
    * 就是该设备的**全部绑定历史**。旧实现在 Mongo 时代只放行 user populate 缺失的行
    * （悬空引用），PG 侧 populate 恒命中 → 恒空数组；现在改为返回绑定行上的真实用户，按 lastActiveAt 降序（repo 查询序）。
    */
-  async getAllUsersByDeviceId(deviceId: string) {
+  async getAllUsersByDeviceId(
+    deviceId: string,
+  ): Promise<Array<IUserDevicePopulatedUser & { lastActiveAt: Date | null }>> {
     const docs = await this.userDeviceRepo.findAllUserInCurrentDevice(deviceId)
     return docs
-      .filter((i) => !isNil(i.user?.id))
-      .map((i) => Object.assign({}, i.user ?? {}, { lastActiveAt: i.lastActiveAt }))
+      .filter((i): i is typeof i & { user: IUserDevicePopulatedUser } => !isNil(i.user?.id))
+      .map((i) => Object.assign({}, i.user, { lastActiveAt: i.lastActiveAt }))
   }
 
   /**

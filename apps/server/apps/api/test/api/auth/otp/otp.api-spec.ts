@@ -10,7 +10,7 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
-import { registerRootUserFixture } from '../../helpers/auth-login'
+import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
@@ -62,7 +62,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
         fixture.userId,
       ])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
         [api.deviceId, anonClient.deviceId],
       ])
@@ -301,7 +301,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
       sessionKey: data.sessionKey,
     })
     await anonClient.seedMfaVerifiedCache(fixture!.userId)
-    const probe = await anonClient.root('GET', anonClient.apiPath('/system/user/me/security-tab2'))
-    expectOk(probe, 'security-tab2 with otp-issued session')
+    const probe = await anonClient.root('GET', anonClient.apiPath('/system/user/me/mfa-status'))
+    expectOk(probe, 'mfa-status with otp-issued session')
   })
 })

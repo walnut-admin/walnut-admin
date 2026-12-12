@@ -11,6 +11,21 @@ export class SysUserMfaDTO extends SysUserMfaDTOBase {
   }
 }
 
+/**
+ * generate 也收再认证 ticket ：首绑/换绑必须证明持有一枚旧口令或 OTP。
+ * 字段不挂 required 校验 —— 缺失/无效统一由服务层抛 40103（与 reauth 票据同码），
+ * 不让「没带票」在 wire 层变成 40000 参数错误。
+ */
+export class SysUserMfaGenerateTotpDTO {
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { optional: true },
+    swaggerOptions: {
+      title: 'one-time re-auth ticket (MFA_ENROLL)',
+    },
+  })
+  reauthToken?: string
+}
+
 export class SysUserMfaGenerateTotpResponseDTO {
   constructor(partial?: Partial<SysUserMfaGenerateTotpResponseDTO>) {
     Object.assign(this, partial)
@@ -46,6 +61,14 @@ export class SysUserMfaGenerateTotpResponseDTO {
 }
 
 export class SysUserMfaBindTotpDTO extends RealPickType(SysUserMfaDTOBase, ['name'] as const) {
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { optional: true },
+    swaggerOptions: {
+      title: 'one-time re-auth ticket (MFA_ENROLL)',
+    },
+  })
+  reauthToken?: string
+
   @WalnutAdminDecoratorFieldString({
     validateOptions: {
       maxLen: VERIFY_CODE_LENGTH,

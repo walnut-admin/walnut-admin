@@ -13,6 +13,7 @@ import supertest from 'supertest'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import {
+  cleanupRootUserFixture,
   performHttpOpaqueLogin,
   registerRootUserFixture,
   WALNUT_DEFAULT_VISITOR_ROLE_UUID,
@@ -80,7 +81,7 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
         await api.pgDataSource.getRepository(AppKeyEntity).delete(createdKeyIds)
       }
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       // 设备行（bootstrap + G3 竞态设备）与设备缓存键
       const deviceIds = [api.deviceId, ...(raceDeviceId !== '' ? [raceDeviceId] : [])]
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [

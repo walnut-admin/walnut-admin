@@ -1,3 +1,4 @@
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { IWalnutAdminMenuMeta } from '@walnut/contract/menu'
 import type { Recordable } from 'easy-fns-ts'
 import { ApiProperty, IntersectionType } from '@nestjs/swagger'
@@ -20,6 +21,7 @@ import {
   RealPickType,
   ResponseRowPartialType,
 } from '@walnut-server/utils/dto'
+import { Realm } from '@walnut/contract'
 import { CacheKeyStrategy, MenuTernal, MenuType } from '@walnut/contract/menu'
 import { Expose, Type } from 'class-transformer'
 import { ValidateNested } from 'class-validator'
@@ -275,6 +277,18 @@ export class SysMenuDTOBase extends WalnutAdminCommonBasicModel {
     },
   })
   icon: string
+
+  // 账号域：默认 admin；app realm 菜单/权限码与 admin 隔离，create 时显式指定。
+  // 非 admin 写入只允许 root / 系统通道（service 判据）；update 不接受 realm。
+  @WalnutAdminDecoratorFieldEnum(() => Realm, {
+    default: Realm.ADMIN,
+    swaggerOptions: {
+      title: 'account realm',
+      description: 'admin (back office) / app (client); non-admin writes require root',
+      example: Realm.ADMIN,
+    },
+  })
+  realm: IWalnutAdminRealm
 
   @WalnutAdminDecoratorFieldObject(RealPartialType(SysMenuMetaDTOBase), {
     swaggerOptions: {
@@ -583,6 +597,7 @@ export class SysMenuDTOCreateRequest extends IntersectionType(
       'component',
       'title',
       'icon',
+      'realm',
       'meta',
     ] as const),
   ),

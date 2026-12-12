@@ -27,10 +27,6 @@ export class SysUserDeviceEntity {
   @Column({ type: 'boolean', name: 'link', default: false })
   link: boolean
 
-  // CHECK (IN ('user','admin','system')) 在 migration
-  @Column({ type: 'varchar', length: 8, name: 'link_type', default: 'system' })
-  linkType: string
-
   @Column({ type: 'boolean', name: 'locked', default: false })
   locked: boolean
 

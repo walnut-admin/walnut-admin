@@ -38,7 +38,6 @@ import { WalnutModelName } from '@walnut-server/db'
 import {
   colorModeConst,
   CVDConst,
-  DeviceLinkConst,
   fontSizeConst,
   layoutModeConst,
   LockModeConst,
@@ -596,7 +595,7 @@ describe('dto ↔ entity 漂移守卫（纯 reflection，防同一形状写两�
 
 describe('menu Create/Update 口径快照（B5-5 统一后的 wire 白名单与必填核）', () => {
   const CREATE_REQUIRED = ['type']
-  const CREATE_OPTIONAL = ['pid', 'path', 'name', 'component', 'title', 'icon', 'meta']
+  const CREATE_OPTIONAL = ['pid', 'path', 'name', 'component', 'title', 'icon', 'realm', 'meta']
 
   it('create 白名单 = type 必填核 ∪ 可选余部（id/createdAt/updatedAt 不进写路径）', () => {
     const keys = dtoExposedKeys(SysMenuDTOCreateRequest).sort()
@@ -759,13 +758,6 @@ const ENUM_SOURCE_CASES: ReadonlyArray<IEnumSourceCase> = [
     table: 'sys_lang',
     column: 'lang',
     source: Locale,
-    expectDtoEnum: true,
-  },
-  {
-    constraintName: 'ck_user_device_link_type',
-    table: 'sys_user_device',
-    column: 'link_type',
-    source: DeviceLinkConst,
     expectDtoEnum: true,
   },
   {

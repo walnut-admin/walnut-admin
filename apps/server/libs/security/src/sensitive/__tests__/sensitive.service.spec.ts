@@ -188,3 +188,93 @@ describe('verifyAndGrantPermission mfa：既有 40000 重试语义（C10-1）', 
     expect(setEx).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * 2B：高角色目标 step-up 的 operationType 绑定。
+ * 现有 `sensitive_op:<user>:<device>:<level>` 不区分 operationType —— 一次验证解锁同
+ * level 的所有操作。新守卫只对**高角色目标**额外要求 operationType 匹配，不改既有
+ * 端点的既有语义（既有 guard 仍只按 level 判）。
+ */
+function createServiceWithGrant(data: Record<string, unknown> | null) {
+  const exists = vi.fn(async () => (data === null ? 0 : 1))
+  const get = vi.fn(async () => (data === null ? null : JSON.stringify(data)))
+  const redisService = { getClient: () => ({ setEx: vi.fn(), exists, get, ttl: async () => 60 }) }
+  const userIdentitySharedService = {
+    findIdentity: vi.fn(async (_userId: string, type: string) =>
+      type === 'emailAddress' ? { verified: true, status: true } : null,
+    ),
+  }
+  const service = new SecuritySensitiveService(
+    redisService as never,
+    userIdentitySharedService as never,
+    { verifyCode: vi.fn() } as never,
+    { isTotpEnabled: vi.fn(async () => false), verifyTotpOrBackupCode: vi.fn() } as never,
+  )
+
+  return { service, exists }
+}
+
+describe('2B：hasPermissionForOperation / checkVerificationStatus 的 operationType 绑定', () => {
+  const granted = {
+    operationType: 'user_admin_manage',
+    verifyMethod: 'email',
+    grantedAt: Date.now(),
+    expiresAt: Date.now() + 60_000,
+  }
+
+  it('hasPermissionForOperation：operationType 匹配 → true', async () => {
+    const { service } = createServiceWithGrant(granted)
+
+    await expect(
+      service.hasPermissionForOperation(USER_ID, DEVICE_ID, 'admin_critical', 'user_admin_manage'),
+    ).resolves.toBe(true)
+  })
+
+  it('hasPermissionForOperation：operationType 不匹配 → false（高角色目标额外收紧）', async () => {
+    const { service } = createServiceWithGrant(granted)
+
+    await expect(
+      service.hasPermissionForOperation(USER_ID, DEVICE_ID, 'admin_critical', 'password_change'),
+    ).resolves.toBe(false)
+  })
+
+  it('hasPermissionForOperation：无授权键 → false', async () => {
+    const { service } = createServiceWithGrant(null)
+
+    await expect(
+      service.hasPermissionForOperation(USER_ID, DEVICE_ID, 'admin_critical', 'user_admin_manage'),
+    ).resolves.toBe(false)
+  })
+
+  it('checkVerificationStatus(requiredOperationType)：匹配 → needsVerification=false', async () => {
+    const { service } = createServiceWithGrant(granted)
+
+    await expect(
+      service.checkVerificationStatus(
+        USER_ID,
+        DEVICE_ID,
+        'admin_critical',
+        ['email', 'mfa'],
+        'user_admin_manage',
+      ),
+    ).resolves.toMatchObject({ needsVerification: false })
+  })
+
+  it('checkVerificationStatus(requiredOperationType)：授权存在但 operationType 不符 → 重新挑战且带可用方式', async () => {
+    const { service } = createServiceWithGrant(granted)
+
+    await expect(
+      service.checkVerificationStatus(
+        USER_ID,
+        DEVICE_ID,
+        'admin_critical',
+        ['email', 'mfa'],
+        'password_change',
+      ),
+    ).resolves.toMatchObject({
+      needsVerification: true,
+      availableMethods: ['email'],
+      preferredMethod: 'email',
+    })
+  })
+})

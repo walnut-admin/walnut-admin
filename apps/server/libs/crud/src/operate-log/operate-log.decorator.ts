@@ -30,7 +30,7 @@ import { runAfterCommit } from '@walnut-server/db'
 import { translateResponseMessage } from '@walnut-server/exceptions/exception.filter'
 import { WalnutAdminExceptionHandler } from '@walnut-server/exceptions/handler'
 import { WALNUT_ADMIN_IP_LOCATION_RESOLVER } from '@walnut-server/ip'
-import { maskSensitiveFields } from '@walnut-server/utils/mask'
+import { maskRequestSensitiveFields, maskSensitiveFields } from '@walnut-server/utils/mask'
 import { toWalnutPgJsonbPayload } from '@walnut-server/utils/pg-jsonb'
 import { WalnutAdminResponseSuccess } from '@walnut-server/utils/response'
 import { Recordable } from 'easy-fns-ts'
@@ -108,9 +108,12 @@ export class WalnutAdminInterceptorRequestOperateLog implements NestInterceptor 
         const snapshotBefore = this.alsRequestService.get('snapshotBefore') as Recordable
         const snapshotAfter = this.alsRequestService.get('snapshotAfter') as Recordable
 
-        // B8（phase2 4.16 / Q7 定案）：request/response 数据直写 jsonb 列（不再 stringify），
-        // 序列化失败原文落 raw_* 旁路列 —— 行不因序列化失败整体丢失
-        const requestPayload = toWalnutPgJsonbPayload(request?.body ?? {})
+        // B8（phase2 4.16 / Q7 定案）：request/response 直写 jsonb；序列化失败原文落 raw_* 旁路列。
+        // 审计面收口：requestData 会经 SysLogOperateDTOSafe 暴露给 LOG.OPERATE.READ，写前与日志同口径脱敏；
+        // raw 旁路列同样只接脱敏后数据（不保留原文）。
+        const requestPayload = toWalnutPgJsonbPayload(
+          maskRequestSensitiveFields(request?.body ?? {}),
+        )
         const responsePayload = toWalnutPgJsonbPayload(
           Object.assign(resData, { msg: translatedMsg }),
         )
@@ -120,7 +123,8 @@ export class WalnutAdminInterceptorRequestOperateLog implements NestInterceptor 
           actionType: action,
           operation: operateType,
           method: request.method as IWalnutAdminConstAppHTTPMethods,
-          url: request.url,
+          // url 只记 path：query 可能带 code / state / token，且同样会暴露给 LOG.OPERATE.READ
+          url: request.path,
           httpVersion: request.httpVersion,
 
           statusCode: response.statusCode,

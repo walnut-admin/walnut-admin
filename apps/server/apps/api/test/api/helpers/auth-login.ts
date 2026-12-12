@@ -3,7 +3,6 @@ import type { DataSource } from 'typeorm'
 import type { WalnutApiClient, WalnutAuthTokens } from './api-client'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
-import * as opaque from '@serenity-kit/opaque'
 import { AuthOpaqueCoreService } from '@walnut-server/auth'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 
@@ -20,6 +19,23 @@ import { bodyOf } from './api-client'
  * mfa.guard 对已登录非 visitor 用户强制 `mfa_setup = true`（AT payload 在登录时固化）+ 设备级 verified 缓存（由 api-client 的 `seedMfaVerifiedCache` 走真实缓存通道补）。
  */
 
+/**
+ * OPAQUE 客户端包惰性加载（`@serenity-kit/opaque` 是 CJS/ESM 双形态 + 内嵌 WASM）。
+ *
+ * 不要改回模块顶层的 `import * as opaque`：本文件被几十个 api-spec 在**收集期** import，
+ * 顶层 import 会立刻实例化内嵌的 WASM，把「测试文件的收集」和这个包的加载顺序绑在一起。
+ * 改成首次真正注册/登录时 `await import()`，并等 `ready` 再返回 —— 调用点行为不变
+ * （仍是同一份 client API），但收集期不再触碰 WASM。
+ */
+let opaqueModulePromise: Promise<typeof import('@serenity-kit/opaque')> | undefined
+
+async function loadOpaqueClient(): Promise<typeof import('@serenity-kit/opaque')> {
+  opaqueModulePromise ??= import('@serenity-kit/opaque')
+  const opaque = await opaqueModulePromise
+  await opaque.ready
+  return opaque
+}
+
 /** B7c 同款：settings 缺省时 createForAuthUser 的 visitor 兜底 role uuid（junction FK 必须有该行） */
 export const WALNUT_DEFAULT_VISITOR_ROLE_UUID = 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6'
 
@@ -28,6 +44,31 @@ export interface WalnutRootUserFixture {
   userName: string
   password: string
   roleId: string
+  /**
+   * `roleId` 是否由**本 fixture** 创建。seed 已有 root 行时为 false ——
+   * afterAll 必须用 {@link cleanupRootUserFixture}（只删自建行），
+   * 否则会删掉 seed root、让后续 spec 看不到种子数据。
+   */
+  rootRoleCreated: boolean
+}
+
+/**
+ * fixture 的角色清理：**只删本 fixture 自建、且已无 junction 引用**的 root 行。
+ * 复用 seed root（`rootRoleCreated=false`）时是 no-op —— 多个 spec 的 afterAll 不再
+ * 互相删种子角色，单文件重跑 / 乱序都不依赖 seed root 的存在。
+ */
+export async function cleanupRootUserFixture(
+  pgDataSource: Pick<DataSource, 'query'>,
+  fixture: Pick<WalnutRootUserFixture, 'roleId' | 'rootRoleCreated'> | null | undefined,
+): Promise<void> {
+  if (fixture === null || fixture === undefined || !fixture.rootRoleCreated) {
+    return
+  }
+
+  await pgDataSource.query(
+    'DELETE FROM sys_role WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM sys_user_role WHERE role_id = $1)',
+    [fixture.roleId],
+  )
 }
 
 /**
@@ -42,6 +83,7 @@ export async function registerRootUserFixture(
   const configService = app.get(ConfigService)
   const opaqueCore = app.get(AuthOpaqueCoreService)
   const userShared = app.get(SysUserSharedService)
+  const opaque = await loadOpaqueClient()
 
   const userName = `${userNamePrefix}-${randomUUID().slice(0, 8)}`
   const password = `Pwd-${randomUUID().slice(0, 12)}#42`
@@ -70,24 +112,26 @@ export async function registerRootUserFixture(
 
   const userId = newUser.id
 
-  // —— root 角色（COMBINE 首角色短路）+ MFA setup（mfa.guard 看登录时固化的 AT payload）——
-  // role_name 的唯一边界改为 realm 内 —— 冲突目标同步为 (realm, role_name)。
-  // 上一轮异常退出可能残留 'root' 行，幂等复用（调用方 afterAll 按 id 清）
-  const roleRows: Array<{ id: string }> = await pgDataSource.query(
-    `WITH ins AS (
-       INSERT INTO sys_role (role_name, realm) VALUES ($1, 'admin')
-       ON CONFLICT (realm, role_name) DO NOTHING
-       RETURNING id
-     )
-     SELECT id FROM ins
-     UNION ALL
-     SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin'
-     LIMIT 1`,
+  // root 角色（COMBINE 首角色短路）+ MFA setup（mfa.guard 看登录时固化的 AT payload）。
+  // seed 已有 root 行时**复用但不拥有**（rootRoleCreated=false）：只清理本 fixture 自建行。
+  const insertedRoleRows: Array<{ id: string }> = await pgDataSource.query(
+    `INSERT INTO sys_role (role_name, realm) VALUES ($1, 'admin')
+     ON CONFLICT (realm, role_name) DO NOTHING
+     RETURNING id`,
     [Role.ROOT],
   )
-  const roleId = roleRows[0]?.id
-  if (roleId === undefined)
+  let roleId = insertedRoleRows[0]?.id
+  const rootRoleCreated = roleId !== undefined
+  if (roleId === undefined) {
+    const roleRows: Array<{ id: string }> = await pgDataSource.query(
+      `SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin' LIMIT 1`,
+      [Role.ROOT],
+    )
+    roleId = roleRows[0]?.id
+  }
+  if (roleId === undefined) {
     throw new Error('sys_role 里应有 root 角色（INSERT ... ON CONFLICT 后必有一行）')
+  }
   await pgDataSource.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
     userId,
     roleId,
@@ -104,7 +148,7 @@ export async function registerRootUserFixture(
     [userId, WalnutAdminConstRoleMode.COMBINE, roleId],
   )
 
-  return { userId, userName, password, roleId }
+  return { userId, userName, password, roleId, rootRoleCreated }
 }
 
 /**
@@ -124,6 +168,7 @@ export async function attemptHttpOpaqueLogin(
 ): Promise<WalnutOpaqueLoginAttempt> {
   const configService = app.get(ConfigService)
   const appName = configService.get<string>('app.name')!
+  const opaque = await loadOpaqueClient()
 
   // 1. login/start
   const { clientLoginState, startLoginRequest } = opaque.client.startLogin({
@@ -187,4 +232,49 @@ export async function performHttpOpaqueLogin(
     accessToken: attempt.data.accessToken,
     sessionKey: attempt.data.sessionKey,
   }
+}
+
+/**
+ * 走真实 HTTP 取一枚一次性再认证 ticket（OPAQUE 旧口令，scope=reauth）。
+ * 按真实客户端路径取票（start → 客户端 finishLogin → finish），不直接写 Redis；
+ * 票据绑定当前 AT 的 userId + deviceId + sid，finish 腿原子消费。
+ */
+export async function obtainOpaqueReauthTicket(
+  api: WalnutApiClient,
+  app: NestExpressApplication,
+  fixture: { userName: string; password: string },
+): Promise<string> {
+  const appName = app.get(ConfigService).get<string>('app.name')!
+  const opaque = await loadOpaqueClient()
+  const { clientLoginState, startLoginRequest } = opaque.client.startLogin({
+    password: fixture.password,
+  })
+
+  const startRes = await api.root('POST', api.apiPath('/auth/opaque/user/reauth/start'), {
+    start: startLoginRequest,
+  })
+  const startBody = bodyOf<string>(startRes)
+  if (startBody.code !== 20000) {
+    throw new Error(`[auth-login] reauth start failed: code=${startBody.code}`)
+  }
+
+  const loginResult = opaque.client.finishLogin({
+    clientLoginState,
+    loginResponse: startBody.data,
+    password: fixture.password,
+    identifiers: { client: fixture.userName, server: appName },
+  })
+  if (loginResult === undefined || loginResult === null) {
+    throw new Error('[auth-login] reauth client finishLogin returned falsy')
+  }
+
+  const finishRes = await api.root('POST', api.apiPath('/auth/opaque/user/reauth/finish'), {
+    finish: loginResult.finishLoginRequest,
+  })
+  const finishBody = bodyOf<{ reauthToken: string }>(finishRes)
+  if (finishBody.code !== 20000 || finishBody.data === undefined) {
+    throw new Error(`[auth-login] reauth finish failed: code=${finishBody.code}`)
+  }
+
+  return finishBody.data.reauthToken
 }

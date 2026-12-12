@@ -7,7 +7,7 @@ import {
   WalnutAdminConstDataScope,
   WalnutAdminConstDataScopeMode,
 } from '@walnut-server/const/app/dataScope'
-import { getMetadataArgsStorage, In, IsNull } from 'typeorm'
+import { And, Equal, getMetadataArgsStorage, In, IsNull } from 'typeorm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import {
   buildWalnutDataScopeFindWhere,
@@ -449,6 +449,42 @@ describe('数据权限谓词（决策层 → 执行层单点）', () => {
 
   it('merge：deny 原样上抛（调用方按查无此行处理）', () => {
     expect(mergeWalnutDataScopeFindWhere({}, 'deny')).toBe('deny')
+  })
+
+  it('merge：同列业务条件与 scope 条件冲突 → AND 合取（不允许 scope 覆盖业务条件）', () => {
+    // readById 的形态：base={ id: 目标行 }，SELF scope={ id: 当前用户 }。
+    // 旧实现对象展开后者覆盖前者 → 任意 id 都命中当前用户自己的行。
+    const scope = buildWalnutDataScopeFindWhere(
+      { scopeColumn: 'id' } as IWalnutAdminDataScopeEntityConfig,
+      { mode: WalnutAdminConstDataScopeMode.SELF },
+      userId,
+    )
+
+    expect(mergeWalnutDataScopeFindWhere({ id: 'target-user-id' }, scope)).toEqual([
+      { id: And(Equal('target-user-id'), Equal(userId)) },
+    ])
+  })
+
+  it('merge：同列值相同也合取（语义等价，保持唯一形态）', () => {
+    const scope = buildWalnutDataScopeFindWhere(
+      { scopeColumn: 'id' } as IWalnutAdminDataScopeEntityConfig,
+      { mode: WalnutAdminConstDataScopeMode.SELF },
+      userId,
+    )
+
+    expect(mergeWalnutDataScopeFindWhere({ id: userId }, scope)).toEqual([
+      { id: And(Equal(userId), Equal(userId)) },
+    ])
+  })
+
+  it('merge：业务条件未给（undefined）时 scope 独占该列（不产生 Equal(undefined)）', () => {
+    const scope = buildWalnutDataScopeFindWhere(
+      { scopeColumn: 'id' } as IWalnutAdminDataScopeEntityConfig,
+      { mode: WalnutAdminConstDataScopeMode.SELF },
+      userId,
+    )
+
+    expect(mergeWalnutDataScopeFindWhere({ id: undefined }, scope)).toEqual([{ id: userId }])
   })
 
   it('toWalnutDataScopeMode：1..6 映射，非法值 null', () => {

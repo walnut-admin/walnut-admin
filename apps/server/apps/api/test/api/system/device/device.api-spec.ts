@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
+import type { SeedPermissionChainFixture } from '../../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
 import { AppTechCacheDeviceService } from '@walnut-server/cache'
 import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptions/base/406'
@@ -9,8 +10,13 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import supertest from 'supertest'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 import { WALNUT_TEST_USER_AGENT } from '../../helpers/sign-handshake'
 
 /**
@@ -50,6 +56,10 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
   let extraHistoryUserId = ''
   /** bootstrap 设备的行主键（read/current-active-user/history-users/lock 系的 :id 都是行 uuid） */
   let bootstrapDeviceRowId = ''
+  /** 设备授权边界用例：自定义角色用户（非 root/developer/admin） */
+  const customFixtures: SeedPermissionChainFixture[] = []
+  /** 授权边界用例直插的空闲设备行（无 monitor 行） */
+  const customDeviceIds: string[] = []
 
   beforeAll(async () => {
     app = await createApiApp()
@@ -88,11 +98,21 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
         api.deviceId,
       ])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
+      if (customDeviceIds.length > 0) {
+        await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
+          customDeviceIds,
+        ])
+      }
       // 设备缓存键（SYSTEM:DEVICE:<id>，无 seed 片段）显式清
       await app.get(AppTechCacheDeviceService).delSysDeviceCache(api.deviceId)
-      await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
+      for (const customDeviceId of customDeviceIds) {
+        await app.get(AppTechCacheDeviceService).delSysDeviceCache(customDeviceId)
+      }
+      await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId, ...customDeviceIds)
+      // 自定义角色 seed（user / role / menu 行 + 缓存键）
+      await cleanupPermissionChainSeed(api, customFixtures, [])
     }
     await app.close()
   })
@@ -408,5 +428,80 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
       api.apiPath('/system/device/not-a-uuid/current-active-user'),
     )
     expect(bodyOf(badUuid).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_INVALID_ID)
+  })
+
+  /**
+   * 运行时越权边界：设备 PII（IP / 定位 / 硬件）不再只由 `system:device:read`
+   * 决定 —— 与 list 同口径要求 effective 角色 ∈ {root, developer, admin}。
+   * 自定义角色即使拿到 read 权限也必须 40106（角色门），不是 20000。
+   */
+  it('自定义角色（有 system:device:read、非 root/developer/admin）读设备 → 40106', async () => {
+    const fixture = await seedPermissionChainUser(app, api.pgDataSource, {
+      userNamePrefix: `dev-custom-read-${seed8}`,
+      grantedPermissions: ['system:device:read'],
+    })
+    customFixtures.push(fixture)
+
+    await api.root('POST', api.apiPath('/auth/signout'))
+    api.setAuth(null)
+    const tokens = await performHttpOpaqueLogin(api, app, fixture)
+    api.setAuth(tokens)
+    await api.seedMfaVerifiedCache(fixture.userId)
+
+    const res = await api.root('GET', api.apiPath(`/system/device/${bootstrapDeviceRowId}`))
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION)
+  })
+
+  /**
+   * 破坏性 by-id 写（lock/unlock/ban/unban）同样收口到 root/developer/admin：
+   * 自定义 DEPT 角色拿到全部 device 权限也不能动「空闲设备」（无在线用户时旧实现
+   * 会直接放行）。控制器角色门返回 40106；service 层另有空设备保守判定（单测覆盖）。
+   */
+  it('自定义 DEPT 角色（有 lock/ban 权限）对空闲设备 lock/unlock/ban/unban → 40106', async () => {
+    const fixture = await seedPermissionChainUser(app, api.pgDataSource, {
+      userNamePrefix: `dev-custom-write-${seed8}`,
+      grantedPermissions: [
+        'system:device:read',
+        'system:device:lock',
+        'system:device:unlock',
+        'system:device:ban',
+        'system:device:unban',
+      ],
+      dataScope: 3,
+    })
+    customFixtures.push(fixture)
+
+    await api.root('POST', api.apiPath('/auth/signout'))
+    api.setAuth(null)
+    const tokens = await performHttpOpaqueLogin(api, app, fixture)
+    api.setAuth(tokens)
+    await api.seedMfaVerifiedCache(fixture.userId)
+
+    const idleDeviceId = `d1_${randomUUID().replaceAll('-', '')}`
+    customDeviceIds.push(idleDeviceId)
+    const inserted: Array<{ id: string }> = await api.pgDataSource.query(
+      `INSERT INTO sys_device (device_id, device_name, device_info, ip_history)
+       VALUES ($1, $2, '{}'::jsonb, ARRAY[]::text[])
+       RETURNING id`,
+      [idleDeviceId, `custom_idle_${seed8}`],
+    )
+    const idleDeviceRowId = inserted[0]?.id
+    if (idleDeviceRowId === undefined) throw new Error('idle device row missing')
+
+    for (const action of ['lock', 'unlock', 'ban', 'unban']) {
+      const res = await api.root(
+        'PATCH',
+        api.apiPath(`/system/device/${idleDeviceRowId}/${action}`),
+      )
+      expect(bodyOf(res).code, action).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION,
+      )
+    }
+
+    const rows: Array<{ locked: boolean; banned: boolean }> = await api.pgDataSource.query(
+      'SELECT locked, banned FROM sys_device WHERE id = $1',
+      [idleDeviceRowId],
+    )
+    expect(rows[0]).toEqual({ locked: false, banned: false })
   })
 })

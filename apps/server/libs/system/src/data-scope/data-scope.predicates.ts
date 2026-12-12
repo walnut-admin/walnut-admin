@@ -11,7 +11,7 @@ import {
   WalnutAdminConstDataScopeMode,
 } from '@walnut-server/const/app/dataScope'
 import { Role } from '@walnut/contract'
-import { In, IsNull } from 'typeorm'
+import { And, Equal, FindOperator, In, IsNull } from 'typeorm'
 
 /**
  * 数据权限**谓词构造**（纯函数，零 Nest/DB 依赖； 随 data-scope 模块下沉 libs/system）。
@@ -223,8 +223,10 @@ export function resolveWalnutDataScopeDeptUpdate(
 }
 
 /**
- * 把 scope where 与业务条件合并成 OR 数组（每个 scope 分支都要带上业务条件）。
- * 空业务条件（undefined）时走纯 scope；'deny' 原样上抛给调用方处理（抛 404 / 返回空）。
+ * 把 scope where 与业务条件合并成 OR 数组（每个 scope 分支都带业务条件）；'deny' 原样上抛。
+ * 同列冲突必须 `And(...)` 而非对象展开覆盖：`readById` 的 base `{ id }` 与 SELF
+ * `{ id: 当前用户 }` 重叠时，覆盖会让任意 id 读出当前用户自己的行；合取后
+ * `id = A AND id = B` 恒假 → 404，不泄露行存在性。
  */
 export function mergeWalnutDataScopeFindWhere<Entity extends ObjectLiteral>(
   base: FindOptionsWhere<Entity> | FindOptionsWhere<Entity>[] | undefined,
@@ -241,7 +243,24 @@ export function mergeWalnutDataScopeFindWhere<Entity extends ObjectLiteral>(
     return bases
   }
 
-  return bases.flatMap((baseWhere) => scope.map((scopeWhere) => ({ ...baseWhere, ...scopeWhere })))
+  const toFindOperator = <T>(value: T): FindOperator<T> =>
+    value instanceof FindOperator ? value : Equal(value)
+
+  return bases.flatMap((baseWhere) =>
+    scope.map((scopeWhere) => {
+      const merged: Record<string, unknown> = { ...baseWhere }
+
+      for (const [key, scopeValue] of Object.entries(scopeWhere)) {
+        // 未给的业务条件（undefined）不参与合取：保留旧行为，由 scope 独占该列
+        merged[key] =
+          Object.hasOwn(merged, key) && merged[key] !== undefined
+            ? And(toFindOperator(merged[key]), toFindOperator(scopeValue))
+            : scopeValue
+      }
+
+      return merged as FindOptionsWhere<Entity>
+    }),
+  )
 }
 
 /** QueryBuilder 便捷注入（基类与覆写 list 共用） */

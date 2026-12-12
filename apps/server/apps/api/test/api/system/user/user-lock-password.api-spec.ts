@@ -13,7 +13,11 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { compare } from 'bcryptjs'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
@@ -245,7 +249,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     }
 
     await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture!.userId])
-    await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture!.roleId])
+    await cleanupRootUserFixture(api.pgDataSource, fixture)
     await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
     await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture!.userId)
     await app.close()
@@ -582,14 +586,15 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
   // ---------------------------------------------------------------- Q6 管理员重置
 
   it('Q6：管理员重置只解锁 + 清计次，不读不碰 hash；写审计日志', async () => {
-    // 目标 = 另一个用户：重置端点刻意**非 LockFree**（管理员自己被锁时不能用它给自己开后门），
-    // 所以调用方（root）不能同时是被锁的人。
+    // 目标 = 另一个**普通用户**：重置端点刻意**非 LockFree**（管理员被锁时不能给自己开后门），
+    // 且不用 registerRootUserFixture —— root↔root 属于受保护目标、会进 step-up 分支（本 spec
+    // 的 root actor 没绑验证方式 → 40000）；这里钉的是「root 操作普通目标」的重置语义。
     const targetApi = await WalnutApiClient.create(app)
-    const targetFixture = await registerRootUserFixture(
-      app,
-      targetApi.pgDataSource,
-      `ulkp-target-${seed8}`,
-    )
+    const targetFixture = await seedPermissionChainUser(app, targetApi.pgDataSource, {
+      userNamePrefix: `ulkp-target-${seed8}`,
+      grantedPermissions: [],
+      deniedPermissions: [],
+    })
     const targetTokens = await performHttpOpaqueLogin(targetApi, app, targetFixture)
     targetApi.setAuth(targetTokens)
     await targetApi.seedMfaVerifiedCache(targetFixture.userId)
@@ -665,12 +670,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
       }
       expect(found).toBeGreaterThan(0)
     } finally {
-      await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [targetFixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [targetFixture.roleId])
-      await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [
-        targetApi.deviceId,
-      ])
-      await api.cleanupWalnutCacheKeys(targetApi.deviceId, targetFixture.userId)
+      await cleanupPermissionChainSeed(api, [targetFixture], [targetApi.deviceId])
     }
   })
 

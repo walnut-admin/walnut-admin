@@ -30,6 +30,16 @@ const walnutConfig = defineWalnutVitestConfig({
     setupFiles: ['apps/api/test/integration/helpers/setup-env.ts'],
     globalSetup: ['apps/api/test/integration/helpers/global-setup.ts'],
     fileParallelism: false,
+    /**
+     * 关闭 Vitest 5 的 fsModuleCache。缓存按「源文件内容」失效，但不感知 pnpm 的
+     * peer 变体重排：实测缓存里固化了旧变体
+     * `vitest@5.1.2_@types+node@26_73d...` 的 `/@fs/...` import，而新 run 的 worker
+     * 实际执行另一个变体（`...f6e886...`），于是 spec 的 `describe` 落在未初始化的
+     * runner 上 —— 收集期 `Cannot read properties of undefined (reading 'config')`，
+     * 30+ 个 auth api-spec 全灭、断言根本没跑。本套耗时大头是 globalSetup
+     * 的建库 + seed，transform 缓存不是瓶颈；正确性优先。e2e 配置同口径。
+     */
+    fsModuleCache: false,
     testTimeout: 60_000,
     /**
      * 240s（原 120s）：全量并行、CPU 被其他包 heavy test 抢满时，`createApiApp` 的

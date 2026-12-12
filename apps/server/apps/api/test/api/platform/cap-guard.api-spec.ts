@@ -10,7 +10,11 @@ import { SecurityRiskConfigService } from '@walnut-server/security'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
 import { signCookieValue } from '../helpers/signed-cookie'
 
@@ -79,9 +83,7 @@ describe('CAP guard：40111 形态校验 / 两条腿 / DEVICE_NEW handled 标记
         ]) {
           await pg.query(sql, [fixture.userId]).catch(() => undefined)
         }
-        await pg
-          .query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
-          .catch(() => undefined)
+        await cleanupRootUserFixture(pg, fixture).catch(() => undefined)
         await api.cleanupWalnutCacheKeys(fixture.userId)
       }
 

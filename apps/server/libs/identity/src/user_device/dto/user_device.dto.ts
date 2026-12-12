@@ -1,21 +1,16 @@
-import type { IDeviceLinkConst } from '@walnut/contract/domain'
 import { IntersectionType } from '@nestjs/swagger'
 import {
   WalnutAdminDecoratorFieldBoolean,
   WalnutAdminDecoratorFieldDate,
-  WalnutAdminDecoratorFieldEnum,
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
 import { CreateWalnutAdminResponseListDTO } from '@walnut-server/list'
 import { RealPickType } from '@walnut-server/utils/dto'
-import { DeviceLinkConst } from '@walnut/contract/domain'
 import { Expose } from 'class-transformer'
 import { WalnutAdminCommonBasicModel } from '../../shared/base.model'
 
 // schema/ 已并入 dto/：SysUserDeviceDTOBase 只作 DTO 链的校验/swagger 基座，
-// 不再注册进 Mongoose（@Prop / virtual 无运行时语义）。DeviceLinkConst 值集上收
-// @walnut/contract/domain，这里只消费 + re-export；userId 的 uuid 校验在子类重声明。
-export { DeviceLinkConst, type IDeviceLinkConst } from '@walnut/contract/domain'
+// 不再注册进 Mongoose（@Prop / virtual 无运行时语义）；userId 的 uuid 校验在子类重声明。
 
 export class SysUserDeviceDTOBase extends WalnutAdminCommonBasicModel {
   @WalnutAdminDecoratorFieldString({
@@ -45,15 +40,6 @@ export class SysUserDeviceDTOBase extends WalnutAdminCommonBasicModel {
     },
   })
   link: boolean
-
-  @WalnutAdminDecoratorFieldEnum(() => DeviceLinkConst, {
-    default: DeviceLinkConst.SYSTEM,
-    swaggerOptions: {
-      title: 'link type, user, admin, system',
-      example: DeviceLinkConst.SYSTEM,
-    },
-  })
-  linkType: IDeviceLinkConst
 
   @WalnutAdminDecoratorFieldBoolean({
     default: false,

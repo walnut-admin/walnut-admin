@@ -15,13 +15,19 @@ import type { EntityManager } from 'typeorm'
 
 // ─── 失败登录风控收集（libs/security/src/risk/modules/failedLogin.service）───────
 
-/** 认证日志只传这五个字段（SecurityRiskFailedLoginService.collect 的结构性子集） */
+/** 认证日志传给失败登录风控的结构性子集 */
 export interface ISystemFailedLoginRiskPayload {
   identifier?: string
   loginType: IWalnutAdminConstDecoratorLogAuthType
   deviceId: string
   ip: string
   reason: string
+  /**
+   * 是否计入 identifier 维度（跨设备）锁定。**默认不计**：只有真正的凭据校验失败
+   * （OPAQUE login/finish 的口令错误 / 未知用户）才由 auth guard 显式置 true。
+   * handshake / client-error / 参数错误 / 限流本身都不应把任意账号锁 15 分钟。
+   */
+  countTowardsIdentifierLock?: boolean
 }
 
 export const WALNUT_ADMIN_SYSTEM_FAILED_LOGIN_RISK_COLLECTOR = Symbol(
@@ -47,6 +53,11 @@ export const WALNUT_ADMIN_SYSTEM_MONITOR_ACTIVE_USER_READER = Symbol(
 
 export interface IWalnutAdminSystemMonitorActiveUserReader {
   findActiveUserByDeviceId: (deviceId: string) => Promise<ISystemMonitorActiveUser | null>
+  /**
+   * 设备全部 active 行对应的用户（by-id 写的数据权限判定）：同一设备可能因历史脏数据 /
+   * 并发窗口存在多行 `left=false`，scope 必须覆盖所有相关用户，不能只取任意一行。
+   */
+  findActiveUsersByDeviceId: (deviceId: string) => Promise<ISystemMonitorActiveUser[]>
 }
 
 // ─── 设备封禁踢下线（拍板-4：auth 的会话/令牌腿 + app 的 socket 腿）───────────────

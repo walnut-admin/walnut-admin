@@ -1,3 +1,4 @@
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import { ApiProperty, IntersectionType } from '@nestjs/swagger'
 import { WalnutAdminConstDataScope } from '@walnut-server/const/app/dataScope'
 import {
@@ -19,7 +20,7 @@ import {
   RealPickType,
   ResponseRowPartialType,
 } from '@walnut-server/utils/dto'
-import { ROLE_DEPT_IDS_MAX_SIZE } from '@walnut/contract'
+import { Realm, ROLE_DEPT_IDS_MAX_SIZE } from '@walnut/contract'
 import { Expose } from 'class-transformer'
 import { SysMenuDTOSafe } from '../../menu/dto/menu.dto'
 
@@ -35,6 +36,18 @@ export class SysRoleDTOBase extends WalnutAdminCommonBasicModel {
     },
   })
   roleName: string
+
+  // 账号域：默认 admin；创建 app realm 角色只允许 root / 系统通道（service 层判据）。
+  // update 不接受 realm（角色跨域迁移会让既有 user_role junction 失配），后续需要时单开迁移端点。
+  @WalnutAdminDecoratorFieldEnum(() => Realm, {
+    default: Realm.ADMIN,
+    swaggerOptions: {
+      title: 'account realm',
+      description: 'admin (back office) / app (client); non-admin writes require root',
+      example: Realm.ADMIN,
+    },
+  })
+  realm: IWalnutAdminRealm
 
   @WalnutAdminDecoratorFieldString({
     default: null,
@@ -207,6 +220,8 @@ export class SysRoleDTOListResponse extends CreateWalnutAdminResponseListDTO(
 export class SysRoleDTOCreateRequest extends IntersectionType(
   RealPickType(SysRoleDTOSafe, ['roleName', 'description', 'order', 'status'] as const),
   RealPartialType(RealPickType(SysRoleDTOSafe, ['menus'] as const)),
+  // realm 可省略（默认 admin）；显式 app 只允许 root / 系统通道
+  RealPartialType(RealPickType(SysRoleDTOSafe, ['realm'] as const)),
   // dataScope 可省略（DDL DEFAULT 1 = ALL）：老客户端/脚本不传时保持既有可见面
   RealPartialType(RealPickType(SysRoleDTOSafe, ['dataScope'] as const)),
   // CUSTOM 部门清单可省略（缺省 = 空清单 → 默认拒绝）；在 create 时直接落 junction

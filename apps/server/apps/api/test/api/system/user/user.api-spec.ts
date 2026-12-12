@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
+import type { SeedPermissionChainFixture } from '../../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
 import { WalnutModelName } from '@walnut-server/db'
 import { UUID_PATTERN } from '@walnut/contract/id'
@@ -7,11 +8,13 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import {
+  cleanupRootUserFixture,
   performHttpOpaqueLogin,
   registerRootUserFixture,
   WALNUT_DEFAULT_VISITOR_ROLE_UUID,
 } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
  * C 段：`system/user` CRUD + 状态管理 + `me/role*` 切换语义 + opaque admin clearPassword。
@@ -40,8 +43,9 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
   /** user_name partial unique；本轮行统一前缀 */
   const userPrefix = `api-spec-user-${seed8}`
   let fixture: WalnutRootUserFixture | null = null
-  /** clearPassword 的目标用户（不能清自己：security-policy 会撤掉自己的 RT） */
-  let clearTargetFixture: WalnutRootUserFixture | null = null
+  /** clearPassword 的目标用户（不能清自己：security-policy 会撤掉自己的 RT）。
+   *  用普通用户：R1 2B 后 root 操作受保护目标要求 step-up；本 spec 钉的是清密本体。 */
+  let clearTargetFixture: SeedPermissionChainFixture | null = null
   /** 本轮自建的业务角色（给 create/update 的 roles 用） */
   let bizRoleId = ''
 
@@ -81,7 +85,11 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     api = await WalnutApiClient.create(app)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `user-${seed8}`)
-    clearTargetFixture = await registerRootUserFixture(app, api.pgDataSource, `user-clear-${seed8}`)
+    clearTargetFixture = await seedPermissionChainUser(app, api.pgDataSource, {
+      userNamePrefix: `user-clear-${seed8}`,
+      grantedPermissions: [],
+      deniedPermissions: [],
+    })
 
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
@@ -113,21 +121,14 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       ])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
       if (clearTargetFixture !== null) {
-        await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [
-          clearTargetFixture.userId,
-        ])
+        await cleanupPermissionChainSeed(api, [clearTargetFixture], [])
       }
       await api.pgDataSource.query('DELETE FROM sys_role WHERE role_name LIKE $1', [
         `${userPrefix}%`,
       ])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
-      await api.cleanupWalnutCacheKeys(
-        seed8,
-        api.deviceId,
-        fixture.userId,
-        ...(clearTargetFixture === null ? [] : [clearTargetFixture.userId]),
-      )
+      await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }
     await app.close()
   })

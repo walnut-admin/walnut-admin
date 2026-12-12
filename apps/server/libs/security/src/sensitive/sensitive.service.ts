@@ -88,6 +88,21 @@ export class SecuritySensitiveService {
   }
 
   /**
+   * 2B：高角色目标 step-up 的 operationType 绑定。
+   * 现有授权键只按 level 存一次验证（同 level 全操作解锁）；新守卫只对**高角色目标**
+   * 额外要求 `operationType` 匹配 —— 不改既有 sensitive.guard 的既有语义。
+   */
+  async hasPermissionForOperation(
+    userId: string,
+    deviceId: string,
+    level: IWalnutAdminConstSecurityLevel,
+    operationType: IWalnutAdminConstSecuritySensitiveType,
+  ): Promise<boolean> {
+    const data = await this.getPermissionData(userId, deviceId, level)
+    return data !== null && data.operationType === operationType
+  }
+
+  /**
    * Get permission data
    */
   async getPermissionData(
@@ -325,12 +340,15 @@ export class SecuritySensitiveService {
 
   /**
    * Check verification status for a security level
+   * `requiredOperationType`（2B 可选收紧）：传入时只有 operationType 匹配才算已有权限；
+   * 不匹配返回重新挑战（needsVerification=true + availableMethods），不传保持既有语义。
    */
   async checkVerificationStatus(
     userId: string,
     deviceId: string,
     level: IWalnutAdminConstSecurityLevel,
     supportedMethods: IWalnutAdminConstVerifyMethod[],
+    requiredOperationType?: IWalnutAdminConstSecuritySensitiveType,
   ): Promise<{
     needsVerification: boolean
     remainingSeconds?: number
@@ -338,7 +356,15 @@ export class SecuritySensitiveService {
     preferredMethod?: IWalnutAdminConstVerifyMethod
   }> {
     // Check if user already has permission
-    const hasPermission = await this.hasPermission(userId, deviceId, level)
+    const permissionData =
+      requiredOperationType === undefined
+        ? null
+        : await this.getPermissionData(userId, deviceId, level)
+
+    const hasPermission =
+      requiredOperationType === undefined
+        ? await this.hasPermission(userId, deviceId, level)
+        : permissionData !== null && permissionData.operationType === requiredOperationType
 
     if (hasPermission) {
       const remainingSeconds = await this.getRemainingTime(userId, deviceId, level)

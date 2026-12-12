@@ -9,7 +9,12 @@ import { generate } from 'otplib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  obtainOpaqueReauthTicket,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
@@ -129,7 +134,7 @@ describe('C10-1：敏感操作 TOTP 全链（绑定 → 40119 → verify 错/对
         fixture.userId,
       ])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }
@@ -137,7 +142,11 @@ describe('C10-1：敏感操作 TOTP 全链（绑定 → 40119 → verify 错/对
   })
 
   it('绑定 TOTP：generate 拿真 secret → otplib 现算码 → bind 返回 10 枚备用码', async () => {
-    const gen = await api.root('POST', api.apiPath('/system/user/mfa/totp/generate'))
+    const enrollTicket = await obtainOpaqueReauthTicket(api, app, fixture!)
+
+    const gen = await api.root('POST', api.apiPath('/system/user/mfa/totp/generate'), {
+      reauthToken: enrollTicket,
+    })
     expectOk(gen, 'totp generate')
 
     const generated = bodyOf<{ secret: string; totpId: string }>(gen).data
@@ -148,6 +157,7 @@ describe('C10-1：敏感操作 TOTP 全链（绑定 → 40119 → verify 错/对
       name: 'sens-totp-spec',
       code: await currentTotp(),
       tempTotpId: generated.totpId,
+      reauthToken: enrollTicket,
     })
     expectOk(bind, 'totp bind')
 

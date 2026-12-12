@@ -6,7 +6,11 @@ import { WalnutModelName } from '@walnut-server/db'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 import { makeDemo, makeSeed8, makeUppercaseGroup } from '../../helpers/factories'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
@@ -74,7 +78,14 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
     // 权限面：两个非 root 用户，权限点互斥（junction 走 seed helper 的真实角色链）
     mineFixture = await seedPermissionChainUser(app, api.pgDataSource, {
       userNamePrefix: `deleted-mine-${seed8}`,
-      grantedPermissions: ['app:demo:create', 'app:demo:delete', 'system:deleted:recover:mine'],
+      grantedPermissions: [
+        'app:demo:create',
+        'app:demo:delete',
+        'system:deleted:recover:mine',
+        // SYS_USER 快照恢复的越权用例：非 root 属主即使能建/删用户，也不得自助恢复
+        'system:user:create',
+        'system:user:delete',
+      ],
     })
     mineUser = await WalnutApiClient.create(app)
     const mineTokens = await performHttpOpaqueLogin(mineUser, app, mineFixture)
@@ -119,7 +130,7 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
         ])
       }
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
 
@@ -294,6 +305,50 @@ describe('D 段：system/deleted 回收站 read/list/recover/recoverMine/deleteR
       [snapshotId],
     )
     expect(remainRows[0]?.c).toBe(0)
+  })
+
+  it('recoverMine：SYS_USER 快照非 root/developer 属主也不得自助恢复 → 40105（快照原样保留）', async () => {
+    // 非 root 用户（mineUser）真实建用户 → 真实软删 → 快照 deletedBy = 本人
+    const userName = `deleted-user-mine-${seed8}`
+    const createRes = await mineUser!.root('POST', mineUser!.apiPath('/system/user'), {
+      userName,
+      status: true,
+      roles: [],
+    })
+    expectOk(createRes, 'non-root user create for SYS_USER recover')
+    const created = bodyOf<{ id: string }>(createRes).data
+    recoveredUserIds.push(created.id)
+
+    const delRes = await mineUser!.root('DELETE', mineUser!.apiPath(`/system/user/${created.id}`))
+    expectOk(delRes, 'non-root user soft delete')
+
+    const snapshotRows: Array<{ id: string }> = await api.pgDataSource.query(
+      "SELECT id FROM sys_deleted WHERE deleted_id = $1 AND model_name = 'SysUser'",
+      [created.id],
+    )
+    expect(snapshotRows).toHaveLength(1)
+    const snapshotId = snapshotRows[0]?.id
+    if (snapshotId === undefined) throw new Error('SysUser snapshot missing')
+
+    // 属主自助恢复（me/recover）对 SYS_USER 快照走与管理端 recover 同一高角色门：
+    // 快照没有目标角色的 junction，非 root/developer 一律 40105，不能凭「是我删的」复活账号。
+    const res = await mineUser!.root('POST', mineUser!.apiPath('/system/deleted/me/recover'), {
+      id: snapshotId,
+      deletedId: created.id,
+    })
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+
+    // 快照和用户都没有被恢复
+    const remainRows: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_deleted WHERE id = $1',
+      [snapshotId],
+    )
+    expect(remainRows[0]?.c).toBe(1)
+    const userRows: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user WHERE id = $1',
+      [created.id],
+    )
+    expect(userRows[0]?.c).toBe(0)
   })
 
   it('recover（管理端）→ 恢复成功；deletedId 不匹配 → 40000 recoverFail', async () => {

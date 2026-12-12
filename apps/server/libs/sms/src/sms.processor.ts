@@ -6,6 +6,7 @@ import { WalnutAdminConstAppProcess } from '@walnut-server/const/app/process'
 import { WalnutAdminConstAppQueue } from '@walnut-server/const/app/queue'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminCommonBasicProcessor } from '@walnut-server/queue'
+import { digestLogIdentifier } from '@walnut-server/utils'
 
 import isNil from 'lodash/isNil.js'
 import { AliyunSmsService } from './aliyun/aliyun.sms.service'
@@ -54,7 +55,7 @@ export class AppSmsProcessor extends WalnutAdminCommonBasicProcessor {
       })
 
       if (result.success) {
-        this.logger.log(`SMS sent to ${phoneNumber}, BizId: ${result.BizId}`)
+        this.logger.log(`SMS sent to ${digestLogIdentifier(phoneNumber)}, BizId: ${result.BizId}`)
 
         // Save bizId to cache for later verification（与发码方同作用域）
         if (!isNil(result.BizId)) {

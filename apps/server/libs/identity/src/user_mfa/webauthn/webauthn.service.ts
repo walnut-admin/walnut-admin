@@ -19,6 +19,7 @@ import { isoBase64URL } from '@simplewebauthn/server/helpers'
 import { AppTechCacheMfaService } from '@walnut-server/cache'
 
 import type { IIdentityMfaPostVerification } from '../../identity.ports'
+import type { IIdentityMfaEnrollInput } from '../mfa.policy.service'
 import { AppTechCryptoService } from '@walnut-server/crypto'
 import {
   WalnutAdminExceptionBadRequest,
@@ -77,9 +78,16 @@ export class SysUserMfaWebauthnService {
     deviceId: string,
     userName: string,
     deviceName: string,
+    enroll: IIdentityMfaEnrollInput,
   ) {
-    // -A：已配置 MFA 的账号新增/更换 WebAuthn 凭证必须先证明既有因子
-    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId)
+    // 首绑/换绑统一先验一次性再认证 ticket；已配置账号继续证明既有因子
+    await this.mfaPolicyService.assertCanEnrollFactors(
+      userId,
+      deviceId,
+      enroll.sessionId,
+      enroll.reauthToken,
+      'assert',
+    )
 
     // 获取用户已有的 WebAuthn 设备
     const existingDevices = await this.sysUserMfaRepo.findActiveWebauthnByUserId(userId)
@@ -132,9 +140,16 @@ export class SysUserMfaWebauthnService {
     deviceId: string,
     deviceName: string,
     response: RegistrationResponseJSON,
-    sessionId?: string,
+    enroll: IIdentityMfaEnrollInput,
   ) {
-    const { firstSetup } = await this.mfaPolicyService.assertCanManageFactors(userId, deviceId)
+    // 先只验票不消费：malformed 注册响应 / challenge 过期不应烧掉再认证证明
+    await this.mfaPolicyService.assertCanEnrollFactors(
+      userId,
+      deviceId,
+      enroll.sessionId,
+      enroll.reauthToken,
+      'assert',
+    )
 
     // 从缓存获取 challenge
     const expectedChallenge = await this.cacheMfaService.getWebauthnCache(
@@ -182,6 +197,15 @@ export class SysUserMfaWebauthnService {
       })
     }
 
+    // 验证通过：写凭据前原子消费 MFA_ENROLL ticket（无票/票已用 ⇒ 40103）
+    const { firstSetup } = await this.mfaPolicyService.assertCanEnrollFactors(
+      userId,
+      deviceId,
+      enroll.sessionId,
+      enroll.reauthToken,
+      'consume',
+    )
+
     // 加密公钥存储
     const publicKeyEncrypted = this.cryptoService.encrypt(
       isoBase64URL.fromBuffer(publicKey),
@@ -204,8 +228,8 @@ export class SysUserMfaWebauthnService {
     await this.cacheMfaService.delWebauthnCache(userId, deviceId, 'registration')
 
     // / -A：ticket 只服务于首次开启的收尾（失败已在上方抛出）
-    if (firstSetup && !isNil(sessionId) && sessionId !== '') {
-      await this.cacheMfaService.setVerificationTicket(userId, deviceId, sessionId)
+    if (firstSetup && !isNil(enroll.sessionId) && enroll.sessionId !== '') {
+      await this.cacheMfaService.setVerificationTicket(userId, deviceId, enroll.sessionId)
     }
 
     return true

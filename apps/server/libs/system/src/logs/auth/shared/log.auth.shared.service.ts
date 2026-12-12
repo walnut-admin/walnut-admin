@@ -1,7 +1,7 @@
 import type { IOtpType } from '@walnut-server/identity'
 import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { IWalnutAdminSystemFailedLoginRiskCollector } from '../../../system.ports'
-import { ExecutionContext, Inject, Injectable } from '@nestjs/common'
+import { ExecutionContext, Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import {
   IWalnutAdminConstDecoratorLogAuthType,
@@ -9,6 +9,7 @@ import {
   WalnutAdminConstDecoratorLogAuthType,
 } from '@walnut-server/const/decorator/logAuth'
 import { SharedIpService } from '@walnut-server/ip'
+import { AuthMetricsService } from '@walnut-server/observability'
 import {
   ClientTypeBodyField,
   ClientTypeHeader,
@@ -52,12 +53,18 @@ function readString(value: unknown): string | undefined {
 }
 
 /**
- * 审计用的 clientType：header → body → 默认 admin-web。
- *
- * 非法值不在这里抛错（审计是旁路写，不能影响登录响应语义）：归一为默认端。
- * 登录链自身由 `resolveClientContext` 做 40099 校验。
+ * 审计 clientType：成功登录优先取 AT payload 的 `ct`（服务端签发值）；匿名/失败
+ * 才回落声明 header → body → 默认 admin-web（声明端与 RT 行/AT 可能不一致）。
+ * 非法值不在这里抛错（审计是旁路写）：归一为默认端，登录链由 resolveClientContext 校验。
  */
 function resolveAuditClientType(request: IWalnutAdminExpressRequest): IWalnutAdminClientType {
+  const user = request.user as { ct?: unknown } | false | undefined
+  const tokenValue = typeof user === 'object' && user !== null ? user.ct : undefined
+
+  if (isWalnutAdminClientType(tokenValue)) {
+    return tokenValue
+  }
+
   const headerValue = readString(request.headers?.[ClientTypeHeader])
   const body = request.body as Record<string, unknown> | undefined
   const bodyValue = readString(body?.[ClientTypeBodyField])
@@ -67,6 +74,23 @@ function resolveAuditClientType(request: IWalnutAdminExpressRequest): IWalnutAdm
 }
 
 /**
+ * 同一请求可能被 auth guard（失败）与 AuthLog interceptor（成功 / 失败 tap）各调一次
+ * `recordAuth` —— 审计侧的历史行为保持不变；**指标每请求只计一次**，避免失败登录被
+ * 双计成 2 次（R3-B0 的「不双计」口径）。WeakSet 不持有 request 引用，请求结束即可回收。
+ */
+const loginMetricRequests = new WeakSet<object>()
+
+/**
+ * handler 内 catch 业务失败、但仍正常返回（HTTP 200）的端点专用（OAuth 回调返回静态
+ * 结果页、真实结果走 SSE）。interceptor 的 `tap.next` 只看「handler 是否正常返回」，
+ * 否则会把这种失败记成 `result="success"`。
+ *
+ * 标记按 request 保存（失败是粘性的：后续同一请求的任何记录都按失败计），WeakMap 不持有
+ * request 引用，请求结束即可回收。
+ */
+const forcedAuthLogFailures = new WeakMap<object, string>()
+
+/**
  * SysLogAuthSharedService
  *
  * Provides shared auth log functionality for cross-module use.
@@ -74,13 +98,25 @@ function resolveAuditClientType(request: IWalnutAdminExpressRequest): IWalnutAdm
  */
 @Injectable()
 export class SysLogAuthSharedService {
+  private readonly logger = new Logger(SysLogAuthSharedService.name)
+
   constructor(
     private readonly reflector: Reflector,
     private readonly logAuthRepoService: SysLogAuthRepoService,
     private readonly sharedIpService: SharedIpService,
     @Inject(WALNUT_ADMIN_SYSTEM_FAILED_LOGIN_RISK_COLLECTOR)
     private readonly failedLoginRiskService: IWalnutAdminSystemFailedLoginRiskCollector,
+    @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {}
+
+  /**
+   * handler 在 catch 里吞掉业务失败（响应仍是 200 结果页）时调用：让随后到来的
+   * `recordAuth({ success: true })`（interceptor 的 `tap.next`）按 failure 记账，
+   * 指标与审计同时纠正。
+   */
+  markAuthLogFailure(request: IWalnutAdminExpressRequest, errI18nMsg: string): void {
+    forcedAuthLogFailures.set(request, errI18nMsg)
+  }
 
   /**
    * Get the actual auth log type
@@ -137,18 +173,53 @@ export class SysLogAuthSharedService {
     deviceId: string
     success: boolean
     errI18nMsg?: string
+    /** 见 ISystemFailedLoginRiskPayload；只有 auth guard 的凭据校验失败传 true */
+    countTowardsIdentifierLock?: boolean
   }) {
     const { request, authType, identifier, deviceId, success, errI18nMsg } = payload
+    const { countTowardsIdentifierLock } = payload
+
+    // handler 已判定失败（OAuth callback 在 catch 里打标记）：即使 interceptor 按
+    // 「handler 正常返回」传 success=true，本条也必须记成 failure。
+    const forcedFailureMsg = forcedAuthLogFailures.get(request)
+    const forcedByHandler = forcedFailureMsg !== undefined
+    const effectiveSuccess = success && !forcedByHandler
+    const effectiveErrI18nMsg = errI18nMsg ?? forcedFailureMsg
 
     const i18n = I18nContext.current()!
     const msg = String(
-      success
+      effectiveSuccess
         ? i18n.t('response.20000')
-        : i18n.t(errI18nMsg ?? this.getRawErrorMessage(authType, request)),
+        : i18n.t(effectiveErrI18nMsg ?? this.getRawErrorMessage(authType, request)),
     )
 
-    const location = await this.sharedIpService.getLocationFromBaidu(request.realIp)
     const clientType = resolveAuditClientType(request)
+
+    // R3-B0：登录尝试指标 —— method / realm / client_type / result 四个受控标签。
+    // 放在地理查询与落库之前：geo 旁路（AK 缺失 / 上游 50302）或审计写失败都不应让
+    // 指标丢样本；同一请求只计一次，先记录的失败会压住 interceptor 后到的 success。
+    if (!loginMetricRequests.has(request)) {
+      loginMetricRequests.add(request)
+      this.authMetrics?.recordLoginAttempt({
+        method: this.getPayloadAuthType(authType, request),
+        realm: request.user?.realm ?? getRealmByClientType(clientType),
+        clientType,
+        success: effectiveSuccess,
+      })
+    }
+
+    // 地理查询是审计的**装饰字段**，不是登录结果的一部分：失败返回 null，
+    // 不阻断审计落库与失败风控（否则登录样本会静默归零）。
+    let location: string | null = null
+    try {
+      location = await this.sharedIpService.getLocationFromBaidu(request.realIp)
+    } catch (error) {
+      this.logger.warn(
+        `getLocationFromBaidu skipped for auth log (location=null): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    }
 
     await this.logAuthRepoService.create({
       ip: request.realIp,
@@ -172,20 +243,22 @@ export class SysLogAuthSharedService {
       clientType,
       realm: request.user?.realm ?? getRealmByClientType(clientType),
 
-      success,
+      success: effectiveSuccess,
       msg,
 
       type: this.getPayloadAuthType(authType, request),
     })
 
-    // Collect failed login risk only for failed authentication
-    if (!success) {
+    // Collect failed login risk only for failed authentication.
+    // handler 内已显式采集过（OAuth catch 的 fire-and-forget）时不再重复采集。
+    if (!effectiveSuccess && !forcedByHandler) {
       await this.failedLoginRiskService.collect({
         deviceId,
         identifier,
         ip: request.realIp,
         reason: msg,
         loginType: authType,
+        countTowardsIdentifierLock,
       })
     }
   }

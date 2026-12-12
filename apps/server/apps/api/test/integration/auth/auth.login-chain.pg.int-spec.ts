@@ -966,7 +966,7 @@ describe('B7c auth login chain (on real PG)', () => {
         sessionId,
         pgDataSource.manager,
       )
-      await mfaCache.setVerifiedCache(userId, deviceId)
+      await mfaCache.setVerifiedCache(userId, deviceId, sessionId)
       // verifyMfaStatus 必须先消费一次性第二因子 ticket（绑定/注册成功才签发）
       await mfaCache.setVerificationTicket(userId, deviceId, sessionId)
 

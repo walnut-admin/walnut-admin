@@ -81,6 +81,20 @@ export class SysUserIdentityRepositoryService {
     return this.getRepository(em).findOne({ where: { type, purpose, valueHash } })
   }
 
+  /**
+   * 同一 (type, purpose, value_hash) 的全部行 —— 数据完整性审计用。
+   * `uq_identity_login_hash`（179349）落地后正常最多 1 行；多于 1 行是历史脏数据，
+   * 登录链必须失败告警（50001），不能静默挑一个。
+   */
+  async findManyByValueHash(
+    type: IWalnutAdminConstSysUserIdentityType,
+    purpose: IWalnutAdminConstSysUserIdentityPurpose,
+    valueHash: string,
+    em?: EntityManager,
+  ) {
+    return this.getRepository(em).find({ where: { type, purpose, valueHash } })
+  }
+
   // Create identity
   async createIdentity(payload: Partial<SysUserIdentityEntity>, em?: EntityManager) {
     const repository = this.getRepository(em)

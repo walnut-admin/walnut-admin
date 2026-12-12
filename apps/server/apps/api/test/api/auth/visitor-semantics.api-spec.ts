@@ -211,7 +211,7 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
     expect(bodyOf(writeRes).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
   })
 
-  it('visitor-only：设备列表 / 当前用户 / 历史用户 → 40105（设备隐私反查不对游客开放）', async () => {
+  it('visitor-only：设备 / 在线用户 / 登录日志 / 用户列表 / 宿主机指标 → 40105（隐私面不对游客开放）', async () => {
     // 本客户端的 deviceId 已在 beforeAll 经 /system/device/initial 登记，取行主键用于 :id
     const deviceRows: Array<{ id: string }> = await pg().query(
       'SELECT id FROM sys_device WHERE device_id = $1',
@@ -227,12 +227,38 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
     )
     expect(bodyOf(listRes).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
 
+    // 单台设备响应含 IP / 定位 / 硬件 PII —— 与 list 同口径 40105
+    const readRes = await visitorOnly.client.root(
+      'GET',
+      visitorOnly.client.apiPath(`/system/device/${deviceRowId}`),
+    )
+    expect(bodyOf(readRes).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+
     for (const suffix of ['current-active-user', 'history-users']) {
       const res = await visitorOnly.client.root(
         'GET',
         visitorOnly.client.apiPath(`/system/device/${deviceRowId}/${suffix}`),
       )
       expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+    }
+
+    // 全站在线用户（IP / 国家 / OS / 浏览器 / 当前路由）、全部登录日志（userName +
+    // identifier + IP）、用户列表：visitor 的只读白名单挡不住 `:list`，必须显式拒绝。
+    for (const url of ['/app/monitor/user/list', '/system/log/auth/list', '/system/user/list']) {
+      const res = await visitorOnly.client.root('POST', visitorOnly.client.apiPath(url), {})
+      expect(bodyOf(res).code, url).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+    }
+
+    // 宿主机 CPU / 内存 / OS / 磁盘 / 网卡信息：类级 root/developer 角色门之外再显式
+    // 加一层 visitor 语义闸（错误码固定 40105，不与角色门的 40106 混用）。
+    for (const metric of ['cpu', 'mem', 'os', 'sys', 'disk', 'battery', 'time', 'network']) {
+      const res = await visitorOnly.client.root(
+        'GET',
+        visitorOnly.client.apiPath(`/app/monitor/server/${metric}`),
+      )
+      expect(bodyOf(res).code, metric).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
+      )
     }
   })
 
@@ -242,6 +268,22 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
       expect.arrayContaining([SETTING_CREATE_PERMISSION, SETTING_LIST_PERMISSION]),
     )
     expect(payload.permissionMenuTree.length).toBeGreaterThan(0)
+
+    // 非 visitor-only（COMBINE visitor+developer）照常读单台设备：守卫只拒绝
+    // effective 集合恰好只有 visitor 的用户，业务角色不受影响
+    const businessDeviceRows: Array<{ id: string }> = await pg().query(
+      'SELECT id FROM sys_device WHERE device_id = $1',
+      [visitorPlusBusiness.client.deviceId],
+    )
+    const businessDeviceRowId = businessDeviceRows[0]?.id
+    if (businessDeviceRowId === undefined) throw new Error('business device row missing')
+    expectOk(
+      await visitorPlusBusiness.client.root(
+        'GET',
+        visitorPlusBusiness.client.apiPath(`/system/device/${businessDeviceRowId}`),
+      ),
+      'visitor+developer device read',
+    )
 
     // 业务角色写权限可用（developer 的 app:setting:create）
     const key = `visitor-test-${seed8}-biz`

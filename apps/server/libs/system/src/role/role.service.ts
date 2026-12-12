@@ -1,5 +1,6 @@
 import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
+import type { WalnutRealmWriteActor } from '../realm-write'
 import type { IRoleAuthorizationAuditSnapshot } from './role.audit'
 import { Injectable, Logger } from '@nestjs/common'
 import { ALSRequestService } from '@walnut-server/als'
@@ -10,8 +11,9 @@ import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 import { runAfterCommit } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { omitUndefined, retryAsync } from '@walnut-server/utils'
-import { Role } from '@walnut/contract'
+import { Realm, Role } from '@walnut/contract'
 import { DataScopeService } from '../data-scope/data-scope.service'
+import { assertRealmWriteAllowed } from '../realm-write'
 import {
   SysRoleDTOCreateRequest,
   SysRoleDTOListRequest,
@@ -43,13 +45,20 @@ export class SysRoleService {
 
   /**
    * @description create role (controller: create)
+   *
+   * `realm` 缺省 admin；非 admin 域（当前只有 app）只允许 root / 系统通道
+   * （`actor === undefined`）写入。判据在 service 层，控制器之外的内部调用同样受约束。
    */
-  async create(dto: SysRoleDTOCreateRequest, em?: EntityManager) {
+  async create(dto: SysRoleDTOCreateRequest, em?: EntityManager, actor?: WalnutRealmWriteActor) {
     // cannot create root/developer role
     if (dto.roleName === Role.ROOT || dto.roleName === Role.DEVELOPER) {
       throw new WalnutAdminExceptionBadRequest()
     }
-    return this.roleBasicRepo.create(dto, em)
+
+    const realm = dto.realm ?? Realm.ADMIN
+    assertRealmWriteAllowed(actor, realm)
+
+    return this.roleBasicRepo.create({ ...dto, realm }, em)
   }
 
   /**

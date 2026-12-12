@@ -5,7 +5,11 @@ import * as process from 'node:process'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
@@ -142,7 +146,7 @@ describe('真实数据只读 suite：菜单 / 字典 / 国际化 / 区划 / 角�
     if (api !== undefined && fixture !== null) {
       await cleanupAreaFixture()
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }

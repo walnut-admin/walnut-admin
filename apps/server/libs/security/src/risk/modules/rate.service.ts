@@ -3,6 +3,7 @@ import { SharedBLPathService } from '@walnut-server/blpath'
 import { AppTechRedisService } from '@walnut-server/cache'
 import { SharedIpService } from '@walnut-server/ip'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
+import { digestLogIdentifier } from '@walnut-server/utils/mask'
 import isNil from 'lodash/isNil.js'
 import {
   calcScoreAndLevel,
@@ -300,7 +301,7 @@ export class SecurityRiskRateService {
 
     if (hit) {
       this.logger.warn(
-        `Rate limit hit - ${type}:${identifier}, ` +
+        `Rate limit hit - ${type}:${digestLogIdentifier(identifier)}, ` +
           `current=${current}, threshold=${threshold}, ` +
           `window=${windowMinutes}m`,
       )

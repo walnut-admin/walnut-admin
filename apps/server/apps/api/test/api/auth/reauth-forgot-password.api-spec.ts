@@ -5,6 +5,7 @@ import * as opaque from '@serenity-kit/opaque'
 import { AppTechCacheVerifyCodeService } from '@walnut-server/cache'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
+import { generate } from 'otplib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
@@ -103,7 +104,7 @@ describe('F 段：再认证功能开关 / OTP 通道 / 设备绑定 / 限流', (
     await other.seedMfaVerifiedCache(noIdentityFixture.userId)
   })
 
-  it('功能开关：app.auth.opaque.authEnable=0 → reauth/start / reauth/otp/send 50301', async () => {
+  it('功能开关：app.auth.opaque.authEnable=0 → 口令 reauth 50301；OTP reauth 不受 OPAQUE 开关影响', async () => {
     const restore = await overrideAppSettings(app, {
       'app.auth.opaque': JSON.stringify({ authEnable: 0 }),
     })
@@ -115,12 +116,12 @@ describe('F 段：再认证功能开关 / OTP 通道 / 设备绑定 / 限流', (
         WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN,
       )
 
+      // OPAQUE 关闭 + email 开启：OTP reauth 必须仍可用（否则 MFA 首绑死锁）
       const sendRes = await api.root('POST', api.apiPath('/auth/opaque/user/reauth/otp/send'), {
         type: 'email',
       })
-      expect(bodyOf(sendRes).code).toBe(
-        WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN,
-      )
+      expectOk(sendRes, 'reauth otp send with opaque disabled')
+      expect(bodyOf<boolean>(sendRes).data).toBe(true)
     } finally {
       await restore()
     }
@@ -183,6 +184,94 @@ describe('F 段：再认证功能开关 / OTP 通道 / 设备绑定 / 限流', (
     })
     expectOk(registerStart, 'register/start with reauth ticket')
     expect(typeof bodyOf<string>(registerStart).data).toBe('string')
+  })
+
+  it('OPAQUE 关闭 + OTP-only 登录 → reauth/otp 取票 → MFA 首绑成功（P2-4 不死锁）', async () => {
+    const otpApi = await WalnutApiClient.create(app)
+    deviceIds.push(otpApi.deviceId)
+
+    const restore = await overrideAppSettings(app, {
+      // OPAQUE 总开关关闭：口令 reauth 不可用；OTP 通道保持开启
+      'app.auth.opaque': JSON.stringify({ authEnable: 0 }),
+      'app.auth.email': JSON.stringify({
+        authEnable: 1,
+        sendEnable: 1,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 10,
+        sendTtl: 600,
+        newUserSignup: 1,
+      }),
+    })
+
+    try {
+      // 1. OTP-only 登录（OPAQUE 关闭时这是唯一登录腿）
+      const loginSend = await otpApi.anon('POST', otpApi.apiPath('/auth/otp/send'), {
+        type: 'email',
+        identifier: email,
+      })
+      expectOk(loginSend, 'otp login send')
+
+      const loginCode = await verifyCodeService.getVerifyCodeForVisitorCache(email, 'login')
+      expect(String(loginCode)).toMatch(/^\d{6}$/)
+
+      const loginVerify = await otpApi.anon('POST', otpApi.apiPath('/auth/otp/verify'), {
+        type: 'email',
+        identifier: email,
+        verifyCode: String(loginCode),
+      })
+      expectOk(loginVerify, 'otp login verify')
+      const loginData = bodyOf<{ accessToken: string; sessionKey: string }>(loginVerify).data
+      otpApi.setAuth({
+        userId: fixture.userId,
+        userName: fixture.userName,
+        accessToken: loginData.accessToken,
+        sessionKey: loginData.sessionKey,
+      })
+
+      // 2. reauth/otp 取 MFA_ENROLL ticket（不再被 OPAQUE authEnable 拦）
+      const reauthSend = await otpApi.root(
+        'POST',
+        otpApi.apiPath('/auth/opaque/user/reauth/otp/send'),
+        { type: 'email' },
+      )
+      expectOk(reauthSend, 'reauth otp send with opaque disabled')
+
+      const reauthCode = await verifyCodeService.getVerifyCodeForAuthUserCache(
+        fixture.userId,
+        email,
+        RESET_PURPOSE,
+      )
+      expect(String(reauthCode)).toMatch(/^\d{6}$/)
+
+      const reauthVerify = await otpApi.root(
+        'POST',
+        otpApi.apiPath('/auth/opaque/user/reauth/otp/verify'),
+        { type: 'email', verifyCode: String(reauthCode) },
+      )
+      expectOk(reauthVerify, 'reauth otp verify with opaque disabled')
+      const enrollTicket = bodyOf<{ reauthToken: string }>(reauthVerify).data.reauthToken
+      expect(enrollTicket).toMatch(/^[0-9a-f]{64}$/)
+
+      // 3. MFA 首绑（generate + bind 共用同一枚票）
+      const generated = await otpApi.root(
+        'POST',
+        otpApi.apiPath('/system/user/mfa/totp/generate'),
+        { reauthToken: enrollTicket },
+      )
+      expectOk(generated, 'totp generate after otp-only login')
+      const { secret, totpId } = bodyOf<{ secret: string; totpId: string }>(generated).data
+
+      const bind = await otpApi.root('POST', otpApi.apiPath('/system/user/mfa/totp/bind'), {
+        name: 'otp-only-mfa',
+        code: await generate({ strategy: 'totp', secret }),
+        tempTotpId: totpId,
+        reauthToken: enrollTicket,
+      })
+      expectOk(bind, 'totp bind after otp-only login')
+    } finally {
+      await restore()
+    }
   })
 
   it('ticket 绑定设备：A 设备取得的 ticket 在 B 设备使用 → 40103', async () => {

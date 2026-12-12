@@ -7,6 +7,7 @@ import { registerAfterCommitHook } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions'
 
 import type { IIdentityMfaPostVerification } from '../../identity.ports'
+import type { IIdentityMfaEnrollInput } from '../mfa.policy.service'
 import { WalnutAdminExceptionDataExists } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import isNil from 'lodash/isNil.js'
@@ -55,9 +56,22 @@ export class SysUserMfaTotpService {
   /**
    * generate TOTP secret and QR code
    */
-  async generateTotp(userId: string, deviceId: string, em?: EntityManager) {
-    // -A：已配置 MFA 的账号变更凭据必须先证明既有因子
-    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, em)
+  async generateTotp(
+    userId: string,
+    deviceId: string,
+    enroll: IIdentityMfaEnrollInput,
+    em?: EntityManager,
+  ) {
+    // 首绑/换绑统一先验一次性再认证 ticket（旧口令或 OTP）——
+    // 只有第一因子 AT 不能自绑第二因子；已配置账号继续走 verified/trusted 判据。
+    await this.mfaPolicyService.assertCanEnrollFactors(
+      userId,
+      deviceId,
+      enroll.sessionId,
+      enroll.reauthToken,
+      'assert',
+      em,
+    )
 
     const user = await this.userRepo.findUserByUserId(userId, em)
 
@@ -113,10 +127,19 @@ export class SysUserMfaTotpService {
     userId: string,
     deviceId: string,
     dto: SysUserMfaBindTotpDTO,
+    enroll: IIdentityMfaEnrollInput,
     em?: EntityManager,
-    sessionId?: string,
   ) {
-    const { firstSetup } = await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, em)
+    // 先只验票不消费：用户输错一次 6 位码不应把整条再认证证明烧掉（票仍可在 TTL 内重试）。
+    // 票在**写因子之前**才原子消费 —— 失败路径不产生副作用。
+    await this.mfaPolicyService.assertCanEnrollFactors(
+      userId,
+      deviceId,
+      enroll.sessionId,
+      enroll.reauthToken,
+      'assert',
+      em,
+    )
 
     const [cachedUserId, cachedDeviceId] = dto.tempTotpId.split(',')
 
@@ -155,6 +178,16 @@ export class SysUserMfaTotpService {
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.verifyCodeError' })
     }
 
+    // 验证码已通过：finish 腿原子消费 MFA_ENROLL ticket（无票/票已用 ⇒ 40103）
+    const { firstSetup } = await this.mfaPolicyService.assertCanEnrollFactors(
+      userId,
+      deviceId,
+      enroll.sessionId,
+      enroll.reauthToken,
+      'consume',
+      em,
+    )
+
     // generate backup codes
     const backupCodes = this.sysUserMfaDeviceHelperService.generateBackupCodes(10)
 
@@ -181,9 +214,9 @@ export class SysUserMfaTotpService {
     )
 
     // / -A：ticket 只服务于**首次开启**的收尾；已配置账号换绑不签发
-    if (firstSetup && !isNil(sessionId) && sessionId !== '') {
+    if (firstSetup && !isNil(enroll.sessionId) && enroll.sessionId !== '') {
       registerAfterCommitHook(async () => {
-        await this.cacheMfaService.setVerificationTicket(userId, deviceId, sessionId)
+        await this.cacheMfaService.setVerificationTicket(userId, deviceId, enroll.sessionId)
       })
     }
 
@@ -249,6 +282,25 @@ export class SysUserMfaTotpService {
     // update last used time（TOTP 与备用码两条成功路径共用）
     totpDevice.lastUsedAt = new Date()
     await this.sysUserMfaRepo.saveMfa(totpDevice, em)
+
+    // 最后一枚备用码被消费会把 totp 行停用 —— 账号级 mfa_setup 必须在
+    // 同一事务立即回落，不能等到日 cron（否则出现「mfa_setup=true + 零启用因子」）。
+    if (!totpDevice.status) {
+      await this.syncMfaSetupIfNoEnabledFactor(userId, em)
+    }
+  }
+
+  /**
+   * 账号级 `mfa_setup` 跟随因子状态收敛：没有启用中的因子时立即置 false。
+   * 与 cron 的 `COUNT(DISTINCT type)` 判据同源；`em` 为空时也走同一（连接级）manager，
+   * 事务路径由调用方透传，保证「因子停用 + 账号标志」同提交/回滚。
+   */
+  private async syncMfaSetupIfNoEnabledFactor(userId: string, em?: EntityManager) {
+    const enabledTypeCount = await this.sysUserMfaRepo.countEnabledMfaTypesByUserId(userId, em)
+
+    if (enabledTypeCount === 0) {
+      await this.userRepo.findUserByIdAndUpdate(userId, { mfaSetup: false }, em)
+    }
   }
 
   /**
@@ -340,10 +392,9 @@ export class SysUserMfaTotpService {
   }
 
   /**
-   * TODO 伪需求 不存在解绑 只存在禁用和重新绑定 unbind TOTP device（备用码随 totp 行同删，无第二行）②：同一事务里回落账号级 `sys_user.mfa_setup`。此前 unbind 只删
-   * `sys_user_mfa` 行，标志等 cron（`updateMfaSetupStatusForCronJob`）收敛 —— 中间窗口
-   * 里 mfa.guard 的 闸门仍读登录时固化的 payload / 库里的 true，与「已解绑」的事实
-   * 不一致。写腿与 `/auth/mfa/verify` 置 true 的那条同源（`findUserByIdAndUpdate`，即 `SysUserSharedService.updateMfaStatus` 的实现）。
+   * 解绑 TOTP（删 totp 行，备用码随行同删）：`bindTotp` 对既有行会拒绝，因此解绑是
+   * 换绑的前置；禁用（`updateStatus(false)`）只临时关闭因子。只有显式解绑才在同一
+   * 事务里把账号级 `mfa_setup` 立即回落 false（cron 只做最终收敛）。
    */
   async unbindTotp(userId: string, deviceId: string, em?: EntityManager) {
     // -A：已配置 MFA 的账号解绑必须先证明既有因子（否则第一因子 AT 可清掉第二因子）
@@ -374,6 +425,11 @@ export class SysUserMfaTotpService {
 
     if (!result) {
       throw new WalnutAdminExceptionDataNotFound()
+    }
+
+    // 停用方向：若这是最后一个启用因子，账号级标志同事务回落（启用方向由 cron/verify 收口）
+    if (!status) {
+      await this.syncMfaSetupIfNoEnabledFactor(userId, em)
     }
 
     return true

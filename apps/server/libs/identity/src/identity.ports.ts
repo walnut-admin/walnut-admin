@@ -66,6 +66,36 @@ export interface IIdentityMfaPostVerification {
   ) => Promise<IIdentityMfaPostVerificationResult>
 }
 
+// ─── MFA 首次绑定 / 换绑的再认证证明（auth/modules/password/auth-password.service）──
+
+/**
+ * MFA 因子变更（首次绑定 / 换绑）的**再认证证明**端口。
+ *
+ * 判据来自 Auth 内核审计（MFA 再认证）：只拿第一因子 AT 的调用者不得自绑第二因子。
+ * ticket 由 auth 的 `reauth/start|finish`（旧口令）或 `reauth/otp/send|verify`
+ * 签发，绑定 userId + deviceId + AT 的 sid；`assert` 只验不消费（start 腿，
+ * 客户端可以重试同一条证明），`consume` 原子消费（finish 腿，一枚票只完成一次绑定）。
+ * 两个方法失败都抛 40103（auth 侧统一口径，不在 identity 里区分票据状态）。
+ */
+export const WALNUT_ADMIN_IDENTITY_MFA_ENROLL_PROOF = Symbol(
+  'WALNUT_ADMIN_IDENTITY_MFA_ENROLL_PROOF',
+)
+
+export interface IIdentityMfaEnrollProof {
+  assertEnrollTicket: (
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    token: string,
+  ) => Promise<void>
+  consumeEnrollTicket: (
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    token: string,
+  ) => Promise<void>
+}
+
 // ─── 设备踢下线（auth/modules/signout/signout.service 的 user-kick-other 分支）────
 
 /** user_device.forceQuit 只走 user-kick-other 一种触发因，按窄形状收口 */

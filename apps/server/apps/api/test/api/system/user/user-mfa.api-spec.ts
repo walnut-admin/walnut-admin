@@ -7,7 +7,12 @@ import { generate } from 'otplib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  obtainOpaqueReauthTicket,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
@@ -41,6 +46,15 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
   let tempTotpId = ''
   /** bind 响应里只明文返回一次的备用码（verify 回落通道用） */
   let backupCodes: string[] = []
+  /** 再认证票据：generate 与 bind 共用（start 只验、写因子前才消费） */
+  let enrollTicket = ''
+  /** WebAuthn options 与 register/verify 共用的票（verify 失败不消费） */
+  let webauthnTicket = ''
+
+  async function freshEnrollTicket() {
+    if (fixture === null) throw new Error('fixture 未初始化')
+    return obtainOpaqueReauthTicket(api, app, fixture)
+  }
 
   beforeAll(async () => {
     app = await createApiApp()
@@ -51,13 +65,14 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    enrollTicket = await freshEnrollTicket()
   })
 
   afterAll(async () => {
     if (api !== undefined && fixture !== null) {
       await api.pgDataSource.query('DELETE FROM sys_user_mfa WHERE user_id = $1', [fixture.userId])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }
@@ -74,7 +89,9 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
   })
 
   it('totp generate → 真 secret + qrCode data URL + totpId=`userId,deviceId`', async () => {
-    const res = await api.root('POST', api.apiPath('/system/user/mfa/totp/generate'))
+    const res = await api.root('POST', api.apiPath('/system/user/mfa/totp/generate'), {
+      reauthToken: enrollTicket,
+    })
     expectOk(res, 'totp generate')
 
     const data = bodyOf<GenerateTotpResponse>(res).data
@@ -94,6 +111,7 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
       name: 'mfa-spec',
       code: token,
       tempTotpId: 'wrong,user',
+      reauthToken: enrollTicket,
     })
     expect(bodyOf(badTempId).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
@@ -101,6 +119,7 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
       name: 'mfa-spec',
       code: '000000',
       tempTotpId,
+      reauthToken: enrollTicket,
     })
     expect(bodyOf(badCode).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
@@ -108,6 +127,7 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
       name: 'mfa-spec',
       code: token,
       tempTotpId,
+      reauthToken: enrollTicket,
     })
     expectOk(bindRes, 'totp bind')
     backupCodes = bodyOf<{ backupCodes: string[] }>(bindRes).data.backupCodes
@@ -126,14 +146,18 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
   })
 
   it('bind 重复 → 40000 alreadyBound；generate 重入 → 40001 DataExists（活动 totp 行在场）', async () => {
+    // 每次操作都是独立的 MFA_ENROLL 证明（上一枚已在成功 bind 时消费）
     const rebind = await api.root('POST', api.apiPath('/system/user/mfa/totp/bind'), {
       name: 'mfa-spec',
       code: '123456',
       tempTotpId,
+      reauthToken: await freshEnrollTicket(),
     })
     expect(bodyOf(rebind).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
-    const regen = await api.root('POST', api.apiPath('/system/user/mfa/totp/generate'))
+    const regen = await api.root('POST', api.apiPath('/system/user/mfa/totp/generate'), {
+      reauthToken: await freshEnrollTicket(),
+    })
     expect(bodyOf(regen).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_EXISTS)
   })
 
@@ -238,14 +262,14 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
     }
   })
 
-  it('status 开关：false → true 落库；非活动 totp 不算 verified 通道（security-tab2 对拍）', async () => {
+  it('status 开关：false → true 落库；非活动 totp 不算 verified 通道（mfa-status 对拍）', async () => {
     const disable = await api.root('PUT', api.apiPath('/system/user/mfa/totp/status'), {
       status: false,
     })
     expectOk(disable, 'totp status disable')
 
-    let tab2 = await api.root('GET', api.apiPath('/system/user/me/security-tab2'))
-    expect(bodyOf<{ totp: { status: boolean; verified: boolean } }>(tab2).data.totp).toEqual({
+    let mfaStatus = await api.root('GET', api.apiPath('/system/user/me/mfa-status'))
+    expect(bodyOf<{ totp: { status: boolean; verified: boolean } }>(mfaStatus).data.totp).toEqual({
       status: false,
       verified: true,
     })
@@ -255,14 +279,14 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
     })
     expectOk(enable, 'totp status enable')
 
-    tab2 = await api.root('GET', api.apiPath('/system/user/me/security-tab2'))
-    expect(bodyOf<{ totp: { status: boolean; verified: boolean } }>(tab2).data.totp).toEqual({
+    mfaStatus = await api.root('GET', api.apiPath('/system/user/me/mfa-status'))
+    expect(bodyOf<{ totp: { status: boolean; verified: boolean } }>(mfaStatus).data.totp).toEqual({
       status: true,
       verified: true,
     })
   })
 
-  it('unbind → 删行；再 unbind → 40401；security-tab2 回全关', async () => {
+  it('unbind → 删行；再 unbind → 40401；mfa-status 回全关', async () => {
     const unbindRes = await api.root('DELETE', api.apiPath('/system/user/mfa/totp/unbind'))
     expectOk(unbindRes, 'totp unbind')
     expect(bodyOf<boolean>(unbindRes).data).toBe(true)
@@ -283,16 +307,18 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
     const reunbind = await api.root('DELETE', api.apiPath('/system/user/mfa/totp/unbind'))
     expect(bodyOf(reunbind).code).toBe(WalnutAdminConstAppResponseCode.NOT_FOUND_DATA_NOT_FOUND)
 
-    const tab2 = await api.root('GET', api.apiPath('/system/user/me/security-tab2'))
-    expect(bodyOf<{ totp: { status: boolean; verified: boolean } }>(tab2).data.totp).toEqual({
+    const mfaStatus = await api.root('GET', api.apiPath('/system/user/me/mfa-status'))
+    expect(bodyOf<{ totp: { status: boolean; verified: boolean } }>(mfaStatus).data.totp).toEqual({
       status: false,
       verified: false,
     })
   })
 
   it('webauthn register/options → 公钥注册选项形状（rp/user/challenge/algorithms）', async () => {
+    webauthnTicket = await freshEnrollTicket()
     const res = await api.root('POST', api.apiPath('/system/user/mfa/webauthn/register/options'), {
       name: `webauthn-spec-${seed8}`,
+      reauthToken: webauthnTicket,
     })
     expectOk(res, 'webauthn register options')
 
@@ -338,6 +364,8 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
       {
         name: 'webauthn-spec',
         response: {},
+        // 上例的票只 assert（未消费）：malformed response 在消费之前就失败
+        reauthToken: webauthnTicket,
       },
     )
     // 上例 register/options 的 challenge 还在 30s TTL 内 → 过了 nil 检查，malformed

@@ -81,8 +81,6 @@ export class SysUserDTOBase extends WalnutAdminCommonBasicModel {
       title: 'avatar',
       description: 'maybe a transform in the future',
     },
-    // TODO add oss prefix
-    transformOptions: {},
   })
   avatar: string
 

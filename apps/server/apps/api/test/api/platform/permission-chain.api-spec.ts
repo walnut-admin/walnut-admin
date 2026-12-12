@@ -20,6 +20,7 @@ import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
 import {
   attemptHttpOpaqueLogin,
+  cleanupRootUserFixture,
   performHttpOpaqueLogin,
   registerRootUserFixture,
   WALNUT_DEFAULT_VISITOR_ROLE_UUID,
@@ -236,7 +237,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
         await admin.pgDataSource.query('DELETE FROM sys_deleted WHERE deleted_id = $1', [demoId])
       }
       await admin.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [rootFixture.userId])
-      await admin.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [rootFixture.roleId])
+      await cleanupRootUserFixture(admin.pgDataSource, rootFixture)
       await cleanupPermissionChainSeed(
         admin,
         [seedFixture, seed2Fixture, seed3Fixture, seedVisitorFixture].filter(

@@ -14,6 +14,14 @@ import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
 import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
+import {
+  DEFERRED_HANDLERS,
+  EXECUTED_SCOPES,
+  findPreemptionCodeViolations,
+  PARAM_VALUES,
+  PREEMPTION_CODES,
+} from './authorization-matrix.expectations'
+import { concreteAuthorizationPath, scanAuthorizationMatrix } from './authorization-matrix.scan'
 
 /**
  * F 段：授权矩阵（account-matrix 固定账号 + 真实 HTTP）。
@@ -50,9 +58,11 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
   let wildcardRoleId = ''
   let starRoleId = ''
   let exactRoleId = ''
+  let bareRoleId = ''
   let wildUser: WalnutRootUserFixture
   let starUser: WalnutRootUserFixture
   let exactUser: WalnutRootUserFixture
+  let bareUser: WalnutRootUserFixture
 
   async function insertMenu(permission: string | null, type: 'catalog' | 'element', name: string) {
     const id = randomUUID()
@@ -207,10 +217,13 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
     wildcardRoleId = await insertRole(`it-authz-wild-${seed8}`, [wildcardMenuId])
     starRoleId = await insertRole(`it-authz-star-${seed8}`, [starMenuId])
     exactRoleId = await insertRole(`it-authz-exact-${seed8}`, [exactMenuId])
+    // least-privilege actor：角色存在但**没有任何菜单/权限**（非 visitor，避免只读白名单）
+    bareRoleId = await insertRole(`it-authz-bare-${seed8}`, [])
 
     wildUser = await createUserWithRole('wild', wildcardRoleId)
     starUser = await createUserWithRole('star', starRoleId)
     exactUser = await createUserWithRole('exact', exactRoleId)
+    bareUser = await createUserWithRole('bare', bareRoleId)
   })
 
   it('root 短路：角色/菜单/设备/用户代表端点全部 20000', async () => {
@@ -275,15 +288,26 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
 
     await loginAs(clientB, matrix.accounts.visitorOnly)
 
-    // 只读端点：跨菜单的 :list / :read 都放行（visitor = 全页面可见 + 只读）
-    expectOk(
-      await clientB.root('POST', clientB.apiPath('/system/user/list'), {}),
-      'visitor user list',
+    // 只读端点：跨菜单的 :read 放行（visitor = 全页面可见 + 只读）；
+    // 用户列表是管理面账号清单，已显式挂 VisitorDeny → 40105。
+    const userList = await clientB.root('POST', clientB.apiPath('/system/user/list'), {})
+    expect(bodyOf(userList).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+
+    // 数据权限：visitor 固定 SELF —— 读**自己**详情放行且返回本人；
+    // 读**他人**详情必须按「行不存在」40401 收口，不能只凭 `system:user:read` 看到全量账号。
+    // 只断言 code 会放过「read 缺少行级 scope」的回归。
+    const selfRead = await clientB.root(
+      'GET',
+      clientB.apiPath(`/system/user/${matrix.accounts.visitorOnly.userId}`),
     )
-    expectOk(
-      await clientB.root('GET', clientB.apiPath(`/system/user/${matrix.accounts.admin.userId}`)),
-      'visitor user read',
+    expectOk(selfRead, 'visitor read self')
+    expect(bodyOf<{ id: string }>(selfRead).data.id).toBe(matrix.accounts.visitorOnly.userId)
+
+    const otherRead = await clientB.root(
+      'GET',
+      clientB.apiPath(`/system/user/${matrix.accounts.admin.userId}`),
     )
+    expect(bodyOf(otherRead).code).toBe(WalnutAdminConstAppResponseCode.NOT_FOUND_DATA_NOT_FOUND)
     expectOk(
       await clientB.root('POST', clientB.apiPath('/system/role/list'), {}),
       'visitor role list（跨菜单只读）',
@@ -421,5 +445,87 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
 
     const denied = await clientC.root('PUT', clientC.apiPath(`/app/demo/${randomUUID()}`), {})
     expect(bodyOf(denied).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+  })
+
+  /**
+   * 生成式矩阵（R2-B2）：执行作用域里每个 @HasPermission handler 对零权限 actor 必须
+   * 40105（同 handler 挂 @HasRole 时允许 40106；PREEMPTION_CODES 额外放行）；
+   * 公开/SSE 不执行；未执行作用域必须逐 handler 登记 DEFERRED。
+   */
+  async function expectMatrixRejects(scope: (typeof EXECUTED_SCOPES)[number]) {
+    // 执行期再兜一道：PREEMPTION_CODES 登记成功码（尤其 20000）会把「实际放行」
+    // 判成受控拒绝，矩阵在架构门禁之外也不允许这种假绿。
+    const preemptionViolations = findPreemptionCodeViolations(PREEMPTION_CODES)
+    expect(
+      preemptionViolations,
+      `PREEMPTION_CODES 含非法码，矩阵会把放行判绿：\n${preemptionViolations.join('\n')}`,
+    ).toEqual([])
+
+    const cases = scanAuthorizationMatrix().filter(
+      (item) => item.scope === scope && !item.isPublic && !item.isStream,
+    )
+
+    expect(cases.length, `${scope} 作用域扫描面为空`).toBeGreaterThan(0)
+
+    await loginAs(clientB, bareUser)
+
+    const failures: string[] = []
+
+    for (const item of cases) {
+      const paramValues = PARAM_VALUES[item.handler] ?? {}
+      const path = concreteAuthorizationPath(
+        item.path,
+        (param) => paramValues[param] ?? randomUUID(),
+      )
+      const body = item.verb === 'GET' || item.verb === 'DELETE' ? undefined : {}
+      const response = await clientB.root(item.verb, clientB.apiPath(path), body)
+      const { code } = bodyOf(response)
+
+      const allowed = new Set<number>([
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
+        ...(item.hasRole ? [WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION] : []),
+        ...(PREEMPTION_CODES[item.handler]?.codes ?? []),
+      ])
+
+      if (!allowed.has(code)) {
+        failures.push(
+          `${item.handler} ${item.verb} ${path}（perm=${item.permission.join('|')}）→ ${code}`,
+        )
+      }
+    }
+
+    expect(
+      failures,
+      [
+        `以下 ${scope} 作用域的 @HasPermission handler 对零权限 actor 没有返回受控拒绝：`,
+        ...failures,
+      ].join('\n'),
+    ).toEqual([])
+  }
+
+  it('生成式授权矩阵（auth-system）：每个 @HasPermission handler 对零权限 actor 必须拒绝', async () => {
+    await expectMatrixRejects('auth-system')
+  })
+
+  it('生成式授权矩阵（app-domain）：每个 @HasPermission handler 对零权限 actor 必须拒绝', async () => {
+    await expectMatrixRejects('app-domain')
+  })
+
+  it('延后登记与执行计划自洽（无重复 / 不指向已执行 handler）', () => {
+    const deferred = new Set(DEFERRED_HANDLERS.map((item) => item.handler))
+    expect(deferred.size).toBe(DEFERRED_HANDLERS.length)
+
+    const executedHandlers = new Set(
+      scanAuthorizationMatrix()
+        .filter(
+          (item) =>
+            (EXECUTED_SCOPES as readonly string[]).includes(item.scope) &&
+            !item.isPublic &&
+            !item.isStream,
+        )
+        .map((item) => item.handler),
+    )
+
+    expect(DEFERRED_HANDLERS.filter((item) => executedHandlers.has(item.handler))).toEqual([])
   })
 })

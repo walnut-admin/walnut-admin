@@ -6,7 +6,11 @@ import { AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
@@ -53,6 +57,9 @@ describe('D 段：system/log/auth list/delete/deleteMany（真实登录链自然
 
     // 成功行生产者：真实 opaque HTTP 登录
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
+    // verified 缓存按 (userId, deviceId, sid) 分键：必须先注入 AT 再 seed，
+    // 否则 helper 拿不到本会话 sid（会抛错，而不是种一条 guard 永远查不到的键）。
+    api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
 
     // 失败行生产者：未知 userName 的 login/start（受控 40103）—— login/start 是
@@ -94,7 +101,7 @@ describe('D 段：system/log/auth list/delete/deleteMany（真实登录链自然
         await redis.del(riskKeys)
       }
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId, unknownUserName)
     }

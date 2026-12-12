@@ -1,6 +1,7 @@
 import type { ApiPropertyOptions } from '@nestjs/swagger'
 
 import { ClientType } from '@walnut/contract'
+import { instanceToPlain, plainToInstance } from 'class-transformer'
 import { validateSync } from 'class-validator'
 import { describe, expect, it } from 'vitest'
 
@@ -197,6 +198,26 @@ describe('field 装饰器 optional 语义（boolean / enum）', () => {
     expect(swaggerMeta(RequiredBooleanDTO.prototype, 'value').required).not.toBe(false)
     expect(swaggerMeta(OptionalEnumDTO.prototype, 'value').required).toBe(false)
     expect(swaggerMeta(RequiredEnumDTO.prototype, 'value').required).not.toBe(false)
+  })
+
+  /**
+   * PATCH 三态：请求方向缺省键必须保持 `undefined`（不能物化成 null），
+   * 否则服务端无法区分「没传」与「显式清空」；响应方向仍把 undefined 写成 null。
+   */
+  it('boolean 请求变换保留 undefined（PATCH 三态），响应变换仍归一为 null', () => {
+    const omitted = plainToInstance(OptionalBooleanDTO, {}, { exposeUnsetFields: false })
+    expect(omitted.value).toBeUndefined()
+
+    const explicitNull = plainToInstance(
+      OptionalBooleanDTO,
+      { value: null },
+      { exposeUnsetFields: false },
+    )
+    expect(explicitNull.value).toBeNull()
+
+    expect(plainToInstance(OptionalBooleanDTO, { value: 'false' }).value).toBe(false)
+
+    expect(instanceToPlain(new OptionalBooleanDTO()).value).toBeNull()
   })
 })
 

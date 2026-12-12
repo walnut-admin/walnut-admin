@@ -9,14 +9,21 @@ import {
   AppErrorEntity,
   AppKeyBasicRepository,
   AppKeyEntity,
+  AppSettingBasicRepository,
 } from '@walnut-server/app-domain'
 
+import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
+import { WalnutAdminConstDataScope } from '@walnut-server/const/app/dataScope'
+import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
+import { WalnutModelName } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { SysUserEntity } from '@walnut-server/identity'
 import { SysDeletedEntity } from '@walnut-server/repository'
 import { SysDeletedService } from '@walnut-server/system'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { WALNUT_DEFAULT_VISITOR_ROLE_UUID } from '../../api/helpers/auth-login'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
 import { integrationDatabaseName } from '../helpers/integration.const'
 
@@ -192,13 +199,13 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
       // --- recover 跨 3 集合：注册表按 modelName 路由，原行回来且 uuid/时间戳形态正确 ---
       await withTx(async (em) => {
         await expect(
-          deletedService.recover({ id: demoSnapshot.id, deletedId: demo.id }, em),
+          deletedService.recover({ id: demoSnapshot.id, deletedId: demo.id }, user.id, em),
         ).resolves.toBe(true)
         await expect(
-          deletedService.recover({ id: errorSnapshot.id, deletedId: error.id }, em),
+          deletedService.recover({ id: errorSnapshot.id, deletedId: error.id }, user.id, em),
         ).resolves.toBe(true)
         await expect(
-          deletedService.recover({ id: keySnapshot.id, deletedId: key.id }, em),
+          deletedService.recover({ id: keySnapshot.id, deletedId: key.id }, user.id, em),
         ).resolves.toBe(true)
       }, true)
 
@@ -234,11 +241,12 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
   itSystem(
     'recover 全量回滚：第一步成功、第二步唯一约束冲突 → force-rollback 后无残留',
     async () => {
+      const actor = await insertFixtureUser()
       const first = await demoRepo.create(uniqueDemoPayload())
       const second = await demoRepo.create(uniqueDemoPayload())
 
-      await demoRepo.deleteSoftById(first.id, randomUUID())
-      await demoRepo.deleteSoftById(second.id, randomUUID())
+      await demoRepo.deleteSoftById(first.id, actor.id)
+      await demoRepo.deleteSoftById(second.id, actor.id)
 
       const firstSnapshot = await pgDataSource.manager.findOneByOrFail(SysDeletedEntity, {
         deletedId: first.id,
@@ -253,12 +261,12 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
       await withTx(async (em) => {
         // 第一步恢复成功（事务内可见）
         await expect(
-          deletedService.recover({ id: firstSnapshot.id, deletedId: first.id }, em),
+          deletedService.recover({ id: firstSnapshot.id, deletedId: first.id }, actor.id, em),
         ).resolves.toBe(true)
 
         // 第二步撞 demoString 唯一约束 → 受控 recoverFail
         await expect(
-          deletedService.recover({ id: secondSnapshot.id, deletedId: second.id }, em),
+          deletedService.recover({ id: secondSnapshot.id, deletedId: second.id }, actor.id, em),
         ).rejects.toThrow(WalnutAdminExceptionBadRequest)
       }, false)
 
@@ -279,9 +287,83 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
       ).not.toBeNull()
       expect(await demoRepo.readById(collision.id)).not.toBeNull()
 
-      // 清理：回收站两份快照 + 冲突行
+      // 清理：回收站两份快照 + 冲突行 + fixture 用户
       await deletedService.deleteRealMany([firstSnapshot.id, secondSnapshot.id])
       await pgDataSource.manager.delete(AppDemoEntity, { id: collision.id })
+      await pgDataSource.manager.delete(SysUserEntity, { id: actor.id })
+    },
+  )
+
+  itSystem(
+    'app_setting 恢复重跑 defaultRole 校验：脏快照（defaultRole=root）→ 40000，合法快照照常恢复',
+    async () => {
+      const user = await insertFixtureUser()
+      const settingRepo = app.get(AppSettingBasicRepository)
+      const safeRootId = WalnutAdminConstSafeRoleId[0]
+      if (safeRootId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
+
+      // —— 脏快照：defaultRole 指向 safe role（高角色提权链形态）——
+      const dirty = await settingRepo.create({
+        settingName: `recover-dirty-${randomUUID()}`,
+        settingKey: WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_ROLE,
+        settingValue: JSON.stringify({
+          scope: 'global',
+          globalValue: 'combinable',
+          localKey: 'roleMode',
+          defaultRole: safeRootId,
+        }),
+        settingType: 'functional',
+      })
+      await settingRepo.deleteSoftById(dirty.id, user.id)
+      const dirtySnapshot = await pgDataSource.manager.findOneByOrFail(SysDeletedEntity, {
+        deletedId: dirty.id,
+      })
+
+      await withTx(async (em) => {
+        await expect(
+          deletedService.recover({ id: dirtySnapshot.id, deletedId: dirty.id }, user.id, em),
+        ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
+      }, false)
+
+      // 拒绝发生在 insert 之前：原表没有恢复行，回收站快照仍在
+      const dirtyRows: Array<{ count: string }> = await pgDataSource.query(
+        'SELECT count(*)::text AS count FROM app_setting WHERE id = $1',
+        [dirty.id],
+      )
+      expect(dirtyRows[0]?.count).toBe('0')
+      expect(
+        await pgDataSource.manager.findOne(SysDeletedEntity, { where: { id: dirtySnapshot.id } }),
+      ).not.toBeNull()
+
+      // —— 合法快照（defaultRole=seed visitor）照常恢复 ——
+      const valid = await settingRepo.create({
+        settingName: `recover-valid-${randomUUID()}`,
+        settingKey: WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_ROLE,
+        settingValue: JSON.stringify({
+          scope: 'global',
+          globalValue: 'combinable',
+          localKey: 'roleMode',
+          defaultRole: WALNUT_DEFAULT_VISITOR_ROLE_UUID,
+        }),
+        settingType: 'functional',
+      })
+      await settingRepo.deleteSoftById(valid.id, user.id)
+      const validSnapshot = await pgDataSource.manager.findOneByOrFail(SysDeletedEntity, {
+        deletedId: valid.id,
+      })
+
+      await withTx(async (em) => {
+        await expect(
+          deletedService.recover({ id: validSnapshot.id, deletedId: valid.id }, user.id, em),
+        ).resolves.toBe(true)
+      }, true)
+
+      expect(await settingRepo.readById(valid.id)).not.toBeNull()
+
+      // 清理：恢复出来的行 + 脏快照 + 用户
+      await settingRepo.deleteRealById(valid.id)
+      await deletedService.deleteRealMany([dirtySnapshot.id])
+      await pgDataSource.manager.delete(SysUserEntity, { id: user.id })
     },
   )
 
@@ -331,13 +413,14 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
     '未注册 modelName → 受控 recoverFail（不再复刻动态模型的 MissingSchemaError）',
     async () => {
       const ghostId = randomUUID()
+      const ghostOwner = randomUUID()
       await pgDataSource.manager.insert(SysDeletedEntity, {
         id: randomUUID(),
         content: { spec: ghostId },
         modelName: 'GhostModel',
         collectionName: 'ghost_collection',
         deletedId: ghostId,
-        deletedBy: randomUUID(),
+        deletedBy: ghostOwner,
         logOperateId: null,
         deletedAt: new Date(),
       })
@@ -347,7 +430,7 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
 
       // 受控错误：errMsg 固定 recoverFail，_devMsg 指明未注册的 modelName
       const err = await deletedService
-        .recover({ id: ghost.id, deletedId: ghostId }, pgDataSource.manager)
+        .recover({ id: ghost.id, deletedId: ghostId }, ghostOwner, pgDataSource.manager)
         .then(() => null)
         .catch((e: WalnutAdminExceptionBadRequest) => e)
 
@@ -384,5 +467,189 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
       0,
     )
     expect(await pgDataSource.manager.count(AppErrorEntity, { where: { id: row.id } })).toBe(0)
+  })
+})
+
+/**
+ * R2 批次 B3：管理端 recover / deleteMany 的数据权限门（真实 PG + 真实 DataScopeService）。
+ * 规则：自己删的行放行；否则必须 ALL；SysUser 快照另限当前 realm 启用的 root/developer。
+ */
+describe('sys_deleted 管理端数据权限边界', () => {
+  let app2: INestApplication
+  let pg2: DataSource
+  let deletedService2: SysDeletedService
+  let als2: ALSRequestService
+
+  const prefix = `del-scope-${randomUUID().slice(0, 8)}`
+  const unique = (label: string) => `${prefix}-${label}`
+  const itSystem = (name: string, fn: () => Promise<void>) =>
+    it(name, async () => als2.runAsSystem(fn))
+
+  let deptA = ''
+  let actorDept = ''
+  let actorAll = ''
+  let actorRoot = ''
+  let otherUser = ''
+
+  async function insertUser(label: string, deptId: string | null): Promise<string> {
+    const rows: Array<{ id: string }> = await pg2.query(
+      'INSERT INTO sys_user (user_name, dept_id) VALUES ($1, $2) RETURNING id',
+      [unique(label), deptId],
+    )
+    return rows[0]!.id
+  }
+
+  async function insertRole(roleName: string, dataScope: number): Promise<string> {
+    const rows: Array<{ id: string }> = await pg2.query(
+      'INSERT INTO sys_role (role_name, description, data_scope, status) VALUES ($1, $2, $3, true) RETURNING id',
+      [unique(roleName), `it deleted scope ${roleName}`, dataScope],
+    )
+    return rows[0]!.id
+  }
+
+  async function bindRole(userId: string, roleId: string) {
+    await pg2.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
+      userId,
+      roleId,
+    ])
+    await pg2.query('UPDATE sys_user SET role_mode = $2, current_role_id = $3 WHERE id = $1', [
+      userId,
+      'switchable',
+      roleId,
+    ])
+  }
+
+  async function insertSnapshot(options: {
+    modelName: string
+    deletedBy: string
+    content?: Record<string, unknown>
+  }): Promise<{ id: string; deletedId: string }> {
+    const id = randomUUID()
+    const deletedId = randomUUID()
+    await pg2.query(
+      `INSERT INTO sys_deleted (id, content, model_name, collection_name, deleted_id, deleted_by, deleted_at)
+       VALUES ($1, $2::jsonb, $3, $4, $5, $6, now())`,
+      [
+        id,
+        JSON.stringify(options.content ?? { id: deletedId }),
+        options.modelName,
+        options.modelName.toLowerCase(),
+        deletedId,
+        options.deletedBy,
+      ],
+    )
+    return { id, deletedId }
+  }
+
+  beforeAll(async () => {
+    app2 = await createIntegrationApp()
+    pg2 = getWalnutPgAdminDataSource(app2)
+    deletedService2 = app2.get(SysDeletedService)
+    als2 = app2.get(ALSRequestService)
+
+    const deptRows: Array<{ id: string }> = await pg2.query(
+      'INSERT INTO sys_dept (dept_code, dept_name) VALUES ($1, $2) RETURNING id',
+      [unique('dept-a'), `deleted-scope A ${prefix}`],
+    )
+    deptA = deptRows[0]!.id
+
+    otherUser = await insertUser('other', deptA)
+    actorDept = await insertUser('actor-dept', deptA)
+    actorAll = await insertUser('actor-all', deptA)
+    actorRoot = await insertUser('actor-root', deptA)
+
+    await bindRole(actorDept, await insertRole('dept-role', WalnutAdminConstDataScope.DEPT))
+    await bindRole(actorAll, await insertRole('all-role', WalnutAdminConstDataScope.ALL))
+
+    // root 用 seed 的内置角色行（role_name 全库唯一，不能再造一个同名角色）
+    const rootRows: Array<{ id: string }> = await pg2.query(
+      "SELECT id FROM sys_role WHERE role_name = 'root' LIMIT 1",
+    )
+    const rootRoleId = rootRows[0]?.id
+    if (rootRoleId === undefined) throw new Error('seed 应包含内置 root 角色')
+    await bindRole(actorRoot, rootRoleId)
+  })
+
+  afterAll(async () => {
+    if (pg2 !== undefined) {
+      const userIds = [actorDept, actorAll, actorRoot, otherUser].filter((id) => id !== '')
+      await pg2.query('DELETE FROM sys_deleted WHERE deleted_by = ANY($1::uuid[])', [userIds])
+      await pg2.query('DELETE FROM sys_user_role WHERE user_id = ANY($1::uuid[])', [userIds])
+      await pg2.query('DELETE FROM sys_user WHERE id = ANY($1::uuid[])', [userIds])
+      await pg2.query('DELETE FROM sys_role WHERE role_name LIKE $1', [`${prefix}%`])
+      await pg2.query('DELETE FROM sys_dept WHERE dept_code = $1', [unique('dept-a')])
+    }
+    await app2?.close()
+  })
+
+  itSystem('recover：他人删的行 + DEPT actor → 40105（真实描述符）', async () => {
+    const snapshot = await insertSnapshot({
+      modelName: WalnutModelName.APP_DEMO,
+      deletedBy: otherUser,
+    })
+
+    await expect(deletedService2.recover(snapshot, actorDept, pg2.manager)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+  })
+
+  itSystem('deleteMany：自己删的行 + DEPT actor → 放行', async () => {
+    const snapshot = await insertSnapshot({
+      modelName: WalnutModelName.APP_DEMO,
+      deletedBy: actorDept,
+    })
+
+    await expect(
+      deletedService2.deleteMany([snapshot.id], actorDept, pg2.manager),
+    ).resolves.toHaveLength(1)
+  })
+
+  itSystem('deleteMany：SysUser 快照 + ALL 但非 root/developer → 40105；root → 放行', async () => {
+    const sysUserSnapshot = await insertSnapshot({
+      modelName: WalnutModelName.SYS_USER,
+      deletedBy: otherUser,
+      content: { id: randomUUID(), userName: unique('recovered-user') },
+    })
+
+    await expect(
+      deletedService2.deleteMany([sysUserSnapshot.id], actorAll, pg2.manager),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionNoAccessPermission)
+
+    await expect(
+      deletedService2.deleteMany([sysUserSnapshot.id], actorRoot, pg2.manager),
+    ).resolves.toHaveLength(1)
+  })
+
+  itSystem('recoverMine：SysUser 快照属主非 root/developer → 40105；root 属主成功', async () => {
+    // 属主身份不能作为自助恢复账号的依据：快照没有目标用户的角色 junction，
+    // 非高角色恢复 = 复活一个权限未知的账号。
+    const rejectedUserId = randomUUID()
+    const rejected = await insertSnapshot({
+      modelName: WalnutModelName.SYS_USER,
+      deletedBy: actorDept,
+      content: { id: rejectedUserId, userName: unique('rm-rejected') },
+    })
+
+    await expect(
+      deletedService2.recoverMine(rejected, actorDept, pg2.manager),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionNoAccessPermission)
+
+    // 拒绝发生在恢复之前：快照仍在回收站，原表没有行
+    expect(await pg2.manager.count(SysDeletedEntity, { where: { id: rejected.id } })).toBe(1)
+    expect(await pg2.manager.count(SysUserEntity, { where: { id: rejectedUserId } })).toBe(0)
+
+    // root 属主：同一路径放行，主行恢复、快照删除
+    const recoveredId = randomUUID()
+    const accepted = await insertSnapshot({
+      modelName: WalnutModelName.SYS_USER,
+      deletedBy: actorRoot,
+      content: { id: recoveredId, userName: unique('rm-recovered') },
+    })
+
+    await expect(deletedService2.recoverMine(accepted, actorRoot, pg2.manager)).resolves.toBe(true)
+    expect(await pg2.manager.count(SysUserEntity, { where: { id: recoveredId } })).toBe(1)
+    expect(await pg2.manager.count(SysDeletedEntity, { where: { id: accepted.id } })).toBe(0)
+
+    await pg2.query('DELETE FROM sys_user WHERE id = $1', [recoveredId])
   })
 })

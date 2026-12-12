@@ -8,13 +8,14 @@ import {
   AppTechCacheAuthzService,
   AppTechCachePermissionsService,
 } from '@walnut-server/cache'
-import { IWalnutAdminConstRoleMode, WalnutAdminConstRoleMode } from '@walnut-server/const/role'
+import {
+  IWalnutAdminConstRoleMode,
+  WalnutAdminConstAppRealmDefaultRole,
+  WalnutAdminConstRoleMode,
+} from '@walnut-server/const/role'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
-import {
-  WalnutAdminExceptionSignupBanned,
-  WalnutAdminExceptionUserBannedToSignin,
-} from '@walnut-server/exceptions/business/auth'
+import { WalnutAdminExceptionUserBannedToSignin } from '@walnut-server/exceptions/business/auth'
 import { AppTokenService } from '@walnut-server/token'
 import { getRealmByClientType } from '@walnut/contract'
 import omit from 'lodash/omit.js'
@@ -56,24 +57,25 @@ export class SysUserSharedService {
     const functionalRole = await this.cacheAppSettingsService.getFunctionalRole()
     const effectiveRealm = realm ?? payload.realm ?? 'admin'
 
-    // 订正脚本落地后 functionalRole.defaultRole 是 role 的 v5 uuid（phase3-plan §5
-    // 残留窗口 2）—— PG 侧按 uuid 语义直用，不再有 ObjectId 包装。默认角色只挂在 admin realm。app realm 的默认角色/权限集是 的端侧
-    // 登录范围（当前 app 自助注册会在 checkUserAndRoleStatus 处受控失败，而不是被塞进后台 visitor 角色轴）。
-    const assignDefaultRole = effectiveRealm === 'admin'
-
-    // defaultRole 来自设置，可能被脏数据写成 safe role。赋值点再拦一次，
-    // repo.createUser 内部还有同判据的第二道防线。
-    if (assignDefaultRole) {
+    // admin realm 沿用 `app.functional.role` 的 defaultRole；app realm 授予 server-only 的
+    // `app-user`（SELF、零菜单）—— 两套账号域的默认角色不能互相串。脏 defaultRole
+    // （safe role）在赋值点与 repo.createUser 各拦一次。
+    if (effectiveRealm === 'admin') {
       assertNoSafeRoleAssignment([functionalRole.defaultRole])
     }
+
+    const defaultRole =
+      effectiveRealm === 'admin'
+        ? functionalRole.defaultRole
+        : WalnutAdminConstAppRealmDefaultRole.ID
 
     return this.sysUserRepoService.createUser(
       {
         ...omit(payload, ['roles_list']),
         realm: effectiveRealm,
         userName: payload.userName ?? `user_${randomBytes(4).toString('hex').slice(2, 8)}`,
-        roles: assignDefaultRole ? [functionalRole.defaultRole] : [],
-        currentRole: assignDefaultRole ? functionalRole.defaultRole : null,
+        roles: [defaultRole],
+        currentRole: defaultRole,
         roleMode: WalnutAdminConstRoleMode.SWITCH,
       },
       em,
@@ -219,9 +221,9 @@ export class SysUserSharedService {
 
   /**
    * @description get access token payload after automatic sign up for non exist user
-   * **app realm 的匿名注册受控拒绝**。app realm 的默认角色/权限轴是 的端侧登录范围，当前没有可授予的 app 角色（seed 只有 admin realm 的 visitor）。
-   * 旧实现会给 app realm 新用户写零角色行并**照常签发 AT** —— 登录在后续 `checkUserAndRoleStatus` 才失败，留下一段「有会话、零角色」的半可用状态。
-   * 这里在**建用户之前**拦下：realm 不是 admin 即 40108 Signup Banned，绝不签出零角色会话。等 定义 app 角色轴后，把本闸替换成「授予该角色」即可。
+   * realm 跟随登录入口：admin 授予 `app.functional.role` 的 defaultRole；app（小程序）
+   * 授予 `app-user`（手机号必须由微信验证后才建号）。旧的非 admin 40108 临时闸由
+   * 「授予默认角色」取代。
    */
   async getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
     payload: Partial<SysUserEntity>,
@@ -229,16 +231,11 @@ export class SysUserSharedService {
     em?: EntityManager,
     clientType?: IWalnutAdminClientType,
   ) {
-    // Step 0 - realm 闸（purpose-built：不建零角色半可用会话）
-    // 新用户 realm 跟随登录入口（clientType → realm）
+    // Step 0 - realm 跟随登录入口
     const realm: IWalnutAdminRealm =
       clientType !== undefined ? getRealmByClientType(clientType) : (payload.realm ?? 'admin')
 
-    if (realm !== 'admin') {
-      throw new WalnutAdminExceptionSignupBanned()
-    }
-
-    // Step 1 - sign up for the non exist user
+    // Step 1 - sign up for the non exist user（默认角色在 createForAuthUser 内按 realm 授予）
     const user = await this.createForAuthUser(payload, em, realm)
 
     // 同 getAccessTokenPayloadWhenUserExisted —— av 先于角色组装读取

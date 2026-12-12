@@ -3,8 +3,10 @@ import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { runAfterCommit, WalnutModelName, WalnutVirtualName } from '@walnut-server/db'
 
+import { WalnutAdminConstDataScopeMode } from '@walnut-server/const/app/dataScope'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { SysUserRepositoryService } from '@walnut-server/identity'
 import { SysDeletedEntity, WalnutAdminRecoverableRegistry } from '@walnut-server/repository'
 import { DataScopeService } from '../data-scope/data-scope.service'
@@ -49,6 +51,23 @@ export class SysDeletedService {
     return this.deletedBasicRepo.deleteRealByIdMany(ids)
   }
 
+  /**
+   * 回收站物理删除（管理端 `deleteMany`，R2 批次 B3 的数据权限门）。
+   * 逐行按 `recover` 同一规则判定（deletedBy 本人 / ALL；SYS_USER 另限 root/developer），
+   * 任一不允许 → 40105（整批拒绝，不部分删除）。真正删除仍走基类的带 scope 路径
+   * （不可见的行会在 readById/deleteRealById 处以 40401 收口，不泄露行存在性）。
+   */
+  async deleteMany(ids: string[], actorUserId: string, em?: EntityManager) {
+    for (const id of ids) {
+      const deleted = await this.findVisibleSnapshot(id, em)
+      if (deleted !== null) {
+        await this.assertCanManageSnapshot(deleted, actorUserId, em)
+      }
+    }
+
+    return this.deletedBasicRepo.deleteRealByIdMany(ids, em)
+  }
+
   async list(payload: ISysDeletedListRequest) {
     return this.deletedBasicRepo.list(payload)
   }
@@ -69,6 +88,13 @@ export class SysDeletedService {
       throw new WalnutAdminExceptionBadRequest()
     }
 
+    // SYS_USER 快照恢复与管理端 `recover` 共用高角色门：快照没有目标用户的角色
+    // junction，无法判定「恢复后是否复活高权账号」；属主身份不能成为自助恢复账号的
+    // 依据。非 root/developer 一律 40105 —— 即使行是本人删的。
+    if (deleted.modelName === WalnutModelName.SYS_USER) {
+      await this.assertCanManageSnapshot(deleted, userId, em)
+    }
+
     await this.recoverSnapshot(deleted, em)
     await this.invalidateRecoveredDataScope(deleted)
 
@@ -76,7 +102,7 @@ export class SysDeletedService {
   }
 
   // recover for manage
-  async recover(payload: ISysDeletedRecoverRequest, em: EntityManager) {
+  async recover(payload: ISysDeletedRecoverRequest, actorUserId: string, em: EntityManager) {
     const { id, deletedId } = payload
 
     // find the deleted target
@@ -89,10 +115,53 @@ export class SysDeletedService {
       })
     }
 
+    // 数据权限门（R2 批次 B3）：自己删的放行；否则必须 ALL。SYS_USER 快照另限
+    // root/developer（快照没有 role junction，无法做目标角色判定）。
+    await this.assertCanManageSnapshot(deleted, actorUserId, em)
+
     await this.recoverSnapshot(deleted, em)
     await this.invalidateRecoveredDataScope(deleted)
 
     return true
+  }
+
+  /**
+   * 恢复/物理删除的统一数据权限门（R2-B3 / D-10）：自己删的放行，否则必须 ALL；
+   * SysUser 快照另限当前 realm 启用的 root/developer（快照无 junction，无法判目标角色）。
+   */
+  private async assertCanManageSnapshot(
+    deleted: SysDeletedEntity,
+    actorUserId: string,
+    em?: EntityManager,
+  ): Promise<void> {
+    if (deleted.deletedBy !== actorUserId) {
+      const descriptor = await this.dataScopeService.resolveForUser(actorUserId, em)
+      if (descriptor.mode !== WalnutAdminConstDataScopeMode.ALL) {
+        throw new WalnutAdminExceptionNoAccessPermission()
+      }
+    }
+
+    if (deleted.modelName === WalnutModelName.SYS_USER) {
+      const allowed = await this.dataScopeService.isRootOrDeveloperActor(actorUserId, em)
+      if (!allowed) {
+        throw new WalnutAdminExceptionNoAccessPermission()
+      }
+    }
+  }
+
+  /** 可见快照读取：不可见 / 不存在返回 null（不把行存在性泄露给无权 actor） */
+  private async findVisibleSnapshot(
+    id: string,
+    em?: EntityManager,
+  ): Promise<SysDeletedEntity | null> {
+    try {
+      return await this.deletedBasicRepo.readById(id, em)
+    } catch (error) {
+      if (error instanceof WalnutAdminExceptionDataNotFound) {
+        return null
+      }
+      throw error
+    }
   }
 
   /**

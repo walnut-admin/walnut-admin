@@ -1,8 +1,12 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { Buffer } from 'node:buffer'
-import { randomUUID } from 'node:crypto'
-import { AuthRefreshSharedService, AuthSessionService } from '@walnut-server/auth'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
+import {
+  AuthRefreshSharedService,
+  AuthSessionService,
+  MiniAppSignService,
+} from '@walnut-server/auth'
 import {
   AppTechCacheAuthzService,
   AppTechCacheMfaService,
@@ -21,12 +25,18 @@ import { SysRoleRepoService } from '@walnut-server/system'
 import { AppTokenService } from '@walnut-server/token'
 import { SystemRoutes } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
+import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { generate } from 'otplib'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { SocketService } from '../../../src/socket/socket.service'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  obtainOpaqueReauthTicket,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
@@ -47,6 +57,36 @@ function decodePayload(token: string): Record<string, unknown> {
     string,
     unknown
   >
+}
+
+/**
+ * Batch A native sign 通道：miniapp / mobile-app 不再回落浏览器签名，必须是
+ * `X-Sign-Mode: miniapp` + per-session signKey 的 HMAC。这里按 guard 的 raw 口径
+ * （`buildSignRaw` + `MINIAPP_SIGN_UA`，path 已剥 API 前缀）生成头。
+ */
+function nativeSignHeaders(
+  signKeyId: string,
+  signKey: string,
+  options: { method: 'GET' | 'POST'; path: string; body?: unknown },
+): Record<string, string> {
+  const timestamp = Date.now()
+  const nonce = randomBytes(16).toString('hex')
+  const raw = buildSignRaw({
+    method: options.method,
+    path: options.path,
+    body: options.body,
+    timestamp,
+    nonce,
+    ua: MINIAPP_SIGN_UA,
+  })
+
+  return {
+    'x-sign-mode': 'miniapp',
+    'x-sign-key-id': signKeyId,
+    'x-sign': createHmac('sha256', signKey).update(raw, 'utf8').digest('hex'),
+    'x-nonce': nonce,
+    'x-timestamp': String(timestamp),
+  }
 }
 
 describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP）', () => {
@@ -125,9 +165,9 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     }
 
     await api.pgDataSource.query('DELETE FROM sys_user_mfa WHERE user_id = $1', [fixture.userId])
-    await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
-    await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [revocationFixture.roleId])
-    await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [firstSetupFixture.roleId])
+    await cleanupRootUserFixture(api.pgDataSource, fixture)
+    await cleanupRootUserFixture(api.pgDataSource, revocationFixture)
+    await cleanupRootUserFixture(api.pgDataSource, firstSetupFixture)
     // 本 spec 插入的 safe-role 夹具（只删自己命名的行，不碰 seed 的安全角色）
     await api.pgDataSource.query("DELETE FROM sys_role WHERE role_name LIKE 'p0-safe-root-%'")
     await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
@@ -173,9 +213,11 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     const unbind = await api.root('DELETE', api.apiPath('/system/user/mfa/totp/unbind'))
     expect(bodyOf(unbind).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED)
 
+    // 绑定/换绑的第一道闸是 MFA_ENROLL ticket：只拿第一因子 AT 时连票都拿不到，
+    // 因此在触达 verified/trusted 判据之前就以 40103 收敛（unbind 不走票，仍是 40115）。
     const generateTotp = await api.root('POST', api.apiPath('/system/user/mfa/totp/generate'))
     expect(bodyOf(generateTotp).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS,
     )
 
     const registerOptions = await api.root(
@@ -184,7 +226,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       { name: 'p0-probe' },
     )
     expect(bodyOf(registerOptions).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS,
     )
 
     const verify = await api.root('POST', api.apiPath('/auth/mfa/verify'), { trusted: true })
@@ -237,6 +279,16 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       { clientType: 'miniapp', realm: 'admin' },
     )
 
+    // Batch A：miniapp 请求必须带 per-session signKey（guard native 分支不回落浏览器的
+    // cookie + RSA/AES，缺签名是 40112 的 fail-closed 语义）。signKey 由会话 hash 派生，
+    // 与下面手工构造的 miniapp AT 同一 sid。
+    const miniappSignKey = await app.get(MiniAppSignService).issue({
+      userId: fixture.userId,
+      deviceId: api.deviceId,
+      sessionId: miniappSid,
+      ttlSeconds: 600,
+    })
+
     const user = await userRepo.findUserByUserId(fixture.userId)
     if (user === null) throw new Error('fixture user must exist')
     const payload = await userShared.getAccessTokenPayloadWhenUserExisted(
@@ -272,14 +324,20 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
 
       await mfaCache.setVerificationTicket(fixture.userId, api.deviceId, miniappSid)
 
-      const verify = await api.root(
+      const verify = await api.unsigned(
         'POST',
         api.apiPath('/auth/mfa/verify'),
         { trusted: false },
         {
+          Authorization: `Bearer ${miniappAccessToken}`,
           'x-client-type': 'miniapp',
           'x-refresh-token': parentJti,
           'x-device-id': api.deviceId,
+          ...nativeSignHeaders(miniappSignKey.signKeyId, miniappSignKey.signKey, {
+            method: 'POST',
+            path: '/auth/mfa/verify',
+            body: { trusted: false },
+          }),
         },
       )
       expectOk(verify, 'native mfa verify with real miniapp session')
@@ -559,7 +617,16 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     const probe = await clientB.root('GET', clientB.apiPath('/auth/mfa/status'))
     expectOk(probe, 'mfa status probe after first-setup login')
 
-    const generated = await clientB.root('POST', clientB.apiPath('/system/user/mfa/totp/generate'))
+    // 首绑要求 MFA_ENROLL 再认证 ticket（旧口令或 OTP）；start 只验、bind 写因子前消费
+    const enrollTicket = await obtainOpaqueReauthTicket(clientB, app, firstSetupFixture)
+
+    const generated = await clientB.root(
+      'POST',
+      clientB.apiPath('/system/user/mfa/totp/generate'),
+      {
+        reauthToken: enrollTicket,
+      },
+    )
     expectOk(generated, 'totp generate for first setup')
     const { secret, totpId } = bodyOf<{ secret: string; totpId: string }>(generated).data
 
@@ -567,6 +634,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       name: 'p0-first-setup',
       code: await generate({ strategy: 'totp', secret }),
       tempTotpId: totpId,
+      reauthToken: enrollTicket,
     })
     expectOk(bind, 'totp bind for first setup')
 
@@ -713,7 +781,11 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       ...anonClient.getAuth()!,
       accessToken: bodyOf<{ accessToken: string }>(refreshed).data.accessToken,
     })
-    await mfaCache.setVerifiedCache(otpUserId, anonClient.deviceId)
+    await mfaCache.setVerifiedCache(
+      otpUserId,
+      anonClient.deviceId,
+      String(decodePayload(anonClient.getAuth()!.accessToken).sid),
+    )
 
     // 非 root/developer 访问 vendor key 端点 → 角色守卫 40106
     const keys = await anonClient.root('GET', anonClient.apiPath('/auth/keys'))

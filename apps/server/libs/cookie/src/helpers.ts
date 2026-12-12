@@ -1,7 +1,9 @@
 import type { IWalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import {
+  isWalnutAdminClientType,
   WalnutAdminConstAuthHeaderKeys,
   WalnutAdminConstRefreshTokenBodyField,
 } from '@walnut/contract'
@@ -65,6 +67,24 @@ export interface IWalnutAdminDeviceIdResolution {
   source: IWalnutAdminDeviceIdSource
 }
 
+/** 读 `x-device-id` header（原生端通道；不做 cookie 回落，调用方自行定优先级）。 */
+export function getWalnutAdminHeaderDeviceId(req: IWalnutAdminExpressRequest): string | undefined {
+  return readHeader(req, WalnutAdminConstAuthHeaderKeys.DEVICE_ID)
+}
+
+/**
+ * 读客户端自报的 clientType（仅 `x-client-type` header）。
+ * **未经认证的自报值**：只给「必须区分 cookie / header 设备通道」的入口用
+ * （如 device initial）；认证/授权走 Guard 侧的 fail-closed 解析。
+ * 非法值不抛错，返回 undefined 由调用方按默认端（最严档位）处理。
+ */
+export function getWalnutAdminDeclaredClientType(
+  req: IWalnutAdminExpressRequest,
+): IWalnutAdminClientType | undefined {
+  const value = readHeader(req, WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE)
+  return isWalnutAdminClientType(value) ? value : undefined
+}
+
 /**
  * 读设备 id 并保留来源（cookie 优先，回落 header）。
  * 认证层按 AT `ct` 门控：浏览器端只认签名 cookie，header 仅非浏览器端；
@@ -94,6 +114,43 @@ export function getWalnutAdminDeviceIdWithSource(
  */
 export function getWalnutAdminDeviceId(req: IWalnutAdminExpressRequest): string | undefined {
   return getWalnutAdminDeviceIdWithSource(req)?.deviceId
+}
+
+/**
+ * refresh token jti 的读取来源：签名 cookie（浏览器 / 桌面壳）或 header / body（原生端）。
+ */
+export type IWalnutAdminRefreshTokenJtiSource = 'cookie' | 'header' | 'body'
+
+export interface IWalnutAdminRefreshTokenJtiResolution {
+  jti: string
+  source: IWalnutAdminRefreshTokenJtiSource
+}
+
+/**
+ * 读 RT jti 并保留**通道来源**（cookie → `x-refresh-token` → body.refreshToken）。
+ *
+ * 与 {@link getWalnutAdminRefreshTokenJti} 的差别只有来源标记：刷新入口按 RT 行的
+ * `client_type` 限制通道 —— 浏览器行只允许签名 cookie，原生端才允许 header / body。
+ */
+export function getWalnutAdminRefreshTokenJtiWithSource(
+  req: IWalnutAdminExpressRequest,
+): IWalnutAdminRefreshTokenJtiResolution | undefined {
+  const cookieValue = getWalnutAdminCookieString(req, WalnutAdminConstCookieKeys.RT_JTI)
+
+  if (cookieValue !== undefined && cookieValue !== '') {
+    return { jti: cookieValue, source: 'cookie' }
+  }
+
+  const headerValue = readHeader(req, WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN)
+  if (headerValue !== undefined && headerValue !== '') {
+    return { jti: headerValue, source: 'header' }
+  }
+
+  const body = req.body as Record<string, unknown> | undefined
+  const bodyValue = body?.[WalnutAdminConstRefreshTokenBodyField]
+  return typeof bodyValue === 'string' && bodyValue.length > 0
+    ? { jti: bodyValue, source: 'body' }
+    : undefined
 }
 
 /**

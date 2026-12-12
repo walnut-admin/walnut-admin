@@ -6,7 +6,12 @@ import { WalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
+import { decodeJwtPayload } from '../../helpers/client-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
@@ -59,8 +64,10 @@ describe('B 段：app/monitor/cache + monitor/server（真实 HTTP 全链 + 真�
 
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
-    // 借登录后的 MFA 种子键当「clear 豁免」的活体样本
-    mfaCacheKey = `AUTH:MFA:VERIFIED:${fixture.userId}:${api.deviceId}`
+    // 借登录后的 MFA 种子键当「clear 豁免」的活体样本。
+    // MFA verified 键按 (userId, deviceId, sid) 分会话 —— sid 从登录 AT 解出。
+    const sid = String(decodeJwtPayload(tokens.accessToken).sid ?? '')
+    mfaCacheKey = `AUTH:MFA:VERIFIED:${fixture.userId}:${api.deviceId}:${sid}`
     await api.seedMfaVerifiedCache(fixture.userId)
   })
 
@@ -68,7 +75,7 @@ describe('B 段：app/monitor/cache + monitor/server（真实 HTTP 全链 + 真�
     if (api !== undefined && fixture !== null) {
       await api.cleanupWalnutCacheKeys(`MONITOR:APISPEC:${seed8}`, api.deviceId, fixture.userId)
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
     }
     await app.close()

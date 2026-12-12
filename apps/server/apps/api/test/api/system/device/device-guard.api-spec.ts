@@ -12,7 +12,11 @@ import { isValidDeviceId } from '@walnut-server/system'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 import { signCookieValue, unsignCookieValue } from '../../helpers/signed-cookie'
 
@@ -89,7 +93,7 @@ describe('B 路 · Device 家族：滑动续期 / 签名有效但无行 / active
         await pg.query('DELETE FROM app_monitor_user WHERE device_id = $1', [api.deviceId])
         await pg.query('DELETE FROM sys_user_device WHERE user_id = $1', [fixture.userId])
         await pg.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-        await pg.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+        await cleanupRootUserFixture(pg, fixture)
       }
 
       for (const deviceId of deviceIds) {

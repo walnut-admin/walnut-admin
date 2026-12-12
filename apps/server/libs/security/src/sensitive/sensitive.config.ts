@@ -93,6 +93,19 @@ export const SECURITY_LEVEL_STRATEGIES: Record<
       WalnutAdminConstVerifyMethod.MFA,
     ],
     minStrength: WalnutAdminConstVerifyStrength.MEDIUM,
+
+    // 2B：高角色目标的管理端敏感操作。password 通道在 `getUserAvailableMethods`
+    // 里恒被摘除（OPAQUE record 无法明文比对），所以显式覆盖补上 email —— 只绑定了
+    // 安全邮箱的 root 也能完成 step-up。顺序沿用 sms → email → mfa 的既有语义。
+    operations: {
+      [WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE]: {
+        supportedMethods: [
+          WalnutAdminConstVerifyMethod.SMS,
+          WalnutAdminConstVerifyMethod.EMAIL,
+          WalnutAdminConstVerifyMethod.MFA,
+        ],
+      },
+    },
   },
 }
 

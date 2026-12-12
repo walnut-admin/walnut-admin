@@ -12,8 +12,12 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColum
  * - idx_menu_pid 是 partial index（WHERE pid IS NOT NULL），实体与 migration 两侧同形。
  */
 // partial unique（WHERE name IS NOT NULL）—— TypeORM 1.x 的 Index(name, options)
-// 类级形态不带列会踩运行时坑（options 被当列函数），列显式给出
-@Index('uq_menu_name', ['name'], { unique: true, where: '"name" IS NOT NULL' })
+// 类级形态不带列会踩运行时坑（options 被当列函数），列显式给出。
+// 179347：唯一键从全局 name 改为 (realm, name) —— app realm 可与 admin 同名菜单并存。
+@Index('uq_menu_realm_name', ['realm', 'name'], {
+  unique: true,
+  where: '"name" IS NOT NULL',
+})
 @Index('idx_menu_pid', ['pid'], { where: '"pid" IS NOT NULL' })
 // 属性名是 order（列名 sort_order，ORDER 是保留字改名）—— Index 数组用属性名
 @Index('idx_menu_status_sort_order', ['status', 'order'])

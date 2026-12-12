@@ -20,6 +20,10 @@ const walnutConfig = defineWalnutVitestConfig({
     root: './',
     setupFiles: ['apps/api/test/integration/helpers/setup-env.ts'],
     globalSetup: ['apps/api/test/integration/helpers/global-setup.ts'],
+    // 与 integration 同口径：fsModuleCache 不感知 pnpm peer 变体重排，会复用固化了
+    // 旧 vitest 变体 import 的转换产物（收集期 runner.config undefined）。详见
+    // vitest.config.integration.ts 的注释。
+    fsModuleCache: false,
     testTimeout: 60_000,
     // 240s：与 integration 同口径（全量并行/CPU 争用下 AppModule 装配可超 120s）
     hookTimeout: 240_000,

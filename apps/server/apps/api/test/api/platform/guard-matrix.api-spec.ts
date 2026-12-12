@@ -25,7 +25,12 @@ import supertest from 'supertest'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../helpers/auth-login'
+import { decodeJwtPayload } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
 import {
   buildSignRaw,
@@ -107,7 +112,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
           fixture.userId,
         ])
         await pg.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-        await pg.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+        await cleanupRootUserFixture(pg, fixture)
         await api.cleanupWalnutCacheKeys(fixture.userId)
       }
       const deviceIds = [api.deviceId, apiB?.deviceId].filter((id) => id !== '') as string[]
@@ -734,7 +739,9 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
         expect((await scanSessionKeys(fixture1!.userId, deviceId)).length).toBeGreaterThan(0)
         expect(
           await api.hasWalnutCacheKey(
-            `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture1!.userId}:${deviceId}`,
+            `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture1!.userId}:${deviceId}:${String(
+              decodeJwtPayload(tokens1!.accessToken).sid,
+            )}`,
           ),
         ).toBe(true)
         expect(await countActiveRt(fixture1!.userId, deviceId)).toBe(1)
@@ -772,7 +779,9 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
         expect(await scanSessionKeys(fixture1!.userId, deviceId)).toEqual([])
         expect(
           await api.hasWalnutCacheKey(
-            `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture1!.userId}:${deviceId}`,
+            `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture1!.userId}:${deviceId}:${String(
+              decodeJwtPayload(tokens1!.accessToken).sid,
+            )}`,
           ),
         ).toBe(false)
 

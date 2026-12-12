@@ -7,7 +7,11 @@ import { AppTechCacheDeviceService } from '@walnut-server/cache'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
 import {
   buildSignRaw,
@@ -128,7 +132,7 @@ describe('L4：连接占用 spike（注册实体 CRUD 的隐式事务 × 池排�
     if (api !== undefined && fixture !== null) {
       await deleteDemoRows()
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await app.get(AppTechCacheDeviceService).delSysDeviceCache(api.deviceId)
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)

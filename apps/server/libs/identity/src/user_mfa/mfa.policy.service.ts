@@ -1,27 +1,58 @@
 import type { EntityManager } from 'typeorm'
-import { Injectable } from '@nestjs/common'
+import type { IIdentityMfaEnrollProof } from '../identity.ports'
+import { Inject, Injectable } from '@nestjs/common'
 import { AppTechCacheMfaService } from '@walnut-server/cache'
 import { WalnutAdminExceptionMfaVerifyFailed } from '@walnut-server/exceptions/business/auth'
+import { WALNUT_ADMIN_IDENTITY_MFA_ENROLL_PROOF } from '../identity.ports'
 import { SysUserDeviceSharedService } from '../user_device/shared/user_device.shared.service'
 import { SysUserMfaRepositoryService } from './repo/user_mfa.repo.service'
 
 /**
- * MFA 凭据变更策略（-A）。
- * 背景：generate/bind/unbind/register 都是 MFAFree 的自助端点 —— 只拿第一因子 AT 的
- * 攻击者可以「解绑已有 TOTP → 用自己的验证器重绑 → 拿 ticket」完成 MFA 绕过。判据：
- * - 账号**尚未配置** MFA（`mfa_setup=false` 且无启用因子）→ 允许首次开启；
- * - 账号**已配置** MFA → 必须已有第二因子证明：本设备 `AUTH:MFA:VERIFIED` 缓存命中，
- * 或设备已是 trusted（trusted 只可能由真实因子验证写入）。否则 40115。
- * 返回值 `firstSetup` 同时决定「是否签发 /auth/mfa/verify 的 ticket」：只有首次开启
- * 才签发；已配置账号的凭据变更不再产生新 ticket（ticket 只服务于首次绑定收尾）。
+ * MFA 凭据变更策略。
+ * - 未配置（无启用因子）：允许首次开启；
+ * - 已配置：必须本设备 `AUTH:MFA:VERIFIED` 或 trusted，否则 40115；
+ * - `firstSetup` 决定是否签发 /auth/mfa/verify ticket（仅首次开启）。
+ * 绑定/换绑统一先验 MFA_ENROLL 再认证 ticket：`enabledTypeCount===0` 可能是备用码
+ * 耗尽后的脏状态，不能单独放行；`assertCanEnrollFactors` 先验票再走上述判据。
  */
+
+/** 绑定/换绑端点从 AT 与请求体收拢的再认证材料（会话 id + 一次性 ticket） */
+export interface IIdentityMfaEnrollInput {
+  reauthToken: string
+  sessionId: string
+}
+
 @Injectable()
 export class SysUserMfaPolicyService {
   constructor(
     private readonly sysUserMfaRepo: SysUserMfaRepositoryService,
     private readonly sysUserDeviceSharedService: SysUserDeviceSharedService,
     private readonly cacheMfaService: AppTechCacheMfaService,
+    @Inject(WALNUT_ADMIN_IDENTITY_MFA_ENROLL_PROOF)
+    private readonly enrollProof: IIdentityMfaEnrollProof,
   ) {}
+
+  /**
+   * 绑定 / 换绑（generate / bind / register options / register verify）的入口判据。
+   * `mode='assert'` 用于 start 腿（只验不消费，客户端算错可重试）；
+   * `mode='consume'` 用于 finish 腿（GETDEL 原子消费）。
+   */
+  async assertCanEnrollFactors(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    reauthToken: string,
+    mode: 'assert' | 'consume',
+    em?: EntityManager,
+  ): Promise<{ firstSetup: boolean }> {
+    if (mode === 'consume') {
+      await this.enrollProof.consumeEnrollTicket(userId, deviceId, sessionId, reauthToken)
+    } else {
+      await this.enrollProof.assertEnrollTicket(userId, deviceId, sessionId, reauthToken)
+    }
+
+    return this.assertCanManageFactors(userId, deviceId, em)
+  }
 
   async assertCanManageFactors(
     userId: string,

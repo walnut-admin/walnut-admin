@@ -325,7 +325,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
     )
 
     itSystem(
-      'uq_identity (user_id, type, purpose)：复合唯一冲突 23505（对照 Mongo schema.index）',
+      'uq_identity (user_id, type, purpose)：复合唯一冲突 23505；换 user 可重复但 login value_hash 全局唯一',
       async () => {
         // 独立 user + 独立 (type, purpose) 组合，避免与同 describe 其他用例的键相撞
         const payload = identityPayload({ type: 'phoneNumber' })
@@ -341,9 +341,21 @@ describe('B7a user / identity / oauth (on real PG)', () => {
           identityPayload({ type: 'phoneNumber', purpose: 'security' }),
         )
 
-        // 换 user 同 (type, purpose) 放行
+        // 换 user 同 (type, purpose) 放行 —— 但 Batch A 的登录身份兜底索引要求
+        // value_hash 全局唯一，fixture 必须换 hash（同一手机号/邮箱不能挂两个用户）
         const otherUserId = await insertPgUser(uniqueName('b7a-id-user-2'))
-        await identityRepoService.createIdentity({ ...payload, userId: otherUserId })
+        await identityRepoService.createIdentity({
+          ...payload,
+          userId: otherUserId,
+          valueHash: uniqueName('b7a-id-hash-other'),
+        })
+
+        // Batch A uq_identity_login_hash：同 (type='phoneNumber', purpose='login')
+        // 的相同 value_hash 挂到第二个用户 → 23505（跨 realm 复用由上层 40136 先拦）
+        const thirdUserId = await insertPgUser(uniqueName('b7a-id-user-3'))
+        await expect(
+          identityRepoService.createIdentity({ ...payload, userId: thirdUserId }),
+        ).rejects.toMatchObject({ code: '23505' })
       },
     )
 

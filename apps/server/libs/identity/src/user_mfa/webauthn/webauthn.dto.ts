@@ -9,7 +9,14 @@ import { SysUserMfaDTOBase } from '../dto/user_mfa.dto'
 
 export class SysUserMfaWebauthnRegisterOptionsDTO extends RealPickType(SysUserMfaDTOBase, [
   'name',
-] as const) {}
+] as const) {
+  /** 一次性再认证 ticket（缺失/无效由服务层统一 40103） */
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { optional: true },
+    swaggerOptions: { description: 'one-time re-auth ticket (MFA_ENROLL)' },
+  })
+  reauthToken?: string
+}
 
 // WebAuthn 选项 DTO：逐字段镜像 @simplewebauthn/server 的 *OptionsJSON，供 admin 类型使用。
 // 纯文档元数据：不挂 @Type（避免 ClassSerializer 裁剪 wire），也不挂校验装饰器 ——
@@ -273,6 +280,13 @@ export class SysUserMfaWebauthnRegisterResponseDTO {
 export class SysUserMfaWebauthnRegisterVerifyDTO extends RealPickType(SysUserMfaDTOBase, [
   'name',
 ] as const) {
+  /** 一次性再认证 ticket（finish 腿原子消费） */
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { optional: true },
+    swaggerOptions: { description: 'one-time re-auth ticket (MFA_ENROLL)' },
+  })
+  reauthToken?: string
+
   @WalnutAdminDecoratorFieldObject(Object, {
     swaggerOptions: { description: 'WebAuthn 注册响应' },
     validateOptions: {

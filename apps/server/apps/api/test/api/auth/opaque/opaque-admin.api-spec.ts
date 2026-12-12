@@ -1,21 +1,26 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutAuthTokens } from '../../helpers/api-client'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
+import type { SeedPermissionChainFixture } from '../../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
+import { ThrottlerStorage } from '@nestjs/throttler'
 import * as opaque from '@serenity-kit/opaque'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
+import { MePermissions } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import {
   attemptHttpOpaqueLogin,
+  cleanupRootUserFixture,
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
  * D 段：`auth/opaque` 管理端 + me 通道改密（真实 opaque 客户端两步，真实 HTTP 全链）：
@@ -115,11 +120,15 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
   /** 目标用户的第二设备（改密后旧 AT 在**另一台设备**上也必须立即 40101） */
   let apiTarget2: WalnutApiClient
   let fixture: WalnutRootUserFixture | null = null
-  let fixtureTarget: WalnutRootUserFixture | null = null
+  // 目标用户是**普通用户**：R1 2B 后 root 操作受保护目标要求 step-up，本 spec 钉的是
+  // opaque admin 改密 / 清密本身；step-up 矩阵在 admin-target-protection.api-spec.ts。
+  let fixtureTarget: SeedPermissionChainFixture | null = null
   /** 主 fixture 的登录令牌（后续用例会 setAuth(null) 发匿名请求，register 用例需恢复） */
   let mainTokens: WalnutAuthTokens | null = null
   /** 目标用户第二设备的令牌（sessionId 断言用；改密后不再有效） */
   let targetTokens2: WalnutAuthTokens | null = null
+  /** 目标用户首台设备的令牌（beforeEach 恢复登录态，防失败用例把 null 泄漏到下一例） */
+  let targetTokens: WalnutAuthTokens | null = null
 
   const seed8 = randomUUID().slice(0, 8)
   /** 目标用户当前密码（me →；admin 改 →） */
@@ -131,7 +140,12 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     apiTarget = await WalnutApiClient.create(app)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `opaque-admin-${seed8}`)
-    fixtureTarget = await registerRootUserFixture(app, api.pgDataSource, `opaque-target-${seed8}`)
+    fixtureTarget = await seedPermissionChainUser(app, api.pgDataSource, {
+      userNamePrefix: `opaque-target-${seed8}`,
+      // me 通道改密需要该权限；管理端两个端点由 root 短路，不由目标权限决定
+      grantedPermissions: [MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD],
+      deniedPermissions: [],
+    })
     targetPassword = fixtureTarget.password
 
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
@@ -141,6 +155,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
 
     // 目标用户走真实 HTTP 登录（自有设备 + RT 行，后续吊销断言的标本）
     const tokensTarget = await performHttpOpaqueLogin(apiTarget, app, fixtureTarget)
+    targetTokens = tokensTarget
     apiTarget.setAuth(tokensTarget)
     await apiTarget.seedMfaVerifiedCache(fixtureTarget.userId)
 
@@ -151,22 +166,34 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     await apiTarget2.seedMfaVerifiedCache(fixtureTarget.userId)
   })
 
+  /**
+   * 登录限流是 app 实例内的内存桶。本 spec 会多次用同一目标用户走 login/start，
+   * 4/60s（finish）与 10/60s（start）在 60s 窗口内会跨用例累计 —— 每个用例前清空，
+   * 并把两个客户端恢复到 beforeAll 的登录态，避免失败用例的 `setAuth(null)` 泄漏到
+   * 下一例（级联 40112）。限流行为本身由 throttle 专项 spec 覆盖。
+   */
+  beforeEach(() => {
+    const storage = app.get<{
+      storage: Map<string, unknown>
+      hitExpirations: Map<string, unknown>
+    }>(ThrottlerStorage)
+    storage.storage.clear()
+    storage.hitExpirations.clear()
+
+    if (mainTokens !== null) api.setAuth(mainTokens)
+    if (targetTokens !== null) apiTarget.setAuth(targetTokens)
+  })
+
   afterAll(async () => {
     if (api !== undefined && fixture !== null && fixtureTarget !== null) {
-      await api.pgDataSource.query('DELETE FROM sys_user_identity WHERE user_id = $1', [
-        fixtureTarget.userId,
-      ])
-      await api.pgDataSource.query('DELETE FROM sys_user WHERE id = ANY($1::uuid[])', [
-        [fixture.userId, fixtureTarget.userId],
-      ])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       const deviceIds = [api.deviceId, apiTarget?.deviceId, apiTarget2?.deviceId].filter(
         (id): id is string => typeof id === 'string' && id !== '',
       )
-      await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
-        deviceIds,
-      ])
-      await api.cleanupWalnutCacheKeys(seed8, ...deviceIds, fixture.userId, fixtureTarget.userId)
+      // 普通目标：user + 角色/菜单 + device + 缓存一并收口
+      await cleanupPermissionChainSeed(api, [fixtureTarget], deviceIds)
+      await api.cleanupWalnutCacheKeys(seed8, fixture.userId)
     }
     await app.close()
   })
@@ -213,7 +240,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     // 本用例只核对会话键 / MFA verified 的即时清除（单测另覆盖快照清理）。
     const cacheKeysOf = (deviceId: string, sid: string) => ({
       session: `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${fixtureTarget!.userId}:${deviceId}:${sid}`,
-      mfa: `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixtureTarget!.userId}:${deviceId}`,
+      mfa: `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixtureTarget!.userId}:${deviceId}:${sid}`,
     })
     const device1Keys = cacheKeysOf(apiTarget.deviceId, device1Sid)
     const device2Keys = cacheKeysOf(apiTarget2.deviceId, device2Sid)
@@ -490,6 +517,9 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
   })
 
   it('login/client-error：上报恒 40103 InvalidCredential（E 段终审补漏）', async () => {
+    // anon() 是单因子签名；beforeEach 会恢复登录态，这里必须先清，否则 40112
+    api.setAuth(null)
+
     const res = await api.anon('POST', api.apiPath('/auth/opaque/user/login/client-error'), {
       userName: fixtureTarget!.userName,
       clientError: 'passwordError',

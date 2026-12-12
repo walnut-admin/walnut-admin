@@ -16,7 +16,6 @@ export class WalnutAdminCommonBasicModel {
     swaggerOptions: {
       title: 'default createdAt',
       description:
-        // TODO how did i exclude this field when request?
         'If you change the field name of createdAt through the schema configuration, omit the prop and declare your own time field. It is optional and eliminated when entering the parameter to prevent this field from being changed by mistake when modifying',
       required: false,
     },

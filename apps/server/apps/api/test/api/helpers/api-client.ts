@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { Response as SuperTestResponse, Test } from 'supertest'
 import type { DataSource } from 'typeorm'
+import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import * as process from 'node:process'
 import { ConfigService } from '@nestjs/config'
@@ -267,9 +268,37 @@ export class WalnutApiClient {
     return this.execute({ method, url, body, sign: false, headers })
   }
 
-  /** 登录后给 MFA guard 用的设备级 verified 缓存（服务真实缓存通道，fixture 手法同 B7c） */
-  async seedMfaVerifiedCache(userId: string): Promise<void> {
-    await this.app.get(AppTechCacheMfaService).setVerifiedCache(userId, this.deviceId)
+  /**
+   * 给 MFA guard 种 **本会话** verified 缓存（服务真实缓存通道，fixture 手法同 B7c）。
+   * 键按 `(userId, deviceId, sid)` 分键 —— sid 必须来自当前已注入的 AT（或显式传入的
+   * accessToken）。没有 AT 时**直接抛错**：旧实现静默写空 sid 的键，guard 永远查不到，
+   * 表现为难定位的 40115（跨 spec 回归的根因）。
+   */
+  async seedMfaVerifiedCache(userId: string, accessToken?: string): Promise<void> {
+    const token = accessToken ?? this.auth?.accessToken
+
+    if (token === undefined || token === '') {
+      throw new Error(
+        'seedMfaVerifiedCache requires a logged-in AT: call setAuth(tokens) before seeding ' +
+          '(verified cache is keyed by userId + deviceId + sid)',
+      )
+    }
+
+    const sid = String(
+      (
+        JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
+          sid?: string
+        }
+      ).sid ?? '',
+    )
+
+    if (sid === '') {
+      throw new Error(
+        'seedMfaVerifiedCache requires an AT with sid (legacy sid-less AT cannot address the guard cache)',
+      )
+    }
+
+    await this.app.get(AppTechCacheMfaService).setVerifiedCache(userId, this.deviceId, sid)
   }
 
   /** SCAN 清理本轮落到真实 Redis 的缓存键（按 seed 片段匹配，B7c 同款手法） */

@@ -7,7 +7,11 @@ import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/i
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
@@ -57,7 +61,7 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
   afterAll(async () => {
     if (fixture !== null) {
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }
@@ -254,17 +258,10 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
       'admin-web active row must survive',
     ).toHaveLength(1)
 
-    // admin-web 仍可刷新（header 通道；响应会回种签名 cookie）
-    const webRefresh = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
-      'x-client-type': 'admin-web',
-      'x-refresh-token': webJtiForN2,
-      'x-device-id': api.deviceId,
-    })
-    expectOk(webRefresh, 'admin-web refresh after miniapp absolute expiry')
-    api.setAuth({
-      ...api.getAuth()!,
-      accessToken: bodyOf<{ accessToken: string }>(webRefresh).data.accessToken,
-    })
+    // admin-web 行仍可刷新。浏览器行只认签名 RT cookie，而本用例的 web 会话是
+    // 服务层直接签发（没有可用的 signed cookie），这里改在服务层验证「行仍现役、
+    // 令牌可解出」，通道限制本身由 refresh-rotation.api-spec 覆盖。
+    await expect(refreshShared.getTokenByJti(webJtiForN2)).resolves.toBeTruthy()
 
     await api.pgDataSource.query(
       "DELETE FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND client_type = 'miniapp'",

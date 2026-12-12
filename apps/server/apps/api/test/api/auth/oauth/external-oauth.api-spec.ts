@@ -4,11 +4,17 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import { OAuthStateService } from '@walnut-server/auth'
+import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
+import { ClientType } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
@@ -56,7 +62,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
         await restoreSettings()
       }
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
         [api.deviceId, anonClient.deviceId, otherClient.deviceId],
       ])
@@ -235,6 +241,47 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
 
     // 同一 state 第二次消费 → null（Redis DEL 计数只有一次 = 1）
     expect(await service.consumeState(state, anonClient.deviceId)).toBeNull()
+  })
+
+  it('P2-14 /url 声明的端进 state 绑定：callback 不带 header 仍按 admin-desktop 消费', async () => {
+    await restoreSettings!()
+    restoreSettings = await overrideAppSettings(app, {
+      'app.auth.gitee': JSON.stringify({ authEnable: 1 }),
+    })
+
+    // /url 显式声明 admin-desktop（桌面壳发起）→ 绑定写进 Redis
+    const urlRes = await anonClient.anon(
+      'GET',
+      anonClient.apiPath('/auth/oauth/gitee/url?clientType=admin-desktop'),
+    )
+    const stateRaw = bodyOf<string>(urlRes).data.split('&state=')[1]
+    if (stateRaw === undefined) throw new Error('跳转 URL 里应带 state')
+
+    const service = app.get(OAuthStateService)
+
+    // 回调是顶层跳转，没有自定义 header / 没有声明 → 以 state 绑定值为准
+    const consumed = await service.consumeState(stateRaw, anonClient.deviceId)
+    expect(consumed?.clientType).toBe(ClientType.ADMIN_DESKTOP)
+
+    // 回调显式声明 admin-web（与绑定不一致）→ 40099，且不烧 nonce；
+    // 同一枚 state 用正确声明仍能完成授权。
+    const secondUrl = await anonClient.anon(
+      'GET',
+      anonClient.apiPath('/auth/oauth/gitee/url?clientType=admin-desktop'),
+    )
+    const secondState = bodyOf<string>(secondUrl).data.split('&state=')[1]
+    if (secondState === undefined) throw new Error('跳转 URL 里应带 state')
+
+    await expect(
+      service.consumeState(secondState, anonClient.deviceId, ClientType.ADMIN_WEB),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
+
+    const retried = await service.consumeState(
+      secondState,
+      anonClient.deviceId,
+      ClientType.ADMIN_DESKTOP,
+    )
+    expect(retried?.clientType).toBe(ClientType.ADMIN_DESKTOP)
   })
 
   it('F5：oauth state 服务显式拒绝空 deviceId（不依赖 null == null 的伪绑定）', async () => {

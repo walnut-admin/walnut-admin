@@ -7,6 +7,7 @@ import { SysUserLockModule } from './user_lock/user_lock.module'
 import { SysUserMfaModule } from './user_mfa/user_mfa.module'
 import { SysUserOauthModule } from './user_oauth/user_oauth.module'
 import { SysUserPreferenceModule } from './user_preference/user_preference.module'
+import { SysUserWechatModule } from './user_wechat/user_wechat.module'
 
 /**
  * 身份内核的聚合模块。
@@ -27,6 +28,7 @@ import { SysUserPreferenceModule } from './user_preference/user_preference.modul
     SysUserMfaModule,
     SysUserOauthModule,
     SysUserPreferenceModule,
+    SysUserWechatModule,
   ],
   exports: [
     SysUserModule,
@@ -36,6 +38,7 @@ import { SysUserPreferenceModule } from './user_preference/user_preference.modul
     SysUserMfaModule,
     SysUserOauthModule,
     SysUserPreferenceModule,
+    SysUserWechatModule,
   ],
   // 回收站恢复器登记（登记制 —— 回收站不再 import identity 实体清单）
   providers: [sysIdentityRecoverableRegistrarProvider],

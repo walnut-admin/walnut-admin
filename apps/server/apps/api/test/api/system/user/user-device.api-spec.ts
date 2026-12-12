@@ -6,7 +6,12 @@ import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
+import { decodeJwtPayload } from '../../helpers/client-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
@@ -103,7 +108,7 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
     if (api !== undefined && fixture !== null) {
       await cleanSideRows()
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }
@@ -256,7 +261,9 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
 
     // 预置被踢设备的 MFA verified 缓存（清扫前必须存在，否则断言是空转）。
     // 收口：设备维度权限缓存已无读写路径，踢人后的权限面由授权版本/会话键兜底。
-    const mfaKey = `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture!.userId}:${victim.deviceId}`
+    // MFA verified 键按 (userId, deviceId, sid) 分会话 —— sid 从本会话 AT 解出。
+    const victimSid = String(decodeJwtPayload(victim.getAuth()!.accessToken).sid ?? '')
+    const mfaKey = `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture!.userId}:${victim.deviceId}:${victimSid}`
     await victim.seedMfaVerifiedCache(fixture!.userId)
     expect(await api.hasWalnutCacheKey(mfaKey)).toBe(true)
 

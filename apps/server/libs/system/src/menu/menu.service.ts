@@ -1,7 +1,10 @@
 import type { EntityManager } from 'typeorm'
+import type { WalnutRealmWriteActor } from '../realm-write'
 import { Injectable } from '@nestjs/common'
 import { runAfterCommit } from '@walnut-server/db'
+import { Realm } from '@walnut/contract'
 import { SysLocaleSharedService } from '../locale/shared/locale.shared.service'
+import { assertRealmWriteAllowed } from '../realm-write'
 import {
   flattenSysMenuMeta,
   SysMenuDTOCreateRequest,
@@ -51,10 +54,13 @@ export class SysMenuService {
   }
 
   // base CRUD
-  async create(dto: SysMenuDTOCreateRequest) {
+  async create(dto: SysMenuDTOCreateRequest, actor?: WalnutRealmWriteActor) {
     // meta 对象 → 19 个拍平列（B5；meta 缺省时零列，DB 默认值兜底）。
     // create 不失效权限缓存（F3）：新菜单未挂角色，既有权限串不变
-    return this.menuBasicRepo.create(flattenSysMenuMeta(dto))
+    const realm = dto.realm ?? Realm.ADMIN
+    assertRealmWriteAllowed(actor, realm)
+
+    return this.menuBasicRepo.create({ ...flattenSysMenuMeta(dto), realm })
   }
 
   async read(id: string) {

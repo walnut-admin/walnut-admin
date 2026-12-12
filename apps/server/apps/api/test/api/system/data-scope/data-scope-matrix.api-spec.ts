@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import {
   attemptHttpOpaqueLogin,
+  cleanupRootUserFixture,
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../../helpers/auth-login'
@@ -497,9 +498,7 @@ describe('数据权限二期批 2：app_demo M1-M10 矩阵（六档 / 越权 404
           await rootApi.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [
             rootFixture.userId,
           ])
-          await rootApi.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [
-            rootFixture.roleId,
-          ])
+          await cleanupRootUserFixture(rootApi.pgDataSource, rootFixture)
           await rootApi.pgDataSource.query(
             'DELETE FROM sys_device WHERE device_id = ANY($1::text[])',
             [clients.map((client) => client.deviceId)],

@@ -1,4 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
+import type { IWalnutAuthConfig } from '@walnut-server/config/modules/auth.config'
+import type { IWalnutMetricsConfig } from '@walnut-server/config/utils/metrics'
 import type { ValidationError } from 'class-validator'
 import type { DataSource } from 'typeorm'
 import { join } from 'node:path'
@@ -9,14 +11,22 @@ import { NestFactory, Reflector } from '@nestjs/core'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import { apiReference } from '@scalar/nestjs-api-reference'
 import { AppTechRedisService } from '@walnut-server/cache'
+import {
+  authRuntimeWarnings,
+  formatAuthRuntimeSummary,
+} from '@walnut-server/config/utils/auth-runtime-summary'
+import { formatJwtKeyRingSummary } from '@walnut-server/config/utils/jwt-key-ring'
 import { WalnutAdminConstAppEnv, WalnutAdminEnv } from '@walnut-server/const/app/env'
 import { WalnutPGConnectionName } from '@walnut-server/db'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
+import { MetricsService } from '@walnut-server/observability'
+import { JwtKeyRingService } from '@walnut-server/token'
 
 import { getAllConstraints } from '@walnut-server/utils/response'
 
 import { useContainer } from 'class-validator'
 import { AppModule } from './app/app.module'
+import { mountMetricsRoute } from './app/metrics.composition'
 import { mountProbeRoutes, setDraining } from './app/probes.composition'
 import { warnIfWorkerStandalone } from './app/schedule.composition'
 import { createSwaggerDocument } from './common/swagger/swagger.document'
@@ -36,6 +46,26 @@ async function bootstrap() {
 
   const port = configService.get<number>('app.port')!
   const env = configService.get<string>('NODE_ENV')!
+
+  // 强制开关的生效值与来源必须启动可见（grep `[AuthConfig]`），且不含任何 secret。
+  // prod 未显式设置只 warn（D-1 退化方案）—— 发布检查清单据此人工核对。
+  const authConfig = configService.get<IWalnutAuthConfig>('auth')
+  if (authConfig !== undefined) {
+    console.log(formatAuthRuntimeSummary(authConfig, { nodeEnv: env }))
+    for (const warning of authRuntimeWarnings(authConfig, { nodeEnv: env })) {
+      console.warn(warning)
+    }
+  }
+
+  // 2A：JWT key ring 的启动可见面（grep `[AuthKeys]`）。只打印 kid 列表与保留期提示，
+  // 不打印任何 secret —— 轮换 runbook 用 previous 列表核对「旧 key 是否还在 ring 里」。
+  const keyRingService = app.get(JwtKeyRingService)
+  console.log(
+    formatJwtKeyRingSummary(keyRingService.getSummary(), {
+      accessTtlSeconds: configService.get<number>('jwt.access.expire') ?? 0,
+      refreshTtlSeconds: configService.get<number>('jwt.refresh.expire') ?? 0,
+    }),
+  )
 
   // WORKER_STANDALONE=true 时本进程已让出 cron 与 bootstrap（见 schedule.composition.ts）：
   // 打一条启动 warn，避免「worker 没起」只表现为「缓存不更新、cron 不跑」
@@ -67,6 +97,26 @@ async function bootstrap() {
     pg: () => app.get<DataSource>(getDataSourceToken(WalnutPGConnectionName)),
     redis: () => app.get(AppTechRedisService),
   })
+
+  /*
+   * 指标端点（R3-B0）：同样必须在 `NestFactory.create()` 之后、`listen()` 之前挂载。
+   * 默认关闭；启用时 Bearer token >= 32 字符（config validation 是启动闸，这里是
+   * fail-closed 的第二道）。**只打印挂载状态，永远不打印 token。**
+   */
+  const metricsConfig = configService.get<IWalnutMetricsConfig>('app.metrics')
+  const metricsMounted = mountMetricsRoute(app, {
+    enabled: metricsConfig?.enabled === true,
+    token: metricsConfig?.token,
+    metrics: () => app.get(MetricsService),
+  })
+
+  if (metricsMounted) {
+    console.log('[Metrics] /internal/metrics mounted (Bearer token required; token is not logged)')
+  } else if (metricsConfig?.enabled === true) {
+    console.warn(
+      '[Metrics] METRICS_ENABLED=true but /internal/metrics is NOT mounted (METRICS_TOKEN invalid)',
+    )
+  }
 
   /* static file */
   // test: http://127.0.0.1:3000/static/images/demo.png

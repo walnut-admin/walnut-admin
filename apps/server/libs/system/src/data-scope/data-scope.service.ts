@@ -344,7 +344,89 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
     throw new WalnutAdminExceptionNoAccessPermission()
   }
 
-  private async isProtectedTargetUser(targetUserId: string, em?: EntityManager): Promise<boolean> {
+  /**
+   * 非抛出的数据权限判定（R2-B3）：不做高角色目标保护 —— 设备反查/history 需要按行过滤，
+   * 把整台设备判死会让部门管理员永久失去管理权（SYS_USER 恢复另有专门判定）。
+   * 语义同 assertUserInScope 的部门/本人腿；actor === target 放行。
+   */
+  async isUserInScope(
+    actorUserId: string,
+    targetUserId: string,
+    em?: EntityManager,
+  ): Promise<boolean> {
+    if (actorUserId === targetUserId) {
+      return true
+    }
+
+    const descriptor = await this.resolveForUser(actorUserId, em)
+
+    if (descriptor.mode === WalnutAdminConstDataScopeMode.ALL) {
+      return true
+    }
+
+    if (descriptor.mode === WalnutAdminConstDataScopeMode.SELF) {
+      return false
+    }
+
+    const target = await this.userRepoService.findUserByUserId(targetUserId, em)
+    if (target === null || target === undefined) {
+      return false
+    }
+
+    const targetDeptId = target.deptId ?? null
+    if (targetDeptId === null) {
+      return false
+    }
+
+    return (descriptor.deptIds ?? []).includes(targetDeptId)
+  }
+
+  /**
+   * 操作者是否当前 realm 内启用的 root / developer（R2 批次 B3）。
+   * `SYS_USER` 快照恢复没有 role junction，无法做目标角色判定 —— 只能收紧到高角色操作者。
+   * 与 `isRootActor` 同口径（只认同 realm + status=true），额外接受 developer。
+   */
+  async isRootOrDeveloperActor(actorUserId: string, em?: EntityManager): Promise<boolean> {
+    return this.isActorWithAnyRole(actorUserId, [Role.ROOT, Role.DEVELOPER], em)
+  }
+
+  /**
+   * 操作者是否当前 realm 内启用的 root / developer / admin（内置三角色）。
+   * 设备 by-id 写（lock/unlock/ban/unban）在**无在线用户**时不再无条件放行 ——
+   * controller 的角色门是最外层边界，这里给「绕过 HTTP 直达 service」的调用方留同一道
+   * 保守判据；空闲设备对 root / developer / admin 保持可操作。
+   */
+  async isRootOrDeveloperOrAdminActor(actorUserId: string, em?: EntityManager): Promise<boolean> {
+    return this.isActorWithAnyRole(actorUserId, [Role.ROOT, Role.DEVELOPER, Role.ADMIN], em)
+  }
+
+  private async isActorWithAnyRole(
+    actorUserId: string,
+    roleNames: readonly string[],
+    em?: EntityManager,
+  ): Promise<boolean> {
+    const actor = await this.userRepoService.findUserByUserId(actorUserId, em)
+    if (actor === null || actor === undefined || actor.status === false) {
+      return false
+    }
+
+    const actorRealm = actor.realm ?? 'admin'
+    const roles = await this.findBoundRoles(actorUserId, em)
+
+    return roles.some(
+      (role) =>
+        role.status === true &&
+        (role.realm ?? 'admin') === actorRealm &&
+        roleNames.includes(role.roleName),
+    )
+  }
+
+  /**
+   * 目标是否是受保护用户（safe user / root / developer 角色成员）。
+   * 2B 起 public：条件 step-up 守卫在服务层硬闸之外先判断是否需要二次认证。
+   * 语义不变：只查目标 junction 角色，actor===target 的放行仍由调用方处理。
+   */
+  async isProtectedTargetUser(targetUserId: string, em?: EntityManager): Promise<boolean> {
     if (SAFE_USER_UUID_SET.has(normalizeUuid(targetUserId))) {
       return true
     }
@@ -354,11 +436,10 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
   }
 
   /**
-   * 操作者是否 root：只认**当前 realm 内启用的 root 角色**，与
-   * `RbacAuthorizationProvider.computeRoles` / 数据权限解析同口径 —— 跨 realm 残留的
-   * root junction、停用 root 角色都不授予「可操作高角色目标」的能力。
+   * 操作者是否 root：只认当前 realm 内**启用**的 root 角色（与 RBAC / 数据权限同口径）。
+   * 2B 起 public：条件 step-up 守卫用；非 root 操作者继续走 40105 硬闸。
    */
-  private async isRootActor(actorUserId: string, em?: EntityManager): Promise<boolean> {
+  async isRootActor(actorUserId: string, em?: EntityManager): Promise<boolean> {
     const actor = await this.userRepoService.findUserByUserId(actorUserId, em)
     if (actor === null || actor === undefined || actor.status === false) {
       return false

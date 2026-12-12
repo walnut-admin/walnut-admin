@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import * as process from 'node:process'
 import { AuthClientPolicyService } from '@walnut-server/auth'
 import { AppTechRedisService } from '@walnut-server/cache'
+import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
 import { SysUserIdentitySharedService, SysUserSharedService } from '@walnut-server/identity'
 import { ClientType } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
@@ -20,19 +21,18 @@ import {
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * F 段：登录/账号域的多端矩阵（真实 HTTP + PG/Redis）。
- * 覆盖 `database-and-api-changes.md` §5.4 明确列出的缺口：
- * admin-desktop 入口真实登录：AT `ct` / RT 行 / 会话记录 / 刷新响应四方一致；入口白名单（miniapp / mobile-app → 40122）与非法 clientType（40099）；
- * `AUTH_REALM_ENFORCE=true`：admin 入口登录 app realm 用户 → 40121（观察模式由 `shared.service.spec` 单测覆盖，这里只钉强制模式的全链）；
- * `AUTH_CLIENT_ENFORCE=true`：AT claims × 会话记录不一致 → 40121（API 层原缺口）；刷新声明 × RT 行不一致 → 40121，且 `share_token=true` 是唯一放行腿；
- * 端策略 `status=false` → 新登录 40122；app realm 自助注册在建号前 40108（HTTP 入口被 40122 白名单挡在更前面，这里直测服务层闸门；理由见 `user.shared.service.ts` 的 realm gate 注释）。
- * 两个强制开关是进程级 env：本文件在 `createApiApp()` 之前写入、afterAll 还原。
- * 同进程后续 spec 重新装配 app 时会读到还原后的值（vitest `fileParallelism:false`）。
+ * F 段：登录/账号域的多端矩阵（真实 HTTP + PG/Redis），钉 §5.4 列出的缺口。
+ * - admin-desktop 入口：AT `ct` / RT 行 / 会话 / 刷新响应四方一致；入口白名单（miniapp / mobile-app → 40122）与非法 clientType（40099）。
+ * - `AUTH_REALM_ENFORCE`：admin 入口登录 app realm 用户 → 40121（观察模式由 `shared.service.spec` 单测覆盖）。
+ * - `AUTH_CLIENT_ENFORCE`：claims / 刷新声明与会话、RT 行不一致 → 40121，`share_token=true` 是唯一放行腿；`status=false` → 40122；app realm 自助注册建号并授 app-user；admin realm 注册开关 40108 由入口 `newUserSignup` 判定。
+ * 两个强制开关是进程级 env：`createApiApp()` 前写入、afterAll 还原（`fileParallelism:false`）。
+ * 同进程后续 spec 重新装配 app 时读到还原值。
+ * LINK: apps/docs/src/zh-CN/content/backend/permissions/database-and-api-changes.md
  */
 
 const SESSION_KEY_PREFIX = 'AUTH:SESSIONS'
 
-describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 / 40108）', () => {
+describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 / app realm 注册）', () => {
   let app: NestExpressApplication
   /** 主线客户端（admin-web 登录 / 刷新 / 40121 claims 用例） */
   let api: WalnutApiClient
@@ -314,7 +314,7 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
     desktop.setAuth(null)
   })
 
-  it('app realm 自助注册：建号之前 40108，用户/身份行都不落库', async () => {
+  it('app realm 自助注册：允许建号并授予 app-user（不再 40108）；不写 identity 行', async () => {
     const userShared = app.get(SysUserSharedService)
     const identityShared = app.get(SysUserIdentitySharedService)
     const probeIdentifier = `client-signup-${seed8}@example.com`
@@ -328,27 +328,52 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
       [identityHash],
     )
 
-    let code: number | undefined
-    try {
-      await userShared.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
-        {},
-        probe.deviceId,
-        undefined,
-        ClientType.MINIAPP,
-      )
-    } catch (error) {
-      code = (error as { getResponse: () => { errCode?: number } }).getResponse()?.errCode
-    }
-    expect(code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGNUP_BANNED)
+    // Batch A：app realm 的 40108 临时闸由「授予 app-user 默认角色」取代。
+    // admin realm 的注册开关 40108 在登录入口（newUserSignup）判定，不在本服务方法内；
+    // 因此这里只钉 app realm 的服务层语义。
+    const payload = await userShared.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
+      {},
+      probe.deviceId,
+      undefined,
+      ClientType.MINIAPP,
+    )
 
-    const afterUsers: Array<{ c: number }> = await api.pgDataSource.query(
-      'SELECT count(*)::int AS c FROM sys_user',
-    )
-    expect(afterUsers).toEqual(beforeUsers)
-    const afterIdentities: Array<{ c: number }> = await api.pgDataSource.query(
-      'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
-      [identityHash],
-    )
-    expect(afterIdentities).toEqual(beforeIdentities)
+    try {
+      expect(payload.realm).toBe('app')
+      expect(payload.ct).toBe(ClientType.MINIAPP)
+      expect(payload.roleNames).toContain(WalnutAdminConstAppRealmDefaultRole.NAME)
+
+      const afterUsers: Array<{ c: number }> = await api.pgDataSource.query(
+        'SELECT count(*)::int AS c FROM sys_user',
+      )
+      expect(afterUsers[0]?.c).toBe((beforeUsers[0]?.c ?? 0) + 1)
+
+      const userRows: Array<{ realm: string }> = await api.pgDataSource.query(
+        'SELECT realm FROM sys_user WHERE id = $1',
+        [payload.userId],
+      )
+      expect(userRows[0]?.realm).toBe('app')
+
+      const roleRows: Array<{ role_name: string }> = await api.pgDataSource.query(
+        `SELECT r.role_name
+           FROM sys_user_role ur
+           JOIN sys_role r ON r.id = ur.role_id
+          WHERE ur.user_id = $1`,
+        [payload.userId],
+      )
+      expect(roleRows.map((row) => row.role_name)).toEqual([
+        WalnutAdminConstAppRealmDefaultRole.NAME,
+      ])
+
+      // 本方法只建 user（手机号 identity 由微信手机号验证链在建号前写入）；这里传空 payload，
+      // identity 行必须仍是 0 —— 不能靠「先建号再补身份」留下半可用账号。
+      const afterIdentities: Array<{ c: number }> = await api.pgDataSource.query(
+        'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
+        [identityHash],
+      )
+      expect(afterIdentities).toEqual(beforeIdentities)
+    } finally {
+      await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [payload.userId])
+    }
   })
 })
