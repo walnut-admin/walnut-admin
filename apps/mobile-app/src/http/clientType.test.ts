@@ -43,6 +43,7 @@ describe('目标配置', () => {
       signUa: ADMIN_MOBILE_SIGN_UA,
       allowsMfa: true,
       allowsPasswordLogin: false,
+      allowsQrConfirm: true,
     })
     expect(Object.isFrozen(config)).toBe(true)
   })
@@ -57,6 +58,7 @@ describe('目标配置', () => {
       signUa: MINIAPP_SIGN_UA,
       allowsMfa: false,
       allowsPasswordLogin: false,
+      allowsQrConfirm: false,
     })
     expect(ADMIN_MOBILE_SIGN_UA).not.toBe(MINIAPP_SIGN_UA)
   })
@@ -66,6 +68,7 @@ describe('assertTargetAllowsRequest（目标 × 端点静态约束）', () => {
   it('admin-mobile 放行登录 / MFA，拒绝 app realm 自助端点', () => {
     expect(() => assertTargetAllowsRequest('admin-mobile', '/auth/otp/send')).not.toThrow()
     expect(() => assertTargetAllowsRequest('admin-mobile', '/auth/mfa/status')).not.toThrow()
+    expect(() => assertTargetAllowsRequest('admin-mobile', '/auth/qr/scan')).not.toThrow()
 
     expect(() => assertTargetAllowsRequest('admin-mobile', '/auth/app/password/login')).toThrow(
       MobileTargetEndpointError,
@@ -82,6 +85,12 @@ describe('assertTargetAllowsRequest（目标 × 端点静态约束）', () => {
     expect(() => assertTargetAllowsRequest('app', '/auth/app/password/login')).not.toThrow()
     expect(() => assertTargetAllowsRequest('app', '/auth/otp/verify')).not.toThrow()
 
+    expect(() => assertTargetAllowsRequest('app', '/auth/qr/scan')).toThrow(
+      MobileTargetEndpointError,
+    )
+    expect(() => assertTargetAllowsRequest('app', '/auth/qr/confirm')).toThrow(
+      MobileTargetEndpointError,
+    )
     expect(() => assertTargetAllowsRequest('app', '/auth/mfa/status')).toThrow(
       MobileTargetEndpointError,
     )

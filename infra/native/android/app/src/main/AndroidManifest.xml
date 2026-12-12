@@ -38,4 +38,18 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+        M2 扫码确认（@capacitor/camera）：
+        - CAMERA：拍照扫码；用户拒绝时页面提供相册兜底。
+        - READ_MEDIA_IMAGES：Android 13+ 从相册选择二维码截图。
+        - READ_EXTERNAL_STORAGE：Android 12 及以下的相册读取兼容（maxSdkVersion=32）。
+        相机不是硬性硬件要求（无摄像头设备仍可从相册选择）。
+    -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

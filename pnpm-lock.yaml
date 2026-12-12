@@ -204,6 +204,9 @@ catalogs:
     '@capacitor/android':
       specifier: 9.0.0
       version: 9.0.0
+    '@capacitor/camera':
+      specifier: 9.0.0
+      version: 9.0.0
     '@capacitor/cli':
       specifier: 9.0.0
       version: 9.0.0
@@ -645,6 +648,9 @@ catalogs:
     json-editor-vue:
       specifier: 0.18.1
       version: 0.18.1
+    jsqr:
+      specifier: 1.4.0
+      version: 1.4.0
     knip:
       specifier: 6.29.0
       version: 6.29.0
@@ -1563,6 +1569,9 @@ importers:
       '@capacitor/android':
         specifier: 'catalog:'
         version: 9.0.0(@capacitor/core@9.0.0)
+      '@capacitor/camera':
+        specifier: 'catalog:'
+        version: 9.0.0(@capacitor/core@9.0.0)
       '@capacitor/core':
         specifier: 'catalog:'
         version: 9.0.0
@@ -1578,6 +1587,9 @@ importers:
       '@walnut/utils':
         specifier: workspace:*
         version: link:../../packages/platform-any/utils-core
+      jsqr:
+        specifier: 'catalog:'
+        version: 1.4.0
       vue:
         specifier: 'catalog:'
         version: 3.5.46(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)
@@ -4126,6 +4138,11 @@ packages:
     resolution: {integrity: sha512-Utw6UPfVUytTRgcaN7ijBci8YJGLqQnzpvfYIvmSwjm/3h4i9AHoUNlae+rlCoDbgXfVTYpoCkH9Z+hthLZDmQ==}
     peerDependencies:
       '@capacitor/core': ^9.0.0
+
+  '@capacitor/camera@9.0.0':
+    resolution: {integrity: sha512-Q4kC52z28+6GUTOc8UgM4gcCWvHnFNYRgeta2HbTbUvVO6DguRYhSK95n5EL7g83gKvgYHQzGYJPodckFLBfcg==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
 
   '@capacitor/cli@9.0.0':
     resolution: {integrity: sha512-TrhLREreSMRntQeQd2vNJRgj8JkI6oELhjvSYQihA9Otjek76gd+gbG248+xKUBXwb0q6YDm+eRceC+KnFDbIg==}
@@ -13814,6 +13831,9 @@ packages:
     resolution: {integrity: sha512-MT/xP0CrubFRNLNKvxJ2BYfy53Zkm++5bX9dtuPbqAeQpTVe0MQTFhao8+Cp//EmJp244xt6Drw/GVEGCUj40g==}
     engines: {node: '>=12', npm: '>=6'}
 
+  jsqr@1.4.0:
+    resolution: {integrity: sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A==}
+
   jstoxml@2.2.9:
     resolution: {integrity: sha512-OYWlK0j+roh+eyaMROlNbS5cd5R25Y+IUpdl7cNdB8HNrkgwQzIS7L9MegxOiWNBj9dQhA/yAxiMwCC5mwNoBw==}
 
@@ -20033,6 +20053,10 @@ snapshots:
   '@cap.js/server@4.0.5': {}
 
   '@capacitor/android@9.0.0(@capacitor/core@9.0.0)':
+    dependencies:
+      '@capacitor/core': 9.0.0
+
+  '@capacitor/camera@9.0.0(@capacitor/core@9.0.0)':
     dependencies:
       '@capacitor/core': 9.0.0
 
@@ -29766,6 +29790,8 @@ snapshots:
       lodash.once: 4.1.1
       ms: 2.1.3
       semver: 7.8.6
+
+  jsqr@1.4.0: {}
 
   jstoxml@2.2.9: {}
 

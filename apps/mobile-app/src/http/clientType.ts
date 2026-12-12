@@ -28,6 +28,8 @@ export interface MobileAppTargetConfig {
   readonly allowsMfa: boolean
   /** 密码登录是否已可用（B4 前为 false，登录页只留禁用 tab） */
   readonly allowsPasswordLogin: boolean
+  /** 该形态是否开放 QR 扫码确认（M2）：只有 admin-mobile 是 admin-web 的确认端 */
+  readonly allowsQrConfirm: boolean
 }
 
 const TARGET_CONFIGS: Record<MobileAppTarget, MobileAppTargetConfig> = {
@@ -40,6 +42,8 @@ const TARGET_CONFIGS: Record<MobileAppTarget, MobileAppTargetConfig> = {
     allowsMfa: true,
     // admin-mobile 的 OPAQUE 是可选路径（M1 只做 OTP）；密码 tab 留给后续批次。
     allowsPasswordLogin: false,
+    // M2：admin-mobile 是 admin-web 扫码登录的确认端。
+    allowsQrConfirm: true,
   }),
   app: Object.freeze({
     target: 'app',
@@ -50,6 +54,8 @@ const TARGET_CONFIGS: Record<MobileAppTarget, MobileAppTargetConfig> = {
     allowsMfa: false,
     // B4 的 /auth/app/password/* 落地且服务端 sign 通道就绪后再打开。
     allowsPasswordLogin: false,
+    // app realm 不参与扫码确认（跨 realm 明确不支持）。
+    allowsQrConfirm: false,
   }),
 }
 
@@ -103,6 +109,8 @@ const FORBIDDEN_PREFIXES: Record<MobileAppTarget, readonly string[]> = {
     '/auth/oauth',
   ]),
   app: Object.freeze([
+    // admin realm 的 QR 扫码确认端点（admin-mobile 专属）
+    AuthRoutes.QR,
     // admin realm 的 MFA / TOTP 自助端点
     AuthRoutes.MFA,
     '/system/user/mfa',

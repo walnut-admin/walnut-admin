@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import type { StoredAuthSession } from '@/session/session'
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { http, sessionApi, sessionStore, targetConfig } from '@/api'
 import { decodeAccessTokenPayload } from '@/session/jwt'
 
 /**
- * 会话首页（M1 只证明登录地基，不做业务页面）。
+ * 会话首页（M1 登录地基 + M2 扫码入口）。
  *
  * 杀进程恢复：`sessionApi.restore()` 在 AT 仍在窗口内时直接复用；过期则用 body RT
  * 刷新一次。服务端终态（RT 过期 / 重用 / 端不一致）清态回登录；网络错误保留会话。
  *
- * 扫码入口只做路由占位：M2 才接相机 / 相册插件与 scan/confirm 端点。
+ * 扫码确认成功后会带 `?qr=approved` 回到本页，首页展示「已确认，请回到网页」。
  */
 
+const route = useRoute()
 const router = useRouter()
 const session = ref<StoredAuthSession | null>(sessionApi.getSession())
 const deviceId = ref(sessionStore.getDeviceId())
@@ -24,6 +25,9 @@ const info = ref('')
 const payload = computed(() =>
   session.value === null ? null : decodeAccessTokenPayload(session.value.accessToken),
 )
+
+const qrApproved = computed(() => route.query.qr === 'approved')
+const canScan = computed(() => targetConfig.allowsQrConfirm)
 
 const expiresAtText = computed(() => {
   const exp = payload.value?.exp
@@ -126,21 +130,25 @@ async function signout(): Promise<void> {
       </dl>
     </section>
 
+    <p v-if="qrApproved" class="info" data-testid="qr-approved-banner">
+      已确认，请回到网页完成登录。
+    </p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="info" class="info">{{ info }}</p>
 
     <div class="actions">
-      <button type="button" class="secondary" :disabled="busy" @click="refreshSession">
-        刷新会话
-      </button>
       <button
+        v-if="canScan"
         type="button"
-        class="secondary"
+        class="primary"
         :disabled="busy"
         data-testid="scan-entry"
         @click="router.push({ name: 'scan' })"
       >
-        扫码确认（M2 占位）
+        扫码确认登录
+      </button>
+      <button type="button" class="secondary" :disabled="busy" @click="refreshSession">
+        刷新会话
       </button>
       <button type="button" class="danger" :disabled="busy" @click="signout">退出登录</button>
     </div>
@@ -217,6 +225,7 @@ dd {
   gap: 10px;
 }
 
+.primary,
 .secondary,
 .danger {
   padding: 12px;
@@ -225,6 +234,11 @@ dd {
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.primary {
+  background: #2563eb;
+  color: #eff6ff;
 }
 
 .secondary {
@@ -237,6 +251,7 @@ dd {
   color: #fecaca;
 }
 
+.primary:disabled,
 .secondary:disabled,
 .danger:disabled {
   cursor: not-allowed;

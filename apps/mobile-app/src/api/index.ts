@@ -3,6 +3,7 @@ import { http, sessionStore } from '@/http/http'
 import { createDeviceApi } from './device'
 import { createMfaApi } from './mfa'
 import { createOtpApi } from './otp'
+import { createQrApi } from './qr'
 import { createSessionApi } from './session'
 
 /**
@@ -35,3 +36,6 @@ export const sessionApi = createSessionApi({
   store: sessionStore,
   identity: targetConfig,
 })
+
+/** QR 扫码确认只有 admin-mobile 形态有通道（M2）；app 形态为 null，路由也不注册。 */
+export const qrApi = targetConfig.allowsQrConfirm ? createQrApi({ client: http }) : null

@@ -26,11 +26,13 @@
   },
   "dependencies": {
     "@capacitor/android": "catalog:",
+    "@capacitor/camera": "catalog:",
     "@capacitor/core": "catalog:",
     "@walnut/api-types": "workspace:*",
     "@walnut/client": "workspace:*",
     "@walnut/contract": "workspace:*",
     "@walnut/utils": "workspace:*",
+    "jsqr": "catalog:",
     "vue": "catalog:",
     "vue-router": "catalog:"
   },

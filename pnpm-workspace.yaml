@@ -556,8 +556,10 @@ catalog:
   '@antfu/eslint-config': 10.0.0
   '@cap.js/server': 4.0.5
   # 移动端原生壳（/M1；：web 内核在 apps/mobile-app，Android 工程落 infra/native/android）。
-  # 三条同版本锁 9.x 线；Capacitor CLI engines 要求 Node >= 24，与仓库基线一致。
+  # 四条同版本锁 9.x 线；Capacitor CLI engines 要求 Node >= 24，与仓库基线一致。
+  # camera 用于 M2 扫码确认（拍照 / 相册取图，QR 解码由纯 JS 的 jsqr 完成）。
   '@capacitor/android': 9.0.0
+  '@capacitor/camera': 9.0.0
   '@capacitor/cli': 9.0.0
   '@capacitor/core': 9.0.0
   # 终端多选界面（`pnpm walnut` 不带参数时的分组勾选）。1.9.0 发布于，
@@ -753,6 +755,9 @@ catalog:
   js-base64: 3.9.8
   jsdom: 31.0.1
   json-editor-vue: 0.18.1
+  # 纯 JS QR 解码（M2 扫码确认）：输入 ImageData，无 DOM / 原生依赖，可在 WebView 内运行。
+  # 1.4.0 是最后一个稳定版；选它而不是 @zxing/browser：包体小、无 worker / 额外 peer。
+  jsqr: 1.4.0
   knip: 6.29.0
   lefthook: 2.1.14
   libphonenumber-js: 1.13.17
