@@ -12235,7 +12235,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / admin-mobile); 40101/40122/50302",
+            "description": "Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app / admin-mobile); 40101/40122/50302",
             "content": {
               "application/json": {
                 "schema": {
@@ -12359,7 +12359,7 @@
             "bearer": []
           }
         ],
-        "summary": "Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / admin-mobile); 40101/40122/50302",
+        "summary": "Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app / admin-mobile); 40101/40122/50302",
         "tags": [
           "security/sign"
         ],
