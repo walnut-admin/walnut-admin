@@ -70,16 +70,8 @@ export const PLANNED_CONTRACT_ROUTES: readonly IPlannedContractRoute[] = [
   // QR ticket / status / scan / confirm / cancel / exchange 已在 Q1 落地，不再登记；
   // SSE 通道 QR_EVENTS 仍属 Q4。
   plannedRoute('AuthRoutes.QR_EVENTS', 'auth-kernel/Q4'),
-  // H0 冻结的 device intent 端点（创建 / status / summary / detail / attach / approve / deny / claim）
-  plannedRoute('AuthRoutes.DEVICE_INTENT', 'auth-kernel/D0'),
-  plannedRoute('AuthRoutes.DEVICE_INTENT_STATUS', 'auth-kernel/D0'),
-  plannedRoute('AuthRoutes.DEVICE_INTENT_SUMMARY', 'auth-kernel/D0'),
-  plannedRoute('AuthRoutes.DEVICE_INTENT_DETAIL', 'auth-kernel/D0'),
-  plannedRoute('AuthRoutes.DEVICE_INTENT_ATTACH', 'auth-kernel/D0'),
-  plannedRoute('AuthRoutes.DEVICE_INTENT_APPROVE', 'auth-kernel/D0'),
-  plannedRoute('AuthRoutes.DEVICE_INTENT_DENY', 'auth-kernel/D0'),
-  plannedRoute('AuthRoutes.DEVICE_INTENT_CLAIM', 'auth-kernel/D0'),
-  // H0 冻结的设备密钥端点（注册 / 轮换 / 吊销 / 列表）
+  // device intent 八个端点（创建 / status / summary / detail / attach / approve / deny / claim）
+  // 已落地，不再登记。设备密钥端点（注册 / 轮换 / 吊销 / 列表）仍未落地。
   plannedRoute('AuthRoutes.DEVICE_KEY', 'auth-kernel/D1'),
   plannedRoute('AuthRoutes.DEVICE_KEY_ROTATE', 'auth-kernel/D1'),
   plannedRoute('AuthRoutes.DEVICE_KEY_REVOKE', 'auth-kernel/D1'),

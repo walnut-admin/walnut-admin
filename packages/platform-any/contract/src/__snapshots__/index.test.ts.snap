@@ -41,6 +41,12 @@ exports[`contract snapshots > api routes never change silently 1`] = `
   "AuthRoutes": {
     "APP": "/auth/app",
     "APP_CAPABILITIES": "/auth/app/capabilities",
+    "APP_PASSWORD": "/auth/app/password",
+    "APP_PASSWORD_CHANGE": "/auth/app/password/change",
+    "APP_PASSWORD_LOGIN": "/auth/app/password/login",
+    "APP_PASSWORD_REAUTH_OTP_SEND": "/auth/app/password/reauth/otp/send",
+    "APP_PASSWORD_REAUTH_OTP_VERIFY": "/auth/app/password/reauth/otp/verify",
+    "APP_PASSWORD_SET": "/auth/app/password/set",
     "BASE": "/auth",
     "DEVICE_INTENT": "/auth/device/intent",
     "DEVICE_INTENT_APPROVE": "/auth/device/intent/approve",
@@ -88,6 +94,7 @@ exports[`contract snapshots > api routes never change silently 1`] = `
     "OTP_SEND": "/auth/otp/send",
     "OTP_VERIFY": "/auth/otp/verify",
     "PERMISSIONS": "/auth/permissions",
+    "QR": "/auth/qr",
     "QR_CANCEL": "/auth/qr/cancel",
     "QR_CONFIRM": "/auth/qr/confirm",
     "QR_EVENTS": "/auth/qr/events",
@@ -246,6 +253,7 @@ exports[`contract snapshots > audit log vocabulary never changes silently 1`] = 
     "ERROR": "error",
   },
   "WalnutAdminConstDecoratorLogAuthType": {
+    "APP_PASSWORD": "password",
     "DEVICE": "device",
     "OAUTH_GITEE": "gitee",
     "OAUTH_GITHUB": "github",

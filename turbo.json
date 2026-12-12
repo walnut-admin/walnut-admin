@@ -216,7 +216,10 @@
     "AUTH_ADMISSION_OBLIGATIONS",
     // K4：路由准入模式（observe / entry / all / default-deny）。Q1 QR api-spec 按 spec
     // 注入 all 验证 @RequireRealm / @RequireClientType 的真实执行；测试结束恢复。
-    "AUTH_ADMISSION_MODE"
+    "AUTH_ADMISSION_MODE",
+    // 桌面一键登录的摘要签名私钥（base64url PKCS#8）。测试按 spec 注入临时 Ed25519 密钥 /
+    // 置空验证 50301；只决定这一轮 app 能签哪些摘要，不改变 task 产物 → 只需可见、不进哈希。
+    "DESKTOP_SUMMARY_PRIVATE_KEY"
   ],
   "tasks": {
     // 根级文件的 lint。**没有对应的 workspace 包**（`//#` = 根任务），所以它是一个独立任务，

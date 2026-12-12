@@ -51,6 +51,14 @@ export interface IWalnutAuthConfig {
     trustDays: number
   }
   /**
+   * 本机桌面端一键登录。`summaryPrivateKey` 是服务端摘要签名的 Ed25519
+   * PKCS#8 DER 的 base64url 文本（env `DESKTOP_SUMMARY_PRIVATE_KEY`）。
+   * **缺失 / 非法时设备 intent 整体按关闭处理（50301）**，不静默降级到不签名。
+   */
+  desktop: {
+    summaryPrivateKey: string | undefined
+  }
+  /**
    * 路由准入模式（K2）。`observe` 是默认；`entry` 只在显式设置时生效；
    * `all` / `default-deny` 先解析、留给 K4 / K5 enforce。
    */
@@ -141,6 +149,13 @@ export function buildAuthConfig(
      */
     device: {
       trustDays: readPositiveNumber(env.AUTH_DEVICE_TRUST_DAYS, 30),
+    },
+    /**
+     * 桌面摘要签名私钥：base64url(PKCS#8 DER)。空串 / 纯空白视同未配置
+     * （dotenv 的空键形态）；未配置时设备 intent 端点统一 50301。
+     */
+    desktop: {
+      summaryPrivateKey: readOptionalString(env.DESKTOP_SUMMARY_PRIVATE_KEY),
     },
     /**
      * 多端内核。两个强制开关默认**关闭**（观察模式）：

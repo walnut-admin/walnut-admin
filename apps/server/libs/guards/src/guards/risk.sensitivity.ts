@@ -275,6 +275,37 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
     sensitivity: 'fail-open',
     reason: 'app realm 登录页能力探测：只读开关 / 凭据存在性（布尔），不校验也不签发凭据',
   },
+  // ─── app realm 账号密码（B4）───────────────────────────────────────────────
+  {
+    method: 'POST',
+    path: AuthRoutes.APP_PASSWORD_LOGIN,
+    sensitivity: 'fail-close',
+    reason: 'app 账号密码登录：验口令后签发 AT + RT（凭据面，风控缺席即拒绝）',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.APP_PASSWORD_SET,
+    sensitivity: 'fail-close',
+    reason: '首次设置 app 口令：消费 reauth ticket 并写入口令身份',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.APP_PASSWORD_CHANGE,
+    sensitivity: 'fail-close',
+    reason: '修改 app 口令：校验当前口令并写入口令身份 + 全端下线',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.APP_PASSWORD_REAUTH_OTP_SEND,
+    sensitivity: 'fail-open',
+    reason: 'app 口令 reauth 发码：不校验凭据，有独立 OTP throttle 兜底',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.APP_PASSWORD_REAUTH_OTP_VERIFY,
+    sensitivity: 'fail-close',
+    reason: 'app 口令 reauth OTP 校验：证明核，成功后发放一次性 ticket',
+  },
   // ─── 小程序微信（Batch A）──────────────────────────────────────────────────
   {
     method: 'POST',
@@ -350,6 +381,57 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
     path: AuthRoutes.QR_EXCHANGE,
     sensitivity: 'fail-close',
     reason: '兑换已批准票并签发 AT/RT：登录链收口',
+  },
+
+  // ─── 本机桌面端一键登录（device intent）──────────────────────────────────
+  {
+    method: 'POST',
+    path: AuthRoutes.DEVICE_INTENT,
+    sensitivity: 'fail-close',
+    reason: '桌面一键登录 intent 创建：登录链起点，风控缺席时不给匿名端开新票',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.DEVICE_INTENT_STATUS,
+    sensitivity: 'fail-open',
+    reason: '发起端轮询 intent 状态：只读 state/version/时间，不签发也不校验凭据',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.DEVICE_INTENT_SUMMARY,
+    sensitivity: 'fail-open',
+    reason:
+      '桌面主进程只读服务端签名摘要：无 cookie / 无 token / 无凭据，签名域与 challenge 自校验',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.DEVICE_INTENT_DETAIL,
+    sensitivity: 'fail-open',
+    reason: '确认端只读 intent 展示信息（站点 / 浏览器 / 短码）：不签发也不校验凭据',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.DEVICE_INTENT_ATTACH,
+    sensitivity: 'fail-close',
+    reason: '确认端绑定已登录桌面会话到待确认 intent：属凭据面，风控缺席即拒绝',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.DEVICE_INTENT_APPROVE,
+    sensitivity: 'fail-close',
+    reason: '确认端设备签名批准：决定是否允许发起端领取会话，风控缺席即拒绝',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.DEVICE_INTENT_DENY,
+    sensitivity: 'fail-close',
+    reason: '确认端设备签名拒绝：与批准同一签名载荷与绑定强度，按凭据面处理',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.DEVICE_INTENT_CLAIM,
+    sensitivity: 'fail-close',
+    reason: '领取已批准 intent 并签发 AT/RT：登录链收口',
   },
 
   // ─── /security ────────────────────────────────────────────────────────────

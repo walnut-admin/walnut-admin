@@ -5,6 +5,7 @@ import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-po
 import { AppTechCacheCapService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
 import { getWalnutAdminCookie, getWalnutAdminCookieString } from '@walnut-server/cookie'
 import { WalnutAdminExceptionRiskUnavailable } from '@walnut-server/exceptions/base/406'
 import {
@@ -62,6 +63,17 @@ export class WalnutAdminGuardCap implements CanActivate {
       context.getClass(),
     ])
 
+    // 端点是否匿名可达（`@Public` 组合 JwtFree / JwtOptional）与请求是否带 AT。
+    // 只用于 policy 模式把 admin-mobile 的已认证请求推迟到 post-auth CAP；
+    // Public 端点仍按静态 override 判定，不因自报 Authorization 降档。
+    const isPublic =
+      this.reflector.getAllAndOverride<unknown>(WalnutAdminConstDecoratorAuthMetadataKey.PUBLIC, [
+        context.getHandler(),
+        context.getClass(),
+      ]) !== undefined
+    const authorization = request.headers?.authorization
+    const hasAccessToken = typeof authorization === 'string' && authorization !== ''
+
     // CAP 义务的唯一判定点在 AuthPolicyService（legacy 模式复刻原端级档位行为；
     // policy 模式追加 native 预认证 / 静态 override）。guard 不再自己解析端策略：
     // CAP / 设备 / 声明三组事实都由 policy 组合；Postman / @CapFree 也由 decision 表达。
@@ -82,10 +94,12 @@ export class WalnutAdminGuardCap implements CanActivate {
                 : { clientType: resolveGuardRequestClientType(request) },
             declaration: request.auth?.declaration ?? null,
             deviceVerified: request.auth?.device?.verified === true,
+            hasAccessToken,
             endpoint: {
               method: request.method ?? '',
               path: request.path ?? '',
               capFree: capFree === true,
+              isPublic,
             },
             isPostman: request.isPostman === true,
           })

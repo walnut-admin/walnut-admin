@@ -92,6 +92,15 @@ export const AuthRoutes = {
   // 账号密码端点（B4）复用同一前缀，未落地前不登记，避免 contract 出现无执行点的路由。
   APP: '/auth/app',
   APP_CAPABILITIES: '/auth/app/capabilities',
+  // B4：app realm 账号密码（无 WASM）。login 是匿名登录入口（native pre-auth 免签）；
+  // set/change + reauth OTP 是已登录自助端点（JWT + Device + miniapp signKey）。
+  // `APP_PASSWORD` 是 controller 前缀（与 `APP` 下的 capabilities 分开，避免同前缀二义）。
+  APP_PASSWORD: '/auth/app/password',
+  APP_PASSWORD_LOGIN: '/auth/app/password/login',
+  APP_PASSWORD_SET: '/auth/app/password/set',
+  APP_PASSWORD_CHANGE: '/auth/app/password/change',
+  APP_PASSWORD_REAUTH_OTP_SEND: '/auth/app/password/reauth/otp/send',
+  APP_PASSWORD_REAUTH_OTP_VERIFY: '/auth/app/password/reauth/otp/verify',
 } as const
 
 // ============ System CRUD module prefixes ============

@@ -904,6 +904,25 @@ export class LoginIntentTicketService {
   }
 
   /**
+   * 确认端只读：按 intentId / ticket 读当前记录（不要求 verifier / Web DEVICE_ID）。
+   * 只 GET + 解析，不惰性收敛 / 不写回 / 不延长 TTL；未知 / 损坏统一 null（调用方收敛 40060）。
+   */
+  async readRecord(handle: ILoginIntentHandle): Promise<ILoginIntentView | null> {
+    const readable = readHandle(handle)
+
+    if (readable === null) {
+      return null
+    }
+
+    const raw = await this.cacheService.redis.get(
+      this.stateKey(hashLoginIntentHandle(readable.secret)),
+    )
+    const record = parseRecord(typeof raw === 'string' ? raw : null)
+
+    return record === null ? null : toLoginIntentView(record)
+  }
+
+  /**
    * 确认端首次绑定（QR scan / device attach）：PENDING → ATTACHED。
    * 同 `userId + deviceId + sid` 幂等；不同绑定 40053 / 40063；第三次删票（LIMIT）。
    */

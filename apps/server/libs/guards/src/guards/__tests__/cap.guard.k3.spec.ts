@@ -220,18 +220,16 @@ describe('cap guard · K3 policy decision', () => {
     await expect(guard.canActivate(context)).resolves.toBe(true)
   })
 
-  it('pOST /auth/signout + admin-mobile 声明 ⇒ 仍要求 admin 档位（override 不覆盖）', async () => {
+  it('pOST /auth/signout + admin-mobile 声明 ⇒ 静态 override 跳过（M0b）', async () => {
     const guard = createGuard({})
     const { context } = createContext({
       declaration: ClientType.ADMIN_MOBILE,
       method: 'POST',
       path: '/w/v1/auth/signout',
-      deviceVerified: true,
+      deviceVerified: false,
     })
 
-    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
-      WalnutAdminExceptionCapRefreshRequired,
-    )
+    await expect(guard.canActivate(context)).resolves.toBe(true)
   })
 
   it('signout 的 override 不外溢：miniapp 在普通端点仍要求 CAP', async () => {
@@ -241,6 +239,60 @@ describe('cap guard · K3 policy decision', () => {
       method: 'GET',
       path: '/w/v1/auth/permissions',
       deviceVerified: false,
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
+  })
+
+  it('m0b：admin-mobile 登录入口 + 设备已验证 + 策略 ok → 跳过 CAP', async () => {
+    const guard = createGuard({})
+    const { context } = createContext({
+      declaration: ClientType.ADMIN_MOBILE,
+      method: 'POST',
+      path: '/w/v1/auth/opaque/user/login/start',
+      deviceVerified: true,
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+  })
+
+  it('m0b：admin-mobile 登录入口 + 设备未验证 → 仍要求 CAP（40117）', async () => {
+    const guard = createGuard({})
+    const { context } = createContext({
+      declaration: ClientType.ADMIN_MOBILE,
+      method: 'POST',
+      path: '/w/v1/auth/opaque/user/login/start',
+      deviceVerified: false,
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
+  })
+
+  it('m0b：admin-mobile 登录入口 + 策略读失败 → 仍要求 CAP（40117）', async () => {
+    const guard = createGuard({ readFailed: true })
+    const { context } = createContext({
+      declaration: ClientType.ADMIN_MOBILE,
+      method: 'POST',
+      path: '/w/v1/auth/otp/verify',
+      deviceVerified: true,
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
+  })
+
+  it('m0b：admin-web 在登录入口仍按 admin 档位要求 CAP（override 只列 admin-mobile）', async () => {
+    const guard = createGuard({})
+    const { context } = createContext({
+      declaration: ClientType.ADMIN_WEB,
+      method: 'POST',
+      path: '/w/v1/auth/opaque/user/login/start',
+      deviceVerified: true,
     })
 
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
