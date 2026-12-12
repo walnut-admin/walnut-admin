@@ -191,7 +191,9 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
   let identityRepo: SysUserIdentityRepositoryService
   let identityShared: SysUserIdentitySharedService
 
-  const runSuffix = randomBytes(3).toString('hex')
+  // 纯数字 run 后缀：用例用 `1370000${runSuffix.slice(0, 4)}` 拼手机号，hex 后缀含字母
+  // 会被登录标识规范化按 40099 拒绝（B2 起手机号必须形态合法）。
+  const runSuffix = String(randomBytes(3).readUIntBE(0, 3)).padStart(8, '0')
 
   async function enableWechat(options: { newUserSignup?: number } = {}): Promise<void> {
     await dataSource.query(

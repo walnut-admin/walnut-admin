@@ -19,7 +19,10 @@ import {
   resolveWalnutAdminAuthAdmissionOverride,
   shouldSkipWalnutAdminAuthCapForOverride,
 } from '@walnut-server/const/app/auth-admission-overrides'
-import { WalnutAdminExceptionClientMismatch } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionIdentityRealmConflict,
+} from '@walnut-server/exceptions/business/auth'
 import {
   DefaultClientType,
   getRealmByClientType,
@@ -423,6 +426,31 @@ export class AuthPolicyService {
 
     this.logger.warn(`Login denied by auth.client.realmEnforce: ${detail}`)
     throw new WalnutAdminExceptionClientMismatch()
+  }
+
+  /**
+   * 登录身份解析点（OTP / password 在自动注册之前）：用户行 realm × 入口 realm 不一致
+   * → **40137**（无条件，不看 `AUTH_REALM_ENFORCE`）。本方法是主判定；`assertLoginIdentity`
+   * 只留给 generateAuthTokens 的纵深断言（40121）与 legacy 微信链。
+   * 日志只打 userId / realm / clientType（受控枚举），不落手机号 / 邮箱原文。
+   */
+  assertLoginEntryRealm(input: {
+    userRealm: IWalnutAdminRealm
+    entryRealm: IWalnutAdminRealm
+    userId?: string
+    clientType?: IWalnutAdminClientType | null
+  }): void {
+    if (input.userRealm === input.entryRealm) {
+      return
+    }
+
+    this.logger.warn(
+      `[AuthIdentityRealm] login denied: userId=${input.userId ?? 'unknown'}, ` +
+        `entryRealm=${input.entryRealm}, userRealm=${input.userRealm}, ` +
+        `clientType=${input.clientType ?? 'undeclared'}`,
+    )
+
+    throw new WalnutAdminExceptionIdentityRealmConflict()
   }
 
   /**

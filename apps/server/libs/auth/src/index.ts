@@ -17,6 +17,10 @@ export * from './dto/identity.dto'
 
 export * from './modules/admission/index'
 
+export * from './modules/app/app-auth.module'
+export * from './modules/app/app-capabilities.dto'
+export * from './modules/app/app-capabilities.service'
+
 export * from './modules/audit/audit.module'
 export * from './modules/audit/auth-audit.service'
 
@@ -85,6 +89,7 @@ export * from './modules/otp/otp.module'
 export * from './modules/otp/otp.service'
 export * from './modules/otp/otp.setting.service'
 export * from './modules/otp/otp.strategy'
+export * from './modules/otp/shared/otp-abuse.service'
 export * from './modules/otp/shared/otp.shared.module'
 export * from './modules/otp/shared/otp.shared.service'
 // 口令再认证票据 + 忘记口令自助重置（OPAQUE register/change-password 的前置证明）

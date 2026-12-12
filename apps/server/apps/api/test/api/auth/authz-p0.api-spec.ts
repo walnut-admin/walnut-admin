@@ -792,8 +792,9 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(bodyOf(keys).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION)
   })
 
-  it('P1-3 otp-client-gate-before-consume：miniapp OTP verify → 40122，且不建 user/identity', async () => {
-    // 复审：入口白名单必须在 OtpStrategy 的验码 / validateIdentity 之前。
+  it('B2 otp-app-entry-before-consume：miniapp OTP verify（无码）→ 40000，且不建 user/identity', async () => {
+    // B2 起 /auth/otp/{send,verify} 对 miniapp / mobile-app 放行（app realm 入口）；
+    // 入口仍先于 OtpStrategy 的验码 / validateIdentity —— 无码请求不会建号。
     const identifier = `p1-otp-gate-${seed8}@example.com`
 
     const beforeUsers: Array<{ c: number }> = await api.pgDataSource.query(
@@ -807,7 +808,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       // body 声明（AuthContextMiddleware 解析 body.clientType；避免自定义 header 影响签名）
       clientType: 'miniapp',
     })
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
     const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(identifier)
     const identities: Array<{ c: number }> = await api.pgDataSource.query(

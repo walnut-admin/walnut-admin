@@ -41,8 +41,8 @@ OPAQUE 口令登录、OTP 注册/登录、AT/RT 双令牌、登录后的轮换�
 > **legacy 口径（2026-12-12 方向变更）**：`WechatController` 注册了
 > `/auth/wechat/{login,phone,bind,unbind,phone/change,status}`，迁移 `179349` 建了
 > `sys_user_wechat` / `app-user` / `app.auth.wechat`。这些代码与端点**保留但默认关闭**
-> （`authEnable=0`，关闭时 50301），当前支持的登录方式不含微信；app realm 的登录改造为
-> 账号密码 + 手机/邮箱 OTP（计划 `auth-app-realm-otp-plan.md`，未实施）。不要把这组端点
+> （`authEnable=0`，关闭时 50301），当前支持的登录方式不含微信；app realm 的登录方式为
+> 手机/邮箱 OTP（B2 已落地）与账号密码（B4，未实施）。不要把这组端点
 > 展开成当前登录能力，也不要用 `40131-40136` 写新的客户端主流程分支。
 
 ## 2. 未登录链
@@ -162,8 +162,9 @@ OTP 既是登录通道，也是当前默认开启的**新用户注册 HTTP 通�
 
 规则：
 
-- **P1-3（第二轮复审）**：OTP 入口按 `assertEndpointClientAllowed` 收窄为
-  `admin-web` / `admin-desktop`（app realm 的 OTP 开放见 `auth-app-realm-otp-plan.md`）；声明外 40122。
+- **入口白名单（K4 起由 `@RequireRealm` / `@RequireClientType` metadata 表达）**：
+  `/auth/otp/{send,verify}` 放行 `admin-web` / `admin-desktop` / `miniapp` / `mobile-app`
+  （realm 声明 `admin` + `app`）；声明外 40122。原生端 pre-auth 免签由 `@NativePreAuth` 表达。
 - 两个端点挂类级 `@WalnutAdminGuardJwtFree()`，签名仍生效（未登录态按单因子验）。
   类级 `OtpFunctionalGuard` 对两者都生效（读 `app.auth.email` / `app.auth.phone` 的
   `authEnable`）；`send` 另加 `OtpSendFunctionalGuard`（同组的 `sendEnable`）。
@@ -196,12 +197,13 @@ OTP 既是登录通道，也是当前默认开启的**新用户注册 HTTP 通�
   失败另计入同一套本地计数并在上限时锁定。错码 → 40000 `business.auth.verifyCodeError`；
   `type` 非法 → 40000 `business.auth.invalidOtpType`。
 - 通过后 `OtpService.validateIdentity` 自管 PG 事务：
-  - `user_identity` 已有该标识 → 取对应用户的 AT payload；
+  - `user_identity` 已有该标识 → identity 存在但 user 缺失 → **50001**（数据完整性）；
+    用户行 realm 与入口 realm 不一致 → **40137**（身份解析点主判定，先于自动注册；
+    `generateAuthTokens` 的 40121 只是纵深）；一致则取 AT payload；
   - 无标识且 `newUserSignup` 开启 → 自动建用户 + 建 `user_identity`，发欢迎消息；
     关闭 → **40108 Signup Banned**。app realm 的自动建号授予 `app-user`（SELF、零菜单）；
-    新用户建号分支只在 `newUserSignup=0` 时 40108（身份/绑定行指向的用户不存在等异常另有
-    40108 分支），不要再写成「app realm 一律在建号前拒绝」。当前 OTP
-    入口仍只放行 `admin-web` / `admin-desktop`，app realm 的 OTP 开放见计划。
+    app 用户身份行写 `metadata={source:'app-otp',channel}`；并发首登用 advisory lock +
+    `ON CONFLICT DO NOTHING` 串行化（不产生 23505）。
   - **P0-A 脏 defaultRole 闸（2026-12-11）**：自动建号在 `createForAuthUser` /
     `SysUserRepositoryService.createUser` 的赋值点再次拒绝 safe role（root / developer，
     UUID 归一比较）。设置写通道已先拦（`app.functional.role.defaultRole` 必须是 active、
@@ -388,9 +390,9 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
 - app realm 自助注册**已有默认角色**：`createForAuthUser` 在 app realm 授予 `app-user`
   （SELF、零菜单；迁移 179349），admin realm 才用 `app.functional.role.defaultRole`。
   OTP / Google / Gitee / GitHub / 微信（legacy）的新用户自动建号只在对应通道
-  `newUserSignup=0` 时受控拒绝 **40108**；开关打开时正常建号。当前 OTP 入口仍只放行
-  `admin-web` / `admin-desktop`，app realm 的账号密码 / 手机 OTP / 邮箱 OTP 见计划
-  `auth-app-realm-otp-plan.md`（未实施）。
+  `newUserSignup=0` 时受控拒绝 **40108**；开关打开时正常建号。OTP 入口同时放行
+  `admin-web` / `admin-desktop` / `miniapp` / `mobile-app`（手机/邮箱 OTP 已落地）；
+  app 账号密码见 B4。
 
 #### 3.6.2 clientType 与请求声明
 
@@ -680,8 +682,7 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 `jwt.refresh.expire`（秒）。
 
 > `/auth/wechat/*` 不在上表展开：它是 legacy / 默认关闭的微信小程序登录（见 §1 的 legacy 口径），
-> 当前支持的登录方式不含微信；app realm 的账号密码 / 手机 OTP / 邮箱 OTP 见
-> `auth-app-realm-otp-plan.md`（未实施）。
+> 当前支持的登录方式不含微信；app realm 的手机/邮箱 OTP 已落地（B2），账号密码见 B4。
 
 ## 6. 已知行为注记
 
@@ -742,8 +743,9 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   P1-10 Google 补全均已落地，P2 授权抽象（`AuthorizationProvider` + `PermissionMatcher`）
   也已落地，细节见 §3.6 与计划 §3.2/§3.3。Device / Sign / MFA 的 deviceId 已走统一 helper
   （cookie 优先、`x-device-id` 回落）；CAP / Risk / Lock 仍只读 cookie。app 默认角色
-  `app-user` 已在 179349 落地；app realm 的账号密码 / 手机 OTP / 邮箱 OTP 在计划中
-  （`auth-app-realm-otp-plan.md`，未实施）。微信入口是 legacy / 默认关闭，不是当前登录方式。
+  `app-user` 已在 179349 落地；app realm 的手机/邮箱 OTP 已在 B2 落地（`@NativePreAuth` +
+  miniapp/mobile-app 入口 + 40137 跨 realm 判定），账号密码见 B4。微信入口是 legacy /
+  默认关闭，不是当前登录方式。
   `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 默认关闭（观察模式）。
 - **2026-12-11 安全复审修复**：
   - **P0-C（已修复）**：响应体是否回 RT jti 改按 **RT 行 `client_type`**（`shouldExposeRefreshTokenInBody`）；

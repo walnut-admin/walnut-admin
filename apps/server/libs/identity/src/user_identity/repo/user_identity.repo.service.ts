@@ -2,7 +2,7 @@ import type { EntityManager, QueryDeepPartialEntity } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { WalnutPGConnectionName } from '@walnut-server/db'
-import { DataSource } from 'typeorm'
+import { DataSource, In } from 'typeorm'
 
 import { SysUserIdentityEntity } from '../entity/user-identity.entity'
 import {
@@ -95,10 +95,86 @@ export class SysUserIdentityRepositoryService {
     return this.getRepository(em).find({ where: { type, purpose, valueHash } })
   }
 
+  /**
+   * 按多个 hash 命中登录身份（canonical + 过渡期 alias 变体，走
+   * `idx_identity_type_hash` 的 IN 查询）。返回顺序不保证与入参一致，
+   * 调用方按 canonical hash 优先自行挑选。
+   */
+  async findByValueHashes(
+    type: IWalnutAdminConstSysUserIdentityType,
+    purpose: IWalnutAdminConstSysUserIdentityPurpose,
+    valueHashes: readonly string[],
+    em?: EntityManager,
+  ) {
+    if (valueHashes.length === 0) {
+      return []
+    }
+
+    return this.getRepository(em).find({
+      where: { type, purpose, valueHash: In([...valueHashes]) },
+    })
+  }
+
+  /**
+   * 读某一 type + purpose 的全部行（含密文 `value`）—— **只给存量规范化兼容扫描**用：
+   * 历史 admin 行按原文 hash 存储，canonical hash 查不到时由调用方解密后重新规范化比对。
+   * 返回行数上限由调用方约束；正常登录链不会走到这里（canonical / alias 先命中）。
+   */
+  async findManyWithValueByTypeAndPurpose(
+    type: IWalnutAdminConstSysUserIdentityType,
+    purpose: IWalnutAdminConstSysUserIdentityPurpose,
+    em?: EntityManager,
+  ) {
+    return this.getManager(em)
+      .createQueryBuilder(SysUserIdentityEntity, 'identity')
+      .addSelect('identity.value')
+      .where('identity.type = :type', { type })
+      .andWhere('identity.purpose = :purpose', { purpose })
+      .limit(5000)
+      .getMany()
+  }
+
   // Create identity
   async createIdentity(payload: Partial<SysUserIdentityEntity>, em?: EntityManager) {
     const repository = this.getRepository(em)
     return repository.save(repository.create(payload))
+  }
+
+  /**
+   * 登录身份「不存在才插入」：`INSERT ... ON CONFLICT DO NOTHING`（计划 §3.3）。
+   * 不能用 `save` / `upsert`：并发首登撞 `uq_identity_login_hash` 的 23505 会把事务
+   * 置为 aborted；本方法不 abort，返回 false 时调用方回滚（不留孤儿 user）后重试。
+   */
+  async createIdentityIfAbsent(
+    payload: {
+      userId: string
+      type: IWalnutAdminConstSysUserIdentityType
+      purpose: IWalnutAdminConstSysUserIdentityPurpose
+      value: string
+      valueHash: string
+      maskedValue: string
+      metadata?: Record<string, unknown>
+    },
+    em?: EntityManager,
+  ): Promise<boolean> {
+    const rows: Array<{ id: string }> = await this.getManager(em).query(
+      `INSERT INTO sys_user_identity
+         (user_id, type, purpose, value, value_hash, masked_value, verified, is_primary, status, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6, false, true, true, $7::jsonb)
+       ON CONFLICT DO NOTHING
+       RETURNING id`,
+      [
+        payload.userId,
+        payload.type,
+        payload.purpose,
+        payload.value,
+        payload.valueHash,
+        payload.maskedValue,
+        JSON.stringify(payload.metadata ?? {}),
+      ],
+    )
+
+    return rows.length > 0
   }
 
   /**

@@ -17,6 +17,7 @@ import { AppTechSseModule } from '@walnut-server/sse'
 import { SysLogAuthSharedModule } from '@walnut-server/system'
 import { AuthRequestOriginGuard } from './auth-request-origin.guard'
 import { AuthController } from './auth.controller'
+import { AppAuthCapabilitiesController } from './modules/app/app-capabilities.controller'
 import { AuthGoogleController } from './modules/google/google.controller'
 import { AuthGoogleGuard } from './modules/google/google.guard'
 import { AuthMfaController } from './modules/mfa/mfa.controller'
@@ -64,6 +65,7 @@ import { WechatController } from './modules/wechat/wechat.controller'
   ],
   controllers: [
     AuthController,
+    AppAuthCapabilitiesController,
     AuthRefreshController,
     AuthSessionController,
     OtpController,

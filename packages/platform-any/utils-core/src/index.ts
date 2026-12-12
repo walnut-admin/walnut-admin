@@ -21,6 +21,18 @@ export type { LocaleMessages } from './i18n-messages'
 // 表格 / 选择器的界面态 → list 请求体（纯函数，不是前端专属）
 export { buildWalnutListFilter, buildWalnutListFilters, toWalnutListParams } from './list-filters'
 
+// 登录标识规范化（email / 手机号；server 写入与查找共用同一口径）
+export {
+  getLoginIdentifierAliases,
+  normalizeLoginIdentifier,
+  WALNUT_LOGIN_IDENTIFIER_INVALID,
+} from './login-identifier'
+export type {
+  IWalnutLoginIdentifierChannel,
+  IWalnutLoginIdentifierInvalidCode,
+  IWalnutLoginIdentifierResult,
+} from './login-identifier'
+
 export { generateNonce } from './nonce'
 
 export { objectToPaths, pathsToObject } from './object-paths'

@@ -15,6 +15,7 @@ import {
 
 import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
+import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
@@ -25,10 +26,11 @@ import {
   WalnutAdminDecoratorAuthLog,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
+  WalnutAdminDecoratorNativePreAuth,
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
-import { AuthRoutes, ClientType } from '@walnut/contract'
+import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
 import {
   OtpDecoratorFunctionalGuard,
   OtpDecoratorSendFunctionalGuard,
@@ -57,15 +59,26 @@ export class OtpController {
   })
   @OtpDecoratorSendFunctionalGuard()
   @OtpDecoratorThrottle(OtpSettingService)
-  // K2 登录入口元数据：entry 模式下由 RealmGuard enforce；admin realm 浏览器/桌面壳。
+  // admin / app 共用同一端点（不新增 miniapp 专用端点）；原生端无 cookie →
+  // `@NativePreAuth` 让 policy 模式 SignGuard 在 pre-auth 免签，Risk/CAP/设备仍执行。
   @Public({ reason: 'OTP send: anonymous login entry (code delivery before authentication)' })
   @AuthFlow('login')
-  @RequireRealm('admin')
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
+  @RequireRealm(Realm.ADMIN, Realm.APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
+  @WalnutAdminDecoratorNativePreAuth()
   async sendOtp(@Request() req: IWalnutAdminExpressRequest, @Body() payload: OtpSendDTO) {
-    // 入口白名单（admin realm 浏览器/桌面壳）由 RealmGuard 在发码前执行；
-    // 这里不再手写端解析 / 40122。
-    return this.otpService.sendVerifyCode(payload.type, payload.identifier, req.language)
+    // 入口白名单（realm × clientType）由 RealmGuard 在发码前执行；
+    // 这里只提供传输事实（realm 用于 app 侧多维限流；发送端不做 realm 比较）。
+    return this.otpService.sendVerifyCode(payload.type, payload.identifier, req.language, {
+      clientContext: resolveClientTransportFacts(req),
+      ip: req.realIp,
+      deviceId: getWalnutAdminDeviceId(req),
+    })
   }
 
   @Post('verify')
@@ -78,10 +91,17 @@ export class OtpController {
   @WalnutAdminDecoratorAuthLog(WalnutAdminConstDecoratorLogAuthType.OTP)
   @UseGuards(OtpGuard)
   // K2 登录入口元数据（与 send 同一条白名单）：entry 模式下 RealmGuard 先拒绝错误端。
+  // 原生端 pre-auth 免签由 `@NativePreAuth` 表达（policy 模式）；admin 浏览器仍验签。
   @Public({ reason: 'OTP verify: anonymous login entry (issues AT/RT after code verification)' })
   @AuthFlow('login')
-  @RequireRealm('admin')
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
+  @RequireRealm(Realm.ADMIN, Realm.APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
+  @WalnutAdminDecoratorNativePreAuth()
   async authWithOtp(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -92,12 +112,24 @@ export class OtpController {
     // OTP 是登录通道；端上下文只作为传输事实（realm 绑定 / 策略 / RT 通道）。
     const clientContext = resolveClientTransportFacts(req)
 
+    // 与 strategy 的验码口径一致：缓存清理 / 签发都使用规范化后的标识（原文会留下未删的码）
+    const normalizedIdentifier = this.otpService.normalizeIdentifier(
+      payload.type,
+      payload.identifier,
+    )
+
     const {
       accessToken,
       refreshTokenJti,
       clientType: rowClientType,
       authSessionKey,
-    } = await this.otpService.authWithOtp(payload.identifier, user, deviceId, ctx.em, clientContext)
+    } = await this.otpService.authWithOtp(
+      normalizedIdentifier,
+      user,
+      deviceId,
+      ctx.em,
+      clientContext,
+    )
 
     // Mark identity as verified after successful OTP validation
     await this.userIdentitySharedService.verifyIdentity(

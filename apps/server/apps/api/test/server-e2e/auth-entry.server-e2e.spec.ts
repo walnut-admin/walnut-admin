@@ -123,7 +123,7 @@ describe.skipIf(!IS_ENTRY)('server-e2e entry（AUTH_ADMISSION_MODE=entry）', ()
     expect(typeof (response.body as Envelope).data).toBe('string')
   })
 
-  it('otp/send + miniapp → 40122', async () => {
+  it('otp/send + miniapp → 入口放行（B2；通道关闭时由 functional guard 50301 拦截）', async () => {
     const response = await api.anon(
       'POST',
       '/auth/otp/send',
@@ -133,7 +133,9 @@ describe.skipIf(!IS_ENTRY)('server-e2e entry（AUTH_ADMISSION_MODE=entry）', ()
     const code = codeOf(response)
     observed['otp.send.miniapp'] = code
 
-    expect(code).toBe(40122)
+    // K2 entry 白名单不再拒绝 miniapp（B2 起 app realm 走同一端点）；本套 e2e 未开
+    // `app.auth.email`，所以停在 OtpSendFunctionalGuard 的 50301，而不是入口 40122。
+    expect(code).toBe(50301)
   })
 
   it('otp/send 不带 header → 不是 40122/40099（entry 没误杀 admin-web）', async () => {

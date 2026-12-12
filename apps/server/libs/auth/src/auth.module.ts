@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common'
 import { SysMenuSharedModule } from '@walnut-server/system'
 import { AuthService } from './auth.service'
 import { AuthAdmissionModule } from './modules/admission/auth-policy.module'
+import { AppAuthModule } from './modules/app/app-auth.module'
 import { AuthAuditModule } from './modules/audit/audit.module'
 import { AuthClientModule } from './modules/client/client.module'
 import { AuthContextModule } from './modules/context/auth-context.module'
@@ -56,6 +57,9 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     // 小程序微信（app realm）：登录 / 手机号 quick-verify / 绑定 / signKey
     AuthWechatModule,
 
+    // app realm 登录自助面（B2：能力探测；B4 账号密码）
+    AppAuthModule,
+
     // 扫码登录 / 本机桌面端一键登录共享的 login intent 纯状态机（Q0）
     AuthLoginIntentModule,
 
@@ -85,6 +89,7 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     AuthLoginIntentModule,
     OAuthGiteeModule,
     OAuthGitHubModule,
+    AppAuthModule,
   ],
 })
 export class SysAuthModule {}

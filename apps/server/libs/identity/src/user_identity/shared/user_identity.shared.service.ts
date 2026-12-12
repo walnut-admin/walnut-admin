@@ -12,11 +12,17 @@ import isNil from 'lodash/isNil.js'
 import { IOtpType, WALNUT_ADMIN_IDENTITY_OTP_SERVICE } from '../../identity.ports'
 
 import { SysUserIdentityStatusResponseDTO } from '../dto/user_identity.dto'
+import { SysUserIdentityEntity } from '../entity/user-identity.entity'
 import {
   IWalnutAdminConstSysUserIdentityPurpose,
   IWalnutAdminConstSysUserIdentityType,
   WalnutAdminConstSysUserIdentityType,
 } from '../identity.const'
+import {
+  loginChannelOfIdentityType,
+  loginIdentityAliases,
+  normalizeIdentityValue,
+} from '../login-identifier'
 import { SysUserIdentityRepositoryService } from '../repo/user_identity.repo.service'
 
 /**
@@ -30,6 +36,20 @@ export class SysUserIdentitySharedService {
   private readonly IDENTITY_ENCRYPTION_KEY = 'crypto.userIdentityKey'
   private readonly IDENTITY_HASH_SALT = 'crypto.userIdentitySalt'
   private readonly ENC_ADD = 'sys_user_identity' // 用于加密时的附加认证数据，确保同一加密密钥在不同场景下的加密结果不同，防止跨场景重放攻击
+
+  /**
+   * 存量原文 hash 兼容索引（过渡期，计划 §3.9 / G12）：
+   * `type` → `hash(normalize(decrypt(value))) → 行`。只在 canonical + alias 都没命中时
+   * 构建（一次性解密该 type 的 login 行），进程内 memo 60s —— 没有它，admin 存量
+   * 原文（大小写 / `+86` / 空格）与 app canonical 会各自查不到，自动注册出第二个账号。
+   * 扫描不动数据；规范化迁移完成后可整段删除。
+   */
+  private readonly legacyLoginIndex = new Map<
+    string,
+    { expiresAt: number; index: Promise<Map<string, SysUserIdentityEntity>> }
+  >()
+
+  private static readonly LEGACY_LOGIN_INDEX_TTL_MS = 60_000
 
   constructor(
     private readonly userIdentityRepoService: SysUserIdentityRepositoryService,
@@ -57,6 +77,136 @@ export class SysUserIdentitySharedService {
   // Generate value hash for quick lookup
   generateValueHash(value: string) {
     return this.cryptoService.hash(value, this.IDENTITY_HASH_SALT, 'hex')
+  }
+
+  /**
+   * 登录标识规范化（server 唯一 adapter）：手机号 / 邮箱走
+   * `@walnut/utils` 的纯函数；其他身份类型原样返回。非法输入 → 40099。
+   */
+  normalizeLoginValue(type: IWalnutAdminConstSysUserIdentityType, value: string) {
+    return normalizeIdentityValue(type, value)
+  }
+
+  /**
+   * canonical + 过渡期 alias 的 hash 集合（canonical 首位、去重）。
+   * 非手机号 / 邮箱只有原值一条。非法输入 → 40099（由 normalizeIdentityValue 抛）。
+   */
+  generateLoginValueHashes(type: IWalnutAdminConstSysUserIdentityType, value: string) {
+    const normalized = normalizeIdentityValue(type, value)
+    const hashes = loginIdentityAliases(type, value).map((alias) => this.generateValueHash(alias))
+
+    const canonicalHash = this.generateValueHash(normalized)
+
+    return {
+      normalized,
+      canonicalHash,
+      hashes: [canonicalHash, ...hashes.filter((hash) => hash !== canonicalHash)],
+    }
+  }
+
+  /**
+   * 登录身份查找（canonical → alias → 存量原文兼容索引）。
+   * 返回 `matched: 'canonical' | 'alias' | 'legacy'` 供调用方决定日志 / 告警；
+   * 未命中返回 null。非法标识 → 40099（永远不落缓存 / 不建号）。
+   */
+  async findLoginIdentity(
+    type: IWalnutAdminConstSysUserIdentityType,
+    value: string,
+    em?: EntityManager,
+  ): Promise<{
+    identity: SysUserIdentityEntity
+    normalized: string
+    canonicalHash: string
+    matched: 'canonical' | 'alias' | 'legacy'
+  } | null> {
+    const { normalized, canonicalHash, hashes } = this.generateLoginValueHashes(type, value)
+    const rows = await this.userIdentityRepoService.findByValueHashes(type, 'login', hashes, em)
+
+    if (rows.length > 0) {
+      const canonical = rows.find((row) => row.valueHash === canonicalHash)
+      const matched = canonical ?? rows[0]!
+
+      return {
+        identity: matched,
+        normalized,
+        canonicalHash,
+        matched: canonical !== undefined ? 'canonical' : 'alias',
+      }
+    }
+
+    if (loginChannelOfIdentityType(type) === null) {
+      return null
+    }
+
+    const legacy = await this.findLegacyLoginIdentity(type, canonicalHash, em)
+
+    if (legacy === null) {
+      return null
+    }
+
+    this.logger.warn(
+      `[IdentityCanonical] legacy raw hash hit (type=${type}); run the canonical migration ` +
+        `(plan auth-app-realm-otp-plan §3.9) to drop the decrypt-and-normalize fallback`,
+    )
+
+    return { identity: legacy, normalized, canonicalHash, matched: 'legacy' }
+  }
+
+  /** 构建 / 复用存量原文兼容索引（只读；60s 进程内 memo + 单飞） */
+  private async findLegacyLoginIdentity(
+    type: IWalnutAdminConstSysUserIdentityType,
+    canonicalHash: string,
+    em?: EntityManager,
+  ): Promise<SysUserIdentityEntity | null> {
+    const cached = this.legacyLoginIndex.get(type)
+
+    if (cached !== undefined && cached.expiresAt > Date.now()) {
+      return (await cached.index).get(canonicalHash) ?? null
+    }
+
+    const index = this.buildLegacyLoginIndex(type, em)
+    this.legacyLoginIndex.set(type, {
+      expiresAt: Date.now() + SysUserIdentitySharedService.LEGACY_LOGIN_INDEX_TTL_MS,
+      index,
+    })
+
+    return (await index).get(canonicalHash) ?? null
+  }
+
+  private async buildLegacyLoginIndex(
+    type: IWalnutAdminConstSysUserIdentityType,
+    em?: EntityManager,
+  ): Promise<Map<string, SysUserIdentityEntity>> {
+    const index = new Map<string, SysUserIdentityEntity>()
+
+    try {
+      const rows = await this.userIdentityRepoService.findManyWithValueByTypeAndPurpose(
+        type,
+        'login',
+        em,
+      )
+
+      for (const row of rows) {
+        try {
+          const normalized = normalizeIdentityValue(type, this.decryptValue(row.value))
+          const hash = this.generateValueHash(normalized)
+
+          if (!index.has(hash)) {
+            index.set(hash, row)
+          }
+        } catch {
+          // 单行解密 / 规范化失败不阻断其它行（密钥轮换窗口 / 脏数据）
+        }
+      }
+    } catch (error) {
+      this.logger.warn(
+        `[IdentityCanonical] legacy login index build failed (type=${type}): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    }
+
+    return index
   }
 
   // Get identity status for a user (like Figure 1)
@@ -121,6 +271,12 @@ export class SysUserIdentitySharedService {
     value: string,
     em?: EntityManager,
   ) {
+    // login 手机号/邮箱：canonical + alias + 存量原文兼容（同一身份不能被判成新用户）；
+    // security 等其它用途保持原文（不是登录凭据面，不做额外约束）
+    if (purpose === 'login' && loginChannelOfIdentityType(type) !== null) {
+      return (await this.findLoginIdentity(type, value, em)) !== null
+    }
+
     const valueHash = this.generateValueHash(value)
     const existing = await this.userIdentityRepoService.findByValueHash(
       type,
@@ -148,10 +304,14 @@ export class SysUserIdentitySharedService {
     purpose: IWalnutAdminConstSysUserIdentityPurpose,
     value: string,
     em?: EntityManager,
+    options?: { metadata?: Record<string, unknown> },
   ) {
-    const encryptedValue = this.encryptValue(value)
-    const maskedValue = maskIdentityValue(type, value)
-    const valueHash = this.generateValueHash(value)
+    // 写侧规范化只对 **login 手机号/邮箱** 生效（与 lookup 同一口径）；security
+    // 等其它用途保持原文（不是登录凭据面，不扩大约束）。只改 app 侧会留下第二个 hash。
+    const normalized = purpose === 'login' ? normalizeIdentityValue(type, value) : value
+    const encryptedValue = this.encryptValue(normalized)
+    const maskedValue = maskIdentityValue(type, normalized)
+    const valueHash = this.generateValueHash(normalized)
 
     return this.userIdentityRepoService.createIdentity(
       {
@@ -162,7 +322,35 @@ export class SysUserIdentitySharedService {
         valueHash,
         maskedValue,
         verified: false,
-        metadata: {},
+        metadata: options?.metadata ?? {},
+      },
+      em,
+    )
+  }
+
+  /**
+   * 登录身份「不存在才插入」（app realm 自动注册；计划 §3.3）。
+   * 规范化 + 加密 / 掩码 / hash 的唯一实现仍在本 service；repo 只负责
+   * `ON CONFLICT DO NOTHING` 的原子插入。返回 false = 并发/外部写入抢先。
+   */
+  async createLoginIdentityIfAbsent(
+    userId: string,
+    type: IWalnutAdminConstSysUserIdentityType,
+    value: string,
+    metadata: Record<string, unknown> | undefined,
+    em?: EntityManager,
+  ): Promise<boolean> {
+    const normalized = normalizeIdentityValue(type, value)
+
+    return this.userIdentityRepoService.createIdentityIfAbsent(
+      {
+        userId,
+        type,
+        purpose: 'login',
+        value: this.encryptValue(normalized),
+        valueHash: this.generateValueHash(normalized),
+        maskedValue: maskIdentityValue(type, normalized),
+        metadata,
       },
       em,
     )
@@ -287,11 +475,17 @@ export class SysUserIdentitySharedService {
   }
 
   // Prepare identity value for creation/update (encrypt, hash, mask)
-  prepareIdentityValue(type: IWalnutAdminConstSysUserIdentityType, value: string) {
+  prepareIdentityValue(
+    type: IWalnutAdminConstSysUserIdentityType,
+    value: string,
+    purpose: IWalnutAdminConstSysUserIdentityPurpose = 'login',
+  ) {
+    // 与 createIdentity 同口径：只有 login 手机号/邮箱落 canonical
+    const normalized = purpose === 'login' ? normalizeIdentityValue(type, value) : value
     return {
-      value: this.encryptValue(value),
-      valueHash: this.generateValueHash(value),
-      maskedValue: maskIdentityValue(type, value),
+      value: this.encryptValue(normalized),
+      valueHash: this.generateValueHash(normalized),
+      maskedValue: maskIdentityValue(type, normalized),
     }
   }
 
@@ -313,7 +507,7 @@ export class SysUserIdentitySharedService {
     const otpType = this.getOtpType(type)
     const codeValid = await this.otpService.verifyCode(
       otpType,
-      identifier,
+      purpose === 'login' ? normalizeIdentityValue(type, identifier) : identifier,
       verifyCode,
       userId,
       `identity:${purpose}`,

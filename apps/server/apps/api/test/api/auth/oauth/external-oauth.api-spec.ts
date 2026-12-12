@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import { OAuthStateService } from '@walnut-server/auth'
-import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
+import { WalnutAdminExceptionClientNotAllowed } from '@walnut-server/exceptions/business/auth'
 import { ClientType } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -263,7 +263,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     const consumed = await service.consumeState(stateRaw, anonClient.deviceId)
     expect(consumed?.clientType).toBe(ClientType.ADMIN_DESKTOP)
 
-    // 回调显式声明 admin-web（与绑定不一致）→ 40099，且不烧 nonce；
+    // 回调显式声明 admin-web（与绑定不一致）→ 40122（准入语义），且不烧 nonce；
     // 同一枚 state 用正确声明仍能完成授权。
     const secondUrl = await anonClient.anon(
       'GET',
@@ -272,9 +272,10 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     const secondState = bodyOf<string>(secondUrl).data.split('&state=')[1]
     if (secondState === undefined) throw new Error('跳转 URL 里应带 state')
 
+    // K4 起 state 绑定的端不一致是准入语义（40122），不是请求体格式错误（40099）
     await expect(
       service.consumeState(secondState, anonClient.deviceId, ClientType.ADMIN_WEB),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
 
     const retried = await service.consumeState(
       secondState,

@@ -14,6 +14,7 @@ const entries = {
   'http-envelope': resolve(import.meta.dirname, 'src/http-envelope.ts'),
   'i18n-messages': resolve(import.meta.dirname, 'src/i18n-messages.ts'),
   'list-filters': resolve(import.meta.dirname, 'src/list-filters.ts'),
+  'login-identifier': resolve(import.meta.dirname, 'src/login-identifier.ts'),
   nonce: resolve(import.meta.dirname, 'src/nonce.ts'),
   'object-paths': resolve(import.meta.dirname, 'src/object-paths.ts'),
   'sign-raw': resolve(import.meta.dirname, 'src/sign-raw.ts'),

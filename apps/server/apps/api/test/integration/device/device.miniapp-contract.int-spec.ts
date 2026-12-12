@@ -22,8 +22,8 @@ import { WALNUT_TEST_USER_AGENT } from '../../api/helpers/sign-handshake'
 /**
  * miniapp 客户端管道 × 后端契约（真实 HTTP / PG / Redis）。
  * 锁：device initial 的 header 通道（受控复用 / 不覆盖 / 最小体 40099）、OPAQUE finish
- * 的 RT 交付判据（浏览器不回 jti、miniapp 入口 40122）、OTP send/verify 对 miniapp
- * 一律 40122，以及上述端点使用的 contract header 常量。
+ * 的 RT 交付判据（浏览器不回 jti、miniapp 入口 40122）、**OTP send/verify 放行 miniapp
+ * （B2：app realm 登录入口）**，以及上述端点使用的 contract header 常量。
  * Throttle：device/initial 4 次/60s —— 引导 1 次 + 3 条用例，压线不超。
  */
 
@@ -241,11 +241,11 @@ describe('miniapp 客户端管道 × 后端契约（真实 HTTP/PG/Redis）', ()
     expect(body.data).toBeNull()
   })
 
-  // ─── 3. OTP 端白名单（保持关闭 = 安全默认） ──────────────────────────────
+  // ─── 3. OTP 端白名单（B2：app realm 入口放行 miniapp） ────────────────────
 
   const unregisteredIdentifier = `mi-otp-${seed8}@example.invalid`
 
-  it('OTP verify（声明 miniapp）：验码之前 40122', async () => {
+  it('OTP verify（声明 miniapp）：入口放行，缺码 → 40000（B2）', async () => {
     const res = await api.anonWithHeaders(
       'POST',
       api.apiPath(AuthRoutes.OTP_VERIFY),
@@ -253,12 +253,13 @@ describe('miniapp 客户端管道 × 后端契约（真实 HTTP/PG/Redis）', ()
       { [header.CLIENT_TYPE]: ClientType.MINIAPP },
     )
 
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+    // 入口不再 40122（不再按「无法完成登录的端」拒绝）；验证码不存在 → 40000
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
   })
 
-  it('OTP send（声明 miniapp）：发送端同样 40122（不放行无法完成登录的端）', async () => {
-    // identifier 未注册且 newUserSignup 关闭 —— 即使放行也不会真的发信，
-    // 这里断言的是「入口不执行」，而不是「发信与否」。
+  it('OTP send（声明 miniapp）：入口放行；未注册 + 关闭注册 → 200 true（B2）', async () => {
+    // identifier 未注册且 newUserSignup 关闭 —— 放行后走「静默 no-op」，
+    // 响应形状不区分「已发」与「按策略不发送」。
     const res = await api.anonWithHeaders(
       'POST',
       api.apiPath(AuthRoutes.OTP_SEND),
@@ -266,6 +267,7 @@ describe('miniapp 客户端管道 × 后端契约（真实 HTTP/PG/Redis）', ()
       { [header.CLIENT_TYPE]: ClientType.MINIAPP },
     )
 
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    expect(bodyOf<boolean>(res).data).toBe(true)
   })
 })

@@ -202,6 +202,7 @@ export class AppTechCacheAppSettingsService {
     sendLimit: 5,
     sendTtl: 600,
     newUserSignup: 0,
+    dailyLimit: 0,
   }
 
   async getAuthEmailConfig(): Promise<IWalnutAdminConstAppSettingAuthEmailKeys> {
@@ -216,6 +217,7 @@ export class AppTechCacheAppSettingsService {
     sendLimit: 5,
     sendTtl: 600,
     newUserSignup: 0,
+    dailyLimit: 0,
   }
 
   async getAuthSmsConfig(): Promise<IWalnutAdminConstAppSettingAuthSmsKeys> {

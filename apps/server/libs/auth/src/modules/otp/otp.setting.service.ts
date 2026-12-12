@@ -81,6 +81,17 @@ export class OtpSettingService {
   }
 
   /**
+   * 通道日预算（`app.auth.*.dailyLimit`，0 = 不限）。**不能依赖默认对象兜底**：
+   * `getSetting` 只 `JSON.parse` 缓存里的整段 JSON，旧行没有该字段时 `config.dailyLimit`
+   * 是 `undefined`（`+undefined` 是 `NaN`）—— 必须显式 `Number.isFinite` + `> 0`。
+   */
+  async getDailyLimit(type: IOtpType): Promise<number> {
+    const config = await this.getConfig(type)
+    const value = +config.dailyLimit
+    return Number.isFinite(value) && value > 0 ? value : 0
+  }
+
+  /**
    * Private method to get config based on type
    */
   private async getConfig(type: IOtpType) {

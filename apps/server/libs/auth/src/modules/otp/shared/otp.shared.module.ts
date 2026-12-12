@@ -3,6 +3,7 @@ import { WALNUT_ADMIN_IDENTITY_OTP_SERVICE } from '@walnut-server/identity'
 import { AppMailerModule } from '@walnut-server/mailer'
 import { AliyunSmsModule, AppSmsModule } from '@walnut-server/sms'
 import { OtpSettingService } from '../otp.setting.service'
+import { OtpAbuseService } from './otp-abuse.service'
 import { OtpSharedService } from './otp.shared.service'
 
 /**
@@ -16,11 +17,17 @@ import { OtpSharedService } from './otp.shared.service'
   providers: [
     OtpSharedService,
     OtpSettingService,
+    OtpAbuseService,
     {
       provide: WALNUT_ADMIN_IDENTITY_OTP_SERVICE,
       useExisting: OtpSharedService,
     },
   ],
-  exports: [OtpSharedService, OtpSettingService, WALNUT_ADMIN_IDENTITY_OTP_SERVICE],
+  exports: [
+    OtpSharedService,
+    OtpSettingService,
+    OtpAbuseService,
+    WALNUT_ADMIN_IDENTITY_OTP_SERVICE,
+  ],
 })
 export class OtpSharedModule {}

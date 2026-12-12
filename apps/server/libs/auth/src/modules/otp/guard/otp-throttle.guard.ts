@@ -4,6 +4,7 @@ import { Injectable, Logger, Type } from '@nestjs/common'
 import { ModuleRef, Reflector } from '@nestjs/core'
 import { ThrottlerGuard, ThrottlerStorage } from '@nestjs/throttler'
 import { WalnutAdminConstSysUserIdentityType } from '@walnut/contract/identity'
+import { normalizeLoginIdentifier } from '@walnut/utils'
 import isNil from 'lodash/isNil.js'
 import { otpType } from '../const/otp.const'
 import { OTP_THROTTLE_SERVICE_KEY } from './otp-throttle.const'
@@ -61,11 +62,28 @@ export class OtpThrottleGuard extends ThrottlerGuard {
   }
 
   protected override async getTracker(req: IWalnutAdminExpressRequest): Promise<string> {
-    // Use identifier (email/phone) + IP as tracker
+    // Use identifier (email/phone) + IP as tracker。
+    // tracker 必须用**规范化后的标识**：`+86` / 空格 / 大小写等价写法不能各拿一份配额
+    // （计划 §3.9）。非法标识回落原文，40099 由入口/服务层抛出。
     const body = req.body as { identifier?: string } | undefined
     const identifier = body?.identifier
     const ip = req.realIp
-    return identifier !== undefined && identifier !== '' ? `${identifier}:${ip}` : ip
+
+    if (identifier === undefined || identifier === '') {
+      return ip
+    }
+
+    const type = resolveOtpThrottleType(req)
+
+    if (type !== undefined) {
+      const normalized = normalizeLoginIdentifier(type, identifier)
+
+      if (normalized.ok) {
+        return `${normalized.value}:${ip}`
+      }
+    }
+
+    return `${identifier}:${ip}`
   }
 
   override async handleRequest(requestProps: ThrottlerRequest) {

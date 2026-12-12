@@ -80,8 +80,9 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/otp/verify',
     flow: 'login',
-    realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop'],
+    // B2：同一端点承载 admin 与 app 两个账号域；原生端 pre-auth 免签
+    realms: ['admin', 'app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/otp',
   },
   {
@@ -89,8 +90,8 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/otp/send',
     flow: 'login',
-    realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop'],
+    realms: ['admin', 'app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/otp',
   },
   {

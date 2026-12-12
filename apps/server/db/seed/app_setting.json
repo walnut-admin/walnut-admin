@@ -69,9 +69,9 @@
     "id": "50b35824-f131-558c-833d-13911c2489dd",
     "setting_name": "邮箱验证码",
     "setting_key": "app.auth.email",
-    "setting_value": "{\"authEnable\":1,\"verifyFigure\":6,\"verifyTtl\":300,\"sendEnable\":1,\"sendLimit\":5,\"sendTtl\":600,\"newUserSignup\":0}",
+    "setting_value": "{\"authEnable\":1,\"verifyFigure\":6,\"verifyTtl\":300,\"sendEnable\":1,\"sendLimit\":5,\"sendTtl\":600,\"newUserSignup\":0,\"dailyLimit\":0}",
     "setting_type": "auth",
-    "remark": "authEnable: 1/0  邮箱验证功能开启/关闭\nverifyFigure: 验证码位数 默认6位\nverifyTtl: 验证码存活时间，单位秒，默认300秒\nsendEnable: 1/0  邮件发送功能开启/关闭\nsendLimit: 发送接口limit\nsendTtl: 发送接口限流ttl\nnewUserSignup: 1/0 允许/禁止新用户直接注册登录（默认关闭，改为邀请/管理端建号）",
+    "remark": "authEnable: 1/0  邮箱验证功能开启/关闭\nverifyFigure: 验证码位数 默认6位\nverifyTtl: 验证码存活时间，单位秒，默认300秒\nsendEnable: 1/0  邮件发送功能开启/关闭\nsendLimit: 发送接口limit\nsendTtl: 发送接口限流ttl\nnewUserSignup: 1/0 允许/禁止新用户直接注册登录（默认关闭，改为邀请/管理端建号）\ndailyLimit: 通道日预算，0=不限",
     "created_by": null,
     "created_at": "2025-07-29T05:33:31.363Z",
     "updated_at": "2025-07-30T05:06:13.401Z"
@@ -234,9 +234,9 @@
     "id": "f76cf4a3-be95-5ef5-88e6-165fab64c4f9",
     "setting_name": "短信验证码",
     "setting_key": "app.auth.phone",
-    "setting_value": "{\"authEnable\":1,\"verifyFigure\":6,\"verifyTtl\":300,\"sendEnable\":1,\"sendLimit\":5,\"sendTtl\":600,\"newUserSignup\":0}",
+    "setting_value": "{\"authEnable\":1,\"verifyFigure\":6,\"verifyTtl\":300,\"sendEnable\":1,\"sendLimit\":5,\"sendTtl\":600,\"newUserSignup\":0,\"dailyLimit\":0}",
     "setting_type": "auth",
-    "remark": "authEnable: 1/0  短信验证功能开启/关闭\nverifyFigure: 验证码位数 默认6位\nverifyTtl: 验证码存活时间，单位秒，默认300秒\nsendEnable: 1/0  短信发送功能开启/关闭\nsendLimit: 发送接口limit\nsendTtl: 发送接口限流ttl\nnewUserSignup: 1/0 允许/禁止新用户直接注册登录（默认关闭，改为邀请/管理端建号）",
+    "remark": "authEnable: 1/0  短信验证功能开启/关闭\nverifyFigure: 验证码位数 默认6位\nverifyTtl: 验证码存活时间，单位秒，默认300秒\nsendEnable: 1/0  短信发送功能开启/关闭\nsendLimit: 发送接口limit\nsendTtl: 发送接口限流ttl\nnewUserSignup: 1/0 允许/禁止新用户直接注册登录（默认关闭，改为邀请/管理端建号）\ndailyLimit: 通道日预算，0=不限",
     "created_by": null,
     "created_at": "2025-07-30T05:06:04.297Z",
     "updated_at": "2026-02-16T09:21:55.707Z"

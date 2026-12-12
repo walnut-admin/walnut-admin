@@ -76,6 +76,8 @@ export interface IWalnutAdminConstAppSettingAuthEmailKeys {
   verifyTtl: number
   sendLimit: number
   sendTtl: number
+  /** 通道日预算（0 = 不限；旧 JSON 行没有该字段时按 0 读） */
+  dailyLimit: number
 }
 
 // sms auth setting keys
@@ -87,6 +89,8 @@ export interface IWalnutAdminConstAppSettingAuthSmsKeys {
   verifyTtl: number
   sendLimit: number
   sendTtl: number
+  /** 通道日预算（0 = 不限；旧 JSON 行没有该字段时按 0 读） */
+  dailyLimit: number
 }
 
 // oauth github setting keys

@@ -269,6 +269,12 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
     reason:
       '发码不是「校验」，且有独立 throttle 兜底 —— 建议改 fail-close，见报告「需要 Lead 拍板」',
   },
+  {
+    method: 'GET',
+    path: AuthRoutes.APP_CAPABILITIES,
+    sensitivity: 'fail-open',
+    reason: 'app realm 登录页能力探测：只读开关 / 凭据存在性（布尔），不校验也不签发凭据',
+  },
   // ─── 小程序微信（Batch A）──────────────────────────────────────────────────
   {
     method: 'POST',

@@ -69,18 +69,24 @@ export class SysUserIdentityService {
     language: LocaleType,
   ) {
     const { identifier } = dto
+    // 发码与验码必须使用同一个规范化值（否则验证码缓存键不一致，计划 §3.9）；
+    // security 等非登录用途保持原文。
+    const normalizedIdentifier =
+      purpose === 'login'
+        ? this.identitySharedService.normalizeLoginValue(type, identifier)
+        : identifier
 
     // Check 1: Already bound by current user
     await this.identitySharedService.assertIdentityNotExists(userId, type, purpose)
 
     // Check 2: Value already used by another user
-    await this.identitySharedService.assertValueNotExists(type, purpose, identifier)
+    await this.identitySharedService.assertValueNotExists(type, purpose, normalizedIdentifier)
 
     // All checks passed - send verification code（purpose 绑定）
     const otpType = this.identitySharedService.getOtpType(type)
     await this.otpService.sendVerifyCode(
       otpType,
-      identifier,
+      normalizedIdentifier,
       language,
       userId,
       `identity:${purpose}`,
@@ -107,7 +113,7 @@ export class SysUserIdentityService {
     await this.identitySharedService.assertValueNotExists(type, purpose, identifier, em)
 
     // Step 4: Prepare identity value
-    const identityValue = this.identitySharedService.prepareIdentityValue(type, identifier)
+    const identityValue = this.identitySharedService.prepareIdentityValue(type, identifier, purpose)
 
     // Step 5: Create identity
     const result = await this.userIdentityRepoService.createIdentity(
@@ -245,7 +251,7 @@ export class SysUserIdentityService {
       await this.identitySharedService.assertValueNotExists(type, purpose, value, em)
 
       // Prepare new identity value
-      const identityValue = this.identitySharedService.prepareIdentityValue(type, value)
+      const identityValue = this.identitySharedService.prepareIdentityValue(type, value, purpose)
       Object.assign(updatePayload, identityValue)
 
       // Reset verified to false when changing value - requires re-verification

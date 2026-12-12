@@ -16,7 +16,17 @@ afterEach(() => {
 describe('otpStrategy：日志脱敏', () => {
   it('validate 日志只含 identifier 摘要', async () => {
     const verifyCode = vi.fn(async () => false)
-    const strategy = new OtpStrategy({} as never, { verifyCode } as never)
+    const strategy = new OtpStrategy(
+      {
+        normalizeIdentifier: (_type: string, value: string) => value.trim().toLowerCase(),
+      } as never,
+      { verifyCode } as never,
+      {
+        assertVerifyAllowed: vi.fn(async () => undefined),
+        recordVerifyFailure: vi.fn(async () => undefined),
+        clearVerifyFailures: vi.fn(async () => undefined),
+      } as never,
+    )
     const logSpy = vi.spyOn(Logger.prototype, 'log')
     const identifier = 'alice@example.com'
 
