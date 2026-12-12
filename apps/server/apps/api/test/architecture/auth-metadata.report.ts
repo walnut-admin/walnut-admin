@@ -1,6 +1,8 @@
-import { resolve } from 'node:path'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { computeAuthAdmissionSourceDigest } from '@walnut-server/config/utils/auth-admission-source-digest'
 
 import type { IAuthMetadataGateway, IAuthMetadataHandler } from './auth-metadata.scan'
 import { scanAuthMetadataGateways, scanAuthMetadataHandlers } from './auth-metadata.scan'
@@ -10,7 +12,8 @@ import { scanAuthMetadataGateways, scanAuthMetadataHandlers } from './auth-metad
  *
  * 验收报告零缺失：按 controller 分组列出「缺 realm / 缺 client / 缺类别 / 类级 Public
  * 未收窄 / Public 缺 reason / socket 未覆盖」。`auth-metadata-coverage.drift.spec.ts`
- * 用同一份数据做硬失败判定；本文件只负责汇总与打印，便于 PR 直接附上全量清单。
+ * 用同一份数据做硬失败判定；本文件负责汇总、打印，以及生成**可提交的 JSON 清单**
+ * （`pnpm walnut auth:manifest`），供 K6 生产启动闸核对源码版本。
  */
 
 export interface IAuthMetadataReportIssue {
@@ -67,6 +70,43 @@ export interface IAuthMetadataReport {
   }
   groups: readonly IAuthMetadataReportGroup[]
   sockets: readonly IAuthMetadataSocketReport[]
+}
+
+/**
+ * 可提交清单（`apps/server/auth-admission-coverage.json`）的 totals。
+ *
+ * 与 `IAuthMetadataReport.totals` 是两个面：报告是给人看的全量诊断，清单只留
+ * **启动闸要判定的计数**。字段名与扫描器内部名解耦（`classPublicUnscoped` /
+ * `socketUncovered`），避免将来改报告结构时把已提交清单的契约一起改掉。
+ */
+export interface IAuthMetadataManifestTotals {
+  handlers: number
+  controllers: number
+  missingRealm: number
+  missingCategory: number
+  missingPublicReason: number
+  classPublicUnscoped: number
+  socketUncovered: number
+}
+
+/** 清单里的缺失计数键（`handlers` / `controllers` 是「扫描面有牙」的计数，不是缺失项） */
+export const AUTH_METADATA_MANIFEST_MISSING_KEYS = [
+  'missingRealm',
+  'missingCategory',
+  'missingPublicReason',
+  'classPublicUnscoped',
+  'socketUncovered',
+] as const satisfies readonly (keyof IAuthMetadataManifestTotals)[]
+
+export interface IAuthMetadataManifest {
+  generatedAt: string
+  sourceDigest: string
+  totals: IAuthMetadataManifestTotals
+  /**
+   * 五个缺失计数是否全为 0。**冗余字段**：启动闸会重新算一遍并要求两者一致 ——
+   * 手写的 `allZero: true` 配非零计数的清单必须红，而不是被这个布尔值掩盖。
+   */
+  allZero: boolean
 }
 
 function categoryOf(handler: IAuthMetadataHandler): IAuthMetadataReportIssue['category'] {
@@ -195,6 +235,104 @@ export function buildAuthMetadataReport(
     groups,
     sockets,
   }
+}
+
+/** 报告 totals → 清单 totals（唯一映射点；字段改名只改这里） */
+export function authMetadataManifestTotalsOf(
+  report: IAuthMetadataReport,
+): IAuthMetadataManifestTotals {
+  return {
+    handlers: report.totals.handlers,
+    controllers: report.totals.controllers,
+    missingRealm: report.totals.missingRealm,
+    missingCategory: report.totals.missingCategory,
+    missingPublicReason: report.totals.publicMissingReason,
+    classPublicUnscoped: report.totals.classLevelPublicNotNarrowed,
+    socketUncovered: report.totals.socketsUncovered,
+  }
+}
+
+/** 清单的 `allZero` 判据：五个缺失计数全 0（不做隐式布尔转换） */
+export function isAuthMetadataManifestAllZero(totals: IAuthMetadataManifestTotals): boolean {
+  return AUTH_METADATA_MANIFEST_MISSING_KEYS.every((key) => totals[key] === 0)
+}
+
+/**
+ * 生成清单 JSON（不落盘）。`generatedAt` / `sourceDigest` 都可由调用方注入，
+ * 用例才能断言「同源码同 digest ⇒ 同字节」。
+ */
+export function buildAuthMetadataReportJson(
+  report: IAuthMetadataReport = buildAuthMetadataReport(),
+  sourceDigest: string = computeAuthAdmissionSourceDigest(),
+  generatedAt: string = new Date().toISOString(),
+): IAuthMetadataManifest {
+  const totals = authMetadataManifestTotalsOf(report)
+
+  return {
+    generatedAt,
+    sourceDigest,
+    totals,
+    allZero: isAuthMetadataManifestAllZero(totals),
+  }
+}
+
+/** 严格 ISO（`Date#toISOString()` 的形态）：启动闸与生成器共用同一判据 */
+export function isAuthMetadataIsoTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const time = Date.parse(value)
+  return !Number.isNaN(time) && new Date(time).toISOString() === value
+}
+
+/** 同 digest 时沿用旧 `generatedAt`，让「重新生成 + git diff --exit-code」幂等；digest 变了才落新时间戳。 */
+function readReusableGeneratedAt(outPath: string, sourceDigest: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(outPath, 'utf8'))
+    if (parsed === null || typeof parsed !== 'object') return null
+    const manifest = parsed as Partial<IAuthMetadataManifest>
+    return manifest.sourceDigest === sourceDigest &&
+      isAuthMetadataIsoTimestamp(manifest.generatedAt)
+      ? manifest.generatedAt
+      : null
+  } catch {
+    // 首次生成 / 已有文件损坏：按新文件处理（损坏的那份本来也不允许提交）。
+    return null
+  }
+}
+
+export interface IWriteAuthMetadataReportOptions {
+  /** 已扫描好的报告（缺省现扫；用例复用同一份数据） */
+  report?: IAuthMetadataReport
+  /** 已算好的源码 digest（缺省按 `serverRoot` 现算） */
+  sourceDigest?: string
+  /** 显式时间戳（缺省沿用同 digest 旧清单的 generatedAt，否则 `new Date().toISOString()`） */
+  generatedAt?: string
+  /** 扫描根（缺省 `process.cwd()`；必须是 `apps/server`） */
+  serverRoot?: string
+}
+
+/**
+ * 生成并写出清单（`pnpm walnut auth:manifest` 的落盘面）。
+ *
+ * 输出形状：`{ generatedAt, sourceDigest, totals, allZero }`，缩进 2 + 末尾换行。
+ * 不打印 / 不写任何源码内容。
+ */
+export function writeAuthMetadataReport(
+  outPath: string,
+  options: IWriteAuthMetadataReportOptions = {},
+): IAuthMetadataManifest {
+  const serverRoot = options.serverRoot ?? process.cwd()
+  const report = options.report ?? buildAuthMetadataReport()
+  const sourceDigest = options.sourceDigest ?? computeAuthAdmissionSourceDigest(serverRoot)
+  const generatedAt =
+    options.generatedAt ??
+    readReusableGeneratedAt(outPath, sourceDigest) ??
+    new Date().toISOString()
+  const manifest = buildAuthMetadataReportJson(report, sourceDigest, generatedAt)
+
+  mkdirSync(dirname(outPath), { recursive: true })
+  writeFileSync(outPath, `${JSON.stringify(manifest, null, 2)}\n`)
+
+  return manifest
 }
 
 export function formatAuthMetadataReport(report: IAuthMetadataReport): string {

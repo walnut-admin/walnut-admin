@@ -701,6 +701,16 @@ export const COMMANDS: readonly Command[] = [
     budgetMs: 0,
   },
   {
+    id: 'auth:manifest',
+    group: '门禁',
+    label: '生成 K6 准入覆盖清单（apps/server/auth-admission-coverage.json）',
+    why:
+      '生产 all / default-deny 的启动闸要求清单绑定源码版本：清单由源码扫描生成并带 sourceDigest，' +
+      '手写零值 JSON / 过期清单都会被启动闸拒绝。重新生成后随改动提交；CI 再生成一次并 ' +
+      '`git diff --exit-code -- apps/server/auth-admission-coverage.json` 校验是否过期。',
+    argv: ['exec', 'walnut-auth-manifest'],
+  },
+  {
     id: 'ci:local',
     group: '门禁',
     label: '本地复刻 CI 的构建类步骤（顺序执行）',

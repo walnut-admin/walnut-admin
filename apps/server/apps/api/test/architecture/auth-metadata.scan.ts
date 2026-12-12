@@ -1,8 +1,9 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import ts from 'typescript'
 
+import { listAuthAdmissionSourceFiles } from '@walnut-server/config/utils/auth-admission-source-digest'
 import {
   AppRoutes,
   AuthRoutes,
@@ -57,8 +58,6 @@ export interface IAuthMetadataGateway {
   messageHandlers: readonly IAuthMetadataHandler[]
 }
 
-const CONTROLLER_ROOTS = ['apps/api/src', 'libs']
-
 const PUBLIC_DECORATORS = new Set([
   'WalnutAdminGuardJwtFree',
   'WalnutAdminGuardJwtOptional',
@@ -104,35 +103,16 @@ const ROUTE_NAMESPACES: Record<string, Record<string, string>> = {
   SystemRoutes,
 }
 
-function isTestFileName(name: string): boolean {
-  return name.endsWith('.spec.ts') || name.endsWith('.test.ts') || name.endsWith('.d.ts')
-}
+/** 扫描面与清单 digest 用同一个文件清单（`auth-admission-source-digest.ts`） */
+function readServerSources<T>(
+  serverRoot: string,
+  pick: (parsed: ReturnType<typeof collectFromSource>) => T[],
+): T[] {
+  const root = resolve(serverRoot)
 
-/** 全量源文件遍历（不按 `.controller.ts` 后缀过滤，避免新拼装方式逃逸） */
-function walkSourceFiles(dir: string, out: string[] = []): string[] {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith('.')) continue
-
-    const full = join(dir, entry.name)
-
-    if (entry.isDirectory()) {
-      if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '__tests__') {
-        continue
-      }
-      walkSourceFiles(full, out)
-      continue
-    }
-
-    if (entry.isFile() && entry.name.endsWith('.ts') && !isTestFileName(entry.name)) {
-      out.push(full)
-    }
-  }
-
-  return out
-}
-
-function toRepoRelative(abs: string, serverRoot: string): string {
-  return abs.slice(resolve(serverRoot).length + 1).replaceAll('\\', '/')
+  return listAuthAdmissionSourceFiles(root).flatMap((file) =>
+    pick(collectFromSource(readFileSync(join(root, file), 'utf8'), file)),
+  )
 }
 
 /** 装饰器表达式的「名字」：`@Foo(...)` → Foo，`@ns.Foo(...)` → ns.Foo */
@@ -425,20 +405,12 @@ function collectFromSource(
 
 /** 扫描整个 server（apps/api/src + libs）；cwd 必须是 `apps/server` */
 export function scanAuthMetadataHandlers(serverRoot = process.cwd()): IAuthMetadataHandler[] {
-  const files = CONTROLLER_ROOTS.flatMap((root) => walkSourceFiles(resolve(serverRoot, root)))
-
-  return files.flatMap(
-    (abs) => collectFromSource(readFileSync(abs, 'utf8'), toRepoRelative(abs, serverRoot)).handlers,
-  )
+  return readServerSources(serverRoot, (parsed) => parsed.handlers)
 }
 
 /** `@WebSocketGateway` 类清单（含类级准入元数据与消息 handler），供覆盖报告 / 门禁使用 */
 export function scanAuthMetadataGateways(serverRoot = process.cwd()): IAuthMetadataGateway[] {
-  const files = CONTROLLER_ROOTS.flatMap((root) => walkSourceFiles(resolve(serverRoot, root)))
-
-  return files.flatMap(
-    (abs) => collectFromSource(readFileSync(abs, 'utf8'), toRepoRelative(abs, serverRoot)).gateways,
-  )
+  return readServerSources(serverRoot, (parsed) => parsed.gateways)
 }
 
 /** 单段源码解析（门禁自测 fixture 用；不读文件系统） */
