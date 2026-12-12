@@ -1,4 +1,6 @@
+export * from './device-key.module'
 export * from './device-key.repo'
+export * from './device-key.service'
 export * from './entity/device-key.entity'
 export * from './login-intent.device.service'
 export * from './login-intent.module'

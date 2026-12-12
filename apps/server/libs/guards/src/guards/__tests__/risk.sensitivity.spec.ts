@@ -447,6 +447,8 @@ describe('敏感端点清单 ↔ 真实路由对账（新增端点必须显式�
       'POST /auth/device/intent/attach',
       'POST /auth/device/intent/claim',
       'POST /auth/device/intent/deny',
+      'POST /auth/device/key',
+      'POST /auth/device/key/rotate',
       'POST /auth/google',
       'POST /auth/mfa/verify',
       'POST /auth/opaque/admin/password/clear',

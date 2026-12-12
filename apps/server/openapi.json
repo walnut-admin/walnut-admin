@@ -11187,6 +11187,612 @@
         }
       }
     },
+    "/auth/device/key": {
+      "post": {
+        "operationId": "DeviceKeyController_register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceKeyRegisterRequestDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Register the active device key for this desktop device (one active key per device)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/DeviceKeyMetadataDTO"
+                        },
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register the active device key for this desktop device (one active key per device)",
+        "tags": [
+          "auth/device"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        }
+      }
+    },
+    "/auth/device/key/rotate": {
+      "post": {
+        "operationId": "DeviceKeyController_rotate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceKeyRotateRequestDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rotate the active device key (old -> rotated, new -> active, one transaction)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/DeviceKeyRotateResponseDTO"
+                        },
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rotate the active device key (old -> rotated, new -> active, one transaction)",
+        "tags": [
+          "auth/device"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        }
+      }
+    },
+    "/auth/device/key/revoke": {
+      "post": {
+        "operationId": "DeviceKeyController_revoke",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceKeyRevokeRequestDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Revoke a device key of this device (idempotent; revoked keys never come back)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/DeviceKeyRevokeResponseDTO"
+                        },
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke a device key of this device (idempotent; revoked keys never come back)",
+        "tags": [
+          "auth/device"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        }
+      }
+    },
+    "/auth/device/key/list": {
+      "get": {
+        "operationId": "DeviceKeyController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "List device keys of the current desktop device only (includes rotated / revoked)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/DeviceKeyListResponseDTO"
+                        },
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List device keys of the current desktop device only (includes rotated / revoked)",
+        "tags": [
+          "auth/device"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        }
+      }
+    },
     "/security/rsa/public-key": {
       "get": {
         "operationId": "SecurityRsaController_getPublicKey",
@@ -39984,6 +40590,210 @@
         "required": [
           "intentId",
           "verifier"
+        ]
+      },
+      "DeviceKeyMetadataDTO": {
+        "type": "object",
+        "properties": {
+          "keyId": {
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "deviceLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "alg": {
+            "type": "string",
+            "enum": [
+              "ed25519"
+            ],
+            "title": "device key algorithm"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "rotated",
+              "revoked"
+            ],
+            "title": "active / rotated / revoked"
+          },
+          "createdAt": {
+            "type": "number"
+          },
+          "lastUsedAt": {
+            "type": "number",
+            "nullable": true,
+            "title": "last successful signature use (epoch ms)"
+          },
+          "revokedAt": {
+            "type": "number",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "keyId",
+          "deviceId",
+          "alg",
+          "status",
+          "createdAt"
+        ]
+      },
+      "DeviceKeyRegisterRequestDTO": {
+        "type": "object",
+        "properties": {
+          "keyId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "title": "device key id (base64url sha256 prefix of publicKey)"
+          },
+          "publicKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "title": "base64url raw Ed25519 public key (32 bytes)"
+          },
+          "alg": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "title": "algorithm (ed25519)"
+          },
+          "deviceLabel": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 256,
+            "nullable": true,
+            "title": "human-readable device label"
+          }
+        },
+        "required": [
+          "keyId",
+          "publicKey",
+          "alg"
+        ]
+      },
+      "DeviceKeyRotateResponseDTO": {
+        "type": "object",
+        "properties": {
+          "previousKeyId": {
+            "type": "string"
+          },
+          "key": {
+            "$ref": "#/components/schemas/DeviceKeyMetadataDTO"
+          }
+        },
+        "required": [
+          "previousKeyId",
+          "key"
+        ]
+      },
+      "DeviceKeyRotateRequestDTO": {
+        "type": "object",
+        "properties": {
+          "keyId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "title": "device key id (base64url sha256 prefix of publicKey)"
+          },
+          "publicKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "title": "base64url raw Ed25519 public key (32 bytes)"
+          },
+          "alg": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "title": "algorithm (ed25519)"
+          },
+          "deviceLabel": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 256,
+            "nullable": true,
+            "title": "human-readable device label"
+          },
+          "oldKeyId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "title": "current active key id of this device"
+          }
+        },
+        "required": [
+          "keyId",
+          "publicKey",
+          "alg",
+          "oldKeyId"
+        ]
+      },
+      "DeviceKeyRevokeResponseDTO": {
+        "type": "object",
+        "properties": {
+          "keyId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "rotated",
+              "revoked"
+            ],
+            "title": "revoked (idempotent)"
+          },
+          "revokedNow": {
+            "type": "boolean"
+          },
+          "revokedAt": {
+            "type": "number",
+            "nullable": true,
+            "title": "first revocation time (epoch ms)"
+          }
+        },
+        "required": [
+          "keyId",
+          "status",
+          "revokedNow"
+        ]
+      },
+      "DeviceKeyRevokeRequestDTO": {
+        "type": "object",
+        "properties": {
+          "keyId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "title": "device key id to revoke (must belong to this device)"
+          }
+        },
+        "required": [
+          "keyId"
+        ]
+      },
+      "DeviceKeyListResponseDTO": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceKeyMetadataDTO"
+            }
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "SecuritySignHandShakeRequestDTO": {

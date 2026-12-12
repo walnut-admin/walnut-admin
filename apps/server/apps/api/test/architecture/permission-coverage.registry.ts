@@ -173,6 +173,38 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
   },
   {
     kind: 'permission-exemption',
+    handler: 'DeviceKeyController.register',
+    owner: 'auth/device-key',
+    reason:
+      'self-scoped device key registration: the deviceId is taken from the validated AT session (never the body), one active key per device, and the response only echoes that device own key metadata; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceKeyController.rotate',
+    owner: 'auth/device-key',
+    reason:
+      'self-scoped device key rotation: old key must belong to the validated AT session device and be active, the old->rotated + new->active transition is one transaction, and no other device or user data is touched; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceKeyController.revoke',
+    owner: 'auth/device-key',
+    reason:
+      'self-scoped device key revocation: keyId must belong to the validated AT session device, revocation is idempotent and never resurrects a revoked key; no cross-user / cross-device write and no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceKeyController.list',
+    owner: 'auth/device-key',
+    reason:
+      'self-scoped read: lists only the validated AT session device own keys (including rotated / revoked), never filters or returns another user / device key; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
     handler: 'SecuritySensitiveController.checkVerificationStatus',
     owner: 'security/sensitive',
     reason: 'self-scoped step-up status query for the current user+device',

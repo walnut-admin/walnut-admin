@@ -434,6 +434,32 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
     reason: '领取已批准 intent 并签发 AT/RT：登录链收口',
   },
 
+  // ─── 桌面设备密钥 ─────────────────────────────────────────────────────────
+  {
+    method: 'POST',
+    path: AuthRoutes.DEVICE_KEY,
+    sensitivity: 'fail-close',
+    reason: '设备公钥注册：登记新的验签身份，属凭据面，风控缺席即拒绝',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.DEVICE_KEY_ROTATE,
+    sensitivity: 'fail-close',
+    reason: '设备密钥轮换：替换现役验签身份，属凭据面，风控缺席即拒绝',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.DEVICE_KEY_REVOKE,
+    sensitivity: 'fail-open',
+    reason: '设备密钥吊销：纯撤销方向，风控挂掉时必须仍能自救吊销',
+  },
+  {
+    method: 'GET',
+    path: AuthRoutes.DEVICE_KEY_LIST,
+    sensitivity: 'fail-open',
+    reason: '只读当前设备自己的密钥元数据：不签发也不校验凭据',
+  },
+
   // ─── /security ────────────────────────────────────────────────────────────
   {
     method: 'POST',

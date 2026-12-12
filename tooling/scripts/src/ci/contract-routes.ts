@@ -71,11 +71,7 @@ export const PLANNED_CONTRACT_ROUTES: readonly IPlannedContractRoute[] = [
   // SSE 通道 QR_EVENTS 仍属 Q4。
   plannedRoute('AuthRoutes.QR_EVENTS', 'auth-kernel/Q4'),
   // device intent 八个端点（创建 / status / summary / detail / attach / approve / deny / claim）
-  // 已落地，不再登记。设备密钥端点（注册 / 轮换 / 吊销 / 列表）仍未落地。
-  plannedRoute('AuthRoutes.DEVICE_KEY', 'auth-kernel/D1'),
-  plannedRoute('AuthRoutes.DEVICE_KEY_ROTATE', 'auth-kernel/D1'),
-  plannedRoute('AuthRoutes.DEVICE_KEY_REVOKE', 'auth-kernel/D1'),
-  plannedRoute('AuthRoutes.DEVICE_KEY_LIST', 'auth-kernel/D1'),
+  // 与设备密钥四个端点（注册 / 轮换 / 吊销 / 列表）均已落地，不再登记。
 ]
 
 /**
