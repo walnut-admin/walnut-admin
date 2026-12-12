@@ -327,6 +327,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/app/password/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign in app realm with phone/email + password (issues AT/RT/sessionKey) */
+        post: operations["AppPasswordController_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/app/password/set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set app password for the first time (requires a reauth ticket from OTP) */
+        post: operations["AppPasswordController_setPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/app/password/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change app password with the current password proof */
+        post: operations["AppPasswordController_changePassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/app/password/reauth/otp/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send re-auth OTP to the verified login email/phone on file */
+        post: operations["AppPasswordController_reauthOtpSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/app/password/reauth/otp/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify re-auth OTP and return a one-time ticket for password set */
+        post: operations["AppPasswordController_reauthOtpVerify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/refresh": {
         parameters: {
             query?: never;
@@ -1075,6 +1160,142 @@ export interface paths {
         put?: never;
         /** Exchange an approved QR ticket for the web session (AT + RT cookie) */
         post: operations["QrController_exchange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/device/intent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a device login intent for the current web device (verifier returned once) */
+        post: operations["DeviceController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/device/intent/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Poll device intent state (intentId + verifier + web device bound; no token) */
+        post: operations["DeviceController_getStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/device/intent/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Server-signed display summary for the desktop main process (no account/token) */
+        post: operations["DeviceController_summary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/device/intent/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirmer-side intent detail (web display facts + own masked account; no token) */
+        post: operations["DeviceController_detail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/device/intent/attach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bind the desktop session to the intent (challenge required; no token) */
+        post: operations["DeviceController_attach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/device/intent/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve the attached intent with an active device key signature (no token) */
+        post: operations["DeviceController_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/device/intent/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deny the attached intent with a device key signature (no token) */
+        post: operations["DeviceController_deny"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/device/intent/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Claim an approved device intent for the web session (200 PENDING while waiting; AT + RT cookie on CLAIMED) */
+        post: operations["DeviceController_claim"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4628,6 +4849,75 @@ export interface components {
             otp: components["schemas"]["AppAuthOtpCapabilityDTO"];
             wechat: components["schemas"]["AppAuthWechatCapabilityDTO"];
         };
+        AuthSuccessDTO: {
+            accessToken: string;
+            /**
+             * refresh token jti (non-browser clients only)
+             * @description Only returned when the RT row client_type is a non-browser client (admin-web / admin-desktop never get it, even if they declare another type). Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.
+             */
+            refreshToken?: string;
+            /**
+             * client type
+             * @enum {string}
+             */
+            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            sessionKey: string;
+        };
+        AppPasswordLoginDTO: {
+            /** credential */
+            identifier: string;
+            /**
+             * identifier type (sms | email)
+             * @enum {string}
+             */
+            type: "email" | "sms";
+            /**
+             * password
+             * Format: password
+             */
+            password: string;
+        };
+        AppPasswordSetDTO: {
+            /**
+             * new password
+             * Format: password
+             */
+            password: string;
+            /** one-time reauth ticket */
+            reauthToken: string;
+        };
+        AppPasswordChangeDTO: {
+            /**
+             * current password
+             * Format: password
+             */
+            currentPassword: string;
+            /**
+             * new password
+             * Format: password
+             */
+            newPassword: string;
+        };
+        AppPasswordReauthOtpSendDTO: {
+            /**
+             * OTP channel (sms | email)
+             * @enum {string}
+             */
+            type: "email" | "sms";
+        };
+        AuthOpaqueReauthTicketDTO: {
+            reauthToken: string;
+            expiresIn: number;
+        };
+        AppPasswordReauthOtpVerifyDTO: {
+            /**
+             * OTP channel (sms | email)
+             * @enum {string}
+             */
+            type: "email" | "sms";
+            /** verify code */
+            verifyCode: string;
+        };
         AuthTokenRotationDTO: {
             accessToken: string;
             /**
@@ -4685,20 +4975,6 @@ export interface components {
              * @enum {string}
              */
             type: "email" | "sms";
-        };
-        AuthSuccessDTO: {
-            accessToken: string;
-            /**
-             * refresh token jti (non-browser clients only)
-             * @description Only returned when the RT row client_type is a non-browser client (admin-web / admin-desktop never get it, even if they declare another type). Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.
-             */
-            refreshToken?: string;
-            /**
-             * client type
-             * @enum {string}
-             */
-            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
-            sessionKey: string;
         };
         OtpVerifyDTO: {
             /** credential */
@@ -4788,10 +5064,6 @@ export interface components {
         AuthOpaqueReauthStartDTO: {
             /** start */
             start: string;
-        };
-        AuthOpaqueReauthTicketDTO: {
-            reauthToken: string;
-            expiresIn: number;
         };
         AuthOpaqueReauthFinishDTO: {
             /** finish */
@@ -5081,6 +5353,151 @@ export interface components {
         QrExchangeRequestDTO: {
             /** qr ticket */
             ticket: string;
+        };
+        DeviceIntentResponseDTO: {
+            /** intent id (null when reused=true) */
+            intentId?: string | null;
+            challenge: string;
+            /** web-held verifier (one-time; null when reused=true) */
+            verifier?: string | null;
+            expiresAt: number;
+            matchCode: string;
+            pollAfterMs: number;
+            reused: boolean;
+            version: number;
+        };
+        DeviceIntentCreateRequestDTO: {
+            /** replace active ticket for this web device */
+            replace?: boolean;
+        };
+        DeviceIntentStatusResponseDTO: {
+            /**
+             * login intent state
+             * @enum {string}
+             */
+            state: "PENDING" | "ATTACHED" | "APPROVED" | "CONSUMING" | "CONSUMED" | "DENIED" | "CANCELLED" | "EXPIRED";
+            version: number;
+            expiresAt: number;
+            /** approved at (epoch ms) */
+            approvedAt?: number | null;
+        };
+        DeviceIntentStatusRequestDTO: {
+            /** device intent id */
+            intentId: string;
+            /** web-held verifier (server stores only sha256) */
+            verifier: string;
+        };
+        DeviceIntentSummaryConfirmerDTO: {
+            userNameMasked: string;
+        };
+        DeviceIntentSummaryResponseDTO: {
+            v: number;
+            intentId: string;
+            challenge: string;
+            /** web origin */
+            origin: string;
+            /** sanitized browser/system label */
+            uaLabel: string;
+            region: string;
+            matchCode: string;
+            createdAt: number;
+            expiresAt: number;
+            confirmer?: components["schemas"]["DeviceIntentSummaryConfirmerDTO"] | null;
+            sig: string;
+        };
+        DeviceIntentSummaryRequestDTO: {
+            /** device intent id */
+            intentId: string;
+            /** challenge delivered by loopback / deep link */
+            challenge: string;
+        };
+        DeviceIntentDetailWebDTO: {
+            /** web origin */
+            origin: string;
+            uaLabel: string;
+            region?: string | null;
+        };
+        DeviceIntentDetailAccountDTO: {
+            userNameMasked: string;
+        };
+        DeviceIntentDetailResponseDTO: {
+            intentId: string;
+            /**
+             * login intent state
+             * @enum {string}
+             */
+            state: "PENDING" | "ATTACHED" | "APPROVED" | "CONSUMING" | "CONSUMED" | "DENIED" | "CANCELLED" | "EXPIRED";
+            version: number;
+            expiresAt: number;
+            matchCode: string;
+            web: components["schemas"]["DeviceIntentDetailWebDTO"];
+            account: components["schemas"]["DeviceIntentDetailAccountDTO"];
+        };
+        DeviceIntentDetailRequestDTO: {
+            /** device intent id */
+            intentId: string;
+        };
+        DeviceIntentAttachResponseDTO: {
+            /**
+             * login intent state
+             * @enum {string}
+             */
+            state: "PENDING" | "ATTACHED" | "APPROVED" | "CONSUMING" | "CONSUMED" | "DENIED" | "CANCELLED" | "EXPIRED";
+            version: number;
+            expiresAt: number;
+        };
+        DeviceIntentAttachRequestDTO: {
+            /** device intent id */
+            intentId: string;
+            /** challenge delivered by loopback / deep link */
+            challenge: string;
+        };
+        DeviceIntentDecisionResponseDTO: {
+            /**
+             * login intent state
+             * @enum {string}
+             */
+            state: "PENDING" | "ATTACHED" | "APPROVED" | "CONSUMING" | "CONSUMED" | "DENIED" | "CANCELLED" | "EXPIRED";
+            version: number;
+        };
+        DeviceIntentDecisionRequestDTO: {
+            /** device intent id */
+            intentId: string;
+            /** challenge delivered by loopback / deep link */
+            challenge: string;
+            /**
+             * explicit decision (approve / deny)
+             * @enum {string}
+             */
+            decision: "approve" | "deny";
+            /** device key id (base64url sha256 prefix, active key of AT.deviceId) */
+            keyId: string;
+            /** base64url Ed25519 signature over the approve text */
+            signature: string;
+            /** signature issuedAt (epoch ms, ±60s) */
+            issuedAt: number;
+        };
+        DeviceIntentClaimResponseDTO: {
+            /**
+             * claim state: PENDING / ATTACHED (poll) or CLAIMED (session issued)
+             * @enum {string}
+             */
+            state: "PENDING" | "ATTACHED" | "CLAIMED";
+            pollAfterMs?: number;
+            expiresAt?: number;
+            accessToken?: string;
+            sessionKey?: string;
+            /**
+             * issued client type (ticket web.clientType)
+             * @enum {string}
+             */
+            clientType?: "admin-web" | "admin-desktop";
+        };
+        DeviceIntentClaimRequestDTO: {
+            /** device intent id */
+            intentId: string;
+            /** web-held verifier (server stores only sha256) */
+            verifier: string;
         };
         SecuritySignHandShakeRequestDTO: {
             /** @description rsa pubkey */
@@ -8467,7 +8884,7 @@ export interface components {
              * @example opaque
              * @enum {string}
              */
-            type: "opaque" | "qrcode" | "device" | "otp" | "emailAddress" | "phoneNumber" | "github" | "gitee" | "googleFedCM" | "wechat";
+            type: "opaque" | "qrcode" | "device" | "otp" | "emailAddress" | "phoneNumber" | "password" | "github" | "gitee" | "googleFedCM" | "wechat";
             /** authenticate device id */
             deviceId: string;
             /**
@@ -8552,7 +8969,7 @@ export interface components {
              * @example opaque
              * @enum {string}
              */
-            type?: "opaque" | "qrcode" | "device" | "otp" | "emailAddress" | "phoneNumber" | "github" | "gitee" | "googleFedCM" | "wechat";
+            type?: "opaque" | "qrcode" | "device" | "otp" | "emailAddress" | "phoneNumber" | "password" | "github" | "gitee" | "googleFedCM" | "wechat";
             /** authenticate device id */
             deviceId?: string;
             /**
@@ -11159,6 +11576,191 @@ export interface operations {
             };
         };
     };
+    AppPasswordController_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppPasswordLoginDTO"];
+            };
+        };
+        responses: {
+            /** @description Sign in app realm with phone/email + password (issues AT/RT/sessionKey) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthSuccessDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AppPasswordController_setPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppPasswordSetDTO"];
+            };
+        };
+        responses: {
+            /** @description Set app password for the first time (requires a reauth ticket from OTP) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: boolean;
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AppPasswordController_changePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppPasswordChangeDTO"];
+            };
+        };
+        responses: {
+            /** @description Change app password with the current password proof */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: boolean;
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AppPasswordController_reauthOtpSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppPasswordReauthOtpSendDTO"];
+            };
+        };
+        responses: {
+            /** @description Send re-auth OTP to the verified login email/phone on file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: boolean;
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AppPasswordController_reauthOtpVerify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppPasswordReauthOtpVerifyDTO"];
+            };
+        };
+        responses: {
+            /** @description Verify re-auth OTP and return a one-time ticket for password set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthOpaqueReauthTicketDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
     AuthRefreshController_refreshAccessTokenByRefreshToken: {
         parameters: {
             query?: never;
@@ -12699,6 +13301,302 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: components["schemas"]["AuthSuccessDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DeviceController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIntentCreateRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Create a device login intent for the current web device (verifier returned once) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["DeviceIntentResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DeviceController_getStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIntentStatusRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Poll device intent state (intentId + verifier + web device bound; no token) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["DeviceIntentStatusResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DeviceController_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIntentSummaryRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Server-signed display summary for the desktop main process (no account/token) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["DeviceIntentSummaryResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DeviceController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIntentDetailRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Confirmer-side intent detail (web display facts + own masked account; no token) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["DeviceIntentDetailResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DeviceController_attach: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIntentAttachRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Bind the desktop session to the intent (challenge required; no token) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["DeviceIntentAttachResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DeviceController_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIntentDecisionRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Approve the attached intent with an active device key signature (no token) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["DeviceIntentDecisionResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DeviceController_deny: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIntentDecisionRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Deny the attached intent with a device key signature (no token) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["DeviceIntentDecisionResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DeviceController_claim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIntentClaimRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Claim an approved device intent for the web session (200 PENDING while waiting; AT + RT cookie on CLAIMED) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["DeviceIntentClaimResponseDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000

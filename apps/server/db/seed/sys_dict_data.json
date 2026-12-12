@@ -2062,5 +2062,17 @@
     "description": null,
     "created_at": "2022-04-05T11:52:39.790Z",
     "updated_at": "2022-04-05T11:52:39.790Z"
+  },
+  {
+    "id": "b3f6a1d8-7e42-5c09-9a31-4d8e2f6b0c75",
+    "type_id": "978daccd-2845-52b2-ad2f-41883e239b9d",
+    "label": "dict.sys_auth_type.password",
+    "value": "password",
+    "sort_order": 11,
+    "status": true,
+    "tag_type": "info",
+    "description": null,
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
   }
 ]

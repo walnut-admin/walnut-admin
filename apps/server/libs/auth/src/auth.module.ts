@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common'
 import { SysMenuSharedModule } from '@walnut-server/system'
 import { AuthService } from './auth.service'
 import { AuthAdmissionModule } from './modules/admission/auth-policy.module'
+import { AppPasswordModule } from './modules/app-password/app-password.module'
 import { AppAuthModule } from './modules/app/app-auth.module'
 import { AuthAuditModule } from './modules/audit/audit.module'
 import { AuthClientModule } from './modules/client/client.module'
@@ -59,6 +60,7 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
 
     // app realm 登录自助面（B2：能力探测；B4 账号密码）
     AppAuthModule,
+    AppPasswordModule,
 
     // 扫码登录 / 本机桌面端一键登录共享的 login intent 纯状态机（Q0）
     AuthLoginIntentModule,
@@ -90,6 +92,7 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     OAuthGiteeModule,
     OAuthGitHubModule,
     AppAuthModule,
+    AppPasswordModule,
   ],
 })
 export class SysAuthModule {}

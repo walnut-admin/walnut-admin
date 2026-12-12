@@ -66,6 +66,8 @@ export const WalnutAdminConstAppCacheKeys = {
   SECURITY_SIGN_NONCE: 'SECURITY:SIGN:NONCE',
   // 小程序 per-session 签名密钥（Redis 只存 SHA-256 与归属元数据；keyId → 记录）
   SECURITY_SIGN_MINIAPP_KEY: 'SECURITY:SIGN:MINIAPP',
+  // admin-mobile per-session 签名密钥通道（与小程序分开前缀：UA / 通道互不串用）
+  SECURITY_SIGN_ADMIN_MOBILE_KEY: 'SECURITY:SIGN:ADMIN_MOBILE',
   SECURITY_CAP_TOKEN: 'SECURITY:CAP_TOKEN',
 
   SYS_LOCALE_MESSAGES: 'SYSTEM:LOCALE',
@@ -111,6 +113,8 @@ export const WalnutAdminConstAppSettingKeys = {
   APP_AUTH_PHONE: 'app.auth.phone',
 
   APP_AUTH_OPAQUE: 'app.auth.opaque',
+  // app realm 账号密码（B4，无 WASM）：只服务 miniapp/mobile-app；默认 0（关闭）
+  APP_AUTH_PASSWORD: 'app.auth.password',
   APP_AUTH_QR: 'app.auth.qrcode',
   // 本机桌面端一键登录（device intent）入口开关；默认 0，未开启时所有 /auth/device/* 50301
   APP_AUTH_DEVICE_LOGIN: 'app.auth.deviceLogin',

@@ -22,6 +22,16 @@ export interface IAuthEntryRegistryItem {
 
 export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
   {
+    handler: 'AppPasswordController.login',
+    method: 'POST',
+    route: '/auth/app/password/login',
+    flow: 'login',
+    // app realm 账号密码登录：只服务 miniapp / mobile-app（admin OPAQUE 入口不在本账本）
+    realms: ['app'],
+    clientTypes: ['miniapp', 'mobile-app'],
+    owner: 'auth/app-password',
+  },
+  {
     handler: 'AuthGoogleController.login',
     method: 'POST',
     route: '/auth/google',
@@ -131,6 +141,45 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     realms: ['admin'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/qr',
+  },
+  {
+    handler: 'DeviceController.create',
+    method: 'POST',
+    route: '/auth/device/intent',
+    flow: 'login',
+    // 匿名入口：realm 由声明的 clientType 推导（admin-web / admin-desktop）。
+    realms: ['admin'],
+    clientTypes: ['admin-web', 'admin-desktop'],
+    owner: 'auth/device',
+  },
+  {
+    handler: 'DeviceController.getStatus',
+    method: 'POST',
+    route: '/auth/device/intent/status',
+    flow: 'login',
+    realms: ['admin'],
+    clientTypes: ['admin-web', 'admin-desktop'],
+    owner: 'auth/device',
+  },
+  {
+    // summary 不是登录入口，但它是匿名 + 只允许 admin-desktop 声明的端点；
+    // K2 的 entry 白名单只对 @AuthFlow('login') 生效，故按同一账本登记。
+    handler: 'DeviceController.summary',
+    method: 'POST',
+    route: '/auth/device/intent/summary',
+    flow: 'login',
+    realms: ['admin'],
+    clientTypes: ['admin-desktop'],
+    owner: 'auth/device',
+  },
+  {
+    handler: 'DeviceController.claim',
+    method: 'POST',
+    route: '/auth/device/intent/claim',
+    flow: 'login',
+    realms: ['admin'],
+    clientTypes: ['admin-web', 'admin-desktop'],
+    owner: 'auth/device',
   },
   {
     handler: 'WechatController.login',

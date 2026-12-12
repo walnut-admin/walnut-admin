@@ -44,6 +44,7 @@ export type I18nTranslations = {
             "sendVerifyCodeError": string;
             "verifyCodeError": string;
             "invalidOtpType": string;
+            "passwordPolicy": string;
             "authFailed": string;
             "emailAlreadyBound": string;
             "identityAlreadyBound": string;

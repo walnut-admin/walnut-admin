@@ -12,12 +12,15 @@ import {
   OtpThrottleGuard,
   SysAuthModule,
 } from '@walnut-server/auth'
-import { SysUserIdentitySharedModule } from '@walnut-server/identity'
+import { SysUserIdentitySharedModule, SysUserSharedModule } from '@walnut-server/identity'
 import { AppTechSseModule } from '@walnut-server/sse'
 import { SysLogAuthSharedModule } from '@walnut-server/system'
 import { AuthRequestOriginGuard } from './auth-request-origin.guard'
 import { AuthController } from './auth.controller'
 import { AppAuthCapabilitiesController } from './modules/app/app-capabilities.controller'
+import { AppPasswordController } from './modules/app/app-password.controller'
+import { AppPasswordGuard } from './modules/app/app-password.guard'
+import { DeviceModule } from './modules/device/device.module'
 import { AuthGoogleController } from './modules/google/google.controller'
 import { AuthGoogleGuard } from './modules/google/google.guard'
 import { AuthMfaController } from './modules/mfa/mfa.controller'
@@ -59,6 +62,8 @@ import { WechatController } from './modules/wechat/wechat.controller'
     // gitee / github controller 直接注入（原 OAuth*Module 的 import 面）
     AppTechSseModule,
     SysUserIdentitySharedModule,
+    // B4：app password controller 直接注入 SysUserSharedService（事务内重新读 user / 组装 payload）
+    SysUserSharedModule,
     // SysLogAuthSharedModule 撤 @Global（消费方模块 = 1），改为拥有者模块显式 import。
     // 必须落在这里 —— controller / decorator 挂的 interceptor / mixin guard 注入的是**本模块**
     // 的注入器；落到父模块 auth.module.ts 会在启动期炸 DI（imports 不向下继承）。
@@ -66,10 +71,13 @@ import { WechatController } from './modules/wechat/wechat.controller'
     // Q1：QR 端点（controller / DTO / Origin 守卫）在自己的组合根里，避免 auth-http
     // 再摊开一份 provider；模块内 import LoginIntent 的 lib 面。
     QrModule,
+    // 本机桌面端一键登录（device intent）端点：与 QrModule 同款独立组合根。
+    DeviceModule,
   ],
   controllers: [
     AuthController,
     AppAuthCapabilitiesController,
+    AppPasswordController,
     AuthRefreshController,
     AuthSessionController,
     OtpController,
@@ -99,6 +107,8 @@ import { WechatController } from './modules/wechat/wechat.controller'
     OtpThrottleGuard,
     // OPAQUE login 的账号维度动态限流（42901）
     AuthOpaqueLoginThrottleGuard,
+    // B4：app realm 账号密码登录的 passport mixin guard
+    AppPasswordGuard,
   ],
 })
 export class AuthHttpModule {}

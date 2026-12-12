@@ -17,6 +17,14 @@ export * from './dto/identity.dto'
 
 export * from './modules/admission/index'
 
+// app realm 账号密码（B4，无 WASM）：Argon2id + reauth ticket + 失败限流
+export * from './modules/app-password/app-password.const'
+export * from './modules/app-password/app-password.dto'
+export * from './modules/app-password/app-password.hash'
+export * from './modules/app-password/app-password.module'
+export * from './modules/app-password/app-password.service'
+export * from './modules/app-password/app-password.strategy'
+
 export * from './modules/app/app-auth.module'
 export * from './modules/app/app-capabilities.dto'
 export * from './modules/app/app-capabilities.service'

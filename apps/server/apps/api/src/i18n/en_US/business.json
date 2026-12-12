@@ -37,6 +37,7 @@
     "sendVerifyCodeError": "Verify Code Sent Error",
     "verifyCodeError": "Verify Code Error",
     "invalidOtpType": "Invalid verify code type",
+    "passwordPolicy": "Password must be 8-128 characters and cannot be the same as the phone number or email.",
     "authFailed": "Authentication failed",
     "emailAlreadyBound": "This email is already bound to another account. Please use another sign-in method or contact the administrator.",
     "identityAlreadyBound": "This identity is already bound to your account",

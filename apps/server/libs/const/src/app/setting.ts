@@ -120,6 +120,16 @@ export interface IWalnutAdminConstAppSettingAuthOpaqueKeys {
 }
 
 /**
+ * app realm 账号密码设置（`app.auth.password`，B4）。
+ *
+ * 只有一个总开关：口令登录 / 设置 / 修改 / reauth OTP 全部受它约束（关闭时 50301）。
+ * 失败限流与 KDF 参数是代码常量（不是运营可调项），避免把安全参数暴露成可改配置。
+ */
+export interface IWalnutAdminConstAppSettingAuthPasswordKeys {
+  authEnable: number
+}
+
+/**
  * 小程序微信通道设置（`app.auth.wechat`）。
  *
  * `authEnable` 默认 0：代码与迁移就绪但通道保持关闭，上线时由运营显式打开。

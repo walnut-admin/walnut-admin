@@ -114,6 +114,16 @@ const REGISTRY: readonly MiniAppPageEntry[] = [
     requiresAuth: false,
     titleKey: 'miniapp.login.title',
   },
+  {
+    // 账号密码设置 / 修改（B4）：从「我的」二级入口到达；非 tab 页。
+    pageKey: 'miniapp/password',
+    route: 'pages/password/index',
+    kind: 'page',
+    fallbackTitle: '账号密码',
+    requiresAuth: true,
+    titleKey: 'miniapp.password.title',
+    transition: 'slide-left',
+  },
 ]
 
 /** 全量页面（`defineAppJson.pages` 的唯一来源）。 */

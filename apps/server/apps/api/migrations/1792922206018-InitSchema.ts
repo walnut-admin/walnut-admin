@@ -526,7 +526,7 @@ const UP_SECTIONS: string[][] = [
       device_id text NULL,
       authenticated_at timestamptz NOT NULL DEFAULT now(),
       CONSTRAINT pk_sys_log_auth PRIMARY KEY (id),
-      CONSTRAINT ck_log_auth_type CHECK (type IN ('opaque', 'qrcode', 'otp', 'emailAddress', 'phoneNumber', 'github', 'gitee', 'googleFedCM', 'wechat', 'device'))
+      CONSTRAINT ck_log_auth_type CHECK (type IN ('opaque', 'qrcode', 'otp', 'emailAddress', 'phoneNumber', 'github', 'gitee', 'googleFedCM', 'wechat', 'device', 'password'))
     )`,
     'CREATE INDEX idx_log_auth_at ON sys_log_auth (authenticated_at DESC)',
     'CREATE INDEX idx_log_auth_user ON sys_log_auth (user_id)',

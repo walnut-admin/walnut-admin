@@ -37,6 +37,7 @@
     "sendVerifyCodeError": "验证码发送失败",
     "verifyCodeError": "验证码错误",
     "invalidOtpType": "验证码类型不合法",
+    "passwordPolicy": "密码需为 8-128 个字符，且不能与手机号或邮箱相同",
     "authFailed": "登录认证失败",
     "emailAlreadyBound": "该邮箱已被其他账号绑定，请更换登录方式或联系管理员",
     "identityAlreadyBound": "该身份已被您绑定",
