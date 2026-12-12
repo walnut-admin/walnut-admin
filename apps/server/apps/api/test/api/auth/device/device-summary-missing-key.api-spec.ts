@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import * as process from 'node:process'
 import { LoginIntentSummaryService } from '@walnut-server/auth'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
+import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { AuthRoutes, ClientType, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, WalnutApiClient } from '../../helpers/api-client'
@@ -113,15 +114,25 @@ describe('device intent · 摘要私钥缺失 → 50301', () => {
       await web.anon('POST', path('/status'), { intentId, verifier: 'v'.repeat(43) }),
       'status',
     )
-    await expectUnavailable(
-      await web.unsigned(
-        'POST',
-        path('/summary'),
-        { intentId, challenge },
-        { 'x-client-type': ClientType.ADMIN_DESKTOP },
-      ),
-      'summary',
-    )
+    // 真实主进程形态：无 DEVICE_ID cookie、无 x-device-id。若 summary 缺
+    // `@WalnutAdminGuardDeviceFree`，这里会先被 DeviceGuard 拦成 40605，掩盖 50301。
+    const deviceCookie = web.getCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+    web.dropCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+    try {
+      await expectUnavailable(
+        await web.unsigned(
+          'POST',
+          path('/summary'),
+          { intentId, challenge },
+          { 'x-client-type': ClientType.ADMIN_DESKTOP },
+        ),
+        'summary',
+      )
+    } finally {
+      if (deviceCookie !== undefined) {
+        web.setCookie(WalnutAdminConstCookieKeys.DEVICE_ID, deviceCookie)
+      }
+    }
     await expectUnavailable(
       await confirmer.root(
         'POST',

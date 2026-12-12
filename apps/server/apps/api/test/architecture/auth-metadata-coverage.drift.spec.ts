@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AUTH_ENTRY_REGISTRY } from './auth-entry.registry'
+import { AUTH_ENTRY_REGISTRY, AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS } from './auth-entry.registry'
 import { buildAuthMetadataReport, formatAuthMetadataReport } from './auth-metadata.report'
 import {
   scanAuthFlowHandlers,
@@ -138,6 +138,27 @@ const socketsWithoutAdmission = gateways.filter(
 
 const wsHandlers = handlers.filter((handler) => handler.entryKind === 'ws')
 
+/**
+ * Public + @RequireClientType 但没有 @AuthFlow 的端点：运行期 RealmGuard entry 不会消费
+ * 白名单（AuthFlow 是唯一判据），clientType 限制等于纸面声明。必须逐条登记为非入口
+ * （`AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS`）或补 `@AuthFlow('login')`。
+ */
+const publicClientTypeWithoutFlow = handlers.filter(
+  (handler) => handler.isPublic && handler.clientTypes.length > 0 && handler.authFlow === null,
+)
+const publicClientTypeExemptionSet = new Set(
+  AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS.map((entry) => entry.handler),
+)
+const publicClientTypeUnregistered = publicClientTypeWithoutFlow.filter(
+  (handler) => !publicClientTypeExemptionSet.has(handler.handler),
+)
+const publicClientTypeStaleExemptions = AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS.filter(
+  (entry) => !publicClientTypeWithoutFlow.some((handler) => handler.handler === entry.handler),
+)
+const publicClientTypeExceptionsWithoutReason = AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS.filter(
+  (entry) => entry.handler.trim() === '' || entry.reason.trim() === '',
+)
+
 function expectNoIssues(issues: readonly { handler: string; file: string }[], label: string): void {
   expect(
     issues,
@@ -246,6 +267,29 @@ export class FixtureGateway {
     })).sort((a, b) => a.handler.localeCompare(b.handler))
 
     expect(scanned).toEqual(registered)
+  })
+
+  it('public + clientType 必须带 @AuthFlow 或登记为非入口（否则运行期白名单不执行）', () => {
+    // 扫描面有牙：当下确实存在「非 entry 的 Public + clientType」端点（基础设施面）。
+    expect(publicClientTypeWithoutFlow.length).toBeGreaterThan(0)
+
+    expectNoIssues(
+      publicClientTypeUnregistered,
+      '以下 Public + @RequireClientType 端点没有 @AuthFlow，也未登记 AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS',
+    )
+    expect(
+      publicClientTypeStaleExemptions.map((entry) => entry.handler),
+      '以下非入口登记已失效（源码已补 @AuthFlow / 不再是 Public+clientType）',
+    ).toEqual([])
+    expect(
+      publicClientTypeExceptionsWithoutReason.map((entry) => entry.handler),
+      '以下非入口登记缺 handler / reason',
+    ).toEqual([])
+
+    const duplicates = AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS.map((entry) => entry.handler).filter(
+      (handler, index, all) => all.indexOf(handler) !== index,
+    )
+    expect(duplicates, `非入口登记重复：\n${duplicates.join('\n')}`).toEqual([])
   })
 
   it('@AuthenticatedOnly 全部登记，且没有管理面端点借它绕过 realm', () => {

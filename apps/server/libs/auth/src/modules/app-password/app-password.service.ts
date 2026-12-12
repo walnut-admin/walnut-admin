@@ -102,18 +102,22 @@ export class AppPasswordService {
     return {
       identifierIp: `${base}:ip:${scope.ip}`,
       identifier: base,
-      device: `${APP_PASSWORD_FAILURE_KEY_PREFIX}:DEVICE:${scope.deviceId}`,
+      // 空 deviceId 不是一台设备：共用 `DEVICE:` 键会让所有无设备请求互相累计并互相锁定。
+      device:
+        scope.deviceId === ''
+          ? null
+          : `${APP_PASSWORD_FAILURE_KEY_PREFIX}:DEVICE:${scope.deviceId}`,
     }
   }
 
   /** KDF 之前的前置闸：任一维度达到阈值即 42901（不跑 KDF） */
   private async assertNotLocked(scope: IFailureScope): Promise<void> {
     const keys = this.failureKeys(scope)
-    const [identifierIpCount, identifierCount, deviceCount] = await Promise.all([
+    const [identifierIpCount, identifierCount] = await Promise.all([
       this.cacheService.getNumber(keys.identifierIp),
       this.cacheService.getNumber(keys.identifier),
-      this.cacheService.getNumber(keys.device),
     ])
+    const deviceCount = keys.device === null ? 0 : await this.cacheService.getNumber(keys.device)
 
     if (
       identifierIpCount >= APP_PASSWORD_FAILURE_LIMIT ||
@@ -136,7 +140,9 @@ export class AppPasswordService {
     await Promise.all([
       this.cacheService.incr(keys.identifierIp, APP_PASSWORD_FAILURE_WINDOW_SECONDS),
       this.cacheService.incr(keys.identifier, APP_PASSWORD_FAILURE_WINDOW_SECONDS),
-      this.cacheService.incr(keys.device, APP_PASSWORD_FAILURE_WINDOW_SECONDS),
+      ...(keys.device === null
+        ? []
+        : [this.cacheService.incr(keys.device, APP_PASSWORD_FAILURE_WINDOW_SECONDS)]),
     ])
   }
 
@@ -146,7 +152,7 @@ export class AppPasswordService {
     await Promise.all([
       this.cacheService.del(keys.identifierIp),
       this.cacheService.del(keys.identifier),
-      this.cacheService.del(keys.device),
+      ...(keys.device === null ? [] : [this.cacheService.del(keys.device)]),
     ])
   }
 
@@ -259,8 +265,10 @@ export class AppPasswordService {
     reauthToken: string
     em?: EntityManager
   }): Promise<boolean> {
-    // 先校验策略再消费 ticket：口令不合规不该烧掉用户刚拿到的证明
-    const normalized = assertAppPasswordPolicy(input.password)
+    // 口令策略与 change 同口径：登录标识取**当前 user.userName**（不是 userId），
+    // 拒绝「新口令 = 账号名」。
+    const user = await this.userRepo.findUserByUserId(input.userId, input.em)
+    const normalized = assertAppPasswordPolicy(input.password, user?.userName ?? input.userId)
 
     await this.authPasswordService.consumeReauthTicket(
       input.userId,

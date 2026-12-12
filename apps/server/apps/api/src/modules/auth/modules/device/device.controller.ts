@@ -18,6 +18,7 @@ import {
   RequireRealm,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardCapFree,
+  WalnutAdminGuardDeviceFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { AuthRoutes, ClientType, DefaultClientType, DefaultRealm, Realm } from '@walnut/contract'
@@ -117,8 +118,11 @@ export class DeviceController {
    */
   @Post('summary')
   @HttpCode(HttpStatus.OK)
+  // 主进程直连：无 cookie / 无 x-device-id / 无 AT / 不签名 / 不需要 CAP。
+  // 必须方法级 DeviceFree —— 设备校验会先以 40605 拦住真正的摘要请求（也会掩盖 50301）。
   @WalnutAdminGuardSignFree()
   @WalnutAdminGuardCapFree()
+  @WalnutAdminGuardDeviceFree()
   @ApiWalnutOkResponse({
     description: 'Server-signed display summary for the desktop main process (no account/token)',
     DTO: DeviceIntentSummaryResponseDTO,

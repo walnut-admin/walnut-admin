@@ -50,6 +50,45 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     owner: 'auth/opaque',
   },
   {
+    // 登录错误上报：登录链的一部分（匿名诊断日志）。标 @AuthFlow 才能让
+    // @RequireClientType 在 entry 模式真正执行。
+    handler: 'AuthOpaqueUserController.reportClientError',
+    method: 'POST',
+    route: '/auth/opaque/user/login/client-error',
+    flow: 'login',
+    realms: ['admin'],
+    clientTypes: ['admin-web', 'admin-desktop'],
+    owner: 'auth/opaque',
+  },
+  {
+    // 口令找回（send / start / finish）：admin 登录链的匿名恢复入口。
+    handler: 'AuthOpaqueUserController.passwordForgetSend',
+    method: 'POST',
+    route: '/auth/opaque/user/password/forget/send',
+    flow: 'login',
+    realms: ['admin'],
+    clientTypes: ['admin-web', 'admin-desktop'],
+    owner: 'auth/opaque',
+  },
+  {
+    handler: 'AuthOpaqueUserController.passwordForgetStart',
+    method: 'POST',
+    route: '/auth/opaque/user/password/forget/start',
+    flow: 'login',
+    realms: ['admin'],
+    clientTypes: ['admin-web', 'admin-desktop'],
+    owner: 'auth/opaque',
+  },
+  {
+    handler: 'AuthOpaqueUserController.passwordForgetFinish',
+    method: 'POST',
+    route: '/auth/opaque/user/password/forget/finish',
+    flow: 'login',
+    realms: ['admin'],
+    clientTypes: ['admin-web', 'admin-desktop'],
+    owner: 'auth/opaque',
+  },
+  {
     handler: 'AuthOpaqueUserController.startLogin',
     method: 'POST',
     route: '/auth/opaque/user/login/start',
@@ -199,6 +238,53 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     clientTypes: ['miniapp'],
     owner: 'auth/wechat',
   },
+]
+
+/**
+ * `@Public` + `@RequireClientType` 但**不是**登录入口的端点（K3.5 补充门禁）。
+ *
+ * RealmGuard entry 只对 `@AuthFlow('login')` 生效；没有 AuthFlow 时 `@RequireClientType`
+ * 不参与运行期准入。新增这类端点必须二选一：补 `@AuthFlow('login')`（进 entry 账本），
+ * 或逐条登记在这里（owner/reason），否则覆盖门禁硬失败。
+ * 下面都是登录前基础设施：设备引导 / CAP / 签名握手 / RSA 公钥 / 公共配置 / 语言包 /
+ * 匿名心跳 / refresh-token 登出 / OAuth 结果 SSE（频道绑定签名设备 cookie，不是登录入口）。
+ */
+export interface IAuthPublicClientTypeExemption {
+  handler: string
+  reason: string
+}
+
+export const AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS: readonly IAuthPublicClientTypeExemption[] = [
+  { handler: 'AppController.getHello', reason: '匿名探活 `/`，设备引导之前必须可用' },
+  { handler: 'AppMonitorUserController.monitor', reason: '匿名在线心跳，userId 只认验签 AT' },
+  {
+    handler: 'AuthController.signout',
+    reason: 'refresh-token 登出，身份来自 RT 行（每 realm 通用）',
+  },
+  {
+    handler: 'OAuthGiteeController.sse',
+    reason: 'OAuth 结果流，频道绑定签名设备 cookie；不是登录入口',
+  },
+  {
+    handler: 'OAuthGithubController.sse',
+    reason: 'OAuth 结果流，频道绑定签名设备 cookie；不是登录入口',
+  },
+  {
+    handler: 'SecurityCapController.getChallenge',
+    reason: 'CAP challenge：登录前 PoW 前置，任何声明端都可参与',
+  },
+  { handler: 'SecurityCapController.getRedeem', reason: 'CAP redeem：同上' },
+  { handler: 'SecurityRsaController.getPublicKey', reason: 'RSA 公钥材料，登录前加密用' },
+  { handler: 'SecuritySignController.initial', reason: '请求签名握手：匿名注册设备公钥' },
+  { handler: 'SecuritySignController.getAesKey', reason: '请求签名握手第二步' },
+  { handler: 'SysDeviceController.initial', reason: '设备引导：签发 DEVICE_ID（必须在登录前）' },
+  {
+    handler: 'SysUserPreferenceController.get',
+    reason: '匿名读偏好返回默认值（JwtOptional 自助面）',
+  },
+  { handler: 'SysLangController.listPublic', reason: '登录前静态语言清单' },
+  { handler: 'SysLocaleController.getLocaleMessage', reason: '登录前静态语言包' },
+  { handler: 'AppSettingController.getPublicSettings', reason: '登录前公开配置' },
 ]
 
 /** 明确**不**进入 entry 集合的 Public 端点（防 K3.5 回填时误标 `@AuthFlow`） */

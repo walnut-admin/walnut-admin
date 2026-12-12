@@ -158,6 +158,10 @@ export class AuthOpaqueUserController {
     summary: 'Report a client-side OPAQUE failure (always answers 40103)',
   })
   @Public({ reason: 'OPAQUE client-error report: anonymous diagnostic logging only' })
+  // 登录错误上报是登录链的一部分：标 @AuthFlow('login') 让 @RequireClientType 在
+  // entry 模式真正执行（Public 但无 AuthFlow 的端点运行期不消费 clientType 白名单）。
+  @AuthFlow('login')
+  @RequireRealm(Realm.ADMIN)
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async reportClientError(
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -509,6 +513,9 @@ export class AuthOpaqueUserController {
     primitive: 'boolean',
   })
   @Public({ reason: 'password reset code send: anonymous recovery entry (admin accounts)' })
+  // 找回口令是 admin 登录链的匿名恢复入口：@AuthFlow('login') 让端白名单在入口执行。
+  @AuthFlow('login')
+  @RequireRealm(Realm.ADMIN)
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   @OtpDecoratorSendFunctionalGuard()
   @OtpDecoratorThrottle(OtpSettingService)
@@ -532,6 +539,8 @@ export class AuthOpaqueUserController {
     DTO: AuthPasswordForgetStartResultDTO,
   })
   @Public({ reason: 'password reset handshake start: anonymous recovery entry (admin accounts)' })
+  @AuthFlow('login')
+  @RequireRealm(Realm.ADMIN)
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   @WalnutAdminDecoratorDataScopeSystemChannel()
   async passwordForgetStart(@Body() dto: AuthPasswordForgetStartDTO) {
@@ -553,6 +562,8 @@ export class AuthOpaqueUserController {
   @Public({
     reason: 'password reset finish: one-time reset token is the credential (admin accounts)',
   })
+  @AuthFlow('login')
+  @RequireRealm(Realm.ADMIN)
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   @WalnutAdminDecoratorDataScopeSystemChannel()
   async passwordForgetFinish(

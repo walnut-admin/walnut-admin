@@ -1,4 +1,7 @@
-import { WalnutAdminExceptionTooManyRequestsRateLimited } from '@walnut-server/exceptions/base.exception'
+import {
+  WalnutAdminExceptionBadRequest,
+  WalnutAdminExceptionTooManyRequestsRateLimited,
+} from '@walnut-server/exceptions/base.exception'
 import {
   WalnutAdminExceptionIdentityRealmConflict,
   WalnutAdminExceptionInvalidCredential,
@@ -16,9 +19,9 @@ const IP = '127.0.0.1'
 
 function createHarness() {
   const cacheService = {
-    getNumber: vi.fn(async () => 0),
-    incr: vi.fn(async () => 1),
-    del: vi.fn(async () => null),
+    getNumber: vi.fn(async (_key: string) => 0),
+    incr: vi.fn(async (_key: string, _ttlSeconds: number) => 1),
+    del: vi.fn(async (_key: string) => null),
   }
 
   const appSettingsService = {
@@ -329,5 +332,51 @@ describe('app password service', () => {
       'sid-1',
       AUTH_REAUTH_OPERATION.APP_PASSWORD_SET,
     )
+  })
+
+  it('deviceId 为空：跳过 device 维度，不共用共享的 DEVICE: 键', async () => {
+    const h = createHarness()
+    h.userIdentitySharedService.findLoginIdentity.mockResolvedValueOnce(null as never)
+
+    await expect(
+      h.service.validateLogin({
+        type: 'email',
+        identifier: IDENTIFIER,
+        password: 'whatever-password-2026',
+        deviceId: '',
+        ip: IP,
+        clientType: 'miniapp',
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+
+    const incrKeys = h.cacheService.incr.mock.calls.map(([key]) => key)
+    expect(incrKeys).toHaveLength(2)
+    expect(incrKeys.some((key) => key.includes(':DEVICE:'))).toBe(false)
+
+    const readKeys = h.cacheService.getNumber.mock.calls.map(([key]) => key)
+    expect(readKeys.some((key) => key.includes(':DEVICE:'))).toBe(false)
+  })
+
+  it('set：新口令与当前 userName 相同 → 40000（与 change 同口径），不消费 ticket', async () => {
+    const h = createHarness()
+    h.userRepo.findUserByUserId.mockResolvedValueOnce({
+      id: USER_ID,
+      userName: 'b4-app-user-name',
+      realm: 'app',
+      status: true,
+    })
+
+    await expect(
+      h.service.setPassword({
+        userId: USER_ID,
+        deviceId: DEVICE_ID,
+        sessionId: 'sid-1',
+        password: 'b4-app-user-name',
+        reauthToken: 'ticket',
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
+
+    expect(h.authPasswordService.consumeReauthTicket).not.toHaveBeenCalled()
+    expect(h.userIdentityRepo.upsertIdentity).not.toHaveBeenCalled()
   })
 })

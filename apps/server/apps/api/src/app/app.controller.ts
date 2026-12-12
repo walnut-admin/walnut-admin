@@ -14,11 +14,13 @@ import { AppService } from './app.service'
 @Controller(AppRoutes.ROOT)
 // F-48（DOC-12）：根 controller 三个端点（/、/auth、/deps）此前无标签，落在无标签组。
 @ApiTags('app')
-@WalnutAdminGuardDeviceFree()
 export class AppController {
   constructor(private readonly appService: AppService) {}
 
   @Get(AppRoutes.ROOT)
+  // 只收窄到匿名探活 `/`：它必须能在设备引导（/system/device/initial）之前可用。
+  // `/auth`（已登录）与 `/deps`（依赖清单）保留设备校验，不继承类级旁路。
+  @WalnutAdminGuardDeviceFree()
   @ApiWalnutOkResponse({
     description: 'hello message of the API (i18n translated plain string)',
     primitive: 'string',

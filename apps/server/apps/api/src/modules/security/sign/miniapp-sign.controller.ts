@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import { Controller, HttpCode, HttpStatus, Post } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import {
@@ -6,6 +7,7 @@ import {
   MiniAppSignService,
   WechatSettingService,
 } from '@walnut-server/auth'
+import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger'
 import {
   WalnutAdminExceptionAccessTokenExpired,
@@ -59,14 +61,12 @@ export class SecuritySignMiniAppController {
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
   ) {
-    // 只有 native AT 能拿 per-session 签名密钥（其它端调到这里 → 40122）
+    // 只有 native AT 能拿 per-session 签名密钥（其它端调到这里 → 40122）。
+    // 白名单**不再手写**：直接读 `@RequireClientType` metadata（方法级优先、类级兜底），
+    // 缺失 / 空集合 → 40122（fail-closed）。改装饰器即改运行期行为，不会漂移。
     const clientType = user.ct
 
-    if (
-      clientType !== ClientType.MINIAPP &&
-      clientType !== ClientType.MOBILE_APP &&
-      clientType !== ClientType.ADMIN_MOBILE
-    ) {
+    if (clientType === undefined || !readDeclaredSignKeyClientTypes().includes(clientType)) {
       throw new WalnutAdminExceptionClientNotAllowed()
     }
 
@@ -97,4 +97,41 @@ export class SecuritySignMiniAppController {
 
     return new AuthMiniAppSignKeyResponseDTO(issued)
   }
+}
+
+/**
+ * 运行期白名单的唯一真源 = `@RequireClientType` metadata（Nest `getAllAndOverride` 语义：
+ * 方法级优先、类级兜底）。metadata 缺失 / 为空 → 空集合，调用方 fail-closed 40122。
+ * 这样「改装饰器忘了改手写白名单」的 drift 在结构上不可能发生。
+ */
+function readDeclaredSignKeyClientTypes(): readonly IWalnutAdminClientType[] {
+  const fromMethod = Reflect.getMetadata(
+    WalnutAdminConstDecoratorAuthMetadataKey.CLIENT_TYPE,
+    signKeyHandlerOf(),
+  ) as readonly IWalnutAdminClientType[] | undefined
+
+  if (fromMethod !== undefined) {
+    return fromMethod
+  }
+
+  const fromController = Reflect.getMetadata(
+    WalnutAdminConstDecoratorAuthMetadataKey.CLIENT_TYPE,
+    SecuritySignMiniAppController,
+  ) as readonly IWalnutAdminClientType[] | undefined
+
+  return fromController ?? []
+}
+
+/** 从原型上取 issueKey 函数（方法级 metadata 挂在 descriptor.value 上；避免 unbound-method） */
+function signKeyHandlerOf(): object {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    SecuritySignMiniAppController.prototype,
+    'issueKey',
+  )
+
+  if (typeof descriptor?.value !== 'function') {
+    throw new TypeError('issueKey method not found')
+  }
+
+  return descriptor.value as object
 }

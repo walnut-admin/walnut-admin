@@ -564,6 +564,65 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
     expect(decision.requireMfa).toBe(true)
     expect(decision.visitorExempt).toBe(false)
   })
+
+  it('策略读失败（readFailed=true）→ admin 浏览器端 fail-closed 要求 MFA，visitor 不豁免', async () => {
+    const { policy } = createPolicy({ readFailed: true })
+    const decision = await policy.evaluateMfa(mfaInput([Role.VISITOR]))
+
+    expect(decision.requireMfa).toBe(true)
+    expect(decision.visitorExempt).toBe(false)
+    expect(decision.obligations).toEqual([{ type: 'mfa' }])
+    expect(decision.reason).toBe('allowed')
+  })
+
+  it('策略读失败 → admin realm 的 native 端（admin-mobile）同样 fail-closed', async () => {
+    const { policy } = createPolicy({ readFailed: true })
+    const decision = await policy.evaluateMfa({
+      subject: { clientType: ClientType.ADMIN_MOBILE },
+      effectiveRoleNames: [Role.VISITOR],
+      endpoint: { mfaFree: false },
+    })
+
+    expect(decision.requireMfa).toBe(true)
+    expect(decision.visitorExempt).toBe(false)
+  })
+
+  it('未装配策略解析器（meta=null）→ admin 端 fail-closed 要求 MFA', async () => {
+    const policy = new AuthPolicyService()
+    const decision = await policy.evaluateMfa(mfaInput([Role.VISITOR]))
+
+    expect(decision.requireMfa).toBe(true)
+    expect(decision.visitorExempt).toBe(false)
+    expect(decision.obligations).toEqual([{ type: 'mfa' }])
+    expect(decision.policyVersion).toBe('n/a')
+  })
+
+  it('策略读失败 → app realm（miniapp）保持既有基线（不因策略抖动新增 MFA）', async () => {
+    const { policy } = createPolicy({ readFailed: true })
+    const decision = await policy.evaluateMfa({
+      subject: { clientType: ClientType.MINIAPP },
+      effectiveRoleNames: [Role.VISITOR],
+      endpoint: { mfaFree: false },
+    })
+
+    expect(decision.requireMfa).toBe(false)
+  })
+
+  it('@MFAFree 与匿名两端都不受 fail-closed 影响', async () => {
+    const { policy } = createPolicy({ readFailed: true })
+
+    await expect(
+      policy.evaluateMfa({ ...mfaInput([Role.VISITOR]), endpoint: { mfaFree: true } }),
+    ).resolves.toMatchObject({ requireMfa: false, visitorExempt: false, reason: 'endpoint_free' })
+
+    await expect(
+      policy.evaluateMfa({
+        subject: null,
+        effectiveRoleNames: [Role.VISITOR],
+        endpoint: { mfaFree: false },
+      }),
+    ).resolves.toMatchObject({ requireMfa: false, visitorExempt: false, reason: 'anonymous' })
+  })
 })
 
 describe('auth policy obligations · Device / Risk / stepUp', () => {

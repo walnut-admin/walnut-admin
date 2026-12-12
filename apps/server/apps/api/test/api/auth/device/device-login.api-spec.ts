@@ -259,14 +259,26 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
     return client.anon('POST', claimPath(), { intentId, verifier })
   }
 
+  /**
+   * 主进程直连摘要：**没有** DEVICE_ID cookie、没有 x-device-id、没有 AT / 签名 / CAP。
+   * 请求助手在整个套件里都临时摘掉设备 cookie —— 带 cookie 的调用会掩盖
+   * `@WalnutAdminGuardDeviceFree` 缺失（DeviceGuard 在 cookie 存在时照样放行）。
+   */
   async function summary(client: WalnutApiClient, intentId: string, challenge: string) {
-    // 主进程没有 cookie / AT / 签名：unsigned + 显式声明 admin-desktop。
-    return client.unsigned(
-      'POST',
-      summaryPath(),
-      { intentId, challenge },
-      { 'x-client-type': ClientType.ADMIN_DESKTOP },
-    )
+    const deviceCookie = client.getCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+    client.dropCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+    try {
+      return await client.unsigned(
+        'POST',
+        summaryPath(),
+        { intentId, challenge },
+        { 'x-client-type': ClientType.ADMIN_DESKTOP },
+      )
+    } finally {
+      if (deviceCookie !== undefined) {
+        client.setCookie(WalnutAdminConstCookieKeys.DEVICE_ID, deviceCookie)
+      }
+    }
   }
 
   async function detail(client: WalnutApiClient, intentId: string) {
@@ -537,6 +549,31 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
 
     // 用掉这次会话，后续用例可复用同一设备
     await releaseClaimed(web)
+  })
+
+  it('summary：无 DEVICE_ID cookie / 无 x-device-id 的主进程直连 → 200 + 可验签', async () => {
+    const created = await createIntent(web)
+    const deviceCookie = web.getCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+    expect(deviceCookie).toBeTruthy()
+
+    // 真实主进程形态：不发送任何设备身份（cookie 与 x-device-id 都没有），只声明端。
+    web.dropCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+    try {
+      const response = await web.unsigned(
+        'POST',
+        summaryPath(),
+        { intentId: created.intentId, challenge: created.challenge },
+        { 'x-client-type': ClientType.ADMIN_DESKTOP },
+      )
+      expectOk(response, 'device summary without device identity')
+      const data = bodyOf<IDeviceSummaryData>(response).data
+      expect(data.v).toBe(DESKTOP_SUMMARY_VERSION)
+      expect(data.intentId).toBe(created.intentId)
+      verifySummary(data, 'summary without device identity')
+      expectNoSessionMaterial(data, 'summary without device identity')
+    } finally {
+      web.setCookie(WalnutAdminConstCookieKeys.DEVICE_ID, deviceCookie!)
+    }
   })
 
   it('未知 intent / verifier 不匹配 / Web 设备不匹配统一 40060', async () => {
