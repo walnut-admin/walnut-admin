@@ -88,6 +88,21 @@ export class AppTechSseService {
   }
 
   /**
+   * @description whether this process holds a local channel for the hash
+   * (cross-instance delivery must check before GETDEL: a non-holder consuming
+   * the one-shot result key starves the instance that actually has the SSE client)
+   */
+  hasClientByHash(channelHash: string): boolean {
+    for (const clientId of this.clients.keys()) {
+      if (hashSseClientId(clientId) === channelHash) {
+        return true
+      }
+    }
+
+    return false
+  }
+
+  /**
    * @description send message to a local channel identified by its hash
    * (cross-instance delivery: the bus only carries `hashSseClientId(clientId)`)
    * @returns whether anyone is listening on that channel in this process

@@ -25,7 +25,7 @@ function makeHarness(withBus = true) {
       return entry?.value ?? null
     }),
   }
-  const sse = { sendToClientByHash: vi.fn(() => true) }
+  const sse = { hasClientByHash: vi.fn(() => true), sendToClientByHash: vi.fn(() => true) }
   const bus = { publishToPeers: vi.fn() }
   const service = new OAuthSseBridgeService(
     cache as never,
@@ -62,7 +62,7 @@ describe('oAuthSseBridgeService：跨实例 OAuth 结果投递', () => {
     expect(JSON.stringify(bus.publishToPeers.mock.calls)).not.toContain('sk-1')
   })
 
-  it('收到事件后 GETDEL 一次并本地投递；第二次消费为空', async () => {
+  it('持有频道：GETDEL 一次并本地投递；第二次消费为空', async () => {
     const { service, sse, store } = makeHarness()
     const clientId = 'oauth/github/device/d1'
     const hash = hashSseClientId(clientId)
@@ -75,25 +75,35 @@ describe('oAuthSseBridgeService：跨实例 OAuth 结果投递', () => {
     await service.handleSseReady({ channelHash: hash })
     await service.handleSseReady({ channelHash: hash })
 
+    expect(sse.hasClientByHash).toHaveBeenCalledWith(hash)
     expect(sse.sendToClientByHash).toHaveBeenCalledOnce()
     expect(sse.sendToClientByHash).toHaveBeenCalledWith(hash, payload)
   })
 
-  it('本实例没有该频道 / 键已过期：不发送、不抛错', async () => {
-    const { service, sse } = makeHarness()
+  it('本实例没有频道：不 GETDEL（结果键留给持有者），不发送、不抛错', async () => {
+    const { service, cache, sse, store } = makeHarness()
+    const hash = 'b'.repeat(32)
 
-    await expect(service.handleSseReady({ channelHash: 'a'.repeat(32) })).resolves.toBeUndefined()
-    expect(sse.sendToClientByHash).not.toHaveBeenCalled()
-
-    sse.sendToClientByHash.mockReturnValueOnce(false)
-    const { service: second, sse: secondSse, store } = makeHarness()
-    store.set(`${OAUTH_SSE_RESULT_KEY_PREFIX}${'b'.repeat(32)}`, {
+    sse.hasClientByHash.mockReturnValue(false)
+    store.set(`${OAUTH_SSE_RESULT_KEY_PREFIX}${hash}`, {
       value: payload,
       ttl: OAUTH_SSE_RESULT_TTL_SECONDS,
     })
 
-    await second.handleSseReady({ channelHash: 'b'.repeat(32) })
-    expect(secondSse.sendToClientByHash).toHaveBeenCalledOnce()
+    await expect(service.handleSseReady({ channelHash: hash })).resolves.toBeUndefined()
+
+    expect(cache.take).not.toHaveBeenCalled()
+    expect(sse.sendToClientByHash).not.toHaveBeenCalled()
+    // 一次性结果键仍在，持有频道的实例随后仍能取到
+    expect(store.has(`${OAUTH_SSE_RESULT_KEY_PREFIX}${hash}`)).toBe(true)
+  })
+
+  it('持有频道但键已过期 / 已被消费：静默返回', async () => {
+    const { service, cache, sse } = makeHarness()
+
+    await expect(service.handleSseReady({ channelHash: 'c'.repeat(32) })).resolves.toBeUndefined()
+    expect(cache.take).toHaveBeenCalledOnce()
+    expect(sse.sendToClientByHash).not.toHaveBeenCalled()
   })
 
   it('bus 未装配时仍写结果键（纯单实例语义不变）', async () => {

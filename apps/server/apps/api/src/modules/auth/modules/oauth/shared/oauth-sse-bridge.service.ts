@@ -62,12 +62,17 @@ export class OAuthSseBridgeService {
   }
 
   /**
-   * 总线事件：GETDEL 取载荷并本地投递。取不到 = 已被其他实例消费 / 已过期，静默返回。
-   * 监听器异常不能影响订阅循环，因此内部全部兜住。
+   * 总线事件：只有本实例持有该频道时才 GETDEL + 本地投递。
+   * 每个 api / worker 都会收到事件；非持有者先消费一次性键会让真正的 SSE 实例拿不到载荷。
    */
   @OnEvent(WalnutAdminConstAppEvent.AUTH_OAUTH_SSE_READY)
   async handleSseReady(payload: IWalnutAdminOAuthSseReadyEvent): Promise<void> {
     if (typeof payload?.channelHash !== 'string' || payload.channelHash === '') {
+      return
+    }
+
+    // 没连接就不碰结果键：把一次性载荷留给真正持有频道的实例。
+    if (!this.sseService.hasClientByHash(payload.channelHash)) {
       return
     }
 
@@ -83,10 +88,9 @@ export class OAuthSseBridgeService {
       const delivered = this.sseService.sendToClientByHash(payload.channelHash, stored)
 
       if (!delivered) {
-        // 本实例没有该频道：载荷已被 GETDEL 消费，另一实例会或已经投递；
-        // 30s 内无人读取的键会自然过期。
+        // hasClientByHash 与 GETDEL 之间连接被关：载荷只能丢弃（30s 键已消费）。
         this.logger.debug(
-          `[OAuthSseBridge] result consumed but no local channel: hash=${payload.channelHash}`,
+          `[OAuthSseBridge] local channel vanished before delivery: hash=${payload.channelHash}`,
         )
       }
     } catch (error) {

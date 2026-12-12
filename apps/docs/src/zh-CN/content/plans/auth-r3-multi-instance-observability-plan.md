@@ -1284,22 +1284,40 @@ R3-B4 收口
 4. **reconcile 只 api 装配**（`SocketModule`）；worker 走 `SocketCoreModule`，没有 namespace，
    不注册常驻定时器。读失败不踢人：Redis 故障时 HTTP 已 fail-closed，socket 全断会让故障
    面扩大。
-5. **OAuth SSE 结果键 30s / GETDEL**：与计划 §2.6 一致；控制器先本地投递，总线用
-   **`publishToPeers`（不本地 emit）** —— 否则本实例的 `@OnEvent` 监听器会先 GETDEL 掉结果键，
-   远端实例拿到空值。github / gitee 是当前仅有的 SSE 提供方（Google 不走 SSE）。
+5. **OAuth SSE 结果键 30s / GETDEL**：与计划 §2.6 一致，但补两条硬约束：控制器先本地
+   投递、总线用 **`publishToPeers`（不本地 emit）**；订阅端**只有 `hasClientByHash()`
+   为真才 GETDEL**（无本地频道的实例不消费一次性载荷，见下节 Review 修复）。
+   github / gitee 是当前仅有的 SSE 提供方（Google 不走 SSE）。
 6. **总线默认开启**：`AUTH_EVENT_BUS_ENABLED=false` 是回滚开关；关闭时本地事件仍生效，
    HTTP / socket 的单实例语义不变。
+
+### Review 修复：OAuth SSE 非持有者不再消费结果键（2026-12-13）
+
+- **现象**：双实例用例偶发 `busSeen=true, keyLeft=null, received=[]`（B 收到了广播，但
+  B 的 SSE 频道没收到 payload）；其余 7 条通过。
+- **根因**：`auth.oauth.sse.ready` 会广播给每个 api / worker / 发布实例，旧实现收到即
+  `GETDEL`。没有本地 SSE 频道的实例（worker、额外 api、发布端若误用 `emit`、或测试里
+  残留的订阅者）可能先取走一次性结果键，真正持有连接的实例随后拿到空值。总线与
+  `instanceId` 本身正常（已断言两实例 id 不同）。
+- **修法**：`OAuthSseBridgeService.handleSseReady` 先调
+  `AppTechSseService.hasClientByHash(channelHash)`；false 直接返回，**不 GETDEL**；
+  只有持有频道的实例消费并投递。发布端保持 `publishToPeers`（不本地 emit）。
+- **回归**：bridge 单测钉「无频道不 `take`、结果键保留」；`sse.service.spec` 钉
+  hash 匹配 / 投递；双实例用例新增「B 收到无频道事件后结果键仍在」与
+  `busA.instanceId !== busB.instanceId` 断言。
 
 ### 验证（2026-12-13）
 
 - 单测：`pnpm -C apps/server test` 全量 **293 文件 / 2604 通过（1 skipped）**；本批新增
   `event-bus.spec.ts`（18）、`socket-reconcile.service.spec.ts`（7）、
-  `oauth-sse-bridge.service.spec.ts`（5），扩展 `auth.metrics.spec.ts`（2 个 describe）。
+  `oauth-sse-bridge.service.spec.ts`（6）、`sse.service.spec.ts`（+1 hash 用例），
+  扩展 `auth.metrics.spec.ts`（2 个 describe）。
 - 双实例集成（真实 PG + 真实 Redis）：`multi-instance.auth.int-spec.ts` **8/8**
   （跨实例踢人 / av 变更 / 策略失效 / OAuth SSE 投递 / 重复与乱序与未知版本 /
   `CLIENT KILL TYPE pubsub` 重连 / reconcile 收敛 / 单实例本地撤销）。不执行 FLUSHDB / FLUSHALL；
   运行后本 run 键残留 0。
-- `pnpm -C apps/server test:security`：9 文件 / 65 用例全绿（真实 HTTP + PG + Redis）。
+- `pnpm -C apps/server test:security`：固定清单已包含本 spec；全量 18 文件 / 139 用例
+  通过（真实 HTTP + PG + Redis，含双实例 8/8）。
 - `pnpm -C apps/server types:check` 通过；改动文件 ESLint / oxfmt 通过。
 - `pnpm walnut boundaries`：13086 文件 / 25 包，无问题。
 - 文档门禁：`lint:docs-refs` / `lint:doc-ts` / `lint:doc-budget` / `build:docs` 结果见本轮交付回复。

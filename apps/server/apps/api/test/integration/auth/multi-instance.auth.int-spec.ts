@@ -80,6 +80,16 @@ async function scrapeMetrics(app: NestExpressApplication): Promise<string> {
   return response.text
 }
 
+/** 读取 `walnut_auth_event_bus_receive_total{type,result}` 的累计值（缺失按 0） */
+function busReceiveCount(text: string, type: string, result: string): number {
+  const escapedType = type.replaceAll('.', '\\.')
+  const match = new RegExp(
+    `walnut_auth_event_bus_receive_total\\{type="${escapedType}",result="${result}"\\} (\\d+)`,
+  ).exec(text)
+
+  return match === null ? 0 : Number(match[1])
+}
+
 describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', () => {
   let appA: NestExpressApplication
   let appB: NestExpressApplication
@@ -125,7 +135,8 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
     cacheA = appA.get(AppTechCacheService)
     redisA = appA.get(AppTechRedisService)
 
-    // 双实例都订阅同一通道
+    // 双实例都订阅同一通道，且 instanceId 必须不同（否则会把对方消息当 self 跳过）
+    expect(busA.instanceId).not.toBe(busB.instanceId)
     await vi.waitFor(() => {
       expect(busA.isUp()).toBe(true)
       expect(busB.isUp()).toBe(true)
@@ -372,6 +383,28 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
       },
       { timeout: 5_000 },
     )
+
+    // 非持有者不得消费一次性结果键：B 没有 orphan 频道（模拟 worker / 额外 api 实例
+    // 也收到同一广播）。旧实现会先 GETDEL 掉键，真正持有 SSE 的实例永远收不到。
+    const orphanClientId = `oauth/github/device/it-orphan-${randomUUID()}`
+    const orphanHash = hashSseClientId(orphanClientId)
+    const before = busReceiveCount(await scrapeMetrics(appB), 'auth.oauth.sse.ready', 'ok')
+
+    await expect(bridgeA.publishResult(orphanClientId, payload as never)).resolves.toBe(true)
+
+    await vi.waitFor(
+      async () => {
+        const count = busReceiveCount(await scrapeMetrics(appB), 'auth.oauth.sse.ready', 'ok')
+        expect(count).toBeGreaterThan(before)
+      },
+      { timeout: 5_000 },
+    )
+
+    // B 收到了事件但没有该频道 → 不 GETDEL，键仍在（留给持有者或自然过期）
+    await expect(
+      cacheA.get<Record<string, unknown>>(`AUTH:OAUTH:SSE:${orphanHash}`),
+    ).resolves.not.toBeNull()
+    await cacheA.del(`AUTH:OAUTH:SSE:${orphanHash}`)
 
     subscription.unsubscribe()
     connection.close()
