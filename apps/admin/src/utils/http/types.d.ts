@@ -28,5 +28,7 @@ declare module 'axios' {
     _capRefreshRetried?: boolean
     /** E2：40119 二次验证（弹窗 + 重放）只做一次的标记，防「验证过了但仍 40119」无限弹窗 */
     _sensitiveVerifyRetried?: boolean
+    /** 40109 自愈（signout 撤 RT + 清本地）只做一次的标记，防 signout 也返回 40109 时递归 */
+    _duplicateAuthRetried?: boolean
   }
 }

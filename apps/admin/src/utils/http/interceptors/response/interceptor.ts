@@ -9,7 +9,8 @@ import {
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { removeCurrentPageRequests } from '@walnut/http/adapters/cancel'
 import { get, isArray, set } from 'lodash-es'
-import { useAppMsgError } from '@/hooks/component/useMessage'
+import { signoutAPI } from '@/api/auth'
+import { useAppMsgError, useAppMsgWarning } from '@/hooks/component/useMessage'
 import { AppRouter } from '@/router/index'
 import {
   mainoutConst,
@@ -23,11 +24,39 @@ import { replayAppRequest } from '@/utils/http/replay'
 import { SingletonPromiseCapJSInteraction, SingletonPromiseCapJSRefresh } from './capJSToken'
 import { decryptResponseValue } from './crypto'
 import { SingletonPromiseDeviceReset } from './device'
+import {
+  createDuplicateAuthHealer,
+  DUPLICATE_AUTH_HEALED_MESSAGE,
+  shouldHealDuplicateAuth,
+} from './duplicateAuth'
 import { SingletonPromiseRefreshToken } from './refreshToken'
 import { SingletonPromiseRsaDecryptFailed } from './rsaDecrypt'
 import { SingletonPromiseRsaPubKeyNotFound } from './rsaPubKeyNotFound'
 import { SingletonPromiseSensitiveVerify } from './sensitiveVerify'
 import { SingletonPromiseSign } from './sign'
+
+/**
+ * 40109 自愈器（模块级单例）：并发 40109 只撤一次 RT。store / 消息 hook 都在
+ * **用到时**才解析，避免把 store 图拖进拦截器的模块求值。
+ *
+ * signout 请求带 `_duplicateAuthRetried`：它自己的响应即使仍是 40109，
+ * 也只会落到统一错误路径，不会再次进本分支（无递归）。
+ */
+let duplicateAuthHealer: (() => Promise<void>) | null = null
+
+function healDuplicateAuth() {
+  duplicateAuthHealer ??= createDuplicateAuthHealer({
+    revokeServerSession: async () => {
+      await signoutAPI({ _duplicateAuthRetried: true })
+    },
+    signoutLocally: async () => {
+      await useAppStoreUserAuth().Signout(false)
+    },
+    notify: useAppMsgWarning,
+  })
+
+  return duplicateAuthHealer()
+}
 
 export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id: string }>, any>) {
   // code below is custom code in `axios.response.data`
@@ -117,6 +146,24 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     // store 只在这一路才需要：顶层取会把它拖进拦截器的模块求值图（store → api → axios → 拦截器）
     await useAppStoreUserAuth().Signout(false)
     return Promise.reject(new Error('Refresh Token Expired'))
+  }
+
+  /**
+   * 40109（同设备已有现役会话）是可自愈的旧会话残留，不是终点：
+   * 启动恢复失败（离线 / 502）或 signout API 失败时客户端只清了本地，服务端 RT 仍现役，
+   * 下一次登录会一直撞 40109。处理：用现有 signout API 撤当前设备 RT → 清本地 → 回登录页
+   * 并提示「已结束本设备旧会话，请重新登录」。
+   *
+   * `_duplicateAuthRetried` 保证每个请求只做一次：signout 自身若再返回 40109
+   * （或撤 RT 后仍失败）就落到统一错误路径，不递归。没有 RT / 离线导致 signout 失败时，
+   * 自愈器吞掉错误并照常清本地 —— 用户不会卡在登录页。
+   */
+  if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH) {
+    if (shouldHealDuplicateAuth(code, config._duplicateAuthRetried === true)) {
+      config._duplicateAuthRetried = true
+      await healDuplicateAuth()
+      return Promise.reject(new Error(DUPLICATE_AUTH_HEALED_MESSAGE))
+    }
   }
 
   /**

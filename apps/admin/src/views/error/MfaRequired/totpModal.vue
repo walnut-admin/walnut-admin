@@ -5,11 +5,11 @@ import type { InputHTMLAttributes } from 'vue'
 import { downloadByBlob } from '@walnut/client/browser/file/download'
 import { VERIFY_CODE_LENGTH } from '@walnut/contract'
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
-import { authMfaTotpBindAPI, authMfaTotpGenerateAPI, authMfaTotpUnbindAPI } from '@/api/auth/mfa'
+import { authMfaTotpBindAPI, authMfaTotpGenerateAPI } from '@/api/auth/mfa'
 import { name } from '@/const/package-info'
-import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreFingerprint } from '@/store/modules/app/app-fingerprint'
+import ReauthModal from './reauthModal.vue'
 
 defineOptions({
   name: 'MfaTotpModal',
@@ -29,6 +29,7 @@ const totpCodeInputProps = {
 } as unknown as InputHTMLAttributes
 
 const nInputRef = useTemplateRef<InputInst>('nInputRef')
+const reauthModalRef = useTemplateRef<InstanceType<typeof ReauthModal>>('reauthModalRef')
 
 const show = ref(false)
 const currentStep = ref(1)
@@ -37,22 +38,41 @@ const loading = ref(false)
 const totpData = ref<AuthMfaTotpGenerate>()
 const verifyCode = ref('')
 const backupCodes = ref<string[]>([])
+/** generate 与 bind 共用的一枚 MFA_ENROLL ticket（start 只验、finish 才消费） */
+const reauthToken = ref('')
+/** 票过期 / 已被消费：给出「重新验证当前口令/验证码」入口，而不是死循环 */
+const reauthExpired = ref(false)
 
 // 绑定端点 `SysUserMfaBindTotpDTO` 是严格 6 位数字（minLen=maxLen=6 + numberString），
 // 与登录验证端点（6..20，含备用码）不是同一条通道 —— 这里保持 6 位，不要跟随放长。
 // C6：长度取合同常量 VERIFY_CODE_LENGTH（server DTO / VerifyCode 输入框同源）。
 const canVerify = computed(() => verifyCode.value.length === VERIFY_CODE_LENGTH)
 
-// start generate totpy
+function readErrorCode(error: unknown): number | undefined {
+  const value = error as { code?: unknown; response?: { data?: { code?: unknown } } } | undefined
+  const code = value?.code ?? value?.response?.data?.code
+  return typeof code === 'number' ? code : undefined
+}
+
+// start generate totp：先走再认证拿一次性 ticket（旧口令或 OTP）
 async function onBind() {
   try {
+    // 取消再认证时 promise reject；吞掉，不打开 MFA 弹窗
+    const token = await reauthModalRef.value?.onOpen()
+    if (!token) return
+
     loading.value = true
-    // 该端点没有 @Body()：请求体里的 name 会被服务端白名单静默丢弃（C1 起不再传）
-    const res = await authMfaTotpGenerateAPI()
+    reauthToken.value = token
+    reauthExpired.value = false
+
+    const res = await authMfaTotpGenerateAPI({ reauthToken: token })
     totpData.value = res
     currentStep.value = 1
     show.value = true
-  } catch {
+  } catch (error) {
+    if (readErrorCode(error) === 40103 || readErrorCode(error) === 40119) {
+      reauthExpired.value = true
+    }
     // 拦截器是唯一的 toast 责任方（已提示 + 已做路由级处理）；这里吞掉 rejection，
     // 否则冒到 `unhandledrejection` 会触发全屏「无法恢复的错误」遮罩（实测）。
   } finally {
@@ -70,13 +90,18 @@ async function bindTotp() {
       name: appStoreFingerprint.getDeviceNameFromFingerprint,
       code: verifyCode.value,
       tempTotpId: totpData.value.totpId,
+      reauthToken: reauthToken.value,
     })
 
     backupCodes.value = res.backupCodes || []
     currentStep.value = 3
 
     emits('success')
-  } catch {
+  } catch (error) {
+    // 票过期/已消费 ⇒ 明确要求重新验证；码错（40000）仍留在当前步改码重试
+    if (readErrorCode(error) === 40103 || readErrorCode(error) === 40119) {
+      reauthExpired.value = true
+    }
     // 同 onBind：错误提示由拦截器完成（如 40000 参数错误 / 验证码错误文案），
     // 弹窗保持打开让用户改码重试，不往上逃逸。
   } finally {
@@ -84,22 +109,10 @@ async function bindTotp() {
   }
 }
 
-// TODO 删除 没有解绑totp的说法
-// unbind totp
-async function onUnbind() {
-  const { confirmed } = await useAppConfirm(t('mfa.totp.unbind'))
-
-  if (confirmed) {
-    try {
-      loading.value = true
-      await authMfaTotpUnbindAPI()
-      emits('success')
-    } catch {
-      // 同 onBind。
-    } finally {
-      loading.value = false
-    }
-  }
+/** 票失效后重走再认证：关闭绑定弹窗，重新拿票 + generate */
+async function onRestartReauth() {
+  onCloseBindModal()
+  await onBind()
 }
 
 // close bind modal
@@ -109,6 +122,8 @@ function onCloseBindModal() {
   totpData.value = undefined
   verifyCode.value = ''
   backupCodes.value = []
+  reauthToken.value = ''
+  reauthExpired.value = false
 }
 
 // go to step 2
@@ -128,7 +143,6 @@ function onDownloadBackupCodes() {
 
 defineExpose({
   onBind,
-  onUnbind,
 })
 </script>
 
@@ -148,6 +162,16 @@ defineExpose({
       <NStep :title="$t('app.base.verify')" />
       <NStep :title="$t('app.base.done')" />
     </NSteps>
+
+    <!-- 再认证票过期 / 被消费：给出可操作的重新验证入口 -->
+    <NAlert v-if="reauthExpired" type="error" class="mb-4">
+      <div class="flex items-center justify-between gap-3">
+        <span>{{ $t('mfa.reauth.required') }}</span>
+        <NButton size="small" type="primary" :loading="loading" @click="onRestartReauth">
+          {{ $t('app.base.verify') }}
+        </NButton>
+      </div>
+    </NAlert>
 
     <!-- step 1: scan qrcode -->
     <div v-if="currentStep === 1 && totpData" class="text-center">
@@ -281,4 +305,7 @@ defineExpose({
       </NButton>
     </div>
   </NModal>
+
+  <!-- 绑定前的再认证（旧口令或已绑定邮箱/手机号 OTP） -->
+  <ReauthModal ref="reauthModalRef" />
 </template>

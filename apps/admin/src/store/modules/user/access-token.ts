@@ -1,45 +1,44 @@
 import type { Ref } from 'vue'
-import { enhancedAesGcmLocalStorage } from '@walnut/client/persistent/enhance/index'
-import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
+import { removeStorageItemsContaining } from '@walnut/client/persistent/shared'
 import { ref } from 'vue'
 import { AppConstPersistKey } from '@/const/persistent'
+import { setSessionMarker } from '@/store/modules/user/session-marker'
 
 /**
- * 持久化的 access token —— **不是 pinia store**，是 `user-auth` store 的持久化原语。
+ * 模块级内存里的 access token —— **不是 pinia store**，是 `user-auth` store 的存储原语。
  *
- * 为什么单独成文件（循环依赖治理）：这个值有两类读者 ——
- *
- * 1. `user-auth` store（放进 state 里；写入即落盘，与原实现同一形态）；
- * 2. 低层读取方：socket 握手头（`@/socket/index.ts`）与 monitor 心跳头（`@/hooks/web/useMonitor.ts`）。
- *    它们必须能**同步读**，又**不能** import user-auth 的 store 模块 —— store → socket / store →
- *    hooks 本来就是既有依赖，反向再 import store 就成了 `user-auth ↔ socket`、`useMonitor ↔ user-auth`
+ * AT 不落任何持久化存储：XSS 在页面生命周期外拿不到；刷新恢复走「sessionStorage 的
+ * sessionKey + HttpOnly RT cookie + BroadcastChannel」。单独成文件是为了让 socket /
+ * monitor 能**同步读**且不反向 import user-auth（循环依赖治理）。
  */
-let accessTokenStorage: Ref<string | null> = ref('')
+const accessTokenStorage: Ref<string | null> = ref('')
 
 let hydration: Promise<void> | null = null
 
 /**
- * 读出持久化值并装上写穿透 watcher（幂等）。由 `bootstrap.ts` 的 `store-hydration` 步骤 await。
+ * 清理旧版本遗留的持久化 AT（幂等），发现遗留值时写一个 `HAS_SESSION` 恢复线索。
  *
- * 语义与改造前 `user-auth.ts` 模块顶层的 `await useAppStorageAsync(...)` 完全一致：同一个 key、
- * 同一个初始值、同一个加密 localStorage；差别只在「谁来等」—— 从「整张 import 图被顶层 await
+ * 若旧 sessionKey 也在 localStorage，`app-security` 的迁移会把它搬进 sessionStorage；
+ * 若没有 key，恢复守卫走「请求其它标签页 → 回登录页」，不进入「有 AT 但签名必失败」的半可用态。
  */
 export function hydrateAccessTokenStorage() {
   hydration ??= (async () => {
-    accessTokenStorage = await useAppStorageAsync(AppConstPersistKey.ACCESS_TOKEN, '', {
-      storage: enhancedAesGcmLocalStorage(true),
-    })
+    const removed = removeStorageItemsContaining(localStorage, AppConstPersistKey.ACCESS_TOKEN)
+
+    if (removed.length > 0) {
+      setSessionMarker(true)
+    }
   })()
 
   return hydration
 }
 
-/** 给 `user-auth` 的 `state()` 用（必须发生在 hydrate 之后，见该 store 的断言） */
+/** 给 `user-auth` 的 `state()` 用（ref 恒存在，hydrate 只负责清理遗留值） */
 export function getAccessTokenRef() {
   return accessTokenStorage
 }
 
-/** 同步读当前 token（未登录 / 已登出时为 `''`；hydrate 完成前是占位空串，启动序列保证没人早于它读） */
+/** 同步读当前 token（未登录 / 已登出时为 `''`） */
 export function getAccessTokenValue(): string | null {
   return accessTokenStorage.value
 }

@@ -1,4 +1,4 @@
-import type { ApiPath, MeSecurityTab2Status, SystemUser } from '@walnut/api-types'
+import type { ApiPath, MeMfaStatus, SystemUser } from '@walnut/api-types'
 import { SystemEndpointRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { appendRoute } from '../path'
@@ -33,10 +33,10 @@ export function updateProfileAPI(data: Partial<SystemUser>) {
 }
 
 /**
- * @description get user center security tab 2 status
+ * @description get current user MFA factor status (totp / webauthn)
  */
-export function getSecurityTab2StatusAPI() {
-  return getAppAxios().get<MeSecurityTab2Status>({
-    url: SystemEndpointRoutes.USER_ME_SECURITY_TAB2 satisfies ApiPath,
+export function getMfaStatusAPI() {
+  return getAppAxios().get<MeMfaStatus>({
+    url: SystemEndpointRoutes.USER_ME_MFA_STATUS satisfies ApiPath,
   })
 }

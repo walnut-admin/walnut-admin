@@ -4,7 +4,7 @@
  * 这里只剩 legitimately 不可从 server swagger 推导的响应形状，每条都注明「为什么推导不了」：
  * server 无 schema 或 schema 过松的端点在收尾批已补文档化并改用 `@walnut/api-types` 生成别名
  * （monitor/server、logger read、key/current、lang public、device initial、deps、ali sts、
- * sign aes-key、auth keys、webauthn options、security-tab2），**不要**再往本文件加可推导形状。
+ * sign aes-key、auth keys、webauthn options、mfa-status），**不要**再往本文件加可推导形状。
  */
 import type { SystemMenu } from '@walnut/api-types'
 import type { TreeNodeItem } from 'easy-fns-ts'

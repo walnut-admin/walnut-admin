@@ -4,9 +4,9 @@ import type { InputInst } from 'naive-ui'
 import { startRegistration } from '@simplewebauthn/browser'
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { authMfaWebauthnRegisterOptionsAPI, authMfaWebauthnRegisterVerifyAPI } from '@/api/auth/mfa'
-import { useAppMsgWarning } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreFingerprint } from '@/store/modules/app/app-fingerprint'
+import ReauthModal from './reauthModal.vue'
 import { getWebAuthnErrorMessage } from './shared'
 
 defineOptions({
@@ -15,10 +15,11 @@ defineOptions({
 
 const emits = defineEmits<{ success: [] }>()
 
-const appStoreFingerprint = useAppStoreFingerprint()
 const { t } = useAppI18n()
+const appStoreFingerprint = useAppStoreFingerprint()
 
 const nInputRef = useTemplateRef<InputInst>('nInputRef')
+const reauthModalRef = useTemplateRef<InstanceType<typeof ReauthModal>>('reauthModalRef')
 
 const show = ref(false)
 const currentStep = ref(1)
@@ -28,19 +29,48 @@ const deviceName = ref('')
 const registrationOptions = ref<PublicKeyCredentialCreationOptionsJSON>()
 const registeredDeviceName = ref('')
 const errorMessage = ref('')
+/** generate options 与 register verify 共用的一枚 MFA_ENROLL ticket */
+const reauthToken = ref('')
+const reauthExpired = ref(false)
 
 const canRegister = computed(() => deviceName.value.trim().length > 0)
 
-// start bind webauthn
-async function onBind() {
-  deviceName.value = appStoreFingerprint.getDeviceNameFromFingerprint
-  currentStep.value = 1
-  errorMessage.value = ''
-  show.value = true
+function readErrorCode(error: unknown): number | undefined {
+  const value = error as { code?: unknown; response?: { data?: { code?: unknown } } } | undefined
+  const code = value?.code ?? value?.response?.data?.code
+  return typeof code === 'number' ? code : undefined
+}
 
-  nextTick(() => {
-    nInputRef.value?.focus()
-  })
+function isReauthRejected(error: unknown): boolean {
+  const code = readErrorCode(error)
+  return code === 40103 || code === 40119
+}
+
+// start bind webauthn：先走再认证拿一次性 ticket（旧口令或 OTP）
+async function onBind() {
+  try {
+    const token = await reauthModalRef.value?.onOpen()
+    if (!token) return
+
+    reauthToken.value = token
+    reauthExpired.value = false
+    deviceName.value = appStoreFingerprint.getDeviceNameFromFingerprint
+    currentStep.value = 1
+    errorMessage.value = ''
+    show.value = true
+
+    nextTick(() => {
+      nInputRef.value?.focus()
+    })
+  } catch {
+    // 用户取消再认证：不打开 WebAuthn 弹窗
+  }
+}
+
+/** 票失效后重走再认证：关闭绑定弹窗，重新拿票 */
+async function onRestartReauth() {
+  onCloseModal()
+  await onBind()
 }
 
 // Step 1 -> Step 2: start register
@@ -51,9 +81,10 @@ async function startRegister() {
     loading.value = true
     errorMessage.value = ''
 
-    // 1. get register options
+    // 1. get register options（带 MFA_ENROLL ticket）
     const res = await authMfaWebauthnRegisterOptionsAPI({
       name: deviceName.value.trim(),
+      reauthToken: reauthToken.value,
     })
 
     registrationOptions.value = res.options
@@ -64,7 +95,12 @@ async function startRegister() {
     await performBrowserRegistration()
   } catch (error: any) {
     console.error(error)
-    errorMessage.value = error.message
+    if (isReauthRejected(error)) {
+      reauthExpired.value = true
+      errorMessage.value = t('mfa.reauth.required')
+    } else {
+      errorMessage.value = error.message
+    }
     currentStep.value = 1
   } finally {
     loading.value = false
@@ -82,10 +118,11 @@ async function performBrowserRegistration() {
     // user need to interact with authenticator (touch security key, Face ID, Touch ID, etc.)
     const registrationResponse = await startRegistration({ optionsJSON: registrationOptions.value })
 
-    // 3. send response to backend for verification
+    // 3. send response to backend for verification（finish 腿消费同一枚 ticket）
     await authMfaWebauthnRegisterVerifyAPI({
       name: deviceName.value.trim(),
       response: registrationResponse,
+      reauthToken: reauthToken.value,
     })
 
     registeredDeviceName.value = deviceName.value.trim()
@@ -94,25 +131,16 @@ async function performBrowserRegistration() {
     emits('success')
   } catch (error: any) {
     console.error(error)
-    errorMessage.value = getWebAuthnErrorMessage(error)
+    if (isReauthRejected(error)) {
+      reauthExpired.value = true
+      errorMessage.value = t('mfa.reauth.required')
+    } else {
+      errorMessage.value = getWebAuthnErrorMessage(error)
+    }
     currentStep.value = 1
   } finally {
     loading.value = false
   }
-}
-
-// unbind WebAuthn
-async function onUnbind() {
-  // TODO webauthn的解绑 有些特殊 需要弹窗然后一个列表 能挨个解绑 然后弹窗有一个统一的验证按钮
-  // TODO required和verified有很多重复代码 可以抽离
-  useAppMsgWarning(t('app.base.wip'))
-  // const { confirmed } = await useAppConfirm(
-  //   '解绑后，您将无法使用此安全密钥进行双因素认证。建议先确保有其他登录方式。确定要继续吗？',
-  //   {
-
-  // if (confirmed) {
-  //   try {
-  //     loading.value = true
 }
 
 // close Modal
@@ -123,11 +151,12 @@ function onCloseModal() {
   registrationOptions.value = undefined
   registeredDeviceName.value = ''
   errorMessage.value = ''
+  reauthToken.value = ''
+  reauthExpired.value = false
 }
 
 defineExpose({
   onBind,
-  onUnbind,
 })
 </script>
 
@@ -195,7 +224,12 @@ defineExpose({
 
       <!-- error message -->
       <NAlert v-if="errorMessage" type="error" class="mb-4">
-        {{ errorMessage }}
+        <div class="flex items-center justify-between gap-3">
+          <span>{{ errorMessage }}</span>
+          <NButton v-if="reauthExpired" size="small" type="primary" @click="onRestartReauth">
+            {{ $t('app.base.verify') }}
+          </NButton>
+        </div>
       </NAlert>
 
       <NSpace justify="center">
@@ -264,4 +298,7 @@ defineExpose({
       </NButton>
     </div>
   </NModal>
+
+  <!-- 绑定前的再认证（旧口令或已绑定邮箱/手机号 OTP） -->
+  <ReauthModal ref="reauthModalRef" />
 </template>

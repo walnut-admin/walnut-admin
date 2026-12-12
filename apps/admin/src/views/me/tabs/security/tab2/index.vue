@@ -1,12 +1,11 @@
 <script lang="tsx" setup>
-import type { MeSecurityTab2Status } from '@walnut/api-types'
+import type { MeMfaStatus } from '@walnut/api-types'
 import type { DropdownOption } from 'naive-ui'
-// TODO 111
 import WIcon from '@walnut/ui/components/Icon/index'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { computed, onBeforeMount, ref } from 'vue'
 import { authMfaTotpUpdateStatusAPI } from '@/api/auth/mfa'
-import { getSecurityTab2StatusAPI } from '@/api/system/user_me'
+import { getMfaStatusAPI } from '@/api/system/user_me'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMsgSuccess, useAppMsgWarning } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
@@ -19,7 +18,7 @@ defineOptions({
 const { t } = useAppI18n()
 
 const loading = ref(false)
-const status = ref<MeSecurityTab2Status>({
+const status = ref<MeMfaStatus>({
   totp: {
     status: false,
     verified: false,
@@ -88,7 +87,7 @@ function onOpenWebauthnModal() {
 }
 
 async function onInit() {
-  const res = await getSecurityTab2StatusAPI()
+  const res = await getMfaStatusAPI()
   status.value = Object.assign(status.value, res)
 }
 

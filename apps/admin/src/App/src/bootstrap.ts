@@ -1,5 +1,5 @@
 import type { App } from 'vue'
-import { removeStorageItemsContaining } from '@walnut/client/persistent/shared'
+import { getStorageKey, removeStorageItemsContaining } from '@walnut/client/persistent/shared'
 import { UI_ACCESSIBILITY_SEAT } from '@walnut/ui/accessibility'
 import { UI_I18N_SEAT } from '@walnut/ui/i18n'
 import { UI_LOCALE_SEAT } from '@walnut/ui/locale'
@@ -14,8 +14,9 @@ import { loadLocaleMessages } from '@/locales/load'
 import { setupRouter } from '@/router'
 import { createRouterGuard } from '@/router/guard'
 import { useAppStoreLocale } from '@/store/modules/app/app-locale'
-import { hydrateAppSecurityStorage } from '@/store/modules/app/app-security'
-import { hydrateUserAuthStorage } from '@/store/modules/user/user-auth'
+import { hydrateAppSecurityStorage, useAppStoreSecurity } from '@/store/modules/app/app-security'
+import { initSessionKeySync } from '@/store/modules/user/session-key-sync'
+import { hydrateUserAuthStorage, useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import { setupStore } from '@/store/pinia'
@@ -176,6 +177,39 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
       level: 'blocking',
       run: async () => {
         await Promise.all([hydrateUserAuthStorage(), hydrateAppSecurityStorage()])
+      },
+    },
+    // 3A：AT 只存内存后，同源多标签页靠 BroadcastChannel 同步 sessionKey。
+    // 必须在 store hydrate 之后（要读 sessionKey）、router 之前（新标签页首次导航就要能请求）。
+    {
+      name: 'session-key-sync',
+      level: 'blocking',
+      run: () => {
+        initSessionKeySync({
+          getSessionKey: () => useAppStoreSecurity().getSessionKey ?? '',
+          applySessionKey: (sessionKey) => {
+            const security = useAppStoreSecurity()
+            const current = security.getSessionKey
+
+            // 同一标签页已持有另一个会话的 key（其它标签页重新登录 / 换账号）：
+            // 先同步清掉本标签页的旧 sessionKey（不能等防抖 watcher），再整页重载；
+            // restore 会向对端请求新 key 并重新换 AT，避免「旧 key + 新 RT」的 40112 循环。
+            if (current !== '' && current !== sessionKey) {
+              try {
+                sessionStorage.removeItem(getStorageKey(AppConstPersistKey.AUTH_SESSION_KEY))
+              } catch {
+                // 隐私模式：重载后 sessionStorage 本来也不可用，restore 会走内存降级。
+              }
+              location.reload()
+              return
+            }
+
+            security.setSessionKey(sessionKey)
+          },
+          onSignedOut: () => {
+            void useAppStoreUserAuth().SignoutFromPeer()
+          },
+        })
       },
     },
     { name: 'google-signin', level: 'optional', run: () => setupGoogleSignIn(app) },

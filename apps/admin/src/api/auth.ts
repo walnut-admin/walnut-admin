@@ -1,14 +1,17 @@
-import type { ApiPath, AuthSecretKeys, AuthTokenPayload } from '@walnut/api-types'
+import type { ApiPath, AuthSecretKeys, AuthTokenRotation } from '@walnut/api-types'
+import type { AxiosRequestConfig } from 'axios'
 import type { AuthPermissions } from './types/frontend-shapes'
 import { AuthRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 
 /**
  * @description Sign out
+ * @param config 允许调用方带自愈标记（40109 的 signout 必须跳过 40109 分支，防递归）
  */
-export function signoutAPI() {
+export function signoutAPI(config: AxiosRequestConfig = {}) {
   return getAppAxios().post({
     url: AuthRoutes.SIGNOUT satisfies ApiPath,
+    ...config,
   })
 }
 
@@ -16,7 +19,7 @@ export function signoutAPI() {
  * @description Refresh accessToken use refreshToken
  */
 export function refreshTokenAPI() {
-  return getAppAxios().post<AuthTokenPayload>({
+  return getAppAxios().post<AuthTokenRotation>({
     url: AuthRoutes.REFRESH satisfies ApiPath,
   })
 }

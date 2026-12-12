@@ -7,6 +7,7 @@ import type {
   AuthOpaqueStartSignInRequest,
   AuthTokenPayload,
 } from '@walnut/api-types'
+import type { IOtpType } from '@walnut/contract/identity'
 import { AuthRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 
@@ -76,6 +77,26 @@ export function opaqueReauthStartAPI(data: { start: string }) {
 export function opaqueReauthFinishAPI(data: { finish: string }) {
   return getAppAxios().post<{ reauthToken: string; expiresIn: number }>({
     url: AuthRoutes.OPAQUE_USER_REAUTH_FINISH satisfies ApiPath,
+    data,
+  })
+}
+
+/**
+ * OTP 通道的再认证（无口令 / 口令不可用）。
+ *
+ * `send` 只发往账号上**已绑定且已验证**的登录邮箱/手机号（服务端按 userId 解析，
+ * 不接受任意地址）；`verify` 成功后返回与旧口令通道同形的一次性 ticket。
+ */
+export function opaqueReauthOtpSendAPI(data: { type: IOtpType }) {
+  return getAppAxios().post<boolean>({
+    url: AuthRoutes.OPAQUE_USER_REAUTH_OTP_SEND satisfies ApiPath,
+    data,
+  })
+}
+
+export function opaqueReauthOtpVerifyAPI(data: { type: IOtpType; verifyCode: string }) {
+  return getAppAxios().post<{ reauthToken: string; expiresIn: number }>({
+    url: AuthRoutes.OPAQUE_USER_REAUTH_OTP_VERIFY satisfies ApiPath,
     data,
   })
 }

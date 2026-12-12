@@ -39,6 +39,8 @@ import { useAppStoreSecurity } from '@/store/modules/app/app-security'
 import { useAppStoreTab } from '@/store/modules/app/app-tab'
 import { useStoreCompCapJS } from '@/store/modules/component/comp-capjs'
 import { getAccessTokenRef, hydrateAccessTokenStorage } from '@/store/modules/user/access-token'
+import { publishSessionKey, publishSignout } from '@/store/modules/user/session-key-sync'
+import { clearSessionMarker, setSessionMarker } from '@/store/modules/user/session-marker'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
@@ -167,6 +169,8 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
 
     clearTokens() {
       this.setAccessToken('')
+      // HAS_SESSION 只是恢复线索：AT 已清，不能再让下一个标签页/刷新尝试恢复。
+      clearSessionMarker()
     },
 
     /**
@@ -180,6 +184,10 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       // when refresh AT, also refresh session key sliding storage
       const appStoreSecurity = useAppStoreSecurity()
       appStoreSecurity.touchSessionKey()
+
+      // 刷新成功 = RT 仍现役：标记可恢复，并把（可能刚刚滑动过 TTL 的）sessionKey 广播给其它标签页。
+      setSessionMarker(true)
+      publishSessionKey(appStoreSecurity.getSessionKey)
 
       return accessToken
     },
@@ -211,7 +219,13 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       // set session key
       if (sessionKey) {
         appStoreSecurity.setSessionKey(sessionKey)
+        // 同源其它标签页要立刻拿到同一个 sessionKey（新标签页恢复 / 多标签签名一致）
+        publishSessionKey(sessionKey)
       }
+
+      // 登录成功 = 存在可恢复会话；即使本次响应没带 sessionKey，也要留下线索让新标签页
+      // 走「向其它标签页请求 → 拿不到就回登录页」，而不是直接以为未登录。
+      setSessionMarker(true)
 
       // set tokens
       this.setAccessToken(at)
@@ -537,7 +551,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
     /**
      * @description signout, need to clean lots of state
      */
-    async Signout(callApi = true) {
+    async Signout(callApi = true, broadcast = true) {
       const userStoreProfile = useAppStoreUserProfile()
       const userStorePermission = useAppStoreUserPermission()
       const appStoreMenu = useAppStoreMenu()
@@ -548,10 +562,15 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       const userStorePreference = useAppStoreUserPreference()
       const appStoreSecurity = useAppStoreSecurity()
 
+      // 同源其它标签页同步登出（只广播意图；本地清理在 finally 里照常执行）。
+      // `SignoutFromPeer` 传 broadcast=false，避免「收到广播 → 再广播」的环。
+      if (broadcast) publishSignout()
+
       try {
         // call signout to remove refresh_token
         if (callApi) {
-          await signoutAPI()
+          // 已是登出链，signout 自身返回 40109 时不得再触发 40109 自愈（防重复撤会话）
+          await signoutAPI({ _duplicateAuthRetried: true })
         }
       } catch {
         // 网络失败（离线 / 后端不可达 / 5xx）不能阻断本地登出：服务端 RT 可能仍现役，
@@ -599,6 +618,16 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
           clearTimeout(id)
         }, 200)
       }
+    },
+
+    /**
+     * 收到其它同源标签页的登出广播：只清本地态，不再广播回去。
+     *
+     * 不调 signout API：发起登出的标签页已经撤了本设备（client_type 维度）的 RT；
+     * 本标签页拿同一个 RT cookie 再打一次 signout 只会得到一个 40102。
+     */
+    async SignoutFromPeer() {
+      await this.Signout(false, false)
     },
   },
 })
