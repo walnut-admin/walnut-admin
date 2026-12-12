@@ -33,7 +33,7 @@ export interface IWalnutAdminAuthAdmissionOverride {
 /**
  * 静态准入 override 表（signout + M0b admin-mobile 登录入口）。
  * signout：原生端（含 admin-mobile）无 cookie / CAP，且端点 `@DeviceFree`；M0b：admin-mobile
- * 的 OTP / OPAQUE / MFA 登录入口与 refresh 逐条列端。`realmAny` 只表示不套 app-realm floor ——
+ * 的 OTP / OPAQUE（start / finish / client-error）/ MFA 登录入口与 refresh 逐条列端。`realmAny` 只表示不套 app-realm floor ——
  * 跳过仍要求设备已验证（signout 的 `allowWithoutVerifiedDevice` 例外）+ 策略读取成功 +
  * `status=true` + `require_cap=false`，声明本身不降档。
  * owner / reason / expiresAt 是评审与到期清理的唯一依据；过期即门禁失败，不得静默续期。
@@ -98,6 +98,18 @@ export const WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDES: readonly IWalnutAdminAuthAdm
     owner: 'auth-kernel/M0b',
     reason:
       'admin-mobile 的 OPAQUE 登录换发入口与 start 同条件；不放宽设备/策略前提，也不把声明本身当成降档',
+    expiresAt: '2027-12-31',
+  },
+  {
+    method: 'POST',
+    path: '/auth/opaque/user/login/client-error',
+    clientTypes: [ClientType.ADMIN_MOBILE],
+    realmAny: true,
+    nativeCapExempt: true,
+    allowWithoutVerifiedDevice: false,
+    owner: 'auth-kernel/M0b',
+    reason:
+      'admin-mobile 的 OPAQUE 登录失败上报没有 cap.js 通道；端点只写诊断日志并恒 40103，设备/策略前提不放宽',
     expiresAt: '2027-12-31',
   },
   {

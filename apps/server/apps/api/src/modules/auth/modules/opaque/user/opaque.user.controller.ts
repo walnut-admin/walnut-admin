@@ -163,6 +163,9 @@ export class AuthOpaqueUserController {
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN)
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
+  // admin-mobile 没有 cookie / CAP 通道：pre-auth 免签由 `@NativePreAuth` 表达，
+  // CAP 免检由 `auth-admission-overrides.ts` 的显式 M0b 条目判定（设备/策略前提不放宽）。
+  @WalnutAdminDecoratorNativePreAuth()
   async reportClientError(
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Req() req: IWalnutAdminExpressRequest,
@@ -514,9 +517,11 @@ export class AuthOpaqueUserController {
   })
   @Public({ reason: 'password reset code send: anonymous recovery entry (admin accounts)' })
   // 找回口令是 admin 登录链的匿名恢复入口：@AuthFlow('login') 让端白名单在入口执行。
+  // admin-mobile 不使用口令找回：APP 未提供对应 UI / OPAQUE 重置链路，找回走 Web / 桌面。
+  // 不要在这里加 ADMIN_MOBILE —— 该端没有 cap.js 通道，白名单放行也只会在 handler 前 40117。
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   @OtpDecoratorSendFunctionalGuard()
   @OtpDecoratorThrottle(OtpSettingService)
   @WalnutAdminDecoratorDataScopeSystemChannel()
@@ -541,7 +546,7 @@ export class AuthOpaqueUserController {
   @Public({ reason: 'password reset handshake start: anonymous recovery entry (admin accounts)' })
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   @WalnutAdminDecoratorDataScopeSystemChannel()
   async passwordForgetStart(@Body() dto: AuthPasswordForgetStartDTO) {
     return this.authPasswordService.startReset(dto.type, dto.identifier, dto.verifyCode, dto.start)
@@ -564,7 +569,7 @@ export class AuthOpaqueUserController {
   })
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   @WalnutAdminDecoratorDataScopeSystemChannel()
   async passwordForgetFinish(
     @WalnutTxSession() ctx: WalnutTxContext,

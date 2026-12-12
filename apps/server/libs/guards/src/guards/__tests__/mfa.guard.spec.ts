@@ -339,6 +339,24 @@ describe('mfa guard：AuthPolicyService 未装配时按 realm fail-closed', () =
     }
   }
 
+  /** 非 visitor 集合：app realm 用例必须走 `!requireMfa && !isBrowserClientType`，不能被 visitor 豁免短路 */
+  function nonVisitorProvider() {
+    return {
+      getRoles: async () => ({
+        roleIds: ['role-admin'],
+        roleNames: [Role.ADMIN],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        currentRole: 'role-admin',
+        currentRoleName: Role.ADMIN,
+        mfaSetup: true,
+        realm: 'app',
+      }),
+      getPermissions: async () => [],
+      getDataScope: async () => ({ mode: 'ALL', deptIds: [] }),
+    }
+  }
+
   it.each([ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE])(
     'admin realm %s：visitor-only 也不豁免，未配置 MFA → 40114',
     async (clientType) => {
@@ -385,7 +403,9 @@ describe('mfa guard：AuthPolicyService 未装配时按 realm fail-closed', () =
     ).resolves.toBe(true)
     expect(visitor.mocks.getVerifiedCache).not.toHaveBeenCalled()
 
-    const native = createGuard({ provider: visitorProvider() })
+    // 非 visitor：必须命中「app realm requireMfa=false + 非浏览器端」的 native 跳过腿，
+    // 不能靠 visitorExempt 提前返回（否则这条用例是假绿）。
+    const native = createGuard({ provider: nonVisitorProvider() })
 
     await expect(
       native.guard.canActivate(
@@ -395,6 +415,7 @@ describe('mfa guard：AuthPolicyService 未装配时按 realm fail-closed', () =
         }),
       ),
     ).resolves.toBe(true)
+    expect(native.mocks.getVerifiedCache).not.toHaveBeenCalled()
   })
 })
 

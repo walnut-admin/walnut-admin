@@ -8,8 +8,9 @@ import {
 
 /**
  * K3 / M0b · 静态准入 override 契约：signout 的 native CAP 例外只按「端点 + 显式声明端」
- * 收窄；admin-mobile 的登录入口由 M0b 显式登记（OTP send/verify + OPAQUE start/finish），
- * 但**声明本身不降档**：设备已验证 + 策略读取成功 + status=true + require_cap=false 才跳过。
+ * 收窄；admin-mobile 的登录入口由 M0b 显式登记（OTP send/verify + OPAQUE
+ * start/finish/client-error），但**声明本身不降档**：设备已验证 + 策略读取成功 +
+ * status=true + require_cap=false 才跳过。
  */
 
 const SIGNOUT_ENTRY = resolveWalnutAdminAuthAdmissionOverride('POST', '/w/v1/auth/signout')!
@@ -20,6 +21,10 @@ const OPAQUE_START_ENTRY = resolveWalnutAdminAuthAdmissionOverride(
 const OPAQUE_FINISH_ENTRY = resolveWalnutAdminAuthAdmissionOverride(
   'POST',
   '/auth/opaque/user/login/finish',
+)!
+const OPAQUE_CLIENT_ERROR_ENTRY = resolveWalnutAdminAuthAdmissionOverride(
+  'POST',
+  '/auth/opaque/user/login/client-error',
 )!
 const OTP_SEND_ENTRY = resolveWalnutAdminAuthAdmissionOverride('POST', '/auth/otp/send')!
 const OTP_VERIFY_ENTRY = resolveWalnutAdminAuthAdmissionOverride('POST', '/auth/otp/verify')!
@@ -77,7 +82,7 @@ describe('auth admission overrides：解析 / 有效期', () => {
     expect(resolveWalnutAdminAuthAdmissionOverride('GET', '/auth/signout')).toBeUndefined()
   })
 
-  it('m0b 登录端点逐条登记（OTP send/verify + OPAQUE start/finish）', () => {
+  it('m0b 登录端点逐条登记（OTP send/verify + OPAQUE start/finish/client-error）', () => {
     expect(OPAQUE_START_ENTRY).toMatchObject({
       method: 'POST',
       path: '/auth/opaque/user/login/start',
@@ -90,6 +95,14 @@ describe('auth admission overrides：解析 / 有效期', () => {
     expect(OPAQUE_FINISH_ENTRY).toMatchObject({
       path: '/auth/opaque/user/login/finish',
       clientTypes: [ClientType.ADMIN_MOBILE],
+    })
+    expect(OPAQUE_CLIENT_ERROR_ENTRY).toMatchObject({
+      path: '/auth/opaque/user/login/client-error',
+      clientTypes: [ClientType.ADMIN_MOBILE],
+      realmAny: true,
+      nativeCapExempt: true,
+      allowWithoutVerifiedDevice: false,
+      owner: 'auth-kernel/M0b',
     })
     expect(OTP_SEND_ENTRY).toMatchObject({
       path: '/auth/otp/send',
@@ -112,6 +125,7 @@ describe('auth admission overrides：解析 / 有效期', () => {
     for (const entry of [
       OPAQUE_START_ENTRY,
       OPAQUE_FINISH_ENTRY,
+      OPAQUE_CLIENT_ERROR_ENTRY,
       OTP_SEND_ENTRY,
       OTP_VERIFY_ENTRY,
       MFA_VERIFY_ENTRY,
@@ -166,6 +180,9 @@ describe('auth admission overrides：CAP 跳过条件', () => {
     )
     expect(
       shouldSkipWalnutAdminAuthCapForOverride(adminMobileLoginInput(OPAQUE_FINISH_ENTRY)),
+    ).toBe(true)
+    expect(
+      shouldSkipWalnutAdminAuthCapForOverride(adminMobileLoginInput(OPAQUE_CLIENT_ERROR_ENTRY)),
     ).toBe(true)
     expect(shouldSkipWalnutAdminAuthCapForOverride(adminMobileLoginInput(OTP_SEND_ENTRY))).toBe(
       true,

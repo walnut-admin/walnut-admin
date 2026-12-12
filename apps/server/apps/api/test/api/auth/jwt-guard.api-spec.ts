@@ -5,6 +5,7 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
+import { AppTechCacheCapService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -15,6 +16,7 @@ import {
   registerRootUserFixture,
 } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
+import { unsignCookieValue } from '../helpers/signed-cookie'
 
 /**
  * JWT 守卫的「Optional / Free / 轮换」三块边界（真实 HTTP 全链）。
@@ -220,6 +222,37 @@ describe('JWT 守卫：Optional / Free / RT 轮换（真实 HTTP 全链）', () 
         )
       } finally {
         api.setCookie(WalnutAdminConstCookieKeys.DEVICE_ID, deviceCookie!)
+      }
+    })
+
+    it('CAP 已满足时：仅 x-device-id header（无签名 DEVICE_ID cookie）仍被 JWT 拒绝 40101', async () => {
+      const deviceCookie = api.getCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+      const capCookie = api.getCookie(WalnutAdminConstCookieKeys.CAPJS_TOKEN)
+      expect(deviceCookie).toBeTruthy()
+      expect(capCookie).toBeTruthy()
+
+      const capToken = unsignCookieValue(capCookie!)
+      expect(capToken).toBeTruthy()
+
+      const capCache = app.get(AppTechCacheCapService)
+      // 让 CAP guard 对「缺 DEVICE_ID cookie」的键也视为已验证：只放开 CAP 变量，
+      // 证明 CAP 满足后 JWT 仍拒绝用 x-device-id header 顶替签名 cookie 的浏览器 AT；
+      // 不为此改 guard 顺序或关闭 CAP。
+      const missingDeviceKey = undefined as unknown as string
+      await capCache.setCapTokenCache(missingDeviceKey, capToken!)
+
+      api.dropCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+      try {
+        const res = await api.root('GET', api.apiPath(PROTECTED_PATH), undefined, {
+          'x-device-id': api.deviceId,
+        })
+
+        expect(bodyOf(res).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
+        )
+      } finally {
+        api.setCookie(WalnutAdminConstCookieKeys.DEVICE_ID, deviceCookie!)
+        await capCache.delCapTokenCache(missingDeviceKey)
       }
     })
 

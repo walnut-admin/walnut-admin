@@ -5,10 +5,10 @@ import { describe, expect, it } from 'vitest'
 import { AuthOpaqueUserController } from '../opaque.user.controller'
 
 /**
- * OPAQUE 登录链端点的 clientType 白名单必须与 `startLogin` / `finishLogin` 同口径：
- * 登录、登录错误上报、忘记口令都服务 admin realm 的浏览器 / 桌面壳 / 管理员 APP。
- * `reportClientError` 与 `passwordForgetSend/Start/Finish` 曾被收窄成
- * `admin-web + admin-desktop`，会让 admin-mobile 登录失败上报变 40122、口令找回不可用。
+ * OPAQUE 登录链端点的 clientType 白名单必须与真实可达链路一致：
+ * - 登录 start / finish 与登录错误上报服务 admin realm 的浏览器 / 桌面壳 / 管理员 APP；
+ * - 口令找回只服务 Web / 桌面 —— admin-mobile 未提供找回 UI / OPAQUE 重置链路，且该端
+ *   没有 cap.js 通道。只加白名单而不补 NativePreAuth / CAP override 只会在 handler 前 40117。
  */
 const proto = AuthOpaqueUserController.prototype
 
@@ -29,22 +29,34 @@ function clientTypesOf(name: keyof typeof proto): readonly string[] {
   return metadata ?? []
 }
 
-const ADMIN_CLIENT_TYPES = [
+const LOGIN_ADMIN_CLIENT_TYPES = [
   ClientType.ADMIN_WEB,
   ClientType.ADMIN_DESKTOP,
   ClientType.ADMIN_MOBILE,
 ] as const
 
-describe('opaque login chain：admin realm 三个 clientType 都允许', () => {
-  it.each([
-    'startLogin',
-    'finishLogin',
-    'reportClientError',
-    'passwordForgetSend',
-    'passwordForgetStart',
-    'passwordForgetFinish',
-  ] as const)('%s 的白名单包含 admin-web / admin-desktop / admin-mobile', (name) => {
-    expect(clientTypesOf(name)).toEqual(expect.arrayContaining([...ADMIN_CLIENT_TYPES]))
+describe('opaque login chain：admin realm 端白名单与链路可达性一致', () => {
+  it.each(['startLogin', 'finishLogin', 'reportClientError'] as const)(
+    '%s 的白名单包含 admin-web / admin-desktop / admin-mobile',
+    (name) => {
+      expect(clientTypesOf(name)).toEqual(expect.arrayContaining([...LOGIN_ADMIN_CLIENT_TYPES]))
+    },
+  )
+
+  it.each(['passwordForgetSend', 'passwordForgetStart', 'passwordForgetFinish'] as const)(
+    '%s 不含 admin-mobile（找回只走 Web / 桌面）',
+    (name) => {
+      expect(clientTypesOf(name)).toEqual([ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+    },
+  )
+
+  it('reportClientError 标 @NativePreAuth（admin-mobile 无 cookie / CAP 通道）', () => {
+    expect(
+      Reflect.getMetadata(
+        WalnutAdminConstDecoratorAuthMetadataKey.NATIVE_PREAUTH,
+        handlerOf('reportClientError'),
+      ),
+    ).toBe(true)
   })
 
   it('白名单不混入 app realm 端（miniapp / mobile-app 走 app 账号域）', () => {

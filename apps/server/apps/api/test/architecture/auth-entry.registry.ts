@@ -62,12 +62,13 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
   },
   {
     // 口令找回（send / start / finish）：admin 登录链的匿名恢复入口。
+    // admin-mobile 不提供找回 UI / 链路（且没有 cap.js 通道），只服务 Web / 桌面。
     handler: 'AuthOpaqueUserController.passwordForgetSend',
     method: 'POST',
     route: '/auth/opaque/user/password/forget/send',
     flow: 'login',
     realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile'],
+    clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/opaque',
   },
   {
@@ -76,7 +77,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/password/forget/start',
     flow: 'login',
     realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile'],
+    clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/opaque',
   },
   {
@@ -85,7 +86,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/password/forget/finish',
     flow: 'login',
     realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile'],
+    clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/opaque',
   },
   {
