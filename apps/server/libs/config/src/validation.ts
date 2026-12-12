@@ -285,12 +285,18 @@ export class EnvironmentVariables {
   AUTH_ALLOW_OBSERVE_IN_PROD: string
 
   /**
-   * 生产 `all` / `default-deny` 的覆盖清单路径（`auth-metadata.report.ts` 生成）。
-   * 缺文件 / 覆盖不完整由 `assertAuthAdmissionCoverageManifest` 拒绝启动。
+   * 生产 `all` / `default-deny` 的覆盖清单路径（`pnpm walnut auth:manifest` 生成）。
+   * 缺文件 / 计数非零 / digest 不匹配由 `assertAuthAdmissionCoverageManifest` 拒绝启动。
    */
   @IsOptional()
   @IsString()
   AUTH_ADMISSION_COVERAGE_MANIFEST: string
+
+  /** 只跳过「清单 sourceDigest == 当前代码」校验的临时豁免（1/true 才生效；启动 warn） */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
+  @IsIn(['0', '1', 'true', 'false'])
+  AUTH_ADMISSION_MANIFEST_ALLOW_STALE: string
 
   /** 旧 jti 重放的宽限期（秒）：0 = 无宽限；负数 / 非数字启动失败 */
   @IsOptional()

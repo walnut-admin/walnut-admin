@@ -184,34 +184,70 @@ describe('k6 · 覆盖清单启动闸（production all / default-deny）', () =>
   let dir: string
   let manifestPath: string
 
+  const MANIFEST_DIGEST = `sha256:${'a'.repeat(64)}`
+  const MANIFEST_TIME = '2026-12-13T00:00:00.000Z'
+
+  interface IManifestOverrides {
+    totals?: Record<string, unknown>
+    dropTotals?: readonly string[]
+    generatedAt?: unknown
+    sourceDigest?: unknown
+    allZero?: unknown
+  }
+
+  function buildManifest(overrides: IManifestOverrides = {}) {
+    const totals: Record<string, unknown> = {
+      handlers: 243,
+      controllers: 55,
+      missingRealm: 0,
+      missingCategory: 0,
+      missingPublicReason: 0,
+      classPublicUnscoped: 0,
+      socketUncovered: 0,
+      ...overrides.totals,
+    }
+    for (const key of overrides.dropTotals ?? []) delete totals[key]
+
+    return {
+      generatedAt: 'generatedAt' in overrides ? overrides.generatedAt : MANIFEST_TIME,
+      sourceDigest: 'sourceDigest' in overrides ? overrides.sourceDigest : MANIFEST_DIGEST,
+      totals,
+      allZero: 'allZero' in overrides ? overrides.allZero : true,
+    }
+  }
+
   function writeManifest(name: string, content: unknown): string {
     const path = join(dir, name)
     writeFileSync(path, typeof content === 'string' ? content : JSON.stringify(content))
     return path
   }
 
-  function manifestWith(totals: Record<string, number>) {
-    return {
-      generatedAt: new Date().toISOString(),
-      totals: {
-        handlers: 10,
-        controllers: 2,
-        missingRealm: 0,
-        missingClient: 0,
-        missingCategory: 0,
-        classLevelPublicNotNarrowed: 0,
-        publicMissingReason: 0,
-        sockets: 0,
-        socketMessageHandlers: 0,
-        socketsUncovered: 0,
-        ...totals,
+  /** 跑一次启动闸；返回收集到的 warn（缺省注入「当前代码 digest = MANIFEST_DIGEST」） */
+  function runGate(
+    path: string,
+    env: Record<string, unknown> = {},
+    options: { currentSourceDigest?: string | null } = {},
+  ): string[] {
+    const warnings: string[] = []
+    assertAuthAdmissionCoverageManifest(
+      {
+        NODE_ENV: 'production',
+        AUTH_ADMISSION_MODE: 'all',
+        AUTH_ADMISSION_COVERAGE_MANIFEST: path,
+        ...env,
       },
-    }
+      {
+        currentSourceDigest: MANIFEST_DIGEST,
+        warn: (message) => warnings.push(message),
+        ...options,
+      },
+    )
+    return warnings
   }
 
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'walnut-auth-manifest-'))
-    manifestPath = writeManifest('ok.json', manifestWith({}))
+    manifestPath = writeManifest('ok.json', buildManifest())
   })
 
   afterAll(() => {
@@ -242,65 +278,130 @@ describe('k6 · 覆盖清单启动闸（production all / default-deny）', () =>
     }
   })
 
-  it('清单文件不存在 / 非法 JSON / 缺 totals → 启动失败', () => {
-    expect(() =>
-      assertAuthAdmissionCoverageManifest({
-        NODE_ENV: 'production',
-        AUTH_ADMISSION_MODE: 'all',
-        AUTH_ADMISSION_COVERAGE_MANIFEST: join(dir, 'missing.json'),
-      }),
-    ).toThrow(/无法读取/)
+  it('清单文件不存在 / 非法 JSON / 缺 totals / totals 非对象 → 启动失败', () => {
+    expect(() => runGate(join(dir, 'missing.json'))).toThrow(/无法读取/)
 
     const invalid = writeManifest('invalid.json', '{not-json')
-    expect(() =>
-      assertAuthAdmissionCoverageManifest({
-        NODE_ENV: 'production',
-        AUTH_ADMISSION_MODE: 'all',
-        AUTH_ADMISSION_COVERAGE_MANIFEST: invalid,
-      }),
-    ).toThrow(/无法读取/)
+    expect(() => runGate(invalid)).toThrow(/无法读取/)
 
-    const noTotals = writeManifest('no-totals.json', { generatedAt: new Date().toISOString() })
-    expect(() =>
-      assertAuthAdmissionCoverageManifest({
-        NODE_ENV: 'production',
-        AUTH_ADMISSION_MODE: 'all',
-        AUTH_ADMISSION_COVERAGE_MANIFEST: noTotals,
-      }),
-    ).toThrow(/缺少 generatedAt 或 totals/)
+    const noTotals = writeManifest('no-totals.json', { generatedAt: MANIFEST_TIME })
+    expect(() => runGate(noTotals)).toThrow(/缺少 totals/)
 
-    const emptyTotals = writeManifest('empty-totals.json', {
-      generatedAt: new Date().toISOString(),
-      totals: {},
+    const arrayTotals = writeManifest('array-totals.json', {
+      generatedAt: MANIFEST_TIME,
+      sourceDigest: MANIFEST_DIGEST,
+      totals: [],
+      allZero: true,
     })
-    expect(() =>
-      assertAuthAdmissionCoverageManifest({
-        NODE_ENV: 'production',
-        AUTH_ADMISSION_MODE: 'all',
-        AUTH_ADMISSION_COVERAGE_MANIFEST: emptyTotals,
-      }),
-    ).toThrow(/totals 不完整/)
+    expect(() => runGate(arrayTotals)).toThrow(/缺少 totals/)
   })
 
-  it('清单覆盖不完整 → 启动失败；零缺失 → 放行', () => {
-    const incomplete = writeManifest(
-      'incomplete.json',
-      manifestWith({ missingCategory: 2, socketsUncovered: 1 }),
+  it('totals 不完整 / 老字段名（classLevelPublicNotNarrowed）→ 启动失败', () => {
+    const missingKey = writeManifest(
+      'missing-key.json',
+      buildManifest({ dropTotals: ['controllers'] }),
     )
-    expect(() =>
-      assertAuthAdmissionCoverageManifest({
-        NODE_ENV: 'production',
-        AUTH_ADMISSION_MODE: 'default-deny',
-        AUTH_ADMISSION_COVERAGE_MANIFEST: incomplete,
-      }),
-    ).toThrow(/3 项准入元数据缺失/)
+    expect(() => runGate(missingKey)).toThrow(/totals 不完整或非法/)
 
+    const oldShape = writeManifest('old-shape.json', {
+      generatedAt: MANIFEST_TIME,
+      sourceDigest: MANIFEST_DIGEST,
+      totals: {
+        handlers: 243,
+        controllers: 55,
+        missingRealm: 0,
+        missingCategory: 0,
+        publicMissingReason: 0,
+        classLevelPublicNotNarrowed: 0,
+        socketsUncovered: 0,
+      },
+      allZero: true,
+    })
+    expect(() => runGate(oldShape)).toThrow(/totals 不完整或非法/)
+  })
+
+  it('零值伪造：handlers=0 / controllers=0 → 启动失败', () => {
+    for (const key of ['handlers', 'controllers'] as const) {
+      const path = writeManifest(`zero-${key}.json`, buildManifest({ totals: { [key]: 0 } }))
+      expect(() => runGate(path), key).toThrow(/扫描面为空/)
+    }
+  })
+
+  it('缺失计数 > 0（任一）→ 启动失败，并点名计数', () => {
+    for (const key of [
+      'missingRealm',
+      'missingCategory',
+      'missingPublicReason',
+      'classPublicUnscoped',
+      'socketUncovered',
+    ] as const) {
+      const path = writeManifest(`missing-${key}.json`, buildManifest({ totals: { [key]: 2 } }))
+      expect(() => runGate(path), key).toThrow(/项准入元数据缺失/)
+      expect(() => runGate(path), key).toThrow(new RegExp(key))
+    }
+  })
+
+  it('allZero 与实际计数不一致 → 启动失败（手写 true 掩盖不了）', () => {
+    const path = writeManifest(
+      'all-zero-lie.json',
+      buildManifest({ totals: { missingCategory: 1 }, allZero: true }),
+    )
+    expect(() => runGate(path)).toThrow(/项准入元数据缺失/)
+
+    const zeroButFalse = writeManifest('all-zero-false.json', buildManifest({ allZero: false }))
+    expect(() => runGate(zeroButFalse)).toThrow(/allZero=false 与实际计数不一致/)
+  })
+
+  it('generatedAt 不是严格 ISO → 启动失败', () => {
+    for (const generatedAt of ['2026-12-13', 'not-a-date', undefined, 12345]) {
+      const path = writeManifest(
+        `bad-time-${String(generatedAt)}.json`,
+        buildManifest({ generatedAt }),
+      )
+      expect(() => runGate(path), String(generatedAt)).toThrow(/generatedAt 不是严格 ISO/)
+    }
+  })
+
+  it('sourceDigest 缺失 / 形态非法 → 启动失败（不受 allow-stale 影响）', () => {
+    for (const sourceDigest of [undefined, '', 'abc', 'sha256:XYZ']) {
+      const path = writeManifest(
+        `bad-digest-${String(sourceDigest)}.json`,
+        buildManifest({ sourceDigest }),
+      )
+      expect(() => runGate(path), String(sourceDigest)).toThrow(/sourceDigest 缺失或非法/)
+      expect(() => runGate(path, { AUTH_ADMISSION_MANIFEST_ALLOW_STALE: '1' })).toThrow(
+        /sourceDigest 缺失或非法/,
+      )
+    }
+  })
+
+  it('合法清单（handlers/controllers > 0、零缺失、digest 匹配）→ 放行', () => {
+    expect(() => runGate(manifestPath)).not.toThrow()
+    expect(runGate(manifestPath)).toEqual([])
+  })
+
+  it('digest 不匹配 → 启动失败；allow-stale=1 → warn 放行', () => {
     expect(() =>
-      assertAuthAdmissionCoverageManifest({
-        NODE_ENV: 'production',
-        AUTH_ADMISSION_MODE: 'all',
-        AUTH_ADMISSION_COVERAGE_MANIFEST: manifestPath,
-      }),
-    ).not.toThrow()
+      runGate(manifestPath, {}, { currentSourceDigest: `sha256:${'b'.repeat(64)}` }),
+    ).toThrow(/与当前代码不匹配/)
+
+    expect(() => runGate(manifestPath, {}, { currentSourceDigest: null })).toThrow(
+      /无法确定当前代码的源码 digest/,
+    )
+
+    const warnings = runGate(
+      manifestPath,
+      { AUTH_ADMISSION_MANIFEST_ALLOW_STALE: 'true' },
+      { currentSourceDigest: `sha256:${'b'.repeat(64)}` },
+    )
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('AUTH_ADMISSION_MANIFEST_ALLOW_STALE')
+    expect(warnings[0]).toContain('跳过覆盖清单源码绑定校验')
+  })
+
+  it('allow-stale 脏值 → 启动失败（不静默回落）', () => {
+    expect(() => runGate(manifestPath, { AUTH_ADMISSION_MANIFEST_ALLOW_STALE: 'yes' })).toThrow(
+      /AUTH_ADMISSION_MANIFEST_ALLOW_STALE/,
+    )
   })
 })
