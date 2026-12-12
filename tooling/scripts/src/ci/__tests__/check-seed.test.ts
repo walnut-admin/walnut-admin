@@ -655,11 +655,13 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     )
     // 数量是「解析器拿到了完整值集」的哨兵：contract 新增认证方式时同步改这里。
     // 不改成从 seed 派生 —— 那会把 contract ↔ seed 的 parity 变成自证。
-    expect(values.get('sys_auth_type')?.size).toBe(10)
+    expect(values.get('sys_auth_type')?.size).toBe(11)
     expect(values.get('sys_auth_type')?.has('otp')).toBe(true)
     expect(values.get('sys_auth_type')?.has('googleFedCM')).toBe(true)
     expect(values.get('sys_auth_type')?.has('wechat')).toBe(true)
     expect(values.get('sys_auth_type')?.has('device')).toBe(true)
+    // B4：app realm 账号密码登录（WalnutAdminConstDecoratorLogAuthType.APP_PASSWORD）
+    expect(values.get('sys_auth_type')?.has('password')).toBe(true)
     expect(values.get('sys_auth_type')?.has('qq')).toBe(false)
     expect(values.get('sys_action_type')?.has('AUTH')).toBe(true)
     expect(values.get('sys_operate_type')?.has('auth.opaque.changePassword')).toBe(true)
