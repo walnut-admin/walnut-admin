@@ -150,6 +150,16 @@ production / stage 此前缺失 `USER_ID_ENCRYPTION_KEY` 与 `USER_ID_HASH_SALT`
 服务器必须从 `apps/server/` 目录运行，因为 `ConfigModule` 使用 `process.cwd()` 定位 `env-local/` 目录。
 :::
 
+::: warning 不要对正在使用的 `env-local/` 直接跑 `setup-env`
+`pnpm setup-env` 会用 `env-encrypted/` 的解密结果**整体覆盖** `env-local/`。如果本地已经填了仓库里没有的值（例如微信 AppID / Secret 等只在本机联调用的凭据），覆盖后只能由 owner 从自己的来源重填。
+
+需要解密时先备份 `apps/server/env-local/`，或在独立 worktree 里跑；覆盖前确认该目录没有未提交的本地修改。CI / 集成测试需要 `env-local` 时按既有流程解密，不需要把本机值提交回仓库。
+:::
+
+::: info Auth R1 的开关与 key ring 键
+`AUTH_CLIENT_ENFORCE` / `AUTH_REALM_ENFORCE`、`JWT_*_KID` / `JWT_*_PREVIOUS_KEYS`、`AUTH_RT_REUSE_GRACE_SECONDS` 等键的默认值、生产口径与回滚方式见 [认证与会话](../backend/configuration.md) 与 [认证运维 Runbook](../backend/permissions/runbook.md)。生产值写在服务器挂载的 `deploy/env/.env.production`，**不要**为改这些值重建仓库 `env-encrypted/`。
+:::
+
 ---
 
 ## 关键文件

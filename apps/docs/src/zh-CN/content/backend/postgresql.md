@@ -82,6 +82,11 @@ pnpm walnut db:credential-check                         # 只读探针：库存�
 变更后的第一道排查：逐行列出 `ok` / `stale-format` / `missing-identity` 与修复命令，任一行
 不可用即退出码 1，可直接进自动化；它只读，不触发登录失败计数与风控。
 
+`db:audit:junctions` 是 safe role 的遗留面审计：列出 `sys_user_role` 里绑定到
+`root` / `developer` 角色、但用户不是内置 safe user（root / developer 账号本身）的行。
+它同样只读 —— 不生成 `DELETE`、不写库；有可疑行时退出码 1，人工复核后按权限 runbook
+决定是否撤销绑定。判据是「角色名 + 非内置 user id」，不是「名字像 root 的任意角色」。
+
 **再生成真源是两步、不手写任何一行**：
 
 ```bash

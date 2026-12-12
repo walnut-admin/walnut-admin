@@ -1,161 +1,237 @@
 # 权限与认证（Auth）路线图
 
-> **定位**：Auth 模块的中长期路线图。回答「Auth 基座还差什么、按什么顺序做、哪些端侧适配要等基座完成」；批次与验收细节在 [后端多端认证与权限升级计划](../plans/auth-multi-client-upgrade-plan.md)，独立审查证据在 [认证与权限复审](../review/backend/auth-audit-2026-12-11.md)，执行留痕在 [夜间任务留痕](../plans/overnight-worklog.md)。
-> **状态**：进行中。服务端内核已完成主路径；当前重点从「功能落地」转向「生产化收口」。
-> **基线**：2026-12-11，提交链 `36913b81` 之后的多端认证改造与审计修复。
-> **一句话判断**：Auth 基座已能支撑 admin-web/admin-desktop；**真实 miniapp / mobile 登录与端侧安全存储暂缓**，先把服务端基座做成可强制、可运维、可多实例的形态。
+> **2026-12-12 重新梳理（优先于全文）**：微信高级生态取消；基础 openid 模块、
+> `sys_user_wechat` 表、openid 绑定与小程序 openid 登录保留，默认开关控制。新增登录面收敛为
+> **账号密码、手机验证码、邮箱验证码**；扫码改为**自建**（Web 二维码 + 已登录的 admin realm
+> 客户端确认）；桌面端做**本机设备发现 + 一键登录**。取消项只有：微信开放平台「网站应用」、
+> Web 微信 OAuth、手机号快速验证、微信扫码登录；基础 openid 不在此列。
+>
+> **执行顺序真源**：[Auth 全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)。
+> 本文只回答「Auth 基座还差什么、当前在哪个阶段、哪些明确不做」；批次、依赖、真实验收与回滚
+> 以全链路路线图与各专项计划为准。
+>
+> **定位**：Auth 模块的中长期路线图。独立审查证据在
+> [认证与权限复审](../review/backend/auth-audit-2026-12-11.md)，执行留痕在
+> [夜间任务留痕](../plans/overnight-worklog.md)。
+>
+> **状态**：进行中。服务端内核主路径已完成；R1 / R2 生产化与授权运营已在工作区收口；
+> Auth 内核重构 K0/K1 已完成、K2 在途；app realm 登录、扫码、桌面快捷登录尚未实施。
+>
+> **一句话判断**：Auth 基座已能支撑 admin-web / admin-desktop 的既有链路；
+> 当前主线是 **K 重构收口 → app realm 登录 → 移动端 / 扫码 / 快捷登录 → 最终真实集成 Review**，
+> 不再把小程序登录当作暂缓项；微信只保留基础 openid 能力，不再为高级生态保留新入口。
 
 ## 0. 现状基线
 
 ### 0.1 已完成（有代码与测试证据）
 
-| 能力        | 现状                                                                                                                                   | 主要证据                                                                   |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| 登录协议    | OPAQUE（admin 端）、OTP（邮件/短信，默认注册关闭）、Google FedCM（远程 JWKS、同邮箱复用/补绑）、GitHub/Gitee OAuth（接 clientContext） | `libs/auth/src/modules/{opaque,otp,google,oauth}`                          |
-| 令牌与会话  | AT + RT 行级轮换、Redis 在线会话、`session_id` 关联、绝对 TTL、reuse detection、会话列表/按 sid 踢/全端登出、cookie/header/body 三通道 | `libs/auth/src/modules/{refresh,session}`、`179343`/`179345`               |
-| 多端维度    | `realm`/`clientType`/`deviceId` 进 AT/RT/会话/审计；`auth_client_policy` 端策略；跨端 token 混用拒绝；40121-40124                      | `contract/src/{client,token}.ts`、`179344`/`179346`                        |
-| MFA         | 一次性 ticket、因子变更策略（换绑/解绑/停用均要既有因子）、verified 缓存绑 AT、step-up                                                 | `libs/auth/src/modules/mfa`、`libs/identity/src/user_mfa`                  |
-| 授权        | `AuthorizationProvider` + `PermissionMatcher`（精确/授予侧通配/AND-OR/orRole/`*` 仅 root）；visitor 全页面可见 + 只读；高角色目标保护  | `libs/guards/src/authorization`、`data-scope.service`                      |
-| 数据权限    | 六档 + PG RLS；`assertUserInScope`；系统通道豁免登记                                                                                   | `libs/system/src/data-scope`、`179336`                                     |
-| 安全链      | Device/Sign/CAP/Risk/MFA 按端策略消费；浏览器只认签名 device cookie；`SameSite=Lax` + Origin/Referer；refresh HS256                    | `libs/guards/src/guards`、`cookie.service`                                 |
-| 可观测/测试 | 结构化 AuthAudit、隔离库/Redis 租约、仿生产账号矩阵、权限矩阵 API 用例                                                                 | `libs/auth/src/modules/audit`、`test/integration/helpers`、`test/api/auth` |
-| 工程        | 注释 Lint（禁临时信息/行数阈值）、Auth 手册、数据库/接口/ER 文档                                                                       | `tooling/eslint-config`、`backend/permissions/**`                          |
+| 能力       | 现状                                                                                                                                           | 主要证据                                                                                |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 登录协议   | OPAQUE（admin 端）、OTP（邮件 / 短信）、Google FedCM、GitHub / Gitee OAuth；均接入 clientContext                                               | `apps/server/libs/auth/src/modules/{opaque,otp,google,oauth}`                           |
+| 令牌与会话 | AT + RT 行级轮换、Redis 在线会话、`session_id` 关联、绝对 TTL、reuse detection、会话列表 / 按 sid 踢 / 全端登出、cookie / header / body 三通道 | `apps/server/libs/auth/src/modules/{refresh,session}`                                   |
+| 多端维度   | `realm` / `clientType` / `deviceId` 进 AT / RT / 会话 / 审计；`auth_client_policy` 端策略；跨端 token 混用拒绝；40121–40124                    | `packages/platform-any/contract/src/client.ts`、迁移与集成测试                          |
+| MFA        | 一次性 ticket、因子变更策略、verified 缓存绑 AT、step-up、首次绑定 reauth                                                                      | `apps/server/libs/auth/src/modules/mfa`、`libs/identity/src/user_mfa`                   |
+| 授权       | `AuthorizationProvider` + `PermissionMatcher`（精确 / 授予侧通配 / AND-OR / orRole / `*` 仅 root）；visitor 只读；高角色目标保护               | `apps/server/libs/guards/src/authorization`、`data-scope.service`                       |
+| 数据权限   | 六档 + PG RLS；`assertUserInScope`；系统通道豁免登记                                                                                           | `apps/server/libs/system/src/data-scope`                                                |
+| 安全链     | Device / Sign / CAP / Risk / MFA 按端策略消费；浏览器只认签名 device cookie；`SameSite=Lax` + Origin / Referer；refresh HS256                  | `apps/server/libs/guards/src/guards`、`cookie.service`                                  |
+| 可观测     | 结构化 AuthAudit、Prometheus 指标（登录 / 4012x / RT reuse / authzVersion / policy cache）、标签白名单、`/internal/metrics`                    | `apps/server/libs/observability`、[审计与指标](../backend/permissions/audit-metrics.md) |
+| 工程       | 注释 Lint、Auth 手册、数据库 / 接口 / ER 文档、`test:security`、日志脱敏门禁、runbook                                                          | `tooling/eslint-config`、`apps/docs/src/zh-CN/content/backend/permissions/**`           |
 
-### 0.2 部分完成 / 明确暂缓
+### 0.2 已完成的生产化与重构批次
 
-| 项           | 现状                                                                                         | 影响                          |
-| ------------ | -------------------------------------------------------------------------------------------- | ----------------------------- |
-| 强制开关     | `AUTH_CLIENT_ENFORCE` / `AUTH_REALM_ENFORCE` 默认观察，强制模式有测试但未上线                | 部署侧仍可能产生跨端/跨域会话 |
-| 真实端接入   | admin-web/admin-desktop 已带 `x-client-type`；miniapp/mobile 登录、RT 安全存储、设备证明未接 | 不能说「四端已通」            |
-| 凭据存储     | admin AT 仍在 localStorage；miniapp 明文 storage                                             | XSS/端侧读取风险              |
-| JWT 密钥轮换 | 单 secret、无 `kid`；refresh 已钉 HS256                                                      | 换密钥需全量下线              |
-| 策略管理     | `auth_client_policy` 无 CRUD/UI；env 兜底在种子行存在时失效                                  | 运营改策略只能改库            |
-| 多实例       | socket 撤销事件进程内；policy 缓存 60s；无跨实例事件总线                                     | 多副本部署的撤销不绝对        |
-| 会话/RT 边界 | reuse 撤销仍按整设备；会话列表含过期行；legacy `session_id=NULL` 不可按 sid 踢               | 同设备跨端误杀/残留           |
-| 契约/文档    | OpenAPI 未表达权限/角色/Device/Sign/CAP；`sid?`/`currentRole` 契约待收紧                     | 客户端与文档靠猜              |
+| 批次 / 领域       | 状态                       | 说明                                                                                                                                      |
+| ----------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| R1 生产化收口     | 已完成（工作区）           | 强制开关、key ring / kid、高角色 step-up、admin AT 内存化 + 刷新恢复、CSRF / 小程序存储边界结论、日志脱敏、`test:security`、runbook       |
+| R2 授权与策略管理 | 已完成批次 A / B（工作区） | 策略 CRUD + 契约 + 审计；权限匹配器下沉、执行级矩阵、数据权限边界、RLS 补强、Provider 扩展；**admin UI 未做**                             |
+| R3 多实例与观测   | B0 已完成；B1/B2 未开始    | 指标地基已落地；跨实例事件总线、清理任务、多副本前置与 runbook 尚未实施                                                                   |
+| Auth 内核 K0 / K1 | 已完成（工作区）           | `AuthContext`、JWT facts、`RealmGuard` observe（零行为变化）、admission 指标与边界 drift spec                                             |
+| Auth 内核 K2      | 在途                       | 元数据装饰器、登录 / 刷新入口 `EnforceEntry`、覆盖报告；尚未合并                                                                          |
+| S1–S5 / T1 修复   | 已完成（工作区）           | 设备 / visitor 越权、CRUD / 类级权限覆盖、MFA / OPAQUE 限流与日志、40109 自愈、OAuth 指标、auth api-spec 收集失败                         |
+| 测试基建          | 已具备底座                 | 集成测试按轮隔离 PG 库与 Redis 逻辑库 / 键前缀；e2e 有真实后端进程、独立 PG/Redis 栈与 baseline；T 批次负责补真实 server 子进程与全链断言 |
+
+### 0.3 未开始 / 明确边界
+
+| 项                 | 现状                                                                                                                                         | 影响 / 下一步                                                                     |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| app realm 登录     | B2（手机 / 邮箱 OTP）、B3（小程序 OTP UI）、B4（账号密码）均未实施；小程序登录页仍是微信卡片 + OPAQUE 两块，其中手机号快速验证与 OPAQUE 必败 | 依赖 K2 / K3；B3 保留可选 openid 登录（开关控制），删手机号快速验证与 OPAQUE 表单 |
+| 移动端             | `admin-mobile` 尚未进入 contract；`apps/mobile-app` 只有骨架，未接登录 / 扫码                                                                | M0a/M0b/M1/M2/M3；admin-mobile 的 CAP 契约需 K 扩展                               |
+| 自建扫码           | QR 端点、Web 扫码 UI、审计 / 限流 / 40109 均未实施；admin 登录页的 QR 仍是占位                                                               | Q0–Q3；依赖 K4；小程序 app realm 扫码另列 Q-App                                   |
+| 桌面快捷登录       | loopback 仍是随机端口静态服务 + 反代；deep link 只有最小解析与聚焦；无本地 API、无设备密钥                                                   | H0/H1/H2/H4 与 D0–D4b；固定端口 / 设备密钥需先落 ADR                              |
+| 端侧凭据存储       | admin AT 已内存化 + 刷新恢复；小程序 AT / RT 仍是本地 storage 明文                                                                           | 小程序端侧安全存储另立批次或在 B3/B4 评估；不阻塞登录主链                         |
+| 策略管理 UI        | R2 只做后端 CRUD + 契约 + 集成；admin 端设置页未做                                                                                           | 运营改策略目前仍靠 API / SQL；UI 可后置                                           |
+| 多实例             | R3-B0 指标已落地；事件总线与清理任务未做                                                                                                     | 多副本撤销 / 策略失效不绝对；R3-B1/B2 在 K6 前后收口                              |
+| OpenAPI 安全元数据 | 尚未表达权限 / 角色 / Device / Sign / CAP；`sid?` / `currentRole` 契约待收紧                                                                 | K3.5 / K6 与 R2 后续批次处理                                                      |
+| 微信高级生态       | 已取消（开放平台网站应用 / Web 微信 OAuth / 手机号快速验证 / 微信扫码登录）                                                                  | 基础 openid 模块 / 表 / 绑定 / 小程序 openid 登录保留，默认开关控制；见 §4        |
 
 ## 1. 设计原则
 
-1. **基座优先**：先让服务端内核可强制、可运维、可审计，再做端侧适配；小程序 Auth 作为**子模块/适配层**，不是分叉。
-2. **单一真源**：DB RBAC 四表是权限唯一真源；Redis/AT 只是派生缓存/快照；不新增第二套会话/权限表。
-3. **默认拒绝 + 可观察**：新安全档位先 observe 记录、再 enforce；所有强制开关有回滚路径。
-4. **契约先行**：realm / clientType / roleMode 用联合类型；端侧差异通过 policy/feature flag 表达，不靠散落 if。
-5. **每次推进有门禁**：unit + API/integration + prepush；关键 RT/会话断言逐步进 CI，不只留在本地脚本。
+1. **K 是硬前置**：先让 realm / 端 / 会话 / 授权判定点收口到 `AuthContext` + `RealmGuard` +
+   `AuthPolicyService` + 声明式元数据，再新增 app realm、扫码、设备或新端；K2 解锁 B2 的
+   metadata / DTO / service 面，K3 解锁 B2 的 native 预认证，K4 解锁 QR / device 端点。
+2. **单一真源**：DB RBAC 四表是权限唯一真源；Redis / AT 只是派生缓存 / 快照；不新增第二套
+   会话 / 权限表。扫码与快捷登录只调用既有 `generateAuthTokens`，不造第二套会话。
+3. **默认拒绝 + 可观察**：新安全档位先 observe 记录、再 enforce；所有强制开关有回滚路径；
+   K3.5 元数据回填与 K4 enforce 分开评审，避免一个 PR 同时改语义与改声明。
+4. **契约先行**：realm / clientType / roleMode 用联合类型；端侧差异通过 policy / feature flag
+   表达，不靠散落 if；新 metadata 不进 contract / OpenAPI。
+5. **真实链测试**：认证链不用 mock 代替；集成测试与 e2e 必须真实 server 进程 + 真实 HTTP +
+   测试 PG / Redis；外部短信 / 邮件只在 provider 边界替换。
+6. **不做微信高级生态**：不再为微信开放平台、Web OAuth、手机号组件或微信扫码保留新入口；
+   基础 openid 模块 / 表 / 绑定 / 小程序 openid 登录保留，默认关闭、只维护不扩展。
 
-## 2. 阶段规划
+## 2. 当前阶段
 
-### R1 · 生产化收口（最高优先级）
+### 2.1 K · Auth 内核重构（主线）
 
-**目标**：把已实现的安全语义变成生产默认可依赖的行为。
+| 批次    | 目标                                                                               | 状态             |
+| ------- | ---------------------------------------------------------------------------------- | ---------------- |
+| K0 / K1 | `AuthContext` 骨架、JWT facts、`RealmGuard` observe（零行为变化）                  | 已完成（工作区） |
+| K2      | 元数据装饰器 + 登录 / 刷新入口 `EnforceEntry` + 覆盖报告                           | 在途             |
+| K3      | `AuthPolicyService` 接管 CAP / Sign / MFA / Device / Risk 义务 + native 预认证 CAP | 未开始           |
+| K3.5    | 全 handler 元数据回填（realm / client / 准入类别）                                 | 未开始           |
+| K4      | `EnforceAll` + 删除手写准入                                                        | 未开始           |
+| K5      | Permission / Role 迁全局 + `default-deny` + 覆盖门禁硬失败                         | 未开始           |
+| K6      | 删除旧开关 / 过渡装饰器，文档与计划状态收口                                        | 未开始           |
 
-| 工作项         | 内容                                                                                                                           | 验收                                            |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| 强制开关上线   | 先 staging observe：`AUTH_CLIENT_ENFORCE` / `AUTH_REALM_ENFORCE` 记录跨端/跨域；确认无存量异常后切 enforce；启动日志打印生效值 | 强制模式下跨端/跨域旧会话 40121；回滚开关可恢复 |
-| 凭据存储       | admin AT 移出 localStorage（内存 + 刷新恢复）；RT 保持 HttpOnly；评估 double-submit CSRF（跨站场景）                           | XSS 无法直接读取 AT；refresh/signout 跨站被拒   |
-| JWT 密钥轮换   | key ring + `kid`：签发带 kid、验签按 kid 选 key；旧 key 保留到最长 TTL；写轮换/回滚 runbook                                    | 换 key 不需要全量下线；旧 token 到期自然淘汰    |
-| 会话/RT 一致性 | reuse detection 按 `(clientType, deviceId)` 精确撤销；会话列表过滤过期行；legacy sid 清理/回填；登录/绑定失败补偿              | 同设备一端 reuse 不误杀另一端；列表无过期行     |
-| 高角色操作     | root/developer 目标的改密/清密/锁屏/禁用已保护；补 step-up（敏感操作二次认证）与审批/审计                                      | 非 root 无法操作 root 目标；敏感操作有审计      |
-| CI 门禁        | 把关键 RT/会话/权限矩阵用例纳入 prepush 或独立 `test:security` 段；不做「只本地跑」                                            | CI 红即阻断；不允许跳过                         |
-| 运维           | 日志脱敏全量核查；限流/锁定阈值文档化；迁移/回滚演练                                                                           | 无 jti/secret/PII 明文；回滚步骤可执行          |
+### 2.2 R · 生产化、授权与运维
 
-**ROI**：最高。直接决定「能否安全上线」，且大部分是开关/配置/测试，不需要新表。
+- **R1 已完成（工作区）**：强制开关、key ring / kid、高角色 step-up、admin AT 内存化、日志脱敏、
+  `test:security` 与 runbook。
+- **R2 已完成批次 A / B（工作区）**：策略 CRUD、权限执行矩阵、数据权限边界、RLS 补强；
+  admin UI 未做。
+- **R3-B0 已完成**：指标地基与 `/internal/metrics`；**R3-B1 事件总线、R3-B2 清理任务未开始**。
 
-### R2 · 授权与策略管理
+### 2.3 B · app realm 登录
 
-**目标**：让授权面可运营、可解释，而不是只能改代码/改库。
+- **B2**：后端 OTP app realm（手机 + 邮箱）+ realm 隔离 + 契约 + 测试；依赖 K2 / K3。
+- **B3**：小程序 OTP 主路径 + 可选 openid 登录（开关控制）+ 删手机号快速验证与 OPAQUE 必败表单；
+  不删 `sys_user_wechat` / 微信模块；依赖 B2。
+- **B4**：app 账号密码（登录 / 设置 / 修改 / reauth OTP）+ 小程序密码 tab；依赖 B2 / B3。
 
-| 工作项        | 内容                                                                                                                                        | 验收                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| 策略管理      | `auth_client_policy` CRUD API + admin UI；env 兜底与 DB 行优先级固定；desktop 默认策略与种子一致                                            | 改配置即可切换 reject/replace/allow、TTL、require_* |
-| 权限目录      | 保持 `sys_menu.permission` 为真源；补「每个 handler 在 least-privilege actor 下必须拒绝」的生成式测试；评估独立 `sys_permission` 的触发条件 | 覆盖门禁 + 执行级测试；无第二真源                   |
-| 数据权限边界  | 设备反查/deleted.recover 等按 id 操作补 scope/角色；RLS 运行时验证；realm-aware data scope                                                  | 受限管理员不能越出部门天花板；RLS 实测生效          |
-| 前端一致性    | admin `hasPermission` 支持授予侧通配（与服务端同语义）；OpenAPI 补权限/角色/Guard 元数据                                                    | API 放行与 UI 可见一致；文档不再靠猜                |
-| Provider 扩展 | `getDataScope` 消费方；为 ABAC/OpenFGA 预留端口（触发式）                                                                                   | 新策略引擎不修改 Guard                              |
+### 2.4 M · 移动端（admin-mobile / mobile-app）
 
-### R3 · 运维、观测与多实例
+- **M0a**：admin-mobile 数据面（contract / DB CHECK / 策略种子 / 维护任务），无登录入口。
+- **M0b**：登录入口 + Risk / CAP / Sign 原生预认证；依赖 K3 / K4 与 K 的 admin-mobile CAP 扩展。
+- **M1**：移动壳登录（admin-mobile 走 admin realm；mobile-app 走 app realm）。
+- **M2**：admin-mobile 扫码确认（相机 / 深链）；依赖 Q1。
+- **M3**：商店 / 真机矩阵 / 发布。
 
-**目标**：从单实例「能跑」到多副本「可运维」。
+### 2.5 Q · 自建扫码
 
-| 工作项   | 内容                                                                                  | 验收                              |
-| -------- | ------------------------------------------------------------------------------------- | --------------------------------- |
-| 事件总线 | socket/SSE 撤销、policy 变更、权限失效走跨实例通道（Redis pub/sub 或等价）            | 任一实例踢人/改策略，其他实例生效 |
-| 指标     | Prometheus/OTel：活跃会话、踢人、40120/40121/40123/40124、RT reuse、authzVersion 失配 | 指标可抓取、可告警                |
-| 清理任务 | 过期会话/RT 行、孤儿 session、legacy 行定期收敛                                       | 表/键无长期残留                   |
-| 安全运营 | 密钥轮换、封禁/踢人、事故响应 runbook；审计事件可回放                                 | 演练通过                          |
+- **Q0**：login intent 纯状态机（Redis Lua CAS、tombstone、deadline）。
+- **Q1**：QR 端点（ticket / status / scan / confirm / cancel / exchange）；依赖 K4。
+- **Q2**：Web 扫码 UI + 确认页。
+- **Q3**：审计 / 限流 / 40109 / 指标 / 日志 canary。
+- **Q-App**：小程序作为 app realm 已登录客户端扫 app realm Web 二维码；不确认 admin-web。
+  首期测试 Web 验收，生产入口待产品决策。
+- **Q4**：SSE（可选，依赖 R3-B1；轮询是 P0）。
+- **Q5（backlog / 后期，不进入当前批次）**：扫码抗截图 / 抗翻拍。
+  - **状态**：backlog / 后期；**不阻塞 Q0–Q3、M2**，也不改变现有批次顺序。
+  - **触发条件**：生产出现扫码劫持、截图传播、冒充确认的真实风险，或所有者明确要求。
+  - **依赖**：Q3 + M2 真实扫码链路稳定。
+  - **调研**：[扫码抗截图 / 抗翻拍调研](../industry-research/qr-screenshot-photo-protection-research.md)。
+  - **边界**：**不把截屏检测当安全边界**；P0 仍是短 TTL + 一次性 + 发起端绑定 + `matchCode`
+    与显式确认。抗截图 / 抗翻拍 / 相机-only 只能做风险提示或提高攻击成本。
 
-### R4 · 客户端适配（与 R1 并行，按端推进）
+### 2.6 H / D · 桌面快捷登录
 
-| 端         | 内容                                                                             | 依赖             |
-| ---------- | -------------------------------------------------------------------------------- | ---------------- |
-| admin-web  | AT 内存化、40121-40124 统一终态、会话管理 UI、CSRF 方案、`x-client-type`（已接） | R1               |
-| desktop    | `admin-desktop` 头（已接）、loopback cookie/信任、端策略、打包 smoke             | R1               |
-| mobile-app | OPAQUE 原生模块或 OTP、RT header + 安全存储、设备证明、40121-40124               | R1/R2            |
-| miniapp    | 暂缓；见 R5                                                                      | R1/R2 + 产品决策 |
+- **H0**：契约 / 错误码生成物 / 桌面端口常量 / e2e 常量镜像。
+- **H1**：深链解析 / 白名单 / 脱敏 / 冷启动排队 / IPC。
+- **H2**：loopback 固定端口 + 只读握手 + CORS / PNA / Host / Origin / 限流。
+- **H4**：设备密钥原语 + `auth_device_key` 表与 repo。
+- **D0**：device intent 端点（含 summary 签名）。
+- **D1**：设备密钥注册 / 轮换 / 吊销 / 列表。
+- **D2**：桌面原生确认 + 深链闭环。
+- **D3**：loopback 探测与唤醒（增强）。
+- **D4a**：深链-only Web UI + e2e（首期可用）。
+- **D4b**：loopback 探测 UI（条件批准）。
 
-### R5 · 小程序 Auth 子模块（暂缓，等基座）
+### 2.7 T · 真实集成测试与最终 Review
 
-**触发条件**：R1 完成（强制开关/凭据/密钥/CI），R2 的策略与权限边界稳定；产品确认小程序登录路线（见 [小程序登录调研](../industry-research/miniapp-login-research.md)）。
-
-范围（作为 Auth 的适配子模块，不是新框架）：
-
-1. **登录方式**：微信一键（code2Session）、手机号快速验证、OTP；OPAQUE 若不可行不强行移植。
-2. **账号域**：app realm 默认角色/权限集；与 admin realm 的隔离与映射；不产生零角色半可用会话。
-3. **令牌**：`x-client-type: miniapp`、RT header/body、端侧安全存储、40121-40124 终态处理、刷新失败回登录。
-4. **设备与签名**：设备证明/简化签名通道；不能无签名放行；与 CAP/风控档位对齐。
-5. **体验**：会话列表/踢人、退出登录、语言/主题无关的 auth 错误文案。
-6. **验收**：真机登录→刷新→权限→踢人→绝对过期闭环；与 admin 同一套 contract/错误码。
+- **T**：真实 server 子进程 + 测试 PG / Redis + 真实 HTTP / e2e 底座；在功能批次之前建立。
+- **T2 / 最终 Review**：K 完成后对所有端、所有登录方式、扫码、快捷登录、跨 realm、错误码、
+  装饰器元数据、刷新 / 踢人 / 绝对过期做系统性真实集成测试与独立 Review。
 
 ## 3. 优先级矩阵
 
-| 优先级 | 项                                                                    | ROI              | 成本  | 依赖         |
-| ------ | --------------------------------------------------------------------- | ---------------- | ----- | ------------ |
-| P0     | 强制开关上线 + 存量会话清理                                           | 高               | 低    | 无           |
-| P0     | AT 内存化 / CSRF 加固                                                 | 高               | 中    | 前端改造     |
-| P0     | reuse 按端撤销 + 会话过期过滤 + CI 门禁                               | 高               | 低-中 | 无           |
-| P1     | JWT key ring/kid + 轮换 runbook                                       | 高               | 中    | 密钥管理     |
-| P1     | 策略 CRUD/UI + env 兜底语义                                           | 高               | 中    | admin UI     |
-| P1     | 高角色 step-up + 审批                                                 | 中-高            | 中    | 产品/审计    |
-| P1     | 多实例事件总线 + 指标                                                 | 中-高            | 中    | 部署形态     |
-| P2     | 独立权限表（触发式）、OpenAPI 安全元数据、admin 通配、user_oauth 收口 | 中               | 中    | 视需求       |
-| P2     | legacy 行/链接类型/安全页半成品清理                                   | 低-中            | 低    | 无           |
-| 暂缓   | miniapp/mobile 真实登录                                               | 高（但依赖基座） | 高    | R1/R2 + 产品 |
+| 优先级 | 项                                             | ROI   | 成本  | 依赖             |
+| ------ | ---------------------------------------------- | ----- | ----- | ---------------- |
+| P0     | T 真实集成测试底座                             | 高    | 中    | 无               |
+| P0     | K2 → K3 → K3.5 → K4                            | 高    | 高    | K1               |
+| P0     | B2 app realm OTP                               | 高    | 高    | K2 / K3          |
+| P1     | B3 / B4 小程序 OTP UI 与账号密码               | 高    | 中-高 | B2               |
+| P1     | Q0 / Q1 / Q2 自建扫码                          | 高    | 高    | K4、H0           |
+| P1     | H0 / H1 / H4 / D0 / D1 / D2 / D4a 桌面快捷登录 | 高    | 高    | K4、ADR          |
+| P1     | M0a / M0b / M1 移动端登录                      | 中-高 | 高    | K3 / K4、B2 / B4 |
+| P1     | Q-App 小程序 app realm 扫码                    | 中-高 | 中    | B3 / B4、Q1      |
+| P1.5   | M2 / M3 真实手机扫码与发布                     | 中-高 | 高    | Q1、M1           |
+| P1.5   | Q3 审计 / 限流 / 40109；D3 / D4b loopback 增强 | 中    | 中    | Q2 / D4a         |
+| P2     | K5 / K6 授权全局化与清理                       | 中-高 | 高    | K4               |
+| P2     | R3-B1 / R3-B2 多实例与清理                     | 中-高 | 中    | R3-B0            |
+| P2     | Q4 SSE（可选）                                 | 中    | 中    | Q3、R3-B1        |
+| P2     | admin 策略管理 UI                              | 中    | 中    | R2 后端          |
+| P2     | 小程序端侧安全存储                             | 中    | 中    | B3 / B4          |
 
-## 4. 暂缓与触发条件
+## 4. 取消、暂缓与触发条件
 
-| 项                       | 暂缓原因                           | 触发条件                                 |
-| ------------------------ | ---------------------------------- | ---------------------------------------- |
-| 小程序真实登录（R5）     | 端侧协议/安全存储/设备证明依赖基座 | R1/R2 完成 + 登录路线拍板                |
-| mobile-app 登录          | 同上                               | R1/R2 完成                               |
-| 独立 `sys_permission` 表 | 会引入第二权限真源                 | 菜单权限无法满足、且 Provider 端口已稳定 |
-| ABAC / OpenFGA / Casbin  | 当前 RBAC + 数据权限足够           | 资源分享/组织层级/策略即代码等明确需求   |
-| SSO / OIDC / 外部 IdP    | 单产品单账号域                     | 多产品/企业客户/对外 OpenAPI             |
-| JWT 非对称 + JWKS        | HS256+kid 足够单服务               | 多服务验签/对外暴露公钥需求              |
+| 项                                                                                | 处置                   | 触发条件 / 说明                                                                                   |
+| --------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------- |
+| 微信高级生态（开放平台网站应用 / Web 微信 OAuth / 手机号快速验证 / 微信扫码登录） | **已取消**             | 不恢复；不再新增高级生态入口；基础 openid 模块 / 表 / 绑定 / 小程序 openid 登录保留，默认开关控制 |
+| 微信小程序扫码登录                                                                | **已取消**             | 不恢复；小程序扫码只做 app realm 内                                                               |
+| 小程序 app-user 扫 admin-web                                                      | **不做**               | 跨 realm 会破坏权限模型；要打开必须先做跨 realm 授权模型与所有者书面决策                          |
+| LAN 其他设备 / mDNS / UDP 发现                                                    | 暂缓                   | 只做 Web 发现本机桌面端；未来有明确多设备需求再评估                                               |
+| 独立 `sys_permission` 表                                                          | 暂缓                   | 菜单权限无法满足、且 Provider 端口已稳定                                                          |
+| ABAC / OpenFGA / Casbin                                                           | 暂缓                   | 资源分享 / 组织层级 / 策略即代码等明确需求                                                        |
+| SSO / OIDC / 外部 IdP                                                             | 暂缓                   | 多产品 / 企业客户 / 对外 OpenAPI                                                                  |
+| JWT 非对称 + JWKS                                                                 | 暂缓                   | HS256 + kid 足够单服务；多服务验签 / 对外暴露公钥需求                                             |
+| Q4 SSE                                                                            | 暂缓（非关键路径）     | 轮询 P0 足够；R3-B1 事件总线就绪后再评估                                                          |
+| 账号互联（手机号 ↔ 邮箱合并）                                                     | 暂缓                   | B4 之后按产品需求另立计划；B2 接受同一人两个 app 账号                                             |
+| 小程序端侧安全存储                                                                | 暂缓（不阻塞登录主链） | 先完成 B2–B4；存储方案与小程序运行期能力一起评估                                                  |
 
 ## 5. 未决决策（需所有者拍板）
 
-1. **强制开关切换时点**：staging 观察多久、是否需要一次性清理存量跨端会话。
-2. **JWT 方案**：HS256 + key ring/kid，还是升级 RS256 + JWKS（影响多服务/客户端验签）。
-3. **AT 存储**：纯内存 + 刷新恢复，还是保留 localStorage（影响 XSS 面与刷新体验）。
-4. **CSRF**：SameSite+Origin 足够，还是加 double-submit token/BFF。
-5. **策略管理**：做 admin UI，还是保持 SQL-only（影响运营成本）。
-6. **小程序登录路线**：微信/手机号/OTP/H5 桥的优先级（见登录调研）。
-7. **多实例事件总线**：Redis pub/sub、Streams 还是现有消息队列。
+1. **K2 / K3 / K4 的灰度节奏**：entry → all → default-deny 的观察窗口与回滚阈值。
+2. **admin-mobile 的 CAP 契约扩展**：在 K 中增加显式 override / policy intent 的 owner、reason、
+   过期时间；M0b 在契约落地前保持 blocked。
+3. **桌面固定端口与设备密钥**：ADR 0040 当前是随机端口 loopback 反代；固定端口、设备密钥、
+   summary 签名与降级需要修订 ADR 0040 或补续篇 ADR。
+4. **小程序扫码的 realm 边界**：只做 app realm Web 扫码，还是未来要打开跨 realm 确认；
+   当前默认只做 app realm。
+5. **mobile-app 与 admin-mobile 的壳形态**：同一个 `apps/mobile-app` 按构建形态固定 clientType，
+   还是拆成两个壳；不得把 `mobile-app` 的请求发进 admin 端点。
+6. **app 密码 KDF**：Argon2id（新增 `@node-rs/argon2`）还是 scrypt（零新依赖回退）。
+7. **R3 事件总线与清理保留窗口**：Redis pub/sub、reconcile 兜底、RT / 会话 / 审计的保留周期。
+8. **admin 策略管理 UI 的时点**：R2 后端已可用，UI 是否在最终 Review 前补齐。
+9. **小程序端侧安全存储**：是否在 B3/B4 同批做，还是另立批次。
+10. **真实设备 / Electron 验收责任人**：M2/M3、D2/D4a/D4b 的人工证据由谁在什么环境执行。
 
 ## 6. 里程碑与验收
 
-| 里程碑                | 判据                                                            | 状态   |
-| --------------------- | --------------------------------------------------------------- | ------ |
-| M0 服务端内核         | 登录/刷新/会话/MFA/授权/数据权限主路径闭环；unit+integration 绿 | 已完成 |
-| M1 生产化收口（R1）   | 强制开关可切、AT/CSRF 加固、JWT kid、reuse 按端、CI 门禁        | 进行中 |
-| M2 授权运营（R2）     | 策略 CRUD/UI、权限执行级测试、数据权限边界、OpenAPI 元数据      | 计划   |
-| M3 多实例（R3）       | 跨实例撤销/策略生效、指标、清理任务                             | 计划   |
-| M4 端适配（R4）       | admin/desktop/mobile 的登录/刷新/踢人闭环                       | 计划   |
-| M5 小程序子模块（R5） | 真机登录→刷新→权限→踢人→绝对过期闭环                            | 暂缓   |
+| 里程碑               | 判据                                                                                        | 状态                   |
+| -------------------- | ------------------------------------------------------------------------------------------- | ---------------------- |
+| M0 服务端内核        | 登录 / 刷新 / 会话 / MFA / 授权 / 数据权限主路径闭环；unit + integration 绿                 | 已完成                 |
+| M1 生产化收口（R1）  | 强制开关可切、AT / CSRF 加固、JWT kid、reuse 按端、CI 门禁                                  | 已完成（工作区）       |
+| M2 授权运营（R2）    | 策略 CRUD、权限执行级测试、数据权限边界、OpenAPI 元数据                                     | 批次 A/B 完成；UI 未做 |
+| M3 多实例（R3）      | 跨实例撤销 / 策略生效、指标、清理任务                                                       | B0 完成；B1/B2 未开始  |
+| M4 内核重构（K）     | `AuthContext` / `RealmGuard` / `AuthPolicyService` / 声明式元数据 / EnforceAll              | K0/K1 完成；K2 在途    |
+| M5 app realm 登录    | B2/B3/B4：手机 / 邮箱 OTP、账号密码、小程序 UI、刷新 / 踢人 / 绝对过期闭环                  | 未开始                 |
+| M6 移动端            | admin-mobile / mobile-app 登录、扫码确认、真机矩阵                                          | 未开始                 |
+| M7 自建扫码          | Q0–Q3：QR 端点、Web UI、审计 / 限流 / 40109；小程序 app realm 扫码另列                      | 未开始                 |
+| M8 桌面快捷登录      | H0–H4 / D0–D4b：深链一键登录可用，loopback 探测为增强                                       | 未开始                 |
+| M9 最终集成与 Review | 全端、全登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据的真实集成测试与独立 Review | 未开始                 |
 
 ## 7. 与其他文档的关系
 
-- **为什么/选型**：[Sa-Token 与多端认证权限体系调研](../industry-research/sa-token-auth-system-research.md)、[小程序登录与安全链路调研](../industry-research/miniapp-login-research.md)
-- **执行计划**：[后端多端认证与权限升级计划](../plans/auth-multi-client-upgrade-plan.md)（批次/验收/偏差）
-- **现状审查**：[认证与权限复审（快照）](../review/backend/auth-audit-2026-12-11.md)（基线 `c5763841`，结论按当时保留）
-- **实现细节**：[Auth 手册](../backend/permissions/index.md)（模块地图/真源/流程图/错误码）
-- **留痕**：[夜间任务留痕](../plans/overnight-worklog.md)（提交、门禁、遗留 W-23~W-31）
+- **执行顺序**：[Auth 全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)（批次、依赖、
+  真实验收、回滚、风险）。
+- **内核**：[Auth 内核重构计划](../plans/auth-kernel-refactor-plan.md)。
+- **app realm**：[App realm 登录计划](../plans/auth-app-realm-otp-plan.md)。
+- **扫码 / 快捷登录**：[自建扫码 + 本机桌面端一键登录计划](../plans/self-built-qr-device-login-plan.md)。
+- **生产化 / 授权 / 多实例**：[R1](../plans/auth-r1-production-hardening-plan.md)、
+  [R2](../plans/auth-r2-policy-management-plan.md)、[R3](../plans/auth-r3-multi-instance-observability-plan.md)。
+- **现状审查**：[认证与权限复审（快照）](../review/backend/auth-audit-2026-12-11.md)（结论按当时保留）。
+- **实现细节**：[Auth 手册](../backend/permissions/index.md)（模块地图 / 真源 / 流程图 / 错误码）。
+- **留痕**：[夜间任务留痕](../plans/overnight-worklog.md)。
+- **历史微信文档**：[微信生态接入路线图](../plans/wechat-ecosystem-roadmap.md)、
+  [小程序微信 Auth 子计划](../plans/auth-miniapp-wechat-plan.md)：**高级生态已取消，不再作为路线**；
+  基础 openid 能力保留（默认关闭）。仅保留历史实施与 legacy 代码证据。

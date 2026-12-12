@@ -182,7 +182,44 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 
 - 生产 cookie 默认 `SameSite=Lax`（`secure` + `Domain=.<domain>` 保留）：OAuth 回调是顶层 GET 导航，Lax 仍会带上 `DEVICE_ID`；跨站 POST / iframe / XHR 不再携带认证 cookie。
 - `POST /auth/refresh` 与 `POST /auth/signout` 另挂 `AuthRequestOriginGuard`：`Origin` 优先、缺失回落 `Referer`；两者都缺失（CLI / 原生）放行；命中同源或 `middleware.cors.allowOrigin`（`APP_CORS_ALLOW_ORIGINS` / 生产单源）才放行；`Origin: null` / 非法 URL → 40000。校验发生在 RT 轮换 / 撤销之前，跨站请求不产生副作用。
-- AT 的浏览器存储（localStorage → 内存）与小程序安全存储不在本批，仍是已登记欠账。
+
+**覆盖面核查（2026-12-12，3B）**：判定口径是「只凭浏览器自动携带的 cookie 就能产生副作用，且不要求请求方额外证明持有 AT」的端点。
+
+| 端点                              | 凭据                                | Origin 校验                                  | 结论                                           |
+| --------------------------------- | ----------------------------------- | -------------------------------------------- | ---------------------------------------------- |
+| `POST /auth/refresh`              | `RT_JTI` cookie（浏览器）/ header   | `AuthRequestOriginGuard` + `JwtRefreshGuard` | 已覆盖；跨站请求在轮换前 40000                 |
+| `POST /auth/signout`              | `RT_JTI` cookie（浏览器）/ header   | `AuthRequestOriginGuard` + `JwtRefreshGuard` | 已覆盖；跨站请求在撤销前 40000                 |
+| 四个 MFA verify 入口              | AT（`Authorization` 头，非 cookie） | 不需要                                       | 跨站页面无法让浏览器自动带 `Authorization` 头  |
+| `/system/device/*` / 会话管理端点 | AT + 设备 cookie                    | 不需要（有 AT 这一层）                       | 副作用需要显式持有 AT，不属于「仅 cookie」面   |
+| `POST /system/device/initial`     | `DEVICE_ID` cookie 幂等             | 不需要                                       | 只登记设备、不产生会话；已有设备行不会跨站撤销 |
+
+**结论：不引入 double-submit token（D-5）**。理由：
+
+1. AT 当前只存内存（localStorage / sessionStorage 都不落），XSS 能偷到 AT 的窗口是页面生命周期内；CSRF 的威胁模型是「跨站自动带 cookie」，两者不重叠。
+2. 会进浏览器的认证 cookie 全部 `SameSite=Lax`，唯一能产生副作用的两个 cookie-only 端点另有 Origin 闸，跨站请求在副作用前就失败（用例：`refresh-rotation.api-spec.ts` 的跨站 refresh / signout → 40000，RT 行保持现役）。
+3. 引入 double-submit 需要新的 token 下发 / 轮换 / 失败语义与 admin / miniapp 客户端改造，ROI 低于「Lax + Origin + AT 内存化」的组合。
+
+**重新评估的触发条件**：放宽 cookie 到 `SameSite=None`、出现跨站嵌入（iframe / 第三方回调）直接产生副作用的场景、或新增「只凭 cookie 就能写」的端点。触发时再按「双提交 token + 端点清单 + 失败码」立项，而不是先加一个没有消费方的 token。
+
+> admin 的 AT / sessionKey 存储边界见 [Token 与会话](./token-session.md) 的「端侧凭据存储」；本页只负责请求侧闸门。
+
+### 5.7 限流 / 锁定阈值速查 {#thresholds}
+
+> 表里的「值」是**内置默认值**；OTP / 登录限流 / 风控的生效值以 DB 设置（`app_settings`，经 `AppTechCacheAppSettingsService` 读取）为准。改阈值改一处真源，不要在部署文档里抄第二份。
+
+| 面                 | 默认值 / 键                                                                     | 真源（实现位置）                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| OTP 发码           | `sendLimit` / `sendTtl`（每 `identifier:ip`）                                   | `apps/server/libs/cache/src/service/appSettings.cache.ts` 默认值 → `apps/server/libs/auth/src/modules/otp/otp.setting.service.ts`     |
+| OTP 验码           | `verifyFigure` / `verifyTtl`                                                    | 同上；`otp.service.ts` 消费                                                                                                           |
+| 登录入口动态限流   | `loginLimit` / `loginTtl`（每 IP）                                              | `apps/server/libs/const/src/app/setting.ts` 键类型 + `appSettings.cache.ts` 默认值；`ThrottlerGuard` 消费                             |
+| 失败登录临时封 IP  | `thresholds.failedLogin.threshold` / `ttl.failedLogin` / `ttl.ipTempBan`        | `apps/server/libs/security/src/risk/risk.config.service.ts`；写入 `apps/server/libs/security/src/risk/modules/failedLogin.service.ts` |
+| RT 重用宽限        | `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）                                     | `apps/server/libs/config/src/modules/auth.config.ts`；`refresh` 链消费                                                                |
+| 会话绝对上限       | `AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN` / `AUTH_DEFAULT_ABSOLUTE_TTL_APP`             | 同上；DB `auth_client_policy.absolute_ttl` 优先                                                                                       |
+| 设备信任期         | `AUTH_DEVICE_TRUST_DAYS`（默认 30 天）                                          | 同上；`sys_user_device.trusted_expired_at`                                                                                            |
+| 敏感操作授权       | `EXPIRY_SECONDS`（15 分钟，设备级）                                             | `apps/server/libs/security/src/sensitive/sensitive.service.ts`                                                                        |
+| 签名时间窗 / nonce | 5 分钟 / 一次性（`SET NX EX`）                                                  | `apps/server/libs/guards/src/guards/sign.guard.ts` + `apps/server/libs/security/src/sign`                                             |
+| CAP 凭据缓存       | `min(ttl, 20min)`                                                               | `apps/server/libs/guards/src/guards/cap.guard.ts`                                                                                     |
+| 全端 / 按 sid 撤销 | 无固定上限；受 `AUTH_CLIENT_MAX_SESSIONS` / `AUTH_CLIENT_ON_NEW_LOGIN` 策略约束 | `apps/server/libs/auth/src/modules/session/**` + `auth_client_policy`                                                                 |
 
 ## 6. 失败模式与错误码 {#errors}
 

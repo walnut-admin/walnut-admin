@@ -407,6 +407,55 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '后端多端认证与权限升级计划',
           link: '/content/plans/auth-multi-client-upgrade-plan',
         },
+        {
+          text: 'Auth R1 生产化收口实施计划',
+          link: '/content/plans/auth-r1-production-hardening-plan',
+        },
+        {
+          text: 'Auth R2 授权与策略管理计划',
+          link: '/content/plans/auth-r2-policy-management-plan',
+        },
+        {
+          text: 'Auth R3 运维观测与多实例计划',
+          link: '/content/plans/auth-r3-multi-instance-observability-plan',
+        },
+        {
+          text: '小程序微信 Auth 子模块实施计划',
+          link: '/content/plans/auth-miniapp-wechat-plan',
+        },
+        {
+          text: 'App realm 登录（密码 + 手机/邮箱 OTP）计划',
+          link: '/content/plans/auth-app-realm-otp-plan',
+        },
+        {
+          text: 'Auth 内核重构计划 K0–K6',
+          link: '/content/plans/auth-kernel-refactor-plan',
+        },
+        {
+          text: 'Auth 全链路交付路线图（2026-12-12）',
+          link: '/content/plans/auth-full-chain-delivery-roadmap',
+        },
+        {
+          text: 'Auth 全链路执行清单（2026-12-12）',
+          link: '/content/plans/auth-full-chain-execution-plan',
+        },
+        {
+          text: 'Auth 模块组织与文档体系梳理计划',
+          link: '/content/plans/auth-module-organization-docs-plan',
+        },
+        {
+          text: '微信生态接入现状评估（2026-12）',
+          link: '/content/plans/wechat-ecosystem-integration-assessment',
+        },
+        { text: '微信生态接入路线图（2026-12）', link: '/content/plans/wechat-ecosystem-roadmap' },
+        {
+          text: '自建扫码/设备发现仓库评估（2026-12）',
+          link: '/content/plans/self-built-qr-device-login-repo-assessment',
+        },
+        {
+          text: '自建扫码 + 本机桌面端一键登录计划（2026-12）',
+          link: '/content/plans/self-built-qr-device-login-plan',
+        },
         { text: 'PostgreSQL 迁移 Phase 2', link: '/content/plans/postgres-migration-phase2' },
         {
           text: 'PostgreSQL 迁移 Phase 3 计划',
@@ -509,6 +558,34 @@ const sidebar: DefaultTheme.Sidebar = {
           text: 'Sa-Token 与多端认证权限调研（2026-12）',
           link: '/content/industry-research/sa-token-auth-system-research',
         },
+        {
+          text: '多账号域/端类型/会话/授权收口调研（2026-12）',
+          link: '/content/industry-research/auth-enforcement-architecture-research',
+        },
+        {
+          text: '微信小程序快捷登录最新调研（2026-12）',
+          link: '/content/industry-research/wechat-miniapp-login-latest-research',
+        },
+        {
+          text: 'Web/PC 微信快捷登录与二维码调研（2026-12，历史）',
+          link: '/content/industry-research/wechat-web-pc-qr-login-research',
+        },
+        {
+          text: '自建扫码登录调研（2026-12）',
+          link: '/content/industry-research/self-built-qr-login-research',
+        },
+        {
+          text: 'Web 发现本机桌面端一键登录调研（2026-12）',
+          link: '/content/industry-research/nearby-device-one-click-login-research',
+        },
+        {
+          text: '小程序无 WASM 密码登录调研（2026-12）',
+          link: '/content/industry-research/miniapp-password-login-without-wasm-research',
+        },
+        {
+          text: '扫码抗截图 / 抗翻拍调研（2026-12）',
+          link: '/content/industry-research/qr-screenshot-photo-protection-research',
+        },
       ],
     },
     {
@@ -590,6 +667,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '章节总览', link: '/content/backend/permissions/' },
         { text: '登录与账号域', link: '/content/backend/permissions/login-account' },
         { text: 'Token 与会话', link: '/content/backend/permissions/token-session' },
+        { text: '错误码目录', link: '/content/backend/permissions/error-codes' },
         {
           text: '数据库与接口变更',
           link: '/content/backend/permissions/database-and-api-changes',
@@ -599,6 +677,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '授权', link: '/content/backend/permissions/authorization' },
         { text: '数据权限', link: '/content/backend/permissions/data-scope' },
         { text: '审计与指标', link: '/content/backend/permissions/audit-metrics' },
+        { text: '运维 Runbook', link: '/content/backend/permissions/runbook' },
         {
           text: '测试与故障排查',
           link: '/content/backend/permissions/testing-troubleshooting',
@@ -620,6 +699,14 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '认证与权限复审（2026-12-11 快照）',
           link: '/content/review/backend/auth-audit-2026-12-11',
+        },
+        {
+          text: 'Auth 判定点架构测绘（2026-12-12）',
+          link: '/content/review/backend/auth-enforcement-architecture-review',
+        },
+        {
+          text: '认证权限反复 review 的根因',
+          link: '/content/review/backend/auth-repeated-findings-root-cause',
         },
       ],
     },

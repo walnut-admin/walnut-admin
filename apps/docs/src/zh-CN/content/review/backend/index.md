@@ -3,7 +3,7 @@
 > 主导：lead ｜ 执行：4 个并行 review sub agent（DOC 接口文档 / ARCH 架构 / CQ 代码质量 / SEC 安全）
 > 范围：`apps/server` 全量 —— apps/api 组合根 + apps/worker/cli + 34 个内部 lib + deploy 配置（共 47 controller / 133 module / 195 OpenAPI operations）
 > 方法：纯白盒静态 review（只读；未起服务、未连库、未改任何源码）；判据 = `apps/server/AGENTS.md` + backend 规范五篇 + ADR 0022
-> 明细报告（同目录）：[api-catalog.md](api-catalog.md) · [api-docs-findings.md](api-docs-findings.md) · [architecture.md](architecture.md) · [code-quality.md](code-quality.md) · [security.md](security.md) · [auth-permission-audit.md](auth-permission-audit.md) · [auth-audit-2026-12-11.md](auth-audit-2026-12-11.md)
+> 明细报告（同目录）：[api-catalog.md](api-catalog.md) · [api-docs-findings.md](api-docs-findings.md) · [architecture.md](architecture.md) · [code-quality.md](code-quality.md) · [security.md](security.md) · [auth-permission-audit.md](auth-permission-audit.md) · [auth-audit-2026-12-11.md](auth-audit-2026-12-11.md) · [auth-enforcement-architecture-review.md](auth-enforcement-architecture-review.md) · [auth-repeated-findings-root-cause.md](auth-repeated-findings-root-cause.md)
 > 本文件 = 去重合并后的统一问题清单 + 分批实施计划 + 待用户裁决。原始编号 → 统一编号映射见附录 A。
 >
 > 📦 **迁入说明（2026-11）**：本文与同目录的另外几份明细报告原在 `apps/server` 的 `review/` 目录，
