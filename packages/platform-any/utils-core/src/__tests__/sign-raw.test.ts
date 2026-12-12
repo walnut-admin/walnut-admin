@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildSignRaw, MINIAPP_SIGN_UA, splitPathAndQuery, stripApiPrefix } from '../sign-raw'
+import {
+  ADMIN_MOBILE_SIGN_UA,
+  buildSignRaw,
+  MINIAPP_SIGN_UA,
+  splitPathAndQuery,
+  stripApiPrefix,
+} from '../sign-raw'
 
 /**
  * fixture 一致性测试：期望串取自上收前**两端现行实现**在同一组输入上的逐字节产出
@@ -157,6 +163,24 @@ describe('miniapp 签名 UA 固定段（MINIAPP_SIGN_UA）', () => {
       }),
     ).toBe(
       'POST|/auth/wechat/status|a=1|timestamp=1767225600123|nonce=0123456789abcdef0123456789abcdef|ua=walnut-miniapp',
+    )
+  })
+})
+
+describe('admin-mobile 签名 UA 固定段（ADMIN_MOBILE_SIGN_UA）', () => {
+  it('是固定值，且与 miniapp 通道不同源', () => {
+    expect(ADMIN_MOBILE_SIGN_UA).toBe('walnut-admin-mobile')
+    expect(ADMIN_MOBILE_SIGN_UA).not.toBe(MINIAPP_SIGN_UA)
+    expect(
+      buildSignRaw({
+        method: 'GET',
+        path: '/auth/permissions',
+        timestamp: 1767225600123,
+        nonce: '0123456789abcdef0123456789abcdef',
+        ua: ADMIN_MOBILE_SIGN_UA,
+      }),
+    ).toBe(
+      'GET|/auth/permissions||timestamp=1767225600123|nonce=0123456789abcdef0123456789abcdef|ua=walnut-admin-mobile',
     )
   })
 })

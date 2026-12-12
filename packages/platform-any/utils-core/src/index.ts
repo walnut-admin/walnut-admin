@@ -40,7 +40,13 @@ export { objectToPaths, pathsToObject } from './object-paths'
 export type { ObjectToPathsOptions, PathRecord } from './object-paths'
 
 // 签名原文构造（双端逐字节同源）
-export { buildSignRaw, MINIAPP_SIGN_UA, splitPathAndQuery, stripApiPrefix } from './sign-raw'
+export {
+  ADMIN_MOBILE_SIGN_UA,
+  buildSignRaw,
+  MINIAPP_SIGN_UA,
+  splitPathAndQuery,
+  stripApiPrefix,
+} from './sign-raw'
 export type { SignRawParts } from './sign-raw'
 
 // 前端过渡名（web 动效层与小程序共用同一份清单，上收）

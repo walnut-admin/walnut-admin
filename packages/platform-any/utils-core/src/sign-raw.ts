@@ -38,6 +38,18 @@ export interface SignRawParts {
 export const MINIAPP_SIGN_UA = 'walnut-miniapp'
 
 /**
+ * admin-mobile（管理员 APP）签名通道的固定 UA 段。
+ *
+ * 与 `MINIAPP_SIGN_UA` 同理由：原生 WebView 的网络 UA 随系统 / 壳版本漂移，放进
+ * raw 会让客户端与服务端算不出同一份原文。签名密钥已绑定用户 / 设备 / 会话，
+ * UA 不构成额外安全边界 —— 双端固定传本常量即可。
+ *
+ * **不要**把它与 `MINIAPP_SIGN_UA` 混用：两个端各自走独立的 per-session signKey
+ * 通道（Redis 前缀不同），UA 漂移会让其中一端全量 40112。
+ */
+export const ADMIN_MOBILE_SIGN_UA = 'walnut-admin-mobile'
+
+/**
  * @description 拆分 `url` 为 path + query 原文（不做解码/重新编码）。
  * 无 `?` 时 `query` 为 `undefined`；以 `?` 结尾时 `query` 为 `''`（保留尾随问号语义）。
  */
