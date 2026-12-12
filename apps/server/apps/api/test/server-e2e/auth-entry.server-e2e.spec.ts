@@ -58,7 +58,7 @@ describe.skipIf(!IS_ENTRY)('server-e2e entry（AUTH_ADMISSION_MODE=entry）', ()
     console.log(`[server-e2e][entry] observed codes: ${JSON.stringify(observed)}`)
   })
 
-  it('device initial 是非 entry Public：非法 x-client-type 仍返回 20000', async () => {
+  it('device initial 是非 entry Public：非法 x-client-type 统一 40099（RealmGuard）', async () => {
     const response = await api.request({
       method: 'POST',
       path: '/system/device/initial',
@@ -75,8 +75,10 @@ describe.skipIf(!IS_ENTRY)('server-e2e entry（AUTH_ADMISSION_MODE=entry）', ()
     const code = codeOf(response)
     observed['device.initial.invalid'] = code
 
+    // malformed 声明先于端点准入：非 entry Public 也不再放行。
+    // 统一异常壳仍是 HTTP 200 + body.code。
     expect(response.status).toBe(200)
-    expect(code).toBe(20000)
+    expect(code).toBe(40099)
   })
 
   it('opaque login/start + miniapp → 40122（entry 跨 realm 拒绝）', async () => {
@@ -168,15 +170,17 @@ describe.skipIf(!IS_ENTRY)('server-e2e entry（AUTH_ADMISSION_MODE=entry）', ()
     expect([40122, 40099]).not.toContain(code)
   })
 
-  it('refresh + bogus（无 RT）→ 不被 RealmGuard entry 消费', async () => {
+  it('refresh + bogus（无 RT）→ 40099（非法声明在准入前被拒）', async () => {
     const response = await api.anon('POST', '/auth/refresh', undefined, {
       'x-client-type': 'bogus',
     })
     const code = codeOf(response)
     observed['refresh.bogus.no-rt'] = code
 
-    // refresh 的消费者不是 RealmGuard entry：允许 40101/40102/40109 等 RT 闸结果
-    expect([40099, 40122]).not.toContain(code)
+    // 非法声明先于 refresh 的任何 RT 闸：不再进入 refresh 消费者。
+    // 统一异常壳仍是 HTTP 200 + body.code。
+    expect(response.status).toBe(200)
+    expect(code).toBe(40099)
   })
 
   it('admin-web OPAQUE 登录仍成功 → 20000，AT ct=admin-web（零回归）', async () => {

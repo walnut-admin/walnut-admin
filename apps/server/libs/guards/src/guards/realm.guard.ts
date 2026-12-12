@@ -16,12 +16,12 @@ import { AuthMetricsService } from '@walnut-server/observability'
 
 /**
  * 准入守卫（JWT 之后 / post-auth Risk/CAP 之前），只做 realm / clientType 准入。
- * - 匿名 `@AuthFlow('login')` 入口：K2 起由本 guard 执行 40099 / 40122（K4 删除
- *   controller / strategy 手写断言后，这里是唯一 owner；observe 不回滚既有入口校验）。
+ * - 非法声明（`valid=false` 且有原始串）是 malformed request：无论 admission mode /
+ *   是否已登录一律先 40099（K4 删除 controller 预解析后本 guard 是唯一 owner）。
+ * - 匿名 `@AuthFlow('login')` 入口：K2 起由本 guard 执行 40122（observe 不回滚既有校验）。
  * - 已认证访问：`all`（及 K5 的 `default-deny`）执行 `evaluateAccess`；40121 仍受旧开关
- *   kill switch 约束（切 0 只记 would_deny），40122 由端点 metadata 产生。
+ *   kill switch 约束（切 0 只记 would_deny），40122 由端点 metadata 产生。只读 `req.auth`。
  * - `all` 缺元数据只记 `metadata_missing` 放行；`default-deny` 才 40122（K5）。
- * 只读 `req.auth`，不读 `request.user`。
  */
 @Injectable()
 export class WalnutAdminGuardRealm implements CanActivate {
@@ -52,8 +52,18 @@ export class WalnutAdminGuardRealm implements CanActivate {
       return true
     }
 
-    const metadata = this.readMetadata(context)
     const stage = auth.subject === null ? 'entry' : 'access'
+
+    // malformed request 先于任何准入判定：非法 `clientType` 不允许被静默回落成
+    // admin-web（K4 删除 controller 预解析后的唯一 owner）。这里不看 admission mode，
+    // 也不看是否已登录 —— 已认证请求同样在消费 RT/ticket 之前失败。
+    if (auth.declaration.valid === false && auth.declaration.raw !== null) {
+      const decision = { allow: false, code: 40099 as const }
+      this.recordDecision(stage, 'declaration_invalid', decision, auth.requestId, 'deny')
+      throw this.toException(decision.code)
+    }
+
+    const metadata = this.readMetadata(context)
     const mode = this.authPolicyService.getAdmissionMode()
     const isAnonymous = auth.subject === null
 

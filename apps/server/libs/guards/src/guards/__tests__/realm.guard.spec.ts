@@ -166,6 +166,97 @@ function createMetrics() {
   return { metrics, authMetrics: new AuthMetricsService(metrics) }
 }
 
+describe('realm guard（K4 修正）：非法声明是 malformed request，先于一切准入拒绝', () => {
+  it('observe + 已登录 + 非法声明 → 40099（不再静默回落 admin-web）', async () => {
+    const { metrics, authMetrics } = createMetrics()
+    const { guard, context } = createGuard({
+      auth: buildAuth({ declarationValid: false }),
+      mode: 'observe',
+      metrics: authMetrics,
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRequestDataError,
+    )
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionObserve)).toEqual([
+      expect.objectContaining({
+        labels: { stage: 'access', reason: 'declaration_invalid', decision: 'deny' },
+        value: 1,
+      }),
+    ])
+  })
+
+  it('entry + 已登录 + 非法声明 → 40099（entry 只 enforce access 也不放行 malformed）', async () => {
+    const { guard, context } = createGuard({
+      auth: buildAuth({ declarationValid: false }),
+      mode: 'entry',
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRequestDataError,
+    )
+  })
+
+  it('all + 已登录 + 非法声明 → 40099', async () => {
+    const { metrics, authMetrics } = createMetrics()
+    const { guard, context } = createGuard({
+      auth: buildAuth({ declarationValid: false }),
+      metadata: {
+        [WalnutAdminConstDecoratorAuthMetadataKey.REALM]: ['admin'],
+      },
+      mode: 'all',
+      metrics: authMetrics,
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRequestDataError,
+    )
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionObserve)).toEqual([
+      expect.objectContaining({
+        labels: { stage: 'access', reason: 'declaration_invalid', decision: 'deny' },
+        value: 1,
+      }),
+    ])
+  })
+
+  it('default-deny + 已登录 + 非法声明 → 40099（不是 40122）', async () => {
+    const { guard, context } = createGuard({
+      auth: buildAuth({ declarationValid: false }),
+      mode: 'default-deny',
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRequestDataError,
+    )
+  })
+
+  it('已认证 + 合法声明：行为不变（admin 端点 allow）', async () => {
+    const { metrics, authMetrics } = createMetrics()
+    const { guard, context } = createGuard({
+      auth: buildAuth({ declarationClientType: 'admin-web' }),
+      metadata: {
+        [WalnutAdminConstDecoratorAuthMetadataKey.REALM]: ['admin'],
+        [WalnutAdminConstDecoratorAuthMetadataKey.CLIENT_TYPE]: ['admin-web'],
+      },
+      mode: 'all',
+      metrics: authMetrics,
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
+  })
+
+  it('已认证 + 无声明：行为不变（metadata 缺失按 K4 口径放行）', async () => {
+    const { guard, context } = createGuard({
+      auth: buildAuth({}),
+      mode: 'all',
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+  })
+})
+
 describe('realm guard（observe）：无上下文 / 匿名 / 缺元数据都放行', () => {
   it('没有 req.auth → return true，只记 context_missing + would_deny(40101)', async () => {
     const { metrics, authMetrics } = createMetrics()
@@ -553,7 +644,7 @@ describe('realm guard（K2 entry）：只对 @AuthFlow(login) 的匿名入口 en
     ])
   })
 
-  it('非 @AuthFlow 的 Public（device/initial、cap、sign、lang）保持 observe', async () => {
+  it('非 @AuthFlow 的 Public（device/initial、cap、sign、lang）非法声明 → 40099', async () => {
     const { metrics, authMetrics } = createMetrics()
     const { guard, context } = createGuard({
       auth: buildAuth({ withSubject: false, declarationValid: false }),
@@ -564,12 +655,14 @@ describe('realm guard（K2 entry）：只对 @AuthFlow(login) 的匿名入口 en
       metrics: authMetrics,
     })
 
-    await expect(guard.canActivate(context)).resolves.toBe(true)
-    // 非 @AuthFlow 的 Public 不消费声明：连 40099 都不判（not_auth_flow），只记 allow。
+    // K4 修正：非法声明不再区分端点是否消费声明 —— malformed request 一律先 40099。
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRequestDataError,
+    )
     expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
     expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionObserve)).toEqual([
       expect.objectContaining({
-        labels: { stage: 'entry', reason: 'not_auth_flow', decision: 'allow' },
+        labels: { stage: 'entry', reason: 'declaration_invalid', decision: 'deny' },
         value: 1,
       }),
     ])
@@ -753,7 +846,7 @@ describe('realm guard（K4 all）：已认证请求 enforce evaluateAccess', () 
     expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
   })
 
-  it('匿名非 @AuthFlow Public：all 下仍不消费声明（非法声明不 40099）', async () => {
+  it('匿名非 @AuthFlow Public：all 下非法声明同样 40099（单一 owner）', async () => {
     const { metrics, authMetrics } = createMetrics()
     const { guard, context } = createGuard({
       auth: buildAuth({ withSubject: false, declarationValid: false }),
@@ -764,8 +857,16 @@ describe('realm guard（K4 all）：已认证请求 enforce evaluateAccess', () 
       metrics: authMetrics,
     })
 
-    await expect(guard.canActivate(context)).resolves.toBe(true)
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRequestDataError,
+    )
     expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionObserve)).toEqual([
+      expect.objectContaining({
+        labels: { stage: 'entry', reason: 'declaration_invalid', decision: 'deny' },
+        value: 1,
+      }),
+    ])
   })
 
   it('default-deny：缺元数据的已认证请求 → 40122（K5 语义，all 不 fail-closed）', async () => {

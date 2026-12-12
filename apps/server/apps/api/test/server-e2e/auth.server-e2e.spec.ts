@@ -116,7 +116,7 @@ describe('server-e2e smoke（真实子进程 + 真实 HTTP）', () => {
     expect(runKeys).toBeGreaterThan(0)
   })
 
-  it('k1 硬 observe：非法 x-client-type 不改变非登录端点的成功路径', async () => {
+  it('非法 x-client-type 在非登录端点同样由 RealmGuard 统一 40099（不静默降级）', async () => {
     const response = await api.request({
       method: 'POST',
       path: '/system/device/initial',
@@ -128,9 +128,10 @@ describe('server-e2e smoke（真实子进程 + 真实 HTTP）', () => {
     })
     const body = response.body as { code: number; msg?: string }
 
-    // 当前 K1 的行为是「只记录、不拒绝」。K2 上线后这里会变化 —— 改断言时同步 K2 口径。
+    // 非法声明是 malformed request：无论 admission mode / 是否已登录，RealmGuard
+    // 都在准入前拒绝，不再按 admin-web 回落。统一异常壳仍是 HTTP 200 + body.code。
     expect(response.status).toBe(200)
-    expect(body.code).toBe(20000)
+    expect(body.code).toBe(40099)
   })
 
   it('k0：登录入口的非法 x-client-type 仍受控 40099（不静默降级）', async () => {
