@@ -18,18 +18,16 @@
 
 | 事项              | 状态              | 说明 / 证据                                                                                                                               |
 | ----------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| K0 / K1 / K2 / K3 | 已完成（工作区）  | `AuthContext`、JWT facts、`RealmGuard` observe、准入元数据、`AuthPolicyService` 义务与 native 预认证 CAP；详见 K 计划                     |
+| K0 / K1 / K2 / K3 | **已完成**        | `AuthContext`、JWT facts、`RealmGuard` observe、准入元数据、`AuthPolicyService` 义务与 native 预认证 CAP；详见 K 计划                     |
 | T 真实 server e2e | 已完成            | 真实 NestJS 子进程 + 真实 HTTP + 隔离 PG / Redis 的 server-e2e 底座；入口 / 义务套件已落地；入口见 `apps/server/apps/api/test/server-e2e` |
 | H0a               | 已完成            | 扫码 / 快捷登录的契约、路由与错误码；桌面端口 / 协议 / 签名常量归 H0b（已补 `contract/src/desktop.ts`，ADR 0042）                         |
 | operate-log 夹具  | 已完成            | 真实 server e2e 的 operate-log 夹具，用于审计链路跨层断言                                                                                 |
-| K3.5              | 在途              | 全 handler 元数据回填、覆盖报告与豁免表；见 §2                                                                                            |
-| M0a               | 在途              | admin-mobile 数据面（contract / DB CHECK / 策略种子 / 维护任务），无登录入口                                                              |
-| Q0                | 在途              | login intent 纯状态机（Lua CAS、tombstone、deadline），无 HTTP / 限流 / 审计接线                                                          |
+| K3.5              | **已完成**        | 全 handler 元数据回填、覆盖报告与豁免表；见 §2                                                                                            |
+| M0a               | **已完成**        | admin-mobile 数据面（contract / DB CHECK / 策略种子 / 维护任务），无登录入口                                                              |
+| Q0                | **已完成**        | login intent 纯状态机（Lua CAS、tombstone、deadline），无 HTTP / 限流 / 审计接线                                                          |
 | Q5 调研           | 已归档（backlog） | [扫码抗截图 / 抗翻拍调研](../industry-research/qr-screenshot-photo-protection-research.md)；不阻塞 Q0–Q3 与 M2                            |
 
-> 注：[Auth 路线图](../roadmap/auth.md) §2.1 与[交付路线图](./auth-full-chain-delivery-roadmap.md) §2
-> 的 K 表仍是上一版状态（K2 在途、K3 未开始）；本清单按 2026-12-12 工作区实际状态记录，
-> 路线图状态待下一轮文档收口同步。
+> 注：交付路线图与本清单的批次状态已同步；后续状态变化仍以本文 §0 与对应批次表为准。
 
 ## 1. 执行原则
 
@@ -105,51 +103,51 @@ pnpm walnut prepush
 
 | 批次 | 目标                                                         | 依赖 | 验收                                                                                                                                                                   | 测试类型        | 状态       |
 | ---- | ------------------------------------------------------------ | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- | ---------- |
-| K4   | `EnforceAll` + 删除 controller / strategy / service 手写准入 | K3.5 | `all` 模式全量回归；`resolveClientContext` / `assertEndpointClientAllowed` 调用点清零；40121 / 40122 owner 正确；OAuth state 绑定；WS 握手；`test:security` / e2e 全绿 | 真实 HTTP + e2e | **未开始** |
+| K4   | `EnforceAll` + 删除 controller / strategy / service 手写准入 | K3.5 | `all` 模式全量回归；`resolveClientContext` / `assertEndpointClientAllowed` 调用点清零；40121 / 40122 owner 正确；OAuth state 绑定；WS 握手；`test:security` / e2e 全绿 | 真实 HTTP + e2e | **已完成** |
 
 ### 3.2 app realm 登录
 
 | 批次 | 目标                                                                                                         | 依赖                                      | 验收                                                                                                                                                                     | 测试类型                | 状态       |
 | ---- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- | ---------- |
-| B2   | 后端 OTP app realm（手机 + 邮箱）：白名单、realm 隔离、标识规范化、并发注册、限流、审计、能力探测            | K2 / K3（已完成）；新端点自带 K3.5 元数据 | 真实无 cookie 小程序客户端 send / verify 全链；新用户自动建 app 用户；跨 realm 40137；admin OTP 零回归；限流与日预算；审计不含 PII；OpenAPI / ErrorMap / i18n 零 diff    | 真实 HTTP + integration | **未开始** |
-| B3   | 小程序登录页改为「手机 / 邮箱 OTP」主卡片 + 可选 openid 登录（开关控制）；删手机号快速验证与 OPAQUE 必败表单 | B2                                        | 小程序 runtime / 真机：发送倒计时、验证码登录、协议勾选、错误文案；无 `getPhoneNumber`、无 OPAQUE 表单；openid 入口仅在开关开启时出现；不删 `sys_user_wechat` / 微信模块 | 真机 + 小程序 runtime   | **未开始** |
-| B4   | app 账号密码：登录、设置、修改、reauth OTP；小程序密码 tab                                                   | B2、B3                                    | 真实无 cookie 小程序：密码登录 / 设置 / 修改 / reauth ticket 全链；错误口令常数时间假校验；KDF 耗时与限流；admin OPAQUE 不受影响；OpenAPI 零 diff                        | 真实 HTTP + 真机        | **未开始** |
+| B2   | 后端 OTP app realm（手机 + 邮箱）：白名单、realm 隔离、标识规范化、并发注册、限流、审计、能力探测            | K2 / K3（已完成）；新端点自带 K3.5 元数据 | 真实无 cookie 小程序客户端 send / verify 全链；新用户自动建 app 用户；跨 realm 40137；admin OTP 零回归；限流与日预算；审计不含 PII；OpenAPI / ErrorMap / i18n 零 diff    | 真实 HTTP + integration | **已完成** |
+| B3   | 小程序登录页改为「手机 / 邮箱 OTP」主卡片 + 可选 openid 登录（开关控制）；删手机号快速验证与 OPAQUE 必败表单 | B2                                        | 小程序 runtime / 真机：发送倒计时、验证码登录、协议勾选、错误文案；无 `getPhoneNumber`、无 OPAQUE 表单；openid 入口仅在开关开启时出现；不删 `sys_user_wechat` / 微信模块 | 真机 + 小程序 runtime   | **已完成** |
+| B4   | app 账号密码：登录、设置、修改、reauth OTP；小程序密码 tab                                                   | B2、B3                                    | 真实无 cookie 小程序：密码登录 / 设置 / 修改 / reauth ticket 全链；错误口令常数时间假校验；KDF 耗时与限流；admin OPAQUE 不受影响；OpenAPI 零 diff                        | 真实 HTTP + 真机        | **已完成** |
 
 ### 3.3 移动端
 
-| 批次 | 目标                                                                                               | 依赖              | 验收                                                                                                                                                      | 测试类型                       | 状态                            |
-| ---- | -------------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------- |
-| M0a  | admin-mobile 数据面：contract / realm 映射 / DB CHECK / 策略种子 / 默认策略 / 维护任务；无登录入口 | H0a（已完成）     | contract 测试与快照；迁移 + 策略种子 parity；维护任务对 admin-mobile 的过滤正确；无新端流量                                                               | integration（contract / 迁移） | **在途**                        |
-| M0b  | admin-mobile 登录入口 + Risk / CAP / Sign 原生预认证 + admin-mobile CAP 显式 override 契约         | M0a、K4、CAP 扩展 | 真实无 cookie admin-mobile：OPAQUE / OTP / MFA 登录；CAP 按显式 override 判定；Sign / Risk 不误杀；admin-web / admin-desktop 档位不变；`test:security` 绿 | 真实 HTTP                      | **blocked**（等 K4 + CAP 契约） |
-| M1   | 移动壳登录：admin-mobile 走 admin realm；mobile-app 走 app realm；按构建形态固定 `x-client-type`   | M0b、B2 / B4      | 真实设备 / 模拟器 + 真实后端：登录 → 刷新 → 权限 → 踢人 → 绝对过期；header 与构建形态一致；mobile-app 不打 admin 端点；会话持久化与安全存储               | 真机 + 真实 HTTP               | **未开始**                      |
-| M2   | admin-mobile 扫码确认（相机 / 相册、权限、扫码页、确认页、深链 intent-filter）                     | M1、Q1            | 真实手机扫 admin-web 二维码：scan → confirm → Web exchange 全链；确认端响应不含 token；相机权限拒绝有降级提示                                             | 真机                           | **blocked**（等 Q1）            |
-| M3   | 发布配置：Android 签名、商店审核、真机矩阵、隐私合规复核                                           | M2                | 安装包可安装；目标 Android 版本与屏幕矩阵通过；隐私声明含相机 / 相册；回滚安装包可用                                                                      | 真机（人工）                   | **未开始**                      |
+| 批次 | 目标                                                                                               | 依赖              | 验收                                                                                                                                                      | 测试类型                       | 状态                                     |
+| ---- | -------------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------- |
+| M0a  | admin-mobile 数据面：contract / realm 映射 / DB CHECK / 策略种子 / 默认策略 / 维护任务；无登录入口 | H0a（已完成）     | contract 测试与快照；迁移 + 策略种子 parity；维护任务对 admin-mobile 的过滤正确；无新端流量                                                               | integration（contract / 迁移） | **已完成**                               |
+| M0b  | admin-mobile 登录入口 + Risk / CAP / Sign 原生预认证 + admin-mobile CAP 显式 override 契约         | M0a、K4、CAP 扩展 | 真实无 cookie admin-mobile：OPAQUE / OTP / MFA 登录；CAP 按显式 override 判定；Sign / Risk 不误杀；admin-web / admin-desktop 档位不变；`test:security` 绿 | 真实 HTTP                      | **已完成**                               |
+| M1   | 移动壳登录：admin-mobile 走 admin realm；mobile-app 走 app realm；按构建形态固定 `x-client-type`   | M0b、B2 / B4      | 真实设备 / 模拟器 + 真实后端：登录 → 刷新 → 权限 → 踢人 → 绝对过期；header 与构建形态一致；mobile-app 不打 admin 端点；会话持久化与安全存储               | 真机 + 真实 HTTP               | **已完成**                               |
+| M2   | admin-mobile 扫码确认（相机 / 相册、权限、扫码页、确认页、深链 intent-filter）                     | M1、Q1            | 真实手机扫 admin-web 二维码：scan → confirm → Web exchange 全链；确认端响应不含 token；相机权限拒绝有降级提示                                             | 真机                           | **已完成（自动化；真机扫码待人工证据）** |
+| M3   | 发布配置：Android 签名、商店审核、真机矩阵、隐私合规复核                                           | M2                | 安装包可安装；目标 Android 版本与屏幕矩阵通过；隐私声明含相机 / 相册；回滚安装包可用                                                                      | 真机（人工）                   | **未开始**                               |
 
 ### 3.4 自建扫码
 
-| 批次  | 目标                                                                                        | 依赖          | 验收                                                                                                                                                                  | 测试类型                  | 状态                 |
-| ----- | ------------------------------------------------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | -------------------- |
-| Q0    | login intent 纯状态机：类型、Lua CAS、tombstone、deadline；无 HTTP、无限流 / 审计接线       | H0a（已完成） | 真实 Redis：合法迁移全覆盖；非法迁移 CONFLICT；过期 EXPIRED；并发 confirm / exchange 只有一个赢家；租约过期收敛为 CONSUMED；键前缀受保护                              | integration（真实 Redis） | **在途**             |
-| Q1    | QR 服务端端点：ticket / status / scan / confirm / cancel / exchange + DTO + integration     | Q0、K4        | 真实 HTTP + 真实 PG / Redis：create → scan → confirm → exchange 全链；确认端拿不到 token；跨 realm 确认端换不到会话；重复兑换 40052；`matchCode` 展示；开关关闭 50301 | 真实 HTTP + integration   | **blocked**（等 K4） |
-| Q2    | Web 扫码 UI：API 模块、替换占位 QR 组件、状态机 UI、确认页、i18n                            | Q1            | admin 构建 + e2e 双 context：QR tab 仅在开关打开时渲染；无假二维码；状态轮询与过期刷新；确认页需要 admin 登录；40109 提示换账号 / 退出                                | e2e                       | **blocked**          |
-| Q3    | 端点接线：审计 / `sys_log_auth` / 40109 预检 / Redis 限流 / 指标 / 日志 canary              | Q2、D4a       | e2e 全链；审计类型与 digest 正确；限流跨实例；日志不含 ticket / verifier / token / 手机号 / 邮箱原文；指标可抓取                                                      | e2e + integration         | **blocked**          |
-| Q-App | 小程序扫码（app realm）：已登录小程序扫 app realm Web 二维码，复用 intent 状态机与扫码页    | B3 / B4、Q1   | 小程序 runtime / 真机：扫码 → 确认 → app realm Web 会话；**不确认 admin-web**；跨 realm 明确拒绝；无 token 泄露                                                       | 真机 + 小程序 runtime     | **未开始**（P1）     |
-| Q5    | 扫码抗截图 / 抗翻拍（backlog）：动态 QR、相机-only、OS 截屏提示等只做风险提示或提高攻击成本 | Q3 + M2       | 调研已归档；**不把截屏检测当安全边界**；P0 仍是短 TTL + 一次性 + 发起端绑定 + `matchCode` + 显式确认；不阻塞 Q0–Q3 / M2                                               | 调研（无实现）            | **backlog**          |
+| 批次  | 目标                                                                                        | 依赖          | 验收                                                                                                                                                                  | 测试类型                  | 状态             |
+| ----- | ------------------------------------------------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ---------------- |
+| Q0    | login intent 纯状态机：类型、Lua CAS、tombstone、deadline；无 HTTP、无限流 / 审计接线       | H0a（已完成） | 真实 Redis：合法迁移全覆盖；非法迁移 CONFLICT；过期 EXPIRED；并发 confirm / exchange 只有一个赢家；租约过期收敛为 CONSUMED；键前缀受保护                              | integration（真实 Redis） | **已完成**       |
+| Q1    | QR 服务端端点：ticket / status / scan / confirm / cancel / exchange + DTO + integration     | Q0、K4        | 真实 HTTP + 真实 PG / Redis：create → scan → confirm → exchange 全链；确认端拿不到 token；跨 realm 确认端换不到会话；重复兑换 40052；`matchCode` 展示；开关关闭 50301 | 真实 HTTP + integration   | **已完成**       |
+| Q2    | Web 扫码 UI：API 模块、替换占位 QR 组件、状态机 UI、确认页、i18n                            | Q1            | admin 构建 + e2e 双 context：QR tab 仅在开关打开时渲染；无假二维码；状态轮询与过期刷新；确认页需要 admin 登录；40109 提示换账号 / 退出                                | e2e                       | **已完成**       |
+| Q3    | 端点接线：审计 / `sys_log_auth` / 40109 预检 / Redis 限流 / 指标 / 日志 canary              | Q2、D4a       | e2e 全链；审计类型与 digest 正确；限流跨实例；日志不含 ticket / verifier / token / 手机号 / 邮箱原文；指标可抓取                                                      | e2e + integration         | **已完成**       |
+| Q-App | 小程序扫码（app realm）：已登录小程序扫 app realm Web 二维码，复用 intent 状态机与扫码页    | B3 / B4、Q1   | 小程序 runtime / 真机：扫码 → 确认 → app realm Web 会话；**不确认 admin-web**；跨 realm 明确拒绝；无 token 泄露                                                       | 真机 + 小程序 runtime     | **未开始**（P1） |
+| Q5    | 扫码抗截图 / 抗翻拍（backlog）：动态 QR、相机-only、OS 截屏提示等只做风险提示或提高攻击成本 | Q3 + M2       | 调研已归档；**不把截屏检测当安全边界**；P0 仍是短 TTL + 一次性 + 发起端绑定 + `matchCode` + 显式确认；不阻塞 Q0–Q3 / M2                                               | 调研（无实现）            | **backlog**      |
 
 ### 3.5 桌面快捷登录
 
-| 批次 | 目标                                                                                                       | 依赖                                                                                          | 验收                                                                                                                                                          | 测试类型                           | 状态                                                       |
-| ---- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------- |
-| H0b  | H0 余项：键前缀上收、e2e 常量镜像、OpenAPI / schema 与错误码生成物同步；**桌面端口 / 协议 / 签名常量已补** | H0a（已完成）                                                                                 | 生成物全等；e2e 常量镜像对账；纯收尾，无行为变化                                                                                                              | integration（生成物 / contract）   | **部分完成**（`contract/src/desktop.ts` 已落地；其余待收） |
-| H1   | 深链解析 / 白名单 / 脱敏 / 冷启动排队 / renderer ready 握手 / 最小 IPC                                     | H0a（已完成）                                                                                 | desktop 单测：合法路径与未知 host / path；超长与非法参数；fragment 提取；日志不含 ticket；冷启动排队不丢事件；旧深链只聚焦主窗的行为被替换为可测试解析器      | integration（desktop 单测）        | **未开始**                                                 |
-| H2   | loopback 固定端口 + `/v1/desktop/hello` + CORS / OPTIONS / PNA / Host / Origin / Sec-Fetch-Site / 限流     | H0a（已完成）+ [ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)（已批准） | desktop 单测 + curl：Host 不匹配 403；Origin 缺失 / 不在白名单；OPTIONS；非 JSON；body 超限；限流；Windows excluded range 跳过并记日志；不读 / 不设 cookie    | integration（desktop 单测）        | **unblocked**（ADR 0042 已批准）                           |
-| H4   | 设备密钥原语：Ed25519 生成 / `safeStorage` 加解密 / 签名验签 + `auth_device_key` 表与 repo；无注册端点     | H0a（已完成）+ [ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)（已批准） | desktop 单测：生成 / 读取 / 加解密 / 签名验签；迁移 + repo；无注册端点                                                                                        | integration（desktop / 迁移）      | **unblocked**（ADR 0042 已批准）                           |
-| D0   | device intent 端点：创建 / status / summary / detail / attach / approve / deny / claim + verifier + 签发   | Q0、K4                                                                                        | 真实 HTTP + 真实 PG / Redis：create → attach → approve → claim 全链；summary 签名可验、篡改 / 过期拒绝；确认端拿不到 Web RT；重复 claim 40052；开关关闭 50301 | 真实 HTTP + integration            | **blocked**（等 K4）                                       |
-| D1   | 设备密钥端点：注册 / 轮换 / 吊销 / 列表                                                                    | H4、D0、K4                                                                                    | 真实 HTTP：注册 → 轮换 → 吊销 → 列表；已吊销 key 不能签名；只允许 admin-desktop；迁移与集成测试绿                                                             | 真实 HTTP + integration            | **unblocked**（ADR 0042；按 H4 → D0 实现）                 |
-| D2   | 桌面主进程：直连 summary + 验签、原生确认框、签名、深链解析、IPC；壳内 detail / attach / approve           | D1、H1、D0                                                                                    | 服务端 + 桌面端技术闭环：原生确认框只展示服务端签名摘要；renderer 伪造展示字段被忽略；签名错误 / 过期 / 不匹配拒绝；确认端不返回 token                        | integration（desktop + 真实 HTTP） | **blocked**                                                |
-| D4a  | 深链-only Web UI：创建 intent、打开 `walnut-admin://auth/device`、claim 轮询、40109、OTP / 密码降级        | D2、D0、H1                                                                                    | e2e：Web 创建 intent → 深链 → 桌面确认 → claim → admin-web 会话；未安装桌面端 / 取消 / 超时降级到密码或 OTP；40109 提示；不弹假确认                           | e2e                                | **blocked**                                                |
-| D3   | loopback 探测与唤醒：固定端口列表、`/v1/desktop/intent`、限流、Sec-Fetch-Site 记录                         | D2、H2                                                                                        | desktop 单测 + curl 冒烟：端口回退；LNA 权限态；202 状态；未知 Origin 无 ACAO；`Sec-Fetch-Site: cross-site` 记录；不判身份                                    | integration（desktop 单测）        | **unblocked**（ADR 0042；仍等 D2 / H2）                    |
-| D4b  | loopback 探测 UI（条件批）：LNA 权限态、固定端口探测、202 状态、失败降级；复用 D4a 入口                    | D3、D4a                                                                                       | e2e + admin 单测：探测成功走一键登录；失败降级深链 / 密码 / OTP；权限拒绝有提示；不阻塞 D4a                                                                   | e2e                                | **blocked / 条件批准**                                     |
+| 批次 | 目标                                                                                                       | 依赖                                                                                          | 验收                                                                                                                                                          | 测试类型                           | 状态                                 |
+| ---- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------ |
+| H0b  | H0 余项：键前缀上收、e2e 常量镜像、OpenAPI / schema 与错误码生成物同步；**桌面端口 / 协议 / 签名常量已补** | H0a（已完成）                                                                                 | 生成物全等；e2e 常量镜像对账；纯收尾，无行为变化                                                                                                              | integration（生成物 / contract）   | **已完成**                           |
+| H1   | 深链解析 / 白名单 / 脱敏 / 冷启动排队 / renderer ready 握手 / 最小 IPC                                     | H0a（已完成）                                                                                 | desktop 单测：合法路径与未知 host / path；超长与非法参数；fragment 提取；日志不含 ticket；冷启动排队不丢事件；旧深链只聚焦主窗的行为被替换为可测试解析器      | integration（desktop 单测）        | **已完成**                           |
+| H2   | loopback 固定端口 + `/v1/desktop/hello` + CORS / OPTIONS / PNA / Host / Origin / Sec-Fetch-Site / 限流     | H0a（已完成）+ [ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)（已批准） | desktop 单测 + curl：Host 不匹配 403；Origin 缺失 / 不在白名单；OPTIONS；非 JSON；body 超限；限流；Windows excluded range 跳过并记日志；不读 / 不设 cookie    | integration（desktop 单测）        | **已完成**                           |
+| H4   | 设备密钥原语：Ed25519 生成 / `safeStorage` 加解密 / 签名验签 + `auth_device_key` 表与 repo；无注册端点     | H0a（已完成）+ [ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)（已批准） | desktop 单测：生成 / 读取 / 加解密 / 签名验签；迁移 + repo；无注册端点                                                                                        | integration（desktop / 迁移）      | **已完成**                           |
+| D0   | device intent 端点：创建 / status / summary / detail / attach / approve / deny / claim + verifier + 签发   | Q0、K4                                                                                        | 真实 HTTP + 真实 PG / Redis：create → attach → approve → claim 全链；summary 签名可验、篡改 / 过期拒绝；确认端拿不到 Web RT；重复 claim 40052；开关关闭 50301 | 真实 HTTP + integration            | **已完成**                           |
+| D1   | 设备密钥端点：注册 / 轮换 / 吊销 / 列表                                                                    | H4、D0、K4                                                                                    | 真实 HTTP：注册 → 轮换 → 吊销 → 列表；已吊销 key 不能签名；只允许 admin-desktop；迁移与集成测试绿                                                             | 真实 HTTP + integration            | **已完成**                           |
+| D2   | 桌面主进程：直连 summary + 验签、原生确认框、签名、深链解析、IPC；壳内 detail / attach / approve           | D1、H1、D0                                                                                    | 服务端 + 桌面端技术闭环：原生确认框只展示服务端签名摘要；renderer 伪造展示字段被忽略；签名错误 / 过期 / 不匹配拒绝；确认端不返回 token                        | integration（desktop + 真实 HTTP） | **已完成**                           |
+| D4a  | 深链-only Web UI：创建 intent、打开 `walnut-admin://auth/device`、claim 轮询、40109、OTP / 密码降级        | D2、D0、H1                                                                                    | e2e：Web 创建 intent → 深链 → 桌面确认 → claim → admin-web 会话；未安装桌面端 / 取消 / 超时降级到密码或 OTP；40109 提示；不弹假确认                           | e2e                                | **已完成（自动化；真机待人工证据）** |
+| D3   | loopback 探测与唤醒：固定端口列表、`/v1/desktop/intent`、限流、Sec-Fetch-Site 记录                         | D2、H2                                                                                        | desktop 单测 + curl 冒烟：端口回退；LNA 权限态；202 状态；未知 Origin 无 ACAO；`Sec-Fetch-Site: cross-site` 记录；不判身份                                    | integration（desktop 单测）        | **已完成**                           |
+| D4b  | loopback 探测 UI（条件批）：LNA 权限态、固定端口探测、202 状态、失败降级；复用 D4a 入口                    | D3、D4a                                                                                       | e2e + admin 单测：探测成功走一键登录；失败降级深链 / 密码 / OTP；权限拒绝有提示；不阻塞 D4a                                                                   | e2e                                | **blocked / 条件批准**               |
 
 ### 3.6 授权收口、多实例与 SSE
 
@@ -157,15 +155,15 @@ pnpm walnut prepush
 | ----- | --------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------------- |
 | K5    | Permission / Role 迁全局管线 + `default-deny` + 覆盖门禁硬失败                          | K4        | 无准入类别的非 Public handler 40122；`AppKeyCurrent` 动态权限不被误杀；Throttler 顺序与 40105 / 40106 / 42901 优先级不变；e2e 全绿      | 真实 HTTP + e2e       | **已完成**          |
 | K6    | 删除旧开关 / 过渡装饰器，文档与计划状态收口                                             | K5        | cleanup drift spec 零命中；旧 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 与过渡装饰器不再出现；文档门禁与 `build:docs` 全绿；e2e 全绿 | 真实 HTTP + e2e       | **已完成**          |
-| R3-B1 | 跨实例事件总线：会话撤销、authzVersion、policy 失效、OAuth SSE 结果投递；reconcile 兜底 | R3-B0     | 双实例 + 真实 Redis：A 踢人 B 可见；总线断开后 reconcile 收敛；重复 / 乱序 / 未知版本不炸；指标与 runbook                               | integration（双实例） | **未开始**          |
-| R3-B2 | 清理任务：RT 保留窗口、过期撤销批处理、孤儿 / legacy / policy / audit 收敛、dry-run     | R3-B0     | 真实 PG / Redis：两次执行幂等；保留窗口正确；锁 / 失败 / 并发测试绿；不误删现役会话；指标可抓取                                         | integration           | **未开始**          |
+| R3-B1 | 跨实例事件总线：会话撤销、authzVersion、policy 失效、OAuth SSE 结果投递；reconcile 兜底 | R3-B0     | 双实例 + 真实 Redis：A 踢人 B 可见；总线断开后 reconcile 收敛；重复 / 乱序 / 未知版本不炸；指标与 runbook                               | integration（双实例） | **已完成**          |
+| R3-B2 | 清理任务：RT 保留窗口、过期撤销批处理、孤儿 / legacy / policy / audit 收敛、dry-run     | R3-B0     | 真实 PG / Redis：两次执行幂等；保留窗口正确；锁 / 失败 / 并发测试绿；不误删现役会话；指标可抓取                                         | integration           | **已完成**          |
 | Q4    | SSE 推送（可选）：`/auth/qr/events`、版本去重、断线重连；跨实例走 R3 事件总线           | Q3、R3-B1 | 双实例手测：事件跨实例可达；断线重连；轮询仍可降级                                                                                      | 真实 HTTP + e2e       | **未开始 / 非关键** |
 
 ### 3.7 最终集成
 
-| 批次             | 目标                                                                                                                       | 依赖                                         | 验收                                                                                        | 测试类型                   | 状态       |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------- | ---------- |
-| T2 / 最终 Review | 全端、全登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据、刷新 / 踢人 / 绝对过期的系统性真实集成测试 + 独立 Review | T、K6、B4、M3、Q3、Q-App、D4b、R3-B1 / R3-B2 | 矩阵全绿；无 mock 认证链；Review P0 / P1 关闭或书面接受；runbook 可执行；文档与计划状态一致 | 真实 HTTP + e2e + 真机证据 | **未开始** |
+| 批次             | 目标                                                                                                                       | 依赖                                         | 验收                                                                                                                                                     | 测试类型                   | 状态                             |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------- |
+| T2 / 最终 Review | 全端、全登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据、刷新 / 踢人 / 绝对过期的系统性真实集成测试 + 独立 Review | T、K6、B4、M3、Q3、Q-App、D4b、R3-B1 / R3-B2 | 矩阵全绿；无 mock 认证链；Review P0 / P1 关闭或书面接受；runbook 可执行；文档与计划状态一致。自动化矩阵全绿；真机证据（M3 / M2 扫码 / D4a 桌面）仍待补。 | 真实 HTTP + e2e + 真机证据 | **自动化部分完成（2026-12-13）** |
 
 ## 4. 真实集成测试矩阵
 
@@ -235,9 +233,19 @@ pnpm walnut prepush
 pnpm -C apps/server test
 pnpm -C apps/server test:integration
 pnpm -C apps/server test:security
+pnpm -C apps/server test:server:e2e
+pnpm -C apps/server test:server:e2e:entry
+pnpm -C apps/server test:server:e2e:all
+pnpm -C apps/server test:server:e2e:default-deny
+pnpm -C apps/server test:server:e2e:admin-mobile
+pnpm -C apps/server test:server:e2e:app-password
 pnpm walnut e2e:default
 pnpm walnut prepush
 ```
+
+> `pnpm walnut prepush` 的 `test` 段只跑 turbo 的包级单测，**不含** `test:integration` /
+> `test:security` / `test:server:e2e`；prepush 绿不能当作 T2 证据。T2 的矩阵证据必须来自
+> 上面这些命令（含全部 server-e2e 专用模式）的真实输出。
 
 T2 额外要求：矩阵按端与登录方式全部执行，人工验收项附设备 / 系统 / 时间 / 结果证据。
 

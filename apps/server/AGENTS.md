@@ -35,8 +35,7 @@ NestJS 12.x + TypeScript 6.0.3 + PostgreSQL（TypeORM）+ Redis + Bull 队列的
   lib index 缺失 / 入口缺失 / package type / ESM specifier / 入口 ESM 语法」。
 
 **主要能力**：多认证（JWT / OAuth / WebAuthn / OPAQUE）、RBAC、MFA、实时通信、i18n、完整安全体系
-（IP / 设备 Guard、CAPTCHA、风险评估、XSS）。**源码不在** `src/walnut/admin/com/app/`（三仓合并前的
-废弃路径）。
+（IP / 设备 Guard、CAPTCHA、风险评估、XSS）。
 
 ## 命令（注意 cwd）
 
@@ -109,6 +108,10 @@ Device / Risk 只走 `AuthPolicyService`，旧开关已删除。
 
 **改顺序必须同步 `guard-order.drift.spec.ts`**（按模块扫描序 × providers 数组序比对 14 元黄金
 序列；阶段登记见 `auth-pipeline.registry.ts`）。
+
+## 准入覆盖清单
+
+改 `apps/api/src` / `libs` 源码后跑 `pnpm walnut auth:manifest` 并提交；生产启动闸核对 digest。
 
 ## 环境变量：部署后不许改的 4 个
 

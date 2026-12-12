@@ -532,7 +532,8 @@ socket 主动断开已落地：`AuthSessionService.revokeSession` 发 `AUTH_SESS
 K6 起准入只有一个开关 `AUTH_ADMISSION_MODE`（`observe/entry/all/default-deny`）。
 **`NODE_ENV=production` 必须显式设置它，否则启动失败**（fail-closed；
 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一临时豁免，需在发布检查清单登记）。生产 `all` /
-`default-deny` 还必须设置 `AUTH_ADMISSION_COVERAGE_MANIFEST`（零缺失清单），否则启动失败。
+`default-deny` 还必须设置 `AUTH_ADMISSION_COVERAGE_MANIFEST`，指向 `pnpm walnut auth:manifest`
+生成、且 `sourceDigest` 匹配当前代码的零缺失清单，否则启动失败。
 切换顺序、判据与回滚见 [认证运维 Runbook](../permissions/runbook.md)。
 身份一致性（登录入口 / AT 校验 / refresh 轮换）与 CAP / Sign / MFA / Device / Risk 义务
 已无第二套开关：前者始终 enforce，后者只由 `AuthPolicyService` 裁决。

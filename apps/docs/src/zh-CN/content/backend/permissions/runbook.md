@@ -52,12 +52,29 @@ docker compose up -d backend
 
 # 第三步：default-deny（缺元数据 40122）；必须先有零缺失清单
 AUTH_ADMISSION_MODE=default-deny
-AUTH_ADMISSION_COVERAGE_MANIFEST=/srv/walnut/auth-metadata-report.json
+# 清单随镜像在 /app；也可挂载重新生成的那份
+AUTH_ADMISSION_COVERAGE_MANIFEST=/app/auth-admission-coverage.json
 docker compose up -d backend
 ```
 
-覆盖清单由 `apps/server/apps/api/test/architecture/auth-metadata.report.ts` 生成；`totals` 里
-`missingCategory + publicMissingReason + classLevelPublicNotNarrowed + socketsUncovered` 必须为 0。
+覆盖清单由 `pnpm walnut auth:manifest` 生成（源码扫描 + `sourceDigest`），提交在
+`apps/server/auth-admission-coverage.json`；**任何 `apps/api/src` / `libs` 下的 `.ts` 源码改动都会
+改变 `sourceDigest`，必须重新生成**。`@walnut/contract` 目前不在本 digest 覆盖范围（已知缺口，
+见 T2 复核）。
+启动闸要求 `handlers` / `controllers` > 0、`totals` 的
+`missingRealm + missingCategory + missingPublicReason + classPublicUnscoped + socketUncovered`
+全为 0、`allZero` 与实算一致、`sourceDigest` 等于当前代码（生产镜像读 `pnpm build` 写出的
+`dist/auth-admission-source-digest.json`）。只临时比对不上时才用
+`AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1`（启动 warn，不是长期方案）。
+
+生成命令是幂等的（同源码同 digest 沿用旧 `generatedAt`），CI / 本地可这样校验清单是否过期：
+
+```bash
+pnpm walnut auth:manifest
+git diff --exit-code -- apps/server/auth-admission-coverage.json
+```
+
+CI 的 quality job 也执行同一条命令：源码改动后没有重新生成清单，这一步会直接红。
 
 ### 1.3 判据
 

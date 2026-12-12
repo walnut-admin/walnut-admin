@@ -85,7 +85,20 @@ pnpm exec turbo run build --filter=@walnut/server...
 # 真实进程 smoke（每轮自建隔离库 / 租 Redis 逻辑库 / 随机高位端口）
 pnpm --filter @walnut/server test:server:e2e
 SERVER_E2E_VERBOSE=1 pnpm --filter @walnut/server test:server:e2e   # 子进程日志实时打印（已脱敏）
+
+# 专用准入模式 / 专用套件（各自注入 SERVER_E2E_EXPECT_MODE，见下）
+pnpm --filter @walnut/server test:server:e2e:entry
+pnpm --filter @walnut/server test:server:e2e:all
+pnpm --filter @walnut/server test:server:e2e:default-deny
+pnpm --filter @walnut/server test:server:e2e:admin-mobile   # all + OTP 专用 run
+pnpm --filter @walnut/server test:server:e2e:app-password   # all + app realm 密码专用 run
 ```
+
+启动前有一道 **dist 新鲜度守卫**：`dist/apps/api/src/main.js` 的 mtime 必须不早于
+`apps/api/src`、`libs`、`apps/api/migrations` 下最新的运行时 `.ts`（`*.spec.ts` /
+`*.test.ts` / `__tests__/` 不参与，改测试不需要重建）。产物过期时直接 fail 并提示
+`pnpm --filter @walnut/server build`，不会静默对着旧产物跑出假绿；只有诊断才允许
+`SERVER_E2E_SKIP_FRESHNESS=1`（会打印明确的跳过提示，不能作为结论证据）。
 
 判据是**被测对象**：`apps/server/apps/api/test/server-e2e/**/*.server-e2e.spec.ts` 里的用例
 **不 import AppModule**，只通过 `helpers/client.ts` 的 fetch 客户端访问
@@ -133,8 +146,35 @@ teardown 停子进程后按 `*<runId>*` **SCAN + UNLINK** 清理本 run 键、dr
 （租到的逻辑库），并在 `afterAll` 关闭连接。**不要**把 AppModule 或 supertest 引进来：
 那会让这一层退化成第二个 `test:integration`。
 
+### 专用准入模式与 sentinel（防「全 skip 假绿」）
+
+默认 `test:server:e2e` 是 observe，轮内只有 smoke / obligations / matrix 这些通用 spec 真正执行；
+`entry` / `all` / `default-deny` 的专用 spec 与 `admin-mobile` / `app-password` 的专用用例
+都有 `skipIf`。脚本漏注入模式时，它们会**整组跳过**，vitest 仍报绿 —— 这是 Review 抓到的
+假绿。现在的机械守卫：
+
+- 每个专用脚本都同时注入 `SERVER_E2E_AUTH_ADMISSION_MODE=<mode>` 与
+  `SERVER_E2E_EXPECT_MODE=<mode>`；spec 顶层（`describe.skipIf` 之前）调用
+  `assertServerE2eExpectedMode`。本轮期望的正是本 spec 的模式、而
+  `identity.authAdmissionMode` 不匹配时**直接抛错**；期望的是别的模式时保持正常 skip。
+- `globalSetup` 在创建任何 PG/Redis 资源前先核对这两个 env 是否成对：只写 `EXPECT_MODE`
+  漏写真实模式会立即 fail，不会先建库再跑到某个 spec 才发现。
+- `admin-mobile` / `app-password` 另注入 `SERVER_E2E_EXPECT_SUITE=<suite>`：配套开关
+  `SERVER_E2E_ADMIN_MOBILE_OTP=1` / `SERVER_E2E_APP_PASSWORD=1` 缺失时 `assertServerE2eSuiteFlag`
+  直接抛错，而不是让 `it.skipIf` / `describe.skipIf` 静默跳过。
+- 单测在 `apps/server/apps/api/test/server-e2e/helpers/{freshness,sentinels}.spec.ts`
+  （普通 `pnpm -C apps/server test` 会跑；不启动子进程、不碰 PG/Redis）。
+
+> `pnpm prepush` 的 `test` 段只跑 turbo 的**包级单测**（`vitest.config.ts`），
+> 不跑 `test:integration` / `test:security` / `test:server:e2e`。prepush 绿**不能**当作
+> T2 或合并前的矩阵证据；T2 必须额外跑这三类命令（见计划文档 §4.6 门禁）。
+
 > K0/K1 目前是硬 observe（非法 `x-client-type` 只记录不拒绝），smoke 里的两条负路径断言
 > 记录的是当前行为；K2 开始 enforce 后，改断言前先对齐 K2 的错误码口径。
+
+另有一条独立于 sentinel 的清单门禁：`pnpm test` 里的 `auth-manifest.committed.spec` 会比对
+已提交清单（`apps/server/auth-admission-coverage.json`）的 `sourceDigest` 与当前源码，过期即红；
+CI quality job 另有 `pnpm walnut auth:manifest` + `git diff --exit-code`，两条门禁互相独立。
 
 ## Redis 隔离
 
@@ -242,4 +282,6 @@ await verifyCode.setVerifyCodeForVisitorCache(identifier, 654321, 300, 'login')
 - `apps/server/apps/api/test/integration/helpers/redis-isolation.ts`：逻辑库连接、按前缀 SCAN、dev 只读探针；
 - `apps/server/apps/api/test/integration/helpers/setup-env.ts`：把 run 身份注入 worker 的 `process.env`；
 - `apps/server/apps/api/test/api/helpers/account-matrix.ts`：账号矩阵；
-- `apps/server/apps/api/test/integration/auth/account-matrix.int-spec.ts`：夹具自检。
+- `apps/server/apps/api/test/integration/auth/account-matrix.int-spec.ts`：夹具自检；
+- `apps/server/apps/api/test/server-e2e/helpers/freshness.ts`：dist 新鲜度守卫（入口 mtime vs 源码树）；
+- `apps/server/apps/api/test/server-e2e/helpers/sentinels.ts`：专用 run 的 EXPECT_MODE / EXPECT_SUITE sentinel。

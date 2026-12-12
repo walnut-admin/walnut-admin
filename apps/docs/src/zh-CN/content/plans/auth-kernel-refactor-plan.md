@@ -1251,8 +1251,9 @@ pnpm walnut e2e:default
 > **状态**：已完成（2026-12-13）。旧 env（`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` /
 > `AUTH_ADMISSION_OBLIGATIONS`）只保留「出现即忽略 + 启动 warn」的集中告警；身份一致性始终
 > enforce，CAP / Sign / MFA / Device / Risk 只走 `AuthPolicyService`。`AuthAdmissionCoverageManifest`
-> 生产闸已落地（`all` / `default-deny` 缺清单或覆盖不完整即启动失败）；把
-> `buildAuthMetadataReport()` 序列化为文件的发布命令仍列 **T2**（`generatedAt` 与发布批次绑定同）。
+> 生产闸已落地（`all` / `default-deny` 缺清单或覆盖不完整即启动失败）；清单改由
+> `pnpm walnut auth:manifest` 从源码生成（带 `sourceDigest`），启动闸比对当前代码 digest，
+> 手写零值 JSON / 过期清单不再能通过（发布命令的 T2 已完成）。
 
 **文件面**
 
@@ -1361,8 +1362,8 @@ pnpm walnut e2e:default
   `source=env|default`，不打印旧开关推导。
 - `all` / `default-deny` 是**生产敏感模式**：生产启动闸要求
   `AUTH_ADMISSION_MODE` 显式 + `AUTH_ADMISSION_COVERAGE_MANIFEST` 指向 K3.5 生成的覆盖清单；启动校验
-  `manifest.missing === 0` 且 `generatedAt` 属于当前发布（清单由 `auth-metadata.report.ts` 生成，
-  不是手写 env）。
+  `handlers/controllers > 0`、五个缺失计数为 0、`allZero` 与实算一致、`sourceDigest` 匹配当前代码
+  （清单由 `pnpm walnut auth:manifest` 生成，不是手写 env）。
   缺少覆盖标记时拒绝启动，避免「元数据没回填就全量 fail-closed」。
 - 旧开关在 K6 前始终是**身份一致性的 kill switch**：K4 的 `all` 不覆盖它们；运维把旧开关切 0
   仍是合法的紧急回滚（身份一致性回到 observe），启动摘要必须同时打印两个轴的状态。
