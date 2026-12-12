@@ -212,6 +212,19 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
   const authAdmissionObligations = resolveServerE2eAuthAdmissionObligations(
     process.env[SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_INPUT_ENV],
   )
+  // 严格一致性开关（M0b 专用 run）：env-local 里的 AUTH_*_ENFORCE 会覆盖调用方环境，
+  // 所以用 SERVER_E2E_* 输入名在 extra（最后合并）里显式覆盖子进程值。
+  const enforceOverrides: Record<string, string> = {}
+  // eslint-disable-next-line turbo/no-undeclared-env-vars -- M0b 专用 run 的注入开关（只影响测试子进程）
+  const clientEnforceOverride = process.env.SERVER_E2E_AUTH_CLIENT_ENFORCE
+  // eslint-disable-next-line turbo/no-undeclared-env-vars -- 同上
+  const realmEnforceOverride = process.env.SERVER_E2E_AUTH_REALM_ENFORCE
+  if (clientEnforceOverride !== undefined) {
+    enforceOverrides.AUTH_CLIENT_ENFORCE = clientEnforceOverride
+  }
+  if (realmEnforceOverride !== undefined) {
+    enforceOverrides.AUTH_REALM_ENFORCE = realmEnforceOverride
+  }
 
   const pg = buildPgOptions(values)
   const appPg = buildAppRoleOptions(values)
@@ -290,6 +303,7 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
         // K3.5 抽样：只开本轮子进程的只读指标面（Bearer 保护；token 不落日志）
         METRICS_ENABLED: 'true',
         METRICS_TOKEN: SERVER_E2E_METRICS_TOKEN,
+        ...enforceOverrides,
       },
       base: process.env,
     })

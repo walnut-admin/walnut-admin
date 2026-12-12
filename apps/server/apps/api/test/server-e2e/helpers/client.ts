@@ -47,6 +47,8 @@ export interface ServerE2eApiClientOptions {
 export interface ServerE2eAuthTokens {
   accessToken: string
   sessionKey: string
+  /** 非浏览器端的 body RT（admin-mobile / miniapp / mobile-app）；浏览器端为 undefined */
+  refreshToken?: string
 }
 
 interface RequestOptions {
@@ -71,7 +73,8 @@ interface ServerE2eEnvelope<T = unknown> {
 
 let opaqueModulePromise: Promise<typeof import('@serenity-kit/opaque')> | undefined
 
-async function loadOpaqueClient(): Promise<typeof import('@serenity-kit/opaque')> {
+/** 导出给 native 客户端复用（同一进程只加载一次 wasm 模块） */
+export async function loadOpaqueClient(): Promise<typeof import('@serenity-kit/opaque')> {
   opaqueModulePromise ??= import('@serenity-kit/opaque')
   const opaque = await opaqueModulePromise
   await opaque.ready
@@ -390,7 +393,11 @@ export class ServerE2eApiClient {
       { userName: input.userName, finish: loginResult.finishLoginRequest },
       extraHeaders,
     )
-    const finishBody = envelopeOf<{ accessToken: string; sessionKey: string }>(finishResponse.body)
+    const finishBody = envelopeOf<{
+      accessToken: string
+      sessionKey: string
+      refreshToken?: string
+    }>(finishResponse.body)
     if (finishBody.code !== 20000 || finishBody.data === undefined) {
       return { code: finishBody.code, tokens: null }
     }
@@ -400,6 +407,9 @@ export class ServerE2eApiClient {
       tokens: {
         accessToken: finishBody.data.accessToken,
         sessionKey: finishBody.data.sessionKey,
+        ...(typeof finishBody.data.refreshToken === 'string'
+          ? { refreshToken: finishBody.data.refreshToken }
+          : {}),
       },
     }
   }

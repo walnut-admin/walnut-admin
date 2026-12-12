@@ -15,6 +15,7 @@ import { ConfigService } from '@nestjs/config'
 import { Reflector } from '@nestjs/core'
 import { AuthSessionService } from '@walnut-server/auth'
 import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
+import { AdminMobileSignService } from '@walnut-server/auth/modules/sign/admin-mobile-sign.service'
 import { MiniAppSignService } from '@walnut-server/auth/modules/sign/miniapp-sign.service'
 import { AppTechCacheRsaService, AppTechCacheSignService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
@@ -32,9 +33,10 @@ import {
 } from '@walnut-server/exceptions/business/auth'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppTokenService } from '@walnut-server/token'
-import { isBrowserClientType } from '@walnut/contract'
+import { ClientType, isBrowserClientType } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
 import {
+  ADMIN_MOBILE_SIGN_UA,
   buildSignRaw,
   MINIAPP_SIGN_UA,
   splitPathAndQuery,
@@ -83,6 +85,9 @@ export class WalnutAdminGuardSign implements CanActivate {
     /** native per-session signKey（缺失时 native 请求 fail-closed 40112） */
     @Optional()
     private readonly miniAppSignService?: MiniAppSignService,
+    /** admin-mobile per-session signKey 通道（M0b；缺失时该端 fail-closed 40112） */
+    @Optional()
+    private readonly adminMobileSignService?: AdminMobileSignService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -214,9 +219,9 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 3'. 非浏览器端签名校验（小程序 / 移动端）。
-   * `X-Sign-Mode: miniapp` + keyId/sign/nonce/timestamp + device；raw 用
-   * `buildSignRaw` + `MINIAPP_SIGN_UA`。失败一律 40112，时间戳越窗 40113；
+   * 3'. 非浏览器端签名校验（小程序 / 管理员 APP）。
+   * `X-Sign-Mode: native`（`miniapp` 为兼容别名）+ keyId/sign/nonce/timestamp + device；
+   * raw 用 `buildSignRaw` + 按 AT `ct` 选择的通道 UA。失败一律 40112，时间戳越窗 40113；
    * **不回落浏览器分支**（不允许无签名继续）。
    */
   private async canActivateNative(
@@ -232,7 +237,7 @@ export class WalnutAdminGuardSign implements CanActivate {
     const user = req.user
 
     if (
-      signMode !== 'miniapp' ||
+      (signMode !== 'native' && signMode !== 'miniapp') ||
       signKeyId === undefined ||
       sign === undefined ||
       nonce === undefined ||
@@ -254,6 +259,16 @@ export class WalnutAdminGuardSign implements CanActivate {
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
+    // 通道由 **AT ct**（服务端签发值）决定；声明头不能把 admin-mobile 指到 miniapp 通道。
+    const channel = this.resolveNativeSignChannel(clientType)
+
+    if (channel === null) {
+      this.logger.error(
+        `Sign guard (native): no signKey channel for client=${clientType}, rejecting`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
     // 时间戳：格式错 = 40112；越窗 = 40113（与浏览器分支的窄口径区分）
     const ts = Number(timestamp)
     if (!Number.isFinite(ts)) {
@@ -271,12 +286,12 @@ export class WalnutAdminGuardSign implements CanActivate {
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
-    if (this.miniAppSignService === undefined) {
-      this.logger.error('Sign guard (native): MiniAppSignService unavailable, rejecting')
+    if (channel.service === undefined) {
+      this.logger.error(`Sign guard (native): ${channel.name} sign service unavailable, rejecting`)
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
-    // 签名原文：与服务端浏览器分支同一纯函数，唯一差异是固定 UA 段
+    // 签名原文：与服务端浏览器分支同一纯函数，唯一差异是通道固定 UA 段
     const APIPrefix = this.configService.get<string>('app.api.prefix')!
     const APIVersion = this.configService.get<string>('app.api.version')!
     const { path, query } = splitPathAndQuery(stripApiPrefix(req.url, APIPrefix, APIVersion))
@@ -287,11 +302,11 @@ export class WalnutAdminGuardSign implements CanActivate {
       body: req.body,
       timestamp: ts,
       nonce,
-      ua: MINIAPP_SIGN_UA,
+      ua: channel.ua,
     })
 
     // signKey 归属 + HMAC 一起在服务内校验（Redis 不存明文 key；signKey 由会话 hash 派生）
-    const keyValid = await this.miniAppSignService.verify({
+    const keyValid = await channel.service.verify({
       signKeyId,
       signature: sign,
       raw,
@@ -303,7 +318,7 @@ export class WalnutAdminGuardSign implements CanActivate {
     if (!keyValid) {
       this.logger.error(
         `Sign guard (native): signature invalid or signKey not bound to this session ` +
-          `(user=${user.userId}, device=${deviceId})`,
+          `(client=${clientType}, user=${user.userId}, device=${deviceId})`,
       )
       throw new WalnutAdminExceptionInvalidSignature()
     }
@@ -317,6 +332,30 @@ export class WalnutAdminGuardSign implements CanActivate {
 
     this.logger.debug(`Sign guard (native): verified (client=${clientType}, user=${user.userId})`)
     return true
+  }
+
+  /**
+   * 选 native 签名通道：只认 AT `ct`（miniapp / admin-mobile）。其它非浏览器端
+   * （mobile-app）当前没有签发端点 → 返回 `service: undefined` 由调用方 fail-closed。
+   */
+  private resolveNativeSignChannel(clientType: IWalnutAdminClientType): {
+    name: string
+    ua: string
+    service: MiniAppSignService | AdminMobileSignService | undefined
+  } {
+    if (clientType === ClientType.ADMIN_MOBILE) {
+      return {
+        name: 'admin-mobile',
+        ua: ADMIN_MOBILE_SIGN_UA,
+        service: this.adminMobileSignService,
+      }
+    }
+
+    if (clientType === ClientType.MINIAPP) {
+      return { name: 'miniapp', ua: MINIAPP_SIGN_UA, service: this.miniAppSignService }
+    }
+
+    return { name: clientType, ua: MINIAPP_SIGN_UA, service: undefined }
   }
 
   /** 只读取字符串 header（数组取首项；空串视同缺失） */

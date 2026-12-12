@@ -51,6 +51,7 @@ import {
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorFunctionalGuard,
   WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorNativePreAuth,
   WalnutAdminDecoratorThrottle,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardMFAFree,
@@ -113,11 +114,14 @@ export class AuthOpaqueUserController {
   @UseGuards(AuthOpaqueLoginThrottleGuard)
   @AuthOpaqueLoginThrottle(AuthOpaqueLoginStartSettingService)
   @WalnutAdminDecoratorDataScopeSystemChannel()
-  // K2 登录入口元数据：口令登录只服务 admin realm 的浏览器/桌面壳（与 controller 断言同源）。
+  // K2 登录入口元数据：口令登录只服务 admin realm 的浏览器/桌面壳/管理员 APP。
+  // 原生端（admin-mobile）没有 cookie / CAP 通道：pre-auth 免签由 `@NativePreAuth`
+  // 表达，CAP 由 `auth-admission-overrides.ts` 的显式 M0b 条目判定。
   @Public({ reason: 'OPAQUE login start: anonymous password handshake entry' })
   @AuthFlow('login')
   @RequireRealm('admin')
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
+  @WalnutAdminDecoratorNativePreAuth()
   async startLogin(
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -197,10 +201,12 @@ export class AuthOpaqueUserController {
   @AuthOpaqueLoginThrottle(AuthOpaqueLoginSettingService)
   @WalnutAdminDecoratorDataScopeSystemChannel()
   // K2 登录入口元数据：entry 模式下 RealmGuard 在换发 AT/RT 前拒绝错误端。
+  // 原生端（admin-mobile）pre-auth 免签由 `@NativePreAuth` 表达；CAP 由 K3 override 判定。
   @Public({ reason: 'OPAQUE login finish: anonymous login entry (issues AT/RT)' })
   @AuthFlow('login')
   @RequireRealm('admin')
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
+  @WalnutAdminDecoratorNativePreAuth()
   async finishLogin(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -208,7 +214,7 @@ export class AuthOpaqueUserController {
     @Request() req: IWalnutAdminExpressRequest,
     @Body() _dto: AuthOpaqueFinishSignInDTO,
   ) {
-    // 端上下文只作为传输事实；入口白名单（admin realm 浏览器/桌面壳）由
+    // 端上下文只作为传输事实；入口白名单（admin realm 浏览器/桌面壳/管理员 APP）由
     // RealmGuard 在换发 AT/RT 之前执行。
     const clientContext = resolveClientTransportFacts(req)
 

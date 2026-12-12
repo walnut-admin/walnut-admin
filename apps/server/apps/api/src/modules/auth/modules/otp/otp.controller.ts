@@ -67,6 +67,7 @@ export class OtpController {
   @RequireClientType(
     ClientType.ADMIN_WEB,
     ClientType.ADMIN_DESKTOP,
+    ClientType.ADMIN_MOBILE,
     ClientType.MINIAPP,
     ClientType.MOBILE_APP,
   )
@@ -98,6 +99,7 @@ export class OtpController {
   @RequireClientType(
     ClientType.ADMIN_WEB,
     ClientType.ADMIN_DESKTOP,
+    ClientType.ADMIN_MOBILE,
     ClientType.MINIAPP,
     ClientType.MOBILE_APP,
   )

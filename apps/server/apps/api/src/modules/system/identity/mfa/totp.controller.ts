@@ -21,6 +21,7 @@ import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  RequireClientType,
   RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorHasPermission,
@@ -38,7 +39,7 @@ import {
   SysUserMfaTotpService,
   SysUserMfaUpdateStatusDTO,
 } from '@walnut-server/identity'
-import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { ClientType, Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 
 // 该 controller 目前只有 updateStatus 一个受权限门禁的端点；generate / bind / unbind /
 // verify 是登录态自助流程（MFAFree / LockFree 放行），不挂权限点。历史遗留的
@@ -46,6 +47,8 @@ import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 @Controller(SystemRoutes.USER_MFA_TOTP)
 @ApiTags('system/user/mfa/totp')
 @RequireRealm(Realm.ADMIN)
+// M0b：admin-mobile 登录后走同一条 TOTP 第二因子通道（admin realm 已知端显式收窄）。
+@RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
 @WalnutAdminGuardMFAFree()
 @WalnutAdminGuardLockFree()
 export class SysUserMfaTotpController {

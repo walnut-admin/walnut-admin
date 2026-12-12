@@ -12,9 +12,9 @@ import { cleanupRootUserFixture, registerRootUserFixture } from '../helpers/auth
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * K3 · 无 cookie 原生登出（真实 HTTP 全链）：`POST /auth/signout` 只带 RT + 声明 +
+ * K3/M0b · 无 cookie 原生登出（真实 HTTP 全链）：`POST /auth/signout` 只带 RT + 声明 +
  * `x-device-id`，无 cookie / CAP token → 200 且 RT 行 revoked（CAP 跳过来自静态
- * override，不是 DeviceFree 被当成已验证）；admin-mobile 同形请求仍要求 admin 档位。
+ * override，不是 DeviceFree 被当成已验证）；miniapp 与 admin-mobile 同权。
  * 本 spec 显式打开 `AUTH_ADMISSION_OBLIGATIONS=policy`（K3 默认 legacy）。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md K3
  */
@@ -124,10 +124,9 @@ describe('K3 无 cookie signout（AUTH_ADMISSION_OBLIGATIONS=policy）', () => {
     expect(await revokedOf(jti)).toBe(true)
   })
 
-  it('admin-mobile 同形态请求仍要求 admin 档位（CAP 40117），RT 行保持现役', async () => {
-    // admin-mobile 的 RT 行要到 M0a 才进 DB CHECK；CAP 在 RT 入口之前执行，
-    // 这里用一条 miniapp RT 行 + 声明 admin-mobile，证明请求在 CAP 就被拦住。
-    const jti = await createNativeRtRow(ClientType.MINIAPP)
+  it('admin-mobile 声明 + RT header + x-device-id，无 cookie / CAP token → 200 且 RT 行 revoked（M0b）', async () => {
+    const jti = await createNativeRtRow(ClientType.ADMIN_MOBILE)
+    expect(await revokedOf(jti)).toBe(false)
 
     const response = await withoutCookies(async () =>
       api.unsigned('POST', api.apiPath('/auth/signout'), undefined, {
@@ -137,12 +136,7 @@ describe('K3 无 cookie signout（AUTH_ADMISSION_OBLIGATIONS=policy）', () => {
       }),
     )
 
-    // CAP 要求失败的具体出口取决于 risk recommendation（40116 交互 / 40117 刷新），
-    // 两者都表示「admin 档位仍要求 CAP」。
-    expect([
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED,
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_REFRESH_REQUIRED,
-    ]).toContain(bodyOf(response).code)
-    expect(await revokedOf(jti)).toBe(false)
+    expect(bodyOf(response).code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    expect(await revokedOf(jti)).toBe(true)
   })
 })

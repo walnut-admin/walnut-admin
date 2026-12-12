@@ -15,6 +15,7 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
 import {
+  RequireClientType,
   RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
@@ -22,11 +23,14 @@ import {
   WalnutAdminGuardLockFree,
   WalnutAdminGuardMFAFree,
 } from '@walnut-server/guards'
-import { AuthRoutes, Realm } from '@walnut/contract'
+import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
 
 @Controller(AuthRoutes.MFA)
 @ApiTags('auth/mfa')
 @RequireRealm(Realm.ADMIN)
+// M0b：admin-mobile 登录后必须能确认第二因子（TOTP / WebAuthn 通道），否则开启
+// MFA 的管理员在 APP 上无法完成登录。只列 admin realm 的已知端。
+@RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
 @WalnutAdminGuardMFAFree()
 @WalnutAdminGuardLockFree()
 export class AuthMfaController {

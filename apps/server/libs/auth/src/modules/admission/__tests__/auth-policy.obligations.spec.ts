@@ -249,7 +249,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     expect(decision.source).toBe('native-override')
   })
 
-  it('静态 override 不覆盖 admin-mobile（只列 native 声明端）', async () => {
+  it('signout 静态 override 覆盖 admin-mobile（DeviceFree 允许无设备）→ 跳过 CAP', async () => {
     const { policy } = createPolicy()
     const decision = await policy.evaluateCap({
       stage: 'pre-auth',
@@ -264,7 +264,154 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
       isPostman: false,
     })
 
+    expect(decision.requireCap).toBe(false)
+    expect(decision.source).toBe('native-override')
+  })
+
+  it('m0b 登录条目：admin-mobile + 设备已验证 + 策略 ok → 跳过 CAP', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.ADMIN_MOBILE),
+      deviceVerified: true,
+      endpoint: {
+        ...NO_ENDPOINT,
+        method: 'POST',
+        path: '/w/v1/auth/opaque/user/login/start',
+      },
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(false)
+    expect(decision.source).toBe('native-override')
+    expect(decision.reason).toBe('native_pre_auth_override')
+  })
+
+  it('m0b 登录条目：设备未验证 / 策略读失败 / require_cap=true → 仍要求 CAP', async () => {
+    const loginEndpoint = {
+      ...NO_ENDPOINT,
+      method: 'POST',
+      path: '/w/v1/auth/otp/verify',
+    } as const
+
+    const unverified = createPolicy()
+    await expect(
+      unverified.policy.evaluateCap({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: declaration(ClientType.ADMIN_MOBILE),
+        deviceVerified: false,
+        endpoint: loginEndpoint,
+        isPostman: false,
+      }),
+    ).resolves.toMatchObject({ requireCap: true })
+
+    const readFailed = createPolicy({ readFailed: true })
+    await expect(
+      readFailed.policy.evaluateCap({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: declaration(ClientType.ADMIN_MOBILE),
+        deviceVerified: true,
+        endpoint: loginEndpoint,
+        isPostman: false,
+      }),
+    ).resolves.toMatchObject({ requireCap: true, source: 'policy-failure' })
+
+    const requiresCap = createPolicy({
+      overrides: { [ClientType.ADMIN_MOBILE]: { requireCap: true } },
+    })
+    await expect(
+      requiresCap.policy.evaluateCap({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: declaration(ClientType.ADMIN_MOBILE),
+        deviceVerified: true,
+        endpoint: loginEndpoint,
+        isPostman: false,
+      }),
+    ).resolves.toMatchObject({ requireCap: true })
+  })
+
+  it('m0b 已认证请求：admin-mobile + 带 AT + 非 Public + 设备已验证 + 策略 ok → 推迟到 post-auth', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.ADMIN_MOBILE),
+      deviceVerified: true,
+      hasAccessToken: true,
+      endpoint: { ...NO_ENDPOINT, isPublic: false },
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(false)
+    expect(decision.source).toBe('native-pre-auth-defer')
+    expect(decision.reason).toBe('native_pre_auth_defer')
+  })
+
+  it('m0b 推迟只限「admin-mobile + 带 AT + 非 Public + 设备已验证 + 策略 ok」', async () => {
+    const base = {
+      stage: 'pre-auth' as const,
+      subject: null,
+      declaration: declaration(ClientType.ADMIN_MOBILE),
+      deviceVerified: true,
+      hasAccessToken: true,
+      endpoint: { ...NO_ENDPOINT, isPublic: false },
+      isPostman: false,
+    }
+
+    await expect(
+      createPolicy().policy.evaluateCap({ ...base, hasAccessToken: false }),
+    ).resolves.toMatchObject({ requireCap: true })
+
+    await expect(
+      createPolicy().policy.evaluateCap({
+        ...base,
+        endpoint: { ...NO_ENDPOINT, isPublic: true },
+      }),
+    ).resolves.toMatchObject({ requireCap: true })
+
+    await expect(
+      createPolicy().policy.evaluateCap({ ...base, deviceVerified: false }),
+    ).resolves.toMatchObject({ requireCap: true })
+
+    await expect(
+      createPolicy().policy.evaluateCap({
+        ...base,
+        declaration: declaration(ClientType.ADMIN_WEB),
+      }),
+    ).resolves.toMatchObject({ requireCap: true })
+
+    await expect(
+      createPolicy({ readFailed: true }).policy.evaluateCap(base),
+    ).resolves.toMatchObject({ requireCap: true, source: 'policy-failure' })
+
+    await expect(
+      createPolicy({
+        overrides: { [ClientType.ADMIN_MOBILE]: { requireCap: true } },
+      }).policy.evaluateCap(base),
+    ).resolves.toMatchObject({ requireCap: true })
+  })
+
+  it('m0b 登录条目：admin-web 仍有 CAP（override 只列 admin-mobile）', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.ADMIN_WEB),
+      deviceVerified: true,
+      endpoint: {
+        ...NO_ENDPOINT,
+        method: 'POST',
+        path: '/w/v1/auth/opaque/user/login/start',
+      },
+      isPostman: false,
+    })
+
     expect(decision.requireCap).toBe(true)
+    expect(decision.source).toBe('admin-tier')
   })
 
   it('post-auth 以 AT ct 为权威：miniapp 的 require_cap=false 生效', async () => {
@@ -343,6 +490,48 @@ describe('auth policy obligations · Sign', () => {
     expect(decision.requireSign).toBe(true)
     expect(decision.mode).toBe('session')
     expect(decision.obligations).toEqual([{ type: 'sign', mode: 'session' }])
+  })
+
+  it('m0b：admin-mobile 登录入口 pre-auth 免签；登录后仍 mode=session', async () => {
+    const { policy } = createPolicy()
+
+    await expect(
+      policy.evaluateSign({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: declaration(ClientType.ADMIN_MOBILE),
+        endpoint: { signFree: false, nativePreAuth: true },
+        isPostman: false,
+      }),
+    ).resolves.toMatchObject({ requireSign: false, source: 'native-pre-auth' })
+
+    await expect(
+      policy.evaluateSign({
+        stage: 'post-auth',
+        subject: { clientType: ClientType.ADMIN_MOBILE },
+        declaration: declaration(ClientType.ADMIN_MOBILE),
+        endpoint: { signFree: false, nativePreAuth: false },
+        isPostman: false,
+      }),
+    ).resolves.toMatchObject({
+      requireSign: true,
+      mode: 'session',
+      obligations: [{ type: 'sign', mode: 'session' }],
+    })
+  })
+
+  it('m0b：@NativePreAuth 不放宽浏览器（admin-web 登录入口仍要浏览器签名）', async () => {
+    const { policy } = createPolicy()
+    const decision = await policy.evaluateSign({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.ADMIN_WEB),
+      endpoint: { signFree: false, nativePreAuth: true },
+      isPostman: false,
+    })
+
+    expect(decision.requireSign).toBe(true)
+    expect(decision.mode).toBe('anonymous')
   })
 
   it('require_sign=false 的端跳过；@SignFree 跳过', async () => {

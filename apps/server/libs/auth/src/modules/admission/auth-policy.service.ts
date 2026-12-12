@@ -24,6 +24,7 @@ import {
   WalnutAdminExceptionIdentityRealmConflict,
 } from '@walnut-server/exceptions/business/auth'
 import {
+  ClientType,
   DefaultClientType,
   getRealmByClientType,
   isBrowserClientType,
@@ -178,6 +179,7 @@ export type WalnutAdminAuthObligationReason =
   | 'declaration_invalid'
   | 'device_unverified'
   | 'native_pre_auth'
+  | 'native_pre_auth_defer'
   | 'native_pre_auth_override'
   | 'native_override_not_matched'
   | 'visitor_exempt'
@@ -210,6 +212,7 @@ export interface IWalnutAdminAuthCapDecision extends IWalnutAdminAuthObligationD
     | 'legacy-client-policy'
     | 'client-policy'
     | 'native-pre-auth'
+    | 'native-pre-auth-defer'
     | 'native-override'
     | 'admin-tier'
     | 'policy-failure'
@@ -256,7 +259,16 @@ export interface IWalnutAdminAuthCapPolicyInput {
   declaration: IWalnutAdminAuthDeclarationFacts | null
   /** DeviceGuard 写下的 `context.device.verified`；`@DeviceFree` 恒 false */
   deviceVerified: boolean
-  endpoint: Pick<IWalnutAdminAuthEndpointFacts, 'method' | 'path' | 'capFree'>
+  /**
+   * 请求是否携带 `Authorization`（pre-auth 阶段无法验签，只作为「这是已登录请求」的
+   * 信号）。**只用于把 CAP 义务推迟到 post-auth**：非 Public 端点由 JWT 先拒绝无效 AT，
+   * 有效 AT 由 post-auth CAP 按 AT `ct` 策略判定；不用于匿名 Public 端点。
+   */
+  hasAccessToken?: boolean
+  endpoint: Pick<IWalnutAdminAuthEndpointFacts, 'method' | 'path' | 'capFree'> & {
+    /** 端点是否是 `@Public`（pre-auth CAP 只对匿名可达面生效） */
+    isPublic?: boolean
+  }
   isPostman: boolean
 }
 
@@ -704,6 +716,34 @@ export class AuthPolicyService {
           false,
           'native-override',
           'native_pre_auth_override',
+          policyVersionOf(meta.meta),
+        )
+      }
+    }
+
+    // 2'. 已带 AT 的 admin-mobile 请求（非 Public）：pre-auth CAP 推迟到 post-auth。
+    // 无效 AT 由 JWT 先 40101；有效 AT 由 post-auth 按 AT ct 策略判定；Public 入口仍走静态 override。
+    // LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.2
+    if (
+      input.stage === 'pre-auth' &&
+      input.hasAccessToken === true &&
+      input.endpoint.isPublic === false &&
+      nativeDeclared &&
+      declaredClientType === ClientType.ADMIN_MOBILE &&
+      input.deviceVerified
+    ) {
+      const meta = await this.readPolicyMeta(ClientType.ADMIN_MOBILE)
+
+      if (
+        meta !== null &&
+        meta.meta.readFailed === false &&
+        meta.meta.policy.status &&
+        !meta.meta.policy.requireCap
+      ) {
+        return this.capDecision(
+          false,
+          'native-pre-auth-defer',
+          'native_pre_auth_defer',
           policyVersionOf(meta.meta),
         )
       }

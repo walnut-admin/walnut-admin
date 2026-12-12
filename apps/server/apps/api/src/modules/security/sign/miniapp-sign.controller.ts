@@ -1,6 +1,7 @@
 import { Controller, HttpCode, HttpStatus, Post } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import {
+  AdminMobileSignService,
   AuthClientPolicyService,
   MiniAppSignService,
   WechatSettingService,
@@ -20,27 +21,26 @@ import {
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { AppTokenService } from '@walnut-server/token'
-import { ClientType, Realm, SecurityRoutes } from '@walnut/contract'
+import { ClientType, getRealmByClientType, Realm, SecurityRoutes } from '@walnut/contract'
 import { AuthMiniAppSignKeyResponseDTO } from '@/modules/auth/modules/wechat/dto/wechat.dto'
 
 /**
- * 小程序 per-session 签名密钥重发端点。
- *
- * 与 `SecuritySignController` 分开一个 controller：后者类级 `JwtFree` / `DeviceFree`
- * （RSA 握手引导端点），metadata 无法在方法级「反解除」；而本端点**必须** JWT + Device
- * （签名密钥只能发给已认证会话），只 SignFree（还没有 signKey 时也要能签发）。
- * 路径前缀 `SecurityRoutes.SIGN_MINIAPP` 与 contract 常量逐字对应。
+ * native per-session 签名密钥重发端点。
+ * 必须 JWT + Device（密钥只发已认证会话），只 SignFree（还没有 signKey 时也要能签发）。
+ * M0b：通道由 AT `ct` 选择（miniapp / admin-mobile），声明头不能越权选通道。
+ * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.2
  */
 @Controller(SecurityRoutes.SIGN_MINIAPP)
 @ApiTags('security/sign')
 @WalnutAdminGuardSignFree()
 @WalnutAdminGuardCapFree()
-// K3.5：签名密钥只发给 app realm 的 miniapp 会话（handler 另有 AT.ct 断言）。
-@RequireRealm(Realm.APP)
-@RequireClientType(ClientType.MINIAPP)
+// K3.5：签名密钥只发给已认证会话；M0b 追加 admin-mobile（admin realm）。
+@RequireRealm(Realm.APP, Realm.ADMIN)
+@RequireClientType(ClientType.MINIAPP, ClientType.ADMIN_MOBILE)
 export class SecuritySignMiniAppController {
   constructor(
     private readonly miniAppSignService: MiniAppSignService,
+    private readonly adminMobileSignService: AdminMobileSignService,
     private readonly clientPolicyService: AuthClientPolicyService,
     private readonly tokenService: AppTokenService,
   ) {}
@@ -49,7 +49,7 @@ export class SecuritySignMiniAppController {
   @HttpCode(HttpStatus.OK)
   @ApiWalnutOkResponse({
     description:
-      'Issue (or re-issue) a per-session miniapp signKey for the current AT/session; 40101/40122/50302',
+      'Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / admin-mobile); 40101/40122/50302',
     DTO: AuthMiniAppSignKeyResponseDTO,
   })
   @WalnutAdminDecoratorThrottle(WechatSettingService)
@@ -57,8 +57,10 @@ export class SecuritySignMiniAppController {
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
   ) {
-    // 只有 miniapp AT 能拿小程序签名密钥（admin AT 调到这里 → 40122）
-    if (user.ct !== ClientType.MINIAPP) {
+    // 只有 native AT 能拿 per-session 签名密钥（其它端调到这里 → 40122）
+    const clientType = user.ct
+
+    if (clientType !== ClientType.MINIAPP && clientType !== ClientType.ADMIN_MOBILE) {
       throw new WalnutAdminExceptionClientNotAllowed()
     }
 
@@ -66,14 +68,20 @@ export class SecuritySignMiniAppController {
       throw new WalnutAdminExceptionAccessTokenExpired()
     }
 
-    const policy = await this.clientPolicyService.resolve(Realm.APP, ClientType.MINIAPP)
+    const signService =
+      clientType === ClientType.MINIAPP ? this.miniAppSignService : this.adminMobileSignService
+
+    const policy = await this.clientPolicyService.resolve(
+      getRealmByClientType(clientType),
+      clientType,
+    )
     const absoluteTtlSeconds = await this.clientPolicyService.resolveAbsoluteTtlSeconds(policy)
     const ttlSeconds = Math.min(
       this.tokenService.getRefreshTokenExpireSeconds(),
       absoluteTtlSeconds,
     )
 
-    const issued = await this.miniAppSignService.issue({
+    const issued = await signService.issue({
       userId: user.userId,
       deviceId,
       sessionId: user.sid,

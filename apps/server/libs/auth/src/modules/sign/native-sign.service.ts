@@ -222,3 +222,12 @@ export const NATIVE_SIGN_CHANNEL_MINIAPP: INativeSignChannel = {
   name: 'miniapp',
   cacheKeyPrefix: WalnutAdminConstAppCacheKeys.SECURITY_SIGN_MINIAPP_KEY,
 }
+
+/**
+ * admin-mobile 通道（M0b）：独立键前缀，避免与小程序 signKey 互换后仍能通过
+ * （`keyHash` 只做完整性，真正的通道隔离在键前缀 + UA 常量）。
+ */
+export const NATIVE_SIGN_CHANNEL_ADMIN_MOBILE: INativeSignChannel = {
+  name: 'admin-mobile',
+  cacheKeyPrefix: WalnutAdminConstAppCacheKeys.SECURITY_SIGN_ADMIN_MOBILE_KEY,
+}

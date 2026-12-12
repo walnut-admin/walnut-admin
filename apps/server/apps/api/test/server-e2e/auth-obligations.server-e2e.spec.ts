@@ -3,12 +3,12 @@ import { ServerE2eApiClient } from './helpers/client'
 import { serverE2eIdentity } from './helpers/const'
 
 /**
- * K3 真实 server 冒烟（`AUTH_ADMISSION_OBLIGATIONS=policy`）。
+ * K3/M0b 真实 server 冒烟（`AUTH_ADMISSION_OBLIGATIONS=policy`）。
  *
- * 只观察真实子进程 + 真实 HTTP 的业务码：`CapGuard` 读 `AuthPolicyService` 决策后，
- * 无 cookie 的 native 请求在 signout 上跳过 CAP（走到 RT 入口 → 缺 RT = 40102），
- * 而 admin / admin-mobile 声明仍被 CAP 拦住（40116/40117）。默认 `test:server:e2e`
- * 是 legacy，本文件 skip；`test:server:e2e:policy` 注入 policy 后执行。
+ * 无 cookie 的 native 请求在 signout 上跳过 CAP：miniapp（K3）与 admin-mobile（M0b）
+ * 都只走到 RT 入口；admin-mobile 用有效 body RT 真正撤销（20000，重放 40102）。
+ * 未声明（admin-web）仍被 CAP 拦住（40116/40117）。默认 `test:server:e2e` 是
+ * legacy，本文件 skip；`test:server:e2e:policy` 注入 policy 后执行。
  */
 
 const identity = serverE2eIdentity()
@@ -66,10 +66,44 @@ describe.skipIf(!IS_POLICY)(
       expect(codeOf(response)).toBe(40102)
     })
 
-    it('admin-mobile 声明 + 同形态请求 → 仍要求 admin 档位 CAP（40116/40117）', async () => {
-      const response = await signoutWithoutCookies({ 'x-client-type': 'admin-mobile' })
+    it('admin-mobile 声明 + 无 cookie / CAP + 有效 body RT → 20000，RT 已撤销（重放 40102）', async () => {
+      const attempt = await api.attemptOpaqueLogin({
+        userName: identity.adminUserName,
+        password: identity.adminPassword,
+        clientTypeHeader: 'admin-mobile',
+      })
+      expect(attempt.code).toBe(20000)
+      const refreshToken = attempt.tokens?.refreshToken
+      expect(refreshToken).toBeTruthy()
 
-      expect([40116, 40117]).toContain(codeOf(response))
+      const signout = await api.request({
+        method: 'POST',
+        path: '/auth/signout',
+        body: { refreshToken },
+        headers: {
+          'x-device-id': api.serverDeviceId,
+          'x-client-type': 'admin-mobile',
+        },
+        sign: false,
+        sendCookies: false,
+        captureCookies: false,
+      })
+      expect(codeOf(signout)).toBe(20000)
+
+      // 已撤销：同一条 RT 再撤 → 40102（不是 CAP 的 40116/40117）
+      const replay = await api.request({
+        method: 'POST',
+        path: '/auth/signout',
+        body: { refreshToken },
+        headers: {
+          'x-device-id': api.serverDeviceId,
+          'x-client-type': 'admin-mobile',
+        },
+        sign: false,
+        sendCookies: false,
+        captureCookies: false,
+      })
+      expect(codeOf(replay)).toBe(40102)
     })
 
     it('未声明（默认 admin-web）→ 仍要求 CAP（40116/40117）', async () => {
