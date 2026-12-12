@@ -7,7 +7,6 @@ import {
   AuthMfaVerifyDTO,
   AuthRefreshEntryGuard,
   AuthTokenRotationDTO,
-  resolveClientContext,
   shouldExposeRefreshTokenInBody,
 } from '@walnut-server/auth'
 
@@ -69,14 +68,8 @@ export class AuthMfaController {
     @Req() req: IWalnutAdminExpressRequest,
     @Body() dto: AuthMfaVerifyDTO,
   ) {
-    // 端上下文必须在任何写腿之前解析：非法 x-client-type 若在轮换后才 40099，
-    // RT 已撤销 + cookie 已回种而 body 没有新 jti，原生端会永久丢失轮换后的令牌。
-    // 响应体是否回 jti 不看自报端，只看 RT 行的 client_type（轮换返回值）。
-    resolveClientContext(req)
-
-    // 新签发 AT 必带 sid（`IWalnutAdminIssuedAccessTokenPayload`）；基础 payload 的 `sid?`
-    // 只为滚动升级旧 AT 保留。换发 RT 要把新行绑到同一会话；缺失 sid → 40101 让客户端
-    // 走 refresh 拿新 AT，不能把 undefined 传下去。
+    // 端上下文由 RealmGuard 判定；是否回 jti 只看 RT 行 client_type。
+    // 新签发 AT 必带 sid；缺失 → 40101 让客户端走 refresh，不能传 undefined。
     const sessionId = user.sid
 
     if (sessionId === undefined || sessionId === '') {

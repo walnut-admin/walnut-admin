@@ -5,6 +5,7 @@ import type { AppTokenService } from '@walnut-server/token'
 import type { EntityManager } from 'typeorm'
 import type { AppMonitorUserDTOUpdateState } from '../dto/user.dto'
 import { Buffer } from 'node:buffer'
+import { AuthPolicyService } from '@walnut-server/auth'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
@@ -57,6 +58,14 @@ function createController(
       isRealmEnforced,
       resolve: async () => ({ status: true }),
     } as unknown as AuthClientPolicyService,
+    new AuthPolicyService({
+      get: (key: string) =>
+        key === 'auth.client.realmEnforce'
+          ? options.realmEnforced === true
+          : key === 'auth.client.clientEnforce'
+            ? false
+            : undefined,
+    } as never),
   )
 
   return { controller, updateState, verifyAccessToken, getAuthSessionRecord, isRealmEnforced }

@@ -7,12 +7,10 @@ import { ApiOkResponse, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@ne
 import type { WalnutTxContext } from '@walnut-server/db'
 import type { IWalnutAdminClientType } from '@walnut/contract'
 import {
-  assertEndpointClientAllowed,
   AuthCookieService,
   AuthSharedService,
   OAuthGitHubScope,
   OAuthStateService,
-  resolveClientContext,
   WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
@@ -20,7 +18,6 @@ import { IWalnutAdminConstAppSettingAuthOAuthGitHubKeys } from '@walnut-server/c
 import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
-import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptions/base/406'
 import {
   AuthFlow,
@@ -139,11 +136,11 @@ export class OAuthGithubController {
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Req() req: IWalnutAdminExpressRequest,
   ) {
-    // OAuth 只服务 admin realm 的浏览器/桌面壳；非法声明 40099、其它端 40122。
-    const clientContext = resolveClientContext(req)
-    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
-
-    return this.getOAuthURL(req.language, deviceId, clientContext.clientType)
+    // OAuth 只服务 admin realm 的浏览器/桌面壳；入口白名单由 RealmGuard 按
+    // `@RequireRealm` / `@RequireClientType` 执行。state 绑定的端取请求声明
+    // （未声明时默认 admin-web），不再手写准入比较。
+    const declaredClientType = req.auth?.declaration.clientType ?? DefaultClientType
+    return this.getOAuthURL(req.language, deviceId, declaredClientType)
   }
 
   @Get('callback')
@@ -180,25 +177,16 @@ export class OAuthGithubController {
     @Request() req: IWalnutAdminExpressRequest,
     @I18n() i18n: I18nContext,
   ) {
-    // 回调是浏览器顶层跳转（默认 admin-web）；签进的端以 state 绑定值为准。
-    // 本节只做防御性一致性校验，避免 admin-desktop 发起的授权被默认端降级。
-    const clientContext = resolveClientContext(req)
-    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
-
+    // 回调是浏览器顶层跳转（默认 admin-web）；签进的端以已验签 state 的绑定值为准。
+    // 显式声明与 state 的交叉校验在 guard.consumeState 完成（不一致 40122），
+    // 这里不再读取请求声明做第二套准入。
     const boundClientType = req.oauthState?.clientType ?? DefaultClientType
-    // 只有回调**显式声明**时才要求一致；未声明（顶层跳转无自定义 header）以 state
-    // 绑定值为准 —— 这正是 admin-desktop 发起、回调不带 header 仍签出 desktop 的路径。
-    if (clientContext.declared && boundClientType !== clientContext.clientType) {
-      throw new WalnutAdminExceptionRequestDataError(
-        'oauth callback clientType does not match the state binding',
-      )
-    }
 
     const tokenClientContext = {
       clientType: boundClientType,
       realm: getRealmByClientType(boundClientType),
       isBrowser: isBrowserClientType(boundClientType),
-      declared: clientContext.declared,
+      declared: (req.auth?.declaration.source ?? 'none') !== 'none',
     }
 
     // lang 与 deviceId 都取自 guard 消费后的 state（req.oauthState）——不再二次解析 `state` query 的 base64url、也不回读 device cookie，于是「投递频道

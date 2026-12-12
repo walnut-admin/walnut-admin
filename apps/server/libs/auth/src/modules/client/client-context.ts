@@ -1,8 +1,5 @@
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
-import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
-import { WalnutAdminExceptionClientNotAllowed } from '@walnut-server/exceptions/business/auth'
 import {
-  ClientType,
   ClientTypeBodyField,
   ClientTypeHeader,
   DefaultClientType,
@@ -12,14 +9,13 @@ import {
 } from '@walnut/contract'
 
 /**
- * 请求解析出的端上下文。来源优先级（服务端侧统一收口，避免各 controller 各写一套）：
- * 1. header `x-client-type`
- * 2. body `clientType`（JSON 登录入参）
- * 3. query `clientType`
- * 4. 默认 `admin-web`（既有客户端不带该字段 → admin realm，零回归）
- * 安全边界：clientType 是**客户端自报**的形态，服务端只用它做入口绑定 / 策略选择；
- * 真正的端级约束由「AT/RT claims × 会话记录 × RT 行」三方一致性保证（`ct` 由服务端
- * 签发，客户端改 header 只会撞 40121）。
+ * 请求解析出的端传输事实。K4 起**只描述事实、不做准入判定**：
+ * 端允许集 / realm 约束由端点 metadata + `RealmGuard`（及 `AuthPolicyService`）统一执行，
+ * controller / strategy / service 不再各自维护白名单。
+ *
+ * 来源优先级：`req.auth.declaration`（AuthContextMiddleware 已解析）优先；没有 AuthContext
+ * 的纯函数调用方再按 header `x-client-type` → body `clientType` → query `clientType` → 默认
+ * `admin-web` 解析。非法声明不再在这里抛 40099 —— 40099 由 RealmGuard 对消费声明的入口抛出。
  */
 export interface IWalnutAdminClientContext {
   clientType: IWalnutAdminClientType
@@ -30,6 +26,7 @@ export interface IWalnutAdminClientContext {
 }
 
 interface IClientContextRequest {
+  auth?: Pick<IWalnutAdminAuthContext, 'declaration'> | null
   headers?: Record<string, unknown>
   body?: unknown
   query?: unknown
@@ -59,29 +56,39 @@ function readQueryField(query: unknown): string | undefined {
   return readString((query as Record<string, unknown>)[ClientTypeBodyField])
 }
 
-/** 从请求解析端上下文；非法值受控 40099（不静默降级成 admin-web） */
-export function resolveClientContext(req: IClientContextRequest): IWalnutAdminClientContext {
-  const headerValue = readString(req.headers?.[ClientTypeHeader])
-  const bodyValue = readBodyField(req.body)
-  const queryValue = readQueryField(req.query)
-
-  const raw = headerValue ?? bodyValue ?? queryValue
-  const declared = raw !== undefined
-
-  if (raw !== undefined && !isWalnutAdminClientType(raw)) {
-    throw new WalnutAdminExceptionRequestDataError(
-      `Invalid clientType: ${String(raw)} (expected one of ${Object.values(ClientType).join(', ')})`,
-    )
-  }
-
-  const clientType = raw ?? DefaultClientType
-
+function factsOf(clientType: IWalnutAdminClientType, declared: boolean): IWalnutAdminClientContext {
   return {
     clientType,
     realm: getRealmByClientType(clientType),
     isBrowser: isBrowserClientType(clientType),
     declared,
   }
+}
+
+/**
+ * 从请求解析端传输事实。优先读 `req.auth.declaration`（与准入层同一事实源）；
+ * 非法显式声明回落默认端（40099 由 RealmGuard 负责），本函数永不抛错。
+ */
+export function resolveClientTransportFacts(req: IClientContextRequest): IWalnutAdminClientContext {
+  const declaration = req.auth?.declaration
+
+  if (declaration !== undefined) {
+    const clientType =
+      declaration.valid && declaration.clientType !== null
+        ? declaration.clientType
+        : DefaultClientType
+
+    return factsOf(clientType, declaration.source !== 'none')
+  }
+
+  const raw =
+    readString(req.headers?.[ClientTypeHeader]) ??
+    readBodyField(req.body) ??
+    readQueryField(req.query)
+
+  const clientType = raw !== undefined && isWalnutAdminClientType(raw) ? raw : DefaultClientType
+
+  return factsOf(clientType, raw !== undefined)
 }
 
 /**
@@ -92,18 +99,4 @@ export function resolveClientContext(req: IClientContextRequest): IWalnutAdminCl
  */
 export function shouldExposeRefreshTokenInBody(rtRowClientType: IWalnutAdminClientType): boolean {
   return !isBrowserClientType(rtRowClientType)
-}
-
-/**
- * 登录入口的 clientType 白名单（纯函数版，供 controller 直接调用，不需要 DI）。
- * 与两个强制开关无关：入口允许集是能力声明 —— 例如 miniapp 不能走 admin OPAQUE
- * 口令登录。声明之外的端一律 40122。
- */
-export function assertEndpointClientAllowed(
-  context: IWalnutAdminClientContext,
-  allowed: readonly IWalnutAdminClientType[],
-) {
-  if (!allowed.includes(context.clientType)) {
-    throw new WalnutAdminExceptionClientNotAllowed()
-  }
 }

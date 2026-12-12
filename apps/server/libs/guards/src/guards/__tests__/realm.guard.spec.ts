@@ -10,7 +10,10 @@ import {
 } from '@walnut-server/auth/modules/context/auth-context.writer'
 import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
-import { WalnutAdminExceptionClientNotAllowed } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionClientNotAllowed,
+} from '@walnut-server/exceptions/business/auth'
 import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
 import { describe, expect, it } from 'vitest'
 import { WalnutAdminGuardRealm } from '../realm.guard'
@@ -93,8 +96,12 @@ function createGuard(options: {
   user?: unknown
   metadata?: Metadata
   metrics?: AuthMetricsService
-  /** K2：默认 observe；entry 才 enforce @AuthFlow('login') */
+  /** 准入模式（observe / entry / all / default-deny；默认 observe） */
   mode?: string
+  /** 旧开关 `AUTH_REALM_ENFORCE`（40121 kill switch） */
+  realmEnforced?: boolean
+  /** 旧开关 `AUTH_CLIENT_ENFORCE`（40121 kill switch） */
+  clientEnforced?: boolean
   /** 端策略 status（默认 true；false 走 policy_disabled） */
   policyStatus?: boolean
 }) {
@@ -117,7 +124,18 @@ function createGuard(options: {
   } as unknown as ExecutionContext
 
   const configService = {
-    get: (key: string) => (key === 'auth.admission.mode' ? (options.mode ?? 'observe') : undefined),
+    get: (key: string) => {
+      if (key === 'auth.admission.mode') {
+        return options.mode ?? 'observe'
+      }
+      if (key === 'auth.client.realmEnforce') {
+        return options.realmEnforced === true
+      }
+      if (key === 'auth.client.clientEnforce') {
+        return options.clientEnforced === true
+      }
+      return undefined
+    },
   }
   const clientPolicyService = {
     resolveByClientType: async () => ({ status: options.policyStatus ?? true }),
@@ -334,7 +352,7 @@ describe('realm guard（observe）：判定只读 AuthContext', () => {
     expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
   })
 
-  it('匿名入口非法声明 → return true + would_deny(40099)', async () => {
+  it('匿名入口非法声明 → 40099（K4：observe 也不回滚既有入口校验）', async () => {
     const { metrics, authMetrics } = createMetrics()
     const { guard, context } = createGuard({
       auth: buildAuth({ withSubject: false, declarationValid: false }),
@@ -345,9 +363,15 @@ describe('realm guard（observe）：判定只读 AuthContext', () => {
       metrics: authMetrics,
     })
 
-    await expect(guard.canActivate(context)).resolves.toBe(true)
-    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([
-      expect.objectContaining({ labels: { code: '40099' }, value: 1 }),
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRequestDataError,
+    )
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionObserve)).toEqual([
+      expect.objectContaining({
+        labels: { stage: 'entry', reason: 'declaration_invalid', decision: 'deny' },
+        value: 1,
+      }),
     ])
   })
 
@@ -496,7 +520,7 @@ describe('realm guard（K2 entry）：只对 @AuthFlow(login) 的匿名入口 en
     ])
   })
 
-  it('observe 下同一请求只记 would_deny，不拒绝（回滚开关有效）', async () => {
+  it('observe 模式：入口白名单仍 enforce（K4 删除 controller 断言后的唯一 owner）', async () => {
     const { metrics, authMetrics } = createMetrics()
     const { guard, context } = createGuard({
       auth: buildAuth({ withSubject: false, declarationClientType: 'miniapp' }),
@@ -505,10 +529,10 @@ describe('realm guard（K2 entry）：只对 @AuthFlow(login) 的匿名入口 en
       metrics: authMetrics,
     })
 
-    await expect(guard.canActivate(context)).resolves.toBe(true)
-    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([
-      expect.objectContaining({ labels: { code: '40122' }, value: 1 }),
-    ])
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionClientNotAllowed,
+    )
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
   })
 
   it('@AuthFlow(refresh) 不被 RealmGuard entry 误拒', async () => {
@@ -566,5 +590,192 @@ describe('realm guard（K2 entry）：只对 @AuthFlow(login) 的匿名入口 en
     expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([
       expect.objectContaining({ labels: { code: '40122' }, value: 1 }),
     ])
+  })
+})
+
+describe('realm guard（K4 all）：已认证请求 enforce evaluateAccess', () => {
+  const ADMIN_METADATA = {
+    [WalnutAdminConstDecoratorAuthMetadataKey.REALM]: ['admin'],
+  }
+  const APP_CLIENT_METADATA = {
+    [WalnutAdminConstDecoratorAuthMetadataKey.REALM]: ['app'],
+    [WalnutAdminConstDecoratorAuthMetadataKey.CLIENT_TYPE]: ['miniapp'],
+  }
+
+  it('缺元数据：all 只记 metadata_missing 放行（不 fail-closed）', async () => {
+    const { metrics, authMetrics } = createMetrics()
+    const { guard, context } = createGuard({
+      auth: buildAuth({}),
+      mode: 'all',
+      metrics: authMetrics,
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionObserve)).toEqual([
+      expect.objectContaining({
+        labels: { stage: 'access', reason: 'metadata_missing', decision: 'allow' },
+        value: 1,
+      }),
+    ])
+  })
+
+  it('@Public 端点（无 realm/client 元数据）在 all 下放行', async () => {
+    const { metrics, authMetrics } = createMetrics()
+    const { guard, context } = createGuard({
+      auth: buildAuth({}),
+      metadata: {
+        [WalnutAdminConstDecoratorAuthMetadataKey.PUBLIC]: { reason: 'spec-public' },
+      },
+      mode: 'all',
+      metrics: authMetrics,
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
+  })
+
+  it('身份一致 + admin 端点 → allow', async () => {
+    const { metrics, authMetrics } = createMetrics()
+    const { guard, context } = createGuard({
+      auth: buildAuth({}),
+      metadata: ADMIN_METADATA,
+      mode: 'all',
+      metrics: authMetrics,
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
+  })
+
+  it('身份不一致 + 旧开关全 0 → 只记 would_deny(40121)（kill switch）', async () => {
+    const { metrics, authMetrics } = createMetrics()
+    const { guard, context } = createGuard({
+      auth: buildAuth({
+        clientType: 'admin-desktop',
+        sessionClientType: 'admin-web',
+        consistent: false,
+      }),
+      metadata: ADMIN_METADATA,
+      mode: 'all',
+      metrics: authMetrics,
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([
+      expect.objectContaining({ labels: { code: '40121' }, value: 1 }),
+    ])
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionObserve)).toEqual([
+      expect.objectContaining({
+        labels: { stage: 'access', reason: 'realm_inconsistent', decision: 'would_deny' },
+        value: 1,
+      }),
+    ])
+  })
+
+  it('身份不一致 + AUTH_REALM_ENFORCE=1 → 40121', async () => {
+    const { metrics, authMetrics } = createMetrics()
+    const { guard, context } = createGuard({
+      auth: buildAuth({
+        clientType: 'admin-desktop',
+        sessionClientType: 'admin-web',
+        consistent: false,
+      }),
+      metadata: ADMIN_METADATA,
+      mode: 'all',
+      realmEnforced: true,
+      metrics: authMetrics,
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionClientMismatch,
+    )
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionObserve)).toEqual([
+      expect.objectContaining({
+        labels: { stage: 'access', reason: 'realm_inconsistent', decision: 'deny' },
+        value: 1,
+      }),
+    ])
+  })
+
+  it('端点 clientType 不允许 → 40122（真实拒绝）', async () => {
+    const { metrics, authMetrics } = createMetrics()
+    const { guard, context } = createGuard({
+      auth: buildAuth({ clientType: 'admin-desktop' }),
+      metadata: {
+        [WalnutAdminConstDecoratorAuthMetadataKey.CLIENT_TYPE]: ['admin-web'],
+      },
+      mode: 'all',
+      metrics: authMetrics,
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionClientNotAllowed,
+    )
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionObserve)).toEqual([
+      expect.objectContaining({
+        labels: { stage: 'access', reason: 'client_not_allowed', decision: 'deny' },
+        value: 1,
+      }),
+    ])
+  })
+
+  it('跨 realm 访问 app-only 端点 → 40122', async () => {
+    const { guard, context } = createGuard({
+      auth: buildAuth({}),
+      metadata: APP_CLIENT_METADATA,
+      mode: 'all',
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionClientNotAllowed,
+    )
+  })
+
+  it('匿名 @AuthFlow(refresh) 在 all 下不被误拒', async () => {
+    const { metrics, authMetrics } = createMetrics()
+    const { guard, context } = createGuard({
+      auth: buildAuth({ withSubject: false }),
+      metadata: {
+        [WalnutAdminConstDecoratorAuthMetadataKey.AUTH_FLOW]: 'refresh',
+        [WalnutAdminConstDecoratorAuthMetadataKey.REALM]: ['admin', 'app'],
+        [WalnutAdminConstDecoratorAuthMetadataKey.CLIENT_TYPE]: [
+          'admin-web',
+          'admin-desktop',
+          'miniapp',
+          'mobile-app',
+        ],
+      },
+      mode: 'all',
+      metrics: authMetrics,
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
+  })
+
+  it('匿名非 @AuthFlow Public：all 下仍不消费声明（非法声明不 40099）', async () => {
+    const { metrics, authMetrics } = createMetrics()
+    const { guard, context } = createGuard({
+      auth: buildAuth({ withSubject: false, declarationValid: false }),
+      metadata: {
+        [WalnutAdminConstDecoratorAuthMetadataKey.PUBLIC]: { reason: 'spec-callback' },
+      },
+      mode: 'all',
+      metrics: authMetrics,
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
+  })
+
+  it('default-deny：缺元数据的已认证请求 → 40122（K5 语义，all 不 fail-closed）', async () => {
+    const { guard, context } = createGuard({
+      auth: buildAuth({}),
+      mode: 'default-deny',
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionClientNotAllowed,
+    )
   })
 })

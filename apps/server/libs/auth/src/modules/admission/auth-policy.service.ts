@@ -19,6 +19,7 @@ import {
   resolveWalnutAdminAuthAdmissionOverride,
   shouldSkipWalnutAdminAuthCapForOverride,
 } from '@walnut-server/const/app/auth-admission-overrides'
+import { WalnutAdminExceptionClientMismatch } from '@walnut-server/exceptions/business/auth'
 import {
   DefaultClientType,
   getRealmByClientType,
@@ -57,6 +58,8 @@ export interface IWalnutAdminAuthAdmissionMetadata {
   authenticatedOnly: boolean
   /** `@AuthFlow` 标记；只有消费声明的匿名入口才参与 entry 判定 */
   authFlow: 'login' | 'refresh' | null
+  /** `@Public` 声明的端点：default-deny 下缺 realm/client 不按「缺元数据」拒绝 */
+  isPublic?: boolean
 }
 
 /** 最小准入决策：`allow=false` 时 `code` 必填（40099 / 40101 / 40121 / 40122） */
@@ -82,6 +85,57 @@ export interface IWalnutAdminAuthAccessPolicyInput {
   subject: Pick<IWalnutAdminAuthSubjectFacts, 'realm' | 'clientType'> | null
   realmFacts: Pick<IWalnutAdminAuthRealmFacts, 'consistent'> | null
   metadata: IWalnutAdminAuthAdmissionMetadata | null
+  /**
+   * `default-deny`（K5）才把缺元数据当 40122；`all` 只记 metadata_missing 放行。
+   * 缺省 false（observe / entry / all 的公共默认）。
+   */
+  failClosedOnMissingMetadata?: boolean
+}
+
+/**
+ * AT × 会话身份一致性决策输入。比较与旧开关（`AUTH_CLIENT_ENFORCE` /
+ * `AUTH_REALM_ENFORCE`）都收在 policy，JWT / WS / 刷新共用同一份判定。
+ */
+export interface IWalnutAdminAuthIdentityConsistencyInput {
+  tokenRealm: IWalnutAdminRealm
+  tokenClientType: IWalnutAdminClientType
+  sessionRealm: IWalnutAdminRealm
+  sessionClientType: IWalnutAdminClientType
+  /** `shareToken` 只放宽同 realm 的 ct 不一致 */
+  shareAllowed: boolean
+}
+
+/** 身份一致性决策（`consistent` 保持 K1 口径：不含 derivedRealm 检查） */
+export interface IWalnutAdminAuthIdentityConsistencyDecision {
+  consistent: boolean
+  derivedRealm: IWalnutAdminRealm
+  /** AT × 会话不一致（realm 或 ct） */
+  clientMismatch: boolean
+  /** 会话 ct 推导的 realm 与会话 realm 不一致 */
+  realmMismatch: boolean
+  /** 旧开关打开时才拒绝；关闭 = 观察 */
+  enforceClient: boolean
+  enforceRealm: boolean
+}
+
+/**
+ * 刷新一致性决策输入（RT 行是权威）。请求声明只在与 RT 行不一致且未
+ * shareToken 时参与；realm 由 RT 行 client_type 推导后与行 realm 比较。
+ */
+export interface IWalnutAdminAuthRefreshPolicyInput {
+  rowRealm: IWalnutAdminRealm
+  rowClientType: IWalnutAdminClientType
+  /** 请求显式声明的端；refresh 控制器不再传（RT 行权威），保留给其它调用方 */
+  requestClientType?: IWalnutAdminClientType
+  shareAllowed: boolean
+}
+
+/** 刷新一致性决策：allow=false 时统一 40121（40102/40123/40124 仍归刷新服务） */
+export interface IWalnutAdminAuthRefreshPolicyDecision {
+  allow: boolean
+  code?: 40121
+  clientMismatch: boolean
+  realmMismatch: boolean
 }
 
 /**
@@ -324,6 +378,102 @@ export class AuthPolicyService {
     return 'observe'
   }
 
+  /** 旧 `AUTH_REALM_ENFORCE`：登录 realm 一致性 / 会话 realm 推导是否强制 */
+  isRealmEnforced(): boolean {
+    return this.configService?.get<boolean>('auth.client.realmEnforce') === true
+  }
+
+  /** 旧 `AUTH_CLIENT_ENFORCE`：AT × 会话 realm/ct 一致性是否强制 */
+  isClientEnforced(): boolean {
+    return this.configService?.get<boolean>('auth.client.clientEnforce') === true
+  }
+
+  /**
+   * 旧开关是否仍强制身份一致性（K4 `all` 不覆盖它们 —— 运维切 0 仍是 kill switch）。
+   * 任一打开就按强制处理；两者都关 = 40121 只观察。
+   */
+  isIdentityConsistencyEnforced(): boolean {
+    return this.isRealmEnforced() || this.isClientEnforced()
+  }
+
+  /**
+   * 登录身份解析点（OTP / password / wechat 在自动注册之前）：
+   * 用户行 realm × 入口 realm 不一致时抛 40121（B2 的 40137 落地后由这里换码）。
+   * 旧 `AUTH_REALM_ENFORCE` 关闭时只观察（K6 前始终是 kill switch）。
+   */
+  assertLoginIdentity(input: {
+    userRealm: IWalnutAdminRealm
+    entryRealm: IWalnutAdminRealm
+    userId?: string
+    clientType?: IWalnutAdminClientType | null
+  }): void {
+    if (input.userRealm === input.entryRealm) {
+      return
+    }
+
+    const detail =
+      `login realm mismatch: userId=${input.userId ?? 'unknown'}, ` +
+      `entryRealm=${input.entryRealm}, userRealm=${input.userRealm}, ` +
+      `clientType=${input.clientType ?? 'undeclared'}`
+
+    if (!this.isRealmEnforced()) {
+      this.logger.warn(`[AuthRealmObserve] ${detail}`)
+      return
+    }
+
+    this.logger.warn(`Login denied by auth.client.realmEnforce: ${detail}`)
+    throw new WalnutAdminExceptionClientMismatch()
+  }
+
+  /**
+   * AT × 会话身份一致性（JWT / WS 共用）。比较本身与旧开关判定都在这里，
+   * 调用方只按 `enforceClient` / `enforceRealm` 抛 40121，不再各写一套。
+   */
+  evaluateIdentityConsistency(
+    input: IWalnutAdminAuthIdentityConsistencyInput,
+  ): IWalnutAdminAuthIdentityConsistencyDecision {
+    const clientMismatch =
+      input.tokenRealm !== input.sessionRealm ||
+      (input.tokenClientType !== input.sessionClientType && !input.shareAllowed)
+    const derivedRealm = getRealmByClientType(input.sessionClientType)
+    const realmMismatch = derivedRealm !== input.sessionRealm
+
+    return {
+      // K1 口径：shareToken 只放宽同 realm 的 ct；realm 相等是硬条件
+      consistent: !clientMismatch,
+      derivedRealm,
+      clientMismatch,
+      realmMismatch,
+      enforceClient: clientMismatch && this.isClientEnforced(),
+      enforceRealm: realmMismatch && this.isRealmEnforced(),
+    }
+  }
+
+  /**
+   * 刷新一致性（RT 行权威）。请求声明只在与行不一致且未 shareToken 时参与；
+   * 行 realm 与行 client_type 推导 realm 不一致由旧 `AUTH_REALM_ENFORCE` 控制。
+   * 40121 owner 仍是刷新 policy；40102/40123/40124 留在刷新服务。
+   */
+  evaluateRefresh(
+    input: IWalnutAdminAuthRefreshPolicyInput,
+  ): IWalnutAdminAuthRefreshPolicyDecision {
+    const clientMismatch =
+      input.requestClientType !== undefined &&
+      input.requestClientType !== input.rowClientType &&
+      !input.shareAllowed
+    const realmMismatch = getRealmByClientType(input.rowClientType) !== input.rowRealm
+
+    if (clientMismatch && this.isClientEnforced()) {
+      return { allow: false, code: 40121, clientMismatch, realmMismatch }
+    }
+
+    if (realmMismatch && this.isRealmEnforced()) {
+      return { allow: false, code: 40121, clientMismatch, realmMismatch }
+    }
+
+    return { allow: true, clientMismatch, realmMismatch }
+  }
+
   /**
    * 匿名入口准入：声明合法 → 端允许集 → 推导 realm → 端策略；未声明按 admin-web。
    * 非 @AuthFlow 的 Public 不判定（not_auth_flow）；refresh 的 metadata 由刷新入口消费。
@@ -394,7 +544,10 @@ export class AuthPolicyService {
     const { metadata } = input
 
     if (metadata === null) {
-      return allow('metadata_missing')
+      // K4 `all`：缺元数据只记 metadata_missing 并放行；K5 `default-deny` 才 40122。
+      return input.failClosedOnMissingMetadata === true
+        ? deny(40122, 'metadata_missing')
+        : allow('metadata_missing')
     }
 
     if (metadata.realms.length > 0 && !metadata.realms.includes(input.subject.realm)) {

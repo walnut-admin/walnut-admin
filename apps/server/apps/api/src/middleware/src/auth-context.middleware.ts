@@ -65,7 +65,7 @@ function readObjectField(value: unknown, field: string): string | undefined {
 }
 
 /**
- * 声明解析（**不抛错**版本，与登录入口的 `resolveClientContext` 不同）：
+ * 声明解析（**不抛错**版本，与 RealmGuard 对消费入口的 40099 判定分工）：
  * 优先级 header `x-client-type` → body `clientType` → query `clientType`。
  * 非法值保留原始串（审计）并置 `valid=false`；未声明时 source=none、按 admin-web 推导。
  */

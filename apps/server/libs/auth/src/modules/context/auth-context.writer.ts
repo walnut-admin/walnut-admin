@@ -26,7 +26,7 @@ function createEmptyTransport(): IWalnutAdminAuthTransportFacts {
   }
 }
 
-/** 无声明时的默认 declaration（与 `resolveClientContext` 的「缺省 admin-web」口径一致） */
+/** 无声明时的默认 declaration（与传输事实 helper 的「缺省 admin-web」口径一致） */
 function createEmptyDeclaration(): IWalnutAdminAuthDeclarationFacts {
   return {
     clientType: null,

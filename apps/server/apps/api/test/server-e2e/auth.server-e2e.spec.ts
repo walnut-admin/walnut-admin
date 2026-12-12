@@ -174,36 +174,39 @@ describe('server-e2e smoke（真实子进程 + 真实 HTTP）', () => {
     expect(api.hasCookie('RT_JTI')).toBe(true)
   })
 
-  it('k3.5 抽样 observe：新声明的 app realm 端点对 admin AT would_deny 40122，响应不被准入层改写', async () => {
-    // 抽样端点（K3.5 新声明，无 realm 手写比较）：
-    // - GET /auth/wechat/status：类级 @RequireRealm('app')，admin AT 应只记录 would_deny；
-    // - GET /auth/mfa/status：类级 admin realm + MFAFree，admin AT 应放行且不产生 would_deny。
-    if (api.authTokens === null) {
-      await api.loginWithOpaque({
-        userName: identity.adminUserName,
-        password: identity.adminPassword,
-      })
-    }
+  it.skipIf(serverE2eIdentity().authAdmissionMode === 'all')(
+    'k3.5 抽样 observe：新声明的 app realm 端点对 admin AT would_deny 40122，响应不被准入层改写',
+    async () => {
+      // 抽样端点（K3.5 新声明，无 realm 手写比较）：
+      // - GET /auth/wechat/status：类级 @RequireRealm('app')，admin AT 应只记录 would_deny；
+      // - GET /auth/mfa/status：类级 admin realm + MFAFree，admin AT 应放行且不产生 would_deny。
+      if (api.authTokens === null) {
+        await api.loginWithOpaque({
+          userName: identity.adminUserName,
+          password: identity.adminPassword,
+        })
+      }
 
-    const beforeDeny = await wouldDenyCount(identity.baseUrl, '40122')
-    const wechatStatus = await api.root('GET', '/auth/wechat/status')
-    const afterDeny = await wouldDenyCount(identity.baseUrl, '40122')
+      const beforeDeny = await wouldDenyCount(identity.baseUrl, '40122')
+      const wechatStatus = await api.root('GET', '/auth/wechat/status')
+      const afterDeny = await wouldDenyCount(identity.baseUrl, '40122')
 
-    expect(afterDeny, 'admin AT 访问 app realm 端点必须记录 40122 would_deny').toBeGreaterThan(
-      beforeDeny,
-    )
-    expect(wechatStatus.status).toBe(200)
-    // observe 不改变请求结果：RealmGuard 只记录，真正的业务结果仍由 handler 决定
-    expect((wechatStatus.body as { code?: number }).code).not.toBe(40122)
+      expect(afterDeny, 'admin AT 访问 app realm 端点必须记录 40122 would_deny').toBeGreaterThan(
+        beforeDeny,
+      )
+      expect(wechatStatus.status).toBe(200)
+      // observe 不改变请求结果：RealmGuard 只记录，真正的业务结果仍由 handler 决定
+      expect((wechatStatus.body as { code?: number }).code).not.toBe(40122)
 
-    const beforeAllowedDeny = await wouldDenyCount(identity.baseUrl, '40122')
-    const mfaStatus = await api.root('GET', '/auth/mfa/status')
-    const afterAllowedDeny = await wouldDenyCount(identity.baseUrl, '40122')
+      const beforeAllowedDeny = await wouldDenyCount(identity.baseUrl, '40122')
+      const mfaStatus = await api.root('GET', '/auth/mfa/status')
+      const afterAllowedDeny = await wouldDenyCount(identity.baseUrl, '40122')
 
-    expect(mfaStatus.status).toBe(200)
-    expect((mfaStatus.body as { code?: number }).code).toBe(20000)
-    expect(afterAllowedDeny, 'admin AT 访问 admin realm 端点不得产生 would_deny').toBe(
-      beforeAllowedDeny,
-    )
-  })
+      expect(mfaStatus.status).toBe(200)
+      expect((mfaStatus.body as { code?: number }).code).toBe(20000)
+      expect(afterAllowedDeny, 'admin AT 访问 admin realm 端点不得产生 would_deny').toBe(
+        beforeAllowedDeny,
+      )
+    },
+  )
 })

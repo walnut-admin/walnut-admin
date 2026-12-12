@@ -15,6 +15,7 @@ import { AppMonitorUserService } from '@walnut-server/app-domain'
 
 import {
   AuthClientPolicyService,
+  AuthPolicyService,
   AuthSessionService,
   validateAccessPayload,
 } from '@walnut-server/auth'
@@ -82,6 +83,7 @@ export class AppMonitorUserController {
     private readonly authSessionService: AuthSessionService,
     private readonly cacheAuthzService: AppTechCacheAuthzService,
     private readonly clientPolicyService: AuthClientPolicyService,
+    private readonly authPolicyService: AuthPolicyService,
     // R3-B0：匿名心跳里携带的 AT 若被 4012x 拒绝，按 HTTP scope 计数
     @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {}
@@ -122,6 +124,7 @@ export class AppMonitorUserController {
       authSessionService: this.authSessionService,
       cacheAuthzService: this.cacheAuthzService,
       clientPolicyService: this.clientPolicyService,
+      authPolicyService: this.authPolicyService,
       logger: this.logger,
       metrics: this.authMetrics,
       scope: 'http',

@@ -2,9 +2,8 @@ import { Injectable, Logger } from '@nestjs/common'
 import { PassportStrategy } from '@nestjs/passport'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
 import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
-import { ClientType } from '@walnut/contract'
 import { Strategy } from 'passport-local'
-import { assertEndpointClientAllowed, resolveClientContext } from '../../client/client-context'
+import { resolveClientTransportFacts } from '../../client/client-context'
 import { digestLogIdentifier } from '../../shared/log-privacy'
 import { AuthOpaqueUserService } from './opaque.user.service'
 
@@ -34,11 +33,9 @@ export class AuthOpaqueUserStrategy extends PassportStrategy(
 
     const deviceId = getWalnutAdminDeviceId(request) ?? ''
 
-    // OPAQUE 口令登录只服务 admin realm 的浏览器/桌面壳
-    const clientContext = resolveClientContext(request)
-
-    // 与 OTP 同口径，在启动 OPAQUE 校验/读 identity 之前拒绝
-    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+    // 端只作为传输事实；入口白名单（admin realm 浏览器/桌面壳）由 RealmGuard
+    // 在启动 OPAQUE 校验 / 读 identity 之前执行。
+    const clientContext = resolveClientTransportFacts(request)
 
     return this.authOpaqueUserService.validateOpaqueUser(
       userName,

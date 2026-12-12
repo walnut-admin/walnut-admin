@@ -6,6 +6,7 @@ import {
 } from '@walnut-server/identity'
 import { ClientType, Realm } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
+import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { WechatAuthService } from '../wechat-auth.service'
 
 /**
@@ -79,6 +80,7 @@ function makeService(options: { realm: string; phones?: Record<string, string> }
     {} as never,
     authSessionService as never,
     { emit: vi.fn() } as never,
+    new AuthPolicyService(),
   )
 
   return { service, wechatApi, userRepo, identityRepo, identityShared, authSessionService, setting }

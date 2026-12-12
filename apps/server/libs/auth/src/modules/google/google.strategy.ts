@@ -7,10 +7,8 @@ import { PassportStrategy } from '@nestjs/passport'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
 import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { WalnutAdminExceptionOAuthFailed } from '@walnut-server/exceptions/business/auth'
-import { ClientType } from '@walnut/contract'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { Strategy } from 'passport-local'
-import { assertEndpointClientAllowed, resolveClientContext } from '../client/client-context'
 import { AuthGoogleService } from './google.service'
 
 /**
@@ -104,11 +102,8 @@ export class AuthGoogleStrategy extends PassportStrategy(
   }
 
   async validate(request: IWalnutAdminExpressRequest, credential: string, _password: string) {
-    // 入口端白名单必须在**外部 id_token 校验之前** —— 非法声明得到 40099、
-    // 非 admin 端得到 40122，而不是先发一次外网 JWKS 请求再 40107。
-    const clientContext = resolveClientContext(request)
-    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
-
+    // 入口白名单（admin realm 浏览器/桌面壳）由 RealmGuard 在外部 id_token 校验之前
+    // 执行；这里不再解析端 / 手写 40122。
     const ticket = await this.verify(credential)
 
     if (ticket === null) {

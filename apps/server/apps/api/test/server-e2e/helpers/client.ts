@@ -36,6 +36,12 @@ export interface ServerE2eApiClientOptions {
   /** OPAQUE 的 server identifier —— 与服务端 `app.name` 同源 */
   opaqueServerIdentifier: string
   userAgent?: string
+  /**
+   * 本客户端专属的 `x-forwarded-for`（`IpMiddleware` 用 @supercharge/request-ip，
+   * header 优先）。一轮里每个客户端一个独立 IP：device/initial 的 4/60s 限流与
+   * 登录限流都按 `req.realIp` 分桶，多用户矩阵不会互相挤占桶。
+   */
+  forwardedFor?: string
 }
 
 export interface ServerE2eAuthTokens {
@@ -84,6 +90,8 @@ export class ServerE2eApiClient {
   private auth: ServerE2eAuthTokens | null = null
   private aesKey = ''
   private hkdfInfo = ''
+  /** 服务端在 device/initial 响应里下发的 `d1_...` 设备 id（与签名 cookie 同源） */
+  private serverDeviceIdValue = ''
 
   private constructor(
     private readonly baseUrl: string,
@@ -97,6 +105,14 @@ export class ServerE2eApiClient {
     return this.cookies.has('DEVICE_ID') || this.cookies.has('__Host-DEVICE_ID') ? 'present' : ''
   }
 
+  /**
+   * 服务端签发的设备 id（`device/initial` 响应体里的权威值，不是 signed cookie 原文）。
+   * fixture 用它定位 `sys_user_device` 行（信任设备 / 会话管理断言）。
+   */
+  get serverDeviceId(): string {
+    return this.serverDeviceIdValue
+  }
+
   get authTokens(): ServerE2eAuthTokens | null {
     return this.auth
   }
@@ -107,6 +123,11 @@ export class ServerE2eApiClient {
 
   hasCookie(name: string): boolean {
     return this.cookies.has(name) || this.cookies.has(`__Host-${name}`)
+  }
+
+  /** 原始 cookie 值（只用于「轮换前后是否变化」的比较，断言失败信息不得打印它） */
+  cookieValue(name: string): string | undefined {
+    return this.cookies.get(name) ?? this.cookies.get(`__Host-${name}`)
   }
 
   /** `/{prefix}/v{version}` + 路径（与生产 URI 版本化同形） */
@@ -125,6 +146,9 @@ export class ServerE2eApiClient {
     const headers: Record<string, string> = {
       'user-agent': this.userAgent,
       'x-fingerprint': this.fingerprint,
+      ...(this.options.forwardedFor === undefined
+        ? {}
+        : { 'x-forwarded-for': this.options.forwardedFor }),
       ...options.headers,
     }
 
@@ -247,6 +271,12 @@ export class ServerE2eApiClient {
           `code=${String(deviceBody.code)} msg=${String(deviceBody.msg ?? '')}`,
       )
     }
+
+    const deviceId = deviceBody.data?.deviceId
+    if (typeof deviceId !== 'string' || deviceId === '') {
+      throw new Error('[server-e2e-client] device initial 响应缺少 deviceId')
+    }
+    client.serverDeviceIdValue = deviceId
 
     const challengeResponse = await client.request({
       method: 'POST',
@@ -374,10 +404,11 @@ export class ServerE2eApiClient {
     }
   }
 
-  /** 成功登录（失败抛错）；成功后自动 setAuth */
+  /** 成功登录（失败抛错）；成功后自动 setAuth。clientTypeHeader 用于 admin-desktop 等端登录 */
   async loginWithOpaque(input: {
     userName: string
     password: string
+    clientTypeHeader?: string
   }): Promise<ServerE2eAuthTokens> {
     if (this.auth !== null) {
       throw new Error('[server-e2e-client] 登录链要求匿名客户端：先 setAuth(null)')

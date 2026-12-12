@@ -9,7 +9,7 @@ import { DefaultClientType, isWalnutAdminClientType } from '@walnut/contract'
  * 自报 `x-client-type: admin-desktop` 可以选到 `require_cap=false` 的档位，等于让
  * 匿名攻击者自行关闭人机验证（安全档位降级）。服务端在认证前没有可验证的端身份，只能按最严档位处理（fail-closed）；**已登录**请求的 `ct` 来自 AT，不受此限。
  * 非法声明**不抛错**（Guard 层不负责登录入参校验）：回落默认端 = 按最严档位处理。
- * 登录入口自身仍由 `resolveClientContext` 做 40099 校验（那里有服务端可验证的通道）。
+ * 登录入口的非法声明 40099 由 `RealmGuard` 对消费声明的入口执行。
  */
 export interface IGuardClientTypeRequest {
   headers?: Record<string, unknown>

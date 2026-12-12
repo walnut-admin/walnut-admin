@@ -9,7 +9,7 @@ import {
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
-import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
+import { WalnutAdminExceptionClientNotAllowed } from '@walnut-server/exceptions/business/auth'
 import { DefaultClientType, isWalnutAdminClientType } from '@walnut/contract'
 
 /**
@@ -198,15 +198,13 @@ export class OAuthStateService {
       ? stored.clientType
       : DefaultClientType
 
-    // 显式声明与绑定端不一致 → 40099（未声明时以绑定值为准，避免默认端降级）；
-    // 拒绝发生在 DEL 之前，正牌声明的同一次授权仍可继续。
+    // 显式声明与绑定端不一致 → 40122（准入语义，不是请求体格式错误）；未声明时以
+    // 绑定值为准，避免默认端降级。拒绝发生在 DEL 之前，正牌声明的同一次授权仍可继续。
     if (declaredClientType !== undefined && boundClientType !== declaredClientType) {
       this.logger.warn(
         `oauth state rejected: clientType mismatch (bound=${boundClientType}, declared=${declaredClientType})`,
       )
-      throw new WalnutAdminExceptionRequestDataError(
-        'oauth state clientType does not match the requesting client',
-      )
+      throw new WalnutAdminExceptionClientNotAllowed()
     }
 
     // 一次性消费：DEL 计数 = 1 才是本次请求拿到的 nonce（并发重放只有一个赢家）

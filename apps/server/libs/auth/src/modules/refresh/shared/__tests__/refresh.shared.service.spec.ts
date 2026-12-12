@@ -15,6 +15,7 @@ import {
 } from '@walnut-server/exceptions/business/auth'
 import { QueryFailedError } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
+import { AuthPolicyService } from '../../../admission/auth-policy.service'
 import { digestLogIdentifier } from '../../../shared/log-privacy'
 import { AuthRefreshSharedService } from '../refresh.shared.service'
 
@@ -167,6 +168,7 @@ function createService(repo: FakeRefreshRepo = new FakeRefreshRepo()) {
     // 端级策略（本文件不触达 reuse/绝对上限分支）
     {} as never,
     { emit: () => undefined } as never,
+    new AuthPolicyService(),
   )
 
   return { service, repo, generateJTI, generateJwtRefreshToken }

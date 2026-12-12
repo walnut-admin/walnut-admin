@@ -12,6 +12,7 @@ import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-s
 import { JwtKeyRingService } from '@walnut-server/token'
 import { Role } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
+import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { createAuthContext } from '../../context/auth-context.writer'
 import { JwtAccessGuard } from '../jwt-access.guard'
 import { JwtAccessTokenStrategy } from '../jwt-access.strategy'
@@ -100,6 +101,14 @@ function createStrategy(
           return { status: options.policyStatus ?? true }
         },
       } as never,
+      new AuthPolicyService({
+        get: (key: string) =>
+          key === 'auth.client.clientEnforce'
+            ? false
+            : key === 'auth.client.realmEnforce'
+              ? options.realmEnforced === true
+              : undefined,
+      } as never),
       createKeyRing(),
       options.metrics,
     ),

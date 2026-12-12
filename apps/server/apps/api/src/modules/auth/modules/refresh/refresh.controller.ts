@@ -5,7 +5,7 @@ import {
   AuthRefreshDTO,
   AuthRefreshSharedService,
   AuthTokenRotationDTO,
-  resolveClientContext,
+  resolveClientTransportFacts,
   shouldExposeRefreshTokenInBody,
 } from '@walnut-server/auth'
 
@@ -85,10 +85,9 @@ export class AuthRefreshController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Req() req: IWalnutAdminExpressRequest,
   ) {
-    // refresh 表写腿迁 PG —— 双句柄收成单 em（轮换事务全 PG）
-    // revoke-and-insert：旧 jti 行已撤销、INSERT 新行 —— jti 必须用
-    // 返回的新 jti 回种 cookie，客户端下次 refresh 才拿得到现役行端上下文参与 RT 行一致性校验；非浏览器端从响应体拿新 jti
-    const clientContext = resolveClientContext(req)
+    // 刷新一致性由 AuthPolicyService.evaluateRefresh + RT 行权威判定；
+    // 请求声明只作为**传输事实**传入（不再在 controller 手写 realm/client 比较）。
+    const clientContext = resolveClientTransportFacts(req)
 
     // 响应体是否回 jti 只看 **RT 行的 client_type**（服务端权威值）—— 浏览器即使
     // 自报 `x-client-type: miniapp` 也只拿 HttpOnly cookie，body 里不出现 jti。

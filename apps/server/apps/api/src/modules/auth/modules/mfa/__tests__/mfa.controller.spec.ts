@@ -1,14 +1,12 @@
 import type { WalnutTxContext } from '@walnut-server/db'
-import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthMfaController } from '../mfa.controller'
 
 /**
- * `/auth/mfa/verify` 的端上下文解析必须先于任何写腿。
- * 非法 `x-client-type` 若在轮换之后才解析，响应会是 40099，但 RT 已撤销 + 新 jti 已
- * 回种 cookie —— 原生端拿不到 body 里的新 jti，永久丢失轮换后的令牌。
- * 这里用 controller 单测钉调用顺序（HTTP 全链证据见 authz-p0.api-spec）。
+ * `/auth/mfa/verify` 的端上下文 / 声明合法性由 RealmGuard 统一判定（K4 删除 controller
+ * 手写 40099）；controller 只负责 RT 轮换与 cookie 回种。这里钉 sid 缺失的拒绝顺序
+ * （HTTP 全链证据见 authz-p0.api-spec）。
  */
 
 const USER = {
@@ -39,36 +37,7 @@ function requestWith(clientType?: string): IWalnutAdminExpressRequest {
   } as unknown as IWalnutAdminExpressRequest
 }
 
-function codeOf(error: unknown): number | undefined {
-  return (error as { getResponse?: () => { errCode?: number } })?.getResponse?.()?.errCode
-}
-
-describe('authMfaController.verify：P2 端上下文先于轮换', () => {
-  it('非法 x-client-type → 40099，service 未调用、cookie 未回种', async () => {
-    const { controller, authMfaService, authCookieService } = makeController()
-    const req = requestWith('smart-fridge')
-
-    try {
-      await controller.verify(
-        'jti-old',
-        USER,
-        'dev-1',
-        { em: EM } as unknown as WalnutTxContext,
-        req,
-        {
-          trusted: false,
-        },
-      )
-      throw new Error('expected throw')
-    } catch (error) {
-      expect(error).toBeInstanceOf(WalnutAdminExceptionRequestDataError)
-      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
-    }
-
-    expect(authMfaService.verifyMfaStatus).not.toHaveBeenCalled()
-    expect(authCookieService.setRTJtiCookie).not.toHaveBeenCalled()
-  })
-
+describe('authMfaController.verify：轮换写腿与 sid 门控', () => {
   it('行值为 miniapp：先解析上下文，再轮换；响应回 body 新 jti + clientType', async () => {
     const { controller, authMfaService, authCookieService } = makeController({
       accessToken: 'at-new',

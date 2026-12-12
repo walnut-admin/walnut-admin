@@ -55,7 +55,7 @@ function readString(value: unknown): string | undefined {
 /**
  * 审计 clientType：成功登录优先取 AT payload 的 `ct`（服务端签发值）；匿名/失败
  * 才回落声明 header → body → 默认 admin-web（声明端与 RT 行/AT 可能不一致）。
- * 非法值不在这里抛错（审计是旁路写）：归一为默认端，登录链由 resolveClientContext 校验。
+ * 非法值不在这里抛错（审计是旁路写）：归一为默认端，登录入口的 40099 由 RealmGuard 执行。
  */
 function resolveAuditClientType(request: IWalnutAdminExpressRequest): IWalnutAdminClientType {
   const user = request.user as { ct?: unknown } | false | undefined

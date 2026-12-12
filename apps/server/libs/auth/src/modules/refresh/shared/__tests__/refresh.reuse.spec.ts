@@ -12,6 +12,7 @@ import {
 import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
 import { createDefaultClientPolicy, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AuthPolicyService } from '../../../admission/auth-policy.service'
 import { digestLogIdentifier } from '../../../shared/log-privacy'
 import { AuthRefreshSharedService } from '../refresh.shared.service'
 
@@ -142,6 +143,14 @@ function makeService(
     { getVersion: async () => 0, setLiveSnapshot: async () => undefined } as never,
     clientPolicyService as never,
     { emit: (...args: unknown[]) => emits.push(args) } as never,
+    new AuthPolicyService({
+      get: (key: string) =>
+        key === 'auth.client.clientEnforce'
+          ? options.clientEnforced === true
+          : key === 'auth.client.realmEnforce'
+            ? options.realmEnforced === true
+            : undefined,
+    } as never),
     options.metrics,
   )
 
@@ -638,6 +647,14 @@ describe('authRefreshSharedService：reuse detection 撤销范围跨端（问题
         resolveAbsoluteTtlSeconds: async () => 3600,
       } as never,
       { emit: () => undefined } as never,
+      new AuthPolicyService({
+        get: (key: string) =>
+          key === 'auth.client.clientEnforce'
+            ? false
+            : key === 'auth.client.realmEnforce'
+              ? false
+              : undefined,
+      } as never),
     )
 
     return { service, rows, sessions, updateCalls, revokeCalls, clientTypeRevokeCalls }

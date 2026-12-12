@@ -804,7 +804,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       type: 'email',
       identifier,
       verifyCode: '000000',
-      // body 声明（resolveClientContext 支持 body.clientType；避免自定义 header 影响签名）
+      // body 声明（AuthContextMiddleware 解析 body.clientType；避免自定义 header 影响签名）
       clientType: 'miniapp',
     })
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)

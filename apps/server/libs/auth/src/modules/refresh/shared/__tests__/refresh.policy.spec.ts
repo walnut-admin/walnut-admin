@@ -3,6 +3,7 @@ import type { EntityManager } from 'typeorm'
 import type { AuthRefreshTokenEntity } from '../../entity/refresh-token.entity'
 import { WalnutAdminExceptionDuplicateSignIn } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it } from 'vitest'
+import { AuthPolicyService } from '../../../admission/auth-policy.service'
 import { AuthRefreshSharedService } from '../refresh.shared.service'
 
 /**
@@ -116,6 +117,7 @@ function makeService(active: AuthRefreshTokenEntity[], all: AuthRefreshTokenEnti
     {} as never,
     clientPolicyService as never,
     { emit: () => undefined } as never,
+    new AuthPolicyService(),
   )
 
   return { service, updates, sessionRevs, clientTypeSessionRevs, sessions }

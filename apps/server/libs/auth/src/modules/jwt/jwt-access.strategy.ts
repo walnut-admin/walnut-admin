@@ -7,6 +7,7 @@ import { getWalnutAdminDeviceIdWithSource } from '@walnut-server/cookie'
 import { AuthMetricsService } from '@walnut-server/observability'
 import { JwtKeyRingService } from '@walnut-server/token'
 import { ExtractJwt, Strategy } from 'passport-jwt'
+import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthClientPolicyService } from '../client/client-policy.service'
 import {
   setAuthContextRealmFacts,
@@ -38,9 +39,10 @@ export class JwtAccessTokenStrategy extends PassportStrategy(
     private readonly authSessionService: AuthSessionService,
     private readonly cacheAuthzService: AppTechCacheAuthzService,
     private readonly clientPolicyService: AuthClientPolicyService,
+    private readonly authPolicyService: AuthPolicyService,
     keyRingService: JwtKeyRingService,
     // R3-B0：40120-40124 的 HTTP 侧计数（WS 走 SocketAuthMiddleware 的 scope='ws'）。
-    // @Optional：纯单测只构造前四个参数。
+    // @Optional：纯单测只构造前五个参数。
     @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {
     super({
@@ -67,6 +69,7 @@ export class JwtAccessTokenStrategy extends PassportStrategy(
       authSessionService: this.authSessionService,
       cacheAuthzService: this.cacheAuthzService,
       clientPolicyService: this.clientPolicyService,
+      authPolicyService: this.authPolicyService,
       logger: this.logger,
       metrics: this.authMetrics,
       scope: 'http',

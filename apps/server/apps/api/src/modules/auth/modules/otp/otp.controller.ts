@@ -1,7 +1,6 @@
 import { Body, Controller, HttpCode, HttpStatus, Post, Request, UseGuards } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import {
-  assertEndpointClientAllowed,
   AuthCookieService,
   AuthSuccessDTO,
   OtpIdentityTypeMap,
@@ -9,7 +8,7 @@ import {
   OtpService,
   OtpSettingService,
   OtpVerifyDTO,
-  resolveClientContext,
+  resolveClientTransportFacts,
   shouldExposeRefreshTokenInBody,
   WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
@@ -64,12 +63,8 @@ export class OtpController {
   @RequireRealm('admin')
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async sendOtp(@Request() req: IWalnutAdminExpressRequest, @Body() payload: OtpSendDTO) {
-    // 与 verify（OtpStrategy）/ OPAQUE 入口同一条白名单：OTP 只服务 admin realm 的
-    // 浏览器 / 桌面壳。发送端也必须在发码前拒绝 —— 否则声明 miniapp 的调用方虽然
-    // 永远过不了 verify，却仍能让服务端发邮件 / 短信（无效投递 + 通道滥用）。
-    const clientContext = resolveClientContext(req)
-    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
-
+    // 入口白名单（admin realm 浏览器/桌面壳）由 RealmGuard 在发码前执行；
+    // 这里不再手写端解析 / 40122。
     return this.otpService.sendVerifyCode(payload.type, payload.identifier, req.language)
   }
 
@@ -94,12 +89,8 @@ export class OtpController {
     @Request() req: IWalnutAdminExpressRequest,
     @Body() payload: OtpVerifyDTO,
   ) {
-    // OTP 是登录通道；端上下文决定 realm 绑定、策略与 RT 通道
-    const clientContext = resolveClientContext(req)
-
-    // 在 app realm 端侧登录落地前，OTP 只服务 admin realm
-    // 的浏览器/桌面壳。否则 admin 用户可自报 miniapp 选到另一端的策略。
-    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+    // OTP 是登录通道；端上下文只作为传输事实（realm 绑定 / 策略 / RT 通道）。
+    const clientContext = resolveClientTransportFacts(req)
 
     const {
       accessToken,

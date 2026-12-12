@@ -7,6 +7,7 @@ import {
   WalnutAdminExceptionDuplicateSignIn,
 } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
+import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { digestLogIdentifier } from '../log-privacy'
 import { AuthSharedService } from '../shared.service'
 
@@ -91,6 +92,10 @@ function makeService(
     { getVersion, setLiveSnapshot } as never,
     clientPolicyService as never,
     { emit: vi.fn() } as never,
+    new AuthPolicyService({
+      get: (key: string) =>
+        key === 'auth.client.realmEnforce' ? options.realmEnforced === true : undefined,
+    } as never),
   )
 
   return {

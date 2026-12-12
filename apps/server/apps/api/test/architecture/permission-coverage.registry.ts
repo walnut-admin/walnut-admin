@@ -497,6 +497,16 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
       'OAuth callback is a browser top-level redirect without headers; realm/client are bound in the signed state, so @RequireClientType would wrongly reject it',
     expiresAt: '2027-06-30',
   },
+
+  // ── 动态授权（K5 全局 Authorization 的豁免；静态权限留给 AppKeyCurrentGuard） ──
+  {
+    kind: 'dynamic-authorization',
+    handler: 'AppKeyController.getCurrent',
+    owner: 'app-domain/key',
+    reason:
+      'GET /app/key/current/:type is decided by AppKeyCurrentGuard from the :type path param: RSA_PAIR requires static app:key:read, AES_KEY_URL stays login-only; the global Authorization (K5) must not apply the static PERMISSION metadata to AES_KEY_URL',
+    expiresAt: '2027-06-30',
+  },
 ]
 
 /** permission-coverage 判据的兼容视图：只看没有权限点的豁免条目 */

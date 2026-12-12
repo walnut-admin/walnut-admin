@@ -8,14 +8,19 @@ import { Reflector } from '@nestjs/core'
 import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
 import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
-import { WalnutAdminExceptionClientNotAllowed } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionClientNotAllowed,
+} from '@walnut-server/exceptions/business/auth'
 import { AuthMetricsService } from '@walnut-server/observability'
 
 /**
  * 准入守卫（JWT 之后 / post-auth Risk/CAP 之前），只做 realm / clientType 准入。
- * K1 全 observe；K2 在 `AUTH_ADMISSION_MODE=entry` 且 handler 带 `@AuthFlow('login')`
- * 时对匿名入口 enforce 40099 / 40122。refresh / OAuth callback / device/initial /
- * cap / sign / lang 继续 observe；已登录访问仍 observe（admin-web 零变化）。
+ * - 匿名 `@AuthFlow('login')` 入口：K2 起由本 guard 执行 40099 / 40122（K4 删除
+ *   controller / strategy 手写断言后，这里是唯一 owner；observe 不回滚既有入口校验）。
+ * - 已认证访问：`all`（及 K5 的 `default-deny`）执行 `evaluateAccess`；40121 仍受旧开关
+ *   kill switch 约束（切 0 只记 would_deny），40122 由端点 metadata 产生。
+ * - `all` 缺元数据只记 `metadata_missing` 放行；`default-deny` 才 40122（K5）。
  * 只读 `req.auth`，不读 `request.user`。
  */
 @Injectable()
@@ -49,34 +54,50 @@ export class WalnutAdminGuardRealm implements CanActivate {
 
     const metadata = this.readMetadata(context)
     const stage = auth.subject === null ? 'entry' : 'access'
+    const mode = this.authPolicyService.getAdmissionMode()
+    const isAnonymous = auth.subject === null
 
-    const decision =
-      auth.subject === null
-        ? await this.authPolicyService.evaluateEntry({
-            declaration: auth.declaration,
-            metadata,
-          })
-        : this.authPolicyService.evaluateAccess({
-            subject: auth.subject,
-            realmFacts: auth.realmFacts,
-            metadata,
-          })
+    const decision = isAnonymous
+      ? await this.authPolicyService.evaluateEntry({
+          declaration: auth.declaration,
+          metadata,
+        })
+      : this.authPolicyService.evaluateAccess({
+          subject: auth.subject,
+          realmFacts: auth.realmFacts,
+          metadata,
+          failClosedOnMissingMetadata: mode === 'default-deny',
+        })
 
-    // K2 entry enforce 的唯一判据：匿名 + `@AuthFlow('login')` + mode=entry。
-    // refresh 的消费者是 AuthRefreshEntryGuard / policy，不在 RealmGuard 里 enforce。
-    const enforceEntry =
-      auth.subject === null &&
-      metadata?.authFlow === 'login' &&
-      this.authPolicyService.getAdmissionMode() === 'entry'
+    // 入口白名单是 K2 前的既有行为，K4 删除 controller 断言后由本 guard 唯一执行
+    // （observe 不回滚 40099 / 40122）。refresh 的消费者是 AuthRefreshEntryGuard / policy。
+    const enforceEntry = isAnonymous && metadata?.authFlow === 'login'
+    const enforceAccess = !isAnonymous && (mode === 'all' || mode === 'default-deny')
 
-    if (!decision.allow && enforceEntry) {
+    if (!decision.allow && (enforceEntry || enforceAccess)) {
+      // 40101 仍归 JWT 内核（缺会话 / 缺 sid）；RealmGuard 不接管，只记录观察。
+      if (enforceAccess && decision.code === 40101) {
+        this.recordDecision(stage, decision.reason, decision, auth.requestId)
+        return true
+      }
+
+      // 旧开关是真 kill switch：all/default-deny 不覆盖身份一致性开关。
+      if (
+        enforceAccess &&
+        decision.code === 40121 &&
+        !this.authPolicyService.isIdentityConsistencyEnforced()
+      ) {
+        this.recordDecision(stage, decision.reason, decision, auth.requestId)
+        return true
+      }
+
       this.recordDecision(stage, decision.reason, decision, auth.requestId, 'deny')
       throw this.toException(decision.code)
     }
 
     this.recordDecision(stage, decision.reason, decision, auth.requestId)
 
-    if (auth.subject !== null && auth.realmFacts === null) {
+    if (!isAnonymous && auth.realmFacts === null) {
       this.authMetrics?.recordContextMissing({ stage: 'access' })
     }
 
@@ -105,12 +126,20 @@ export class WalnutAdminGuardRealm implements CanActivate {
       WalnutAdminConstDecoratorAuthMetadataKey.AUTH_FLOW,
       targets,
     )
+    // `@Public` 本身是一个准入类别（K3.5 覆盖门禁的判据）：有它就不算「缺元数据」，
+    // default-deny 也不该把公开端点按 fail-closed 拒绝。
+    const publicMetadata = this.reflector.getAllAndOverride<unknown>(
+      WalnutAdminConstDecoratorAuthMetadataKey.PUBLIC,
+      targets,
+    )
+    const isPublic = publicMetadata !== undefined && publicMetadata !== null
 
     if (
       realms === undefined &&
       clientTypes === undefined &&
       authenticatedOnly === undefined &&
-      authFlow === undefined
+      authFlow === undefined &&
+      !isPublic
     ) {
       return null
     }
@@ -120,6 +149,7 @@ export class WalnutAdminGuardRealm implements CanActivate {
       clientTypes: clientTypes ?? [],
       authenticatedOnly: authenticatedOnly === true,
       authFlow: authFlow === 'login' || authFlow === 'refresh' ? authFlow : null,
+      isPublic,
     }
   }
 
@@ -130,6 +160,12 @@ export class WalnutAdminGuardRealm implements CanActivate {
       return new WalnutAdminExceptionRequestDataError(
         'Invalid clientType declaration on a client-type-scoped login entry',
       )
+    }
+
+    if (code === 40121) {
+      // K4：RealmGuard 只在新模式下对「身份不一致 / realm facts」抛 40121；
+      // 旧开关 kill switch 已在 canActivate 里拦截（切 0 只记录）。
+      return new WalnutAdminExceptionClientMismatch()
     }
 
     return new WalnutAdminExceptionClientNotAllowed()

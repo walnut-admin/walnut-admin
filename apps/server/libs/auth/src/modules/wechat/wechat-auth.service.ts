@@ -24,7 +24,13 @@ import {
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
 import { AppTokenService } from '@walnut-server/token'
-import { ClientType, Realm, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import {
+  ClientType,
+  getRealmByClientType,
+  Realm,
+  WalnutAdminConstAppResponseCode,
+} from '@walnut/contract'
+import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../client/client-policy.service'
 import { AuthSessionService } from '../session/session.service'
@@ -104,6 +110,8 @@ export class WechatAuthService {
     private readonly tokenService: AppTokenService,
     private readonly authSessionService: AuthSessionService,
     private readonly authAudit: AuthAuditService,
+    // 登录身份解析点：用户行 realm × 入口 realm（B2 前 40121，40137 落地后换码）
+    private readonly authPolicyService: AuthPolicyService,
   ) {}
 
   // ─── 公共入口 ───────────────────────────────────────────────────────────────
@@ -119,7 +127,6 @@ export class WechatAuthService {
     em?: EntityManager,
   ): Promise<IWechatLoginResult> {
     await this.assertEnabled()
-    this.assertMiniApp(clientContext)
 
     const session = await this.wechatApi.code2Session(code)
     const appId = this.wechatApi.getAppId()
@@ -138,6 +145,7 @@ export class WechatAuthService {
 
       if (user.realm !== APP_REALM) {
         this.logger.warn(`wechat binding points to non-app user: userId=${user.id}`)
+        this.assertEntryIdentity(user.id, user.realm ?? APP_REALM, clientContext)
         throw new WalnutAdminExceptionWechatRealmConflict()
       }
 
@@ -173,7 +181,6 @@ export class WechatAuthService {
     em: EntityManager,
   ): Promise<IWechatAuthBoundResult> {
     await this.assertEnabled()
-    this.assertMiniApp(clientContext)
 
     const identity = await this.resolveIdentityContext(payload, deviceId)
 
@@ -220,6 +227,7 @@ export class WechatAuthService {
       }
 
       if (user.realm !== APP_REALM) {
+        this.assertEntryIdentity(user.id, user.realm ?? APP_REALM, clientContext)
         throw new WalnutAdminExceptionWechatRealmConflict()
       }
 
@@ -279,6 +287,7 @@ export class WechatAuthService {
           })
         }
         if (user.realm !== APP_REALM) {
+          this.assertEntryIdentity(user.id, user.realm ?? APP_REALM, clientContext)
           throw new WalnutAdminExceptionWechatRealmConflict()
         }
 
@@ -326,6 +335,12 @@ export class WechatAuthService {
         em,
         MINIAPP_CLIENT_TYPE,
       )
+
+    this.assertEntryIdentity(
+      newUserPayload.userId,
+      newUserPayload.realm ?? APP_REALM,
+      clientContext,
+    )
 
     await this.createPhoneIdentity(newUserPayload.userId, normalized, identity.appId, em)
     await this.wechatRepo.bind(
@@ -428,7 +443,6 @@ export class WechatAuthService {
     em: EntityManager,
   ): Promise<IWechatAuthBoundResult> {
     await this.assertEnabled()
-    this.assertMiniApp(clientContext)
     await this.assertAppRealmUser(userId, em)
 
     const appId = this.wechatApi.getAppId()
@@ -732,10 +746,17 @@ export class WechatAuthService {
     })
   }
 
-  private assertMiniApp(clientContext: IWalnutAdminClientContext): void {
-    if (clientContext.clientType !== MINIAPP_CLIENT_TYPE) {
-      throw new WalnutAdminExceptionClientNotAllowed()
-    }
+  private assertEntryIdentity(
+    userId: string,
+    userRealm: IWalnutAdminRealm,
+    clientContext: IWalnutAdminClientContext,
+  ): void {
+    this.authPolicyService.assertLoginIdentity({
+      userRealm,
+      entryRealm: getRealmByClientType(clientContext.clientType),
+      userId,
+      clientType: clientContext.clientType,
+    })
   }
 
   /**

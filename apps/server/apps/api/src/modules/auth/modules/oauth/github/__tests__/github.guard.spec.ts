@@ -27,9 +27,20 @@ function createGuard(consumeState: ReturnType<typeof vi.fn>) {
 }
 
 function baseRequest(headers: Record<string, string> = {}) {
+  const raw = headers['x-client-type']
+
   return {
     query: { code: 'code-1', state: 'signed-state' },
     headers,
+    auth: {
+      declaration: {
+        clientType: raw ?? null,
+        raw: raw ?? null,
+        source: raw === undefined ? 'none' : 'header',
+        valid: true,
+        derivedRealm: raw === 'miniapp' ? 'app' : 'admin',
+      },
+    },
     signedCookies: { [WalnutAdminConstCookieKeys.DEVICE_ID]: DEVICE_ID },
   }
 }

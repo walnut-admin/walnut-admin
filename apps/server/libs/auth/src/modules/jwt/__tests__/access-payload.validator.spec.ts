@@ -6,6 +6,7 @@ import {
   WalnutAdminExceptionClientNotAllowed,
 } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
+import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { validateAccessPayload } from '../access-payload.validator'
 
 /**
@@ -72,6 +73,14 @@ function createDeps(options: IDepsOptions = {}) {
         return { status: options.policyStatus ?? true }
       },
     },
+    authPolicyService: new AuthPolicyService({
+      get: (key: string) =>
+        key === 'auth.client.clientEnforce'
+          ? (options.clientEnforced ?? false)
+          : key === 'auth.client.realmEnforce'
+            ? (options.realmEnforced ?? false)
+            : undefined,
+    } as never),
     onFacts: (value: IAccessPayloadFacts) => facts.push(value),
   }
 

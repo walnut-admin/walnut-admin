@@ -52,6 +52,7 @@
     "test:integration": "vitest run --config ./apps/api/vitest.config.integration.ts",
     "test:server:e2e": "vitest run --config ./apps/api/vitest.config.server-e2e.ts",
     "test:server:e2e:entry": "cross-env SERVER_E2E_AUTH_ADMISSION_MODE=entry vitest run --config ./apps/api/vitest.config.server-e2e.ts",
+    "test:server:e2e:all": "cross-env SERVER_E2E_AUTH_ADMISSION_MODE=all vitest run --config ./apps/api/vitest.config.server-e2e.ts",
     "test:server:e2e:policy": "cross-env SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS=policy vitest run --config ./apps/api/vitest.config.server-e2e.ts",
     "test:security": "vitest run --config ./apps/api/vitest.config.integration.ts apps/api/test/api/auth/authorization-matrix.api-spec.ts apps/api/test/api/auth/visitor-semantics.api-spec.ts apps/api/test/api/auth/auth-r1-enforce.api-spec.ts apps/api/test/api/auth/auth-r1-keyring.api-spec.ts apps/api/test/api/auth/refresh-rotation.api-spec.ts apps/api/test/api/auth/auth-session.api-spec.ts apps/api/test/api/auth/session-management.api-spec.ts",
     "test:wechat:smoke": "vitest run --config ./apps/api/vitest.config.smoke.ts",

@@ -305,8 +305,8 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
   }
 
   /**
-   * 登录入口的 clientType 白名单见 `assertEndpointClientAllowed`（client-context.ts，
-   * 纯函数）；本服务只负责 DB/env 策略解析。
+   * 登录入口的 clientType 允许集由端点 metadata + `RealmGuard` 判定；本服务只负责
+   * DB/env 策略解析。
    */
 
   /** 清缓存（配置写入 after-commit / 测试；key 用推导出的 realm，与 resolve 同源） */

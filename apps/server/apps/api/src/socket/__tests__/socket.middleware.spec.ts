@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { JwtService } from '@nestjs/jwt'
+import { AuthPolicyService } from '@walnut-server/auth'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { AppTokenService, JwtKeyRingService } from '@walnut-server/token'
 import { Role, RoleMode } from '@walnut/contract'
@@ -125,6 +126,7 @@ function createMiddleware(
       isRealmEnforced: () => false,
       resolve: async () => ({ status: true }),
     } as never,
+    new AuthPolicyService(),
   )
 
   return { middleware, getSession, getDeviceCache }
@@ -289,7 +291,7 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
     expect(socket.data).toBeUndefined()
   })
 
-  it('非浏览器端（miniapp）x-device-id header（无 cookie）→ 握手通过（P1-8）', async () => {
+  it('app realm（miniapp）→ next(Error)（K4：实时通道只服务 admin realm）', async () => {
     const { middleware } = createMiddleware(undefined, undefined, true, {
       realm: 'app',
       clientType: 'miniapp',
@@ -304,12 +306,10 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
 
     await middleware.middleware(socket as never, next)
 
-    expect(next).toHaveBeenCalledWith()
-    expect(next.mock.calls[0]?.[0]).toBeUndefined()
-    expect(socket.data).toMatchObject({
-      userId: 'spec-user',
-      deviceId: 'spec-device-id',
-    })
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+    expect((next.mock.calls[0]?.[0] as Error).message).toBe('Realm not allowed')
+    expect(socket.data).toBeUndefined()
   })
 
   it('浏览器端（admin-web）x-device-id header（无 cookie）→ 拒绝（P1-7）', async () => {

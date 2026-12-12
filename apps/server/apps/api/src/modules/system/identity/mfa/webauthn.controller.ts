@@ -4,7 +4,6 @@ import {
   AuthCookieService,
   AuthRefreshEntryGuard,
   AuthTokenRotationDTO,
-  resolveClientContext,
   shouldExposeRefreshTokenInBody,
 } from '@walnut-server/auth'
 
@@ -116,10 +115,7 @@ export class SysUserMfaWebauthnController {
     @Req() req: IWalnutAdminExpressRequest,
     @Body() dto: SysUserMfaWebauthnAuthenticateVerifyDTO,
   ) {
-    // 收口：端上下文先于任何写腿解析 —— 非法 clientType 必须在轮换
-    // 之前以 40099 失败，不能出现「RT 已轮换、cookie 已回种、响应却报错」的半成功态。
-    // 是否回 jti 只看 RT 行的 client_type（服务端权威值），不看这里解析出的自报端。
-    resolveClientContext(req)
+    // 端上下文由 RealmGuard 判定；是否回 jti 只看 RT 行 client_type。
 
     // B7b 归一：mfa 表写腿迁 PG —— 双句柄收成单 em
     // revoke-and-insert：verify 轮换 RT —— 新 jti 回种 cookie，

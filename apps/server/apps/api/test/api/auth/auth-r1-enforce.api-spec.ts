@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import * as process from 'node:process'
 import {
   AuthAuditService,
-  AuthClientPolicyService,
+  AuthPolicyService,
   AuthSessionService,
   SessionMaintenanceService,
 } from '@walnut-server/auth'
@@ -21,7 +21,7 @@ import { createApiApp } from '../helpers/create-api-app'
  * 真实 PG/Redis：强制开关 × 存量跨端/跨域会话 × 清理 CLI 后端。
  * 覆盖 40121 拒绝、dry-run 不写、apply 只撤目标、幂等、重新登录与会话列表、observe 回滚。
  * 开关是进程级 env：本文件在 createApiApp() 之前写入、afterAll 还原；回滚用例在
- * AuthClientPolicyService 实例上 mock is*Enforced（env→boolean 接线由 config 单测覆盖）。
+ * AuthPolicyService 实例上 mock is*Enforced（env→boolean 接线由 config 单测覆盖）。
  */
 
 interface LegacyRow {
@@ -241,7 +241,9 @@ describe('强制开关 × 存量会话清理（真实 HTTP + PG/Redis）', () =>
 
   it('回滚：开关按回 observe 后，同一形态的 legacy 行 refresh 恢复成功', async () => {
     const legacy = await makeLegacy(rollbackClient)
-    const policy = app.get(AuthClientPolicyService)
+    // K4：旧开关的读取与判定已收进 admission policy（JWT / refresh / login 同源），
+    // 回滚 spy 必须打在 policy 上，而不是客户端策略解析器。
+    const policy = app.get(AuthPolicyService)
     const realmSpy = vi.spyOn(policy, 'isRealmEnforced').mockReturnValue(false)
     const clientSpy = vi.spyOn(policy, 'isClientEnforced').mockReturnValue(false)
 

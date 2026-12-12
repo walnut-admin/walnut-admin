@@ -11,7 +11,6 @@ import {
 } from '@nestjs/common'
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
 import {
-  assertEndpointClientAllowed,
   AUTH_REAUTH_OPERATION,
   AuthCookieService,
   AuthOpaqueCoreService,
@@ -23,7 +22,7 @@ import {
   AuthSignoutService,
   AuthSuccessDTO,
   OtpSettingService,
-  resolveClientContext,
+  resolveClientTransportFacts,
   shouldExposeRefreshTokenInBody,
 } from '@walnut-server/auth'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
@@ -209,9 +208,9 @@ export class AuthOpaqueUserController {
     @Request() req: IWalnutAdminExpressRequest,
     @Body() _dto: AuthOpaqueFinishSignInDTO,
   ) {
-    // 口令登录只允许 admin realm 的浏览器 / 桌面壳；端上下文进策略与会话记录
-    const clientContext = resolveClientContext(req)
-    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+    // 端上下文只作为传输事实；入口白名单（admin realm 浏览器/桌面壳）由
+    // RealmGuard 在换发 AT/RT 之前执行。
+    const clientContext = resolveClientTransportFacts(req)
 
     // refresh 写腿迁 PG —— 单 em
     const {

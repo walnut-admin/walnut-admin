@@ -25,6 +25,7 @@ import {
   AuthCookieService,
   AuthOpaqueCoreService,
   AuthPasswordService,
+  AuthPolicyService,
   AuthSessionService,
   AuthSharedService,
   AuthSignoutService,
@@ -118,6 +119,7 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
         { provide: AuthSessionService, useValue: {} },
         { provide: AppTechCacheAuthzService, useValue: {} },
         { provide: AuthClientPolicyService, useValue: {} },
+        { provide: AuthPolicyService, useValue: {} },
         // Guard / Interceptor 依赖：HasPermission、FunctionalGuard、operate-log、auth-log 各自要
         { provide: WALNUT_ADMIN_AUTHORIZATION_PROVIDER, useValue: {} },
         // OTP 端点的动态限流 guard（文档形状用不到实现，只需要能解析依赖）

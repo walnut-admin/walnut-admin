@@ -2,14 +2,12 @@ import type { EntityManager } from 'typeorm'
 import type { IWalnutAdminClientContext } from '../client/client-context'
 import { Injectable, Logger } from '@nestjs/common'
 import { AppTechCacheAuthzService } from '@walnut-server/cache'
-import {
-  WalnutAdminExceptionAuthzVersionStale,
-  WalnutAdminExceptionClientMismatch,
-} from '@walnut-server/exceptions/business/auth'
+import { WalnutAdminExceptionAuthzVersionStale } from '@walnut-server/exceptions/business/auth'
 import { SysUserDeviceSharedService, SysUserLockService } from '@walnut-server/identity'
 import { AppTokenService } from '@walnut-server/token'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { DefaultClientType, DefaultRealm } from '@walnut/contract'
+import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../client/client-policy.service'
 import { AuthRefreshSharedService } from '../refresh/shared/refresh.shared.service'
@@ -35,6 +33,8 @@ export class AuthSharedService {
     private readonly clientPolicyService: AuthClientPolicyService,
     // 认证领域事件（结构化日志 + 指标，不新增基础设施）
     private readonly authAuditService: AuthAuditService,
+    // 登录身份一致性（realm 比较 + 旧开关判定统一在 admission policy）
+    private readonly authPolicyService: AuthPolicyService,
   ) {}
 
   /**
@@ -59,17 +59,14 @@ export class AuthSharedService {
 
     // 账号域由登录入口决定；用户实体上的 realm 是权威值。不一致 =
     // 「在错误的入口登录了另一个账号域」——强制模式拒绝，观察模式只告警。
+    // 比较与旧开关判定统一收在 AuthPolicyService（身份解析点是主判定，这里纵深）。
     const userRealm = payload.realm ?? DefaultRealm
-    if (context.realm !== userRealm) {
-      const detail =
-        `realm mismatch: entry=${context.realm}, user=${userRealm}, userId=${payload.userId}, ` +
-        `clientType=${context.clientType}`
-      if (this.clientPolicyService.isRealmEnforced()) {
-        this.logger.warn(`Login denied by AUTH_REALM_ENFORCE: ${detail}`)
-        throw new WalnutAdminExceptionClientMismatch()
-      }
-      this.logger.warn(`[AuthRealmObserve] ${detail}`)
-    }
+    this.authPolicyService.assertLoginIdentity({
+      userRealm,
+      entryRealm: context.realm,
+      userId: payload.userId,
+      clientType: context.clientType,
+    })
 
     // 策略按「用户实际 realm × 入口 clientType」读取：观察模式下的跨域登录仍按
     // 用户所属账号域取策略，避免 app 用户套用 admin 的绝对上限。

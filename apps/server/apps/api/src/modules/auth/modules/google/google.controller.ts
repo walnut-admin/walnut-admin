@@ -1,12 +1,11 @@
 import { Controller, HttpCode, HttpStatus, Post, Request, UseGuards } from '@nestjs/common'
 import { ApiBody, ApiTags } from '@nestjs/swagger'
 import {
-  assertEndpointClientAllowed,
   AuthCookieService,
   AuthGoogleLoginDTO,
   AuthGoogleService,
   AuthSuccessDTO,
-  resolveClientContext,
+  resolveClientTransportFacts,
   WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
@@ -71,10 +70,9 @@ export class AuthGoogleController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Request() req: IWalnutAdminExpressRequest,
   ) {
-    // OAuth（Google）只服务 admin realm 的浏览器/桌面壳；策略与 realm 绑定
-    // 依赖入口声明的 clientType（与 OPAQUE/OTP 入口同一份白名单）。
-    const clientContext = resolveClientContext(req)
-    assertEndpointClientAllowed(clientContext, [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+    // Google 登录只服务 admin realm 的浏览器/桌面壳；入口白名单由 RealmGuard 执行，
+    // 这里仅把传输事实传给签发链（策略 / RT 通道）。
+    const clientContext = resolveClientTransportFacts(req)
 
     // refresh 写腿迁 PG —— 单 em
     const { accessToken, refreshTokenJti, authSessionKey } =

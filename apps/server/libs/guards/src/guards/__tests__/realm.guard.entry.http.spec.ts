@@ -12,7 +12,7 @@ import {
 } from '@walnut-server/auth/modules/context/auth-context.writer'
 import { ClientType, getRealmByClientType, isWalnutAdminClientType, Realm } from '@walnut/contract'
 import request from 'supertest'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, it } from 'vitest'
 import { AuthFlow, Public, RequireClientType, RequireRealm } from '../../decorators/auth.decorator'
 import { WalnutAdminGuardRealm } from '../realm.guard'
 
@@ -143,7 +143,7 @@ function call(app: INestApplication, path: string, clientType?: string) {
   return clientType === undefined ? req : req.set('x-client-type', clientType)
 }
 
-describe('k2 entry HTTP · observe 模式零行为变化', () => {
+describe('k4 entry HTTP · observe 不回滚既有入口白名单', () => {
   let app: INestApplication
 
   beforeAll(async () => {
@@ -154,9 +154,9 @@ describe('k2 entry HTTP · observe 模式零行为变化', () => {
     await app.close()
   })
 
-  it('admin 登录：miniapp / 非法声明仍 200（只 observe）', async () => {
-    await expect(call(app, 'admin-login', ClientType.MINIAPP).expect(200)).resolves.toBeDefined()
-    await expect(call(app, 'admin-login', 'bogus-client').expect(200)).resolves.toBeDefined()
+  it('admin 登录：miniapp → 40122 / 非法声明 → 40099（K4 起 RealmGuard 唯一 owner）', async () => {
+    await call(app, 'admin-login', ClientType.MINIAPP).expect(401)
+    await call(app, 'admin-login', 'bogus-client').expect(400)
   })
 })
 

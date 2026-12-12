@@ -19,7 +19,9 @@ import {
   WalnutAdminConstSysUserIdentityPurpose,
 } from '@walnut-server/identity'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
+import { DefaultClientType, DefaultRealm, getRealmByClientType } from '@walnut/contract'
 import { DataSource } from 'typeorm'
+import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthSharedService } from '../shared/shared.service'
 import { SharedWelcomeService } from '../shared/welcome/welcome.service'
 import { OtpIdentityTypeMap } from './const/otp.const'
@@ -41,6 +43,8 @@ export class OtpService {
     private readonly settingService: OtpSettingService,
     private readonly authSharedService: AuthSharedService,
     private readonly otpSharedService: OtpSharedService,
+    // 登录身份解析点：用户行 realm × 入口 realm（B2 前 40121，40137 落地后换码）
+    private readonly authPolicyService: AuthPolicyService,
   ) {}
 
   /**
@@ -63,6 +67,7 @@ export class OtpService {
         // Generate hash for lookup
         const valueHash = this.userIdentitySharedService.generateValueHash(identifier)
         const identityType = OtpIdentityTypeMap[type]
+        const entryRealm = getRealmByClientType(clientType ?? DefaultClientType)
 
         // Check if identity exists in user_identity table
         const identity = await this.userIdentityRepoService.findByValueHash(
@@ -79,6 +84,16 @@ export class OtpService {
             this.logger.error(`${type} identity exists but user not found: ${identity.userId}`)
             throw new WalnutAdminExceptionSignupBanned()
           }
+
+          // 身份解析点（自动注册之前）：用户行 realm 必须与入口 realm 一致；
+          // 40121 owner 在这里（generateAuthTokens 的同名断言只是纵深）。
+          this.authPolicyService.assertLoginIdentity({
+            userRealm: user.realm ?? DefaultRealm,
+            entryRealm,
+            userId: user.id,
+            clientType,
+          })
+
           return this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(
             user,
             deviceId,
@@ -102,6 +117,15 @@ export class OtpService {
             manager,
             clientType,
           )
+
+        // 自动注册后同样校验（入口 realm 由声明决定，用户行 realm 由建号选择决定）：
+        // 不一致时拒绝，避免在错误入口落出跨域用户。
+        this.authPolicyService.assertLoginIdentity({
+          userRealm: result.realm ?? DefaultRealm,
+          entryRealm,
+          userId: result.userId,
+          clientType,
+        })
 
         // Create identity in user_identity table
         await this.userIdentitySharedService.createIdentity(

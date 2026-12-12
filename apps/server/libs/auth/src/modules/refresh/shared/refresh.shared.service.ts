@@ -43,6 +43,7 @@ import {
   isBrowserClientType,
 } from '@walnut/contract'
 import { QueryFailedError } from 'typeorm'
+import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../../client/client-policy.service'
 import { AuthSessionService } from '../../session/session.service'
@@ -110,6 +111,8 @@ export class AuthRefreshSharedService {
     private readonly clientPolicyService: AuthClientPolicyService,
     // 认证领域事件（登录替换 / RT 重用 / 会话生命周期）
     private readonly authAuditService: AuthAuditService,
+    // 刷新一致性（RT 行 × 请求声明 × 旧开关）统一由 admission policy 判定
+    private readonly authPolicyService: AuthPolicyService,
     // R3-B0：40123 / 40124 与 RT reuse 计数（阈值与日志口径共用同一判定分支）
     @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {}
@@ -941,47 +944,48 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionAccessTokenExpired()
     }
 
-    // 跨端混用拒绝 —— 请求声明的端与 RT 行不一致。强制开关关闭时只观察
-    // （滚动升级窗口里客户端可能还没带 header）。
+    // 刷新一致性（RT 行权威）：请求声明只在显式传入时参与；realm 由行 client_type
+    // 推导。比较与旧开关判定统一由 AuthPolicyService.evaluateRefresh 提供。
     const rowClientType = record.clientType ?? 'admin-web'
-    if (options?.clientType !== undefined && options.clientType !== rowClientType) {
-      // 该端策略显式允许 share_token 时，客户端声明不一致不算违规
-      const shareAllowed = await this.clientPolicyService.isShareTokenAllowed(
-        record.realm ?? 'admin',
-        rowClientType,
+    const rowRealm = record.realm ?? 'admin'
+    const requestClientType = options?.clientType
+    const shareAllowed =
+      requestClientType !== undefined && requestClientType !== rowClientType
+        ? await this.clientPolicyService.isShareTokenAllowed(rowRealm, rowClientType)
+        : false
+
+    const refreshDecision = this.authPolicyService.evaluateRefresh({
+      rowRealm,
+      rowClientType,
+      requestClientType,
+      shareAllowed,
+    })
+
+    if (!refreshDecision.allow) {
+      this.logger.warn(
+        `Refresh denied: consistency mismatch ` +
+          `(jti=${digestLogIdentifier(record.jti)}, rowClient=${rowClientType}, ` +
+          `requested=${requestClientType ?? 'undeclared'}, rowRealm=${rowRealm})`,
       )
-
-      if (!shareAllowed && this.clientPolicyService.isClientEnforced()) {
-        this.logger.warn(
-          `Refresh denied: client mismatch (jti=${digestLogIdentifier(record.jti)}, rowClient=${rowClientType}, requested=${options.clientType})`,
-        )
-        throw new WalnutAdminExceptionClientMismatch()
-      }
-
-      if (!shareAllowed) {
-        this.logger.warn(
-          `[AuthClientObserve] refresh client mismatch (jti=${digestLogIdentifier(record.jti)}, rowClient=${rowClientType}, requested=${options.clientType})`,
-        )
-      }
+      throw new WalnutAdminExceptionClientMismatch()
     }
 
-    // 端被停用（policy.status=false）后旧 RT 不得继续换发 ——
-    // 否则“停用端”只影响新登录，旧会话仍能刷到绝对 TTL。
-    const rowRealm = record.realm ?? 'admin'
+    if (refreshDecision.clientMismatch) {
+      this.logger.warn(
+        `[AuthClientObserve] refresh client mismatch (jti=${digestLogIdentifier(record.jti)}, ` +
+          `rowClient=${rowClientType}, requested=${requestClientType ?? 'undeclared'})`,
+      )
+    }
 
     // 账号域一致性：`(realm, client_type)` 是登录快照；观察模式允许两列不一致，
     // 强制模式必须拒绝，否则跨域旧会话在开关打开后仍能续到绝对上限。
     // share_token 只放宽请求声明与行不一致，不改 realm 绑定。
-    const derivedRealm = getRealmByClientType(rowClientType)
-    if (derivedRealm !== rowRealm) {
-      const detail =
-        `refresh realm mismatch: jti=${digestLogIdentifier(record.jti)}, rowRealm=${rowRealm}, ` +
-        `derivedRealm=${derivedRealm}, rowClient=${rowClientType}`
-      if (this.clientPolicyService.isRealmEnforced()) {
-        this.logger.warn(`Refresh denied by AUTH_REALM_ENFORCE: ${detail}`)
-        throw new WalnutAdminExceptionClientMismatch()
-      }
-      this.logger.warn(`[AuthRealmObserve] ${detail}`)
+    if (refreshDecision.realmMismatch) {
+      this.logger.warn(
+        `[AuthRealmObserve] refresh realm mismatch: jti=${digestLogIdentifier(record.jti)}, ` +
+          `rowRealm=${rowRealm}, derivedRealm=${getRealmByClientType(rowClientType)}, ` +
+          `rowClient=${rowClientType}`,
+      )
     }
 
     const policy = await this.clientPolicyService.resolve(rowRealm, rowClientType)

@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { createHmac } from 'node:crypto'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
-import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
+import { WalnutAdminExceptionClientNotAllowed } from '@walnut-server/exceptions/business/auth'
 import { ClientType } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { OAuthStateService } from '../oauth-state.service'
@@ -10,7 +10,7 @@ import { OAuthStateService } from '../oauth-state.service'
  * state 通道的收口单测（libs/auth，无 DB / 无 Redis 依赖）。钉住四条不变量：
  * 1. **state 明文段只有 `{ lang, nonce }`** —— fp / deviceId / clientType 都不外发
  * （后两者只落 Redis，避免交给第三方 IdP 与沿途日志）；
- * 2. `consumeState` 返回签发时绑定的 deviceId + clientType；显式声明端不一致 → 40099
+ * 2. `consumeState` 返回签发时绑定的 deviceId + clientType；显式声明端不一致 → 40122
  * （且不烧 nonce），未声明时以绑定值为准；
  * 3. 跨设备 / 重放 / 篡改签名一律 null，且**验签与设备绑定失败都不烧掉 nonce**
  * （正牌设备仍能完成授权）；
@@ -106,7 +106,7 @@ describe('oauth state service (P2-13 + 批次6-B)', () => {
     })
   })
 
-  it('回调声明与 state 绑定的 clientType 不一致 → 40099，且不烧 nonce（正牌声明仍可消费）', async () => {
+  it('回调声明与 state 绑定的 clientType 不一致 → 40122，且不烧 nonce（正牌声明仍可消费）', async () => {
     const { service } = createHarness()
 
     // 发起方是 admin-desktop（/url 时声明），回调丢了 header（默认 admin-web）也不能
@@ -115,7 +115,7 @@ describe('oauth state service (P2-13 + 批次6-B)', () => {
 
     await expect(
       service.consumeState(state, DEVICE_A, ClientType.ADMIN_WEB),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
 
     // 端不一致的拒绝发生在 DEL 之前 —— 同一 state 用正确声明仍能完成授权
     const consumed = await service.consumeState(state, DEVICE_A, ClientType.ADMIN_DESKTOP)
@@ -152,7 +152,7 @@ describe('oauth state service (P2-13 + 批次6-B)', () => {
         DEVICE_A,
         ClientType.ADMIN_DESKTOP,
       ),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
   })
 
   it('跨设备消费一律 null，且不烧掉 nonce（正牌设备随后仍能完成授权）', async () => {

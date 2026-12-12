@@ -52,12 +52,12 @@ export const SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_INPUT_ENV =
  */
 export const SERVER_E2E_METRICS_TOKEN = 'server-e2e-metrics-token-0123456789abcdef'
 
-export type ServerE2eAuthAdmissionMode = 'observe' | 'entry'
+export type ServerE2eAuthAdmissionMode = 'observe' | 'entry' | 'all'
 export type ServerE2eAuthAdmissionObligations = 'legacy' | 'policy'
 
 /**
- * 解析本套允许注入的准入模式。只接受 observe / entry：
- * all / default-deny 属于 K4 / K5，不在 K2 真实 entry e2e 的验证范围。
+ * 解析本套允许注入的准入模式。接受 observe / entry / all：
+ * all 是 K4 的全量 enforce（`test:server:e2e:all`）；default-deny 留给 K5。
  * 未设置 / 空串 = observe（服务端默认，不显式写 `AUTH_ADMISSION_MODE` 也等价）。
  */
 export function resolveServerE2eAuthAdmissionMode(
@@ -68,13 +68,13 @@ export function resolveServerE2eAuthAdmissionMode(
   }
 
   const mode = raw.trim().toLowerCase()
-  if (mode === 'observe' || mode === 'entry') {
+  if (mode === 'observe' || mode === 'entry' || mode === 'all') {
     return mode
   }
 
   throw new Error(
     `[server-e2e] ${SERVER_E2E_AUTH_ADMISSION_MODE_INPUT_ENV}="${raw}" 非法：` +
-      '本套只接受 observe / entry（all / default-deny 留给 K4 / K5）',
+      '本套只接受 observe / entry / all（default-deny 留给 K5）',
   )
 }
 
@@ -174,7 +174,7 @@ export interface ServerE2EIdentity {
   apiPrefix: string
   apiVersion: string
   opaqueServerIdentifier: string
-  /** 子进程实际生效的 `AUTH_ADMISSION_MODE`（observe / entry） */
+  /** 子进程实际生效的 `AUTH_ADMISSION_MODE`（observe / entry / all） */
   authAdmissionMode: ServerE2eAuthAdmissionMode
   /** 子进程实际生效的 `AUTH_ADMISSION_OBLIGATIONS`（K3：legacy / policy） */
   authAdmissionObligations: ServerE2eAuthAdmissionObligations

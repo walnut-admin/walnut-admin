@@ -79,7 +79,7 @@ export interface ServerE2EState {
   apiPrefix: string
   apiVersion: string
   opaqueServerIdentifier: string
-  /** 子进程实际生效的 `AUTH_ADMISSION_MODE`（observe / entry） */
+  /** 子进程实际生效的 `AUTH_ADMISSION_MODE`（observe / entry / all） */
   authAdmissionMode: ServerE2eAuthAdmissionMode
   /** 子进程实际生效的 `AUTH_ADMISSION_OBLIGATIONS`（K3：legacy / policy） */
   authAdmissionObligations: ServerE2eAuthAdmissionObligations

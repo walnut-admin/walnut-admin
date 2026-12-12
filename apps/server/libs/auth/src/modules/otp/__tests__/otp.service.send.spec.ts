@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { OtpService } from '../otp.service'
 
 /**
@@ -26,6 +27,7 @@ function makeService(options: { identity: unknown; signup: boolean }) {
     settingService as never,
     {} as never,
     otpShared as never,
+    new AuthPolicyService(),
   )
 
   return { service, otpShared, settingService, identityRepo, identityShared }

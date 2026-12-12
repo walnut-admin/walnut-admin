@@ -2,8 +2,7 @@ import type { WalnutTxContext } from '@walnut-server/db'
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import {
-  assertEndpointClientAllowed,
-  resolveClientContext,
+  resolveClientTransportFacts,
   WechatAuthService,
   WechatSettingService,
 } from '@walnut-server/auth'
@@ -78,8 +77,7 @@ export class WechatController {
   ) {
     // 审计 identifier 不写 openid / 手机号（PII 与凭据都不落审计原文）
     req.identifier = 'wechat-miniapp'
-    const clientContext = resolveClientContext(req)
-    assertEndpointClientAllowed(clientContext, [ClientType.MINIAPP])
+    const clientContext = resolveClientTransportFacts(req)
 
     const result = await this.wechatAuthService.login(payload.code, deviceId, clientContext, ctx.em)
     return new AuthWechatLoginResponseDTO(result)
@@ -109,8 +107,7 @@ export class WechatController {
     @Body() payload: AuthWechatPhoneDTO,
   ) {
     req.identifier = 'wechat-miniapp'
-    const clientContext = resolveClientContext(req)
-    assertEndpointClientAllowed(clientContext, [ClientType.MINIAPP])
+    const clientContext = resolveClientTransportFacts(req)
 
     const result = await this.wechatAuthService.phoneLogin(
       {
@@ -143,8 +140,6 @@ export class WechatController {
     @Body() payload: AuthWechatBindDTO,
   ) {
     req.identifier = 'wechat-miniapp'
-    // 入口白名单：绑定 / 解绑只服务小程序端（服务层另有 app realm 校验）
-    assertEndpointClientAllowed(resolveClientContext(req), [ClientType.MINIAPP])
 
     const status = await this.wechatAuthService.bind(
       user.userId,
@@ -173,7 +168,6 @@ export class WechatController {
     @Body() payload: AuthWechatUnbindDTO,
   ) {
     req.identifier = 'wechat-miniapp'
-    assertEndpointClientAllowed(resolveClientContext(req), [ClientType.MINIAPP])
 
     return this.wechatAuthService.unbind(user.userId, payload.phoneCode, deviceId, ctx.em)
   }
@@ -196,8 +190,7 @@ export class WechatController {
     @Body() payload: AuthWechatPhoneChangeDTO,
   ) {
     req.identifier = 'wechat-miniapp'
-    const clientContext = resolveClientContext(req)
-    assertEndpointClientAllowed(clientContext, [ClientType.MINIAPP])
+    const clientContext = resolveClientTransportFacts(req)
 
     const result = await this.wechatAuthService.changePhone(
       user.userId,
