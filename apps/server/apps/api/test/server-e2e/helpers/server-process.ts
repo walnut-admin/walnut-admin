@@ -10,6 +10,7 @@ import {
   SERVER_E2E_SHUTDOWN_TIMEOUT_MS,
 } from './const'
 import { redactText } from './env'
+import { assertServerDistFresh } from './freshness'
 
 /**
  * 真实 server 子进程的启动 / 健康等待 / 停止。
@@ -18,7 +19,8 @@ import { redactText } from './env'
  * - 不走 `nest start`（它会再包一层 CLI 子进程，信号与退出码更难收敛）；
  * - 不走 dev watch（watch 会在测试期间重启，端口/健康状态不可预测）。
  * 产物缺失时 fail-fast 并提示构建命令，不静默回退到源码进程内装配 —— 那会让这套测试
- * 退化成第二个 `test:integration`。
+ * 退化成第二个 `test:integration`。产物存在但早于源码时同样 fail（见 `freshness.ts`）：
+ * 否则源码改动没重建，整轮会对着旧 dist 跑出假绿。
  */
 
 export function resolveServerRoot(): string {
@@ -33,6 +35,8 @@ export function resolveServerEntry(serverRoot: string): string {
       `[server-e2e] 找不到构建产物 ${entry}。先跑 \`pnpm --filter @walnut/server build\`。`,
     )
   }
+  // 只查存在不够：源码改了但没重建时，整轮会对着旧产物跑出假绿。
+  assertServerDistFresh({ serverRoot, entryPath: entry })
   return entry
 }
 

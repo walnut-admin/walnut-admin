@@ -2,6 +2,7 @@ import type { ServerE2eHttpResponse } from './helpers/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ServerE2eApiClient } from './helpers/client'
 import { serverE2eIdentity } from './helpers/const'
+import { assertServerE2eExpectedMode } from './helpers/sentinels'
 
 /**
  * K2 entry 真实 e2e：真实子进程 + 真实 auth 端点，验证 AUTH_ADMISSION_MODE=entry
@@ -13,6 +14,9 @@ import { serverE2eIdentity } from './helpers/const'
 
 const identity = serverE2eIdentity()
 const IS_ENTRY = identity.authAdmissionMode === 'entry'
+
+// 专用 run sentinel：期望 entry 时实际模式不匹配 → 直接抛，而不是 skipIf 整组静默跳过。
+assertServerE2eExpectedMode({ specMode: 'entry', actualMode: identity.authAdmissionMode })
 
 const DEVICE_INITIAL_BODY = {
   deviceInfo: {},

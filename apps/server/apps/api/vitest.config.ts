@@ -23,6 +23,9 @@ const walnutConfig = defineWalnutVitestConfig({
       'apps/api/src/**/*.spec.ts',
       'libs/*/src/**/*.spec.ts',
       'apps/api/test/architecture/**/*.spec.ts',
+      // 真实 server e2e 的纯 helper（新鲜度 / 专用 run sentinel）单测：不 import AppModule，
+      // 也不启动子进程；与 server-e2e 配置的 `globalSetup` 无关，可在普通单测里跑。
+      'apps/api/test/server-e2e/helpers/**/*.spec.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**'],
     /**

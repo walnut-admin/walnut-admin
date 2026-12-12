@@ -2,6 +2,7 @@ import type { Client } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ServerE2eApiClient } from './helpers/client'
 import { serverE2eIdentity } from './helpers/const'
+import { assertServerE2eExpectedMode } from './helpers/sentinels'
 import { createHarnessPgClient } from './helpers/setup'
 
 /**
@@ -13,6 +14,9 @@ import { createHarnessPgClient } from './helpers/setup'
 
 const identity = serverE2eIdentity()
 const IS_ALL = identity.authAdmissionMode === 'all'
+
+// 专用 run sentinel：期望 all 时实际模式不匹配 → 直接抛，而不是 skipIf 整组静默跳过。
+assertServerE2eExpectedMode({ specMode: 'all', actualMode: identity.authAdmissionMode })
 
 interface Envelope {
   code?: number

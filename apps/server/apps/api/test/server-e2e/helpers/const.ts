@@ -38,6 +38,12 @@ export const SERVER_E2E_SERVER_PID_ENV = 'WALNUT_SE2E_SERVER_PID'
 /** 子进程实际生效的准入模式（spec 读；observe / entry / all / default-deny） */
 export const SERVER_E2E_AUTH_ADMISSION_MODE_ENV = 'WALNUT_SE2E_AUTH_ADMISSION_MODE'
 
+/**
+ * 本轮临时生成的摘要签名公钥（setup 生成、worker 只读；只有公钥跨进程）。
+ * 私钥只进子进程 env `DESKTOP_SUMMARY_PRIVATE_KEY`，不落盘、不打印、不回传。
+ */
+export const SERVER_E2E_DESKTOP_SUMMARY_PUBLIC_KEY_ENV = 'WALNUT_SE2E_DESKTOP_SUMMARY_PUBLIC_KEY'
+
 /** setup 从外部读取的模式开关（`test:server:e2e:entry` 由 cross-env 注入） */
 export const SERVER_E2E_AUTH_ADMISSION_MODE_INPUT_ENV = 'SERVER_E2E_AUTH_ADMISSION_MODE'
 
@@ -149,6 +155,8 @@ export interface ServerE2EIdentity {
   opaqueServerIdentifier: string
   /** 子进程实际生效的 `AUTH_ADMISSION_MODE`（observe / entry / all / default-deny） */
   authAdmissionMode: ServerE2eAuthAdmissionMode
+  /** 本轮摘要签名公钥（Ed25519 JWK `x`，base64url）；设备 intent summary 验签用 */
+  desktopSummaryPublicKey: string
 }
 
 /**
@@ -189,5 +197,6 @@ export function serverE2eIdentity(): ServerE2EIdentity {
     authAdmissionMode: resolveServerE2eAuthAdmissionMode(
       process.env[SERVER_E2E_AUTH_ADMISSION_MODE_ENV],
     ),
+    desktopSummaryPublicKey: read(SERVER_E2E_DESKTOP_SUMMARY_PUBLIC_KEY_ENV),
   }
 }

@@ -1,4 +1,3 @@
-/* eslint-disable turbo/no-undeclared-env-vars -- B4 专用 run 的测试开关（SERVER_E2E_APP_PASSWORD） */
 import type { Client } from 'pg'
 import type { RedisClientType } from 'redis'
 import { Buffer } from 'node:buffer'
@@ -7,6 +6,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ServerE2eApiClient } from './helpers/client'
 import { serverE2eIdentity } from './helpers/const'
 import { miniAppCodeOf, ServerE2eMiniAppClient } from './helpers/miniapp-client'
+import {
+  assertServerE2eExpectedMode,
+  assertServerE2eSuiteFlag,
+  SERVER_E2E_APP_PASSWORD_ENV,
+} from './helpers/sentinels'
 import { createHarnessPgClient, createHarnessRedisClient } from './helpers/setup'
 
 /**
@@ -21,7 +25,17 @@ import { createHarnessPgClient, createHarnessRedisClient } from './helpers/setup
  */
 
 const identity = serverE2eIdentity()
-const RUN = process.env.SERVER_E2E_APP_PASSWORD === '1'
+const RUN = process.env[SERVER_E2E_APP_PASSWORD_ENV] === '1'
+
+// 专用 run sentinel：EXPECT_SUITE=app-password 时开关必须为 1（缺开关直接 fail，
+// 而不是让 describe.skipIf 把整个套件静默跳过）。
+assertServerE2eExpectedMode({ specMode: 'all', actualMode: identity.authAdmissionMode })
+assertServerE2eSuiteFlag({
+  suite: 'app-password',
+  flagName: SERVER_E2E_APP_PASSWORD_ENV,
+  enabled: RUN,
+  hint: 'settings 的进程内 memo 决定了 app.auth.password 不能在同一 server 进程里中途切换',
+})
 
 const PASSWORD_SETTING_KEY = 'app.auth.password'
 const EMAIL_SETTING_KEY = 'app.auth.email'

@@ -538,7 +538,7 @@ jobs:
   auth-api:
     name: Auth authorization matrix (DB-backed)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       # secrets 上下文不能出现在 if 里 → 先绑到 env，再用 env 判断（见文件顶部注释）
       DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
@@ -588,7 +588,9 @@ jobs:
       # fork PR 拿不到 ENV_KEYS：没有 env-local 时集成 globalSetup 会明确报错。
       # 这里按 secret 存在与否显式跳过 + 留 notice，不伪造绿灯。
       # 固定清单住在 apps/server/package.json 的 test:security（3C）：授权矩阵 / visitor 语义 /
-      # 强制开关 / key ring / refresh-session 子集。新增关键 spec 改那一个脚本，CI 不用跟改。
+      # 强制开关 / key ring / refresh-session 子集，以及 QR / device / OTP app realm /
+      # mobile-app 签名 / 多实例 / 清理任务等真实 PG/Redis 用例。
+      # 新增关键 spec 改那一个脚本，CI 不用跟改。
       - name: Auth security suite (DB-backed)
         if: env.DOTENVX_KEYS != ''
         working-directory: apps/server
@@ -605,7 +607,7 @@ jobs:
   server-e2e:
     name: Real server process e2e (dist + HTTP)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
     services:
@@ -651,22 +653,49 @@ jobs:
         with:
           keys: ${{ env.DOTENVX_KEYS }}
 
-      # 子进程跑 dist，必须先把 @walnut/contract / @walnut/utils 与 server 产物构建出来
+      # 子进程跑 dist，必须先把 @walnut/contract / @walnut/utils 与 server 产物构建出来。
+      # `--force`：turbo 缓存恢复会保留产物**旧 mtime**，而本轮 dist 新鲜度守卫比较的是
+      # 入口 mtime vs 全新 checkout 的源码 mtime —— 命中缓存会误判为「旧产物」。强制执行
+      # 让产物在 checkout 之后真正写盘（含 workspace 依赖，耗时仍是秒级）。
       - name: Build server runtime (workspace deps + api dist)
         if: env.DOTENVX_KEYS != ''
-        run: pnpm exec turbo run build --filter=@walnut/server...
+        run: pnpm exec turbo run build --filter=@walnut/server... --force
 
       - name: Real server e2e (DB-backed)
         if: env.DOTENVX_KEYS != ''
         working-directory: apps/server
         run: pnpm test:server:e2e
 
-      # 复用上一步构建好的 dist：只切换 AUTH_ADMISSION_MODE=entry 跑同一份真实进程 harness
+      # 复用上一步构建好的 dist：按 observe → entry → all → default-deny →
+      # admin-mobile → app-password 顺序跑同一份真实进程 harness。
+      # 每个专用脚本都注入 SERVER_E2E_EXPECT_MODE（admin-mobile / app-password 另带
+      # SERVER_E2E_EXPECT_SUITE + 配套开关）：模式没传到服务端时 spec 顶层直接 fail，
+      # 不会因为 describe.skipIf 整组跳过而出现「0 个用例、全绿」。
       - name: Real server e2e · entry admission
         if: env.DOTENVX_KEYS != ''
         working-directory: apps/server
         run: pnpm test:server:e2e:entry
 
+      - name: Real server e2e · all admission
+        if: env.DOTENVX_KEYS != ''
+        working-directory: apps/server
+        run: pnpm test:server:e2e:all
+
+      - name: Real server e2e · default-deny admission
+        if: env.DOTENVX_KEYS != ''
+        working-directory: apps/server
+        run: pnpm test:server:e2e:default-deny
+
+      - name: Real server e2e · admin-mobile (native, OTP on)
+        if: env.DOTENVX_KEYS != ''
+        working-directory: apps/server
+        run: pnpm test:server:e2e:admin-mobile
+
+      - name: Real server e2e · app-password (app realm)
+        if: env.DOTENVX_KEYS != ''
+        working-directory: apps/server
+        run: pnpm test:server:e2e:app-password
+
       - name: Note skipped server e2e
         if: env.DOTENVX_KEYS == ''
-        run: echo "::notice::未配置 ENV_KEYS secret，跳过真实 server e2e（observe + entry admission，fork PR）；合并前请在受信环境跑 pnpm -C apps/server test:server:e2e 与 pnpm -C apps/server test:server:e2e:entry"
+        run: echo "::notice::未配置 ENV_KEYS secret，跳过真实 server e2e（observe / entry / all / default-deny / admin-mobile / app-password，fork PR）；合并前请在受信环境跑 pnpm -C apps/server test:server:e2e 与各 test:server:e2e:<mode> 专用脚本"

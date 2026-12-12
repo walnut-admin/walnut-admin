@@ -1,4 +1,3 @@
-/* eslint-disable turbo/no-undeclared-env-vars -- M0b 专用 run 的测试开关（SERVER_E2E_ADMIN_MOBILE_OTP） */
 import type { Client } from 'pg'
 import type { RedisClientType } from 'redis'
 import { Buffer } from 'node:buffer'
@@ -6,6 +5,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ServerE2eApiClient } from './helpers/client'
 import { serverE2eIdentity } from './helpers/const'
 import { nativeCodeOf, ServerE2eNativeClient } from './helpers/native-client'
+import {
+  assertServerE2eExpectedMode,
+  assertServerE2eSuiteFlag,
+  SERVER_E2E_ADMIN_MOBILE_OTP_ENV,
+} from './helpers/sentinels'
 import { createHarnessPgClient, createHarnessRedisClient } from './helpers/setup'
 
 /**
@@ -18,7 +22,17 @@ import { createHarnessPgClient, createHarnessRedisClient } from './helpers/setup
 
 const identity = serverE2eIdentity()
 /** OTP 通道需要临时预热 settings 缓存：只在专用 run 打开 */
-const RUN_OTP = process.env.SERVER_E2E_ADMIN_MOBILE_OTP === '1'
+const RUN_OTP = process.env[SERVER_E2E_ADMIN_MOBILE_OTP_ENV] === '1'
+
+// 专用 run sentinel：EXPECT_MODE=all 时实际模式不匹配 → 抛错；EXPECT_SUITE=admin-mobile
+// 时 OTP 开关必须为 1（缺开关直接 fail，而不是让 it.skipIf 静默跳过）。
+assertServerE2eExpectedMode({ specMode: 'all', actualMode: identity.authAdmissionMode })
+assertServerE2eSuiteFlag({
+  suite: 'admin-mobile',
+  flagName: SERVER_E2E_ADMIN_MOBILE_OTP_ENV,
+  enabled: RUN_OTP,
+  hint: 'OTP 用例依赖专用 run 预热的 settings（进程内 memo），共享 run 不跑',
+})
 
 const EMAIL_SETTING_KEY = 'app.auth.email'
 

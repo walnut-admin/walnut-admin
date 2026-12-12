@@ -4,7 +4,7 @@ import type { ServerE2eAuthAdmissionMode } from './const'
 import type { PgConnectionOptions } from './pg'
 import type { RedisConnectionOptions, ServerE2eRedisLease } from './redis'
 import type { ServerProcessHandle } from './server-process'
-import { randomBytes } from 'node:crypto'
+import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import process from 'node:process'
 import { createClient } from 'redis'
 import {
@@ -20,6 +20,7 @@ import {
   SERVER_E2E_BASE_URL_ENV,
   SERVER_E2E_CACHE_PREFIX_ENV,
   SERVER_E2E_DATABASE_NAME_ENV,
+  SERVER_E2E_DESKTOP_SUMMARY_PUBLIC_KEY_ENV,
   SERVER_E2E_DEV_DATABASE_NAME_ENV,
   SERVER_E2E_METRICS_TOKEN,
   SERVER_E2E_OPAQUE_SERVER_ENV,
@@ -31,6 +32,7 @@ import {
   serverE2eIdentity,
 } from './const'
 import { buildServerChildEnv, collectSecretValues, readServerEnvFile, requireEnvValue } from './env'
+import { assertServerDistFresh } from './freshness'
 import {
   assertAppRoleConnection,
   cleanupOrphanServerE2eDatabases,
@@ -47,6 +49,7 @@ import {
   closeServerE2eRedisLease,
   countDevRedisKeys,
 } from './redis'
+import { assertServerE2eSuiteEnv, readServerE2eExpectedMode } from './sentinels'
 import {
   allocateFreePort,
   resolveServerRoot,
@@ -56,10 +59,10 @@ import {
 
 /**
  * `setupServerE2E` / `teardownServerE2E`：一轮真实进程 e2e 的完整生命周期。
- * setup：读 env → 租 Redis 逻辑库 → 回收孤儿库 / 建库 / 迁移 / seed（含 admin 口令身份）
- * → 运行时角色连通性预检 → 启动 `dist/apps/api/src/main.js` → 等 `/health/ready` 200
- * → 身份写回 `process.env`。teardown：停进程 → 清 Redis 本 run 键 → drop 本轮库
- * （防呆断言）→ 释放租约 → 断言 DB 0 无本 run 键；任一步失败都抛错判红。
+ * setup：判 dist 新鲜度 → 读 env → 租 Redis 逻辑库 → 回收孤儿库 / 建库 / 迁移 / seed
+ * （含 admin 口令身份）→ 运行时角色连通性预检 → 启动 `dist/apps/api/src/main.js`
+ * → 等 `/health/ready` 200 → 身份写回 `process.env`。teardown：停进程 → 清 Redis 本 run 键
+ * → drop 本轮库（防呆断言）→ 释放租约 → 断言 DB 0 无本 run 键；任一步失败都抛错判红。
  */
 
 export interface ServerE2EState {
@@ -192,6 +195,10 @@ async function cleanupPartialState(state: PartialState, cause: unknown): Promise
 
 export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promise<ServerE2EState> {
   const serverRoot = options.serverRoot ?? resolveServerRoot()
+  // 在碰 PG/Redis 之前先判 dist：产物过期时整轮直接 fail，不浪费一次建库 + 迁移 + seed，
+  // 也不会因为「准备到一半才发现」留下需要回收的库。
+  assertServerDistFresh({ serverRoot })
+
   const envFile = readServerEnvFile(serverRoot)
   const values = envFile.values
 
@@ -204,6 +211,37 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
   const authAdmissionMode = resolveServerE2eAuthAdmissionMode(
     process.env[SERVER_E2E_AUTH_ADMISSION_MODE_INPUT_ENV],
   )
+
+  // 专用 run 的两半必须成对注入：只写 EXPECT_MODE 而漏了真实模式，专用 spec 会整组
+  // skipIf 成「0 个用例、全绿」。这里在创建任何资源之前先 fail-fast。
+  const expectedMode = readServerE2eExpectedMode()
+  if (expectedMode !== null && expectedMode !== authAdmissionMode) {
+    throw new Error(
+      `[server-e2e] 专用 run 期望 AUTH_ADMISSION_MODE=${expectedMode}，` +
+        `但本轮解析出的实际模式是 ${authAdmissionMode}。` +
+        `检查脚本是否同时注入了 SERVER_E2E_EXPECT_MODE 与 ` +
+        `${SERVER_E2E_AUTH_ADMISSION_MODE_INPUT_ENV}；不允许整组 skip 冒充绿。`,
+    )
+  }
+  // 专用套件的配套开关同理：在创建资源前 fail，而不是让 it.skipIf / describe.skipIf 静默跳过。
+  assertServerE2eSuiteEnv()
+
+  /**
+   * 桌面一键登录的摘要签名密钥：每轮临时生成 Ed25519（PKCS#8 DER → base64url），
+   * 只注入本轮子进程 env；私钥不落盘、不打日志、不回传 worker，公钥写回 process.env
+   * 供 spec 验签。已有 env-local 值一律覆盖，避免环境里的旧 key 让断言不可复现。
+   */
+  const desktopSummaryKeyPair = generateKeyPairSync('ed25519')
+  const desktopSummaryPrivateKey = desktopSummaryKeyPair.privateKey
+    .export({ format: 'der', type: 'pkcs8' })
+    .toString('base64url')
+  const desktopSummaryPublicKey = (
+    desktopSummaryKeyPair.publicKey.export({ format: 'jwk' }) as { x?: string }
+  ).x
+
+  if (typeof desktopSummaryPublicKey !== 'string' || desktopSummaryPublicKey === '') {
+    throw new Error('[server-e2e] 生成摘要签名公钥失败（Ed25519 JWK 缺少 x）')
+  }
 
   const pg = buildPgOptions(values)
   const appPg = buildAppRoleOptions(values)
@@ -221,7 +259,7 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
     databaseCreated: false,
   }
 
-  const secretValues = collectSecretValues(values, [adminPassword])
+  const secretValues = collectSecretValues(values, [adminPassword, desktopSummaryPrivateKey])
   const repoRoot = findRepoRoot(serverRoot)
   const serverEntryHint = 'dist/apps/api/src/main.js'
 
@@ -277,6 +315,8 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
       // 准入模式显式注入（observe 也显式写，避免 env-local 里的同名值影响测试口径）
       extra: {
         AUTH_ADMISSION_MODE: authAdmissionMode,
+        // 本轮临时摘要私钥（只进子进程 env；不落盘 / 不打日志，公钥供 spec 验签）
+        DESKTOP_SUMMARY_PRIVATE_KEY: desktopSummaryPrivateKey,
         // K3.5 抽样：只开本轮子进程的只读指标面（Bearer 保护；token 不落日志）
         METRICS_ENABLED: 'true',
         METRICS_TOKEN: SERVER_E2E_METRICS_TOKEN,
@@ -344,6 +384,7 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
     process.env[SERVER_E2E_API_VERSION_ENV] = state.apiVersion
     process.env[SERVER_E2E_OPAQUE_SERVER_ENV] = state.opaqueServerIdentifier
     process.env[SERVER_E2E_AUTH_ADMISSION_MODE_ENV] = state.authAdmissionMode
+    process.env[SERVER_E2E_DESKTOP_SUMMARY_PUBLIC_KEY_ENV] = desktopSummaryPublicKey
     process.env[SERVER_E2E_SERVER_PID_ENV] = String(state.serverPid ?? '')
 
     log(
@@ -372,6 +413,7 @@ function clearIdentityEnv(): void {
     SERVER_E2E_API_VERSION_ENV,
     SERVER_E2E_OPAQUE_SERVER_ENV,
     SERVER_E2E_AUTH_ADMISSION_MODE_ENV,
+    SERVER_E2E_DESKTOP_SUMMARY_PUBLIC_KEY_ENV,
     SERVER_E2E_SERVER_PID_ENV,
   ]) {
     Reflect.deleteProperty(process.env, key)

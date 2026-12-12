@@ -7,6 +7,7 @@
   "bin": {
     "walnut-audit-baseline": "./bin/audit-baseline.ts",
     "walnut-audit-check": "./bin/audit-check.ts",
+    "walnut-auth-manifest": "./bin/auth-manifest.ts",
     "walnut-check": "./bin/check.ts",
     "walnut-check-adr": "./bin/check-adr.ts",
     "walnut-check-bundle-budget": "./bin/check-bundle-budget.ts",
