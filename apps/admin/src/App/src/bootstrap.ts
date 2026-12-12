@@ -21,6 +21,7 @@ import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import { setupStore } from '@/store/pinia'
 import { isDev } from '@/utils/constant/vue'
+import { installDesktopDeviceLogin } from '@/utils/desktop/device-login'
 import { setupAppAxios } from '@/utils/http'
 import { reportRuntimeFatal } from './runtime-error'
 import { setupAnalytics, setupDeviceId, setupFingerprint, setupSign } from './scripts'
@@ -217,6 +218,16 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
     { name: 'fingerprint', level: 'degraded', timeout: true, run: setupFingerprint },
     { name: 'device-id', level: 'degraded', timeout: true, run: setupDeviceId },
     { name: 'sign', level: 'blocking', timeout: true, run: setupSign },
+    // 桌面壳内的设备登录确认端（preload 桥）：订阅 intent、注册设备密钥、请求主进程签名。
+    // 浏览器里是 no-op；注册失败只影响一键登录，不阻塞壳启动。
+    {
+      name: 'desktop-device-login',
+      level: 'optional',
+      run: () =>
+        installDesktopDeviceLogin({
+          getAccessToken: () => useAppStoreUserAuth().getAccessToken ?? '',
+        }),
+    },
     { name: 'i18n', level: 'blocking', run: () => installI18n(app) },
     // UI 包的 i18n 座位（`@walnut/ui/i18n`）：composite 起的子包不再写模板 `$t`，包内共享文案
     // 一律从 `useUiT()` 取。宿主必须在 mount 之前 provide —— 未 provide 时 fallback 返回 key，

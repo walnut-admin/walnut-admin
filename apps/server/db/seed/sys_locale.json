@@ -16126,5 +16126,389 @@
     "value": "Password",
     "created_at": "2026-12-12T00:00:00.000Z",
     "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "4d6b4f65-0940-5e41-ad07-e559f46515f0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.button",
+    "value": "使用本机桌面端登录",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "2f18ef4a-b766-5fb5-a2ed-e088004abd9a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.button",
+    "value": "Sign in with this desktop app",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "8b5f9060-22b4-5fc8-bc1d-5abe9b2b2a5f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.buttonHint",
+    "value": "一键发起，请在桌面端确认",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "a7bee3d9-e581-5a01-b43f-17722129a695",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.buttonHint",
+    "value": "One click, confirm on your desktop",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "dbcb9459-6092-53ad-9b79-2fa406a2cb87",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.opening",
+    "value": "正在唤起桌面端…",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "394f7d5b-32e7-538e-aa67-f488cbd17b83",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.opening",
+    "value": "Opening the desktop app…",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "171637d6-4c30-5d83-a0de-64b2e40ec37f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.noResponse",
+    "value": "没有反应？改用密码或验证码登录",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "744d151d-affd-527e-8b89-aded7dfaa4ce",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.noResponse",
+    "value": "No response? Use a password or verification code",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "6b59cd04-dc97-52e7-a039-a5c887e44882",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.attached",
+    "value": "桌面端已收到请求，请在桌面端确认",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "354b1772-d5c7-5ea2-95b4-aa592fd06a35",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.attached",
+    "value": "The desktop app received the request. Confirm it there.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "a126f845-1053-53ee-a90c-3016ff1fbd60",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.approved",
+    "value": "桌面端已确认，正在登录…",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "8b4df357-0368-5aba-a08e-7c85c9eb4e4b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.approved",
+    "value": "Confirmed on the desktop. Signing you in…",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "dfad28d4-715d-5618-8ab9-083805527899",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.expired",
+    "value": "登录请求已过期，请重新发起",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "448bdb59-ba47-5143-8beb-5e7f71282ac2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.expired",
+    "value": "The sign-in request expired. Start again.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "8e66f12a-e674-5166-b3f8-8af7184d9a9c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.denied",
+    "value": "桌面端已拒绝本次登录",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "dad7a419-d429-599d-b5fb-aeab76a937c4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.denied",
+    "value": "The desktop app denied this sign-in.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "d167ef30-1cba-5f68-9980-0b860bb48238",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.cancelled",
+    "value": "已取消",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "e38d5673-289c-56f5-9121-ec40505153eb",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.cancelled",
+    "value": "Cancelled.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "9f530580-ecf7-5763-b046-6a4ca520d200",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.retry",
+    "value": "重新发起",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "f3b295c4-92fd-51ef-85c6-4b9512c81318",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.retry",
+    "value": "Try again",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "5aba556e-dfb3-5539-b0a8-b3a910057a72",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.cancel",
+    "value": "取消",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "cc25a8fa-76b7-5890-a47b-839dc1e1c7de",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.cancel",
+    "value": "Cancel",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "d7e00477-12cc-52b7-9a36-d1930bf04f5e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.fallback",
+    "value": "改用密码 / 验证码",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "c2573684-cc96-5a83-a34d-c6469a6428e9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.fallback",
+    "value": "Use password or verification code",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "23038d2f-ad81-56a9-8fd7-7ce56100a364",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.remaining",
+    "value": "剩余 {seconds} 秒",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "9a2d5c5d-86ad-5bc5-b6dd-351fef9e06e2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.remaining",
+    "value": "{seconds}s left",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "fd52cc17-e028-5e21-a08a-db692e9fe5af",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.invalid",
+    "value": "登录请求无效，请重新发起",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "225e87e5-816b-5814-a779-ddf96f633e6b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.invalid",
+    "value": "The sign-in request is invalid. Start again.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "efa3b7c8-bb82-579f-a535-a241b63a9dbf",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.stateConflict",
+    "value": "桌面端已拒绝，或登录请求已失效，请重新发起",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "d6a6918b-f005-59c3-abed-f46e434a97d6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.stateConflict",
+    "value": "The desktop app denied the request or it is no longer valid. Start again.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "3e0a4b31-dd14-598d-9e52-fc2f8b054bc5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.alreadyAttached",
+    "value": "该请求已被其它桌面端处理",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "1400822e-46da-59be-b7dc-4d53a6ba119a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.alreadyAttached",
+    "value": "This request was handled by another desktop app.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "0a9ebc56-9183-5ff0-a3f4-e2f41ebb9dac",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.signatureInvalid",
+    "value": "桌面端确认签名无效，请重新确认",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "65f7345b-ceac-570e-83b7-4f952e06a937",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.signatureInvalid",
+    "value": "The desktop confirmation signature is invalid. Confirm again.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "b64e1333-4d2d-558d-b154-b2dd2262047a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.keyInvalid",
+    "value": "桌面端设备密钥无效，请重新登录桌面端",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "953c16af-063b-554b-a453-5ed66f23e4df",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.keyInvalid",
+    "value": "The desktop device key is invalid. Sign in to the desktop app again.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "16c51577-c9d8-5910-b043-3ea98e2e4512",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.keyConflict",
+    "value": "桌面端设备密钥需要重新登记",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "19937b9d-cac1-54ab-b470-479d46c17683",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.keyConflict",
+    "value": "The desktop device key needs to be registered again.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "2b58368b-d8f5-561d-92ac-a9aefe9c58ee",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.duplicateAuth",
+    "value": "该设备已有登录会话，请先退出或换账号",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "afd7c341-c125-54f3-a2df-5e89adebe0e8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.duplicateAuth",
+    "value": "This device already has a session. Sign out or use another account.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "3ce6ad5a-7fbf-536d-b5a9-14c6328aa851",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.unavailable",
+    "value": "本机桌面端登录暂不可用",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "59c41057-ea0b-52c0-8afe-8816be08ee77",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.unavailable",
+    "value": "Desktop sign-in is unavailable.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "61e1abfd-416f-5f82-8dab-48bdfa6304ae",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.exitSession",
+    "value": "退出当前会话并重试",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "9ee1cc54-029d-5bde-b6e4-fd626b8cddff",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.exitSession",
+    "value": "Sign out and retry",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "85f93e3f-bfb4-5eb7-8829-b13b899734ac",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.switchAccount",
+    "value": "改用其它账号",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "61e924c2-3dee-5a26-a0c2-2b883454ccb1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.switchAccount",
+    "value": "Use another account",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "dc6c530a-fbca-517a-8066-e17ecaea30a9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.genericError",
+    "value": "桌面端登录失败，请重试或改用验证码",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "953cf14e-6eca-59cf-8531-5d5f668a8d14",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.genericError",
+    "value": "Desktop sign-in failed. Try again or use a verification code.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
   }
 ]

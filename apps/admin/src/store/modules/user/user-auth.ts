@@ -44,6 +44,7 @@ import { clearSessionMarker, setSessionMarker } from '@/store/modules/user/sessi
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
+import { notifyDesktopDeviceLoginAuthReady } from '@/utils/desktop/device-login'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
@@ -229,6 +230,9 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
 
       // set tokens
       this.setAccessToken(at)
+
+      // 桌面壳：登录完成 = 可以带着 admin-desktop AT 处理冷启动排队的设备 intent。
+      notifyDesktopDeviceLoginAuthReady()
 
       // get user profile
       //

@@ -3,6 +3,7 @@ import type { TabsInst } from 'naive-ui'
 import { nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreSettingBackend } from '@/store/modules/app/app-setting-backend'
+import DesktopLoginButton from './common/DesktopLoginButton.vue'
 import SignInWitEmail from './common/email.vue'
 import SignInWithOpaque from './common/opaque.vue'
 import SignInWithQR from './common/QR.vue'
@@ -50,6 +51,11 @@ function isTabEnabled(tab: string): boolean {
 const activeTab = ref(pickEnabledTab(true))
 
 function onQrFallback() {
+  activeTab.value = pickEnabledTab(false)
+}
+
+/** 桌面一键登录失败 / 用户放弃 → 回到密码 / 验证码入口（不含 QR，避免二次降级） */
+function onDeviceFallback() {
   activeTab.value = pickEnabledTab(false)
 }
 
@@ -119,6 +125,9 @@ defineExpose({
         <SignInWithQR class="mt-2 w-72 text-justify" @fallback="onQrFallback" />
       </n-tab-pane>
     </n-tabs>
+
+    <!-- 本机桌面端一键登录：登录 tabs 之外的独立入口（计划 §4.9） -->
+    <DesktopLoginButton @fallback="onDeviceFallback" />
 
     <SharedOther />
   </div>

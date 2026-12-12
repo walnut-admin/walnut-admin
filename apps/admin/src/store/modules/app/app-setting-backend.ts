@@ -24,6 +24,11 @@ const useAppStoreSettingBackendInside = defineStore(StoreKeys.APP_SETTING_BACKEN
       return state.auth.qrcode
     },
 
+    /** 本机桌面端一键登录入口（`app.auth.deviceLogin`；未开启时按钮不渲染） */
+    getDeviceLoginEnabled(state) {
+      return state.auth.deviceLogin
+    },
+
     getGiteeEnabled(state) {
       return state.auth.gitee
     },
