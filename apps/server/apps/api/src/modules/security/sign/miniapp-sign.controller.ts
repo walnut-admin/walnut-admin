@@ -28,15 +28,17 @@ import { AuthMiniAppSignKeyResponseDTO } from '@/modules/auth/modules/wechat/dto
  * native per-session 签名密钥重发端点。
  * 必须 JWT + Device（密钥只发已认证会话），只 SignFree（还没有 signKey 时也要能签发）。
  * M0b：通道由 AT `ct` 选择（miniapp / admin-mobile），声明头不能越权选通道。
+ * M1：C 端 APP（mobile-app）与 miniapp 共用同一通道（UA / 算法 / Redis 前缀）。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.2
  */
 @Controller(SecurityRoutes.SIGN_MINIAPP)
 @ApiTags('security/sign')
 @WalnutAdminGuardSignFree()
 @WalnutAdminGuardCapFree()
-// K3.5：签名密钥只发给已认证会话；M0b 追加 admin-mobile（admin realm）。
+// K3.5：签名密钥只发给已认证会话；M0b 追加 admin-mobile（admin realm）；
+// M1 追加 mobile-app（app realm，与 miniapp 同通道）。
 @RequireRealm(Realm.APP, Realm.ADMIN)
-@RequireClientType(ClientType.MINIAPP, ClientType.ADMIN_MOBILE)
+@RequireClientType(ClientType.MINIAPP, ClientType.MOBILE_APP, ClientType.ADMIN_MOBILE)
 export class SecuritySignMiniAppController {
   constructor(
     private readonly miniAppSignService: MiniAppSignService,
@@ -49,7 +51,7 @@ export class SecuritySignMiniAppController {
   @HttpCode(HttpStatus.OK)
   @ApiWalnutOkResponse({
     description:
-      'Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / admin-mobile); 40101/40122/50302',
+      'Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app / admin-mobile); 40101/40122/50302',
     DTO: AuthMiniAppSignKeyResponseDTO,
   })
   @WalnutAdminDecoratorThrottle(WechatSettingService)
@@ -60,7 +62,11 @@ export class SecuritySignMiniAppController {
     // 只有 native AT 能拿 per-session 签名密钥（其它端调到这里 → 40122）
     const clientType = user.ct
 
-    if (clientType !== ClientType.MINIAPP && clientType !== ClientType.ADMIN_MOBILE) {
+    if (
+      clientType !== ClientType.MINIAPP &&
+      clientType !== ClientType.MOBILE_APP &&
+      clientType !== ClientType.ADMIN_MOBILE
+    ) {
       throw new WalnutAdminExceptionClientNotAllowed()
     }
 
@@ -68,8 +74,9 @@ export class SecuritySignMiniAppController {
       throw new WalnutAdminExceptionAccessTokenExpired()
     }
 
+    // mobile-app 与 miniapp 共用同一通道（UA / 算法 / Redis 前缀），只有 admin-mobile 独立
     const signService =
-      clientType === ClientType.MINIAPP ? this.miniAppSignService : this.adminMobileSignService
+      clientType === ClientType.ADMIN_MOBILE ? this.adminMobileSignService : this.miniAppSignService
 
     const policy = await this.clientPolicyService.resolve(
       getRealmByClientType(clientType),

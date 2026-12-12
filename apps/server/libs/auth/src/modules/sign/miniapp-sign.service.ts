@@ -9,10 +9,11 @@ import { AuthSessionService } from '../session/session.service'
 import { NATIVE_SIGN_CHANNEL_MINIAPP, NativeSignService } from './native-sign.service'
 
 /**
- * 小程序 per-session 签名密钥（D-MP-4）：K3 起算法与 Redis 记录下沉到
- * `NativeSignService`（参数化通道），本类只是小程序通道的薄适配 —— 构造签名不变、
- * 方法逐一委派、键前缀 / 记录形状 / 撤销语义与 K2 完全一致。
- * 不做 SignFree：miniapp 策略 `require_sign=true` 不降级。
+ * app realm per-session 签名密钥（D-MP-4 / M1）：miniapp 与 C 端 APP（mobile-app）
+ * 共用本服务。K3 起算法与 Redis 记录下沉到 `NativeSignService`（参数化通道），
+ * 本类只是 app realm 通道的薄适配 —— 构造签名不变、方法逐一委派、键前缀 / 记录
+ * 形状 / 撤销语义与 K2 完全一致。不做 SignFree：app realm 策略 `require_sign=true`
+ * 不降级。
  */
 @Injectable()
 export class MiniAppSignService {

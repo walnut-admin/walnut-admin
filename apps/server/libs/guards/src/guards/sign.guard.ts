@@ -219,7 +219,7 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 3'. 非浏览器端签名校验（小程序 / 管理员 APP）。
+   * 3'. 非浏览器端签名校验（小程序 / C 端 APP / 管理员 APP）。
    * `X-Sign-Mode: native`（`miniapp` 为兼容别名）+ keyId/sign/nonce/timestamp + device；
    * raw 用 `buildSignRaw` + 按 AT `ct` 选择的通道 UA。失败一律 40112，时间戳越窗 40113；
    * **不回落浏览器分支**（不允许无签名继续）。
@@ -335,8 +335,9 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 选 native 签名通道：只认 AT `ct`（miniapp / admin-mobile）。其它非浏览器端
-   * （mobile-app）当前没有签发端点 → 返回 `service: undefined` 由调用方 fail-closed。
+   * 选 native 签名通道：只认 AT `ct`。miniapp 与 mobile-app 共用同一 UA / signKey 通道
+   * （同属 app realm，signKey 已绑定 user/device/sid，无需另建 Redis 前缀）；
+   * admin-mobile 独立；其余端 `service: undefined` 由调用方 fail-closed。
    */
   private resolveNativeSignChannel(clientType: IWalnutAdminClientType): {
     name: string
@@ -351,8 +352,8 @@ export class WalnutAdminGuardSign implements CanActivate {
       }
     }
 
-    if (clientType === ClientType.MINIAPP) {
-      return { name: 'miniapp', ua: MINIAPP_SIGN_UA, service: this.miniAppSignService }
+    if (clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP) {
+      return { name: clientType, ua: MINIAPP_SIGN_UA, service: this.miniAppSignService }
     }
 
     return { name: clientType, ua: MINIAPP_SIGN_UA, service: undefined }

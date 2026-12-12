@@ -41,8 +41,10 @@ interface CreateGuardOptions {
   aesKey?: string | null
   deriveKey?: Buffer | null
   nonceRecorded?: boolean
-  /** native 分支的 signKey 校验结果（undefined = 不注入 MiniAppSignService） */
+  /** native 分支的 signKey 校验结果（undefined = 按 signKey 重算 HMAC；未给 signKey 时恒 true） */
   nativeKeyValid?: boolean
+  /** native 分支（app realm 通道）单测的 signKey：给值时按真实 HMAC 语义校验 raw */
+  nativeSignKey?: string
   /** admin-mobile 通道的 signKey 校验结果（undefined = 按 signKey 重算 HMAC） */
   adminMobileKeyValid?: boolean
   /** false = 不注入 AdminMobileSignService（默认注入，模拟真实组合根） */
@@ -65,7 +67,14 @@ function createGuard(options: CreateGuardOptions = {}): {
       options.deriveKey === undefined ? Buffer.alloc(32, 7) : options.deriveKey,
     ),
     runWithLock: vi.fn(async (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
-    verifySignKey: vi.fn(async () => options.nativeKeyValid ?? true),
+    verifySignKey: vi.fn(
+      async (input: { raw: string; signature: string }) =>
+        options.nativeKeyValid ??
+        (options.nativeSignKey === undefined
+          ? true
+          : createHmac('sha256', options.nativeSignKey).update(input.raw, 'utf8').digest('hex') ===
+            input.signature),
+    ),
     // admin-mobile 通道默认按真实服务语义重算 HMAC：raw 由 guard 用 **服务端** UA 构造，
     // 客户端若用别的 UA 签名（raw 不同）就会失败。显式给值时按给定结果。
     verifyAdminMobileSignKey: vi.fn(
@@ -100,7 +109,9 @@ function createGuard(options: CreateGuardOptions = {}): {
     { runWithLock: mocks.runWithLock } as never,
     tokenService as never,
     undefined,
-    options.nativeKeyValid === undefined ? undefined : ({ verify: mocks.verifySignKey } as never),
+    options.nativeKeyValid === undefined && options.nativeSignKey === undefined
+      ? undefined
+      : ({ verify: mocks.verifySignKey } as never),
     options.adminMobileService === false
       ? undefined
       : ({ verify: mocks.verifyAdminMobileSignKey } as never),
@@ -257,7 +268,7 @@ describe('sign guard native：miniapp signKey / nonce / 时间戳', () => {
       sign?: string
       withKeyId?: boolean
       withUser?: boolean
-      clientType?: 'miniapp' | 'admin-mobile'
+      clientType?: 'miniapp' | 'admin-mobile' | 'mobile-app' | 'admin-web' | 'admin-desktop'
       signMode?: 'miniapp' | 'native'
       ua?: string
       signKey?: string
@@ -454,5 +465,84 @@ describe('sign guard native：miniapp signKey / nonce / 时间戳', () => {
         }),
       ),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+  })
+
+  /**
+   * M1：C 端 APP（mobile-app）与 miniapp 共用同一 native 通道。
+   * 通道只由 AT `ct` 决定 —— 声明头不能选通道，浏览器端也不能借 native 头绕过。
+   */
+  describe('mobile-app native 通道（与 miniapp 共用 UA / signKey）', () => {
+    it('mobile-app AT + miniapp UA + native → 通过，且走 miniapp 共用通道', async () => {
+      const { guard, mocks } = createGuard({ nativeSignKey: NATIVE_SIGN_KEY })
+
+      await expect(
+        guard.canActivate(
+          createNativeContext({
+            clientType: 'mobile-app',
+            signMode: 'native',
+            ua: MINIAPP_SIGN_UA,
+            signKey: NATIVE_SIGN_KEY,
+            path: '/auth/permissions',
+          }),
+        ),
+      ).resolves.toBe(true)
+
+      expect(mocks.verifySignKey).toHaveBeenCalledWith({
+        signKeyId: 'native-key-id',
+        signature: expect.any(String),
+        raw: expect.stringContaining('ua=walnut-miniapp'),
+        userId: 'native-user',
+        deviceId: NATIVE_DEVICE_ID,
+        sessionId: 'native-sid',
+      })
+      expect(mocks.verifyAdminMobileSignKey).not.toHaveBeenCalled()
+    })
+
+    it('mobile-app 用 admin-mobile 的 UA 签名 → 40112（通道 UA 不串用）', async () => {
+      const { guard } = createGuard({ nativeSignKey: NATIVE_SIGN_KEY })
+
+      await expect(
+        guard.canActivate(
+          createNativeContext({
+            clientType: 'mobile-app',
+            signMode: 'native',
+            ua: ADMIN_MOBILE_SIGN_UA,
+            signKey: NATIVE_SIGN_KEY,
+          }),
+        ),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+    })
+
+    it('mobile-app 的共用通道服务未装配 → fail-closed 40112（不回落 admin-mobile）', async () => {
+      const { guard, mocks } = createGuard({})
+
+      await expect(
+        guard.canActivate(createNativeContext({ clientType: 'mobile-app', signMode: 'native' })),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+
+      expect(mocks.verifySignKey).not.toHaveBeenCalled()
+      expect(mocks.verifyAdminMobileSignKey).not.toHaveBeenCalled()
+    })
+
+    it.each(['admin-web', 'admin-desktop'] as const)(
+      '浏览器 AT（%s）带 native 头 → 不进入 native 分支（40112）',
+      async (clientType) => {
+        const { guard, mocks } = createGuard({ nativeSignKey: NATIVE_SIGN_KEY })
+
+        await expect(
+          guard.canActivate(
+            createNativeContext({
+              clientType,
+              signMode: 'native',
+              ua: MINIAPP_SIGN_UA,
+              signKey: NATIVE_SIGN_KEY,
+            }),
+          ),
+        ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+
+        expect(mocks.verifySignKey).not.toHaveBeenCalled()
+        expect(mocks.verifyAdminMobileSignKey).not.toHaveBeenCalled()
+      },
+    )
   })
 })
