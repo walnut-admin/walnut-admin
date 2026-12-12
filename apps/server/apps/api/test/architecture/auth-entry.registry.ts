@@ -36,7 +36,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/login/finish',
     flow: 'login',
     realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop'],
+    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile'],
     owner: 'auth/opaque',
   },
   {
@@ -45,7 +45,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/login/start',
     flow: 'login',
     realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop'],
+    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile'],
     owner: 'auth/opaque',
   },
   {
@@ -54,7 +54,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/refresh',
     flow: 'refresh',
     realms: ['admin', 'app'],
-    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app'],
     owner: 'auth/refresh',
   },
   {
@@ -81,8 +81,9 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/otp/verify',
     flow: 'login',
     // B2：同一端点承载 admin 与 app 两个账号域；原生端 pre-auth 免签
+    // M0b：admin-mobile 是 admin realm 的原生登录入口
     realms: ['admin', 'app'],
-    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app'],
     owner: 'auth/otp',
   },
   {
@@ -91,8 +92,45 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/otp/send',
     flow: 'login',
     realms: ['admin', 'app'],
-    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app'],
     owner: 'auth/otp',
+  },
+  {
+    handler: 'QrController.createTicket',
+    method: 'POST',
+    route: '/auth/qr/ticket',
+    flow: 'login',
+    // 匿名入口：realm 由声明的 clientType 推导（admin-web / admin-desktop）。
+    realms: ['admin'],
+    clientTypes: ['admin-web', 'admin-desktop'],
+    owner: 'auth/qr',
+  },
+  {
+    handler: 'QrController.getStatus',
+    method: 'POST',
+    route: '/auth/qr/status',
+    flow: 'login',
+    realms: ['admin'],
+    clientTypes: ['admin-web', 'admin-desktop'],
+    owner: 'auth/qr',
+  },
+  {
+    handler: 'QrController.cancel',
+    method: 'POST',
+    route: '/auth/qr/cancel',
+    flow: 'login',
+    realms: ['admin'],
+    clientTypes: ['admin-web', 'admin-desktop'],
+    owner: 'auth/qr',
+  },
+  {
+    handler: 'QrController.exchange',
+    method: 'POST',
+    route: '/auth/qr/exchange',
+    flow: 'login',
+    realms: ['admin'],
+    clientTypes: ['admin-web', 'admin-desktop'],
+    owner: 'auth/qr',
   },
   {
     handler: 'WechatController.login',

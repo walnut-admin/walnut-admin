@@ -33,6 +33,9 @@ const AUTH_2X_OWNERS = new Set([
   'libs/guards/src/guards/realm.guard.ts',
   // static 端点：小程序签名材料只允许 miniapp 端读取
   'apps/api/src/modules/security/sign/miniapp-sign.controller.ts',
+  // QR exchange：请求自报 clientType × 票内 web.clientType 的一致性（计划 §3.1 要求 40121）。
+  // 输入是已签发票上的服务端绑定值，不是匿名入口白名单；准入仍只由 RealmGuard 执行。
+  'libs/auth/src/modules/login-intent/login-intent.qr.service.ts',
 ])
 
 /** 登录入口目录：这些文件不得再 import client-context（手写准入） */

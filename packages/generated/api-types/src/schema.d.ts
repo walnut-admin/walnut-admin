@@ -979,6 +979,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/qr/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a QR login ticket for the current web device */
+        post: operations["QrController_createTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/qr/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Poll QR ticket state (state / version / masked account only; no token) */
+        post: operations["QrController_getStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/qr/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bind the QR ticket to the confirming app account (scan step; no token) */
+        post: operations["QrController_scan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/qr/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or deny the QR ticket (confirm step; no token) */
+        post: operations["QrController_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/qr/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel own QR ticket (idempotent for terminal states) */
+        post: operations["QrController_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/qr/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Exchange an approved QR ticket for the web session (AT + RT cookie) */
+        post: operations["QrController_exchange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/security/rsa/public-key": {
         parameters: {
             query?: never;
@@ -1039,7 +1141,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Issue (or re-issue) a per-session miniapp signKey for the current AT/session; 40101/40122/50302 */
+        /** Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / admin-mobile); 40101/40122/50302 */
         post: operations["SecuritySignMiniAppController_issueKey"];
         delete?: never;
         options?: never;
@@ -4788,6 +4890,11 @@ export interface components {
         AuthMfaVerifyDTO: {
             /** @description is trusted device */
             trusted: boolean;
+            /**
+             * refresh token jti (non-browser clients only)
+             * @description Alternative to the RT_JTI cookie / X-Refresh-Token header.
+             */
+            refreshToken?: string;
         };
         AuthWechatLoginResponseDTO: {
             /**
@@ -4887,6 +4994,93 @@ export interface components {
              * @description Alternative step-up when the user has no bound openid to prove.
              */
             oldPhoneCode?: string;
+        };
+        QrTicketResponseDTO: {
+            /** ticket (one-time; null when reused=true) */
+            ticket?: string | null;
+            expiresAt: number;
+            matchCode: string;
+            /**
+             * walnut-admin://auth/qr#t=<ticket>
+             * @description ticket lives in the fragment only; never put it in query/path/Referrer
+             */
+            qrPayload?: string | null;
+            reused: boolean;
+            version: number;
+        };
+        QrTicketRequestDTO: {
+            /** replace active ticket for this web device */
+            replace?: boolean;
+        };
+        QrStatusApprovedDTO: {
+            userNameMasked: string;
+        };
+        QrStatusResponseDTO: {
+            /**
+             * login intent state
+             * @enum {string}
+             */
+            state: "PENDING" | "ATTACHED" | "APPROVED" | "CONSUMING" | "CONSUMED" | "DENIED" | "CANCELLED" | "EXPIRED";
+            version: number;
+            approved?: components["schemas"]["QrStatusApprovedDTO"] | null;
+        };
+        QrTicketRefRequestDTO: {
+            /** qr ticket */
+            ticket: string;
+        };
+        QrScanAccountDTO: {
+            userNameMasked: string;
+        };
+        QrScanResponseDTO: {
+            /**
+             * login intent state
+             * @enum {string}
+             */
+            state: "PENDING" | "ATTACHED" | "APPROVED" | "CONSUMING" | "CONSUMED" | "DENIED" | "CANCELLED" | "EXPIRED";
+            version: number;
+            matchCode: string;
+            /** web origin */
+            origin: string;
+            /** sanitized browser/system label */
+            uaLabel: string;
+            /** coarse region (optional) */
+            region?: string | null;
+            createdAt: number;
+            expiresAt: number;
+            account: components["schemas"]["QrScanAccountDTO"];
+        };
+        QrScanRequestDTO: {
+            /** qr ticket */
+            ticket: string;
+        };
+        QrConfirmResponseDTO: {
+            /**
+             * login intent state
+             * @enum {string}
+             */
+            state: "PENDING" | "ATTACHED" | "APPROVED" | "CONSUMING" | "CONSUMED" | "DENIED" | "CANCELLED" | "EXPIRED";
+            version: number;
+        };
+        QrConfirmRequestDTO: {
+            /** qr ticket */
+            ticket: string;
+            /**
+             * explicit decision (approve / deny)
+             * @enum {string}
+             */
+            decision: "approve" | "deny";
+        };
+        QrCancelResponseDTO: {
+            /**
+             * login intent state
+             * @enum {string}
+             */
+            state: "PENDING" | "ATTACHED" | "APPROVED" | "CONSUMING" | "CONSUMED" | "DENIED" | "CANCELLED" | "EXPIRED";
+            version: number;
+        };
+        QrExchangeRequestDTO: {
+            /** qr ticket */
+            ticket: string;
         };
         SecuritySignHandShakeRequestDTO: {
             /** @description rsa pubkey */
@@ -12299,6 +12493,228 @@ export interface operations {
             };
         };
     };
+    QrController_createTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QrTicketRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Create a QR login ticket for the current web device */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["QrTicketResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    QrController_getStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QrTicketRefRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Poll QR ticket state (state / version / masked account only; no token) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["QrStatusResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    QrController_scan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QrScanRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Bind the QR ticket to the confirming app account (scan step; no token) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["QrScanResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    QrController_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QrConfirmRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Approve or deny the QR ticket (confirm step; no token) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["QrConfirmResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    QrController_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QrTicketRefRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Cancel own QR ticket (idempotent for terminal states) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["QrCancelResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    QrController_exchange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QrExchangeRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Exchange an approved QR ticket for the web session (AT + RT cookie) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthSuccessDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
     SecurityRsaController_getPublicKey: {
         parameters: {
             query?: never;
@@ -12411,7 +12827,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Issue (or re-issue) a per-session miniapp signKey for the current AT/session; 40101/40122/50302 */
+            /** @description Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / admin-mobile); 40101/40122/50302 */
             200: {
                 headers: {
                     [name: string]: unknown;

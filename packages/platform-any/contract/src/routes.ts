@@ -67,6 +67,8 @@ export const AuthRoutes = {
   WECHAT_STATUS: '/auth/wechat/status',
   // 自建扫码登录 / 本机桌面端一键登录（共享 login intent 状态机）。QR 与 device
   // 两类票只在「载体、确认端、兑换凭据」三处分叉；`QR_EVENTS` 为后续 SSE 通道。
+  // `QR` 是 controller 前缀常量（contract-routes 门禁只认前缀级常量）。
+  QR: '/auth/qr',
   QR_TICKET: '/auth/qr/ticket',
   QR_STATUS: '/auth/qr/status',
   QR_SCAN: '/auth/qr/scan',

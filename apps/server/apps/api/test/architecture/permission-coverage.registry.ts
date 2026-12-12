@@ -93,6 +93,22 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
   },
   {
     kind: 'permission-exemption',
+    handler: 'QrController.scan',
+    owner: 'auth/qr',
+    reason:
+      'QR confirm-side scan step: binds only the caller own admin session to a pending ticket and returns the confirmation context (no token, no cross-user read)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'QrController.confirm',
+    owner: 'auth/qr',
+    reason:
+      'QR confirm-side approve/deny step: requires the same userId/deviceId/sid as scan and issues no token; the QR ticket itself is the authorization object',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
     handler: 'SecuritySensitiveController.checkVerificationStatus',
     owner: 'security/sensitive',
     reason: 'self-scoped step-up status query for the current user+device',

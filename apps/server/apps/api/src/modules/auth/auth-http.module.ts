@@ -31,6 +31,7 @@ import { AuthOpaqueUserGuard } from './modules/opaque/user/opaque.user.guard'
 import { AuthOpaqueLoginThrottleGuard } from './modules/opaque/user/opaque.user.login-throttle.guard'
 import { OtpController } from './modules/otp/otp.controller'
 import { OtpGuard } from './modules/otp/otp.guard'
+import { QrModule } from './modules/qr/qr.module'
 import { AuthRefreshController } from './modules/refresh/refresh.controller'
 import { JwtRefreshGuard } from './modules/refresh/refresh.guard'
 import { AuthSessionController } from './modules/session/session.controller'
@@ -62,6 +63,9 @@ import { WechatController } from './modules/wechat/wechat.controller'
     // 必须落在这里 —— controller / decorator 挂的 interceptor / mixin guard 注入的是**本模块**
     // 的注入器；落到父模块 auth.module.ts 会在启动期炸 DI（imports 不向下继承）。
     SysLogAuthSharedModule,
+    // Q1：QR 端点（controller / DTO / Origin 守卫）在自己的组合根里，避免 auth-http
+    // 再摊开一份 provider；模块内 import LoginIntent 的 lib 面。
+    QrModule,
   ],
   controllers: [
     AuthController,

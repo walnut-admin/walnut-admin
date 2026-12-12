@@ -314,6 +314,44 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
       '已认证读本人微信绑定状态（掩码）；不签发也不校验凭据 —— 与 GET /auth/mfa/status 同口径',
   },
 
+  // ─── 扫码登录（QR，Q1）────────────────────────────────────────────────────
+  {
+    method: 'POST',
+    path: AuthRoutes.QR_TICKET,
+    sensitivity: 'fail-close',
+    reason: '扫码登录票创建：登录链起点，风控缺席时不给匿名端开新票',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.QR_STATUS,
+    sensitivity: 'fail-open',
+    reason: '发起端轮询票状态：只读 state/version/掩码账号，不签发也不校验凭据',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.QR_SCAN,
+    sensitivity: 'fail-close',
+    reason: '确认端扫码绑定：把已登录管理员会话绑定到待确认票，属凭据面',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.QR_CONFIRM,
+    sensitivity: 'fail-close',
+    reason: '确认端批准 / 拒绝：决定是否允许发起端兑换会话，风控缺席即拒绝',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.QR_CANCEL,
+    sensitivity: 'fail-open',
+    reason: '发起端取消自己的票（撤销方向）：风控挂掉时必须仍能自救取消',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.QR_EXCHANGE,
+    sensitivity: 'fail-close',
+    reason: '兑换已批准票并签发 AT/RT：登录链收口',
+  },
+
   // ─── /security ────────────────────────────────────────────────────────────
   {
     method: 'POST',

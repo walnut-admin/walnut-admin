@@ -67,14 +67,9 @@ function plannedRoute(
  * 落地批次见 `apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md` §7.7 / §9.1。
  */
 export const PLANNED_CONTRACT_ROUTES: readonly IPlannedContractRoute[] = [
-  // H0 冻结的 QR 登录端点（ticket / status / scan / confirm / cancel / exchange / events）
-  plannedRoute('AuthRoutes.QR_TICKET', 'auth-kernel/Q1'),
-  plannedRoute('AuthRoutes.QR_STATUS', 'auth-kernel/Q1'),
-  plannedRoute('AuthRoutes.QR_SCAN', 'auth-kernel/Q1'),
-  plannedRoute('AuthRoutes.QR_CONFIRM', 'auth-kernel/Q1'),
-  plannedRoute('AuthRoutes.QR_CANCEL', 'auth-kernel/Q1'),
-  plannedRoute('AuthRoutes.QR_EXCHANGE', 'auth-kernel/Q1'),
-  plannedRoute('AuthRoutes.QR_EVENTS', 'auth-kernel/Q1'),
+  // QR ticket / status / scan / confirm / cancel / exchange 已在 Q1 落地，不再登记；
+  // SSE 通道 QR_EVENTS 仍属 Q4。
+  plannedRoute('AuthRoutes.QR_EVENTS', 'auth-kernel/Q4'),
   // H0 冻结的 device intent 端点（创建 / status / summary / detail / attach / approve / deny / claim）
   plannedRoute('AuthRoutes.DEVICE_INTENT', 'auth-kernel/D0'),
   plannedRoute('AuthRoutes.DEVICE_INTENT_STATUS', 'auth-kernel/D0'),
