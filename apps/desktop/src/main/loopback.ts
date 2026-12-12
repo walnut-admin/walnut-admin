@@ -154,13 +154,76 @@ export function applyForwardedHeaders(req: IncomingMessage, upstreamTarget: stri
 /** 桌面端 clientType 声明头（与 @walnut/contract 的 `ClientType.ADMIN_DESKTOP` 同值）。 */
 export const DESKTOP_CLIENT_TYPE = 'admin-desktop'
 
+/** admin 产物的默认端声明（`apps/admin` 的请求拦截器无条件写入）。 */
+const ADMIN_WEB_CLIENT_TYPE = 'admin-web'
+
 /**
- * 给反代请求补 `x-client-type: admin-desktop`。
+ * loopback 同源信任信号头（与后端 `auth-request-origin.guard.ts` 的同名常量对齐）。
  *
- * 只在**缺失**时注入：客户端显式声明（如 admin 产物自己的 `admin-web`、或未来壳内
- * 页面按能力声明其它端）优先，壳不覆盖已存在的声明。Node 把 header 名归一成小写。
+ * 反代把 Host / X-Forwarded-Proto 改写成上游（ADR 0040 Decision 3），auth 端点会被
+ * Origin 守卫判成跨站。本信号只在「浏览器 Origin 恰为 loopback 页面自身」时注入；
+ * 后端只认「信号值 === Origin 且 Origin 是 loopback」。不改写 Host 是因为生产边缘
+ * nginx 按 server_name 选 vhost（改成 loopback Host 会落到默认 vhost、`/api` 改写失效）；
+ * 不放行任意 loopback Origin 是因为同机跨端口网页与桌面页 cookie 同站。
+ */
+export const LOOPBACK_ORIGIN_HEADER = 'x-walnut-loopback-origin'
+
+/** 取首个字符串头值（Node 对重复头给数组；Origin/Referer 按首个处理）。 */
+function firstHeader(value: string | string[] | undefined): string | undefined {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value) && typeof value[0] === 'string') return value[0]
+  return undefined
+}
+
+/** 归一化 Origin/Referer 的 origin；非 http(s) / 非法值返回 undefined。 */
+function normalizeOriginValue(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined
+  try {
+    const url = new URL(value.trim())
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 注入 loopback 同源信任信号：仅当浏览器声明的 origin 就是本 loopback 页面。
+ * 客户端自带的同名头一律先删（信号只能按 Host + Origin 现算）；其他 origin
+ * （远端站点、本机其他端口、`null`）不注入，后端按跨站 40000 处理。
+ */
+export function applyLoopbackOriginSignal(req: IncomingMessage): void {
+  delete req.headers[LOOPBACK_ORIGIN_HEADER]
+
+  const host = firstHeader(req.headers.host)
+  const claimed =
+    normalizeOriginValue(firstHeader(req.headers.origin)) ??
+    normalizeOriginValue(firstHeader(req.headers.referer))
+
+  if (host === undefined || claimed === undefined) return
+  if (claimed !== `http://${host.toLowerCase()}`) return
+
+  req.headers[LOOPBACK_ORIGIN_HEADER] = claimed
+}
+
+/**
+ * /api 反代的 clientType 口径：缺失或 admin 产物的默认 `admin-web` → `admin-desktop`，
+ * 其它明确声明原样保留。不纠正 admin-web 则 admin-desktop 策略 / 审计 / 独立会话
+ * 在真实桌面壳里永不生效。Node 把 header 名归一成小写，只认字符串声明。
  */
 export function applyDesktopClientTypeHeader(req: IncomingMessage): void {
+  const current = req.headers['x-client-type']
+  if (current === undefined || current === ADMIN_WEB_CLIENT_TYPE) {
+    req.headers['x-client-type'] = DESKTOP_CLIENT_TYPE
+  }
+}
+
+/**
+ * /socket 通道：缺失时补 `admin-desktop`，已有声明原样保留。
+ *
+ * socket 不承载登录 / 刷新 / 审计的端级决策（那是 /api 的事），因此不套用 `/api`
+ * 的 `admin-web` 纠正规则 —— 这次修复只收紧 API 反代，socket 转发行为保持不变。
+ */
+export function injectDesktopClientTypeHeader(req: IncomingMessage): void {
   if (req.headers['x-client-type'] === undefined) {
     req.headers['x-client-type'] = DESKTOP_CLIENT_TYPE
   }
@@ -362,7 +425,15 @@ export async function startLoopbackServer(options: LoopbackServerOptions): Promi
     const target = resolveProxyTarget(req.url ?? '/', { backendOrigin, socketOrigin })
     if (target) {
       applyForwardedHeaders(req, target.target)
-      applyDesktopClientTypeHeader(req)
+      if (target.kind === 'api') {
+        // 壳内页面实际是桌面端：把 admin 产物的 admin-web 默认声明纠正为 admin-desktop；
+        // loopback 同源信号也只给 API（静态与 socket 不消费后端 Origin 守卫）
+        applyDesktopClientTypeHeader(req)
+        applyLoopbackOriginSignal(req)
+      } else {
+        // /socket 保持原语义：只补缺失的端声明，不改写已有声明
+        injectDesktopClientTypeHeader(req)
+      }
       req.url = target.path
       proxy.web(req, res, { target: target.target })
       return
@@ -387,7 +458,8 @@ export async function startLoopbackServer(options: LoopbackServerOptions): Promi
     upgradedSockets.add(socket)
     socket.once('close', () => upgradedSockets.delete(socket))
     applyForwardedHeaders(req, target.target)
-    applyDesktopClientTypeHeader(req)
+    // socket 通道只补缺失的端声明（与 /api 的纠正规则区分）
+    injectDesktopClientTypeHeader(req)
     req.url = target.path
     proxy.ws(req, socket, head, { target: target.target })
   })
