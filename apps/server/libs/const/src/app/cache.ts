@@ -32,6 +32,26 @@ export const WalnutAdminConstAppCacheKeys = {
   AUTH_MFA_TOTP: 'AUTH:MFA:TOTP',
   AUTH_MFA_WEBAUTN: 'AUTH:MFA:WEBAUTN',
   AUTH_VERIFY_CODE: 'AUTH:VERIFY_CODE',
+  // 微信小程序绑定票据（Redis 只存 SHA-256；TTL 300s；一次性 GETDEL）
+  AUTH_WECHAT_BIND_TICKET: 'AUTH:WECHAT:BIND_TICKET',
+  // 微信 stable access_token（原文缓存，TTL = expires_in - 300）
+  AUTH_WECHAT_ACCESS_TOKEN: 'AUTH:WECHAT:ACCESS_TOKEN',
+  // 扫码登录 / 本机桌面端一键登录共用的 login intent 状态机（QR / device 两类票）。
+  // 键里只有 SHA-256（`{idHash}` = sha256(ticket | intentId) 的十六进制），
+  // 不出现 ticket / verifier 原文；所有键都有 TTL，禁止滑动 TTL。
+  AUTH_INTENT: 'AUTH:INTENT',
+  /** 票主状态（JSON）：TTL 随状态为硬上限或 tombstone */
+  AUTH_INTENT_STATE: 'AUTH:INTENT:{idHash}:STATE',
+  /** device 流专用：`sha256(verifier)` 的十六进制（Lua 内等长 hex 比较） */
+  AUTH_INTENT_VERIFIER: 'AUTH:INTENT:{idHash}:VERIFIER',
+  /** 确认端绑定失败 / verifier 猜测计数（整数；达上限直接删票） */
+  AUTH_INTENT_ATTEMPTS: 'AUTH:INTENT:{idHash}:ATTEMPTS',
+  /** 预留：独立 exchange code 的 `sha256(code)`；当前流程不建该键 */
+  AUTH_INTENT_EXCHANGE: 'AUTH:INTENT:{idHash}:EXCHANGE',
+  /** 单 Web 设备活跃票索引（值 `{ idHash, kind, expiresAt }`） */
+  AUTH_INTENT_WEB: 'AUTH:INTENT:WEB',
+  /** 跨实例限流计数（`AUTH:INTENT:RATE:<scope>:<id>`） */
+  AUTH_INTENT_RATE: 'AUTH:INTENT:RATE',
   // 授权版本号（每用户一个整数；角色/状态/改密/全端登出 INCR）
   AUTH_USER_VERSION: 'AUTH:USER:VERSION',
   // 授权实时快照（每 av 一个键；JWT strategy 与 AuthorizationProvider 共读）
@@ -44,6 +64,8 @@ export const WalnutAdminConstAppCacheKeys = {
   SECURITY_SIGN_TICKET: 'SECURITY:SIGN:TICKET',
   SECURITY_SIGN_AES_KEY: 'SECURITY:SIGN:AES_KEY',
   SECURITY_SIGN_NONCE: 'SECURITY:SIGN:NONCE',
+  // 小程序 per-session 签名密钥（Redis 只存 SHA-256 与归属元数据；keyId → 记录）
+  SECURITY_SIGN_MINIAPP_KEY: 'SECURITY:SIGN:MINIAPP',
   SECURITY_CAP_TOKEN: 'SECURITY:CAP_TOKEN',
 
   SYS_LOCALE_MESSAGES: 'SYSTEM:LOCALE',
@@ -83,11 +105,15 @@ export const WalnutAdminConstAppSettingKeys = {
 
   APP_AUTH_MFA: 'app.auth.mfa',
 
+  APP_AUTH_WECHAT: 'app.auth.wechat',
+
   APP_AUTH_EMAIL: 'app.auth.email',
   APP_AUTH_PHONE: 'app.auth.phone',
 
   APP_AUTH_OPAQUE: 'app.auth.opaque',
   APP_AUTH_QR: 'app.auth.qrcode',
+  // 本机桌面端一键登录（device intent）入口开关；默认 0，未开启时所有 /auth/device/* 50301
+  APP_AUTH_DEVICE_LOGIN: 'app.auth.deviceLogin',
   APP_AUTH_GITEE: 'app.auth.gitee',
   APP_AUTH_GITHUB: 'app.auth.github',
   APP_AUTH_GOOGLE: 'app.auth.google',

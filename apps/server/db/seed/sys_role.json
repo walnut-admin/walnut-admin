@@ -2,6 +2,7 @@
   {
     "id": "09240451-323b-5349-9d58-7635f638a24d",
     "role_name": "admin",
+    "realm": "admin",
     "description": "管理员",
     "sort_order": -1,
     "status": true,
@@ -12,6 +13,7 @@
   {
     "id": "15613ce7-f470-5994-9a6f-65b5491b62c7",
     "role_name": "test-home",
+    "realm": "admin",
     "description": "test role with home page only",
     "sort_order": 1,
     "status": true,
@@ -22,6 +24,7 @@
   {
     "id": "3055c85c-8f55-53c9-8c7a-366fef0a8183",
     "role_name": "root",
+    "realm": "admin",
     "description": "根用户",
     "sort_order": -999,
     "status": true,
@@ -32,6 +35,7 @@
   {
     "id": "623fc890-79aa-59fd-8d26-239291b5049d",
     "role_name": "test-dashboard",
+    "realm": "admin",
     "description": "test role with dashboard only",
     "sort_order": 2,
     "status": true,
@@ -42,6 +46,7 @@
   {
     "id": "d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6",
     "role_name": "visitor",
+    "realm": "admin",
     "description": "游览角色",
     "sort_order": 0,
     "status": true,
@@ -52,11 +57,23 @@
   {
     "id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
     "role_name": "developer",
+    "realm": "admin",
     "description": "开发者",
     "sort_order": -888,
     "status": true,
     "data_scope": 1,
     "created_at": "2025-07-01T03:31:07.942Z",
     "updated_at": "2026-01-05T04:21:11.437Z"
+  },
+  {
+    "id": "929c8e52-b0f6-5971-ad1b-39b3ff548d50",
+    "role_name": "app-user",
+    "realm": "app",
+    "description": "小程序默认用户",
+    "sort_order": 0,
+    "status": true,
+    "data_scope": 5,
+    "created_at": "2026-12-11T00:00:00.000Z",
+    "updated_at": "2026-12-11T00:00:00.000Z"
   }
 ]

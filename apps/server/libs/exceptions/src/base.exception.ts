@@ -100,15 +100,22 @@ export class WalnutAdminExceptionTooManyRequests extends HttpException {
     const {
       errCode = WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS,
       errMsg = `response.${errCode}`,
+      meta,
     } = payload || {}
-    super({ errType: HttpException.name, errCode, errMsg }, HttpStatus.TOO_MANY_REQUESTS)
+    super(
+      { errType: HttpException.name, errCode, errMsg, ...(meta === undefined ? {} : { meta }) },
+      HttpStatus.TOO_MANY_REQUESTS,
+    )
   }
 }
 
 /** 接口限流（42901）—— 与 42900 分开：前者是频率，后者是配额 / 限流策略命中。 */
 export class WalnutAdminExceptionTooManyRequestsRateLimited extends WalnutAdminExceptionTooManyRequests {
-  constructor() {
-    super({ errCode: WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS_RATE_LIMITED })
+  constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS_RATE_LIMITED,
+      meta: payload?.meta,
+    })
   }
 }
 

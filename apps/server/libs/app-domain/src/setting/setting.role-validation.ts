@@ -61,6 +61,7 @@ export function parseDefaultRoleFromSettingValue(settingValue: unknown): string 
 export async function assertDefaultRoleAssignable(
   settingValue: unknown,
   roleRepoService: Pick<SysRoleRepoService, 'findById'>,
+  em?: Parameters<SysRoleRepoService['findById']>[1],
 ): Promise<void> {
   const defaultRole = parseDefaultRoleFromSettingValue(settingValue)
 
@@ -70,7 +71,7 @@ export async function assertDefaultRoleAssignable(
     })
   }
 
-  const role = await roleRepoService.findById(defaultRole)
+  const role = await roleRepoService.findById(defaultRole, em)
 
   if (role === null || role === undefined) {
     throw new WalnutAdminExceptionBadRequest({

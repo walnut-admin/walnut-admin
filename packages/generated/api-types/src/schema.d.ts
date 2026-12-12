@@ -860,6 +860,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/wechat/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** WeChat miniapp login: bound openid gets AT/RT/signKey; unbound gets phone_required + bindTicket (40131/40132/40133/40136/40104/42901/50302) */
+        post: operations["WechatController_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/wechat/phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** WeChat miniapp phone login/bind: phone quick-verify code + bindTicket/loginCode -> AT/RT/signKey (40131/40133/40134/40135/40136/40108/40104/42901/50302) */
+        post: operations["WechatController_phone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/wechat/bind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bind a WeChat openid to the current app user (step-up: current phone quick-verify); 40131/40133/40134/40104 */
+        post: operations["WechatController_bind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/wechat/unbind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unbind all WeChat openids of the current user (step-up: current phone quick-verify) and revoke all sessions; 40131/40133/40134/40104 */
+        post: operations["WechatController_unbind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/wechat/phone/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change the app user phone (new phone quick-verify + bound loginCode/old phone code); revokes all sessions and issues new AT/RT/signKey; 40131/40133/40134/40108/40104 */
+        post: operations["WechatController_changePhone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/wechat/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current app user WeChat binding status (masked openid/phone; 40101) */
+        get: operations["WechatController_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/security/rsa/public-key": {
         parameters: {
             query?: never;
@@ -905,6 +1007,23 @@ export interface paths {
         put?: never;
         /** get security sign session AES key (aesKey is an RSA envelope payload string) */
         post: operations["SecuritySignController_getAesKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/security/sign/miniapp/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue (or re-issue) a per-session miniapp signKey for the current AT/session; 40101/40122/50302 */
+        post: operations["SecuritySignMiniAppController_issueKey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1474,6 +1593,58 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/system/auth/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** all client policies with effective values and per-field sources */
+        get: operations["AuthClientPolicyController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/auth/policy/{clientType}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** single client policy with effective values and per-field sources */
+        get: operations["AuthClientPolicyController_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** partially update a client policy (null = inherit; upsert when row absent) */
+        patch: operations["AuthClientPolicyController_update"];
+        trace?: never;
+    };
+    "/system/auth/policy/{clientType}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** enable / disable a client policy */
+        patch: operations["AuthClientPolicyController_updateStatus"];
         trace?: never;
     };
     "/system/device/initial": {
@@ -2497,15 +2668,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/system/user/me/security-tab2": {
+    "/system/user/me/mfa-status": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** get security tab2 status */
-        get: operations["SysUserMeController_getSecurityTab2Status"];
+        /** get current user MFA factor status */
+        get: operations["SysUserMeController_getMfaStatus"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3500,6 +3671,14 @@ export interface components {
              * @default null
              */
             icon: string;
+            /**
+             * account realm
+             * @description admin (back office) / app (client); non-admin writes require root
+             * @default admin
+             * @example admin
+             * @enum {string}
+             */
+            realm: "admin" | "app";
             /** menu meta data, lots of fields */
             meta: components["schemas"]["SysMenuMetaDTOBasePartial"];
             /** @default null */
@@ -3529,6 +3708,14 @@ export interface components {
              * @default null
              */
             roleName: string;
+            /**
+             * account realm
+             * @description admin (back office) / app (client); non-admin writes require root
+             * @default admin
+             * @example admin
+             * @enum {string}
+             */
+            realm: "admin" | "app";
             /**
              * role description
              * @description short describe
@@ -4069,6 +4256,14 @@ export interface components {
              * @default null
              */
             icon: string;
+            /**
+             * account realm
+             * @description admin (back office) / app (client); non-admin writes require root
+             * @default admin
+             * @example admin
+             * @enum {string}
+             */
+            realm: "admin" | "app";
             /** menu meta data, lots of fields */
             meta: components["schemas"]["SysMenuMetaDTOBasePartial"];
             /** @default null */
@@ -4293,9 +4488,8 @@ export interface components {
              */
             B: string;
         };
-        AuthSuccessDTO: {
+        AuthTokenRotationDTO: {
             accessToken: string;
-            sessionKey: string;
             /**
              * refresh token jti (non-browser clients only)
              * @description Only returned when the RT row client_type is a non-browser client (admin-web / admin-desktop never get it, even if they declare another type). Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.
@@ -4305,7 +4499,19 @@ export interface components {
              * client type
              * @enum {string}
              */
-            clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
+            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+        };
+        AuthRefreshDTO: {
+            /**
+             * refresh token jti (non-browser clients only)
+             * @description Alternative to the RT_JTI cookie / X-Refresh-Token header. Only needed by clients without a cookie jar.
+             */
+            refreshToken?: string;
+            /**
+             * client type declaration
+             * @enum {string}
+             */
+            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
         };
         AuthSessionItemDTO: {
             sid?: string | null;
@@ -4318,6 +4524,7 @@ export interface components {
             expiresAt: string;
             /** Format: date-time */
             absoluteExpiresAt?: string | null;
+            revokeReason?: string | null;
             current: boolean;
         };
         AuthSessionListDTO: {
@@ -4339,6 +4546,20 @@ export interface components {
              */
             type: "email" | "sms";
         };
+        AuthSuccessDTO: {
+            accessToken: string;
+            /**
+             * refresh token jti (non-browser clients only)
+             * @description Only returned when the RT row client_type is a non-browser client (admin-web / admin-desktop never get it, even if they declare another type). Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.
+             */
+            refreshToken?: string;
+            /**
+             * client type
+             * @enum {string}
+             */
+            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            sessionKey: string;
+        };
         OtpVerifyDTO: {
             /** credential */
             identifier: string;
@@ -4353,7 +4574,19 @@ export interface components {
              * client type (default admin-web)
              * @enum {string}
              */
-            clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
+            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+        };
+        AuthGoogleLoginDTO: {
+            /**
+             * Google FedCM id_token (credential)
+             * @description The `credential` value returned by Google Identity Services (GIS) callback.
+             */
+            credential: string;
+            /**
+             * client type declaration
+             * @enum {string}
+             */
+            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
         };
         AuthOpaqueStartSignInDTO: {
             /**
@@ -4482,6 +4715,8 @@ export interface components {
             id: string;
             /** start */
             start: string;
+            /** reason */
+            reason?: string;
         };
         AuthOpaqueFinishChangePasswordForAdminDTO: {
             /**
@@ -4491,6 +4726,8 @@ export interface components {
             id: string;
             /** finish */
             finish: string;
+            /** reason */
+            reason?: string;
         };
         AuthOpaqueClearPasswordForAdminDTO: {
             /**
@@ -4498,6 +4735,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** reason */
+            reason?: string;
         };
         AuthMfaStatusDTO: {
             /** @description enabled or not */
@@ -4511,6 +4750,105 @@ export interface components {
         AuthMfaVerifyDTO: {
             /** @description is trusted device */
             trusted: boolean;
+        };
+        AuthWechatLoginResponseDTO: {
+            /**
+             * login status
+             * @enum {string}
+             */
+            status: "bound" | "phone_required";
+            /**
+             * bind ticket
+             * @description Only for status=phone_required; pass it to /auth/wechat/phone.
+             */
+            bindTicket?: string;
+            /** bind ticket TTL (seconds) */
+            bindTicketExpiresIn?: number;
+            /** access token */
+            accessToken?: string;
+            /** app session key (authSessionKey, never the WeChat session_key) */
+            sessionKey?: string;
+            /**
+             * refresh token jti
+             * @description Non-browser clients store it locally and send X-Refresh-Token on refresh.
+             */
+            refreshToken?: string;
+            /**
+             * client type
+             * @enum {string}
+             */
+            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            /**
+             * miniapp sign key
+             * @description Per-session HMAC key for X-Sign. Server stores no plaintext key (derived from the session key hash).
+             */
+            signKey?: string;
+            /** sign key id (X-Sign-Key-Id) */
+            signKeyId?: string;
+            /** sign key expiry (epoch ms) */
+            signKeyExpiresAt?: number;
+        };
+        AuthWechatLoginDTO: {
+            /**
+             * wx.login code
+             * @description Temporary login code from wx.login(); valid for 5 minutes and single-use.
+             */
+            code: string;
+        };
+        AuthWechatPhoneDTO: {
+            /**
+             * phone quick-verify code
+             * @description The e.detail.code from the getPhoneNumber button (5 minutes, single-use).
+             */
+            phoneCode: string;
+            /**
+             * bind ticket
+             * @description Opaque one-time ticket returned by /auth/wechat/login (TTL 300s).
+             */
+            bindTicket?: string;
+            /**
+             * wx.login code
+             * @description Alternative to bindTicket when the user taps the phone button immediately after login.
+             */
+            loginCode?: string;
+        };
+        AuthWechatStatusResponseDTO: {
+            /** whether a WeChat openid is bound */
+            bound: boolean;
+            /** current miniapp AppID */
+            appId: string;
+            /** masked openid */
+            openidMasked?: string | null;
+            /** whether unionid is present on any binding */
+            unionidBound: boolean;
+            /** masked phone number */
+            phoneMasked?: string | null;
+            /** first binding time (ISO string) */
+            boundAt?: string | null;
+        };
+        AuthWechatBindDTO: {
+            /** wx.login code to bind */
+            loginCode: string;
+            /** current phone quick-verify code (step-up) */
+            phoneCode: string;
+        };
+        AuthWechatUnbindDTO: {
+            /** current phone quick-verify code (step-up) */
+            phoneCode: string;
+        };
+        AuthWechatPhoneChangeDTO: {
+            /** new phone quick-verify code */
+            newPhoneCode: string;
+            /**
+             * bound openid login code
+             * @description wx.login code whose openid is already bound to the current user (step-up).
+             */
+            loginCode?: string;
+            /**
+             * old phone quick-verify code
+             * @description Alternative step-up when the user has no bound openid to prove.
+             */
+            oldPhoneCode?: string;
         };
         SecuritySignHandShakeRequestDTO: {
             /** @description rsa pubkey */
@@ -4526,6 +4864,14 @@ export interface components {
             aesKey: string;
             /** @description hkdf info */
             hkdfInfo: string;
+        };
+        AuthMiniAppSignKeyResponseDTO: {
+            /** miniapp sign key (HMAC key, store it with the session) */
+            signKey: string;
+            /** sign key id (X-Sign-Key-Id) */
+            signKeyId: string;
+            /** expiry (epoch ms) */
+            expiresAt: number;
         };
         SecuritySensitiveCheckResponseDTO: {
             /** needs verification */
@@ -4566,7 +4912,7 @@ export interface components {
              * @default null
              * @enum {string}
              */
-            operationType: "password_change" | "email_change" | "email_bind" | "email_status_toggle" | "phone_change" | "phone_bind" | "phone_status_toggle" | "identity_manage";
+            operationType: "password_change" | "email_change" | "email_bind" | "email_status_toggle" | "phone_change" | "phone_bind" | "phone_status_toggle" | "identity_manage" | "user_admin_manage";
         };
         DemoObject: {
             /**
@@ -5554,6 +5900,8 @@ export interface components {
             phone: boolean;
             /** qrcode auth enable */
             qrcode: boolean;
+            /** device login auth enable */
+            deviceLogin: boolean;
             /** gitee auth enable */
             gitee: boolean;
             /** github auth enable */
@@ -5893,6 +6241,158 @@ export interface components {
             fileContent: string[];
             /** log file path relative to the logs folder */
             filePath: string;
+        };
+        AuthClientPolicySourcesDTO: {
+            /**
+             * allowConcurrent source
+             * @enum {string}
+             */
+            allowConcurrent: "row" | "env" | "default" | "invalid";
+            /**
+             * shareToken source
+             * @enum {string}
+             */
+            shareToken: "row" | "env" | "default" | "invalid";
+            /**
+             * maxSessions source
+             * @enum {string}
+             */
+            maxSessions: "row" | "env" | "default" | "invalid";
+            /**
+             * onNewLogin source
+             * @enum {string}
+             */
+            onNewLogin: "row" | "env" | "default" | "invalid";
+            /**
+             * replaceScope source
+             * @enum {string}
+             */
+            replaceScope: "row" | "env" | "default" | "invalid";
+            /**
+             * absoluteTtlSeconds source
+             * @enum {string}
+             */
+            absoluteTtlSeconds: "row" | "env" | "default" | "invalid";
+            /**
+             * requireDevice source
+             * @enum {string}
+             */
+            requireDevice: "row" | "env" | "default" | "invalid";
+            /**
+             * requireSign source
+             * @enum {string}
+             */
+            requireSign: "row" | "env" | "default" | "invalid";
+            /**
+             * requireCap source
+             * @enum {string}
+             */
+            requireCap: "row" | "env" | "default" | "invalid";
+            /**
+             * requireMfa source
+             * @enum {string}
+             */
+            requireMfa: "row" | "env" | "default" | "invalid";
+            /**
+             * status source
+             * @enum {string}
+             */
+            status: "row" | "env" | "default" | "invalid";
+        };
+        AuthClientPolicyDTOView: {
+            /**
+             * client type
+             * @enum {string}
+             */
+            clientType: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            /**
+             * account realm (derived from clientType)
+             * @enum {string}
+             */
+            realm: "admin" | "app";
+            /** allow concurrent sessions on this client */
+            allowConcurrent: boolean;
+            /** allow token sharing across clients */
+            shareToken: boolean;
+            /** max sessions per user per client */
+            maxSessions: number;
+            /**
+             * new login policy
+             * @enum {string}
+             */
+            onNewLogin: "reject" | "replace" | "allow";
+            /**
+             * replace scope for new login
+             * @enum {string}
+             */
+            replaceScope: "same_client" | "all_clients";
+            /** effective absolute session TTL (seconds) */
+            absoluteTtlSeconds: number;
+            /** require device proof */
+            requireDevice: boolean;
+            /** require request signature */
+            requireSign: boolean;
+            /** require human verification (CAP) */
+            requireCap: boolean;
+            /** require MFA */
+            requireMfa: boolean;
+            /** client policy enabled */
+            status: boolean;
+            /** optimistic lock version (0 = inherited, no row) */
+            version: number;
+            /**
+             * row updated at (ISO); null when inherited (no row)
+             * Format: date-time
+             */
+            updatedAt: string | null;
+            /** per-field effective value source */
+            sources: components["schemas"]["AuthClientPolicySourcesDTO"];
+        };
+        AuthClientPolicyDTOListResponse: {
+            /** list response data */
+            data: components["schemas"]["AuthClientPolicyDTOView"][];
+            /** list total count */
+            total: number;
+        };
+        AuthClientPolicyDTOUpdateRequest: {
+            /** allow concurrent sessions (null = inherit) */
+            allowConcurrent?: boolean | null;
+            /** allow token sharing (null = inherit) */
+            shareToken?: boolean | null;
+            /** max sessions (null = inherit) */
+            maxSessions?: number | null;
+            /**
+             * new login policy (null = inherit)
+             * @enum {string|null}
+             */
+            onNewLogin?: "reject" | "replace" | "allow" | null;
+            /**
+             * replace scope (null = inherit)
+             * @enum {string|null}
+             */
+            replaceScope?: "same_client" | "all_clients" | null;
+            /** absolute TTL seconds (null = inherit) */
+            absoluteTtlSeconds?: number | null;
+            /** require device (null = inherit) */
+            requireDevice?: boolean | null;
+            /** require signature (null = inherit) */
+            requireSign?: boolean | null;
+            /** require CAP (null = inherit) */
+            requireCap?: boolean | null;
+            /** require MFA (null = inherit) */
+            requireMfa?: boolean | null;
+            /** expected optimistic lock version (0 = row absent, upsert) */
+            expectedVersion: number;
+            /** why this policy changes (audit only, not stored on the row) */
+            reason: string;
+        };
+        AuthClientPolicyDTOStatusRequest: {
+            /** enable / disable this client */
+            status: boolean;
+            /** expected optimistic lock version */
+            expectedVersion: number;
+            /** why this policy changes (audit only) */
+            reason: string;
         };
         SysDeviceDTOInitialResponse: {
             /** device id, also maybe known as fingerprint for client */
@@ -7735,7 +8235,7 @@ export interface components {
              * @example opaque
              * @enum {string}
              */
-            type: "opaque" | "qrcode" | "otp" | "emailAddress" | "phoneNumber" | "github" | "gitee" | "googleFedCM";
+            type: "opaque" | "qrcode" | "device" | "otp" | "emailAddress" | "phoneNumber" | "github" | "gitee" | "googleFedCM" | "wechat";
             /** authenticate device id */
             deviceId: string;
             /**
@@ -7820,7 +8320,7 @@ export interface components {
              * @example opaque
              * @enum {string}
              */
-            type?: "opaque" | "qrcode" | "otp" | "emailAddress" | "phoneNumber" | "github" | "gitee" | "googleFedCM";
+            type?: "opaque" | "qrcode" | "device" | "otp" | "emailAddress" | "phoneNumber" | "github" | "gitee" | "googleFedCM" | "wechat";
             /** authenticate device id */
             deviceId?: string;
             /**
@@ -8244,6 +8744,14 @@ export interface components {
              * @default null
              */
             icon: string;
+            /**
+             * account realm
+             * @description admin (back office) / app (client); non-admin writes require root
+             * @default admin
+             * @example admin
+             * @enum {string}
+             */
+            realm: "admin" | "app";
             /** menu meta data, lots of fields */
             meta: components["schemas"]["SysMenuMetaDTOBasePartial"];
             /** @default null */
@@ -8293,6 +8801,14 @@ export interface components {
              * @default null
              */
             icon?: string;
+            /**
+             * account realm
+             * @description admin (back office) / app (client); non-admin writes require root
+             * @default admin
+             * @example admin
+             * @enum {string}
+             */
+            realm?: "admin" | "app";
             /** menu meta data, lots of fields */
             meta?: components["schemas"]["SysMenuMetaDTOBasePartial"];
             /**
@@ -8340,6 +8856,14 @@ export interface components {
              * @default null
              */
             icon?: string;
+            /**
+             * account realm
+             * @description admin (back office) / app (client); non-admin writes require root
+             * @default admin
+             * @example admin
+             * @enum {string}
+             */
+            realm?: "admin" | "app";
             /** menu meta data, lots of fields */
             meta?: components["schemas"]["SysMenuMetaDTOBasePartial"];
             /**
@@ -8399,6 +8923,14 @@ export interface components {
              * @default null
              */
             icon?: string;
+            /**
+             * account realm
+             * @description admin (back office) / app (client); non-admin writes require root
+             * @default admin
+             * @example admin
+             * @enum {string}
+             */
+            realm?: "admin" | "app";
             /** menu meta data, lots of fields */
             meta?: components["schemas"]["SysMenuMetaDTOBasePartial"];
             /** @default null */
@@ -8488,6 +9020,14 @@ export interface components {
              */
             roleName: string;
             /**
+             * account realm
+             * @description admin (back office) / app (client); non-admin writes require root
+             * @default admin
+             * @example admin
+             * @enum {string}
+             */
+            realm: "admin" | "app";
+            /**
              * role description
              * @description short describe
              * @default null
@@ -8565,6 +9105,14 @@ export interface components {
              *     ]
              */
             menus?: string[];
+            /**
+             * account realm
+             * @description admin (back office) / app (client); non-admin writes require root
+             * @default admin
+             * @example admin
+             * @enum {string}
+             */
+            realm?: "admin" | "app";
             /**
              * role data scope
              * @description 1=ALL 2=CUSTOM(dept list via sys_role_dept) 3=DEPT 4=DEPT_AND_CHILD 5=SELF 6=DEPT_OR_SELF
@@ -8646,6 +9194,14 @@ export interface components {
              * @default null
              */
             roleName?: string;
+            /**
+             * account realm
+             * @description admin (back office) / app (client); non-admin writes require root
+             * @default admin
+             * @example admin
+             * @enum {string}
+             */
+            realm?: "admin" | "app";
             /**
              * role description
              * @description short describe
@@ -9019,17 +9575,17 @@ export interface components {
              */
             description?: string;
         };
-        SysUserMeSecurityTab2MethodDTO: {
+        SysUserMeMfaStatusMethodDTO: {
             /** whether the mfa method is enabled */
             status: boolean;
             /** whether the mfa method is verified (bound) */
             verified: boolean;
         };
-        SysUserMeSecurityTab2ResponseDTO: {
+        SysUserMeMfaStatusResponseDTO: {
             /** totp status */
-            totp: components["schemas"]["SysUserMeSecurityTab2MethodDTO"];
+            totp: components["schemas"]["SysUserMeMfaStatusMethodDTO"];
             /** webauthn status */
-            webauthn: components["schemas"]["SysUserMeSecurityTab2MethodDTO"];
+            webauthn: components["schemas"]["SysUserMeMfaStatusMethodDTO"];
         };
         SysUserDeviceListItemDTO: {
             /**
@@ -9377,6 +9933,10 @@ export interface components {
             /** account */
             account: string;
         };
+        SysUserMfaGenerateTotpDTO: {
+            /** one-time re-auth ticket (MFA_ENROLL) */
+            reauthToken?: string;
+        };
         SysUserMfaBindTotpResponseDTO: {
             /** backup codes */
             backupCodes: string[];
@@ -9384,6 +9944,8 @@ export interface components {
         SysUserMfaBindTotpDTO: {
             /** mfa device name */
             name: string;
+            /** one-time re-auth ticket (MFA_ENROLL) */
+            reauthToken?: string;
             /** code */
             code: string;
             /** temp totp id */
@@ -9499,10 +10061,14 @@ export interface components {
         SysUserMfaWebauthnRegisterOptionsDTO: {
             /** mfa device name */
             name: string;
+            /** @description one-time re-auth ticket (MFA_ENROLL) */
+            reauthToken?: string;
         };
         SysUserMfaWebauthnRegisterVerifyDTO: {
             /** mfa device name */
             name: string;
+            /** @description one-time re-auth ticket (MFA_ENROLL) */
+            reauthToken?: string;
             /** @description WebAuthn 注册响应 */
             response: {
                 [key: string]: unknown;
@@ -9677,7 +10243,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -9710,7 +10276,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -9743,7 +10309,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -9787,7 +10353,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -9831,7 +10397,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -9875,7 +10441,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -9919,7 +10485,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -9963,7 +10529,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -9999,7 +10565,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10036,7 +10602,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10072,7 +10638,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10109,7 +10675,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10145,7 +10711,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10181,7 +10747,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10218,7 +10784,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10251,7 +10817,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10284,7 +10850,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10317,7 +10883,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10342,7 +10908,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AuthRefreshDTO"];
+            };
+        };
         responses: {
             /** @description Use jti to get new accessToken & refresh token */
             200: {
@@ -10351,13 +10921,13 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["AuthSuccessDTO"];
+                        data?: components["schemas"]["AuthTokenRotationDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10373,7 +10943,7 @@ export interface operations {
             query?: {
                 /** @description server-issued device id (d1_...) */
                 deviceId?: string;
-                clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
+                clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
                 realm?: "admin" | "app";
             };
             header?: never;
@@ -10395,7 +10965,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10430,7 +11000,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10467,7 +11037,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10504,7 +11074,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10541,7 +11111,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10559,7 +11129,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthGoogleLoginDTO"];
+            };
+        };
         responses: {
             /** @description Auth with google fed_cm */
             200: {
@@ -10574,7 +11148,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10611,7 +11185,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10648,7 +11222,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10685,7 +11259,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10722,7 +11296,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10759,7 +11333,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10796,7 +11370,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10833,7 +11407,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10870,7 +11444,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10907,7 +11481,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10944,7 +11518,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -10981,7 +11555,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11018,7 +11592,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11055,7 +11629,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11092,7 +11666,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11129,7 +11703,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11166,7 +11740,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11203,7 +11777,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11236,7 +11810,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11267,13 +11841,13 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["AuthSuccessDTO"];
+                        data?: components["schemas"]["AuthTokenRotationDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11306,7 +11880,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11382,7 +11956,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11436,6 +12010,224 @@ export interface operations {
             };
         };
     };
+    WechatController_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthWechatLoginDTO"];
+            };
+        };
+        responses: {
+            /** @description WeChat miniapp login: bound openid gets AT/RT/signKey; unbound gets phone_required + bindTicket (40131/40132/40133/40136/40104/42901/50302) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthWechatLoginResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    WechatController_phone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthWechatPhoneDTO"];
+            };
+        };
+        responses: {
+            /** @description WeChat miniapp phone login/bind: phone quick-verify code + bindTicket/loginCode -> AT/RT/signKey (40131/40133/40134/40135/40136/40108/40104/42901/50302) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthWechatLoginResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    WechatController_bind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthWechatBindDTO"];
+            };
+        };
+        responses: {
+            /** @description Bind a WeChat openid to the current app user (step-up: current phone quick-verify); 40131/40133/40134/40104 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthWechatStatusResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    WechatController_unbind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthWechatUnbindDTO"];
+            };
+        };
+        responses: {
+            /** @description Unbind all WeChat openids of the current user (step-up: current phone quick-verify) and revoke all sessions; 40131/40133/40134/40104 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: boolean;
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    WechatController_changePhone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthWechatPhoneChangeDTO"];
+            };
+        };
+        responses: {
+            /** @description Change the app user phone (new phone quick-verify + bound loginCode/old phone code); revokes all sessions and issues new AT/RT/signKey; 40131/40133/40134/40108/40104 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthWechatLoginResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    WechatController_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current app user WeChat binding status (masked openid/phone; 40101) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthWechatStatusResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
     SecurityRsaController_getPublicKey: {
         parameters: {
             query?: never;
@@ -11458,7 +12250,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11495,7 +12287,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11528,7 +12320,40 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    SecuritySignMiniAppController_issueKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Issue (or re-issue) a per-session miniapp signKey for the current AT/session; 40101/40122/50302 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthMiniAppSignKeyResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11603,7 +12428,7 @@ export interface operations {
         parameters: {
             query: {
                 /** @description sensitive operation type, narrows the strategy (overrides per level) */
-                type?: "password_change" | "email_change" | "email_bind" | "email_status_toggle" | "phone_change" | "phone_bind" | "phone_status_toggle" | "identity_manage";
+                type?: "password_change" | "email_change" | "email_bind" | "email_status_toggle" | "phone_change" | "phone_bind" | "phone_status_toggle" | "identity_manage" | "user_admin_manage";
                 /** @description security level of the operation to be performed */
                 level: "basic" | "account_critical" | "financial" | "admin_critical";
             };
@@ -11626,7 +12451,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11663,7 +12488,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11700,7 +12525,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11736,7 +12561,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11776,7 +12601,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11812,7 +12637,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11848,7 +12673,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11885,7 +12710,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11921,7 +12746,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11957,7 +12782,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -11994,7 +12819,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12031,7 +12856,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12068,7 +12893,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12085,7 +12910,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description app response code to throw; a value outside the enum is rejected by the param pipe (40099) */
-                code: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500;
+                code: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500;
             };
             cookie?: never;
         };
@@ -12104,7 +12929,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12140,7 +12965,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12176,7 +13001,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12209,7 +13034,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12246,7 +13071,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12279,7 +13104,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12312,7 +13137,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12345,7 +13170,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12378,7 +13203,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12411,7 +13236,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12444,7 +13269,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12477,7 +13302,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12510,7 +13335,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12543,7 +13368,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12576,7 +13401,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12613,7 +13438,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12649,7 +13474,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12689,7 +13514,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12726,7 +13551,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12759,7 +13584,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12796,7 +13621,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12833,7 +13658,156 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AuthClientPolicyController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description all client policies with effective values and per-field sources */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthClientPolicyDTOListResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AuthClientPolicyController_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description client type (admin-web / admin-desktop / miniapp / mobile-app) */
+                clientType: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description single client policy with effective values and per-field sources */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthClientPolicyDTOView"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AuthClientPolicyController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description client type (admin-web / admin-desktop / miniapp / mobile-app) */
+                clientType: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthClientPolicyDTOUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description partially update a client policy (null = inherit; upsert when row absent) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthClientPolicyDTOView"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AuthClientPolicyController_updateStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description client type (admin-web / admin-desktop / miniapp / mobile-app) */
+                clientType: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthClientPolicyDTOStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description enable / disable a client policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthClientPolicyDTOView"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         * @enum {number|null}
+                         */
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12870,7 +13844,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12906,7 +13880,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12942,7 +13916,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -12978,7 +13952,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13014,7 +13988,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13050,7 +14024,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13086,7 +14060,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13122,7 +14096,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13159,7 +14133,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13196,7 +14170,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13232,7 +14206,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13272,7 +14246,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13309,7 +14283,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13342,7 +14316,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13383,7 +14357,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13428,7 +14402,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13469,7 +14443,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13505,7 +14479,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13553,7 +14527,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13589,7 +14563,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13626,7 +14600,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13662,7 +14636,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13699,7 +14673,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13735,7 +14709,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13775,7 +14749,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13811,7 +14785,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13848,7 +14822,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13885,7 +14859,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13921,7 +14895,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13961,7 +14935,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -13997,7 +14971,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14033,7 +15007,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14070,7 +15044,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14103,7 +15077,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14139,7 +15113,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14174,7 +15148,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14211,7 +15185,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14247,7 +15221,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14287,7 +15261,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14323,7 +15297,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14360,7 +15334,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14397,7 +15371,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14433,7 +15407,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14473,7 +15447,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14509,7 +15483,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14546,7 +15520,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14586,7 +15560,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14622,7 +15596,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14659,7 +15633,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14695,7 +15669,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14735,7 +15709,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14771,7 +15745,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14808,7 +15782,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14844,7 +15818,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14880,7 +15854,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14917,7 +15891,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14953,7 +15927,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -14989,7 +15963,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15025,7 +15999,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15062,7 +16036,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15095,7 +16069,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15132,7 +16106,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15168,7 +16142,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15208,7 +16182,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15247,7 +16221,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15284,7 +16258,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15321,7 +16295,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15357,7 +16331,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15397,7 +16371,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15434,7 +16408,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15471,7 +16445,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15507,7 +16481,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15547,7 +16521,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15583,7 +16557,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15620,7 +16594,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15653,7 +16627,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15690,7 +16664,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15701,7 +16675,7 @@ export interface operations {
             };
         };
     };
-    SysUserMeController_getSecurityTab2Status: {
+    SysUserMeController_getMfaStatus: {
         parameters: {
             query?: never;
             header?: never;
@@ -15710,20 +16684,20 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description get security tab2 status */
+            /** @description get current user MFA factor status */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["SysUserMeSecurityTab2ResponseDTO"];
+                        data?: components["schemas"]["SysUserMeMfaStatusResponseDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15758,7 +16732,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15791,7 +16765,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15824,7 +16798,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15863,7 +16837,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15898,7 +16872,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15933,7 +16907,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -15972,7 +16946,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16009,7 +16983,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16042,7 +17016,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16079,7 +17053,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16116,7 +17090,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16149,7 +17123,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16186,7 +17160,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16219,7 +17193,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16256,7 +17230,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16293,7 +17267,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16326,7 +17300,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16363,7 +17337,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16400,7 +17374,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16437,7 +17411,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16474,7 +17448,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16511,7 +17485,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16524,7 +17498,9 @@ export interface operations {
     };
     SysUserLockController_resetUserLock: {
         parameters: {
-            query?: never;
+            query: {
+                reason: string;
+            };
             header?: never;
             path: {
                 userId: string;
@@ -16546,7 +17522,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16564,7 +17540,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SysUserMfaGenerateTotpDTO"];
+            };
+        };
         responses: {
             /** @description generate TOTP secret and QR code */
             200: {
@@ -16579,7 +17559,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16616,7 +17596,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16649,7 +17629,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16680,13 +17660,13 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["AuthSuccessDTO"];
+                        data?: components["schemas"]["AuthTokenRotationDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16723,7 +17703,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16760,7 +17740,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16797,7 +17777,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16830,7 +17810,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16861,13 +17841,13 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["AuthSuccessDTO"];
+                        data?: components["schemas"]["AuthTokenRotationDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16900,7 +17880,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16937,7 +17917,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -16974,7 +17954,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -17011,7 +17991,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -17048,7 +18028,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -17081,7 +18061,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -17116,7 +18096,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success
@@ -17152,7 +18132,7 @@ export interface operations {
                          * @default 20000
                          * @enum {number|null}
                          */
-                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40011 | 40012 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
+                        readonly code?: 20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500 | null;
                         /**
                          * @description response msg, `Success` or error msg
                          * @default Success

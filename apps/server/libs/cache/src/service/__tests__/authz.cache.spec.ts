@@ -1,3 +1,4 @@
+import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
 import { describe, expect, it, vi } from 'vitest'
 import { AppTechCacheAuthzService } from '../authz.cache'
 
@@ -215,5 +216,49 @@ describe('authz cache：全局世代（菜单/权限内容变更的并发回写�
       ttl: AT_TTL,
     })
     await expect(mocks.service.getLiveSnapshot(USER_ID, 2)).resolves.toBeNull()
+  })
+})
+
+describe('authz cache：R3-B0 authzVersion 失配指标', () => {
+  function makeMetricService() {
+    const metricsService = new MetricsService()
+    const authMetrics = new AuthMetricsService(metricsService)
+    const service = new AppTechCacheAuthzService(
+      {
+        getNumber: async (key: string) => (key.includes('AUTH:USER:VERSION') ? 4 : 0),
+        incr: async () => 1,
+        del: async () => true,
+        set: async () => undefined,
+        get: async () => null,
+        delByPattern: async () => [],
+      } as never,
+      { getAccessTokenExpireSeconds: () => AT_TTL } as never,
+      undefined,
+      authMetrics,
+    )
+    return { service, metricsService }
+  }
+
+  async function readMismatch(metricsService: MetricsService) {
+    const values = (await metricsService
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.authzVersionMismatch)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    return values.values
+  }
+
+  it('落后版本按 source=http / ws 分别计数（同一进程内）', async () => {
+    const { service, metricsService } = makeMetricService()
+
+    await expect(service.isVersionCurrent(USER_ID, 3, 'http')).resolves.toBe(false)
+    await expect(service.isVersionCurrent(USER_ID, 3, 'ws')).resolves.toBe(false)
+    await expect(service.isVersionCurrent(USER_ID, 4, 'http')).resolves.toBe(true)
+
+    expect(await readMismatch(metricsService)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ labels: { source: 'http' }, value: 1 }),
+        expect.objectContaining({ labels: { source: 'ws' }, value: 1 }),
+      ]),
+    )
   })
 })

@@ -56,6 +56,36 @@ export const AuthRoutes = {
   OPAQUE_USER_PASSWORD_FORGET_SEND: '/auth/opaque/user/password/forget/send',
   OPAQUE_USER_PASSWORD_FORGET_START: '/auth/opaque/user/password/forget/start',
   OPAQUE_USER_PASSWORD_FORGET_FINISH: '/auth/opaque/user/password/forget/finish',
+  // 小程序微信登录 / 绑定（app realm）。`/login` 未绑定 openid 时只回 phone_required
+  // + bindTicket；`/phone` 用手机号 quick-verify code 完成查/绑/建。其余端点需 AT。
+  WECHAT: '/auth/wechat',
+  WECHAT_LOGIN: '/auth/wechat/login',
+  WECHAT_PHONE: '/auth/wechat/phone',
+  WECHAT_BIND: '/auth/wechat/bind',
+  WECHAT_UNBIND: '/auth/wechat/unbind',
+  WECHAT_PHONE_CHANGE: '/auth/wechat/phone/change',
+  WECHAT_STATUS: '/auth/wechat/status',
+  // 自建扫码登录 / 本机桌面端一键登录（共享 login intent 状态机）。QR 与 device
+  // 两类票只在「载体、确认端、兑换凭据」三处分叉；`QR_EVENTS` 为后续 SSE 通道。
+  QR_TICKET: '/auth/qr/ticket',
+  QR_STATUS: '/auth/qr/status',
+  QR_SCAN: '/auth/qr/scan',
+  QR_CONFIRM: '/auth/qr/confirm',
+  QR_CANCEL: '/auth/qr/cancel',
+  QR_EXCHANGE: '/auth/qr/exchange',
+  QR_EVENTS: '/auth/qr/events',
+  DEVICE_INTENT: '/auth/device/intent',
+  DEVICE_INTENT_STATUS: '/auth/device/intent/status',
+  DEVICE_INTENT_SUMMARY: '/auth/device/intent/summary',
+  DEVICE_INTENT_DETAIL: '/auth/device/intent/detail',
+  DEVICE_INTENT_ATTACH: '/auth/device/intent/attach',
+  DEVICE_INTENT_APPROVE: '/auth/device/intent/approve',
+  DEVICE_INTENT_DENY: '/auth/device/intent/deny',
+  DEVICE_INTENT_CLAIM: '/auth/device/intent/claim',
+  DEVICE_KEY: '/auth/device/key',
+  DEVICE_KEY_ROTATE: '/auth/device/key/rotate',
+  DEVICE_KEY_REVOKE: '/auth/device/key/revoke',
+  DEVICE_KEY_LIST: '/auth/device/key/list',
 } as const
 
 // ============ System CRUD module prefixes ============
@@ -79,16 +109,18 @@ export const SystemRoutes = {
   USER_ME: '/system/user/me',
   USER_DEVICE: '/system/user/device',
   USER_IDENTITY: '/system/user/identity',
-  USER_OAUTH: '/system/user/oauth',
   USER_MFA_TOTP: '/system/user/mfa/totp',
   USER_MFA_WEBAUTHN: '/system/user/mfa/webauthn',
+  // 端级认证策略管理面（列表 / 详情 / PATCH upsert / 启停）
+  AUTH_POLICY: '/system/auth/policy',
 } as const
 
 // ============ System named endpoints ============
 export const SystemEndpointRoutes = {
   USER_ME_PROFILE: '/system/user/me/profile',
   USER_ME_SWITCH_ROLE: '/system/user/me/role/switch',
-  USER_ME_SECURITY_TAB2: '/system/user/me/security-tab2',
+  // 当前用户的 MFA 因子总状态（totp / webauthn 两种因子的启用与绑定状态）
+  USER_ME_MFA_STATUS: '/system/user/me/mfa-status',
   USER_LOCK: '/system/user/lock',
   USER_LOCK_UNLOCK: '/system/user/lock/unlock',
   // 偏好写入通道（controller 里曾是相对字面量 'preference'，前端只能硬编码）
@@ -192,6 +224,9 @@ export const SecurityRoutes = {
   // 敏感操作二次验证（40119 的放行入口）
   SENSITIVE_VERIFY: '/security/sensitive/verify',
   SIGN: '/security/sign',
+  // 小程序 per-session 签名密钥重发：前缀 + 方法级端点（JWT + Device，SignFree）
+  SIGN_MINIAPP: '/security/sign/miniapp',
+  SIGN_MINIAPP_KEY: '/security/sign/miniapp/key',
 } as const
 
 // ============ Shared ============

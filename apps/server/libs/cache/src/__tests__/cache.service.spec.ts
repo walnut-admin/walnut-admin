@@ -1,6 +1,11 @@
 import type { IWalnutAdminCacheListRequest } from '../cache-list.types'
 import type { AppTechRedisService } from '../redis/redis.service'
-import { WalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
+import {
+  WalnutAdminConstAppCacheKeys,
+  WalnutAdminConstAppCacheType,
+} from '@walnut-server/const/app/cache'
+import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { AppTechCacheService } from '../cache.service'
 
@@ -22,12 +27,14 @@ interface ICacheEntry {
 
 /** 造一个 node-redis v5 形态的假 client：scanIterator 依批产出 string[] */
 function createRedisStub(batches: string[][], entries: ICacheEntry[]) {
-  const mGet = vi.fn(async (keys: string[]) =>
-    keys.map((key) => {
-      const found = entries.find((entry) => entry.key === key)
-      return found === undefined ? null : found.payload
-    }),
-  )
+  const payloadOf = (key: string) => {
+    const found = entries.find((entry) => entry.key === key)
+    return found === undefined ? null : found.payload
+  }
+
+  const mGet = vi.fn(async (keys: string[]) => keys.map((key) => payloadOf(key)))
+  const get = vi.fn(async (key: string) => payloadOf(key))
+  const unlink = vi.fn(async (keys: string | string[]) => (Array.isArray(keys) ? keys.length : 1))
 
   const client = {
     // 与 node-redis v5 一致：每轮 yield 一批 string[]（含空批）
@@ -37,11 +44,13 @@ function createRedisStub(batches: string[][], entries: ICacheEntry[]) {
       }
     },
     mGet,
+    get,
+    unlink,
   }
 
   const redisService = { getClient: () => client } as unknown as AppTechRedisService
 
-  return { service: new AppTechCacheService(redisService), mGet }
+  return { service: new AppTechCacheService(redisService), mGet, get, unlink }
 }
 
 function listPayload(): IWalnutAdminCacheListRequest {
@@ -112,5 +121,64 @@ describe('cache list：Bull 键过滤（F-27）', () => {
     expect(mGet).not.toHaveBeenCalled()
     expect(result.total).toBe(0)
     expect(result.data).toEqual([])
+  })
+})
+
+describe('cache 受保护键前缀：monitor clear / 单条删除跳过 AUTH:INTENT:*', () => {
+  const intentLogicalKey = `${WalnutAdminConstAppCacheKeys.AUTH_INTENT}:abc123:STATE`
+  const normalLogicalKey = 'USER:1'
+
+  it('assertDeletable 拒绝逻辑键落在 AUTH:INTENT: 前缀内（即使缓存信封是普通类型）', async () => {
+    const { service, get } = createRedisStub(
+      [],
+      [
+        {
+          key: `WALNUT_CACHE_${intentLogicalKey}`,
+          payload: cacheValue({ state: 'PENDING' }),
+        },
+      ],
+    )
+
+    await expect(service.assertDeletable(intentLogicalKey)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRequestDataError,
+    )
+    // 业务码仍是 40099（受控 400），而不是 50000
+    const error = await service.assertDeletable(intentLogicalKey).catch((caught: unknown) => caught)
+    expect((error as WalnutAdminExceptionRequestDataError).getResponse()).toMatchObject({
+      errCode: WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+    })
+    // 前缀判定先于 Redis 读取：受保护键不产生额外的 GET
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('assertDeletable 对普通键仍按缓存类型放行', async () => {
+    const { service } = createRedisStub(
+      [],
+      [
+        {
+          key: `WALNUT_CACHE_${normalLogicalKey}`,
+          payload: cacheValue({ id: 1 }),
+        },
+      ],
+    )
+
+    await expect(service.assertDeletable(normalLogicalKey)).resolves.toBeUndefined()
+  })
+
+  it('clear() 只删普通键，AUTH:INTENT:* 原样保留（完整 Redis 键含前缀）', async () => {
+    const intentFullKey = `WALNUT_CACHE_${intentLogicalKey}`
+    const normalFullKey = `WALNUT_CACHE_${normalLogicalKey}`
+
+    const { service, unlink } = createRedisStub(
+      [[intentFullKey, normalFullKey]],
+      [
+        { key: intentFullKey, payload: cacheValue({ state: 'PENDING' }) },
+        { key: normalFullKey, payload: cacheValue({ id: 1 }) },
+      ],
+    )
+
+    await expect(service.clear()).resolves.toBe(true)
+    expect(unlink).toHaveBeenCalledTimes(1)
+    expect(unlink).toHaveBeenCalledWith([normalFullKey])
   })
 })

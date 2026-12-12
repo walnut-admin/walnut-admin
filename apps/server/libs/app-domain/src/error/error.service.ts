@@ -9,6 +9,7 @@ import { WalnutAdminConstAppProcess } from '@walnut-server/const/app/process'
 
 import type { Queue } from 'bull'
 import { WalnutAdminConstAppQueue } from '@walnut-server/const/app/queue'
+import { maskRequestSensitiveFields, scrubSensitiveLogText } from '@walnut-server/utils/mask'
 import { IWalnutAdminConstAppResponseCode, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { SharedMaskService } from '../shared/mask/mask.service'
 import { AppErrorBasicRepository } from './error.basic.repository'
@@ -64,22 +65,24 @@ export class AppErrorService implements IWalnutAdminErrorReporter {
       return
     }
 
-    if (this.whiteListPath.includes(req.url)) {
-      this.logger.log(`WhiteListPath recived: ${req.url}`)
+    if (this.whiteListPath.includes(req.path)) {
+      this.logger.log(`WhiteListPath recived: ${req.path}`)
       return
     }
 
     const payload: Partial<AppErrorDTOSafe> = {
-      message: error.message,
-      stack: error.stack!,
+      // message / stack 可能带 PG 唯一键 detail（(jti)=(...)），入库前清洗
+      message: scrubSensitiveLogText(error.message),
+      stack: scrubSensitiveLogText(error.stack ?? ''),
       statusCode,
-      path: req.url,
+      // path 不带 query：query 里的 resetToken / code 不能进 app_error
+      path: req.path,
       method: req.method as IWalnutAdminConstAppHTTPMethods,
       headers: this.maskService.maskHeaders(req.headers),
       payload: {
-        body: JSON.stringify(this.maskService.maskFields(req.body ?? {})),
-        params: JSON.stringify(this.maskService.maskFields(req.params ?? {})),
-        query: JSON.stringify(this.maskService.maskFields(req.query ?? {})),
+        body: JSON.stringify(maskRequestSensitiveFields(req.body ?? {})),
+        params: JSON.stringify(maskRequestSensitiveFields(req.params ?? {})),
+        query: JSON.stringify(maskRequestSensitiveFields(req.query ?? {})),
       },
       errorType: error.name,
       userId: req?.user?.userId,

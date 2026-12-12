@@ -25,6 +25,8 @@ export const RealmList = [Realm.ADMIN, Realm.APP] as const
 export const ClientType = {
   ADMIN_WEB: 'admin-web',
   ADMIN_DESKTOP: 'admin-desktop',
+  /** 管理员手机 APP（admin realm；QR 扫码确认端，RT 走 body —— 原生端无 cookie jar） */
+  ADMIN_MOBILE: 'admin-mobile',
   MINIAPP: 'miniapp',
   MOBILE_APP: 'mobile-app',
 } as const
@@ -34,6 +36,7 @@ export type IWalnutAdminClientType = ValueOf<typeof ClientType>
 export const ClientTypeList = [
   ClientType.ADMIN_WEB,
   ClientType.ADMIN_DESKTOP,
+  ClientType.ADMIN_MOBILE,
   ClientType.MINIAPP,
   ClientType.MOBILE_APP,
 ] as const
@@ -51,6 +54,7 @@ export const ClientTypeBodyField = 'clientType'
 const CLIENT_TYPE_REALM_MAP: Record<IWalnutAdminClientType, IWalnutAdminRealm> = {
   [ClientType.ADMIN_WEB]: Realm.ADMIN,
   [ClientType.ADMIN_DESKTOP]: Realm.ADMIN,
+  [ClientType.ADMIN_MOBILE]: Realm.ADMIN,
   [ClientType.MINIAPP]: Realm.APP,
   [ClientType.MOBILE_APP]: Realm.APP,
 }
@@ -126,6 +130,55 @@ export interface IWalnutAdminClientPolicy {
   status: boolean
 }
 
+/**
+ * 策略字段的生效来源（管理面观测维度）。
+ * - `row`：`auth_client_policy` 行内显式值；
+ * - `env`：行缺失 / 字段 NULL，由 `AUTH_CLIENT_*` 兜底；
+ * - `default`：env 也未配置，使用 `createDefaultClientPolicy`；
+ * - `invalid`：行值或 env 值非法，已回落到 env / 默认值（运维需要看日志修数据）。
+ */
+export const ClientPolicySource = {
+  ROW: 'row',
+  ENV: 'env',
+  DEFAULT: 'default',
+  INVALID: 'invalid',
+} as const
+
+export type IWalnutAdminClientPolicySource = ValueOf<typeof ClientPolicySource>
+
+/** 每个配置字段的生效来源（`status` 不参与继承：无行 = 启用） */
+export interface IWalnutAdminClientPolicyFieldSources {
+  allowConcurrent: IWalnutAdminClientPolicySource
+  shareToken: IWalnutAdminClientPolicySource
+  maxSessions: IWalnutAdminClientPolicySource
+  onNewLogin: IWalnutAdminClientPolicySource
+  replaceScope: IWalnutAdminClientPolicySource
+  absoluteTtlSeconds: IWalnutAdminClientPolicySource
+  requireDevice: IWalnutAdminClientPolicySource
+  requireSign: IWalnutAdminClientPolicySource
+  requireCap: IWalnutAdminClientPolicySource
+  requireMfa: IWalnutAdminClientPolicySource
+  status: IWalnutAdminClientPolicySource
+}
+
+/**
+ * 策略管理视图（wire 形状）：每个配置字段的**生效值** + 来源 + 乐观锁版本。
+ * 运行时 `IWalnutAdminClientPolicy` 保持轻量；version / updatedAt / sources 只属于
+ * 管理面，不污染登录链路。
+ */
+export interface IWalnutAdminClientPolicyAdminView extends Omit<
+  IWalnutAdminClientPolicy,
+  'absoluteTtlSeconds'
+> {
+  /** 生效的绝对会话上限（秒）：行值 > env > 内置默认，恒 > 0 */
+  absoluteTtlSeconds: number
+  /** 乐观锁版本；缺行（继承）时为 0 */
+  version: number
+  /** 行更新时间（ISO）；缺行时为 null */
+  updatedAt: string | null
+  sources: IWalnutAdminClientPolicyFieldSources
+}
+
 /** 默认绝对会话上限（秒）：admin 7 天、app 30 天 */
 export const DefaultAbsoluteTtlSeconds: Record<IWalnutAdminRealm, number> = {
   [Realm.ADMIN]: 7 * 24 * 60 * 60,
@@ -137,7 +190,37 @@ export function createDefaultClientPolicy(
   clientType: IWalnutAdminClientType,
 ): IWalnutAdminClientPolicy {
   const realm = getRealmByClientType(clientType)
-  const native = !isBrowserClientType(clientType)
+  /**
+   * 需要人机验证（CAP）的端：只有浏览器 admin-web。
+   * `admin-desktop` 虽是 cookie 通道，但它是**已配置的独立档位**（桌面壳自带本地信任边界），
+   * 迁移 179344 的种子给 `require_cap=false`；两份默认必须一致，否则「表里有没有行」
+   * 会改变产品行为。原生端（miniapp / mobile-app）同样不要求 CAP。
+   */
+  const requireCap = clientType === ClientType.ADMIN_WEB
+
+  /**
+   * `admin-mobile` 是**显式档位**，不靠上面的 `requireCap` 兜底：手机 APP 的会话比
+   * web / desktop 更紧（每用户 3 个），且同端新登录替换旧会话而不是 40109。
+   * `requireCap=false` 只有在 Auth 内核（K）落地 admin-mobile 原生预认证 CAP 契约后
+   * 才有意义；在那之前登录仍会被 CAP 拦住，但默认策略本身就是产品口径。
+   */
+  if (clientType === ClientType.ADMIN_MOBILE) {
+    return {
+      realm,
+      clientType,
+      allowConcurrent: true,
+      shareToken: false,
+      maxSessions: 3,
+      onNewLogin: ClientPolicyOnNewLogin.REPLACE,
+      replaceScope: ClientPolicyReplaceScope.SAME_CLIENT,
+      absoluteTtlSeconds: null,
+      requireDevice: true,
+      requireSign: true,
+      requireCap: false,
+      requireMfa: false,
+      status: true,
+    }
+  }
 
   return {
     realm,
@@ -147,11 +230,15 @@ export function createDefaultClientPolicy(
     maxSessions: 5,
     onNewLogin: ClientPolicyOnNewLogin.REJECT,
     replaceScope: ClientPolicyReplaceScope.SAME_CLIENT,
+    /**
+     * null = 按 realm 内置默认（admin 7 天 / app 30 天），并让
+     * `AUTH_DEFAULT_ABSOLUTE_TTL_*` 的 env 兜底保持生效。行内显式值才会覆盖 env。
+     */
     absoluteTtlSeconds: null,
     requireDevice: true,
     //首方原生端用设备证明 + 简化签名，不降级为无签名
     requireSign: true,
-    requireCap: !native,
+    requireCap,
     requireMfa: false,
     status: true,
   }

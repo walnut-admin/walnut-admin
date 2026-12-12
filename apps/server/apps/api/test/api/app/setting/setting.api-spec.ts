@@ -9,6 +9,7 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import {
+  cleanupRootUserFixture,
   performHttpOpaqueLogin,
   registerRootUserFixture,
   WALNUT_DEFAULT_VISITOR_ROLE_UUID,
@@ -87,7 +88,7 @@ describe('B 段：app/setting public/private + CRUD + cache/refresh（真实 HTT
       await deleteCreatedRows()
       await extractSettingsCache()
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, userId)
     }
@@ -108,8 +109,8 @@ describe('B 段：app/setting public/private + CRUD + cache/refresh（真实 HTT
     expectOk(res, 'setting public')
 
     const data = bodyOf<PublicSettingsData>(res).data
-    // auth 组：email/phone/qrcode/gitee/github/google + opaque 子对象
-    for (const key of ['email', 'phone', 'qrcode', 'gitee', 'github', 'google']) {
+    // auth 组：email/phone/qrcode/deviceLogin/gitee/github/google + opaque 子对象
+    for (const key of ['email', 'phone', 'qrcode', 'deviceLogin', 'gitee', 'github', 'google']) {
       expect(typeof data.auth[key]).toBe('boolean')
     }
     expect(typeof (data.auth.opaque as Record<string, unknown>).enable).toBe('boolean')

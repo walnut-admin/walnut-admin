@@ -1,4 +1,5 @@
 import type { IWalnutAdminAuthzVersionBumpedEvent } from '@walnut-server/const/app/event'
+import type { IAuthMetricSource } from '@walnut-server/observability'
 import type { IWalnutAdminRealm, RoleModeType } from '@walnut/contract'
 import type { IWalnutAdminTokenTtl } from '../token-ttl.port'
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
@@ -9,6 +10,7 @@ import {
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
 import { runAfterCommit } from '@walnut-server/db'
+import { AuthMetricsService } from '@walnut-server/observability'
 import { retryAsync } from '@walnut-server/utils'
 import { AppTechCacheService } from '../cache.service'
 import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
@@ -85,6 +87,9 @@ export class AppTechCacheAuthzService {
     // 可选注入：EventEmitterModule 在 api / worker 都由 AppTechCoreModule 带上；
     // 纯单测可只构造前两个参数（不装 emitter 时事件面静默跳过）。
     @Optional() private readonly eventEmitter?: EventEmitter2,
+    // R3-B0：版本失配计数（HTTP / WS 同一内核，source 由调用方传）。
+    // @Optional：纯单测只构造前两个参数。
+    @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {}
 
   private getVersionKey(userId: string) {
@@ -146,7 +151,11 @@ export class AppTechCacheAuthzService {
    * 旧 AT 没有 `av`（滚动发布窗口）按 0 处理：只要该用户从未被 bump 过就继续有效，
    * 一旦发生过任何授权变更，旧 AT 立即被拒。
    */
-  async isVersionCurrent(userId: string, tokenVersion: number | undefined): Promise<boolean> {
+  async isVersionCurrent(
+    userId: string,
+    tokenVersion: number | undefined,
+    source: IAuthMetricSource = 'http',
+  ): Promise<boolean> {
     const current = await this.getVersion(userId)
     const valid = (tokenVersion ?? 0) === current
 
@@ -155,6 +164,7 @@ export class AppTechCacheAuthzService {
       this.metrics.versionCurrent += 1
     } else {
       this.metrics.versionStale += 1
+      this.authMetrics?.recordAuthzVersionMismatch({ source })
       this.logger.warn(
         `Authz version stale: userId=${userId}, tokenVersion=${tokenVersion ?? 0}, currentVersion=${current}`,
       )

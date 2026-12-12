@@ -21,10 +21,52 @@ export const WalnutAdminConstAppResponseCode = {
   /** 无效的资源ID */
   BAD_REQUEST_INVALID_ID: 40002,
 
+  /**
+   * 数据已过期（乐观锁版本不一致 / 并发写冲突）。
+   * 与 40000 区分：客户端据此提示「配置已被他人修改，请刷新后重试」，
+   * 而不是把它当普通参数错误。
+   */
+  BAD_REQUEST_DATA_STALE: 40003,
+
   /** RSA解密失败 */
   BAD_REQUEST_DECRYPT_FAILED: 40011,
   /** RSA公钥未找到 */
   BAD_REQUEST_RSA_PUB_KEY_NOT_FOUND: 40012,
+
+  // ----- 扫码 / 本机一键登录（login intent，QR 与 device 共用状态机）-----
+  // 未知票据一律收敛到 40050 / 40060；只有持有匹配 DEVICE_ID（QR）或
+  // verifier（device）的发起端才能看到 40051 / 40052 / 40061 的细分。
+  /** QR 票据不存在 / 格式错 / 未知（不区分原因）：刷新二维码 */
+  QR_TICKET_INVALID: 40050,
+  /** QR 票据明确过期（仅绑定设备可见）：刷新二维码 */
+  QR_TICKET_EXPIRED: 40051,
+  /** QR 票据状态不允许（已消费 / 已拒绝 / 已取消）：重新发起 */
+  QR_TICKET_STATE_CONFLICT: 40052,
+  /** QR 票据已被其它确认端绑定：取消重来 */
+  QR_TICKET_ALREADY_SCANNED: 40053,
+  /** QR 确认端用户 / 设备 / 会话与绑定不一致：重新扫码 */
+  QR_TICKET_SCANNER_MISMATCH: 40054,
+  /** QR 兑换凭据无效 / 已用（独立 exchange code 场景）：重新扫码 */
+  QR_EXCHANGE_INVALID: 40055,
+  /** QR 兑换设备不是创建票据的 Web：不要在其他设备兑换 */
+  QR_EXCHANGE_DEVICE_MISMATCH: 40056,
+  /** QR 活跃票据或尝试次数超限：稍后重试 / 取消旧票 */
+  QR_TICKET_LIMIT: 40057,
+  /** device intent 不存在 / verifier 不匹配（统一，不区分原因）：重新发起 */
+  DEVICE_INTENT_INVALID: 40060,
+  /** device intent 明确过期：重新发起 */
+  DEVICE_INTENT_EXPIRED: 40061,
+  /** device intent 状态不允许 / 已被领取：重新发起 */
+  DEVICE_INTENT_STATE_CONFLICT: 40062,
+  /** device intent 已被其它桌面端绑定：换一台设备或在原设备完成 */
+  DEVICE_INTENT_ALREADY_ATTACHED: 40063,
+  /** 设备签名缺失 / 不匹配 / issuedAt 越窗：重新确认 */
+  DEVICE_SIGNATURE_INVALID: 40064,
+  /** 设备公钥未注册 / 已吊销 / 算法不支持：重新注册设备密钥 */
+  DEVICE_KEY_INVALID: 40065,
+  /** 同一设备已有 active key：走轮换 */
+  DEVICE_KEY_CONFLICT: 40066,
+  /** 40058 / 40059 预留不用：step-up 复用 40119，避免同一语义出现两个码 */
 
   /* 通用请求参数错误 */
   BAD_REQUEST_DATA_ERROR: 40099,
@@ -87,6 +129,20 @@ export const WalnutAdminConstAppResponseCode = {
   UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED: 40123,
   /** 旧 RT jti 在轮换后被重放：撤销该设备全部会话并告警 */
   UNAUTHORIZED_RT_REUSE_DETECTED: 40124,
+
+  // ----- 微信小程序（app realm）-----
+  /** 微信 code / 手机号 quick-verify code 无效、过期或已使用（含 errcode 40029 / 40163） */
+  UNAUTHORIZED_WECHAT_CODE_INVALID: 40131,
+  /** 微信拒绝（高风险 40226 / 风控拦截）：提示走客服/人工，不自动重试 */
+  UNAUTHORIZED_WECHAT_UPSTREAM_REJECTED: 40132,
+  /** openid / 手机号绑定冲突：不自动合并，引导换绑或联系客服 */
+  UNAUTHORIZED_WECHAT_BINDING_CONFLICT: 40133,
+  /** 需要手机号验证（未绑定 openid / 缺 step-up） */
+  UNAUTHORIZED_WECHAT_PHONE_REQUIRED: 40134,
+  /** bindTicket 过期、已用或设备不符：重新走 /auth/wechat/login */
+  UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID: 40135,
+  /** 手机号属于 admin realm 用户：不做跨 realm 自动桥接 */
+  UNAUTHORIZED_WECHAT_REALM_CONFLICT: 40136,
   /** 自定义错误码预留：40191-40199 */
 
   // ----- 403 Forbidden -----

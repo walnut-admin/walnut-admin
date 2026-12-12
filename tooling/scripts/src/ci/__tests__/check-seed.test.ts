@@ -393,6 +393,52 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     expect(details(makeRepo(collections))).toContain('pid 指向不存在的菜单')
   })
 
+  it('realm：sys_user / sys_role / sys_menu 的值只能是 admin / app', () => {
+    const collections = validCollections()
+    collections.sys_role = [
+      row(ROLE_ID, {
+        role_name: 'visitor',
+        sort_order: 2,
+        status: true,
+        data_scope: 1,
+        realm: 'evil',
+      }),
+    ]
+    expect(details(makeRepo(collections))).toContain('realm 只能是 admin / app')
+  })
+
+  it('realm：sys_user_role 跨 realm 授权 → 报红（app 用户挂 admin 角色）', () => {
+    const collections = validCollections()
+    collections.sys_user = [
+      row(USER_ID, {
+        user_name: 'visitor',
+        avatar: null,
+        status: true,
+        role_mode: 'switchable',
+        current_role_id: ROLE_ID,
+        realm: 'app',
+      }),
+    ]
+    expect(details(makeRepo(collections))).toContain('跨 realm 授权')
+  })
+
+  it('realm：sys_role_menu 跨 realm 授权 → 报红（app 角色挂 admin 菜单）', () => {
+    const collections = validCollections()
+    collections.sys_menu = [
+      row(MENU_ID, { pid: null, type: 'catalog', title: '首页', realm: 'admin' }),
+    ]
+    collections.sys_role = [
+      row(ROLE_ID, {
+        role_name: 'visitor',
+        sort_order: 2,
+        status: true,
+        data_scope: 1,
+        realm: 'app',
+      }),
+    ]
+    expect(details(makeRepo(collections))).toContain('跨 realm 授权')
+  })
+
   it('菜单权限 parity：seed 里出现没有 controller 执行点的死权限 → 报红', () => {
     const withDead = validCollections()
     withDead.sys_menu = [
@@ -607,9 +653,13 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     expect([...values.keys()].sort()).toEqual(
       DICT_CONTRACT_PARITY.map((entry) => entry.dictType).sort(),
     )
-    expect(values.get('sys_auth_type')?.size).toBe(8)
+    // 数量是「解析器拿到了完整值集」的哨兵：contract 新增认证方式时同步改这里。
+    // 不改成从 seed 派生 —— 那会把 contract ↔ seed 的 parity 变成自证。
+    expect(values.get('sys_auth_type')?.size).toBe(10)
     expect(values.get('sys_auth_type')?.has('otp')).toBe(true)
     expect(values.get('sys_auth_type')?.has('googleFedCM')).toBe(true)
+    expect(values.get('sys_auth_type')?.has('wechat')).toBe(true)
+    expect(values.get('sys_auth_type')?.has('device')).toBe(true)
     expect(values.get('sys_auth_type')?.has('qq')).toBe(false)
     expect(values.get('sys_action_type')?.has('AUTH')).toBe(true)
     expect(values.get('sys_operate_type')?.has('auth.opaque.changePassword')).toBe(true)

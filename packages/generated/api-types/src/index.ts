@@ -232,8 +232,14 @@ export type SharedAliStsToken = components['schemas']['SharedAliOSSDTO']
 
 // ---------------------------------------------------------------- auth / me
 
-/** 登录/刷新/MFA 验证后的 token 载荷（server AuthSuccessDTO）。 */
+/** 登录成功响应（OPAQUE / OTP / Google；server `AuthSuccessDTO`，含一次性 `sessionKey`）。 */
 export type AuthTokenPayload = components['schemas']['AuthSuccessDTO']
+
+/**
+ * 令牌轮换响应（refresh / MFA / TOTP / WebAuthn；server `AuthTokenRotationDTO`）。
+ * 与登录响应不同：**没有 `sessionKey`**，非浏览器端才带 `refreshToken` / `clientType`。
+ */
+export type AuthTokenRotation = components['schemas']['AuthTokenRotationDTO']
 
 /** `GET /auth/mfa/status` 响应（可用 MFA 方式列表）。 */
 export type AuthMfaAvailableMethod = components['schemas']['AuthMfaStatusDTO']
@@ -251,10 +257,10 @@ export type AuthMfaTotpBind = components['schemas']['SysUserMfaBindTotpResponseD
 export type MeSecurityTab1Status = components['schemas']['SysUserIdentityStatusResponseDTO']
 
 /**
- * `GET /system/user/me/security-tab2` 响应（totp / webauthn 两种 MFA 的总状态）。
- * 已补 server DTO（`SysUserMeSecurityTab2ResponseDTO`），不再走手写兜底形状。
+ * `GET /system/user/me/mfa-status` 响应（totp / webauthn 两种 MFA 因子的总状态）。
+ * 对应 server DTO `SysUserMeMfaStatusResponseDTO`。
  */
-export type MeSecurityTab2Status = components['schemas']['SysUserMeSecurityTab2ResponseDTO']
+export type MeMfaStatus = components['schemas']['SysUserMeMfaStatusResponseDTO']
 
 /** `GET /auth/keys` 响应（`B` 是百度 AK 的 RSA 信封字符串）。 */
 export type AuthSecretKeys = components['schemas']['AuthSecretKeysResponseDTO']

@@ -8,13 +8,13 @@ import {
   WalnutAdminConstDecoratorLogOperateType,
 } from './audit'
 import { WalnutAdminConstAppCacheType } from './cache'
+import { ClientPolicySource } from './client'
 import { WalnutAdminConstCookieKeys } from './cookie'
 import { AES_GCM_WIRE, AppKeyTypeConst } from './crypto-wire'
 import { DataScope } from './data-scope'
 import { DictBooleanValueConst, DictTypeNameConst } from './dict'
 import {
   AppKeyStatusConst,
-  DeviceLinkConst,
   DeviceTypeConst,
   SysDeptStatusConst,
   SysDictDataTagTypeConst,
@@ -72,6 +72,12 @@ import { LockModeConst } from './user-lock'
 import {
   AREA_DEPTH_VALUES,
   BACKUP_CODE_MAX_LENGTH,
+  CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS,
+  CLIENT_POLICY_MAX_SESSIONS_MAX,
+  CLIENT_POLICY_MAX_SESSIONS_MIN,
+  CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS,
+  CLIENT_POLICY_REASON_MAX_LENGTH,
+  CLIENT_POLICY_REASON_MIN_LENGTH,
   DEFAULT_PAGE,
   DEFAULT_PAGE_SIZE,
   DEVICE_IP_HISTORY_MAX_SIZE,
@@ -109,6 +115,12 @@ describe('contract snapshots', () => {
 
   it('response codes never change silently', () => {
     expect(WalnutAdminConstAppResponseCode).toMatchSnapshot()
+  })
+
+  // 管理面的来源是跨端 wire 词汇（admin UI 下轮按它渲染「继承 / env / 显式」），
+  // 改一个字母就是前端分支失效 —— 由快照拦。
+  it('client policy sources never change silently', () => {
+    expect(ClientPolicySource).toMatchSnapshot()
   })
 
   it('roles never change silently', () => {
@@ -199,7 +211,6 @@ describe('contract snapshots', () => {
       SysEmployeeStatusConst,
       SysDictDataTagTypeConst,
       SysUserGenderConst,
-      DeviceLinkConst,
       DeviceTypeConst,
       AppKeyStatusConst,
     }).toMatchSnapshot()
@@ -298,6 +309,12 @@ describe('contract snapshots', () => {
       LOCK_PASSWORD_MAX_LENGTH,
       VERIFY_CODE_LENGTH,
       BACKUP_CODE_MAX_LENGTH,
+      CLIENT_POLICY_MAX_SESSIONS_MIN,
+      CLIENT_POLICY_MAX_SESSIONS_MAX,
+      CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS,
+      CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS,
+      CLIENT_POLICY_REASON_MIN_LENGTH,
+      CLIENT_POLICY_REASON_MAX_LENGTH,
       ROLE_DEPT_IDS_MAX_SIZE,
       DEVICE_IP_HISTORY_MAX_SIZE,
       GEO_LONGITUDE_MIN,

@@ -113,6 +113,9 @@ export class AppSettingService {
       email: +emailConfig.authEnable === 1,
       phone: +smsConfig.authEnable === 1,
       qrcode: +res[WalnutAdminConstAppSettingKeys.APP_AUTH_QR as keyof typeof res] === 1,
+      // 本机桌面端一键登录入口（默认 0；未开启时前端不渲染按钮、/auth/device/* 50301）
+      deviceLogin:
+        +res[WalnutAdminConstAppSettingKeys.APP_AUTH_DEVICE_LOGIN as keyof typeof res] === 1,
       gitee: +giteeConfig.authEnable === 1,
       github: +githubConfig.authEnable === 1,
       google: +googleConfig.authEnable === 1,

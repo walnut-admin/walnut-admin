@@ -40,6 +40,18 @@ exports[`contract snapshots > api routes never change silently 1`] = `
   },
   "AuthRoutes": {
     "BASE": "/auth",
+    "DEVICE_INTENT": "/auth/device/intent",
+    "DEVICE_INTENT_APPROVE": "/auth/device/intent/approve",
+    "DEVICE_INTENT_ATTACH": "/auth/device/intent/attach",
+    "DEVICE_INTENT_CLAIM": "/auth/device/intent/claim",
+    "DEVICE_INTENT_DENY": "/auth/device/intent/deny",
+    "DEVICE_INTENT_DETAIL": "/auth/device/intent/detail",
+    "DEVICE_INTENT_STATUS": "/auth/device/intent/status",
+    "DEVICE_INTENT_SUMMARY": "/auth/device/intent/summary",
+    "DEVICE_KEY": "/auth/device/key",
+    "DEVICE_KEY_LIST": "/auth/device/key/list",
+    "DEVICE_KEY_REVOKE": "/auth/device/key/revoke",
+    "DEVICE_KEY_ROTATE": "/auth/device/key/rotate",
     "GOOGLE": "/auth/google",
     "KEYS": "/auth/keys",
     "MFA": "/auth/mfa",
@@ -74,10 +86,24 @@ exports[`contract snapshots > api routes never change silently 1`] = `
     "OTP_SEND": "/auth/otp/send",
     "OTP_VERIFY": "/auth/otp/verify",
     "PERMISSIONS": "/auth/permissions",
+    "QR_CANCEL": "/auth/qr/cancel",
+    "QR_CONFIRM": "/auth/qr/confirm",
+    "QR_EVENTS": "/auth/qr/events",
+    "QR_EXCHANGE": "/auth/qr/exchange",
+    "QR_SCAN": "/auth/qr/scan",
+    "QR_STATUS": "/auth/qr/status",
+    "QR_TICKET": "/auth/qr/ticket",
     "REFRESH": "/auth/refresh",
     "SESSIONS": "/auth/sessions",
     "SESSIONS_REVOKE_ALL": "/auth/sessions/revoke-all",
     "SIGNOUT": "/auth/signout",
+    "WECHAT": "/auth/wechat",
+    "WECHAT_BIND": "/auth/wechat/bind",
+    "WECHAT_LOGIN": "/auth/wechat/login",
+    "WECHAT_PHONE": "/auth/wechat/phone",
+    "WECHAT_PHONE_CHANGE": "/auth/wechat/phone/change",
+    "WECHAT_STATUS": "/auth/wechat/status",
+    "WECHAT_UNBIND": "/auth/wechat/unbind",
   },
   "SecurityRoutes": {
     "CAP": "/security/cap",
@@ -90,6 +116,8 @@ exports[`contract snapshots > api routes never change silently 1`] = `
     "SIGN": "/security/sign",
     "SIGN_AES_KEY": "/security/sign/aes-key",
     "SIGN_INITIAL": "/security/sign/initial",
+    "SIGN_MINIAPP": "/security/sign/miniapp",
+    "SIGN_MINIAPP_KEY": "/security/sign/miniapp/key",
   },
   "SharedRoutes": {
     "ALI": "/shared/ali",
@@ -132,8 +160,8 @@ exports[`contract snapshots > api routes never change silently 1`] = `
     "USER_LOCK_UNLOCK": "/system/user/lock/unlock",
     "USER_LOCK_VERIFY_FINISH": "/system/user/lock/verify/finish",
     "USER_LOCK_VERIFY_START": "/system/user/lock/verify/start",
+    "USER_ME_MFA_STATUS": "/system/user/me/mfa-status",
     "USER_ME_PROFILE": "/system/user/me/profile",
-    "USER_ME_SECURITY_TAB2": "/system/user/me/security-tab2",
     "USER_ME_SWITCH_ROLE": "/system/user/me/role/switch",
     "USER_MFA_TOTP_BIND": "/system/user/mfa/totp/bind",
     "USER_MFA_TOTP_GENERATE": "/system/user/mfa/totp/generate",
@@ -152,6 +180,7 @@ exports[`contract snapshots > api routes never change silently 1`] = `
     "USER_PREFERENCE_THEME": "/system/user/preference/theme",
   },
   "SystemRoutes": {
+    "AUTH_POLICY": "/system/auth/policy",
     "DELETED": "/system/deleted",
     "DEPT": "/system/dept",
     "DEVICE": "/system/device",
@@ -171,7 +200,6 @@ exports[`contract snapshots > api routes never change silently 1`] = `
     "USER_ME": "/system/user/me",
     "USER_MFA_TOTP": "/system/user/mfa/totp",
     "USER_MFA_WEBAUTHN": "/system/user/mfa/webauthn",
-    "USER_OAUTH": "/system/user/oauth",
   },
 }
 `;
@@ -216,6 +244,7 @@ exports[`contract snapshots > audit log vocabulary never changes silently 1`] = 
     "ERROR": "error",
   },
   "WalnutAdminConstDecoratorLogAuthType": {
+    "DEVICE": "device",
     "OAUTH_GITEE": "gitee",
     "OAUTH_GITHUB": "github",
     "OAUTH_GOOGLE_FED_CM": "googleFedCM",
@@ -224,6 +253,7 @@ exports[`contract snapshots > audit log vocabulary never changes silently 1`] = 
     "OTP_EMAIL": "emailAddress",
     "OTP_PHONE": "phoneNumber",
     "QR": "qrcode",
+    "WECHAT": "wechat",
   },
   "WalnutAdminConstDecoratorLogOperateAction": {
     "AUTH": "AUTH",
@@ -250,6 +280,15 @@ exports[`contract snapshots > audit log vocabulary never changes silently 1`] = 
     "USER_LOCK_RESET": "user.lock.reset",
     "USER_UPDATE_PASSWORD": "user.updatePassword",
   },
+}
+`;
+
+exports[`contract snapshots > client policy sources never change silently 1`] = `
+{
+  "DEFAULT": "default",
+  "ENV": "env",
+  "INVALID": "invalid",
+  "ROW": "row",
 }
 `;
 
@@ -304,11 +343,6 @@ exports[`contract snapshots > domain enum value sets never change silently 1`] =
     "ACTIVE": "ACTIVE",
     "DEPRECATED": "DEPRECATED",
     "DISABLED": "DISABLED",
-  },
-  "DeviceLinkConst": {
-    "ADMIN": "admin",
-    "SYSTEM": "system",
-    "USER": "user",
   },
   "DeviceTypeConst": {
     "BOT": "bot",
@@ -513,6 +547,13 @@ exports[`contract snapshots > permission codes never change silently 1`] = `
     },
   },
   "SystemPermissions": {
+    "AUTH": {
+      "POLICY": {
+        "LIST": "system:auth:policy:list",
+        "READ": "system:auth:policy:read",
+        "UPDATE": "system:auth:policy:update",
+      },
+    },
     "DELETED": {
       "DELETE_MANY": "system:deleted:deleteMany",
       "LIST": "system:deleted:list",
@@ -693,10 +734,17 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "AuthRoutes",
   "BACKUP_CODE_MAX_LENGTH",
   "BATCH_ID_SEPARATOR",
+  "CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS",
+  "CLIENT_POLICY_MAX_SESSIONS_MAX",
+  "CLIENT_POLICY_MAX_SESSIONS_MIN",
+  "CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS",
+  "CLIENT_POLICY_REASON_MAX_LENGTH",
+  "CLIENT_POLICY_REASON_MIN_LENGTH",
   "CVDConst",
   "CacheKeyStrategy",
   "ClientPolicyOnNewLogin",
   "ClientPolicyReplaceScope",
+  "ClientPolicySource",
   "ClientType",
   "ClientTypeBodyField",
   "ClientTypeHeader",
@@ -708,7 +756,6 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "DefaultAbsoluteTtlSeconds",
   "DefaultClientType",
   "DefaultRealm",
-  "DeviceLinkConst",
   "DeviceTypeConst",
   "DictBooleanValueConst",
   "DictTypeNameConst",
@@ -783,7 +830,11 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "isUuid",
   "isWalnutAdminClientType",
   "isWalnutAdminRealm",
+  "isWalnutAdminRootActor",
   "layoutModeConst",
+  "matchesWalnutAdminPermission",
+  "matchesWalnutAdminPermissionList",
+  "matchesWalnutAdminPermissionRequirement",
 ]
 `;
 
@@ -811,9 +862,17 @@ exports[`contract snapshots > response codes never change silently 1`] = `
   "BAD_REQUEST": 40000,
   "BAD_REQUEST_DATA_ERROR": 40099,
   "BAD_REQUEST_DATA_EXISTS": 40001,
+  "BAD_REQUEST_DATA_STALE": 40003,
   "BAD_REQUEST_DECRYPT_FAILED": 40011,
   "BAD_REQUEST_INVALID_ID": 40002,
   "BAD_REQUEST_RSA_PUB_KEY_NOT_FOUND": 40012,
+  "DEVICE_INTENT_ALREADY_ATTACHED": 40063,
+  "DEVICE_INTENT_EXPIRED": 40061,
+  "DEVICE_INTENT_INVALID": 40060,
+  "DEVICE_INTENT_STATE_CONFLICT": 40062,
+  "DEVICE_KEY_CONFLICT": 40066,
+  "DEVICE_KEY_INVALID": 40065,
+  "DEVICE_SIGNATURE_INVALID": 40064,
   "FORBIDDEN": 40300,
   "GATEWAY_TIMEOUT": 50400,
   "HTTP_VERSION_NOT_SUPPORTED": 50500,
@@ -837,6 +896,14 @@ exports[`contract snapshots > response codes never change silently 1`] = `
   "NOT_FOUND": 40400,
   "NOT_FOUND_DATA_NOT_FOUND": 40401,
   "NOT_FOUND_ROUTE_NOT_FOUND": 40402,
+  "QR_EXCHANGE_DEVICE_MISMATCH": 40056,
+  "QR_EXCHANGE_INVALID": 40055,
+  "QR_TICKET_ALREADY_SCANNED": 40053,
+  "QR_TICKET_EXPIRED": 40051,
+  "QR_TICKET_INVALID": 40050,
+  "QR_TICKET_LIMIT": 40057,
+  "QR_TICKET_SCANNER_MISMATCH": 40054,
+  "QR_TICKET_STATE_CONFLICT": 40052,
   "REQUEST_TIMEOUT": 40800,
   "SERVICE_UNAVAILABLE": 50300,
   "SERVICE_UNAVAILABLE_DEPENDENCY_DOWN": 50302,
@@ -870,6 +937,12 @@ exports[`contract snapshots > response codes never change silently 1`] = `
   "UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED": 40123,
   "UNAUTHORIZED_SIGNOUT_FAILED": 40110,
   "UNAUTHORIZED_SIGNUP_BANNED": 40108,
+  "UNAUTHORIZED_WECHAT_BINDING_CONFLICT": 40133,
+  "UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID": 40135,
+  "UNAUTHORIZED_WECHAT_CODE_INVALID": 40131,
+  "UNAUTHORIZED_WECHAT_PHONE_REQUIRED": 40134,
+  "UNAUTHORIZED_WECHAT_REALM_CONFLICT": 40136,
+  "UNAUTHORIZED_WECHAT_UPSTREAM_REJECTED": 40132,
 }
 `;
 
@@ -914,6 +987,7 @@ exports[`contract snapshots > sensitive operation vocabulary never changes silen
     "PHONE_BIND": "phone_bind",
     "PHONE_CHANGE": "phone_change",
     "PHONE_STATUS_TOGGLE": "phone_status_toggle",
+    "USER_ADMIN_MANAGE": "user_admin_manage",
   },
   "WalnutAdminConstVerifyMethod": {
     "EMAIL": "email",
@@ -986,6 +1060,12 @@ exports[`contract snapshots > validation limits never change silently 1`] = `
     4,
   ],
   "BACKUP_CODE_MAX_LENGTH": 20,
+  "CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS": 31536000,
+  "CLIENT_POLICY_MAX_SESSIONS_MAX": 100,
+  "CLIENT_POLICY_MAX_SESSIONS_MIN": 1,
+  "CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS": 60,
+  "CLIENT_POLICY_REASON_MAX_LENGTH": 200,
+  "CLIENT_POLICY_REASON_MIN_LENGTH": 4,
   "DEFAULT_PAGE": 1,
   "DEFAULT_PAGE_SIZE": 10,
   "DEVICE_IP_HISTORY_MAX_SIZE": 5,

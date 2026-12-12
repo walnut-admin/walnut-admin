@@ -6,6 +6,11 @@ import { SharedBLPathService } from '@walnut-server/blpath'
 import { setCustomHeaders } from '@walnut-server/utils/headers'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { I18nContext } from 'nestjs-i18n'
+import {
+  authMetricForResponseCode,
+  authResponseMetrics,
+  formatAuthMetricLine,
+} from './auth-response-metrics'
 import { WALNUT_ADMIN_ERROR_REPORTER } from './error-reporter.port'
 import { WalnutAdminExceptionHandler } from './handler'
 
@@ -52,6 +57,22 @@ export class WalnutAdminFilterExceptionAll implements ExceptionFilter {
     }
 
     const walnutErrorResponse = WalnutAdminExceptionHandler(exception, request.id, i18n)
+
+    // 40120-40124 的观测基线。计数走进程内单例（日志聚合是生产可观测面），
+    // 行内只带 code / method / path；不传异常对象 / token / jti。
+    const authMetric = authMetricForResponseCode(walnutErrorResponse.code)
+    if (authMetric !== null) {
+      authResponseMetrics.increment(authMetric)
+      if (!skipObservation) {
+        this.logger.warn(
+          formatAuthMetricLine(authMetric, {
+            code: walnutErrorResponse.code,
+            method: request.method,
+            path: request.path,
+          }),
+        )
+      }
+    }
 
     const translatedErrorMsg = await translateResponseMessage(walnutErrorResponse, i18n)
 

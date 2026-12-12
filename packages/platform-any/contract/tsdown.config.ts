@@ -25,6 +25,7 @@ const entries = {
   menu: resolve(import.meta.dirname, 'src/menu.ts'),
   mfa: resolve(import.meta.dirname, 'src/mfa.ts'),
   pagination: resolve(import.meta.dirname, 'src/pagination.ts'),
+  'permission-match': resolve(import.meta.dirname, 'src/permission-match.ts'),
   permissions: resolve(import.meta.dirname, 'src/permissions.ts'),
   preference: resolve(import.meta.dirname, 'src/preference.ts'),
   response: resolve(import.meta.dirname, 'src/response.ts'),

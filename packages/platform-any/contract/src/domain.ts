@@ -64,15 +64,6 @@ export const SysUserGenderConst = {
 
 export type SysUserGenderConstType = ValueOf<typeof SysUserGenderConst>
 
-/** 设备关联类型（`sys_user_device.link_type`，CHECK `ck_device_link_type`） */
-export const DeviceLinkConst = {
-  USER: 'user',
-  ADMIN: 'admin',
-  SYSTEM: 'system',
-} as const
-
-export type IDeviceLinkConst = ValueOf<typeof DeviceLinkConst>
-
 /** 设备类型（UA 派生，`sys_device.device_info.type`） */
 export const DeviceTypeConst = {
   DESKTOP: 'desktop',

@@ -5,6 +5,13 @@ import type { RoleModeType } from './role'
  * JWT access token payload — shared between frontend (decode) and backend (sign/verify).
  */
 export interface IWalnutAdminAccessTokenPayload {
+  /**
+   * 会话 id（登录 / 刷新的两条签发链都从 `AuthSessionService.createAuthSession` 写入 `sid`）。
+   *
+   * **可选只用于滚动升级窗口里的旧 AT**：JWT 层把无 `sid` 当作「会话不存在」→ 40101，
+   * 客户端刷新后拿到带 `sid` 的新 AT。新签发必须用
+   * {@link IWalnutAdminIssuedAccessTokenPayload}（`sid` 必填）。
+   */
   sid?: string
   userName: string
   userId: string
@@ -15,7 +22,12 @@ export interface IWalnutAdminAccessTokenPayload {
    * `Role` 常量比较，其余角色是任意 string。不要收窄成 `RoleType[]`。
    */
   roleNames: string[]
-  currentRole: string
+  /**
+   * 当前角色 id（`sys_user.current_role_id`，**可空**：用户没有有效角色 / SWITCH
+   * 下当前角色被停用时为空）。AT 的登录快照与实时授权快照覆盖都必须允许 null ——
+   * 只用 `as string` 收窄会把可空藏进类型系统。
+   */
+  currentRole: string | null
   /** 用户行 `sys_user.role_mode`；CHECK `ck_user_role_mode` 封闭为两值 */
   roleMode: RoleModeType
   /** 当前角色名（同 `roleNames`：内置角色用 `Role` 常量比较，自定义角色是 string） */
@@ -47,6 +59,17 @@ export interface IWalnutAdminAccessTokenPayload {
 
 /** Derived type: access token payload without crypto/time fields */
 export type IWalnutAdminTokenUser = Omit<IWalnutAdminAccessTokenPayload, 'key' | 'iat' | 'exp'>
+
+/**
+ * **新签发** AT 的 payload：`sid` 必填。
+ *
+ * 登录 / 刷新两条签发链都先把 `AuthSessionService.createAuthSession` 的 sessionId
+ * 写进 `sid` 再签名；用这个类型做 `generateJwtAccessToken` 的入参，可以把
+ * 「签出无 sid、必然 40101 的 AT」变成编译期错误，而不是运行期才发现。
+ */
+export type IWalnutAdminIssuedAccessTokenPayload = IWalnutAdminAccessTokenPayload & {
+  sid: string
+}
 
 /**
  * JWT refresh token payload —— 只放行级标识。

@@ -1,10 +1,10 @@
 /**
  * 权限码契约（C3：权限码上收）。
  *
- * 这里的每个值都是**服务端真实执行**的权限串 —— 来源是 32 个带权限执行点的 controller
- * （按计划排除 demo / error 演练端点后 30 个）里的 `@WalnutAdminDecoratorHasPermission(...)`，
- * 加上 `app:key:read`（`AppKeyCurrentGuard` 走 `SetMetadata` 的同源权限元数据）。
- * 实扫口径：128 个唯一串 → 排除 demo / error 6 个与死常量 6 个后收 116 个。
+ * 这里的每个值都是**服务端真实执行**的权限串 —— 来源是带权限执行点的 controller
+ * 里的 `@WalnutAdminDecoratorHasPermission(...)`，加上 `app:key:read`
+ * （`AppKeyCurrentGuard` 走 `SetMetadata` 的同源权限元数据）。
+ * 实扫口径与死常量判定以 `pnpm walnut contract:permissions` 的输出为准（不在此写死数量）。
  *
  * 三条纪律：
  */
@@ -153,6 +153,19 @@ export const SystemPermissions = {
     DELETE_MANY: 'system:deleted:deleteMany',
     RECOVER: 'system:deleted:recover',
     RECOVER_MINE: 'system:deleted:recover:mine',
+  },
+
+  /**
+   * 端级认证策略（`auth_client_policy`）管理面。
+   * 不复用 `app:setting:update`：策略是系统级安全配置，能改站点设置不等于能关
+   * 设备 / 签名 / 停用整端。
+   */
+  AUTH: {
+    POLICY: {
+      LIST: 'system:auth:policy:list',
+      READ: 'system:auth:policy:read',
+      UPDATE: 'system:auth:policy:update',
+    },
   },
 } as const
 

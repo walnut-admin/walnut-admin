@@ -14,12 +14,16 @@ import type { ValueOf } from 'easy-fns-ts'
 /**
  * 登录 / 注册日志的认证类型（`@WalnutAdminDecoratorLogAuth(...)` 的实参）。
  *
- * 8 值 = OPAQUE / 扫码 / OTP（含 email·phone 两个身份子类型）/ 三种 OAuth。
+ * 值 = OPAQUE / 扫码 / 本机桌面端一键登录 / OTP（含 email·phone 两个身份子类型）/
+ * 三种 OAuth / 微信小程序（app realm）。落库前必须与 `sys_auth_type` 字典同步。
  */
 export const WalnutAdminConstDecoratorLogAuthType = {
   OPAQUE: 'opaque',
 
   QR: 'qrcode',
+
+  /** 本机桌面端一键登录（device intent） */
+  DEVICE: 'device',
 
   OTP: 'otp',
   OTP_EMAIL: 'emailAddress',
@@ -28,6 +32,9 @@ export const WalnutAdminConstDecoratorLogAuthType = {
   OAUTH_GITHUB: 'github',
   OAUTH_GITEE: 'gitee',
   OAUTH_GOOGLE_FED_CM: 'googleFedCM',
+
+  /** 微信小程序（app realm）登录 / 绑定 */
+  WECHAT: 'wechat',
 } as const
 
 export type IWalnutAdminConstDecoratorLogAuthType = ValueOf<

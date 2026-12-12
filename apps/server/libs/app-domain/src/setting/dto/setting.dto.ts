@@ -210,6 +210,13 @@ class AppSettingDTOPublicAuth {
 
   @WalnutAdminDecoratorFieldBoolean({
     swaggerOptions: {
+      title: 'device login auth enable',
+    },
+  })
+  deviceLogin: boolean
+
+  @WalnutAdminDecoratorFieldBoolean({
+    swaggerOptions: {
       title: 'gitee auth enable',
     },
   })

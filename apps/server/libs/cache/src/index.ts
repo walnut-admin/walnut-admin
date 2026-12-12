@@ -5,9 +5,17 @@ export type {
   IWalnutAdminCacheListSort,
 } from './cache-list.types'
 export { WALNUT_ADMIN_CACHE_PROTECTED_TYPES } from './cache-protected'
+export {
+  isWalnutAdminCacheKeyProtected,
+  WALNUT_ADMIN_CACHE_PROTECTED_KEY_PREFIXES,
+} from './cache-protected'
 export { CacheConfigService } from './cache.config.service'
 export { AppTechCacheModule } from './cache.module'
-export { AppTechCacheService } from './cache.service'
+export {
+  AppTechCacheService,
+  getWalnutAdminCacheKey,
+  stripWalnutAdminCacheKey,
+} from './cache.service'
 export { AppTechRedisModule } from './redis/redis.module'
 export { AppTechRedisService } from './redis/redis.service'
 export { AppTechCacheAppSettingsService } from './service/appSettings.cache'

@@ -12,6 +12,7 @@ import {
   IWalnutAdminConstAppSettingAuthOAuthGoogleKeys,
   IWalnutAdminConstAppSettingAuthOpaqueKeys,
   IWalnutAdminConstAppSettingAuthSmsKeys,
+  IWalnutAdminConstAppSettingAuthWechatKeys,
   IWalnutAdminConstAppSettingCapJSKeys,
   IWalnutAdminConstAppSettingCryptoHKDFKeys,
   IWalnutAdminConstAppSettingForceQuit,
@@ -239,6 +240,22 @@ export class AppTechCacheAppSettingsService {
 
   async getAuthOpaqueConfig(): Promise<IWalnutAdminConstAppSettingAuthOpaqueKeys> {
     return this.getSetting(WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE, this.defaultOpaqueConfig)
+  }
+
+  /**
+   * 小程序微信通道设置。默认 `authEnable=0`（通道关闭）、`newUserSignup=1`
+   * （只对 app realm 生效，手机号必须由微信验证）、每分钟 20 次登录限流。
+   * 与迁移 / seed 的 `app.auth.wechat` 行逐字段同源。
+   */
+  private readonly defaultWechatConfig: IWalnutAdminConstAppSettingAuthWechatKeys = {
+    authEnable: 0,
+    newUserSignup: 1,
+    loginLimit: 20,
+    loginTtl: 60,
+  }
+
+  async getAuthWechatConfig(): Promise<IWalnutAdminConstAppSettingAuthWechatKeys> {
+    return this.getSetting(WalnutAdminConstAppSettingKeys.APP_AUTH_WECHAT, this.defaultWechatConfig)
   }
 
   private readonly defaultOAuthGitHubConfig: IWalnutAdminConstAppSettingAuthOAuthGitHubKeys = {

@@ -14,9 +14,15 @@ export class WalnutAdminExceptionAccessTokenExpired extends WalnutAdminException
 }
 
 export class WalnutAdminExceptionRefreshTokenExpired extends WalnutAdminExceptionUnauthorized {
-  constructor() {
+  /**
+   * 墓碑语义：保留 40102 作为统一错误码（端侧不需要大改新增分支），由
+   * `meta.revokeReason` 区分「自然过期」（无 meta）与「被顶 / 被踢 / 改密 / 设备封禁」
+   * （RT 行的 `revoke_reason`）。撤销原因只来自服务端列值，不泄露 jti 等凭据。
+   */
+  constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
     super({
       errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,
+      meta: payload?.meta,
     })
   }
 }
@@ -218,6 +224,71 @@ export class WalnutAdminExceptionRefreshTokenReuseDetected extends WalnutAdminEx
   constructor() {
     super({
       errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED,
+    })
+  }
+}
+
+// ─── 微信小程序（app realm）─────────────────────────────────────────────────────
+
+/**
+ * 微信 code / 手机号 quick-verify code 无效、过期或已使用（errcode 40029 / 40163）。
+ * 客户端动作：重新 `wx.login` 或重新点手机号按钮 —— **不要**重试同一个 code。
+ */
+export class WalnutAdminExceptionWechatCodeInvalid extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_CODE_INVALID,
+    })
+  }
+}
+
+/** 微信拒绝（高风险 40226 / 风控拦截）：提示走客服/人工，不自动重试 */
+export class WalnutAdminExceptionWechatUpstreamRejected extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_UPSTREAM_REJECTED,
+    })
+  }
+}
+
+/**
+ * openid / 手机号绑定冲突（不自动合并）。
+ *
+ * `meta` 只放**枚举级**冲突原因（`openid-bound` / `phone-bound` / `unionid-ambiguous`），
+ * 不放 openid / 手机号原文 —— 响应会进客户端日志与截图。
+ */
+export class WalnutAdminExceptionWechatBindingConflict extends WalnutAdminExceptionUnauthorized {
+  constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_BINDING_CONFLICT,
+      meta: payload?.meta,
+    })
+  }
+}
+
+/** 需要手机号验证（未绑定 openid / 缺 step-up）：拉起手机号按钮或补 step-up */
+export class WalnutAdminExceptionWechatPhoneRequired extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_PHONE_REQUIRED,
+    })
+  }
+}
+
+/** bindTicket 过期、已用或设备不符：重新走 `/auth/wechat/login` */
+export class WalnutAdminExceptionWechatBindTicketInvalid extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID,
+    })
+  }
+}
+
+/** 手机号属于 admin realm 用户：不做跨 realm 自动桥接（提示使用管理端 / 联系管理员） */
+export class WalnutAdminExceptionWechatRealmConflict extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_REALM_CONFLICT,
     })
   }
 }

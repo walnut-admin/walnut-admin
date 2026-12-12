@@ -154,6 +154,7 @@ describe('B4 app_setting (on real PG)', () => {
     const auth = await settingService.getAuthSettings()
     expect(auth).toHaveProperty('email')
     expect(auth).toHaveProperty('qrcode')
+    expect(auth).toHaveProperty('deviceLogin')
     expect(auth.opaque).toHaveProperty('enable')
 
     const frontend = await settingService.getFrontendSettings()

@@ -19,6 +19,7 @@ export { type IWalnutAdminConstAppCacheType, WalnutAdminConstAppCacheType } from
 export {
   ClientPolicyOnNewLogin,
   ClientPolicyReplaceScope,
+  ClientPolicySource,
   ClientType,
   ClientTypeBodyField,
   ClientTypeHeader,
@@ -32,8 +33,11 @@ export {
   isWalnutAdminClientType,
   isWalnutAdminRealm,
   type IWalnutAdminClientPolicy,
+  type IWalnutAdminClientPolicyAdminView,
+  type IWalnutAdminClientPolicyFieldSources,
   type IWalnutAdminClientPolicyOnNewLogin,
   type IWalnutAdminClientPolicyReplaceScope,
+  type IWalnutAdminClientPolicySource,
   type IWalnutAdminClientType,
   type IWalnutAdminRealm,
   Realm,
@@ -66,9 +70,7 @@ export {
 export {
   AppKeyStatusConst,
   type AppKeyStatusConstType,
-  DeviceLinkConst,
   DeviceTypeConst,
-  type IDeviceLinkConst,
   type IDeviceTypeConst,
   type ISysDeptStatus,
   type ISysEmployeeStatus,
@@ -130,6 +132,16 @@ export {
   SortOrderValues,
   type SortParam,
 } from './pagination'
+
+export {
+  isWalnutAdminRootActor,
+  type IWalnutAdminPermissionGrant,
+  type IWalnutAdminPermissionMatchMode,
+  type IWalnutAdminPermissionRequirement,
+  matchesWalnutAdminPermission,
+  matchesWalnutAdminPermissionList,
+  matchesWalnutAdminPermissionRequirement,
+} from './permission-match'
 
 export {
   type AppPermission,
@@ -206,6 +218,7 @@ export {
 } from './sse'
 export {
   type IWalnutAdminAccessTokenPayload,
+  type IWalnutAdminIssuedAccessTokenPayload,
   type IWalnutAdminRefreshTokenPayload,
   type IWalnutAdminTokenUser,
 } from './token'
@@ -216,6 +229,12 @@ export { type ILockModeConst, LockModeConst } from './user-lock'
 export {
   AREA_DEPTH_VALUES,
   BACKUP_CODE_MAX_LENGTH,
+  CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS,
+  CLIENT_POLICY_MAX_SESSIONS_MAX,
+  CLIENT_POLICY_MAX_SESSIONS_MIN,
+  CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS,
+  CLIENT_POLICY_REASON_MAX_LENGTH,
+  CLIENT_POLICY_REASON_MIN_LENGTH,
   DEFAULT_PAGE,
   DEFAULT_PAGE_SIZE,
   DEVICE_IP_HISTORY_MAX_SIZE,

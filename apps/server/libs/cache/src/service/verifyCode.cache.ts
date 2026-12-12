@@ -3,6 +3,7 @@ import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import { AppTechCacheService } from '../cache.service'
 
 /**
@@ -41,7 +42,7 @@ export class AppTechCacheVerifyCodeService {
     purpose = 'login',
   ) {
     this.logger.debug(
-      `set verify code for auth user, userId: ${userId}, identifier: ${identifier}, purpose: ${purpose}, ttl: ${ttl}`,
+      `set verify code for auth user, userId: ${userId}, identifier: ${digestLogIdentifier(identifier)}, purpose: ${purpose}, ttl: ${ttl}`,
     )
     await this.cacheService.set(
       this.codeKey(this.scopeOf(userId, purpose), identifier),
@@ -52,14 +53,14 @@ export class AppTechCacheVerifyCodeService {
 
   async getVerifyCodeForAuthUserCache(userId: string, identifier: string, purpose = 'login') {
     this.logger.debug(
-      `get verify code for auth user, userId: ${userId}, identifier: ${identifier}, purpose: ${purpose}`,
+      `get verify code for auth user, userId: ${userId}, identifier: ${digestLogIdentifier(identifier)}, purpose: ${purpose}`,
     )
     return this.cacheService.get<string>(this.codeKey(this.scopeOf(userId, purpose), identifier))
   }
 
   async delVerifyCodeForAuthUserCache(userId: string, identifier: string, purpose = 'login') {
     this.logger.debug(
-      `del verify code for auth user, userId: ${userId}, identifier: ${identifier}, purpose: ${purpose}`,
+      `del verify code for auth user, userId: ${userId}, identifier: ${digestLogIdentifier(identifier)}, purpose: ${purpose}`,
     )
     await this.cacheService.del(this.codeKey(this.scopeOf(userId, purpose), identifier))
   }
@@ -71,7 +72,7 @@ export class AppTechCacheVerifyCodeService {
     purpose = 'login',
   ) {
     this.logger.debug(
-      `set verify code for visitor, identifier: ${identifier}, purpose: ${purpose}, ttl: ${ttl}`,
+      `set verify code for visitor, identifier: ${digestLogIdentifier(identifier)}, purpose: ${purpose}, ttl: ${ttl}`,
     )
     await this.cacheService.set(
       this.codeKey(this.scopeOf(undefined, purpose), identifier),
@@ -81,12 +82,16 @@ export class AppTechCacheVerifyCodeService {
   }
 
   async getVerifyCodeForVisitorCache(identifier: string, purpose = 'login') {
-    this.logger.debug(`get verify code for visitor, identifier: ${identifier}, purpose: ${purpose}`)
+    this.logger.debug(
+      `get verify code for visitor, identifier: ${digestLogIdentifier(identifier)}, purpose: ${purpose}`,
+    )
     return this.cacheService.get<string>(this.codeKey(this.scopeOf(undefined, purpose), identifier))
   }
 
   async delVerifyCodeForVisitorCache(identifier: string, purpose = 'login') {
-    this.logger.debug(`del verify code for visitor, identifier: ${identifier}, purpose: ${purpose}`)
+    this.logger.debug(
+      `del verify code for visitor, identifier: ${digestLogIdentifier(identifier)}, purpose: ${purpose}`,
+    )
     await this.cacheService.del(this.codeKey(this.scopeOf(undefined, purpose), identifier))
   }
 
@@ -115,7 +120,7 @@ export class AppTechCacheVerifyCodeService {
     )
 
     this.logger.log(
-      `verify code consumed: identifier=${identifier}, purpose=${purpose}, scope=${userId === undefined ? 'visitor' : 'user'}, status=${status}`,
+      `verify code consumed: identifier=${digestLogIdentifier(identifier)}, purpose=${purpose}, scope=${userId === undefined ? 'visitor' : 'user'}, status=${status}`,
     )
 
     return status === 'ok'
@@ -141,7 +146,7 @@ export class AppTechCacheVerifyCodeService {
     if (attempts >= maxAttempts) {
       await this.cacheService.del(this.codeKey(scope, identifier))
       this.logger.warn(
-        `verify code locked after ${attempts} failed attempts: identifier=${identifier}, purpose=${purpose}`,
+        `verify code locked after ${attempts} failed attempts: identifier=${digestLogIdentifier(identifier)}, purpose=${purpose}`,
       )
       return 'locked'
     }
@@ -193,7 +198,7 @@ export class AppTechCacheVerifyCodeService {
     purpose = 'login',
   ) {
     this.logger.debug(
-      `set aliyun sms bizId for visitor, identifier: ${identifier}, purpose: ${purpose}, ttl: ${ttl}`,
+      `set aliyun sms bizId for visitor, identifier: ${digestLogIdentifier(identifier)}, purpose: ${purpose}, ttl: ${ttl}`,
     )
     await this.cacheService.set(
       this.bizIdKey(this.scopeOf(undefined, purpose), identifier),
@@ -207,7 +212,7 @@ export class AppTechCacheVerifyCodeService {
 
   async getAliyunSmsBizIdForVisitorCache(identifier: string, purpose = 'login') {
     this.logger.debug(
-      `get aliyun sms bizId for visitor, identifier: ${identifier}, purpose: ${purpose}`,
+      `get aliyun sms bizId for visitor, identifier: ${digestLogIdentifier(identifier)}, purpose: ${purpose}`,
     )
     return this.cacheService.get<string>(
       this.bizIdKey(this.scopeOf(undefined, purpose), identifier),
@@ -216,7 +221,7 @@ export class AppTechCacheVerifyCodeService {
 
   async delAliyunSmsBizIdForVisitorCache(identifier: string, purpose = 'login') {
     this.logger.debug(
-      `del aliyun sms bizId for visitor, identifier: ${identifier}, purpose: ${purpose}`,
+      `del aliyun sms bizId for visitor, identifier: ${digestLogIdentifier(identifier)}, purpose: ${purpose}`,
     )
     await this.cacheService.del(this.bizIdKey(this.scopeOf(undefined, purpose), identifier))
   }

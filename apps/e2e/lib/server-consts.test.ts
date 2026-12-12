@@ -189,6 +189,16 @@ describe('server-consts ↔ server 真源（源码解析，不 import 运行时�
     expect(cachePrefix).toBe(ServerCacheKey.PREFIX)
   })
 
+  // 键形判据（计划 §2.4）：idHash 票本体按 `AUTH:INTENT:{idHash}:*` 派生，
+  // WEB（设备索引）与 RATE（限流计数）是固定段 —— 两者必须以基名 + `:` 开头，
+  // 否则 e2e 的精确删（先读 WEB 索引拿 idHash）会拼出另一族键。
+  it('login intent 键族：WEB / RATE 段都以基名 + `:` 开头', () => {
+    expect(ServerCacheKey.AUTH_INTENT).toBe('AUTH:INTENT')
+    for (const segment of [ServerCacheKey.AUTH_INTENT_WEB, ServerCacheKey.AUTH_INTENT_RATE]) {
+      expect(segment.startsWith(`${ServerCacheKey.AUTH_INTENT}:`)).toBe(true)
+    }
+  })
+
   it('serverSettingKey：镜像的每个键都在 WalnutAdminConstAppSettingKeys 里且值逐字相等', () => {
     expect(
       diffMirror('ServerSettingKey', ServerSettingKey, settingConst, ['APP_AUTH_PREFIX']),

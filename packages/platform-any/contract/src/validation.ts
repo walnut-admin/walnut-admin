@@ -54,6 +54,26 @@ export const VERIFY_CODE_LENGTH = 6
  */
 export const BACKUP_CODE_MAX_LENGTH = 20
 
+// ---------------------------------------------------------------- 端级认证策略
+
+/** 每用户每端最大会话数下限（`auth_client_policy.max_sessions`） */
+export const CLIENT_POLICY_MAX_SESSIONS_MIN = 1
+
+/** 每用户每端最大会话数上限 */
+export const CLIENT_POLICY_MAX_SESSIONS_MAX = 100
+
+/** 绝对会话上限（秒）下限：1 分钟 */
+export const CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS = 60
+
+/** 绝对会话上限（秒）上限：365 天 */
+export const CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS = 365 * 24 * 60 * 60
+
+/** 策略变更原因最短长度（审计的 why） */
+export const CLIENT_POLICY_REASON_MIN_LENGTH = 4
+
+/** 策略变更原因最长长度 */
+export const CLIENT_POLICY_REASON_MAX_LENGTH = 200
+
 // ---------------------------------------------------------------- 其他数量 / 范围上限
 
 /** 角色 CUSTOM 数据权限的部门清单上限（`sys_role_dept` 的输入防脏数据阈值） */

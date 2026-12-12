@@ -19,6 +19,7 @@ import {
 } from '@walnut-server/exceptions/base.exception'
 import {
   WalnutAdminExceptionDataExists,
+  WalnutAdminExceptionDataStale,
   WalnutAdminExceptionInvalidID,
   WalnutAdminExceptionRequestDataError,
 } from '@walnut-server/exceptions/base/400'
@@ -76,14 +77,39 @@ import {
   WalnutAdminExceptionSignupBanned,
   WalnutAdminExceptionUserBannedToSignin,
   WalnutAdminExceptionUserLocked,
+  WalnutAdminExceptionWechatBindingConflict,
+  WalnutAdminExceptionWechatBindTicketInvalid,
+  WalnutAdminExceptionWechatCodeInvalid,
+  WalnutAdminExceptionWechatPhoneRequired,
+  WalnutAdminExceptionWechatRealmConflict,
+  WalnutAdminExceptionWechatUpstreamRejected,
   WalnutAdminExceptionYouAreBot,
 } from '@walnut-server/exceptions/business/auth'
+
+import {
+  WalnutAdminExceptionDeviceIntentAlreadyAttached,
+  WalnutAdminExceptionDeviceIntentExpired,
+  WalnutAdminExceptionDeviceIntentInvalid,
+  WalnutAdminExceptionDeviceIntentStateConflict,
+  WalnutAdminExceptionDeviceKeyConflict,
+  WalnutAdminExceptionDeviceKeyInvalid,
+  WalnutAdminExceptionDeviceSignatureInvalid,
+  WalnutAdminExceptionQrExchangeDeviceMismatch,
+  WalnutAdminExceptionQrExchangeInvalid,
+  WalnutAdminExceptionQrTicketAlreadyScanned,
+  WalnutAdminExceptionQrTicketExpired,
+  WalnutAdminExceptionQrTicketInvalid,
+  WalnutAdminExceptionQrTicketLimit,
+  WalnutAdminExceptionQrTicketScannerMismatch,
+  WalnutAdminExceptionQrTicketStateConflict,
+} from '@walnut-server/exceptions/business/login-intent'
 
 import {
   WalnutAdminExceptionRsaDecryptFailed,
   WalnutAdminExceptionRsaPubKeyNotFound,
 } from '@walnut-server/exceptions/business/rsa'
 import {
+  RequireRealm,
   WalnutAdminDecoratorDevOnly,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorHasRole,
@@ -91,7 +117,7 @@ import {
 
 import type { IWalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
-import { AppRoutes, Role, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { AppRoutes, Realm, Role, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 
 const Permissions = {
   TEST: 'app:error:test',
@@ -99,6 +125,7 @@ const Permissions = {
 
 @Controller(AppRoutes.ERROR)
 @ApiTags('app/error')
+@RequireRealm(Realm.ADMIN)
 @WalnutAdminDecoratorHasRole([Role.ROOT, Role.DEVELOPER], WalnutAdminConstDecoratorRoleMode.OR)
 @WalnutAdminDecoratorHasPermission(Permissions.TEST)
 export class AppErrorController {
@@ -134,9 +161,25 @@ export class AppErrorController {
       40000: WalnutAdminExceptionBadRequest,
       40001: WalnutAdminExceptionDataExists,
       40002: WalnutAdminExceptionInvalidID,
+      40003: WalnutAdminExceptionDataStale,
       40099: WalnutAdminExceptionRequestDataError,
       40011: WalnutAdminExceptionRsaDecryptFailed,
       40012: WalnutAdminExceptionRsaPubKeyNotFound,
+      40050: WalnutAdminExceptionQrTicketInvalid,
+      40051: WalnutAdminExceptionQrTicketExpired,
+      40052: WalnutAdminExceptionQrTicketStateConflict,
+      40053: WalnutAdminExceptionQrTicketAlreadyScanned,
+      40054: WalnutAdminExceptionQrTicketScannerMismatch,
+      40055: WalnutAdminExceptionQrExchangeInvalid,
+      40056: WalnutAdminExceptionQrExchangeDeviceMismatch,
+      40057: WalnutAdminExceptionQrTicketLimit,
+      40060: WalnutAdminExceptionDeviceIntentInvalid,
+      40061: WalnutAdminExceptionDeviceIntentExpired,
+      40062: WalnutAdminExceptionDeviceIntentStateConflict,
+      40063: WalnutAdminExceptionDeviceIntentAlreadyAttached,
+      40064: WalnutAdminExceptionDeviceSignatureInvalid,
+      40065: WalnutAdminExceptionDeviceKeyInvalid,
+      40066: WalnutAdminExceptionDeviceKeyConflict,
       40100: WalnutAdminExceptionUnauthorized,
       40101: WalnutAdminExceptionAccessTokenExpired,
       40102: WalnutAdminExceptionRefreshTokenExpired,
@@ -165,6 +208,12 @@ export class AppErrorController {
       40122: WalnutAdminExceptionClientNotAllowed,
       40123: WalnutAdminExceptionSessionAbsoluteExpired,
       40124: WalnutAdminExceptionRefreshTokenReuseDetected,
+      40131: WalnutAdminExceptionWechatCodeInvalid,
+      40132: WalnutAdminExceptionWechatUpstreamRejected,
+      40133: WalnutAdminExceptionWechatBindingConflict,
+      40134: WalnutAdminExceptionWechatPhoneRequired,
+      40135: WalnutAdminExceptionWechatBindTicketInvalid,
+      40136: WalnutAdminExceptionWechatRealmConflict,
       40300: WalnutAdminExceptionForbidden,
       40400: WalnutAdminExceptionNotFound,
       40401: WalnutAdminExceptionDataNotFound,

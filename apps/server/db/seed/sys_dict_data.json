@@ -1716,6 +1716,30 @@
     "updated_at": "2026-12-01T00:00:00.000Z"
   },
   {
+    "id": "1e6f9ce5-0154-5169-b2e4-4aab6ef26b58",
+    "type_id": "978daccd-2845-52b2-ad2f-41883e239b9d",
+    "label": "dict.sys_auth_type.wechat",
+    "value": "wechat",
+    "sort_order": 9,
+    "status": true,
+    "tag_type": "info",
+    "description": null,
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "5a7d9f13-6123-539e-b2ca-5a2e80dba53a",
+    "type_id": "978daccd-2845-52b2-ad2f-41883e239b9d",
+    "label": "dict.sys_auth_type.device",
+    "value": "device",
+    "sort_order": 10,
+    "status": true,
+    "tag_type": "info",
+    "description": null,
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
     "id": "cef9f2f2-7c2c-502f-8b6e-b9bd9c7c3bc2",
     "type_id": "a0b94442-54c8-5347-a068-76155cc3a5d2",
     "label": "dict.marriage.fh",

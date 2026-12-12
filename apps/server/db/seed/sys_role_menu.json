@@ -58,5 +58,25 @@
   {
     "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
     "menu_id": "f97ba5d2-f04d-5eed-a65c-77b35db38f6c"
+  },
+  {
+    "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1c02"
+  },
+  {
+    "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1c03"
+  },
+  {
+    "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1c04"
+  },
+  {
+    "role_id": "09240451-323b-5349-9d58-7635f638a24d",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1c02"
+  },
+  {
+    "role_id": "09240451-323b-5349-9d58-7635f638a24d",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1c03"
   }
 ]

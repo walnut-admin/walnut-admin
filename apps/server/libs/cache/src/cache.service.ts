@@ -15,7 +15,10 @@ import isNil from 'lodash/isNil.js'
 import orderBy from 'lodash/orderBy.js'
 import slice from 'lodash/slice.js'
 import sizeof from 'object-sizeof'
-import { WALNUT_ADMIN_CACHE_PROTECTED_TYPES } from './cache-protected'
+import {
+  isWalnutAdminCacheKeyProtected,
+  WALNUT_ADMIN_CACHE_PROTECTED_TYPES,
+} from './cache-protected'
 import { AppTechRedisService } from './redis/redis.service'
 
 interface WalnutAdminCacheContent<T = any> extends IWalnutAdminCacheOptions {
@@ -32,6 +35,14 @@ function activeCachePrefix(fallback: string): string {
 
 // 辅助函数：去掉 key 的前缀，用于展示（前缀含末尾 `_`，与拼键同源）
 function getDisplayKey(fullKey: string): string {
+  return stripWalnutAdminCacheKey(fullKey)
+}
+
+/**
+ * 去掉完整 Redis 键上的缓存前缀，回到「逻辑键」形态（监视页展示 / 前缀保护判定同用）。
+ * 逻辑键本身就是完整键时原样返回。
+ */
+export function stripWalnutAdminCacheKey(fullKey: string): string {
   const cachePrefix = getWalnutAdminCacheKey('')
   if (fullKey.startsWith(cachePrefix)) {
     return fullKey.substring(cachePrefix.length)
@@ -39,7 +50,13 @@ function getDisplayKey(fullKey: string): string {
   return fullKey
 }
 
-function getWalnutAdminCacheKey(key: string) {
+/**
+ * 拼完整 Redis 键（`WALNUT_CACHE_` / `APP_CACHE_PREFIX` 前缀）。
+ *
+ * 导出给 login intent 等**自带键形**的模块复用：前缀逻辑只有这一份，不要在
+ * QR / device 服务里复制 `WALNUT_CACHE_` 字面量。
+ */
+export function getWalnutAdminCacheKey(key: string) {
   // 默认前缀必须是字面量：apps/e2e/lib/server-consts.test.ts 解析这一行做「与 server
   // 真源一致」的防漂移断言（镜像常量 ServerCacheKey.PREFIX）；APP_CACHE_PREFIX 只做覆盖。
   const cachePrefix = 'WALNUT_CACHE'
@@ -440,11 +457,17 @@ return value`,
 
   /**
    * 单条删除入口的防呆 —— 监控 API 的 `monitor cache delete` 专用。
-   * 缓存信封里的 `t` 属 `WALNUT_ADMIN_CACHE_PROTECTED_TYPES`（built-in / auth / system） 时拒绝：这三类是运行时状态，直调 API 删 `AUTH:SESSIONS` 会踢人、删 `SECURITY:LOCK` 绕锁定、删 `SYSTEM:*` 丢语言包 / 设备快照。`clear()` 走同一保护集。
-   * 为什么不塞进 `del()`：`del()` 是内部服务的合法删除通道（mfa / permissions / verifyCode / lang / locale / lock 都要删 AUTH / SYSTEM 键），保护是「运营入口不许清运行时状态」的策略，不是缓存库的全局语义。
-   * 检查与真正的 DEL 之间不是原子的（两次 Redis 往返）：受保护类型只能由服务端写入，外部无法在窗口内把普通键换成受保护类型 —— 这里挡的是直调 API 的误删。缺失键 / 无 `t` 的历史数据放行（删除本身是 no-op，与 `clear()` 的跳过口径一致）。
+   * 拒绝：缓存信封 `t` 属受保护类型（built-in / auth / system），或逻辑键落在受保护前缀
+   * （`AUTH:INTENT:*` 是流程中的一次性票据，运维清缓存不得误删）。`clear()` 共用同一集合。
+   * 为什么不塞进 `del()`：`del()` 是内部服务的合法删除通道，登录状态机也要删这些键。
    */
   public async assertDeletable(key: string): Promise<void> {
+    if (isWalnutAdminCacheKeyProtected(key)) {
+      throw new WalnutAdminExceptionRequestDataError(
+        `cache key prefix "${key.split(':').slice(0, 2).join(':')}:" is protected from monitor clear/single delete`,
+      )
+    }
+
     const cached = await this.getWholeCache(key)
 
     if (cached !== null && WALNUT_ADMIN_CACHE_PROTECTED_TYPES.has(cached.t)) {
@@ -452,6 +475,27 @@ return value`,
         `cache type "${cached.t}" is protected from monitor clear/single delete`,
       )
     }
+  }
+
+  /**
+   * Scan keys by logical pattern **without deleting**（如 `AUTH:SESSIONS:<user>:<device>:*`）。
+   * 返回的是**全量键**（含当前缓存前缀）—— `get` / `del` 的键归一逻辑对「已经带前缀」
+   * 的键原样透传，调用方可拿返回值继续走同一套读写 API。
+   * 与 `delByPattern` 同款 scanIterator 摊平：node-redis v5 按批产出 `string[]`。
+   */
+  public async keysByPattern(pattern: string): Promise<string[]> {
+    const cachePattern = getWalnutAdminCacheKey(pattern)
+    const matchedKeys: string[] = []
+
+    for await (const key of this.redis.scanIterator({
+      MATCH: cachePattern,
+      COUNT: this.BATCH_SIZE,
+    })) {
+      const keysOfBatch = Array.isArray(key) ? key : [key]
+      matchedKeys.push(...keysOfBatch.filter((item): item is string => typeof item === 'string'))
+    }
+
+    return matchedKeys
   }
 
   /**
@@ -637,9 +681,14 @@ return value`,
 
     this.logger.log(`[CacheClear] | Starting cache clear operation`)
 
-    // 获取所有需要删除的 key（保护集与单条删除共用：cache-protected.ts）
+    // 获取所有需要删除的 key（保护集与单条删除共用：cache-protected.ts）。
+    // 前缀保护对完整 Redis 键生效：先剥 `WALNUT_CACHE_` 前缀再判 `AUTH:INTENT:*`。
     const keysToDelete = Object.entries(allCachedData)
-      .filter(([, v]) => !WALNUT_ADMIN_CACHE_PROTECTED_TYPES.has(v.t))
+      .filter(
+        ([k, v]) =>
+          !WALNUT_ADMIN_CACHE_PROTECTED_TYPES.has(v.t) &&
+          !isWalnutAdminCacheKeyProtected(stripWalnutAdminCacheKey(k)),
+      )
       .map(([k]) => k)
 
     if (keysToDelete.length === 0) {

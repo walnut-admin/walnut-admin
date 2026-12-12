@@ -15166,5 +15166,117 @@
     "value": "Failed to initialize file upload",
     "created_at": "2026-12-03T00:00:00.000Z",
     "updated_at": "2026-12-03T00:00:00.000Z"
+  },
+  {
+    "id": "c6c3b7ee-1fb0-5537-97ac-b0f768005aa2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.sys_auth_type.wechat",
+    "value": "微信小程序认证",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "b6f7a762-523a-5c57-8415-4ac11b93d469",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.sys_auth_type.wechat",
+    "value": "WeChat Mini Program Auth",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "5a339878-fd44-4320-beec-69035f94c695",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.reauth.title",
+    "value": "验证当前身份",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "873dde5d-7895-4a57-ada8-0873f718c809",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.reauth.tip",
+    "value": "为保护账号，绑定 MFA 前需先验证当前口令或已绑定的邮箱/手机号。",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "a3e39b18-c983-4e2e-987b-b2f125f2f26a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.reauth.send",
+    "value": "发送验证码",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "d1c35e7b-e48a-45c4-9385-e4a584324588",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.reauth.sent",
+    "value": "验证码已发送",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "5bcc1c6c-e165-4060-89ec-9d1fc18c44ae",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.reauth.required",
+    "value": "验证已过期或凭据错误，请重新验证当前口令或验证码。",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "97c61c21-8a11-4547-926f-451014f500e3",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.reauth.title",
+    "value": "Verify your identity",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "a9936db4-7743-495f-8161-5ce67a51a0c1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.reauth.tip",
+    "value": "To protect your account, verify your current password or a verified email/phone before enrolling MFA.",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "52861851-3124-4188-a917-b97d7dfe5c41",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.reauth.send",
+    "value": "Send code",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "b152bf85-412c-4388-a7b6-46640cb11f52",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.reauth.sent",
+    "value": "Code sent",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "c731e787-ffd5-49f1-9429-0bcdfd3d75b6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.reauth.required",
+    "value": "Verification expired or credentials were rejected. Verify your current password or code again.",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "64d0a4f1-937d-5b09-a880-d9557ff9305c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.sys_auth_type.device",
+    "value": "本机桌面端一键登录",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "2853fa59-2665-55f8-bb53-40c12a26611d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.sys_auth_type.device",
+    "value": "Desktop Device Login",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
   }
 ]

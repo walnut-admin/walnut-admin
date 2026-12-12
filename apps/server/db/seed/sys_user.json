@@ -11,6 +11,8 @@
     "role_mode": "switchable",
     "current_role_id": "d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6",
     "mfa_setup": false,
+    "realm": "admin",
+    "dept_id": null,
     "created_at": "2020-11-24T13:54:44.222Z",
     "updated_at": "2026-02-04T13:23:50.601Z"
   },
@@ -26,6 +28,8 @@
     "role_mode": "switchable",
     "current_role_id": "09240451-323b-5349-9d58-7635f638a24d",
     "mfa_setup": false,
+    "realm": "admin",
+    "dept_id": null,
     "created_at": "2020-12-01T13:04:22.463Z",
     "updated_at": "2026-01-05T04:22:11.705Z"
   }

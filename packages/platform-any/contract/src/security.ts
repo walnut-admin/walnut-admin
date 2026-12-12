@@ -36,6 +36,12 @@ export const WalnutAdminConstSecuritySensitiveType = {
   PHONE_BIND: 'phone_bind',
   PHONE_STATUS_TOGGLE: 'phone_status_toggle',
   IDENTITY_MANAGE: 'identity_manage',
+  /**
+   * 2B：管理端对高角色目标（root / developer / safe user）的敏感管理操作
+   * （改密 / 清密 / 锁屏重置 / 禁用 / 删除）。root 操作者必须先完成同 level 的
+   * step-up；非 root 操作者仍由数据权限硬闸 40105 拒绝（step-up 不豁免）。
+   */
+  USER_ADMIN_MANAGE: 'user_admin_manage',
 } as const
 
 export type IWalnutAdminConstSecuritySensitiveType = ValueOf<
