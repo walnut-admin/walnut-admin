@@ -29,6 +29,14 @@ describe.skipIf(!IS_ALL)('server-e2e all（AUTH_ADMISSION_MODE=all）', () => {
   let desktop: ServerE2eApiClient
   let pg: Client
   const observed: Record<string, number | string> = {}
+  /** 本 spec 会把 seed admin 临时改为 root + MFA；afterAll 必须还原，避免污染同 run 其它 spec */
+  let seedUserId = ''
+  let seedUserBaseline: {
+    mfa_setup: boolean
+    role_mode: string
+    current_role_id: string | null
+  } | null = null
+  let seedRoleIds: string[] = []
 
   /**
    * 登录后把当前设备标为可信并 refresh：MFA guard 的 `mfaVerified` 由服务端按真实
@@ -70,8 +78,19 @@ describe.skipIf(!IS_ALL)('server-e2e all（AUTH_ADMISSION_MODE=all）', () => {
       'SELECT id FROM sys_user WHERE user_name = $1 LIMIT 1',
       [identity.adminUserName],
     )
-    const seedUserId = seedUser.rows[0]?.id
+    seedUserId = seedUser.rows[0]?.id ?? ''
     expect(seedUserId).toBeTruthy()
+    const baseline = await pg.query<{
+      mfa_setup: boolean
+      role_mode: string
+      current_role_id: string | null
+    }>('SELECT mfa_setup, role_mode, current_role_id FROM sys_user WHERE id = $1', [seedUserId])
+    seedUserBaseline = baseline.rows[0] ?? null
+    seedRoleIds = (
+      await pg.query<{ role_id: string }>('SELECT role_id FROM sys_user_role WHERE user_id = $1', [
+        seedUserId,
+      ])
+    ).rows.map((row) => row.role_id)
 
     await pg.query('DELETE FROM sys_user_role WHERE user_id = $1', [seedUserId])
     await pg.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
@@ -98,6 +117,26 @@ describe.skipIf(!IS_ALL)('server-e2e all（AUTH_ADMISSION_MODE=all）', () => {
   })
 
   afterAll(async () => {
+    // 还原 seed admin：后续 spec（admin-mobile / obligations / matrix）共用同一个 server 进程。
+    if (seedUserId !== '' && seedUserBaseline !== null) {
+      await pg.query('DELETE FROM sys_user_role WHERE user_id = $1', [seedUserId])
+      for (const roleId of seedRoleIds) {
+        await pg.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
+          seedUserId,
+          roleId,
+        ])
+      }
+      await pg.query(
+        'UPDATE sys_user SET mfa_setup = $2, role_mode = $3, current_role_id = $4, updated_at = now() WHERE id = $1',
+        [
+          seedUserId,
+          seedUserBaseline.mfa_setup,
+          seedUserBaseline.role_mode,
+          seedUserBaseline.current_role_id,
+        ],
+      )
+    }
+
     await pg?.end()
     console.log(`[server-e2e][all] observed: ${JSON.stringify(observed)}`)
   })

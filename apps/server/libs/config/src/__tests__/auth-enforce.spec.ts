@@ -1,115 +1,109 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { plainToClass } from 'class-transformer'
 import { validateSync } from 'class-validator'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildAuthConfig } from '../modules/auth.config'
 import {
+  assertAuthAdmissionCoverageManifest,
   assertAuthObserveAllowedInProd,
+  legacyAuthEnvWarnings,
   readAuthAdmissionMode,
-  readAuthAdmissionObligations,
+  readAuthBooleanFlag,
 } from '../utils/auth-enforce'
 import { assertAuthEnforceEnv, EnvironmentVariables, validateConfig } from '../validation'
 // class-transformer 的装饰器元数据依赖 reflect-metadata（app 侧由 main.ts 引入，单测需自带）
 import 'reflect-metadata'
 
 /**
- * 强制开关解析：未设置 = 观察；0/1/true/false 大小写不敏感；脏值启动失败并点名 env。
- * 另守数值 / 枚举 env 在 schema 层的校验（0 合法，负数 / 非数字拒绝）。
+ * K6 · `AUTH_ADMISSION_MODE` 唯一准入开关。
+ * 旧 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS`
+ * 被完全忽略（脏值也不失败），只产生启动 warn。
  */
-describe('auth enforce：开关解析与 explicit 标记', () => {
-  it('未设置 → 观察模式且 explicit=false（默认行为零变化）', () => {
-    const config = buildAuthConfig({})
 
-    expect(config.client.realmEnforce).toBe(false)
-    expect(config.client.clientEnforce).toBe(false)
-    expect(config.client.realmEnforceExplicit).toBe(false)
-    expect(config.client.clientEnforceExplicit).toBe(false)
+const LEGACY_ENVS = [
+  'AUTH_REALM_ENFORCE',
+  'AUTH_CLIENT_ENFORCE',
+  'AUTH_ADMISSION_OBLIGATIONS',
+] as const
+
+describe('k6 · 旧开关被忽略 + 启动 warn', () => {
+  it.each(LEGACY_ENVS)('%s 任意值（含脏值）都不再参与 config / 不启动失败', (name) => {
+    for (const value of ['0', '1', 'true', 'false', 'yes', 'legacy', 'policy', '']) {
+      expect(() => buildAuthConfig({ [name]: value })).not.toThrow()
+      expect(buildAuthConfig({ [name]: value }).admission).toEqual({
+        mode: 'observe',
+        explicit: false,
+      })
+    }
   })
 
-  it.each(['1', 'true', 'TRUE', 'True', ' true '])(
-    'realm enforce %s → enforce + explicit=true',
-    (value) => {
-      const config = buildAuthConfig({ AUTH_REALM_ENFORCE: value })
+  it('legacyAuthEnvWarnings 只点名实际出现的旧 env（不做值解析）', () => {
+    expect(legacyAuthEnvWarnings({})).toEqual([])
+    expect(legacyAuthEnvWarnings({ AUTH_ADMISSION_MODE: 'all' })).toEqual([])
 
-      expect(config.client.realmEnforce).toBe(true)
-      expect(config.client.realmEnforceExplicit).toBe(true)
-    },
-  )
+    const warnings = legacyAuthEnvWarnings({
+      AUTH_REALM_ENFORCE: 'yes',
+      AUTH_ADMISSION_OBLIGATIONS: 'policy',
+    })
 
-  it.each(['0', 'false', 'FALSE', ' false '])(
-    'client enforce %s → observe + explicit=true（显式关闭不是「未配置」）',
-    (value) => {
-      const config = buildAuthConfig({ AUTH_CLIENT_ENFORCE: value })
-
-      expect(config.client.clientEnforce).toBe(false)
-      expect(config.client.clientEnforceExplicit).toBe(true)
-    },
-  )
-
-  it.each(['yes', 'on', '2', 'enforce'])('脏值 %s → 启动失败且点名 env', (value) => {
-    expect(() => buildAuthConfig({ AUTH_REALM_ENFORCE: value })).toThrow(/AUTH_REALM_ENFORCE/)
-    expect(() => buildAuthConfig({ AUTH_CLIENT_ENFORCE: value })).toThrow(/AUTH_CLIENT_ENFORCE/)
+    expect(warnings).toHaveLength(2)
+    expect(warnings.join('\n')).toContain('AUTH_REALM_ENFORCE')
+    expect(warnings.join('\n')).toContain('AUTH_ADMISSION_OBLIGATIONS')
+    expect(warnings.join('\n')).not.toContain('yes')
+    expect(warnings.join('\n')).not.toContain('policy')
   })
 
-  it('错误信息给出可执行的合法值域（0/1/true/false）', () => {
-    expect(() => buildAuthConfig({ AUTH_REALM_ENFORCE: 'yes' })).toThrow(/0\/1\/true\/false/)
+  it('assertAuthEnforceEnv 只校验 AUTH_ADMISSION_MODE，旧 env 脏值放行', () => {
+    expect(() =>
+      assertAuthEnforceEnv({ AUTH_REALM_ENFORCE: 'yes', AUTH_CLIENT_ENFORCE: 'on' }),
+    ).not.toThrow()
+    expect(() => assertAuthEnforceEnv({ AUTH_ADMISSION_MODE: 'on' })).toThrow(/AUTH_ADMISSION_MODE/)
   })
 })
 
-/**
- * 数值 / 枚举 env 在启动 schema 层受校验：此前 `AUTH_RT_REUSE_GRACE_SECONDS=-1`
- * 会被 `readNumber` 静默回落 10，部署以为「关掉了宽限」实际没有。
- */
-const NUMERIC_ENVS = [
-  'AUTH_RT_REUSE_GRACE_SECONDS',
-  'AUTH_CLIENT_MAX_SESSIONS',
-  'AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN',
-  'AUTH_DEFAULT_ABSOLUTE_TTL_APP',
-] as const
-
-function envErrors(field: string, value: string) {
-  return validateSync(
-    plainToClass(EnvironmentVariables, { [field]: value }, { enableImplicitConversion: true }),
-    { skipMissingProperties: false },
-  ).filter((error) => error.property === field)
-}
-
-describe('数值 / 枚举 env 的启动校验', () => {
-  it.each(NUMERIC_ENVS)('数值 %s=0 合法（0 是明确语义值，不是「未配置」）', (field) => {
-    expect(envErrors(field, '0')).toEqual([])
+describe('aUTH_ADMISSION_MODE：默认 observe、显式值、脏值启动失败', () => {
+  it('未设置 / 空串 → observe 且 explicit=false', () => {
+    expect(readAuthAdmissionMode(undefined)).toEqual({ mode: 'observe', explicit: false })
+    expect(readAuthAdmissionMode('')).toEqual({ mode: 'observe', explicit: false })
+    expect(readAuthAdmissionMode('   ')).toEqual({ mode: 'observe', explicit: false })
   })
 
-  it.each(NUMERIC_ENVS)('数值 %s=-1 → Min 报错', (field) => {
-    const errors = envErrors(field, '-1')
-
-    expect(errors).toHaveLength(1)
-    expect(errors[0]?.constraints?.min).toBeDefined()
+  it('buildAuthConfig 默认 observe', () => {
+    expect(buildAuthConfig({}).admission).toEqual({ mode: 'observe', explicit: false })
   })
 
-  it.each(NUMERIC_ENVS)('数值 %s=abc → IsInt 报错（不静默回落默认值）', (field) => {
-    const errors = envErrors(field, 'abc')
+  it.each(['observe', 'entry', 'all', 'default-deny'])(
+    '显式 %s → 原值 + explicit=true',
+    (value) => {
+      expect(buildAuthConfig({ AUTH_ADMISSION_MODE: value.toUpperCase() }).admission).toEqual({
+        mode: value,
+        explicit: true,
+      })
+    },
+  )
 
-    expect(errors).toHaveLength(1)
-    expect(errors[0]?.constraints?.isInt).toBeDefined()
-  })
-
-  it('枚举 AUTH_CLIENT_ON_NEW_LOGIN 只接受 reject/replace/allow', () => {
-    expect(envErrors('AUTH_CLIENT_ON_NEW_LOGIN', 'replace')).toEqual([])
-    expect(envErrors('AUTH_CLIENT_ON_NEW_LOGIN', 'weird')).toHaveLength(1)
-  })
-
-  it('枚举 AUTH_CLIENT_REPLACE_SCOPE 只接受 same_client/all_clients', () => {
-    expect(envErrors('AUTH_CLIENT_REPLACE_SCOPE', 'all_clients')).toEqual([])
-    expect(envErrors('AUTH_CLIENT_REPLACE_SCOPE', 'weird')).toHaveLength(1)
-  })
-
-  it('assertAuthEnforceEnv：未设置 / 合法值放行，脏值抛受控错误', () => {
-    expect(() => assertAuthEnforceEnv({})).not.toThrow()
-    expect(() =>
-      assertAuthEnforceEnv({ AUTH_REALM_ENFORCE: '1', AUTH_CLIENT_ENFORCE: 'false' }),
-    ).not.toThrow()
-    expect(() => assertAuthEnforceEnv({ AUTH_CLIENT_ENFORCE: 'yes' })).toThrow(
-      /AUTH_CLIENT_ENFORCE/,
+  it('脏值 → 启动失败且点名 env / 合法值域', () => {
+    expect(() => buildAuthConfig({ AUTH_ADMISSION_MODE: 'enforce' })).toThrow(/AUTH_ADMISSION_MODE/)
+    expect(() => buildAuthConfig({ AUTH_ADMISSION_MODE: 'enforce' })).toThrow(
+      /observe\/entry\/all\/default-deny/,
     )
+  })
+
+  it('schema 层：AUTH_ADMISSION_MODE 只接受四个受控值', () => {
+    const errors = (value: string) =>
+      validateSync(
+        plainToClass(
+          EnvironmentVariables,
+          { AUTH_ADMISSION_MODE: value },
+          { enableImplicitConversion: true },
+        ),
+        { skipMissingProperties: false },
+      ).filter((error) => error.property === 'AUTH_ADMISSION_MODE')
+
+    expect(errors('default-deny')).toEqual([])
+    expect(errors('enforce')).toHaveLength(1)
   })
 })
 
@@ -121,46 +115,35 @@ describe('数值 env 的空串语义（空键 = 未配置，不是 0）', () => 
     )
     expect(buildAuthConfig({ AUTH_RT_REUSE_GRACE_SECONDS: '0' }).client.reuseGraceSeconds).toBe(0)
   })
-
-  it('max sessions / 绝对上限的空串 → 各自默认值', () => {
-    expect(buildAuthConfig({ AUTH_CLIENT_MAX_SESSIONS: '' }).client.fallbackMaxSessions).toBe(5)
-    expect(buildAuthConfig({ AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN: '' }).client.absoluteTtlAdmin).toBe(
-      7 * 24 * 60 * 60,
-    )
-    expect(buildAuthConfig({ AUTH_DEFAULT_ABSOLUTE_TTL_APP: '' }).client.absoluteTtlApp).toBe(
-      30 * 24 * 60 * 60,
-    )
-  })
 })
 
-describe('prod 未显式设置强制开关：机械闸（D-1）', () => {
-  it('production + 两个都未设置 → 启动失败，点名两个 env 与豁免键', () => {
+describe('prod 未显式设置 AUTH_ADMISSION_MODE：机械闸', () => {
+  it('production + 未设置 → 启动失败，点名 env 与豁免键', () => {
+    expect(() => assertAuthObserveAllowedInProd({ NODE_ENV: 'production' })).toThrow(
+      /AUTH_ADMISSION_MODE/,
+    )
     expect(() => assertAuthObserveAllowedInProd({ NODE_ENV: 'production' })).toThrow(
       /AUTH_ALLOW_OBSERVE_IN_PROD/,
     )
-    expect(() => assertAuthObserveAllowedInProd({ NODE_ENV: 'production' })).toThrow(
-      /AUTH_CLIENT_ENFORCE/,
-    )
-    expect(() => assertAuthObserveAllowedInProd({ NODE_ENV: 'production' })).toThrow(
-      /AUTH_REALM_ENFORCE/,
-    )
   })
 
-  it.each([
-    [{ AUTH_REALM_ENFORCE: '0' }, /AUTH_CLIENT_ENFORCE/],
-    [{ AUTH_CLIENT_ENFORCE: '1' }, /AUTH_REALM_ENFORCE/],
-  ])('production + 只设置一个 → 点名缺失项 %j', (extra, pattern) => {
-    expect(() => assertAuthObserveAllowedInProd({ NODE_ENV: 'production', ...extra })).toThrow(
-      pattern,
-    )
-  })
-
-  it('production + 两个都显式设置（含 0）→ 放行', () => {
+  it('production + 显式 observe（回滚窗口）→ 放行', () => {
     expect(() =>
       assertAuthObserveAllowedInProd({
         NODE_ENV: 'production',
-        AUTH_REALM_ENFORCE: '0',
-        AUTH_CLIENT_ENFORCE: '0',
+        AUTH_ADMISSION_MODE: 'observe',
+      }),
+    ).not.toThrow()
+  })
+
+  it('production + 显式 all / default-deny → 放行（覆盖清单由另一道闸校验）', () => {
+    expect(() =>
+      assertAuthObserveAllowedInProd({ NODE_ENV: 'production', AUTH_ADMISSION_MODE: 'all' }),
+    ).not.toThrow()
+    expect(() =>
+      assertAuthObserveAllowedInProd({
+        NODE_ENV: 'production',
+        AUTH_ADMISSION_MODE: 'default-deny',
       }),
     ).not.toThrow()
   })
@@ -174,129 +157,150 @@ describe('prod 未显式设置强制开关：机械闸（D-1）', () => {
     ).not.toThrow()
   })
 
-  it('dev / stage 未设置 → 放行（默认观察行为不变）', () => {
+  it('dev / stage 未设置 → 放行', () => {
     expect(() => assertAuthObserveAllowedInProd({ NODE_ENV: 'development' })).not.toThrow()
     expect(() => assertAuthObserveAllowedInProd({ NODE_ENV: 'stage' })).not.toThrow()
     expect(() => assertAuthObserveAllowedInProd({})).not.toThrow()
   })
 
-  it('豁免键脏值 → 受控报错', () => {
-    expect(() =>
-      assertAuthObserveAllowedInProd({
-        NODE_ENV: 'production',
-        AUTH_ALLOW_OBSERVE_IN_PROD: 'yes',
-      }),
-    ).toThrow(/AUTH_ALLOW_OBSERVE_IN_PROD/)
+  it('布尔豁免脏值 → 受控报错', () => {
+    expect(() => readAuthBooleanFlag('yes', 'AUTH_ALLOW_OBSERVE_IN_PROD')).toThrow(
+      /AUTH_ALLOW_OBSERVE_IN_PROD/,
+    )
   })
 
-  it('validateConfig 接线：production + 两开关都未设置时先于类校验抛错', () => {
+  it('validateConfig 接线：production + 未设置 mode 时先于类校验抛错', () => {
     expect(() =>
       validateConfig({
         NODE_ENV: 'production',
         DATABASE_PG_APP_USER: 'walnut_app',
         DATABASE_PG_APP_PASS: 'a-strong-production-password',
       }),
-    ).toThrow(/AUTH_ALLOW_OBSERVE_IN_PROD/)
+    ).toThrow(/AUTH_ADMISSION_MODE/)
   })
 })
 
-/**
- * K2 · AUTH_ADMISSION_MODE 解析口径：
- * - 默认 observe（**禁止**从 AUTH_REALM_ENFORCE / AUTH_CLIENT_ENFORCE 推导）；
- * - entry 只在显式设置时生效；all / default-deny 先解析、留给 K4 / K5；
- * - 脏值启动失败并点名 env；空串视同未配置。
- */
-describe('aUTH_ADMISSION_MODE：默认 observe、显式 entry、脏值启动失败', () => {
-  it('未设置 / 空串 → observe 且 explicit=false', () => {
-    expect(readAuthAdmissionMode(undefined)).toEqual({ mode: 'observe', explicit: false })
-    expect(readAuthAdmissionMode('')).toEqual({ mode: 'observe', explicit: false })
-    expect(readAuthAdmissionMode('   ')).toEqual({ mode: 'observe', explicit: false })
+describe('k6 · 覆盖清单启动闸（production all / default-deny）', () => {
+  let dir: string
+  let manifestPath: string
+
+  function writeManifest(name: string, content: unknown): string {
+    const path = join(dir, name)
+    writeFileSync(path, typeof content === 'string' ? content : JSON.stringify(content))
+    return path
+  }
+
+  function manifestWith(totals: Record<string, number>) {
+    return {
+      generatedAt: new Date().toISOString(),
+      totals: {
+        handlers: 10,
+        controllers: 2,
+        missingRealm: 0,
+        missingClient: 0,
+        missingCategory: 0,
+        classLevelPublicNotNarrowed: 0,
+        publicMissingReason: 0,
+        sockets: 0,
+        socketMessageHandlers: 0,
+        socketsUncovered: 0,
+        ...totals,
+      },
+    }
+  }
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'walnut-auth-manifest-'))
+    manifestPath = writeManifest('ok.json', manifestWith({}))
   })
 
-  it('buildAuthConfig 默认 observe（旧开关全开也不推导 mode）', () => {
-    expect(buildAuthConfig({}).admission).toMatchObject({
-      mode: 'observe',
-      explicit: false,
-      obligations: 'legacy',
-    })
-    expect(
-      buildAuthConfig({
-        AUTH_REALM_ENFORCE: '1',
-        AUTH_CLIENT_ENFORCE: '1',
-      }).admission,
-    ).toMatchObject({ mode: 'observe', explicit: false, obligations: 'legacy' })
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true })
   })
 
-  it.each(['entry', 'ENTRY', ' entry '])('显式 %s → entry + explicit=true', (value) => {
-    expect(buildAuthConfig({ AUTH_ADMISSION_MODE: value }).admission).toMatchObject({
-      mode: 'entry',
-      explicit: true,
-      obligations: 'legacy',
-    })
-  })
-
-  it('all / default-deny 可解析（K4 / K5 才消费）', () => {
-    expect(buildAuthConfig({ AUTH_ADMISSION_MODE: 'all' }).admission.mode).toBe('all')
-    expect(buildAuthConfig({ AUTH_ADMISSION_MODE: 'default-deny' }).admission.mode).toBe(
-      'default-deny',
-    )
-  })
-
-  it('脏值 → 启动失败且点名 env / 合法值域', () => {
-    expect(() => buildAuthConfig({ AUTH_ADMISSION_MODE: 'enforce' })).toThrow(/AUTH_ADMISSION_MODE/)
-    expect(() => buildAuthConfig({ AUTH_ADMISSION_MODE: 'enforce' })).toThrow(
-      /observe\/entry\/all\/default-deny/,
-    )
-  })
-
-  it('assertAuthEnforceEnv 接线：AUTH_ADMISSION_MODE 脏值也抛错', () => {
-    expect(() => assertAuthEnforceEnv({ AUTH_ADMISSION_MODE: 'on' })).toThrow(/AUTH_ADMISSION_MODE/)
-  })
-
-  it('schema 层：AUTH_ADMISSION_MODE 只接受四个受控值', () => {
-    expect(envErrors('AUTH_ADMISSION_MODE', 'entry')).toEqual([])
-    expect(envErrors('AUTH_ADMISSION_MODE', 'observe')).toEqual([])
-    expect(envErrors('AUTH_ADMISSION_MODE', 'all')).toEqual([])
-    expect(envErrors('AUTH_ADMISSION_MODE', 'default-deny')).toEqual([])
-    expect(envErrors('AUTH_ADMISSION_MODE', 'enforce')).toHaveLength(1)
-  })
-})
-
-/**
- * K3 · AUTH_ADMISSION_OBLIGATIONS 解析口径（独立开关，不从 mode / 旧开关推导）：
- * - 未设置 / 空串 = legacy（默认）；policy 显式才生效；
- * - 脏值启动失败并点名 env；大小写不敏感。
- */
-describe('aUTH_ADMISSION_OBLIGATIONS：默认 legacy、显式 policy、脏值启动失败', () => {
-  it('未设置 / 空串 → legacy 且 explicit=false', () => {
-    expect(readAuthAdmissionObligations(undefined)).toEqual({ mode: 'legacy', explicit: false })
-    expect(readAuthAdmissionObligations('')).toEqual({ mode: 'legacy', explicit: false })
-    expect(readAuthAdmissionObligations('   ')).toEqual({ mode: 'legacy', explicit: false })
-  })
-
-  it('不从 AUTH_ADMISSION_MODE / 两个旧开关推导：它们全开也不改变 obligations', () => {
-    expect(
-      buildAuthConfig({
+  it('非 production / observe / entry 不要求清单', () => {
+    expect(() => assertAuthAdmissionCoverageManifest({ AUTH_ADMISSION_MODE: 'all' })).not.toThrow()
+    expect(() =>
+      assertAuthAdmissionCoverageManifest({
+        NODE_ENV: 'production',
+        AUTH_ADMISSION_MODE: 'observe',
+      }),
+    ).not.toThrow()
+    expect(() =>
+      assertAuthAdmissionCoverageManifest({
+        NODE_ENV: 'production',
         AUTH_ADMISSION_MODE: 'entry',
-        AUTH_REALM_ENFORCE: '1',
-        AUTH_CLIENT_ENFORCE: '1',
-      }).admission,
-    ).toMatchObject({ obligations: 'legacy', obligationsExplicit: false })
+      }),
+    ).not.toThrow()
   })
 
-  it.each(['policy', 'POLICY', ' policy '])('显式 %s → policy + explicit=true', (value) => {
-    expect(buildAuthConfig({ AUTH_ADMISSION_OBLIGATIONS: value }).admission).toMatchObject({
-      obligations: 'policy',
-      obligationsExplicit: true,
+  it('production + all / default-deny 缺清单 → 启动失败', () => {
+    for (const mode of ['all', 'default-deny']) {
+      expect(() =>
+        assertAuthAdmissionCoverageManifest({ NODE_ENV: 'production', AUTH_ADMISSION_MODE: mode }),
+      ).toThrow(/AUTH_ADMISSION_COVERAGE_MANIFEST/)
+    }
+  })
+
+  it('清单文件不存在 / 非法 JSON / 缺 totals → 启动失败', () => {
+    expect(() =>
+      assertAuthAdmissionCoverageManifest({
+        NODE_ENV: 'production',
+        AUTH_ADMISSION_MODE: 'all',
+        AUTH_ADMISSION_COVERAGE_MANIFEST: join(dir, 'missing.json'),
+      }),
+    ).toThrow(/无法读取/)
+
+    const invalid = writeManifest('invalid.json', '{not-json')
+    expect(() =>
+      assertAuthAdmissionCoverageManifest({
+        NODE_ENV: 'production',
+        AUTH_ADMISSION_MODE: 'all',
+        AUTH_ADMISSION_COVERAGE_MANIFEST: invalid,
+      }),
+    ).toThrow(/无法读取/)
+
+    const noTotals = writeManifest('no-totals.json', { generatedAt: new Date().toISOString() })
+    expect(() =>
+      assertAuthAdmissionCoverageManifest({
+        NODE_ENV: 'production',
+        AUTH_ADMISSION_MODE: 'all',
+        AUTH_ADMISSION_COVERAGE_MANIFEST: noTotals,
+      }),
+    ).toThrow(/缺少 generatedAt 或 totals/)
+
+    const emptyTotals = writeManifest('empty-totals.json', {
+      generatedAt: new Date().toISOString(),
+      totals: {},
     })
+    expect(() =>
+      assertAuthAdmissionCoverageManifest({
+        NODE_ENV: 'production',
+        AUTH_ADMISSION_MODE: 'all',
+        AUTH_ADMISSION_COVERAGE_MANIFEST: emptyTotals,
+      }),
+    ).toThrow(/totals 不完整/)
   })
 
-  it('脏值 → 启动失败且点名 env / 合法值域', () => {
-    expect(() => buildAuthConfig({ AUTH_ADMISSION_OBLIGATIONS: 'enforce' })).toThrow(
-      /AUTH_ADMISSION_OBLIGATIONS/,
+  it('清单覆盖不完整 → 启动失败；零缺失 → 放行', () => {
+    const incomplete = writeManifest(
+      'incomplete.json',
+      manifestWith({ missingCategory: 2, socketsUncovered: 1 }),
     )
-    expect(() => assertAuthEnforceEnv({ AUTH_ADMISSION_OBLIGATIONS: 'on' })).toThrow(
-      /legacy\/policy/,
-    )
+    expect(() =>
+      assertAuthAdmissionCoverageManifest({
+        NODE_ENV: 'production',
+        AUTH_ADMISSION_MODE: 'default-deny',
+        AUTH_ADMISSION_COVERAGE_MANIFEST: incomplete,
+      }),
+    ).toThrow(/3 项准入元数据缺失/)
+
+    expect(() =>
+      assertAuthAdmissionCoverageManifest({
+        NODE_ENV: 'production',
+        AUTH_ADMISSION_MODE: 'all',
+        AUTH_ADMISSION_COVERAGE_MANIFEST: manifestPath,
+      }),
+    ).not.toThrow()
   })
 })

@@ -6,39 +6,20 @@ import {
   createAuthContext,
   setAuthContextDevice,
 } from '@walnut-server/auth/modules/context/auth-context.writer'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminExceptionRiskUnavailable } from '@walnut-server/exceptions/base/406'
 import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardRisk } from '../risk.guard'
 
 /**
- * K3 · RiskGuard 设备来源：
- * - `policy` 模式优先 `context.device`（DeviceGuard 验证事实），没有时回落 header；
- * - `legacy` 模式只读 DEVICE_ID cookie（零行为变化）；
- * - header 设备只作为评分输入；fail-close 且无设备仍 40667。
+ * K6 · RiskGuard 设备来源：始终优先 `context.device`（DeviceGuard 验证事实），
+ * 没有时回落 header；header 设备只作为评分输入；fail-close 且无设备仍 40667。
+ * `AUTH_ADMISSION_OBLIGATIONS` 删除后不再有 legacy cookie-only 分支。
  */
 
 const CTX_DEVICE = 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 const HEADER_DEVICE = 'd1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 
-function policyWith(mode: 'legacy' | 'policy'): AuthPolicyService {
-  return new AuthPolicyService(
-    {
-      get: (key: string) =>
-        key === 'auth.admission.obligations'
-          ? mode
-          : key === 'auth.admission.mode'
-            ? 'observe'
-            : undefined,
-    } as never,
-    undefined,
-  )
-}
-
-function createGuard(options: {
-  mode: 'legacy' | 'policy'
-  evaluate: ReturnType<typeof vi.fn>
-}): WalnutAdminGuardRisk {
+function createGuard(options: { evaluate: ReturnType<typeof vi.fn> }): WalnutAdminGuardRisk {
   const riskService = {
     evaluateComprehensivePreAuth: options.evaluate,
     evaluateComprehensivePostAuth: options.evaluate,
@@ -49,7 +30,11 @@ function createGuard(options: {
     collectPostAuth: async () => {},
   } as unknown as SecurityRiskRateService
 
-  return new WalnutAdminGuardRisk(riskService, rateService, policyWith(options.mode))
+  return new WalnutAdminGuardRisk(
+    riskService,
+    rateService,
+    new AuthPolicyService({ get: () => 'observe' } as never),
+  )
 }
 
 function createContext(request: Record<string, unknown>): ExecutionContext {
@@ -75,8 +60,8 @@ const RISK_RESULT = {
   evaluatedAt: Date.now(),
 }
 
-describe('risk guard · K3 设备来源（policy / legacy）', () => {
-  it('policy：context.device（已验证）优先于 header / cookie', async () => {
+describe('risk guard · 设备来源（K6 单一 policy 路径）', () => {
+  it('context.device（已验证）优先于 header / cookie', async () => {
     const auth = createAuthContext({
       requestId: 'risk-k3',
       method: 'GET',
@@ -90,7 +75,7 @@ describe('risk guard · K3 设备来源（policy / legacy）', () => {
     })
 
     const evaluate = vi.fn(async () => RISK_RESULT)
-    const guard = createGuard({ mode: 'policy', evaluate })
+    const guard = createGuard({ evaluate })
     const request = {
       method: 'GET',
       path: '/v1/auth/permissions',
@@ -105,9 +90,9 @@ describe('risk guard · K3 设备来源（policy / legacy）', () => {
     expect(evaluate).toHaveBeenCalledWith(expect.objectContaining({ deviceId: CTX_DEVICE }))
   })
 
-  it('policy：无 context.device 时 header 设备仅作评分输入', async () => {
+  it('无 context.device 时 header 设备仅作评分输入', async () => {
     const evaluate = vi.fn(async () => RISK_RESULT)
-    const guard = createGuard({ mode: 'policy', evaluate })
+    const guard = createGuard({ evaluate })
     const request = {
       method: 'GET',
       path: '/v1/auth/permissions',
@@ -122,43 +107,9 @@ describe('risk guard · K3 设备来源（policy / legacy）', () => {
     expect(evaluate).toHaveBeenCalledWith(expect.objectContaining({ deviceId: HEADER_DEVICE }))
   })
 
-  it('legacy：只读 DEVICE_ID cookie（header 不参与）—— 无 cookie 即「无设备」', async () => {
+  it('fail-close 端点无任何设备 → 仍 40667', async () => {
     const evaluate = vi.fn(async () => RISK_RESULT)
-    const guard = createGuard({ mode: 'legacy', evaluate })
-    const request = {
-      method: 'GET',
-      path: '/v1/auth/permissions',
-      realIp: '203.0.113.9',
-      body: {},
-      headers: { 'x-device-id': HEADER_DEVICE },
-      signedCookies: {},
-      auth: createAuthContext({ requestId: 'risk-k3', method: 'GET', path: '/auth/permissions' }),
-    }
-
-    await expect(guard.canActivate(createContext(request))).resolves.toBe(true)
-    expect(evaluate).not.toHaveBeenCalled()
-    expect(request).toMatchObject({ riskDegraded: 'no-device-id' })
-  })
-
-  it('legacy + cookie 设备 → 旧路径照常评估', async () => {
-    const evaluate = vi.fn(async () => RISK_RESULT)
-    const guard = createGuard({ mode: 'legacy', evaluate })
-    const request = {
-      method: 'GET',
-      path: '/v1/auth/permissions',
-      realIp: '203.0.113.9',
-      body: {},
-      headers: {},
-      signedCookies: { [WalnutAdminConstCookieKeys.DEVICE_ID]: 'legacy-device' },
-    }
-
-    await expect(guard.canActivate(createContext(request))).resolves.toBe(true)
-    expect(evaluate).toHaveBeenCalledWith(expect.objectContaining({ deviceId: 'legacy-device' }))
-  })
-
-  it('policy + fail-close 端点无任何设备 → 仍 40667', async () => {
-    const evaluate = vi.fn(async () => RISK_RESULT)
-    const guard = createGuard({ mode: 'policy', evaluate })
+    const guard = createGuard({ evaluate })
     const request = {
       method: 'POST',
       path: '/v1/auth/refresh',

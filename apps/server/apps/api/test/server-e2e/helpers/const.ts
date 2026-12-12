@@ -37,14 +37,9 @@ export const SERVER_E2E_OPAQUE_SERVER_ENV = 'WALNUT_SE2E_OPAQUE_SERVER'
 export const SERVER_E2E_SERVER_PID_ENV = 'WALNUT_SE2E_SERVER_PID'
 /** 子进程实际生效的准入模式（spec 读；observe / entry / all / default-deny） */
 export const SERVER_E2E_AUTH_ADMISSION_MODE_ENV = 'WALNUT_SE2E_AUTH_ADMISSION_MODE'
-/** 子进程实际生效的义务决策模式（K3；legacy / policy） */
-export const SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_ENV = 'WALNUT_SE2E_AUTH_ADMISSION_OBLIGATIONS'
 
 /** setup 从外部读取的模式开关（`test:server:e2e:entry` 由 cross-env 注入） */
 export const SERVER_E2E_AUTH_ADMISSION_MODE_INPUT_ENV = 'SERVER_E2E_AUTH_ADMISSION_MODE'
-/** setup 从外部读取的义务模式开关（`test:server:e2e:policy` 由 cross-env 注入） */
-export const SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_INPUT_ENV =
-  'SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS'
 
 /**
  * 本轮子进程的 metrics Bearer token（K3.5 抽样 observe 用）。
@@ -53,7 +48,6 @@ export const SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_INPUT_ENV =
 export const SERVER_E2E_METRICS_TOKEN = 'server-e2e-metrics-token-0123456789abcdef'
 
 export type ServerE2eAuthAdmissionMode = 'observe' | 'entry' | 'all' | 'default-deny'
-export type ServerE2eAuthAdmissionObligations = 'legacy' | 'policy'
 
 /**
  * 解析本套允许注入的准入模式。接受 observe / entry / all / default-deny：
@@ -76,28 +70,6 @@ export function resolveServerE2eAuthAdmissionMode(
   throw new Error(
     `[server-e2e] ${SERVER_E2E_AUTH_ADMISSION_MODE_INPUT_ENV}="${raw}" 非法：` +
       '本套只接受 observe / entry / all / default-deny',
-  )
-}
-
-/**
- * 解析义务决策模式（K3）。只接受 legacy / policy；未设置 / 空串 = legacy
- * （与生产默认一致，不显式写 `AUTH_ADMISSION_OBLIGATIONS` 也等价）。
- */
-export function resolveServerE2eAuthAdmissionObligations(
-  raw: string | undefined,
-): ServerE2eAuthAdmissionObligations {
-  if (raw === undefined || raw.trim() === '') {
-    return 'legacy'
-  }
-
-  const mode = raw.trim().toLowerCase()
-  if (mode === 'legacy' || mode === 'policy') {
-    return mode
-  }
-
-  throw new Error(
-    `[server-e2e] ${SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_INPUT_ENV}="${raw}" 非法：` +
-      '本套只接受 legacy / policy',
   )
 }
 
@@ -177,8 +149,6 @@ export interface ServerE2EIdentity {
   opaqueServerIdentifier: string
   /** 子进程实际生效的 `AUTH_ADMISSION_MODE`（observe / entry / all / default-deny） */
   authAdmissionMode: ServerE2eAuthAdmissionMode
-  /** 子进程实际生效的 `AUTH_ADMISSION_OBLIGATIONS`（K3：legacy / policy） */
-  authAdmissionObligations: ServerE2eAuthAdmissionObligations
 }
 
 /**
@@ -218,9 +188,6 @@ export function serverE2eIdentity(): ServerE2EIdentity {
     opaqueServerIdentifier: read(SERVER_E2E_OPAQUE_SERVER_ENV),
     authAdmissionMode: resolveServerE2eAuthAdmissionMode(
       process.env[SERVER_E2E_AUTH_ADMISSION_MODE_ENV],
-    ),
-    authAdmissionObligations: resolveServerE2eAuthAdmissionObligations(
-      process.env[SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_ENV],
     ),
   }
 }

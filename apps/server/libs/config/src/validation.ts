@@ -10,7 +10,11 @@ import {
   MinLength,
   validateSync,
 } from 'class-validator'
-import { assertAuthEnforceEnv, assertAuthObserveAllowedInProd } from './utils/auth-enforce'
+import {
+  assertAuthAdmissionCoverageManifest,
+  assertAuthEnforceEnv,
+  assertAuthObserveAllowedInProd,
+} from './utils/auth-enforce'
 import { assertJwtKeyRingEnv, WALNUT_JWT_KID_PATTERN } from './utils/jwt-key-ring'
 import { assertMetricsEnv } from './utils/metrics'
 import { assertWalnutPgAppBootstrapPassword } from './utils/pg-app-password'
@@ -117,7 +121,7 @@ export class EnvironmentVariables {
 
   /**
    * `/internal/metrics` 开关（R3-B0）：`0/1/true/false`，默认关闭。
-   * 脏值启动失败（与 AUTH_CLIENT_ENFORCE 同口径），不静默回落。
+   * 脏值启动失败（与 `AUTH_ALLOW_OBSERVE_IN_PROD` 同口径），不静默回落。
    * 启用时 `METRICS_TOKEN` 的 >= 32 字符约束由 `assertMetricsEnv` 在启动期守住
    * （类校验器无法表达「仅当另一个字段为真时才必填」）。
    */
@@ -266,24 +270,7 @@ export class EnvironmentVariables {
   AUTH_DEVICE_TRUST_DAYS: number
 
   /**
-   * 多端强制开关：`0`/`1`/`true`/`false`，大小写不敏感。
-   * 未设置 = 观察模式（默认 false）。脏值必须**启动失败**：旧实现 `readFlag` 会把
-   * `yes` 静默当 false，部署以为开了强制实际没有拦截。
-   * 解析口径的唯一真源是 `utils/auth-enforce.ts`；这里的 @IsIn 负责 schema 层的第二道兜底。
-   */
-  @IsOptional()
-  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
-  @IsIn(['0', '1', 'true', 'false'])
-  AUTH_CLIENT_ENFORCE: string
-
-  @IsOptional()
-  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
-  @IsIn(['0', '1', 'true', 'false'])
-  AUTH_REALM_ENFORCE: string
-
-  /**
-   * 路由准入模式（K2）：`observe`（默认）/ `entry` / `all` / `default-deny`。
-   * 只接受显式设置；不从 AUTH_REALM_ENFORCE / AUTH_CLIENT_ENFORCE 推导。
+   * 路由准入模式（K6 唯一准入开关）：`observe`（默认）/ `entry` / `all` / `default-deny`。
    * 解析口径的唯一真源是 `utils/auth-enforce.ts` 的 `readAuthAdmissionMode`。
    */
   @IsOptional()
@@ -291,11 +278,19 @@ export class EnvironmentVariables {
   @IsIn(['observe', 'entry', 'all', 'default-deny'])
   AUTH_ADMISSION_MODE: string
 
-  /** 生产显式豁免「两个开关都未设置」的启动闸（1/true 才生效；临时观察窗口用） */
+  /** 生产显式豁免「AUTH_ADMISSION_MODE 未设置」的启动闸（1/true 才生效；临时观察窗口用） */
   @IsOptional()
   @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
   @IsIn(['0', '1', 'true', 'false'])
   AUTH_ALLOW_OBSERVE_IN_PROD: string
+
+  /**
+   * 生产 `all` / `default-deny` 的覆盖清单路径（`auth-metadata.report.ts` 生成）。
+   * 缺文件 / 覆盖不完整由 `assertAuthAdmissionCoverageManifest` 拒绝启动。
+   */
+  @IsOptional()
+  @IsString()
+  AUTH_ADMISSION_COVERAGE_MANIFEST: string
 
   /** 旧 jti 重放的宽限期（秒）：0 = 无宽限；负数 / 非数字启动失败 */
   @IsOptional()
@@ -503,12 +498,16 @@ export function validateConfig(config: Record<string, unknown>) {
     appPass,
   )
 
-  // 两个强制开关的脏值必须启动失败（`yes` / `on` / `2` 不再静默回落观察）。
+  // K6：只校验 `AUTH_ADMISSION_MODE`；旧开关被忽略（启动日志 warn，不失败）。
   // 先于类校验执行，错误信息点名 env 与合法值域（类校验器只列字段名）。
   assertAuthEnforceEnv(config)
 
-  // 生产 fail-closed：两个开关都未显式设置时启动失败（AUTH_ALLOW_OBSERVE_IN_PROD=1 可显式豁免）。
+  // 生产 fail-closed：AUTH_ADMISSION_MODE 未显式设置时启动失败
+  // （AUTH_ALLOW_OBSERVE_IN_PROD=1 可显式豁免）。
   assertAuthObserveAllowedInProd(config)
+
+  // 生产 all / default-deny：覆盖清单必须存在且零缺失（K6）。
+  assertAuthAdmissionCoverageManifest(config)
 
   // 2A：JWT key ring 的跨字段规则（kid 形态 / 重复 / current 与 previous 互斥 /
   // previous secret 长度）也必须在启动时炸 —— 等到第一枚旧 token 验签失败太晚。

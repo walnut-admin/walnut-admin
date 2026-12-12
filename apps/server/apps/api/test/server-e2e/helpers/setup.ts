@@ -1,6 +1,6 @@
 import type { Client } from 'pg'
 import type { RedisClientType } from 'redis'
-import type { ServerE2eAuthAdmissionMode, ServerE2eAuthAdmissionObligations } from './const'
+import type { ServerE2eAuthAdmissionMode } from './const'
 import type { PgConnectionOptions } from './pg'
 import type { RedisConnectionOptions, ServerE2eRedisLease } from './redis'
 import type { ServerProcessHandle } from './server-process'
@@ -10,7 +10,6 @@ import { createClient } from 'redis'
 import {
   createServerE2eRunId,
   resolveServerE2eAuthAdmissionMode,
-  resolveServerE2eAuthAdmissionObligations,
   SERVER_E2E_ADMIN_PASSWORD_ENV,
   SERVER_E2E_ADMIN_USER,
   SERVER_E2E_ADMIN_USER_ENV,
@@ -18,8 +17,6 @@ import {
   SERVER_E2E_API_VERSION_ENV,
   SERVER_E2E_AUTH_ADMISSION_MODE_ENV,
   SERVER_E2E_AUTH_ADMISSION_MODE_INPUT_ENV,
-  SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_ENV,
-  SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_INPUT_ENV,
   SERVER_E2E_BASE_URL_ENV,
   SERVER_E2E_CACHE_PREFIX_ENV,
   SERVER_E2E_DATABASE_NAME_ENV,
@@ -79,10 +76,8 @@ export interface ServerE2EState {
   apiPrefix: string
   apiVersion: string
   opaqueServerIdentifier: string
-  /** 子进程实际生效的 `AUTH_ADMISSION_MODE`（observe / entry / all） */
+  /** 子进程实际生效的 `AUTH_ADMISSION_MODE`（observe / entry / all / default-deny） */
   authAdmissionMode: ServerE2eAuthAdmissionMode
-  /** 子进程实际生效的 `AUTH_ADMISSION_OBLIGATIONS`（K3：legacy / policy） */
-  authAdmissionObligations: ServerE2eAuthAdmissionObligations
   serverPid: number | undefined
   pg: PgConnectionOptions
   redis: RedisConnectionOptions
@@ -209,22 +204,6 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
   const authAdmissionMode = resolveServerE2eAuthAdmissionMode(
     process.env[SERVER_E2E_AUTH_ADMISSION_MODE_INPUT_ENV],
   )
-  const authAdmissionObligations = resolveServerE2eAuthAdmissionObligations(
-    process.env[SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_INPUT_ENV],
-  )
-  // 严格一致性开关（M0b 专用 run）：env-local 里的 AUTH_*_ENFORCE 会覆盖调用方环境，
-  // 所以用 SERVER_E2E_* 输入名在 extra（最后合并）里显式覆盖子进程值。
-  const enforceOverrides: Record<string, string> = {}
-  // eslint-disable-next-line turbo/no-undeclared-env-vars -- M0b 专用 run 的注入开关（只影响测试子进程）
-  const clientEnforceOverride = process.env.SERVER_E2E_AUTH_CLIENT_ENFORCE
-  // eslint-disable-next-line turbo/no-undeclared-env-vars -- 同上
-  const realmEnforceOverride = process.env.SERVER_E2E_AUTH_REALM_ENFORCE
-  if (clientEnforceOverride !== undefined) {
-    enforceOverrides.AUTH_CLIENT_ENFORCE = clientEnforceOverride
-  }
-  if (realmEnforceOverride !== undefined) {
-    enforceOverrides.AUTH_REALM_ENFORCE = realmEnforceOverride
-  }
 
   const pg = buildPgOptions(values)
   const appPg = buildAppRoleOptions(values)
@@ -248,8 +227,7 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
 
   log(
     `run 开始：runId=${runId}，PG 库 "${databaseName}"，Redis 逻辑库待租，` +
-      `AUTH_ADMISSION_MODE=${authAdmissionMode}，` +
-      `AUTH_ADMISSION_OBLIGATIONS=${authAdmissionObligations}，入口 apps/server/${serverEntryHint}`,
+      `AUTH_ADMISSION_MODE=${authAdmissionMode}，入口 apps/server/${serverEntryHint}`,
   )
 
   try {
@@ -299,11 +277,9 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
       // 准入模式显式注入（observe 也显式写，避免 env-local 里的同名值影响测试口径）
       extra: {
         AUTH_ADMISSION_MODE: authAdmissionMode,
-        AUTH_ADMISSION_OBLIGATIONS: authAdmissionObligations,
         // K3.5 抽样：只开本轮子进程的只读指标面（Bearer 保护；token 不落日志）
         METRICS_ENABLED: 'true',
         METRICS_TOKEN: SERVER_E2E_METRICS_TOKEN,
-        ...enforceOverrides,
       },
       base: process.env,
     })
@@ -346,7 +322,6 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
       apiVersion: requireEnvValue(values, 'APP_API_VERSION'),
       opaqueServerIdentifier: requireEnvValue(values, 'APP_NAME'),
       authAdmissionMode,
-      authAdmissionObligations,
       serverPid: partial.processHandle.child.pid,
       pg,
       redis,
@@ -369,7 +344,6 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
     process.env[SERVER_E2E_API_VERSION_ENV] = state.apiVersion
     process.env[SERVER_E2E_OPAQUE_SERVER_ENV] = state.opaqueServerIdentifier
     process.env[SERVER_E2E_AUTH_ADMISSION_MODE_ENV] = state.authAdmissionMode
-    process.env[SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_ENV] = state.authAdmissionObligations
     process.env[SERVER_E2E_SERVER_PID_ENV] = String(state.serverPid ?? '')
 
     log(
@@ -398,7 +372,6 @@ function clearIdentityEnv(): void {
     SERVER_E2E_API_VERSION_ENV,
     SERVER_E2E_OPAQUE_SERVER_ENV,
     SERVER_E2E_AUTH_ADMISSION_MODE_ENV,
-    SERVER_E2E_AUTH_ADMISSION_OBLIGATIONS_ENV,
     SERVER_E2E_SERVER_PID_ENV,
   ]) {
     Reflect.deleteProperty(process.env, key)

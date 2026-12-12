@@ -8,8 +8,7 @@ import {
   Optional,
 } from '@nestjs/common'
 import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { getWalnutAdminCookie, getWalnutAdminDeviceId } from '@walnut-server/cookie'
+import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { WalnutAdminExceptionRiskUnavailable } from '@walnut-server/exceptions/base/406'
 import { SecurityRiskRateService } from '@walnut-server/security/risk/modules/rate.service'
 import { SecurityRiskService } from '@walnut-server/security/risk/risk.service'
@@ -79,18 +78,13 @@ export class WalnutAdminGuardRisk implements CanActivate {
 
     try {
       const userId = request.user?.userId
-      // policy 模式优先 context.device（已验证），否则回落 header（仅评分）；
-      // legacy 模式保持旧分支：只读 DEVICE_ID cookie。
-      const obligationsMode = this.authPolicyService?.getObligationsMode() ?? 'legacy'
+      // 设备事实优先 context.device（已验证），否则回落 header（仅评分）。
       const contextDevice = request.auth?.device ?? null
       const verifiedDeviceId =
         contextDevice !== null && contextDevice.verified === true
           ? contextDevice.deviceId
           : undefined
-      const deviceId =
-        obligationsMode === 'policy'
-          ? (verifiedDeviceId ?? getWalnutAdminDeviceId(request))
-          : getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID) || undefined
+      const deviceId = verifiedDeviceId ?? getWalnutAdminDeviceId(request)
 
       const riskDecision =
         this.authPolicyService === undefined

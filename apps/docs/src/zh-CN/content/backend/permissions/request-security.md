@@ -112,7 +112,7 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
    `x-device-id` header 仅对 `miniapp` / `mobile-app` 生效（浏览器 AT + 裸 header → 40101）；
 1. 会话键存在（否则 40101）；
 2. 会话绝对上限（否则撤销会话并 40123）；
-3. AT 的 `realm` / `ct` 与会话记录一致（`AUTH_CLIENT_ENFORCE` 开启且不是 `share_token` 放行时 40121）；
+3. AT 的 `realm` / `ct` 与会话记录一致（K6 起无条件 enforce；不是 `share_token` 放行时 40121）；
 4. 授权版本 `av`（否则 40120）；
 5. 实时授权快照覆盖（快照缺失或 av 不一致时回退 AT payload）。
 

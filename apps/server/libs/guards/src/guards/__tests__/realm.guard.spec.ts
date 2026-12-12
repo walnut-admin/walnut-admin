@@ -98,10 +98,6 @@ function createGuard(options: {
   metrics?: AuthMetricsService
   /** 准入模式（observe / entry / all / default-deny；默认 observe） */
   mode?: string
-  /** 旧开关 `AUTH_REALM_ENFORCE`（40121 kill switch） */
-  realmEnforced?: boolean
-  /** 旧开关 `AUTH_CLIENT_ENFORCE`（40121 kill switch） */
-  clientEnforced?: boolean
   /** 端策略 status（默认 true；false 走 policy_disabled） */
   policyStatus?: boolean
 }) {
@@ -127,12 +123,6 @@ function createGuard(options: {
     get: (key: string) => {
       if (key === 'auth.admission.mode') {
         return options.mode ?? 'observe'
-      }
-      if (key === 'auth.client.realmEnforce') {
-        return options.realmEnforced === true
-      }
-      if (key === 'auth.client.clientEnforce') {
-        return options.clientEnforced === true
       }
       return undefined
     },
@@ -740,7 +730,7 @@ describe('realm guard（K4 all）：已认证请求 enforce evaluateAccess', () 
     expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([])
   })
 
-  it('身份不一致 + 旧开关全 0 → 只记 would_deny(40121)（kill switch）', async () => {
+  it('身份不一致 + all → 40121（K6：不再有 kill switch）', async () => {
     const { metrics, authMetrics } = createMetrics()
     const { guard, context } = createGuard({
       auth: buildAuth({
@@ -750,32 +740,6 @@ describe('realm guard（K4 all）：已认证请求 enforce evaluateAccess', () 
       }),
       metadata: ADMIN_METADATA,
       mode: 'all',
-      metrics: authMetrics,
-    })
-
-    await expect(guard.canActivate(context)).resolves.toBe(true)
-    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionWouldDeny)).toEqual([
-      expect.objectContaining({ labels: { code: '40121' }, value: 1 }),
-    ])
-    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionObserve)).toEqual([
-      expect.objectContaining({
-        labels: { stage: 'access', reason: 'realm_inconsistent', decision: 'would_deny' },
-        value: 1,
-      }),
-    ])
-  })
-
-  it('身份不一致 + AUTH_REALM_ENFORCE=1 → 40121', async () => {
-    const { metrics, authMetrics } = createMetrics()
-    const { guard, context } = createGuard({
-      auth: buildAuth({
-        clientType: 'admin-desktop',
-        sessionClientType: 'admin-web',
-        consistent: false,
-      }),
-      metadata: ADMIN_METADATA,
-      mode: 'all',
-      realmEnforced: true,
       metrics: authMetrics,
     })
 

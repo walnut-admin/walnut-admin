@@ -174,29 +174,27 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
     expect(await activeRows()).toEqual([before])
   })
 
-  it('P0-C：浏览器自报 miniapp —— 响应体仍不回 refreshToken（按 RT 行 client_type）', async () => {
+  it('P0-C：浏览器自报 miniapp —— K6 起按 40121 拒绝，不轮换也不回 token', async () => {
     const [before] = await activeRows()
     if (before === undefined) throw new Error('active RT row missing')
 
-    // 自报端不改变登录时写下的 RT 行 client_type（admin-web）；响应体判据只看行值。
-    // 走 cookie 通道（浏览器行只认 cookie），声明 miniapp 不改变交付面。
+    // 自报端不改变登录时写下的 RT 行 client_type（admin-web）；K6 起请求声明与
+    // RT 行不一致无条件 40121（share_token 是唯一放行腿），不再进入轮换。
     const res = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
       'x-client-type': 'miniapp',
     })
-    expectOk(res, 'refresh with declared miniapp')
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
+    expect(JSON.stringify(bodyOf(res))).not.toContain('refreshToken')
 
-    const data = bodyOf<{ clientType?: string; refreshToken?: string }>(res).data
-    expect(data.clientType).toBe('admin-web')
-    expect(Object.hasOwn(data, 'refreshToken')).toBe(false)
-
-    const rows: Array<{ client_type: string; jti: string }> = await api.pgDataSource.query(
-      `SELECT client_type, jti FROM auth_refresh_token
-        WHERE user_id = $1 AND device_id = $2 AND revoked = false`,
-      [fixture.userId, api.deviceId],
-    )
-    expect(rows).toHaveLength(1)
+    const rows: Array<{ client_type: string; jti: string; revoked: boolean }> =
+      await api.pgDataSource.query(
+        `SELECT client_type, jti, revoked FROM auth_refresh_token
+        WHERE user_id = $1 AND device_id = $2 ORDER BY created_at DESC`,
+        [fixture.userId, api.deviceId],
+      )
+    expect(rows.filter((row) => row.revoked === false)).toHaveLength(1)
     expect(rows[0]?.client_type).toBe('admin-web')
-    expect(rows[0]?.jti).not.toBe(before.jti)
+    expect(rows[0]?.jti).toBe(before.jti)
   })
 
   it('浏览器 RT 行禁止 body 通道：body.refreshToken（无 cookie）→ 40102', async () => {

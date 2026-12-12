@@ -379,11 +379,11 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
   179346 起这三列与 `auth_refresh_token.realm` / `sys_log_auth.realm` 均有
   `CHECK (realm IN ('admin', 'app'))`，新增域必须同时改迁移。
 - 登录入口绑定：`admin-web` / `admin-desktop` → `admin`；`miniapp` / `mobile-app` → `app`。
-  用户实体上的 `realm` 是权威值：入口与用户 realm 不一致时，`AUTH_REALM_ENFORCE=true`
-  抛 **40121**，关闭（默认）只记 `[AuthRealmObserve]` warn 并继续。
-- **强制开关覆盖存量会话**（2026-12-11）：`validateAccessPayload`（HTTP / WS 共用）与
+  用户实体上的 `realm` 是权威值：入口与用户 realm 不一致时**无条件** 40121（OTP / 账号密码在
+  身份解析点先返回 40137）；K6 起没有观察模式开关。
+- **身份一致性覆盖存量会话**：`validateAccessPayload`（HTTP / WS 共用）与
   `getNewAccessToken` 也会校验 `getRealmByClientType(client_type) === 会话/RT 行 realm`；
-  强制模式下观察期留下的跨域旧会话无法继续用旧 AT / 继续 refresh，只能重新登录。
+  观察期留下的跨域旧会话无法继续用旧 AT / 继续 refresh，只能重新登录。
 - 权限计算按 realm 隔离：`populatedRolesList` 只返回用户 realm 的角色；`getCorePermissions`
   的 root 全量短路与非 root 根节点都只读当前 realm 的菜单。app 用户因此不会进入 admin
   角色轴（即使 junction 里有残留跨域绑定）。
@@ -396,23 +396,22 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
 
 #### 3.6.2 clientType 与请求声明
 
-解析优先级（`resolveClientContext`）：header `x-client-type` → body `clientType` →
-query `clientType` → 默认 `admin-web`。非法值受控 **40099**（不静默降级）。
-登录入口可声明允许集（`assertEndpointClientAllowed`）：OPAQUE / OTP / Google /
-Gitee / GitHub 都只允许 admin-web / admin-desktop，声明外 **40122**；这些入口都会把
-`clientContext` 传给 `generateAuthTokens`（AT `ct` / RT 行 / 会话记录同源）。legacy 的
-`/auth/wechat/*` 只允许 `miniapp`，且 `app.auth.wechat.authEnable=0` 默认关闭，不属于
-当前支持的登录方式。
+解析优先级（`resolveGuardRequestClientType`）：已登录请求以 AT `ct` 为权威；未登录一律
+`admin-web`（header / body / query 的自报值不能降档）。非法 `clientType` 由 RealmGuard 统一
+**40099**（不静默降级）。登录入口的端允许集由 `@RequireClientType` metadata 声明，RealmGuard
+在 `@AuthFlow` 入口执行 **40122**；这些入口都会把 `clientContext` 传给
+`generateAuthTokens`（AT `ct` / RT 行 / 会话记录同源）。legacy 的 `/auth/wechat/*` 只允许
+`miniapp`，且 `app.auth.wechat.authEnable=0` 默认关闭，不属于当前支持的登录方式。
 
 一致性校验（三方）：
 
 - AT claims（`realm`/`ct`）× Redis 会话记录（`realm`/`clientType`）在
-  `JwtAccessTokenStrategy.validate` 比对；不一致时 `AUTH_CLIENT_ENFORCE=true` → **40121**，
-  关闭只记 `[AuthClientObserve]`（旧会话无字段按 admin/admin-web 兼容）。
+  `JwtAccessTokenStrategy.validate` 比对；不一致时**无条件 40121**（K6 删除观察开关；
+  旧会话无字段按 admin/admin-web 兼容）。
 - 账号域一致性：`getRealmByClientType(会话 client_type)` 必须等于会话 realm；不一致时
-  `AUTH_REALM_ENFORCE=true` → **40121**，关闭只记 `[AuthRealmObserve]`。
-- 刷新请求声明的 clientType × RT 行 `client_type`：同上开关，强一致或观察；
-  RT 行的 `client_type` 推导 realm 与行 `realm` 不一致时，`AUTH_REALM_ENFORCE` 单独把关。
+  **无条件 40121**。
+- 刷新请求声明的 clientType × RT 行 `client_type`：shareToken 未放行即 40121；
+  RT 行的 `client_type` 推导 realm 与行 `realm` 不一致同样 40121。
 - RT JWT 只签 `{ jti, sid }`（179346）：端与域**不**进 RT payload，以 RT 行的
   `client_type` / `realm` 为权威；轮换继承旧行的端与绝对上限，不因刷新漂移。
   历史 RT（带 `realm` / `ct`）仍可验签，strategy 只取 `sid` / `jti`。
@@ -530,11 +529,14 @@ socket 主动断开已落地：`AuthSessionService.revokeSession` 发 `AUTH_SESS
 前端（admin）拦截器对 40121/40122/40123/40124 统一 `Signout(false)` 并跳登录页（40124 额外提示
 「RT 重用」）；40123 不再出现「toast 但永不登出」。
 
-`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 默认 `false`（观察模式，接受 `1`/`true`）。
-**`NODE_ENV=production` 必须显式设置这两个开关，否则启动失败**（fail-closed；`AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一临时豁免，需在发布检查清单登记）。切换顺序、判据与回滚见 [认证运维 Runbook](../permissions/runbook.md)。
-`AUTH_REALM_ENFORCE` 同时作用于登录入口、AT 校验（`validateAccessPayload`，HTTP / WS）与
-refresh 轮换 —— 打开后观察期产生的跨域旧会话不能再续；`AUTH_CLIENT_ENFORCE` 只放宽/收紧
-「请求声明 × 会话/RT 行」的端一致性。`AUTH_RT_REUSE_GRACE_SECONDS`、
+K6 起准入只有一个开关 `AUTH_ADMISSION_MODE`（`observe/entry/all/default-deny`）。
+**`NODE_ENV=production` 必须显式设置它，否则启动失败**（fail-closed；
+`AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一临时豁免，需在发布检查清单登记）。生产 `all` /
+`default-deny` 还必须设置 `AUTH_ADMISSION_COVERAGE_MANIFEST`（零缺失清单），否则启动失败。
+切换顺序、判据与回滚见 [认证运维 Runbook](../permissions/runbook.md)。
+身份一致性（登录入口 / AT 校验 / refresh 轮换）与 CAP / Sign / MFA / Device / Risk 义务
+已无第二套开关：前者始终 enforce，后者只由 `AuthPolicyService` 裁决。
+`AUTH_RT_REUSE_GRACE_SECONDS`、
 `AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN` / `AUTH_DEFAULT_ABSOLUTE_TTL_APP`、
 `AUTH_CLIENT_MAX_SESSIONS` / `AUTH_CLIENT_ON_NEW_LOGIN` / `AUTH_CLIENT_REPLACE_SCOPE`
 是策略兜底与调参面。JWT key ring 的 `JWT_*_KID` / `JWT_*_PREVIOUS_KEYS` 默认零配置（kid=`default`），轮换前先显式设置阶段一 kid。
@@ -746,7 +748,7 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   `app-user` 已在 179349 落地；app realm 的手机/邮箱 OTP 已在 B2 落地（`@NativePreAuth` +
   miniapp/mobile-app 入口 + 40137 跨 realm 判定），账号密码见 B4。微信入口是 legacy /
   默认关闭，不是当前登录方式。
-  `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 默认关闭（观察模式）。
+  `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 已删除（K6）；身份一致性始终 enforce。
 - **2026-12-11 安全复审修复**：
   - **P0-C（已修复）**：响应体是否回 RT jti 改按 **RT 行 `client_type`**（`shouldExposeRefreshTokenInBody`）；
     浏览器自报 `x-client-type: miniapp` 只触发观察日志，body 里不会出现 jti。
@@ -756,7 +758,7 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
     后同设备重登一律新 jti / 新行，旧 jti 不会复活。
   - **P1（已修复）**：`POST /app/monitor/user/state` 的已登录声明复用
     `validateAccessPayload`（会话存在 / 绝对上限 / av），撤销后的 AT 心跳返回 401 而非降级匿名。
-  - **P1-4（已修复）**：`AUTH_REALM_ENFORCE` 同时进入 AT 校验与 refresh 轮换（见 §3.6.1）。
+  - **P1-4（已修复）**：`AUTH_REALM_ENFORCE` 同时进入 AT 校验与 refresh 轮换（历史开关，K6 已删除并改为始终 enforce）。
   - **P1-2（已修复）**：高角色/安全用户目标保护收口到 `DataScopeService.assertTargetUserProtected`。
     目标角色含 root/developer 或目标 id 命中 safe user id 时，**仅 root 操作者可通过**；
     非 root（即使数据权限 ALL）改密/清密/锁屏重置/`system/user` update 一律 40105。

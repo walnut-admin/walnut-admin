@@ -5,7 +5,7 @@ import { authRuntimeWarnings, formatAuthRuntimeSummary } from '../utils/auth-run
 /**
  * 启动摘要 `[AuthConfig]`：只打印生效值 + 来源（env / default），可 grep、可对账。
  * 绝不打印任何 secret（AT/RT 签名密钥、OAuth clientSecret、Opaque/加密根都不在摘要面）。
- * prod 未显式设置强制开关时只给 warn，不阻断启动。
+ * K6 后摘要只保留 `admissionMode` 一个准入轴；旧开关 / obligations 已删除。
  */
 describe('auth-runtime-summary：启动摘要纯函数', () => {
   it('未显式设置 → observe(source=default)，数值默认值来自 auth.config', () => {
@@ -14,38 +14,37 @@ describe('auth-runtime-summary：启动摘要纯函数', () => {
     expect(line).toContain('[AuthConfig]')
     expect(line).toContain('nodeEnv=development')
     expect(line).toContain('admissionMode=observe(source=default)')
-    expect(line).toContain('obligations=legacy(source=default)')
-    expect(line).toContain('realmEnforce=observe(source=default)')
-    expect(line).toContain('clientEnforce=observe(source=default)')
+    expect(line).not.toContain('obligations')
+    expect(line).not.toContain('realmEnforce')
+    expect(line).not.toContain('clientEnforce')
     expect(line).toContain('reuseGraceSeconds=10')
     expect(line).toContain('maxSessions=5')
     expect(line).toContain('absoluteTtlAdmin=604800s')
     expect(line).toContain('absoluteTtlApp=2592000s')
   })
 
-  it('显式设置 admission mode / obligations → 摘要打印生效值与来源', () => {
-    const line = formatAuthRuntimeSummary(
-      buildAuthConfig({
-        AUTH_ADMISSION_MODE: 'entry',
-        AUTH_ADMISSION_OBLIGATIONS: 'policy',
-      }),
-      { nodeEnv: 'development' },
-    )
+  it('显式设置 admission mode → 摘要打印生效值与来源', () => {
+    const line = formatAuthRuntimeSummary(buildAuthConfig({ AUTH_ADMISSION_MODE: 'entry' }), {
+      nodeEnv: 'development',
+    })
 
     expect(line).toContain('admissionMode=entry(source=env)')
-    expect(line).toContain('obligations=policy(source=env)')
   })
 
-  it('显式设置 → enforce(source=env) / 显式关闭 → observe(source=env)', () => {
-    const config = buildAuthConfig({
-      AUTH_REALM_ENFORCE: '1',
-      AUTH_CLIENT_ENFORCE: 'false',
-    })
-    const line = formatAuthRuntimeSummary(config, { nodeEnv: 'production' })
+  it('旧开关出现不改变摘要（K6：忽略 + warn 由 main 输出）', () => {
+    const line = formatAuthRuntimeSummary(
+      buildAuthConfig({
+        AUTH_REALM_ENFORCE: '1',
+        AUTH_CLIENT_ENFORCE: '1',
+        AUTH_ADMISSION_OBLIGATIONS: 'policy',
+      }),
+      { nodeEnv: 'production' },
+    )
 
-    expect(line).toContain('realmEnforce=enforce(source=env)')
-    expect(line).toContain('clientEnforce=observe(source=env)')
-    expect(line).toContain('nodeEnv=production')
+    expect(line).toContain('admissionMode=observe(source=default)')
+    expect(line).not.toContain('realmEnforce')
+    expect(line).not.toContain('clientEnforce')
+    expect(line).not.toContain('obligations')
   })
 
   it('不打印任何 secret（OAuth / JWT / 加密根都不出现在摘要里）', () => {
@@ -67,22 +66,16 @@ describe('auth-runtime-summary：启动摘要纯函数', () => {
     expect(line).not.toContain(secret)
   })
 
-  it('prod 未显式设置 → warn 短信（点名两个 env 与 runbook），不阻断启动', () => {
-    const warnings = authRuntimeWarnings(buildAuthConfig({}), { nodeEnv: 'production' })
+  it('prod observe → warn；prod 显式非 observe / dev / stage → 无 warn', () => {
+    expect(
+      authRuntimeWarnings(buildAuthConfig({}), { nodeEnv: 'production' }).join('\n'),
+    ).toContain('AUTH_ADMISSION_MODE=observe')
 
-    expect(warnings).toHaveLength(2)
-    expect(warnings.join('\n')).toContain('AUTH_REALM_ENFORCE')
-    expect(warnings.join('\n')).toContain('AUTH_CLIENT_ENFORCE')
-    expect(warnings.join('\n')).toContain('runbook')
-  })
-
-  it('prod 显式设置 → 无 warn；dev/stage 未设置 → 无 warn', () => {
-    const explicit = buildAuthConfig({
-      AUTH_REALM_ENFORCE: '1',
-      AUTH_CLIENT_ENFORCE: '1',
-    })
-    expect(authRuntimeWarnings(explicit, { nodeEnv: 'production' })).toEqual([])
-
+    expect(
+      authRuntimeWarnings(buildAuthConfig({ AUTH_ADMISSION_MODE: 'default-deny' }), {
+        nodeEnv: 'production',
+      }),
+    ).toEqual([])
     expect(authRuntimeWarnings(buildAuthConfig({}), { nodeEnv: 'development' })).toEqual([])
     expect(authRuntimeWarnings(buildAuthConfig({}), { nodeEnv: 'stage' })).toEqual([])
   })

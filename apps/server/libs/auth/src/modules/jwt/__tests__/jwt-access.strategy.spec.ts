@@ -61,7 +61,6 @@ function createStrategy(
   options: {
     sessionHash?: boolean
     session?: { realm?: string; clientType?: string }
-    realmEnforced?: boolean
     policyStatus?: boolean
     authz?: Partial<IAuthzStub>
     metrics?: AuthMetricsService
@@ -93,22 +92,13 @@ function createStrategy(
       sessionService as never,
       authzService as never,
       {
-        isClientEnforced: () => false,
         isShareTokenAllowed: async () => false,
-        isRealmEnforced: () => options.realmEnforced === true,
         resolve: async (realm: string, clientType: string) => {
           policyChecks.push(`${realm}:${clientType}`)
           return { status: options.policyStatus ?? true }
         },
       } as never,
-      new AuthPolicyService({
-        get: (key: string) =>
-          key === 'auth.client.clientEnforce'
-            ? false
-            : key === 'auth.client.realmEnforce'
-              ? options.realmEnforced === true
-              : undefined,
-      } as never),
+      new AuthPolicyService(),
       createKeyRing(),
       options.metrics,
     ),
@@ -250,33 +240,15 @@ describe('jwt-access.strategy：P0-2 授权版本（撤销窗口）', () => {
   })
 })
 
-describe('jwt-access.strategy：AUTH_REALM_ENFORCE（P1-4）', () => {
-  // 观察期可能落下的跨域会话：入口 admin、声明 miniapp（two 列不一致）
+describe('jwt-access.strategy：身份一致性（K6 起无条件 enforce）', () => {
+  // 观察期可能落下的跨域会话：入口 admin、声明 miniapp（两列不一致）
   const crossRealmSession = { realm: 'admin', clientType: 'miniapp' }
   const crossRealmPayload = { ...BASE_PAYLOAD, realm: 'admin', ct: 'miniapp' }
 
-  it('观察模式（默认）：client_type 推导 realm ≠ 会话 realm → 只告警并放行', async () => {
-    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
-
-    try {
-      const { strategy } = createStrategy({ sessionHash: true, session: crossRealmSession })
-
-      const outcome = await authenticate(strategy, crossRealmPayload)
-
-      expect(outcome.kind).toBe('success')
-      expect(warnSpy.mock.calls.flatMap((call) => call.map(String)).join('\n')).toContain(
-        '[AuthRealmObserve]',
-      )
-    } finally {
-      warnSpy.mockRestore()
-    }
-  })
-
-  it('强制模式：跨域旧会话的 AT → 40121 CLIENT_MISMATCH', async () => {
+  it('跨域旧会话的 AT → 40121 CLIENT_MISMATCH（不再有观察模式）', async () => {
     const { strategy } = createStrategy({
       sessionHash: true,
       session: crossRealmSession,
-      realmEnforced: true,
     })
 
     const outcome = await authenticate(strategy, crossRealmPayload)
@@ -285,11 +257,10 @@ describe('jwt-access.strategy：AUTH_REALM_ENFORCE（P1-4）', () => {
     expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
   })
 
-  it('强制模式下 realm 与 client_type 一致 → 放行', async () => {
+  it('realm 与 client_type 一致 → 放行', async () => {
     const { strategy } = createStrategy({
       sessionHash: true,
       session: { realm: 'app', clientType: 'miniapp' },
-      realmEnforced: true,
     })
 
     const outcome = await authenticate(strategy, {
@@ -699,7 +670,7 @@ describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
     expect(auth.subject).not.toHaveProperty('effectiveRoleNames')
   })
 
-  it('会话端不一致（观察模式）→ 认证仍成功，realmFacts.consistent=false', async () => {
+  it('会话端不一致 → 40121（K6 起无条件），认证事实不写入', async () => {
     const auth = createAuthContext({ requestId: 'req-3', method: 'GET', path: '/spec' })
     const { strategy } = createStrategy({
       sessionHash: true,
@@ -713,14 +684,10 @@ describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
       { auth },
     )
 
-    expect(outcome.kind).toBe('success')
-    expect(auth.stage).toBe('post-auth')
-    expect(auth.subject?.clientType).toBe('admin-desktop')
-    expect(auth.realmFacts).toMatchObject({
-      tokenClientType: 'admin-desktop',
-      sessionClientType: 'admin-web',
-      consistent: false,
-    })
+    expect(outcome.kind).toBe('error')
+    expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
+    expect(auth.subject).toBeNull()
+    expect(auth.realmFacts).toBeNull()
   })
 
   it('没有 req.auth（WS / 纯单测）→ 认证结果不变', async () => {

@@ -128,11 +128,10 @@ export class WalnutAdminGuardDevice implements CanActivate {
     }
 
     const deviceResolution = getWalnutAdminDeviceIdWithSource(request)
-    const hasUser = request.user !== undefined && request.user !== null
     const clientType = resolveGuardRequestClientType(request)
 
-    // Device 义务由 AuthPolicyService 决策（legacy 模式复刻原 require_device 档位；
-    // 策略读取失败 → 要求设备，fail-closed）。
+    // Device 义务由 AuthPolicyService 决策（策略读取失败 → 要求设备，fail-closed）。
+    // DeviceGuard 只注册在 JWT 之前（pre-auth），不读 `request.user`（K6 drift 门禁）。
     const decision =
       this.authPolicyService === undefined
         ? {
@@ -141,8 +140,8 @@ export class WalnutAdminGuardDevice implements CanActivate {
             reason: 'policy_read_failed' as const,
           }
         : await this.authPolicyService.evaluateDevice({
-            stage: hasUser ? 'post-auth' : 'pre-auth',
-            subject: hasUser ? { clientType } : null,
+            stage: 'pre-auth',
+            subject: null,
             declaration: request.auth?.declaration ?? null,
             endpoint: { deviceFree: false },
           })

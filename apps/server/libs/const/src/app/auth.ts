@@ -25,23 +25,3 @@ export function isWalnutAdminAuthAdmissionMode(
     (WalnutAdminConstAppAuthAdmissionModes as readonly string[]).includes(value)
   )
 }
-
-/**
- * 义务决策模式（`AUTH_ADMISSION_OBLIGATIONS`，K3）：`legacy`（默认）保持 K2 的
- * guard 内判定（零行为变化）；`policy` 由 `AuthPolicyService` 统一裁决 CAP / Sign /
- * MFA / Device / Risk。独立开关，**不从 `AUTH_ADMISSION_MODE` / 旧开关推导**。
- */
-export const WalnutAdminConstAppAuthAdmissionObligations = ['legacy', 'policy'] as const
-
-export type IWalnutAdminConstAppAuthAdmissionObligations =
-  (typeof WalnutAdminConstAppAuthAdmissionObligations)[number]
-
-/** 是否受控的义务决策模式（脏值不静默回落；调用方决定默认值） */
-export function isWalnutAdminAuthAdmissionObligations(
-  value: unknown,
-): value is IWalnutAdminConstAppAuthAdmissionObligations {
-  return (
-    typeof value === 'string' &&
-    (WalnutAdminConstAppAuthAdmissionObligations as readonly string[]).includes(value)
-  )
-}

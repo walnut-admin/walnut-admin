@@ -51,27 +51,32 @@ CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动
 
 ## 认证与会话（Auth R1）
 
-两个强制开关与 key ring 的完整操作流程见 [认证运维 Runbook](./permissions/runbook.md)；这里只列键、默认值与生产口径。解析与校验真源是 `apps/server/libs/config/src/modules/auth.config.ts` / `apps/server/libs/config/src/validation.ts`。
+准入开关与 key ring 的完整操作流程见 [认证运维 Runbook](./permissions/runbook.md)；这里只列键、默认值与生产口径。解析与校验真源是 `apps/server/libs/config/src/modules/auth.config.ts` / `apps/server/libs/config/src/validation.ts`。
 
-| key                               | 默认 / 取值                                    | 说明                                                                                   |
-| --------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `AUTH_CLIENT_ENFORCE`             | 未设置 = observe；`0/1` / `true/false`         | AT 的 `ct` × 会话记录、刷新声明 × RT 行不一致时是否 40121                              |
-| `AUTH_REALM_ENFORCE`              | 未设置 = observe；同上                         | 登录入口 realm × 用户实体、AT / RT 的 realm 不一致时是否 40121                         |
-| `AUTH_ALLOW_OBSERVE_IN_PROD`      | 未设置 = 不豁免                                | **仅**观察窗口内临时用；`NODE_ENV=production` 且强制开关未显式设置时，它是唯一启动豁免 |
-| `AUTH_RT_REUSE_GRACE_SECONDS`     | 代码默认 10（秒）                              | 旧 RT 重放宽限：窗口内按并发竞争 40102，窗口外 40124；`0` 表示无宽限                   |
-| `AUTH_CLIENT_MAX_SESSIONS`        | 代码默认 5                                     | `auth_client_policy` 无行时的会话数兜底                                                |
-| `AUTH_CLIENT_ON_NEW_LOGIN`        | 内置策略默认（`reject` / `replace` / `allow`） | 同端新登录策略兜底                                                                     |
-| `AUTH_CLIENT_REPLACE_SCOPE`       | 内置策略默认（`same_client` / `all_clients`）  | `replace` 时的替换范围                                                                 |
-| `AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN` | 代码默认 7 天（秒）                            | admin realm 无策略行时的绝对上限                                                       |
-| `AUTH_DEFAULT_ABSOLUTE_TTL_APP`   | 代码默认 30 天（秒）                           | app realm 无策略行时的绝对上限                                                         |
-| `JWT_ACCESS_TOKEN_KID`            | 未设置 = `default`                             | 当前 AT 签名 key id；轮换时先显式设置阶段一 kid                                        |
-| `JWT_ACCESS_TOKEN_PREVIOUS_KEYS`  | 空                                             | `kid:secret;kid:secret`；只保护**带 kid** 的旧 AT                                      |
-| `JWT_REFRESH_TOKEN_KID`           | 未设置 = `default`                             | 当前 RT 签名 key id（与 AT ring 独立）                                                 |
-| `JWT_REFRESH_TOKEN_PREVIOUS_KEYS` | 空                                             | 同形；RT 的切换前闸是「等满一个 RT TTL + `jwt_kid_missing` 归零」                      |
+| key                                | 默认 / 取值                                          | 说明                                                                                                  |
+| ---------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `AUTH_ADMISSION_MODE`              | 未设置 = `observe`；`observe/entry/all/default-deny` | **唯一**准入开关：路由准入 / default-deny；K6 后不再有旧开关                                          |
+| `AUTH_ADMISSION_COVERAGE_MANIFEST` | 未设置 = 不校验                                      | 生产 `all` / `default-deny` 必须是 `auth-metadata.report.ts` 生成的零缺失清单，否则启动失败           |
+| `AUTH_ALLOW_OBSERVE_IN_PROD`       | 未设置 = 不豁免                                      | **仅**观察窗口内临时用；`NODE_ENV=production` 且 `AUTH_ADMISSION_MODE` 未显式设置时，它是唯一启动豁免 |
+| `AUTH_RT_REUSE_GRACE_SECONDS`      | 代码默认 10（秒）                                    | 旧 RT 重放宽限：窗口内按并发竞争 40102，窗口外 40124；`0` 表示无宽限                                  |
+| `AUTH_CLIENT_MAX_SESSIONS`         | 代码默认 5                                           | `auth_client_policy` 无行时的会话数兜底                                                               |
+| `AUTH_CLIENT_ON_NEW_LOGIN`         | 内置策略默认（`reject` / `replace` / `allow`）       | 同端新登录策略兜底                                                                                    |
+| `AUTH_CLIENT_REPLACE_SCOPE`        | 内置策略默认（`same_client` / `all_clients`）        | `replace` 时的替换范围                                                                                |
+| `AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN`  | 代码默认 7 天（秒）                                  | admin realm 无策略行时的绝对上限                                                                      |
+| `AUTH_DEFAULT_ABSOLUTE_TTL_APP`    | 代码默认 30 天（秒）                                 | app realm 无策略行时的绝对上限                                                                        |
+| `JWT_ACCESS_TOKEN_KID`             | 未设置 = `default`                                   | 当前 AT 签名 key id；轮换时先显式设置阶段一 kid                                                       |
+| `JWT_ACCESS_TOKEN_PREVIOUS_KEYS`   | 空                                                   | `kid:secret;kid:secret`；只保护**带 kid** 的旧 AT                                                     |
+| `JWT_REFRESH_TOKEN_KID`            | 未设置 = `default`                                   | 当前 RT 签名 key id（与 AT ring 独立）                                                                |
+| `JWT_REFRESH_TOKEN_PREVIOUS_KEYS`  | 空                                                   | 同形；RT 的切换前闸是「等满一个 RT TTL + `jwt_kid_missing` 归零」                                     |
+
+> **K6 已删除** `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS`。
+> 部署环境仍设置它们不会启动失败：值被忽略，启动日志打 `[AuthConfig] ... 已废弃` warn。
+> 身份一致性（AT/RT × 会话）与 CAP / Sign / MFA / Device / Risk 义务已是唯一路径，不再有开关。
 
 **生产建议**：
 
-- `NODE_ENV=production` 必须显式设置两个强制开关；未设置会**启动失败**（fail-closed），错误信息点名 env 与 runbook。不要用 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 长期顶替。
+- `NODE_ENV=production` 必须显式设置 `AUTH_ADMISSION_MODE`；未设置会**启动失败**（fail-closed），错误信息点名 env 与 runbook。不要用 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 长期顶替。
+- 生产切到 `all` / `default-deny` 前必须设置 `AUTH_ADMISSION_COVERAGE_MANIFEST`（清单 `totals` 的缺类别 / Public 缺 reason / 类级 Public 未收窄 / socket 未覆盖之和必须为 0），否则启动失败。
 - key ring 阶段一必须显式设置 `*_KID`（否则实际生效是 `default`，`PREVIOUS_KEYS` 要写 `default:<old>`）；先部署 ring 代码、后换 secret。
 - 这些值写在服务器挂载的 `deploy/env/.env.production`（`deploy/docker-compose.yml` bind mount），**不改仓库 `env-encrypted/`**；回滚 = 改回旧值 + 滚动重启（已撤销的会话不会恢复）。
 

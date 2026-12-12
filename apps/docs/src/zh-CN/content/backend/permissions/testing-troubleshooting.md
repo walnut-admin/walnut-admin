@@ -72,7 +72,7 @@ flowchart TD
   H3 -->|反复 40120| H4["查角色/状态是否被高频 bump<br/>看 [AuthzMetrics] staleRate"]
 
   C -->|40121| H5["端不匹配"]
-  H5 --> H6["核对请求 clientType / AT.ct / 会话记录<br/>AUTH_CLIENT_ENFORCE 开启时需换正确的端重新登录"]
+  H5 --> H6["核对请求 clientType / AT.ct / 会话记录<br/>始终 enforce：换正确的端重新登录"]
 
   C -->|40122| H7["端不被允许"]
   H7 --> H8["登录入口白名单不允许该 clientType<br/>OPAQUE / OTP 在 P1-8 前只允许 admin-web / admin-desktop"]
@@ -106,7 +106,7 @@ flowchart TD
 | 登录返回 40103，但用户名密码确认正确 | OPAQUE 是否已有 `user_identity(type=password, purpose=login)`；`AUTH:OPAQUE_STATE` 是否 30 秒过期；OTP 是否走了 `newUserSignup`                         |
 | 刷新一直 40102                       | `auth_refresh_token` 是否有未撤销现役行；`session_id` 与 RT JWT 的 `sid` 是否一致；是否漏回种新 jti；旧 jti 是否已超过 reuse 宽限期（超过应看到 40124） |
 | 刷新返回 40124                       | 旧 jti 在轮换后被重放；该设备会话已被撤销。检查客户端是否多标签/多实例共享了同一 jti，查 `[AuthMetrics] rt_reuse_detected` 与异常 IP                    |
-| 刷新/请求返回 40121                  | 请求声明的 `clientType` 与 RT 行/会话记录不一致；`AUTH_CLIENT_ENFORCE` 开启时拒绝，默认观察模式只打 `[AuthClientObserve]` warn                          |
+| 刷新/请求返回 40121                  | 请求声明的 `clientType` 与 RT 行/会话记录不一致；K6 起无条件拒绝（share_token 是唯一放行腿）                                                            |
 | OPAQUE / OTP 登录返回 40122          | 该端不在入口白名单（P1-8 前仅 `admin-web` / `admin-desktop`）；`miniapp` / `mobile-app` 待 P1-8 端侧登录开放                                            |
 | `GET /auth/sessions` 看不到某会话    | 只列 `revoked=false` 现役行；已登出/被踢/绝对过期的行不在列表；`current` 由本次 AT 的 `sid` 归一化比较                                                  |
 | 按 sid 踢人返回 40401                | sid 不属于当前用户，或已不是现役行；列表接口返回的 `sid` 是 PG uuid 形态，会话键比较时归一化                                                            |

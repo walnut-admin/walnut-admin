@@ -39,7 +39,6 @@ const PAYLOAD = {
 function makeService(
   options: {
     duplicateSignIn?: boolean
-    realmEnforced?: boolean
     absoluteTtlSeconds?: number
     version?: number
     jti?: string
@@ -80,7 +79,6 @@ function makeService(
       status: true,
     })),
     resolveAbsoluteTtlSeconds: vi.fn(async () => options.absoluteTtlSeconds ?? 7 * 24 * 60 * 60),
-    isRealmEnforced: vi.fn(() => options.realmEnforced === true),
   }
 
   const service = new AuthSharedService(
@@ -92,10 +90,7 @@ function makeService(
     { getVersion, setLiveSnapshot } as never,
     clientPolicyService as never,
     { emit: vi.fn() } as never,
-    new AuthPolicyService({
-      get: (key: string) =>
-        key === 'auth.client.realmEnforce' ? options.realmEnforced === true : undefined,
-    } as never),
+    new AuthPolicyService(),
   )
 
   return {
@@ -146,9 +141,8 @@ describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
 
 /**
  * 登录入口的 realm 绑定与端级策略。
- * - `AUTH_REALM_ENFORCE` 开启：入口 realm 与用户实体 realm 不一致 → 40121，
- * 且不得创建会话（不能留半条链）；
- * - 关闭（观察模式）：只告警并继续，AT 的 realm 仍取用户实体（权威值）；
+ * - 入口 realm 与用户实体 realm 不一致 → 40121（K6 起无条件），且不得创建会话；
+ * - 一致时 AT/RT/会话按用户实体 realm 与入口 clientType 落库；
  * - 策略读取与绝对上限进入会话记录 / RT 行。
  */
 describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
@@ -159,8 +153,8 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
     declared: true,
   } as const
 
-  it('aUTH_REALM_ENFORCE 开启：入口 realm 与用户 realm 不一致 → 40121 且不建会话', async () => {
-    const mocks = makeService({ realmEnforced: true })
+  it('入口 realm 与用户 realm 不一致 → 40121 且不建会话', async () => {
+    const mocks = makeService()
 
     await expect(
       mocks.service.generateAuthTokens(
@@ -176,11 +170,11 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
     expect(mocks.applyNewLoginPolicy).not.toHaveBeenCalled()
   })
 
-  it('观察模式（默认）：跨 realm 登录放行，AT/RT/会话仍按用户实体 realm 与入口 clientType 落库', async () => {
+  it('同 realm 登录：AT/RT/会话按用户实体 realm 与入口 clientType 落库', async () => {
     const mocks = makeService()
 
     const result = await mocks.service.generateAuthTokens(
-      { ...PAYLOAD, realm: 'admin' } as never,
+      { ...PAYLOAD, realm: 'app' } as never,
       DEVICE_ID,
       EM,
       undefined,
@@ -195,7 +189,7 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
       DEVICE_ID,
       undefined,
       expect.objectContaining({
-        realm: 'admin',
+        realm: 'app',
         clientType: 'miniapp',
         absoluteExpiresAt: expect.any(Number),
       }),
@@ -203,7 +197,7 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
 
     // AT claims：realm 取用户实体，ct 取入口
     expect(mocks.generateJwtAccessToken).toHaveBeenCalledWith(
-      expect.objectContaining({ realm: 'admin', ct: 'miniapp' }),
+      expect.objectContaining({ realm: 'app', ct: 'miniapp' }),
     )
 
     // RT 行：clientType + realm（绝对上限由策略解析，秒级）
@@ -214,7 +208,7 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
       EM,
       expect.objectContaining({
         clientType: 'miniapp',
-        realm: 'admin',
+        realm: 'app',
         absoluteExpiresAt: expect.any(Date),
       }),
     )

@@ -110,16 +110,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     }
   }
 
-  /** 重新登录入口绑定的 realm 是否强制校验（默认 false = 观察模式） */
-  isRealmEnforced(): boolean {
-    return this.configService.get<boolean>('auth.client.realmEnforce') === true
-  }
-
-  /** AT/RT 的 realm/clientType 与会话记录是否强制一致（默认 false = 观察模式） */
-  isClientEnforced(): boolean {
-    return this.configService.get<boolean>('auth.client.clientEnforce') === true
-  }
-
   /** 旧 jti 重放的宽限期（秒）：窗口内按并发竞争处理（40102），窗口外才判 reuse */
   getReuseGraceSeconds(): number {
     const value = this.configService.get<number>('auth.client.reuseGraceSeconds')

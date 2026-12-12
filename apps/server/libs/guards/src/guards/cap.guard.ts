@@ -42,8 +42,8 @@ export class WalnutAdminGuardCap implements CanActivate {
     private readonly cacheCapService: AppTechCacheCapService,
     private readonly challengeStateService: SecurityRiskChallengeStateService,
     /**
-     * 准入 PDP（K3）：CAP 的「要不要做」由 `evaluateCap` 决策（legacy 模式复刻旧
-     * 端级档位判定；policy 模式追加 native 预认证 / 静态 override）。
+     * 准入 PDP（K3）：CAP 的「要不要做」由 `evaluateCap` 决策
+     * （native 预认证 / 静态 override / 端级档位）。
      * `@Optional` 仅单测/最小上下文；缺失按最严处理（要求 CAP，fail-closed）。
      */
     @Optional()
@@ -64,7 +64,7 @@ export class WalnutAdminGuardCap implements CanActivate {
     ])
 
     // 端点是否匿名可达（`@Public` 组合 JwtFree / JwtOptional）与请求是否带 AT。
-    // 只用于 policy 模式把 admin-mobile 的已认证请求推迟到 post-auth CAP；
+    // 只用于把 admin-mobile 的已认证请求推迟到 post-auth CAP；
     // Public 端点仍按静态 override 判定，不因自报 Authorization 降档。
     const isPublic =
       this.reflector.getAllAndOverride<unknown>(WalnutAdminConstDecoratorAuthMetadataKey.PUBLIC, [
@@ -74,9 +74,9 @@ export class WalnutAdminGuardCap implements CanActivate {
     const authorization = request.headers?.authorization
     const hasAccessToken = typeof authorization === 'string' && authorization !== ''
 
-    // CAP 义务的唯一判定点在 AuthPolicyService（legacy 模式复刻原端级档位行为；
-    // policy 模式追加 native 预认证 / 静态 override）。guard 不再自己解析端策略：
-    // CAP / 设备 / 声明三组事实都由 policy 组合；Postman / @CapFree 也由 decision 表达。
+    // CAP 义务的唯一判定点在 AuthPolicyService（native 预认证 / 静态 override /
+    // 端级档位）。guard 不再自己解析端策略：CAP / 设备 / 声明三组事实都由 policy
+    // 组合；Postman / @CapFree 也由 decision 表达。
     const decision =
       this.authPolicyService === undefined
         ? {

@@ -12,8 +12,6 @@ import { AuthPolicyService } from '../auth-policy.service'
  */
 
 interface IPolicyOptions {
-  /** obligations 模式（默认 policy） */
-  obligations?: string
   /** 按 clientType 覆盖 require_cap / status / require_*/
   overrides?: Partial<
     Record<
@@ -66,12 +64,7 @@ function createPolicy(options: IPolicyOptions = {}): {
   })
 
   const configService = {
-    get: (key: string) =>
-      key === 'auth.admission.obligations'
-        ? (options.obligations ?? 'policy')
-        : key === 'auth.admission.mode'
-          ? 'observe'
-          : undefined,
+    get: (key: string) => (key === 'auth.admission.mode' ? 'observe' : undefined),
   }
 
   const policy = new AuthPolicyService(
@@ -107,18 +100,6 @@ function declaration(clientType: string | null) {
       clientType === null ? Realm.ADMIN : clientType.startsWith('admin') ? Realm.ADMIN : Realm.APP,
   }
 }
-
-describe('auth policy obligations · AUTH_ADMISSION_OBLIGATIONS', () => {
-  it('未装配 / 未设置 / 脏值 → legacy（K3 默认，禁止从 mode 推导）', () => {
-    expect(new AuthPolicyService().getObligationsMode()).toBe('legacy')
-    expect(createPolicy({ obligations: 'legacy' }).policy.getObligationsMode()).toBe('legacy')
-    expect(createPolicy({ obligations: 'everything' }).policy.getObligationsMode()).toBe('legacy')
-  })
-
-  it('显式 policy 原样返回', () => {
-    expect(createPolicy({ obligations: 'policy' }).policy.getObligationsMode()).toBe('policy')
-  })
-})
 
 describe('auth policy obligations · CAP（pre-auth native 四条件）', () => {
   it('admin-web 声明 → 要求 CAP（即使设备已验证）', async () => {
@@ -427,24 +408,6 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
 
     expect(decision.requireCap).toBe(false)
     expect(decision.source).toBe('client-policy')
-  })
-})
-
-describe('auth policy obligations · legacy 零行为', () => {
-  it('legacy：策略读表失败回落内置默认（miniapp require_cap=false）→ 按旧行为跳过 CAP', async () => {
-    const { policy } = createPolicy({ obligations: 'legacy', readFailed: true })
-    const decision = await policy.evaluateCap({
-      stage: 'post-auth',
-      subject: { clientType: ClientType.MINIAPP },
-      declaration: null,
-      deviceVerified: true,
-      endpoint: NO_ENDPOINT,
-      isPostman: false,
-    })
-
-    // policy 模式同一输入会 fail-closed（读取失败仍要 CAP）；legacy 复刻旧 guard。
-    expect(decision.requireCap).toBe(false)
-    expect(decision.source).toBe('legacy-client-policy')
   })
 })
 

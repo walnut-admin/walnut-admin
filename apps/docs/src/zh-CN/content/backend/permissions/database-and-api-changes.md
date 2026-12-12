@@ -399,16 +399,16 @@ erDiagram
 
 ### 3.6 新增错误码 {#new-error-codes}
 
-| 码    | 常量                                         | 语义                                                                                                                   | 客户端处置                       |
-| ----- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| 40099 | `BAD_REQUEST_DATA_ERROR`（既有）             | `clientType` 非法（不在 contract `ClientType` 枚举内）                                                                 | 修正请求参数                     |
-| 40102 | `UNAUTHORIZED_REFRESH_TOKEN_EXPIRED`（既有） | RT 行不存在/已撤销/设备不匹配；轮换旧 jti 在宽限期内也走这里                                                           | 重新登录                         |
-| 40109 | `UNAUTHORIZED_DUPLICATE_AUTH`（既有）        | 默认 `on_new_login=reject`，同 `(user, device, clientType)` 已有现役 RT；或超过 `max_sessions` / 不允许并发            | 先登出或换设备/端                |
-| 40120 | `UNAUTHORIZED_AUTHZ_VERSION_STALE`（P0-2）   | 授权版本落后：角色变更/禁用/软删/改密/全端登出后旧 AT 的 `av` 不再匹配                                                 | 强制刷新或重新登录               |
-| 40121 | `UNAUTHORIZED_CLIENT_MISMATCH`               | token 的 `realm` / `ct` 与会话记录、RT 行或登录入口声明不一致；`AUTH_CLIENT_ENFORCE` / `AUTH_REALM_ENFORCE` 开启时拒绝 | 换正确的端重新登录，不要刷新     |
-| 40122 | `UNAUTHORIZED_CLIENT_NOT_ALLOWED`            | 当前登录入口/端点不允许该 `clientType`；或策略 `status=false`（端被停用）                                              | 换允许的端或联系管理员           |
-| 40123 | `UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED`      | 会话达到绝对期限；滑动 TTL 仍有效也不能续                                                                              | 重新登录                         |
-| 40124 | `UNAUTHORIZED_RT_REUSE_DETECTED`             | 轮换旧 jti 在宽限期外被重放；只撤销该用户该设备该端该会话（`clientType` + `sessionId`）并告警                          | 重新登录；疑似令牌泄露时提示用户 |
+| 码    | 常量                                         | 语义                                                                                                                                   | 客户端处置                       |
+| ----- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| 40099 | `BAD_REQUEST_DATA_ERROR`（既有）             | `clientType` 非法（不在 contract `ClientType` 枚举内）                                                                                 | 修正请求参数                     |
+| 40102 | `UNAUTHORIZED_REFRESH_TOKEN_EXPIRED`（既有） | RT 行不存在/已撤销/设备不匹配；轮换旧 jti 在宽限期内也走这里                                                                           | 重新登录                         |
+| 40109 | `UNAUTHORIZED_DUPLICATE_AUTH`（既有）        | 默认 `on_new_login=reject`，同 `(user, device, clientType)` 已有现役 RT；或超过 `max_sessions` / 不允许并发                            | 先登出或换设备/端                |
+| 40120 | `UNAUTHORIZED_AUTHZ_VERSION_STALE`（P0-2）   | 授权版本落后：角色变更/禁用/软删/改密/全端登出后旧 AT 的 `av` 不再匹配                                                                 | 强制刷新或重新登录               |
+| 40121 | `UNAUTHORIZED_CLIENT_MISMATCH`               | token 的 `realm` / `ct` 与会话记录、RT 行或登录入口声明不一致；K6 起无条件拒绝（owner = JWT 内核 / admission policy / refresh policy） | 换正确的端重新登录，不要刷新     |
+| 40122 | `UNAUTHORIZED_CLIENT_NOT_ALLOWED`            | 当前登录入口/端点不允许该 `clientType`；或策略 `status=false`（端被停用）                                                              | 换允许的端或联系管理员           |
+| 40123 | `UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED`      | 会话达到绝对期限；滑动 TTL 仍有效也不能续                                                                                              | 重新登录                         |
+| 40124 | `UNAUTHORIZED_RT_REUSE_DETECTED`             | 轮换旧 jti 在宽限期外被重放；只撤销该用户该设备该端该会话（`clientType` + `sessionId`）并告警                                          | 重新登录；疑似令牌泄露时提示用户 |
 
 > 完整目录（含 `meta`、可重试性与日志注意）见 [认证与权限错误码目录](./error-codes.md#catalog)；本表只列多端改造新增或受影响的码。
 
@@ -418,7 +418,7 @@ erDiagram
 
 | 令牌 | 字段                            | 类型 / 取值                                                  | 兼容口径                                                                                          | 证据                                                                                     |
 | ---- | ------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| AT   | `realm`                         | `IWalnutAdminRealm`（`admin` / `app`），可选                 | 旧 AT 没有该字段，按 `admin` 处理；与会话记录不一致时受 `AUTH_CLIENT_ENFORCE` 约束                | `packages/platform-any/contract/src/token.ts:16-26`；`access-payload.validator.ts:53-77` |
+| AT   | `realm`                         | `IWalnutAdminRealm`（`admin` / `app`），可选                 | 旧 AT 没有该字段，按 `admin` 处理；与会话记录不一致时**无条件 40121**（K6）                       | `packages/platform-any/contract/src/token.ts:16-26`；`access-payload.validator.ts:53-77` |
 | AT   | `ct`                            | `IWalnutAdminClientType`（contract `ClientType` 联合），可选 | 旧 AT 按 `admin-web`；不一致同上                                                                  | 同上                                                                                     |
 | AT   | `roleMode`                      | `RoleModeType`（`switchable` / `combinable`）                | 用户行值快照；守卫判定改用 effectiveRoleMode（见 [授权](./authorization.md#effective-role-mode)） | `packages/platform-any/contract/src/role.ts`                                             |
 | AT   | `roleNames` / `currentRoleName` | `string[]` / `string`                                        | 允许自定义角色；内置角色用 `Role` 常量比较，不要收窄成 `RoleType`                                 | `packages/platform-any/contract/src/token.ts:7-50`                                       |
@@ -428,27 +428,29 @@ AT 里原本就有的 `sid`（会话 id）、`av`（授权版本）仍是撤销�
 
 ## 4. 开关与默认值 {#switches}
 
-配置读取在 `apps/server/libs/config/src/modules/auth.config.ts:33-49`，策略消费在 `client-policy.service.ts`。
+配置读取在 `apps/server/libs/config/src/modules/auth.config.ts`，策略消费在 `client-policy.service.ts`。
+K6 后准入只有一个开关 `AUTH_ADMISSION_MODE`；旧 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` /
+`AUTH_ADMISSION_OBLIGATIONS` 已删除（出现即忽略 + 启动 warn）。
 
-| 环境变量                          | 配置键                             | 默认值                 | 作用与边界                                                                                                                                                                                |
-| --------------------------------- | ---------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AUTH_REALM_ENFORCE`              | `auth.client.realmEnforce`         | `false`（观察模式）    | 登录入口 realm 与用户实体 realm 不一致时：`true` → 40121；`false` → 只打 `[AuthRealmObserve]` warn 并继续                                                                                 |
-| `AUTH_CLIENT_ENFORCE`             | `auth.client.clientEnforce`        | `false`（观察模式）    | AT claims × 会话记录、刷新声明 × RT 行不一致时：`true` → 40121；`false` → 只打 `[AuthClientObserve]` warn                                                                                 |
-| `AUTH_RT_REUSE_GRACE_SECONDS`     | `auth.client.reuseGraceSeconds`    | `10`                   | 旧 jti 重放的宽限期：窗口内按并发竞争 40102，窗口外判 40124。`0` 合法 = **无宽限**（宽限外立即 40124）；空串 / 负数 / 非数字按配置解析回落 10（负数 / 非数字同时会被启动期 env 校验拒绝） |
-| `AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN` | `auth.client.absoluteTtlAdmin`     | `604800`（7 天）       | 策略行 `absolute_ttl_seconds` 为空时的 admin realm 兜底                                                                                                                                   |
-| `AUTH_DEFAULT_ABSOLUTE_TTL_APP`   | `auth.client.absoluteTtlApp`       | `2592000`（30 天）     | 策略行 `absolute_ttl_seconds` 为空时的 app realm 兜底                                                                                                                                     |
-| `AUTH_CLIENT_MAX_SESSIONS`        | `auth.client.fallbackMaxSessions`  | `5`                    | **仅 DB 无策略行时**的兜底；有行时以行内 `max_sessions` 为准                                                                                                                              |
-| `AUTH_CLIENT_ON_NEW_LOGIN`        | `auth.client.fallbackOnNewLogin`   | 未设置 → `reject`      | **仅 DB 无策略行时**的兜底；合法值 `reject` / `replace` / `allow`，非法值回落到 `reject`                                                                                                  |
-| `AUTH_CLIENT_REPLACE_SCOPE`       | `auth.client.fallbackReplaceScope` | 未设置 → `same_client` | **仅 DB 无策略行时**的兜底；合法值 `same_client` / `all_clients`                                                                                                                          |
+| 环境变量                           | 配置键                             | 默认值                 | 作用与边界                                                                                                                                                                                |
+| ---------------------------------- | ---------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTH_ADMISSION_MODE`              | `auth.admission.mode`              | `observe`              | 路由准入唯一开关：`observe` / `entry` / `all` / `default-deny`；生产必须显式设置（`AUTH_ALLOW_OBSERVE_IN_PROD=1` 仅临时豁免）                                                             |
+| `AUTH_ADMISSION_COVERAGE_MANIFEST` | —                                  | 未设置                 | 生产 `all` / `default-deny` 时必须指向零缺失的 `auth-metadata.report.ts` 清单，否则启动失败                                                                                               |
+| `AUTH_RT_REUSE_GRACE_SECONDS`      | `auth.client.reuseGraceSeconds`    | `10`                   | 旧 jti 重放的宽限期：窗口内按并发竞争 40102，窗口外判 40124。`0` 合法 = **无宽限**（宽限外立即 40124）；空串 / 负数 / 非数字按配置解析回落 10（负数 / 非数字同时会被启动期 env 校验拒绝） |
+| `AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN`  | `auth.client.absoluteTtlAdmin`     | `604800`（7 天）       | 策略行 `absolute_ttl_seconds` 为空时的 admin realm 兜底                                                                                                                                   |
+| `AUTH_DEFAULT_ABSOLUTE_TTL_APP`    | `auth.client.absoluteTtlApp`       | `2592000`（30 天）     | 策略行 `absolute_ttl_seconds` 为空时的 app realm 兜底                                                                                                                                     |
+| `AUTH_CLIENT_MAX_SESSIONS`         | `auth.client.fallbackMaxSessions`  | `5`                    | **仅 DB 无策略行时**的兜底；有行时以行内 `max_sessions` 为准                                                                                                                              |
+| `AUTH_CLIENT_ON_NEW_LOGIN`         | `auth.client.fallbackOnNewLogin`   | 未设置 → `reject`      | **仅 DB 无策略行时**的兜底；合法值 `reject` / `replace` / `allow`，非法值回落到 `reject`                                                                                                  |
+| `AUTH_CLIENT_REPLACE_SCOPE`        | `auth.client.fallbackReplaceScope` | 未设置 → `same_client` | **仅 DB 无策略行时**的兜底；合法值 `same_client` / `all_clients`                                                                                                                          |
 
 策略读取顺序是「进程内缓存（60 秒）→ DB 行 → 内置默认 + env 兜底」；`auth_client_policy` 改一行最多 60 秒生效，无需发版（`client-policy.service.ts:21-22`、`:59-94`）。DB 行存在时，env 的 `AUTH_CLIENT_MAX_SESSIONS` / `ON_NEW_LOGIN` / `REPLACE_SCOPE` 不参与；只有 `absolute_ttl_seconds` 为空时才继续看 `AUTH_DEFAULT_ABSOLUTE_TTL_*`。
 
-**默认观察模式意味着什么**：
+**K6 后的身份一致性语义**：
 
-- realm / clientType 不一致**只告警不拦截**；跨端甚至跨域的令牌在观察窗口内仍可用。两个开关是为「先观察一周、再切强制」准备的滚动发布手段，不是安全边界。
-- 观察模式**不豁免**端点白名单：OPAQUE / OTP 收到 `miniapp` / `mobile-app` 仍直接 40122；策略 `status=false` 仍 40122。
-- 绝对 TTL（40123）与 RT 重用检测（40124）**始终生效**，不受两个观察开关影响。
-- 登录/刷新仍把真实 `realm` / `clientType` 写进 AT claims、RT 行、Redis 会话与审计（RT JWT 自 179346 起只含 `sid` / `jti`）；切强制时不需要数据回填，只需要打开开关并观察 `[AuthRealmObserve]` / `[AuthClientObserve]` 是否清零。
+- realm / clientType 不一致**始终拒绝**（40121）；不再有「观察窗口内跨端/跨域令牌仍可用」的形态。
+- 端点白名单、策略 `status=false` 与 `default-deny` 缺元数据仍产 40122，与准入模式无关。
+- 绝对 TTL（40123）与 RT 重用检测（40124）始终生效。
+- CAP / Sign / MFA / Device / Risk 义务只由 `AuthPolicyService` 裁决；`AUTH_ADMISSION_OBLIGATIONS` 已删除。
 
 ### 4.1 默认注册与 defaultRole 收口（P0-A / P0-B，2026-12-11） {#p0-defaults}
 
@@ -466,20 +468,20 @@ AT 里原本就有的 `sid`（会话 id）、`av`（授权版本）仍是撤销�
 
 ### 5.1 单元测试
 
-| 文件                                                                                                           | 覆盖                                                                                                                                                                        | 仍未覆盖                                                                   |
-| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `apps/server/libs/auth/src/modules/client/__tests__/client-context.spec.ts`                                    | 未声明默认 admin-web、header > body > query、`clientType` 映射、非法值 40099、入口白名单 40122                                                                              | —                                                                          |
-| `apps/server/libs/auth/src/modules/client/__tests__/client-policy.service.spec.ts`                             | DB 行优先、env 兜底、D5 默认、两个开关默认关闭/打开、`share_token`、同 realm 地板、脏数据回落、缓存失效                                                                     | CAP/Risk/Lock 的原生端 deviceId header 路径（未打通）                      |
-| `apps/server/libs/guards/src/guards/__tests__/client-security-profile.spec.ts`                                 | P1-7：Device / Sign / CAP / MFA 按 clientType 消费 `require_*`；未登录自报被忽略；策略读失败按默认档位                                                                      | 原生端 CAP/Risk/Lock 的 deviceId header 路径（未打通）                     |
-| `apps/server/libs/guards/src/authorization/__tests__/{permission-matcher,rbac-authorization.provider}.spec.ts` | P2：精确/通配/AND/OR/orRole/`*` 仅 root；SWITCH effective 收窄（AUTHZ-01）；跨 realm 菜单过滤（AUTHZ-03）；快照缓存                                                         | 外部策略引擎（P2-5 不做）                                                  |
-| `apps/server/libs/auth/src/modules/refresh/shared/__tests__/refresh.reuse.spec.ts`                             | 宽限期外 40124 + 撤销该 `(clientType, sessionId)` 会话（同设备另一端不误踢）、宽限期内 40102、非 rotate 撤销 40102、绝对过期 40123、跨端 40121、`policy.status=false` 40122 | 真实 HTTP 层的 40124（当前只有单测）                                       |
-| `apps/server/libs/auth/src/modules/refresh/shared/__tests__/refresh.policy.spec.ts`                            | `reject` 同/异设备、`replace` same/all_clients、`allow` 同设备让位、`maxSessions` 溢出                                                                                      | 与真实 PG/Redis 的组合（单测是 mock）                                      |
-| `apps/server/libs/auth/src/modules/refresh/shared/__tests__/refresh.shared.service.spec.ts`                    | 同设备重复登录持锁、23505 → 40109、uq_jti 冲突不被误翻译、轮换 em 透传                                                                                                      | 三列唯一索引下的多端并存（由 API spec 覆盖）                               |
-| `apps/server/libs/auth/src/modules/shared/__tests__/shared.service.spec.ts`                                    | `AUTH_REALM_ENFORCE` 40121、观察模式跨 realm 放行并按用户 realm 落库、策略 TTL、`av` 竞态 40120                                                                             | —                                                                          |
-| `apps/server/libs/auth/src/modules/session/__tests__/session-management.service.spec.ts`                       | 列表按 realm/clientType/deviceId 过滤、`current` 标记、hex sid 命中 uuid、非本人 40401、`keepCurrent` 与 legacy 行                                                          | —                                                                          |
-| `apps/server/libs/auth/src/modules/session/__tests__/session.service.spec.ts`                                  | sid 归一、绝对过期删键并抛 40123                                                                                                                                            | —                                                                          |
-| `apps/server/libs/auth/src/modules/jwt/__tests__/jwt-access.strategy.spec.ts`                                  | 会话存在性 40101、`av` 40120、实时快照覆盖、快照 av 不一致回退                                                                                                              | AT claims × 会话记录的 realm/ct 40121（该 spec 只用 admin/admin-web 会话） |
-| `apps/server/libs/auth/src/modules/refresh/__tests__/refresh.strategy.spec.ts`                                 | 旧 RT（带 realm/ct）仍可验签；validate 只返回 `sid` / `jti`（179346）                                                                                                       | 真实 passport 请求管线（单测直接驱动 validate）                            |
+| 文件                                                                                                           | 覆盖                                                                                                                                                                        | 仍未覆盖                                               |
+| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `apps/server/libs/auth/src/modules/client/__tests__/client-context.spec.ts`                                    | 未声明默认 admin-web、header > body > query、`clientType` 映射、非法值 40099、入口白名单 40122                                                                              | —                                                      |
+| `apps/server/libs/auth/src/modules/client/__tests__/client-policy.service.spec.ts`                             | DB 行优先、env 兜底、D5 默认、`share_token`、同 realm 地板、脏数据回落、缓存失效                                                                                            | CAP/Risk/Lock 的原生端 deviceId header 路径（未打通）  |
+| `apps/server/libs/guards/src/guards/__tests__/client-security-profile.spec.ts`                                 | P1-7：Device / Sign / CAP / MFA 按 clientType 消费 `require_*`；未登录自报被忽略；策略读失败按默认档位                                                                      | 原生端 CAP/Risk/Lock 的 deviceId header 路径（未打通） |
+| `apps/server/libs/guards/src/authorization/__tests__/{permission-matcher,rbac-authorization.provider}.spec.ts` | P2：精确/通配/AND/OR/orRole/`*` 仅 root；SWITCH effective 收窄（AUTHZ-01）；跨 realm 菜单过滤（AUTHZ-03）；快照缓存                                                         | 外部策略引擎（P2-5 不做）                              |
+| `apps/server/libs/auth/src/modules/refresh/shared/__tests__/refresh.reuse.spec.ts`                             | 宽限期外 40124 + 撤销该 `(clientType, sessionId)` 会话（同设备另一端不误踢）、宽限期内 40102、非 rotate 撤销 40102、绝对过期 40123、跨端 40121、`policy.status=false` 40122 | 真实 HTTP 层的 40124（当前只有单测）                   |
+| `apps/server/libs/auth/src/modules/refresh/shared/__tests__/refresh.policy.spec.ts`                            | `reject` 同/异设备、`replace` same/all_clients、`allow` 同设备让位、`maxSessions` 溢出                                                                                      | 与真实 PG/Redis 的组合（单测是 mock）                  |
+| `apps/server/libs/auth/src/modules/refresh/shared/__tests__/refresh.shared.service.spec.ts`                    | 同设备重复登录持锁、23505 → 40109、uq_jti 冲突不被误翻译、轮换 em 透传                                                                                                      | 三列唯一索引下的多端并存（由 API spec 覆盖）           |
+| `apps/server/libs/auth/src/modules/shared/__tests__/shared.service.spec.ts`                                    | 跨 realm 登录 40121（K6 起无条件）、同 realm 落库、策略 TTL、`av` 竞态 40120                                                                                                | —                                                      |
+| `apps/server/libs/auth/src/modules/session/__tests__/session-management.service.spec.ts`                       | 列表按 realm/clientType/deviceId 过滤、`current` 标记、hex sid 命中 uuid、非本人 40401、`keepCurrent` 与 legacy 行                                                          | —                                                      |
+| `apps/server/libs/auth/src/modules/session/__tests__/session.service.spec.ts`                                  | sid 归一、绝对过期删键并抛 40123                                                                                                                                            | —                                                      |
+| `apps/server/libs/auth/src/modules/jwt/__tests__/jwt-access.strategy.spec.ts`                                  | 会话存在性 40101、`av` 40120、实时快照覆盖、快照 av 不一致回退、身份不一致 40121                                                                                            | —                                                      |
+| `apps/server/libs/auth/src/modules/refresh/__tests__/refresh.strategy.spec.ts`                                 | 旧 RT（带 realm/ct）仍可验签；validate 只返回 `sid` / `jti`（179346）                                                                                                       | 真实 passport 请求管线（单测直接驱动 validate）        |
 
 > `refresh.reuse.spec.ts` 的测试**标题**仍保留旧措辞「撤设备」；断言已按
 > `(clientType, sessionId)` 收窄，同设备另一端不误踢。测试标题不在本批改动面（代码/测试文件另派），
@@ -554,7 +556,7 @@ Google FedCM 补全（P1-10）。socket 侧由 `AuthSessionService.revokeSession
 **上线与回滚顺序（评估用）**：
 
 1. 迁移执行顺序以 `apps/server/apps/api/migrations/` 的文件名前缀为准：本页详表覆盖内核批次 179343 → 179346（179343 纯新增可空列 + 索引，179344 加列/新表，旧代码插入靠 DEFAULT 兼容，179345 重建唯一索引（大表留维护窗口），179346 去重 + CHECK（会锁表校验约束，同样留窗口））；179347 之后见 §2.4.1 与目录。
-2. 应用上线后先保持 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 关闭，观察 `[AuthRealmObserve]` / `[AuthClientObserve]` 是否清零；再逐个打开开关。
+2. 应用上线后先以 `AUTH_ADMISSION_MODE=observe` 观察 `auth_admission_would_deny_total`；清零后再切 `entry` / `all` / `default-deny`。身份一致性（40121）自 K6 起始终 enforce，不能再用旧开关回滚。
 3. 回滚按**实际已执行迁移的逆序**（内核批次是 179346 → 179345 → 179344 → 179343；179347 之后同理逆序）；179346 的 DOWN 会恢复 `auth_client_policy.realm`（按 client_type 回填）与对应索引，并删除它补的 CHECK；RT JWT claims 的收掉是纯代码变更，旧/新 RT 双向可验签，无需数据回滚。再往前确认没有跨 realm 同名角色（否则 179344 的 DOWN 会失败），并接受 179345 撤销多端现役行、179343 丢 `session_id` 的数据损失。
 
 ## 8. 本次巡检发现的文档与代码不一致 {#audit-findings}

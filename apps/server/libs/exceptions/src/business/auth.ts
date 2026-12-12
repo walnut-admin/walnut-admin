@@ -187,8 +187,8 @@ export class WalnutAdminExceptionAuthzVersionStale extends WalnutAdminExceptionU
  * token 的 realm/clientType 与会话记录 / RT 行 / 端点声明不一致。
  *
  * 触发点：JwtAccessStrategy（AT 的 `realm`/`ct` vs 会话记录）、refresh 链
- * （RT 行 `client_type` vs RT JWT `ct` / 请求声明）。`AUTH_CLIENT_ENFORCE` 关闭时
- * 只观察不拦截（记 warn），开启后抛本异常。
+ * （RT 行 `client_type` vs RT JWT `ct` / 请求声明）。K6 起身份一致性始终
+ * enforce（不再有观察模式开关）。
  */
 export class WalnutAdminExceptionClientMismatch extends WalnutAdminExceptionUnauthorized {
   constructor() {

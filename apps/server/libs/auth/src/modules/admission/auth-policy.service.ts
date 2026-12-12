@@ -1,7 +1,4 @@
-import type {
-  IWalnutAdminConstAppAuthAdmissionMode,
-  IWalnutAdminConstAppAuthAdmissionObligations,
-} from '@walnut-server/const/app/auth'
+import type { IWalnutAdminConstAppAuthAdmissionMode } from '@walnut-server/const/app/auth'
 import type {
   IWalnutAdminClientPolicySource,
   IWalnutAdminClientType,
@@ -10,10 +7,7 @@ import type {
 import type { IWalnutAdminClientPolicyMeta } from '../client/client-policy.service'
 import { Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import {
-  isWalnutAdminAuthAdmissionMode,
-  isWalnutAdminAuthAdmissionObligations,
-} from '@walnut-server/const/app/auth'
+import { isWalnutAdminAuthAdmissionMode } from '@walnut-server/const/app/auth'
 import {
   isWalnutAdminAuthAdmissionOverrideActive,
   resolveWalnutAdminAuthAdmissionOverride,
@@ -97,8 +91,8 @@ export interface IWalnutAdminAuthAccessPolicyInput {
 }
 
 /**
- * AT × 会话身份一致性决策输入。比较与旧开关（`AUTH_CLIENT_ENFORCE` /
- * `AUTH_REALM_ENFORCE`）都收在 policy，JWT / WS / 刷新共用同一份判定。
+ * AT × 会话身份一致性决策输入。比较收在 policy，JWT / WS / 刷新共用同一份判定；
+ * K6 起不一致一律 40121（不再有 kill switch）。
  */
 export interface IWalnutAdminAuthIdentityConsistencyInput {
   tokenRealm: IWalnutAdminRealm
@@ -117,9 +111,6 @@ export interface IWalnutAdminAuthIdentityConsistencyDecision {
   clientMismatch: boolean
   /** 会话 ct 推导的 realm 与会话 realm 不一致 */
   realmMismatch: boolean
-  /** 旧开关打开时才拒绝；关闭 = 观察 */
-  enforceClient: boolean
-  enforceRealm: boolean
 }
 
 /**
@@ -170,7 +161,6 @@ export type WalnutAdminAuthObligationReason =
   | 'allowed'
   | 'endpoint_free'
   | 'postman'
-  | 'legacy_client_policy'
   | 'client_policy'
   | 'client_policy_disabled'
   | 'policy_read_failed'
@@ -209,7 +199,6 @@ export interface IWalnutAdminAuthCapDecision extends IWalnutAdminAuthObligationD
   source:
     | 'endpoint-free'
     | 'postman'
-    | 'legacy-client-policy'
     | 'client-policy'
     | 'native-pre-auth'
     | 'native-pre-auth-defer'
@@ -222,7 +211,7 @@ export interface IWalnutAdminAuthCapDecision extends IWalnutAdminAuthObligationD
 export interface IWalnutAdminAuthSignDecision extends IWalnutAdminAuthObligationDecisionBase {
   requireSign: boolean
   mode: 'anonymous' | 'session'
-  source: 'endpoint-free' | 'postman' | 'legacy-client-policy' | 'client-policy' | 'native-pre-auth'
+  source: 'endpoint-free' | 'postman' | 'client-policy' | 'native-pre-auth'
 }
 
 /** MFA 义务决策：visitor 豁免只看 effective 集合（且 `requireMfa=false`） */
@@ -393,28 +382,10 @@ export class AuthPolicyService {
     return 'observe'
   }
 
-  /** 旧 `AUTH_REALM_ENFORCE`：登录 realm 一致性 / 会话 realm 推导是否强制 */
-  isRealmEnforced(): boolean {
-    return this.configService?.get<boolean>('auth.client.realmEnforce') === true
-  }
-
-  /** 旧 `AUTH_CLIENT_ENFORCE`：AT × 会话 realm/ct 一致性是否强制 */
-  isClientEnforced(): boolean {
-    return this.configService?.get<boolean>('auth.client.clientEnforce') === true
-  }
-
-  /**
-   * 旧开关是否仍强制身份一致性（K4 `all` 不覆盖它们 —— 运维切 0 仍是 kill switch）。
-   * 任一打开就按强制处理；两者都关 = 40121 只观察。
-   */
-  isIdentityConsistencyEnforced(): boolean {
-    return this.isRealmEnforced() || this.isClientEnforced()
-  }
-
   /**
    * 登录身份解析点（OTP / password / wechat 在自动注册之前）：
-   * 用户行 realm × 入口 realm 不一致时抛 40121（B2 的 40137 落地后由这里换码）。
-   * 旧 `AUTH_REALM_ENFORCE` 关闭时只观察（K6 前始终是 kill switch）。
+   * 用户行 realm × 入口 realm 不一致 → 40121（B2 的 40137 落地后由
+   * `assertLoginEntryRealm` 在该处换码）。K6 起无条件 enforce。
    */
   assertLoginIdentity(input: {
     userRealm: IWalnutAdminRealm
@@ -431,19 +402,14 @@ export class AuthPolicyService {
       `entryRealm=${input.entryRealm}, userRealm=${input.userRealm}, ` +
       `clientType=${input.clientType ?? 'undeclared'}`
 
-    if (!this.isRealmEnforced()) {
-      this.logger.warn(`[AuthRealmObserve] ${detail}`)
-      return
-    }
-
-    this.logger.warn(`Login denied by auth.client.realmEnforce: ${detail}`)
+    this.logger.warn(`Login denied by identity consistency: ${detail}`)
     throw new WalnutAdminExceptionClientMismatch()
   }
 
   /**
    * 登录身份解析点（OTP / password 在自动注册之前）：用户行 realm × 入口 realm 不一致
-   * → **40137**（无条件，不看 `AUTH_REALM_ENFORCE`）。本方法是主判定；`assertLoginIdentity`
-   * 只留给 generateAuthTokens 的纵深断言（40121）与 legacy 微信链。
+   * → **40137**（无条件）。本方法是主判定；`assertLoginIdentity` 只留给
+   * generateAuthTokens 的纵深断言（40121）与历史微信链。
    * 日志只打 userId / realm / clientType（受控枚举），不落手机号 / 邮箱原文。
    */
   assertLoginEntryRealm(input: {
@@ -466,8 +432,8 @@ export class AuthPolicyService {
   }
 
   /**
-   * AT × 会话身份一致性（JWT / WS 共用）。比较本身与旧开关判定都在这里，
-   * 调用方只按 `enforceClient` / `enforceRealm` 抛 40121，不再各写一套。
+   * AT × 会话身份一致性（JWT / WS 共用）。比较本身只在这里，调用方按
+   * `clientMismatch` / `realmMismatch` 抛 40121（K6 起无条件 enforce）。
    */
   evaluateIdentityConsistency(
     input: IWalnutAdminAuthIdentityConsistencyInput,
@@ -484,14 +450,12 @@ export class AuthPolicyService {
       derivedRealm,
       clientMismatch,
       realmMismatch,
-      enforceClient: clientMismatch && this.isClientEnforced(),
-      enforceRealm: realmMismatch && this.isRealmEnforced(),
     }
   }
 
   /**
    * 刷新一致性（RT 行权威）。请求声明只在与行不一致且未 shareToken 时参与；
-   * 行 realm 与行 client_type 推导 realm 不一致由旧 `AUTH_REALM_ENFORCE` 控制。
+   * 行 realm 与行 client_type 推导 realm 不一致同样 40121（K6 起无条件 enforce）。
    * 40121 owner 仍是刷新 policy；40102/40123/40124 留在刷新服务。
    */
   evaluateRefresh(
@@ -503,11 +467,7 @@ export class AuthPolicyService {
       !input.shareAllowed
     const realmMismatch = getRealmByClientType(input.rowClientType) !== input.rowRealm
 
-    if (clientMismatch && this.isClientEnforced()) {
-      return { allow: false, code: 40121, clientMismatch, realmMismatch }
-    }
-
-    if (realmMismatch && this.isRealmEnforced()) {
+    if (clientMismatch || realmMismatch) {
       return { allow: false, code: 40121, clientMismatch, realmMismatch }
     }
 
@@ -605,35 +565,12 @@ export class AuthPolicyService {
   }
 
   /**
-   * 义务决策模式（K3）。读取口径：`auth.admission.obligations`。
-   * - 未装配 ConfigService / 未配置 / 脏值 → `legacy`（K3 硬默认，禁止从 mode / 旧开关推导）；
-   * - `legacy`：guard 行为与 K2 及以前完全一致（policy 方法复刻旧分支，供对比）；
-   * - `policy`：guard 消费本服务的 decision（native 预认证 CAP / `@NativePreAuth`）。
-   */
-  getObligationsMode(): IWalnutAdminConstAppAuthAdmissionObligations {
-    const raw = this.configService?.get<string>('auth.admission.obligations')
-    if (isWalnutAdminAuthAdmissionObligations(raw)) {
-      return raw
-    }
-
-    if (raw !== undefined && raw !== null) {
-      this.logger.warn(
-        `[AuthAdmission] unknown AUTH_ADMISSION_OBLIGATIONS='${String(raw)}', fallback=legacy`,
-      )
-    }
-
-    return 'legacy'
-  }
-
-  /**
    * CAP 义务（pre-auth 按声明 / post-auth 按 AT ct）。
-   * legacy 复刻旧 CapGuard 端策略；policy 追加 native 四条件 + 静态 override，
-   * 其余（admin / admin-mobile / 未声明 / 读失败）一律按 admin-web 最严档位。
+   * 追加 native 四条件 + 静态 override；其余（admin / admin-mobile / 未声明 /
+   * 读失败）一律按 admin-web 最严档位。
    * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md §1.5.3
    */
   async evaluateCap(input: IWalnutAdminAuthCapPolicyInput): Promise<IWalnutAdminAuthCapDecision> {
-    const mode = this.getObligationsMode()
-
     if (input.endpoint.capFree) {
       return this.capDecision(false, 'endpoint-free', 'endpoint_free')
     }
@@ -642,39 +579,6 @@ export class AuthPolicyService {
       return this.capDecision(false, 'postman', 'postman')
     }
 
-    if (mode === 'legacy') {
-      const clientType =
-        input.stage === 'post-auth' && input.subject !== null
-          ? input.subject.clientType
-          : DefaultClientType
-      const meta = await this.readPolicyMeta(clientType)
-
-      // legacy 复刻旧 guard：读表失败时 `AuthClientPolicyService` 已回落内置默认，
-      // 旧行为据此判定（零行为变化）；policy 模式才把 readFailed 当 fail-closed。
-      if (meta !== null) {
-        const { policy } = meta.meta
-        if (policy.status && !policy.requireCap) {
-          return this.capDecision(
-            false,
-            'legacy-client-policy',
-            'legacy_client_policy',
-            policyVersionOf(meta.meta),
-          )
-        }
-
-        return this.capDecision(
-          true,
-          'legacy-client-policy',
-          policy.status ? 'client_policy' : 'client_policy_disabled',
-          policyVersionOf(meta.meta),
-        )
-      }
-
-      // 策略服务不可用：旧 guard 同样不跳过（fail-closed）。
-      return this.capDecision(true, 'policy-failure', 'policy_read_failed')
-    }
-
-    // ── policy 模式 ──────────────────────────────────────────────────────────
     const declaredClientType = input.declaration?.clientType ?? null
     const declarationValid = input.declaration?.valid ?? true
     const nativeDeclared =
@@ -824,8 +728,8 @@ export class AuthPolicyService {
   }
 
   /**
-   * Sign 义务：`@SignFree` / Postman 跳过；policy 模式下 `@NativePreAuth` 的
-   * native 登录入口 pre-auth 免签，登录后 native 仍要 `mode=session`（signKey）。
+   * Sign 义务：`@SignFree` / Postman 跳过；`@NativePreAuth` 的 native 登录入口
+   * pre-auth 免签，登录后 native 仍要 `mode=session`（signKey）。
    * 策略读失败不跳过（fail-closed）。
    */
   async evaluateSign(
@@ -839,37 +743,7 @@ export class AuthPolicyService {
       return this.signDecision(false, 'postman', 'postman')
     }
 
-    const mode = this.getObligationsMode()
-
-    if (mode === 'legacy') {
-      const clientType =
-        input.stage === 'post-auth' && input.subject !== null
-          ? input.subject.clientType
-          : DefaultClientType
-      const meta = await this.readPolicyMeta(clientType)
-
-      // legacy 复刻旧 guard：读表失败时按 `AuthClientPolicyService` 的内置默认
-      // 判定（零行为变化）；policy 模式才把 readFailed 当 fail-closed。
-      if (meta !== null && meta.meta.policy.status && !meta.meta.policy.requireSign) {
-        return this.signDecision(
-          false,
-          'legacy-client-policy',
-          'legacy_client_policy',
-          isBrowserClientType(clientType) ? 'anonymous' : 'session',
-          policyVersionOf(meta.meta),
-        )
-      }
-
-      return this.signDecision(
-        true,
-        'legacy-client-policy',
-        'allowed',
-        isBrowserClientType(clientType) ? 'anonymous' : 'session',
-        meta === null ? undefined : policyVersionOf(meta.meta),
-      )
-    }
-
-    // policy 模式：native 登录入口按 @NativePreAuth 免签（只对非浏览器声明端）。
+    // native 登录入口按 @NativePreAuth 免签（只对非浏览器声明端）。
     if (
       input.stage === 'pre-auth' &&
       input.endpoint.nativePreAuth &&

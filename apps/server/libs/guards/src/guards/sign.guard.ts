@@ -104,9 +104,8 @@ export class WalnutAdminGuardSign implements CanActivate {
       [context.getHandler(), context.getClass()],
     )
 
-    // Sign 义务由 AuthPolicyService 决策（legacy 模式复刻原 require_sign 档位 +
-    // 原 @SignFree / Postman 跳过；policy 模式追加 `@NativePreAuth` 登录入口免签；
-    // 读失败不跳过）。guard 不再自己解析端策略。
+    // Sign 义务由 AuthPolicyService 决策（原 @SignFree / Postman 跳过 +
+    // `@NativePreAuth` 登录入口免签；读失败不跳过）。guard 不再自己解析端策略。
     const clientType = resolveGuardRequestClientType(req)
     const hasUser = req.user !== undefined && req.user !== null
 

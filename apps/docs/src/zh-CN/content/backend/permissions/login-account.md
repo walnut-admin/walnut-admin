@@ -35,7 +35,7 @@
 | 缓存 | `AUTH:USER:VERSION:<userId>` / `AUTH:USER:AUTHZ:<userId>:<av>`                                         | 授权版本与用户级授权快照，登录时初始化                                                                                                                                                                                           |
 | 缓存 | `SYSTEM:DEVICE:<deviceId>`                                                                             | 设备行缓存；登录前必须先完成设备登记                                                                                                                                                                                             |
 
-> **登录没有 `realm` 入参**。服务端只接受 `clientType`（header `x-client-type` → body `clientType` → query → 默认 `admin-web`），realm 由 `clientType` 映射推导（`admin-web` / `admin-desktop` → `admin`，`miniapp` / `mobile-app` → `app`）。用户实体上的 realm 是签发时的权威值；**OTP 登录在身份解析点（自动注册之前）无条件比较入口 realm × 用户 realm，不一致 → 40137**（`AUTH_REALM_ENFORCE` 只控制 `generateAuthTokens` 里 40121 的纵深断言）。app realm 的自动注册在 `newUserSignup=1` 时建号并授予 `app-user`（SELF、零菜单）；identity 存在但 user 缺失 → 50001。OTP 入口放行 `admin-web` / `admin-desktop` / `miniapp` / `mobile-app`；app 账号密码见 B4。
+> **登录没有 `realm` 入参**。服务端只接受 `clientType`（header `x-client-type` → body `clientType` → query → 默认 `admin-web`），realm 由 `clientType` 映射推导（`admin-web` / `admin-desktop` → `admin`，`miniapp` / `mobile-app` → `app`）。用户实体上的 realm 是签发时的权威值；**OTP 登录在身份解析点（自动注册之前）无条件比较入口 realm × 用户 realm，不一致 → 40137**（`generateAuthTokens` 的 40121 纵深断言同样无条件 enforce；K6 起无观察开关）。app realm 的自动注册在 `newUserSignup=1` 时建号并授予 `app-user`（SELF、零菜单）；identity 存在但 user 缺失 → 50001。OTP 入口放行 `admin-web` / `admin-desktop` / `miniapp` / `mobile-app`；app 账号密码见 B4。
 
 ## 3. 接口清单 {#endpoints}
 
@@ -114,9 +114,9 @@ sequenceDiagram
       else 身份有效
         CH->>A: generateAuthTokens(..., clientContext)
         A->>A: realm 绑定：用户实体 realm 为权威
-        alt 入口 realm 与用户 realm 不一致且 AUTH_REALM_ENFORCE=on
-          A-->>C: 40121 CLIENT_MISMATCH
-        else 通过（默认观察模式只告警）
+        alt 入口 realm 与用户 realm 不一致
+          A-->>C: 40121 CLIENT_MISMATCH（K6 起无条件）
+        else 通过
           A->>CP: resolve(userRealm, clientType)（DB 优先，60s 缓存）
           CP-->>A: policy（TTL / 并发 / on_new_login / require_*）
           A->>A: applyNewLoginPolicy（reject/replace/allow）
@@ -169,7 +169,7 @@ sequenceDiagram
 | 40605 | 设备不可接受                  | 登录前没有合法 `DEVICE_ID` cookie / `x-device-id` header                                                                                                           |
 | 40667 | 风控不可用                    | 凭据面 fail-close 清单中的登录/刷新/握手端点无法完成风险评估                                                                                                       |
 | 40120 | 授权版本落后                  | 登录签发 AT 期间角色/状态变更；`generateAuthTokens` 会删刚建会话并拒绝                                                                                             |
-| 40121 | 端不匹配                      | 登录入口 realm 与用户 realm 不一致；`AUTH_REALM_ENFORCE` 开启时拒绝，默认观察模式只告警                                                                            |
+| 40121 | 端不匹配                      | 登录入口 realm 与用户 realm 不一致（K6 起无条件拒绝；OTP / 账号密码先返回 40137）                                                                                  |
 | 40122 | 端不被允许                    | 登录入口白名单不允许该 `clientType`（OPAQUE / OTP / Google / Gitee / GitHub 收到 `miniapp` / `mobile-app`）                                                        |
 
 ## 6. 测试覆盖 {#tests}

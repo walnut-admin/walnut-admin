@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer'
 import {
   WalnutAdminExceptionAccessTokenExpired,
   WalnutAdminExceptionAuthzVersionStale,
+  WalnutAdminExceptionClientMismatch,
   WalnutAdminExceptionClientNotAllowed,
 } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
@@ -37,8 +38,6 @@ const DEVICE = { deviceId: 'device-1', source: 'cookie' as const }
 interface IDepsOptions {
   session?: Record<string, unknown> | null
   shareToken?: boolean
-  clientEnforced?: boolean
-  realmEnforced?: boolean
   policyStatus?: boolean
   versionCurrent?: boolean
   snapshot?: Record<string, unknown> | null
@@ -62,25 +61,16 @@ function createDeps(options: IDepsOptions = {}) {
       getLiveSnapshot: async () => options.snapshot ?? null,
     },
     clientPolicyService: {
-      isClientEnforced: () => options.clientEnforced ?? false,
       isShareTokenAllowed: async () => {
         calls.share += 1
         return options.shareToken ?? false
       },
-      isRealmEnforced: () => options.realmEnforced ?? false,
       resolve: async () => {
         calls.resolve += 1
         return { status: options.policyStatus ?? true }
       },
     },
-    authPolicyService: new AuthPolicyService({
-      get: (key: string) =>
-        key === 'auth.client.clientEnforce'
-          ? (options.clientEnforced ?? false)
-          : key === 'auth.client.realmEnforce'
-            ? (options.realmEnforced ?? false)
-            : undefined,
-    } as never),
+    authPolicyService: new AuthPolicyService(),
     onFacts: (value: IAccessPayloadFacts) => facts.push(value),
   }
 
@@ -127,14 +117,14 @@ describe('access-payload.validator facts：一致 / 缺省兼容', () => {
 })
 
 describe('access-payload.validator facts：shareToken 只放宽 ct（I6）', () => {
-  it('同 realm / ct 不一致 / shareToken=false → consistent=false，仍放行（观察模式）', async () => {
+  it('同 realm / ct 不一致 / shareToken=false → 40121，无 facts', async () => {
     const { deps, facts, calls } = createDeps()
 
     const payload = { ...BASE_PAYLOAD, realm: 'admin' as const, ct: 'admin-desktop' as const }
-    const result = await validateAccessPayload(payload, DEVICE, deps)
-
-    expect(result).toBe(payload)
-    expect(facts[0]?.realmFacts.consistent).toBe(false)
+    await expect(validateAccessPayload(payload, DEVICE, deps)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionClientMismatch,
+    )
+    expect(facts).toEqual([])
     expect(calls.share).toBe(1)
   })
 
@@ -147,16 +137,17 @@ describe('access-payload.validator facts：shareToken 只放宽 ct（I6）', () 
     expect(facts[0]?.realmFacts.consistent).toBe(true)
   })
 
-  it('跨 realm / shareToken=true → consistent=false，且不读 shareToken 策略（跨域不放宽）', async () => {
+  it('跨 realm / shareToken=true → 40121，且不读 shareToken 策略（跨域不放宽）', async () => {
     const { deps, facts, calls } = createDeps({
       shareToken: true,
       session: { realm: 'admin', clientType: 'admin-web' },
     })
 
     const payload = { ...BASE_PAYLOAD, realm: 'app' as const, ct: 'miniapp' as const }
-    await validateAccessPayload(payload, DEVICE, deps)
-
-    expect(facts[0]?.realmFacts.consistent).toBe(false)
+    await expect(validateAccessPayload(payload, DEVICE, deps)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionClientMismatch,
+    )
+    expect(facts).toEqual([])
     expect(calls.share).toBe(0)
   })
 })

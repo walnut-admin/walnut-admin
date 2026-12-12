@@ -1,7 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, randomUUID } from 'node:crypto'
-import * as process from 'node:process'
 import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { ClientType } from '@walnut/contract'
@@ -20,8 +19,7 @@ import { generateNonce } from '../helpers/sign-handshake'
  * 无 cookie OTP 登录（app realm）→ `/security/sign/miniapp/key` 取 per-session signKey →
  * native HMAC 访问受保护端点。反例：用 admin-mobile 的 UA 签名必须 40122（通道 UA 不串用）。
  *
- * 显式打开 `AUTH_ADMISSION_OBLIGATIONS=policy`：OTP 登录入口的 `@NativePreAuth` 免签只在
- * policy 模式生效（与 otp.app-realm.api-spec 同口径）。
+ * OTP 登录入口的 `@NativePreAuth` 免签由 policy 唯一裁决（K6 起无模式开关）。
  */
 describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey）', () => {
   const EMAIL_SETTING_KEY = 'app.auth.email'
@@ -41,8 +39,6 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
     sid: string
   } | null = null
   let signKey: { signKey: string; signKeyId: string } | null = null
-
-  const previousObligations = process.env.AUTH_ADMISSION_OBLIGATIONS
 
   function emailSetting(): string {
     return JSON.stringify({
@@ -121,8 +117,6 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
   }
 
   beforeAll(async () => {
-    process.env.AUTH_ADMISSION_OBLIGATIONS = 'policy'
-
     app = await createApiApp()
     client = await WalnutApiClient.create(app)
     verifyCodeService = app.get(AppTechCacheVerifyCodeService)
@@ -166,12 +160,6 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
       ])
 
       await app.close()
-    }
-
-    if (previousObligations === undefined) {
-      delete process.env.AUTH_ADMISSION_OBLIGATIONS
-    } else {
-      process.env.AUTH_ADMISSION_OBLIGATIONS = previousObligations
     }
   })
 

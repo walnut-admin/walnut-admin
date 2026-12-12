@@ -51,17 +51,10 @@ function createGuard(options: { capFree?: boolean; readFailed?: boolean }): Waln
     version: 0,
   }))
 
-  const policy = new AuthPolicyService(
-    {
-      get: (key: string) =>
-        key === 'auth.admission.obligations'
-          ? 'policy'
-          : key === 'auth.admission.mode'
-            ? 'observe'
-            : undefined,
-    } as never,
-    { resolveWithMeta, resolveByClientType: vi.fn() } as never,
-  )
+  const policy = new AuthPolicyService(undefined, {
+    resolveWithMeta,
+    resolveByClientType: vi.fn(),
+  } as never)
 
   return new WalnutAdminGuardCap(
     { getAllAndOverride: () => options.capFree ?? false } as never,

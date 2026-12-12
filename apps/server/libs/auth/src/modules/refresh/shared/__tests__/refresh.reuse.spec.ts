@@ -21,7 +21,7 @@ import { AuthRefreshSharedService } from '../refresh.shared.service'
  * - 旧 jti（revoked + reason=rotate）在**宽限期外**重放 = reuse detection：
  * 撤销该设备全部会话 + 40124；宽限期内（并发刷新/多标签竞争）= 40102。
  * - `absolute_expires_at` 到点 → 40123（滑动 TTL 不能再续）。
- * - 请求声明的 clientType 与 RT 行不一致：强制开关开启 → 40121，关闭只观察。
+ * - 请求声明的 clientType 与 RT 行不一致：K6 起一律 40121（share_token 是唯一放行腿）。
  * MFA verify 链只持 AT —— `getNewAccessToken` /
  * `getTokenByJti` 通过可选的调用者 userId/deviceId 绑定 RT 行归属；不一致 40102 且
  * **不触发任何撤销副作用**；legacy `session_id IS NULL` 行不接受 MFA 轮换。
@@ -60,8 +60,6 @@ function makeService(
   options: {
     record?: AuthRefreshTokenEntity | null
     successor?: AuthRefreshTokenEntity | null
-    clientEnforced?: boolean
-    realmEnforced?: boolean
     graceSeconds?: number
     shareToken?: boolean
     policyStatus?: boolean
@@ -104,8 +102,6 @@ function makeService(
   }
   const clientPolicyService = {
     getReuseGraceSeconds: () => options.graceSeconds ?? 10,
-    isClientEnforced: () => options.clientEnforced === true,
-    isRealmEnforced: () => options.realmEnforced === true,
     isShareTokenAllowed: async () => options.shareToken === true,
     resolve: async () => ({ status: options.policyStatus ?? true }),
     resolveAbsoluteTtlSeconds: async () => 3600,
@@ -143,14 +139,7 @@ function makeService(
     { getVersion: async () => 0, setLiveSnapshot: async () => undefined } as never,
     clientPolicyService as never,
     { emit: (...args: unknown[]) => emits.push(args) } as never,
-    new AuthPolicyService({
-      get: (key: string) =>
-        key === 'auth.client.clientEnforce'
-          ? options.clientEnforced === true
-          : key === 'auth.client.realmEnforce'
-            ? options.realmEnforced === true
-            : undefined,
-    } as never),
+    new AuthPolicyService(),
     options.metrics,
   )
 
@@ -294,10 +283,9 @@ describe('authRefreshSharedService.getTokenByJti：RT-01 调用者绑定', () =>
 })
 
 describe('authRefreshSharedService.getNewAccessToken：P1-2 跨端混用 / P1-6 绝对上限', () => {
-  it('请求声明 clientType 与 RT 行不一致 + AUTH_CLIENT_ENFORCE → 40121', async () => {
+  it('请求声明 clientType 与 RT 行不一致 → 40121（K6 起无条件）', async () => {
     const { service } = makeService({
       record: row({ clientType: 'admin-web' }),
-      clientEnforced: true,
     })
 
     const em = {} as EntityManager
@@ -311,20 +299,6 @@ describe('authRefreshSharedService.getNewAccessToken：P1-2 跨端混用 / P1-6 
       expect(error).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
       expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
     }
-  })
-
-  it('观察模式（默认）：声明不一致只告警，继续走后续校验', async () => {
-    const { service } = makeService({
-      record: row({ clientType: 'admin-web', absoluteExpiresAt: new Date(0) }),
-      clientEnforced: false,
-    })
-
-    // 绝对上限已过 → 走到 40123，证明 client mismatch 没提前拦截
-    await expect(
-      service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager, {
-        clientType: 'miniapp',
-      }),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionSessionAbsoluteExpired)
   })
 
   it('事务内遇到已撤销轮换旧行（宽限期内）→ 40102（不由事务内补写撤销）', async () => {
@@ -341,16 +315,15 @@ describe('authRefreshSharedService.getNewAccessToken：P1-2 跨端混用 / P1-6 
 })
 
 /**
- * `AUTH_REALM_ENFORCE` 不能只在登录入口生效：观察期可能落下 `realm=admin` +
- * `client_type=miniapp` 的跨域会话；开关打开后这类旧 RT 行必须不能再续 AT。
+ * 跨域旧行的 RT 续期：K6 起身份一致性无条件 enforce，行 realm 与
+ * client_type 推导 realm 不一致必须拒绝。
  */
-describe('authRefreshSharedService.getNewAccessToken：AUTH_REALM_ENFORCE', () => {
+describe('authRefreshSharedService.getNewAccessToken：跨域旧行', () => {
   const crossRealmRow = row({ realm: 'admin', clientType: 'miniapp' })
 
-  it('强制模式：行 realm 与 client_type 推导 realm 不一致 → 40121，不轮换', async () => {
+  it('行 realm 与 client_type 推导 realm 不一致 → 40121，不轮换', async () => {
     const { service, saves, creates } = makeService({
       record: crossRealmRow,
-      realmEnforced: true,
     })
 
     try {
@@ -363,19 +336,6 @@ describe('authRefreshSharedService.getNewAccessToken：AUTH_REALM_ENFORCE', () =
 
     expect(saves).toEqual([])
     expect(creates).toEqual([])
-  })
-
-  it('观察模式（默认）：跨域旧行只告警，轮换照常并透出行 client_type', async () => {
-    const { service, creates } = makeService({
-      record: crossRealmRow,
-      realmEnforced: false,
-    })
-
-    await expect(
-      service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager),
-    ).resolves.toEqual({ accessToken: 'new-at', jti: 'jti-new', clientType: 'miniapp' })
-
-    expect(creates[0]?.[0]).toMatchObject({ clientType: 'miniapp', realm: 'admin' })
   })
 })
 
@@ -479,7 +439,10 @@ describe('authRefreshSharedService.getNewAccessToken：RT-01 MFA 调用者绑定
 
 describe('authRefreshSharedService.getNewAccessToken：P1 端策略停用', () => {
   it('policy.status=false → 40122（旧 RT 不能刷到绝对上限）', async () => {
-    const { service } = makeService({ record: row({ clientType: 'miniapp' }), policyStatus: false })
+    const { service } = makeService({
+      record: row({ realm: 'app', clientType: 'miniapp' }),
+      policyStatus: false,
+    })
 
     try {
       await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
@@ -640,21 +603,12 @@ describe('authRefreshSharedService：reuse detection 撤销范围跨端（问题
       { getVersion: async () => 0, setLiveSnapshot: async () => undefined } as never,
       {
         getReuseGraceSeconds: () => 10,
-        isClientEnforced: () => false,
-        isRealmEnforced: () => false,
         isShareTokenAllowed: async () => false,
         resolve: async () => ({ status: true }),
         resolveAbsoluteTtlSeconds: async () => 3600,
       } as never,
       { emit: () => undefined } as never,
-      new AuthPolicyService({
-        get: (key: string) =>
-          key === 'auth.client.clientEnforce'
-            ? false
-            : key === 'auth.client.realmEnforce'
-              ? false
-              : undefined,
-      } as never),
+      new AuthPolicyService(),
     )
 
     return { service, rows, sessions, updateCalls, revokeCalls, clientTypeRevokeCalls }

@@ -100,7 +100,6 @@ function makeService(active: AuthRefreshTokenEntity[], all: AuthRefreshTokenEnti
   }
   const clientPolicyService = {
     getReuseGraceSeconds: () => 10,
-    isClientEnforced: () => false,
     isShareTokenAllowed: async () => false,
   }
 

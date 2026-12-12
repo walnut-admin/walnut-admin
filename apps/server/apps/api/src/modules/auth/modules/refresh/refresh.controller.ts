@@ -87,7 +87,8 @@ export class AuthRefreshController {
     @Req() req: IWalnutAdminExpressRequest,
   ) {
     // 刷新一致性由 AuthPolicyService.evaluateRefresh + RT 行权威判定；
-    // 请求声明只作为**传输事实**传入（不再在 controller 手写 realm/client 比较）。
+    // 只有**显式声明**的 clientType 才参与比较（未声明 = 以 RT 行为准，不回落
+    // admin-web 误伤 admin-desktop / native 刷新）。不再在 controller 手写比较。
     const clientContext = resolveClientTransportFacts(req)
 
     // 响应体是否回 jti 只看 **RT 行的 client_type**（服务端权威值）—— 浏览器即使
@@ -97,7 +98,7 @@ export class AuthRefreshController {
       jti: newJti,
       clientType: rowClientType,
     } = await this.authRefreshSharedService.getNewAccessToken(jti, deviceId, req.RT.sid, ctx.em, {
-      clientType: clientContext.clientType,
+      clientType: clientContext.declared ? clientContext.clientType : undefined,
     })
 
     // set refresh token jti to cookie

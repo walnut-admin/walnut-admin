@@ -2,7 +2,6 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, randomUUID } from 'node:crypto'
-import * as process from 'node:process'
 import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
@@ -22,8 +21,7 @@ import { generateNonce } from '../../helpers/sign-handshake'
  *
  * 覆盖：无 cookie 原生客户端（只带 `x-client-type` + `x-device-id`）、send → 真实 Redis
  * 验证码 → verify 换发 app AT/RT、跨 realm 40137、admin OTP 零回归、限流矩阵、审计摘要。
- * 本 spec 显式打开 `AUTH_ADMISSION_OBLIGATIONS=policy`（K3 默认 legacy）：`@NativePreAuth`
- * 与 CapGuard native 策略只在 policy 模式生效。
+ * `@NativePreAuth` 与 CapGuard native 策略由 policy 唯一裁决（K6 起无模式开关）。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md
  */
 
@@ -82,7 +80,6 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     sessionKey: string
   } | null = null
 
-  const previousObligations = process.env.AUTH_ADMISSION_OBLIGATIONS
   const seed8 = randomUUID().slice(0, 8)
   const createdUserIds: string[] = []
 
@@ -90,8 +87,6 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
   const adminEmail = `otp-admin-${seed8}@example.com`
 
   beforeAll(async () => {
-    process.env.AUTH_ADMISSION_OBLIGATIONS = 'policy'
-
     app = await createApiApp()
     native = await WalnutApiClient.create(app)
     adminClient = await WalnutApiClient.create(app)
@@ -139,12 +134,6 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
       ])
 
       await app.close()
-    }
-
-    if (previousObligations === undefined) {
-      delete process.env.AUTH_ADMISSION_OBLIGATIONS
-    } else {
-      process.env.AUTH_ADMISSION_OBLIGATIONS = previousObligations
     }
   })
 

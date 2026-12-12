@@ -3,16 +3,12 @@ import type { IWalnutAuthConfig } from '../modules/auth.config'
 /**
  * 启动日志 `[AuthConfig]` 的唯一格式化入口。
  * 只输出生效值 + 来源（env / default），不输出任何 secret；入参的其它字段一律不读。
- * 生产未显式设置开关时只发 warn（不阻断启动），warn 行点名 env 与 runbook。
+ * K6 后摘要只保留 `admissionMode` 一个准入轴：旧开关 / obligations 已删除。
  */
 
 export interface IAuthRuntimeSummaryOptions {
   /** `NODE_ENV`（仅用于摘要与 prod warn 判据） */
   nodeEnv?: string | undefined
-}
-
-function modeLabel(enabled: boolean): 'enforce' | 'observe' {
-  return enabled ? 'enforce' : 'observe'
 }
 
 function sourceLabel(explicit: boolean): 'env' | 'default' {
@@ -34,9 +30,6 @@ export function formatAuthRuntimeSummary(
   return (
     `[AuthConfig] nodeEnv=${options.nodeEnv ?? 'unknown'} ` +
     `admissionMode=${admission.mode}(source=${sourceLabel(admission.explicit)}) ` +
-    `obligations=${admission.obligations}(source=${sourceLabel(admission.obligationsExplicit)}) ` +
-    `realmEnforce=${modeLabel(client.realmEnforce)}(source=${sourceLabel(client.realmEnforceExplicit)}) ` +
-    `clientEnforce=${modeLabel(client.clientEnforce)}(source=${sourceLabel(client.clientEnforceExplicit)}) ` +
     `reuseGraceSeconds=${client.reuseGraceSeconds} ` +
     `maxSessions=${client.fallbackMaxSessions} ` +
     `absoluteTtlAdmin=${client.absoluteTtlAdmin}s ` +
@@ -44,7 +37,11 @@ export function formatAuthRuntimeSummary(
   )
 }
 
-/** prod 未显式设置开关时的 warn 行（不含 secret；不阻断启动） */
+/**
+ * prod 观察模式的 warn 行（不含 secret；不阻断启动）。
+ * `assertAuthObserveAllowedInProd` 已保证生产必须显式设置 mode（或显式豁免），
+ * 这里的 warn 用于让「生产仍处于 observe」在日志里持续可见。
+ */
 export function authRuntimeWarnings(
   config: IWalnutAuthConfig,
   options: IAuthRuntimeSummaryOptions = {},
@@ -53,22 +50,12 @@ export function authRuntimeWarnings(
     return []
   }
 
-  const warnings: string[] = []
-  const client = config.client
-
-  if (!client.realmEnforceExplicit) {
-    warnings.push(
-      '[AuthConfig] AUTH_REALM_ENFORCE 未显式设置：当前按观察模式运行。' +
-        '生产应按上线 / 回滚 runbook 显式设置 0 或 1（观察窗口结束后切 1，回滚改回 0）。',
-    )
+  if (config.admission.mode !== 'observe') {
+    return []
   }
 
-  if (!client.clientEnforceExplicit) {
-    warnings.push(
-      '[AuthConfig] AUTH_CLIENT_ENFORCE 未显式设置：当前按观察模式运行。' +
-        '生产应按上线 / 回滚 runbook 显式设置 0 或 1（确认 [AuthClientObserve] 干净后再切 1）。',
-    )
-  }
-
-  return warnings
+  return [
+    '[AuthConfig] AUTH_ADMISSION_MODE=observe：生产当前处于观察模式。' +
+      '观察窗口结束后应切到 entry / all / default-deny；紧急回滚可回到 observe。',
+  ]
 }

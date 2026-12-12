@@ -66,7 +66,7 @@ flowchart LR
 
 三条容易踩错的规则：
 
-- **没有 `realm` 登录入参**。realm 由 `clientType` 映射推导（`admin-web` / `admin-desktop` → `admin`，`miniapp` / `mobile-app` → `app`），登录链只接受 `clientType`。唯一的 realm 入参是 `GET /auth/sessions?realm=` 的过滤条件。用户实体上的 realm 是签发时的权威值，入口 realm 不一致时由 `AUTH_REALM_ENFORCE` 决定拒绝（40121）还是只告警。
+- **没有 `realm` 登录入参**。realm 由 `clientType` 映射推导（`admin-web` / `admin-desktop` → `admin`，`miniapp` / `mobile-app` → `app`），登录链只接受 `clientType`。唯一的 realm 入参是 `GET /auth/sessions?realm=` 的过滤条件。用户实体上的 realm 是签发时的权威值，入口 realm 不一致时**无条件 40121**（OTP / 账号密码在身份解析点先 40137；K6 起无观察开关）。
 - **`clientType` 是客户端自报，但闸门用服务端签发的值**。登录入参非法值受控 40099；AT 的 `ct` 由服务端签发，Guard 在未登录请求上**忽略**客户端声明并按 `admin-web`（最严档位）处理，防止匿名请求自报 `admin-desktop` 选到更宽松的 CAP/签名档位。
 - **`deviceId` 不能由客户端指纹派生**。形态不合法 (`d1_` + 32 hex) 一律 40605，客户端走 `POST /system/device/initial` 自愈。
 

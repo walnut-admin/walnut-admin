@@ -19,8 +19,8 @@ import { AuthMetricsService } from '@walnut-server/observability'
  * - 非法声明（`valid=false` 且有原始串）是 malformed request：无论 admission mode /
  *   是否已登录一律先 40099（K4 删除 controller 预解析后本 guard 是唯一 owner）。
  * - 匿名 `@AuthFlow('login')` 入口：K2 起由本 guard 执行 40122（observe 不回滚既有校验）。
- * - 已认证访问：`all`（及 K5 的 `default-deny`）执行 `evaluateAccess`；40121 仍受旧开关
- *   kill switch 约束（切 0 只记 would_deny），40122 由端点 metadata 产生。只读 `req.auth`。
+ * - 已认证访问：`all`（及 K5 的 `default-deny`）执行 `evaluateAccess`；40121 身份一致性
+ *   在 JWT 层始终 enforce（K6 删除旧 kill switch），40122 由端点 metadata 产生。只读 `req.auth`。
  * - `all` 缺元数据只记 `metadata_missing` 放行；`default-deny` 才 40122（K5）。
  */
 @Injectable()
@@ -87,16 +87,6 @@ export class WalnutAdminGuardRealm implements CanActivate {
     if (!decision.allow && (enforceEntry || enforceAccess)) {
       // 40101 仍归 JWT 内核（缺会话 / 缺 sid）；RealmGuard 不接管，只记录观察。
       if (enforceAccess && decision.code === 40101) {
-        this.recordDecision(stage, decision.reason, decision, auth.requestId)
-        return true
-      }
-
-      // 旧开关是真 kill switch：all/default-deny 不覆盖身份一致性开关。
-      if (
-        enforceAccess &&
-        decision.code === 40121 &&
-        !this.authPolicyService.isIdentityConsistencyEnforced()
-      ) {
         this.recordDecision(stage, decision.reason, decision, auth.requestId)
         return true
       }
@@ -173,8 +163,8 @@ export class WalnutAdminGuardRealm implements CanActivate {
     }
 
     if (code === 40121) {
-      // K4：RealmGuard 只在新模式下对「身份不一致 / realm facts」抛 40121；
-      // 旧开关 kill switch 已在 canActivate 里拦截（切 0 只记录）。
+      // 40121 owner 是 admission policy / JWT 内核；RealmGuard 只在 all/default-deny
+      // 下把 evaluateAccess 的 40121 映射成受控异常（K6 后无条件 enforce）。
       return new WalnutAdminExceptionClientMismatch()
     }
 

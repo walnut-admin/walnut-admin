@@ -30,8 +30,6 @@ function makeService(
   } = {},
 ) {
   const config: IConfigValues = {
-    'auth.client.realmEnforce': false,
-    'auth.client.clientEnforce': false,
     'auth.client.reuseGraceSeconds': 10,
     ...options.config,
   }
@@ -394,20 +392,11 @@ describe('authClientPolicyService：绝对上限（D5）与开关', () => {
     ).resolves.toBe(30 * 24 * 60 * 60)
   })
 
-  it('两个强制开关默认关闭（观察模式），配置后生效', () => {
-    expect(makeService().isRealmEnforced()).toBe(false)
-    expect(makeService().isClientEnforced()).toBe(false)
+  it('reuse 宽限期默认 10 秒，配置后生效', () => {
+    expect(makeService().getReuseGraceSeconds()).toBe(10)
 
-    const on = makeService({
-      config: {
-        'auth.client.realmEnforce': true,
-        'auth.client.clientEnforce': true,
-        'auth.client.reuseGraceSeconds': 30,
-      },
-    })
-    expect(on.isRealmEnforced()).toBe(true)
-    expect(on.isClientEnforced()).toBe(true)
-    expect(on.getReuseGraceSeconds()).toBe(30)
+    const custom = makeService({ config: { 'auth.client.reuseGraceSeconds': 30 } })
+    expect(custom.getReuseGraceSeconds()).toBe(30)
   })
 
   it('share_token：默认 false；行内 true 时允许跨端共享（仅该端）', async () => {
@@ -532,8 +521,6 @@ describe('authClientPolicyService.resolve：R3-B0 缓存指标', () => {
     const configService = {
       get: (key: string) =>
         ({
-          'auth.client.realmEnforce': false,
-          'auth.client.clientEnforce': false,
           'auth.client.reuseGraceSeconds': 10,
         })[key],
     }

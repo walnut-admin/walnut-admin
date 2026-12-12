@@ -1,7 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
-import * as process from 'node:process'
 import { AuthRefreshSharedService } from '@walnut-server/auth'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { ClientType } from '@walnut/contract'
@@ -15,24 +14,20 @@ import { createApiApp } from '../helpers/create-api-app'
  * K3/M0b · 无 cookie 原生登出（真实 HTTP 全链）：`POST /auth/signout` 只带 RT + 声明 +
  * `x-device-id`，无 cookie / CAP token → 200 且 RT 行 revoked（CAP 跳过来自静态
  * override，不是 DeviceFree 被当成已验证）；miniapp 与 admin-mobile 同权。
- * 本 spec 显式打开 `AUTH_ADMISSION_OBLIGATIONS=policy`（K3 默认 legacy）。
+ * K6 起义务决策只有 policy 一种形态，无需显式打开模式开关。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md K3
  */
 
-describe('K3 无 cookie signout（AUTH_ADMISSION_OBLIGATIONS=policy）', () => {
+describe('K3 无 cookie signout（policy 唯一形态）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
   let fixture: WalnutRootUserFixture | null = null
-  const previousObligations = process.env.AUTH_ADMISSION_OBLIGATIONS
 
   const seed8 = randomUUID().slice(0, 8)
   const createdJtis: string[] = []
   let deviceId = ''
 
   beforeAll(async () => {
-    // ConfigModule 的 auth 命名空间是惰性求值（registerAs 工厂），这里写入对本次 app 生效
-    process.env.AUTH_ADMISSION_OBLIGATIONS = 'policy'
-
     app = await createApiApp()
     api = await WalnutApiClient.create(app)
     fixture = await registerRootUserFixture(app, api.pgDataSource, `signout-native-${seed8}`)
@@ -48,12 +43,6 @@ describe('K3 无 cookie signout（AUTH_ADMISSION_OBLIGATIONS=policy）', () => {
     }
 
     await app.close()
-
-    if (previousObligations === undefined) {
-      delete process.env.AUTH_ADMISSION_OBLIGATIONS
-    } else {
-      process.env.AUTH_ADMISSION_OBLIGATIONS = previousObligations
-    }
   })
 
   /** 造一条 native RT 行（等价于 app 端登录的存储形态），返回 jti */

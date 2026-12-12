@@ -273,25 +273,17 @@ describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安
       status: true,
     }))
 
-    const policy = new AuthPolicyService(
-      {
-        get: (key: string) =>
-          key === 'auth.admission.obligations'
-            ? 'legacy'
-            : key === 'auth.admission.mode'
-              ? 'observe'
-              : undefined,
-      } as never,
-      {
-        resolveByClientType,
-        resolveWithMeta: vi.fn(async (clientType: string) => ({
-          policy: await resolveByClientType(clientType),
-          readFailed: false,
-          source: 'default',
-          version: 0,
-        })),
-      } as never,
-    )
+    const resolveWithMeta = vi.fn(async (clientType: string) => ({
+      policy: await resolveByClientType(clientType),
+      readFailed: false,
+      source: 'default',
+      version: 0,
+    }))
+
+    const policy = new AuthPolicyService(undefined, {
+      resolveByClientType,
+      resolveWithMeta,
+    } as never)
 
     const guard = new WalnutAdminGuardCap(
       { getAllAndOverride: () => false } as never,
@@ -306,11 +298,11 @@ describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安
       policy,
     )
 
-    return { guard, resolveByClientType }
+    return { guard, resolveByClientType, resolveWithMeta }
   }
 
   it('伪造 x-client-type: admin-desktop 的匿名 login/otp 请求仍按 admin-web 档位被 CAP 拦截（40116）', async () => {
-    const { guard, resolveByClientType } = createGuardWithPolicy()
+    const { guard, resolveWithMeta } = createGuardWithPolicy()
 
     const request = {
       isPostman: false,
@@ -339,6 +331,6 @@ describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安
     )
 
     // 档位解析必须用默认端，而不是攻击者自报的 admin-desktop
-    expect(resolveByClientType).toHaveBeenCalledExactlyOnceWith(ClientType.ADMIN_WEB)
+    expect(resolveWithMeta).toHaveBeenCalledExactlyOnceWith(ClientType.ADMIN_WEB)
   })
 })

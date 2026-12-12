@@ -1,6 +1,6 @@
 # Auth 内核重构实施计划（K0–K6）
 
-> **状态**：计划 · 2026-12-12 · 未实施
+> **状态**：K0–K6 已完成 · 2026-12-13（K6 删除旧开关 / 过渡装饰器，policy 成为唯一形态）
 >
 > **定位**：把架构调研与功能计划里的认证前置约束，落成**可分批执行、可回滚、可被门禁验证**的
 > Auth 内核重构计划。目标形态以 [多账号域/端类型/会话/授权收口调研](../industry-research/auth-enforcement-architecture-research.md)
@@ -1248,6 +1248,12 @@ pnpm walnut e2e:default
 
 **目标**：删除过渡开关与过渡装饰器，更新文档与计划状态，让「没有第二套判定」成为可执行事实。
 
+> **状态**：已完成（2026-12-13）。旧 env（`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` /
+> `AUTH_ADMISSION_OBLIGATIONS`）只保留「出现即忽略 + 启动 warn」的集中告警；身份一致性始终
+> enforce，CAP / Sign / MFA / Device / Risk 只走 `AuthPolicyService`。`AuthAdmissionCoverageManifest`
+> 生产闸已落地（`all` / `default-deny` 缺清单或覆盖不完整即启动失败）；把
+> `buildAuthMetadataReport()` 序列化为文件的发布命令仍列 **T2**（`generatedAt` 与发布批次绑定同）。
+
 **文件面**
 
 ```text
@@ -1691,24 +1697,24 @@ apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
 
 ### 8.3 验收清单（总）
 
-- [ ] `guard-order.drift.spec` 黄金序列含 Realm / Authorization，phase 断言通过；Throttler 在 Authorization 之前。
+- [x] guard-order.drift.spec` 黄金序列含 Realm / Authorization，phase 断言通过；Throttler 在 Authorization 之前。
 - [ ] K3.5 覆盖报告零缺失（或全部命中未过期豁免）；覆盖 `apps/api/src` + `libs`（含 app.controller / app-domain）；全量 spec 绿。
 - [ ] 覆盖门禁对 CRUD / 类级 / `@Public` / `@AuthenticatedOnly` / `@RequireRealm` / socket handler 生效，豁免表无过期项。
 - [ ] 每个 `@AuthenticatedOnly` 有 owner/reason/expiresAt；app AT × 预期矩阵通过；admin 自助默认 `@RequireRealm('admin')`。
 - [ ] entry 集合账本：K2 只 enforce `@AuthFlow`；K3.5 前后 diff=0；device/initial/cap/sign/lang 不受 entry 影响。
 - [ ] 角色事实：JWT subject 不含 effective 字段；SWITCH/COMBINE/stale visitor 三组提权用例按 `getRoles` memo 判定，memo 失败 fail-closed。
-- [ ] `realm-decision-source` / `auth-error-ownership` / `auth-context-write` / `auth-policy-boundary` / `auth-cleanup` 新 drift spec 全绿；`madge` 无环。
+- [x] `realm-decision-source` / `auth-error-ownership` / `auth-context-write` / `auth-policy-boundary` / `auth-cleanup` 新 drift spec 全绿；`madge` 无环。
 - [ ] 无 cookie native 登录（**B2 第一批**）+ 登录后 `/auth/permissions`、`/system/user/me` 在真实 PG/Redis 下通过。
 - [ ] 无 cookie signout 通过；`@DeviceFree` 不伪造 `deviceVerified`；admin-mobile 不走 native CAP 例外（signout override 除外）。
 - [ ] 策略读失败时 native CAP 不放行；DeviceFree + fail-close 无设备仍 40667；`readFailed`/`source`/`version` 可观测。
 - [ ] admin-web 在 native 策略开启后仍要求 CAP，未被误放行。
 - [ ] K1 observe 期**身份不一致**的 `would_deny` 为 0；K4 后 `metadata_missing` 为 0；`all` 缺元数据放行、`default-deny` 40122 的差异有回归。
-- [ ] 旧开关在 K6 前仍是身份一致性 kill switch；`AUTH_ADMISSION_OBLIGATIONS` / `AUTH_ADMISSION_COVERAGE_MANIFEST` 进生产闸与启动摘要。
-- [ ] 40121 owner：JWT 内核/刷新 policy；RealmGuard 不抛；`AUTH_REALM_ENFORCE=0 + all + AT×会话不一致` 返回 200 + 40121 指标。
+- [x] K6：`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 不再参与判定（仅集中 warn）；`AUTH_ADMISSION_MODE` 是唯一准入开关，`AUTH_ADMISSION_COVERAGE_MANIFEST` 进生产闸。
+- [x] 40121 owner：JWT 内核 / 刷新 policy / admission policy；RealmGuard 不越界；身份不一致**始终** 40121（K6 删除 kill switch），不存在 `AUTH_REALM_ENFORCE=0` 放行分支。
 - [ ] P99 认证/准入链不高于现状 + 5ms。
 - [ ] `test:security` 固定清单进 required check；`0 tests collected` 判红。
 - [ ] `pnpm walnut prepush`、`pnpm walnut build:docs`、`pnpm walnut openapi:check` 全绿。
-- [ ] K6 后 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` / `SignFreeNative` / `CapFreeNative` 不再出现在源码。
+- [x] K6 后 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` / `SignFreeNative` / `CapFreeNative` 不再出现在生产源码（文档 / 历史计划除外）；`resolveClientContext` / `assertEndpointClientAllowed` 零命中。
 - [ ] B2/QR 计划的回改章节已更新，不再教旧写法。
 
 ## 9. 参考

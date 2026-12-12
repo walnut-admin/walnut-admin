@@ -114,7 +114,7 @@ export async function performHttpOpaqueLoginWithClient(
 /**
  * 用服务端 AT secret 重签一枚 claims 被改过的 AT（签名合法、会话记录不变）。
  *
- * 用途：`validateAccessPayload` 的 AT claims × 会话记录一致性判定（AUTH_CLIENT_ENFORCE）。
+ * 用途：`validateAccessPayload` 的 AT claims × 会话记录一致性判定（K6 起始终 40121）。
  * 直接改字符串的 payload 无法伪造签名，所以走 JwtService 的真实签名腿。
  */
 export async function resignAccessToken(

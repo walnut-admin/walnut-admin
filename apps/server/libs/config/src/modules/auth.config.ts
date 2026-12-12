@@ -1,14 +1,7 @@
-import type {
-  IWalnutAdminConstAppAuthAdmissionMode,
-  IWalnutAdminConstAppAuthAdmissionObligations,
-} from '@walnut-server/const/app/auth'
+import type { IWalnutAdminConstAppAuthAdmissionMode } from '@walnut-server/const/app/auth'
 import * as process from 'node:process'
 import { registerAs } from '@nestjs/config'
-import {
-  readAuthAdmissionMode,
-  readAuthAdmissionObligations,
-  readAuthEnforceFlag,
-} from '../utils/auth-enforce'
+import { readAuthAdmissionMode } from '../utils/auth-enforce'
 
 function readNumber(value: string | undefined, fallback: number): number {
   // 空串 / 纯空白 = 未配置（dotenv 的空键形态），必须回落默认值：
@@ -59,29 +52,16 @@ export interface IWalnutAuthConfig {
     summaryPrivateKey: string | undefined
   }
   /**
-   * 路由准入模式（K2）。`observe` 是默认；`entry` 只在显式设置时生效；
-   * `all` / `default-deny` 先解析、留给 K4 / K5 enforce。
+   * 路由准入模式（K6 唯一真源）：`observe` 是默认；`entry` / `all` /
+   * `default-deny` 在显式设置时生效。CAP / Sign / MFA / Device / Risk 义务
+   * 始终由 `AuthPolicyService` 裁决，不再有第二套模式开关。
    */
   admission: {
     mode: IWalnutAdminConstAppAuthAdmissionMode
-    /** 是否由 env 显式设置（`mode` 的来源判据；不做旧开关推导） */
-    explicit: boolean
-    /**
-     * 义务决策模式（K3）：`legacy` 保持 guard 内判定（默认）；`policy` 由
-     * `AuthPolicyService` 统一裁决 CAP / Sign / MFA / Device / Risk。
-     * 独立开关，**不从 `mode` / 两个旧开关推导**。
-     */
-    obligations: IWalnutAdminConstAppAuthAdmissionObligations
     /** 是否由 env 显式设置（启动摘要 source=env/default 的判据） */
-    obligationsExplicit: boolean
+    explicit: boolean
   }
   client: {
-    realmEnforce: boolean
-    /** 是否由 env 显式设置（启动摘要 source=env/default 的判据） */
-    realmEnforceExplicit: boolean
-    clientEnforce: boolean
-    /** 是否由 env 显式设置（启动摘要 source=env/default 的判据） */
-    clientEnforceExplicit: boolean
     reuseGraceSeconds: number
     fallbackMaxSessions: number
     fallbackOnNewLogin: string | undefined
@@ -105,24 +85,13 @@ export interface IWalnutAuthConfig {
 export function buildAuthConfig(
   env: Record<string, string | undefined> = process.env,
 ): IWalnutAuthConfig {
-  // 两个强制开关的解析口径唯一：0/1/true/false（大小写不敏感），脏值抛错。
-  // 未设置 = observe；显式 0/false 也是 observe，但 explicit=true（启动摘要可见来源）。
-  const realmEnforce = readAuthEnforceFlag(env.AUTH_REALM_ENFORCE, 'AUTH_REALM_ENFORCE')
-  const clientEnforce = readAuthEnforceFlag(env.AUTH_CLIENT_ENFORCE, 'AUTH_CLIENT_ENFORCE')
-  // K2：默认 observe；只有显式设置才生效，且**不从两个旧开关推导** mode。
+  // K6：AUTH_ADMISSION_MODE 是唯一准入开关；旧 env 已删除，不在这里读取。
   const admission = readAuthAdmissionMode(env.AUTH_ADMISSION_MODE, 'AUTH_ADMISSION_MODE')
-  // K3：义务决策模式，默认 legacy；脏值在启动期抛错；与 mode / 旧开关完全独立。
-  const obligations = readAuthAdmissionObligations(
-    env.AUTH_ADMISSION_OBLIGATIONS,
-    'AUTH_ADMISSION_OBLIGATIONS',
-  )
 
   return {
     admission: {
       mode: admission.mode,
       explicit: admission.explicit,
-      obligations: obligations.mode,
-      obligationsExplicit: obligations.explicit,
     },
     github: {
       clientId: env.AUTH_GITHUB_CLIENTID,
@@ -158,15 +127,9 @@ export function buildAuthConfig(
       summaryPrivateKey: readOptionalString(env.DESKTOP_SUMMARY_PRIVATE_KEY),
     },
     /**
-     * 多端内核。两个强制开关默认**关闭**（观察模式）：
-     * 关闭时 realm/clientType 不一致只记 warn 不拦截，便于先观察一周再切强制。
-     * `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 接受 '1' / 'true'。
+     * 多端内核。身份一致性（realm / clientType）始终 enforce，不再有 kill switch。
      */
     client: {
-      realmEnforce: realmEnforce.enabled,
-      realmEnforceExplicit: realmEnforce.explicit,
-      clientEnforce: clientEnforce.enabled,
-      clientEnforceExplicit: clientEnforce.explicit,
       /** 旧 jti 重放的判定宽限期（秒）：并发刷新 / 多标签竞争在窗口内仍按 40102；0 = 无宽限 */
       reuseGraceSeconds: readNumber(env.AUTH_RT_REUSE_GRACE_SECONDS, 10),
       /** DB 无策略行时的 env 兜底（不改代码即可切「拒绝 / 替换 / 共享」） */

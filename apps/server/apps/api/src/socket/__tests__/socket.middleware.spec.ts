@@ -121,9 +121,7 @@ function createMiddleware(
       getLiveSnapshot: vi.fn(async () => null),
     } as never,
     {
-      isClientEnforced: () => false,
       isShareTokenAllowed: async () => false,
-      isRealmEnforced: () => false,
       resolve: async () => ({ status: true }),
     } as never,
     new AuthPolicyService(),

@@ -26,11 +26,8 @@ import { isBrowserClientType } from '@walnut/contract'
 export interface IAccessPayloadValidatorDeps {
   authSessionService: Pick<AuthSessionService, 'getAuthSessionRecord' | 'revokeSession'>
   cacheAuthzService: Pick<AppTechCacheAuthzService, 'isVersionCurrent' | 'getLiveSnapshot'>
-  clientPolicyService: Pick<
-    AuthClientPolicyService,
-    'isClientEnforced' | 'isShareTokenAllowed' | 'isRealmEnforced' | 'resolve'
-  >
-  /** K4：身份一致性比较与旧开关判定统一由 admission policy 提供 */
+  clientPolicyService: Pick<AuthClientPolicyService, 'isShareTokenAllowed' | 'resolve'>
+  /** 身份一致性比较统一由 admission policy 提供（K6 起无条件 enforce） */
   authPolicyService: Pick<AuthPolicyService, 'evaluateIdentityConsistency'>
   logger?: Pick<Logger, 'warn'>
   /**
@@ -130,7 +127,8 @@ export async function validateAccessPayload(
       (await deps.clientPolicyService.isShareTokenAllowed(sessionRealm, sessionClientType))
   }
 
-  // K4：比较与两个旧开关的判定都收在 AuthPolicyService（JWT / WS / 刷新同源）。
+  // 身份一致性比较统一收在 AuthPolicyService（JWT / WS / 刷新同源）；
+  // K6 起不一致一律 40121（不再有 kill switch）。
   const identity = deps.authPolicyService.evaluateIdentityConsistency({
     tokenRealm,
     tokenClientType,
@@ -140,37 +138,25 @@ export async function validateAccessPayload(
   })
 
   if (identity.clientMismatch) {
-    const detail =
-      `client mismatch: userId=${payload.userId}, ` +
-      `tokenRealm=${tokenRealm}, sessionRealm=${sessionRealm}, ` +
-      `tokenClient=${tokenClientType}, sessionClient=${sessionClientType}`
-
-    if (identity.enforceClient) {
-      deps.logger?.warn(`Access denied by AUTH_CLIENT_ENFORCE: ${detail}`)
-      recordSecurityError(40121)
-      throw new WalnutAdminExceptionClientMismatch()
-    }
-
-    if (!shareAllowed) {
-      deps.logger?.warn(`[AuthClientObserve] ${detail}`)
-    }
+    deps.logger?.warn(
+      `Access denied by identity consistency: userId=${payload.userId}, ` +
+        `tokenRealm=${tokenRealm}, sessionRealm=${sessionRealm}, ` +
+        `tokenClient=${tokenClientType}, sessionClient=${sessionClientType}`,
+    )
+    recordSecurityError(40121)
+    throw new WalnutAdminExceptionClientMismatch()
   }
 
-  // 账号域一致性（AUTH_REALM_ENFORCE）：会话的 client_type 推导出的 realm 必须
-  // 等于会话记录 realm。观察模式允许两列不一致（跨域入口登录只告警），强制模式
-  // 必须拒绝 —— 否则观察期留下的跨域旧会话在开关打开后仍能继续用旧 AT。
+  // 账号域一致性：会话的 client_type 推导出的 realm 必须等于会话记录 realm。
+  // 跨域旧会话（观察期遗留）在 K6 后同样拒绝。
   if (identity.realmMismatch) {
-    const realmDetail =
-      `realm mismatch: userId=${payload.userId}, sessionRealm=${sessionRealm}, ` +
-      `derivedRealm=${identity.derivedRealm}, sessionClient=${sessionClientType}`
-
-    if (identity.enforceRealm) {
-      deps.logger?.warn(`Access denied by AUTH_REALM_ENFORCE: ${realmDetail}`)
-      recordSecurityError(40121)
-      throw new WalnutAdminExceptionClientMismatch()
-    }
-
-    deps.logger?.warn(`[AuthRealmObserve] ${realmDetail}`)
+    deps.logger?.warn(
+      `Access denied by identity consistency: userId=${payload.userId}, ` +
+        `sessionRealm=${sessionRealm}, derivedRealm=${identity.derivedRealm}, ` +
+        `sessionClient=${sessionClientType}`,
+    )
+    recordSecurityError(40121)
+    throw new WalnutAdminExceptionClientMismatch()
   }
 
   /**

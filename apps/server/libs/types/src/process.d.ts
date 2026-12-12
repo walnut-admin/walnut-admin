@@ -62,13 +62,12 @@ declare global {
       /* 可选：已信任设备保留天数（默认 30；正整数） */
       AUTH_DEVICE_TRUST_DAYS: string
 
-      /* 可选：多端强制开关（0/1/true/false；未设置 = 观察模式） */
-      AUTH_CLIENT_ENFORCE?: string
-      AUTH_REALM_ENFORCE?: string
-      /* 可选：生产显式豁免「两开关都未设置」的启动闸（1/true 才生效） */
+      /* 可选：生产显式豁免「AUTH_ADMISSION_MODE 未设置」的启动闸（1/true 才生效） */
       AUTH_ALLOW_OBSERVE_IN_PROD?: string
-      /* 可选：路由准入模式（observe 默认 / entry / all / default-deny；不从旧开关推导） */
+      /* 可选：路由准入模式（K6 唯一准入开关；observe 默认 / entry / all / default-deny） */
       AUTH_ADMISSION_MODE?: string
+      /* 生产 all / default-deny 的覆盖清单路径（auth-metadata.report.ts 生成） */
+      AUTH_ADMISSION_COVERAGE_MANIFEST?: string
       /* 可选：RT reuse 宽限（秒，0 = 无宽限） */
       AUTH_RT_REUSE_GRACE_SECONDS: string
       /* 可选：DB 无策略行时的端级兜底（最大会话数 / 新登录策略 / 替换范围） */

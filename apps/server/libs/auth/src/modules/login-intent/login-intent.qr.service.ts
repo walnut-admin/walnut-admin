@@ -895,7 +895,7 @@ export class LoginIntentQrService {
     })
   }
 
-  /** 确认端 realm 必须是 admin（不依赖 AUTH_REALM_ENFORCE；端点 metadata 之外再拦一次） */
+  /** 确认端 realm 必须是 admin（端点 metadata 之外再拦一次） */
   private assertConfirmerRealm(confirmer: ILoginIntentQrConfirmer): void {
     if (confirmer.realm !== Realm.ADMIN) {
       throw new WalnutAdminExceptionQrTicketScannerMismatch()

@@ -759,7 +759,7 @@ export class LoginIntentDeviceService {
     return view
   }
 
-  /** 确认端 realm 必须是 admin（metadata 之外再拦一次，不依赖 AUTH_REALM_ENFORCE） */
+  /** 确认端 realm 必须是 admin（metadata 之外再拦一次） */
   private assertConfirmerRealm(confirmer: ILoginIntentDeviceConfirmer): void {
     if (confirmer.realm !== Realm.ADMIN) {
       throw new WalnutAdminExceptionDeviceIntentAlreadyAttached()

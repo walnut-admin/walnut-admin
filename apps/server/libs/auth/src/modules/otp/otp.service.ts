@@ -160,7 +160,7 @@ export class OtpService {
           }
 
           // 身份解析点主判定（自动注册之前）：用户行 realm 必须与入口 realm 一致 → 40137。
-          // 无条件执行，不看 AUTH_REALM_ENFORCE；generateAuthTokens 里的 40121 只是纵深。
+          // 无条件执行；generateAuthTokens 里的 40121 只是纵深。
           this.authPolicyService.assertLoginEntryRealm({
             userRealm: user.realm ?? DefaultRealm,
             entryRealm,

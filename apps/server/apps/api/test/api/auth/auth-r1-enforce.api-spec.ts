@@ -1,27 +1,23 @@
-/* eslint-disable turbo/no-undeclared-env-vars -- 本文件用进程级 env 验证两个强制开关的真实配置接线，afterAll 还原 */
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
-import * as process from 'node:process'
 import {
   AuthAuditService,
-  AuthPolicyService,
   AuthSessionService,
   SessionMaintenanceService,
 } from '@walnut-server/auth'
 import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../helpers/auth-login'
 import { performHttpOpaqueLoginWithClient } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * 真实 PG/Redis：强制开关 × 存量跨端/跨域会话 × 清理 CLI 后端。
- * 覆盖 40121 拒绝、dry-run 不写、apply 只撤目标、幂等、重新登录与会话列表、observe 回滚。
- * 开关是进程级 env：本文件在 createApiApp() 之前写入、afterAll 还原；回滚用例在
- * AuthPolicyService 实例上 mock is*Enforced（env→boolean 接线由 config 单测覆盖）。
+ * 真实 PG/Redis：身份一致性（K6 起无条件 enforce）× 存量跨端/跨域会话 × 清理 CLI 后端。
+ * 覆盖 40121 拒绝、dry-run 不写、apply 只撤目标、幂等、重新登录与会话列表。
+ * 不再有旧开关回滚；准入回滚只保留 `AUTH_ADMISSION_MODE=observe`。
  */
 
 interface LegacyRow {
@@ -34,7 +30,7 @@ interface LegacyRow {
   revoke_reason: string | null
 }
 
-describe('强制开关 × 存量会话清理（真实 HTTP + PG/Redis）', () => {
+describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', () => {
   let app: NestExpressApplication
   let fixture: WalnutRootUserFixture
 
@@ -44,8 +40,6 @@ describe('强制开关 × 存量会话清理（真实 HTTP + PG/Redis）', () =>
   let controlClient: WalnutApiClient
   /** 清理后重新登录 */
   let reloginClient: WalnutApiClient
-  /** 回滚用例（关掉开关后 legacy 行可继续刷新） */
-  let rollbackClient: WalnutApiClient
 
   const seed8 = randomUUID().slice(0, 8)
   const deviceIds: string[] = []
@@ -67,7 +61,7 @@ describe('强制开关 × 存量会话清理（真实 HTTP + PG/Redis）', () =>
     await client.seedMfaVerifiedCache(fixture.userId)
   }
 
-  /** 模拟滚动升级前写下的跨域/跨端旧行（行级快照，不改用户） */
+  /** 模拟滚动升级前写下的跨端旧行：行 realm=admin + client_type=miniapp（推导 app） */
   async function makeLegacy(client: WalnutApiClient): Promise<LegacyRow> {
     const [row] = await rowsOf(client)
     if (row === undefined) {
@@ -75,41 +69,27 @@ describe('强制开关 × 存量会话清理（真实 HTTP + PG/Redis）', () =>
     }
     await client.pgDataSource.query(
       `UPDATE auth_refresh_token
-          SET client_type = 'miniapp', realm = 'app'
+          SET client_type = 'miniapp', realm = 'admin'
         WHERE id = $1`,
       [row.id],
     )
-    return { ...row, client_type: 'miniapp', realm: 'app' }
+    return { ...row, client_type: 'miniapp', realm: 'admin' }
   }
 
   beforeAll(async () => {
-    // 两个强制开关必须在 ConfigModule 的 registerAs 工厂第一次求值之前落到 process.env
-    process.env.AUTH_REALM_ENFORCE = 'true'
-    process.env.AUTH_CLIENT_ENFORCE = 'true'
-
     app = await createApiApp()
     legacyClient = await WalnutApiClient.create(app)
     controlClient = await WalnutApiClient.create(app)
     reloginClient = await WalnutApiClient.create(app)
-    rollbackClient = await WalnutApiClient.create(app)
-    deviceIds.push(
-      legacyClient.deviceId,
-      controlClient.deviceId,
-      reloginClient.deviceId,
-      rollbackClient.deviceId,
-    )
+    deviceIds.push(legacyClient.deviceId, controlClient.deviceId, reloginClient.deviceId)
 
     fixture = await registerRootUserFixture(app, controlClient.pgDataSource, `auth-r1-${seed8}`)
 
     await loginClient(legacyClient)
     await loginClient(controlClient)
-    await loginClient(rollbackClient)
   })
 
   afterAll(async () => {
-    Reflect.deleteProperty(process.env, 'AUTH_REALM_ENFORCE')
-    Reflect.deleteProperty(process.env, 'AUTH_CLIENT_ENFORCE')
-
     if (app !== undefined) {
       const admin = controlClient.pgDataSource
       await admin.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
@@ -121,7 +101,7 @@ describe('强制开关 × 存量会话清理（真实 HTTP + PG/Redis）', () =>
     await app?.close()
   })
 
-  it('enforce：跨域旧行的 refresh → 40121，且不轮换（旧行仍现役）', async () => {
+  it('身份一致性：跨端旧行的 refresh → 40121，且不轮换（旧行仍现役）', async () => {
     const legacy = await makeLegacy(legacyClient)
 
     const res = await legacyClient.root('POST', legacyClient.apiPath('/auth/refresh'))
@@ -237,28 +217,5 @@ describe('强制开关 × 存量会话清理（真实 HTTP + PG/Redis）', () =>
     expect(stats.total).toBeGreaterThanOrEqual(1)
     expect(stats.byClientType).toHaveProperty('admin-web')
     expect(stats.byRealm).toHaveProperty('admin')
-  })
-
-  it('回滚：开关按回 observe 后，同一形态的 legacy 行 refresh 恢复成功', async () => {
-    const legacy = await makeLegacy(rollbackClient)
-    // K4：旧开关的读取与判定已收进 admission policy（JWT / refresh / login 同源），
-    // 回滚 spy 必须打在 policy 上，而不是客户端策略解析器。
-    const policy = app.get(AuthPolicyService)
-    const realmSpy = vi.spyOn(policy, 'isRealmEnforced').mockReturnValue(false)
-    const clientSpy = vi.spyOn(policy, 'isClientEnforced').mockReturnValue(false)
-
-    try {
-      const res = await rollbackClient.root('POST', rollbackClient.apiPath('/auth/refresh'))
-      expectOk(res, 'rollback refresh')
-      expect(bodyOf<{ accessToken: string }>(res).data.accessToken.length).toBeGreaterThan(0)
-    } finally {
-      realmSpy.mockRestore()
-      clientSpy.mockRestore()
-    }
-
-    // 轮换后旧行已撤销（refresh 真的走到了写腿，不是被别的分支放过）
-    const after = (await rowsOf(rollbackClient)).find((row) => row.id === legacy.id)
-    expect(after?.revoked).toBe(true)
-    expect(after?.revoke_reason).toBe(WalnutAdminConstRevokeRTType.rotate)
   })
 })

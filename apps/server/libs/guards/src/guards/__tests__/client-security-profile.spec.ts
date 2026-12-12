@@ -13,7 +13,7 @@ import { WalnutAdminGuardSign } from '../sign.guard'
 
 /**
  * 端级安全档位接线：guard 只读 `AuthPolicyService` 的 decision，本 spec 用真实 policy
- * + 假端策略解析器，验证 legacy 模式下 `require_*` 档位仍然生效（零行为变化）。
+ * + 假端策略解析器，验证 `require_*` 档位生效。
  * 判据（不新增全局 APP_GUARD、不改黄金顺序）：
  * - `require_device=false`：不因**缺失**设备身份拒绝（已提供的合法 id 仍校验）；
  * - `require_sign=false` / `require_cap=false`：对应 guard 直接跳过；
@@ -56,21 +56,9 @@ function createPolicyService(options: {
     })),
   }
 
-  const configService = {
-    get: (key: string) =>
-      key === 'auth.admission.obligations'
-        ? 'legacy'
-        : key === 'auth.admission.mode'
-          ? 'observe'
-          : undefined,
-  }
-
-  return Object.assign(
-    new AuthPolicyService(configService as never, clientPolicyService as never),
-    {
-      resolveByClientType: clientPolicyService.resolveWithMeta,
-    },
-  )
+  return Object.assign(new AuthPolicyService(undefined, clientPolicyService as never), {
+    resolveByClientType: clientPolicyService.resolveWithMeta,
+  })
 }
 
 function createContext(options: {

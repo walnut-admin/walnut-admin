@@ -139,16 +139,10 @@ export class SocketAuthMiddleware {
       })
 
       if (!accessDecision.allow) {
-        // 40121 仍受旧开关 kill switch 约束（与 HTTP RealmGuard 同口径）；
-        // 40122 是 admin realm 端点约束，直接拒绝。
-        if (
-          accessDecision.code !== 40121 ||
-          this.authPolicyService.isIdentityConsistencyEnforced()
-        ) {
-          return next(
-            new Error(accessDecision.code === 40121 ? 'Client mismatch' : 'Realm not allowed'),
-          )
-        }
+        // 40121（身份不一致）在 JWT 层始终 enforce；40122 是 admin realm 端点约束。
+        return next(
+          new Error(accessDecision.code === 40121 ? 'Client mismatch' : 'Realm not allowed'),
+        )
       }
 
       if (deviceId === undefined || deviceId === '') {

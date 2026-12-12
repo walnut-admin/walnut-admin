@@ -6,8 +6,13 @@ import { ClassSerializerInterceptor, ValidationPipe, VersioningType } from '@nes
 import { ConfigService } from '@nestjs/config'
 import { Reflector } from '@nestjs/core'
 import { Test } from '@nestjs/testing'
+import { AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
-import { MetricsService } from '@walnut-server/observability'
+import {
+  AuthMetricsService,
+  collectAuthCleanupMetrics,
+  MetricsService,
+} from '@walnut-server/observability'
 import { getAllConstraints } from '@walnut-server/utils/response'
 
 import { createCache } from 'cache-manager'
@@ -56,6 +61,13 @@ export async function createApiApp(
     enabled: metricsConfig?.enabled === true,
     token: metricsConfig?.token,
     metrics: () => app.get(MetricsService),
+    // R3-B2：与 main.ts 同形 —— scrape 前从 Redis 读清理任务记录
+    beforeRender: async () => {
+      await collectAuthCleanupMetrics(
+        app.get(AppTechRedisService).getClient(),
+        app.get(AuthMetricsService),
+      )
+    },
   })
 
   app.enableVersioning({

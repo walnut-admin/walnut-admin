@@ -1,8 +1,6 @@
-/* eslint-disable turbo/no-undeclared-env-vars -- 本文件用进程级 env 验证 AUTH_REALM_ENFORCE / AUTH_CLIENT_ENFORCE 的真实配置接线（ConfigModule 在 app 装配时求值），afterAll 还原 */
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
-import * as process from 'node:process'
 import { AuthClientPolicyService } from '@walnut-server/auth'
 import { AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
@@ -23,10 +21,7 @@ import { createApiApp } from '../helpers/create-api-app'
 /**
  * F 段：登录/账号域的多端矩阵（真实 HTTP + PG/Redis），钉 §5.4 列出的缺口。
  * - admin-desktop 入口：AT `ct` / RT 行 / 会话 / 刷新响应四方一致；入口白名单（miniapp / mobile-app → 40122）与非法 clientType（40099）。
- * - `AUTH_REALM_ENFORCE`：admin 入口登录 app realm 用户 → 40121（观察模式由 `shared.service.spec` 单测覆盖）。
- * - `AUTH_CLIENT_ENFORCE`：claims / 刷新声明与会话、RT 行不一致 → 40121，`share_token=true` 是唯一放行腿；`status=false` → 40122；app realm 自助注册建号并授 app-user；admin realm 注册开关 40108 由入口 `newUserSignup` 判定。
- * 两个强制开关是进程级 env：`createApiApp()` 前写入、afterAll 还原（`fileParallelism:false`）。
- * 同进程后续 spec 重新装配 app 时读到还原值。
+ * - 身份一致性（K6 起无条件 enforce）：admin 入口登录 app realm 用户 → 40121；claims / 刷新声明与会话、RT 行不一致 → 40121，`share_token=true` 是唯一放行腿；`status=false` → 40122；app realm 自助注册建号并授 app-user；admin realm 注册开关 40108 由入口 `newUserSignup` 判定。
  * LINK: apps/docs/src/zh-CN/content/backend/permissions/database-and-api-changes.md
  */
 
@@ -85,16 +80,10 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
       await api.cleanupWalnutCacheKeys(seed8, ...deviceIds, ...createdUserIds)
     }
 
-    delete process.env.AUTH_REALM_ENFORCE
-    delete process.env.AUTH_CLIENT_ENFORCE
     await app?.close()
   })
 
   beforeAll(async () => {
-    // 两个强制开关必须在 ConfigModule 的 registerAs 工厂第一次求值之前落到 process.env
-    process.env.AUTH_REALM_ENFORCE = 'true'
-    process.env.AUTH_CLIENT_ENFORCE = 'true'
-
     app = await createApiApp()
     api = await WalnutApiClient.create(app)
     desktop = await WalnutApiClient.create(app)
@@ -192,7 +181,7 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
     expect(rows[0]?.c).toBe(0)
   })
 
-  it('AUTH_REALM_ENFORCE=true：admin 入口登录 app realm 用户 → 40121，且不建会话/RT 行', async () => {
+  it('身份一致性：admin 入口登录 app realm 用户 → 40121，且不建会话/RT 行', async () => {
     const beforeSessions: Array<{ c: number }> = await probe.pgDataSource.query(
       "SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND realm = 'app'",
       [appRealmFixture.userId],
@@ -219,7 +208,7 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
     expect(keys).toEqual([])
   })
 
-  it('AUTH_CLIENT_ENFORCE=true：AT claims × 会话记录不一致 → 40121；share_token 放宽后放行', async () => {
+  it('身份一致性：AT claims × 会话记录不一致 → 40121；share_token 放宽后放行', async () => {
     const tokens = await performHttpOpaqueLoginWithClient(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)

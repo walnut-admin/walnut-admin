@@ -1,8 +1,9 @@
 # 认证运维 Runbook
 
-> **定位**：Auth R1 生产化的四个可执行流程 —— 强制开关上线、存量会话清理、AT 轮换、RT 轮换。
+> **定位**：Auth R1 生产化的四个可执行流程 —— 准入开关上线、存量会话清理、AT 轮换、RT 轮换。
 > **读者**：发布 / 值班 / 后端 on-call。命令按「前置检查 → 命令 → 判据 → 回滚 → 不可逆面」组织。
-> **权威边界**：开关契约与实现细节见 [Auth R1 生产化收口计划](../../plans/auth-r1-production-hardening-plan.md)；本页只写**怎么做**与**怎么判断做成了**。
+> **权威边界**：开关契约与实现细节见 [Auth R1 生产化收口计划](../../plans/auth-r1-production-hardening-plan.md) 与
+> [Auth 内核重构计划](../../plans/auth-kernel-refactor-plan.md)；本页只写**怎么做**与**怎么判断做成了**。
 > **红线**：任何一步都不要打印 / 复制 `JWT_*_SECRET`、`RT_ENCRYPTION_KEY`、`AUTH_OPAQUE_SECRET` 或 token 原文；目标库断言不通过就停手。
 
 ## 0. 通用前置 {#preflight}
@@ -19,58 +20,68 @@ docker compose exec backend node dist/apps/cli/src/auth-session-maintenance.js -
 
 判据：
 
-- `[AuthConfig]` 必须出现，且 `realmEnforce` / `clientEnforce` 的 `source=` 能区分「显式 env」与「默认 observe」；生产未显式设置会在启动阶段失败（`AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一豁免）。
+- `[AuthConfig]` 必须出现，且 `admissionMode=` 的 `source=` 能区分「显式 env」与「默认 observe」；生产未显式设置会在启动阶段失败（`AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一豁免）。
+- K6 后启动日志不再有 `realmEnforce` / `clientEnforce` / `obligations`；若部署 env 仍设置旧开关，只出现 `已废弃` warn，值被忽略。
 - `[AuthKeys]` 的 `access.currentKid` / `refresh.currentKid` 与变更单一致；`previousKids=-` 表示没有旧 key。
 - 清理 CLI 的 `target` 行与预期库一致；`--stats` 只读。
 
-## 1. Runbook A：强制开关上线（observe → enforce） {#enforce}
+## 1. Runbook A：准入开关上线（observe → entry → all → default-deny） {#enforce}
 
 ### 1.1 前置检查
 
-- 已部署包含 `AUTH_CLIENT_ENFORCE` / `AUTH_REALM_ENFORCE` 解析与启动摘要的版本（批次 1）。
-- 观察窗口内 `[AuthClientObserve]` / `[AuthRealmObserve]` 与 `[AuthMetrics]` 的 40121 数量已收敛；桌面壳 / 历史会话已核对。
-- 变更单记录：目标环境、两个开关的目标值、回滚负责人、观察窗口起止。
+- 已部署包含 `AUTH_ADMISSION_MODE` 解析与启动摘要的版本（K2+）。
+- 观察窗口内 `auth_admission_would_deny_total`（按 code / stage）已收敛；桌面壳 / 历史会话已核对。
+- 身份一致性（40121）自 K6 起始终 enforce；不应再依赖旧 `AUTH_*_ENFORCE` 观察窗口。
+- 变更单记录：目标环境、目标 mode、覆盖清单路径（`all` / `default-deny`）、回滚负责人、观察窗口起止。
 
 ### 1.2 命令（生产）
 
 生产值写在服务器挂载的 `deploy/env/.env.production`（`deploy/docker-compose.yml` bind mount），**不改仓库 `env-encrypted/`**。
 
 ```bash
-# 第一步：只开 realm（跨域登录 / 刷新先收紧）
+# 第一步：只收紧登录/刷新入口
 # deploy/env/.env.production
-AUTH_REALM_ENFORCE=1
-AUTH_CLIENT_ENFORCE=0
+AUTH_ADMISSION_MODE=entry
 
 # 滚动重启（单容器即一次重启）
 docker compose up -d backend
 
-# 第二步：确认 realm 无异常后再开 client
-AUTH_CLIENT_ENFORCE=1
+# 第二步：全量准入（缺元数据只记录）
+AUTH_ADMISSION_MODE=all
+docker compose up -d backend
+
+# 第三步：default-deny（缺元数据 40122）；必须先有零缺失清单
+AUTH_ADMISSION_MODE=default-deny
+AUTH_ADMISSION_COVERAGE_MANIFEST=/srv/walnut/auth-metadata-report.json
 docker compose up -d backend
 ```
+
+覆盖清单由 `apps/server/apps/api/test/architecture/auth-metadata.report.ts` 生成；`totals` 里
+`missingCategory + publicMissingReason + classLevelPublicNotNarrowed + socketsUncovered` 必须为 0。
 
 ### 1.3 判据
 
 ```bash
-docker compose logs backend --since 10m | grep -E '\[AuthConfig\]|\[AuthMetrics\] (40121|client_mismatch|realm_mismatch)'
+docker compose logs backend --since 10m | grep -E '\[AuthConfig\]|\[AuthAdmission|\[AuthMetrics\] (40121|40122)'
 ```
 
-- `[AuthConfig] realmEnforce=enforce(source=env) clientEnforce=…` 与变更单一致。
+- `[AuthConfig] admissionMode=entry|all|default-deny(source=env)` 与变更单一致。
+- `auth_admission_would_deny_total` 在切 enforce 后不再增长；`[AuthAdmissionDeny]` 只出现预期端点。
 - 40121 没有持续增长；若出现一批，先确认是否为「客户端声明错端」的真实流量，而不是误杀。
 - `GET /auth/sessions` 仍可用；登录、刷新、登出三条主链人工各走一次。
 
 ### 1.4 回滚
 
 ```bash
-# 把对应开关改回 0（或删除），滚动重启
-AUTH_REALM_ENFORCE=0
-AUTH_CLIENT_ENFORCE=0
+# 全局缩回观察模式（一个发布周期内保留；K6 后唯一准入回滚手段）
+AUTH_ADMISSION_MODE=observe
 docker compose up -d backend
 ```
 
 ### 1.5 不可逆面
 
-- 开关本身可逆；**因强制开关而拒绝的旧 AT / RT 不会被恢复**，受影响用户需要按提示换正确端重新登录。
+- mode 本身可逆；**已被 40121 / 40122 拒绝的旧 AT / RT 不会被恢复**，受影响用户需要按提示换正确端重新登录或重登。
+- 旧 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 不再生效；回滚它们不会改变行为，必须从部署 env 删除。
 - 不要把 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 当长期方案；它只用于观察窗口内的清理 CLI / 临时豁免。
 
 ## 2. Runbook B：存量会话清理 {#cleanup}
@@ -186,13 +197,13 @@ docker compose up -d backend
 
 ## 5. 统一回滚矩阵 {#rollback-matrix}
 
-| 变更                       | 回滚动作                                            | 不可逆面                                                |
-| -------------------------- | --------------------------------------------------- | ------------------------------------------------------- |
-| 强制开关（client / realm） | 改回 `0`（或删除）并滚动重启                        | 已被 40121 拒绝的旧会话不恢复；用户换端重登             |
-| 存量会话清理 `--apply`     | 无运行时回滚；恢复只能靠数据库备份                  | RT 行撤销 + Redis 会话键删除，用户需重登                |
-| AT key ring 切 current     | 指回旧 key，新 key 放 `PREVIOUS_KEYS`，全量滚动重启 | 删除 previous 后旧 AT 40101                             |
-| RT key ring 切 current     | 同上（RT 独立 ring）                                | 删除 previous 后旧 RT 40102，用户需重登                 |
-| admin AT 内存化（3A）      | 回退 admin 构建产物；`HAS_SESSION` 多写一个布尔无害 | 无服务端依赖；回退后旧版会重新从 localStorage 读遗留 AT |
+| 变更                              | 回滚动作                                            | 不可逆面                                                  |
+| --------------------------------- | --------------------------------------------------- | --------------------------------------------------------- |
+| 准入开关（`AUTH_ADMISSION_MODE`） | 改回 `observe` 并滚动重启                           | 已被 40121 / 40122 拒绝的旧会话不恢复；用户换端重登或重登 |
+| 存量会话清理 `--apply`            | 无运行时回滚；恢复只能靠数据库备份                  | RT 行撤销 + Redis 会话键删除，用户需重登                  |
+| AT key ring 切 current            | 指回旧 key，新 key 放 `PREVIOUS_KEYS`，全量滚动重启 | 删除 previous 后旧 AT 40101                               |
+| RT key ring 切 current            | 同上（RT 独立 ring）                                | 删除 previous 后旧 RT 40102，用户需重登                   |
+| admin AT 内存化（3A）             | 回退 admin 构建产物；`HAS_SESSION` 多写一个布尔无害 | 无服务端依赖；回退后旧版会重新从 localStorage 读遗留 AT   |
 
 ## 6. 演练与留痕 {#drill}
 

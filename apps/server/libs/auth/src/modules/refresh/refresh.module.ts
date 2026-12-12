@@ -5,6 +5,7 @@ import { AuthCookieModule } from '../cookie/cookie.module'
 import { AuthRefreshTokenEntity } from './entity/refresh-token.entity'
 import { authRefreshTokenRecoverableProvider } from './refresh.recoverable'
 import { JwtRefreshTokenStrategy } from './refresh.strategy'
+import { AuthRefreshLegacyReportService } from './repo/refresh.legacy.report.service'
 import { AuthRefreshTokenPgPurgeService } from './repo/refresh.pg.purge.service'
 import { AuthRefreshRepositoryModule } from './repo/refresh.repo.module'
 import { AuthRefreshSharedModule } from './shared/refresh.shared.module'
@@ -24,8 +25,9 @@ import { AuthRefreshSharedModule } from './shared/refresh.shared.module'
   providers: [
     JwtRefreshTokenStrategy,
     AuthRefreshTokenPgPurgeService,
+    AuthRefreshLegacyReportService,
     authRefreshTokenRecoverableProvider,
   ],
-  exports: [AuthRefreshTokenPgPurgeService],
+  exports: [AuthRefreshTokenPgPurgeService, AuthRefreshLegacyReportService],
 })
 export class AuthRefreshModule {}

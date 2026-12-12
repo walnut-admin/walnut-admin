@@ -21,16 +21,12 @@ interface IPolicyOptions {
   mode?: string
   policyStatus?: boolean
   policyStatusThrows?: boolean
-  realmEnforced?: boolean
-  clientEnforced?: boolean
 }
 
 function createPolicy(options: IPolicyOptions = {}): AuthPolicyService {
   const configService = {
     get: (key: string) => {
       if (key === 'auth.admission.mode') return options.mode
-      if (key === 'auth.client.realmEnforce') return options.realmEnforced === true
-      if (key === 'auth.client.clientEnforce') return options.clientEnforced === true
       return undefined
     },
   }
@@ -307,13 +303,9 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     ).toEqual({ allow: false, code: 40122, reason: 'client_not_allowed' })
   })
 
-  it('assertLoginIdentity：旧开关 0 → 只观察不抛；切 1 → 40121', () => {
+  it('assertLoginIdentity：跨 realm 一律 40121（K6 删除 kill switch）', () => {
     expect(() =>
-      createPolicy().assertLoginIdentity({ userRealm: Realm.ADMIN, entryRealm: Realm.APP }),
-    ).not.toThrow()
-
-    expect(() =>
-      createPolicy({ realmEnforced: true }).assertLoginIdentity({
+      createPolicy().assertLoginIdentity({
         userRealm: Realm.ADMIN,
         entryRealm: Realm.APP,
         userId: 'u1',
@@ -322,7 +314,7 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     ).toThrow(WalnutAdminExceptionClientMismatch)
   })
 
-  it('evaluateIdentityConsistency：一致 / shareToken / 跨 realm 与旧开关', () => {
+  it('evaluateIdentityConsistency：一致 / shareToken 放宽 / 跨 realm', () => {
     const consistent = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.ADMIN,
       tokenClientType: ClientType.ADMIN_WEB,
@@ -341,36 +333,34 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     })
     expect(share).toMatchObject({ consistent: true, clientMismatch: false })
 
-    const enforced = createPolicy({ clientEnforced: true }).evaluateIdentityConsistency({
+    const mismatch = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.ADMIN,
       tokenClientType: ClientType.ADMIN_DESKTOP,
       sessionRealm: Realm.ADMIN,
       sessionClientType: ClientType.ADMIN_WEB,
       shareAllowed: false,
     })
-    expect(enforced).toMatchObject({
+    expect(mismatch).toMatchObject({
       consistent: false,
       clientMismatch: true,
-      enforceClient: true,
     })
 
-    const realmSwitch = createPolicy({ realmEnforced: true }).evaluateIdentityConsistency({
+    const realmMismatch = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.ADMIN,
       tokenClientType: ClientType.MINIAPP,
       sessionRealm: Realm.ADMIN,
       sessionClientType: ClientType.MINIAPP,
       shareAllowed: false,
     })
-    expect(realmSwitch).toMatchObject({
+    expect(realmMismatch).toMatchObject({
       realmMismatch: true,
       derivedRealm: Realm.APP,
-      enforceRealm: true,
     })
   })
 
-  it('evaluateRefresh：请求声明 × RT 行 × 旧开关', () => {
+  it('evaluateRefresh：请求声明 / 行 realm 不一致一律 40121（share_token 是唯一放行腿）', () => {
     expect(
-      createPolicy({ clientEnforced: true }).evaluateRefresh({
+      createPolicy().evaluateRefresh({
         rowRealm: Realm.ADMIN,
         rowClientType: ClientType.ADMIN_WEB,
         requestClientType: ClientType.MINIAPP,
@@ -379,7 +369,7 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     ).toMatchObject({ allow: false, code: 40121, clientMismatch: true })
 
     expect(
-      createPolicy({ realmEnforced: true }).evaluateRefresh({
+      createPolicy().evaluateRefresh({
         rowRealm: Realm.ADMIN,
         rowClientType: ClientType.MINIAPP,
         shareAllowed: false,
@@ -389,10 +379,10 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     expect(
       createPolicy().evaluateRefresh({
         rowRealm: Realm.ADMIN,
-        rowClientType: ClientType.MINIAPP,
-        requestClientType: ClientType.ADMIN_WEB,
-        shareAllowed: false,
+        rowClientType: ClientType.ADMIN_WEB,
+        requestClientType: ClientType.MINIAPP,
+        shareAllowed: true,
       }),
-    ).toMatchObject({ allow: true, clientMismatch: true, realmMismatch: true })
+    ).toMatchObject({ allow: true, clientMismatch: false, realmMismatch: false })
   })
 })

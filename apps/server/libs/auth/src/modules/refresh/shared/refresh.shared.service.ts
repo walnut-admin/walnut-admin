@@ -39,7 +39,6 @@ import { AppDayjs } from '@walnut-server/utils/dayjs'
 import {
   ClientPolicyOnNewLogin,
   ClientPolicyReplaceScope,
-  getRealmByClientType,
   isBrowserClientType,
 } from '@walnut/contract'
 import { QueryFailedError } from 'typeorm'
@@ -84,6 +83,13 @@ function isActiveRefreshTokenUniqueViolation(error: unknown): boolean {
 
   return driverError?.code === '23505' && driverError?.constraint === ACTIVE_RT_UNIQUE_INDEX
 }
+
+/**
+ * 过期 RT 撤销的批处理参数（R3-B2）：每批 1000，单次 tick 最多 20 批（2 万行）；
+ * 剩余行由下一次 2 小时 tick 继续处理。
+ */
+const EXPIRED_REVOKE_BATCH_SIZE = 1000
+const EXPIRED_REVOKE_MAX_BATCHES = 20
 
 /**
  * 迁移：refresh 表写腿迁 PG —— 的双句柄并传（em + dbSession）归一为单
@@ -447,31 +453,30 @@ export class AuthRefreshSharedService {
 
   /**
    * @description revoke expired refresh token by expiredAt, used for cron task
-   * （顺带修正方法名里的 Cron 拼写错误）：原先 allSettled 之后只取 fulfilled，rejected 被
-   * **静默丢弃** —— 过期 RT 每 2 小时重试一次撤销，失败既不进日志也不计入返回数，于是
-   * 「过期令牌一直没被撤销」这件事永远不可见。现在逐条打 error（带原因），再汇总一行。返回值口径不变：仍是**已撤销**的行（调用方按它清理 monitor 在线态）。
+   * R3-B2 批处理（每批 1000，UPDATE ... SKIP LOCKED）；只动 revoked=false 的过期行，
+   * 返回已撤销行的最小字段集（monitor 用）。单批失败由上层 cron runner 记失败并在下一 tick 重试。
    */
   async revokeExpiredRefreshTokenForCronJob() {
-    const now = AppDayjs().toDate()
-    const result = await this.authRefreshRepo.findExpiredTokens(now)
+    const revoked: Array<{
+      id: string
+      userId: string
+      deviceId: string
+      sessionId: string | null
+    }> = []
 
-    const res = await Promise.allSettled(
-      result.map(async (doc) => {
-        return this.authRefreshRepo.saveRefreshTokenDoc(doc, { revoked: true })
-      }),
-    )
+    for (let batch = 0; batch < EXPIRED_REVOKE_MAX_BATCHES; batch += 1) {
+      const rows = await this.authRefreshRepo.revokeExpiredTokensBatch(EXPIRED_REVOKE_BATCH_SIZE)
+      revoked.push(...rows)
 
-    const revoked = res.filter((i) => i.status === 'fulfilled').map((i) => i.value)
-    const failed = res.filter((i): i is PromiseRejectedResult => i.status === 'rejected')
-
-    if (failed.length > 0) {
-      for (const item of failed) {
-        this.logger.error(
-          `[CronTaskLog] Failed to revoke an expired refresh token: ${item.reason instanceof Error ? item.reason.stack : String(item.reason)}`,
-        )
+      if (rows.length < EXPIRED_REVOKE_BATCH_SIZE) {
+        break
       }
-      this.logger.error(
-        `[CronTaskLog] Revoke Expired Refresh Token: ${failed.length}/${res.length} failed, ${revoked.length} revoked. The failed rows stay active and will be retried on the next run.`,
+    }
+
+    if (revoked.length > 0) {
+      this.logger.log(
+        `[CleanupTaskLog] revoked expired refresh tokens: ${revoked.length} ` +
+          `(batch=${EXPIRED_REVOKE_BATCH_SIZE}, maxBatches=${EXPIRED_REVOKE_MAX_BATCHES})`,
       )
     }
 
@@ -945,7 +950,7 @@ export class AuthRefreshSharedService {
     }
 
     // 刷新一致性（RT 行权威）：请求声明只在显式传入时参与；realm 由行 client_type
-    // 推导。比较与旧开关判定统一由 AuthPolicyService.evaluateRefresh 提供。
+    // 推导。比较统一由 AuthPolicyService.evaluateRefresh 提供；K6 起不一致一律 40121。
     const rowClientType = record.clientType ?? 'admin-web'
     const rowRealm = record.realm ?? 'admin'
     const requestClientType = options?.clientType
@@ -968,24 +973,6 @@ export class AuthRefreshSharedService {
           `requested=${requestClientType ?? 'undeclared'}, rowRealm=${rowRealm})`,
       )
       throw new WalnutAdminExceptionClientMismatch()
-    }
-
-    if (refreshDecision.clientMismatch) {
-      this.logger.warn(
-        `[AuthClientObserve] refresh client mismatch (jti=${digestLogIdentifier(record.jti)}, ` +
-          `rowClient=${rowClientType}, requested=${requestClientType ?? 'undeclared'})`,
-      )
-    }
-
-    // 账号域一致性：`(realm, client_type)` 是登录快照；观察模式允许两列不一致，
-    // 强制模式必须拒绝，否则跨域旧会话在开关打开后仍能续到绝对上限。
-    // share_token 只放宽请求声明与行不一致，不改 realm 绑定。
-    if (refreshDecision.realmMismatch) {
-      this.logger.warn(
-        `[AuthRealmObserve] refresh realm mismatch: jti=${digestLogIdentifier(record.jti)}, ` +
-          `rowRealm=${rowRealm}, derivedRealm=${getRealmByClientType(rowClientType)}, ` +
-          `rowClient=${rowClientType}`,
-      )
     }
 
     const policy = await this.clientPolicyService.resolve(rowRealm, rowClientType)
@@ -1054,8 +1041,10 @@ export class AuthRefreshSharedService {
     })
 
     // Step 5 - rotate refresh token（旧行撤销 + 新行插入，同事务；拿新 jti 回种 cookie）
+    // realm / clientType 都取 RT 行（登录快照权威值）：轮换不改变端与域，
+    // 避免「行 realm 与 client_type 推导 realm 不一致」的旧行在轮换后被放大成新行。
     const newJti = await this.updateRefreshToken(record, sessionId, em, {
-      realm: tokenPayload.realm,
+      realm: rowRealm,
       clientType: rowClientType,
       absoluteExpiresAt: rotatedAbsoluteExpiresAt ?? undefined,
     })
