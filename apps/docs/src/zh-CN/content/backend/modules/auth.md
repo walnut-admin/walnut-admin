@@ -114,11 +114,11 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
 
 端点与守卫：
 
-| 端点                                        | 守卫                                                                                       | 说明                                                                                            |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `POST /auth/opaque/user/login/start`        | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名（单因子）                        | body `{ userName, start }`，返回 base64 的 `loginResponse`                                      |
-| `POST /auth/opaque/user/login/finish`       | JwtFree + Functional + `AuthOpaqueUserGuard`（passport-local，字段 `userName` / `finish`） | 返回 `{ accessToken, sessionKey, clientType }` 并下发 `RT_JTI` cookie                           |
-| `POST /auth/opaque/user/login/client-error` | JwtFree + 签名                                                                             | body `{ userName, clientError }`；无论哪种 `clientError` 都落一条失败 `log_auth` 并抛 **40103** |
+| 端点                                        | 守卫                                                                                                                            | 说明                                                                                            |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `POST /auth/opaque/user/login/start`        | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名（单因子）                                                             | body `{ userName, start }`，返回 base64 的 `loginResponse`                                      |
+| `POST /auth/opaque/user/login/finish`       | JwtFree + Functional + `AuthOpaqueUserGuard`（passport-local，字段 `userName` / `finish`）                                      | 返回 `{ accessToken, sessionKey, clientType }` 并下发 `RT_JTI` cookie                           |
+| `POST /auth/opaque/user/login/client-error` | 浏览器端签名；admin-mobile pre-auth 由 `@NativePreAuth` 免签，CAP 由 M0b override 判定（设备已验证 + 策略 `require_cap=false`） | body `{ userName, clientError }`；无论哪种 `clientError` 都落一条失败 `log_auth` 并抛 **40103** |
 
 `login/start`（`AuthOpaqueCoreService.startLogin`）：
 
