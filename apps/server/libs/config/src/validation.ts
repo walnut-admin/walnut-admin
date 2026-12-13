@@ -292,11 +292,20 @@ export class EnvironmentVariables {
   @IsString()
   AUTH_ADMISSION_COVERAGE_MANIFEST: string
 
-  /** 只跳过「清单 sourceDigest == 当前代码」校验的临时豁免（1/true 才生效；启动 warn） */
+  /** 只跳过「清单 sourceDigest == 当前代码」校验的临时豁免（1/true 才生效；必须带到期日） */
   @IsOptional()
   @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
   @IsIn(['0', '1', 'true', 'false'])
   AUTH_ADMISSION_MANIFEST_ALLOW_STALE: string
+
+  /**
+   * `AUTH_ADMISSION_MANIFEST_ALLOW_STALE` 的到期日：严格 `YYYY-MM-DD`（真实日历日期）。
+   * 有效期到 UTC 当日日终；`ALLOW_STALE=1` 时缺省 / 过期都会让生产启动失败。
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL: string
 
   /** 旧 jti 重放的宽限期（秒）：0 = 无宽限；负数 / 非数字启动失败 */
   @IsOptional()

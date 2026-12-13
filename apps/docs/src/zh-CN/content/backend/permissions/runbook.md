@@ -63,9 +63,12 @@ docker compose up -d backend
 见 T2 复核）。
 启动闸要求 `handlers` / `controllers` > 0、`totals` 的
 `missingRealm + missingCategory + missingPublicReason + classPublicUnscoped + socketUncovered`
-全为 0、`allZero` 与实算一致、`sourceDigest` 等于当前代码（生产镜像读 `pnpm build` 写出的
-`dist/auth-admission-source-digest.json`）。只临时比对不上时才用
-`AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1`（启动 warn，不是长期方案）。
+全为 0、`allZero` 与实算一致、`sourceDigest` 等于当前代码。源码树存在时以源码现算为准；
+只有镜像里没有源码树时才读 `pnpm build` 写出的 `dist/auth-admission-source-digest.json`。
+两者同时存在且不一致时按「digest 不可用」拒绝启动（不信任陈旧 / 伪造 artifact）。
+只临时比对不上时才用 `AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1`，**并且必须同时设置**
+`AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL=YYYY-MM-DD`（到期日，UTC 日终）：缺有效期或已过期
+都会启动失败；启动 warn 会带到期日，到期后必须重新生成清单，不是长期方案。
 
 生成命令是幂等的（同源码同 digest 沿用旧 `generatedAt`），CI / 本地可这样校验清单是否过期：
 

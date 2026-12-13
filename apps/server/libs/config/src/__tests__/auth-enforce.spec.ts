@@ -186,6 +186,10 @@ describe('k6 · 覆盖清单启动闸（production all / default-deny）', () =>
 
   const MANIFEST_DIGEST = `sha256:${'a'.repeat(64)}`
   const MANIFEST_TIME = '2026-12-13T00:00:00.000Z'
+  /** 固定注入的「当前时间」；日期判据用 UTC 日终，可精确测边界 */
+  const FIXED_NOW = (): number => Date.parse('2026-12-13T12:00:00.000Z')
+  const FUTURE_UNTIL = '2099-12-31'
+  const EXPIRED_UNTIL = '2000-01-01'
 
   interface IManifestOverrides {
     totals?: Record<string, unknown>
@@ -226,7 +230,10 @@ describe('k6 · 覆盖清单启动闸（production all / default-deny）', () =>
   function runGate(
     path: string,
     env: Record<string, unknown> = {},
-    options: { currentSourceDigest?: string | null } = {},
+    options: {
+      currentSourceDigest?: string | null
+      now?: () => number
+    } = {},
   ): string[] {
     const warnings: string[] = []
     assertAuthAdmissionCoverageManifest(
@@ -369,9 +376,18 @@ describe('k6 · 覆盖清单启动闸（production all / default-deny）', () =>
         buildManifest({ sourceDigest }),
       )
       expect(() => runGate(path), String(sourceDigest)).toThrow(/sourceDigest 缺失或非法/)
-      expect(() => runGate(path, { AUTH_ADMISSION_MANIFEST_ALLOW_STALE: '1' })).toThrow(
-        /sourceDigest 缺失或非法/,
-      )
+      expect(
+        () =>
+          runGate(
+            path,
+            {
+              AUTH_ADMISSION_MANIFEST_ALLOW_STALE: '1',
+              AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL: FUTURE_UNTIL,
+            },
+            { now: FIXED_NOW },
+          ),
+        String(sourceDigest),
+      ).toThrow(/sourceDigest 缺失或非法/)
     }
   })
 
@@ -380,7 +396,7 @@ describe('k6 · 覆盖清单启动闸（production all / default-deny）', () =>
     expect(runGate(manifestPath)).toEqual([])
   })
 
-  it('digest 不匹配 → 启动失败；allow-stale=1 → warn 放行', () => {
+  it('digest 不匹配 → 启动失败；allow-stale=1 + 未过期有效期 → warn 放行', () => {
     expect(() =>
       runGate(manifestPath, {}, { currentSourceDigest: `sha256:${'b'.repeat(64)}` }),
     ).toThrow(/与当前代码不匹配/)
@@ -391,17 +407,121 @@ describe('k6 · 覆盖清单启动闸（production all / default-deny）', () =>
 
     const warnings = runGate(
       manifestPath,
-      { AUTH_ADMISSION_MANIFEST_ALLOW_STALE: 'true' },
-      { currentSourceDigest: `sha256:${'b'.repeat(64)}` },
+      {
+        AUTH_ADMISSION_MANIFEST_ALLOW_STALE: 'true',
+        AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL: FUTURE_UNTIL,
+      },
+      { currentSourceDigest: `sha256:${'b'.repeat(64)}`, now: FIXED_NOW },
     )
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toContain('AUTH_ADMISSION_MANIFEST_ALLOW_STALE')
     expect(warnings[0]).toContain('跳过覆盖清单源码绑定校验')
+    expect(warnings[0]).toContain(FUTURE_UNTIL)
+    expect(warnings[0]).toContain('到期')
   })
 
   it('allow-stale 脏值 → 启动失败（不静默回落）', () => {
     expect(() => runGate(manifestPath, { AUTH_ADMISSION_MANIFEST_ALLOW_STALE: 'yes' })).toThrow(
       /AUTH_ADMISSION_MANIFEST_ALLOW_STALE/,
     )
+  })
+
+  it('allow-stale=1 必须同时设置未过期的 ALLOW_STALE_UNTIL', () => {
+    // 缺有效期：永久豁免不可用
+    expect(() =>
+      runGate(manifestPath, { AUTH_ADMISSION_MANIFEST_ALLOW_STALE: '1' }, { now: FIXED_NOW }),
+    ).toThrow(/AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL/)
+
+    // 已过期：同样启动失败（即使 digest 匹配也不能带着过期豁免跑）
+    expect(() =>
+      runGate(
+        manifestPath,
+        {
+          AUTH_ADMISSION_MANIFEST_ALLOW_STALE: '1',
+          AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL: EXPIRED_UNTIL,
+        },
+        { now: FIXED_NOW },
+      ),
+    ).toThrow(/已过期/)
+
+    // 非法格式 / 不存在的日期：启动失败
+    for (const until of ['2099/12/31', '2099-12-31T00:00:00Z', '2099-02-31', 'tomorrow']) {
+      expect(
+        () =>
+          runGate(
+            manifestPath,
+            {
+              AUTH_ADMISSION_MANIFEST_ALLOW_STALE: '1',
+              AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL: until,
+            },
+            { now: FIXED_NOW },
+          ),
+        until,
+      ).toThrow(/ALLOW_STALE_UNTIL/)
+    }
+  })
+
+  it('allow-stale until 边界：UTC 当日仍有效，次日 00:00Z 即过期', () => {
+    const env = {
+      AUTH_ADMISSION_MANIFEST_ALLOW_STALE: '1',
+      AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL: '2026-12-13',
+    }
+
+    expect(() =>
+      runGate(manifestPath, env, {
+        currentSourceDigest: `sha256:${'b'.repeat(64)}`,
+        now: () => Date.parse('2026-12-13T23:59:59.999Z'),
+      }),
+    ).not.toThrow()
+
+    expect(() =>
+      runGate(manifestPath, env, {
+        currentSourceDigest: `sha256:${'b'.repeat(64)}`,
+        now: () => Date.parse('2026-12-14T00:00:00.000Z'),
+      }),
+    ).toThrow(/已过期/)
+  })
+
+  it('allow-stale 未启用时出现 ALLOW_STALE_UNTIL → 只 warn（遗留配置不静默）', () => {
+    const warnings = runGate(
+      manifestPath,
+      { AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL: FUTURE_UNTIL },
+      { now: FIXED_NOW },
+    )
+
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL')
+    expect(warnings[0]).toContain('未启用')
+
+    // 显式 false 同样视为未启用（只 warn，不影响 digest 匹配的启动）
+    expect(() =>
+      runGate(
+        manifestPath,
+        {
+          AUTH_ADMISSION_MANIFEST_ALLOW_STALE: '0',
+          AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL: FUTURE_UNTIL,
+        },
+        { now: FIXED_NOW },
+      ),
+    ).not.toThrow()
+  })
+
+  it('allow-stale 有效期规则只作用于生产 all / default-deny', () => {
+    // observe 不读清单：allow-stale 缺有效期也不启动失败
+    expect(() =>
+      assertAuthAdmissionCoverageManifest({
+        NODE_ENV: 'production',
+        AUTH_ADMISSION_MODE: 'observe',
+        AUTH_ADMISSION_MANIFEST_ALLOW_STALE: '1',
+      }),
+    ).not.toThrow()
+
+    // 非生产环境同理
+    expect(() =>
+      assertAuthAdmissionCoverageManifest({
+        AUTH_ADMISSION_MODE: 'all',
+        AUTH_ADMISSION_MANIFEST_ALLOW_STALE: '1',
+      }),
+    ).not.toThrow()
   })
 })

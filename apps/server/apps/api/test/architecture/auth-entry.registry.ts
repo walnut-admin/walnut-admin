@@ -253,43 +253,109 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
 export interface IAuthPublicClientTypeExemption {
   handler: string
   reason: string
+  /** 维护归属（`auth-kernel/...`），到期复核时找人 */
+  owner: string
+  /** 到期日（严格 `YYYY-MM-DD`）；过期即门禁红，必须复核是否仍需豁免 */
+  expiresAt: string
 }
 
 export const AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS: readonly IAuthPublicClientTypeExemption[] = [
-  { handler: 'AppController.getHello', reason: '匿名探活 `/`，设备引导之前必须可用' },
-  { handler: 'AppMonitorUserController.monitor', reason: '匿名在线心跳，userId 只认验签 AT' },
+  {
+    handler: 'AppController.getHello',
+    reason: '匿名探活 `/`，设备引导之前必须可用',
+    owner: 'auth-kernel/app-health',
+    expiresAt: '2027-12-31',
+  },
+  {
+    handler: 'AppMonitorUserController.monitor',
+    reason: '匿名在线心跳，userId 只认验签 AT',
+    owner: 'auth-kernel/presence',
+    expiresAt: '2027-12-31',
+  },
   {
     handler: 'AuthController.signout',
     reason: 'refresh-token 登出，身份来自 RT 行（每 realm 通用）',
+    owner: 'auth-kernel/refresh',
+    expiresAt: '2027-12-31',
   },
   {
     handler: 'OAuthGiteeController.sse',
     reason: 'OAuth 结果流，频道绑定签名设备 cookie；不是登录入口',
+    owner: 'auth-kernel/oauth',
+    expiresAt: '2027-12-31',
   },
   {
     handler: 'OAuthGithubController.sse',
     reason: 'OAuth 结果流，频道绑定签名设备 cookie；不是登录入口',
+    owner: 'auth-kernel/oauth',
+    expiresAt: '2027-12-31',
   },
   {
     handler: 'SecurityCapController.getChallenge',
     reason: 'CAP challenge：登录前 PoW 前置，任何声明端都可参与',
+    owner: 'auth-kernel/security-cap',
+    expiresAt: '2027-12-31',
   },
-  { handler: 'SecurityCapController.getRedeem', reason: 'CAP redeem：同上' },
-  { handler: 'SecurityRsaController.getPublicKey', reason: 'RSA 公钥材料，登录前加密用' },
-  { handler: 'SecuritySignController.initial', reason: '请求签名握手：匿名注册设备公钥' },
-  { handler: 'SecuritySignController.getAesKey', reason: '请求签名握手第二步' },
-  { handler: 'SysDeviceController.initial', reason: '设备引导：签发 DEVICE_ID（必须在登录前）' },
+  {
+    handler: 'SecurityCapController.getRedeem',
+    reason: 'CAP redeem：同上',
+    owner: 'auth-kernel/security-cap',
+    expiresAt: '2027-12-31',
+  },
+  {
+    handler: 'SecurityRsaController.getPublicKey',
+    reason: 'RSA 公钥材料，登录前加密用',
+    owner: 'auth-kernel/security-rsa',
+    expiresAt: '2027-12-31',
+  },
+  {
+    handler: 'SecuritySignController.initial',
+    reason: '请求签名握手：匿名注册设备公钥',
+    owner: 'auth-kernel/security-sign',
+    expiresAt: '2027-12-31',
+  },
+  {
+    handler: 'SecuritySignController.getAesKey',
+    reason: '请求签名握手第二步',
+    owner: 'auth-kernel/security-sign',
+    expiresAt: '2027-12-31',
+  },
+  {
+    handler: 'SysDeviceController.initial',
+    reason: '设备引导：签发 DEVICE_ID（必须在登录前）',
+    owner: 'auth-kernel/device-bootstrap',
+    expiresAt: '2027-12-31',
+  },
   {
     handler: 'SysUserPreferenceController.get',
     reason: '匿名读偏好返回默认值（JwtOptional 自助面）',
+    owner: 'auth-kernel/user-preference',
+    expiresAt: '2027-12-31',
   },
-  { handler: 'SysLangController.listPublic', reason: '登录前静态语言清单' },
-  { handler: 'SysLocaleController.getLocaleMessage', reason: '登录前静态语言包' },
-  { handler: 'AppSettingController.getPublicSettings', reason: '登录前公开配置' },
+  {
+    handler: 'SysLangController.listPublic',
+    reason: '登录前静态语言清单',
+    owner: 'auth-kernel/i18n',
+    expiresAt: '2027-12-31',
+  },
+  {
+    handler: 'SysLocaleController.getLocaleMessage',
+    reason: '登录前静态语言包',
+    owner: 'auth-kernel/i18n',
+    expiresAt: '2027-12-31',
+  },
+  {
+    handler: 'AppSettingController.getPublicSettings',
+    reason: '登录前公开配置',
+    owner: 'auth-kernel/app-setting',
+    expiresAt: '2027-12-31',
+  },
   {
     handler: 'AuthRefreshController.refreshAccessTokenByRefreshToken',
     reason:
       "刷新入口：@AuthFlow('refresh') 的消费者是刷新 policy / RT 行（全端权威绑定），RealmGuard entry 只认 login",
+    owner: 'auth-kernel/refresh',
+    expiresAt: '2027-12-31',
   },
 ]
 

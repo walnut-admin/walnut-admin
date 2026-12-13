@@ -136,7 +136,8 @@ export function assertAuthObserveAllowedInProd(env: Record<string, unknown>): vo
  *
  * 判据：严格 ISO `generatedAt`、七个 totals 非负整数、handlers/controllers > 0、五个缺失计数为 0、
  * `allZero` 与实算一致、`sourceDigest` == 当前代码（源码树现算 / 镜像读 dist 构建产物）。
- * 只有 `AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1` 能把 digest 不匹配降级为 warn。
+ * 只有 `AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1` + 未过期的 `..._ALLOW_STALE_UNTIL`（严格
+ * `YYYY-MM-DD`，UTC 日终）能把 digest 不匹配降级为 warn；缺有效期 / 已过期都启动失败。
  * LINK: apps/docs/src/zh-CN/content/backend/permissions/runbook.md
  */
 export interface IAuthAdmissionCoverageManifestTotals {
@@ -171,8 +172,31 @@ export const AUTH_ADMISSION_MANIFEST_MISSING_TOTALS = [
 export interface IAuthAdmissionCoverageManifestGateOptions {
   /** 注入「当前代码」的 digest（用例 / 特殊部署）；缺省按本模块位置解析源码树或构建产物 */
   currentSourceDigest?: string | null
-  /** warn 出口（缺省 `console.warn`）；目前只有 allow-stale 会用到 */
+  /** warn 出口（缺省 `console.warn`）；allow-stale / 遗留 UNTIL 会用到 */
   warn?: (message: string) => void
+  /** 当前时间（毫秒；用例注入固定时间，缺省 `Date.now`） */
+  now?: () => number
+}
+
+/**
+ * `AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL` 的唯一判据：严格 `YYYY-MM-DD`（真实日历日期）。
+ * 到期时刻是 UTC 当日日终（次日 00:00:00Z 起判定过期），避免「今天设置今天就过期」。
+ */
+export const AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+
+/** 解析到期日 → UTC 日终毫秒；未设置返回 null，非法 / 不存在的日期返回 null（调用方区分是否配置） */
+export function parseAuthManifestAllowStaleUntil(value: unknown): number | null {
+  if (value === undefined || value === null) return null
+
+  const normalized = String(value).trim()
+  if (!AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL_PATTERN.test(normalized)) return null
+
+  const dayStart = Date.parse(`${normalized}T00:00:00.000Z`)
+  if (Number.isNaN(dayStart)) return null
+  // 拦住「正则合法但日历上不存在」的日期
+  if (new Date(dayStart).toISOString().slice(0, 10) !== normalized) return null
+
+  return dayStart + 24 * 60 * 60 * 1000
 }
 
 /** 严格 ISO：与 `auth-metadata.report.ts` 的 `isAuthMetadataIsoTimestamp` 同一判据 */
@@ -218,6 +242,45 @@ export function assertAuthAdmissionCoverageManifest(
     env.AUTH_ADMISSION_MANIFEST_ALLOW_STALE,
     'AUTH_ADMISSION_MANIFEST_ALLOW_STALE',
   )
+
+  const warn = options.warn ?? ((message: string) => console.warn(message))
+  const now = options.now ?? Date.now
+
+  // allow-stale 必须有明确的到期日：永久豁免会让 digest 失配永远不可见。
+  const rawUntil = env.AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL
+  const untilRaw = rawUntil === undefined || rawUntil === null ? '' : String(rawUntil).trim()
+  const untilExpiry = untilRaw === '' ? null : parseAuthManifestAllowStaleUntil(untilRaw)
+
+  if (allowStale.enabled) {
+    if (untilRaw === '') {
+      throw new Error(
+        '[config] AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1 时必须同时设置 ' +
+          'AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL（严格 YYYY-MM-DD）：永久 allow-stale ' +
+          '会无声掩盖清单与源码的 digest 失配。',
+      )
+    }
+
+    if (untilExpiry === null) {
+      throw new Error(
+        `[config] AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL=${untilRaw} 非法：` +
+          '只接受严格 YYYY-MM-DD（真实日历日期，UTC 日终到期）。',
+      )
+    }
+
+    if (now() >= untilExpiry) {
+      throw new Error(
+        `[config] AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL=${untilRaw} 已过期：` +
+          'allow-stale 豁免只用于临时窗口，过期后拒绝启动。请重新生成覆盖清单，不要续期过期豁免。',
+      )
+    }
+  } else if (untilRaw !== '') {
+    // 遗留配置不静默：没有开启 allow-stale 时它不参与任何判定，但必须让部署方看见并删除。
+    warn(
+      `[config] AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL=${untilRaw} 已设置但未启用：` +
+        'AUTH_ADMISSION_MANIFEST_ALLOW_STALE 不是 1/true，该值不生效。' +
+        '请删除遗留配置，或同时设置 AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1（受有效期约束）。',
+    )
+  }
 
   const absPath = resolve(manifestPath)
   let parsed: unknown
@@ -318,13 +381,13 @@ export function assertAuthAdmissionCoverageManifest(
   if (currentSourceDigest === null || currentSourceDigest !== manifest.sourceDigest) {
     const detail =
       currentSourceDigest === null
-        ? '无法确定当前代码的源码 digest（既没有源码树，也没有构建产物的 auth-admission-source-digest.json）'
+        ? '无法确定当前代码的源码 digest（没有源码树 / 构建产物，或两者同时存在但不一致）'
         : `清单 sourceDigest=${manifest.sourceDigest}，当前代码=${currentSourceDigest}`
 
     if (allowStale.enabled) {
-      const warn = options.warn ?? ((message: string) => console.warn(message))
       warn(
-        `[config] AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1：跳过覆盖清单源码绑定校验。${detail}。` +
+        `[config] AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1（到期日 ${untilRaw}，UTC 日终）：` +
+          `跳过覆盖清单源码绑定校验。${detail}。` +
           '这会让「清单对应哪份代码」重新变成人工核对；只用于临时窗口，并尽快重新生成清单。',
       )
       return
@@ -333,7 +396,8 @@ export function assertAuthAdmissionCoverageManifest(
     throw new Error(
       `[config] 覆盖清单 ${manifestPath} 与当前代码不匹配：${detail}。` +
         '请用 `pnpm walnut auth:manifest` 重新生成并随本次改动提交；' +
-        '确认只是临时错配时可显式设置 AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1（启动 warn，不静默通过）。',
+        '确认只是临时错配时可显式设置 AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1 并同时设置 ' +
+        'AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL=YYYY-MM-DD（启动 warn，不静默通过）。',
     )
   }
 }

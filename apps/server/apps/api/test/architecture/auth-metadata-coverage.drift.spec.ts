@@ -156,8 +156,27 @@ const publicClientTypeUnregistered = publicClientTypeWithoutFlow.filter(
 const publicClientTypeStaleExemptions = AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS.filter(
   (entry) => !publicClientTypeWithoutFlow.some((handler) => handler.handler === entry.handler),
 )
-const publicClientTypeExceptionsWithoutReason = AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS.filter(
-  (entry) => entry.handler.trim() === '' || entry.reason.trim() === '',
+const publicClientTypeExceptionsIncomplete = AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS.filter(
+  (entry) =>
+    (entry.handler ?? '').trim() === '' ||
+    (entry.reason ?? '').trim() === '' ||
+    (entry.owner ?? '').trim() === '',
+)
+
+const STRICT_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** 非入口豁免要求 `YYYY-MM-DD` 且是真实存在的日期（防日历上不存在的值） */
+function isStrictDate(value: string | undefined): boolean {
+  if (typeof value !== 'string' || !STRICT_DATE.test(value)) return false
+  const time = Date.parse(`${value}T00:00:00.000Z`)
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value
+}
+
+const publicClientTypeExceptionsWithBadExpiry = AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS.filter(
+  (entry) =>
+    !isStrictDate(entry.expiresAt) ||
+    new Date(`${entry.expiresAt}T00:00:00.000Z`).getTime() <
+      Date.UTC(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate()),
 )
 
 function expectNoIssues(issues: readonly { handler: string; file: string }[], label: string): void {
@@ -283,8 +302,14 @@ export class FixtureGateway {
       '以下非入口登记已失效（源码已补 @AuthFlow / 不再是 Public+clientType）',
     ).toEqual([])
     expect(
-      publicClientTypeExceptionsWithoutReason.map((entry) => entry.handler),
-      '以下非入口登记缺 handler / reason',
+      publicClientTypeExceptionsIncomplete.map((entry) => entry.handler),
+      '以下非入口登记缺 handler / reason / owner',
+    ).toEqual([])
+    expect(
+      publicClientTypeExceptionsWithBadExpiry.map(
+        (entry) => `${entry.handler} (expiresAt=${String(entry.expiresAt)})`,
+      ),
+      '以下非入口登记 expiresAt 非法或已过期（必须 YYYY-MM-DD 且未过期；过期即红，须复核是否仍需豁免）',
     ).toEqual([])
 
     const duplicates = AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS.map((entry) => entry.handler).filter(

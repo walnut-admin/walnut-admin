@@ -110,25 +110,32 @@ function isServerSourceRoot(dir: string): boolean {
 }
 
 /**
- * 解析当前代码的源码 digest：源码树现算（开发 / CI），否则读 dist 根的构建产物。
- * 两者都没有返回 null（调用方 fail-closed）。
+ * 解析当前代码的源码 digest：源码树现算，否则读 dist 根的构建产物。
+ * 源码树存在时不信任 artifact：两者不一致返回 null（fail-closed，让启动闸报 digest 不可用），
+ * 只有源码树缺失（生产镜像）时才返回 artifact。
  */
 export function resolveAuthAdmissionSourceDigest(
   searchDir: string = import.meta.dirname,
 ): string | null {
   let dir = resolve(searchDir)
+  let artifactDigest: string | null = null
 
   for (;;) {
-    if (isServerSourceRoot(dir)) return computeAuthAdmissionSourceDigest(dir)
+    if (artifactDigest === null) {
+      const artifact = join(dir, AUTH_ADMISSION_SOURCE_DIGEST_ARTIFACT)
+      if (existsSync(artifact)) {
+        artifactDigest = readAuthAdmissionSourceDigestArtifact(artifact)
+      }
+    }
 
-    const artifact = join(dir, AUTH_ADMISSION_SOURCE_DIGEST_ARTIFACT)
-    if (existsSync(artifact)) {
-      const digest = readAuthAdmissionSourceDigestArtifact(artifact)
-      if (digest !== null) return digest
+    if (isServerSourceRoot(dir)) {
+      const sourceDigest = computeAuthAdmissionSourceDigest(dir)
+      if (artifactDigest !== null && artifactDigest !== sourceDigest) return null
+      return sourceDigest
     }
 
     const parent = dirname(dir)
-    if (parent === dir) return null
+    if (parent === dir) return artifactDigest
     dir = parent
   }
 }

@@ -68,8 +68,10 @@ declare global {
       AUTH_ADMISSION_MODE?: string
       /* 生产 all / default-deny 的覆盖清单路径（`pnpm walnut auth:manifest` 生成，带 sourceDigest） */
       AUTH_ADMISSION_COVERAGE_MANIFEST?: string
-      /* 可选：只跳过「清单 sourceDigest == 当前代码」校验的临时豁免（1/true 才生效；启动 warn） */
+      /* 可选：只跳过「清单 sourceDigest == 当前代码」校验的临时豁免（1/true 才生效；必须带到期日） */
       AUTH_ADMISSION_MANIFEST_ALLOW_STALE?: string
+      /* 可选：allow-stale 到期日（严格 YYYY-MM-DD，UTC 日终；启用时缺省 / 过期即启动失败） */
+      AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL?: string
       /* 可选：RT reuse 宽限（秒，0 = 无宽限） */
       AUTH_RT_REUSE_GRACE_SECONDS: string
       /* 可选：DB 无策略行时的端级兜底（最大会话数 / 新登录策略 / 替换范围） */

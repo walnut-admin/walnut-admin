@@ -254,15 +254,14 @@ describe('运行期 digest 解析：源码树 / 构建产物', () => {
     expect(resolveAuthAdmissionSourceDigest(moduleDir)).toBe(DIGEST_A)
   })
 
-  it('源码树优先于构建产物；两者都没有 → null（调用方 fail-closed）', () => {
+  it('源码树存在时 artifact 不一致 → null（fail-closed，不信任陈旧 / 伪造 artifact）', () => {
     makeSourceTree(dir)
     writeFileSync(
       join(dir, 'auth-admission-source-digest.json'),
       JSON.stringify({ sourceDigest: DIGEST_B }),
     )
 
-    expect(resolveAuthAdmissionSourceDigest(dir)).toBe(computeAuthAdmissionSourceDigest(dir))
-    expect(resolveAuthAdmissionSourceDigest(dir)).not.toBe(DIGEST_B)
+    expect(resolveAuthAdmissionSourceDigest(dir)).toBeNull()
 
     const isolated = mkdtempSync(join(tmpdir(), 'walnut-auth-digest-empty-'))
     try {
@@ -270,5 +269,28 @@ describe('运行期 digest 解析：源码树 / 构建产物', () => {
     } finally {
       rmSync(isolated, { recursive: true, force: true })
     }
+  })
+
+  it('源码树存在且 artifact 与源码现算一致 → 返回源码 digest', () => {
+    makeSourceTree(dir)
+    const sourceDigest = computeAuthAdmissionSourceDigest(dir)
+    writeFileSync(join(dir, 'auth-admission-source-digest.json'), JSON.stringify({ sourceDigest }))
+
+    expect(resolveAuthAdmissionSourceDigest(dir)).toBe(sourceDigest)
+  })
+
+  it('镜像内 dist artifact 与上层源码树冲突 → null；一致 → 源码 digest', () => {
+    makeSourceTree(dir)
+    const distRoot = join(dir, 'dist')
+    const moduleDir = join(distRoot, 'libs', 'config', 'src', 'utils')
+    mkdirSync(moduleDir, { recursive: true })
+    const artifact = join(distRoot, 'auth-admission-source-digest.json')
+
+    writeFileSync(artifact, JSON.stringify({ sourceDigest: DIGEST_B }))
+    expect(resolveAuthAdmissionSourceDigest(moduleDir)).toBeNull()
+
+    const sourceDigest = computeAuthAdmissionSourceDigest(dir)
+    writeFileSync(artifact, JSON.stringify({ sourceDigest }))
+    expect(resolveAuthAdmissionSourceDigest(moduleDir)).toBe(sourceDigest)
   })
 })
