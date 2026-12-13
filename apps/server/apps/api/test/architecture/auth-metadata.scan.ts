@@ -3,7 +3,11 @@ import { join, resolve } from 'node:path'
 import process from 'node:process'
 import ts from 'typescript'
 
-import { listAuthAdmissionSourceFiles } from '@walnut-server/config/utils/auth-admission-source-digest'
+import {
+  findAuthAdmissionRepoRoot,
+  isAuthAdmissionContractPath,
+  listAuthAdmissionSourceFiles,
+} from '@walnut-server/config/utils/auth-admission-source-digest'
 import {
   AppRoutes,
   AuthRoutes,
@@ -109,10 +113,13 @@ function readServerSources<T>(
   pick: (parsed: ReturnType<typeof collectFromSource>) => T[],
 ): T[] {
   const root = resolve(serverRoot)
+  // contract 路径是仓库相对（`packages/...`），只有 repo root 能解析；server 路径相对 cwd。
+  const repoRoot = findAuthAdmissionRepoRoot(root) ?? root
 
-  return listAuthAdmissionSourceFiles(root).flatMap((file) =>
-    pick(collectFromSource(readFileSync(join(root, file), 'utf8'), file)),
-  )
+  return listAuthAdmissionSourceFiles(root).flatMap((file) => {
+    const base = isAuthAdmissionContractPath(file) ? repoRoot : root
+    return pick(collectFromSource(readFileSync(join(base, file), 'utf8'), file))
+  })
 }
 
 /** 装饰器表达式的「名字」：`@Foo(...)` → Foo，`@ns.Foo(...)` → ns.Foo */
@@ -403,7 +410,7 @@ function collectFromSource(
   return { handlers, gateways }
 }
 
-/** 扫描整个 server（apps/api/src + libs）；cwd 必须是 `apps/server` */
+/** 扫描整个 server（apps/api/src + libs）与 contract 源码；cwd 必须是 `apps/server` */
 export function scanAuthMetadataHandlers(serverRoot = process.cwd()): IAuthMetadataHandler[] {
   return readServerSources(serverRoot, (parsed) => parsed.handlers)
 }

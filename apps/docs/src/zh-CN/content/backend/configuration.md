@@ -78,7 +78,7 @@ CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动
 **生产建议**：
 
 - `NODE_ENV=production` 必须显式设置 `AUTH_ADMISSION_MODE`；未设置会**启动失败**（fail-closed），错误信息点名 env 与 runbook。不要用 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 长期顶替。
-- 生产切到 `all` / `default-deny` 前必须设置 `AUTH_ADMISSION_COVERAGE_MANIFEST`：清单由 `pnpm walnut auth:manifest` 从源码生成并随改动提交，启动闸要求 `handlers/controllers > 0`、五个缺失计数全 0、`allZero` 与实算一致、`sourceDigest` 等于当前代码（源码树存在时现算优先，只有镜像内缺源码树才读 `pnpm build` 写出的 `dist/auth-admission-source-digest.json`；两者不一致按 digest 不可用拒绝启动）。手写零值 JSON / 过期清单都会被拒绝；只有 `AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1` 加未过期的 `AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL=YYYY-MM-DD` 才能把 digest 不匹配降级为 warn（缺有效期 / 已过期都启动失败）。
+- 生产切到 `all` / `default-deny` 前必须设置 `AUTH_ADMISSION_COVERAGE_MANIFEST`：清单由 `pnpm walnut auth:manifest` 从源码生成并随改动提交（扫描面：`apps/api/src`、`libs`、`packages/platform-any/contract/src`），启动闸要求 `handlers/controllers > 0`、五个缺失计数全 0、`allZero` 与实算一致、`sourceDigest` 等于当前代码（源码树存在时现算优先，只有镜像内缺源码树才读 `pnpm build` 写出的 `dist/auth-admission-source-digest.json`；两者不一致按 digest 不可用拒绝启动）。手写零值 JSON / 过期清单都会被拒绝；只有 `AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1` 加未过期的 `AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL=YYYY-MM-DD` 才能把 digest 不匹配降级为 warn（缺有效期 / 已过期都启动失败）。
 - key ring 阶段一必须显式设置 `*_KID`（否则实际生效是 `default`，`PREVIOUS_KEYS` 要写 `default:<old>`）；先部署 ring 代码、后换 secret。
 - 这些值写在服务器挂载的 `deploy/env/.env.production`（`deploy/docker-compose.yml` bind mount），**不改仓库 `env-encrypted/`**；回滚 = 改回旧值 + 滚动重启（已撤销的会话不会恢复）。
 

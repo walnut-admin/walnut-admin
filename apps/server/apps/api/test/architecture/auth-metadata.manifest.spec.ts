@@ -222,6 +222,44 @@ describe('源码 digest：扫描面与稳定性', () => {
     expect(computeAuthAdmissionSourceDigest(dir)).not.toBe(before)
   })
 
+  it('没有 pnpm-workspace 标记 → contract 目录不纳入扫描面（dist-only 镜像不报错）', () => {
+    makeSourceTree(dir)
+    const contractDir = join(dir, 'packages', 'platform-any', 'contract', 'src')
+    mkdirSync(contractDir, { recursive: true })
+    writeFileSync(join(contractDir, 'client.ts'), 'export const Realm = {}\n')
+
+    expect(listAuthAdmissionSourceFiles(dir)).toEqual([
+      'apps/api/src/a.ts',
+      'apps/api/src/main.ts',
+      'libs/config/src/index.ts',
+      'libs/foo/src/b.ts',
+    ])
+  })
+
+  it('repo root 存在 → contract 源码用仓库相对路径纳入扫描面，内容参与 digest', () => {
+    makeSourceTree(dir)
+    writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n')
+    const contractDir = join(dir, 'packages', 'platform-any', 'contract', 'src')
+    mkdirSync(contractDir, { recursive: true })
+    const clientFile = join(contractDir, 'client.ts')
+    writeFileSync(clientFile, 'export const Realm = { ADMIN: "admin" } as const\n')
+    // 排除规则对 contract 扫描根同样生效
+    writeFileSync(join(contractDir, 'client.spec.ts'), 'x')
+
+    expect(listAuthAdmissionSourceFiles(dir)).toEqual([
+      'apps/api/src/a.ts',
+      'apps/api/src/main.ts',
+      'libs/config/src/index.ts',
+      'libs/foo/src/b.ts',
+      'packages/platform-any/contract/src/client.ts',
+    ])
+
+    const before = computeAuthAdmissionSourceDigest(dir)
+    writeFileSync(clientFile, 'export const Realm = { ADMIN: "admin", APP: "app" } as const\n')
+
+    expect(computeAuthAdmissionSourceDigest(dir)).not.toBe(before)
+  })
+
   it('默认生成器使用与扫描器同一个文件清单（report.sourceDigest == 现算 digest）', () => {
     // 真实仓库（cwd = apps/server）；只断言同一来源，不写文件。
     const manifest = buildAuthMetadataReportJson()
@@ -229,6 +267,17 @@ describe('源码 digest：扫描面与稳定性', () => {
     expect(manifest.sourceDigest).toBe(computeAuthAdmissionSourceDigest())
     expect(manifest.totals.handlers).toBeGreaterThan(0)
     expect(manifest.totals.controllers).toBeGreaterThan(0)
+  })
+
+  it('真实仓库：contract 源码进入扫描面（ClientType / Realm 直接决定准入语义）', () => {
+    const files = listAuthAdmissionSourceFiles()
+
+    expect(files).toContain('apps/api/src/main.ts')
+    expect(files).toContain('packages/platform-any/contract/src/client.ts')
+    // 排除规则对 contract 扫描根同样生效
+    expect(files).not.toContain('packages/platform-any/contract/src/index.test.ts')
+
+    expect(computeAuthAdmissionSourceDigest()).toBe(buildAuthMetadataReportJson().sourceDigest)
   })
 })
 

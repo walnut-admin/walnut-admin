@@ -58,9 +58,11 @@ docker compose up -d backend
 ```
 
 覆盖清单由 `pnpm walnut auth:manifest` 生成（源码扫描 + `sourceDigest`），提交在
-`apps/server/auth-admission-coverage.json`；**任何 `apps/api/src` / `libs` 下的 `.ts` 源码改动都会
-改变 `sourceDigest`，必须重新生成**。`@walnut/contract` 目前不在本 digest 覆盖范围（已知缺口，
-见 T2 复核）。
+`apps/server/auth-admission-coverage.json`；**任何 `apps/api/src` / `libs` /
+`packages/platform-any/contract/src` 下的 `.ts` 源码改动都会改变 `sourceDigest`，必须重新生成**。
+`@walnut/contract` 的 `ClientType` / `Realm` / `getRealmByClientType` /
+`createDefaultClientPolicy` 直接决定准入语义，已与 server 源码同属扫描面 —— 只改 contract
+也必须重生成清单（找不到 repo root 的 dist-only 镜像仍只靠构建 artifact）。
 启动闸要求 `handlers` / `controllers` > 0、`totals` 的
 `missingRealm + missingCategory + missingPublicReason + classPublicUnscoped + socketUncovered`
 全为 0、`allZero` 与实算一致、`sourceDigest` 等于当前代码。源码树存在时以源码现算为准；

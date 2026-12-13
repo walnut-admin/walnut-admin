@@ -111,7 +111,7 @@ Device / Risk 只走 `AuthPolicyService`，旧开关已删除。
 
 ## 准入覆盖清单
 
-改 `apps/api/src` / `libs` 源码后跑 `pnpm walnut auth:manifest` 并提交；生产启动闸核对 digest。
+改 `apps/api/src` / `libs` / `@walnut/contract` 源码后跑 `pnpm walnut auth:manifest` 并提交；生产启动闸核对 digest。
 
 ## 环境变量：部署后不许改的 4 个
 
