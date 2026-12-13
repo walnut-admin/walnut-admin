@@ -52,25 +52,23 @@ export class AuthSharedService {
   ) {
     const context: IWalnutAdminClientContext = clientContext ?? {
       clientType: DefaultClientType,
-      realm: DefaultRealm,
       isBrowser: true,
       declared: false,
     }
 
-    // 账号域由登录入口决定；用户实体上的 realm 是权威值。不一致 =
-    // 「在错误的入口登录了另一个账号域」——K6 起一律拒绝（40121）。
-    // 比较统一收在 AuthPolicyService（身份解析点是主判定，这里纵深）。
-    const userRealm = payload.realm ?? DefaultRealm
-    this.authPolicyService.assertLoginIdentity({
-      userRealm,
-      entryRealm: context.realm,
+    // K7a：会话 realm 只取 payload（账号 `user.realm` 的签发快照），不再从
+    // clientType 推导，也没有 context.realm 默认值。载体是否允许该域仍是纵深断言
+    // （40121）：登录入口的主判定在 `assertLoginEntryRealm`（40137）。
+    const sessionRealm = payload.realm ?? DefaultRealm
+    this.authPolicyService.assertCarrierRealm({
+      userRealm: sessionRealm,
       userId: payload.userId,
       clientType: context.clientType,
     })
 
     // 策略按「用户实际 realm × 入口 clientType」读取：跨域登录在此前已被
-    // 身份一致性拒绝，仍按用户所属账号域取策略，避免 app 用户套用 admin 的绝对上限。
-    const policy = await this.clientPolicyService.resolve(userRealm, context.clientType)
+    // 载体断言拒绝，仍按用户所属账号域取策略，避免 app 用户套用 admin 的绝对上限。
+    const policy = await this.clientPolicyService.resolve(sessionRealm, context.clientType)
     const absoluteTtlSeconds = await this.clientPolicyService.resolveAbsoluteTtlSeconds(policy)
     const absoluteExpiresAt = AppDayjs().add(absoluteTtlSeconds, 'seconds').toDate()
 
@@ -83,7 +81,7 @@ export class AuthSharedService {
       deviceId,
       sessionKey,
       {
-        realm: userRealm,
+        realm: sessionRealm,
         clientType: context.clientType,
         absoluteExpiresAt: absoluteExpiresAt.getTime(),
       },
@@ -105,7 +103,7 @@ export class AuthSharedService {
     }
     const accessToken = await this.tokenService.generateJwtAccessToken({
       ...payload,
-      realm: userRealm,
+      realm: sessionRealm,
       ct: context.clientType,
       sid: sessionId,
       av,
@@ -128,7 +126,7 @@ export class AuthSharedService {
         em,
         {
           clientType: context.clientType,
-          realm: userRealm,
+          realm: sessionRealm,
           absoluteExpiresAt,
         },
       )
@@ -177,7 +175,7 @@ export class AuthSharedService {
         currentRole: payload.currentRole ?? null,
         currentRoleName: payload.currentRoleName,
         mfaSetup: payload.mfaSetup,
-        realm: userRealm,
+        realm: sessionRealm,
       })
     } catch (error) {
       this.logger.warn(
@@ -192,7 +190,7 @@ export class AuthSharedService {
       type: WalnutAdminAuthAuditEvent.LOGIN,
       outcome: 'success',
       userId: payload.userId,
-      realm: userRealm,
+      realm: sessionRealm,
       clientType: context.clientType,
       deviceId,
       sessionId,

@@ -153,7 +153,7 @@ describe('realm-decision-source drift：4012x 抛出点 owner', () => {
       sourceByRelative.get('libs/auth/src/modules/refresh/shared/refresh.shared.service.ts'),
     ).toContain('evaluateRefresh')
     expect(sourceByRelative.get('libs/auth/src/modules/shared/shared.service.ts')).toContain(
-      'assertLoginIdentity',
+      'assertCarrierRealm',
     )
   })
 })

@@ -171,7 +171,6 @@ describe('oAuth github sse channel (F-04)', () => {
       undefined,
       expect.objectContaining({
         clientType: 'admin-desktop',
-        realm: 'admin',
         isBrowser: true,
       }),
     )

@@ -240,18 +240,33 @@ describe('jwt-access.strategy：P0-2 授权版本（撤销窗口）', () => {
   })
 })
 
-describe('jwt-access.strategy：身份一致性（K6 起无条件 enforce）', () => {
-  // 观察期可能落下的跨域会话：入口 admin、声明 miniapp（两列不一致）
-  const crossRealmSession = { realm: 'admin', clientType: 'miniapp' }
-  const crossRealmPayload = { ...BASE_PAYLOAD, realm: 'admin', ct: 'miniapp' }
-
-  it('跨域旧会话的 AT → 40121 CLIENT_MISMATCH（不再有观察模式）', async () => {
+describe('jwt-access.strategy：身份一致性（K7a：只比较 AT × 会话 realm / ct）', () => {
+  it('admin realm × miniapp 会话（AT 与记录一致）→ 放行：不再有 derived realm 分支', async () => {
     const { strategy } = createStrategy({
       sessionHash: true,
-      session: crossRealmSession,
+      session: { realm: 'admin', clientType: 'miniapp' },
     })
 
-    const outcome = await authenticate(strategy, crossRealmPayload)
+    const outcome = await authenticate(strategy, {
+      ...BASE_PAYLOAD,
+      realm: 'admin',
+      ct: 'miniapp',
+    })
+
+    expect(outcome.kind).toBe('success')
+  })
+
+  it('token realm × 会话 realm 不一致 → 40121 CLIENT_MISMATCH', async () => {
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      session: { realm: 'admin', clientType: 'miniapp' },
+    })
+
+    const outcome = await authenticate(strategy, {
+      ...BASE_PAYLOAD,
+      realm: 'app',
+      ct: 'miniapp',
+    })
 
     expect(outcome.kind).toBe('error')
     expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
@@ -631,7 +646,6 @@ describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
       tokenClientType: 'admin-web',
       sessionRealm: 'admin',
       sessionClientType: 'admin-web',
-      derivedRealm: 'admin',
       consistent: true,
     })
   })

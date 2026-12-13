@@ -17,7 +17,13 @@ import {
   SysUserSharedService,
 } from '@walnut-server/identity'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
-import { DefaultClientType, DefaultRealm, getRealmByClientType } from '@walnut/contract'
+import {
+  DefaultClientType,
+  DefaultRealm,
+  getRegistrationRealm,
+  LoginChannel,
+  Realm,
+} from '@walnut/contract'
 import { DataSource } from 'typeorm'
 import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthSharedService } from '../shared/shared.service'
@@ -126,7 +132,10 @@ export class OtpService {
       WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
       async (manager) => {
         const identityType = OtpIdentityTypeMap[type]
-        const entryRealm = getRealmByClientType(clientType ?? DefaultClientType)
+        // K7a：载体只决定「新账号默认域」与「能否承载该域」，
+        // 已有账号的 realm 权威是 user.realm。
+        const carrierClientType = clientType ?? DefaultClientType
+        const registrationRealm = getRegistrationRealm(carrierClientType)
         const { canonicalHash } = this.userIdentitySharedService.generateLoginValueHashes(
           identityType,
           normalized,
@@ -159,13 +168,13 @@ export class OtpService {
             throw new WalnutAdminExceptionDatabaseError()
           }
 
-          // 身份解析点主判定（自动注册之前）：用户行 realm 必须与入口 realm 一致 → 40137。
-          // 无条件执行；generateAuthTokens 里的 40121 只是纵深。
+          // 身份解析点主判定（自动注册之前）：载体允许该账号域 且 OTP 通道服务该域
+          // → 否则 40137。无条件执行；generateAuthTokens 里的 40121 只是纵深。
           this.authPolicyService.assertLoginEntryRealm({
             userRealm: user.realm ?? DefaultRealm,
-            entryRealm,
+            clientType: carrierClientType,
+            channel: LoginChannel.OTP,
             userId: user.id,
-            clientType,
           })
 
           return this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(
@@ -192,13 +201,12 @@ export class OtpService {
             clientType,
           )
 
-        // 自动注册后同样校验（入口 realm 由声明决定，用户行 realm 由建号选择决定）：
-        // 不一致时拒绝，避免在错误入口落出跨域用户。
+        // 自动注册后同样校验：新账号按载体注册域建号，载体 / 通道都必须允许它。
         this.authPolicyService.assertLoginEntryRealm({
-          userRealm: result.realm ?? DefaultRealm,
-          entryRealm,
+          userRealm: result.realm ?? registrationRealm,
+          clientType: carrierClientType,
+          channel: LoginChannel.OTP,
           userId: result.userId,
-          clientType,
         })
 
         // Create identity in user_identity table —— ON CONFLICT DO NOTHING；0 行说明并发
@@ -207,7 +215,7 @@ export class OtpService {
           result.userId,
           identityType,
           normalized,
-          entryRealm === 'app'
+          registrationRealm === Realm.APP
             ? { source: 'app-otp', channel: type === 'sms' ? 'sms' : 'email' }
             : undefined,
           manager,
@@ -247,7 +255,9 @@ export class OtpService {
     },
   ) {
     const normalized = this.normalizeIdentifier(type, identifier)
-    const realm = context?.clientContext?.realm ?? DefaultRealm
+    // 限流按载体域（不是请求自报的 realm）：K7a 之后 context 不再携带 realm，
+    // 载体域 = 该载体注册新账号时的默认域。
+    const realm = getRegistrationRealm(context?.clientContext?.clientType ?? DefaultClientType)
 
     await this.otpAbuseService.assertSendAllowed({
       type,

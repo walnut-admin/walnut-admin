@@ -4,6 +4,7 @@ import { PassportStrategy } from '@nestjs/passport'
 
 import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
+import { getRegistrationRealm, Realm } from '@walnut/contract'
 import { Strategy } from 'passport-local'
 import { resolveClientTransportFacts } from '../client/client-context'
 import { digestLogIdentifier } from '../shared/log-privacy'
@@ -45,6 +46,8 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
     // 端只作为传输事实（realm / clientType 由身份与端点 metadata 决定）；
     // 入口白名单由 RealmGuard 在验码/自动注册之前执行，这里不再手写准入。
     const clientContext = resolveClientTransportFacts(request)
+    // 限流 / 审计只按载体域（K7a：载体不再自报 realm）；OTP 通道本身服务 admin + app。
+    const carrierRealm = getRegistrationRealm(clientContext.clientType)
 
     // 验证码永不进日志（只打通道 + 标识摘要 —— 邮箱/手机号原文不得落盘）
     this.logger.log(`validate: ${type} - ${digestLogIdentifier(identifier)}`)
@@ -61,7 +64,7 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
     await this.otpAbuseService.assertVerifyAllowed({
       type,
       canonicalIdentifier: normalized,
-      realm: clientContext.realm,
+      realm: carrierRealm,
     })
 
     // Verify the OTP code
@@ -71,7 +74,7 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
       await this.otpAbuseService.recordVerifyFailure({
         type,
         canonicalIdentifier: normalized,
-        realm: clientContext.realm,
+        realm: carrierRealm,
       })
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.verifyCodeError' })
     }
@@ -79,13 +82,13 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
     await this.otpAbuseService.clearVerifyFailures({
       type,
       canonicalIdentifier: normalized,
-      realm: clientContext.realm,
+      realm: carrierRealm,
     })
 
     // 审计标识：app realm 只写摘要（计划 §3.8）；admin realm 保持请求原文（零回归）。
     // 拦截器在 handler 之前读取 `request.identifier`，strategy（guard 阶段）写入可见。
     request.identifier =
-      clientContext.realm === 'app' ? digestOtpAuditIdentifier(type, normalized) : identifier
+      carrierRealm === Realm.APP ? digestOtpAuditIdentifier(type, normalized) : identifier
 
     const deviceId = getWalnutAdminDeviceId(request) ?? ''
 

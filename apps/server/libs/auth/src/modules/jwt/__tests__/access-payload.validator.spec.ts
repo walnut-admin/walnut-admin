@@ -90,9 +90,9 @@ describe('access-payload.validator facts：一致 / 缺省兼容', () => {
       tokenClientType: 'admin-web',
       sessionRealm: 'admin',
       sessionClientType: 'admin-web',
-      derivedRealm: 'admin',
       consistent: true,
     })
+    expect(facts[0]?.realmFacts).not.toHaveProperty('derivedRealm')
     expect(facts[0]?.session).toEqual({ realm: 'admin', clientType: 'admin-web' })
     expect(facts[0]?.deviceId).toBe('device-1')
     expect(facts[0]?.sessionId).toBe('sid-1')
@@ -135,6 +135,26 @@ describe('access-payload.validator facts：shareToken 只放宽 ct（I6）', () 
     await validateAccessPayload(payload, DEVICE, deps)
 
     expect(facts[0]?.realmFacts.consistent).toBe(true)
+  })
+
+  it('k7a：admin realm × miniapp 会话与 AT 完全一致 → 放行（不再有 derived realm 分支）', async () => {
+    const { deps, facts, calls } = createDeps({
+      session: { realm: 'admin', clientType: 'miniapp' },
+    })
+
+    const payload = { ...BASE_PAYLOAD, realm: 'admin' as const, ct: 'miniapp' as const }
+    const result = await validateAccessPayload(payload, DEVICE, deps)
+
+    expect(result).toBe(payload)
+    expect(facts[0]?.realmFacts).toEqual({
+      tokenRealm: 'admin',
+      tokenClientType: 'miniapp',
+      sessionRealm: 'admin',
+      sessionClientType: 'miniapp',
+      consistent: true,
+    })
+    // realm / ct 都一致 → 不读 shareToken 策略
+    expect(calls.share).toBe(0)
   })
 
   it('跨 realm / shareToken=true → 40121，且不读 shareToken 策略（跨域不放宽）', async () => {

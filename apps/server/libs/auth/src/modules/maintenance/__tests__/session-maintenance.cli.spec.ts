@@ -123,7 +123,7 @@ function report(): ISessionMaintenanceReport {
     total: 1,
     byClientType: { miniapp: 1 },
     byRealm: { app: 1 },
-    byReason: { client_realm_mismatch: 1 },
+    byReason: { user_realm_mismatch: 1 },
     userIds: ['u1'],
     deviceIds: ['d1'],
     rows: [
@@ -137,7 +137,7 @@ function report(): ISessionMaintenanceReport {
         sessionId: 's1',
         expiredAt: new Date('2026-12-18T00:00:00.000Z'),
         createdAt: new Date('2026-12-11T00:00:00.000Z'),
-        reasons: ['client_realm_mismatch', 'user_realm_mismatch'],
+        reasons: ['user_realm_mismatch'],
       },
     ],
   }

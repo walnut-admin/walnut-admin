@@ -54,7 +54,6 @@ import {
   AuthRoutes,
   ClientType,
   DefaultClientType,
-  getRealmByClientType,
   isBrowserClientType,
   LocaleType,
 } from '@walnut/contract'
@@ -196,9 +195,11 @@ export class OAuthGithubController {
     // 这里不再读取请求声明做第二套准入。
     const boundClientType = req.oauthState?.clientType ?? DefaultClientType
 
+    // OAuth 只服务 admin realm（K7a 通道矩阵）：会话 realm 取账号 user.realm
+    // （OAuth 建号默认 admin），不再从 bound clientType 推导；载体是否允许
+    // admin 由 generateAuthTokens 的纵深断言兜底。
     const tokenClientContext = {
       clientType: boundClientType,
-      realm: getRealmByClientType(boundClientType),
       isBrowser: isBrowserClientType(boundClientType),
       declared: (req.auth?.declaration.source ?? 'none') !== 'none',
     }

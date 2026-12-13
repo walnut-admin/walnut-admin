@@ -2,6 +2,7 @@ import type { IWalnutAdminConstAppAuthAdmissionMode } from '@walnut-server/const
 import type {
   IWalnutAdminClientPolicySource,
   IWalnutAdminClientType,
+  IWalnutAdminLoginChannel,
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { IWalnutAdminClientPolicyMeta } from '../client/client-policy.service'
@@ -18,12 +19,15 @@ import {
   WalnutAdminExceptionIdentityRealmConflict,
 } from '@walnut-server/exceptions/business/auth'
 import {
+  assertCarrierAllowsRealm,
+  assertChannelAllowsRealm,
   ClientType,
   DefaultClientType,
   getRealmByClientType,
   isBrowserClientType,
   Realm,
   Role,
+  WalnutAdminRealmNotAllowedError,
 } from '@walnut/contract'
 import { AuthClientPolicyService } from '../client/client-policy.service'
 
@@ -103,22 +107,21 @@ export interface IWalnutAdminAuthIdentityConsistencyInput {
   shareAllowed: boolean
 }
 
-/** 身份一致性决策（`consistent` 保持 K1 口径：不含 derivedRealm 检查） */
+/**
+ * 身份一致性决策（K7a）：只比较 AT × 会话的 realm 与 clientType。
+ * realm 权威是账号本身，不再存在「clientType 推导 realm」的第三比较项。
+ */
 export interface IWalnutAdminAuthIdentityConsistencyDecision {
   consistent: boolean
-  derivedRealm: IWalnutAdminRealm
   /** AT × 会话不一致（realm 或 ct） */
   clientMismatch: boolean
-  /** 会话 ct 推导的 realm 与会话 realm 不一致 */
-  realmMismatch: boolean
 }
 
 /**
  * 刷新一致性决策输入（RT 行是权威）。请求声明只在与 RT 行不一致且未
- * shareToken 时参与；realm 由 RT 行 client_type 推导后与行 realm 比较。
+ * shareToken 时参与；realm 不在本决策里推导（行 realm 是登录时写下的快照）。
  */
 export interface IWalnutAdminAuthRefreshPolicyInput {
-  rowRealm: IWalnutAdminRealm
   rowClientType: IWalnutAdminClientType
   /** 请求显式声明的端；refresh 控制器不再传（RT 行权威），保留给其它调用方 */
   requestClientType?: IWalnutAdminClientType
@@ -130,7 +133,6 @@ export interface IWalnutAdminAuthRefreshPolicyDecision {
   allow: boolean
   code?: 40121
   clientMismatch: boolean
-  realmMismatch: boolean
 }
 
 /**
@@ -383,57 +385,62 @@ export class AuthPolicyService {
   }
 
   /**
-   * 登录身份解析点（OTP / password / wechat 在自动注册之前）：
-   * 用户行 realm × 入口 realm 不一致 → 40121（B2 的 40137 落地后由
-   * `assertLoginEntryRealm` 在该处换码）。K6 起无条件 enforce。
-   */
-  assertLoginIdentity(input: {
-    userRealm: IWalnutAdminRealm
-    entryRealm: IWalnutAdminRealm
-    userId?: string
-    clientType?: IWalnutAdminClientType | null
-  }): void {
-    if (input.userRealm === input.entryRealm) {
-      return
-    }
-
-    const detail =
-      `login realm mismatch: userId=${input.userId ?? 'unknown'}, ` +
-      `entryRealm=${input.entryRealm}, userRealm=${input.userRealm}, ` +
-      `clientType=${input.clientType ?? 'undeclared'}`
-
-    this.logger.warn(`Login denied by identity consistency: ${detail}`)
-    throw new WalnutAdminExceptionClientMismatch()
-  }
-
-  /**
-   * 登录身份解析点（OTP / password 在自动注册之前）：用户行 realm × 入口 realm 不一致
-   * → **40137**（无条件）。本方法是主判定；`assertLoginIdentity` 只留给
-   * generateAuthTokens 的纵深断言（40121）与历史微信链。
-   * 日志只打 userId / realm / clientType（受控枚举），不落手机号 / 邮箱原文。
+   * 登录身份解析点：载体允许该账号域 **且** 登录通道服务该账号域，否则 40137。
+   * 两个矩阵都与 clientType 推导无关；日志只打 userId / realm / clientType / channel。
    */
   assertLoginEntryRealm(input: {
     userRealm: IWalnutAdminRealm
-    entryRealm: IWalnutAdminRealm
+    clientType: IWalnutAdminClientType
+    channel: IWalnutAdminLoginChannel
     userId?: string
-    clientType?: IWalnutAdminClientType | null
   }): void {
-    if (input.userRealm === input.entryRealm) {
-      return
+    try {
+      assertCarrierAllowsRealm(input.userRealm, input.clientType)
+      assertChannelAllowsRealm(input.userRealm, input.channel)
+    } catch (error) {
+      if (!(error instanceof WalnutAdminRealmNotAllowedError)) {
+        throw error
+      }
+
+      this.logger.warn(
+        `[AuthIdentityRealm] login denied: userId=${input.userId ?? 'unknown'}, ` +
+          `userRealm=${input.userRealm}, clientType=${input.clientType}, ` +
+          `channel=${input.channel}, gate=${error.gate}`,
+      )
+
+      throw new WalnutAdminExceptionIdentityRealmConflict()
     }
-
-    this.logger.warn(
-      `[AuthIdentityRealm] login denied: userId=${input.userId ?? 'unknown'}, ` +
-        `entryRealm=${input.entryRealm}, userRealm=${input.userRealm}, ` +
-        `clientType=${input.clientType ?? 'undeclared'}`,
-    )
-
-    throw new WalnutAdminExceptionIdentityRealmConflict()
   }
 
   /**
-   * AT × 会话身份一致性（JWT / WS 共用）。比较本身只在这里，调用方按
-   * `clientMismatch` / `realmMismatch` 抛 40121（K6 起无条件 enforce）。
+   * 会话签发纵深的载体断言（`generateAuthTokens`）：realm 只来自 payload/user，
+   * 载体不允许该域 → 40121（与 K6 前的 `assertLoginIdentity` 同码、同语义）。
+   * 登录入口的主判定仍是 `assertLoginEntryRealm`（40137）。
+   */
+  assertCarrierRealm(input: {
+    userRealm: IWalnutAdminRealm
+    clientType: IWalnutAdminClientType
+    userId?: string
+  }): void {
+    try {
+      assertCarrierAllowsRealm(input.userRealm, input.clientType)
+    } catch (error) {
+      if (!(error instanceof WalnutAdminRealmNotAllowedError)) {
+        throw error
+      }
+
+      this.logger.warn(
+        `Login denied by carrier realm: userId=${input.userId ?? 'unknown'}, ` +
+          `userRealm=${input.userRealm}, clientType=${input.clientType}`,
+      )
+      throw new WalnutAdminExceptionClientMismatch()
+    }
+  }
+
+  /**
+   * AT × 会话身份一致性（JWT / WS 共用）。K7a：只比较
+   * `tokenRealm === sessionRealm` 与 `tokenCt === sessionCt`（shareToken 只放宽同
+   * realm 的 ct）。没有 derivedRealm 分支 —— realm 权威是账号本身。
    */
   evaluateIdentityConsistency(
     input: IWalnutAdminAuthIdentityConsistencyInput,
@@ -441,21 +448,16 @@ export class AuthPolicyService {
     const clientMismatch =
       input.tokenRealm !== input.sessionRealm ||
       (input.tokenClientType !== input.sessionClientType && !input.shareAllowed)
-    const derivedRealm = getRealmByClientType(input.sessionClientType)
-    const realmMismatch = derivedRealm !== input.sessionRealm
 
     return {
-      // K1 口径：shareToken 只放宽同 realm 的 ct；realm 相等是硬条件
       consistent: !clientMismatch,
-      derivedRealm,
       clientMismatch,
-      realmMismatch,
     }
   }
 
   /**
-   * 刷新一致性（RT 行权威）。请求声明只在与行不一致且未 shareToken 时参与；
-   * 行 realm 与行 client_type 推导 realm 不一致同样 40121（K6 起无条件 enforce）。
+   * 刷新一致性（RT 行权威）：请求声明只在与行不一致且未 shareToken 时参与。
+   * K7a 删除了「行 client_type 推导 realm × 行 realm」比较。
    * 40121 owner 仍是刷新 policy；40102/40123/40124 留在刷新服务。
    */
   evaluateRefresh(
@@ -465,13 +467,12 @@ export class AuthPolicyService {
       input.requestClientType !== undefined &&
       input.requestClientType !== input.rowClientType &&
       !input.shareAllowed
-    const realmMismatch = getRealmByClientType(input.rowClientType) !== input.rowRealm
 
-    if (clientMismatch || realmMismatch) {
-      return { allow: false, code: 40121, clientMismatch, realmMismatch }
+    if (clientMismatch) {
+      return { allow: false, code: 40121, clientMismatch }
     }
 
-    return { allow: true, clientMismatch, realmMismatch }
+    return { allow: true, clientMismatch }
   }
 
   /**

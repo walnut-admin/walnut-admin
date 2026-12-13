@@ -9,7 +9,7 @@ import type {
   SessionMaintenanceAnomalyReason,
 } from './session-maintenance.dto'
 import { Inject, Injectable, Logger } from '@nestjs/common'
-import { getRealmByClientType, isWalnutAdminClientType, isWalnutAdminRealm } from '@walnut/contract'
+import { isWalnutAdminClientType, isWalnutAdminRealm } from '@walnut/contract'
 import {
   WalnutAdminAuthAuditEvent as AuthAuditEvent,
   AuthAuditService,
@@ -143,16 +143,14 @@ export class SessionMaintenanceService {
 }
 
 /**
- * 行级分类：unknown 端只记 `unknown_client_type`（映射会回落 admin，不再重复报
- * `client_realm_mismatch`）；已知端再比对推导 realm；最后比对用户实体 realm。
+ * 行级分类（K7a）：realm 权威是账号 `user.realm`，不再从 client_type 推导。
+ * 只保留两个判据：未知端类型、行 realm 与用户 realm 不一致。
  */
 function classifyRow(row: ISessionMaintenanceRawRow): SessionMaintenanceAnomalyReason[] {
   const reasons: SessionMaintenanceAnomalyReason[] = []
 
   if (!isWalnutAdminClientType(row.clientType)) {
     reasons.push('unknown_client_type')
-  } else if (getRealmByClientType(row.clientType) !== row.realm) {
-    reasons.push('client_realm_mismatch')
   }
 
   if (row.realm !== row.userRealm) {

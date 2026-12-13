@@ -24,7 +24,6 @@ import { WechatAuthService } from '../wechat-auth.service'
 
 const MINIAPP_CONTEXT: IWalnutAdminClientContext = {
   clientType: ClientType.MINIAPP,
-  realm: Realm.APP,
   isBrowser: false,
   declared: true,
 }

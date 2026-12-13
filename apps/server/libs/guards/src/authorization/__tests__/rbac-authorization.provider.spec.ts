@@ -617,12 +617,14 @@ describe('rbacAuthorizationProvider：getDataScope realm 一致性', () => {
     expect(ctx.dataScopeService.resolveForUser).not.toHaveBeenCalled()
   })
 
-  it('clientType 推导的 realm 不一致 → CUSTOM 空集', async () => {
-    await expect(ctx.provider.getDataScope(USER_ID, undefined, 'mobile-app')).resolves.toEqual({
-      mode: 'CUSTOM',
-      deptIds: [],
+  it('k7a：不再由 clientType 推导 realm 否决数据权限（admin × miniapp 仍走实时解析）', async () => {
+    await expect(ctx.provider.getDataScope(USER_ID, 'admin', 'miniapp')).resolves.toEqual({
+      mode: 'ALL',
     })
-    expect(ctx.dataScopeService.resolveForUser).not.toHaveBeenCalled()
+    await expect(ctx.provider.getDataScope(USER_ID, undefined, 'mobile-app')).resolves.toEqual({
+      mode: 'ALL',
+    })
+    expect(ctx.dataScopeService.resolveForUser).toHaveBeenCalledTimes(2)
   })
 
   it('用户不存在 / 停用 → CUSTOM 空集（不调用数据权限解析）', async () => {

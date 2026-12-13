@@ -42,8 +42,6 @@ declare global {
     source: 'header' | 'body' | 'query' | 'none'
     /** 显式声明了非法值时为 false；未声明（source=none）按「无声明」处理，仍为 true */
     valid: boolean
-    /** 服务端推导值：声明端 → realm；未声明按 admin-web */
-    derivedRealm: IWalnutAdminRealm
   }
 
   /** 设备事实（DeviceGuard 校验通过后写，只写不读） */
@@ -85,13 +83,15 @@ declare global {
     absoluteExpiresAt?: number
   }
 
-  /** AT / 会话 /（刷新时）RT 行三方一致性的一次性缓存；下游只读，不重查 */
+  /**
+   * AT × 会话一致性的一次性缓存；下游只读，不重查。
+   * K7a：realm 权威是账号本身，不再存「clientType 推导 realm」。
+   */
   interface IWalnutAdminAuthRealmFacts {
     tokenRealm: IWalnutAdminRealm
     tokenClientType: IWalnutAdminClientType
     sessionRealm: IWalnutAdminRealm
     sessionClientType: IWalnutAdminClientType
-    derivedRealm: IWalnutAdminRealm
     consistent: boolean
   }
 

@@ -6,13 +6,7 @@ import {
   setAuthContextTransport,
 } from '@walnut-server/auth/modules/context/auth-context.writer'
 import { isDev } from '@walnut-server/config/utils/env'
-import {
-  ClientTypeBodyField,
-  ClientTypeHeader,
-  DefaultClientType,
-  getRealmByClientType,
-  isWalnutAdminClientType,
-} from '@walnut/contract'
+import { ClientTypeBodyField, ClientTypeHeader, isWalnutAdminClientType } from '@walnut/contract'
 
 /**
  * 请求级 `AuthContext` 的创建点（K0）：只填请求事实（transport / declaration），
@@ -67,7 +61,8 @@ function readObjectField(value: unknown, field: string): string | undefined {
 /**
  * 声明解析（**不抛错**版本，与 RealmGuard 对消费入口的 40099 判定分工）：
  * 优先级 header `x-client-type` → body `clientType` → query `clientType`。
- * 非法值保留原始串（审计）并置 `valid=false`；未声明时 source=none、按 admin-web 推导。
+ * 非法值保留原始串（审计）并置 `valid=false`；未声明时 source=none。
+ * K7a：这里**不再**推导 realm —— realm 的权威是账号 `user.realm`。
  */
 function resolveDeclaration(request: IWalnutAdminExpressRequest): IWalnutAdminAuthDeclarationFacts {
   const headerValue = readString(request.headers?.[ClientTypeHeader])
@@ -92,6 +87,5 @@ function resolveDeclaration(request: IWalnutAdminExpressRequest): IWalnutAdminAu
     raw: raw ?? null,
     source,
     valid,
-    derivedRealm: getRealmByClientType(clientType ?? DefaultClientType),
   }
 }

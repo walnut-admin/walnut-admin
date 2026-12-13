@@ -19,12 +19,7 @@ import {
   WalnutAdminExceptionQrTicketStateConflict,
 } from '@walnut-server/exceptions/business/login-intent'
 import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
-import {
-  DefaultClientType,
-  getRealmByClientType,
-  isBrowserClientType,
-  Realm,
-} from '@walnut/contract'
+import { DefaultClientType, isBrowserClientType, Realm } from '@walnut/contract'
 import { AuthSharedService } from '../shared/shared.service'
 import { LoginIntentAuditService } from './login-intent.audit'
 import { LoginIntentMetricsService } from './login-intent.metrics'
@@ -415,7 +410,6 @@ export class LoginIntentQrService {
           undefined,
           {
             clientType: view.web.clientType,
-            realm: getRealmByClientType(view.web.clientType),
             isBrowser: isBrowserClientType(view.web.clientType),
             declared: true,
           },

@@ -10,7 +10,8 @@ import { SessionMaintenanceService } from '../session-maintenance.service'
 
 /**
  * 存量跨端/跨域会话维护服务：dry-run 不写、apply 只撤目标、幂等、Redis 失败只 warn。
- * 分类判据：行 realm ≠ 用户 realm / 端映射 realm，或 client_type 不在四个合法端内。
+ * K7a 分类判据：行 realm ≠ 用户 realm，或 client_type 不在五端合法值内。
+ * 不再由 client_type 推导 realm（`client_realm_mismatch` 已删除）。
  * fake repository 只回放 SQL 已筛出的异常行，分类与输出由服务负责。
  */
 
@@ -86,10 +87,10 @@ function createService(repo: FakeRepository, session = new FakeSessionService())
 }
 
 describe('service preview（dry-run 不写）', () => {
-  it('按三类判据分类，并给出 total / byClientType / byRealm / byReason / userIds', async () => {
+  it('按两类判据分类，并给出 total / byClientType / byRealm / byReason / userIds', async () => {
     const repo = new FakeRepository()
     repo.rows = [
-      // 行 realm（app）× clientType 推导 realm（admin）不一致，且与用户 realm（admin）不一致
+      // 行 realm（app）≠ 用户 realm（admin）；不再因 clientType 推导再判一次
       rawRow({
         id: 'r1',
         userId: 'u1',
@@ -97,9 +98,9 @@ describe('service preview（dry-run 不写）', () => {
         realm: 'app',
         userRealm: 'admin',
       }),
-      // 旧端类型（不在四个合法值内）
+      // 旧端类型（不在五个合法值内）
       rawRow({ id: 'r2', userId: 'u1', deviceId: 'd2', clientType: 'legacy-x', sessionId: null }),
-      // 行 realm 与用户 realm 不一致（端映射一致）
+      // 行 realm 与用户 realm 不一致（端合法）
       rawRow({ id: 'r3', userId: 'u2', deviceId: 'd3', clientType: 'admin-web', userRealm: 'app' }),
     ]
     const { service, audit } = createService(repo)
@@ -112,12 +113,25 @@ describe('service preview（dry-run 不写）', () => {
     expect(report.byClientType).toEqual({ 'admin-desktop': 1, 'legacy-x': 1, 'admin-web': 1 })
     expect(report.byRealm).toEqual({ app: 1, admin: 2 })
     expect(report.byReason).toEqual({
-      client_realm_mismatch: 1,
       unknown_client_type: 1,
       user_realm_mismatch: 2,
     })
+    expect(report.byReason).not.toHaveProperty('client_realm_mismatch')
     expect(report.userIds.sort()).toEqual(['u1', 'u2'])
     expect(report.rows.find((row) => row.id === 'r2')?.reasons).toEqual(['unknown_client_type'])
+  })
+
+  it('k7a：即使上游送来 admin × miniapp 行，也不因 clientType 被判异常（只按 user.realm）', async () => {
+    const repo = new FakeRepository()
+    repo.rows = [
+      rawRow({ id: 'r-admin-mini', userId: 'u1', clientType: 'miniapp', realm: 'admin' }),
+    ]
+    const { service } = createService(repo)
+
+    const report = await service.preview({})
+
+    expect(report.byReason).toEqual({})
+    expect(report.rows[0]?.reasons).toEqual([])
   })
 
   it('输出不含 jti / encrypted_token 原文（行类型不承载凭据字段）', async () => {

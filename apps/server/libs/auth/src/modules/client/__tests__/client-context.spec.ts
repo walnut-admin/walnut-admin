@@ -19,21 +19,16 @@ function declarationOf(
       raw: clientType,
       source: options.source ?? (clientType === null ? 'none' : 'header'),
       valid: options.valid ?? true,
-      derivedRealm:
-        clientType === 'miniapp' || clientType === 'mobile-app'
-          ? ('app' as const)
-          : ('admin' as const),
     },
   }
 }
 
 describe('resolveClientTransportFacts', () => {
-  it('未声明 → admin-web / admin / browser（既有客户端零回归）', () => {
+  it('未声明 → admin-web / browser（既有客户端零回归；K7a 不再携带 realm）', () => {
     const context = resolveClientTransportFacts({})
 
     expect(context).toEqual({
       clientType: 'admin-web',
-      realm: 'admin',
       isBrowser: true,
       declared: false,
     })
@@ -47,9 +42,10 @@ describe('resolveClientTransportFacts', () => {
     })
 
     expect(context.clientType).toBe('miniapp')
-    expect(context.realm).toBe('app')
     expect(context.isBrowser).toBe(false)
     expect(context.declared).toBe(true)
+    // K7a：载体不再自报/推导 realm —— realm 只来自账号
+    expect(context).not.toHaveProperty('realm')
   })
 
   it('body 优先于 query', () => {
@@ -60,15 +56,18 @@ describe('resolveClientTransportFacts', () => {
     expect(context.clientType).toBe('mobile-app')
   })
 
-  it('四个端到 realm / 通道的映射', () => {
-    expect(resolveClientTransportFacts({ headers: { 'x-client-type': 'admin-web' } }).realm).toBe(
-      'admin',
-    )
+  it('五端到传输通道的映射（realm 由账号决定，不在此处）', () => {
+    expect(
+      resolveClientTransportFacts({ headers: { 'x-client-type': 'admin-web' } }).isBrowser,
+    ).toBe(true)
     expect(
       resolveClientTransportFacts({ headers: { 'x-client-type': 'admin-desktop' } }).isBrowser,
     ).toBe(true)
-    expect(resolveClientTransportFacts({ headers: { 'x-client-type': 'miniapp' } }).realm).toBe(
-      'app',
+    expect(
+      resolveClientTransportFacts({ headers: { 'x-client-type': 'admin-mobile' } }).isBrowser,
+    ).toBe(false)
+    expect(resolveClientTransportFacts({ headers: { 'x-client-type': 'miniapp' } }).isBrowser).toBe(
+      false,
     )
     expect(
       resolveClientTransportFacts({ headers: { 'x-client-type': 'mobile-app' } }).isBrowser,
@@ -83,7 +82,6 @@ describe('resolveClientTransportFacts', () => {
 
     expect(context).toMatchObject({
       clientType: 'admin-desktop',
-      realm: 'admin',
       isBrowser: true,
       declared: true,
     })
@@ -94,7 +92,6 @@ describe('resolveClientTransportFacts', () => {
 
     expect(context).toEqual({
       clientType: 'admin-web',
-      realm: 'admin',
       isBrowser: true,
       declared: false,
     })
@@ -107,7 +104,6 @@ describe('resolveClientTransportFacts', () => {
 
     expect(context).toEqual({
       clientType: 'admin-web',
-      realm: 'admin',
       isBrowser: true,
       declared: true,
     })

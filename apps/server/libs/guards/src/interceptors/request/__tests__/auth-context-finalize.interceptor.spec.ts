@@ -194,7 +194,6 @@ describe('authContextFinalizeInterceptor：subject 存在时 realmFacts 必须�
       tokenClientType: 'admin-web',
       sessionRealm: 'admin',
       sessionClientType: 'admin-web',
-      derivedRealm: 'admin',
       consistent: true,
     })
     const interceptor = new AuthContextFinalizeInterceptor(new Reflector())

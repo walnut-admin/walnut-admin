@@ -24,12 +24,7 @@ import {
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
 import { AppTokenService } from '@walnut-server/token'
-import {
-  ClientType,
-  getRealmByClientType,
-  Realm,
-  WalnutAdminConstAppResponseCode,
-} from '@walnut/contract'
+import { ClientType, LoginChannel, Realm, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../client/client-policy.service'
@@ -760,16 +755,20 @@ export class WechatAuthService {
     })
   }
 
+  /**
+   * 登录入口的通道矩阵：WECHAT 只服务 app，且载体必须允许 app。
+   * 新账号按 miniapp 的注册域建号（app），正常路径恒通过；这里是纵深。
+   */
   private assertEntryIdentity(
     userId: string,
     userRealm: IWalnutAdminRealm,
     clientContext: IWalnutAdminClientContext,
   ): void {
-    this.authPolicyService.assertLoginIdentity({
+    this.authPolicyService.assertLoginEntryRealm({
       userRealm,
-      entryRealm: getRealmByClientType(clientContext.clientType),
-      userId,
       clientType: clientContext.clientType,
+      channel: LoginChannel.WECHAT,
+      userId,
     })
   }
 

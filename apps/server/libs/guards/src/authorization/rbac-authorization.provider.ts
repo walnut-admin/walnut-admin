@@ -21,7 +21,7 @@ import {
   SysRoleRepoService,
   WALNUT_DATA_SCOPE_DENY,
 } from '@walnut-server/system'
-import { AppPermissions, getRealmByClientType, Role } from '@walnut/contract'
+import { AppPermissions, Role } from '@walnut/contract'
 
 /**
  * 默认 RBAC 实现。
@@ -290,14 +290,15 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
   }
 
   /**
-   * 数据权限描述符（R2-B3：realm / clientType 一致性门）。用户缺失/停用、realm 与用户行
-   * 不一致、或 clientType 推导的 realm 不一致 → CUSTOM 空集（warn，不泄露跨域部门面）；
-   * 否则走 DataScopeService.resolveForUser（实时 membership + 缓存）。
+   * 数据权限描述符（R2-B3 / K7a）：只比较**请求 realm** 与用户行 realm。
+   * clientType 是载体（不是身份），不再由它推导/否决账号域 —— admin 账号即使从
+   * miniapp 载体调用，服务层语义仍以 user.realm 为准（登录是否放行由 K7 收口）。
+   * 用户缺失/停用或 realm 不一致 → CUSTOM 空集（warn，不泄露跨域部门面）。
    */
   async getDataScope(
     userId: string,
     realm?: IWalnutAdminRealm,
-    clientType?: IWalnutAdminClientType,
+    _clientType?: IWalnutAdminClientType,
   ): Promise<IWalnutAdminDataScopeDescriptor> {
     const user = await this.userRepoService.findUserByUserId(userId)
 
@@ -310,13 +311,6 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     if (realm !== undefined && realm !== userRealm) {
       this.logger.warn(
         `getDataScope realm mismatch for ${userId}: requested=${realm} actual=${userRealm}; returning deny`,
-      )
-      return { ...WALNUT_DATA_SCOPE_DENY, deptIds: [] }
-    }
-
-    if (clientType !== undefined && getRealmByClientType(clientType) !== userRealm) {
-      this.logger.warn(
-        `getDataScope clientType realm mismatch for ${userId}: clientType=${clientType} actual=${userRealm}; returning deny`,
       )
       return { ...WALNUT_DATA_SCOPE_DENY, deptIds: [] }
     }

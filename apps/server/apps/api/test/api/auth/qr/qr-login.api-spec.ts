@@ -456,7 +456,6 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
       undefined,
       {
         clientType: ClientType.MINIAPP,
-        realm: Realm.APP,
         isBrowser: false,
         declared: true,
       },

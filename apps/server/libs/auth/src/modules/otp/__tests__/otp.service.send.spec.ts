@@ -76,7 +76,7 @@ describe('otpService.sendVerifyCode：发送前注册校验', () => {
     const mocks = makeService({ identity: { id: 'identity-1' }, signup: true })
 
     await mocks.service.sendVerifyCode('email', 'a@b.c', 'zh_CN', {
-      clientContext: { clientType: 'miniapp', realm: 'app', isBrowser: false, declared: true },
+      clientContext: { clientType: 'miniapp', isBrowser: false, declared: true },
       ip: '203.0.113.9',
       deviceId: 'd1_0123456789abcdef0123456789abcdef',
     })
@@ -91,7 +91,7 @@ describe('otpService.sendVerifyCode：发送前注册校验', () => {
     )
 
     await mocks.service.sendVerifyCode('email', 'a@b.c', 'zh_CN', {
-      clientContext: { clientType: 'admin-web', realm: 'admin', isBrowser: true, declared: false },
+      clientContext: { clientType: 'admin-web', isBrowser: true, declared: false },
     })
 
     expect(mocks.otpAbuse.assertSendAllowed).toHaveBeenLastCalledWith(

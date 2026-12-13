@@ -66,7 +66,6 @@ function buildAuth(options: {
       raw: options.declarationValid === false ? 'bogus' : (options.declarationClientType ?? null),
       source: 'header',
       valid: options.declarationValid !== false,
-      derivedRealm: options.declarationClientType === 'miniapp' ? 'app' : 'admin',
     })
   }
 
@@ -82,7 +81,6 @@ function buildAuth(options: {
         tokenClientType: clientType,
         sessionRealm: options.sessionRealm ?? realm,
         sessionClientType: options.sessionClientType ?? clientType,
-        derivedRealm: options.sessionClientType === 'miniapp' ? 'app' : 'admin',
         consistent: options.consistent ?? true,
       })
     }

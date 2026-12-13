@@ -13,7 +13,7 @@ import {
   setAuthContextSession,
   setAuthContextSubject,
 } from '@walnut-server/auth/modules/context/auth-context.writer'
-import { ClientType, getRealmByClientType, isWalnutAdminClientType, Realm } from '@walnut/contract'
+import { ClientType, isWalnutAdminClientType, Realm } from '@walnut/contract'
 import request from 'supertest'
 import { afterAll, beforeAll, describe, it } from 'vitest'
 import { AuthFlow, Public, RequireClientType, RequireRealm } from '../../decorators/auth.decorator'
@@ -140,7 +140,6 @@ async function createEntryApp(options: IEntryAppOptions): Promise<INestApplicati
       raw: raw ?? null,
       source: raw === undefined ? 'none' : 'header',
       valid,
-      derivedRealm: getRealmByClientType(clientType ?? ClientType.ADMIN_WEB),
     })
 
     // `x-spec-auth: 1` 模拟 JWT 内核已写入的已认证主体（无需真实 token）。
@@ -168,7 +167,6 @@ async function createEntryApp(options: IEntryAppOptions): Promise<INestApplicati
         tokenClientType: ClientType.ADMIN_WEB,
         sessionRealm: Realm.ADMIN,
         sessionClientType: ClientType.ADMIN_WEB,
-        derivedRealm: Realm.ADMIN,
         consistent: true,
       })
     }

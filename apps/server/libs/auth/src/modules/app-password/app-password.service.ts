@@ -17,7 +17,7 @@ import {
   WalnutAdminConstSysUserIdentityPurpose,
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
-import { DefaultRealm, getRealmByClientType } from '@walnut/contract'
+import { DefaultRealm, LoginChannel } from '@walnut/contract'
 import { AuthPolicyService } from '../admission/auth-policy.service'
 import { OtpIdentityTypeMap } from '../otp/const/otp.const'
 import { AUTH_REAUTH_OPERATION, AuthPasswordService } from '../password/auth-password.service'
@@ -233,12 +233,13 @@ export class AppPasswordService {
       throw new WalnutAdminExceptionInvalidCredential()
     }
 
-    // 口令已验证：身份属于哪个 realm 这时才可以判定（40137 只在持有口令的人面前出现）
+    // 口令已验证：身份属于哪个 realm 这时才可以判定（40137 只在持有口令的人面前出现）。
+    // K7a：APP_PASSWORD 通道只服务 app，且载体必须允许 app（admin 账号 / admin 载体 → 40137）。
     this.authPolicyService.assertLoginEntryRealm({
       userRealm: user?.realm ?? DefaultRealm,
-      entryRealm: getRealmByClientType(input.clientType),
-      userId: user?.id,
       clientType: input.clientType,
+      channel: LoginChannel.APP_PASSWORD,
+      userId: user?.id,
     })
 
     if (user === null) {

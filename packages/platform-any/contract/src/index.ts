@@ -22,6 +22,9 @@ export {
 export { type IWalnutAdminConstAppCacheType, WalnutAdminConstAppCacheType } from './cache'
 
 export {
+  assertCarrierAllowsRealm,
+  assertChannelAllowsRealm,
+  CLIENT_PROFILES,
   ClientPolicyOnNewLogin,
   ClientPolicyReplaceScope,
   ClientPolicySource,
@@ -33,7 +36,9 @@ export {
   DefaultAbsoluteTtlSeconds,
   DefaultClientType,
   DefaultRealm,
+  getClientProfile,
   getRealmByClientType,
+  getRegistrationRealm,
   isBrowserClientType,
   isWalnutAdminClientType,
   isWalnutAdminRealm,
@@ -43,10 +48,17 @@ export {
   type IWalnutAdminClientPolicyOnNewLogin,
   type IWalnutAdminClientPolicyReplaceScope,
   type IWalnutAdminClientPolicySource,
+  type IWalnutAdminClientProfile,
   type IWalnutAdminClientType,
+  type IWalnutAdminLoginChannel,
   type IWalnutAdminRealm,
+  type IWalnutAdminRealmGate,
+  type IWalnutAdminRefreshTokenTransport,
+  LOGIN_CHANNEL_ALLOWED_REALMS,
+  LoginChannel,
   Realm,
   RealmList,
+  WalnutAdminRealmNotAllowedError,
 } from './client'
 
 export {

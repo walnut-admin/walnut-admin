@@ -75,9 +75,193 @@ export function isWalnutAdminRealm(value: unknown): value is IWalnutAdminRealm {
   return value === Realm.ADMIN || value === Realm.APP
 }
 
-/** clientType → realm（非法值回落到 admin realm，调用方负责先做合法性校验） */
+/**
+ * @deprecated K7a 起 realm 权威是账号 `user.realm`：只允许注册默认 / 历史解释 / 测试，
+ * 不得进入新的登录、会话、刷新、数据权限决策链。允许使用点由
+ * `realm-authority.drift.spec.ts` 登记，K7b 收紧。
+ */
 export function getRealmByClientType(clientType: IWalnutAdminClientType): IWalnutAdminRealm {
   return CLIENT_TYPE_REALM_MAP[clientType] ?? DefaultRealm
+}
+
+/** RT 交付通道：cookie = HttpOnly；body = 原生端从响应体拿 jti */
+export type IWalnutAdminRefreshTokenTransport = 'cookie' | 'body'
+
+/**
+ * 载体画像（K7a）：描述一个 clientType **如何承载登录会话**，不描述它是谁。
+ *
+ * `allowedRealms` 是载体能承载的账号域；K7a 保持历史单域（admin 端只承载 admin、
+ * app 端只承载 app），K7b 才放开跨域。`registrationRealm` 是该载体新账号的默认域。
+ */
+export interface IWalnutAdminClientProfile {
+  clientType: IWalnutAdminClientType
+  refreshToken: IWalnutAdminRefreshTokenTransport
+  /** 人机验证载体：只有浏览器 admin-web 是 `cap-js`，其余无 */
+  cap: 'cap-js' | null
+  /** 请求签名通道：浏览器 anonymous；原生端 per-session signKey */
+  sign: 'browser' | 'session'
+  /** 是否支持 MFA verify（仅 admin realm 的端） */
+  mfaVerify: boolean
+  /** 是否可作为 QR 扫码确认端（仅 admin realm 的端） */
+  qrConfirm: boolean
+  /** 该载体允许承载的账号域 */
+  allowedRealms: readonly IWalnutAdminRealm[]
+  /** 从该载体注册的新账号默认账号域 */
+  registrationRealm: IWalnutAdminRealm
+}
+
+function freezeProfile(profile: IWalnutAdminClientProfile): IWalnutAdminClientProfile {
+  return Object.freeze({
+    ...profile,
+    allowedRealms: Object.freeze([...profile.allowedRealms]),
+  })
+}
+
+/** 五端载体画像（唯一真源；server 与前端共用） */
+export const CLIENT_PROFILES: Readonly<Record<IWalnutAdminClientType, IWalnutAdminClientProfile>> =
+  Object.freeze({
+    [ClientType.ADMIN_WEB]: freezeProfile({
+      clientType: ClientType.ADMIN_WEB,
+      refreshToken: 'cookie',
+      cap: 'cap-js',
+      sign: 'browser',
+      mfaVerify: true,
+      qrConfirm: true,
+      allowedRealms: [Realm.ADMIN],
+      registrationRealm: Realm.ADMIN,
+    }),
+    [ClientType.ADMIN_DESKTOP]: freezeProfile({
+      clientType: ClientType.ADMIN_DESKTOP,
+      refreshToken: 'cookie',
+      cap: null,
+      sign: 'browser',
+      mfaVerify: true,
+      qrConfirm: true,
+      allowedRealms: [Realm.ADMIN],
+      registrationRealm: Realm.ADMIN,
+    }),
+    [ClientType.ADMIN_MOBILE]: freezeProfile({
+      clientType: ClientType.ADMIN_MOBILE,
+      refreshToken: 'body',
+      cap: null,
+      sign: 'session',
+      mfaVerify: true,
+      qrConfirm: true,
+      allowedRealms: [Realm.ADMIN],
+      registrationRealm: Realm.ADMIN,
+    }),
+    [ClientType.MINIAPP]: freezeProfile({
+      clientType: ClientType.MINIAPP,
+      refreshToken: 'body',
+      cap: null,
+      sign: 'session',
+      mfaVerify: false,
+      qrConfirm: false,
+      allowedRealms: [Realm.APP],
+      registrationRealm: Realm.APP,
+    }),
+    [ClientType.MOBILE_APP]: freezeProfile({
+      clientType: ClientType.MOBILE_APP,
+      refreshToken: 'body',
+      cap: null,
+      sign: 'session',
+      mfaVerify: false,
+      qrConfirm: false,
+      allowedRealms: [Realm.APP],
+      registrationRealm: Realm.APP,
+    }),
+  })
+
+/** 取载体画像；非法端按默认端（admin-web）处理，与 getRealmByClientType 的回退口径一致 */
+export function getClientProfile(clientType: IWalnutAdminClientType): IWalnutAdminClientProfile {
+  return CLIENT_PROFILES[clientType] ?? CLIENT_PROFILES[DefaultClientType]
+}
+
+/** 该载体注册新账号时的默认账号域（注册默认值的唯一来源） */
+export function getRegistrationRealm(clientType: IWalnutAdminClientType): IWalnutAdminRealm {
+  return getClientProfile(clientType).registrationRealm
+}
+
+/** 登录通道（与 clientType 正交：同一个通道可以被多个载体使用） */
+export const LoginChannel = {
+  OTP: 'otp',
+  OPAQUE: 'opaque',
+  APP_PASSWORD: 'app-password',
+  WECHAT: 'wechat',
+  OAUTH: 'oauth',
+  QR: 'qr',
+} as const
+
+export type IWalnutAdminLoginChannel = ValueOf<typeof LoginChannel>
+
+/**
+ * 登录通道允许的账号域（K7a 现状）：
+ * OTP 双域；OPAQUE / OAuth / QR 只服务 admin；app-password / wechat 只服务 app。
+ */
+export const LOGIN_CHANNEL_ALLOWED_REALMS: Readonly<
+  Record<IWalnutAdminLoginChannel, readonly IWalnutAdminRealm[]>
+> = Object.freeze({
+  [LoginChannel.OTP]: Object.freeze([Realm.ADMIN, Realm.APP]),
+  [LoginChannel.OPAQUE]: Object.freeze([Realm.ADMIN]),
+  [LoginChannel.APP_PASSWORD]: Object.freeze([Realm.APP]),
+  [LoginChannel.WECHAT]: Object.freeze([Realm.APP]),
+  [LoginChannel.OAUTH]: Object.freeze([Realm.ADMIN]),
+  [LoginChannel.QR]: Object.freeze([Realm.ADMIN]),
+})
+
+export type IWalnutAdminRealmGate = 'carrier' | 'channel'
+
+/**
+ * 载体 / 通道与账号域不匹配（K7a 的纯函数拒绝信号）。
+ * server 登录入口据此翻译成既有 40137，前端不消费该错误。
+ */
+export class WalnutAdminRealmNotAllowedError extends Error {
+  readonly gate: IWalnutAdminRealmGate
+  readonly realm: IWalnutAdminRealm
+  readonly clientType?: IWalnutAdminClientType
+  readonly channel?: IWalnutAdminLoginChannel
+
+  constructor(
+    gate: IWalnutAdminRealmGate,
+    realm: IWalnutAdminRealm,
+    detail: { clientType?: IWalnutAdminClientType; channel?: IWalnutAdminLoginChannel },
+  ) {
+    super(
+      gate === 'carrier'
+        ? `realm '${realm}' is not allowed on clientType '${detail.clientType ?? 'unknown'}'`
+        : `realm '${realm}' is not allowed on login channel '${detail.channel ?? 'unknown'}'`,
+    )
+    this.name = 'WalnutAdminRealmNotAllowedError'
+    this.gate = gate
+    this.realm = realm
+    this.clientType = detail.clientType
+    this.channel = detail.channel
+  }
+}
+
+/**
+ * 断言载体允许承载该账号域。
+ *
+ * 调用点只应在**登录身份解析 / 会话签发纵深**；realm 本身来自 `user.realm`，
+ * 不是从 clientType 推导（K7a）。
+ */
+export function assertCarrierAllowsRealm(
+  realm: IWalnutAdminRealm,
+  clientType: IWalnutAdminClientType,
+): void {
+  if (!getClientProfile(clientType).allowedRealms.includes(realm)) {
+    throw new WalnutAdminRealmNotAllowedError('carrier', realm, { clientType })
+  }
+}
+
+/** 断言登录通道允许服务该账号域（通道矩阵，与载体正交） */
+export function assertChannelAllowsRealm(
+  realm: IWalnutAdminRealm,
+  channel: IWalnutAdminLoginChannel,
+): void {
+  if (!LOGIN_CHANNEL_ALLOWED_REALMS[channel].includes(realm)) {
+    throw new WalnutAdminRealmNotAllowedError('channel', realm, { channel })
+  }
 }
 
 /** 是否使用 HttpOnly cookie 交付 RT（浏览器 / 桌面壳） */

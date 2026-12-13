@@ -1,5 +1,5 @@
 import type { IWalnutAdminClientPolicy } from '@walnut/contract'
-import { ClientType, Realm, Role } from '@walnut/contract'
+import { ClientType, Role } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthPolicyService } from '../auth-policy.service'
 
@@ -96,8 +96,6 @@ function declaration(clientType: string | null) {
     raw: clientType,
     source: clientType === null ? ('none' as const) : ('header' as const),
     valid: true,
-    derivedRealm:
-      clientType === null ? Realm.ADMIN : clientType.startsWith('admin') ? Realm.ADMIN : Realm.APP,
   }
 }
 

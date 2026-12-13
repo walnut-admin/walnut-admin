@@ -95,12 +95,6 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
       'rt.expired_at > now()',
       `(
          rt.realm <> u.realm
-         OR rt.realm <> (CASE rt.client_type
-              WHEN 'miniapp' THEN 'app'
-              WHEN 'mobile-app' THEN 'app'
-              WHEN 'admin-mobile' THEN 'admin'
-              ELSE 'admin'
-            END)
          OR rt.client_type NOT IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app')
        )`,
     ]

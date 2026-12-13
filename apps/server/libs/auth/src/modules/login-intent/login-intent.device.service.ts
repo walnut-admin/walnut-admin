@@ -28,7 +28,6 @@ import {
 import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
 import {
   DESKTOP_APPROVE_SIGN_CONTEXT,
-  getRealmByClientType,
   isBrowserClientType,
   Realm,
   WalnutAdminConstAppResponseCode,
@@ -524,7 +523,6 @@ export class LoginIntentDeviceService {
         undefined,
         {
           clientType: view.web.clientType,
-          realm: getRealmByClientType(view.web.clientType),
           isBrowser: isBrowserClientType(view.web.clientType),
           declared: true,
         },

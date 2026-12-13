@@ -38,7 +38,6 @@ function baseRequest(headers: Record<string, string> = {}) {
         raw: raw ?? null,
         source: raw === undefined ? 'none' : 'header',
         valid: true,
-        derivedRealm: raw === 'miniapp' ? 'app' : 'admin',
       },
     },
     signedCookies: { [WalnutAdminConstCookieKeys.DEVICE_ID]: DEVICE_ID },

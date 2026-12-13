@@ -94,7 +94,6 @@ function createContext(options: {
       raw: clientType,
       source: clientType === null ? 'none' : 'header',
       valid: true,
-      derivedRealm: clientType === null ? 'admin' : getRealmByClientType(clientType as never),
     })
   }
 

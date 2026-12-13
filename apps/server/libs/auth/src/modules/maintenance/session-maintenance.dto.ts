@@ -21,11 +21,8 @@ export interface ISessionMaintenanceFilter {
   deviceId?: string
 }
 
-/** 一行现役 RT 行被判为存量的原因（可多选） */
-export type SessionMaintenanceAnomalyReason =
-  | 'client_realm_mismatch'
-  | 'user_realm_mismatch'
-  | 'unknown_client_type'
+/** 一行现役 RT 行被判为存量的原因（可多选；K7a 删除 client_realm_mismatch） */
+export type SessionMaintenanceAnomalyReason = 'user_realm_mismatch' | 'unknown_client_type'
 
 /** 仓储层原始行（只含判据需要的列；不含 jti / encrypted_token） */
 export interface ISessionMaintenanceRawRow {

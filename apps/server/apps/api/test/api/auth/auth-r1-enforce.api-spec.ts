@@ -7,7 +7,6 @@ import {
   SessionMaintenanceService,
 } from '@walnut-server/auth'
 import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../helpers/auth-login'
@@ -15,8 +14,8 @@ import { performHttpOpaqueLoginWithClient } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * 真实 PG/Redis：身份一致性（K6 起无条件 enforce）× 存量跨端/跨域会话 × 清理 CLI 后端。
- * 覆盖 40121 拒绝、dry-run 不写、apply 只撤目标、幂等、重新登录与会话列表。
+ * 真实 PG/Redis：身份一致性（K7a：只比较 realm / ct）× 存量跨域会话 × 清理 CLI 后端。
+ * 覆盖 admin×miniapp 合法行照常轮换、真跨域行 dry-run / apply、幂等与重新登录。
  * 不再有旧开关回滚；准入回滚只保留 `AUTH_ADMISSION_MODE=observe`。
  */
 
@@ -61,8 +60,11 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
     await client.seedMfaVerifiedCache(fixture.userId)
   }
 
-  /** 模拟滚动升级前写下的跨端旧行：行 realm=admin + client_type=miniapp（推导 app） */
-  async function makeLegacy(client: WalnutApiClient): Promise<LegacyRow> {
+  /**
+   * K7a：admin 账号的 miniapp 行（行 realm=admin）是**合法**的 —— realm 权威是账号，
+   * 不再由 client_type 推导。这里用来证明刷新 / 维护不会误杀它。
+   */
+  async function makeCrossCarrierRow(client: WalnutApiClient): Promise<LegacyRow> {
     const [row] = await rowsOf(client)
     if (row === undefined) {
       throw new Error('[auth-r1-enforce] expected an active RT row after login')
@@ -74,6 +76,24 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
       [row.id],
     )
     return { ...row, client_type: 'miniapp', realm: 'admin' }
+  }
+
+  /**
+   * 真正的跨域 legacy 行：行 realm=app 但账号是 admin（rt.realm <> u.realm）。
+   * 维护任务只按这一条判存量，不再比较 client_type 推导值。
+   */
+  async function makeCrossRealmRow(client: WalnutApiClient): Promise<LegacyRow> {
+    const [row] = await rowsOf(client)
+    if (row === undefined) {
+      throw new Error('[auth-r1-enforce] expected an active RT row')
+    }
+    await client.pgDataSource.query(
+      `UPDATE auth_refresh_token
+          SET realm = 'app'
+        WHERE id = $1`,
+      [row.id],
+    )
+    return { ...row, realm: 'app' }
   }
 
   beforeAll(async () => {
@@ -101,29 +121,33 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
     await app?.close()
   })
 
-  it('身份一致性：跨端旧行的 refresh → 40121，且不轮换（旧行仍现役）', async () => {
-    const legacy = await makeLegacy(legacyClient)
+  it('K7a：admin × miniapp 行（行 realm 与账号一致）refresh 正常轮换，不再 40121', async () => {
+    const crossCarrier = await makeCrossCarrierRow(legacyClient)
 
     const res = await legacyClient.root('POST', legacyClient.apiPath('/auth/refresh'))
-    const body = bodyOf<unknown>(res)
+    expectOk(res, 'refresh admin × miniapp row')
 
-    expect(body.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
-
-    const [row] = (await rowsOf(legacyClient)).filter((item) => item.id === legacy.id)
-    expect(row?.revoked).toBe(false)
+    const rows = await rowsOf(legacyClient)
+    expect(rows.find((row) => row.id === crossCarrier.id)?.revoked).toBe(true)
+    const active = rows.find((row) => row.revoked === false)
+    expect(active).toMatchObject({ client_type: 'miniapp', realm: 'admin' })
   })
 
-  it('preview（dry-run）：识别 legacy 行、不写库、输出不含 jti', async () => {
+  it('preview（dry-run）：识别真正的跨域 legacy 行、不误杀 admin×miniapp、输出不含 jti', async () => {
     const service = app.get(SessionMaintenanceService)
-    const [legacy] = await rowsOf(legacyClient)
-    if (legacy?.session_id == null) {
+    // 真正的 legacy：轮换后把现役行改成 rt.realm=app（账号仍是 admin）——唯一清理判据。
+    const legacy = await makeCrossRealmRow(legacyClient)
+    if (legacy.session_id == null) {
       throw new Error('[auth-r1-enforce] legacy row should carry session_id')
     }
+    // 对照：admin 账号 × miniapp 行（realm 一致）不得进入清理候选。
+    const validCrossCarrier = await makeCrossCarrierRow(controlClient)
 
     const report = await service.preview({ userId: fixture.userId })
 
     expect(report.total).toBeGreaterThanOrEqual(1)
     expect(report.rows.some((row) => row.id === legacy.id)).toBe(true)
+    expect(report.rows.some((row) => row.id === validCrossCarrier.id)).toBe(false)
     expect(report.userIds).toContain(fixture.userId)
 
     const serialized = JSON.stringify(report)

@@ -1,5 +1,3 @@
-import { DefaultRealm } from '@walnut/contract'
-
 /**
  * `AuthContext` 的唯一运行时写入口（K0）：无 DI 纯函数，middleware / JWT strategy /
  * DeviceGuard / finalize interceptor 直接 import，不做模块间装配。
@@ -33,7 +31,6 @@ function createEmptyDeclaration(): IWalnutAdminAuthDeclarationFacts {
     raw: null,
     source: 'none',
     valid: true,
-    derivedRealm: DefaultRealm,
   }
 }
 
@@ -60,7 +57,6 @@ function copyDeclaration(
     raw: declaration.raw,
     source: declaration.source,
     valid: declaration.valid,
-    derivedRealm: declaration.derivedRealm,
   }
 }
 
@@ -119,7 +115,6 @@ function copyRealmFacts(facts: IWalnutAdminAuthRealmFacts): IWalnutAdminAuthReal
     tokenClientType: facts.tokenClientType,
     sessionRealm: facts.sessionRealm,
     sessionClientType: facts.sessionClientType,
-    derivedRealm: facts.derivedRealm,
     consistent: facts.consistent,
   }
 }

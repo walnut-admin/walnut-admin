@@ -71,7 +71,6 @@ describe('authContextWriter：创建空壳', () => {
       raw: null,
       source: 'none',
       valid: true,
-      derivedRealm: 'admin',
     })
     expect(context.device).toBeNull()
     expect(context.subject).toBeNull()
@@ -113,7 +112,6 @@ describe('authContextWriter：字段写入', () => {
       raw: 'not-a-client',
       source: 'header',
       valid: false,
-      derivedRealm: 'admin',
     })
 
     expect(context.transport).toEqual({
@@ -148,7 +146,6 @@ describe('authContextWriter：字段写入', () => {
       tokenClientType: 'admin-web',
       sessionRealm: 'admin',
       sessionClientType: 'admin-web',
-      derivedRealm: 'admin',
       consistent: true,
     })
     setAuthContextPolicy(context, {
@@ -260,7 +257,6 @@ describe('authContextWriter：freeze', () => {
       tokenClientType: 'admin-web',
       sessionRealm: 'admin',
       sessionClientType: 'admin-web',
-      derivedRealm: 'admin',
       consistent: true,
     })
     setAuthContextPolicy(context, {
@@ -308,7 +304,6 @@ describe('authContextWriter：freeze', () => {
         raw: null,
         source: 'none',
         valid: true,
-        derivedRealm: 'admin',
       }),
     ).toThrow(TypeError)
     expect(() =>
@@ -328,7 +323,6 @@ describe('authContextWriter：freeze', () => {
         tokenClientType: 'admin-web',
         sessionRealm: 'admin',
         sessionClientType: 'admin-web',
-        derivedRealm: 'admin',
         consistent: true,
       }),
     ).toThrow(TypeError)

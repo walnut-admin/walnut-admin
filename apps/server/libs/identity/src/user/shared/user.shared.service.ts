@@ -17,7 +17,7 @@ import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.e
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { WalnutAdminExceptionUserBannedToSignin } from '@walnut-server/exceptions/business/auth'
 import { AppTokenService } from '@walnut-server/token'
-import { getRealmByClientType } from '@walnut/contract'
+import { DefaultClientType, getRegistrationRealm } from '@walnut/contract'
 import omit from 'lodash/omit.js'
 import { WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR } from '../../identity.ports'
 import { SysUserDeviceSharedService } from '../../user_device/shared/user_device.shared.service'
@@ -231,9 +231,9 @@ export class SysUserSharedService {
     em?: EntityManager,
     clientType?: IWalnutAdminClientType,
   ) {
-    // Step 0 - realm 跟随登录入口
+    // Step 0 - K7a：新账号默认域只由载体注册域决定（注册默认值，不参与已有账号决策）
     const realm: IWalnutAdminRealm =
-      clientType !== undefined ? getRealmByClientType(clientType) : (payload.realm ?? 'admin')
+      payload.realm ?? getRegistrationRealm(clientType ?? DefaultClientType)
 
     // Step 1 - sign up for the non exist user（默认角色在 createForAuthUser 内按 realm 授予）
     const user = await this.createForAuthUser(payload, em, realm)

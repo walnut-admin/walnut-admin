@@ -70,7 +70,7 @@ describe('authContextMiddleware：transport', () => {
 })
 
 describe('authContextMiddleware：declaration 解析', () => {
-  it('header 声明优先：x-client-type=miniapp → clientType / derivedRealm=app', () => {
+  it('header 声明优先：x-client-type=miniapp → clientType（K7a 不再推导 realm）', () => {
     const request = createRequest({
       headers: { 'x-client-type': 'miniapp' },
       body: { clientType: 'admin-desktop' },
@@ -84,7 +84,6 @@ describe('authContextMiddleware：declaration 解析', () => {
       raw: 'miniapp',
       source: 'header',
       valid: true,
-      derivedRealm: 'app',
     })
   })
 
@@ -98,7 +97,6 @@ describe('authContextMiddleware：declaration 解析', () => {
 
     expect(auth.declaration.clientType).toBe('admin-desktop')
     expect(auth.declaration.source).toBe('body')
-    expect(auth.declaration.derivedRealm).toBe('admin')
   })
 
   it('无 header/body 时读 query.clientType；数组取第一个', () => {
@@ -110,7 +108,6 @@ describe('authContextMiddleware：declaration 解析', () => {
 
     expect(auth.declaration.clientType).toBe('miniapp')
     expect(auth.declaration.source).toBe('query')
-    expect(auth.declaration.derivedRealm).toBe('app')
   })
 
   it('非法声明：valid=false、clientType=null、保留 raw，不抛错且 next 被调用', () => {
@@ -127,12 +124,10 @@ describe('authContextMiddleware：declaration 解析', () => {
       raw: 'not-a-client',
       source: 'header',
       valid: false,
-      // 非法声明的 realm 推导按默认端（admin-web），不因声明值改变
-      derivedRealm: 'admin',
     })
   })
 
-  it('未声明：source=none、valid=true、clientType=null、derivedRealm=admin（默认端）', () => {
+  it('未声明：source=none、valid=true、clientType=null（无 realm 推导）', () => {
     const { auth } = run(createRequest())
 
     expect(auth.declaration).toEqual({
@@ -140,7 +135,6 @@ describe('authContextMiddleware：declaration 解析', () => {
       raw: null,
       source: 'none',
       valid: true,
-      derivedRealm: 'admin',
     })
   })
 

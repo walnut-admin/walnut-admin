@@ -1,7 +1,10 @@
 import type { ConfigService } from '@nestjs/config'
 import type { IWalnutAdminAuthEntryPolicyInput } from '../auth-policy.service'
-import { WalnutAdminExceptionClientMismatch } from '@walnut-server/exceptions/business/auth'
-import { ClientType, Realm } from '@walnut/contract'
+import {
+  WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionIdentityRealmConflict,
+} from '@walnut-server/exceptions/business/auth'
+import { ClientType, LoginChannel, Realm } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { AuthClientPolicyService } from '../../client/client-policy.service'
 import { AuthPolicyService } from '../auth-policy.service'
@@ -303,18 +306,103 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     ).toEqual({ allow: false, code: 40122, reason: 'client_not_allowed' })
   })
 
-  it('assertLoginIdentity：跨 realm 一律 40121（K6 删除 kill switch）', () => {
+  it('assertLoginEntryRealm：admin 账号 × OTP 在所有 admin 载体放行', () => {
+    for (const clientType of [
+      ClientType.ADMIN_WEB,
+      ClientType.ADMIN_DESKTOP,
+      ClientType.ADMIN_MOBILE,
+    ] as const) {
+      expect(() =>
+        createPolicy().assertLoginEntryRealm({
+          userRealm: Realm.ADMIN,
+          clientType,
+          channel: LoginChannel.OTP,
+          userId: 'u1',
+        }),
+      ).not.toThrow()
+    }
+  })
+
+  it('assertLoginEntryRealm：app 账号 × OTP 在 miniapp / mobile-app 放行', () => {
+    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
+      expect(() =>
+        createPolicy().assertLoginEntryRealm({
+          userRealm: Realm.APP,
+          clientType,
+          channel: LoginChannel.OTP,
+          userId: 'u1',
+        }),
+      ).not.toThrow()
+    }
+  })
+
+  it('assertLoginEntryRealm：admin 账号走 miniapp / app 账号走 admin-web → 40137', () => {
     expect(() =>
-      createPolicy().assertLoginIdentity({
+      createPolicy().assertLoginEntryRealm({
         userRealm: Realm.ADMIN,
-        entryRealm: Realm.APP,
-        userId: 'u1',
         clientType: ClientType.MINIAPP,
+        channel: LoginChannel.OTP,
+        userId: 'u1',
+      }),
+    ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+
+    expect(() =>
+      createPolicy().assertLoginEntryRealm({
+        userRealm: Realm.APP,
+        clientType: ClientType.ADMIN_WEB,
+        channel: LoginChannel.OTP,
+        userId: 'u1',
+      }),
+    ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+  })
+
+  it('assertLoginEntryRealm：通道矩阵 —— APP_PASSWORD / WECHAT 只服务 app，OPAQUE / OAUTH / QR 只服务 admin', () => {
+    expect(() =>
+      createPolicy().assertLoginEntryRealm({
+        userRealm: Realm.APP,
+        clientType: ClientType.MINIAPP,
+        channel: LoginChannel.APP_PASSWORD,
+      }),
+    ).not.toThrow()
+
+    expect(() =>
+      createPolicy().assertLoginEntryRealm({
+        userRealm: Realm.ADMIN,
+        clientType: ClientType.ADMIN_WEB,
+        channel: LoginChannel.APP_PASSWORD,
+      }),
+    ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+
+    expect(() =>
+      createPolicy().assertLoginEntryRealm({
+        userRealm: Realm.ADMIN,
+        clientType: ClientType.MINIAPP,
+        channel: LoginChannel.WECHAT,
+      }),
+    ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+
+    for (const channel of [LoginChannel.OPAQUE, LoginChannel.OAUTH, LoginChannel.QR] as const) {
+      expect(() =>
+        createPolicy().assertLoginEntryRealm({
+          userRealm: Realm.APP,
+          clientType: ClientType.MINIAPP,
+          channel,
+        }),
+      ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+    }
+  })
+
+  it('assertCarrierRealm：纵深断言仍是 40121（登录入口主判定是 40137）', () => {
+    expect(() =>
+      createPolicy().assertCarrierRealm({
+        userRealm: Realm.ADMIN,
+        clientType: ClientType.MINIAPP,
+        userId: 'u1',
       }),
     ).toThrow(WalnutAdminExceptionClientMismatch)
   })
 
-  it('evaluateIdentityConsistency：一致 / shareToken 放宽 / 跨 realm', () => {
+  it('evaluateIdentityConsistency：只比较 realm / ct（无 derived realm 分支）', () => {
     const consistent = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.ADMIN,
       tokenClientType: ClientType.ADMIN_WEB,
@@ -322,7 +410,7 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       sessionClientType: ClientType.ADMIN_WEB,
       shareAllowed: false,
     })
-    expect(consistent).toMatchObject({ consistent: true, clientMismatch: false })
+    expect(consistent).toEqual({ consistent: true, clientMismatch: false })
 
     const share = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.ADMIN,
@@ -331,7 +419,7 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       sessionClientType: ClientType.ADMIN_WEB,
       shareAllowed: true,
     })
-    expect(share).toMatchObject({ consistent: true, clientMismatch: false })
+    expect(share).toEqual({ consistent: true, clientMismatch: false })
 
     const mismatch = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.ADMIN,
@@ -340,49 +428,42 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       sessionClientType: ClientType.ADMIN_WEB,
       shareAllowed: false,
     })
-    expect(mismatch).toMatchObject({
-      consistent: false,
-      clientMismatch: true,
-    })
+    expect(mismatch).toEqual({ consistent: false, clientMismatch: true })
 
-    const realmMismatch = createPolicy().evaluateIdentityConsistency({
+    // K7a：admin realm × miniapp 会话内部一致 → 放行（旧实现会因 derived realm 拒绝）
+    const adminMini = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.ADMIN,
       tokenClientType: ClientType.MINIAPP,
       sessionRealm: Realm.ADMIN,
       sessionClientType: ClientType.MINIAPP,
       shareAllowed: false,
     })
-    expect(realmMismatch).toMatchObject({
-      realmMismatch: true,
-      derivedRealm: Realm.APP,
-    })
+    expect(adminMini).toEqual({ consistent: true, clientMismatch: false })
   })
 
-  it('evaluateRefresh：请求声明 / 行 realm 不一致一律 40121（share_token 是唯一放行腿）', () => {
+  it('evaluateRefresh：只比较请求声明 × RT 行 ct（share_token 是唯一放行腿）', () => {
     expect(
       createPolicy().evaluateRefresh({
-        rowRealm: Realm.ADMIN,
         rowClientType: ClientType.ADMIN_WEB,
         requestClientType: ClientType.MINIAPP,
         shareAllowed: false,
       }),
-    ).toMatchObject({ allow: false, code: 40121, clientMismatch: true })
+    ).toEqual({ allow: false, code: 40121, clientMismatch: true })
 
+    // K7a：admin realm 的 miniapp 行不再被判「推导 realm 不一致」
     expect(
       createPolicy().evaluateRefresh({
-        rowRealm: Realm.ADMIN,
         rowClientType: ClientType.MINIAPP,
         shareAllowed: false,
       }),
-    ).toMatchObject({ allow: false, code: 40121, realmMismatch: true })
+    ).toEqual({ allow: true, clientMismatch: false })
 
     expect(
       createPolicy().evaluateRefresh({
-        rowRealm: Realm.ADMIN,
         rowClientType: ClientType.ADMIN_WEB,
         requestClientType: ClientType.MINIAPP,
         shareAllowed: true,
       }),
-    ).toMatchObject({ allow: true, clientMismatch: false, realmMismatch: false })
+    ).toEqual({ allow: true, clientMismatch: false })
   })
 })

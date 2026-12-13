@@ -1,9 +1,8 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import {
   ClientTypeBodyField,
   ClientTypeHeader,
   DefaultClientType,
-  getRealmByClientType,
   isBrowserClientType,
   isWalnutAdminClientType,
 } from '@walnut/contract'
@@ -19,7 +18,6 @@ import {
  */
 export interface IWalnutAdminClientContext {
   clientType: IWalnutAdminClientType
-  realm: IWalnutAdminRealm
   isBrowser: boolean
   /** 是否显式声明（header/body/query 之一）；未声明时按默认端处理 */
   declared: boolean
@@ -59,7 +57,6 @@ function readQueryField(query: unknown): string | undefined {
 function factsOf(clientType: IWalnutAdminClientType, declared: boolean): IWalnutAdminClientContext {
   return {
     clientType,
-    realm: getRealmByClientType(clientType),
     isBrowser: isBrowserClientType(clientType),
     declared,
   }

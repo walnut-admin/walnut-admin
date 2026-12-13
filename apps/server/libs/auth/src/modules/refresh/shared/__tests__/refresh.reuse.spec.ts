@@ -315,27 +315,26 @@ describe('authRefreshSharedService.getNewAccessToken：P1-2 跨端混用 / P1-6 
 })
 
 /**
- * 跨域旧行的 RT 续期：K6 起身份一致性无条件 enforce，行 realm 与
- * client_type 推导 realm 不一致必须拒绝。
+ * K7a：realm 权威是账号。行 realm 与 client_type 之间不再有「推导 realm」比较：
+ * admin 账号的 miniapp RT 行是合法的，刷新照常轮换。
  */
-describe('authRefreshSharedService.getNewAccessToken：跨域旧行', () => {
-  const crossRealmRow = row({ realm: 'admin', clientType: 'miniapp' })
-
-  it('行 realm 与 client_type 推导 realm 不一致 → 40121，不轮换', async () => {
+describe('authRefreshSharedService.getNewAccessToken：realm 只认行值', () => {
+  it('admin realm × miniapp 行 → 轮换成功（不再被判 derived realm 不一致）', async () => {
     const { service, saves, creates } = makeService({
-      record: crossRealmRow,
+      record: row({ realm: 'admin', clientType: 'miniapp' }),
     })
 
-    try {
-      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
-      throw new Error('expected throw')
-    } catch (error) {
-      expect(error).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
-      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
-    }
+    const result = await service.getNewAccessToken(
+      'jti-old',
+      DEVICE_ID,
+      SESSION_HEX,
+      {} as EntityManager,
+    )
 
-    expect(saves).toEqual([])
-    expect(creates).toEqual([])
+    expect(result).toMatchObject({ jti: 'jti-new', clientType: 'miniapp' })
+    expect(saves).toHaveLength(1)
+    expect(creates).toHaveLength(1)
+    expect(creates[0]?.[0]).toMatchObject({ clientType: 'miniapp', realm: 'admin' })
   })
 })
 

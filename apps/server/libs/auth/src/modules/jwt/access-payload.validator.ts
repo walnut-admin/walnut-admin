@@ -147,29 +147,16 @@ export async function validateAccessPayload(
     throw new WalnutAdminExceptionClientMismatch()
   }
 
-  // 账号域一致性：会话的 client_type 推导出的 realm 必须等于会话记录 realm。
-  // 跨域旧会话（观察期遗留）在 K6 后同样拒绝。
-  if (identity.realmMismatch) {
-    deps.logger?.warn(
-      `Access denied by identity consistency: userId=${payload.userId}, ` +
-        `sessionRealm=${sessionRealm}, derivedRealm=${identity.derivedRealm}, ` +
-        `sessionClient=${sessionClientType}`,
-    )
-    recordSecurityError(40121)
-    throw new WalnutAdminExceptionClientMismatch()
-  }
-
   /**
-   * K1 realmFacts：AT × 会话的三方一致性唯一缓存（下游 RealmGuard 只读，不重查）。
-   * `consistent = realm 相等 && (ct 相等 || shareToken 同 realm 放宽)`；
-   * 跨 realm 即使策略允许 shareToken 也永远 false（I6）。
+   * K1 realmFacts：AT × 会话的一致性唯一缓存（下游 RealmGuard 只读，不重查）。
+   * K7a：`consistent = realm 相等 && (ct 相等 || shareToken 同 realm 放宽)`，
+   * 不再有「会话 ct 推导 realm」的第三比较项。
    */
   const realmFacts: IWalnutAdminAuthRealmFacts = {
     tokenRealm,
     tokenClientType,
     sessionRealm,
     sessionClientType,
-    derivedRealm: identity.derivedRealm,
     consistent: identity.consistent,
   }
 
