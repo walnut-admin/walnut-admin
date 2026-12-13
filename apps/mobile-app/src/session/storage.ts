@@ -11,6 +11,11 @@ export interface KeyValueStorage {
   /** 是否真正写入持久层；false 表示调用方应保留内存态 */
   setItem: (key: string, value: string) => boolean
   removeItem: (key: string) => void
+  /**
+   * 等待异步持久层把队列写完（安全存储用；同步实现可不提供）。
+   * 约定不 reject：失败由存储自身降级并记录 status，调用方只负责「写完再走」。
+   */
+  flush?: () => Promise<void>
 }
 
 export function createMemoryStorage(initial: Record<string, string> = {}): KeyValueStorage {

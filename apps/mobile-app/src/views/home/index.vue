@@ -112,10 +112,6 @@ async function signout(): Promise<void> {
           </dd>
         </div>
         <div>
-          <dt>Access Token</dt>
-          <dd>{{ formatShort(session.accessToken, 18) }}</dd>
-        </div>
-        <div>
           <dt>Access Token 过期</dt>
           <dd>{{ expiresAtText }}</dd>
         </div>

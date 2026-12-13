@@ -40,6 +40,7 @@ export function createSessionApi(deps: {
       // 串端 AT（例如把 admin-mobile 的包换成 app 目标）不继续用。
       if (!isStoredSessionForIdentity(session, deps.identity)) {
         deps.store.clearAuthSession()
+        await deps.store.flush()
         return 'expired'
       }
 
@@ -49,6 +50,7 @@ export function createSessionApi(deps: {
 
       if (session.refreshToken === '') {
         deps.store.clearAuthSession()
+        await deps.store.flush()
         return 'expired'
       }
 

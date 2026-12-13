@@ -169,8 +169,10 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
   let pendingSignKey: Promise<SignCredentials> | null = null
   let pendingRefresh: Promise<void> | null = null
 
-  function notifyCleared(reason: 'duplicate' | 'client-mismatch' | 'expired'): void {
+  async function notifyCleared(reason: 'duplicate' | 'client-mismatch' | 'expired'): Promise<void> {
     store.clearAuthSession()
+    // 安全存储是异步写：先确认删除落盘，再通知 UI 回登录，避免旧会话被迟到写复活。
+    await store.flush()
     onSessionCleared?.(reason)
   }
 
@@ -285,6 +287,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
           retriedSign = true
           if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE) {
             store.clearSignCredentials()
+            await store.flush()
           }
           continue
         }
@@ -293,7 +296,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
         // 再清本地回登录。signout 自身 40109 时只清本地，不递归。
         if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH) {
           await revokeServerSessionQuietly()
-          notifyCleared('duplicate')
+          await notifyCleared('duplicate')
           throw error
         }
 
@@ -303,9 +306,9 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
             code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED
           ) {
             await revokeServerSessionQuietly()
-            notifyCleared('client-mismatch')
+            await notifyCleared('client-mismatch')
           } else {
-            notifyCleared('expired')
+            await notifyCleared('expired')
           }
           throw error
         }
@@ -355,16 +358,18 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
         )
         const credentials = toSignCredentials(response)
         store.setSignCredentials(credentials)
+        // signKey 也是机密：安全存储写完再继续请求；写失败会降级为内存态。
+        await store.flush()
         return credentials
       } catch (error) {
         if (
           error instanceof FetchHttpError &&
           error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED
         ) {
-          // 端通道未注册（当前只有 miniapp / admin-mobile）：会话有效，不能清态。
+          // 服务端拒绝该端的 sign 通道（例如部署版本未开）：会话有效，不能清态。
           throw new SignChannelUnavailableError(
             error.code,
-            'this build has no native sign channel on the server yet',
+            'server has no native sign channel for this build',
           )
         }
         throw error
@@ -405,7 +410,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
 
     const sessionAtStart = store.getSession()
     if (sessionAtStart === null || sessionAtStart.refreshToken === '') {
-      notifyCleared('expired')
+      await notifyCleared('expired')
       throw new MobileSessionError(
         'MISSING_REFRESH_TOKEN',
         'no refresh token available for this session',
@@ -430,10 +435,19 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
           applyAuthResponse(store, response, targetConfig, {
             // 非浏览器端每次轮换都必须回新 jti；缺失说明端通道不对，不能继续用旧 RT。
             requireRefreshToken: true,
+            mode: 'refresh',
           })
+          // 新 RT 必须先落盘：服务端已轮换旧 RT，丢掉新值等于丢会话。
+          await store.flush()
+          if (store.getSession() === null) {
+            throw new MobileSessionError(
+              'INVALID_TOKEN_PAYLOAD',
+              'refresh response could not be persisted to secure storage',
+            )
+          }
         } catch (error) {
           if (error instanceof MobileSessionError) {
-            notifyCleared(error.code === 'CLIENT_MISMATCH' ? 'client-mismatch' : 'expired')
+            await notifyCleared(error.code === 'CLIENT_MISMATCH' ? 'client-mismatch' : 'expired')
           }
           throw error
         }
@@ -444,12 +458,12 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
               TERMINAL_AUTH_CODES.has(error.code) ||
               error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH
             ) {
-              notifyCleared('expired')
+              await notifyCleared('expired')
             } else if (input.clearOnFailure) {
-              notifyCleared('expired')
+              await notifyCleared('expired')
             }
           } else if (input.clearOnFailure) {
-            notifyCleared('expired')
+            await notifyCleared('expired')
           }
         }
         throw error
@@ -476,6 +490,8 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     async signout() {
       await revokeServerSessionQuietly()
       store.clearAuthSession()
+      // 等删除密文落盘再返回，避免「登出后立即杀进程」把旧会话留下。
+      await store.flush()
     },
   }
 }

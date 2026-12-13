@@ -153,13 +153,22 @@ export function createOtpApi(deps: {
         })
 
         try {
-          return applyAuthResponse(deps.store, response, deps.identity, {
+          const session = applyAuthResponse(deps.store, response, deps.identity, {
             requireRefreshToken: true,
             requireSessionKey: true,
+            // 登录是换会话：旧 RT / sessionKey / signKey 一律不继承。
+            mode: 'login',
           })
+          // 安全存储是异步写队列：登录返回前先落盘，避免紧接着杀进程丢 RT。
+          await deps.store.flush()
+          if (deps.store.getSession() === null) {
+            throw new MobileOtpError('UNKNOWN', '安全存储写入失败，请稍后重试')
+          }
+          return session
         } catch (error) {
           // 端不一致 / 响应残缺：不留下半截会话。
           deps.store.clearAuthSession()
+          await deps.store.flush()
           throw error
         }
       } catch (error) {

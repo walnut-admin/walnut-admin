@@ -225,20 +225,29 @@ export function createSessionStore(storage: KeyValueStorage) {
     hasSession(): boolean {
       return getSession() !== null
     },
+    /** 等待底层异步存储（安全存储）把排队中的写落盘；同步实现为 no-op。 */
+    async flush(): Promise<void> {
+      await storage.flush?.()
+    },
   }
 }
 
 export type SessionStore = ReturnType<typeof createSessionStore>
 
 /**
- * 校验登录 / 刷新响应的端一致性并落盘：响应 clientType、AT ct、AT realm 三层任一
- * 不匹配即拒绝；RT/sessionKey 只在响应出现时更新（刷新不带 sessionKey，不能清空）。
+ * 校验登录 / 刷新响应的端一致性并落盘。
+ * `login`：旧 RT / sessionKey / userName / signKey 一律不继承，写前清旧会话；
+ * `refresh`（缺省）：缺 sessionKey 沿用旧值，RT 出现时轮换。
  */
 export function applyAuthResponse(
   store: SessionStore,
   payload: AuthTokenResponseLike,
   expected: ExpectedSessionIdentity,
-  options: { requireRefreshToken?: boolean; requireSessionKey?: boolean } = {},
+  options: {
+    requireRefreshToken?: boolean
+    requireSessionKey?: boolean
+    mode?: 'login' | 'refresh'
+  } = {},
 ): StoredAuthSession {
   const accessToken = typeof payload.accessToken === 'string' ? payload.accessToken : ''
   if (!accessToken) {
@@ -272,7 +281,9 @@ export function applyAuthResponse(
     }
   }
 
-  const current = store.getSession()
+  const mode = options.mode ?? 'refresh'
+  // login 是「换会话」：旧值一律不参与合并，避免新账号继承旧 RT / sessionKey。
+  const current = mode === 'login' ? null : store.getSession()
   const refreshToken =
     payload.refreshToken && payload.refreshToken.length > 0
       ? payload.refreshToken
@@ -299,6 +310,11 @@ export function applyAuthResponse(
     refreshToken,
     sessionKey,
     userName: decoded?.userName ?? current?.userName ?? '',
+  }
+
+  if (mode === 'login') {
+    // 写前清旧会话：旧 RT/sessionKey/signKey 不能与新账号并存。
+    store.clearAuthSession()
   }
 
   store.setSession(session)

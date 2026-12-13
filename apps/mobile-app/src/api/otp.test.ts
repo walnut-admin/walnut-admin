@@ -28,6 +28,11 @@ function createStore() {
   return createSessionStore(createMemoryStorage())
 }
 
+function createFlushStore() {
+  const flush = vi.fn(async () => undefined)
+  return { store: createSessionStore({ ...createMemoryStorage(), flush }), flush }
+}
+
 describe('otp send', () => {
   it('先登记设备，再按规范化后的标识发送', async () => {
     const store = createStore()
@@ -149,6 +154,39 @@ describe('otp login', () => {
       api.login({ type: 'sms', identifier: '13800138000', verifyCode: '123456' }),
     ).rejects.toBeInstanceOf(MobileOtpError)
     expect(store.getSession()).toBeNull()
+  })
+
+  it('登录成功写入后 await flush（安全存储落盘后才返回）', async () => {
+    const { store, flush } = createFlushStore()
+    const accessToken = accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' })
+    const { client } = createPostMock(() => ({
+      accessToken,
+      refreshToken: 'rt-1',
+      sessionKey: 'sk-1',
+      clientType: 'admin-mobile',
+    }))
+    const api = createOtpApi({ client, store, identity: ADMIN_IDENTITY, device: createDevice() })
+
+    await api.login({ type: 'sms', identifier: '13800138000', verifyCode: '123456' })
+
+    expect(flush).toHaveBeenCalled()
+  })
+
+  it('登录响应残缺：清态后 await flush，不留下半截会话', async () => {
+    const { store, flush } = createFlushStore()
+    const accessToken = accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' })
+    const { client } = createPostMock(() => ({
+      accessToken,
+      sessionKey: 'sk-1',
+      clientType: 'admin-mobile',
+    }))
+    const api = createOtpApi({ client, store, identity: ADMIN_IDENTITY, device: createDevice() })
+
+    await expect(
+      api.login({ type: 'sms', identifier: '13800138000', verifyCode: '123456' }),
+    ).rejects.toBeInstanceOf(MobileOtpError)
+    expect(store.getSession()).toBeNull()
+    expect(flush).toHaveBeenCalled()
   })
 
   it('40137 映射为 REALM_CONFLICT', async () => {

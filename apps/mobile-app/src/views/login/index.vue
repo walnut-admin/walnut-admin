@@ -1,12 +1,19 @@
 <script setup lang="ts">
 import type { IOtpType } from '@walnut/contract'
 import type { MobileOtpError } from '@/api/otp'
+import type { SecureStorageMode, SecureStorageStatus } from '@/session/secure-storage'
 import { OtpType } from '@walnut/contract'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { deviceApi, mfaApi, otpApi, targetConfig } from '@/api'
 import { hasTotpChannel } from '@/api/mfa'
 import { isLoginIdentifierValid, OTP_RESEND_SECONDS, toMobileOtpError } from '@/api/otp'
+import {
+  getSessionStorageMode,
+  getSessionStorageStatus,
+  sessionStorageReady,
+  subscribeSessionStorageStatus,
+} from '@/http/http'
 
 /**
  * 登录页：OTP（短信 / 邮箱）+ MFA(TOTP，仅 admin-mobile)。
@@ -33,8 +40,11 @@ const error = ref('')
 const info = ref('')
 const countdown = ref(0)
 const deviceReady = ref(false)
+const storageStatus = ref<SecureStorageStatus | 'pending'>('pending')
+const storageMode = ref<SecureStorageMode>('memory')
 
 let countdownTimer: ReturnType<typeof setInterval> | null = null
+let unsubscribeStorage: (() => void) | null = null
 
 const isSms = computed(() => channel.value === OtpType.SMS)
 const targetLabel = computed(() => targetConfig.label)
@@ -92,6 +102,15 @@ function selectChannel(next: IOtpType): void {
 }
 
 onMounted(async () => {
+  await sessionStorageReady
+  // 先订阅再读快照：避免两次读取之间漏掉状态变化。
+  unsubscribeStorage = subscribeSessionStorageStatus(() => {
+    storageStatus.value = getSessionStorageStatus()
+    storageMode.value = getSessionStorageMode()
+  })
+  storageStatus.value = getSessionStorageStatus()
+  storageMode.value = getSessionStorageMode()
+
   try {
     await deviceApi.ensureRegistered()
     deviceReady.value = true
@@ -100,7 +119,10 @@ onMounted(async () => {
   }
 })
 
-onUnmounted(clearTimer)
+onUnmounted(() => {
+  clearTimer()
+  unsubscribeStorage?.()
+})
 
 async function sendCode(): Promise<void> {
   error.value = ''
@@ -199,6 +221,27 @@ async function submitMfa(): Promise<void> {
         <code>{{ targetConfig.realm }}</code>
       </p>
     </header>
+
+    <p
+      v-if="storageStatus === 'unavailable'"
+      class="warning"
+      role="status"
+      data-testid="storage-unavailable"
+    >
+      安全存储不可用：本次登录仅在当前进程有效，重启后需重新登录（不会落明文）。
+    </p>
+    <p
+      v-else-if="storageStatus === 'degraded'"
+      class="warning"
+      role="status"
+      data-testid="storage-degraded"
+    >
+      {{
+        storageMode === 'dev-plaintext'
+          ? '安全存储降级：开发态使用 localStorage 明文（仅 DEV + 非原生）。'
+          : '安全存储降级：会话可能未保存，必要时请重新登录（不会回退明文）。'
+      }}
+    </p>
 
     <section v-if="step === 'login'" class="card">
       <div class="tabs" role="tablist" aria-label="登录方式">
@@ -474,6 +517,17 @@ async function submitMfa(): Promise<void> {
 .info {
   background: #0c2a38;
   color: #7dd3fc;
+}
+
+.warning {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #78350f;
+  border-radius: 10px;
+  background: #2f1a08;
+  color: #fcd34d;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .foot {

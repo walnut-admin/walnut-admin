@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { accessTokenFor, TEST_NOW } from '@/http/__tests__/test-utils'
 import {
   applyAuthResponse,
@@ -82,6 +82,15 @@ describe('createSessionStore：持久化与边界', () => {
     })
 
     expect(store.getSession()?.accessToken).toBe('at')
+  })
+
+  it('flush 委托底层存储（安全存储异步落盘）', async () => {
+    const flush = vi.fn(async () => undefined)
+    const store = createSessionStore({ ...createMemoryStorage(), flush })
+
+    await store.flush()
+
+    expect(flush).toHaveBeenCalledTimes(1)
   })
 
   it('signKey 距过期不足 1 分钟视为不可用', () => {
@@ -175,6 +184,82 @@ describe('applyAuthResponse：三层端一致性', () => {
         { requireSessionKey: true },
       ),
     ).toThrow(/sessionKey/)
+  })
+
+  it('login 模式：不沿用旧 RT / sessionKey，并清掉旧 signKey', () => {
+    const store = createSessionStore(createMemoryStorage())
+    store.setSession({
+      accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+      refreshToken: 'rt-old',
+      sessionKey: 'sk-old',
+      userName: 'old-user',
+    })
+    store.setSignCredentials({ signKey: 'sign-old', signKeyId: 'kid-old', expiresAt: 1 })
+
+    const nextAt = accessTokenFor({
+      clientType: 'admin-mobile',
+      realm: 'admin',
+      userName: 'new-user',
+    })
+    const session = applyAuthResponse(
+      store,
+      { accessToken: nextAt, refreshToken: 'rt-new', sessionKey: 'sk-new' },
+      ADMIN_IDENTITY,
+      { requireRefreshToken: true, requireSessionKey: true, mode: 'login' },
+    )
+
+    expect(session).toMatchObject({
+      accessToken: nextAt,
+      refreshToken: 'rt-new',
+      sessionKey: 'sk-new',
+      userName: 'new-user',
+    })
+    expect(store.getSession()).toEqual(session)
+    expect(store.getSignCredentials()).toBeNull()
+  })
+
+  it('login 模式：响应缺 sessionKey 时不能沿用旧会话的 sessionKey', () => {
+    const store = createSessionStore(createMemoryStorage())
+    store.setSession({
+      accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+      refreshToken: 'rt-old',
+      sessionKey: 'sk-old',
+      userName: 'old-user',
+    })
+
+    expect(() =>
+      applyAuthResponse(
+        store,
+        {
+          accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+          refreshToken: 'rt-new',
+        },
+        ADMIN_IDENTITY,
+        { requireSessionKey: true, mode: 'login' },
+      ),
+    ).toThrow(/sessionKey/)
+  })
+
+  it('login 模式：响应缺 RT 时不能沿用旧 RT', () => {
+    const store = createSessionStore(createMemoryStorage())
+    store.setSession({
+      accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+      refreshToken: 'rt-old',
+      sessionKey: 'sk-old',
+      userName: 'old-user',
+    })
+
+    const session = applyAuthResponse(
+      store,
+      {
+        accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+        sessionKey: 'sk-new',
+      },
+      ADMIN_IDENTITY,
+      { mode: 'login' },
+    )
+
+    expect(session.refreshToken).toBe('')
   })
 
   it('刷新响应无 sessionKey 时沿用旧值（不能被清空）', () => {

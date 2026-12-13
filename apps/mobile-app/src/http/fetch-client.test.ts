@@ -1,6 +1,8 @@
 import { createHmac } from 'node:crypto'
 import { ADMIN_MOBILE_SIGN_UA, buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { describe, expect, it, vi } from 'vitest'
+import { createSessionStore } from '@/session/session'
+import { createMemoryStorage } from '@/session/storage'
 import {
   accessTokenFor,
   authSuccess,
@@ -38,6 +40,36 @@ function createClient(
     onSessionCleared,
   })
   return { client, calls: recording.calls }
+}
+
+/** 带 flush 探针的 store：验证刷新 / 登出 / 清态会把异步安全存储写完。 */
+function createFlushStore(
+  options: {
+    withSession?: boolean
+  } = {},
+): {
+  store: ReturnType<typeof createSessionStore>
+  flush: ReturnType<typeof vi.fn>
+} {
+  const flush = vi.fn(async () => undefined)
+  const base = createMemoryStorage()
+  const store = createSessionStore({ ...base, flush })
+  store.setDeviceId(`d1_${'a'.repeat(32)}`)
+
+  if (options.withSession !== false) {
+    store.setSession({
+      accessToken: accessTokenFor({
+        clientType: 'admin-mobile',
+        realm: 'admin',
+        userName: 'tester',
+      }),
+      refreshToken: 'rt-1',
+      sessionKey: 'session-key-1',
+      userName: 'tester',
+    })
+  }
+
+  return { store, flush }
 }
 
 function signKeyPayload(keyId = 'kid-1') {
@@ -145,7 +177,7 @@ describe('fetch-client：固定端与无 cookie', () => {
     expect(headerOf(businessCall, 'X-Sign')).toBe(expectedSign(businessCall, MINIAPP_SIGN_UA))
   })
 
-  it('app 构建服务端未注册 sign 通道时保留会话（不清态）', async () => {
+  it('服务端拒绝 sign 通道时保留会话（不清态）', async () => {
     const { store } = createTestStore({
       clientType: 'mobile-app',
       realm: 'app',
@@ -223,6 +255,25 @@ describe('fetch-client：body RT 与刷新', () => {
       refreshToken: 'rt-2',
       sessionKey: 'session-key-1',
     })
+  })
+
+  it('refresh 成功后 await 会话存储 flush（新 RT 先落盘）', async () => {
+    const { store, flush } = createFlushStore()
+    const nextAt = accessTokenFor({
+      clientType: 'admin-mobile',
+      realm: 'admin',
+      userName: 'tester',
+    })
+    const { client } = createClient(store, ({ url }) =>
+      url.endsWith('/auth/refresh')
+        ? jsonResponse(success(authSuccess(nextAt, 'admin-mobile', 'rt-2')))
+        : jsonResponse(success(true)),
+    )
+
+    await client.refresh()
+
+    expect(flush).toHaveBeenCalled()
+    expect(store.getSession()?.refreshToken).toBe('rt-2')
   })
 
   it.each([40101, 40120])('%s 自动刷新一次并重放（新 AT 生效）', async (code) => {
@@ -383,18 +434,27 @@ describe('fetch-client：40109 / 40121 / 40112 处理', () => {
     expect(store.getSignCredentials()?.signKeyId).toBe('kid-2')
   })
 
-  it('signout 失败也保证本地清态', async () => {
-    const { store } = createTestStore({
-      clientType: 'admin-mobile',
-      realm: 'admin',
-      withSession: true,
-    })
+  it('signout 失败也保证本地清态，并 await flush', async () => {
+    const { store, flush } = createFlushStore()
     const { client } = createClient(store, () => jsonResponse(failure(50000, 'server error'), 500))
 
     await expect(client.signout()).resolves.toBeUndefined()
     expect(store.getSession()).toBeNull()
     expect(store.getSignCredentials()).toBeNull()
     expect(store.getDeviceId()).toBe(`d1_${'a'.repeat(32)}`)
+    expect(flush).toHaveBeenCalled()
+  })
+
+  it('终态 401 清态后 await flush', async () => {
+    const { store, flush } = createFlushStore()
+    const { client } = createClient(store, () =>
+      jsonResponse(failure(40121, 'client mismatch'), 401),
+    )
+
+    await expect(client.get({ url: '/system/user/me' })).rejects.toMatchObject({ code: 40121 })
+
+    expect(store.getSession()).toBeNull()
+    expect(flush).toHaveBeenCalled()
   })
 
   it('失败响应包成 FetchHttpError（带业务码与文案）', async () => {

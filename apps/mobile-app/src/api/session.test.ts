@@ -26,6 +26,11 @@ function sessionAt(options: { expired: boolean; refreshToken?: string }): Stored
   }
 }
 
+function createFlushStore() {
+  const flush = vi.fn(async () => undefined)
+  return { store: createSessionStore({ ...createMemoryStorage(), flush }), flush }
+}
+
 function fakeClient() {
   const refresh = vi.fn(async () => undefined)
   const signout = vi.fn(async () => undefined)
@@ -98,6 +103,23 @@ describe('sessionApi.restore', () => {
 
     await expect(api.restore()).resolves.toBe('expired')
     expect(store.getSession()).toBeNull()
+  })
+
+  it('串端 AT 清态后 await flush', async () => {
+    const { store, flush } = createFlushStore()
+    store.setSession({
+      accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
+      refreshToken: 'rt-1',
+      sessionKey: 'sk-1',
+      userName: 'app-user',
+    })
+    const { client } = fakeClient()
+
+    const api = createSessionApi({ client, store, identity: IDENTITY, now: () => TEST_NOW })
+
+    await expect(api.restore()).resolves.toBe('expired')
+    expect(store.getSession()).toBeNull()
+    expect(flush).toHaveBeenCalled()
   })
 
   it('没有 RT 的过期会话 → expired', async () => {

@@ -1,0 +1,220 @@
+package com.walnut.mobile
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Android Keystore 支撑的 AES-256-GCM 小值存储。
+ *
+ * - Key 驻留 AndroidKeyStore（不可导出），不做用户认证 / StrongBox 绑定；
+ * - 12 字节随机 IV、128 bit tag，AAD = key 名（密文挪到别的 key 名下必然解密失败）；
+ * - 密文格式 `v1:` + Base64(iv || ciphertext || tag)；
+ * - 解密失败：清 prefs + 删除 alias 后抛 `E_DECRYPT_FAILED`（fail-closed，不返回半截值）；
+ * - 写入用 `commit()`，失败抛 `E_STORAGE_FAILED`；
+ * - 不打印任何值 / 密文。
+ */
+class SecureStore(private val context: Context) {
+    companion object {
+        const val PREFS_NAME = "walnut_secure_store"
+        const val KEY_ALIAS = "walnut_secure_store_v1"
+        const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+        const val CIPHERTEXT_PREFIX = "v1:"
+
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val KEY_BITS = 256
+        private const val IV_BYTES = 12
+        private const val TAG_BITS = 128
+        private val PROBE_AAD = "__walnut_self_check__".toByteArray(Charsets.UTF_8)
+    }
+
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val random = SecureRandom()
+
+    /** Keystore 可用且能完成一次真实 encrypt/decrypt 往返（不写 prefs）。 */
+    @Synchronized
+    fun isAvailable(): Boolean =
+        try {
+            val key = ensureKey()
+            val probe = "probe".toByteArray(Charsets.UTF_8)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            cipher.updateAAD(PROBE_AAD)
+            val iv = cipher.iv
+            val encrypted = cipher.doFinal(probe)
+
+            val decryptor = Cipher.getInstance(TRANSFORMATION)
+            decryptor.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+            decryptor.updateAAD(PROBE_AAD)
+            MessageDigest.isEqual(probe, decryptor.doFinal(encrypted))
+        } catch (_: Throwable) {
+            false
+        }
+
+    /** JCE 的 AES-GCM 自检（内存 key，不碰 Keystore / 磁盘）。 */
+    @Synchronized
+    fun selfTest(): Boolean =
+        try {
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES)
+            generator.init(KEY_BITS)
+            val key: SecretKey = generator.generateKey()
+            val plaintext = "walnut-secure-store-self-test".toByteArray(Charsets.UTF_8)
+            val iv = ByteArray(IV_BYTES).also(random::nextBytes)
+            val aad = "selftest".toByteArray(Charsets.UTF_8)
+
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+            cipher.updateAAD(aad)
+            val encrypted = cipher.doFinal(plaintext)
+
+            val decryptor = Cipher.getInstance(TRANSFORMATION)
+            decryptor.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+            decryptor.updateAAD(aad)
+            MessageDigest.isEqual(plaintext, decryptor.doFinal(encrypted))
+        } catch (_: Throwable) {
+            false
+        }
+
+    /** 缺 key 返回 null；解密失败清空存储后抛 `E_DECRYPT_FAILED`。 */
+    @Synchronized
+    fun get(key: String): String? {
+        val encoded = prefs.getString(key, null) ?: return null
+
+        return try {
+            String(decrypt(encoded, key), Charsets.UTF_8)
+        } catch (error: Exception) {
+            reset()
+            throw SecureStoreException(
+                SecureStoreException.CODE_DECRYPT_FAILED,
+                "secure value could not be decrypted",
+                error,
+            )
+        }
+    }
+
+    @Synchronized
+    fun set(key: String, value: String) {
+        val encoded =
+            try {
+                encrypt(value.toByteArray(Charsets.UTF_8), key)
+            } catch (error: Exception) {
+                throw SecureStoreException(
+                    SecureStoreException.CODE_STORAGE_FAILED,
+                    "secure value could not be encrypted",
+                    error,
+                )
+            }
+
+        if (!prefs.edit().putString(key, encoded).commit()) {
+            throw SecureStoreException(
+                SecureStoreException.CODE_STORAGE_FAILED,
+                "secure value could not be persisted",
+                null,
+            )
+        }
+    }
+
+    @Synchronized
+    fun remove(key: String) {
+        if (!prefs.edit().remove(key).commit()) {
+            throw SecureStoreException(
+                SecureStoreException.CODE_STORAGE_FAILED,
+                "secure value could not be removed",
+                null,
+            )
+        }
+    }
+
+    private fun encrypt(plaintext: ByteArray, keyName: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, ensureKey())
+        cipher.updateAAD(keyName.toByteArray(Charsets.UTF_8))
+
+        val iv = cipher.iv
+        require(iv.size == IV_BYTES) { "unexpected GCM IV length" }
+        val ciphertext = cipher.doFinal(plaintext)
+
+        // Cipher.doFinal 已把 GCM tag 追加在密文尾部。
+        val combined = ByteArray(iv.size + ciphertext.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(ciphertext, 0, combined, iv.size, ciphertext.size)
+
+        return CIPHERTEXT_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+    }
+
+    private fun decrypt(encoded: String, keyName: String): ByteArray {
+        require(encoded.startsWith(CIPHERTEXT_PREFIX)) { "unsupported secure value version" }
+        val combined = Base64.decode(encoded.removePrefix(CIPHERTEXT_PREFIX), Base64.NO_WRAP)
+        require(combined.size > IV_BYTES) { "secure value is truncated" }
+
+        val iv = combined.copyOfRange(0, IV_BYTES)
+        val ciphertext = combined.copyOfRange(IV_BYTES, combined.size)
+
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, ensureKey(), GCMParameterSpec(TAG_BITS, iv))
+        cipher.updateAAD(keyName.toByteArray(Charsets.UTF_8))
+        return cipher.doFinal(ciphertext)
+    }
+
+    private fun ensureKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let {
+            return it.secretKey
+        }
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+        generator.init(
+            KeyGenParameterSpec
+                .Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(KEY_BITS)
+                .setRandomizedEncryptionRequired(true)
+                .build(),
+        )
+        return generator.generateKey()
+    }
+
+    /** 解密失败 / 不可恢复时的收口：清值并删 alias，下次可重新生成。 */
+    private fun reset() {
+        try {
+            prefs.edit().clear().commit()
+        } catch (_: Exception) {
+            // 清 prefs 失败也要继续删 alias。
+        }
+
+        try {
+            val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            if (keyStore.containsAlias(KEY_ALIAS)) {
+                keyStore.deleteEntry(KEY_ALIAS)
+            }
+        } catch (_: Exception) {
+            // alias 删除失败不阻断错误上抛；下次解密仍会失败并再次收口。
+        }
+    }
+}
+
+class SecureStoreException(
+    val code: String,
+    message: String,
+    cause: Throwable?,
+) : Exception(message, cause) {
+    companion object {
+        const val CODE_UNAVAILABLE = "E_UNAVAILABLE"
+        const val CODE_DECRYPT_FAILED = "E_DECRYPT_FAILED"
+        const val CODE_STORAGE_FAILED = "E_STORAGE_FAILED"
+        const val CODE_INVALID_ARGS = "E_INVALID_ARGS"
+    }
+}
