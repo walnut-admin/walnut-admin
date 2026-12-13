@@ -427,8 +427,8 @@ describe('r3-b2 清理任务（真实 PG + Redis）', () => {
     try {
       await pgDataSource.query(
         `INSERT INTO auth_client_policy
-           (client_type, max_sessions, absolute_ttl_seconds, version)
-         VALUES ('bogus-client', 0, -1, 1)`,
+           (realm, client_type, max_sessions, absolute_ttl_seconds, version)
+         VALUES ('admin', 'bogus-client', 0, -1, 1)`,
       )
 
       const discovered = await clientPolicyAuditService.auditClientPolicyRows()
