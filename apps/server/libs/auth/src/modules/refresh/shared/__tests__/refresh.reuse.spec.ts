@@ -861,7 +861,7 @@ describe('authRefreshSharedService：legacy 会话清理日志不含 deviceId �
     const debugSpy = vi.spyOn(Logger.prototype, 'debug')
     const { service } = makeService({ activeRows: [row({ sessionId: null })] })
     const policy = {
-      ...createDefaultClientPolicy('admin-web'),
+      ...createDefaultClientPolicy('admin', 'admin-web'),
       onNewLogin: 'allow' as const,
     }
 

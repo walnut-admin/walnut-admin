@@ -2,20 +2,28 @@ import type {
   IWalnutAdminClientPolicyOnNewLogin,
   IWalnutAdminClientPolicyReplaceScope,
   IWalnutAdminClientType,
+  IWalnutAdminRealm,
 } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm'
 
 /**
- * auth_client_policy —— 每 clientType 的登录/会话/安全档位（client_type 唯一，无 realm 列）。
+ * auth_client_policy —— 每 `(realm, clientType)` 的登录/会话/安全档位（K7b）。
  * 配置字段可空：NULL = 未显式配置 → env → contract 默认；status 不参与继承（无行=启用）。
  * @Column default 只是 DDL 默认，不是运行时缺省值；version 是乐观锁（每次写 +1）。
  * 无行/读取失败按内置默认 + env 兜底，本表不是登录硬依赖。
  */
-@Index('uq_client_policy_client_type', ['clientType'], { unique: true })
+@Index('uq_client_policy_realm_client_type', ['realm', 'clientType'], { unique: true })
 @Entity({ name: 'auth_client_policy' })
 export class AuthClientPolicyEntity {
   @PrimaryColumn({ type: 'uuid', name: 'id', default: () => 'gen_random_uuid()' })
   id: string
+
+  /**
+   * 账号域（`admin` / `app`）。DB 侧有 `CHECK ck_client_policy_realm`；同一 clientType
+   * 可以在两个域下分别配置（K7b 的关键维度），因此唯一键必须是 `(realm, client_type)`。
+   */
+  @Column({ type: 'varchar', length: 16, name: 'realm' })
+  realm: IWalnutAdminRealm
 
   /**
    * 端类型。DB 侧有值域 `CHECK ck_client_policy_client_type`

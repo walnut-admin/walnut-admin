@@ -76,50 +76,51 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     return api
   }
 
-  function policyUrl(clientType: string): string {
-    return api.apiPath(`/system/auth/policy/${clientType}`)
+  function policyUrl(realm: string, clientType: string): string {
+    return api.apiPath(`/system/auth/policy/${realm}/${clientType}`)
   }
 
-  async function readPolicy(client: WalnutApiClient, clientType: string): Promise<PolicyView> {
-    const res = await client.root('GET', policyUrl(clientType))
-    expectOk(res, `read policy ${clientType}`)
+  async function readPolicy(
+    client: WalnutApiClient,
+    realm: string,
+    clientType: string,
+  ): Promise<PolicyView> {
+    const res = await client.root('GET', policyUrl(realm, clientType))
+    expectOk(res, `read policy ${realm}:${clientType}`)
     return bodyOf<PolicyView>(res).data
   }
 
   async function patchPolicy(
     client: WalnutApiClient,
+    realm: string,
     clientType: string,
     body: Record<string, unknown>,
   ) {
-    return client.root('PATCH', policyUrl(clientType), body)
+    return client.root('PATCH', policyUrl(realm, clientType), body)
   }
 
   async function resetPolicies(): Promise<void> {
-    for (const clientType of Object.values(ClientType)) {
-      await api.pgDataSource.query(
-        `INSERT INTO auth_client_policy
-           (client_type, allow_concurrent, share_token, max_sessions, on_new_login,
-            replace_scope, absolute_ttl_seconds, require_device, require_sign,
-            require_cap, require_mfa, status, version)
-         VALUES ($1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)
-         ON CONFLICT (client_type) DO NOTHING`,
-        [clientType],
-      )
-    }
-
+    // 策略表是全局配置：按 K7b 基线重种 7 行（admin native 占位行 status=false）
+    await api.pgDataSource.query('DELETE FROM auth_client_policy')
     await api.pgDataSource.query(
-      `UPDATE auth_client_policy
-          SET allow_concurrent = NULL, share_token = NULL, max_sessions = NULL,
-              on_new_login = NULL, replace_scope = NULL, absolute_ttl_seconds = NULL,
-              require_device = NULL, require_sign = NULL, require_cap = NULL,
-              require_mfa = NULL, status = true, version = version + 1,
-              updated_at = now()`,
+      `INSERT INTO auth_client_policy
+         (realm, client_type, allow_concurrent, share_token, max_sessions, on_new_login,
+          replace_scope, absolute_ttl_seconds, require_device, require_sign,
+          require_cap, require_mfa, status, version)
+       VALUES
+         ('admin', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'admin-mobile', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+         ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
     )
     // 179349（小程序微信）的显式档位：本批不拥有、但要恢复成集成库基线
     await api.pgDataSource.query(
       `UPDATE auth_client_policy
-          SET on_new_login = 'replace', replace_scope = NULL
-        WHERE client_type = 'miniapp'`,
+          SET on_new_login = 'replace'
+        WHERE realm = 'app' AND client_type = 'miniapp'`,
     )
     app.get(AuthClientPolicyService).invalidate()
   }
@@ -227,19 +228,48 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     expectOk(listRes, 'root list policies')
     const list = bodyOf<{ data: PolicyView[]; total: number }>(listRes).data
 
-    expect(list.total).toBe(Object.values(ClientType).length)
-    expect(list.data.map((item) => item.clientType)).toEqual(Object.values(ClientType))
+    // K7b：(realm, clientType) 矩阵，共 realm × clientType 组合
+    const expectedKeys = ['admin', 'app'].flatMap((realm) =>
+      Object.values(ClientType).map((clientType) => `${realm}:${clientType}`),
+    )
+    expect(list.total).toBe(expectedKeys.length)
+    expect(list.data.map((item) => `${item.realm}:${item.clientType}`)).toEqual(expectedKeys)
+
+    const seededRows = new Set([
+      'admin:admin-web',
+      'admin:admin-desktop',
+      'admin:admin-mobile',
+      'admin:miniapp',
+      'admin:mobile-app',
+      'app:miniapp',
+      'app:mobile-app',
+    ])
 
     for (const item of list.data) {
-      expect(item.realm).toBe(item.clientType.startsWith('admin') ? 'admin' : 'app')
-      expect(item.version).toBeGreaterThanOrEqual(1)
-      expect(item.updatedAt).not.toBeNull()
+      const key = `${item.realm}:${item.clientType}`
       expect(item.sources.maxSessions).toBe('default')
-      expect(item.sources.status).toBe('row')
       expect(item.absoluteTtlSeconds).toBe(item.realm === 'admin' ? 604800 : 2592000)
+
+      if (seededRows.has(key)) {
+        expect(item.version, key).toBeGreaterThanOrEqual(1)
+        expect(item.updatedAt, key).not.toBeNull()
+        expect(item.sources.status, key).toBe('row')
+      } else {
+        expect(item.version, key).toBe(0)
+        expect(item.updatedAt, key).toBeNull()
+        expect(item.sources.status, key).toBe('default')
+      }
     }
 
-    const read = await readPolicy(as(rootAuth), 'admin-web')
+    // K7b 占位行：admin native 在 K7c 前停用；app native 保持启用
+    expect(
+      list.data.find((item) => `${item.realm}:${item.clientType}` === 'admin:miniapp'),
+    ).toMatchObject({ status: false, requireMfa: true })
+    expect(
+      list.data.find((item) => `${item.realm}:${item.clientType}` === 'app:miniapp'),
+    ).toMatchObject({ status: true, requireMfa: false })
+
+    const read = await readPolicy(as(rootAuth), 'admin', 'admin-web')
     expect(read).toMatchObject({
       clientType: 'admin-web',
       realm: 'admin',
@@ -253,10 +283,10 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     // 先把默认 5 放进 60s 进程内缓存 —— 写后必须由 after-commit invalidate 清掉
     expect((await policyService.resolveByClientType('admin-desktop')).maxSessions).toBe(5)
 
-    const before = await readPolicy(as(developerAuth), 'admin-desktop')
+    const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
     const reason = `dev raise sessions ${seed8}`
 
-    const res = await patchPolicy(as(developerAuth), 'admin-desktop', {
+    const res = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', {
       maxSessions: 8,
       expectedVersion: before.version,
       reason,
@@ -284,12 +314,61 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     expect(audit.getMetricsSnapshot().byType.policy_update ?? 0).toBeGreaterThanOrEqual(1)
   })
 
+  it('K7b：同一 clientType 的 (admin,miniapp) / (app,miniapp) 可分别配置', async () => {
+    const adminBefore = await readPolicy(as(developerAuth), 'admin', 'miniapp')
+    const appBefore = await readPolicy(as(developerAuth), 'app', 'miniapp')
+    expect(adminBefore.status).toBe(false)
+    expect(appBefore.status).toBe(true)
+
+    const res = await patchPolicy(as(developerAuth), 'app', 'miniapp', {
+      maxSessions: 7,
+      expectedVersion: appBefore.version,
+      reason: `app miniapp only ${seed8}`,
+    })
+    expectOk(res, 'patch (app, miniapp)')
+
+    const appAfter = await readPolicy(as(developerAuth), 'app', 'miniapp')
+    const adminAfter = await readPolicy(as(developerAuth), 'admin', 'miniapp')
+    expect(appAfter.maxSessions).toBe(7)
+    expect(appAfter.version).toBe(appBefore.version + 1)
+    // admin 行完全不受影响：realm 是策略键的一部分
+    expect(adminAfter.maxSessions).toBe(5)
+    expect(adminAfter.version).toBe(adminBefore.version)
+    expect(adminAfter.status).toBe(false)
+  })
+
+  it('K7b：启用 (admin,miniapp) 时仍要求 admin floor（MFA/device/sign=true）', async () => {
+    const before = await readPolicy(as(developerAuth), 'admin', 'miniapp')
+    expect(before).toMatchObject({
+      status: false,
+      requireMfa: true,
+      requireDevice: true,
+      requireSign: true,
+    })
+
+    const res = await patchPolicy(as(developerAuth), 'admin', 'miniapp/status', {
+      status: true,
+      expectedVersion: before.version,
+      reason: `enable admin miniapp placeholder ${seed8}`,
+    })
+    expectOk(res, 'enable (admin, miniapp)')
+    const after = bodyOf<PolicyView>(res).data
+    expect(after).toMatchObject({
+      realm: 'admin',
+      clientType: 'miniapp',
+      status: true,
+      requireMfa: true,
+      requireDevice: true,
+      requireSign: true,
+    })
+  })
+
   it('admin 只读：GET 20000，PATCH 40105', async () => {
     const listRes = await as(adminAuth).root('GET', api.apiPath('/system/auth/policy'))
     expectOk(listRes, 'admin list policies')
 
-    const before = await readPolicy(as(adminAuth), 'admin-desktop')
-    const res = await patchPolicy(as(adminAuth), 'admin-desktop', {
+    const before = await readPolicy(as(adminAuth), 'admin', 'admin-desktop')
+    const res = await patchPolicy(as(adminAuth), 'admin', 'admin-desktop', {
       maxSessions: 7,
       expectedVersion: before.version,
       reason: 'admin should not write',
@@ -305,7 +384,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
     )
 
-    const readRes = await as(zeroAuth).root('GET', policyUrl('admin-web'))
+    const readRes = await as(zeroAuth).root('GET', policyUrl('admin', 'admin-web'))
     expect(bodyOf<Record<string, unknown>>(readRes).code).toBe(
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
     )
@@ -317,23 +396,28 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
     )
 
-    const readRes = await as(visitorAuth).root('GET', policyUrl('admin-web'))
+    const readRes = await as(visitorAuth).root('GET', policyUrl('admin', 'admin-web'))
     expect(bodyOf<Record<string, unknown>>(readRes).code).toBe(
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
     )
   })
 
-  it('未知 clientType → 40099（enum pipe）', async () => {
-    const res = await api.root('GET', policyUrl('smart-fridge'))
+  it('未知 clientType / realm → 40099（enum pipe）', async () => {
+    const res = await api.root('GET', policyUrl('admin', 'smart-fridge'))
     expect(bodyOf<Record<string, unknown>>(res).code).toBe(
+      WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+    )
+
+    const realmRes = await api.root('GET', policyUrl('root', 'admin-web'))
+    expect(bodyOf<Record<string, unknown>>(realmRes).code).toBe(
       WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
     )
   })
 
   it('body 出现 realm / 未知字段 → 40099（whitelist）', async () => {
-    const before = await readPolicy(as(developerAuth), 'admin-desktop')
+    const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
 
-    const realmRes = await patchPolicy(as(developerAuth), 'admin-desktop', {
+    const realmRes = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', {
       realm: 'admin',
       maxSessions: 6,
       expectedVersion: before.version,
@@ -343,7 +427,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
     )
 
-    const unknownRes = await patchPolicy(as(developerAuth), 'admin-desktop', {
+    const unknownRes = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', {
       maxSessions: 6,
       expectedVersion: before.version,
       reason: 'unknown field must be rejected',
@@ -356,8 +440,8 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
 
   it('maxSessions 边界：0 / -1 / 101 → 40099；100 → 20000', async () => {
     for (const value of [0, -1, 101]) {
-      const before = await readPolicy(as(developerAuth), 'admin-desktop')
-      const res = await patchPolicy(as(developerAuth), 'admin-desktop', {
+      const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
+      const res = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', {
         maxSessions: value,
         expectedVersion: before.version,
         reason: `invalid max sessions ${value}`,
@@ -367,8 +451,8 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       )
     }
 
-    const before = await readPolicy(as(developerAuth), 'admin-desktop')
-    const okRes = await patchPolicy(as(developerAuth), 'admin-desktop', {
+    const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
+    const okRes = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', {
       maxSessions: 100,
       expectedVersion: before.version,
       reason: 'max sessions boundary 100',
@@ -378,8 +462,8 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
 
   it('absoluteTtlSeconds 边界：0 / -1 / 59 / 31536001 → 40099；null → 20000', async () => {
     for (const value of [0, -1, 59, 31_536_001]) {
-      const before = await readPolicy(as(developerAuth), 'admin-desktop')
-      const res = await patchPolicy(as(developerAuth), 'admin-desktop', {
+      const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
+      const res = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', {
         absoluteTtlSeconds: value,
         expectedVersion: before.version,
         reason: `invalid ttl ${value}`,
@@ -389,8 +473,8 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       )
     }
 
-    const before = await readPolicy(as(developerAuth), 'admin-desktop')
-    const nullRes = await patchPolicy(as(developerAuth), 'admin-desktop', {
+    const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
+    const nullRes = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', {
       absoluteTtlSeconds: null,
       expectedVersion: before.version,
       reason: 'inherit ttl',
@@ -399,7 +483,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
   })
 
   it('非法枚举 / 缺 reason / reason 过短 / 缺 expectedVersion → 40099', async () => {
-    const before = await readPolicy(as(developerAuth), 'admin-desktop')
+    const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
 
     for (const [label, body] of [
       [
@@ -423,7 +507,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       ['short reason', { maxSessions: 6, expectedVersion: before.version, reason: 'abc' }],
       ['whitespace reason', { maxSessions: 6, expectedVersion: before.version, reason: '     ' }],
     ] as const) {
-      const res = await patchPolicy(as(developerAuth), 'admin-desktop', body)
+      const res = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', body)
       expect(bodyOf<Record<string, unknown>>(res).code, label).toBe(
         WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
       )
@@ -431,15 +515,15 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
   })
 
   it('两个请求同 expectedVersion 并发：恰一个 20000、一个 40003', async () => {
-    const before = await readPolicy(as(developerAuth), 'admin-desktop')
+    const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
 
     const [first, second] = await Promise.all([
-      patchPolicy(as(developerAuth), 'admin-desktop', {
+      patchPolicy(as(developerAuth), 'admin', 'admin-desktop', {
         maxSessions: 6,
         expectedVersion: before.version,
         reason: `concurrent a ${seed8}`,
       }),
-      patchPolicy(as(developerAuth), 'admin-desktop', {
+      patchPolicy(as(developerAuth), 'admin', 'admin-desktop', {
         maxSessions: 7,
         expectedVersion: before.version,
         reason: `concurrent b ${seed8}`,
@@ -458,10 +542,10 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
   })
 
   it('启停：停用端允许降档；重新启用必须先恢复 device/sign；当前端自锁 40099', async () => {
-    const before = await readPolicy(as(developerAuth), 'admin-desktop')
+    const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
 
     // 停用 admin-desktop（非当前请求端，admin-web 仍启用）
-    const disabledRes = await patchPolicy(as(developerAuth), 'admin-desktop/status', {
+    const disabledRes = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop/status', {
       status: false,
       expectedVersion: before.version,
       reason: 'disable desktop endpoint',
@@ -470,7 +554,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     expect(bodyOf<PolicyView>(disabledRes).data.status).toBe(false)
 
     // 停用端允许降档
-    const downgradedRes = await patchPolicy(as(developerAuth), 'admin-desktop', {
+    const downgradedRes = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', {
       requireDevice: false,
       requireSign: false,
       expectedVersion: before.version + 1,
@@ -479,7 +563,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     expectOk(downgradedRes, 'downgrade disabled endpoint')
 
     // 直接重新启用 → 40099（device/sign 地板）
-    const reEnableTooEarly = await patchPolicy(as(developerAuth), 'admin-desktop/status', {
+    const reEnableTooEarly = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop/status', {
       status: true,
       expectedVersion: before.version + 2,
       reason: 're-enable too early',
@@ -489,7 +573,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     )
 
     // 先恢复地板，再启用
-    const restoreRes = await patchPolicy(as(developerAuth), 'admin-desktop', {
+    const restoreRes = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', {
       requireDevice: true,
       requireSign: true,
       expectedVersion: before.version + 2,
@@ -497,7 +581,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     })
     expectOk(restoreRes, 'restore floors')
 
-    const enabledRes = await patchPolicy(as(developerAuth), 'admin-desktop/status', {
+    const enabledRes = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop/status', {
       status: true,
       expectedVersion: before.version + 3,
       reason: 're-enable desktop endpoint',
@@ -506,8 +590,8 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     expect(bodyOf<PolicyView>(enabledRes).data.status).toBe(true)
 
     // 当前端自锁：developer 的 AT 是 admin-web
-    const currentBefore = await readPolicy(as(developerAuth), 'admin-web')
-    const selfLock = await patchPolicy(as(developerAuth), 'admin-web/status', {
+    const currentBefore = await readPolicy(as(developerAuth), 'admin', 'admin-web')
+    const selfLock = await patchPolicy(as(developerAuth), 'admin', 'admin-web/status', {
       status: false,
       expectedVersion: currentBefore.version,
       reason: 'disable current endpoint',
@@ -518,10 +602,10 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
   })
 
   it('写后 sys_log_operate 有 who / what / why', async () => {
-    const before = await readPolicy(as(developerAuth), 'admin-desktop')
+    const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
     const reason = `operate log reason ${seed8}`
 
-    const res = await patchPolicy(as(developerAuth), 'admin-desktop', {
+    const res = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', {
       maxSessions: 7,
       expectedVersion: before.version,
       reason,
@@ -563,7 +647,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
   })
 
   it('停用端后旧 AT 40122；重新启用后同一 AT 恢复 20000', async () => {
-    const rootBefore = await readPolicy(as(rootAuth), 'admin-web')
+    const rootBefore = await readPolicy(as(rootAuth), 'admin', 'admin-web')
 
     // 运维通道停用 admin-web（模拟 API 已停用后的效果）
     await api.pgDataSource.query(

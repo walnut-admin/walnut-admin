@@ -32,27 +32,15 @@ interface IAllowedUse {
 const ALLOWED_USES: readonly IAllowedUse[] = [
   {
     file: 'packages/platform-any/contract/src/client.ts',
-    reason: '定义 + createDefaultClientPolicy 的注册/历史默认（K7a 保留兼容入口）',
+    reason: '定义 + resolveByClientType 的历史解释（K7b 只留诊断 / 迁移兼容）',
   },
   {
     file: 'libs/auth/src/modules/client/client-policy.service.ts',
-    reason: '端策略表按 clientType 建键（历史策略面；K7b 收口）',
-  },
-  {
-    file: 'libs/auth/src/modules/client/client-policy-admin.service.ts',
-    reason: '策略管理面按 clientType 查 realm（历史策略面；K7b 收口）',
-  },
-  {
-    file: 'libs/auth/src/modules/client/repo/client-policy.repo.service.ts',
-    reason: '策略行按 realm 分组的历史解释（K7b 收口）',
+    reason: 'resolveByClientType 仅诊断 / 管理面使用（决策链必须显式传 realm）',
   },
   {
     file: 'libs/auth/src/modules/admission/auth-policy.service.ts',
-    reason: '端点 realm 白名单 / CAP / MFA 策略档位（MFA/CAP 属 K7c，K7a 不动）',
-  },
-  {
-    file: 'libs/guards/src/guards/mfa.guard.ts',
-    reason: 'MFA 的 admin 档位判定（K7c 收口）',
+    reason: '匿名入口声明端 / pre-auth CAP 的 legacy 解释（尚无账号 realm 可读）',
   },
   {
     file: 'libs/system/src/logs/auth/shared/log.auth.shared.service.ts',
@@ -197,6 +185,35 @@ describe('realm-authority drift：getRealmByClientType 使用点', () => {
     })
 
     expect(offenders, `决策链出现 realm 推导：${offenders.join(', ')}`).toEqual([])
+  })
+})
+
+describe('realm-authority drift：K7b 策略键 (realm, clientType)', () => {
+  it('决策链不得调用 resolveByClientType（只允许诊断 / 管理面）', () => {
+    const offenders = [...sourceByRepoRelative.entries()]
+      .filter(([file]) => !file.includes('__tests__') && !file.endsWith('.spec.ts'))
+      .filter(
+        ([file]) =>
+          file.startsWith('libs/auth/src/modules/admission/') ||
+          file.startsWith('libs/guards/src/'),
+      )
+      .filter(([, code]) => /resolveByClientType\s*\(/.test(code))
+      .map(([file]) => file)
+
+    expect(offenders, `决策链出现 resolveByClientType：${offenders.join(', ')}`).toEqual([])
+  })
+
+  it('策略缓存键 / 读行都显式带 realm', () => {
+    const service =
+      sourceByRepoRelative.get('libs/auth/src/modules/client/client-policy.service.ts') ?? ''
+    expect(service).toMatch(/\$\{realm\}:\$\{clientType\}/)
+    expect(service).toContain('findByRealmAndClientType(realm, clientType')
+
+    const repo =
+      sourceByRepoRelative.get('libs/auth/src/modules/client/repo/client-policy.repo.service.ts') ??
+      ''
+    expect(repo).toContain('realm = :realm AND client_type = :clientType')
+    expect(repo).not.toContain('getRealmByClientType')
   })
 })
 

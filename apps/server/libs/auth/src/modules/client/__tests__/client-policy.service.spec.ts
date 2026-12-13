@@ -1,6 +1,4 @@
-import type { IWalnutAdminClientType } from '@walnut/contract'
 import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
-import { getRealmByClientType } from '@walnut/contract'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthClientPolicyService } from '../client-policy.service'
 
@@ -38,25 +36,17 @@ function makeService(
   }
   const allRows = options.rows ?? (options.row ? [options.row] : [])
   const repo = {
-    findRawByClientType: async (clientType: string) => {
+    findByRealmAndClientType: async (realm: string, clientType: string) => {
       if (options.throwOnRead === true) {
         throw new Error('relation "auth_client_policy" does not exist')
       }
-      return allRows.find((row) => row.clientType === clientType) ?? null
-    },
-    findByClientType: async (clientType: string) => {
-      if (options.throwOnRead === true) {
-        throw new Error('relation "auth_client_policy" does not exist')
-      }
-      return allRows.find((row) => row.clientType === clientType) ?? null
+      return allRows.find((row) => row.realm === realm && row.clientType === clientType) ?? null
     },
     findByRealm: async (realm: string) => {
       if (options.throwOnRead === true || options.throwOnRealmRead === true) {
         throw new Error('relation "auth_client_policy" does not exist')
       }
-      return allRows.filter(
-        (row) => getRealmByClientType(row.clientType as IWalnutAdminClientType) === realm,
-      )
+      return allRows.filter((row) => row.realm === realm)
     },
     findAllRows: async () => allRows,
   }
@@ -67,6 +57,7 @@ function makeService(
 /** 策略行工厂：只填需要区分的字段；version / updatedAt 管理面读腿需要 */
 function policyRow(patch: Record<string, unknown>) {
   return {
+    realm: 'admin',
     clientType: 'admin-web',
     allowConcurrent: null,
     shareToken: null,
@@ -321,44 +312,108 @@ describe('authClientPolicyService：逐字段优先级（row > env > default）'
   })
 })
 
-describe('authClientPolicyService：realm 由 clientType 推导（179346）', () => {
-  it('四端策略行仍可读：realm 由映射推导，行上不再有 realm 列', async () => {
+describe('authClientPolicyService：策略键是 (realm, clientType)（K7b）', () => {
+  it('同一 clientType 在两个 realm 下解析出各自的行', async () => {
     const service = makeService({
       rows: [
-        policyRow({ clientType: 'admin-web', maxSessions: 3 }),
-        policyRow({ clientType: 'admin-desktop', maxSessions: 4, requireCap: false }),
-        policyRow({ clientType: 'miniapp', maxSessions: 5 }),
-        policyRow({ clientType: 'mobile-app', maxSessions: 6 }),
+        policyRow({ realm: 'admin', clientType: 'miniapp', maxSessions: 2, status: false }),
+        policyRow({ realm: 'app', clientType: 'miniapp', maxSessions: 9 }),
       ],
     })
 
-    expect(await service.resolve('admin', 'admin-web')).toMatchObject({
+    expect(await service.resolve('admin', 'miniapp')).toMatchObject({
       realm: 'admin',
-      clientType: 'admin-web',
-      maxSessions: 3,
-    })
-    expect(await service.resolve('admin', 'admin-desktop')).toMatchObject({
-      realm: 'admin',
-      maxSessions: 4,
-      requireCap: false,
+      clientType: 'miniapp',
+      maxSessions: 2,
+      status: false,
     })
     expect(await service.resolve('app', 'miniapp')).toMatchObject({
       realm: 'app',
-      maxSessions: 5,
-    })
-    expect(await service.resolve('app', 'mobile-app')).toMatchObject({
-      realm: 'app',
-      maxSessions: 6,
+      clientType: 'miniapp',
+      maxSessions: 9,
+      status: true,
     })
   })
 
-  it('入参 realm 与推导不一致时不参与查表：以 clientType 推导为准', async () => {
+  it('入参 realm 真正参与查表：不存在「按 clientType 推导覆盖入参」', async () => {
     const service = makeService({
-      row: policyRow({ clientType: 'miniapp', maxSessions: 8 }),
+      row: policyRow({ realm: 'app', clientType: 'miniapp', maxSessions: 8 }),
     })
 
+    // (admin, miniapp) 没有行 → admin native 默认（MFA floor），不会读到 app 行
+    const admin = await service.resolve('admin', 'miniapp')
+    expect(admin).toMatchObject({
+      realm: 'admin',
+      clientType: 'miniapp',
+      maxSessions: 5,
+      requireMfa: true,
+    })
+    expect(admin.status).toBe(true)
+
+    const app = await service.resolve('app', 'miniapp')
+    expect(app).toMatchObject({ realm: 'app', clientType: 'miniapp', maxSessions: 8 })
+  })
+
+  it('admin native 无行时 floor 生效：MFA / device / sign 恒真，TTL 按 admin', async () => {
+    const service = makeService()
     const policy = await service.resolve('admin', 'miniapp')
-    expect(policy).toMatchObject({ realm: 'app', clientType: 'miniapp', maxSessions: 8 })
+
+    expect(policy).toMatchObject({
+      realm: 'admin',
+      requireDevice: true,
+      requireSign: true,
+      requireMfa: true,
+      requireCap: false,
+    })
+    await expect(service.resolveAbsoluteTtlSeconds(policy)).resolves.toBe(7 * 24 * 60 * 60)
+  })
+
+  it('admin native 行显式 require_mfa=false 也不能跌破 floor', async () => {
+    const service = makeService({
+      row: policyRow({
+        realm: 'admin',
+        clientType: 'miniapp',
+        requireMfa: false,
+        requireDevice: false,
+        requireSign: false,
+      }),
+    })
+
+    expect(await service.resolve('admin', 'miniapp')).toMatchObject({
+      requireMfa: true,
+      requireDevice: true,
+      requireSign: true,
+    })
+  })
+
+  it('缓存键按 realm 隔离：同 clientType 的 admin / app 互不覆盖', async () => {
+    const rowState = {
+      current: [
+        policyRow({ realm: 'admin', clientType: 'miniapp', maxSessions: 2 }),
+        policyRow({ realm: 'app', clientType: 'miniapp', maxSessions: 9 }),
+      ] as Array<Record<string, unknown>>,
+    }
+    const repo = {
+      findByRealmAndClientType: async (realm: string, clientType: string) =>
+        rowState.current.find((row) => row.realm === realm && row.clientType === clientType) ??
+        null,
+      findByRealm: async (realm: string) => rowState.current.filter((row) => row.realm === realm),
+      findAllRows: async () => rowState.current,
+    }
+    const service = new AuthClientPolicyService({ get: () => undefined } as never, repo as never)
+
+    expect((await service.resolve('admin', 'miniapp')).maxSessions).toBe(2)
+    expect((await service.resolve('app', 'miniapp')).maxSessions).toBe(9)
+
+    // 只改 app 行并失效 (app,miniapp)：admin 缓存不能被一起清掉 / 串读
+    rowState.current = [
+      policyRow({ realm: 'admin', clientType: 'miniapp', maxSessions: 3 }),
+      policyRow({ realm: 'app', clientType: 'miniapp', maxSessions: 7 }),
+    ]
+    service.invalidate('app', 'miniapp')
+
+    expect((await service.resolve('admin', 'miniapp')).maxSessions).toBe(2)
+    expect((await service.resolve('app', 'miniapp')).maxSessions).toBe(7)
   })
 })
 
@@ -471,12 +526,11 @@ describe('authClientPolicyService：同 realm 地板（未配置端不能更宽�
 })
 
 describe('authClientPolicyService：缓存与失效', () => {
-  it('invalidate 清缓存：改配置后下一次读取生效（key 用推导 realm）', async () => {
+  it('invalidate 清缓存：改配置后下一次读取生效（key = realm:clientType）', async () => {
     const rowState: { current: Record<string, unknown> | null } = { current: null }
     const configService = { get: () => undefined }
     const repo = {
-      findRawByClientType: async () => rowState.current,
-      findByClientType: async () => rowState.current,
+      findByRealmAndClientType: async () => rowState.current,
       findByRealm: async () => [],
       findAllRows: async () => [],
     }
@@ -499,8 +553,7 @@ describe('authClientPolicyService：缓存与失效', () => {
     const service = new AuthClientPolicyService(
       { get: () => undefined } as never,
       {
-        findRawByClientType: async () => rowState.current,
-        findByClientType: async () => rowState.current,
+        findByRealmAndClientType: async () => rowState.current,
         findByRealm: async () => [],
         findAllRows: async () => [],
       } as never,
@@ -525,7 +578,7 @@ describe('authClientPolicyService.resolve：R3-B0 缓存指标', () => {
         })[key],
     }
     const repo = {
-      findRawByClientType: async () => {
+      findByRealmAndClientType: async () => {
         if (options.throwOnRead === true) throw new Error('relation missing')
         return null
       },

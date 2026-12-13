@@ -1,5 +1,5 @@
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
-import { ClientType, isBrowserClientType, Realm } from '@walnut/contract'
+import { ClientType, getClientProfile, isBrowserClientType, Realm } from '@walnut/contract'
 
 /**
  * 静态准入 override 登记表（K3）：**按端点 + 按声明端收窄的显式例外**，
@@ -22,6 +22,17 @@ export interface IWalnutAdminAuthAdmissionOverride {
   nativeCapExempt: boolean
   /** 允许没有已验证设备（仅 `@DeviceFree` 端点） */
   allowWithoutVerifiedDevice: boolean
+  /**
+   * 只允许 admin realm 的原生载体兑现（K7b admin native 登录例外）：
+   * 载体画像的 `allowedRealms` 必须包含 admin 才可达 —— K7b 阶段仍为单域，
+   * 因此该条目只登记、不会被运行期命中；K7c 扩 `allowedRealms` 后才生效。
+   */
+  adminNativeOnly?: boolean
+  /**
+   * 兑现前策略必须仍要求 sign + MFA（admin realm 安全下限的等价门禁）。
+   * 用来防止「按 app 档位的 require_* 直接免 CAP」。
+   */
+  requiresSignAndMfa?: boolean
   /** 例外所有者（评审 / 过期清理的唯一责任人） */
   owner: string
   /** 为什么必须有这条例外 */
@@ -136,6 +147,66 @@ export const WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDES: readonly IWalnutAdminAuthAdm
       'admin-mobile 用 body RT 刷新，没有 cookie / CAP token；RT 归属与轮换由刷新服务独立校验，CAP 只在设备已验证 + 策略 ok 时跳过',
     expiresAt: '2027-12-31',
   },
+
+  // ── K7b · admin realm × miniapp / mobile-app 的登录 CAP 等价门禁 ──────────
+  // K7b 载体仍单域，以下条目只登记、运行期不可达；K7c 扩 allowedRealms 后才生效。
+  // 条件：设备已验证 + admin 策略 ok + sign/MFA 义务，不允许按 app 档位直接免 CAP。
+  {
+    method: 'POST',
+    path: '/auth/otp/send',
+    clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
+    realmAny: true,
+    nativeCapExempt: true,
+    allowWithoutVerifiedDevice: false,
+    adminNativeOnly: true,
+    requiresSignAndMfa: true,
+    owner: 'auth-realm/K7b',
+    reason:
+      'K7c 管理员在 miniapp / mobile-app 走 OTP：原生端无 cap.js，等价门禁 = 设备已验证 + admin 策略 require_cap=false + admin floor 的 sign/MFA',
+    expiresAt: '2027-12-31',
+  },
+  {
+    method: 'POST',
+    path: '/auth/otp/verify',
+    clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
+    realmAny: true,
+    nativeCapExempt: true,
+    allowWithoutVerifiedDevice: false,
+    adminNativeOnly: true,
+    requiresSignAndMfa: true,
+    owner: 'auth-realm/K7b',
+    reason:
+      'OTP verify 与 send 同条件；签发前仍由 MFA 前置（K7c）拦截未完成 MFA 的管理员，CAP 例外不降低该义务',
+    expiresAt: '2027-12-31',
+  },
+  {
+    method: 'POST',
+    path: '/auth/mfa/verify',
+    clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
+    realmAny: true,
+    nativeCapExempt: true,
+    allowWithoutVerifiedDevice: false,
+    adminNativeOnly: true,
+    requiresSignAndMfa: true,
+    owner: 'auth-realm/K7b',
+    reason:
+      'MFA 入口本身不签发会话；管理员在 miniapp / mobile-app 完成 TOTP/备用码时无 cap.js 通道，等价门禁同上',
+    expiresAt: '2027-12-31',
+  },
+  {
+    method: 'POST',
+    path: '/auth/refresh',
+    clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
+    realmAny: true,
+    nativeCapExempt: true,
+    allowWithoutVerifiedDevice: false,
+    adminNativeOnly: true,
+    requiresSignAndMfa: true,
+    owner: 'auth-realm/K7b',
+    reason:
+      'admin realm 在 miniapp / mobile-app 的刷新走 body RT，无 cookie / CAP；RT 归属与轮换由刷新服务独立校验，CAP 只在设备已验证 + admin 策略 ok 时跳过',
+    expiresAt: '2027-12-31',
+  },
 ]
 
 /** 必填字段（启动期与单测的机械判据；空串视同缺失） */
@@ -178,20 +249,32 @@ function matchesRoutePattern(concrete: string, pattern: string): boolean {
 }
 
 /**
- * 按 method + path 查 override（不做任何身份判断）。
+ * 按 method + path 查全部 override；同一端点可有多条按 clientTypes 收窄的例外，
+ * 调用方按声明端选择匹配条目。
  * @param method HTTP 谓词（大小写不敏感）
  * @param path 运行期 `request.path`（可带全局前缀）或 openapi 形态路径
+ */
+export function resolveWalnutAdminAuthAdmissionOverrides(
+  method: string,
+  path: string,
+): readonly IWalnutAdminAuthAdmissionOverride[] {
+  const normalizedMethod = method.toUpperCase()
+  const normalizedPath = stripWalnutAdminAuthAdmissionPathPrefix(path)
+
+  return WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDES.filter(
+    (entry) => entry.method === normalizedMethod && matchesRoutePattern(normalizedPath, entry.path),
+  )
+}
+
+/**
+ * 按 method + path 查第一条 override（向后兼容的便捷入口）。
+ * 一个端点有多条同路径例外时，使用 `resolveWalnutAdminAuthAdmissionOverrides`。
  */
 export function resolveWalnutAdminAuthAdmissionOverride(
   method: string,
   path: string,
 ): IWalnutAdminAuthAdmissionOverride | undefined {
-  const normalizedMethod = method.toUpperCase()
-  const normalizedPath = stripWalnutAdminAuthAdmissionPathPrefix(path)
-
-  return WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDES.find(
-    (entry) => entry.method === normalizedMethod && matchesRoutePattern(normalizedPath, entry.path),
-  )
+  return resolveWalnutAdminAuthAdmissionOverrides(method, path)[0]
 }
 
 /** 条目是否仍在有效期内（按 UTC 日期比较；无效日期视为已过期） */
@@ -222,6 +305,12 @@ export function shouldSkipWalnutAdminAuthCapForOverride(input: {
   deviceVerified: boolean
   policyStatus: boolean
   policyRequiresCap: boolean
+  /** 策略是否仍要求签名（adminNativeOnly + requiresSignAndMfa 的等价门禁） */
+  policyRequiresSign?: boolean
+  /** 策略是否仍要求 MFA（同上；缺失按 false → 不放行） */
+  policyRequiresMfa?: boolean
+  /** 载体画像允许域；缺省按 contract `getClientProfile` 读取 */
+  carrierAllowedRealms?: readonly IWalnutAdminRealm[]
   policyReadFailed: boolean
   now?: Date
 }): boolean {
@@ -246,6 +335,15 @@ export function shouldSkipWalnutAdminAuthCapForOverride(input: {
     return false
   }
 
+  // admin native 例外：只有载体画像允许 admin 才可达（K7b 仍单域 → 不可达）
+  if (entry.adminNativeOnly) {
+    const allowedRealms =
+      input.carrierAllowedRealms ?? getClientProfile(declaredClientType).allowedRealms
+    if (!allowedRealms.includes(Realm.ADMIN)) {
+      return false
+    }
+  }
+
   if (!entry.realmAny && input.declaredRealm !== Realm.APP) {
     return false
   }
@@ -256,6 +354,13 @@ export function shouldSkipWalnutAdminAuthCapForOverride(input: {
 
   if (input.policyReadFailed || !input.policyStatus) {
     return false
+  }
+
+  if (entry.requiresSignAndMfa) {
+    // 读失败 / 缺少策略事实时按 false（不放行）；admin floor 正常应为 true
+    if (input.policyRequiresSign !== true || input.policyRequiresMfa !== true) {
+      return false
+    }
   }
 
   return input.policyRequiresCap === false

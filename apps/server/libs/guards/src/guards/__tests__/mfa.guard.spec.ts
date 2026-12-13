@@ -112,17 +112,30 @@ const VISITOR_USER = {
 }
 
 describe('mfa guard：短路腿（MFAFree / 未登录 / visitor）', () => {
-  it('原生端（miniapp）且未配置 MFA：端策略 require_mfa=false 时放行（无因子通道）', async () => {
+  it('app realm 原生端（miniapp）且未配置 MFA：放行（无因子通道）', async () => {
     const { guard } = createGuard()
 
     await expect(
       guard.canActivate(
         createContext({
-          user: { ...UNVERIFIED_USER, ct: 'miniapp', mfaSetup: false },
+          user: { ...UNVERIFIED_USER, realm: 'app', ct: 'miniapp', mfaSetup: false },
           deviceId: 'device-1',
         }),
       ),
     ).resolves.toBe(true)
+  })
+
+  it('admin realm × miniapp 且未配置 MFA：fallback 用 user.realm → 仍 40114（K7b）', async () => {
+    const { guard } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          user: { ...UNVERIFIED_USER, realm: 'admin', ct: 'miniapp', mfaSetup: false },
+          deviceId: 'device-1',
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
   })
 
   it('浏览器端未配置 MFA 仍 40114（不放宽 admin-web 基线）', async () => {
@@ -396,7 +409,7 @@ describe('mfa guard：AuthPolicyService 未装配时按 realm fail-closed', () =
     await expect(
       visitor.guard.canActivate(
         createContext({
-          user: { ...VISITOR_USER, ct: ClientType.MINIAPP },
+          user: { ...VISITOR_USER, realm: 'app', ct: ClientType.MINIAPP },
           deviceId: 'device-1',
         }),
       ),
@@ -410,7 +423,12 @@ describe('mfa guard：AuthPolicyService 未装配时按 realm fail-closed', () =
     await expect(
       native.guard.canActivate(
         createContext({
-          user: { ...UNVERIFIED_USER, ct: ClientType.MOBILE_APP, mfaSetup: false },
+          user: {
+            ...UNVERIFIED_USER,
+            realm: 'app',
+            ct: ClientType.MOBILE_APP,
+            mfaSetup: false,
+          },
           deviceId: 'device-1',
         }),
       ),

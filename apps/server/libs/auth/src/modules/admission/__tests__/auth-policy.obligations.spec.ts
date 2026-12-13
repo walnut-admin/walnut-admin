@@ -12,7 +12,7 @@ import { AuthPolicyService } from '../auth-policy.service'
  */
 
 interface IPolicyOptions {
-  /** 按 clientType 覆盖 require_cap / status / require_*/
+  /** 按 `realm:clientType` 覆盖 require_cap / status / require_*/
   overrides?: Partial<
     Record<
       string,
@@ -28,10 +28,11 @@ interface IPolicyOptions {
   readFailed?: boolean
 }
 
-function basePolicy(clientType: string): IWalnutAdminClientPolicy {
+function basePolicy(realm: string, clientType: string): IWalnutAdminClientPolicy {
+  const adminNative =
+    realm === 'admin' && (clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP)
   return {
-    realm:
-      clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP ? 'app' : 'admin',
+    realm: realm as IWalnutAdminClientPolicy['realm'],
     clientType: clientType as IWalnutAdminClientPolicy['clientType'],
     allowConcurrent: true,
     shareToken: false,
@@ -41,7 +42,8 @@ function basePolicy(clientType: string): IWalnutAdminClientPolicy {
     absoluteTtlSeconds: null,
     requireDevice: true,
     requireSign: true,
-    requireMfa: false,
+    // K7b floor：admin native 默认 MFA=true；app 基线 false
+    requireMfa: adminNative,
     // 与 contract 默认一致：只有 admin-web 要求 CAP；admin-mobile / native 默认 false
     requireCap: clientType === ClientType.ADMIN_WEB,
     status: true,
@@ -52,9 +54,9 @@ function createPolicy(options: IPolicyOptions = {}): {
   policy: AuthPolicyService
   resolveWithMeta: ReturnType<typeof vi.fn>
 } {
-  const resolveWithMeta = vi.fn(async (clientType: string) => {
-    const base = basePolicy(clientType)
-    const override = options.overrides?.[clientType] ?? {}
+  const resolveWithMeta = vi.fn(async (realm: string, clientType: string) => {
+    const base = basePolicy(realm, clientType)
+    const override = options.overrides?.[`${realm}:${clientType}`] ?? {}
     return {
       policy: { ...base, ...override },
       readFailed: options.readFailed ?? false,
@@ -72,7 +74,7 @@ function createPolicy(options: IPolicyOptions = {}): {
     {
       resolveWithMeta,
       resolveByClientType: vi.fn(
-        async (clientType: string) => (await resolveWithMeta(clientType)).policy,
+        async (clientType: string) => (await resolveWithMeta('admin', clientType)).policy,
       ),
     } as never,
   )
@@ -149,7 +151,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
 
   it('native 策略 require_cap=true → 仍要求 CAP（策略开关优先于端形态）', async () => {
     const { policy } = createPolicy({
-      overrides: { [ClientType.MINIAPP]: { requireCap: true } },
+      overrides: { 'app:miniapp': { requireCap: true } },
     })
     const decision = await policy.evaluateCap({
       stage: 'pre-auth',
@@ -299,7 +301,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     ).resolves.toMatchObject({ requireCap: true, source: 'policy-failure' })
 
     const requiresCap = createPolicy({
-      overrides: { [ClientType.ADMIN_MOBILE]: { requireCap: true } },
+      overrides: { 'admin:admin-mobile': { requireCap: true } },
     })
     await expect(
       requiresCap.policy.evaluateCap({
@@ -369,7 +371,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
 
     await expect(
       createPolicy({
-        overrides: { [ClientType.ADMIN_MOBILE]: { requireCap: true } },
+        overrides: { 'admin:admin-mobile': { requireCap: true } },
       }).policy.evaluateCap(base),
     ).resolves.toMatchObject({ requireCap: true })
   })
@@ -397,7 +399,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     const { policy } = createPolicy()
     const decision = await policy.evaluateCap({
       stage: 'post-auth',
-      subject: { clientType: ClientType.MINIAPP },
+      subject: { realm: 'app', clientType: ClientType.MINIAPP },
       declaration: null,
       deviceVerified: true,
       endpoint: NO_ENDPOINT,
@@ -442,7 +444,7 @@ describe('auth policy obligations · Sign', () => {
     const { policy } = createPolicy()
     const decision = await policy.evaluateSign({
       stage: 'post-auth',
-      subject: { clientType: ClientType.MINIAPP },
+      subject: { realm: 'app', clientType: ClientType.MINIAPP },
       declaration: declaration(ClientType.MINIAPP),
       endpoint: { signFree: false, nativePreAuth: false },
       isPostman: false,
@@ -469,7 +471,7 @@ describe('auth policy obligations · Sign', () => {
     await expect(
       policy.evaluateSign({
         stage: 'post-auth',
-        subject: { clientType: ClientType.ADMIN_MOBILE },
+        subject: { realm: 'admin', clientType: ClientType.ADMIN_MOBILE },
         declaration: declaration(ClientType.ADMIN_MOBILE),
         endpoint: { signFree: false, nativePreAuth: false },
         isPostman: false,
@@ -497,13 +499,13 @@ describe('auth policy obligations · Sign', () => {
 
   it('require_sign=false 的端跳过；@SignFree 跳过', async () => {
     const { policy } = createPolicy({
-      overrides: { [ClientType.ADMIN_WEB]: { requireSign: false } },
+      overrides: { 'admin:admin-web': { requireSign: false } },
     })
 
     await expect(
       policy.evaluateSign({
         stage: 'post-auth',
-        subject: { clientType: ClientType.ADMIN_WEB },
+        subject: { realm: 'admin', clientType: ClientType.ADMIN_WEB },
         declaration: null,
         endpoint: { signFree: false, nativePreAuth: false },
         isPostman: false,
@@ -513,7 +515,7 @@ describe('auth policy obligations · Sign', () => {
     await expect(
       policy.evaluateSign({
         stage: 'post-auth',
-        subject: { clientType: ClientType.ADMIN_WEB },
+        subject: { realm: 'admin', clientType: ClientType.ADMIN_WEB },
         declaration: null,
         endpoint: { signFree: true, nativePreAuth: false },
         isPostman: false,
@@ -525,7 +527,7 @@ describe('auth policy obligations · Sign', () => {
 describe('auth policy obligations · MFA（effective 集合）', () => {
   function mfaInput(effectiveRoleNames: readonly string[] | null) {
     return {
-      subject: { clientType: ClientType.ADMIN_WEB },
+      subject: { realm: 'admin' as const, clientType: ClientType.ADMIN_WEB },
       effectiveRoleNames,
       endpoint: { mfaFree: false },
     }
@@ -555,7 +557,7 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
 
   it('require_mfa=true → visitor 也不豁免', async () => {
     const { policy } = createPolicy({
-      overrides: { [ClientType.ADMIN_WEB]: { requireMfa: true } },
+      overrides: { 'admin:admin-web': { requireMfa: true } },
     })
     const decision = await policy.evaluateMfa(mfaInput([Role.VISITOR]))
 
@@ -576,7 +578,7 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
   it('策略读失败 → admin realm 的 native 端（admin-mobile）同样 fail-closed', async () => {
     const { policy } = createPolicy({ readFailed: true })
     const decision = await policy.evaluateMfa({
-      subject: { clientType: ClientType.ADMIN_MOBILE },
+      subject: { realm: 'admin', clientType: ClientType.ADMIN_MOBILE },
       effectiveRoleNames: [Role.VISITOR],
       endpoint: { mfaFree: false },
     })
@@ -597,10 +599,10 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
 
   it('admin 端策略 status=false：admin-mobile 同样 fail-closed（requireMfa=true / visitor 不豁免）', async () => {
     const { policy } = createPolicy({
-      overrides: { [ClientType.ADMIN_MOBILE]: { status: false } },
+      overrides: { 'admin:admin-mobile': { status: false } },
     })
     const decision = await policy.evaluateMfa({
-      subject: { clientType: ClientType.ADMIN_MOBILE },
+      subject: { realm: 'admin', clientType: ClientType.ADMIN_MOBILE },
       effectiveRoleNames: [Role.VISITOR],
       endpoint: { mfaFree: false },
     })
@@ -612,7 +614,7 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
 
   it('admin 浏览器端策略 status=false：与 CAP / Device / Sign 同口径，仍要求 MFA', async () => {
     const { policy } = createPolicy({
-      overrides: { [ClientType.ADMIN_WEB]: { status: false } },
+      overrides: { 'admin:admin-web': { status: false } },
     })
     const decision = await policy.evaluateMfa(mfaInput([Role.VISITOR]))
 
@@ -622,10 +624,10 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
 
   it('app 端策略 status=false：语义不变（不新增 MFA 义务）', async () => {
     const { policy } = createPolicy({
-      overrides: { [ClientType.MINIAPP]: { status: false } },
+      overrides: { 'app:miniapp': { status: false } },
     })
     const decision = await policy.evaluateMfa({
-      subject: { clientType: ClientType.MINIAPP },
+      subject: { realm: 'app', clientType: ClientType.MINIAPP },
       effectiveRoleNames: [Role.VISITOR],
       endpoint: { mfaFree: false },
     })
@@ -637,7 +639,7 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
   it('策略读失败 → app realm（miniapp）保持既有基线（不因策略抖动新增 MFA）', async () => {
     const { policy } = createPolicy({ readFailed: true })
     const decision = await policy.evaluateMfa({
-      subject: { clientType: ClientType.MINIAPP },
+      subject: { realm: 'app', clientType: ClientType.MINIAPP },
       effectiveRoleNames: [Role.VISITOR],
       endpoint: { mfaFree: false },
     })
@@ -662,10 +664,152 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
   })
 })
 
+describe('auth policy obligations · K7b admin realm × native 载体（不按 app 档位降档）', () => {
+  it('evaluateMfa 用 subject.realm=admin 读策略：app 行 require_mfa=false 不能豁免 admin×miniapp', async () => {
+    const { policy, resolveWithMeta } = createPolicy({
+      overrides: {
+        'app:miniapp': { requireMfa: false },
+        'admin:miniapp': { requireMfa: true },
+      },
+    })
+
+    const decision = await policy.evaluateMfa({
+      subject: { realm: 'admin', clientType: ClientType.MINIAPP },
+      effectiveRoleNames: [Role.VISITOR],
+      endpoint: { mfaFree: false },
+    })
+
+    expect(decision.requireMfa).toBe(true)
+    expect(decision.visitorExempt).toBe(false)
+    expect(resolveWithMeta).toHaveBeenCalledWith('admin', ClientType.MINIAPP)
+    expect(resolveWithMeta).not.toHaveBeenCalledWith('app', ClientType.MINIAPP)
+  })
+
+  it('evaluateMfa：admin×miniapp 行停用 → fail-closed 仍要求 MFA', async () => {
+    const { policy } = createPolicy({
+      overrides: { 'admin:miniapp': { status: false, requireMfa: false } },
+    })
+
+    await expect(
+      policy.evaluateMfa({
+        subject: { realm: 'admin', clientType: ClientType.MINIAPP },
+        effectiveRoleNames: [Role.VISITOR],
+        endpoint: { mfaFree: false },
+      }),
+    ).resolves.toMatchObject({ requireMfa: true, visitorExempt: false })
+  })
+
+  it('evaluateCap post-auth：admin×miniapp 读 admin 行，不因 app 行 require_cap=false 跳过', async () => {
+    const { policy, resolveWithMeta } = createPolicy({
+      overrides: {
+        'app:miniapp': { requireCap: false },
+        'admin:miniapp': { requireCap: true },
+      },
+    })
+
+    const decision = await policy.evaluateCap({
+      stage: 'post-auth',
+      subject: { realm: 'admin', clientType: ClientType.MINIAPP },
+      declaration: null,
+      deviceVerified: true,
+      endpoint: NO_ENDPOINT,
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(true)
+    expect(resolveWithMeta).toHaveBeenCalledWith('admin', ClientType.MINIAPP)
+    expect(resolveWithMeta).not.toHaveBeenCalledWith('app', ClientType.MINIAPP)
+  })
+
+  it('evaluateCap post-auth：admin×mobile-app 行显式 require_cap=false 才跳过（admin 档位，不是 app 档位）', async () => {
+    const { policy } = createPolicy({
+      overrides: {
+        'app:mobile-app': { requireCap: true },
+        'admin:mobile-app': { requireCap: false },
+      },
+    })
+
+    await expect(
+      policy.evaluateCap({
+        stage: 'post-auth',
+        subject: { realm: 'admin', clientType: ClientType.MOBILE_APP },
+        declaration: null,
+        deviceVerified: true,
+        endpoint: NO_ENDPOINT,
+        isPostman: false,
+      }),
+    ).resolves.toMatchObject({ requireCap: false, source: 'client-policy' })
+  })
+
+  it('evaluateSign / evaluateDevice：admin×miniapp 读 admin 行，不因 app 行降档', async () => {
+    const { policy } = createPolicy({
+      overrides: {
+        'app:miniapp': { requireSign: false, requireDevice: false },
+        'admin:miniapp': { requireSign: true, requireDevice: true },
+      },
+    })
+
+    await expect(
+      policy.evaluateSign({
+        stage: 'post-auth',
+        subject: { realm: 'admin', clientType: ClientType.MINIAPP },
+        declaration: null,
+        endpoint: { signFree: false, nativePreAuth: false },
+        isPostman: false,
+      }),
+    ).resolves.toMatchObject({ requireSign: true, mode: 'session' })
+
+    await expect(
+      policy.evaluateDevice({
+        stage: 'post-auth',
+        subject: { realm: 'admin', clientType: ClientType.MINIAPP },
+        declaration: null,
+        endpoint: { deviceFree: false },
+      }),
+    ).resolves.toMatchObject({ requireDevice: true })
+  })
+
+  it('k7b：miniapp app 用户在 OTP send 仍走 app native 预认证（占位 admin 例外不可达）', async () => {
+    const { policy } = createPolicy({
+      overrides: { 'admin:miniapp': { status: false } },
+    })
+
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.MINIAPP),
+      deviceVerified: true,
+      endpoint: {
+        ...NO_ENDPOINT,
+        method: 'POST',
+        path: '/w/v1/auth/otp/send',
+      },
+      isPostman: false,
+    })
+
+    expect(decision.requireCap).toBe(false)
+    expect(decision.source).toBe('native-pre-auth')
+  })
+
+  it('app×admin-web 仍按 app realm 基线（守卫侧不回退到 admin 档位）', async () => {
+    const { policy } = createPolicy({
+      overrides: { 'app:admin-web': { requireMfa: false } },
+    })
+
+    await expect(
+      policy.evaluateMfa({
+        subject: { realm: 'app', clientType: ClientType.ADMIN_WEB },
+        effectiveRoleNames: [Role.VISITOR],
+        endpoint: { mfaFree: false },
+      }),
+    ).resolves.toMatchObject({ requireMfa: false, visitorExempt: true })
+  })
+})
+
 describe('auth policy obligations · Device / Risk / stepUp', () => {
   it('device：@DeviceFree 跳过；require_device=false 跳过；读取失败仍要求', async () => {
     const { policy } = createPolicy({
-      overrides: { [ClientType.ADMIN_WEB]: { requireDevice: false } },
+      overrides: { 'admin:admin-web': { requireDevice: false } },
     })
 
     await expect(

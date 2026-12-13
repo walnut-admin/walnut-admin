@@ -5,6 +5,8 @@ import {
   CLIENT_PROFILES,
   ClientType,
   ClientTypeList,
+  createDefaultClientPolicy,
+  DefaultAbsoluteTtlSeconds,
   DefaultClientType,
   getClientProfile,
   getRealmByClientType,
@@ -12,6 +14,7 @@ import {
   LOGIN_CHANNEL_ALLOWED_REALMS,
   LoginChannel,
   Realm,
+  REALM_SECURITY_FLOOR,
   WalnutAdminRealmNotAllowedError,
 } from './client'
 
@@ -193,7 +196,83 @@ describe('assertChannelAllowsRealm：登录通道允许域', () => {
   })
 })
 
-describe('getRealmByClientType：历史解释保留（K7b 才收紧）', () => {
+describe('rEALM_SECURITY_FLOOR：realm 安全下限（K7b）', () => {
+  it('admin 域要求 MFA / device / sign；app 域保持既有基线', () => {
+    expect(REALM_SECURITY_FLOOR[Realm.ADMIN]).toEqual({
+      requireDevice: true,
+      requireSign: true,
+      requireMfa: true,
+    })
+    expect(REALM_SECURITY_FLOOR[Realm.APP]).toEqual({
+      requireDevice: true,
+      requireSign: true,
+      requireMfa: false,
+    })
+  })
+
+  it('admin native 默认 MFA / device / sign 为真；CAP 只随载体的 cap 通道', () => {
+    for (const clientType of [
+      ClientType.ADMIN_MOBILE,
+      ClientType.MINIAPP,
+      ClientType.MOBILE_APP,
+    ] as const) {
+      expect(createDefaultClientPolicy(Realm.ADMIN, clientType)).toMatchObject({
+        realm: Realm.ADMIN,
+        clientType,
+        requireDevice: true,
+        requireSign: true,
+        requireMfa: true,
+        requireCap: false,
+      })
+    }
+  })
+
+  it('admin-web / admin-desktop 保留既有档位（K7b 对二者零变化）', () => {
+    expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)).toMatchObject({
+      requireDevice: true,
+      requireSign: true,
+      requireMfa: false,
+      requireCap: true,
+      maxSessions: 5,
+    })
+    expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)).toMatchObject({
+      requireMfa: false,
+      requireCap: false,
+      maxSessions: 5,
+    })
+  })
+
+  it('admin-mobile 保留显式会话档位（K7c 才移除）', () => {
+    expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_MOBILE)).toMatchObject({
+      maxSessions: 3,
+      onNewLogin: 'replace',
+      requireDevice: true,
+      requireSign: true,
+      requireMfa: true,
+      requireCap: false,
+    })
+  })
+
+  it('app realm 保持基线：miniapp / mobile-app 不要求 MFA / CAP', () => {
+    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
+      expect(createDefaultClientPolicy(Realm.APP, clientType)).toMatchObject({
+        realm: Realm.APP,
+        clientType,
+        requireDevice: true,
+        requireSign: true,
+        requireMfa: false,
+        requireCap: false,
+      })
+    }
+  })
+
+  it('绝对 TTL 默认按 realm：admin 7 天 / app 30 天', () => {
+    expect(DefaultAbsoluteTtlSeconds[Realm.ADMIN]).toBe(7 * 24 * 60 * 60)
+    expect(DefaultAbsoluteTtlSeconds[Realm.APP]).toBe(30 * 24 * 60 * 60)
+  })
+})
+
+describe('getRealmByClientType：历史解释保留（K7b 策略面收口后仅注册 / 匿名入口）', () => {
   it('既有映射保持不变（注册默认 / 历史数据的兼容入口）', () => {
     expect(getRealmByClientType(ClientType.ADMIN_WEB)).toBe(Realm.ADMIN)
     expect(getRealmByClientType(ClientType.ADMIN_DESKTOP)).toBe(Realm.ADMIN)

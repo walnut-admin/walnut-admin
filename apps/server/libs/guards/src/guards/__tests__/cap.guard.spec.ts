@@ -273,7 +273,7 @@ describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安
       status: true,
     }))
 
-    const resolveWithMeta = vi.fn(async (clientType: string) => ({
+    const resolveWithMeta = vi.fn(async (_realm: string, clientType: string) => ({
       policy: await resolveByClientType(clientType),
       readFailed: false,
       source: 'default',
@@ -331,6 +331,6 @@ describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安
     )
 
     // 档位解析必须用默认端，而不是攻击者自报的 admin-desktop
-    expect(resolveWithMeta).toHaveBeenCalledExactlyOnceWith(ClientType.ADMIN_WEB)
+    expect(resolveWithMeta).toHaveBeenCalledExactlyOnceWith('admin', ClientType.ADMIN_WEB)
   })
 })

@@ -58,8 +58,9 @@ export interface IWalnutAdminAuthzVersionBumpedEvent {
   version: number
 }
 
-/** `AUTH_CLIENT_POLICY_CHANGED` 的载荷：缺省 clientType = 全部端 */
+/** `AUTH_CLIENT_POLICY_CHANGED` 的载荷：缺省 = 整表；只给 realm = 该域全部端 */
 export interface IWalnutAdminAuthClientPolicyChangedEvent {
+  realm?: string
   clientType?: string
 }
 

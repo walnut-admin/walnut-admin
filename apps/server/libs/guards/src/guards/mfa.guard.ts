@@ -16,7 +16,7 @@ import {
   WalnutAdminExceptionMfaRequired,
   WalnutAdminExceptionMfaVerifyFailed,
 } from '@walnut-server/exceptions/business/auth'
-import { getRealmByClientType, isBrowserClientType, Realm, Role } from '@walnut/contract'
+import { isBrowserClientType, Realm, Role } from '@walnut/contract'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
 import { getWalnutAdminAuthContextMemo } from '../context/auth-context.memo'
 import { resolveGuardRequestClientType } from './client-profile'
@@ -97,10 +97,12 @@ export class WalnutAdminGuardMFA implements CanActivate {
     // effective 角色集合只在这里取一次（memo）；失败 → null → 不豁免。
     const effectiveRoleNames = await this.resolveEffectiveRoleNames(request)
 
-    // MFA 义务由 policy 决策；未装配时按 AT ct 推导 realm：admin 固定 requireMfa=true、
-    // visitorExempt=false，app 保持基线（native 无因子通道，requireMfa=false 不误伤）。
+    // MFA 义务由 policy 按 **账号 realm** 决策（K7b）；未装配时读 `request.user.realm`
+    // （旧 AT 无 realm 按 admin fail-closed）：admin 固定 requireMfa=true、visitor 不豁免；
+    // app 保持基线（native 无因子通道，requireMfa=false 不误伤）。
     const clientType = resolveGuardRequestClientType(request)
-    const adminRealm = getRealmByClientType(clientType) === Realm.ADMIN
+    const realm = user.realm === Realm.APP ? Realm.APP : Realm.ADMIN
+    const adminRealm = realm === Realm.ADMIN
     const decision =
       this.authPolicyService === undefined
         ? {
@@ -114,7 +116,7 @@ export class WalnutAdminGuardMFA implements CanActivate {
             reason: 'policy_read_failed' as const,
           }
         : await this.authPolicyService.evaluateMfa({
-            subject: { clientType },
+            subject: { realm, clientType },
             effectiveRoleNames,
             endpoint: { mfaFree: false },
           })
@@ -135,9 +137,10 @@ export class WalnutAdminGuardMFA implements CanActivate {
        * mfaVerified 校验），与计划 §4.1「按账号级基线处理」一致。
        * 浏览器端与 `require_mfa=true` 的端保持原有 40114 语义（零放宽）。
        */
-      const clientType = resolveGuardRequestClientType(request)
-      if (!requireMfa && !isBrowserClientType(clientType)) {
-        this.logger.debug(`MFA not set up, skipped for native client: ${clientType}`)
+      // native 的「未配置 MFA 跳过」只对 **app realm** 生效：admin×miniapp 即使
+      // requireMfa 因策略异常读成 false，也必须走 40114（fail-closed）。
+      if (!requireMfa && realm === Realm.APP && !isBrowserClientType(clientType)) {
+        this.logger.debug(`MFA not set up, skipped for app-realm native client: ${clientType}`)
         return true
       }
 

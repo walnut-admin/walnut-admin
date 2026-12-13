@@ -45,32 +45,28 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
   let adminService: AuthClientPolicyAdminService
 
   async function resetRows(): Promise<void> {
-    // upsert 用例可能删掉一行：先按「配置全 NULL」补回五端（不能依赖 DDL 默认值）
-    for (const clientType of Object.values(ClientType)) {
-      await pgDataSource.query(
-        `INSERT INTO auth_client_policy
-           (client_type, allow_concurrent, share_token, max_sessions, on_new_login,
-            replace_scope, absolute_ttl_seconds, require_device, require_sign,
-            require_cap, require_mfa, status, version)
-         VALUES ($1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)
-         ON CONFLICT (client_type) DO NOTHING`,
-        [clientType],
-      )
-    }
-
+    // 策略表是全局配置：删掉本 spec 可能改过的行，再按 K7b 基线重种 7 行
+    // （配置全 NULL 继承；admin native 占位行 status=false，K7c 才启用）。
+    await pgDataSource.query('DELETE FROM auth_client_policy')
     await pgDataSource.query(
-      `UPDATE auth_client_policy
-          SET allow_concurrent = NULL, share_token = NULL, max_sessions = NULL,
-              on_new_login = NULL, replace_scope = NULL, absolute_ttl_seconds = NULL,
-              require_device = NULL, require_sign = NULL, require_cap = NULL,
-              require_mfa = NULL, status = true, version = version + 1,
-              updated_at = now()`,
+      `INSERT INTO auth_client_policy
+         (realm, client_type, allow_concurrent, share_token, max_sessions, on_new_login,
+          replace_scope, absolute_ttl_seconds, require_device, require_sign,
+          require_cap, require_mfa, status, version)
+       VALUES
+         ('admin', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'admin-mobile', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+         ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
     )
     // 179349（小程序微信）的显式档位：本批不拥有、但要恢复成集成库基线
     await pgDataSource.query(
       `UPDATE auth_client_policy
-          SET on_new_login = 'replace', replace_scope = NULL
-        WHERE client_type = 'miniapp'`,
+          SET on_new_login = 'replace'
+        WHERE realm = 'app' AND client_type = 'miniapp'`,
     )
     policyService.invalidate()
   }
@@ -92,12 +88,13 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
   })
 
   it('repo 乐观锁 UPDATE：version+1、updated_at 变化、同版本第二次 affected=0', async () => {
-    const before = await repo.findRawByClientType(CLIENT_TYPE)
+    const before = await repo.findByRealmAndClientType('admin', CLIENT_TYPE)
     expect(before).not.toBeNull()
     const beforeVersion = before!.version
     const beforeUpdatedAt = before!.updatedAt.getTime()
 
-    const updated = await repo.updateByClientTypeWithVersion(
+    const updated = await repo.updateByRealmAndClientTypeWithVersion(
+      'admin',
       CLIENT_TYPE,
       { maxSessions: 7 },
       beforeVersion,
@@ -107,7 +104,8 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
     expect(updated!.maxSessions).toBe(7)
     expect(updated!.updatedAt.getTime()).toBeGreaterThanOrEqual(beforeUpdatedAt)
 
-    const stale = await repo.updateByClientTypeWithVersion(
+    const stale = await repo.updateByRealmAndClientTypeWithVersion(
+      'admin',
       CLIENT_TYPE,
       { maxSessions: 8 },
       beforeVersion,
@@ -119,8 +117,9 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
     // 先读一次把当前值（默认 5）放进 60s 缓存
     expect((await policyService.resolveByClientType(CLIENT_TYPE)).maxSessions).toBe(5)
 
-    const current = await repo.findRawByClientType(CLIENT_TYPE)
+    const current = await repo.findByRealmAndClientType('admin', CLIENT_TYPE)
     const view = await adminService.update(
+      'admin',
       CLIENT_TYPE,
       { maxSessions: 8 },
       current!.version,
@@ -133,7 +132,7 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
   })
 
   it('事务回滚不失效缓存：after-commit 钩子只在提交后执行', async () => {
-    const current = await repo.findRawByClientType(CLIENT_TYPE)
+    const current = await repo.findByRealmAndClientType('admin', CLIENT_TYPE)
 
     // 先建立缓存（默认 5）
     expect((await policyService.resolveByClientType(CLIENT_TYPE)).maxSessions).toBe(5)
@@ -147,6 +146,7 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
     try {
       await DBTransactionHooksStore.run(hooks, async () => {
         await adminService.update(
+          'admin',
           CLIENT_TYPE,
           { maxSessions: 9 },
           current!.version,
@@ -166,7 +166,7 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
 
     // 回滚后仍未执行钩子 → 缓存保持旧值，DB 也未变
     expect((await policyService.resolveByClientType(CLIENT_TYPE)).maxSessions).toBe(5)
-    const row = await repo.findRawByClientType(CLIENT_TYPE)
+    const row = await repo.findByRealmAndClientType('admin', CLIENT_TYPE)
     expect(row!.maxSessions).toBeNull()
   })
 
@@ -175,7 +175,7 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
     const audit = { emit: vi.fn() }
     const service = new AuthClientPolicyAdminService(policyService, repo, audit as never)
 
-    const current = await repo.findRawByClientType(CLIENT_TYPE)
+    const current = await repo.findByRealmAndClientType('admin', CLIENT_TYPE)
     expect((await policyService.resolveByClientType(CLIENT_TYPE)).maxSessions).toBe(5)
 
     const runner = pgDataSource.createQueryRunner()
@@ -187,6 +187,7 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
     try {
       await DBTransactionHooksStore.run(hooks, async () => {
         await service.update(
+          'admin',
           CLIENT_TYPE,
           { maxSessions: 6 },
           current!.version,
@@ -216,10 +217,14 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
   })
 
   it('缺行 upsert：显式 NULL 继承，不落 DDL 默认值', async () => {
-    await pgDataSource.query('DELETE FROM auth_client_policy WHERE client_type = $1', [CLIENT_TYPE])
+    await pgDataSource.query(
+      'DELETE FROM auth_client_policy WHERE realm = $1 AND client_type = $2',
+      ['admin', CLIENT_TYPE],
+    )
     policyService.invalidate()
 
     const view = await adminService.update(
+      'admin',
       CLIENT_TYPE,
       { maxSessions: 3 },
       0,
@@ -229,7 +234,7 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
 
     expect(view).toMatchObject({ maxSessions: 3, version: 1, status: true })
 
-    const row = await repo.findRawByClientType(CLIENT_TYPE)
+    const row = await repo.findByRealmAndClientType('admin', CLIENT_TYPE)
     expect(row).toMatchObject({
       maxSessions: 3,
       allowConcurrent: null,
@@ -255,8 +260,8 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
       `UPDATE auth_client_policy SET status = false WHERE client_type = 'admin-mobile'`,
     )
 
-    const desktop = await repo.findRawByClientType(ClientType.ADMIN_DESKTOP)
-    const web = await repo.findRawByClientType(ClientType.ADMIN_WEB)
+    const desktop = await repo.findByRealmAndClientType('admin', ClientType.ADMIN_DESKTOP)
+    const web = await repo.findByRealmAndClientType('admin', ClientType.ADMIN_WEB)
     expect(desktop?.status).toBe(true)
     expect(web?.status).toBe(true)
 
@@ -269,6 +274,7 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
       await runnerA.startTransaction()
       // A（admin-web 请求端）停用 admin-desktop：事务内完成，但不提交
       await adminService.updateStatus(
+        'admin',
         ClientType.ADMIN_DESKTOP,
         false,
         desktop!.version,
@@ -281,6 +287,7 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
       // B（admin-desktop 请求端）并发停用 admin-web：必须阻塞在 realm 行锁上；
       // A 提交后 B 重读到「desktop 已停用」→ 40099，否则两个端同时被停用（管理面自锁）。
       const bPromise = adminService.updateStatus(
+        'admin',
         ClientType.ADMIN_WEB,
         false,
         web!.version,
@@ -309,8 +316,8 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
       await runnerB.release()
     }
 
-    const afterDesktop = await repo.findRawByClientType(ClientType.ADMIN_DESKTOP)
-    const afterWeb = await repo.findRawByClientType(ClientType.ADMIN_WEB)
+    const afterDesktop = await repo.findByRealmAndClientType('admin', ClientType.ADMIN_DESKTOP)
+    const afterWeb = await repo.findByRealmAndClientType('admin', ClientType.ADMIN_WEB)
     expect(afterDesktop?.status).toBe(false)
     expect(afterWeb?.status).toBe(true)
   })

@@ -369,24 +369,51 @@ export const DefaultAbsoluteTtlSeconds: Record<IWalnutAdminRealm, number> = {
   [Realm.APP]: 30 * 24 * 60 * 60,
 }
 
-/** 内置默认策略（DB / env 都未配置时使用；与 migration 的初始行同源） */
+/**
+ * realm 安全下限（K7b）：**账号域**决定义务，载体只决定传输能力。
+ *
+ * - admin 域在原生载体（admin-mobile / miniapp / mobile-app）上必须 MFA + device + sign；
+ *   浏览器 admin-web / admin-desktop 保持既有档位（浏览器本身已有 MFA setup 闸门 /
+ *   独立桌面信任边界），因此下限只对非浏览器载体生效。
+ * - app 域保持既有基线：device + sign 是首方原生端的传输能力，不新增 MFA。
+ * - CAP 不在 floor 里：只有载体本身具备 cap.js 通道时才要求（见 `createDefaultClientPolicy`
+ *   与 `AuthPolicyService.evaluateCap` 的等价门禁）。
+ */
+export interface IWalnutAdminRealmSecurityFloor {
+  requireDevice: boolean
+  requireSign: boolean
+  requireMfa: boolean
+}
+
+export const REALM_SECURITY_FLOOR: Readonly<
+  Record<IWalnutAdminRealm, IWalnutAdminRealmSecurityFloor>
+> = Object.freeze({
+  [Realm.ADMIN]: Object.freeze({ requireDevice: true, requireSign: true, requireMfa: true }),
+  [Realm.APP]: Object.freeze({ requireDevice: true, requireSign: true, requireMfa: false }),
+})
+
+/**
+ * 内置默认策略（DB / env 都未配置时使用；与 migration 初始行同源）。
+ * K7b 起显式接收账号 realm：同一 clientType 在 admin / app 域下默认档位不同，
+ * 不再由 clientType 推导 realm。
+ */
 export function createDefaultClientPolicy(
+  realm: IWalnutAdminRealm,
   clientType: IWalnutAdminClientType,
 ): IWalnutAdminClientPolicy {
-  const realm = getRealmByClientType(clientType)
+  const floor = REALM_SECURITY_FLOOR[realm]
+  const native = !isBrowserClientType(clientType)
   /**
-   * 需要人机验证（CAP）的端：只有浏览器 admin-web。
-   * `admin-desktop` 虽是 cookie 通道，但它是**已配置的独立档位**（桌面壳自带本地信任边界），
-   * 迁移 179344 的种子给 `require_cap=false`；两份默认必须一致，否则「表里有没有行」
-   * 会改变产品行为。原生端（miniapp / mobile-app）同样不要求 CAP。
+   * CAP 由载体能力决定：只有带 cap.js 通道的载体（当前仅 admin-web）默认要求。
+   * admin-desktop / 原生端没有 cap 通道，默认不要求；admin 原生登录的等价门禁
+   * 由 `auth-admission-overrides.ts` 的短期限例外表达，不是「按 app 档位免 CAP」。
    */
-  const requireCap = clientType === ClientType.ADMIN_WEB
+  const requireCap = getClientProfile(clientType).cap === 'cap-js'
+  const requireMfa = native ? floor.requireMfa : false
 
   /**
-   * `admin-mobile` 是**显式档位**，不靠上面的 `requireCap` 兜底：手机 APP 的会话比
-   * web / desktop 更紧（每用户 3 个），且同端新登录替换旧会话而不是 40109。
-   * `requireCap=false` 只有在 Auth 内核（K）落地 admin-mobile 原生预认证 CAP 契约后
-   * 才有意义；在那之前登录仍会被 CAP 拦住，但默认策略本身就是产品口径。
+   * `admin-mobile` 是**显式档位**：手机 APP 的会话比 web / desktop 更紧（每用户 3 个），
+   * 且同端新登录替换旧会话而不是 40109。K7c 随载体一起移除。
    */
   if (clientType === ClientType.ADMIN_MOBILE) {
     return {
@@ -398,10 +425,10 @@ export function createDefaultClientPolicy(
       onNewLogin: ClientPolicyOnNewLogin.REPLACE,
       replaceScope: ClientPolicyReplaceScope.SAME_CLIENT,
       absoluteTtlSeconds: null,
-      requireDevice: true,
-      requireSign: true,
-      requireCap: false,
-      requireMfa: false,
+      requireDevice: floor.requireDevice,
+      requireSign: floor.requireSign,
+      requireCap,
+      requireMfa,
       status: true,
     }
   }
@@ -419,11 +446,11 @@ export function createDefaultClientPolicy(
      * `AUTH_DEFAULT_ABSOLUTE_TTL_*` 的 env 兜底保持生效。行内显式值才会覆盖 env。
      */
     absoluteTtlSeconds: null,
-    requireDevice: true,
+    requireDevice: floor.requireDevice,
     //首方原生端用设备证明 + 简化签名，不降级为无签名
-    requireSign: true,
+    requireSign: floor.requireSign,
     requireCap,
-    requireMfa: false,
+    requireMfa,
     status: true,
   }
 }

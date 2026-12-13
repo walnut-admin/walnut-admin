@@ -38,7 +38,7 @@ function createPolicy(options: IPolicyOptions = {}): AuthPolicyService {
     options.policyStatus === undefined && options.policyStatusThrows !== true
       ? undefined
       : {
-          resolveByClientType: async () => {
+          resolve: async () => {
             if (options.policyStatusThrows === true) {
               throw new Error('policy read failed')
             }

@@ -56,7 +56,9 @@ export interface IAuthAuthzVersionBumpedPayload {
 }
 
 export interface IAuthClientPolicyChangedPayload {
-  /** 缺省 = 全部端；给了就只清该端 */
+  /** 账号域；缺省 = 全部域。只给 realm 时清该域全部端 */
+  realm?: string
+  /** 端类型；给了就只清 `(realm, clientType)` 这一格 */
   clientType?: string
 }
 

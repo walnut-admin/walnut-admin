@@ -8,6 +8,7 @@ import { MultiClientKernel1793440000000 } from '../../../migrations/179344000000
 import { AuthSchemaDedup1793460000000 } from '../../../migrations/1793460000000-AuthSchemaDedup'
 import { AuthDataCanon1793470000000 } from '../../../migrations/1793470000000-AuthDataCanon'
 import { AdminMobileClientType1793520000000 } from '../../../migrations/1793520000000-AdminMobileClientType'
+import { AuthClientPolicyRealm1793550000000 } from '../../../migrations/1793550000000-AuthClientPolicyRealm'
 
 /**
  * 迁移在**本轮集成库**上的可重放 / 收敛性（不碰 dev 库；库名由 integration globalSetup 生成）。
@@ -90,6 +91,12 @@ async function normalizePolicyTable(): Promise<void> {
   )
 }
 
+/** 本 spec 会把策略表退回 pre-K7b 形态；afterEach 必须恢复到 K7b 基线，避免污染共享库 */
+async function restorePolicyRealmSchema(): Promise<void> {
+  await normalizePolicyTable()
+  await new AuthClientPolicyRealm1793550000000().up(pg)
+}
+
 beforeAll(async () => {
   await dataSource.initialize()
   pg = dataSource.createQueryRunner()
@@ -97,7 +104,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
   await pg.query("DELETE FROM app_setting WHERE setting_key = 'app.auth.email'")
-  await normalizePolicyTable()
+  await restorePolicyRealmSchema()
 })
 
 afterAll(async () => {
@@ -279,5 +286,99 @@ describe('179352 回退护栏：down 不静默删数据', () => {
         `UPDATE auth_client_policy SET max_sessions = 7 WHERE client_type = 'admin-mobile'`,
       )
     }, /已改为显式配置/)
+  })
+})
+
+describe('179355 K7b 策略表 realm 化', () => {
+  it('UP 幂等：K7b 库上重复执行不报错，行矩阵不漂移', async () => {
+    const migration = new AuthClientPolicyRealm1793550000000()
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+
+    const rows: Array<{ realm: string; client_type: string; status: boolean }> = await pg.query(
+      `SELECT realm, client_type, status FROM auth_client_policy
+        WHERE (realm, client_type) IN (('admin', 'miniapp'), ('admin', 'mobile-app'))`,
+    )
+    expect(
+      rows.map((row) => `${row.realm}:${row.client_type}:${String(row.status)}`).sort(),
+    ).toEqual(['admin:miniapp:false', 'admin:mobile-app:false'])
+  })
+
+  it('pre-K7b 形态（无 realm 列）→ 回填 legacy realm + 追加 admin native 占位行', async () => {
+    await normalizePolicyTable()
+    expect(await columnExists('auth_client_policy', 'realm')).toBe(false)
+
+    await new AuthClientPolicyRealm1793550000000().up(pg)
+
+    const rows: Array<{ realm: string; client_type: string; status: boolean }> = await pg.query(
+      `SELECT realm, client_type, status FROM auth_client_policy ORDER BY realm, client_type`,
+    )
+    const byKey = new Map(rows.map((row) => [`${row.realm}:${row.client_type}`, row.status]))
+
+    expect(byKey.get('admin:admin-web')).toBe(true)
+    expect(byKey.get('admin:admin-desktop')).toBe(true)
+    expect(byKey.get('admin:admin-mobile')).toBe(true)
+    expect(byKey.get('app:miniapp')).toBe(true)
+    expect(byKey.get('app:mobile-app')).toBe(true)
+    // K7b 新增占位行：停用，K7c 才启用
+    expect(byKey.get('admin:miniapp')).toBe(false)
+    expect(byKey.get('admin:mobile-app')).toBe(false)
+
+    const index = await indexDef('uq_client_policy_realm_client_type')
+    expect(index ?? '').toContain('(realm, client_type)')
+  })
+
+  it('DOWN：占位行被改成显式配置 → 响亮失败（不静默丢配置）', async () => {
+    const runner = dataSource.createQueryRunner()
+    await runner.connect()
+    try {
+      await runner.startTransaction()
+      await runner.query(
+        `UPDATE auth_client_policy SET max_sessions = 7
+          WHERE realm = 'admin' AND client_type = 'miniapp'`,
+      )
+      await expect(new AuthClientPolicyRealm1793550000000().down(runner)).rejects.toThrow(
+        /已被修改或启用/,
+      )
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+      await runner.release()
+    }
+  })
+
+  it('DOWN：删除占位行、恢复 client_type 单列唯一并删除 realm 列（事务内验证后回滚）', async () => {
+    const runner = dataSource.createQueryRunner()
+    await runner.connect()
+    try {
+      await runner.startTransaction()
+      await new AuthClientPolicyRealm1793550000000().down(runner)
+
+      const columns: Array<{ column_name: string }> = await runner.query(
+        `SELECT column_name FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'auth_client_policy'
+            AND column_name = 'realm'`,
+      )
+      expect(columns).toEqual([])
+
+      const indexes: Array<{ indexname: string; indexdef: string }> = await runner.query(
+        'SELECT indexname, indexdef FROM pg_indexes WHERE tablename = $1',
+        ['auth_client_policy'],
+      )
+      expect(indexes.map((index) => index.indexname)).toContain('uq_client_policy_client_type')
+      expect(indexes.map((index) => index.indexname)).not.toContain(
+        'uq_client_policy_realm_client_type',
+      )
+
+      await new AuthClientPolicyRealm1793550000000().up(runner)
+      const reAdded: Array<{ c: number }> = await runner.query(
+        `SELECT count(*)::int AS c FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'auth_client_policy'
+            AND column_name = 'realm'`,
+      )
+      expect(reAdded[0]?.c).toBe(1)
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+      await runner.release()
+    }
   })
 })

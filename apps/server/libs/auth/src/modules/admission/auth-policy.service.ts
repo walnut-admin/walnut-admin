@@ -11,7 +11,7 @@ import { ConfigService } from '@nestjs/config'
 import { isWalnutAdminAuthAdmissionMode } from '@walnut-server/const/app/auth'
 import {
   isWalnutAdminAuthAdmissionOverrideActive,
-  resolveWalnutAdminAuthAdmissionOverride,
+  resolveWalnutAdminAuthAdmissionOverrides,
   shouldSkipWalnutAdminAuthCapForOverride,
 } from '@walnut-server/const/app/auth-admission-overrides'
 import {
@@ -249,8 +249,11 @@ export interface IWalnutAdminAuthStepUpDecision extends IWalnutAdminAuthObligati
 /** CAP 决策输入 */
 export interface IWalnutAdminAuthCapPolicyInput {
   stage: 'pre-auth' | 'post-auth'
-  /** post-auth 时来自 AT claim（服务端权威）；pre-auth 为 null */
-  subject: Pick<IWalnutAdminAuthSubjectFacts, 'clientType'> | null
+  /**
+   * post-auth 时来自 AT claim / AuthContext（服务端权威，含账号 realm）；
+   * pre-auth 为 null —— 匿名入口尚无账号域，只能按声明端的 legacy 解释处理。
+   */
+  subject: Pick<IWalnutAdminAuthSubjectFacts, 'realm' | 'clientType'> | null
   declaration: IWalnutAdminAuthDeclarationFacts | null
   /** DeviceGuard 写下的 `context.device.verified`；`@DeviceFree` 恒 false */
   deviceVerified: boolean
@@ -270,7 +273,7 @@ export interface IWalnutAdminAuthCapPolicyInput {
 /** Sign 决策输入 */
 export interface IWalnutAdminAuthSignPolicyInput {
   stage: 'pre-auth' | 'post-auth'
-  subject: Pick<IWalnutAdminAuthSubjectFacts, 'clientType'> | null
+  subject: Pick<IWalnutAdminAuthSubjectFacts, 'realm' | 'clientType'> | null
   declaration: IWalnutAdminAuthDeclarationFacts | null
   endpoint: Pick<IWalnutAdminAuthEndpointFacts, 'signFree' | 'nativePreAuth'>
   isPostman: boolean
@@ -278,7 +281,7 @@ export interface IWalnutAdminAuthSignPolicyInput {
 
 /** MFA 决策输入（`effectiveRoleNames=null` 表示 memo 失败，fail-closed 不豁免） */
 export interface IWalnutAdminAuthMfaPolicyInput {
-  subject: Pick<IWalnutAdminAuthSubjectFacts, 'clientType'> | null
+  subject: Pick<IWalnutAdminAuthSubjectFacts, 'realm' | 'clientType'> | null
   /** memo 的 effective 角色集合；null = 失败，禁止回退 AT 快照 */
   effectiveRoleNames: readonly string[] | null
   endpoint: Pick<IWalnutAdminAuthEndpointFacts, 'mfaFree'>
@@ -287,7 +290,7 @@ export interface IWalnutAdminAuthMfaPolicyInput {
 /** Device 决策输入 */
 export interface IWalnutAdminAuthDevicePolicyInput {
   stage: 'pre-auth' | 'post-auth'
-  subject: Pick<IWalnutAdminAuthSubjectFacts, 'clientType'> | null
+  subject: Pick<IWalnutAdminAuthSubjectFacts, 'realm' | 'clientType'> | null
   declaration: IWalnutAdminAuthDeclarationFacts | null
   endpoint: Pick<IWalnutAdminAuthEndpointFacts, 'deviceFree'>
 }
@@ -532,7 +535,7 @@ export class AuthPolicyService {
     // undefined 才由本 service 解析，null 表示「尚未解析」，不据此拒绝。
     const policyStatus =
       input.policyStatus === undefined
-        ? await this.resolveEntryPolicyStatus(declaredClientType)
+        ? await this.resolveEntryPolicyStatus(declaredRealm, declaredClientType)
         : input.policyStatus
 
     if (policyStatus === false) {
@@ -605,22 +608,29 @@ export class AuthPolicyService {
     const declaredRealm =
       declaredClientType === null ? null : getRealmByClientType(declaredClientType)
 
-    // 2. 静态 override：端点 + 声明端 + 设备 + 策略四组条件（admin-mobile 只有
-    //    被显式列进 clientTypes 才可能通过）。
-    const override = resolveWalnutAdminAuthAdmissionOverride(
+    // 2. 静态 override：端点 + 声明端 + 设备 + 策略四组条件（admin-mobile / K7c 的
+    //    admin native 只有被显式列进 clientTypes 才可能通过）。同一端点可以有多条
+    //    按 clientTypes 收窄的例外，按声明端选第一条匹配。
+    const overrides = resolveWalnutAdminAuthAdmissionOverrides(
       input.endpoint.method,
       input.endpoint.path,
     )
+    const override =
+      declaredClientType === null
+        ? undefined
+        : overrides.find((entry) => entry.clientTypes.includes(declaredClientType))
 
     if (
       nativeDeclared &&
       declaredClientType !== null &&
       override !== undefined &&
       override.nativeCapExempt &&
-      override.clientTypes.includes(declaredClientType) &&
       isWalnutAdminAuthAdmissionOverrideActive(override)
     ) {
-      const meta = await this.readPolicyMeta(declaredClientType)
+      // admin native 例外必须读 **admin 档位**：app 行的 require_cap=false 不能
+      // 作为 admin 用户免 CAP 的依据（K7b）。
+      const policyRealm = override.adminNativeOnly ? Realm.ADMIN : (declaredRealm ?? Realm.ADMIN)
+      const meta = await this.readPolicyMeta(policyRealm, declaredClientType)
       const skipped =
         meta !== null &&
         shouldSkipWalnutAdminAuthCapForOverride({
@@ -631,6 +641,9 @@ export class AuthPolicyService {
           deviceVerified: input.deviceVerified,
           policyStatus: meta.meta.policy.status,
           policyRequiresCap: meta.meta.policy.requireCap,
+          policyRequiresSign: meta.meta.policy.requireSign,
+          policyRequiresMfa: meta.meta.policy.requireMfa,
+          carrierAllowedRealms: getClientProfile(declaredClientType).allowedRealms,
           policyReadFailed: meta.meta.readFailed,
         })
 
@@ -655,7 +668,7 @@ export class AuthPolicyService {
       declaredClientType === ClientType.ADMIN_MOBILE &&
       input.deviceVerified
     ) {
-      const meta = await this.readPolicyMeta(ClientType.ADMIN_MOBILE)
+      const meta = await this.readPolicyMeta(Realm.ADMIN, ClientType.ADMIN_MOBILE)
 
       if (
         meta !== null &&
@@ -672,9 +685,9 @@ export class AuthPolicyService {
       }
     }
 
-    // 3'. post-auth：AT `ct` 是服务端签发值，按该端策略（与旧行为一致）。
+    // 3'. post-auth：AT 的 `(realm, ct)` 都是服务端签发值，按账号域 + 载体读策略。
     if (input.stage === 'post-auth' && input.subject !== null) {
-      const meta = await this.readPolicyMeta(input.subject.clientType)
+      const meta = await this.readPolicyMeta(input.subject.realm, input.subject.clientType)
 
       if (
         meta !== null &&
@@ -697,13 +710,26 @@ export class AuthPolicyService {
       )
     }
 
-    // 3. native 预认证四条件（realm floor = app 先行）。
-    if (nativeDeclared && declaredClientType !== null && declaredRealm === Realm.APP) {
+    // 3. native 预认证四条件（app realm 先行）。admin native 例外只在载体实际允许
+    // admin 时接管 CAP；K7b 载体仍单域，app 用户继续走 app native 分支。
+    const hasAdminNativeException =
+      declaredClientType !== null &&
+      getClientProfile(declaredClientType).allowedRealms.includes(Realm.ADMIN) &&
+      overrides.some(
+        (entry) => entry.adminNativeOnly === true && entry.clientTypes.includes(declaredClientType),
+      )
+
+    if (
+      !hasAdminNativeException &&
+      nativeDeclared &&
+      declaredClientType !== null &&
+      declaredRealm === Realm.APP
+    ) {
       if (!input.deviceVerified) {
         return this.capDecision(true, 'admin-tier', 'device_unverified')
       }
 
-      const meta = await this.readPolicyMeta(declaredClientType)
+      const meta = await this.readPolicyMeta(Realm.APP, declaredClientType)
 
       if (meta !== null && meta.meta.readFailed === false) {
         if (meta.meta.policy.status && !meta.meta.policy.requireCap) {
@@ -727,7 +753,7 @@ export class AuthPolicyService {
     }
 
     // 4. 其余声明按 admin-web 最严档位（admin-mobile 不得靠 realm floor 降档）。
-    const adminWeb = await this.readPolicyMeta(DefaultClientType)
+    const adminWeb = await this.readPolicyMeta(Realm.ADMIN, DefaultClientType)
 
     if (adminWeb !== null && adminWeb.meta.readFailed === false) {
       if (adminWeb.meta.policy.status && !adminWeb.meta.policy.requireCap) {
@@ -774,11 +800,10 @@ export class AuthPolicyService {
       return this.signDecision(false, 'native-pre-auth', 'native_pre_auth')
     }
 
-    const clientType =
-      input.stage === 'post-auth' && input.subject !== null
-        ? input.subject.clientType
-        : DefaultClientType
-    const meta = await this.readPolicyMeta(clientType)
+    const subject = input.stage === 'post-auth' ? input.subject : null
+    const clientType = subject?.clientType ?? DefaultClientType
+    const realm = subject?.realm ?? Realm.ADMIN
+    const meta = await this.readPolicyMeta(realm, clientType)
     const signMode: 'anonymous' | 'session' = isBrowserClientType(clientType)
       ? 'anonymous'
       : 'session'
@@ -822,10 +847,12 @@ export class AuthPolicyService {
       return this.mfaDecision(false, false, 'anonymous')
     }
 
-    const clientType = input.subject.clientType
-    const meta = await this.readPolicyMeta(clientType)
+    const { realm, clientType } = input.subject
+    const meta = await this.readPolicyMeta(realm, clientType)
     const policyUnavailable = meta === null || meta.meta.readFailed === true
-    const adminRealm = getRealmByClientType(clientType) === Realm.ADMIN
+    // realm 是账号事实（AT / AuthContext），不再由 clientType 推导：
+    // admin×miniapp 必须命中 admin 档位，不能因 ct 的 legacy 映射掉到 app 基线。
+    const adminRealm = realm === Realm.ADMIN
 
     // admin realm：策略不可用（readFailed / meta=null）或行 status=false 都按最严
     // 档位处理 —— 与 CAP / Device / Sign 的 status=false 口径一致，不能因停用行
@@ -852,11 +879,10 @@ export class AuthPolicyService {
       return this.deviceDecision(false, 'endpoint_free')
     }
 
-    const clientType =
-      input.stage === 'post-auth' && input.subject !== null
-        ? input.subject.clientType
-        : DefaultClientType
-    const meta = await this.readPolicyMeta(clientType)
+    const subject = input.stage === 'post-auth' ? input.subject : null
+    const clientType = subject?.clientType ?? DefaultClientType
+    const realm = subject?.realm ?? Realm.ADMIN
+    const meta = await this.readPolicyMeta(realm, clientType)
 
     if (meta !== null && meta.meta.readFailed === false) {
       if (meta.meta.policy.status && !meta.meta.policy.requireDevice) {
@@ -992,8 +1018,9 @@ export class AuthPolicyService {
     }
   }
 
-  /** 读策略元数据；未装配 / 抛错 → null（调用方按 fail-closed 处理） */
+  /** 读 `(realm, clientType)` 策略元数据；未装配 / 抛错 → null（调用方按 fail-closed 处理） */
   private async readPolicyMeta(
+    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
   ): Promise<{ meta: IWalnutAdminClientPolicyMeta } | null> {
     if (this.clientPolicyService === undefined) {
@@ -1001,10 +1028,10 @@ export class AuthPolicyService {
     }
 
     try {
-      return { meta: await this.clientPolicyService.resolveWithMeta(clientType) }
+      return { meta: await this.clientPolicyService.resolveWithMeta(realm, clientType) }
     } catch (error) {
       this.logger.warn(
-        `[AuthAdmission] client policy meta read failed for clientType=${clientType}: ` +
+        `[AuthAdmission] client policy meta read failed for ${realm}:${clientType}: ` +
           `${error instanceof Error ? error.message : String(error)}`,
       )
       return null
@@ -1017,6 +1044,7 @@ export class AuthPolicyService {
    * 所以这里的 catch 只防装配错误，不改变既有登录链的可用性语义。
    */
   private async resolveEntryPolicyStatus(
+    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
   ): Promise<boolean | undefined> {
     if (this.clientPolicyService === undefined) {
@@ -1024,12 +1052,13 @@ export class AuthPolicyService {
     }
 
     try {
-      const policy = await this.clientPolicyService.resolveByClientType(clientType)
+      const policy = await this.clientPolicyService.resolve(realm, clientType)
       return policy.status
     } catch (error) {
       this.logger.warn(
-        `[AuthAdmission] client policy read failed for clientType=${clientType}: ` +
-          `${error instanceof Error ? error.message : String(error)}`,
+        `[AuthAdmission] client policy read failed for ${realm}:${clientType}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
       )
       return undefined
     }

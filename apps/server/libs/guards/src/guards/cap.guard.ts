@@ -16,6 +16,7 @@ import {
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppCapJS } from '@walnut-server/security/cap/cap.service'
 import { SecurityRiskChallengeStateService } from '@walnut-server/security/risk/modules/challenge.service'
+import { Realm } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 
 import { isWellFormedCapJsToken, WalnutAdminConstDecoratorCapFreeKey } from './cap.decorator'
@@ -91,7 +92,10 @@ export class WalnutAdminGuardCap implements CanActivate {
             subject:
               request.user === undefined || request.user === null
                 ? null
-                : { clientType: resolveGuardRequestClientType(request) },
+                : {
+                    realm: request.user.realm === Realm.APP ? Realm.APP : Realm.ADMIN,
+                    clientType: resolveGuardRequestClientType(request),
+                  },
             declaration: request.auth?.declaration ?? null,
             deviceVerified: request.auth?.device?.verified === true,
             hasAccessToken,

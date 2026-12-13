@@ -25,7 +25,12 @@ import {
   createDefaultClientPolicy,
   DefaultAbsoluteTtlSeconds,
   getRealmByClientType,
+  isBrowserClientType,
   isWalnutAdminClientType,
+  isWalnutAdminRealm,
+  Realm,
+  REALM_SECURITY_FLOOR,
+  RealmList,
 } from '@walnut/contract'
 import { formatClientPolicyDiagnostics } from './client-policy.diagnostics'
 import { resolveClientPolicyEnv } from './client-policy.env'
@@ -73,7 +78,8 @@ interface IClientPolicyRealmFloor {
 /**
  * 端级策略读取：逐字段优先级 行值 > env > 默认（NULL = 继承），来源记入 sources。
  * 进程内缓存 60s → 行 → env → 内置默认；表/查询失败回落默认并记 error，不阻断登录。
- * realm 由 clientType 推导（179346）；resolve 的 realm 入参只做观察比对、不参与查表。
+ * K7b 起策略键是 `(realm, clientType)`：realm 是账号域，由调用方显式传入；
+ * `resolveByClientType` 只保留给诊断 / 管理兼容。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-r2-policy-management-plan.md
  */
 @Injectable()
@@ -121,7 +127,7 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     return typeof value === 'number' && value >= 0 ? value : 10
   }
 
-  /** 按 clientType 读策略（缓存命中不查库；realm 由 clientType 推导） */
+  /** 按 `(realm, clientType)` 读策略（K7b；缓存命中不查库，key 含 realm） */
   async resolve(
     realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
@@ -129,7 +135,10 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     return (await this.resolveWithMetaInternal(realm, clientType)).policy
   }
 
-  /** 按 clientType 读（realm 由映射推导，登录入口最常用） */
+  /**
+   * 仅诊断 / 管理面使用的历史兼容读腿：realm 由 clientType 的 legacy 映射给出。
+   * **决策链不得调用**（登录 / 守卫 / 义务必须显式传账号 realm）。
+   */
   async resolveByClientType(clientType: IWalnutAdminClientType) {
     return this.resolve(getRealmByClientType(clientType), clientType)
   }
@@ -140,24 +149,18 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
    * 缓存命中同样返回元数据（不额外查库）；读表失败与 `resolve` 共用同一套兜底
    * （回落内置默认），但调用方必须看 `readFailed` 决定是否信任策略开关。
    */
-  async resolveWithMeta(clientType: IWalnutAdminClientType): Promise<IWalnutAdminClientPolicyMeta> {
-    return this.resolveWithMetaInternal(getRealmByClientType(clientType), clientType)
+  async resolveWithMeta(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+  ): Promise<IWalnutAdminClientPolicyMeta> {
+    return this.resolveWithMetaInternal(realm, clientType)
   }
 
   private async resolveWithMetaInternal(
     realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
   ): Promise<IWalnutAdminClientPolicyMeta> {
-    // 179346：realm 是派生维度，唯一配置键是 clientType。调用方仍可按入口 realm 调用
-    // （观察模式下入口与用户域可能不一致），这里以 clientType 推导值为准。
-    const derivedRealm = getRealmByClientType(clientType)
-    if (realm !== derivedRealm) {
-      this.logger.debug(
-        `[AuthPolicyRealmDerived] realm '${realm}' ignored: clientType '${clientType}' implies '${derivedRealm}'`,
-      )
-    }
-
-    const key = `${derivedRealm}:${clientType}`
+    const key = `${realm}:${clientType}`
     const now = Date.now()
     const cached = this.cache.get(key)
 
@@ -208,16 +211,9 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     clientType: IWalnutAdminClientType,
     em?: EntityManager,
   ): Promise<{ resolved: IWalnutAdminClientPolicyResolved; readFailed: boolean }> {
-    const derivedRealm = getRealmByClientType(clientType)
-    if (realm !== derivedRealm) {
-      this.logger.debug(
-        `[AuthPolicyRealmDerived] realm '${realm}' ignored: clientType '${clientType}' implies '${derivedRealm}'`,
-      )
-    }
-
     const env = resolveClientPolicyEnv()
-    const { row, realmRows, readFailed } = await this.loadRows(clientType, em)
-    const base = this.resolveFromRow(row, clientType, env)
+    const { row, realmRows, readFailed } = await this.loadRows(realm, clientType, em)
+    const base = this.resolveFromRow(row, realm, clientType, env)
 
     let policy = base.policy
     let sources = base.sources
@@ -229,6 +225,12 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       policy = floored.policy
       sources = floored.sources
     }
+
+    // realm 安全下限是最后一道：admin 原生端的 MFA / device / sign 不允许被
+    // 行值或 env 降档（floor 只能收紧，不能放宽）。
+    const secured = this.applySecurityFloor(policy, sources)
+    policy = secured.policy
+    sources = secured.sources
 
     return {
       resolved: {
@@ -246,16 +248,25 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
    * 不带 DB 行的「继承视图」：用于 PATCH `null` 时把字段解析成 env / 默认的生效值
    * （跨字段校验必须看到真实值，而不是把 NULL 当 false / 0）。
    */
-  resolveInheritedPolicy(clientType: IWalnutAdminClientType): IWalnutAdminClientPolicy {
-    return this.resolveFromRow(null, clientType, resolveClientPolicyEnv()).policy
+  resolveInheritedPolicy(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+  ): IWalnutAdminClientPolicy {
+    const inherited = this.resolveFromRow(null, realm, clientType, resolveClientPolicyEnv())
+    return this.applySecurityFloor(inherited.policy, inherited.sources).policy
   }
 
-  /** 按 `ClientTypeList` 顺序返回全部端的生效视图（管理列表 / 启动诊断） */
+  /**
+   * 按 `(realm, clientType)` 矩阵返回全部生效视图（管理列表 / 启动诊断）：
+   * 同一 clientType 在 admin / app 两个域下分别可见（K7b 的 realm 维度）。
+   */
   async listEffectivePolicies(): Promise<IWalnutAdminClientPolicyResolved[]> {
     const result: IWalnutAdminClientPolicyResolved[] = []
 
-    for (const clientType of Object.values(ClientType)) {
-      result.push(await this.resolveWithSources(getRealmByClientType(clientType), clientType))
+    for (const realm of RealmList) {
+      for (const clientType of Object.values(ClientType)) {
+        result.push(await this.resolveWithSources(realm, clientType))
+      }
     }
 
     return result
@@ -304,12 +315,28 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
    * DB/env 策略解析。
    */
 
-  /** 清缓存（配置写入 after-commit / 测试；key 用推导出的 realm，与 resolve 同源） */
+  /** 清缓存（配置写入 after-commit / 测试；key = `realm:clientType`，与 resolve 同源） */
   invalidate(realm?: IWalnutAdminRealm, clientType?: IWalnutAdminClientType) {
-    if (realm !== undefined && clientType !== undefined && isWalnutAdminClientType(clientType)) {
-      this.cache.delete(`${getRealmByClientType(clientType)}:${clientType}`)
+    if (
+      realm !== undefined &&
+      isWalnutAdminRealm(realm) &&
+      clientType !== undefined &&
+      isWalnutAdminClientType(clientType)
+    ) {
+      this.cache.delete(`${realm}:${clientType}`)
       return
     }
+
+    if (realm !== undefined && isWalnutAdminRealm(realm)) {
+      const prefix = `${realm}:`
+      for (const key of this.cache.keys()) {
+        if (key.startsWith(prefix)) {
+          this.cache.delete(key)
+        }
+      }
+      return
+    }
+
     this.cache.clear()
   }
 
@@ -323,7 +350,7 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
 
     this.eventBus?.emit(
       'auth.client_policy.changed',
-      clientType === undefined ? {} : { clientType },
+      clientType === undefined ? {} : { realm, clientType },
     )
   }
 
@@ -333,18 +360,30 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
    */
   @OnEvent(WalnutAdminConstAppEvent.AUTH_CLIENT_POLICY_CHANGED)
   handleClientPolicyChanged(payload: IWalnutAdminAuthClientPolicyChangedEvent): void {
-    const clientType = payload.clientType
+    const { realm, clientType } = payload
 
     if (clientType !== undefined && isWalnutAdminClientType(clientType)) {
-      this.invalidate(getRealmByClientType(clientType), clientType)
+      if (realm !== undefined && isWalnutAdminRealm(realm)) {
+        this.invalidate(realm, clientType)
+        return
+      }
+
+      // 旧版事件只有 clientType：保守地按整表失效（宁可多清一次）。
+      this.invalidate()
+      return
+    }
+
+    if (realm !== undefined && isWalnutAdminRealm(realm)) {
+      this.invalidate(realm)
       return
     }
 
     this.invalidate()
   }
 
-  /** 读库：行 + 同 realm 行；失败按「无行」处理（不阻断登录） */
+  /** 读库：`(realm, clientType)` 行 + 同 realm 行；失败按「无行」处理（不阻断登录） */
   private async loadRows(
+    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     em?: EntityManager,
   ): Promise<{
@@ -353,13 +392,13 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     readFailed: boolean
   }> {
     try {
-      const row = await this.repo.findRawByClientType(clientType, em)
-      const realmRows = await this.repo.findByRealm(getRealmByClientType(clientType), em)
+      const row = await this.repo.findByRealmAndClientType(realm, clientType, em)
+      const realmRows = await this.repo.findByRealm(realm, em)
       return { row, realmRows, readFailed: false }
     } catch (error) {
       this.authMetrics?.recordPolicyCache('error')
       this.logger.error(
-        `Failed to read auth_client_policy (${clientType}), falling back to built-in defaults: ${
+        `Failed to read auth_client_policy (${realm}:${clientType}), falling back to built-in defaults: ${
           error instanceof Error ? error.message : String(error)
         }`,
       )
@@ -367,14 +406,14 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     }
   }
 
-  /** 行（或缺失）→ 逐字段生效值 + sources */
+  /** 行（或缺失）→ 逐字段生效值 + sources（realm 是显式维度，不再由 ct 推导） */
   private resolveFromRow(
     row: AuthClientPolicyEntity | null,
+    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     env: IClientPolicyEnvResolution,
   ): { policy: IWalnutAdminClientPolicy; sources: IWalnutAdminClientPolicyFieldSources } {
-    const realm = getRealmByClientType(clientType)
-    const defaults = createDefaultClientPolicy(clientType)
+    const defaults = createDefaultClientPolicy(realm, clientType)
     const rowPresent = row !== null
     const bool = (value: boolean) => typeof value === 'boolean'
 
@@ -597,6 +636,48 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
   }
 
   /**
+   * realm 安全下限（K7b）的最后一道：admin 原生载体的 MFA / device / sign 一旦被
+   * 行值或 env 置 false，这里强制拉回 true（floor 只能收紧，不能放宽）。
+   * 浏览器 admin-web / admin-desktop 保持既有档位（对二者零变化）。
+   */
+  private applySecurityFloor(
+    policy: IWalnutAdminClientPolicy,
+    sources: IWalnutAdminClientPolicyFieldSources,
+  ): {
+    policy: IWalnutAdminClientPolicy
+    sources: IWalnutAdminClientPolicyFieldSources
+  } {
+    if (policy.realm !== Realm.ADMIN || isBrowserClientType(policy.clientType)) {
+      return { policy, sources }
+    }
+
+    const floor = REALM_SECURITY_FLOOR[Realm.ADMIN]
+    const secured = { ...policy }
+    const nextSources = { ...sources }
+    let changed = false
+
+    for (const field of ['requireDevice', 'requireSign', 'requireMfa'] as const) {
+      if (floor[field] && !secured[field]) {
+        secured[field] = true
+        // 生效值来自 contract floor，不是行值：source 记 default 提醒运维「行里的 false 没生效」
+        nextSources[field] = ClientPolicySource.DEFAULT
+        changed = true
+      }
+    }
+
+    if (!changed) {
+      return { policy, sources }
+    }
+
+    this.logger.warn(
+      `[AuthClientPolicy] realm=admin native ${policy.clientType} below security floor; ` +
+        `requireDevice/requireSign/requireMfa forced true`,
+    )
+
+    return { policy: secured, sources: nextSources }
+  }
+
+  /**
    * 「不弱于同 realm 最严配置」地板。
    * 只作用于**没有该端行**的端；已配置端必须保留自身档位（含 NULL → env 兜底）。
    * floor 计算前先把 NULL 字段解析成非空值（NULL 不能当 false / 0），
@@ -612,10 +693,7 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     sources: IWalnutAdminClientPolicyFieldSources
   } {
     const rows = realmRows.filter(
-      (row) =>
-        row.status &&
-        isWalnutAdminClientType(row.clientType) &&
-        getRealmByClientType(row.clientType) === base.realm,
+      (row) => row.status && row.realm === base.realm && isWalnutAdminClientType(row.clientType),
     )
 
     if (rows.length === 0) {
@@ -631,7 +709,7 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     }
 
     const floor = rows
-      .map((row) => this.resolveFromRow(row, row.clientType, env).policy)
+      .map((row) => this.resolveFromRow(row, row.realm, row.clientType, env).policy)
       .reduce<IClientPolicyRealmFloor>(
         (acc, policy) => ({
           allowConcurrent: acc.allowConcurrent && policy.allowConcurrent,

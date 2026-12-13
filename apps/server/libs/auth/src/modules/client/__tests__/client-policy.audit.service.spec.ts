@@ -10,9 +10,10 @@ import { AuthClientPolicyAuditService } from '../client-policy.audit.service'
 function createHarness() {
   const dataSource = {
     query: vi.fn(async (_sql: string) => [
-      { client_type: 'bogus', max_sessions: null, absolute_ttl_seconds: null },
-      { client_type: 'admin-web', max_sessions: 0, absolute_ttl_seconds: -1 },
-      { client_type: 'miniapp', max_sessions: 5, absolute_ttl_seconds: null },
+      { realm: 'admin', client_type: 'bogus', max_sessions: null, absolute_ttl_seconds: null },
+      { realm: 'admin', client_type: 'admin-web', max_sessions: 0, absolute_ttl_seconds: -1 },
+      { realm: 'app', client_type: 'miniapp', max_sessions: 5, absolute_ttl_seconds: null },
+      { realm: 'root', client_type: 'admin-web', max_sessions: null, absolute_ttl_seconds: null },
     ]),
   }
 
@@ -39,13 +40,13 @@ afterEach(() => {
 })
 
 describe('authClientPolicyAuditService', () => {
-  it('三类脏行各自计数；合法行不报；只执行 SELECT', async () => {
+  it('四类脏行各自计数（realm / clientType / maxSessions / TTL）；合法行不报；只执行 SELECT', async () => {
     const h = createHarness()
 
     const discovered = await h.service.auditClientPolicyRows()
 
-    // bogus 一行 + admin-web 一行（max_sessions 与 ttl 各计一次）共 2 行
-    expect(discovered).toBe(2)
+    // bogus 一行 + admin-web 一行（max_sessions 与 ttl 各计一次）+ 非法 realm 一行 = 3 行
+    expect(discovered).toBe(3)
     expect(h.dataSource.query).toHaveBeenCalledTimes(1)
     expect(h.dataSource.query.mock.calls[0]?.[0]).toContain('SELECT')
     expect(h.dataSource.query.mock.calls[0]?.[0]).not.toContain('UPDATE')

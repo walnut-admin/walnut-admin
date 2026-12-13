@@ -126,7 +126,7 @@ function createGuard(options: {
     },
   }
   const clientPolicyService = {
-    resolveByClientType: async () => ({ status: options.policyStatus ?? true }),
+    resolve: async () => ({ status: options.policyStatus ?? true }),
   }
   const authPolicyService = new AuthPolicyService(
     configService as never,

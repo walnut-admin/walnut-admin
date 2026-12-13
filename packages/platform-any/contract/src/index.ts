@@ -53,10 +53,12 @@ export {
   type IWalnutAdminLoginChannel,
   type IWalnutAdminRealm,
   type IWalnutAdminRealmGate,
+  type IWalnutAdminRealmSecurityFloor,
   type IWalnutAdminRefreshTokenTransport,
   LOGIN_CHANNEL_ALLOWED_REALMS,
   LoginChannel,
   Realm,
+  REALM_SECURITY_FLOOR,
   RealmList,
   WalnutAdminRealmNotAllowedError,
 } from './client'

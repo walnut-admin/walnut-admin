@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common'
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { DataSource } from 'typeorm'
 import { AuthClientPolicyRepositoryService, AuthClientPolicyService } from '@walnut-server/auth'
 import { ClientType, getRealmByClientType, Realm } from '@walnut/contract'
@@ -35,41 +36,62 @@ describe('179346 auth schema dedup (on real PG)', () => {
     await app.close()
   })
 
-  it('auth_client_policy 无 realm 列；唯一索引是 client_type 单列', async () => {
-    const columns: Array<{ column_name: string }> = await pgDataSource.query(
-      `SELECT column_name FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = 'auth_client_policy'`,
+  it('K7b：realm 列存在，唯一索引是 (realm, client_type)', async () => {
+    const columns: Array<{ column_name: string; is_nullable: string }> = await pgDataSource.query(
+      `SELECT column_name, is_nullable FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'auth_client_policy'
+            AND column_name = 'realm'`,
     )
-    expect(columns.map((column) => column.column_name)).not.toContain('realm')
+    expect(columns).toEqual([{ column_name: 'realm', is_nullable: 'NO' }])
 
     const indexes: Array<{ indexname: string; indexdef: string }> = await pgDataSource.query(
       'SELECT indexname, indexdef FROM pg_indexes WHERE tablename = $1',
       ['auth_client_policy'],
     )
     const names = indexes.map((index) => index.indexname)
-    expect(names).toContain('uq_client_policy_client_type')
-    expect(names).not.toContain('uq_client_policy_realm_client')
+    expect(names).toContain('uq_client_policy_realm_client_type')
+    expect(names).not.toContain('uq_client_policy_client_type')
 
-    const uniqueClientType = indexes.find(
-      (index) => index.indexname === 'uq_client_policy_client_type',
+    const uniqueRealmClient = indexes.find(
+      (index) => index.indexname === 'uq_client_policy_realm_client_type',
     )
-    expect(uniqueClientType?.indexdef).toMatch(/UNIQUE INDEX .*\(client_type\)/)
+    expect(uniqueRealmClient?.indexdef).toMatch(/UNIQUE INDEX .*\(realm, client_type\)/)
   })
 
-  it('五端策略仍可读：repository 按端/按 realm 都能取到，realm 由映射推导', async () => {
+  it('K7b 行矩阵可读：repository 按 realm / (realm, clientType) 都能取到', async () => {
     const all = await policyRepo.findAll()
-    expect(new Set(all.map((row) => row.clientType))).toEqual(new Set(Object.values(ClientType)))
+    expect(new Set(all.map((row) => `${row.realm}:${row.clientType}`))).toEqual(
+      new Set([
+        'admin:admin-web',
+        'admin:admin-desktop',
+        'admin:admin-mobile',
+        'admin:miniapp',
+        'admin:mobile-app',
+        'app:miniapp',
+        'app:mobile-app',
+      ]),
+    )
 
-    for (const clientType of Object.values(ClientType)) {
-      const policy = await policyService.resolveByClientType(clientType)
-      expect(policy.realm).toBe(getRealmByClientType(clientType))
-      // 行内 TTL 是 NULL：按 env / 内置默认兜底（179347 起种子不再写死 7/30 天）
+    for (const [realm, clientType] of [
+      [Realm.ADMIN, ClientType.ADMIN_WEB],
+      [Realm.ADMIN, ClientType.MINIAPP],
+      [Realm.APP, ClientType.MINIAPP],
+    ] as const) {
+      const policy = await policyService.resolve(realm, clientType)
+      expect(policy.realm).toBe(realm)
+      // 行内 TTL 是 NULL：按 env / 内置默认兜底
       expect(policy.absoluteTtlSeconds).toBeNull()
     }
 
     const adminRows = await policyRepo.findByRealm(Realm.ADMIN)
     expect(new Set(adminRows.map((row) => row.clientType))).toEqual(
-      new Set([ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE]),
+      new Set([
+        ClientType.ADMIN_WEB,
+        ClientType.ADMIN_DESKTOP,
+        ClientType.ADMIN_MOBILE,
+        ClientType.MINIAPP,
+        ClientType.MOBILE_APP,
+      ]),
     )
 
     const appRows = await policyRepo.findByRealm(Realm.APP)
@@ -78,26 +100,29 @@ describe('179346 auth schema dedup (on real PG)', () => {
     )
   })
 
-  it('同 clientType 不能出现两行：重复插入撞 uq_client_policy_client_type', async () => {
+  it('同一 (realm, clientType) 不能出现两行：重复插入撞新唯一索引', async () => {
     await expect(
       pgDataSource.query(
-        `INSERT INTO auth_client_policy (client_type)
-         SELECT client_type FROM auth_client_policy WHERE client_type = $1`,
+        `INSERT INTO auth_client_policy (realm, client_type)
+         SELECT realm, client_type FROM auth_client_policy
+          WHERE realm = 'admin' AND client_type = $1`,
         [ClientType.ADMIN_WEB],
       ),
-    ).rejects.toMatchObject({ code: '23505', constraint: 'uq_client_policy_client_type' })
+    ).rejects.toMatchObject({ code: '23505', constraint: 'uq_client_policy_realm_client_type' })
   })
 
   it('179352 种子行：admin-mobile 配置列全 NULL、status=true（默认值留给 contract）', async () => {
     const rows: Array<Record<string, unknown>> = await pgDataSource.query(
-      `SELECT client_type, status, allow_concurrent, share_token, max_sessions,
+      `SELECT realm, client_type, status, allow_concurrent, share_token, max_sessions,
               on_new_login, replace_scope, absolute_ttl_seconds,
               require_device, require_sign, require_cap, require_mfa
-         FROM auth_client_policy WHERE client_type = 'admin-mobile'`,
+         FROM auth_client_policy
+        WHERE realm = 'admin' AND client_type = 'admin-mobile'`,
     )
 
     expect(rows).toEqual([
       {
+        realm: 'admin',
         client_type: 'admin-mobile',
         status: true,
         allow_concurrent: null,
@@ -124,7 +149,7 @@ describe('179346 auth schema dedup (on real PG)', () => {
             'ck_sys_user_realm', 'ck_sys_role_realm', 'ck_sys_menu_realm',
             'ck_rt_realm', 'ck_rt_client_type',
             'ck_log_auth_realm', 'ck_log_auth_client_type',
-            'ck_client_policy_client_type'
+            'ck_client_policy_client_type', 'ck_client_policy_realm'
           )`,
       )
     const byTable = new Map(constraints.map((row) => [row.conname, row.conrelid]))
@@ -137,6 +162,7 @@ describe('179346 auth schema dedup (on real PG)', () => {
     expect(byTable.get('ck_log_auth_realm')).toBe('sys_log_auth')
     expect(byTable.get('ck_log_auth_client_type')).toBe('sys_log_auth')
     expect(byTable.get('ck_client_policy_client_type')).toBe('auth_client_policy')
+    expect(byTable.get('ck_client_policy_realm')).toBe('auth_client_policy')
 
     // 179352（M0a）把 admin-mobile 同步进三处 client_type CHECK
     for (const name of [
@@ -170,12 +196,12 @@ describe('179346 auth schema dedup (on real PG)', () => {
       for (const clientType of Object.values(ClientType)) {
         await pgDataSource.query(
           `INSERT INTO auth_client_policy
-             (client_type, allow_concurrent, share_token, max_sessions, on_new_login,
+             (realm, client_type, allow_concurrent, share_token, max_sessions, on_new_login,
               replace_scope, absolute_ttl_seconds, require_device, require_sign,
               require_cap, require_mfa, status, version)
-           VALUES ($1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)
-           ON CONFLICT (client_type) DO NOTHING`,
-          [clientType],
+           VALUES ($1, $2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)
+           ON CONFLICT (realm, client_type) DO NOTHING`,
+          [getRealmByClientType(clientType), clientType],
         )
       }
 
@@ -248,6 +274,7 @@ describe('179346 auth schema dedup (on real PG)', () => {
 
       expect(nullable.get('status')).toBe('NO')
       expect(nullable.get('client_type')).toBe('NO')
+      expect(nullable.get('realm')).toBe('NO')
       expect(nullable.get('version')).toBe('NO')
     })
 
@@ -291,28 +318,29 @@ describe('179346 auth schema dedup (on real PG)', () => {
       })
     })
 
-    it('五端种子行保留，配置列全部 NULL（继承）', async () => {
+    it('K7b 行矩阵保留，配置列全部 NULL（继承）', async () => {
       const rows: Array<Record<string, unknown>> = await pgDataSource.query(
-        `SELECT client_type, status, version,
+        `SELECT realm, client_type, status, version,
                 allow_concurrent, share_token, max_sessions, on_new_login, replace_scope,
                 absolute_ttl_seconds, require_device, require_sign, require_cap, require_mfa
-           FROM auth_client_policy ORDER BY client_type`,
+           FROM auth_client_policy ORDER BY realm, client_type`,
       )
 
-      expect(rows.map((row) => row.client_type)).toEqual([
-        'admin-desktop',
-        'admin-mobile',
-        'admin-web',
-        'miniapp',
-        'mobile-app',
+      expect(rows.map((row) => `${String(row.realm)}:${String(row.client_type)}`)).toEqual([
+        'admin:admin-desktop',
+        'admin:admin-mobile',
+        'admin:admin-web',
+        'admin:miniapp',
+        'admin:mobile-app',
+        'app:miniapp',
+        'app:mobile-app',
       ])
 
       for (const row of rows) {
         expect(row.status).toBe(true)
         expect(Number(row.version)).toBeGreaterThanOrEqual(1)
 
-        // 179349（小程序微信）显式把 miniapp 配成 replace / same_client（D-MP-6）；
-        // 其余端在 179350 归一后全部 NULL（继承）。
+        // 179349（小程序微信）显式把 miniapp 配成 replace；其余端在 179350 归一后全部 NULL。
         const allowedExplicit: Record<string, unknown> =
           row.client_type === 'miniapp' ? { on_new_login: 'replace' } : {}
 
@@ -329,29 +357,38 @@ describe('179346 auth schema dedup (on real PG)', () => {
           'require_mfa',
         ]) {
           const expected = allowedExplicit[column] ?? null
-          expect(row[column], `${String(row.client_type)}.${column}`).toEqual(expected)
+          expect(row[column], `${String(row.realm)}:${String(row.client_type)}.${column}`).toEqual(
+            expected,
+          )
         }
       }
     })
 
-    it('有效值仍按默认解析：sources 大部分 default，status 为 row', async () => {
-      for (const clientType of Object.values(ClientType)) {
-        const resolved = await policyService.resolveWithSources(
-          getRealmByClientType(clientType),
-          clientType,
-        )
+    it('有效值按 (realm, clientType) 解析：admin native 的 MFA floor 生效', async () => {
+      const rows: Array<{
+        realm: IWalnutAdminRealm
+        client_type: IWalnutAdminClientType
+      }> = await pgDataSource.query(
+        `SELECT DISTINCT realm, client_type FROM auth_client_policy ORDER BY realm, client_type`,
+      )
+
+      for (const { realm, client_type: clientType } of rows) {
+        const resolved = await policyService.resolveWithSources(realm, clientType)
 
         const isMiniapp = clientType === ClientType.MINIAPP
         const isAdminMobile = clientType === ClientType.ADMIN_MOBILE
+        const isAdminNative =
+          realm === Realm.ADMIN &&
+          (clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP)
 
         expect(resolved.policy).toMatchObject({
           clientType,
-          realm: getRealmByClientType(clientType),
+          realm,
           // admin-mobile 的 contract 默认比 web/desktop 更紧（3 个会话）
           maxSessions: isAdminMobile ? 3 : 5,
-          // 179349 显式配置 miniapp on_new_login=replace；admin-mobile 走 contract 默认 replace
           onNewLogin: isMiniapp || isAdminMobile ? 'replace' : 'reject',
           requireCap: clientType === ClientType.ADMIN_WEB,
+          requireMfa: isAdminNative || isAdminMobile,
           status: true,
         })
         expect(resolved.sources.maxSessions).toBe('default')

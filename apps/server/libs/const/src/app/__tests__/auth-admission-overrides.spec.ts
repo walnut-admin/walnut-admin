@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   isWalnutAdminAuthAdmissionOverrideActive,
   resolveWalnutAdminAuthAdmissionOverride,
+  resolveWalnutAdminAuthAdmissionOverrides,
   shouldSkipWalnutAdminAuthCapForOverride,
 } from '../auth-admission-overrides'
 
@@ -248,6 +249,95 @@ describe('auth admission overrides：CAP 跳过条件', () => {
         entry: undefined,
       }),
     ).toBe(false)
+  })
+
+  it('k7b admin native 例外：miniapp / mobile-app 条目独立登记，K7b 单域时不可达', () => {
+    const otpSendEntries = resolveWalnutAdminAuthAdmissionOverrides('POST', '/auth/otp/send')
+    expect(otpSendEntries).toHaveLength(2)
+    expect(otpSendEntries[0]).toMatchObject({ clientTypes: [ClientType.ADMIN_MOBILE] })
+
+    const adminNative = otpSendEntries[1]!
+    expect(adminNative).toMatchObject({
+      path: '/auth/otp/send',
+      clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
+      realmAny: true,
+      nativeCapExempt: true,
+      allowWithoutVerifiedDevice: false,
+      adminNativeOnly: true,
+      requiresSignAndMfa: true,
+      owner: 'auth-realm/K7b',
+    })
+    expect(adminNative.expiresAt).toBeTruthy()
+    expect(adminNative.reason).toBeTruthy()
+
+    for (const path of ['/auth/otp/verify', '/auth/mfa/verify', '/auth/refresh'] as const) {
+      const entries = resolveWalnutAdminAuthAdmissionOverrides('POST', path)
+      expect(
+        entries.some(
+          (entry) =>
+            entry.adminNativeOnly === true &&
+            entry.clientTypes.includes(ClientType.MINIAPP) &&
+            entry.clientTypes.includes(ClientType.MOBILE_APP),
+        ),
+        path,
+      ).toBe(true)
+    }
+  })
+
+  it('k7b admin native 例外：载体未放开 admin 时不可达（运行期 K7b）', () => {
+    const entry = resolveWalnutAdminAuthAdmissionOverrides('POST', '/auth/otp/verify').find(
+      (item) => item.adminNativeOnly === true,
+    )!
+
+    expect(
+      shouldSkipWalnutAdminAuthCapForOverride({
+        entry,
+        declaredClientType: ClientType.MINIAPP,
+        declarationValid: true,
+        declaredRealm: Realm.APP,
+        deviceVerified: true,
+        policyStatus: true,
+        policyRequiresCap: false,
+        policyRequiresSign: true,
+        policyRequiresMfa: true,
+        policyReadFailed: false,
+      }),
+    ).toBe(false)
+  })
+
+  it('k7b admin native 例外：K7c 载体放开 admin 后，设备 + 策略 + sign/MFA 全部满足才跳过', () => {
+    const entry = resolveWalnutAdminAuthAdmissionOverrides('POST', '/auth/otp/verify').find(
+      (item) => item.adminNativeOnly === true,
+    )!
+    const input = {
+      entry,
+      declaredClientType: ClientType.MINIAPP,
+      declarationValid: true,
+      declaredRealm: Realm.APP,
+      deviceVerified: true,
+      policyStatus: true,
+      policyRequiresCap: false,
+      policyRequiresSign: true,
+      policyRequiresMfa: true,
+      carrierAllowedRealms: [Realm.ADMIN, Realm.APP],
+      policyReadFailed: false,
+    } as const
+
+    expect(shouldSkipWalnutAdminAuthCapForOverride(input)).toBe(true)
+    expect(shouldSkipWalnutAdminAuthCapForOverride({ ...input, deviceVerified: false })).toBe(false)
+    expect(shouldSkipWalnutAdminAuthCapForOverride({ ...input, policyRequiresCap: true })).toBe(
+      false,
+    )
+    expect(shouldSkipWalnutAdminAuthCapForOverride({ ...input, policyRequiresSign: false })).toBe(
+      false,
+    )
+    expect(shouldSkipWalnutAdminAuthCapForOverride({ ...input, policyRequiresMfa: false })).toBe(
+      false,
+    )
+    expect(shouldSkipWalnutAdminAuthCapForOverride({ ...input, policyStatus: false })).toBe(false)
+    expect(shouldSkipWalnutAdminAuthCapForOverride({ ...input, policyReadFailed: true })).toBe(
+      false,
+    )
   })
 
   it('策略读失败 / require_cap=true / 声明非法 / 浏览器端 → 一律不跳过（signout）', () => {

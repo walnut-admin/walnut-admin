@@ -5,7 +5,7 @@ import { validateClientPolicyCandidate } from '../client-policy.validation'
 
 /** 跨字段校验：返回点名字段的 issue 列表（service 合成 40099） */
 function candidate(patch: Partial<IWalnutAdminClientPolicy> = {}): IWalnutAdminClientPolicy {
-  return { ...createDefaultClientPolicy(ClientType.ADMIN_WEB), ...patch }
+  return { ...createDefaultClientPolicy('admin', ClientType.ADMIN_WEB), ...patch }
 }
 
 describe('validateClientPolicyCandidate：单字段边界', () => {
@@ -59,6 +59,20 @@ describe('validateClientPolicyCandidate：单字段边界', () => {
       validateClientPolicyCandidate(
         candidate({ status: false, requireDevice: false, requireSign: false }),
       ),
+    ).toEqual([])
+  })
+
+  it('admin 原生载体 status=true 时 requireMfa=false → issue；admin-web / 停用端豁免', () => {
+    const adminNative = createDefaultClientPolicy('admin', ClientType.MINIAPP)
+    const issues = validateClientPolicyCandidate({ ...adminNative, requireMfa: false })
+    expect(issues.some((issue) => issue.field === 'requireMfa')).toBe(true)
+
+    // admin-web 保持既有档位（requireMfa 默认 false，不属于 floor 范围）
+    expect(validateClientPolicyCandidate(candidate({ requireMfa: false }))).toEqual([])
+
+    // 停用端允许降档
+    expect(
+      validateClientPolicyCandidate({ ...adminNative, status: false, requireMfa: false }),
     ).toEqual([])
   })
 

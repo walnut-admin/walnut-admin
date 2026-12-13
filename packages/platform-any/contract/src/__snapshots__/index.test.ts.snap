@@ -833,6 +833,7 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "MenuType",
   "OpaqueClientError",
   "OtpType",
+  "REALM_SECURITY_FLOOR",
   "ROLE_DEPT_IDS_MAX_SIZE",
   "Realm",
   "RealmList",

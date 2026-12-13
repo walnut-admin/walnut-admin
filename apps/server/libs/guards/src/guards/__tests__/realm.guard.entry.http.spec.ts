@@ -108,7 +108,7 @@ async function createEntryApp(options: IEntryAppOptions): Promise<INestApplicati
       {
         provide: AuthClientPolicyService,
         useValue: {
-          resolveByClientType: async () => ({ status: options.policyStatus ?? true }),
+          resolve: async () => ({ status: options.policyStatus ?? true }),
         },
       },
       AuthPolicyService,

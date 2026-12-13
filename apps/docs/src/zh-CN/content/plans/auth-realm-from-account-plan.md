@@ -521,6 +521,45 @@ K7a 之所以能做到**无 DB 迁移**，是因为权威数据已经落库：
 见 §9。K7b 特有的高风险是「策略 fallback」；「维护任务误杀」已在 K7a 删除推导 SQL，K7b / K7c
 必须用真实数据 dry-run 和合成行回归保持关闭。
 
+### 6.8 K7b 实施记录（进行中，2026-12-13）
+
+> 本段只记录**本批实际落地范围与测试**，不表示 K7b 已验收完成；integration / server-e2e 仍由
+> 主会话统一跑。状态仍以 §11 为准。
+
+**已落地**
+
+- 契约：`REALM_SECURITY_FLOOR`（admin 域 MFA / device / sign；app 域保持基线）与
+  `createDefaultClientPolicy(realm, clientType)`。admin 原生载体默认 `requireMfa=true`；
+  admin-web / admin-desktop 保留既有档位（对二者零变化）；CAP 仍只随载体的 `cap-js` 通道。
+- DB：新迁移 `1793550000000-AuthClientPolicyRealm` 恢复 `realm` 列，按 legacy 映射一次性回填，
+  唯一键改为 `(realm, client_type)`，追加 `(admin, miniapp)` / `(admin, mobile-app)`
+  全 NULL + `status=false` 占位行；DOWN 删除占位行并恢复单列唯一，占位行被改配置 / 启用时响亮失败。
+- 策略面：`AuthClientPolicyService.resolve(realm, clientType)` 真正按双键查表；缓存键
+  `realm:clientType`；`findByRealm` 直接读 realm 列；`listEffectivePolicies` 输出
+  `realm × clientType` 矩阵；`resolveByClientType` 只留诊断 / 管理兼容。
+  `AuthClientPolicyAdminService` / 管理 API 改为 `/system/auth/policy/:realm/:clientType`，
+  审计与脏行体检（`client-policy.audit.service`）带 realm；跨实例失效事件载荷增加 realm。
+- 义务：`AuthPolicyService.evaluateMfa / evaluateCap / evaluateSign / evaluateDevice` 用
+  `subject.realm` + `clientType` 读策略；admin×miniapp / mobile-app 不会因 ct 落入 app 档位而
+  跳过 MFA / CAP / Sign / Device；策略读取失败 / 行停用继续 fail-closed。
+- 守卫：`mfa.guard` 的 policy 未装配 fallback 改用 `request.user.realm`（旧 AT 无 realm 按
+  admin），admin 固定 `requireMfa=true`；native「未配置 MFA 跳过」只对 app realm。
+  `cap.guard` / `sign.guard` 的 post-auth subject 均带 realm。
+- CAP 等价门禁：`auth-admission-overrides.ts` 为 miniapp / mobile-app 的 OTP send / verify、
+  MFA verify、refresh 登记 `adminNativeOnly + requiresSignAndMfa` 例外；K7b 载体
+  `allowedRealms` 仍为单域，因此运行期不可达，K7c 放开后才生效。同一端点支持多条按声明端
+  收窄的条目（`resolveWalnutAdminAuthAdmissionOverrides`）。admin-mobile 条目保留。
+- 测试：`REALM_SECURITY_FLOOR` / 默认策略、策略服务双键 / 缓存隔离 / floor、admin×miniapp
+  的义务矩阵、mfa fallback、CAP override 纯函数、seed parity / realm drift、迁移 UP/DOWN
+  集成用例、策略管理 API spec（真实 HTTP）全部覆盖；`pnpm walnut auth:manifest` 已重生成。
+
+**剩余**
+
+- integration / server-e2e 的 K7b 验收（真实 PG 迁移 UP/DOWN、管理 API、五端零回归）由
+  主会话执行。
+- K7c 才启用 `(admin, miniapp)` / `(admin, mobile-app)` 策略行、扩载体 `allowedRealms`、
+  删除 admin-mobile 与 `AUTH_ADMIN_REALM_NATIVE` gate（若采用）。
+
 ## 7. K7c · 放开 admin realm、MFA / 扫码、移除 admin-mobile、单客户端
 
 ### 7.1 目标

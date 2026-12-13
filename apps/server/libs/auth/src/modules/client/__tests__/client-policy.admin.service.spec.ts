@@ -49,6 +49,7 @@ function adminActor(
 function row(patch: Row = {}): Row {
   return {
     id: '10000000-0000-4000-8000-000000000001',
+    realm: 'admin',
     clientType: 'admin-web',
     allowConcurrent: null,
     shareToken: null,
@@ -71,19 +72,20 @@ function row(patch: Row = {}): Row {
 function createHarness(options: IHarnessOptions = {}) {
   const state = { rows: options.rows ?? [row()] }
   const repo = {
-    findRawByClientType: async (clientType: string) =>
-      state.rows.find((item) => item.clientType === clientType) ?? null,
-    findByClientType: async (clientType: string) =>
-      state.rows.find((item) => item.clientType === clientType) ?? null,
-    findByRealm: async () => state.rows,
+    findByRealmAndClientType: async (realm: string, clientType: string) =>
+      state.rows.find((item) => item.realm === realm && item.clientType === clientType) ?? null,
+    findByRealm: async (realm: string) => state.rows.filter((item) => item.realm === realm),
     findAllRows: async () => state.rows,
-    updateByClientTypeWithVersion: async (
+    updateByRealmAndClientTypeWithVersion: async (
+      realm: string,
       clientType: string,
       patch: Row,
       expectedVersion: number,
     ) => {
       if (options.forceUpdateMiss === true) return null
-      const current = state.rows.find((item) => item.clientType === clientType)
+      const current = state.rows.find(
+        (item) => item.realm === realm && item.clientType === clientType,
+      )
       if (current === undefined || current.version !== expectedVersion) return null
 
       Object.assign(current, patch, {
@@ -98,7 +100,11 @@ function createHarness(options: IHarnessOptions = {}) {
         error.code = '23505'
         throw error
       }
-      if (state.rows.some((item) => item.clientType === insert.clientType)) {
+      if (
+        state.rows.some(
+          (item) => item.realm === insert.realm && item.clientType === insert.clientType,
+        )
+      ) {
         const error = new Error('duplicate key') as Error & { code: string }
         error.code = '23505'
         throw error
@@ -131,12 +137,18 @@ describe('authClientPolicyAdminService：读', () => {
     })
 
     const list = await service.list()
-    expect(list.map((item) => item.clientType)).toEqual([
-      'admin-web',
-      'admin-desktop',
-      'admin-mobile',
-      'miniapp',
-      'mobile-app',
+    // K7b：矩阵是 (realm, clientType)；同一 ct 在两个域下各一行
+    expect(list.map((item) => `${item.realm}:${item.clientType}`)).toEqual([
+      'admin:admin-web',
+      'admin:admin-desktop',
+      'admin:admin-mobile',
+      'admin:miniapp',
+      'admin:mobile-app',
+      'app:admin-web',
+      'app:admin-desktop',
+      'app:admin-mobile',
+      'app:miniapp',
+      'app:mobile-app',
     ])
     expect(list[0]).toMatchObject({
       clientType: 'admin-web',
@@ -158,7 +170,7 @@ describe('authClientPolicyAdminService：读', () => {
       updatedAt: null,
     })
 
-    const read = await service.read('admin-web')
+    const read = await service.read('admin', 'admin-web')
     expect(read).toMatchObject({ clientType: 'admin-web', version: 3 })
     expect(read.absoluteTtlSeconds).toBe(7 * 24 * 60 * 60)
   })
@@ -172,6 +184,7 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
     expect((await policyService.resolve('admin', 'admin-web')).maxSessions).toBe(5)
 
     const view = await service.update(
+      'admin',
       'admin-web',
       { maxSessions: 8 },
       1,
@@ -188,7 +201,7 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
   it('版本不一致 → 40003', async () => {
     const { service } = createHarness()
     await expect(
-      service.update('admin-web', { maxSessions: 8 }, 2, 'stale version', adminActor()),
+      service.update('admin', 'admin-web', { maxSessions: 8 }, 2, 'stale version', adminActor()),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionDataStale)
   })
 
@@ -196,6 +209,7 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
     const { service, state } = createHarness({ rows: [] })
 
     const view = await service.update(
+      'admin',
       'admin-web',
       { maxSessions: 3 },
       0,
@@ -225,21 +239,21 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
   it('缺行但 expectedVersion 非 0 → 40003', async () => {
     const { service } = createHarness({ rows: [] })
     await expect(
-      service.update('admin-web', { maxSessions: 3 }, 5, 'wrong expected', adminActor()),
+      service.update('admin', 'admin-web', { maxSessions: 3 }, 5, 'wrong expected', adminActor()),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionDataStale)
   })
 
   it('并发更新 affected=0 → 40003', async () => {
     const { service } = createHarness({ forceUpdateMiss: true })
     await expect(
-      service.update('admin-web', { maxSessions: 3 }, 1, 'raced', adminActor()),
+      service.update('admin', 'admin-web', { maxSessions: 3 }, 1, 'raced', adminActor()),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionDataStale)
   })
 
   it('并发 upsert 撞唯一键 → 40003', async () => {
     const { service } = createHarness({ rows: [], insertConflict: true })
     await expect(
-      service.update('admin-web', { maxSessions: 3 }, 0, 'raced insert', adminActor()),
+      service.update('admin', 'admin-web', { maxSessions: 3 }, 0, 'raced insert', adminActor()),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionDataStale)
   })
 
@@ -249,6 +263,7 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
     })
 
     await service.update(
+      'admin',
       'admin-web',
       { maxSessions: null, requireDevice: undefined },
       1,
@@ -263,7 +278,7 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
   it('只有 reason（没有任何配置字段）→ 40099', async () => {
     const { service } = createHarness()
     await expect(
-      service.update('admin-web', {}, 1, 'no fields at all', adminActor()),
+      service.update('admin', 'admin-web', {}, 1, 'no fields at all', adminActor()),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
   })
 
@@ -271,13 +286,28 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
     const { service } = createHarness()
 
     await expect(
-      service.update('admin-web', { maxSessions: 101 }, 1, 'too many sessions', adminActor()),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
-    await expect(
-      service.update('admin-web', { absoluteTtlSeconds: 59 }, 1, 'ttl too short', adminActor()),
+      service.update(
+        'admin',
+        'admin-web',
+        { maxSessions: 101 },
+        1,
+        'too many sessions',
+        adminActor(),
+      ),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
     await expect(
       service.update(
+        'admin',
+        'admin-web',
+        { absoluteTtlSeconds: 59 },
+        1,
+        'ttl too short',
+        adminActor(),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
+    await expect(
+      service.update(
+        'admin',
         'admin-web',
         { onNewLogin: 'sometimes' as never },
         1,
@@ -291,6 +321,7 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
     const { service } = createHarness()
     await expect(
       service.update(
+        'admin',
         'admin-web',
         { maxSessions: 3 },
         1,
@@ -305,6 +336,7 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
 
     await expect(
       service.update(
+        'admin',
         'admin-web',
         { onNewLogin: 'allow', maxSessions: 1 },
         1,
@@ -315,6 +347,7 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
 
     await expect(
       service.update(
+        'admin',
         'admin-web',
         { requireDevice: false },
         1,
@@ -326,7 +359,7 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
 
   it('审计：who / clientType / reason / fields / 前后 version', async () => {
     const { service, audit } = createHarness()
-    await service.update('admin-web', { maxSessions: 8 }, 1, 'audit me', adminActor())
+    await service.update('admin', 'admin-web', { maxSessions: 8 }, 1, 'audit me', adminActor())
 
     expect(audit.emit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -350,7 +383,7 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
   it('停用当前请求端 → 40099', async () => {
     const { service } = createHarness()
     await expect(
-      service.updateStatus('admin-web', false, 1, 'disable current', adminActor()),
+      service.updateStatus('admin', 'admin-web', false, 1, 'disable current', adminActor()),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
   })
 
@@ -360,7 +393,7 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
     })
 
     await expect(
-      service.updateStatus('admin-desktop', false, 1, 'disable last admin', adminActor()),
+      service.updateStatus('admin', 'admin-desktop', false, 1, 'disable last admin', adminActor()),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
   })
 
@@ -373,6 +406,7 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
     })
 
     const disabled = await service.updateStatus(
+      'admin',
       'admin-desktop',
       false,
       1,
@@ -383,9 +417,10 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
     expect(state.rows[1]?.version).toBe(2)
 
     const appHarness = createHarness({
-      rows: [row({ clientType: 'miniapp', version: 1 })],
+      rows: [row({ realm: 'app', clientType: 'miniapp', version: 1 })],
     })
     const appView = await appHarness.service.updateStatus(
+      'app',
       'miniapp',
       false,
       1,
@@ -404,9 +439,10 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
     })
 
     // 停用 desktop（非当前端；admin-web 仍启用）
-    await service.updateStatus('admin-desktop', false, 1, 'disable desktop', adminActor())
+    await service.updateStatus('admin', 'admin-desktop', false, 1, 'disable desktop', adminActor())
     // 停用端允许降档
     const downgraded = await service.update(
+      'admin',
       'admin-desktop',
       { requireDevice: false, requireSign: false },
       2,
@@ -417,11 +453,12 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
 
     // 直接启用会被跨字段校验拒绝
     await expect(
-      service.updateStatus('admin-desktop', true, 3, 're-enable too early', adminActor()),
+      service.updateStatus('admin', 'admin-desktop', true, 3, 're-enable too early', adminActor()),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
 
     // 先恢复 device/sign 再启用
     await service.update(
+      'admin',
       'admin-desktop',
       { requireDevice: true, requireSign: true },
       3,
@@ -429,6 +466,7 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
       adminActor(),
     )
     const enabled = await service.updateStatus(
+      'admin',
       'admin-desktop',
       true,
       4,

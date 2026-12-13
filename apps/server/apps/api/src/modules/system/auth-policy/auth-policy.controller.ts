@@ -1,5 +1,9 @@
 import type { WalnutTxContext } from '@walnut-server/db'
-import type { IWalnutAdminAccessTokenPayload, IWalnutAdminClientType } from '@walnut/contract'
+import type {
+  IWalnutAdminAccessTokenPayload,
+  IWalnutAdminClientType,
+  IWalnutAdminRealm,
+} from '@walnut/contract'
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch } from '@nestjs/common'
 import { ApiParam, ApiTags } from '@nestjs/swagger'
 import { AuthClientPolicyAdminService } from '@walnut-server/auth'
@@ -57,39 +61,56 @@ export class AuthClientPolicyController {
     })
   }
 
-  @Get(':clientType')
+  @Get(':realm/:clientType')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminDecoratorHasPermission(SystemPermissions.AUTH.POLICY.READ)
+  @ApiParam({
+    name: 'realm',
+    enum: Realm,
+    required: true,
+    description: 'account realm (admin / app)',
+  })
   @ApiParam({
     name: 'clientType',
     enum: ClientType,
     required: true,
-    description: 'client type (admin-web / admin-desktop / miniapp / mobile-app)',
+    description: 'client type (admin-web / admin-desktop / admin-mobile / miniapp / mobile-app)',
   })
   @ApiWalnutOkResponse({
-    description: 'single client policy with effective values and per-field sources',
+    description: 'single (realm, client) policy with effective values and per-field sources',
     DTO: AuthClientPolicyDTOView,
   })
   @WalnutAdminDecoratorVisitorDeny()
   async read(
+    @Param('realm', new WalnutAdminPipeParamEnum(Realm))
+    realm: IWalnutAdminRealm,
     @Param('clientType', new WalnutAdminPipeParamEnum(ClientType))
     clientType: IWalnutAdminClientType,
   ) {
-    return plainToInstance(AuthClientPolicyDTOView, await this.policyAdminService.read(clientType))
+    return plainToInstance(
+      AuthClientPolicyDTOView,
+      await this.policyAdminService.read(realm, clientType),
+    )
   }
 
-  @Patch(':clientType')
+  @Patch(':realm/:clientType')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminDecoratorHasPermission(SystemPermissions.AUTH.POLICY.UPDATE)
   @WalnutTx()
   @ApiParam({
+    name: 'realm',
+    enum: Realm,
+    required: true,
+    description: 'account realm (admin / app)',
+  })
+  @ApiParam({
     name: 'clientType',
     enum: ClientType,
     required: true,
-    description: 'client type (admin-web / admin-desktop / miniapp / mobile-app)',
+    description: 'client type (admin-web / admin-desktop / admin-mobile / miniapp / mobile-app)',
   })
   @ApiWalnutOkResponse({
-    description: 'partially update a client policy (null = inherit; upsert when row absent)',
+    description: 'partially update a (realm, client) policy (null = inherit; upsert when absent)',
     DTO: AuthClientPolicyDTOView,
   })
   @WalnutAdminDecoratorOperateLog({
@@ -100,6 +121,8 @@ export class AuthClientPolicyController {
   async update(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
+    @Param('realm', new WalnutAdminPipeParamEnum(Realm))
+    realm: IWalnutAdminRealm,
     @Param('clientType', new WalnutAdminPipeParamEnum(ClientType))
     clientType: IWalnutAdminClientType,
     @Body() payload: AuthClientPolicyDTOUpdateRequest,
@@ -107,6 +130,7 @@ export class AuthClientPolicyController {
     return plainToInstance(
       AuthClientPolicyDTOView,
       await this.policyAdminService.update(
+        realm,
         clientType,
         payload,
         payload.expectedVersion,
@@ -117,18 +141,24 @@ export class AuthClientPolicyController {
     )
   }
 
-  @Patch(':clientType/status')
+  @Patch(':realm/:clientType/status')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminDecoratorHasPermission(SystemPermissions.AUTH.POLICY.UPDATE)
   @WalnutTx()
   @ApiParam({
+    name: 'realm',
+    enum: Realm,
+    required: true,
+    description: 'account realm (admin / app)',
+  })
+  @ApiParam({
     name: 'clientType',
     enum: ClientType,
     required: true,
-    description: 'client type (admin-web / admin-desktop / miniapp / mobile-app)',
+    description: 'client type (admin-web / admin-desktop / admin-mobile / miniapp / mobile-app)',
   })
   @ApiWalnutOkResponse({
-    description: 'enable / disable a client policy',
+    description: 'enable / disable a (realm, client) policy',
     DTO: AuthClientPolicyDTOView,
   })
   @WalnutAdminDecoratorOperateLog({
@@ -139,6 +169,8 @@ export class AuthClientPolicyController {
   async updateStatus(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
+    @Param('realm', new WalnutAdminPipeParamEnum(Realm))
+    realm: IWalnutAdminRealm,
     @Param('clientType', new WalnutAdminPipeParamEnum(ClientType))
     clientType: IWalnutAdminClientType,
     @Body() payload: AuthClientPolicyDTOStatusRequest,
@@ -146,6 +178,7 @@ export class AuthClientPolicyController {
     return plainToInstance(
       AuthClientPolicyDTOView,
       await this.policyAdminService.updateStatus(
+        realm,
         clientType,
         payload.status,
         payload.expectedVersion,

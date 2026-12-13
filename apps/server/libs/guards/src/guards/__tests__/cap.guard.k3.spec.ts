@@ -44,7 +44,7 @@ function clientPolicy(clientType: string): IWalnutAdminClientPolicy {
 }
 
 function createGuard(options: { capFree?: boolean; readFailed?: boolean }): WalnutAdminGuardCap {
-  const resolveWithMeta = vi.fn(async (clientType: string) => ({
+  const resolveWithMeta = vi.fn(async (_realm: string, clientType: string) => ({
     policy: clientPolicy(clientType),
     readFailed: options.readFailed ?? false,
     source: 'default' as const,

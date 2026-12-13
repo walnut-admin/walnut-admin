@@ -96,7 +96,7 @@ export class AuthClientPolicyDTOView {
   clientType: IWalnutAdminClientType
 
   @WalnutAdminDecoratorFieldEnum(() => Realm, {
-    swaggerOptions: { title: 'account realm (derived from clientType)' },
+    swaggerOptions: { title: 'account realm (policy dimension, not derived from clientType)' },
   })
   realm: IWalnutAdminRealm
 

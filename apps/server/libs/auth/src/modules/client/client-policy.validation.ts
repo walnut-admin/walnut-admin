@@ -6,6 +6,8 @@ import {
   CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS,
   ClientPolicyOnNewLogin,
   ClientPolicyReplaceScope,
+  isBrowserClientType,
+  Realm,
 } from '@walnut/contract'
 
 /**
@@ -82,6 +84,20 @@ export function validateClientPolicyCandidate(
     issues.push({
       field: 'requireDevice',
       message: 'status=true 的端必须 requireDevice=true 且 requireSign=true（停用端可豁免）',
+    })
+  }
+
+  // admin realm 的**原生载体**在启用状态下不允许关闭 MFA（K7b realm floor；
+  // 停用端可豁免）。浏览器端保留既有档位，不受此条影响。
+  if (
+    candidate.status &&
+    candidate.realm === Realm.ADMIN &&
+    !isBrowserClientType(candidate.clientType) &&
+    !candidate.requireMfa
+  ) {
+    issues.push({
+      field: 'requireMfa',
+      message: 'admin realm 的原生载体在 status=true 时必须 requireMfa=true（停用端可豁免）',
     })
   }
 

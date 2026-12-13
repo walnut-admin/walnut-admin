@@ -33,7 +33,7 @@ import {
 } from '@walnut-server/exceptions/business/auth'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppTokenService } from '@walnut-server/token'
-import { ClientType, isBrowserClientType } from '@walnut/contract'
+import { ClientType, isBrowserClientType, Realm } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
 import {
   ADMIN_MOBILE_SIGN_UA,
@@ -119,7 +119,12 @@ export class WalnutAdminGuardSign implements CanActivate {
           }
         : await this.authPolicyService.evaluateSign({
             stage: hasUser ? 'post-auth' : 'pre-auth',
-            subject: hasUser ? { clientType } : null,
+            subject: hasUser
+              ? {
+                  realm: req.user?.realm === Realm.APP ? Realm.APP : Realm.ADMIN,
+                  clientType,
+                }
+              : null,
             declaration: req.auth?.declaration ?? null,
             endpoint: { signFree: signFree === true, nativePreAuth: nativePreAuth === true },
             isPostman: req.isPostman === true,
