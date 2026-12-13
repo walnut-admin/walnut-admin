@@ -124,6 +124,27 @@ const REGISTRY: readonly MiniAppPageEntry[] = [
     titleKey: 'miniapp.password.title',
     transition: 'slide-left',
   },
+  {
+    // 扫码确认（K7c 客户端 UI）：登录后 PageShell 右上角入口到达；非 tab 页。
+    // 入口显隐由会话 realm / feature flag / 能力探测决定（见 pages/scan/entry.ts）。
+    pageKey: 'miniapp/scan',
+    route: 'pages/scan/index',
+    kind: 'page',
+    fallbackTitle: '扫码确认',
+    requiresAuth: true,
+    titleKey: 'miniapp.scan.title',
+    transition: 'slide-left',
+  },
+  {
+    // 管理员第二因子（TOTP / 备用码）：登录成功但 mfaVerified=false 时由登录页跳转；
+    // 属于登录流程内部页，不进菜单 / 二级入口。
+    pageKey: 'miniapp/mfa',
+    route: 'pages/mfa/index',
+    kind: 'hidden',
+    fallbackTitle: '二次验证',
+    requiresAuth: true,
+    titleKey: 'miniapp.mfa.title',
+  },
 ]
 
 /** 全量页面（`defineAppJson.pages` 的唯一来源）。 */

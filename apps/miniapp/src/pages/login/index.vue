@@ -7,7 +7,7 @@ import { definePageJson } from 'weapp-vite/json'
 import { computed, onLoad, onUnload, ref } from 'wevu'
 import { loadAppAuthCapabilities, shouldShowWechatLogin } from '@/api/app-capabilities'
 import { loginWithPassword } from '@/api/app-password'
-import { getAccessToken } from '@/api/auth-token'
+import { decodeAccessTokenPayload, getAccessToken } from '@/api/auth-token'
 import {
   isLoginIdentifierValid,
   loginWithOtp,
@@ -32,6 +32,7 @@ import {
   tickCountdown,
 } from './otp-login'
 import { describePasswordError } from './password-error'
+import { resolvePostLoginRoute } from './post-login'
 import { describeWechatError } from './wechat-error'
 
 definePageJson({
@@ -204,6 +205,14 @@ function stopCountdown() {
   }
 }
 
+/**
+ * 登录成功后的统一出口：管理员账号（K7c 后）若尚未完成第二因子，先去 MFA 页；
+ * app realm 账号 payload 的 mfaSetup/mfaVerified 不参与，仍然直接回首页。
+ */
+function finishLogin(accessToken: string) {
+  wx.reLaunch({ url: resolvePostLoginRoute(decodeAccessTokenPayload(accessToken)) })
+}
+
 function startCountdown() {
   stopCountdown()
   countdown.value = OTP_RESEND_SECONDS
@@ -348,12 +357,12 @@ async function handleOtpLogin() {
 
   loading.value = true
   try {
-    await loginWithOtp({
+    const session = await loginWithOtp({
       type: channel.value,
       identifier: identifier.value,
       verifyCode: verifyCode.value,
     })
-    wx.reLaunch({ url: HOME_ROUTE })
+    finishLogin(session.accessToken)
   } catch (error) {
     otpError.value = describeOtpError(toMiniAppOtpError(error), t).message
   } finally {
@@ -380,12 +389,12 @@ async function handlePasswordLogin() {
 
   passwordLoading.value = true
   try {
-    await loginWithPassword({
+    const session = await loginWithPassword({
       type: channel.value,
       identifier: identifier.value,
       password: passwordValue.value,
     })
-    wx.reLaunch({ url: HOME_ROUTE })
+    finishLogin(session.accessToken)
   } catch (error) {
     passwordError.value = describePasswordError(error as MiniAppPasswordError, t).message
   } finally {
@@ -401,7 +410,7 @@ async function handleWechatLogin() {
   try {
     const outcome = await loginWithWechat()
     if (outcome.status === 'bound') {
-      wx.reLaunch({ url: HOME_ROUTE })
+      finishLogin(outcome.session.accessToken)
       return
     }
 
@@ -419,7 +428,7 @@ async function handleWechatLogin() {
 </script>
 
 <template>
-  <PageShell :class="themeClass" :title="pageTitle" :subtitle="pageSubtitle">
+  <PageShell :class="themeClass" :title="pageTitle" :subtitle="pageSubtitle" :show-scan="false">
     <view class="login">
       <view class="login__card">
         <text class="login__label">

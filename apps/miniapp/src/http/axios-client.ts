@@ -105,6 +105,19 @@ const SIGN_FREE_URLS: ReadonlySet<string> = new Set([
   SystemEndpointRoutes.DEVICE_INITIAL,
 ])
 
+/**
+ * 40122「当前端不允许」的**能力探测端点**：MFA / QR 确认是 admin 能力，服务端尚未
+ * 放开 miniapp 时必然返回 40122。这些端点不能按「换端重登」终态处理 —— 否则页面
+ * 还没渲染失败文案就被踢回登录页，且会误撤仍然有效的 app realm 会话。
+ */
+const CLIENT_NOT_ALLOWED_PASSTHROUGH_URLS: ReadonlySet<string> = new Set([
+  AuthRoutes.MFA_STATUS,
+  AuthRoutes.MFA_VERIFY,
+  SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
+  AuthRoutes.QR_SCAN,
+  AuthRoutes.QR_CONFIRM,
+])
+
 /** 当前语言偏好（storage 唯一真源；单测 / 非小程序环境回落 zh_CN）。 */
 function getStoredLocale(): unknown {
   try {
@@ -325,6 +338,16 @@ const responseInterceptors: NonNullable<AxiosTransformers['responseInterceptors'
 
     if (SIGNATURE_ERROR_CODES.has(code)) {
       if (isCurrentSession) endAuthSession()
+      throw error
+    }
+
+    // 能力探测端点（MFA / QR 确认）的 40122 是「端未开放」而不是会话终态：
+    // 原样抛给页面显示明确文案，不清 AT/RT、不 reLaunch。
+    if (
+      code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED &&
+      typeof config?.url === 'string' &&
+      CLIENT_NOT_ALLOWED_PASSTHROUGH_URLS.has(config.url)
+    ) {
       throw error
     }
 

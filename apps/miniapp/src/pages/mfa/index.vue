@@ -1,0 +1,321 @@
+<script setup lang="ts">
+import type { MfaMethod } from './mfa-flow'
+import { definePageJson } from 'weapp-vite/json'
+import { computed, onLoad, onShow, onUnload, ref } from 'wevu'
+import { applyAuthTokenPayload, resolveUserNameFromAccessToken } from '@/api/app-session'
+import { clearAuthSession, getAuthSession } from '@/api/auth-token'
+import { mfaApi } from '@/api/mfa'
+import PageShell from '@/components/PageShell/index.vue'
+import { t } from '@/i18n'
+import { usePageTitle } from '@/i18n/app-chrome'
+import { useTheme } from '@/i18n/theme'
+import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
+import { HOME_ROUTE, resolveMfaRedirect } from '@/pages/login/post-login'
+import { createMfaController } from './mfa-controller'
+
+/**
+ * MFA 第二因子页（TOTP 6 位码 / 备用码）。
+ *
+ * 登录页在 OTP / 密码 / 微信登录成功后按 AT payload 的 `mfaSetup && !mfaVerified`
+ * 跳到这里；成功后用轮换后的 AT / RT 覆盖本地会话并回到原页面（默认首页）。
+ *
+ * 当前服务端 `RequireClientType` 尚未包含 miniapp：40122 时页面明确提示
+ * 「当前端暂不能完成 MFA」，不伪装成功（K7c 放开后自然可用）。
+ */
+
+definePageJson({
+  navigationBarTitleText: '二次验证',
+  usingComponents: {
+    'page-shell': '/components/PageShell/index',
+  },
+})
+
+interface WdInputEvent {
+  detail?: { value?: string }
+}
+
+const { themeClass } = useTheme()
+usePageTitle('miniapp.mfa.title', '二次验证')
+
+const redirect = ref(HOME_ROUTE)
+const inputValue = ref('')
+
+const controller = createMfaController({
+  getStatus: () => mfaApi.getStatus(),
+  verify: (input) => mfaApi.verifyTotp(input.code, input.trusted),
+  applySession: (rotation) => {
+    // 注意：新 AT 的 mfaVerified 反映「设备信任」（trusted 勾选），不是本次会话是否
+    // 通过校验；服务端成功响应 + 已验证缓存才是权威。这里只校验 payload 可解析。
+    const current = getAuthSession()
+    applyAuthTokenPayload(
+      rotation,
+      resolveUserNameFromAccessToken(rotation.accessToken ?? '') || current?.userName || '',
+      current?.sessionKey || '',
+    )
+  },
+  onVerified: () => {
+    setTimeout(goBackAfterVerify, 600)
+  },
+})
+
+const {
+  statusState,
+  phase,
+  available,
+  method,
+  error,
+  errorCode,
+  sessionEnded,
+  canSubmit,
+  load,
+  setMethod,
+  setCode,
+  submit,
+  dispose,
+} = controller
+
+const pageTitle = computed(() => t('miniapp.mfa.title', '二次验证'))
+const pageSubtitle = computed(() => t('miniapp.mfa.subtitle', '管理员账号需要完成第二因子验证'))
+const totpLabel = computed(() => t('miniapp.mfa.totp', '动态验证码'))
+const backupLabel = computed(() => t('miniapp.mfa.backup', '备用码'))
+const totpHint = computed(() => t('miniapp.mfa.totpHint', '打开身份验证器，输入当前 6 位动态码。'))
+const backupHint = computed(() =>
+  t('miniapp.mfa.backupHint', '输入绑定 MFA 时生成的备用码（12 位，可带分隔符）。'),
+)
+const loadingLabel = computed(() => t('miniapp.mfa.loading', '正在获取 MFA 状态…'))
+const verifyLabel = computed(() =>
+  phase.value === 'verifying' ? t('comp.base.loading', '验证中…') : t('miniapp.mfa.verify', '验证'),
+)
+const retryLabel = computed(() => t('miniapp.mfa.retry', '重试'))
+const reloginLabel = computed(() => t('app.user.relogin', '重新登录'))
+const homeLabel = computed(() => t('miniapp.mfa.backHome', '返回首页'))
+const unavailableLabel = computed(() =>
+  t('miniapp.mfa.unavailable', '当前账号未绑定可用的 TOTP，请先在管理端完成 MFA 绑定。'),
+)
+const verifiedLabel = computed(() => t('miniapp.mfa.verified', '验证成功，正在返回…'))
+const sessionEndedHint = computed(() =>
+  t('miniapp.mfa.sessionEnded', '当前会话已结束，请重新登录后再验证。'),
+)
+const mfaRequiredHint = computed(() =>
+  t('miniapp.mfa.required', '请完成二次验证后继续使用管理端能力。'),
+)
+
+onLoad((query: Record<string, string | undefined>) => {
+  redirect.value = resolveMfaRedirect(query?.redirect)
+  void load()
+})
+
+onShow(() => {
+  guardProtectedPageOnShow()
+})
+
+onUnload(dispose)
+
+function handleInput(event: WdInputEvent) {
+  inputValue.value = event?.detail?.value ?? ''
+  setCode(inputValue.value)
+}
+
+function selectMethod(next: MfaMethod) {
+  if (method.value === next) return
+  setMethod(next)
+  inputValue.value = ''
+}
+
+function handleSubmit() {
+  void submit()
+}
+
+function goBackAfterVerify() {
+  wx.reLaunch({ url: redirect.value })
+}
+
+function goLogin() {
+  clearAuthSession()
+  reLaunchToLogin()
+}
+
+function goHome() {
+  wx.reLaunch({ url: redirect.value })
+}
+
+/** 状态接口失败时按错误码给出可操作出口（不把 40122 当成已通过）。 */
+const canRetry = computed(() => statusState.value === 'failed' && !sessionEnded.value)
+</script>
+
+<template>
+  <PageShell :class="themeClass" :title="pageTitle" :subtitle="pageSubtitle" :show-scan="false">
+    <view class="mfa">
+      <view v-if="statusState === 'loading'" class="mfa__card">
+        <text class="mfa__hint">{{ loadingLabel }}</text>
+      </view>
+
+      <view v-else-if="statusState === 'failed'" class="mfa__card">
+        <text class="mfa__error">{{ error }}</text>
+        <text v-if="sessionEnded" class="mfa__hint">{{ sessionEndedHint }}</text>
+        <view class="mfa__actions">
+          <wd-button v-if="canRetry" type="primary" block @click="load">
+            {{ retryLabel }}
+          </wd-button>
+          <wd-button v-if="sessionEnded" type="primary" block @click="goLogin">
+            {{ reloginLabel }}
+          </wd-button>
+          <wd-button block @click="goHome">{{ homeLabel }}</wd-button>
+        </view>
+      </view>
+
+      <view v-else-if="!available" class="mfa__card">
+        <text class="mfa__hint">{{ unavailableLabel }}</text>
+        <view class="mfa__actions">
+          <wd-button type="primary" block @click="goHome">{{ homeLabel }}</wd-button>
+        </view>
+      </view>
+
+      <view v-else-if="phase === 'verified'" class="mfa__card">
+        <text class="mfa__success">{{ verifiedLabel }}</text>
+      </view>
+
+      <view v-else class="mfa__card">
+        <text class="mfa__label">{{ pageTitle }}</text>
+
+        <view class="mfa__tabs">
+          <view
+            class="mfa__tab"
+            :class="method === 'totp' ? 'mfa__tab--active' : ''"
+            @tap="selectMethod('totp')"
+          >
+            {{ totpLabel }}
+          </view>
+          <view
+            class="mfa__tab"
+            :class="method === 'backup' ? 'mfa__tab--active' : ''"
+            @tap="selectMethod('backup')"
+          >
+            {{ backupLabel }}
+          </view>
+        </view>
+
+        <text class="mfa__label">{{ method === 'totp' ? totpLabel : backupLabel }}</text>
+        <wd-input
+          :model-value="inputValue"
+          :type="method === 'totp' ? 'number' : 'text'"
+          :maxlength="method === 'totp' ? 6 : 20"
+          :placeholder="method === 'totp' ? '6 位动态码' : 'XXXX-XXXX-XXXX'"
+          clearable
+          @input="handleInput"
+        />
+        <text class="mfa__hint">{{ method === 'totp' ? totpHint : backupHint }}</text>
+
+        <view class="mfa__actions">
+          <wd-button
+            type="primary"
+            block
+            :disabled="phase === 'verifying' || !canSubmit"
+            @click="handleSubmit"
+          >
+            {{ verifyLabel }}
+          </wd-button>
+        </view>
+
+        <text v-if="error" class="mfa__error">{{ error }}</text>
+        <text v-if="errorCode === 'MFA_REQUIRED'" class="mfa__hint">
+          {{ mfaRequiredHint }}
+        </text>
+        <text v-if="sessionEnded" class="mfa__hint">{{ sessionEndedHint }}</text>
+
+        <view class="mfa__links">
+          <text v-if="sessionEnded" class="mfa__link" @tap="goLogin">{{ reloginLabel }}</text>
+          <text class="mfa__link" @tap="goHome">{{ homeLabel }}</text>
+        </view>
+      </view>
+    </view>
+  </PageShell>
+</template>
+
+<style>
+.mfa {
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+}
+
+.mfa__card {
+  padding: 32rpx;
+  border: 1rpx solid var(--app-border);
+  border-radius: 24rpx;
+  background-color: var(--app-surface);
+}
+
+.mfa__label {
+  display: block;
+  margin-bottom: 12rpx;
+  color: var(--app-text-secondary);
+  font-size: 26rpx;
+}
+
+.mfa__hint {
+  display: block;
+  margin-top: 16rpx;
+  color: var(--app-text-muted);
+  font-size: 24rpx;
+  line-height: 1.6;
+}
+
+.mfa__tabs {
+  display: flex;
+  gap: 12rpx;
+  margin: 16rpx 0 28rpx;
+}
+
+.mfa__tab {
+  flex: 1;
+  padding: 16rpx 0;
+  border: 1rpx solid var(--app-border);
+  border-radius: 16rpx;
+  color: var(--app-text-secondary);
+  font-size: 28rpx;
+  text-align: center;
+}
+
+.mfa__tab--active {
+  border-color: var(--app-primary, #4f6ef7);
+  color: var(--app-primary, #4f6ef7);
+  font-weight: 600;
+}
+
+.mfa__actions {
+  margin-top: 32rpx;
+}
+
+.mfa__actions wd-button + wd-button {
+  margin-top: 16rpx;
+}
+
+.mfa__error {
+  display: block;
+  margin-top: 24rpx;
+  color: var(--app-danger);
+  font-size: 26rpx;
+  line-height: 1.6;
+}
+
+.mfa__success {
+  display: block;
+  color: var(--app-primary, #4f6ef7);
+  font-size: 30rpx;
+  font-weight: 600;
+  text-align: center;
+}
+
+.mfa__links {
+  display: flex;
+  gap: 24rpx;
+  justify-content: center;
+  margin-top: 28rpx;
+}
+
+.mfa__link {
+  color: var(--app-primary, #4f6ef7);
+  font-size: 26rpx;
+}
+</style>

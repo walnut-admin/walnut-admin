@@ -48,6 +48,23 @@ describe('app page registry 不变量', () => {
     expect(APP_TAB_PAGES.some((page) => page.route === 'pages/login/index')).toBe(false)
   })
 
+  it('扫码确认 / MFA 是非 tab 的受保护页（K7c 客户端 UI）', () => {
+    const scan = findPageByKey('miniapp/scan')
+    const mfa = findPageByKey('miniapp/mfa')
+
+    expect(scan?.route).toBe('pages/scan/index')
+    expect(scan?.kind).toBe('page')
+    expect(scan?.requiresAuth).toBe(true)
+    expect(mfa?.route).toBe('pages/mfa/index')
+    expect(mfa?.kind).toBe('hidden')
+    expect(mfa?.requiresAuth).toBe(true)
+
+    for (const route of ['pages/scan/index', 'pages/mfa/index']) {
+      expect(APP_PAGES).toContain(route)
+      expect(APP_TAB_PAGES.some((page) => page.route === route)).toBe(false)
+    }
+  })
+
   it('冷启动首页仍是 home（pages 第一项，保持现有三页 tab 行为）', () => {
     expect(APP_PAGES[0]).toBe('pages/home/index')
     expect(APP_TAB_PAGES.map((page) => page.route)).toEqual([

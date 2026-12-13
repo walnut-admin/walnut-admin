@@ -1,7 +1,7 @@
 # @walnut/miniapp
 
 微信小程序骨架（weapp-vite 7 + wevu + Vue 3）。**演示骨架、无业务内容**：3 个 tab
-（首页 / 组件 / 我的）+ 关于（R1 动态菜单二级入口）+ 登录页，用来验证六件事——
+（首页 / 组件 / 我的）+ 关于（R1 动态菜单二级入口）+ 登录页，用来验证以下能力——
 
 1. weapp-vite 的 Vite 8 编译链能产出 weapp 包（`wv build` → `dist/`）；
 2. pnpm 符号链接的 platform-any 共享包（`@walnut/contract` / `@walnut/types` /
@@ -12,7 +12,9 @@
    见 D24，不要当成已通）；
 5. 方案 C 动态菜单：page registry 定 tab 成员，菜单投影只做顺序 / 文案 / 图标 / 徽标 /
    可见性与二级入口（R1 用 DB 导出的 fixture）；
-6. 主包 ≤ 2MB（`scripts/check-main-package-size.ts` 在 `build` 后置跑）。
+6. 主包 ≤ 2MB（`scripts/check-main-package-size.ts` 在 `build` 后置跑）；
+7. 管理员 MFA（TOTP / 备用码）与扫码确认的**客户端 UI**（服务端 K7c 放开后联调，
+   当前 `RequireClientType` 仍会拒绝 miniapp，见下方「MFA / 扫码确认」）。
 
 技术栈：**weapp-vite 7.13.0 + wevu 7.13.0**（严格同版本）、Vue 3 SFC、Wot UI 2.5.1
 （官方 `WotUiResolver` 兼容层，版本由本仓自行验收）、Tailwind CSS 4（weapp-vite 内置，`rem2rpx`）。
@@ -27,6 +29,24 @@
   Wot UI 组件在 DevTools 里的渲染、`test:weapp` automator 9/9。登录页 UI 与三层守卫已验，
   **OPAQUE 登录本身仍不可用**（小程序无标准 WebAssembly / 安全随机数，服务端还有 CAP / Sign /
   RT cookie 门槛，见 D23 / D24）；不要把「登录页可打开」当成「登录链路已通」。
+
+## MFA / 扫码确认（客户端 UI 已落地，等待 K7c）
+
+- **MFA 页**（`src/pages/mfa/`）：OTP / 密码 / 微信登录成功后，按 AT payload 的
+  `mfaSetup && !mfaVerified` 跳转；支持 TOTP 6 位码与 12 位备用码；40114 / 40115 / 40122
+  有独立文案，成功后恢复原页面（默认首页）。app realm 账号不受影响。
+- **扫码入口**：登录后 `PageShell` 右上角扫码图标，只在当前会话 `realm=admin` 或本地
+  feature flag / 能力探测允许时显示（app realm 普通用户不可见）。取图走
+  `wx.scanCode({ onlyFromCamera: false })`，相机优先、相册由微信原生界面兜底。
+- **扫码确认页**（`src/pages/scan/`）：解析 `walnut-admin://auth/qr#t=<ticket>`，ticket
+  只存内存（不进 storage / URL / 日志）；确认页只展示服务端白名单字段（站点 / UA / 地点 /
+  短码 / 掩码账号 / 时间），显式 approve / deny，默认动作是拒绝；确认端不持有 Web AT / RT。
+- **当前边界**：服务端 QR scan / confirm 的 `RequireClientType` 仍只允许
+  admin-web / admin-desktop / admin-mobile，miniapp 会收到 40122（或 40054）；页面明确提示
+  「当前账号 / 端暂不能确认」，**不会假成功**。K7c 放开后可直接联调。
+- **真机 / DevTools 待验证**：`wx.scanCode` 的相机权限拒绝文案、相册入口、扫码确认页在
+  真机上的布局与倒计时；MFA 页在 DevTools 的键盘 / 输入类型。当前只覆盖纯逻辑单测与
+  `wv build`，未做真机验收。
 
 ## 目录结构
 
@@ -53,17 +73,18 @@ apps/miniapp/
    ├─ app.vue                   # defineAppJson(pages / tabBar / window) + 全局样式入口
    ├─ app.css                   # @import 'tailwindcss' + 全局基线
    ├─ app-page-registry.ts      # 构建期页面 / tab 成员真源（app.vue 相对导入）
-   ├─ pages/{home,components,profile,about,login}/index.vue
+   ├─ pages/{home,components,profile,about,login,password,scan,mfa}/index.vue
    ├─ custom-tab-bar/           # tabBar.custom 的约定入口（index.vue + index.wxss）
    ├─ navigation/               # menu-projection 纯函数 + 运行期投影 / tabBar 同步
    ├─ i18n/                     # 运行期语言包、chrome 本地化、主题
+   ├─ qr/payload.ts             # walnut-admin://auth/qr#t= 纯函数解析
    ├─ transitions/              # 页面进场过渡配置
    ├─ composables/              # keep-alive 数据 / ref 缓存
    ├─ components/PageShell/     # index.ts（导出）+ index.vue（实现）+ index.wxss
    ├─ http/
    │  ├─ http-client.ts         # 纯逻辑：信封解包（unwrapEnvelope）/ MiniAppHttpError / HttpClient
    │  └─ axios-client.ts        # 传输层：@walnut/http 的 Axios 实例 + 信封 responseInterceptors
-   ├─ api/{auth,auth-token,locale}.ts
+   ├─ api/{auth,auth-token,locale,otp,wechat,mfa,qr}.ts
    └─ static/tabbar/            # 生成的原生 tabBar 图标（普通 / 选中）
 ```
 
@@ -241,8 +262,9 @@ pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 aut
 - 分支：`feat/weapp-vite-migration`；Batch 0–6 已全部提交。
 - 大纲与批次判据：[`MIGRATION-PLAN.md`](./MIGRATION-PLAN.md)；逐条决策与实测约束：
   [`MIGRATION-DECISIONS.md`](./MIGRATION-DECISIONS.md)。
-- 当前口径：**L0 / L1 均已验证**（见文首）；R1 动态菜单 fixture 投影已落地（M3），M4 登录
-  真实可用仍待 D24 路线拍板。其余里程碑见
+- 当前口径：**L0 / L1 均已验证**（见文首）；R1 动态菜单 fixture 投影已落地（M3），
+  管理员 MFA / 扫码确认**客户端 UI 已落地**（服务端 K7c 放开后联调）；M4 登录真实可用
+  仍待 D24 路线拍板。其余里程碑见
   [`miniapp-roadmap.md`](../docs/src/zh-CN/content/plans/miniapp-roadmap.md)。
 - 不要重新引入 Taro 依赖或旧 Webpack5 构建链；共享包接入只走 `resolve.conditions` 的
   `source` 条件，不要再加 `compile.include` / webpack alias 两层 hack。

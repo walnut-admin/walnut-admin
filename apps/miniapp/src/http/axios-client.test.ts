@@ -4,6 +4,7 @@ import {
   ClientType,
   Locale,
   SecurityRoutes,
+  SystemEndpointRoutes,
   WalnutAdminConstAppResponseCode,
   WalnutAdminConstAuthHeaderKeys,
 } from '@walnut/contract'
@@ -422,6 +423,35 @@ describe('40120 刷新与 40121-40124 终态登出', () => {
     }
     // 任何终态错误都不得再走刷新。
     expect(postSpy.mock.calls.map(([config]) => config.url)).not.toContain(AuthRoutes.REFRESH)
+  })
+
+  it.each([
+    AuthRoutes.MFA_STATUS,
+    AuthRoutes.MFA_VERIFY,
+    SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
+    AuthRoutes.QR_SCAN,
+    AuthRoutes.QR_CONFIRM,
+  ])('40122 来自能力探测端点 %s ⇒ 原样抛给页面，不清会话 / 不 reLaunch', async (url) => {
+    setAuthSession({ accessToken: 'current-token', sessionKey: '', userName: 'me' })
+    setRefreshToken('current-jti')
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+    const postSpy = vi.spyOn(axiosInstance, 'post').mockResolvedValue(true)
+
+    await expect(
+      throughInterceptor(
+        401,
+        envelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED),
+        { url, headers: { Authorization: 'Bearer current-token' } },
+      ),
+    ).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    })
+
+    expect(getAccessToken()).toBe('current-token')
+    expect(getRefreshToken()).toBe('current-jti')
+    expect(reLaunch).not.toHaveBeenCalled()
+    expect(postSpy).not.toHaveBeenCalled()
   })
 })
 
