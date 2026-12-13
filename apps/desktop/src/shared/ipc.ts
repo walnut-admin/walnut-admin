@@ -23,7 +23,7 @@ export const IPC_DEVICE_INTENT_EVENT = 'desktop:device-intent'
 /** renderer → 主进程：请求弹原生确认框并签名；只读 `intentId + decision`。 */
 export const IPC_DEVICE_CONFIRM = 'desktop:device-confirm'
 
-/** renderer → 主进程：壳内会话已完成 attach（触发重取带掩码账号的摘要）。 */
+/** renderer → 主进程：壳内会话已完成 attach（触发刷新匿名摘要；不含账号）。 */
 export const IPC_DEVICE_ATTACHED = 'desktop:device-attached'
 
 /** renderer → 主进程：读取设备公钥 / 注册状态（壳内注册用；无私钥）。 */

@@ -264,19 +264,19 @@ Risk(post) → Cap(post) → MFA → Sign → Lock → Authorization（K5）→ 
 
 ### 本计划端点的声明式形态（语义固定，装饰器名以内核最终契约为准）
 
-| 端点                                                               | 身份语义     | 目标声明                                                                                                                 | 端点内禁止                           |
-| ------------------------------------------------------------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
-| `/auth/qr/ticket`                                                  | 匿名         | `@Public({ reason })` + `@RequireClientType([admin-web, admin-desktop])`                                                 | 手写 clientType 比较 / 自造 realm    |
-| `/auth/qr/status`                                                  | 匿名         | `@Public` + 同上                                                                                                         | 同上                                 |
-| `/auth/qr/scan`                                                    | 已登录 admin | `@RequireRealm(admin)` + 动态允许集（`admin-desktop` / `admin-mobile`，e2e 可加 `admin-web`）                            | 手写 realm 比较 / 散挂 VisitorDeny   |
-| `/auth/qr/confirm`                                                 | 已登录 admin | 同上 + `@RequireStepUp`（按策略）                                                                                        | 同上                                 |
-| `/auth/qr/cancel`                                                  | 匿名         | `@Public` + `@RequireClientType([admin-web, admin-desktop])`                                                             | 同上                                 |
-| `/auth/qr/exchange`                                                | 匿名         | `@Public` + `@RequireClientType([admin-web, admin-desktop])` + CAP 意图 `login-intent`；会话按票内 `web.clientType` 签发 | 固定写 `admin-web` / 手写 realm 判定 |
-| `/auth/qr/events`（P1）                                            | 匿名         | `@Public` + 设备维度元数据                                                                                               | 自造频道鉴权                         |
-| `/auth/device/intent` `.../status` `.../claim`                     | 匿名         | `@Public` + `@RequireClientType([admin-web, admin-desktop])` + CAP 意图 `login-intent`                                   | 手写 device cookie 判定              |
-| `/auth/device/intent/summary`                                      | 匿名         | `@Public` + `@RequireClientType([admin-desktop])`；只给主进程读签名摘要                                                  | 返回账号 / token / verifier          |
-| `/auth/device/intent/detail` `.../attach` `.../approve` `.../deny` | 已登录 admin | `@RequireRealm(admin)` + `@RequireClientType([admin-desktop])`                                                           | 手写 realm / 白名单                  |
-| `/auth/device/key` `.../rotate` `.../revoke` `.../list`            | 已登录 admin | 同上                                                                                                                     | 同上                                 |
+| 端点                                                               | 身份语义     | 目标声明                                                                                                                 | 端点内禁止                                         |
+| ------------------------------------------------------------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `/auth/qr/ticket`                                                  | 匿名         | `@Public({ reason })` + `@RequireClientType([admin-web, admin-desktop])`                                                 | 手写 clientType 比较 / 自造 realm                  |
+| `/auth/qr/status`                                                  | 匿名         | `@Public` + 同上                                                                                                         | 同上                                               |
+| `/auth/qr/scan`                                                    | 已登录 admin | `@RequireRealm(admin)` + 动态允许集（`admin-desktop` / `admin-mobile`，e2e 可加 `admin-web`）                            | 手写 realm 比较 / 散挂 VisitorDeny                 |
+| `/auth/qr/confirm`                                                 | 已登录 admin | 同上 + `@RequireStepUp`（按策略）                                                                                        | 同上                                               |
+| `/auth/qr/cancel`                                                  | 匿名         | `@Public` + `@RequireClientType([admin-web, admin-desktop])`                                                             | 同上                                               |
+| `/auth/qr/exchange`                                                | 匿名         | `@Public` + `@RequireClientType([admin-web, admin-desktop])` + CAP 意图 `login-intent`；会话按票内 `web.clientType` 签发 | 固定写 `admin-web` / 手写 realm 判定               |
+| `/auth/qr/events`（P1）                                            | 匿名         | `@Public` + 设备维度元数据                                                                                               | 自造频道鉴权                                       |
+| `/auth/device/intent` `.../status` `.../claim`                     | 匿名         | `@Public` + `@RequireClientType([admin-web, admin-desktop])` + CAP 意图 `login-intent`                                   | 手写 device cookie 判定                            |
+| `/auth/device/intent/summary`                                      | 匿名         | `@Public` + `@RequireClientType([admin-desktop])`；只给主进程读签名摘要（不含账号）                                      | 返回账号（原文 / 掩码）/ userId / token / verifier |
+| `/auth/device/intent/detail` `.../attach` `.../approve` `.../deny` | 已登录 admin | `@RequireRealm(admin)` + `@RequireClientType([admin-desktop])`                                                           | 手写 realm / 白名单                                |
+| `/auth/device/key` `.../rotate` `.../revoke` `.../list`            | 已登录 admin | 同上                                                                                                                     | 同上                                               |
 
 `AUTH_QR_ALLOW_WEB_CONFIRMER` **只能通过上面的动态 provider** 把 `admin-web` 加进 scan/confirm
 允许集（e2e / 本地），不改变 realm；生产启动失败（见上）。
@@ -781,7 +781,7 @@ sequenceDiagram
   R->>A: POST /auth/device/intent/detail（AT + Device + Sign）
   R->>A: POST /auth/device/intent/attach（先绑定，防被其它桌面端抢走）
   R->>D: IPC 通知「已 attach」
-  D->>A: POST /auth/device/intent/summary（重取，含 confirmer.userNameMasked）
+  D->>A: POST /auth/device/intent/summary（重取；匿名摘要仍不含账号）
   D->>D: 原生确认框（只显示服务端签名摘要，默认拒绝，60s 超时）
   U->>D: 允许
   D->>D: Ed25519 签名（intentId + challenge + decision + issuedAt）
@@ -798,9 +798,11 @@ sequenceDiagram
 **自己**（Electron `net.fetch` / 内置 HTTPS 客户端）请求 `POST /auth/device/intent/summary`
 （也可以用 GET，但推荐 POST body，避免 `intentId` 进访问日志）。响应带服务端 Ed25519 签名
 （私钥在服务端 env，公钥随桌面端构建内置并支持轮换）；主进程验签并核对 `intentId` /
-`challenge` / `expiresAt` 后才展示站点、浏览器、地点、短码。**renderer 经 IPC 提交的任何展示
-字段都不参与对话框**；摘要取不到 / 验签失败 / 过期时，只显示 `intentId` 与「无法验证来源，
-拒绝」按钮，并记安全日志。该降级路径必须在开放决策里登记残余风险（§11 #9）。
+`challenge` / `expiresAt` 后才展示站点、浏览器、地点、短码。摘要是**匿名端点**（只凭
+`intentId + challenge` 可取），因此不含账号（连掩码也不含）、`userId`、token、verifier 或
+`deviceId`；桌面确认框也不展示账号。**renderer 经 IPC 提交的任何展示字段都不参与对话框**；
+摘要取不到 / 验签失败 / 过期时，只显示 `intentId` 与「无法验证来源，拒绝」按钮，并记安全日志。
+该降级路径必须在开放决策里登记残余风险（§11 #9）。
 
 **签名在主进程、API 调用在渲染层**的取舍：桌面主进程没有 signKey（会话根密钥只在渲染层内存），
 让它直连业务 API 需要把 AT / signKey 跨 IPC 传递，反而扩大暴露面。因此由渲染层调
@@ -930,10 +932,10 @@ walnut-device-approve-v1
 
 **摘要签名（主进程展示用）**：服务端另有 `GET/POST /auth/device/intent/summary`，用独立的
 Ed25519 摘要密钥对 canonical JSON 签名（字段：`v`、`intentId`、`challenge`、`origin`、
-`uaLabel`、`region`、`matchCode`、`createdAt`、`expiresAt`、`confirmer?.userNameMasked`）。
+`uaLabel`、`region`、`matchCode`、`createdAt`、`expiresAt`；`v` 当前为 `2`）。
 桌面端内置公钥验签，公钥轮换随壳更新；摘要私钥只进服务端 secret，不进 contract / 日志。
-摘要端点不返回账号原文、token、verifier，也不写 `sys_log_auth`；`confirmer` 只在票已
-ATTACHED 时出现，且只有掩码。
+摘要端点是匿名的，不返回账号（原文 / 掩码）、`userId`、token、verifier，也不写 `sys_log_auth`；
+`attach` 只影响状态机（`approve` 需要），不改变摘要字段。
 
 **与调研篇的差异（有意）**：调研建议签名覆盖 `webDeviceId / webOrigin / desktopDeviceId /
 desktopUserId`。本计划只签「票内唯一值 + 决定 + 时间」，其余字段由服务端从票据状态与 AT 绑定，
@@ -945,8 +947,7 @@ key 绑定设备 + 状态机」保证。若后续要求「签名内容可离线�
 
 - 用 `dialog.showMessageBox`（`noLink: true`，`cancelId` 指向拒绝，60s 超时自动拒绝）。
   **展示字段只来自主进程验签后的服务端摘要**：站点域名、浏览器 / 系统、地点、6 位短码、
-  剩余时间、安全提示；账号只在摘要已包含 `confirmer.userNameMasked`（即票已 ATTACHED）时显示，
-  否则显示「确认账号待绑定」并等待 renderer attach 后重取摘要。
+  发起 / 过期时间；摘要不含账号，确认框也不显示账号值（账号掩码只在渲染层自己的详情页展示）。
 - **renderer 不能提供展示载荷**：`confirmDeviceIntent` 只接受 `intentId + decision`，任何
   额外的 `origin` / `account` / `matchCode` 参数一律忽略；主进程不把 renderer 传来的字符串
   拼进对话框。恶意 renderer 最多能让用户看到一个「真实属于该 intent 的服务端摘要」——
@@ -1564,7 +1565,7 @@ DeviceIntentResponse { intentId, challenge, verifier, expiresAt, pollAfterMs, ma
 DeviceStatusRequest  { intentId, verifier }
 DeviceStatusResponse { state, version, expiresAt, approvedAt? }
 DeviceSummaryRequest { intentId, challenge }
-DeviceSummaryResponse { v, intentId, challenge, origin, uaLabel, region, matchCode, createdAt, expiresAt, confirmer?:{ userNameMasked }, sig }
+DeviceSummaryResponse { v, intentId, challenge, origin, uaLabel, region, matchCode, createdAt, expiresAt, sig }
 DeviceDetailRequest  { intentId }
 DeviceDetailResponse { intentId, state, expiresAt, web:{...}, account:{...}, matchCode }
 DeviceAttachRequest  { intentId, challenge }
@@ -1578,7 +1579,7 @@ DeviceKeyRegisterResponse { keyId, createdAt, deviceLabel? }
 ```
 
 所有请求 `Cache-Control: no-store`；响应体不回显 ticket / verifier。`DeviceSummaryResponse`
-只给主进程，不返回账号原文（`confirmer` 仅在已 ATTACHED 时出现且为掩码）、token、deviceId 全值。
+只给主进程，不返回账号（原文 / 掩码）、`userId`、token、deviceId 全值。
 
 ### 9.3 生成物同步
 

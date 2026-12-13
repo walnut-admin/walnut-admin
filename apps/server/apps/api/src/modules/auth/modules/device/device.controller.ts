@@ -36,7 +36,6 @@ import {
   DeviceIntentResponseDTO,
   DeviceIntentStatusRequestDTO,
   DeviceIntentStatusResponseDTO,
-  DeviceIntentSummaryConfirmerDTO,
   DeviceIntentSummaryRequestDTO,
   DeviceIntentSummaryResponseDTO,
 } from './device.dto'
@@ -113,8 +112,9 @@ export class DeviceController {
 
   /**
    * 服务端签名摘要 —— **只给桌面主进程**（主进程直连、验签后才展示）。
-   * 无 cookie / 无 AT / 不签名 / 不需要 CAP：只回展示字段与 `sig`，不回账号原文、token、
-   * verifier、deviceId。主进程必须声明 `x-client-type: admin-desktop`（入口元数据）。
+   * 无 cookie / 无 AT / 不签名 / 不需要 CAP：只回展示字段与 `sig`，不回账号（原文 / 掩码）、
+   * userId、token、verifier、deviceId。主进程必须声明 `x-client-type: admin-desktop`
+   * （入口元数据）。
    */
   @Post('summary')
   @HttpCode(HttpStatus.OK)
@@ -140,13 +140,7 @@ export class DeviceController {
       challenge: payload.challenge,
     })
 
-    return new DeviceIntentSummaryResponseDTO({
-      ...result,
-      confirmer:
-        result.confirmer === undefined
-          ? undefined
-          : new DeviceIntentSummaryConfirmerDTO(result.confirmer),
-    })
+    return new DeviceIntentSummaryResponseDTO(result)
   }
 
   @Post('detail')

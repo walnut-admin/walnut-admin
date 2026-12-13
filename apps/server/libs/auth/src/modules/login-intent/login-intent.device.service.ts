@@ -83,7 +83,7 @@ export interface ILoginIntentDeviceWebFacts {
   ipHash: string
 }
 
-/** 确认端（桌面壳）身份；`userName` 只用于响应里的掩码账号，不是状态机绑定字段 */
+/** 确认端（桌面壳）身份；`userName` 只用于 detail 的掩码账号，不是状态机绑定字段 */
 export interface ILoginIntentDeviceConfirmer {
   userId: string
   realm: IWalnutAdminRealm
@@ -311,7 +311,8 @@ export class LoginIntentDeviceService {
   /**
    * 主进程展示摘要：匿名 + 只认 `admin-desktop` 声明；必须带匹配的 challenge。
    * 未知 / challenge 不匹配统一 40060（不枚举）；明确过期 40061。
-   * `confirmer.userNameMasked` 只在票已 attach 时出现。
+   * 响应只含展示字段：不读 / 不返回账号（原文 / 掩码）、userId、token、verifier、deviceId；
+   * attach 只影响状态机（approve 需要），不改变摘要字段。
    */
   async summary(input: {
     intentId: string
@@ -329,14 +330,10 @@ export class LoginIntentDeviceService {
       throw new WalnutAdminExceptionDeviceIntentExpired()
     }
 
-    const confirmerMasked =
-      view.attach === null ? undefined : await this.maskUserNameById(view.attach.userId)
-
     return this.summaryService.signSummary({
       intentId: input.intentId,
       challenge: input.challenge,
       view,
-      confirmerMasked,
     })
   }
 
@@ -808,12 +805,5 @@ export class LoginIntentDeviceService {
 
     // 未知 intent / verifier 不匹配 / Web device 不匹配统一 40060（不泄露原因）。
     throw new WalnutAdminExceptionDeviceIntentInvalid()
-  }
-
-  /** 掩码账号查询：只读 userId → userName；查不到返回空串（不阻断摘要 / 详情展示） */
-  private async maskUserNameById(userId: string): Promise<string> {
-    const user = await this.sysUserRepoService.findUserByUserId(userId)
-
-    return user === null || user === undefined ? '' : maskAccountName(user.userName ?? '')
   }
 }

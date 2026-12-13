@@ -14,11 +14,11 @@ import { DESKTOP_SUMMARY_SIGN_CONTEXT, DESKTOP_SUMMARY_VERSION } from '@walnut/c
 /**
  * 桌面主进程展示摘要的服务端签名（ADR 0042 Decision 5）。
  *
- * 签名对象是 context + '\n' + canonicalJson(payload)，payload 字段顺序与
- * `IWalnutAdminDesktopSummaryPayload` 一致（无空白、可选键省略）；sig 是 base64url。
- * 密钥只来自 env `DESKTOP_SUMMARY_PRIVATE_KEY`（base64url PKCS#8 DER），不落 contract、
- * 不写日志、不返回；缺失 / 非法时设备 intent 统一 50301（不静默降级到不签名）。
- * 摘要只含展示信息与掩码账号，不含账号原文 / token / verifier。
+ * 签名对象是 context + '\n' + canonicalJson(payload)，字段顺序与
+ * `IWalnutAdminDesktopSummaryPayload` 一致；sig 是 base64url。密钥只来自 env
+ * `DESKTOP_SUMMARY_PRIVATE_KEY`，不落 contract / 日志 / 响应；缺失 / 非法时
+ * 设备 intent 统一 50301。摘要是**匿名端点**响应，只含展示信息，不含账号
+ * （原文 / 掩码）/ userId / token / verifier / deviceId。
  * LINK: apps/docs/src/zh-CN/content/adr/0042-desktop-quick-login-fixed-port-device-key.md
  */
 @Injectable()
@@ -120,8 +120,6 @@ export interface IBuildDesktopSummaryInput {
   challenge: string
   /** 票内服务端写入的 Web 绑定事实（origin / uaLabel / region）与时间 / 短码 */
   view: ILoginIntentView
-  /** 仅在票已 ATTACHED 时传入（掩码账号）；未 attach 时整个 confirmer 键省略 */
-  confirmerMasked?: string
 }
 
 /**
@@ -131,7 +129,7 @@ export interface IBuildDesktopSummaryInput {
 export function buildDesktopSummaryPayload(
   input: IBuildDesktopSummaryInput,
 ): IWalnutAdminDesktopSummaryPayload {
-  const payload: IWalnutAdminDesktopSummaryPayload = {
+  return {
     v: DESKTOP_SUMMARY_VERSION,
     intentId: input.intentId,
     challenge: input.challenge,
@@ -142,13 +140,6 @@ export function buildDesktopSummaryPayload(
     createdAt: input.view.createdAt,
     expiresAt: input.view.expiresAt,
   }
-
-  // 可选字段必须追加在末尾；undefined 时整键省略（JSON.stringify 不会写出该键）。
-  if (input.confirmerMasked !== undefined) {
-    payload.confirmer = { userNameMasked: input.confirmerMasked }
-  }
-
-  return payload
 }
 
 /** `DESKTOP_SUMMARY_SIGN_CONTEXT + '\n' + canonicalJson(payload)`（UTF-8 文本） */

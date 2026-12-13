@@ -353,7 +353,7 @@ exports[`contract snapshots > desktop signing vocabulary never changes silently 
   },
   "summarySignAlg": "ed25519",
   "summarySignContext": "walnut-desktop-summary-v1",
-  "summaryVersion": 1,
+  "summaryVersion": 2,
 }
 `;
 

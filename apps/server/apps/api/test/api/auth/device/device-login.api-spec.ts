@@ -31,7 +31,7 @@ import { createApiApp } from '../../helpers/create-api-app'
  * 本机桌面端一键登录（device intent）真实 HTTP 全链（真实 PG + Redis + Q0 状态机）。
  *
  * 覆盖：create → status/claim(PENDING) → detail → summary（服务端签名验签）→ attach
- * → summary（含掩码 confirmer）→ approve（设备私钥签名）→ claim（AT/RT）
+ * → summary（attach 前后字段一致、无账号）→ approve（设备私钥签名）→ claim（AT/RT）
  * → 重复 claim / verifier 不匹配 / 设备不匹配 / challenge 不匹配 / 未注册 key /
  * 错误签名 / issuedAt 越窗 / 过期 / 开关 50301 / CAP 有与无 / admin-web 不能确认。
  * 摘要私钥是本套件临时生成的 Ed25519 PKCS#8；服务端只读取 env。
@@ -76,9 +76,22 @@ interface IDeviceSummaryData {
   matchCode: string
   createdAt: number
   expiresAt: number
-  confirmer?: { userNameMasked: string }
   sig: string
 }
+
+/** 匿名摘要的完整键集合：任何账号 / 凭据字段出现都视为回归 */
+const SUMMARY_PAYLOAD_KEYS = [
+  'v',
+  'intentId',
+  'challenge',
+  'origin',
+  'uaLabel',
+  'region',
+  'matchCode',
+  'createdAt',
+  'expiresAt',
+  'sig',
+] as const
 
 interface IDeviceDecisionData {
   state: string
@@ -431,10 +444,6 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
       expiresAt: data.expiresAt,
     }
 
-    if (data.confirmer !== undefined) {
-      payload.confirmer = { userNameMasked: data.confirmer.userNameMasked }
-    }
-
     const text = `${DESKTOP_SUMMARY_SIGN_CONTEXT}\n${JSON.stringify(payload)}`
     const publicKey = (summaryKeyPair.publicKey.export({ format: 'jwk' }) as { x?: string }).x ?? ''
 
@@ -492,10 +501,12 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
     expect(beforeData.intentId).toBe(created.intentId)
     expect(beforeData.challenge).toBe(created.challenge)
     expect(beforeData.matchCode).toBe(created.matchCode)
-    expect(beforeData.confirmer).toBeUndefined()
     verifySummary(beforeData, 'summary before attach')
     expectNoSessionMaterial(beforeData, 'summary')
-    // 摘要只含展示信息：verifier / Web deviceId 都不能出现
+    expect(Object.keys(beforeData).sort()).toEqual([...SUMMARY_PAYLOAD_KEYS].sort())
+    // 匿名摘要只含展示信息：账号（原文 / 掩码）、userId、verifier、Web deviceId 都不能出现
+    expect(beforeData).not.toHaveProperty('confirmer')
+    expect(JSON.stringify(beforeData)).not.toContain('userNameMasked')
     expect(JSON.stringify(beforeData)).not.toContain(created.verifier!)
     expect(JSON.stringify(beforeData)).not.toContain(web.deviceId)
 
@@ -508,7 +519,11 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
     const summaryAfterAttach = bodyOf<IDeviceSummaryData>(
       await summary(web, created.intentId!, created.challenge),
     ).data
-    expect(summaryAfterAttach.confirmer?.userNameMasked).toContain('*')
+    // attach 只影响状态机（approve 需要），不改变匿名摘要的任何字段。
+    expect(summaryAfterAttach).toEqual(beforeData)
+    expect(Object.keys(summaryAfterAttach).sort()).toEqual([...SUMMARY_PAYLOAD_KEYS].sort())
+    expect(summaryAfterAttach).not.toHaveProperty('confirmer')
+    expect(JSON.stringify(summaryAfterAttach)).not.toContain('userNameMasked')
     verifySummary(summaryAfterAttach, 'summary after attach')
 
     const approveRes = await approve(confirmer, {
@@ -569,6 +584,8 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
       const data = bodyOf<IDeviceSummaryData>(response).data
       expect(data.v).toBe(DESKTOP_SUMMARY_VERSION)
       expect(data.intentId).toBe(created.intentId)
+      expect(Object.keys(data).sort()).toEqual([...SUMMARY_PAYLOAD_KEYS].sort())
+      expect(JSON.stringify(data)).not.toContain('userNameMasked')
       verifySummary(data, 'summary without device identity')
       expectNoSessionMaterial(data, 'summary without device identity')
     } finally {
@@ -670,6 +687,36 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
       WalnutAdminConstAppResponseCode.DEVICE_INTENT_ALREADY_ATTACHED,
       'attach second binding',
     )
+  })
+
+  it('approve / deny 必须先 attach：PENDING 直接确认 → 40062，attach 后同一票可批准', async () => {
+    const created = await createIntent(web)
+
+    await expectCode(
+      await approve(confirmer, { intentId: created.intentId!, challenge: created.challenge }),
+      WalnutAdminConstAppResponseCode.DEVICE_INTENT_STATE_CONFLICT,
+      'approve before attach',
+    )
+    await expectCode(
+      await deny(confirmer, { intentId: created.intentId!, challenge: created.challenge }),
+      WalnutAdminConstAppResponseCode.DEVICE_INTENT_STATE_CONFLICT,
+      'deny before attach',
+    )
+
+    const pending = bodyOf<IDeviceStatusData>(
+      await status(web, created.intentId!, created.verifier!),
+    ).data
+    expect(pending.state).toBe('PENDING')
+
+    // attach 后同一 intent 可正常批准：摘要去账号不改变「确认以 attach 为前提」。
+    expectOk(
+      await attach(confirmer, created.intentId!, created.challenge),
+      'attach after failed decision',
+    )
+    const approved = bodyOf<IDeviceDecisionData>(
+      await approve(confirmer, { intentId: created.intentId!, challenge: created.challenge }),
+    ).data
+    expect(approved.state).toBe('APPROVED')
   })
 
   it('approve：未注册 key 40065；错误签名 / challenge / issuedAt / decision 40064', async () => {

@@ -182,7 +182,6 @@ export function buildDeviceConfirmDialog(
 
   const allowApprove = requestedDecision === WalnutAdminDesktopIntentDecision.APPROVE
   const remainingSeconds = Math.max(0, Math.ceil((payload.expiresAt - options.now) / 1000))
-  const account = payload.confirmer?.userNameMasked ?? '确认账号待绑定'
   const origin = displayText(payload.origin, '未知站点')
   const uaLabel = displayText(payload.uaLabel, '未知')
   const region = displayText(payload.region, '未知')
@@ -198,7 +197,6 @@ export function buildDeviceConfirmDialog(
       `匹配码：${displayText(payload.matchCode, '未知')}`,
       `发起时间：${formatTime(payload.createdAt)}`,
       `有效期至：${formatTime(payload.expiresAt)}（剩余 ${remainingSeconds}s）`,
-      `账号：${displayText(account, '确认账号待绑定')}`,
     ].join('\n'),
     buttons: allowApprove ? [...DEVICE_CONFIRM_BUTTONS] : [DEVICE_CONFIRM_BUTTONS[0]],
     defaultId: 0,

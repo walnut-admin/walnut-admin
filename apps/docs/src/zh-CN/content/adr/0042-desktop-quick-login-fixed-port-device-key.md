@@ -144,23 +144,26 @@ walnut-device-approve-v1
 `attach` 的 user / device / realm 与 AT 一致 → `challenge` 与票内一致、`issuedAt` 在 ±60s 内、
 `now <= attachDeadline` → Ed25519 验签通过 → 状态机迁移。任何一步失败都 fail-closed。
 
-- 密钥是**设备**身份；账号由确认时渲染层的 AT 决定；共享机器上不同 OS 用户各自 `userData` 与
-  `safeStorage`，天然隔离。
+- 密钥是**设备**身份；账号由确认时渲染层的 AT 决定（主进程没有会话，也不接收账号）；
+  共享机器上不同 OS 用户各自 `userData` 与 `safeStorage`，天然隔离。
 
 ## Decision 5: summary 由服务端签名，桌面主进程验签后才展示
 
 - 主进程从 loopback / 深链只拿 `intentId + challenge`，随后**自己**（Electron `net.fetch` 或内置
   HTTPS 客户端）请求 `POST /auth/device/intent/summary`，**不带 cookie、不带 AT**。
 - 摘要载荷字段固定（顺序即签名顺序）：`v`、`intentId`、`challenge`、`origin`、`uaLabel`、`region`、
-  `matchCode`、`createdAt`、`expiresAt`、`confirmer?.userNameMasked`。`v` 当前为 `1`
-  （contract `DESKTOP_SUMMARY_VERSION`）。
+  `matchCode`、`createdAt`、`expiresAt`。`v` 当前为 `2`（contract `DESKTOP_SUMMARY_VERSION`；
+  v2 移除了 v1 里仅在 ATTACHED 后出现的 `confirmer.userNameMasked`）。
+- 摘要端点是**匿名端点**：只凭 `intentId + challenge` 就能取到，因此载荷刻意不含账号（连掩码
+  都不含）、`userId`、token、verifier 或 `deviceId` —— 不让拿到这两个公开值的人看到账号信息。
+  账号掩码只出现在已认证的 `detail` 响应里（渲染层自己展示），**不进入桌面确认框**。
 - 签名算法 **Ed25519**（contract `DESKTOP_SUMMARY_SIGN_ALG`）；签名对象是
   `DESKTOP_SUMMARY_SIGN_CONTEXT + '\n' + canonicalJson(payload)`，其中 context 为
-  `walnut-desktop-summary-v1`，canonical JSON 是按上述字段顺序、无空白、`undefined` 字段省略的
-  UTF-8 文本。`sig` 为 base64url。摘要私钥只进服务端 secret，公钥随桌面端构建内置并支持轮换。
+  `walnut-desktop-summary-v1`，canonical JSON 是按上述字段顺序、无空白的 UTF-8 文本。
+  `sig` 为 base64url。摘要私钥只进服务端 secret，公钥随桌面端构建内置并支持轮换。
 - 主进程**验签并核对** `intentId` / `challenge` / `expiresAt` 与本次收到的一致后，才展示站点、
-  浏览器、地点、6 位短码与剩余时间。`confirmer.userNameMasked` 只在票已 ATTACHED 时出现；
-  摘要端点不返回账号原文、token、verifier，也不写 `sys_log_auth`。
+  浏览器、地点、6 位短码与时间。摘要端点不返回账号（原文 / 掩码）、`userId`、token、verifier，
+  也不写 `sys_log_auth`；`attach` 只影响状态机（`approve` 需要），不改变摘要字段。
 - **renderer 不得伪造展示字段**：IPC 只暴露 `onDeviceIntent(cb)`、`confirmDeviceIntent(intentId, decision)`、
   `notifyDeviceIntentAttached(intentId)` 三个最小能力；`confirmDeviceIntent` 的任何额外
   `origin` / `account` / `matchCode` 参数一律忽略，主进程不把 renderer 传来的字符串拼进对话框。

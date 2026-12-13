@@ -173,9 +173,22 @@ interface IDeviceSummaryData {
   matchCode: string
   createdAt: number
   expiresAt: number
-  confirmer?: { userNameMasked: string }
   sig: string
 }
+
+/** 匿名摘要的完整键集合：任何账号 / 凭据字段出现都视为回归 */
+const SUMMARY_PAYLOAD_KEYS = [
+  'v',
+  'intentId',
+  'challenge',
+  'origin',
+  'uaLabel',
+  'region',
+  'matchCode',
+  'createdAt',
+  'expiresAt',
+  'sig',
+] as const
 
 interface IDeviceClaimData {
   state: string
@@ -284,10 +297,6 @@ function verifySummary(data: IDeviceSummaryData, label: string): void {
     matchCode: data.matchCode,
     createdAt: data.createdAt,
     expiresAt: data.expiresAt,
-  }
-
-  if (data.confirmer !== undefined) {
-    payload.confirmer = { userNameMasked: data.confirmer.userNameMasked }
   }
 
   const text = `${DESKTOP_SUMMARY_SIGN_CONTEXT}\n${JSON.stringify(payload)}`
@@ -965,13 +974,15 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       expect(data.intentId).toBe(created.intentId)
       expect(data.challenge).toBe(created.challenge)
       expect(data.matchCode).toBe(created.matchCode)
-      expect(data.confirmer).toBeUndefined()
+      expect(Object.keys(data).sort()).toEqual([...SUMMARY_PAYLOAD_KEYS].sort())
+      expect(data).not.toHaveProperty('confirmer')
+      expect(JSON.stringify(data)).not.toContain('userNameMasked')
       verifySummary(data, 'summary without device identity')
       expectNoSessionMaterial(data, 'device summary')
       expect(JSON.stringify(data)).not.toContain(created.verifier!)
     })
 
-    it('主链：create → PENDING → detail → attach → summary(含掩码) → approve → claim → Web AT/RT；确认端无 token', async () => {
+    it('主链：create → PENDING → detail → summary → attach → summary(字段一致、无账号) → approve → claim → Web AT/RT；确认端无 token', async () => {
       const created = await createIntent(intentWeb)
       expect(created.challenge.length).toBeGreaterThan(30)
       expect(created.verifier!.length).toBeGreaterThan(30)
@@ -1003,11 +1014,20 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       expect(detailData.account.userNameMasked).toBe(maskOf(actor.confirmerUserName))
       expectNoSessionMaterial(detailData, 'device detail')
 
+      const summaryBeforeResponse = await summaryWithoutDeviceIdentity(
+        created.intentId!,
+        created.challenge,
+      )
+      const summaryBefore = expectOk(summaryBeforeResponse, 'device summary before attach')
+        .data as IDeviceSummaryData
+      expect(Object.keys(summaryBefore).sort()).toEqual([...SUMMARY_PAYLOAD_KEYS].sort())
+      expect(JSON.stringify(summaryBefore)).not.toContain('userNameMasked')
+
       const attached = await attachIntent(created.intentId!, created.challenge)
       expect(attached.data?.state).toBe('ATTACHED')
       expectNoSessionMaterial(attached.data, 'device attach')
 
-      // summary 在 attach 后带上掩码 confirmer；方法级 DeviceFree 回归时必须硬红。
+      // attach 只影响状态机（approve 需要）；匿名摘要字段不因 attach 变化，也不含账号。
       const summaryResponse = await summaryWithoutDeviceIdentity(
         created.intentId!,
         created.challenge,
@@ -1018,7 +1038,10 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       ).not.toBe(40605)
       const summaryData = expectOk(summaryResponse, 'device summary after attach')
         .data as IDeviceSummaryData
-      expect(summaryData.confirmer?.userNameMasked).toBe(maskOf(actor.confirmerUserName))
+      expect(summaryData).toEqual(summaryBefore)
+      expect(Object.keys(summaryData).sort()).toEqual([...SUMMARY_PAYLOAD_KEYS].sort())
+      expect(summaryData).not.toHaveProperty('confirmer')
+      expect(JSON.stringify(summaryData)).not.toContain('userNameMasked')
       verifySummary(summaryData, 'summary after attach')
 
       const approved = await approveIntent({

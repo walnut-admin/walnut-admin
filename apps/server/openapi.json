@@ -40226,17 +40226,6 @@
           "verifier"
         ]
       },
-      "DeviceIntentSummaryConfirmerDTO": {
-        "type": "object",
-        "properties": {
-          "userNameMasked": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "userNameMasked"
-        ]
-      },
       "DeviceIntentSummaryResponseDTO": {
         "type": "object",
         "properties": {
@@ -40268,15 +40257,6 @@
           },
           "expiresAt": {
             "type": "number"
-          },
-          "confirmer": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/DeviceIntentSummaryConfirmerDTO"
-              }
-            ]
           },
           "sig": {
             "type": "string"

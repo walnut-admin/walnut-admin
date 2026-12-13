@@ -82,7 +82,6 @@ export {
   type IWalnutAdminDesktopLocalPath,
   type IWalnutAdminDesktopLocalPort,
   type IWalnutAdminDesktopSummary,
-  type IWalnutAdminDesktopSummaryConfirmer,
   type IWalnutAdminDesktopSummaryPayload,
   WalnutAdminDesktopIntentDecision,
   WalnutAdminDesktopLocalClient,

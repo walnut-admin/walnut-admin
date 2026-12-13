@@ -171,11 +171,13 @@ export class DeviceIntentController {
     await this.refreshSummary(entry)
   }
 
-  /** renderer 已 attach：重取摘要（此时应带 `confirmer.userNameMasked`）。 */
+  /**
+   * renderer 已 attach：刷新摘要（匿名摘要不含账号；attach 只影响服务端状态机，
+   * 这里重取是为了拿到最新展示字段 / 过期时间，不依赖任何账号字段）。
+   */
   async notifyAttached(intentId: string): Promise<boolean> {
     const entry = this.pending.get(intentId)
     if (entry === undefined) return false
-    if (entry.summary?.payload.confirmer !== undefined) return true
 
     await this.refreshSummary(entry)
     return true
@@ -336,8 +338,8 @@ export class DeviceIntentController {
     } else {
       entry.summaryReason = result.reason
 
-      // 已验签且未过期的摘要不因一次重取失败而作废（attach 重取失败时仍可展示原摘要，
-      // 只是拿不到掩码账号）；首次取摘要失败或摘要已过期才清空。
+      // 已验签且未过期的摘要不因一次重取失败而作废（attach 后的刷新失败仍可展示原摘要）；
+      // 首次取摘要失败或摘要已过期才清空。
       if (entry.summary === null || entry.summary.payload.expiresAt <= this.now()) {
         entry.summary = null
       }

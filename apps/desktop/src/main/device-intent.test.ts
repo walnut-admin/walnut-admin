@@ -9,6 +9,7 @@ import {
   DESKTOP_DEVICE_KEY_ALG,
   DESKTOP_DEVICE_KEY_STORAGE,
   DESKTOP_SUMMARY_SIGN_CONTEXT,
+  DESKTOP_SUMMARY_VERSION,
 } from '@walnut/contract/desktop'
 import { describe, expect, it } from 'vitest'
 import {
@@ -24,7 +25,7 @@ import { generateDeviceKey, verifyDeviceApprove } from './device-key'
 /**
  * 设备登录控制器单测（ADR 0042 Decision 5 与设备密钥注册对账）。
  *
- * 覆盖：深链 / loopback 统一入队、摘要验签后集合、attach 重取掩码账号、
+ * 覆盖：深链 / loopback 统一入队、摘要验签后集合、attach 通知刷新摘要（不展示账号）、
  * renderer 只能对集合内 intent 请求签名、过期清除、40066 的
  * list → rotate / revoke → register 对账。
  */
@@ -47,7 +48,7 @@ function createSignedSummary(
   const publicKey = jwk.x ?? ''
 
   const payload: IWalnutAdminDesktopSummaryPayload = {
-    v: 1,
+    v: DESKTOP_SUMMARY_VERSION,
     intentId: INTENT,
     challenge: CHALLENGE,
     origin: 'https://www.walnut-admin.com',
@@ -245,7 +246,7 @@ describe('deviceIntentController · 唤醒与确认', () => {
     expect(sent).toHaveLength(2)
   })
 
-  it('attach 后重取摘要，确认框出现掩码账号', async () => {
+  it('attach 通知重取摘要，但确认框不显示账号值', async () => {
     const pair = generateKeyPairSync('ed25519')
     const jwk = pair.publicKey.export({ format: 'jwk' }) as { x?: string }
     const publicKey = jwk.x ?? ''
@@ -262,7 +263,7 @@ describe('deviceIntentController · 唤醒与确认', () => {
     })
 
     const basePayload: IWalnutAdminDesktopSummaryPayload = {
-      v: 1,
+      v: DESKTOP_SUMMARY_VERSION,
       intentId: INTENT,
       challenge: CHALLENGE,
       origin: 'https://www.walnut-admin.com',
@@ -273,7 +274,7 @@ describe('deviceIntentController · 唤醒与确认', () => {
       expiresAt: NOW + 120_000,
     }
     const before = signWithPair(basePayload)
-    const after = signWithPair({ ...basePayload, confirmer: { userNameMasked: 'w***n' } })
+    const after = signWithPair({ ...basePayload, matchCode: '654321' })
 
     const { fetchImpl, calls } = createSummaryFetch([before, after])
     const key = createKeyHandle()
@@ -286,8 +287,10 @@ describe('deviceIntentController · 唤醒与确认', () => {
     expect(await controller.notifyAttached(INTENT)).toBe(true)
 
     await controller.confirm(INTENT, 'approve')
+    // attach 通知会重取摘要（不依赖账号字段）；确认框只展示验签摘要的展示字段。
     expect(calls).toHaveLength(2)
-    expect(dialogs[0]?.detail).toContain('账号：w***n')
+    expect(dialogs[0]?.detail).toContain('654321')
+    expect(dialogs[0]?.detail).not.toContain('账号')
   })
 
   it('摘要不可用（签名伪造）时仍可拒绝，但不能批准', async () => {

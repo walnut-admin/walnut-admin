@@ -191,15 +191,6 @@ export class DeviceIntentStatusResponseDTO {
   approvedAt?: number | null
 }
 
-export class DeviceIntentSummaryConfirmerDTO {
-  constructor(partial: Partial<DeviceIntentSummaryConfirmerDTO>) {
-    Object.assign(this, partial)
-  }
-
-  @WalnutAdminDecoratorFieldString({})
-  userNameMasked: string
-}
-
 export class DeviceIntentSummaryResponseDTO {
   constructor(partial: Partial<DeviceIntentSummaryResponseDTO>) {
     Object.assign(this, partial)
@@ -231,13 +222,6 @@ export class DeviceIntentSummaryResponseDTO {
 
   @WalnutAdminDecoratorFieldNumber({})
   expiresAt: number
-
-  /** 只在票已 ATTACHED 时出现；只含掩码，不含 userId / 原文 */
-  @WalnutAdminDecoratorFieldObject(DeviceIntentSummaryConfirmerDTO, {
-    validateOptions: { required: false },
-    swaggerOptions: { required: false, nullable: true },
-  })
-  confirmer?: DeviceIntentSummaryConfirmerDTO
 
   /** base64url(Ed25519(DESKTOP_SUMMARY_SIGN_CONTEXT + '\n' + canonicalJson(payload))) */
   @WalnutAdminDecoratorFieldString({})

@@ -28,7 +28,6 @@ const MAX_ORIGIN_LENGTH = 2_048
 const MAX_UA_LABEL_LENGTH = 512
 const MAX_REGION_LENGTH = 256
 const MAX_MATCH_CODE_LENGTH = 16
-const MAX_CONFIRMER_LENGTH = 128
 
 const BASE64URL_PATTERN = /^[\w-]+$/
 const ED25519_PUBLIC_KEY_BYTES = 32
@@ -120,7 +119,7 @@ export function importSummaryPublicKey(publicKey: string) {
  * 被签文本：`DESKTOP_SUMMARY_SIGN_CONTEXT + '\n' + canonicalJson(payload)`。
  *
  * canonical JSON 由本模块按 `IWalnutAdminDesktopSummaryPayload` 的**声明顺序**重建，
- * 不依赖服务端 / 代理返回的键顺序；`undefined` 的可选键整键省略。
+ * 不依赖服务端 / 代理返回的键顺序；载荷字段集合固定（无账号 / 凭据字段）。
  */
 export function buildSummarySigningText(payload: IWalnutAdminDesktopSummaryPayload): string {
   return `${DESKTOP_SUMMARY_SIGN_CONTEXT}\n${JSON.stringify(payload)}`
@@ -167,13 +166,7 @@ export function parseSummaryPayload(value: unknown): IWalnutAdminDesktopSummaryP
     expiresAt,
   }
 
-  // 可选键必须追加在末尾；顺序变化会改变被签文本，不要移动。
-  if (value.confirmer !== undefined) {
-    if (!isRecord(value.confirmer)) return null
-    if (!isNonEmptyString(value.confirmer.userNameMasked, MAX_CONFIRMER_LENGTH)) return null
-    payload.confirmer = { userNameMasked: value.confirmer.userNameMasked }
-  }
-
+  // 未知字段（包括旧版响应里的 confirmer）一律丢弃：只重建固定展示字段。
   return payload
 }
 

@@ -5455,9 +5455,6 @@ export interface components {
             /** web-held verifier (server stores only sha256) */
             verifier: string;
         };
-        DeviceIntentSummaryConfirmerDTO: {
-            userNameMasked: string;
-        };
         DeviceIntentSummaryResponseDTO: {
             v: number;
             intentId: string;
@@ -5470,7 +5467,6 @@ export interface components {
             matchCode: string;
             createdAt: number;
             expiresAt: number;
-            confirmer?: components["schemas"]["DeviceIntentSummaryConfirmerDTO"] | null;
             sig: string;
         };
         DeviceIntentSummaryRequestDTO: {

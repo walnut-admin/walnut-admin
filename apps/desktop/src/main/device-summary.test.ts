@@ -117,14 +117,20 @@ describe('parseSummaryPayload / 验签', () => {
     ])
   })
 
-  it('confirmer 只保留 userNameMasked，且追加在末尾', () => {
-    const summary = createSignedSummary({
+  it('旧响应夹带的 confirmer / 账号字段被忽略，不进入被签载荷', () => {
+    const summary = createSignedSummary()
+    const payload = parseSummaryPayload({
+      ...summary.payload,
       confirmer: { userNameMasked: 'w***n' },
+      userNameMasked: 'w***n',
+      sig: summary.sig,
     })
-    const payload = parseSummaryPayload({ ...summary.payload, sig: summary.sig })
 
-    expect(payload?.confirmer).toEqual({ userNameMasked: 'w***n' })
-    expect(Object.keys(payload ?? {}).at(-1)).toBe('confirmer')
+    expect(payload).not.toBeNull()
+    expect(Object.keys(payload ?? {})).toHaveLength(9)
+    expect(payload).not.toHaveProperty('confirmer')
+    expect(payload).not.toHaveProperty('userNameMasked')
+    // 签名只覆盖固定 9 个展示字段：忽略额外键后仍可验签。
     expect(verifySummarySignature([summary.publicKey], payload!, summary.sig)).toBe(true)
   })
 
@@ -143,11 +149,11 @@ describe('parseSummaryPayload / 验签', () => {
   it('版本 / 类型 / 时间窗不合法时整份载荷不可用', () => {
     const summary = createSignedSummary()
 
-    expect(parseSummaryPayload({ ...summary.payload, v: 2 })).toBeNull()
+    expect(parseSummaryPayload({ ...summary.payload, v: DESKTOP_SUMMARY_VERSION + 1 })).toBeNull()
+    expect(parseSummaryPayload({ ...summary.payload, v: DESKTOP_SUMMARY_VERSION - 1 })).toBeNull()
     expect(parseSummaryPayload({ ...summary.payload, intentId: '' })).toBeNull()
     expect(parseSummaryPayload({ ...summary.payload, createdAt: 0 })).toBeNull()
     expect(parseSummaryPayload({ ...summary.payload, expiresAt: NOW - 10_000 })).toBeNull()
-    expect(parseSummaryPayload({ ...summary.payload, confirmer: { userId: 'u1' } })).toBeNull()
   })
 })
 

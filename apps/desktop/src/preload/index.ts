@@ -110,7 +110,7 @@ const desktop = {
       intentId,
       decision,
     }) as Promise<DesktopDeviceDecisionResult>,
-  /** 通知主进程：壳内会话已完成 attach（主进程会重取带掩码账号的摘要）。 */
+  /** 通知主进程：壳内会话已完成 attach（主进程会刷新匿名摘要；摘要不含账号）。 */
   notifyDeviceIntentAttached: (intentId: string): Promise<boolean> =>
     ipcRenderer.invoke(IPC_DEVICE_ATTACHED, { intentId }) as Promise<boolean>,
   /**

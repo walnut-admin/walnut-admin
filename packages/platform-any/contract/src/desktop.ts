@@ -61,8 +61,10 @@ export type IWalnutAdminDesktopIntentDecision = ValueOf<typeof WalnutAdminDeskto
  *
  * 摘要载荷字段集或签名字段顺序变化时必须递增；桌面端只接受自己认识的版本，
  * 不认识的版本按「摘要不可用」降级（只显示 intentId + 拒绝）。
+ *
+ * v2：移除 `confirmer`（匿名摘要不返回账号，连掩码也不返回）。
  */
-export const DESKTOP_SUMMARY_VERSION = 1
+export const DESKTOP_SUMMARY_VERSION = 2
 
 /** 摘要签名算法 —— 服务端私钥签名，桌面端内置公钥验签 */
 export const DESKTOP_SUMMARY_SIGN_ALG = 'ed25519'
@@ -72,7 +74,7 @@ export const DESKTOP_SUMMARY_SIGN_ALG = 'ed25519'
  *
  * 签名对象是 `context + '\n' + canonicalJson(payload)`，避免同一把 Ed25519 密钥
  * 在其它协议里签出的字节被重放到 summary。canonical JSON 的字段顺序见
- * `IWalnutAdminDesktopSummaryPayload`（无空白、`undefined` 字段省略、UTF-8）。
+ * `IWalnutAdminDesktopSummaryPayload`（无空白、UTF-8）。
  */
 export const DESKTOP_SUMMARY_SIGN_CONTEXT = 'walnut-desktop-summary-v1'
 
@@ -116,17 +118,12 @@ export interface IWalnutAdminDesktopIntentAccepted {
   accepted: true
 }
 
-/** 摘要里的确认人展示信息 —— 只出现在票已 ATTACHED 时，且恒为掩码 */
-export interface IWalnutAdminDesktopSummaryConfirmer {
-  userNameMasked: string
-}
-
 /**
  * 服务端签名摘要的**被签字段**（`sig` 不在内）。
  *
- * 字段顺序即 canonical JSON 的序列化顺序；可选字段缺失时整个键省略。
- * 主进程验签并核对 `intentId` / `challenge` / `expiresAt` 后才能展示这些字段，
- * renderer 经 IPC 提交的任何同名字段一律忽略。
+ * 字段顺序即 canonical JSON 的序列化顺序；字段集合固定，不含账号（原文 / 掩码）、
+ * userId、token、verifier 或 deviceId。主进程验签并核对 `intentId` / `challenge` /
+ * `expiresAt` 后才能展示这些字段，renderer 经 IPC 提交的任何同名字段一律忽略。
  */
 export interface IWalnutAdminDesktopSummaryPayload {
   /** 载荷版本，当前为 `DESKTOP_SUMMARY_VERSION` */
@@ -145,8 +142,6 @@ export interface IWalnutAdminDesktopSummaryPayload {
   createdAt: number
   /** 过期时间（epoch ms）；桌面端必须本地再判一次 */
   expiresAt: number
-  /** 仅在票已 ATTACHED 时出现 */
-  confirmer?: IWalnutAdminDesktopSummaryConfirmer
 }
 
 /**

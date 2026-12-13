@@ -1,6 +1,7 @@
 import type { IWalnutAdminDesktopSummaryPayload } from '@walnut/contract/desktop'
 import type { DeviceConfirmDialogOptions, DeviceConfirmPending } from './device-confirm'
 import type { VerifiedDeviceSummary } from './device-summary'
+import { DESKTOP_SUMMARY_VERSION } from '@walnut/contract/desktop'
 import { describe, expect, it } from 'vitest'
 import {
   buildDeviceConfirmDialog,
@@ -27,7 +28,7 @@ function createSummary(
   overrides: Partial<IWalnutAdminDesktopSummaryPayload> = {},
 ): VerifiedDeviceSummary {
   const payload: IWalnutAdminDesktopSummaryPayload = {
-    v: 1,
+    v: DESKTOP_SUMMARY_VERSION,
     intentId: INTENT,
     challenge: CHALLENGE,
     origin: 'https://www.walnut-admin.com',
@@ -107,21 +108,35 @@ describe('buildDeviceConfirmDialog', () => {
     expect(dialog.detail).toContain('654321')
     expect(dialog.detail).toContain(`T:${NOW - 5_000}`)
     expect(dialog.detail).toContain(`T:${NOW + 115_000}`)
-    expect(dialog.detail).toContain('账号：确认账号待绑定')
+    // 匿名摘要不含账号：确认框只展示站点 / UA / 地点 / 短码 / 时间。
+    expect(dialog.detail).not.toContain('账号')
+    expect((dialog.detail ?? '').split('\n')).toEqual([
+      '站点：https://www.walnut-admin.com',
+      '浏览器 / 系统：Chrome 142 / Windows 11',
+      '地点：上海',
+      '匹配码：654321',
+      `发起时间：T:${NOW - 5_000}`,
+      `有效期至：T:${NOW + 115_000}（剩余 115s）`,
+    ])
     expect(dialog.buttons).toEqual([...DEVICE_CONFIRM_BUTTONS])
     expect(dialog.defaultId).toBe(0)
     expect(dialog.cancelId).toBe(0)
     expect(dialog.noLink).toBe(true)
   })
 
-  it('已 ATTACHED 时展示掩码账号，不展示原文', () => {
-    const dialog = buildDeviceConfirmDialog(
-      createPending({ summary: createSummary({ confirmer: { userNameMasked: 'w***n' } }) }),
-      'approve',
-      { keyAvailable: true, now: NOW },
-    )
+  it('旧响应即使夹带 confirmer，也不会把账号值拼进确认框', () => {
+    const summary = createSummary()
+    const legacy = {
+      ...summary,
+      payload: { ...summary.payload, confirmer: { userNameMasked: 'w***n' } },
+    }
+    const dialog = buildDeviceConfirmDialog(createPending({ summary: legacy }), 'approve', {
+      keyAvailable: true,
+      now: NOW,
+    })
 
-    expect(dialog.detail).toContain('账号：w***n')
+    expect(dialog.detail).not.toContain('账号')
+    expect(dialog.detail).not.toContain('w***n')
   })
 
   it('摘要不可用 / 过期 / intent 不匹配时只给拒绝，且不含未验签字段', () => {
