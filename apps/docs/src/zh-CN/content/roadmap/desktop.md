@@ -1,0 +1,109 @@
+# 桌面端（desktop）路线图
+
+> **定位**：`apps/desktop` Electron 薄壳的载体路线图。壳加载 admin 构建产物，承载
+> **admin realm** 的既有登录协议；它不复制业务面，也不承载 app realm。
+> 共享前置与 realm / clientType 口径见 [路线图总览](./index.md)。
+>
+> **状态**：进行中。壳、固定端口 loopback、深链、设备密钥、服务端签名摘要与原生确认链路已落地；
+> loopback 探测 UI（D4b）条件批准 / blocked；真实自动更新链待首发 tag 验证。
+>
+> **一句话判断**：桌面端的「深链一键登录」已经闭环，剩下的是发现面增强（D4b）、真实更新验证
+> 与分发收口；不要重写登录协议，也不要在壳里新造会话。
+
+## 0. 定位与边界
+
+- **一个载体一份客户端**：`@walnut/desktop` 是桌面端唯一客户端；渲染层加载 `apps/admin/dist`，
+  业务页面、路由、状态全部留在站点，壳只补浏览器没有的能力。
+- **壳薄**：本地 dist 托管、`/api` / `/socket` 反代、深链、托盘、通知、自动更新、
+  本机设备确认；不在壳内实现第二套登录 UI 或权限判定。
+- **固定端口不是新服务**：同一 loopback 服务上增加最小本地发现面（`/v1/desktop/**`），
+  不另起一套本地 HTTP 服务（[ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)）。
+- **账号域 admin**：桌面端是 admin-web 的扫码 / 快捷登录确认端；app realm 账号不进入桌面壳。
+- **只绑 `127.0.0.1`**：本地发现端点不判身份、不读 / 不设 cookie、不转发上游；同机其它进程
+  与网页也可能访问固定端口，安全边界靠短 TTL、显式确认、设备签名与 Origin / Host 校验。
+
+## 1. 现状基线（代码证据）
+
+| 能力       | 现状                                                                                                                                                                | 主要证据                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 壳与构建   | Electron + electron-vite 三段构建；主进程零 workspace 内 platform-node 依赖；NSIS 安装器                                                                            | `apps/desktop`、`apps/desktop/build`                                                   |
+| loopback   | 按 `@walnut/contract` 固定端口列表顺序绑定；静态托管 admin dist + SPA fallback；`/api` / `/socket` 反代（含 WebSocket upgrade）；Host / Origin / 转发头适配         | `apps/desktop/src/main/loopback.ts`、`packages/platform-any/contract/src/desktop.ts`   |
+| 端口回退   | 固定端口整组不可用时只回退随机端口承载页面并关闭发现面，深链仍可用；不在运行时随机挑发现端口                                                                        | `apps/desktop/README.md`、`apps/desktop/src/main/loopback.ts`                          |
+| 本地发现面 | `/v1/desktop/hello` 只读握手、`/v1/desktop/intent` 唤醒、`/v1/desktop/health`；强制自定义头触发 preflight；限流与 `Sec-Fetch-Site` 记录                             | `apps/desktop/src/main/local-api.ts`、`apps/desktop/src/main/loopback.ts`              |
+| 深链       | `walnut-admin://auth/device`、`auth/qr#t=`、`qr/confirm#t=` 等限定路径；host / path 白名单、参数上限、冷启动排队、renderer ready 握手；日志只打 path + ref          | `apps/desktop/src/main/deeplink.ts`、`apps/desktop/src/main/index.ts`                  |
+| 设备密钥   | Ed25519 生成 / 签名 / 验签；私钥经 `safeStorage` 加密落盘；Linux `basic_text` 后端禁用设备登录；服务端 `auth_device_key` 存储与轮换 / 吊销端点                      | `apps/desktop/src/main/device-key.ts`、`packages/platform-any/contract/src/desktop.ts` |
+| 摘要与确认 | 主进程直连 `POST /auth/device/intent/summary`，用 env 提供的 Ed25519 公钥验签后才展示；验签失败 fail-closed；原生确认只展示服务端签名摘要，不把 token 交给 renderer | `apps/desktop/src/main/device-summary.ts`、`apps/desktop/src/main/device-confirm.ts`   |
+| 发布       | tag 触发的 Windows 安装器 job；NSIS 未签名；`latest.yml` / blockmap 挂 GitHub Release；electron-updater 已接线                                                      | `.github/workflows/release.yml`、`apps/desktop/src/main/updater.ts`                    |
+| 真实证据   | D4a 深链一键登录有自动化覆盖；**真实安装包 / 真实更新 / 真机人工证据待补**                                                                                          | [全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)                       |
+
+## 2. 阶段
+
+### R1 · 壳与快捷登录闭环（已完成，工作区）
+
+- **目标**：桌面壳能稳定承载 admin 产物，并把「Web 创建 intent → 深链唤起 → 桌面原生确认 →
+  Web 领取会话」跑通；不要求 loopback 探测。
+- **范围**：
+  - 固定端口列表 + 静态托管 + `/api` / `/socket` 反代；
+  - 深链解析、白名单、冷启动排队、renderer 握手；
+  - 设备密钥原语、`auth_device_key`、注册 / 轮换 / 吊销端点；
+  - 服务端签名摘要 + 主进程验签 + 原生确认 + 显式 approve / deny；
+  - D4a 深链-only Web UI 与 e2e。
+- **依赖**：contract 桌面常量（H0）、login intent 状态机（Q0）、准入内核（K4）、
+  [ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)（已批准）。
+- **验收**：固定端口绑定与 Host / Origin 拒绝；深链冷启动不丢事件；摘要篡改 / 过期 / 公钥缺失
+  一律拒绝；确认端拿不到 Web AT / RT；Web claim 成功；未安装 / 取消 / 超时降级到密码或 OTP。
+- **状态**：已完成（工作区；自动化）。真机 / 真实安装包证据仍待补，不写成「真机已验收」。
+
+### R2 · 发现面与发布收口（计划；D4b 条件批准 / blocked）
+
+- **目标**：把 loopback 探测作为深链的增强路径补齐，并把真实更新链与安装体验收口。
+- **范围**：
+  - D4b loopback 探测 UI：LNA 权限态、固定端口探测、202 状态、失败降级；
+  - Windows excluded port range 的运维核对与诊断信息（整组命中时改 contract + 文档，不运行时随机）；
+  - 首发 tag 的真实更新链验证（旧版本检测 → 下载 → 重启后新版本）；
+  - 安装器放行指引与失败诊断。
+- **依赖**：D4a 真实证据稳定、所有者批准 D4b；首发 tag。
+- **验收**：探测成功走一键登录；探测失败 / 权限拒绝降级深链或密码 / OTP 且有提示；
+  excluded range 命中被记录并跳过；真实更新闭环一次；日志不含 ticket / verifier / token。
+- **状态**：计划。D4b 为**条件批准 / blocked**；真实更新链待首发 tag，均未闭合。
+
+### R3 · 多平台与分发（登记）
+
+- **目标**：在 Windows-first 的前提下，按真实需求决定是否扩展到 macOS / 签名分发。
+- **范围（候选）**：macOS 构建与 notarization、代码签名、更新通道分层、企业内网分发；
+  Linux 默认不做。
+- **依赖**：Apple 开发者账号、macOS 构建资源、商店 / 签名资质；真实用户需求。
+- **验收**：安装包可安装、可更新、可回滚；隐私与安全清单复核；不改变登录协议。
+- **状态**：登记。触发条件未成立前不排期。
+
+## 3. 暂缓与触发条件
+
+| 项                             | 处置               | 触发条件 / 说明                                                     |
+| ------------------------------ | ------------------ | ------------------------------------------------------------------- |
+| D4b loopback 探测 UI           | 条件批准 / blocked | 所有者批准且 D4a 深链证据稳定；不得早于深链闭环                     |
+| 真实自动更新链                 | 计划（首发 tag）   | 首个 `v*.*.*` tag 产出安装器后验证旧 → 新；失败则保留手动安装包路径 |
+| macOS / iOS 桌面形态           | 暂缓               | Apple 开发者账号、macOS runner 与签名资源到位；当前只分发 Windows   |
+| Linux 桌面                     | 登记（默认不做）   | 出现明确用户 / 分发需求；不进入当前批次                             |
+| 代码签名 / notarization        | 暂缓               | 对外分发或 SmartScreen 拦截成为真实阻塞；当前未签名 + 放行指引      |
+| LAN 其他设备 / mDNS / UDP 发现 | 暂缓               | 只做 Web 发现本机桌面端；未来有明确多设备需求再评估                 |
+| 在壳内新写业务面 / 第二套登录  | 不做               | 壳保持薄；业务与登录协议留在 admin 产物                             |
+
+## 4. 未决决策
+
+1. **D4b 的批准时点**：loopback 探测 UI 是否进入当前版本，还是等真实用户反馈后再开。
+2. **Windows excluded port range 的变更流程**：整组端口被 Hyper-V / WSL / Docker 保留时，
+   由谁负责同时改 contract 与文档，是否需要发布说明。
+3. **真实更新链的责任人与环境**：首发 tag 由谁验证、失败如何回滚。
+4. **设备密钥轮换 / 吊销的运营入口**：D1 端点已具备，桌面端与 admin-web 的运营界面尚未定。
+5. **macOS 的触发条件**：用户规模、分发渠道与签名成本的取舍。
+
+## 5. 与其他文档的关系
+
+- **共享大纲**：[路线图总览](./index.md)。
+- **桌面实施计划**：[桌面端计划](../plans/desktop-app-plan.md)（P0–P4 与批次验收）。
+- **固定端口与设备密钥**：[ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)
+  （部分取代 [ADR 0040](../adr/0040-desktop-shell-loopback-integration.md) 的随机端口决策）。
+- **多端选型**：[ADR 0039](../adr/0039-multi-end-client-selection.md)。
+- **扫码 / 快捷登录批次**：[自建扫码 + 本机桌面端一键登录计划](../plans/self-built-qr-device-login-plan.md)。
+- **执行顺序**：[Auth 全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)。
+- **本机命令与发布口径**：仓库内 `apps/desktop/README.md`。

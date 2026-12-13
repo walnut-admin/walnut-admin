@@ -431,6 +431,10 @@ const sidebar: DefaultTheme.Sidebar = {
       items: [
         { text: '路线图总览', link: '/content/roadmap/' },
         { text: '权限与认证（Auth）', link: '/content/roadmap/auth' },
+        { text: '浏览器端（admin-web）', link: '/content/roadmap/admin-web' },
+        { text: '桌面端（desktop）', link: '/content/roadmap/desktop' },
+        { text: '移动端（mobile-app）', link: '/content/roadmap/mobile-app' },
+        { text: '小程序（miniapp）', link: '/content/roadmap/miniapp' },
       ],
     },
     {
