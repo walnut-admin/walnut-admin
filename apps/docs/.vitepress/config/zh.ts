@@ -470,6 +470,10 @@ const sidebar: DefaultTheme.Sidebar = {
           link: '/content/plans/auth-app-realm-otp-plan',
         },
         {
+          text: '账号定 realm（K7）计划（2026-12-13）',
+          link: '/content/plans/auth-realm-from-account-plan',
+        },
+        {
           text: 'Auth 内核重构计划 K0–K6',
           link: '/content/plans/auth-kernel-refactor-plan',
         },
