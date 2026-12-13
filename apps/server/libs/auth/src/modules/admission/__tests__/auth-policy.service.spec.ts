@@ -430,7 +430,7 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     })
     expect(mismatch).toEqual({ consistent: false, clientMismatch: true })
 
-    // K7a：admin realm × miniapp 会话内部一致 → 放行（旧实现会因 derived realm 拒绝）
+    // K7a：载体不允许该域同样算不一致（miniapp 只承载 app；不能靠 ct 相等绕过）
     const adminMini = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.ADMIN,
       tokenClientType: ClientType.MINIAPP,
@@ -438,21 +438,77 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       sessionClientType: ClientType.MINIAPP,
       shareAllowed: false,
     })
-    expect(adminMini).toEqual({ consistent: true, clientMismatch: false })
+    expect(adminMini).toEqual({ consistent: false, clientMismatch: true })
+
+    const appAdminMobile = createPolicy().evaluateIdentityConsistency({
+      tokenRealm: Realm.APP,
+      tokenClientType: ClientType.ADMIN_MOBILE,
+      sessionRealm: Realm.APP,
+      sessionClientType: ClientType.ADMIN_MOBILE,
+      shareAllowed: false,
+    })
+    expect(appAdminMobile).toEqual({ consistent: false, clientMismatch: true })
+
+    const appMini = createPolicy().evaluateIdentityConsistency({
+      tokenRealm: Realm.APP,
+      tokenClientType: ClientType.MINIAPP,
+      sessionRealm: Realm.APP,
+      sessionClientType: ClientType.MINIAPP,
+      shareAllowed: false,
+    })
+    expect(appMini).toEqual({ consistent: true, clientMismatch: false })
+
+    // shareToken 只放宽 ct 不一致，不放宽「载体不能承载该域」
+    const sharedButInvalidCarrier = createPolicy().evaluateIdentityConsistency({
+      tokenRealm: Realm.ADMIN,
+      tokenClientType: ClientType.MINIAPP,
+      sessionRealm: Realm.ADMIN,
+      sessionClientType: ClientType.ADMIN_WEB,
+      shareAllowed: true,
+    })
+    expect(sharedButInvalidCarrier).toEqual({ consistent: false, clientMismatch: true })
   })
 
-  it('evaluateRefresh：只比较请求声明 × RT 行 ct（share_token 是唯一放行腿）', () => {
+  it('evaluateRefresh：请求声明 × 行 ct + 行 (realm, clientType) 载体矩阵', () => {
     expect(
       createPolicy().evaluateRefresh({
+        rowRealm: Realm.ADMIN,
         rowClientType: ClientType.ADMIN_WEB,
         requestClientType: ClientType.MINIAPP,
         shareAllowed: false,
       }),
     ).toEqual({ allow: false, code: 40121, clientMismatch: true })
 
-    // K7a：admin realm 的 miniapp 行不再被判「推导 realm 不一致」
+    // K7a：admin-mobile 只承载 admin；app 行必须 40121
     expect(
       createPolicy().evaluateRefresh({
+        rowRealm: Realm.APP,
+        rowClientType: ClientType.ADMIN_MOBILE,
+        shareAllowed: false,
+      }),
+    ).toEqual({ allow: false, code: 40121, clientMismatch: true })
+
+    // K7a：miniapp 只承载 app；admin 行必须 40121
+    expect(
+      createPolicy().evaluateRefresh({
+        rowRealm: Realm.ADMIN,
+        rowClientType: ClientType.MINIAPP,
+        shareAllowed: false,
+      }),
+    ).toEqual({ allow: false, code: 40121, clientMismatch: true })
+
+    // 合法组合：admin-web + admin / miniapp + app
+    expect(
+      createPolicy().evaluateRefresh({
+        rowRealm: Realm.ADMIN,
+        rowClientType: ClientType.ADMIN_WEB,
+        shareAllowed: false,
+      }),
+    ).toEqual({ allow: true, clientMismatch: false })
+
+    expect(
+      createPolicy().evaluateRefresh({
+        rowRealm: Realm.APP,
         rowClientType: ClientType.MINIAPP,
         shareAllowed: false,
       }),
@@ -460,6 +516,7 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
 
     expect(
       createPolicy().evaluateRefresh({
+        rowRealm: Realm.ADMIN,
         rowClientType: ClientType.ADMIN_WEB,
         requestClientType: ClientType.MINIAPP,
         shareAllowed: true,

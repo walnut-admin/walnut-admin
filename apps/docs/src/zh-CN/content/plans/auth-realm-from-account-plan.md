@@ -361,7 +361,8 @@ K7a 之所以能做到**无 DB 迁移**，是因为权威数据已经落库：
 - 登录：OTP 已有账号按「载体允许域 + OTP 通道」判定；新账号按 `getRegistrationRealm` 建号；
   app-password（app-only）、wechat（app-only）、OAuth（admin-only 常量）改用通道矩阵。
 - 会话 / 刷新：`generateAuthTokens` 的会话 realm 只取 payload（账号签发快照），保留载体纵深断言；
-  `evaluateIdentityConsistency` / `evaluateRefresh` 只比较 realm / ct；QR / device exchange 不再推导 realm。
+  `evaluateIdentityConsistency` / `evaluateRefresh` 比较 realm / ct **且**校验
+  `(realm, clientType)` 命中载体矩阵；QR / device exchange 不再推导 realm。
 - 维护与数据权限：删除 `CASE rt.client_type`，只比较 `rt.realm <> u.realm`；删除
   `client_realm_mismatch`；`getDataScope` 不再用 clientType 否决账号域。
 
@@ -371,7 +372,8 @@ K7a 之所以能做到**无 DB 迁移**，是因为权威数据已经落库：
 - `login-realm.golden.spec.ts`：五端登录 golden（admin 端 × OTP/OPAQUE/OAuth/QR；app 端 ×
   OTP/APP_PASSWORD/WECHAT；交叉 40137）；
 - `access-payload.validator.spec.ts` / `jwt-access.strategy.spec.ts` / `refresh.reuse.spec.ts`：
-  admin×miniapp 一致放行、token/session realm 不一致仍 40121；
+  admin×miniapp、app×admin-mobile 等非法载体组合 40121；合法组合（admin-web+admin /
+  miniapp+app）通过；token/session realm 不一致仍 40121；
 - `session-maintenance.*.spec.ts`：admin×miniapp 行不被判 legacy，分类只保留 user realm 判据；
 - `rbac-authorization.provider.spec.ts`：admin×miniapp 数据权限不再被 ct 否决；
 - `realm-authority.drift.spec.ts`：登记 `getRealmByClientType` 允许使用点，决策文件新增使用即红。

@@ -7,6 +7,7 @@ import {
   SessionMaintenanceService,
 } from '@walnut-server/auth'
 import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../helpers/auth-login'
@@ -14,8 +15,8 @@ import { performHttpOpaqueLoginWithClient } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * 真实 PG/Redis：身份一致性（K7a：只比较 realm / ct）× 存量跨域会话 × 清理 CLI 后端。
- * 覆盖 admin×miniapp 合法行照常轮换、真跨域行 dry-run / apply、幂等与重新登录。
+ * 真实 PG/Redis：身份一致性（K7a：realm / ct 相等 + 载体矩阵）× 存量跨域会话 × 清理 CLI。
+ * 覆盖 admin×miniapp 行 40121（载体不承载）、真跨域行 dry-run / apply、幂等与重新登录。
  * 不再有旧开关回滚；准入回滚只保留 `AUTH_ADMISSION_MODE=observe`。
  */
 
@@ -121,16 +122,15 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
     await app?.close()
   })
 
-  it('K7a：admin × miniapp 行（行 realm 与账号一致）refresh 正常轮换，不再 40121', async () => {
+  it('K7a：admin × miniapp 行（载体只承载 app）refresh → 40121，且不轮换', async () => {
     const crossCarrier = await makeCrossCarrierRow(legacyClient)
 
     const res = await legacyClient.root('POST', legacyClient.apiPath('/auth/refresh'))
-    expectOk(res, 'refresh admin × miniapp row')
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
 
     const rows = await rowsOf(legacyClient)
-    expect(rows.find((row) => row.id === crossCarrier.id)?.revoked).toBe(true)
-    const active = rows.find((row) => row.revoked === false)
-    expect(active).toMatchObject({ client_type: 'miniapp', realm: 'admin' })
+    expect(rows.find((row) => row.id === crossCarrier.id)?.revoked).toBe(false)
+    expect(rows.find((row) => row.revoked === false)?.id).toBe(crossCarrier.id)
   })
 
   it('preview（dry-run）：识别真正的跨域 legacy 行、不误杀 admin×miniapp、输出不含 jti', async () => {

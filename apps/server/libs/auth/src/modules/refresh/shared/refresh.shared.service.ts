@@ -960,6 +960,7 @@ export class AuthRefreshSharedService {
         : false
 
     const refreshDecision = this.authPolicyService.evaluateRefresh({
+      rowRealm,
       rowClientType,
       requestClientType,
       shareAllowed,

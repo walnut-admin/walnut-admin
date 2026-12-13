@@ -137,24 +137,50 @@ describe('access-payload.validator facts：shareToken 只放宽 ct（I6）', () 
     expect(facts[0]?.realmFacts.consistent).toBe(true)
   })
 
-  it('k7a：admin realm × miniapp 会话与 AT 完全一致 → 放行（不再有 derived realm 分支）', async () => {
+  it('k7a：admin realm × miniapp 会话（载体只承载 app）→ 40121，无 facts', async () => {
     const { deps, facts, calls } = createDeps({
       session: { realm: 'admin', clientType: 'miniapp' },
     })
 
     const payload = { ...BASE_PAYLOAD, realm: 'admin' as const, ct: 'miniapp' as const }
-    const result = await validateAccessPayload(payload, DEVICE, deps)
-
-    expect(result).toBe(payload)
-    expect(facts[0]?.realmFacts).toEqual({
-      tokenRealm: 'admin',
-      tokenClientType: 'miniapp',
-      sessionRealm: 'admin',
-      sessionClientType: 'miniapp',
-      consistent: true,
-    })
-    // realm / ct 都一致 → 不读 shareToken 策略
+    await expect(validateAccessPayload(payload, DEVICE, deps)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionClientMismatch,
+    )
+    expect(facts).toEqual([])
+    // realm / ct 都相等 → 不读 shareToken 策略；拒绝来自载体矩阵
     expect(calls.share).toBe(0)
+  })
+
+  it('k7a：app realm × miniapp / mobile-app 会话 → 放行', async () => {
+    for (const clientType of ['miniapp', 'mobile-app'] as const) {
+      const { deps, facts } = createDeps({
+        session: { realm: 'app', clientType },
+      })
+
+      const payload = { ...BASE_PAYLOAD, realm: 'app' as const, ct: clientType }
+      const result = await validateAccessPayload(payload, DEVICE, deps)
+
+      expect(result).toBe(payload)
+      expect(facts[0]?.realmFacts).toEqual({
+        tokenRealm: 'app',
+        tokenClientType: clientType,
+        sessionRealm: 'app',
+        sessionClientType: clientType,
+        consistent: true,
+      })
+    }
+  })
+
+  it('k7a：app realm × admin-mobile 会话（载体只承载 admin）→ 40121，无 facts', async () => {
+    const { deps, facts } = createDeps({
+      session: { realm: 'app', clientType: 'admin-mobile' },
+    })
+
+    const payload = { ...BASE_PAYLOAD, realm: 'app' as const, ct: 'admin-mobile' as const }
+    await expect(validateAccessPayload(payload, DEVICE, deps)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionClientMismatch,
+    )
+    expect(facts).toEqual([])
   })
 
   it('跨 realm / shareToken=true → 40121，且不读 shareToken 策略（跨域不放宽）', async () => {

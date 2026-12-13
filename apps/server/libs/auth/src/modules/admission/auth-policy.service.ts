@@ -23,6 +23,7 @@ import {
   assertChannelAllowsRealm,
   ClientType,
   DefaultClientType,
+  getClientProfile,
   getRealmByClientType,
   isBrowserClientType,
   Realm,
@@ -108,20 +109,23 @@ export interface IWalnutAdminAuthIdentityConsistencyInput {
 }
 
 /**
- * 身份一致性决策（K7a）：只比较 AT × 会话的 realm 与 clientType。
- * realm 权威是账号本身，不再存在「clientType 推导 realm」的第三比较项。
+ * 身份一致性决策（K7a）：AT × 会话的 realm / clientType 相等，且两侧的
+ * `(realm, clientType)` 都被载体画像允许。realm 权威是账号本身，不再有
+ * 「clientType 推导 realm」的第三比较项。
  */
 export interface IWalnutAdminAuthIdentityConsistencyDecision {
   consistent: boolean
-  /** AT × 会话不一致（realm 或 ct） */
+  /** AT × 会话不一致（realm / ct / 载体矩阵任一不满足） */
   clientMismatch: boolean
 }
 
 /**
  * 刷新一致性决策输入（RT 行是权威）。请求声明只在与 RT 行不一致且未
- * shareToken 时参与；realm 不在本决策里推导（行 realm 是登录时写下的快照）。
+ * shareToken 时参与；`rowRealm` 是行上已存的签发快照，用于载体矩阵校验
+ * （不再由 client_type 推导）。
  */
 export interface IWalnutAdminAuthRefreshPolicyInput {
+  rowRealm: IWalnutAdminRealm
   rowClientType: IWalnutAdminClientType
   /** 请求显式声明的端；refresh 控制器不再传（RT 行权威），保留给其它调用方 */
   requestClientType?: IWalnutAdminClientType
@@ -438,16 +442,25 @@ export class AuthPolicyService {
   }
 
   /**
-   * AT × 会话身份一致性（JWT / WS 共用）。K7a：只比较
-   * `tokenRealm === sessionRealm` 与 `tokenCt === sessionCt`（shareToken 只放宽同
-   * realm 的 ct）。没有 derivedRealm 分支 —— realm 权威是账号本身。
+   * AT × 会话身份一致性（JWT / WS 共用）。K7a：realm / ct 相等 **且** 两边的
+   * `(realm, clientType)` 都被载体画像允许（shareToken 只放宽同 realm 的 ct）。
+   * 载体矩阵是正向白名单，不是 clientType 推导 realm。
    */
   evaluateIdentityConsistency(
     input: IWalnutAdminAuthIdentityConsistencyInput,
   ): IWalnutAdminAuthIdentityConsistencyDecision {
+    const tokenCarrierAllowed = getClientProfile(input.tokenClientType).allowedRealms.includes(
+      input.tokenRealm,
+    )
+    const sessionCarrierAllowed = getClientProfile(input.sessionClientType).allowedRealms.includes(
+      input.sessionRealm,
+    )
+
     const clientMismatch =
       input.tokenRealm !== input.sessionRealm ||
-      (input.tokenClientType !== input.sessionClientType && !input.shareAllowed)
+      (input.tokenClientType !== input.sessionClientType && !input.shareAllowed) ||
+      !tokenCarrierAllowed ||
+      !sessionCarrierAllowed
 
     return {
       consistent: !clientMismatch,
@@ -457,16 +470,21 @@ export class AuthPolicyService {
 
   /**
    * 刷新一致性（RT 行权威）：请求声明只在与行不一致且未 shareToken 时参与。
-   * K7a 删除了「行 client_type 推导 realm × 行 realm」比较。
+   * K7a：额外校验行 `(rowRealm, rowClientType)` 被载体画像允许 —— 不再由
+   * client_type 推导 realm，但「该载体能否承载该域」仍是硬条件。
    * 40121 owner 仍是刷新 policy；40102/40123/40124 留在刷新服务。
    */
   evaluateRefresh(
     input: IWalnutAdminAuthRefreshPolicyInput,
   ): IWalnutAdminAuthRefreshPolicyDecision {
-    const clientMismatch =
+    const requestMismatch =
       input.requestClientType !== undefined &&
       input.requestClientType !== input.rowClientType &&
       !input.shareAllowed
+    const carrierMismatch = !getClientProfile(input.rowClientType).allowedRealms.includes(
+      input.rowRealm,
+    )
+    const clientMismatch = requestMismatch || carrierMismatch
 
     if (clientMismatch) {
       return { allow: false, code: 40121, clientMismatch }

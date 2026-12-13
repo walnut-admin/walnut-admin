@@ -240,8 +240,8 @@ describe('jwt-access.strategy：P0-2 授权版本（撤销窗口）', () => {
   })
 })
 
-describe('jwt-access.strategy：身份一致性（K7a：只比较 AT × 会话 realm / ct）', () => {
-  it('admin realm × miniapp 会话（AT 与记录一致）→ 放行：不再有 derived realm 分支', async () => {
+describe('jwt-access.strategy：身份一致性（K7a：realm / ct 相等 + 载体矩阵）', () => {
+  it('admin realm × miniapp 会话（载体只承载 app）→ 40121 CLIENT_MISMATCH', async () => {
     const { strategy } = createStrategy({
       sessionHash: true,
       session: { realm: 'admin', clientType: 'miniapp' },
@@ -253,7 +253,24 @@ describe('jwt-access.strategy：身份一致性（K7a：只比较 AT × 会话 r
       ct: 'miniapp',
     })
 
-    expect(outcome.kind).toBe('success')
+    expect(outcome.kind).toBe('error')
+    expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
+  })
+
+  it('app realm × admin-mobile 会话（载体只承载 admin）→ 40121 CLIENT_MISMATCH', async () => {
+    const { strategy } = createStrategy({
+      sessionHash: true,
+      session: { realm: 'app', clientType: 'admin-mobile' },
+    })
+
+    const outcome = await authenticate(strategy, {
+      ...BASE_PAYLOAD,
+      realm: 'app',
+      ct: 'admin-mobile',
+    })
+
+    expect(outcome.kind).toBe('error')
+    expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
   })
 
   it('token realm × 会话 realm 不一致 → 40121 CLIENT_MISMATCH', async () => {

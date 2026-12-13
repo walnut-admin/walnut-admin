@@ -127,8 +127,8 @@ export async function validateAccessPayload(
       (await deps.clientPolicyService.isShareTokenAllowed(sessionRealm, sessionClientType))
   }
 
-  // 身份一致性比较统一收在 AuthPolicyService（JWT / WS / 刷新同源）；
-  // K6 起不一致一律 40121（不再有 kill switch）。
+  // 身份一致性比较统一收在 AuthPolicyService（JWT / WS / 刷新同源）：
+  // K7a = realm / ct 相等 + `(realm, ct)` 命中载体矩阵；不一致一律 40121。
   const identity = deps.authPolicyService.evaluateIdentityConsistency({
     tokenRealm,
     tokenClientType,
@@ -150,7 +150,7 @@ export async function validateAccessPayload(
   /**
    * K1 realmFacts：AT × 会话的一致性唯一缓存（下游 RealmGuard 只读，不重查）。
    * K7a：`consistent = realm 相等 && (ct 相等 || shareToken 同 realm 放宽)`，
-   * 不再有「会话 ct 推导 realm」的第三比较项。
+   * 且两侧 `(realm, ct)` 都被载体矩阵允许；不再有 ct 推导 realm。
    */
   const realmFacts: IWalnutAdminAuthRealmFacts = {
     tokenRealm,

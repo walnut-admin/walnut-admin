@@ -117,7 +117,7 @@ function makeService(
       currentRole: 'root',
       currentRoleName: 'root',
       mfaSetup: false,
-      realm: 'admin',
+      realm: options.record?.realm ?? 'admin',
     }),
     generateJwtAccessToken: async () => 'new-at',
   }
@@ -315,26 +315,66 @@ describe('authRefreshSharedService.getNewAccessToken：P1-2 跨端混用 / P1-6 
 })
 
 /**
- * K7a：realm 权威是账号。行 realm 与 client_type 之间不再有「推导 realm」比较：
- * admin 账号的 miniapp RT 行是合法的，刷新照常轮换。
+ * K7a：realm 权威是账号，但载体矩阵仍要成立（`CLIENT_PROFILES[ct].allowedRealms`）。
+ * 不再有 derivedRealm 推导；非法组合一律 40121 且不轮换。
  */
-describe('authRefreshSharedService.getNewAccessToken：realm 只认行值', () => {
-  it('admin realm × miniapp 行 → 轮换成功（不再被判 derived realm 不一致）', async () => {
+describe('authRefreshSharedService.getNewAccessToken：行 (realm, clientType) 载体矩阵', () => {
+  it('admin realm × miniapp 行 → 40121，不轮换', async () => {
     const { service, saves, creates } = makeService({
       record: row({ realm: 'admin', clientType: 'miniapp' }),
     })
 
-    const result = await service.getNewAccessToken(
-      'jti-old',
-      DEVICE_ID,
-      SESSION_HEX,
-      {} as EntityManager,
-    )
+    try {
+      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
+      throw new Error('expected throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
+      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
+    }
 
-    expect(result).toMatchObject({ jti: 'jti-new', clientType: 'miniapp' })
-    expect(saves).toHaveLength(1)
-    expect(creates).toHaveLength(1)
-    expect(creates[0]?.[0]).toMatchObject({ clientType: 'miniapp', realm: 'admin' })
+    expect(saves).toEqual([])
+    expect(creates).toEqual([])
+  })
+
+  it('app realm × admin-mobile 行 → 40121，不轮换', async () => {
+    const { service, saves, creates } = makeService({
+      record: row({ realm: 'app', clientType: 'admin-mobile' }),
+    })
+
+    try {
+      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
+      throw new Error('expected throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
+      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
+    }
+
+    expect(saves).toEqual([])
+    expect(creates).toEqual([])
+  })
+
+  it('合法组合：admin-web + admin / miniapp + app → 轮换成功', async () => {
+    for (const record of [
+      row({ realm: 'admin', clientType: 'admin-web' }),
+      row({ realm: 'app', clientType: 'miniapp' }),
+    ]) {
+      const { service, saves, creates } = makeService({ record })
+
+      const result = await service.getNewAccessToken(
+        'jti-old',
+        DEVICE_ID,
+        SESSION_HEX,
+        {} as EntityManager,
+      )
+
+      expect(result).toMatchObject({ jti: 'jti-new', clientType: record.clientType })
+      expect(saves).toHaveLength(1)
+      expect(creates).toHaveLength(1)
+      expect(creates[0]?.[0]).toMatchObject({
+        clientType: record.clientType,
+        realm: record.realm,
+      })
+    }
   })
 })
 
